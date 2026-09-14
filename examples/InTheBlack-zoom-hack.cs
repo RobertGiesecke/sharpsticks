@@ -267,12 +267,8 @@ sealed record ZoomSettings
 	{
 		var configured = Environment.GetEnvironmentVariable("SHARPSTICKS_ZOOM_CONFIG");
 		var candidates = string.IsNullOrWhiteSpace(configured)
-			? new[]
-			{
-				Path.Combine(Environment.CurrentDirectory, "examples", "InTheBlack-zoom.json"),
-				Path.Combine(Environment.CurrentDirectory, "InTheBlack-zoom.json"),
-			}
-			: new[] { Path.GetFullPath(configured) };
+			? DefaultCandidates().Distinct(StringComparer.OrdinalIgnoreCase).ToArray()
+			: [Path.GetFullPath(configured)];
 		var path = candidates.FirstOrDefault(File.Exists)
 			?? throw new FileNotFoundException(
 				$"Zoom calibration JSON was not found. Looked in: {string.Join(", ", candidates)}");
@@ -280,6 +276,24 @@ sealed record ZoomSettings
 			?? throw new InvalidDataException($"Zoom calibration JSON '{path}' is empty.");
 		settings.Validate(path);
 		return settings with { LoadedFrom = Path.GetFullPath(path) };
+	}
+
+	// The JSON is read at start-up, never embedded. `dotnet run` from the repo
+	// root finds examples/InTheBlack-zoom.json via the working directory; a
+	// published exe (e.g. artifacts/InTheBlack-zoom-hack/) finds the same file by
+	// walking up from its own folder. A copy next to the exe wins over both.
+	private static IEnumerable<string> DefaultCandidates()
+	{
+		var roots = new[] { AppContext.BaseDirectory, Environment.CurrentDirectory };
+		foreach (var root in roots)
+		{
+			var directory = new DirectoryInfo(root);
+			for (var depth = 0; directory is not null && depth < 6; depth++, directory = directory.Parent)
+			{
+				yield return Path.Combine(directory.FullName, "InTheBlack-zoom.json");
+				yield return Path.Combine(directory.FullName, "examples", "InTheBlack-zoom.json");
+			}
+		}
 	}
 
 	private void Validate(string path)
