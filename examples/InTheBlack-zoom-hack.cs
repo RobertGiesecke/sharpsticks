@@ -1,7 +1,7 @@
 #!/usr/bin/env dotnet
 
-#:package SharpSticks.Editor@0.1.0-debug07
-#:package SharpSticks.Overlay.Integration@0.1.0-debug07
+#:package SharpSticks.Editor@0.1.0-debug08
+#:package SharpSticks.Overlay.Integration@0.1.0-debug08
 
 using System.Collections.Immutable;
 using System.Text.Json;
@@ -39,11 +39,14 @@ using static System.TimeSpan;
 var zoomSettings = ZoomSettings.Load();
 Console.WriteLine($"Zoom calibration: {zoomSettings.Name} ({zoomSettings.LoadedFrom})");
 
-// In-game output scale of the PitchFine/YawFine bindings (2 %). The fine axes
-// take over once the blended curve's reachable output fits into this, i.e.
-// shortly before the zoom lever is fully pulled; at full zoom the stick then
-// spans half of a fine axis (the 1 % precision curve inside the 2 % range).
-const double FineAxisInGameScale = 0.02;
+// In-game output scale of the PitchFine/YawFine bindings (5 %). Once eligible,
+// any pitch/yaw value within this travels on the fine axis at value / 0.05,
+// so a 0.2 % nudge at high zoom becomes 4 % of a fine axis instead of ~30 steps.
+const double FineAxisInGameScale = 0.05;
+// The fine axes become eligible once the zoom has shrunk the blended curve's
+// reachable output (full stick) to this: with the 1 % precision curve that is
+// about 91 % lever pull. Released again above 11 %.
+const double FineAxisSwitchReach = 0.1;
 
 var groupedZoomAxes = Pedals.Axes.RightToeBrake
 	.GroupWith(LeftStick.Axes.BrakeLever)
@@ -123,18 +126,19 @@ BuildAndRunAsConsole(new()
 		RightStick.Axes.X.RouteTo(VJoy1.Axes.Roll, modifier: modifierBlendCurve),
 		// Near center the game receives pitch/yaw on a second "fine" axis scaled
 		// up by 1/FineAxisInGameScale, so the full 15-bit HID range covers the
-		// precision curve instead of ~±330 counts. Bind PitchFine/YawFine in the
+		// precision curve instead of ~±164 counts. Bind PitchFine/YawFine in the
 		// game to the same actions as Pitch/Yaw with their output scale
 		// (saturation) set to exactly FineAxisInGameScale, linear, no deadzone.
 		// Only one axis of a pair is ever off-center, so summing or max-wins
-		// binding logic both see a continuous value. The split only happens once
-		// the zoom has shrunk the curve's reachable output into the fine range,
-		// so an unzoomed stick never touches the fine axes.
+		// binding logic both see a continuous value. The fine axes are only
+		// eligible once the zoom has shrunk the curve's reach to a few percent,
+		// so an unzoomed stick never touches them.
 		RightStick.Axes.Y.RouteWithFineAxis(new()
 		{
 			CoarseAxis = VJoy1.Axes.Pitch,
 			FineAxis = VJoy1.Axes.PitchFine,
 			FineAxisScale = FineAxisInGameScale,
+			SwitchReach = FineAxisSwitchReach,
 			Modifier = modifierBlendCurve,
 		}),
 		RightStick.Axes.Twist.RouteWithFineAxis(new()
@@ -142,6 +146,7 @@ BuildAndRunAsConsole(new()
 			CoarseAxis = VJoy1.Axes.Yaw,
 			FineAxis = VJoy1.Axes.YawFine,
 			FineAxisScale = FineAxisInGameScale,
+			SwitchReach = FineAxisSwitchReach,
 			Modifier = modifierBlendCurve,
 		}),
 
