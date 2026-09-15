@@ -1,7 +1,7 @@
 #!/usr/bin/env dotnet
 
-#:package SharpSticks.Editor@0.1.0-debug09
-#:package SharpSticks.Overlay.Integration@0.1.0-debug09
+#:package SharpSticks.Editor@0.1.0-debug10
+#:package SharpSticks.Overlay.Integration@0.1.0-debug10
 
 using System.Collections.Immutable;
 using System.Text.Json;
@@ -46,6 +46,10 @@ const double FineAxisInGameScale = 0.05;
 // Zoom-lever pull (0 = rest, 1 = fully pulled) from which the fine axes are
 // eligible; released again below 81 %.
 const double FineAxisLeverThreshold = 0.9;
+// While a fine axis is active, outputs below this fraction of it (2 % of the
+// fine axis = 0.1 % of pitch/yaw) are exact center, so jitter cannot keep the
+// ship rotating at high zoom.
+const double FineAxisDeadzone = 0.02;
 
 var groupedZoomAxes = Pedals.Axes.RightToeBrake
 	.GroupWith(LeftStick.Axes.BrakeLever)
@@ -62,6 +66,11 @@ var modifierBlendCurve = new BlendedAxisCurve
 		.. groupedZoomAxes.SourceAxes,
 	],
 	Stateful = true,
+	// Engaging never jumps, but the pitch/yaw held at that moment is not carried
+	// forever either: within about half a second the output relaxes onto the
+	// blended curve, so a centered stick means no rotation even at 40x zoom
+	// and the value drops into the fine axes' range by itself.
+	OffsetDecayTime = FromMilliseconds(500),
 };
 
 BuildAndRunAsConsole(new()
@@ -139,6 +148,7 @@ BuildAndRunAsConsole(new()
 			CoarseAxis = VJoy1.Axes.Pitch,
 			FineAxis = VJoy1.Axes.PitchFine,
 			FineAxisScale = FineAxisInGameScale,
+			FineDeadzone = FineAxisDeadzone,
 			SwitchAxes = [.. groupedZoomAxes.SourceAxes],
 			SwitchThreshold = FineAxisLeverThreshold,
 			Modifier = modifierBlendCurve,
@@ -148,6 +158,7 @@ BuildAndRunAsConsole(new()
 			CoarseAxis = VJoy1.Axes.Yaw,
 			FineAxis = VJoy1.Axes.YawFine,
 			FineAxisScale = FineAxisInGameScale,
+			FineDeadzone = FineAxisDeadzone,
 			SwitchAxes = [.. groupedZoomAxes.SourceAxes],
 			SwitchThreshold = FineAxisLeverThreshold,
 			Modifier = modifierBlendCurve,
