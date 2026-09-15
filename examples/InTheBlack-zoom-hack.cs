@@ -39,17 +39,19 @@ using static System.TimeSpan;
 var zoomSettings = ZoomSettings.Load();
 Console.WriteLine($"Zoom calibration: {zoomSettings.Name} ({zoomSettings.LoadedFrom})");
 
+// Fine axes are parked for now (see the commented routes below) while the
+// stateful blend's offset decay is evaluated on its own.
 // In-game output scale of the PitchFine/YawFine bindings (5 %). Once eligible,
 // any pitch/yaw value within this travels on the fine axis at value / 0.05,
 // so a 0.2 % nudge at high zoom becomes 4 % of a fine axis instead of ~30 steps.
-const double FineAxisInGameScale = 0.05;
+// const double FineAxisInGameScale = 0.05;
 // Zoom-lever pull (0 = rest, 1 = fully pulled) from which the fine axes are
 // eligible; released again below 81 %.
-const double FineAxisLeverThreshold = 0.9;
+// const double FineAxisLeverThreshold = 0.9;
 // While a fine axis is active, outputs below this fraction of it (2 % of the
 // fine axis = 0.1 % of pitch/yaw) are exact center, so jitter cannot keep the
 // ship rotating at high zoom.
-const double FineAxisDeadzone = 0.02;
+// const double FineAxisDeadzone = 0.02;
 
 var groupedZoomAxes = Pedals.Axes.RightToeBrake
 	.GroupWith(LeftStick.Axes.BrakeLever)
@@ -130,39 +132,39 @@ BuildAndRunAsConsole(new()
 					Inverted = true,
 				}),
 			},
-		// Roll is barely affected by zoom; it keeps the plain blended route.
 		RightStick.Axes.X.RouteTo(VJoy1.Axes.Roll, modifier: modifierBlendCurve),
-		// Near center the game receives pitch/yaw on a second "fine" axis scaled
-		// up by 1/FineAxisInGameScale, so the full 15-bit HID range covers the
-		// precision curve instead of ~±164 counts. Bind PitchFine/YawFine in the
-		// game to the same actions as Pitch/Yaw with their output scale
-		// (saturation) set to exactly FineAxisInGameScale, linear, no deadzone.
-		// Only one axis of a pair is ever off-center, so summing or max-wins
-		// binding logic both see a continuous value. The fine axes are only
-		// eligible while a zoom lever is pulled past FineAxisLeverThreshold, so an
-		// unzoomed stick never touches them. Note the stateful blend latches the
-		// pitch/yaw output present when the lever leaves rest; a latch beyond
-		// FineAxisInGameScale keeps that axis coarse until the lever is released.
-		RightStick.Axes.Y.RouteWithFineAxis(new()
-		{
-			CoarseAxis = VJoy1.Axes.Pitch,
-			FineAxis = VJoy1.Axes.PitchFine,
-			FineAxisScale = FineAxisInGameScale,
-			FineDeadzone = FineAxisDeadzone,
-			SwitchAxes = [.. groupedZoomAxes.SourceAxes],
-			SwitchThreshold = FineAxisLeverThreshold,
-			Modifier = modifierBlendCurve,
-		}),
-		RightStick.Axes.Twist.RouteWithFineAxis(new()
-		{
-			CoarseAxis = VJoy1.Axes.Yaw,
-			FineAxis = VJoy1.Axes.YawFine,
-			FineAxisScale = FineAxisInGameScale,
-			FineDeadzone = FineAxisDeadzone,
-			SwitchAxes = [.. groupedZoomAxes.SourceAxes],
-			SwitchThreshold = FineAxisLeverThreshold,
-			Modifier = modifierBlendCurve,
-		}),
+		RightStick.Axes.Y.RouteTo(VJoy1.Axes.Pitch, modifier: modifierBlendCurve),
+		RightStick.Axes.Twist.RouteTo(VJoy1.Axes.Yaw, modifier: modifierBlendCurve),
+		// Parked: pitch/yaw split onto fine axes. Near center the game receives
+		// pitch/yaw on a second "fine" axis scaled up by 1/FineAxisInGameScale, so
+		// the full 15-bit HID range covers the precision curve instead of ~±164
+		// counts. Bind PitchFine/YawFine in the game to the same actions as
+		// Pitch/Yaw with their output scale (saturation) set to exactly
+		// FineAxisInGameScale, linear, no deadzone. Only one axis of a pair is
+		// ever off-center, so summing or max-wins binding logic both see a
+		// continuous value. The fine axes are only eligible while a zoom lever is
+		// pulled past FineAxisLeverThreshold. Replace the two plain Pitch/Yaw
+		// routes above with these to re-enable.
+		// RightStick.Axes.Y.RouteWithFineAxis(new()
+		// {
+		// 	CoarseAxis = VJoy1.Axes.Pitch,
+		// 	FineAxis = VJoy1.Axes.PitchFine,
+		// 	FineAxisScale = FineAxisInGameScale,
+		// 	FineDeadzone = FineAxisDeadzone,
+		// 	SwitchAxes = [.. groupedZoomAxes.SourceAxes],
+		// 	SwitchThreshold = FineAxisLeverThreshold,
+		// 	Modifier = modifierBlendCurve,
+		// }),
+		// RightStick.Axes.Twist.RouteWithFineAxis(new()
+		// {
+		// 	CoarseAxis = VJoy1.Axes.Yaw,
+		// 	FineAxis = VJoy1.Axes.YawFine,
+		// 	FineAxisScale = FineAxisInGameScale,
+		// 	FineDeadzone = FineAxisDeadzone,
+		// 	SwitchAxes = [.. groupedZoomAxes.SourceAxes],
+		// 	SwitchThreshold = FineAxisLeverThreshold,
+		// 	Modifier = modifierBlendCurve,
+		// }),
 
 		LeftStick.Axes.BrakeLever.RouteTo(VJoy1.Axes.BrakeLever /*, scale: 2, offset: -1*/),
 		//TODO: the right toe brake lost its output axis (Rx is now YawFine); all
