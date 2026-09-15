@@ -709,6 +709,220 @@ public sealed class AbsoluteRelativeAxisModifierTests : IDisposable
 		Assert.Equal(-1.0, _Output.GetAxisValue(Axis.Slider1), Precision);
 	}
 
+	[Fact]
+	public void SeparateAxes_ResponseCurve_InvertsVelocityForFeedForward()
+	{
+		using var runtime = BuildRuntime(MakeOptions(initial: 0.0) with
+		{
+			Gain = 0.0,
+			TargetVelocityFeedForward = 1.0,
+			IncreaseTimeToFull = TimeSpan.FromSeconds(1.0),
+			IncreaseResponseDeadzone = 0.20,
+			IncreaseResponseExponent = 0.50,
+			OutputRiseTime = TimeSpan.Zero,
+			OutputFallTime = TimeSpan.Zero,
+			ErrorTolerance = 1e-9,
+		});
+
+		_Stick.SetAxisValue(Axis.X, 0.0);
+		Step(runtime);
+		_Stick.SetAxisValue(Axis.X, 0.5);
+		Step(runtime);
+		Assert.Equal(0.4, _Output.GetAxisValue(Axis.Slider1), Precision);
+		Assert.Equal(0.0, _Output.GetAxisValue(Axis.Slider2), Precision);
+
+		Step(runtime);
+		Assert.Equal(0.0, _Output.GetAxisValue(Axis.Slider1), Precision);
+		Assert.Equal(0.0, _Output.GetAxisValue(Axis.Slider2), Precision);
+	}
+
+	[Fact]
+	public void SeparateAxes_DynamicResponse_PredictsCoastAfterPulseStops()
+	{
+		using var runtime = BuildRuntime(MakeOptions(initial: 0.0) with
+		{
+			Gain = 10.0,
+			IncreaseTimeToFull = TimeSpan.FromSeconds(1.0),
+			DecreaseTimeToFull = TimeSpan.FromSeconds(1.0),
+			IncreaseResponseTimeConstant = TimeSpan.FromSeconds(1.0),
+			DecreaseResponseTimeConstant = TimeSpan.FromSeconds(1.0),
+			OutputRiseTime = TimeSpan.Zero,
+			OutputFallTime = TimeSpan.Zero,
+			ErrorTolerance = 1e-9,
+		});
+
+		_Stick.SetAxisValue(Axis.X, 1.0);
+		Step(runtime);
+		Assert.Equal(1.0, _Output.GetAxisValue(Axis.Slider1), Precision);
+
+		_Stick.SetAxisValue(Axis.X, Math.Exp(-1.0));
+		Step(runtime);
+		Assert.Equal(0.0, _Output.GetAxisValue(Axis.Slider1), Precision);
+		Assert.Equal(0.0, _Output.GetAxisValue(Axis.Slider2), Precision);
+		Step(runtime);
+		Assert.True(_Output.GetAxisValue(Axis.Slider2) > 0.0);
+	}
+
+	[Fact]
+	public void SeparateAxes_TargetPositionSmoothing_DelaysPathButPreservesFinalTarget()
+	{
+		_Stick.SetAxisValue(Axis.X, 0.0);
+		using var runtime = BuildRuntime(MakeOptions(initial: 0.0) with
+		{
+			Gain = 1.0,
+			TargetPositionSmoothingTimeConstant = TimeSpan.FromSeconds(2),
+			IncreaseTimeToFull = TimeSpan.Zero,
+			DecreaseTimeToFull = TimeSpan.Zero,
+			OutputRiseTime = TimeSpan.Zero,
+			OutputFallTime = TimeSpan.Zero,
+		});
+		Step(runtime);
+
+		_Stick.SetAxisValue(Axis.X, 1.0);
+		Step(runtime);
+		Assert.Equal(1.0 - Math.Exp(-0.5), _Output.GetAxisValue(Axis.Slider1), Precision);
+
+		for (var i = 0; i < 40; i++) Step(runtime);
+		Assert.InRange(_Output.GetAxisValue(Axis.Slider1), 0.999999, 1.0);
+	}
+
+	[Fact]
+	public void SeparateAxes_TargetVelocitySmoothing_RemovesQuantizedDerivativeSpike()
+	{
+		_Stick.SetAxisValue(Axis.X, 0.5);
+		using var runtime = BuildRuntime(MakeOptions(initial: 0.5) with
+		{
+			Gain = 0.0,
+			TargetVelocityFeedForward = 1.0,
+			TargetVelocitySmoothingTimeConstant = TimeSpan.FromMilliseconds(20),
+			TargetVelocityDeadband = 0.005,
+			MinOutput = 0.07,
+			OutputRiseTime = TimeSpan.Zero,
+			OutputFallTime = TimeSpan.Zero,
+		});
+		runtime.ProcessFrame(TimeSpan.FromMilliseconds(2));
+
+		_Stick.SetAxisValue(Axis.X, 0.51);
+		runtime.ProcessFrame(TimeSpan.FromMilliseconds(2));
+		Assert.InRange(_Output.GetAxisValue(Axis.Slider1), 0.45, 0.50);
+		Assert.Equal(0.0, _Output.GetAxisValue(Axis.Slider2), Precision);
+
+		for (var i = 0; i < 100; i++)
+			runtime.ProcessFrame(TimeSpan.FromMilliseconds(2));
+		Assert.Equal(0.0, _Output.GetAxisValue(Axis.Slider1), Precision);
+		Assert.Equal(0.0, _Output.GetAxisValue(Axis.Slider2), Precision);
+	}
+
+	[Fact]
+	public void SeparateAxes_Suppression_DoesNotCorrectOppositeLastSourceDirectionUntilSourceReverses()
+	{
+		_Stick.SetAxisValue(Axis.X, 0.4);
+		using var runtime = BuildRuntime(MakeOptions(initial: 0.8) with
+		{
+			SuppressOpposingPulseUntilSourceReverses = true,
+			IncreaseTimeToFull = TimeSpan.Zero,
+			DecreaseTimeToFull = TimeSpan.Zero,
+			OutputRiseTime = TimeSpan.Zero,
+			OutputFallTime = TimeSpan.Zero,
+			Gain = 10.0,
+		});
+		Step(runtime);
+
+		_Stick.SetAxisValue(Axis.X, 0.6);
+		Step(runtime);
+		Assert.Equal(0.0, _Output.GetAxisValue(Axis.Slider2), Precision);
+		Step(runtime);
+		Assert.Equal(0.0, _Output.GetAxisValue(Axis.Slider2), Precision);
+
+		_Stick.SetAxisValue(Axis.X, 0.3);
+		Step(runtime);
+		Assert.Equal(1.0, _Output.GetAxisValue(Axis.Slider2), Precision);
+	}
+
+	[Fact]
+	public void SeparateAxes_AdvancedOptions_MatchBidirectionalNetOutputFrameByFrame()
+	{
+		// Every advanced option enabled at once. The two-axis route must emit the
+		// same net command (ZoomIn - ZoomOut) that the single bidirectional axis
+		// emits, and both models must therefore stay in lock-step.
+		var options = MakeOptions(initial: 0.2) with
+		{
+			Gain = 6.0,
+			TargetVelocityFeedForward = 1.0,
+			TargetVelocitySmoothingTimeConstant = TimeSpan.FromMilliseconds(15),
+			TargetVelocityDeadband = 0.005,
+			TargetPositionSmoothingTimeConstant = TimeSpan.FromMilliseconds(30),
+			SuppressOpposingPulseUntilSourceReverses = true,
+			DirectionReversalBoostTime = TimeSpan.FromMilliseconds(20),
+			IncreaseResponseDeadzone = 0.04,
+			DecreaseResponseDeadzone = 0.05,
+			IncreaseResponseExponent = 0.9,
+			DecreaseResponseExponent = 0.85,
+			IncreaseResponseTimeConstant = TimeSpan.FromMilliseconds(80),
+			DecreaseResponseTimeConstant = TimeSpan.FromMilliseconds(120),
+			MinOutput = 0.07,
+			ErrorTolerance = 0.003,
+			OutputRiseTime = TimeSpan.FromMilliseconds(8),
+			OutputFallTime = TimeSpan.FromMilliseconds(12),
+			IncreaseTimeToFull = TimeSpan.FromMilliseconds(500),
+			DecreaseTimeToFull = TimeSpan.FromMilliseconds(400),
+			IncreaseEdgeHoldTime = TimeSpan.FromMilliseconds(300),
+			DecreaseEdgeHoldTime = TimeSpan.FromMilliseconds(300),
+		};
+		_Stick.SetAxisValue(Axis.X, 0.2);
+		using var dual = BuildRuntime(options);
+
+		using var bidiFakes = new FakeDeviceManager();
+		var bidiStick = bidiFakes.AddInputDevice("BidiStick").AddAxis(Axis.X).Build();
+		var bidiOutput = bidiFakes.AddOutputDevice().AddAxis(Axis.Slider1).Build();
+		bidiStick.SetAxisValue(Axis.X, 0.2);
+		using var bidi = FakesRuntime.Build(new()
+		{
+			Name = "bidi",
+			ConnectedDevices = bidiFakes.InputDevices,
+			OutputDeviceFactory = bidiFakes.OutputDeviceFactory,
+			Routes =
+			[
+				bidiStick.BindAxis(Axis.X).RouteAbsoluteRelative(options with
+				{
+					IncreaseAxis = bidiOutput.BindAxis(Axis.Slider1),
+					DecreaseAxis = bidiOutput.BindAxis(Axis.Slider1),
+				}),
+			],
+		});
+
+		var dt = TimeSpan.FromMilliseconds(2);
+		var sawIncrease = false;
+		var sawDecrease = false;
+		for (var frame = 0; frame < 3000; frame++)
+		{
+			// Slow pull, hold, fast reversal to the bottom rail, hold, ramp to the top rail, hold.
+			var seconds = frame * 0.002;
+			var input = seconds switch
+			{
+				< 1.5 => 0.2 + 0.4 * (seconds / 1.5),
+				< 2.0 => 0.6,
+				< 2.3 => 0.6 - 0.6 * ((seconds - 2.0) / 0.3),
+				< 3.0 => 0.0,
+				< 5.0 => (seconds - 3.0) / 2.0,
+				_ => 1.0,
+			};
+			_Stick.SetAxisValue(Axis.X, input);
+			bidiStick.SetAxisValue(Axis.X, input);
+			dual.ProcessFrame(dt);
+			bidi.ProcessFrame(dt);
+
+			var increase = _Output.GetAxisValue(Axis.Slider1);
+			var decrease = _Output.GetAxisValue(Axis.Slider2);
+			sawIncrease |= increase > 0.5;
+			sawDecrease |= decrease > 0.5;
+			Assert.Equal(bidiOutput.GetAxisValue(Axis.Slider1), increase - decrease, Precision);
+		}
+
+		Assert.True(sawIncrease, "the ZoomIn axis never pulsed strongly");
+		Assert.True(sawDecrease, "the ZoomOut axis never pulsed strongly");
+	}
+
 	private AbsoluteRelativeAxisOptions MakeOptions(double initial) => new()
 	{
 		IncreaseAxis = _Output.BindAxis(Axis.Slider1),

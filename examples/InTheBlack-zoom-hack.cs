@@ -6,6 +6,8 @@
 //#:project ../src/Overlay.Integration/Overlay.Integration.csproj
 
 using System.Collections.Immutable;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using SharpSticks.InputSynthesis.Mouse;
 using static System.TimeSpan;
 
@@ -36,9 +38,8 @@ using static System.TimeSpan;
 [assembly: RenameDevice(DeviceNames.VirpilControls20220407VpcRudderPedals, "Pedals")]
 #endif
 
-var zoomProfile = ZoomProfile.FromEnvironment();
-Console.WriteLine(
-	$"Zoom profile: {zoomProfile.Name} (set SHARPSTICKS_ZOOM_PROFILE to low-latency, balanced, or smooth)");
+var zoomSettings = ZoomSettings.Load();
+Console.WriteLine($"Zoom calibration: {zoomSettings.Name} ({zoomSettings.LoadedFrom})");
 
 var groupedZoomAxes = Pedals.Axes.RightToeBrake
 	.GroupWith(LeftStick.Axes.BrakeLever)
@@ -101,7 +102,7 @@ BuildAndRunAsConsole(new()
 		LeftStick.Buttons.Outer2WayUp.RouteTo(VJoy1.Buttons.CenterHeadTracking),
 		// Leave the first 5% of lever travel completely unzoomed. Beyond -0.9,
 		// the remaining physical travel maps continuously onto 0..100% zoom.
-		.. LeftStick.Axes.BrakeLever.RouteWhenInRange(-0.9d, 1d, VJoy1.Buttons.HoldForZoom,
+		.. LeftStick.Axes.BrakeLever.RouteWhenInRange(zoomSettings.SourceInputMinimum, zoomSettings.SourceInputMaximum, VJoy1.Buttons.HoldForZoom,
 				options: new()
 				{
 					IncludeMax = true,
@@ -120,50 +121,56 @@ BuildAndRunAsConsole(new()
 
 		LeftStick.Axes.BrakeLever.RouteTo(VJoy1.Axes.BrakeLever /*, scale: 2, offset: -1*/),
 		Pedals.Axes.RightToeBrake.RouteTo(VJoy1.Axes.RightToeBrake, scale: 2, offset: -1),
-		// simulate absolute zoom with 2 virtual relative axes
+		// Simulate one absolute lever with the game's separate relative ZoomIn and ZoomOut axes.
 		LeftStick.Axes.BrakeLever.RouteAbsoluteRelative(new()
 		{
-			IncreaseAxis = VJoy1.Axes.ZoomInOut,
-			DecreaseAxis = VJoy1.Axes.ZoomInOut,
+			IncreaseAxis = VJoy1.Axes.ZoomIn,
+			DecreaseAxis = VJoy1.Axes.ZoomOut,
+			Minimum = zoomSettings.Minimum,
+			Maximum = zoomSettings.Maximum,
+			InitialValue = zoomSettings.InitialValue,
+			IncreaseRestPosition = zoomSettings.IncreaseRestPosition,
+			DecreaseRestPosition = zoomSettings.DecreaseRestPosition,
 			// The lever is a signed axis resting at -1. The default source
 			// range is [0, 1], which throws away the first half of the pull.
-			SourceInputMinimum = -0.9,
-			SourceInputMaximum = 1.0,
-			Gain = zoomProfile.Gain,
+			SourceInputMinimum = zoomSettings.SourceInputMinimum,
+			SourceInputMaximum = zoomSettings.SourceInputMaximum,
+			Gain = zoomSettings.Gain,
 			// Feed the requested target velocity forward immediately; Gain then
 			// corrects residual position error instead of trailing smooth pulls.
-			TargetVelocityFeedForward = zoomProfile.TargetVelocityFeedForward,
-			TargetVelocitySmoothingTimeConstant = zoomProfile.TargetVelocitySmoothingTimeConstant,
-			TargetVelocityDeadband = zoomProfile.TargetVelocityDeadband,
-			TargetPositionSmoothingTimeConstant = zoomProfile.TargetPositionSmoothingTimeConstant,
-			SuppressOpposingPulseUntilSourceReverses = true,
-			DirectionReversalBoostTime = zoomProfile.DirectionReversalBoostTime,
+			TargetVelocityFeedForward = zoomSettings.TargetVelocityFeedForward,
+			TargetVelocitySmoothingTimeConstant = FromMilliseconds(zoomSettings.TargetVelocitySmoothingMilliseconds),
+			TargetVelocityDeadband = zoomSettings.TargetVelocityDeadband,
+			TargetPositionSmoothingTimeConstant = FromMilliseconds(zoomSettings.TargetPositionSmoothingMilliseconds),
+			SuppressOpposingPulseUntilSourceReverses = zoomSettings.SuppressOpposingPulseUntilSourceReverses,
+			DirectionReversalBoostTime = FromMilliseconds(zoomSettings.DirectionReversalBoostMilliseconds),
 			// Fitted from direct fixed-pulse tests, independently of the tracking
 			// controller. Pulses below about 0.07 produced no visible HUD motion.
-			IncreaseResponseDeadzone = 0.042,
-			DecreaseResponseDeadzone = 0.041,
-			IncreaseResponseExponent = 0.95,
-			DecreaseResponseExponent = 0.84,
+			IncreaseResponseDeadzone = zoomSettings.IncreaseResponseDeadzone,
+			DecreaseResponseDeadzone = zoomSettings.DecreaseResponseDeadzone,
+			IncreaseResponseExponent = zoomSettings.IncreaseResponseExponent,
+			DecreaseResponseExponent = zoomSettings.DecreaseResponseExponent,
 			// Do not model response inertia here. Predicting coast after the lever
 			// stops causes an opposite correction and a visible backward bounce.
-			IncreaseResponseTimeConstant = TimeSpan.Zero,
-			DecreaseResponseTimeConstant = TimeSpan.Zero,
+			IncreaseResponseTimeConstant = FromMilliseconds(zoomSettings.IncreaseResponseTimeConstantMilliseconds),
+			DecreaseResponseTimeConstant = FromMilliseconds(zoomSettings.DecreaseResponseTimeConstantMilliseconds),
 			// Clear the larger directional pickup deadzone when a correction is
 			// required. One normalized visible meter step was about 0.00245.
-			MinOutput = zoomProfile.MinOutput,
-			ErrorTolerance = zoomProfile.ErrorTolerance,
+			MinOutput = zoomSettings.MinOutput,
+			MaxOutput = zoomSettings.MaxOutput,
+			ErrorTolerance = zoomSettings.ErrorTolerance,
 			// Pin the lever at a rail → drive a full pulse that way for this
 			// long, so the game is slammed to the stop and mirrors the lever.
 			// Set ≥ the *TimeToFull below (the game's full-travel time).
-			IncreaseEdgeHoldTime = FromSeconds(0.75),
-			DecreaseEdgeHoldTime = FromSeconds(0.75),
-			OutputRiseTime = zoomProfile.OutputRiseTime,
-			OutputFallTime = zoomProfile.OutputFallTime,
+			IncreaseEdgeHoldTime = FromMilliseconds(zoomSettings.IncreaseEdgeHoldMilliseconds),
+			DecreaseEdgeHoldTime = FromMilliseconds(zoomSettings.DecreaseEdgeHoldMilliseconds),
+			OutputRiseTime = FromMilliseconds(zoomSettings.OutputRiseMilliseconds),
+			OutputFallTime = FromMilliseconds(zoomSettings.OutputFallMilliseconds),
 			// Step-and-hold calibration: these deliberately advance the internal
 			// model faster than the earlier full-pulse fit, which otherwise kept the
 			// minimum pulse active and drove through every requested position.
-			IncreaseTimeToFull = FromSeconds(0.900),
-			DecreaseTimeToFull = FromSeconds(0.700),
+			IncreaseTimeToFull = FromMilliseconds(zoomSettings.IncreaseTimeToFullMilliseconds),
+			DecreaseTimeToFull = FromMilliseconds(zoomSettings.DecreaseTimeToFullMilliseconds),
 		}),
 	],
 });
@@ -214,34 +221,100 @@ static class SharedNames
 	public const string ZoomInOut = "ZoomInOut";
 }
 
-readonly record struct ZoomProfile(
-	string Name,
-	double Gain,
-	double TargetVelocityFeedForward,
-	TimeSpan TargetVelocitySmoothingTimeConstant,
-	double TargetVelocityDeadband,
-	TimeSpan TargetPositionSmoothingTimeConstant,
-	double MinOutput,
-	double ErrorTolerance,
-	TimeSpan OutputRiseTime,
-	TimeSpan OutputFallTime,
-	TimeSpan DirectionReversalBoostTime)
+sealed record ZoomSettings
 {
-	public static ZoomProfile FromEnvironment()
+	public string Name { get; init; } = "unnamed";
+	public double SourceInputMinimum { get; init; }
+	public double SourceInputMaximum { get; init; }
+	public double Minimum { get; init; }
+	public double Maximum { get; init; }
+	public double InitialValue { get; init; }
+	public double IncreaseRestPosition { get; init; }
+	public double DecreaseRestPosition { get; init; }
+	public double Gain { get; init; }
+	public double TargetVelocityFeedForward { get; init; }
+	public double TargetVelocitySmoothingMilliseconds { get; init; }
+	public double TargetVelocityDeadband { get; init; }
+	public double TargetPositionSmoothingMilliseconds { get; init; }
+	public bool SuppressOpposingPulseUntilSourceReverses { get; init; }
+	public double DirectionReversalBoostMilliseconds { get; init; }
+	public double IncreaseResponseDeadzone { get; init; }
+	public double DecreaseResponseDeadzone { get; init; }
+	public double IncreaseResponseExponent { get; init; }
+	public double DecreaseResponseExponent { get; init; }
+	public double IncreaseResponseTimeConstantMilliseconds { get; init; }
+	public double DecreaseResponseTimeConstantMilliseconds { get; init; }
+	public double MinOutput { get; init; }
+	public double MaxOutput { get; init; }
+	public double ErrorTolerance { get; init; }
+	public double IncreaseEdgeHoldMilliseconds { get; init; }
+	public double DecreaseEdgeHoldMilliseconds { get; init; }
+	public double OutputRiseMilliseconds { get; init; }
+	public double OutputFallMilliseconds { get; init; }
+	public double IncreaseTimeToFullMilliseconds { get; init; }
+	public double DecreaseTimeToFullMilliseconds { get; init; }
+	public string LoadedFrom { get; private init; } = string.Empty;
+
+	public static ZoomSettings Load()
 	{
-		var name = Environment.GetEnvironmentVariable("SHARPSTICKS_ZOOM_PROFILE") ?? "balanced";
-		return name.Trim().ToLowerInvariant() switch
+		var configured = Environment.GetEnvironmentVariable("SHARPSTICKS_ZOOM_CONFIG");
+		var candidates = string.IsNullOrWhiteSpace(configured)
+			? new[]
+			{
+				Path.Combine(Environment.CurrentDirectory, "examples", "InTheBlack-zoom.json"),
+				Path.Combine(Environment.CurrentDirectory, "InTheBlack-zoom.json"),
+			}
+			: new[] { Path.GetFullPath(configured) };
+		var path = candidates.FirstOrDefault(File.Exists)
+			?? throw new FileNotFoundException(
+				$"Zoom calibration JSON was not found. Looked in: {string.Join(", ", candidates)}");
+		var settings = JsonSerializer.Deserialize(File.ReadAllText(path), ZoomSettingsJsonContext.Default.ZoomSettings)
+			?? throw new InvalidDataException($"Zoom calibration JSON '{path}' is empty.");
+		settings.Validate(path);
+		return settings with { LoadedFrom = Path.GetFullPath(path) };
+	}
+
+	private void Validate(string path)
+	{
+		if (SourceInputMaximum <= SourceInputMinimum)
+			throw new InvalidDataException($"{path}: SourceInputMaximum must be greater than SourceInputMinimum.");
+		if (Maximum <= Minimum || InitialValue < Minimum || InitialValue > Maximum)
+			throw new InvalidDataException($"{path}: Minimum, Maximum, and InitialValue do not describe a valid initial range.");
+		if (IncreaseRestPosition is < 0 or > 1 || DecreaseRestPosition is < 0 or > 1 || MaxOutput is < 0 or > 1)
+			throw new InvalidDataException($"{path}: rest positions and MaxOutput must be within [0, 1].");
+		if (IncreaseTimeToFullMilliseconds <= 0 || DecreaseTimeToFullMilliseconds <= 0)
+			throw new InvalidDataException($"{path}: directional time-to-full values must be positive.");
+		foreach (var (name, value) in new[]
 		{
-			"low-latency" or "latency" => new("low-latency", 5.0, 1.0, FromMilliseconds(5), 0.005, TimeSpan.Zero, 0.070,
-				0.0032,
-				TimeSpan.Zero, TimeSpan.Zero, TimeSpan.Zero),
-			"balanced" => new("balanced", 5.0, 1.0, FromMilliseconds(10), 0.005, FromMilliseconds(25), 0.070, 0.0032,
-				FromMilliseconds(8), FromMilliseconds(12), TimeSpan.Zero),
-			"smooth" or "smoothness" => new("smooth", 5.0, 1.0, FromMilliseconds(20), 0.005, FromMilliseconds(60),
-				0.070, 0.0032,
-				FromMilliseconds(20), FromMilliseconds(30), TimeSpan.Zero),
-			_ => throw new ArgumentException(
-				$"Unknown SHARPSTICKS_ZOOM_PROFILE '{name}'. Use low-latency, balanced, or smooth."),
-		};
+			(nameof(Gain), Gain),
+			(nameof(IncreaseRestPosition), IncreaseRestPosition),
+			(nameof(DecreaseRestPosition), DecreaseRestPosition),
+			(nameof(TargetVelocityFeedForward), TargetVelocityFeedForward),
+			(nameof(TargetVelocitySmoothingMilliseconds), TargetVelocitySmoothingMilliseconds),
+			(nameof(TargetVelocityDeadband), TargetVelocityDeadband),
+			(nameof(TargetPositionSmoothingMilliseconds), TargetPositionSmoothingMilliseconds),
+			(nameof(DirectionReversalBoostMilliseconds), DirectionReversalBoostMilliseconds),
+			(nameof(IncreaseResponseDeadzone), IncreaseResponseDeadzone),
+			(nameof(DecreaseResponseDeadzone), DecreaseResponseDeadzone),
+			(nameof(IncreaseResponseExponent), IncreaseResponseExponent),
+			(nameof(DecreaseResponseExponent), DecreaseResponseExponent),
+			(nameof(IncreaseResponseTimeConstantMilliseconds), IncreaseResponseTimeConstantMilliseconds),
+			(nameof(DecreaseResponseTimeConstantMilliseconds), DecreaseResponseTimeConstantMilliseconds),
+			(nameof(MinOutput), MinOutput),
+			(nameof(MaxOutput), MaxOutput),
+			(nameof(ErrorTolerance), ErrorTolerance),
+			(nameof(IncreaseEdgeHoldMilliseconds), IncreaseEdgeHoldMilliseconds),
+			(nameof(DecreaseEdgeHoldMilliseconds), DecreaseEdgeHoldMilliseconds),
+			(nameof(OutputRiseMilliseconds), OutputRiseMilliseconds),
+			(nameof(OutputFallMilliseconds), OutputFallMilliseconds),
+		})
+		{
+			if (!double.IsFinite(value) || value < 0)
+				throw new InvalidDataException($"{path}: {name} must be a finite non-negative number.");
+		}
 	}
 }
+
+[JsonSourceGenerationOptions(PropertyNameCaseInsensitive = true, ReadCommentHandling = JsonCommentHandling.Skip)]
+[JsonSerializable(typeof(ZoomSettings))]
+partial class ZoomSettingsJsonContext : JsonSerializerContext;

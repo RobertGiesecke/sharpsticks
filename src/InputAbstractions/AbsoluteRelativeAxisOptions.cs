@@ -152,10 +152,11 @@ public readonly record struct AbsoluteRelativeAxisOptions()
 	public double TargetVelocityDeadband { get; init; }
 
 	/// <summary>
-	/// Optional first-order smoothing of the absolute target position in
-	/// bidirectional mode. It changes only the path and delay used to approach a
-	/// target; a held source still converges to exactly the same final position.
-	/// Zero follows the raw source target immediately.
+	/// Optional first-order smoothing of the absolute target position, applied
+	/// identically in bidirectional and two-axis mode. It changes only the path
+	/// and delay used to approach a target; a held source still converges to
+	/// exactly the same final position. Zero follows the raw source target
+	/// immediately.
 	/// </summary>
 	public TimeSpan TargetPositionSmoothingTimeConstant { get; init; }
 

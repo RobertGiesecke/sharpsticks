@@ -94,6 +94,14 @@ internal sealed record AbsoluteRelativeAxisModifier :
 		public double LastActualDecrease { get; private set; }
 		public RelativeDirection? LastActiveDirection { get; private set; }
 
+		// Two-axis mode: each direction's runtime modifier reports its slewed
+		// pulse once per frame. The shared model advances when both directions
+		// have reported, regardless of which route the runtime evaluates first.
+		private double _DualIncreasePulse;
+		private double _DualDecreasePulse;
+		private bool _DualIncreaseReported;
+		private bool _DualDecreaseReported;
+
 		/// <summary>The target, normalized to [0,1] across the range — 1 at the
 		/// top rail, 0 at the bottom. Used to detect the edge-hold extremes.</summary>
 		public double NormalizedTargetFor(double input) => NormalizeTarget(MapInputToTarget(input));
@@ -227,6 +235,45 @@ internal sealed record AbsoluteRelativeAxisModifier :
 			LastCurrentAfter = Current;
 		}
 
+		/// <summary>
+		/// Two-axis integration. Each output has its own response curve, so their
+		/// predicted velocities are combined rather than applying one curve to the
+		/// difference between their pulse magnitudes.
+		/// </summary>
+		public void AdvanceDual(double input, double increasePulse, double decreasePulse, double elapsedSeconds)
+		{
+			SetActual(RelativeDirection.Increase, increasePulse);
+			SetActual(RelativeDirection.Decrease, decreasePulse);
+			var target = MapInputToTarget(input);
+			var error = target - Current;
+			var desiredVelocity =
+				VelocityFraction(RelativeDirection.Increase, increasePulse) * UnitsPerSecond(RelativeDirection.Increase) -
+				VelocityFraction(RelativeDirection.Decrease, decreasePulse) * UnitsPerSecond(RelativeDirection.Decrease);
+			if (HasDynamicResponse())
+			{
+				AdvanceDynamicVelocity(desiredVelocity, elapsedSeconds);
+				// Same rest condition as AdvanceNet: no pulse at all (not merely a
+				// pulse inside the response deadzone) and the modeled velocity gone.
+				if (increasePulse == 0.0 && decreasePulse == 0.0 && Math.Abs(_Velocity) < 1e-6 &&
+					Math.Abs(error) <= _Options.ErrorTolerance)
+					Current = target;
+				LastCurrentAfter = Current;
+				return;
+			}
+
+			if (Math.Abs(error) <= _Options.ErrorTolerance)
+			{
+				Current = target;
+				LastCurrentAfter = Current;
+				return;
+			}
+
+			var step = desiredVelocity * elapsedSeconds;
+			if (Math.Sign(step) == Math.Sign(error) && Math.Abs(step) > Math.Abs(error)) step = error;
+			Current = Clamp(Current + step);
+			LastCurrentAfter = Current;
+		}
+
 		private bool HasDynamicResponse() =>
 			_Options.IncreaseResponseTimeConstant > TimeSpan.Zero ||
 			_Options.DecreaseResponseTimeConstant > TimeSpan.Zero;
@@ -238,6 +285,11 @@ internal sealed record AbsoluteRelativeAxisModifier :
 				? 0.0
 				: Math.Sign(netPulse) * VelocityFraction(pulseDirection, Math.Abs(netPulse)) *
 					UnitsPerSecond(pulseDirection);
+			AdvanceDynamicVelocity(desiredVelocity, elapsedSeconds);
+		}
+
+		private void AdvanceDynamicVelocity(double desiredVelocity, double elapsedSeconds)
+		{
 			var responseDirection = desiredVelocity != 0.0
 				? (desiredVelocity > 0.0 ? RelativeDirection.Increase : RelativeDirection.Decrease)
 				: (_Velocity >= 0.0 ? RelativeDirection.Increase : RelativeDirection.Decrease);
@@ -352,6 +404,38 @@ internal sealed record AbsoluteRelativeAxisModifier :
 			{
 				LastActualDecrease = value;
 			}
+		}
+
+		/// <summary>
+		/// Two-axis mode hand-off. Each direction reports the pulse it actually
+		/// emitted this frame; once both have reported, the shared model is
+		/// advanced with the combined signed command and the frame is closed.
+		/// Route evaluation order does not matter, and a direction reporting
+		/// twice before its partner (which cannot happen with the paired routes
+		/// the builder creates) simply overwrites its own pending value.
+		/// </summary>
+		public void ReportDualPulse(RelativeDirection direction, double pulseMagnitude, double controlInput,
+			double elapsedSeconds)
+		{
+			if (direction == RelativeDirection.Increase)
+			{
+				_DualIncreasePulse = pulseMagnitude;
+				_DualIncreaseReported = true;
+			}
+			else
+			{
+				_DualDecreasePulse = pulseMagnitude;
+				_DualDecreaseReported = true;
+			}
+
+			if (!_DualIncreaseReported || !_DualDecreaseReported)
+			{
+				return;
+			}
+
+			_DualIncreaseReported = false;
+			_DualDecreaseReported = false;
+			AdvanceDual(controlInput, _DualIncreasePulse, _DualDecreasePulse, elapsedSeconds);
 		}
 
 		private double NormalizeTarget(double target)
@@ -625,6 +709,14 @@ internal sealed record AbsoluteRelativeAxisModifier :
 			public double EdgeHeldSeconds;
 			public long LastTimestamp;
 			public bool HasTimestamp;
+			public double LastTarget;
+			public bool HasTarget;
+			public double SmoothedTargetVelocity;
+			public bool HasSmoothedTargetVelocity;
+			public double SmoothedTarget;
+			public bool HasSmoothedTarget;
+			public int LastTargetDirection;
+			public double ReversalBoostRemainingSeconds;
 		}
 
 		private readonly RelativeDirection _Direction;
@@ -653,14 +745,43 @@ internal sealed record AbsoluteRelativeAxisModifier :
 
 		protected override double Apply(double input, JoystickState?[] states, ref PulseState state, ApplyMode mode)
 		{
-			// GetDesiredPulseMagnitude only records debug-view fields. The
-			// per-instance pulse magnitude lives in the state struct (peeks
-			// run on a copy); SharedState is shared with the paired direction
-			// and sits outside the struct, so it is only advanced on real
-			// frames.
 			var now = TimeSource.GetTimestamp();
 			var elapsedSeconds = ElapsedSeconds(state.HasTimestamp, state.LastTimestamp, now);
-			var desiredPulseMagnitude = SharedState.GetDesiredPulseMagnitude(input, _Direction);
+			var rawTarget = SharedState.TargetForInput(input);
+			var target = rawTarget;
+			var targetSmoothingSeconds = SharedState.Options.TargetPositionSmoothingTimeConstant.TotalSeconds;
+			if (state.HasSmoothedTarget && elapsedSeconds > 0.0 && targetSmoothingSeconds > 0.0)
+			{
+				var decay = Math.Exp(-elapsedSeconds / targetSmoothingSeconds);
+				target = rawTarget + (state.SmoothedTarget - rawTarget) * decay;
+			}
+			if (mode == ApplyMode.Update)
+			{
+				state.SmoothedTarget = target;
+				state.HasSmoothedTarget = true;
+			}
+
+			var controlInput = SharedState.InputForTarget(target);
+			var rawTargetVelocity = state.HasTarget && elapsedSeconds > 0.0
+				? (target - state.LastTarget) / elapsedSeconds
+				: 0.0;
+			var targetVelocity = rawTargetVelocity;
+			var velocitySmoothingSeconds = SharedState.Options.TargetVelocitySmoothingTimeConstant.TotalSeconds;
+			if (state.HasTarget && elapsedSeconds > 0.0 && velocitySmoothingSeconds > 0.0)
+			{
+				var previous = state.HasSmoothedTargetVelocity ? state.SmoothedTargetVelocity : 0.0;
+				var decay = Math.Exp(-elapsedSeconds / velocitySmoothingSeconds);
+				targetVelocity = rawTargetVelocity + (previous - rawTargetVelocity) * decay;
+			}
+			if (mode == ApplyMode.Update)
+			{
+				state.SmoothedTargetVelocity = targetVelocity;
+				state.HasSmoothedTargetVelocity = true;
+			}
+
+			var velocityFeedForward = SharedState.GetPulseForTargetVelocity(targetVelocity);
+			var desiredPulseMagnitude = SharedState.GetDesiredPulseMagnitude(
+				controlInput, _Direction, velocityFeedForward);
 
 			// Edge hold: this direction's own rail (top for Increase, bottom for
 			// Decrease) — force full drive there for the configured time.
@@ -673,14 +794,51 @@ internal sealed record AbsoluteRelativeAxisModifier :
 				desiredPulseMagnitude = _MaxOutput;
 			}
 
+			if (SharedState.Options.SuppressOpposingPulseUntilSourceReverses)
+			{
+				var velocityEpsilon = Math.Max(0.002, Math.Abs(SharedState.Options.TargetVelocityDeadband));
+				var targetDirection = Math.Abs(targetVelocity) > velocityEpsilon
+					? Math.Sign(targetVelocity)
+					: state.LastTargetDirection;
+				if (mode == ApplyMode.Update && Math.Abs(targetVelocity) > velocityEpsilon)
+				{
+					if (state.LastTargetDirection != 0 && targetDirection != state.LastTargetDirection)
+						state.ReversalBoostRemainingSeconds =
+							SharedState.Options.DirectionReversalBoostTime.TotalSeconds;
+					state.LastTargetDirection = targetDirection;
+				}
+				if (state.ReversalBoostRemainingSeconds > 0.0)
+				{
+					if ((_Direction == RelativeDirection.Increase && targetDirection > 0) ||
+						(_Direction == RelativeDirection.Decrease && targetDirection < 0))
+						desiredPulseMagnitude = _MaxOutput;
+					if (mode == ApplyMode.Update)
+						state.ReversalBoostRemainingSeconds = Math.Max(0.0,
+							state.ReversalBoostRemainingSeconds - elapsedSeconds);
+				}
+				if ((_Direction == RelativeDirection.Increase && targetDirection < 0) ||
+					(_Direction == RelativeDirection.Decrease && targetDirection > 0))
+					desiredPulseMagnitude = 0.0;
+			}
+
 			state.CurrentPulseMagnitude = Slew(state.CurrentPulseMagnitude, desiredPulseMagnitude,
 				_OutputRiseSeconds, _OutputFallSeconds, elapsedSeconds);
+			if (SharedState.Options.SuppressOpposingPulseUntilSourceReverses &&
+				((_Direction == RelativeDirection.Increase && state.LastTargetDirection < 0) ||
+				 (_Direction == RelativeDirection.Decrease && state.LastTargetDirection > 0)))
+				state.CurrentPulseMagnitude = 0.0;
 			if (mode == ApplyMode.Update)
 			{
 				state.EdgeHeldSeconds = atEdge ? state.EdgeHeldSeconds + elapsedSeconds : 0.0;
-				SharedState.Advance(input, _Direction, state.CurrentPulseMagnitude, elapsedSeconds);
+				// Both directions slew independently, but the consumer sees them at
+				// the same time. Defer the shared model update until both pulses for
+				// this frame are known, then integrate their combined command the
+				// same way a bidirectional output would be integrated.
+				SharedState.ReportDualPulse(_Direction, state.CurrentPulseMagnitude, controlInput, elapsedSeconds);
 				state.LastTimestamp = now;
 				state.HasTimestamp = true;
+				state.LastTarget = target;
+				state.HasTarget = true;
 			}
 
 			return MapPulseToSignedOutput(_RestPosition, state.CurrentPulseMagnitude);
