@@ -1,7 +1,7 @@
 #!/usr/bin/env dotnet
 
-#:package SharpSticks.Editor@0.1.0-debug10
-#:package SharpSticks.Overlay.Integration@0.1.0-debug10
+#:package SharpSticks.Editor@0.1.0-debug11
+#:package SharpSticks.Overlay.Integration@0.1.0-debug11
 
 using System.Collections.Immutable;
 using System.Text.Json;
@@ -56,8 +56,18 @@ const double StickCenterDeadzone = 0.05;
 // ship rotating at high zoom.
 // const double FineAxisDeadzone = 0.02;
 
-var groupedZoomAxes = Pedals.Axes.RightToeBrake
-	.GroupWith(LeftStick.Axes.BrakeLever)
+// Lever travel that still counts as fully released. The right toe brake rests
+// at about 0.2 %, which would otherwise keep the blend engaged forever and stop
+// the latched position from clearing on zoom-out.
+const double ZoomLeverDeadzone = 0.02;
+// The blend follows lever^ZoomBlendExponent instead of the lever itself. The
+// eye needs stick changes scaled by roughly 1/zoom; with zoom linear in the
+// lever (1x..40x) that is ~20 % at 10 % pull and ~5 % at half pull, which a
+// linear blend misses by an order of magnitude. Lower = precision earlier.
+const double ZoomBlendExponent = 0.15;
+
+var groupedZoomAxes = (Pedals.Axes.RightToeBrake with { Deadzone = ZoomLeverDeadzone })
+	.GroupWith(LeftStick.Axes.BrakeLever with { Deadzone = ZoomLeverDeadzone })
 	.WithAxisMode(AxisMode.Unsigned);
 
 var modifierBlendCurve = new BlendedAxisCurve
@@ -70,12 +80,16 @@ var modifierBlendCurve = new BlendedAxisCurve
 	[
 		.. groupedZoomAxes.SourceAxes,
 	],
+	BlendFactorCurve = new AxisCurve { Exponent = ZoomBlendExponent },
+	// Zooming in latches the current pitch/yaw output; from then on only stick
+	// changes apply, scaled down by the blend. Zooming out fades the latched
+	// offset away in step with the lever, so nothing remains at no zoom.
 	Stateful = true,
-	// Engaging never jumps, but the pitch/yaw held at that moment is not carried
-	// forever either: within about half a second the output relaxes onto the
-	// blended curve, so a centered stick means no rotation even at 40x zoom
-	// and the value drops into the fine axes' range by itself.
-	OffsetDecayTime = FromMilliseconds(500),
+	// Between 90 % and 99 % lever the latched offset fades out as well, so at
+	// full zoom the output is the precision curve alone and a centered stick
+	// is a centered ship.
+	OffsetFadeStart = 0.9,
+	OffsetFadeEnd = 0.99,
 };
 
 BuildAndRunAsConsole(new()
@@ -135,10 +149,9 @@ BuildAndRunAsConsole(new()
 					Inverted = true,
 				}),
 			},
-		// Centre deadzone (rescaled, no step) so a resting stick is an exact zero:
-		// at 20-40x zoom even a 2-3 % resting offset is a permanent rotation
-		// through the 1 % precision curve. With the blend's offset decay the output
-		// then settles on exactly zero within half a second.
+		// Centre deadzone (rescaled, no step) so a resting, sprung stick reads an
+		// exact zero instead of a 2-3 % offset. The twist has no spring and is
+		// simply held; the latch makes wherever it sits at zoom-in the reference.
 		(RightStick.Axes.X with { Deadzone = StickCenterDeadzone }).RouteTo(VJoy1.Axes.Roll, modifier: modifierBlendCurve),
 		(RightStick.Axes.Y with { Deadzone = StickCenterDeadzone }).RouteTo(VJoy1.Axes.Pitch, modifier: modifierBlendCurve),
 		(RightStick.Axes.Twist with { Deadzone = StickCenterDeadzone }).RouteTo(VJoy1.Axes.Yaw, modifier: modifierBlendCurve),
