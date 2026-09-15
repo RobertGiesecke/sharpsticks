@@ -118,9 +118,9 @@ public sealed record BlendedAxisCurve :
 		internal struct LatchState
 		{
 			public bool HasState;
-			public double LastInput;
-			public double LastOutput;
+			public double Offset;
 			public double LastFactorT;
+			public double LastBlend;
 			public long LastTimestamp;
 		}
 
@@ -153,7 +153,8 @@ public sealed record BlendedAxisCurve :
 		{
 			var (blend, factorT) = ReadBlend(states, mode);
 			var normal = _NormalCurve.Apply(input, states, mode);
-			var blended = normal * (1.0 - blend) + _PrecisionCurve.Apply(input, states, mode) * blend;
+			var precision = _PrecisionCurve.Apply(input, states, mode);
+			var blended = Mix(normal, precision, blend);
 
 			if (!_Source.Stateful)
 			{
@@ -161,85 +162,94 @@ public sealed record BlendedAxisCurve :
 			}
 
 			// Modifier at rest fully restores the normal curve and clears any
-			// latched state so the next engagement starts fresh.
+			// held offset so the next engagement starts fresh.
 			if (factorT <= _Source.RestThreshold)
 			{
 				state.HasState = false;
+				state.Offset = 0.0;
 				return normal;
 			}
 
+			// The output is always the blended curve at the current input plus a
+			// held offset. Without an offset there is nothing to remember about
+			// where the input has been: the mixed curve simply applies.
 			var now = _TimeSource.GetTimestamp();
 			if (!state.HasState)
 			{
-				// Latch the normal-curve output — minus whatever share the top-end
-				// fade has already removed at this factor, so engaging straight into
-				// the fade zone behaves like sliding into it.
-				state.LastInput = input;
-				state.LastOutput = normal * OffsetScale(factorT);
-				state.LastTimestamp = now;
+				// Engaging holds the current normal-curve output — minus whatever
+				// share the top-end fade has already removed at this factor, so
+				// engaging straight into the fade zone behaves like sliding into it.
+				state.Offset = (normal - blended) * OffsetScale(factorT);
 				state.LastFactorT = factorT;
+				state.LastBlend = blend;
+				state.LastTimestamp = now;
 				state.HasState = true;
 			}
 			else
 			{
-				// Integrate: only the input delta under the current blended
-				// curve moves the latched value.
-				state.LastOutput += blended - BlendAt(state.LastInput, blend, states);
-				state.LastInput = input;
+				if (factorT > state.LastFactorT)
+				{
+					// Pulling further would sink the mixed output toward center at a
+					// steady input; the offset absorbs that, so the output stays put
+					// and only input changes move it, through the current mix.
+					state.Offset += Mix(normal, precision, state.LastBlend) - blended;
 
-				// Releasing fades the latched offset toward the normal curve in
-				// proportion to the drop of the raw modifier factor. The fade is
-				// folded into the state and only runs on a drop, so re-engaging
-				// never re-applies a faded offset — pumping the modifier axis
-				// with a steady input must not move the output. Drops within the
-				// hysteresis are deferred (LastFactorT stays put) so lever jitter
-				// cannot creep the output toward the normal curve; a slow release
-				// still fades by the accumulated ratio once the drop exceeds it.
-				// LastFactorT is always above RestThreshold (the reset above),
-				// keeping the division safe.
-				if (factorT < state.LastFactorT - _Source.ReleaseFadeHysteresis)
-				{
-					state.LastOutput = normal + (state.LastOutput - normal) * (factorT / state.LastFactorT);
-					state.LastFactorT = factorT;
-				}
-				else if (factorT > state.LastFactorT)
-				{
-					// Approaching full engagement fades the held output toward zero
-					// between OffsetFadeStart and OffsetFadeEnd: fully engaged the
-					// output is zero wherever the input sits and only changes from
-					// there apply. One-way like the release fade.
+					// Approaching full engagement fades the offset out between
+					// OffsetFadeStart and OffsetFadeEnd, so fully engaged the output
+					// is the precision curve itself. One-way like the release fade;
+					// beyond the fade end no offset can exist.
 					var before = OffsetScale(state.LastFactorT);
 					var after = OffsetScale(factorT);
-					if (after < before)
+					if (after <= 0.0)
 					{
-						state.LastOutput *= after / before;
+						state.Offset = 0.0;
+					}
+					else if (after < before)
+					{
+						state.Offset *= after / before;
 					}
 
 					state.LastFactorT = factorT;
+					state.LastBlend = blend;
+				}
+				else if (factorT < state.LastFactorT - _Source.ReleaseFadeHysteresis)
+				{
+					// Releasing shrinks the offset in proportion to the drop of the
+					// raw factor, so nothing is left at rest. Folded into the state
+					// and only run on a drop: pumping the lever with a steady input
+					// must not move the output. Drops within the hysteresis are
+					// deferred (LastFactorT stays put) so lever jitter cannot creep
+					// the output; a slow release still fades by the accumulated
+					// ratio once the drop exceeds it. LastFactorT is always above
+					// RestThreshold (the reset above), keeping the division safe.
+					state.Offset *= factorT / state.LastFactorT;
+					state.LastFactorT = factorT;
+					state.LastBlend = blend;
 				}
 
-				// Soft takeover: the held offset above the blended curve relaxes
-				// toward zero over wall-clock time, so a long engaged spell ends up
-				// on the blended curve itself and a centered input centers the output.
+				// Soft takeover: the held offset relaxes toward zero over wall-clock
+				// time, so a long engaged spell ends up on the blended curve itself.
 				if (_DecaySeconds > 0.0)
 				{
 					var elapsedSeconds = (now - state.LastTimestamp) / (double)_TimeSource.Frequency;
 					if (elapsedSeconds > 0.0)
 					{
-						var offset = state.LastOutput - blended;
-						state.LastOutput = blended + offset * Math.Exp(-elapsedSeconds / _DecaySeconds);
+						state.Offset *= Math.Exp(-elapsedSeconds / _DecaySeconds);
 					}
 				}
 
 				state.LastTimestamp = now;
 			}
 
-			// Clamp to the axis limits directly on the latched value —
-			// otherwise the integrator winds up beyond what's representable
-			// and the user has to "unwind" before the output moves again.
-			state.LastOutput = Math.Clamp(state.LastOutput, -1.0, 1.0);
-			return state.LastOutput;
+			// Keep the sum within the axis limits by trimming the offset itself —
+			// otherwise it winds up beyond what's representable and the user has
+			// to "unwind" before the output moves again.
+			state.Offset = Math.Clamp(state.Offset, -1.0 - blended, 1.0 - blended);
+			return blended + state.Offset;
 		}
+
+		private static double Mix(double normal, double precision, double blend) =>
+			normal * (1.0 - blend) + precision * blend;
 
 		// Share of the latched offset that survives at this raw factor: 1 up to
 		// OffsetFadeStart, 0 from OffsetFadeEnd, linear in between; 1 when disabled.
@@ -254,13 +264,6 @@ public sealed record BlendedAxisCurve :
 
 			return factorT >= end ? 0.0 : (end - factorT) / (end - start);
 		}
-
-		// Probes the curves at a hypothetical (previous) input — always a peek:
-		// the regular per-frame Update call for the child curves already
-		// happened at the current input above.
-		private double BlendAt(double input, double blend, JoystickState?[] states) =>
-			_NormalCurve.Apply(input, states, ApplyMode.Peek) * (1.0 - blend) +
-			_PrecisionCurve.Apply(input, states, ApplyMode.Peek) * blend;
 
 		// The modifier source ignores its input (an AxisBinding reads the
 		// bound axis; see AxisBinding's IAxisModifier implementation). A

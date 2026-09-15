@@ -417,11 +417,13 @@ public sealed class BlendedAxisCurveTests : IDisposable
 	}
 
 	[Fact]
-	public void Stateful_TopEndFade_FadesTheHeldOutputToZero_BetweenFadeStartAndFadeEnd()
+	public void Stateful_TopEndFade_FadesTheOffsetOut_BetweenFadeStartAndFadeEnd()
 	{
-		// Identity normal curve, 50 % precision curve, input held at 0.8: the latch
-		// is 0.8 and fades to zero between 0.9 and 0.99, wherever the input sits.
+		// Identity normal curve, 50 % precision curve, input held at 0.8: the held
+		// output is 0.8; between 0.9 and 0.99 the offset above the mixed curve fades
+		// out, after which the output is the mixed curve alone.
 		using var runtime = BuildRuntime(NewModifier() with { OffsetFadeStart = 0.9, OffsetFadeEnd = 0.99 });
+		static double Blended(double t) => 0.8 * (1.0 - t) + 0.4 * t;
 
 		_Stick.SetAxisValue(Axis.X, 0.8);
 		runtime.ProcessWithDefaultFrameTime();
@@ -434,24 +436,23 @@ public sealed class BlendedAxisCurveTests : IDisposable
 		runtime.ProcessWithDefaultFrameTime();
 		Assert.Equal(0.8, _Output.GetAxisValue(Axis.X), Precision);
 
-		// Halfway through the fade zone half of it is left.
+		// Halfway through the fade zone half of the offset above the mix is left.
 		_Stick.SetAxisValue(Axis.Slider1, 0.945);
+		runtime.ProcessWithDefaultFrameTime();
+		Assert.Equal(Blended(0.945) + 0.5 * (0.8 - Blended(0.945)), _Output.GetAxisValue(Axis.X), Precision);
+
+		// From the fade end on there is no offset: the mixed curve applies directly.
+		_Stick.SetAxisValue(Axis.Slider1, 0.99);
+		runtime.ProcessWithDefaultFrameTime();
+		Assert.Equal(Blended(0.99), _Output.GetAxisValue(Axis.X), Precision);
+		_Stick.SetAxisValue(Axis.Slider1, 1.0);
 		runtime.ProcessWithDefaultFrameTime();
 		Assert.Equal(0.4, _Output.GetAxisValue(Axis.X), Precision);
 
-		// At the fade end the output is zero although the input is still at 0.8.
-		_Stick.SetAxisValue(Axis.Slider1, 0.99);
-		runtime.ProcessWithDefaultFrameTime();
-		Assert.Equal(0.0, _Output.GetAxisValue(Axis.X), Precision);
-		_Stick.SetAxisValue(Axis.Slider1, 1.0);
-		runtime.ProcessWithDefaultFrameTime();
-		Assert.Equal(0.0, _Output.GetAxisValue(Axis.X), Precision);
-
-		// From here only changes apply, through the fully blended (50 %) curve:
-		// centering the input is a −0.8 change → −0.4.
+		// No change tracking without an offset: centering the input centers the output.
 		_Stick.SetAxisValue(Axis.X, 0.0);
 		runtime.ProcessWithDefaultFrameTime();
-		Assert.Equal(-0.4, _Output.GetAxisValue(Axis.X), Precision);
+		Assert.Equal(0.0, _Output.GetAxisValue(Axis.X), Precision);
 	}
 
 	[Fact]
@@ -463,22 +464,22 @@ public sealed class BlendedAxisCurveTests : IDisposable
 		runtime.ProcessWithDefaultFrameTime();
 		_Stick.SetAxisValue(Axis.Slider1, 1.0);
 		runtime.ProcessWithDefaultFrameTime();
-		Assert.Equal(0.0, _Output.GetAxisValue(Axis.X), Precision);
+		Assert.Equal(0.4, _Output.GetAxisValue(Axis.X), Precision);
 	}
 
 	[Fact]
 	public void Stateful_ReleaseFade_IgnoresLeverJitter_WithinTheHysteresis()
 	{
-		// Fully engaged with the output faded to zero, a 0.5 % dip of the lever must
-		// not fold any of the normal curve (0.8) back in; a 2 % drop fades by the
-		// accumulated ratio 0.98.
+		// Fully engaged without an offset, a 0.5 % dip of the lever must not create
+		// one; the output stays the mixed curve. A 2 % drop simply moves along the
+		// mix (there is no offset to fade).
 		using var runtime = BuildRuntime(NewModifier() with { OffsetFadeStart = 0.9, OffsetFadeEnd = 0.99 });
 
 		_Stick.SetAxisValue(Axis.X, 0.8);
 		runtime.ProcessWithDefaultFrameTime();
 		_Stick.SetAxisValue(Axis.Slider1, 1.0);
 		runtime.ProcessWithDefaultFrameTime();
-		Assert.Equal(0.0, _Output.GetAxisValue(Axis.X), Precision);
+		Assert.Equal(0.4, _Output.GetAxisValue(Axis.X), Precision);
 
 		for (var i = 0; i < 20; i++)
 		{
@@ -486,11 +487,40 @@ public sealed class BlendedAxisCurveTests : IDisposable
 			runtime.ProcessWithDefaultFrameTime();
 		}
 
-		Assert.Equal(0.0, _Output.GetAxisValue(Axis.X), Precision);
+		Assert.Equal(0.4, _Output.GetAxisValue(Axis.X), Precision);
 
 		_Stick.SetAxisValue(Axis.Slider1, 0.98);
 		runtime.ProcessWithDefaultFrameTime();
-		Assert.Equal(0.8 + (0.0 - 0.8) * 0.98, _Output.GetAxisValue(Axis.X), Precision);
+		Assert.Equal(0.8 * 0.02 + 0.4 * 0.98, _Output.GetAxisValue(Axis.X), Precision);
+	}
+
+	[Fact]
+	public void Stateful_ReleaseFade_WithAnOffset_IgnoresLeverJitter_WithinTheHysteresis()
+	{
+		// Engaged with a held offset (no top-end fade configured): jitter of 0.5 %
+		// leaves the output untouched; a 2 % drop fades the offset by 0.98.
+		using var runtime = BuildRuntime(NewModifier());
+
+		_Stick.SetAxisValue(Axis.X, 0.8);
+		runtime.ProcessWithDefaultFrameTime();
+		_Stick.SetAxisValue(Axis.Slider1, 1.0);
+		runtime.ProcessWithDefaultFrameTime();
+		_Stick.SetAxisValue(Axis.X, 0.6);
+		runtime.ProcessWithDefaultFrameTime();
+		Assert.Equal(0.7, _Output.GetAxisValue(Axis.X), Precision);
+
+		for (var i = 0; i < 20; i++)
+		{
+			_Stick.SetAxisValue(Axis.Slider1, i % 2 == 0 ? 0.995 : 1.0);
+			runtime.ProcessWithDefaultFrameTime();
+		}
+
+		Assert.Equal(0.7, _Output.GetAxisValue(Axis.X), Precision);
+
+		// Offset 0.4 · 0.98 on top of the mix at 0.98: 0.6·0.02 + 0.3·0.98.
+		_Stick.SetAxisValue(Axis.Slider1, 0.98);
+		runtime.ProcessWithDefaultFrameTime();
+		Assert.Equal(0.6 * 0.02 + 0.3 * 0.98 + 0.4 * 0.98, _Output.GetAxisValue(Axis.X), Precision);
 	}
 
 	[Fact]
@@ -532,15 +562,16 @@ public sealed class BlendedAxisCurveTests : IDisposable
 		runtime.ProcessWithDefaultFrameTime();
 		Assert.Equal(0.6 + 0.75 * 0.2, Out(), Precision);
 
-		// 7. Beyond 99 % the held position is gone ...
+		// 7. Beyond 99 % the held offset is gone ...
+		// 2. ... and the precision curve applies directly: 0.5 · 0.8.
 		_Stick.SetAxisValue(Axis.Slider1, 1.0);
 		runtime.ProcessWithDefaultFrameTime();
-		Assert.Equal(0.0, Out(), Precision);
+		Assert.Equal(0.4, Out(), Precision);
 
-		// 2. ... and changes go through the precision curve alone: slope 0.5.
+		// No offset means no change tracking: the output is the curve at the input.
 		_Stick.SetAxisValue(Axis.X, 0.9);
 		runtime.ProcessWithDefaultFrameTime();
-		Assert.Equal(0.05, Out(), Precision);
+		Assert.Equal(0.45, Out(), Precision);
 
 		// 5. Lever jitter does not move the output.
 		for (var i = 0; i < 10; i++)
@@ -549,13 +580,13 @@ public sealed class BlendedAxisCurveTests : IDisposable
 			runtime.ProcessWithDefaultFrameTime();
 		}
 
-		Assert.Equal(0.05, Out(), Precision);
+		Assert.Equal(0.45, Out(), Precision);
 
-		// 6. Letting go moves the offset toward the normal curve in step with the
-		//    lever, and nothing remains at 0 %.
+		// 6. Letting go: with no offset left the output follows the mix back toward
+		//    the normal curve, and nothing remains at 0 %.
 		_Stick.SetAxisValue(Axis.Slider1, 0.5);
 		runtime.ProcessWithDefaultFrameTime();
-		Assert.Equal(0.9 + (0.05 - 0.9) * 0.5, Out(), Precision);
+		Assert.Equal(0.9 * 0.5 + 0.45 * 0.5, Out(), Precision);
 		_Stick.SetAxisValue(Axis.Slider1, 0.0);
 		runtime.ProcessWithDefaultFrameTime();
 		Assert.Equal(0.9, Out(), Precision);
