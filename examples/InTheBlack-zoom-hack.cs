@@ -1,7 +1,7 @@
 #!/usr/bin/env dotnet
 
-#:package SharpSticks.Editor@0.1.0-debug08
-#:package SharpSticks.Overlay.Integration@0.1.0-debug08
+#:package SharpSticks.Editor@0.1.0-debug09
+#:package SharpSticks.Overlay.Integration@0.1.0-debug09
 
 using System.Collections.Immutable;
 using System.Text.Json;
@@ -43,10 +43,9 @@ Console.WriteLine($"Zoom calibration: {zoomSettings.Name} ({zoomSettings.LoadedF
 // any pitch/yaw value within this travels on the fine axis at value / 0.05,
 // so a 0.2 % nudge at high zoom becomes 4 % of a fine axis instead of ~30 steps.
 const double FineAxisInGameScale = 0.05;
-// The fine axes become eligible once the zoom has shrunk the blended curve's
-// reachable output (full stick) to this: with the 1 % precision curve that is
-// about 91 % lever pull. Released again above 11 %.
-const double FineAxisSwitchReach = 0.1;
+// Zoom-lever pull (0 = rest, 1 = fully pulled) from which the fine axes are
+// eligible; released again below 81 %.
+const double FineAxisLeverThreshold = 0.9;
 
 var groupedZoomAxes = Pedals.Axes.RightToeBrake
 	.GroupWith(LeftStick.Axes.BrakeLever)
@@ -131,14 +130,17 @@ BuildAndRunAsConsole(new()
 		// (saturation) set to exactly FineAxisInGameScale, linear, no deadzone.
 		// Only one axis of a pair is ever off-center, so summing or max-wins
 		// binding logic both see a continuous value. The fine axes are only
-		// eligible once the zoom has shrunk the curve's reach to a few percent,
-		// so an unzoomed stick never touches them.
+		// eligible while a zoom lever is pulled past FineAxisLeverThreshold, so an
+		// unzoomed stick never touches them. Note the stateful blend latches the
+		// pitch/yaw output present when the lever leaves rest; a latch beyond
+		// FineAxisInGameScale keeps that axis coarse until the lever is released.
 		RightStick.Axes.Y.RouteWithFineAxis(new()
 		{
 			CoarseAxis = VJoy1.Axes.Pitch,
 			FineAxis = VJoy1.Axes.PitchFine,
 			FineAxisScale = FineAxisInGameScale,
-			SwitchReach = FineAxisSwitchReach,
+			SwitchAxes = [.. groupedZoomAxes.SourceAxes],
+			SwitchThreshold = FineAxisLeverThreshold,
 			Modifier = modifierBlendCurve,
 		}),
 		RightStick.Axes.Twist.RouteWithFineAxis(new()
@@ -146,7 +148,8 @@ BuildAndRunAsConsole(new()
 			CoarseAxis = VJoy1.Axes.Yaw,
 			FineAxis = VJoy1.Axes.YawFine,
 			FineAxisScale = FineAxisInGameScale,
-			SwitchReach = FineAxisSwitchReach,
+			SwitchAxes = [.. groupedZoomAxes.SourceAxes],
+			SwitchThreshold = FineAxisLeverThreshold,
 			Modifier = modifierBlendCurve,
 		}),
 
