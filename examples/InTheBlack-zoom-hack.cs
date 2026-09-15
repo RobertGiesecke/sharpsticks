@@ -1,11 +1,7 @@
 #!/usr/bin/env dotnet
 
-// ResetWhileInputAtMinimum / ResumeDelayAfterMinimum are not in the debug05
-// packages yet; build from source until the next package is published.
-//#:package SharpSticks.Editor@0.1.0-debug05
-//#:package SharpSticks.Overlay.Integration@0.1.0-debug05
-#:project ../src/Editor/Editor.csproj
-#:project ../src/Overlay.Integration/Overlay.Integration.csproj
+#:package SharpSticks.Editor@0.1.0-debug06
+#:package SharpSticks.Overlay.Integration@0.1.0-debug06
 
 using System.Collections.Immutable;
 using System.Text.Json;
