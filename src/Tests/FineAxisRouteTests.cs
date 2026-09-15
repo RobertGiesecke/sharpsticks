@@ -21,6 +21,7 @@ public sealed class FineAxisRouteTests : IDisposable
 		_Stick = _Fakes.AddInputDevice("Stick")
 			.AddAxis(Axis.X)
 			.AddAxis(Axis.Slider1)
+			.AddAxis(Axis.Slider2)
 			.Build();
 		_Output = _Fakes.AddOutputDevice()
 			.AddAxis(Axis.X)  // coarse
@@ -33,6 +34,56 @@ public sealed class FineAxisRouteTests : IDisposable
 	private double Coarse => _Output.GetAxisValue(Axis.X);
 	private double Fine => _Output.GetAxisValue(Axis.Rx);
 	private double InGame => Coarse + Fine * FineScale;
+
+	[Fact]
+	public void ZoomExampleConfiguration_FineAxisFollowsTheStick_WhenFullyZoomed()
+	{
+		// Mirrors the roll route of examples/InTheBlack-zoom-hack.cs: a stateful blend
+		// between an exponent-1.8 normal curve and a 1 % precision curve, driven by the
+		// larger of two unsigned levers, split at the precision curve's Max.
+		const double scale = 0.01;
+		var blended = new BlendedAxisCurve
+		{
+			NormalCurve = new AxisCurve { Max = 1.0, Exponent = 1.8 },
+			PrecisionCurve = new AxisCurve { Max = scale },
+			ModifierAxes =
+			[
+				_Stick.BindAxis(Axis.Slider2) with { Mode = AxisMode.Unsigned },
+				_Stick.BindAxis(Axis.Slider1) with { Mode = AxisMode.Unsigned },
+			],
+			Stateful = true,
+		};
+		using var runtime = BuildRuntime(NewOptions(modifier: blended, hysteresis: 0.1) with { FineAxisScale = scale });
+
+		// Levers at rest: the normal curve applies. A small deflection lands inside the
+		// fine band, a large one on the coarse axis.
+		_Stick.SetAxisValue(Axis.X, 0.05);
+		runtime.ProcessWithDefaultFrameTime();
+		Assert.Equal(Math.Pow(0.05, 1.8) / scale, Fine, Precision);
+		Assert.Equal(0.0, Coarse, Precision);
+
+		_Stick.SetAxisValue(Axis.X, 0.5);
+		runtime.ProcessWithDefaultFrameTime();
+		Assert.Equal(Math.Pow(0.5, 1.8), Coarse, Precision);
+		Assert.Equal(0.0, Fine, Precision);
+
+		_Stick.SetAxisValue(Axis.X, 0.0);
+		runtime.ProcessWithDefaultFrameTime();
+		Assert.Equal(0.0, Coarse, Precision);
+		Assert.Equal(0.0, Fine, Precision);
+
+		// Fully zoomed with the stick centered: the latched value starts at 0 and every
+		// stick delta integrates through the 1 % curve, so the fine axis follows 1:1.
+		_Stick.SetAxisValue(Axis.Slider1, 1.0);
+		runtime.ProcessWithDefaultFrameTime();
+		foreach (var x in new[] { 0.5, 1.0, -1.0, -0.25, 0.0 })
+		{
+			_Stick.SetAxisValue(Axis.X, x);
+			runtime.ProcessWithDefaultFrameTime();
+			Assert.Equal(x, Fine, 1e-6);
+			Assert.Equal(0.0, Coarse, Precision);
+		}
+	}
 
 	[Fact]
 	public void SmallValue_TravelsOnFineAxis_CoarseRestsAtCenter()
