@@ -190,6 +190,19 @@ public static class BindingExtensions
 		};
 	}
 
+	/// <summary>
+	/// Routes one axis onto a coarse and a fine output axis so the game keeps
+	/// full HID resolution near center; see <see cref="FineAxisOptions"/>.
+	/// </summary>
+	public static FineAxisRoute RouteWithFineAxis(
+		this AxisBinding binding,
+		FineAxisOptions options) =>
+		new()
+		{
+			Binding = binding,
+			Options = options,
+		};
+
 	public static ButtonToTargetRoute RouteButton(this ButtonBinding binding, uint outputDeviceId, int targetButton) =>
 		binding.RouteTo(new OutputButtonBinding(outputDeviceId, targetButton));
 
