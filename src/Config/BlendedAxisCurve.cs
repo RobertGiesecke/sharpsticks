@@ -59,19 +59,27 @@ public sealed record BlendedAxisCurve :
 	public IAxisModifier? BlendFactorCurve { get; init; }
 
 	/// <summary>
-	/// For <see cref="Stateful"/>: raw modifier factor from which the latched
-	/// offset — the difference between the held output and the blended curve at
-	/// the current input — starts fading out, reaching zero at
-	/// <see cref="OffsetFadeEnd"/>. Fully engaged, the output is then the
-	/// precision curve itself, so a centered input is a centered output while a
-	/// partial engagement still holds the position it started from. One-way and
-	/// folded into the state like the release fade. Disabled unless
-	/// <c>OffsetFadeEnd &gt; OffsetFadeStart</c>.
+	/// For <see cref="Stateful"/>: raw modifier factor from which the held
+	/// output fades toward zero, reaching it at <see cref="OffsetFadeEnd"/>.
+	/// Fully engaged, the output is therefore zero wherever the input happens to
+	/// sit — a springless axis included — and only changes from there apply,
+	/// scaled by the blend; a partial engagement still holds the position it
+	/// started from. One-way and folded into the state like the release fade.
+	/// Disabled unless <c>OffsetFadeEnd &gt; OffsetFadeStart</c>.
 	/// </summary>
 	public double OffsetFadeStart { get; init; } = 1.0;
 
 	/// <inheritdoc cref="OffsetFadeStart"/>
 	public double OffsetFadeEnd { get; init; } = 1.0;
+
+	/// <summary>
+	/// Drop of the raw modifier factor below its last fade point that is
+	/// ignored by the release fade. A hand-held lever jitters by a fraction of a
+	/// percent, and without this every dip folded a slice of the normal curve
+	/// back into the held output. Larger drops fade by the accumulated ratio, so
+	/// a slow release still clears the offset completely.
+	/// </summary>
+	public double ReleaseFadeHysteresis { get; init; } = 0.01;
 
 	public IRuntimeAxisModifier CreateModifierRuntimeContext<TInputDevice>(IRuntimeContext<TInputDevice> context)
 		where TInputDevice : JoystickDevice =>
@@ -163,12 +171,13 @@ public sealed record BlendedAxisCurve :
 			var now = _TimeSource.GetTimestamp();
 			if (!state.HasState)
 			{
-				// Latch the normal-curve output — minus whatever share of the
-				// offset the top-end fade has already removed at this factor, so
-				// engaging straight into the fade zone behaves like sliding into it.
+				// Latch the normal-curve output — minus whatever share the top-end
+				// fade has already removed at this factor, so engaging straight into
+				// the fade zone behaves like sliding into it.
 				state.LastInput = input;
-				state.LastOutput = blended + (normal - blended) * OffsetScale(factorT);
+				state.LastOutput = normal * OffsetScale(factorT);
 				state.LastTimestamp = now;
+				state.LastFactorT = factorT;
 				state.HasState = true;
 			}
 			else
@@ -182,32 +191,31 @@ public sealed record BlendedAxisCurve :
 				// proportion to the drop of the raw modifier factor. The fade is
 				// folded into the state and only runs on a drop, so re-engaging
 				// never re-applies a faded offset — pumping the modifier axis
-				// with a steady input must not move the output. LastFactorT is
-				// always above RestThreshold (the reset above), keeping the
-				// division safe.
-				if (factorT < state.LastFactorT)
+				// with a steady input must not move the output. Drops within the
+				// hysteresis are deferred (LastFactorT stays put) so lever jitter
+				// cannot creep the output toward the normal curve; a slow release
+				// still fades by the accumulated ratio once the drop exceeds it.
+				// LastFactorT is always above RestThreshold (the reset above),
+				// keeping the division safe.
+				if (factorT < state.LastFactorT - _Source.ReleaseFadeHysteresis)
 				{
 					state.LastOutput = normal + (state.LastOutput - normal) * (factorT / state.LastFactorT);
+					state.LastFactorT = factorT;
 				}
-
-				// Approaching full engagement fades the latched offset out between
-				// OffsetFadeStart and OffsetFadeEnd, so fully engaged the output is
-				// the precision curve itself. One-way like the release fade: only a
-				// rising factor removes offset, and what is removed stays removed.
-				if (factorT > state.LastFactorT)
+				else if (factorT > state.LastFactorT)
 				{
+					// Approaching full engagement fades the held output toward zero
+					// between OffsetFadeStart and OffsetFadeEnd: fully engaged the
+					// output is zero wherever the input sits and only changes from
+					// there apply. One-way like the release fade.
 					var before = OffsetScale(state.LastFactorT);
 					var after = OffsetScale(factorT);
-					if (after <= 0.0)
+					if (after < before)
 					{
-						// Fully faded: stay on the blended curve even though the
-						// curve itself keeps shifting under a rising factor.
-						state.LastOutput = blended;
+						state.LastOutput *= after / before;
 					}
-					else if (after < before)
-					{
-						state.LastOutput = blended + (state.LastOutput - blended) * (after / before);
-					}
+
+					state.LastFactorT = factorT;
 				}
 
 				// Soft takeover: the held offset above the blended curve relaxes
@@ -225,8 +233,6 @@ public sealed record BlendedAxisCurve :
 
 				state.LastTimestamp = now;
 			}
-
-			state.LastFactorT = factorT;
 
 			// Clamp to the axis limits directly on the latched value —
 			// otherwise the integrator winds up beyond what's representable

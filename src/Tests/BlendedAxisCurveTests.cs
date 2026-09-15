@@ -417,17 +417,16 @@ public sealed class BlendedAxisCurveTests : IDisposable
 	}
 
 	[Fact]
-	public void Stateful_TopEndFade_RemovesTheLatchedOffset_BetweenFadeStartAndFadeEnd()
+	public void Stateful_TopEndFade_FadesTheHeldOutputToZero_BetweenFadeStartAndFadeEnd()
 	{
 		// Identity normal curve, 50 % precision curve, input held at 0.8: the latch
-		// is 0.8, the blended curve at factor t is 0.8·(1 − t) + 0.4·t.
+		// is 0.8 and fades to zero between 0.9 and 0.99, wherever the input sits.
 		using var runtime = BuildRuntime(NewModifier() with { OffsetFadeStart = 0.9, OffsetFadeEnd = 0.99 });
-		static double Blended(double t) => 0.8 * (1.0 - t) + 0.4 * t;
 
 		_Stick.SetAxisValue(Axis.X, 0.8);
 		runtime.ProcessWithDefaultFrameTime();
 
-		// Below the fade start the full offset is held.
+		// Below the fade start the full position is held.
 		_Stick.SetAxisValue(Axis.Slider1, 0.5);
 		runtime.ProcessWithDefaultFrameTime();
 		Assert.Equal(0.8, _Output.GetAxisValue(Axis.X), Precision);
@@ -435,24 +434,24 @@ public sealed class BlendedAxisCurveTests : IDisposable
 		runtime.ProcessWithDefaultFrameTime();
 		Assert.Equal(0.8, _Output.GetAxisValue(Axis.X), Precision);
 
-		// Halfway through the fade zone half of the offset above the blended curve is left.
+		// Halfway through the fade zone half of it is left.
 		_Stick.SetAxisValue(Axis.Slider1, 0.945);
-		runtime.ProcessWithDefaultFrameTime();
-		var halfway = Blended(0.945) + (0.8 - Blended(0.945)) * 0.5;
-		Assert.Equal(halfway, _Output.GetAxisValue(Axis.X), Precision);
-
-		// At the fade end nothing of it remains: the output is the blended curve.
-		_Stick.SetAxisValue(Axis.Slider1, 0.99);
-		runtime.ProcessWithDefaultFrameTime();
-		Assert.Equal(Blended(0.99), _Output.GetAxisValue(Axis.X), Precision);
-		_Stick.SetAxisValue(Axis.Slider1, 1.0);
 		runtime.ProcessWithDefaultFrameTime();
 		Assert.Equal(0.4, _Output.GetAxisValue(Axis.X), Precision);
 
-		// Centering the input fully engaged now centers the output.
-		_Stick.SetAxisValue(Axis.X, 0.0);
+		// At the fade end the output is zero although the input is still at 0.8.
+		_Stick.SetAxisValue(Axis.Slider1, 0.99);
 		runtime.ProcessWithDefaultFrameTime();
 		Assert.Equal(0.0, _Output.GetAxisValue(Axis.X), Precision);
+		_Stick.SetAxisValue(Axis.Slider1, 1.0);
+		runtime.ProcessWithDefaultFrameTime();
+		Assert.Equal(0.0, _Output.GetAxisValue(Axis.X), Precision);
+
+		// From here only changes apply, through the fully blended (50 %) curve:
+		// centering the input is a −0.8 change → −0.4.
+		_Stick.SetAxisValue(Axis.X, 0.0);
+		runtime.ProcessWithDefaultFrameTime();
+		Assert.Equal(-0.4, _Output.GetAxisValue(Axis.X), Precision);
 	}
 
 	[Fact]
@@ -464,7 +463,34 @@ public sealed class BlendedAxisCurveTests : IDisposable
 		runtime.ProcessWithDefaultFrameTime();
 		_Stick.SetAxisValue(Axis.Slider1, 1.0);
 		runtime.ProcessWithDefaultFrameTime();
-		Assert.Equal(0.4, _Output.GetAxisValue(Axis.X), Precision);
+		Assert.Equal(0.0, _Output.GetAxisValue(Axis.X), Precision);
+	}
+
+	[Fact]
+	public void Stateful_ReleaseFade_IgnoresLeverJitter_WithinTheHysteresis()
+	{
+		// Fully engaged with the output faded to zero, a 0.5 % dip of the lever must
+		// not fold any of the normal curve (0.8) back in; a 2 % drop fades by the
+		// accumulated ratio 0.98.
+		using var runtime = BuildRuntime(NewModifier() with { OffsetFadeStart = 0.9, OffsetFadeEnd = 0.99 });
+
+		_Stick.SetAxisValue(Axis.X, 0.8);
+		runtime.ProcessWithDefaultFrameTime();
+		_Stick.SetAxisValue(Axis.Slider1, 1.0);
+		runtime.ProcessWithDefaultFrameTime();
+		Assert.Equal(0.0, _Output.GetAxisValue(Axis.X), Precision);
+
+		for (var i = 0; i < 20; i++)
+		{
+			_Stick.SetAxisValue(Axis.Slider1, i % 2 == 0 ? 0.995 : 1.0);
+			runtime.ProcessWithDefaultFrameTime();
+		}
+
+		Assert.Equal(0.0, _Output.GetAxisValue(Axis.X), Precision);
+
+		_Stick.SetAxisValue(Axis.Slider1, 0.98);
+		runtime.ProcessWithDefaultFrameTime();
+		Assert.Equal(0.8 + (0.0 - 0.8) * 0.98, _Output.GetAxisValue(Axis.X), Precision);
 	}
 
 	[Fact]
