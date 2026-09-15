@@ -42,6 +42,14 @@ Console.WriteLine($"Zoom calibration: {zoomSettings.Name} ({zoomSettings.LoadedF
 // Stick travel treated as centre for roll/pitch/yaw (fraction of full deflection).
 const double StickCenterDeadzone = 0.05;
 
+// Lever travel (in the lever's -1..1 units, so 0.1 = 5 % of the pull) after
+// HoldForZoom engages during which the zoom target stays at the game's own
+// minimum zoom. Only pulling beyond it zooms further.
+const double ZoomTargetDeadBand = 0.1;
+// Time constant for smoothing the zoom target so a smooth lever pull zooms
+// smoothly instead of in pulse steps; also the lag it adds.
+const double ZoomTargetSmoothingMilliseconds = 150;
+
 // Fine axes are parked for now (see the commented routes below) while the
 // stateful blend's offset decay is evaluated on its own.
 // In-game output scale of the PitchFine/YawFine bindings (5 %). Once eligible,
@@ -198,7 +206,10 @@ BuildAndRunAsConsole(new()
 			DecreaseRestPosition = zoomSettings.DecreaseRestPosition,
 			// The lever is a signed axis resting at -1. The default source
 			// range is [0, 1], which throws away the first half of the pull.
-			SourceInputMinimum = zoomSettings.SourceInputMinimum,
+			// HoldForZoom engages at SourceInputMinimum and the game jumps to its
+			// own minimum zoom; the target only starts rising ZoomTargetDeadBand
+			// further, so engaging never zooms beyond that minimum by itself.
+			SourceInputMinimum = zoomSettings.SourceInputMinimum + ZoomTargetDeadBand,
 			SourceInputMaximum = zoomSettings.SourceInputMaximum,
 			Gain = zoomSettings.Gain,
 			// Feed the requested target velocity forward immediately; Gain then
@@ -206,12 +217,18 @@ BuildAndRunAsConsole(new()
 			TargetVelocityFeedForward = zoomSettings.TargetVelocityFeedForward,
 			TargetVelocitySmoothingTimeConstant = FromMilliseconds(zoomSettings.TargetVelocitySmoothingMilliseconds),
 			TargetVelocityDeadband = zoomSettings.TargetVelocityDeadband,
-			TargetPositionSmoothingTimeConstant = FromMilliseconds(zoomSettings.TargetPositionSmoothingMilliseconds),
+			// The optimizer minimised tracking error and drove this to zero, which
+			// makes every lever increment a discrete pulse and the zoom step. A
+			// smooth pull should zoom smoothly, so the target is filtered here.
+			TargetPositionSmoothingTimeConstant = FromMilliseconds(
+				Math.Max(zoomSettings.TargetPositionSmoothingMilliseconds, ZoomTargetSmoothingMilliseconds)),
 			SuppressOpposingPulseUntilSourceReverses = zoomSettings.SuppressOpposingPulseUntilSourceReverses,
 			// The game drops back to minimum zoom whenever HoldForZoom is released
-			// (lever below SourceInputMinimum); the model must forget its position too.
+			// (lever below the button threshold); the model must forget its position
+			// too. Its re-entry dead time elapses while the lever crosses the dead
+			// band, so the model must not discount pulses again after it.
 			ResetWhileInputAtMinimum = zoomSettings.ResetWhileInputAtMinimum,
-			ResumeDelayAfterMinimum = FromMilliseconds(zoomSettings.ResumeDelayAfterMinimumMilliseconds),
+			ResumeDelayAfterMinimum = TimeSpan.Zero,
 			DirectionReversalBoostTime = FromMilliseconds(zoomSettings.DirectionReversalBoostMilliseconds),
 			// Fitted from direct fixed-pulse tests, independently of the tracking
 			// controller. Pulses below about 0.07 produced no visible HUD motion.
