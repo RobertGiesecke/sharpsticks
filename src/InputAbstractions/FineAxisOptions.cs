@@ -55,6 +55,15 @@ public sealed record FineAxisOptions
 	public double SwitchThreshold { get; init; } = 0.9;
 
 	/// <summary>
+	/// Tiny deadzone for the zoomed-in state: while the fine axis is active, a
+	/// fine-axis output below this fraction of its range is emitted as exact
+	/// center, so stick jitter and rounding cannot keep a barely non-zero rate
+	/// alive at high zoom. 0.02 on a 5 % fine axis is 0.1 % of the coarse axis.
+	/// [0, 1); 0 disables.
+	/// </summary>
+	public double FineDeadzone { get; init; }
+
+	/// <summary>
 	/// Fraction applied to both switch-over points to keep a value or a lever
 	/// hovering at a boundary from flipping axes every frame: the fine axis is
 	/// re-entered only below <c>FineAxisScale · (1 − Hysteresis)</c>, and the

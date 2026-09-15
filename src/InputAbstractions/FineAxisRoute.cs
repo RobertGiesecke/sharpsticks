@@ -38,6 +38,11 @@ public sealed record FineAxisRoute : ICombinedRoute, IConfigurableRoute
 			throw new InvalidOperationException($"{nameof(FineAxisOptions.SwitchThreshold)} must be within (0, 1].");
 		}
 
+		if (!(Options.FineDeadzone >= 0.0 && Options.FineDeadzone < 1.0))
+		{
+			throw new InvalidOperationException($"{nameof(FineAxisOptions.FineDeadzone)} must be within [0, 1).");
+		}
+
 		var (coarseModifier, fineModifier) = FineAxisModifier.Create(Options);
 		var routeOptions = new RouteAxisOptions
 		{

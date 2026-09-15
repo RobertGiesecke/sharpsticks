@@ -127,6 +127,7 @@ internal sealed record FineAxisModifier : IAxisModifier, IMergeableObject<FineAx
 			_Inner = inner;
 			_SwitchAxes = switchAxes;
 			FineScale = options.FineAxisScale;
+			FineDeadzone = options.FineDeadzone;
 			_EnterFineBelow = options.FineAxisScale * (1.0 - options.Hysteresis);
 			_SwitchThreshold = options.SwitchThreshold;
 			_ReleaseGateBelow = options.SwitchThreshold * (1.0 - options.Hysteresis);
@@ -135,6 +136,7 @@ internal sealed record FineAxisModifier : IAxisModifier, IMergeableObject<FineAx
 		}
 
 		public double FineScale { get; }
+		public double FineDeadzone { get; }
 
 		public bool IsContinuous =>
 			_Inner is IContinuousRuntimeModifier || _SwitchAxes.Any(static axis => axis is IContinuousRuntimeModifier);
@@ -233,9 +235,15 @@ internal sealed record FineAxisModifier : IAxisModifier, IMergeableObject<FineAx
 			var (value, useFine) = _Shared.Evaluate(input, states, applyMode);
 			return _Role switch
 			{
-				FineAxisRole.Fine => useFine ? Math.Clamp(value / _Shared.FineScale, -1.0, 1.0) : 0.0,
+				FineAxisRole.Fine => useFine ? FineOutput(value) : 0.0,
 				_ => useFine ? 0.0 : Math.Clamp(value, -1.0, 1.0),
 			};
+		}
+
+		private double FineOutput(double value)
+		{
+			var fine = Math.Clamp(value / _Shared.FineScale, -1.0, 1.0);
+			return Math.Abs(fine) < _Shared.FineDeadzone ? 0.0 : fine;
 		}
 
 		public NumberFormattingDebugInterpolatedStringHandler GetDebugView() =>

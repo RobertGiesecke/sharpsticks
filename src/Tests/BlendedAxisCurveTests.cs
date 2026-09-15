@@ -375,6 +375,63 @@ public sealed class BlendedAxisCurveTests : IDisposable
 		Assert.Equal(0.4, _Output.GetAxisValue(Axis.X), Precision);
 	}
 
+	[Fact]
+	public void Stateful_OffsetDecay_RelaxesTheHeldOutputOntoTheBlendedCurve()
+	{
+		// Precision curve at 50 %: engaging with the input held at 0.8 latches 0.8
+		// while the blended curve says 0.4. With a 0.5 s decay the 0.4 offset shrinks
+		// by exp(-t / 0.5); frames are 10 ms.
+		var decay = TimeSpan.FromMilliseconds(500);
+		using var runtime = BuildRuntime(NewModifier() with { OffsetDecayTime = decay });
+
+		_Stick.SetAxisValue(Axis.X, 0.8);
+		runtime.ProcessWithDefaultFrameTime();
+		_Stick.SetAxisValue(Axis.Slider1, 1.0);
+		runtime.ProcessWithDefaultFrameTime();
+		Assert.Equal(0.8, _Output.GetAxisValue(Axis.X), Precision);
+
+		var frames = 0;
+		for (; frames < 50; frames++)
+		{
+			runtime.ProcessWithDefaultFrameTime();
+		}
+
+		var expected = 0.4 + 0.4 * Math.Exp(-frames * DefaultFrameTime.TotalSeconds / decay.TotalSeconds);
+		Assert.Equal(expected, _Output.GetAxisValue(Axis.X), 1e-9);
+
+		// After many time constants the output is the blended curve; centering the
+		// input then centers the output instead of leaving a residual.
+		for (var i = 0; i < 500; i++)
+		{
+			runtime.ProcessWithDefaultFrameTime();
+		}
+
+		Assert.Equal(0.4, _Output.GetAxisValue(Axis.X), 1e-4);
+		_Stick.SetAxisValue(Axis.X, 0.0);
+		for (var i = 0; i < 500; i++)
+		{
+			runtime.ProcessWithDefaultFrameTime();
+		}
+
+		Assert.Equal(0.0, _Output.GetAxisValue(Axis.X), 1e-6);
+	}
+
+	[Fact]
+	public void Stateful_WithoutOffsetDecay_HoldsTheOffsetIndefinitely()
+	{
+		using var runtime = BuildRuntime(NewModifier());
+
+		_Stick.SetAxisValue(Axis.X, 0.8);
+		runtime.ProcessWithDefaultFrameTime();
+		_Stick.SetAxisValue(Axis.Slider1, 1.0);
+		for (var i = 0; i < 500; i++)
+		{
+			runtime.ProcessWithDefaultFrameTime();
+		}
+
+		Assert.Equal(0.8, _Output.GetAxisValue(Axis.X), Precision);
+	}
+
 	private BlendedAxisCurve NewModifier(
 		double normalMax = 1.0,
 		double precisionMax = 0.5,

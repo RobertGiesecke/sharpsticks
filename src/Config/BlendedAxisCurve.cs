@@ -35,9 +35,25 @@ public sealed record BlendedAxisCurve :
 	// axes that never quite reach 0.
 	public double RestThreshold { get; init; } = 1e-3;
 
+	/// <summary>
+	/// Soft takeover for <see cref="Stateful"/>: while the modifier is engaged,
+	/// the latched offset — the difference between the held output and what the
+	/// currently blended curve says for the current input — relaxes toward zero
+	/// exponentially with this time constant. Engaging still never jumps, but a
+	/// held deflection stops being carried forever: within a few time constants
+	/// the output converges to the blended curve, so a centered input means a
+	/// centered output again. <see cref="TimeSpan.Zero"/> (default) keeps the
+	/// offset until the modifier is released.
+	/// </summary>
+	public TimeSpan OffsetDecayTime { get; init; }
+
 	public IRuntimeAxisModifier CreateModifierRuntimeContext<TInputDevice>(IRuntimeContext<TInputDevice> context)
 		where TInputDevice : JoystickDevice =>
-		new RuntimeModifier<TInputDevice>(this, context);
+		Stateful && OffsetDecayTime > TimeSpan.Zero
+			// Decay moves the output on a steady input, so the runtime must keep
+			// ticking it through input gaps.
+			? new ContinuousRuntimeModifier<TInputDevice>(this, context)
+			: new RuntimeModifier<TInputDevice>(this, context);
 
 	public void FillDevices(ICollection<int> deviceIds)
 	{
@@ -47,7 +63,18 @@ public sealed record BlendedAxisCurve :
 		}
 	}
 
-	private sealed record RuntimeModifier<TInputDevice> :
+	private sealed record ContinuousRuntimeModifier<TInputDevice> :
+		RuntimeModifier<TInputDevice>,
+		IContinuousRuntimeModifier
+		where TInputDevice : JoystickDevice
+	{
+		public ContinuousRuntimeModifier(BlendedAxisCurve source, IRuntimeContext<TInputDevice> runtimeContext)
+			: base(source, runtimeContext)
+		{
+		}
+	}
+
+	private record RuntimeModifier<TInputDevice> :
 		StatefulRuntimeInputModifier<double, RuntimeModifier<TInputDevice>.LatchState>,
 		IRuntimeAxisModifier
 		where TInputDevice : JoystickDevice
@@ -58,16 +85,21 @@ public sealed record BlendedAxisCurve :
 			public double LastInput;
 			public double LastOutput;
 			public double LastFactorT;
+			public long LastTimestamp;
 		}
 
 		private readonly ImmutableArray<IRuntimeAxisModifier> _ModifierAxisModifiers;
 		private readonly IRuntimeAxisModifier _NormalCurve;
 		private readonly IRuntimeAxisModifier _PrecisionCurve;
 		private readonly BlendedAxisCurve _Source;
+		private readonly ITimeSource _TimeSource;
+		private readonly double _DecaySeconds;
 
 		public RuntimeModifier(BlendedAxisCurve source, IRuntimeContext<TInputDevice> runtimeContext)
 		{
 			_Source = source;
+			_TimeSource = runtimeContext.TimeSource;
+			_DecaySeconds = source.OffsetDecayTime.TotalSeconds;
 			_NormalCurve = _Source.NormalCurve.CreateModifierRuntimeContext(runtimeContext);
 			_PrecisionCurve = _Source.PrecisionCurve.CreateModifierRuntimeContext(runtimeContext);
 			using var modifiers = new PooledList<IRuntimeAxisModifier>(source.ModifierAxes.Length);
@@ -98,10 +130,12 @@ public sealed record BlendedAxisCurve :
 				return normal;
 			}
 
+			var now = _TimeSource.GetTimestamp();
 			if (!state.HasState)
 			{
 				state.LastInput = input;
 				state.LastOutput = normal;
+				state.LastTimestamp = now;
 				state.HasState = true;
 			}
 			else
@@ -123,9 +157,20 @@ public sealed record BlendedAxisCurve :
 					state.LastOutput = normal + (state.LastOutput - normal) * (factorT / state.LastFactorT);
 				}
 
-				//TODO: optional movement-gated catch-up ("soft takeover"): also bleed
-				// the latched offset proportionally to input travel, so a springless
-				// axis re-anchors to the normal curve during long fully-engaged spells.
+				// Soft takeover: the held offset above the blended curve relaxes
+				// toward zero over wall-clock time, so a long engaged spell ends up
+				// on the blended curve itself and a centered input centers the output.
+				if (_DecaySeconds > 0.0)
+				{
+					var elapsedSeconds = (now - state.LastTimestamp) / (double)_TimeSource.Frequency;
+					if (elapsedSeconds > 0.0)
+					{
+						var offset = state.LastOutput - blended;
+						state.LastOutput = blended + offset * Math.Exp(-elapsedSeconds / _DecaySeconds);
+					}
+				}
+
+				state.LastTimestamp = now;
 			}
 
 			state.LastFactorT = factorT;

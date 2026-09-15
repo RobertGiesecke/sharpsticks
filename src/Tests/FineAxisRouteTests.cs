@@ -233,6 +233,65 @@ public sealed class FineAxisRouteTests : IDisposable
 	}
 
 	[Fact]
+	public void OffsetDecay_LetsTheFineAxisTakeOver_AfterEngagingWithADeflectedStick()
+	{
+		// Zoom engaged at 95 % while holding 30 % pitch: the latch (0.3^1.8 ≈ 11 %) is
+		// far above the 5 % fine scale, so the coarse axis carries it. With a 0.5 s
+		// offset decay the value relaxes onto the blended curve (well under 1 %) and
+		// the fine axis takes over by itself.
+		const double precisionMax = 0.01;
+		const double scale = 0.05;
+		var lever = _Stick.BindAxis(Axis.Slider1) with { Mode = AxisMode.Unsigned };
+		var blended = new BlendedAxisCurve
+		{
+			NormalCurve = new AxisCurve { Max = 1.0, Exponent = 1.8 },
+			PrecisionCurve = new AxisCurve { Max = precisionMax },
+			ModifierAxes = [lever],
+			Stateful = true,
+			OffsetDecayTime = TimeSpan.FromMilliseconds(500),
+		};
+		using var runtime = BuildRuntime(NewOptions(modifier: blended, hysteresis: 0.1) with
+		{
+			FineAxisScale = scale,
+			SwitchAxes = [lever],
+			SwitchThreshold = 0.9,
+		});
+
+		_Stick.SetAxisValue(Axis.X, 0.3);
+		runtime.ProcessWithDefaultFrameTime();
+		_Stick.SetAxisValue(Axis.Slider1, 0.95);
+		runtime.ProcessWithDefaultFrameTime();
+		Assert.Equal(Math.Pow(0.3, 1.8), Coarse, Precision);
+		Assert.Equal(0.0, Fine, Precision);
+
+		for (var i = 0; i < 500; i++)
+		{
+			runtime.ProcessWithDefaultFrameTime();
+		}
+
+		var settled = 0.05 * Math.Pow(0.3, 1.8) + 0.95 * precisionMax * 0.3;
+		Assert.Equal(0.0, Coarse, Precision);
+		Assert.Equal(settled / scale, Fine, 1e-4);
+	}
+
+	[Fact]
+	public void FineDeadzone_SnapsATinyFineOutputToExactCenter()
+	{
+		using var runtime = BuildRuntime(NewOptions() with { FineDeadzone = 0.02 });
+
+		// 0.0015 / 0.1 = 0.015 of the fine axis: below the 2 % deadzone → exact 0.
+		_Stick.SetAxisValue(Axis.X, 0.0015);
+		runtime.ProcessWithDefaultFrameTime();
+		Assert.Equal(0.0, Fine, Precision);
+		Assert.Equal(0.0, Coarse, Precision);
+
+		// 0.003 / 0.1 = 0.03: above it → passed through unchanged.
+		_Stick.SetAxisValue(Axis.X, 0.003);
+		runtime.ProcessWithDefaultFrameTime();
+		Assert.Equal(0.03, Fine, Precision);
+	}
+
+	[Fact]
 	public void LatchedOffsetBeyondTheFineScale_StaysOnTheCoarseAxis_EvenWithTheGateOpen()
 	{
 		var lever = _Stick.BindAxis(Axis.Slider1) with { Mode = AxisMode.Unsigned };
