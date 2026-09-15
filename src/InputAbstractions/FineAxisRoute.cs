@@ -33,9 +33,9 @@ public sealed record FineAxisRoute : ICombinedRoute, IConfigurableRoute
 			throw new InvalidOperationException($"{nameof(FineAxisOptions.Hysteresis)} must be within [0, 1).");
 		}
 
-		if (!(Options.SwitchReach > 0.0 && Options.SwitchReach <= 1.0))
+		if (!(Options.SwitchThreshold > 0.0 && Options.SwitchThreshold <= 1.0))
 		{
-			throw new InvalidOperationException($"{nameof(FineAxisOptions.SwitchReach)} must be within (0, 1].");
+			throw new InvalidOperationException($"{nameof(FineAxisOptions.SwitchThreshold)} must be within (0, 1].");
 		}
 
 		var (coarseModifier, fineModifier) = FineAxisModifier.Create(Options);

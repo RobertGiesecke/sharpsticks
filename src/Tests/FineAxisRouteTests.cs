@@ -20,12 +20,17 @@ public sealed class FineAxisRouteTests : IDisposable
 	{
 		_Stick = _Fakes.AddInputDevice("Stick")
 			.AddAxis(Axis.X)
+			.AddAxis(Axis.Y)
+			.AddAxis(Axis.Z)
 			.AddAxis(Axis.Slider1)
 			.AddAxis(Axis.Slider2)
 			.Build();
 		_Output = _Fakes.AddOutputDevice()
 			.AddAxis(Axis.X)  // coarse
 			.AddAxis(Axis.Rx) // fine
+			.AddAxis(Axis.Y)
+			.AddAxis(Axis.Ry)
+			.AddAxis(Axis.Z)
 			.Build();
 	}
 
@@ -40,30 +45,32 @@ public sealed class FineAxisRouteTests : IDisposable
 	{
 		// Mirrors the pitch route of examples/InTheBlack-zoom-hack.cs: a stateful blend
 		// between an exponent-1.8 normal curve and a 1 % precision curve, driven by the
-		// larger of two unsigned levers, split onto a 5 % fine axis once the reach is
-		// down to 10 %.
+		// larger of two unsigned levers, split onto a 5 % fine axis once a lever is
+		// pulled at least 90 %.
 		const double precisionMax = 0.01;
 		const double scale = 0.05;
+		ImmutableArray<IAxisModifier> levers =
+		[
+			_Stick.BindAxis(Axis.Slider2) with { Mode = AxisMode.Unsigned },
+			_Stick.BindAxis(Axis.Slider1) with { Mode = AxisMode.Unsigned },
+		];
 		var blended = new BlendedAxisCurve
 		{
 			NormalCurve = new AxisCurve { Max = 1.0, Exponent = 1.8 },
 			PrecisionCurve = new AxisCurve { Max = precisionMax },
-			ModifierAxes =
-			[
-				_Stick.BindAxis(Axis.Slider2) with { Mode = AxisMode.Unsigned },
-				_Stick.BindAxis(Axis.Slider1) with { Mode = AxisMode.Unsigned },
-			],
+			ModifierAxes = levers,
 			Stateful = true,
 		};
 		using var runtime = BuildRuntime(NewOptions(modifier: blended, hysteresis: 0.1) with
 		{
 			FineAxisScale = scale,
-			SwitchReach = 0.1,
+			SwitchAxes = levers,
+			SwitchThreshold = 0.9,
 		});
 		static double Blended(double x, double t) => (1.0 - t) * Math.Pow(x, 1.8) + t * precisionMax * x;
 
-		// Levers at rest: the normal curve applies and its reach (±1) is far above the
-		// switch reach, so even a small deflection stays on the coarse axis.
+		// Levers at rest: the normal curve applies and the gate is closed, so even a
+		// small deflection stays on the coarse axis.
 		_Stick.SetAxisValue(Axis.X, 0.05);
 		runtime.ProcessWithDefaultFrameTime();
 		Assert.Equal(Math.Pow(0.05, 1.8), Coarse, Precision);
@@ -79,9 +86,9 @@ public sealed class FineAxisRouteTests : IDisposable
 		Assert.Equal(0.0, Coarse, Precision);
 		Assert.Equal(0.0, Fine, Precision);
 
-		// Lever at 95 % with the stick centered: the reach is 1 − 0.99 · 0.95 ≈ 6 %, so
-		// the gate is open, and small deflections — 12 % up, 8 % left in the field —
-		// travel on the fine axis at value / 5 % while the coarse axis sits at center.
+		// Lever at 95 % with the stick centered: the gate is open, and small
+		// deflections — 12 % up, 8 % left in the field — travel on the fine axis at
+		// value / 5 % while the coarse axis sits at center.
 		_Stick.SetAxisValue(Axis.Slider1, 0.95);
 		runtime.ProcessWithDefaultFrameTime();
 		foreach (var x in new[] { 0.12, 0.08, -0.12 })
@@ -110,67 +117,138 @@ public sealed class FineAxisRouteTests : IDisposable
 	}
 
 	[Fact]
-	public void Gate_KeepsEverythingOnTheCoarseAxis_UntilTheReachableOutputFitsTheFineAxis()
+	public void ZoomExampleRouteSet_SplitsPitchAndYawIndependently_WithOneSharedCurveInstance()
 	{
-		// Linear blend between an identity curve and a 5 % curve: at lever t the
-		// reachable output is 1 − 0.95·t and the value is x times that.
+		// The whole example route set: roll plain, pitch and yaw each split, all three
+		// handed the same BlendedAxisCurve instance. Each route must get its own latch.
+		const double precisionMax = 0.01;
+		const double scale = 0.05;
+		ImmutableArray<IAxisModifier> levers =
+		[
+			_Stick.BindAxis(Axis.Slider2) with { Mode = AxisMode.Unsigned },
+			_Stick.BindAxis(Axis.Slider1) with { Mode = AxisMode.Unsigned },
+		];
+		var blended = new BlendedAxisCurve
+		{
+			NormalCurve = new AxisCurve { Max = 1.0, Exponent = 1.8 },
+			PrecisionCurve = new AxisCurve { Max = precisionMax },
+			ModifierAxes = levers,
+			Stateful = true,
+		};
+		using var runtime = FakesRuntime.Build(new()
+		{
+			Name = "test",
+			ConnectedDevices = _Fakes.InputDevices,
+			OutputDeviceFactory = _Fakes.OutputDeviceFactory,
+			Routes =
+			[
+				_Stick.BindAxis(Axis.X).RouteTo(_Output.BindAxis(Axis.X), modifier: blended),
+				_Stick.BindAxis(Axis.Y).RouteWithFineAxis(new()
+				{
+					CoarseAxis = _Output.BindAxis(Axis.Y),
+					FineAxis = _Output.BindAxis(Axis.Ry),
+					FineAxisScale = scale,
+					SwitchAxes = levers,
+					SwitchThreshold = 0.9,
+					Modifier = blended,
+				}),
+				_Stick.BindAxis(Axis.Z).RouteWithFineAxis(new()
+				{
+					CoarseAxis = _Output.BindAxis(Axis.Z),
+					FineAxis = _Output.BindAxis(Axis.Rx),
+					FineAxisScale = scale,
+					SwitchAxes = levers,
+					SwitchThreshold = 0.9,
+					Modifier = blended,
+				}),
+			],
+		});
+		static double Blended(double x, double t) => (1.0 - t) * Math.Pow(x, 1.8) + t * precisionMax * x;
+
+		// Lever to 95 % with everything centered, then pitch 12 % up and yaw 8 % left.
+		_Stick.SetAxisValue(Axis.Slider1, 0.95);
+		runtime.ProcessWithDefaultFrameTime();
+		_Stick.SetAxisValue(Axis.Y, 0.12);
+		_Stick.SetAxisValue(Axis.Z, -0.08);
+		_Stick.SetAxisValue(Axis.X, 0.3);
+		runtime.ProcessWithDefaultFrameTime();
+
+		Assert.Equal(0.0, _Output.GetAxisValue(Axis.Y), Precision);
+		Assert.Equal(Blended(0.12, 0.95) / scale, _Output.GetAxisValue(Axis.Ry), Precision);
+		Assert.Equal(0.0, _Output.GetAxisValue(Axis.Z), Precision);
+		Assert.Equal(-Blended(0.08, 0.95) / scale, _Output.GetAxisValue(Axis.Rx), Precision);
+		// Roll has no split and simply follows the blended curve.
+		Assert.Equal(Blended(0.3, 0.95), _Output.GetAxisValue(Axis.X), Precision);
+	}
+
+	[Fact]
+	public void Gate_KeepsEverythingOnTheCoarseAxis_UntilTheLeverReachesTheThreshold()
+	{
+		// Linear blend between an identity curve and a 5 % curve: at lever t the value
+		// is x · (1 − 0.95·t). The same lever gates the split at 90 %.
+		var lever = _Stick.BindAxis(Axis.Slider1) with { Mode = AxisMode.Unsigned };
 		var blended = new BlendedAxisCurve
 		{
 			NormalCurve = new AxisCurve { Max = 1.0 },
 			PrecisionCurve = new AxisCurve { Max = 0.05 },
-			ModifierAxes = [_Stick.BindAxis(Axis.Slider1) with { Mode = AxisMode.Unsigned }],
+			ModifierAxes = [lever],
 		};
-		using var runtime = BuildRuntime(NewOptions(modifier: blended, hysteresis: 0.1) with { SwitchReach = 0.2 });
-		static double Reach(double t) => 1.0 - 0.95 * t;
+		using var runtime = BuildRuntime(NewOptions(modifier: blended, hysteresis: 0.1) with
+		{
+			SwitchAxes = [lever],
+			SwitchThreshold = 0.9,
+		});
+		static double Blend(double t) => 1.0 - 0.95 * t;
 		const double x = 0.05;
 		_Stick.SetAxisValue(Axis.X, x);
 
-		// Lever at rest: the value is inside the fine band, but the stick could reach
-		// ±1, so it stays coarse.
+		// Lever at rest: the value is inside the fine band, but the gate is closed.
 		runtime.ProcessWithDefaultFrameTime();
 		Assert.Equal(x, Coarse, Precision);
 		Assert.Equal(0.0, Fine, Precision);
 
-		// Reach 0.2115 > 0.2: still closed.
-		_Stick.SetAxisValue(Axis.Slider1, 0.83);
+		// Just below the threshold: still closed.
+		_Stick.SetAxisValue(Axis.Slider1, 0.89);
 		runtime.ProcessWithDefaultFrameTime();
-		Assert.Equal(x * Reach(0.83), Coarse, Precision);
+		Assert.Equal(x * Blend(0.89), Coarse, Precision);
 		Assert.Equal(0.0, Fine, Precision);
 
-		// Reach 0.1925 ≤ 0.2: the gate opens and the fine axis takes value / scale.
+		// At the threshold the gate opens and the fine axis takes value / scale.
+		_Stick.SetAxisValue(Axis.Slider1, 0.9);
+		runtime.ProcessWithDefaultFrameTime();
+		Assert.Equal(0.0, Coarse, Precision);
+		Assert.Equal(x * Blend(0.9) / FineScale, Fine, Precision);
+
+		// Hysteresis: it stays open down to 0.9 · (1 − 0.1) = 0.81 ...
 		_Stick.SetAxisValue(Axis.Slider1, 0.85);
 		runtime.ProcessWithDefaultFrameTime();
 		Assert.Equal(0.0, Coarse, Precision);
-		Assert.Equal(x * Reach(0.85) / FineScale, Fine, Precision);
+		Assert.Equal(x * Blend(0.85) / FineScale, Fine, Precision);
 
-		// Hysteresis: reach 0.2115 is still within 0.2 · 1.1, so it stays open ...
-		_Stick.SetAxisValue(Axis.Slider1, 0.83);
+		// ... and closes below that.
+		_Stick.SetAxisValue(Axis.Slider1, 0.8);
 		runtime.ProcessWithDefaultFrameTime();
-		Assert.Equal(0.0, Coarse, Precision);
-		Assert.Equal(x * Reach(0.83) / FineScale, Fine, Precision);
-
-		// ... and reach 0.278 closes it again.
-		_Stick.SetAxisValue(Axis.Slider1, 0.76);
-		runtime.ProcessWithDefaultFrameTime();
-		Assert.Equal(x * Reach(0.76), Coarse, Precision);
+		Assert.Equal(x * Blend(0.8), Coarse, Precision);
 		Assert.Equal(0.0, Fine, Precision);
 	}
 
 	[Fact]
-	public void Gate_StaysClosed_WhileALatchedOffsetKeepsTheReachOutsideTheFineAxis()
+	public void LatchedOffsetBeyondTheFineScale_StaysOnTheCoarseAxis_EvenWithTheGateOpen()
 	{
+		var lever = _Stick.BindAxis(Axis.Slider1) with { Mode = AxisMode.Unsigned };
 		var blended = new BlendedAxisCurve
 		{
 			NormalCurve = new AxisCurve { Max = 1.0 },
 			PrecisionCurve = new AxisCurve { Max = 0.05 },
-			ModifierAxes = [_Stick.BindAxis(Axis.Slider1) with { Mode = AxisMode.Unsigned }],
+			ModifierAxes = [lever],
 			Stateful = true,
 		};
-		using var runtime = BuildRuntime(NewOptions(modifier: blended));
+		using var runtime = BuildRuntime(NewOptions(modifier: blended) with { SwitchAxes = [lever] });
 
 		// Engage fully with the stick held at 0.5: the output latches at 0.5, and even
-		// centering the stick only walks it back by 5 % · 0.5. Nothing the stick can do
-		// fits the fine axis, so the coarse axis keeps carrying the value.
+		// centering the stick only walks it back by 5 % · 0.5. The fine axis cannot
+		// represent that, so the coarse axis keeps carrying the value although the
+		// lever gate is open.
 		_Stick.SetAxisValue(Axis.X, 0.5);
 		runtime.ProcessWithDefaultFrameTime();
 		_Stick.SetAxisValue(Axis.Slider1, 1.0);
@@ -270,7 +348,7 @@ public sealed class FineAxisRouteTests : IDisposable
 	}
 
 	[Fact]
-	public void InnerModifier_IsUpdatedOncePerFrame_AndProbedAtBothExtremes()
+	public void InnerModifier_IsUpdatedOncePerFrame_ForBothAxes()
 	{
 		var counting = new CountingScaledModifier();
 		using var runtime = BuildRuntime(NewOptions(modifier: counting));
@@ -281,11 +359,10 @@ public sealed class FineAxisRouteTests : IDisposable
 			runtime.ProcessWithDefaultFrameTime();
 		}
 
-		// One Update per frame shared by both halves; two side-effect-free peeks per
-		// frame measure the reachable output at ±1.
+		// One Update per frame shared by both halves, never a peek.
 		Assert.Equal(5, counting.Updates);
-		Assert.Equal(10, counting.Peeks);
-		// Reach 0.05 fits the 0.1 fine axis; 0.1 · 0.05 = 0.005 → fine axis at 0.05.
+		Assert.Equal(0, counting.Peeks);
+		// 0.1 · 0.05 = 0.005 → fine axis at 0.05.
 		Assert.Equal(0.0, Coarse, Precision);
 		Assert.Equal(0.05, Fine, Precision);
 	}
@@ -335,9 +412,9 @@ public sealed class FineAxisRouteTests : IDisposable
 	[Theory]
 	[InlineData(0.0)]
 	[InlineData(1.5)]
-	public void Build_Rejects_SwitchReachOutsideUnitRange(double reach)
+	public void Build_Rejects_SwitchThresholdOutsideUnitRange(double threshold)
 	{
-		var options = NewOptions() with { SwitchReach = reach };
+		var options = NewOptions() with { SwitchThreshold = threshold };
 		Assert.Throws<InvalidOperationException>(() => BuildRuntime(options).Dispose());
 	}
 

@@ -5,9 +5,9 @@ namespace SharpSticks.InputAbstractions;
 /// <summary>
 /// The per-output-axis halves of a <see cref="FineAxisRoute"/>. Both halves
 /// hold one <see cref="SharedStateClass"/>; per built runtime it owns a single
-/// instance of the inner modifier and evaluates it once per frame — the first
-/// half the runtime reaches computes, the second consumes — so route order and
-/// stateful inner modifiers are both safe.
+/// instance of the inner modifier and of the switch axes and evaluates them
+/// once per frame — the first half the runtime reaches computes, the second
+/// consumes — so route order and stateful modifiers are both safe.
 /// </summary>
 internal sealed record FineAxisModifier : IAxisModifier, IMergeableObject<FineAxisModifier>
 {
@@ -26,8 +26,14 @@ internal sealed record FineAxisModifier : IAxisModifier, IMergeableObject<FineAx
 		_Role = role;
 	}
 
-	void IFillDevices.FillDevices(ICollection<int> deviceIds) =>
+	void IFillDevices.FillDevices(ICollection<int> deviceIds)
+	{
 		SharedState.Options.Modifier?.FillDevices(deviceIds);
+		foreach (var switchAxis in SharedState.SwitchAxes)
+		{
+			switchAxis.FillDevices(deviceIds);
+		}
+	}
 
 	public IRuntimeAxisModifier CreateModifierRuntimeContext<TInputDevice>(IRuntimeContext<TInputDevice> context)
 		where TInputDevice : JoystickDevice
@@ -71,6 +77,9 @@ internal sealed record FineAxisModifier : IAxisModifier, IMergeableObject<FineAx
 
 		public FineAxisOptions Options { get; }
 
+		public ImmutableArray<IAxisModifier> SwitchAxes =>
+			Options.SwitchAxes.IsDefault ? [] : Options.SwitchAxes;
+
 		public RuntimeSharedState GetRuntimeState<TInputDevice>(IRuntimeContext<TInputDevice> context)
 			where TInputDevice : JoystickDevice
 		{
@@ -79,54 +88,59 @@ internal sealed record FineAxisModifier : IAxisModifier, IMergeableObject<FineAx
 				return existing;
 			}
 
-			var created = new RuntimeSharedState(Options, Options.Modifier?.CreateModifierRuntimeContext(context));
+			var created = new RuntimeSharedState(
+				Options,
+				Options.Modifier?.CreateModifierRuntimeContext(context),
+				[..SwitchAxes.Select(switchAxis => switchAxis.CreateModifierRuntimeContext(context))]);
 			_RuntimeStates.Add(context, created);
 			return created;
 		}
 
 		public SharedStateClass Merge(MergeObjectContext context)
 		{
-			if (Options.Modifier is null)
-			{
-				return this;
-			}
-
 			var hasChanged = false;
-			var merged = Options.Modifier.MergeOrGet(context, ref hasChanged);
-			return !hasChanged ? this : new(Options with { Modifier = merged });
+			var modifier = Options.Modifier?.MergeOrGet(context, ref hasChanged);
+			var switchAxes = SwitchAxes.MergeOrGetAll(context, ref hasChanged, new() { ReturnUniqueItems = true });
+			return !hasChanged
+				? this
+				: new(Options with { Modifier = modifier, SwitchAxes = switchAxes });
 		}
 	}
 
 	private sealed class RuntimeSharedState
 	{
 		private readonly IRuntimeAxisModifier? _Inner;
+		private readonly ImmutableArray<IRuntimeAxisModifier> _SwitchAxes;
 		private readonly double _EnterFineBelow;
-		private readonly double _SwitchReach;
-		private readonly double _ReleaseGateAbove;
+		private readonly double _SwitchThreshold;
+		private readonly double _ReleaseGateBelow;
 		private bool _Pending;
 		private double _Value;
-		private double _Range;
+		private double _Gate;
 		private bool _GateOpen;
 		private bool _UseFine;
 		private bool _HasBranch;
 
-		public RuntimeSharedState(FineAxisOptions options, IRuntimeAxisModifier? inner)
+		public RuntimeSharedState(
+			FineAxisOptions options, IRuntimeAxisModifier? inner, ImmutableArray<IRuntimeAxisModifier> switchAxes)
 		{
 			_Inner = inner;
+			_SwitchAxes = switchAxes;
 			FineScale = options.FineAxisScale;
 			_EnterFineBelow = options.FineAxisScale * (1.0 - options.Hysteresis);
-			_SwitchReach = options.SwitchReach;
-			_ReleaseGateAbove = options.SwitchReach * (1.0 + options.Hysteresis);
-			// Nothing that could shrink the output: the gate stays open and the
-			// value alone decides.
-			_GateOpen = inner is null;
-			_Range = 1.0;
+			_SwitchThreshold = options.SwitchThreshold;
+			_ReleaseGateBelow = options.SwitchThreshold * (1.0 - options.Hysteresis);
+			// No switch axes: the gate is permanently open and the value alone decides.
+			_GateOpen = switchAxes.IsEmpty;
 		}
 
 		public double FineScale { get; }
-		public bool IsContinuous => _Inner is IContinuousRuntimeModifier;
+
+		public bool IsContinuous =>
+			_Inner is IContinuousRuntimeModifier || _SwitchAxes.Any(static axis => axis is IContinuousRuntimeModifier);
+
 		public double LastValue => _Value;
-		public double LastRange => _Range;
+		public double LastGate => _Gate;
 		public bool LastUseFine => _UseFine;
 
 		public (double Value, bool UseFine) Evaluate(double input, JoystickState?[] states, ApplyMode mode)
@@ -134,13 +148,14 @@ internal sealed record FineAxisModifier : IAxisModifier, IMergeableObject<FineAx
 			if (mode == ApplyMode.Peek)
 			{
 				var peekedValue = _Inner?.Apply(input, states, ApplyMode.Peek) ?? input;
-				var peekedGateOpen = _Inner is null || DecideGate(ProbeRange(states), _GateOpen);
+				var peekedGateOpen = DecideGate(ReadGate(states, ApplyMode.Peek), _GateOpen);
 				return (peekedValue,
 					DecideBranch(peekedValue, peekedGateOpen, _HasBranch && peekedGateOpen == _GateOpen, _UseFine));
 			}
 
 			// Both halves receive the identical scaled input each frame; the
-			// first Update runs the inner modifier, the second reuses the result.
+			// first Update runs the inner modifier and the switch axes, the
+			// second reuses the result.
 			if (_Pending)
 			{
 				_Pending = false;
@@ -148,13 +163,9 @@ internal sealed record FineAxisModifier : IAxisModifier, IMergeableObject<FineAx
 			}
 
 			_Value = _Inner?.Apply(input, states, ApplyMode.Update) ?? input;
+			_Gate = ReadGate(states, ApplyMode.Update);
 			var wasOpen = _GateOpen;
-			if (_Inner is not null)
-			{
-				_Range = ProbeRange(states);
-				_GateOpen = DecideGate(_Range, wasOpen);
-			}
-
+			_GateOpen = DecideGate(_Gate, wasOpen);
 			// A gate that just changed state judges the value against the full
 			// band again, as on the very first frame.
 			_UseFine = DecideBranch(_Value, _GateOpen, _HasBranch && _GateOpen == wasOpen, _UseFine);
@@ -163,18 +174,29 @@ internal sealed record FineAxisModifier : IAxisModifier, IMergeableObject<FineAx
 			return (_Value, _UseFine);
 		}
 
-		// The output the stick can reach right now: the inner modifier peeked at
-		// both full deflections, after its regular update so a latched (stateful)
-		// value is included. Peeks run on a copy of the modifier's state.
-		private double ProbeRange(JoystickState?[] states) =>
-			Math.Max(
-				Math.Abs(_Inner!.Apply(1.0, states, ApplyMode.Peek)),
-				Math.Abs(_Inner.Apply(-1.0, states, ApplyMode.Peek)));
+		// Max across the switch axes: whichever lever is engaged furthest gates.
+		// Every source gets its one regular evaluation per frame so stateful
+		// sources keep advancing; the sources ignore the 0.0 input.
+		private double ReadGate(JoystickState?[] states, ApplyMode mode)
+		{
+			var maxValue = 0.0;
+			foreach (var switchAxis in _SwitchAxes)
+			{
+				maxValue = Math.Max(maxValue, switchAxis.Apply(0.0, states, mode));
+			}
 
-		// Open once the zoom has shrunk what the stick can produce to a few
-		// percent; tolerate a little growth before closing again (hysteresis).
-		private bool DecideGate(double range, bool wasOpen) =>
-			wasOpen ? range <= _ReleaseGateAbove : range <= _SwitchReach;
+			return Math.Min(maxValue, 1.0);
+		}
+
+		private bool DecideGate(double gate, bool wasOpen)
+		{
+			if (_SwitchAxes.IsEmpty)
+			{
+				return true;
+			}
+
+			return wasOpen ? gate >= _ReleaseGateBelow : gate >= _SwitchThreshold;
+		}
 
 		// Leave the fine axis as soon as it would saturate; re-enter only once
 		// the magnitude is clearly inside its range again (hysteresis).
@@ -218,13 +240,13 @@ internal sealed record FineAxisModifier : IAxisModifier, IMergeableObject<FineAx
 
 		public NumberFormattingDebugInterpolatedStringHandler GetDebugView() =>
 			$"fineaxis value={_Shared.LastValue} " +
-			$"range={_Shared.LastRange} " +
+			$"gate={_Shared.LastGate} " +
 			$"active={(_Shared.LastUseFine ? "fine" : "coarse")} " +
 			$"scale={_Shared.FineScale}";
 	}
 
-	// Mirrors an inner modifier that keeps moving on a steady input, so the
-	// runtime keeps ticking both halves through input gaps.
+	// Mirrors an inner modifier or switch axis that keeps moving on a steady
+	// input, so the runtime keeps ticking both halves through input gaps.
 	private sealed class ContinuousRuntimeModifier : RuntimeModifier, IContinuousRuntimeModifier
 	{
 		public ContinuousRuntimeModifier(RuntimeSharedState shared, FineAxisRole role)

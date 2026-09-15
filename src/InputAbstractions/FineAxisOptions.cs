@@ -10,12 +10,11 @@ namespace SharpSticks.InputAbstractions;
 /// Two conditions, both with hysteresis:
 /// </para>
 /// <list type="bullet">
-/// <item><b>Gate</b> — every frame <see cref="Modifier"/> is probed at both
-/// full deflections (side-effect free) and the fine axis is eligible only while
-/// that reachable output is at or below <see cref="SwitchReach"/>. An unzoomed
-/// normal curve therefore never touches the fine axis, however small the
-/// current value is. Without a <see cref="Modifier"/> nothing could shrink, so
-/// the gate is always open.</item>
+/// <item><b>Gate</b> — the fine axis is eligible only while the largest
+/// reading across <see cref="SwitchAxes"/> is at or above
+/// <see cref="SwitchThreshold"/>, i.e. while the zoom lever is pulled far
+/// enough. An unzoomed stick therefore never touches the fine axis, however
+/// small the current value is. Without switch axes the gate is always open.</item>
 /// <item><b>Switch</b> — while eligible and <c>|value| ≤ FineAxisScale</c>:
 /// <see cref="FineAxis"/> = <c>value / FineAxisScale</c>, <see cref="CoarseAxis"/>
 /// rests at center. Otherwise <see cref="CoarseAxis"/> = <c>value</c> and
@@ -41,28 +40,32 @@ public sealed record FineAxisOptions
 	public required double FineAxisScale { get; init; }
 
 	/// <summary>
-	/// Reachable output (the <see cref="Modifier"/> probed at inputs ±1) at or
-	/// below which the fine axis becomes eligible. With a blend from a full
-	/// normal curve to a 1 % precision curve, 0.1 opens the gate at about 91 %
-	/// lever pull. Choose it well above <see cref="FineAxisScale"/> when small
-	/// deflections at high zoom should already switch. (0, 1].
+	/// Gate sources, read like <c>BlendedAxisCurve.ModifierAxes</c>: typically
+	/// the same zoom levers, bound <see cref="AxisMode.Unsigned"/> so they read
+	/// 0 at rest and 1 fully engaged; the largest reading counts. Empty means
+	/// no gate — the value alone decides.
 	/// </summary>
-	public double SwitchReach { get; init; } = 0.1;
+	public ImmutableArray<IAxisModifier> SwitchAxes { get; init; } = [];
+
+	/// <summary>
+	/// Reading of <see cref="SwitchAxes"/> at or above which the fine axis
+	/// becomes eligible; released again below
+	/// <c>SwitchThreshold · (1 − Hysteresis)</c>. (0, 1].
+	/// </summary>
+	public double SwitchThreshold { get; init; } = 0.9;
 
 	/// <summary>
 	/// Fraction applied to both switch-over points to keep a value or a lever
 	/// hovering at a boundary from flipping axes every frame: the fine axis is
 	/// re-entered only below <c>FineAxisScale · (1 − Hysteresis)</c>, and the
-	/// gate is released only once the reachable output exceeds
-	/// <c>SwitchReach · (1 + Hysteresis)</c>. [0, 1).
+	/// gate is released only below <c>SwitchThreshold · (1 − Hysteresis)</c>.
+	/// [0, 1).
 	/// </summary>
 	public double Hysteresis { get; init; } = 0.1;
 
 	/// <summary>
 	/// Applied to the scaled input once per frame before the split — typically
 	/// the blended precision curve whose small outputs this feature exists for.
-	/// Its reachable output is probed at inputs ±1, the normalized full
-	/// deflections.
 	/// </summary>
 	public IAxisModifier? Modifier { get; init; }
 
