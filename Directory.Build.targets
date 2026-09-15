@@ -254,9 +254,16 @@ File.WriteAllText(OutputFile, content);
     </Target>
 
     <!--
-        SharpSticksTransitiveAnalyzerProject items come in as live MSBuild items via the
-        own .merged.props Import (see Directory.Build.props). Resolve them to assembly
-        paths via <MSBuild Targets="GetTargetPath"/> and add as Analyzer items.
+        Analyzer projects reach a consumer two ways, unioned here:
+          1. live SharpSticksTransitiveAnalyzerProject items from the evaluation-time Import
+             of the own .merged.props (see Directory.Build.props) — the steady state;
+          2. _DistinctExportedAnalyzerProjects, which GenerateBuildTransitiveProps collected
+             from the direct projrefs' .merged.props earlier in this very build.
+        The second source is what makes the first build of a fresh script — or the first build
+        after switching it from #:package to #:project — compile with the generator: the own
+        .merged.props is only written during that build, so its Import contributed nothing to
+        the evaluation. Resolve the projects to assembly paths via GetTargetPath and add them as
+        Analyzer items.
 
         Only meaningful for consumers that reach the generator through a ProjectReference
         chain. A project without ProjectReferences (a #:package script) gets the generator
@@ -265,11 +272,17 @@ File.WriteAllText(OutputFile, content);
     -->
     <Target Name="ImportProjectRefBuildTransitiveAnalyzers"
             BeforeTargets="CoreCompile"
-            DependsOnTargets="ResolveProjectReferences"
+            DependsOnTargets="ResolveProjectReferences;GenerateBuildTransitiveProps"
             Condition="'@(ProjectReference)' != ''">
         <ItemGroup>
-            <_TransitiveAnalyzerProject Include="$(MSBuildThisFileDirectory)%(SharpSticksTransitiveAnalyzerProject.Identity)"
-                                        Condition="'@(SharpSticksTransitiveAnalyzerProject)' != '' and Exists('$(MSBuildThisFileDirectory)%(SharpSticksTransitiveAnalyzerProject.Identity)')"/>
+            <_TransitiveAnalyzerProjectCandidate Include="@(SharpSticksTransitiveAnalyzerProject);@(_DistinctExportedAnalyzerProjects)"/>
+        </ItemGroup>
+        <RemoveDuplicates Inputs="@(_TransitiveAnalyzerProjectCandidate)">
+            <Output TaskParameter="Filtered" ItemName="_DistinctTransitiveAnalyzerProjectCandidate"/>
+        </RemoveDuplicates>
+        <ItemGroup>
+            <_TransitiveAnalyzerProject Include="$(MSBuildThisFileDirectory)%(_DistinctTransitiveAnalyzerProjectCandidate.Identity)"
+                                        Condition="'@(_DistinctTransitiveAnalyzerProjectCandidate)' != '' and Exists('$(MSBuildThisFileDirectory)%(_DistinctTransitiveAnalyzerProjectCandidate.Identity)')"/>
         </ItemGroup>
         <MSBuild Projects="@(_TransitiveAnalyzerProject)"
                  Targets="GetTargetPath"
@@ -278,6 +291,32 @@ File.WriteAllText(OutputFile, content);
                  Condition="'@(_TransitiveAnalyzerProject)' != ''">
             <Output TaskParameter="TargetOutputs" ItemName="_TransitiveAnalyzerOutput"/>
         </MSBuild>
+        <!--
+            IDE design-time builds evaluate in their own configuration (usually Debug) and never
+            compile the referenced projects, while the command line typically builds Release. When
+            the requested configuration's generator assembly does not exist, fall back to the other
+            configuration's so the IDE loads a generator instead of none. The generator itself is
+            configuration-agnostic. A regular build never takes this path: the ProjectReference
+            chain has already built the requested configuration by the time this target runs.
+        -->
+        <PropertyGroup>
+            <_TransitiveAnalyzerFallbackConfiguration>Release</_TransitiveAnalyzerFallbackConfiguration>
+            <_TransitiveAnalyzerFallbackConfiguration Condition="'$(Configuration)' == 'Release'">Debug</_TransitiveAnalyzerFallbackConfiguration>
+        </PropertyGroup>
+        <ItemGroup>
+            <_TransitiveAnalyzerMissing Include="@(_TransitiveAnalyzerOutput)" Condition="!Exists('%(Identity)')"/>
+        </ItemGroup>
+        <MSBuild Projects="@(_TransitiveAnalyzerProject)"
+                 Targets="GetTargetPath"
+                 Properties="Configuration=$(_TransitiveAnalyzerFallbackConfiguration)"
+                 BuildInParallel="$(BuildInParallel)"
+                 Condition="'@(_TransitiveAnalyzerMissing)' != ''">
+            <Output TaskParameter="TargetOutputs" ItemName="_TransitiveAnalyzerFallbackOutput"/>
+        </MSBuild>
+        <ItemGroup Condition="'@(_TransitiveAnalyzerMissing)' != ''">
+            <_TransitiveAnalyzerOutput Remove="@(_TransitiveAnalyzerMissing)"/>
+            <_TransitiveAnalyzerOutput Include="@(_TransitiveAnalyzerFallbackOutput)" Condition="Exists('%(Identity)')"/>
+        </ItemGroup>
         <!--
             A consumer can end up holding the generator twice: file-based scripts inside
             this repo get it from the nupkg (the #:package nuspec dependency) AND injected
