@@ -101,8 +101,11 @@ internal sealed record FineAxisModifier : IAxisModifier, IMergeableObject<FineAx
 	{
 		private readonly IRuntimeAxisModifier? _Inner;
 		private readonly double _EnterFineBelow;
+		private readonly double _ReleaseGateAbove;
 		private bool _Pending;
 		private double _Value;
+		private double _Range;
+		private bool _GateOpen;
 		private bool _UseFine;
 		private bool _HasBranch;
 
@@ -111,19 +114,27 @@ internal sealed record FineAxisModifier : IAxisModifier, IMergeableObject<FineAx
 			_Inner = inner;
 			FineScale = options.FineAxisScale;
 			_EnterFineBelow = options.FineAxisScale * (1.0 - options.Hysteresis);
+			_ReleaseGateAbove = options.FineAxisScale * (1.0 + options.Hysteresis);
+			// Nothing that could shrink the output: the gate stays open and the
+			// value alone decides.
+			_GateOpen = inner is null;
+			_Range = 1.0;
 		}
 
 		public double FineScale { get; }
 		public bool IsContinuous => _Inner is IContinuousRuntimeModifier;
 		public double LastValue => _Value;
+		public double LastRange => _Range;
 		public bool LastUseFine => _UseFine;
 
 		public (double Value, bool UseFine) Evaluate(double input, JoystickState?[] states, ApplyMode mode)
 		{
 			if (mode == ApplyMode.Peek)
 			{
-				var peeked = _Inner?.Apply(input, states, ApplyMode.Peek) ?? input;
-				return (peeked, Decide(peeked));
+				var peekedValue = _Inner?.Apply(input, states, ApplyMode.Peek) ?? input;
+				var peekedGateOpen = _Inner is null || DecideGate(ProbeRange(states), _GateOpen);
+				return (peekedValue,
+					DecideBranch(peekedValue, peekedGateOpen, _HasBranch && peekedGateOpen == _GateOpen, _UseFine));
 			}
 
 			// Both halves receive the identical scaled input each frame; the
@@ -135,18 +146,45 @@ internal sealed record FineAxisModifier : IAxisModifier, IMergeableObject<FineAx
 			}
 
 			_Value = _Inner?.Apply(input, states, ApplyMode.Update) ?? input;
-			_UseFine = Decide(_Value);
+			var wasOpen = _GateOpen;
+			if (_Inner is not null)
+			{
+				_Range = ProbeRange(states);
+				_GateOpen = DecideGate(_Range, wasOpen);
+			}
+
+			// A gate that just changed state judges the value against the full
+			// band again, as on the very first frame.
+			_UseFine = DecideBranch(_Value, _GateOpen, _HasBranch && _GateOpen == wasOpen, _UseFine);
 			_HasBranch = true;
 			_Pending = true;
 			return (_Value, _UseFine);
 		}
 
+		// The output the stick can reach right now: the inner modifier peeked at
+		// both full deflections, after its regular update so a latched (stateful)
+		// value is included. Peeks run on a copy of the modifier's state.
+		private double ProbeRange(JoystickState?[] states) =>
+			Math.Max(
+				Math.Abs(_Inner!.Apply(1.0, states, ApplyMode.Peek)),
+				Math.Abs(_Inner.Apply(-1.0, states, ApplyMode.Peek)));
+
+		// Open only once everything the stick can produce fits the fine axis;
+		// tolerate a little growth before closing again (hysteresis).
+		private bool DecideGate(double range, bool wasOpen) =>
+			wasOpen ? range <= _ReleaseGateAbove : range <= FineScale;
+
 		// Leave the fine axis as soon as it would saturate; re-enter only once
 		// the magnitude is clearly inside its range again (hysteresis).
-		private bool Decide(double value)
+		private bool DecideBranch(double value, bool gateOpen, bool hasBranch, bool wasFine)
 		{
+			if (!gateOpen)
+			{
+				return false;
+			}
+
 			var magnitude = Math.Abs(value);
-			if (!_HasBranch || _UseFine)
+			if (!hasBranch || wasFine)
 			{
 				return magnitude <= FineScale;
 			}
@@ -178,6 +216,7 @@ internal sealed record FineAxisModifier : IAxisModifier, IMergeableObject<FineAx
 
 		public NumberFormattingDebugInterpolatedStringHandler GetDebugView() =>
 			$"fineaxis value={_Shared.LastValue} " +
+			$"range={_Shared.LastRange} " +
 			$"active={(_Shared.LastUseFine ? "fine" : "coarse")} " +
 			$"scale={_Shared.FineScale}";
 	}
