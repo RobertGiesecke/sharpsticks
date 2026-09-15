@@ -39,7 +39,7 @@ using static System.TimeSpan;
 var zoomSettings = ZoomSettings.Load();
 Console.WriteLine($"Zoom calibration: {zoomSettings.Name} ({zoomSettings.LoadedFrom})");
 
-// In-game output scale of the RollFine/PitchFine bindings (1 %). Equal to the
+// In-game output scale of the PitchFine/YawFine bindings (1 %). Equal to the
 // precision curve's Max, so at full zoom the whole stick spans the fine axis.
 const double FineAxisInGameScale = 0.01;
 
@@ -117,20 +117,15 @@ BuildAndRunAsConsole(new()
 					Inverted = true,
 				}),
 			},
-		// Near center the game receives roll/pitch on a second "fine" axis scaled
+		// Roll is barely affected by zoom; it keeps the plain blended route.
+		RightStick.Axes.X.RouteTo(VJoy1.Axes.Roll, modifier: modifierBlendCurve),
+		// Near center the game receives pitch/yaw on a second "fine" axis scaled
 		// up by 1/FineAxisInGameScale, so the full 15-bit HID range covers the
-		// precision curve instead of ~±164 counts. Bind RollFine/PitchFine in the
-		// game to the same actions as Roll/Pitch with their output scale
+		// precision curve instead of ~±164 counts. Bind PitchFine/YawFine in the
+		// game to the same actions as Pitch/Yaw with their output scale
 		// (saturation) set to exactly FineAxisInGameScale, linear, no deadzone.
 		// Only one axis of a pair is ever off-center, so summing or max-wins
 		// binding logic both see a continuous value.
-		RightStick.Axes.X.RouteWithFineAxis(new()
-		{
-			CoarseAxis = VJoy1.Axes.Roll,
-			FineAxis = VJoy1.Axes.RollFine,
-			FineAxisScale = FineAxisInGameScale,
-			Modifier = modifierBlendCurve,
-		}),
 		RightStick.Axes.Y.RouteWithFineAxis(new()
 		{
 			CoarseAxis = VJoy1.Axes.Pitch,
@@ -138,10 +133,16 @@ BuildAndRunAsConsole(new()
 			FineAxisScale = FineAxisInGameScale,
 			Modifier = modifierBlendCurve,
 		}),
-		RightStick.Axes.Twist.RouteTo(VJoy1.Axes.Yaw, modifier: modifierBlendCurve),
+		RightStick.Axes.Twist.RouteWithFineAxis(new()
+		{
+			CoarseAxis = VJoy1.Axes.Yaw,
+			FineAxis = VJoy1.Axes.YawFine,
+			FineAxisScale = FineAxisInGameScale,
+			Modifier = modifierBlendCurve,
+		}),
 
 		LeftStick.Axes.BrakeLever.RouteTo(VJoy1.Axes.BrakeLever /*, scale: 2, offset: -1*/),
-		//TODO: the right toe brake lost its output axis (Rx is now RollFine); all
+		//TODO: the right toe brake lost its output axis (Rx is now YawFine); all
 		// eight vJoy axes are taken. Re-add once an axis is free again.
 		// Pedals.Axes.RightToeBrake.RouteTo(VJoy1.Axes.RightToeBrake, scale: 2, offset: -1),
 		// Simulate one absolute lever with the game's separate relative ZoomIn and ZoomOut axes.
@@ -227,7 +228,7 @@ BuildAndRunAsConsole(new()
 [RenameAxis(DeviceNames.VJoyDevice1, Axis.Y, "Pitch")]
 [RenameAxis(DeviceNames.VJoyDevice1, Axis.Z, "Yaw")]
 [RenameAxis(DeviceNames.VJoyDevice1, Axis.Rz, SharedNames.BrakeLever)]
-[RenameAxis(DeviceNames.VJoyDevice1, Axis.Rx, "RollFine")]
+[RenameAxis(DeviceNames.VJoyDevice1, Axis.Rx, "YawFine")]
 [RenameAxis(DeviceNames.VJoyDevice1, Axis.Ry, "PitchFine")]
 [RenameAxis(DeviceNames.VJoyDevice1, Axis.Slider1, "ZoomIn")]
 [RenameAxis(DeviceNames.VJoyDevice1, Axis.Slider2, "ZoomOut")]
