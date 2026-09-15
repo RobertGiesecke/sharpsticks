@@ -40,9 +40,10 @@ public sealed class FineAxisRouteTests : IDisposable
 	{
 		// Mirrors the pitch route of examples/InTheBlack-zoom-hack.cs: a stateful blend
 		// between an exponent-1.8 normal curve and a 1 % precision curve, driven by the
-		// larger of two unsigned levers, split onto a 2 % fine axis.
+		// larger of two unsigned levers, split onto a 5 % fine axis once the reach is
+		// down to 10 %.
 		const double precisionMax = 0.01;
-		const double scale = 0.02;
+		const double scale = 0.05;
 		var blended = new BlendedAxisCurve
 		{
 			NormalCurve = new AxisCurve { Max = 1.0, Exponent = 1.8 },
@@ -54,10 +55,15 @@ public sealed class FineAxisRouteTests : IDisposable
 			],
 			Stateful = true,
 		};
-		using var runtime = BuildRuntime(NewOptions(modifier: blended, hysteresis: 0.1) with { FineAxisScale = scale });
+		using var runtime = BuildRuntime(NewOptions(modifier: blended, hysteresis: 0.1) with
+		{
+			FineAxisScale = scale,
+			SwitchReach = 0.1,
+		});
+		static double Blended(double x, double t) => (1.0 - t) * Math.Pow(x, 1.8) + t * precisionMax * x;
 
-		// Levers at rest: the normal curve applies and its reach (±1) does not fit the
-		// fine axis, so even a small deflection stays on the coarse axis.
+		// Levers at rest: the normal curve applies and its reach (±1) is far above the
+		// switch reach, so even a small deflection stays on the coarse axis.
 		_Stick.SetAxisValue(Axis.X, 0.05);
 		runtime.ProcessWithDefaultFrameTime();
 		Assert.Equal(Math.Pow(0.05, 1.8), Coarse, Precision);
@@ -73,9 +79,25 @@ public sealed class FineAxisRouteTests : IDisposable
 		Assert.Equal(0.0, Coarse, Precision);
 		Assert.Equal(0.0, Fine, Precision);
 
-		// Fully zoomed with the stick centered: the latched value starts at 0, the
-		// reachable output shrinks to ±1 % and fits the 2 % fine axis, and every stick
-		// delta integrates through the 1 % curve — the fine axis follows at 1 % / 2 %.
+		// Lever at 95 % with the stick centered: the reach is 1 − 0.99 · 0.95 ≈ 6 %, so
+		// the gate is open, and small deflections — 12 % up, 8 % left in the field —
+		// travel on the fine axis at value / 5 % while the coarse axis sits at center.
+		_Stick.SetAxisValue(Axis.Slider1, 0.95);
+		runtime.ProcessWithDefaultFrameTime();
+		foreach (var x in new[] { 0.12, 0.08, -0.12 })
+		{
+			_Stick.SetAxisValue(Axis.X, x);
+			runtime.ProcessWithDefaultFrameTime();
+			Assert.Equal(Blended(Math.Abs(x), 0.95) * Math.Sign(x) / scale, Fine, Precision);
+			Assert.Equal(0.0, Coarse, Precision);
+		}
+
+		// Releasing the lever resets the latch; fully zoomed with the stick centered
+		// every stick delta then integrates through the 1 % curve — the fine axis
+		// follows at 1 % / 5 %.
+		_Stick.SetAxisValue(Axis.Slider1, 0.0);
+		_Stick.SetAxisValue(Axis.X, 0.0);
+		runtime.ProcessWithDefaultFrameTime();
 		_Stick.SetAxisValue(Axis.Slider1, 1.0);
 		runtime.ProcessWithDefaultFrameTime();
 		foreach (var x in new[] { 0.5, 1.0, -1.0, -0.25, 0.0 })
@@ -98,7 +120,7 @@ public sealed class FineAxisRouteTests : IDisposable
 			PrecisionCurve = new AxisCurve { Max = 0.05 },
 			ModifierAxes = [_Stick.BindAxis(Axis.Slider1) with { Mode = AxisMode.Unsigned }],
 		};
-		using var runtime = BuildRuntime(NewOptions(modifier: blended, hysteresis: 0.1));
+		using var runtime = BuildRuntime(NewOptions(modifier: blended, hysteresis: 0.1) with { SwitchReach = 0.2 });
 		static double Reach(double t) => 1.0 - 0.95 * t;
 		const double x = 0.05;
 		_Stick.SetAxisValue(Axis.X, x);
@@ -109,28 +131,28 @@ public sealed class FineAxisRouteTests : IDisposable
 		Assert.Equal(x, Coarse, Precision);
 		Assert.Equal(0.0, Fine, Precision);
 
-		// Reach 0.107 > 0.1: still closed.
-		_Stick.SetAxisValue(Axis.Slider1, 0.94);
+		// Reach 0.2115 > 0.2: still closed.
+		_Stick.SetAxisValue(Axis.Slider1, 0.83);
 		runtime.ProcessWithDefaultFrameTime();
-		Assert.Equal(x * Reach(0.94), Coarse, Precision);
+		Assert.Equal(x * Reach(0.83), Coarse, Precision);
 		Assert.Equal(0.0, Fine, Precision);
 
-		// Reach 0.0975 ≤ 0.1: the gate opens and the fine axis takes value / scale.
-		_Stick.SetAxisValue(Axis.Slider1, 0.95);
+		// Reach 0.1925 ≤ 0.2: the gate opens and the fine axis takes value / scale.
+		_Stick.SetAxisValue(Axis.Slider1, 0.85);
 		runtime.ProcessWithDefaultFrameTime();
 		Assert.Equal(0.0, Coarse, Precision);
-		Assert.Equal(x * Reach(0.95) / FineScale, Fine, Precision);
+		Assert.Equal(x * Reach(0.85) / FineScale, Fine, Precision);
 
-		// Hysteresis: reach 0.107 is still within 0.1 · 1.1, so it stays open ...
-		_Stick.SetAxisValue(Axis.Slider1, 0.94);
+		// Hysteresis: reach 0.2115 is still within 0.2 · 1.1, so it stays open ...
+		_Stick.SetAxisValue(Axis.Slider1, 0.83);
 		runtime.ProcessWithDefaultFrameTime();
 		Assert.Equal(0.0, Coarse, Precision);
-		Assert.Equal(x * Reach(0.94) / FineScale, Fine, Precision);
+		Assert.Equal(x * Reach(0.83) / FineScale, Fine, Precision);
 
-		// ... and reach 0.1165 closes it again.
-		_Stick.SetAxisValue(Axis.Slider1, 0.93);
+		// ... and reach 0.278 closes it again.
+		_Stick.SetAxisValue(Axis.Slider1, 0.76);
 		runtime.ProcessWithDefaultFrameTime();
-		Assert.Equal(x * Reach(0.93), Coarse, Precision);
+		Assert.Equal(x * Reach(0.76), Coarse, Precision);
 		Assert.Equal(0.0, Fine, Precision);
 	}
 
@@ -307,6 +329,15 @@ public sealed class FineAxisRouteTests : IDisposable
 	public void Build_Rejects_FineAxisScaleOutsideUnitRange(double scale)
 	{
 		var options = NewOptions() with { FineAxisScale = scale };
+		Assert.Throws<InvalidOperationException>(() => BuildRuntime(options).Dispose());
+	}
+
+	[Theory]
+	[InlineData(0.0)]
+	[InlineData(1.5)]
+	public void Build_Rejects_SwitchReachOutsideUnitRange(double reach)
+	{
+		var options = NewOptions() with { SwitchReach = reach };
 		Assert.Throws<InvalidOperationException>(() => BuildRuntime(options).Dispose());
 	}
 

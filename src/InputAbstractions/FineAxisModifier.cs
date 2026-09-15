@@ -101,6 +101,7 @@ internal sealed record FineAxisModifier : IAxisModifier, IMergeableObject<FineAx
 	{
 		private readonly IRuntimeAxisModifier? _Inner;
 		private readonly double _EnterFineBelow;
+		private readonly double _SwitchReach;
 		private readonly double _ReleaseGateAbove;
 		private bool _Pending;
 		private double _Value;
@@ -114,7 +115,8 @@ internal sealed record FineAxisModifier : IAxisModifier, IMergeableObject<FineAx
 			_Inner = inner;
 			FineScale = options.FineAxisScale;
 			_EnterFineBelow = options.FineAxisScale * (1.0 - options.Hysteresis);
-			_ReleaseGateAbove = options.FineAxisScale * (1.0 + options.Hysteresis);
+			_SwitchReach = options.SwitchReach;
+			_ReleaseGateAbove = options.SwitchReach * (1.0 + options.Hysteresis);
 			// Nothing that could shrink the output: the gate stays open and the
 			// value alone decides.
 			_GateOpen = inner is null;
@@ -169,10 +171,10 @@ internal sealed record FineAxisModifier : IAxisModifier, IMergeableObject<FineAx
 				Math.Abs(_Inner!.Apply(1.0, states, ApplyMode.Peek)),
 				Math.Abs(_Inner.Apply(-1.0, states, ApplyMode.Peek)));
 
-		// Open only once everything the stick can produce fits the fine axis;
-		// tolerate a little growth before closing again (hysteresis).
+		// Open once the zoom has shrunk what the stick can produce to a few
+		// percent; tolerate a little growth before closing again (hysteresis).
 		private bool DecideGate(double range, bool wasOpen) =>
-			wasOpen ? range <= _ReleaseGateAbove : range <= FineScale;
+			wasOpen ? range <= _ReleaseGateAbove : range <= _SwitchReach;
 
 		// Leave the fine axis as soon as it would saturate; re-enter only once
 		// the magnitude is clearly inside its range again (hysteresis).
