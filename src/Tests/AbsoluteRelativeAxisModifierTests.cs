@@ -840,6 +840,62 @@ public sealed class AbsoluteRelativeAxisModifierTests : IDisposable
 	}
 
 	[Fact]
+	public void SeparateAxes_ResetWhileInputAtMinimum_SnapsModelToMinimumWhenInputIsReleased()
+	{
+		// Slow model (10 s full travel): without the reset, one released frame
+		// would only bring the estimate from 0.8 to 0.7, and re-engaging at 0.5
+		// would then call for a *decrease*. With the reset the consumer's zoom
+		// is known to be back at minimum, so re-engaging drives an increase of
+		// error*Gain = 0.5.
+		_Stick.SetAxisValue(Axis.X, 0.8);
+		using var runtime = BuildRuntime(MakeOptions(initial: 0.8) with
+		{
+			ResetWhileInputAtMinimum = true,
+			Gain = 1.0,
+			IncreaseTimeToFull = TimeSpan.FromSeconds(10),
+			DecreaseTimeToFull = TimeSpan.FromSeconds(10),
+			OutputRiseTime = TimeSpan.Zero,
+			OutputFallTime = TimeSpan.Zero,
+		});
+		Step(runtime);
+
+		_Stick.SetAxisValue(Axis.X, 0.0);
+		Step(runtime);
+		_Stick.SetAxisValue(Axis.X, 0.5);
+		Step(runtime);
+		Assert.Equal(0.5, _Output.GetAxisValue(Axis.Slider1), Precision);
+		Assert.Equal(0.0, _Output.GetAxisValue(Axis.Slider2), Precision);
+	}
+
+	[Fact]
+	public void SeparateAxes_ResumeDelayAfterMinimum_KeepsModelAtMinimumWhilePulsing()
+	{
+		// TimeToFull 1 s and a 1 s frame: after re-engaging at 0.5 the model
+		// would normally credit the full 0.5 pulse and arrive in one frame. With
+		// a 1.5 s resume delay the first frame's pulse is emitted but not
+		// credited, so the second frame still pulses at error*Gain = 0.5.
+		_Stick.SetAxisValue(Axis.X, 0.0);
+		using var runtime = BuildRuntime(MakeOptions(initial: 0.0) with
+		{
+			ResetWhileInputAtMinimum = true,
+			ResumeDelayAfterMinimum = TimeSpan.FromSeconds(1.5),
+			Gain = 1.0,
+			OutputRiseTime = TimeSpan.Zero,
+			OutputFallTime = TimeSpan.Zero,
+		});
+		Step(runtime);
+
+		_Stick.SetAxisValue(Axis.X, 0.5);
+		Step(runtime);
+		Assert.Equal(0.5, _Output.GetAxisValue(Axis.Slider1), Precision);
+		Step(runtime);
+		Assert.Equal(0.5, _Output.GetAxisValue(Axis.Slider1), Precision);
+		// Hold expired after 1.5 s: this frame's pulse was credited (0.5 of travel), target reached.
+		Step(runtime);
+		Assert.Equal(0.0, _Output.GetAxisValue(Axis.Slider1), Precision);
+	}
+
+	[Fact]
 	public void SeparateAxes_AdvancedOptions_MatchBidirectionalNetOutputFrameByFrame()
 	{
 		// Every advanced option enabled at once. The two-axis route must emit the

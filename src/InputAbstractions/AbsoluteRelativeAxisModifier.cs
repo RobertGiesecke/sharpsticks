@@ -330,6 +330,38 @@ internal sealed record AbsoluteRelativeAxisModifier :
 
 		public double TargetForInput(double input) => MapInputToTarget(input);
 
+		/// <summary>
+		/// <see cref="AbsoluteRelativeAxisOptions.ResetWhileInputAtMinimum"/>: the
+		/// consumer has forgotten its position, so the model does too.
+		/// </summary>
+		public void ResetToMinimumIfRequested(double rawInput, double elapsedSeconds)
+		{
+			if (!_Options.ResetWhileInputAtMinimum) return;
+			if (rawInput <= _Options.SourceInputMinimum)
+			{
+				_ResumeHoldSeconds = _Options.ResumeDelayAfterMinimum.TotalSeconds;
+			}
+			else if (_ResumeHoldSeconds > 0.0)
+			{
+				_ResumeHoldSeconds -= elapsedSeconds;
+				if (_ResumeHoldSeconds <= 0.0)
+				{
+					_ResumeHoldSeconds = 0.0;
+					return;
+				}
+			}
+			else
+			{
+				return;
+			}
+
+			Current = _Minimum;
+			_Velocity = 0.0;
+			LastCurrentAfter = Current;
+		}
+
+		private double _ResumeHoldSeconds;
+
 		public double InputForTarget(double target)
 		{
 			if (_Maximum <= _Minimum) return _Options.SourceInputMinimum;
@@ -685,6 +717,7 @@ internal sealed record AbsoluteRelativeAxisModifier :
 				state.IncreaseEdgeHeldSeconds = atTop ? state.IncreaseEdgeHeldSeconds + elapsedSeconds : 0.0;
 				state.DecreaseEdgeHeldSeconds = atBottom ? state.DecreaseEdgeHeldSeconds + elapsedSeconds : 0.0;
 				SharedState.AdvanceNet(controlInput, net, elapsedSeconds);
+				SharedState.ResetToMinimumIfRequested(input, elapsedSeconds);
 				state.LastTimestamp = now;
 				state.HasTimestamp = true;
 				state.LastTarget = target;
@@ -835,6 +868,10 @@ internal sealed record AbsoluteRelativeAxisModifier :
 				// this frame are known, then integrate their combined command the
 				// same way a bidirectional output would be integrated.
 				SharedState.ReportDualPulse(_Direction, state.CurrentPulseMagnitude, controlInput, elapsedSeconds);
+				// Both directions report the same input and elapsed time; the second
+				// call in a frame sees the hold already consumed and is a no-op.
+				if (_Direction == RelativeDirection.Decrease)
+					SharedState.ResetToMinimumIfRequested(input, elapsedSeconds);
 				state.LastTimestamp = now;
 				state.HasTimestamp = true;
 				state.LastTarget = target;

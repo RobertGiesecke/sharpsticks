@@ -79,6 +79,25 @@ public readonly record struct AbsoluteRelativeAxisOptions()
 	public double SourceInputMaximum { get; init; } = 1.0;
 
 	/// <summary>
+	/// When the physical input is at or below <see cref="SourceInputMinimum"/>,
+	/// snap the internal position estimate to <see cref="Minimum"/> instead of
+	/// integrating toward it. For a consumer that leaves its relative mode at
+	/// that point and forgets its position (In The Black drops back to minimum
+	/// zoom the moment HoldForZoom is released), this keeps the model and the
+	/// consumer in step across every release and re-engagement. Default off.
+	/// </summary>
+	public bool ResetWhileInputAtMinimum { get; init; }
+
+	/// <summary>
+	/// With <see cref="ResetWhileInputAtMinimum"/>: after the input leaves the
+	/// minimum again, keep the position estimate at <see cref="Minimum"/> for
+	/// this long. Pulses are still emitted, but a consumer that ignores its
+	/// relative axes during a re-engagement transition has not moved yet, so the
+	/// model must not credit them. <see cref="TimeSpan.Zero"/> disables the hold.
+	/// </summary>
+	public TimeSpan ResumeDelayAfterMinimum { get; init; }
+
+	/// <summary>
 	/// Two-axis mode only. The value <see cref="IncreaseAxis"/> emits while
 	/// idle, as a <c>[0,1]</c> fraction mapped onto the signed output:
 	/// <c>0.5</c> → centered (<c>0</c>), <c>0</c> → <c>-1</c>, <c>1</c> →

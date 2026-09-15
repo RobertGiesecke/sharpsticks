@@ -1,9 +1,11 @@
 #!/usr/bin/env dotnet
 
-#:package SharpSticks.Editor@0.1.0-debug05
-#:package SharpSticks.Overlay.Integration@0.1.0-debug05
-//#:project ../src/Editor/Editor.csproj
-//#:project ../src/Overlay.Integration/Overlay.Integration.csproj
+// ResetWhileInputAtMinimum / ResumeDelayAfterMinimum are not in the debug05
+// packages yet; build from source until the next package is published.
+//#:package SharpSticks.Editor@0.1.0-debug05
+//#:package SharpSticks.Overlay.Integration@0.1.0-debug05
+#:project ../src/Editor/Editor.csproj
+#:project ../src/Overlay.Integration/Overlay.Integration.csproj
 
 using System.Collections.Immutable;
 using System.Text.Json;
@@ -143,6 +145,10 @@ BuildAndRunAsConsole(new()
 			TargetVelocityDeadband = zoomSettings.TargetVelocityDeadband,
 			TargetPositionSmoothingTimeConstant = FromMilliseconds(zoomSettings.TargetPositionSmoothingMilliseconds),
 			SuppressOpposingPulseUntilSourceReverses = zoomSettings.SuppressOpposingPulseUntilSourceReverses,
+			// The game drops back to minimum zoom whenever HoldForZoom is released
+			// (lever below SourceInputMinimum); the model must forget its position too.
+			ResetWhileInputAtMinimum = zoomSettings.ResetWhileInputAtMinimum,
+			ResumeDelayAfterMinimum = FromMilliseconds(zoomSettings.ResumeDelayAfterMinimumMilliseconds),
 			DirectionReversalBoostTime = FromMilliseconds(zoomSettings.DirectionReversalBoostMilliseconds),
 			// Fitted from direct fixed-pulse tests, independently of the tracking
 			// controller. Pulses below about 0.07 produced no visible HUD motion.
@@ -237,6 +243,8 @@ sealed record ZoomSettings
 	public double TargetVelocityDeadband { get; init; }
 	public double TargetPositionSmoothingMilliseconds { get; init; }
 	public bool SuppressOpposingPulseUntilSourceReverses { get; init; }
+	public bool ResetWhileInputAtMinimum { get; init; }
+	public double ResumeDelayAfterMinimumMilliseconds { get; init; }
 	public double DirectionReversalBoostMilliseconds { get; init; }
 	public double IncreaseResponseDeadzone { get; init; }
 	public double DecreaseResponseDeadzone { get; init; }
@@ -294,6 +302,7 @@ sealed record ZoomSettings
 			(nameof(TargetVelocityDeadband), TargetVelocityDeadband),
 			(nameof(TargetPositionSmoothingMilliseconds), TargetPositionSmoothingMilliseconds),
 			(nameof(DirectionReversalBoostMilliseconds), DirectionReversalBoostMilliseconds),
+			(nameof(ResumeDelayAfterMinimumMilliseconds), ResumeDelayAfterMinimumMilliseconds),
 			(nameof(IncreaseResponseDeadzone), IncreaseResponseDeadzone),
 			(nameof(DecreaseResponseDeadzone), DecreaseResponseDeadzone),
 			(nameof(IncreaseResponseExponent), IncreaseResponseExponent),
