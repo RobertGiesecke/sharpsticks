@@ -417,6 +417,72 @@ public sealed class BlendedAxisCurveTests : IDisposable
 	}
 
 	[Fact]
+	public void Stateful_TopEndFade_RemovesTheLatchedOffset_BetweenFadeStartAndFadeEnd()
+	{
+		// Identity normal curve, 50 % precision curve, input held at 0.8: the latch
+		// is 0.8, the blended curve at factor t is 0.8·(1 − t) + 0.4·t.
+		using var runtime = BuildRuntime(NewModifier() with { OffsetFadeStart = 0.9, OffsetFadeEnd = 0.99 });
+		static double Blended(double t) => 0.8 * (1.0 - t) + 0.4 * t;
+
+		_Stick.SetAxisValue(Axis.X, 0.8);
+		runtime.ProcessWithDefaultFrameTime();
+
+		// Below the fade start the full offset is held.
+		_Stick.SetAxisValue(Axis.Slider1, 0.5);
+		runtime.ProcessWithDefaultFrameTime();
+		Assert.Equal(0.8, _Output.GetAxisValue(Axis.X), Precision);
+		_Stick.SetAxisValue(Axis.Slider1, 0.9);
+		runtime.ProcessWithDefaultFrameTime();
+		Assert.Equal(0.8, _Output.GetAxisValue(Axis.X), Precision);
+
+		// Halfway through the fade zone half of the offset above the blended curve is left.
+		_Stick.SetAxisValue(Axis.Slider1, 0.945);
+		runtime.ProcessWithDefaultFrameTime();
+		var halfway = Blended(0.945) + (0.8 - Blended(0.945)) * 0.5;
+		Assert.Equal(halfway, _Output.GetAxisValue(Axis.X), Precision);
+
+		// At the fade end nothing of it remains: the output is the blended curve.
+		_Stick.SetAxisValue(Axis.Slider1, 0.99);
+		runtime.ProcessWithDefaultFrameTime();
+		Assert.Equal(Blended(0.99), _Output.GetAxisValue(Axis.X), Precision);
+		_Stick.SetAxisValue(Axis.Slider1, 1.0);
+		runtime.ProcessWithDefaultFrameTime();
+		Assert.Equal(0.4, _Output.GetAxisValue(Axis.X), Precision);
+
+		// Centering the input fully engaged now centers the output.
+		_Stick.SetAxisValue(Axis.X, 0.0);
+		runtime.ProcessWithDefaultFrameTime();
+		Assert.Equal(0.0, _Output.GetAxisValue(Axis.X), Precision);
+	}
+
+	[Fact]
+	public void Stateful_TopEndFade_AppliesImmediately_WhenEngagingStraightIntoTheFadeZone()
+	{
+		using var runtime = BuildRuntime(NewModifier() with { OffsetFadeStart = 0.9, OffsetFadeEnd = 0.99 });
+
+		_Stick.SetAxisValue(Axis.X, 0.8);
+		runtime.ProcessWithDefaultFrameTime();
+		_Stick.SetAxisValue(Axis.Slider1, 1.0);
+		runtime.ProcessWithDefaultFrameTime();
+		Assert.Equal(0.4, _Output.GetAxisValue(Axis.X), Precision);
+	}
+
+	[Fact]
+	public void BlendFactorCurve_ShapesTheBlend_ButNotTheRawFactor()
+	{
+		// Exponent 0.5: lever 0.25 blends at 0.5. Non-stateful for a direct reading.
+		using var runtime = BuildRuntime(NewModifier(stateful: false) with
+		{
+			BlendFactorCurve = new AxisCurve { Exponent = 0.5 },
+		});
+
+		_Stick.SetAxisValue(Axis.X, 0.8);
+		_Stick.SetAxisValue(Axis.Slider1, 0.25);
+		runtime.ProcessWithDefaultFrameTime();
+		Assert.Equal(0.8 * 0.5 + 0.4 * 0.5, _Output.GetAxisValue(Axis.X), Precision);
+	}
+
+	[Fact]
 	public void Stateful_WithoutOffsetDecay_HoldsTheOffsetIndefinitely()
 	{
 		using var runtime = BuildRuntime(NewModifier());

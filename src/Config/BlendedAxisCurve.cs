@@ -47,6 +47,32 @@ public sealed record BlendedAxisCurve :
 	/// </summary>
 	public TimeSpan OffsetDecayTime { get; init; }
 
+	/// <summary>
+	/// Shapes the raw modifier factor (0 = rest, 1 = fully engaged) before it
+	/// becomes the blend, e.g. <c>new AxisCurve { Exponent = 0.15 }</c> so the
+	/// precision curve dominates early: the eye needs stick changes scaled by
+	/// roughly 1/zoom, which a blend linear in the lever misses by an order of
+	/// magnitude at half pull. <see cref="RestThreshold"/>,
+	/// <see cref="OffsetFadeStart"/>/<see cref="OffsetFadeEnd"/> and the release
+	/// fade keep working on the raw factor. <c>null</c> uses the raw factor.
+	/// </summary>
+	public IAxisModifier? BlendFactorCurve { get; init; }
+
+	/// <summary>
+	/// For <see cref="Stateful"/>: raw modifier factor from which the latched
+	/// offset — the difference between the held output and the blended curve at
+	/// the current input — starts fading out, reaching zero at
+	/// <see cref="OffsetFadeEnd"/>. Fully engaged, the output is then the
+	/// precision curve itself, so a centered input is a centered output while a
+	/// partial engagement still holds the position it started from. One-way and
+	/// folded into the state like the release fade. Disabled unless
+	/// <c>OffsetFadeEnd &gt; OffsetFadeStart</c>.
+	/// </summary>
+	public double OffsetFadeStart { get; init; } = 1.0;
+
+	/// <inheritdoc cref="OffsetFadeStart"/>
+	public double OffsetFadeEnd { get; init; } = 1.0;
+
 	public IRuntimeAxisModifier CreateModifierRuntimeContext<TInputDevice>(IRuntimeContext<TInputDevice> context)
 		where TInputDevice : JoystickDevice =>
 		Stateful && OffsetDecayTime > TimeSpan.Zero
@@ -61,6 +87,8 @@ public sealed record BlendedAxisCurve :
 		{
 			axisModifier.FillDevices(deviceIds);
 		}
+
+		BlendFactorCurve?.FillDevices(deviceIds);
 	}
 
 	private sealed record ContinuousRuntimeModifier<TInputDevice> :
@@ -94,12 +122,14 @@ public sealed record BlendedAxisCurve :
 		private readonly BlendedAxisCurve _Source;
 		private readonly ITimeSource _TimeSource;
 		private readonly double _DecaySeconds;
+		private readonly IRuntimeAxisModifier? _BlendFactorCurve;
 
 		public RuntimeModifier(BlendedAxisCurve source, IRuntimeContext<TInputDevice> runtimeContext)
 		{
 			_Source = source;
 			_TimeSource = runtimeContext.TimeSource;
 			_DecaySeconds = source.OffsetDecayTime.TotalSeconds;
+			_BlendFactorCurve = source.BlendFactorCurve?.CreateModifierRuntimeContext(runtimeContext);
 			_NormalCurve = _Source.NormalCurve.CreateModifierRuntimeContext(runtimeContext);
 			_PrecisionCurve = _Source.PrecisionCurve.CreateModifierRuntimeContext(runtimeContext);
 			using var modifiers = new PooledList<IRuntimeAxisModifier>(source.ModifierAxes.Length);
@@ -133,8 +163,11 @@ public sealed record BlendedAxisCurve :
 			var now = _TimeSource.GetTimestamp();
 			if (!state.HasState)
 			{
+				// Latch the normal-curve output — minus whatever share of the
+				// offset the top-end fade has already removed at this factor, so
+				// engaging straight into the fade zone behaves like sliding into it.
 				state.LastInput = input;
-				state.LastOutput = normal;
+				state.LastOutput = blended + (normal - blended) * OffsetScale(factorT);
 				state.LastTimestamp = now;
 				state.HasState = true;
 			}
@@ -155,6 +188,26 @@ public sealed record BlendedAxisCurve :
 				if (factorT < state.LastFactorT)
 				{
 					state.LastOutput = normal + (state.LastOutput - normal) * (factorT / state.LastFactorT);
+				}
+
+				// Approaching full engagement fades the latched offset out between
+				// OffsetFadeStart and OffsetFadeEnd, so fully engaged the output is
+				// the precision curve itself. One-way like the release fade: only a
+				// rising factor removes offset, and what is removed stays removed.
+				if (factorT > state.LastFactorT)
+				{
+					var before = OffsetScale(state.LastFactorT);
+					var after = OffsetScale(factorT);
+					if (after <= 0.0)
+					{
+						// Fully faded: stay on the blended curve even though the
+						// curve itself keeps shifting under a rising factor.
+						state.LastOutput = blended;
+					}
+					else if (after < before)
+					{
+						state.LastOutput = blended + (state.LastOutput - blended) * (after / before);
+					}
 				}
 
 				// Soft takeover: the held offset above the blended curve relaxes
@@ -180,6 +233,20 @@ public sealed record BlendedAxisCurve :
 			// and the user has to "unwind" before the output moves again.
 			state.LastOutput = Math.Clamp(state.LastOutput, -1.0, 1.0);
 			return state.LastOutput;
+		}
+
+		// Share of the latched offset that survives at this raw factor: 1 up to
+		// OffsetFadeStart, 0 from OffsetFadeEnd, linear in between; 1 when disabled.
+		private double OffsetScale(double factorT)
+		{
+			var start = _Source.OffsetFadeStart;
+			var end = _Source.OffsetFadeEnd;
+			if (end <= start || factorT <= start)
+			{
+				return 1.0;
+			}
+
+			return factorT >= end ? 0.0 : (end - factorT) / (end - start);
 		}
 
 		// Probes the curves at a hypothetical (previous) input — always a peek:
@@ -208,7 +275,12 @@ public sealed record BlendedAxisCurve :
 			}
 
 			var factorT = Math.Min(maxValue, 1.0);
-			var blend = _Source.FactorLow + (_Source.FactorHigh - _Source.FactorLow) * factorT;
+			// The shaped factor only drives the blend; rest, fades and thresholds
+			// keep reading the raw lever.
+			var shaped = _BlendFactorCurve is { } shaping
+				? Math.Clamp(shaping.Apply(factorT, states, mode), 0.0, 1.0)
+				: factorT;
+			var blend = _Source.FactorLow + (_Source.FactorHigh - _Source.FactorLow) * shaped;
 			return (blend, factorT);
 		}
 	}
@@ -222,6 +294,7 @@ public sealed record BlendedAxisCurve :
 		{
 			ReturnUniqueItems = true,
 		});
+		var x4 = BlendFactorCurve?.MergeOrGet(context, ref hasChanged);
 
 		return !hasChanged
 			? this
@@ -230,6 +303,7 @@ public sealed record BlendedAxisCurve :
 				NormalCurve = x1,
 				PrecisionCurve = x2,
 				ModifierAxes = x3,
+				BlendFactorCurve = x4,
 			};
 	}
 }
