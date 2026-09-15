@@ -60,11 +60,6 @@ const double StickCenterDeadzone = 0.05;
 // at about 0.2 %, which would otherwise keep the blend engaged forever and stop
 // the latched position from clearing on zoom-out.
 const double ZoomLeverDeadzone = 0.02;
-// The blend follows lever^ZoomBlendExponent instead of the lever itself. The
-// eye needs stick changes scaled by roughly 1/zoom; with zoom linear in the
-// lever (1x..40x) that is ~20 % at 10 % pull and ~5 % at half pull, which a
-// linear blend misses by an order of magnitude. Lower = precision earlier.
-const double ZoomBlendExponent = 0.15;
 
 var groupedZoomAxes = (Pedals.Axes.RightToeBrake with { Deadzone = ZoomLeverDeadzone })
 	.GroupWith(LeftStick.Axes.BrakeLever with { Deadzone = ZoomLeverDeadzone })
@@ -73,17 +68,17 @@ var groupedZoomAxes = (Pedals.Axes.RightToeBrake with { Deadzone = ZoomLeverDead
 var modifierBlendCurve = new BlendedAxisCurve
 {
 	NormalCurve = new AxisCurve { Max = 1.0d, Exponent = 1.8d },
-	PrecisionCurve = new AxisCurve { Max = 0.01d },
+	PrecisionCurve = new AxisCurve { Max = 0.01d, Exponent = 1.5d},
 	// Whichever is engaged the furthest wins — ModifierAxes takes the max.
 	// Unsigned: both rest at the hardware minimum → factor 0 at rest.
 	ModifierAxes =
 	[
 		.. groupedZoomAxes.SourceAxes,
 	],
-	BlendFactorCurve = new AxisCurve { Exponent = ZoomBlendExponent },
+	// The mix is linear in the lever: 50 % pull = 50 % of each curve.
 	// Zooming in latches the current pitch/yaw output; from then on only stick
-	// changes apply, scaled down by the blend. Zooming out fades the latched
-	// offset away in step with the lever, so nothing remains at no zoom.
+	// changes apply, scaled by the blend. Zooming out fades the latched offset
+	// away in step with the lever, so nothing remains at no zoom.
 	Stateful = true,
 	// Between 90 % and 99 % lever the held output fades to zero, so at full
 	// zoom the ship stands still wherever pitch and twist happen to sit and

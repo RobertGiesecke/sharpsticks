@@ -509,6 +509,59 @@ public sealed class BlendedAxisCurveTests : IDisposable
 	}
 
 	[Fact]
+	public void ZoomSpec_WalksThroughEveryRule()
+	{
+		// Identity normal curve, 50 % precision curve, linear blend, latch on
+		// engagement, release fade, top-end fade from 90 % to 99 %.
+		using var runtime = BuildRuntime(NewModifier() with { OffsetFadeStart = 0.9, OffsetFadeEnd = 0.99 });
+		double Out() => _Output.GetAxisValue(Axis.X);
+
+		// 1. Lever at rest: the normal curve.
+		_Stick.SetAxisValue(Axis.X, 0.6);
+		runtime.ProcessWithDefaultFrameTime();
+		Assert.Equal(0.6, Out(), Precision);
+
+		// 4. Pulling to 50 % with the stick still: the output stays put instead of
+		//    following the blended curve toward center.
+		_Stick.SetAxisValue(Axis.Slider1, 0.5);
+		runtime.ProcessWithDefaultFrameTime();
+		Assert.Equal(0.6, Out(), Precision);
+
+		// 3. At 50 % a stick change is scaled by the 50/50 mix: slope 0.75.
+		_Stick.SetAxisValue(Axis.X, 0.8);
+		runtime.ProcessWithDefaultFrameTime();
+		Assert.Equal(0.6 + 0.75 * 0.2, Out(), Precision);
+
+		// 7. Beyond 99 % the held position is gone ...
+		_Stick.SetAxisValue(Axis.Slider1, 1.0);
+		runtime.ProcessWithDefaultFrameTime();
+		Assert.Equal(0.0, Out(), Precision);
+
+		// 2. ... and changes go through the precision curve alone: slope 0.5.
+		_Stick.SetAxisValue(Axis.X, 0.9);
+		runtime.ProcessWithDefaultFrameTime();
+		Assert.Equal(0.05, Out(), Precision);
+
+		// 5. Lever jitter does not move the output.
+		for (var i = 0; i < 10; i++)
+		{
+			_Stick.SetAxisValue(Axis.Slider1, i % 2 == 0 ? 0.994 : 1.0);
+			runtime.ProcessWithDefaultFrameTime();
+		}
+
+		Assert.Equal(0.05, Out(), Precision);
+
+		// 6. Letting go moves the offset toward the normal curve in step with the
+		//    lever, and nothing remains at 0 %.
+		_Stick.SetAxisValue(Axis.Slider1, 0.5);
+		runtime.ProcessWithDefaultFrameTime();
+		Assert.Equal(0.9 + (0.05 - 0.9) * 0.5, Out(), Precision);
+		_Stick.SetAxisValue(Axis.Slider1, 0.0);
+		runtime.ProcessWithDefaultFrameTime();
+		Assert.Equal(0.9, Out(), Precision);
+	}
+
+	[Fact]
 	public void Stateful_WithoutOffsetDecay_HoldsTheOffsetIndefinitely()
 	{
 		using var runtime = BuildRuntime(NewModifier());
