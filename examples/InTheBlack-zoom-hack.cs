@@ -39,6 +39,9 @@ using static System.TimeSpan;
 var zoomSettings = ZoomSettings.Load();
 Console.WriteLine($"Zoom calibration: {zoomSettings.Name} ({zoomSettings.LoadedFrom})");
 
+// Stick travel treated as centre for roll/pitch/yaw (fraction of full deflection).
+const double StickCenterDeadzone = 0.05;
+
 // Fine axes are parked for now (see the commented routes below) while the
 // stateful blend's offset decay is evaluated on its own.
 // In-game output scale of the PitchFine/YawFine bindings (5 %). Once eligible,
@@ -132,9 +135,13 @@ BuildAndRunAsConsole(new()
 					Inverted = true,
 				}),
 			},
-		RightStick.Axes.X.RouteTo(VJoy1.Axes.Roll, modifier: modifierBlendCurve),
-		RightStick.Axes.Y.RouteTo(VJoy1.Axes.Pitch, modifier: modifierBlendCurve),
-		RightStick.Axes.Twist.RouteTo(VJoy1.Axes.Yaw, modifier: modifierBlendCurve),
+		// Centre deadzone (rescaled, no step) so a resting stick is an exact zero:
+		// at 20-40x zoom even a 2-3 % resting offset is a permanent rotation
+		// through the 1 % precision curve. With the blend's offset decay the output
+		// then settles on exactly zero within half a second.
+		(RightStick.Axes.X with { Deadzone = StickCenterDeadzone }).RouteTo(VJoy1.Axes.Roll, modifier: modifierBlendCurve),
+		(RightStick.Axes.Y with { Deadzone = StickCenterDeadzone }).RouteTo(VJoy1.Axes.Pitch, modifier: modifierBlendCurve),
+		(RightStick.Axes.Twist with { Deadzone = StickCenterDeadzone }).RouteTo(VJoy1.Axes.Yaw, modifier: modifierBlendCurve),
 		// Parked: pitch/yaw split onto fine axes. Near center the game receives
 		// pitch/yaw on a second "fine" axis scaled up by 1/FineAxisInGameScale, so
 		// the full 15-bit HID range covers the precision curve instead of ~±164
