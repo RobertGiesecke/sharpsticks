@@ -1,7 +1,7 @@
 #!/usr/bin/env dotnet
 
-#:package SharpSticks.Editor@0.1.0-debug12
-#:package SharpSticks.Overlay.Integration@0.1.0-debug12
+#:package SharpSticks.Editor@0.1.0-debug13
+#:package SharpSticks.Overlay.Integration@0.1.0-debug13
 
 using System.Collections.Immutable;
 using System.Text.Json;
@@ -80,10 +80,10 @@ var modifierBlendCurve = new BlendedAxisCurve
 	// changes apply, scaled by the blend. Zooming out fades the latched offset
 	// away in step with the lever, so nothing remains at no zoom.
 	Stateful = true,
-	// Between 90 % and 99 % lever the held output fades to zero, so at full
-	// zoom the ship stands still wherever pitch and twist happen to sit and
-	// only changes from there apply. Lever jitter below 1 % never re-adds
-	// any of the normal curve (ReleaseFadeHysteresis default).
+	// Between 90 % and 99 % lever the held offset fades out; beyond that the
+	// precision curve applies directly with no memory of where the stick has
+	// been. Lever jitter below 1 % never re-adds any of the normal curve
+	// (ReleaseFadeHysteresis default).
 	OffsetFadeStart = 0.9,
 	OffsetFadeEnd = 0.99,
 };
