@@ -378,41 +378,55 @@ sealed record ZoomSettings
 	private void Validate(string path)
 	{
 		if (SourceInputMaximum <= SourceInputMinimum)
-			throw new InvalidDataException($"{path}: SourceInputMaximum must be greater than SourceInputMinimum.");
-		if (Maximum <= Minimum || InitialValue < Minimum || InitialValue > Maximum)
-			throw new InvalidDataException($"{path}: Minimum, Maximum, and InitialValue do not describe a valid initial range.");
-		if (IncreaseRestPosition is < 0 or > 1 || DecreaseRestPosition is < 0 or > 1 || MaxOutput is < 0 or > 1)
-			throw new InvalidDataException($"{path}: rest positions and MaxOutput must be within [0, 1].");
-		if (IncreaseTimeToFullMilliseconds <= 0 || DecreaseTimeToFullMilliseconds <= 0)
-			throw new InvalidDataException($"{path}: directional time-to-full values must be positive.");
-		foreach (var (name, value) in new[]
 		{
-			(nameof(Gain), Gain),
-			(nameof(IncreaseRestPosition), IncreaseRestPosition),
-			(nameof(DecreaseRestPosition), DecreaseRestPosition),
-			(nameof(TargetVelocityFeedForward), TargetVelocityFeedForward),
-			(nameof(TargetVelocitySmoothingMilliseconds), TargetVelocitySmoothingMilliseconds),
-			(nameof(TargetVelocityDeadband), TargetVelocityDeadband),
-			(nameof(TargetPositionSmoothingMilliseconds), TargetPositionSmoothingMilliseconds),
-			(nameof(DirectionReversalBoostMilliseconds), DirectionReversalBoostMilliseconds),
-			(nameof(ResumeDelayAfterMinimumMilliseconds), ResumeDelayAfterMinimumMilliseconds),
-			(nameof(IncreaseResponseDeadzone), IncreaseResponseDeadzone),
-			(nameof(DecreaseResponseDeadzone), DecreaseResponseDeadzone),
-			(nameof(IncreaseResponseExponent), IncreaseResponseExponent),
-			(nameof(DecreaseResponseExponent), DecreaseResponseExponent),
-			(nameof(IncreaseResponseTimeConstantMilliseconds), IncreaseResponseTimeConstantMilliseconds),
-			(nameof(DecreaseResponseTimeConstantMilliseconds), DecreaseResponseTimeConstantMilliseconds),
-			(nameof(MinOutput), MinOutput),
-			(nameof(MaxOutput), MaxOutput),
-			(nameof(ErrorTolerance), ErrorTolerance),
-			(nameof(IncreaseEdgeHoldMilliseconds), IncreaseEdgeHoldMilliseconds),
-			(nameof(DecreaseEdgeHoldMilliseconds), DecreaseEdgeHoldMilliseconds),
-			(nameof(OutputRiseMilliseconds), OutputRiseMilliseconds),
-			(nameof(OutputFallMilliseconds), OutputFallMilliseconds),
-		})
+			throw new InvalidDataException($"{path}: SourceInputMaximum must be greater than SourceInputMinimum.");
+		}
+
+		if (Maximum <= Minimum || InitialValue < Minimum || InitialValue > Maximum)
+		{
+			throw new InvalidDataException($"{path}: Minimum, Maximum, and InitialValue do not describe a valid initial range.");
+		}
+
+		if (IncreaseRestPosition is < 0 or > 1 || DecreaseRestPosition is < 0 or > 1 || MaxOutput is < 0 or > 1)
+		{
+			throw new InvalidDataException($"{path}: rest positions and MaxOutput must be within [0, 1].");
+		}
+
+		if (IncreaseTimeToFullMilliseconds <= 0 || DecreaseTimeToFullMilliseconds <= 0)
+		{
+			throw new InvalidDataException($"{path}: directional time-to-full values must be positive.");
+		}
+
+		ThrowIfInfiniteOrNegative(path, Gain);
+		ThrowIfInfiniteOrNegative(path, IncreaseRestPosition);
+		ThrowIfInfiniteOrNegative(path, DecreaseRestPosition);
+		ThrowIfInfiniteOrNegative(path, TargetVelocityFeedForward);
+		ThrowIfInfiniteOrNegative(path, TargetVelocitySmoothingMilliseconds);
+		ThrowIfInfiniteOrNegative(path, TargetVelocityDeadband);
+		ThrowIfInfiniteOrNegative(path, TargetPositionSmoothingMilliseconds);
+		ThrowIfInfiniteOrNegative(path, DirectionReversalBoostMilliseconds);
+		ThrowIfInfiniteOrNegative(path, ResumeDelayAfterMinimumMilliseconds);
+		ThrowIfInfiniteOrNegative(path, IncreaseResponseDeadzone);
+		ThrowIfInfiniteOrNegative(path, DecreaseResponseDeadzone);
+		ThrowIfInfiniteOrNegative(path, IncreaseResponseExponent);
+		ThrowIfInfiniteOrNegative(path, DecreaseResponseExponent);
+		ThrowIfInfiniteOrNegative(path, IncreaseResponseTimeConstantMilliseconds);
+		ThrowIfInfiniteOrNegative(path, DecreaseResponseTimeConstantMilliseconds);
+		ThrowIfInfiniteOrNegative(path, MinOutput);
+		ThrowIfInfiniteOrNegative(path, MaxOutput);
+		ThrowIfInfiniteOrNegative(path, ErrorTolerance);
+		ThrowIfInfiniteOrNegative(path, IncreaseEdgeHoldMilliseconds);
+		ThrowIfInfiniteOrNegative(path, DecreaseEdgeHoldMilliseconds);
+		ThrowIfInfiniteOrNegative(path, OutputRiseMilliseconds);
+		ThrowIfInfiniteOrNegative(path, OutputFallMilliseconds);
+		return;
+
+		static void ThrowIfInfiniteOrNegative(string path, double value, [CallerArgumentExpression(nameof(value))] string? name = null)
 		{
 			if (!double.IsFinite(value) || value < 0)
+			{
 				throw new InvalidDataException($"{path}: {name} must be a finite non-negative number.");
+			}
 		}
 	}
 }

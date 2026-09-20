@@ -1,4 +1,7 @@
 using System.Collections.Immutable;
+using System.Runtime.CompilerServices;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using SharpSticks.InputSynthesis.Mouse;
 using static System.TimeSpan;
 
@@ -29,22 +32,64 @@ using static System.TimeSpan;
 [assembly: RenameDevice(DeviceNames.VirpilControls20220407VpcRudderPedals, "Pedals")]
 #endif
 
+var zoomSettings = ZoomSettings.Load();
+Console.WriteLine($"Zoom calibration: {zoomSettings.Name} ({zoomSettings.LoadedFrom})");
 
-var groupedZoomAxes = Pedals.Axes.RightToeBrake
-	.GroupWith(LeftStick.Axes.BrakeLever)
+// Stick travel treated as centre for roll/pitch/yaw (fraction of full deflection).
+const double StickCenterDeadzone = 0.05;
+
+// Lever travel (in the lever's -1..1 units, so 0.1 = 5 % of the pull) after
+// HoldForZoom engages during which the zoom target stays at the game's own
+// minimum zoom. Only pulling beyond it zooms further.
+const double ZoomTargetDeadBand = 0.1;
+// Time constant for smoothing the zoom target so a smooth lever pull zooms
+// smoothly instead of in pulse steps; also the lag it adds.
+const double ZoomTargetSmoothingMilliseconds = 150;
+
+// Fine axes are parked for now (see the commented routes below) while the
+// stateful blend's offset decay is evaluated on its own.
+// In-game output scale of the PitchFine/YawFine bindings (5 %). Once eligible,
+// any pitch/yaw value within this travels on the fine axis at value / 0.05,
+// so a 0.2 % nudge at high zoom becomes 4 % of a fine axis instead of ~30 steps.
+// const double FineAxisInGameScale = 0.05;
+// Zoom-lever pull (0 = rest, 1 = fully pulled) from which the fine axes are
+// eligible; released again below 81 %.
+// const double FineAxisLeverThreshold = 0.9;
+// While a fine axis is active, outputs below this fraction of it (2 % of the
+// fine axis = 0.1 % of pitch/yaw) are exact center, so jitter cannot keep the
+// ship rotating at high zoom.
+// const double FineAxisDeadzone = 0.02;
+
+// Lever travel that still counts as fully released. The right toe brake rests
+// at about 0.2 %, which would otherwise keep the blend engaged forever and stop
+// the latched position from clearing on zoom-out.
+const double ZoomLeverDeadzone = 0.02;
+
+var groupedZoomAxes = (Pedals.Axes.RightToeBrake with { Deadzone = ZoomLeverDeadzone })
+	.GroupWith(LeftStick.Axes.BrakeLever with { Deadzone = ZoomLeverDeadzone })
 	.WithAxisMode(AxisMode.Unsigned);
 
 var modifierBlendCurve = new BlendedAxisCurve
 {
 	NormalCurve = new AxisCurve { Max = 1.0d, Exponent = 1.8d },
-	PrecisionCurve = new AxisCurve { Max = 0.05d },
+	PrecisionCurve = new AxisCurve { Max = 0.01d, Exponent = 1.5d},
 	// Whichever is engaged the furthest wins — ModifierAxes takes the max.
 	// Unsigned: both rest at the hardware minimum → factor 0 at rest.
 	ModifierAxes =
 	[
-		..groupedZoomAxes.SourceAxes,
+		.. groupedZoomAxes.SourceAxes,
 	],
+	// The mix is linear in the lever: 50 % pull = 50 % of each curve.
+	// Zooming in latches the current pitch/yaw output; from then on only stick
+	// changes apply, scaled by the blend. Zooming out fades the latched offset
+	// away in step with the lever, so nothing remains at no zoom.
 	Stateful = true,
+	// Between 90 % and 99 % lever the held offset fades out; beyond that the
+	// precision curve applies directly with no memory of where the stick has
+	// been. Lever jitter below 1 % never re-adds any of the normal curve
+	// (ReleaseFadeHysteresis default).
+	OffsetFadeStart = 0.9,
+	OffsetFadeEnd = 0.99,
 };
 
 BuildAndRunAsConsole(new()
@@ -89,7 +134,9 @@ BuildAndRunAsConsole(new()
 		}),
 		RightStick.Buttons.Trigger.RouteTo(VJoy1.Buttons.Fire),
 		LeftStick.Buttons.Outer2WayUp.RouteTo(VJoy1.Buttons.CenterHeadTracking),
-		.. LeftStick.Axes.BrakeLever.RouteWhenInRange(-0.95d, 1d, VJoy1.Buttons.HoldForZoom,
+		// Leave the first 5% of lever travel completely unzoomed. Beyond -0.9,
+		// the remaining physical travel maps continuously onto 0..100% zoom.
+		.. LeftStick.Axes.BrakeLever.RouteWhenInRange(zoomSettings.SourceInputMinimum, zoomSettings.SourceInputMaximum, VJoy1.Buttons.HoldForZoom,
 				options: new()
 				{
 					IncludeMax = true,
@@ -102,41 +149,110 @@ BuildAndRunAsConsole(new()
 					Inverted = true,
 				}),
 			},
-		RightStick.Axes.X.RouteTo(VJoy1.Axes.Roll, modifier: modifierBlendCurve),
-		RightStick.Axes.Y.RouteTo(VJoy1.Axes.Pitch, modifier: modifierBlendCurve),
-		RightStick.Axes.Twist.RouteTo(VJoy1.Axes.Yaw, modifier: modifierBlendCurve),
+		// Centre deadzone (rescaled, no step) so a resting, sprung stick reads an
+		// exact zero instead of a 2-3 % offset. The twist has no spring and is
+		// simply held; the latch makes wherever it sits at zoom-in the reference.
+		(RightStick.Axes.X with { Deadzone = StickCenterDeadzone }).RouteTo(VJoy1.Axes.Roll, modifier: modifierBlendCurve),
+		(RightStick.Axes.Y with { Deadzone = StickCenterDeadzone }).RouteTo(VJoy1.Axes.Pitch, modifier: modifierBlendCurve),
+		(RightStick.Axes.Twist with { Deadzone = StickCenterDeadzone }).RouteTo(VJoy1.Axes.Yaw, modifier: modifierBlendCurve),
+		// Parked: pitch/yaw split onto fine axes. Near center the game receives
+		// pitch/yaw on a second "fine" axis scaled up by 1/FineAxisInGameScale, so
+		// the full 15-bit HID range covers the precision curve instead of ~±164
+		// counts. Bind PitchFine/YawFine in the game to the same actions as
+		// Pitch/Yaw with their output scale (saturation) set to exactly
+		// FineAxisInGameScale, linear, no deadzone. Only one axis of a pair is
+		// ever off-center, so summing or max-wins binding logic both see a
+		// continuous value. The fine axes are only eligible while a zoom lever is
+		// pulled past FineAxisLeverThreshold. Replace the two plain Pitch/Yaw
+		// routes above with these to re-enable.
+		// RightStick.Axes.Y.RouteWithFineAxis(new()
+		// {
+		// 	CoarseAxis = VJoy1.Axes.Pitch,
+		// 	FineAxis = VJoy1.Axes.PitchFine,
+		// 	FineAxisScale = FineAxisInGameScale,
+		// 	FineDeadzone = FineAxisDeadzone,
+		// 	SwitchAxes = [.. groupedZoomAxes.SourceAxes],
+		// 	SwitchThreshold = FineAxisLeverThreshold,
+		// 	Modifier = modifierBlendCurve,
+		// }),
+		// RightStick.Axes.Twist.RouteWithFineAxis(new()
+		// {
+		// 	CoarseAxis = VJoy1.Axes.Yaw,
+		// 	FineAxis = VJoy1.Axes.YawFine,
+		// 	FineAxisScale = FineAxisInGameScale,
+		// 	FineDeadzone = FineAxisDeadzone,
+		// 	SwitchAxes = [.. groupedZoomAxes.SourceAxes],
+		// 	SwitchThreshold = FineAxisLeverThreshold,
+		// 	Modifier = modifierBlendCurve,
+		// }),
 
 		LeftStick.Axes.BrakeLever.RouteTo(VJoy1.Axes.BrakeLever /*, scale: 2, offset: -1*/),
-		Pedals.Axes.RightToeBrake.RouteTo(VJoy1.Axes.RightToeBrake, scale: 2, offset: -1),
-		// simulate absolute zoom with 2 virtual relative axes
+		//TODO: the right toe brake lost its output axis (Rx is now YawFine); all
+		// eight vJoy axes are taken. Re-add once an axis is free again.
+		// Pedals.Axes.RightToeBrake.RouteTo(VJoy1.Axes.RightToeBrake, scale: 2, offset: -1),
+		// Simulate one absolute lever with the game's separate relative ZoomIn and ZoomOut axes.
 		LeftStick.Axes.BrakeLever.RouteAbsoluteRelative(new()
 		{
-			IncreaseAxis = VJoy1.Axes.ZoomInOut,
-			DecreaseAxis = VJoy1.Axes.ZoomInOut,
+			IncreaseAxis = VJoy1.Axes.ZoomIn,
+			DecreaseAxis = VJoy1.Axes.ZoomOut,
+			Minimum = zoomSettings.Minimum,
+			Maximum = zoomSettings.Maximum,
+			InitialValue = zoomSettings.InitialValue,
+			IncreaseRestPosition = zoomSettings.IncreaseRestPosition,
+			DecreaseRestPosition = zoomSettings.DecreaseRestPosition,
 			// The lever is a signed axis resting at -1. The default source
 			// range is [0, 1], which throws away the first half of the pull.
-			SourceInputMinimum = -1.0,
-			SourceInputMaximum = 1.0,
-			Gain = 5.0,
-			// Must clear the game's deadzone: pulses below it advance the
-			// model but not the game, so the zoom never reaches the stops.
-			// Tune to just above where the game starts reacting.
-			MinOutput = 0.015,
-			// One visible HUD step is roughly 1/124 of the rail. Settling inside
-			// that avoids a continuous end-of-travel hunt for invisible movement.
-			ErrorTolerance = 0.01,
+			// HoldForZoom engages at SourceInputMinimum and the game jumps to its
+			// own minimum zoom; the target only starts rising ZoomTargetDeadBand
+			// further, so engaging never zooms beyond that minimum by itself.
+			SourceInputMinimum = zoomSettings.SourceInputMinimum + ZoomTargetDeadBand,
+			SourceInputMaximum = zoomSettings.SourceInputMaximum,
+			Gain = zoomSettings.Gain,
+			// Feed the requested target velocity forward immediately; Gain then
+			// corrects residual position error instead of trailing smooth pulls.
+			TargetVelocityFeedForward = zoomSettings.TargetVelocityFeedForward,
+			TargetVelocitySmoothingTimeConstant = FromMilliseconds(zoomSettings.TargetVelocitySmoothingMilliseconds),
+			TargetVelocityDeadband = zoomSettings.TargetVelocityDeadband,
+			// The optimizer minimised tracking error and drove this to zero, which
+			// makes every lever increment a discrete pulse and the zoom step. A
+			// smooth pull should zoom smoothly, so the target is filtered here.
+			TargetPositionSmoothingTimeConstant = FromMilliseconds(
+				Math.Max(zoomSettings.TargetPositionSmoothingMilliseconds, ZoomTargetSmoothingMilliseconds)),
+			SuppressOpposingPulseUntilSourceReverses = zoomSettings.SuppressOpposingPulseUntilSourceReverses,
+			// The game drops back to minimum zoom whenever HoldForZoom is released
+			// (lever below the button threshold); the model must forget its position
+			// too. Its re-entry dead time elapses while the lever crosses the dead
+			// band, so the model must not discount pulses again after it.
+			ResetWhileInputAtMinimum = zoomSettings.ResetWhileInputAtMinimum,
+			ResumeDelayAfterMinimum = TimeSpan.Zero,
+			DirectionReversalBoostTime = FromMilliseconds(zoomSettings.DirectionReversalBoostMilliseconds),
+			// Fitted from direct fixed-pulse tests, independently of the tracking
+			// controller. Pulses below about 0.07 produced no visible HUD motion.
+			IncreaseResponseDeadzone = zoomSettings.IncreaseResponseDeadzone,
+			DecreaseResponseDeadzone = zoomSettings.DecreaseResponseDeadzone,
+			IncreaseResponseExponent = zoomSettings.IncreaseResponseExponent,
+			DecreaseResponseExponent = zoomSettings.DecreaseResponseExponent,
+			// Do not model response inertia here. Predicting coast after the lever
+			// stops causes an opposite correction and a visible backward bounce.
+			IncreaseResponseTimeConstant = FromMilliseconds(zoomSettings.IncreaseResponseTimeConstantMilliseconds),
+			DecreaseResponseTimeConstant = FromMilliseconds(zoomSettings.DecreaseResponseTimeConstantMilliseconds),
+			// Clear the larger directional pickup deadzone when a correction is
+			// required. One normalized visible meter step was about 0.00245.
+			MinOutput = zoomSettings.MinOutput,
+			MaxOutput = zoomSettings.MaxOutput,
+			ErrorTolerance = zoomSettings.ErrorTolerance,
 			// Pin the lever at a rail → drive a full pulse that way for this
 			// long, so the game is slammed to the stop and mirrors the lever.
 			// Set ≥ the *TimeToFull below (the game's full-travel time).
-			IncreaseEdgeHoldTime = FromSeconds(1.4),
-			DecreaseEdgeHoldTime = FromSeconds(1.25),
-			// Output smoothing time (pulse 0→1); small = snappy.
-			OutputRiseTime = FromSeconds(0.05),
-			OutputFallTime = FromSeconds(0.05),
-			// Provisional values. The feedback sweep must own vJoy exclusively
-			// before it can validate replacement full-travel timings.
-			IncreaseTimeToFull = FromSeconds(1.18),
-			DecreaseTimeToFull = FromSeconds(1.08),
+			IncreaseEdgeHoldTime = FromMilliseconds(zoomSettings.IncreaseEdgeHoldMilliseconds),
+			DecreaseEdgeHoldTime = FromMilliseconds(zoomSettings.DecreaseEdgeHoldMilliseconds),
+			OutputRiseTime = FromMilliseconds(zoomSettings.OutputRiseMilliseconds),
+			OutputFallTime = FromMilliseconds(zoomSettings.OutputFallMilliseconds),
+			// Step-and-hold calibration: these deliberately advance the internal
+			// model faster than the earlier full-pulse fit, which otherwise kept the
+			// minimum pulse active and drove through every requested position.
+			IncreaseTimeToFull = FromMilliseconds(zoomSettings.IncreaseTimeToFullMilliseconds),
+			DecreaseTimeToFull = FromMilliseconds(zoomSettings.DecreaseTimeToFullMilliseconds),
 		}),
 	],
 });
@@ -166,8 +282,8 @@ BuildAndRunAsConsole(new()
 [RenameAxis(DeviceNames.VJoyDevice1, Axis.Y, "Pitch")]
 [RenameAxis(DeviceNames.VJoyDevice1, Axis.Z, "Yaw")]
 [RenameAxis(DeviceNames.VJoyDevice1, Axis.Rz, SharedNames.BrakeLever)]
-[RenameAxis(DeviceNames.VJoyDevice1, Axis.Rx, SharedNames.RightToeBrake)]
-[RenameAxis(DeviceNames.VJoyDevice1, Axis.Ry, SharedNames.ZoomInOut)]
+[RenameAxis(DeviceNames.VJoyDevice1, Axis.Rx, "YawFine")]
+[RenameAxis(DeviceNames.VJoyDevice1, Axis.Ry, "PitchFine")]
 [RenameAxis(DeviceNames.VJoyDevice1, Axis.Slider1, "ZoomIn")]
 [RenameAxis(DeviceNames.VJoyDevice1, Axis.Slider2, "ZoomOut")]
 [RenameButton(DeviceNames.VJoyDevice1, 71, "SwitchToWeaponGroup1")]
@@ -184,5 +300,133 @@ static class SharedNames
 	public const string ThumbStickVertical = $"{ThumbStick}Vertical";
 	public const string RightToeBrake = "RightToeBrake";
 	public const string LeftToeBrake = "LeftToeBrake";
-	public const string ZoomInOut = "ZoomInOut";
 }
+
+sealed record ZoomSettings
+{
+	public string Name { get; init; } = "unnamed";
+	public double SourceInputMinimum { get; init; }
+	public double SourceInputMaximum { get; init; }
+	public double Minimum { get; init; }
+	public double Maximum { get; init; }
+	public double InitialValue { get; init; }
+	public double IncreaseRestPosition { get; init; }
+	public double DecreaseRestPosition { get; init; }
+	public double Gain { get; init; }
+	public double TargetVelocityFeedForward { get; init; }
+	public double TargetVelocitySmoothingMilliseconds { get; init; }
+	public double TargetVelocityDeadband { get; init; }
+	public double TargetPositionSmoothingMilliseconds { get; init; }
+	public bool SuppressOpposingPulseUntilSourceReverses { get; init; }
+	public bool ResetWhileInputAtMinimum { get; init; }
+	public double ResumeDelayAfterMinimumMilliseconds { get; init; }
+	public double DirectionReversalBoostMilliseconds { get; init; }
+	public double IncreaseResponseDeadzone { get; init; }
+	public double DecreaseResponseDeadzone { get; init; }
+	public double IncreaseResponseExponent { get; init; }
+	public double DecreaseResponseExponent { get; init; }
+	public double IncreaseResponseTimeConstantMilliseconds { get; init; }
+	public double DecreaseResponseTimeConstantMilliseconds { get; init; }
+	public double MinOutput { get; init; }
+	public double MaxOutput { get; init; }
+	public double ErrorTolerance { get; init; }
+	public double IncreaseEdgeHoldMilliseconds { get; init; }
+	public double DecreaseEdgeHoldMilliseconds { get; init; }
+	public double OutputRiseMilliseconds { get; init; }
+	public double OutputFallMilliseconds { get; init; }
+	public double IncreaseTimeToFullMilliseconds { get; init; }
+	public double DecreaseTimeToFullMilliseconds { get; init; }
+	public string LoadedFrom { get; private init; } = string.Empty;
+
+	public static ZoomSettings Load()
+	{
+		var configured = Environment.GetEnvironmentVariable("SHARPSTICKS_ZOOM_CONFIG");
+		var candidates = string.IsNullOrWhiteSpace(configured)
+			? DefaultCandidates().Distinct(StringComparer.OrdinalIgnoreCase).ToArray()
+			: [Path.GetFullPath(configured)];
+		var path = candidates.FirstOrDefault(File.Exists)
+			?? throw new FileNotFoundException(
+				$"Zoom calibration JSON was not found. Looked in: {string.Join(", ", candidates)}");
+		var settings = JsonSerializer.Deserialize(File.ReadAllText(path), ZoomSettingsJsonContext.Default.ZoomSettings)
+			?? throw new InvalidDataException($"Zoom calibration JSON '{path}' is empty.");
+		settings.Validate(path);
+		return settings with { LoadedFrom = Path.GetFullPath(path) };
+	}
+
+	// The JSON is read at start-up, never embedded. `dotnet run` from the repo
+	// root finds examples/InTheBlack-zoom.json via the working directory; a
+	// published exe (e.g. artifacts/InTheBlack-zoom-hack/) finds the same file by
+	// walking up from its own folder. A copy next to the exe wins over both.
+	private static IEnumerable<string> DefaultCandidates()
+	{
+		var roots = new[] { AppContext.BaseDirectory, Environment.CurrentDirectory };
+		foreach (var root in roots)
+		{
+			var directory = new DirectoryInfo(root);
+			for (var depth = 0; directory is not null && depth < 6; depth++, directory = directory.Parent)
+			{
+				yield return Path.Combine(directory.FullName, "InTheBlack-zoom.json");
+				yield return Path.Combine(directory.FullName, "examples", "InTheBlack-zoom.json");
+			}
+		}
+	}
+
+	private void Validate(string path)
+	{
+		if (SourceInputMaximum <= SourceInputMinimum)
+		{
+			throw new InvalidDataException($"{path}: SourceInputMaximum must be greater than SourceInputMinimum.");
+		}
+
+		if (Maximum <= Minimum || InitialValue < Minimum || InitialValue > Maximum)
+		{
+			throw new InvalidDataException($"{path}: Minimum, Maximum, and InitialValue do not describe a valid initial range.");
+		}
+
+		if (IncreaseRestPosition is < 0 or > 1 || DecreaseRestPosition is < 0 or > 1 || MaxOutput is < 0 or > 1)
+		{
+			throw new InvalidDataException($"{path}: rest positions and MaxOutput must be within [0, 1].");
+		}
+
+		if (IncreaseTimeToFullMilliseconds <= 0 || DecreaseTimeToFullMilliseconds <= 0)
+		{
+			throw new InvalidDataException($"{path}: directional time-to-full values must be positive.");
+		}
+
+		ThrowIfInfiniteOrNegative(path, Gain);
+		ThrowIfInfiniteOrNegative(path, IncreaseRestPosition);
+		ThrowIfInfiniteOrNegative(path, DecreaseRestPosition);
+		ThrowIfInfiniteOrNegative(path, TargetVelocityFeedForward);
+		ThrowIfInfiniteOrNegative(path, TargetVelocitySmoothingMilliseconds);
+		ThrowIfInfiniteOrNegative(path, TargetVelocityDeadband);
+		ThrowIfInfiniteOrNegative(path, TargetPositionSmoothingMilliseconds);
+		ThrowIfInfiniteOrNegative(path, DirectionReversalBoostMilliseconds);
+		ThrowIfInfiniteOrNegative(path, ResumeDelayAfterMinimumMilliseconds);
+		ThrowIfInfiniteOrNegative(path, IncreaseResponseDeadzone);
+		ThrowIfInfiniteOrNegative(path, DecreaseResponseDeadzone);
+		ThrowIfInfiniteOrNegative(path, IncreaseResponseExponent);
+		ThrowIfInfiniteOrNegative(path, DecreaseResponseExponent);
+		ThrowIfInfiniteOrNegative(path, IncreaseResponseTimeConstantMilliseconds);
+		ThrowIfInfiniteOrNegative(path, DecreaseResponseTimeConstantMilliseconds);
+		ThrowIfInfiniteOrNegative(path, MinOutput);
+		ThrowIfInfiniteOrNegative(path, MaxOutput);
+		ThrowIfInfiniteOrNegative(path, ErrorTolerance);
+		ThrowIfInfiniteOrNegative(path, IncreaseEdgeHoldMilliseconds);
+		ThrowIfInfiniteOrNegative(path, DecreaseEdgeHoldMilliseconds);
+		ThrowIfInfiniteOrNegative(path, OutputRiseMilliseconds);
+		ThrowIfInfiniteOrNegative(path, OutputFallMilliseconds);
+		return;
+
+		static void ThrowIfInfiniteOrNegative(string path, double value, [CallerArgumentExpression(nameof(value))] string? name = null)
+		{
+			if (!double.IsFinite(value) || value < 0)
+			{
+				throw new InvalidDataException($"{path}: {name} must be a finite non-negative number.");
+			}
+		}
+	}
+}
+
+[JsonSourceGenerationOptions(PropertyNameCaseInsensitive = true, ReadCommentHandling = JsonCommentHandling.Skip)]
+[JsonSerializable(typeof(ZoomSettings))]
+partial class ZoomSettingsJsonContext : JsonSerializerContext;

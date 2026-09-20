@@ -22,6 +22,11 @@
     </ItemGroup>
 
     <ItemGroup><!--      <PackageReference Include="$(PackageRootName).Console" Version="0.1.0-debug07" />-->
+    
+      <Content Include="..\..\examples\InTheBlack-zoom.json">
+        <Link>InTheBlack-zoom.json</Link>
+        <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      </Content>
     </ItemGroup>
 
 </Project>
