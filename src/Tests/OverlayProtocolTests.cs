@@ -1,7 +1,7 @@
 namespace SharpSticks.Tests;
 
 /// <summary>
-/// Round-trips the overlay's binary frames through <see cref="OverlayFrameReader"/>
+/// Round-trips the overlay's binary frames through <see cref="FrameReader"/>
 /// and asserts on the deserialized form. One golden byte-level test pins the
 /// raw grammar itself — that is the actual contract with the joyviz client;
 /// everything else stays readable as scenarios.

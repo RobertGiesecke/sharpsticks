@@ -42,7 +42,7 @@ public sealed class FakeJoystickDevice : JoystickDevice, IFakeDevice
 	/// <summary>
 	/// Sets the normalized value reported for the given axis and signals
 	/// <see cref="JoystickDevice.DataAvailable"/> so a <c>Run</c> loop wakes up.
-	/// Tests that drive <see cref="IOutputRuntimeContext.ProcessFrame"/>
+	/// Tests that drive <see cref="IOutputRuntimeContext{TInputDevice, TOutputDevice}.ProcessFrame"/>
 	/// directly don't need the signal — they can ignore it.
 	/// </summary>
 	public void SetAxisValue(Axis axis, double normalizedValue)

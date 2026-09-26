@@ -8,7 +8,7 @@ public enum MacroStatusKind
 }
 
 /// <summary>
-/// Return value of <see cref="IMacroAction.Step"/>. A struct so action stepping
+/// Return value of <see cref="IRuntimeMacroAction.Step"/>. A struct so action stepping
 /// is allocation-free. <see cref="DeadlineTicks"/> is only meaningful when
 /// <see cref="Kind"/> is <see cref="MacroStatusKind.WaitUntil"/>.
 /// </summary>

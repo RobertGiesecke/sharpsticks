@@ -78,8 +78,8 @@ public sealed class Runtime<TInputDevice, TOutputDevice>
 
 	/// <summary>
 	/// One entry per distinct output button (route- or macro-targeted, or both).
-	/// Tracks current assertions across all sources via <see cref="Pressers"/>
-	/// and macro release-overrides via <see cref="Suppressors"/>. The button is
+	/// Tracks current assertions across all sources via <see cref="OutputButtonState.Pressers"/>
+	/// and macro release-overrides via <see cref="OutputButtonState.Suppressors"/>. The button is
 	/// held when <c>Pressers &gt; 0 &amp;&amp; Suppressors == 0</c>.
 	/// </summary>
 	private sealed class OutputButtonWithBindings

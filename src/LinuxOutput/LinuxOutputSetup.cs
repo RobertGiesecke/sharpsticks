@@ -17,7 +17,7 @@ public static class LinuxOutputSetup
 
 	/// Perform the OS-level setup (modprobe, udev rule, group membership) and then validate
 	/// that each output device declared by the host's routes can actually be created via
-	/// uinput. <paramref name="buttonRoutes"/>/<paramref name="axisRoutes"/> are filtered to
+	/// uinput. <paramref name="outputButtons"/>/<paramref name="axisRoutes"/> are filtered to
 	/// the deviceIds we'll be creating; the implementation groups by OutputBinding.OutputDeviceId
 	/// and runs one create/destroy cycle per distinct device.
 	public static void Run(

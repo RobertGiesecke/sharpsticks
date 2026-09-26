@@ -4,8 +4,8 @@ namespace SharpSticks.Tests;
 /// Covers the <see cref="AppConfig"/> surface: JSON round-trips for the
 /// declarative parts (mappings without modifiers, which are C#-only),
 /// parser fan-out (Axis / AxisMode / AxisBinding), validation, and
-/// end-to-end materialization through <see cref="AppConfig.BuildRoutes"/>
-/// into a <see cref="Runtime"/> driven by fakes — including all four
+/// end-to-end materialization through <c>AppConfig.BuildRoutes</c>
+/// into a <see cref="SharpSticks.OutputAbstractions.Runtime{TInputDevice, TOutputDevice}"/> driven by fakes — including all four
 /// modifier types wired through the config object.
 /// </summary>
 public sealed class AppConfigTests : IDisposable

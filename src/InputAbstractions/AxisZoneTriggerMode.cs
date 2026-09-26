@@ -7,7 +7,7 @@ public enum AxisZoneTriggerMode
 
 	/// <summary>
 	/// Button is pressed when the axis enters the zone, released after
-	/// <see cref="AxisToButtonRoute.PulseDuration"/>, then re-arms once the axis leaves.
+	/// <see cref="AxisZoneRoute.PulseDuration"/>, then re-arms once the axis leaves.
 	/// </summary>
 	Pulse,
 }

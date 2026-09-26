@@ -6,7 +6,7 @@ public static class RuntimeExtensions
 	{
 		/// <summary>
 		/// Translate an <see cref="AppConfig"/>'s mappings into the
-		/// <see cref="IBoundRoute"/> objects a <see cref="Runtime"/> consumes.
+		/// <see cref="IBoundRoute"/> objects a <see cref="SharpSticks.OutputAbstractions.Runtime{TInputDevice, TOutputDevice}"/> consumes.
 		/// Doesn't enumerate any devices — usable in tests that wire fakes.
 		/// </summary>
 		/// <param name="deviceMap">

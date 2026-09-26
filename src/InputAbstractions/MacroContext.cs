@@ -1,7 +1,7 @@
 namespace SharpSticks.InputAbstractions;
 
 /// <summary>
-/// Per-macro-instance context passed to <see cref="IMacroAction.Step"/>. The
+/// Per-macro-instance context passed to <see cref="IRuntimeMacroAction.Step"/>. The
 /// engine reuses a single context per running macro across frames and refreshes
 /// <see cref="Now"/> before each step.
 /// </summary>
