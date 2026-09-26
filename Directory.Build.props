@@ -16,6 +16,11 @@
         <Description>An experimental library to build low-latency vJoy configurations purely from C# code</Description>
         <Authors>Robert Giesecke</Authors>
         <WarningsAsErrors>CS8509</WarningsAsErrors>
+        <!-- Ship the XML doc file next to the assembly so package consumers get IntelliSense.
+             CS1591 (missing doc on a public member) stays off: coverage is partial and the
+             warning would drown the build. -->
+        <GenerateDocumentationFile>true</GenerateDocumentationFile>
+        <NoWarn>$(NoWarn);CS1591</NoWarn>
     </PropertyGroup>
     <PropertyGroup Condition="$([MSBuild]::IsOSPlatform('Windows'))">
         <DefineConstants>$(DefineConstants);WINDOWS</DefineConstants>
