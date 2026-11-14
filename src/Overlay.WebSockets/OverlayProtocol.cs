@@ -98,7 +98,8 @@ internal sealed class OverlayProtocol<TInputDevice>
 		using var deferBuffer =  MemoryPool<byte>.Shared.Rent(size).Defer();
 		var buffer = deferBuffer.Value;
 
-		var writer = new DescriptorFrameWriter(buffer.Memory.Span, _Version, (byte)_Devices.Length);
+		var span = buffer.Memory.Span[..size];
+		var writer = new DescriptorFrameWriter(span, _Version, (byte)_Devices.Length);
 		for (var i = 0; i < _Devices.Length; i++)
 		{
 			var device = _Devices[i];
@@ -117,7 +118,7 @@ internal sealed class OverlayProtocol<TInputDevice>
 			}
 		}
 
-		return deferBuffer.GetAndSkipDispose().Memory.ToArray();
+		return [.. span];
 	}
 
 	/// <summary>
