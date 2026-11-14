@@ -318,8 +318,8 @@ public sealed class LayerTests : IDisposable
 		runtime.ProcessFrame(TimeSpan.FromSeconds(1));
 		var movement = synth.Events.Skip(previousCount).ToArray();
 		Assert.Equal(2, movement.Length);
-		Assert.Contains(movement, e => e.Kind == FakeInputSynthesizer.EventKind.MouseMove && e.Dx == 10);
-		Assert.Contains(movement, e => e.Kind == FakeInputSynthesizer.EventKind.Scroll && e.Dy == 10);
+		Assert.Contains(movement, e => e is { Kind: FakeInputSynthesizer.EventKind.MouseMove, Dx: 10 });
+		Assert.Contains(movement, e => e is { Kind: FakeInputSynthesizer.EventKind.Scroll, Dy: 10 });
 	}
 
 	[Fact]

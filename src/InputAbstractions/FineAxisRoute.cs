@@ -23,22 +23,22 @@ public sealed record FineAxisRoute : ICombinedRoute, IConfigurableRoute
 				$"{nameof(FineAxisOptions.CoarseAxis)} and {nameof(FineAxisOptions.FineAxis)} must be different output axes.");
 		}
 
-		if (!(Options.FineAxisScale > 0.0 && Options.FineAxisScale <= 1.0))
+		if (Options.FineAxisScale is <= 0.0 or > 1.0)
 		{
 			throw new InvalidOperationException($"{nameof(FineAxisOptions.FineAxisScale)} must be within (0, 1].");
 		}
 
-		if (!(Options.Hysteresis >= 0.0 && Options.Hysteresis < 1.0))
+		if (Options.Hysteresis is < 0.0 or >= 1.0)
 		{
 			throw new InvalidOperationException($"{nameof(FineAxisOptions.Hysteresis)} must be within [0, 1).");
 		}
 
-		if (!(Options.SwitchThreshold > 0.0 && Options.SwitchThreshold <= 1.0))
+		if (Options.SwitchThreshold is <= 0.0 or > 1.0)
 		{
 			throw new InvalidOperationException($"{nameof(FineAxisOptions.SwitchThreshold)} must be within (0, 1].");
 		}
 
-		if (!(Options.FineDeadzone >= 0.0 && Options.FineDeadzone < 1.0))
+		if (Options.FineDeadzone is < 0.0 or >= 1.0)
 		{
 			throw new InvalidOperationException($"{nameof(FineAxisOptions.FineDeadzone)} must be within [0, 1).");
 		}

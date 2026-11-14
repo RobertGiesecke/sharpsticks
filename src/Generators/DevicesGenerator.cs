@@ -460,7 +460,7 @@ public sealed class DevicesGenerator : IIncrementalGenerator
 	}
 
 	private static bool IsDefaultDevicesClass(DeviceType type) =>
-		type.Namespace is null && !type.IsNested && type.Name == DefaultDevicesClassName;
+		type.Namespace is null && type is { IsNested: false, Name: DefaultDevicesClassName };
 
 	// Mirrors the device iteration in AppendDeviceMembers so the names we validate match
 	// the names that will actually be emitted into the typed binding records. Reports at
@@ -1922,13 +1922,17 @@ public sealed class DevicesGenerator : IIncrementalGenerator
 	// user's modifiers are mirrored as before.
 	private static bool ShouldEmitStatic(INamedTypeSymbol target) =>
 		target.IsStatic
-		|| (target.TypeKind == TypeKind.Class
-		    && !target.IsRecord
-		    && !target.IsAbstract
-		    && !target.IsSealed
-		    && target.BaseType?.SpecialType == SpecialType.System_Object
-		    && target.AllInterfaces.IsEmpty
-		    && HasOnlyStaticOrTypeMembers(target));
+		|| (
+			target is
+			{
+				TypeKind: TypeKind.Class,
+				IsRecord: false,
+				IsAbstract: false,
+				IsSealed: false,
+				BaseType.SpecialType: SpecialType.System_Object,
+				AllInterfaces.IsEmpty: true,
+			}
+			&& HasOnlyStaticOrTypeMembers(target));
 
 	private static bool HasOnlyStaticOrTypeMembers(INamedTypeSymbol target) =>
 		target.GetMembers().All(static member =>

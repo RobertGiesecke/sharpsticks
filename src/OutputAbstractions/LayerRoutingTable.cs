@@ -168,7 +168,7 @@ public sealed class LayerRoutingTable
 						hiddenTargets.Add(target);
 					}
 
-					if (info.ExclusiveTarget && info.Target is { } axisTarget)
+					if (info is { ExclusiveTarget: true, Target: { } axisTarget })
 					{
 						claimedAxes.Add(axisTarget);
 					}

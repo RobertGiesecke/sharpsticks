@@ -72,14 +72,14 @@ public sealed class AxisZoneToMouseButtonTests : IDisposable
 		_Stick.PressButton(1);             // physical press holds Right down
 		runtime.ProcessWithDefaultFrameTime();
 		Assert.Contains(_Synth.Events, e =>
-			e.Kind == EventKind.MouseButtonDown && e.MouseButton == OutputMouseButton.Right);
+			e is { Kind: EventKind.MouseButtonDown, MouseButton: OutputMouseButton.Right });
 
 		// Release the button but move into the Right zone: the zone keeps Right held.
 		_Stick.ReleaseButton(1);
 		_Stick.SetAxisValue(Axis.X, 0.5);
 		runtime.ProcessWithDefaultFrameTime();
 		Assert.DoesNotContain(_Synth.Events, e =>
-			e.Kind == EventKind.MouseButtonUp && e.MouseButton == OutputMouseButton.Right);
+			e is { Kind: EventKind.MouseButtonUp, MouseButton: OutputMouseButton.Right });
 	}
 
 	[Fact]

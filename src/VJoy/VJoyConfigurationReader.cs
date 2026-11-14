@@ -86,7 +86,7 @@ internal static class VJoyConfigurationReader
 		}
 
 		// The blob may be padded; the companion DWORD carries the descriptor's real length.
-		descriptor = device.GetValue(valueName + SizeSuffix) is int size && size > 0 && size < bytes.Length
+		descriptor = device.GetValue(valueName + SizeSuffix) is int size and > 0 && size < bytes.Length
 			? bytes.AsSpan(0, size)
 			: bytes;
 		return true;
