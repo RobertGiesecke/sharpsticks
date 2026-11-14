@@ -62,14 +62,14 @@ BuildAndRunAsConsole(new()
 				// lift fire
 				VJoy1.Buttons.Fire.Release(),
 				// switch to weapon group 2
-				VJoy1.Buttons.SwitchToWeaponGroup2.PressShortly(),
+				..VJoy1.Buttons.SwitchToWeaponGroup2.PressShortly(),
 			],
 			OnRelease =
 			[
 				// lift fire
 				VJoy1.Buttons.Fire.Release(),
 				// switch to weapon group 1
-				VJoy1.Buttons.SwitchToWeaponGroup1.PressShortly(),
+				..VJoy1.Buttons.SwitchToWeaponGroup1.PressShortly(),
 			],
 		}),
 		RightStick.Buttons.Trigger.RouteTo(VJoy1.Buttons.Fire),
