@@ -187,7 +187,7 @@ File.WriteAllText(OutputFile, content);
         -->
         <MSBuild Projects="@(ProjectReference)"
                  Targets="GetTargetPath"
-                 Properties="Configuration=$(Configuration)"
+                 Properties="Configuration=$(Configuration);TargetFramework=$(TargetFramework)"
                  ContinueOnError="WarnAndContinue"
                  Condition="'@(ProjectReference)' != ''"/>
         <ItemGroup>
@@ -272,12 +272,16 @@ File.WriteAllText(OutputFile, content);
         the evaluation. Resolve the projects to assembly paths via GetTargetPath and add them as
         Analyzer items.
 
+        Run after ResolveReferences as well as before CoreCompile: file-based-app editors
+        collect analyzer items during design-time reference resolution without compiling.
+
         Only meaningful for consumers that reach the generator through a ProjectReference
         chain. A project without ProjectReferences (a #:package script) gets the generator
         from the nupkg; any analyzer items it still sees were left behind in its merged.props
         by an earlier #:project-mode build and must not pull the source projects into its build.
     -->
     <Target Name="ImportProjectRefBuildTransitiveAnalyzers"
+            AfterTargets="ResolveReferences"
             BeforeTargets="CoreCompile"
             DependsOnTargets="ResolveProjectReferences;GenerateBuildTransitiveProps"
             Condition="'@(ProjectReference)' != ''">
@@ -291,9 +295,12 @@ File.WriteAllText(OutputFile, content);
             <_TransitiveAnalyzerProject Include="$(MSBuildThisFileDirectory)%(_DistinctTransitiveAnalyzerProjectCandidate.Identity)"
                                         Condition="'@(_DistinctTransitiveAnalyzerProjectCandidate)' != '' and Exists('$(MSBuildThisFileDirectory)%(_DistinctTransitiveAnalyzerProjectCandidate.Identity)')"/>
         </ItemGroup>
+        <PropertyGroup>
+            <_TransitiveAnalyzerTargetFramework>$(TargetFramework)</_TransitiveAnalyzerTargetFramework>
+        </PropertyGroup>
         <MSBuild Projects="@(_TransitiveAnalyzerProject)"
                  Targets="GetTargetPath"
-                 Properties="Configuration=$(Configuration)"
+                 Properties="Configuration=$(Configuration);TargetFramework=$(_TransitiveAnalyzerTargetFramework)"
                  BuildInParallel="$(BuildInParallel)"
                  Condition="'@(_TransitiveAnalyzerProject)' != ''">
             <Output TaskParameter="TargetOutputs" ItemName="_TransitiveAnalyzerOutput"/>
@@ -315,7 +322,7 @@ File.WriteAllText(OutputFile, content);
         </ItemGroup>
         <MSBuild Projects="@(_TransitiveAnalyzerProject)"
                  Targets="GetTargetPath"
-                 Properties="Configuration=$(_TransitiveAnalyzerFallbackConfiguration)"
+                 Properties="Configuration=$(_TransitiveAnalyzerFallbackConfiguration);TargetFramework=$(_TransitiveAnalyzerTargetFramework)"
                  BuildInParallel="$(BuildInParallel)"
                  Condition="'@(_TransitiveAnalyzerMissing)' != ''">
             <Output TaskParameter="TargetOutputs" ItemName="_TransitiveAnalyzerFallbackOutput"/>
@@ -330,7 +337,7 @@ File.WriteAllText(OutputFile, content);
             here via a merged.props written by an earlier #:project-mode build. Two copies
             of the same generator double every AddSource (CS0101/CS0102/CS0229 duplicates),
             so skip any output whose assembly is already an Analyzer item — package
-            analyzers are resolved before BeforeTargets="CoreCompile" targets run.
+            analyzers are resolved by ResolveReferences before this target runs.
         -->
         <PropertyGroup>
             <_ExistingAnalyzerFileNames>;@(Analyzer->'%(Filename)');</_ExistingAnalyzerFileNames>
