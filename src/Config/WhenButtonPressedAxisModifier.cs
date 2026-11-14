@@ -24,7 +24,8 @@ public sealed record WhenButtonPressedAxisModifier :
 
 	private sealed record RuntimeModifier<TInputDevice> :
 		StatefulRuntimeInputModifier<double, RuntimeModifier<TInputDevice>.BranchState>,
-		IRuntimeAxisModifier
+		IRuntimeAxisModifier,
+		ISuspendableRuntimeModifier
 		where TInputDevice : JoystickDevice
 	{
 		internal struct BranchState
@@ -60,6 +61,19 @@ public sealed record WhenButtonPressedAxisModifier :
 					SourceDeviceIndex = context.DeviceIndexesById[b.DeviceId],
 				}),
 			];
+		}
+
+		public void SkipInactiveTime(long elapsedTicks)
+		{
+			if (_WhenPressed is ISuspendableRuntimeModifier pressed)
+			{
+				pressed.SkipInactiveTime(elapsedTicks);
+			}
+
+			if (_WhenNotPressed is ISuspendableRuntimeModifier notPressed)
+			{
+				notPressed.SkipInactiveTime(elapsedTicks);
+			}
 		}
 
 		protected override double Apply(double input, JoystickState?[] states, ref BranchState state, ApplyMode mode)

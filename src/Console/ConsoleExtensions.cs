@@ -36,6 +36,7 @@ public static class ConsoleExtensions<TInputDevice, TOutputDevice>
 
 		public ImmutableArray<TInputDevice>? ConnectedDevices { get; init; }
 		public ImmutableArray<IConfigurableRoute> Routes { get; init; } = [];
+		public ImmutableArray<Layer> Layers { get; init; } = [];
 	}
 
 	public static PooledList<TInputDevice> EnumerateConnectedDevices() =>

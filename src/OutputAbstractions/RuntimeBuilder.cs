@@ -40,6 +40,7 @@ public static class RuntimeBuilder
 
 		public required ImmutableArray<TInputDevice> ConnectedDevices { get; init; }
 		public ImmutableArray<IConfigurableRoute> Routes { get; init; } = [];
+		public ImmutableArray<Layer> Layers { get; init; } = [];
 	}
 
 	extension<TInputDevice, TOutputDevice>(Runtime<TInputDevice, TOutputDevice>)
@@ -60,50 +61,81 @@ public static class RuntimeBuilder
 				.ToPooledDictionary(device => device.DeviceId);
 			using var referencedDeviceIds = new PooledSet<int>();
 
-			var mergeOrGetAllOptions = new MergeableObjectExtensions.MergeOrGetAllOptions() { ReturnUniqueItems = true };
-
-			var usedSourceRoutes = options.Routes.CastArray<IRoute>().MergeOrGetAll(mergeOrGetAllOptions);
-
+			var layers = new List<Layer>(options.Layers.Length + 1) { Layer.Main };
+			layers.AddRange(options.Layers);
+			var routeGroups = new List<IRoute>[layers.Count];
+			for (var index = 0; index < layers.Count; index++)
+				routeGroups[index] = [];
+			var cycles = new List<LayerCycleRoute>();
+			var holds = new List<LayerHoldRoute>();
+			foreach (var configured in options.Routes)
 			{
-				using var routes = new PooledList<IRoute>(usedSourceRoutes.Length);
-
-				using var routesSet = new PooledSet<IRoute>();
-				foreach (var route in usedSourceRoutes)
+				var layerId = 0;
+				IConfigurableRoute route = configured;
+				if (configured is LayeredRoute layered)
 				{
-					if (route is ICombinedRoute combinedRoute)
-					{
-						foreach (var boundRoute in combinedRoute.GetRoutes())
-						{
-							if (!routesSet.Add(boundRoute))
-							{
-								continue;
-							}
-
-							routes.Add(boundRoute);
-						}
-					}
-					else
-					{
-						if (!routesSet.Add(route))
-						{
-							continue;
-						}
-
-						routes.Add(route);
-					}
+					route = layered.Route;
+					layerId = layers.FindIndex(layer => LayerReference.LayerNameComparer.Equals(layer, layered.Layer));
+					if (layerId < 0)
+						throw new InvalidOperationException($"Unknown layer '{layered.Layer.LayerName}' for route.");
 				}
-
-				usedSourceRoutes = [..routes.Span];
-				usedSourceRoutes = usedSourceRoutes.MergeOrGetAll(mergeOrGetAllOptions);
+				switch (route)
+				{
+					case LayerCycleRoute cycle when layerId == 0:
+						cycles.Add(cycle);
+						break;
+					case LayerHoldRoute hold when layerId == 0:
+						holds.Add(hold);
+						break;
+					case LayerCycleRoute or LayerHoldRoute:
+						throw new InvalidOperationException("Layer controls must not be assigned to a layer.");
+					default:
+						routeGroups[layerId].Add(route);
+						break;
+				}
 			}
 
-			using var buttonToTargetRoutes = usedSourceRoutes.OfType<ButtonToTargetRoute>().ToPooledList();
-			using var axisRoutes = usedSourceRoutes.OfType<AxisRoute>().ToPooledList();
-			using var macroRoutes = usedSourceRoutes.OfType<ButtonMacroRoute>().ToPooledList();
-			using var axisZoneRoutes = usedSourceRoutes.OfType<AxisZoneRoute>().ToPooledList();
-			using var axisToMouseRoutes = usedSourceRoutes.OfType<AxisToMouseRoute>().ToPooledList();
-			using var axisToScrollRoutes = usedSourceRoutes.OfType<AxisToScrollRoute>().ToPooledList();
-			using var claimedAxes = new PooledSet<(uint OutputDeviceId, Axis Axis)>();
+			var mergeOptions = new MergeableObjectExtensions.MergeOrGetAllOptions { ReturnUniqueItems = true };
+			var usedSourceRoutes = new List<LayerRoute<IRoute>>();
+			for (var layerId = 0; layerId < layers.Count; layerId++)
+			{
+				ImmutableArray<IRoute> group = [..routeGroups[layerId]];
+				group = group.MergeOrGetAll(mergeOptions);
+				var expanded = new List<IRoute>();
+				var seen = new HashSet<IRoute>();
+				foreach (var route in group)
+				{
+					var children = route is ICombinedRoute combined ? combined.GetRoutes() : [route];
+					foreach (var child in children)
+						if (seen.Add(child))
+							expanded.Add(child);
+				}
+				ImmutableArray<IRoute> normalized = [..expanded];
+				foreach (var route in normalized.MergeOrGetAll(mergeOptions))
+					usedSourceRoutes.Add(new(route, layerId));
+			}
+
+			var layeredButtonRoutes = usedSourceRoutes.Where(entry => entry.Route is ButtonToTargetRoute)
+				.Select(entry => new LayerRoute<ButtonToTargetRoute>((ButtonToTargetRoute)entry.Route, entry.LayerId)).ToImmutableArray();
+			var layeredAxisRoutes = usedSourceRoutes.Where(entry => entry.Route is AxisRoute)
+				.Select(entry => new LayerRoute<AxisRoute>((AxisRoute)entry.Route, entry.LayerId)).ToImmutableArray();
+			var layeredMacroRoutes = usedSourceRoutes.Where(entry => entry.Route is ButtonMacroRoute)
+				.Select(entry => new LayerRoute<ButtonMacroRoute>((ButtonMacroRoute)entry.Route, entry.LayerId)).ToImmutableArray();
+			var layeredZoneRoutes = usedSourceRoutes.Where(entry => entry.Route is AxisZoneRoute)
+				.Select(entry => new LayerRoute<AxisZoneRoute>((AxisZoneRoute)entry.Route, entry.LayerId)).ToImmutableArray();
+			var layeredMouseRoutes = usedSourceRoutes.Where(entry => entry.Route is AxisToMouseRoute)
+				.Select(entry => new LayerRoute<AxisToMouseRoute>((AxisToMouseRoute)entry.Route, entry.LayerId)).ToImmutableArray();
+			var layeredScrollRoutes = usedSourceRoutes.Where(entry => entry.Route is AxisToScrollRoute)
+				.Select(entry => new LayerRoute<AxisToScrollRoute>((AxisToScrollRoute)entry.Route, entry.LayerId)).ToImmutableArray();
+			var table = LayerRoutingTable.Build(layers, layeredButtonRoutes, layeredAxisRoutes, layeredMacroRoutes,
+				layeredZoneRoutes, layeredMouseRoutes, layeredScrollRoutes, [..cycles], [..holds]);
+			using var buttonToTargetRoutes = layeredButtonRoutes.Select(entry => entry.Route).ToPooledList();
+			using var axisRoutes = layeredAxisRoutes.Select(entry => entry.Route).ToPooledList();
+			using var macroRoutes = layeredMacroRoutes.Select(entry => entry.Route).ToPooledList();
+			using var axisZoneRoutes = layeredZoneRoutes.Select(entry => entry.Route).ToPooledList();
+			using var axisToMouseRoutes = layeredMouseRoutes.Select(entry => entry.Route).ToPooledList();
+			using var axisToScrollRoutes = layeredScrollRoutes.Select(entry => entry.Route).ToPooledList();
+			using var claimedAxes = new PooledSet<(int LayerId, uint OutputDeviceId, Axis Axis)>();
 			using var referencedOutputDeviceIds = new PooledSet<uint>();
 			using var auxiliaryOutputButtons = new PooledSet<OutputButtonBinding>();
 
@@ -133,14 +165,15 @@ public static class RuntimeBuilder
 				}
 			}
 
-			foreach (var mapping in axisRoutes)
+			for (var index = 0; index < axisRoutes.Count; index++)
 			{
+				var mapping = axisRoutes[index];
 				if (mapping.OutputBinding.OutputDeviceId < 1)
 				{
 					throw new InvalidOperationException("Output device ids are 1-based.");
 				}
 
-				if (!claimedAxes.Add((mapping.OutputBinding.OutputDeviceId, mapping.OutputBinding.Axis)))
+				if (!claimedAxes.Add((layeredAxisRoutes[index].LayerId, mapping.OutputBinding.OutputDeviceId, mapping.OutputBinding.Axis)))
 				{
 					throw new InvalidOperationException(
 						$"Target axis '{mapping.OutputBinding.Axis}' on Output device {mapping.OutputBinding.OutputDeviceId} is mapped more than once.");
@@ -173,6 +206,13 @@ public static class RuntimeBuilder
 				{
 					action.FillOutputs(auxiliaryOutputButtons);
 				}
+			}
+			foreach (var layer in layers)
+			{
+				foreach (var action in layer.OnActivated)
+					action.FillOutputs(auxiliaryOutputButtons);
+				foreach (var action in layer.OnDeactivated)
+					action.FillOutputs(auxiliaryOutputButtons);
 			}
 
 			foreach (var route in axisZoneRoutes)
@@ -219,6 +259,12 @@ public static class RuntimeBuilder
 			{
 				referencedDeviceIds.Add(route.Source.DeviceId);
 				route.Modifier?.FillDevices(referencedDeviceIds);
+			}
+			foreach (var control in cycles.Select(cycle => cycle.Source).Concat(holds.Select(hold => hold.Source)))
+			{
+				if (control.ButtonNumber < 1)
+					throw new InvalidOperationException("Source buttons are 1-based.");
+				referencedDeviceIds.Add(control.DeviceId);
 			}
 
 			foreach (var output in auxiliaryOutputButtons)
@@ -279,7 +325,8 @@ public static class RuntimeBuilder
 						outputDevices,
 						inputSynthesizer,
 						options.InitializeInputSynthesizer,
-						options.UpdateInterval);
+						options.UpdateInterval,
+						table);
 				}
 				catch
 				{

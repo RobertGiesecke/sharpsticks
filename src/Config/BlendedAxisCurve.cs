@@ -116,7 +116,8 @@ public sealed record BlendedAxisCurve :
 
 	private record RuntimeModifier<TInputDevice> :
 		StatefulRuntimeInputModifier<double, RuntimeModifier<TInputDevice>.LatchState>,
-		IRuntimeAxisModifier
+		IRuntimeAxisModifier,
+		ISuspendableRuntimeModifier
 		where TInputDevice : JoystickDevice
 	{
 		internal struct LatchState
@@ -138,6 +139,7 @@ public sealed record BlendedAxisCurve :
 		private readonly double _DecaySeconds;
 		private readonly double _SmoothingSeconds;
 		private readonly IRuntimeAxisModifier? _BlendFactorCurve;
+		private long _SkippedTicks;
 
 		public RuntimeModifier(BlendedAxisCurve source, IRuntimeContext<TInputDevice> runtimeContext)
 		{
@@ -157,9 +159,36 @@ public sealed record BlendedAxisCurve :
 			_ModifierAxisModifiers = [..modifiers.Span];
 		}
 
+		public void SkipInactiveTime(long elapsedTicks)
+		{
+			_SkippedTicks += elapsedTicks;
+			if (_NormalCurve is ISuspendableRuntimeModifier normal)
+			{
+				normal.SkipInactiveTime(elapsedTicks);
+			}
+
+			if (_PrecisionCurve is ISuspendableRuntimeModifier precision)
+			{
+				precision.SkipInactiveTime(elapsedTicks);
+			}
+
+			if (_BlendFactorCurve is ISuspendableRuntimeModifier shaping)
+			{
+				shaping.SkipInactiveTime(elapsedTicks);
+			}
+
+			foreach (var modifier in _ModifierAxisModifiers)
+			{
+				if (modifier is ISuspendableRuntimeModifier suspendable)
+				{
+					suspendable.SkipInactiveTime(elapsedTicks);
+				}
+			}
+		}
+
 		protected override double Apply(double input, JoystickState?[] states, ref LatchState state, ApplyMode mode)
 		{
-			var now = _TimeSource.GetTimestamp();
+			var now = _TimeSource.GetTimestamp() - _SkippedTicks;
 			var rawFactorT = ReadRawFactor(states, mode);
 
 			// Low-pass the lever over wall-clock time so hand jitter becomes a

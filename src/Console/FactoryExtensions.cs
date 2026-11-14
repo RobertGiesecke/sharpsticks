@@ -78,11 +78,12 @@ public static class FactoryExtensions
 				return true;
 			}
 
-			var outputButtons = options.Routes.OfType<ButtonToTargetRoute>().Select(route => route.Target)
-				.Concat(options.Routes.OfType<AxisZoneRoute>().Select(route => route.Target))
+			var routes = options.Routes.Select(route => route is LayeredRoute layered ? layered.Route : route).ToArray();
+			var outputButtons = routes.OfType<ButtonToTargetRoute>().Select(route => route.Target)
+				.Concat(routes.OfType<AxisZoneRoute>().Select(route => route.Target))
 				.OfType<OutputButtonBinding>()
 				.ToArray();
-			var axisRoutes = options.Routes.OfType<AxisRoute>().ToArray();
+			var axisRoutes = routes.OfType<AxisRoute>().ToArray();
 			// Macro-only output buttons are discovered by walking IMacroAction.FillOutputs;
 			// not extracted here. Setup only needs to validate that buttons declared in
 			// direct routes can be created.
@@ -117,6 +118,7 @@ public static class FactoryExtensions
 			InitializeInputSynthesizer = o.InitializeInputSynthesizer,
 			ConnectedDevices = o.ConnectedDevices ?? [.. joystickDevices!],
 			Routes = o.Routes,
+			Layers = o.Layers,
 		};
 
 
@@ -136,6 +138,7 @@ public static class FactoryExtensions
 				OutputDeviceFactory = buildOptions.OutputDeviceFactory,
 				ConnectedDevices = buildOptions.ConnectedDevices,
 				Routes = buildOptions.Routes,
+				Layers = buildOptions.Layers,
 			});
 		}
 	}

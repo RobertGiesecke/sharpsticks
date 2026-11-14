@@ -33,6 +33,27 @@ public sealed class Runtime<TInputDevice, TOutputDevice>
 	private bool _MouseMoveHasLast;
 	private long _ScrollLastTicks;
 	private bool _ScrollHasLast;
+	private readonly LayerRoutingTable _LayerTable;
+	private LayerSelection _ActiveSelection;
+	private int _CycledLayerId;
+	private readonly LayerCycleState[] _LayerCycles;
+	private readonly LayerHoldState[] _LayerHolds;
+	private bool _HasActivatedInitialLayer;
+	private readonly long[] _AxisInactiveSince;
+	private readonly long[] _MouseInactiveSince;
+	private readonly long[] _ScrollInactiveSince;
+	private readonly bool[] _ContinuousByLayer;
+
+	private sealed class LayerCycleState
+	{
+		public required int DeviceIndex { get; init; }
+		public required int ButtonNumber { get; init; }
+		public required int[] Layers { get; init; }
+		public int Index = -1;
+		public bool WasPressed;
+	}
+
+	private readonly record struct LayerHoldState(int DeviceIndex, int ButtonNumber, int LayerId, bool Inverted);
 
 	// Frame-cadence floor (ms) while a continuous integrator (mouse/scroll movement or a
 	// time-integrating axis modifier) is live; null when none, so the loop idles on events.
@@ -91,6 +112,7 @@ public sealed class Runtime<TInputDevice, TOutputDevice>
 		public required bool IsLastBinding { get; init; }
 		public required ButtonBinding? ButtonBinding { get; init; }
 		public required int SourceDeviceIndex { get; init; }
+		public required int RouteIndex { get; init; }
 	}
 
 	private sealed class OutputAxisRoute
@@ -227,7 +249,8 @@ public sealed class Runtime<TInputDevice, TOutputDevice>
 		ImmutableArray<TOutputDevice> outputDevices,
 		IInputSynthesizer? inputSynthesizer = null,
 		bool initializeInputSynthesizer = true,
-		TimeSpan? updateInterval = null)
+		TimeSpan? updateInterval = null,
+		LayerRoutingTable? layerTable = null)
 	{
 		Name = name;
 		_DebugLogger = debugLogger;
@@ -246,6 +269,17 @@ public sealed class Runtime<TInputDevice, TOutputDevice>
 
 			DeviceIndexesById = indexesById.ToFrozenDictionary();
 		}
+		_LayerTable = layerTable ?? LayerRoutingTable.Build([Layer.Main], [], [], [], [], [], [], [], []);
+		_ActiveSelection = _LayerTable.Selections[0];
+		_LayerCycles = _LayerTable.Cycles.Select(cycle => new LayerCycleState
+		{
+			DeviceIndex = DeviceIndexesById[cycle.Source.DeviceId],
+			ButtonNumber = cycle.Source.ButtonNumber,
+			Layers = cycle.Layers.Select(layer => _LayerTable.LayerIds[layer]).ToArray(),
+		}).ToArray();
+		_LayerHolds = _LayerTable.Holds.Select(hold => new LayerHoldState(
+			DeviceIndexesById[hold.Source.DeviceId], hold.Source.ButtonNumber,
+			_LayerTable.LayerIds[hold.Layer], hold.Inverted)).ToArray();
 		using var outputDeviceIndexes = outputDevices
 			.Select((device, index) => new { device.DeviceId, Index = index })
 			.ToPooledDictionary(t => t.DeviceId, t => t.Index);
@@ -286,8 +320,9 @@ public sealed class Runtime<TInputDevice, TOutputDevice>
 
 		// Source button → target, grouped per target for the OR-merge in ApplyButtons.
 		using var buttonSourcesByTarget = mergedButtonToTargetRoutes
-			.GroupBy(route => route.Target)
-			.ToPooledDictionary(g => g.Key, g => g.Select(route => route.Source).ToArray());
+			.Select((route, index) => (route, index))
+			.GroupBy(item => item.route.Target)
+			.ToPooledDictionary(g => g.Key, g => g.Select(item => (item.route.Source, item.index)).ToArray());
 
 		{
 			using var flattenedButtonBindings = new PooledList<OutputButtonWithBindings>();
@@ -308,6 +343,7 @@ public sealed class Runtime<TInputDevice, TOutputDevice>
 						Target = target,
 						ButtonBinding = null,
 						SourceDeviceIndex = -1,
+						RouteIndex = -1,
 						IsFirstBinding = true,
 						IsLastBinding = true,
 					});
@@ -316,13 +352,14 @@ public sealed class Runtime<TInputDevice, TOutputDevice>
 				var lastIndex = sources.Length - 1;
 				for (var i = 0; i < sources.Length; i++)
 				{
-					var source = sources[i];
+					var (source, routeIndex) = sources[i];
 					flattenedButtonBindings.Add(new()
 					{
 						OutputButtonStateIndex = outputButtonStateIndex,
 						Target = target,
 						ButtonBinding = source,
 						SourceDeviceIndex = DeviceIndexesById[source.DeviceId],
+						RouteIndex = routeIndex,
 						IsFirstBinding = i == 0,
 						IsLastBinding = i == lastIndex,
 					});
@@ -353,6 +390,8 @@ public sealed class Runtime<TInputDevice, TOutputDevice>
 				RuntimeModifier = route.Modifier?.CreateModifierRuntimeContext(this),
 			})
 		];
+		_AxisInactiveSince = new long[_AxisRoutes.Length];
+		Array.Fill(_AxisInactiveSince, -1L);
 		_OutputDevices = outputDevices;
 		_OutputDevicesById = outputDevices.ToFrozenDictionary(device => device.DeviceId);
 
@@ -415,6 +454,10 @@ public sealed class Runtime<TInputDevice, TOutputDevice>
 				RuntimeModifier = route.Modifier?.CreateModifierRuntimeContext(this),
 			})
 		];
+		_MouseInactiveSince = new long[_MouseAxisRoutes.Length];
+		_ScrollInactiveSince = new long[_ScrollAxisRoutes.Length];
+		Array.Fill(_MouseInactiveSince, -1L);
+		Array.Fill(_ScrollInactiveSince, -1L);
 		// Relative mouse/scroll movement and time-integrating axis modifiers keep changing
 		// between device events, so they need a steady tick to converge smoothly.
 		var needsContinuousTick = !_MouseAxisRoutes.IsEmpty
@@ -423,13 +466,24 @@ public sealed class Runtime<TInputDevice, TOutputDevice>
 		_ContinuousTickMs = needsContinuousTick
 			? Math.Max(1, (int)Math.Round(updateInterval?.TotalMilliseconds ?? DefaultUpdateIntervalMs))
 			: null;
+		_ContinuousByLayer = new bool[_LayerTable.Selections.Length];
+		for (var layer = 0; layer < _ContinuousByLayer.Length; layer++)
+		{
+			var selection = _LayerTable.Selections[layer];
+			_ContinuousByLayer[layer] = selection.Mouse.Any(active => active) || selection.Scroll.Any(active => active);
+			for (var axis = 0; axis < _AxisRoutes.Length; axis++)
+				_ContinuousByLayer[layer] |= selection.Axes[axis] && _AxisRoutes[axis].RuntimeModifier is IContinuousRuntimeModifier;
+		}
 
 		_CurrentStates = new JoystickState?[DevicesById.Count];
 		_LastReportedReadFailure = new();
-		_Macros = mergedMacroRoutes.IsEmpty
+		var hasLayerHooks = _LayerTable.LifecycleActions.Any(actions =>
+			!actions.OnActivated.IsDefaultOrEmpty || !actions.OnDeactivated.IsDefaultOrEmpty);
+		_Macros = mergedMacroRoutes.IsEmpty && !hasLayerHooks
 			? null
 			: new MacroEngine(
 				mergedMacroRoutes,
+				_LayerTable.LifecycleActions,
 				DeviceIndexesById,
 				this,
 				IncrementPressers,
@@ -548,7 +602,7 @@ public sealed class Runtime<TInputDevice, TOutputDevice>
 		// A continuous integrator floors the wait so ProcessFrame runs at least this often
 		// even with no device events; a real event still wins the WaitAny race and dispatches
 		// immediately, so this only adds frames during input gaps.
-		if (_ContinuousTickMs is { } tick && (ms == Timeout.Infinite || tick < ms))
+		if (_ContinuousTickMs is { } tick && _ContinuousByLayer[_ActiveLayerId] && (ms == Timeout.Infinite || tick < ms))
 		{
 			ms = tick;
 		}
@@ -577,9 +631,10 @@ public sealed class Runtime<TInputDevice, TOutputDevice>
 			}
 		}
 
+		SelectLayer(currentStates);
 		var shouldLogNow = debugLogger?.ShouldLogNow() is true;
 
-		_Macros?.Step(currentStates);
+		_Macros?.Step(currentStates, _ActiveSelection.Macros);
 		StepAxisZones(currentStates);
 		ApplyButtons(currentStates, shouldLogNow ? debugLogger : null);
 		ApplyAxes(currentStates, shouldLogNow ? debugLogger : null);
@@ -588,6 +643,100 @@ public sealed class Runtime<TInputDevice, TOutputDevice>
 		// Commit this frame's synthesized events (macro keys + mouse moves/buttons/scroll)
 		// in one batch. No-op when no synthesizer is configured or none were emitted.
 		_InputSynthesizer?.Flush();
+	}
+
+	private int _ActiveLayerId;
+
+	private void SelectLayer(JoystickState?[] states)
+	{
+		foreach (var cycle in _LayerCycles)
+		{
+			var pressed = states[cycle.DeviceIndex] is { } state && state.IsButtonPressed(cycle.ButtonNumber);
+			if (pressed && !cycle.WasPressed)
+			{
+				cycle.Index = (cycle.Index + 1) % cycle.Layers.Length;
+				_CycledLayerId = cycle.Layers[cycle.Index];
+			}
+			cycle.WasPressed = pressed;
+		}
+
+		var selected = _CycledLayerId;
+		foreach (var hold in _LayerHolds)
+		{
+			if (
+				states[hold.DeviceIndex] is { } state
+				&& state.IsButtonPressed(hold.ButtonNumber) != hold.Inverted
+			)
+				selected = hold.LayerId;
+		}
+		var isInitialActivation = !_HasActivatedInitialLayer;
+		if (isInitialActivation)
+		{
+			_HasActivatedInitialLayer = true;
+			foreach (var layerId in _LayerTable.Ancestries[selected])
+				_Macros?.ActivateLayer(layerId);
+		}
+		if (selected == _ActiveLayerId)
+			return;
+
+		if (!isInitialActivation)
+		{
+			var previousAncestry = _LayerTable.Ancestries[_ActiveLayerId];
+			var nextAncestry = _LayerTable.Ancestries[selected];
+			var sharedAncestryLength = 0;
+			while (
+				sharedAncestryLength < previousAncestry.Length
+				&& sharedAncestryLength < nextAncestry.Length
+				&& previousAncestry[sharedAncestryLength] == nextAncestry[sharedAncestryLength]
+			)
+				sharedAncestryLength++;
+			for (var index = previousAncestry.Length - 1; index >= sharedAncestryLength; index--)
+				_Macros?.DeactivateLayer(previousAncestry[index]);
+			for (var index = sharedAncestryLength; index < nextAncestry.Length; index++)
+				_Macros?.ActivateLayer(nextAncestry[index]);
+		}
+
+		var now = _Time.GetTimestamp();
+		var previous = _ActiveSelection;
+		var next = _LayerTable.Selections[selected];
+		_Macros?.CancelInactive(previous.Macros, next.Macros);
+		for (var i = 0; i < _AxisRoutes.Length; i++)
+		{
+			if (previous.Axes[i] && !next.Axes[i])
+				_AxisInactiveSince[i] = now;
+			else if (!previous.Axes[i] && next.Axes[i])
+				Resume(_AxisRoutes[i].RuntimeModifier, _AxisInactiveSince[i], now);
+			if (previous.Axes[i] && !next.Axes[i])
+				_AxisRoutes[i].OutputDevice.SetAxisValue(_AxisRoutes[i].OutputAxis, 0.0);
+		}
+		for (var i = 0; i < _MouseAxisRoutes.Length; i++)
+		{
+			if (previous.Mouse[i] && !next.Mouse[i]) _MouseInactiveSince[i] = now;
+			else if (!previous.Mouse[i] && next.Mouse[i]) Resume(_MouseAxisRoutes[i].RuntimeModifier, _MouseInactiveSince[i], now);
+		}
+		for (var i = 0; i < _ScrollAxisRoutes.Length; i++)
+		{
+			if (previous.Scroll[i] && !next.Scroll[i]) _ScrollInactiveSince[i] = now;
+			else if (!previous.Scroll[i] && next.Scroll[i]) Resume(_ScrollAxisRoutes[i].RuntimeModifier, _ScrollInactiveSince[i], now);
+		}
+		if (!previous.Mouse.Contains(true) && next.Mouse.Contains(true))
+		{
+			_MouseMoveLastTicks = now;
+			_MouseMoveHasLast = true;
+		}
+		if (!previous.Scroll.Contains(true) && next.Scroll.Contains(true))
+		{
+			_ScrollLastTicks = now;
+			_ScrollHasLast = true;
+		}
+		_ActiveSelection = next;
+		_ActiveLayerId = selected;
+	}
+
+	private static void Resume(IRuntimeAxisModifier? modifier, long since, long now)
+	{
+		if (modifier is ISuspendableRuntimeModifier suspendable && since >= 0)
+			suspendable.SkipInactiveTime(now - since);
 	}
 
 	[MethodImpl(MethodImplOptions.AggressiveOptimization)]
@@ -605,8 +754,10 @@ public sealed class Runtime<TInputDevice, TOutputDevice>
 
 		var dx = 0;
 		var dy = 0;
-		foreach (var route in _MouseAxisRoutes)
+		for (var i = 0; i < _MouseAxisRoutes.Length; i++)
 		{
+			if (!_ActiveSelection.Mouse[i]) continue;
+			var route = _MouseAxisRoutes[i];
 			if (states[route.SourceDeviceIndex] is not { } state)
 			{
 				continue;
@@ -656,8 +807,10 @@ public sealed class Runtime<TInputDevice, TOutputDevice>
 		var hiResVertical = 0;
 		var hiResHorizontal = 0;
 
-		foreach (var route in _ScrollAxisRoutes)
+		for (var i = 0; i < _ScrollAxisRoutes.Length; i++)
 		{
+			if (!_ActiveSelection.Scroll[i]) continue;
+			var route = _ScrollAxisRoutes[i];
 			if (states[route.SourceDeviceIndex] is not { } state)
 			{
 				continue;
@@ -725,10 +878,11 @@ public sealed class Runtime<TInputDevice, TOutputDevice>
 		var now = _Time.GetTimestamp();
 		long? earliestDeadline = null;
 
-		foreach (var route in _AxisToButtonRoutes)
+		for (var i = 0; i < _AxisToButtonRoutes.Length; i++)
 		{
+			var route = _AxisToButtonRoutes[i];
 			var inRange = false;
-			if (states[route.SourceDeviceIndex] is { } state)
+			if (_ActiveSelection.Zones[i] && states[route.SourceDeviceIndex] is { } state)
 			{
 				var value = route.SourceDevice.ReadNormalizedAxisValue(state, route.Source);
 				var inBand = value >= route.Min &&
@@ -738,8 +892,9 @@ public sealed class Runtime<TInputDevice, TOutputDevice>
 			}
 
 			var wasAsserting = route.Zone.IsAsserting;
-			var asserting = AdvanceZoneActivation(
+			var asserting = _ActiveSelection.Zones[i] && AdvanceZoneActivation(
 				inRange, route.Mode, route.PulseDurationTicks, now, ref route.Zone, ref earliestDeadline);
+			if (!_ActiveSelection.Zones[i]) route.Zone = default;
 
 			if (asserting == wasAsserting)
 			{
@@ -779,6 +934,7 @@ public sealed class Runtime<TInputDevice, TOutputDevice>
 			{
 				var route = routes[i];
 				if (route is { SourceDeviceIndex: >= 0, ButtonBinding: { } buttonBinding } &&
+				    _ActiveSelection.Buttons[route.RouteIndex] &&
 				    states[route.SourceDeviceIndex] is { } state &&
 				    state.IsButtonPressed(buttonBinding.ButtonNumber))
 				{
@@ -856,8 +1012,10 @@ public sealed class Runtime<TInputDevice, TOutputDevice>
 	[MethodImpl(MethodImplOptions.AggressiveOptimization)]
 	private void ApplyAxes(JoystickState?[] states, DebugLogger? debugLines)
 	{
-		foreach (var route in _AxisRoutes)
+		for (var i = 0; i < _AxisRoutes.Length; i++)
 		{
+			if (!_ActiveSelection.Axes[i]) continue;
+			var route = _AxisRoutes[i];
 			if (states[route.SourceDeviceIndex] is not { } state)
 			{
 				continue;

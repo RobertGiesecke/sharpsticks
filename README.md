@@ -7,7 +7,7 @@ See [`examples/`](examples/) for working scripts.
 ## Prerequisites
 
 ### Windows
-Any version of vJoy, and the .NET 11 SDK (the project targets both .NET 10 and .NET 11):
+Any version of vJoy, and the .NET 11 SDK (the project targets .NET 11):
 
 ```
 winget install -e --id ShaulEizikovich.vJoyDeviceDriver
@@ -24,7 +24,7 @@ or download it from <https://code.visualstudio.com/>.
 
 ### Linux
 
-An editor like VS Code or Zed and the .NET 11 SDK. The project targets both .NET 10 and .NET 11.
+An editor like VS Code or Zed and the .NET 11 SDK. The project targets .NET 11.
 
 #### Debian/Ubuntu
 ```
@@ -50,4 +50,40 @@ when you have problems in vscode with some types not known, then use this packag
 Run it with `dotnet run your-game.cs`.
 
 Create a small standalone exe (no dependency on dotnet) with `dotnet publish your-game.cs`.
+
+### Route layers (source builds)
+
+Unlayered routes belong to `Layer.Main`. Declare additional layers in `Layers`, then assign routes using `.In(layer)` or `.In("name")`. Layer references accept either a layer instance or its name, including mixed cycle lists. Layers inherit unmatched routes from their base (the main layer by default); a layer can also name another base with `new Layer("alternate", precision)` or `new Layer("alternate", "precision")`.
+
+```csharp
+var precision = new Layer("precision") { HideSameTarget = true };
+var alternate = new Layer("alternate", precision);
+
+BuildAndRunAsConsole(new()
+{
+    Name = "Layered profile",
+    Layers = [precision, alternate],
+    Routes =
+    [
+        RightStick.Buttons.Trigger.RouteTo(VJoyDevice1.Buttons.FireWeapon1),
+        RightStick.Buttons.Trigger.RouteTo(VJoyDevice1.Buttons.FireWeapon2).In(precision),
+        RightStick.Buttons.SecondStageTrigger.RouteTo(VJoyDevice1.Buttons.FireWeapon2).In("alternate"),
+        RightStick.Buttons.CounterMeasureHatEast.CycleLayers([Layer.Main, "precision", alternate]),
+        LeftVpcStickWarBRD.Buttons.Btn1.UseLayer(precision),
+    ],
+});
+```
+
+`CycleLayers` advances once per press; `UseLayer` takes precedence while held (use `inverted: true` to activate while released). The last active hold wins if multiple holds are asserted. `HideSameSource` defaults to true; set it to false to retain inherited routes driven by the same input. `HideSameTarget` defaults to false; enable it to shadow inherited routes writing to the same output. A newer axis route always replaces an inherited axis route writing to the same output axis. Inactive stateful routes keep their state but do not integrate time while overridden; inherited routes that remain active continue normally. All route contexts and layer selections are prepared when the runtime is built, not when switching layers.
+
+Layers can also run macro actions when their effective ancestry is entered or exited:
+
+```csharp
+precision.OnActivated = [Macros.Press(VJoyDevice1.Buttons.FireWeapon1)];
+precision.OnDeactivated = [Macros.Release(VJoyDevice1.Buttons.FireWeapon1)];
+```
+
+`OnActivated` and `OnDeactivated` accept the same actions as button macros, including waits; an action sequence already in progress continues after its layer is deactivated. Shared base-layer hooks run once while moving between descendant layers. The default layer can be configured through `Layer.Main`.
+
+The `0.1.0-debug15` packages above predate layers; build the current source to use this API until a new package version is published.
 

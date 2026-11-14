@@ -497,12 +497,14 @@ internal sealed record AbsoluteRelativeAxisModifier :
 		public SharedStateClass Merge(MergeObjectContext context) => this;
 	}
 
-	private abstract record RuntimeModifier<TState> : StatefulRuntimeInputModifier<double, TState>
+	private abstract record RuntimeModifier<TState> : StatefulRuntimeInputModifier<double, TState>,
+		ISuspendableRuntimeModifier
 		where TState : struct
 	{
 		protected SharedStateClass SharedState { get; }
 		protected ITimeSource TimeSource { get; }
 		private readonly long _StartTimestamp;
+		private long _SkippedTicks;
 
 		protected RuntimeModifier(SharedStateClass sharedState, ITimeSource timeSource)
 		{
@@ -512,6 +514,10 @@ internal sealed record AbsoluteRelativeAxisModifier :
 			// doesn't integrate a huge gap.
 			_StartTimestamp = timeSource.GetTimestamp();
 		}
+
+		public void SkipInactiveTime(long elapsedTicks) => _SkippedTicks += elapsedTicks;
+
+		protected long GetTimestamp() => TimeSource.GetTimestamp() - _SkippedTicks;
 
 		// Seconds since the previous Update frame (or construction, the first
 		// time). The caller threads the per-instance last timestamp through its
@@ -614,7 +620,7 @@ internal sealed record AbsoluteRelativeAxisModifier :
 			// direction matching the error sign produces a non-zero desired
 			// pulse, the other decays at the fall rate. SharedState sits
 			// outside the state struct, so it is only advanced on real frames.
-			var now = TimeSource.GetTimestamp();
+			var now = GetTimestamp();
 			var elapsedSeconds = ElapsedSeconds(state.HasTimestamp, state.LastTimestamp, now);
 			var rawTarget = SharedState.TargetForInput(input);
 			var target = rawTarget;
@@ -778,7 +784,7 @@ internal sealed record AbsoluteRelativeAxisModifier :
 
 		protected override double Apply(double input, JoystickState?[] states, ref PulseState state, ApplyMode mode)
 		{
-			var now = TimeSource.GetTimestamp();
+			var now = GetTimestamp();
 			var elapsedSeconds = ElapsedSeconds(state.HasTimestamp, state.LastTimestamp, now);
 			var rawTarget = SharedState.TargetForInput(input);
 			var target = rawTarget;

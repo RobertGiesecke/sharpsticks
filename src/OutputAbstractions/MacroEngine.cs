@@ -13,6 +13,10 @@ namespace SharpSticks.OutputAbstractions;
 internal sealed class MacroEngine : IDisposable
 {
 	private readonly ImmutableArray<MacroRouteState> _Routes;
+	private readonly ImmutableArray<MacroRouteState> _LayerHooks;
+	private readonly int[] _ScheduledLayerHooks;
+	private readonly bool[] _LayerHookScheduled;
+	private int _ScheduledLayerHookCount;
 	private readonly ITimeSource _Time;
 	public IRuntimeContext RuntimeContext { get; }
 	private readonly HandleOutputButtonBinding _IncPress;
@@ -25,6 +29,7 @@ internal sealed class MacroEngine : IDisposable
 	
 	public MacroEngine(
 		ImmutableArray<ButtonMacroRoute> routes,
+		ImmutableArray<LayerLifecycleActions> layerHooks,
 		FrozenDictionary<int, int> deviceIndexesById,
 		IRuntimeContext runtimeContext,
 		HandleOutputButtonBinding incrementPressers,
@@ -46,13 +51,19 @@ internal sealed class MacroEngine : IDisposable
 				deviceIndexesById[r.Binding.DeviceId],
 				_Time.Frequency)),
 		];
+		_LayerHooks =
+		[
+			..layerHooks.Select(actions => new MacroRouteState(this, actions, _Time.Frequency)),
+		];
+		_ScheduledLayerHooks = new int[layerHooks.Length * 2];
+		_LayerHookScheduled = new bool[layerHooks.Length];
 
 		// Each route runs at most one session at a time (its single Running field;
 		// the reentry policies queue/drop/cancel rather than parallelize), so the
 		// pool can drain to at most one borrow per route. Pre-seeding exactly that
 		// many makes RentSession exhaustion-proof — it never allocates in the hot
 		// path — without over-allocating.
-		var poolSize = _Routes.Length;
+		var poolSize = _Routes.Length + _LayerHooks.Length;
 		_SessionPool = new(poolSize);
 		for (var i = 0; i < poolSize; i++)
 		{
@@ -79,20 +90,63 @@ internal sealed class MacroEngine : IDisposable
 	public long? NextDeadlineTicks { get; private set; }
 
 	[MethodImpl(MethodImplOptions.AggressiveOptimization)]
-	public void Step(JoystickState?[] states)
+	public void Step(JoystickState?[] states, ImmutableArray<bool> activeRoutes)
 	{
 		var now = _Time.GetTimestamp();
 		long? earliest = null;
-		foreach (var route in _Routes)
+		for (var index = 0; index < _Routes.Length; index++)
 		{
+			if (!activeRoutes[index]) continue;
+			var route = _Routes[index];
 			route.Step(states, now);
 			if (route.NextDeadlineTicks is { } d && (earliest is null || d < earliest))
 			{
 				earliest = d;
 			}
 		}
+		for (var index = 0; index < _ScheduledLayerHookCount; index++)
+		{
+			var layerId = _ScheduledLayerHooks[index];
+			var hook = _LayerHooks[layerId];
+			hook.Step(null, now);
+			if (hook.NextDeadlineTicks is { } deadline && (earliest is null || deadline < earliest))
+				earliest = deadline;
+		}
+		_ScheduledLayerHookCount = 0;
+		for (var index = 0; index < _LayerHooks.Length; index++)
+		{
+			if (_LayerHookScheduled[index])
+			{
+				_LayerHookScheduled[index] = false;
+				continue;
+			}
+			var hook = _LayerHooks[index];
+			hook.Step(null, now);
+			if (hook.NextDeadlineTicks is { } deadline && (earliest is null || deadline < earliest))
+				earliest = deadline;
+		}
 
 		NextDeadlineTicks = earliest;
+	}
+
+	public void ActivateLayer(int layerId) => TriggerLayerHook(layerId, TriggerKind.OnPress);
+
+	public void DeactivateLayer(int layerId) => TriggerLayerHook(layerId, TriggerKind.OnRelease);
+
+	private void TriggerLayerHook(int layerId, TriggerKind kind)
+	{
+		_LayerHooks[layerId].Trigger(kind);
+		if (_LayerHookScheduled[layerId]) return;
+		_LayerHookScheduled[layerId] = true;
+		_ScheduledLayerHooks[_ScheduledLayerHookCount++] = layerId;
+	}
+
+	public void CancelInactive(ImmutableArray<bool> previous, ImmutableArray<bool> next)
+	{
+		for (var index = 0; index < _Routes.Length; index++)
+			if (previous[index] && !next[index])
+				_Routes[index].Cancel();
+		NextDeadlineTicks = null;
 	}
 
 	/// <summary>
@@ -162,6 +216,10 @@ internal sealed class MacroEngine : IDisposable
 		{
 			route.Dispose();
 		}
+		foreach (var hook in _LayerHooks)
+		{
+			hook.Dispose();
+		}
 
 		while (_SessionPool.Count > 0)
 		{
@@ -196,29 +254,45 @@ internal sealed class MacroRouteState : IDisposable
 		ButtonMacroRoute route,
 		int sourceDeviceIndex,
 		long frequency)
+		: this(engine, route, route.OnPress, route.OnRelease, sourceDeviceIndex, frequency)
+	{
+	}
+
+	public MacroRouteState(MacroEngine engine, LayerLifecycleActions actions, long frequency)
+		: this(engine, null, actions.OnActivated, actions.OnDeactivated, -1, frequency)
+	{
+	}
+
+	private MacroRouteState(
+		MacroEngine engine,
+		ButtonMacroRoute? route,
+		ImmutableArray<IMacroAction> onPress,
+		ImmutableArray<IMacroAction> onRelease,
+		int sourceDeviceIndex,
+		long frequency)
 	{
 		_Engine = engine;
 		Route = route;
 		SourceDeviceIndex = sourceDeviceIndex;
 		_Frequency = frequency;
 
-		_OnPress = CreateRuntimeActions(route.OnPress);
-		_OnRelease = CreateRuntimeActions(route.OnRelease);
+		_OnPress = CreateRuntimeActions(onPress);
+		_OnRelease = CreateRuntimeActions(onRelease);
 
 		// A route can press/release at most the distinct output buttons its
 		// actions can ever touch. Pre-size both sets to that bound so their
 		// backing is allocated here at build time, never lazily on the first
 		// macro fire inside the per-frame hot path.
-		var maxButtons = Math.Max(1, CountDistinctOutputs(route));
+		var maxButtons = Math.Max(1, CountDistinctOutputs(onPress, onRelease));
 		PressedButtons = new(maxButtons);
 		ReleasedButtons = new(maxButtons);
 	}
 
-	private static int CountDistinctOutputs(ButtonMacroRoute route)
+	private static int CountDistinctOutputs(ImmutableArray<IMacroAction> onPress, ImmutableArray<IMacroAction> onRelease)
 	{
 		using var outputs = new PooledSet<OutputButtonBinding>();
-		FillOutputs(route.OnPress, outputs);
-		FillOutputs(route.OnRelease, outputs);
+		FillOutputs(onPress, outputs);
+		FillOutputs(onRelease, outputs);
 		return outputs.Count;
 
 		static void FillOutputs(ImmutableArray<IMacroAction> actions, ICollection<OutputButtonBinding> sink)
@@ -250,7 +324,7 @@ internal sealed class MacroRouteState : IDisposable
 		return [..list.Span];
 	}
 
-	public ButtonMacroRoute Route { get; }
+	public ButtonMacroRoute? Route { get; }
 	public int SourceDeviceIndex { get; }
 	public bool WasPressedLastFrame;
 	public PooledQueue<TriggerKind> Pending { get; } = new(4);
@@ -265,11 +339,11 @@ internal sealed class MacroRouteState : IDisposable
 	public long? NextDeadlineTicks { get; private set; }
 
 	[MethodImpl(MethodImplOptions.AggressiveOptimization)]
-	public void Step(JoystickState?[] states, long now)
+	public void Step(JoystickState?[]? states, long now)
 	{
-		if (states[SourceDeviceIndex] is { } state)
+		if (Route is { } route && states is not null && states[SourceDeviceIndex] is { } state)
 		{
-			var isPressed = state.IsButtonPressed(Route.Binding.ButtonNumber);
+			var isPressed = state.IsButtonPressed(route.Binding.ButtonNumber);
 			if (isPressed && !WasPressedLastFrame)
 			{
 				HandleTrigger(TriggerKind.OnPress);
@@ -307,9 +381,11 @@ internal sealed class MacroRouteState : IDisposable
 		NextDeadlineTicks = Running?.NextStepDeadline;
 	}
 
+	public void Trigger(TriggerKind kind) => HandleTrigger(kind);
+
 	private void HandleTrigger(TriggerKind kind)
 	{
-		switch (Route.Reentry)
+		switch (Route?.Reentry ?? ButtonMacroRoute.DefaultReentry)
 		{
 			case MacroReentry.QueueUntilDone:
 				Pending.Enqueue(kind);
@@ -363,6 +439,19 @@ internal sealed class MacroRouteState : IDisposable
 		// paths (CancelAndRestart, engine dispose) DO release — see those call sites.
 		_Engine.ReturnSession(Running);
 		Running = null;
+	}
+
+	public void Cancel()
+	{
+		if (Running is not null)
+		{
+			_Engine.ReturnSession(Running);
+			Running = null;
+		}
+		Pending.Clear();
+		_Engine.ReleaseAllForRoute(this);
+		WasPressedLastFrame = false;
+		NextDeadlineTicks = null;
 	}
 
 	public void Dispose()

@@ -1,0 +1,70 @@
+namespace SharpSticks.InputAbstractions;
+
+/// <summary>A named route layer. Unlayered routes belong to <see cref="Main"/>.</summary>
+public sealed class Layer
+{
+	public static Layer Main { get; } = new("main");
+
+	public string Name { get; }
+	public LayerReference? BaseLayer { get; }
+	/// <summary>Macro actions run when this layer enters the effective layer ancestry.</summary>
+	public ImmutableArray<IMacroAction> OnActivated { get; init; } = [];
+	/// <summary>Macro actions run when this layer leaves the effective layer ancestry.</summary>
+	public ImmutableArray<IMacroAction> OnDeactivated { get; init; } = [];
+
+	/// <summary>Hide inherited routes driven by the same input button or axis.</summary>
+	public bool HideSameSource { get; init; } = true;
+
+	/// <summary>Hide inherited routes writing to the same output button, axis or mouse event.</summary>
+	public bool HideSameTarget { get; init; }
+
+	public Layer(string name)
+	{
+		Name = name;
+	}
+
+	public Layer(string name, LayerReference baseLayer)
+	{
+		Name = name;
+		BaseLayer = baseLayer;
+	}
+
+	public LayeredRoute Route(IConfigurableRoute route) => route.In(this);
+}
+
+public union LayerReference(Layer, string)
+{
+	public string LayerName => this switch
+	{
+		Layer { Name: var n } => n,
+		string n => n,
+	};
+
+	private sealed class LayerNameEqualityComparer : IEqualityComparer<LayerReference>
+	{
+		public bool Equals(LayerReference x, LayerReference y) => StringComparer.OrdinalIgnoreCase.Equals(x.LayerName, y.LayerName);
+
+		public int GetHashCode(LayerReference obj) => StringComparer.OrdinalIgnoreCase.GetHashCode(obj.LayerName);
+	}
+
+	public static IEqualityComparer<LayerReference> LayerNameComparer { get; } = new LayerNameEqualityComparer();
+}
+
+/// <summary>Associates a route (including a combined route) with a layer.</summary>
+public sealed record LayeredRoute(IConfigurableRoute Route, LayerReference Layer) : IConfigurableRoute;
+
+public sealed record LayerCycleRoute(ButtonBinding Source, ImmutableArray<LayerReference> Layers) : IConfigurableRoute;
+
+public sealed record LayerHoldRoute(ButtonBinding Source, LayerReference Layer, bool Inverted = false) : IConfigurableRoute;
+
+public static class LayerRoutingExtensions
+{
+	public static LayeredRoute In(this IConfigurableRoute route, LayerReference layer) =>
+		new(route, layer);
+
+	public static LayerCycleRoute CycleLayers(this ButtonBinding source, params ReadOnlySpan<LayerReference> layers) =>
+		new(source, [..layers]);
+
+	public static LayerHoldRoute UseLayer(this ButtonBinding source, LayerReference layer, bool inverted = false) =>
+		new(source, layer, inverted);
+}
