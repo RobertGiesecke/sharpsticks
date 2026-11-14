@@ -49,7 +49,6 @@ public sealed class Runtime<TInputDevice, TOutputDevice>
 		public required int DeviceIndex { get; init; }
 		public required int ButtonNumber { get; init; }
 		public required int[] Layers { get; init; }
-		public int Index = -1;
 		public bool WasPressed;
 	}
 
@@ -66,6 +65,26 @@ public sealed class Runtime<TInputDevice, TOutputDevice>
 	public ImmutableArray<TInputDevice> Devices => _Devices;
 	public ITimeSource TimeSource => _Time;
 	public IInputSynthesizer? InputSynthesizer => _InputSynthesizer;
+
+	int IRuntimeContext.ResolveLayer(LayerReference layer) =>
+		_LayerTable.LayerIds.TryGetValue(layer, out var layerId)
+			? layerId
+			: throw new InvalidOperationException($"Unknown layer '{layer.LayerName}'.");
+
+	void IRuntimeContext.ActivateLayer(int layerId)
+	{
+		ValidateLayerId(layerId);
+		_CycledLayerId = layerId;
+	}
+
+	void IRuntimeContext.DeactivateLayer(int layerId)
+	{
+		ValidateLayerId(layerId);
+		if (_CycledLayerId == layerId)
+			_CycledLayerId = 0;
+	}
+
+	void IRuntimeContext.CycleLayers(ReadOnlySpan<int> layerIds) => CycleLayerSelection(layerIds);
 
 	public OutputButtonStateIndex? TryGetOutputStateIndex(OutputButtonBinding binding) =>
 		_OutputStateIndexByTarget.TryGetValue(binding, out var index) ? index : null;
@@ -635,6 +654,7 @@ public sealed class Runtime<TInputDevice, TOutputDevice>
 		var shouldLogNow = debugLogger?.ShouldLogNow() is true;
 
 		_Macros?.Step(currentStates, _ActiveSelection.Macros);
+		SelectLayer(currentStates);
 		StepAxisZones(currentStates);
 		ApplyButtons(currentStates, shouldLogNow ? debugLogger : null);
 		ApplyAxes(currentStates, shouldLogNow ? debugLogger : null);
@@ -647,16 +667,37 @@ public sealed class Runtime<TInputDevice, TOutputDevice>
 
 	private int _ActiveLayerId;
 
+	private void ValidateLayerId(int layerId)
+	{
+		if ((uint)layerId >= (uint)_LayerTable.Selections.Length)
+			throw new ArgumentOutOfRangeException(nameof(layerId));
+	}
+
+	private void CycleLayerSelection(ReadOnlySpan<int> layerIds)
+	{
+		if (layerIds.IsEmpty)
+			throw new InvalidOperationException("A layer cycle must have at least one layer.");
+
+		var currentIndex = -1;
+		for (var index = 0; index < layerIds.Length; index++)
+		{
+			ValidateLayerId(layerIds[index]);
+			if (layerIds[index] == _CycledLayerId)
+			{
+				currentIndex = index;
+				break;
+			}
+		}
+		_CycledLayerId = layerIds[(currentIndex + 1) % layerIds.Length];
+	}
+
 	private void SelectLayer(JoystickState?[] states)
 	{
 		foreach (var cycle in _LayerCycles)
 		{
 			var pressed = states[cycle.DeviceIndex] is { } state && state.IsButtonPressed(cycle.ButtonNumber);
 			if (pressed && !cycle.WasPressed)
-			{
-				cycle.Index = (cycle.Index + 1) % cycle.Layers.Length;
-				_CycledLayerId = cycle.Layers[cycle.Index];
-			}
+				CycleLayerSelection(cycle.Layers);
 			cycle.WasPressed = pressed;
 		}
 

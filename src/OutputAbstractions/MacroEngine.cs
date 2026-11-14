@@ -147,6 +147,14 @@ internal sealed class MacroEngine : IDisposable
 			if (previous[index] && !next[index])
 				_Routes[index].Cancel();
 		NextDeadlineTicks = null;
+		foreach (var route in _Routes)
+			if (route.NextDeadlineTicks is { } routeDeadline
+				&& (NextDeadlineTicks is not { } earliestRouteDeadline || routeDeadline < earliestRouteDeadline))
+				NextDeadlineTicks = routeDeadline;
+		foreach (var hook in _LayerHooks)
+			if (hook.NextDeadlineTicks is { } hookDeadline
+				&& (NextDeadlineTicks is not { } earliestHookDeadline || hookDeadline < earliestHookDeadline))
+				NextDeadlineTicks = hookDeadline;
 	}
 
 	/// <summary>

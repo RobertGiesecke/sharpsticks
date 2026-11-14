@@ -46,6 +46,18 @@ public static class FakesRuntime
 
 		IInputSynthesizer? IRuntimeContext.InputSynthesizer => _Implementation.InputSynthesizer;
 
+		int IRuntimeContext.ResolveLayer(LayerReference layer) =>
+			((IRuntimeContext)_Implementation).ResolveLayer(layer);
+
+		void IRuntimeContext.ActivateLayer(int layerId) =>
+			((IRuntimeContext)_Implementation).ActivateLayer(layerId);
+
+		void IRuntimeContext.DeactivateLayer(int layerId) =>
+			((IRuntimeContext)_Implementation).DeactivateLayer(layerId);
+
+		void IRuntimeContext.CycleLayers(ReadOnlySpan<int> layerIds) =>
+			((IRuntimeContext)_Implementation).CycleLayers(layerIds);
+
 
 		FrozenDictionary<int, FakeJoystickDevice> IRuntimeContext<FakeJoystickDevice>.DevicesById =>
 			_Implementation.DevicesById;

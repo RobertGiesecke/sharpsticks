@@ -20,6 +20,9 @@ public static class Macros
 		button.PressFor(TimeSpan.FromMilliseconds(15));
 
 	public static IMacroAction WaitFor(TimeSpan duration) => new WaitAction(duration);
+	public static IMacroAction ActivateLayer(LayerReference layer) => new ActivateLayerAction(layer);
+	public static IMacroAction DeactivateLayer(LayerReference layer) => new DeactivateLayerAction(layer);
+	public static IMacroAction CycleLayers(params ReadOnlySpan<LayerReference> layers) => new CycleLayersAction([..layers]);
 
 	/// <summary>Synthesize a key press. <paramref name="key"/> accepts <see cref="NamedKey"/> implicitly.</summary>
 	public static IMacroAction PressKey(Key key) => new KeyAction(key, Down: true);
@@ -153,6 +156,78 @@ public static class Macros
 		}
 
 		public WaitAction Merge(MergeObjectContext context) => this;
+	}
+
+	private sealed record ActivateLayerAction(LayerReference Layer) : IMacroAction, IMergeableObject<ActivateLayerAction>
+	{
+		public void FillOutputs(ICollection<OutputButtonBinding> outputs)
+		{
+		}
+
+		IRuntimeMacroAction IMacroAction.CreateRuntimeAction(IRuntimeContext runtimeContext) =>
+			new RuntimeAction(runtimeContext, runtimeContext.ResolveLayer(Layer));
+
+		public ActivateLayerAction Merge(MergeObjectContext context) => this;
+
+		private sealed class RuntimeAction(IRuntimeContext runtimeContext, int layerId) : IRuntimeMacroAction
+		{
+			public MacroStatus Step(MacroContext ctx)
+			{
+				runtimeContext.ActivateLayer(layerId);
+				return MacroStatus.Done;
+			}
+		}
+	}
+
+	private sealed record DeactivateLayerAction(LayerReference Layer) : IMacroAction, IMergeableObject<DeactivateLayerAction>
+	{
+		public void FillOutputs(ICollection<OutputButtonBinding> outputs)
+		{
+		}
+
+		IRuntimeMacroAction IMacroAction.CreateRuntimeAction(IRuntimeContext runtimeContext) =>
+			new RuntimeAction(runtimeContext, runtimeContext.ResolveLayer(Layer));
+
+		public DeactivateLayerAction Merge(MergeObjectContext context) => this;
+
+		private sealed class RuntimeAction(IRuntimeContext runtimeContext, int layerId) : IRuntimeMacroAction
+		{
+			public MacroStatus Step(MacroContext ctx)
+			{
+				runtimeContext.DeactivateLayer(layerId);
+				return MacroStatus.Done;
+			}
+		}
+	}
+
+	private sealed record CycleLayersAction(ImmutableArray<LayerReference> Layers)
+		: IMacroAction, IMergeableObject<CycleLayersAction>
+	{
+		public void FillOutputs(ICollection<OutputButtonBinding> outputs)
+		{
+		}
+
+		IRuntimeMacroAction IMacroAction.CreateRuntimeAction(IRuntimeContext runtimeContext)
+		{
+			if (Layers.IsDefaultOrEmpty)
+				throw new InvalidOperationException("A layer cycle must have at least one layer.");
+
+			var layerIds = new int[Layers.Length];
+			for (var index = 0; index < Layers.Length; index++)
+				layerIds[index] = runtimeContext.ResolveLayer(Layers[index]);
+			return new RuntimeAction(runtimeContext, layerIds);
+		}
+
+		public CycleLayersAction Merge(MergeObjectContext context) => this;
+
+		private sealed class RuntimeAction(IRuntimeContext runtimeContext, int[] layerIds) : IRuntimeMacroAction
+		{
+			public MacroStatus Step(MacroContext ctx)
+			{
+				runtimeContext.CycleLayers(layerIds);
+				return MacroStatus.Done;
+			}
+		}
 	}
 
 	// Keyboard/mouse actions drive the OS synthesizer directly — they never touch

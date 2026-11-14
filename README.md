@@ -85,5 +85,26 @@ precision.OnDeactivated = [Macros.Release(VJoyDevice1.Buttons.FireWeapon1)];
 
 `OnActivated` and `OnDeactivated` accept the same actions as button macros, including waits; an action sequence already in progress continues after its layer is deactivated. Shared base-layer hooks run once while moving between descendant layers. The default layer can be configured through `Layer.Main`.
 
+Button macros can also change the persistent layer selection:
+
+```csharp
+Routes =
+[
+    new ButtonMacroRoute
+    {
+        Binding = LeftVpcStickWarBRD.Buttons.Btn2,
+        OnPress = [Macros.ActivateLayer("precision")],
+        OnRelease = [Macros.DeactivateLayer(precision)],
+    },
+    new ButtonMacroRoute
+    {
+        Binding = LeftVpcStickWarBRD.Buttons.Btn3,
+        OnPress = [Macros.CycleLayers([Layer.Main, precision, "alternate"])],
+    },
+],
+```
+
+`ActivateLayer` selects that layer persistently; `DeactivateLayer` returns to `Layer.Main` only when its layer is currently selected. `CycleLayers` advances from the current persistent selection, wrapping to its first entry when needed. These actions can be combined with waits and layer lifecycle hooks; temporary `UseLayer` holds continue to take precedence and restore the persistent selection when released.
+
 The `0.1.0-debug15` packages above predate layers; build the current source to use this API until a new package version is published.
 

@@ -20,6 +20,18 @@ public interface IRuntimeContext
 	/// with no synthesizer is a configuration error.
 	/// </summary>
 	public IInputSynthesizer? InputSynthesizer { get; }
+
+	/// <summary>Resolve a layer reference once while a macro is prepared.</summary>
+	public int ResolveLayer(LayerReference layer);
+
+	/// <summary>Set the persistent selected layer.</summary>
+	public void ActivateLayer(int layerId);
+
+	/// <summary>Return to the main layer if the specified layer is persistently selected.</summary>
+	public void DeactivateLayer(int layerId);
+
+	/// <summary>Advance the persistent selection through prepared layer IDs.</summary>
+	public void CycleLayers(ReadOnlySpan<int> layerIds);
 }
 
 public interface IRuntimeContext<TInputDevice> : IRuntimeContext

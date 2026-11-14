@@ -91,6 +91,137 @@ public sealed class LayerTests : IDisposable
 	}
 
 	[Fact]
+	public void MacroActions_CanActivateAndDeactivateLayer()
+	{
+		var mode = new Layer("mode");
+		using var runtime = Build([mode],
+			_Stick.BindButton(1).RouteTo(_Output.BindButton(1)),
+			_Stick.BindButton(1).RouteTo(_Output.BindButton(2)).In(mode),
+			new ButtonMacroRoute
+			{
+				Binding = _Stick.BindButton(5),
+				OnPress = [Macros.ActivateLayer(mode)],
+				OnRelease = [Macros.DeactivateLayer("MODE")],
+			});
+
+		_Stick.PressButton(1);
+		runtime.ProcessWithDefaultFrameTime();
+		Assert.True(_Output.GetButtonState(1));
+		Assert.False(_Output.GetButtonState(2));
+
+		_Stick.PressButton(5);
+		runtime.ProcessWithDefaultFrameTime();
+		Assert.False(_Output.GetButtonState(1));
+		Assert.True(_Output.GetButtonState(2));
+
+		_Stick.ReleaseButton(5);
+		runtime.ProcessWithDefaultFrameTime();
+		Assert.True(_Output.GetButtonState(1));
+		Assert.False(_Output.GetButtonState(2));
+	}
+
+	[Fact]
+	public void MacroCycleLayers_AdvancesFromPersistentSelectionAndWraps()
+	{
+		var first = new Layer("first");
+		var second = new Layer("second");
+		using var runtime = Build([first, second],
+			_Stick.BindButton(1).RouteTo(_Output.BindButton(1)),
+			_Stick.BindButton(1).RouteTo(_Output.BindButton(2)).In(first),
+			_Stick.BindButton(1).RouteTo(_Output.BindButton(3)).In(second),
+			new ButtonMacroRoute
+			{
+				Binding = _Stick.BindButton(5),
+				OnPress = [Macros.CycleLayers(["FIRST", second])],
+			});
+
+		_Stick.PressButton(1);
+		runtime.ProcessWithDefaultFrameTime();
+		Assert.True(_Output.GetButtonState(1));
+
+		_Stick.PressButton(5);
+		runtime.ProcessWithDefaultFrameTime();
+		Assert.True(_Output.GetButtonState(2));
+		_Stick.ReleaseButton(5);
+		runtime.ProcessWithDefaultFrameTime();
+
+		_Stick.PressButton(5);
+		runtime.ProcessWithDefaultFrameTime();
+		Assert.True(_Output.GetButtonState(3));
+		_Stick.ReleaseButton(5);
+		runtime.ProcessWithDefaultFrameTime();
+
+		_Stick.PressButton(5);
+		runtime.ProcessWithDefaultFrameTime();
+		Assert.True(_Output.GetButtonState(2));
+	}
+
+	[Fact]
+	public void ButtonAndMacroCycles_SharePersistentSelection()
+	{
+		var first = new Layer("first");
+		var second = new Layer("second");
+		using var runtime = Build([first, second],
+			_Stick.BindButton(1).RouteTo(_Output.BindButton(1)),
+			_Stick.BindButton(1).RouteTo(_Output.BindButton(2)).In(first),
+			_Stick.BindButton(1).RouteTo(_Output.BindButton(3)).In(second),
+			_Stick.BindButton(5).CycleLayers([first, second]),
+			new ButtonMacroRoute
+			{
+				Binding = _Stick.BindButton(6),
+				OnPress = [Macros.ActivateLayer(second)],
+			});
+
+		_Stick.PressButton(1);
+		runtime.ProcessWithDefaultFrameTime();
+		_Stick.PressButton(5);
+		runtime.ProcessWithDefaultFrameTime();
+		Assert.True(_Output.GetButtonState(2));
+		_Stick.ReleaseButton(5);
+		runtime.ProcessWithDefaultFrameTime();
+
+		_Stick.PressButton(6);
+		runtime.ProcessWithDefaultFrameTime();
+		Assert.True(_Output.GetButtonState(3));
+		_Stick.ReleaseButton(6);
+		runtime.ProcessWithDefaultFrameTime();
+
+		_Stick.PressButton(5);
+		runtime.ProcessWithDefaultFrameTime();
+		Assert.True(_Output.GetButtonState(2));
+	}
+
+	[Fact]
+	public void MacroLayerSelection_TemporaryHoldOverridesAndRestoresPersistentLayer()
+	{
+		var persistent = new Layer("persistent");
+		var temporary = new Layer("temporary");
+		using var runtime = Build([persistent, temporary],
+			_Stick.BindButton(1).RouteTo(_Output.BindButton(1)),
+			_Stick.BindButton(1).RouteTo(_Output.BindButton(2)).In(persistent),
+			_Stick.BindButton(1).RouteTo(_Output.BindButton(3)).In(temporary),
+			new ButtonMacroRoute
+			{
+				Binding = _Stick.BindButton(5),
+				OnPress = [Macros.ActivateLayer(persistent)],
+			},
+			_Stick.BindButton(6).UseLayer(temporary));
+
+		_Stick.PressButton(1);
+		runtime.ProcessWithDefaultFrameTime();
+		_Stick.PressButton(5);
+		runtime.ProcessWithDefaultFrameTime();
+		Assert.True(_Output.GetButtonState(2));
+
+		_Stick.PressButton(6);
+		runtime.ProcessWithDefaultFrameTime();
+		Assert.True(_Output.GetButtonState(3));
+		_Stick.ReleaseButton(6);
+		runtime.ProcessWithDefaultFrameTime();
+		Assert.True(_Output.GetButtonState(2));
+	}
+
+	[Fact]
 	public void MixedLayerReferences_ResolveRoutesBasesCyclesAndHolds()
 	{
 		var parent = new Layer("parent");
@@ -477,9 +608,78 @@ public sealed class LayerTests : IDisposable
 		_Stick.ReleaseButton(6);
 		runtime.ProcessFrame(TimeSpan.Zero);
 		Assert.True(_Output.GetButtonState(3));
+		Assert.Equal(20, runtime.ComputeWaitTimeoutMs());
 		runtime.ProcessFrame(TimeSpan.FromMilliseconds(20));
 		Assert.False(_Output.GetButtonState(3));
 		Assert.True(_Output.GetButtonState(4));
+	}
+
+	[Fact]
+	public void MacroLayerActivation_CanBeDelayed()
+	{
+		var clock = new FakeTimeSource();
+		var mode = new Layer("mode");
+		using var runtime = FakesRuntime.Build(new RuntimeBuilder.BuildOptions<FakeJoystickDevice, FakeOutputDevice>
+		{
+			Name = "delayed layer activation",
+			ConnectedDevices = _Fakes.InputDevices,
+			OutputDeviceFactory = _Fakes.OutputDeviceFactory,
+			TimeSource = clock,
+			Layers = [mode],
+			Routes =
+			[
+				_Stick.BindButton(1).RouteTo(_Output.BindButton(1)),
+				_Stick.BindButton(1).RouteTo(_Output.BindButton(2)).In(mode),
+				new ButtonMacroRoute
+				{
+					Binding = _Stick.BindButton(5),
+					OnPress = [Macros.WaitFor(TimeSpan.FromMilliseconds(50)), Macros.ActivateLayer(mode)],
+				},
+			],
+		});
+
+		_Stick.PressButton(1);
+		runtime.ProcessFrame(TimeSpan.Zero);
+		_Stick.PressButton(5);
+		runtime.ProcessFrame(TimeSpan.Zero);
+		Assert.True(_Output.GetButtonState(1));
+		Assert.False(_Output.GetButtonState(2));
+
+		runtime.ProcessFrame(TimeSpan.FromMilliseconds(20));
+		runtime.ProcessFrame(TimeSpan.FromMilliseconds(20));
+		Assert.True(_Output.GetButtonState(1));
+		Assert.False(_Output.GetButtonState(2));
+
+		runtime.ProcessFrame(TimeSpan.FromMilliseconds(20));
+		Assert.False(_Output.GetButtonState(1));
+		Assert.True(_Output.GetButtonState(2));
+	}
+
+	[Fact]
+	public void LayerActivationHook_CanSelectAnotherLayer()
+	{
+		var redirect = new Layer("redirect");
+		var initial = new Layer("initial")
+		{
+			OnActivated = [Macros.ActivateLayer(redirect)],
+		};
+		using var runtime = Build([initial, redirect],
+			_Stick.BindButton(1).RouteTo(_Output.BindButton(1)),
+			_Stick.BindButton(1).RouteTo(_Output.BindButton(2)).In(initial),
+			_Stick.BindButton(1).RouteTo(_Output.BindButton(3)).In(redirect),
+			new ButtonMacroRoute
+			{
+				Binding = _Stick.BindButton(5),
+				OnPress = [Macros.ActivateLayer(initial)],
+			});
+
+		_Stick.PressButton(1);
+		_Stick.PressButton(5);
+		runtime.ProcessWithDefaultFrameTime();
+		Assert.True(_Output.GetButtonState(2));
+
+		runtime.ProcessWithDefaultFrameTime();
+		Assert.True(_Output.GetButtonState(3));
 	}
 
 	[Fact]
@@ -487,6 +687,11 @@ public sealed class LayerTests : IDisposable
 	{
 		Assert.Throws<InvalidOperationException>(() => Build([], _Stick.BindButton(1).RouteTo(_Output.BindButton(1)).In("missing")));
 		Assert.Throws<InvalidOperationException>(() => Build([], _Stick.BindButton(5).CycleLayers("missing")));
+		Assert.Throws<InvalidOperationException>(() => Build([], new ButtonMacroRoute
+		{
+			Binding = _Stick.BindButton(5),
+			OnPress = [Macros.ActivateLayer("missing")],
+		}));
 		Assert.Throws<InvalidOperationException>(() => Build([new Layer("a", "b"), new Layer("b", "a")],
 			_Stick.BindButton(1).RouteTo(_Output.BindButton(1))));
 		Assert.Throws<InvalidOperationException>(() => Build([new Layer("known"), new Layer("KNOWN")],
