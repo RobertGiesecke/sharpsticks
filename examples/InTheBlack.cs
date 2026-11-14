@@ -1,7 +1,7 @@
 #!/usr/bin/env dotnet
 
-#:package SharpSticks.Editor@0.1.0-debug16
-#:package SharpSticks.Overlay.Integration@0.1.0-debug16
+#:package SharpSticks.Editor@0.1.0-debug18
+#:package SharpSticks.Overlay.Integration@0.1.0-debug18
 
 using SharpSticks.InputSynthesis.Mouse;
 using static System.TimeSpan;
@@ -62,18 +62,14 @@ BuildAndRunAsConsole(new()
 				// lift fire
 				VJoy1.Buttons.Fire.Release(),
 				// switch to weapon group 2
-				VJoy1.Buttons.SwitchToWeaponGroup2.Press(),
-				WaitFor(FromMilliseconds(15)),
-				VJoy1.Buttons.SwitchToWeaponGroup2.Release(),
+				VJoy1.Buttons.SwitchToWeaponGroup2.PressShortly(),
 			],
 			OnRelease =
 			[
 				// lift fire
 				VJoy1.Buttons.Fire.Release(),
 				// switch to weapon group 1
-				VJoy1.Buttons.SwitchToWeaponGroup1.Press(),
-				WaitFor(FromMilliseconds(15)),
-				VJoy1.Buttons.SwitchToWeaponGroup1.Release(),
+				VJoy1.Buttons.SwitchToWeaponGroup1.PressShortly(),
 			],
 		}),
 		RightStick.Buttons.Trigger.RouteTo(VJoy1.Buttons.Fire),
