@@ -7,11 +7,11 @@ See [`examples/`](examples/) for working scripts.
 ## Prerequisites
 
 ### Windows
-Any version of vJoy, and the .NET 10 SDK:
+Any version of vJoy, and the .NET 11 SDK (the project targets both .NET 10 and .NET 11):
 
 ```
 winget install -e --id ShaulEizikovich.vJoyDeviceDriver
-winget install -e --id Microsoft.DotNet.SDK.10
+winget install -e --id Microsoft.DotNet.SDK.11
 ```
 
 If you don't already have a modern C# editor, install VS Code:
@@ -24,14 +24,14 @@ or download it from <https://code.visualstudio.com/>.
 
 ### Linux
 
-an editor like vs code or Zed and the dotnet 10 sdk
+An editor like VS Code or Zed and the .NET 11 SDK. The project targets both .NET 10 and .NET 11.
 
 #### Debian/Ubuntu
 ```
-sudo apt-get install -y dotnet-sdk-10.0
+sudo apt-get install -y dotnet-sdk-11.0
 ```
 
-or download it from <https://dotnet.microsoft.com/en-us/download/dotnet/10.0>.
+or download it from the [.NET 11 download page](https://dotnet.microsoft.com/download/dotnet/11.0).
 
 ## Writing a script
 
