@@ -1,4 +1,4 @@
-﻿#:package SharpSticks.Editor@0.1.0-debug05
+#:package SharpSticks.Editor@0.1.0-debug15
 
 [assembly: GenerateDeviceInfos(GenerateDeviceInfosLevels.All)]
 [assembly: RenameDevice(DeviceNames.RightVpcStickWarBRD, "RightStick")]

@@ -1,9 +1,8 @@
 #!/usr/bin/env dotnet
 //#:project ../src/Editor/Editor.csproj
 
-//#:package SharpSticks.Editor@0.1.0-debug05
-#:package SharpSticks.Editor@0.1.0-debug14
-//#:package SharpSticks.Overlay.Integration@0.1.0-debug14
+#:package SharpSticks.Editor@0.1.0-debug15
+//#:package SharpSticks.Overlay.Integration@0.1.0-debug15
 
 [assembly: GenerateDeviceInfos(GenerateDeviceInfosLevels.All)]
 

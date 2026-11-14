@@ -38,12 +38,12 @@ or download it from the [.NET 11 download page](https://dotnet.microsoft.com/dow
 Create a new `.cs` file (e.g. `your-game.cs`) and open it in VS Code. Put this as the first line — it pulls down the package and everything needed for the editor to give you full IntelliSense over the typed device surface:
 
 ```csharp
-#:package SharpSticks.Console@0.1.0-debug13
+#:package SharpSticks.Console@0.1.0-debug15
 ```
 
 when you have problems in vscode with some types not known, then use this package
 ```csharp
-#:package SharpSticks.Editor@0.1.0-debug13
+#:package SharpSticks.Editor@0.1.0-debug15
 ```
 
 
