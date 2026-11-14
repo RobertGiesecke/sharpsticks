@@ -1,7 +1,7 @@
 #!/usr/bin/env dotnet
 
-#:package SharpSticks.Editor@0.1.0-debug15
-#:package SharpSticks.Overlay.Integration@0.1.0-debug15
+#:package SharpSticks.Editor@0.1.0-debug16
+#:package SharpSticks.Overlay.Integration@0.1.0-debug16
 
 using SharpSticks.InputSynthesis.Mouse;
 using static System.TimeSpan;
