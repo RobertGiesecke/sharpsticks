@@ -1,7 +1,7 @@
 #!/usr/bin/env dotnet
-//#:project ../src/Editor/Editor.csproj
+#:project ../src/Editor/Editor.csproj
 
-#:package SharpSticks.Editor@0.1.0-debug15
+//#:package SharpSticks.Editor@0.1.0-debug15
 //#:package SharpSticks.Overlay.Integration@0.1.0-debug15
 
 [assembly: GenerateDeviceInfos(GenerateDeviceInfosLevels.All)]
@@ -47,6 +47,11 @@ var blendedCurveWithPrecisionHold = new WhenButtonPressedAxisModifier
 	Stateful = WhenButtonPressedStateful.WhenPressed,
 };
 
+var abc = new Layer("alternatives")
+{
+	HideSameSource = true,
+	HideSameTarget = true,
+};
 
 BuildAndRunAsConsole(new()
 {
