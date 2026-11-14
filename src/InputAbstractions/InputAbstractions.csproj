@@ -4,4 +4,8 @@
         <ProjectReference Include="..\InputSynthesis\InputSynthesis.csproj" />
         <ProjectReference Include="..\Shared\Shared.csproj" />
     </ItemGroup>
+
+    <ItemGroup Condition="'$(TargetFramework)' == 'net10.0'">
+        <PackageReference Include="PolySharp" Version="1.17.1" PrivateAssets="all" />
+    </ItemGroup>
 </Project>

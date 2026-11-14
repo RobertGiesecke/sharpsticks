@@ -2,6 +2,22 @@
     <Import Condition="'$(SharedPropsLoaded)' != 'true' and exists('$(MSBuildThisFileDirectory)Shared.props')" Project="$(MSBuildThisFileDirectory)Shared.props"/>
     <PropertyGroup>
         <TargetFrameworks>net11.0</TargetFrameworks>
+        <!-- The generator runs inside .NET 10 Roslyn hosts and bundles these dependencies as analyzers. -->
+        <TargetFrameworks Condition="
+            '$(MSBuildProjectName)' == 'DirectInput' Or
+            '$(MSBuildProjectName)' == 'InputAbstractions' Or
+            '$(MSBuildProjectName)' == 'InputSynthesis' Or
+            '$(MSBuildProjectName)' == 'InputSynthesis.Linux' Or
+            '$(MSBuildProjectName)' == 'InputSynthesis.Windows' Or
+            '$(MSBuildProjectName)' == 'LinuxInput' Or
+            '$(MSBuildProjectName)' == 'LinuxNative' Or
+            '$(MSBuildProjectName)' == 'LinuxOutput' Or
+            '$(MSBuildProjectName)' == 'OutputAbstractions' Or
+            '$(MSBuildProjectName)' == 'PlatformDefaults' Or
+            '$(MSBuildProjectName)' == 'PlatformInput' Or
+            '$(MSBuildProjectName)' == 'PlatformOutput' Or
+            '$(MSBuildProjectName)' == 'Shared' Or
+            '$(MSBuildProjectName)' == 'VJoy'">net10.0;net11.0</TargetFrameworks>
         <LangVersion>preview</LangVersion>
         <ImplicitUsings>enable</ImplicitUsings>
         <Nullable>enable</Nullable>

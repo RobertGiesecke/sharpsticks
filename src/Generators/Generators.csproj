@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
     <PropertyGroup>
+        <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
         <IsRoslynComponent>true</IsRoslynComponent>
         <EnforceExtendedAnalyzerRules>true</EnforceExtendedAnalyzerRules>
         <NoAutoProps>true</NoAutoProps>
@@ -54,7 +55,8 @@
         </ItemGroup>
     </Target>
 
-    <Target Name="PackAnalyzerAssets" DependsOnTargets="Build">
+    <!-- Analyzer assemblies are loaded by the host, not the consumer's target framework. -->
+    <Target Name="PackAnalyzerAssets" DependsOnTargets="Build" Condition="'$(TargetFramework)' == 'net10.0'">
         <ItemGroup>
             <TfmSpecificPackageFile Include="$(TargetPath)" PackagePath="analyzers/dotnet/cs"/>
             <TfmSpecificPackageFile Include="@(_ResolvedProjectReferencePaths)" PackagePath="analyzers/dotnet/cs"/>
