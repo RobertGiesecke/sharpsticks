@@ -4,6 +4,7 @@
 #:package SharpSticks.Overlay.Integration@0.1.0-debug13
 
 using System.Collections.Immutable;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using SharpSticks.InputSynthesis.Mouse;
@@ -44,11 +45,14 @@ const double StickCenterDeadzone = 0.05;
 
 // Lever travel (in the lever's -1..1 units, so 0.1 = 5 % of the pull) after
 // HoldForZoom engages during which the zoom target stays at the game's own
-// minimum zoom. Only pulling beyond it zooms further.
-const double ZoomTargetDeadBand = 0.1;
+// minimum zoom. Read from the JSON (zoomTargetDeadBand, default 0.1) so the
+// calibration tool can write it; it clears it to 0 once the meter scale puts
+// SourceInputMinimum exactly at the game's engage zoom.
+var zoomTargetDeadBand = zoomSettings.ZoomTargetDeadBand;
 // Time constant for smoothing the zoom target so a smooth lever pull zooms
-// smoothly instead of in pulse steps; also the lag it adds.
-const double ZoomTargetSmoothingMilliseconds = 150;
+// smoothly instead of in pulse steps; also the lag it adds. Read from the JSON
+// (minimumTargetSmoothingMilliseconds, default 150).
+var zoomTargetSmoothingMilliseconds = zoomSettings.MinimumTargetSmoothingMilliseconds;
 
 // Fine axes are parked for now (see the commented routes below) while the
 // stateful blend's offset decay is evaluated on its own.
@@ -138,8 +142,9 @@ BuildAndRunAsConsole(new()
 		}),
 		RightStick.Buttons.Trigger.RouteTo(VJoy1.Buttons.Fire),
 		LeftStick.Buttons.Outer2WayUp.RouteTo(VJoy1.Buttons.CenterHeadTracking),
-		// Leave the first 5% of lever travel completely unzoomed. Beyond -0.9,
-		// the remaining physical travel maps continuously onto 0..100% zoom.
+		// HoldForZoom engages at SourceInputMinimum (6.46 % of lever travel, the
+		// zoom the game applies on engaging); the rest of the travel maps
+		// continuously onto the meter's 6.46..95.78 % range.
 		.. LeftStick.Axes.BrakeLever.RouteWhenInRange(zoomSettings.SourceInputMinimum, zoomSettings.SourceInputMaximum, VJoy1.Buttons.HoldForZoom,
 				options: new()
 				{
@@ -207,9 +212,9 @@ BuildAndRunAsConsole(new()
 			// The lever is a signed axis resting at -1. The default source
 			// range is [0, 1], which throws away the first half of the pull.
 			// HoldForZoom engages at SourceInputMinimum and the game jumps to its
-			// own minimum zoom; the target only starts rising ZoomTargetDeadBand
+			// own minimum zoom; the target only starts rising zoomTargetDeadBand
 			// further, so engaging never zooms beyond that minimum by itself.
-			SourceInputMinimum = zoomSettings.SourceInputMinimum + ZoomTargetDeadBand,
+			SourceInputMinimum = zoomSettings.SourceInputMinimum + zoomTargetDeadBand,
 			SourceInputMaximum = zoomSettings.SourceInputMaximum,
 			Gain = zoomSettings.Gain,
 			// Feed the requested target velocity forward immediately; Gain then
@@ -221,17 +226,20 @@ BuildAndRunAsConsole(new()
 			// makes every lever increment a discrete pulse and the zoom step. A
 			// smooth pull should zoom smoothly, so the target is filtered here.
 			TargetPositionSmoothingTimeConstant = FromMilliseconds(
-				Math.Max(zoomSettings.TargetPositionSmoothingMilliseconds, ZoomTargetSmoothingMilliseconds)),
+				Math.Max(zoomSettings.TargetPositionSmoothingMilliseconds, zoomTargetSmoothingMilliseconds)),
 			SuppressOpposingPulseUntilSourceReverses = zoomSettings.SuppressOpposingPulseUntilSourceReverses,
 			// The game drops back to minimum zoom whenever HoldForZoom is released
 			// (lever below the button threshold); the model must forget its position
-			// too. Its re-entry dead time elapses while the lever crosses the dead
-			// band, so the model must not discount pulses again after it.
+			// too. The resume delay stays 0 because the calibration tool's
+			// simulation, which the controller was optimized against, uses 0.
+			//TODO: the dead band that hid the game's ~37 ms re-entry dead time is
+			// 0 now; try resumeDelayAfterMinimumMilliseconds from the JSON here and
+			// in the tool's option builder, then re-tune.
 			ResetWhileInputAtMinimum = zoomSettings.ResetWhileInputAtMinimum,
 			ResumeDelayAfterMinimum = TimeSpan.Zero,
 			DirectionReversalBoostTime = FromMilliseconds(zoomSettings.DirectionReversalBoostMilliseconds),
 			// Fitted from direct fixed-pulse tests, independently of the tracking
-			// controller. Pulses below about 0.07 produced no visible HUD motion.
+			// controller. The game ignores pulses below 0.012 (see minOutput).
 			IncreaseResponseDeadzone = zoomSettings.IncreaseResponseDeadzone,
 			DecreaseResponseDeadzone = zoomSettings.DecreaseResponseDeadzone,
 			IncreaseResponseExponent = zoomSettings.IncreaseResponseExponent,
@@ -340,6 +348,8 @@ sealed record ZoomSettings
 	public double OutputFallMilliseconds { get; init; }
 	public double IncreaseTimeToFullMilliseconds { get; init; }
 	public double DecreaseTimeToFullMilliseconds { get; init; }
+	public double ZoomTargetDeadBand { get; init; } = 0.1;
+	public double MinimumTargetSmoothingMilliseconds { get; init; } = 150;
 	public string LoadedFrom { get; private init; } = string.Empty;
 
 	public static ZoomSettings Load()
@@ -419,6 +429,8 @@ sealed record ZoomSettings
 		ThrowIfInfiniteOrNegative(path, DecreaseEdgeHoldMilliseconds);
 		ThrowIfInfiniteOrNegative(path, OutputRiseMilliseconds);
 		ThrowIfInfiniteOrNegative(path, OutputFallMilliseconds);
+		ThrowIfInfiniteOrNegative(path, ZoomTargetDeadBand);
+		ThrowIfInfiniteOrNegative(path, MinimumTargetSmoothingMilliseconds);
 		return;
 
 		static void ThrowIfInfiniteOrNegative(string path, double value, [CallerArgumentExpression(nameof(value))] string? name = null)
