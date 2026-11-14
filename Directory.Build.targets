@@ -165,6 +165,16 @@ File.WriteAllText(OutputFile, content);
              a BeforeTargets hook instead (see target below). -->
         <GetTargetPathDependsOn>$(GetTargetPathDependsOn);GenerateBuildTransitiveProps</GetTargetPathDependsOn>
     </PropertyGroup>
+    <!-- Pack evaluates items in the outer cross-targeting build. Items added only by an
+         inner TargetFramework build are not propagated back to that outer build, so a
+         multi-target package would silently omit its generated buildTransitive props.
+         Declare the generated file here at evaluation time; the target below materializes
+         it before packing. -->
+    <ItemGroup Condition="'$(OutputType)' != 'Exe' and '$(NoAutoProps)' != 'true'">
+        <None Include="$([System.IO.Path]::Combine('$(MSBuildProjectDirectory)', '$(BaseIntermediateOutputPath)', 'pack-buildTransitive', '$(PackageId).props'))"
+              Pack="true"
+              PackagePath="buildTransitive\$(PackageId).props"/>
+    </ItemGroup>
 
     <Target Name="GenerateBuildTransitiveProps"
             BeforeTargets="GenerateGlobalUsings"
@@ -248,9 +258,6 @@ File.WriteAllText(OutputFile, content);
                               StripAnalyzerProjects="true"
                               OutputFile="$(_BuildTransitivePackFile)"
                               Condition="'$(OutputType)' != 'Exe' and '$(PackMergedBuildTransitiveProps)' == 'true'"/>
-        <ItemGroup Condition="'$(OutputType)' != 'Exe'">
-            <None Include="$(_BuildTransitivePackFile)" Pack="true" PackagePath="buildTransitive\$(PackageId).props"/>
-        </ItemGroup>
     </Target>
 
     <!--
