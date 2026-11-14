@@ -468,60 +468,164 @@ public sealed class BlendedAxisCurveTests : IDisposable
 	}
 
 	[Fact]
-	public void Stateful_ReleaseFade_IgnoresLeverJitter_WithinTheHysteresis()
+	public void Stateful_At98PercentLever_AllowsTinyControllableInput()
 	{
-		// Fully engaged without an offset, a 0.5 % dip of the lever must not create
-		// one; the output stays the mixed curve. A 2 % drop simply moves along the
-		// mix (there is no offset to fade).
-		using var runtime = BuildRuntime(NewModifier() with { OffsetFadeStart = 0.9, OffsetFadeEnd = 0.99 });
+		// The whole point of the precision curve at high zoom: at 98 % lever a
+		// stick nudge must produce a tiny, controllable output change (precision
+		// scale, ~1 % full travel), not the coarse normal-curve response, and the
+		// ship must hold still when the stick does. Curves and fade mirror
+		// examples/InTheBlack-zoom-hack.cs; lever smoothing mirrors the profile.
+		static double N(double x) => Math.Sign(x) * Math.Pow(Math.Abs(x), 1.8);
+		static double P(double x) => 0.01 * Math.Sign(x) * Math.Pow(Math.Abs(x), 1.5);
+		static double MixAt(double t, double x) => N(x) * (1.0 - t) + P(x) * t;
 
-		_Stick.SetAxisValue(Axis.X, 0.8);
-		runtime.ProcessWithDefaultFrameTime();
-		_Stick.SetAxisValue(Axis.Slider1, 1.0);
-		runtime.ProcessWithDefaultFrameTime();
-		Assert.Equal(0.4, _Output.GetAxisValue(Axis.X), Precision);
-
-		for (var i = 0; i < 20; i++)
+		var lever = _Stick.BindAxis(Axis.Slider1) with { Mode = AxisMode.Unsigned };
+		var modifier = new BlendedAxisCurve
 		{
-			_Stick.SetAxisValue(Axis.Slider1, i % 2 == 0 ? 0.995 : 1.0);
+			NormalCurve = new AxisCurve { Max = 1.0, Exponent = 1.8 },
+			PrecisionCurve = new AxisCurve { Max = 0.01, Exponent = 1.5 },
+			ModifierAxes = [lever],
+			Stateful = true,
+			OffsetFadeStart = 0.9,
+			OffsetFadeEnd = 0.99,
+			LeverSmoothingTimeConstant = TimeSpan.FromMilliseconds(50),
+		};
+		using var runtime = BuildRuntime(modifier);
+
+		// Rest with a modest stick deflection → the normal curve.
+		_Stick.SetAxisValue(Axis.X, 0.30);
+		runtime.ProcessWithDefaultFrameTime();
+		Assert.Equal(N(0.30), _Output.GetAxisValue(Axis.X), Precision);
+
+		// Engage to 50 % and let the smoothed lever settle: the output holds where
+		// it was (engaging never moves it), no matter how many frames pass.
+		_Stick.SetAxisValue(Axis.Slider1, 0.50);
+		for (var i = 0; i < 200; i++)
+		{
 			runtime.ProcessWithDefaultFrameTime();
 		}
 
-		Assert.Equal(0.4, _Output.GetAxisValue(Axis.X), Precision);
+		Assert.Equal(N(0.30), _Output.GetAxisValue(Axis.X), Precision);
 
+		// Zoom on in to 98 % and settle. The top-end fade has bled most of the
+		// held offset away by here.
 		_Stick.SetAxisValue(Axis.Slider1, 0.98);
+		for (var i = 0; i < 400; i++)
+		{
+			runtime.ProcessWithDefaultFrameTime();
+		}
+
+		var before = _Output.GetAxisValue(Axis.X);
+
+		// A 1 % stick nudge at a steady 98 % lever moves the output only through
+		// the mixed curve (the offset is untouched while the lever is steady), so
+		// the change is precision-scale small — the fine control the zoom needs.
+		_Stick.SetAxisValue(Axis.X, 0.31);
 		runtime.ProcessWithDefaultFrameTime();
-		Assert.Equal(0.8 * 0.02 + 0.4 * 0.98, _Output.GetAxisValue(Axis.X), Precision);
+		var tinyStep = _Output.GetAxisValue(Axis.X) - before;
+		Assert.Equal(MixAt(0.98, 0.31) - MixAt(0.98, 0.30), tinyStep, Precision);
+		Assert.True(tinyStep > 0.0, $"nudge should register: {tinyStep}");
+		Assert.True(tinyStep < 0.0005, $"nudge at 98 % should be tiny but was {tinyStep}");
+
+		// Hold the stick still → the ship holds still. No creep at high zoom.
+		var settled = _Output.GetAxisValue(Axis.X);
+		for (var i = 0; i < 50; i++)
+		{
+			runtime.ProcessWithDefaultFrameTime();
+		}
+
+		Assert.Equal(settled, _Output.GetAxisValue(Axis.X), Precision);
+
+		// The same nudge with no zoom is more than an order of magnitude coarser —
+		// that ratio is exactly the fine control the precision curve buys.
+		_Stick.SetAxisValue(Axis.Slider1, 0.0);
+		_Stick.SetAxisValue(Axis.X, 0.30);
+		for (var i = 0; i < 200; i++)
+		{
+			runtime.ProcessWithDefaultFrameTime();
+		}
+
+		var atRest = _Output.GetAxisValue(Axis.X);
+		_Stick.SetAxisValue(Axis.X, 0.31);
+		runtime.ProcessWithDefaultFrameTime();
+		var coarseStep = _Output.GetAxisValue(Axis.X) - atRest;
+		Assert.Equal(N(0.31) - N(0.30), coarseStep, Precision);
+		Assert.True(tinyStep * 10.0 < coarseStep, $"98 % nudge {tinyStep} should be >=10x finer than the rest nudge {coarseStep}");
 	}
 
 	[Fact]
-	public void Stateful_ReleaseFade_WithAnOffset_IgnoresLeverJitter_WithinTheHysteresis()
+	public void WithoutSmoothing_ARawLeverJump_DropsTheOffsetInOneFrame()
 	{
-		// Engaged with a held offset (no top-end fade configured): jitter of 0.5 %
-		// leaves the output untouched; a 2 % drop fades the offset by 0.98.
-		using var runtime = BuildRuntime(NewModifier());
+		// Baseline for the smoothing test below: with no smoothing a lever slam
+		// straight through the fade zone bleeds the entire held offset in a single
+		// frame — the abrupt behavior the smoothing knob is meant to tame.
+		static double N(double x) => Math.Sign(x) * Math.Pow(Math.Abs(x), 1.8);
+		static double P(double x) => 0.01 * Math.Sign(x) * Math.Pow(Math.Abs(x), 1.5);
 
-		_Stick.SetAxisValue(Axis.X, 0.8);
+		using var runtime = BuildRuntime(ProfileModifier(TimeSpan.Zero));
+
+		_Stick.SetAxisValue(Axis.X, 0.30);
+		_Stick.SetAxisValue(Axis.Slider1, 0.50);
 		runtime.ProcessWithDefaultFrameTime();
+		var held = _Output.GetAxisValue(Axis.X);
+		Assert.Equal(N(0.30), held, Precision);
+
 		_Stick.SetAxisValue(Axis.Slider1, 1.0);
 		runtime.ProcessWithDefaultFrameTime();
-		_Stick.SetAxisValue(Axis.X, 0.6);
-		runtime.ProcessWithDefaultFrameTime();
-		Assert.Equal(0.7, _Output.GetAxisValue(Axis.X), Precision);
+		var settled = _Output.GetAxisValue(Axis.X);
 
-		for (var i = 0; i < 20; i++)
+		Assert.True(Math.Abs(settled - held) > 0.1, $"one-frame jump {Math.Abs(settled - held)}");
+		Assert.Equal(P(0.30), settled, Precision);
+	}
+
+	[Fact]
+	public void Stateful_LeverSmoothing_RampsTheFadeInsteadOfJumping()
+	{
+		// Smoothing is the knob that replaces the old hysteresis. The same lever
+		// slam as the baseline test now ramps: the smoothed lever eases through the
+		// fade zone, so no single frame moves the output far and the pilot can
+		// track it in. It still settles on the precision curve.
+		static double N(double x) => Math.Sign(x) * Math.Pow(Math.Abs(x), 1.8);
+		static double P(double x) => 0.01 * Math.Sign(x) * Math.Pow(Math.Abs(x), 1.5);
+
+		using var runtime = BuildRuntime(ProfileModifier(TimeSpan.FromMilliseconds(80)));
+
+		_Stick.SetAxisValue(Axis.X, 0.30);
+		_Stick.SetAxisValue(Axis.Slider1, 0.50);
+		for (var i = 0; i < 200; i++)
 		{
-			_Stick.SetAxisValue(Axis.Slider1, i % 2 == 0 ? 0.995 : 1.0);
 			runtime.ProcessWithDefaultFrameTime();
 		}
 
-		Assert.Equal(0.7, _Output.GetAxisValue(Axis.X), Precision);
+		Assert.Equal(N(0.30), _Output.GetAxisValue(Axis.X), Precision);
 
-		// Offset 0.4 · 0.98 on top of the mix at 0.98: 0.6·0.02 + 0.3·0.98.
-		_Stick.SetAxisValue(Axis.Slider1, 0.98);
-		runtime.ProcessWithDefaultFrameTime();
-		Assert.Equal(0.6 * 0.02 + 0.3 * 0.98 + 0.4 * 0.98, _Output.GetAxisValue(Axis.X), Precision);
+		var prev = _Output.GetAxisValue(Axis.X);
+		var maxStep = 0.0;
+		_Stick.SetAxisValue(Axis.Slider1, 1.0);
+		for (var i = 0; i < 300; i++)
+		{
+			runtime.ProcessWithDefaultFrameTime();
+			var o = _Output.GetAxisValue(Axis.X);
+			maxStep = Math.Max(maxStep, Math.Abs(o - prev));
+			prev = o;
+		}
+
+		// Every frame stayed small — far below the >0.1 one-frame jump the
+		// unsmoothed baseline takes — yet the offset still fully faded out.
+		Assert.True(maxStep < 0.03, $"smoothed max per-frame step {maxStep}");
+		Assert.Equal(P(0.30), _Output.GetAxisValue(Axis.X), 1e-6);
 	}
+
+	private BlendedAxisCurve ProfileModifier(TimeSpan smoothing) => new()
+	{
+		NormalCurve = new AxisCurve { Max = 1.0, Exponent = 1.8 },
+		PrecisionCurve = new AxisCurve { Max = 0.01, Exponent = 1.5 },
+		ModifierAxes = [_Stick.BindAxis(Axis.Slider1) with { Mode = AxisMode.Unsigned }],
+		Stateful = true,
+		OffsetFadeStart = 0.9,
+		OffsetFadeEnd = 0.99,
+		LeverSmoothingTimeConstant = smoothing,
+	};
 
 	[Fact]
 	public void BlendFactorCurve_ShapesTheBlend_ButNotTheRawFactor()
@@ -573,7 +677,8 @@ public sealed class BlendedAxisCurveTests : IDisposable
 		runtime.ProcessWithDefaultFrameTime();
 		Assert.Equal(0.45, Out(), Precision);
 
-		// 5. Lever jitter does not move the output.
+		// 5. Past the fade end the offset is gone, so jitter above 99 % cannot
+		//    reintroduce one: the output stays on the precision curve.
 		for (var i = 0; i < 10; i++)
 		{
 			_Stick.SetAxisValue(Axis.Slider1, i % 2 == 0 ? 0.994 : 1.0);

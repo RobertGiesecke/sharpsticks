@@ -73,19 +73,23 @@ public sealed record BlendedAxisCurve :
 	public double OffsetFadeEnd { get; init; } = 1.0;
 
 	/// <summary>
-	/// Drop of the raw modifier factor below its last fade point that is
-	/// ignored by the release fade. A hand-held lever jitters by a fraction of a
-	/// percent, and without this every dip folded a slice of the normal curve
-	/// back into the held output. Larger drops fade by the accumulated ratio, so
-	/// a slow release still clears the offset completely.
+	/// Low-pass time constant applied to the modifier factor (0 = rest, 1 = fully
+	/// engaged) over wall-clock time, before it drives the blend, the held offset,
+	/// the release and the top-end fade. A hand-held lever jitters frame to frame;
+	/// smoothing turns those micro-steps into a predictable ramp, so the held
+	/// offset moves as a smooth function of time instead of reacting to every
+	/// reading. This is the knob that replaces the old per-drop release
+	/// hysteresis. <see cref="TimeSpan.Zero"/> (default) uses the raw factor
+	/// unchanged. When set, the modifier ticks continuously so the smoothed factor
+	/// keeps converging during input gaps.
 	/// </summary>
-	public double ReleaseFadeHysteresis { get; init; } = 0.01;
+	public TimeSpan LeverSmoothingTimeConstant { get; init; }
 
 	public IRuntimeAxisModifier CreateModifierRuntimeContext<TInputDevice>(IRuntimeContext<TInputDevice> context)
 		where TInputDevice : JoystickDevice =>
-		Stateful && OffsetDecayTime > TimeSpan.Zero
-			// Decay moves the output on a steady input, so the runtime must keep
-			// ticking it through input gaps.
+		Stateful && (OffsetDecayTime > TimeSpan.Zero || LeverSmoothingTimeConstant > TimeSpan.Zero)
+			// Decay and lever smoothing both move the output on a steady input, so
+			// the runtime must keep ticking through input gaps to converge.
 			? new ContinuousRuntimeModifier<TInputDevice>(this, context)
 			: new RuntimeModifier<TInputDevice>(this, context);
 
@@ -122,6 +126,8 @@ public sealed record BlendedAxisCurve :
 			public double LastFactorT;
 			public double LastBlend;
 			public long LastTimestamp;
+			public double SmoothedFactorT;
+			public bool HasSmoothedFactorT;
 		}
 
 		private readonly ImmutableArray<IRuntimeAxisModifier> _ModifierAxisModifiers;
@@ -130,6 +136,7 @@ public sealed record BlendedAxisCurve :
 		private readonly BlendedAxisCurve _Source;
 		private readonly ITimeSource _TimeSource;
 		private readonly double _DecaySeconds;
+		private readonly double _SmoothingSeconds;
 		private readonly IRuntimeAxisModifier? _BlendFactorCurve;
 
 		public RuntimeModifier(BlendedAxisCurve source, IRuntimeContext<TInputDevice> runtimeContext)
@@ -137,6 +144,7 @@ public sealed record BlendedAxisCurve :
 			_Source = source;
 			_TimeSource = runtimeContext.TimeSource;
 			_DecaySeconds = source.OffsetDecayTime.TotalSeconds;
+			_SmoothingSeconds = source.LeverSmoothingTimeConstant.TotalSeconds;
 			_BlendFactorCurve = source.BlendFactorCurve?.CreateModifierRuntimeContext(runtimeContext);
 			_NormalCurve = _Source.NormalCurve.CreateModifierRuntimeContext(runtimeContext);
 			_PrecisionCurve = _Source.PrecisionCurve.CreateModifierRuntimeContext(runtimeContext);
@@ -151,29 +159,57 @@ public sealed record BlendedAxisCurve :
 
 		protected override double Apply(double input, JoystickState?[] states, ref LatchState state, ApplyMode mode)
 		{
-			var (blend, factorT) = ReadBlend(states, mode);
+			var now = _TimeSource.GetTimestamp();
+			var rawFactorT = ReadRawFactor(states, mode);
+
+			// Low-pass the lever over wall-clock time so hand jitter becomes a
+			// predictable ramp instead of a per-frame reaction. A steady lever
+			// converges to its raw value and then holds exactly, so nothing drifts
+			// once you stop moving. This replaces the old release hysteresis.
+			var factorT = rawFactorT;
+			if (_SmoothingSeconds > 0.0 && state.HasSmoothedFactorT)
+			{
+				var elapsed = (now - state.LastTimestamp) / (double)_TimeSource.Frequency;
+				if (elapsed > 0.0)
+				{
+					factorT = rawFactorT + (state.SmoothedFactorT - rawFactorT) * Math.Exp(-elapsed / _SmoothingSeconds);
+				}
+			}
+
+			state.SmoothedFactorT = factorT;
+			state.HasSmoothedFactorT = true;
+
+			// The shaped factor only drives the blend; rest, fades and thresholds
+			// keep reading the (smoothed) lever directly.
+			var shaped = _BlendFactorCurve is { } shaping
+				? Math.Clamp(shaping.Apply(factorT, states, mode), 0.0, 1.0)
+				: factorT;
+			var blend = _Source.FactorLow + (_Source.FactorHigh - _Source.FactorLow) * shaped;
+
 			var normal = _NormalCurve.Apply(input, states, mode);
 			var precision = _PrecisionCurve.Apply(input, states, mode);
 			var blended = Mix(normal, precision, blend);
 
 			if (!_Source.Stateful)
 			{
+				state.LastTimestamp = now;
 				return blended;
 			}
 
-			// Modifier at rest fully restores the normal curve and clears any
-			// held offset so the next engagement starts fresh.
+			// Modifier at rest: the offset is zero and the normal curve applies.
+			// Proportional release already brings the offset to zero as the lever
+			// does, so this is just the clean terminal state, not a rule about rest.
 			if (factorT <= _Source.RestThreshold)
 			{
 				state.HasState = false;
 				state.Offset = 0.0;
+				state.LastTimestamp = now;
 				return normal;
 			}
 
-			// The output is always the blended curve at the current input plus a
-			// held offset. Without an offset there is nothing to remember about
-			// where the input has been: the mixed curve simply applies.
-			var now = _TimeSource.GetTimestamp();
+			// The output is always the mixed curve at the current input plus a
+			// single held offset. Without an offset there is nothing to remember
+			// about where the input has been: the mixed curve simply applies.
 			if (!state.HasState)
 			{
 				// Engaging holds the current normal-curve output — minus whatever
@@ -182,7 +218,6 @@ public sealed record BlendedAxisCurve :
 				state.Offset = (normal - blended) * OffsetScale(factorT);
 				state.LastFactorT = factorT;
 				state.LastBlend = blend;
-				state.LastTimestamp = now;
 				state.HasState = true;
 			}
 			else
@@ -212,16 +247,15 @@ public sealed record BlendedAxisCurve :
 					state.LastFactorT = factorT;
 					state.LastBlend = blend;
 				}
-				else if (factorT < state.LastFactorT - _Source.ReleaseFadeHysteresis)
+				else if (factorT < state.LastFactorT)
 				{
 					// Releasing shrinks the offset in proportion to the drop of the
-					// raw factor, so nothing is left at rest. Folded into the state
-					// and only run on a drop: pumping the lever with a steady input
-					// must not move the output. Drops within the hysteresis are
-					// deferred (LastFactorT stays put) so lever jitter cannot creep
-					// the output; a slow release still fades by the accumulated
-					// ratio once the drop exceeds it. LastFactorT is always above
-					// RestThreshold (the reset above), keeping the division safe.
+					// (smoothed) factor, so nothing is left at rest. Folded into the
+					// state and run only on a drop, so pumping the lever with a
+					// steady input cannot move the output further than the drop
+					// warrants. The rest check above keeps LastFactorT above
+					// RestThreshold, so the division never sees zero. Smoothing, not
+					// a hysteresis band, is what keeps jitter from nibbling here.
 					state.Offset *= factorT / state.LastFactorT;
 					state.LastFactorT = factorT;
 					state.LastBlend = blend;
@@ -231,15 +265,15 @@ public sealed record BlendedAxisCurve :
 				// time, so a long engaged spell ends up on the blended curve itself.
 				if (_DecaySeconds > 0.0)
 				{
-					var elapsedSeconds = (now - state.LastTimestamp) / (double)_TimeSource.Frequency;
-					if (elapsedSeconds > 0.0)
+					var elapsed = (now - state.LastTimestamp) / (double)_TimeSource.Frequency;
+					if (elapsed > 0.0)
 					{
-						state.Offset *= Math.Exp(-elapsedSeconds / _DecaySeconds);
+						state.Offset *= Math.Exp(-elapsed / _DecaySeconds);
 					}
 				}
-
-				state.LastTimestamp = now;
 			}
+
+			state.LastTimestamp = now;
 
 			// Keep the sum within the axis limits by trimming the offset itself —
 			// otherwise it winds up beyond what's representable and the user has
@@ -270,7 +304,7 @@ public sealed record BlendedAxisCurve :
 		// missing device reads 0 → fully at rest → the normal curve. The
 		// outer mode is forwarded — this is the source's one regular
 		// evaluation per frame, and it may be stateful (e.g. smoothed).
-		private (double Blend, double FactorT) ReadBlend(JoystickState?[] states, ApplyMode mode)
+		private double ReadRawFactor(JoystickState?[] states, ApplyMode mode)
 		{
 			// Max across all sources: whichever lever is engaged furthest
 			// drives the blend. Every source still gets its one regular
@@ -283,14 +317,7 @@ public sealed record BlendedAxisCurve :
 				maxValue = Math.Max(maxValue, axisModifier.Apply(0.0, states, mode));
 			}
 
-			var factorT = Math.Min(maxValue, 1.0);
-			// The shaped factor only drives the blend; rest, fades and thresholds
-			// keep reading the raw lever.
-			var shaped = _BlendFactorCurve is { } shaping
-				? Math.Clamp(shaping.Apply(factorT, states, mode), 0.0, 1.0)
-				: factorT;
-			var blend = _Source.FactorLow + (_Source.FactorHigh - _Source.FactorLow) * shaped;
-			return (blend, factorT);
+			return Math.Min(maxValue, 1.0);
 		}
 	}
 

@@ -86,8 +86,8 @@ var modifierBlendCurve = new BlendedAxisCurve
 	Stateful = true,
 	// Between 90 % and 99 % lever the held offset fades out; beyond that the
 	// precision curve applies directly with no memory of where the stick has
-	// been. Lever jitter below 1 % never re-adds any of the normal curve
-	// (ReleaseFadeHysteresis default).
+	// been. Set LeverSmoothingTimeConstant (e.g. 50 ms) to low-pass the lever so
+	// hand jitter ramps instead of stepping through the fade.
 	OffsetFadeStart = 0.9,
 	OffsetFadeEnd = 0.99,
 };
