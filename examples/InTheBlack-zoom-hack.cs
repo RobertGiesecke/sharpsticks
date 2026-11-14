@@ -1,7 +1,7 @@
 #!/usr/bin/env dotnet
 
-#:package SharpSticks.Editor@0.1.0-debug13
-#:package SharpSticks.Overlay.Integration@0.1.0-debug13
+#:package SharpSticks.Editor@0.1.0-debug14
+#:package SharpSticks.Overlay.Integration@0.1.0-debug14
 
 using System.Collections.Immutable;
 using System.Runtime.CompilerServices;
@@ -94,10 +94,17 @@ var modifierBlendCurve = new BlendedAxisCurve
 	Stateful = true,
 	// Between 90 % and 99 % lever the held offset fades out; beyond that the
 	// precision curve applies directly with no memory of where the stick has
-	// been. Lever jitter below 1 % never re-adds any of the normal curve
-	// (ReleaseFadeHysteresis default).
+	// been.
 	OffsetFadeStart = 0.9,
 	OffsetFadeEnd = 0.99,
+	// The mix reaches pure precision at the fade end and stays there: above it,
+	// lever tremor no longer moves the blend. Without this, 1 % of the normal
+	// curve survives at 99 % lever and a 0.5 % lever wobble moves the output
+	// ~8x more than the same wobble on the stick does through the precision curve.
+	BlendFactorCurve = new AxisCurve { Saturation = 0.99 },
+	// Low-pass on the lever so hand jitter ramps through the fade instead of
+	// stepping it.
+	LeverSmoothingTimeConstant = FromMilliseconds(50),
 };
 
 BuildAndRunAsConsole(new()
