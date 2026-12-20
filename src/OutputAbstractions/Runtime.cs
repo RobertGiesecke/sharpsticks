@@ -1382,7 +1382,20 @@ public sealed class Runtime<TInputDevice, TOutputDevice>
 
 		x.LastApplied = isPressed;
 
-		debugLines?.WriteLine(
+		if (debugLines is not null)
+		{
+			LogButtonRoute(assertingBinding, route, isPressed, debugLines);
+		}
+
+		_Sinks[route.OutputButtonStateIndex.Value].SetButtonState(isPressed);
+	}
+
+	// Out of line on purpose: built inline, the interpolated-string handler's stack frame is
+	// paid by every button route each frame even with logging off (~30 % of a frame under AOT).
+	[MethodImpl(MethodImplOptions.NoInlining)]
+	private static void LogButtonRoute(IButtonSource? assertingBinding, OutputButtonWithBindings route, bool isPressed, DebugLogger debugLines)
+	{
+		debugLines.WriteLine(
 			$"{(assertingBinding is ButtonBinding bound
 				? Utils.FormatInterpolation($"button {bound.DeviceId}:{bound.ButtonNumber} -> ")
 				: assertingBinding is { } otherSource
@@ -1391,8 +1404,6 @@ public sealed class Runtime<TInputDevice, TOutputDevice>
 					? Utils.FormatInterpolation($"macro -> ")
 					: NumberFormattingDebugInterpolatedStringHandler.Empty())}" +
 			$"output {route.Target.ToString()} = {(isPressed ? "down" : "up")}");
-
-		_Sinks[route.OutputButtonStateIndex.Value].SetButtonState(isPressed);
 	}
 
 	[MethodImpl(MethodImplOptions.AggressiveOptimization)]
