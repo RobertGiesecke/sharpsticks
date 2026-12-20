@@ -163,6 +163,28 @@ public sealed class AxisCurveTests : IDisposable
 		Assert.True(new AxisCurve { Saturation = 0.8 }.IsSaturating);
 	}
 
+	[Theory]
+	// A 3D-mouse rotation setup: gain 1.2 (Saturation 1/1.2), curvature 60 %, exponent 3,
+	// i.e. v = clamp(1.2·x), output = 0.4·v + 0.6·v³.
+	[InlineData(0.0, 0.0)]
+	[InlineData(0.25, 0.1362)]
+	[InlineData(0.5, 0.3696)]
+	[InlineData(-0.5, -0.3696)]
+	[InlineData(0.9, 1.0)]
+	public void LinearShare_MixesALineIntoThePowerCurve(double input, double expected)
+	{
+		using var runtime = BuildRuntime(new() { Saturation = 1 / 1.2, Exponent = 3, LinearShare = 0.4 });
+		_Stick.SetAxisValue(Axis.X, input);
+		runtime.ProcessWithDefaultFrameTime();
+		Assert.Equal(expected, _Output.GetAxisValue(Axis.X), Precision);
+	}
+
+	[Theory]
+	[InlineData(-0.1)]
+	[InlineData(1.1)]
+	public void LinearShare_OutsideZeroToOne_Throws(double share) =>
+		Assert.Throws<ArgumentOutOfRangeException>(() => new AxisCurve { LinearShare = share });
+
 	[Fact]
 	public void Linear_IsLinearAndIsFlatFlagsSetCorrectly()
 	{

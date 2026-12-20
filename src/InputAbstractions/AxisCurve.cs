@@ -24,6 +24,24 @@ public sealed record AxisCurve : IAxisModifier
 	} = InitialExponent;
 
 	/// <summary>
+	/// Share [0, 1] of a straight line mixed into the power curve:
+	/// output = <see cref="Max"/> · sign(x) · (LinearShare · |x| + (1 − LinearShare) · |x|^Exponent).
+	/// Keeps some response near the centre while the ends stay steep, like the "curvature"
+	/// setting of 3D-mouse drivers (curvature 60 % = LinearShare 0.4). 0 (the default) is the
+	/// plain power curve; ignored when <see cref="Exponent"/> is 1.
+	/// </summary>
+	public double LinearShare
+	{
+		get;
+		init
+		{
+			ArgumentOutOfRangeException.ThrowIfNegative(value, nameof(LinearShare));
+			ArgumentOutOfRangeException.ThrowIfGreaterThan(value, 1.0, nameof(LinearShare));
+			field = value;
+		}
+	}
+
+	/// <summary>
 	/// Fraction of the travel (0, 1] at which the curve reaches <see cref="Max"/>; beyond it
 	/// the output stays pinned. The curve is evaluated over the saturated travel, so 0.8 puts
 	/// the whole response into the first 80% of the deflection. 1.0 (the default) leaves the
@@ -94,6 +112,8 @@ public sealed record AxisCurve : IAxisModifier
 	{
 		private readonly AxisCurve _Curve;
 		private readonly double _InverseSaturation;
+		private readonly double _LinearShare;
+		private readonly double _PowerShare;
 
 		public NonLinearRuntimeModifier(AxisCurve axisCurve)
 		{
@@ -105,6 +125,8 @@ public sealed record AxisCurve : IAxisModifier
 
 			_Curve = axisCurve;
 			_InverseSaturation = InverseSaturationOf(axisCurve);
+			_LinearShare = axisCurve.LinearShare;
+			_PowerShare = 1.0 - axisCurve.LinearShare;
 		}
 
 		public double Apply(double input, InputFrame frame, ApplyMode applyMode = ApplyMode.Update)
@@ -115,7 +137,10 @@ public sealed record AxisCurve : IAxisModifier
 				return _Curve.Max * saturated;
 			}
 
-			return _Curve.Max * Math.Sign(saturated) * Math.Pow(Math.Abs(saturated), _Curve.Exponent);
+			// With LinearShare 0 this is exactly Max · sign · |x|^Exponent (0·a + 1·p == p).
+			var magnitude = Math.Abs(saturated);
+			return _Curve.Max * Math.Sign(saturated)
+				* (_LinearShare * magnitude + _PowerShare * Math.Pow(magnitude, _Curve.Exponent));
 		}
 	}
 
