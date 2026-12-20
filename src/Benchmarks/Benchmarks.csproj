@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <!--
+        Frame-cost harness for Runtime.ProcessFrame. The same code runs JIT-compiled
+        (`dotnet run -c Release`) and as a published NativeAOT exe (`dotnet publish -c Release`),
+        so the two can be compared directly. See tools/Run-Benchmarks.ps1.
+    -->
+    <PropertyGroup>
+        <OutputType>Exe</OutputType>
+        <IsPackable>false</IsPackable>
+        <TieredPGO>true</TieredPGO>
+        <ServerGarbageCollector>false</ServerGarbageCollector>
+        <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <ProjectReference Include="..\Config\Config.csproj" />
+        <ProjectReference Include="..\OutputAbstractions\OutputAbstractions.csproj" />
+    </ItemGroup>
+
+</Project>

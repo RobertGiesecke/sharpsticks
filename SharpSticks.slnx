@@ -4,6 +4,7 @@
     <Platform Name="x64" />
     <Platform Name="x86" />
   </Configurations>
+  <Project Path="src/Benchmarks/Benchmarks.csproj" />
   <Project Path="src/Config/Config.csproj" />
   <Project Path="src/Console/Console.csproj" />
   <Project Path="src/DirectInput/DirectInput.csproj" />
