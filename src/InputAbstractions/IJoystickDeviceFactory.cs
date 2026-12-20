@@ -9,6 +9,11 @@ public interface IJoystickDeviceFactory
 	/// every device would be wasteful and may have side effects. Default impl returns
 	/// empty for backends that don't support pre-acquire discovery.
 	ImmutableArray<AvailableInputDevice> EnumerateAvailableInputs() => ImmutableArray<AvailableInputDevice>.Empty;
+
+	/// The platform's system mouse, keyboard and process watcher, or null when the
+	/// backend has none. Profiles that use mouse, keyboard or process sources fail
+	/// at build without one.
+	IHostInputFactory? HostInput => null;
 }
 
 public interface IJoystickDeviceFactory<T> : IJoystickDeviceFactory

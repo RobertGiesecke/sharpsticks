@@ -38,6 +38,13 @@ public static class RuntimeBuilder
 		/// </summary>
 		public TimeSpan? UpdateInterval { get; init; }
 
+		/// <summary>
+		/// System mouse, keyboard and process watcher for <c>Mouse</c>, <c>Keyboard</c>
+		/// and <c>ProcessEvents</c> sources. Opened only when a route uses one; a
+		/// profile that uses them without a host input fails at build.
+		/// </summary>
+		public IHostInputFactory? HostInput { get; init; }
+
 		public required ImmutableArray<TInputDevice> ConnectedDevices { get; init; }
 		public ImmutableArray<IConfigurableRoute> Routes { get; init; } = [];
 		public ImmutableArray<Layer> Layers { get; init; } = [];
@@ -317,7 +324,8 @@ public static class RuntimeBuilder
 						inputSynthesizer,
 						options.InitializeInputSynthesizer,
 						options.UpdateInterval,
-						table);
+						table,
+						options.HostInput);
 				}
 				catch
 				{

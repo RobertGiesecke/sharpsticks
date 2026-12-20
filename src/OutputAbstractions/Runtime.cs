@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using SharpSticks.InputSynthesis.Keyboard;
 using SharpSticks.InputSynthesis.Mouse;
 
 namespace SharpSticks.OutputAbstractions;
@@ -60,14 +61,50 @@ public sealed class Runtime<TInputDevice, TOutputDevice>
 
 	private readonly record struct JoystickButtonSlot(int Slot, int DeviceIndex, int ButtonNumber);
 
+	private readonly record struct KeySlot(int Slot, int Usage);
+
+	private readonly record struct MouseButtonSlot(int Slot, MouseButton Button);
+
+	private readonly record struct ConditionSlot(int Slot, IRuntimeCondition Condition);
+
+	// Mutable: a virtual stick keeps its position here between frames.
+	private struct MouseAxisSlot
+	{
+		public required int Slot;
+		public required MouseAxis Axis;
+		public required MouseAxisMode Mode;
+		public required double Scale;
+		public required int RecenterSlot;
+		public double Position;
+	}
+
 	// Build-time registries, released once the runtime is built (registration is then closed).
 	private PooledDictionary<IAxisSource, int>? _AxisSourceRegistry = new();
 	private PooledDictionary<IButtonSource, int>? _ButtonSourceRegistry = new();
 	private PooledList<JoystickAxisSlot>? _JoystickAxisSlotBuilder = new();
 	private PooledList<JoystickButtonSlot>? _JoystickButtonSlotBuilder = new();
+	private PooledList<KeySlot>? _KeySlotBuilder = new();
+	private PooledList<MouseButtonSlot>? _MouseButtonSlotBuilder = new();
+	private PooledList<ConditionSlot>? _ConditionSlotBuilder = new();
+	private PooledList<MouseAxisSlot>? _MouseAxisSlotBuilder = new();
+
+	// Host inputs, opened on the first source that needs them.
+	private readonly IHostInputFactory? _HostInput;
+	private MouseDevice? _Mouse;
+	private KeyboardDevice? _Keyboard;
+	private MouseState? _MouseState;
+	private KeyboardState? _KeyboardState;
+	private MouseState _LastMouseState;
+	private bool _HasLastMouseState;
+	private const int MouseFailureKey = -1;
+	private const int KeyboardFailureKey = -2;
 
 	private readonly JoystickAxisSlot[] _JoystickAxisSlots;
 	private readonly JoystickButtonSlot[] _JoystickButtonSlots;
+	private readonly KeySlot[] _KeySlots;
+	private readonly MouseButtonSlot[] _MouseButtonSlots;
+	private readonly ConditionSlot[] _ConditionSlots;
+	private readonly MouseAxisSlot[] _MouseAxisSlots;
 	private readonly double[] _AxisValues;
 	private readonly bool[] _AxisAvailable;
 	private readonly bool[] _ButtonsPressed;
@@ -286,9 +323,11 @@ public sealed class Runtime<TInputDevice, TOutputDevice>
 		IInputSynthesizer? inputSynthesizer = null,
 		bool initializeInputSynthesizer = true,
 		TimeSpan? updateInterval = null,
-		LayerRoutingTable? layerTable = null)
+		LayerRoutingTable? layerTable = null,
+		IHostInputFactory? hostInput = null)
 	{
 		Name = name;
+		_HostInput = hostInput;
 		_DebugLogger = debugLogger;
 		_Time = timeSource;
 		_InputSynthesizer = inputSynthesizer;
@@ -524,6 +563,10 @@ public sealed class Runtime<TInputDevice, TOutputDevice>
 		// and lay the slots out for the per-frame resolve.
 		_JoystickAxisSlots = [.._JoystickAxisSlotBuilder!.Span];
 		_JoystickButtonSlots = [.._JoystickButtonSlotBuilder!.Span];
+		_KeySlots = [.._KeySlotBuilder!.Span];
+		_MouseButtonSlots = [.._MouseButtonSlotBuilder!.Span];
+		_ConditionSlots = [.._ConditionSlotBuilder!.Span];
+		_MouseAxisSlots = [.._MouseAxisSlotBuilder!.Span];
 		_AxisValues = new double[_AxisSourceRegistry!.Count];
 		_AxisAvailable = new bool[_AxisValues.Length];
 		_ButtonsPressed = new bool[_ButtonSourceRegistry!.Count];
@@ -533,10 +576,18 @@ public sealed class Runtime<TInputDevice, TOutputDevice>
 		_ButtonSourceRegistry.Dispose();
 		_JoystickAxisSlotBuilder.Dispose();
 		_JoystickButtonSlotBuilder.Dispose();
+		_KeySlotBuilder.Dispose();
+		_MouseButtonSlotBuilder.Dispose();
+		_ConditionSlotBuilder.Dispose();
+		_MouseAxisSlotBuilder.Dispose();
 		_AxisSourceRegistry = null;
 		_ButtonSourceRegistry = null;
 		_JoystickAxisSlotBuilder = null;
 		_JoystickButtonSlotBuilder = null;
+		_KeySlotBuilder = null;
+		_MouseButtonSlotBuilder = null;
+		_ConditionSlotBuilder = null;
+		_MouseAxisSlotBuilder = null;
 	}
 
 	public AxisSourceSlot RegisterAxisSource(IAxisSource source)
@@ -554,6 +605,29 @@ public sealed class Runtime<TInputDevice, TOutputDevice>
 				_JoystickAxisSlotBuilder!.Add(new(
 					slot, DeviceIndexesById[binding.DeviceId], DevicesById[binding.DeviceId], binding));
 				break;
+			case MouseAxisBinding mouseAxis:
+			{
+				if (!(mouseAxis.CountsPerUnit > 0))
+				{
+					throw new InvalidOperationException(
+						$"{mouseAxis}: CountsPerUnit must be positive.");
+				}
+
+				EnsureMouse();
+				// Buttons resolve before axes each frame, so the recenter slot is current.
+				var recenterSlot = mouseAxis is { Mode: MouseAxisMode.VirtualStick, Recenter: { } recenter }
+					? RegisterButtonSource(recenter).Index
+					: -1;
+				_MouseAxisSlotBuilder!.Add(new()
+				{
+					Slot = slot,
+					Axis = mouseAxis.Axis,
+					Mode = mouseAxis.Mode,
+					Scale = (mouseAxis.Invert ? -1.0 : 1.0) / mouseAxis.CountsPerUnit,
+					RecenterSlot = recenterSlot,
+				});
+				break;
+			}
 			default:
 				throw new NotSupportedException($"Axis source {source} is not supported by this runtime.");
 		}
@@ -561,6 +635,14 @@ public sealed class Runtime<TInputDevice, TOutputDevice>
 		registry.Add(source, slot);
 		return new(slot);
 	}
+
+	private void EnsureMouse() =>
+		_Mouse ??= _HostInput?.OpenMouse()
+			?? throw new NotSupportedException("The profile reads the mouse, but this platform provides no mouse input.");
+
+	private void EnsureKeyboard() =>
+		_Keyboard ??= _HostInput?.OpenKeyboard()
+			?? throw new NotSupportedException("The profile reads the keyboard, but this platform provides no keyboard input.");
 
 	public ButtonSourceSlot RegisterButtonSource(IButtonSource source)
 	{
@@ -575,6 +657,28 @@ public sealed class Runtime<TInputDevice, TOutputDevice>
 		{
 			case ButtonBinding binding:
 				_JoystickButtonSlotBuilder!.Add(new(slot, DeviceIndexesById[binding.DeviceId], binding.ButtonNumber));
+				break;
+			case KeyBinding key:
+				if (key.Key.UsagePage != Key.KeyboardUsagePage || key.Key.Usage >= KeyboardState.KeyCount)
+				{
+					throw new NotSupportedException(
+						$"{key}: only keys on the HID keyboard page can be read as input.");
+				}
+
+				EnsureKeyboard();
+				_KeySlotBuilder!.Add(new(slot, key.Key.Usage));
+				break;
+			case MouseButtonBinding mouseButton:
+				if ((uint)(mouseButton.Button.Index - 1) >= 64)
+				{
+					throw new NotSupportedException($"{mouseButton}: mouse buttons are 1..64.");
+				}
+
+				EnsureMouse();
+				_MouseButtonSlotBuilder!.Add(new(slot, mouseButton.Button));
+				break;
+			case IConditionSource condition:
+				_ConditionSlotBuilder!.Add(new(slot, condition.OpenCondition(_HostInput)));
 				break;
 			default:
 				throw new NotSupportedException($"Button source {source} is not supported by this runtime.");
@@ -595,6 +699,43 @@ public sealed class Runtime<TInputDevice, TOutputDevice>
 	private void ResolveSources()
 	{
 		var states = _CurrentStates;
+		// Buttons first: a mouse virtual stick reads its recenter button.
+		var buttonsPressed = _ButtonsPressed;
+		var buttonsAvailable = _ButtonsAvailable;
+		foreach (ref readonly var slot in _JoystickButtonSlots.AsSpan())
+		{
+			ref readonly var entry = ref states[slot.DeviceIndex];
+			var available = entry.HasValue;
+			buttonsAvailable[slot.Slot] = available;
+			buttonsPressed[slot.Slot] = available &&
+				Nullable.GetValueRefOrDefaultRef(in entry).IsButtonPressed(slot.ButtonNumber);
+		}
+
+		if (_KeySlots.Length != 0)
+		{
+			var keyboardAvailable = _KeyboardState.HasValue;
+			ref readonly var keyboard = ref Nullable.GetValueRefOrDefaultRef(in _KeyboardState);
+			foreach (ref readonly var slot in _KeySlots.AsSpan())
+			{
+				buttonsAvailable[slot.Slot] = keyboardAvailable;
+				buttonsPressed[slot.Slot] = keyboardAvailable && keyboard.IsKeyDown(slot.Usage);
+			}
+		}
+
+		var mouseAvailable = _MouseState.HasValue;
+		ref readonly var mouse = ref Nullable.GetValueRefOrDefaultRef(in _MouseState);
+		foreach (ref readonly var slot in _MouseButtonSlots.AsSpan())
+		{
+			buttonsAvailable[slot.Slot] = mouseAvailable;
+			buttonsPressed[slot.Slot] = mouseAvailable && mouse.IsButtonPressed(slot.Button);
+		}
+
+		foreach (ref readonly var slot in _ConditionSlots.AsSpan())
+		{
+			buttonsAvailable[slot.Slot] = true;
+			buttonsPressed[slot.Slot] = slot.Condition.IsActive;
+		}
+
 		var axisValues = _AxisValues;
 		var axisAvailable = _AxisAvailable;
 		foreach (ref readonly var slot in _JoystickAxisSlots.AsSpan())
@@ -613,15 +754,56 @@ public sealed class Runtime<TInputDevice, TOutputDevice>
 			}
 		}
 
-		var buttonsPressed = _ButtonsPressed;
-		var buttonsAvailable = _ButtonsAvailable;
-		foreach (ref readonly var slot in _JoystickButtonSlots.AsSpan())
+		if (_MouseAxisSlots.Length != 0)
 		{
-			ref readonly var entry = ref states[slot.DeviceIndex];
-			var available = entry.HasValue;
-			buttonsAvailable[slot.Slot] = available;
-			buttonsPressed[slot.Slot] = available &&
-				Nullable.GetValueRefOrDefaultRef(in entry).IsButtonPressed(slot.ButtonNumber);
+			ResolveMouseAxes(mouseAvailable, in mouse);
+		}
+	}
+
+	private void ResolveMouseAxes(bool mouseAvailable, in MouseState mouse)
+	{
+		// Movement since the previous frame that had a mouse state; the first one only
+		// takes the baseline.
+		long deltaX = 0, deltaY = 0, deltaWheel = 0;
+		if (mouseAvailable)
+		{
+			if (_HasLastMouseState)
+			{
+				deltaX = mouse.X - _LastMouseState.X;
+				deltaY = mouse.Y - _LastMouseState.Y;
+				deltaWheel = mouse.Wheel - _LastMouseState.Wheel;
+			}
+
+			_LastMouseState = mouse;
+			_HasLastMouseState = true;
+		}
+
+		var axisValues = _AxisValues;
+		var axisAvailable = _AxisAvailable;
+		var buttonsPressed = _ButtonsPressed;
+		foreach (ref var slot in _MouseAxisSlots.AsSpan())
+		{
+			var delta = slot.Axis switch
+			{
+				MouseAxis.X => deltaX,
+				MouseAxis.Y => deltaY,
+				_ => deltaWheel,
+			} * slot.Scale;
+			if (slot.Mode == MouseAxisMode.Delta)
+			{
+				axisValues[slot.Slot] = delta;
+			}
+			else
+			{
+				// The position holds while the mouse is unavailable; only movement and the
+				// recenter button change it.
+				slot.Position = slot.RecenterSlot >= 0 && buttonsPressed[slot.RecenterSlot]
+					? 0.0
+					: Math.Clamp(slot.Position + delta, -1.0, 1.0);
+				axisValues[slot.Slot] = mouseAvailable ? slot.Position : 0.0;
+			}
+
+			axisAvailable[slot.Slot] = mouseAvailable;
 		}
 	}
 
@@ -669,14 +851,33 @@ public sealed class Runtime<TInputDevice, TOutputDevice>
 
 			LogStartup(debugLogger);
 
-			var waitHandles = new WaitHandle[Devices.Length + 1];
-			for (var index = 0; index < Devices.Length; index++)
+			using var handles = new PooledList<WaitHandle>(Devices.Length + 3 + _ConditionSlots.Length);
+			foreach (var device in Devices)
 			{
-				waitHandles[index] = Devices[index].DataAvailable;
+				handles.Add(device.DataAvailable);
 			}
 
+			if (_Mouse is not null)
+			{
+				handles.Add(_Mouse.DataAvailable);
+			}
+
+			if (_Keyboard is not null)
+			{
+				handles.Add(_Keyboard.DataAvailable);
+			}
+
+			foreach (var slot in _ConditionSlots)
+			{
+				if (slot.Condition.Changed is { } changed)
+				{
+					handles.Add(changed);
+				}
+			}
+
+			handles.Add(cancellationToken.WaitHandle);
+			var waitHandles = handles.ToArray();
 			var cancelIndex = waitHandles.Length - 1;
-			waitHandles[cancelIndex] = cancellationToken.WaitHandle;
 
 			while (true)
 			{
@@ -764,6 +965,18 @@ public sealed class Runtime<TInputDevice, TOutputDevice>
 			}
 		}
 
+		if (_Mouse is not null)
+		{
+			_MouseState = ReadHostState(_Mouse.TryReadState(out var mouseState, out var mouseError),
+				mouseState, mouseError, MouseFailureKey);
+		}
+
+		if (_Keyboard is not null)
+		{
+			_KeyboardState = ReadHostState(_Keyboard.TryReadState(out var keyboardState, out var keyboardError),
+				keyboardState, keyboardError, KeyboardFailureKey);
+		}
+
 		ResolveSources();
 		SelectLayer();
 		var shouldLogNow = debugLogger?.ShouldLogNow() is true;
@@ -778,6 +991,22 @@ public sealed class Runtime<TInputDevice, TOutputDevice>
 		// Commit this frame's synthesized events (macro keys + mouse moves/buttons/scroll)
 		// in one batch. No-op when no synthesizer is configured or none were emitted.
 		_InputSynthesizer?.Flush();
+	}
+
+	private T? ReadHostState<T>(bool succeeded, T state, string? error, int failureKey) where T : struct
+	{
+		if (succeeded)
+		{
+			_LastReportedReadFailure.Remove(failureKey);
+			return state;
+		}
+
+		if (_LastReportedReadFailure.Add(failureKey) && error is not null)
+		{
+			Console.Error.WriteLine(error);
+		}
+
+		return null;
 	}
 
 	private int _ActiveLayerId;
@@ -1253,6 +1482,13 @@ public sealed class Runtime<TInputDevice, TOutputDevice>
 		_Macros?.Dispose();
 		_LastReportedReadFailure.Dispose();
 		DisposeDevices(DevicesById.Values);
+		_Mouse?.Dispose();
+		_Keyboard?.Dispose();
+		foreach (var slot in _ConditionSlots)
+		{
+			slot.Condition.Dispose();
+		}
+
 		foreach (var outputDevice in _OutputDevices)
 		{
 			outputDevice.Dispose();

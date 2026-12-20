@@ -17,6 +17,8 @@ public sealed class FakeInputDeviceFactory : IJoystickDeviceFactory<FakeJoystick
 		_Manager = manager;
 	}
 
+	public IHostInputFactory HostInput => _Manager.HostInput;
+
 	public PooledList<FakeJoystickDevice> EnumerateConnectedInputDevices()
 	{
 		var devices = _Manager.InputDevices;

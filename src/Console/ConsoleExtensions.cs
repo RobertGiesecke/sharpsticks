@@ -34,6 +34,12 @@ public static class ConsoleExtensions<TInputDevice, TOutputDevice>
 		/// </summary>
 		public bool InitializeInputSynthesizer { get; init; } = true;
 
+		/// <summary>
+		/// System mouse, keyboard and process watcher. Leave null to use the input
+		/// backend's default (<see cref="IJoystickDeviceFactory.HostInput"/>).
+		/// </summary>
+		public IHostInputFactory? HostInput { get; init; }
+
 		public ImmutableArray<TInputDevice>? ConnectedDevices { get; init; }
 		public ImmutableArray<IConfigurableRoute> Routes { get; init; } = [];
 		public ImmutableArray<Layer> Layers { get; init; } = [];

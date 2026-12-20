@@ -29,6 +29,8 @@ public abstract class CombinedDeviceFactoryBase<TInput, TOutput> : ICombinedDevi
 	public ImmutableArray<AvailableInputDevice> EnumerateAvailableInputs() =>
 		_JoystickDeviceFactory.EnumerateAvailableInputs();
 
+	public IHostInputFactory? HostInput => _JoystickDeviceFactory.HostInput;
+
 	public ImmutableArray<AvailableOutputDevice> EnumerateAvailableOutputs() =>
 		_OutputDeviceFactory.EnumerateAvailableOutputs();
 

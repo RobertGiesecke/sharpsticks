@@ -1,0 +1,46 @@
+namespace SharpSticks.InputAbstractions;
+
+/// <summary>
+/// Inputs the host system provides beside joysticks: the system mouse and keyboard, and
+/// the state of other processes. The runtime opens each one only when a registered source
+/// needs it, so a profile that never references the mouse never touches it. A member
+/// returns null when the platform has no implementation; the runtime then fails at build.
+/// </summary>
+public interface IHostInputFactory
+{
+	MouseDevice? OpenMouse();
+
+	KeyboardDevice? OpenKeyboard();
+
+	IRuntimeCondition? OpenProcessCondition(ProcessCondition condition);
+}
+
+/// <summary>
+/// A boolean input that is not a device button, opened once at build time. The runtime
+/// samples <see cref="IsActive"/> once per frame into the condition's button slot.
+/// </summary>
+public interface IRuntimeCondition : IDisposable
+{
+	bool IsActive { get; }
+
+	/// <summary>
+	/// Signalled when <see cref="IsActive"/> may have changed, so the run loop wakes for it
+	/// instead of only noticing on the next device event. Null if the condition only
+	/// changes when something else already wakes the loop.
+	/// </summary>
+	WaitHandle? Changed { get; }
+}
+
+/// <summary>
+/// A button source backed by an <see cref="IRuntimeCondition"/> rather than a device:
+/// "pressed" while the condition holds. Works anywhere a button does (routes, layers,
+/// macros, <c>WhenButtonPressed</c>).
+/// </summary>
+public interface IConditionSource : IButtonSource
+{
+	IRuntimeCondition OpenCondition(IHostInputFactory? hostInput);
+
+	void IFillDevices.FillDevices(ICollection<int> deviceIds)
+	{
+	}
+}

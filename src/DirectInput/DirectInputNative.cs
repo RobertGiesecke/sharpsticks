@@ -5,6 +5,19 @@ namespace SharpSticks.DirectInput;
 internal static unsafe partial class DirectInputNative
 {
 	public const uint DiDfAbsAxis = 0x00000001;
+	public const uint DiDfRelAxis = 0x00000002;
+	public const uint DiDftAxis = 0x00000003;
+	public const uint DiDftButton = 0x0000000C;
+	public const uint DiDftAnyInstance = 0x00FFFF00;
+	public const uint DiDftOptional = 0x80000000;
+	public static uint DiDftMakeInstance(int instance) => ((uint)instance & 0xFFFF) << 8;
+
+	public static readonly Guid GuidSysMouse = new(0x6F1D2B60, 0xD5A0, 0x11CF, 0xBF, 0xC7, 0x44, 0x45, 0x53, 0x54, 0x00, 0x00);
+	public static readonly Guid GuidSysKeyboard = new(0x6F1D2B61, 0xD5A0, 0x11CF, 0xBF, 0xC7, 0x44, 0x45, 0x53, 0x54, 0x00, 0x00);
+	public static readonly Guid GuidXAxis = new(0xA36D02E0, 0xC9F3, 0x11CF, 0xBF, 0xC7, 0x44, 0x45, 0x53, 0x54, 0x00, 0x00);
+	public static readonly Guid GuidYAxis = new(0xA36D02E1, 0xC9F3, 0x11CF, 0xBF, 0xC7, 0x44, 0x45, 0x53, 0x54, 0x00, 0x00);
+	public static readonly Guid GuidZAxis = new(0xA36D02E2, 0xC9F3, 0x11CF, 0xBF, 0xC7, 0x44, 0x45, 0x53, 0x54, 0x00, 0x00);
+	public static readonly Guid GuidKey = new(0x55728220, 0xD33C, 0x11CF, 0xBF, 0xC7, 0x44, 0x45, 0x53, 0x54, 0x00, 0x00);
 	public const uint DiPhByOffset = 1;
 	public const uint DiSclNonExclusive = 0x00000002;
 	public const uint DiSclBackground = 0x00000008;
@@ -179,6 +192,13 @@ internal static unsafe partial class DirectInputNative
 	{
 		var vtable = *(DirectInputDevice8VTable**)device;
 		return vtable->Poll(device);
+	}
+
+	public static int GetDeviceState(nint device, int size, void* data)
+	{
+		var vtable = *(DirectInputDevice8VTable**)device;
+		var getDeviceState = (delegate* unmanaged[Stdcall]<nint, int, void*, int>)vtable->GetDeviceState;
+		return getDeviceState(device, size, data);
 	}
 
 	public static int GetDeviceState(nint device, out DirectInputJoyState2 state)

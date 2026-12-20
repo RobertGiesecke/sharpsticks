@@ -38,6 +38,12 @@ public sealed class FakeDeviceManager : IDisposable
 	public FakeTimeSource TimeSource { get; } = new();
 
 	/// <summary>
+	/// Fake system mouse, keyboard and processes, handed to every runtime built via
+	/// <see cref="BuildRuntime"/> unless the options name another host input.
+	/// </summary>
+	public FakeHostInput HostInput { get; } = new();
+
+	/// <summary>
 	/// Builds a runtime on this manager's fakes: unless the options say
 	/// otherwise, wires in <see cref="OutputDeviceFactory"/> and
 	/// <see cref="TimeSource"/>. Tests should build through this instead of
@@ -54,6 +60,7 @@ public sealed class FakeDeviceManager : IDisposable
 		{
 			OutputDeviceFactory = options.OutputDeviceFactory ?? OutputDeviceFactory,
 			TimeSource = options.TimeSource ?? TimeSource,
+			HostInput = options.HostInput ?? HostInput,
 		});
 	}
 
@@ -121,5 +128,7 @@ public sealed class FakeDeviceManager : IDisposable
 		{
 			device.Dispose();
 		}
+
+		HostInput.Dispose();
 	}
 }

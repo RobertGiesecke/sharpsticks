@@ -4,6 +4,8 @@ public sealed class DirectInputJoystickDeviceFactory : IJoystickDeviceFactory<Di
 {
 	public static readonly DirectInputJoystickDeviceFactory Instance = new();
 
+	public IHostInputFactory HostInput => DirectInputHostInput.Instance;
+
 	public PooledList<DirectInputJoystickDevice> EnumerateConnectedInputDevices()
 	{
 		var directInput = DirectInputDeviceEnumerator.GetOrCreateContext();
