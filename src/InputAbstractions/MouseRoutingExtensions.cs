@@ -11,7 +11,7 @@ public static class MouseRoutingExtensions
 	/// deflection.
 	/// </summary>
 	public static AxisToMouseRoute RouteToMouse(
-		this AxisBinding source,
+		this IAxisSource source,
 		MouseDirection direction,
 		MouseMovement? movement = null,
 		double sensitivity = 1000.0,
@@ -29,7 +29,7 @@ public static class MouseRoutingExtensions
 		};
 
 	/// <summary>Route this button to a synthesized mouse button (held while the source is held).</summary>
-	public static ButtonToTargetRoute RouteToMouse(this ButtonBinding source, OutputMouseButton button) =>
+	public static ButtonToTargetRoute RouteToMouse(this IButtonSource source, OutputMouseButton button) =>
 		new() { Source = source, Target = new MouseButtonTarget { Button = button } };
 
 	/// <summary>
@@ -38,7 +38,7 @@ public static class MouseRoutingExtensions
 	/// per second at full deflection.
 	/// </summary>
 	public static AxisToScrollRoute RouteToScroll(
-		this AxisBinding source,
+		this IAxisSource source,
 		ScrollAxis axis,
 		MouseScrollUnit unit = MouseScrollUnit.Notch,
 		double sensitivity = 10.0,
@@ -54,13 +54,13 @@ public static class MouseRoutingExtensions
 
 	/// <summary>Route this button to a scroll increment: one pulse per press in <paramref name="direction"/>.</summary>
 	public static ButtonToTargetRoute RouteToScroll(
-		this ButtonBinding source,
+		this IButtonSource source,
 		ScrollDirection direction,
 		int amount = 1,
 		MouseScrollUnit unit = MouseScrollUnit.Notch) =>
 		new() { Source = source, Target = ScrollTarget.Towards(direction, amount, unit) };
 
 	/// <summary>Route this button to a keyboard key (held while the source is held).</summary>
-	public static ButtonToTargetRoute RouteToKey(this ButtonBinding source, Key key) =>
+	public static ButtonToTargetRoute RouteToKey(this IButtonSource source, Key key) =>
 		new() { Source = source, Target = new KeyTarget(key) };
 }

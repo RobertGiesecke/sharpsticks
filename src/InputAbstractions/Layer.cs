@@ -53,18 +53,18 @@ public union LayerReference(Layer, string)
 /// <summary>Associates a route (including a combined route) with a layer.</summary>
 public sealed record LayeredRoute(IConfigurableRoute Route, LayerReference Layer) : IConfigurableRoute;
 
-public sealed record LayerCycleRoute(ButtonBinding Source, ImmutableArray<LayerReference> Layers) : IConfigurableRoute;
+public sealed record LayerCycleRoute(IButtonSource Source, ImmutableArray<LayerReference> Layers) : IConfigurableRoute;
 
-public sealed record LayerHoldRoute(ButtonBinding Source, LayerReference Layer, bool Inverted = false) : IConfigurableRoute;
+public sealed record LayerHoldRoute(IButtonSource Source, LayerReference Layer, bool Inverted = false) : IConfigurableRoute;
 
 public static class LayerRoutingExtensions
 {
 	public static LayeredRoute In(this IConfigurableRoute route, LayerReference layer) =>
 		new(route, layer);
 
-	public static LayerCycleRoute CycleLayers(this ButtonBinding source, params ReadOnlySpan<LayerReference> layers) =>
+	public static LayerCycleRoute CycleLayers(this IButtonSource source, params ReadOnlySpan<LayerReference> layers) =>
 		new(source, [..layers]);
 
-	public static LayerHoldRoute UseLayer(this ButtonBinding source, LayerReference layer, bool inverted = false) =>
+	public static LayerHoldRoute UseLayer(this IButtonSource source, LayerReference layer, bool inverted = false) =>
 		new(source, layer, inverted);
 }

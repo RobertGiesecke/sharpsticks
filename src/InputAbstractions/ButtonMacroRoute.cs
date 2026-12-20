@@ -8,14 +8,14 @@ namespace SharpSticks.InputAbstractions;
 /// </summary>
 public sealed record ButtonMacroRoute : IBoundRoute, IConfigurableRoute
 {
-	public required ButtonBinding Binding { get; init; }
+	public required IButtonSource Binding { get; init; }
 	public ImmutableArray<IMacroAction> OnPress { get; init; } = [];
 	public ImmutableArray<IMacroAction> OnRelease { get; init; } = [];
 
 	public const MacroReentry DefaultReentry = MacroReentry.QueueUntilDone;
 	public MacroReentry Reentry { get; init; } = DefaultReentry;
 
-	InputBinding IBoundRoute.InputBinding => Binding;
+	IFillDevices IBoundRoute.InputSource => Binding;
 
 	public IMergeableObject Merge(MergeObjectContext context)
 	{

@@ -7,7 +7,15 @@ internal readonly record struct LayerRoute<T>(T Route, int LayerId) where T : IR
 
 internal readonly record struct LayerRouteInfo(int LayerId, object? Source, object? Target, bool ExclusiveTarget = false);
 
-internal readonly record struct AxisSourceEvent(int DeviceId, Axis Axis);
+internal readonly record struct AxisSourceEvent(int DeviceId, Axis Axis)
+{
+	/// <summary>
+	/// The key "same source" compares by: a joystick axis is the same source whatever its
+	/// invert/deadzone settings; any other source compares by its own equality.
+	/// </summary>
+	public static object KeyOf(IAxisSource source) =>
+		source is AxisBinding binding ? new AxisSourceEvent(binding.DeviceId, binding.Axis) : source;
+}
 internal readonly record struct MouseTargetEvent(MouseDirection Direction);
 internal readonly record struct ScrollTargetEvent(ScrollAxis Axis, MouseScrollUnit Unit);
 
@@ -114,15 +122,15 @@ public sealed class LayerRoutingTable
 		foreach (var entry in buttons)
 			infos[offset++] = new(entry.LayerId, entry.Route.Source, entry.Route.Target);
 		foreach (var entry in axes)
-			infos[offset++] = new(entry.LayerId, new AxisSourceEvent(entry.Route.Source.DeviceId, entry.Route.Source.Axis), entry.Route.OutputBinding, true);
+			infos[offset++] = new(entry.LayerId, AxisSourceEvent.KeyOf(entry.Route.Source), entry.Route.OutputBinding, true);
 		foreach (var entry in macros)
 			infos[offset++] = new(entry.LayerId, entry.Route.Binding, null);
 		foreach (var entry in zones)
-			infos[offset++] = new(entry.LayerId, new AxisSourceEvent(entry.Route.Source.DeviceId, entry.Route.Source.Axis), entry.Route.Target);
+			infos[offset++] = new(entry.LayerId, AxisSourceEvent.KeyOf(entry.Route.Source), entry.Route.Target);
 		foreach (var entry in mouse)
-			infos[offset++] = new(entry.LayerId, new AxisSourceEvent(entry.Route.Source.DeviceId, entry.Route.Source.Axis), new MouseTargetEvent(entry.Route.Direction));
+			infos[offset++] = new(entry.LayerId, AxisSourceEvent.KeyOf(entry.Route.Source), new MouseTargetEvent(entry.Route.Direction));
 		foreach (var entry in scroll)
-			infos[offset++] = new(entry.LayerId, new AxisSourceEvent(entry.Route.Source.DeviceId, entry.Route.Source.Axis), new ScrollTargetEvent(entry.Route.Axis, entry.Route.Unit));
+			infos[offset++] = new(entry.LayerId, AxisSourceEvent.KeyOf(entry.Route.Source), new ScrollTargetEvent(entry.Route.Axis, entry.Route.Unit));
 
 		var selections = new LayerSelection[layers.Count];
 		for (var root = 0; root < layers.Count; root++)

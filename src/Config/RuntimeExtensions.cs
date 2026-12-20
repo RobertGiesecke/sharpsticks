@@ -296,7 +296,13 @@ public static class RuntimeExtensions
 			},
 			WhenButtonPressedAxisModifier whenBtnPressed => whenBtnPressed with
 			{
-				Buttons = [..whenBtnPressed.Buttons.Select(b => b with { DeviceId = Translate(b.DeviceId, map) })],
+				// Only joystick buttons carry a device id to rewrite.
+				Buttons =
+				[
+					..whenBtnPressed.Buttons.Select(b => b is ButtonBinding binding
+						? binding with { DeviceId = Translate(binding.DeviceId, map) }
+						: b),
+				],
 				WhenPressed = TranslateModifier(whenBtnPressed.WhenPressed, map),
 				WhenNotPressed = TranslateModifier(whenBtnPressed.WhenNotPressed, map),
 			},

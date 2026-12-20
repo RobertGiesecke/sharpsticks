@@ -11,7 +11,7 @@ namespace SharpSticks.InputAbstractions;
 /// </summary>
 public sealed record AxisToMouseRoute : IConfigurableRoute, IMergeableObject<AxisToMouseRoute>
 {
-	public required AxisBinding Source { get; init; }
+	public required IAxisSource Source { get; init; }
 	public required MouseDirection Direction { get; init; }
 	public MouseMovement Movement { get; init; } = MouseMovement.Relative;
 	public IAxisModifier? Modifier { get; init; }

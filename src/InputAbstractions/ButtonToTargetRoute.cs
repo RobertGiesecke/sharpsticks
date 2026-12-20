@@ -8,7 +8,7 @@ namespace SharpSticks.InputAbstractions;
 /// </summary>
 public sealed record ButtonToTargetRoute : IConfigurableRoute, IMergeableObject<ButtonToTargetRoute>
 {
-    public required ButtonBinding Source { get; init; }
+    public required IButtonSource Source { get; init; }
     public required ButtonTarget Target { get; init; }
 
     public ButtonToTargetRoute Merge(MergeObjectContext context)

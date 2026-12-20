@@ -3,7 +3,7 @@ namespace SharpSticks.InputAbstractions;
 internal sealed record MergeAxesModifier : IAxisModifier,
 	IMergeableObject<MergeAxesModifier>
 {
-	private AxisBinding Second { get; init; }
+	private IAxisSource Second { get; init; }
 	private readonly double _SecondScale;
 	private readonly double _SecondOffset;
 	private IAxisModifier? SecondModifier { get; init; }
@@ -11,7 +11,7 @@ internal sealed record MergeAxesModifier : IAxisModifier,
 	private readonly MergeMode _Mode;
 
 	public MergeAxesModifier(
-		AxisBinding second,
+		IAxisSource second,
 		double secondScale,
 		double secondOffset,
 		IAxisModifier? secondModifier,
@@ -28,7 +28,7 @@ internal sealed record MergeAxesModifier : IAxisModifier,
 
 	public void FillDevices(ICollection<int> deviceIds)
 	{
-		deviceIds.Add(Second.DeviceId);
+		Second.FillDevices(deviceIds);
 		SecondModifier?.FillDevices(deviceIds);
 		FirstModifier?.FillDevices(deviceIds);
 	}

@@ -2,5 +2,6 @@
 
 public interface IBoundRoute : IConfigurableRoute, IMergeableObject
 {
-	InputBinding InputBinding { get; }
+	/// <summary>The route's input: an <see cref="IAxisSource"/> or <see cref="IButtonSource"/>.</summary>
+	IFillDevices InputSource { get; }
 }

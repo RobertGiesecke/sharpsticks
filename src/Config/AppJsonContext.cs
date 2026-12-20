@@ -11,7 +11,8 @@ namespace SharpSticks.Config;
 [JsonSourceGenerationOptions(
 	WriteIndented = true,
 	PropertyNameCaseInsensitive = true,
-	GenerationMode = JsonSourceGenerationMode.Metadata)]
+	GenerationMode = JsonSourceGenerationMode.Metadata,
+	Converters = [typeof(JoystickButtonSourceJsonConverter)])]
 [JsonSerializable(typeof(AppConfig))]
 [JsonSerializable(typeof(ItbMinimalConfig))]
 [JsonSerializable(typeof(IAxisModifier))]
@@ -19,6 +20,7 @@ namespace SharpSticks.Config;
 [JsonSerializable(typeof(BlendedAxisCurve))]
 [JsonSerializable(typeof(WhenButtonPressedAxisModifier))]
 [JsonSerializable(typeof(AxisBinding))]
+[JsonSerializable(typeof(ButtonBinding))]
 public sealed partial class AppJsonContext : JsonSerializerContext
 {
 	/// <summary>
@@ -56,4 +58,26 @@ public sealed partial class AppJsonContext : JsonSerializerContext
 			};
 		}),
 	};
+}
+
+/// <summary>
+/// Button sources in the JSON config are joystick buttons, written exactly as a
+/// <see cref="ButtonBinding"/> (no type discriminator), so existing configs keep reading.
+/// </summary>
+//TODO: Config support for non-joystick button sources (keyboard keys, mouse buttons, process conditions) — via the DTO layer, not by serializing runtime types.
+internal sealed class JoystickButtonSourceJsonConverter : JsonConverter<IButtonSource>
+{
+	public override IButtonSource? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+		JsonSerializer.Deserialize(ref reader, (JsonTypeInfo<ButtonBinding>)options.GetTypeInfo(typeof(ButtonBinding)));
+
+	public override void Write(Utf8JsonWriter writer, IButtonSource value, JsonSerializerOptions options)
+	{
+		if (value is not ButtonBinding binding)
+		{
+			throw new NotSupportedException(
+				$"Only joystick buttons can be written to the JSON config, not '{value.GetType().Name}'.");
+		}
+
+		JsonSerializer.Serialize(writer, binding, (JsonTypeInfo<ButtonBinding>)options.GetTypeInfo(typeof(ButtonBinding)));
+	}
 }

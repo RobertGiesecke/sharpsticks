@@ -12,7 +12,7 @@ public sealed record WhenButtonPressedAxisModifier :
 	IAxisModifier,
 	IMergeableObject<WhenButtonPressedAxisModifier>
 {
-	public required ImmutableArray<ButtonBinding> Buttons { get; init; }
+	public required ImmutableArray<IButtonSource> Buttons { get; init; }
 	public IAxisModifier? WhenPressed { get; init; }
 	public IAxisModifier? WhenNotPressed { get; init; }
 
@@ -139,9 +139,9 @@ public sealed record WhenButtonPressedAxisModifier :
 
 	public void FillDevices(ICollection<int> deviceIds)
 	{
-		foreach (var buttonBinding in Buttons)
+		foreach (var button in Buttons)
 		{
-			deviceIds.Add(buttonBinding.DeviceId);
+			button.FillDevices(deviceIds);
 		}
 
 		WhenPressed?.FillDevices(deviceIds);

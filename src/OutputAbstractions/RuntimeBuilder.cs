@@ -141,12 +141,8 @@ public static class RuntimeBuilder
 
 			foreach (var route in buttonToTargetRoutes)
 			{
-				if (route.Source.ButtonNumber < 1)
-				{
-					throw new InvalidOperationException("Source buttons are 1-based.");
-				}
-
-				referencedDeviceIds.Add(route.Source.DeviceId);
+				ValidateButtonSource(route.Source);
+				route.Source.FillDevices(referencedDeviceIds);
 
 				// Only vJoy targets reference an output device; key/mouse/scroll go to the synthesizer.
 				if (route.Target is OutputButtonBinding outputButton)
@@ -179,7 +175,7 @@ public static class RuntimeBuilder
 						$"Target axis '{mapping.OutputBinding.Axis}' on Output device {mapping.OutputBinding.OutputDeviceId} is mapped more than once.");
 				}
 
-				referencedDeviceIds.Add(mapping.Source.DeviceId);
+				mapping.Source.FillDevices(referencedDeviceIds);
 				if (mapping.Modifier is { } m)
 				{
 					m.FillDevices(referencedDeviceIds);
@@ -190,12 +186,8 @@ public static class RuntimeBuilder
 
 			foreach (var route in macroRoutes)
 			{
-				if (route.Binding.ButtonNumber < 1)
-				{
-					throw new InvalidOperationException("Source buttons are 1-based.");
-				}
-
-				referencedDeviceIds.Add(route.Binding.DeviceId);
+				ValidateButtonSource(route.Binding);
+				route.Binding.FillDevices(referencedDeviceIds);
 
 				foreach (var action in route.OnPress)
 				{
@@ -229,7 +221,7 @@ public static class RuntimeBuilder
 						"AxisZoneRoute.PulseDuration must be positive when Mode is Pulse.");
 				}
 
-				referencedDeviceIds.Add(route.Source.DeviceId);
+				route.Source.FillDevices(referencedDeviceIds);
 
 				// A vJoy-targeted zone with no button source still needs the device to expose
 				// the button, so register it as an auxiliary output.
@@ -251,20 +243,19 @@ public static class RuntimeBuilder
 
 			foreach (var route in axisToMouseRoutes)
 			{
-				referencedDeviceIds.Add(route.Source.DeviceId);
+				route.Source.FillDevices(referencedDeviceIds);
 				route.Modifier?.FillDevices(referencedDeviceIds);
 			}
 
 			foreach (var route in axisToScrollRoutes)
 			{
-				referencedDeviceIds.Add(route.Source.DeviceId);
+				route.Source.FillDevices(referencedDeviceIds);
 				route.Modifier?.FillDevices(referencedDeviceIds);
 			}
 			foreach (var control in cycles.Select(cycle => cycle.Source).Concat(holds.Select(hold => hold.Source)))
 			{
-				if (control.ButtonNumber < 1)
-					throw new InvalidOperationException("Source buttons are 1-based.");
-				referencedDeviceIds.Add(control.DeviceId);
+				ValidateButtonSource(control);
+				control.FillDevices(referencedDeviceIds);
 			}
 
 			foreach (var output in auxiliaryOutputButtons)
@@ -426,6 +417,14 @@ public static class RuntimeBuilder
 					}
 				}
 			}
+		}
+	}
+
+	private static void ValidateButtonSource(IButtonSource source)
+	{
+		if (source is ButtonBinding { ButtonNumber: < 1 })
+		{
+			throw new InvalidOperationException("Source buttons are 1-based.");
 		}
 	}
 }

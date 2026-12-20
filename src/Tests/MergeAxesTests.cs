@@ -226,7 +226,7 @@ public sealed class MergeAxesTests : IDisposable
 				Mode = MergeMode.Sum,
 			});
 
-		Assert.Equal(Axis.X, route.Source.Axis);
+		Assert.Equal(Axis.X, Assert.IsType<AxisBinding>(route.Source).Axis);
 		Assert.Equal(Axis.X, route.OutputBinding.Axis);
 		Assert.NotNull(route.Modifier);
 	}

@@ -11,7 +11,7 @@ namespace SharpSticks.InputAbstractions;
 /// </summary>
 public sealed record AxisToScrollRoute : IConfigurableRoute, IMergeableObject<AxisToScrollRoute>
 {
-    public required AxisBinding Source { get; init; }
+    public required IAxisSource Source { get; init; }
     public required ScrollAxis Axis { get; init; }
     public MouseScrollUnit Unit { get; init; } = MouseScrollUnit.Notch;
 

@@ -8,7 +8,7 @@ namespace SharpSticks.InputAbstractions;
 /// </summary>
 public sealed record AxisZoneRoute : IConfigurableRoute, IMergeableObject<AxisZoneRoute>
 {
-    public required AxisBinding Source { get; init; }
+    public required IAxisSource Source { get; init; }
     public required ButtonTarget Target { get; init; }
     public required double Min { get; init; }
     public required double Max { get; init; }

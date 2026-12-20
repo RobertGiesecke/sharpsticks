@@ -597,7 +597,7 @@ public sealed class AppConfigTests : IDisposable
 	{
 		var modifier = new WhenButtonPressedAxisModifier
 		{
-			Buttons = [new(stickDeviceId, 1)],
+			Buttons = [new ButtonBinding(stickDeviceId, 1)],
 			WhenPressed = new AxisCurve { Max = 0.5 },
 			WhenNotPressed = new BlendedAxisCurve
 			{

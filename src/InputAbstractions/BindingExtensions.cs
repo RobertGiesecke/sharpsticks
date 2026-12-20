@@ -86,7 +86,7 @@ public static class BindingExtensions
 
 	[OverloadResolutionPriority(1)]
 	public static AxisRoute RouteTo(
-		this AxisBinding binding,
+		this IAxisSource binding,
 		OutputAxisBinding outputBinding,
 		double scale = 1.0,
 		double offset = 0.0,
@@ -102,7 +102,7 @@ public static class BindingExtensions
 
 	[OverloadResolutionPriority(1)]
 	public static AxisRoute RouteAxis(
-		this AxisBinding binding,
+		this IAxisSource binding,
 		uint outputDeviceId,
 		Axis outputAxis,
 		double scale = 1.0,
@@ -117,7 +117,7 @@ public static class BindingExtensions
 
 	[OverloadResolutionPriority(2)]
 	public static AxisRoute RouteTo(
-		this AxisBinding binding,
+		this IAxisSource binding,
 		OutputAxisBinding outputBinding,
 		RouteAxisOptions? options = null)
 	{
@@ -147,7 +147,7 @@ public static class BindingExtensions
 
 	[OverloadResolutionPriority(2)]
 	public static AxisRoute RouteAxis(
-		this AxisBinding binding,
+		this IAxisSource binding,
 		uint outputDeviceId,
 		Axis outputAxis,
 		RouteAxisOptions? options = null) =>
@@ -157,8 +157,8 @@ public static class BindingExtensions
 			options);
 
 	public static AxisRoute MergeWith(
-		this AxisBinding first,
-		AxisBinding second,
+		this IAxisSource first,
+		IAxisSource second,
 		MergeAxesOptions options)
 	{
 		var (firstScale, firstOffset) = ResolveScaleOffset(options.First);
@@ -203,14 +203,14 @@ public static class BindingExtensions
 			Options = options,
 		};
 
-	public static ButtonToTargetRoute RouteButton(this ButtonBinding binding, uint outputDeviceId, int targetButton) =>
+	public static ButtonToTargetRoute RouteButton(this IButtonSource binding, uint outputDeviceId, int targetButton) =>
 		binding.RouteTo(new OutputButtonBinding(outputDeviceId, targetButton));
 
-	public static ButtonToTargetRoute RouteTo(this ButtonBinding binding, OutputButtonBinding outputBinding) =>
+	public static ButtonToTargetRoute RouteTo(this IButtonSource binding, OutputButtonBinding outputBinding) =>
 		new() { Source = binding, Target = outputBinding };
 
 	public static AxisZoneRoute RouteWhenInRange(
-		this AxisBinding axis,
+		this IAxisSource axis,
 		double min,
 		double max,
 		ButtonTarget output,
@@ -252,7 +252,7 @@ public static class BindingExtensions
 	}
 
 	public static IEnumerable<AxisZoneRoute> RouteZones(
-		this AxisBinding axis,
+		this IAxisSource axis,
 		IEnumerable<AxisZone> zones,
 		AxisZoneOptions? options = null)
 	{
@@ -300,7 +300,7 @@ public static class BindingExtensions
 		public MacroReentry? Reentry { get; init; }
 	}
 
-	public static ButtonMacroRoute ComplexRoute(this ButtonBinding binding, ComplexRouteOptions options) =>
+	public static ButtonMacroRoute ComplexRoute(this IButtonSource binding, ComplexRouteOptions options) =>
 		new()
 		{
 			Binding = binding,
@@ -309,7 +309,7 @@ public static class BindingExtensions
 			OnRelease = options.OnRelease,
 		};
 
-	public static ButtonMacroRoute PressFor(this ButtonBinding binding, OutputButtonBinding outputButton, TimeSpan duration) =>
+	public static ButtonMacroRoute PressFor(this IButtonSource binding, OutputButtonBinding outputButton, TimeSpan duration) =>
 		new()
 		{
 			Binding = binding,
@@ -320,7 +320,7 @@ public static class BindingExtensions
 	/// <summary>
 	/// press for 15ms
 	/// </summary>
-	public static ButtonMacroRoute PressShortly(this ButtonBinding binding, OutputButtonBinding outputButton) => 
+	public static ButtonMacroRoute PressShortly(this IButtonSource binding, OutputButtonBinding outputButton) => 
 		binding.PressFor(outputButton, TimeSpan.FromMilliseconds(15));
 
 	public static ButtonsRoutedToOutput<TDevice> RouteButtonsToOutput<TDevice>(

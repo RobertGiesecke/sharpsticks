@@ -149,7 +149,7 @@ public sealed class Runtime<TInputDevice, TOutputDevice>
 
 		public required bool IsFirstBinding { get; init; }
 		public required bool IsLastBinding { get; init; }
-		public required ButtonBinding? ButtonBinding { get; init; }
+		public required IButtonSource? ButtonSource { get; init; }
 		/// <summary>Button source slot index; -1 for a target without a button source.</summary>
 		public required int SourceSlot { get; init; }
 		public required int RouteIndex { get; init; }
@@ -159,10 +159,10 @@ public sealed class Runtime<TInputDevice, TOutputDevice>
 	{
 		public required TOutputDevice OutputDevice { get; init; }
 		public required AxisSourceSlot SourceSlot { get; init; }
-		// Device + index are only used to log the raw sample.
+		// Only used to log the raw sample of a joystick source.
 		public required int SourceDeviceIndex { get; init; }
-		public required TInputDevice SourceDevice { get; init; }
-		public required AxisBinding Source { get; init; }
+		public required TInputDevice? SourceDevice { get; init; }
+		public required IAxisSource Source { get; init; }
 		public required Axis OutputAxis { get; init; }
 		public required double Scale { get; init; }
 		public required double Offset { get; init; }
@@ -376,7 +376,7 @@ public sealed class Runtime<TInputDevice, TOutputDevice>
 					{
 						OutputButtonStateIndex = outputButtonStateIndex,
 						Target = target,
-						ButtonBinding = null,
+						ButtonSource = null,
 						SourceSlot = -1,
 						RouteIndex = -1,
 						IsFirstBinding = true,
@@ -392,7 +392,7 @@ public sealed class Runtime<TInputDevice, TOutputDevice>
 					{
 						OutputButtonStateIndex = outputButtonStateIndex,
 						Target = target,
-						ButtonBinding = source,
+						ButtonSource = source,
 						SourceSlot = RegisterButtonSource(source).Index,
 						RouteIndex = routeIndex,
 						IsFirstBinding = i == 0,
@@ -416,8 +416,8 @@ public sealed class Runtime<TInputDevice, TOutputDevice>
 				// ReSharper disable once AccessToDisposedClosure
 				OutputDevice = outputDevices[outputDeviceIndexes[route.OutputBinding.OutputDeviceId]],
 				SourceSlot = RegisterAxisSource(route.Source),
-				SourceDeviceIndex = DeviceIndexesById[route.Source.DeviceId],
-				SourceDevice = DevicesById[route.Source.DeviceId],
+				SourceDeviceIndex = route.Source is AxisBinding joystickAxis ? DeviceIndexesById[joystickAxis.DeviceId] : -1,
+				SourceDevice = route.Source is AxisBinding joystickAxisDevice ? DevicesById[joystickAxisDevice.DeviceId] : null,
 				Source = route.Source,
 				OutputAxis = route.OutputBinding.Axis,
 				Scale = route.Scale,
@@ -1084,12 +1084,12 @@ public sealed class Runtime<TInputDevice, TOutputDevice>
 		var pressed = _ButtonsPressed;
 		for (var i = 0; i < routes.Length; i++)
 		{
-			ButtonBinding? assertingBinding = null;
+			IButtonSource? assertingBinding = null;
 
 			while (true)
 			{
 				var route = routes[i];
-				if (route is { SourceSlot: >= 0, ButtonBinding: { } buttonBinding } &&
+				if (route is { SourceSlot: >= 0, ButtonSource: { } buttonBinding } &&
 				    _ActiveSelection.Buttons[route.RouteIndex] &&
 				    pressed[route.SourceSlot])
 				{
@@ -1116,7 +1116,7 @@ public sealed class Runtime<TInputDevice, TOutputDevice>
 
 	// Precondition: called only for a group's last binding (IsLastBinding).
 	private void UpdateRouteButtonState(
-		in ButtonBinding? assertingBinding,
+		in IButtonSource? assertingBinding,
 		in OutputButtonWithBindings route,
 		DebugLogger? debugLines)
 	{
@@ -1154,8 +1154,10 @@ public sealed class Runtime<TInputDevice, TOutputDevice>
 		x.LastApplied = isPressed;
 
 		debugLines?.WriteLine(
-			$"{(assertingBinding is { } bound
+			$"{(assertingBinding is ButtonBinding bound
 				? Utils.FormatInterpolation($"button {bound.DeviceId}:{bound.ButtonNumber} -> ")
+				: assertingBinding is { } otherSource
+				? Utils.FormatInterpolation($"button {otherSource.ToString()} -> ")
 				: isPressed
 					? Utils.FormatInterpolation($"macro -> ")
 					: NumberFormattingDebugInterpolatedStringHandler.Empty())}" +
@@ -1195,11 +1197,23 @@ public sealed class Runtime<TInputDevice, TOutputDevice>
 
 	private void LogAxisRoute(OutputAxisRoute route, double output, DebugLogger debugLines)
 	{
-		var sample = route.SourceDevice.ReadAxisDebugSample(
-			_CurrentStates[route.SourceDeviceIndex].GetValueOrDefault(), route.Source);
+		if (route.Source is not AxisBinding joystickAxis || route.SourceDevice is not { } sourceDevice)
+		{
+			debugLines.WriteLine(
+				$"axis {route.Source.ToString()}" +
+				$" -> " +
+				$"output{route.OutputDevice.DeviceId}" +
+				$"/{route.OutputAxis}" +
+				$" norm={_Frame.GetAxisValue(route.SourceSlot)}" +
+				$" out={output}");
+			return;
+		}
+
+		var sample = sourceDevice.ReadAxisDebugSample(
+			_CurrentStates[route.SourceDeviceIndex].GetValueOrDefault(), joystickAxis);
 		debugLines.WriteLine(
-			$"axis {route.Source.DeviceId}" +
-			$"/{route.Source.Axis}" +
+			$"axis {joystickAxis.DeviceId}" +
+			$"/{joystickAxis.Axis}" +
 			$" -> " +
 			$"output{route.OutputDevice.DeviceId}" +
 			$"/{route.OutputAxis}" +

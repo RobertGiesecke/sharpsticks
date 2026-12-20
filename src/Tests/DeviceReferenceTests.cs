@@ -41,7 +41,7 @@ public sealed class DeviceReferenceTests : IDisposable
 					Modifier = new WhenButtonPressedAxisModifier
 					{
 						// referenced device id 2 — nested inside the modifier
-						Buttons = [new(stickB.DeviceId, 1)],
+						Buttons = [new ButtonBinding(stickB.DeviceId, 1)],
 						WhenPressed = new AxisCurve { Max = 0.5 },
 						WhenNotPressed = new BlendedAxisCurve
 						{
@@ -263,7 +263,7 @@ public sealed class DeviceReferenceTests : IDisposable
 					TargetAxis = "x",
 					Modifier = new WhenButtonPressedAxisModifier
 					{
-						Buttons = [new(configStickId, 2)],
+						Buttons = [new ButtonBinding(configStickId, 2)],
 						WhenPressed = new AxisCurve { Max = 0.5 },
 						WhenNotPressed = new AxisCurve { Max = 1.0 },
 					},
