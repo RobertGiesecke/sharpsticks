@@ -39,28 +39,15 @@ public sealed record WhenButtonPressedAxisModifier :
 
 		private readonly IRuntimeAxisModifier? _WhenPressed;
 		private readonly IRuntimeAxisModifier? _WhenNotPressed;
-		private readonly ImmutableArray<RuntimeButtonBinding> _Buttons;
+		private readonly ImmutableArray<ButtonSourceSlot> _Buttons;
 		private readonly WhenButtonPressedStateful _Stateful;
-
-		private readonly record struct RuntimeButtonBinding
-		{
-			public required ButtonBinding ButtonBinding { get; init; }
-			public required int SourceDeviceIndex { get; init; }
-		}
 
 		public RuntimeModifier(IRuntimeContext<TInputDevice> context, WhenButtonPressedAxisModifier source)
 		{
 			_WhenPressed = source.WhenPressed?.CreateModifierRuntimeContext(context);
 			_WhenNotPressed = source.WhenNotPressed?.CreateModifierRuntimeContext(context);
 			_Stateful = source.Stateful;
-			_Buttons =
-			[
-				..source.Buttons.Select(b => new RuntimeButtonBinding
-				{
-					ButtonBinding = b,
-					SourceDeviceIndex = context.DeviceIndexesById[b.DeviceId],
-				}),
-			];
+			_Buttons = [..source.Buttons.Select(context.RegisterButtonSource)];
 		}
 
 		public void SkipInactiveTime(long elapsedTicks)
@@ -76,11 +63,11 @@ public sealed record WhenButtonPressedAxisModifier :
 			}
 		}
 
-		protected override double Apply(double input, JoystickState?[] states, ref BranchState state, ApplyMode mode)
+		protected override double Apply(double input, InputFrame frame, ref BranchState state, ApplyMode mode)
 		{
-			var isPressed = IsAnyButtonPressed(states);
+			var isPressed = IsAnyButtonPressed(frame);
 			var active = isPressed && _WhenPressed is not null ? _WhenPressed : _WhenNotPressed;
-			var atInput = ApplyActive(active, input, states, mode);
+			var atInput = ApplyActive(active, input, frame, mode);
 
 			var statefulNow = _Stateful switch
 			{
@@ -105,7 +92,7 @@ public sealed record WhenButtonPressedAxisModifier :
 				//   against the now-active curve.
 				var previousBranchOutput = ReferenceEquals(active, state.LastActive)
 					? state.LastBranchOutput
-					: ApplyActive(active, state.LastInput, states, ApplyMode.Peek);
+					: ApplyActive(active, state.LastInput, frame, ApplyMode.Peek);
 				output = state.LastOutput + (atInput - previousBranchOutput);
 			}
 			else
@@ -124,16 +111,12 @@ public sealed record WhenButtonPressedAxisModifier :
 			return output;
 		}
 
-		private bool IsAnyButtonPressed(JoystickState?[] states)
+		private bool IsAnyButtonPressed(InputFrame frame)
 		{
-			foreach (var buttonBinding in _Buttons)
+			// An unavailable button reads as released, like a missing device did before.
+			foreach (var button in _Buttons)
 			{
-				if (states[buttonBinding.SourceDeviceIndex] is not { } state)
-				{
-					continue;
-				}
-
-				if (state.IsButtonPressed(buttonBinding.ButtonBinding.ButtonNumber))
+				if (frame.IsButtonPressed(button))
 				{
 					return true;
 				}
@@ -145,9 +128,9 @@ public sealed record WhenButtonPressedAxisModifier :
 		private static double ApplyActive(
 			IRuntimeAxisModifier? modifier,
 			double input,
-			JoystickState?[] states,
+			InputFrame frame,
 			ApplyMode mode) =>
-			modifier?.Apply(input, states, mode) ?? input;
+			modifier?.Apply(input, frame, mode) ?? input;
 	}
 
 	public IRuntimeAxisModifier CreateModifierRuntimeContext<TInputDevice>(IRuntimeContext<TInputDevice> context)

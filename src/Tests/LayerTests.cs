@@ -717,7 +717,7 @@ public sealed class LayerTests : IDisposable
 
 		private sealed class Counter(CountingModifier owner) : IRuntimeAxisModifier
 		{
-			public double Apply(double input, JoystickState?[] states, ApplyMode applyMode = ApplyMode.Update)
+			public double Apply(double input, InputFrame frame, ApplyMode applyMode = ApplyMode.Update)
 			{
 				if (applyMode == ApplyMode.Update) owner.Updates++;
 				return input;
@@ -736,7 +736,7 @@ public sealed class LayerTests : IDisposable
 		{
 			private long _Last;
 			private bool _Started;
-			public double Apply(double input, JoystickState?[] states, ApplyMode applyMode = ApplyMode.Update)
+			public double Apply(double input, InputFrame frame, ApplyMode applyMode = ApplyMode.Update)
 			{
 				if (applyMode != ApplyMode.Update) return input;
 				var now = clock.GetTimestamp();

@@ -30,7 +30,6 @@ internal sealed class MacroEngine : IDisposable
 	public MacroEngine(
 		ImmutableArray<ButtonMacroRoute> routes,
 		ImmutableArray<LayerLifecycleActions> layerHooks,
-		FrozenDictionary<int, int> deviceIndexesById,
 		IRuntimeContext runtimeContext,
 		HandleOutputButtonBinding incrementPressers,
 		HandleOutputButtonBinding decrementPressers,
@@ -48,7 +47,7 @@ internal sealed class MacroEngine : IDisposable
 			..routes.Select(r => new MacroRouteState(
 				this,
 				r,
-				deviceIndexesById[r.Binding.DeviceId],
+				runtimeContext.RegisterButtonSource(r.Binding),
 				_Time.Frequency)),
 		];
 		_LayerHooks =
@@ -90,7 +89,7 @@ internal sealed class MacroEngine : IDisposable
 	public long? NextDeadlineTicks { get; private set; }
 
 	[MethodImpl(MethodImplOptions.AggressiveOptimization)]
-	public void Step(JoystickState?[] states, ImmutableArray<bool> activeRoutes)
+	public void Step(InputFrame frame, ImmutableArray<bool> activeRoutes)
 	{
 		var now = _Time.GetTimestamp();
 		long? earliest = null;
@@ -98,7 +97,7 @@ internal sealed class MacroEngine : IDisposable
 		{
 			if (!activeRoutes[index]) continue;
 			var route = _Routes[index];
-			route.Step(states, now);
+			route.Step(frame, now);
 			if (route.NextDeadlineTicks is { } d && (earliest is null || d < earliest))
 			{
 				earliest = d;
@@ -260,14 +259,14 @@ internal sealed class MacroRouteState : IDisposable
 	public MacroRouteState(
 		MacroEngine engine,
 		ButtonMacroRoute route,
-		int sourceDeviceIndex,
+		ButtonSourceSlot source,
 		long frequency)
-		: this(engine, route, route.OnPress, route.OnRelease, sourceDeviceIndex, frequency)
+		: this(engine, route, route.OnPress, route.OnRelease, source, frequency)
 	{
 	}
 
 	public MacroRouteState(MacroEngine engine, LayerLifecycleActions actions, long frequency)
-		: this(engine, null, actions.OnActivated, actions.OnDeactivated, -1, frequency)
+		: this(engine, null, actions.OnActivated, actions.OnDeactivated, default, frequency)
 	{
 	}
 
@@ -276,12 +275,12 @@ internal sealed class MacroRouteState : IDisposable
 		ButtonMacroRoute? route,
 		ImmutableArray<IMacroAction> onPress,
 		ImmutableArray<IMacroAction> onRelease,
-		int sourceDeviceIndex,
+		ButtonSourceSlot source,
 		long frequency)
 	{
 		_Engine = engine;
 		Route = route;
-		SourceDeviceIndex = sourceDeviceIndex;
+		Source = source;
 		_Frequency = frequency;
 
 		_OnPress = CreateRuntimeActions(onPress);
@@ -333,7 +332,8 @@ internal sealed class MacroRouteState : IDisposable
 	}
 
 	public ButtonMacroRoute? Route { get; }
-	public int SourceDeviceIndex { get; }
+	/// <summary>Trigger button of <see cref="Route"/>; unused by layer hooks.</summary>
+	public ButtonSourceSlot Source { get; }
 	public bool WasPressedLastFrame;
 	public PooledQueue<TriggerKind> Pending { get; } = new(4);
 
@@ -347,11 +347,12 @@ internal sealed class MacroRouteState : IDisposable
 	public long? NextDeadlineTicks { get; private set; }
 
 	[MethodImpl(MethodImplOptions.AggressiveOptimization)]
-	public void Step(JoystickState?[]? states, long now)
+	public void Step(InputFrame? frame, long now)
 	{
-		if (Route is { } route && states is not null && states[SourceDeviceIndex] is { } state)
+		// While the trigger's device is unavailable the edge state is held, not released.
+		if (Route is not null && frame is not null && frame.IsButtonAvailable(Source))
 		{
-			var isPressed = state.IsButtonPressed(route.Binding.ButtonNumber);
+			var isPressed = frame.IsButtonPressed(Source);
 			if (isPressed && !WasPressedLastFrame)
 			{
 				HandleTrigger(TriggerKind.OnPress);

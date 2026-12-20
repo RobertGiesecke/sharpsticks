@@ -30,16 +30,16 @@ public abstract record StatefulRuntimeInputModifier<TValue, TState> : IRuntimeIn
 	/// <summary>The committed state, e.g. for debug views.</summary>
 	protected ref readonly TState State => ref _State;
 
-	protected abstract TValue Apply(TValue input, JoystickState?[] states, ref TState state, ApplyMode applyMode);
+	protected abstract TValue Apply(TValue input, InputFrame frame, ref TState state, ApplyMode applyMode);
 
-	public TValue Apply(TValue input, JoystickState?[] states, ApplyMode applyMode = ApplyMode.Update)
+	public TValue Apply(TValue input, InputFrame frame, ApplyMode applyMode = ApplyMode.Update)
 	{
 		if (applyMode == ApplyMode.Peek)
 		{
 			var copy = _State;
-			return Apply(input, states, ref copy, applyMode);
+			return Apply(input, frame, ref copy, applyMode);
 		}
 
-		return Apply(input, states, ref _State, applyMode);
+		return Apply(input, frame, ref _State, applyMode);
 	}
 }

@@ -44,6 +44,12 @@ public static class FakesRuntime
 
 		ITimeSource IRuntimeContext.TimeSource => _Implementation.TimeSource;
 
+		AxisSourceSlot IRuntimeContext.RegisterAxisSource(IAxisSource source) =>
+			_Implementation.RegisterAxisSource(source);
+
+		ButtonSourceSlot IRuntimeContext.RegisterButtonSource(IButtonSource source) =>
+			_Implementation.RegisterButtonSource(source);
+
 		IInputSynthesizer? IRuntimeContext.InputSynthesizer => _Implementation.InputSynthesizer;
 
 		int IRuntimeContext.ResolveLayer(LayerReference layer) =>

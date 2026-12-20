@@ -2,5 +2,5 @@
 
 public interface IRuntimeButtonModifier
 {
-	bool? Apply(bool input, JoystickState?[] states);
+	bool? Apply(bool input, InputFrame frame);
 }

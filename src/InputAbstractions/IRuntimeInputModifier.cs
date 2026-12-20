@@ -3,7 +3,8 @@ namespace SharpSticks.InputAbstractions;
 public interface IRuntimeInputModifier<TValue>
 {
 	/// <summary>
-	/// Transform <paramref name="input"/> given the current device states.
+	/// Transform <paramref name="input"/> given this frame's inputs
+	/// (read through the slots registered at build time).
 	/// With <see cref="ApplyMode.Update"/> (the default) the modifier may
 	/// advance its internal state; with <see cref="ApplyMode.Peek"/> it must
 	/// not mutate anything observable. The mode must always be passed along
@@ -13,5 +14,5 @@ public interface IRuntimeInputModifier<TValue>
 	/// <see cref="StatefulRuntimeInputModifier{TValue,TState}"/>, which makes
 	/// the peek contract hard to get wrong.
 	/// </summary>
-	TValue Apply(TValue input, JoystickState?[] states, ApplyMode applyMode = ApplyMode.Update);
+	TValue Apply(TValue input, InputFrame frame, ApplyMode applyMode = ApplyMode.Update);
 }

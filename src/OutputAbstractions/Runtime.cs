@@ -46,13 +46,33 @@ public sealed class Runtime<TInputDevice, TOutputDevice>
 
 	private sealed class LayerCycleState
 	{
-		public required int DeviceIndex { get; init; }
-		public required int ButtonNumber { get; init; }
+		public required ButtonSourceSlot Source { get; init; }
 		public required int[] Layers { get; init; }
 		public bool WasPressed;
 	}
 
-	private readonly record struct LayerHoldState(int DeviceIndex, int ButtonNumber, int LayerId, bool Inverted);
+	private readonly record struct LayerHoldState(ButtonSourceSlot Source, int LayerId, bool Inverted);
+
+	// Per-kind source slots: every distinct source is evaluated once per frame into the
+	// flat value arrays below, by one monomorphic loop per kind (ResolveSources), so routes
+	// and modifiers read by index and never dispatch on the kind of input.
+	private readonly record struct JoystickAxisSlot(int Slot, int DeviceIndex, TInputDevice Device, AxisBinding Binding);
+
+	private readonly record struct JoystickButtonSlot(int Slot, int DeviceIndex, int ButtonNumber);
+
+	// Build-time registries, released once the runtime is built (registration is then closed).
+	private PooledDictionary<IAxisSource, int>? _AxisSourceRegistry = new();
+	private PooledDictionary<IButtonSource, int>? _ButtonSourceRegistry = new();
+	private PooledList<JoystickAxisSlot>? _JoystickAxisSlotBuilder = new();
+	private PooledList<JoystickButtonSlot>? _JoystickButtonSlotBuilder = new();
+
+	private readonly JoystickAxisSlot[] _JoystickAxisSlots;
+	private readonly JoystickButtonSlot[] _JoystickButtonSlots;
+	private readonly double[] _AxisValues;
+	private readonly bool[] _AxisAvailable;
+	private readonly bool[] _ButtonsPressed;
+	private readonly bool[] _ButtonsAvailable;
+	private readonly InputFrame _Frame;
 
 	// Frame-cadence floor (ms) while a continuous integrator (mouse/scroll movement or a
 	// time-integrating axis modifier) is live; null when none, so the loop idles on events.
@@ -130,13 +150,16 @@ public sealed class Runtime<TInputDevice, TOutputDevice>
 		public required bool IsFirstBinding { get; init; }
 		public required bool IsLastBinding { get; init; }
 		public required ButtonBinding? ButtonBinding { get; init; }
-		public required int SourceDeviceIndex { get; init; }
+		/// <summary>Button source slot index; -1 for a target without a button source.</summary>
+		public required int SourceSlot { get; init; }
 		public required int RouteIndex { get; init; }
 	}
 
 	private sealed class OutputAxisRoute
 	{
 		public required TOutputDevice OutputDevice { get; init; }
+		public required AxisSourceSlot SourceSlot { get; init; }
+		// Device + index are only used to log the raw sample.
 		public required int SourceDeviceIndex { get; init; }
 		public required TInputDevice SourceDevice { get; init; }
 		public required AxisBinding Source { get; init; }
@@ -149,9 +172,7 @@ public sealed class Runtime<TInputDevice, TOutputDevice>
 
 	private sealed class OutputMouseAxisRoute
 	{
-		public required int SourceDeviceIndex { get; init; }
-		public required TInputDevice SourceDevice { get; init; }
-		public required AxisBinding Source { get; init; }
+		public required AxisSourceSlot SourceSlot { get; init; }
 		public required MouseDirection Direction { get; init; }
 		public required double Sensitivity { get; init; }
 		public required IRuntimeAxisModifier? RuntimeModifier { get; init; }
@@ -163,9 +184,7 @@ public sealed class Runtime<TInputDevice, TOutputDevice>
 
 	private sealed class OutputScrollAxisRoute
 	{
-		public required int SourceDeviceIndex { get; init; }
-		public required TInputDevice SourceDevice { get; init; }
-		public required AxisBinding Source { get; init; }
+		public required AxisSourceSlot SourceSlot { get; init; }
 		public required ScrollAxis Axis { get; init; }
 		public required MouseScrollUnit Unit { get; init; }
 		public required double Sensitivity { get; init; }
@@ -178,9 +197,7 @@ public sealed class Runtime<TInputDevice, TOutputDevice>
 
 	private sealed class OutputAxisToButtonRoute
 	{
-		public required int SourceDeviceIndex { get; init; }
-		public required TInputDevice SourceDevice { get; init; }
-		public required AxisBinding Source { get; init; }
+		public required AxisSourceSlot SourceSlot { get; init; }
 		public required double Min { get; init; }
 		public required double Max { get; init; }
 		public required bool IncludeMax { get; init; }
@@ -292,12 +309,11 @@ public sealed class Runtime<TInputDevice, TOutputDevice>
 		_ActiveSelection = _LayerTable.Selections[0];
 		_LayerCycles = _LayerTable.Cycles.Select(cycle => new LayerCycleState
 		{
-			DeviceIndex = DeviceIndexesById[cycle.Source.DeviceId],
-			ButtonNumber = cycle.Source.ButtonNumber,
+			Source = RegisterButtonSource(cycle.Source),
 			Layers = cycle.Layers.Select(layer => _LayerTable.LayerIds[layer]).ToArray(),
 		}).ToArray();
 		_LayerHolds = _LayerTable.Holds.Select(hold => new LayerHoldState(
-			DeviceIndexesById[hold.Source.DeviceId], hold.Source.ButtonNumber,
+			RegisterButtonSource(hold.Source),
 			_LayerTable.LayerIds[hold.Layer], hold.Inverted)).ToArray();
 		using var outputDeviceIndexes = outputDevices
 			.Select((device, index) => new { device.DeviceId, Index = index })
@@ -361,7 +377,7 @@ public sealed class Runtime<TInputDevice, TOutputDevice>
 						OutputButtonStateIndex = outputButtonStateIndex,
 						Target = target,
 						ButtonBinding = null,
-						SourceDeviceIndex = -1,
+						SourceSlot = -1,
 						RouteIndex = -1,
 						IsFirstBinding = true,
 						IsLastBinding = true,
@@ -377,7 +393,7 @@ public sealed class Runtime<TInputDevice, TOutputDevice>
 						OutputButtonStateIndex = outputButtonStateIndex,
 						Target = target,
 						ButtonBinding = source,
-						SourceDeviceIndex = DeviceIndexesById[source.DeviceId],
+						SourceSlot = RegisterButtonSource(source).Index,
 						RouteIndex = routeIndex,
 						IsFirstBinding = i == 0,
 						IsLastBinding = i == lastIndex,
@@ -399,6 +415,7 @@ public sealed class Runtime<TInputDevice, TOutputDevice>
 			{
 				// ReSharper disable once AccessToDisposedClosure
 				OutputDevice = outputDevices[outputDeviceIndexes[route.OutputBinding.OutputDeviceId]],
+				SourceSlot = RegisterAxisSource(route.Source),
 				SourceDeviceIndex = DeviceIndexesById[route.Source.DeviceId],
 				SourceDevice = DevicesById[route.Source.DeviceId],
 				Source = route.Source,
@@ -427,9 +444,7 @@ public sealed class Runtime<TInputDevice, TOutputDevice>
 		[
 			..mergedAxisZoneRoutes.Select(route => new OutputAxisToButtonRoute
 			{
-				SourceDeviceIndex = DeviceIndexesById[route.Source.DeviceId],
-				SourceDevice = DevicesById[route.Source.DeviceId],
-				Source = route.Source,
+				SourceSlot = RegisterAxisSource(route.Source),
 				Min = route.Min,
 				Max = route.Max,
 				IncludeMax = route.IncludeMax,
@@ -451,9 +466,7 @@ public sealed class Runtime<TInputDevice, TOutputDevice>
 
 				return new OutputMouseAxisRoute
 				{
-					SourceDeviceIndex = DeviceIndexesById[route.Source.DeviceId],
-					SourceDevice = DevicesById[route.Source.DeviceId],
-					Source = route.Source,
+					SourceSlot = RegisterAxisSource(route.Source),
 					Direction = route.Direction,
 					Sensitivity = route.Sensitivity,
 					RuntimeModifier = route.Modifier?.CreateModifierRuntimeContext(this),
@@ -464,9 +477,7 @@ public sealed class Runtime<TInputDevice, TOutputDevice>
 		[
 			..mergedAxisToScrollRoutes.Select(route => new OutputScrollAxisRoute
 			{
-				SourceDeviceIndex = DeviceIndexesById[route.Source.DeviceId],
-				SourceDevice = DevicesById[route.Source.DeviceId],
-				Source = route.Source,
+				SourceSlot = RegisterAxisSource(route.Source),
 				Axis = route.Axis,
 				Unit = route.Unit,
 				Sensitivity = route.Sensitivity,
@@ -503,12 +514,115 @@ public sealed class Runtime<TInputDevice, TOutputDevice>
 			: new MacroEngine(
 				mergedMacroRoutes,
 				_LayerTable.LifecycleActions,
-				DeviceIndexesById,
 				this,
 				IncrementPressers,
 				DecrementPressers,
 				IncrementSuppressors,
 				DecrementSuppressors);
+
+		// Every route, modifier and macro has registered its sources: close registration
+		// and lay the slots out for the per-frame resolve.
+		_JoystickAxisSlots = [.._JoystickAxisSlotBuilder!.Span];
+		_JoystickButtonSlots = [.._JoystickButtonSlotBuilder!.Span];
+		_AxisValues = new double[_AxisSourceRegistry!.Count];
+		_AxisAvailable = new bool[_AxisValues.Length];
+		_ButtonsPressed = new bool[_ButtonSourceRegistry!.Count];
+		_ButtonsAvailable = new bool[_ButtonsPressed.Length];
+		_Frame = new(_CurrentStates, _AxisValues, _AxisAvailable, _ButtonsPressed, _ButtonsAvailable);
+		_AxisSourceRegistry.Dispose();
+		_ButtonSourceRegistry.Dispose();
+		_JoystickAxisSlotBuilder.Dispose();
+		_JoystickButtonSlotBuilder.Dispose();
+		_AxisSourceRegistry = null;
+		_ButtonSourceRegistry = null;
+		_JoystickAxisSlotBuilder = null;
+		_JoystickButtonSlotBuilder = null;
+	}
+
+	public AxisSourceSlot RegisterAxisSource(IAxisSource source)
+	{
+		var registry = _AxisSourceRegistry ?? throw RegistrationClosed();
+		if (registry.TryGetValue(source, out var existing))
+		{
+			return new(existing);
+		}
+
+		var slot = registry.Count;
+		switch (source)
+		{
+			case AxisBinding binding:
+				_JoystickAxisSlotBuilder!.Add(new(
+					slot, DeviceIndexesById[binding.DeviceId], DevicesById[binding.DeviceId], binding));
+				break;
+			default:
+				throw new NotSupportedException($"Axis source {source} is not supported by this runtime.");
+		}
+
+		registry.Add(source, slot);
+		return new(slot);
+	}
+
+	public ButtonSourceSlot RegisterButtonSource(IButtonSource source)
+	{
+		var registry = _ButtonSourceRegistry ?? throw RegistrationClosed();
+		if (registry.TryGetValue(source, out var existing))
+		{
+			return new(existing);
+		}
+
+		var slot = registry.Count;
+		switch (source)
+		{
+			case ButtonBinding binding:
+				_JoystickButtonSlotBuilder!.Add(new(slot, DeviceIndexesById[binding.DeviceId], binding.ButtonNumber));
+				break;
+			default:
+				throw new NotSupportedException($"Button source {source} is not supported by this runtime.");
+		}
+
+		registry.Add(source, slot);
+		return new(slot);
+	}
+
+	private static InvalidOperationException RegistrationClosed() =>
+		new("Input sources can only be registered while the runtime is being built.");
+
+	/// <summary>
+	/// Evaluates every registered source once for this frame. One loop per source kind, each
+	/// monomorphic, so the only dispatch left is the device's own normalization.
+	/// </summary>
+	[MethodImpl(MethodImplOptions.AggressiveOptimization)]
+	private void ResolveSources()
+	{
+		var states = _CurrentStates;
+		var axisValues = _AxisValues;
+		var axisAvailable = _AxisAvailable;
+		foreach (ref readonly var slot in _JoystickAxisSlots.AsSpan())
+		{
+			ref readonly var entry = ref states[slot.DeviceIndex];
+			if (entry.HasValue)
+			{
+				axisValues[slot.Slot] = slot.Device.ReadNormalizedAxisValue(
+					in Nullable.GetValueRefOrDefaultRef(in entry), slot.Binding);
+				axisAvailable[slot.Slot] = true;
+			}
+			else
+			{
+				axisValues[slot.Slot] = 0.0;
+				axisAvailable[slot.Slot] = false;
+			}
+		}
+
+		var buttonsPressed = _ButtonsPressed;
+		var buttonsAvailable = _ButtonsAvailable;
+		foreach (ref readonly var slot in _JoystickButtonSlots.AsSpan())
+		{
+			ref readonly var entry = ref states[slot.DeviceIndex];
+			var available = entry.HasValue;
+			buttonsAvailable[slot.Slot] = available;
+			buttonsPressed[slot.Slot] = available &&
+				Nullable.GetValueRefOrDefaultRef(in entry).IsButtonPressed(slot.ButtonNumber);
+		}
 	}
 
 	private ref OutputButtonState GetRefOutputButtonState(OutputButtonStateIndex b) => 
@@ -650,16 +764,17 @@ public sealed class Runtime<TInputDevice, TOutputDevice>
 			}
 		}
 
-		SelectLayer(currentStates);
+		ResolveSources();
+		SelectLayer();
 		var shouldLogNow = debugLogger?.ShouldLogNow() is true;
 
-		_Macros?.Step(currentStates, _ActiveSelection.Macros);
-		SelectLayer(currentStates);
-		StepAxisZones(currentStates);
-		ApplyButtons(currentStates, shouldLogNow ? debugLogger : null);
-		ApplyAxes(currentStates, shouldLogNow ? debugLogger : null);
-		StepMouseAxes(currentStates);
-		StepScrollAxes(currentStates);
+		_Macros?.Step(_Frame, _ActiveSelection.Macros);
+		SelectLayer();
+		StepAxisZones();
+		ApplyButtons(shouldLogNow ? debugLogger : null);
+		ApplyAxes(shouldLogNow ? debugLogger : null);
+		StepMouseAxes();
+		StepScrollAxes();
 		// Commit this frame's synthesized events (macro keys + mouse moves/buttons/scroll)
 		// in one batch. No-op when no synthesizer is configured or none were emitted.
 		_InputSynthesizer?.Flush();
@@ -691,11 +806,12 @@ public sealed class Runtime<TInputDevice, TOutputDevice>
 		_CycledLayerId = layerIds[(currentIndex + 1) % layerIds.Length];
 	}
 
-	private void SelectLayer(JoystickState?[] states)
+	private void SelectLayer()
 	{
+		var frame = _Frame;
 		foreach (var cycle in _LayerCycles)
 		{
-			var pressed = states[cycle.DeviceIndex] is { } state && state.IsButtonPressed(cycle.ButtonNumber);
+			var pressed = frame.IsButtonPressed(cycle.Source);
 			if (pressed && !cycle.WasPressed)
 				CycleLayerSelection(cycle.Layers);
 			cycle.WasPressed = pressed;
@@ -704,10 +820,8 @@ public sealed class Runtime<TInputDevice, TOutputDevice>
 		var selected = _CycledLayerId;
 		foreach (var hold in _LayerHolds)
 		{
-			if (
-				states[hold.DeviceIndex] is { } state
-				&& state.IsButtonPressed(hold.ButtonNumber) != hold.Inverted
-			)
+			// An unavailable hold button selects nothing, inverted or not.
+			if (frame.IsButtonAvailable(hold.Source) && frame.IsButtonPressed(hold.Source) != hold.Inverted)
 				selected = hold.LayerId;
 		}
 		var isInitialActivation = !_HasActivatedInitialLayer;
@@ -781,7 +895,7 @@ public sealed class Runtime<TInputDevice, TOutputDevice>
 	}
 
 	[MethodImpl(MethodImplOptions.AggressiveOptimization)]
-	private void StepMouseAxes(JoystickState?[] states)
+	private void StepMouseAxes()
 	{
 		if (_MouseAxisRoutes.IsEmpty)
 		{
@@ -799,15 +913,15 @@ public sealed class Runtime<TInputDevice, TOutputDevice>
 		{
 			if (!_ActiveSelection.Mouse[i]) continue;
 			var route = _MouseAxisRoutes[i];
-			if (states[route.SourceDeviceIndex] is not { } state)
+			if (!_Frame.IsAxisAvailable(route.SourceSlot))
 			{
 				continue;
 			}
 
-			var value = route.SourceDevice.ReadNormalizedAxisValue(state, route.Source);
+			var value = _Frame.GetAxisValue(route.SourceSlot);
 			if (route.RuntimeModifier is { } m)
 			{
-				value = m.Apply(value, states);
+				value = m.Apply(value, _Frame);
 			}
 
 			route.Accumulator += value * route.Sensitivity * elapsedSeconds;
@@ -831,7 +945,7 @@ public sealed class Runtime<TInputDevice, TOutputDevice>
 	}
 
 	[MethodImpl(MethodImplOptions.AggressiveOptimization)]
-	private void StepScrollAxes(JoystickState?[] states)
+	private void StepScrollAxes()
 	{
 		if (_ScrollAxisRoutes.IsEmpty)
 		{
@@ -852,15 +966,15 @@ public sealed class Runtime<TInputDevice, TOutputDevice>
 		{
 			if (!_ActiveSelection.Scroll[i]) continue;
 			var route = _ScrollAxisRoutes[i];
-			if (states[route.SourceDeviceIndex] is not { } state)
+			if (!_Frame.IsAxisAvailable(route.SourceSlot))
 			{
 				continue;
 			}
 
-			var value = route.SourceDevice.ReadNormalizedAxisValue(state, route.Source);
+			var value = _Frame.GetAxisValue(route.SourceSlot);
 			if (route.RuntimeModifier is { } m)
 			{
-				value = m.Apply(value, states);
+				value = m.Apply(value, _Frame);
 			}
 
 			// Sensitivity is notches/sec at full deflection; high-res emits 1/120-notch steps.
@@ -908,7 +1022,7 @@ public sealed class Runtime<TInputDevice, TOutputDevice>
 	// One detent = 120 high-res units (kernel/Windows WHEEL_DELTA convention).
 	private const double HiResUnitsPerNotch = 120.0;
 
-	private void StepAxisZones(JoystickState?[] states)
+	private void StepAxisZones()
 	{
 		if (_AxisToButtonRoutes.IsEmpty)
 		{
@@ -923,9 +1037,9 @@ public sealed class Runtime<TInputDevice, TOutputDevice>
 		{
 			var route = _AxisToButtonRoutes[i];
 			var inRange = false;
-			if (_ActiveSelection.Zones[i] && states[route.SourceDeviceIndex] is { } state)
+			if (_ActiveSelection.Zones[i] && _Frame.IsAxisAvailable(route.SourceSlot))
 			{
-				var value = route.SourceDevice.ReadNormalizedAxisValue(state, route.Source);
+				var value = _Frame.GetAxisValue(route.SourceSlot);
 				var inBand = value >= route.Min &&
 				             (route.IncludeMax ? value <= route.Max : value < route.Max);
 				// Inverted asserts outside the band; a missing device stays unasserted either way.
@@ -956,7 +1070,7 @@ public sealed class Runtime<TInputDevice, TOutputDevice>
 	}
 
 	[MethodImpl(MethodImplOptions.AggressiveOptimization)]
-	private void ApplyButtons(JoystickState?[] states, DebugLogger? debugLines)
+	private void ApplyButtons(DebugLogger? debugLines)
 	{
 		// Bindings are laid out flat but grouped per output button, each group
 		// running from IsFirstBinding to IsLastBinding. Within a group the
@@ -967,6 +1081,7 @@ public sealed class Runtime<TInputDevice, TOutputDevice>
 		// OutputDevice and TargetButton are identical across a group, so applying
 		// on the last binding is equivalent to applying on the one that asserted.
 		var routes = _ButtonRoutes;
+		var pressed = _ButtonsPressed;
 		for (var i = 0; i < routes.Length; i++)
 		{
 			ButtonBinding? assertingBinding = null;
@@ -974,10 +1089,9 @@ public sealed class Runtime<TInputDevice, TOutputDevice>
 			while (true)
 			{
 				var route = routes[i];
-				if (route is { SourceDeviceIndex: >= 0, ButtonBinding: { } buttonBinding } &&
+				if (route is { SourceSlot: >= 0, ButtonBinding: { } buttonBinding } &&
 				    _ActiveSelection.Buttons[route.RouteIndex] &&
-				    states[route.SourceDeviceIndex] is { } state &&
-				    state.IsButtonPressed(buttonBinding.ButtonNumber))
+				    pressed[route.SourceSlot])
 				{
 					assertingBinding = buttonBinding;
 					while (!routes[i].IsLastBinding)
@@ -1051,43 +1165,53 @@ public sealed class Runtime<TInputDevice, TOutputDevice>
 	}
 
 	[MethodImpl(MethodImplOptions.AggressiveOptimization)]
-	private void ApplyAxes(JoystickState?[] states, DebugLogger? debugLines)
+	private void ApplyAxes(DebugLogger? debugLines)
 	{
+		var values = _AxisValues;
+		var available = _AxisAvailable;
 		for (var i = 0; i < _AxisRoutes.Length; i++)
 		{
 			if (!_ActiveSelection.Axes[i]) continue;
 			var route = _AxisRoutes[i];
-			if (states[route.SourceDeviceIndex] is not { } state)
+			var slot = route.SourceSlot.Index;
+			if (!available[slot])
 			{
 				continue;
 			}
 
-			var device = route.SourceDevice;
-
-			var sample = device.ReadAxisDebugSample(state, route.Source);
-			var output = sample.NormalizedValue * route.Scale + route.Offset;
+			var output = values[slot] * route.Scale + route.Offset;
 			if (route.RuntimeModifier is { } m)
 			{
-				output = m.Apply(output, states);
+				output = m.Apply(output, _Frame);
 			}
 
 			route.OutputDevice.SetAxisValue(route.OutputAxis, output);
-			debugLines?.WriteLine(
-				$"axis {route.Source.DeviceId}" +
-				$"/{route.Source.Axis}" +
-				$" -> " +
-				$"output{route.OutputDevice.DeviceId}" +
-				$"/{route.OutputAxis}" +
-				$" raw={sample.RawValue}" +
-				$" range={sample.RangeMin}" +
-				$"..{sample.RangeMax}" +
-				$" decoder={sample.DecoderKind}" +
-				$" norm={sample.NormalizedValue}" +
-				$" out={output}; {(
-					route.RuntimeModifier is not IRuntimeAxisDebugView debugView
-						? NumberFormattingDebugInterpolatedStringHandler.Empty()
-						: debugView.GetDebugView())}");
+			if (debugLines is not null)
+			{
+				LogAxisRoute(route, output, debugLines);
+			}
 		}
+	}
+
+	private void LogAxisRoute(OutputAxisRoute route, double output, DebugLogger debugLines)
+	{
+		var sample = route.SourceDevice.ReadAxisDebugSample(
+			_CurrentStates[route.SourceDeviceIndex].GetValueOrDefault(), route.Source);
+		debugLines.WriteLine(
+			$"axis {route.Source.DeviceId}" +
+			$"/{route.Source.Axis}" +
+			$" -> " +
+			$"output{route.OutputDevice.DeviceId}" +
+			$"/{route.OutputAxis}" +
+			$" raw={sample.RawValue}" +
+			$" range={sample.RangeMin}" +
+			$"..{sample.RangeMax}" +
+			$" decoder={sample.DecoderKind}" +
+			$" norm={sample.NormalizedValue}" +
+			$" out={output}; {(
+				route.RuntimeModifier is not IRuntimeAxisDebugView debugView
+					? NumberFormattingDebugInterpolatedStringHandler.Empty()
+					: debugView.GetDebugView())}");
 	}
 
 	private void LogStartup(DebugLogger? debugLogger)

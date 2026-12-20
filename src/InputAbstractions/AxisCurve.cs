@@ -84,7 +84,7 @@ public sealed record AxisCurve : IAxisModifier
 		{
 		}
 
-		public double Apply(double input, JoystickState?[] states, ApplyMode applyMode = ApplyMode.Update)
+		public double Apply(double input, InputFrame frame, ApplyMode applyMode = ApplyMode.Update)
 		{
 			return 0.0;
 		}
@@ -107,7 +107,7 @@ public sealed record AxisCurve : IAxisModifier
 			_InverseSaturation = InverseSaturationOf(axisCurve);
 		}
 
-		public double Apply(double input, JoystickState?[] states, ApplyMode applyMode = ApplyMode.Update)
+		public double Apply(double input, InputFrame frame, ApplyMode applyMode = ApplyMode.Update)
 		{
 			var saturated = Saturate(input, _InverseSaturation);
 			if (_Curve.IsLinear)
@@ -136,7 +136,7 @@ public sealed record AxisCurve : IAxisModifier
 			_InverseSaturation = InverseSaturationOf(axisCurve);
 		}
 
-		public double Apply(double input, JoystickState?[] states, ApplyMode applyMode = ApplyMode.Update) =>
+		public double Apply(double input, InputFrame frame, ApplyMode applyMode = ApplyMode.Update) =>
 			_Max * Saturate(input, _InverseSaturation);
 	}
 }

@@ -510,7 +510,7 @@ public sealed class FineAxisRouteTests : IDisposable
 
 		private sealed class Runtime(CountingScaledModifier owner) : IRuntimeAxisModifier
 		{
-			public double Apply(double input, JoystickState?[] states, ApplyMode applyMode = ApplyMode.Update)
+			public double Apply(double input, InputFrame frame, ApplyMode applyMode = ApplyMode.Update)
 			{
 				if (applyMode == ApplyMode.Update)
 				{

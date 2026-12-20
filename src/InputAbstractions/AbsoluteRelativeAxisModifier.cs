@@ -614,7 +614,7 @@ internal sealed record AbsoluteRelativeAxisModifier :
 			_DecreaseEdgeHoldSeconds = options.DecreaseEdgeHoldTime.TotalSeconds;
 		}
 
-		protected override double Apply(double input, JoystickState?[] states, ref PulseState state, ApplyMode mode)
+		protected override double Apply(double input, InputFrame frame, ref PulseState state, ApplyMode mode)
 		{
 			// Both directions evaluate against the one SharedState; only the
 			// direction matching the error sign produces a non-zero desired
@@ -782,7 +782,7 @@ internal sealed record AbsoluteRelativeAxisModifier :
 			_IsDebugOwner = direction == RelativeDirection.Decrease;
 		}
 
-		protected override double Apply(double input, JoystickState?[] states, ref PulseState state, ApplyMode mode)
+		protected override double Apply(double input, InputFrame frame, ref PulseState state, ApplyMode mode)
 		{
 			var now = GetTimestamp();
 			var elapsedSeconds = ElapsedSeconds(state.HasTimestamp, state.LastTimestamp, now);

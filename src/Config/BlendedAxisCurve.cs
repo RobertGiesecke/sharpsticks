@@ -186,10 +186,10 @@ public sealed record BlendedAxisCurve :
 			}
 		}
 
-		protected override double Apply(double input, JoystickState?[] states, ref LatchState state, ApplyMode mode)
+		protected override double Apply(double input, InputFrame frame, ref LatchState state, ApplyMode mode)
 		{
 			var now = _TimeSource.GetTimestamp() - _SkippedTicks;
-			var rawFactorT = ReadRawFactor(states, mode);
+			var rawFactorT = ReadRawFactor(frame, mode);
 
 			// Low-pass the lever over wall-clock time so hand jitter becomes a
 			// predictable ramp instead of a per-frame reaction. A steady lever
@@ -211,12 +211,12 @@ public sealed record BlendedAxisCurve :
 			// The shaped factor only drives the blend; rest, fades and thresholds
 			// keep reading the (smoothed) lever directly.
 			var shaped = _BlendFactorCurve is { } shaping
-				? Math.Clamp(shaping.Apply(factorT, states, mode), 0.0, 1.0)
+				? Math.Clamp(shaping.Apply(factorT, frame, mode), 0.0, 1.0)
 				: factorT;
 			var blend = _Source.FactorLow + (_Source.FactorHigh - _Source.FactorLow) * shaped;
 
-			var normal = _NormalCurve.Apply(input, states, mode);
-			var precision = _PrecisionCurve.Apply(input, states, mode);
+			var normal = _NormalCurve.Apply(input, frame, mode);
+			var precision = _PrecisionCurve.Apply(input, frame, mode);
 			var blended = Mix(normal, precision, blend);
 
 			if (!_Source.Stateful)
@@ -333,7 +333,7 @@ public sealed record BlendedAxisCurve :
 		// missing device reads 0 → fully at rest → the normal curve. The
 		// outer mode is forwarded — this is the source's one regular
 		// evaluation per frame, and it may be stateful (e.g. smoothed).
-		private double ReadRawFactor(JoystickState?[] states, ApplyMode mode)
+		private double ReadRawFactor(InputFrame frame, ApplyMode mode)
 		{
 			// Max across all sources: whichever lever is engaged furthest
 			// drives the blend. Every source still gets its one regular
@@ -343,7 +343,7 @@ public sealed record BlendedAxisCurve :
 			var maxValue = 0.0;
 			foreach (var axisModifier in _ModifierAxisModifiers)
 			{
-				maxValue = Math.Max(maxValue, axisModifier.Apply(0.0, states, mode));
+				maxValue = Math.Max(maxValue, axisModifier.Apply(0.0, frame, mode));
 			}
 
 			return Math.Min(maxValue, 1.0);

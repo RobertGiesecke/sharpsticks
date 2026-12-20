@@ -37,10 +37,10 @@ public sealed record AxisBindingWithModifier : IAxisModifier, IMergeableObject<A
 			_RuntimeAxisModifier = runtimeAxisModifier;
 		}
 
-		public double Apply(double input, JoystickState?[] states, ApplyMode applyMode = ApplyMode.Update)
+		public double Apply(double input, InputFrame frame, ApplyMode applyMode = ApplyMode.Update)
 		{
-			var value = _AxisRuntime.Apply(input, states, applyMode);
-			return _RuntimeAxisModifier.Apply(value, states, applyMode);
+			var value = _AxisRuntime.Apply(input, frame, applyMode);
+			return _RuntimeAxisModifier.Apply(value, frame, applyMode);
 		}
 	}
 

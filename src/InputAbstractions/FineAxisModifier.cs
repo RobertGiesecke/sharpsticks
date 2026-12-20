@@ -145,12 +145,12 @@ internal sealed record FineAxisModifier : IAxisModifier, IMergeableObject<FineAx
 		public double LastGate => _Gate;
 		public bool LastUseFine => _UseFine;
 
-		public (double Value, bool UseFine) Evaluate(double input, JoystickState?[] states, ApplyMode mode)
+		public (double Value, bool UseFine) Evaluate(double input, InputFrame frame, ApplyMode mode)
 		{
 			if (mode == ApplyMode.Peek)
 			{
-				var peekedValue = _Inner?.Apply(input, states, ApplyMode.Peek) ?? input;
-				var peekedGateOpen = DecideGate(ReadGate(states, ApplyMode.Peek), _GateOpen);
+				var peekedValue = _Inner?.Apply(input, frame, ApplyMode.Peek) ?? input;
+				var peekedGateOpen = DecideGate(ReadGate(frame, ApplyMode.Peek), _GateOpen);
 				return (peekedValue,
 					DecideBranch(peekedValue, peekedGateOpen, _HasBranch && peekedGateOpen == _GateOpen, _UseFine));
 			}
@@ -164,8 +164,8 @@ internal sealed record FineAxisModifier : IAxisModifier, IMergeableObject<FineAx
 				return (_Value, _UseFine);
 			}
 
-			_Value = _Inner?.Apply(input, states, ApplyMode.Update) ?? input;
-			_Gate = ReadGate(states, ApplyMode.Update);
+			_Value = _Inner?.Apply(input, frame, ApplyMode.Update) ?? input;
+			_Gate = ReadGate(frame, ApplyMode.Update);
 			var wasOpen = _GateOpen;
 			_GateOpen = DecideGate(_Gate, wasOpen);
 			// A gate that just changed state judges the value against the full
@@ -179,12 +179,12 @@ internal sealed record FineAxisModifier : IAxisModifier, IMergeableObject<FineAx
 		// Max across the switch axes: whichever lever is engaged furthest gates.
 		// Every source gets its one regular evaluation per frame so stateful
 		// sources keep advancing; the sources ignore the 0.0 input.
-		private double ReadGate(JoystickState?[] states, ApplyMode mode)
+		private double ReadGate(InputFrame frame, ApplyMode mode)
 		{
 			var maxValue = 0.0;
 			foreach (var switchAxis in _SwitchAxes)
 			{
-				maxValue = Math.Max(maxValue, switchAxis.Apply(0.0, states, mode));
+				maxValue = Math.Max(maxValue, switchAxis.Apply(0.0, frame, mode));
 			}
 
 			return Math.Min(maxValue, 1.0);
@@ -230,9 +230,9 @@ internal sealed record FineAxisModifier : IAxisModifier, IMergeableObject<FineAx
 			_Role = role;
 		}
 
-		public double Apply(double input, JoystickState?[] states, ApplyMode applyMode = ApplyMode.Update)
+		public double Apply(double input, InputFrame frame, ApplyMode applyMode = ApplyMode.Update)
 		{
-			var (value, useFine) = _Shared.Evaluate(input, states, applyMode);
+			var (value, useFine) = _Shared.Evaluate(input, frame, applyMode);
 			return _Role switch
 			{
 				FineAxisRole.Fine => useFine ? FineOutput(value) : 0.0,

@@ -14,6 +14,7 @@ public sealed record AxisBinding(
 	AxisMode Mode = AxisMode.Signed,
 	bool Invert = false,
 	double Deadzone = 0.0) : InputBinding(DeviceId),
+	IAxisSource,
 	IAxisModifier,
 	IMergeableObject<AxisBinding>
 {
@@ -21,21 +22,12 @@ public sealed record AxisBinding(
 
 	public IRuntimeAxisModifier CreateModifierRuntimeContext<TInputDevice>(IRuntimeContext<TInputDevice> context)
 		where TInputDevice : JoystickDevice =>
-		new AxisValueReader<TInputDevice>(
-			context.DevicesById[DeviceId],
-			context.DeviceIndexesById[DeviceId],
-			this);
+		new AxisValueReader(context.RegisterAxisSource(this));
 
-	private sealed class AxisValueReader<TInputDevice>(
-		TInputDevice device,
-		int deviceIndex,
-		AxisBinding binding) : IRuntimeAxisModifier
-		where TInputDevice : JoystickDevice
+	private sealed class AxisValueReader(AxisSourceSlot slot) : IRuntimeAxisModifier
 	{
-		public double Apply(double input, JoystickState?[] states, ApplyMode applyMode = ApplyMode.Update) =>
-			states[deviceIndex] is { } state
-				? device.ReadNormalizedAxisValue(state, binding)
-				: 0.0;
+		public double Apply(double input, InputFrame frame, ApplyMode applyMode = ApplyMode.Update) =>
+			frame.GetAxisValue(slot);
 	}
 
 	public AxisBinding Merge(MergeObjectContext context) => this;

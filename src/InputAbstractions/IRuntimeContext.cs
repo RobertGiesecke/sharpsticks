@@ -7,6 +7,17 @@ public interface IRuntimeContext
 	public OutputButtonStateIndex? TryGetOutputStateIndex(OutputButtonBinding binding);
 
 	/// <summary>
+	/// Registers an axis input that a route or modifier reads each frame and returns its
+	/// slot in <see cref="InputFrame"/>. Equal sources share one slot, so each is evaluated
+	/// once per frame however many consumers read it. Only valid while the runtime is being
+	/// built (i.e. from <c>CreateModifierRuntimeContext</c>).
+	/// </summary>
+	public AxisSourceSlot RegisterAxisSource(IAxisSource source);
+
+	/// <inheritdoc cref="RegisterAxisSource"/>
+	public ButtonSourceSlot RegisterButtonSource(IButtonSource source);
+
+	/// <summary>
 	/// The runtime's clock — modifiers that integrate over wall-clock time
 	/// (rather than per frame) read it to compute elapsed seconds between
 	/// frames. Tests inject a fake to advance virtual time deterministically.

@@ -35,50 +35,33 @@ internal sealed record MergeAxesModifier : IAxisModifier,
 
 	public IRuntimeAxisModifier CreateModifierRuntimeContext<TInputDevice>(IRuntimeContext<TInputDevice> context)
 		where TInputDevice : JoystickDevice =>
-		new RuntimeModifier<TInputDevice>(
-			context.DevicesById[Second.DeviceId],
-			context.DeviceIndexesById[Second.DeviceId],
-			Second,
+		new RuntimeModifier(
+			context.RegisterAxisSource(Second),
 			_SecondScale,
 			_SecondOffset,
 			SecondModifier?.CreateModifierRuntimeContext(context),
 			FirstModifier?.CreateModifierRuntimeContext(context),
 			_Mode);
 
-	private sealed class RuntimeModifier<TInputDevice>(
-		TInputDevice secondDevice,
-		int secondDeviceIndex,
-		AxisBinding secondSource,
+	private sealed class RuntimeModifier(
+		AxisSourceSlot secondSlot,
 		double secondScale,
 		double secondOffset,
 		IRuntimeAxisModifier? secondModifier,
 		IRuntimeAxisModifier? firstModifier,
 		MergeMode mode) : IRuntimeAxisModifier
-		where TInputDevice : JoystickDevice
 	{
 		// No state of its own, but the child modifiers may be stateful — so
 		// the mode is forwarded to every child evaluation.
-		public double Apply(double input, JoystickState?[] states, ApplyMode applyMode = ApplyMode.Update)
+		public double Apply(double input, InputFrame frame, ApplyMode applyMode = ApplyMode.Update)
 		{
-			var first = firstModifier is { } fm ? fm.Apply(input, states, applyMode) : input;
+			var first = firstModifier is { } fm ? fm.Apply(input, frame, applyMode) : input;
 
-			double second;
-			if (states[secondDeviceIndex] is { } state)
+			// An unavailable source reads 0, so it contributes just the offset.
+			var second = frame.GetAxisValue(secondSlot) * secondScale + secondOffset;
+			if (secondModifier is { } sm)
 			{
-				var raw = secondDevice.ReadNormalizedAxisValue(state, secondSource);
-				second = raw * secondScale + secondOffset;
-				if (secondModifier is { } sm)
-				{
-					second = sm.Apply(second, states, applyMode);
-				}
-			}
-			else
-			{
-				second = secondOffset;
-				if (secondModifier is { } sm)
-				{
-					second = sm.Apply(second, states, applyMode);
-				}
+				second = sm.Apply(second, frame, applyMode);
 			}
 
 			return mode switch
