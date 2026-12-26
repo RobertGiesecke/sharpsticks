@@ -3,8 +3,8 @@
 #define NO_VIRTUAL_ZOOM_AXIS
 #define NO_FULL_SCALED_ROTATION
 
-#:package SharpSticks.Editor@0.1.0-debug18
-#:package SharpSticks.Overlay.Integration@0.1.0-debug18
+#:package SharpSticks.Editor@0.1.0-preview.3
+#:package SharpSticks.Overlay.Integration@0.1.0-preview.3
 
 #if VIRTUAL_ZOOM_AXIS
 using System.Collections.Immutable;

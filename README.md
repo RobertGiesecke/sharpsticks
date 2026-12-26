@@ -38,12 +38,12 @@ or download it from the [.NET 11 download page](https://dotnet.microsoft.com/dow
 Create a new `.cs` file (e.g. `your-game.cs`) and open it in VS Code. Put this as the first line — it pulls down the package and everything needed for the editor to give you full IntelliSense over the typed device surface:
 
 ```csharp
-#:package SharpSticks.Console@0.1.0-debug15
+#:package SharpSticks.Console@0.1.0-preview.3
 ```
 
 when you have problems in vscode with some types not known, then use this package
 ```csharp
-#:package SharpSticks.Editor@0.1.0-debug15
+#:package SharpSticks.Editor@0.1.0-preview.3
 ```
 
 
@@ -51,7 +51,7 @@ Run it with `dotnet run your-game.cs`.
 
 Create a small standalone exe (no dependency on dotnet) with `dotnet publish your-game.cs`.
 
-### Route layers (source builds)
+### Route layers
 
 Unlayered routes belong to `Layer.Main`. Declare additional layers in `Layers`, then assign routes using `.In(layer)` or `.In("name")`. Layer references accept either a layer instance or its name, including mixed cycle lists. Layers inherit unmatched routes from their base (the main layer by default); a layer can also name another base with `new Layer("alternate", precision)` or `new Layer("alternate", "precision")`.
 
@@ -105,6 +105,4 @@ Routes =
 ```
 
 `ActivateLayer` selects that layer persistently; `DeactivateLayer` returns to `Layer.Main` only when its layer is currently selected. `CycleLayers` advances from the current persistent selection, wrapping to its first entry when needed. These actions can be combined with waits and layer lifecycle hooks; temporary `UseLayer` holds continue to take precedence and restore the persistent selection when released.
-
-The `0.1.0-debug15` packages above predate layers; build the current source to use this API until a new package version is published.
 

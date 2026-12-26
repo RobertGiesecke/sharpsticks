@@ -1,5 +1,5 @@
 #:project ../src/Console/Console.csproj
-#:package SharpSticks.Editor@0.1.0-debug18
+#:package SharpSticks.Editor@0.1.0-preview.3
 
 [assembly: GenerateDeviceInfos(GenerateDeviceInfosLevels.All)]
 // right stick
