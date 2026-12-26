@@ -61,7 +61,8 @@ internal static class DeviceSnapshots
 			var builder = ImmutableArray.CreateBuilder<InputDeviceSnapshot>(available.Length);
 			foreach (var device in available)
 			{
-				builder.Add(new(device.DeviceId, device.ProductName, device.ProductGuid, device.Axes, device.ButtonCount));
+				builder.Add(new(
+					device.DeviceId, device.ProductName, device.ProductGuid, device.InstanceGuid, device.Axes, device.ButtonCount));
 			}
 
 			GeneratorLog.Log($"{nameof(DeviceSnapshots)}.{nameof(EnumerateInputDevicesCore)}: ok, count={available.Length}");
@@ -101,6 +102,7 @@ internal readonly record struct InputDeviceSnapshot(
 	int DeviceId,
 	string ProductName,
 	Guid ProductGuid,
+	Guid InstanceGuid,
 	ImmutableArray<Axis> Axes,
 	uint ButtonCount);
 

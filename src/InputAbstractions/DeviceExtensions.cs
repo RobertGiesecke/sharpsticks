@@ -68,7 +68,7 @@ public static class DeviceExtensions
 			if (!byId.TryGetValue(deviceId, out var device))
 			{
 				throw new InvalidOperationException(
-					$"Configured joystick {deviceId} is not available via DirectInput.");
+					$"Configured joystick {DeclaredInputDevices.Describe(deviceId)} is not connected.");
 			}
 
 			selected[deviceId] = device;

@@ -27,6 +27,26 @@ internal static class LinuxInputDeviceEnumerator
 			}
 		}
 
+		// Probe order follows the event node numbering, which changes between boots. A compiled
+		// profile addresses its devices by the ids it was built against, so hand those ids to
+		// the devices they were declared for (see DeclaredInputDevices).
+		var identities = new InputDeviceIdentity[builder.Count];
+		for (var index = 0; index < identities.Length; index++)
+		{
+			identities[index] = new()
+			{
+				ProductName = builder[index].ProductName,
+				ProductGuid = builder[index].ProductGuid,
+				InstanceGuid = builder[index].InstanceGuid,
+			};
+		}
+
+		var deviceIds = DeclaredInputDevices.AssignDeviceIds(identities);
+		for (var index = 0; index < deviceIds.Length; index++)
+		{
+			builder[index] = builder[index] with { DeviceId = deviceIds[index] };
+		}
+
 		return builder.ToImmutable();
 	}
 

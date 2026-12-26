@@ -44,7 +44,10 @@ public sealed class DirectInputJoystickDeviceFactory : IJoystickDeviceFactory<Di
 			{
 				DirectInputCapabilityReader.TryGetCapabilities(
 					directInput, info.InstanceGuid, out var axes, out var buttonCount);
-				builder.Add(new(info.DeviceId, info.ProductName, info.ProductGuid, axes, buttonCount));
+				builder.Add(new(info.DeviceId, info.ProductName, info.ProductGuid, axes, buttonCount)
+				{
+					InstanceGuid = info.InstanceGuid,
+				});
 			}
 
 			return builder.ToImmutable();

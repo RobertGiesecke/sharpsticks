@@ -1,0 +1,189 @@
+using System.Globalization;
+using System.Runtime.InteropServices;
+
+namespace SharpSticks.InputAbstractions;
+
+/// What identifies a physical input device independently of the order the platform
+/// enumerates it in.
+public readonly record struct InputDeviceIdentity
+{
+	public required string ProductName { get; init; }
+
+	/// Per-hardware-kind identity (see <see cref="JoystickDevice.ProductGuid"/>).
+	public required Guid ProductGuid { get; init; }
+
+	/// Per-instance identity (see <see cref="JoystickDevice.InstanceGuid"/>);
+	/// <see cref="Guid.Empty"/> when unknown.
+	public Guid InstanceGuid { get; init; }
+}
+
+/// A device id a profile was compiled against, plus the identity of the device it meant.
+public readonly record struct DeclaredInputDevice
+{
+	public required int DeviceId { get; init; }
+	public required InputDeviceIdentity Identity { get; init; }
+}
+
+/// <summary>
+/// Registry of the input devices a profile was compiled against. The source generator emits a
+/// module initializer that registers every device behind a generated <c>DeviceIds</c> constant.
+/// The platform enumerators then hand each connected device the id its declaration carries
+/// (see <see cref="AssignDeviceIds(ReadOnlySpan{InputDeviceIdentity})"/>), so a compiled profile
+/// keeps working when the platform enumerates the devices in a different order than at build
+/// time. With nothing registered, device ids are the plain enumeration indexes.
+/// </summary>
+public static class DeclaredInputDevices
+{
+	private static readonly Dictionary<int, DeclaredInputDevice> ByDeviceId = new();
+	private static readonly Lock Gate = new();
+
+	public static void Register(int deviceId, string productName, Guid productGuid, Guid instanceGuid)
+	{
+		lock (Gate)
+		{
+			ByDeviceId[deviceId] = new()
+			{
+				DeviceId = deviceId,
+				Identity = new()
+				{
+					ProductName = productName,
+					ProductGuid = productGuid,
+					InstanceGuid = instanceGuid,
+				},
+			};
+		}
+	}
+
+	public static bool TryGet(int deviceId, out DeclaredInputDevice device)
+	{
+		lock (Gate)
+		{
+			return ByDeviceId.TryGetValue(deviceId, out device);
+		}
+	}
+
+	/// "4 ('VPC Stick WarBRD')" for a declared id, the bare number otherwise.
+	public static string Describe(int deviceId) =>
+		TryGet(deviceId, out var device)
+			? $"{deviceId} ('{device.Identity.ProductName}')"
+			: deviceId.ToString(CultureInfo.InvariantCulture);
+
+	/// Device ids for <paramref name="connected"/> (in enumeration order) against the registry.
+	public static ImmutableArray<int> AssignDeviceIds(ReadOnlySpan<InputDeviceIdentity> connected)
+	{
+		DeclaredInputDevice[] declared;
+		lock (Gate)
+		{
+			declared = [..ByDeviceId.Values];
+		}
+
+		var deviceIds = new int[connected.Length];
+		AssignDeviceIds(declared, connected, deviceIds);
+		return ImmutableCollectionsMarshal.AsImmutableArray(deviceIds);
+	}
+
+	/// <summary>
+	/// Pairs each declaration with a connected device and gives that device the declared id.
+	/// Tier 1: same product and same (non-empty) instance guid. Tier 2: the remaining
+	/// declarations of a product, by ascending declared id, take the remaining connected devices
+	/// of that product in enumeration order. A declaration nothing matches keeps its id reserved,
+	/// so the id reads as "not connected" instead of silently naming another device. Connected
+	/// devices without a declaration get the free ids, ascending in enumeration order.
+	/// </summary>
+	public static void AssignDeviceIds(
+		ReadOnlySpan<DeclaredInputDevice> declared,
+		ReadOnlySpan<InputDeviceIdentity> connected,
+		Span<int> deviceIds)
+	{
+		if (deviceIds.Length != connected.Length)
+		{
+			throw new ArgumentException("One device id slot per connected device is required.", nameof(deviceIds));
+		}
+
+		const int unassigned = -1;
+		deviceIds.Fill(unassigned);
+
+		using var sortedDeclared = new PooledList<DeclaredInputDevice>(declared.Length);
+		foreach (var declaration in declared)
+		{
+			sortedDeclared.Add(declaration);
+		}
+
+		sortedDeclared.Sort(static (a, b) => a.DeviceId.CompareTo(b.DeviceId));
+
+		using var reservedIds = new PooledSet<int>();
+		foreach (var declaration in sortedDeclared)
+		{
+			reservedIds.Add(declaration.DeviceId);
+		}
+
+		using var pending = new PooledList<DeclaredInputDevice>(sortedDeclared.Count);
+		foreach (var declaration in sortedDeclared)
+		{
+			var match = declaration.Identity.InstanceGuid == Guid.Empty
+				? unassigned
+				: FindUnassigned(connected, deviceIds, declaration.Identity, matchInstance: true);
+			if (match == unassigned)
+			{
+				pending.Add(declaration);
+			}
+			else
+			{
+				deviceIds[match] = declaration.DeviceId;
+			}
+		}
+
+		foreach (var declaration in pending)
+		{
+			var match = FindUnassigned(connected, deviceIds, declaration.Identity, matchInstance: false);
+			if (match != unassigned)
+			{
+				deviceIds[match] = declaration.DeviceId;
+			}
+		}
+
+		var nextFreeId = 0;
+		for (var index = 0; index < deviceIds.Length; index++)
+		{
+			if (deviceIds[index] != unassigned)
+			{
+				continue;
+			}
+
+			while (reservedIds.Contains(nextFreeId))
+			{
+				nextFreeId++;
+			}
+
+			deviceIds[index] = nextFreeId++;
+		}
+
+		static int FindUnassigned(
+			ReadOnlySpan<InputDeviceIdentity> connected,
+			ReadOnlySpan<int> deviceIds,
+			in InputDeviceIdentity wanted,
+			bool matchInstance)
+		{
+			for (var index = 0; index < connected.Length; index++)
+			{
+				if (deviceIds[index] != unassigned || !IsSameProduct(connected[index], wanted))
+				{
+					continue;
+				}
+
+				if (!matchInstance || connected[index].InstanceGuid == wanted.InstanceGuid)
+				{
+					return index;
+				}
+			}
+
+			return unassigned;
+		}
+
+		// A backend that cannot derive a product guid leaves it empty; the name decides then.
+		static bool IsSameProduct(in InputDeviceIdentity a, in InputDeviceIdentity b) =>
+			a.ProductGuid == b.ProductGuid
+			&& (a.ProductGuid != Guid.Empty
+			    || string.Equals(a.ProductName, b.ProductName, StringComparison.Ordinal));
+	}
+}

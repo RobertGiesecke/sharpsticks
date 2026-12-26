@@ -297,7 +297,7 @@ public static class RuntimeBuilder
 					if (!connectedDevicesById.TryGetValue(deviceId, out var device))
 					{
 						throw new InvalidOperationException(
-							$"Configured joystick {deviceId} is not available via DirectInput.");
+							$"Configured joystick {DeclaredInputDevices.Describe(deviceId)} is not connected.");
 					}
 
 					devices.Add(deviceId, device);

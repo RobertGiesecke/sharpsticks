@@ -8,4 +8,9 @@ public readonly record struct AvailableInputDevice(
 	string ProductName,
 	Guid ProductGuid,
 	ImmutableArray<Axis> Axes,
-	uint ButtonCount);
+	uint ButtonCount)
+{
+	/// Per-instance identity (see <see cref="JoystickDevice.InstanceGuid"/>);
+	/// <see cref="Guid.Empty"/> when the backend has none.
+	public Guid InstanceGuid { get; init; }
+}

@@ -110,7 +110,7 @@ public sealed class BulkRoutingAndResolveTests : IDisposable
 		Assert.Same(left, selected[3]);
 		Assert.Same(right, selected[5]);
 
-		Assert.Contains("not available", Assert.Throws<InvalidOperationException>(
+		Assert.Contains("not connected", Assert.Throws<InvalidOperationException>(
 			() => devices.CollectDevices([4], new Dictionary<int, FakeJoystickDevice>())).Message);
 	}
 }

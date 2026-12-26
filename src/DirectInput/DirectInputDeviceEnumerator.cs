@@ -54,12 +54,38 @@ internal static unsafe class DirectInputDeviceEnumerator
 				throw new InvalidOperationException($"DirectInput enumeration failed with HRESULT 0x{enumResult:X8}.");
 			}
 
-			return deviceInfos.ToImmutable();
+			return AssignDeclaredDeviceIds(deviceInfos);
 		}
 		finally
 		{
 			handle.Free();
 		}
+	}
+
+	// The callback numbers devices in enumeration order, which changes with replugs and reboots.
+	// A compiled profile addresses its devices by the ids it was built against, so hand those
+	// ids to the devices they were declared for (see DeclaredInputDevices).
+	private static ImmutableArray<DirectInputDeviceInfo> AssignDeclaredDeviceIds(
+		ImmutableArray<DirectInputDeviceInfo>.Builder deviceInfos)
+	{
+		var identities = new InputDeviceIdentity[deviceInfos.Count];
+		for (var index = 0; index < identities.Length; index++)
+		{
+			identities[index] = new()
+			{
+				ProductName = deviceInfos[index].ProductName,
+				ProductGuid = deviceInfos[index].ProductGuid,
+				InstanceGuid = deviceInfos[index].InstanceGuid,
+			};
+		}
+
+		var deviceIds = DeclaredInputDevices.AssignDeviceIds(identities);
+		for (var index = 0; index < deviceIds.Length; index++)
+		{
+			deviceInfos[index] = deviceInfos[index] with { DeviceId = deviceIds[index] };
+		}
+
+		return deviceInfos.ToImmutable();
 	}
 
 	[UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]

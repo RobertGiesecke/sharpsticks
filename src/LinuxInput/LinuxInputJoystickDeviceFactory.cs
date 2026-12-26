@@ -42,7 +42,10 @@ public sealed class LinuxInputJoystickDeviceFactory : IJoystickDeviceFactory<Lin
 					info.ProductName,
 					info.ProductGuid,
 					info.Axes,
-					(uint)info.ButtonCodes.Length));
+					(uint)info.ButtonCodes.Length)
+				{
+					InstanceGuid = info.InstanceGuid,
+				});
 			}
 
 			return builder.ToImmutable();
