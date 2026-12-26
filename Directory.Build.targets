@@ -295,8 +295,10 @@ File.WriteAllText(OutputFile, content);
             <_TransitiveAnalyzerProject Include="$(MSBuildThisFileDirectory)%(_DistinctTransitiveAnalyzerProjectCandidate.Identity)"
                                         Condition="'@(_DistinctTransitiveAnalyzerProjectCandidate)' != '' and Exists('$(MSBuildThisFileDirectory)%(_DistinctTransitiveAnalyzerProjectCandidate.Identity)')"/>
         </ItemGroup>
+        <!-- Not $(TargetFramework): analyzers load into the compiler's host, and an editor's
+             language server can run on an older runtime than this project targets. -->
         <PropertyGroup>
-            <_TransitiveAnalyzerTargetFramework>$(TargetFramework)</_TransitiveAnalyzerTargetFramework>
+            <_TransitiveAnalyzerTargetFramework>$(SharpSticksAnalyzerTargetFramework)</_TransitiveAnalyzerTargetFramework>
         </PropertyGroup>
         <MSBuild Projects="@(_TransitiveAnalyzerProject)"
                  Targets="GetTargetPath"

@@ -9,10 +9,18 @@
         <SharpSticksExportAnalyzerProject Include="src\Generators\Generators.csproj"/>
     </ItemGroup>
 
+    <!--
+        The generator is loaded by whatever hosts the compiler, not by this project's target
+        framework: the SDK's compiler, but also an editor's language server, which can run on an
+        older runtime than the SDK (VS Code's C# extension ships its own). So the reference chain
+        builds the generator's lowest target framework, the same one the package ships, and
+        ImportProjectRefBuildTransitiveAnalyzers (Directory.Build.targets) hands out that build.
+    -->
     <Choose>
         <When Condition="'$(UseGeneratorPackageReference)' == 'true'">
             <ItemGroup>
                 <ProjectReference Include="..\Generators\Generators.csproj"
+                                  SetTargetFramework="TargetFramework=$(SharpSticksAnalyzerTargetFramework)"
                                   IncludeAssets="analyzers;buildtransitive"
                                   PrivateAssets="contentfiles;build"/>
             </ItemGroup>
@@ -20,6 +28,7 @@
         <Otherwise>
             <ItemGroup>
                 <ProjectReference Include="..\Generators\Generators.csproj"
+                                  SetTargetFramework="TargetFramework=$(SharpSticksAnalyzerTargetFramework)"
                                   OutputItemType="Analyzer"
                                   ReferenceOutputAssembly="false"
                                   PrivateAssets="all"/>

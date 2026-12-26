@@ -2,6 +2,9 @@
     <PropertyGroup>
         <SharedPropsLoaded>true</SharedPropsLoaded>
         <PackageRootName>SharpSticks</PackageRootName>
+        <!-- The generator build handed to compilers and editors; the lowest framework it targets,
+             since its host can run on an older runtime than the consuming project targets. -->
+        <SharpSticksAnalyzerTargetFramework>net10.0</SharpSticksAnalyzerTargetFramework>
         <IsAotCompatible>true</IsAotCompatible>
     </PropertyGroup>
 </Project>

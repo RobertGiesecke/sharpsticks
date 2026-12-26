@@ -44,13 +44,27 @@
         </TargetsForTfmSpecificContentInPackage>
     </PropertyGroup>
 
+    <ItemGroup>
+        <!-- Not copied by default for a library; the generator needs it next to itself (see below). -->
+        <None Include="$(PkgCollections_Pooled_V2)\lib\netstandard2.1\Collections.Pooled.dll"
+              CopyToOutputDirectory="PreserveNewest"
+              Visible="false"/>
+    </ItemGroup>
+
+    <!--
+        A consumer that reaches the generator through a ProjectReference gets it, and everything it
+        depends on, from this project's own output folder: the same one-folder layout the package
+        ships. Roslyn resolves an analyzer's dependencies from the analyzer's folder first. Handing
+        out each dependency from its own project's bin folder instead leaves the generator alone in
+        its folder, and Roslyn then picks any registered assembly of that name. Every SharpSticks
+        assembly has version 0.0.0.0, so in an editor that also has #:package scripts open this
+        binds the generator to a packaged SharpSticks.InputAbstractions of another version.
+    -->
     <Target Name="GetDependencyTargetPaths" DependsOnTargets="ResolveProjectReferences">
         <ItemGroup>
             <TargetPathWithTargetPlatformMoniker
-                    Include="$(PkgCollections_Pooled_V2)\lib\netstandard2.1\*.dll"
-                    IncludeRuntimeDependency="false"/>
-            <TargetPathWithTargetPlatformMoniker
-                    Include="@(_ResolvedProjectReferencePaths)"
+                    Include="$(TargetDir)*.dll"
+                    Exclude="$(TargetPath)"
                     IncludeRuntimeDependency="false"/>
         </ItemGroup>
     </Target>
