@@ -1,8 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
     <ItemGroup>
-        <ProjectReference Include="..\PlatformInput\PlatformInput.csproj"/>
-        <ProjectReference Include="..\PlatformOutput\PlatformOutput.csproj"/>
+        <ProjectReference Include="..\OutputAbstractions\OutputAbstractions.csproj"/>
         <ProjectReference Include="..\InputAbstractions\InputAbstractions.csproj"/>
     </ItemGroup>
 

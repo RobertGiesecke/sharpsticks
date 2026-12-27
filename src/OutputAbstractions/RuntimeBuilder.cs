@@ -47,6 +47,8 @@ public static class RuntimeBuilder
 
 		public required ImmutableArray<TInputDevice> ConnectedDevices { get; init; }
 		public ImmutableArray<IConfigurableRoute> Routes { get; init; } = [];
+		/// <summary>The layer of all routes without one. It must be named like <see cref="Layer.Main"/>.</summary>
+		public Layer MainLayer { get; init; } = Layer.Main;
 		public ImmutableArray<Layer> Layers { get; init; } = [];
 	}
 
@@ -68,7 +70,7 @@ public static class RuntimeBuilder
 				.ToPooledDictionary(device => device.DeviceId);
 			using var referencedDeviceIds = new PooledSet<int>();
 
-			var layers = new List<Layer>(options.Layers.Length + 1) { Layer.Main };
+			var layers = new List<Layer>(options.Layers.Length + 1) { options.MainLayer };
 			layers.AddRange(options.Layers);
 			var routeGroups = new List<IRoute>[layers.Count];
 			for (var index = 0; index < layers.Count; index++)

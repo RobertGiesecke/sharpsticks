@@ -5,6 +5,7 @@ namespace SharpSticks.InputAbstractions;
 
 public static class Macros
 {
+	// The action types are internal instead of private so that a script can be exported as a profile.
 	public static IMacroAction Press(this OutputButtonBinding button) => new PressAction(button);
 	public static IMacroAction Release(this OutputButtonBinding button) => new ReleaseAction(button);
 	public static ImmutableArray<IMacroAction> PressFor(this OutputButtonBinding button, TimeSpan duration) => [
@@ -65,8 +66,10 @@ public static class Macros
 		return runtimeContext.TryGetOutputStateIndex(button) ?? throw new InvalidOperationException($"Could not find output state for button {button}");
 	}
 
-	private sealed class PressAction(OutputButtonBinding button) : IMacroAction, IMergeableObject<PressAction>
+	internal sealed class PressAction(OutputButtonBinding button) : IMacroAction, IMergeableObject<PressAction>
 	{
+		public OutputButtonBinding Button => button;
+
 		public void FillOutputs(ICollection<OutputButtonBinding> outputs) => outputs.Add(button);
 
 		IRuntimeMacroAction IMacroAction.CreateRuntimeAction(IRuntimeContext runtimeContext) =>
@@ -99,8 +102,10 @@ public static class Macros
 		}
 	}
 
-	private sealed class ReleaseAction(OutputButtonBinding button) : IMacroAction, IMergeableObject<ReleaseAction>
+	internal sealed class ReleaseAction(OutputButtonBinding button) : IMacroAction, IMergeableObject<ReleaseAction>
 	{
+		public OutputButtonBinding Button => button;
+
 		IRuntimeMacroAction IMacroAction.CreateRuntimeAction(IRuntimeContext runtimeContext) => 
 			new RuntimeAction(GetOutputStateIndexOrThrow(runtimeContext, button));
 
@@ -132,8 +137,10 @@ public static class Macros
 		}
 	}
 
-	private sealed class WaitAction(TimeSpan duration) : IMacroAction, IMergeableObject<WaitAction>
+	internal sealed class WaitAction(TimeSpan duration) : IMacroAction, IMergeableObject<WaitAction>
 	{
+		public TimeSpan Duration => duration;
+
 		IRuntimeMacroAction IMacroAction.CreateRuntimeAction(IRuntimeContext runtimeContext)
 		{
 			return new RuntimeAction(duration);
@@ -158,7 +165,7 @@ public static class Macros
 		public WaitAction Merge(MergeObjectContext context) => this;
 	}
 
-	private sealed record ActivateLayerAction(LayerReference Layer) : IMacroAction, IMergeableObject<ActivateLayerAction>
+	internal sealed record ActivateLayerAction(LayerReference Layer) : IMacroAction, IMergeableObject<ActivateLayerAction>
 	{
 		public void FillOutputs(ICollection<OutputButtonBinding> outputs)
 		{
@@ -179,7 +186,7 @@ public static class Macros
 		}
 	}
 
-	private sealed record DeactivateLayerAction(LayerReference Layer) : IMacroAction, IMergeableObject<DeactivateLayerAction>
+	internal sealed record DeactivateLayerAction(LayerReference Layer) : IMacroAction, IMergeableObject<DeactivateLayerAction>
 	{
 		public void FillOutputs(ICollection<OutputButtonBinding> outputs)
 		{
@@ -200,7 +207,7 @@ public static class Macros
 		}
 	}
 
-	private sealed record CycleLayersAction(ImmutableArray<LayerReference> Layers)
+	internal sealed record CycleLayersAction(ImmutableArray<LayerReference> Layers)
 		: IMacroAction, IMergeableObject<CycleLayersAction>
 	{
 		public void FillOutputs(ICollection<OutputButtonBinding> outputs)
@@ -233,7 +240,7 @@ public static class Macros
 	// Keyboard/mouse actions drive the OS synthesizer directly — they never touch
 	// the vJoy output-button refcount path, so FillOutputs is empty (no output
 	// device to open) and they hold no mergeable sub-objects.
-	private sealed record KeyAction(Key Key, bool Down) : IMacroAction, IMergeableObject<KeyAction>
+	internal sealed record KeyAction(Key Key, bool Down) : IMacroAction, IMergeableObject<KeyAction>
 	{
 		public void FillOutputs(ICollection<OutputButtonBinding> outputs)
 		{
@@ -262,7 +269,7 @@ public static class Macros
 		}
 	}
 
-	private sealed record MouseButtonAction(OutputMouseButton Button, bool Down)
+	internal sealed record MouseButtonAction(OutputMouseButton Button, bool Down)
 		: IMacroAction, IMergeableObject<MouseButtonAction>
 	{
 		public void FillOutputs(ICollection<OutputButtonBinding> outputs)
@@ -293,7 +300,7 @@ public static class Macros
 		}
 	}
 
-	private sealed record ScrollAction(ScrollAxis Axis, int Amount, MouseScrollUnit Unit)
+	internal sealed record ScrollAction(ScrollAxis Axis, int Amount, MouseScrollUnit Unit)
 		: IMacroAction, IMergeableObject<ScrollAction>
 	{
 		public void FillOutputs(ICollection<OutputButtonBinding> outputs)
@@ -317,7 +324,7 @@ public static class Macros
 		}
 	}
 
-	private sealed record MoveMouseAction(int Dx, int Dy) : IMacroAction, IMergeableObject<MoveMouseAction>
+	internal sealed record MoveMouseAction(int Dx, int Dy) : IMacroAction, IMergeableObject<MoveMouseAction>
 	{
 		public void FillOutputs(ICollection<OutputButtonBinding> outputs)
 		{
@@ -338,7 +345,7 @@ public static class Macros
 		}
 	}
 
-	private sealed record MoveMouseToAction(double X, double Y) : IMacroAction, IMergeableObject<MoveMouseToAction>
+	internal sealed record MoveMouseToAction(double X, double Y) : IMacroAction, IMergeableObject<MoveMouseToAction>
 	{
 		public void FillOutputs(ICollection<OutputButtonBinding> outputs)
 		{

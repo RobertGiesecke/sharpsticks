@@ -8,4 +8,9 @@
     <ItemGroup Condition="'$(TargetFramework)' == 'net10.0'">
         <PackageReference Include="PolySharp" Version="1.17.1" PrivateAssets="all" />
     </ItemGroup>
+
+    <!-- Reads macros and merged axes when a script is exported as a profile. -->
+    <ItemGroup>
+        <InternalsVisibleTo Include="$(PackageRootName).Profiles"/>
+    </ItemGroup>
 </Project>

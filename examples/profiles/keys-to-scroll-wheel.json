@@ -1,0 +1,38 @@
+{
+  "formatVersion": 1,
+  "id": "keys-to-scroll-wheel",
+  "name": "F9 and F10 scroll",
+  "layers": [
+    {
+      "id": "main"
+    }
+  ],
+  "routes": [
+    {
+      "kind": "button",
+      "id": "scrollUp",
+      "layer": "main",
+      "source": {
+        "kind": "key",
+        "key": "F9"
+      },
+      "target": {
+        "kind": "scroll",
+        "direction": "up"
+      }
+    },
+    {
+      "kind": "button",
+      "id": "scrollDown",
+      "layer": "main",
+      "source": {
+        "kind": "key",
+        "key": "F10"
+      },
+      "target": {
+        "kind": "scroll",
+        "direction": "down"
+      }
+    }
+  ]
+}

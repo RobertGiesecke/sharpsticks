@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <PropertyGroup>
+        <AssemblyName>sharpsticks</AssemblyName>
+        <OutputType>WinExe</OutputType>
+        <IsPackable>false</IsPackable>
+        <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+        <ApplicationIcon>sharpsticks.ico</ApplicationIcon>
+        <ApplicationManifest>app.manifest</ApplicationManifest>
+        <Description>Tray app that runs SharpSticks profiles</Description>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <ProjectReference Include="..\PlatformDefaults\PlatformDefaults.csproj"/>
+        <ProjectReference Include="..\Profiles\Profiles.csproj"/>
+    </ItemGroup>
+</Project>

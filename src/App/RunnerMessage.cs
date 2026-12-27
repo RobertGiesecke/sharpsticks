@@ -1,0 +1,39 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace SharpSticks.App;
+
+internal enum RunnerStatus
+{
+	Running,
+	Failed,
+
+	/// <summary>Ended as asked, with everything released.</summary>
+	Stopped,
+}
+
+/// <summary>One line from a profile's process to <see cref="ProfileSupervisor"/>.</summary>
+internal sealed record RunnerMessage(RunnerStatus Status, string? Text = null)
+{
+	/// <summary>The only line in the other direction.</summary>
+	public const string StopCommand = "stop";
+
+	public string ToLine() => JsonSerializer.Serialize(this, RunnerMessageContext.Default.RunnerMessage);
+
+	public static RunnerMessage? FromLine(string line)
+	{
+		try
+		{
+			return JsonSerializer.Deserialize(line, RunnerMessageContext.Default.RunnerMessage);
+		}
+		catch (JsonException)
+		{
+			return null;
+		}
+	}
+}
+
+[JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, UseStringEnumConverter = true,
+	DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]
+[JsonSerializable(typeof(RunnerMessage))]
+internal sealed partial class RunnerMessageContext : JsonSerializerContext;

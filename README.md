@@ -106,3 +106,33 @@ Routes =
 
 `ActivateLayer` selects that layer persistently; `DeactivateLayer` returns to `Layer.Main` only when its layer is currently selected. `CycleLayers` advances from the current persistent selection, wrapping to its first entry when needed. These actions can be combined with waits and layer lifecycle hooks; temporary `UseLayer` holds continue to take precedence and restore the persistent selection when released.
 
+## Tray app and JSON profiles
+
+`src/App` is a small tray app that runs profiles written as JSON, one at a time. It lists the files in `~/sharpsticks/profiles`; click the icon to switch, stop, or let the app start at login. [examples/profiles](examples/profiles) has a profile that needs no joystick.
+
+Build it on the system it should run on. Windows needs the C++ build tools for native AOT:
+
+```
+dotnet publish src/App -c Release -f net11.0 -o artifacts/app
+```
+
+It also works from a terminal. On Windows, put `start /wait` in front to wait for the profile to end.
+
+```
+sharpsticks check profile.json
+sharpsticks run profile.json
+```
+
+On Linux there is no tray icon yet; the same menu is shown in the terminal.
+
+### Export a script as a profile
+
+A script that calls `BuildAndRunAsConsole` can write its setup as a profile instead of running it. No device is opened:
+
+```
+dotnet run script.cs -- export                  writes <Name>.sharpsticks.json
+dotnet run script.cs -- export my.json --force  chosen file, replace it if it exists
+dotnet run script.cs -- export -                writes to standard output
+```
+
+Code before `BuildAndRunAsConsole` runs as usual, so with `-` its own output ends up in front of the JSON. The exit code is 0 if everything was exported and 3 if the profile has placeholders, for example for a modifier type of the script.

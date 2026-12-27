@@ -1,0 +1,266 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+
+namespace SharpSticks.Profiles;
+
+/// <summary>Reads and writes profiles and device files.</summary>
+public static class ProfileJson
+{
+	internal const string Discriminator = "kind";
+
+	/// <exception cref="ProfileException">The text is not a profile this version can read.</exception>
+	public static ProfileDocument Parse(string json) =>
+		Read(json, ProfileJsonContext.Default.ProfileDocument, "profile");
+
+	/// <exception cref="ProfileException">The text is not a device file this version can read.</exception>
+	public static DeviceFileDocument ParseDevices(string json)
+	{
+		var document = Read(json, ProfileJsonContext.Default.DeviceFileDocument, "device file");
+		return document.FileKind == DeviceFileDocument.DevicesFileKind
+			? document
+			: throw new ProfileException(new ProfileProblem
+			{
+				Severity = ProblemSeverity.Error,
+				Code = "format.file-kind",
+				Path = "fileKind",
+				Message = $"A device file needs \"fileKind\": \"{DeviceFileDocument.DevicesFileKind}\".",
+			});
+	}
+
+	public static string Write(ProfileDocument document) =>
+		JsonSerializer.Serialize(document, ProfileJsonContext.Default.ProfileDocument);
+
+	public static string Write(DeviceFileDocument document) =>
+		JsonSerializer.Serialize(document, ProfileJsonContext.Default.DeviceFileDocument);
+
+	private static T Read<T>(string json, System.Text.Json.Serialization.Metadata.JsonTypeInfo<T> typeInfo, string what)
+	{
+		try
+		{
+			// The version decides whether the rest can be understood at all, so it comes first.
+			using (var document = JsonDocument.Parse(json))
+			{
+				CheckVersion(document.RootElement, what);
+				CheckNulls(document.RootElement, string.Empty);
+			}
+
+			return JsonSerializer.Deserialize(json, typeInfo)
+			       ?? throw new JsonException($"The {what} is empty.");
+		}
+		catch (JsonException exception)
+		{
+			throw new ProfileException(new ProfileProblem
+			{
+				Severity = ProblemSeverity.Error,
+				Code = "format.json",
+				Path = exception.Path is { } path ? path.TrimStart('$', '.') : string.Empty,
+				Message = exception.Message,
+			});
+		}
+	}
+
+	/// <summary>
+	/// The serializer lets null into lists and maps, whatever their type says. It is never written, so
+	/// it is refused everywhere except in data that only the editor or a custom type knows.
+	/// </summary>
+	private static void CheckNulls(JsonElement element, string path)
+	{
+		switch (element.ValueKind)
+		{
+			case JsonValueKind.Null:
+				throw new ProfileException(new ProfileProblem
+				{
+					Severity = ProblemSeverity.Error,
+					Code = "format.null",
+					Path = path,
+					Message = "There is null instead of a value. Leave the entry out instead.",
+				});
+			case JsonValueKind.Array:
+				var index = 0;
+				foreach (var item in element.EnumerateArray())
+				{
+					CheckNulls(item, $"{path}[{index++}]");
+				}
+
+				break;
+			case JsonValueKind.Object:
+				foreach (var property in element.EnumerateObject().Where(static property => property.Name is not ("ui" or "values")))
+				{
+					CheckNulls(property.Value, path.Length == 0 ? property.Name : $"{path}.{property.Name}");
+				}
+
+				break;
+		}
+	}
+
+	private static void CheckVersion(JsonElement root, string what)
+	{
+		var version = root.ValueKind == JsonValueKind.Object
+		              && root.TryGetProperty("formatVersion", out var element)
+		              && element.ValueKind == JsonValueKind.Number
+		              && element.TryGetInt32(out var number)
+			? number
+			: 0;
+		var message = version switch
+		{
+			< 1 => $"This is not a SharpSticks {what}: \"formatVersion\" is missing.",
+			> ProfileDocument.CurrentFormatVersion =>
+				$"This {what} was written by a newer SharpSticks (format {version}). Update SharpSticks to open it.",
+			_ => null,
+		};
+		if (message is not null)
+		{
+			throw new ProfileException(new ProfileProblem
+			{
+				Severity = ProblemSeverity.Error,
+				Code = "format.version",
+				Path = "formatVersion",
+				Message = message,
+			});
+		}
+	}
+}
+
+// Metadata mode: the fast path can't read, and ignores polymorphism settings added by converters.
+[JsonSourceGenerationOptions(
+	WriteIndented = true,
+	NewLine = "\n",
+	GenerationMode = JsonSourceGenerationMode.Metadata,
+	PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
+	DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+	UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
+	AllowOutOfOrderMetadataProperties = true,
+	AllowDuplicateProperties = false,
+	RespectNullableAnnotations = true,
+	Converters =
+	[
+		typeof(KeyJsonConverter),
+		typeof(MouseButtonJsonConverter),
+		typeof(CamelCaseEnumConverter<Axis>),
+		typeof(CamelCaseEnumConverter<AxisMode>),
+		typeof(CamelCaseEnumConverter<AxisZoneTriggerMode>),
+		typeof(CamelCaseEnumConverter<BlockedAxisBehavior>),
+		typeof(CamelCaseEnumConverter<HatDirection>),
+		typeof(CamelCaseEnumConverter<MacroReentry>),
+		typeof(CamelCaseEnumConverter<MergeMode>),
+		typeof(CamelCaseEnumConverter<MouseAxis>),
+		typeof(CamelCaseEnumConverter<MouseAxisMode>),
+		typeof(CamelCaseEnumConverter<MouseDirection>),
+		typeof(CamelCaseEnumConverter<MouseScrollUnit>),
+		typeof(CamelCaseEnumConverter<NeutralKind>),
+		typeof(CamelCaseEnumConverter<OutputMouseButton>),
+		typeof(CamelCaseEnumConverter<ProcessConditionKind>),
+		typeof(CamelCaseEnumConverter<ScrollAxis>),
+		typeof(CamelCaseEnumConverter<ScrollDirection>),
+		typeof(CamelCaseEnumConverter<UnfocusedBehavior>),
+		typeof(CamelCaseEnumConverter<WhenButtonPressedStateful>),
+	])]
+[JsonSerializable(typeof(ProfileDocument))]
+[JsonSerializable(typeof(DeviceFileDocument))]
+[JsonSerializable(typeof(JsonObject))]
+internal sealed partial class ProfileJsonContext : JsonSerializerContext;
+
+internal sealed class CamelCaseEnumConverter<TEnum>()
+	: JsonStringEnumConverter<TEnum>(JsonNamingPolicy.CamelCase, allowIntegerValues: false)
+	where TEnum : struct, Enum;
+
+/// <summary>A key by its <see cref="NamedKey"/> name, or <c>{ "page": 7, "usage": 4 }</c> without one.</summary>
+internal sealed class KeyJsonConverter : JsonConverter<Key>
+{
+	public override Key Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+	{
+		if (reader.TokenType == JsonTokenType.String)
+		{
+			var name = reader.GetString()!;
+			return ByName.TryGetValue(name, out var key) ? key : throw new JsonException($"There is no key named '{name}'.");
+		}
+
+		if (reader.TokenType != JsonTokenType.StartObject)
+		{
+			throw new JsonException("A key is a name, or an object with page and usage.");
+		}
+
+		int? page = null, usage = null;
+		while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
+		{
+			var property = reader.GetString();
+			reader.Read();
+			if (reader.TokenType != JsonTokenType.Number || !reader.TryGetInt32(out var value) || value is < 0 or > 0xFFFF)
+			{
+				throw new JsonException("Page and usage of a key are numbers from 0 to 65535.");
+			}
+
+			switch (property)
+			{
+				case "page": page = value; break;
+				case "usage": usage = value; break;
+				default: throw new JsonException($"A key has no property '{property}'.");
+			}
+		}
+
+		return (page, usage) switch
+		{
+			(Key.KeyboardUsagePage, { } u) => Key.FromKeyboard(u),
+			(Key.ConsumerUsagePage, { } u) => Key.FromConsumer(u),
+			(_, null) or (null, _) => throw new JsonException("A key without a name needs page and usage."),
+			_ => throw new JsonException($"Keys are on page {Key.KeyboardUsagePage} or {Key.ConsumerUsagePage}, not {page}."),
+		};
+	}
+
+	public override void Write(Utf8JsonWriter writer, Key value, JsonSerializerOptions options)
+	{
+		if (((NamedKey)value.Code).TryGetEnumName() is { } name)
+		{
+			writer.WriteStringValue(name);
+			return;
+		}
+
+		writer.WriteStartObject();
+		writer.WriteNumber("page", value.UsagePage);
+		writer.WriteNumber("usage", value.Usage);
+		writer.WriteEndObject();
+	}
+
+	private static readonly ImmutableDictionary<string, Key> ByName = Enum.GetValues<NamedKey>()
+		.Distinct()
+		.Where(static key => key.TryGetEnumName() is not null)
+		.ToImmutableDictionary(static key => key.TryGetEnumName()!, static key => (Key)key, StringComparer.OrdinalIgnoreCase);
+}
+
+/// <summary>A mouse button by name, or by its number if it has none.</summary>
+internal sealed class MouseButtonJsonConverter : JsonConverter<MouseButton>
+{
+	public override MouseButton Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+	{
+		if (reader.TokenType == JsonTokenType.Number && reader.TryGetInt32(out var index) && index is >= 1 and <= 64)
+		{
+			return new(index);
+		}
+
+		if (reader.TokenType == JsonTokenType.String)
+		{
+			var name = reader.GetString()!;
+			foreach (var button in Enum.GetValues<NamedMouseButton>())
+			{
+				if (string.Equals(button.ToStringFast(), name, StringComparison.OrdinalIgnoreCase))
+				{
+					return button;
+				}
+			}
+		}
+
+		throw new JsonException("A mouse button is left, right, middle, x1, x2 or a number from 1 to 64.");
+	}
+
+	public override void Write(Utf8JsonWriter writer, MouseButton value, JsonSerializerOptions options)
+	{
+		if (((NamedMouseButton)value.Index).TryGetEnumName() is { } name)
+		{
+			writer.WriteStringValue(JsonNamingPolicy.CamelCase.ConvertName(name));
+		}
+		else
+		{
+			writer.WriteNumberValue(value.Index);
+		}
+	}
+}
