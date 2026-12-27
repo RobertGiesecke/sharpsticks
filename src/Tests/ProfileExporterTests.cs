@@ -137,6 +137,59 @@ public sealed class ProfileExporterTests
 		}),
 	]);
 
+	[Theory]
+	[InlineData(Axis.Ry)]
+	[InlineData(Axis.Rx)] // One axis for both directions rests in the middle.
+	public void AbsoluteFromRelative(Axis decrease) => AssertSame(
+	[
+		In(Axis.Z).RouteAbsoluteRelative(new()
+		{
+			IncreaseAxis = To(Axis.Rx), DecreaseAxis = To(decrease), IncreaseResponseDeadzone = 0.02, DecreaseResponseDeadzone = 0.04,
+		}),
+	]);
+
+	/// <summary>Also fails when a new option is missing in the format, the exporter or the compiler.</summary>
+	[Fact]
+	public void AbsoluteFromRelative_KeepsEveryOption()
+	{
+		var defaults = new AbsoluteRelativeAxisOptions { IncreaseAxis = To(Axis.Rx), DecreaseAxis = To(Axis.Ry) };
+		object boxed = defaults; // A struct: SetValue on the variable would change a copy.
+		var number = 0.01;
+		foreach (var property in typeof(AbsoluteRelativeAxisOptions).GetProperties())
+		{
+			number += 0.01;
+			object? value = property.GetValue(boxed) switch
+			{
+				double => number,
+				bool flag => !flag,
+				TimeSpan => TimeSpan.FromMilliseconds(number * 1000),
+				_ => null,
+			};
+			if (value is not null)
+			{
+				property.SetValue(boxed, value);
+			}
+		}
+
+		var options = (AbsoluteRelativeAxisOptions)boxed;
+		Assert.NotEqual(defaults, options);
+		var document = Export([In(Axis.Z).RouteAbsoluteRelative(options)]).Document;
+		var profile = LoadedProfile.FromDocument(ProfileJson.Parse(ProfileJson.Write(document)));
+		var compiled = ProfileCompiler.Compile(profile, profile.Devices.Keys.ToDictionary(static alias => alias, static _ => 0));
+
+		var layered = Assert.Single(compiled.Routes);
+		var route = Assert.IsType<AbsoluteRelativeAxisRoute>(layered is LayeredRoute { Route: var inner } ? inner : layered);
+		Assert.Equal(options, route.Options);
+	}
+
+	[Fact]
+	public void MouseAndScrollAxes() => AssertSame(
+	[
+		In(Axis.X).RouteToMouse(MouseDirection.X, sensitivity: 2000),
+		In(Axis.Y).RouteToMouse(MouseDirection.Y, sensitivity: 700),
+		In(Axis.Z).RouteToScroll(ScrollAxis.Vertical),
+	]);
+
 	[Fact]
 	public void Zones() => AssertSame(
 	[
