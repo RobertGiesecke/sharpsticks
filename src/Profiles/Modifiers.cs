@@ -77,6 +77,12 @@ public sealed record AxisValueDto : ModifierDto
 public sealed record CustomModifierDto : ModifierDto
 {
 	public required string Type { get; init; }
+
+	/// <summary>
+	/// The id of an entry in <see cref="ProfileDocument.Packages"/>. Not set: the type comes from the
+	/// custom projects.
+	/// </summary>
+	public string? Package { get; init; }
 	public required JsonObject Values { get; init; }
 }
 

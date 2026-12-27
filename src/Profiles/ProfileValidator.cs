@@ -34,6 +34,7 @@ public static class ProfileValidator
 		{
 			CheckIds();
 			CheckActivation();
+			CheckPackages();
 			CheckDevices();
 			CheckOutputs();
 			CheckLayers();
@@ -144,6 +145,7 @@ public static class ProfileValidator
 
 		private void CheckDevices()
 		{
+			CheckCase(profile.Devices.Keys, "devices", "device");
 			foreach (var (alias, device) in profile.Devices)
 			{
 				var path = $"devices.{alias}";
@@ -161,6 +163,8 @@ public static class ProfileValidator
 
 					if (axis.Neutral is { } neutral)
 					{
+						Warning("neutral.unsupported", $"{path}.axes.{name}.neutral",
+							"The neutral position is stored, but not used yet when the device is unplugged.");
 						CheckNeutral(neutral, $"{path}.axes.{name}.neutral");
 					}
 				}
@@ -168,6 +172,53 @@ public static class ProfileValidator
 				CheckNumbers(device.Buttons?.Keys, $"{path}.buttons", "button");
 				CheckNumbers(device.Hats?.Keys, $"{path}.hats", "hat");
 			}
+		}
+
+		private void CheckCase(IEnumerable<string> ids, string path, string what)
+		{
+			var seen = new HashSet<string>(ProfileIds.Comparer);
+			foreach (var id in ids)
+			{
+				if (!seen.Add(id))
+				{
+					Error("id.duplicate", $"{path}.{id}", $"There is another {what} '{id}' that differs only in upper and lower case.");
+				}
+			}
+		}
+
+		private void CheckPackages()
+		{
+			var packages = _Document.Packages.OrEmpty();
+			var seen = new HashSet<string>(ProfileIds.Comparer);
+			for (var index = 0; index < packages.Length; index++)
+			{
+				var package = packages[index];
+				var path = $"packages[{index}]";
+				if (!IsPackageText(package.Id, "._-"))
+				{
+					Error("package.id", $"{path}.id", $"'{package.Id}' is not the id of a NuGet package.");
+				}
+				else if (!seen.Add(package.Id))
+				{
+					Error("id.duplicate", $"{path}.id", $"The package '{package.Id}' is listed more than once.");
+				}
+
+				if (!IsPackageText(package.Version, ".-+") || !char.IsAsciiDigit(package.Version[0]))
+				{
+					Error("package.version", $"{path}.version", "A package needs one exact version, such as 1.2.3.");
+				}
+			}
+
+			if (!packages.IsEmpty)
+			{
+				Warning("packages.unsupported", "packages", "Extension packages are stored, but not used yet.");
+			}
+
+			return;
+
+			// Both end up in a generated project file, so nothing else may get through.
+			static bool IsPackageText(string text, string punctuation) =>
+				text.Length is > 0 and <= 100 && text.All(c => char.IsAsciiLetterOrDigit(c) || punctuation.Contains(c));
 		}
 
 		private void CheckNeutral(NeutralDto neutral, string path)
@@ -199,6 +250,7 @@ public static class ProfileValidator
 
 		private void CheckOutputs()
 		{
+			CheckCase(_Outputs.Keys, "outputs", "output device");
 			var slots = new HashSet<uint>();
 			foreach (var (id, output) in _Outputs)
 			{
@@ -582,6 +634,7 @@ public static class ProfileValidator
 
 		private void CheckTarget(ButtonTargetDto target, string path)
 		{
+			CheckSupported(target, path);
 			switch (target)
 			{
 				case OutputButtonTargetDto button:
@@ -679,8 +732,20 @@ public static class ProfileValidator
 					CheckDeviceAxisOnly(axisValue.Source, $"{path}.source");
 					CheckModifier(axisValue.Modifier, $"{path}.modifier");
 					break;
-				case CustomModifierDto custom when customTypes?.Contains(custom.Type) != true:
-					Error("modifier.custom.unknown", path, $"This needs the custom modifier '{custom.Type}'.");
+				case CustomModifierDto custom:
+					if (customTypes?.Contains(custom.Type) != true)
+					{
+						Error("modifier.custom.unknown", path, custom.Package is null
+							? $"This needs the custom modifier '{custom.Type}'."
+							: $"This needs the custom modifier '{custom.Type}' from the package '{custom.Package}'.");
+					}
+
+					if (custom.Package is { } id
+					    && !_Document.Packages.OrEmpty().Any(package => ProfileIds.Comparer.Equals(package.Id, id)))
+					{
+						Error("package.unknown", $"{path}.package", $"The package '{id}' is not in the profile's list.");
+					}
+
 					break;
 			}
 		}
@@ -760,50 +825,104 @@ public static class ProfileValidator
 				}
 			}
 
-			// The two halves of a fine axis share one evaluation, so a layer has to take over both or none.
-			foreach (var pair in _Routes)
-			{
-				if (pair is not FineAxisRouteDto and not AbsoluteRelativeRouteDto || AxisTargets(pair) is not { Length: 2 } halves)
-				{
-					continue;
-				}
+			CheckAxisPairs();
+		}
 
-				foreach (var layer in _Layers.Where(layer => InheritsFrom(layer, pair.Layer)))
+		/// <summary>
+		/// The two halves of a fine axis share one evaluation, so a layer has to take over both or none.
+		/// </summary>
+		private void CheckAxisPairs()
+		{
+			var pairs = _Routes
+				.Where(static route => route is FineAxisRouteDto or AbsoluteRelativeRouteDto && AxisTargets(route).Length == 2)
+				.ToArray();
+			if (pairs.Length == 0)
+			{
+				return;
+			}
+
+			var halved = _Layers.Select(layer => FindHalved(layer, pairs)).ToArray();
+			for (var index = 0; index < _Layers.Length; index++)
+			{
+				var layer = _Layers[index];
+				var inherited = FindLayer(layer.Base ?? LayerDto.MainId) is { } parent && !ProfileIds.IsMain(layer.Id)
+					? halved[_Layers.IndexOf(parent)]
+					: [];
+				foreach (var pair in halved[index].Except(inherited))
 				{
-					var first = claimed.ContainsKey(Key(layer, halves[0].Target));
-					var second = claimed.ContainsKey(Key(layer, halves[1].Target));
-					if (first != second)
+					Error("axis.half-override", $"layers[{index}]",
+						$"The layer '{layer.Name ?? layer.Id}' replaces only one of the two output axes of '{pair.Name ?? pair.Id}'. Replace both or none.");
+				}
+			}
+		}
+
+		/// <summary>The pairs of which one half works in a layer. Follows the rules of the runtime's routing table.</summary>
+		private HashSet<RouteDto> FindHalved(LayerDto layer, RouteDto[] pairs)
+		{
+			var hiddenSources = new HashSet<string>();
+			var claimed = new HashSet<(string, Axis)>();
+			var halved = new HashSet<RouteDto>();
+			var current = layer;
+			for (var steps = 0; current is not null && steps < _Layers.Length; steps++)
+			{
+				var active = new List<(string? Source, ImmutableArray<(string, Axis)> Targets)>();
+				foreach (var route in _Routes.Where(route => ProfileIds.Comparer.Equals(route.Layer, current.Id)))
+				{
+					var source = SourceKey(route);
+					if (source is not null && hiddenSources.Contains(source))
 					{
-						Error("axis.half-override", $"layers[{_Layers.IndexOf(layer)}]",
-							$"The layer '{layer.Name ?? layer.Id}' replaces only one of the two output axes of '{pair.Name ?? pair.Id}'. Replace both or none.");
+						continue;
+					}
+
+					var targets = AxisTargets(route).Select(static target => TargetKey(target.Target)).ToImmutableArray();
+					var free = targets.Where(target => !claimed.Contains(target)).ToImmutableArray();
+					if (pairs.Contains(route) && free.Length == 1)
+					{
+						halved.Add(route);
+					}
+
+					if (targets.IsEmpty || !free.IsEmpty)
+					{
+						active.Add((source, free));
 					}
 				}
+
+				foreach (var (source, targets) in active)
+				{
+					claimed.UnionWith(targets);
+					if (source is not null && (current.HideSameSource ?? true))
+					{
+						hiddenSources.Add(source);
+					}
+				}
+
+				current = ProfileIds.IsMain(current.Id) ? null : FindLayer(current.Base ?? LayerDto.MainId);
 			}
 
-			static (string, string, Axis) Key(LayerDto layer, AxisTargetDto target) =>
-				(ProfileIds.Normalize(layer.Id), ProfileIds.Normalize(target.Output), target.Axis);
+			return halved;
 		}
 
-		private bool InheritsFrom(LayerDto layer, string ancestor)
+		private static (string, Axis) TargetKey(AxisTargetDto target) => (ProfileIds.Normalize(target.Output), target.Axis);
+
+		/// <summary>What the runtime compares to hide inherited routes. Settings such as a deadzone don't count.</summary>
+		private static string? SourceKey(RouteDto route) => route switch
 		{
-			var current = layer;
-			for (var steps = 0; steps <= _Layers.Length && !ProfileIds.IsMain(current.Id); steps++)
-			{
-				if (FindLayer(current.Base ?? LayerDto.MainId) is not { } next)
-				{
-					return false;
-				}
+			AxisRouteDto axis => SourceKey(axis.Source),
+			ZonesRouteDto zones => SourceKey(zones.Source),
+			AxisToMouseRouteDto mouse => SourceKey(mouse.Source),
+			AxisToScrollRouteDto scroll => SourceKey(scroll.Source),
+			MergedAxisRouteDto merged => SourceKey(merged.First.Source),
+			FineAxisRouteDto fine => SourceKey(fine.Source),
+			AbsoluteRelativeRouteDto relative => SourceKey(relative.Source),
+			_ => null,
+		};
 
-				if (ProfileIds.Comparer.Equals(next.Id, ancestor))
-				{
-					return true;
-				}
-
-				current = next;
-			}
-
-			return false;
-		}
+		private static string? SourceKey(AxisSourceDto source) => source switch
+		{
+			DeviceAxisSourceDto axis => $"{ProfileIds.Normalize(axis.Device)}/{axis.Axis}",
+			MouseAxisSourceDto mouse => $"mouse:{mouse.Axis}",
+			_ => null,
+		};
 
 		private void CheckFinite(double? value, string path)
 		{

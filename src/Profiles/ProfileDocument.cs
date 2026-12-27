@@ -23,6 +23,9 @@ public sealed record ProfileDocument
 
 	public ActivationDto? Activation { get; init; }
 
+	/// <summary>NuGet packages with custom types that the profile uses.</summary>
+	public ImmutableArray<PackageDto>? Packages { get; init; }
+
 	/// <summary>A device file in the same folder. Replaces <see cref="Devices"/>; never both.</summary>
 	public string? DeviceFile { get; init; }
 
@@ -41,6 +44,15 @@ public sealed record ProfileDocument
 
 	/// <summary>Data of the editor. Kept as it is.</summary>
 	public JsonObject? Ui { get; init; }
+}
+
+/// <summary>An extension from NuGet.</summary>
+public sealed record PackageDto
+{
+	public required string Id { get; init; }
+
+	/// <summary>One exact version, never a range.</summary>
+	public required string Version { get; init; }
 }
 
 /// <summary>The script a profile was exported from.</summary>

@@ -65,18 +65,60 @@ public sealed class ProfileValidatorTests
 	[Fact]
 	public void FineAxis_IsReplacedCompletelyOrNotAtAll()
 	{
-		const string fine =
-			"""
-			{ "kind": "fineAxis", "id": "pitch", "layer": "main", "fineScale": 0.05,
-			  "source": { "kind": "axis", "device": "stick", "axis": "y" },
-			  "coarse": { "output": "vjoy", "axis": "y" }, "fine": { "output": "vjoy", "axis": "ry" } }
-			""";
 		const string layer = """{ "id": "landing" }""";
 
 		Assert.Equal(["axis.half-override @ layers[1]"],
-			Problems(Json(string.Join(",", fine, AxisRoute("a", "landing", "x", "y")), layer)));
+			Problems(Json(string.Join(",", FineAxis, AxisRoute("a", "landing", "x", "y")), layer)));
 		Assert.Empty(Problems(Json(
-			string.Join(",", fine, AxisRoute("a", "landing", "x", "y"), AxisRoute("b", "landing", "z", "ry")), layer)));
+			string.Join(",", FineAxis, AxisRoute("a", "landing", "x", "y"), AxisRoute("b", "landing", "z", "ry")), layer)));
+	}
+
+	private const string FineAxis =
+		"""
+		{ "kind": "fineAxis", "id": "pitch", "layer": "main", "fineScale": 0.05,
+		  "source": { "kind": "axis", "device": "stick", "axis": "y" },
+		  "coarse": { "output": "vjoy", "axis": "y" }, "fine": { "output": "vjoy", "axis": "ry" } }
+		""";
+
+	[Fact]
+	public void FineAxis_IsHiddenAsAWholeByItsOwnSource()
+	{
+		var routes = string.Join(",", FineAxis, AxisRoute("a", "landing", "y", "y"));
+
+		Assert.Empty(Problems(Json(routes, """{ "id": "landing" }""")));
+		Assert.Equal(["axis.half-override @ layers[1]"],
+			Problems(Json(routes, """{ "id": "landing", "hideSameSource": false }""")));
+	}
+
+	[Fact]
+	public void FineAxis_ReplacedInABaseLayer_IsGoneAboveIt() =>
+		Assert.Empty(Problems(Json(
+			string.Join(",", FineAxis, AxisRoute("a", "l1", "x", "y"), AxisRoute("b", "l1", "z", "ry"), AxisRoute("c", "l2", "x", "y")),
+			"""{ "id": "l1" }, { "id": "l2", "base": "l1" }""")));
+
+	[Fact]
+	public void HalfOverride_IsReportedOnlyWhereItHappens() =>
+		Assert.Equal(["axis.half-override @ layers[1]"],
+			Problems(Json(string.Join(",", FineAxis, AxisRoute("a", "l1", "x", "y")),
+				"""{ "id": "l1" }, { "id": "l2", "base": "l1" }""")));
+
+	[Fact]
+	public void Packages_AreCheckedAndNamedByCustomModifiers()
+	{
+		var json = Json(AxisRoute(extra: """, "modifier": { "kind": "custom", "type": "smooth", "package": "other", "values": {} }"""))
+			.Replace("\"name\": \"Test profile\",",
+				"""
+				"packages": [ { "id": "Demo.Smooth", "version": "1.2.3-beta.1" }, { "id": "demo.smooth", "version": "[1.0,2.0)" },
+				  { "id": "a\"b", "version": "1.0.0" } ],
+				""");
+
+		Assert.Equal(
+			[
+				"id.duplicate @ packages[1].id", "package.version @ packages[1].version", "package.id @ packages[2].id",
+				"packages.unsupported @ packages", "modifier.custom.unknown @ routes[0].modifier",
+				"package.unknown @ routes[0].modifier.package",
+			],
+			Problems(json));
 	}
 
 	[Fact]

@@ -93,6 +93,7 @@ public sealed record AxisTargetDto
 [JsonDerivedType(typeof(KeyTargetDto), "key")]
 [JsonDerivedType(typeof(MouseButtonTargetDto), "mouseButton")]
 [JsonDerivedType(typeof(ScrollTargetDto), "scroll")]
+[JsonDerivedType(typeof(UnsupportedButtonTargetDto), UnsupportedKind.Discriminator)]
 public abstract record ButtonTargetDto;
 
 public sealed record OutputButtonTargetDto : ButtonTargetDto
@@ -129,6 +130,13 @@ public sealed record UnsupportedAxisSourceDto : AxisSourceDto, IUnsupportedDto
 
 /// <summary>A button source that could not be written when a script was exported. Shown, but never run.</summary>
 public sealed record UnsupportedButtonSourceDto : ButtonSourceDto, IUnsupportedDto
+{
+	public required string Description { get; init; }
+	public string? Reason { get; init; }
+}
+
+/// <summary>A button target that could not be written when a script was exported. Shown, but never run.</summary>
+public sealed record UnsupportedButtonTargetDto : ButtonTargetDto, IUnsupportedDto
 {
 	public required string Description { get; init; }
 	public string? Reason { get; init; }

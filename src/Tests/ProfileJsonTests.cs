@@ -65,6 +65,23 @@ public sealed class ProfileJsonTests
 		Assert.Equal(code, ErrorCode(() => ProfileJson.Parse(json)));
 
 	[Theory]
+	[InlineData("routes", "[ null ]", "routes[0]")]
+	[InlineData("devices", """{ "stick": null }""", "devices.stick")]
+	[InlineData("curves", """{ "a": { "kind": "blended", "factors": [ null ] } }""", "curves.a.factors[0]")]
+	public void Null_IsRefusedWithItsPlace(string property, string value, string path)
+	{
+		var problem = Assert.Single(Assert.Throws<ProfileException>(() =>
+			ProfileJson.Parse($$"""{ "formatVersion": 1, "id": "x", "{{property}}": {{value}} }""")).Problems);
+
+		Assert.Equal(("format.null", path), (problem.Code, problem.Path));
+	}
+
+	[Fact]
+	public void Null_IsKeptInEditorData() =>
+		Assert.Contains("\"zoom\": null",
+			ProfileJson.Write(ProfileJson.Parse("""{ "formatVersion": 1, "id": "x", "ui": { "zoom": null } }""")));
+
+	[Theory]
 	[InlineData("../other.json")]
 	[InlineData("C:\\other.json")]
 	[InlineData("..")]

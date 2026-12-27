@@ -41,6 +41,7 @@ public static class ProfileJson
 			using (var document = JsonDocument.Parse(json))
 			{
 				CheckVersion(document.RootElement, what);
+				CheckNulls(document.RootElement, string.Empty);
 			}
 
 			return JsonSerializer.Deserialize(json, typeInfo)
@@ -55,6 +56,40 @@ public static class ProfileJson
 				Path = exception.Path is { } path ? path.TrimStart('$', '.') : string.Empty,
 				Message = exception.Message,
 			});
+		}
+	}
+
+	/// <summary>
+	/// The serializer lets null into lists and maps, whatever their type says. It is never written, so
+	/// it is refused everywhere except in data that only the editor or a custom type knows.
+	/// </summary>
+	private static void CheckNulls(JsonElement element, string path)
+	{
+		switch (element.ValueKind)
+		{
+			case JsonValueKind.Null:
+				throw new ProfileException(new ProfileProblem
+				{
+					Severity = ProblemSeverity.Error,
+					Code = "format.null",
+					Path = path,
+					Message = "There is null instead of a value. Leave the entry out instead.",
+				});
+			case JsonValueKind.Array:
+				var index = 0;
+				foreach (var item in element.EnumerateArray())
+				{
+					CheckNulls(item, $"{path}[{index++}]");
+				}
+
+				break;
+			case JsonValueKind.Object:
+				foreach (var property in element.EnumerateObject().Where(static property => property.Name is not ("ui" or "values")))
+				{
+					CheckNulls(property.Value, path.Length == 0 ? property.Name : $"{path}.{property.Name}");
+				}
+
+				break;
 		}
 	}
 
