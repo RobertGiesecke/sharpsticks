@@ -1,0 +1,173 @@
+namespace SharpSticks.Profiles;
+
+[JsonPolymorphic(TypeDiscriminatorPropertyName = ProfileJson.Discriminator)]
+[JsonDerivedType(typeof(ButtonRouteDto), "button")]
+[JsonDerivedType(typeof(AxisRouteDto), "axis")]
+[JsonDerivedType(typeof(ZonesRouteDto), "zones")]
+[JsonDerivedType(typeof(AxisToMouseRouteDto), "axisToMouse")]
+[JsonDerivedType(typeof(AxisToScrollRouteDto), "axisToScroll")]
+[JsonDerivedType(typeof(MacroRouteDto), "macro")]
+[JsonDerivedType(typeof(MergedAxisRouteDto), "mergedAxis")]
+[JsonDerivedType(typeof(FineAxisRouteDto), "fineAxis")]
+[JsonDerivedType(typeof(AbsoluteRelativeRouteDto), "absoluteRelative")]
+[JsonDerivedType(typeof(UnsupportedRouteDto), UnsupportedKind.Discriminator)]
+public abstract record RouteDto
+{
+	public required string Id { get; init; }
+	public string? Name { get; init; }
+	public required string Layer { get; init; }
+
+	/// <summary>
+	/// The inherited routes this one hides. Not set: the layer's own rules apply. Empty: hides
+	/// nothing. Not supported by the runtime yet.
+	/// </summary>
+	public ImmutableArray<string>? Replaces { get; init; }
+}
+
+public sealed record ButtonRouteDto : RouteDto
+{
+	public required ButtonSourceDto Source { get; init; }
+	public required ButtonTargetDto Target { get; init; }
+}
+
+public sealed record AxisRouteDto : RouteDto
+{
+	public required AxisSourceDto Source { get; init; }
+	public required AxisTargetDto Target { get; init; }
+	public double? Scale { get; init; }
+	public double? Offset { get; init; }
+	public ModifierDto? Modifier { get; init; }
+}
+
+/// <summary>Presses something while an axis is within a range.</summary>
+public sealed record ZonesRouteDto : RouteDto
+{
+	public required AxisSourceDto Source { get; init; }
+	public required ImmutableArray<ZoneDto> Zones { get; init; }
+}
+
+public sealed record ZoneDto
+{
+	public required string Id { get; init; }
+	public string? Name { get; init; }
+	public required double Min { get; init; }
+	public required double Max { get; init; }
+	public required ButtonTargetDto Target { get; init; }
+	public bool? IncludeMax { get; init; }
+
+	/// <summary>Active outside the range instead of inside.</summary>
+	public bool? Inverted { get; init; }
+
+	public AxisZoneTriggerMode? Mode { get; init; }
+	public double? PulseMs { get; init; }
+}
+
+public sealed record AxisToMouseRouteDto : RouteDto
+{
+	public required AxisSourceDto Source { get; init; }
+	public required MouseDirection Direction { get; init; }
+
+	/// <summary>Pixels per second at full deflection.</summary>
+	public double? Sensitivity { get; init; }
+
+	public ModifierDto? Modifier { get; init; }
+}
+
+public sealed record AxisToScrollRouteDto : RouteDto
+{
+	public required AxisSourceDto Source { get; init; }
+	public required ScrollAxis Axis { get; init; }
+	public MouseScrollUnit? Unit { get; init; }
+
+	/// <summary>Notches per second at full deflection.</summary>
+	public double? Sensitivity { get; init; }
+
+	public ModifierDto? Modifier { get; init; }
+}
+
+public sealed record MacroRouteDto : RouteDto
+{
+	public required ButtonSourceDto Source { get; init; }
+	public ImmutableArray<MacroActionDto>? OnPress { get; init; }
+	public ImmutableArray<MacroActionDto>? OnRelease { get; init; }
+	public MacroReentry? Reentry { get; init; }
+}
+
+public sealed record MergedAxisRouteDto : RouteDto
+{
+	public required MergedInputDto First { get; init; }
+	public required MergedInputDto Second { get; init; }
+	public required AxisTargetDto Target { get; init; }
+	public MergeMode? Mode { get; init; }
+}
+
+public sealed record MergedInputDto
+{
+	public required AxisSourceDto Source { get; init; }
+	public double? Scale { get; init; }
+	public double? Offset { get; init; }
+	public ModifierDto? Modifier { get; init; }
+}
+
+/// <inheritdoc cref="FineAxisOptions"/>
+public sealed record FineAxisRouteDto : RouteDto
+{
+	public required AxisSourceDto Source { get; init; }
+	public required AxisTargetDto Coarse { get; init; }
+	public required AxisTargetDto Fine { get; init; }
+	public required double FineScale { get; init; }
+	public ImmutableArray<ModifierDto>? SwitchAxes { get; init; }
+	public double? SwitchThreshold { get; init; }
+	public double? FineDeadzone { get; init; }
+	public double? Hysteresis { get; init; }
+	public double? Scale { get; init; }
+	public double? Offset { get; init; }
+	public ModifierDto? Modifier { get; init; }
+}
+
+/// <inheritdoc cref="AbsoluteRelativeAxisOptions"/>
+public sealed record AbsoluteRelativeRouteDto : RouteDto
+{
+	public required AxisSourceDto Source { get; init; }
+	public required AxisTargetDto Increase { get; init; }
+	public required AxisTargetDto Decrease { get; init; }
+
+	public double? SourceInputMinimum { get; init; }
+	public double? SourceInputMaximum { get; init; }
+	public bool? ResetWhileInputAtMinimum { get; init; }
+	public double? ResumeDelayAfterMinimumMs { get; init; }
+	public double? IncreaseRestPosition { get; init; }
+	public double? DecreaseRestPosition { get; init; }
+	public double? Minimum { get; init; }
+	public double? Maximum { get; init; }
+	public double? InitialValue { get; init; }
+	public double? Gain { get; init; }
+	public double? TargetVelocityFeedForward { get; init; }
+	public double? TargetVelocitySmoothingMs { get; init; }
+	public double? TargetVelocityDeadband { get; init; }
+	public double? TargetPositionSmoothingMs { get; init; }
+	public bool? SuppressOpposingPulseUntilSourceReverses { get; init; }
+	public double? DirectionReversalBoostMs { get; init; }
+	public double? IncreaseResponseDeadzone { get; init; }
+	public double? DecreaseResponseDeadzone { get; init; }
+	public double? IncreaseResponseExponent { get; init; }
+	public double? DecreaseResponseExponent { get; init; }
+	public double? IncreaseResponseMs { get; init; }
+	public double? DecreaseResponseMs { get; init; }
+	public double? MaxOutput { get; init; }
+	public double? MinOutput { get; init; }
+	public double? ErrorTolerance { get; init; }
+	public double? IncreaseEdgeHoldMs { get; init; }
+	public double? DecreaseEdgeHoldMs { get; init; }
+	public double? OutputRiseMs { get; init; }
+	public double? OutputFallMs { get; init; }
+	public double? IncreaseTimeToFullMs { get; init; }
+	public double? DecreaseTimeToFullMs { get; init; }
+}
+
+/// <summary>A route that could not be written when a script was exported. Shown, but never run.</summary>
+public sealed record UnsupportedRouteDto : RouteDto, IUnsupportedDto
+{
+	public required string Description { get; init; }
+	public string? Reason { get; init; }
+}

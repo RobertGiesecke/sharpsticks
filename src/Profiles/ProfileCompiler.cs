@@ -1,0 +1,407 @@
+namespace SharpSticks.Profiles;
+
+/// <summary>A profile as the runtime takes it.</summary>
+public sealed record CompiledProfile
+{
+	public required string Name { get; init; }
+	public required Layer MainLayer { get; init; }
+	public required ImmutableArray<Layer> Layers { get; init; }
+	public required ImmutableArray<IConfigurableRoute> Routes { get; init; }
+
+	/// <summary>The aliases of the devices that routes read. The others don't have to be connected.</summary>
+	public required ImmutableSortedSet<string> UsedDevices { get; init; }
+
+	/// <summary>Whether the profile presses keys, or presses, moves or scrolls the mouse.</summary>
+	public required bool SynthesizesInput { get; init; }
+}
+
+public static class ProfileCompiler
+{
+	/// <param name="profile">The profile and its devices.</param>
+	/// <param name="deviceIds">The device id of each alias that is assigned to a device.</param>
+	/// <exception cref="ProfileException">The profile has errors, or uses a device that has no id.</exception>
+	public static CompiledProfile Compile(LoadedProfile profile, IReadOnlyDictionary<string, int> deviceIds)
+	{
+		var problems = ProfileValidator.Validate(profile);
+		return problems.Any(static problem => problem.Severity == ProblemSeverity.Error)
+			? throw new ProfileException([..problems.Where(static problem => problem.Severity == ProblemSeverity.Error)])
+			: new Compiler(profile, deviceIds).Run();
+	}
+
+	private sealed class Compiler(LoadedProfile profile, IReadOnlyDictionary<string, int> deviceIds)
+	{
+		private readonly ProfileDocument _Document = profile.Document;
+		private readonly HashSet<string> _UsedDevices = [];
+
+		public CompiledProfile Run()
+		{
+			var layers = _Document.Layers.OrEmpty();
+			var main = layers.First(static layer => ProfileIds.IsMain(layer.Id));
+			var compiled = new CompiledProfile
+			{
+				Name = profile.Name,
+				MainLayer = new(LayerDto.MainId)
+				{
+					OnActivated = Actions(main.OnActivated),
+					OnDeactivated = Actions(main.OnDeactivated),
+				},
+				Layers = [..layers.Where(static layer => !ProfileIds.IsMain(layer.Id)).Select(ToLayer)],
+				Routes =
+				[
+					.._Document.LayerControls.OrEmpty().Select(ToControl),
+					.._Document.Routes.OrEmpty().SelectMany(ToRoutes),
+				],
+				UsedDevices = [],
+				SynthesizesInput = SynthesizesInput(),
+			};
+			return compiled with { UsedDevices = [.._UsedDevices] };
+		}
+
+		private bool SynthesizesInput() =>
+			_Document.Layers.OrEmpty().Any(static layer =>
+				layer.OnActivated.OrEmpty().Any(IsInput) || layer.OnDeactivated.OrEmpty().Any(IsInput))
+			|| _Document.Routes.OrEmpty().Any(static route => route switch
+			{
+				AxisToMouseRouteDto or AxisToScrollRouteDto => true,
+				ButtonRouteDto button => button.Target is not OutputButtonTargetDto,
+				ZonesRouteDto zones => zones.Zones.OrEmpty().Any(static zone => zone.Target is not OutputButtonTargetDto),
+				MacroRouteDto macro => macro.OnPress.OrEmpty().Any(IsInput) || macro.OnRelease.OrEmpty().Any(IsInput),
+				_ => false,
+			});
+
+		private static bool IsInput(MacroActionDto action) =>
+			action is not (PressDto or ReleaseDto or WaitDto or ActivateLayerDto or DeactivateLayerDto or CycleLayersActionDto);
+
+		// The id is the layer's name at runtime. The display name can change or repeat.
+		private Layer ToLayer(LayerDto layer) => new(layer.Id, layer.Base ?? LayerDto.MainId)
+		{
+			HideSameSource = layer.HideSameSource ?? true,
+			HideSameTarget = layer.HideSameTarget ?? false,
+			OnActivated = Actions(layer.OnActivated),
+			OnDeactivated = Actions(layer.OnDeactivated),
+		};
+
+		private IConfigurableRoute ToControl(LayerControlDto control) => control switch
+		{
+			HoldLayerDto hold => Source(hold.Source).UseLayer(hold.Layer, hold.Inverted ?? false),
+			CycleLayersDto cycle => new LayerCycleRoute(Source(cycle.Source), LayerList(cycle.Layers)),
+			_ => throw Unknown(control),
+		};
+
+		private static ImmutableArray<LayerReference> LayerList(ImmutableArray<string> ids) =>
+			[..ids.Select(static id => (LayerReference)id)];
+
+		private IEnumerable<IConfigurableRoute> ToRoutes(RouteDto route)
+		{
+			var routes = ToUnlayeredRoutes(route);
+			return ProfileIds.IsMain(route.Layer) ? routes : routes.Select(inner => (IConfigurableRoute)inner.In(route.Layer));
+		}
+
+		private IEnumerable<IConfigurableRoute> ToUnlayeredRoutes(RouteDto route) => route switch
+		{
+			ButtonRouteDto button => [new ButtonToTargetRoute { Source = Source(button.Source), Target = Target(button.Target) }],
+			AxisRouteDto axis =>
+			[
+				new AxisRoute
+				{
+					Source = Source(axis.Source),
+					OutputBinding = Target(axis.Target),
+					Scale = axis.Scale ?? RouteAxisOptions.DefaultScale,
+					Offset = axis.Offset ?? 0,
+					Modifier = Modifier(axis.Modifier),
+				},
+			],
+			ZonesRouteDto zones => zones.Zones.OrEmpty().Select(zone => (IConfigurableRoute)ToZone(zones.Source, zone)),
+			AxisToMouseRouteDto mouse => [ToMouse(mouse)],
+			AxisToScrollRouteDto scroll => [ToScroll(scroll)],
+			MacroRouteDto macro =>
+			[
+				new ButtonMacroRoute
+				{
+					Binding = Source(macro.Source),
+					OnPress = Actions(macro.OnPress),
+					OnRelease = Actions(macro.OnRelease),
+					Reentry = macro.Reentry ?? ButtonMacroRoute.DefaultReentry,
+				},
+			],
+			MergedAxisRouteDto merged =>
+			[
+				Source(merged.First.Source).MergeWith(Source(merged.Second.Source), new()
+				{
+					OutputBinding = Target(merged.Target),
+					First = AxisOptions(merged.First),
+					Second = AxisOptions(merged.Second),
+					Mode = merged.Mode ?? MergeMode.Sum,
+				}),
+			],
+			FineAxisRouteDto fine => [ToFineAxis(fine)],
+			AbsoluteRelativeRouteDto relative => [ToAbsoluteRelative(relative)],
+			_ => throw Unknown(route),
+		};
+
+		private AxisZoneRoute ToZone(AxisSourceDto source, ZoneDto zone)
+		{
+			var route = new AxisZoneRoute
+			{
+				Source = Source(source),
+				Target = Target(zone.Target),
+				Min = zone.Min,
+				Max = zone.Max,
+			};
+			return route with
+			{
+				IncludeMax = zone.IncludeMax ?? route.IncludeMax,
+				Inverted = zone.Inverted ?? route.Inverted,
+				Mode = zone.Mode ?? route.Mode,
+				PulseDuration = Duration(zone.PulseMs) ?? route.PulseDuration,
+			};
+		}
+
+		private AxisToMouseRoute ToMouse(AxisToMouseRouteDto mouse)
+		{
+			var route = new AxisToMouseRoute
+			{
+				Source = Source(mouse.Source),
+				Direction = mouse.Direction,
+				Modifier = Modifier(mouse.Modifier),
+			};
+			return route with { Sensitivity = mouse.Sensitivity ?? route.Sensitivity };
+		}
+
+		private AxisToScrollRoute ToScroll(AxisToScrollRouteDto scroll)
+		{
+			var route = new AxisToScrollRoute
+			{
+				Source = Source(scroll.Source),
+				Axis = scroll.Axis,
+				Modifier = Modifier(scroll.Modifier),
+			};
+			return route with
+			{
+				Unit = scroll.Unit ?? route.Unit,
+				Sensitivity = scroll.Sensitivity ?? route.Sensitivity,
+			};
+		}
+
+		private RouteAxisOptions AxisOptions(MergedInputDto input) => new()
+		{
+			Scale = input.Scale ?? RouteAxisOptions.DefaultScale,
+			Offset = input.Offset ?? 0,
+			Modifier = Modifier(input.Modifier),
+		};
+
+		private FineAxisRoute ToFineAxis(FineAxisRouteDto fine)
+		{
+			var options = new FineAxisOptions
+			{
+				CoarseAxis = Target(fine.Coarse),
+				FineAxis = Target(fine.Fine),
+				FineAxisScale = fine.FineScale,
+				SwitchAxes = Modifiers(fine.SwitchAxes.OrEmpty()),
+				Modifier = Modifier(fine.Modifier),
+			};
+			return DeviceAxis(fine.Source).RouteWithFineAxis(options with
+			{
+				SwitchThreshold = fine.SwitchThreshold ?? options.SwitchThreshold,
+				FineDeadzone = fine.FineDeadzone ?? options.FineDeadzone,
+				Hysteresis = fine.Hysteresis ?? options.Hysteresis,
+				Scale = fine.Scale ?? options.Scale,
+				Offset = fine.Offset ?? options.Offset,
+			});
+		}
+
+		private AbsoluteRelativeAxisRoute ToAbsoluteRelative(AbsoluteRelativeRouteDto dto)
+		{
+			var o = new AbsoluteRelativeAxisOptions
+			{
+				IncreaseAxis = Target(dto.Increase),
+				DecreaseAxis = Target(dto.Decrease),
+			};
+			return DeviceAxis(dto.Source).RouteAbsoluteRelative(o with
+			{
+				SourceInputMinimum = dto.SourceInputMinimum ?? o.SourceInputMinimum,
+				SourceInputMaximum = dto.SourceInputMaximum ?? o.SourceInputMaximum,
+				ResetWhileInputAtMinimum = dto.ResetWhileInputAtMinimum ?? o.ResetWhileInputAtMinimum,
+				ResumeDelayAfterMinimum = Duration(dto.ResumeDelayAfterMinimumMs) ?? o.ResumeDelayAfterMinimum,
+				IncreaseRestPosition = dto.IncreaseRestPosition ?? o.IncreaseRestPosition,
+				DecreaseRestPosition = dto.DecreaseRestPosition ?? o.DecreaseRestPosition,
+				Minimum = dto.Minimum ?? o.Minimum,
+				Maximum = dto.Maximum ?? o.Maximum,
+				InitialValue = dto.InitialValue ?? o.InitialValue,
+				Gain = dto.Gain ?? o.Gain,
+				TargetVelocityFeedForward = dto.TargetVelocityFeedForward ?? o.TargetVelocityFeedForward,
+				TargetVelocitySmoothingTimeConstant =
+					Duration(dto.TargetVelocitySmoothingMs) ?? o.TargetVelocitySmoothingTimeConstant,
+				TargetVelocityDeadband = dto.TargetVelocityDeadband ?? o.TargetVelocityDeadband,
+				TargetPositionSmoothingTimeConstant =
+					Duration(dto.TargetPositionSmoothingMs) ?? o.TargetPositionSmoothingTimeConstant,
+				SuppressOpposingPulseUntilSourceReverses =
+					dto.SuppressOpposingPulseUntilSourceReverses ?? o.SuppressOpposingPulseUntilSourceReverses,
+				DirectionReversalBoostTime = Duration(dto.DirectionReversalBoostMs) ?? o.DirectionReversalBoostTime,
+				IncreaseResponseDeadzone = dto.IncreaseResponseDeadzone ?? o.IncreaseResponseDeadzone,
+				DecreaseResponseDeadzone = dto.DecreaseResponseDeadzone ?? o.DecreaseResponseDeadzone,
+				IncreaseResponseExponent = dto.IncreaseResponseExponent ?? o.IncreaseResponseExponent,
+				DecreaseResponseExponent = dto.DecreaseResponseExponent ?? o.DecreaseResponseExponent,
+				IncreaseResponseTimeConstant = Duration(dto.IncreaseResponseMs) ?? o.IncreaseResponseTimeConstant,
+				DecreaseResponseTimeConstant = Duration(dto.DecreaseResponseMs) ?? o.DecreaseResponseTimeConstant,
+				MaxOutput = dto.MaxOutput ?? o.MaxOutput,
+				MinOutput = dto.MinOutput ?? o.MinOutput,
+				ErrorTolerance = dto.ErrorTolerance ?? o.ErrorTolerance,
+				IncreaseEdgeHoldTime = Duration(dto.IncreaseEdgeHoldMs) ?? o.IncreaseEdgeHoldTime,
+				DecreaseEdgeHoldTime = Duration(dto.DecreaseEdgeHoldMs) ?? o.DecreaseEdgeHoldTime,
+				OutputRiseTime = Duration(dto.OutputRiseMs) ?? o.OutputRiseTime,
+				OutputFallTime = Duration(dto.OutputFallMs) ?? o.OutputFallTime,
+				IncreaseTimeToFull = Duration(dto.IncreaseTimeToFullMs) ?? o.IncreaseTimeToFull,
+				DecreaseTimeToFull = Duration(dto.DecreaseTimeToFullMs) ?? o.DecreaseTimeToFull,
+			});
+		}
+
+		private static TimeSpan? Duration(double? milliseconds) =>
+			milliseconds is { } value ? TimeSpan.FromMilliseconds(value) : null;
+
+		private AxisBinding DeviceAxis(AxisSourceDto source) =>
+			Source(source) as AxisBinding ?? throw Unknown(source);
+
+		private IAxisSource Source(AxisSourceDto source)
+		{
+			switch (source)
+			{
+				case DeviceAxisSourceDto axis:
+					return new AxisBinding(DeviceId(axis.Device), axis.Axis, axis.Mode ?? AxisMode.Signed,
+						axis.Invert ?? false, axis.Deadzone ?? 0);
+				case MouseAxisSourceDto mouse:
+					return new MouseAxisBinding
+					{
+						Axis = mouse.Axis,
+						Mode = mouse.Mode ?? MouseAxisMode.VirtualStick,
+						CountsPerUnit = mouse.CountsPerUnit ?? MouseAxisBinding.DefaultCountsPerUnit,
+						Invert = mouse.Invert ?? false,
+						Recenter = mouse.Recenter is { } recenter ? Source(recenter) : null,
+					};
+				default:
+					throw Unknown(source);
+			}
+		}
+
+		private IButtonSource Source(ButtonSourceDto source) => source switch
+		{
+			DeviceButtonSourceDto button => new ButtonBinding(DeviceId(button.Device), button.Button),
+			KeySourceDto key => new KeyBinding(key.Key),
+			MouseButtonSourceDto mouse => new MouseButtonBinding(mouse.Button),
+			ProcessSourceDto { Condition: ProcessConditionKind.Running } process => ProcessEvents.For(process.Program).Running,
+			ProcessSourceDto process => ProcessEvents.For(process.Program).Focused,
+			_ => throw Unknown(source),
+		};
+
+		private int DeviceId(string alias)
+		{
+			_UsedDevices.Add(alias);
+			return deviceIds.TryGetValue(alias, out var id)
+				? id
+				: throw new ProfileException(new ProfileProblem
+				{
+					Severity = ProblemSeverity.Error,
+					Code = "device.no-identity",
+					Path = $"devices.{alias}",
+					Message = $"'{profile.Devices[alias].Name ?? alias}' is used, but not assigned to a device.",
+				});
+		}
+
+		private uint OutputId(string id) => _Document.Outputs![id].DeviceId;
+
+		private OutputAxisBinding Target(AxisTargetDto target) => new(OutputId(target.Output), target.Axis);
+
+		private ButtonTarget Target(ButtonTargetDto target) => target switch
+		{
+			OutputButtonTargetDto button => new OutputButtonBinding(OutputId(button.Output), button.Button),
+			KeyTargetDto key => new KeyTarget(key.Key),
+			MouseButtonTargetDto mouse => new MouseButtonTarget { Button = mouse.Button },
+			ScrollTargetDto scroll => ScrollTarget.Towards(scroll.Direction, scroll.Amount ?? 1,
+				scroll.Unit ?? MouseScrollUnit.Notch),
+			_ => throw Unknown(target),
+		};
+
+		private ImmutableArray<IAxisModifier> Modifiers(ImmutableArray<ModifierDto> modifiers) =>
+			[..modifiers.Select(modifier => Modifier(modifier)!)];
+
+		private IAxisModifier? Modifier(ModifierDto? modifier) => modifier switch
+		{
+			null => null,
+			CurveReferenceDto reference => Modifier(_Document.Curves![reference.Curve]),
+			CurveDto curve => ToCurve(curve),
+			BlendedCurveDto blended => ToBlended(blended),
+			WhenPressedDto whenPressed => new WhenButtonPressedAxisModifier
+			{
+				Buttons = [..whenPressed.Buttons.Select(Source)],
+				WhenPressed = Modifier(whenPressed.Pressed),
+				WhenNotPressed = Modifier(whenPressed.NotPressed),
+				Stateful = whenPressed.Stateful ?? WhenButtonPressedStateful.None,
+			},
+			AxisValueDto { Modifier: null } value => DeviceAxis(value.Source),
+			AxisValueDto value => new AxisBindingWithModifier
+			{
+				SourceAxis = DeviceAxis(value.Source),
+				Modifier = Modifier(value.Modifier),
+			},
+			_ => throw Unknown(modifier),
+		};
+
+		private static AxisCurve ToCurve(CurveDto curve)
+		{
+			var defaults = new AxisCurve();
+			return new()
+			{
+				Max = curve.Max ?? defaults.Max,
+				Exponent = curve.Exponent ?? defaults.Exponent,
+				LinearShare = curve.LinearShare ?? defaults.LinearShare,
+				Saturation = curve.Saturation ?? defaults.Saturation,
+			};
+		}
+
+		private BlendedAxisCurve ToBlended(BlendedCurveDto dto)
+		{
+			var curve = new BlendedAxisCurve
+			{
+				NormalCurve = Modifier(dto.Normal)!,
+				PrecisionCurve = Modifier(dto.Precision)!,
+				ModifierAxes = Modifiers(dto.Factors),
+				BlendFactorCurve = Modifier(dto.FactorCurve),
+			};
+			return curve with
+			{
+				FactorLow = dto.FactorLow ?? curve.FactorLow,
+				FactorHigh = dto.FactorHigh ?? curve.FactorHigh,
+				Stateful = dto.Stateful ?? curve.Stateful,
+				RestThreshold = dto.RestThreshold ?? curve.RestThreshold,
+				OffsetDecayTime = Duration(dto.OffsetDecayMs) ?? curve.OffsetDecayTime,
+				OffsetFadeStart = dto.OffsetFadeStart ?? curve.OffsetFadeStart,
+				OffsetFadeEnd = dto.OffsetFadeEnd ?? curve.OffsetFadeEnd,
+				LeverSmoothingTimeConstant = Duration(dto.LeverSmoothingMs) ?? curve.LeverSmoothingTimeConstant,
+			};
+		}
+
+		private ImmutableArray<IMacroAction> Actions(ImmutableArray<MacroActionDto>? actions) =>
+			[..actions.OrEmpty().Select(ToAction)];
+
+		private IMacroAction ToAction(MacroActionDto action) => action switch
+		{
+			PressDto press => new OutputButtonBinding(OutputId(press.Output), press.Button).Press(),
+			ReleaseDto release => new OutputButtonBinding(OutputId(release.Output), release.Button).Release(),
+			WaitDto wait => Macros.WaitFor(TimeSpan.FromMilliseconds(wait.DurationMs)),
+			PressKeyDto key => Macros.PressKey(key.Key),
+			ReleaseKeyDto key => Macros.ReleaseKey(key.Key),
+			PressMouseButtonDto mouse => Macros.PressMouseButton(mouse.Button),
+			ReleaseMouseButtonDto mouse => Macros.ReleaseMouseButton(mouse.Button),
+			MoveMouseDto move => Macros.MoveMouse(move.Dx, move.Dy),
+			MoveMouseToDto move => Macros.MoveMouseTo(move.X, move.Y),
+			ScrollDto scroll => Macros.Scroll(scroll.Direction, scroll.Amount ?? 1, scroll.Unit ?? MouseScrollUnit.Notch),
+			ActivateLayerDto activate => Macros.ActivateLayer(activate.Layer),
+			DeactivateLayerDto deactivate => Macros.DeactivateLayer(deactivate.Layer),
+			CycleLayersActionDto cycle => Macros.CycleLayers(LayerList(cycle.Layers).AsSpan()),
+			_ => throw Unknown(action),
+		};
+
+		private static NotSupportedException Unknown(object value) =>
+			new($"'{value.GetType().Name}' can't be converted to a route.");
+	}
+}
