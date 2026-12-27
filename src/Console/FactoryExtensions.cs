@@ -1,5 +1,6 @@
 ﻿using System.Collections.Immutable;
 using System.Runtime.CompilerServices;
+using SharpSticks.Profiles;
 
 namespace SharpSticks.Console;
 
@@ -22,7 +23,7 @@ public static class FactoryExtensions
 				_ => buildOptions,
 			};
 
-			if (TryRunSetupSubcommand(effectiveOptions))
+			if (TryExport(effectiveOptions) || TryRunSetupSubcommand(effectiveOptions))
 			{
 				return;
 			}
@@ -50,6 +51,46 @@ public static class FactoryExtensions
 
 			runtimeMapping.RunAsConsole(debugLogger, runtimeEventInstances: eventInstances);
 		}
+
+		private static bool TryExport(ConsoleExtensions<TInputDevice, TOutputDevice>.BuildOptions options)
+		{
+			var args = Environment.GetCommandLineArgs();
+			if (args.Length < 2 || !string.Equals(args[1], ExportCommand.Verb, StringComparison.OrdinalIgnoreCase))
+			{
+				return false;
+			}
+
+			// Not Environment.Exit: code after this call runs like after Ctrl+C.
+			Environment.ExitCode = ExportCommand.Run(args.AsSpan(2), () => ExportSource(options),
+				System.Console.Out, System.Console.Error);
+			return true;
+		}
+
+		private static ProfileExportSource ExportSource(ConsoleExtensions<TInputDevice, TOutputDevice>.BuildOptions options) => new()
+		{
+			Name = options.Name,
+			Routes = options.Routes,
+			Layers = options.Layers,
+			Script = ExportCommand.ScriptName,
+			Library = ExportCommand.LibraryVersion,
+			ExportedAt = DateTimeOffset.UtcNow,
+			Notes =
+			[
+				..options.RunEventFactory is null ? [] : (OriginNoteDto[])
+					[ExportCommand.NotExported("runEventFactory", "RunEventFactory, for example an overlay")],
+				..options.InputSynthesizer is null ? [] : (OriginNoteDto[])
+					[ExportCommand.NotExported("inputSynthesizer", "the script's own InputSynthesizer")],
+				..options.HostInput is null ? [] : (OriginNoteDto[])
+					[ExportCommand.NotExported("hostInput", "the script's own HostInput")],
+				..options.DebugLogger is null ? [] : (OriginNoteDto[])
+					[ExportCommand.NotExported("debugLogger", "the script's own DebugLogger")],
+				..options.OutputDeviceFactory is null || ReferenceEquals(options.OutputDeviceFactory, TOutputDevice.Factory)
+					? []
+					: (OriginNoteDto[])[ExportCommand.NotExported("outputDeviceFactory", "the script's own OutputDeviceFactory")],
+			],
+			ConnectedInputs = ExportCommand.Snapshot(static () => TInputDevice.Factory.EnumerateAvailableInputs()),
+			ConnectedOutputs = ExportCommand.Snapshot(static () => TOutputDevice.Factory.EnumerateAvailableOutputs()),
+		};
 
 		private static bool TryRunSetupSubcommand(ConsoleExtensions<TInputDevice, TOutputDevice>.BuildOptions options)
 		{

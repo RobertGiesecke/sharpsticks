@@ -124,3 +124,15 @@ sharpsticks run profile.json
 ```
 
 On Linux there is no tray icon yet; the same menu is shown in the terminal.
+
+### Export a script as a profile
+
+A script that calls `BuildAndRunAsConsole` can write its setup as a profile instead of running it. No device is opened:
+
+```
+dotnet run script.cs -- export                  writes <Name>.sharpsticks.json
+dotnet run script.cs -- export my.json --force  chosen file, replace it if it exists
+dotnet run script.cs -- export -                writes to standard output
+```
+
+Code before `BuildAndRunAsConsole` runs as usual, so with `-` its own output ends up in front of the JSON. The exit code is 0 if everything was exported and 3 if the profile has placeholders, for example for a modifier type of the script.

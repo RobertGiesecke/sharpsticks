@@ -170,9 +170,9 @@ public static class ProfileExporter
 			var id = UniqueId("r-" + Hash(Key(unit)), _Ids);
 			switch (unit.Route)
 			{
-				case ButtonToTargetRoute { Target: var target } button when IsKnown(target):
-					return new ButtonRouteDto { Id = id, Layer = layer, Source = Source(button.Source), Target = Target(target) };
-				case AxisZoneRoute zone when unit.Zones.All(static zone => IsKnown(zone.Target)):
+				case ButtonToTargetRoute button:
+					return new ButtonRouteDto { Id = id, Layer = layer, Source = Source(button.Source), Target = Target(button.Target) };
+				case AxisZoneRoute zone:
 					return new ZonesRouteDto
 					{
 						Id = id, Layer = layer, Source = Source(zone.Source),
@@ -420,9 +420,6 @@ public static class ProfileExporter
 			return new() { Output = Output(target.OutputDeviceId), Axis = target.Axis };
 		}
 
-		private static bool IsKnown(ButtonTarget target) =>
-			target is OutputButtonBinding or KeyTarget or MouseButtonTarget or ScrollTarget;
-
 		private ButtonTargetDto Target(ButtonTarget target) => target switch
 		{
 			OutputButtonBinding button => new OutputButtonTargetDto { Output = Output(button), Button = button.ButtonNumber },
@@ -433,7 +430,7 @@ public static class ProfileExporter
 				Direction = Direction(scroll.Axis, scroll.Amount), Amount = Unless(Math.Abs(scroll.Amount), 1),
 				Unit = Unless(scroll.Unit, MouseScrollUnit.Notch),
 			},
-			_ => throw new ArgumentOutOfRangeException(nameof(target), target, null),
+			_ => new UnsupportedButtonTargetDto { Description = Describe(target), Reason = Unsupported },
 		};
 
 		// ---- Modifiers --------------------------------------------------------------------------
