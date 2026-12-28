@@ -1,0 +1,60 @@
+@* What a custom step acts on, in the row of a list: its only setting as a field, or its settings in words. A click then shows the form. *@
+@using System.Text.Json
+@if (Schema is not { } schema)
+{
+	@* Kept as it is. Another step can take its place. *@
+	@*TODO: "Find an extension", once packages can be searched and added here. *@
+	<PickerButton Id="@Id" Action="Change step…" Class="@($"b {Css} {(Work.Custom?.Status is null or CustomBuildStatus.Building ? null : "bad")}")" Disabled="ReadOnly"
+	              Title="The code of this step isn’t there. It is kept as it is. Choose another step to replace it, or remove it." Page="Replace">@CustomText.Needs(Work, Step.Type, Step.Package)</PickerButton>
+}
+else if (IsInRow(schema))
+{
+	var setting = schema.Properties[0];
+	var path = $"{CustomSteps.Path(Work.Document, Place)}.values.{setting.Name}";
+	JsonElement? value = CustomValueJson.ToElement(Step.Values).TryGetProperty(setting.Name, out var found) ? found : null;
+	<div class="custom-row" title="@CustomText.Label(setting)" @onpointerdown:stopPropagation="true">
+		<CustomField Work="Work" Setting="setting" Value="value" Path="@path" ReadOnly="ReadOnly" OnChange="edit => Change(setting.Name, edit)"/>
+		@foreach (var problem in Work.Problems.Where(problem => CustomText.IsAbout(problem, path)))
+		{
+			<span class="small bad custom-problem">@(problem.Code == "value.missing" ? "This needs a value." : ProblemText.Message(Work, problem))</span>
+		}
+	</div>
+}
+else
+{
+	var problems = Work.Problems.Any(problem => problem.Severity == ProblemSeverity.Error && problem.Path.StartsWith(CustomSteps.Path(Work.Document, Place) + ".", StringComparison.Ordinal));
+	<button type="button" class="b @Css @(IsSelected ? "on" : null) @(problems ? "bad" : null)" id="@Id" data-action="@(IsSelected ? "Hide the settings of the step" : "Show the settings of the step")" aria-expanded="@(IsSelected ? "true" : "false")"
+	        title="@($"{schema.Description} Click to show its settings.".TrimStart())" @onclick="() => Work.SelectStep(IsSelected ? null : Place)">@CustomText.Summary(Work, schema, Step.Values)</button>
+}
+
+@code {
+	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+	[Parameter, EditorRequired] public StepPlace Place { get; set; } = null!;
+	[Parameter, EditorRequired] public CustomActionDto Step { get; set; } = null!;
+	[Parameter, EditorRequired] public string Id { get; set; } = null!;
+	[Parameter] public string? Css { get; set; }
+	[Parameter] public bool ReadOnly { get; set; }
+
+	/// <summary>Asks for a step that takes the place of this one.</summary>
+	[Parameter, EditorRequired] public Func<PickerPage> Replace { get; set; } = null!;
+
+	private CustomSchema? Schema => Work.Kinds.Find(Step.Type, Step.Package) is { Schema: { Category: CustomCategories.MacroAction } schema } ? schema : null;
+	private bool IsSelected => Work.Step == Place;
+
+	// A list, or a setting with settings of its own, needs more room than a row has.
+	private static bool IsInRow(CustomSchema schema) => schema.Properties is
+		[{ List: false, Value: not (CustomValueKinds.Modifier or CustomValueKinds.MacroAction or CustomValueKinds.AxisSource) }];
+
+	private void Change(string name, CustomEdit edit)
+	{
+		var values = (System.Text.Json.Nodes.JsonObject)Step.Values.DeepClone();
+		values.Remove(name);
+		if (!edit.IsRemoved)
+		{
+			values[name] = edit.Value;
+		}
+
+		Work.Edit(document => CustomSteps.WithValues(edit.Prepare?.Invoke(document) ?? document, Place, values),
+			edit.IsTyped ? $"custom:{CustomSteps.Path(Work.Document, Place)}.{name}" : null);
+	}
+}

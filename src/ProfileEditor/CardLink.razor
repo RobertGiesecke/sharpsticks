@@ -1,0 +1,42 @@
+@* The name of something that isn't an input or output, such as a modifier or a mode, as a link to it with its card. For those there is ControlLink. *@
+@implements IHandleEvent
+@if (Of is { } subject && Cards is { } cards)
+{
+	<a class="link @Class" id="@_Id" href="@cards.Href(subject)" draggable="false" tabindex="@(IsTabStop ? "0" : "-1")" aria-haspopup="dialog" aria-keyshortcuts="ArrowDown" title="@Title" data-action="@Action"
+	   @onclick="args => cards.FollowAsync(args, () => cards.GoAsync(subject), IsInRow)" @onclick:stopPropagation="!(IsInRow && ControlCards.RowClickSelects)" @onkeydown="args => OnKey(args, cards, subject)"
+	   @onmouseenter="args => args.Buttons == 0 ? cards.PointAsync(_Id, subject) : Task.CompletedTask" @onmouseleave="cards.UnpointAsync"
+	   @onfocus="() => cards.FocusAsync(_Id, subject)" @onblur="cards.BlurAsync">@ChildContent</a>
+}
+else
+{
+	<span class="@Class" title="@Title">@ChildContent</span>
+}
+
+@code {
+	private static int _Count;
+
+	private readonly string _Id = $"card-link-{++_Count}";
+
+	[CascadingParameter] public ControlCards? Cards { get; set; }
+
+	/// <summary>Null gives the plain text.</summary>
+	[Parameter, EditorRequired] public CardSubject? Of { get; set; }
+
+	/// <summary>False in the rows of a list that aren't selected.</summary>
+	[Parameter] public bool IsTabStop { get; set; } = true;
+
+	/// <summary>In a row of a list, where a click is for the row, see <see cref="ControlCards.RowClickSelects"/>.</summary>
+	[Parameter] public bool IsInRow { get; set; }
+
+	/// <summary>What the search calls it, such as "Go to mode Main".</summary>
+	[Parameter] public string? Action { get; set; }
+
+	[Parameter] public string? Class { get; set; }
+	[Parameter] public string? Title { get; set; }
+	[Parameter] public RenderFragment? ChildContent { get; set; }
+
+	Task IHandleEvent.HandleEventAsync(EventCallbackWorkItem item, object? arg) => item.InvokeAsync(arg);
+
+	private Task OnKey(KeyboardEventArgs args, ControlCards cards, CardSubject subject) =>
+		args.CtrlKey || args.AltKey || args.MetaKey || args.ShiftKey ? Task.CompletedTask : cards.OnLinkKeyAsync(args.Key, _Id, subject);
+}

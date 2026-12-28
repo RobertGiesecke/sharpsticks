@@ -1,0 +1,337 @@
+using System.Text.Json;
+
+namespace SharpSticks.Profiles;
+
+/// <summary>Where a custom type can be used in a profile. A newer library can have more of them.</summary>
+public static class CustomCategories
+{
+	/// <summary>An <see cref="IAxisModifier"/>, stored as <see cref="CustomModifierDto"/>.</summary>
+	public const string Modifier = "modifier";
+
+	/// <summary>An <see cref="IMacroAction"/>, stored as <see cref="CustomActionDto"/>.</summary>
+	public const string MacroAction = "macroAction";
+
+	/// <summary>
+	/// An <see cref="IComputedAxisSource"/> or <see cref="IComputedButtonSource"/>, stored as
+	/// <see cref="ComputedSourceDto"/>. <see cref="CustomSchema.Output"/> says which.
+	/// </summary>
+	public const string Source = "source";
+
+	//TODO: IButtonModifier, once button routes have a modifier and it can ask the runtime to be called again
+	// without a change of input. Sources that bring data from outside, once there are device types for them.
+}
+
+/// <summary>What a custom source gives.</summary>
+public static class CustomOutputs
+{
+	public const string Axis = "axis";
+	public const string Button = "button";
+}
+
+/// <summary>What the value of a setting means. A newer library can have more of them.</summary>
+public static class CustomValueKinds
+{
+	public const string Ratio = "ratio";
+	public const string AxisPosition = "axisPosition";
+	public const string Exponent = "exponent";
+	public const string Factor = "factor";
+	public const string MouseCounts = "mouseCounts";
+	public const string PerSecond = "perSecond";
+
+	/// <summary>In milliseconds.</summary>
+	public const string Duration = "duration";
+
+	/// <summary>A number that nothing more is known about.</summary>
+	public const string Number = "number";
+
+	/// <inheritdoc cref="Number"/>
+	public const string Integer = "integer";
+
+	public const string Boolean = "bool";
+	public const string Text = "text";
+
+	/// <summary>One of <see cref="CustomSettingSchema.Options"/>.</summary>
+	public const string Enum = "enum";
+
+	public const string Key = "key";
+	public const string MouseButton = "mouseButton";
+
+	/// <summary>An alias under <c>devices</c>.</summary>
+	public const string InputDevice = "inputDevice";
+
+	/// <summary>An id under <c>outputs</c>.</summary>
+	public const string OutputDevice = "outputDevice";
+
+	public const string ButtonNumber = "buttonNumber";
+
+	/// <summary>The id of a layer.</summary>
+	public const string Layer = "layer";
+
+	/// <summary>The file name of a program.</summary>
+	public const string Process = "process";
+
+	/// <summary>A <see cref="ModifierDto"/>.</summary>
+	public const string Modifier = "modifier";
+
+	/// <summary>A <see cref="MacroActionDto"/>.</summary>
+	public const string MacroAction = "macroAction";
+
+	/// <summary>An <see cref="AxisSourceDto"/>.</summary>
+	public const string AxisSource = "axisSource";
+
+	/// <summary>A <see cref="ButtonSourceDto"/>.</summary>
+	public const string ButtonSource = "buttonSource";
+
+	/// <summary>A <see cref="ButtonTargetDto"/>: a button, key or scroll step to press.</summary>
+	public const string ButtonTarget = "buttonTarget";
+}
+
+/// <summary>
+/// Describes the settings of a custom type: enough for a form and for checking values, without the
+/// type's code.
+/// </summary>
+public sealed record CustomSchema
+{
+	/// <summary>The name from <see cref="DeriveConfigAttribute"/>.</summary>
+	public required string Type { get; init; }
+
+	/// <summary>One of <see cref="CustomCategories"/>.</summary>
+	public required string Category { get; init; }
+
+	/// <summary>The id of the NuGet package it is in, or null if it comes from the custom projects or the script.</summary>
+	public string? Package { get; init; }
+
+	/// <summary>What to call it, from <see cref="System.ComponentModel.DisplayNameAttribute"/>.</summary>
+	public string? Label { get; init; }
+
+	/// <summary>
+	/// From <see cref="System.ComponentModel.DescriptionAttribute"/>, or else the doc comment as plain text.
+	/// There is an empty line between its paragraphs.
+	/// </summary>
+	public string? Description { get; init; }
+
+	/// <summary>One of <see cref="CustomOutputs"/>. Only for <see cref="CustomCategories.Source"/>.</summary>
+	public string? Output { get; init; }
+
+	/// <summary>Only for an axis: it goes from -1 to 1 and rests in the middle. Otherwise from 0 to 1.</summary>
+	public bool Centered { get; init; }
+
+	public required ImmutableArray<CustomSettingSchema> Properties { get; init; }
+
+	public CustomSettingSchema? Find(string name)
+	{
+		foreach (var property in Properties.OrEmpty())
+		{
+			if (property.Name == name)
+			{
+				return property;
+			}
+		}
+
+		return null;
+	}
+
+	public void Write(Utf8JsonWriter writer)
+	{
+		writer.WriteStartObject();
+		writer.WriteString("type", Type);
+		writer.WriteString("category", Category);
+		WriteOptional(writer, "package", Package);
+		WriteOptional(writer, "label", Label);
+		WriteOptional(writer, "description", Description);
+		WriteOptional(writer, "output", Output);
+		if (Output == CustomOutputs.Axis)
+		{
+			writer.WriteBoolean("centered", Centered);
+		}
+
+		writer.WriteStartArray("properties");
+		foreach (var property in Properties.OrEmpty())
+		{
+			property.Write(writer);
+		}
+
+		writer.WriteEndArray();
+		writer.WriteEndObject();
+	}
+
+	/// <summary>Reads what <see cref="Write"/> has written. Ignores what a newer library added.</summary>
+	/// <exception cref="JsonException">A name is missing, or a value has the wrong type.</exception>
+	public static CustomSchema Read(JsonElement json)
+	{
+		try
+		{
+			return new()
+			{
+				Type = json.GetProperty("type").GetString() ?? throw new JsonException("A custom type needs a name."),
+				Category = json.GetProperty("category").GetString() ?? throw new JsonException("A custom type needs a category."),
+				Package = Text(json, "package"),
+				Label = Text(json, "label"),
+				Description = Text(json, "description"),
+				Output = Text(json, "output"),
+				Centered = json.TryGetProperty("centered", out var centered) && centered.GetBoolean(),
+				Properties = [..json.GetProperty("properties").EnumerateArray().Select(CustomSettingSchema.Read)],
+			};
+		}
+		catch (Exception exception) when (exception is KeyNotFoundException or InvalidOperationException or FormatException)
+		{
+			throw new JsonException("This is not the description of a custom type.", exception);
+		}
+	}
+
+	internal static void WriteOptional(Utf8JsonWriter writer, string name, string? value)
+	{
+		if (value is not null)
+		{
+			writer.WriteString(name, value);
+		}
+	}
+
+	internal static string? Text(JsonElement json, string name) =>
+		json.TryGetProperty(name, out var value) ? value.GetString() : null;
+}
+
+/// <summary>One setting of a custom type.</summary>
+public sealed record CustomSettingSchema
+{
+	/// <summary>Its name among the stored values.</summary>
+	public required string Name { get; init; }
+
+	/// <summary>One of <see cref="CustomValueKinds"/>. Show one that you don't know as a plain field.</summary>
+	public required string Value { get; init; }
+
+	public bool Required { get; init; }
+
+	/// <summary>The value can be null.</summary>
+	public bool Nullable { get; init; }
+
+	/// <summary>The setting is an array, and everything else here is about its entries.</summary>
+	public bool List { get; init; }
+
+	/// <summary>A number without decimals.</summary>
+	public bool Integer { get; init; }
+
+	/// <summary>
+	/// The value it has when it is left out, as JSON, so <c>"null"</c> means null. Null itself means
+	/// that it can't be told without running the code.
+	/// </summary>
+	public string? DefaultJson { get; init; }
+
+	public double? Min { get; init; }
+	public double? MinExclusive { get; init; }
+	public double? Max { get; init; }
+	public double? Step { get; init; }
+
+	/// <summary>The names an enum has.</summary>
+	public ImmutableArray<string> Options { get; init; } = [];
+
+	/// <summary>The only values of <c>kind</c> that an object can have here. Empty: all.</summary>
+	public ImmutableArray<string> Accepts { get; init; } = [];
+
+	/// <summary>If the source is an axis of the mouse, the mode it needs.</summary>
+	public MouseAxisMode? MouseMode { get; init; }
+
+	/// <summary>The setting with the device that has the button.</summary>
+	public string? Device { get; init; }
+
+	/// <inheritdoc cref="CustomSchema.Label"/>
+	public string? Label { get; init; }
+
+	/// <inheritdoc cref="CustomSchema.Description"/>
+	public string? Description { get; init; }
+
+	internal void Write(Utf8JsonWriter writer)
+	{
+		writer.WriteStartObject();
+		writer.WriteString("name", Name);
+		writer.WriteString("value", Value);
+		writer.WriteBoolean("required", Required);
+		WriteFlag("nullable", Nullable);
+		WriteFlag("list", List);
+		WriteFlag("integer", Integer);
+		if (DefaultJson is not null)
+		{
+			writer.WritePropertyName("default");
+			writer.WriteRawValue(DefaultJson);
+		}
+
+		WriteNumber("min", Min);
+		WriteNumber("minExclusive", MinExclusive);
+		WriteNumber("max", Max);
+		WriteNumber("step", Step);
+		WriteList("options", Options);
+		WriteList("accepts", Accepts);
+		if (MouseMode is { } mode)
+		{
+			writer.WriteString("mouseMode", JsonNamingPolicy.CamelCase.ConvertName(mode.ToString()));
+		}
+
+		CustomSchema.WriteOptional(writer, "device", Device);
+		CustomSchema.WriteOptional(writer, "label", Label);
+		CustomSchema.WriteOptional(writer, "description", Description);
+		writer.WriteEndObject();
+		return;
+
+		void WriteFlag(string name, bool value)
+		{
+			if (value)
+			{
+				writer.WriteBoolean(name, value);
+			}
+		}
+
+		void WriteNumber(string name, double? value)
+		{
+			if (value is { } number)
+			{
+				writer.WriteNumber(name, number);
+			}
+		}
+
+		void WriteList(string name, ImmutableArray<string> values)
+		{
+			if (values.IsDefaultOrEmpty)
+			{
+				return;
+			}
+
+			writer.WriteStartArray(name);
+			foreach (var value in values)
+			{
+				writer.WriteStringValue(value);
+			}
+
+			writer.WriteEndArray();
+		}
+	}
+
+	internal static CustomSettingSchema Read(JsonElement json)
+	{
+		return new()
+		{
+			Name = json.GetProperty("name").GetString() ?? throw new JsonException("A setting needs a name."),
+			Value = json.GetProperty("value").GetString() ?? throw new JsonException("A setting needs a kind of value."),
+			Required = Flag("required"),
+			Nullable = Flag("nullable"),
+			List = Flag("list"),
+			Integer = Flag("integer"),
+			DefaultJson = json.TryGetProperty("default", out var defaultValue) ? defaultValue.GetRawText() : null,
+			Min = Number("min"),
+			MinExclusive = Number("minExclusive"),
+			Max = Number("max"),
+			Step = Number("step"),
+			Options = Texts("options"),
+			Accepts = Texts("accepts"),
+			MouseMode = Enum.TryParse<MouseAxisMode>(CustomSchema.Text(json, "mouseMode"), ignoreCase: true, out var mode) ? mode : null,
+			Device = CustomSchema.Text(json, "device"),
+			Label = CustomSchema.Text(json, "label"),
+			Description = CustomSchema.Text(json, "description"),
+		};
+
+		bool Flag(string name) => json.TryGetProperty(name, out var value) && value.GetBoolean();
+		double? Number(string name) => json.TryGetProperty(name, out var value) ? value.GetDouble() : null;
+
+		ImmutableArray<string> Texts(string name) =>
+			json.TryGetProperty(name, out var value) ? [..value.EnumerateArray().Select(static item => item.GetString()!)] : [];
+	}
+}

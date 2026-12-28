@@ -6,9 +6,11 @@
 .ss .pf-package { cursor: default; line-height: 22px; }
 .ss .pf-package:hover { border-color: var(--line); }
 .ss .pf-error { font-weight: 400; }
-.ss .pf-back { margin-left: auto; }
-.ss .pf-back:disabled { opacity: .5; cursor: default; }
+.ss .pf-actions { margin-left: auto; display: flex; gap: 6px; align-items: center; white-space: nowrap; font-weight: 400; }
+.ss .pf-actions .q:disabled { opacity: .5; cursor: default; }
+.ss .pf-actions #pf-version-name { width: 200px; }
+.ss .pf-differences { flex: none; max-height: 45%; overflow-y: auto; border-bottom: 1px solid var(--line); }
 .ss .pf-versions { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
 .ss .pf-scroll { flex: 1; min-height: 0; overflow-y: auto; }
-.ss .pf-version { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) 150px; min-height: 28px; }
+.ss .pf-version { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); min-height: 28px; }
 .ss .pf-none { margin: 0; padding: 14px 10px; }

@@ -1,0 +1,92 @@
+@* "Share…": asks for a name in place and makes the route's own modifier a shared one. *@
+@using Microsoft.JSInterop
+@inject IJSRuntime Js
+@if (_Name is null || Disabled)
+{
+	<button class="b" id="@Id" data-action="@Action" title="@Title" disabled="@Disabled" @onclick="Open">@Text</button>
+}
+else
+{
+	var problem = SharedModifiers.NameProblem(Work.Document, _Name);
+	<div class="share-name">
+		<label class="d" for="@FieldId">Share as</label>
+		<input class="f" id="@FieldId" title="The name other routes find it by. (Enter to share, Escape to cancel)" value="@_Name" autocomplete="off" spellcheck="false"
+		       aria-invalid="@(problem is null ? null : "true")" @oninput="args => { _Name = (string?)args.Value ?? string.Empty; }" @onkeydown="OnKey"/>
+		<button class="b" id="@(Id)-ok" data-action="Share under this name" disabled="@(problem is not null)" @onclick="Share">Share</button>
+		<button class="b" id="@(Id)-cancel" data-action="Cancel sharing" @onclick="Cancel">Cancel</button>
+		@if (problem is not null)
+		{
+			<span class="bad small" id="@(FieldId)-problem" role="alert">@problem</span>
+		}
+	</div>
+}
+
+@code {
+	private string? _Name;
+	private string? _Focus;
+
+	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+	[Parameter, EditorRequired] public string RouteId { get; set; } = null!;
+	[Parameter, EditorRequired] public ModifierPart Part { get; set; }
+	[Parameter, EditorRequired] public string Id { get; set; } = null!;
+
+	/// <summary>The name to start with, if the modifier has none.</summary>
+	[Parameter, EditorRequired] public string Input { get; set; } = null!;
+
+	[Parameter] public string Text { get; set; } = "Share…";
+
+	/// <summary>What the search calls the button.</summary>
+	[Parameter, EditorRequired] public string Action { get; set; } = null!;
+
+	[Parameter] public string Title { get; set; } = "Give this modifier a name so other routes can use the same one. A change then applies to all of them.";
+	[Parameter] public bool Disabled { get; set; }
+
+	private string FieldId => Id + "-name";
+
+	private void Open()
+	{
+		var own = Work.Document.Routes.OrEmpty().FirstOrDefault(route => route.Id == RouteId) is { } route ? SharedModifiers.Own(Work.Document, route, Part) : null;
+		_Name = SharedModifiers.FreeName(Work.Document, own?.Name ?? Input);
+		_Focus = FieldId;
+	}
+
+	private void OnKey(KeyboardEventArgs args)
+	{
+		if (args.Key == "Escape")
+		{
+			Cancel();
+		}
+		else if (args.Key == "Enter" && SharedModifiers.NameProblem(Work.Document, _Name!) is null)
+		{
+			// The select gets the focus, and would open its list with the same key.
+			ModeDom.PreventDefault(Js);
+			Share();
+		}
+	}
+
+	private void Cancel()
+	{
+		_Name = null;
+		_Focus = Id;
+	}
+
+	private void Share()
+	{
+		var name = _Name!;
+		_Name = null;
+
+		// This element goes away with the edit. The select stays, and shows the new name.
+		ModeDom.Focus(Js, Part == ModifierPart.Whole ? "curve-select" : "side-select");
+		var id = ModeEdits.NewId(Work.Document, "c");
+		Work.Edit(document => SharedModifiers.Share(document, RouteId, Part, id, name));
+	}
+
+	protected override void OnAfterRender(bool firstRender)
+	{
+		if (_Focus is { } id)
+		{
+			_Focus = null;
+			ModeDom.Focus(Js, id, select: id == FieldId);
+		}
+	}
+}

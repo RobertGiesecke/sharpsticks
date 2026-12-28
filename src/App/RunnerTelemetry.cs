@@ -10,8 +10,18 @@ internal interface IRunnerHost
 	void Report(RunnerMessage message);
 	IDisposable StopWhenAsked(CancellationTokenSource stop);
 
-	/// <summary>Called once before the profile runs, with the way to get its live values.</summary>
+	/// <summary>
+	/// Called before the profile runs, with the way to get its live values. Again for each state that takes over:
+	/// then the values of the one before have ended.
+	/// </summary>
 	void OfferTelemetry(Func<TelemetrySink, TelemetryReporter> report);
+
+	/// <summary>Completes when the profile's file may have changed. Only asked for a profile that is watched.</summary>
+	Task ReloadAskedAsync(CancellationToken cancellation) => Task.Delay(Timeout.Infinite, cancellation);
+
+	/// <summary>Called before the file is read. What was asked for until now is done with that.</summary>
+	/// <returns>Whether there was anything.</returns>
+	bool TakeReload() => false;
 }
 
 /// <summary>
@@ -28,6 +38,14 @@ internal sealed class SupervisedRunnerHost(TextReader commands, Stream output) :
 	private TelemetryReporter? _Telemetry;
 	private TelemetryWatch? _Watch;
 	private bool _HasEnded;
+
+	private readonly SemaphoreSlim _ReloadAsked = new(0);
+
+	/// <summary>A newer state of the file is wanted than the one that is built or being built.</summary>
+	private bool _IsOutdated;
+
+	/// <summary>What was asked last is for a state that hasn't taken over yet.</summary>
+	private bool _WatchIsForNext;
 
 	public static SupervisedRunnerHost OnConsole()
 	{
@@ -62,12 +80,38 @@ internal sealed class SupervisedRunnerHost(TextReader commands, Stream output) :
 				return;
 			}
 
+			_Telemetry?.Dispose();
 			_Telemetry = report(WriteLine);
-			if (_Watch is { } watch)
+			// If it is outdated already, the values would be given out as those of the newer state.
+			_WatchIsForNext = _IsOutdated;
+			if (_Watch is { } watch && !_WatchIsForNext)
 			{
 				_Telemetry.Watch(watch);
 			}
 		}
+	}
+
+	public Task ReloadAskedAsync(CancellationToken cancellation) => _ReloadAsked.WaitAsync(cancellation);
+
+	public bool TakeReload()
+	{
+		lock (_TelemetryGate)
+		{
+			var wasOutdated = _IsOutdated;
+			_IsOutdated = false;
+			return wasOutdated;
+		}
+	}
+
+	private void AskForReload()
+	{
+		lock (_TelemetryGate)
+		{
+			_IsOutdated = _WatchIsForNext = true;
+			_Watch = null;
+		}
+
+		_ReloadAsked.Release();
 	}
 
 	private void EndTelemetry()
@@ -83,9 +127,9 @@ internal sealed class SupervisedRunnerHost(TextReader commands, Stream output) :
 	{
 		lock (_TelemetryGate)
 		{
-			// Kept for a profile that is still being built.
+			// Kept for a profile that is still being built. Until then an older state goes on with what it was asked for.
 			_Watch = watch;
-			if (!_HasEnded)
+			if (!_HasEnded && !_WatchIsForNext)
 			{
 				_Telemetry?.Watch(watch);
 			}
@@ -116,7 +160,11 @@ internal sealed class SupervisedRunnerHost(TextReader commands, Stream output) :
 			// A closed pipe means the parent is gone, even if it crashed.
 			while (commands.ReadLine() is { } line && line != RunnerMessage.StopCommand)
 			{
-				if (TelemetryWatch.FromLine(line) is { } watch)
+				if (line == RunnerMessage.ReloadCommand)
+				{
+					AskForReload();
+				}
+				else if (TelemetryWatch.FromLine(line) is { } watch)
 				{
 					Watch(watch);
 				}
@@ -149,6 +197,7 @@ internal sealed class RunnerInput(TextWriter input)
 {
 	private readonly Lock _Gate = new();
 	private string? _Watch;
+	private bool _ReloadWanted;
 	private bool _StopWanted;
 	private bool _IsWriting;
 	private bool _IsClosed;
@@ -159,6 +208,20 @@ internal sealed class RunnerInput(TextWriter input)
 		lock (_Gate)
 		{
 			_Watch = line;
+			StartWriting();
+		}
+	}
+
+	/// <summary>
+	/// The profile's file has changed. What is asked with <see cref="Watch"/> after this is for its new state, so an
+	/// older question that still waits is dropped.
+	/// </summary>
+	public void Reload()
+	{
+		lock (_Gate)
+		{
+			_ReloadWanted = true;
+			_Watch = null;
 			StartWriting();
 		}
 	}
@@ -215,6 +278,12 @@ internal sealed class RunnerInput(TextWriter input)
 			{
 				_IsClosed = true;
 				return RunnerMessage.StopCommand;
+			}
+
+			if (!_IsClosed && _ReloadWanted)
+			{
+				_ReloadWanted = false;
+				return RunnerMessage.ReloadCommand;
 			}
 
 			var line = _IsClosed ? null : _Watch;

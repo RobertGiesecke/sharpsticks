@@ -21,8 +21,17 @@ public sealed record LiveControl(string Group, string Origin)
 	/// <summary>Set for a button of a joystick.</summary>
 	public int? Button { get; init; }
 
-	/// <summary>An axis from -1 to 1 over its travel, a button 1 or 0. Null while the device can't be read.</summary>
+	/// <summary>
+	/// An axis from -1 to 1 over its travel, a button 1 or 0. Null while the device can't be read. A computed
+	/// axis can go from 0 to 1 instead, which its type says.
+	/// </summary>
 	public double? Value { get; internal set; }
+
+	/// <summary>How far an axis has been since <see cref="LiveControls.ForgetTravel"/>. Null before the first value.</summary>
+	public (double Min, double Max)? Travel { get; internal set; }
+
+	/// <summary>It is a computed input, and one that it reads can't be read.</summary>
+	public bool IsUnavailable { get; internal set; }
 
 	/// <summary>Where the axis was when the control that moved last was found.</summary>
 	internal double Baseline { get; set; }
@@ -39,6 +48,9 @@ public sealed class LiveControls
 		public Dictionary<string, LiveControl> Axes { get; } = [];
 		public Dictionary<int, LiveControl> Buttons { get; } = [];
 		public IEnumerable<LiveControl> All => Axes.Values.Concat(Buttons.Values);
+
+		/// <summary>Null before the first message.</summary>
+		public bool? IsAvailable { get; set; }
 	}
 
 	// Values go from -1 to 1, so these are 5 % and 1 % of the travel.
@@ -53,6 +65,7 @@ public sealed class LiveControls
 	// By the JSON of its name, because a key without a name is an object there.
 	private readonly Dictionary<string, LiveControl> _MouseButtons = [];
 	private readonly Dictionary<string, LiveControl> _Keys = [];
+	private readonly Dictionary<string, LiveControl> _Computed = [];
 	private readonly Dictionary<string, LiveControl> _ByKey = [];
 	private readonly List<(LiveControl Control, bool IsPress)> _Buttons = [];
 
@@ -66,6 +79,12 @@ public sealed class LiveControls
 	/// </summary>
 	public LiveControl? Last { get; private set; }
 
+	/// <summary>
+	/// The computed input that moved last. Kept apart, because one never moves by itself: <see cref="Last"/>
+	/// is the control that the user has a hand on.
+	/// </summary>
+	public LiveControl? LastComputed { get; private set; }
+
 	/// <summary>Goes up when a control is reported for the first time.</summary>
 	public int Version { get; private set; }
 
@@ -73,7 +92,26 @@ public sealed class LiveControls
 
 	public LiveControl? Of(string group, string origin) => _ByKey.GetValueOrDefault(LiveControl.KeyOf(group, origin));
 
+	/// <summary>The position of an axis from -1 to 1. Null if it isn't known.</summary>
+	public double? Of(DeviceAxisSourceDto axis) => Of(ControlsModel.DeviceGroup(axis.Device), ControlsModel.Label(axis.Axis))?.Value;
+
 	public IEnumerable<LiveControl> In(string group) => _ByKey.Values.Where(control => control.Group == group);
+
+	public IEnumerable<LiveControl> All => _ByKey.Values;
+
+	/// <summary>Whether a device can be read now. Null if nothing is known about it.</summary>
+	/// <param name="device">Its id in the profile.</param>
+	public bool? IsAvailable(string device) => _Devices.GetValueOrDefault(device)?.IsAvailable;
+
+	/// <summary>From now on <see cref="LiveControl.Travel"/> starts at where the axes are.</summary>
+	internal void ForgetTravel(string group, Action<string> changed)
+	{
+		foreach (var control in In(group).Where(static control => control.Axis is not null))
+		{
+			control.Travel = control.Value is { } value ? (value, value) : null;
+			changed(control.Key);
+		}
+	}
 
 	/// <summary>Takes over a message.</summary>
 	/// <param name="changed">Gets the keys of the controls to draw again.</param>
@@ -111,6 +149,11 @@ public sealed class LiveControls
 			ReadNamed(keyboard, "keys", "key", _Keys, static name => (ControlsModel.KeyboardGroup, ControlsModel.Label(ReadKey(name))), changed);
 		}
 
+		foreach (var item in Items(message, "computed"))
+		{
+			ReadComputed(item, changed);
+		}
+
 		FindLast();
 		if (ReferenceEquals(before, Last))
 		{
@@ -134,7 +177,14 @@ public sealed class LiveControls
 		foreach (var control in _ByKey.Values)
 		{
 			control.Value = null;
+			control.IsUnavailable = false;
 			changed(control.Key);
+		}
+
+		foreach (var (id, device) in _Devices)
+		{
+			device.IsAvailable = null;
+			changed(ControlsModel.DeviceGroup(id));
 		}
 	}
 
@@ -150,8 +200,9 @@ public sealed class LiveControls
 		_Devices.Clear();
 		_MouseButtons.Clear();
 		_Keys.Clear();
+		_Computed.Clear();
 		_ByKey.Clear();
-		Last = null;
+		Last = LastComputed = null;
 		_IsAtRest = true;
 		Version++;
 	}
@@ -164,7 +215,15 @@ public sealed class LiveControls
 			Version++;
 		}
 
-		if (!IsAvailable(element))
+		var group = ControlsModel.DeviceGroup(id);
+		var isAvailable = IsAvailable(element);
+		if (device.IsAvailable != isAvailable)
+		{
+			device.IsAvailable = isAvailable;
+			changed(group);
+		}
+
+		if (!isAvailable)
 		{
 			foreach (var control in device.All)
 			{
@@ -174,7 +233,6 @@ public sealed class LiveControls
 			return;
 		}
 
-		var group = ControlsModel.DeviceGroup(id);
 		foreach (var item in Items(element, "axes"))
 		{
 			var name = item.GetProperty("axis").GetString()!;
@@ -209,6 +267,11 @@ public sealed class LiveControls
 			if (control.Value is { } old && old != 0.0 != isPressed)
 			{
 				_Buttons.Add((control, isPressed));
+				changed(group);
+			}
+			else if (control.Value is null && isPressed)
+			{
+				changed(group);
 			}
 
 			Set(control, isPressed ? 1.0 : 0.0, changed);
@@ -241,6 +304,49 @@ public sealed class LiveControls
 		}
 	}
 
+	private void ReadComputed(JsonElement item, Action<string> changed)
+	{
+		var id = item.GetProperty("source").GetString()!;
+		if (!_Computed.TryGetValue(id, out var control))
+		{
+			_Computed[id] = control = Add(new(ComputedInputs.Group, ComputedInputs.Origin(id)));
+		}
+
+		var isUnavailable = !IsAvailable(item);
+		if (control.IsUnavailable != isUnavailable)
+		{
+			control.IsUnavailable = isUnavailable;
+			changed(control.Key);
+		}
+
+		double? value = isUnavailable ? null
+			: item.TryGetProperty("pressed", out var pressed) ? pressed.GetBoolean() ? 1.0 : 0.0
+			: item.TryGetProperty("value", out var number) ? number.GetDouble()
+			: null;
+		if (control.Value is null)
+		{
+			control.Baseline = value ?? 0.0;
+		}
+
+		Set(control, value, changed);
+		if (value is not { } now || Math.Abs(now - control.Baseline) <= Moved)
+		{
+			return;
+		}
+
+		control.Baseline = now;
+		if (!ReferenceEquals(LastComputed, control))
+		{
+			var before = LastComputed;
+			LastComputed = control;
+			changed(control.Key);
+			if (before is not null)
+			{
+				changed(before.Key);
+			}
+		}
+	}
+
 	private LiveControl Add(LiveControl control)
 	{
 		Version++;
@@ -252,6 +358,11 @@ public sealed class LiveControls
 		if (control.Value != value)
 		{
 			control.Value = value;
+			if (control.Axis is not null && value is { } now)
+			{
+				control.Travel = control.Travel is var (min, max) ? (Math.Min(min, now), Math.Max(max, now)) : (now, now);
+			}
+
 			changed(control.Key);
 		}
 	}

@@ -3,6 +3,7 @@ namespace SharpSticks.Profiles;
 [JsonPolymorphic(TypeDiscriminatorPropertyName = ProfileJson.Discriminator)]
 [JsonDerivedType(typeof(DeviceAxisSourceDto), "axis")]
 [JsonDerivedType(typeof(MouseAxisSourceDto), "mouseAxis")]
+[JsonDerivedType(typeof(ComputedAxisSourceDto), ComputedSourceDto.Kind)]
 [JsonDerivedType(typeof(UnsupportedAxisSourceDto), UnsupportedKind.Discriminator)]
 public abstract record AxisSourceDto;
 
@@ -46,12 +47,23 @@ public sealed record MouseAxisSourceDto : AxisSourceDto
 	public ButtonSourceDto? Recenter { get; init; }
 }
 
+/// <summary>Uses an entry of <see cref="ProfileDocument.Computed"/> that gives an axis.</summary>
+public sealed record ComputedAxisSourceDto : AxisSourceDto
+{
+	/// <summary>The id of the entry.</summary>
+	public required string Source { get; init; }
+
+	public bool? Invert { get; init; }
+	public double? Deadzone { get; init; }
+}
+
 [JsonPolymorphic(TypeDiscriminatorPropertyName = ProfileJson.Discriminator)]
 [JsonDerivedType(typeof(DeviceButtonSourceDto), "button")]
 [JsonDerivedType(typeof(HatSourceDto), "hat")]
 [JsonDerivedType(typeof(KeySourceDto), "key")]
 [JsonDerivedType(typeof(MouseButtonSourceDto), "mouseButton")]
 [JsonDerivedType(typeof(ProcessSourceDto), "process")]
+[JsonDerivedType(typeof(ComputedButtonSourceDto), ComputedSourceDto.Kind)]
 [JsonDerivedType(typeof(UnsupportedButtonSourceDto), UnsupportedKind.Discriminator)]
 public abstract record ButtonSourceDto;
 
@@ -100,6 +112,13 @@ public sealed record ProcessSourceDto : ButtonSourceDto
 	public required string Program { get; init; }
 
 	public required ProcessConditionKind Condition { get; init; }
+}
+
+/// <summary>Uses an entry of <see cref="ProfileDocument.Computed"/> that gives a button.</summary>
+public sealed record ComputedButtonSourceDto : ButtonSourceDto
+{
+	/// <inheritdoc cref="ComputedAxisSourceDto.Source"/>
+	public required string Source { get; init; }
 }
 
 public sealed record AxisTargetDto

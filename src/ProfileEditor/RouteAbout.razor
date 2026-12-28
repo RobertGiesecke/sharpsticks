@@ -1,0 +1,12 @@
+@* Around the details of the selected route: tells the search what the actions there are about, and why an inherited route has none. See PageActions. *@
+@{
+	var row = Work.RouteId is null ? null : ModeRoutes.For(Work).FirstOrDefault(entry => entry.Line.Route.Id == Work.RouteId);
+	var mode = ModeTree.Name(Work.Layer);
+}
+<div class="about" data-about="@(row is null ? null : $"{new RouteText(Work.Document).Name(row.Line.Route)}, {mode}")"
+     data-why="@(row is null ? null : row.Block is not null ? $"blocked in {mode}" : row.From is { } from ? $"inherited from {ModeTree.Name(from)}" : null)">@ChildContent</div>
+
+@code {
+	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+	[Parameter] public RenderFragment? ChildContent { get; set; }
+}

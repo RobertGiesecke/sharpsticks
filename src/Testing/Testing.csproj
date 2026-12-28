@@ -1,8 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
+    <!-- A package, so that people can test their own modifiers. It works with any test framework, so it must not reference one. -->
     <PropertyGroup>
-        <IsPackable>false</IsPackable>
         <PublishAot>false</PublishAot>
+        <Description>Fake sticks, mouse, keyboard, virtual outputs and clock, for testing SharpSticks modifiers and profiles without any hardware</Description>
     </PropertyGroup>
 
     <ItemGroup>

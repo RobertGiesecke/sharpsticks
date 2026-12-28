@@ -24,7 +24,7 @@ public sealed class TelemetryHub(Func<string, int> revision) : IProfileTelemetry
 	{
 		private readonly TelemetryHub _Hub;
 		internal readonly string ProfileId;
-		internal readonly int Revision;
+		internal int Revision;
 		internal readonly Action<string> Ask;
 
 		/// <summary>Replaced as a whole, so that messages don't have to take the lock.</summary>
@@ -48,6 +48,10 @@ public sealed class TelemetryHub(Func<string, int> revision) : IProfileTelemetry
 				send(message);
 			}
 		}
+
+		/// <summary>The process goes on with the current state of the profile's file, and is asked for the values of that.</summary>
+		/// <param name="reload">Tells the process. What it is asked before that is about the old state. It must not block.</param>
+		public void Renew(Action reload) => _Hub.Renew(this, reload);
 
 		public void Dispose() => _Hub.End(this);
 	}
@@ -83,6 +87,17 @@ public sealed class TelemetryHub(Func<string, int> revision) : IProfileTelemetry
 		}
 
 		return running;
+	}
+
+	private void Renew(RunningProfile running, Action reload)
+	{
+		var number = revision(running.ProfileId);
+		lock (_Gate)
+		{
+			running.Revision = number;
+			reload();
+			Update(running);
+		}
 	}
 
 	private void End(RunningProfile running)

@@ -1,4 +1,6 @@
-﻿namespace SharpSticks.InputAbstractions;
+﻿using System.Runtime.CompilerServices;
+
+namespace SharpSticks.InputAbstractions;
 
 /// <summary>
 /// Base for modifiers with per-frame state. All mutable state lives in the
@@ -13,18 +15,33 @@
 /// shared objects (anything reachable outside <c>state</c>) with it.
 /// Self-contained modifiers can ignore it.
 /// </summary>
-public abstract record StatefulRuntimeInputModifier<TValue, TState> : IRuntimeInputModifier<TValue>
+public abstract record StatefulRuntimeInputModifier<TValue, TState> : IRuntimeInputModifier<TValue>, IStatefulRuntimeModifier
 	where TState : struct
 {
 	private TState _State;
 
 	protected StatefulRuntimeInputModifier()
 	{
+		StatefulModifiers.Add(this);
 	}
 
 	protected StatefulRuntimeInputModifier(TState state)
 	{
 		_State = state;
+		StatefulModifiers.Add(this);
+	}
+
+	bool IStatefulRuntimeModifier.TryTakeState(IStatefulRuntimeModifier previous)
+	{
+		// A reference would lead into the old runtime, such as to the modifier that was active there.
+		if (RuntimeHelpers.IsReferenceOrContainsReferences<TState>()
+		    || previous is not StatefulRuntimeInputModifier<TValue, TState> other || other.GetType() != GetType())
+		{
+			return false;
+		}
+
+		_State = other._State;
+		return true;
 	}
 
 	/// <summary>The committed state, e.g. for debug views.</summary>

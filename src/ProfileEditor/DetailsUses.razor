@@ -1,0 +1,97 @@
+@* Below a modifier: which routes share it, as links, and the shared modifiers that nothing uses. *@
+@{
+	var modifierUses = Id is null ? 0 : DetailsCurves.Uses(Work.Document, Id);
+	var unused = IsInner ? 0 : Entries.Count(static entry => entry.IsUnused);
+	var start = IsInner ? "This curve is shared, used" : "Shared, used";
+}
+<div class="d small uses">
+	<span id="@ElementId">
+		@if (modifierUses > 1)
+		{
+			<button class="q" id="@(ElementId)-show" aria-expanded="@(_Shown == Id ? "true" : "false")" title="Show these routes." data-action="@($"{(_Shown == Id ? "Hide" : "List")} the routes that share {(IsInner ? "this curve" : "this modifier")}")" @onclick="() => { _Shown = _Shown == Id ? null : Id; }">@($"{start} by {modifierUses} routes")</button>@(". Changes here apply to all of them.")
+		}
+		else
+		{
+			@(Id is null ? "Used only by this route." : $"{start} only by this route.")
+		}
+		@(Origin is null ? null : $" {Origin}")
+	</span>
+	@if (unused > 0)
+	{
+		<PickerButton Id="unused-shared" Class="q" Action="Remove an unused shared modifier…" Title="Shared modifiers that nothing uses. Choose one to remove it. To use one again, pick it in the list above." Page="Unused">@($"{unused} not used…")</PickerButton>
+	}
+</div>
+@if (_Shown is { } shown && shown == Id)
+{
+	var text = new RouteText(Work.Document);
+	<div class="uses-list" id="@(ElementId)-list">
+		@foreach (var route in Work.Document.Routes.OrEmpty().Where(route => DetailsCurves.IsUsedBy(Work.Document, route, shown)))
+		{
+			var line = $"{text.Name(route)}, {ModeTree.Name(Work.Layers, route.Layer)}";
+			var ends = text.Outputs(route) is { IsEmpty: false } outputs ? Endpoint.Join(outputs, ", ") : text.Line(route).Input;
+			var id = $"{ElementId}-{route.Id}";
+			@if (route.Id == RouteId)
+			{
+				<span class="d nm" data-use="@route.Id" title="@line"><UseText Work="Work" Text="@line" ModeId="@route.Layer" End="ends"/> (this route)</span>
+			}
+			else
+			{
+				<div class="with-links use-line">
+					<a class="q nm" data-use="@route.Id" id="@id" href="@Cards?.Href(new Place { Profile = Work.ProfileId, Mode = route.Layer, Route = route.Id })" draggable="false" title="Go to this route." data-action="@($"Go to route {line}")"
+					   @attributes="Cards?.On(id, ends, CardOn.Focus | CardOn.Keys)" @onclick="args => Cards!.FollowAsync(args, () => Go(route))"><UseText Work="Work" Text="@line" ModeId="@route.Layer" End="ends"/></a>
+					<ControlLink End="ends" IsIcon="true"/>
+				</div>
+			}
+		}
+	</div>
+}
+
+@code {
+	private string? _Shown;
+
+	[CascadingParameter] public ControlCards? Cards { get; set; }
+
+	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+	[Parameter, EditorRequired] public string RouteId { get; set; } = null!;
+
+	/// <summary>All shared modifiers.</summary>
+	[Parameter, EditorRequired] public ImmutableArray<SharedModifier> Entries { get; set; }
+
+	/// <summary>The shared modifier that is shown. Null for the route's own.</summary>
+	[Parameter] public string? Id { get; set; }
+
+	[Parameter] public string ElementId { get; set; } = "uses";
+
+	/// <summary>Set for a curve inside a blend.</summary>
+	[Parameter] public bool IsInner { get; set; }
+
+	/// <summary>A sentence about where a custom modifier is from.</summary>
+	[Parameter] public string? Origin { get; set; }
+
+	private Task Go(RouteDto route)
+	{
+		Work.SelectLayer(route.Layer);
+		Work.SelectRoute(route.Id);
+		return Task.CompletedTask;
+	}
+
+	private PickerPage Unused() => new()
+	{
+		Title = "Remove a shared modifier that nothing uses",
+		Items =
+		[
+			..SharedModifiers.Of(Work.Document).Where(static entry => entry.IsUnused).Select(entry => new PickerItem
+			{
+				Text = entry.Name,
+				Sub = SearchItems.Describe(entry.Modifier),
+				Category = "Remove",
+				Of = new CardSubject.Modifier(entry.Id),
+				Choose = () =>
+				{
+					Work.Edit(document => SharedModifiers.Remove(document, entry.Id));
+					return null;
+				},
+			}),
+		],
+	};
+}

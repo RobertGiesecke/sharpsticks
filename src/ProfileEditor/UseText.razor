@@ -1,0 +1,54 @@
+@* The text of a line that says where something is used, such as "Main: Roll" or "Roll, Main". The mode and each control in it have their card. *@
+@foreach (var (text, subject) in Pieces())
+{
+	<CardText Of="subject">@text</CardText>
+}
+
+@code {
+	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+	[Parameter, EditorRequired] public string Text { get; set; } = null!;
+
+	/// <summary>The id of the mode in the text. Null if it names none.</summary>
+	[Parameter] public string? ModeId { get; set; }
+
+	/// <summary>The inputs or outputs in the text.</summary>
+	[Parameter] public Endpoint? End { get; set; }
+
+	private List<(string Text, CardSubject? Of)> Pieces()
+	{
+		var pieces = new List<(string, CardSubject?)>();
+		var mode = ModeId is null ? null : ModeTree.Name(Work.Layers, ModeId);
+
+		// At one end of the text. In between, the same word would be the name of something else.
+		if (mode is { Length: > 0 } && Text.StartsWith(mode + ":", StringComparison.Ordinal))
+		{
+			pieces.Add((mode, new CardSubject.Mode(ModeId!)));
+			AddRest(Text[mode.Length..]);
+		}
+		else if (mode is { Length: > 0 } && (Text.EndsWith(", " + mode, StringComparison.Ordinal) || Text.EndsWith(" to " + mode, StringComparison.Ordinal)))
+		{
+			AddRest(Text[..^mode.Length]);
+			pieces.Add((mode, new CardSubject.Mode(ModeId!)));
+		}
+		else
+		{
+			AddRest(Text);
+		}
+
+		return pieces;
+
+		void AddRest(string rest)
+		{
+			if (End is null)
+			{
+				pieces.Add((rest, null));
+				return;
+			}
+
+			foreach (var (from, to, end) in End.PiecesOf(rest))
+			{
+				pieces.Add((rest[from..to], end));
+			}
+		}
+	}
+}

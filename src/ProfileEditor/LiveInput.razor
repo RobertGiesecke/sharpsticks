@@ -40,8 +40,20 @@ else
 		var value = Values?.Controls.Of(Group, Line.Origin)?.Value;
 		_IsKnown = value is not null;
 		_Style = value is not { } now ? null
-			: Line.Control is AxisSourceDto axis ? LiveBar.OfAxis(now, Values!.Work is { } work ? DetailsInput.Rest(work.Document, axis) : 0.0)
+			: Line.Control is AxisSourceDto axis ? OfAxis(axis, now)
 			: ShowsPress(now != 0.0) ? "lit" : null;
 		return (_IsKnown, _Style) != before;
+	}
+
+	private string OfAxis(AxisSourceDto axis, double value)
+	{
+		if (Values?.Work is not { } work)
+		{
+			return LiveBar.OfAxis(value, 0.0);
+		}
+
+		// A device reports its travel, but a computed axis its own value, which can be from 0 to 1.
+		var isUncentered = axis is ComputedAxisSourceDto computed && ComputedInputs.IsUncentered(work.Document, work.Kinds, computed.Source);
+		return LiveBar.OfAxis(isUncentered ? value * 2.0 - 1.0 : value, DetailsInput.Rest(work.Document, axis, work.Kinds));
 	}
 }

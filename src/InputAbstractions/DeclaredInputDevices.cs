@@ -62,6 +62,24 @@ public static class DeclaredInputDevices
 		}
 	}
 
+	/// The lowest id that was declared for a device of this name.
+	internal static int? FindId(string productName)
+	{
+		lock (Gate)
+		{
+			int? found = null;
+			foreach (var (deviceId, device) in ByDeviceId)
+			{
+				if (device.Identity.ProductName == productName && !(found < deviceId))
+				{
+					found = deviceId;
+				}
+			}
+
+			return found;
+		}
+	}
+
 	/// "4 ('VPC Stick WarBRD')" for a declared id, the bare number otherwise.
 	public static string Describe(int deviceId) =>
 		TryGet(deviceId, out var device)

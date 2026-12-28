@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using SharpSticks.Profiles;
 
 namespace SharpSticks.ProfileEditor;
 
@@ -10,6 +11,41 @@ public static partial class ProblemText
 {
 	[GeneratedRegex("'([^']+)'")]
 	private static partial Regex Quoted();
+
+	/// <summary>
+	/// The inputs and outputs that a problem is about: of the routes and computed inputs that its message
+	/// names, or else of the route it is in. Null if there are none.
+	/// </summary>
+	public static Endpoint? Controls(Workspace work, ProfileProblem problem)
+	{
+		var document = work.Document;
+		var text = new RouteText(document);
+		var found = new List<Endpoint>();
+		foreach (Match match in Quoted().Matches(problem.Message))
+		{
+			var id = match.Groups[1].Value;
+			if (Route(id) is { } named)
+			{
+				found.AddRange(ControlsOf(named));
+			}
+			else if (ComputedInputs.Find(document, id) is not null)
+			{
+				found.Add(text.Source(new ComputedAxisSourceDto { Source = id }));
+			}
+		}
+
+		if (found.Count == 0 && !problem.Ids.IsDefaultOrEmpty && Route(problem.Ids[0]) is { } route)
+		{
+			found.AddRange(problem.Path.Contains("].source", StringComparison.Ordinal) ? text.Line(route).Input.Links : ControlsOf(route));
+		}
+
+		return found.Count == 0 ? null : Endpoint.Join(found.SelectMany(static end => end.Links).DistinctBy(static end => (end.Control is AxisSourceDto or ButtonSourceDto, end.Origin)), ", ");
+
+		RouteDto? Route(string id) => document.Routes.OrEmpty().FirstOrDefault(route => ProfileIds.Comparer.Equals(route.Id, id));
+
+		// The same ones that the name of the route is made of.
+		IEnumerable<Endpoint> ControlsOf(RouteDto route) => text.Outputs(route) is { IsEmpty: false } outputs ? outputs : text.Line(route).Input.Links;
+	}
 
 	public static string Message(Workspace work, ProfileProblem problem)
 	{
@@ -25,7 +61,7 @@ public static partial class ProblemText
 			var id = match.Groups[1].Value;
 			if ((document.Routes ?? []).FirstOrDefault(route => ProfileIds.Comparer.Equals(route.Id, id)) is { } route)
 			{
-				return $"“{PlaceText.Route(text ??= new(document), route)}”";
+				return $"“{(text ??= new(document)).Name(route)}”";
 			}
 
 			if (ModeTree.Find(work.Layers, id) is { } mode)
@@ -36,6 +72,11 @@ public static partial class ProblemText
 			if (document.Curves?.GetValueOrDefault(id) is { Name: { Length: > 0 } curve })
 			{
 				return $"“{curve}”";
+			}
+
+			if (ComputedInputs.Find(document, id) is { } computed)
+			{
+				return $"“{ComputedInputs.Name(computed)}”";
 			}
 
 			if (document.Devices?.GetValueOrDefault(id) is { Name: { Length: > 0 } device })

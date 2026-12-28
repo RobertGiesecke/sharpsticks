@@ -66,6 +66,68 @@ public static class ModeDom
 		}
 	}
 
+	/// <summary>Scrolls the element into view, if it isn't.</summary>
+	public static void Reveal(IJSRuntime js, string elementId)
+	{
+		using var element = Find(js, elementId);
+		element?.InvokeVoid("scrollIntoView", new Dictionary<string, string> { ["block"] = "nearest" });
+	}
+
+	/// <param name="value">Null takes the attribute away.</param>
+	public static void SetAttribute(IJSRuntime js, string elementId, string name, string? value)
+	{
+		using var element = Find(js, elementId);
+		if (value is null)
+		{
+			element?.InvokeVoid("removeAttribute", name);
+		}
+		else
+		{
+			element?.InvokeVoid("setAttribute", name, value);
+		}
+	}
+
+	public static string? GetAttribute(IJSRuntime js, string elementId, string name)
+	{
+		using var element = Find(js, elementId);
+		return element?.Invoke<string?>("getAttribute", name);
+	}
+
+	/// <summary>Whether a CSS selector fits the element.</summary>
+	public static bool Matches(IJSRuntime js, string elementId, string selector)
+	{
+		using var element = Find(js, elementId);
+		return element?.Invoke<bool>("matches", selector) == true;
+	}
+
+	/// <summary>Whether a popup is open that the element isn't in.</summary>
+	public static bool IsBehindDialog(IJSRuntime js, string elementId)
+	{
+		const string dialogs = ".pick-back, .search-back, .dv-back, .pp-back, .history-back";
+		if (js is not IJSInProcessRuntime browser)
+		{
+			return false;
+		}
+
+		using var open = browser.Invoke<IJSInProcessObjectReference?>("document.querySelector", dialogs);
+		if (open is null)
+		{
+			return false;
+		}
+
+		using var element = Find(js, elementId);
+		using var own = element?.Invoke<IJSInProcessObjectReference?>("closest", dialogs);
+		return own is null;
+	}
+
+	/// <summary>The id of the element that fits the selector and is at a point of the window.</summary>
+	public static string? IdAt(IJSRuntime js, double x, double y, string selector)
+	{
+		using var top = (js as IJSInProcessRuntime)?.Invoke<IJSInProcessObjectReference?>("document.elementFromPoint", x, y);
+		using var found = top?.Invoke<IJSInProcessObjectReference?>("closest", selector);
+		return found?.GetValue<string?>("id");
+	}
+
 	private static IJSInProcessObjectReference? Find(IJSRuntime js, string elementId) =>
 		(js as IJSInProcessRuntime)?.Invoke<IJSInProcessObjectReference?>("document.getElementById", elementId);
 }

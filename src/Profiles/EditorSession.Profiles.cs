@@ -46,7 +46,8 @@ public sealed partial class EditorSession
 	/// <summary>In <see cref="ProfileDocument.Ui"/>: the user has read the summary of the import.</summary>
 	public const string ImportDoneKey = "importDone";
 
-	private const int MaxNameLength = 200;
+	/// <summary>Of a profile or a branch.</summary>
+	public const int MaxNameLength = 200;
 
 	private readonly Lock _ScriptGate = new();
 	private CancellationTokenSource? _Script;
@@ -207,7 +208,12 @@ public sealed partial class EditorSession
 
 		// It may have errors: it can be opened and repaired, but neither applied nor started before that.
 		document = document with { Id = profileId, Name = name };
-		store.Create(name, ProfileJson.Write(document) + "\n");
+		lock (Sessions.Gate)
+		{
+			store.Create(name, ProfileJson.Write(document) + "\n");
+			TellList(Sessions, store, this, []);
+		}
+
 		return Reply(id, json =>
 		{
 			json.WriteString("profile", profileId);

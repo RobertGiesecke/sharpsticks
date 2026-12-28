@@ -25,6 +25,12 @@ public sealed record PickerItem
 	/// <summary>Creates something. Stands at the end and is never filtered out.</summary>
 	public bool IsNew { get; init; }
 
+	/// <summary>What the line stands for, for its card. Null if that has none.</summary>
+	public CardSubject? Of { get; init; }
+
+	/// <summary>Where the live values have the control. Only in the lines that <see cref="PickerPage.Listen"/> gives.</summary>
+	public (string Group, ControlLine Line)? Live { get; init; }
+
 	/// <summary>Does what the line stands for. Returns the next question, or null if that was the last.</summary>
 	public required Func<PickerPage?> Choose { get; init; }
 }
@@ -42,6 +48,12 @@ public sealed record PickerPage
 	/// <summary>The lines that create something, from what the user typed.</summary>
 	public Func<string, ImmutableArray<PickerItem>>? Create { get; init; }
 
+	/// <summary>
+	/// The line for a control that the user presses or moves while the question is open. It gets everything that is
+	/// reported and the one that was used, and returns null if that is no answer. Not set: nothing is listened to.
+	/// </summary>
+	public Func<LiveControls, LiveControl, PickerItem?>? Listen { get; init; }
+
 	/// <summary>The answer is what the user types, not a line of a list.</summary>
 	public bool IsText { get; init; }
 
@@ -54,6 +66,22 @@ public sealed record PickerRow(PickerItem Item, int[] TextHits, int[] SubHits, s
 
 public static class PickerSearch
 {
+	/// <summary>The lines of the controls that were just used, as far as they fit what the user typed.</summary>
+	public static List<PickerRow> Used(IEnumerable<PickerItem> items, string typed)
+	{
+		var filter = typed.Trim();
+		var rows = new List<PickerRow>();
+		foreach (var item in items)
+		{
+			if (Match(item with { OnlyFiltered = false }, filter) is var (_, text, sub))
+			{
+				rows.Add(new(item, text, sub, rows.Count == 0 ? "Just used" : null));
+			}
+		}
+
+		return rows;
+	}
+
 	public static List<PickerRow> Rows(PickerPage page, string typed)
 	{
 		var filter = typed.Trim();

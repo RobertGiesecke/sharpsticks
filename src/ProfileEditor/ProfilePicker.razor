@@ -6,7 +6,7 @@
 @using Microsoft.JSInterop
 @inject IJSRuntime Js
 @implements IDisposable
-<button class="b pp-name" id="profile" data-profile="@Work?.ProfileId" aria-haspopup="dialog"
+<button class="b pp-name" id="profile" data-action="Switch, create, copy or import a profile…" data-profile="@Work?.ProfileId" aria-haspopup="dialog"
         title="Switch to another profile, create one or copy this one." @onclick="() => Show(Step.Profiles)">
 	<span class="nm">@(Work is null ? "Open a profile" : NameOf(Work))</span>
 	<svg width="10" height="10" viewBox="0 0 14 14" aria-hidden="true"><path d="M3 5L7 9L11 5" stroke="currentColor" stroke-width="1.6" fill="none"></path></svg>
@@ -227,7 +227,8 @@
 
 	private string ScriptName => _Script[(_Script.LastIndexOfAny(['/', '\\']) + 1)..];
 
-	private static string NameOf(Workspace work) => work.Document.Name is { Length: > 0 } name ? name : "Without a name";
+	/// <summary>The name of the open profile, also one that isn't applied yet.</summary>
+	public static string NameOf(Workspace work) => work.Document.Name is { Length: > 0 } name ? name : "Without a name";
 
 	private Task Show(Step step)
 	{
@@ -238,6 +239,13 @@
 		_Update = null;
 		_Focus = true;
 		return Task.CompletedTask;
+	}
+
+	/// <summary>Opens the popup at the list of profiles, for when the open one is gone.</summary>
+	public void ShowProfiles()
+	{
+		_ = Show(Step.Profiles);
+		StateHasChanged();
 	}
 
 	/// <summary>Opens the popup at the import, for other parts of the page.</summary>

@@ -1,0 +1,419 @@
+@* One value of a setting of a custom type, with the control that fits its kind. *@
+@using System.Text.Json
+@using System.Text.Json.Nodes
+@using SharpSticks.InputSynthesis.Keyboard
+@using SharpSticks.InputSynthesis.Mouse
+@{
+	var id = CustomText.FieldId(Path);
+	var isBad = Work.Problems.Any(problem => problem.Severity == ProblemSeverity.Error && CustomText.IsAbout(problem, Path));
+	var css = isBad ? "missing" : null;
+	var invalid = isBad ? "true" : null;
+	var tip = Setting.Description;
+	var name = CustomText.Label(Setting);
+	var document = Work.Document;
+	var text = new RouteText(document);
+	var choose = Empty == "Add" ? $"Add entry to {name}…" : $"Choose {name}…";
+}
+@switch (Setting.Value)
+{
+	case CustomValueKinds.Ratio or CustomValueKinds.AxisPosition or CustomValueKinds.Exponent or CustomValueKinds.Factor or CustomValueKinds.MouseCounts
+		or CustomValueKinds.PerSecond or CustomValueKinds.Duration or CustomValueKinds.Number or CustomValueKinds.Integer or CustomValueKinds.ButtonNumber:
+		@* The limits are only for the arrows: a value beyond them stays, with the message why it doesn't work. *@
+		<input id="@id" class="f m @css" type="number" step="@CustomText.Number(NumberStep)" min="@Limit(Setting.Min)" max="@Limit(Setting.Max)" aria-label="@name" title="@tip" aria-invalid="@invalid"
+		       placeholder="@Placeholder" disabled="@ReadOnly" @bind:get="Plain" @bind:set="SetNumber" @onblur="Work.EndStep"/>
+		break;
+	case CustomValueKinds.Boolean:
+		<input id="@id" type="checkbox" class="custom-check" aria-label="@name" title="@tip" disabled="@ReadOnly"
+		       @bind:get="Shown?.ValueKind == JsonValueKind.True" @bind:set="value => Set(JsonValue.Create(value))"/>
+		break;
+	case CustomValueKinds.Enum or CustomValueKinds.MouseButton or CustomValueKinds.InputDevice or CustomValueKinds.OutputDevice or CustomValueKinds.Layer:
+		var options = Options();
+		var plain = Plain;
+		<select id="@id" class="f @css" aria-label="@name" title="@tip" aria-invalid="@invalid" disabled="@ReadOnly"
+		        @attributes="@(Cards?.On(id, plain is null ? null : Setting.Value switch
+		        {
+			        CustomValueKinds.InputDevice => new CardSubject.Device(PlaceText.DeviceKey(plain)),
+			        CustomValueKinds.OutputDevice => new CardSubject.Device(PlaceText.OutputKey(plain)),
+			        CustomValueKinds.Layer => new CardSubject.Mode(plain),
+			        _ => null,
+		        }, CardOn.Field))"
+		        @bind:get="@(Value is null ? Unset : IsNull ? None : plain)" @bind:set="SetOption">
+			@if (!IsEntry || Value is null)
+			{
+				<option value="@Unset">@(Setting.Required ? "Choose…" : UsualText)</option>
+			}
+			@if (Setting.Nullable && !IsEntry && (IsNull || Setting.DefaultJson != "null"))
+			{
+				<option value="@None">None</option>
+			}
+			@if (Value is not null && !IsNull && options.All(option => option.Id != plain))
+			{
+				@* Not one of the choices, which the problem below says. It stays until another one is chosen. *@
+				<option value="@plain">@plain</option>
+			}
+			@foreach (var (value, label) in options)
+			{
+				<option value="@value">@label</option>
+			}
+		</select>
+		break;
+	case CustomValueKinds.Key:
+		<div class="custom-pick">
+			<PickerButton Id="@id" Class="@($"b pick-what {css}")" Action="@choose" Title="@tip" Disabled="ReadOnly" Page="AskKey">@(Value is null || IsNull ? EmptyText : Plain)</PickerButton>
+			@ClearButton
+		</div>
+		break;
+	case CustomValueKinds.AxisSource:
+		var axis = CustomText.Read(Value, ProfileJsonContext.Default.AxisSourceDto);
+		<div class="custom-pick">
+			<PickerButton Id="@id" Class="@($"b pick-what {css}")" Title="@(axis is null ? tip : $"{text.Source(axis).Origin}. {tip}")" Action="@choose" Of="@(axis is null ? null : text.Source(axis))" Disabled="ReadOnly" Page="AskAxis">@(axis is null ? EmptyText : text.Source(axis).Name)</PickerButton>
+			<ControlLink End="@(axis is null ? null : text.Source(axis))" IsIcon="true"/>
+			@ClearButton
+		</div>
+		@if (axis is MouseAxisSourceDto mouse)
+		{
+			<div class="custom-more">
+				<label title="How far the mouse moves for a full deflection. Empty is the usual distance."><span class="d small">Counts for full</span>
+					<input id="@(id + "-counts")" class="f m" type="number" min="1" step="100" placeholder="usual" disabled="@ReadOnly" @onblur="Work.EndStep"
+					       @bind:get="Limit(mouse.CountsPerUnit)" @bind:set="value => SetCounts(mouse, value)"/></label>
+				<label class="check"><input id="@(id + "-invert")" type="checkbox" data-action="@(mouse.Invert == true ? $"Stop inverting {name}" : $"Invert {name}")" disabled="@ReadOnly" @bind:get="mouse.Invert ?? false" @bind:set="value => SetAxis(mouse with { Invert = value ? true : null })"/>Invert</label>
+			</div>
+		}
+		else if (axis is DeviceAxisSourceDto device)
+		{
+			var use = RouteReading.InnerUse(Work.Document, device, Path);
+			<div class="custom-more">
+				@if (use.HasChoice)
+				{
+					<RouteReads Work="Work" RouteId="" Use="use" ReadOnly="ReadOnly" OnChoose="choice => SetAxis(RouteReading.Chosen(device, choice))"/>
+				}
+				<label class="check"><input id="@(id + "-invert")" type="checkbox" data-action="@(device.Invert == true ? $"Stop inverting {name}" : $"Invert {name}")" disabled="@ReadOnly" @bind:get="device.Invert ?? false" @bind:set="value => SetAxis(RouteReading.WithChoice(Work.Document, device, device with { Invert = value ? true : null }))"/>Invert</label>
+			</div>
+		}
+		else if (axis is ComputedAxisSourceDto computed)
+		{
+			<div class="custom-more">
+				<label class="check"><input id="@(id + "-invert")" type="checkbox" data-action="@(computed.Invert == true ? $"Stop inverting {name}" : $"Invert {name}")" disabled="@ReadOnly" @bind:get="computed.Invert ?? false" @bind:set="value => SetAxis(computed with { Invert = value ? true : null })"/>Invert</label>
+			</div>
+		}
+		break;
+	case CustomValueKinds.ButtonSource:
+		var button = CustomText.Read(Value, ProfileJsonContext.Default.ButtonSourceDto);
+		<div class="custom-pick">
+			<PickerButton Id="@id" Class="@($"b pick-what {css}")" Title="@(button is null ? tip : $"{text.Source(button).Origin}. {tip}")" Action="@choose" Of="@(button is null ? null : text.Source(button))" Disabled="ReadOnly" Page="AskButton">@(button is null ? EmptyText : text.Source(button).Name)</PickerButton>
+			<ControlLink End="@(button is null ? null : text.Source(button))" IsIcon="true"/>
+			@ClearButton
+		</div>
+		break;
+	case CustomValueKinds.ButtonTarget:
+		var target = CustomText.Read(Value, ProfileJsonContext.Default.ButtonTargetDto);
+		<div class="custom-pick">
+			<PickerButton Id="@id" Class="@($"b pick-what {css}")" Title="@(target is null ? tip : $"{text.Target(target).Origin}. {tip}")" Action="@choose" Of="@(target is null ? null : text.Target(target))" Disabled="ReadOnly" Page="AskTarget">@(target is null ? EmptyText : text.Target(target).Name)</PickerButton>
+			<ControlLink End="@(target is null ? null : text.Target(target))" IsIcon="true"/>
+			@ClearButton
+		</div>
+		break;
+	case CustomValueKinds.Modifier:
+		var modifier = CustomText.Read(Value, ProfileJsonContext.Default.ModifierDto);
+		<div class="custom-pick">
+			<PickerButton Id="@id" Class="@($"b pick-what {css}")" Action="@choose" Title="@tip" Disabled="ReadOnly" Page="AskModifier" Of="@(modifier switch
+			{
+				CurveReferenceDto shared => new CardSubject.Modifier(shared.Curve),
+				CustomModifierDto own => new CardSubject.Custom(own.Type, own.Package),
+				_ => null,
+			})">@(modifier switch
+			{
+				null => EmptyText,
+				CustomModifierDto { Name: null } custom => CustomText.Name(Work, custom.Type, custom.Package),
+				CurveDto { Name: null } => "Own curve",
+				_ => RouteModifier.Shape(document, modifier),
+			})</PickerButton>
+			@ClearButton
+		</div>
+		@if (modifier is CurveDto curve)
+		{
+			var values = Curves.ToCurve(curve);
+			<div class="custom-curve">
+				<DetailsNumber Id="@(id + "-max")" Label="Max" Value="values.Max" Step="0.05" Min="-1" Max="1" ReadOnly="ReadOnly" OnDone="Work.EndStep" OnChange="value => SetCurve(curve, values with { Max = value!.Value })"/>
+				<DetailsNumber Id="@(id + "-exponent")" Label="Exponent" Value="values.Exponent" Step="0.1" Min="0.2" Max="6" ReadOnly="ReadOnly" OnDone="Work.EndStep" OnChange="value => SetCurve(curve, values with { Exponent = value!.Value })"/>
+				<DetailsNumber Id="@(id + "-linear")" Label="Linear share" Value="values.LinearShare" Step="0.05" Min="0" Max="1" ReadOnly="ReadOnly" OnDone="Work.EndStep" OnChange="value => SetCurve(curve, values with { LinearShare = value!.Value })"/>
+				<DetailsNumber Id="@(id + "-saturation")" Label="Saturation" Value="values.Saturation" Step="0.05" Min="0.1" Max="1" ReadOnly="ReadOnly" OnDone="Work.EndStep" OnChange="value => SetCurve(curve, values with { Saturation = value!.Value })"/>
+			</div>
+		}
+		else if (modifier is CustomModifierDto custom)
+		{
+			<div class="custom-inner">
+				<CustomForm Work="Work" Type="@custom.Type" Package="@custom.Package" Category="@CustomCategories.Modifier" Values="custom.Values" Path="@Path" IsInner="true" ReadOnly="ReadOnly"
+				            OnChange="(changed, edit) => Send(Node(custom with { Values = changed }), edit)"/>
+			</div>
+		}
+		break;
+	case CustomValueKinds.MacroAction:
+		var action = CustomText.Read(Value, ProfileJsonContext.Default.MacroActionDto);
+		var (word, what) = action is null ? (string.Empty, EmptyText) : text.Step(action);
+		var kind = action is null ? ModeStepKind.Press : ModeSteps.Read(document, [action])[0].Kind;
+		<div class="custom-pick">
+			@if (action is not null && kind is ModeStepKind.Press or ModeStepKind.Release)
+			{
+				<select class="f custom-word" aria-label="Action" data-action="what @name does" disabled="@ReadOnly" value="@kind.ToString()"
+				        @onchange="args => Set(Node(ModeSteps.WithKind(StepOf(action, kind), Enum.Parse<ModeStepKind>((string)args.Value!)).Actions[0]))">
+					<option value="Press">Press</option>
+					<option value="Release">Release</option>
+				</select>
+			}
+			<PickerButton Id="@id" Class="@($"b pick-what {css}")" Action="@choose" Of="@(action is null ? null : CardSubject.OfStep(text, action))" Title="@tip" Disabled="ReadOnly" Page="() => AskAction(action, kind)">@(action is CustomActionDto inner ? CustomText.Name(Work, inner.Type, inner.Package) : kind == ModeStepKind.Other ? $"{word} {what}" : what)</PickerButton>
+			<ControlLink End="@(action is null ? null : text.Target(action))" IsIcon="true"/>
+			@ClearButton
+		</div>
+		@if (action is CustomActionDto step)
+		{
+			<div class="custom-inner">
+				<CustomForm Work="Work" Type="@step.Type" Package="@step.Package" Category="@CustomCategories.MacroAction" Values="step.Values" Path="@Path" IsInner="true" ReadOnly="ReadOnly"
+				            OnChange="(changed, edit) => Send(Node(step with { Values = changed }), edit)"/>
+			</div>
+		}
+		break;
+	default:
+		@* Text, the name of a program, and kinds that a newer library has. *@
+		<input id="@id" class="f @css" aria-label="@name" title="@tip" aria-invalid="@invalid" autocomplete="off" spellcheck="false" disabled="@ReadOnly"
+		       placeholder="@(Placeholder ?? (Setting.Value == CustomValueKinds.Process ? "game.exe" : null))" @bind:get="Plain" @bind:set="SetText" @onblur="Work.EndStep"/>
+		break;
+}
+
+@code {
+	// Not values that a setting could have: a name of an option can't have a space in front.
+	private const string Unset = " unset";
+	private const string None = " none";
+
+	[CascadingParameter] public ControlCards? Cards { get; set; }
+
+	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+	[Parameter, EditorRequired] public CustomSettingSchema Setting { get; set; } = null!;
+
+	/// <summary>Null if nothing is stored.</summary>
+	[Parameter] public JsonElement? Value { get; set; }
+
+	/// <summary>Where the problems of this value are.</summary>
+	[Parameter, EditorRequired] public string Path { get; set; } = null!;
+
+	/// <summary>It is an entry of a list, which always has a value.</summary>
+	[Parameter] public bool IsEntry { get; set; }
+
+	/// <summary>What the button says while nothing is chosen.</summary>
+	[Parameter] public string? Empty { get; set; }
+
+	[Parameter] public bool ReadOnly { get; set; }
+
+	/// <summary>Gets the new value. A removed one is not stored anymore, so that the type's own default counts.</summary>
+	[Parameter, EditorRequired] public Action<CustomEdit> OnChange { get; set; } = null!;
+
+	/// <summary>A computed input reads only real ones, also in a curve that is one of its settings.</summary>
+	private bool IsInComputed => Path.StartsWith(ComputedInputs.Path(string.Empty), StringComparison.Ordinal);
+
+	private bool IsNull => Value is { ValueKind: JsonValueKind.Null };
+
+	private JsonElement? Usual => Setting.DefaultJson is { } json && !Setting.List ? CustomValueJson.ToElement(JsonNode.Parse(json) ?? JsonValue.Create("")!) : null;
+
+	/// <summary>The stored value or the default.</summary>
+	private JsonElement? Shown => Value ?? Usual;
+
+	/// <summary>As a field shows it. Null if nothing is stored.</summary>
+	private string? Plain => Value switch
+	{
+		null or { ValueKind: JsonValueKind.Null } => null,
+		{ ValueKind: JsonValueKind.String } value => value.GetString(),
+		{ } value => value.GetRawText(),
+	};
+
+	private string? Placeholder => IsEntry ? null
+		: IsNull || Setting.DefaultJson == "null" ? "none"
+		: Setting.DefaultJson is not null && Usual is { } usual ? CustomText.One(Work, Setting with { Value = CustomValueKinds.Text }, usual)
+		: Setting.Required ? "needed"
+		: "usual";
+
+	private string UsualText => Setting.DefaultJson switch
+	{
+		null => "Usual",
+		"null" => "None",
+		_ => $"{CustomText.One(Work, Setting, Usual!.Value)} (usual)",
+	};
+
+	private string EmptyText => Empty ?? (Setting.Required ? "Choose…" : IsNull || Setting.DefaultJson == "null" ? "None" : "Usual");
+
+	private RenderFragment ClearButton => @<text>
+		@if (!ReadOnly && !IsEntry && !Setting.Required && Value is not null)
+		{
+			<button class="q" type="button" title="Go back to the usual value." aria-label="@($"Clear {CustomText.Label(Setting)}")" @onclick="Remove">×</button>
+		}
+	</text>;
+
+	private double NumberStep => Setting.Step ?? Setting.Value switch
+	{
+		_ when Setting.Integer => 1.0,
+		CustomValueKinds.Ratio or CustomValueKinds.AxisPosition => 0.05,
+		CustomValueKinds.Exponent or CustomValueKinds.Factor or CustomValueKinds.Number => 0.1,
+		_ => 1.0,
+	};
+
+	private static string? Limit(double? value) => value is { } number ? CustomText.Number(number) : null;
+
+	private void SetNumber(string? typed)
+	{
+		if (string.IsNullOrWhiteSpace(typed))
+		{
+			if (!IsEntry)
+			{
+				OnChange(new(null) { IsRemoved = true, IsTyped = true });
+			}
+		}
+		else if (double.TryParse(typed, NumberStyles.Float, CultureInfo.InvariantCulture, out var number) && double.IsFinite(number))
+		{
+			// A whole number is stored without a decimal point, or the type couldn't read it as one.
+			JsonNode node = number == Math.Floor(number) && Math.Abs(number) < 1e15 ? JsonValue.Create((long)number) : JsonValue.Create(number);
+			Store(node, isTyped: true);
+		}
+	}
+
+	private void SetText(string? typed)
+	{
+		if (string.IsNullOrEmpty(typed) && !IsEntry && !Setting.Required)
+		{
+			OnChange(new(null) { IsRemoved = true, IsTyped = true });
+			return;
+		}
+
+		var isKnown = Setting.Value is CustomValueKinds.Text or CustomValueKinds.Process;
+		Store(isKnown ? JsonValue.Create(typed ?? string.Empty) : Parse(typed ?? string.Empty), isTyped: true);
+	}
+
+	/// <summary>A value of a kind this page doesn't know: JSON if it was typed as that, otherwise text.</summary>
+	private static JsonNode Parse(string typed)
+	{
+		try
+		{
+			return JsonNode.Parse(typed) ?? JsonValue.Create(typed);
+		}
+		catch (JsonException)
+		{
+			return JsonValue.Create(typed);
+		}
+	}
+
+	private void SetOption(string? option)
+	{
+		switch (option)
+		{
+			case null:
+				break;
+			case Unset:
+				Remove();
+				break;
+			case None:
+				Set(null);
+				break;
+			default:
+				Set(JsonValue.Create(option));
+				break;
+		}
+	}
+
+	private List<(string Id, string Name)> Options() => Setting.Value switch
+	{
+		CustomValueKinds.Enum => [..Setting.Options.OrEmpty().Select(static option => (option, CustomText.Words(option)))],
+		CustomValueKinds.MouseButton => [..Enum.GetValues<NamedMouseButton>().Select(static button => (Name(button), CustomText.Words(Name(button))))],
+		CustomValueKinds.InputDevice => [..(Work.Document.Devices ?? ImmutableSortedDictionary<string, DeviceDto>.Empty).Select(static device => (device.Key, device.Value.Name ?? device.Key))],
+		CustomValueKinds.OutputDevice => [..(Work.Document.Outputs ?? ImmutableSortedDictionary<string, OutputDto>.Empty).Select(static output => (output.Key, output.Value.Name ?? output.Key))],
+		_ => [..Work.Layers.Select(static layer => (layer.Id, ModeTree.Name(layer)))],
+	};
+
+	private static string Name(MouseButton button) => JsonSerializer.SerializeToElement(button, ProfileJsonContext.Default.MouseButton).GetString()!;
+
+	private PickerPage AskKey() => new()
+	{
+		Title = $"{CustomText.Label(Setting)}: which key?",
+		Items =
+		[
+			..Enum.GetValues<NamedKey>().Select(static key => (Key)key).Distinct().Select(static key => JsonSerializer.SerializeToNode(key, ProfileJsonContext.Default.Key)!).Select(node => new PickerItem
+			{
+				Text = node.GetValue<string>(), Category = "Key",
+				Choose = () =>
+				{
+					Set(node.DeepClone());
+					return null;
+				},
+			}),
+		],
+	};
+
+	private PickerPage AskAxis() => PickerControls.Input(Work, $"{CustomText.Label(Setting)}: which axis?",
+		control => control is AxisSourceDto source && (source is not ComputedAxisSourceDto || !IsInComputed) && CustomText.Accepts(Setting, source, ProfileJsonContext.Default.AxisSourceDto),
+		picked =>
+		{
+			var source = (AxisSourceDto)picked.Value;
+			if (source is MouseAxisSourceDto mouse && Setting.MouseMode is { } mode)
+			{
+				source = mouse with { Mode = mode };
+			}
+
+			Send(Node(source), new(null) { Prepare = picked.Prepare });
+			return null;
+		});
+
+	private PickerPage AskButton() => PickerControls.Input(Work, $"{CustomText.Label(Setting)}: which input?",
+		control => control is ButtonSourceDto source && (source is not ComputedButtonSourceDto || !IsInComputed) && CustomText.Accepts(Setting, source, ProfileJsonContext.Default.ButtonSourceDto),
+		picked =>
+		{
+			Send(Node((ButtonSourceDto)picked.Value), new(null) { Prepare = picked.Prepare });
+			return null;
+		});
+
+	private PickerPage AskTarget() => PickerControls.Output(Work, $"{CustomText.Label(Setting)}: which output?",
+		control => control is ButtonTargetDto target && CustomText.Accepts(Setting, target, ProfileJsonContext.Default.ButtonTargetDto),
+		picked =>
+		{
+			Send(JsonSerializer.SerializeToNode((ButtonTargetDto)picked.Value, ProfileJsonContext.Default.ButtonTargetDto), new(null) { Prepare = picked.Prepare });
+			return null;
+		});
+
+	private PickerPage AskModifier() => PickerCustom.Modifier(Work, $"{CustomText.Label(Setting)}: which curve?",
+		modifier => CustomText.Accepts(Setting, modifier, ProfileJsonContext.Default.ModifierDto), modifier => Set(Node(modifier)));
+
+	// A single action, so an output is pressed or released, but never tapped.
+	private PickerPage AskAction(MacroActionDto? action, ModeStepKind kind) => PickerSteps.Ask(Work, $"{CustomText.Label(Setting)}: which output?",
+		StepOf(action ?? new WaitDto { DurationMs = 0 }, kind == ModeStepKind.Release ? ModeStepKind.Release : ModeStepKind.Press),
+		picked => Send(Node(picked.Value.Actions[0]), new(null) { Prepare = picked.Prepare }));
+
+	private static ModeStep StepOf(MacroActionDto action, ModeStepKind kind) => ModeSteps.Of([action]) with { Kind = kind };
+
+	private static JsonNode? Node(AxisSourceDto source) => JsonSerializer.SerializeToNode(source, ProfileJsonContext.Default.AxisSourceDto);
+	private static JsonNode? Node(ButtonSourceDto source) => JsonSerializer.SerializeToNode(source, ProfileJsonContext.Default.ButtonSourceDto);
+	private static JsonNode? Node(ModifierDto modifier) => JsonSerializer.SerializeToNode(modifier, ProfileJsonContext.Default.ModifierDto);
+	private static JsonNode? Node(MacroActionDto action) => JsonSerializer.SerializeToNode(action, ProfileJsonContext.Default.MacroActionDto);
+
+	private void SetAxis(AxisSourceDto source) => Set(Node(source));
+
+	private void SetCounts(MouseAxisSourceDto mouse, string? typed)
+	{
+		if (string.IsNullOrWhiteSpace(typed))
+		{
+			Send(Node(mouse with { CountsPerUnit = null }), new(null) { IsTyped = true });
+		}
+		else if (double.TryParse(typed, NumberStyles.Float, CultureInfo.InvariantCulture, out var counts))
+		{
+			Send(Node(mouse with { CountsPerUnit = counts }), new(null) { IsTyped = true });
+		}
+	}
+
+	private void SetCurve(CurveDto before, AxisCurve values) => Send(Node((ModifierDto)CurveEditor.ToDto(before, values)), new(null) { IsTyped = true });
+
+	/// <summary>What is the default anyway stays out of the file.</summary>
+	private void Store(JsonNode? node, bool isTyped)
+	{
+		var isUsual = !IsEntry && !Setting.Required && Setting.DefaultJson is { } json && JsonNode.DeepEquals(node, JsonNode.Parse(json));
+		OnChange(new(isUsual ? null : node) { IsRemoved = isUsual, IsTyped = isTyped });
+	}
+
+	private void Set(JsonNode? node) => Store(node, isTyped: false);
+	private void Remove() => OnChange(new(null) { IsRemoved = true });
+	private void Send(JsonNode? node, CustomEdit edit) => OnChange(edit with { Value = node, IsRemoved = false });
+}

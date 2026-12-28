@@ -15,7 +15,7 @@ public delegate void TelemetrySink(ReadOnlySpan<byte> line);
 public sealed class TelemetryReporter : IDisposable
 {
 	/// <summary>About the finest step of a 16-bit axis. More digits only make the messages longer.</summary>
-	private const int Decimals = 5;
+	internal const int Decimals = 5;
 
 	private sealed class WatchedRoute
 	{
@@ -39,6 +39,7 @@ public sealed class TelemetryReporter : IDisposable
 	private readonly ITimeSource _Time;
 	private readonly TelemetrySink _Sink;
 	private readonly ImmutableArray<RuntimeControl> _RuntimeControls;
+	private readonly ImmutableArray<object?> _RuntimeComputed;
 	private readonly Dictionary<string, TelemetryRoute> _Routes;
 	private readonly ImmutableArray<JsonEncodedText> _LayerNames;
 	private readonly ArrayBufferWriter<byte> _Buffer = new(4096);
@@ -71,6 +72,7 @@ public sealed class TelemetryReporter : IDisposable
 	internal TelemetryReporter(ITraceableRuntime runtime, ImmutableArray<RouteOrigin> origins, TelemetrySink sink)
 	{
 		_RuntimeControls = runtime.Controls;
+		_RuntimeComputed = runtime.ComputedSources;
 		_Trace = runtime.EnableTrace();
 		_Frame = _Trace.CreateFrame();
 		_Time = runtime.TimeSource;
@@ -91,6 +93,9 @@ public sealed class TelemetryReporter : IDisposable
 	/// thread and only while controls are watched, and closes them at the end.
 	/// </summary>
 	internal ImmutableArray<JoystickDevice> UnusedDevices { get; init; } = [];
+
+	/// <summary>The profile's computed sources. Those that the runtime doesn't have are left out.</summary>
+	internal ImmutableArray<ComputedOrigin> ComputedSources { get; init; } = [];
 
 	/// <summary>
 	/// Replaces what is reported. The next message has all watched routes, later ones only those that
@@ -226,7 +231,7 @@ public sealed class TelemetryReporter : IDisposable
 		_HasTaps = false;
 		if (watch.Controls)
 		{
-			_Controls ??= new(_RuntimeControls, Aliases, UnusedDevices);
+			_Controls ??= new(_RuntimeControls, Aliases, UnusedDevices, ComputedControls());
 			_Controls.Restart();
 		}
 
@@ -236,6 +241,13 @@ public sealed class TelemetryReporter : IDisposable
 			.._Watched.SelectMany(static route => route.Numbers.Concat(route.Parts.Select(static part => part.Number))),
 		], _WatchesControls);
 	}
+
+	/// <summary>The ids of the computed sources with their numbers in the runtime. Equal ones have the same number.</summary>
+	private ImmutableArray<(string Id, int Number)> ComputedControls() =>
+	[
+		..ComputedSources.Select(source => (source.Id, Number: _RuntimeComputed.IndexOf(source.Source, EqualityComparer<object?>.Default)))
+			.Where(static source => source.Number >= 0),
+	];
 
 	private void SendControls(long now)
 	{

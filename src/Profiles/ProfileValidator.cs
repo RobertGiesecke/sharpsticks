@@ -9,12 +9,11 @@ namespace SharpSticks.Profiles;
 public static partial class ProfileValidator
 {
 	/// <param name="profile">The profile and its devices.</param>
-	/// <param name="customTypes">The custom modifiers the calling program contains.</param>
-	public static ImmutableArray<ProfileProblem> Validate(LoadedProfile profile,
-		IReadOnlySet<string>? customTypes = null) =>
-		new Walker(profile, customTypes).Run();
+	/// <param name="customTypes">The custom types the calling program contains, or has the descriptions of.</param>
+	public static ImmutableArray<ProfileProblem> Validate(LoadedProfile profile, CustomKinds? customTypes = null) =>
+		new Walker(profile, customTypes ?? CustomKinds.Empty).Run();
 
-	private sealed partial class Walker(LoadedProfile profile, IReadOnlySet<string>? customTypes)
+	private sealed partial class Walker(LoadedProfile profile, CustomKinds customTypes)
 	{
 		private const int MaxIdLength = 64;
 
@@ -39,6 +38,7 @@ public static partial class ProfileValidator
 			CheckOutputs();
 			CheckLayers();
 			CheckCurves();
+			CheckComputedSources();
 			CheckLayerControls();
 			for (var index = 0; index < _Routes.Length; index++)
 			{
@@ -47,6 +47,7 @@ public static partial class ProfileValidator
 
 			CheckReplaces();
 			CheckAxisTargets();
+			CheckCustomCode();
 			return _Problems.ToImmutable();
 		}
 
@@ -71,7 +72,7 @@ public static partial class ProfileValidator
 				// Ids contain neither dots nor brackets, so the key ends at the next one.
 				var keyEnd = rest.IndexOfAny('.', '[');
 				var key = (keyEnd < 0 ? rest : rest[..keyEnd]).ToString();
-				return path.AsSpan(0, end) is "curves" or "devices" or "outputs" && key.Length > 0 ? [key] : [];
+				return path.AsSpan(0, end) is "curves" or "computed" or "devices" or "outputs" && key.Length > 0 ? [key] : [];
 			}
 
 			var close = rest.IndexOf(']');
@@ -114,6 +115,11 @@ public static partial class ProfileValidator
 			foreach (var id in _Curves.Keys)
 			{
 				CheckId(id, $"curves.{id}");
+			}
+
+			foreach (var id in _Computed.Keys)
+			{
+				CheckId(id, $"computed.{id}");
 			}
 
 			var controls = _Document.LayerControls.OrEmpty();
@@ -242,11 +248,6 @@ public static partial class ProfileValidator
 				{
 					Error("package.version", $"{path}.version", "A package needs one exact version, such as 1.2.3.");
 				}
-			}
-
-			if (!packages.IsEmpty)
-			{
-				Warning("packages.unsupported", "packages", "Extension packages are stored, but not used yet.");
 			}
 
 			return;
@@ -435,6 +436,7 @@ public static partial class ProfileValidator
 			WhenPressedDto whenPressed => Refers(whenPressed.Pressed, id, visited)
 			                              || Refers(whenPressed.NotPressed, id, visited),
 			AxisValueDto axisValue => Refers(axisValue.Modifier, id, visited),
+			CustomModifierDto custom => ModifiersIn(custom).Any(inner => Refers(inner, id, visited)),
 			_ => false,
 		};
 
@@ -494,11 +496,40 @@ public static partial class ProfileValidator
 		{
 			foreach (var input in AxisReading.SourcesOf(route))
 			{
-				if (AxisReading.Of(profile.Devices, input.Source, input.HasRouteSettings) is { IsChoiceMissing: true, RestsAt: { } end })
+				CheckReading(input.Source, input.HasRouteSettings, $"{path}.{input.Path}", "route");
+			}
+
+			if (route is FineAxisRouteDto fine)
+			{
+				foreach (var input in AxisReading.SwitchAxesOf(fine))
 				{
-					Error("source.base.missing", $"{path}.{input.Path}.base",
-						$"{InputName(input.Source)} rests at its {(end == AxisEnd.Low ? "low" : "high")} end, and this route has settings of its own. Choose how it reads the axis.");
+					// One with settings of its own is reported with the modifier.
+					if (!AxisReading.InModifier(profile.Devices, input.Source).IsChoiceMissing)
+					{
+						CheckReading(input.Source, input.HasRouteSettings, $"{path}.{input.Path}", "switch");
+					}
 				}
+			}
+		}
+
+		private void CheckReading(AxisSourceDto source, bool hasSettings, string path, string user)
+		{
+			if (source is DeviceAxisSourceDto axis
+			    && AxisReading.Of(profile.Devices, axis, hasSettings) is { IsChoiceMissing: true, RestsAt: { } end })
+			{
+				Error("source.base.missing", $"{path}.base",
+					$"{InputName(axis)} rests at its {(end == AxisEnd.Low ? "low" : "high")} end, and this {user} has settings of its own. Choose how it reads the axis.");
+			}
+		}
+
+		/// <summary>A blend whose lever moves nothing in half of its travel. That can be meant, so it is no error.</summary>
+		private void CheckLever(ModifierDto factor, string path)
+		{
+			if (factor is AxisValueDto { Modifier: null, Source: DeviceAxisSourceDto source }
+			    && AxisReading.InModifier(profile.Devices, source).DeadPartOfLever is var (from, _))
+			{
+				Warning("lever.half-dead", $"{path}.source",
+					$"{InputName(source)} is read from -1 to 1 as a lever, so the {(from == 0.0 ? "first" : "second")} half of its pull does nothing.");
 			}
 		}
 
@@ -626,8 +657,16 @@ public static partial class ProfileValidator
 					if (mouse.Recenter is { } recenter)
 					{
 						CheckSource(recenter, $"{path}.recenter");
+						if (recenter is ComputedButtonSourceDto && !_IsInComputed)
+						{
+							Error("computed.recenter", $"{path}.recenter", "A computed button can't recenter the mouse. Use the button itself.");
+						}
 					}
 
+					break;
+				case ComputedAxisSourceDto computed:
+					CheckComputed(computed.Source, CustomOutputs.Axis, path);
+					CheckRange(computed.Deadzone, 0, 1, $"{path}.deadzone", includeMax: false);
 					break;
 			}
 		}
@@ -657,6 +696,9 @@ public static partial class ProfileValidator
 					break;
 				case ProcessSourceDto process:
 					CheckProgram(process.Program, $"{path}.program");
+					break;
+				case ComputedButtonSourceDto computed:
+					CheckComputed(computed.Source, CustomOutputs.Button, path);
 					break;
 			}
 		}
@@ -743,6 +785,10 @@ public static partial class ProfileValidator
 					{
 						Error("curve.unknown", $"{path}.curve", $"There is no curve '{reference.Curve}'.");
 					}
+					else if (_IsInComputed && LeadsToComputed(reference.Curve, []))
+					{
+						Error("computed.nested", $"{path}.curve", "This curve uses a computed source, and a computed source can't read another one yet.");
+					}
 
 					break;
 				case CurveDto curve:
@@ -761,6 +807,11 @@ public static partial class ProfileValidator
 					}
 
 					CheckModifiers(blended.Factors.OrEmpty(), $"{path}.factors");
+					for (var index = 0; index < blended.Factors.OrEmpty().Length; index++)
+					{
+						CheckLever(blended.Factors[index], $"{path}.factors[{index}]");
+					}
+
 					CheckFinite(blended.FactorLow, $"{path}.factorLow");
 					CheckFinite(blended.FactorHigh, $"{path}.factorHigh");
 					CheckFinite(blended.RestThreshold, $"{path}.restThreshold");
@@ -785,22 +836,11 @@ public static partial class ProfileValidator
 					break;
 				case AxisValueDto axisValue:
 					CheckDeviceAxisOnly(axisValue.Source, $"{path}.source");
+					CheckReading(axisValue.Source, false, $"{path}.source", "lever");
 					CheckModifier(axisValue.Modifier, $"{path}.modifier");
 					break;
 				case CustomModifierDto custom:
-					if (customTypes?.Contains(custom.Type) != true)
-					{
-						Error("modifier.custom.unknown", path, custom.Package is null
-							? $"This needs the custom modifier '{custom.Type}'."
-							: $"This needs the custom modifier '{custom.Type}' from the package '{custom.Package}'.");
-					}
-
-					if (custom.Package is { } id
-					    && !_Document.Packages.OrEmpty().Any(package => ProfileIds.Comparer.Equals(package.Id, id)))
-					{
-						Error("package.unknown", $"{path}.package", $"The package '{id}' is not in the profile's list.");
-					}
-
+					CheckCustom(custom, CustomCategories.Modifier, path);
 					break;
 			}
 		}
@@ -809,36 +849,43 @@ public static partial class ProfileValidator
 		{
 			for (var index = 0; index < actions.OrEmpty().Length; index++)
 			{
-				var actionPath = $"{path}[{index}]";
-				CheckSupported(actions.OrEmpty()[index], actionPath);
-				switch (actions.OrEmpty()[index])
-				{
-					case PressDto press:
-						CheckOutputButton(press.Output, press.Button, actionPath);
-						break;
-					case ReleaseDto release:
-						CheckOutputButton(release.Output, release.Button, actionPath);
-						break;
-					case WaitDto wait:
-						CheckDuration(wait.DurationMs, $"{actionPath}.durationMs");
-						break;
-					case MoveMouseToDto move:
-						CheckRange(move.X, 0, 1, $"{actionPath}.x");
-						CheckRange(move.Y, 0, 1, $"{actionPath}.y");
-						break;
-					case ScrollDto { Amount: < 1 }:
-						Error("value.range", $"{actionPath}.amount", "Scrolling needs an amount of at least 1.");
-						break;
-					case ActivateLayerDto activate:
-						CheckLayer(activate.Layer, $"{actionPath}.layer");
-						break;
-					case DeactivateLayerDto deactivate:
-						CheckLayer(deactivate.Layer, $"{actionPath}.layer");
-						break;
-					case CycleLayersActionDto cycle:
-						CheckLayerList(cycle.Layers, $"{actionPath}.layers");
-						break;
-				}
+				CheckAction(actions.OrEmpty()[index], $"{path}[{index}]");
+			}
+		}
+
+		private void CheckAction(MacroActionDto action, string path)
+		{
+			CheckSupported(action, path);
+			switch (action)
+			{
+				case PressDto press:
+					CheckOutputButton(press.Output, press.Button, path);
+					break;
+				case ReleaseDto release:
+					CheckOutputButton(release.Output, release.Button, path);
+					break;
+				case WaitDto wait:
+					CheckDuration(wait.DurationMs, $"{path}.durationMs");
+					break;
+				case MoveMouseToDto move:
+					CheckRange(move.X, 0, 1, $"{path}.x");
+					CheckRange(move.Y, 0, 1, $"{path}.y");
+					break;
+				case ScrollDto { Amount: < 1 }:
+					Error("value.range", $"{path}.amount", "Scrolling needs an amount of at least 1.");
+					break;
+				case ActivateLayerDto activate:
+					CheckLayer(activate.Layer, $"{path}.layer");
+					break;
+				case DeactivateLayerDto deactivate:
+					CheckLayer(deactivate.Layer, $"{path}.layer");
+					break;
+				case CycleLayersActionDto cycle:
+					CheckLayerList(cycle.Layers, $"{path}.layers");
+					break;
+				case CustomActionDto custom:
+					CheckCustom(custom, CustomCategories.MacroAction, path);
+					break;
 			}
 		}
 
@@ -870,7 +917,7 @@ public static partial class ProfileValidator
 						if (!ReferenceEquals(other, _Routes[index]))
 						{
 							Error("axis.claimed", $"routes[{index}].{name}",
-								$"The route '{other.Name ?? other.Id}' already drives this output axis in the same layer.");
+								$"The route '{other.Id}' already drives this output axis in the same layer.");
 						}
 					}
 					else
@@ -906,7 +953,7 @@ public static partial class ProfileValidator
 				foreach (var pair in halved[index].Except(inherited))
 				{
 					Error("axis.half-override", $"layers[{index}]",
-						$"The layer '{layer.Name ?? layer.Id}' replaces only one of the two output axes of '{pair.Name ?? pair.Id}'. Replace both or none.");
+						$"The layer '{layer.Name ?? layer.Id}' replaces only one of the two output axes of '{pair.Id}'. Replace both or none.");
 				}
 			}
 		}

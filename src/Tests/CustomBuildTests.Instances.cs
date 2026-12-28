@@ -1,0 +1,520 @@
+using System.Collections.Concurrent;
+using System.Runtime.CompilerServices;
+using SharpSticks.App;
+using SharpSticks.Profiles;
+using static SharpSticks.Tests.ProfileTestData;
+
+namespace SharpSticks.Tests;
+
+/// <summary>User code that misbehaves when a button is pressed.</summary>
+[DeriveConfig("test.moody")]
+public sealed record Moody : IAxisModifier
+{
+	public double Offset { get; init; }
+
+	/// <summary>Refused by the code, not by its description.</summary>
+	public bool Refuse { get; init; }
+
+	public IButtonSource? Throw { get; init; }
+	public IButtonSource? Hang { get; init; }
+	public IButtonSource? Talk { get; init; }
+
+	/// <summary>The real program redirects the console of its process.</summary>
+	public static TextWriter Console { get; set; } = TextWriter.Null;
+
+	public void FillDevices(ICollection<int> deviceIds)
+	{
+		Throw?.FillDevices(deviceIds);
+		Hang?.FillDevices(deviceIds);
+		Talk?.FillDevices(deviceIds);
+	}
+
+	public IRuntimeAxisModifier CreateModifierRuntimeContext<TInputDevice>(IRuntimeContext<TInputDevice> context)
+		where TInputDevice : JoystickDevice
+	{
+		if (Refuse)
+		{
+			throw new InvalidOperationException("Not like this");
+		}
+
+		return new Runtime(Offset, Get(Throw), Get(Hang), Get(Talk));
+
+		ButtonSourceSlot? Get(IButtonSource? source) => source is null ? null : context.RegisterButtonSource(source);
+	}
+
+	/// <summary>Adds a hundredth for each step it has done.</summary>
+	private sealed record Runtime(double Offset, ButtonSourceSlot? Fails, ButtonSourceSlot? Hangs, ButtonSourceSlot? Talks)
+		: StatefulRuntimeInputModifier<double, int>, IRuntimeAxisModifier
+	{
+		protected override double Apply(double input, InputFrame frame, ref int steps, ApplyMode applyMode)
+		{
+			if (Talks is { } talks && frame.IsButtonPressed(talks))
+			{
+				Console.WriteLine($"step {steps}");
+				Console.Write("no end");
+			}
+
+			if (Fails is { } fails && frame.IsButtonPressed(fails))
+			{
+				throw new InvalidOperationException("Too much");
+			}
+
+			if (Hangs is { } hangs && frame.IsButtonPressed(hangs))
+			{
+				Thread.Sleep(3000);
+			}
+
+			steps++;
+			return input + Offset + steps / 100.0;
+		}
+	}
+}
+
+// Modifiers that the editor keeps open.
+public sealed partial class CustomBuildTests
+{
+	private const string Buttons =
+		""" "throw": { "kind": "button", "device": "stick", "button": 1 }, "hang": { "kind": "button", "device": "stick", "button": 2 }, "talk": { "kind": "button", "device": "stick", "button": 3 } """;
+
+	private static string MoodyModifier(string values = Buttons) => $$"""{ "kind": "custom", "type": "test.moody", "values": { {{values}} } }""";
+
+	private static long Open(EditorSession session, string modifier)
+	{
+		var reply = Ask(session, $$"""{ "type": "modifier.open", "id": 20, "profile": "test", "modifier": {{modifier}} }""");
+		Assert.True(reply.GetProperty("type").GetString() == "reply", reply.GetRawText());
+		return reply.GetProperty("instance").GetInt64();
+	}
+
+	private static JsonElement Step(EditorSession session, long instance, string inputs = "") =>
+		Ask(session, $$"""{ "type": "modifier.step", "id": 21, "instance": {{instance}}, "elapsedMs": 4, "inputs": { {{inputs}} } }""");
+
+	private static double Output(JsonElement reply)
+	{
+		Assert.True(reply.GetProperty("type").GetString() == "reply", reply.GetRawText());
+		return Math.Round(reply.GetProperty("output").GetDouble(), 6);
+	}
+
+	private static double[] Sweep(EditorSession session, long instance) =>
+	[
+		..Ask(session, $$"""{ "type": "modifier.sweep", "id": 22, "instance": {{instance}}, "sweep": { "from": 0, "to": 1, "points": 2 } }""")
+			.GetProperty("outputs").EnumerateArray().Select(static value => Math.Round(value.GetDouble(), 6)),
+	];
+
+	private static JsonElement Next(BlockingCollection<string> events, string type)
+	{
+		while (events.TryTake(out var text, _Patience))
+		{
+			if (Parse(text) is var message && message.GetProperty("type").GetString() == type)
+			{
+				return message;
+			}
+		}
+
+		throw new TimeoutException($"There was no {type}.");
+	}
+
+	private static string? Code(JsonElement reply) => reply.TryGetProperty("code", out var code) ? code.GetString() : null;
+
+	[Fact]
+	public void AnOpenModifier_KeepsItsStateBetweenRequests()
+	{
+		CreateGlobal();
+		using var session = Session();
+		var instance = Open(session, MoodyModifier());
+
+		Assert.Equal(0.01, Output(Step(session, instance)));
+		Assert.Equal(0.52, Output(Step(session, instance, """ "value": 0.5 """)));
+		// What the next step would give, as often as it is asked.
+		Assert.Equal([0.03, 1.03], Sweep(session, instance));
+		Assert.Equal([0.03, 1.03], Sweep(session, instance));
+		Assert.Equal(0.53, Output(Step(session, instance)));
+
+		var set = Ask(session, $$"""{ "type": "modifier.set", "id": 23, "instance": {{instance}}, "profile": "test", "modifier": {{MoodyModifier(""" "offset": 0.1 """)}} }""");
+		Assert.Equal(("kept", false), (set.GetProperty("state").GetString(), set.GetProperty("failed").GetBoolean()));
+		Assert.Equal(0.64, Output(Step(session, instance)));
+
+		// Settings with errors change nothing.
+		var refused = Ask(session, $$"""{ "type": "modifier.set", "id": 23, "instance": {{instance}}, "profile": "test", "modifier": {{MoodyModifier(""" "offset": "x" """)}} }""");
+		Assert.Equal("value.type", Code(refused));
+		Assert.Equal(0.65, Output(Step(session, instance)));
+
+		// A built-in one takes its place, and then a custom one again.
+		set = Ask(session, $$"""{ "type": "modifier.set", "id": 23, "instance": {{instance}}, "profile": "test", "modifier": { "kind": "curve", "max": 0.5 } }""");
+		Assert.Equal("lost", set.GetProperty("state").GetString());
+		Assert.Equal(0.5, Output(Step(session, instance, """ "value": 1 """)));
+		set = Ask(session, $$"""{ "type": "modifier.set", "id": 23, "instance": {{instance}}, "profile": "test", "modifier": {{MoodyModifier()}} }""");
+		Assert.Equal("lost", set.GetProperty("state").GetString());
+		Assert.Equal(0.01, Output(Step(session, instance)));
+		Assert.Equal("input.unknown", Code(Step(session, instance, """ "settings": { "offset": 1 } """)));
+
+		// By its place in the profile.
+		var document = Json(AxisRoute(extra: $", \"modifier\": {MoodyModifier()}"));
+		var byPath = Ask(session, $$"""{ "type": "modifier.open", "id": 20, "profile": "test", "document": {{document}}, "modifier": "routes[0].modifier" }""");
+		Assert.NotEqual(instance, byPath.GetProperty("instance").GetInt64());
+	}
+
+	[Fact]
+	public void AnInstance_BelongsToItsPage()
+	{
+		CreateGlobal();
+		using var session = Session();
+		var other = Session();
+		var instance = Open(session, MoodyModifier());
+		Assert.Equal("modifier.unknown", Code(Step(other, instance)));
+
+		var others = Open(other, MoodyModifier());
+		Step(other, others);
+		Assert.Equal(0.01, Output(Step(session, instance)));
+
+		// It goes with its page.
+		other.Dispose();
+		Assert.Equal(0.02, Output(Step(session, instance)));
+		Ask(session, $$"""{ "type": "modifier.close", "id": 24, "instance": {{instance}} }""");
+		Assert.Equal("modifier.unknown", Code(Step(session, instance)));
+
+		for (var count = 0; count < 64; count++)
+		{
+			Open(session, """{ "kind": "curve" }""");
+		}
+
+		Assert.Equal("modifier.many", Code(Ask(session, """{ "type": "modifier.open", "id": 20, "profile": "test", "modifier": { "kind": "curve" } }""")));
+	}
+
+	[Fact]
+	public void AnException_StopsOnlyThatInstance()
+	{
+		CreateGlobal();
+		var events = new BlockingCollection<string>();
+		using var session = Session(events);
+		var bad = Open(session, MoodyModifier());
+		var good = Open(session, MoodyModifier());
+		Step(session, good);
+
+		Assert.Equal("modifier.failed", Code(Step(session, bad, """ "settings": { "throw": true } """)));
+		var failed = Next(events, "modifier.failed");
+		Assert.Equal((bad, "test.moody", "modifier.failed", "System.InvalidOperationException", "Too much"),
+			(failed.GetProperty("instance").GetInt64(), failed.GetProperty("modifier").GetString(), failed.GetProperty("code").GetString(),
+				failed.GetProperty("exception").GetString(), failed.GetProperty("message").GetString()));
+		// This class isn't in the folder of the user's code.
+		Assert.Equal(JsonValueKind.Null, failed.GetProperty("file").ValueKind);
+		Assert.Equal("modifier.failed", Code(Step(session, bad)));
+		Assert.Equal(0.02, Output(Step(session, good)));
+
+		// Other settings make it again, with every input at rest.
+		var set = Ask(session, $$"""{ "type": "modifier.set", "id": 23, "instance": {{bad}}, "profile": "test", "modifier": {{MoodyModifier()}} }""");
+		Assert.Equal(("lost", false), (set.GetProperty("state").GetString(), set.GetProperty("failed").GetBoolean()));
+		Assert.Equal(0.01, Output(Step(session, bad)));
+
+		// One that throws while it is made is there too, and can be repaired.
+		var opened = Ask(session, $$"""{ "type": "modifier.open", "id": 20, "profile": "test", "modifier": {{MoodyModifier(""" "refuse": true """)}} }""");
+		if (opened.GetProperty("type").GetString() == "reply")
+		{
+			Assert.True(opened.GetProperty("failed").GetBoolean());
+			Assert.Equal("Not like this", Next(events, "modifier.failed").GetProperty("message").GetString());
+		}
+		else
+		{
+			// The compiler has made a problem of it, which names the setting.
+			Assert.Contains("Not like this", opened.GetProperty("message").GetString());
+		}
+	}
+
+	[Fact]
+	public void TheFirstPlaceInTheUsersCode_IsNamed()
+	{
+		CreateGlobal();
+		var root = Path.GetFullPath(CustomRoot);
+		ImmutableArray<HostFrame> frames =
+		[
+			new() { File = Path.Combine(Path.GetTempPath(), "library", "RouteContext.cs"), Line = 5 },
+			new() { File = Path.Combine(root, "globals", "Extensions", "obj", "Generated.cs"), Line = 6 },
+			new() { File = Path.Combine(root, "globals", "Extensions", "MouseAssist.cs"), Line = 52 },
+			new() { File = Path.Combine(root, "globals", "Extensions", "Smooth.cs"), Line = 7 },
+		];
+		_StartProxy = () => new FakeProxy { Frames = frames };
+		var events = new BlockingCollection<string>();
+		using var session = Session(events);
+		var instance = Open(session, MoodyModifier());
+
+		Step(session, instance);
+
+		var failed = Next(events, "modifier.failed");
+		Assert.Equal(("globals/Extensions/MouseAssist.cs", 52), (failed.GetProperty("file").GetString(), failed.GetProperty("line").GetInt32()));
+	}
+
+	[Fact]
+	public async Task ACrash_StopsAllInstances()
+	{
+		CreateGlobal();
+		InProcessProxy? running = null;
+		_StartProxy = () => running = new(static () => CustomTypes.All);
+		var events = new BlockingCollection<string>();
+		using var session = Session(events);
+		var first = Open(session, MoodyModifier());
+		var second = Open(session, MoodyModifier());
+		var here = Open(session, """{ "kind": "curve" }""");
+		var proxies = _Proxies;
+
+		running!.Kill();
+
+		Assert.Equal(["custom.crashed", "custom.crashed"], new[] { Next(events, "modifier.failed"), Next(events, "modifier.failed") }.Select(Code));
+		Assert.Equal("custom.crashed", Code(Step(session, first)));
+		Assert.Equal("custom.crashed", Code(Step(session, second)));
+		Assert.Equal(0, Output(Step(session, here)));
+		// Nobody has started it again so far, but it can be used at once.
+		Assert.Equal(proxies, _Proxies);
+		Assert.Empty(await _Builds.ValidateAsync(_Profile, CancellationToken.None).WaitAsync(_Patience));
+		Assert.Equal(0.01, Output(Step(session, Open(session, MoodyModifier()))));
+	}
+
+	[Fact]
+	public async Task AReload_MakesTheInstancesAgain()
+	{
+		var file = Path.Combine(CreateGlobal(), "Extensions", "Chord.cs");
+		var events = new BlockingCollection<string>();
+		using var session = Session(events);
+		var otherEvents = new BlockingCollection<string>();
+		using var other = Session(otherEvents);
+		Ask(session, KindsGet);
+		Ask(other, KindsGet);
+		await _Builds.BuildAsync(_Profile, CancellationToken.None).WaitAsync(_Patience);
+		var instance = Open(session, MoodyModifier());
+		var others = Open(other, MoodyModifier());
+		var here = Open(session, """{ "kind": "curve" }""");
+		Step(session, instance);
+		Step(other, others);
+
+		// A saved file is built, and nothing else happens.
+		File.AppendAllText(file, "// changed");
+		JsonElement built;
+		do
+		{
+			built = NextBuild(events);
+		} while (!built.GetProperty("stale").GetBoolean());
+
+		Assert.Equal(("ok", "ready"), (built.GetProperty("state").GetString(), built.GetProperty("newer").GetString()));
+		Assert.NotEqual(built.GetProperty("loaded").GetProperty("id").GetString(), built.GetProperty("built").GetProperty("id").GetString());
+		Assert.Equal(0.02, Output(Step(session, instance)));
+
+		var reloaded = Ask(session, """{ "type": "custom.reload", "id": 30, "profile": "test" }""");
+		Assert.False(reloaded.GetProperty("stale").GetBoolean());
+		Assert.Equal(built.GetProperty("built").GetProperty("id").GetString(), reloaded.GetProperty("loaded").GetProperty("id").GetString());
+		var entry = Assert.Single(reloaded.GetProperty("instances").EnumerateArray());
+		Assert.Equal((instance, "lost", false), (entry.GetProperty("instance").GetInt64(), entry.GetProperty("state").GetString(), entry.GetProperty("failed").GetBoolean()));
+		Assert.Equal(0.01, Output(Step(session, instance)));
+		Assert.Equal(0.01, Output(Step(other, others)));
+		Assert.Equal(0, Output(Step(session, here)));
+		JsonElement heard;
+		do
+		{
+			heard = NextBuild(otherEvents);
+		} while (heard.GetProperty("loaded") is not { ValueKind: JsonValueKind.Object } version || version.GetProperty("id").GetString() != built.GetProperty("built").GetProperty("id").GetString());
+
+		// Code that doesn't build isn't loaded, and what was made stays as it is.
+		_Sdk.Error = $"{file}(3,4): error CS1002: ; expected [x.csproj]";
+		File.AppendAllText(file, "broken");
+		Assert.Equal(CustomBuildReport.FailedCode, Code(Ask(session, """{ "type": "custom.reload", "id": 30, "profile": "test" }""")));
+		Assert.Equal(0.02, Output(Step(session, instance)));
+	}
+
+	[Fact]
+	public async Task ANewProgramThatDoesNotStart_ChangesNothing()
+	{
+		CreateGlobal();
+		using var session = Session();
+		await _Builds.BuildAsync(_Profile, CancellationToken.None).WaitAsync(_Patience);
+		var instance = Open(session, MoodyModifier());
+		Step(session, instance);
+		_StartProxy = static () => throw new InvalidOperationException("No memory");
+
+		Assert.Equal("custom.crashed", Code(Ask(session, """{ "type": "custom.reload", "id": 30, "profile": "test" }""")));
+		Assert.Equal(0.02, Output(Step(session, instance)));
+	}
+
+	[Fact]
+	public void WhatTheCodeWrites_ReachesItsPage()
+	{
+		CreateGlobal();
+		var events = new BlockingCollection<string>();
+		using var session = Session(events);
+		var otherEvents = new BlockingCollection<string>();
+		using var other = Session(otherEvents);
+		var instance = Open(session, MoodyModifier());
+
+		Step(session, instance, """ "settings": { "talk": true } """);
+
+		var output = Next(events, "custom.output");
+		Assert.Equal(("test", 0), (output.GetProperty("profile").GetString(), output.GetProperty("dropped").GetInt32()));
+		var lines = output.GetProperty("lines").EnumerateArray().ToArray();
+		Assert.Equal(["step 0", "no end"], lines.Select(static line => line.GetProperty("text").GetString()));
+		Assert.Equal((instance, "test.moody"), (lines[0].GetProperty("instance").GetInt64(), lines[0].GetProperty("modifier").GetString()));
+		Thread.Sleep(400);
+		Assert.DoesNotContain(otherEvents, static text => text.Contains("custom.output"));
+	}
+
+	[Fact]
+	public async Task AProgram_StaysWhileSomethingIsOpenInIt()
+	{
+		var isNeeded = true;
+		var started = 0;
+		using var proxy = new HostProxy(() =>
+		{
+			started++;
+			return new InProcessProxy(static () => CustomTypes.All);
+		}) { IdleTimeout = FromMilliseconds(100), IsNeeded = () => isNeeded };
+		var question = new HostRequest { Type = HostRequest.Kinds };
+		await proxy.AskAsync(question, CancellationToken.None);
+		await Task.Delay(600);
+		await proxy.AskAsync(question, CancellationToken.None);
+		Assert.Equal(1, started);
+
+		isNeeded = false;
+		await Task.Delay(600);
+		await proxy.AskAsync(question, CancellationToken.None);
+		Assert.Equal(2, started);
+	}
+
+	[Fact]
+	public async Task CodeThatHangs_EndsTheProgram()
+	{
+		var crashes = new BlockingCollection<ProfileProblem>();
+		using var proxy = new HostProxy(static () => new InProcessProxy(static () => CustomTypes.All))
+		{
+			AnswerTimeout = FromMilliseconds(700), Crashed = crashes.Add,
+		};
+		var prepared = ModifierSimulator.Prepare(_Profile, JsonSerializer.Deserialize(MoodyModifier(), ProfileJsonContext.Default.ModifierDto)!);
+		await proxy.AskAsync(new() { Type = HostRequest.Open, Instance = 1, Document = HostRequest.ToElement(prepared) }, CancellationToken.None);
+
+		var hangs = new HostRequest
+		{
+			Type = HostRequest.Step, Instance = 1, ElapsedMs = 4,
+			Settings = ImmutableSortedDictionary<string, double>.Empty.Add("hang", 1),
+		};
+		var failure = await Assert.ThrowsAsync<ProfileException>(() => proxy.AskAsync(hangs, CancellationToken.None).WaitAsync(_Patience));
+
+		Assert.Equal("custom.timeout", failure.Problems[0].Code);
+		// Whoever has something open in it is told by this.
+		Assert.True(crashes.TryTake(out var crash));
+		Assert.Equal("custom.timeout", crash.Code);
+	}
+
+	[Fact]
+	public void APlaceInTheCode_IsOpened()
+	{
+		var started = new List<string>();
+		var custom = new CustomCode(CustomRoot, Version, static () => [new() { Id = "vscode", Name = "VS Code", Path = "code-path" }],
+			(_, folder) => started.Add(folder), (_, arguments) => started.AddRange(arguments));
+		var folder = custom.Create(GlobalId).Folder;
+		var file = Path.GetFullPath(Path.Combine(folder, "Extensions", "MouseAssist.cs"));
+
+		custom.Open(folder, "vscode", new() { File = "globals.extensions/Extensions/MouseAssist.cs", Line = 52 });
+		Assert.Equal([folder, "-g", $"{file}:52"], started);
+
+		// Only what is in this solution.
+		File.WriteAllText(Path.Combine(CustomRoot, "other.cs"), string.Empty);
+		foreach (var other in new[] { "globals.extensions/../other.cs", "globals.extensions/Extensions/Missing.cs", Path.GetFullPath(Path.Combine(CustomRoot, "other.cs")) })
+		{
+			Assert.Equal("custom.file", Assert.Throws<ProfileException>(() => custom.Open(folder, "vscode", new() { File = other })).Problems[0].Code);
+		}
+
+		Assert.Equal(3, started.Count);
+	}
+
+	[Fact]
+	public async Task ACancelledQuestion_DoesNotHoldUpTheNextOne()
+	{
+		using var proxy = new HostProxy(static () => new InProcessProxy(static () => CustomTypes.All));
+		var prepared = ModifierSimulator.Prepare(_Profile, JsonSerializer.Deserialize(MoodyModifier(), ProfileJsonContext.Default.ModifierDto)!);
+		await proxy.AskAsync(new() { Type = HostRequest.Open, Instance = 1, Document = HostRequest.ToElement(prepared) }, CancellationToken.None);
+		using var cancellation = new CancellationTokenSource();
+		var given = proxy.AskAsync(new() { Type = HostRequest.Step, Instance = 1, ElapsedMs = 4 }, cancellation.Token);
+		cancellation.Cancel();
+		try
+		{
+			await given;
+		}
+		catch (OperationCanceledException)
+		{
+			// Or it was quicker.
+		}
+
+		await Assert.ThrowsAnyAsync<OperationCanceledException>(() => proxy.AskAsync(new() { Type = HostRequest.Kinds }, cancellation.Token));
+		Assert.NotNull((await proxy.AskAsync(new() { Type = HostRequest.Kinds }, CancellationToken.None).WaitAsync(_Patience)).Kinds);
+	}
+
+	/// <summary>Has every modifier, and lets the first step fail at the given places.</summary>
+	private sealed class FakeProxy : IRunnerProcess
+	{
+		private readonly BlockingCollection<string> _Answers = [];
+
+		public ImmutableArray<HostFrame> Frames { get; init; } = [];
+
+		public FakeProxy()
+		{
+			Input = new Lines(this);
+			Output = new Reader(_Answers);
+		}
+
+		public TextWriter Input { get; }
+		public TextReader Output { get; }
+		public TextReader Errors { get; } = new StringReader(string.Empty);
+		public Task WaitForExitAsync() => Task.CompletedTask;
+
+		public void Kill()
+		{
+			if (!_Answers.IsAddingCompleted)
+			{
+				_Answers.CompleteAdding();
+			}
+		}
+
+		public void Dispose()
+		{
+		}
+
+		private void Answer(HostRequest request)
+		{
+			switch (request.Type)
+			{
+				case HostRequest.Kinds:
+					using (var stream = new MemoryStream())
+					{
+						using (var writer = new Utf8JsonWriter(stream))
+						{
+							CustomTypes.All.WriteSchemas(writer);
+						}
+
+						Send(new() { Id = request.Id, Kinds = Parse(System.Text.Encoding.UTF8.GetString(stream.ToArray())) });
+					}
+
+					break;
+				case HostRequest.Step:
+					var failure = new HostFailure { Type = "System.Exception", Message = "Oh", Frames = Frames };
+					Send(new() { Event = HostMessage.Died, Instance = request.Instance, Failure = failure });
+					Send(new() { Id = request.Id, Failure = failure });
+					break;
+				case not HostRequest.Cancel:
+					Send(new() { Id = request.Id });
+					break;
+			}
+		}
+
+		private void Send(HostMessage message) => _Answers.Add(JsonSerializer.Serialize(message, HostWireContext.Default.HostMessage));
+
+		private sealed class Lines(FakeProxy proxy) : StringWriter
+		{
+			public override Task WriteLineAsync(string? value)
+			{
+				proxy.Answer(JsonSerializer.Deserialize(value!, HostWireContext.Default.HostRequest)!);
+				return Task.CompletedTask;
+			}
+
+			public override Task FlushAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+		}
+
+		private sealed class Reader(BlockingCollection<string> answers) : TextReader
+		{
+			public override Task<string?> ReadLineAsync() => Task.Run(() => answers.TryTake(out var line, Timeout.Infinite) ? line : null);
+		}
+	}
+}

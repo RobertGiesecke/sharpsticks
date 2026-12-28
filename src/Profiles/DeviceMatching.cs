@@ -38,7 +38,7 @@ public static class DeviceMatching
 		select new DeclaredInputDevice { DeviceId = entry.Value, Identity = identity.Value },
 	];
 
-	private static InputDeviceIdentity? FindIdentity(DeviceDto device, string? platform)
+	internal static InputDeviceIdentity? FindIdentity(DeviceDto device, string? platform)
 	{
 		if (device.Identities is not { } identities)
 		{

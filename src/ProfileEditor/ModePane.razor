@@ -7,13 +7,14 @@
 	var mode = Work.Layer;
 	var isMain = ProfileIds.IsMain(mode.Id);
 	var rows = ModeTree.Rows(layers, _Filter);
+	var names = new RouteText(document);
 }
 <nav aria-label="Modes">
 	<div class="h">Modes @if (_Filter.Length > 0)
 		{
 			<span class="m live" id="mode-filter">@_Filter</span>
 		}
-		<button class="q" id="mode-add" style="margin-left: auto" title="Create a mode under the selected one. It starts with all its routes." @onclick="AddChild">Add child</button>
+		<button class="q" id="mode-add" data-action="Add child mode to @ModeTree.Name(mode)" style="margin-left: auto" title="Create a mode under the selected one. It starts with all its routes." @onclick="AddChild">Add child</button>
 	</div>
 	<div id="mode-tree" tabindex="0" aria-label="Mode tree. Type to filter." @ref="_Tree" @onkeydown="OnTreeKey"
 	     @onpointermove="TreeMoves" @onpointerup="OnTreeUp" @onpointercancel="CancelDrag">
@@ -24,7 +25,7 @@
 			<button class="row mode-row @(ProfileIds.Comparer.Equals(row.Layer.Id, mode.Id) ? "on" : null) @(isDragged ? "drag" : null) @(isTarget ? "drop" : null)"
 			        data-mode="@row.Layer.Id" tabindex="-1" style="padding-left: @(10 + row.Depth * 14)px"
 			        @onpointerdown="args => OnTreeDown(args, row.Layer.Id)" @onclick="() => OnRowClickAsync(row.Layer.Id)">
-				<span class="nm">@foreach (var (text, isHit) in row.Segments())
+				<CardText Class="nm" Of="new CardSubject.Mode(row.Layer.Id)">@foreach (var (text, isHit) in row.Segments())
 					{
 						if (isHit)
 						{
@@ -34,15 +35,15 @@
 						{
 							@text
 						}
-					}</span>
+					}</CardText>
 				<LiveModeNote LayerId="@row.Layer.Id" Note="@(isTarget ? "move here" : ModeTree.Note(document, row.Layer))" KeepNote="isTarget"/>
 			</button>
 		}
 	</div>
-	<div class="h" id="mode-title" style="border-top: 1px solid var(--line); margin-top: 10px">@ModeTree.Name(mode) setup</div>
-	<div class="mode-setup">
+	<div class="h" id="mode-title" style="border-top: 1px solid var(--line); margin-top: 10px"><span class="nm"><CardText Of="new CardSubject.Mode(mode.Id)">@ModeTree.Name(mode)</CardText> setup</span></div>
+	<div class="mode-setup" data-about="mode @ModeTree.Name(mode)">
 		<label class="mode-field"><span class="d">Name</span>
-			<input class="f" id="mode-name" title="F2 in the mode tree also gets you here." disabled="@isMain" placeholder="@ModeTree.Name(mode)"
+			<input class="f" id="mode-name" data-action="Rename mode…" data-why="Main keeps its name" title="The name of this mode. In the mode tree the key for it is F2. (F2)" disabled="@isMain" placeholder="@ModeTree.Name(mode)"
 			       value="@(isMain ? ModeTree.Name(mode) : mode.Name)" @oninput="args => Rename((string?)args.Value)" @onchange="EndRename"
 			       @onkeydown:stopPropagation="true"/>
 		</label>
@@ -51,8 +52,8 @@
 			var parentId = ModeTree.ParentId(mode)!;
 			var parents = layers.Where(layer => !ModeTree.IsUnder(layers, layer, mode.Id)).ToList();
 			<label class="mode-field"><span class="d">Parent</span>
-				<select class="f" id="mode-parent" title="This mode inherits every route of its parent. You can also drag modes in the tree."
-				        value="@(ModeTree.Find(layers, parentId)?.Id ?? parentId)" @onchange="args => SetParent(mode.Id, (string)args.Value!)">
+				<select class="f" id="mode-parent" data-action="parent of the mode" title="This mode inherits every route of its parent. You can also drag modes in the tree."
+				        @attributes="@(Cards?.On("mode-parent", new CardSubject.Mode(parentId), CardOn.Field))" value="@(ModeTree.Find(layers, parentId)?.Id ?? parentId)" @onchange="args => SetParent(mode.Id, (string)args.Value!)">
 					@if (!parents.Any(layer => ProfileIds.Comparer.Equals(layer.Id, parentId)))
 					{
 						@* A parent that is missing or inherits from this mode. It can't be chosen, only replaced. *@
@@ -65,19 +66,18 @@
 				</select>
 			</label>
 			var controls = ModeTree.Controls(document, mode.Id);
-			var names = new RouteText(document);
 			@if (controls.IsEmpty)
 			{
 				<div class="mode-field" id="mode-active"><span class="d">Active</span>
-					<PickerButton Id="mode-button-0" Class="b mode-text" Title="Choose the button that switches to this mode." Page="() => PickerModes.Button(Work, null)">Choose button</PickerButton></div>
+					<PickerButton Id="mode-button-0" Action="Choose the button of the mode…" Class="b mode-text" Title="Choose the button that switches to this mode." Page="() => PickerModes.Button(Work, null)">Choose button</PickerButton></div>
 			}
 			@foreach (var control in controls)
 			{
 				var source = names.Source(control.Source);
 				var isInverted = control is HoldLayerDto { Inverted: true };
-				<div class="mode-active @(isInverted ? "wide" : null)" data-control="@control.Id">
+				<div class="mode-active @(isInverted ? "wide" : null)" data-control="@control.Id" data-about="@($"{source.Name}, mode {ModeTree.Name(mode)}")">
 					<span class="d">@(ReferenceEquals(control, controls[0]) ? "Active" : null)</span>
-					<select class="f" aria-label="How the button switches this mode" title="While: active as long as the button is held. Cycle: each press moves to the next mode on that button."
+					<select class="f" aria-label="How the button switches this mode" data-action="how the button switches the mode" title="While: active as long as the button is held. Cycle: each press moves to the next mode on that button."
 					        value="@(isInverted ? "unless" : control is HoldLayerDto ? "hold" : "cycle")" @onchange="args => SetHow(mode.Id, control.Id, (string)args.Value!)">
 						@if (isInverted)
 						{
@@ -86,10 +86,10 @@
 						<option value="hold">while</option>
 						<option value="cycle">cycle</option>
 					</select>
-					<PickerButton Id="@($"mode-button-{controls.IndexOf(control)}")" Class="b mode-text" Title="@($"{ControlHint(control, source)} Click to choose another button.")"
+					<PickerButton Id="@($"mode-button-{controls.IndexOf(control)}")" Action="Change the button of the mode…" Class="b mode-text" Title="@($"{ControlHint(control, source)} Click to choose another button.")" Of="source"
 					              Page="() => PickerModes.Button(Work, control.Id)">@source.Name</PickerButton>
-					@*TODO: the arrow that goes to this input in the Inputs tab. Needs a way to open a tab from here. *@
-					<button class="q" style="padding: 0" title="The button no longer switches to this mode." aria-label="Remove button" @onclick="() => Work.Edit(document => ModeEdits.RemoveButton(document, mode.Id, control.Id))">×</button>
+					<span><ControlLink End="source" IsIcon="true"/></span>
+					<button class="q" style="padding: 0" title="The button no longer switches to this mode." aria-label="Remove button" data-action="Remove the button of the mode" @onclick="() => Work.Edit(document => ModeEdits.RemoveButton(document, mode.Id, control.Id))">×</button>
 				</div>
 			}
 		}
@@ -104,7 +104,7 @@
 					<div class="mode-list" id="@ListId(list)">
 						<div class="mode-list-title" style="@(drag?.Target == list && steps.IsEmpty ? "box-shadow: 0 2px 0 var(--ac)" : null)">
 							<span class="d">@(list == StepList.Enter ? "On entering" : "On leaving")</span>
-							<PickerButton Id="@($"{ListId(list)}-add")" Class="q" Label="@(list == StepList.Enter ? "Add step on entering" : "Add step on leaving")"
+							<PickerButton Id="@($"{ListId(list)}-add")" Class="q" Action="@(list == StepList.Enter ? "Add step on entering…" : "Add step on leaving…")" Label="@(list == StepList.Enter ? "Add step on entering" : "Add step on leaving")"
 							              Title="@(list == StepList.Enter ? "Press or release an output when this mode starts." : "Press or release an output when this mode ends.")"
 							              Page="@(() => PickerSteps.Ask(Work, list == StepList.Enter ? "On entering: tap which output?" : "On leaving: tap which output?", null, step => EditSteps(list, steps => steps.Add(step.Value), step.Prepare)))">Add step</PickerButton>
 						</div>
@@ -112,14 +112,14 @@
 						{
 							var index = number;
 							var step = steps[index];
-							<div class="mode-step" id="@StepId(list, index)" style="@StepStyle(drag, list, index, steps.Length)" @onpointerdown="args => OnStepDown(args, list, index)">
-								<button class="q mode-grip" id="@GripId(list, index)" aria-label="Move step" @onkeydown="args => OnStepKey(args, list, index)"
+							<div class="mode-step" id="@StepId(list, index)" data-about="@ModeSteps.About(list == StepList.Enter ? "On entering" : "On leaving", index, step)" style="@StepStyle(drag, list, index, steps.Length)" @onpointerdown="args => OnStepDown(args, list, index)">
+								<button class="q mode-grip" id="@GripId(list, index)" aria-label="Move step" data-action="" @onkeydown="args => OnStepKey(args, list, index)"
 								        title="Drag to reorder or move to the other list. Hold Ctrl to copy. Keyboard: Alt+Up or Alt+Down moves, Ctrl+D copies.">
 									<svg width="8" height="14" viewBox="0 0 8 14" aria-hidden="true"><path d="M1 2h2M5 2h2M1 7h2M5 7h2M1 12h2M5 12h2" stroke="currentColor" stroke-width="2"></path></svg>
 								</button>
 								@if (step.Kind is ModeStepKind.Tap or ModeStepKind.Press or ModeStepKind.Release)
 								{
-									<select class="f" aria-label="Action" title="Tap: press briefly. Press: hold down until something releases it. Release: let go."
+									<select class="f" aria-label="Action" data-action="what the step does" title="Tap: press briefly. Press: hold down until something releases it. Release: let go."
 									        value="@step.Kind.ToString()" @onchange="args => SetAction(list, index, (string)args.Value!)" @onpointerdown:stopPropagation="true">
 										<option value="Tap">Tap</option>
 										<option value="Press">Press</option>
@@ -128,12 +128,20 @@
 								}
 								else
 								{
-									<span class="nm" style="padding: 0 6px" title="@step.Text">@step.Text</span>
+									var name = step.Actions[0] is CustomActionDto { Type: var type, Package: var package } ? CustomText.Name(Work, type, package) : step.Text;
+									<CardText Class="nm mode-word" Title="@name" Of="@(step.Actions[0] is CustomActionDto ? CardSubject.OfStep(names, step.Actions[0]) : null)">@name</CardText>
 								}
-								<PickerButton Id="@($"{StepId(list, index)}-what")" Class="@(step.Kind == ModeStepKind.Unsupported ? "b mode-text bad" : "b mode-text")" Title="@ModeSteps.ChangeHint(step)"
-								              Page="() => PickerSteps.Change(Work, step, changed => EditSteps(list, steps => steps.SetItem(index, changed.Value), changed.Prepare))">@ModeSteps.Label(step)</PickerButton>
-								@*TODO: the arrow that goes to this output in the Outputs tab. Needs a way to open a tab from here. *@
-								<span></span>
+								@if (step.Actions[0] is CustomActionDto custom)
+								{
+									<CustomStep Work="Work" Step="custom" Id="@($"{StepId(list, index)}-what")" Css="mode-text" Replace="() => ReplaceStep(list, index, step)"
+									            Place="new(mode.Id, list == StepList.Enter ? StepsOf.Activated : StepsOf.Deactivated, ModeSteps.ActionOf(steps, index))"/>
+								}
+								else
+								{
+									<PickerButton Id="@($"{StepId(list, index)}-what")" Action="Change step…" Class="@(step.Kind == ModeStepKind.Unsupported ? "b mode-text bad" : "b mode-text")" Title="@ModeSteps.ChangeHint(step)" Of="CardSubject.OfStep(names, step.Actions[0])"
+									              Page="() => ReplaceStep(list, index, step)">@ModeSteps.Label(step)</PickerButton>
+								}
+								<span @onpointerdown:stopPropagation="true"><ControlLink End="names.Target(step.Actions[0])" IsIcon="true"/></span>
 								<button class="q" style="padding: 0 4px" title="Remove this step." aria-label="Remove step" @onclick="() => RemoveStep(list, index)" @onpointerdown:stopPropagation="true">×</button>
 							</div>
 						}
@@ -144,10 +152,10 @@
 		@if (!isMain)
 		{
 			<label class="mode-hide" title="When a route in this mode uses an output, inherited routes to that same output stop working here.">
-				<input type="checkbox" id="mode-hide" checked="@(mode.HideSameTarget == true)" @onchange="ToggleHide"/>
+				<input type="checkbox" id="mode-hide" data-action="@(mode.HideSameTarget == true ? "Stop hiding inherited routes that use the same output" : "Hide inherited routes that use the same output")" checked="@(mode.HideSameTarget == true)" @onchange="ToggleHide"/>
 				<span>Hide inherited routes that use the same output</span>
 			</label>
-			<button class="b" id="mode-delete" style="align-self: flex-start" title="Delete this mode and its own routes. Its child modes move up to its parent." @onclick="Delete">Delete mode</button>
+			<button class="b" id="mode-delete" data-action="Delete mode" style="align-self: flex-start" title="Delete this mode and its own routes. Its child modes move up to its parent." @onclick="Delete">Delete mode</button>
 		}
 	</div>
 	@if (_StepPress is { IsDragging: true } moved && Steps(moved.List) is var from && moved.Index < from.Length)
@@ -196,6 +204,8 @@
 	private StepPress? _StepPress;
 	private bool _WasDragged;
 	private string? _FocusNext;
+
+	[CascadingParameter] public ControlCards? Cards { get; set; }
 
 	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
 
@@ -443,6 +453,9 @@
 
 	private void SetAction(StepList list, int index, string kind) =>
 		EditSteps(list, steps => steps.SetItem(index, ModeSteps.WithKind(steps[index], Enum.Parse<ModeStepKind>(kind))));
+
+	private PickerPage ReplaceStep(StepList list, int index, ModeStep step) =>
+		PickerSteps.Change(Work, step, changed => EditSteps(list, steps => steps.SetItem(index, changed.Value), changed.Prepare));
 
 	private void RemoveStep(StepList list, int index) => EditSteps(list, steps => steps.RemoveAt(index));
 

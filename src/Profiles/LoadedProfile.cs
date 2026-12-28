@@ -53,7 +53,7 @@ public sealed record LoadedProfile
 	{
 		try
 		{
-			return File.ReadAllText(path);
+			return SafeRead.Text(path);
 		}
 		catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
 		{

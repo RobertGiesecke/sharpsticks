@@ -23,26 +23,28 @@ public partial class Editor
 	private bool _IsArriving;
 
 	private List<SearchItem>? _Search;
+
+	/// <summary>What was selected when the search was opened.</summary>
+	private string? _SearchHere;
+
 	private bool _ShowHistory;
 	private IJSInProcessObjectReference? _FocusBefore;
 	private Action? _FocusNext;
 
+	// Set while the page goes to a problem that has a field. The list then leaves the focus alone.
+	private string? _FieldToFocus;
+
 	private long _ShiftAt;
 	private bool _IsShiftAlone;
 
-	/// <summary>
-	/// Calls a handler without rendering the page after it. These two get every key and every click, and
-	/// nearly all of them are none of their business.
-	/// </summary>
-	private sealed class Quiet : IHandleEvent
-	{
-		public static readonly Quiet Instance = new();
-
-		public Task HandleEventAsync(EventCallbackWorkItem item, object? arg) => item.InvokeAsync(arg);
-	}
-
+	// These two get every key and every click.
 	private EventCallback<KeyboardEventArgs> RootKey => new(Quiet.Instance, (Action<KeyboardEventArgs>)OnRootKey);
-	private EventCallback<MouseEventArgs> RootDown => new(Quiet.Instance, (Action<MouseEventArgs>)(_ => { _IsShiftAlone = false; }));
+	private EventCallback<MouseEventArgs> RootDown => new(Quiet.Instance, (Action<MouseEventArgs>)(args =>
+	{
+		_Cards.Press();
+		_IsShiftAlone = false;
+		_IsPressed |= args.Button == 0;
+	}));
 
 	private void StartHistory()
 	{
@@ -51,24 +53,107 @@ public partial class Editor
 		_History.AddressChanged += () => _ = InvokeAsync(OnAddressAsync);
 	}
 
-	/// <summary>The profile that was open before a reload, if it still exists.</summary>
-	private string? RememberedProfile =>
-		_History.Current?.Place.Profile is { } id && _Profiles!.Value.Any(profile => profile.Id == id) ? id : null;
-
-	/// <summary>After the first profile is loaded: back to where a reload was.</summary>
-	private async Task ReturnAsync()
+	/// <summary>
+	/// What the page shows first: where a reload was, or else where the address leads, or else where the user
+	/// was last. Only somebody who was never here gets the profile that runs, or the first one.
+	/// </summary>
+	private async Task OpenFirstAsync(Place? asked, ImmutableArray<LastPlace> last)
 	{
-		if (_History.Current is { } entry)
+		var isReload = _History.Current is not null;
+		if (_History.Current is { } entry && IsListed(entry.Place.Profile))
 		{
-			_IsArriving = true;
-			if (entry.Place.Profile == _Work!.ProfileId)
+			asked = entry.Place;
+		}
+
+		var place = asked is not null && IsListed(asked.Profile) ? asked
+			: last.Select(static known => PlaceUrl.Read(known.Place).Place).FirstOrDefault(known => known is not null && IsListed(known.Profile));
+		var profiles = _Profiles!.Value;
+		await LoadAsync(place?.Profile ?? (profiles.FirstOrDefault(static profile => profile.IsRunning) ?? profiles[0]).Id, Listed(place));
+		_IsArriving = isReload;
+		if (place is not null)
+		{
+			await ShowAsync(place);
+		}
+
+		if (asked is not null && !isReload)
+		{
+			SayIfGone(asked);
+		}
+	}
+
+	private bool IsListed(string profileId) => _Profiles!.Value.Any(profile => ProfileIds.Comparer.Equals(profile.Id, profileId));
+
+	/// <summary>The branch of a place. Null if it names none, or one that is gone.</summary>
+	private string? Listed(Place? place) => place?.Branch is { } branch
+		&& _Profiles!.Value.Any(profile => ProfileIds.Comparer.Equals(profile.Id, place.Profile) && profile.Branches.Any(other => other.Id == branch)) ? branch : null;
+
+	private const string ProfileIsGone = "The profile of that link isn’t there anymore.";
+	private const string PlaceIsGone = "What that link leads to isn’t there anymore. This is the nearest place.";
+
+	/// <summary>An address can be older than the profile.</summary>
+	private void SayIfGone(Place asked)
+	{
+		var work = _Work!;
+		if (!ProfileIds.Comparer.Equals(asked.Profile, work.ProfileId))
+		{
+			work.Say(ProfileIsGone);
+		}
+		else if (!PlaceText.Nearest(work, asked).IsSame(asked)
+		         || asked is { Tab: EditorTab.Inputs or EditorTab.Outputs, Group: { } group, Origin: { } origin }
+		         && !(asked.Tab == EditorTab.Inputs ? ControlsModel.Inputs(work) : ControlsModel.Outputs(work)).Any(controls => controls.Id == group && controls.Lines.Any(line => line.Origin == origin)))
+		{
+			work.Say(PlaceIsGone);
+		}
+	}
+
+	private static readonly TimeSpan _PlaceDelay = TimeSpan.FromSeconds(1);
+	private CancellationTokenSource? _PlaceWait;
+
+	/// <summary>
+	/// The user has gone somewhere or changed something. The app remembers where, a moment after the last time,
+	/// and the editor opens there next time.
+	/// </summary>
+	private void KeepPlaceSoon()
+	{
+		_PlaceWait?.Cancel();
+		_PlaceWait = new();
+		_ = WaitAsync(_PlaceWait.Token);
+
+		async Task WaitAsync(CancellationToken cancellation)
+		{
+			await Task.Delay(_PlaceDelay, cancellation).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+			if (!cancellation.IsCancellationRequested)
 			{
-				await ShowAsync(entry.Place);
+				await KeepPlaceAsync();
 			}
 		}
 	}
 
-	private static Place PlaceOf(Workspace work, EditorTab tab)
+	private async Task KeepPlaceAsync()
+	{
+		if (_PlaceWait is null || _Work is not { } work)
+		{
+			return;
+		}
+
+		_PlaceWait.Cancel();
+		_PlaceWait = null;
+		var place = PlaceUrl.Of(PlaceOf(work, _Tab));
+		try
+		{
+			await _Host!.AskAsync("place.save", json =>
+			{
+				json.WriteString("profile", work.ProfileId);
+				json.WriteString("place", place);
+			});
+		}
+		catch (HostException)
+		{
+			// The profile was removed just now, or the connection is gone, which the page says itself.
+		}
+	}
+
+	private Place PlaceOf(Workspace work, EditorTab tab)
 	{
 		var controls = tab switch
 		{
@@ -80,6 +165,7 @@ public partial class Editor
 		return new()
 		{
 			Profile = work.ProfileId,
+			Branch = ShowsRunning ? null : work.Branch,
 			Tab = tab,
 			Mode = work.Layer.Id,
 			Route = work.RouteId,
@@ -95,7 +181,12 @@ public partial class Editor
 		if (_Work is { } work && !_IsMoving)
 		{
 			var place = PlaceOf(work, _Tab);
-			if (_History.Current?.Place.IsSame(place) != true
+			if (_History.Current?.Place.IsSame(place) != true)
+			{
+				KeepPlaceSoon();
+			}
+
+			if ((_History.Current?.Place.IsSame(place) != true || _History.Current.Place.Branch != place.Branch)
 			    && _History.Track(place, PlaceText.Describe(work, place)?.Title ?? string.Empty, _IsExplicit, _IsArriving))
 			{
 				// For the buttons in the header.
@@ -131,9 +222,16 @@ public partial class Editor
 		_IsMoving = true;
 		try
 		{
-			if (!ProfileIds.Comparer.Equals(place.Profile, _Work!.ProfileId))
+			// It was about the place before this one.
+			if (_Work!.Notice is ProfileIsGone or PlaceIsGone)
 			{
-				await LoadAsync(place.Profile);
+				_Work.Say(null);
+			}
+
+			var branch = Listed(place);
+			if (!ProfileIds.Comparer.Equals(place.Profile, _Work!.ProfileId) || branch is not null && branch != _Work.Branch)
+			{
+				await LoadAsync(place.Profile, branch);
 			}
 
 			var work = _Work;
@@ -195,6 +293,70 @@ public partial class Editor
 		_IsExplicit = true;
 		return ShowAsync(place);
 	});
+
+	/// <summary>Goes where a card leads.</summary>
+	/// <param name="place">The place.</param>
+	/// <param name="field">Gets the cursor there.</param>
+	private async Task GoToCardAsync(Place place, CardField field)
+	{
+		if (field == CardField.Modifier && _Tab == EditorTab.Routes && place.Tab == EditorTab.Routes
+		    && _Work is { } shown && ProfileIds.Comparer.Equals(place.Mode, shown.Layer.Id))
+		{
+			// The route is in the list already, which keeps its filter and where it is scrolled to.
+			_IsExplicit = true;
+			_ShowProblems = false;
+			shown.SelectRoute(place.Route);
+			StateHasChanged();
+			await Task.Yield();
+			ModeDom.Focus(Js, "curve-select");
+			return;
+		}
+
+		if (field is CardField.None or CardField.ControlName)
+		{
+			await GoAsync(place);
+			if (field == CardField.ControlName && _Work is { } work)
+			{
+				// Everything has to be drawn first, because the new list takes the focus.
+				_FocusNext = null;
+				await Task.Yield();
+				ControlsView.Of(work).AskName();
+			}
+
+			return;
+		}
+
+		await GoToFieldAsync(place, field switch
+		{
+			CardField.SharedName => "shared-name",
+			CardField.SideName => "side-name",
+			CardField.ModeName => "mode-name",
+			_ => "curve-select",
+		}, isName: field != CardField.Modifier);
+	}
+
+	/// <summary>Goes to a place and puts the cursor into a field there.</summary>
+	private async Task GoToFieldAsync(Place place, string? field, bool isName = false, Action? arrived = null)
+	{
+		_FieldToFocus = field;
+		try
+		{
+			await GoAsync(place);
+			arrived?.Invoke();
+			if (field is not null)
+			{
+				// Everything has to be drawn first, also what is drawn because of other events on the way.
+				_FocusNext = null;
+				StateHasChanged();
+				await Task.Yield();
+				ModeDom.Focus(Js, field, isName);
+			}
+		}
+		finally
+		{
+			_FieldToFocus = null;
+		}
+	}
 
 	/// <summary>What a visited place is called now. Null if it doesn't exist anymore.</summary>
 	private (string Title, string Detail)? TextOf(PlaceEntry entry)
@@ -277,24 +439,48 @@ public partial class Editor
 	}
 
 	/// <summary>
-	/// The address was changed by hand. A link with a token doesn't load the page again if only the part
-	/// behind the # differs, and the token must not stay in the address.
+	/// The address was changed by hand, or the app has opened a link here. That doesn't load the page again if only
+	/// the part behind the # differs, and the token must not stay in the address.
 	/// </summary>
 	private async Task OnAddressAsync()
 	{
-		await TakeTokenAsync(new(Navigation.Uri));
+		var (place, token) = TakeAddress(new(Navigation.Uri));
 		if (_Failure is not null)
 		{
-			Navigation.NavigateTo(Navigation.BaseUri, forceLoad: true);
+			if (token is not null)
+			{
+				((IJSInProcessRuntime)Js).InvokeVoid("location.reload");
+			}
+
 			return;
 		}
 
 		_History.Adopt();
+		if (place is null || _Work is null)
+		{
+			return;
+		}
+
+		_Search = null;
+		_ShowHistory = false;
+		_IsArriving = true;
+		if (IsListed(place.Profile))
+		{
+			await Try(() => ShowAsync(place));
+		}
+
+		SayIfGone(place);
 	}
 
 	private void OnRootKey(KeyboardEventArgs args)
 	{
-		if (_Work is null || _Search is not null || _ShowHistory || _OldDraft is not null)
+		// The last one to get a key. What a link has said about it doesn't hold for the next one.
+		if (_Cards.TakeKey(args.Key))
+		{
+			return;
+		}
+
+		if (_Work is null || _Search is not null || _ShowHistory || _OldDraft is not null || _AsksToRun)
 		{
 			return;
 		}
@@ -321,6 +507,18 @@ public partial class Editor
 		}
 
 		_IsShiftAlone = false;
+		if (args is { Key: "Insert", AltKey: false, CtrlKey: false, ShiftKey: false, MetaKey: false, Repeat: false })
+		{
+			// With Shift it pastes. The windows of the other pickers let some keys through, and in a field it is a key of the field.
+			if (_Tab == EditorTab.Routes && !IsFocused("[role=dialog] *, input, textarea"))
+			{
+				ModeDom.PreventDefault(Js);
+				AddRoute();
+			}
+
+			return;
+		}
+
 		if (args is { AltKey: true, CtrlKey: false })
 		{
 			switch (args.Key)
@@ -416,10 +614,50 @@ public partial class Editor
 		_History.Go(entry);
 	}
 
+	/// <summary>Asks for a route of the selected mode, from any tab.</summary>
+	private void AddRoute()
+	{
+		_Cards.Close();
+		_Asker.Open(PickerRoutes.Add(_Work!, () =>
+		{
+			_IsExplicit = true;
+			_Tab = EditorTab.Routes;
+			_ShowProblems = false;
+
+			// A filter could hide the new one.
+			_ListKey++;
+			StateHasChanged();
+		}), "routes-list");
+	}
+
+	/// <summary>The button for this is only where the computed inputs are listed.</summary>
+	private void AddComputed()
+	{
+		var work = _Work!;
+		_Asker.Open(PickerCustom.AddInput(work, id => _ = GoAsync(PlaceOf(work, EditorTab.Inputs) with
+		{
+			Route = null, Group = ComputedInputs.Group, Origin = ComputedInputs.Origin(id),
+		})), "controls");
+	}
+
+	private Task RefreshDevicesAsync()
+	{
+		Show(EditorTab.Devices);
+		return DevicesView.Of(_Work!).LoadAsync(_Host!);
+	}
+
 	private void OpenSearch()
 	{
 		KeepFocus();
-		_Search = [..SearchItems.Of(_Work!), ..ProfileItems(), ..Actions()];
+		_Cards.Close();
+		var work = _Work!;
+
+		// What the page has a button for goes by that.
+		var page = PageActions.Of(Js);
+		var known = page.Select(static item => item.Title).ToHashSet();
+		SearchItem[] actions = [..page, ..Actions().Where(item => known.Add(item.Title))];
+		_Search = [..actions.Where(static item => item.IsHere), ..SearchItems.Of(work), ..ProfileItems(), ..actions.Where(static item => !item.IsHere)];
+		_SearchHere = PlaceText.Describe(work, PlaceOf(work, _Tab)) is var (title, mode) ? $"{title}, {mode}" : null;
 		StateHasChanged();
 	}
 
@@ -438,6 +676,8 @@ public partial class Editor
 		}
 		else if (item.Run is { } run)
 		{
+			// First the search has to be gone and the focus back where it was, because a picker opens over that.
+			await Task.Yield();
 			await run();
 		}
 	}
@@ -449,45 +689,62 @@ public partial class Editor
 			Place = profile.Id == _Work.ProfileId ? PlaceOf(_Work, _Tab) : new() { Profile = profile.Id, Tab = _Tab },
 		});
 
-	/// <summary>Only what works right now.</summary>
+	/// <summary>
+	/// What has no button on this tab but works from here: what can be done with the selected line itself, and what
+	/// another tab has a button for. Everything else comes from the page, see <see cref="PageActions"/>.
+	/// </summary>
 	//TODO: Save a version, New branch, Add an extension, Edit zones and Listen for input, once they exist.
 	private IEnumerable<SearchItem> Actions()
 	{
 		var work = _Work!;
-		yield return Do("Add child mode", () => AddModeAsync(string.Empty));
-		if (work.CanUndo)
+		var isList = _Tab is EditorTab.Inputs or EditorTab.Outputs;
+		var line = isList ? SelectedControl(work, _Tab == EditorTab.Outputs) : null;
+		if (line is { End.Rename: not null })
 		{
-			yield return Do("Undo", work.Undo);
+			yield return Do($"Rename {(_Tab == EditorTab.Outputs ? "output" : "input")}…", line.End.Origin, ControlsView.Of(work).AskName, "F2") with { IsHere = true };
 		}
 
-		if (work.CanRedo)
+		if (isList && work.Route is { } shown)
 		{
-			yield return Do("Redo", work.Redo);
+			var mode = PlaceOf(work, EditorTab.Routes);
+			yield return new(SearchGroup.Actions, $"Go to route {new RouteText(work.Document).Name(shown)}", $"in {ModeTree.Name(work.Layer)}") { Place = mode, Also = "Go to route", Keys = "Enter", IsHere = true };
+		}
+		else if (line?.Control is { } control and not HatSourceDto)
+		{
+			yield return Do($"Add route with this {(_Tab == EditorTab.Outputs ? "output" : "input")}…", line.End.Full, () => _Asker.Open(PickerRoutes.AddWith(work, control), "controls"), "Enter") with { IsHere = true };
 		}
 
-		if (CanApply)
+		foreach (var end in Ends(work, line))
 		{
-			yield return Do("Apply changes", ApplyAsync);
+			if (CardSubject.OfDevice(end) is { } device && CardFacts.Of(work, device) is [{ Go.Place: var place, Name: var name }, ..])
+			{
+				yield return new(SearchGroup.Actions, $"Go to device {name}") { Place = place, IsHere = true };
+			}
 		}
 
-		if (IsRunning || work.Pending > 0 || work.Errors == 0)
+		yield return Do("Add route…", $"to {ModeTree.Name(work.Layer)}", AddRoute, "Insert");
+		if (PickerCustom.CanAddInput(work))
 		{
-			yield return Do(IsRunning ? "Stop this profile" : "Start this profile", ToggleRun);
+			yield return Do("New computed input…", string.Empty, AddComputed);
 		}
 
-		if (work.Problems.Length > 0)
+		if (!DevicesView.Of(work).Report.IsUnavailable)
 		{
-			yield return Do("Show problems", () => { _ShowProblems = true; });
+			yield return Do("Refresh devices", string.Empty, RefreshDevicesAsync);
 		}
 
-		yield return Do("Switch light or dark", ToggleTheme);
-		foreach (var tab in Enum.GetValues<EditorTab>())
+		foreach (var problem in work.Problems)
 		{
-			yield return new(SearchGroup.Actions, $"Show {tab}") { Place = PlaceOf(work, tab) };
+			if (PlaceText.Of(work, problem) is not null)
+			{
+				yield return Do($"Go to problem: {ProblemText.Message(work, problem)}", string.Empty, () => GoToAsync(problem));
+			}
 		}
 
-		SearchItem Do(string title, Delegate action) => new(SearchGroup.Actions, title)
+		SearchItem Do(string title, string detail, Delegate action, string? keys = null) => new(SearchGroup.Actions, title, detail)
 		{
+			Also = $"{title} {detail}",
+			Keys = keys,
 			Run = async () =>
 			{
 				if (action is Func<Task> run)
@@ -500,6 +757,32 @@ public partial class Editor
 				}
 			},
 		};
+	}
+
+	private static ControlLine? SelectedControl(Workspace work, bool isOutput)
+	{
+		var view = ControlsView.Of(work);
+		var place = isOutput ? view.Outputs : view.Inputs;
+		return place.Origin is null ? null : (isOutput ? ControlsModel.Outputs(work) : ControlsModel.Inputs(work))
+			.FirstOrDefault(group => group.Id == place.Group)?.Lines.FirstOrDefault(line => line.Origin == place.Origin);
+	}
+
+	/// <summary>The selected control, and what the selected route reads and sends.</summary>
+	private static IEnumerable<Endpoint> Ends(Workspace work, ControlLine? line)
+	{
+		if (line is not null)
+		{
+			yield return line.End;
+		}
+
+		if (work.Route is { } route)
+		{
+			var text = new RouteText(work.Document);
+			foreach (var end in text.Line(route).Input.Links.Concat(text.Outputs(route).SelectMany(static end => end.Links)))
+			{
+				yield return end;
+			}
+		}
 	}
 
 	/// <summary>What the search can make with the text as its name.</summary>
@@ -540,7 +823,7 @@ public partial class Editor
 	private void AddCurve(string routeId, string name)
 	{
 		var id = ModeEdits.NewId(_Work!.Document, "c");
-		var curve = new CurveDto { Name = name.Length > 0 ? name : "New curve" };
+		var curve = new CurveDto { Name = SharedModifiers.FreeName(_Work.Document, name.Length > 0 ? name : "New curve") };
 		_Work.Edit(document => RouteModifier.Replace(
 			document with { Curves = (document.Curves ?? ImmutableSortedDictionary<string, ModifierDto>.Empty).Add(id, curve) },
 			routeId, route => RouteModifier.Set(route, new CurveReferenceDto { Curve = id })));
@@ -553,16 +836,12 @@ public partial class Editor
 			return;
 		}
 
-		await GoAsync(place);
-		if (AxisUse.FieldOf(problem) is { } field)
+		await GoToFieldAsync(place, AxisUse.FieldOf(problem) ?? CustomText.FieldOf(problem), arrived: () =>
 		{
-			// The list that opens takes the focus itself after this render, so the field gets it after the next.
-			_FocusNext = () =>
+			if (CustomSteps.Of(_Work!.Document, problem) is { } step)
 			{
-				_FocusNext = () => ModeDom.Focus(Js, field);
-				StateHasChanged();
-			};
-			StateHasChanged();
-		}
+				_Work.SelectStep(step);
+			}
+		});
 	}
 }

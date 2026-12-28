@@ -1,0 +1,12 @@
+@* Shows nothing. As long as it is on the page, the positions of all controls are asked for. *@
+@implements IDisposable
+
+@code {
+	private IDisposable? _Watching;
+
+	[CascadingParameter] public LiveValues? Values { get; set; }
+
+	protected override void OnInitialized() => _Watching = Values?.ShowControls();
+
+	public void Dispose() => _Watching?.Dispose();
+}

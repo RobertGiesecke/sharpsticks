@@ -14,6 +14,9 @@ public enum ModeStepKind
 
 	/// <summary>Could not be imported from the script.</summary>
 	Unsupported,
+
+	/// <summary>From the user's own code or a package, with settings of its own.</summary>
+	Custom,
 }
 
 /// <summary>One line of "On entering" or "On leaving".</summary>
@@ -52,6 +55,7 @@ public static class ModeSteps
 
 			var (word, what) = Words(document, text, action);
 			var kind = action is IUnsupportedDto ? ModeStepKind.Unsupported
+				: action is CustomActionDto ? ModeStepKind.Custom
 				: Pair(action) is not var (pressed, _) ? ModeStepKind.Other
 				: Equals(action, pressed) ? ModeStepKind.Press
 				: ModeStepKind.Release;
@@ -60,6 +64,9 @@ public static class ModeSteps
 
 		return steps.ToImmutable();
 	}
+
+	/// <summary>Where the first action of a step is in the profile.</summary>
+	public static int ActionOf(ImmutableArray<ModeStep> steps, int index) => steps.Take(index).Sum(static step => step.Actions.Length);
 
 	public static ImmutableArray<MacroActionDto>? Write(IEnumerable<ModeStep> steps)
 	{
@@ -106,6 +113,9 @@ public static class ModeSteps
 		var step = new ModeStep([press], ModeStepKind.Press, string.Empty, string.Empty, null);
 		return WithKind(step, kind is ModeStepKind.Press or ModeStepKind.Release ? kind : ModeStepKind.Tap).Actions;
 	}
+
+	/// <summary>Which step it is, for the search, such as "On press, step 2: Tap Gear".</summary>
+	public static string About(string list, int index, ModeStep step) => $"{list}, step {index + 1}: {$"{step.Text} {step.What}".Trim()}";
 
 	/// <summary>What the button of a step says.</summary>
 	public static string Label(ModeStep step) => step.Kind == ModeStepKind.Unsupported ? $"{step.What}, not imported" : step.What;

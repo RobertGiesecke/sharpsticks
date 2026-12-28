@@ -1,30 +1,62 @@
-@* The "Rests at" field of an axis, for the Devices tab and the details of an input. It has no element around it: the parent is a grid. *@
+@* The range of an axis and where it rests, for the Devices tab and the details of an input. It has no element around it: the parent is a grid. *@
 @implements IDisposable
-<select class="f" aria-label="Where @Name rests" disabled="@ReadOnly" title="@Tip"
-        value="@(Neutral?.Kind.ToString() ?? string.Empty)" @onchange="OnPick">
-	<option value="">@(Axis is Axis.Slider1 or Axis.Slider2 ? "Low end, no center" : "Center") (assumed)</option>
-	<option value="@nameof(NeutralKind.Center)">Center</option>
-	<option value="@nameof(NeutralKind.Min)">Low end, no center</option>
-	<option value="@nameof(NeutralKind.Max)">High end, no center</option>
-	<option value="@nameof(NeutralKind.Value)">Other position</option>
-</select>
-@if (Neutral is { Kind: NeutralKind.Value })
-{
-	<input class="f m" type="number" min="-1" max="1" step="0.05" disabled="@ReadOnly" aria-label="Custom neutral position of @Name"
-	       title="From -1, the low end, to 1, the high end."
-	       value="@((Neutral.Value ?? 0).ToString("0.###", CultureInfo.InvariantCulture))"
-	       @oninput="SetValue" @onblur="Work.EndStep"/>
+@{
+	var end = _IsTyping ? null : AxisReading.RestingEnd(Neutral);
 }
-@if (_Watching is not null)
+<select class="f" aria-label="Range of @Name" data-action="axis range" data-about="@Text" data-why="@Why" data-rest="range" disabled="@ReadOnly" title="@Tip"
+        value="@(Neutral is null ? string.Empty : end is null ? Signed : Unsigned)" @onchange="OnRange">
+	<option value="">Signed, −1 to 1 (not set)</option>
+	<option value="@Signed">Signed, −1 to 1 (has a center)</option>
+	<option value="@Unsigned">Unsigned, 0 to 1 (no center)</option>
+</select>
+@if (Neutral is not null)
+{
+	<div class="rest-row" data-about="@Text" data-why="@Why">
+		<span class="d">Rests at</span>
+		@if (end is not null)
+		{
+			<select class="f" aria-label="Where @Name rests" data-action="resting end" data-rest="at" disabled="@ReadOnly" title="The end where the axis is when nobody touches it. It reads 0 there. Low end is −1 of the raw travel, high end is 1."
+			        value="@(end == AxisEnd.Low ? NeutralKind.Min : NeutralKind.Max)" @onchange="OnRest">
+				<option value="@NeutralKind.Min">Low end</option>
+				<option value="@NeutralKind.Max">High end</option>
+			</select>
+		}
+		else
+		{
+			<select class="f" aria-label="Where @Name rests" data-action="resting position" data-rest="at" disabled="@ReadOnly" title="Where the axis is when nobody touches it."
+			        value="@(Neutral.Kind == NeutralKind.Value ? NeutralKind.Value : NeutralKind.Center)" @onchange="OnRest">
+				<option value="@NeutralKind.Center">Center</option>
+				<option value="@NeutralKind.Value">Other position…</option>
+			</select>
+			@if (Neutral.Kind == NeutralKind.Value)
+			{
+				<input class="f m" type="number" min="-1" max="1" step="0.05" disabled="@ReadOnly" aria-label="Custom neutral position of @Name" data-action="Edit resting position"
+				       title="From −1, the low end, to 1, the high end. An axis that rests at an end has no center and becomes unsigned."
+				       value="@((Neutral.Value ?? 0).ToString("0.###", CultureInfo.InvariantCulture))"
+				       @oninput="SetValue" @onblur="EndValue"/>
+			}
+		}
+	</div>
+}
+<LiveAxis Group="@ControlsModel.DeviceGroup(Device)" Axis="Axis" Neutral="@(_IsTyping ? new NeutralDto { Kind = NeutralKind.Value, Value = Neutral?.Value } : Neutral)"/>
+@if (Neutral is null && !ReadOnly)
 {
 	<LiveRest Group="@ControlsModel.DeviceGroup(Device)" Axis="Axis" OnSet="Set"/>
 }
 
 @code {
-	private const string Tip =
-		"Where the axis is when nobody touches it, and whether it has a center. Low end is −1 of the raw travel, high end +1. From an end, the axis reads 0 to 1; otherwise −1 to 1. Routes without settings of their own follow.“Assumed” is a guess, because the system does not report it.";
+	private const string Tip = "Signed for sticks that rest in the middle, unsigned for levers and pedals that rest at one end. Routes and levers without settings of their own follow this.";
+
+	private const string Signed = "signed";
+	private const string Unsigned = "unsigned";
 
 	private IDisposable? _Watching;
+
+	// The device whose axes have been measured since this was opened.
+	private string? _Travels;
+
+	// An end is a position like any other until the field is left. Otherwise the field would go away while somebody types.
+	private bool _IsTyping;
 
 	[CascadingParameter] public LiveValues? Values { get; set; }
 
@@ -42,43 +74,83 @@
 
 	private string Name => RouteText.AxisName(Axis);
 
-	// The position of the axis is only needed while there is something to suggest.
+	// Both for the search.
+	private string Text => new RouteText(Work.Document).Source(new DeviceAxisSourceDto { Device = Device, Axis = Axis }).Full;
+	private string? Why => ReadOnly ? "the devices are in a shared file" : null;
+
+	private string TypingKey => $"device-neutral/{Device}/{Axis}";
+
 	protected override void OnParametersSet()
 	{
-		if (Neutral is not null || ReadOnly)
+		_IsTyping &= Neutral?.Kind == NeutralKind.Value;
+		_Watching ??= Values?.ShowControls();
+		if (_Travels != Device)
 		{
-			Dispose();
-		}
-		else
-		{
-			_Watching ??= Values?.ShowControls();
+			// The marks on the bar are for what the user moves now.
+			_Travels = Device;
+			Values?.ForgetTravel(ControlsModel.DeviceGroup(Device));
 		}
 	}
 
-	private void OnPick(ChangeEventArgs args) => Set(Enum.TryParse<NeutralKind>((string?)args.Value, out var kind) ? kind : null);
-
-	private void Set(NeutralKind kind) => Set((NeutralKind?)kind);
-
-	private void Set(NeutralKind? kind)
+	private void OnRange(ChangeEventArgs args)
 	{
-		NeutralDto? neutral = kind is { } known ? new() { Kind = known, Value = known == NeutralKind.Value ? 0 : null } : null;
+		switch ((string?)args.Value)
+		{
+			case Signed:
+				Set(NeutralKind.Center);
+				break;
+			case Unsigned:
+				// A lever that sits at its high end now most likely rests there.
+				Set(Values?.Controls.Of(new DeviceAxisSourceDto { Device = Device, Axis = Axis }) >= LiveRest.AtEnd ? NeutralKind.Max : NeutralKind.Min);
+				break;
+			default:
+				Set(null, null);
+				break;
+		}
+	}
+
+	private void OnRest(ChangeEventArgs args)
+	{
+		if (Enum.TryParse<NeutralKind>((string?)args.Value, out var kind))
+		{
+			Set(kind);
+		}
+	}
+
+	private void Set(NeutralKind kind)
+	{
 		Work.EndStep();
-		Work.Edit(document => DevicesEdits.SetNeutral(document, Device, Axis, neutral), asks: true, describe: (_, after) =>
-			RouteReading.CountMissing(after, Device, Axis) switch
-			{
-				0 => null,
-				1 => "1 route on this axis has settings of its own. Choose how it reads it.",
-				var count => $"{count} routes on this axis have settings of their own. Choose how they read it.",
-			});
+		Set(new() { Kind = kind, Value = kind == NeutralKind.Value ? 0 : null }, null);
+	}
+
+	private void Set(NeutralDto? neutral, string? key)
+	{
+		// Whether it asks something has to be known before the edit.
+		RouteReading.Describe(Work.Document, DevicesEdits.SetNeutral(Work.Document, Device, Axis, neutral), Device, Axis, out var asks);
+		Work.Edit(document => DevicesEdits.SetNeutral(document, Device, Axis, neutral), key, asks: asks,
+			describe: (before, after) => RouteReading.Describe(before, after, Device, Axis, out _));
 	}
 
 	private void SetValue(ChangeEventArgs args)
 	{
 		if (double.TryParse((string?)args.Value, CultureInfo.InvariantCulture, out var value) && double.IsFinite(value))
 		{
-			Work.Edit(document => DevicesEdits.SetNeutral(document, Device, Axis,
-				new() { Kind = NeutralKind.Value, Value = Math.Clamp(value, -1, 1) }), $"device-neutral/{Device}/{Axis}");
+			_IsTyping = true;
+			Set(new() { Kind = NeutralKind.Value, Value = Math.Clamp(value, -1, 1) }, TypingKey);
 		}
+	}
+
+	private void EndValue()
+	{
+		_IsTyping = false;
+
+		// The plain form of the same, in the same step for undo.
+		if (Neutral is { Kind: NeutralKind.Value } && AxisReading.RestingEnd(Neutral) is { } end)
+		{
+			Set(new() { Kind = end == AxisEnd.Low ? NeutralKind.Min : NeutralKind.Max }, TypingKey);
+		}
+
+		Work.EndStep();
 	}
 
 	public void Dispose()

@@ -1,0 +1,11 @@
+@* The way of a lever behind its slider, with the part shaded in which the blend doesn't change. *@
+<span class="lever-way @(Pull?.Dead is null ? null : "dead")" style="@Style">@ChildContent</span>
+
+@code {
+	[Parameter] public LeverPull? Pull { get; set; }
+	[Parameter] public RenderFragment? ChildContent { get; set; }
+
+	private string? Style => Pull?.Dead is var (from, to)
+		? string.Create(CultureInfo.InvariantCulture, $"--dead-from: {from}; --dead-to: {to}")
+		: null;
+}

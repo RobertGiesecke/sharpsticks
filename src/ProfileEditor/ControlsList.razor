@@ -7,7 +7,9 @@
 	<span class="ctl-devices">
 		@foreach (var group in _Groups)
 		{
-			<button class="b @(group.Id == _Place.Group ? "on" : null)" @key="group.Id" data-device="@group.Name" title="@group.Hint" @onclick="() => SelectGroup(group)">@group.Name<LiveMoved Group="@(IsOutputs ? null : group.Id)"/></button>
+			var id = $"group-{Id(group.Id)}";
+			<button class="b @(group.Id == _Place.Group ? "on" : null)" @key="group.Id" id="@id" data-device="@group.Name" title="@group.Hint" data-action="@(group.Id == _Place.Group ? "" : $"Show {group.Name}’s {(IsOutputs ? "outputs" : "inputs")}")"
+			        @attributes="Cards?.On(id, DeviceOf(group))" @onclick="() => SelectGroup(group)">@group.Name<LiveMoved Group="@(IsOutputs ? null : group.Id)"/></button>
 		}
 	</span>
 </div>
@@ -15,31 +17,35 @@
 	<span class="d">Show</span>
 	@foreach (var scope in Scopes())
 	{
-		<button class="b @(scope.Value == Scope ? "on" : null)" data-scope="@scope.Value" title="@scope.Tip" aria-pressed="@(scope.Value == Scope ? "true" : "false")"
+		<button class="b @(scope.Value == Scope ? "on" : null)" data-scope="@scope.Value" title="@scope.Tip" data-action="@(scope.Value == Scope ? "" : scope.Value == ControlScope.All ? $"Show all {(IsOutputs ? "outputs" : "inputs")}" : $"Show only {scope.Name[..1].ToLowerInvariant()}{scope.Name[1..]}")" data-about="@Group?.Name" aria-pressed="@(scope.Value == Scope ? "true" : "false")"
 		        @onclick="() => SelectScope(scope.Value)">@scope.Name <span class="m">@Lines.Count(line => line.IsIn(scope.Value))</span></button>
 	}
 	@if (_Filter.Length > 0)
 	{
 		<span class="m nm live ctl-filter" id="controls-filter">Filter: @_Filter</span>
 	}
+	@if (IsComputed && PickerCustom.CanAddInput(Work))
+	{
+		<button class="q" id="computed-add" data-action="New computed input…" title="An axis or a button that code works out from other inputs." @onclick="AddComputed">New computed input</button>
+	}
 	@if (!IsOutputs)
 	{
-		<button class="b ctl-follow @(_View.Follows ? "on" : null)" id="controls-follow" aria-pressed="@(_View.Follows ? "true" : "false")"
+		<button class="b ctl-follow @(_View.Follows ? "on" : null)" id="controls-follow" data-action="@(_View.Follows ? "Stop following moved inputs" : "Follow moved inputs")" aria-pressed="@(_View.Follows ? "true" : "false")"
 		        title="Press a button or move an axis of a device, and it is selected here. Not while you type in a field." @onclick="() => { _View.Follows = !_View.Follows; }">Follow</button>
 	}
 </div>
 @* The keys go to the outer element, which doesn't scroll. So the browser doesn't scroll on the arrow keys as well. *@
-<div class="ctl-keys" id="controls" tabindex="0" @ref="_List" @onkeydown="OnKey" aria-label="@AriaLabel">
-	<LiveScreen class="ctl-list" Id="controls-scroll" tabindex="-1" @onclick="FocusList" Routes="[.._Rows.Select(static row => row.Line.Route?.Id)]">
+<div class="ctl-keys" id="controls" tabindex="0" @ref="_List" @onkeydown="OnKey" role="grid" aria-label="@AriaLabel">
+	<LiveScreen class="ctl-list" role="rowgroup" Id="controls-scroll" tabindex="-1" style="@_Weights" @onclick="FocusList" Routes="[.._Rows.Select(static row => row.Line.Route?.Id)]">
 		@foreach (var row in _Rows)
 		{
 			if (row.Line.Origin == _Editing)
 			{
-				@* Not a button: a field inside a button gets neither spaces nor Enter. *@
-				<div class="row ctl on" @key="row.Line.Origin" id="control-selected" data-control="@row.Line.Origin">
+				@* A key of its own: turned into this one, the element of the plain row can lose its attributes. *@
+				<div class="row ctl on" @key="(row.Line.Origin, true)" id="control-selected" style="@TextWidth.Needs(row.Widths)" role="row" aria-selected="true" data-control="@row.Line.Origin">
 					@Live(row.Line)
-					<span class="nm small">@row.Line.Origin</span>
-					<input class="f" id="control-name" @ref="_NameField" value="@_Draft" @oninput="args => _Draft = (string?)args.Value ?? string.Empty"
+					<span class="nm small">@row.Line.Label</span>
+					<input class="f" id="control-name" value="@_Draft" @oninput="args => _Draft = (string?)args.Value ?? string.Empty"
 					       @onkeydown="OnNameKey" @onkeydown:stopPropagation="true" @onclick:stopPropagation="true" @onblur="KeepName"
 					       aria-label="Name of @row.Line.End.Origin" title="@NameTip"/>
 					@Use(row)
@@ -47,14 +53,15 @@
 			}
 			else
 			{
-				<button class="row ctl @(row.Line.Origin == _Place.Origin ? "on" : null)" @key="row.Line.Origin" tabindex="-1"
-				        id="@(row.Line.Origin == _Place.Origin ? "control-selected" : null)" data-control="@row.Line.Origin"
-				        @onclick="() => Select(row.Line)" @ondblclick="() => Open(row.Line)">
+				@* Not a button either, because its links would be inside it. *@
+				<div class="row ctl @(row.Line.Origin == _Place.Origin ? "on" : null)" @key="row.Line.Origin" role="row" aria-selected="@(row.Line.Origin == _Place.Origin ? "true" : "false")"
+				     id="@(row.Line.Origin == _Place.Origin ? "control-selected" : null)" data-control="@row.Line.Origin"
+				     style="@TextWidth.Needs(row.Widths)" @onclick="args => Pick(args, row.Line)" @ondblclick="() => Open(row.Line)">
 					@Live(row.Line)
-					<span class="nm small">@ControlsFilter.Marked(row.Line.Origin, row.OriginHits)</span>
-					<span class="nm @(IsDim(row.Line) ? "d" : null)">@ControlsFilter.Marked(NameOf(row.Line), row.NameHits)</span>
+					<span class="nm small" role="gridcell"><CardText Of="row.Line.End">@ControlsFilter.Marked(row.Line.Label, row.OriginHits)</CardText></span>
+					<span class="nm @(IsDim(row.Line) ? "d" : null)" role="gridcell"><CardText Of="row.Line.End">@ControlsFilter.Marked(NameOf(row.Line), row.NameHits)</CardText></span>
 					@Use(row)
-				</button>
+				</div>
 			}
 		}
 		@if (_Rows.Count == 0)
@@ -68,12 +75,17 @@
 @code {
 	private PickerDialog _Picker = null!;
 
-	private sealed record Row(ControlLine Line, int[]? OriginHits, int[]? NameHits, int[]? UseHits);
+	private sealed record Row(ControlLine Line, int[]? OriginHits, int[]? NameHits, int[]? UseHits)
+	{
+		/// <summary>The width of what each column shows, see <see cref="TextWidth"/>.</summary>
+		public double[] Widths { get; } = [TextWidth.Of(Line.Label, TextWidth.Small), TextWidth.Of(NameOf(Line)), TextWidth.Of(UseOf(Line))];
+	}
 
 	private sealed record ScopeButton(ControlScope Value, string Name, string Tip);
 
 	private ImmutableArray<ControlGroup> _Groups = [];
 	private List<Row> _Rows = [];
+	private string _Weights = string.Empty;
 	private ControlsView _View = null!;
 	private ControlsPlace _Place = null!;
 	private Workspace? _Shown;
@@ -87,9 +99,9 @@
 	private bool _Reveal;
 	private bool _FocusName;
 	private ElementReference _List;
-	private ElementReference _NameField;
 
 	[CascadingParameter] public LiveValues? Values { get; set; }
+	[CascadingParameter] public ControlCards? Cards { get; set; }
 
 	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
 	[Parameter] public bool IsOutputs { get; set; }
@@ -110,7 +122,11 @@
 		? $"Nothing here contains “{_Filter}”. Esc clears the filter."
 		: Group is null
 			? "The devices of this profile are in a shared file. Their controls can’t be shown here yet."
-			: "No control of this device matches. Choose All to see every one.";
+			: !IsComputed ? "No control of this device matches. Choose All to see every one."
+			: Lines.IsEmpty ? "No computed input yet."
+			: "No computed input matches. Choose All to see every one.";
+
+	private bool IsComputed => !IsOutputs && _Place.Group == ComputedInputs.Group;
 
 	protected override void OnInitialized()
 	{
@@ -121,8 +137,15 @@
 		}
 	}
 
+	private void OnNameWanted()
+	{
+		StartName();
+		StateHasChanged();
+	}
+
 	public void Dispose()
 	{
+		_View.NameWanted -= OnNameWanted;
 		if (_Watching is not null)
 		{
 			_Watching.Dispose();
@@ -186,7 +209,13 @@
 		{
 			_Shown = Work;
 			_Document = null;
+			if (_View is not null)
+			{
+				_View.NameWanted -= OnNameWanted;
+			}
+
 			_View = ControlsView.Of(Work);
+			_View.NameWanted += OnNameWanted;
 			_Place = IsOutputs ? _View.Outputs : _View.Inputs;
 			_Filter = string.Empty;
 			_Editing = null;
@@ -224,24 +253,19 @@
 		Filter();
 	}
 
-	protected override async Task OnAfterRenderAsync(bool firstRender)
+	// Without waiting for anything, because the row or the whole list can be gone after that.
+	protected override void OnAfterRender(bool firstRender)
 	{
 		if (_FocusName)
 		{
 			_FocusName = false;
-			await _NameField.FocusAsync();
-			await using var field = await Js.InvokeAsync<IJSObjectReference>("document.getElementById", "control-name");
-			await field.InvokeVoidAsync("select");
+			ModeDom.Focus(Js, "control-name", select: true);
 		}
 
 		if (_Reveal)
 		{
 			_Reveal = false;
-			if (_Rows.Any(row => row.Line.Origin == _Place.Origin))
-			{
-				await using var row = await Js.InvokeAsync<IJSObjectReference>("document.getElementById", "control-selected");
-				await row.InvokeVoidAsync("scrollIntoView", new { block = "nearest" });
-			}
+			ModeDom.Reveal(Js, "control-selected");
 		}
 	}
 
@@ -267,6 +291,14 @@
 
 	// Keys and mouse buttons have fixed names, which can't be missing.
 	private static string NameOf(ControlLine line) => line.End.IsNamed ? line.End.Name : "Not named";
+	private static string UseOf(ControlLine line) => line.Use.Length == 0 ? "No route" : line.Use;
+
+	private static string Id(string group) => group.Replace('/', '-');
+
+	// The mouse, the keyboard and the computed inputs are no devices that somebody has chosen.
+	private CardSubject? DeviceOf(ControlGroup group) => group.Lines.Select(static line => CardSubject.OfDevice(line.End)).FirstOrDefault(static device => device is not null) is { } device
+		&& CardFacts.PlaceOf(Work, device)?.Device is not (null or DevicesModel.MouseKey or DevicesModel.KeyboardKey) ? device : null;
+
 	private static bool IsDim(ControlLine line) => !line.End.IsNamed || (line.End.Rename is null && !line.InProfile);
 
 	private RenderFragment Live(ControlLine line)
@@ -277,7 +309,7 @@
 
 	private RenderFragment Use(Row row) => @<text>
 		<span class="d ctl-arrow" aria-hidden="true">@(row.Line.Use.Length == 0 ? null : IsOutputs ? "←" : "→")</span>
-		<span class="nm @(row.Line.Use.Length == 0 ? "d" : null)">@ControlsFilter.Marked(row.Line.Use.Length == 0 ? "No route" : row.Line.Use, row.UseHits)</span>
+		<span class="nm @(row.Line.Use.Length == 0 ? "d" : null)" role="gridcell" title="@(row.Line.UseEnd?.Links.Any() == true ? null : UseOf(row.Line))"><ControlLink End="row.Line.UseEnd" Text="@UseOf(row.Line)" Hits="row.UseHits" IsInRow="true" IsTabStop="row.Line.Origin == _Place.Origin"/></span>
 		@*TODO: "on picture", once devices have pictures. *@
 		<span class="right"><LiveMoved Group="@(IsOutputs ? null : _Place.Group)" Origin="@row.Line.Origin"/></span>
 	</text>;
@@ -292,7 +324,7 @@
 				continue;
 			}
 
-			var origin = ControlsFilter.Match(line.Origin, _Filter);
+			var origin = ControlsFilter.Match(line.Label, _Filter);
 			var name = line.End.IsNamed ? ControlsFilter.Match(line.End.Name, _Filter) : null;
 			var use = line.Use.Length > 0 ? ControlsFilter.Match(line.Use, _Filter) : null;
 			if (origin is not null || name is not null || use is not null)
@@ -300,6 +332,8 @@
 				_Rows.Add(new(line, origin, name, use));
 			}
 		}
+
+		_Weights = TextWidth.Weights(_Rows.Select(static row => row.Widths));
 	}
 
 	private void SetFilter(string filter)
@@ -323,8 +357,15 @@
 		Filter();
 	}
 
-	//TODO: show a button or an output itself in the details, with every place that uses it, as AxisDetails does for an axis.
-	// Until then the details show only its route.
+	private void Pick(MouseEventArgs args, ControlLine line)
+	{
+		// The browser opens the link in another tab. This one stays as it is.
+		if (!ControlCards.IsForBrowser(args))
+		{
+			Select(line);
+		}
+	}
+
 	private void Select(ControlLine line)
 	{
 		_Place.Origin = line.Origin;
@@ -343,6 +384,16 @@
 		}
 	}
 
+	private void AddComputed() => _Picker.Open(PickerCustom.AddInput(Work, id =>
+	{
+		// Nothing uses it yet, so the other lists don't have it.
+		_View.Scope = ControlScope.All;
+		SetFilter(string.Empty);
+		Work.SelectRoute(null);
+		_Place.Origin = ComputedInputs.Origin(id);
+		_Reveal = true;
+	}), "controls");
+
 	private async Task FocusList()
 	{
 		// A row that the filter removes would take the focus with it.
@@ -354,7 +405,7 @@
 
 	private async Task OnKey(KeyboardEventArgs args)
 	{
-		if (args.CtrlKey || args.MetaKey)
+		if (args.CtrlKey || args.MetaKey || Cards?.TakeKey(args.Key) == true)
 		{
 			return;
 		}

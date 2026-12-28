@@ -1,0 +1,30 @@
+@* Everything that uses the selected input or output. Each line goes there, and its arrow to what is at the other end. *@
+@{
+	var number = 0;
+}
+@foreach (var use in Uses)
+{
+	var id = $"control-use-{number++}";
+	var mode = use.Place.Tab == EditorTab.Routes ? use.Place.Mode : null;
+	<div class="with-links use-line">
+		<a class="q" id="@id" href="@Cards?.Href(use.Place)" draggable="false" data-use="@use.Id" title="@(use.Route is null ? "Go there." : "Go to this route.")" @onclick="args => Cards!.FollowAsync(args, () => Go(use))"
+		   data-action="@($"Go to {(use.Route is null ? null : "route ")}{use.Text}")"
+		   @attributes="Cards?.On(id, use.End ?? (CardSubject?)(mode is null ? null : new CardSubject.Mode(mode)), CardOn.Focus | CardOn.Keys)"><UseText Work="Work" Text="@use.Text" ModeId="@mode" End="use.End"/></a>
+		<ControlLink End="use.End" IsIcon="true"/>
+	</div>
+}
+@if (Uses.Count == 0)
+{
+	<span class="d">Not used in any mode.</span>
+}
+
+@code {
+	[CascadingParameter] public ControlCards? Cards { get; set; }
+
+	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+	[Parameter, EditorRequired] public List<ControlUse> Uses { get; set; } = null!;
+	[Parameter] public EventCallback<RouteDto> OnShowRoute { get; set; }
+	[Parameter] public EventCallback<Place> OnGo { get; set; }
+
+	private Task Go(ControlUse use) => use.Route is { } route ? OnShowRoute.InvokeAsync(route) : OnGo.InvokeAsync(use.Place);
+}

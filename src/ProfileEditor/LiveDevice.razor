@@ -1,0 +1,40 @@
+@* Below the axes of a device: which of its buttons are pressed now, or why there are no values. Always one line, so that nothing below moves. *@
+@inherits LivePart
+<span class="live-device nm @(_IsLit ? "live" : "d")" id="device-pressed" title="@_Text">@_Text</span>
+
+@code {
+	private string _Text = string.Empty;
+	private bool _IsLit;
+	private string _Pressed = string.Empty;
+
+	/// <summary>The id of the device in the profile.</summary>
+	[Parameter, EditorRequired] public string Device { get; set; } = null!;
+
+	/// <summary>The controls of the device, for their names.</summary>
+	[Parameter, EditorRequired] public ImmutableArray<ControlLine> Lines { get; set; }
+
+	protected override string Key => ControlsModel.DeviceGroup(Device);
+
+	protected override bool Update()
+	{
+		var before = (_Text, _IsLit);
+		var available = Values?.Controls.IsAvailable(Device);
+		var pressed = available != true ? string.Empty : string.Join(", ", Values!.Controls.In(Key)
+			.Where(static control => control is { Button: not null, Value: > 0.0 }).OrderBy(static control => control.Button).Select(NameOf));
+
+		// A press can be too short to be seen. Then its name stays for a moment.
+		_IsLit = ShowsPress(pressed.Length > 0);
+		_Pressed = pressed.Length > 0 || !_IsLit ? pressed : _Pressed;
+		_Text = available switch
+		{
+			null => "No live values.",
+			false => "Not connected, so there are no live values.",
+			_ => $"Pressed: {(_Pressed.Length > 0 ? _Pressed : "none")}",
+		};
+		return (_Text, _IsLit) != before;
+	}
+
+	private string NameOf(LiveControl control) => Lines.FirstOrDefault(line => line.Origin == control.Origin) is { End.IsNamed: true } line
+		? $"{control.Origin} ({line.End.Name})"
+		: control.Origin;
+}

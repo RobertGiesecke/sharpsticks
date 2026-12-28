@@ -33,6 +33,13 @@ public sealed class LiveSample
 	/// <summary>Whether the route works right now, so that its values take the place of the simulated input.</summary>
 	public bool IsLive => Active && Available && Normalized is not null;
 
+	/// <summary>
+	/// No device reports a computed axis, so the message has only its value after the route's invert and
+	/// deadzone. The position it had before is worked out from that.
+	/// </summary>
+	internal void ReadPosition(AxisSourceDto source) =>
+		(_Raw, _RawMin, _RawMax) = (Normalized is { } value ? DetailsInput.Raw(value, source) : null, -1.0, 1.0);
+
 	/// <summary>Takes over what the message has. What it doesn't have is unchanged.</summary>
 	internal void Read(JsonElement route)
 	{
@@ -102,6 +109,9 @@ public sealed class LiveValues : IDisposable
 	private static readonly TimeSpan Pause = TimeSpan.FromMilliseconds(80);
 	private static readonly TimeSpan LookAgainAfter = TimeSpan.FromSeconds(1);
 
+	// Longer than a process needs that has to be started again.
+	private static readonly TimeSpan OldPatience = TimeSpan.FromSeconds(3);
+
 	private readonly HostConnection _Host;
 	private readonly IDisposable[] _Listeners;
 	private readonly Dictionary<string, LiveSample> _Samples = [];
@@ -112,8 +122,17 @@ public sealed class LiveValues : IDisposable
 	private HashSet<string> _Subscribed = [];
 	private (string ProfileId, int Revision)? _SubscribedTo;
 	private (string? RouteId, int Revision) _Shown;
+	private ProfileDocument? _ShownApplied;
+
+	// The state before the one that is stored now, while the watcher still gives the values of that one.
+	private (int Revision, ProfileDocument Document)? _Old;
+	private bool _HasNewSource;
+	private bool _HasOldControls;
 	private int _ControlLists;
 	private bool _HasControls;
+
+	// After a change to another profile, messages about the devices of the old one can still be on their way.
+	private bool _AwaitsAllControls;
 	private long _LookedAt;
 	private bool _WasRunning;
 
@@ -139,6 +158,17 @@ public sealed class LiveValues : IDisposable
 
 	/// <summary>There are controls that weren't reported before, or another one moved last (then it is true).</summary>
 	public event Action<bool>? ControlsChanged;
+
+	/// <summary>After every message about the controls. For something that looks for a press or a movement itself.</summary>
+	public event Action? ControlsRead;
+
+	/// <summary>Forgets how far the axes of a device have moved.</summary>
+	/// <param name="group">The device, as the Inputs list names it.</param>
+	public void ForgetTravel(string group)
+	{
+		Controls.ForgetTravel(group, Collect);
+		Draw();
+	}
 
 	/// <summary>Asks for every control of the devices, not only for routes. Dispose the result to stop that.</summary>
 	public IDisposable ShowControls()
@@ -166,6 +196,15 @@ public sealed class LiveValues : IDisposable
 
 	public Workspace? Work { get; private set; }
 
+	/// <summary>
+	/// The state of the profile that the values belong to: the one that was applied or saved last, or for a moment
+	/// still the one before.
+	/// </summary>
+	public ProfileDocument? Source => _Old?.Document ?? Work?.Applied;
+
+	/// <summary><see cref="Source"/> is another one without a change of the profile.</summary>
+	public event Action? SourceChanged;
+
 	/// <summary>The id of the mode the running profile is in. Null if nothing runs, as far as the page knows.</summary>
 	public string? Mode { get; private set; }
 
@@ -192,8 +231,22 @@ public sealed class LiveValues : IDisposable
 
 		// Values of another profile or revision, or of one that has stopped, are not true any more.
 		var hasStopped = _WasRunning && !isRunning;
-		var isStale = isOther || hasStopped;
 		var isOtherProfile = !ReferenceEquals(work, Work);
+		// Edits of a profile that doesn't run are saved all the time, and the watcher goes on in between. A branch that
+		// isn't the profile has no revision, and nothing watches it.
+		var goesOn = isOther && !isOtherProfile && !isRunning && !hasStopped && IsWatch && work.Revision > 0;
+		var isStale = (isOther || hasStopped) && !goesOn;
+		if (goesOn && _Old is null)
+		{
+			_Old = (_Shown.Revision, _ShownApplied!);
+			ForgetOldLater(_Shown.Revision);
+		}
+		else if (isStale)
+		{
+			_Old = null;
+		}
+
+		_ShownApplied = work.Applied;
 		(Work, _Shown, _WasRunning) = (work, shown, isRunning);
 		if (hasStopped)
 		{
@@ -210,27 +263,45 @@ public sealed class LiveValues : IDisposable
 
 		if (isStale)
 		{
-			_Samples.Clear();
 			if (isOtherProfile)
 			{
+				// Both profiles can have the same revision. Until the new subscription, what comes is of the old one.
+				(_SubscribedTo, _Subscribed, _HasControls, _AwaitsAllControls) = (null, [], false, true);
 				Controls.Clear(Collect);
 			}
-			else
-			{
-				Controls.Reset(Collect);
-			}
 
-			IsWatch = false;
-			SetMode(null);
-			foreach (var id in _Parts.Keys)
-			{
-				Collect(id);
-			}
-
-			Draw();
+			Forget();
 		}
 
 		SubscribeSoon();
+	}
+
+	private void Forget()
+	{
+		_Samples.Clear();
+		Controls.Reset(Collect);
+		IsWatch = false;
+		SetMode(null);
+		foreach (var id in _Parts.Keys)
+		{
+			Collect(id);
+		}
+
+		Draw();
+	}
+
+	/// <summary>The watcher may not get to the new state at all, for example if that needs a device that isn't connected.</summary>
+	private async void ForgetOldLater(int revision)
+	{
+		await Task.Delay(OldPatience);
+		if (_IsOver || _Old?.Revision != revision)
+		{
+			return;
+		}
+
+		_Old = null;
+		Forget();
+		SourceChanged?.Invoke();
 	}
 
 	internal void Add(string routeId, LivePart part)
@@ -374,9 +445,22 @@ public sealed class LiveValues : IDisposable
 		// After a stop, only a watcher still sends something true.
 		var isWatch = IsFromWatch(message);
 		if (_IsStopped && !isWatch || Work is null || !message.TryGetProperty("revision", out var revision) || !revision.TryGetInt32(out var number)
-		    || number != Work.Revision)
+		    || number != Work.Revision && number != _Old?.Revision)
 		{
 			return false;
+		}
+
+		if (_Old is not null && number == Work.Revision)
+		{
+			// Its first message has all routes. What isn't in there has no values anymore.
+			foreach (var id in _Samples.Keys)
+			{
+				Collect(id);
+			}
+
+			_Samples.Clear();
+			_Old = null;
+			_HasNewSource = _HasOldControls = true;
 		}
 
 		if (IsWatch != isWatch)
@@ -396,13 +480,31 @@ public sealed class LiveValues : IDisposable
 			return;
 		}
 
+		// The first message of a subscription has every control and says so.
+		var isFull = message.TryGetProperty("full", out var full) && full.ValueKind == JsonValueKind.True;
+		if (_AwaitsAllControls && !isFull)
+		{
+			return;
+		}
+
+		if (_HasOldControls && isFull)
+		{
+			// Those that aren't in there can't be read anymore.
+			Controls.Reset(Collect);
+			_HasOldControls = false;
+		}
+
+		_AwaitsAllControls = false;
 		var version = Controls.Version;
 		var isOther = Controls.Read(message, Collect);
 		Draw();
+		TellSource();
 		if (isOther || version != Controls.Version)
 		{
 			ControlsChanged?.Invoke(isOther);
 		}
+
+		ControlsRead?.Invoke();
 	}
 
 	private void OnTelemetry(JsonElement message)
@@ -432,16 +534,32 @@ public sealed class LiveValues : IDisposable
 				}
 
 				sample.Read(route);
+				if (ComputedInputs.AxisOf(Source!, id, Work!.Kinds) is { } computed)
+				{
+					sample.ReadPosition(computed);
+				}
+
 				Collect(id);
 			}
 		}
 
 		Draw();
+		TellSource();
 
 		// The browser tells no component when the window gets taller.
 		if (Stopwatch.GetElapsedTime(_LookedAt) > LookAgainAfter)
 		{
 			SubscribeSoon();
+		}
+	}
+
+	/// <summary>After the values of the message, so that nothing is drawn without any.</summary>
+	private void TellSource()
+	{
+		if (_HasNewSource)
+		{
+			_HasNewSource = false;
+			SourceChanged?.Invoke();
 		}
 	}
 

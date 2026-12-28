@@ -2,37 +2,54 @@
 @{
 	var end = Use.Reading.RestsAt == AxisEnd.Low ? "low" : "high";
 	var isMissing = Use.Reading.IsChoiceMissing;
-	var relativeTip = $"The axis rests at its {end} end and reads 0 to 1 from there. This route’s deadzone, invert, scale and offset apply to that.";
+	var relativeTip = $"The axis rests at its {end} end and reads 0 to 1 from there. {(OnChoose.HasDelegate ? "Settings here apply to that." : "This route’s deadzone, invert, scale and offset apply to that.")}";
 }
-<label class="wide"><span class="d small">@Label</span>
-	<select id="@Use.FieldId" class="f @(isMissing ? "missing" : null)" disabled="@ReadOnly" aria-invalid="@(isMissing ? "true" : null)"
-	        title="@(isMissing ? $"The axis rests at its {end} end, and this route has settings of its own. Choose what they apply to." : Use.Reading.FollowsAxis ? relativeTip : RawTip)"
+<label class="wide" data-about="@(OnChoose.HasDelegate ? Label : null)"><span class="d small"><CardText Of="Of">@Label</CardText></span>
+	<select id="@Use.FieldId" data-action="@($"how the {Kind} is read")" class="f @(isMissing ? "missing" : null)" disabled="@ReadOnly" aria-invalid="@(isMissing ? "true" : null)"
+	        title="@(isMissing ? $"The axis rests at its {end} end, and there are settings here too. Choose what they apply to." : Use.Reading.FollowsAxis ? relativeTip : RawTip)"
 	        @bind:get="Value" @bind:set="Choose">
 		@if (isMissing)
 		{
 			<option value="">Choose…</option>
 		}
-		<option value="@nameof(AxisBase.Axis)" title="@relativeTip">Relative to the axis</option>
-		<option value="@nameof(AxisBase.Raw)" title="@RawTip">Ignoring the axis’ setting</option>
+		<option value="@nameof(AxisBase.Axis)" data-action="@($"Read the {Kind} relative to its setting")" title="@relativeTip">Relative to the axis</option>
+		<option value="@nameof(AxisBase.Raw)" data-action="@($"Read the {Kind} ignoring its setting")" title="@RawTip">Ignoring the axis’ setting</option>
 	</select></label>
 
 @code {
-	private const string RawTip = "This route reads the raw travel its own way, whatever is set on the device.";
+	private const string RawTip = "Reads the raw travel its own way, whatever is set on the device.";
 
 	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
 	[Parameter, EditorRequired] public string RouteId { get; set; } = null!;
 	[Parameter, EditorRequired] public AxisUse Use { get; set; } = null!;
 	[Parameter] public string Label { get; set; } = "Reads";
+
+	/// <summary>The axis, if the label names it.</summary>
+	[Parameter] public CardSubject? Of { get; set; }
+
 	[Parameter] public bool ReadOnly { get; set; }
+
+	/// <summary>Set for an axis that isn't the input of the route itself, such as a lever.</summary>
+	[Parameter] public EventCallback<AxisBase> OnChoose { get; set; }
+
+	private string Kind => OnChoose.HasDelegate ? "lever" : "axis";
 
 	private string Value => Use.Reading.IsChoiceMissing ? string.Empty : Use.Reading.FollowsAxis ? nameof(AxisBase.Axis) : nameof(AxisBase.Raw);
 
-	private void Choose(string? value)
+	private Task Choose(string? value)
 	{
-		if (Enum.TryParse<AxisBase>(value, out var choice))
+		if (!Enum.TryParse<AxisBase>(value, out var choice))
 		{
-			Work.EndStep();
-			Work.Edit(document => RouteReading.Choose(document, RouteId, Use.Input.Path, choice));
+			return Task.CompletedTask;
 		}
+
+		Work.EndStep();
+		if (OnChoose.HasDelegate)
+		{
+			return OnChoose.InvokeAsync(choice);
+		}
+
+		Work.Edit(document => RouteReading.Choose(document, RouteId, Use.Input.Path, choice));
+		return Task.CompletedTask;
 	}
 }

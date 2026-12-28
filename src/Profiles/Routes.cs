@@ -1,3 +1,5 @@
+using System.Text.Json;
+
 namespace SharpSticks.Profiles;
 
 [JsonPolymorphic(TypeDiscriminatorPropertyName = ProfileJson.Discriminator)]
@@ -14,8 +16,18 @@ namespace SharpSticks.Profiles;
 public abstract record RouteDto
 {
 	public required string Id { get; init; }
-	public string? Name { get; init; }
 	public required string Layer { get; init; }
+
+	/// <summary>
+	/// Routes had names of their own once. Files from then still load, but the name is not kept: a route is
+	/// called like its output.
+	/// </summary>
+	[JsonInclude, JsonPropertyName("name")]
+	internal JsonElement? OldName
+	{
+		get => null;
+		set { }
+	}
 
 	/// <summary>
 	/// The inherited routes this one hides, by the ids of the routes or of single zones. Not set: the

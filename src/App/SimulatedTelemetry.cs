@@ -21,6 +21,9 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 	private readonly Dictionary<object, CancellationTokenSource> _Running = new(ReferenceEqualityComparer.Instance);
 	private readonly Stopwatch _Clock = Stopwatch.StartNew();
 
+	/// <summary>Whether the values are those of a profile that runs, see <see cref="SimulatedRun"/>.</summary>
+	public static bool SimulatesRun => Environment.GetEnvironmentVariable(Variable) is "1" or "blend";
+
 	/// <summary>Null unless the environment asks for it.</summary>
 	public static SimulatedTelemetry? FromEnvironment(IProfileStore store) => Environment.GetEnvironmentVariable(Variable) switch
 	{
@@ -170,7 +173,7 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 	{
 		try
 		{
-			return store.Read(profileId) is { } text ? new(ProfileJson.Parse(text), IsWatch) : null;
+			return store.Read(profileId) is { } text ? new(ProfileJson.Parse(text), IsWatch, SimulatedBuilds.KindsFromEnvironment()) : null;
 		}
 		catch (ProfileException)
 		{
@@ -223,6 +226,29 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 		json.WriteEndArray();
 		Named("mouse", "buttons", "button", static control => control.MouseButton);
 		Named("keyboard", "keys", "key", static control => control.Key);
+		if (moved.Any(static entry => entry.Control.Computed is not null))
+		{
+			json.WriteStartArray("computed");
+			foreach (var (control, value) in moved.Where(static entry => entry.Control.Computed is not null))
+			{
+				json.WriteStartObject();
+				json.WriteString("source", control.Computed);
+				json.WriteBoolean("available", value != Unavailable);
+				if (value != Unavailable && control.IsButton)
+				{
+					json.WriteBoolean("pressed", value != 0);
+				}
+				else if (value != Unavailable)
+				{
+					json.WriteNumber("value", value / ComputedSteps);
+				}
+
+				json.WriteEndObject();
+			}
+
+			json.WriteEndArray();
+		}
+
 		return;
 
 		void Named(string name, string list, string property, Func<SimulatedControl, string?> nameOf)
@@ -320,8 +346,15 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 		return Encoding.UTF8.GetString(buffer.WrittenSpan);
 	}
 
-	/// <summary>A control as a <c>controls</c> message names it. One of the last four is set.</summary>
-	private readonly record struct SimulatedControl(string? Device, Axis? Axis = null, int? Button = null, string? MouseButton = null, string? Key = null);
+	/// <summary>A control as a <c>controls</c> message names it. One of the four after the device is set, or <paramref name="Computed"/>.</summary>
+	private readonly record struct SimulatedControl(string? Device, Axis? Axis = null, int? Button = null, string? MouseButton = null, string? Key = null,
+		string? Computed = null, bool IsButton = false);
+
+	/// <summary>In place of the value of a computed input that reads a missing device.</summary>
+	private const int Unavailable = int.MinValue;
+
+	// Values are compared as whole numbers, and a computed axis has five decimals.
+	private const double ComputedSteps = 100_000.0;
 
 	private readonly record struct Sample
 	{
@@ -355,9 +388,12 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 		/// <summary>More than the profile knows, as a real device may have: every axis, and one button more.</summary>
 		public ImmutableArray<SimulatedControl> Controls { get; }
 
-		public Simulation(ProfileDocument document, bool isOneByOne)
+		private readonly CustomKinds _Kinds;
+
+		public Simulation(ProfileDocument document, bool isOneByOne, CustomKinds kinds)
 		{
 			_Document = document;
+			_Kinds = kinds;
 			var controls = new List<SimulatedControl>();
 			var steps = new List<SimulatedControl>();
 			foreach (var (alias, device) in document.Devices ?? ImmutableSortedDictionary<string, DeviceDto>.Empty)
@@ -385,6 +421,15 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 					case KeySourceDto key:
 						controls.Add(new(null, Key: key.Key.ToString()));
 						break;
+					case ComputedButtonSourceDto button:
+						controls.Add(ControlOf(button));
+						break;
+				}
+
+				// Those that only a modifier or a mode uses are left out.
+				if (AxisOf(route) is ComputedAxisSourceDto axis)
+				{
+					controls.Add(new(null, Computed: axis.Source));
 				}
 			}
 
@@ -417,6 +462,12 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 			}
 
 			var isActive = _Active[layer].Contains(routeId);
+			if (((route as ButtonRouteDto)?.Source ?? (route as MacroRouteDto)?.Source) is ComputedButtonSourceDto { Source: var pressed } && IsMissing(pressed)
+			    || AxisOf(route) is ComputedAxisSourceDto { Source: var computed } && IsMissing(computed))
+			{
+				return new() { Active = isActive };
+			}
+
 			switch (route)
 			{
 				case ButtonRouteDto button:
@@ -535,9 +586,29 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 		}
 
 		/// <summary>What a <c>controls</c> message says: the raw position, or 1 and 0.</summary>
-		public int At(SimulatedControl control, double seconds) => control is { Device: { } device, Axis: { } axis }
+		public int At(SimulatedControl control, double seconds) => control.Computed is { } computed && IsMissing(computed) ? Unavailable
+			: control is { Computed: { } id, IsButton: false } ? (int)Math.Round(Normalized(new ComputedAxisSourceDto { Source = id }, seconds) * ComputedSteps)
+			: control is { Device: { } device, Axis: { } axis }
 			? (int)Raw(new DeviceAxisSourceDto { Device = device, Axis = axis }, seconds)!.Value
 			: IsPressed(control, seconds) ? 1 : 0;
+
+		private static AxisSourceDto? AxisOf(RouteDto route) => route switch
+		{
+			AxisRouteDto axis => axis.Source,
+			ZonesRouteDto zones => zones.Source,
+			AxisToMouseRouteDto mouse => mouse.Source,
+			AxisToScrollRouteDto scroll => scroll.Source,
+			_ => null,
+		};
+
+		// A device without anything to recognize it by stands for one that isn't connected.
+		private bool IsMissing(string computed) =>
+			_Document.Computed?.GetValueOrDefault(computed) is { } source && source.Settings.ToJsonString() is var text
+			&& (_Document.Devices ?? ImmutableSortedDictionary<string, DeviceDto>.Empty)
+			.Any(device => device.Value.Identities is null or { IsEmpty: true } && text.Contains($"\"{device.Key}\"", StringComparison.OrdinalIgnoreCase));
+
+		private bool IsUncentered(string computed) =>
+			_Document.Computed?.GetValueOrDefault(computed) is { } source && _Kinds.Find(source.Type, source.Package)?.Schema.Centered == false;
 
 		private bool IsPressed(SimulatedControl control, double seconds)
 		{
@@ -561,6 +632,7 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 			DeviceButtonSourceDto button => new(button.Device, Button: button.Button),
 			MouseButtonSourceDto mouse => new(null, MouseButton: ((NamedMouseButton)mouse.Button.Index).ToString().ToLowerInvariant()),
 			KeySourceDto key => new(null, Key: key.Key.ToString()),
+			ComputedButtonSourceDto computed => new(null, Computed: computed.Source, IsButton: true),
 			_ => new(source.ToString()),
 		};
 
@@ -573,6 +645,16 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 		private double Normalized(AxisSourceDto source, double seconds)
 		{
 			var value = Position(source, seconds);
+			if (source is ComputedAxisSourceDto computed)
+			{
+				// From here on the same as an axis of a device in that range.
+				source = new DeviceAxisSourceDto
+				{
+					Device = string.Empty, Axis = Axis.X, Invert = computed.Invert, Deadzone = computed.Deadzone,
+					Mode = IsUncentered(computed.Source) ? AxisMode.Unsigned : null,
+				};
+			}
+
 			if (source is not DeviceAxisSourceDto axis)
 			{
 				return source is MouseAxisSourceDto { Invert: true } ? -value : value;
@@ -647,6 +729,7 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 		{
 			DeviceAxisSourceDto axis => $"{axis.Device.ToUpperInvariant()}/{axis.Axis}",
 			MouseAxisSourceDto mouse => $"mouse:{mouse.Axis}",
+			ComputedAxisSourceDto computed => $"computed:{computed.Source.ToUpperInvariant()}",
 			_ => string.Empty,
 		};
 

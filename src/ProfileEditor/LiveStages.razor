@@ -6,7 +6,7 @@
 		: Simulated;
 }
 <div class="stages" id="stages">
-	<div title="What the device reports."><div class="d small">Raw</div><div class="m">@DetailsText.Live(raw)</div></div>
+	<div title="@(Computed is null ? "What the device reports." : "What the input gives.")"><div class="d small">Raw</div><div class="m">@DetailsText.Live(Computed?.Mode == AxisMode.Unsigned ? (raw + 1.0) / 2.0 : raw)</div></div>
 	<div title="After deadzone, invert and range."><div class="d small">Normalized</div><div class="m">@DetailsText.Live(normalized)</div></div>
 	<div title="After scale and offset. This goes into the curve."><div class="d small">Scaled</div><div class="m">@DetailsText.Live(scaled)</div></div>
 	<div title="What comes out of the curve."><div class="d small">Curved</div><div class="m">@DetailsText.Live(curved)</div></div>
@@ -15,6 +15,9 @@
 
 @code {
 	[Parameter] public AxisStages Simulated { get; set; }
+
+	/// <summary>Set if the input is a computed one, which has no travel to show: its own value, which can start at 0.</summary>
+	[Parameter] public DeviceAxisSourceDto? Computed { get; set; }
 
 	/// <summary>Set if the route has changes that are not applied.</summary>
 	[Parameter] public LivePreview? Preview { get; set; }

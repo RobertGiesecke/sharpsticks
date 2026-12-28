@@ -19,6 +19,9 @@ internal sealed class EditorServer(string root, IProfileStore store, IProfileCon
 
 	private readonly string _Root = Path.GetFullPath(root);
 	private readonly string _Token = EditorSession.NewToken();
+
+	// One for all connections: the open editors find each other through it.
+	private readonly EditorServices _Services = services ?? new();
 	private readonly Lock _Gate = new();
 	private HttpListener? _Listener;
 	private int _Port;
@@ -228,7 +231,8 @@ internal sealed class EditorServer(string root, IProfileStore store, IProfileCon
 		var dropped = new StrongBox<bool>();
 		using var session = new EditorSession(store, _Token, control)
 		{
-			Services = services ?? new(),
+			Services = _Services,
+			Answer = text => outbox.Writer.TryWrite(text),
 			// A browser that doesn't keep up loses events, never replies. It is told so once it has
 			// caught up, and asks again for what it shows: only changes are sent, so a lost one would
 			// otherwise stay wrong on the page.
@@ -322,7 +326,12 @@ internal sealed class EditorServer(string root, IProfileStore store, IProfileCon
 				return WebSocketCloseStatus.InvalidMessageType;
 			}
 
-			outbox.TryWrite(session.Handle(Encoding.UTF8.GetString(message.GetBuffer(), 0, (int)message.Length)));
+			// Empty if the answer comes later.
+			if (session.Handle(Encoding.UTF8.GetString(message.GetBuffer(), 0, (int)message.Length)) is { Length: > 0 } reply)
+			{
+				outbox.TryWrite(reply);
+			}
+
 			if (session.IsRefused)
 			{
 				return WebSocketCloseStatus.PolicyViolation;

@@ -1,0 +1,388 @@
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.Diagnostics;
+using SharpSticks.Generators.CustomTypes;
+
+namespace SharpSticks.Tests;
+
+/// <summary>What the generator for [DeriveConfig] refuses, and where it puts its code.</summary>
+public sealed class CustomTypesGeneratorTests
+{
+	private const string Usings =
+		"""
+		using System;
+		using System.Collections.Generic;
+		using System.Collections.Immutable;
+		using SharpSticks.InputAbstractions;
+
+		""";
+
+	private const string ModifierBody =
+		"""
+			public void FillDevices(ICollection<int> deviceIds) { }
+			public IRuntimeAxisModifier CreateModifierRuntimeContext<T>(IRuntimeContext<T> context) where T : JoystickDevice => null!;
+		""";
+
+	private const string ActionBody =
+		"""
+			public void FillOutputs(ICollection<OutputButtonBinding> outputs) { }
+			public IRuntimeMacroAction CreateRuntimeAction(IRuntimeContext context) => null!;
+		""";
+
+	private static readonly ImmutableArray<MetadataReference> References =
+	[
+		..((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator)
+			.Where(static path => !Path.GetFileName(path).StartsWith("SharpSticks.Tests", StringComparison.Ordinal))
+			.Select(static path => MetadataReference.CreateFromFile(path)),
+	];
+
+	private static string Modifier(string settings, string name = "test.a", string type = "A") =>
+		$$"""
+		[DeriveConfig("{{name}}")]
+		public sealed record {{type}} : IAxisModifier
+		{
+			{{settings}}
+		{{ModifierBody}}
+		}
+
+		""";
+
+	private static CSharpCompilation Compilation(string code, OutputKind kind = OutputKind.DynamicallyLinkedLibrary,
+		IEnumerable<MetadataReference>? references = null, LanguageVersion version = LanguageVersion.Preview) => CSharpCompilation.Create("My-Assembly.2nd.class",
+		[CSharpSyntaxTree.ParseText(Usings + code, new(version), "code.cs", cancellationToken: TestContext.Current.CancellationToken)],
+		references ?? References, new(kind, nullableContextOptions: NullableContextOptions.Enable));
+
+	private static (string[] Ids, string? Code, string[] Errors) Run(CSharpCompilation compilation, AnalyzerConfigOptionsProvider? options = null,
+		LanguageVersion version = LanguageVersion.Preview)
+	{
+		var driver = CSharpGeneratorDriver.Create([new CustomTypesGenerator().AsSourceGenerator()], optionsProvider: options,
+			parseOptions: new(version));
+		var result = driver.RunGeneratorsAndUpdateCompilation(compilation, out var output, out _, TestContext.Current.CancellationToken).GetRunResult();
+		Assert.Null(Assert.Single(result.Results).Exception);
+		return
+		(
+			[..result.Diagnostics.Select(static diagnostic => diagnostic.Id)],
+			result.GeneratedTrees.SingleOrDefault()?.ToString(),
+			[..output.GetDiagnostics(TestContext.Current.CancellationToken).Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)
+				.Select(static diagnostic => diagnostic.ToString())]
+		);
+	}
+
+	[Theory]
+	[InlineData("public object? Thing { get; init; }", "STICKS026")]
+	[InlineData("public float Number { get; init; }", "STICKS026")]
+	[InlineData("public ImmutableArray<int?> Numbers { get; init; } = [];", "STICKS026")]
+	[InlineData("[ConfigIgnore] public required int Number { get; init; }", "STICKS027")]
+	[InlineData("[Ratio] public int Number { get; init; }", "STICKS028")]
+	[InlineData("[Ratio, Factor] public double Number { get; init; }", "STICKS028")]
+	[InlineData("[Ratio] public double Number => 1;", "STICKS028")]
+	[InlineData("[LayerName] public bool Flag { get; init; }", "STICKS028")]
+	[InlineData("[AxisInput] public IButtonSource? Source { get; init; }", "STICKS028")]
+	[InlineData("[Ratio(Max = 2)] public double Number { get; init; }", "STICKS029")]
+	[InlineData("[Factor(Min = 2, Max = 1)] public double Number { get; init; } = 2;", "STICKS029")]
+	[InlineData("[Factor(Step = 0)] public double Number { get; init; }", "STICKS029")]
+	[InlineData("[Exponent] public double Number { get; init; }", "STICKS030")]
+	[InlineData("[Ratio(Min = 0.5)] public double Number { get; init; } = 0.4;", "STICKS030")]
+	[InlineData("[ButtonNumber(\"Nothing\")] public int Button { get; init; }", "STICKS031")]
+	[InlineData("public int One { get; init; } [ConfigName(\"one\")] public int Two { get; init; }", "STICKS032")]
+	[InlineData("public int StickDeviceId { get; init; }", "STICKS033")]
+	[InlineData("public string StickDeviceName { get; init; } = \"\";", "STICKS033")]
+	public void BadSettings_AreCompileErrors(string setting, string id)
+	{
+		var (ids, _, errors) = Run(Compilation(Modifier(setting)));
+
+		Assert.Equal([id], ids);
+		// Nothing else is wrong, neither with the test nor with the generated code.
+		Assert.Empty(errors);
+	}
+
+	[Theory]
+	[InlineData("[DeriveConfig(\"a\")] public sealed class A : IAxisModifier {{{0}}}", "STICKS020")]
+	[InlineData("[DeriveConfig(\"a\")] public abstract record A : IAxisModifier {{{0}}}", "STICKS020")]
+	[InlineData("[DeriveConfig(\"a\")] public sealed record A<X> : IAxisModifier {{{0}}}", "STICKS020")]
+	[InlineData("[DeriveConfig(\"a\")] public sealed record A(int B) : IAxisModifier {{{0}}}", "STICKS020")]
+	[InlineData("[DeriveConfig(\"a\")] public sealed record A;", "STICKS021")]
+	[InlineData("[DeriveConfig(\"a\")] public sealed record A : IAxisModifier, IMacroAction {{{0}{1}}}", "STICKS021")]
+	[InlineData("static class B {{ [DeriveConfig(\"a\")] private sealed record A : IAxisModifier {{{0}}} }}", "STICKS023")]
+	[InlineData("[DeriveConfig(\"a\")] file sealed record A : IAxisModifier {{{0}}}", "STICKS023")]
+	[InlineData("[DeriveConfig(\"\")] public sealed record A : IAxisModifier {{{0}}}", "STICKS024")]
+	[InlineData("[DeriveConfig(\"my modifier\")] public sealed record A : IAxisModifier {{{0}}}", "STICKS024")]
+	[InlineData("[DeriveConfig(\"a\")] public sealed record A : IMacroAction {{ public IAxisModifier? M {{ get; init; }} {1}}}", "STICKS026")]
+	[InlineData("[DeriveConfig(\"a\")] public sealed record A : IAxisModifier, IComputedAxisSource {{{0}{2}}}", "STICKS021")]
+	[InlineData("[DeriveConfig(\"a\")] public sealed record A : IUncenteredComputedAxisSource {{ public IMacroAction? M {{ get; init; }} {2} {3}}}", "STICKS026")]
+	public void BadTypes_AreCompileErrors(string code, string id)
+	{
+		const string fillDevices = "public void FillDevices(ICollection<int> deviceIds) { }";
+		const string sourceBody =
+			"public IRuntimeAxisSource CreateRuntimeSource<T>(IRuntimeContext<T> context) where T : JoystickDevice => null!;";
+		var (ids, _, errors) = Run(Compilation(string.Format(code, ModifierBody, ActionBody, sourceBody, fillDevices)));
+
+		Assert.Equal([id], ids);
+		Assert.Empty(errors);
+	}
+
+	[Theory]
+	[InlineData("IButtonModifier")]
+	[InlineData("IAxisSource")]
+	[InlineData("IButtonSource")]
+	public void WhatTheRuntimeCantRunYet_IsRefusedByName(string type)
+	{
+		// The members are missing, which is not what this is about.
+		var compilation = Compilation($"[DeriveConfig(\"a\")] public sealed record A : {type};");
+		var result = CSharpGeneratorDriver.Create(new CustomTypesGenerator())
+			.RunGenerators(compilation, TestContext.Current.CancellationToken).GetRunResult();
+
+		var diagnostic = Assert.Single(result.Diagnostics);
+		Assert.Equal("STICKS022", diagnostic.Id);
+		Assert.Contains(type, diagnostic.GetMessage());
+		Assert.Equal("code.cs", diagnostic.Location.GetLineSpan().Path);
+	}
+
+	/// <summary>Every type that the README names. The first ones are values, which can go wrong as nullable ones.</summary>
+	[Theory]
+	[InlineData("double")]
+	[InlineData("int")]
+	[InlineData("uint")]
+	[InlineData("bool")]
+	[InlineData("DayOfWeek")]
+	[InlineData("TimeSpan")]
+	[InlineData("InputDeviceRef")]
+	[InlineData("OutputDeviceRef")]
+	[InlineData("LayerReference")]
+	[InlineData("SharpSticks.InputSynthesis.Keyboard.Key")]
+	[InlineData("SharpSticks.InputSynthesis.Mouse.MouseButton")]
+	[InlineData("string")]
+	[InlineData("IAxisSource")]
+	[InlineData("AxisBinding")]
+	[InlineData("MouseAxisBinding")]
+	[InlineData("IButtonSource")]
+	[InlineData("ButtonBinding")]
+	[InlineData("KeyBinding")]
+	[InlineData("MouseButtonBinding")]
+	[InlineData("ProcessCondition")]
+	[InlineData("ButtonTarget")]
+	[InlineData("OutputButtonBinding")]
+	[InlineData("KeyTarget")]
+	[InlineData("MouseButtonTarget")]
+	[InlineData("ScrollTarget")]
+	[InlineData("IAxisModifier")]
+	[InlineData("AxisCurve")]
+	[InlineData("AxisBindingWithModifier")]
+	[InlineData("SharpSticks.Config.BlendedAxisCurve")]
+	[InlineData("SharpSticks.Config.WhenButtonPressedAxisModifier")]
+	[InlineData("IMacroAction")]
+	public void EveryType_WorksInEveryForm(string type)
+	{
+		var (ids, _, errors) = Run(Compilation(Modifier(
+			$$"""
+			public required {{type}} Plain { get; init; }
+			public {{type}}? Nullable { get; init; }
+			public required {{type}}? Both { get; init; }
+			public ImmutableArray<{{type}}> List { get; init; } = [];
+			public ImmutableArray<{{type}}>? NullableList { get; init; }
+			""")));
+
+		Assert.Empty(ids);
+		Assert.Empty(errors);
+	}
+
+	[Theory]
+	[InlineData("[InputDevice] public int? Setting { get; init; }")]
+	[InlineData("[InputDevice] public string? Setting { get; init; }")]
+	[InlineData("[OutputDevice] public uint? Setting { get; init; }")]
+	[InlineData("[LayerName] public string? Setting { get; init; }")]
+	[InlineData("[LayerName] public LayerReference? Setting { get; init; }")]
+	[InlineData("[ProcessName] public string? Setting { get; init; }")]
+	[InlineData("[Ratio] public double? Setting { get; init; }")]
+	[InlineData("[MouseCounts] public int? Setting { get; init; }")]
+	[InlineData("[Duration(Max = 5)] public TimeSpan? Setting { get; init; }")]
+	[InlineData("public InputDeviceRef Device { get; init; } [ButtonNumber(nameof(Device))] public int? Setting { get; init; }")]
+	public void NullableSettingsWithAnAttribute_Work(string setting)
+	{
+		var (ids, _, errors) = Run(Compilation(Modifier(setting)));
+
+		Assert.Empty(ids);
+		Assert.Empty(errors);
+	}
+
+	/// <summary>The classes that new solutions for the user's own code start with, and that their README shows.</summary>
+	[Fact]
+	public void TheExamplesForUsers_Compile()
+	{
+		var assembly = typeof(CustomTypesGeneratorTests).Assembly;
+		var trees = assembly.GetManifestResourceNames()
+			.Where(static name => name.StartsWith("CustomCodeFiles/", StringComparison.Ordinal) && name.EndsWith(".cs", StringComparison.Ordinal)
+				&& !name.EndsWith("Tests.cs", StringComparison.Ordinal))
+			.Select(name =>
+			{
+				using var reader = new StreamReader(assembly.GetManifestResourceStream(name)!);
+				return CSharpSyntaxTree.ParseText(reader.ReadToEnd(), new(LanguageVersion.Preview), name, cancellationToken: TestContext.Current.CancellationToken);
+			}).ToArray();
+		// What the project file of such a solution adds to every file.
+		const string globalUsings =
+			"global using System; global using System.Collections.Generic; global using System.Linq; global using SharpSticks.InputAbstractions; "
+			+ "global using SharpSticks.OutputAbstractions; global using SharpSticks.InputSynthesis; global using SharpSticks.Shared; global using SharpSticks.Config;";
+		var compilation = CSharpCompilation.Create("Globals.Extensions",
+			[..trees, CSharpSyntaxTree.ParseText(globalUsings, new(LanguageVersion.Preview), cancellationToken: TestContext.Current.CancellationToken)],
+			References, new(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
+
+		var (ids, code, errors) = Run(compilation);
+
+		Assert.Empty(ids);
+		Assert.Empty(errors);
+		foreach (var name in (string[])["globals.mouseAssist", "globals.smooth", "globals.steps", "globals.chord", "globals.randomWait", "globals.buttonAxis", "globals.bothPressed"])
+		{
+			Assert.Contains($"\"{name}\"", code);
+		}
+	}
+
+	[Fact]
+	public void TwoTypesWithOneName_AreACompileError()
+	{
+		var (ids, _, errors) = Run(Compilation(Modifier("") + Modifier("", type: "B")));
+
+		Assert.Equal(["STICKS025"], ids);
+		Assert.Empty(errors);
+	}
+
+	[Fact]
+	public void ALibrary_HasAPublicListInItsOwnNamespace()
+	{
+		var (ids, _, errors) = Run(Compilation(Modifier("") + "class User { object All => global::My_Assembly._2nd.@class.CustomTypes.All; }"));
+
+		Assert.Empty(ids);
+		Assert.Empty(errors);
+	}
+
+	[Fact]
+	public void AProgram_HasAnInternalListWithoutNamespace()
+	{
+		var (ids, code, errors) = Run(Compilation("_ = CustomTypes.All;\n" + Modifier(""), OutputKind.ConsoleApplication));
+
+		Assert.Empty(ids);
+		Assert.Empty(errors);
+		Assert.Contains("internal static class CustomTypes", code);
+	}
+
+	/// <summary>People read this code, so its lists have one element per line.</summary>
+	[Fact]
+	public void TheList_IsReadable()
+	{
+		var (ids, code, errors) = Run(Compilation(
+			Modifier("""
+			         [Ratio, System.ComponentModel.Description("How \"far\".")] public double First { get; init; } = 0.5;
+			         	public DayOfWeek? Day { get; init; }
+			         """) + Modifier("", "test.b", "B")));
+
+		Assert.Empty(ids);
+		Assert.Empty(errors);
+		Assert.Contains(
+			"""
+				public static global::SharpSticks.Profiles.CustomKinds All { get; } =
+				[
+					new global::SharpSticks.Profiles.CustomKind<global::A>()
+					{
+						Create = Create0,
+						Write = Write0,
+						Schema = new()
+						{
+							Type = "test.a",
+							Category = "modifier",
+							Properties =
+							[
+								new() { Name = "first", Value = "ratio", DefaultJson = "0.5", Min = 0D, Max = 1D, Description = "How \"far\"." },
+								new() { Name = "day", Value = "enum", Nullable = true, DefaultJson = "null", Options = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"] },
+							],
+						},
+					},
+					new global::SharpSticks.Profiles.CustomKind<global::B>()
+					{
+						Create = Create1,
+						Write = Write1,
+						Schema = new()
+						{
+							Type = "test.b",
+							Category = "modifier",
+							Properties = [],
+						},
+					},
+				];
+
+			""".ReplaceLineEndings(), code!.ReplaceLineEndings());
+	}
+
+	[Theory]
+	[InlineData(LanguageVersion.CSharp10, "STICKS036")]
+	[InlineData(LanguageVersion.CSharp11, "STICKS036")]
+	[InlineData(LanguageVersion.CSharp12, null)]
+	public void AnOldLanguageVersion_IsRefusedByName(LanguageVersion version, string? id)
+	{
+		var (ids, code, errors) = Run(Compilation(Modifier("[Ratio] public double Number { get; init; }"), version: version), version: version);
+
+		Assert.Equal(id is null ? [] : [id], ids);
+		Assert.Equal(id is null, code is not null);
+		Assert.Empty(errors);
+	}
+
+	[Fact]
+	public void WithoutAMarkedType_NothingIsWritten() => Assert.Null(Run(Compilation("public class A;")).Code);
+
+	[Fact]
+	public void WithoutTheProfilesLibrary_ThereIsAWarning()
+	{
+		var references = References.Where(static reference => Path.GetFileName(reference.Display) != "SharpSticks.Profiles.dll");
+		var (ids, code, errors) = Run(Compilation(Modifier(""), references: references));
+
+		Assert.Equal(["STICKS034"], ids);
+		Assert.Null(code);
+		Assert.Empty(errors);
+	}
+
+	[Fact]
+	public void AnAttributeOfTheScriptItself_WorksToo()
+	{
+		// The devices generator puts one of the same name into every script.
+		var (ids, code, errors) = Run(Compilation(
+			Modifier("[OutputDevice] public uint? Device { get; init; }")
+			+ "[AttributeUsage(AttributeTargets.All)] internal sealed class OutputDeviceAttribute : Attribute;"));
+
+		Assert.Empty(ids);
+		Assert.Empty(errors);
+		Assert.Contains("\"outputDevice\"", code);
+	}
+
+	[Fact]
+	public void AConstructorWithCode_HidesTheDefaults()
+	{
+		var (_, code, errors) = Run(Compilation(Modifier("public A() => Number = 4; public int Number { get; init; } = 3;")));
+
+		Assert.Empty(errors);
+		Assert.DoesNotContain("DefaultJson", code);
+	}
+
+	[Fact]
+	public void APackage_IsNamedInTheList()
+	{
+		var (_, code, errors) = Run(Compilation(Modifier("")), new Options(new()
+		{
+			["build_property.SharpSticksExtensionPackageId"] = "Demo.Smooth",
+			["build_property.SharpSticksExtensionPackageVersion"] = "1.2.0",
+		}));
+
+		Assert.Empty(errors);
+		Assert.Contains("Package = \"Demo.Smooth\"", code);
+		Assert.Contains("PackageVersion = \"1.2.0\"", code);
+	}
+
+	private sealed class Options(Dictionary<string, string> values) : AnalyzerConfigOptionsProvider
+	{
+		public override AnalyzerConfigOptions GlobalOptions { get; } = new Global(values);
+		public override AnalyzerConfigOptions GetOptions(SyntaxTree tree) => GlobalOptions;
+		public override AnalyzerConfigOptions GetOptions(AdditionalText textFile) => GlobalOptions;
+
+		private sealed class Global(Dictionary<string, string> values) : AnalyzerConfigOptions
+		{
+			public override bool TryGetValue(string key, [NotNullWhen(true)] out string? value) => values.TryGetValue(key, out value);
+		}
+	}
+}

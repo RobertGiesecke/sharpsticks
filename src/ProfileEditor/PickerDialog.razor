@@ -1,6 +1,7 @@
 @* The window for every choice: type to filter, arrows, Enter, Escape. It has no parameters, so a pane that renders often doesn't render it. *@
 @using Microsoft.JSInterop
 @inject IJSRuntime Js
+@implements IDisposable
 @if (_Page is { } question)
 {
 	<div class="pick-back" id="picker-back" @onpointerdown="Close" @onpointerdown:stopPropagation="true" @onclick:stopPropagation="true">
@@ -9,11 +10,14 @@
 			<div class="pick-field">
 				<input class="f" id="picker-text" aria-label="@question.Title" placeholder="@question.Title" autocomplete="off" spellcheck="false"
 				       role="combobox" aria-expanded="true" aria-controls="pick-list" aria-activedescendant="@(_Rows.Count > 0 ? RowId(_Index) : null)"
-				       @bind:get="_Typed" @bind:set="SetTyped" @bind:event="oninput"/>
+				       @bind:get="_Typed" @bind:set="Type" @bind:event="oninput"/>
+				@if (_IsListening)
+				{
+					<p class="d small pick-listen" id="picker-listen">Press a button or move an axis to find it. For a key of the keyboard, type its name.</p>
+				}
 			</div>
-			@*TODO: "Listening": press or move a control to find it, once the host sends the values of devices to the page. *@
 			@* A row must not take the focus from the text field. *@
-			<div class="pick-list" id="pick-list" role="listbox" aria-label="@question.Title" @onmousedown:preventDefault="true">
+			<div class="pick-list" id="pick-list" role="listbox" aria-label="@question.Title" @onmousedown:preventDefault="true" @onmouseover="Over">
 				@if (Note(question) is { } note)
 				{
 					<p class="d pick-none" id="picker-none">@note</p>
@@ -26,8 +30,12 @@
 					{
 						<div class="d pick-head">@row.Heading</div>
 					}
-					<button type="button" class="row pick-row @(index == _Index ? "on" : null)" id="@RowId(index)" role="option" tabindex="-1"
+					<button type="button" class="row pick-row @(row.Item.Live is null ? null : "used") @(index == _Index ? "on" : null)" id="@RowId(index)" role="option" tabindex="-1"
 					        aria-selected="@(index == _Index ? "true" : "false")" @onclick="() => Choose(row)">
+						@if (row.Item.Live is var (group, line))
+						{
+							<LiveInput Class="ctl-bar" Group="@group" Line="line"><span></span></LiveInput>
+						}
 						<span class="nm @(row.Item.IsNew ? "pick-new" : null)">@ControlsFilter.Marked(row.Item.Text, row.TextHits)</span>
 						<span class="d nm small">@ControlsFilter.Marked(row.Item.Sub, row.SubHits)</span>
 						<span class="d small right">@row.Item.Category</span>
@@ -51,6 +59,21 @@
 	private bool _Focus;
 	private bool _Reveal;
 
+	// Somebody has typed or moved the highlight, so it stays on its line from then on.
+	private bool _IsTouched;
+
+	// Where the highlighted line was before lines were added above it. Set until the list is scrolled to have it there again.
+	private double? _TopBefore;
+
+	private IDisposable? _Watching;
+	private bool _IsListening;
+	private JustUsed? _Used;
+	private readonly Dictionary<LiveControl, PickerItem> _UsedItems = new(ReferenceEqualityComparer.Instance);
+	private (double X, double Y)? _Pointer;
+
+	[CascadingParameter] public LiveValues? Values { get; set; }
+	[CascadingParameter] public ControlCards? Cards { get; set; }
+
 	/// <param name="page">The first question.</param>
 	/// <param name="then">The id of the element that gets the focus after the last answer. Not set: the one that had it.</param>
 	public void Open(PickerPage page, string? then = null)
@@ -65,21 +88,129 @@
 
 	private void Show(PickerPage page)
 	{
+		StopListening();
 		_Page = page;
 		_Focus = true;
+		_IsTouched = false;
+		_Pointer = null;
+		if (page.Listen is not null && Values is { } values)
+		{
+			_Used = new();
+			_Watching = values.ShowControls();
+			values.ControlsRead += Listen;
+			Listen();
+		}
+
 		SetTyped(string.Empty);
+	}
+
+	private void Type(string? typed)
+	{
+		_IsTouched = true;
+		SetTyped(typed);
 	}
 
 	private void SetTyped(string? typed)
 	{
 		_Typed = typed ?? string.Empty;
-		_Rows = PickerSearch.Rows(_Page!, _Typed);
+		Find();
 		_Index = 0;
 		_Reveal = true;
+		Peek();
 	}
+
+	private void Find()
+	{
+		_Rows = PickerSearch.Rows(_Page!, _Typed);
+		var used = PickerSearch.Used((_Used?.Found ?? []).Select(control => _UsedItems[control]), _Typed);
+		if (used.Count > 0)
+		{
+			if (_Rows is [{ Heading: null } first, ..])
+			{
+				_Rows[0] = first with { Heading = "All" };
+			}
+
+			_Rows.InsertRange(0, used);
+		}
+	}
+
+	/// <summary>The devices have reported something.</summary>
+	private void Listen()
+	{
+		if (_Used is not { } used || Values is not { } values || _Page?.Listen is not { } find)
+		{
+			return;
+		}
+
+		var hint = _IsListening;
+		_IsListening = values.Controls.DeviceIds.Any();
+		var hasFound = used.Update(values.Controls.All, Stopwatch.GetElapsedTime(0), Accepts, keepsOrder: _IsTouched);
+		if (hasFound)
+		{
+			var chosen = _Index < _Rows.Count ? _Rows[_Index].Item : null;
+			_TopBefore = _IsTouched && chosen is not null ? Top(RowId(_Index)) : null;
+			Find();
+			// By what it says, because the lines that create something are new ones each time.
+			_Index = _IsTouched && chosen is not null
+				? Math.Max(0, _Rows.FindIndex(row => row.Item.Text == chosen.Text && row.Item.Sub == chosen.Sub && row.Item.Live is null == chosen.Live is null))
+				: 0;
+			_Reveal = !_IsTouched;
+			if (!_IsTouched)
+			{
+				Peek();
+			}
+		}
+
+		if (hasFound || hint != _IsListening)
+		{
+			StateHasChanged();
+		}
+
+		// The line is made once. It stays the same as long as the question is open.
+		bool Accepts(LiveControl control)
+		{
+			if (find(values.Controls, control) is not { } item)
+			{
+				return false;
+			}
+
+			_UsedItems[control] = item;
+			return true;
+		}
+	}
+
+	private void StopListening()
+	{
+		if (_Used is not null)
+		{
+			Values!.ControlsRead -= Listen;
+			_Watching?.Dispose();
+			(_Used, _Watching, _IsListening) = (null, null, false);
+			_UsedItems.Clear();
+		}
+	}
+
+	public void Dispose() => StopListening();
+
+	/// <summary>The card of the highlighted line.</summary>
+	private void Peek(int? index = null) => _ = Cards?.PeekAsync(RowId(index ?? _Index), "picker", (index ?? _Index) is >= 0 and var at && at < _Rows.Count ? _Rows[at].Item.Of : null);
+
+	// One for the whole list, because it can have hundreds of lines. Drawn lines that change under a pointer at rest are no movement.
+	private EventCallback<MouseEventArgs> Over => new(Quiet.Instance, (Action<MouseEventArgs>)(args =>
+	{
+		var before = _Pointer;
+		_Pointer = (args.ClientX, args.ClientY);
+		if (before is not null && before != _Pointer && ModeDom.IdAt(Js, args.ClientX, args.ClientY, ".pick-row") is { } id
+		    && int.TryParse(id.AsSpan(id.LastIndexOf('-') + 1), NumberStyles.None, CultureInfo.InvariantCulture, out var index))
+		{
+			Peek(index);
+		}
+	}));
 
 	private void Close()
 	{
+		StopListening();
+		Cards?.Close();
 		_Page = null;
 		_Return = _Opener;
 	}
@@ -87,6 +218,8 @@
 	private void Choose(PickerRow row)
 	{
 		// Closed first, because the answer changes the profile and that renders the whole page.
+		StopListening();
+		Cards?.Close();
 		_Page = null;
 		if (row.Item.Choose() is { } next)
 		{
@@ -126,7 +259,9 @@
 	private void Go(int index)
 	{
 		_Index = index;
+		_IsTouched = true;
 		_Reveal = true;
+		Peek();
 	}
 
 	protected override void OnAfterRender(bool firstRender)
@@ -143,13 +278,29 @@
 			row?.InvokeVoid("scrollIntoView", Nearest);
 		}
 
+		if (_TopBefore is { } before && Top(RowId(_Index)) is { } top && Js is IJSInProcessRuntime page)
+		{
+			using var list = page.Invoke<IJSInProcessObjectReference>("document.getElementById", "pick-list");
+			list.InvokeVoid("scrollBy", 0, top - before);
+		}
+
+		_TopBefore = null;
 		_Reveal = false;
 		var id = _Return;
 		_Return = null;
 		if (!string.IsNullOrEmpty(id))
 		{
+			// The choice is made, and its card would only be in the way of looking at it.
+			Cards?.KeepQuiet(id);
 			ModeDom.Focus(Js, id);
 		}
+	}
+
+	private double? Top(string id)
+	{
+		using var row = (Js as IJSInProcessRuntime)?.Invoke<IJSInProcessObjectReference?>("document.getElementById", id);
+		using var box = row?.Invoke<IJSInProcessObjectReference>("getBoundingClientRect");
+		return box?.GetValue<double>("top");
 	}
 
 	private string? Note(PickerPage page)

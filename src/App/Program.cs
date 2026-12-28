@@ -20,6 +20,7 @@ internal static class Program
 		{
 			case []:
 				return await RunTrayAsync();
+			//TODO: build and use the profile's own program here too. For now, only the tray runs profiles with custom code.
 			case ["run", var path]:
 				return ProfileRunner.Run(path, new ConsoleRunnerHost());
 			case ["run", var path, RunnerCommand.SupervisedOption]:
@@ -36,6 +37,8 @@ internal static class Program
 				return DeviceCommand.Run(withStatus: false);
 			case [DeviceCommand.Verb, DeviceCommand.StatusOption]:
 				return DeviceCommand.Run(withStatus: true);
+			case [CustomCommand.Verb, .. var more] when CustomCommand.Run(more) is { } exitCode:
+				return exitCode;
 			case ["help" or "--help" or "-h"]:
 				Console.WriteLine(Usage);
 				return Success;
@@ -54,28 +57,43 @@ internal static class Program
 		                            With --devices, it also looks for connected devices
 		sharpsticks devices         Print the connected devices as JSON
 		                            With --output-status, it also asks vJoy which devices are in use
+		sharpsticks custom --id <id>
+		                            Create the code of an extension with this package id, such as
+		                            YourName.Extensions, and print its folder
+		                            With --profile <file>, that profile uses it. With --global, all profiles do
 		""";
 
-	/// <summary>The editor without the tray, to look at profiles. Nothing runs, so nothing can be applied to a running profile.</summary>
+	/// <summary>The editor without the tray, to look at profiles. Nothing runs, so every edit goes to the profile's file.</summary>
 	private static int ServeEditor(bool listDevices)
 	{
 		var catalog = new ProfileCatalog(ProfileCatalog.DefaultFolder);
 		// The parts of EditorServices that work without a running profile go here.
-		var store = new ProfileStore(catalog, static () => null);
+		var run = SimulatedTelemetry.SimulatesRun ? new SimulatedRun(catalog) : null;
+		var store = new ProfileStore(catalog, () => run?.Current);
 		using var simulated = SimulatedTelemetry.FromEnvironment(store);
-		using var editor = new EditorServer(EditorServer.DefaultRoot, store, services: new()
+		var custom = CustomCommand.Create();
+		using var builds = CustomCommand.CreateBuilds(custom);
+		store.GlobalsOf = builds.GlobalsOf;
+		using var simulatedBuilds = SimulatedBuilds.FromEnvironment();
+		var services = new EditorServices
 		{
 			Telemetry = simulated,
+			Status = run,
 			Scripts = ScriptImport.Create(),
+			Custom = custom,
+			Builds = simulatedBuilds is null ? builds : simulatedBuilds,
 			// Only when asked for: this is mostly used to work on the page, which must not touch the devices of a running game.
 			Devices = DeviceSources.FromFile() ?? (listDevices ? DeviceSources.FromChild(Environment.ProcessPath!) : null),
-		});
+		};
+		using var editor = new EditorServer(EditorServer.DefaultRoot, store, run, services);
 		if (!editor.IsAvailable)
 		{
 			Console.Error.WriteLine($"The editor's files are missing in {EditorServer.DefaultRoot}.");
 			return Failure;
 		}
 
+		using var files = new ProfileFolderWatcher(catalog, store, services.Sessions);
+		using var saver = new ProfileSaver(store, services);
 		editor.Start();
 		Console.WriteLine(editor.Url);
 		Console.WriteLine("Ctrl+C ends it.");
@@ -112,22 +130,32 @@ internal static class Program
 		catalog.EnsureFolder();
 
 		var executable = Environment.ProcessPath ?? throw new InvalidOperationException("The path of this program is unknown.");
+		var custom = CustomCommand.Create();
+		using var builds = CustomCommand.CreateBuilds(custom);
 		await using var supervisor = new ProfileSupervisor(
 			command => RunnerProcess.Start(executable, command),
 			// On Linux the keys belong to a virtual device of the profile's process and go up with it.
-			OperatingSystem.IsWindows() ? PlatformDefaultOutputDevice.Factory.InputSynthesizer : null);
+			OperatingSystem.IsWindows() ? PlatformDefaultOutputDevice.Factory.InputSynthesizer : null,
+			builds);
 
-		var store = new ProfileStore(catalog, () => supervisor.Current);
+		var store = new ProfileStore(catalog, () => supervisor.Running) { GlobalsOf = builds.GlobalsOf };
 		using var runningOutputs = new RunningOutputs(supervisor);
 		var telemetry = new TelemetryHub(store.Revision);
 		supervisor.ReportTo(telemetry, store.Find);
-		using var editor = new EditorServer(EditorServer.DefaultRoot, store, new SupervisorControl(store, supervisor), new()
+		var services = new EditorServices
 		{
 			Telemetry = telemetry,
 			Status = supervisor,
 			Scripts = ScriptImport.Create(),
+			Custom = custom,
+			Builds = builds,
 			Devices = DeviceSources.FromFile() ?? DeviceSources.FromChild(Environment.ProcessPath!, runningOutputs),
-		});
+		};
+		// A profile that runs keeps running as it was started. The values of one that doesn't run follow its file.
+		services.Sessions.FileChanged += supervisor.RestartWatcher;
+		using var files = new ProfileFolderWatcher(catalog, store, services.Sessions);
+		using var saver = new ProfileSaver(store, services);
+		using var editor = new EditorServer(EditorServer.DefaultRoot, store, new SupervisorControl(store, supervisor), services);
 		if (OperatingSystem.IsWindows())
 		{
 			using var tray = new TrayIcon(catalog, supervisor, editor);
@@ -147,7 +175,17 @@ internal static class Program
 		ImmutableArray<ProfileProblem> problems;
 		try
 		{
-			problems = ProfileValidator.Validate(LoadedProfile.Load(path));
+			var profile = LoadedProfile.Load(path);
+			if (CustomCodeNeed.UsesCustomTypes(profile))
+			{
+				Console.WriteLine("Building the profile's own code…");
+				using var builds = CustomCommand.CreateBuilds(CustomCommand.Create());
+				problems = builds.ValidateAsync(profile, CancellationToken.None).GetAwaiter().GetResult();
+			}
+			else
+			{
+				problems = ProfileValidator.Validate(profile);
+			}
 		}
 		catch (ProfileException exception)
 		{

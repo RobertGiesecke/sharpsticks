@@ -16,9 +16,19 @@ public sealed record StoredProfile
 	public required string File { get; init; }
 
 	public bool IsRunning { get; init; }
+
+	/// <summary>The branch that runs. A store leaves this and <see cref="Branches"/> out: it has <see cref="IProfileStore.Branches"/>.</summary>
+	public string Open { get; init; } = BranchList.MainId;
+
+	/// <summary>Empty if there is only one.</summary>
+	public ImmutableArray<ListedBranch> Branches { get; init; } = [];
 }
 
-/// <summary>What one Apply made of a profile. Its name is the moment of that Apply.</summary>
+/// <summary>A branch as the editor lists it.</summary>
+/// <param name="StartedAt">Null for the first one.</param>
+public sealed record ListedBranch(string Id, string Name, DateTime? StartedAt);
+
+/// <summary>A profile as it was at some moment, by which it is named. What else is known of it is in <see cref="VersionInfo"/>.</summary>
 public sealed record StoredVersion
 {
 	private const string Format = "yyyyMMdd-HHmmss-fff";
@@ -61,23 +71,63 @@ public interface IProfileStore
 	/// <exception cref="ProfileException">The file can't be written.</exception>
 	int Write(string profileId, string json);
 
+	/// <summary>Replaces the profile's file, as <see cref="Write"/> does, but keeps no version.</summary>
+	/// <returns>The new revision.</returns>
+	/// <exception cref="ProfileException">The file can't be written.</exception>
+	int Save(string profileId, string json) => Write(profileId, json);
+
+	/// <summary>When the profile's file was written last. Null if that isn't known.</summary>
+	DateTime? SavedAt(string profileId) => null;
+
 	/// <summary>Adds a profile. Its file is named after it, and no other file is touched.</summary>
 	/// <param name="name">Free text of the user.</param>
 	/// <param name="json">The profile, with an id that no other one has.</param>
 	/// <exception cref="ProfileException">The file can't be written.</exception>
 	void Create(string name, string json);
 
+	/// <summary>
+	/// Finds out what other programs have done to the files since the last call, or since the first one.
+	/// What the store has written itself is no change.
+	/// </summary>
+	FolderChanges Refresh() => FolderChanges.None;
+
 	/// <summary>The text that <see cref="WriteDraft"/> kept, or null if there is none.</summary>
 	/// <exception cref="ProfileException">It can't be read.</exception>
-	string? ReadDraft(string profileId);
+	string? ReadDraft(string profileId, string branch);
 
 	/// <summary>Keeps the changes that aren't applied, in place of the last ones. The profile's file and its versions stay as they are.</summary>
 	/// <exception cref="ProfileException">The file can't be written.</exception>
-	void WriteDraft(string profileId, string text);
+	void WriteDraft(string profileId, string branch, string text);
 
 	/// <summary>Does nothing if there is no draft.</summary>
 	/// <exception cref="ProfileException">The file can't be deleted.</exception>
-	void DeleteDraft(string profileId);
+	void DeleteDraft(string profileId, string branch);
+
+	/// <summary>The branches of a profile. Without a second one, that is <see cref="BranchList.Default"/>.</summary>
+	BranchList Branches(string profileId) => BranchList.Default;
+
+	/// <summary>What is stored on a branch, without its draft. Null if there is no such branch.</summary>
+	/// <exception cref="ProfileException">It can't be read.</exception>
+	string? ReadBranch(string profileId, string branch) => branch == BranchList.MainId ? Read(profileId) : null;
+
+	/// <summary>As <see cref="Write"/>, but on this branch, which is the one that runs from then on.</summary>
+	/// <exception cref="ProfileException">The files can't be written, or there is no such branch.</exception>
+	int WriteBranch(string profileId, string? branch, string json) => Write(profileId, json);
+
+	/// <summary>Adds a branch that nothing was applied on yet.</summary>
+	/// <param name="source">The branch it comes from.</param>
+	/// <param name="name">Gets a number if another branch has it.</param>
+	/// <param name="start">The state it begins with. It is kept as a version, unless it is what is stored on the source.</param>
+	/// <returns>Its id.</returns>
+	/// <exception cref="ProfileException">The files can't be written, or there is no such source.</exception>
+	string CreateBranch(string profileId, string source, string name, string start) => throw new NotSupportedException();
+
+	/// <exception cref="ProfileException">The file can't be written, or there is no such branch.</exception>
+	void RenameBranch(string profileId, string branch, string name) => throw new NotSupportedException();
+
+	/// <summary>Removes a branch with its draft and its versions.</summary>
+	/// <exception cref="ProfileException">It is the one that runs, another branch starts from it, or a file can't be changed.</exception>
+	void DeleteBranch(string profileId, string branch) => throw new NotSupportedException();
 
 	/// <summary>The kept versions of a profile, in any order. Empty if there are none.</summary>
 	/// <exception cref="ProfileException">They can't be read.</exception>
@@ -86,6 +136,30 @@ public interface IProfileStore
 	/// <summary>The text of a kept version, or null if there is no such version.</summary>
 	/// <exception cref="ProfileException">It can't be read.</exception>
 	string? ReadVersion(string profileId, StoredVersion version);
+
+	/// <summary>Keeps a state of a branch that wasn't applied. What is stored on the branch stays as it is.</summary>
+	/// <param name="name">Null for one that the app makes by itself.</param>
+	/// <returns>Null if this store has no such versions.</returns>
+	/// <exception cref="ProfileException">The files can't be written, or there is no such branch.</exception>
+	StoredVersion? KeepVersion(string profileId, string branch, string json, string? name) => null;
+
+	/// <param name="name">Null takes the name away.</param>
+	/// <exception cref="ProfileException">The file can't be written, or there is no such version.</exception>
+	void NameVersion(string profileId, StoredVersion version, string? name) => throw new NotSupportedException();
+
+	/// <summary>The profile runs from now on with what is in its file, which is kept as a version if it isn't one yet.</summary>
+	/// <exception cref="ProfileException">The files can't be written.</exception>
+	void NoteStart(string profileId)
+	{
+	}
+
+	/// <summary>Where the user was in each profile, the newest first. Also of profiles that are gone.</summary>
+	ImmutableArray<LastPlace> LastPlaces() => [];
+
+	/// <summary>Remembers where the user is now. If that fails, only the memory is missing, so nobody is told.</summary>
+	void KeepPlace(LastPlace place)
+	{
+	}
 }
 
 /// <summary>Starting and stopping profiles from the editor. The work itself may finish later.</summary>
@@ -131,6 +205,7 @@ public sealed partial class EditorSession(IProfileStore store, string token, IPr
 
 	public void Dispose()
 	{
+		_Closed.Cancel();
 		foreach (var action in _OnClose)
 		{
 			action();
@@ -144,7 +219,21 @@ public sealed partial class EditorSession(IProfileStore store, string token, IPr
 
 	public static string NewToken() => Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32));
 
+	/// <returns>The answer, or an empty text if it comes later through <see cref="Answer"/>.</returns>
 	public string Handle(string request)
+	{
+		string reply;
+		Task<string>? late;
+		lock (_Handling)
+		{
+			reply = HandleNow(request);
+			(late, _Late) = (_Late, null);
+		}
+
+		return late is null ? reply : late.GetAwaiter().GetResult();
+	}
+
+	private string HandleNow(string request)
 	{
 		JsonDocument document;
 		try
@@ -182,22 +271,28 @@ public sealed partial class EditorSession(IProfileStore store, string token, IPr
 			{
 				return type switch
 				{
-					"profiles.get" => Reply(id, WriteProfiles),
+					"profiles.get" => Reply(id, json =>
+					{
+						WriteProfiles(json);
+						WriteLastPlaces(json, store, store.List());
+					}),
 					"profile.get" => GetProfile(root, id),
 					"profile.validate" => Validate(root, id),
 					"profile.apply" => Apply(root, id),
 					"profile.run" => Run(root, id),
-					//TODO: names, branches, merging and automatic versions (library design, section 6c).
+					"profile.open" => OpenProfile(root, id),
+					//TODO: notes, and merging neighbors (library design, section 6c).
 					"versions.list" => GetVersions(root, id),
 					"versions.get" => GetVersion(root, id),
-					_ => Telemetry(type, root, id) ?? Devices(type, root, id) ?? Profiles(type, root, id)
-					     ?? Error(id, "request.unknown", $"There is no request '{type}'."),
+					"versions.keep" => KeepVersion(root, id),
+					"versions.name" => NameVersion(root, id),
+					_ => Telemetry(type, root, id) ?? Devices(type, root, id) ?? Profiles(type, root, id) ?? Custom(type, root, id)
+					     ?? Builds(type, root, id) ?? BranchRequest(type, root, id) ?? Places(type, root, id) ?? Error(id, "request.unknown", $"There is no request '{type}'."),
 				};
 			}
 			catch (ProfileException exception)
 			{
-				return Error(id, exception.Problems is [var first, ..] ? first.Code : "profile.invalid", exception.Message,
-					exception.Problems);
+				return Failed(id, exception);
 			}
 		}
 	}
@@ -225,14 +320,20 @@ public sealed partial class EditorSession(IProfileStore store, string token, IPr
 
 		_SaidHello = true;
 		WatchStatus();
+		WatchBuilds();
+		JoinSessions();
 		return Reply(id, json =>
 		{
 			json.WriteNumber("protocol", ProtocolVersion);
+			json.WriteNumber("session", _Number);
 			WriteProfiles(json);
+			WriteLastPlaces(json, store, store.List());
 		});
 	}
 
-	private void WriteProfiles(Utf8JsonWriter json)
+	private void WriteProfiles(Utf8JsonWriter json) => WriteProfiles(json, store);
+
+	private static void WriteProfiles(Utf8JsonWriter json, IProfileStore store)
 	{
 		json.WriteStartArray("profiles");
 		foreach (var profile in store.List())
@@ -243,6 +344,7 @@ public sealed partial class EditorSession(IProfileStore store, string token, IPr
 			json.WriteString("file", profile.File);
 			// The other states of the design (waiting, paused, queued, blocked) come with program triggers.
 			json.WriteString("state", profile.IsRunning ? "running" : "stopped");
+			WriteBranches(json, store.Branches(profile.Id));
 			json.WriteEndObject();
 		}
 
@@ -252,24 +354,29 @@ public sealed partial class EditorSession(IProfileStore store, string token, IPr
 	private string GetProfile(JsonElement root, long? id)
 	{
 		var profileId = ProfileId(root);
-		if (store.Read(profileId) is not { } text)
+		lock (Sessions.Gate)
 		{
-			return Error(id, "profile.unknown", $"There is no profile '{profileId}'.");
-		}
+			Sessions.NoticeFiles(store);
+			if (StateOf(store, profileId, Text(root, "branch")) is not { } state)
+			{
+				return Error(id, "profile.unknown", $"There is no profile '{profileId}'.");
+			}
 
-		// Read and written again, so that the page only ever gets what this version understands.
-		var document = ProfileJson.Parse(text);
-		var revision = store.Revision(profileId);
-		RememberGiven(profileId, revision, text);
-		return Reply(id, json =>
-		{
-			json.WriteString("profile", profileId);
-			json.WriteNumber("revision", revision);
-			json.WritePropertyName("document");
-			json.WriteRawValue(ProfileJson.Write(document));
-			WriteProblems(json, Check(document));
-			WriteDraft(json, profileId, revision, text);
-		});
+			// Read and written again, so that the page only ever gets what this version understands.
+			var document = state.Read();
+			RememberGiven(state);
+			return Reply(id, json =>
+			{
+				json.WriteString("profile", profileId);
+				json.WriteString("branch", state.Branch);
+				json.WriteNumber("revision", state.Revision);
+				json.WriteNumber("serial", Sessions.Serial(state.Key));
+				json.WritePropertyName("document");
+				json.WriteRawValue(ProfileJson.Write(document));
+				WriteProblems(json, Check(document));
+				WriteDraft(json, store, state);
+			});
+		}
 	}
 
 	private string Validate(JsonElement root, long? id)
@@ -279,15 +386,25 @@ public sealed partial class EditorSession(IProfileStore store, string token, IPr
 			return Error(id, "request.invalid", "profile.validate needs a document.");
 		}
 
-		ImmutableArray<ProfileProblem> problems;
+		Checked problems;
 		try
 		{
-			problems = Check(ProfileJson.Parse(element.GetRawText()));
+			var document = ProfileJson.Parse(element.GetRawText());
+			problems = Check(document);
+			if (problems.Custom == CustomBuildStatus.Ok && WithCustomCode(document) is { } profile)
+			{
+				// The code can refuse more than its description tells.
+				return Later(id, async cancellation =>
+				{
+					var result = await CheckWithCodeAsync(profile, cancellation).ConfigureAwait(false);
+					return Reply(id, json => WriteProblems(json, result));
+				});
+			}
 		}
 		catch (ProfileException exception)
 		{
 			// An unreadable document is an answer to the question, not a failed request.
-			problems = exception.Problems;
+			problems = new(exception.Problems);
 		}
 
 		return Reply(id, json => WriteProblems(json, problems));
@@ -296,21 +413,33 @@ public sealed partial class EditorSession(IProfileStore store, string token, IPr
 	private string Apply(JsonElement root, long? id)
 	{
 		var profileId = ProfileId(root);
-		if (store.Read(profileId) is null)
-		{
-			return Error(id, "profile.unknown", $"There is no profile '{profileId}'.");
-		}
-
 		if (!root.TryGetProperty("document", out var element) || element.ValueKind != JsonValueKind.Object)
 		{
 			return Error(id, "request.invalid", "profile.apply needs a document.");
 		}
 
-		// Another tab has applied in between. Its changes would be lost without a word.
-		if (!root.TryGetProperty("baseRevision", out var baseRevision) || !baseRevision.TryGetInt32(out var based)
-		    || based != store.Revision(profileId))
+		int? based = root.TryGetProperty("baseRevision", out var baseRevision) && baseRevision.TryGetInt32(out var number) ? number : null;
+		var makesOpen = root.TryGetProperty("open", out var open) && open.ValueKind == JsonValueKind.True;
+		string branch;
+		lock (Sessions.Gate)
 		{
-			return Error(id, "revision.stale", "The profile was changed elsewhere since this page loaded it. Reload it first.");
+			Sessions.NoticeFiles(store);
+			if (StateOf(store, profileId, Text(root, "branch")) is not { } state)
+			{
+				return Error(id, "profile.unknown", $"There is no profile '{profileId}'.");
+			}
+
+			if (WhyNot(id, state, based, makesOpen) is { } refused)
+			{
+				return refused;
+			}
+
+			if (IsBehind(root, state))
+			{
+				return Behind(id);
+			}
+
+			branch = state.Branch;
 		}
 
 		var document = ProfileJson.Parse(element.GetRawText());
@@ -319,22 +448,89 @@ public sealed partial class EditorSession(IProfileStore store, string token, IPr
 			return Error(id, "profile.id", "The document is another profile than the one named.");
 		}
 
-		var problems = Check(document);
-		if (problems.Any(static problem => problem.Severity == ProblemSeverity.Error))
+		var serial = SerialOf(root);
+		return WithCustomCode(document) is { } custom
+			? AfterBuild(id, custom, problems => ApplyChecked(id, profileId, branch, document, problems, based, serial, makesOpen))
+			: ApplyChecked(id, profileId, branch, document, Check(document), based, serial, makesOpen);
+	}
+
+	/// <summary>Why nothing can be applied on this state, or null.</summary>
+	/// <param name="based">The revision that the page knows.</param>
+	/// <param name="makesOpen">The user wants the branch to be the one that runs.</param>
+	private static string? WhyNot(long? id, BranchState state, int? based, bool makesOpen)
+	{
+		// Another page can have made another branch the one that runs. This one must not go back to its own unasked.
+		if (state.Running is not null && !makesOpen)
 		{
-			return Error(id, "profile.invalid", "The profile has problems that have to be fixed first.", problems);
+			return Error(id, "branch.stale", "Another branch of this profile runs now.");
+		}
+
+		// The stored profile is another one by now. Its changes would be lost without a word.
+		return based == state.Revision
+			? null
+			: Error(id, "revision.stale", "The profile was changed elsewhere since this page loaded it. Look at it again, then apply.");
+	}
+
+	/// <param name="serial">What the page knew when it asked, or null.</param>
+	private string ApplyChecked(long? id, string profileId, string branch, ProfileDocument document, Checked problems, int? based, long? serial, bool makesOpen)
+	{
+		if (problems.HasErrors)
+		{
+			return Error(id, "profile.invalid", "The profile has problems that have to be fixed first.", problems.Problems);
 		}
 
 		var text = ProfileJson.Write(document) + "\n";
-		var revision = store.Write(profileId, text);
-		RememberGiven(profileId, revision, text);
-		try
+		BranchState applied;
+		long now;
+		bool hasDraft;
+		lock (Sessions.Gate)
 		{
-			store.DeleteDraft(profileId);
-		}
-		catch (ProfileException)
-		{
-			// The profile is applied, which counts. What is left is a draft of an older state, and the page says so.
+			// The build of its code can take a minute.
+			Sessions.NoticeFiles(store);
+			if (StateOf(store, profileId, branch) is not { } state)
+			{
+				return Error(id, "profile.unknown", $"There is no profile '{profileId}'.");
+			}
+
+			if (WhyNot(id, state, based, makesOpen) is { } refused)
+			{
+				return refused;
+			}
+
+			// Edits that another page has made during that minute stay a draft, now of what is applied here.
+			var later = serial is null || serial == Sessions.Serial(state.Key) ? null : ReadDraft(store, state)?.Document;
+			var name = NameOf(profileId);
+			var ran = store.Branches(profileId).Open;
+			applied = new(profileId, branch, text, store.WriteBranch(profileId, branch, text), null);
+			RememberGiven(applied);
+			hasDraft = later is not null && ProfileJson.Write(later) + "\n" != text;
+			try
+			{
+				if (hasDraft)
+				{
+					KeepDraft(applied, later!, DateTime.UtcNow, HashOf(text));
+				}
+				else
+				{
+					store.DeleteDraft(profileId, branch);
+				}
+			}
+			catch (ProfileException)
+			{
+				// The profile is applied, which counts. What is left is a draft of an older state, and the page says so.
+			}
+
+			now = TellState(Sessions, store, applied, "applied", this);
+			if (ran != branch && StateOf(store, profileId, ran) is { } before)
+			{
+				// It is as it was, but doesn't run anymore. This page may have it open in the background too.
+				TellState(Sessions, store, before, "branch", null);
+			}
+
+			if (NameOf(profileId) != name || ran != branch)
+			{
+				TellList(Sessions, store, this, []);
+			}
 		}
 
 		//TODO: hand over to the new process without the outputs jumping (library design, section 6).
@@ -342,11 +538,19 @@ public sealed partial class EditorSession(IProfileStore store, string token, IPr
 		return Reply(id, json =>
 		{
 			json.WriteString("profile", profileId);
-			json.WriteNumber("revision", revision);
+			json.WriteNumber("revision", applied.Revision);
+			json.WriteNumber("serial", now);
 			json.WriteBoolean("restarted", restarted);
 			WriteProblems(json, problems);
+			if (hasDraft)
+			{
+				WriteDraft(json, store, applied);
+			}
 		});
 	}
+
+	private string? NameOf(string profileId) =>
+		store.List().FirstOrDefault(profile => ProfileIds.Comparer.Equals(profile.Id, profileId))?.Name;
 
 	private string Run(JsonElement root, long? id)
 	{
@@ -368,15 +572,51 @@ public sealed partial class EditorSession(IProfileStore store, string token, IPr
 					return Error(id, "profile.unknown", $"There is no profile '{profileId}'.");
 				}
 
-				// An imported profile is stored with its errors. Told here, the page can say so; later, only the tray could.
-				var problems = Check(ProfileJson.Parse(stored));
-				if (problems.Any(static problem => problem.Severity == ProblemSeverity.Error))
+				// Edits that only wait for their code are what the user wants to run.
+				ProfileDocument? waiting;
+				lock (Sessions.Gate)
 				{
-					return Error(id, "profile.invalid", "The profile as it was last applied has problems. Fix them and apply it first.", problems);
+					waiting = Settle(profileId) ? null : Waiting(profileId)?.Document;
+					stored = store.Read(profileId) ?? stored;
 				}
 
-				control.Run(profileId);
-				break;
+				if (waiting is not null && WithCustomCode(waiting) is { } edited && !Check(waiting).HasErrors)
+				{
+					var json = ProfileJson.Write(waiting);
+					return AfterBuild(id, edited, problems =>
+					{
+						lock (Sessions.Gate)
+						{
+							Settle(profileId, (json, problems));
+						}
+
+						return Start(Check(ProfileJson.Parse(store.Read(profileId) ?? stored)));
+					});
+				}
+
+				// An imported profile is stored with its errors. Told here, the page can say so; later, only the tray could.
+				var document = ProfileJson.Parse(stored);
+				return WithCustomCode(document) is { } custom ? AfterBuild(id, custom, Start) : Start(Check(document));
+
+				string Start(Checked problems)
+				{
+					if (problems.HasErrors)
+					{
+						return Error(id, "profile.invalid", "The profile has problems that have to be fixed first.", problems.Problems);
+					}
+
+					// Asked before the start: from then on, every draft is one that waits for Apply.
+					var isOlder = Waiting(profileId) is not null;
+					control.Run(profileId);
+					return Reply(id, json =>
+					{
+						// It runs, but not as the user sees it.
+						if (isOlder && store.SavedAt(profileId) is { } savedAt)
+						{
+							json.WriteString("startedWith", savedAt);
+						}
+					});
+				}
 			default:
 				//TODO: "automatic", once programs can start profiles.
 				return Error(id, "request.invalid", "The mode is manual or stop.");
@@ -394,6 +634,8 @@ public sealed partial class EditorSession(IProfileStore store, string token, IPr
 		}
 
 		var versions = store.Versions(profileId);
+		var branches = store.Branches(profileId);
+		var runs = IsRunning(profileId) ? branches.Find(branches.Open)?.Applied : null;
 		return Reply(id, json =>
 		{
 			json.WriteString("profile", profileId);
@@ -403,12 +645,92 @@ public sealed partial class EditorSession(IProfileStore store, string token, IPr
 				json.WriteStartObject();
 				json.WriteString("version", version.Version);
 				json.WriteString("savedAt", version.SavedAt.UtcDateTime);
+				var info = branches.Versions.GetValueOrDefault(version.Version);
+				// A named version stays when its branch is removed. It then belongs to all.
+				if (branches.Find(branches.BranchOf(version.Version)) is { } branch)
+				{
+					json.WriteString("branch", branch.Id);
+				}
+
+				json.WriteString("kind", info?.Kind ?? "applied");
+				if (info?.Name is { } name)
+				{
+					json.WriteString("name", name);
+				}
+
+				if (info?.About is { } about)
+				{
+					json.WriteString("about", about);
+				}
+
+				if (version.Version == runs)
+				{
+					json.WriteBoolean("runs", true);
+				}
+
 				json.WriteEndObject();
 			}
 
 			json.WriteEndArray();
 		});
 	}
+
+	/// <summary>The user keeps what the branch is now, with a name.</summary>
+	private string KeepVersion(JsonElement root, long? id)
+	{
+		var profileId = ProfileId(root);
+		var name = VersionName(root) ?? throw Invalid("The version needs a name.");
+		lock (Sessions.Gate)
+		{
+			if (StateOf(store, profileId, Text(root, "branch")) is not { } state)
+			{
+				return Error(id, "profile.unknown", $"There is no profile '{profileId}'.");
+			}
+
+			// The newest one may be just that state already. One with a name stays what the user has made of it.
+			var version = KeepVersion(state, 1, name);
+			if (version is null)
+			{
+				version = NewestVersion(state)!.Value.Version;
+				if (store.Branches(profileId).Versions.GetValueOrDefault(version.Version)?.Name is null)
+				{
+					store.NameVersion(profileId, version, name);
+				}
+				else
+				{
+					version = KeepVersion(state, 0, name)!;
+				}
+			}
+
+			TellVersions(profileId, this);
+			return Reply(id, json => json.WriteString("version", version.Version));
+		}
+	}
+
+	private string NameVersion(JsonElement root, long? id)
+	{
+		var profileId = ProfileId(root);
+		var name = VersionName(root);
+		if (Text(root, "version") is not { } text || StoredVersion.Parse(text) is not { } version)
+		{
+			return Error(id, "request.invalid", "The request needs the name of a version, as versions.list gives it.");
+		}
+
+		lock (Sessions.Gate)
+		{
+			store.NameVersion(profileId, version, name);
+			TellVersions(profileId, this);
+			return Reply(id, static _ => { });
+		}
+	}
+
+	/// <summary>Null if it has none, or only spaces.</summary>
+	private static string? VersionName(JsonElement root) => Text(root, "name")?.Trim() switch
+	{
+		null or "" => null,
+		{ Length: <= MaxNameLength } name => name,
+		_ => throw Invalid($"The name of a version has up to {MaxNameLength} characters."),
+	};
 
 	private string GetVersion(JsonElement root, long? id)
 	{
@@ -432,6 +754,7 @@ public sealed partial class EditorSession(IProfileStore store, string token, IPr
 		}
 
 		var document = ProfileJson.Parse(text);
+		document = Restored(profileId, document, store.Branches(profileId).Versions.GetValueOrDefault(version.Version)?.Globals);
 		return Reply(id, json =>
 		{
 			json.WriteString("profile", profileId);
@@ -442,15 +765,22 @@ public sealed partial class EditorSession(IProfileStore store, string token, IPr
 		});
 	}
 
-	private ImmutableArray<ProfileProblem> Check(ProfileDocument document)
+	/// <summary>Checks with what is known now. If the profile has custom code, this starts its build.</summary>
+	private Checked Check(ProfileDocument document)
 	{
 		try
 		{
-			return ProfileValidator.Validate(LoadedProfile.FromDocument(document, store.ReadDeviceFile));
+			if (WithCustomCode(document) is { } custom)
+			{
+				var state = Services.Builds!.Get(custom);
+				return new(ProfileValidator.Validate(custom, state.Kinds), state.Status);
+			}
+
+			return new(ProfileValidator.Validate(LoadedProfile.FromDocument(document, store.ReadDeviceFile)));
 		}
 		catch (ProfileException exception)
 		{
-			return exception.Problems;
+			return new(exception.Problems);
 		}
 	}
 
@@ -464,6 +794,16 @@ public sealed partial class EditorSession(IProfileStore store, string token, IPr
 				Path = "profile",
 				Message = "The request needs the id of a profile.",
 			});
+
+	private static void WriteProblems(Utf8JsonWriter json, Checked problems)
+	{
+		if (problems.Custom is { } custom and not CustomBuildStatus.None)
+		{
+			json.WriteString("custom", Name(custom));
+		}
+
+		WriteProblems(json, problems.Problems);
+	}
 
 	private static void WriteProblems(Utf8JsonWriter json, ImmutableArray<ProfileProblem> problems)
 	{

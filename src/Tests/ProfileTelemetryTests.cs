@@ -609,9 +609,9 @@ public sealed class ProfileTelemetryTests
 		public int Revision(string profileId) => 1;
 		public int Write(string profileId, string json) => throw new NotSupportedException();
 		public void Create(string name, string json) => throw new NotSupportedException();
-		public string? ReadDraft(string profileId) => null;
-		public void WriteDraft(string profileId, string text) => throw new NotSupportedException();
-		public void DeleteDraft(string profileId) => throw new NotSupportedException();
+		public string? ReadDraft(string profileId, string branch) => null;
+		public void WriteDraft(string profileId, string branch, string text) => throw new NotSupportedException();
+		public void DeleteDraft(string profileId, string branch) => throw new NotSupportedException();
 		public ImmutableArray<StoredVersion> Versions(string profileId) => [];
 		public string? ReadVersion(string profileId, StoredVersion version) => null;
 	}

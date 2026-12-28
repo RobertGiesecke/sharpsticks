@@ -1,0 +1,174 @@
+@* The settings of a custom type, as its description lists them. *@
+@using System.Text.Json
+@using System.Text.Json.Nodes
+@using SharpSticks.InputSynthesis.Mouse
+@if (Schema is not { } schema)
+{
+	@*TODO: "Find an extension", once packages can be searched and added here. *@
+	<p class="note custom-needs @(IsBuilding ? "d" : "bad")" data-needs="@Type">@(IsBuilding ? "Building your code…" : $"This {CustomText.Needs(Work, Type, Package)}. Its settings are kept.")</p>
+	return;
+}
+@{
+	var stored = CustomValueJson.ToElement(Values);
+}
+<div class="custom-form" data-type="@Type" data-about="@($"settings of {CustomText.Name(schema)}")">
+	@if (schema.Properties.OrEmpty().IsEmpty)
+	{
+		<p class="d custom-none">Nothing to set.</p>
+	}
+	@foreach (var setting in schema.Properties.OrEmpty())
+	{
+		var path = $"{ValuesPath}.{setting.Name}";
+		JsonElement? value = stored.TryGetProperty(setting.Name, out var found) ? found : null;
+		var label = CustomText.Label(setting);
+		<div class="custom-setting" data-setting="@setting.Name" @key="setting.Name">
+			<label class="d nm" for="@CustomText.FieldId(path)" title="@(setting.Description is { Length: > 0 } help ? $"{label}. {help}" : label)">@label</label>
+			<div class="custom-control">
+				@if (setting.List && value is null or { ValueKind: JsonValueKind.Array or JsonValueKind.Null })
+				{
+					var entries = value is { ValueKind: JsonValueKind.Array } list ? list.EnumerateArray().ToImmutableArray() : [];
+					@for (var number = 0; number < entries.Length; number++)
+					{
+						var index = number;
+						var entryPath = $"{path}[{index.ToString(CultureInfo.InvariantCulture)}]";
+						<div class="custom-entry">
+							<div class="custom-control">
+								<CustomField Work="Work" Setting="setting" Value="entries[index]" Path="@entryPath" IsEntry="true" ReadOnly="ReadOnly"
+								             OnChange="edit => ChangeEntries(setting, entries, list => { list[index] = edit.Value; }, edit, entryPath)"/>
+								@Messages(entryPath, schema)
+							</div>
+							@if (!ReadOnly)
+							{
+								<button class="q" type="button" title="Remove this entry." aria-label="@($"Remove entry {index + 1} of {label}")"
+								        @onclick="() => ChangeEntries(setting, entries, list => list.RemoveAt(index), new(null), path)">×</button>
+							}
+						</div>
+					}
+					@if (!ReadOnly)
+					{
+						@if (First(setting) is { } first)
+						{
+							<button class="b custom-add" type="button" data-action="Add entry to @label" id="@CustomText.FieldId(path)" @onclick="() => ChangeEntries(setting, entries, list => list.Add(first), new(null), path)">Add</button>
+						}
+						else
+						{
+							@* The entry needs a choice first, so the button asks for it. *@
+							<CustomField Work="Work" Setting="setting" Path="@path" IsEntry="true" Empty="Add" OnChange="edit => ChangeEntries(setting, entries, list => list.Add(edit.Value), edit, path)"/>
+						}
+					}
+					else if (entries.IsEmpty)
+					{
+						<span class="d">none</span>
+					}
+					@foreach (var problem in Work.Problems.Where(problem => problem.Path == path))
+					{
+						<span class="small bad custom-problem">@Say(problem, schema)</span>
+					}
+				}
+				else
+				{
+					<CustomField Work="Work" Setting="setting" Value="value" Path="@path" ReadOnly="ReadOnly" OnChange="edit => Change(setting.Name, edit)"/>
+					@Messages(path, schema)
+				}
+			</div>
+		</div>
+	}
+	@foreach (var stray in stored.EnumerateObject().Where(value => schema.Find(value.Name) is null).ToList())
+	{
+		<div class="custom-setting" data-setting="@stray.Name" @key="@("stray " + stray.Name)">
+			<span class="d nm" title="@stray.Name">@stray.Name</span>
+			<div class="custom-pick" id="@CustomText.FieldId($"{ValuesPath}.{stray.Name}")" tabindex="-1">
+				<span class="small bad">The code has no such setting anymore. Its value was @stray.Value.GetRawText()</span>
+				@if (!ReadOnly)
+				{
+					<button class="q" type="button" title="Remove this value." aria-label="@($"Remove {stray.Name}")" @onclick="() => Change(stray.Name, new(null) { IsRemoved = true })">×</button>
+				}
+			</div>
+		</div>
+	}
+	@* Inside another form, the field that has this one shows these. *@
+	@foreach (var problem in Work.Problems.Where(problem => !IsInner && (problem.Path == Path || problem.Path == $"{Path}.package")))
+	{
+		<span class="small bad custom-problem">@ProblemText.Message(Work, problem)</span>
+	}
+</div>
+
+@code {
+	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+	[Parameter, EditorRequired] public string Type { get; set; } = null!;
+	[Parameter] public string? Package { get; set; }
+
+	/// <summary>A type in the wrong place is as unknown as one that isn't there.</summary>
+	[Parameter, EditorRequired] public string Category { get; set; } = null!;
+
+	[Parameter, EditorRequired] public JsonObject Values { get; set; } = null!;
+
+	/// <summary>Where the custom type is in the profile, such as <c>routes[0].modifier</c>.</summary>
+	[Parameter, EditorRequired] public string Path { get; set; } = null!;
+
+	/// <summary>It belongs to a setting of another custom type.</summary>
+	[Parameter] public bool IsInner { get; set; }
+
+	[Parameter] public bool ReadOnly { get; set; }
+
+	/// <summary>Gets all settings with the changed one, and what else the change needs.</summary>
+	[Parameter, EditorRequired] public Action<JsonObject, CustomEdit> OnChange { get; set; } = null!;
+
+	private CustomSchema? Schema => Work.Kinds.Find(Type, Package) is { Schema: var schema } && schema.Category == Category ? schema : null;
+	private string ValuesPath => $"{Path}.{(Category == CustomCategories.Source ? "settings" : "values")}";
+	private bool IsBuilding => Work.Custom?.Status is null or CustomBuildStatus.Building;
+
+	private RenderFragment Messages(string path, CustomSchema schema) => @<text>
+		@foreach (var problem in Work.Problems.Where(problem => CustomText.IsAbout(problem, path)))
+		{
+			<span class="small @(problem.Severity == ProblemSeverity.Error ? "bad" : "d") custom-problem">@Say(problem, schema)</span>
+		}
+	</text>;
+
+	// The message names the type and the setting as the code does. Here it stands below the field.
+	private string Say(ProfileProblem problem, CustomSchema schema) => problem.Code == "value.missing" && problem.Message.Contains($"'{schema.Type}'", StringComparison.Ordinal)
+		? "This needs a value."
+		: ProblemText.Message(Work, problem);
+
+	private void Change(string name, CustomEdit edit)
+	{
+		var values = (JsonObject)Values.DeepClone();
+		if (edit.IsRemoved)
+		{
+			values.Remove(name);
+		}
+		else
+		{
+			values[name] = edit.Value;
+		}
+
+		OnChange(values, WithPath(edit, $"{ValuesPath}.{name}"));
+	}
+
+	private void ChangeEntries(CustomSettingSchema setting, ImmutableArray<JsonElement> entries, Action<List<JsonNode?>> change, CustomEdit edit, string path)
+	{
+		var list = entries.Select(static entry => JsonNode.Parse(entry.GetRawText())).ToList();
+		change(list);
+		Change(setting.Name, WithPath(edit, path) with { Value = new JsonArray([..list]), IsRemoved = list.Count == 0 && !setting.Required });
+	}
+
+	// A change further in, such as in the modifier of a setting, already has its path.
+	private static CustomEdit WithPath(CustomEdit edit, string path) => edit.Path.Length > 0 ? edit : edit with { Path = path };
+
+	/// <summary>What a new entry starts as. Null if it has to be chosen.</summary>
+	private JsonNode? First(CustomSettingSchema setting) => setting.Value switch
+	{
+		CustomValueKinds.Boolean => JsonValue.Create(false),
+		CustomValueKinds.Enum => setting.Options is [var option, ..] ? JsonValue.Create(option) : null,
+		CustomValueKinds.InputDevice => JsonValue.Create(Work.Document.Devices?.Keys.FirstOrDefault() ?? string.Empty),
+		CustomValueKinds.OutputDevice => JsonValue.Create(Work.Document.Outputs?.Keys.FirstOrDefault() ?? string.Empty),
+		CustomValueKinds.Layer => JsonValue.Create(Work.Layers[0].Id),
+		CustomValueKinds.MouseButton => JsonSerializer.SerializeToNode<MouseButton>(NamedMouseButton.Left,ProfileJsonContext.Default.MouseButton),
+		CustomValueKinds.Key or CustomValueKinds.AxisSource or CustomValueKinds.ButtonSource or CustomValueKinds.ButtonTarget
+			or CustomValueKinds.Modifier or CustomValueKinds.MacroAction => null,
+		CustomValueKinds.Ratio or CustomValueKinds.AxisPosition or CustomValueKinds.Exponent or CustomValueKinds.Factor or CustomValueKinds.MouseCounts
+			or CustomValueKinds.PerSecond or CustomValueKinds.Duration or CustomValueKinds.Number or CustomValueKinds.Integer or CustomValueKinds.ButtonNumber
+			=> JsonValue.Create(setting.Min ?? (setting.MinExclusive is { } above ? above + 1 : 0)) is var number && setting.Integer ? JsonValue.Create((long)(double)number) : number,
+		_ => JsonValue.Create(string.Empty),
+	};
+}

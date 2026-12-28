@@ -16,6 +16,9 @@ public sealed record CompiledProfile
 
 	/// <summary>Which route of the profile each library route came from, in the profile's order. For live values.</summary>
 	public ImmutableArray<RouteOrigin> Origins { get; init; } = [];
+
+	/// <summary>The computed sources that something uses.</summary>
+	public ImmutableArray<ComputedOrigin> ComputedSources { get; init; } = [];
 }
 
 /// <summary>A library route and the profile route it was made from. A route with zones gives one per zone.</summary>
@@ -30,16 +33,21 @@ public static partial class ProfileCompiler
 {
 	/// <param name="profile">The profile and its devices.</param>
 	/// <param name="deviceIds">The device id of each alias that is assigned to a device.</param>
+	/// <param name="customTypes">The custom types this program contains.</param>
 	/// <exception cref="ProfileException">The profile has errors, or uses a device that has no id.</exception>
-	public static CompiledProfile Compile(LoadedProfile profile, IReadOnlyDictionary<string, int> deviceIds)
+	public static CompiledProfile Compile(LoadedProfile profile, IReadOnlyDictionary<string, int> deviceIds,
+		CustomKinds? customTypes = null)
 	{
-		var problems = ProfileValidator.Validate(profile);
+		// A description alone is enough for an editor, but not to run anything.
+		var runnable = (customTypes ?? CustomKinds.Empty).Runnable;
+		var problems = ProfileValidator.Validate(profile, runnable);
 		return problems.Any(static problem => problem.Severity == ProblemSeverity.Error)
 			? throw new ProfileException([..problems.Where(static problem => problem.Severity == ProblemSeverity.Error)])
-			: new Compiler(profile, deviceIds).Run();
+			: new Compiler(profile, deviceIds, runnable).Run();
 	}
 
-	private sealed partial class Compiler(LoadedProfile profile, IReadOnlyDictionary<string, int> deviceIds)
+	private sealed partial class Compiler(LoadedProfile profile, IReadOnlyDictionary<string, int> deviceIds,
+		CustomKinds customTypes)
 	{
 		private readonly ProfileDocument _Document = profile.Document;
 		private readonly HashSet<string> _UsedDevices = [];
@@ -66,7 +74,16 @@ public static partial class ProfileCompiler
 				UsedDevices = [],
 				SynthesizesInput = SynthesizesInput(),
 			};
-			return compiled with { UsedDevices = [.._UsedDevices], Origins = [.._Origins] };
+			return compiled with
+			{
+				UsedDevices = [.._UsedDevices],
+				Origins = [.._Origins],
+				ComputedSources =
+				[
+					.._Computed.OrderBy(static source => source.Key, StringComparer.Ordinal)
+						.Select(static source => new ComputedOrigin { Id = source.Key, Source = source.Value }),
+				],
+			};
 		}
 
 		private bool SynthesizesInput() =>
@@ -304,6 +321,8 @@ public static partial class ProfileCompiler
 						Invert = mouse.Invert ?? false,
 						Recenter = mouse.Recenter is { } recenter ? Source(recenter) : null,
 					};
+				case ComputedAxisSourceDto computed:
+					return ComputedAxis(computed);
 				default:
 					throw Unknown(source);
 			}
@@ -316,6 +335,7 @@ public static partial class ProfileCompiler
 			MouseButtonSourceDto mouse => new MouseButtonBinding(mouse.Button),
 			ProcessSourceDto { Condition: ProcessConditionKind.Running } process => ProcessEvents.For(process.Program).Running,
 			ProcessSourceDto process => ProcessEvents.For(process.Program).Focused,
+			ComputedButtonSourceDto computed => (IComputedButtonSource)Computed(computed.Source),
 			_ => throw Unknown(source),
 		};
 
@@ -324,14 +344,16 @@ public static partial class ProfileCompiler
 			_UsedDevices.Add(alias);
 			return deviceIds.TryGetValue(alias, out var id)
 				? id
-				: throw new ProfileException(new ProfileProblem
-				{
-					Severity = ProblemSeverity.Error,
-					Code = "device.no-identity",
-					Path = $"devices.{alias}",
-					Message = $"'{profile.Devices[alias].Name ?? alias}' is used, but not assigned to a device.",
-				});
+				: throw NotAssigned(alias);
 		}
+
+		private ProfileException NotAssigned(string alias) => new(new ProfileProblem
+		{
+			Severity = ProblemSeverity.Error,
+			Code = "device.no-identity",
+			Path = $"devices.{alias}",
+			Message = $"'{profile.Devices[alias].Name ?? alias}' is used, but not assigned to a device.",
+		});
 
 		private uint OutputId(string id) => _Document.Outputs![id].DeviceId;
 
@@ -369,6 +391,7 @@ public static partial class ProfileCompiler
 				SourceAxis = ModifierAxis(value.Source),
 				Modifier = Modifier(value.Modifier),
 			},
+			CustomModifierDto custom => (IAxisModifier)ToCustom(custom),
 			_ => throw Unknown(modifier),
 		};
 
@@ -424,6 +447,7 @@ public static partial class ProfileCompiler
 			ActivateLayerDto activate => Macros.ActivateLayer(activate.Layer),
 			DeactivateLayerDto deactivate => Macros.DeactivateLayer(deactivate.Layer),
 			CycleLayersActionDto cycle => Macros.CycleLayers(LayerList(cycle.Layers).AsSpan()),
+			CustomActionDto custom => (IMacroAction)ToCustom(custom),
 			_ => throw Unknown(action),
 		};
 

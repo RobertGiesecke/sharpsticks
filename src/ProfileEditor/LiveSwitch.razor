@@ -28,7 +28,8 @@ else
 	{
 		var before = (_IsLive, _Note);
 		_IsLive = Sample is { IsLive: true };
-		_Note = _IsLive ? Preview?.Note(Sample!) : null;
+		// Without a running profile no game gets anything, and edits are stored at once.
+		_Note = _IsLive && Values is { IsWatch: false } ? Preview?.Note(Sample!) : null;
 		return (_IsLive, _Note) != before;
 	}
 }

@@ -1,0 +1,243 @@
+using System.Collections;
+using System.Runtime.CompilerServices;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+
+namespace SharpSticks.Profiles;
+
+/// <summary>A place in a profile that uses a custom type.</summary>
+internal interface ICustomDto
+{
+	string Type { get; }
+	string? Package { get; }
+	JsonObject Values { get; }
+
+	/// <summary>What the file calls <see cref="Values"/>.</summary>
+	string ValuesName => "values";
+}
+
+/// <summary>
+/// A type written in C# outside the library that profiles can use, such as a modifier. This one can be
+/// only the description. With the code, it is a <see cref="CustomKind{T}"/>.
+/// </summary>
+public record CustomKind
+{
+	public required CustomSchema Schema { get; init; }
+
+	/// <summary>The exact version of <see cref="CustomSchema.Package"/>, if it is known.</summary>
+	public string? PackageVersion { get; init; }
+
+	/// <summary>The type that <see cref="Create"/> returns and <see cref="Write"/> takes.</summary>
+	public Type? RuntimeType { get; init; }
+
+	/// <summary>
+	/// Makes the object from its stored settings. Null if only the description is known, as in the
+	/// browser: the settings can be checked then, but the profile can't run.
+	/// </summary>
+	public Func<CustomReader, object>? Create { get; init; }
+
+	/// <summary>The reverse, for an object that was made in C#.</summary>
+	public Action<object, CustomWriter>? Write { get; init; }
+}
+
+/// <summary>
+/// The custom type <typeparamref name="T"/>, with its code. The source generator makes one for each type
+/// with <see cref="DeriveConfigAttribute"/>.
+/// </summary>
+public sealed record CustomKind<T> : CustomKind where T : class
+{
+	public CustomKind() => RuntimeType = typeof(T);
+
+	/// <inheritdoc cref="CustomKind.Create"/>
+	public required new Func<CustomReader, T> Create
+	{
+		get;
+		init
+		{
+			field = value;
+			base.Create = value;
+		}
+	}
+
+	/// <inheritdoc cref="CustomKind.Write"/>
+	public required new Action<T, CustomWriter> Write
+	{
+		get;
+		init
+		{
+			field = value;
+			base.Write = (source, writer) => value((T)source, writer);
+		}
+	}
+}
+
+/// <summary>
+/// The custom types a program knows. The generator makes one named <c>CustomTypes.All</c> for each
+/// assembly. It can include those of other assemblies, see <see cref="GenerateExtensionExportAttribute"/>.
+/// </summary>
+[CollectionBuilder(typeof(CustomKinds), nameof(Create))]
+public sealed class CustomKinds : IReadOnlyCollection<CustomKind>
+{
+	private readonly ImmutableArray<CustomKind> _Own;
+	private readonly Dictionary<(string Type, string? Package), CustomKind> _ByName = [];
+	private readonly Dictionary<Type, CustomKind> _ByType = [];
+
+	private CustomKinds(ReadOnlySpan<CustomKind> own, ImmutableArray<CustomKinds> exports)
+	{
+		Exports = exports;
+		var kinds = ImmutableArray.CreateBuilder<CustomKind>(own.Length);
+		foreach (var kind in own)
+		{
+			if (!_ByName.TryAdd(Key(kind), kind))
+			{
+				ThrowIfDifferent(_ByName[Key(kind)], kind);
+				continue;
+			}
+
+			kinds.Add(kind);
+			if (kind.RuntimeType is { } type)
+			{
+				_ByType.TryAdd(type, kind);
+			}
+		}
+
+		_Own = kinds.ToImmutable();
+		Count = Distinct().Count;
+	}
+
+	public static CustomKinds Empty { get; } = new([], []);
+
+	/// <summary>The other lists that this one passes on. Everything here also finds what they have.</summary>
+	public ImmutableArray<CustomKinds> Exports { get; }
+
+	/// <exception cref="ArgumentException">Two different types have the same name and package.</exception>
+	public static CustomKinds Create(ReadOnlySpan<CustomKind> kinds) => new(kinds, []);
+
+	/// <param name="own">The types that are only in this list.</param>
+	/// <param name="exports">Lists to pass on. Several of them can have the same type.</param>
+	/// <exception cref="ArgumentException">Two different types have the same name and package.</exception>
+	public static CustomKinds Create(ReadOnlySpan<CustomKind> own, ReadOnlySpan<CustomKinds> exports) => new(own, [..exports]);
+
+	/// <summary>For a program without the code, which got the descriptions from one that has it.</summary>
+	/// <exception cref="ArgumentException">Two of them have the same name and package.</exception>
+	public static CustomKinds FromSchemas(IEnumerable<CustomSchema> schemas) =>
+		Create([..schemas.Select(static schema => new CustomKind { Schema = schema })]);
+
+	/// <summary>Reads what <see cref="WriteSchemas"/> has written.</summary>
+	/// <exception cref="JsonException">It is something else.</exception>
+	public static CustomKinds ReadSchemas(JsonElement json) =>
+		json.ValueKind == JsonValueKind.Array
+			? FromSchemas(json.EnumerateArray().Select(CustomSchema.Read))
+			: throw new JsonException("The descriptions of custom types are an array.");
+
+	/// <summary>Writes an array with the description of each.</summary>
+	public void WriteSchemas(Utf8JsonWriter writer)
+	{
+		writer.WriteStartArray();
+		foreach (var kind in this)
+		{
+			kind.Schema.Write(writer);
+		}
+
+		writer.WriteEndArray();
+	}
+
+	/// <summary>
+	/// The same types as parts of a NuGet package. For a program that was made from a list of packages
+	/// and so knows where each assembly came from. <see cref="Exports"/> stay as they are, because they
+	/// come from other assemblies.
+	/// </summary>
+	public CustomKinds InPackage(string id, string? version = null) => new(
+	[
+		.._Own.Select(kind => kind with { Schema = kind.Schema with { Package = id }, PackageVersion = version }),
+	], Exports);
+
+	public int Count { get; }
+
+	/// <param name="key">The name from <see cref="DeriveConfigAttribute"/>, as profiles store it.</param>
+	/// <param name="kind">The type with that name.</param>
+	/// <param name="package">Two packages can use the same name, so it only finds the one of this package.</param>
+	public bool TryGet(string key, [NotNullWhen(true)] out CustomKind? kind, string? package = null)
+	{
+		if (_ByName.TryGetValue(Key(key, package), out kind))
+		{
+			return true;
+		}
+
+		foreach (var export in Exports)
+		{
+			if (export.TryGet(key, out kind, package))
+			{
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/// <inheritdoc cref="TryGet"/>
+	/// <param name="type">The name from <see cref="DeriveConfigAttribute"/>.</param>
+	/// <returns>Null if there is none.</returns>
+	public CustomKind? Find(string type, string? package = null) => TryGet(type, out var kind, package) ? kind : null;
+
+	/// <summary>The kind that this object can be stored as.</summary>
+	public CustomKind? FindFor(object value) => Find(value.GetType());
+
+	/// <summary>The kind of the type itself.</summary>
+	public CustomKind<T>? Find<T>() where T : class => Find(typeof(T)) as CustomKind<T>;
+
+	private CustomKind? Find(Type type) =>
+		_ByType.GetValueOrDefault(type) ?? Exports.Select(export => export.Find(type)).FirstOrDefault(static kind => kind is not null);
+
+	internal CustomKind? Find(ICustomDto custom, string category) =>
+		Find(custom.Type, custom.Package) is { } kind && kind.Schema.Category == category ? kind : null;
+
+	/// <summary>Those whose code is here.</summary>
+	internal CustomKinds Runnable =>
+		this.All(static kind => kind.Create is not null) ? this : Create([..this.Where(static kind => kind.Create is not null)]);
+
+	/// <summary>Several ways can lead to the same type, and it is listed once.</summary>
+	private Dictionary<(string, string?), CustomKind> Distinct()
+	{
+		var kinds = new Dictionary<(string, string?), CustomKind>();
+		Add(this);
+		return kinds;
+
+		void Add(CustomKinds list)
+		{
+			foreach (var kind in list._Own)
+			{
+				if (!kinds.TryAdd(Key(kind), kind))
+				{
+					ThrowIfDifferent(kinds[Key(kind)], kind);
+				}
+			}
+
+			foreach (var export in list.Exports)
+			{
+				Add(export);
+			}
+		}
+	}
+
+	private static void ThrowIfDifferent(CustomKind first, CustomKind second)
+	{
+		if (!ReferenceEquals(first, second) && (first.RuntimeType is null || first.RuntimeType != second.RuntimeType))
+		{
+			throw new ArgumentException(first.RuntimeType is null || second.RuntimeType is null
+				? $"There are two custom types named '{first.Schema.Type}'."
+				: $"'{first.RuntimeType}' and '{second.RuntimeType}' are both named '{first.Schema.Type}'.");
+		}
+	}
+
+	private static (string, string?) Key(CustomKind kind) => Key(kind.Schema.Type, kind.Schema.Package);
+
+	// NuGet ids don't differ by case.
+	private static (string, string?) Key(string type, string? package) =>
+		(type, package is null ? null : ProfileIds.Normalize(package));
+
+	public IEnumerator<CustomKind> GetEnumerator() =>
+		Exports.IsEmpty ? ((IEnumerable<CustomKind>)_Own).GetEnumerator() : Distinct().Values.GetEnumerator();
+
+	IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+}

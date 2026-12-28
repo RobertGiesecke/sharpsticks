@@ -1,0 +1,141 @@
+@* How the build of the user's own code goes: one word in the header, or everything about it above the problems. *@
+@if (Work.Custom is not { } custom)
+{
+	return;
+}
+@if (!IsList)
+{
+	@if (_IsAsking)
+	{
+		<span class="d nm" id="custom-state">Reloading extensions…</span>
+	}
+	else if (Newest == CustomBuildStatus.Building)
+	{
+		<span class="d nm" id="custom-state" title="@(custom.Loaded is null ? "You can go on editing." : $"You can go on editing. The editor still uses the code from {CustomText.Time(custom.Loaded)}.")">Building extensions…</span>
+	}
+	else if (!custom.PackagesToAgree.IsDefaultOrEmpty)
+	{
+		<button class="q bad" id="custom-state" data-action="Show the packages to allow" title="@($"{CustomText.NeedsPermission} Click for the packages.")" @onclick="OnOpen">Packages to allow</button>
+	}
+	else if (Newest == CustomBuildStatus.Failed)
+	{
+		<button class="q bad" id="custom-state" data-action="Show the errors of your extensions" title="@(custom.Loaded is null ? "Your code doesn’t build. You can go on editing. Click for the errors." : $"Your code doesn’t build. The editor still uses the code from {CustomText.Time(custom.Loaded)}. Click for the errors.")"
+		        @onclick="OnOpen">Extensions: @(custom.Errors.OrEmpty().Count() is 1 ? "1 error" : $"{custom.Errors.OrEmpty().Count()} errors")</button>
+	}
+	else if (custom.IsStale)
+	{
+		<button class="b on" id="custom-reload" title="@CustomText.StaleTitle(custom)" @onclick="ReloadAsync">Reload extensions</button>
+	}
+}
+else if (Newest == CustomBuildStatus.Failed)
+{
+	@if (!custom.PackagesToAgree.IsDefaultOrEmpty)
+	{
+		<div class="custom-agree" id="packages">
+			<p>@CustomText.NeedsPermission These packages haven’t run on this PC yet:</p>
+			@foreach (var package in custom.PackagesToAgree)
+			{
+				<div class="custom-package"><span class="nm">@package.Id</span><span class="m">@package.Version</span></div>
+			}
+			<p class="d small">A package can do everything you can do on this PC, and its code already runs while it is built.</p>
+			<button class="b" id="packages-agree" disabled="@_IsAsking" @onclick="AgreeAsync">Allow these packages to run on this PC</button>
+		</div>
+	}
+	@foreach (var error in custom.Errors.OrEmpty())
+	{
+		<div class="custom-error" title="@error.Code">
+			<span class="bad">@error.Message</span>
+			@Place(error.File, error.Line)
+		</div>
+	}
+	@if (custom.PackagesToAgree.IsDefaultOrEmpty)
+	{
+		<button class="b custom-retry" id="custom-retry" data-action="Build extensions again" data-why="it is being built" title="Saving a file of your code tries it again too." disabled="@_IsAsking" @onclick="RetryAsync">Build again</button>
+	}
+}
+@if (IsList && CustomText.ApplyNote(Work) is { } note)
+{
+	<p class="d small note" id="custom-apply-note">
+		@note
+		@if (custom.IsStale)
+		{
+			<button class="q" id="custom-reload-list" data-action="Reload extensions" title="@CustomText.StaleTitle(custom)" disabled="@_IsAsking" @onclick="ReloadAsync">Reload</button>
+		}
+	</p>
+}
+@if (IsList && Work.Code is { } code)
+{
+	@* Their messages are in the list of problems, which leads to the route. This is the way to the code. *@
+	@foreach (var stopped in code.Stopped.Where(static stopped => stopped.File is not null).DistinctBy(static stopped => (stopped.File, stopped.Line)))
+	{
+		<div class="custom-error custom-stopped">
+			<span class="d small">An error in your code came from here:</span>
+			@Place(stopped.File, stopped.Line)
+		</div>
+	}
+}
+@if (IsList && _Failure is not null)
+{
+	<p class="bad note">@_Failure</p>
+}
+
+@code {
+	private bool _IsAsking;
+	private string? _Failure;
+
+	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+
+	/// <summary>With all errors, for the list of problems.</summary>
+	[Parameter] public bool IsList { get; set; }
+
+	[Parameter] public EventCallback OnOpen { get; set; }
+
+	private RenderFragment Place(string? file, int? line) => @<text>
+		@if (file is not null)
+		{
+			<span class="m d small">@file@(line is { } number ? $", line {number}" : null)</span>
+			@* The program that was used last comes first. *@
+			@if (Work.Code is { Programs: [var program, ..] } code)
+			{
+				<button class="q custom-open" data-action="Open the error in @program.Name" data-about="@($"{file}, line {line}")" title="Open this place in @program.Name" @onclick="() => code.OpenAsync(!CustomText.IsGlobal(file), program, file, line)">Open in @program.Name</button>
+			}
+		}
+	</text>;
+
+	/// <summary>How the newest state of the files is doing. An older one can still be in use.</summary>
+	private CustomBuildStatus Newest => Work.Custom!.Newer ?? Work.Custom.Status;
+
+	private async Task ReloadAsync()
+	{
+		await AskAsync(static code => code.ReloadAsync());
+		if (_Failure is { } failure)
+		{
+			Work.Say(failure);
+		}
+	}
+
+	private Task RetryAsync() => AskAsync(static code => code.LoadAsync(retry: true));
+
+	private Task AgreeAsync()
+	{
+		var packages = Work.Custom!.PackagesToAgree;
+		return AskAsync(code => code.AgreeAsync(packages));
+	}
+
+	private async Task AskAsync(Func<CustomCode, Task> ask)
+	{
+		(_IsAsking, _Failure) = (true, null);
+		try
+		{
+			await ask(Work.Code!);
+		}
+		catch (HostException exception)
+		{
+			_Failure = CustomErrors.Message(exception, Work);
+		}
+		finally
+		{
+			_IsAsking = false;
+		}
+	}
+}

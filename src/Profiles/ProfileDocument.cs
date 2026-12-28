@@ -38,6 +38,12 @@ public sealed record ProfileDocument
 	/// <summary>Shared modifiers, used through <see cref="CurveReferenceDto"/>.</summary>
 	public ImmutableSortedDictionary<string, ModifierDto>? Curves { get; init; }
 
+	/// <summary>
+	/// Axes and buttons that are worked out from other inputs, used through <see cref="ComputedAxisSourceDto"/>
+	/// and <see cref="ComputedButtonSourceDto"/>.
+	/// </summary>
+	public ImmutableSortedDictionary<string, ComputedSourceDto>? Computed { get; init; }
+
 	public ImmutableArray<LayerDto>? Layers { get; init; }
 	public ImmutableArray<LayerControlDto>? LayerControls { get; init; }
 	public ImmutableArray<RouteDto>? Routes { get; init; }
@@ -46,13 +52,57 @@ public sealed record ProfileDocument
 	public JsonObject? Ui { get; init; }
 }
 
-/// <summary>An extension from NuGet.</summary>
+/// <summary>
+/// A source written in C# that reads other inputs. Its type says whether it gives an axis or a button.
+/// One that nothing uses doesn't run.
+/// </summary>
+public sealed record ComputedSourceDto : ICustomDto
+{
+	/// <summary>The <c>kind</c> of a source that uses one.</summary>
+	internal const string Kind = "computed";
+
+	/// <summary>Shown in lists.</summary>
+	public string? Name { get; init; }
+
+	/// <summary>The name from <see cref="DeriveConfigAttribute"/>.</summary>
+	public required string Type { get; init; }
+
+	/// <inheritdoc cref="CustomModifierDto.Package"/>
+	public string? Package { get; init; }
+
+	/// <summary>Its settings, among them the inputs that it reads. See <see cref="CustomSchema"/>.</summary>
+	public required JsonObject Settings { get; init; }
+
+	JsonObject ICustomDto.Values => Settings;
+	string ICustomDto.ValuesName => "settings";
+}
+
+/// <summary>An extension: a NuGet package, from the user's own code, a file or nuget.org.</summary>
 public sealed record PackageDto
 {
+	/// <summary>The version of an extension of the user that was never built. No package has it.</summary>
+	public const string NothingBuilt = "0.0.0-debug";
+
 	public required string Id { get; init; }
+
+	/// <summary>
+	/// Goes with the newest build of the user's own code. <see cref="Version"/> still names the build in use, and
+	/// "Reload extensions" moves it. Without this, the version stays until the user chooses another one.
+	/// </summary>
+	[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+	public bool Follow { get; init; }
 
 	/// <summary>One exact version, never a range.</summary>
 	public required string Version { get; init; }
+
+	/// <summary>
+	/// No entry of the profile itself: the package is one for all profiles, and this is the version that a kept state of the
+	/// profile ran with. It is used instead of the current one until "Reload extensions" takes this entry out.
+	/// </summary>
+	[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+	public bool Global { get; init; }
+
+	internal bool Is(string id) => ProfileIds.Comparer.Equals(Id, id);
 }
 
 /// <summary>The script a profile was exported from.</summary>

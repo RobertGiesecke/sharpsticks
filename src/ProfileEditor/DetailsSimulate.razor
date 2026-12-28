@@ -4,7 +4,7 @@
 @inject IJSRuntime Js
 <label class="simulate" title="Move the input without touching the device. Hold Shift for finer steps.">
 	<span>Simulate input</span>
-	<input id="sim" type="range" min="-100" max="100" step="any" @bind:get="DetailsText.Number(Percent)" @bind:set="Set" @bind:event="oninput"
+	<input id="sim" data-action="Simulate the input" type="range" min="-100" max="100" step="any" @bind:get="DetailsText.Number(Percent)" @bind:set="Set" @bind:event="oninput"
 	       @onkeydown="OnKey" @onkeyup="() => { _Nudge = 0.0; }"
 	       @onpointerdown="OnDown" @onpointermove="OnMove" @onpointerup="OnUp" @onpointercancel="OnUp"/>
 </label>

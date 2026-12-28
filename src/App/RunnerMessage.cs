@@ -23,6 +23,12 @@ internal sealed record RunnerMessage(RunnerStatus Status, string? Text = null)
 	/// <summary>Ends the profile. The other lines in this direction are <see cref="TelemetryWatch"/>.</summary>
 	public const string StopCommand = "stop";
 
+	/// <summary>
+	/// The file of a profile that is only watched has changed. What <see cref="TelemetryWatch"/> says after this is
+	/// for the new state.
+	/// </summary>
+	public const string ReloadCommand = "reload";
+
 	public string ToLine() => JsonSerializer.Serialize(this, RunnerMessageContext.Default.RunnerMessage);
 
 	public static RunnerMessage? FromLine(string line)

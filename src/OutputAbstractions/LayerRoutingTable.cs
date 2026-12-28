@@ -12,10 +12,14 @@ internal readonly record struct AxisSourceEvent(int DeviceId, Axis Axis)
 {
 	/// <summary>
 	/// The key "same source" compares by: a joystick axis is the same source whatever its
-	/// invert/deadzone settings; any other source compares by its own equality.
+	/// invert/deadzone settings, and so is a computed one; any other source compares by its own equality.
 	/// </summary>
-	public static object KeyOf(IAxisSource source) =>
-		source is AxisBinding binding ? new AxisSourceEvent(binding.DeviceId, binding.Axis) : source;
+	public static object KeyOf(IAxisSource source) => source switch
+	{
+		AxisBinding binding => new AxisSourceEvent(binding.DeviceId, binding.Axis),
+		ComputedAxisBinding computed => computed.Source,
+		_ => source,
+	};
 }
 internal readonly record struct MouseTargetEvent(MouseDirection Direction);
 internal readonly record struct ScrollTargetEvent(ScrollAxis Axis, MouseScrollUnit Unit);

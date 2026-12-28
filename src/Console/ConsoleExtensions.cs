@@ -43,6 +43,12 @@ public static class ConsoleExtensions<TInputDevice, TOutputDevice>
 		public ImmutableArray<TInputDevice>? ConnectedDevices { get; init; }
 		public ImmutableArray<IConfigurableRoute> Routes { get; init; } = [];
 		public ImmutableArray<Layer> Layers { get; init; } = [];
+
+		/// <summary>
+		/// The script's own types with <see cref="DeriveConfigAttribute"/>: <c>CustomTypes.All</c>. Only for
+		/// exporting the script as a profile. Without it they are exported as placeholders.
+		/// </summary>
+		public Profiles.CustomKinds? CustomTypes { get; init; }
 	}
 
 	public static PooledList<TInputDevice> EnumerateConnectedDevices() =>

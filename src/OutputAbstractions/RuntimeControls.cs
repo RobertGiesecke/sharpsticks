@@ -18,14 +18,20 @@ public enum RuntimeControlKind
 
 	/// <summary>The number is the usage on the HID keyboard page.</summary>
 	Key,
+
+	/// <summary>The number is the place in <see cref="ITraceableRuntime.ComputedSources"/>.</summary>
+	ComputedAxis,
+
+	/// <inheritdoc cref="ComputedAxis"/>
+	ComputedButton,
 }
 
 /// <summary>
 /// One control that a runtime reads: everything that its joysticks have, and of mouse and keyboard only
-/// what its routes name. Its place in <see cref="ITraceableRuntime.Controls"/> is its number in a trace.
+/// what its routes name, also of computed sources. A control's place in <see cref="ITraceableRuntime.Controls"/> is its number in a trace.
 /// </summary>
 /// <param name="Kind">What it is.</param>
-/// <param name="DeviceId">The joystick. 0 for mouse and keyboard.</param>
+/// <param name="DeviceId">The joystick. 0 for everything else.</param>
 /// <param name="Number">Which one, see <see cref="RuntimeControlKind"/>.</param>
 public readonly record struct RuntimeControl(RuntimeControlKind Kind, int DeviceId, int Number);
 
@@ -34,7 +40,8 @@ public readonly record struct RuntimeControl(RuntimeControlKind Kind, int Device
 /// <param name="Value">The position of an axis, the running count of a mouse axis, or 1 and 0 for a button.</param>
 /// <param name="Min">Only for a joystick axis.</param>
 /// <param name="Max">Only for a joystick axis.</param>
-public readonly record struct ControlSample(bool IsAvailable, long Value, int Min = 0, int Max = 0);
+/// <param name="Position">Only for a computed axis, which has no whole numbers: from -1 to 1, or from 0 to 1.</param>
+public readonly record struct ControlSample(bool IsAvailable, long Value, int Min = 0, int Max = 0, double Position = 0);
 
 /// <summary>The controls of a joystick, also of one that no runtime reads.</summary>
 public static class JoystickControls
@@ -111,6 +118,8 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 
 	ImmutableArray<RuntimeControl> ITraceableRuntime.Controls => Controls;
 
+	ImmutableArray<object?> ITraceableRuntime.ComputedSources => [.._ComputedSlots.Select(static slot => slot.Source)];
+
 	private ImmutableArray<RuntimeControl> Controls
 	{
 		get
@@ -123,6 +132,9 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 					.._MouseAxisSlots.Select(static slot => new RuntimeControl(RuntimeControlKind.MouseAxis, 0, (int)slot.Axis)).Distinct(),
 					.._MouseButtonSlots.Select(static slot => new RuntimeControl(RuntimeControlKind.MouseButton, 0, slot.Button.Index)),
 					.._KeySlots.Select(static slot => new RuntimeControl(RuntimeControlKind.Key, 0, slot.Usage)),
+					..Enumerable.Range(0, _ComputedSlots.Length).Where(index => _ComputedSlots[index].Source is not null)
+						.Select(index => new RuntimeControl(
+							_ComputedSlots[index].Axis is null ? RuntimeControlKind.ComputedButton : RuntimeControlKind.ComputedAxis, 0, index)),
 				];
 			}
 
@@ -137,7 +149,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		{
 			var control = _Controls[index];
 			trace.RecordControl(index, SampleControl(control, _ControlBindings[index]),
-				isButton: control.Kind is not (RuntimeControlKind.Axis or RuntimeControlKind.MouseAxis));
+				isButton: control.Kind is not (RuntimeControlKind.Axis or RuntimeControlKind.MouseAxis or RuntimeControlKind.ComputedAxis));
 		}
 	}
 
@@ -162,6 +174,12 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 					: default;
 			case RuntimeControlKind.MouseButton:
 				return _MouseState is { } mouse ? new(true, mouse.IsButtonPressed(new(control.Number)) ? 1 : 0) : default;
+			case RuntimeControlKind.ComputedAxis:
+				var axis = _ComputedSlots[control.Number].Slot;
+				return _AxisAvailable[axis] ? new(true, 0, Position: _AxisValues[axis]) : default;
+			case RuntimeControlKind.ComputedButton:
+				var button = _ComputedSlots[control.Number].Slot;
+				return _ButtonsAvailable[button] ? new(true, _ButtonsPressed[button] ? 1 : 0) : default;
 			default:
 				return _KeyboardState is { } keyboard ? new(true, keyboard.IsKeyDown(control.Number) ? 1 : 0) : default;
 		}

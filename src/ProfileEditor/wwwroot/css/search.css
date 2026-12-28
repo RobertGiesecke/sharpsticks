@@ -4,7 +4,10 @@
 .ss header .places .b:last-child { padding: 0 3px; }
 .ss header .places svg { display: block; }
 .ss header .b, .ss header .q { flex: none; }
-.ss header .search-open { margin: 0 auto; width: 340px; text-align: left; color: var(--dim); }
+/* Of the texts in the header, the notice gives way first: all of it is in its tooltip, and it goes away. */
+.ss header #notice { flex: 0 100 auto; min-width: 100px; }
+/* When the header is full, the search gives its room to the names first, and only then are they cut off. */
+.ss header .search-open { flex: 0 1000 340px; min-width: 172px; margin: 0 auto; text-align: left; color: var(--dim); }
 .ss header .search-open .m { float: right; }
 
 /* Above everything that a pane puts on top of itself. */
@@ -17,6 +20,10 @@
 .ss .search-list { height: 392px; overflow-y: auto; border-top: 1px solid var(--line); position: relative; }
 .ss .search-list .row { height: 28px; grid-template-columns: minmax(0, 1fr) minmax(0, auto) 84px; }
 .ss .search-list p, .ss .history-list p { margin: 0; padding: 8px 10px; }
+.ss .search-keys { margin-left: 10px; padding: 0 5px; border: 1px solid var(--line); border-radius: 3px; }
+.ss .search-head { padding: 5px 10px 3px; background: var(--bg); border-bottom: 1px solid var(--line); }
+.ss .search-off { cursor: default; }
+.ss .search-off > .nm:first-child { opacity: .55; }
 .ss .search-new { color: var(--ac); }
 
 .ss .history-back { position: fixed; inset: 0; z-index: 7; }

@@ -4,8 +4,14 @@ using SharpSticks.Profiles;
 namespace SharpSticks.App;
 
 /// <summary>The profile folder as the editor sees it: by profile id, never by path.</summary>
-internal sealed class ProfileStore(ProfileCatalog catalog, Func<ProfileEntry?> running) : IProfileStore
+internal sealed partial class ProfileStore(ProfileCatalog catalog, Func<ProfileEntry?> running) : IProfileStore
 {
+	/// <summary>
+	/// See <see cref="IExtensionPackages.GlobalsOf"/>. Asked for each version that is kept. Null where nothing is known of
+	/// extensions.
+	/// </summary>
+	public Func<string, ImmutableArray<PackageDto>?>? GlobalsOf { get; set; }
+
 	public ImmutableArray<StoredProfile> List()
 	{
 		var runningPath = running()?.Path;
@@ -30,7 +36,7 @@ internal sealed class ProfileStore(ProfileCatalog catalog, Func<ProfileEntry?> r
 
 		try
 		{
-			return File.ReadAllText(entry.Path);
+			return SafeRead.Text(entry.Path);
 		}
 		catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
 		{
@@ -43,7 +49,7 @@ internal sealed class ProfileStore(ProfileCatalog catalog, Func<ProfileEntry?> r
 	{
 		try
 		{
-			return ProfileJson.ParseDevices(File.ReadAllText(Path.Combine(catalog.Folder, name)));
+			return ProfileJson.ParseDevices(SafeRead.Text(Path.Combine(catalog.Folder, name)));
 		}
 		catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
 		{
@@ -54,7 +60,18 @@ internal sealed class ProfileStore(ProfileCatalog catalog, Func<ProfileEntry?> r
 	private readonly Lock _Gate = new();
 	private readonly Dictionary<string, int> _Revisions = new(StringComparer.OrdinalIgnoreCase);
 
-	// Counted from the start of the app. A file changed by another program is not noticed yet.
+	/// <summary>A profile's file as the store has read or written it last.</summary>
+	/// <param name="IsReadable">False while it is broken. The rest is then from before.</param>
+	private sealed record KnownFile(string Path, string Name, string Text, bool IsReadable = true)
+	{
+		/// <summary>Whether both are the same line in the list of profiles.</summary>
+		public bool IsListedAs(KnownFile other) => Path == other.Path && Name == other.Name && IsReadable == other.IsReadable;
+	}
+
+	// Null until the first Refresh. What the files were like before that is not known.
+	private Dictionary<string, KnownFile>? _Known;
+
+	// Counted from the start of the app.
 	public int Revision(string profileId)
 	{
 		lock (_Gate)
@@ -63,46 +80,127 @@ internal sealed class ProfileStore(ProfileCatalog catalog, Func<ProfileEntry?> r
 		}
 	}
 
-	public int Write(string profileId, string json)
+	public FolderChanges Refresh()
 	{
-		if (Find(profileId) is not { } entry)
-		{
-			throw Unreadable(string.Empty, new FileNotFoundException($"There is no profile '{profileId}'."));
-		}
-
 		try
 		{
 			lock (_Gate)
 			{
-				//TODO: names, branches and the limit of kept versions (library design, section 6c).
-				Directory.CreateDirectory(VersionFolder(profileId));
-				var now = DateTimeOffset.UtcNow;
-				KeepOldState(profileId, entry.Path, now);
-
-				// Kept first: if this fails, the profile is still the old one.
-				var version = VersionPath(profileId, now);
-				File.WriteAllText(version, json);
-				try
-				{
-					// Written next to the file and moved over it, so that a crash leaves one of the two whole.
-					var temporary = entry.Path + ".new";
-					File.WriteAllText(temporary, json);
-					File.Move(temporary, entry.Path, overwrite: true);
-				}
-				catch
-				{
-					// It was never applied, so it is no version.
-					File.Delete(version);
-					throw;
-				}
-
-				return _Revisions[profileId] = _Revisions.GetValueOrDefault(profileId, 1) + 1;
+				return RefreshNow();
 			}
 		}
 		catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
 		{
-			throw Unreadable(string.Empty, exception);
+			// Whatever it is, the next look finds it.
+			return FolderChanges.None;
 		}
+	}
+
+	private FolderChanges RefreshNow()
+	{
+		var now = new Dictionary<string, KnownFile>(StringComparer.OrdinalIgnoreCase);
+		foreach (var entry in Readable())
+		{
+			now.TryAdd(entry.Id!, new(entry.Path, entry.Name, SafeRead.Text(entry.Path)));
+		}
+
+		if (_Known is not { } before)
+		{
+			_Known = now;
+			return FolderChanges.None;
+		}
+
+		var removed = ImmutableArray.CreateBuilder<string>();
+		foreach (var (id, file) in before)
+		{
+			if (now.ContainsKey(id))
+			{
+				continue;
+			}
+
+			// Half written, or broken by hand: it is still that profile. Another profile in the file is not.
+			if (File.Exists(file.Path) && !now.Values.Any(other => string.Equals(other.Path, file.Path, StringComparison.OrdinalIgnoreCase)))
+			{
+				now[id] = file with { IsReadable = false };
+			}
+			else
+			{
+				removed.Add(id);
+			}
+		}
+
+		var changed = ImmutableArray.CreateBuilder<string>();
+		var isListChanged = removed.Count > 0;
+		foreach (var (id, file) in now)
+		{
+			var old = before.GetValueOrDefault(id);
+			isListChanged |= old?.IsListedAs(file) != true;
+			if (old?.Text != file.Text)
+			{
+				// Also for a new file: the same id may have been here before, with another text.
+				_Revisions[id] = _Revisions.GetValueOrDefault(id, 1) + 1;
+				if (old is not null)
+				{
+					changed.Add(id);
+				}
+			}
+		}
+
+		_Known = now;
+		return new() { Changed = changed.ToImmutable(), Removed = removed.ToImmutable(), IsListChanged = isListChanged };
+	}
+
+	/// <summary>The store has written this file itself. Under the gate.</summary>
+	private void Remember(string path, string json)
+	{
+		if (_Known is not null && ProfileCatalog.ReadEntry(path) is { IsReadable: true, Id: { } id } entry)
+		{
+			_Known[id] = new(path, entry.Name, json);
+		}
+	}
+
+	public int Write(string profileId, string json) => WriteBranch(profileId, null, json);
+
+	/// <param name="branch">Null for the one that runs.</param>
+	public int WriteBranch(string profileId, string? branch, string json) => Change(profileId, path =>
+	{
+		Directory.CreateDirectory(VersionFolder(profileId));
+		var before = ReadBranches(profileId);
+		var target = before.Find(branch ?? before.Open) ?? throw NoBranch(branch!);
+		var list = KeepOldState(profileId, path, before);
+
+		// Kept first: if this fails, the profile is still the old one.
+		var version = NewVersion(profileId);
+		list = Keep(profileId, list, version, target.Id, json, null);
+		int revision;
+		try
+		{
+			WriteBranches(profileId, list.With(list.Find(target.Id)! with { Applied = version }) with { Open = target.Id });
+			revision = Replace(profileId, path, json);
+		}
+		catch
+		{
+			// It was never applied, so it is no version.
+			WriteBranches(profileId, before);
+			File.Delete(VersionPath(profileId, version));
+			throw;
+		}
+
+		Thin(profileId);
+		return revision;
+	});
+
+	public int Save(string profileId, string json) => Change(profileId, path => Replace(profileId, path, json));
+
+	public DateTime? SavedAt(string profileId) => Find(profileId) is { } entry ? File.GetLastWriteTimeUtc(entry.Path) : null;
+
+	/// <summary>The profile's file gets another text. Under the gate.</summary>
+	/// <returns>The new revision.</returns>
+	private int Replace(string profileId, string path, string json)
+	{
+		SafeWrite.Replace(path, json);
+		Remember(path, json);
+		return _Revisions[profileId] = _Revisions.GetValueOrDefault(profileId, 1) + 1;
 	}
 
 	public void Create(string name, string json)
@@ -121,8 +219,13 @@ internal sealed class ProfileStore(ProfileCatalog catalog, Func<ProfileEntry?> r
 					var path = Path.Combine(catalog.Folder, ProfileFileName.For(name, number));
 					try
 					{
-						// Moving refuses to replace a file, also one that appeared just now.
-						File.Move(temporary, path);
+						lock (_Gate)
+						{
+							// Moving refuses to replace a file, also one that appeared just now.
+							File.Move(temporary, path);
+							Remember(path, json);
+						}
+
 						return;
 					}
 					catch (IOException) when (Path.Exists(path))
@@ -141,28 +244,6 @@ internal sealed class ProfileStore(ProfileCatalog catalog, Func<ProfileEntry?> r
 		{
 			throw Unreadable(string.Empty, exception);
 		}
-	}
-
-	/// <summary>
-	/// Keeps what is about to be replaced, unless it is the newest version already. It isn't before
-	/// the first Apply, or if the file was changed by hand.
-	/// </summary>
-	private void KeepOldState(string profileId, string path, DateTimeOffset now)
-	{
-		if (Versions(profileId).MaxBy(static version => version.SavedAt) is { } newest
-		    && ReadVersion(profileId, newest) == File.ReadAllText(path))
-		{
-			return;
-		}
-
-		// The time has to sort before the Apply, and no other version may be overwritten.
-		var saved = VersionPath(profileId, File.GetLastWriteTimeUtc(path));
-		if (File.GetLastWriteTimeUtc(path) > now.UtcDateTime.AddMilliseconds(-1) || File.Exists(saved))
-		{
-			saved = VersionPath(profileId, now.AddMilliseconds(-1));
-		}
-
-		File.Copy(path, saved, overwrite: true);
 	}
 
 	public ImmutableArray<StoredVersion> Versions(string profileId)
@@ -203,13 +284,13 @@ internal sealed class ProfileStore(ProfileCatalog catalog, Func<ProfileEntry?> r
 	}
 
 	// The lock is for two pages that save the same draft. It also keeps a reader off a file that is being replaced.
-	public string? ReadDraft(string profileId)
+	public string? ReadDraft(string profileId, string branch)
 	{
 		try
 		{
 			lock (_Gate)
 			{
-				var path = DraftPath(profileId);
+				var path = DraftPath(profileId, branch);
 				return File.Exists(path) ? File.ReadAllText(path) : null;
 			}
 		}
@@ -219,17 +300,14 @@ internal sealed class ProfileStore(ProfileCatalog catalog, Func<ProfileEntry?> r
 		}
 	}
 
-	public void WriteDraft(string profileId, string text)
+	public void WriteDraft(string profileId, string branch, string text)
 	{
 		try
 		{
 			lock (_Gate)
 			{
 				Directory.CreateDirectory(VersionFolder(profileId));
-				var path = DraftPath(profileId);
-				var temporary = path + ".new";
-				File.WriteAllText(temporary, text);
-				File.Move(temporary, path, overwrite: true);
+				SafeWrite.Replace(DraftPath(profileId, branch), text);
 			}
 		}
 		catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
@@ -238,13 +316,13 @@ internal sealed class ProfileStore(ProfileCatalog catalog, Func<ProfileEntry?> r
 		}
 	}
 
-	public void DeleteDraft(string profileId)
+	public void DeleteDraft(string profileId, string branch)
 	{
 		try
 		{
 			lock (_Gate)
 			{
-				var path = DraftPath(profileId);
+				var path = DraftPath(profileId, branch);
 				if (File.Exists(path))
 				{
 					File.Delete(path);
@@ -263,11 +341,12 @@ internal sealed class ProfileStore(ProfileCatalog catalog, Func<ProfileEntry?> r
 
 	private string VersionFolder(string profileId) => Path.Combine(catalog.Folder, "versions", SafeName(profileId));
 
-	private string VersionPath(string profileId, DateTimeOffset savedAt) =>
-		Path.Combine(VersionFolder(profileId), StoredVersion.NameFor(savedAt) + ".json");
+	private string VersionPath(string profileId, DateTimeOffset savedAt) => VersionPath(profileId, StoredVersion.NameFor(savedAt));
+	private string VersionPath(string profileId, string version) => Path.Combine(VersionFolder(profileId), version + ".json");
 
 	// Next to the versions. Its name is no time, so it is not listed as one.
-	private string DraftPath(string profileId) => Path.Combine(VersionFolder(profileId), "draft.json");
+	private string DraftPath(string profileId, string branch) =>
+		Path.Combine(VersionFolder(profileId), branch == BranchList.MainId ? "draft.json" : $"draft-{SafeName(branch)}.json");
 
 	// An id from a file may contain anything; a folder name may not.
 	private static string SafeName(string id) =>

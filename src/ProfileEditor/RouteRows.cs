@@ -7,7 +7,9 @@ using SharpSticks.Profiles;
 namespace SharpSticks.ProfileEditor;
 
 /// <summary>An inherited route that a row replaces: what it did, and from where it is replaced.</summary>
-public sealed record ReplacedRoute(string RouteId, string Text, string Why);
+/// <param name="End">The output that the text starts with. Null if it names none.</param>
+/// <param name="From">The mode that <paramref name="Why"/> names at its end. Null if it names none.</param>
+public sealed record ReplacedRoute(string RouteId, string Text, string Why, Endpoint? End, string? From);
 
 /// <summary>Everything one line of the route list shows, as text.</summary>
 public sealed record RouteRowView
@@ -24,13 +26,35 @@ public sealed record RouteRowView
 	public required string Device { get; init; }
 	public required string Output { get; init; }
 
+	/// <summary>What the two names stand for, for their links.</summary>
+	public required Endpoint InputEnd { get; init; }
+
+	/// <summary>Null if <see cref="Output"/> names no output.</summary>
+	public Endpoint? OutputEnd { get; init; }
+
 	/// <summary>The curve as an SVG path of 26 by 18. Null if there is none to draw.</summary>
 	public string? Spark { get; init; }
 
 	public string Shape { get; init; } = string.Empty;
 
+	/// <summary>The modifier that <see cref="Shape"/> names. Null for zones, macros and routes without one.</summary>
+	public CardSubject? Modifier { get; init; }
+
 	/// <summary>The right column: where the route comes from, or what is wrong with it.</summary>
 	public string Note { get; init; } = string.Empty;
+
+	/// <summary>The mode that <see cref="Note"/> names. Null if it names none.</summary>
+	public string? NoteMode { get; init; }
+
+	/// <summary>The width of what each column shows.</summary>
+	public double[] Widths => field ??=
+	[
+		TextWidth.Of(Input) + (Device.Length > 0 ? TextWidth.Of(" ") + TextWidth.Of(Device, TextWidth.Small) : 0.0),
+		TextWidth.Of(Output),
+		// The little curve and the space after it.
+		TextWidth.Of(Shape, TextWidth.Small) + (Spark is null ? 0.0 : 32.0),
+		TextWidth.Of(Note, TextWidth.Small),
+	];
 
 	/// <summary>The messages of the problems. Null if the route has none.</summary>
 	public string? Errors { get; init; }
@@ -39,8 +63,15 @@ public sealed record RouteRowView
 
 	public bool SameAs(RouteRowView other) =>
 		ReferenceEquals(Route, other.Route) && IsOwn == other.IsOwn && IsBlocked == other.IsBlocked && Input == other.Input && Device == other.Device
-		&& Output == other.Output && Spark == other.Spark && Shape == other.Shape && Note == other.Note
-		&& Errors == other.Errors && Replaced.SequenceEqual(other.Replaced);
+		&& Output == other.Output && Spark == other.Spark && Shape == other.Shape && Modifier == other.Modifier && Note == other.Note && NoteMode == other.NoteMode
+		&& IsSame(InputEnd, other.InputEnd) && IsSame(OutputEnd, other.OutputEnd)
+		&& Errors == other.Errors && Replaced.SequenceEqual(other.Replaced, static (one, two) => one.RouteId == two.RouteId && one.Text == two.Text && one.Why == two.Why && one.From == two.From && IsSame(one.End, two.End));
+
+	// Not the records themselves: how to rename a control is made anew for each of them. The names count too,
+	// because the card takes them from here, also where the row has only the first of them.
+	private static bool IsSame(Endpoint? one, Endpoint? two) => one is null || two is null
+		? ReferenceEquals(one, two)
+		: one.Name == two.Name && one.Group == two.Group && one.IsNamed == two.IsNamed && one.Control is null == two.Control is null;
 }
 
 /// <summary>A row that matches the filter, with the positions of the letters to highlight.</summary>
@@ -65,7 +96,8 @@ public sealed class RouteRowsBuilder
 		var document = work.Document;
 		var text = new RouteText(document);
 		var errors = work.Problems
-			.Where(static problem => problem.Severity == ProblemSeverity.Error)
+			// Custom code that threw doesn't stop an Apply, but its route is marked all the same.
+			.Where(static problem => problem.Severity == ProblemSeverity.Error || problem.Code == ModifierFailure.ThrownCode)
 			.SelectMany(static problem => problem.Ids, static (problem, id) => (id, problem))
 			.ToLookup(static error => error.id, static error => error.problem, ProfileIds.Comparer);
 		return [..ModeRoutes.For(work).Select(row => View(work, text, errors, row))];
@@ -79,7 +111,7 @@ public sealed class RouteRowsBuilder
 	{
 		var document = work.Document;
 		var route = row.Line.Route;
-		ProfileProblem[] problems = [..errors[route.Id], ..SharedCurves(Modifier(route)).SelectMany(id => errors[id])];
+		ProfileProblem[] problems = [..errors[route.Id], ..SharedCurves(Modifier(route)).Concat(ComputedInputs.Of(route)).SelectMany(id => errors[id])];
 		return new()
 		{
 			Route = route,
@@ -88,13 +120,19 @@ public sealed class RouteRowsBuilder
 			Input = row.Line.Input.Name,
 			Device = row.Line.Input.Group,
 			Output = row.Block is null ? Output(text, row.Line) : "Blocked",
+			InputEnd = row.Line.Input,
+			OutputEnd = row.Block is null ? text.Outputs(route).FirstOrDefault() : null,
 			Spark = row.Block is null ? Spark(document, route) : null,
 			Shape = row.Block is { } block ? OverrideText.Shape(route, block) : Shape(document, route),
+			Modifier = row.Block is null && route is not ZonesRouteDto && HasShape(route)
+				? new CardSubject.Modifier((Modifier(route) as CurveReferenceDto)?.Curve, route.Id)
+				: null,
 			//TODO: "no device" for a device that isn't connected, once the host tells the page which ones are.
 			Note = problems.Length > 0 ? Trouble(problems[0])
 				: row.From is { } from ? $"from {ModeName(from)}"
 				: row.Hides.Count > 0 ? "overrides"
 				: string.Empty,
+			NoteMode = problems.Length == 0 ? row.From?.Id : null,
 			Errors = problems.Length > 0 ? string.Join('\n', problems.Select(problem => ProblemText.Message(work, problem))) : null,
 			Replaced = row.From is null
 				? [..row.Hides.Select(hidden => Replaced(document, text, hidden))]
@@ -106,20 +144,26 @@ public sealed class RouteRowsBuilder
 	{
 		var output = Output(text, hidden.Line);
 		var shape = hidden.Line.Route is ZonesRouteDto ? string.Empty : Shape(document, hidden.Line.Route);
-		return new(hidden.Line.Route.Id, hidden.WasBlocked ? "Blocked" : shape.Length > 0 ? $"{output}, {shape}" : output, hidden.SameOutput ? "hidden, same output" : $"replaced from {ModeName(hidden.From)}");
+		return new(hidden.Line.Route.Id, hidden.WasBlocked ? "Blocked" : shape.Length > 0 ? $"{output}, {shape}" : output, hidden.SameOutput ? "hidden, same output" : $"replaced from {ModeName(hidden.From)}",
+			hidden.WasBlocked ? null : text.Outputs(hidden.Line.Route).FirstOrDefault(), hidden.SameOutput ? null : hidden.From.Id);
 	}
 
-	// The column has room for two words. The messages are in the tooltip.
+	// Short, so that it leaves the room to the names. The messages are in the tooltip.
 	private static string Trouble(ProfileProblem problem) => problem.Code switch
 	{
 		"device.unknown" => "no device",
-		"unsupported" or "modifier.custom.unknown" or "package.unknown" => "not available",
+		"computed.unknown" => "no input",
+		"unsupported" or "modifier.custom.unknown" or "source.custom.unknown" or "package.unknown" => "not available",
 		_ => "check values",
 	};
 
-	private static string Output(RouteText text, RouteLine line) => line.Route is ZonesRouteDto { Zones: { IsDefaultOrEmpty: false } zones }
-		? string.Join(", ", zones.Select(zone => text.Target(zone.Target).Name))
-		: line.Output.Name;
+	// A macro has its number of steps there.
+	private static string Output(RouteText text, RouteLine line) => text.Outputs(line.Route) switch
+	{
+		[var first, _, ..] outputs => $"{first.Name} +{outputs.Length - 1}",
+		[var only] => only.Name,
+		_ => line.Output.Name,
+	};
 
 	private static ModifierDto? Modifier(RouteDto route) => route is FineAxisRouteDto fine ? fine.Modifier : RouteModifier.Get(route);
 
@@ -161,7 +205,7 @@ public sealed class RouteRowsBuilder
 		}
 
 		// A blended curve is drawn as it is with the lever at rest.
-		var modifier = Modifier(route) is BlendedCurveDto blended ? blended.Normal : Modifier(route);
+		var modifier = SharedModifiers.Resolve(document, Modifier(route)) is BlendedCurveDto blended ? blended.Normal : Modifier(route);
 		//TODO: modifiers other than plain curves, once the library's AxisSimulator can run them without a device.
 		if (RouteModifier.Curve(document, modifier) is not { } curve)
 		{

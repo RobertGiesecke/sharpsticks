@@ -18,9 +18,12 @@ public static class PickerSteps
 		//TODO: steps that move the mouse, or go to the next of several modes. They need more than one choice.
 		return PickerControls.Output(work, title, PickerControls.IsButton,
 			picked => Finish(done, ModeSteps.Actions((ButtonTargetDto)picked.Value, current), picked.Prepare),
-			Other("Wait", "a pause before the next step", () => Wait(UsualWaitMs, done)),
-			Other("Enter a mode", "until a step leaves it", () => Mode(work, true, done)),
-			Other("Leave a mode", "that a step has entered", () => Mode(work, false, done)));
+			[
+				Other("Wait", "a pause before the next step", () => Wait(UsualWaitMs, done)),
+				Other("Enter a mode", "until a step leaves it", () => Mode(work, true, done)),
+				Other("Leave a mode", "that a step has entered", () => Mode(work, false, done)),
+				..PickerCustom.Items(work, CustomCategories.MacroAction, schema => Finish(done, [PickerCustom.NewAction(schema)], null)),
+			]);
 	}
 
 	/// <summary>Another value for a step: a duration for a wait, a mode for a switch, otherwise any step.</summary>

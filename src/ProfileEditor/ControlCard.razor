@@ -1,0 +1,313 @@
+@* The card of whatever is pointed at or has the focus: an input, an output, a device, a modifier, a mode, a custom type. There is one for the whole page, see ControlCards. *@
+@using Microsoft.JSInterop
+@inject IJSRuntime Js
+@implements IDisposable
+@if (Cards.Shown is { } card && WidthOf(card) is var width and > 0.0)
+{
+	var number = 0;
+	<div class="card @(IsAbove(card) ? "above" : null)" id="control-card" role="@(card.IsBeside ? "tooltip" : "dialog")" aria-label="@string.Join(", ", card.Parts.Select(static part => part.Name))" tabindex="-1" style="@PlaceOf(card, width)" @key="card.Key"
+	     @onmouseenter="Cards.Hold" @onmouseleave="Cards.UnpointAsync" @onfocusin="Cards.HoldFocus" @onfocusout="Cards.BlurAsync" @onkeydown="OnKey">
+		<div class="card-body" style="max-height: @Px(Room(card))">
+			<div id="control-card-text">
+				@foreach (var part in card.Parts)
+				{
+					<div class="card-part">
+						@if (part.Go is { } go && !card.IsBeside)
+						{
+							var at = number++;
+							<a class="q card-title" id="@ItemId(at)" href="@Cards.Href(go.Place)" data-card="go" title="Go to @part.Name" @onclick="args => Follow(args, go)" @onfocus="() => OnItemFocus(at)"><span>@part.Name</span><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 9L9 3M4 3H9V8" stroke="currentColor" stroke-width="1.5" fill="none"></path></svg></a>
+						}
+						else
+						{
+							<div class="card-title">@part.Name</div>
+						}
+						@foreach (var line in part.Lines)
+						{
+							<div class="card-line"><span class="d">@line.Label</span>
+								@if (line.Go is { } step && !card.IsBeside)
+								{
+									var at = number++;
+									<a class="q" id="@ItemId(at)" href="@Cards.Href(step.Place)" aria-describedby="@(_Side is null ? null : "side-card")" @onclick="args => Follow(args, step)"
+									   @onmouseenter="() => ShowSide(line.More, SideMs)" @onmouseleave="HideSide" @onfocus="() => OnItemFocus(at, line.More)" @onblur="HideSide">@line.Text</a>
+								}
+								else
+								{
+									<span class="@line.Tone" data-line="@line.Label">@line.Text</span>
+								}</div>
+						}
+						@if (part.About is { Length: > 0 } about)
+						{
+							<p class="card-about">@about</p>
+						}
+					</div>
+				}
+				@if (card.Hint is { } hint)
+				{
+					<p class="d small card-hint" id="control-card-hint">@hint</p>
+				}
+				@if (card.ByKeyboard)
+				{
+					<div class="card-hidden">Press the down arrow to go into this card.</div>
+				}
+			</div>
+			@if (!card.IsBeside)
+			{
+				@foreach (var part in card.Parts)
+				{
+					@if (part.UsesTitle is { } title)
+					{
+						<div class="card-uses" id="@(ReferenceEquals(part, card.Parts[0]) ? "control-card-uses" : null)">
+							<span class="d small">@(card.Parts.Length > 1 ? $"{part.Name}: {title}" : title)</span>
+							@foreach (var use in part.Uses.Take(CardFacts.ShownUses))
+							{
+								var at = number++;
+								<a class="q nm" id="@ItemId(at)" href="@Cards.Href(use.Go.Place)" data-use="@use.Id" title="@use.Text" @onclick="args => Follow(args, use.Go)"
+								   @onmouseenter="() => ShowSide(use.More, SideMs)" @onmouseleave="HideSide" @onfocus="() => OnItemFocus(at, use.More)" @onblur="HideSide">@use.Text</a>
+							}
+							@if (part.Uses.Length > CardFacts.ShownUses)
+							{
+								var more = $"{part.Uses.Length - CardFacts.ShownUses} more";
+								@if (part.AllUses is { } all)
+								{
+									var at = number++;
+									<a class="q" id="@ItemId(at)" href="@Cards.Href(all.Place)" data-card="more" @onclick="args => Follow(args, all)" @onfocus="() => OnItemFocus(at)">@more</a>
+								}
+								else
+								{
+									<span class="d">@more</span>
+								}
+							}
+						</div>
+					}
+				}
+				@if (card.Parts is [{ Rename: { } rename }])
+				{
+					var at = number++;
+					<div class="card-foot"><button type="button" class="b" id="@ItemId(at)" data-card="rename" @onclick="() => Cards.GoAsync(rename)" @onfocus="() => OnItemFocus(at)">Rename</button></div>
+				}
+			}
+		</div>
+		@if (_Side is { } shown && Work is not null && CardFacts.Of(Work, shown) is [var side, ..])
+		{
+			<div class="card-side @(card.Box.Left + 2 * MaxWidth > card.Width ? "left" : null)" id="side-card" role="tooltip" @onmouseenter="KeepSide" @onmouseleave="HideSide">
+				<div class="card-title">@side.Name</div>
+				@foreach (var line in side.Lines)
+				{
+					<div class="card-line"><span class="d">@line.Label</span><span class="@line.Tone" data-line="@line.Label">@line.Text</span></div>
+				}
+			</div>
+		}
+	</div>
+	_ItemCount = number;
+}
+
+@code {
+	private const double MaxWidth = 320.0;
+
+	// Beside a picker there can be less room. With less than this the card would be too narrow to read.
+	private const double MinWidth = 200.0;
+	private const double Gap = 4.0;
+
+	// The card is open already, so this is only against a pointer that passes by.
+	private const int SideMs = 200;
+
+	private OpenCard? _Drawn;
+	private int _ItemCount;
+	private int _Item;
+	private CardSubject? _Side;
+	private int _SideTurn;
+	private DevicesView? _Watched;
+
+	[Parameter, EditorRequired] public ControlCards Cards { get; set; } = null!;
+	[Parameter] public Workspace? Work { get; set; }
+	[Parameter] public HostConnection? Host { get; set; }
+
+	protected override void OnInitialized() => Cards.Changed += OnChanged;
+
+	public void Dispose()
+	{
+		Cards.Changed -= OnChanged;
+		Watch(null);
+	}
+
+	// The page renders often, and only the card itself says when it is another one.
+	protected override bool ShouldRender() => Cards.Shown is not null || _Drawn is not null;
+
+	private void OnChanged()
+	{
+		if (!ReferenceEquals(_Drawn?.Key, Cards.Shown?.Key))
+		{
+			_Side = null;
+			_SideTurn++;
+			_Item = 0;
+			Watch(null);
+			if (Cards.Shown?.Parts.Any(static part => part.Go?.Place.Tab == EditorTab.Devices) == true)
+			{
+				_ = AskAsync();
+			}
+		}
+
+		StateHasChanged();
+	}
+
+	protected override void OnAfterRender(bool firstRender)
+	{
+		_Drawn = Cards.Shown;
+		if (Cards is { WantsFocus: true, Shown: not null })
+		{
+			Cards.WantsFocus = false;
+			ModeDom.Focus(Js, _ItemCount > 0 ? ItemId(0) : "control-card");
+		}
+	}
+
+	private Task Follow(MouseEventArgs args, CardStep step) => Cards.FollowAsync(args, () => Cards.GoAsync(step));
+
+	private static string ItemId(int number) => $"card-item-{number}";
+	private static string Px(double value) => $"{value.ToString("0.#", CultureInfo.InvariantCulture)}px";
+
+	// Below its element, or above if there is more room. Never over it.
+	private static bool IsAbove(OpenCard card) => !card.IsBeside && card.Height - card.Box.Bottom < 300.0 && card.Box.Top > card.Height - card.Box.Bottom;
+
+	private static double Room(OpenCard card) => card.IsBeside
+		? Math.Max(80.0, card.Height - BesideTop(card) - Gap - 10.0)
+		: Math.Max(80.0, (IsAbove(card) ? card.Box.Top : card.Height - card.Box.Bottom) - Gap - 10.0);
+
+	private static double BesideTop(OpenCard card) => Math.Max(Gap, Math.Min(card.Box.Top, card.Height - 260.0));
+
+	/// <summary>Zero if there is no room beside the list. Over it, the card would hide what it is meant to help with.</summary>
+	private static double WidthOf(OpenCard card)
+	{
+		if (!card.IsBeside)
+		{
+			return MaxWidth;
+		}
+
+		var room = card.Width - card.Box.Right - 3 * Gap;
+		return room < MinWidth ? 0.0 : Math.Min(MaxWidth, room);
+	}
+
+	private static string PlaceOf(OpenCard card, double width)
+	{
+		if (card.IsBeside)
+		{
+			return $"width: {Px(width)}; left: {Px(card.Box.Right + 2 * Gap)}; top: {Px(BesideTop(card))}";
+		}
+
+		var left = Math.Max(Gap, Math.Min(card.Box.Left, card.Width - width - Gap));
+		return $"width: {Px(width)}; left: {Px(left)}; {(IsAbove(card) ? $"bottom: {Px(card.Height - card.Box.Top + Gap)}" : $"top: {Px(card.Box.Bottom + Gap)}")}";
+	}
+
+	private void OnItemFocus(int number, CardSubject? side = null)
+	{
+		_Item = number;
+		if (side is not null)
+		{
+			_ = ShowSide(side, 0);
+		}
+	}
+
+	private async Task ShowSide(CardSubject? subject, int after)
+	{
+		if (subject is null)
+		{
+			return;
+		}
+
+		var turn = ++_SideTurn;
+		if (after > 0)
+		{
+			await Task.Delay(after);
+		}
+
+		if (turn != _SideTurn)
+		{
+			return;
+		}
+
+		_Side = subject;
+		if (subject is CardSubject.Device)
+		{
+			await AskAsync();
+		}
+	}
+
+	/// <summary>Only the app knows what is connected, and maybe nobody has asked it yet.</summary>
+	private async Task AskAsync()
+	{
+		if (Work is not { } work)
+		{
+			return;
+		}
+
+		var view = DevicesView.Of(work);
+		Watch(view);
+		if (view.AskedRevision is null && Host is { } host)
+		{
+			await view.LoadAsync(host);
+		}
+	}
+
+	private void KeepSide() => _SideTurn++;
+
+	private async Task HideSide()
+	{
+		var turn = ++_SideTurn;
+		await Task.Delay(SideMs);
+		if (turn == _SideTurn)
+		{
+			_Side = null;
+		}
+	}
+
+	private void Watch(DevicesView? view)
+	{
+		if (_Watched is not null)
+		{
+			_Watched.Changed -= OnDevices;
+		}
+
+		_Watched = view;
+		if (view is not null)
+		{
+			view.Changed += OnDevices;
+		}
+	}
+
+	// The card itself can be that of a device, whose state is only known now.
+	private void OnDevices()
+	{
+		Cards.Refresh();
+		StateHasChanged();
+	}
+
+	private void OnKey(KeyboardEventArgs args)
+	{
+		switch (args)
+		{
+			case { Key: "Escape" }:
+				Cards.FocusLink(close: true);
+				break;
+			case { Key: "ArrowDown" } when _ItemCount > 0:
+				ModeDom.PreventDefault(Js);
+				ModeDom.Focus(Js, ItemId((_Item + 1) % _ItemCount));
+				break;
+			case { Key: "ArrowUp" }:
+			case { Key: "Tab", ShiftKey: true } when _Item == 0:
+				ModeDom.PreventDefault(Js);
+				if (_Item == 0)
+				{
+					Cards.FocusLink(close: false);
+				}
+				else
+				{
+					ModeDom.Focus(Js, ItemId(_Item - 1));
+				}
+
+				break;
+			// The card is at the end of the page. From its link, the browser goes on to what comes after that.
+			case { Key: "Tab", ShiftKey: false } when _Item >= _ItemCount - 1:
+				Cards.FocusLink(close: true);
+				break;
+		}
+	}
+}

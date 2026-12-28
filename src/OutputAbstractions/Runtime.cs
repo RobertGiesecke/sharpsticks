@@ -535,22 +535,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		_ScrollInactiveSince = new long[_ScrollAxisRoutes.Length];
 		Array.Fill(_MouseInactiveSince, -1L);
 		Array.Fill(_ScrollInactiveSince, -1L);
-		// Relative mouse/scroll movement and time-integrating axis modifiers keep changing
-		// between device events, so they need a steady tick to converge smoothly.
-		var needsContinuousTick = !_MouseAxisRoutes.IsEmpty
-			|| !_ScrollAxisRoutes.IsEmpty
-			|| _AxisRoutes.Any(route => route.RuntimeModifier is IContinuousRuntimeModifier);
 		var updateIntervalMs = Math.Max(1, (int)Math.Round(updateInterval?.TotalMilliseconds ?? DefaultUpdateIntervalMs));
-		_ContinuousTickMs = needsContinuousTick ? updateIntervalMs : null;
-		_ContinuousByLayer = new bool[_LayerTable.Selections.Length];
-		for (var layer = 0; layer < _ContinuousByLayer.Length; layer++)
-		{
-			var selection = _LayerTable.Selections[layer];
-			_ContinuousByLayer[layer] = selection.Mouse.Any(active => active) || selection.Scroll.Any(active => active);
-			for (var axis = 0; axis < _AxisRoutes.Length; axis++)
-				_ContinuousByLayer[layer] |= selection.Axes[axis] && _AxisRoutes[axis].RuntimeModifier is IContinuousRuntimeModifier;
-		}
-
 		_CurrentStates = new JoystickState?[DevicesById.Count];
 		_LastReportedReadFailure = new();
 		var hasLayerHooks = _LayerTable.LifecycleActions.Any(actions =>
@@ -577,6 +562,26 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		_MouseButtonSlots = [.._MouseButtonSlotBuilder!.Span];
 		_ConditionSlots = [.._ConditionSlotBuilder!.Span];
 		_MouseAxisSlots = [.._MouseAxisSlotBuilder!.Span];
+		_ComputedSlots = [.._ComputedSlotBuilder!.Span];
+
+		// Relative mouse/scroll movement, time-integrating axis modifiers and computed sources keep
+		// changing between device events, so they need a steady tick to converge smoothly.
+		var hasContinuousSource = HasContinuousComputedSource;
+		var needsContinuousTick = !_MouseAxisRoutes.IsEmpty
+			|| !_ScrollAxisRoutes.IsEmpty
+			|| hasContinuousSource
+			|| _AxisRoutes.Any(route => route.RuntimeModifier is IContinuousRuntimeModifier);
+		_ContinuousTickMs = needsContinuousTick ? updateIntervalMs : null;
+		_ContinuousByLayer = new bool[_LayerTable.Selections.Length];
+		for (var layer = 0; layer < _ContinuousByLayer.Length; layer++)
+		{
+			var selection = _LayerTable.Selections[layer];
+			// A computed source goes on in every layer: also one that no route reads there can select layers.
+			_ContinuousByLayer[layer] = hasContinuousSource || selection.Mouse.Any(active => active) || selection.Scroll.Any(active => active);
+			for (var axis = 0; axis < _AxisRoutes.Length; axis++)
+				_ContinuousByLayer[layer] |= selection.Axes[axis] && _AxisRoutes[axis].RuntimeModifier is IContinuousRuntimeModifier;
+		}
+
 		_AxisValues = new double[_AxisSourceRegistry!.Count];
 		_AxisAvailable = new bool[_AxisValues.Length];
 		_ButtonsPressed = new bool[_ButtonSourceRegistry!.Count];
@@ -590,6 +595,8 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		_MouseButtonSlotBuilder.Dispose();
 		_ConditionSlotBuilder.Dispose();
 		_MouseAxisSlotBuilder.Dispose();
+		_ComputedSlotBuilder.Dispose();
+		_ComputedSlotBuilder = null;
 		_AxisSourceRegistry = null;
 		_ButtonSourceRegistry = null;
 		_JoystickAxisSlotBuilder = null;
@@ -600,9 +607,10 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		_MouseAxisSlotBuilder = null;
 	}
 
-	public AxisSourceSlot RegisterAxisSource(IAxisSource source)
+	private AxisSourceSlot AddAxisSource(IAxisSource source)
 	{
 		var registry = _AxisSourceRegistry ?? throw RegistrationClosed();
+		ThrowIfNested(source);
 		if (registry.TryGetValue(source, out var existing))
 		{
 			return new(existing);
@@ -611,6 +619,12 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		var slot = registry.Count;
 		switch (source)
 		{
+			case IComputedAxisSource computed:
+				slot = AddComputedAxis(computed);
+				break;
+			case ComputedAxisBinding computed:
+				slot = AddComputedAxis(computed);
+				break;
 			case AxisBinding binding:
 				_JoystickAxisSlotBuilder!.Add(new(
 					slot, DeviceIndexesById[binding.DeviceId], DevicesById[binding.DeviceId], binding));
@@ -623,10 +637,16 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 						$"{mouseAxis}: CountsPerUnit must be positive.");
 				}
 
+				if (mouseAxis.Recenter is IComputedButtonSource)
+				{
+					// It would be worked out after the mouse, and only count in the next frame.
+					throw new NotSupportedException($"{mouseAxis}: a computed button can't recenter the mouse.");
+				}
+
 				EnsureMouse();
 				// Buttons resolve before axes each frame, so the recenter slot is current.
 				var recenterSlot = mouseAxis is { Mode: MouseAxisMode.VirtualStick, Recenter: { } recenter }
-					? RegisterButtonSource(recenter).Index
+					? AddButtonSource(recenter).Index
 					: -1;
 				_MouseAxisSlotBuilder!.Add(new()
 				{
@@ -654,9 +674,10 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		_Keyboard ??= _HostInput?.OpenKeyboard()
 			?? throw new NotSupportedException("The profile reads the keyboard, but this platform provides no keyboard input.");
 
-	public ButtonSourceSlot RegisterButtonSource(IButtonSource source)
+	private ButtonSourceSlot AddButtonSource(IButtonSource source)
 	{
 		var registry = _ButtonSourceRegistry ?? throw RegistrationClosed();
+		ThrowIfNested(source);
 		if (registry.TryGetValue(source, out var existing))
 		{
 			return new(existing);
@@ -665,6 +686,9 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		var slot = registry.Count;
 		switch (source)
 		{
+			case IComputedButtonSource computed:
+				slot = AddComputedButton(computed);
+				break;
 			case ButtonBinding binding:
 				_JoystickButtonSlotBuilder!.Add(new(slot, DeviceIndexesById[binding.DeviceId], binding.ButtonNumber));
 				break;
@@ -767,6 +791,11 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		if (_MouseAxisSlots.Length != 0)
 		{
 			ResolveMouseAxes(mouseAvailable, in mouse);
+		}
+
+		if (_ComputedSlots.Length != 0)
+		{
+			ResolveComputedSources();
 		}
 	}
 

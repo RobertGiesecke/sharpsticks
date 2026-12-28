@@ -1,22 +1,48 @@
 /* Styles of this pane only. Shared classes are in app.css. Sizes follow the prototype, lines 248 to 337. */
-.ss aside .names { display: grid; grid-template-columns: 52px 1fr auto; gap: 6px 8px; padding: 8px 12px; align-items: center; }
-.ss aside .origin { min-width: 112px; max-width: 170px; }
+/* The name and the button beside it share the width by what they need, see TextWidth.cs. */
+.ss aside .names { --room: (100% - 88px); display: grid; grid-template-columns: 52px minmax(min(var(--n1) * 1px, var(--room) * var(--n1) / var(--sum)), 1fr) minmax(min(var(--n2) * 1px, var(--room) * var(--n2) / var(--sum)), max-content) auto; gap: 6px 8px; padding: 8px 12px; align-items: center; }
+.ss aside .names > :nth-child(4n) { display: flex; margin: 0 -6px 0 -4px; }
+.ss aside .origin { min-width: 0; }
 .ss aside .band { display: flex; align-items: center; gap: 6px; padding: 6px 12px; background: var(--up); flex: none; }
-.ss aside .band .b { flex: none; max-width: 200px; overflow: hidden; text-overflow: ellipsis; }
+.ss aside .band .b { flex: none; }
+.ss aside .band .nm { white-space: normal; overflow-wrap: anywhere; }
 .ss aside .picker { display: flex; gap: 4px; padding: 8px 12px 0; align-items: center; flex-wrap: wrap; }
 .ss aside .picker select { flex: 1 1 200px; width: auto; }
-.ss aside .uses { padding: 3px 12px 0; }
+/* The parts of a blend, set off from the line that says which blend it is. */
+.ss aside .blend-inside { flex: none; margin: 8px 0 8px 12px; border-left: 2px solid var(--line); }
+.ss aside .blend-inside > .picker { padding-top: 0; }
+.ss aside .blend-inside .blend-title { flex: 1 1 100%; }
+.ss aside .uses { padding: 3px 12px 0; display: flex; gap: 8px; justify-content: space-between; align-items: baseline; }
+.ss aside .uses .q { padding: 0; height: auto; font-size: inherit; }
+.ss aside .uses-list { padding: 2px 12px 4px 24px; display: flex; flex-direction: column; align-items: flex-start; }
+.ss aside .uses-list .nm { max-width: 100%; padding: 0; }
+/* The name of a shared modifier, below the select. */
+.ss aside .share-name { flex: 1 1 100%; display: flex; gap: 4px; align-items: center; flex-wrap: wrap; }
+.ss aside .share-name label { min-width: 68px; }
+.ss aside .share-name .f { flex: 1 1 140px; width: auto; }
+.ss aside .share-name .bad { flex: 1 1 100%; padding-left: 72px; }
 .ss aside .curve-graph { width: calc(100% - 24px); height: auto; aspect-ratio: 388 / 268; margin: 4px 12px 0; display: block; background: var(--bg); touch-action: none; user-select: none; cursor: crosshair; flex: none; }
 .ss aside .four { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; padding: 8px 12px; }
 .ss aside .settings { align-items: end; }
 .ss aside .check { display: flex; gap: 6px; align-items: center; height: 24px; }
 .ss aside .check input { margin: 0; }
-.ss aside .lever { display: grid; grid-template-columns: 108px 1fr 40px; gap: 8px; align-items: center; padding: 0 12px 8px; }
+.ss aside #lever-links { min-width: 108px; }
+.ss aside .lever { display: grid; grid-template-columns: fit-content(180px) minmax(0, 1fr) 76px; gap: 8px; align-items: center; padding: 0 12px 8px; }
+.ss aside .lever-text { display: flex; flex-direction: column; align-items: flex-end; line-height: 14px; white-space: nowrap; }
+.ss aside .lever-way { display: block; }
+.ss aside .lever-way input { display: block; margin: 0; }
+/* The part of the way in which the blend doesn't change, with a line where it ends. The middle of the knob stays half its width away from both ends. */
+.ss aside .lever-way.dead { position: relative; }
+.ss aside .lever-way.dead::before { content: ""; position: absolute; top: 0; bottom: 0; left: calc(8px + (100% - 16px) * var(--dead-from)); width: calc((100% - 16px) * (var(--dead-to) - var(--dead-from))); border: solid var(--dim); border-width: 0 1px; background: repeating-linear-gradient(135deg, var(--line) 0 3px, transparent 3px 6px); }
+.ss aside .lever-way.dead input { position: relative; }
+.ss aside .lever-dead { margin: 0; padding: 0 12px 8px; }
+.ss aside .lever-dead .q { padding: 0; height: auto; font-size: inherit; }
 .ss aside .simulate { display: grid; grid-template-columns: 108px 1fr; gap: 8px; align-items: center; padding: 8px 12px 0; }
 .ss aside .lever input, .ss aside .simulate input { width: 100%; accent-color: var(--live); }
 .ss aside .stages { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); flex: none; }
 .ss aside .stages > div { padding: 5px 0 5px 12px; }
-.ss aside .note { margin: 0; padding: 8px 12px; }
+/* The help of a custom type keeps the empty lines between its paragraphs. */
+.ss aside .note { margin: 0; padding: 8px 12px; white-space: pre-line; }
 .ss aside .zones { padding: 4px 12px 12px; display: flex; flex-direction: column; gap: 8px; }
 .ss aside .zones svg { width: 100%; height: auto; aspect-ratio: 388 / 62; display: block; background: var(--bg); touch-action: none; user-select: none; cursor: ew-resize; }
 .ss aside .zone { display: grid; grid-template-columns: 84px minmax(0, 1fr) auto 56px; gap: 8px; align-items: center; }

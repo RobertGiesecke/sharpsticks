@@ -10,18 +10,40 @@
 .ss .ctl-devices .b:has(.live-moved) { box-shadow: inset 0 -2px var(--ac); }
 .ss .ctl-devices .live-moved { display: none; }
 .ss .ctl-follow { margin-left: auto; }
+.ss .row.dv:has(.live-moved) { box-shadow: inset 3px 0 var(--ac); }
+.ss .row.dv .live-moved { display: none; }
+/* Where an axis is now, below its range: a thin line that is always there, so nothing moves when the values come. */
+.ss .live-axis { grid-column: 1 / -1; display: grid; grid-template-columns: 40px minmax(0, 1fr) 40px; gap: 8px; align-items: center; height: 16px; }
+.ss .live-axis > .m { font-size: 11px; text-align: right; }
+.ss .live-axis > .m:last-child { text-align: left; }
+.ss .live-track { position: relative; height: 8px; }
+.ss .live-track > .live-bar { position: absolute; inset: 1px 0; background: var(--up); border: 1px solid var(--line); }
+.ss .live-track > b { position: absolute; width: 2px; margin-left: -1px; }
+.ss .live-track > .live-rest { top: 1px; bottom: 1px; background: var(--dim); }
+.ss .live-track > .live-mark { top: -2px; bottom: -2px; background: var(--ac); }
+.ss .live-device { font-size: 12px; min-height: 18px; }
+.ss .axis-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.ss .axis-head .q { height: 18px; }
 /* Below its field, because there is no room beside it. */
-.ss .rest-now { grid-column: 2 / -1; justify-self: start; white-space: nowrap; }
-.ss .dv-axis .rest-now { grid-column: 3 / -1; }
+.ss .rest-now { grid-column: 2 / -1; justify-self: start; height: 22px; line-height: 22px; }
+.ss .rest-room { grid-column: 1 / -1; height: 22px; }
 .ss .rest-now .q { padding: 0 4px; }
+.ss .rest-row { grid-column: 2 / -1; display: flex; gap: 8px; align-items: center; }
+.ss .rest-row select { width: 132px; }
+.ss .rest-row input { width: 72px; }
 /* How a route reads its axis has longer texts than the numbers beside it. */
 .ss aside .settings .wide { grid-column: span 2; }
 .ss aside .settings .missing { color: var(--bad); border-color: var(--bad); }
 .ss aside .settings .missing option { color: var(--tx); }
 .ss .axis-details { padding: 8px 12px; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 6px; flex: none; }
 .ss .axis-title { font-weight: 600; }
-.ss .axis-details label { display: grid; grid-template-columns: 52px 1fr; gap: 8px; align-items: center; }
-.ss .axis-rest { display: grid; grid-template-columns: 52px 216px 72px; gap: 8px; align-items: center; }
+.ss .axis-details > label {display: grid; grid-template-columns: 52px 1fr; gap: 8px; align-items: center; }
+.ss .axis-rest { display: grid; grid-template-columns: 52px minmax(0, 1fr); gap: 8px; align-items: center; }
 .ss .axis-details > .q { text-align: left; padding: 0; }
+.ss .axis-details .computed-type { grid-column: 2 / -1; }
+.ss .axis-details > .custom-form, .ss .axis-details > .custom-needs, .ss .axis-details > .note { padding: 0; margin: 0; }
+.ss .computed-refused { margin: 0; }
+.ss .computed-remove { align-self: flex-start; }
+.ss aside .computed-link { display: block; margin: -4px 12px 6px 72px; padding: 0; text-align: left; }
 /* As high as the slider it replaces, so that nothing below moves when the route goes on or off. */
 .ss aside .live-note { min-height: 28px; grid-template-columns: auto auto 1fr; }

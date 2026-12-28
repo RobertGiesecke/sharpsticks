@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <!--
+        The generator for [DeriveConfig] on its own. The packages have it inside Generators.dll; this
+        project is for the tests, which must not run the generator that looks for the devices of this PC.
+        It also keeps the code free of everything that is newer than netstandard2.0.
+    -->
+    <PropertyGroup>
+        <TargetFramework>netstandard2.0</TargetFramework>
+        <TargetFrameworks/>
+        <IsPackable>false</IsPackable>
+        <IsRoslynComponent>true</IsRoslynComponent>
+        <EnforceExtendedAnalyzerRules>true</EnforceExtendedAnalyzerRules>
+        <NoAutoProps>true</NoAutoProps>
+        <PublishAot>false</PublishAot>
+        <IsAotCompatible>false</IsAotCompatible>
+        <IsTrimmable>false</IsTrimmable>
+        <InvariantGlobalization>false</InvariantGlobalization>
+        <ImplicitUsings>disable</ImplicitUsings>
+        <NoWarn>$(NoWarn);RS1035;RS1041;RS2008</NoWarn>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <Compile Include="..\Generators\CustomTypes\*.cs" LinkBase="CustomTypes" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="5.0.0" PrivateAssets="all" />
+        <PackageReference Include="PolySharp" Version="1.17.1" PrivateAssets="all" />
+    </ItemGroup>
+
+</Project>

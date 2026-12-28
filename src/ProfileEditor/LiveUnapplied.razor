@@ -14,7 +14,8 @@
 	protected override bool Update()
 	{
 		var before = _Note;
-		_Note = Sample is { IsLive: true } sample ? Preview?.Note(sample) : null;
+		// Without a running profile no game gets anything, and edits are stored at once.
+		_Note = Values is { IsWatch: false } && Sample is { IsLive: true } sample ? Preview?.Note(sample) : null;
 		return _Note != before;
 	}
 }

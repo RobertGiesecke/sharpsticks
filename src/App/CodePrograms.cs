@@ -1,0 +1,112 @@
+using System.Collections.Immutable;
+using System.Diagnostics;
+using System.Globalization;
+
+namespace SharpSticks.App;
+
+/// <summary>A program on this PC that can open a solution for the user's own code.</summary>
+internal sealed record InstalledProgram
+{
+	public required string Id { get; init; }
+	public required string Name { get; init; }
+	public required string Path { get; init; }
+
+	/// <summary>It opens the solution file. The others open the folder.</summary>
+	public bool OpensSolution { get; init; }
+}
+
+/// <summary>Looks in the places where the installers put the programs, and in PATH. Starts nothing to find out.</summary>
+internal static class CodePrograms
+{
+	public static ImmutableArray<InstalledProgram> Find()
+	{
+		var isWindows = OperatingSystem.IsWindows();
+		(string Id, string Name, string? Path, bool OpensSolution)[] known =
+		[
+			("vscode", "VS Code", isWindows ? WindowsCode() : OnPath("code"), false),
+			("rider", "Rider", isWindows ? WindowsRider() : LinuxRider(), true),
+			//TODO: where Passenger is on Linux.
+			("passenger", "Passenger", isWindows ? Existing(Local("PassengerIDE", "current", "Passenger.exe")) : null, true),
+			("zed", "Zed", isWindows ? Existing(Local("Programs", "Zed", "bin", "zed.exe")) ?? OnPath("zed.exe") : OnPath("zed") ?? OnPath("zeditor"), false),
+			("files", isWindows ? "File Explorer" : "File manager", isWindows
+				? Existing(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe"))
+				: OnPath("xdg-open"), false),
+		];
+		return
+		[
+			..known.Where(static program => program.Path is not null)
+				.Select(static program => new InstalledProgram
+				{
+					Id = program.Id, Name = program.Name, Path = program.Path!, OpensSolution = program.OpensSolution,
+				}),
+		];
+	}
+
+	/// <summary>Opens the solution and shows a line in a file. Null for a program that can't be asked for that.</summary>
+	//TODO: Passenger, once it can be told a file on its command line.
+	public static IReadOnlyList<string>? ArgumentsFor(string program, string solution, string file, int line) => program switch
+	{
+		"vscode" => [solution, "-g", $"{file}:{line.ToString(CultureInfo.InvariantCulture)}"],
+		"rider" => [solution, "--line", line.ToString(CultureInfo.InvariantCulture), file],
+		"zed" => [solution, $"{file}:{line.ToString(CultureInfo.InvariantCulture)}"],
+		_ => null,
+	};
+
+	public static void Start(string program, string argument) => Start(program, [argument]);
+
+	/// <param name="program">Its path.</param>
+	/// <param name="arguments">The first one is a folder or a file, and it works there.</param>
+	public static void Start(string program, IReadOnlyList<string> arguments)
+	{
+		var argument = arguments[0];
+		// No shell in between, so nothing in the path is ever read as a command.
+		var start = new ProcessStartInfo(program)
+		{
+			UseShellExecute = false,
+			// Zed's launcher is a console program.
+			CreateNoWindow = true,
+			WorkingDirectory = Directory.Exists(argument) ? argument : Path.GetDirectoryName(argument)!,
+		};
+		foreach (var each in arguments)
+		{
+			start.ArgumentList.Add(each);
+		}
+
+		using var _ = Process.Start(start);
+	}
+
+	private static string? WindowsCode() =>
+		Existing(Local("Programs", "Microsoft VS Code", "Code.exe"))
+		?? Existing(Path.Combine(ProgramFiles, "Microsoft VS Code", "Code.exe"))
+		// PATH has its bin folder, with a script that needs a shell. The program is one level up.
+		?? PathFolders().Where(static folder => File.Exists(Path.Combine(folder, "code.cmd")))
+			.Select(static folder => Existing(Path.GetFullPath(Path.Combine(folder, "..", "Code.exe")))).FirstOrDefault(static path => path is not null);
+
+	// The Toolbox and the installer name the folder after the product, some with the version.
+	private static string? WindowsRider() =>
+		RiderIn(Local("Programs"), "Rider*") ?? RiderIn(Path.Combine(ProgramFiles, "JetBrains"), "*Rider*") ?? OnPath("rider64.exe");
+
+	private static string? RiderIn(string folder, string pattern) =>
+		Directory.Exists(folder)
+			? Directory.EnumerateDirectories(folder, pattern).OrderDescending(StringComparer.OrdinalIgnoreCase)
+				.Select(static rider => Existing(Path.Combine(rider, "bin", "rider64.exe"))).FirstOrDefault(static path => path is not null)
+			: null;
+
+	private static string? LinuxRider() =>
+		OnPath("rider") ?? Existing(Local("JetBrains", "Toolbox", "scripts", "rider"));
+
+	private static string ProgramFiles => Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+
+	private static string Local(params ReadOnlySpan<string> parts) =>
+		Path.Combine([Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), ..parts]);
+
+	private static string? Existing(string path) => File.Exists(path) ? path : null;
+
+	private static string? OnPath(string name) =>
+		PathFolders().Select(folder => Existing(Path.Combine(folder, name))).FirstOrDefault(static path => path is not null);
+
+	// A relative entry would mean another program in every folder.
+	private static IEnumerable<string> PathFolders() =>
+		(Environment.GetEnvironmentVariable("PATH") ?? string.Empty).Split(Path.PathSeparator)
+		.Select(static folder => folder.Trim('"')).Where(Path.IsPathFullyQualified);
+}

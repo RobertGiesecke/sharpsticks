@@ -6,7 +6,7 @@ internal sealed class SupervisorControl(ProfileStore store, ProfileSupervisor su
 	public bool RestartIfRunning(string profileId)
 	{
 		if (store.Find(profileId) is not { } entry
-		    || !string.Equals(entry.Path, supervisor.Current?.Path, StringComparison.OrdinalIgnoreCase))
+		    || !string.Equals(entry.Path, supervisor.Running?.Path, StringComparison.OrdinalIgnoreCase))
 		{
 			supervisor.RestartWatcher(profileId);
 			return false;

@@ -1,0 +1,50 @@
+@* Asks before Apply makes another branch the one that runs. *@
+@using Microsoft.JSInterop
+@inject IJSRuntime Js
+<div class="pp-back" id="run-branch" @onmousedown:preventDefault="true">
+	<span tabindex="0" @onfocus="@(() => ModeDom.Focus(Js, "run-branch-no"))"></span>
+	<div class="pp-dialog" role="dialog" aria-modal="true" aria-labelledby="run-branch-note" @onkeydown="OnKey" @onkeydown:stopPropagation="true">
+		<p class="pp-note" id="run-branch-note">Run “@Shown” instead of “@Open”?</p>
+		<div class="pp-list pp-answers">
+			<button class="row" id="run-branch-yes" @onclick="OnRun">
+				<span class="nm">Run it</span><span class="d nm small">@(IsRunning ? "The profile starts again with it." : "It is what the profile starts with from now on.") “@Open” stays as it is.</span>
+			</button>
+			<button class="row" id="run-branch-no" @onclick="OnCancel">
+				<span class="nm">Cancel</span><span class="d nm small">Your changes stay on “@Shown”.</span>
+			</button>
+		</div>
+	</div>
+	<span tabindex="0" @onfocus="@(() => ModeDom.Focus(Js, "run-branch-yes"))"></span>
+</div>
+
+@code {
+	[Parameter, EditorRequired] public string Shown { get; set; } = string.Empty;
+
+	/// <summary>The branch that runs until then.</summary>
+	[Parameter, EditorRequired] public string Open { get; set; } = string.Empty;
+
+	[Parameter] public bool IsRunning { get; set; }
+	[Parameter] public EventCallback OnRun { get; set; }
+	[Parameter] public EventCallback OnCancel { get; set; }
+
+	protected override void OnAfterRender(bool firstRender)
+	{
+		if (firstRender)
+		{
+			ModeDom.Focus(Js, "run-branch-yes");
+		}
+	}
+
+	private async Task OnKey(KeyboardEventArgs args)
+	{
+		switch (args.Key)
+		{
+			case "Escape":
+				await OnCancel.InvokeAsync();
+				break;
+			case "ArrowDown" or "ArrowUp":
+				ModeDom.Focus(Js, args.Key == "ArrowDown" ? "run-branch-no" : "run-branch-yes");
+				break;
+		}
+	}
+}

@@ -5,7 +5,8 @@ namespace SharpSticks.Profiles;
 
 /// <summary>
 /// The content of <c>controls</c> messages: what each axis and button of the profile's devices reports,
-/// whether a route uses it or not. Of mouse and keyboard only what the profile names. Only for the
+/// whether a route uses it or not. Of mouse and keyboard only what the profile names, and of computed
+/// sources only those that something uses. Only for the
 /// reporter's thread, and it allocates nothing after the first message.
 /// </summary>
 internal sealed class TelemetryControls
@@ -43,14 +44,24 @@ internal sealed class TelemetryControls
 	private readonly ImmutableArray<Device> _Joysticks;
 	private readonly Device? _Mouse;
 	private readonly Device? _Keyboard;
+	private readonly Device? _Computed;
+
+	/// <summary>By id, with the place in <see cref="_Computed"/>. Two ids can share one.</summary>
+	private readonly ImmutableArray<(JsonEncodedText Id, int Index)> _ComputedIds;
+
 	private bool _IsFull = true;
 
 	/// <param name="controls">The controls that the runtime reads.</param>
 	/// <param name="aliases">The profile's devices by device id.</param>
 	/// <param name="unusedDevices">The devices that the runtime doesn't read.</param>
+	/// <param name="computed">The profile's ids of computed sources, with <see cref="RuntimeControl.Number"/>.</param>
 	public TelemetryControls(ImmutableArray<RuntimeControl> controls, ImmutableDictionary<int, string> aliases,
-		ImmutableArray<JoystickDevice> unusedDevices)
+		ImmutableArray<JoystickDevice> unusedDevices, ImmutableArray<(string Id, int Number)> computed)
 	{
+		_Computed = computed.IsEmpty ? null : Create(controls, static control => IsComputed(control.Kind));
+		_ComputedIds = _Computed is { Controls: var sources }
+			? [..computed.Select(source => (JsonEncodedText.Encode(source.Id), sources.IndexOf(sources.First(control => control.Number == source.Number))))]
+			: [];
 		_Joysticks =
 		[
 			..controls.Where(static control => IsJoystick(control.Kind))
@@ -66,7 +77,7 @@ internal sealed class TelemetryControls
 		HasReaders = _Joysticks.Any(static device => device.Reader is not null);
 	}
 
-	public bool IsEmpty => _Joysticks.IsEmpty && _Mouse is null && _Keyboard is null;
+	public bool IsEmpty => _Joysticks.IsEmpty && _Mouse is null && _Keyboard is null && _Computed is null;
 
 	/// <summary>Whether there are devices that have to be asked, because the runtime doesn't read them.</summary>
 	public bool HasReaders { get; }
@@ -93,6 +104,7 @@ internal sealed class TelemetryControls
 
 		hasChanged |= _Mouse is not null && Read(_Mouse, frame);
 		hasChanged |= _Keyboard is not null && Read(_Keyboard, frame);
+		hasChanged |= _Computed is not null && Read(_Computed, frame);
 		return hasChanged;
 	}
 
@@ -134,6 +146,12 @@ internal sealed class TelemetryControls
 			Keep(keyboard);
 		}
 
+		if (_Computed is { HasChanged: true } computed)
+		{
+			WriteComputed(json, computed);
+			Keep(computed);
+		}
+
 		foreach (var device in _Joysticks)
 		{
 			Keep(device);
@@ -143,6 +161,40 @@ internal sealed class TelemetryControls
 	}
 
 	private static bool IsJoystick(RuntimeControlKind kind) => kind is RuntimeControlKind.Axis or RuntimeControlKind.Button;
+	private static bool IsComputed(RuntimeControlKind kind) => kind is RuntimeControlKind.ComputedAxis or RuntimeControlKind.ComputedButton;
+
+	// Not like a device: each one is available or not by itself.
+	private void WriteComputed(Utf8JsonWriter json, Device device)
+	{
+		json.WriteStartArray("computed"u8);
+		foreach (var (id, index) in _ComputedIds)
+		{
+			var sample = device.Now[index];
+			if (!_IsFull && sample == device.Sent[index])
+			{
+				continue;
+			}
+
+			json.WriteStartObject();
+			json.WriteString("source"u8, id);
+			json.WriteBoolean("available"u8, sample.IsAvailable);
+			if (sample.IsAvailable)
+			{
+				if (device.Controls[index].Kind == RuntimeControlKind.ComputedAxis)
+				{
+					json.WriteNumber("value"u8, sample.Position);
+				}
+				else
+				{
+					json.WriteBoolean("pressed"u8, sample.Value != 0);
+				}
+			}
+
+			json.WriteEndObject();
+		}
+
+		json.WriteEndArray();
+	}
 
 	private static Device? Create(ImmutableArray<RuntimeControl> all, Func<RuntimeControl, bool> belongs, string? alias = null,
 		JoystickReader? reader = null)
@@ -175,6 +227,12 @@ internal sealed class TelemetryControls
 			var presses = frame.ControlPresses.Slice(device.Start, device.Now.Length);
 			for (var index = 0; index < presses.Length; index++)
 			{
+				if (device.Now[index] is { Position: not 0 } moved)
+				{
+					// What isn't written isn't a change either.
+					device.Now[index] = moved with { Position = Math.Round(moved.Position, TelemetryReporter.Decimals) };
+				}
+
 				// The first message only says how things are.
 				if (presses[index] != device.Presses[index] && !_IsFull && device.Now[index] is { IsAvailable: true, Value: 0 })
 				{
@@ -255,6 +313,10 @@ internal sealed class TelemetryControls
 				// Not through the serializer: that one indents, and a message is one line.
 				case RuntimeControlKind.MouseButton:
 					new MouseButtonJsonConverter().Write(json, new(control.Number), _NoOptions);
+					break;
+				// They have ids instead.
+				case RuntimeControlKind.ComputedAxis or RuntimeControlKind.ComputedButton:
+					json.WriteNullValue();
 					break;
 				default:
 					new KeyJsonConverter().Write(json, Key.FromKeyboard(control.Number), _NoOptions);

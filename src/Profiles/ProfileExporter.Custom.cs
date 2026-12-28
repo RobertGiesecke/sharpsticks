@@ -1,0 +1,191 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+
+namespace SharpSticks.Profiles;
+
+// Types written in C# outside the library.
+public static partial class ProfileExporter
+{
+	private sealed partial class Exporter : ICustomValueTarget
+	{
+		private readonly SortedDictionary<string, PackageDto> _Packages = new(ProfileIds.Comparer);
+
+		/// <summary>The types whose code is only in the script, so the profile can't run without it.</summary>
+		private readonly SortedSet<string> _OwnCode = new(StringComparer.Ordinal);
+
+		/// <summary>Devices that the script names only by their product name, so they have no id to use as a key.</summary>
+		private int _NextNamedDevice = -1;
+
+		private ImmutableArray<OriginNoteDto>? Notes()
+		{
+			ImmutableArray<OriginNoteDto> notes =
+			[
+				..source.Notes.OrEmpty(),
+				.._OwnCode.Select(static type => new OriginNoteDto { Code = "type.custom", Text = $"the code of '{type}'" }),
+			];
+			return notes.IsEmpty ? null : notes;
+		}
+
+		private ModifierDto CustomDefinition(IAxisModifier modifier)
+		{
+			if (KindOf(modifier, CustomCategories.Modifier) is not { } kind)
+			{
+				return new UnsupportedModifierDto { Description = Describe(modifier), Reason = CustomModifier };
+			}
+
+			return Values(kind, modifier) is { } values
+				? new CustomModifierDto { Type = kind.Schema.Type, Package = kind.Schema.Package, Values = values }
+				: new UnsupportedModifierDto { Description = Describe(modifier), Reason = NotWritten };
+		}
+
+		private MacroActionDto CustomAction(IMacroAction action)
+		{
+			if (KindOf(action, CustomCategories.MacroAction) is not { } kind)
+			{
+				return new UnsupportedActionDto { Description = Describe(action), Reason = Unsupported };
+			}
+
+			if (Values(kind, action) is not { } values)
+			{
+				return new UnsupportedActionDto { Description = Describe(action), Reason = NotWritten };
+			}
+
+			// The profile has to list every button it presses, also those that no setting names.
+			var buttons = new HashSet<OutputButtonBinding>();
+			action.FillOutputs(buttons);
+			foreach (var button in buttons)
+			{
+				Output(button);
+			}
+
+			return new CustomActionDto { Type = kind.Schema.Type, Package = kind.Schema.Package, Values = values };
+		}
+
+		private CustomKind? KindOf(object value, string category) =>
+			source.CustomTypes?.FindFor(value) is { Write: not null } kind && kind.Schema.Category == category ? kind : null;
+
+		private JsonObject? Values(CustomKind kind, object value)
+		{
+			var writer = new CustomWriter(kind.Schema, this);
+			try
+			{
+				kind.Write!(value, writer);
+			}
+			catch (Exception)
+			{
+				// The properties are the user's code and can throw anything. The placeholder says which type it was.
+				return null;
+			}
+
+			if (kind.Schema.Package is not { } package)
+			{
+				_OwnCode.Add(kind.Schema.Type);
+				return writer.Values;
+			}
+
+			if (kind.PackageVersion is not { } version)
+			{
+				return null;
+			}
+
+			_Packages.TryAdd(package, new() { Id = package, Version = version });
+			return writer.Values;
+		}
+
+		/// <summary>The modifiers among the settings of a custom one.</summary>
+		private ImmutableArray<IAxisModifier> CustomParts(IAxisModifier modifier)
+		{
+			if (KindOf(modifier, CustomCategories.Modifier) is not { } kind)
+			{
+				return [];
+			}
+
+			var parts = new PartsTarget();
+			try
+			{
+				kind.Write!(modifier, new(kind.Schema, parts));
+			}
+			catch (Exception)
+			{
+				// It becomes a placeholder, which has no parts.
+				return [];
+			}
+
+			return parts.Modifiers.ToImmutable();
+		}
+
+		JsonNode? ICustomValueTarget.Modifier(IAxisModifier modifier) =>
+			JsonSerializer.SerializeToNode(Modifier(modifier), ProfileJsonContext.Default.ModifierDto);
+
+		JsonNode? ICustomValueTarget.MacroAction(IMacroAction action) =>
+			JsonSerializer.SerializeToNode(ToAction(action), ProfileJsonContext.Default.MacroActionDto);
+
+		JsonNode? ICustomValueTarget.AxisSource(IAxisSource axisSource) =>
+			JsonSerializer.SerializeToNode(Source(axisSource), ProfileJsonContext.Default.AxisSourceDto);
+
+		JsonNode? ICustomValueTarget.ButtonSource(IButtonSource buttonSource) =>
+			JsonSerializer.SerializeToNode(Source(buttonSource), ProfileJsonContext.Default.ButtonSourceDto);
+
+		JsonNode? ICustomValueTarget.ButtonTarget(ButtonTarget target) =>
+			JsonSerializer.SerializeToNode(Target(target), ProfileJsonContext.Default.ButtonTargetDto);
+
+		string ICustomValueTarget.InputDevice(int deviceId) => Device(deviceId).Alias;
+		string ICustomValueTarget.OutputDevice(uint deviceId) => Output(deviceId);
+		string ICustomValueTarget.Layer(string name) => LayerId(name);
+
+		string ICustomValueTarget.InputDeviceByName(string productName)
+		{
+			foreach (var known in _Devices.Values)
+			{
+				if (known.Dto.Identities?.Values.Any(identity => identity.ProductName == productName) == true)
+				{
+					return known.Alias;
+				}
+			}
+
+			if (DeclaredInputDevices.FindId(productName) is { } declared)
+			{
+				return Device(declared).Alias;
+			}
+
+			foreach (var (deviceId, connected) in _Connected)
+			{
+				if (connected.ProductName == productName)
+				{
+					return Device(deviceId).Alias;
+				}
+			}
+
+			var alias = UniqueId(Alias(productName, "device"), _DeviceAliases);
+			_Devices.Add(_NextNamedDevice--, (alias, new DeviceDto
+			{
+				Name = productName,
+				Identities = DeviceMatching.CurrentPlatform is { } platform
+					? ImmutableSortedDictionary<string, DeviceIdentityDto>.Empty.Add(platform, new() { ProductName = productName })
+					: null,
+			}, null));
+			return alias;
+		}
+
+		/// <summary>Only looks for modifiers. What it returns is thrown away.</summary>
+		private sealed class PartsTarget : ICustomValueTarget
+		{
+			public ImmutableArray<IAxisModifier>.Builder Modifiers { get; } = ImmutableArray.CreateBuilder<IAxisModifier>();
+
+			public JsonNode? Modifier(IAxisModifier modifier)
+			{
+				Modifiers.Add(modifier);
+				return null;
+			}
+
+			public JsonNode? MacroAction(IMacroAction action) => null;
+			public JsonNode? AxisSource(IAxisSource source) => null;
+			public JsonNode? ButtonSource(IButtonSource source) => null;
+			public JsonNode? ButtonTarget(ButtonTarget target) => null;
+			public string InputDevice(int deviceId) => string.Empty;
+			public string InputDeviceByName(string productName) => string.Empty;
+			public string OutputDevice(uint deviceId) => string.Empty;
+			public string Layer(string name) => string.Empty;
+		}
+	}
+}

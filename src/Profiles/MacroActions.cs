@@ -1,3 +1,5 @@
+using System.Text.Json.Nodes;
+
 namespace SharpSticks.Profiles;
 
 [JsonPolymorphic(TypeDiscriminatorPropertyName = ProfileJson.Discriminator)]
@@ -14,8 +16,22 @@ namespace SharpSticks.Profiles;
 [JsonDerivedType(typeof(ActivateLayerDto), "activateLayer")]
 [JsonDerivedType(typeof(DeactivateLayerDto), "deactivateLayer")]
 [JsonDerivedType(typeof(CycleLayersActionDto), "cycleLayers")]
+[JsonDerivedType(typeof(CustomActionDto), "custom")]
 [JsonDerivedType(typeof(UnsupportedActionDto), UnsupportedKind.Discriminator)]
 public abstract record MacroActionDto;
+
+/// <summary>
+/// A step written in C# outside the library. Kept when saving, but only a program that contains the
+/// type can run it.
+/// </summary>
+public sealed record CustomActionDto : MacroActionDto, ICustomDto
+{
+	public required string Type { get; init; }
+
+	/// <inheritdoc cref="CustomModifierDto.Package"/>
+	public string? Package { get; init; }
+	public required JsonObject Values { get; init; }
+}
 
 public sealed record PressDto : MacroActionDto
 {

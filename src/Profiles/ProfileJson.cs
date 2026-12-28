@@ -63,7 +63,7 @@ public static class ProfileJson
 	/// The serializer lets null into lists and maps, whatever their type says. It is never written, so
 	/// it is refused everywhere except in data that only the editor or a custom type knows.
 	/// </summary>
-	private static void CheckNulls(JsonElement element, string path)
+	internal static void CheckNulls(JsonElement element, string path)
 	{
 		switch (element.ValueKind)
 		{
@@ -86,6 +86,11 @@ public static class ProfileJson
 			case JsonValueKind.Object:
 				foreach (var property in element.EnumerateObject().Where(static property => property.Name is not ("ui" or "values")))
 				{
+					if (property.Name == "settings" && path.StartsWith("computed.", StringComparison.Ordinal))
+					{
+						continue;
+					}
+
 					CheckNulls(property.Value, path.Length == 0 ? property.Name : $"{path}.{property.Name}");
 				}
 
@@ -159,6 +164,7 @@ public static class ProfileJson
 [JsonSerializable(typeof(ProfileDocument))]
 [JsonSerializable(typeof(DeviceFileDocument))]
 [JsonSerializable(typeof(JsonObject))]
+[JsonSerializable(typeof(JsonNode))]
 internal sealed partial class ProfileJsonContext : JsonSerializerContext;
 
 internal sealed class CamelCaseEnumConverter<TEnum>()

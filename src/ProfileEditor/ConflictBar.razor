@@ -1,0 +1,21 @@
+@* Says that another window has changed the same values, and lets the user take those after all. *@
+@if (Work.Conflict is { } conflict && conflict.Open(Work.Document) is { IsEmpty: false } open)
+{
+	<div class="br-bar" id="conflict-bar" role="status">
+		<span>@(open.Length == 1 ? "1 value was" : $"{open.Length} values were") also changed in another window. Your edits are saved as a new branch.</span>
+		<button class="b" id="conflict-show" data-action="@(_IsOpen ? "Hide what was also changed in another window" : "Show what was also changed in another window")" aria-expanded="@(_IsOpen ? "true" : "false")" @onclick="() => { _IsOpen = !_IsOpen; }">@(_IsOpen ? "Hide" : "Show")</button>
+	</div>
+	@if (_IsOpen)
+	{
+		<ChangeList Ours="Work.Document" Theirs="conflict.Theirs" Changes="open" IdPrefix="conflict" UseText="Use theirs"
+		            UseTip="@($"With their value everywhere, this window goes back to “{SharedName}” with your other edits, and the new branch is removed.")" OnUse="OnUse"/>
+	}
+}
+
+@code {
+	private bool _IsOpen;
+
+	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+	[Parameter, EditorRequired] public string SharedName { get; set; } = string.Empty;
+	[Parameter] public EventCallback<MergeChange> OnUse { get; set; }
+}

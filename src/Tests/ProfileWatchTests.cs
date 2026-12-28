@@ -76,9 +76,9 @@ public sealed class ProfileWatchTests : IAsyncDisposable
 	{
 		await _Supervisor.DisposeAsync();
 		var isLeft = _All.Any(static child => !child.HasEnded);
-		foreach (var child in _All)
+		foreach (var fakes in _All.SelectMany(static child => child.AllFakes))
 		{
-			child.Fakes.Dispose();
+			fakes.Dispose();
 		}
 
 		Directory.Delete(_Folder, recursive: true);
@@ -98,7 +98,8 @@ public sealed class ProfileWatchTests : IAsyncDisposable
 			        "linux": { "productName": "Pedals", "productGuid": "00000003-0000-0000-0000-504944564944" } } },
 			""";
 		var json = Json(routes, Layers, LayerControls).Replace("\"devices\": {", Throttle).Replace("\"id\": \"test\"", $"\"id\": \"{id}\"");
-		File.WriteAllText(Path.Combine(_Folder, id + ".sharpsticks.json"), json);
+		// As the app does it, because a watcher may be reading the file.
+		SafeWrite.Replace(Path.Combine(_Folder, id + ".sharpsticks.json"), json);
 	}
 
 	private ProfileEntry Entry(string id = "test") => _Store.Find(id)!;
@@ -137,11 +138,7 @@ public sealed class ProfileWatchTests : IAsyncDisposable
 		public Child(RunnerCommand command, Action<string> log)
 		{
 			Command = command;
-			// Ids as DeviceMatching gives them: the aliases in order. The pedals are not connected.
-			Stick = Fakes.AddInputDevice("Stick", deviceId: 1).AddAxis(Axis.X).AddAxis(Axis.Y).AddAxis(Axis.Z).AddButtons(8).Build();
-			Throttle = Fakes.AddInputDevice("Throttle", deviceId: 2).AddAxis(Axis.Slider1).AddButtons(3).Build();
-			// The user has it, but not in the profile.
-			Fakes.AddInputDevice("Wheel", deviceId: 9).AddAxis(Axis.X).AddButtons(3).Build();
+			Plug();
 			_Outputs = new(Synthesizer);
 			_Outputs.Register(Output);
 
@@ -154,14 +151,30 @@ public sealed class ProfileWatchTests : IAsyncDisposable
 			_Loop = Task.Factory.StartNew(() =>
 			{
 				var host = new SupervisedRunnerHost(new StreamReader(commands), messages);
-				var profile = LoadedProfile.Load(command.Path);
 				if (command.IsWatch)
 				{
-					RunnerLoop.Run(() => ProfileRuntime.Build(profile, Fakes.InputDeviceFactory, WatchOutputDeviceFactory.Instance), host);
+					RunnerLoop.Run(() =>
+					{
+						if (Interlocked.Increment(ref _Builds) > 1)
+						{
+							BeforeReload?.Invoke();
+							Plug();
+						}
+
+						try
+						{
+							return ProfileRuntime.Build(LoadedProfile.Load(command.Path), Fakes.InputDeviceFactory, WatchOutputDeviceFactory.Instance);
+						}
+						catch (Exception exception)
+						{
+							Failure = exception;
+							throw;
+						}
+					}, host);
 				}
 				else
 				{
-					RunnerLoop.Run(() => ProfileRuntime.Build(profile, Fakes.InputDeviceFactory, _Outputs), host);
+					RunnerLoop.Run(() => ProfileRuntime.Build(LoadedProfile.Load(command.Path), Fakes.InputDeviceFactory, _Outputs), host);
 				}
 
 				log($"-{name}");
@@ -169,10 +182,39 @@ public sealed class ProfileWatchTests : IAsyncDisposable
 			}, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
 		}
 
+		/// <summary>Opens the devices. Real ones can be opened twice, but a fake is a single object, so each state of the profile gets its own.</summary>
+		[System.Diagnostics.CodeAnalysis.MemberNotNull(nameof(Stick), nameof(Throttle), nameof(Fakes))]
+		private void Plug()
+		{
+			var fakes = new FakeDeviceManager();
+			// Ids as DeviceMatching gives them: the aliases in order. The pedals are not connected.
+			Stick = fakes.AddInputDevice("Stick", deviceId: 1).AddAxis(Axis.X).AddAxis(Axis.Y).AddAxis(Axis.Z).AddButtons(8).Build();
+			Throttle = fakes.AddInputDevice("Throttle", deviceId: 2).AddAxis(Axis.Slider1).AddButtons(3).Build();
+			// The user has it, but not in the profile.
+			fakes.AddInputDevice("Wheel", deviceId: 9).AddAxis(Axis.X).AddButtons(3).Build();
+			Fakes = fakes;
+			AllFakes.Enqueue(fakes);
+		}
+
+		private int _Builds;
+
 		public RunnerCommand Command { get; }
-		public FakeDeviceManager Fakes { get; } = new();
-		public FakeJoystickDevice Stick { get; }
-		public FakeJoystickDevice Throttle { get; }
+		public ConcurrentQueue<FakeDeviceManager> AllFakes { get; } = [];
+
+		/// <summary>Those of the state that was built last.</summary>
+		public FakeDeviceManager Fakes { get; private set; }
+
+		public FakeJoystickDevice Stick { get; private set; }
+		public FakeJoystickDevice Throttle { get; private set; }
+
+		/// <summary>How many states of the profile it has read.</summary>
+		public int Builds => Volatile.Read(ref _Builds);
+
+		/// <summary>Why a state couldn't be built.</summary>
+		public Exception? Failure { get; private set; }
+
+		/// <summary>Called when the process reads the file again, before anything else.</summary>
+		public Action? BeforeReload { get; set; }
 		public FakeInputSynthesizer Synthesizer { get; } = new();
 		public FakeOutputDevice Output { get; } = new(1, [Axis.X, Axis.Y, Axis.Z, Axis.Rx, Axis.Ry, Axis.Rz], 16);
 		public bool HasEnded => _Loop.IsCompleted;
@@ -563,20 +605,187 @@ public sealed class ProfileWatchTests : IAsyncDisposable
 		Assert.Contains("other", second.Command.Path);
 	}
 
+	/// <summary>Saves the profile as the editor does while it doesn't run.</summary>
+	/// <param name="routes">The routes.</param>
+	/// <param name="change">Changes the rest of the file.</param>
+	/// <returns>Its new revision.</returns>
+	private int Edit(string routes, Func<string, string>? change = null)
+	{
+		// The first look only learns what is there.
+		_Store.Refresh();
+		var before = _Store.Revision("test");
+		Save("test", routes);
+		if (change is not null)
+		{
+			var path = Path.Combine(_Folder, "test.sharpsticks.json");
+			var text = File.ReadAllText(path);
+			Assert.NotEqual(text, change(text));
+			SafeWrite.Replace(path, change(text));
+		}
+
+		_Store.Refresh();
+		Assert.NotEqual(before, _Store.Revision("test"));
+		_Supervisor.RestartWatcher("test");
+		return _Store.Revision("test");
+	}
+
+	private static readonly string _Halved = _Routes.Replace(AxisRoute(), AxisRoute(extra: ", \"scale\": 0.5"));
+
+	/// <summary>The values come from the same process, which has never stopped sending them.</summary>
 	[Fact]
-	public void Apply_WatchesTheNewFile()
+	public void Edit_IsWatchedByTheSameProcess_WithoutAPause()
 	{
 		var page = new Page(_Hub);
-		page.Subscribe("test", ["roll", "late"]);
+		page.Subscribe("test", ["roll"]);
+		var watcher = NextChild();
+		var first = page.Next("telemetry").GetProperty("revision").GetInt32();
+		using var isReading = new ManualResetEventSlim();
+		using var goOn = new ManualResetEventSlim();
+		watcher.BeforeReload = () =>
+		{
+			isReading.Set();
+			goOn.Wait(_Patience);
+		};
+
+		var revision = Edit(_Halved);
+
+		// The new state isn't there yet, and what comes is still said to be of the old one.
+		Assert.True(isReading.Wait(_Patience, TestContext.Current.CancellationToken));
+		watcher.Stick.SetAxisValue(Axis.X, 0.8);
+		var old = page.Next("telemetry");
+		Assert.Equal(first, old.GetProperty("revision").GetInt32());
+		Assert.Equal(0.8, old.GetProperty("routes")[0].GetProperty("output").GetDouble(), 3);
+		goOn.Set();
+
+		var next = page.Next("the new state", message => message.GetProperty("revision").GetInt32() == revision);
+		Assert.Equal("telemetry", Text(next, "type"));
+		Assert.Equal(["roll"], next.GetProperty("routes").EnumerateArray().Select(static route => Text(route, "route")));
+		watcher.Stick.SetAxisValue(Axis.X, 1);
+		Assert.Equal((1, 0.5), Read(page.Route("roll")));
+		AssertNothingStarts();
+		Assert.False(watcher.HasEnded);
+	}
+
+	[Fact]
+	public void Edit_BringsNewRoutesAndControlsAgain()
+	{
+		var page = new Page(_Hub);
+		page.Subscribe("test", ["roll", "late"], controls: true);
+		var watcher = NextChild();
+		page.Next("controls");
+
+		var revision = Edit(_Routes + "," + ButtonRoute.Replace("\"fire\"", "\"late\"").Replace("\"button\": 1", "\"button\": 4"));
+
+		Assert.Equal((0, 0), Read(page.Route("late")));
+		var controls = page.Next("controls");
+		Assert.Equal((revision, true), (controls.GetProperty("revision").GetInt32(), controls.GetProperty("full").GetBoolean()));
+		watcher.Throttle.SetButtonState(2, true);
+		var device = Assert.Single(page.Next("controls").GetProperty("devices").EnumerateArray());
+		Assert.Equal("throttle", Text(device, "device"));
+		AssertNothingStarts();
+	}
+
+	/// <summary>Where an axis rests decides how it is read. No process has to be started for that either.</summary>
+	[Fact]
+	public void EditOfADeviceAxis_IsTakenOverToo()
+	{
+		var page = new Page(_Hub);
+		page.Subscribe("test", ["roll"]);
+		NextChild();
+		page.Next("telemetry");
+
+		var revision = Edit(_Routes, static text => text.Replace("\"name\": \"Right stick\",", "\"name\": \"Right stick\", \"axes\": { \"x\": { \"neutral\": { \"kind\": \"min\" } } },"));
+
+		page.Next("the new state", message => message.GetProperty("revision").GetInt32() == revision);
+		AssertNothingStarts();
+	}
+
+	[Fact]
+	public void ManyEdits_EndWithTheLastOne()
+	{
+		var page = new Page(_Hub);
+		page.Subscribe("test", ["roll"]);
+		var watcher = NextChild();
+		page.Next("telemetry");
+		var revision = 0;
+		for (var number = 1; number <= 10; number++)
+		{
+			revision = Edit(_Routes.Replace(AxisRoute(), AxisRoute(extra: $", \"scale\": 0.{number:00}")));
+		}
+
+		page.Next("the last state", message => message.GetProperty("revision").GetInt32() == revision);
+		Assert.Null(watcher.Failure);
+		// It may read the last state twice, and each time gets new fake devices.
+		var builds = 0;
+		while (builds != watcher.Builds)
+		{
+			builds = watcher.Builds;
+			AssertNothingStarts();
+			Assert.Null(watcher.Failure);
+		}
+
+		watcher.Stick.SetAxisValue(Axis.X, 1);
+		(double?, double?) values;
+		do
+		{
+			values = Read(page.Route("roll"));
+		} while (values.Item1 != 1);
+
+		Assert.Equal((1, 0.1), values);
+	}
+
+	/// <summary>The devices and outputs are declared for the whole process, so a change there needs a new one.</summary>
+	[Theory]
+	[InlineData("00000003-0000-0000-0000-504944564944", "00000004-0000-0000-0000-504944564944")]
+	[InlineData("\"buttonCount\": 16", "\"buttonCount\": 17")]
+	public void OtherDevices_NeedANewProcess(string before, string after)
+	{
+		var page = new Page(_Hub);
+		page.Subscribe("test", ["roll"]);
 		var old = NextChild();
 		page.Next("telemetry");
 
-		Save("test", _Routes + "," + ButtonRoute.Replace("\"fire\"", "\"late\"").Replace("\"button\": 1", "\"button\": 4"));
-		_Supervisor.RestartWatcher("test");
+		var revision = Edit(_Routes, text => text.Replace(before, after));
 
 		NextChild();
 		Assert.True(old.HasEnded);
-		Assert.Equal((0, 0), Read(page.Route("late")));
+		Assert.Equal(1, old.Builds);
+		page.Next("the new state", message => message.GetProperty("revision").GetInt32() == revision);
+	}
+
+	[Fact]
+	public void EditThatCantRun_EndsTheWatcher_AndTheNextOneStartsIt()
+	{
+		var page = new Page(_Hub);
+		page.Subscribe("test", ["roll"]);
+		var old = NextChild();
+		page.Next("telemetry");
+
+		// The pedals are not connected.
+		Edit(AxisRoute().Replace("\"stick\"", "\"pedals\""));
+		Until(() => old.HasEnded, "It goes on with values that aren't true anymore.");
+		AssertNothingStarts();
+		Edit(_Halved);
+
+		NextChild();
+		page.Next("telemetry");
+		Assert.Empty(_Failures);
+	}
+
+	[Fact]
+	public void Run_EndsAWatcherThatHasReadItsFileAgain()
+	{
+		var page = new Page(_Hub);
+		page.Subscribe("test", ["roll"]);
+		var watcher = NextChild();
+		page.Next("telemetry");
+		var revision = Edit(_Halved);
+		page.Next("the new state", message => message.GetProperty("revision").GetInt32() == revision);
+
+		var running = Run();
+
+		Assert.False(running.Command.IsWatch);
+		Assert.True(watcher.HasEnded);
 	}
 
 	[Fact]

@@ -1,0 +1,454 @@
+using System.Collections.Immutable;
+using System.Globalization;
+using SharpSticks.Profiles;
+
+namespace SharpSticks.ProfileEditor;
+
+/// <summary>Something that has a card. It only names the thing: what the card says is worked out when it opens.</summary>
+public abstract record CardSubject
+{
+	/// <summary>An input or output, or each part of a name that is made of several.</summary>
+	public sealed record Control(Endpoint End) : CardSubject;
+
+	/// <param name="Key">Its line in the Devices tab.</param>
+	public sealed record Device(string Key) : CardSubject;
+
+	/// <summary>The device that an input or output belongs to.</summary>
+	public sealed record DeviceOf(Endpoint End) : CardSubject;
+
+	/// <summary>The modifier of a route or of one side of its blend, or a shared one.</summary>
+	/// <param name="SharedId">The entry of the profile's shared modifiers. Null for one that belongs to the route.</param>
+	/// <param name="RouteId">Null if it isn't about a route.</param>
+	public sealed record Modifier(string? SharedId, string? RouteId = null, ModifierPart Part = ModifierPart.Whole) : CardSubject;
+
+	public sealed record Mode(string Id) : CardSubject;
+
+	/// <summary>A type of the user's own code or of a package.</summary>
+	public sealed record Custom(string Type, string? Package) : CardSubject;
+
+	/// <summary>Null for what has no place in the lists, so that it stays plain text.</summary>
+	public static implicit operator CardSubject?(Endpoint? end) => end?.Links.Any() == true ? new Control(end) : null;
+
+	/// <summary>The device of a control that is one. The mouse, the keyboard and computed inputs are none that the user has chosen.</summary>
+	public static CardSubject? OfDevice(Endpoint? end) => end is { Control: not null } ? new DeviceOf(end) : null;
+
+	/// <summary>What a step of a macro or of a mode acts on.</summary>
+	public static CardSubject? OfStep(RouteText text, MacroActionDto action) => action switch
+	{
+		ActivateLayerDto enter => new Mode(enter.Layer),
+		DeactivateLayerDto leave => new Mode(leave.Layer),
+		CustomActionDto custom => new Custom(custom.Type, custom.Package),
+		_ => text.Target(action),
+	};
+}
+
+/// <summary>Which field gets the cursor after a card has led somewhere.</summary>
+public enum CardField
+{
+	None,
+	ControlName,
+	Modifier,
+	SharedName,
+	SideName,
+	ModeName,
+}
+
+/// <summary>Where a line of a card leads.</summary>
+public sealed record CardStep(Place Place, CardField Field = CardField.None)
+{
+	/// <summary>Everything in the list that the profile uses, so that all the uses are there.</summary>
+	public bool ShowsUsed { get; init; }
+}
+
+/// <summary>One fact, such as "Device: Left stick".</summary>
+public sealed record CardLine(string Label, string Text)
+{
+	/// <summary>A CSS class for the text.</summary>
+	public string? Tone { get; init; }
+
+	public CardStep? Go { get; init; }
+
+	/// <summary>Shown beside the card while the line is pointed at.</summary>
+	public CardSubject? More { get; init; }
+}
+
+/// <summary>A place where the thing is used.</summary>
+public sealed record CardUse(string Id, string Text, CardStep Go, CardSubject? More);
+
+/// <summary>What a card says about one thing, whatever kind it is.</summary>
+public sealed record CardFacts
+{
+	/// <summary>More of the uses than these are behind "N more".</summary>
+	public const int ShownUses = 5;
+
+	public required string Name { get; init; }
+
+	/// <summary>To the thing itself. Null if the page has no place for it.</summary>
+	public CardStep? Go { get; init; }
+
+	public ImmutableArray<CardLine> Lines { get; init; } = [];
+
+	/// <summary>A sentence or more about it, from the doc comment of a custom type.</summary>
+	public string? About { get; init; }
+
+	/// <summary>The line above the uses. Null if it has none to speak of.</summary>
+	public string? UsesTitle { get; init; }
+
+	public ImmutableArray<CardUse> Uses { get; init; } = [];
+
+	/// <summary>Where all the uses are listed. Null if nowhere.</summary>
+	public CardStep? AllUses { get; init; }
+
+	public CardStep? Rename { get; init; }
+
+	/// <summary>One for each part. Empty if there is nothing to say.</summary>
+	public static ImmutableArray<CardFacts> Of(Workspace work, CardSubject subject) => subject switch
+	{
+		CardSubject.Control control => [..control.End.Links.Select(end => OfControl(work, end)).OfType<CardFacts>()],
+		CardSubject.DeviceOf { End: var end } => ControlsModel.Find(work, end) is { } spot && KeyOf(spot) is { } key ? One(OfDevice(work, key)) : [],
+		CardSubject.Device device => One(OfDevice(work, device.Key)),
+		CardSubject.Modifier modifier => One(OfModifier(work, modifier)),
+		CardSubject.Mode mode => One(OfMode(work, mode.Id)),
+		CardSubject.Custom custom => One(OfCustom(work, custom.Type, custom.Package)),
+		_ => [],
+	};
+
+	/// <summary>Where a card's own link leads, without working out the rest of the card. Null if the page has no place for it.</summary>
+	public static Place? PlaceOf(Workspace work, CardSubject subject) => subject switch
+	{
+		CardSubject.Control { End: var end } => end.Links.Select(link => ControlsModel.Find(work, link)).FirstOrDefault()?.In(work),
+		CardSubject.DeviceOf { End: var end } => ControlsModel.Find(work, end) is { } spot && KeyOf(spot) is { } key ? ToDevice(work, key).Place : null,
+		CardSubject.Device device => ToDevice(work, device.Key).Place,
+		CardSubject.Modifier { RouteId: { } route } => new() { Profile = work.ProfileId, Mode = work.Layer.Id, Route = route },
+		CardSubject.Modifier { SharedId: { } shared } => PlaceText.OfCurve(work, shared),
+		CardSubject.Mode mode => ToMode(work, mode.Id).Place,
+		_ => null,
+	};
+
+	private static ImmutableArray<CardFacts> One(CardFacts? facts) => facts is null ? [] : [facts];
+
+	/// <summary>The line of a control's device in the Devices tab.</summary>
+	private static string? KeyOf(ControlSpot spot)
+	{
+		if (spot.Group is ControlsModel.MouseGroup or ControlsModel.KeyboardGroup or ComputedInputs.Group)
+		{
+			return null;
+		}
+
+		var id = spot.Group[(spot.Group.IndexOf('/') + 1)..];
+		return spot.IsOutput ? PlaceText.OutputKey(id) : PlaceText.DeviceKey(id);
+	}
+
+	private static CardFacts? OfControl(Workspace work, Endpoint end)
+	{
+		if (ControlsModel.Find(work, end) is not { } spot)
+		{
+			return null;
+		}
+
+		var document = work.Document;
+		var key = KeyOf(spot);
+		var id = key is null ? null : spot.Group[(spot.Group.IndexOf('/') + 1)..];
+		var hardware = spot.Origin;
+		var device = end.Group;
+		string? about = null;
+		if (spot.Group == ComputedInputs.Group)
+		{
+			var source = ComputedInputs.Find(document, spot.Origin);
+			hardware = source is null ? "Missing" : $"Worked out by {CustomText.Name(source.Type)}";
+			about = source is null ? null : ComputedInputs.Schema(work.Kinds, source)?.Description;
+		}
+		else if (id is not null && spot.IsOutput)
+		{
+			if (document.Outputs?.FirstOrDefault(output => ProfileIds.Comparer.Equals(output.Key, id)).Value is { } output)
+			{
+				hardware = $"{spot.Origin}, {DevicesModel.SlotName(DevicesView.Of(work).Report.System, output.DeviceId)}";
+			}
+		}
+		else if (id is not null && document.DeviceFile is not null)
+		{
+			// The names are in the shared file, which only the Devices tab has read.
+			device = DevicesView.Of(work).Model.Devices.FirstOrDefault(entry => ProfileIds.Comparer.Equals(entry.Key, id)).Value?.Name ?? id;
+		}
+
+		var place = spot.In(work);
+		var uses = spot.IsOutput ? ControlsModel.OutputUses(work, spot.Group, spot.Origin) : ControlsModel.Uses(work, spot.Group, spot.Origin);
+		return new()
+		{
+			Name = end.Name,
+			Go = new(place),
+			Lines =
+			[
+				new("Device", device) { Go = key is null ? null : ToDevice(work, key), More = key is null ? null : new CardSubject.Device(key) },
+				new(spot.IsOutput ? "Output" : "Input", hardware),
+			],
+			About = about,
+			UsesTitle = uses.Count == 0 ? "Not used in any mode." : "Used by",
+			Uses = [..uses.Select(static use => new CardUse(use.Id, use.Text, new(use.Place), use.Place.Tab == EditorTab.Routes ? new CardSubject.Mode(use.Place.Mode) : null))],
+			AllUses = new(place) { ShowsUsed = true },
+			Rename = end.Rename is null ? null : new(place, CardField.ControlName),
+		};
+	}
+
+	private static CardStep ToDevice(Workspace work, string key) =>
+		new(new() { Profile = work.ProfileId, Mode = work.Layer.Id, Tab = EditorTab.Devices, Device = key });
+
+	private static CardFacts? OfDevice(Workspace work, string key)
+	{
+		var model = DevicesView.Of(work).Model;
+		if (model.Rows.FirstOrDefault(row => ProfileIds.Comparer.Equals(row.Key, key)) is not { } row)
+		{
+			return null;
+		}
+
+		var isOutput = row.Section == DevicesSection.Outputs;
+		(string Label, string? Value)[] lines;
+		if (isOutput)
+		{
+			var output = model.Outputs[row.Id!];
+			lines = [("Device", row.Note), ("Has", $"{output.Axes.OrEmpty().Length} axes, {output.ButtonCount} buttons")];
+		}
+		else if (row.Section is DevicesSection.Inputs or DevicesSection.OtherInputs)
+		{
+			var identity = row.Current?.ToIdentity(default) ?? model.Identity(row.Id!, model.System);
+			lines =
+			[
+				("Device", row.Note),
+				("Vendor : product", DevicesModel.VendorProduct(identity?.ProductGuid)),
+				("Instance ID", identity?.InstanceGuid?.ToString().ToUpperInvariant()),
+				("Event file", identity?.EventPath),
+				("Device number", row.Current?.Number.ToString(CultureInfo.InvariantCulture)),
+			];
+		}
+		else
+		{
+			lines = [("Device", row.Note)];
+		}
+
+		return new()
+		{
+			Name = row.Name,
+			Go = ToDevice(work, key),
+			Lines =
+			[
+				new("Kind", row.Section switch
+				{
+					DevicesSection.Outputs or DevicesSection.OtherOutputs => "Virtual output device",
+					DevicesSection.Inputs or DevicesSection.OtherInputs => "Input device",
+					_ => "Of this PC",
+				}),
+				..row.Status.Length == 0 ? [] : new[] { new CardLine("State", row.Status) { Tone = row.Tone } },
+				..lines.Where(static line => !string.IsNullOrEmpty(line.Value)).Select(static line => new CardLine(line.Label, line.Value!) { Tone = "card-long" }),
+			],
+		};
+	}
+
+	private static CardFacts? OfMode(Workspace work, string id)
+	{
+		if (ModeTree.Find(work.Layers, id) is not { } mode)
+		{
+			return null;
+		}
+
+		var document = work.Document;
+		var isMain = ProfileIds.IsMain(mode.Id);
+		var text = new RouteText(document);
+		var lines = new List<CardLine>();
+		if (ModeTree.ParentId(mode) is { } parent)
+		{
+			lines.Add(new("Parent", ModeTree.Name(work.Layers, parent)) { Go = ToMode(work, parent) });
+		}
+
+		var controls = ModeTree.Controls(document, mode.Id);
+		lines.Add(new("Active", isMain ? "While no other mode is." : controls.IsEmpty ? "Nothing switches to it." : string.Join(", ", controls.Select(How))));
+		var routes = document.Routes.OrEmpty().Count(route => ProfileIds.Comparer.Equals(route.Layer, mode.Id));
+		lines.Add(new("Routes", isMain ? Count(routes, "route") : routes == 0 ? "None of its own" : $"{Count(routes, "route")} of its own"));
+		var steps = ModeSteps.Read(document, mode.OnActivated).Length + ModeSteps.Read(document, mode.OnDeactivated).Length;
+		if (steps > 0)
+		{
+			lines.Add(new("Steps", $"{Count(steps, "step")} on entering or leaving"));
+		}
+
+		return new()
+		{
+			Name = ModeTree.Name(mode),
+			Go = ToMode(work, mode.Id),
+			Lines = [new("Kind", "Mode"), ..lines],
+			Rename = isMain ? null : ToMode(work, mode.Id) with { Field = CardField.ModeName },
+		};
+
+		string How(LayerControlDto control)
+		{
+			var button = text.Source(control.Source).Full;
+			return control switch
+			{
+				HoldLayerDto { Inverted: true } => $"unless {button} is held",
+				HoldLayerDto => $"while {button} is held",
+				_ => $"next with each press of {button}",
+			};
+		}
+	}
+
+	private static CardStep ToMode(Workspace work, string id) => new(new() { Profile = work.ProfileId, Mode = id });
+
+	private static string Count(int number, string what) => $"{number.ToString(CultureInfo.InvariantCulture)} {what}{(number == 1 ? null : "s")}";
+
+	private static CardFacts? OfCustom(Workspace work, string type, string? package)
+	{
+		var schema = work.Kinds.Find(type, package)?.Schema;
+		return new()
+		{
+			Name = schema is null ? CustomText.Name(type) : CustomText.Name(schema),
+			About = schema?.Description,
+			Lines =
+			[
+				new("Kind", schema?.Category switch
+				{
+					CustomCategories.Source => "Custom input",
+					CustomCategories.Modifier => "Custom modifier",
+					CustomCategories.MacroAction => "Custom step",
+					_ => "Custom type",
+				}),
+				schema is null ? new("From", CustomText.Needs(work, type, package)) { Tone = "bad" } : new("From", CustomText.Origin(schema)),
+				..schema?.Properties.OrEmpty() is { IsEmpty: false } settings ? [new CardLine("Settings", string.Join(", ", settings.Select(CustomText.Label)))] : Array.Empty<CardLine>(),
+			],
+		};
+	}
+
+	private static CardFacts? OfModifier(Workspace work, CardSubject.Modifier subject)
+	{
+		var document = work.Document;
+		var route = subject.RouteId is { } routeId ? document.Routes.OrEmpty().FirstOrDefault(route => route.Id == routeId) : null;
+		var modifier = subject.SharedId is { } sharedId ? document.Curves?.GetValueOrDefault(sharedId)
+			: route is null ? null
+			: Side(route);
+		if (subject.SharedId is not null && modifier is null || subject.SharedId is null && route is null)
+		{
+			return null;
+		}
+
+		var text = new RouteText(document);
+		var users = subject.SharedId is { } id ? document.Routes.OrEmpty().Where(user => DetailsCurves.IsUsedBy(document, user, id)).ToImmutableArray() : [];
+
+		// The route it is shown at, or the first one that has it, because its details show the modifier.
+		var home = route is not null ? new Place { Profile = work.ProfileId, Mode = work.Layer.Id, Route = route.Id }
+			: users is [var first, ..] ? RoutePlace(first)
+			: null;
+
+		// The name has a field only where the whole modifier is this one, and only in the route's own mode.
+		var namedAt = subject.Part != ModifierPart.Whole ? route
+			: users.OrderByDescending(user => user.Id == subject.RouteId).FirstOrDefault(user => RouteModifier.Get(user) is CurveReferenceDto { Curve: var used } && used == subject.SharedId);
+		var custom = modifier as CustomModifierDto;
+		return new()
+		{
+			Name = modifier is null ? "Linear" : SharedModifiers.Name(document, modifier),
+			Go = home is null ? null : new(home, CardField.Modifier),
+			Lines = [..Describe(work, text, modifier)],
+			About = custom is null ? null : work.Kinds.Find(custom.Type, custom.Package)?.Schema.Description,
+			UsesTitle = subject.SharedId is null ? null
+				: users.Length switch { 0 => "Shared, not used by any route.", 1 => "Shared, used by 1 route", var count => $"Shared, used by {count.ToString(CultureInfo.InvariantCulture)} routes" },
+			Uses =
+			[
+				..users.Select(user => new CardUse(user.Id, $"{ModeTree.Name(work.Layers, user.Layer)}: {text.Name(user)}", new(RoutePlace(user)), new CardSubject.Mode(user.Layer))),
+			],
+			Rename = subject.SharedId is null || namedAt is null ? null
+				: new(RoutePlace(namedAt), subject.Part == ModifierPart.Whole ? CardField.SharedName : CardField.SideName),
+		};
+
+		Place RoutePlace(RouteDto of) => new() { Profile = work.ProfileId, Mode = of.Layer, Route = of.Id };
+
+		ModifierDto? Side(RouteDto of)
+		{
+			var whole = of is FineAxisRouteDto fine ? fine.Modifier : RouteModifier.Get(of);
+			var blend = subject.Part == ModifierPart.Whole ? null : SharedModifiers.Resolve(document, whole) as BlendedCurveDto;
+			return subject.Part switch
+			{
+				ModifierPart.Normal => blend?.Normal,
+				ModifierPart.Precision => blend?.Precision,
+				_ => whole,
+			};
+		}
+	}
+
+	private static IEnumerable<CardLine> Describe(Workspace work, RouteText text, ModifierDto? modifier)
+	{
+		var document = work.Document;
+		switch (modifier)
+		{
+			case null:
+				yield return new("Kind", "No modifier: the output follows the input.");
+				break;
+			case CurveDto curve:
+				yield return new("Kind", "Curve");
+				yield return new("Values", Numbers(curve));
+				break;
+			case BlendedCurveDto blend:
+				yield return new("Kind", "Blend of two curves");
+				yield return Side("Normal", blend.Normal);
+				yield return Side("Precision", blend.Precision);
+				var levers = blend.Factors.OrEmpty().OfType<AxisValueDto>().Select(axis => text.Source(axis.Source).Full).ToList();
+				if (levers.Count > 0)
+				{
+					yield return new("Lever", string.Join(" / ", levers));
+				}
+
+				break;
+			case WhenPressedDto pressed:
+				yield return new("Kind", "Changes while a button is held");
+				yield return new("Button", string.Join(", ", pressed.Buttons.OrEmpty().Select(button => text.Source(button).Full)));
+				yield return Side("Held", pressed.Pressed);
+				yield return Side("Released", pressed.NotPressed);
+				break;
+			case AxisValueDto other:
+				yield return new("Kind", "Sends another axis instead");
+				yield return new("Axis", text.Source(other.Source).Full);
+				break;
+			case CustomModifierDto custom:
+				var schema = work.Kinds.Find(custom.Type, custom.Package)?.Schema;
+				yield return new("Kind", $"Custom modifier, {(schema is null ? CustomText.Name(custom.Type) : CustomText.Name(schema))}") { More = new CardSubject.Custom(custom.Type, custom.Package) };
+				yield return schema is null ? new("From", CustomText.Needs(work, custom.Type, custom.Package)) { Tone = "bad" } : new("From", CustomText.Origin(schema));
+				if (schema is not null)
+				{
+					yield return new("Settings", CustomText.Summary(work, schema, custom.Values));
+				}
+
+				break;
+			case CurveReferenceDto reference:
+				yield return document.Curves?.GetValueOrDefault(reference.Curve) is { } shared
+					? new("Same as", SharedModifiers.Name(document, shared))
+					: new("Kind", "The curve it uses is missing.") { Tone = "bad" };
+				break;
+			case IUnsupportedDto:
+				yield return new("Kind", "Not supported. It is kept as it is.");
+				break;
+		}
+
+		CardLine Side(string label, ModifierDto? side) => new(label, side switch
+		{
+			null => "Linear",
+			CurveDto { Name: null } own => Numbers(own),
+			CurveReferenceDto reference when document.Curves?.GetValueOrDefault(reference.Curve) is { } shared =>
+				shared is CurveDto curve && curve.Name is not null ? $"{curve.Name}: {Numbers(curve)}" : SharedModifiers.Name(document, shared),
+			_ => SharedModifiers.Name(document, side),
+		});
+	}
+
+	/// <summary>Only what differs from a straight line.</summary>
+	internal static string Numbers(CurveDto curve)
+	{
+		var values = new List<string>();
+		Add("max", curve.Max, 1.0);
+		Add("exponent", curve.Exponent, 1.0);
+		Add("linear share", curve.LinearShare, 0.0);
+		Add("saturation", curve.Saturation, 1.0);
+		return values.Count == 0 ? "Linear" : string.Join(", ", values);
+
+		void Add(string name, double? value, double usual)
+		{
+			if (value is { } set && set != usual)
+			{
+				values.Add($"{name} {set.ToString("0.###", CultureInfo.InvariantCulture)}");
+			}
+		}
+	}
+}

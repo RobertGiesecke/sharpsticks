@@ -1,0 +1,98 @@
+@* The computed input selected in the Inputs tab: its name, what works it out, and everything that uses it. *@
+@if (Source is not { } source)
+{
+	return;
+}
+@{
+	var schema = ComputedInputs.Schema(Work.Kinds, source);
+	var reads = ControlsModel.Reads(Work, source);
+	var uses = ControlsModel.Uses(Work, ComputedInputs.Group, Line.Origin);
+}
+<div class="axis-details" id="computed-details" data-control="@Line.Origin" data-about="@Line.End.Name">
+	<span class="axis-title"><CardText Of="Line.End">@Line.End.Origin</CardText></span>
+	@if (!IsNamedBelow)
+	{
+		<label><span class="d">Name</span><input class="f" id="computed-name" title="Your name for this input. Empty: the name of its type. (F2)" data-action="Rename input…"
+			@attributes="@(Cards?.On("computed-name", Line.End, CardOn.Text))"
+			@bind:get="Line.End.Name" @bind:set="Rename"/></label>
+	}
+	<div class="axis-rest"><span class="d">Type</span><span class="nm computed-type" id="computed-type" title="@schema?.Description"><CardText Of="new CardSubject.Custom(source.Type, source.Package)">@(schema is null ? source.Type : $"{CustomText.Name(schema)}, {CustomText.Origin(schema)}")</CardText></span></div>
+	@if (schema is not null)
+	{
+		<LiveComputed Origin="@Line.Origin" IsAxis="schema.Output == CustomOutputs.Axis"/>
+	}
+	@if (schema?.Description is { Length: > 0 } description)
+	{
+		<p class="d note">@description</p>
+	}
+	<CustomForm @key="@($"{Line.Origin} {source.Type}")" Work="Work" Type="@source.Type" Package="@source.Package" Category="@CustomCategories.Source" Values="source.Settings"
+	            Path="@ComputedInputs.Path(Id)" OnChange="Change"/>
+	@if (reads.Count > 0)
+	{
+		<span class="d small">Reads</span>
+		@foreach (var read in reads.DistinctBy(static read => (read.Group, read.Origin)))
+		{
+			<span class="link-line"><ControlLink End="read.End" Class="q" data-reads="@read.Origin"/></span>
+		}
+	}
+	<span class="d small">Used by</span>
+	<ControlUses Work="Work" Uses="uses" OnShowRoute="OnShowRoute" OnGo="OnGo"/>
+	@if (_Refused == (Work.Document, Line.Origin))
+	{
+		<p class="small bad computed-refused" id="computed-refused" role="alert">@Refusal(uses)</p>
+	}
+	<button class="b computed-remove" id="computed-remove" data-action="Remove computed input" title="Remove this input from the profile." @onclick="() => Remove(uses.Count > 0)">Remove</button>
+</div>
+
+@code {
+	// Only until the profile changes, because then the reason can be gone.
+	private (ProfileDocument, string)? _Refused;
+
+	[CascadingParameter] public ControlCards? Cards { get; set; }
+
+	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+	[Parameter, EditorRequired] public ControlLine Line { get; set; } = null!;
+
+	/// <summary>The route below shows the name of its input, which is this one.</summary>
+	[Parameter] public bool IsNamedBelow { get; set; }
+
+	[Parameter] public EventCallback<RouteDto> OnShowRoute { get; set; }
+	[Parameter] public EventCallback<Place> OnGo { get; set; }
+	[Parameter] public EventCallback OnRemoved { get; set; }
+
+	private ComputedSourceDto? Source => ComputedInputs.Find(Work.Document, Line.Origin);
+
+	// As the profile writes it, because the problems have it like that.
+	private string Id => Work.Document.Computed!.First(entry => ProfileIds.Comparer.Equals(entry.Key, Line.Origin)).Key;
+
+	private void Rename(string? name)
+	{
+		if (name?.Trim() != Line.End.Name)
+		{
+			Work.Edit(document => Line.End.Rename!(document, name));
+		}
+	}
+
+	private void Change(System.Text.Json.Nodes.JsonObject settings, CustomEdit edit)
+	{
+		var id = Id;
+		Work.Edit(document => ComputedInputs.Change(edit.Prepare?.Invoke(document) ?? document, id, source => source with { Settings = settings }), edit.Key);
+	}
+
+	private async Task Remove(bool isUsed)
+	{
+		var id = Id;
+		if (isUsed || ComputedInputs.IsReferred(Work.Document, id))
+		{
+			_Refused = (Work.Document, Line.Origin);
+			return;
+		}
+
+		Work.Edit(document => ComputedInputs.Remove(document, id));
+		await OnRemoved.InvokeAsync();
+	}
+
+	private static string Refusal(List<ControlUse> uses) => uses.Count == 0
+		? "It can’t be removed: something in this profile still reads it."
+		: $"It can’t be removed while it is used. Choose another input there first: {string.Join("; ", uses.Select(static use => use.Text))}.";
+}

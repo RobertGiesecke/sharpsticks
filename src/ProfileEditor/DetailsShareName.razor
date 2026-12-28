@@ -1,0 +1,59 @@
+@* The name of a shared modifier as a field. Enter or leaving the field renames it everywhere, Escape keeps the old name. *@
+@{
+	var problem = _Draft is null ? null : SharedModifiers.NameProblem(Work.Document, _Draft, Id);
+}
+<div class="share-name">
+	<label class="d" for="@FieldId">@Label</label>
+	<input class="f" id="@FieldId" data-action="@Action" data-about="@Name" title="The name of this shared modifier. All routes that use it show this name." disabled="@ReadOnly"
+	       value="@(_Draft ?? Name)" aria-invalid="@(problem is null ? null : "true")" autocomplete="off" spellcheck="false"
+	       @attributes="@(Cards?.On(FieldId, Of, CardOn.Text))" @oninput="args => { _Draft = (string?)args.Value ?? string.Empty; }" @onkeydown="OnKey" @onblur="Done"/>
+	@if (problem is not null)
+	{
+		<span class="bad small" id="@(FieldId)-problem" role="alert">@problem</span>
+	}
+</div>
+
+@code {
+	private string? _Draft;
+
+	[CascadingParameter] public ControlCards? Cards { get; set; }
+
+	/// <summary>The modifier, for the card of the field.</summary>
+	[Parameter] public CardSubject? Of { get; set; }
+
+	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+
+	/// <summary>The id of the shared modifier.</summary>
+	[Parameter, EditorRequired] public string Id { get; set; } = null!;
+
+	[Parameter, EditorRequired] public string Name { get; set; } = null!;
+	[Parameter, EditorRequired] public string FieldId { get; set; } = null!;
+	[Parameter] public string Label { get; set; } = "Name";
+
+	/// <summary>What the search calls the field.</summary>
+	[Parameter] public string Action { get; set; } = "Rename shared modifier…";
+	[Parameter] public bool ReadOnly { get; set; }
+
+	private void OnKey(KeyboardEventArgs args)
+	{
+		// A name that is refused stays in the field, so that it can be corrected.
+		if (args.Key == "Enter" && _Draft is not null && SharedModifiers.NameProblem(Work.Document, _Draft, Id) is null)
+		{
+			Done();
+		}
+		else if (args.Key == "Escape")
+		{
+			_Draft = null;
+		}
+	}
+
+	private void Done()
+	{
+		var name = _Draft;
+		_Draft = null;
+		if (name is not null && name.Trim() != Name && SharedModifiers.NameProblem(Work.Document, name, Id) is null)
+		{
+			Work.Edit(document => SharedModifiers.Rename(document, Id, name));
+		}
+	}
+}

@@ -45,9 +45,9 @@ public sealed class EditorSessionTests
 
 		public void Create(string name, string json) => Files.Add(ProfileJson.Parse(json).Id, json);
 
-		public string? ReadDraft(string profileId) => null;
-		public void WriteDraft(string profileId, string text) => throw new NotSupportedException();
-		public void DeleteDraft(string profileId) { }
+		public string? ReadDraft(string profileId, string branch) => null;
+		public void WriteDraft(string profileId, string branch, string text) => throw new NotSupportedException();
+		public void DeleteDraft(string profileId, string branch) { }
 
 		/// <summary>The versions of the profile "test" by their name.</summary>
 		public Dictionary<string, string> Kept { get; } = [];

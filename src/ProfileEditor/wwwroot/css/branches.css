@@ -1,0 +1,14 @@
+/* Branches, and what another window has changed. Shared classes are in app.css, the popup is in import.css. */
+.ss header .br-name { font-weight: 400; }
+.ss .br-rows { height: auto; max-height: 392px; }
+.ss .br-bar { display: flex; align-items: center; gap: 12px; padding: 6px 12px; background: var(--up); border-bottom: 1px solid var(--line); flex: none; }
+.ss .br-bar + .br-changes { flex: none; max-height: 220px; overflow-y: auto; background: var(--pane); border-bottom: 1px solid var(--line); }
+.ss .br-change { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr) 84px; gap: 8px; align-items: center; min-height: 28px; padding: 2px 12px; }
+.ss .br-change .b { justify-self: end; }
+/* The values are what one has to compare, so they are never cut off. */
+.ss .br-change > .nm { white-space: normal; overflow-wrap: anywhere; }
+.ss .br-head { min-height: 22px; border-bottom: 1px solid var(--line); }
+.ss .br-mark { margin-left: 8px; }
+.ss .br-scroll { max-height: 392px; overflow-y: auto; border-top: 1px solid var(--line); }
+.ss .br-foot { display: flex; justify-content: flex-end; gap: 8px; padding: 8px 12px; border-top: 1px solid var(--line); }
+.ss aside .br-contested { flex: none; margin: 0; padding: 6px 12px; background: var(--up); border-left: 2px solid var(--live); }

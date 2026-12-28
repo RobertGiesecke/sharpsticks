@@ -1,0 +1,216 @@
+using Microsoft.JSInterop;
+
+namespace SharpSticks.ProfileEditor;
+
+/// <summary>
+/// Everything that can be done on the page now, as actions for the search. They are read from the page itself: each
+/// button, link, field and choice is one, so there is no list that a new control could be missing from. An action
+/// does just what a click on its control does.
+/// <list type="bullet">
+/// <item><c>data-action</c>: what the control does, in words that are clear without seeing where it is. For a select,
+/// what it chooses, and its options can have one of their own. Not set: its label. Empty: it is no action, for example because it is on already.</item>
+/// <item><c>data-about</c>, on it or around it: what it acts on.</item>
+/// <item><c>data-why</c>, on it or around it: why it is disabled.</item>
+/// <item><c>data-anywhere</c>, on it or around it: it isn't about what is selected, although it is in the middle of the page.</item>
+/// </list>
+/// Its shortcut comes from its tooltip, see <see cref="ActionNames.KeysOf"/>.
+/// </summary>
+public static class PageActions
+{
+	private const string Unclear = "can’t be used now";
+
+	// The lines of the lists are places, which the search has anyway. The details are for the selected one.
+	private const string Controls = ":is(button, a[href], input, select, textarea):not(main .row, main .row *, .mode-row, [role=dialog] *, [data-action=\"\"])";
+
+	// From the closest to what is selected to what is always there.
+	private static readonly (string Within, bool IsHere)[] Areas =
+	[
+		("#frame aside", true), ("#frame main", true), ("#frame nav", true), ("#frame > .br-bar, #frame > .br-changes", false), ("#frame > header", false),
+	];
+
+	public static List<SearchItem> Of(IJSRuntime js)
+	{
+		var items = new List<SearchItem>();
+		if (js is not IJSInProcessRuntime browser)
+		{
+			return items;
+		}
+
+		foreach (var (within, isHere) in Areas)
+		{
+			foreach (var root in within.Split(", "))
+			{
+				using var controls = browser.Invoke<IJSInProcessObjectReference>("document.querySelectorAll", $"{root} {Controls}");
+				var count = controls.GetValue<int>("length");
+				for (var number = 0; number < count; number++)
+				{
+					using var control = controls.Invoke<IJSInProcessObjectReference>("item", number);
+					if (control.Invoke<bool>("checkVisibility"))
+					{
+						var isAnywhere = !isHere || Around(control, "data-anywhere") is not null;
+						items.AddRange(Read(js, control).Select(item => item with { IsHere = !isAnywhere }));
+					}
+				}
+			}
+		}
+
+		// The same place can be a link more than once.
+		return [..items.DistinctBy(static item => item.Place is null ? (item.Title, item.Detail) : (item.Title, string.Empty))];
+	}
+
+	private static IEnumerable<SearchItem> Read(IJSRuntime js, IJSInProcessObjectReference control)
+	{
+		var tag = control.GetValue<string>("tagName");
+		var type = tag == "INPUT" ? control.GetValue<string>("type") : null;
+		var name = Attribute(control, "data-action");
+		var about = Around(control, "data-about") ?? string.Empty;
+		var why = tag != "A" && control.GetValue<bool>("disabled") ? Around(control, "data-why") ?? Unclear : null;
+		var keys = ActionNames.KeysOf(Attribute(control, "title"));
+		switch (tag)
+		{
+			case "A":
+				if (PlaceUrl.Read(Attribute(control, "href")!).Place is { } place)
+				{
+					yield return new(SearchGroup.Actions, name ?? $"Go to {Text(control)}", about) { Place = place };
+				}
+
+				break;
+			case "BUTTON":
+				yield return Item(name ?? Attribute(control, "aria-label") ?? Text(control), Click);
+				break;
+			case "SELECT":
+				name ??= Label(control);
+				var choices = why is null ? Choices(control) : [];
+				if (choices.Count is 0 or > ActionNames.MaxChoices)
+				{
+					yield return Item(ActionNames.Choose(name), Focus);
+					break;
+				}
+
+				foreach (var (choice, own, value) in choices)
+				{
+					yield return Item(own ?? ActionNames.Set(name, choice), select => Pick(js, select, value));
+				}
+
+				break;
+			default:
+				if (type is "checkbox")
+				{
+					yield return Item(name ?? ActionNames.Toggle(Label(control), control.GetValue<bool>("checked")), Click);
+				}
+				else if (type is not ("file" or "hidden"))
+				{
+					yield return Item(name ?? ActionNames.Edit(Label(control)), type == "range" ? Focus : Select);
+				}
+
+				break;
+		}
+
+		SearchItem Item(string title, Action<IJSInProcessObjectReference> action) => new(SearchGroup.Actions, title, about)
+		{
+			Also = $"{title} {about}",
+			Keys = keys,
+			Disabled = why,
+			Run = () =>
+			{
+				Run(js, title, about, action);
+				return Task.CompletedTask;
+			},
+		};
+	}
+
+	/// <summary>
+	/// Looks for the control again, because the page can have replaced it since. Nothing happens if it is gone.
+	/// </summary>
+	private static void Run(IJSRuntime js, string title, string about, Action<IJSInProcessObjectReference> action)
+	{
+		foreach (var (within, _) in Areas)
+		{
+			foreach (var root in within.Split(", "))
+			{
+				using var controls = ((IJSInProcessRuntime)js).Invoke<IJSInProcessObjectReference>("document.querySelectorAll", $"{root} {Controls}");
+				var count = controls.GetValue<int>("length");
+				for (var number = 0; number < count; number++)
+				{
+					using var control = controls.Invoke<IJSInProcessObjectReference>("item", number);
+					if (control.Invoke<bool>("checkVisibility") && Read(js, control).Any(item => item.Title == title && item.Detail == about && item.Disabled is null))
+					{
+						action(control);
+						return;
+					}
+				}
+			}
+		}
+	}
+
+	// As if it was clicked by hand: a picker gives the focus back to what had it.
+	private static void Click(IJSInProcessObjectReference control)
+	{
+		control.InvokeVoid("focus");
+		control.InvokeVoid("click");
+	}
+
+	private static void Focus(IJSInProcessObjectReference control) => control.InvokeVoid("focus");
+
+	private static void Select(IJSInProcessObjectReference control)
+	{
+		control.InvokeVoid("focus");
+		control.InvokeVoid("select");
+	}
+
+	private static void Pick(IJSRuntime js, IJSInProcessObjectReference select, string value)
+	{
+		select.InvokeVoid("focus");
+		select.SetValue("value", value);
+		using var change = ((IJSInProcessRuntime)js).InvokeConstructor("Event", "change", new Dictionary<string, bool> { ["bubbles"] = true });
+		select.Invoke<bool>("dispatchEvent", change);
+	}
+
+	/// <summary>All but the one that is chosen.</summary>
+	private static List<(string Text, string? Name, string Value)> Choices(IJSInProcessObjectReference select)
+	{
+		var choices = new List<(string, string?, string)>();
+		using var options = select.GetValue<IJSInProcessObjectReference>("options");
+		var count = options.GetValue<int>("length");
+		if (count > ActionNames.MaxChoices + 1)
+		{
+			return choices;
+		}
+
+		for (var number = 0; number < count; number++)
+		{
+			using var option = options.Invoke<IJSInProcessObjectReference>("item", number);
+			if (!option.GetValue<bool>("selected") && !option.GetValue<bool>("disabled"))
+			{
+				choices.Add((option.GetValue<string>("text"), Attribute(option, "data-action"), option.GetValue<string>("value")));
+			}
+		}
+
+		return choices;
+	}
+
+	private static string Label(IJSInProcessObjectReference field)
+	{
+		if (Attribute(field, "aria-label") is { } name)
+		{
+			return name;
+		}
+
+		using var labels = field.GetValue<IJSInProcessObjectReference?>("labels");
+		using var label = labels?.GetValue<int>("length") > 0 ? labels.Invoke<IJSInProcessObjectReference>("item", 0) : null;
+
+		// The choices of a select are in the label around it too.
+		using var span = label?.Invoke<IJSInProcessObjectReference?>("querySelector", "span");
+		return (span ?? label) is { } text ? Text(text) : Attribute(field, "title") ?? "field";
+	}
+
+	private static string Text(IJSInProcessObjectReference element) => element.GetValue<string>("textContent").Trim();
+
+	private static string? Attribute(IJSInProcessObjectReference element, string name) => element.Invoke<string?>("getAttribute", name);
+
+	private static string? Around(IJSInProcessObjectReference element, string name)
+	{
+		using var found = element.Invoke<IJSInProcessObjectReference?>("closest", $"[{name}]");
+		return found is null ? null : Attribute(found, name);
+	}
+}

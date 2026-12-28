@@ -20,10 +20,17 @@ public sealed record AxisUse(RouteAxisSource Input, AxisReading Reading, bool Ha
 
 	private const string FieldPrefix = "reads-";
 	private const string Missing = "source.base.missing";
+	private const string HalfDead = "lever.half-dead";
 
-	/// <summary>The element where a problem is fixed, if that is a missing choice.</summary>
+	/// <summary>The element where a problem is fixed, if that is the choice how an axis is read.</summary>
 	public static string? FieldOf(ProfileProblem problem)
 	{
+		if (problem.Code == HalfDead)
+		{
+			// The path is that of the source.
+			return FieldPrefix + problem.Path[(problem.Path.IndexOf('.') + 1)..];
+		}
+
 		if (problem.Code != Missing)
 		{
 			return null;
@@ -35,14 +42,123 @@ public sealed record AxisUse(RouteAxisSource Input, AxisReading Reading, bool Ha
 	}
 }
 
+/// <summary>The way a lever goes from where it rests, and what a blend reads there.</summary>
+/// <param name="Source">The axis with the range and direction that the running profile uses.</param>
+/// <param name="End">Where the lever rests.</param>
+/// <param name="Dead">The part of the way in which the blend doesn't change.</param>
+public sealed record LeverPull(DeviceAxisSourceDto Source, AxisEnd End, (double From, double To)? Dead)
+{
+	/// <summary>How far the lever is pulled at a position of its axis from -1 to 1.</summary>
+	public double At(double raw) => Math.Clamp(End == AxisEnd.Low ? (raw + 1.0) / 2.0 : (1.0 - raw) / 2.0, 0.0, 1.0);
+
+	public double Raw(double pull) => End == AxisEnd.Low ? pull * 2.0 - 1.0 : 1.0 - pull * 2.0;
+
+	/// <summary>What the blend gets at a position of the axis from -1 to 1.</summary>
+	public double Read(double raw) => Math.Clamp(AxisMath.Normalize(raw, Source), 0.0, 1.0);
+}
+
 /// <summary>
 /// How routes read an axis that rests at an end. The page asks here for the range and the direction of
 /// a source instead of looking at the source, and only this class reads or writes the stored choice.
 /// </summary>
 public static class RouteReading
 {
+	// The library takes no threshold of 0.
+	private const double LowestThreshold = 0.001;
+
 	public static ImmutableArray<AxisUse> Uses(ProfileDocument document, RouteDto route) =>
 		[..AxisReading.SourcesOf(route).Select(input => Use(document, input, hasRange: RouteModifier.Source(route) is not null))];
+
+	/// <summary>
+	/// The axes inside the route's modifiers, such as the lever of a blend, also in the shared ones it uses.
+	/// Those among the settings of custom types are not here: they have a form of their own.
+	/// </summary>
+	public static ImmutableArray<AxisUse> InnerUses(ProfileDocument document, RouteDto route) =>
+	[
+		..OwnInnerUses(document, route),
+		..(document.Curves?.Keys ?? []).Where(id => DetailsCurves.IsUsedBy(document, route, id)).SelectMany(id => SharedInnerUses(document, id)),
+	];
+
+	private static List<AxisUse> OwnInnerUses(ProfileDocument document, RouteDto route)
+	{
+		var found = new List<AxisUse>();
+		_ = WithInner(route, (path, source) =>
+		{
+			var input = route is FineAxisRouteDto fine ? AxisReading.SwitchAxesOf(fine).FirstOrDefault(input => input.Path == path) : null;
+			found.Add(Use(document, input ?? new() { Path = path, Source = source, HasRouteSettings = false }, hasRange: false));
+			return source;
+		});
+		return found;
+	}
+
+	private static List<AxisUse> SharedInnerUses(ProfileDocument document, string id)
+	{
+		var found = new List<AxisUse>();
+		_ = WithInner(document.Curves![id], id, (path, source) =>
+		{
+			found.Add(Use(document, new() { Path = path, Source = source, HasRouteSettings = false }, hasRange: false));
+			return source;
+		});
+		return found;
+	}
+
+	/// <summary>How a source among the settings of a custom type is read.</summary>
+	/// <param name="document">The profile.</param>
+	/// <param name="source">The source.</param>
+	/// <param name="path">Where it is in the profile, from the start.</param>
+	public static AxisUse InnerUse(ProfileDocument document, DeviceAxisSourceDto source, string path) =>
+		Use(document, new() { Path = path[(path.IndexOf('.') + 1)..], Source = source, HasRouteSettings = false }, hasRange: false);
+
+	/// <summary>The route with what the change makes of each axis inside its own modifiers. The change also gets the path in the route.</summary>
+	private static RouteDto WithInner(RouteDto route, Func<string, DeviceAxisSourceDto, DeviceAxisSourceDto> change) => route switch
+	{
+		MergedAxisRouteDto merged => merged with
+		{
+			First = merged.First with { Modifier = WithInner(merged.First.Modifier, "first.modifier", change) },
+			Second = merged.Second with { Modifier = WithInner(merged.Second.Modifier, "second.modifier", change) },
+		},
+		FineAxisRouteDto fine => fine with
+		{
+			Modifier = WithInner(fine.Modifier, "modifier", change),
+			SwitchAxes = fine.SwitchAxes is null ? null : WithInner(fine.SwitchAxes.OrEmpty(), "switchAxes", change),
+		},
+		_ => RouteModifier.Has(route) ? RouteModifier.Set(route, WithInner(RouteModifier.Get(route), "modifier", change)) : route,
+	};
+
+	private static ImmutableArray<ModifierDto> WithInner(ImmutableArray<ModifierDto> modifiers, string path, Func<string, DeviceAxisSourceDto, DeviceAxisSourceDto> change) =>
+		[..modifiers.OrEmpty().Select((modifier, index) => WithInner(modifier, $"{path}[{index}]", change)!)];
+
+	private static ModifierDto? WithInner(ModifierDto? modifier, string path, Func<string, DeviceAxisSourceDto, DeviceAxisSourceDto> change) => modifier switch
+	{
+		BlendedCurveDto blend => blend with
+		{
+			Normal = WithInner(blend.Normal, path + ".normal", change)!,
+			Precision = WithInner(blend.Precision, path + ".precision", change)!,
+			Factors = WithInner(blend.Factors, path + ".factors", change),
+			FactorCurve = WithInner(blend.FactorCurve, path + ".factorCurve", change),
+		},
+		WhenPressedDto pressed => pressed with
+		{
+			Pressed = WithInner(pressed.Pressed, path + ".pressed", change),
+			NotPressed = WithInner(pressed.NotPressed, path + ".notPressed", change),
+		},
+		AxisValueDto value => value with
+		{
+			Source = value.Source is DeviceAxisSourceDto source ? change(path + ".source", source) : value.Source,
+			Modifier = WithInner(value.Modifier, path + ".modifier", change),
+		},
+		_ => modifier,
+	};
+
+	/// <summary>
+	/// The one lever of a blend and its travel, from 0 where it rests to 1 where it is fully pulled. Null if
+	/// the profile doesn't say where the lever rests, or if there are several.
+	/// </summary>
+	public static LeverPull? Pull(ProfileDocument document, BlendedCurveDto blend) =>
+		blend.Factors.OrEmpty() is [AxisValueDto { Modifier: null, Source: DeviceAxisSourceDto source }]
+		&& AxisReading.InModifier(document.Devices, source) is { RestsAt: { } end } reading
+			? new(As(source, reading), end, reading.DeadPartOfLever)
+			: null;
 
 	private static AxisUse Use(ProfileDocument document, RouteAxisSource input, bool hasRange)
 	{
@@ -52,10 +168,15 @@ public static class RouteReading
 	}
 
 	/// <summary>The input of the route with the range and direction that the running profile uses. Null if it has none or two.</summary>
-	public static AxisSourceDto? Source(ProfileDocument document, RouteDto route)
+	/// <param name="document">The profile.</param>
+	/// <param name="route">One of its routes.</param>
+	/// <param name="kinds">Say which range a computed input has.</param>
+	public static AxisSourceDto? Source(ProfileDocument document, RouteDto route, CustomKinds? kinds)
 	{
 		var source = (route as ZonesRouteDto)?.Source ?? (route as AbsoluteRelativeRouteDto)?.Source ?? RouteModifier.Source(route);
-		return source is DeviceAxisSourceDto axis && Uses(document, route) is [var use] ? As(axis, use.Reading) : source;
+		return source is DeviceAxisSourceDto axis && Uses(document, route) is [var use] ? As(axis, use.Reading)
+			: source is ComputedAxisSourceDto ? ComputedInputs.AsDevice(document, source, kinds)
+			: source;
 	}
 
 	/// <summary>The same for an axis inside a modifier, such as the lever of a blend.</summary>
@@ -74,11 +195,80 @@ public static class RouteReading
 	public static ProfileDocument Choose(ProfileDocument document, string routeId, string path, AxisBase choice) =>
 		RouteModifier.Replace(document, routeId, route =>
 		{
-			var changed = WithSource(route, path, source => choice == AxisBase.Axis
-				? source with { Base = choice, Mode = null }
-				: source with { Base = choice });
-			return MovePositions(document, route, changed);
+			var changed = WithSource(route, path, source => Chosen(source, choice));
+			// Only the axis of a device has this choice.
+			return MovePositions(document, route, changed, null);
 		});
+
+	/// <summary>The same for an axis inside a modifier. A shared one changes for every route that uses it.</summary>
+	/// <param name="document">The profile.</param>
+	/// <param name="routeId">The route.</param>
+	/// <param name="path">That of the use, see <see cref="InnerUses"/>.</param>
+	/// <param name="choice">What the user chose.</param>
+	public static ProfileDocument ChooseInner(ProfileDocument document, string routeId, string path, AxisBase choice)
+	{
+		var isFound = false;
+		document = RouteModifier.Replace(document, routeId, route =>
+		{
+			var changed = WithInner(route, Change);
+			return !isFound ? route
+				: route is FineAxisRouteDto fine && path.StartsWith("switchAxes[", StringComparison.Ordinal)
+					? WithThreshold(document, fine, (FineAxisRouteDto)changed)
+					: changed;
+		});
+		foreach (var (id, modifier) in isFound || document.Curves is null ? ImmutableSortedDictionary<string, ModifierDto>.Empty : document.Curves)
+		{
+			var changed = WithInner(modifier, id, Change)!;
+			if (isFound)
+			{
+				return DetailsCurves.WithShared(document, id, changed);
+			}
+		}
+
+		return document;
+
+		DeviceAxisSourceDto Change(string at, DeviceAxisSourceDto source)
+		{
+			if (at != path)
+			{
+				return source;
+			}
+
+			isFound = true;
+			return Chosen(source, choice);
+		}
+	}
+
+	/// <summary>A source with this choice. One that follows the axis has no range of its own.</summary>
+	public static DeviceAxisSourceDto Chosen(DeviceAxisSourceDto source, AxisBase choice) => choice == AxisBase.Axis
+		? source with { Base = choice, Mode = null }
+		: source with { Base = choice };
+
+	// The threshold is a position in the range of the axis, so it stays where it was on the device.
+	private static FineAxisRouteDto WithThreshold(ProfileDocument document, FineAxisRouteDto route, FineAxisRouteDto changed)
+	{
+		// Several axes share the threshold, and a curve in between has positions of its own. Those numbers stay the user's.
+		if (route.SwitchAxes.OrEmpty() is not [AxisValueDto { Modifier: null }]
+		    || AxisReading.SwitchAxesOf(route) is not [var before] || AxisReading.SwitchAxesOf(changed) is not [var after])
+		{
+			return changed;
+		}
+
+		var (old, now) = (Read(before), Read(after));
+		if ((old.Mode, old.Invert) == (now.Mode, now.Invert))
+		{
+			return changed;
+		}
+
+		var usual = new FineAxisOptions { CoarseAxis = default!, FineAxis = default!, FineAxisScale = 1.0 }.SwitchThreshold;
+		var moved = Math.Round(AxisMath.Normalize(DetailsInput.Raw(route.SwitchThreshold ?? usual, old), now), 4);
+
+		// What reads -1 to 1 can only switch above its middle. The closest to a position below that is right there.
+		moved = Math.Clamp(moved, LowestThreshold, 1.0);
+		return changed with { SwitchThreshold = moved == usual ? null : moved };
+
+		DeviceAxisSourceDto Read(RouteAxisSource input) => As(input.Source, AxisReading.Of(document.Devices, input.Source, input.HasRouteSettings));
+	}
 
 	/// <summary>
 	/// Gives the route a range of its own. That is a range of the raw travel, so an axis that rests at an end
@@ -101,12 +291,9 @@ public static class RouteReading
 	/// <summary>Whether a route that is the same in both profiles reads its axes in another way, because of where they rest.</summary>
 	public static bool IsReadOtherwise(ProfileDocument document, ProfileDocument other, RouteDto route)
 	{
-		return !ReferenceEquals(document.Devices, other.Devices)
-		       && (!Uses(document, route).Select(static use => use.Reading).SequenceEqual(Uses(other, route).Select(static use => use.Reading))
-		           || !Equals(LeverIn(document), LeverIn(other)));
+		return !ReferenceEquals(document.Devices, other.Devices) && !Readings(document).SequenceEqual(Readings(other));
 
-		AxisSourceDto? LeverIn(ProfileDocument profile) =>
-			DetailsShape.Of(profile, RouteModifier.Get(route))?.Blend is { } blend ? Lever(profile, blend) : null;
+		IEnumerable<AxisReading> Readings(ProfileDocument profile) => Uses(profile, route).Concat(InnerUses(profile, route)).Select(static use => use.Reading);
 	}
 
 	/// <summary>
@@ -129,6 +316,12 @@ public static class RouteReading
 		return after;
 	}
 
+	/// <summary>The same for a source inside something else, such as a setting of a custom type.</summary>
+	public static DeviceAxisSourceDto WithChoice(ProfileDocument document, DeviceAxisSourceDto before, DeviceAxisSourceDto after) =>
+		AxisReading.InModifier(document.Devices, after).IsChoiceMissing && !AxisReading.InModifier(document.Devices, before).IsChoiceMissing
+			? Chosen(after, AxisBase.Axis)
+			: after;
+
 	/// <summary>
 	/// The settings of an input on another axis. If that one rests at an end, they apply to what it reads as,
 	/// unless the route has ignored that before.
@@ -143,21 +336,47 @@ public static class RouteReading
 	}
 
 	/// <summary>
-	/// The axis for a lever between two curves, from 0 to 1. In a modifier the raw travel is what counts
-	/// unless the source says otherwise, so this one always says it.
+	/// The axis for a lever between two curves, from 0 to 1. One that rests at an end is read like that
+	/// without a word about it.
 	/// </summary>
 	public static DeviceAxisSourceDto Lever(ProfileDocument document, DeviceAxisSourceDto axis) =>
 		AxisReading.RestingEnd(document.Devices, axis) is not null
-			? axis with { Base = AxisBase.Axis }
-			: axis with { Mode = AxisMode.Unsigned, Invert = PickerRoutes.KnownRange(document, axis)?.Invert };
+			? axis
+			: axis with { Mode = AxisMode.Unsigned, Invert = KnownRange(document, axis)?.Invert };
+
+	/// <summary>
+	/// The axis with the range and direction it has elsewhere in the profile. One that rests at an end gives
+	/// its range itself, so the route says nothing about it. Null if nothing is known.
+	/// </summary>
+	public static DeviceAxisSourceDto? KnownRange(ProfileDocument document, DeviceAxisSourceDto axis)
+	{
+		if (AxisReading.RestingEnd(document.Devices, axis) is not null)
+		{
+			return axis;
+		}
+
+		var key = DetailsInput.Key(axis);
+		var used = document.Routes.OrEmpty()
+			.Select(static route => route is ZonesRouteDto zones ? zones.Source : RouteModifier.Source(route))
+			.OfType<DeviceAxisSourceDto>()
+			.FirstOrDefault(source => DetailsInput.Key(source) == key);
+		if (used is not null)
+		{
+			return axis with { Mode = used.Mode, Invert = used.Invert };
+		}
+
+		var device = document.Devices?.FirstOrDefault(entry => ProfileIds.Comparer.Equals(entry.Key, axis.Device)).Value;
+		var neutral = device?.Axes?.FirstOrDefault(entry => ProfileIds.Comparer.Equals(entry.Key, axis.Axis.ToString())).Value?.Neutral;
+		return neutral?.Kind is NeutralKind.Center ? axis : null;
+	}
 
 	/// <summary>
 	/// The changed route with its positions in the range (the edges of zones, the input limits of an
 	/// absolute-relative route) where they were on the device, if it reads another range now.
 	/// </summary>
-	public static RouteDto MovePositions(ProfileDocument document, RouteDto before, RouteDto after)
+	public static RouteDto MovePositions(ProfileDocument document, RouteDto before, RouteDto after, CustomKinds? kinds)
 	{
-		if (Source(document, before) is not DeviceAxisSourceDto old || Source(document, after) is not DeviceAxisSourceDto now
+		if (Source(document, before, kinds) is not DeviceAxisSourceDto old || Source(document, after, kinds) is not DeviceAxisSourceDto now
 		    || (old.Mode, old.Invert) == (now.Mode, now.Invert))
 		{
 			return after;
@@ -200,10 +419,45 @@ public static class RouteReading
 		double MoveOne(double position) => Math.Round(AxisMath.Normalize(DetailsInput.Raw(position, old), now), 4);
 	}
 
-	/// <summary>How many routes read this axis and still need the choice.</summary>
-	public static int CountMissing(ProfileDocument document, string device, Axis axis) =>
-		document.Routes.OrEmpty().Count(route => Uses(document, route).Any(use => use.Reading.IsChoiceMissing
-			&& use.Input.Source.Axis == axis && ProfileIds.Comparer.Equals(use.Input.Source.Device, device)));
+	/// <summary>What another resting position of an axis does to the routes and levers that read it. Null if nothing.</summary>
+	/// <param name="asks">Some need a choice now.</param>
+	public static string? Describe(ProfileDocument before, ProfileDocument after, string device, Axis axis, out bool asks)
+	{
+		// Only the axis differs, so both lists have the same uses in the same order.
+		var uses = UsesOf(before).Zip(UsesOf(after), static (old, now) => (Old: old.Reading, Now: now.Reading, now.IsLever)).ToList();
+		var missing = Count(uses.Where(static use => use.Now.IsChoiceMissing));
+		var from = Count(uses.Where(static use => IsFromEnd(use.Now) && (use.Old.Mode, use.Old.Invert) != (use.Now.Mode, use.Now.Invert)));
+		var raw = Count(uses.Where(static use => IsFromEnd(use.Old) && !IsFromEnd(use.Now) && !use.Now.IsChoiceMissing));
+		asks = missing.Count > 0;
+		string?[] parts =
+		[
+			from.Count > 0 ? $"{from.Text} on this axis now {(from.Count == 1 ? "reads" : "read")} it from its resting end." : null,
+			raw.Count > 0 ? $"{raw.Text} on this axis now {(raw.Count == 1 ? "reads" : "read")} its raw travel." : null,
+			missing.Count == 1 ? $"{missing.Text} on this axis has settings of its own. Choose how it reads it."
+				: missing.Count > 1 ? $"{missing.Text} on this axis have settings of their own. Choose how they read it."
+				: null,
+		];
+		return string.Join(' ', parts.OfType<string>()) is { Length: > 0 } text ? text : null;
+
+		static bool IsFromEnd(AxisReading reading) => reading is { FollowsAxis: true, RestsAt: not null };
+
+		// A shared lever is one, however many routes use it. Merged routes read two axes, but are one route.
+		IEnumerable<(AxisReading Reading, bool IsLever)> UsesOf(ProfileDocument document) =>
+			document.Routes.OrEmpty().SelectMany(route => Uses(document, route).Where(IsMeant).Take(1)).Select(static use => (use.Reading, false))
+				.Concat(document.Routes.OrEmpty().SelectMany(route => OwnInnerUses(document, route))
+					.Concat((document.Curves?.Keys ?? []).SelectMany(id => SharedInnerUses(document, id)))
+					.Where(IsMeant).Select(static use => (use.Reading, true)));
+
+		bool IsMeant(AxisUse use) => use.Input.Source.Axis == axis && ProfileIds.Comparer.Equals(use.Input.Source.Device, device);
+
+		static (int Count, string Text) Count(IEnumerable<(AxisReading Old, AxisReading Now, bool IsLever)> uses)
+		{
+			var kinds = uses.ToLookup(static use => use.IsLever);
+			var (routes, levers) = (kinds[false].Count(), kinds[true].Count());
+			string?[] parts = [routes > 0 ? $"{routes} route{(routes == 1 ? null : "s")}" : null, levers > 0 ? $"{levers} lever{(levers == 1 ? null : "s")}" : null];
+			return (routes + levers, string.Join(" and ", parts.OfType<string>()));
+		}
+	}
 
 	private static RouteDto WithSource(RouteDto route, string path, Func<DeviceAxisSourceDto, DeviceAxisSourceDto> change)
 	{

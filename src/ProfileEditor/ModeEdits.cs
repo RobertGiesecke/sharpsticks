@@ -60,6 +60,7 @@ public static class ModeEdits
 		used.UnionWith(Layers(document).Select(static layer => layer.Id));
 		used.UnionWith(document.LayerControls.OrEmpty().Select(static control => control.Id));
 		used.UnionWith(document.Curves?.Keys ?? []);
+		used.UnionWith(document.Computed?.Keys ?? []);
 		foreach (var route in document.Routes.OrEmpty())
 		{
 			used.Add(route.Id);

@@ -10,6 +10,12 @@ internal interface IWatchProcess
 	/// <summary>Completes when the process is gone, whoever ended it.</summary>
 	Task Ended { get; }
 
+	/// <summary>
+	/// The profile's file is another one now. Lets the process go on with that, so that the values don't pause. False if
+	/// it can't: then it has to be started again.
+	/// </summary>
+	bool TryReload();
+
 	/// <summary>Ends it and waits for that.</summary>
 	Task StopAsync();
 }
@@ -95,7 +101,7 @@ internal sealed class ProfileWatcher : IAsyncDisposable
 		return new Claim(this, profileId);
 	}
 
-	/// <summary>The profile's file is another one now.</summary>
+	/// <summary>The profile's file is another one now. The process is only started again if it can't go on with that.</summary>
 	public void Restart(string profileId)
 	{
 		lock (_Gate)
@@ -138,6 +144,33 @@ internal sealed class ProfileWatcher : IAsyncDisposable
 		}
 	}
 
+	/// <summary>Takes note of what has changed since the last time.</summary>
+	/// <returns>Whether the process that watches now has to end because of it.</returns>
+	private bool IsOutdated((string ProfileId, IWatchProcess Process)? current)
+	{
+		lock (_Gate)
+		{
+			// Without a process, the next one reads the file anyway.
+			var hasChanged = current is { } running && _Changed.Contains(running.ProfileId);
+			_Changed.Clear();
+			if (!hasChanged || current!.Value.Process.Ended.IsCompleted)
+			{
+				return hasChanged;
+			}
+		}
+
+		try
+		{
+			return !current!.Value.Process.TryReload();
+		}
+		catch (Exception exception)
+		{
+			// As in TryStart. A new process may do better.
+			Console.Error.WriteLine($"Can't watch the new state of '{current!.Value.ProfileId}': {exception.Message}");
+			return true;
+		}
+	}
+
 	private async Task RunAsync()
 	{
 		(string ProfileId, IWatchProcess Process)? current = null;
@@ -145,6 +178,7 @@ internal sealed class ProfileWatcher : IAsyncDisposable
 		var answered = new List<TaskCompletionSource>();
 		while (true)
 		{
+			var isOutdated = IsOutdated(current);
 			var wanted = _Telemetry.Wanted;
 			string? next;
 			bool mustStop, isOver;
@@ -152,18 +186,21 @@ internal sealed class ProfileWatcher : IAsyncDisposable
 			{
 				if (current is { Process.Ended.IsCompleted: true } ended)
 				{
-					_Failures[ended.ProfileId] = Stopwatch.GetTimestamp();
+					// With a newer file it may do better.
+					if (!isOutdated)
+					{
+						_Failures[ended.ProfileId] = Stopwatch.GetTimestamp();
+					}
+
 					current = null;
 				}
 
 				isOver = _IsOver;
-				var hasChanged = current is { } running && _Changed.Contains(running.ProfileId);
-				_Changed.Clear();
 				answered.AddRange(_Waiting);
 				_Waiting.Clear();
 
 				var isWanted = current is { } watched && wanted.Contains(watched.ProfileId, StringComparer.OrdinalIgnoreCase);
-				mustStop = isOver || hasChanged || current is { } claimed && _Claims.ContainsKey(claimed.ProfileId);
+				mustStop = isOver || isOutdated || current is { } claimed && _Claims.ContainsKey(claimed.ProfileId);
 				if (current is not null && isWanted && !mustStop)
 				{
 					next = null;

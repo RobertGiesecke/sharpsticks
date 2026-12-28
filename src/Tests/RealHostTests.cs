@@ -1,0 +1,436 @@
+using System.Diagnostics;
+using System.Runtime.CompilerServices;
+using SharpSticks.App;
+using SharpSticks.Profiles;
+using static SharpSticks.Tests.ProfileTestData;
+
+namespace SharpSticks.Tests;
+
+/// <summary>
+/// Packs this repository into a temporary folder, builds the user's example code against it with the
+/// real SDK, and runs a profile in the result. The devices are made up, so nothing of this PC is opened.
+/// </summary>
+/// <remarks>
+/// It takes minutes and downloads packages, so it only runs if SHARPSTICKS_TEST_HOST is 1. It sets
+/// NUGET_PACKAGES for the whole process: run it alone.
+/// </remarks>
+public sealed class RealHostTests(ITestOutputHelper log) : IDisposable
+{
+	private const string Version = "0.0.1-hosttest";
+	private const string OutputVariable = "SHARPSTICKS_TEST_OUTPUT";
+	private static readonly TimeSpan _Patience = FromMinutes(6);
+
+	// A space and other characters that a user's folder can have.
+	private readonly string _Home = Path.Combine(Path.GetTempPath(), $"sharpsticks host ü {Guid.NewGuid():N}"[..30]);
+
+	private string CustomRoot => Path.Combine(_Home, "custom");
+	private string PackageFolder => Path.Combine(_Home, "packages");
+	private string NuGetCache => Path.Combine(_Home, "nuget");
+	private PackageFiles Packages => new(PackageFolder, NuGetCache);
+
+	private const string GlobalId = "Globals.Extensions";
+	private const string SecondId = "Second.Extensions";
+
+	public void Dispose()
+	{
+		if (Directory.Exists(_Home))
+		{
+			Directory.Delete(_Home, recursive: true);
+		}
+	}
+
+	private static string Repository([CallerFilePath] string file = "") => Path.GetFullPath(Path.Combine(Path.GetDirectoryName(file)!, "..", ".."));
+
+	/// <summary>The program that the app would start with real devices, but with an axis that stands at 0.7 and an output that is a file.</summary>
+	private const string Program =
+		$$"""
+		using System.Collections.Immutable;
+		using System.Diagnostics.CodeAnalysis;
+		using System.Globalization;
+		using Collections.Pooled;
+		using SharpSticks.InputAbstractions;
+		using SharpSticks.InputSynthesis;
+		using SharpSticks.OutputAbstractions;
+
+		return SharpSticks.App.HostMain.Run<TestInput, TestOutput>(args, static () => CustomTypes.All);
+
+		internal sealed class TestInput : JoystickDevice, IJoystickDeviceWithFactory<TestInput>
+		{
+			public static IJoystickDeviceFactory<TestInput> Factory { get; } = new Inputs();
+
+			[SetsRequiredMembers]
+			public TestInput()
+			{
+				Name = InstanceName = "Stick";
+				PhysicalAxes = [Axis.X];
+				Capabilities = new(1, 8, 0);
+				DataAvailable = new AutoResetEvent(true);
+			}
+
+			public override bool TryReadState(out JoystickState state, out string? error)
+			{
+				(state, error) = (default, null);
+				return true;
+			}
+
+			public override double ReadNormalizedAxisValue(in JoystickState state, AxisBinding binding) => 0.7;
+			public override AxisDebugSample ReadAxisDebugSample(in JoystickState state, AxisBinding binding) => new(0, 0, 0, 0.7, AxisDecoderKind.Unknown);
+
+			private sealed class Inputs : IJoystickDeviceFactory<TestInput>
+			{
+				public PooledList<TestInput> EnumerateConnectedInputDevices() => new() { new TestInput() };
+			}
+		}
+
+		internal sealed class TestOutput(uint id) : OutputDevice(id), IOutputDeviceWithFactory<TestOutput>
+		{
+			public static IOutputDeviceFactory<TestOutput> Factory { get; } = new Outputs();
+			public static uint MaxButtonCount => 128;
+
+			public override void SetAxisValue(Axis axis, double normalizedValue) =>
+				File.AppendAllText(Environment.GetEnvironmentVariable("{{OutputVariable}}")!, string.Create(CultureInfo.InvariantCulture, $"{axis} {normalizedValue:0.###}\n"));
+
+			public override void SetButtonState(int buttonNumber, bool pressed)
+			{
+			}
+
+			protected override void OnDispose()
+			{
+			}
+
+			private sealed class Outputs : IOutputDeviceFactory<TestOutput>
+			{
+				public IInputSynthesizer? InputSynthesizer => null;
+
+				public PooledList<TestOutput> EnumerateConnectedOutputDevices(IReadOnlyCollection<OutputDeviceRequest> requests, IReadOnlyList<JoystickDevice> availableInputs)
+				{
+					var devices = new PooledList<TestOutput>();
+					foreach (var request in requests)
+					{
+						devices.Add(new(request.DeviceId));
+					}
+
+					return devices;
+				}
+			}
+		}
+
+		""";
+
+	[Fact]
+	public async Task TheExampleCode_IsBuiltAndRuns()
+	{
+		Assert.SkipUnless(Environment.GetEnvironmentVariable("SHARPSTICKS_TEST_HOST") == "1", "Set SHARPSTICKS_TEST_HOST to 1 to build real programs.");
+		var output = Path.Combine(_Home, "output.txt");
+		Environment.SetEnvironmentVariable("NUGET_PACKAGES", NuGetCache);
+		Environment.SetEnvironmentVariable(OutputVariable, output);
+		var processes = new ScriptProcessRunner();
+		var dotnet = processes.FindDotnet()!;
+		await PackAsync(processes, dotnet);
+
+		var custom = new CustomCode(CustomRoot, Version, static () => [], static (_, _) => { });
+		var folder = custom.Create(GlobalId).Folder;
+		var file = Path.Combine(folder, "Extensions", "Steps.cs");
+		await File.WriteAllTextAsync(file, await File.ReadAllTextAsync(Path.Combine(Repository(), "src", "App", "CustomCodeFiles", "Steps.cs")));
+		var before = Files(folder);
+
+		var project = new HostProject(Version, PackageFolder, Packages.DebugFolder) { DevicePackages = ["SharpSticks.OutputAbstractions"], Program = Program };
+		using var builds = NewBuilds();
+		builds.ChangeGlobal(static all => all.Add(new() { Id = GlobalId, Version = PackageDto.NothingBuilt, Follow = true }));
+		var profile = Path.Combine(_Home, "test.sharpsticks.json");
+		await File.WriteAllTextAsync(profile, Json(AxisRoute(extra: """, "modifier": { "kind": "custom", "type": "globals.steps", "package": "Globals.Extensions", "values": { "count": 2 } }""")));
+		var loaded = LoadedProfile.Load(profile);
+
+		var since = Stopwatch.GetTimestamp();
+		var host = await ((IProfileHosts)builds).GetAsync(loaded).WaitAsync(_Patience);
+		log.WriteLine($"First build, our packages not yet in the NuGet cache: {Stopwatch.GetElapsedTime(since).TotalSeconds:0.0} s");
+		Assert.NotNull(host.Kinds.Find("globals.mouseAssist", GlobalId));
+		Assert.NotNull(host.Kinds.Find("globals.chord", GlobalId));
+		Assert.Equal("1.0.0-debug.1", builds.Get(loaded).Loaded!.Packages.Single().Version);
+		// Nothing is written into the user's folder.
+		Assert.Equal(before, Files(folder));
+
+		// The program answers without a device.
+		Assert.Empty(await builds.ValidateAsync(loaded, CancellationToken.None));
+		var prepared = ModifierSimulator.Prepare(loaded, ((AxisRouteDto)loaded.Document.Routes!.Value[0]).Modifier!);
+		var modifier = await builds.OpenAsync(prepared, ModifierListener.None, CancellationToken.None);
+		Assert.Equal([-1, 0, 1], await ModifierSimulator.RunAsync(modifier, -1, 1, 3, CancellationToken.None));
+
+		// A profile runs in it.
+		since = Stopwatch.GetTimestamp();
+		using (var again = NewBuilds())
+		{
+			host = await ((IProfileHosts)again).GetAsync(loaded);
+			log.WriteLine($"Cached, until the program is known: {Stopwatch.GetElapsedTime(since).TotalMilliseconds:0} ms");
+		}
+
+		await using (var supervisor = new ProfileSupervisor(static command => RunnerProcess.Start("not the app", command), null, builds))
+		{
+			string? failure = null;
+			supervisor.Failed += (_, text) => failure = text;
+			since = Stopwatch.GetTimestamp();
+			await supervisor.SwitchToAsync(new(profile, "Test", IsReadable: true)).WaitAsync(_Patience);
+			log.WriteLine($"Cached, until the profile runs: {Stopwatch.GetElapsedTime(since).TotalMilliseconds:0} ms");
+			Assert.Null(failure);
+			Assert.True(SpinWait.SpinUntil(() => File.Exists(output) && Lines(output).Contains("X 0.5"), FromSeconds(10)), "The output never got the value of the modifier.");
+
+			// Broken code. The profile still starts, with the code that is loaded.
+			await File.AppendAllTextAsync(file, "\ninternal class Broken { int X => nope; }\n");
+			var broken = await Assert.ThrowsAsync<ProfileException>(() => builds.ReloadAsync(loaded, CancellationToken.None).WaitAsync(_Patience));
+			Assert.Contains("Steps.cs", broken.Message);
+			await supervisor.SwitchToAsync(new(profile, "Test", IsReadable: true)).WaitAsync(_Patience);
+			Assert.Null(failure);
+			Assert.NotNull(supervisor.Current);
+			var error = builds.Get(loaded).Errors[0];
+			Assert.Equal(("globals.extensions/Extensions/Steps.cs", "CS0103"), (error.File, error.Code));
+			Assert.Equal((await File.ReadAllLinesAsync(file)).Index().Single(static line => line.Item.Contains("nope")).Index + 1, error.Line);
+		}
+
+		await File.WriteAllTextAsync(file, (await File.ReadAllTextAsync(file)).Replace("nope", "1"));
+		since = Stopwatch.GetTimestamp();
+		await builds.ReloadAsync(loaded, CancellationToken.None).WaitAsync(_Patience);
+		log.WriteLine($"Build and reload after a change: {Stopwatch.GetElapsedTime(since).TotalSeconds:0.0} s");
+		await KeepsModifiersAsync(builds, loaded, Path.Combine(folder, "Extensions"));
+
+		// Other text, the same assembly: nothing new to pack.
+		var packages = (IExtensionPackages)builds;
+		var newest = await packages.BuildAsync(GlobalId, CancellationToken.None).WaitAsync(_Patience);
+		await File.AppendAllTextAsync(file, "\n// Only a comment.\n");
+		since = Stopwatch.GetTimestamp();
+		Assert.Equal(newest, await packages.BuildAsync(GlobalId, CancellationToken.None).WaitAsync(_Patience));
+		log.WriteLine($"A build with the same result: {Stopwatch.GetElapsedTime(since).TotalSeconds:0.0} s");
+
+		// The release, for somebody without the solution.
+		Assert.Equal("1.0.0", await packages.PackAsync(GlobalId, CancellationToken.None).WaitAsync(_Patience));
+		var elsewhere = Path.Combine(_Home, "elsewhere", "custom");
+		using var packaged = new CustomBuilds(project, Path.Combine(_Home, "elsewhere", "cache"), elsewhere, Packages,
+			new CustomCode(elsewhere, Version, static () => [], static (_, _) => { }), processes,
+			static program => RunnerProcess.Start(program, [HostRequest.ProxyVerb], static _ => null), Path.Combine(_Home, "elsewhere", "profiles"));
+		var withPackage = Uses("globals.steps", new PackageDto { Id = GlobalId, Version = "1.0.0" });
+		var asked = Assert.Single(packaged.Get(withPackage).PackagesToAgree);
+		packaged.Agree([asked]);
+		Assert.Empty(await packaged.ValidateAsync(withPackage, CancellationToken.None).WaitAsync(_Patience));
+
+		await FollowsAsync(builds, custom);
+		await ConvertsAsync(builds, custom);
+
+		// The program with the real devices is only compiled, never started.
+		var real = new HostProject(Version, PackageFolder, Packages.DebugFolder);
+		ImmutableArray<PackageDto> listed = [new() { Id = GlobalId, Version = newest }];
+		since = Stopwatch.GetTimestamp();
+		var result = await new HostBuilder(real, Path.Combine(_Home, "cache"), CustomRoot, processes)
+			.BuildAsync(listed, real.ContentHash(listed), CancellationToken.None).WaitAsync(_Patience);
+		log.WriteLine($"First build of the program with the real device packages: {Stopwatch.GetElapsedTime(since).TotalSeconds:0.0} s");
+		Assert.Empty(result.Errors);
+		Assert.Equal($"{GlobalId}|{GlobalId}|{newest}", Assert.Single(await File.ReadAllLinesAsync(Path.Combine(result.Folder!, HostMain.ExtensionList))));
+
+		CustomBuilds NewBuilds() => new(project, Path.Combine(_Home, "cache"), CustomRoot, Packages, custom, processes,
+			static program => RunnerProcess.Start(program, [HostRequest.ProxyVerb], static _ => null), Path.Combine(_Home, "profiles"));
+
+		static string[] Lines(string path)
+		{
+			using var reader = new StreamReader(new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite));
+			return reader.ReadToEnd().Split('\n');
+		}
+
+		static string[] Files(string folder) => [..Directory.EnumerateFileSystemEntries(folder, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal)];
+	}
+
+	private static LoadedProfile Uses(string type, params ImmutableArray<PackageDto> packages) => LoadedProfile.FromDocument(
+		ProfileJson.Parse(Json(AxisRoute(extra: $$""", "modifier": { "kind": "custom", "type": "{{type}}", "package": "{{packages[0].Id}}", "values": {} }"""))) with { Packages = packages });
+
+	private static async Task<double> AtOneFifthAsync(CustomBuilds builds, LoadedProfile profile)
+	{
+		var prepared = ModifierSimulator.Prepare(profile, ((AxisRouteDto)profile.Document.Routes!.Value[0]).Modifier!);
+		var modifier = await builds.OpenAsync(prepared, ModifierListener.None, CancellationToken.None).WaitAsync(_Patience);
+		try
+		{
+			return Math.Round((await modifier.StepAsync(new() { Value = 0.2 }, 4, CancellationToken.None).WaitAsync(_Patience)).Output, 6);
+		}
+		finally
+		{
+			modifier.Close();
+		}
+	}
+
+	/// <summary>A second package, whose code uses the release of the first, and versions of it side by side.</summary>
+	private async Task FollowsAsync(CustomBuilds builds, CustomCode custom)
+	{
+		var folder = custom.Create(SecondId).Folder;
+		await ReplaceAsync(Path.Combine(folder, CustomCodeTemplate.CentralVersionsFile), "    <PackageVersion Include=\"xunit.v3\"",
+			$"    <PackageVersion Include=\"{GlobalId}\" Version=\"1.0.0\" />\n    <PackageVersion Include=\"xunit.v3\"");
+		await ReplaceAsync(CustomCode.ProjectOf(folder), "    <PackageReference Include=\"SharpSticks.Profiles\" />",
+			$"    <PackageReference Include=\"SharpSticks.Profiles\" />\n    <PackageReference Include=\"{GlobalId}\" />");
+		var file = Path.Combine(folder, "Extensions", "Halves.cs");
+		await File.WriteAllTextAsync(file,
+			"""
+			namespace Second.Extensions;
+
+			/// <summary>Steps of the other package, and then a part of that.</summary>
+			[DeriveConfig("second.halves")]
+			public sealed record Halves : IAxisModifier
+			{
+				public void FillDevices(ICollection<int> deviceIds)
+				{
+				}
+
+				public IRuntimeAxisModifier CreateModifierRuntimeContext<TInputDevice>(IRuntimeContext<TInputDevice> context)
+					where TInputDevice : JoystickDevice =>
+					new Runtime(new Globals.Extensions.Steps { Count = 5 }.CreateModifierRuntimeContext(context));
+
+				private sealed class Runtime(IRuntimeAxisModifier steps) : IRuntimeAxisModifier
+				{
+					public double Apply(double input, InputFrame frame, ApplyMode applyMode = ApplyMode.Update) =>
+						steps.Apply(input, frame, applyMode) * 0.5;
+				}
+			}
+
+			""");
+
+		// It goes with a debug version of the first, which counts as older than the release it asks for.
+		var follows = new PackageDto { Id = SecondId, Version = PackageDto.NothingBuilt, Follow = true };
+		var since = Stopwatch.GetTimestamp();
+		var state = await builds.BuildAsync(Uses("second.halves", follows), CancellationToken.None).WaitAsync(_Patience);
+		log.WriteLine($"The first build of another package: {Stopwatch.GetElapsedTime(since).TotalSeconds:0.0} s");
+		Assert.Equal([GlobalId, SecondId], state.Loaded!.Packages.Select(static package => package.Id));
+		var first = Uses("second.halves", Assert.Single(state.Moved));
+		Assert.Equal("1.0.0-debug.1", first.Document.Packages!.Value[0].Version);
+		Assert.Equal(0.1, await AtOneFifthAsync(builds, first));
+
+		// Other code is only used after a reload, and the old version is still there for who names it.
+		await ReplaceAsync(file, "* 0.5", "* 0.25");
+		builds.Get(first);
+		Assert.True(SpinWait.SpinUntil(() => builds.Get(first).IsStale, _Patience));
+		Assert.Equal(0.1, await AtOneFifthAsync(builds, first));
+		var second = Uses("second.halves", Assert.Single((await builds.ReloadAsync(first, CancellationToken.None).WaitAsync(_Patience)).Moved));
+		Assert.Equal("1.0.0-debug.2", second.Document.Packages!.Value[0].Version);
+		Assert.Equal(0.05, await AtOneFifthAsync(builds, second));
+		var pinned = Uses("second.halves", new PackageDto { Id = SecondId, Version = "1.0.0-debug.1" });
+		Assert.Empty(await builds.ValidateAsync(pinned, CancellationToken.None).WaitAsync(_Patience));
+		Assert.Equal(0.1, await AtOneFifthAsync(builds, pinned));
+
+		// NuGet keeps what it has seen. An emptied folder must not bring the old code back under a new number.
+		Directory.Delete(Packages.DebugFolder, recursive: true);
+		await ReplaceAsync(file, "* 0.25", "* 0.75");
+		var third = Uses("second.halves", Assert.Single((await builds.ReloadAsync(second, CancellationToken.None).WaitAsync(_Patience)).Moved));
+		Assert.Equal("1.0.0-debug.3", third.Document.Packages!.Value[0].Version);
+		Assert.Equal(0.15, await AtOneFifthAsync(builds, third));
+	}
+
+	/// <summary>A folder from before the user's code was a package.</summary>
+	private static async Task ConvertsAsync(CustomBuilds builds, CustomCode custom)
+	{
+		var created = custom.Create("Old.Extensions");
+		var folder = Path.Combine(Path.GetDirectoryName(created.Folder)!, "old-2");
+		Directory.Move(created.Folder, folder);
+		await ReplaceAsync(CustomCode.ProjectOf(folder), "<PackageId>Old.Extensions</PackageId>", string.Empty);
+		await ReplaceAsync(CustomCode.ProjectOf(folder), "<Version>1.0.0</Version>", string.Empty);
+		Assert.True(custom.Solutions().Single(static solution => solution.Id == "Old.Extensions").IsOld);
+
+		var before = custom.ReadProject(folder);
+		var solution = custom.Convert(folder, "Old.Extensions");
+		var version = await ((IExtensionPackages)builds).BuildAsync("Old.Extensions", CancellationToken.None).WaitAsync(_Patience);
+		custom.FinishConversion(solution, null);
+		Assert.NotEqual(before, custom.ReadProject(folder));
+
+		var profile = Uses("old.chord", new PackageDto { Id = "Old.Extensions", Version = version, Follow = true });
+		var state = await builds.BuildAsync(profile, CancellationToken.None).WaitAsync(_Patience);
+		Assert.NotNull(state.Kinds.Find("old.chord", "Old.Extensions"));
+	}
+
+	private static async Task ReplaceAsync(string file, string old, string text)
+	{
+		var all = await File.ReadAllTextAsync(file);
+		Assert.Contains(old, all);
+		await File.WriteAllTextAsync(file, all.Replace(old, text));
+	}
+
+	/// <summary>A modifier of the example code lives in the program, until the changed code is loaded.</summary>
+	private async Task KeepsModifiersAsync(CustomBuilds builds, LoadedProfile loaded, string folder)
+	{
+		var failures = new System.Collections.Concurrent.BlockingCollection<ModifierFailure>();
+		var lines = new System.Collections.Concurrent.BlockingCollection<string>();
+		var listener = new ModifierListener { Failed = failures.Add, Wrote = lines.Add };
+		var modifier = await builds.OpenAsync(Prepare(""), listener, CancellationToken.None).WaitAsync(_Patience);
+		var at = Stopwatch.GetTimestamp();
+		Assert.Equal([-1, 0, 1], await SweepAsync());
+		Assert.Equal(0.25, (await StepAsync(0, 0.25)).Output, 6);
+		log.WriteLine($"A sweep and a step: {Stopwatch.GetElapsedTime(at).TotalMilliseconds:0.0} ms");
+		Assert.Equal([-0.75, 0.25, 1], await SweepAsync());
+		at = Stopwatch.GetTimestamp();
+		for (var step = 0; step < 100; step++)
+		{
+			await StepAsync(0, 0);
+		}
+
+		log.WriteLine($"100 more steps: {Stopwatch.GetElapsedTime(at).TotalMilliseconds:0} ms");
+		Assert.Equal(SimulatedState.Kept, await modifier.SetAsync(Prepare(""", "stickCurve": { "kind": "curve", "max": 0.5 } """), CancellationToken.None));
+		Assert.Equal([-0.25, 0.25, 0.75], await SweepAsync());
+
+		// Saved and built, but not loaded.
+		var file = Path.Combine(folder, "MouseAssist.cs");
+		var text = await File.ReadAllTextAsync(file);
+		const string start = "var stick = Math.Clamp(";
+		Assert.Contains(start, text);
+		text = text.Replace(start, "Console.WriteLine($\"at {input}\");\n\t\t\tif (input == 0.5)\n\t\t\t{\n\t\t\t\tthrow new InvalidOperationException(\"Not a half\");\n\t\t\t}\n\n\t\t\t" + start);
+		await File.WriteAllTextAsync(file, text);
+		builds.Get(loaded);
+		Assert.True(SpinWait.SpinUntil(() => builds.Get(loaded).IsStale, _Patience));
+		Assert.Equal(0.25, (await StepAsync(0.5, -0.25)).Output, 6);
+		Assert.Empty(lines);
+
+		await builds.ReloadAsync(loaded, CancellationToken.None).WaitAsync(_Patience);
+		Assert.Equal(1, modifier.Reloads);
+		Assert.Equal(0.05, (await StepAsync(0.1, 0)).Output, 6);
+		Assert.True(lines.TryTake(out var line, _Patience));
+		Assert.Equal("at 0.1", line);
+		await Assert.ThrowsAsync<ProfileException>(() => StepAsync(0.5, 0));
+		Assert.True(failures.TryTake(out var failure, _Patience));
+		Assert.Equal((ModifierFailure.ThrownCode, "System.InvalidOperationException", "Not a half", "globals.extensions/Extensions/MouseAssist.cs"),
+			(failure.Code, failure.Exception, failure.Message, failure.File));
+		Assert.Equal((await File.ReadAllLinesAsync(file)).Index().Single(static entry => entry.Item.Contains("Not a half")).Index + 1, failure.Line);
+		Assert.Equal(SimulatedState.Lost, await modifier.SetAsync(Prepare(""), CancellationToken.None));
+		Assert.Null(modifier.Failure);
+		modifier.Close();
+
+		LoadedProfile Prepare(string values)
+		{
+			var profile = Load(Json(AxisRoute(extra: $$"""
+				, "modifier": { "kind": "custom", "type": "globals.mouseAssist", "package": "{{GlobalId}}", "values": { "mouseDelta": { "kind": "mouseAxis", "axis": "x", "mode": "delta" }{{values}} } }
+				""")));
+			return ModifierSimulator.Prepare(profile, ((AxisRouteDto)profile.Document.Routes!.Value[0]).Modifier!);
+		}
+
+		Task<SimulatedStep> StepAsync(double value, double mouse) => modifier.StepAsync(new()
+		{
+			Value = value, Settings = ImmutableSortedDictionary<string, double>.Empty.Add("mouseDelta", mouse),
+		}, 4, CancellationToken.None).WaitAsync(_Patience);
+
+		async Task<ImmutableArray<double>> SweepAsync() => [..(await modifier.SweepAsync(-1, 1, 3, CancellationToken.None).WaitAsync(_Patience)).Select(static value => Math.Round(value, 6))];
+	}
+
+	/// <summary>All packages that a program or the user's code needs. None is started.</summary>
+	private async Task PackAsync(ScriptProcessRunner processes, string dotnet)
+	{
+		string[] projects =
+		[
+			"Shared", "InputSynthesis", "InputAbstractions", "OutputAbstractions", "Config", "Profiles", "Generators",
+			"InputSynthesis.Windows", "InputSynthesis.Linux", "LinuxNative", "LinuxInput", "LinuxOutput", "DirectInput", "VJoy",
+			"PlatformInput", "PlatformOutput", "PlatformDefaults",
+		];
+		Directory.CreateDirectory(PackageFolder);
+		foreach (var name in projects)
+		{
+			var result = await processes.RunAsync(new()
+			{
+				File = dotnet, Folder = Repository(), Timeout = _Patience,
+				Arguments =
+				[
+					"pack", Path.Combine(Repository(), "src", name, name + ".csproj"), "-c", "Release", "--nologo", "-v:q", "-tl:off", "-nodeReuse:false",
+					"-p:UseSharedCompilation=false", $"-p:MinVerVersionOverride={Version}", "--artifacts-path", Path.Combine(_Home, "artifacts"), "-o", PackageFolder,
+				],
+			}, CancellationToken.None);
+			Assert.True(result.ExitCode == 0, name + Environment.NewLine + string.Join(Environment.NewLine, result.Output.TakeLast(15)));
+		}
+	}
+}

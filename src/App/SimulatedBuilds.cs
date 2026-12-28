@@ -1,0 +1,360 @@
+using System.Text.Json;
+using SharpSticks.Profiles;
+
+namespace SharpSticks.App;
+
+/// <summary>
+/// Made-up custom code, to work on the page without building anything. Only for <c>sharpsticks editor</c>,
+/// with <see cref="Variable"/> set to a file that looks like the answer to <c>kinds.get</c>:
+/// <c>{ "state": "ok", "kinds": [], "errors": [], "packagesToAgree": [] }</c>. Changing the file is like
+/// a build that started or ended. With <c>"refused": { "path": "", "message": "" }</c>, the code refuses
+/// the setting at that path. With <c>"newer": "building"</c>, <c>"ready"</c> or <c>"failed"</c>, files were saved
+/// since the code was loaded. With <c>"throws": { "message": "", "file": "", "line": 1 }</c>, a modifier throws in its
+/// first step. The lines in <c>"writes": []</c> go to the console when one is opened.
+/// </summary>
+internal sealed class SimulatedBuilds : ICustomBuilds, IDisposable
+{
+	private const string Variable = "SHARPSTICKS_KINDS_FILE";
+	private static readonly TimeSpan _Interval = TimeSpan.FromMilliseconds(200);
+
+	private readonly string _Path;
+	private readonly Timer _Timer;
+	private readonly Lock _Gate = new();
+	private readonly HashSet<string> _Profiles = new(StringComparer.OrdinalIgnoreCase);
+	private readonly Dictionary<object, string> _Followers = [];
+	private readonly HashSet<string> _Agreed = new(StringComparer.OrdinalIgnoreCase);
+	private CustomBuildState _State;
+	private ProfileProblem? _Refused;
+	private volatile ModifierFailure? _Throws;
+	private string[] _Writes = [];
+	private readonly HashSet<Cube> _Open = [];
+	private CustomBuildVersion _FirstVersion = new() { Id = "first", BuiltAt = DateTimeOffset.UtcNow, LoadedAt = DateTimeOffset.UtcNow };
+	private string _Text;
+
+	public event Action<CustomBuildReport>? Changed;
+
+	// Everything it writes belongs to a modifier.
+	public event Action<CustomOutput>? Wrote
+	{
+		add { }
+		remove { }
+	}
+
+	private SimulatedBuilds(string path)
+	{
+		_Path = path;
+		_Text = File.ReadAllText(path);
+		_State = Read(_Text);
+		_Timer = new(_ => Look(), null, _Interval, _Interval);
+	}
+
+	/// <summary>Null unless the environment asks for it.</summary>
+	public static SimulatedBuilds? FromEnvironment() =>
+		Environment.GetEnvironmentVariable(Variable) is { Length: > 0 } path ? new(path) : null;
+
+	/// <summary>The types in the file. Empty without one.</summary>
+	public static CustomKinds KindsFromEnvironment()
+	{
+		if (Environment.GetEnvironmentVariable(Variable) is not { Length: > 0 } path)
+		{
+			return CustomKinds.Empty;
+		}
+
+		using var document = JsonDocument.Parse(File.ReadAllText(path));
+		return CustomKinds.ReadSchemas(document.RootElement.GetProperty("kinds"));
+	}
+
+	public CustomBuildState Get(LoadedProfile profile, bool retry = false)
+	{
+		lock (_Gate)
+		{
+			_Profiles.Add(profile.Document.Id);
+			return _State;
+		}
+	}
+
+	public async Task<CustomBuildState> BuildAsync(LoadedProfile profile, CancellationToken cancellation)
+	{
+		while (true)
+		{
+			switch (Get(profile))
+			{
+				case { Status: CustomBuildStatus.Building }:
+					await Task.Delay(_Interval, cancellation).ConfigureAwait(false);
+					break;
+				case { Status: CustomBuildStatus.Failed }:
+					throw new ProfileException(new ProfileProblem
+					{
+						Severity = ProblemSeverity.Error, Code = CustomBuildReport.FailedCode, Path = string.Empty, Message = "Your own code doesn't build.",
+					});
+				case var state:
+					return state;
+			}
+		}
+	}
+
+	public async Task<ImmutableArray<ProfileProblem>> ValidateAsync(LoadedProfile profile, CancellationToken cancellation)
+	{
+		var problems = ProfileValidator.Validate(profile, (await BuildAsync(profile, cancellation).ConfigureAwait(false)).Kinds);
+		return _Refused is { } refused ? problems.Add(refused) : problems;
+	}
+
+	public async Task<IOpenModifier> OpenAsync(LoadedProfile prepared, ModifierListener listener, CancellationToken cancellation)
+	{
+		await BuildAsync(prepared, cancellation).ConfigureAwait(false);
+		var modifier = new Cube(this, listener, prepared);
+		lock (_Gate)
+		{
+			_Open.Add(modifier);
+		}
+
+		modifier.Start();
+		return modifier;
+	}
+
+	public async Task<CustomBuildState> ReloadAsync(LoadedProfile profile, CancellationToken cancellation)
+	{
+		await BuildAsync(profile, cancellation).ConfigureAwait(false);
+		CustomBuildState state;
+		Cube[] open;
+		lock (_Gate)
+		{
+			if (_State.Newer == CustomBuildStatus.Failed)
+			{
+				throw new ProfileException(new ProfileProblem
+				{
+					Severity = ProblemSeverity.Error, Code = CustomBuildReport.FailedCode, Path = string.Empty, Message = "Your own code doesn't build.",
+				});
+			}
+
+			var built = _State.Built ?? _FirstVersion;
+			_State = state = _State with { Newer = null, Loaded = built with { LoadedAt = DateTimeOffset.UtcNow } };
+			open = [.._Open];
+		}
+
+		foreach (var modifier in open)
+		{
+			modifier.Reload();
+		}
+
+		Report(state);
+		return state;
+	}
+
+	/// <summary>
+	/// A cube with the setting "limit" as its height, because there is no code to ask. It remembers the sum of
+	/// all movements of "mouseDelta", and adds it.
+	/// </summary>
+	private sealed class Cube(SimulatedBuilds builds, ModifierListener listener, LoadedProfile prepared) : IOpenModifier
+	{
+		private double _Limit = LimitOf(prepared);
+		private double _Input;
+		private double _Offset;
+
+		public bool IsContinuous => false;
+		public ModifierFailure? Failure { get; private set; }
+		public int Reloads { get; private set; }
+
+		public void Start()
+		{
+			foreach (var text in builds._Writes)
+			{
+				listener.Wrote(text);
+			}
+		}
+
+		public void Reload()
+		{
+			(_Offset, Failure) = (0, null);
+			Reloads++;
+			Start();
+		}
+
+		public Task<SimulatedStep> StepAsync(SimulatedInputs inputs, double elapsedMs, CancellationToken cancellation)
+		{
+			if (Failure is null && builds._Throws is { } throws)
+			{
+				Failure = throws;
+				listener.Failed(throws);
+			}
+
+			if (Failure is { } failure)
+			{
+				return Task.FromException<SimulatedStep>(failure.ToException());
+			}
+
+			_Input = inputs.Value ?? _Input;
+			_Offset += inputs.Settings.GetValueOrDefault("mouseDelta");
+			return Task.FromResult(new SimulatedStep(Output(_Input), null));
+		}
+
+		public Task<ImmutableArray<double>> SweepAsync(double from, double to, int points, CancellationToken cancellation) =>
+			Failure is { } failure
+				? Task.FromException<ImmutableArray<double>>(failure.ToException())
+				: Task.FromResult<ImmutableArray<double>>([..Enumerable.Range(0, points).Select(point => Output(from + (to - from) * point / (points - 1)))]);
+
+		public Task<SimulatedState> SetAsync(LoadedProfile prepared, CancellationToken cancellation)
+		{
+			_Limit = LimitOf(prepared);
+			if (Failure is null)
+			{
+				return Task.FromResult(SimulatedState.Kept);
+			}
+
+			(_Offset, Failure) = (0, null);
+			return Task.FromResult(SimulatedState.Lost);
+		}
+
+		public void Close()
+		{
+			lock (builds._Gate)
+			{
+				builds._Open.Remove(this);
+			}
+		}
+
+		private double Output(double input) => Math.Clamp(Math.Pow(input, 3) * _Limit + _Offset, -1, 1);
+
+		private static double LimitOf(LoadedProfile prepared) =>
+			((prepared.Document.Routes!.Value[0] as AxisRouteDto)?.Modifier as CustomModifierDto)?.Values?["limit"] is { } node
+			&& node.GetValueKind() == JsonValueKind.Number ? node.GetValue<double>() : 1;
+	}
+
+	public void Follow(object follower, LoadedProfile profile)
+	{
+		lock (_Gate)
+		{
+			_Followers[follower] = profile.Document.Id;
+		}
+	}
+
+	public void Unfollow(object follower)
+	{
+		lock (_Gate)
+		{
+			_Followers.Remove(follower);
+		}
+	}
+
+	public void Agree(ImmutableArray<PackageDto> packages)
+	{
+		lock (_Gate)
+		{
+			_Agreed.UnionWith(packages.Select(static package => package.Id));
+			_State = Read(_Text);
+		}
+	}
+
+	private void Look()
+	{
+		CustomBuildState state;
+		lock (_Gate)
+		{
+			try
+			{
+				var text = File.ReadAllText(_Path);
+				if (text == _Text)
+				{
+					return;
+				}
+
+				_State = Read(text);
+				_Text = text;
+			}
+			catch (Exception exception) when (exception is IOException or JsonException or KeyNotFoundException)
+			{
+				// Still being written.
+				return;
+			}
+
+			state = _State;
+		}
+
+		Report(state);
+	}
+
+	private void Report(CustomBuildState state)
+	{
+		CustomBuildReport[] reports;
+		lock (_Gate)
+		{
+			reports =
+			[
+				.._Followers.Select(follower => new CustomBuildReport { Follower = follower.Key, ProfileId = follower.Value, State = state }),
+				.._Profiles.Select(profile => new CustomBuildReport { ProfileId = profile, State = state }),
+			];
+		}
+
+		foreach (var report in reports)
+		{
+			Changed?.Invoke(report);
+		}
+	}
+
+	private CustomBuildState Read(string text)
+	{
+		using var document = JsonDocument.Parse(text);
+		var root = document.RootElement;
+		_Refused = root.TryGetProperty("refused", out var refused)
+			? new()
+			{
+				Severity = ProblemSeverity.Error, Code = "value.refused", Path = refused.GetProperty("path").GetString()!,
+				Message = refused.GetProperty("message").GetString()!,
+			}
+			: null;
+		ImmutableArray<PackageDto> packages =
+		[
+			..root.GetProperty("packagesToAgree").EnumerateArray()
+				.Select(static package => new PackageDto { Id = package.GetProperty("id").GetString()!, Version = package.GetProperty("version").GetString()! })
+				.Where(package => !_Agreed.Contains(package.Id)),
+		];
+		var status = Enum.Parse<CustomBuildStatus>(root.GetProperty("state").GetString()!, ignoreCase: true);
+		var hadPackages = root.GetProperty("packagesToAgree").GetArrayLength() > 0;
+		_Throws = root.TryGetProperty("throws", out var throws)
+			? new()
+			{
+				Code = ModifierFailure.ThrownCode, Exception = "System.InvalidOperationException", Message = throws.GetProperty("message").GetString()!,
+				File = throws.GetProperty("file").GetString(), Line = throws.GetProperty("line").GetInt32(),
+			}
+			: null;
+		_Writes = root.TryGetProperty("writes", out var writes) ? [..writes.EnumerateArray().Select(static text => text.GetString()!)] : [];
+		CustomBuildStatus? newer = !root.TryGetProperty("newer", out var name) ? null : name.GetString() switch
+		{
+			"building" => CustomBuildStatus.Building,
+			"ready" => CustomBuildStatus.Ok,
+			"failed" => CustomBuildStatus.Failed,
+			_ => null,
+		};
+		// The packages were all that was missing.
+		status = hadPackages && packages.IsEmpty ? CustomBuildStatus.Ok : status;
+		if (newer is null)
+		{
+			// The whole file is other code then.
+			_FirstVersion = _FirstVersion with { LoadedAt = DateTimeOffset.UtcNow };
+		}
+
+		return new()
+		{
+			Status = status,
+			Newer = newer,
+			Loaded = status == CustomBuildStatus.Ok ? _FirstVersion : null,
+			Built = status != CustomBuildStatus.Ok ? null
+				: newer == CustomBuildStatus.Ok ? new() { Id = "second", BuiltAt = DateTimeOffset.UtcNow }
+				: _FirstVersion,
+			Kinds = CustomKinds.ReadSchemas(root.GetProperty("kinds")),
+			PackagesToAgree = packages,
+			Errors =
+			[
+				..root.GetProperty("errors").EnumerateArray().Select(static error => new CustomBuildError
+				{
+					File = error.TryGetProperty("file", out var file) ? file.GetString() : null,
+					Line = error.TryGetProperty("line", out var line) ? line.GetInt32() : null,
+					Code = error.GetProperty("code").GetString()!,
+					Message = error.GetProperty("message").GetString()!,
+				}),
+			],
+		};
+	}
+
+	public void Dispose() => _Timer.Dispose();
+}

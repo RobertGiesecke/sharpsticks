@@ -17,7 +17,7 @@
 		Axis,
 	}
 
-	private (RouteDto? Route, string? Group, string? Control, ImmutableSortedDictionary<string, DeviceDto>? Devices)? _Known;
+	private (RouteDto? Route, string? Group, string? Control, ImmutableSortedDictionary<string, DeviceDto>? Devices, CustomKinds Kinds)? _Known;
 	private Shape _Shape;
 	private double _Rest;
 	private (ZoneDto Zone, AxisSourceDto Source)? _Zone;
@@ -43,7 +43,7 @@
 	{
 		if (Values?.Work is { } work)
 		{
-			var known = (Route, Group, Control, work.Document.Devices);
+			var known = (Route, Group, Control, work.Document.Devices, work.Kinds);
 			if (_Known != known)
 			{
 				_Known = known;
@@ -139,7 +139,7 @@
 
 		Shape Axis(AxisSourceDto source)
 		{
-			_Rest = DetailsInput.Rest(work.Document, source);
+			_Rest = DetailsInput.Rest(work.Document, source, work.Kinds);
 			return Shape.Axis;
 		}
 	}
@@ -151,7 +151,7 @@
 		{
 			case ZonesRouteDto zones:
 				_Zone = zones.Zones.OrEmpty().FirstOrDefault(zone => IsControlOf(work, zones with { Zones = [zone] })) is { } own
-					? (own, RouteReading.Source(work.Document, zones)!)
+					? (own, RouteReading.Source(work.Document, zones, work.Kinds)!)
 					: null;
 				return _Zone is null ? Shape.None : Shape.Switch;
 			case MacroRouteDto:

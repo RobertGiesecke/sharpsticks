@@ -1,0 +1,221 @@
+using System.Collections.Immutable;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using SharpSticks.InputAbstractions;
+using SharpSticks.Profiles;
+
+namespace SharpSticks.ProfileEditor;
+
+/// <summary>
+/// Axes and buttons that code works out from other inputs. The Inputs list has them in a group of
+/// their own, where the id is what a physical control is elsewhere.
+/// </summary>
+public static class ComputedInputs
+{
+	/// <summary>The group in the lists. No device can have this id there, because those start with "device/".</summary>
+	public const string Group = "computed";
+
+	public const string GroupName = "Computed";
+
+	private const string PathStart = Group + ".";
+
+	/// <summary>What the lists have as <see cref="ControlLine.Origin"/> for it.</summary>
+	public static string Origin(string id) => ProfileIds.Normalize(id);
+
+	public static ComputedSourceDto? Find(ProfileDocument document, string? id) =>
+		id is null ? null : document.Computed?.FirstOrDefault(entry => ProfileIds.Comparer.Equals(entry.Key, id)).Value;
+
+	/// <summary>The user's name, or that of the type.</summary>
+	public static string Name(ComputedSourceDto source) => source.Name is { Length: > 0 } name ? name : CustomText.Name(source.Type);
+
+	public static CustomSchema? Schema(CustomKinds? kinds, ComputedSourceDto? source) =>
+		source is not null && kinds?.Find(source.Type, source.Package) is { Schema: { Category: CustomCategories.Source } schema } ? schema : null;
+
+	/// <summary>Whether it goes from 0 to 1 and rests at 0. Assumed not to while its type isn't known.</summary>
+	public static bool IsUncentered(ProfileDocument document, CustomKinds? kinds, string id) =>
+		Schema(kinds, Find(document, id)) is { Output: CustomOutputs.Axis, Centered: false };
+
+	/// <summary>The one a problem is about. Null if it is about something else.</summary>
+	public static string? IdOf(ProfileProblem problem)
+	{
+		if (!problem.Path.StartsWith(PathStart, StringComparison.Ordinal))
+		{
+			return null;
+		}
+
+		// Ids have neither dots nor brackets.
+		var rest = problem.Path.AsSpan(PathStart.Length);
+		var end = rest.IndexOfAny('.', '[');
+		return (end < 0 ? rest : rest[..end]).ToString();
+	}
+
+	public static string Path(string id) => PathStart + id;
+
+	/// <summary>The computed inputs that a route reads itself.</summary>
+	public static IEnumerable<string> Of(RouteDto route)
+	{
+		object?[] sources = route switch
+		{
+			ButtonRouteDto button => [button.Source],
+			MacroRouteDto macro => [macro.Source],
+			ZonesRouteDto zones => [zones.Source],
+			MergedAxisRouteDto merged => [merged.First.Source, merged.Second.Source],
+			_ => [RouteModifier.Source(route)],
+		};
+		return sources.Select(IdIn).OfType<string>();
+	}
+
+	public static string? IdIn(object? source) => source switch
+	{
+		ComputedAxisSourceDto axis => axis.Source,
+		ComputedButtonSourceDto button => button.Source,
+		_ => null,
+	};
+
+	/// <summary>A new one with nothing set. Its form then says what it needs.</summary>
+	/// <param name="document">The profile.</param>
+	/// <param name="schema">Its type.</param>
+	/// <param name="name">Empty: it is called like its type.</param>
+	public static Picked<object> New(ProfileDocument document, CustomSchema schema, string name)
+	{
+		var id = ModeEdits.NewId(document, "cs");
+		if (name.Length == 0)
+		{
+			name = Free(document, CustomText.Name(schema));
+		}
+
+		var entry = new ComputedSourceDto
+		{
+			// Without a name it is called like its type anyway.
+			Name = name == CustomText.Name(schema.Type) ? null : name, Type = schema.Type, Package = schema.Package, Settings = new JsonObject(),
+		};
+		return new(schema.Output == CustomOutputs.Button ? new ComputedButtonSourceDto { Source = id } : new ComputedAxisSourceDto { Source = id },
+			changed => changed with { Computed = (changed.Computed ?? ImmutableSortedDictionary<string, ComputedSourceDto>.Empty).SetItem(id, entry) });
+	}
+
+	// Two of the same type must differ in the lists.
+	private static string Free(ProfileDocument document, string name)
+	{
+		var used = document.Computed?.Values.Select(Name).ToHashSet(StringComparer.CurrentCultureIgnoreCase) ?? [];
+		var free = name;
+		for (var number = 2; used.Contains(free); number++)
+		{
+			free = $"{name} {number}";
+		}
+
+		return free;
+	}
+
+	public static ProfileDocument Change(ProfileDocument document, string id, Func<ComputedSourceDto, ComputedSourceDto> change)
+	{
+		if (document.Computed is not { } all || all.FirstOrDefault(entry => ProfileIds.Comparer.Equals(entry.Key, id)) is not { Key: { } key, Value: { } source })
+		{
+			return document;
+		}
+
+		var changed = change(source);
+		return ReferenceEquals(changed, source) ? document : document with { Computed = all.SetItem(key, changed) };
+	}
+
+	public static ProfileDocument Remove(ProfileDocument document, string id)
+	{
+		var rest = document.Computed?.Where(entry => !ProfileIds.Comparer.Equals(entry.Key, id)).ToImmutableSortedDictionary();
+		return document with { Computed = rest is { IsEmpty: false } ? rest : null };
+	}
+
+	/// <summary>Whether anything refers to it. The id can be anywhere, also in the settings of custom types, and the text has them all.</summary>
+	public static bool IsReferred(ProfileDocument document, string id) =>
+		ProfileJson.Write(Remove(document, id) with { Devices = null, Outputs = null, Ui = null })
+			.Contains($"\"{id}\"", StringComparison.OrdinalIgnoreCase);
+
+	/// <summary>
+	/// The input as the formulas of the page take it. They know one kind of axis from 0 to 1: that of a
+	/// device that rests at its low end. A computed one from 0 to 1 is the same to them.
+	/// </summary>
+	public static AxisSourceDto AsDevice(ProfileDocument document, AxisSourceDto source, CustomKinds? kinds) => source is ComputedAxisSourceDto computed
+		? AsDevice(computed) with { Mode = IsUncentered(document, kinds, computed.Source) ? AxisMode.Unsigned : null }
+		: source;
+
+	internal static DeviceAxisSourceDto AsDevice(ComputedAxisSourceDto source) =>
+		new() { Device = PathStart + source.Source, Axis = Axis.X, Invert = source.Invert, Deadzone = source.Deadzone };
+
+	/// <summary>The computed axis that a route reads, or null if it reads something else. Of two merged axes it is the first.</summary>
+	/// <returns>See <see cref="AsDevice(ProfileDocument, AxisSourceDto, CustomKinds?)"/>.</returns>
+	public static AxisSourceDto? AxisOf(ProfileDocument document, string routeId, CustomKinds kinds)
+	{
+		// Most profiles have none, and this is asked for every live value.
+		if (document.Computed is not { IsEmpty: false } || document.Routes.OrEmpty().FirstOrDefault(route => route.Id == routeId) is not { } route)
+		{
+			return null;
+		}
+
+		var source = route switch
+		{
+			ZonesRouteDto zones => zones.Source,
+			MergedAxisRouteDto merged => merged.First.Source,
+			_ => RouteModifier.Source(route),
+		};
+		return source is ComputedAxisSourceDto ? AsDevice(document, source, kinds) : null;
+	}
+
+	/// <summary>
+	/// The inputs in the settings of a custom type, by the name of the setting. A setting can have them
+	/// further in, such as the lever of a curve.
+	/// </summary>
+	/// <returns>Each is an <see cref="AxisSourceDto"/> or a <see cref="ButtonSourceDto"/>.</returns>
+	public static IEnumerable<(string Setting, object Source)> Read(CustomKinds kinds, string type, string? package, JsonObject values) =>
+		Read(kinds, type, package, CustomValueJson.ToElement(values));
+
+	private static IEnumerable<(string Setting, object Source)> Read(CustomKinds kinds, string type, string? package, JsonElement values)
+	{
+		if (values.ValueKind != JsonValueKind.Object)
+		{
+			yield break;
+		}
+
+		var schema = kinds.Find(type, package)?.Schema;
+		foreach (var value in values.EnumerateObject())
+		{
+			foreach (var source in In(kinds, value.Value, schema?.Find(value.Name)?.Value == CustomValueKinds.ButtonSource))
+			{
+				yield return (value.Name, source);
+			}
+		}
+	}
+
+	/// <param name="isInput">A key or a mouse button here is one that is read. Otherwise it could be one that is pressed.</param>
+	private static IEnumerable<object> In(CustomKinds kinds, JsonElement value, bool isInput)
+	{
+		switch (value.ValueKind)
+		{
+			case JsonValueKind.Array:
+				return value.EnumerateArray().SelectMany(item => In(kinds, item, isInput));
+			case JsonValueKind.Object:
+				break;
+			default:
+				return [];
+		}
+
+		var kind = Text(value, ProfileJson.Discriminator);
+		switch (kind)
+		{
+			case "axis" or "mouseAxis" or ComputedKind:
+				object? axis = CustomText.Read(value, ProfileJsonContext.Default.AxisSourceDto);
+				return [..axis is null ? [] : new[] { axis }, ..value.TryGetProperty("recenter", out var recenter) ? In(kinds, recenter, true) : []];
+			case "button" or "hat" or "process":
+			case "key" or "mouseButton" when isInput:
+				return CustomText.Read(value, ProfileJsonContext.Default.ButtonSourceDto) is { } button ? [button] : [];
+			case "custom":
+				return Text(value, "type") is { } type && value.TryGetProperty("values", out var inner)
+					? Read(kinds, type, Text(value, "package"), inner).Select(static entry => entry.Source)
+					: [];
+			default:
+				return value.EnumerateObject().SelectMany(property => In(kinds, property.Value, kind == "whenPressed" && property.Name == "buttons"));
+		}
+	}
+
+	private const string ComputedKind = "computed";
+
+	private static string? Text(JsonElement value, string name) =>
+		value.TryGetProperty(name, out var text) && text.ValueKind == JsonValueKind.String ? text.GetString() : null;
+}

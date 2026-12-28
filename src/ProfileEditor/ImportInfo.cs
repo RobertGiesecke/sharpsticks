@@ -48,9 +48,8 @@ public static class ImportInfo
 			if (problem.Path.StartsWith("routes", StringComparison.Ordinal)
 			    && document.Routes.OrEmpty().FirstOrDefault(route => ProfileIds.Comparer.Equals(route.Id, id)) is { } route)
 			{
-				var line = new RouteText(document).Line(route);
-				var ends = line.Output.Name.Length > 0 ? $"{line.Input.Name} → {line.Output.Name}" : line.Input.Name;
-				return ModeTree.Find(work.Layers, route.Layer) is { } mode ? $"{ends}, {ModeTree.Name(mode)}" : ends;
+				var name = new RouteText(document).Name(route);
+				return ModeTree.Find(work.Layers, route.Layer) is { } mode ? $"{name}, {ModeTree.Name(mode)}" : name;
 			}
 
 			if (problem.Path.StartsWith("layers", StringComparison.Ordinal) && ModeTree.Find(work.Layers, id) is { } layer)
@@ -63,6 +62,11 @@ public static class ImportInfo
 			if (problem.Path.StartsWith("curves", StringComparison.Ordinal) && document.Curves?.GetValueOrDefault(id) is { } curve)
 			{
 				return $"Curve {curve.Name ?? id}";
+			}
+
+			if (ComputedInputs.IdOf(problem) is not null && ComputedInputs.Find(document, id) is { } computed)
+			{
+				return $"Computed input {ComputedInputs.Name(computed)}";
 			}
 		}
 

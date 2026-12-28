@@ -1,19 +1,8 @@
 using System.Runtime.CompilerServices;
-using System.Text.Json.Serialization;
 using SharpSticks.InputAbstractions;
 using SharpSticks.Profiles;
 
 namespace SharpSticks.ProfileEditor;
-
-/// <summary>What the middle of the page shows.</summary>
-public enum EditorTab
-{
-	Routes,
-	Inputs,
-	Outputs,
-	Devices,
-	Profile,
-}
 
 /// <summary>
 /// What is selected in a pane that the workspace doesn't know about. The pane reads it when it is
@@ -56,51 +45,6 @@ public sealed class PaneSelection
 	}
 }
 
-/// <summary>What the page shows: everything needed to come back to it.</summary>
-public sealed record Place
-{
-	public required string Profile { get; init; }
-	public EditorTab Tab { get; init; }
-	public string Mode { get; init; } = LayerDto.MainId;
-	public string? Route { get; init; }
-
-	/// <summary>The device of the Inputs or Outputs tab, as <see cref="ControlGroup.Id"/>.</summary>
-	public string? Group { get; init; }
-
-	/// <summary>The selected control in it, as <see cref="ControlLine.Origin"/>.</summary>
-	public string? Origin { get; init; }
-
-	public string? Device { get; init; }
-	public string? Version { get; init; }
-
-	/// <summary>What is selected in the tab. Null if nothing is.</summary>
-	[JsonIgnore]
-	public string? Selected => Tab switch
-	{
-		EditorTab.Routes => Route,
-		EditorTab.Inputs or EditorTab.Outputs => Origin,
-		EditorTab.Devices => Device,
-		_ => Version,
-	};
-
-	private bool IsControls => Tab is EditorTab.Inputs or EditorTab.Outputs;
-
-	/// <summary>Whether both are one entry of the history. The Profile tab is the same in every mode.</summary>
-	public bool IsSame(Place other) =>
-		Tab == other.Tab
-		&& ProfileIds.Comparer.Equals(Profile, other.Profile)
-		&& (Tab == EditorTab.Profile || ProfileIds.Comparer.Equals(Mode, other.Mode))
-		&& (!IsControls || Group == other.Group)
-		&& Selected == other.Selected;
-
-	/// <summary>Whether only the selection in the list differs.</summary>
-	public bool IsSameList(Place other) =>
-		Tab == other.Tab && ProfileIds.Comparer.Equals(Profile, other.Profile) && ProfileIds.Comparer.Equals(Mode, other.Mode);
-
-	/// <summary>Whether nothing was selected here yet, so that a first selection needs no way back.</summary>
-	public bool IsBlankFor(Place next) => Selected is null && (!IsControls || Group is null || Group == next.Group);
-}
-
 /// <summary>Places in the words of the user, and what is left of a place after the profile has changed.</summary>
 public static class PlaceText
 {
@@ -127,7 +71,7 @@ public static class PlaceText
 			EditorTab.Inputs or EditorTab.Outputs => Control(document, place),
 			EditorTab.Devices => Device(document, place.Device),
 			_ => place.Version is { } name && StoredVersion.Parse(name) is { } version
-				? $"Version applied {ProfileVersions.When(version.SavedAt.LocalDateTime, DateTime.Now)}"
+				? $"Version of {ProfileVersions.When(version.SavedAt.LocalDateTime, DateTime.Now)}"
 				: $"Profile {document.Name}",
 		};
 		return title is null ? null : (title, ModeTree.Name(mode));
@@ -151,17 +95,12 @@ public static class PlaceText
 			place = place with { Group = null, Origin = null };
 		}
 
-		return Device(work.Document, place.Device) is null ? place with { Device = null } : place;
-	}
+		if (IsComputed(place) && ComputedInputs.Find(work.Document, place.Origin) is null)
+		{
+			place = place with { Origin = null };
+		}
 
-	/// <summary>Input and output of a route, as the route list shows them.</summary>
-	public static string Route(RouteText text, RouteDto route)
-	{
-		var line = text.Line(route);
-		var output = route is ZonesRouteDto { Zones: { IsDefaultOrEmpty: false } zones }
-			? string.Join(", ", zones.Select(zone => text.Target(zone.Target).Name))
-			: line.Output.Name;
-		return $"{line.Input.Name} → {output}";
+		return Device(work.Document, place.Device) is null ? place with { Device = null } : place;
 	}
 
 	/// <summary>
@@ -192,6 +131,8 @@ public static class PlaceText
 				return place with { Mode = mode ?? LayerDto.MainId };
 			case "curves" when id is not null:
 				return OfCurve(work, id);
+			case ComputedInputs.Group when id is not null:
+				return place with { Tab = EditorTab.Inputs, Group = ComputedInputs.Group, Origin = ComputedInputs.Origin(id) };
 			case "devices" when id is not null:
 				return place with { Tab = EditorTab.Devices, Device = DeviceKey(id) };
 			case "outputs" when id is not null:
@@ -228,7 +169,7 @@ public static class PlaceText
 	private static string? Route(Workspace work, Place place, LayerDto mode) =>
 		place.Route is null ? "Routes"
 		: HasRoute(work, place.Route, mode.Id)
-			? Route(new RouteText(work.Document), work.Document.Routes.OrEmpty().First(route => route.Id == place.Route))
+			? $"Route {new RouteText(work.Document).Name(work.Document.Routes.OrEmpty().First(route => route.Id == place.Route))}"
 			: null;
 
 	private static string? Control(ProfileDocument document, Place place)
@@ -244,13 +185,23 @@ public static class PlaceText
 			return null;
 		}
 
+		if (IsComputed(place))
+		{
+			return place.Origin is null ? "Computed inputs"
+				: ComputedInputs.Find(document, place.Origin) is { } source ? $"Input {ComputedInputs.Name(source)}"
+				: null;
+		}
+
 		return place.Origin is null
 			? (isInput ? "Inputs of " : "Outputs of ") + group
 			: (isInput ? "Input " : "Output ") + (ControlName(document, place) ?? $"{group} {place.Origin}");
 	}
 
+	private static bool IsComputed(Place place) => place is { Tab: EditorTab.Inputs, Group: ComputedInputs.Group };
+
 	private static string? GroupName(ProfileDocument document, Place place) => place.Group switch
 	{
+		_ when IsComputed(place) => ComputedInputs.GroupName,
 		Mouse => "Mouse",
 		Keyboard => "Keyboard",
 		{ } group when place.Tab == EditorTab.Outputs => document.Outputs is { } outputs && Find(outputs.Keys, group) is { } id

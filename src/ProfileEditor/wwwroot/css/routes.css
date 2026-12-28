@@ -1,11 +1,17 @@
 /* Styles of this pane only. Shared classes are in app.css. */
-.ss .rt-count { font-weight: 400; }
+.ss .rt-count { font-weight: 400; white-space: nowrap; }
+.ss #route-add { white-space: nowrap; }
+.ss #route-add .m { font-weight: 400; }
+/* The name of the mode needs the room more. The key is in the tooltip too. */
+@media (max-width: 1400px) { .ss #route-add .m { display: none; } }
 .ss .rt-list { flex: 1; min-height: 0; display: flex; position: relative; }
 .ss .rt-scroll { flex: 1; min-width: 0; overflow-y: auto; }
 /* The rows would paint over an outline of the list, because content-visibility gives them layers of their own. */
 .ss .rt-list:focus-visible, .ss .rt-scroll:focus-visible { outline: none; }
 .ss .rt-list:focus-visible::after { content: ""; position: absolute; inset: 0; z-index: 1; border: 2px solid var(--ac); pointer-events: none; }
-.ss .rt-row { grid-template-columns: 52px minmax(0, 1.25fr) 14px minmax(0, 1fr) 132px 92px; min-height: 28px; row-gap: 0; padding-top: 3px; padding-bottom: 3px; content-visibility: auto; contain-intrinsic-size: auto 21px; }
+/* Each row says what its columns need (--n1 to --n4 and their --sum) and the list how they share the rest (--w1 to --w4), see TextWidth.cs.
+   So nothing is cut off as long as the row has room for all of it. Without that room, each gets its share. */
+.ss .rt-row { --room: (100% - 116px); grid-template-columns: 52px minmax(min(var(--n1) * 1px, var(--room) * var(--n1) / var(--sum)), var(--w1)) 14px minmax(min(var(--n2) * 1px, var(--room) * var(--n2) / var(--sum)), var(--w2)) minmax(min(var(--n3) * 1px, var(--room) * var(--n3) / var(--sum)), var(--w3)) minmax(min(var(--n4) * 1px, var(--room) * var(--n4) / var(--sum)), var(--w4)); min-height: 28px; row-gap: 0; padding-top: 3px; padding-bottom: 3px; content-visibility: auto; contain-intrinsic-size: auto 21px; }
 .ss .rt-bar { height: 6px; background: var(--up); border: 1px solid var(--line); }
 .ss .rt-shape { display: flex; align-items: center; gap: 6px; font-size: 12px; min-width: 0; }
 .ss .rt-shape svg { flex: none; }

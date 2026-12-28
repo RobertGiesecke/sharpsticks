@@ -1,10 +1,11 @@
 /* Styles of this pane only. Shared classes are in app.css. */
-.ss .mode-row { height: 26px; grid-template-columns: 1fr auto; touch-action: none; user-select: none; }
+.ss .mode-row { height: 26px; grid-template-columns: minmax(0, 1fr) auto; touch-action: none; user-select: none; }
 .ss .mode-setup { padding: 8px 10px; display: flex; flex-direction: column; gap: 8px; }
 .ss .mode-field { display: grid; grid-template-columns: 64px 1fr; align-items: center; }
-.ss .mode-active { display: grid; grid-template-columns: 64px 66px 1fr 20px; align-items: center; }
+.ss .mode-active { display: grid; grid-template-columns: 64px 66px 1fr 20px 14px; align-items: center; }
+.ss .mode-active .go { margin-left: 4px; }
 /* "unless" is longer than "while" and "cycle". */
-.ss .mode-active.wide { grid-template-columns: 64px 76px 1fr 20px; }
+.ss .mode-active.wide { grid-template-columns: 64px 76px 1fr 20px 14px; }
 /* The buttons that open a picker. The rest of their looks is in pickers.css. */
 .ss .mode-text { min-height: 24px; padding: 3px 8px; overflow-wrap: anywhere; }
 .ss .mode-lists, .ss .mode-list { display: flex; flex-direction: column; }

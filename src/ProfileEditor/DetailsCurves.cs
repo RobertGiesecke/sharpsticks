@@ -1,6 +1,5 @@
 using System.Collections.Immutable;
 using System.Globalization;
-using Microsoft.JSInterop;
 using SharpSticks.InputAbstractions;
 using SharpSticks.Profiles;
 
@@ -155,12 +154,19 @@ public static class DetailsInput
 	{
 		DeviceAxisSourceDto axis => $"{axis.Device.ToUpperInvariant()}/{axis.Axis}",
 		MouseAxisSourceDto mouse => $"mouse:{mouse.Axis}",
+		ComputedAxisSourceDto computed => Key(ComputedInputs.AsDevice(computed)),
 		_ => string.Empty,
 	};
 
 	/// <summary>Where the axis rests, from -1 to 1. Sliders are assumed to rest at their low end.</summary>
-	public static double Rest(ProfileDocument document, AxisSourceDto source)
+	/// <param name="kinds">Say whether a computed axis goes from 0 to 1. That one rests at its low end.</param>
+	public static double Rest(ProfileDocument document, AxisSourceDto source, CustomKinds? kinds)
 	{
+		if (source is ComputedAxisSourceDto computed)
+		{
+			return ComputedInputs.IsUncentered(document, kinds, computed.Source) ? -1.0 : 0.0;
+		}
+
 		if (source is not DeviceAxisSourceDto axis)
 		{
 			return 0.0;
@@ -207,35 +213,6 @@ public static class DetailsInput
 		}
 
 		return Math.Clamp(normalized, -1.0, 1.0);
-	}
-}
-
-/// <summary>The place of an element in the window, as the browser reports it.</summary>
-public sealed class DetailsRect
-{
-	public double Left { get; set; }
-	public double Top { get; set; }
-	public double Width { get; set; }
-	public double Height { get; set; }
-
-	/// <summary>
-	/// Where the element is. All further events of the pointer go to it, so that a drag can leave it.
-	/// Calls the browser's own functions, so it needs no script file.
-	/// </summary>
-	public static DetailsRect Capture(IJSRuntime js, string elementId, long pointerId)
-	{
-		// The page runs in the browser, so the call is made before the event ends.
-		using var element = ((IJSInProcessRuntime)js).Invoke<IJSInProcessObjectReference>("document.getElementById", elementId);
-		try
-		{
-			element.InvokeVoid("setPointerCapture", pointerId);
-		}
-		catch (JSException)
-		{
-			// The pointer is up already. The drag then ends with the next event.
-		}
-
-		return element.Invoke<DetailsRect>("getBoundingClientRect");
 	}
 }
 

@@ -1,6 +1,9 @@
 @* The steps of a macro route: when its input is pressed, and when it is released. *@
 @using Microsoft.JSInterop
 @inject IJSRuntime Js
+@{
+	var names = new RouteText(Work.Document);
+}
 @foreach (var isRelease in new[] { false, true })
 {
 	var steps = Steps(isRelease);
@@ -9,7 +12,7 @@
 			<span class="d">@Title(isRelease)</span>
 			@if (!ReadOnly)
 			{
-				<PickerButton Id="@(ListId(isRelease) + "-add")" Class="q" Label="@($"Add step {Title(isRelease).ToLowerInvariant()}")"
+				<PickerButton Id="@(ListId(isRelease) + "-add")" Class="q" Action="@($"Add step {Title(isRelease).ToLowerInvariant()}…")" Label="@($"Add step {Title(isRelease).ToLowerInvariant()}")"
 				              Title="@(isRelease ? "Do something when the input is let go." : "Do something when the input is pressed.")"
 				              Page="() => Ask(isRelease)">Add step</PickerButton>
 			}
@@ -23,16 +26,16 @@
 			var index = number;
 			var step = steps[index];
 			var isUnsupported = step.Kind == ModeStepKind.Unsupported;
-			<div class="pick-step">
+			<div class="pick-step" data-about="@ModeSteps.About(Title(isRelease), index, step)">
 				@*TODO: drag steps with the mouse, as in the setup of a mode. That code belongs to the mode pane. *@
 				@* mode-grip: the page keeps its own Alt+Down away from these. *@
-				<button class="q pick-grip mode-grip" id="@GripId(isRelease, index)" disabled="@ReadOnly" aria-label="Move step" @onkeydown="args => OnKey(args, isRelease, index)"
+				<button class="q pick-grip mode-grip" id="@GripId(isRelease, index)" disabled="@ReadOnly" aria-label="Move step" data-action="" @onkeydown="args => OnKey(args, isRelease, index)"
 				        title="Keyboard: Alt+Up or Alt+Down moves the step, also to the other list. Ctrl+D copies it.">
 					<svg width="8" height="14" viewBox="0 0 8 14" aria-hidden="true"><path d="M1 2h2M5 2h2M1 7h2M5 7h2M1 12h2M5 12h2" stroke="currentColor" stroke-width="2"></path></svg>
 				</button>
 				@if (step.Kind is ModeStepKind.Tap or ModeStepKind.Press or ModeStepKind.Release)
 				{
-					<select class="f" aria-label="Action" title="Tap: press briefly. Press: hold down until something releases it. Release: let go." disabled="@ReadOnly"
+					<select class="f" aria-label="Action" data-action="what the step does" title="Tap: press briefly. Press: hold down until something releases it. Release: let go." disabled="@ReadOnly"
 					        value="@step.Kind.ToString()" @onchange="args => SetAction(isRelease, index, (string)args.Value!)">
 						<option value="Tap">Tap</option>
 						<option value="Press">Press</option>
@@ -41,10 +44,20 @@
 				}
 				else
 				{
-					<span class="nm" title="@step.Text">@step.Text</span>
+					var name = step.Actions[0] is CustomActionDto { Type: var type, Package: var package } ? CustomText.Name(Work, type, package) : step.Text;
+					<CardText Class="nm" Title="@name" Of="@(step.Actions[0] is CustomActionDto ? CardSubject.OfStep(names, step.Actions[0]) : null)">@name</CardText>
 				}
-				<PickerButton Id="@($"{ListId(isRelease)}-{index}-what")" Class="@(isUnsupported ? "b pick-what bad" : "b pick-what")" Disabled="ReadOnly"
-				              Title="@ModeSteps.ChangeHint(step)" Page="() => Change(isRelease, index, step)">@ModeSteps.Label(step)</PickerButton>
+				@if (step.Actions[0] is CustomActionDto custom)
+				{
+					<CustomStep Work="Work" Step="custom" Id="@($"{ListId(isRelease)}-{index}-what")" Css="pick-what" ReadOnly="ReadOnly" Replace="() => Change(isRelease, index, step)"
+					            Place="new(Route.Id, isRelease ? StepsOf.Release : StepsOf.Press, ModeSteps.ActionOf(steps, index))"/>
+				}
+				else
+				{
+					<PickerButton Id="@($"{ListId(isRelease)}-{index}-what")" Action="Change step…" Class="@(isUnsupported ? "b pick-what bad" : "b pick-what")" Disabled="ReadOnly"
+					              Title="@ModeSteps.ChangeHint(step)" Of="CardSubject.OfStep(names, step.Actions[0])" Page="() => Change(isRelease, index, step)">@ModeSteps.Label(step)</PickerButton>
+				}
+				<span><ControlLink End="names.Target(step.Actions[0])" IsIcon="true"/></span>
 				@if (!ReadOnly)
 				{
 					<button class="q" title="Remove this step." aria-label="Remove step" @onclick="() => Edit(isRelease, list => list.RemoveAt(index))">×</button>
@@ -52,6 +65,10 @@
 			</div>
 		}
 	</div>
+}
+@if (Work.Step is { IsOfMode: false } selected && selected.Owner == Route.Id)
+{
+	<CustomStepForm Work="Work" ReadOnly="ReadOnly"/>
 }
 @*TODO: what happens when the input is pressed again while the steps still run (MacroRouteDto.Reentry). The prototype has no place for it. *@
 

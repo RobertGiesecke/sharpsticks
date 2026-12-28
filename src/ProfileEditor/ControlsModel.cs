@@ -22,6 +22,13 @@ public sealed record ControlLine
 	/// <summary>The physical control, such as "Button 5". There is one of each in a group.</summary>
 	public required string Origin { get; init; }
 
+	/// <summary>What the list shows for it. A computed input has an id there, which says nothing to the user.</summary>
+	public string Label
+	{
+		get => field ?? Origin;
+		init;
+	}
+
 	public required Endpoint End { get; init; }
 
 	/// <summary>What a route has as its source or target for this control, for the pickers.</summary>
@@ -29,6 +36,9 @@ public sealed record ControlLine
 
 	/// <summary>What an input does, or what feeds an output. Empty if there is nothing in this mode.</summary>
 	public string Use { get; init; } = string.Empty;
+
+	/// <summary>The outputs or inputs named in <see cref="Use"/>, for their links. Null if there are none.</summary>
+	public Endpoint? UseEnd { get; init; }
 
 	/// <summary>The route to open. Null if nothing but a mode uses the control here.</summary>
 	public RouteDto? Route { get; init; }
@@ -49,6 +59,26 @@ public sealed record ControlLine
 /// <summary>A device, or the mouse or the keyboard, with everything it has.</summary>
 public sealed record ControlGroup(string Id, string Name, string? Hint, ImmutableArray<ControlLine> Lines);
 
+/// <summary>Something that uses an input or output, and where that is.</summary>
+/// <param name="Id">Of the route, of the mode or of the computed input.</param>
+public sealed record ControlUse(string Id, string Text, Place Place)
+{
+	/// <summary>Null if it isn't a route.</summary>
+	public RouteDto? Route { get; init; }
+
+	/// <summary>The outputs of an input, or the input of an output. Null if the text names none.</summary>
+	public Endpoint? End { get; init; }
+}
+
+/// <summary>Where the Inputs or Outputs list has a control.</summary>
+public sealed record ControlSpot(bool IsOutput, string Group, string Origin)
+{
+	public Place In(Workspace work) => new()
+	{
+		Profile = work.ProfileId, Mode = work.Layer.Id, Tab = IsOutput ? EditorTab.Outputs : EditorTab.Inputs, Group = Group, Origin = Origin,
+	};
+}
+
 /// <summary>
 /// What the user looked at in the two lists. Kept with the workspace, because a pane is created
 /// again each time its tab is opened.
@@ -66,6 +96,11 @@ public sealed class ControlsView
 
 	/// <summary>Back, forward or search has chosen the control, so the next list doesn't choose the one of the selected route.</summary>
 	public bool IsPlaced { get; set; }
+
+	/// <summary>The list that is shown puts the cursor into the name of the selected control.</summary>
+	public event Action? NameWanted;
+
+	public void AskName() => NameWanted?.Invoke();
 
 	public ControlsPlace Inputs { get; } = new();
 	public ControlsPlace Outputs { get; } = new();
@@ -112,16 +147,23 @@ public sealed class ControlsModel
 	private sealed class Usage
 	{
 		public List<string> Texts { get; } = [];
+
+		/// <summary>The controls that the texts name, in the same order.</summary>
+		public List<Endpoint> Ends { get; } = [];
 		public RouteDto? Route { get; set; }
 		public bool InProfile { get; set; }
 		public bool InMode { get; set; }
 		public bool IsOwn { get; set; }
 
-		public void Say(string text)
+		public void Say(string text, Endpoint? end = null)
 		{
 			if (text.Length > 0 && !Texts.Contains(text))
 			{
 				Texts.Add(text);
+				if (end is not null)
+				{
+					Ends.AddRange(end.Links);
+				}
 			}
 		}
 	}
@@ -166,27 +208,130 @@ public sealed class ControlsModel
 		return found is { } id ? (id.Group, id.Origin) : null;
 	}
 
-	/// <summary>Every route that reads an axis, in all modes, and what it does with it.</summary>
-	public static List<(RouteDto Route, string Text)> Uses(Workspace work, AxisSourceDto axis)
+	/// <summary>Where the lists have a control. Null if they don't have it.</summary>
+	public static ControlSpot? Find(Workspace work, Endpoint end)
 	{
 		var model = new ControlsModel(work);
-		var uses = new List<(RouteDto, string)>();
+		return end.Control switch
+		{
+			AxisSourceDto source => At(false, Id(source)),
+			ButtonSourceDto source => At(false, model.Id(source)),
+			AxisTargetDto target => At(true, Id(target)),
+			ButtonTargetDto target => At(true, model.Id(target)),
+			MouseDirection direction => At(true, Id(direction)),
+			ScrollAxis axis => At(true, Id(axis)),
+			_ => null,
+		};
+
+		static ControlSpot? At(bool isOutput, ControlId? found) => found is { } id ? new(isOutput, id.Group, id.Origin) : null;
+	}
+
+	/// <summary>Everything that sends to an output, in all modes, and from which input.</summary>
+	public static List<ControlUse> OutputUses(Workspace work, string group, string origin)
+	{
+		var model = new ControlsModel(work);
+		var wanted = new ControlId(group, origin);
+		var place = new Place { Profile = work.ProfileId };
+		var uses = new List<ControlUse>();
 		foreach (var layer in work.Layers)
 		{
+			var ofMode = place with { Mode = layer.Id };
 			foreach (var route in work.Document.Routes.OrEmpty().Where(route => ProfileIds.Comparer.Equals(route.Layer, layer.Id)))
 			{
-				var does = $"{ModeName(layer)}: {model.Does(model._Text.Line(route))}";
-				if (model.Sources(route).Any(id => id == Id(axis)))
+				if (model.Targets(route).Contains(wanted))
 				{
-					uses.Add((route, does));
+					// The route itself is called like this output, which says nothing here.
+					var input = model._Text.Line(route).Input;
+					uses.Add(new(route.Id, $"{ModeName(layer)}: from {input.Full}", ofMode with { Route = route.Id }) { Route = route, End = input });
 				}
+			}
 
-				uses.AddRange(model.Helpers(route).Where(helper => helper.Id == Id(axis)).Select(helper => (route, $"{does} ({helper.Role})")));
+			if (model.Steps(layer.OnActivated).Concat(model.Steps(layer.OnDeactivated)).Contains(wanted))
+			{
+				uses.Add(new(layer.Id, $"{ModeName(layer)}: a step on entering or leaving", ofMode));
 			}
 		}
 
 		return uses;
 	}
+
+	/// <summary>Everything that reads an input, in all modes, and what it does with it.</summary>
+	/// <param name="work">The profile.</param>
+	/// <param name="group">See <see cref="ControlGroup.Id"/>.</param>
+	/// <param name="origin">See <see cref="ControlLine.Origin"/>.</param>
+	public static List<ControlUse> Uses(Workspace work, string group, string origin)
+	{
+		var model = new ControlsModel(work);
+		var wanted = new ControlId(group, origin);
+		var place = new Place { Profile = work.ProfileId };
+		var uses = new List<ControlUse>();
+		foreach (var layer in work.Layers)
+		{
+			var ofMode = place with { Mode = layer.Id };
+			foreach (var route in work.Document.Routes.OrEmpty().Where(route => ProfileIds.Comparer.Equals(route.Layer, layer.Id)))
+			{
+				// The name of a macro would be that of this input.
+				var does = $"{ModeName(layer)}: {(route is MacroRouteDto ? model.Does(model._Text.Line(route)) : model._Text.Name(route))}";
+				var end = Endpoint.Join(model._Text.Outputs(route), ", ");
+				if (model.Sources(route).Any(id => id == wanted))
+				{
+					uses.Add(new(route.Id, does, ofMode with { Route = route.Id }) { Route = route, End = end });
+				}
+
+				uses.AddRange(model.Helpers(route).Where(helper => helper.Id == wanted)
+					.Select(helper => new ControlUse(route.Id, $"{does} ({helper.Role})", ofMode with { Route = route.Id }) { Route = route, End = end }));
+			}
+
+			if (model.InSteps(layer.OnActivated).Concat(model.InSteps(layer.OnDeactivated)).Contains(wanted))
+			{
+				uses.Add(new(layer.Id, $"{ModeName(layer)}: a step on entering or leaving", ofMode));
+			}
+		}
+
+		foreach (var control in work.Document.LayerControls.OrEmpty().Where(control => model.Id(control.Source) == wanted))
+		{
+			foreach (var layer in Switched(control).Select(id => ModeTree.Find(work.Layers, id)).OfType<LayerDto>())
+			{
+				uses.Add(new(layer.Id, $"Switches to {ModeName(layer)}", place with { Mode = layer.Id }));
+			}
+		}
+
+		foreach (var (id, source) in work.Document.Computed ?? ImmutableSortedDictionary<string, ComputedSourceDto>.Empty)
+		{
+			if (model.Reads(source).Any(read => read.Id == wanted))
+			{
+				uses.Add(new(id, $"{ComputedInputs.GroupName}: {ComputedInputs.Name(source)}",
+					place with { Mode = work.Layer.Id, Tab = EditorTab.Inputs, Group = ComputedInputs.Group, Origin = ComputedInputs.Origin(id) }));
+			}
+		}
+
+		return uses;
+	}
+
+	/// <summary>The inputs that a computed one reads, and where the list has them.</summary>
+	public static List<(string Setting, Endpoint End, string Group, string Origin)> Reads(Workspace work, ComputedSourceDto source)
+	{
+		var model = new ControlsModel(work);
+		return [..model.Reads(source).Select(static read => (read.Setting, read.End, read.Id.Group, read.Id.Origin))];
+	}
+
+	private IEnumerable<(string Setting, Endpoint End, ControlId Id)> Reads(ComputedSourceDto source)
+	{
+		foreach (var (setting, input) in ComputedInputs.Read(_Work.Kinds, source.Type, source.Package, source.Settings))
+		{
+			if (Id(input) is { } id)
+			{
+				yield return (setting, input is AxisSourceDto axis ? _Text.Source(axis) : _Text.Source((ButtonSourceDto)input), id);
+			}
+		}
+	}
+
+	private static ImmutableArray<string> Switched(LayerControlDto control) => control switch
+	{
+		HoldLayerDto hold => [hold.Layer],
+		CycleLayersDto cycle => cycle.Layers.OrEmpty(),
+		_ => [],
+	};
 
 	public static string ModeName(LayerDto layer) =>
 		layer.Name ?? (ProfileIds.IsMain(layer.Id) ? "Main" : "Unnamed mode");
@@ -211,7 +356,7 @@ public sealed class ControlsModel
 				var usage = Use(id);
 				usage.InMode = true;
 				usage.Route ??= row.Line.Route;
-				usage.Say(row.Block is null ? Does(row.Line) : "Blocked");
+				usage.Say(row.Block is null ? Does(row.Line) : "Blocked", row.Block is null ? Ends(row.Line) : null);
 			}
 		}
 
@@ -223,7 +368,7 @@ public sealed class ControlsModel
 				var usage = Use(id);
 				usage.InMode = true;
 				usage.Route ??= row.Line.Route;
-				usage.Say($"{Does(row.Line)} ({role})");
+				usage.Say($"{Does(row.Line)} ({role})", Ends(row.Line));
 			}
 		}
 
@@ -236,13 +381,7 @@ public sealed class ControlsModel
 
 			var usage = Use(id);
 			usage.InProfile = usage.InMode = true;
-			ImmutableArray<string> switched = control switch
-			{
-				HoldLayerDto hold => [hold.Layer],
-				CycleLayersDto cycle => cycle.Layers.OrEmpty(),
-				_ => [],
-			};
-			foreach (var layerId in switched)
+			foreach (var layerId in Switched(control))
 			{
 				usage.IsOwn |= IsCurrent(layerId);
 				if (_Work.Layers.FirstOrDefault(layer => ProfileIds.Comparer.Equals(layer.Id, layerId)) is { } layer)
@@ -251,7 +390,38 @@ public sealed class ControlsModel
 				}
 			}
 		}
+
+		foreach (var layer in _Work.Layers)
+		{
+			foreach (var id in InSteps(layer.OnActivated).Concat(InSteps(layer.OnDeactivated)))
+			{
+				var usage = Use(id);
+				usage.InProfile = true;
+				usage.InMode |= IsCurrent(layer.Id);
+				usage.IsOwn |= IsCurrent(layer.Id);
+				usage.Say($"step of {ModeName(layer)}");
+			}
+		}
+
+		// Last, because an input is used where the computed one that reads it is.
+		foreach (var (id, source) in _Document.Computed ?? ImmutableSortedDictionary<string, ComputedSourceDto>.Empty)
+		{
+			var computed = _Usages.GetValueOrDefault(ComputedId(id));
+			foreach (var read in Reads(source))
+			{
+				var usage = Use(read.Id);
+				usage.InProfile = true;
+				usage.InMode |= computed?.InMode == true;
+				usage.IsOwn |= computed?.IsOwn == true;
+				usage.Say(ComputedInputs.Name(source), _Text.Source(new ComputedAxisSourceDto { Source = id }));
+			}
+		}
 	}
+
+	/// <summary>The inputs that custom steps read.</summary>
+	private IEnumerable<ControlId> InSteps(ImmutableArray<MacroActionDto>? steps) => steps.OrEmpty().OfType<CustomActionDto>()
+		.SelectMany(step => ComputedInputs.Read(_Work.Kinds, step.Type, step.Package, step.Values))
+		.Select(input => Id(input.Source)).OfType<ControlId>();
 
 	private void CollectOutputs()
 	{
@@ -283,7 +453,7 @@ public sealed class ControlsModel
 				var usage = Use(id);
 				usage.InMode = true;
 				usage.Route ??= row.Line.Route;
-				usage.Say(row.Line.Input.IsNamed ? row.Line.Input.Name : row.Line.Source);
+				usage.Say(row.Line.Input.IsNamed ? row.Line.Input.Name : row.Line.Source, row.Line.Input);
 			}
 		}
 
@@ -322,6 +492,14 @@ public sealed class ControlsModel
 		ZonesRouteDto zones => string.Join(", ", zones.Zones.OrEmpty().Select(zone => _Text.Target(zone.Target).Name).Distinct()),
 		MacroRouteDto => $"Macro ({line.Output.Name})",
 		_ => line.Target,
+	};
+
+	/// <summary>The outputs that <see cref="Does"/> names.</summary>
+	private Endpoint? Ends(RouteLine line) => line.Route switch
+	{
+		ZonesRouteDto zones => Endpoint.Join(zones.Zones.OrEmpty().Select(zone => _Text.Target(zone.Target)).DistinctBy(static end => end.Name), ", "),
+		MacroRouteDto => null,
+		_ => line.Output,
 	};
 
 	private ImmutableArray<ControlGroup> InputGroups(LiveControls? live)
@@ -385,8 +563,27 @@ public sealed class ControlsModel
 		])));
 		groups.Add(new(KeyboardGroup, "Keyboard", null, UsedFirst(Keys(static key => new KeySourceDto { Key = key }, source => _Text.Source(source)))));
 
+		// Somebody without code for one has no use for an empty group.
+		var computed = _Document.Computed ?? ImmutableSortedDictionary<string, ComputedSourceDto>.Empty;
+		if (!computed.IsEmpty || PickerCustom.Schemas(_Work, CustomCategories.Source).Any())
+		{
+			groups.Add(new(ComputedInputs.Group, ComputedInputs.GroupName, "Inputs that code works out from other inputs", [..computed.Select(Computed)]));
+		}
+
 		//TODO: a place for "while a program runs" as an input. It belongs to no device, and the prototype has none for it.
 		return groups.ToImmutable();
+	}
+
+	private ControlLine Computed(KeyValuePair<string, ComputedSourceDto> entry)
+	{
+		var axis = new ComputedAxisSourceDto { Source = entry.Key };
+		return ComputedInputs.Schema(_Work.Kinds, entry.Value)?.Output switch
+		{
+			CustomOutputs.Axis => Line(ComputedInputs.Group, axis) with { Label = "Axis" },
+			CustomOutputs.Button => Line(ComputedInputs.Group, new ComputedButtonSourceDto { Source = entry.Key }) with { Label = "Button" },
+			// Nobody knows where it fits, so it can't be chosen for anything.
+			_ => Line(ComputedId(entry.Key), _Text.Source(axis)) with { Label = "Unknown" },
+		};
 	}
 
 	private ImmutableArray<ControlGroup> OutputGroups()
@@ -446,6 +643,7 @@ public sealed class ControlsModel
 			Origin = id.Origin,
 			End = end,
 			Use = string.Join(", ", usage.Texts),
+			UseEnd = usage.Ends.Count == 0 ? null : Endpoint.Join(usage.Ends, ", "),
 			Route = usage.Route,
 			InProfile = usage.InProfile,
 			InMode = usage.InMode,
@@ -525,6 +723,9 @@ public sealed class ControlsModel
 			case AbsoluteRelativeRouteDto relative:
 				AddSource(relative.Source);
 				break;
+			case MacroRouteDto macro:
+				found.AddRange(InSteps(macro.OnPress).Concat(InSteps(macro.OnRelease)).Select(static id => (id, "step")));
+				break;
 		}
 
 		return found;
@@ -582,9 +783,14 @@ public sealed class ControlsModel
 					AddSource(value.Source);
 					AddModifier(value.Modifier, role, depth + 1);
 					break;
-			}
+				case CustomModifierDto custom:
+					foreach (var (_, input) in ComputedInputs.Read(_Work.Kinds, custom.Type, custom.Package, custom.Values))
+					{
+						Add(Id(input), role);
+					}
 
-			//TODO: inputs in the values of a custom modifier, once the page knows what each value means.
+					break;
+			}
 		}
 	}
 
@@ -635,11 +841,17 @@ public sealed class ControlsModel
 	{
 		DeviceAxisSourceDto axis => new(DeviceGroup(axis.Device), Label(axis.Axis)),
 		MouseAxisSourceDto mouse => new(MouseGroup, mouse.Axis == MouseAxis.Wheel ? "Scroll" : $"Move {mouse.Axis}"),
+		ComputedAxisSourceDto computed => ComputedId(computed.Source),
 		_ => null,
 	};
 
+	private static ControlId ComputedId(string id) => new(ComputedInputs.Group, ComputedInputs.Origin(id));
+
+	private ControlId? Id(object source) => source is AxisSourceDto axis ? Id(axis) : Id((ButtonSourceDto)source);
+
 	private ControlId? Id(ButtonSourceDto source) => source switch
 	{
+		ComputedButtonSourceDto computed => ComputedId(computed.Source),
 		DeviceButtonSourceDto button => new(DeviceGroup(button.Device), ButtonLabel(button.Button)),
 		HatSourceDto hat => new(DeviceGroup(hat.Device), $"Hat {hat.Hat} {Label(hat.Direction)}"),
 		KeySourceDto key => Id(key.Key),

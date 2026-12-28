@@ -1,0 +1,78 @@
+using System.Collections.Generic;
+using System.Linq;
+using Microsoft.CodeAnalysis;
+
+namespace SharpSticks.Generators.CustomTypes;
+
+internal static class CustomTypeDiagnostics
+{
+	public static readonly DiagnosticDescriptor NotARecord = Error(20, "A custom type has to be a record",
+		"'{0}' needs to be a record that is neither abstract nor generic, with a constructor without parameters");
+
+	public static readonly DiagnosticDescriptor NotSupported = Error(21, "This can't be used in profiles",
+		"'{0}' has [DeriveConfig], which works for exactly one of IAxisModifier, IMacroAction, IComputedAxisSource and IComputedButtonSource");
+
+	public static readonly DiagnosticDescriptor NotSupportedYet = Error(22, "This can't be used in profiles yet",
+		"'{0}' is an {1}, which profiles can't use yet: {2}");
+
+	public static readonly DiagnosticDescriptor NotAccessible = Error(23, "A custom type is not accessible",
+		"'{0}' and the types around it have to be public or internal, and not file-local");
+
+	public static readonly DiagnosticDescriptor InvalidName = Error(24, "Invalid name for profiles",
+		"'{0}' can't be used as a name in profiles. Start with a letter, and use only letters, digits, '.', '-' and '_'.");
+
+	public static readonly DiagnosticDescriptor DuplicateName = Error(25, "Two custom types have the same name",
+		"'{1}' and '{2}' are both called '{0}' in profiles");
+
+	public static readonly DiagnosticDescriptor UnsupportedSetting = Error(26, "A profile can't store this setting",
+		"A profile can't store '{0}', because {1}. Change it, or add [ConfigIgnore] if it isn't a setting.");
+
+	public static readonly DiagnosticDescriptor IgnoredRequired = Error(27, "A required property can't be ignored",
+		"'{0}' is required, so a profile has to have a value for it. Remove [ConfigIgnore] or 'required'.");
+
+	public static readonly DiagnosticDescriptor WrongAttribute = Error(28, "This attribute doesn't fit the property",
+		"[{1}] doesn't work on '{0}': {2}");
+
+	public static readonly DiagnosticDescriptor InvalidRange = Error(29, "Invalid range",
+		"The range of '{0}' {1}");
+
+	public static readonly DiagnosticDescriptor DefaultOutOfRange = Error(30, "The default is out of range",
+		"The default of '{0}' is {1}, which its own range doesn't allow");
+
+	public static readonly DiagnosticDescriptor UnknownDevice = Error(31, "The button has no device",
+		"'{0}' needs the name of a property that is an input or output device, and '{1}' is none");
+
+	public static readonly DiagnosticDescriptor DuplicateSetting = Error(32, "Two settings have the same name",
+		"'{0}' is stored as '{1}', and so is another property");
+
+	public static readonly DiagnosticDescriptor LooksLikeDevice = new(Id(33), "This looks like a device",
+		"'{0}' is stored as a plain value, which means another device on another PC. Add [InputDevice] or [OutputDevice].",
+		Category, DiagnosticSeverity.Warning, isEnabledByDefault: true);
+
+	public static readonly DiagnosticDescriptor NoProfiles = new(Id(34), "SharpSticks.Profiles is missing",
+		"[DeriveConfig] has no effect, because this project doesn't reference SharpSticks.Profiles",
+		Category, DiagnosticSeverity.Warning, isEnabledByDefault: true);
+
+	public static readonly DiagnosticDescriptor NotPublic = Error(35, "A custom type of another assembly is not public",
+		"'{0}' in '{1}' isn't public. That assembly has no list of its own custom types, so this one has to be able to use it.");
+
+	public static readonly DiagnosticDescriptor OldLanguageVersion = Error(36, "The C# version is too old for [DeriveConfig]",
+		"The code for [DeriveConfig] needs C# 12, but this project is set to {0}. Remove <LangVersion> from the project file, or set it to 12 or later.");
+
+	private const string Category ="SharpSticks.Generators";
+
+	private static readonly Dictionary<string, DiagnosticDescriptor> ById = new[]
+	{
+		NotARecord, NotSupported, NotSupportedYet, NotAccessible, InvalidName, DuplicateName, UnsupportedSetting, IgnoredRequired,
+		WrongAttribute, InvalidRange, DefaultOutOfRange, UnknownDevice, DuplicateSetting, LooksLikeDevice, NoProfiles, NotPublic,
+	}.ToDictionary(static descriptor => descriptor.Id);
+
+	public static Diagnostic Create(Problem problem) => Diagnostic.Create(ById[problem.Id],
+		problem.Location?.ToLocation() ?? Location.None, problem.Arguments.Items.ToArray<object>());
+
+	private static DiagnosticDescriptor Error(int number, string title, string message) =>
+		new(Id(number), title, message, Category, DiagnosticSeverity.Error, isEnabledByDefault: true);
+
+	// Numbers below 20 belong to the devices generator.
+	private static string Id(int number) => $"STICKS{number:000}";
+}

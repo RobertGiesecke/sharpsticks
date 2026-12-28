@@ -29,6 +29,9 @@ public sealed class ProfileRuntime<TInputDevice, TOutputDevice> : IDisposable
 		_UnusedDevices = unusedDevices.OrEmpty();
 	}
 
+	/// <summary>The computed sources of the profile. Only live values need them.</summary>
+	internal ImmutableArray<ComputedOrigin> ComputedSources { get; init; } = [];
+
 	/// <summary>
 	/// Makes the profile's live values available. Call it once and before <see cref="Run"/>. Nothing is
 	/// recorded until <see cref="TelemetryReporter.Watch"/>.
@@ -42,6 +45,7 @@ public sealed class ProfileRuntime<TInputDevice, TOutputDevice> : IDisposable
 			IsWatch = typeof(TOutputDevice) == typeof(WatchOutputDevice),
 			Aliases = _Aliases,
 			UnusedDevices = unusedDevices,
+			ComputedSources = ComputedSources,
 		};
 	}
 
@@ -74,26 +78,30 @@ public static class ProfileRuntime
 	/// Registers the profile's devices, opens them and builds the runtime. The registries are
 	/// process-wide, so a process runs one profile.
 	/// </summary>
+	/// <param name="profile">The profile and its devices.</param>
+	/// <param name="customTypes">The custom types this program contains.</param>
 	/// <exception cref="ProfileException">The profile has errors, or a device is not connected.</exception>
 	public static ProfileRuntime<TInputDevice, TOutputDevice> Build<TInputDevice, TOutputDevice>(
-		LoadedProfile profile)
+		LoadedProfile profile, CustomKinds? customTypes = null)
 		where TInputDevice : JoystickDevice, IJoystickDeviceWithFactory<TInputDevice>
 		where TOutputDevice : OutputDevice, IOutputDeviceWithFactory<TOutputDevice>
 	{
 		Declare(profile);
-		return Build(profile, TInputDevice.Factory, TOutputDevice.Factory);
+		return Build(profile, TInputDevice.Factory, TOutputDevice.Factory, customTypes);
 	}
 
 	/// <summary>
-	/// Like <see cref="Build{TInputDevice,TOutputDevice}(LoadedProfile)"/>, but only to look at it: the inputs
-	/// are read and everything is worked out, and nothing reaches an output device, the mouse or the keyboard.
+	/// Like <see cref="Build{TInputDevice,TOutputDevice}(LoadedProfile,CustomKinds)"/>, but only to look
+	/// at it: the inputs are read and everything is worked out, and nothing reaches an output device, the mouse
+	/// or the keyboard.
 	/// </summary>
-	/// <inheritdoc cref="Build{TInputDevice,TOutputDevice}(LoadedProfile)" path="/exception"/>
-	public static ProfileRuntime<TInputDevice, WatchOutputDevice> Watch<TInputDevice>(LoadedProfile profile)
+	/// <inheritdoc cref="Build{TInputDevice,TOutputDevice}(LoadedProfile,CustomKinds)" path="/*[not(self::summary)]"/>
+	public static ProfileRuntime<TInputDevice, WatchOutputDevice> Watch<TInputDevice>(LoadedProfile profile,
+		CustomKinds? customTypes = null)
 		where TInputDevice : JoystickDevice, IJoystickDeviceWithFactory<TInputDevice>
 	{
 		Declare(profile);
-		return Build(profile, TInputDevice.Factory, WatchOutputDeviceFactory.Instance);
+		return Build(profile, TInputDevice.Factory, WatchOutputDeviceFactory.Instance, customTypes);
 	}
 
 	private static void Declare(LoadedProfile profile)
@@ -113,12 +121,13 @@ public static class ProfileRuntime
 
 	/// <summary>Without the process-wide registries, so that tests can build more than one.</summary>
 	internal static ProfileRuntime<TInputDevice, TOutputDevice> Build<TInputDevice, TOutputDevice>(
-		LoadedProfile profile, IJoystickDeviceFactory<TInputDevice> inputs, IOutputDeviceFactory<TOutputDevice> outputs)
+		LoadedProfile profile, IJoystickDeviceFactory<TInputDevice> inputs, IOutputDeviceFactory<TOutputDevice> outputs,
+		CustomKinds? customTypes = null)
 		where TInputDevice : JoystickDevice
 		where TOutputDevice : OutputDevice
 	{
 		var deviceIds = DeviceMatching.AssignIds(profile.Devices, DeviceMatching.CurrentPlatform);
-		var compiled = ProfileCompiler.Compile(profile, deviceIds);
+		var compiled = ProfileCompiler.Compile(profile, deviceIds, customTypes);
 
 		using var connected = inputs.EnumerateConnectedInputDevices();
 		var connectedIds = connected.Select(static device => device.DeviceId).ToHashSet();
@@ -159,6 +168,6 @@ public static class ProfileRuntime
 			Layers = compiled.Layers,
 			Routes = compiled.Routes,
 		});
-		return new(runtime, heldInputs, compiled.Origins, aliases, unused);
+		return new(runtime, heldInputs, compiled.Origins, aliases, unused) { ComputedSources = compiled.ComputedSources };
 	}
 }

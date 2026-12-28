@@ -5,7 +5,7 @@ using static SharpSticks.Tests.ProfileTestData;
 
 namespace SharpSticks.Tests;
 
-/// <summary>Changes that aren't applied, with the app's own store in a temporary folder.</summary>
+/// <summary>Changes that aren't applied to a profile that runs, with the app's own store in a temporary folder.</summary>
 public sealed class ProfileDraftTests : IDisposable
 {
 	private const string Unsupported = """, { "kind": "unsupported", "id": "u", "layer": "main", "description": "x" }""";
@@ -22,7 +22,7 @@ public sealed class ProfileDraftTests : IDisposable
 
 	public void Dispose() => Directory.Delete(_Folder, recursive: true);
 
-	private ProfileStore NewStore() => new(new(_Folder), static () => null);
+	private ProfileStore NewStore() => new(new(_Folder), () => _Store!.Find("test"));
 
 	private string VersionFolder => Path.Combine(_Folder, "versions", "test");
 
@@ -80,9 +80,11 @@ public sealed class ProfileDraftTests : IDisposable
 		AssertDraft("Second", isCurrent: true, Draft());
 		Assert.Equal(_Original, _Store.Read("test"));
 		Assert.Equal(1, _Store.Revision("test"));
-		Assert.Empty(_Store.Versions("test"));
 		Assert.Single(_Store.List());
-		Assert.Equal(["draft.json"], Directory.GetFiles(VersionFolder).Select(Path.GetFileName));
+
+		// What there was before the first edit.
+		Assert.Equal(_Original, _Store.ReadVersion("test", _Store.Versions("test").MinBy(static version => version.SavedAt)!));
+		Assert.Contains("draft.json", Directory.GetFiles(VersionFolder).Select(Path.GetFileName));
 	}
 
 	[Fact]
@@ -184,6 +186,61 @@ public sealed class ProfileDraftTests : IDisposable
 		Assert.Null(Draft());
 	}
 
+	private JsonElement DiscardButKeep(EditorSession session, string document, string? name = "Edits from 14:02")
+	{
+		var request = new JsonObject { ["type"] = "draft.discard", ["id"] = 2, ["profile"] = "test", ["name"] = name, ["document"] = JsonNode.Parse(document) };
+		return JsonElement.Parse(session.Handle(request.ToJsonString()));
+	}
+
+	/// <summary>Also with errors, and what the page shows instead of the older draft.</summary>
+	[Fact]
+	public void Discard_CanKeepTheEditsAsAVersion()
+	{
+		var page = SavedDraft();
+		var edits = Named("Newer").Replace("\"layer\": \"main\"", "\"layer\": \"nowhere\"");
+
+		var reply = DiscardButKeep(page, edits);
+
+		Assert.Null(Draft());
+		Assert.Equal(_Original, _Store.Read("test"));
+		var version = StoredVersion.Parse(reply.GetProperty("version").GetString()!)!;
+		var kept = ProfileJson.Parse(_Store.ReadVersion("test", version)!);
+		Assert.Equal(ProfileJson.Write(ProfileJson.Parse(edits)), ProfileJson.Write(kept));
+		Assert.Equal("Edits from 14:02", _Store.Branches("test").Versions[version.Version].Name);
+	}
+
+	[Fact]
+	public void Discard_WithNothingToKeep_MakesNoVersion()
+	{
+		var page = SavedDraft();
+		var before = _Store.Versions("test").Length;
+
+		Assert.False(DiscardButKeep(page, _Original).TryGetProperty("version", out _));
+
+		Assert.Equal(before, _Store.Versions("test").Length);
+		Assert.Null(Draft());
+	}
+
+	[Fact]
+	public void Discard_ThatCantKeepTheEdits_LeavesTheDraft()
+	{
+		var page = SavedDraft();
+
+		Assert.Equal("request.invalid", DiscardButKeep(page, Named("Newer"), name: " ").GetProperty("code").GetString());
+		Assert.Equal("profile.id", DiscardButKeep(page, _Original.Replace("\"id\": \"test\"", "\"id\": \"other\"")).GetProperty("code").GetString());
+
+		AssertDraft("Changed", isCurrent: true, Draft());
+	}
+
+	[Fact]
+	public void NameOfKeptEdits_HasTheDayOnlyIfItIsAnother()
+	{
+		var made = new DateTime(2026, 12, 24, 14, 2, 0);
+
+		Assert.Equal("Edits from 14:02", VersionText.OfEdits(made, made.AddHours(3)));
+		Assert.Equal("Edits from 24 Dec, 14:02", VersionText.OfEdits(made, made.AddDays(1)));
+	}
+
 	[Fact]
 	public void Save_OfSomethingElse_KeepsTheLastDraft()
 	{
@@ -215,7 +272,7 @@ public sealed class ProfileDraftTests : IDisposable
 	[InlineData("""{ "savedAt": "2026-12-27T12:00:00Z", "document": { "formatVersion": 99 } }""")]
 	public void BrokenDraft_DoesNotKeepTheProfileFromOpening(string text)
 	{
-		_Store.WriteDraft("test", text);
+		_Store.WriteDraft("test", BranchList.MainId, text);
 
 		var reply = Ask(Page(), "profile.get");
 

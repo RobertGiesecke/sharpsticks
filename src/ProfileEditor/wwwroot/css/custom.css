@@ -1,0 +1,36 @@
+/* Forms for the settings of custom types, and the state of the user's own code. Shared classes are in app.css. */
+.ss .custom-form { display: flex; flex-direction: column; gap: 5px; padding: 8px 12px; }
+.ss .custom-setting { display: grid; grid-template-columns: 116px minmax(0, 1fr); gap: 8px; align-items: start; }
+/* The names come from the code of the user or a package, so they can be long. Then they break. */
+.ss .custom-setting > .nm { line-height: 18px; padding: 3px 0; white-space: normal; overflow-wrap: anywhere; }
+.ss .custom-control { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.ss .custom-pick, .ss .custom-entry { display: flex; gap: 4px; align-items: flex-start; min-width: 0; }
+.ss .custom-pick > .b, .ss .custom-entry > .custom-control { flex: 1; min-width: 0; }
+.ss .custom-pick > .q, .ss .custom-entry > .q { padding: 0 4px; height: 24px; }
+.ss .custom-word { width: 88px; flex: none; }
+.ss .custom-check { margin: 5px 0; align-self: flex-start; }
+.ss .custom-add { align-self: flex-start; }
+.ss .custom-problem { overflow-wrap: anywhere; white-space: normal; }
+.ss .custom-none { margin: 0; }
+.ss .custom-more { display: flex; gap: 12px; align-items: end; }
+.ss .custom-more > label:first-child:not(.check) { width: 120px; }
+.ss .custom-curve { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.ss .custom-inner { border-left: 1px solid var(--line); }
+.ss .custom-inner .custom-form { padding: 2px 0 2px 8px; }
+.ss .custom-inner .custom-setting { grid-template-columns: 92px minmax(0, 1fr); }
+.ss .custom-setting .missing { color: var(--bad); border-color: var(--bad); }
+.ss .custom-setting .missing option { color: var(--tx); }
+.ss .custom-row { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.ss .custom-row .missing { color: var(--bad); border-color: var(--bad); }
+.ss aside .custom-graph { cursor: default; }
+.ss aside .custom-step { border-top: 1px solid var(--line); margin-top: 8px; }
+.ss .custom-agree { padding: 8px 12px; border-bottom: 1px solid var(--line); }
+.ss .custom-agree p { margin: 0 0 6px; }
+.ss .custom-package { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; height: 24px; align-items: center; }
+.ss .custom-error { display: flex; flex-direction: column; gap: 2px; padding: 5px 12px; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.ss .custom-error > .q { align-self: flex-start; padding: 0; }
+.ss .custom-try { display: flex; flex-direction: column; gap: 4px; padding: 0 12px 8px; }
+.ss .custom-try-row { display: grid; grid-template-columns: 116px minmax(0, 1fr); gap: 8px; align-items: center; min-height: 24px; }
+.ss .custom-log { max-height: 260px; overflow: auto; border-bottom: 1px solid var(--line); }
+.ss .custom-log-line { display: flex; flex-direction: column; padding: 3px 12px; overflow-wrap: anywhere; white-space: pre-wrap; }
+.ss .custom-retry { margin: 8px 12px; align-self: flex-start; }

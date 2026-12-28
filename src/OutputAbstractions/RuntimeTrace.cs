@@ -27,6 +27,12 @@ public interface ITraceableRuntime
 	/// <summary>Everything that can be read from the runtime's inputs. See <see cref="RuntimeControl"/>.</summary>
 	ImmutableArray<RuntimeControl> Controls { get; }
 
+	/// <summary>
+	/// The computed sources in use, as they were given to the runtime. An entry is null where a route has
+	/// settings of its own for one of the others.
+	/// </summary>
+	ImmutableArray<object?> ComputedSources { get; }
+
 	ITimeSource TimeSource { get; }
 
 	/// <summary>

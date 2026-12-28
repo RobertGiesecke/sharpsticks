@@ -1,0 +1,406 @@
+@* The curve of a modifier that the page can't work out itself. The host makes the modifier once and keeps it while this is shown, so the curve is the one that applies with what the modifier remembers. *@
+@using System.Diagnostics
+@using System.Net.WebSockets
+@using System.Text.Json
+@using System.Text.Json.Nodes
+@using Microsoft.JSInterop
+@implements IAsyncDisposable
+@inject IJSRuntime Js
+<svg id="custom-graph" class="curve-graph custom-graph" viewBox="0 0 388 268" role="img" aria-label="Curve: input left to right, output bottom to top"
+     @onpointerdown="OnDown" @onpointermove="OnMove" @onpointerup="OnUp" @onpointercancel="OnUp">
+	<path d="M12 134H376M194 12V256" stroke="var(--dim)" stroke-width="1" fill="none"/>
+	<path d="M103 12V256M285 12V256M12 73H376M12 195H376M12 12H376V256H12Z" stroke="var(--line)" stroke-width="1" fill="none"/>
+	@if (_Path is not null)
+	{
+		<path id="custom-path" d="@_Path" stroke="var(--ac)" stroke-width="1.8" fill="none"/>
+		@if (_Dot is { } dot && double.IsFinite(dot.Output))
+		{
+			<circle id="custom-dot" cx="@X(dot.Input)" cy="@Y(dot.Output)" r="4" fill="var(--ac)"/>
+		}
+	}
+</svg>
+<p class="@(_IsStopped ? "bad" : "d") small uses" id="custom-curve-note">@(_Note ?? (_IsContinuous
+	? "Drag in the graph to move the input. The curve is the one after a pause; the dot shows how the modifier follows."
+	: "Drag in the graph to move the input. The curve is the one that applies now, with what the modifier remembers."))</p>
+@if (_Path is not null && Others is { Count: > 0 } others)
+{
+	<div class="custom-try" id="custom-try" title="Moves the other inputs of this modifier, only here and not in the profile.">
+		@foreach (var other in others)
+		{
+			<div class="custom-try-row" data-try="@other.Name" data-about="only here, not in the profile">
+				<span class="d nm">@other.Label</span>
+				@switch (other.Kind)
+				{
+					case InputKind.Button:
+						<label class="check"><input type="checkbox" data-action="@($"{(_Held.GetValueOrDefault(other.Name) != 0 ? "Release" : "Press")} {other.Label} for the curve")" checked="@(_Held.GetValueOrDefault(other.Name) != 0)" @onchange="args => Move(other.Name, args.Value is true ? 1 : 0)"/> pressed</label>
+						break;
+					case InputKind.Mouse:
+						<span>
+							<button class="b" data-action="Move @other.Label back for the curve" title="Move the mouse back" @onclick="() => Nudge(other.Name, -MouseNudge)">−</button>
+							<button class="b" data-action="Move @other.Label for the curve" title="Move the mouse" @onclick="() => Nudge(other.Name, MouseNudge)">+</button>
+						</span>
+						break;
+					default:
+						<input type="range" aria-label="@other.Label" data-action="Move @other.Label for the curve" min="@(other.Kind == InputKind.Unsigned ? 0 : -1)" max="1" step="0.01"
+						       value="@DetailsText.Number(_Held.GetValueOrDefault(other.Name))"
+						       @oninput="args => { if (double.TryParse(args.Value?.ToString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var value)) { Move(other.Name, value); } }"/>
+						break;
+				}
+			</div>
+		}
+	</div>
+}
+
+@code {
+	private const int Points = 201;
+	private const double MouseNudge = 0.1;
+
+	/// <summary>Between two looks at the input. Each one asks the host at most twice.</summary>
+	private static readonly TimeSpan _Pause = TimeSpan.FromMilliseconds(40);
+
+	/// <summary>While somebody types, not every letter is another setting.</summary>
+	private static readonly TimeSpan _SettingsDelay = TimeSpan.FromMilliseconds(250);
+
+	/// <summary>One that changes over time is left alone after it has stood still for this long.</summary>
+	private static readonly TimeSpan _SettleTime = TimeSpan.FromSeconds(1);
+
+	private enum InputKind
+	{
+		Button,
+		Mouse,
+		Centered,
+		Unsigned,
+	}
+
+	private sealed record OtherInput(string Name, string Label, InputKind Kind);
+
+	/// <summary>Everything that the open modifier depends on.</summary>
+	private sealed record Wish(CustomCode? Code, string? RouteId, string Path, string Text, DateTimeOffset? LoadedAt, double From, bool IsReady);
+
+	private Wish? _Wish;
+	private long _WishedAt;
+
+	/// <summary>What the open modifier was given, or what the host refused.</summary>
+	private Wish? _Done;
+
+	private ModifierDto? _Modifier;
+	private long? _Instance;
+	private bool _IsContinuous;
+
+	/// <summary>Its code threw. It waits for other settings or other code.</summary>
+	private bool _IsStopped;
+
+	private bool _IsOver;
+	private string? _Path;
+	private string? _Note;
+	private (double Input, double Output)? _Dot;
+
+	// The input, and when it was given to the modifier.
+	private double _Dragged;
+	private bool _IsDragging;
+	private DetailsRect? _Rect;
+	private double? _Stepped;
+	private long _SteppedAt;
+	private long _MovedAt;
+
+	private readonly Dictionary<string, double> _Moves = [];
+	private readonly Dictionary<string, double> _Held = [];
+
+	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+	[Parameter, EditorRequired] public ModifierDto Modifier { get; set; } = null!;
+
+	/// <summary>Where the modifier is in the profile. It isn't made while it has errors.</summary>
+	[Parameter, EditorRequired] public string Path { get; set; } = null!;
+
+	/// <summary>The input goes from 0 to 1.</summary>
+	[Parameter] public bool IsUnsigned { get; set; }
+
+	/// <summary>The simulated input, after deadzone and scale. A drag in the graph also moves it. The values of a profile that runs come first.</summary>
+	[Parameter] public double? Input { get; set; }
+
+	[CascadingParameter] public LiveValues? Values { get; set; }
+
+	private double? _LastInput;
+
+	protected override void OnParametersSet()
+	{
+		if (Input is { } input && input != _LastInput)
+		{
+			(_LastInput, _Dragged) = (input, input);
+		}
+
+		var isBuilt = Work.Custom?.Status == CustomBuildStatus.Ok;
+		var isReady = isBuilt
+		              && !Work.Problems.Any(problem => problem.Severity == ProblemSeverity.Error && problem.Path.StartsWith(Path, StringComparison.Ordinal));
+		var wish = new Wish(Work.Code, Work.RouteId, Path, JsonSerializer.Serialize(Modifier, ProfileJsonContext.Default.ModifierDto),
+			Work.Custom?.Loaded?.LoadedAt, IsUnsigned ? 0.0 : -1.0, isReady);
+		if (_Wish != wish)
+		{
+			(_Wish, _Modifier, _WishedAt) = (wish, Modifier, Stopwatch.GetTimestamp());
+			if (!isReady)
+			{
+				(_Path, _IsStopped) = (null, false);
+				_Note = isBuilt ? "The curve appears once the settings are right." : "The curve appears once your code builds.";
+			}
+		}
+	}
+
+	protected override void OnAfterRender(bool firstRender)
+	{
+		if (firstRender)
+		{
+			_ = FollowAsync();
+		}
+	}
+
+	public async ValueTask DisposeAsync()
+	{
+		_IsOver = true;
+		await CloseAsync();
+	}
+
+	/// <summary>The only one that asks the host, one question after the other.</summary>
+	private async Task FollowAsync()
+	{
+		while (!_IsOver)
+		{
+			try
+			{
+				if (await LookAsync() && !_IsOver)
+				{
+					StateHasChanged();
+				}
+			}
+			catch (HostException exception) when (exception.Code == "modifier.unknown")
+			{
+				// Opened again in the next turn.
+				(_Instance, _Done) = (null, null);
+			}
+			catch (HostException exception)
+			{
+				Stop(exception);
+				StateHasChanged();
+			}
+			catch (Exception exception) when (exception is WebSocketException or OperationCanceledException or ObjectDisposedException)
+			{
+				// The page says that the connection is gone.
+				return;
+			}
+
+			await Task.Delay(_Pause);
+		}
+	}
+
+	private void Stop(HostException exception)
+	{
+		(_Path, _IsStopped) = (null, true);
+		_Note = exception.Code is ModifierFailure.ThrownCode or "custom.crashed" or "custom.timeout"
+			? "Stopped by an error. The problems show it. Another setting or a reload of your code starts it again."
+			: $"No curve: {CustomErrors.Message(exception, Work)}";
+	}
+
+	/// <returns>Something looks different now.</returns>
+	private async Task<bool> LookAsync()
+	{
+		if (_Wish is not { IsReady: true, Code: { } code } wish)
+		{
+			return false;
+		}
+
+		if (_Done != wish)
+		{
+			if (_Path is not null && Stopwatch.GetElapsedTime(_WishedAt) < _SettingsDelay)
+			{
+				return false;
+			}
+
+			await UseAsync(code, wish);
+			return true;
+		}
+
+		if (_Instance is not { } instance || _IsStopped)
+		{
+			return false;
+		}
+
+		var live = Values?.Of(wish.RouteId) is { IsLive: true, Scaled: { } scaled } ? scaled : (double?)null;
+		var input = Math.Clamp(live ?? _Dragged, wish.From, 1.0);
+		var isSettled = !_IsContinuous || Stopwatch.GetElapsedTime(_MovedAt) > _SettleTime;
+		if (input == _Stepped && _Moves.Count == 0 && isSettled)
+		{
+			return false;
+		}
+
+		await StepAsync(code, instance, input);
+		if (!_IsContinuous)
+		{
+			_Path = Draw(await code.SweepAsync(instance, wish.From, Points), wish.From);
+		}
+
+		return true;
+	}
+
+	/// <summary>Opens the modifier, or gives the open one the present settings.</summary>
+	private async Task UseAsync(CustomCode code, Wish wish)
+	{
+		var modifier = _Modifier!;
+		// The same modifier on another route has its own state.
+		if (_Done is not null && (_Done.Code != wish.Code || _Done.RouteId != wish.RouteId))
+		{
+			await CloseAsync();
+		}
+
+		var isOther = _Instance is null || _Done?.LoadedAt != wish.LoadedAt || _IsStopped;
+		_Done = wish;
+		var opened = _Instance is { } instance ? await code.SetAsync(instance, modifier) : await code.OpenAsync(modifier);
+		(_Instance, _IsContinuous, _IsStopped, _Note) = (opened.Instance, opened.IsContinuous, false, null);
+		if (_IsOver)
+		{
+			// Closed meanwhile, before the number was known.
+			await CloseAsync();
+			return;
+		}
+
+		code.Place(opened.Instance, wish.RouteId ?? string.Empty, wish.Path, modifier);
+		if (opened.HasFailed)
+		{
+			throw new HostException(ModifierFailure.ThrownCode, string.Empty);
+		}
+
+		if (isOther)
+		{
+			_Moves.Clear();
+			_Held.Clear();
+			_Dot = null;
+		}
+
+		// One that changes over time answers a sweep after a step with nearly a line: nothing has had time to arrive.
+		if (!_IsContinuous || isOther)
+		{
+			if (!_IsContinuous)
+			{
+				await StepAsync(code, opened.Instance, _Stepped is { } last ? Math.Clamp(last, wish.From, 1.0) : Math.Clamp(_Dragged, wish.From, 1.0));
+			}
+
+			_Path = Draw(await code.SweepAsync(opened.Instance, wish.From, Points), wish.From);
+		}
+	}
+
+	private async Task StepAsync(CustomCode code, long instance, double input)
+	{
+		var moves = _Moves.ToDictionary();
+		_Moves.Clear();
+		var elapsedMs = _SteppedAt == 0 ? 4.0 : Math.Clamp(Stopwatch.GetElapsedTime(_SteppedAt).TotalMilliseconds, 1.0, 1000.0);
+		_SteppedAt = Stopwatch.GetTimestamp();
+		var output = await code.StepAsync(instance, input, moves, elapsedMs);
+		if (input != _Stepped || moves.Count > 0 || !(Math.Abs(output - (_Dot?.Output ?? double.NaN)) < 0.0005))
+		{
+			_MovedAt = Stopwatch.GetTimestamp();
+		}
+
+		(_Stepped, _Dot) = (input, (input, output));
+	}
+
+	private async Task CloseAsync()
+	{
+		if (_Instance is { } instance && _Done?.Code is { } code)
+		{
+			(_Instance, _Dot, _Stepped) = (null, null, null);
+			await code.CloseAsync(instance);
+		}
+	}
+
+	// ---- The inputs ---------------------------------------------------------------------------------
+
+	/// <summary>The other inputs that the modifier reads itself. Not those of modifiers inside.</summary>
+	private List<OtherInput> Others
+	{
+		get
+		{
+			if (Modifier is not CustomModifierDto { Values: { } values } custom || Work.Kinds.Find(custom.Type, custom.Package) is not { Schema: { } schema })
+			{
+				return [];
+			}
+
+			var others = new List<OtherInput>();
+			foreach (var setting in schema.Properties)
+			{
+				if (setting.List || values[setting.Name] is not JsonObject value)
+				{
+					continue;
+				}
+
+				InputKind? kind = setting.Value switch
+				{
+					CustomValueKinds.ButtonSource => InputKind.Button,
+					CustomValueKinds.AxisSource => Text(value, "kind") switch
+					{
+						"mouseAxis" => InputKind.Mouse,
+						"axis" => Text(value, "mode") == "unsigned" ? InputKind.Unsigned : InputKind.Centered,
+						_ => null,
+					},
+					_ => null,
+				};
+				if (kind is { } known)
+				{
+					others.Add(new(setting.Name, CustomText.Label(setting), known));
+				}
+			}
+
+			return others;
+
+			static string? Text(JsonObject json, string name) => json[name] is JsonValue text && text.TryGetValue<string>(out var word) ? word : null;
+		}
+	}
+
+	private void Move(string name, double value) => _Moves[name] = _Held[name] = value;
+
+	private void Nudge(string name, double movement) => _Moves[name] = _Moves.GetValueOrDefault(name) + movement;
+
+	private void OnDown(PointerEventArgs args)
+	{
+		if (args.Button != 0 || _Path is null)
+		{
+			return;
+		}
+
+		_Rect = DetailsRect.Capture(Js, "custom-graph", args.PointerId);
+		_IsDragging = true;
+		OnMove(args);
+	}
+
+	private void OnMove(PointerEventArgs args)
+	{
+		if (_IsDragging && _Rect is { Width: > 0 } rect && _Wish is { } wish)
+		{
+			var x = (args.ClientX - rect.Left) / rect.Width * 388.0;
+			_Dragged = Math.Round(Math.Clamp((x - 194.0) / 182.0, wish.From, 1.0), 2);
+		}
+	}
+
+	private void OnUp(PointerEventArgs args) => _IsDragging = false;
+
+	// ---- The graph ----------------------------------------------------------------------------------
+
+	private static string X(double input) => DetailsText.Number(194.0 + 182.0 * input);
+	private static string Y(double output) => DetailsText.Number(134.0 - 122.0 * Math.Clamp(output, -1.0, 1.0));
+
+	private static string Draw(ImmutableArray<double> outputs, double from)
+	{
+		var path = new System.Text.StringBuilder();
+		var isOpen = false;
+		for (var index = 0; index < outputs.Length; index++)
+		{
+			if (!double.IsFinite(outputs[index]))
+			{
+				isOpen = false;
+				continue;
+			}
+
+			path.Append(isOpen ? 'L' : 'M').Append(X(from + (1.0 - from) * index / (outputs.Length - 1))).Append(' ').Append(Y(outputs[index]));
+			isOpen = true;
+		}
+
+		return path.ToString();
+	}
+}

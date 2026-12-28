@@ -1,0 +1,31 @@
+@* A text that names something, with its card under the pointer. It is no link and takes no focus: a click goes to the row or button it is in. *@
+@implements IHandleEvent
+@if (Of is { } subject && Cards is { } cards)
+{
+	<span id="@_Id" class="carded @Class" title="@Title" @attributes="cards.On(_Id, subject, CardOn.Text)">@ChildContent</span>
+}
+else if (Class is null && Title is null)
+{
+	@ChildContent
+}
+else
+{
+	<span class="@Class" title="@Title">@ChildContent</span>
+}
+
+@code {
+	private static int _Count;
+
+	private readonly string _Id = $"card-text-{++_Count}";
+
+	[CascadingParameter] public ControlCards? Cards { get; set; }
+
+	/// <summary>Null gives the plain text.</summary>
+	[Parameter, EditorRequired] public CardSubject? Of { get; set; }
+
+	[Parameter] public string? Class { get; set; }
+	[Parameter] public string? Title { get; set; }
+	[Parameter] public RenderFragment? ChildContent { get; set; }
+
+	Task IHandleEvent.HandleEventAsync(EventCallbackWorkItem item, object? arg) => item.InvokeAsync(arg);
+}

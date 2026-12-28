@@ -115,7 +115,7 @@ public sealed class ProfileValidatorTests
 		Assert.Equal(
 			[
 				"id.duplicate @ packages[1].id", "package.version @ packages[1].version", "package.id @ packages[2].id",
-				"packages.unsupported @ packages", "modifier.custom.unknown @ routes[0].modifier",
+				"modifier.custom.unknown @ routes[0].modifier",
 				"package.unknown @ routes[0].modifier.package",
 			],
 			Problems(json));

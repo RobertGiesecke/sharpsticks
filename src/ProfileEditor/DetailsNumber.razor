@@ -1,13 +1,17 @@
 @* A number with its label above it. *@
 <label title="@Tip">
 	<span class="d small">@Label</span>
-	<input id="@Id" class="f m" type="number" step="@N(Step)" min="@N(Min)" max="@N(Max)" placeholder="@N(Usual)" disabled="@ReadOnly"
+	<input id="@Id" class="f m" type="number" data-action="@Action" step="@N(Step)" min="@N(Min)" max="@N(Max)" placeholder="@N(Usual)" disabled="@ReadOnly"
 	       @bind:get="N(Value)" @bind:set="Set" @onblur="OnDone"/>
 </label>
 
 @code {
 	[Parameter, EditorRequired] public string Id { get; set; } = null!;
 	[Parameter, EditorRequired] public string Label { get; set; } = null!;
+
+	/// <summary>What the search calls the field, if "Edit" with its label doesn't say it.</summary>
+	[Parameter] public string? Action { get; set; }
+
 	[Parameter] public string? Tip { get; set; }
 	[Parameter] public double? Value { get; set; }
 	[Parameter] public double? Step { get; set; }

@@ -1,0 +1,88 @@
+@* The name of an input or output as a link to it, with a card that says more, see ControlCards. Looks like the text it stands for. *@
+@implements IHandleEvent
+@if (IsIcon)
+{
+	var number = 0;
+	@foreach (var end in End?.Links ?? [])
+	{
+		var id = $"{_Id}-{number++}";
+		<a class="link go @Class" id="@id" href="@Href(end)" draggable="false" tabindex="@Tab" aria-label="@($"{end.Name}: go to this {Kind(end)}")" aria-haspopup="dialog" aria-keyshortcuts="ArrowDown" data-action="@Action(end)" data-about="@end.Origin"
+		   @onclick="args => Click(args, end)" @onclick:stopPropagation="!PassesClick" @onkeydown="args => OnKey(args, id, end)"
+		   @onmouseenter="args => Point(args, id, end)" @onmouseleave="Unpoint" @onfocus="() => Cards!.FocusAsync(id, Of(end))" @onblur="Blur"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 9L9 3M4 3H9V8" stroke="currentColor" stroke-width="1.5" fill="none"></path></svg></a>
+	}
+}
+else if (End is null || Cards is null)
+{
+	@ControlsFilter.Marked(Shown, Hits)
+}
+else
+{
+	@foreach (var (from, to, end) in IsWhole ? [(0, Shown.Length, End)] : End.PiecesOf(Shown))
+	{
+		if (end is null)
+		{
+			@ControlsFilter.Marked(Shown[from..to], In(from, to))
+		}
+		else
+		{
+			var id = $"{_Id}-{from}";
+			<a class="link @Class" id="@id" href="@Href(end)" draggable="false" tabindex="@Tab" aria-haspopup="dialog" aria-keyshortcuts="ArrowDown" data-action="@Action(end)" data-about="@end.Origin" @attributes="Attributes"
+			   @onclick="args => Click(args, end)" @onclick:stopPropagation="!PassesClick" @onkeydown="args => OnKey(args, id, end)"
+			   @onmouseenter="args => Point(args, id, end)" @onmouseleave="Unpoint" @onfocus="() => Cards.FocusAsync(id, Of(end))" @onblur="Blur">@ControlsFilter.Marked(Shown[from..to], In(from, to))</a>
+		}
+	}
+}
+
+@code {
+	private static int _Count;
+
+	private readonly string _Id = $"control-link-{++_Count}";
+
+	[CascadingParameter] public ControlCards? Cards { get; set; }
+
+	/// <summary>Null, or one without a place in the lists, gives the plain text.</summary>
+	[Parameter, EditorRequired] public Endpoint? End { get; set; }
+
+	/// <summary>A text that has the name in it. Only the name is a link. Not set: the name.</summary>
+	[Parameter] public string? Text { get; set; }
+
+	/// <summary>All of the text is the link, also if the name isn't in it, as in "Not named".</summary>
+	[Parameter] public bool IsWhole { get; set; }
+
+	/// <summary>The letters that a filter has found.</summary>
+	[Parameter] public int[]? Hits { get; set; }
+
+	/// <summary>Only an arrow, for beside a button or field that has the name and does something else.</summary>
+	[Parameter] public bool IsIcon { get; set; }
+
+	/// <summary>In a row of a list, where a click is for the row, see <see cref="ControlCards.RowClickSelects"/>.</summary>
+	[Parameter] public bool IsInRow { get; set; }
+
+	/// <summary>False in the rows of a list that aren't selected. Tab would take forever to get through them.</summary>
+	[Parameter] public bool IsTabStop { get; set; } = true;
+
+	[Parameter] public string? Class { get; set; }
+	[Parameter(CaptureUnmatchedValues = true)] public IReadOnlyDictionary<string, object>? Attributes { get; set; }
+
+	private string Shown => Text ?? End?.Name ?? string.Empty;
+	private string Tab => IsTabStop ? "0" : "-1";
+	private bool PassesClick => IsInRow && ControlCards.RowClickSelects;
+
+	private int[]? In(int from, int to) => Hits is not { Length: > 0 } ? null : [..Hits.Where(at => at >= from && at < to).Select(at => at - from)];
+
+	// Nothing that happens to a link changes how it looks, so it isn't drawn again.
+	Task IHandleEvent.HandleEventAsync(EventCallbackWorkItem item, object? arg) => item.InvokeAsync(arg);
+
+	private static CardSubject Of(Endpoint end) => new CardSubject.Control(end);
+	private string? Href(Endpoint end) => Cards!.Href(Of(end));
+	private static string Kind(Endpoint end) => end.Control is AxisSourceDto or ButtonSourceDto ? "input" : "output";
+	private static string Action(Endpoint end) => $"Go to {Kind(end)} {end.Name}";
+
+	private Task Click(MouseEventArgs args, Endpoint end) => Cards!.FollowAsync(args, () => Cards.GoAsync(Of(end)), IsInRow);
+	private Task Point(MouseEventArgs args, string id, Endpoint end) => args.Buttons == 0 ? Cards!.PointAsync(id, Of(end)) : Task.CompletedTask;
+	private Task Unpoint() => Cards!.UnpointAsync();
+	private Task Blur() => Cards!.BlurAsync();
+
+	private Task OnKey(KeyboardEventArgs args, string id, Endpoint end) =>
+		args.CtrlKey || args.AltKey || args.MetaKey || args.ShiftKey ? Task.CompletedTask : Cards!.OnLinkKeyAsync(args.Key, id, Of(end));
+}

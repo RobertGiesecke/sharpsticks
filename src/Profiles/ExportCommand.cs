@@ -66,7 +66,7 @@ internal static class ExportCommand
 				messages.WriteLine($"Wrote {path}");
 			}
 
-			foreach (var note in source.Notes)
+			foreach (var note in exported.Document.Origin?.Notes.OrEmpty() ?? [])
 			{
 				messages.WriteLine($"Not in the profile: {note.Text ?? note.Code}");
 			}

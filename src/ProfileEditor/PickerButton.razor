@@ -1,9 +1,11 @@
 @* A button that opens a picker. The question is put together when it is clicked, from the profile as it is then. *@
-<button type="button" class="@Class" id="@Id" title="@Title" aria-label="@Label" disabled="@Disabled" @onclick="() => _Dialog.Open(Page(), Then)">@ChildContent</button>
+<button type="button" class="@Class" id="@Id" title="@Title" aria-label="@Label" disabled="@Disabled" data-action="@Action" data-about="@About" @attributes="Cards?.On(Id, Of, CardOn.Button, Origin)" @onclick="() => _Dialog.Open(Page(), Then)">@ChildContent</button>
 <PickerDialog @ref="_Dialog"/>
 
 @code {
 	private PickerDialog _Dialog = null!;
+
+	[CascadingParameter] public ControlCards? Cards { get; set; }
 
 	/// <summary>Also where the focus goes back to, so it stays the same when the choice changes the button.</summary>
 	[Parameter, EditorRequired] public string Id { get; set; } = null!;
@@ -14,8 +16,20 @@
 	[Parameter] public string? Label { get; set; }
 	[Parameter] public bool Disabled { get; set; }
 
+	/// <summary>What the button shows now, for its card. Null if that is nothing with a card.</summary>
+	[Parameter] public CardSubject? Of { get; set; }
+
+	/// <summary>What the search calls it, see PageActions. Needed wherever the button only shows what is chosen.</summary>
+	[Parameter] public string? Action { get; set; }
+
+	/// <summary>What it acts on, if that isn't what the part of the page is about.</summary>
+	[Parameter] public string? About { get; set; }
+
 	/// <summary>The id of the element that gets the focus after the choice. Not set: this button.</summary>
 	[Parameter] public string? Then { get; set; }
 
 	[Parameter] public RenderFragment? ChildContent { get; set; }
+
+	// The tooltips start with the physical control, which the card has too.
+	private string? Origin => (Of as CardSubject.Control)?.End.Origin;
 }

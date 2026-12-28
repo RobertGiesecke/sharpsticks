@@ -1,0 +1,258 @@
+@* The branch this window shows, and the popup behind it: show another one, rename, remove, and take over its changes. *@
+@using Microsoft.JSInterop
+@inject IJSRuntime Js
+@implements IDisposable
+<button class="b pp-name br-name" id="branch" data-action="Switch branch…" data-about="@NameOf(Work.Branch)" data-branch="@Work.Branch" aria-haspopup="dialog"
+        title="@(ShownRuns ? "The branch of this profile that runs." : $"“{NameOf(Profile.Open)}” runs, not this branch.") Click to show another one, or to take over its changes." @onclick="() => Show(Step.Branches)">
+	<span class="nm">@NameOf(Work.Branch)</span>
+	<svg width="10" height="10" viewBox="0 0 14 14" aria-hidden="true"><path d="M3 5L7 9L11 5" stroke="currentColor" stroke-width="1.6" fill="none"></path></svg>
+</button>
+@if (_Step != Step.Closed)
+{
+	<div class="pp-back" id="branch-picker" @onclick="Close">
+		<span tabindex="0" @onfocus="Focus"></span>
+		<div class="pp-dialog" id="branch-dialog" role="dialog" aria-modal="true" aria-label="@Title" tabindex="-1"
+		     @onkeydown="OnKey" @onkeydown:stopPropagation="true" @onclick:stopPropagation="true">
+			@if (_Step == Step.Name)
+			{
+				<div class="pp-field"><input class="f" id="branch-input" autocomplete="off" spellcheck="false" aria-label="@Title" maxlength="@EditorSession.MaxNameLength" @bind="_Typed" @bind:event="oninput"/></div>
+			}
+			else
+			{
+				<p class="pp-note" id="branch-note">@Title</p>
+			}
+			@if (_Error is not null)
+			{
+				<p class="pp-error bad" id="branch-error" role="alert">@_Error</p>
+			}
+			@if (_Step == Step.TakeOver && _Compared is var (start, theirs))
+			{
+				var changes = ProfileMerge.Compare(start, theirs, Work.Document, withOwn: false);
+				@if (changes.IsEmpty)
+				{
+					<p class="pp-none d" id="take-none">Nothing is left to take over.</p>
+				}
+				else
+				{
+					<div class="br-scroll">
+						<ChangeList Ours="Work.Document" Theirs="theirs" Changes="changes" IdPrefix="take" UseText="Take over" Marks="true"
+						            OnUse="change => OnTake.InvokeAsync(ProfileMerge.WithNeeded(change.Theirs, changes))"/>
+					</div>
+				}
+				<div class="br-foot">
+					<button class="b" id="take-all" disabled="@changes.All(static change => change.IsConflict)" title="All but those that were also changed here. These are for you to decide."
+					        @onclick="() => OnTake.InvokeAsync([..changes.Where(static change => !change.IsConflict).Select(static change => change.Theirs)])">Take over all</button>
+					<button class="b" id="take-done" @onclick="Close">Done</button>
+				</div>
+			}
+			else if (_Step != Step.TakeOver)
+			{
+				<div class="pp-list br-rows">
+					@{ var rows = Rows(); }
+					@for (var index = 0; index < rows.Count; index++)
+					{
+						var row = rows[index];
+						<button class="row @(row.IsNew ? "new" : null) @(index == Math.Min(_At, rows.Count - 1) ? "on" : null)" id="@($"branch-row-{index}")" tabindex="-1" @onclick="row.Run">
+							<span class="nm">@row.Text</span>
+							<span class="d nm small">@row.Sub</span>
+							<span class="small right live">@row.Mark</span>
+						</button>
+					}
+				</div>
+			}
+		</div>
+		<span tabindex="0" @onfocus="Focus"></span>
+	</div>
+}
+
+@code {
+	private enum Step
+	{
+		Closed,
+		Branches,
+		Name,
+		Remove,
+		TakeOver,
+	}
+
+	private sealed record Row(string Text, string Sub, Func<Task> Run, bool IsNew = false, string Mark = "");
+
+	private Step _Step;
+	private string _Typed = string.Empty;
+	private int _At;
+	private bool _Focus;
+	private string? _Error;
+	private string _Other = string.Empty;
+	private (ProfileDocument Start, ProfileDocument Theirs)? _Compared;
+
+	[CascadingParameter] public ControlCards? Cards { get; set; }
+
+	[Parameter, EditorRequired] public HostConnection Host { get; set; } = null!;
+	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+
+	/// <summary>The open profile as the app lists it, with more than one branch.</summary>
+	[Parameter, EditorRequired] public StoredProfile Profile { get; set; } = null!;
+
+	[Parameter] public EventCallback<string> OnOpen { get; set; }
+	[Parameter] public EventCallback<string> OnRename { get; set; }
+	[Parameter] public EventCallback OnRemove { get; set; }
+	[Parameter] public EventCallback<ImmutableArray<ProfileChange>> OnTake { get; set; }
+
+	private bool ShownRuns => Work.Branch == Profile.Open;
+
+	private string Title => _Step switch
+	{
+		Step.Name => "Name of the branch",
+		Step.Remove => $"Remove “{NameOf(Work.Branch)}” with its changes? Only its versions with a name stay.",
+		Step.TakeOver => $"What “{NameOf(_Other)}” has changed. Taking something over is an edit here. What is here before is kept as a version.",
+		_ => "Branches",
+	};
+
+	private string NameOf(string branch) => Profile.Branches.FirstOrDefault(other => other.Id == branch)?.Name ?? "Default";
+
+	//TODO: "New branch" from here or from a version, and the graph (library design, section 6c).
+	private List<Row> Rows()
+	{
+		if (_Step == Step.Name)
+		{
+			var name = _Typed.Trim();
+			return name.Length == 0 ? [] : [new($"Save as “{name}”", string.Empty, () => Then(() => OnRename.InvokeAsync(name)), IsNew: true)];
+		}
+
+		if (_Step == Step.Remove)
+		{
+			return [new("Remove it", "This can’t be undone.", () => Then(() => OnRemove.InvokeAsync())), new("Cancel", string.Empty, () => Then(static () => Task.CompletedTask))];
+		}
+
+		var rows = new List<Row>();
+		foreach (var branch in Profile.Branches)
+		{
+			rows.Add(new(branch.Name, branch.StartedAt is { } started ? $"started {ProfileVersions.When(started.ToLocalTime(), DateTime.Now)}" : string.Empty,
+				() => Then(() => branch.Id == Work.Branch ? Task.CompletedTask : OnOpen.InvokeAsync(branch.Id)),
+				Mark: branch.Id == Work.Branch ? "shown" : branch.Id == Profile.Open ? "runs" : string.Empty));
+		}
+
+		rows.AddRange(Profile.Branches.Where(branch => branch.Id != Work.Branch)
+			.Select(branch => new Row($"Take over from “{branch.Name}”…", "choose which of its changes", () => CompareAsync(branch.Id), IsNew: true)));
+		rows.Add(new($"Rename “{NameOf(Work.Branch)}”…", string.Empty, () =>
+		{
+			Show(Step.Name);
+			_Typed = NameOf(Work.Branch);
+			return Task.CompletedTask;
+		}, IsNew: true));
+		if (!ShownRuns)
+		{
+			rows.Add(new($"Remove “{NameOf(Work.Branch)}”…", string.Empty, () =>
+			{
+				Show(Step.Remove);
+				return Task.CompletedTask;
+			}, IsNew: true));
+		}
+
+		return rows;
+	}
+
+	protected override void OnInitialized()
+	{
+		if (Cards is not null)
+		{
+			Cards.Leaving += OnLeaving;
+		}
+	}
+
+	public void Dispose()
+	{
+		if (Cards is not null)
+		{
+			Cards.Leaving -= OnLeaving;
+		}
+	}
+
+	// A link in the list of changes was followed. The place it leads to takes the focus.
+	private void OnLeaving()
+	{
+		if (_Step != Step.Closed)
+		{
+			_Step = Step.Closed;
+			StateHasChanged();
+		}
+	}
+
+	private void Show(Step step) => (_Step, _At, _Error, _Focus) = (step, 0, null, true);
+
+	private void Close()
+	{
+		_Step = Step.Closed;
+		ModeDom.Focus(Js, "branch");
+	}
+
+	private Task Then(Func<Task> action)
+	{
+		Close();
+		return action();
+	}
+
+	private async Task CompareAsync(string branch)
+	{
+		try
+		{
+			var reply = await Host.AskAsync("branch.compare", json =>
+			{
+				json.WriteString("profile", Work.ProfileId);
+				json.WriteString("branch", branch);
+				json.WriteString("with", Work.Branch);
+			});
+			_Compared = (ProfileJson.Parse(reply.GetProperty("base").GetRawText()), ProfileJson.Parse(reply.GetProperty("theirs").GetRawText()));
+			_Other = branch;
+			Show(Step.TakeOver);
+		}
+		catch (Exception exception) when (exception is HostException or ProfileException)
+		{
+			_Error = exception.Message;
+		}
+	}
+
+	protected override void OnAfterRender(bool firstRender)
+	{
+		if (_Focus)
+		{
+			_Focus = false;
+			Focus();
+		}
+	}
+
+	private void Focus() => ModeDom.Focus(Js, _Step == Step.Name ? "branch-input" : "branch-dialog", select: _Step == Step.Name);
+
+	private async Task OnKey(KeyboardEventArgs args)
+	{
+		if (Cards?.TakeKey(args.Key) == true)
+		{
+			return;
+		}
+
+		if (args.Key == "Escape")
+		{
+			Close();
+			return;
+		}
+
+		// The list of changes has buttons of its own, which Tab reaches.
+		var rows = _Step == Step.TakeOver ? [] : Rows();
+		if (rows.Count == 0)
+		{
+			return;
+		}
+
+		switch (args.Key)
+		{
+			case "ArrowDown" or "ArrowUp":
+				_At = (Math.Min(_At, rows.Count - 1) + (args.Key == "ArrowDown" ? 1 : rows.Count - 1)) % rows.Count;
+				break;
+			// A held key must not answer the next question too.
+			case "Enter" when !args.Repeat:
+				ModeDom.PreventDefault(Js);
+				await rows[Math.Min(_At, rows.Count - 1)].Run();
+				break;
+		}
+	}
+}

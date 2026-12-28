@@ -6,6 +6,9 @@ namespace SharpSticks.Profiles;
 /// </summary>
 public sealed record EditorServices
 {
+	/// <summary>All editors that share these services. They hear of each other's changes.</summary>
+	public EditorSessions Sessions { get; } = new();
+
 	/// <summary>Live values of the running profile.</summary>
 	public IProfileTelemetry? Telemetry { get; init; }
 
@@ -17,6 +20,15 @@ public sealed record EditorServices
 
 	/// <summary>Says when a profile starts or stops.</summary>
 	public IProfileStatus? Status { get; init; }
+
+	/// <summary>The solutions with the user's own modifiers.</summary>
+	public ICustomCode? Custom { get; init; }
+
+	/// <summary>Builds that code, and knows its types. Without it, they are unknown.</summary>
+	public ICustomBuilds? Builds { get; init; }
+
+	/// <summary>For <see cref="ProfileSaver"/>, so that a test doesn't have to wait.</summary>
+	public TimeProvider Clock { get; init; } = TimeProvider.System;
 }
 
 /// <summary>

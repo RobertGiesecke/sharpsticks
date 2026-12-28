@@ -6,7 +6,7 @@
 }
 else if (Values is { IsWatch: false, Mode: { } mode })
 {
-	<text>Live mode: <span class="live" id="live-mode">@ModeTree.Name(Layers, mode)</span></text>
+	<text>Live mode: <span class="live" id="live-mode"><CardText Of="new CardSubject.Mode(mode)">@ModeTree.Name(Layers, mode)</CardText></span></text>
 }
 else
 {

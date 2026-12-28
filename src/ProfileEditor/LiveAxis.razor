@@ -1,0 +1,80 @@
+@* Below the range of an axis: where it is now, how far it has been, and what Range and "Rests at" make of that. The bar is drawn as the axis is set. *@
+@inherits LivePart
+<div class="live-axis" data-live-axis="@Axis" title="Left: the raw position, from −1 at the low end to 1 at the high end. Right: what a route gets with the range and the resting end set above. The marks on the bar are the lowest and the highest position since you opened this.">
+	<span class="m @(_Raw is null ? "d" : "live")">@(_Raw ?? "–")</span>
+	<span class="live-track" aria-hidden="true">
+		<span class="live-bar">@if (_Style is not null)
+			{
+				<i style="@_Style"></i>
+			}</span>
+		@if (AxisReading.RestingEnd(Neutral) is null)
+		{
+			<b class="live-rest" style="left: @Percent(Rest)"></b>
+		}
+		@if (_Travel is var (min, max))
+		{
+			<b class="live-mark" data-mark="min" style="left: @min"></b>
+			<b class="live-mark" data-mark="max" style="left: @max"></b>
+		}
+	</span>
+	<span class="m @(_Read is null ? "d" : null)">@(_Read ?? "–")</span>
+</div>
+
+@code {
+	private string? _Raw;
+	private string? _Read;
+	private string? _Style;
+	private (string Min, string Max)? _Travel;
+
+	/// <summary>The device, as the Inputs list names it.</summary>
+	[Parameter, EditorRequired] public string Group { get; set; } = null!;
+
+	[Parameter, EditorRequired] public Axis Axis { get; set; }
+
+	/// <summary>Null if the profile doesn't say.</summary>
+	[Parameter, EditorRequired] public NeutralDto? Neutral { get; set; }
+
+	protected override string Key => LiveControl.KeyOf(Group, ControlsModel.Label(Axis));
+
+	/// <summary>From -1 to 1. An axis that isn't set reads as one with a center.</summary>
+	private double Rest => AxisReading.RestingEnd(Neutral) switch
+	{
+		AxisEnd.Low => -1.0,
+		AxisEnd.High => 1.0,
+		_ => Neutral is { Kind: NeutralKind.Value, Value: { } value } ? value : 0.0,
+	};
+
+	protected override bool Update()
+	{
+		var before = (_Raw, _Read, _Style, _Travel);
+		var control = Values?.Controls.Of(Group, ControlsModel.Label(Axis));
+		if (control?.Value is { } value)
+		{
+			// Two digits, because the last ones of a stick never stand still.
+			_Raw = Text(value);
+			_Read = Text(AxisReading.RestingEnd(Neutral) switch
+			{
+				AxisEnd.Low => (value + 1.0) / 2.0,
+				AxisEnd.High => (1.0 - value) / 2.0,
+				_ => value,
+			});
+			_Style = LiveBar.OfAxis(value, Rest is -1.0 or 1.0 ? Rest : 0.0);
+		}
+		else
+		{
+			_Raw = _Read = _Style = null;
+		}
+
+		// Stays while the device is away.
+		_Travel = control?.Travel is var (min, max) ? (Percent(min), Percent(max)) : null;
+		return (_Raw, _Read, _Style, _Travel) != before;
+	}
+
+	private static string Text(double value)
+	{
+		var text = Math.Abs(value).ToString("0.00", CultureInfo.InvariantCulture);
+		return value < 0.0 && text != "0.00" ? "−" + text : text;
+	}
+
+	private static string Percent(double value) => $"{((value + 1.0) * 50.0).ToString("0.#", CultureInfo.InvariantCulture)}%";
+}

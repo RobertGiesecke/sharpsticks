@@ -1,0 +1,448 @@
+using System.Net.WebSockets;
+using System.Text.Json;
+using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Web;
+using SharpSticks.Profiles;
+
+namespace SharpSticks.ProfileEditor;
+
+/// <summary>A newer state of a branch, made by another window or program.</summary>
+internal sealed record ForeignChange
+{
+	public required string ProfileId { get; init; }
+	public required string Branch { get; init; }
+	public required long Serial { get; init; }
+
+	/// <summary>What is applied now. Null if only the draft has changed.</summary>
+	public (int Revision, ProfileDocument Document)? Stored { get; init; }
+
+	/// <summary>The changes that aren't applied. Null if there are none anymore.</summary>
+	public ProfileDocument? Draft { get; init; }
+
+	/// <summary>The draft was made on another state than the stored one.</summary>
+	public bool IsOldDraft { get; init; }
+
+	public DateTime SavedAt { get; init; }
+	public string? Cause { get; init; }
+
+	public string Key => Editor.KeyOf(ProfileId, Branch);
+
+	/// <param name="message">The event profile.changed or draft.changed, or the reply to profile.get.</param>
+	/// <exception cref="ProfileException">It has something that this page doesn't understand.</exception>
+	public static ForeignChange Read(JsonElement message)
+	{
+		var isDraft = message.GetProperty("type").GetString() == "draft.changed";
+		var document = message.GetProperty("document");
+		var result = new ForeignChange
+		{
+			ProfileId = message.GetProperty("profile").GetString()!,
+			Branch = message.GetProperty("branch").GetString()!,
+			Serial = message.GetProperty("serial").GetInt64(),
+			Cause = message.TryGetProperty("cause", out var cause) ? cause.GetString() : null,
+			Stored = isDraft ? null : (message.GetProperty("revision").GetInt32(), ProfileJson.Parse(document.GetRawText())),
+		};
+		if (isDraft)
+		{
+			return document.ValueKind == JsonValueKind.Null ? result : result.With(message);
+		}
+
+		return message.TryGetProperty("draft", out var draft) ? result.With(draft) : result;
+	}
+
+	private ForeignChange With(JsonElement draft) => this with
+	{
+		Draft = ProfileJson.Parse(draft.GetProperty("document").GetRawText()),
+		IsOldDraft = draft.GetProperty("baseRevision").ValueKind == JsonValueKind.Null,
+		SavedAt = draft.GetProperty("savedAt").GetDateTime(),
+	};
+}
+
+// Other windows on the same app (library design, "Keeping several editors in step"). Two windows on one branch are
+// two views of one draft: each saves its edits and takes over those of the other. If both have changed the same
+// value, the one that saves second goes on with a branch of its own (EditorBranches.cs).
+public partial class Editor
+{
+	private const string StaleCode = "draft.stale";
+	private const string UnknownCode = "profile.unknown";
+	private const string UnknownBranchCode = "branch.unknown";
+	private const string Elsewhere = "Changed in another window";
+
+	private readonly Queue<ForeignChange> _Foreign = [];
+	private bool _IsFollowing;
+	private bool _IsLoading;
+
+	/// <summary>How many other windows show the open branch.</summary>
+	private int _Others;
+
+	// Nothing may change under the pointer or the text cursor.
+	private bool _IsPressed;
+	private bool _IsTyping;
+
+	/// <summary>The value that is being edited here while another window has changed it.</summary>
+	/// <param name="ElementId">Null if it isn't known which field it is.</param>
+	private sealed record ContestedValue(string? ElementId, string Label);
+
+	private ContestedValue? _Contested;
+
+	private EventCallback<MouseEventArgs> RootUp => new(Quiet.Instance, (Action<MouseEventArgs>)(_ => { _IsPressed = false; }));
+
+	// The button can be let go outside of the window, which nobody tells.
+	private EventCallback<MouseEventArgs> RootEnter => new(Quiet.Instance, (Action<MouseEventArgs>)(args => { _IsPressed &= args.Buttons != 0; }));
+	private EventCallback<ChangeEventArgs> RootInput => new(Quiet.Instance, (Action<ChangeEventArgs>)(_ =>
+	{
+		_IsTyping = true;
+		_Cards.Type();
+	}));
+	private EventCallback<ChangeEventArgs> RootChange => new(Quiet.Instance, (Action<ChangeEventArgs>)(_ => { _IsTyping = false; }));
+	private EventCallback<FocusEventArgs> RootFocusOut => new(Quiet.Instance, (Action<FocusEventArgs>)(_ => { _IsTyping = false; }));
+
+	// A field that was taken away while typing doesn't say that it has lost the focus.
+	private bool IsHolding => _IsPressed || _IsTyping && IsFocused("input, textarea, select");
+
+	/// <summary>Something waits for the app, and would be confused by another state of the profile.</summary>
+	private bool IsBusy => _IsLoading || _IsSaving || _Applying || _IsBranching;
+
+	private void ListenToOthers(HostConnection host)
+	{
+		host.On("profiles.changed", OnProfilesChanged);
+		host.On("profile.changed", OnForeignChange);
+		host.On("draft.changed", OnForeignChange);
+		host.On("profile.editors", message =>
+		{
+			if (KeyOf(message.GetProperty("profile").GetString()!, message.GetProperty("branch").GetString()!) == KeyOf(_Work))
+			{
+				_Others = message.GetProperty("others").GetInt32();
+				StateHasChanged();
+			}
+		});
+		host.On("versions.changed", message =>
+		{
+			if (ProfileIds.Comparer.Equals(message.GetProperty("profile").GetString(), _Work?.ProfileId))
+			{
+				_VersionStamp++;
+				StateHasChanged();
+			}
+		});
+		host.On("events.dropped", _ => InvokeAsync(CatchUpAsync));
+	}
+
+	private void OnForeignChange(JsonElement message)
+	{
+		try
+		{
+			Receive(ForeignChange.Read(message));
+		}
+		catch (ProfileException exception)
+		{
+			_Notice = exception.Message;
+			StateHasChanged();
+		}
+	}
+
+	private void Receive(ForeignChange change)
+	{
+		_Foreign.Enqueue(change);
+		_ = FollowAsync();
+	}
+
+	/// <summary>Takes over what other windows have done, as soon as nothing here is in the middle of something.</summary>
+	private async Task FollowAsync()
+	{
+		if (_IsFollowing)
+		{
+			return;
+		}
+
+		_IsFollowing = true;
+		try
+		{
+			while (_Foreign.TryPeek(out var change))
+			{
+				if (IsBusy || change.Key == KeyOf(_Work) && IsHolding)
+				{
+					ShowContested(IsBusy ? null : _Foreign.Last(later => later.Key == change.Key));
+					await Task.Delay(_Turn);
+					continue;
+				}
+
+				_Foreign.Dequeue();
+
+				// Of several drafts that have waited, only the last one counts, so that they are one step for undo.
+				if (change.Stored is not null || !_Foreign.Any(later => later.Key == change.Key))
+				{
+					await FollowAsync(change);
+				}
+			}
+		}
+		catch (ProfileException exception)
+		{
+			// The two states don't fit together. The next save finds that out again, and keeps the edits made here until then.
+			_Notice = exception.Message;
+			StateHasChanged();
+		}
+		finally
+		{
+			_IsFollowing = false;
+			ShowContested(null);
+		}
+	}
+
+	private async Task FollowAsync(ForeignChange change)
+	{
+		if (!_Synced.TryGetValue(change.Key, out var synced) || change.Serial <= synced.Serial)
+		{
+			return;
+		}
+
+		var isOpen = change.Key == KeyOf(_Work);
+		if ((isOpen ? _Work : _Unapplied.GetValueOrDefault(change.Key)) is not { } work)
+		{
+			// Not open anymore. It is asked for when it is opened again.
+			_Synced.Remove(change.Key);
+			return;
+		}
+
+		var isAsking = isOpen && _OldDraft is not null;
+		if (change.IsOldDraft || change.Cause == "file" && (work.Pending > 0 || isAsking))
+		{
+			if (!isOpen)
+			{
+				// Opening it asks, with the draft that the app has.
+				_Unapplied.Remove(change.Key);
+				_Synced.Remove(change.Key);
+				return;
+			}
+
+			// What a window shows is newer than what the app has of it.
+			_OldDraft ??= new()
+			{
+				Document = work.Pending > 0 ? work.Document : change.Draft!,
+				SavedAt = change.Draft is null ? DateTime.UtcNow : change.SavedAt,
+				IsLive = true,
+			};
+			var stored = change.Stored!.Value;
+			work.Adopt(stored.Document, stored);
+			_Synced[change.Key] = new(work.Document, change.Serial);
+			(_Search, _ShowHistory, _FocusNext) = (null, false, FocusList);
+			StateHasChanged();
+			return;
+		}
+
+		if (isAsking)
+		{
+			// Answered in another window.
+			_OldDraft = null;
+			_FocusNext = FocusList;
+		}
+
+		var theirs = change.Draft ?? change.Stored?.Document ?? work.Applied;
+		var notice = change.Cause switch
+		{
+			// The game has it now, which nothing else here shows.
+			"applied" when _Profiles?.Any(profile => profile.IsRunning && ProfileIds.Comparer.Equals(profile.Id, change.ProfileId)) == true => "Applied in another window",
+			"branch" => $"{Elsewhere}: another branch runs now",
+			"file" => "The file was changed outside of SharpSticks",
+			EditorSession.VersionCause => $"{Elsewhere}: back to an older version",
+			_ => theirs.Name == synced.Document.Name ? null : $"{Elsewhere}: renamed",
+		};
+		await CombineAsync(work, theirs, change.Stored, change.Serial, notice);
+	}
+
+	/// <summary>
+	/// Takes over a state of the app. Edits made here that the app doesn't have yet stay on top of it, unless
+	/// they are of the same values.
+	/// </summary>
+	/// <param name="theirs">What the app has now, with its draft.</param>
+	private async Task CombineAsync(Workspace work, ProfileDocument theirs, (int Revision, ProfileDocument Document)? stored, long serial, string? notice)
+	{
+		var next = theirs;
+		if (HasUnsavedDraft(work))
+		{
+			var baseline = _Synced[work.Key].Document;
+			var changes = ProfileMerge.Compare(baseline, theirs, work.Document);
+			if (changes.Any(static change => change.IsConflict))
+			{
+				await BranchOffAsync(work, baseline, new() { Shared = work.Branch, Theirs = theirs, Changes = changes });
+				return;
+			}
+
+			next = ProfileMerge.Combine(work.Document, changes);
+		}
+
+		work.Adopt(next, stored, notice);
+		_Synced[work.Key] = new(ProfileJson.Write(work.Document) == ProfileJson.Write(theirs) ? work.Document : theirs, serial);
+		if (work == _Work)
+		{
+			SaveDraftSoon();
+		}
+		else
+		{
+			_ = SaveDraftAsync(work);
+			if (!IsWorthKeeping(work))
+			{
+				_Unapplied.Remove(work.Key);
+			}
+		}
+	}
+
+	private (long Serial, ProfileDocument Document, string? ElementId)? _ContestedFor;
+
+	/// <summary>Marks what is being edited if a change that has to wait is about the same value.</summary>
+	/// <param name="change">Null if none waits.</param>
+	private void ShowContested(ForeignChange? change)
+	{
+		if (change is null || _Work is not { } work || !_Synced.TryGetValue(change.Key, out var synced))
+		{
+			_ContestedFor = null;
+			if (_Contested is not null)
+			{
+				_Contested = null;
+				StateHasChanged();
+			}
+
+			return;
+		}
+
+		using var element = Focused();
+		var id = _IsTyping ? element?.GetValue<string?>("id") : null;
+
+		// Asked again and again while it waits.
+		if (_ContestedFor is { } known && known.Serial == change.Serial && ReferenceEquals(known.Document, work.Document) && known.ElementId == id)
+		{
+			return;
+		}
+
+		_ContestedFor = (change.Serial, work.Document, id);
+		var theirs = change.Draft ?? change.Stored?.Document ?? work.Applied;
+		var typed = EditedValue.PathOf(work, id);
+		var next = typed.IsEmpty ? null
+			: ProfileDiff.Compare(synced.Document, theirs).FirstOrDefault(other => other.IsAt(typed.AsSpan()) || typed.AsSpan().StartsWith(other.Path.AsSpan()));
+
+		// Fields that change the profile with every letter, and drags, already show in the comparison.
+		next ??= ProfileMerge.Compare(synced.Document, theirs, work.Document).FirstOrDefault(static other => other.IsConflict)?.Theirs;
+		var contested = next is null ? null : new ContestedValue(typed.IsEmpty ? null : id, ChangeText.Of(work.Document, theirs, next).Label);
+		if (contested != _Contested)
+		{
+			_Contested = contested;
+			StateHasChanged();
+		}
+	}
+
+	/// <summary>Asks for the current state of a branch that this page has missed.</summary>
+	private async Task RefetchAsync(Workspace work)
+	{
+		try
+		{
+			Receive(ForeignChange.Read(await _Host!.AskAsync("profile.get", json => WriteBranch(json, work))));
+		}
+		catch (Exception exception) when (exception is HostException or ProfileException)
+		{
+			_Notice = exception.Message;
+			StateHasChanged();
+		}
+	}
+
+	/// <summary>The app has left out events because this page was too slow.</summary>
+	private async Task CatchUpAsync()
+	{
+		try
+		{
+			TakeProfiles(await _Host!.AskAsync("profiles.get"));
+			_VersionStamp++;
+			await SayOpenAsync();
+			Workspace[] known = [.._Unapplied.Values, .._Work is { } open ? [open] : (Workspace[])[]];
+			foreach (var work in known)
+			{
+				await RefetchAsync(work);
+			}
+		}
+		catch (Exception exception) when (exception is HostException or WebSocketException or OperationCanceledException or ObjectDisposedException)
+		{
+			// The connection is gone, which the page says by itself.
+		}
+	}
+
+	private void TakeProfiles(JsonElement message)
+	{
+		_Profiles = ReadProfiles(message);
+		foreach (var (key, work) in _Unapplied.ToList())
+		{
+			if (!IsListed(work))
+			{
+				_Unapplied.Remove(key);
+				_Synced.Remove(key);
+			}
+		}
+
+		if (_Work is { } open && !IsListed(open))
+		{
+			if (_Profiles.Value.Any(profile => ProfileIds.Comparer.Equals(profile.Id, open.ProfileId)))
+			{
+				_ = LeaveBranchAsync(open);
+			}
+			else
+			{
+				Leave(open);
+			}
+		}
+
+		StateHasChanged();
+	}
+
+	private bool IsListed(Workspace work) =>
+		_Profiles!.Value.FirstOrDefault(profile => ProfileIds.Comparer.Equals(profile.Id, work.ProfileId)) is { } profile
+		&& (work.Branch == profile.Open || profile.Branches.Any(branch => branch.Id == work.Branch));
+
+	private void OnProfilesChanged(JsonElement message)
+	{
+		foreach (var element in message.GetProperty("removed").EnumerateArray())
+		{
+			// Another profile can have taken the place of one with the same id, which the list alone doesn't show.
+			var profileId = element.GetString()!;
+			foreach (var key in _Synced.Keys.Where(key => key.StartsWith(profileId + "/", StringComparison.OrdinalIgnoreCase)).ToList())
+			{
+				_Unapplied.Remove(key);
+				_Synced.Remove(key);
+			}
+		}
+
+		TakeProfiles(message);
+	}
+
+	/// <summary>The open profile is gone, so another one has to be chosen.</summary>
+	private void Leave(Workspace work)
+	{
+		_DraftWait?.Cancel();
+		StopWatching(work);
+		_Notice = $"“{ProfilePicker.NameOf(work)}” was removed.";
+		(_Work, _OldDraft, _Search, _ShowHistory, _Others) = (null, null, null, false, 0);
+		_ = SayOpenAsync();
+		_FocusNext = () => _Picker?.ShowProfiles();
+	}
+
+	/// <summary>Tells the app which branch this window shows, and learns how many others do.</summary>
+	private async Task SayOpenAsync()
+	{
+		var work = _Work;
+		var key = KeyOf(work);
+		try
+		{
+			var reply = await _Host!.AskAsync("profile.open", json =>
+			{
+				if (work is not null)
+				{
+					WriteBranch(json, work);
+				}
+			});
+			if (key == KeyOf(_Work))
+			{
+				_Others = reply.GetProperty("others").GetInt32();
+				StateHasChanged();
+			}
+		}
+		catch (Exception exception) when (exception is HostException or WebSocketException or OperationCanceledException or ObjectDisposedException)
+		{
+			// Then the header just doesn't say it.
+		}
+	}
+}

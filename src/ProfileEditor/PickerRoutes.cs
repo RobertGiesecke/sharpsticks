@@ -88,7 +88,7 @@ public static class PickerRoutes
 			route is ButtonRouteDto or MacroRouteDto ? PickerControls.IsButton : PickerControls.IsAxis, picked =>
 			{
 				work.Edit(document => RouteModifier.Replace(picked.Apply(document), route.Id, current =>
-					RouteReading.MovePositions(document, current, RouteReading.WithChoice(document, current, WithSource(document, current, picked.Value)))));
+					RouteReading.MovePositions(document, current, RouteReading.WithChoice(document, current, WithSource(document, current, picked.Value)), work.Kinds)));
 				return null;
 			});
 
@@ -116,39 +116,14 @@ public static class PickerRoutes
 	{
 		_ when DetailsInput.Key(before) is { Length: > 0 } key && key == DetailsInput.Key(chosen) => before,
 		(DeviceAxisSourceDto old, DeviceAxisSourceDto axis) =>
-			RouteReading.Moved(document, old, axis, KnownRange(document, axis) is { } known ? known.Mode : old.Mode),
+			RouteReading.Moved(document, old, axis, RouteReading.KnownRange(document, axis) is { } known ? known.Mode : old.Mode),
 		(MouseAxisSourceDto old, MouseAxisSourceDto mouse) => old with { Axis = mouse.Axis },
+		(ComputedAxisSourceDto old, ComputedAxisSourceDto computed) => old with { Source = computed.Source },
 		_ => WithRange(document, chosen),
 	};
 
 	private static AxisSourceDto WithRange(ProfileDocument document, AxisSourceDto source) =>
-		source is DeviceAxisSourceDto axis && KnownRange(document, axis) is { } known ? known : source;
-
-	/// <summary>
-	/// The axis with the range and direction it has elsewhere in the profile. One that rests at an end gives
-	/// its range itself, so the route says nothing about it. Null if nothing is known.
-	/// </summary>
-	public static DeviceAxisSourceDto? KnownRange(ProfileDocument document, DeviceAxisSourceDto axis)
-	{
-		if (AxisReading.RestingEnd(document.Devices, axis) is not null)
-		{
-			return axis;
-		}
-
-		var key = DetailsInput.Key(axis);
-		var used = document.Routes.OrEmpty()
-			.Select(static route => route is ZonesRouteDto zones ? zones.Source : RouteModifier.Source(route))
-			.OfType<DeviceAxisSourceDto>()
-			.FirstOrDefault(source => DetailsInput.Key(source) == key);
-		if (used is not null)
-		{
-			return axis with { Mode = used.Mode, Invert = used.Invert };
-		}
-
-		var device = document.Devices?.FirstOrDefault(entry => ProfileIds.Comparer.Equals(entry.Key, axis.Device)).Value;
-		var neutral = device?.Axes?.FirstOrDefault(entry => ProfileIds.Comparer.Equals(entry.Key, axis.Axis.ToString())).Value?.Neutral;
-		return neutral?.Kind is NeutralKind.Center ? axis : null;
-	}
+		source is DeviceAxisSourceDto axis && RouteReading.KnownRange(document, axis) is { } known ? known : source;
 
 	private static RouteDto WithTarget(ProfileDocument document, RouteDto route, object target)
 	{
@@ -185,6 +160,6 @@ public static class PickerRoutes
 		// Another kind of route. It keeps the curve if the new kind can have one.
 		return Kept(RouteModifier.Set(FromAxis(document, route.Id, route.Layer, source, target), RouteModifier.Get(route)));
 
-		RouteDto Kept(RouteDto changed) => changed with { Name = route.Name, Replaces = route.Replaces };
+		RouteDto Kept(RouteDto changed) => changed with { Replaces = route.Replaces };
 	}
 }

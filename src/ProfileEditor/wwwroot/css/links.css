@@ -1,0 +1,51 @@
+/* Links to inputs and outputs, and the card that opens at them. Shared classes are in app.css. */
+/* It takes the place of plain text and looks the same until it is pointed at. */
+.ss a { color: inherit; text-decoration: none; }
+.ss a.q { color: var(--ac); display: inline-block; line-height: 22px; }
+.ss a.row:not([href]) { cursor: default; opacity: .8; }
+/* Only names what is inside it, for the search. */
+.ss .about { display: contents; }
+.ss .link { cursor: pointer; border-radius: 2px; }
+.ss .link:hover, .ss .link:focus-visible { text-decoration: underline; text-underline-offset: 2px; }
+.ss .link:focus-visible { outline-offset: -1px; }
+.ss .link.go { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 20px; color: var(--dim); }
+.ss .link.go:hover, .ss .link.go:focus-visible { color: var(--ac); }
+.ss .link.go svg { display: block; }
+/* A row was a button once, whose text can't be selected with a double click. */
+.ss .rt-row, .ss .row.ctl { user-select: none; }
+
+/* A button or a line of text with its link beside it. */
+.ss .with-links { display: flex; align-items: center; min-width: 0; }
+.ss .with-links > :first-child { flex: 0 1 auto; min-width: 0; }
+.ss .problem-line { border-bottom: 1px solid var(--line); }
+.ss .problem-line > .row { flex: 1; border-bottom: 0; }
+.ss .problem-line > .link:last-child { margin-right: 8px; }
+.ss .use-line { max-width: 100%; }
+.ss .use-line > .q { text-align: left; padding: 0; overflow: hidden; text-overflow: ellipsis; }
+/* In a list the arrow only shows on the line that somebody is on, so that the list stays calm. */
+.ss .use-line > .go, .ss .problem-line > .go { opacity: 0; }
+.ss .use-line:hover > .go, .ss .use-line:focus-within > .go, .ss .problem-line:hover > .go, .ss .problem-line:focus-within > .go { opacity: 1; }
+.ss #lever-links > .b { flex: 1; }
+.ss .link-line .q { padding: 0; }
+
+/* Above the popups, because the list of changes to take over is in one. */
+.ss .card { position: fixed; z-index: 21; background: var(--pane); border: 1px solid var(--dim); border-radius: 4px; box-shadow: 0 8px 24px rgba(0, 0, 0, .4); outline: none; font-size: 13px; font-weight: 400; cursor: default; }
+.ss .card-body { overflow-y: auto; padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; }
+.ss .card-part { display: flex; flex-direction: column; gap: 3px; }
+.ss .card-part + .card-part { border-top: 1px solid var(--line); margin-top: 6px; padding-top: 6px; }
+.ss .card-title { font-weight: 600; overflow-wrap: anywhere; }
+.ss .card .q.card-title { display: flex; align-items: center; gap: 4px; height: auto; white-space: normal; color: var(--tx); }
+.ss .card .q.card-title svg { flex: none; color: var(--ac); }
+.ss .card-about { margin: 0; white-space: pre-line; overflow-wrap: anywhere; }
+.ss .card-hint { margin: 6px 0 0; }
+.ss .card-line { display: grid; grid-template-columns: 60px minmax(0, 1fr); gap: 8px; align-items: baseline; }
+.ss .card .q { padding: 0; height: 20px; text-align: left; justify-self: start; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.ss .card .q:hover { text-decoration: underline; }
+.ss .card-uses { display: flex; flex-direction: column; align-items: flex-start; border-top: 1px solid var(--line); padding-top: 5px; }
+.ss .card-foot { border-top: 1px solid var(--line); padding-top: 6px; }
+.ss .card-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.ss .card-side { position: absolute; top: -1px; left: 100%; width: 320px; padding: 8px 10px; background: var(--pane); border: 1px solid var(--dim); border-radius: 4px; box-shadow: 0 8px 24px rgba(0, 0, 0, .4); display: flex; flex-direction: column; gap: 3px; }
+.ss .card-side.left { left: auto; right: 100%; }
+.ss .card.above .card-side { top: auto; bottom: -1px; }
+.ss .card-side .card-line { grid-template-columns: 104px minmax(0, 1fr); }
+.ss .card-long { overflow-wrap: anywhere; }

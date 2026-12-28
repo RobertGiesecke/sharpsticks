@@ -14,12 +14,13 @@
 		<text x="376" y="54" font-size="11" text-anchor="end" fill="var(--dim)">@DetailsText.Short(ZoneStrip.Of(Source).Right)</text>
 	</svg>
 	<PickerZones Work="Work" Route="Route" Text="Text" ReadOnly="ReadOnly" Source="Source" Value="Value"/>
-	<LiveSwitch RouteId="@Route.Id" Preview="LivePreview.For(Work, Route)"/>
+	<LiveSwitch RouteId="@Route.Id" Preview="LivePreview.For(Work, Route, Values)"/>
 </div>
 
 @code {
 	private DetailsRect? _Place;
 
+	[CascadingParameter] public LiveValues? Values { get; set; }
 	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
 	[Parameter] public bool ReadOnly { get; set; }
 	[Parameter, EditorRequired] public ZonesRouteDto Route { get; set; } = null!;

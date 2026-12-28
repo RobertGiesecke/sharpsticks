@@ -1,0 +1,117 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Collections.Immutable;
+using System.Linq;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.Text;
+
+namespace SharpSticks.Generators.CustomTypes;
+
+// Everything here is compared by value and holds no symbols, so that the generator only runs again when
+// a custom type has changed.
+
+/// <summary>An array that is equal to another one with the same content.</summary>
+internal readonly struct EquatableArray<T>(ImmutableArray<T> items) : IEquatable<EquatableArray<T>>, IEnumerable<T>
+	where T : IEquatable<T>
+{
+	private readonly ImmutableArray<T> _Items = items;
+
+	public ImmutableArray<T> Items => _Items.IsDefault ? ImmutableArray<T>.Empty : _Items;
+	public bool Equals(EquatableArray<T> other) => Items.SequenceEqual(other.Items);
+	public override bool Equals(object? obj) => obj is EquatableArray<T> other && Equals(other);
+	public override int GetHashCode() => Items.Aggregate(17, static (hash, item) => unchecked(hash * 31 + (item?.GetHashCode() ?? 0)));
+	public IEnumerator<T> GetEnumerator() => ((IEnumerable<T>)Items).GetEnumerator();
+	IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+}
+
+internal sealed record SourceLocation(string Path, TextSpan Span, LinePositionSpan Lines)
+{
+	public static SourceLocation? Of(ISymbol symbol) =>
+		symbol.Locations.FirstOrDefault(static location => location.IsInSource) is { } location
+			? new(location.SourceTree!.FilePath, location.SourceSpan, location.GetLineSpan().Span)
+			: null;
+
+	public Location ToLocation() => Location.Create(Path, Span, Lines);
+}
+
+/// <param name="Id">The id of one of <see cref="CustomTypeDiagnostics"/>.</param>
+/// <param name="Arguments">What goes into its message.</param>
+internal sealed record Problem(string Id, SourceLocation? Location, EquatableArray<string> Arguments);
+
+/// <summary>A type with [DeriveConfig].</summary>
+internal sealed record CustomTypeModel
+{
+	/// <summary>With <c>global::</c>.</summary>
+	public required string TypeName { get; init; }
+
+	public required string AssemblyName { get; init; }
+
+	/// <summary>What profiles call it.</summary>
+	public required string Name { get; init; }
+
+	/// <summary>One of <c>SharpSticks.Profiles.CustomCategories</c>.</summary>
+	public required string Category { get; init; }
+
+	/// <summary>One of <c>SharpSticks.Profiles.CustomOutputs</c>, only for a source.</summary>
+	public string? Output { get; init; }
+
+	public bool IsCentered { get; init; }
+
+	public string? Label { get; init; }
+	public string? Description { get; init; }
+	public SourceLocation? Location { get; init; }
+	public EquatableArray<SettingModel> Settings { get; init; }
+	public EquatableArray<Problem> Problems { get; init; }
+
+	/// <summary>Whether code can be written for it.</summary>
+	public bool IsUsable { get; init; }
+}
+
+internal sealed record SettingModel
+{
+	public required string PropertyName { get; init; }
+
+	/// <summary>The name in the profile.</summary>
+	public required string Name { get; init; }
+
+	/// <summary>The type of the property, with <c>global::</c> and <c>?</c>.</summary>
+	public required string TypeName { get; init; }
+
+	/// <summary>The type of the value, or of an entry of the list.</summary>
+	public required string ValueTypeName { get; init; }
+
+	/// <summary>One of <c>SharpSticks.Profiles.CustomValueKinds</c>.</summary>
+	public required string Value { get; init; }
+
+	/// <summary>The expression that reads it, with <c>{0}</c> for the stored value.</summary>
+	public required string Read { get; init; }
+
+	/// <summary>The expression that writes it, with <c>{0}</c> for the value.</summary>
+	public required string Write { get; init; }
+
+	public bool Required { get; init; }
+	public bool Nullable { get; init; }
+
+	/// <summary>The property is a <see cref="System.Nullable{T}"/>.</summary>
+	public bool HasValue { get; init; }
+
+	public bool List { get; init; }
+	public bool Integer { get; init; }
+	public string? DefaultJson { get; init; }
+	public double? Min { get; init; }
+	public double? MinExclusive { get; init; }
+	public double? Max { get; init; }
+	public double? Step { get; init; }
+	public EquatableArray<string> Options { get; init; }
+	public EquatableArray<string> Accepts { get; init; }
+
+	/// <summary>The number of a <c>MouseAxisMode</c>.</summary>
+	public int? MouseMode { get; init; }
+
+	/// <summary>The setting with the device of a button.</summary>
+	public string? Device { get; init; }
+
+	public string? Label { get; init; }
+	public string? Description { get; init; }
+}

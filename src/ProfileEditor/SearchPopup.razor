@@ -2,7 +2,7 @@
 @using Microsoft.JSInterop
 @inject IJSRuntime Js
 <div class="search-back" id="search" @onpointerdown="CloseAsync">
-	<div class="search" role="dialog" aria-label="Search everything" @onpointerdown:stopPropagation="true" @onkeydown="OnKeyAsync" @onkeydown:stopPropagation="true">
+	<div class="search" id="search-window" role="dialog" aria-label="Search everything" @onpointerdown:stopPropagation="true" @onkeydown="OnKeyAsync" @onkeydown:stopPropagation="true">
 		<div class="search-tabs">
 			@foreach (var group in Enum.GetValues<SearchGroup>())
 			{
@@ -13,7 +13,7 @@
 			<input class="f" id="search-text" aria-label="Search everything" placeholder="Search everything" autocomplete="off" @ref="_Field"
 			       value="@_Query" @oninput="args => Search((string?)args.Value ?? string.Empty)"/>
 		</div>
-		<div class="search-list" id="search-list">
+		<div class="search-list" id="search-list" @onmouseover="Over">
 			@if (_Found.Count == 0)
 			{
 				<p class="d" id="search-none">No match for “@_Query” in @_Group.</p>
@@ -22,9 +22,16 @@
 			{
 				var index = number;
 				var (item, hits) = _Shown[index];
-				<button class="row @(index == _At ? "on" : null)" data-result="@item.Group" tabindex="-1" @onclick="() => OnRun.InvokeAsync(item)">
-					<span class="nm @(item.IsNew ? "search-new" : null)">@ControlsFilter.Marked(item.Title, hits)</span>
-					<span class="d nm small">@item.Detail</span>
+				if (HeadOf(index) is { } head)
+				{
+					<div class="d small search-head" id="@(index == 0 ? "search-here" : "search-rest")">@head</div>
+				}
+				<button class="row @(index == _At ? "on" : null) @(item.Disabled is null ? null : "search-off")" id="@RowId(index)" data-result="@item.Group" aria-disabled="@(item.Disabled is null ? null : "true")" tabindex="-1" @onclick="() => RunAsync(item)">
+					<span class="nm @(item.IsNew ? "search-new" : null)" title="@(item.Of is null ? item.Title : null)">@ControlsFilter.Marked(item.Title, hits)</span>
+					<span class="d nm small">@item.Detail@(item.Disabled is null ? null : item.Detail.Length > 0 ? $" — {item.Disabled}" : item.Disabled)@if (item.Keys is { } keys)
+						{
+							<span class="m search-keys">@keys</span>
+						}</span>
 					<span class="d small right">@item.Group</span>
 				</button>
 			}
@@ -39,7 +46,6 @@
 @code {
 	// Nobody reads further, and a large profile has thousands.
 	private const int MaxFound = 200;
-	private const int RowHeight = 28;
 
 	private ElementReference _Field;
 	private SearchGroup _Group;
@@ -48,9 +54,15 @@
 	private List<SearchHit> _Shown = [];
 	private int _At;
 	private bool _Reveal;
+	private (double X, double Y)? _Pointer;
+
+	[CascadingParameter] public ControlCards? Cards { get; set; }
 
 	/// <summary>Read once: the popup is created each time it is opened.</summary>
 	[Parameter, EditorRequired] public IReadOnlyList<SearchItem> Items { get; set; } = [];
+
+	/// <summary>What is selected, for the title above what can be done with it.</summary>
+	[Parameter] public string? Here { get; set; }
 
 	/// <summary>What can be made with the text as its name. It may be empty.</summary>
 	[Parameter, EditorRequired] public Func<string, IEnumerable<SearchItem>> New { get; set; } = null!;
@@ -70,16 +82,21 @@
 		if (_Reveal)
 		{
 			_Reveal = false;
-			await using var list = await Js.InvokeAsync<IJSObjectReference>("document.getElementById", "search-list");
-			var top = await list.GetValueAsync<double>("scrollTop");
-			var height = await list.GetValueAsync<double>("clientHeight");
-			var row = (double)_At * RowHeight;
-			if (row < top || row + RowHeight > top + height)
+			if (_At == 0)
 			{
-				await list.SetValueAsync("scrollTop", row < top ? row : row + RowHeight - height);
+				// With the title above it.
+				ModeDom.Reveal(Js, "search-here");
 			}
+
+			ModeDom.Reveal(Js, RowId(_At));
 		}
 	}
+
+	/// <summary>The title above a line: what can be done here is apart from the rest until something is typed.</summary>
+	private string? HeadOf(int index) => _Query.Length > 0 || !_Shown[0].Item.IsHere ? null
+		: index == 0 ? $"Here{(Here is null ? null : $": for {Here}")}"
+		: _Shown[index - 1].Item.IsHere && !_Shown[index].Item.IsHere ? _Group == SearchGroup.All ? "Everything" : "Everywhere"
+		: null;
 
 	private void Find()
 	{
@@ -93,6 +110,36 @@
 		];
 		_At = 0;
 		_Reveal = true;
+		Peek(_At);
+	}
+
+	private static string RowId(int index) => $"search-row-{index}";
+
+	/// <summary>The card of a line, beside the window. Nothing to click, because the keys belong to the search.</summary>
+	private void Peek(int index) => _ = Cards?.PeekAsync(RowId(index), "search-window", index < _Shown.Count ? _Shown[index].Item.Of : null);
+
+	// One for the whole list. Lines that change under a pointer at rest are no movement.
+	private EventCallback<MouseEventArgs> Over => new(Quiet.Instance, (Action<MouseEventArgs>)(args =>
+	{
+		var before = _Pointer;
+		_Pointer = (args.ClientX, args.ClientY);
+		if (before is not null && before != _Pointer && ModeDom.IdAt(Js, args.ClientX, args.ClientY, ".search-list .row") is { } id
+		    && int.TryParse(id.AsSpan(id.LastIndexOf('-') + 1), NumberStyles.None, CultureInfo.InvariantCulture, out var index))
+		{
+			Peek(index);
+		}
+	}));
+
+	private Task RunAsync(SearchItem item)
+	{
+		if (item.Disabled is not null)
+		{
+			// The line says why.
+			return Task.CompletedTask;
+		}
+
+		Cards?.Close();
+		return OnRun.InvokeAsync(item);
 	}
 
 	private void Search(string query)
@@ -108,7 +155,11 @@
 		await _Field.FocusAsync();
 	}
 
-	private Task CloseAsync() => OnClose.InvokeAsync();
+	private Task CloseAsync()
+	{
+		Cards?.Close();
+		return OnClose.InvokeAsync();
+	}
 
 	private async Task OnKeyAsync(KeyboardEventArgs args)
 	{
@@ -130,6 +181,7 @@
 				{
 					_At = (_At + (args.Key == "ArrowDown" ? 1 : _Shown.Count - 1)) % _Shown.Count;
 					_Reveal = true;
+					Peek(_At);
 				}
 
 				break;
@@ -137,7 +189,7 @@
 				ModeDom.PreventDefault(Js);
 				if (_At < _Shown.Count)
 				{
-					await OnRun.InvokeAsync(_Shown[_At].Item);
+					await RunAsync(_Shown[_At].Item);
 				}
 
 				break;

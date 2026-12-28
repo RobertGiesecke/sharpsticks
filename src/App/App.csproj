@@ -15,6 +15,32 @@
         <ProjectReference Include="..\Profiles\Profiles.csproj"/>
     </ItemGroup>
 
+    <!-- What a new solution for the user's own code starts with. The C# files are text here; the tests compile them. -->
+    <ItemGroup>
+        <Compile Remove="CustomCodeFiles\**"/>
+        <EmbeddedResource Include="CustomCodeFiles\*" LogicalName="CustomCodeFiles/%(Filename)%(Extension)"/>
+    </ItemGroup>
+
+    <!-- The sources of the programs that the app builds for the user's code (HostProject.cs). What is not in HostFiles is also part of the app. -->
+    <ItemGroup>
+        <Compile Remove="HostFiles\**"/>
+        <EmbeddedResource Include="HostFiles\*.cs;HostWire.cs;RunnerLoop.cs;RunnerMessage.cs;RunnerProcess.cs;RunnerTelemetry.cs"
+                          LogicalName="HostFiles/%(Filename)%(Extension)"/>
+    </ItemGroup>
+
+    <!-- The version that the packages of this build have. The solutions for the user's own code ask for exactly that one. -->
+    <Target Name="WriteLibraryVersion" DependsOnTargets="MinVer" BeforeTargets="BeforeCompile;CoreCompile">
+        <PropertyGroup>
+            <_LibraryVersionFile>$(IntermediateOutputPath)LibraryVersion.g.cs</_LibraryVersionFile>
+        </PropertyGroup>
+        <WriteLinesToFile File="$(_LibraryVersionFile)" Overwrite="true" WriteOnlyWhenDifferent="true"
+                          Lines="namespace SharpSticks.App%3B;internal static class LibraryVersion { public const string Current = &quot;$(PackageVersion)&quot;%3B }"/>
+        <ItemGroup>
+            <Compile Include="$(_LibraryVersionFile)"/>
+            <FileWrites Include="$(_LibraryVersionFile)"/>
+        </ItemGroup>
+    </Target>
+
     <!-- The editor page goes next to the exe, in "editor". -p:PublishEditor=false leaves it out.
          The page is compiled ahead of time, which needs the wasm-tools workload and about a minute and a half;
          it keeps 200 live routes at 7 ms a frame where the interpreter takes 30 to 60. -p:EditorAot=false skips that. -->

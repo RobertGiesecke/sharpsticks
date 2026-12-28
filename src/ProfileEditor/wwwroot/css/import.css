@@ -1,5 +1,5 @@
 /* The profile picker and the import. Shared classes are in app.css. */
-.ss .pp-name { display: flex; align-items: center; gap: 6px; max-width: 220px; font-weight: 600; }
+.ss header .pp-name { display: flex; flex: 0 1 auto; align-items: center; gap: 6px; min-width: 60px; font-weight: 600; }
 .ss .pp-name svg { flex: none; }
 .ss .pp-back { position: fixed; inset: 0; z-index: 20; background: rgba(0, 0, 0, .35); display: flex; justify-content: center; align-items: flex-start; padding-top: 64px; font-weight: 400; }
 .ss .pp-dialog { width: 720px; background: var(--pane); border: 1px solid var(--dim); border-radius: 4px; box-shadow: 0 12px 40px rgba(0, 0, 0, .4); overflow: hidden; outline: none; }

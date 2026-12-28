@@ -10,7 +10,12 @@
 	[Parameter] public bool IsRunning { get; set; }
 	[Parameter] public RenderFragment? ChildContent { get; set; }
 
-	protected override void OnInitialized() => _Live = new(Host);
+	protected override void OnInitialized()
+	{
+		_Live = new(Host);
+		// Which previews are needed is worked out where the routes are drawn.
+		_Live.SourceChanged += StateHasChanged;
+	}
 
 	protected override void OnParametersSet() => _Live.Show(Work, IsRunning);
 

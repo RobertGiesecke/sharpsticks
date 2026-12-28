@@ -1,0 +1,30 @@
+@* What a computed input gives now. Nothing without live values, and nothing while no route uses it, because it doesn't run then. *@
+@inherits LivePart
+@if (_Text is not null)
+{
+	<div class="axis-rest" id="computed-now"><span class="d">Now</span><span class="@(_IsUnavailable ? "bad" : "m live") computed-type">@_Text</span></div>
+}
+
+@code {
+	private string? _Text;
+	private bool _IsUnavailable;
+
+	/// <summary>See <see cref="ControlLine.Origin"/>.</summary>
+	[Parameter, EditorRequired] public string Origin { get; set; } = null!;
+
+	[Parameter] public bool IsAxis { get; set; }
+
+	protected override string Key => LiveControl.KeyOf(ComputedInputs.Group, Origin);
+
+	protected override bool Update()
+	{
+		var before = (_Text, _IsUnavailable);
+		var control = Values?.Controls.Of(ComputedInputs.Group, Origin);
+		_IsUnavailable = control?.IsUnavailable == true;
+		_Text = _IsUnavailable ? "Not available, because an input it reads isn’t."
+			: control?.Value is not { } value ? null
+			: IsAxis ? DetailsText.Live(value)
+			: ShowsPress(value != 0.0) ? "pressed" : "not pressed";
+		return (_Text, _IsUnavailable) != before;
+	}
+}

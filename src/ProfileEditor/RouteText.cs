@@ -17,14 +17,93 @@ public sealed record Endpoint(
 	bool IsNamed = false,
 	Func<ProfileDocument, string?, ProfileDocument>? Rename = null)
 {
+	/// <summary>The name, with the device if the user has given none: "X" alone could be of any of them.</summary>
+	public string Full => Group.Length > 0 && !IsNamed ? $"{Group} · {Name}" : Name;
+
+	/// <summary>
+	/// The source or target itself, for the link to it. Null if the page has no place for it: several
+	/// controls in one, a program, or a control of a device that isn't there.
+	/// </summary>
+	public object? Control { get; init; }
+
+	/// <summary>Set if the name is made of the names of several controls.</summary>
+	public ImmutableArray<Endpoint> Parts { get; init; } = [];
+
+	/// <summary>Everything in it that can be a link.</summary>
+	public IEnumerable<Endpoint> Links => (Parts.IsEmpty ? [this] : Parts).Where(static end => end.Control is not null);
+
+	/// <summary>The pieces of a text that has this name in it, each with the control it names. The others have none.</summary>
+	public List<(int From, int To, Endpoint? End)> PiecesOf(string text)
+	{
+		var pieces = new List<(int, int, Endpoint?)>();
+		var (at, start) = (0, 0);
+		if (Parts.IsEmpty)
+		{
+			Add(this);
+		}
+		else
+		{
+			// A device can have the same word in its name as its control.
+			start = text.StartsWith(Full, StringComparison.Ordinal) ? Full.Length - Name.Length : 0;
+			foreach (var part in Parts)
+			{
+				Add(part);
+			}
+		}
+
+		if (at < text.Length)
+		{
+			pieces.Add((at, text.Length, null));
+		}
+
+		return pieces;
+
+		void Add(Endpoint end)
+		{
+			if (end.Control is null || end.Name.Length == 0)
+			{
+				return;
+			}
+
+			// With the device, where the text has it. The name alone could also be a part of the device's.
+			var name = end.Full;
+			var from = text.IndexOf(name, Math.Max(at, start), StringComparison.Ordinal);
+			var alone = text.IndexOf(end.Name, Math.Max(at, start), StringComparison.Ordinal);
+			if (from < 0 || alone < from)
+			{
+				(name, from) = (end.Name, alone);
+			}
+
+			if (from < 0)
+			{
+				return;
+			}
+
+			if (from > at)
+			{
+				pieces.Add((at, from, null));
+			}
+
+			at = from + name.Length;
+			pieces.Add((from, at, end));
+		}
+	}
+
 	public static Endpoint Plain(string name) => new(name, string.Empty, name);
+
+	/// <summary>Several controls in one text.</summary>
+	public static Endpoint Join(IEnumerable<Endpoint> parts, string between)
+	{
+		ImmutableArray<Endpoint> all = [..parts];
+		return all is [var only] ? only : Plain(string.Join(between, all.Select(static end => end.Name))) with { Parts = all };
+	}
 }
 
 /// <summary>One line of the route list.</summary>
 public sealed record RouteLine(RouteDto Route, string Kind, Endpoint Input, Endpoint Output)
 {
 	public string Source => Input.Group.Length > 0 ? $"{Input.Group} · {Input.Name}" : Input.Name;
-	public string Target => Output.Group.Length > 0 && !Output.IsNamed ? $"{Output.Group} · {Output.Name}" : Output.Name;
+	public string Target => Output.Full;
 }
 
 /// <summary>Says what a route does with the user's names for devices and controls, never with ids.</summary>
@@ -48,9 +127,9 @@ public sealed class RouteText(ProfileDocument document)
 			AxisRouteDto axis => ("Axis", Source(axis.Source), Target(axis.Target)),
 			ZonesRouteDto zones => ("Zones", Source(zones.Source), Endpoint.Plain(Count(zones.Zones.Length, "zone"))),
 			AxisToMouseRouteDto mouse => ("Axis to mouse", Source(mouse.Source),
-				new Endpoint($"Mouse {mouse.Direction}", "Mouse", $"Mouse, {mouse.Direction}", IsNamed: true)),
+				new Endpoint($"Mouse {mouse.Direction}", "Mouse", $"Mouse, {mouse.Direction}", IsNamed: true) { Control = mouse.Direction }),
 			AxisToScrollRouteDto scroll => ("Axis to scroll", Source(scroll.Source),
-				new Endpoint($"Scroll {scroll.Axis}", "Mouse", $"Mouse wheel, {scroll.Axis}", IsNamed: true)),
+				new Endpoint($"Scroll {scroll.Axis}", "Mouse", $"Mouse wheel, {scroll.Axis}", IsNamed: true) { Control = scroll.Axis }),
 			MacroRouteDto macro => ("Macro", Source(macro.Source),
 				Endpoint.Plain(Count((macro.OnPress?.Length ?? 0) + (macro.OnRelease?.Length ?? 0), "step"))),
 			MergedAxisRouteDto merged => ("Merged axes", Both(Source(merged.First.Source), Source(merged.Second.Source), " + "),
@@ -64,6 +143,35 @@ public sealed class RouteText(ProfileDocument document)
 		return new(route, kind, input, output);
 	}
 
+	/// <summary>
+	/// What a route is called where it stands alone: like its output, since it has no name of its own. A macro
+	/// is called like its input, because it can press many outputs or none.
+	/// </summary>
+	public string Name(RouteDto route)
+	{
+		var line = Line(route);
+		return Outputs(route) switch
+		{
+			[var first] => first.Full,
+			[var first, .. var more] => $"{first.Full} +{more.Length}",
+			_ => line.Input.Full,
+		};
+	}
+
+	/// <summary>Where a route sends its input, each output once. Empty for a macro and for what the script can't tell.</summary>
+	public ImmutableArray<Endpoint> Outputs(RouteDto route)
+	{
+		IEnumerable<Endpoint> all = route switch
+		{
+			ZonesRouteDto { Zones.IsDefault: false } zones => zones.Zones.Select(zone => Target(zone.Target)),
+			FineAxisRouteDto fine => [Target(fine.Coarse), Target(fine.Fine)],
+			AbsoluteRelativeRouteDto relative => [Target(relative.Increase), Target(relative.Decrease)],
+			ZonesRouteDto or MacroRouteDto or IUnsupportedDto => [],
+			_ => [Line(route).Output],
+		};
+		return [..all.DistinctBy(static end => end.Origin)];
+	}
+
 	public Endpoint Source(AxisSourceDto source)
 	{
 		switch (source)
@@ -75,9 +183,11 @@ public sealed class RouteText(ProfileDocument document)
 					Rename(axis.Device, (device, to) => device with
 					{
 						Axes = Set(device.Axes, key, current => (current ?? new()) with { Name = to }, static axis => axis.Neutral is null),
-					}));
+					})) { Control = Known(axis.Device, axis) };
 			case MouseAxisSourceDto mouse:
-				return new($"Mouse {mouse.Axis}", "Mouse", $"Mouse, {mouse.Axis}", IsNamed: true);
+				return new($"Mouse {mouse.Axis}", "Mouse", $"Mouse, {mouse.Axis}", IsNamed: true) { Control = mouse };
+			case ComputedAxisSourceDto computed:
+				return Computed(computed.Source, computed);
 			case IUnsupportedDto unsupported:
 				return Endpoint.Plain(unsupported.Description);
 			default:
@@ -94,17 +204,22 @@ public sealed class RouteText(ProfileDocument document)
 				var name = DeviceOf(button.Device)?.Buttons?.GetValueOrDefault(key)?.Name;
 				return new(name ?? $"Button {button.Button}", Device(button.Device), $"{Device(button.Device)}, Button {button.Button}",
 					name is not null,
-					Rename(button.Device, (device, to) => device with { Buttons = Set(device.Buttons, key, _ => new() { Name = to }, static _ => true) }));
+					Rename(button.Device, (device, to) => device with { Buttons = Set(device.Buttons, key, _ => new() { Name = to }, static _ => true) }))
+				{
+					Control = Known(button.Device, button),
+				};
 			case HatSourceDto hat:
 				var hatName = DeviceOf(hat.Device)?.Hats?.GetValueOrDefault(Key(hat.Hat))?.Name;
 				return new($"{hatName ?? $"Hat {hat.Hat}"} {hat.Direction}", Device(hat.Device), $"{Device(hat.Device)}, hat {hat.Hat} {hat.Direction}",
-					hatName is not null);
+					hatName is not null) { Control = Known(hat.Device, hat) };
 			case KeySourceDto pressed:
-				return new($"{pressed.Key} key", "Keyboard", $"Keyboard, {pressed.Key}", IsNamed: true);
+				return new($"{pressed.Key} key", "Keyboard", $"Keyboard, {pressed.Key}", IsNamed: true) { Control = pressed };
 			case MouseButtonSourceDto mouse:
-				return new($"{mouse.Button} mouse button", "Mouse", $"Mouse, {mouse.Button} button", IsNamed: true);
+				return new($"{mouse.Button} mouse button", "Mouse", $"Mouse, {mouse.Button} button", IsNamed: true) { Control = mouse };
 			case ProcessSourceDto process:
 				return new($"{process.Program} {process.Condition}", "Program", process.Program, IsNamed: true);
+			case ComputedButtonSourceDto computed:
+				return Computed(computed.Source, computed);
 			case IUnsupportedDto unsupported:
 				return Endpoint.Plain(unsupported.Description);
 			default:
@@ -112,12 +227,21 @@ public sealed class RouteText(ProfileDocument document)
 		}
 	}
 
+	// Without a name of its own it is called like its type, so it always has one.
+	private Endpoint Computed(string id, object control) => ComputedInputs.Find(document, id) is { } source
+		? new(ComputedInputs.Name(source), ComputedInputs.GroupName, $"{ComputedInputs.GroupName}, {CustomText.Name(source.Type)}", IsNamed: true,
+			(changed, to) => ComputedInputs.Change(changed, id, before => before.Name == Clean(to) ? before : before with { Name = Clean(to) })) { Control = control }
+		: new("Missing input", ComputedInputs.GroupName, $"{ComputedInputs.GroupName}, missing");
+
 	public Endpoint Target(AxisTargetDto target)
 	{
 		var key = Key(target.Axis);
 		var name = OutputOf(target.Output)?.AxisNames?.GetValueOrDefault(key);
 		return new(name ?? AxisName(target.Axis), Output(target.Output), $"{Output(target.Output)}, {AxisName(target.Axis)}", name is not null,
-			Rename(target.Output, (output, to) => output with { AxisNames = Set(output.AxisNames, key, to) }));
+			Rename(target.Output, (output, to) => output with { AxisNames = Set(output.AxisNames, key, to) }))
+		{
+			Control = OutputOf(target.Output) is null ? null : target,
+		};
 	}
 
 	public Endpoint Target(ButtonTargetDto target)
@@ -129,13 +253,16 @@ public sealed class RouteText(ProfileDocument document)
 				var name = OutputOf(button.Output)?.ButtonNames?.GetValueOrDefault(key);
 				return new(name ?? $"Button {button.Button}", Output(button.Output), $"{Output(button.Output)}, Button {button.Button}",
 					name is not null,
-					Rename(button.Output, (output, to) => output with { ButtonNames = Set(output.ButtonNames, key, to) }));
+					Rename(button.Output, (output, to) => output with { ButtonNames = Set(output.ButtonNames, key, to) }))
+				{
+					Control = OutputOf(button.Output) is null ? null : button,
+				};
 			case KeyTargetDto sent:
-				return new($"{sent.Key} key", "Keyboard", $"Keyboard, {sent.Key}", IsNamed: true);
+				return new($"{sent.Key} key", "Keyboard", $"Keyboard, {sent.Key}", IsNamed: true) { Control = sent };
 			case MouseButtonTargetDto mouse:
-				return new($"{mouse.Button} mouse button", "Mouse", $"Mouse, {mouse.Button} button", IsNamed: true);
+				return new($"{mouse.Button} mouse button", "Mouse", $"Mouse, {mouse.Button} button", IsNamed: true) { Control = mouse };
 			case ScrollTargetDto scroll:
-				return new($"Scroll {scroll.Direction}", "Mouse", $"Mouse wheel, {scroll.Direction}", IsNamed: true);
+				return new($"Scroll {scroll.Direction}", "Mouse", $"Mouse wheel, {scroll.Direction}", IsNamed: true) { Control = scroll };
 			case IUnsupportedDto unsupported:
 				return Endpoint.Plain(unsupported.Description);
 			default:
@@ -160,12 +287,30 @@ public sealed class RouteText(ProfileDocument document)
 		DeactivateLayerDto layer => ("Leave mode", Mode(layer.Layer)),
 		CycleLayersActionDto cycle => ("Next mode of", string.Join(", ", cycle.Layers.Select(Mode))),
 		IUnsupportedDto unsupported => ("Script", unsupported.Description),
+		CustomActionDto custom => (CustomText.Name(custom.Type), string.Empty),
 		_ => (action.GetType().Name, string.Empty),
+	};
+
+	/// <summary>The output that a step presses, releases or scrolls. Null for the others.</summary>
+	//TODO: moving the mouse, which can be two outputs at once. The step shows only distances.
+	public Endpoint? Target(MacroActionDto action) => action switch
+	{
+		PressDto press => Target(new OutputButtonTargetDto { Output = press.Output, Button = press.Button }),
+		ReleaseDto release => Target(new OutputButtonTargetDto { Output = release.Output, Button = release.Button }),
+		PressKeyDto key => Target(new KeyTargetDto { Key = key.Key }),
+		ReleaseKeyDto key => Target(new KeyTargetDto { Key = key.Key }),
+		PressMouseButtonDto mouse => Target(new MouseButtonTargetDto { Button = mouse.Button }),
+		ReleaseMouseButtonDto mouse => Target(new MouseButtonTargetDto { Button = mouse.Button }),
+		ScrollDto scroll => Target(new ScrollTargetDto { Direction = scroll.Direction }),
+		_ => null,
 	};
 
 	private static Endpoint Both(Endpoint first, Endpoint second, string between) =>
 		new($"{first.Name}{between}{second.Name}", first.Group == second.Group ? first.Group : string.Empty,
-			$"{first.Origin}{between}{second.Origin}", first.IsNamed && second.IsNamed);
+			$"{first.Origin}{between}{second.Origin}", first.IsNamed && second.IsNamed) { Parts = [first, second] };
+
+	// The devices of a shared file are not in this document, so nobody can say that one is missing.
+	private object? Known(string alias, object control) => _OwnDevices && DeviceOf(alias) is null ? null : control;
 
 	private static string Count(int count, string what) => count == 1 ? $"1 {what}" : $"{count} {what}s";
 

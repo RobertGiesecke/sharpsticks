@@ -1,0 +1,282 @@
+using System.Collections.Immutable;
+using System.Globalization;
+using System.IO.Compression;
+using System.Text.RegularExpressions;
+using System.Xml;
+using System.Xml.Linq;
+using SharpSticks.Profiles;
+
+namespace SharpSticks.App;
+
+/// <summary>
+/// The folders with package files. Releases are in the user's own folder. The debug versions are in a folder
+/// below it, which belongs to the app.
+/// </summary>
+/// <param name="folder">The user's packages, a source of NuGet.</param>
+/// <param name="nugetCache">Where NuGet keeps what it has unpacked.</param>
+internal sealed class PackageFiles(string folder, string nugetCache)
+{
+	private const string Extension = ".nupkg";
+
+	/// <summary>NUGET_PACKAGES names another folder, as it does for NuGet.</summary>
+	public static string DefaultNuGetCache { get; } =
+		Environment.GetEnvironmentVariable("NUGET_PACKAGES") is { Length: > 0 } other
+			? Path.GetFullPath(other)
+			: Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".nuget", "packages");
+
+	public string Folder => folder;
+	public string DebugFolder { get; } = Path.Combine(folder, "dev");
+
+	/// <summary>NuGet refuses to restore if a folder of its configuration is missing.</summary>
+	public void EnsureFolders() => Directory.CreateDirectory(DebugFolder);
+
+	/// <summary>All packages, the newest version of each first.</summary>
+	public ImmutableArray<LocalPackage> All() =>
+	[
+		..In(folder).Concat(In(DebugFolder)).OrderBy(static package => package.Id, StringComparer.OrdinalIgnoreCase)
+			.ThenByDescending(static package => package.Version, PackageVersion.Comparer),
+	];
+
+	public static ImmutableArray<LocalPackage> In(string folder)
+	{
+		try
+		{
+			return
+			[
+				..new DirectoryInfo(folder).EnumerateFiles("*" + Extension)
+					.Select(static file => (File: file, Name: PackageVersion.FileName().Match(file.Name)))
+					.Where(static file => file.Name.Success)
+					.Select(static file => new LocalPackage
+					{
+						Id = file.Name.Groups["id"].Value, Version = file.Name.Groups["version"].Value, At = file.File.LastWriteTimeUtc,
+						IsDebug = PackageVersion.NumberOf(file.Name.Groups["version"].Value) is not null,
+					}),
+			];
+		}
+		catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+		{
+			return [];
+		}
+	}
+
+	private static string NameOf(string id, string version) => $"{id}.{version}{Extension}";
+
+	/// <summary>The app has made this version of the user's code.</summary>
+	public bool HasDebug(string id, string version) =>
+		PackageVersion.IsVersion(version) && ExtensionId.WhyNot(id) is null && File.Exists(Path.Combine(DebugFolder, NameOf(id, version)));
+
+	public bool HasRelease(string id, string version) => File.Exists(Path.Combine(folder, NameOf(id, version)));
+
+	/// <summary>NuGet has unpacked this version once, and would use that again.</summary>
+	public bool IsCached(string id, string version) => Directory.Exists(CacheOf(id, version));
+
+	private string CacheOf(string id, string version) => Path.Combine(nugetCache, id.ToLowerInvariant(), version.ToLowerInvariant());
+
+	/// <summary>
+	/// The highest number of a debug version that is anywhere on this PC. The app knows the last number itself;
+	/// this is for the case that somebody has deleted its record.
+	/// </summary>
+	public int HighestNumber(string id)
+	{
+		string[] cached;
+		try
+		{
+			cached = [..new DirectoryInfo(Path.Combine(nugetCache, id.ToLowerInvariant())).EnumerateDirectories().Select(static version => version.Name)];
+		}
+		catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+		{
+			cached = [];
+		}
+
+		return In(DebugFolder).Where(package => string.Equals(package.Id, id, StringComparison.OrdinalIgnoreCase)).Select(static package => package.Version)
+			.Concat(cached).Select(static version => PackageVersion.NumberOf(version) ?? 0).DefaultIfEmpty().Max();
+	}
+
+	/// <summary>Moves the package that a build has left in a folder of its own.</summary>
+	/// <exception cref="IOException">There is none, or this version is there already.</exception>
+	public void Add(string from, bool isDebug)
+	{
+		var file = Directory.EnumerateFiles(from, "*" + Extension).FirstOrDefault() ?? throw new IOException("The build has made no package.");
+		EnsureFolders();
+		File.Move(file, Path.Combine(isDebug ? DebugFolder : folder, Path.GetFileName(file)));
+	}
+
+	/// <summary>Copies a file of the user.</summary>
+	/// <exception cref="ProfileException">It isn't a package, or can't be copied.</exception>
+	public LocalPackage AddFile(string path)
+	{
+		// A path to another PC would send the user's name there.
+		if (!Path.IsPathFullyQualified(path) || path.StartsWith(@"\\", StringComparison.Ordinal) || path.StartsWith("//", StringComparison.Ordinal)
+		    || !path.EndsWith(Extension, StringComparison.OrdinalIgnoreCase))
+		{
+			throw Failure("package.file", "Choose a .nupkg file on this PC.");
+		}
+
+		try
+		{
+			var (id, version) = ReadName(path);
+			var target = Path.Combine(folder, NameOf(id, version));
+			EnsureFolders();
+			if (!string.Equals(Path.GetFullPath(path), target, StringComparison.OrdinalIgnoreCase))
+			{
+				if (File.Exists(target))
+				{
+					if (!File.ReadAllBytes(target).AsSpan().SequenceEqual(File.ReadAllBytes(path)))
+					{
+						throw Failure("package.exists", $"There is another {id} {version} in your packages already. A new package needs a new version.");
+					}
+				}
+				else
+				{
+					File.Copy(path, target);
+				}
+			}
+
+			return new() { Id = id, Version = version, At = File.GetLastWriteTimeUtc(target) };
+		}
+		catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidDataException or XmlException)
+		{
+			throw Failure("package.file", $"This package can’t be used: {exception.Message}");
+		}
+	}
+
+	/// <summary>From the description in the package, because the file can have any name.</summary>
+	private static (string Id, string Version) ReadName(string path)
+	{
+		using var zip = ZipFile.OpenRead(path);
+		var description = zip.Entries.FirstOrDefault(static entry => !entry.FullName.Contains('/') && entry.Name.EndsWith(".nuspec", StringComparison.OrdinalIgnoreCase))
+		                  ?? throw new InvalidDataException("It has no description.");
+		using var stream = description.Open();
+		var values = XDocument.Load(stream).Root!.Elements().FirstOrDefault(static element => element.Name.LocalName == "metadata")?.Elements()
+			.ToLookup(static element => element.Name.LocalName, static element => element.Value.Trim());
+		var (id, version) = (values?["id"].FirstOrDefault(), values?["version"].FirstOrDefault()?.Split('+')[0]);
+		// Both become part of a path.
+		return id is not null && version is not null && PackageVersion.IsId(id) && PackageVersion.IsVersion(version)
+			? (id, version)
+			: throw new InvalidDataException("Its id or version is unusual.");
+	}
+
+	/// <summary>Removes a debug version, also from NuGet's own folder.</summary>
+	public void DeleteDebug(LocalPackage package)
+	{
+		try
+		{
+			File.Delete(Path.Combine(DebugFolder, NameOf(package.Id, package.Version)));
+			if (IsCached(package.Id, package.Version))
+			{
+				Directory.Delete(CacheOf(package.Id, package.Version), recursive: true);
+			}
+		}
+		catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+		{
+			// Next time.
+		}
+	}
+
+	private static ProfileException Failure(string code, string message) =>
+		new(new ProfileProblem { Severity = ProblemSeverity.Error, Code = code, Path = string.Empty, Message = message });
+}
+
+/// <summary>The parts of NuGet's versions that the app needs.</summary>
+internal static partial class PackageVersion
+{
+	/// <summary>In NuGet's order: 1.0.0-debug.2, 1.0.0-debug.10, 1.0.0.</summary>
+	public static IComparer<string> Comparer { get; } = Comparer<string>.Create(Compare);
+
+	public static bool IsId(string text) => text.Length <= 100 && Id().IsMatch(text);
+	public static bool IsVersion(string text) => text.Length <= 100 && Version().IsMatch(text);
+
+	/// <summary>The number of a debug version. Null for all others.</summary>
+	public static int? NumberOf(string version) =>
+		DebugEnd().Match(version) is { Success: true } match && int.TryParse(match.Groups["number"].Value, CultureInfo.InvariantCulture, out var number) ? number : null;
+
+	/// <summary>1.0.0 gives 1.0.0-debug.7, and 1.0.0-beta gives 1.0.0-beta.debug.7.</summary>
+	public static string Debug(string version, int number)
+	{
+		version = Release(version);
+		return $"{version}{(version.Contains('-') ? '.' : '-')}debug.{number.ToString(CultureInfo.InvariantCulture)}";
+	}
+
+	/// <summary>As NuGet writes it in the name of the file: 1.0 is 1.0.0, and what comes after a + is only a comment.</summary>
+	public static string Release(string version)
+	{
+		version = version.Split('+')[0].Trim();
+		var end = version.IndexOf('-') is var dash and >= 0 ? dash : version.Length;
+		var numbers = version[..end].Split('.').ToList();
+		if (!numbers.TrueForAll(static part => int.TryParse(part, NumberStyles.None, CultureInfo.InvariantCulture, out _)))
+		{
+			// NuGet says what is wrong with it.
+			return version;
+		}
+
+		while (numbers.Count < 3)
+		{
+			numbers.Add("0");
+		}
+
+		if (numbers is [_, _, _, var revision] && int.Parse(revision, CultureInfo.InvariantCulture) == 0)
+		{
+			numbers.RemoveAt(3);
+		}
+
+		return string.Join('.', numbers.Select(static part => int.Parse(part, CultureInfo.InvariantCulture).ToString(CultureInfo.InvariantCulture))) + version[end..];
+	}
+
+	private static int Compare(string? one, string? other)
+	{
+		var (first, second) = (Split(one ?? string.Empty), Split(other ?? string.Empty));
+		for (var index = 0; index < Math.Max(first.Numbers.Length, second.Numbers.Length); index++)
+		{
+			if (Part(first.Numbers, index).CompareTo(Part(second.Numbers, index)) is var order and not 0)
+			{
+				return order;
+			}
+		}
+
+		// A release comes after its previews.
+		if (first.Labels.Length == 0 || second.Labels.Length == 0)
+		{
+			return second.Labels.Length.CompareTo(first.Labels.Length);
+		}
+
+		for (var index = 0; index < Math.Min(first.Labels.Length, second.Labels.Length); index++)
+		{
+			var isNumber = long.TryParse(first.Labels[index], CultureInfo.InvariantCulture, out var left);
+			var isOtherNumber = long.TryParse(second.Labels[index], CultureInfo.InvariantCulture, out var right);
+			var order = isNumber && isOtherNumber ? left.CompareTo(right)
+				: isNumber != isOtherNumber ? isNumber ? -1 : 1
+				: string.Compare(first.Labels[index], second.Labels[index], StringComparison.OrdinalIgnoreCase);
+			if (order != 0)
+			{
+				return order;
+			}
+		}
+
+		return first.Labels.Length.CompareTo(second.Labels.Length);
+
+		static long Part(string[] numbers, int index) =>
+			index < numbers.Length && long.TryParse(numbers[index], CultureInfo.InvariantCulture, out var number) ? number : 0;
+
+		static (string[] Numbers, string[] Labels) Split(string version)
+		{
+			var parts = Release(version).Split('-', 2);
+			return (parts[0].Split('.'), parts.Length > 1 ? parts[1].Split('.') : []);
+		}
+	}
+
+	[GeneratedRegex(@"[-.]debug\.(?<number>\d+)\z", RegexOptions.IgnoreCase)]
+	private static partial Regex DebugEnd();
+
+	/// <summary>Everything in a text that looks like a debug version.</summary>
+	[GeneratedRegex(@"\d[0-9A-Za-z.\-]*debug\.\d+", RegexOptions.IgnoreCase)]
+	public static partial Regex DebugAnywhere();
+
+	[GeneratedRegex(@"^(?<id>[A-Za-z0-9_.\-]+?)\.(?<version>\d+(\.\d+){1,3}(-[0-9A-Za-z.\-]+)?)\.nupkg\z", RegexOptions.IgnoreCase)]
+	public static partial Regex FileName();
+
+	[GeneratedRegex(@"^[A-Za-z0-9_]+([.-][A-Za-z0-9_]+)*\z")]
+	private static partial Regex Id();
+
+	[GeneratedRegex(@"^\d+(\.\d+){1,3}(-[0-9A-Za-z]([0-9A-Za-z.\-]*[0-9A-Za-z])?)?\z")]
+	private static partial Regex Version();
+}

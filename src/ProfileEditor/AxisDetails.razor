@@ -1,31 +1,51 @@
-@* The axis selected in the Inputs tab, at the right of the page: where it rests and everything that uses it. Its content, the route, comes below. *@
+@* The control selected in the Inputs or Outputs tab, at the right of the page: the settings of an axis or computed input, and everything that uses it. Its content, the route, comes below. *@
 @implements IDisposable
 @{
 	var line = Selected();
+	var isNamedBelow = Work.Route is { } route && ControlsModel.Find(Work, route, IsOutputs) == (_Place.Group, _Place.Origin);
 }
-@if (line?.Control is DeviceAxisSourceDto axis)
+@if (IsOutputs || line?.Control is ButtonSourceDto and not ComputedButtonSourceDto)
 {
-	var uses = ControlsModel.Uses(Work, axis);
-	var isNamedBelow = Work.Route is { } route && ControlsModel.Find(Work, route, outputs: false) == (_Place.Group, _Place.Origin);
-	<div class="axis-details" id="axis-details" data-control="@line.Origin">
-		<span class="axis-title">@line.End.Origin</span>
+	@* These have no settings of their own. With one use, that is the route below. *@
+	var all = line is null ? [] : IsOutputs ? ControlsModel.OutputUses(Work, _Place.Group!, line.Origin) : ControlsModel.Uses(Work, _Place.Group!, line.Origin);
+	@if (all.Count > (Work.Route is null ? 0 : 1))
+	{
+		<div class="axis-details" id="control-uses" data-control="@line!.Origin" data-about="@line.End.Full">
+			<span class="axis-title"><CardText Of="line.End">@line.End.Origin</CardText></span>
+			<span class="d small">Used by</span>
+			<ControlUses Work="Work" Uses="all" OnShowRoute="OnShowRoute" OnGo="OnGo"/>
+		</div>
+		if (Work.Route is null)
+		{
+			return;
+		}
+	}
+}
+else if (line is not null && _Place.Group == ComputedInputs.Group)
+{
+	<ComputedDetails @key="line.Origin" Work="Work" Line="line" IsNamedBelow="isNamedBelow" OnShowRoute="OnShowRoute" OnGo="OnGo" OnRemoved="() => { _Place.Origin = null; }"/>
+	if (Work.Route is null)
+	{
+		return;
+	}
+}
+else if (line?.Control is DeviceAxisSourceDto axis)
+{
+	var uses = ControlsModel.Uses(Work, _Place.Group!, line.Origin);
+	<div class="axis-details" id="axis-details" data-control="@line.Origin" data-about="@line.End.Full">
+		<div class="axis-head"><span class="axis-title"><CardText Of="line.End">@line.End.Origin</CardText></span>
+			<button class="q" id="travel-reset" data-action="Reset the lowest and highest position" title="Start the marks on the bar anew, from where the axis is now." @onclick="() => Values?.ForgetTravel(_Place.Group!)">Reset</button></div>
 		@if (!isNamedBelow)
 		{
-			<label><span class="d">Name</span><input class="f" id="axis-name" placeholder="Not named" disabled="@(line.End.Rename is null)" title="Your name for this control. (F2)"
+			<label><span class="d">Name</span><input class="f" id="axis-name" placeholder="Not named" disabled="@(line.End.Rename is null)" title="Your name for this control. (F2)" data-action="Rename input…" data-why="it has a fixed name"
+				@attributes="@(Cards?.On("axis-name", line.End, CardOn.Text))"
 				@bind:get="@(line.End.IsNamed ? line.End.Name : string.Empty)" @bind:set="name => Rename(line.End, name)"/></label>
 		}
 		@if (Work.Document.Devices?.GetValueOrDefault(axis.Device) is { } device)
 		{
-			<div class="axis-rest"><span class="d">Rests at</span><AxisRest @key="(axis.Device, axis.Axis)" Work="Work" Device="@axis.Device" Axis="axis.Axis" Neutral="DevicesEdits.Neutral(device, axis.Axis)"/></div>
+			<div class="axis-rest"><span class="d">Range</span><AxisRest @key="(axis.Device, axis.Axis)" Work="Work" Device="@axis.Device" Axis="axis.Axis" Neutral="DevicesEdits.Neutral(device, axis.Axis)"/></div>
 		}
-		@foreach (var (used, text) in uses)
-		{
-			<button class="q" data-use="@used.Id" title="Go to this route." @onclick="() => OnShowRoute.InvokeAsync(used)">@text</button>
-		}
-		@if (uses.Count == 0)
-		{
-			<span class="d">Not used in any mode.</span>
-		}
+		<ControlUses Work="Work" Uses="uses" OnShowRoute="OnShowRoute" OnGo="OnGo"/>
 	</div>
 	if (Work.Route is null)
 	{
@@ -38,14 +58,18 @@
 	private ControlsPlace _Place = null!;
 
 	[CascadingParameter] public LiveValues? Values { get; set; }
+	[CascadingParameter] public ControlCards? Cards { get; set; }
 
 	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+	[Parameter] public bool IsOutputs { get; set; }
 	[Parameter] public EventCallback<RouteDto> OnShowRoute { get; set; }
+	[Parameter] public EventCallback<Place> OnGo { get; set; }
 	[Parameter] public RenderFragment? ChildContent { get; set; }
 
 	protected override void OnParametersSet()
 	{
-		var place = ControlsView.Of(Work).Inputs;
+		var view = ControlsView.Of(Work);
+		var place = IsOutputs ? view.Outputs : view.Inputs;
 		if (!ReferenceEquals(place, _Place))
 		{
 			Dispose();
@@ -55,7 +79,7 @@
 	}
 
 	private ControlLine? Selected() => _Place.Origin is null ? null
-		: ControlsModel.Inputs(Work, Values?.Controls).FirstOrDefault(group => group.Id == _Place.Group)?.Lines
+		: (IsOutputs ? ControlsModel.Outputs(Work) : ControlsModel.Inputs(Work, Values?.Controls)).FirstOrDefault(group => group.Id == _Place.Group)?.Lines
 			.FirstOrDefault(line => line.Origin == _Place.Origin);
 
 	private void Rename(Endpoint end, string? name)

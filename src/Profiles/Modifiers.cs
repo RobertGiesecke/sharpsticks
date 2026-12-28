@@ -74,7 +74,7 @@ public sealed record AxisValueDto : ModifierDto
 /// A modifier written in C# outside the library. Kept when saving, but only a program that contains
 /// the type can run it.
 /// </summary>
-public sealed record CustomModifierDto : ModifierDto
+public sealed record CustomModifierDto : ModifierDto, ICustomDto
 {
 	public required string Type { get; init; }
 

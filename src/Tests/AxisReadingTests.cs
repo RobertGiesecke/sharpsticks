@@ -1,3 +1,5 @@
+using System.Globalization;
+using SharpSticks.ProfileEditor;
 using SharpSticks.Profiles;
 using static SharpSticks.Tests.ProfileTestData;
 
@@ -230,15 +232,203 @@ public sealed class AxisReadingTests
 	}
 
 	[Fact]
-	public void AnAxisInsideAModifier_ReadsTheRawTravelUnlessItSaysOtherwise()
+	public void AnAxisInsideAModifier_FollowsTheSameRule()
 	{
-		Assert.Empty(Errors(Axis(route: Lever(", \"invert\": true")), High));
-		Assert.Equal((null, true), Inner(", \"invert\": true"));
+		Assert.Equal((AxisMode.Unsigned, true), Inner(""));
 		Assert.Equal((null, null), Inner(", \"base\": \"raw\""));
+		Assert.Equal((null, true), Inner(", \"base\": \"raw\", \"invert\": true"));
 		Assert.Equal((AxisMode.Unsigned, true), Inner(", \"base\": \"axis\""));
+		Assert.Equal((AxisMode.Unsigned, null), Inner(", \"base\": \"axis\", \"invert\": true"));
 		Assert.Equal("source.base.mode", Assert.Single(Errors(Axis(route: Lever(", \"base\": \"axis\", \"mode\": \"signed\"")), High)).Code);
 
 		(AxisMode?, bool?) Inner(string source) =>
 			ReadingOf(Assert.IsType<AxisValueDto>(Written<AxisRouteDto>(Axis(route: Lever(source)), High).Modifier).Source);
+	}
+
+	[Theory]
+	[InlineData(", \"mode\": \"signed\"")]
+	[InlineData(", \"mode\": \"unsigned\"")]
+	[InlineData(", \"invert\": true")]
+	[InlineData(", \"deadzone\": 0.1")]
+	public void SettingsOfALeverWithoutTheChoice_AreAnError(string source)
+	{
+		var problem = Assert.Single(Errors(Axis(route: Lever(source)), Low, "Brake"));
+
+		Assert.Equal(("source.base.missing", "routes[0].modifier.source.base"), (problem.Code, problem.Path));
+		Assert.Equal("Brake rests at its low end, and this lever has settings of its own. Choose how it reads the axis.", problem.Message);
+		Assert.Empty(Errors(Axis(route: Lever(source)), Center));
+	}
+
+	/// <summary>A lever that nobody described is read as before, also a slider, which most likely rests at an end.</summary>
+	[Theory]
+	[InlineData("slider1", null)]
+	[InlineData("z", null)]
+	[InlineData("z", Center)]
+	[InlineData("z", Elsewhere)]
+	public void OnlyAStoredRestingPositionCounts(string axis, string? neutral)
+	{
+		var route = Blend(axis);
+		var profile = Load(neutral is null ? Json(route) : Json(route).Replace("\"identities\"", $$""" "axes": { "{{axis}}": { "neutral": {{neutral}} } }, "identities" """));
+		var compiled = ProfileCompiler.Compile(profile, new Dictionary<string, int> { ["stick"] = 0 }).Routes;
+
+		var lever = Assert.IsType<AxisBinding>(Assert.Single(Assert.IsType<BlendedAxisCurve>(Assert.IsType<AxisRoute>(Assert.Single(compiled)).Modifier).ModifierAxes));
+		Assert.Equal((AxisMode.Signed, false), (lever.Mode, lever.Invert));
+		Assert.DoesNotContain(ProfileValidator.Validate(profile), static problem => problem.Code is "lever.half-dead" or "source.base.missing");
+	}
+
+	/// <summary>A position at the very end is that end: there is no travel beyond it, so no center either.</summary>
+	[Theory]
+	[InlineData("-1", AxisEnd.Low)]
+	[InlineData("1", AxisEnd.High)]
+	[InlineData("-0.99", null)]
+	[InlineData("0", null)]
+	public void APositionAtAnEnd_IsThatEnd(string value, AxisEnd? expected)
+	{
+		var profile = Profile(Axis(), $$"""{ "kind": "value", "value": {{value}} }""");
+
+		Assert.Equal(expected, AxisReading.RestingEnd(profile.Devices["stick"], InputAbstractions.Axis.X));
+		Assert.Equal(expected is null ? AxisMode.Signed : AxisMode.Unsigned, Binding(Axis(), $$"""{ "kind": "value", "value": {{value}} }""").Mode);
+	}
+
+	private static string Blend(string axis = "z", string source = "") =>
+		$$"""
+		{ "kind": "axis", "id": "roll", "layer": "main", "source": { "kind": "axis", "device": "stick", "axis": "x" },
+		  "target": { "output": "vjoy", "axis": "x" },
+		  "modifier": { "kind": "blended", "normal": { "kind": "curve" }, "precision": { "kind": "curve", "max": 0 },
+		    "factors": [ { "kind": "axisValue", "source": {{Source(source, axis)}} } ] } }
+		""";
+
+	private static string BlendProfile(string neutral, string source = "", string more = "") =>
+		Json(Blend(source: source) + more).Replace("\"identities\"", $$""" "axes": { "z": { "name": "BrakeLever", "neutral": {{neutral}} } }, "identities" """);
+
+	/// <summary>The brake lever of a real profile: "rests at" is stored as the position -1, and the blend says nothing about it.</summary>
+	[Theory]
+	[InlineData("""{ "kind": "value", "value": -1 }""", "", 0.0, 0.5, 1.0)]
+	[InlineData(Low, "", 0.0, 0.5, 1.0)]
+	[InlineData(Low, ", \"base\": \"raw\"", 0.0, 0.0, 1.0)]
+	public void ALeverThatRestsAtItsLowEnd_BlendsFromTheStartOfThePull(string neutral, string source, double atRest, double half, double full)
+	{
+		using var fakes = new FakeDeviceManager();
+		var stick = fakes.AddInputDevice("Stick", deviceId: 0).AddAxis(InputAbstractions.Axis.X).AddAxis(InputAbstractions.Axis.Z).Build();
+		var output = fakes.AddOutputDevice().AddAxis(InputAbstractions.Axis.X).Build();
+		var profile = Load(BlendProfile(neutral, source));
+		var compiled = ProfileCompiler.Compile(profile, DeviceMatching.AssignIds(profile.Devices, DeviceMatching.Windows));
+		using var runtime = fakes.BuildRuntime(new()
+		{
+			Name = "test", ConnectedDevices = fakes.InputDevices, InputSynthesizer = new FakeInputSynthesizer(),
+			MainLayer = compiled.MainLayer, Layers = compiled.Layers, Routes = compiled.Routes,
+		});
+		var lever = Assert.IsType<AxisBinding>(Assert.Single(Assert.IsType<BlendedAxisCurve>(Assert.IsType<AxisRoute>(Assert.Single(compiled.Routes)).Modifier).ModifierAxes));
+		stick.SetAxisValue(InputAbstractions.Axis.X, 0.8);
+
+		Assert.Equal((atRest, half, full), (Pulled(0), Pulled(0.5), Pulled(1)));
+		return;
+
+		// The precision curve gives 0, so what is left of the input tells the blend.
+		double Pulled(double pull)
+		{
+			// The fake takes the value in the range of the binding, not the position on the device.
+			stick.SetAxisValue(InputAbstractions.Axis.Z, lever.Mode == AxisMode.Unsigned ? pull : pull * 2 - 1);
+			runtime.ProcessFrame();
+			return Math.Round(1 - output.GetAxisValue(InputAbstractions.Axis.X) / 0.8, 6);
+		}
+	}
+
+	[Theory]
+	[InlineData(Low, "", null)]
+	[InlineData(Low, ", \"base\": \"axis\"", null)]
+	[InlineData(Low, ", \"base\": \"raw\", \"mode\": \"unsigned\"", null)]
+	[InlineData(Low, ", \"base\": \"raw\"", "first")]
+	[InlineData(Low, ", \"base\": \"raw\", \"invert\": true", "second")]
+	[InlineData(High, ", \"base\": \"raw\", \"mode\": \"signed\"", "second")]
+	[InlineData(High, ", \"base\": \"raw\", \"invert\": true", "first")]
+	[InlineData(Center, "", null)]
+	public void ALeverThatIgnoresItsEnd_IsAWarning(string neutral, string source, string? half)
+	{
+		var problems = ProfileValidator.Validate(Load(BlendProfile(neutral, source))).Where(static problem => problem.Code == "lever.half-dead").ToList();
+
+		if (half is null)
+		{
+			Assert.Empty(problems);
+			return;
+		}
+
+		var problem = Assert.Single(problems);
+		Assert.Equal((ProblemSeverity.Warning, "routes[0].modifier.factors[0].source"), (problem.Severity, problem.Path));
+		Assert.Equal($"BrakeLever is read from -1 to 1 as a lever, so the {half} half of its pull does nothing.", problem.Message);
+	}
+
+	/// <summary>Its edges were written for -1 to 1, so it asks instead of changing without a word.</summary>
+	[Fact]
+	public void AZoneOnTheSameLever_AsksForTheChoice()
+	{
+		var zone = ", " + Zones().Replace("\"roll\"", "\"zoom\"").Replace("\"axis\": \"x\"", "\"axis\": \"z\"").Replace("\"min\": 0.5", "\"min\": -0.8");
+
+		var problem = Assert.Single(ProfileValidator.Validate(Load(BlendProfile("""{ "kind": "value", "value": -1 }""", more: zone))),
+			static problem => problem.Severity == ProblemSeverity.Error);
+
+		Assert.Equal(("source.base.missing", "routes[1].source.base"), (problem.Code, problem.Path));
+	}
+
+	private static string FineWithSwitch(string source = "", string route = "") =>
+		Fine(", \"base\": \"raw\"", $$""", "switchAxes": [ { "kind": "axisValue", "source": {{Source(source, "y")}} } ]{{route}}""");
+
+	[Fact]
+	public void TheThresholdOfAFineAxis_IsAPositionInTheRange()
+	{
+		Assert.Empty(Errors(FineWithSwitch(), Low));
+		Assert.Empty(Errors(FineWithSwitch(route: ", \"switchThreshold\": 0.6"), Center));
+		Assert.Empty(Errors(FineWithSwitch(", \"base\": \"axis\"", ", \"switchThreshold\": 0.6"), Low));
+		foreach (var source in (ReadOnlySpan<string>)["", ", \"invert\": true"])
+		{
+			var problem = Assert.Single(Errors(FineWithSwitch(source, ", \"switchThreshold\": 0.6"), Low));
+			Assert.Equal(("source.base.missing", "routes[0].switchAxes[0].source.base"), (problem.Code, problem.Path));
+		}
+	}
+
+	[Theory]
+	[InlineData(0.7, "axis", 0.85)]
+	// The library's usual threshold stays out of the file.
+	[InlineData(0.8, "axis", null)]
+	[InlineData(0.6, "raw", 0.6)]
+	[InlineData(null, "axis", 0.95)]
+	public void TheThreshold_StaysWhereItWasOnTheDevice(double? threshold, string choice, double? expected)
+	{
+		var stated = threshold is { } value ? string.Create(CultureInfo.InvariantCulture, $", \"switchThreshold\": {value}") : "";
+		var before = Profile(FineWithSwitch(", \"mode\": \"signed\"", stated), Low).Document;
+
+		var after = RouteReading.ChooseInner(before, "roll", "switchAxes[0].source", Enum.Parse<AxisBase>(choice, ignoreCase: true));
+
+		Assert.Equal(expected, Assert.IsType<FineAxisRouteDto>(after.Routes!.Value[0]).SwitchThreshold);
+		Assert.Empty(ProfileValidator.Validate(LoadedProfile.FromDocument(after)).Where(static problem => problem.Severity == ProblemSeverity.Error));
+	}
+
+	[Fact]
+	public void TheChoiceOfALever_IsFoundInsideOtherModifiers()
+	{
+		var inside = Blend(source: ", \"base\": \"raw\"").Replace("\"modifier\": {", "\"modifier\": { \"kind\": \"whenPressed\", \"buttons\": [ { \"kind\": \"button\", \"device\": \"stick\", \"button\": 1 } ], \"notPressed\": {") + "}";
+		var before = ProfileJson.Parse(Json(inside.TrimEnd('}') + "} }").Replace("\"identities\"", $$""" "axes": { "z": { "neutral": {{Low}} } }, "identities" """));
+		var use = Assert.Single(RouteReading.InnerUses(before, before.Routes!.Value[0]));
+
+		var after = RouteReading.ChooseInner(before, "roll", use.Input.Path, AxisBase.Axis);
+
+		Assert.Equal("modifier.notPressed.factors[0].source", use.Input.Path);
+		Assert.True(use.HasChoice);
+		Assert.Equal(AxisBase.Axis, Assert.Single(RouteReading.InnerUses(after, after.Routes!.Value[0])).Input.Source.Base);
+	}
+
+	[Fact]
+	public void AnotherRestingPosition_SaysWhatFollowsAndWhatAsks()
+	{
+		var before = ProfileJson.Parse(Json(Blend() + ", " + Zones().Replace("\"roll\"", "\"zoom\"").Replace("\"axis\": \"x\"", "\"axis\": \"z\"")
+			+ ", " + AxisRoute("plain", source: "z", target: "y")));
+		var after = DevicesEdits.SetNeutral(before, "stick", InputAbstractions.Axis.Z, new() { Kind = NeutralKind.Min });
+
+		Assert.Equal("1 route and 1 lever on this axis now read it from its resting end. 1 route on this axis has settings of its own. Choose how it reads it.",
+			RouteReading.Describe(before, after, "stick", InputAbstractions.Axis.Z, out var asks));
+		Assert.True(asks);
+		Assert.Equal("1 route and 1 lever on this axis now read its raw travel.", RouteReading.Describe(after, before, "stick", InputAbstractions.Axis.Z, out asks));
+		Assert.False(asks);
+		Assert.Null(RouteReading.Describe(before, DevicesEdits.SetNeutral(before, "stick", InputAbstractions.Axis.Y, new() { Kind = NeutralKind.Min }), "stick", InputAbstractions.Axis.Y, out _));
 	}
 }

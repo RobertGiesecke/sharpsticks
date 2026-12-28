@@ -287,9 +287,11 @@ public sealed record LayerReport
 	}
 
 	// What the runtime compares. It fills in the usual values that a profile leaves out, and compares a
-	// joystick axis without its settings.
+	// joystick axis or a computed one without its settings.
+	//TODO: two computed sources with the same type and settings are one source for the runtime, but two here.
 	private static object KeyOf(AxisSourceDto source) => source switch
 	{
+		ComputedAxisSourceDto computed => computed with { Invert = null, Deadzone = null },
 		DeviceAxisSourceDto axis => (ProfileIds.Normalize(axis.Device), axis.Axis),
 		MouseAxisSourceDto mouse =>
 			(mouse.Axis, mouse.Mode ?? MouseAxisMode.VirtualStick, mouse.CountsPerUnit ?? MouseAxisBinding.DefaultCountsPerUnit,

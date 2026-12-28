@@ -3,15 +3,17 @@
 .ss .dv-bar { gap: 8px; font-weight: 400; background: var(--pane); }
 .ss .dv-state { margin-left: auto; }
 .ss .dv-section { padding: 5px 10px 3px; background: var(--bg); border-bottom: 1px solid var(--line); }
-.ss .row.dv { grid-template-columns: 76px minmax(0, 1fr) minmax(0, 1.3fr) 112px; min-height: 28px; }
+/* The columns share the width by what they need, as in the list of routes (routes.css). */
+.ss .row.dv { --room: (100% - 30px); grid-template-columns: minmax(min(var(--n1) * 1px, var(--room) * var(--n1) / var(--sum)), var(--w1)) minmax(min(var(--n2) * 1px, var(--room) * var(--n2) / var(--sum)), var(--w2)) minmax(min(var(--n3) * 1px, var(--room) * var(--n3) / var(--sum)), var(--w3)) minmax(min(var(--n4) * 1px, var(--room) * var(--n4) / var(--sum)), var(--w4)); min-height: 28px; }
 .ss .dv-details { padding: 8px 12px; display: flex; flex-direction: column; gap: 8px; flex: none; }
 .ss .dv-name { display: grid; grid-template-columns: 52px 1fr; gap: 8px; align-items: center; }
 .ss .dv-title { font-weight: 600; }
 .ss .dv-start { align-self: flex-start; }
 .ss .dv-buttons { display: flex; gap: 4px; flex-wrap: wrap; align-items: center; }
 .ss .dv-axes { display: grid; grid-template-columns: 1fr; gap: 3px; }
-.ss .dv-axis { display: grid; grid-template-columns: 52px minmax(0, 1fr) 176px auto; gap: 8px; align-items: center; }
-.ss .dv-axis input { width: 72px; }
+.ss .dv-axis { display: grid; grid-template-columns: 52px minmax(0, 1fr) 216px; gap: 4px 8px; align-items: center; }
+/* There is no room for a long name beside its fields, so it breaks. */
+.ss .dv-axis > :nth-child(2) { overflow-wrap: anywhere; }
 .ss .dv-count { display: grid; grid-template-columns: 52px 72px; gap: 8px; align-items: center; margin-top: 3px; }
 .ss .dv-lacks { display: flex; flex-direction: column; gap: 2px; }
 .ss .dv-lacks .q { text-align: left; padding: 0; }

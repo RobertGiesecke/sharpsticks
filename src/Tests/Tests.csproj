@@ -16,7 +16,7 @@
 
     <!-- The parts of the tray app that need neither a window nor native calls. The app itself is a program and can't be referenced. -->
     <ItemGroup>
-        <Compile Include="..\App\ProfileCatalog.cs;..\App\ProfileStore.cs;..\App\ScriptImporter.cs;..\App\ScriptImportProcess.cs;..\App\ScriptUpdate.cs" LinkBase="App" />
+        <Compile Include="..\App\ProfileCatalog.cs;..\App\ProfileStore.cs;..\App\ProfileStore.Branches.cs;..\App\ProfileStore.Places.cs;..\App\SafeWrite.cs;..\App\ScriptImporter.cs;..\App\ScriptImportProcess.cs;..\App\ScriptUpdate.cs" LinkBase="App" />
     </ItemGroup>
 
     <ItemGroup>
@@ -32,6 +32,12 @@
         <ProjectReference Include="..\VJoy\VJoy.csproj" />
     </ItemGroup>
 
+    <!-- Runs on the tests' own custom types, and is tested itself. Not Generators.csproj, which looks for the devices of this PC. -->
+    <ItemGroup>
+        <ProjectReference Include="..\Generators.CustomTypes\Generators.CustomTypes.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="true" />
+        <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="5.0.0" />
+    </ItemGroup>
+
     <!-- The app is a program for one platform, so its testable parts are compiled in instead of referenced. -->
     <ItemGroup>
         <Compile Include="..\App\RunnerMessage.cs" Link="App\RunnerMessage.cs" />
@@ -39,9 +45,28 @@
         <Compile Include="..\App\RunnerLoop.cs;..\App\RunnerProcess.cs;..\App\ProfileSupervisor.cs;..\App\ProfileWatcher.cs" LinkBase="App" />
     </ItemGroup>
 
+    <!-- The solutions for the user's own code. Their example files are compiled and run here too, so that they fit the library. -->
+    <ItemGroup>
+        <Compile Include="..\App\CustomCode.cs;..\App\CustomCodeTemplate.cs;..\App\CodePrograms.cs;..\App\CustomCommand.Run.cs;..\App\ExtensionFile.cs;..\App\PackageFiles.cs" LinkBase="App" />
+        <Compile Include="..\App\CustomCodeFiles\*.cs" LinkBase="CustomCodeFiles" />
+        <EmbeddedResource Include="..\App\CustomCodeFiles\*" LogicalName="CustomCodeFiles/%(Filename)%(Extension)" />
+    </ItemGroup>
+
+    <!-- The programs for the user's code, and their sources as the app has them. -->
+    <ItemGroup>
+        <Compile Include="..\App\CustomBuilds*.cs;..\App\HostBuilder.cs;..\App\HostProject.cs;..\App\HostProxy.cs;..\App\HostWire.cs;..\App\HostFiles\*.cs" LinkBase="App" />
+        <EmbeddedResource Include="..\App\HostFiles\*.cs;..\App\HostWire.cs;..\App\RunnerLoop.cs;..\App\RunnerMessage.cs;..\App\RunnerProcess.cs;..\App\RunnerTelemetry.cs"
+                          LogicalName="HostFiles/%(Filename)%(Extension)" />
+    </ItemGroup>
+
     <!-- The editor page is a program for the browser. These parts of it only change a profile. -->
     <ItemGroup>
         <Compile Include="..\ProfileEditor\Fuzzy.cs;..\ProfileEditor\ModeEdits.cs;..\ProfileEditor\ModeTree.cs;..\ProfileEditor\OverrideReferences.cs" LinkBase="ProfileEditor" />
+        <Compile Include="..\ProfileEditor\SharedModifiers.cs;..\ProfileEditor\RouteReading.cs;..\ProfileEditor\DevicesEdits.cs;..\ProfileEditor\DetailsCurves.cs;..\ProfileEditor\Workspace.cs" LinkBase="ProfileEditor" />
+        <!-- What those need. -->
+        <Compile Include="..\ProfileEditor\ComputedInputs.cs;..\ProfileEditor\CustomCode.cs;..\ProfileEditor\CustomSteps.cs;..\ProfileEditor\CustomText.cs;..\ProfileEditor\ModeSteps.cs;..\ProfileEditor\OverrideEdits.cs;..\ProfileEditor\RouteText.cs" LinkBase="ProfileEditor" />
+        <Compile Include="..\ProfileEditor\Curves.cs;..\ProfileEditor\HostConnection.cs;..\ProfileEditor\Picked.cs" LinkBase="ProfileEditor" />
+        <Compile Include="..\ProfileEditor\ActionNames.cs;..\ProfileEditor\Place.cs;..\ProfileEditor\PlaceUrl.cs;..\ProfileEditor\TextWidth.cs" LinkBase="ProfileEditor" />
     </ItemGroup>
 
 </Project>

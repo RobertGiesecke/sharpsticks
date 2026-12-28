@@ -1,0 +1,474 @@
+using System.Reflection;
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+using System.Xml.Linq;
+using SharpSticks.App;
+using SharpSticks.InputSynthesis;
+using SharpSticks.Profiles;
+using SharpSticks.Shared;
+
+namespace SharpSticks.Tests;
+
+/// <summary>The solutions for the user's own code. Nothing is built here, and no program is started.</summary>
+public sealed partial class CustomCodeTests : IDisposable
+{
+	private const string Version = "1.2.3-test";
+	private const string Id = "Globals.Extensions";
+
+	private readonly string _Home = Path.Combine(Path.GetTempPath(), $"sharpsticks-custom-{Guid.NewGuid():N}");
+	private readonly List<(string Program, string Argument)> _Started = [];
+
+	private string Root => Path.Combine(_Home, "custom");
+
+	private CustomCode Custom(string version = Version) => new(Root, version,
+		static () =>
+		[
+			new() { Id = "vscode", Name = "VS Code", Path = "code-path" },
+			new() { Id = "rider", Name = "Rider", Path = "rider-path", OpensSolution = true },
+		],
+		(program, argument) => _Started.Add((program, argument)));
+
+	public void Dispose()
+	{
+		if (Directory.Exists(_Home))
+		{
+			Directory.Delete(_Home, recursive: true);
+		}
+	}
+
+	private static Dictionary<string, string> Content(string folder) =>
+		Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories)
+			.ToDictionary(file => Path.GetRelativePath(folder, file).Replace('\\', '/'), File.ReadAllText);
+
+	private static string Readme(string id = Id) =>
+		CustomCodeTemplate.Files(id, Version).Single(static file => file.Name == "README.md").Text;
+
+	[Fact]
+	public void ANewSolution_IsComplete()
+	{
+		var solution = Custom().Create(Id);
+		var folder = solution.Folder;
+
+		Assert.Equal((Id, "1.0.0", true, false), (solution.Id, solution.Version, solution.IsTrusted, solution.IsOld));
+		Assert.Equal(Path.Combine(Root, "globals.extensions"), folder);
+		Assert.Equal(
+			[
+				"Directory.Build.props", "Directory.Packages.props", "Extensions/BothPressed.cs", "Extensions/ButtonAxis.cs",
+				"Extensions/Chord.cs", "Extensions/Exports.cs", "Extensions/Extensions.csproj",
+				"Extensions/MouseAssist.cs", "Globals.Extensions.slnx", "NuGet.Config", "README.md", "SharpSticks.Packages.props",
+				"Tests/ChordTests.cs", "Tests/ComputedSourceTests.cs", "Tests/MouseAssistTests.cs", "Tests/Tests.csproj",
+			],
+			Content(folder).Keys.Order(StringComparer.Ordinal));
+		Assert.True(Directory.Exists(Path.Combine(_Home, "packages")));
+		Assert.Equal([folder], Directory.GetFileSystemEntries(Root));
+	}
+
+	[Fact]
+	public void EveryPackage_HasACentralVersionAndNoneInAProject()
+	{
+		var files = Content(Custom().Create(Id).Folder);
+		foreach (var (name, text) in files.Where(static file => Path.GetExtension(file.Key) is ".props" or ".csproj" or ".slnx" or ".Config"))
+		{
+			Assert.True(XDocument.Parse(text).Root is not null, name);
+		}
+
+		var versions = new[] { "Directory.Packages.props", "SharpSticks.Packages.props" }
+			.SelectMany(name => XDocument.Parse(files[name]).Descendants("PackageVersion"))
+			.ToDictionary(static item => item.Attribute("Include")!.Value, static item => item.Attribute("Version")!.Value);
+		var references = files.Where(static file => file.Key.EndsWith(".csproj", StringComparison.Ordinal))
+			.SelectMany(static file => XDocument.Parse(file.Value).Descendants("PackageReference")).ToArray();
+
+		Assert.NotEmpty(references);
+		Assert.All(references, reference =>
+		{
+			Assert.Null(reference.Attribute("Version"));
+			Assert.Contains(reference.Attribute("Include")!.Value, versions.Keys);
+		});
+		Assert.All(versions, static version => Assert.Equal(version.Key.StartsWith("SharpSticks.", StringComparison.Ordinal), version.Value == Version));
+		Assert.DoesNotContain("Tests", files["Extensions/Extensions.csproj"]);
+	}
+
+	[Fact]
+	public void AfterItWasCreated_NothingIsWrittenAgain()
+	{
+		var folder = Custom().Create(Id).Folder;
+		File.WriteAllText(Path.Combine(folder, "README.md"), "mine");
+		File.Delete(Path.Combine(folder, "Extensions", "MouseAssist.cs"));
+		var before = Content(folder);
+		var written = File.GetLastWriteTimeUtc(Path.Combine(folder, CustomCodeTemplate.OurVersionsFile));
+
+		Custom().KeepVersions(folder);
+		Assert.Equal("package.id", Assert.Throws<ProfileException>(() => Custom().Create(Id)).Problems[0].Code);
+
+		Assert.Equal(before, Content(folder));
+		Assert.Equal(written, File.GetLastWriteTimeUtc(Path.Combine(folder, CustomCodeTemplate.OurVersionsFile)));
+	}
+
+	[Fact]
+	public void AnUpdate_RewritesOnlyOurVersions()
+	{
+		var folder = Custom().Create(Id).Folder;
+		var central = Path.Combine(folder, CustomCodeTemplate.CentralVersionsFile);
+		File.WriteAllText(central, File.ReadAllText(central) + "<!-- mine -->");
+		var before = Content(folder);
+
+		Custom("2.0.0").KeepVersions(folder);
+
+		var after = Content(folder);
+		Assert.Contains("Version=\"2.0.0\"", after[CustomCodeTemplate.OurVersionsFile]);
+		Assert.DoesNotContain(Version, after[CustomCodeTemplate.OurVersionsFile]);
+		before.Remove(CustomCodeTemplate.OurVersionsFile);
+		after.Remove(CustomCodeTemplate.OurVersionsFile);
+		Assert.Equal(before, after);
+	}
+
+	[Fact]
+	public void AllNames_ComeFromTheId()
+	{
+		var custom = Custom();
+		var files = Content(custom.Create("InTheBlack.Extensions").Folder);
+
+		Assert.Contains("InTheBlack.Extensions.slnx", files.Keys);
+		Assert.Contains("namespace InTheBlack.Extensions;", files["Extensions/MouseAssist.cs"]);
+		Assert.Contains("\"intheblack.mouseAssist\"", files["Extensions/MouseAssist.cs"]);
+		Assert.Contains("namespace InTheBlack.Extensions.Tests;", files["Tests/MouseAssistTests.cs"]);
+		Assert.All(files.Values, static text => Assert.DoesNotContain("Globals", text));
+		var project = XDocument.Parse(files["Extensions/Extensions.csproj"]);
+		Assert.Equal(["InTheBlack.Extensions", "1.0.0", "InTheBlack.Extensions", "InTheBlack.Extensions"],
+			new[] { "PackageId", "Version", "AssemblyName", "RootNamespace" }.Select(name => project.Descendants(name).Single().Value));
+
+		// Several of them side by side.
+		custom.Create("My-tools.4x");
+		Assert.Equal(["InTheBlack.Extensions", "My-tools.4x"], Custom().Solutions().Select(static solution => solution.Id));
+		Assert.Contains("namespace My_tools._4x;", File.ReadAllText(Path.Combine(Root, "my-tools.4x", "Extensions", "Chord.cs")));
+	}
+
+	[Theory]
+	[InlineData("In The Black", "InTheBlack.Extensions")]
+	[InlineData(@"..\..\evil", "Evil.Extensions")]
+	[InlineData("  4 axes  ", "4Axes.Extensions")]
+	[InlineData("😀", "My.Extensions")]
+	[InlineData("Cafe\u0301 1", "Cafe1.Extensions")]
+	[InlineData("Ünï", "Uni.Extensions")]
+	[InlineData("CON", "CON2.Extensions")]
+	[InlineData("com1", "Com12.Extensions")]
+	[InlineData("SharpSticks", "SharpSticks2.Extensions")]
+	[InlineData(null, "My.Extensions")]
+	public void AName_GivesAnId(string? name, string id) => Assert.Equal(id, Custom().Suggest(name));
+
+	[Fact]
+	public void AnIdInUse_GetsANumber()
+	{
+		Custom().Create("Mine.Extensions");
+		Assert.Equal("Mine2.Extensions", Custom().Suggest("mine"));
+		Directory.CreateDirectory(Path.Combine(_Home, "packages"));
+		File.WriteAllText(Path.Combine(_Home, "packages", "mine2.extensions.1.0.0.nupkg"), string.Empty);
+		Assert.Equal("Mine3.Extensions", Custom().Suggest("mine"));
+		Assert.Equal("There is an extension with this id already.", Custom().WhyNot("MINE.Extensions"));
+	}
+
+	[Theory]
+	[InlineData("")]
+	[InlineData("a b")]
+	[InlineData("../a")]
+	[InlineData("a..b")]
+	[InlineData(".a")]
+	[InlineData("a.")]
+	[InlineData("ä.Extensions")]
+	[InlineData("a\n")]
+	[InlineData("SharpSticks.Mine")]
+	[InlineData("sharpsticks")]
+	[InlineData("nul.Extensions")]
+	[InlineData("LPT1.Extensions")]
+	public void AnIdThatCantBeUsed_IsRefused(string id)
+	{
+		Assert.NotNull(Custom().WhyNot(id));
+		Assert.Equal("package.id", Assert.Throws<ProfileException>(() => Custom().Create(id)).Problems[0].Code);
+		Assert.False(Directory.Exists(Root) && Directory.EnumerateFileSystemEntries(Root).Any());
+	}
+
+	[Fact]
+	public void ALongId_IsRefusedAndALongNameCut()
+	{
+		Assert.NotNull(Custom().WhyNot(new('a', 101)));
+		Assert.Null(Custom().WhyNot(new('a', 100)));
+		Assert.Equal(40 + ".Extensions".Length, Custom().Suggest(new('a', 300)).Length);
+	}
+
+	[Fact]
+	public void AFolderFromElsewhere_IsNotTrusted()
+	{
+		var folder = Custom().Create("Mine.Extensions").Folder;
+		var copy = folder + "-copy";
+		foreach (var (name, text) in Content(folder))
+		{
+			Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(copy, name))!);
+			File.WriteAllText(Path.Combine(copy, name), text);
+		}
+
+		var solutions = Custom().Solutions();
+		Assert.Equal([(folder, true), (copy, false)], solutions.Select(static solution => (solution.Folder, solution.IsTrusted)));
+		Assert.All(solutions, static solution => Assert.False(solution.IsOld));
+	}
+
+	[Fact]
+	public void TheCommand_CreatesOrUsesCode()
+	{
+		var record = new ExtensionFile(Path.Combine(_Home, ExtensionFile.Name));
+		var profile = Path.Combine(_Home, "a.sharpsticks.json");
+		Directory.CreateDirectory(_Home);
+		File.WriteAllText(profile, ProfileTestData.Json());
+		var output = new StringWriter();
+		var errors = new StringWriter();
+
+		Assert.Equal(0, CustomCommand.Run(Custom(), record, "Mine.Extensions", profile, isGlobal: false, output, errors));
+		var folder = Path.Combine(Root, "mine.extensions");
+		Assert.Equal(folder, output.ToString().Trim());
+		var entry = Assert.Single(ProfileJson.Parse(File.ReadAllText(profile)).Packages!.Value);
+		Assert.Equal(("Mine.Extensions", true), (entry.Id, entry.Follow));
+		Assert.Empty(record.Read().Global);
+
+		var before = Content(folder);
+		Assert.Equal(0, CustomCommand.Run(Custom(), record, "mine.extensions", profile, isGlobal: true, output, errors));
+		Assert.Equal(before, Content(folder));
+		Assert.Single(ProfileJson.Parse(File.ReadAllText(profile)).Packages!.Value);
+		Assert.Equal("Mine.Extensions", Assert.Single(record.Read().Global).Id);
+		Assert.Empty(errors.ToString());
+
+		Assert.Equal(1, CustomCommand.Run(Custom(), record, "a b", null, isGlobal: true, output, errors));
+		Assert.Contains("letters", errors.ToString());
+		Assert.Equal(1, CustomCommand.Run(Custom(), record, "New.Extensions", Path.Combine(_Home, "missing.json"), isGlobal: true, output, errors));
+		Assert.False(Directory.Exists(Path.Combine(Root, "new.extensions")));
+
+		Assert.Equal(new CustomCommand.Options { Id = "A.B", ProfilePath = "x.json", IsGlobal = true }, CustomCommand.Parse(["--profile", "x.json", "--global", "--id", "A.B"]));
+		Assert.Null(CustomCommand.Parse([])!.Id);
+		Assert.Null(CustomCommand.Parse(["--id"]));
+		Assert.Null(CustomCommand.Parse(["--id", "--global"]));
+		Assert.Null(CustomCommand.Parse(["x"]));
+	}
+
+	[Fact]
+	public void Open_GivesTheSolutionOrTheFolder_AndRemembersTheProgram()
+	{
+		var custom = Custom();
+		var folder = custom.Create(Id).Folder;
+		Assert.Equal(["vscode", "rider"], custom.Programs().Select(static program => program.Id));
+
+		custom.Open(folder, "vscode");
+		custom.Open(folder, "rider");
+
+		Assert.Equal([("code-path", folder), ("rider-path", Path.Combine(folder, "Globals.Extensions.slnx"))], _Started);
+		Assert.Equal(["rider", "vscode"], Custom().Programs().Select(static program => program.Id));
+		Assert.Throws<ProfileException>(() => custom.Open(folder, "cmd"));
+		Assert.Equal(2, _Started.Count);
+	}
+
+	[Fact]
+	public void Requests_NameAScopeAndAProgram()
+	{
+		var catalog = new ProfileCatalog(Path.Combine(_Home, "profiles"));
+		var store = new ProfileStore(catalog, static () => null);
+		store.Create("Test", ProfileTestData.Json());
+		var custom = Custom();
+		using var session = new EditorSession(store, "secret") { Services = new() { Custom = custom } };
+		session.Handle("""{ "type": "hello", "id": 1, "protocol": 1, "token": "secret" }""");
+
+		var get = Ask("""{ "type": "custom.get", "profile": "test" }""");
+		Assert.Null(get["folders"]!["global"]);
+		Assert.Null(get["folders"]!["profile"]);
+		Assert.Equal(["vscode", "rider"], get["programs"]!.AsArray().Select(static program => program!["id"]!.GetValue<string>()));
+		Assert.False(Directory.Exists(Root));
+
+		Assert.Equal("custom.program", Code("""{ "type": "custom.open", "scope": "global", "with": "C:\\evil.exe" }"""));
+		Assert.Equal("request.invalid", Code("""{ "type": "custom.open", "scope": "..", "with": "rider" }"""));
+		Assert.Equal("profile.unknown", Code("""{ "type": "custom.open", "scope": "profile", "profile": "../x", "with": "rider" }"""));
+		Assert.False(Directory.Exists(Root));
+		Assert.Empty(_Started);
+
+		var open = Ask("""{ "type": "custom.open", "scope": "profile", "profile": "test", "with": "rider" }""");
+		// The name in the test profile, not the one its file was given.
+		var folder = Path.Combine(Root, "testprofile.extensions");
+		Assert.Equal(folder, open["folder"]!.GetValue<string>());
+		Assert.Equal([("rider-path", Path.Combine(folder, "TestProfile.Extensions.slnx"))], _Started);
+		// The same one the next time, by its scope, its id or a file in it.
+		Ask("""{ "type": "custom.open", "scope": "profile", "profile": "test", "with": "rider" }""");
+		Ask("""{ "type": "custom.open", "package": "testprofile.extensions", "with": "rider" }""");
+		Ask("""{ "type": "custom.open", "file": "testprofile.extensions/Extensions/Chord.cs", "line": 3, "with": "rider" }""");
+		Assert.Equal(4, _Started.Count);
+		Assert.Single(_Started.Distinct());
+		Assert.Equal("custom.file", Code("""{ "type": "custom.open", "file": "../x.cs", "with": "rider" }"""));
+		Assert.Equal("extension.unknown", Code("""{ "type": "custom.open", "package": "nope", "with": "rider" }"""));
+		Assert.Equal(folder, Ask("""{ "type": "custom.get", "profile": "test" }""")["folders"]!["profile"]!.GetValue<string>());
+
+		JsonNode Ask(string request) => JsonNode.Parse(session.Handle(request))!;
+		string Code(string request) => Ask(request)["code"]!.GetValue<string>();
+	}
+
+	[Fact]
+	public void WithoutTheService_RequestsSaySo()
+	{
+		var store = new ProfileStore(new(Path.Combine(_Home, "profiles")), static () => null);
+		using var session = new EditorSession(store, "secret");
+		session.Handle("""{ "type": "hello", "id": 1, "protocol": 1, "token": "secret" }""");
+
+		Assert.Contains("custom.unavailable", session.Handle("""{ "type": "custom.get" }"""));
+	}
+
+	// The README has to be enough to write a modifier, so what it names must exist.
+
+	[Fact]
+	public void Readme_ShowsOnlyCodeThatIsCompiledHere()
+	{
+		// The files in CustomCodeFiles are part of this project, and their tests run with the others.
+		var files = Assembly.GetExecutingAssembly().GetManifestResourceNames()
+			.Where(static name => name.StartsWith("CustomCodeFiles/", StringComparison.Ordinal) && name.EndsWith(".cs", StringComparison.Ordinal))
+			.Select(static name =>
+			{
+				using var reader = new StreamReader(Assembly.GetExecutingAssembly().GetManifestResourceStream(name)!);
+				return reader.ReadToEnd().ReplaceLineEndings("\n").Trim();
+			}).ToArray();
+
+		var blocks = Blocks("csharp");
+
+		Assert.Equal(files.Order(), blocks.Order());
+		Assert.DoesNotContain("{{", Readme());
+		Assert.Contains(Version, Readme());
+	}
+
+	[Fact]
+	public void Readme_NamesEveryFile() =>
+		Assert.All(CustomCodeTemplate.Files(Id, Version), static file => Assert.Contains($"`{file.Name}`", Readme()));
+
+	[Fact]
+	public void Readme_NamesOnlyWhatTheLibraryHas()
+	{
+		// Names of .NET, of the solution, of messages, and of the examples.
+		string[] others =
+		[
+			"Extensions", "Tests", "Steps", "MouseAssist", "ButtonAxis", "StickCurve", "Delay", "Device", "NaN", "TState", "TValue", "TimeSpan",
+			"ImmutableArray", "KeyNotFoundException", "Assert.Equal", "Globals.Extensions", "NuGet.Config",
+			"SharpSticks.Testing", "System.ComponentModel", "Ms", "All", "Thread.Sleep", "Console.WriteLine", "PackageId", "Version", "IsAotCompatible",
+			// Generated, and in SharpSticks.Console, which this project doesn't use.
+			"CustomTypes", "CustomTypes.All", "CustomTypes.TryGet", "CustomTypes.Exports", "BuildAndRunAsConsole",
+		];
+		Assembly[] library =
+		[
+			typeof(IAxisModifier).Assembly, typeof(OutputDevice).Assembly, typeof(FakeDeviceManager).Assembly, typeof(NamedKey).Assembly,
+			typeof(ITimeSource).Assembly, typeof(BlendedAxisCurve).Assembly,
+		];
+		var types = library.Distinct().SelectMany(static assembly => assembly.GetExportedTypes())
+			.ToLookup(static type => type.Name.Split('`')[0]);
+		var members = types.SelectMany(static group => group).SelectMany(static type => type.GetMembers()).Select(static member => member.Name).ToHashSet();
+
+		var text = Fence().Replace(Readme(), string.Empty);
+		var unknown = new List<string>();
+
+		// The attributes, and that each has its line.
+		string[] elsewhere = ["DisplayName", "Description", "assembly"];
+		Assert.Contains($"`[assembly: {nameof(GenerateExtensionExportAttribute)[..^"Attribute".Length]}]`", text);
+		var named = AttributeName().Matches(text).Select(static match => match.Groups["name"].Value).Except(elsewhere).ToHashSet();
+		var existing = typeof(DeriveConfigAttribute).Assembly.GetExportedTypes()
+			.Where(static type => type is { IsAbstract: false } && typeof(Attribute).IsAssignableFrom(type)
+			                                                   && (typeof(SettingAttribute).IsAssignableFrom(type)
+			                                                       || type.Name.StartsWith("Config", StringComparison.Ordinal) || type == typeof(DeriveConfigAttribute)))
+			.Select(static type => type.Name[..^"Attribute".Length]);
+		Assert.Equal(existing.Order(), named.Order());
+
+		foreach (Match match in ApiName().Matches(text))
+		{
+			var (first, second) = (match.Groups["first"].Value, match.Groups["second"].Value);
+			var name = second.Length > 0 ? $"{first}.{second}" : first;
+			if (others.Contains(name) || Regex.IsMatch(name, @"^[A-Z]{2,6}\d+$") || Regex.IsMatch(name, @"\.(props|csproj|slnx|cs|md)$"))
+			{
+				continue;
+			}
+
+			var isKnown = second.Length > 0
+				? types[first].Any(type => type.GetMembers().Any(member => member.Name == second)
+				                           || type.GetInterfaces().Any(parent => parent.GetMembers().Any(member => member.Name == second)))
+				  // Such as context.TimeSource: the variable has no type here.
+				  || char.IsLower(first[0]) && members.Contains(second)
+				  // Such as HostInput.Mouse: a property and one of its members.
+				  || !types.Contains(first) && members.Contains(first) && members.Contains(second)
+				: types.Contains(first) || types.Contains(first + "Attribute") || members.Contains(first);
+			if (!isKnown)
+			{
+				unknown.Add(name);
+			}
+		}
+
+		Assert.Empty(unknown.Distinct());
+	}
+
+	[Fact]
+	public void Readme_HasTheRealSignatures()
+	{
+		Assert.Equal("Double Apply(Double, SharpSticks.InputAbstractions.InputFrame, SharpSticks.InputAbstractions.ApplyMode)",
+			typeof(IRuntimeInputModifier<double>).GetMethod("Apply")!.ToString());
+		Assert.Contains("double Apply(double input, InputFrame frame, ApplyMode applyMode = ApplyMode.Update)", Readme());
+		var core = typeof(StatefulRuntimeInputModifier<double, double>)
+			.GetMethods(BindingFlags.Instance | BindingFlags.NonPublic).Single(static method => method.Name == "Apply");
+		Assert.True(core is { IsFamily: true, IsAbstract: true });
+		Assert.Equal(["input", "frame", "state", "applyMode"], core.GetParameters().Select(static parameter => parameter.Name));
+		Assert.Contains("protected override double Apply(double input, InputFrame frame, ref TState state, ApplyMode applyMode)", Readme());
+
+		Assert.Equal("SharpSticks.InputAbstractions.MacroStatus Step(SharpSticks.InputAbstractions.MacroContext)",
+			Assert.Single(typeof(IRuntimeMacroAction).GetMethods()).ToString());
+		Assert.Contains("MacroStatus Step(MacroContext ctx)", Readme());
+		Assert.Equal(["FillOutputs", "CreateRuntimeAction"], typeof(IMacroAction).GetMethods().Select(static method => method.Name));
+		Assert.Equal(typeof(ICollection<OutputButtonBinding>), typeof(IMacroAction).GetMethod("FillOutputs")!.GetParameters()[0].ParameterType);
+		Assert.Contains("`void FillOutputs(ICollection<OutputButtonBinding> outputs)`", Readme());
+		Assert.Contains("`IRuntimeMacroAction CreateRuntimeAction(IRuntimeContext runtimeContext)`", Readme());
+
+		Assert.Equal("Double GetValue(SharpSticks.InputAbstractions.InputFrame)", Assert.Single(typeof(IRuntimeAxisSource).GetMethods()).ToString());
+		Assert.Contains("double GetValue(InputFrame frame)", Readme());
+		Assert.Equal("Boolean IsPressed(SharpSticks.InputAbstractions.InputFrame)", Assert.Single(typeof(IRuntimeButtonSource).GetMethods()).ToString());
+		Assert.Contains("bool IsPressed(InputFrame frame)", Readme());
+		Assert.Equal(typeof(IRuntimeAxisSource), Assert.Single(typeof(IComputedAxisSource).GetMethods()).ReturnType);
+		Assert.Equal(typeof(IRuntimeButtonSource), Assert.Single(typeof(IComputedButtonSource).GetMethods()).ReturnType);
+		Assert.All([typeof(IComputedAxisSource), typeof(IComputedButtonSource)], static type => Assert.Equal("CreateRuntimeSource", type.GetMethods()[0].Name));
+	}
+
+	[Fact]
+	public void Readme_HasEntriesThatAProfileCanHold()
+	{
+		var entries = Blocks("json");
+		Assert.Equal(3, entries.Length);
+		var macro = $$"""
+		              { "kind": "macro", "id": "m", "layer": "main", "source": { "kind": "button", "device": "stick", "button": 1 },
+		                "onPress": [ {{entries[1]}} ] }
+		              """;
+
+		// Checked against the settings that the generator found in the examples.
+		var profile = ProfileTestData.Load(ProfileTestData.Json($"{ProfileTestData.AxisRoute(extra: $", \"modifier\": {entries[0]}")}, {macro}"));
+		var kinds = CustomTypes.All.InPackage(Id);
+
+		Assert.Empty(ProfileValidator.Validate(profile, kinds));
+		Assert.Equal(["modifier.custom.unknown", "package.unknown", "action.custom.unknown", "package.unknown"],
+			ProfileValidator.Validate(profile, CustomKinds.Empty).Select(static problem => problem.Code));
+
+		// This one is two parts of a profile.
+		var json = JsonNode.Parse(ProfileTestData.Json())!.AsObject();
+		foreach (var (name, part) in JsonNode.Parse(entries[2])!.AsObject())
+		{
+			json[name] = part!.DeepClone();
+		}
+
+		profile = ProfileTestData.Load(json.ToJsonString());
+		Assert.Empty(ProfileValidator.Validate(profile, kinds));
+		Assert.Contains(ProfileValidator.Validate(profile, CustomKinds.Empty), static problem => problem.Code == "source.custom.unknown");
+	}
+
+	private static string[] Blocks(string language) =>
+		[..Fence().Matches(Readme().ReplaceLineEndings("\n")).Where(match => match.Groups["language"].Value == language).Select(static match => match.Groups["text"].Value.Trim())];
+
+	[GeneratedRegex(@"^```(?<language>\w*)\r?\n(?<text>.*?)^```", RegexOptions.Multiline | RegexOptions.Singleline)]
+	private static partial Regex Fence();
+
+	[GeneratedRegex(@"`\[(?<name>\w+)")]
+	private static partial Regex AttributeName();
+
+	/// <summary>Inline code that starts with a type, a member, or a variable and a member.</summary>
+	[GeneratedRegex(@"(?<=`)(?<first>[A-Z]\w+|[a-z]\w+(?=\.[A-Z]))(\.(?<second>[A-Za-z]\w*))?(?=[`(<\s])")]
+	private static partial Regex ApiName();
+}

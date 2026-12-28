@@ -19,7 +19,9 @@
 	protected override bool Update()
 	{
 		var before = _IsLast;
-		_IsLast = Group is not null && Values?.Controls.Last is { } last && last.Group == Group && (Origin is null || last.Origin == Origin);
+		var moved = Group == ComputedInputs.Group ? Values?.Controls.LastComputed : Values?.Controls.Last;
+		// The button of the group stays quiet for a computed input: the device that moved it is the news.
+		_IsLast = Group is not null && moved is not null && moved.Group == Group && (Origin is null ? Group != ComputedInputs.Group : moved.Origin == Origin);
 		return _IsLast != before;
 	}
 }

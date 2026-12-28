@@ -6,7 +6,8 @@
 .ss .ctl-filter { margin-left: 6px; }
 .ss .ctl-keys { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .ss .ctl-list { flex: 1; min-height: 0; overflow-y: auto; outline: none; }
-.ss .row.ctl { grid-template-columns: 52px 76px minmax(0, 1fr) 14px minmax(0, 1.2fr) 76px; min-height: 28px; }
+/* The columns with text share the width by what they need, as in the list of routes (routes.css). */
+.ss .row.ctl { --room: (100% - 160px); grid-template-columns: 52px minmax(min(var(--n1) * 1px, var(--room) * var(--n1) / var(--sum)), var(--w1)) minmax(min(var(--n2) * 1px, var(--room) * var(--n2) / var(--sum)), var(--w2)) 14px minmax(min(var(--n3) * 1px, var(--room) * var(--n3) / var(--sum)), var(--w3)) 44px; min-height: 28px; }
 .ss .row.ctl .f { height: 22px; margin: 2px 0 2px -7px; width: calc(100% + 7px); }
 .ss .ctl-bar { height: 6px; background: var(--up); border: 1px solid var(--line); }
 .ss .ctl-empty { margin: 0; padding: 14px 10px; }

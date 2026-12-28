@@ -71,6 +71,7 @@ public static class FactoryExtensions
 			Name = options.Name,
 			Routes = options.Routes,
 			Layers = options.Layers,
+			CustomTypes = options.CustomTypes,
 			Script = ExportCommand.ScriptName,
 			Library = ExportCommand.LibraryVersion,
 			ExportedAt = DateTimeOffset.UtcNow,

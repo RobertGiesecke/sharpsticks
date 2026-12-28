@@ -81,11 +81,11 @@ internal sealed class ProfileCatalog(string folder)
 	}
 
 	/// <summary>Null for a file with shared devices, which can't be run.</summary>
-	private static ProfileEntry? ReadEntry(string path)
+	public static ProfileEntry? ReadEntry(string path)
 	{
 		try
 		{
-			var json = File.ReadAllText(path);
+			var json = SafeRead.Text(path);
 			using (var document = JsonDocument.Parse(json))
 			{
 				if (document.RootElement.ValueKind == JsonValueKind.Object

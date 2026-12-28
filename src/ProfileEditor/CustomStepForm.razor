@@ -1,0 +1,24 @@
+@* The form of the selected custom step. *@
+@if (Work.Step is { } place && CustomSteps.Find(Work.Document, place) is { } step)
+{
+	var schema = Work.Kinds.Find(step.Type, step.Package)?.Schema;
+	<section class="custom-step" id="custom-step" aria-label="Settings of the step" data-about="@($"Step {CustomText.Name(Work, step.Type, step.Package)}")">
+		<div class="h"><CardText Of="new CardSubject.Custom(step.Type, step.Package)">@CustomText.Name(Work, step.Type, step.Package)</CardText>
+			@if (schema is not null)
+			{
+				<span class="d nm small">@CustomText.Origin(schema)</span>
+			}
+			<button class="q" type="button" style="margin-left: auto" id="custom-step-close" data-action="Hide the settings of the step" @onclick="() => Work.SelectStep(null)">Close</button></div>
+		@if (schema?.Description is { Length: > 0 } description)
+		{
+			<p class="d note">@description</p>
+		}
+		<CustomForm Work="Work" Type="@step.Type" Package="@step.Package" Category="@CustomCategories.MacroAction" Values="step.Values" Path="@CustomSteps.Path(Work.Document, place)"
+		            ReadOnly="ReadOnly" OnChange="(values, edit) => Work.Edit(document => CustomSteps.WithValues(edit.Prepare?.Invoke(document) ?? document, place, values), edit.Key)"/>
+	</section>
+}
+
+@code {
+	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+	[Parameter] public bool ReadOnly { get; set; }
+}

@@ -5,12 +5,13 @@
 @if (_View.Selected is { } row)
 {
 	var model = _View.Model;
-	<div class="dv-details" id="device-details" data-device="@row.Key">
+	var names = new RouteText(Work.Document);
+	<div class="dv-details" id="device-details" data-device="@row.Key" data-about="@row.Name" data-why="@(model.IsShared ? "the devices are in a shared file" : null)">
 		@switch (row.Section)
 		{
 			case DevicesSection.Inputs:
 				var isReadOnly = model.IsShared;
-				<label class="dv-name"><span class="d">Name</span><input class="f" id="device-name" disabled="@isReadOnly" value="@(_Draft ?? row.Name)"
+				<label class="dv-name"><span class="d">Name</span><input class="f" id="device-name" data-action="Rename device…" disabled="@isReadOnly" value="@(_Draft ?? row.Name)"
 					title="Your name for this device. It stays when you assign other hardware. (F2)"
 					@oninput="args => Rename(row, args)" @onblur="EndRename" @onkeydown="OnNameKey"/></label>
 				@if (isReadOnly)
@@ -21,33 +22,38 @@
 				<div class="dv-buttons">
 					@if (!isReadOnly)
 					{
-						<button class="b" id="device-assign" disabled="@(_View.Report.List is null)"
+						<button class="b" id="device-assign" data-action="@(model.Identity(row.Id!, model.System) is null ? "Choose the connected device…" : "Assign to another connected device…")" data-why="the connected devices are not known here" disabled="@(_View.Report.List is null)"
 						        title="@(_View.Report.List is null ? "The connected devices are not known here." : "Choose which connected device this is on this PC. All routes stay.")"
 						        @onclick="() => DevicesQuestions.AssignInput(Work, row)">@(model.Identity(row.Id!, model.System) is null ? "Choose device" : "Assign to another device")</button>
 					}
 					<button class="b" id="device-inputs" title="Every button and axis of this device." @onclick="() => Show(row, false)">Show inputs</button>
 					@if (!isReadOnly && model.Devices.Count > 1 && !HasNames(row) && !model.IsReferred(row.Id!))
 					{
-						<button class="b" id="device-remove" title="Take this device out of the profile. Possible while none of its inputs are used or named." @onclick="() => Remove(row)">Remove from profile</button>
+						<button class="b" id="device-remove" data-action="Remove device from profile" title="Take this device out of the profile. Possible while none of its inputs are used or named." @onclick="() => Remove(row)">Remove from profile</button>
 					}
 				</div>
 				@if (Axes(model, row) is { Length: > 0 } axes)
 				{
 					<div class="dv-axes">
-						<span class="d">Rests at</span>
+						<div class="axis-head"><span class="d">Range of each axis</span>
+							<button class="q" id="travel-reset" data-action="Reset the lowest and highest positions" title="Start the marks on the bars anew, from where the axes are now." @onclick="() => Values?.ForgetTravel(ControlsModel.DeviceGroup(row.Id!))">Reset</button></div>
 						@foreach (var axis in axes)
 						{
 							var name = RouteText.AxisName(axis);
 							var control = row.Controls.FirstOrDefault(line => line.Origin == name);
 							var neutral = DevicesEdits.Neutral(model.Devices[row.Id!], axis);
 							<div class="dv-axis" @key="axis" data-axis="@axis">
-								<span class="d">@name</span>
-								<span class="nm @(control?.End.IsNamed == true ? null : "d")">@(control?.End.IsNamed == true ? control.End.Name : "Not named")</span>
+								@{
+									var end = control?.End ?? names.Source(new DeviceAxisSourceDto { Device = row.Id!, Axis = axis });
+								}
+								<span class="d"><CardText Of="end">@name</CardText></span>
+								<span class="@(end.IsNamed ? null : "d")"><ControlLink End="end" Text="@(end.IsNamed ? end.Name : "Not named")" IsWhole="true"/></span>
 								<AxisRest Work="Work" Device="@(row.Id!)" Axis="axis" Neutral="neutral" ReadOnly="isReadOnly"/>
 							</div>
 						}
 					</div>
 				}
+				<LiveDevice Device="@(row.Id!)" Lines="row.Controls"/>
 				@Lacks(row, false)
 				break;
 
@@ -71,15 +77,15 @@
 
 			case DevicesSection.Outputs:
 				var output = model.Outputs[row.Id!];
-				<label class="dv-name"><span class="d">Name</span><input class="f" id="device-name" value="@(_Draft ?? row.Name)"
+				<label class="dv-name"><span class="d">Name</span><input class="f" id="device-name" data-action="Rename output device…" value="@(_Draft ?? row.Name)"
 					title="Your name for this output device in this profile. (F2)"
 					@oninput="args => Rename(row, args)" @onblur="EndRename" @onkeydown="OnNameKey"/></label>
 				<div class="dv-buttons">
-					<button class="b" id="device-assign" title="Send everything through a different virtual device. Routes stay as they are." @onclick="() => DevicesQuestions.AssignOutput(Work, row)">Assign to another device</button>
+					<button class="b" id="device-assign" data-action="Assign to another virtual device…" title="Send everything through a different virtual device. Routes stay as they are." @onclick="() => DevicesQuestions.AssignOutput(Work, row)">Assign to another device</button>
 					<button class="b" id="device-outputs" title="Every button and axis of this device, and what uses it." @onclick="() => Show(row, true)">Show outputs</button>
 					@if (model.Outputs.Count > 1 && !HasNames(row) && !model.IsReferred(row.Id!))
 					{
-						<button class="b" id="device-remove" title="Take this device out of the profile. Possible while none of its outputs are used or named." @onclick="() => Remove(row)">Remove from profile</button>
+						<button class="b" id="device-remove" data-action="Remove output device from profile" title="Take this device out of the profile. Possible while none of its outputs are used or named." @onclick="() => Remove(row)">Remove from profile</button>
 					}
 				</div>
 				@Lacks(row, true)
@@ -89,16 +95,17 @@
 						@foreach (var axis in Enum.GetValues<Axis>())
 						{
 							var isOn = output.Axes.OrEmpty().Contains(axis);
-							<button class="b @(isOn ? "on" : null)" data-output-axis="@axis" aria-pressed="@(isOn ? "true" : "false")"
-							        title="Whether the virtual device has this axis." @onclick="() => ToggleAxis(row, axis)">@RouteText.AxisName(axis)</button>
+							var axisId = $"output-axis-{axis}";
+							<button class="b @(isOn ? "on" : null)" id="@axisId" data-output-axis="@axis" aria-pressed="@(isOn ? "true" : "false")" data-action="@($"{(isOn ? "Stop expecting" : "Expect")} axis {RouteText.AxisName(axis)}")"
+							        title="Whether the virtual device has this axis." @attributes="Cards?.On(axisId, names.Target(new AxisTargetDto { Output = row.Id!, Axis = axis }))" @onclick="() => ToggleAxis(row, axis)">@RouteText.AxisName(axis)</button>
 						}
 					</div>
-					<label class="dv-count"><span class="d">Buttons</span><input class="f m" id="device-buttons" type="number" min="0" max="128" step="1"
+					<label class="dv-count"><span class="d">Buttons</span><input class="f m" id="device-buttons" data-action="Edit number of buttons" type="number" min="0" max="128" step="1"
 						title="How many buttons the virtual device has." value="@output.ButtonCount" @oninput="args => SetButtons(row, args)" @onblur="Work.EndStep"/></label>
 					@if (model.Slot(output.DeviceId) is { Axes: { } slotAxes } slot && !Agrees(output, slotAxes, slot.ButtonCount))
 					{
 						<div class="dv-buttons"><span>The device is set up differently.</span>
-							<button class="q" id="device-take" title="Use the axes and buttons that @row.Note has on this PC."
+							<button class="q" id="device-take" data-action="Take the axes and buttons from the virtual device" title="Use the axes and buttons that @row.Note has on this PC."
 							        @onclick="() => SetControls(row, slotAxes, slot.ButtonCount)">Take them from the device</button></div>
 					}
 				</div>
@@ -120,12 +127,12 @@
 	</div>
 	@foreach (var system in Systems(model, row))
 	{
-		<section aria-label="@system.Title" class="dv-system" data-system="@system.System" @key="system.System">
+		<section aria-label="@system.Title" class="dv-system" data-system="@system.System" data-about="@($"{row.Name}, {system.Title}")" @key="system.System">
 			<div class="h">
 				<span>@system.Title</span><span class="dv-when small @system.Tone">@system.Status</span>
 				@if (system.CanForget)
 				{
-					<button class="q" title="Remove these details from the profile. It is then matched again the next time you use that system." @onclick="() => Forget(row, system.System)">Forget</button>
+					<button class="q" data-action="Forget the device details of this system" title="Remove these details from the profile. It is then matched again the next time you use that system." @onclick="() => Forget(row, system.System)">Forget</button>
 				}
 			</div>
 			@if (system.Note is not null)
@@ -162,6 +169,9 @@
 	// Only while typing: an empty field isn't a name, and a space at the end isn't one yet.
 	private string? _Draft;
 	private string? _DraftOf;
+
+	[CascadingParameter] public LiveValues? Values { get; set; }
+	[CascadingParameter] public ControlCards? Cards { get; set; }
 
 	[Parameter, EditorRequired] public required Workspace Work { get; set; }
 
@@ -300,7 +310,9 @@
 				<span class="bad">This device does not have @(row.Lacks.Length == 1 ? "one" : row.Lacks.Length.ToString()) of your @(outputs ? "outputs" : "inputs"):</span>
 				@foreach (var line in row.Lacks)
 				{
-					<button class="q" title="@(outputs ? "Go to this output." : "Go to this input.")" @onclick="() => Show(row, outputs, line.Origin)">@(line.End.IsNamed ? $"{line.End.Name}, {line.Origin}" : line.Origin)</button>
+					<div class="with-links use-line">
+						<ControlLink Class="q nm" End="line.End" Text="@(line.End.IsNamed ? $"{line.End.Name}, {line.Origin}" : line.Origin)" IsWhole="true"/>
+					</div>
 				}
 			</div>
 		}

@@ -10,21 +10,42 @@ namespace SharpSticks.ProfileEditor;
 /// </summary>
 public sealed class Workspace
 {
-	private readonly List<ProfileDocument> _Undo = [];
-	private readonly List<ProfileDocument> _Redo = [];
+	/// <summary>A change that can be taken back, or made again.</summary>
+	/// <param name="Document">What the profile is then.</param>
+	/// <param name="IsForeign">Another window has made it.</param>
+	/// <param name="IsBranch">The edits went to a branch of their own here, see <see cref="Conflict"/>.</param>
+	private readonly record struct UndoStep(ProfileDocument Document, bool IsForeign, bool IsBranch = false);
+
+	private readonly List<UndoStep> _Undo = [];
+	private readonly List<UndoStep> _Redo = [];
 	private ProfileDocument _Applied;
 	private int _AppliedDepth;
 	private string? _LastKey;
 
-	public Workspace(string profileId, int revision, ProfileDocument document)
+	public Workspace(string profileId, int revision, ProfileDocument document, string branch = BranchList.MainId)
 	{
 		ProfileId = profileId;
+		Branch = branch;
 		Revision = revision;
 		Document = _Applied = document;
 		Check();
 	}
 
 	public string ProfileId { get; }
+
+	/// <summary>The branch that is edited. It doesn't have to be the one that runs.</summary>
+	public string Branch { get; private set; }
+
+	/// <summary>Names the branch among those of all profiles.</summary>
+	public string Key => $"{ProfileId}/{Branch}";
+
+	/// <summary>Another window has changed the same values, so the edits of this one are on their own branch. Null if not, or if that is settled.</summary>
+	public BranchConflict? Conflict { get; private set; }
+
+	/// <summary>Undo has reached the step that made the branch of the <see cref="Conflict"/>. Only the app can take it back.</summary>
+	public event Action? ConflictUndone;
+
+	/// <summary>Of a branch that doesn't run it is always 0.</summary>
 	public int Revision { get; private set; }
 	public ProfileDocument Document { get; private set; }
 	public ImmutableArray<ProfileProblem> Problems { get; private set; } = [];
@@ -37,17 +58,71 @@ public sealed class Workspace
 	/// <summary>The <see cref="Notice"/> is about new problems, so it leads to their list.</summary>
 	public bool NoticeAsks { get; private set; }
 
+	/// <summary>The custom step whose settings are shown. Only that kind of step has some.</summary>
+	public StepPlace? Step { get; private set; }
+
+	/// <summary>The types from the user's own code and packages, and how their build goes. Null until the host has answered.</summary>
+	public CustomBuildState? Custom { get; private set; }
+
+	public CustomKinds Kinds => Custom?.Kinds ?? CustomKinds.Empty;
+
+	/// <summary>Asks the host about custom code. Null in a page without a host.</summary>
+	public CustomCode? Code { get; set; }
+
 	public event Action? Changed;
 
 	public bool CanUndo => _Undo.Count > 0;
 	public bool CanRedo => _Redo.Count > 0;
+
+	/// <summary>What the buttons say, because a change of another window is not one the user remembers from here.</summary>
+	public string UndoText => _Undo switch
+	{
+		[.., { IsBranch: true }] => "Undo the new branch, and take the values from the other window",
+		[.., { IsForeign: true }] => "Undo the last change, made in another window",
+		_ => "Undo the last change",
+	};
+	public string RedoText => _Redo is [.., { IsForeign: true }] ? "Redo the change made in another window" : "Redo";
+
+	/// <summary>
+	/// What the last change was if the app has to know: <see cref="EditorSession.VersionCause"/> or
+	/// <see cref="EditorSession.TakeOverCause"/>. It keeps what there was before as a version then. Null for all others.
+	/// </summary>
+	public string? Cause { get; set; }
+
 	public int Errors => Problems.Count(static problem => problem.Severity == ProblemSeverity.Error);
 
-	/// <summary>The profile as it was applied last.</summary>
+	/// <summary>
+	/// The profile as it is stored, which is what Start runs and what runs. Edits get there by themselves while it
+	/// doesn't run, and with Apply while it does.
+	/// </summary>
 	public ProfileDocument Applied => _Applied;
 
+	/// <summary>Whether Start can run the stored profile. Edits with errors are kept next to it.</summary>
+	public bool CanStart
+	{
+		get
+		{
+			if (ReferenceEquals(Document, _Applied) || Errors == 0)
+			{
+				return Errors == 0;
+			}
+
+			if (_CheckedApplied is not { } known || !ReferenceEquals(known.Document, _Applied) || !ReferenceEquals(known.Custom, Custom))
+			{
+				_CheckedApplied = known = (_Applied, Custom, Find(_Applied).All(static problem => problem.Severity != ProblemSeverity.Error));
+			}
+
+			return known.IsValid;
+		}
+	}
+
+	// Asked with every rendering, but only another stored profile or another build changes the answer.
+	private (ProfileDocument Document, CustomBuildState? Custom, bool IsValid)? _CheckedApplied;
+
 	/// <summary>How many changes Apply would send. Zero if the profile is as it was applied.</summary>
-	public int Pending => ReferenceEquals(Document, _Applied) ? 0 : Math.Max(1, Math.Abs(_Undo.Count - _AppliedDepth));
+	public int Pending => ReferenceEquals(Document, _Applied) ? 0 : Math.Max(1, _Undo.Count < _AppliedDepth
+		? _AppliedDepth - _Undo.Count
+		: _Undo.Skip(_AppliedDepth).Count(static step => !step.IsBranch));
 
 	public ImmutableArray<LayerDto> Layers => Document.Layers is { IsDefaultOrEmpty: false } layers
 		? layers
@@ -76,11 +151,12 @@ public sealed class Workspace
 		NoticeAsks = asks;
 		if (key is null || key != _LastKey)
 		{
-			_Undo.Add(Document);
+			_Undo.Add(new(Document, IsForeign: false));
 		}
 
 		_LastKey = key;
 		_Redo.Clear();
+		Step = Step is null ? null : CustomSteps.Follow(Document, next, Step);
 		Document = next;
 		Check();
 		Changed?.Invoke();
@@ -92,16 +168,24 @@ public sealed class Workspace
 	public void Undo() => Move(_Undo, _Redo);
 	public void Redo() => Move(_Redo, _Undo);
 
-	private void Move(List<ProfileDocument> from, List<ProfileDocument> to)
+	private void Move(List<UndoStep> from, List<UndoStep> to)
 	{
 		if (from.Count == 0)
 		{
 			return;
 		}
 
-		to.Add(Document);
+		var (next, isForeign, isBranch) = from[^1];
+		if (isBranch)
+		{
+			ConflictUndone?.Invoke();
+			return;
+		}
+
+		to.Add(new(Document, isForeign));
 		var selected = OverrideEdits.Find(this, RouteId ?? string.Empty);
-		Document = from[^1];
+		Step = Step is null ? null : CustomSteps.Follow(Document, next, Step);
+		Document = next;
 		from.RemoveAt(from.Count - 1);
 		_LastKey = null;
 		Notice = null;
@@ -123,25 +207,173 @@ public sealed class Workspace
 	/// <param name="applied">What was sent. The profile may have been changed since.</param>
 	public void MarkApplied(int revision, ProfileDocument applied)
 	{
-		Revision = revision;
-		_Applied = applied;
-		var depth = ReferenceEquals(Document, applied) ? -1 : _Undo.FindLastIndex(document => ReferenceEquals(document, applied));
-		_AppliedDepth = depth < 0 ? _Undo.Count : depth;
+		SetApplied(revision, applied);
 		_LastKey = null;
 		Notice = null;
 		Changed?.Invoke();
 	}
 
+	/// <summary>
+	/// The app has stored this state by itself. Nothing the user could notice: undo goes on across it, and a drag or a
+	/// text that is being typed stays one step. So there is no <see cref="Changed"/> either.
+	/// </summary>
+	/// <param name="saved">What was sent. The profile may have been changed since.</param>
+	public void MarkSaved(int revision, ProfileDocument saved) => SetApplied(revision, saved);
+
+	/// <summary>The edits are on a new branch from now on. That is one step for undo.</summary>
+	/// <param name="start">What the branch begins with.</param>
+	public void BranchOff(string branch, ProfileDocument start, BranchConflict conflict)
+	{
+		(Branch, Conflict) = (branch, conflict);
+		_Undo.Add(new(Document, IsForeign: true, IsBranch: true));
+		SetApplied(0, start);
+		_Redo.Clear();
+		_LastKey = null;
+		Notice = null;
+		Changed?.Invoke();
+	}
+
+	/// <summary>The other window has gone on while this one took its values, and there are new conflicts.</summary>
+	public void SetConflict(BranchConflict? conflict)
+	{
+		Conflict = conflict;
+		if (conflict is null)
+		{
+			ForgetBranchStep();
+		}
+
+		Changed?.Invoke();
+	}
+
+	/// <summary>The conflicts are settled, and the edits go on where they began.</summary>
+	/// <param name="next">The profile with the edits of both windows.</param>
+	public void GoBackTo(string branch, (int Revision, ProfileDocument Document) applied, ProfileDocument next)
+	{
+		(Branch, Conflict) = (branch, null);
+		ForgetBranchStep();
+		Adopt(next, applied);
+	}
+
+	private void ForgetBranchStep()
+	{
+		var at = _Undo.FindIndex(static step => step.IsBranch);
+		if (at >= 0)
+		{
+			_Undo.RemoveAt(at);
+			_AppliedDepth -= at < _AppliedDepth ? 1 : 0;
+		}
+	}
+
+	private void SetApplied(int revision, ProfileDocument applied)
+	{
+		Revision = revision;
+		_Applied = applied;
+		var depth = ReferenceEquals(Document, applied) ? -1 : _Undo.FindLastIndex(step => ReferenceEquals(step.Document, applied));
+		_AppliedDepth = depth < 0 ? _Undo.Count : depth;
+	}
+
+	/// <summary>
+	/// Another window or program has changed the profile. That is one step for undo here, so nothing it
+	/// replaces is lost. What is selected stays, or its neighbor is selected if it is gone.
+	/// </summary>
+	/// <param name="next">The profile with its changes that aren't applied.</param>
+	/// <param name="applied">The profile without them and its revision, if that is new.</param>
+	/// <param name="notice">What the user couldn't see happen. Edits come in all the time and need none.</param>
+	public void Adopt(ProfileDocument next, (int Revision, ProfileDocument Document)? applied = null, string? notice = null)
+	{
+		// Zero changes to apply means the same object, so equal documents become one.
+		var text = ProfileJson.Write(next);
+		next = IsNext(Document) ? Document : IsNext(_Applied) ? _Applied : next;
+		var (revision, stored) = applied ?? (Revision, _Applied);
+		if (IsNext(stored))
+		{
+			stored = next;
+		}
+
+		if (!ReferenceEquals(next, Document))
+		{
+			var selected = RouteId;
+			var rows = selected is null ? [] : ModeRoutes.For(this);
+			_Undo.Add(new(Document, IsForeign: true));
+			_Redo.Clear();
+			Step = Step is null ? null : CustomSteps.Follow(Document, next, Step);
+			Document = next;
+			_LastKey = null;
+			Cause = null;
+			Notice = null;
+			Check();
+			if (selected is not null && RouteId is null)
+			{
+				RouteId = Neighbor(rows.ConvertAll(static row => row.Line.Route.Id), selected);
+			}
+		}
+
+		SetApplied(revision, stored);
+		if (notice is not null)
+		{
+			(Notice, NoticeAsks) = (notice, false);
+		}
+
+		Changed?.Invoke();
+
+		bool IsNext(ProfileDocument other) => ReferenceEquals(other, next) || ProfileJson.Write(other) == text;
+	}
+
+	/// <summary>The route that comes after one that is gone, or else the one before it.</summary>
+	/// <param name="before">The mode's routes while it was still there.</param>
+	private string? Neighbor(List<string> before, string gone)
+	{
+		var at = before.IndexOf(gone);
+		var now = ModeRoutes.For(this).Select(static row => row.Line.Route.Id).ToHashSet();
+		return at < 0 ? null : before.Skip(at + 1).Concat(before.Take(at).Reverse()).FirstOrDefault(now.Contains);
+	}
+
 	public void SelectLayer(string layerId)
 	{
 		LayerId = layerId;
+		Step = null;
 		Changed?.Invoke();
 	}
 
 	public void SelectRoute(string? routeId)
 	{
 		RouteId = routeId;
+		Step = null;
 		_LastKey = null;
+		Changed?.Invoke();
+	}
+
+	public void SelectStep(StepPlace? step)
+	{
+		Step = step;
+		_LastKey = null;
+		Changed?.Invoke();
+	}
+
+	public void SetCustom(CustomBuildState state)
+	{
+		Custom = state;
+		Check();
+		Changed?.Invoke();
+	}
+
+	/// <summary>Adds what only the code of a custom type finds wrong with its settings.</summary>
+	/// <param name="document">What was checked. The answer to an older state is of no use.</param>
+	/// <param name="problems">Everything the host found, also what is known here.</param>
+	public void SetRefused(ProfileDocument document, ImmutableArray<ProfileProblem> problems)
+	{
+		var added = problems.Where(problem => !Problems.Any(known => known.Code == problem.Code && known.Path == problem.Path)).ToImmutableArray();
+		if (ReferenceEquals(document, Document) && Custom?.Status == CustomBuildStatus.Ok && !added.IsEmpty)
+		{
+			Problems = [..Problems, ..added];
+			Changed?.Invoke();
+		}
+	}
+
+	/// <summary>Shows a message in the header, or none.</summary>
+	public void Say(string? message)
+	{
+		(Notice, NoticeAsks) = (message, false);
 		Changed?.Invoke();
 	}
 
@@ -158,16 +390,35 @@ public sealed class Workspace
 			RouteId = null;
 		}
 
+		Problems = Find(Document);
+	}
+
+	private ImmutableArray<ProfileProblem> Find(ProfileDocument document)
+	{
 		try
 		{
 			//TODO: profiles with a shared device file. The page has to get that file from the host first.
-			Problems = ProfileValidator.Validate(LoadedProfile.FromDocument(Document));
+			return WithoutPending(ProfileValidator.Validate(LoadedProfile.FromDocument(document), Kinds));
 		}
 		catch (ProfileException exception)
 		{
-			Problems = exception.Problems;
+			return exception.Problems;
 		}
 	}
+
+	/// <summary>
+	/// A type that is unknown only because its code isn't built must not stop an Apply: the host waits for
+	/// the build then and decides. While it builds there is nothing to fix, and after a failure the errors
+	/// of the build say what is.
+	/// </summary>
+	private ImmutableArray<ProfileProblem> WithoutPending(ImmutableArray<ProfileProblem> problems) => Custom?.Status switch
+	{
+		null or CustomBuildStatus.Building => problems.RemoveAll(IsUnknownType),
+		CustomBuildStatus.Failed => [..problems.Select(static problem => IsUnknownType(problem) ? problem with { Severity = ProblemSeverity.Warning } : problem)],
+		_ => problems,
+	};
+
+	private static bool IsUnknownType(ProfileProblem problem) => problem.Code is "modifier.custom.unknown" or "action.custom.unknown" or "source.custom.unknown";
 }
 
 /// <summary>An inherited route that doesn't work in this mode, because of a nearer route or a block.</summary>
@@ -294,9 +545,9 @@ public static class AxisMath
 		return size <= deadzone ? 0.0 : Math.CopySign((size - deadzone) / (1.0 - deadzone), value);
 	}
 
-	public static AxisStages Stages(ProfileDocument document, RouteDto route, double raw)
+	public static AxisStages Stages(ProfileDocument document, RouteDto route, double raw, CustomKinds? kinds)
 	{
-		if (!RouteModifier.Has(route) || RouteReading.Source(document, route) is not { } source)
+		if (!RouteModifier.Has(route) || RouteReading.Source(document, route, kinds) is not { } source)
 		{
 			return new(raw, raw, raw, double.NaN, double.NaN);
 		}
@@ -384,7 +635,7 @@ public static class RouteModifier
 		BlendedCurveDto => "Blended",
 		WhenPressedDto => "While pressed",
 		AxisValueDto => "Other axis",
-		CustomModifierDto custom => custom.Type,
+		CustomModifierDto custom => custom.Name ?? CustomText.Name(custom.Type),
 		IUnsupportedDto => "Not supported",
 		_ => string.Empty,
 	};

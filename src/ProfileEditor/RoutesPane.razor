@@ -3,21 +3,20 @@
 @inject IJSRuntime Js
 <div class="h">
 	@Tabs
-	<span id="routes-mode">@RouteRowsBuilder.ModeName(Work.Layer)</span>
+	<span id="routes-mode" class="nm"><CardText Of="new CardSubject.Mode(Work.Layer.Id)">@RouteRowsBuilder.ModeName(Work.Layer)</CardText></span>
 	<span class="d rt-count" id="routes-count">@_Count</span>
 	@if (_Filter.Length > 0)
 	{
 		<span class="m live" id="routes-filter">Filter: @_Filter</span>
-		<button class="q" id="routes-clear" title="Show all routes again (Esc)" @onclick="ClearAsync">Clear</button>
+		<button class="q" id="routes-clear" data-action="Clear the filter" title="Show all routes again (Esc)" @onclick="ClearAsync">Clear</button>
 	}
 	<span style="margin-left: auto"></span>
-	<PickerButton Id="route-add" Class="q" Title="Choose an input and an output. The route belongs to the selected mode." Then="routes-list"
-	              Page="() => PickerRoutes.Add(Work, () => SetFilter(string.Empty))">Add route</PickerButton>
+	<button class="q" id="route-add" data-action="Add route…" data-about="to @ModeTree.Name(Work.Layer)" title="Choose an input and an output. The route belongs to the selected mode. (Insert)" aria-label="Add route" aria-keyshortcuts="Insert" @onclick="OnAdd">Add route <span class="m d">Insert</span></button>
 </div>
 @* The outer element has the focus and the inner one scrolls. So the browser doesn't scroll on the arrow keys by itself. *@
 <div class="rt-list" id="routes-list" @ref="_List" tabindex="0" @onkeydown="OnKeyAsync" @onclick="FocusListAsync"
-     aria-label="Routes. Type to filter, arrows to move, Enter to override an inherited route, Delete to remove one of this mode.">
-	<LiveScreen class="rt-scroll" Id="routes-scroll" tabindex="-1" Routes="[.._Found.Select(static found => found.View.Route.Id)]">
+     role="grid" aria-label="Routes. Type to filter, arrows to move, Enter to override an inherited route, Delete to remove one of this mode.">
+	<LiveScreen class="rt-scroll" role="rowgroup" Id="routes-scroll" tabindex="-1" style="@_Weights" Routes="[.._Found.Select(static found => found.View.Route.Id)]">
 		@foreach (var found in _Found)
 		{
 			<RouteRowLine @key="(_LayerId, found.View.Route.Id)" View="found.View" InputHits="found.InputHits" OutputHits="found.OutputHits"
@@ -26,7 +25,7 @@
 		@if (_Found.Count == 0)
 		{
 			@*TODO: "or press Listen and move a control", once Listen exists. *@
-			<p class="d rt-none" id="routes-none">@(_Filter.Length > 0 ? $"Nothing contains “{_Filter}”. Esc clears the filter." : "No routes yet. Add one with Add route.")</p>
+			<p class="d rt-none" id="routes-none">@(_Filter.Length > 0 ? $"Nothing contains “{_Filter}”. Esc clears the filter." : "No routes yet. Add one with Add route or the Insert key.")</p>
 		}
 	</LiveScreen>
 </div>
@@ -39,18 +38,29 @@
 	private ImmutableArray<RouteRowView> _Rows = [];
 	private List<FoundRoute> _Found = [];
 	private ProfileDocument? _Document;
+	private ImmutableArray<ProfileProblem> _Problems;
 	private string? _LayerId;
 	private string _Filter = string.Empty;
 	private string _Count = string.Empty;
+	private string _Weights = string.Empty;
+
+	[CascadingParameter] public ControlCards? Cards { get; set; }
 
 	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
 	[Parameter] public RenderFragment? Tabs { get; set; }
+
+	/// <summary>Asks for a new route. The page does that, because it can be done from every tab.</summary>
+	[Parameter] public EventCallback OnAdd { get; set; }
+
+	/// <summary>False if a field in the details gets the focus, because a call from here could come after that.</summary>
+	[Parameter] public bool TakesFocus { get; set; } = true;
 
 	protected override void OnParametersSet()
 	{
 		// Selecting a route comes through here too and changes no row.
 		var layerId = Work.Layer.Id;
-		if (ReferenceEquals(_Document, Work.Document) && _LayerId == layerId)
+		// The problems can change without the document, when a build of custom types ends.
+		if (ReferenceEquals(_Document, Work.Document) && _Problems == Work.Problems && _LayerId == layerId)
 		{
 			return;
 		}
@@ -60,7 +70,7 @@
 			_Filter = string.Empty;
 		}
 
-		(_Document, _LayerId) = (Work.Document, layerId);
+		(_Document, _Problems, _LayerId) = (Work.Document, Work.Problems, layerId);
 
 		// Rows that look as before stay the same instance and are not rendered again.
 		var before = new Dictionary<string, RouteRowView>(_Rows.Length);
@@ -70,6 +80,9 @@
 		}
 
 		_Rows = [.._Builder.Build(Work).Select(row => before.TryGetValue(row.Route.Id, out var old) && old.SameAs(row) ? old : row)];
+
+		// Of all rows, not of those that the filter leaves, so that the columns stay where they are while typing.
+		_Weights = TextWidth.Weights(_Rows.Select(static row => row.Widths));
 		var own = _Rows.Count(static row => row.IsOwn);
 		_Count = ProfileIds.IsMain(layerId)
 			? own == 1 ? "1 route" : $"{own} routes"
@@ -80,7 +93,7 @@
 	protected override async Task OnAfterRenderAsync(bool firstRender)
 	{
 		// The list takes the keys as soon as its tab is opened.
-		if (firstRender)
+		if (firstRender && TakesFocus)
 		{
 			await FocusListAsync();
 		}
@@ -113,7 +126,7 @@
 
 	private async Task OnKeyAsync(KeyboardEventArgs args)
 	{
-		if (args.CtrlKey || args.MetaKey || args.AltKey)
+		if (args.CtrlKey || args.MetaKey || args.AltKey || Cards?.TakeKey(args.Key) == true)
 		{
 			return;
 		}

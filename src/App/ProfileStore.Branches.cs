@@ -1,0 +1,281 @@
+using System.Collections.Immutable;
+using System.Security.Cryptography;
+using SharpSticks.Profiles;
+
+namespace SharpSticks.App;
+
+// The branches of a profile and what is known of its versions: the file branches.json next to these (library design, section 6c).
+internal sealed partial class ProfileStore
+{
+	/// <summary>How many applied versions without a name stay on each branch.</summary>
+	//TODO: a setting for both limits.
+	internal int KeptApplied { get; init; } = 100;
+
+	/// <summary>The same for the automatic ones.</summary>
+	internal int KeptAutomatic { get; init; } = 50;
+
+	private string BranchesPath(string profileId) => Path.Combine(VersionFolder(profileId), "branches.json");
+
+	public BranchList Branches(string profileId)
+	{
+		try
+		{
+			lock (_Gate)
+			{
+				return ReadBranches(profileId);
+			}
+		}
+		catch (ProfileException)
+		{
+			// The profile itself is not affected. Whoever wants to change the branches gets the error.
+			return BranchList.Default;
+		}
+		catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+		{
+			return BranchList.Default;
+		}
+	}
+
+	public string? ReadBranch(string profileId, string branch)
+	{
+		var list = Branches(profileId);
+		if (branch == list.Open)
+		{
+			return Read(profileId);
+		}
+
+		return list.Find(branch)?.State is { } state && StoredVersion.Parse(state) is { } version ? ReadVersion(profileId, version) : null;
+	}
+
+	public string CreateBranch(string profileId, string source, string name, string start) => Change(profileId, path =>
+	{
+		var list = ReadBranches(profileId);
+		if (list.Find(source) is null)
+		{
+			throw NoBranch(source);
+		}
+
+		Directory.CreateDirectory(VersionFolder(profileId));
+		list = KeepOldState(profileId, path, list);
+		var from = list.Find(source)!.State!;
+		if (File.ReadAllText(VersionPath(profileId, from)) != start)
+		{
+			from = NewVersion(profileId);
+			list = Keep(profileId, list, from, source, start, VersionInfo.BranchPoint);
+		}
+
+		var id = "b-" + Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(6));
+		var free = name;
+		for (var number = 2; list.Branches.Any(branch => string.Equals(branch.Name, free, StringComparison.OrdinalIgnoreCase)); number++)
+		{
+			free = $"{name} {number}";
+		}
+
+		WriteBranches(profileId, list with { Branches = [..list.Branches, new() { Id = id, Name = free, From = from }] });
+		return id;
+	});
+
+	public void RenameBranch(string profileId, string branch, string name) => Change(profileId, _ =>
+	{
+		var list = ReadBranches(profileId);
+		WriteBranches(profileId, list.With((list.Find(branch) ?? throw NoBranch(branch)) with { Name = name }));
+		return true;
+	});
+
+	public void DeleteBranch(string profileId, string branch) => Change(profileId, _ =>
+	{
+		var list = ReadBranches(profileId);
+		var removed = list.Find(branch) ?? throw NoBranch(branch);
+		if (branch == list.Open)
+		{
+			throw BranchList.Error("branch.open", $"“{removed.Name}” is the branch that runs. Apply another one first.");
+		}
+
+		if (list.Branches.FirstOrDefault(other => other.From is { } from && list.BranchOf(from) == branch) is { } child)
+		{
+			throw BranchList.Error("branch.start", $"“{child.Name}” starts from “{removed.Name}”.");
+		}
+
+		// Where it began is of no use without it, unless another branch began there too. Named versions stay in the list.
+		var names = Names(profileId);
+		var gone = names.Where(version => list.BranchOf(version) == branch && list.Versions.GetValueOrDefault(version)?.Name is null).ToHashSet();
+		if (removed.From is { } start && list.Versions.GetValueOrDefault(start)?.Kind == VersionInfo.BranchPoint
+		    && !list.Branches.Any(other => other != removed && other.From == start))
+		{
+			gone.Add(start);
+		}
+
+		// The list first: files that stay behind do no harm, but a list that names missing ones does.
+		WriteBranches(profileId, list.Without(gone, names) with { Branches = list.Branches.Remove(removed) });
+		File.Delete(DraftPath(profileId, branch));
+		foreach (var version in gone)
+		{
+			File.Delete(VersionPath(profileId, version));
+		}
+
+		return true;
+	});
+
+	public StoredVersion KeepVersion(string profileId, string branch, string json, string? name) => Change(profileId, _ =>
+	{
+		Directory.CreateDirectory(VersionFolder(profileId));
+		var list = ReadBranches(profileId);
+		if (list.Find(branch) is null)
+		{
+			throw NoBranch(branch);
+		}
+
+		var version = NewVersion(profileId);
+		WriteBranches(profileId, Keep(profileId, list, version, branch, json, VersionInfo.Automatic, name));
+		Thin(profileId);
+		return StoredVersion.Parse(version)!;
+	});
+
+	public void NameVersion(string profileId, StoredVersion version, string? name) => Change(profileId, _ =>
+	{
+		if (!File.Exists(VersionPath(profileId, version.Version)))
+		{
+			throw BranchList.Error("version.unknown", $"There is no version '{version.Version}' of this profile.");
+		}
+
+		var list = ReadBranches(profileId);
+		WriteBranches(profileId, list with { Versions = list.Versions.SetItem(version.Version, list.InfoOf(version.Version, Names(profileId)) with { Name = name }) });
+		return true;
+	});
+
+	public void NoteStart(string profileId) => Change(profileId, path =>
+	{
+		Directory.CreateDirectory(VersionFolder(profileId));
+		var list = ReadBranches(profileId);
+		var now = KeepOldState(profileId, path, list);
+		if (now != list)
+		{
+			WriteBranches(profileId, now);
+			Thin(profileId);
+		}
+
+		return true;
+	});
+
+	/// <summary>Does something with the profile's files, alone.</summary>
+	/// <param name="change">Gets the path of the profile's own file.</param>
+	private T Change<T>(string profileId, Func<string, T> change)
+	{
+		if (Find(profileId) is not { } entry)
+		{
+			throw Unreadable(string.Empty, new FileNotFoundException($"There is no profile '{profileId}'."));
+		}
+
+		try
+		{
+			lock (_Gate)
+			{
+				return change(entry.Path);
+			}
+		}
+		catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+		{
+			throw Unreadable(string.Empty, exception);
+		}
+	}
+
+	// Under the gate, as all below.
+	private BranchList ReadBranches(string profileId)
+	{
+		var path = BranchesPath(profileId);
+		return File.Exists(path) ? BranchList.Parse(File.ReadAllText(path)) : BranchList.Default;
+	}
+
+	private void WriteBranches(string profileId, BranchList list) => SafeWrite.Replace(BranchesPath(profileId), list.Write());
+
+	private List<string> Names(string profileId) => [..Versions(profileId).Select(static version => version.Version)];
+
+	/// <summary>Adds a version. The caller writes the list.</summary>
+	/// <param name="kind">See <see cref="VersionInfo.Kind"/>.</param>
+	private BranchList Keep(string profileId, BranchList list, string version, string branch, string json, string? kind, string? name = null)
+	{
+		var parent = list.Tip(branch, Names(profileId));
+		string? about = null;
+		try
+		{
+			about = parent is null ? null : VersionText.About(ProfileJson.Parse(File.ReadAllText(VersionPath(profileId, parent))), ProfileJson.Parse(json));
+		}
+		catch (Exception exception) when (exception is ProfileException or IOException or UnauthorizedAccessException)
+		{
+			// One of them was broken by hand. The version just doesn't say what is new in it.
+		}
+
+		File.WriteAllText(VersionPath(profileId, version), json);
+		var info = new VersionInfo { Branch = branch, Parent = parent, Kind = kind, Name = name, About = about, Globals = GlobalsOf?.Invoke(json) };
+		return list with { Versions = list.Versions.SetItem(version, info) };
+	}
+
+	/// <summary>Deletes the versions beyond the limits.</summary>
+	private void Thin(string profileId)
+	{
+		var names = Names(profileId);
+		var list = ReadBranches(profileId);
+		var gone = list.Superfluous(names, KeptApplied, KeptAutomatic);
+		if (gone.Count == 0)
+		{
+			return;
+		}
+
+		WriteBranches(profileId, list.Without(gone, names));
+		foreach (var version in gone)
+		{
+			File.Delete(VersionPath(profileId, version));
+		}
+	}
+
+	/// <summary>
+	/// Keeps what is in the profile's file, unless there is a version of it already. There isn't after edits that
+	/// were saved, or if the file was changed by hand. A version that was used with other packages for all profiles is not
+	/// the same state.
+	/// </summary>
+	/// <returns>The list, in which the branch that runs has that version as its applied one.</returns>
+	private BranchList KeepOldState(string profileId, string path, BranchList list)
+	{
+		var open = list.Find(list.Open)!;
+		var text = File.ReadAllText(path);
+		var globals = GlobalsOf?.Invoke(text) ?? [];
+		var hasText = false;
+		foreach (var known in (string?[])[open.State, list.Tip(open.Id, Names(profileId))])
+		{
+			if (known is null || !File.Exists(VersionPath(profileId, known)) || File.ReadAllText(VersionPath(profileId, known)) != text)
+			{
+				continue;
+			}
+
+			hasText = true;
+			if ((list.Versions.GetValueOrDefault(known)?.Globals ?? []).SequenceEqual(globals))
+			{
+				return open.State == known ? list : list.With(open with { Applied = known });
+			}
+		}
+
+		// It was made when the file was written, unless only the packages are others. The time has to sort before what comes
+		// next, and no other version may be overwritten.
+		var saved = StoredVersion.NameFor(File.GetLastWriteTimeUtc(path));
+		if (hasText || string.CompareOrdinal(saved, StoredVersion.NameFor(DateTimeOffset.UtcNow)) >= 0 || File.Exists(VersionPath(profileId, saved)))
+		{
+			saved = NewVersion(profileId);
+		}
+
+		return Keep(profileId, list, saved, open.Id, text, VersionInfo.Automatic).With(open with { Applied = saved });
+	}
+
+	/// <summary>A name that no version has. It sorts after all that were made before.</summary>
+	private string NewVersion(string profileId)
+	{
+		var time = DateTimeOffset.UtcNow;
+		while (File.Exists(VersionPath(profileId, StoredVersion.NameFor(time))))
+		{
+			time = time.AddMilliseconds(1);
+		}
+
+		return StoredVersion.NameFor(time);
+	}
+
+	private static ProfileException NoBranch(string branch) => BranchList.Error("branch.unknown", $"There is no branch '{branch}' anymore.");
+}

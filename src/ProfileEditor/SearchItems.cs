@@ -25,13 +25,28 @@ public sealed record SearchItem(SearchGroup Group, string Title, string Detail =
 	/// <summary>A second group that shows it too, such as Macros for a route with a macro.</summary>
 	public SearchGroup? AlsoIn { get; init; }
 
+	/// <summary>A part of the detail that finds it too, such as the input of a route.</summary>
+	public string? Also { get; init; }
+
 	public Place? Place { get; init; }
+
+	/// <summary>What it is about, for its card.</summary>
+	public CardSubject? Of { get; init; }
+
+	/// <summary>The shortcut of an action.</summary>
+	public string? Keys { get; init; }
 
 	/// <summary>Used if there is no place.</summary>
 	public Func<Task>? Run { get; init; }
 
 	/// <summary>Makes something that doesn't exist yet. Such lines come last.</summary>
 	public bool IsNew { get; init; }
+
+	/// <summary>It is about what is selected and shown, so it comes before the others.</summary>
+	public bool IsHere { get; init; }
+
+	/// <summary>Why it can't be done now. Null if it can.</summary>
+	public string? Disabled { get; init; }
 
 	public bool IsIn(SearchGroup group) => group == SearchGroup.All || group == Group || group == AlsoIn;
 }
@@ -54,10 +69,15 @@ public static class SearchItems
 
 		foreach (var route in document.Routes.OrEmpty())
 		{
-			items.Add(new(SearchGroup.Routes, PlaceText.Route(text, route), ModeTree.Name(layers, route.Layer))
+			// The input is in the name of a macro already.
+			var mode = ModeTree.Name(layers, route.Layer);
+			var input = text.Line(route).Input.Full;
+			items.Add(new(SearchGroup.Routes, text.Name(route), route is MacroRouteDto ? $"macro, {mode}" : $"from {input}, {mode}")
 			{
+				Also = input,
 				AlsoIn = route is MacroRouteDto ? SearchGroup.Macros : null,
 				Place = here with { Mode = route.Layer, Route = route.Id },
+				Of = Endpoint.Join([..text.Line(route).Input.Links, ..text.Outputs(route).SelectMany(static end => end.Links)], ", "),
 			});
 		}
 
@@ -66,6 +86,7 @@ public static class SearchItems
 			items.Add(new(SearchGroup.Modes, ModeTree.Name(layer),
 				ModeTree.ParentId(layer) is { } parent ? $"child of {ModeTree.Name(layers, parent)}" : string.Empty)
 			{
+				Of = new CardSubject.Mode(layer.Id),
 				Place = here with { Mode = layer.Id },
 			});
 		}
@@ -78,10 +99,10 @@ public static class SearchItems
 
 		foreach (var (id, curve) in document.Curves ?? ImmutableSortedDictionary<string, ModifierDto>.Empty)
 		{
-			//TODO: curves that no route uses, once a curve has a place of its own.
+			// One that no route uses has no place to go to. The select in the details of a route lists those.
 			if (PlaceText.OfCurve(work, id) is { } place)
 			{
-				items.Add(new(SearchGroup.Curves, curve.Name ?? RouteModifier.Shape(document, curve), Describe(curve)) { Place = place });
+				items.Add(new(SearchGroup.Curves, SharedModifiers.Name(document, curve), Describe(curve)) { Place = place, Of = new CardSubject.Modifier(id) });
 			}
 		}
 
@@ -91,6 +112,7 @@ public static class SearchItems
 				device.Identities?.Values.Select(static identity => identity.ProductName).FirstOrDefault(static name => name is not null) ?? "not assigned")
 			{
 				Place = here with { Tab = EditorTab.Devices, Device = PlaceText.DeviceKey(alias) },
+				Of = new CardSubject.Device(PlaceText.DeviceKey(alias)),
 			});
 		}
 
@@ -99,6 +121,7 @@ public static class SearchItems
 			items.Add(new(SearchGroup.Devices, output.Name ?? id, $"output, vJoy {output.DeviceId}")
 			{
 				Place = here with { Tab = EditorTab.Devices, Device = PlaceText.OutputKey(id) },
+				Of = new CardSubject.Device(PlaceText.OutputKey(id)),
 			});
 		}
 
@@ -119,6 +142,7 @@ public static class SearchItems
 						items.Add(new(group, line.End.Name, line.End.Origin)
 						{
 							Place = here with { Tab = tab, Group = controls.Id, Origin = line.Origin },
+							Of = line.End,
 						});
 					}
 				}
@@ -140,20 +164,38 @@ public static class SearchItems
 
 	/// <summary>
 	/// The lines that match, best first: at the start, at the start of a word, inside of one, and then
-	/// with gaps. New things are after them.
+	/// with gaps. Of those that match as well as each other, what can be done here comes first and what can't be
+	/// done now last. Without a text, everything about what is selected is at the top.
 	/// </summary>
 	public static List<SearchHit> Find(IEnumerable<SearchItem> items, SearchGroup group, string query)
 	{
 		var found = new List<(SearchHit Hit, int Score)>();
 		foreach (var item in items)
 		{
-			if (item.IsIn(group) && ControlsFilter.Match(item.Title, query) is { } hits)
+			if (!item.IsIn(group))
+			{
+				continue;
+			}
+
+			if (ControlsFilter.Match(item.Title, query) is { } hits)
 			{
 				found.Add((new(item, hits), Score(item.Title, hits)));
 			}
+			else if (item.Also is { } also && ControlsFilter.Match(also, query) is { } others)
+			{
+				// After those that are called like that.
+				found.Add((new(item, []), 1000 + Score(also, others)));
+			}
 		}
 
-		return [..found.OrderBy(static entry => entry.Score).Select(static entry => entry.Hit)];
+		return
+		[
+			..found.OrderBy(static entry => entry.Score)
+				.ThenBy(entry => query.Length > 0 && entry.Hit.Item.Disabled is not null)
+				.ThenByDescending(static entry => entry.Hit.Item.IsHere)
+				.ThenBy(static entry => entry.Hit.Item.Disabled is not null)
+				.Select(static entry => entry.Hit),
+		];
 	}
 
 	private static int Score(string title, int[] hits)
@@ -170,7 +212,7 @@ public static class SearchItems
 			: 2;
 	}
 
-	private static string Describe(ModifierDto curve) => curve switch
+	internal static string Describe(ModifierDto curve) => curve switch
 	{
 		CurveDto plain => string.Create(CultureInfo.InvariantCulture, $"max {plain.Max ?? 1.0:0.##}, exponent {plain.Exponent ?? 1.0:0.##}"),
 		BlendedCurveDto => "blended",

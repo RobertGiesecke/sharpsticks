@@ -24,6 +24,9 @@ public sealed record ProfileExportSource
 	public ImmutableArray<AvailableInputDevice> ConnectedInputs { get; init; } = [];
 
 	public ImmutableArray<AvailableOutputDevice> ConnectedOutputs { get; init; } = [];
+
+	/// <summary>The script's own types that a profile can store. Any other becomes a placeholder.</summary>
+	public CustomKinds? CustomTypes { get; init; }
 }
 
 public sealed record ExportedProfile
@@ -41,10 +44,13 @@ public sealed record ExportedProfile
 /// Writes the setup of a script as a profile. Opens no device. What a profile can't express
 /// becomes a placeholder at its position, so nothing is left out silently.
 /// </summary>
-public static class ProfileExporter
+public static partial class ProfileExporter
 {
 	public const string Unsupported = "type.unknown";
 	public const string CustomModifier = "modifier.no-config";
+
+	/// <summary>The type can be stored, but not with the settings this object has.</summary>
+	public const string NotWritten = "type.not-written";
 
 	public static ExportedProfile Export(ProfileExportSource source)
 	{
@@ -52,14 +58,14 @@ public static class ProfileExporter
 		return new()
 		{
 			Document = document,
-			Problems = ProfileValidator.Validate(LoadedProfile.FromDocument(document)),
+			Problems = ProfileValidator.Validate(LoadedProfile.FromDocument(document), source.CustomTypes),
 		};
 	}
 
 	/// <summary>One route of the profile: a single runtime route, or several that belong together.</summary>
 	private sealed record Unit(string Layer, IRoute Route, ImmutableArray<AxisZoneRoute> Zones);
 
-	private sealed class Exporter(ProfileExportSource source)
+	private sealed partial class Exporter(ProfileExportSource source)
 	{
 		private readonly HashSet<string> _Ids = new(ProfileIds.Comparer) { LayerDto.MainId };
 		private readonly Dictionary<string, string> _LayerIds = new(ProfileIds.Comparer) { [LayerDto.MainId] = LayerDto.MainId };
@@ -111,11 +117,13 @@ public static class ProfileExporter
 					ExportedAt = source.ExportedAt,
 					Library = source.Library,
 					Os = DeviceMatching.CurrentPlatform,
-					Notes = source.Notes is { IsDefaultOrEmpty: false } notes ? notes : null,
+					Notes = Notes(),
 				},
+				Packages = _Packages.Count > 0 ? [.._Packages.Values] : null,
 				Devices = _Devices.Values.ToImmutableSortedDictionary(static d => d.Alias, static d => d.Dto),
 				Outputs = _Outputs.ToImmutableSortedDictionary(static o => o.Value.Id, o => ToOutput(o.Key, o.Value.Names)),
 				Curves = _Curves.Count > 0 ? _Curves.ToImmutable() : null,
+				Computed = _Computed.Count > 0 ? _Computed.ToImmutable() : null,
 				Layers = layers,
 				LayerControls = layerControls.Length > 0 ? layerControls : null,
 				Routes = routes,
@@ -379,7 +387,7 @@ public static class ProfileExporter
 			Macros.ActivateLayerAction activate => new ActivateLayerDto { Layer = LayerId(activate.Layer) },
 			Macros.DeactivateLayerAction deactivate => new DeactivateLayerDto { Layer = LayerId(deactivate.Layer) },
 			Macros.CycleLayersAction cycle => new CycleLayersActionDto { Layers = [..cycle.Layers.OrEmpty().Select(LayerId)] },
-			_ => new UnsupportedActionDto { Description = Describe(action), Reason = Unsupported },
+			_ => CustomAction(action),
 		};
 
 		private static ScrollDirection Direction(ScrollAxis axis, int amount) => (axis, amount < 0) switch
@@ -408,6 +416,8 @@ public static class ProfileExporter
 				Axis = mouse.Axis, Mode = Unless(mouse.Mode, MouseAxisMode.VirtualStick), CountsPerUnit = mouse.CountsPerUnit,
 				Invert = Unless(mouse.Invert, false), Recenter = mouse.Recenter is { } recenter ? Source(recenter) : null,
 			},
+			IComputedAxisSource computed => ComputedAxis(computed),
+			ComputedAxisBinding computed => ComputedAxis(computed.Source, computed.Invert, computed.Deadzone),
 			_ => new UnsupportedAxisSourceDto { Description = Describe(axisSource), Reason = Unsupported },
 		};
 
@@ -417,6 +427,7 @@ public static class ProfileExporter
 			KeyBinding key => new KeySourceDto { Key = key.Key },
 			MouseButtonBinding mouse => new MouseButtonSourceDto { Button = mouse.Button },
 			ProcessCondition process => new ProcessSourceDto { Program = process.ProcessName, Condition = process.Kind },
+			IComputedButtonSource computed => ComputedButton(computed),
 			_ => new UnsupportedButtonSourceDto { Description = Describe(buttonSource), Reason = Unsupported },
 		};
 
@@ -518,6 +529,9 @@ public static class ProfileExporter
 				case AxisBindingWithModifier axisValue:
 					Count(axisValue.Modifier, key + "|value", label, role);
 					break;
+				default:
+					CountAll(CustomParts(modifier), key + "|custom", label, role + " part");
+					break;
 			}
 		}
 
@@ -542,7 +556,7 @@ public static class ProfileExporter
 			}
 		}
 
-		private static IEnumerable<IAxisModifier> Parts(IAxisModifier? modifier)
+		private IEnumerable<IAxisModifier> Parts(IAxisModifier? modifier)
 		{
 			IEnumerable<IAxisModifier?> parts = modifier switch
 			{
@@ -550,7 +564,8 @@ public static class ProfileExporter
 					[blended.NormalCurve, blended.PrecisionCurve, blended.BlendFactorCurve, ..blended.ModifierAxes.OrEmpty()],
 				WhenButtonPressedAxisModifier whenPressed => [whenPressed.WhenPressed, whenPressed.WhenNotPressed],
 				AxisBindingWithModifier axisValue => [axisValue.Modifier],
-				_ => [],
+				null => [],
+				_ => CustomParts(modifier),
 			};
 			return parts.OfType<IAxisModifier>();
 		}
@@ -639,7 +654,7 @@ public static class ProfileExporter
 				case AxisBindingWithModifier axis:
 					return new AxisValueDto { Source = Source(axis.SourceAxis), Modifier = Modifier(axis.Modifier) };
 				default:
-					return new UnsupportedModifierDto { Description = Describe(modifier), Reason = CustomModifier };
+					return CustomDefinition(modifier);
 			}
 		}
 
@@ -770,6 +785,7 @@ public static class ProfileExporter
 		{
 			AxisBinding axis => $"{Device(axis.DeviceId).Alias}.{axis.Axis}",
 			MouseAxisBinding mouse => $"mouse.{mouse.Axis}",
+			ComputedAxisBinding computed => Describe(computed.Source),
 			_ => Describe(axisSource),
 		};
 
@@ -798,6 +814,7 @@ public static class ProfileExporter
 			AxisBinding axis => Device(axis.DeviceId).Names?.Axes.Where(name => name.Axis == axis.Axis)
 				.Select(static name => name.Name).FirstOrDefault() ?? axis.Axis.ToStringFast(),
 			MouseAxisBinding mouse => $"Mouse {mouse.Axis}",
+			ComputedAxisBinding computed => Describe(computed.Source),
 			_ => Describe(axisSource),
 		};
 

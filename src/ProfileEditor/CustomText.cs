@@ -1,0 +1,225 @@
+using System.Collections.Immutable;
+using System.Globalization;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.Json.Serialization.Metadata;
+using SharpSticks.InputAbstractions;
+using SharpSticks.Profiles;
+
+namespace SharpSticks.ProfileEditor;
+
+/// <summary>Custom types and their settings in the words of the user.</summary>
+public static class CustomText
+{
+	private const string ValuesPart = ".values.";
+
+	// What a computed input has instead.
+	private const string SettingsPart = ".settings.";
+
+	/// <summary>The label from its code, or the last part of its name in words: "globals.mouseAssist" is "Mouse assist".</summary>
+	public static string Name(CustomSchema schema) => schema.Label is { Length: > 0 } label ? label : Name(schema.Type);
+
+	public static string Name(string type) => Words(type[(type.LastIndexOf('.') + 1)..]);
+
+	public static string Name(Workspace work, string type, string? package) =>
+		work.Kinds.Find(type, package) is { } kind ? Name(kind.Schema) : Name(type);
+
+	public static string Time(CustomBuildVersion? version) =>
+		version is null ? "?" : version.BuiltAt.ToLocalTime().ToString("HH:mm", CultureInfo.InvariantCulture);
+
+	/// <summary>The file is in the solution for all profiles.</summary>
+	public static bool IsGlobal(string file) => file.StartsWith("globals/", StringComparison.Ordinal);
+
+	/// <summary>
+	/// What Apply says while the newest code isn't the one in use. Null if the profile doesn't use any, or there is
+	/// nothing newer.
+	/// </summary>
+	public static string? ApplyNote(Workspace work) =>
+		work.Custom is { Status: CustomBuildStatus.Ok, Newer: { } newer } state && CustomCodeNeed.UsesCustomTypes(LoadedProfile.FromDocument(work.Document))
+			? $"Uses the extensions loaded at {(state.Loaded?.LoadedAt is { } at ? at.ToLocalTime().ToString("HH:mm", CultureInfo.InvariantCulture) : "?")}. "
+			  + newer switch
+			  {
+				  CustomBuildStatus.Ok => "Newer code is built.",
+				  CustomBuildStatus.Failed when !state.PackagesToAgree.IsDefaultOrEmpty => "Newer code needs your permission.",
+				  CustomBuildStatus.Failed => "Newer code doesn’t build.",
+				  _ => "Newer code is being built.",
+			  }
+			: null;
+
+	public const string NeedsPermission = "This profile’s extensions need your permission.";
+
+	/// <summary>Why the code has to be loaded again.</summary>
+	public static string StaleTitle(CustomBuildState state) =>
+		$"Your code was built at {Time(state.Built)}. The editor still uses the code from {Time(state.Loaded)}.";
+
+	/// <summary>Where its code is.</summary>
+	public static string Origin(CustomSchema schema) => schema.Package ?? "your own code";
+
+	/// <summary>What a place shows whose type isn't there.</summary>
+	public static string Needs(Workspace work, string type, string? package) =>
+		work.Custom?.Status == CustomBuildStatus.Building ? "building your code…"
+		: package is null ? $"needs {type}"
+		: $"needs {type} from {package}";
+
+	public static string Label(CustomSettingSchema setting)
+	{
+		var name = setting.Label is { Length: > 0 } label ? label : Words(WithoutUnit(setting));
+		return Unit(setting) is { } unit ? $"{name}, {unit}" : name;
+	}
+
+	private static string WithoutUnit(CustomSettingSchema setting) =>
+		setting.Value == CustomValueKinds.Duration && setting.Name.EndsWith("Ms", StringComparison.Ordinal) ? setting.Name[..^2] : setting.Name;
+
+	private static string? Unit(CustomSettingSchema setting) => setting.Value switch
+	{
+		CustomValueKinds.Duration => "ms",
+		CustomValueKinds.PerSecond => "per second",
+		CustomValueKinds.MouseCounts => "counts",
+		_ => null,
+	};
+
+	/// <summary>"mouseDelta" is "Mouse delta".</summary>
+	public static string Words(string name)
+	{
+		var text = new StringBuilder(name.Length + 4);
+		foreach (var letter in name)
+		{
+			if (text.Length == 0)
+			{
+				text.Append(char.ToUpperInvariant(letter));
+			}
+			else if (letter is '-' or '_')
+			{
+				text.Append(' ');
+			}
+			else if (char.IsUpper(letter) && !char.IsUpper(text[^1]))
+			{
+				text.Append(' ').Append(char.ToLowerInvariant(letter));
+			}
+			else
+			{
+				text.Append(letter);
+			}
+		}
+
+		return text.ToString();
+	}
+
+	/// <summary>One line with the settings that are stored.</summary>
+	public static string Summary(Workspace work, CustomSchema schema, JsonObject values)
+	{
+		var stored = CustomValueJson.ToElement(values);
+		var parts = schema.Properties.OrEmpty()
+			.Where(setting => stored.TryGetProperty(setting.Name, out _))
+			.Select(setting => $"{Words(setting.Label ?? WithoutUnit(setting))}: {Text(work, setting, stored.GetProperty(setting.Name))}")
+			.ToList();
+		return parts.Count == 0 ? "Usual settings" : string.Join(", ", parts);
+	}
+
+	private static string Text(Workspace work, CustomSettingSchema setting, JsonElement value) => value.ValueKind == JsonValueKind.Array && setting.List
+		? value.GetArrayLength() == 0 ? "none" : string.Join(" + ", value.EnumerateArray().Select(item => One(work, setting, item)))
+		: One(work, setting, value);
+
+	/// <summary>One value, by the user's names.</summary>
+	public static string One(Workspace work, CustomSettingSchema setting, JsonElement value)
+	{
+		if (value.ValueKind == JsonValueKind.Null)
+		{
+			return "none";
+		}
+
+		var document = work.Document;
+		var text = new RouteText(document);
+		var plain = value.ValueKind == JsonValueKind.String ? value.GetString()! : value.GetRawText();
+		return setting.Value switch
+		{
+			CustomValueKinds.Boolean => value.ValueKind == JsonValueKind.True ? "on" : "off",
+			CustomValueKinds.Duration => $"{plain} ms",
+			CustomValueKinds.Enum => Words(plain),
+			CustomValueKinds.InputDevice => document.Devices?.GetValueOrDefault(plain)?.Name ?? plain,
+			CustomValueKinds.OutputDevice => document.Outputs?.GetValueOrDefault(plain)?.Name ?? plain,
+			CustomValueKinds.Layer => ModeTree.Name(work.Layers, plain),
+			CustomValueKinds.AxisSource => Read(value, ProfileJsonContext.Default.AxisSourceDto) is { } axis ? text.Source(axis).Name : "?",
+			CustomValueKinds.ButtonSource => Read(value, ProfileJsonContext.Default.ButtonSourceDto) is { } button ? text.Source(button).Name : "?",
+			CustomValueKinds.ButtonTarget => Read(value, ProfileJsonContext.Default.ButtonTargetDto) is { } target ? text.Target(target).Name : "?",
+			CustomValueKinds.Modifier => Read(value, ProfileJsonContext.Default.ModifierDto) is { } modifier ? RouteModifier.Shape(document, modifier) : "?",
+			CustomValueKinds.MacroAction => Read(value, ProfileJsonContext.Default.MacroActionDto) is { } action ? Step(text, action) : "?",
+			_ => plain,
+		};
+	}
+
+	private static string Step(RouteText text, MacroActionDto action)
+	{
+		var (word, what) = text.Step(action);
+		return $"{word} {what}".Trim();
+	}
+
+	/// <summary>Null if it isn't one. The problems then say what is wrong with it.</summary>
+	public static T? Read<T>(JsonElement? value, JsonTypeInfo<T> type) where T : class
+	{
+		if (value is not { ValueKind: JsonValueKind.Object } json)
+		{
+			return null;
+		}
+
+		try
+		{
+			return CustomValueJson.Read(json, type);
+		}
+		catch (Exception exception) when (exception is JsonException or ProfileException)
+		{
+			return null;
+		}
+	}
+
+	/// <summary>The kinds that the setting takes. A setting without a list takes all.</summary>
+	public static bool Accepts<T>(CustomSettingSchema setting, T value, JsonTypeInfo<T> type) where T : class =>
+		setting.Accepts.IsDefaultOrEmpty
+		|| JsonSerializer.SerializeToElement(value, type).TryGetProperty(ProfileJson.Discriminator, out var kind) && setting.Accepts.Contains(kind.GetString()!);
+
+	public static string Number(double value) => value.ToString("0.########", CultureInfo.InvariantCulture);
+
+	/// <summary>The id of the field for a path such as <c>routes[0].modifier.values.strength</c>.</summary>
+	public static string FieldId(string path)
+	{
+		var id = new StringBuilder("custom-", path.Length + 8);
+		foreach (var letter in path)
+		{
+			id.Append(char.IsAsciiLetterOrDigit(letter) ? letter : '-');
+		}
+
+		return id.ToString();
+	}
+
+	/// <summary>The field where a problem is fixed. Null if it isn't about a setting of a custom type.</summary>
+	public static string? FieldOf(ProfileProblem problem)
+	{
+		var part = ValuesPart;
+		var values = problem.Path.LastIndexOf(part, StringComparison.Ordinal);
+		if (values < 0 && ComputedInputs.IdOf(problem) is not null)
+		{
+			part = SettingsPart;
+			values = problem.Path.IndexOf(part, StringComparison.Ordinal);
+		}
+
+		if (values < 0)
+		{
+			return null;
+		}
+
+		// The entry of a list has its own field, but nothing further in has one.
+		var end = problem.Path.IndexOf('.', values + part.Length);
+		return FieldId(end < 0 ? problem.Path : problem.Path[..end]);
+	}
+
+	/// <summary>
+	/// Whether a problem is about this value, and not about a setting of a custom type inside it, which shows
+	/// its own. A type that isn't there is said in place of its form.
+	/// </summary>
+	public static bool IsAbout(ProfileProblem problem, string path) =>
+		problem.Code is not ("modifier.custom.unknown" or "action.custom.unknown" or "source.custom.unknown")
+		&& problem.Path.StartsWith(path, StringComparison.Ordinal)
+		&& (problem.Path.Length == path.Length || problem.Path[path.Length] is '.' or '[')
+		&& problem.Path.IndexOf(ValuesPart, path.Length, StringComparison.Ordinal) < 0;
+}

@@ -6,7 +6,7 @@
 	</span>
 	@if (Work.Errors == 0)
 	{
-		<button class="b im-done" id="import-done" title="Hide this summary." @onclick="() => Work.Edit(ImportInfo.Close)">Done</button>
+		<button class="b im-done" id="import-done" data-action="Finish the import" title="Hide this summary." @onclick="() => Work.Edit(ImportInfo.Close)">Done</button>
 	}
 </div>
 @if (Work.Errors > 0)
@@ -15,10 +15,14 @@
 	@foreach (var problem in Work.Problems.Where(static problem => problem.Severity == ProblemSeverity.Error))
 	{
 		var (where, why) = ImportInfo.Describe(Work, problem);
-		<button class="row im-todo" data-path="@problem.Path" title="Go there to replace or remove it." @onclick="() => OnGo.InvokeAsync(problem)">
-			<span class="nm">@where</span>
-			<span class="small bad">@why</span>
-		</button>
+		<div class="with-links problem-line">
+			<a class="row im-todo" href="@Cards?.Href(PlaceText.Of(Work, problem))" draggable="false" data-path="@problem.Path" title="Go there to replace or remove it." data-action=""
+			   @onclick="args => Cards!.FollowAsync(args, () => OnGo.InvokeAsync(problem))">
+				<span class="nm"><CardText Of="ProblemText.Controls(Work, problem)" Title="@where">@where</CardText></span>
+				<span class="small bad">@why</span>
+			</a>
+			<ControlLink End="ProblemText.Controls(Work, problem)" IsIcon="true"/>
+		</div>
 	}
 }
 @if (_Curves.Count > 0)
@@ -29,7 +33,7 @@
 		{
 			if (Work.Document.Curves?.GetValueOrDefault(id) is { } curve)
 			{
-				<input class="f" @key="id" data-curve="@id" aria-label="Name of a curve" placeholder="@id" value="@curve.Name"
+				<input class="f" @key="id" data-curve="@id" data-action="Rename imported curve…" data-about="@(curve.Name ?? id)" aria-label="Name of a curve" placeholder="@id" value="@curve.Name"
 				       @oninput="args => Rename(id, (string?)args.Value)" @onblur="Work.EndStep"/>
 			}
 		}
@@ -49,6 +53,8 @@
 
 	// Renaming takes the mark away, but the field has to stay while the user types.
 	private readonly List<string> _Curves = [];
+
+	[CascadingParameter] public ControlCards? Cards { get; set; }
 
 	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
 

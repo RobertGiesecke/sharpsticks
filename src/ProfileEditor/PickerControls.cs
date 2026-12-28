@@ -6,15 +6,12 @@ using SharpSticks.Profiles;
 
 namespace SharpSticks.ProfileEditor;
 
-/// <summary>What the user chose, and what has to change in the profile so that it exists or has its name.</summary>
-public sealed record Picked<T>(T Value, Func<ProfileDocument, ProfileDocument>? Prepare = null)
-{
-	public ProfileDocument Apply(ProfileDocument document) => Prepare?.Invoke(document) ?? document;
-}
-
 /// <summary>The questions that ask for an input, an output, a mode, a curve or a duration.</summary>
 public static class PickerControls
 {
+	/// <summary>The line of a control that a device reports. The default if it is no answer.</summary>
+	private delegate (ControlGroup Group, ControlLine Line) Finder(LiveControls live, LiveControl control);
+
 	private const string Free = "Not used yet";
 
 	// The profile allows a day at most.
@@ -31,7 +28,9 @@ public static class PickerControls
 	/// <param name="accepts">Whether a control is a possible answer.</param>
 	/// <param name="done">Gets the answer. Returns the next question or null.</param>
 	public static PickerPage Input(Workspace work, string title, Func<object, bool> accepts, Func<Picked<object>, PickerPage?> done) =>
-		Controls("input", title, Lines(ControlsModel.Inputs(work), accepts), done, []);
+		Controls("input", title, Lines(ControlsModel.Inputs(work), accepts), done, [], typed => PickerCustom.NewInputs(work, typed, accepts, done),
+			// The device can have more than the profile knows.
+			(live, control) => Lines(ControlsModel.Inputs(work, live), accepts).FirstOrDefault(entry => entry.Group.Id == control.Group && entry.Line.Origin == control.Origin));
 
 	/// <param name="work">The profile.</param>
 	/// <param name="title">The question.</param>
@@ -55,6 +54,7 @@ public static class PickerControls
 				{
 					Text = ModeTree.Name(layer),
 					Sub = ModeTree.ParentId(layer) is { } parent ? $"child of {ModeTree.Name(work.Layers, parent)}" : string.Empty,
+					Of = new CardSubject.Mode(layer.Id),
 					Choose = () => done(new(layer.Id)),
 				}),
 			],
@@ -94,6 +94,7 @@ public static class PickerControls
 					Text = entry.Name,
 					Sub = $"max {Number(entry.Curve.Max ?? 1.0)}, exponent {Number(entry.Curve.Exponent ?? 1.0)}",
 					Category = "Curve",
+					Of = new CardSubject.Modifier(entry.Id),
 					Choose = () => done(new(new CurveReferenceDto { Curve = entry.Id })),
 				}),
 		],
@@ -116,7 +117,7 @@ public static class PickerControls
 					return done(new(new CurveReferenceDto { Curve = id }, document => document with
 					{
 						Curves = (document.Curves ?? ImmutableSortedDictionary<string, ModifierDto>.Empty)
-							.SetItem(id, start with { Name = typed, AutoName = null }),
+							.SetItem(id, start with { Name = SharedModifiers.FreeName(document, typed), AutoName = null }),
 					}));
 				},
 			},
@@ -142,7 +143,7 @@ public static class PickerControls
 		},
 	};
 
-	private static string Quoted(string typed) => typed.Length > 0 ? $" “{typed}”" : string.Empty;
+	internal static string Quoted(string typed) => typed.Length > 0 ? $" “{typed}”" : string.Empty;
 	private static string Number(double value) => value.ToString("0.##", CultureInfo.InvariantCulture);
 
 	private static ImmutableArray<(ControlGroup Group, ControlLine Line)> Lines(ImmutableArray<ControlGroup> groups, Func<object, bool> accepts) =>
@@ -156,7 +157,7 @@ public static class PickerControls
 	private static bool IsKnown(ControlLine line) => line.InProfile || line.End is { IsNamed: true, Rename: not null };
 
 	private static PickerPage Controls(string what, string title, ImmutableArray<(ControlGroup Group, ControlLine Line)> lines,
-		Func<Picked<object>, PickerPage?> done, ImmutableArray<PickerItem> others)
+		Func<Picked<object>, PickerPage?> done, ImmutableArray<PickerItem> others, Func<string, ImmutableArray<PickerItem>>? create = null, Finder? find = null)
 	{
 		var free = lines.Where(static entry => !IsKnown(entry.Line)).ToImmutableArray();
 		return new()
@@ -164,50 +165,65 @@ public static class PickerControls
 			Title = title,
 			Items =
 			[
-				..lines.Where(static entry => IsKnown(entry.Line)).Select(entry => new PickerItem
-				{
-					Text = entry.Line.End.Name,
-					Sub = entry.Line.End.Origin,
-					Category = Category(entry.Line),
-					Group = what == "input" ? "Inputs" : "Outputs",
-					Choose = () => done(new(entry.Line.Control!)),
-				}),
+				..lines.Where(static entry => IsKnown(entry.Line)).Select(Known),
 				..others,
-				..free.Select(entry => new PickerItem
-				{
-					Text = entry.Line.Origin,
-					Sub = entry.Group.Name,
-					Category = Category(entry.Line),
-					Group = Free,
-					OnlyFiltered = true,
-					Choose = () => done(new(entry.Line.Control!)),
-				}),
+				..free.Select(Unused),
 			],
-			Create = typed => free.IsEmpty
-				? []
-				: [new() { Text = $"New {what}{Quoted(typed)}", IsNew = true, Choose = () => New(what, typed, free, done) }],
+			Listen = find is null ? null : (live, control) => find(live, control) is not { Line: { } line, Group: var group } ? null
+				: (IsKnown(line) ? Known((group, line)) : Unused((group, line))) with { Live = (group.Id, line) },
+			Create = typed =>
+			[
+				..free.IsEmpty ? [] : new[] { new PickerItem { Text = $"New {what}{Quoted(typed)}", IsNew = true, Choose = () => New(what, typed, free, done, find) } },
+				..create?.Invoke(typed) ?? [],
+			],
+		};
+
+		PickerItem Known((ControlGroup Group, ControlLine Line) entry) => new()
+		{
+			Text = entry.Line.End.Name,
+			Sub = entry.Line.End.Origin,
+			Category = Category(entry.Line),
+			Group = entry.Group.Id == ComputedInputs.Group ? entry.Group.Name : what == "input" ? "Inputs" : "Outputs",
+			Of = entry.Line.End,
+			Choose = () => done(new(entry.Line.Control!)),
+		};
+
+		PickerItem Unused((ControlGroup Group, ControlLine Line) entry) => new()
+		{
+			Text = entry.Line.Origin,
+			Sub = entry.Group.Name,
+			Category = Category(entry.Line),
+			Group = Free,
+			OnlyFiltered = true,
+			Of = entry.Line.End,
+			Choose = () => done(new(entry.Line.Control!)),
 		};
 	}
 
 	/// <summary>Asks which control gets the name the user typed, or asks for the name afterwards.</summary>
-	private static PickerPage New(string what, string name, ImmutableArray<(ControlGroup Group, ControlLine Line)> free, Func<Picked<object>, PickerPage?> done)
+	private static PickerPage New(string what, string name, ImmutableArray<(ControlGroup Group, ControlLine Line)> free, Func<Picked<object>, PickerPage?> done, Finder? find)
 	{
 		var subject = name.Length > 0 ? $"“{name}”" : $"the new {what}";
 		return new()
 		{
 			Title = what == "input" ? $"Which control is {subject}? Type to search" : $"Where should {subject} go?",
-			Items =
-			[
-				..free.Select(entry => new PickerItem
-				{
-					Text = entry.Line.Origin,
-					Sub = name.Length > 0 && entry.Line.End.Rename is null ? $"{entry.Group.Name}, keeps its own name" : entry.Group.Name,
-					Category = Category(entry.Line),
-					Choose = () => entry.Line.End.Rename is not { } rename ? done(new(entry.Line.Control!))
-						: name.Length > 0 ? done(new(entry.Line.Control!, document => rename(document, name)))
-						: Name(entry.Group.Name, entry.Line, rename, done),
-				}),
-			],
+			Items = [..free.Select(Item)],
+
+			// One that is used already isn't in this list, because it would get another name.
+			Listen = find is null ? null : (live, control) => find(live, control) is { Line: { } line, Group: var group } && !IsKnown(line)
+				? Item((group, line)) with { Live = (group.Id, line) }
+				: null,
+		};
+
+		PickerItem Item((ControlGroup Group, ControlLine Line) entry) => new()
+		{
+			Text = entry.Line.Origin,
+			Sub = name.Length > 0 && entry.Line.End.Rename is null ? $"{entry.Group.Name}, keeps its own name" : entry.Group.Name,
+			Category = Category(entry.Line),
+			Of = entry.Line.End,
+			Choose = () => entry.Line.End.Rename is not { } rename ? done(new(entry.Line.Control!))
+				: name.Length > 0 ? done(new(entry.Line.Control!, document => rename(document, name)))
+				: Name(entry.Group.Name, entry.Line, rename, done),
 		};
 	}
 

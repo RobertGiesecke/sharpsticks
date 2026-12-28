@@ -6,63 +6,135 @@ using SharpSticks.Profiles;
 
 namespace SharpSticks.ProfileEditor;
 
-/// <summary>Changes that aren't applied, as the app keeps them. They were made on another state than the one stored now.</summary>
+/// <summary>Changes that aren't in the profile, as the app keeps them. They were made on another state than the one stored now.</summary>
 public sealed record OldDraft
 {
 	public required ProfileDocument Document { get; init; }
 	public required DateTime SavedAt { get; init; }
+
+	/// <summary>The file has changed just now, while the page showed the profile.</summary>
+	public bool IsLive { get; init; }
+
+	/// <summary>What the version is called that keeps the changes if the file is used.</summary>
+	public string VersionName => VersionText.OfEdits(SavedAt.ToLocalTime(), DateTime.Now);
 }
 
-// Changes that aren't applied go to the app a moment after the last one, so that they survive closing the page.
+// Every change goes to the app a moment after the last one. The app decides what becomes of it: while the profile
+// doesn't run, a state without errors is the profile from then on. With errors, or while it runs, it is a draft that
+// waits next to it (library design, "Saving, and Apply only while running").
 public partial class Editor
 {
 	private static readonly TimeSpan _DraftDelay = TimeSpan.FromSeconds(1);
 
-	// What the app has of each profile: its draft, or the applied state if there is none.
-	private readonly Dictionary<string, ProfileDocument> _Drafted = new(ProfileIds.Comparer);
+	/// <summary>How long to wait before looking again whether something else is done.</summary>
+	private static readonly TimeSpan _Turn = TimeSpan.FromMilliseconds(50);
+
+	/// <summary>What the app and this page both know of a branch.</summary>
+	/// <param name="Document">The app's draft, or the applied state if there is none.</param>
+	/// <param name="Serial">Which state that is. The app refuses to replace a later one.</param>
+	private readonly record struct SyncedState(ProfileDocument Document, long Serial);
+
+	// By the key of the workspace.
+	private readonly Dictionary<string, SyncedState> _Synced = new(ProfileIds.Comparer);
 	private CancellationTokenSource? _DraftWait;
+	private bool _IsSaving;
+
+	/// <summary>Another number says that there are other versions than before.</summary>
+	private int _VersionStamp;
+
+	/// <summary>
+	/// Why the profile that Start runs isn't what is shown. Null if it is, or while the game runs it: then the
+	/// Apply button says it.
+	/// </summary>
+	private string? Unsaved
+	{
+		get
+		{
+			if (_Work is not { Pending: > 0, CanStart: true } work || IsRunning || !ShowsRunning)
+			{
+				return null;
+			}
+
+			if (work.Errors > 0)
+			{
+				return $"Not saved to the profile: {work.Errors} to fix. Start runs the last valid state.";
+			}
+
+			// A moment later it is saved, which needs no words. Only the user's own code takes longer.
+			return HasUnsavedDraft(work) || _IsSaving ? null
+				: work.Custom?.Status switch
+				{
+					CustomBuildStatus.Building => "Saved to the profile when your code is built.",
+					CustomBuildStatus.Failed => "Not saved to the profile: your code doesn’t build. Start runs the last valid state.",
+					_ => null,
+				};
+		}
+	}
+
+	/// <summary>Whether the page has more of a profile than the app: changes that wait, or the steps for undo.</summary>
+	private static bool IsWorthKeeping(Workspace work) => work.Pending > 0 || work.CanUndo || work.CanRedo;
 
 	/// <summary>Waits for an answer. Until then nothing can be edited, which would replace the draft.</summary>
 	private OldDraft? _OldDraft;
 
 	// A page can't be told in C# that it is being closed. The pointer leaves it on the way to the tab's close button.
 	//TODO: a reload with the keyboard within a second of the last change still loses that change.
-	private EventCallback<MouseEventArgs> RootLeave => new(Quiet.Instance, (Func<MouseEventArgs, Task>)(_ => SaveDraftAsync()));
+	private EventCallback<MouseEventArgs> RootLeave => new(Quiet.Instance, (Func<MouseEventArgs, Task>)(_ => Task.WhenAll(SaveDraftAsync(), KeepPlaceAsync())));
 
-	private bool HasUnsavedDraft => _Work is { } work && !ReferenceEquals(work.Document, _Drafted.GetValueOrDefault(work.ProfileId));
+	private bool HasUnsavedDraft(Workspace? work) =>
+		work is not null && !(_Synced.TryGetValue(work.Key, out var synced) && ReferenceEquals(work.Document, synced.Document));
 
-	/// <summary>The profile as the app has it, with the changes that weren't applied when it was open last.</summary>
-	private async Task<(Workspace Work, OldDraft? Old)> FetchAsync(string profileId)
+	/// <summary>Names the branch, and which state of it this page knows.</summary>
+	private void WriteState(Utf8JsonWriter json, Workspace work)
 	{
-		var reply = await _Host!.AskAsync("profile.get", json => json.WriteString("profile", profileId));
-		var work = new Workspace(profileId, reply.GetProperty("revision").GetInt32(), ProfileJson.Parse(reply.GetProperty("document").GetRawText()));
-		OldDraft? old = null;
-		if (reply.TryGetProperty("draft", out var draft))
+		WriteBranch(json, work);
+		if (_Synced.TryGetValue(work.Key, out var synced))
 		{
-			var document = ProfileJson.Parse(draft.GetProperty("document").GetRawText());
-			if (draft.GetProperty("baseRevision").ValueKind == JsonValueKind.Number)
+			json.WriteNumber("serial", synced.Serial);
+		}
+	}
+
+	/// <summary>The branch as the app has it, with the changes that weren't applied when it was open last.</summary>
+	/// <param name="branch">Null for the one that runs.</param>
+	private async Task<(Workspace Work, OldDraft? Old)> FetchAsync(string profileId, string? branch)
+	{
+		var state = ForeignChange.Read(await _Host!.AskAsync("profile.get", json =>
+		{
+			json.WriteString("profile", profileId);
+			if (branch is not null)
 			{
-				// One step, because the single changes are not kept.
-				work.Edit(_ => document);
+				json.WriteString("branch", branch);
+			}
+		}));
+		var (revision, document) = state.Stored!.Value;
+		var work = new Workspace(profileId, revision, document, state.Branch);
+		OldDraft? old = null;
+		if (state.Draft is { } draft)
+		{
+			if (state.IsOldDraft)
+			{
+				old = new() { Document = draft, SavedAt = state.SavedAt };
 			}
 			else
 			{
-				old = new() { Document = document, SavedAt = draft.GetProperty("savedAt").GetDateTime() };
+				// One step, because the single changes are not kept.
+				work.Edit(_ => draft);
 			}
 		}
 
-		_Drafted[profileId] = work.Document;
+		_Synced[work.Key] = new(work.Document, state.Serial);
 		return (work, old);
 	}
 
 	/// <summary>Starts the wait again if there is something to save. Selecting something is not.</summary>
 	private void SaveDraftSoon()
 	{
-		if (!HasUnsavedDraft)
+		if (!HasUnsavedDraft(_Work))
 		{
 			return;
 		}
 
+		KeepPlaceSoon();
 		_DraftWait?.Cancel();
 		_DraftWait = new();
 		_ = WaitAsync(_DraftWait.Token);
@@ -82,50 +154,103 @@ public partial class Editor
 		}
 	}
 
-	private async Task SaveDraftAsync()
+	private Task SaveDraftAsync()
 	{
 		_DraftWait?.Cancel();
+		return SaveDraftAsync(_Work);
+	}
+
+	private async Task SaveDraftAsync(Workspace? work)
+	{
+		// One at a time: each names the state that the one before has made.
+		while (_IsSaving || _IsBranching)
+		{
+			await Task.Delay(_Turn);
+		}
 
 		// Apply decides what is left to save. It comes back here.
-		if (_Applying || !HasUnsavedDraft)
+		if (_Applying || !HasUnsavedDraft(work))
 		{
 			return;
 		}
 
-		var work = _Work!;
-		var document = work.Document;
-		var before = _Drafted.GetValueOrDefault(work.ProfileId);
-		_Drafted[work.ProfileId] = document;
+		var document = work!.Document;
+		var isStored = false;
+		_IsSaving = true;
 		try
 		{
-			await _Host!.AskAsync(work.Pending > 0 ? "draft.save" : "draft.discard", json =>
+			var reply = await _Host!.AskAsync(work.Pending > 0 ? "draft.save" : "draft.discard", json =>
 			{
-				json.WriteString("profile", work.ProfileId);
+				WriteState(json, work);
 				if (work.Pending > 0)
 				{
 					json.WriteNumber("baseRevision", work.Revision);
+					if (work.Cause is { } cause)
+					{
+						json.WriteString("cause", cause);
+					}
+
 					json.WritePropertyName("document");
 					json.WriteRawValue(ProfileJson.Write(document));
 				}
 			});
-		}
-		catch (HostException exception)
-		{
-			if (before is null)
+			work.Cause = null;
+			_Synced[work.Key] = new(document, reply.GetProperty("serial").GetInt64());
+			isStored = reply.TryGetProperty("stored", out _);
+			if (isStored)
 			{
-				_Drafted.Remove(work.ProfileId);
-			}
-			else
-			{
-				_Drafted[work.ProfileId] = before;
+				work.MarkSaved(reply.GetProperty("revision").GetInt32(), document);
 			}
 
-			_Notice = $"Changes that aren’t applied can’t be kept: {exception.Message}";
+			if (reply.TryGetProperty("version", out _))
+			{
+				_VersionStamp++;
+			}
+
 			StateHasChanged();
 		}
-		catch (Exception exception) when (exception is WebSocketException or OperationCanceledException or ObjectDisposedException)
+		catch (HostException exception) when (exception.Code == StaleCode)
+		{
+			// Another window was faster. Its state comes together with the edits made here, and is saved then.
+			await RefetchAsync(work);
+		}
+		// It was removed, and the event about that says so.
+		catch (HostException exception) when (exception.Code is not (UnknownCode or UnknownBranchCode))
+		{
+			_Notice = $"Your changes can’t be saved: {exception.Message}";
+			StateHasChanged();
+		}
+		catch (Exception exception) when (exception is HostException or WebSocketException or OperationCanceledException or ObjectDisposedException)
 		{
 			// The connection is gone, which the page says by itself.
+		}
+		finally
+		{
+			_IsSaving = false;
+		}
+
+		if (isStored)
+		{
+			await TakeNameAsync(work, document);
+		}
+	}
+
+	/// <summary>The app tells the other windows about a new name of a profile, but not the one that has given it.</summary>
+	private async Task TakeNameAsync(Workspace work, ProfileDocument saved)
+	{
+		if (_Profiles?.FirstOrDefault(profile => ProfileIds.Comparer.Equals(profile.Id, work.ProfileId)) is not { } listed
+		    || saved.Name is null || listed.Name == saved.Name)
+		{
+			return;
+		}
+
+		try
+		{
+			TakeProfiles(await _Host!.AskAsync("profiles.get"));
+		}
+		catch (Exception exception) when (exception is HostException or WebSocketException or OperationCanceledException or ObjectDisposedException)
+		{
+			// The list has the old name until something else changes in it.
 		}
 	}
 
@@ -141,8 +266,26 @@ public partial class Editor
 
 	private async Task DiscardOldDraftAsync() => await Try(async () =>
 	{
-		await _Host!.AskAsync("draft.discard", json => json.WriteString("profile", _Work!.ProfileId));
-		_OldDraft = null;
-		_FocusNext = FocusList;
+		var (work, draft) = (_Work!, _OldDraft!);
+		try
+		{
+			// No undo brings them back, so they become a version.
+			var reply = await _Host!.AskAsync("draft.discard", json =>
+			{
+				WriteState(json, work);
+				json.WriteString("name", draft.VersionName);
+				json.WritePropertyName("document");
+				json.WriteRawValue(ProfileJson.Write(draft.Document));
+			});
+			_Synced[work.Key] = new(work.Document, reply.GetProperty("serial").GetInt64());
+			_VersionStamp++;
+			_OldDraft = null;
+			_FocusNext = FocusList;
+		}
+		catch (HostException exception) when (exception.Code == StaleCode)
+		{
+			// Answered in another window just now.
+			await RefetchAsync(work);
+		}
 	});
 }

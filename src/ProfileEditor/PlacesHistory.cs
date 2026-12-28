@@ -17,7 +17,7 @@ internal sealed partial class PlacesJson : JsonSerializerContext;
 
 /// <summary>
 /// The visited places. Each is one entry of the browser's own history, which keeps the place in the
-/// entry's state: the address never changes and says nothing. The browser doesn't let a page read its
+/// entry's state, and also in the address, see <see cref="PlaceUrl"/>. The browser doesn't let a page read its
 /// history, so the list for the menu is kept here too, and in the tab's storage for a reload.
 /// </summary>
 public sealed class PlacesHistory : IDisposable
@@ -58,7 +58,7 @@ public sealed class PlacesHistory : IDisposable
 	/// <summary>The browser went to another entry, which is now <see cref="Current"/>. With the number of the entry before.</summary>
 	public event Action<int>? Arrived;
 
-	/// <summary>The address changed without a place, for example by a link with a new token.</summary>
+	/// <summary>The address was changed by hand or by a link of the app. The browser has made an entry for it that is none of ours yet.</summary>
 	public event Action? AddressChanged;
 
 	/// <summary>The page shows this now.</summary>
@@ -77,6 +77,13 @@ public sealed class PlacesHistory : IDisposable
 
 		if (current.Place.IsSame(place))
 		{
+			if (current.Place.Branch != place.Branch)
+			{
+				// Only for the address.
+				_Entries[_At] = current with { Place = place, Title = title };
+				_ = WriteLaterAsync();
+			}
+
 			return false;
 		}
 
@@ -201,8 +208,8 @@ public sealed class PlacesHistory : IDisposable
 
 	private void Write(PlaceEntry entry, bool add)
 	{
-		// Always the bare address: NavigationManager.Uri still has the token the page was opened with.
-		_Navigation.NavigateTo(_Navigation.BaseUri, new NavigationOptions
+		// Not from NavigationManager.Uri, which still has the token the page was opened with.
+		_Navigation.NavigateTo($"{_Navigation.BaseUri}#{PlaceUrl.Of(entry.Place)}", new NavigationOptions
 		{
 			ReplaceHistoryEntry = !add,
 			HistoryEntryState = JsonSerializer.Serialize(entry, PlacesJson.Default.PlaceEntry),

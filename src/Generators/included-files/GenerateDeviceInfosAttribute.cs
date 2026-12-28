@@ -79,10 +79,16 @@ internal enum OutputButtonCapacity : uint
 // an output device with the same id, its capabilities are merged in (union of axes, max buttons).
 // The real device name stays whatever the platform default is. Set either Buttons (a raw count)
 // or ButtonCapacity (a preset tier) — ButtonCapacity wins when it is not None.
+// On a property it is the setting of a type with [DeriveConfig]: this one hides the library's
+// attribute of the same name.
 [ExcludeFromCodeCoverage]
-[AttributeUsage(AttributeTargets.Assembly | AttributeTargets.Class | AttributeTargets.Struct, Inherited = false, AllowMultiple = true)]
+[AttributeUsage(AttributeTargets.Assembly | AttributeTargets.Class | AttributeTargets.Struct | AttributeTargets.Property, Inherited = false, AllowMultiple = true)]
 internal sealed class OutputDeviceAttribute : Attribute
 {
+	public OutputDeviceAttribute()
+	{
+	}
+
 	public uint DeviceId { get; }
 	public string? CodeName { get; set; }
 	public Axis[] Axes { get; set; } = [];
