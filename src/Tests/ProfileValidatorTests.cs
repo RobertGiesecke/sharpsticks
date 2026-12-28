@@ -41,7 +41,7 @@ public sealed class ProfileValidatorTests
 	[Theory]
 	[InlineData("""{ "id": "a", "base": "b" }, { "id": "b", "base": "a" }""", "layer.cycle @ layers[1].base")]
 	[InlineData("""{ "id": "a", "base": "c" }""", "layer.unknown @ layers[1].base")]
-	[InlineData("""{ "id": "a", "blocks": [ { "route": "roll" } ] }""", "block.unsupported @ layers[1].blocks")]
+	[InlineData("""{ "id": "a", "blocks": [ { "route": "roll" } ] }""", "block.route.unknown @ layers[1].blocks[0].route")]
 	public void Layers_AreChecked(string layers, string expected) =>
 		Assert.Contains(expected, Problems(Json(layers: layers)));
 
@@ -50,7 +50,7 @@ public sealed class ProfileValidatorTests
 	[InlineData(""" "modifier": { "kind": "curve", "exponent": 0 } """, "value.range @ routes[0].modifier.exponent")]
 	[InlineData(""" "modifier": { "kind": "custom", "type": "mouseAssist", "values": {} } """,
 		"modifier.custom.unknown @ routes[0].modifier")]
-	[InlineData(""" "replaces": [] """, "replaces.unsupported @ routes[0].replaces")]
+	[InlineData(""" "replaces": [ "nope" ] """, "route.replaces.unknown @ routes[0].replaces[0]")]
 	public void AxisRoutes_AreChecked(string extra, string expected) =>
 		Assert.Equal([expected], Problems(Json(AxisRoute(extra: "," + extra))));
 

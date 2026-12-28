@@ -1,0 +1,32 @@
+@* Asks what to do with unapplied changes that were made on an older state of the profile. It has to be answered first. *@
+@using Microsoft.JSInterop
+@inject IJSRuntime Js
+<div class="pp-back" id="draft-question" @onmousedown:preventDefault="true">
+	<span tabindex="0" @onfocus="@(() => ModeDom.Focus(Js, "draft-discard"))"></span>
+	<div class="pp-dialog" role="dialog" aria-modal="true" aria-labelledby="draft-note" @onkeydown="OnKey" @onkeydown:stopPropagation="true">
+		<p class="pp-note" id="draft-note">This profile has changes from @ProfileVersions.When(Draft.SavedAt.ToLocalTime(), DateTime.Now) that were not applied. They were made on an older state of it.</p>
+		<div class="pp-list pp-answers">
+			<button class="row" id="draft-keep" @onclick="OnKeep">
+				<span class="nm">Keep them</span><span class="d nm small">Apply then replaces what was stored since. Undo shows it.</span>
+			</button>
+			<button class="row" id="draft-discard" @onclick="OnDiscard">
+				<span class="nm">Discard them</span><span class="d nm small">opens the profile as it is stored now</span>
+			</button>
+		</div>
+	</div>
+	<span tabindex="0" @onfocus="@(() => ModeDom.Focus(Js, "draft-keep"))"></span>
+</div>
+
+@code {
+	[Parameter, EditorRequired] public OldDraft Draft { get; set; } = null!;
+	[Parameter] public EventCallback OnKeep { get; set; }
+	[Parameter] public EventCallback OnDiscard { get; set; }
+
+	private void OnKey(KeyboardEventArgs args)
+	{
+		if (args.Key is "ArrowDown" or "ArrowUp")
+		{
+			ModeDom.Focus(Js, args.Key == "ArrowDown" ? "draft-discard" : "draft-keep");
+		}
+	}
+}

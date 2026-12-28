@@ -1,15 +1,57 @@
+using System.Collections.Immutable;
 using System.Text.Json;
+using SharpSticks.Profiles;
 
 namespace SharpSticks.App;
 
+/// <summary>A file name made from the name of a profile, which is free text.</summary>
+internal static class ProfileFileName
+{
+	private const string Extension = ".sharpsticks.json";
+	private const int MaxLength = 80;
+
+	/// <param name="number">2 and up are added to the name, for when the plain one is taken.</param>
+	public static string For(string name, int number = 1)
+	{
+		// The characters Windows refuses, on every system: the file is meant to be shared. Among them are
+		// both slashes, so the result can't lead to another folder. Half a pair of UTF-16 is no text.
+		var safe = string.Concat(name.EnumerateRunes().Select(static rune =>
+			rune.Value < ' ' || rune.Value is 0x7F or 0xFFFD || "<>:\"/\\|?*".Contains((char)rune.Value) && rune.IsBmp ? "_" : rune.ToString()));
+		if (safe.Length > MaxLength)
+		{
+			safe = safe[..(char.IsHighSurrogate(safe[MaxLength - 1]) ? MaxLength - 1 : MaxLength)];
+		}
+
+		safe = safe.Trim(' ', '.');
+		if (safe.Length == 0)
+		{
+			safe = "profile";
+		}
+
+		// Windows opens a device for these, whatever comes after the first dot.
+		var stem = safe.Split('.')[0].TrimEnd();
+		if (stem.ToUpperInvariant() is "CON" or "PRN" or "AUX" or "NUL" or "CONIN$" or "CONOUT$"
+		    || stem.Length == 4 && (stem.StartsWith("COM", StringComparison.OrdinalIgnoreCase) || stem.StartsWith("LPT", StringComparison.OrdinalIgnoreCase))
+		                        && stem[3] is >= '0' and <= '9' or '¹' or '²' or '³')
+		{
+			safe = "_" + safe;
+		}
+
+		return safe + (number > 1 ? $" {number}" : string.Empty) + Extension;
+	}
+}
+
 /// <summary>A profile file. Unreadable ones are listed too, so that they don't seem lost.</summary>
-internal sealed record ProfileEntry(string Path, string Name, bool IsReadable);
+internal sealed record ProfileEntry(string Path, string Name, bool IsReadable, string? Id = null);
 
 /// <summary>The profiles in a folder. Read anew each time, so files can be added while the app runs.</summary>
 internal sealed class ProfileCatalog(string folder)
 {
-	public static string DefaultFolder { get; } = Path.Combine(
-		Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "sharpsticks", "profiles");
+	/// <summary>SHARPSTICKS_PROFILES names another folder, for trying things without touching the real profiles.</summary>
+	public static string DefaultFolder { get; } =
+		Environment.GetEnvironmentVariable("SHARPSTICKS_PROFILES") is { Length: > 0 } folder
+			? Path.GetFullPath(folder)
+			: Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "sharpsticks", "profiles");
 
 	public string Folder => folder;
 
@@ -54,7 +96,7 @@ internal sealed class ProfileCatalog(string folder)
 			}
 
 			var profile = ProfileJson.Parse(json);
-			return new(path, string.IsNullOrWhiteSpace(profile.Name) ? FileName(path) : profile.Name, IsReadable: true);
+			return new(path, string.IsNullOrWhiteSpace(profile.Name) ? FileName(path) : profile.Name, IsReadable: true, profile.Id);
 		}
 		catch (Exception exception) when (exception
 			is ProfileException or JsonException or IOException or UnauthorizedAccessException)

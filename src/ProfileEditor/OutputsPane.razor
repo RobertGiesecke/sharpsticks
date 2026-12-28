@@ -1,0 +1,8 @@
+@* Everything the profile can send, and what feeds it. *@
+<ControlsList Work="Work" IsOutputs="true" Tabs="Tabs" OnShowRoute="OnShowRoute"/>
+
+@code {
+	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+	[Parameter] public RenderFragment? Tabs { get; set; }
+	[Parameter] public EventCallback<RouteDto> OnShowRoute { get; set; }
+}

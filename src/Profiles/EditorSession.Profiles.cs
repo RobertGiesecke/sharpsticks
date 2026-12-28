@@ -1,0 +1,334 @@
+using System.Collections.Immutable;
+using System.Security.Cryptography;
+using System.Text.Json;
+
+namespace SharpSticks.Profiles;
+
+/// <summary>Reads the setup of a C# script by building it and running its export.</summary>
+public interface IScriptImporter
+{
+	/// <summary>Runs the script's code, so only after the user has agreed to it.</summary>
+	/// <param name="update">The version of a <see cref="ScriptUpdate"/> that the user has agreed to: the script is changed to it first. Null changes nothing.</param>
+	/// <param name="progress">Called with <see cref="Building"/> or <see cref="Exporting"/> and, if there is one, a line that the step has just printed. On any thread.</param>
+	/// <returns>The profile as JSON text.</returns>
+	/// <exception cref="OldScriptException">The script's library can't export, but the script can be updated.</exception>
+	/// <exception cref="ProfileException">It didn't work. The message is for the user.</exception>
+	Task<string> ExportAsync(string path, string? update, Action<string, string?> progress, CancellationToken cancellation);
+
+	const string Building = "building";
+	const string Exporting = "exporting";
+}
+
+/// <summary>How a script gets a library that can export.</summary>
+public sealed record ScriptUpdate
+{
+	public required string Version { get; init; }
+	public required ImmutableArray<ScriptLineChange> Lines { get; init; }
+}
+
+/// <summary>A line of a script that becomes a comment.</summary>
+public sealed record ScriptLineChange
+{
+	public required string Old { get; init; }
+
+	/// <summary>The line that is added after it. Null if another line names the same package already.</summary>
+	public string? New { get; init; }
+}
+
+public sealed class OldScriptException(ProfileProblem problem, ScriptUpdate update) : ProfileException(problem)
+{
+	public ScriptUpdate Update { get; } = update;
+}
+
+// New profiles: created empty, copied, or imported from a file (library design, "Importing in the app").
+public sealed partial class EditorSession
+{
+	/// <summary>In <see cref="ProfileDocument.Ui"/>: the user has read the summary of the import.</summary>
+	public const string ImportDoneKey = "importDone";
+
+	private const int MaxNameLength = 200;
+
+	private readonly Lock _ScriptGate = new();
+	private CancellationTokenSource? _Script;
+
+	private string? Profiles(string type, JsonElement root, long? id) => type switch
+	{
+		"profile.create" => Create(root, id),
+		"profile.import" => Import(root, id),
+		"draft.save" => SaveDraft(root, id),
+		"draft.discard" => DiscardDraft(root, id),
+		"script.import" => ImportScript(root, id),
+		"script.cancel" => CancelScript(id),
+		_ => null,
+	};
+
+	/// <summary>
+	/// <c>copyOf</c> names the profile to copy. <c>document</c> is what the page shows, if that is not
+	/// what is stored: a copy with the changes that aren't applied, or a new profile that starts with
+	/// the devices of the open one.
+	/// </summary>
+	private string Create(JsonElement root, long? id)
+	{
+		if (Text(root, "name")?.Trim() is not { Length: > 0 and <= MaxNameLength } name)
+		{
+			return Error(id, "request.invalid", $"A profile needs a name of up to {MaxNameLength} characters.");
+		}
+
+		ProfileDocument document;
+		if (root.TryGetProperty("document", out var element) && element.ValueKind == JsonValueKind.Object)
+		{
+			document = ProfileJson.Parse(element.GetRawText());
+		}
+		else if (Text(root, "copyOf") is { } original)
+		{
+			if (store.Read(original) is not { } text)
+			{
+				return Error(id, "profile.unknown", $"There is no profile '{original}'.");
+			}
+
+			document = ProfileJson.Parse(text);
+		}
+		else
+		{
+			document = new()
+			{
+				FormatVersion = ProfileDocument.CurrentFormatVersion,
+				Id = string.Empty,
+				Layers = [new() { Id = LayerDto.MainId }],
+			};
+		}
+
+		return Store(document, name, id);
+	}
+
+	/// <summary>
+	/// Stores the text of an exported file as a new profile. If a profile came from the same setup, it
+	/// stores nothing and names that one, until the request says <c>asNew</c>.
+	/// </summary>
+	private string Import(JsonElement root, long? id)
+	{
+		if (Text(root, "text") is not { } text)
+		{
+			return Error(id, "request.invalid", "profile.import needs the text of the file.");
+		}
+
+		// Some editors put a mark at the start of a file, which is not JSON.
+		ProfileDocument document;
+		try
+		{
+			document = ProfileJson.Parse(text.TrimStart('\uFEFF'));
+		}
+		catch (ProfileException exception) when (exception.Problems is [{ Code: "format.json" } problem])
+		{
+			// The reader's text ends with positions that only help with the source open. The problem has it whole.
+			var detail = problem.Message.Split([" Path: ", " LineNumber: "], StringSplitOptions.None)[0];
+			return Error(id, problem.Code, problem.Path.Length > 0
+				? $"It has something at {problem.Path} that this version doesn’t understand: {detail}"
+				: $"It is not a profile, or it is damaged: {detail}", exception.Problems);
+		}
+
+		var name = string.IsNullOrWhiteSpace(document.Name) ? "Imported profile" : document.Name.Trim();
+		if (name.Length > MaxNameLength)
+		{
+			name = name[..MaxNameLength];
+		}
+
+		var asNew = root.TryGetProperty("asNew", out var asNewElement) && asNewElement.ValueKind == JsonValueKind.True;
+		if (!asNew && FromSameSetup(document) is { } existing)
+		{
+			return Reply(id, json =>
+			{
+				json.WriteStartObject("existing");
+				json.WriteString("profile", existing.Id);
+				json.WriteString("name", existing.Name);
+				json.WriteEndObject();
+			});
+		}
+
+		if (document.Ui is { } ui && ui.ContainsKey(ImportDoneKey))
+		{
+			ui.Remove(ImportDoneKey);
+			document = document with { Ui = ui.Count == 0 ? null : ui };
+		}
+
+		return Store(document, FreeName(name), id);
+	}
+
+	//TODO: updating that profile. The rule (library design, "Importing in the app"): each script has one import
+	// branch, which starts from the version of the first import and gets every further one. The user takes the
+	// changes over from there, so edits made in the editor aren't lost. It needs branches and ProfileMerge (section 6c).
+	private StoredProfile? FromSameSetup(ProfileDocument document)
+	{
+		if (document.Origin?.Script is not { Length: > 0 } script)
+		{
+			return null;
+		}
+
+		foreach (var profile in store.List())
+		{
+			try
+			{
+				if (string.Equals(profile.Name, document.Name, StringComparison.OrdinalIgnoreCase)
+				    && store.Read(profile.Id) is { } text
+				    && string.Equals(ProfileJson.Parse(text).Origin?.Script, script, StringComparison.OrdinalIgnoreCase))
+				{
+					return profile;
+				}
+			}
+			catch (ProfileException)
+			{
+				// It became unreadable just now, so it can't be the one.
+			}
+		}
+
+		return null;
+	}
+
+	private string FreeName(string name)
+	{
+		var taken = store.List().Select(static profile => profile.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+		var free = name;
+		for (var number = 2; taken.Contains(free); number++)
+		{
+			free = $"{name} {number}";
+		}
+
+		return free;
+	}
+
+	private string Store(ProfileDocument document, string name, long? id)
+	{
+		var known = store.List().Select(static profile => profile.Id).ToHashSet(ProfileIds.Comparer);
+		string profileId;
+		do
+		{
+			profileId = "p-" + Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(6));
+		} while (known.Contains(profileId));
+
+		// It may have errors: it can be opened and repaired, but neither applied nor started before that.
+		document = document with { Id = profileId, Name = name };
+		store.Create(name, ProfileJson.Write(document) + "\n");
+		return Reply(id, json =>
+		{
+			json.WriteString("profile", profileId);
+			WriteProblems(json, Check(document));
+			WriteProfiles(json);
+		});
+	}
+
+	/// <summary>
+	/// Answers at once, because a build takes a while. The result arrives as the event
+	/// <c>script.exported</c> with the text, which the page then sends with profile.import, or as
+	/// <c>script.failed</c>. That one has an <c>update</c> if the script only needs a newer library: the
+	/// request with its version as <c>update</c> changes the script and imports it.
+	/// </summary>
+	private string ImportScript(JsonElement root, long? id)
+	{
+		if (Services.Scripts is not { } scripts || Push is not { } push)
+		{
+			return Error(id, "script.unavailable", "Scripts can't be imported here.");
+		}
+
+		if (Text(root, "path") is not { Length: > 0 } path)
+		{
+			return Error(id, "request.invalid", "script.import needs the path of a .cs file.");
+		}
+
+		var update = Text(root, "update");
+		var stop = new CancellationTokenSource();
+		lock (_ScriptGate)
+		{
+			if (_Script is not null)
+			{
+				stop.Dispose();
+				return Error(id, "script.busy", "Another script is still being imported.");
+			}
+
+			_Script = stop;
+		}
+
+		OnClose(StopScript);
+		_ = Task.Run(() => RunScriptAsync(scripts, path, update, push, stop));
+		return Reply(id, static _ => { });
+	}
+
+	private async Task RunScriptAsync(IScriptImporter scripts, string path, string? update, Action<string> push, CancellationTokenSource stop)
+	{
+		string result;
+		try
+		{
+			var text = await scripts.ExportAsync(path, update,
+				(step, detail) => push(Message("script.progress", null, json =>
+				{
+					json.WriteString("step", step);
+					if (detail is not null)
+					{
+						json.WriteString("detail", detail);
+					}
+				})), stop.Token).ConfigureAwait(false);
+			result = Message("script.exported", null, json => json.WriteString("text", text));
+		}
+		catch (OperationCanceledException)
+		{
+			result = Failed("script.cancelled", "The import was cancelled.");
+		}
+		catch (ProfileException exception)
+		{
+			result = Failed(exception.Problems is [var first, ..] ? first.Code : "script.failed", exception.Message, (exception as OldScriptException)?.Update);
+		}
+		// The page waits for an answer, so there has to be one whatever went wrong.
+		catch (Exception exception)
+		{
+			result = Failed("script.failed", exception.Message);
+		}
+
+		lock (_ScriptGate)
+		{
+			_Script = null;
+			stop.Dispose();
+		}
+
+		push(result);
+
+		static string Failed(string code, string message, ScriptUpdate? possible = null) => Message("script.failed", null, json =>
+		{
+			json.WriteString("code", code);
+			json.WriteString("message", message);
+			if (possible is null)
+			{
+				return;
+			}
+
+			json.WriteStartObject("update");
+			json.WriteString("version", possible.Version);
+			json.WriteStartArray("lines");
+			foreach (var line in possible.Lines)
+			{
+				json.WriteStartObject();
+				json.WriteString("old", line.Old);
+				json.WriteString("new", line.New);
+				json.WriteEndObject();
+			}
+
+			json.WriteEndArray();
+			json.WriteEndObject();
+		});
+	}
+
+	private string CancelScript(long? id)
+	{
+		StopScript();
+		return Reply(id, static _ => { });
+	}
+
+	private void StopScript()
+	{
+		lock (_ScriptGate)
+		{
+			_Script?.Cancel();
+		}
+	}
+
+	private static string? Text(JsonElement root, string property) =>
+		root.TryGetProperty(property, out var element) && element.ValueKind == JsonValueKind.String ? element.GetString() : null;
+}

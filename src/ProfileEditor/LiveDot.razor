@@ -1,0 +1,34 @@
+@* The point on the curve where the input is: live, or of the simulated input. The lines to the axes are drawn apart, under the handles. *@
+@inherits LivePart
+@{
+	var (input, output) = Sample is not { IsLive: true } live ? (Input, Output)
+		: Preview?.Stages(live) is { } edited ? (edited.Scaled, edited.Output)
+		: (live.Scaled ?? double.NaN, live.Output ?? double.NaN);
+	var x = Text(CurveEditor.X(Math.Clamp(input, -1.0, 1.0)));
+	var y = Text(CurveEditor.Y(output));
+}
+@if (double.IsNaN(input) || double.IsNaN(output))
+{
+	return;
+}
+@if (IsCross)
+{
+	<path id="cross" d="@($"M{x} 134V{y}H194")" stroke="var(--live)" stroke-width="1" fill="none"/>
+}
+else
+{
+	<circle id="dot" cx="@x" cy="@y" r="4.5" fill="var(--live)" style="pointer-events: none"/>
+}
+
+@code {
+	/// <summary>What goes into the curve while nothing is live.</summary>
+	[Parameter] public double Input { get; set; }
+
+	[Parameter] public double Output { get; set; }
+	[Parameter] public bool IsCross { get; set; }
+
+	/// <summary>Set if the route has changes that are not applied.</summary>
+	[Parameter] public LivePreview? Preview { get; set; }
+
+	private static string Text(double value) => value.ToString("0.#", CultureInfo.InvariantCulture);
+}

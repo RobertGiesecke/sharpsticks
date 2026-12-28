@@ -1,0 +1,38 @@
+@* "Reads": what the settings of a route apply to. Only where the axis has a setting and the route too, because only then is there something to choose. *@
+@{
+	var end = Use.Reading.RestsAt == AxisEnd.Low ? "low" : "high";
+	var isMissing = Use.Reading.IsChoiceMissing;
+	var relativeTip = $"The axis rests at its {end} end and reads 0 to 1 from there. This route’s deadzone, invert, scale and offset apply to that.";
+}
+<label class="wide"><span class="d small">@Label</span>
+	<select id="@Use.FieldId" class="f @(isMissing ? "missing" : null)" disabled="@ReadOnly" aria-invalid="@(isMissing ? "true" : null)"
+	        title="@(isMissing ? $"The axis rests at its {end} end, and this route has settings of its own. Choose what they apply to." : Use.Reading.FollowsAxis ? relativeTip : RawTip)"
+	        @bind:get="Value" @bind:set="Choose">
+		@if (isMissing)
+		{
+			<option value="">Choose…</option>
+		}
+		<option value="@nameof(AxisBase.Axis)" title="@relativeTip">Relative to the axis</option>
+		<option value="@nameof(AxisBase.Raw)" title="@RawTip">Ignoring the axis’ setting</option>
+	</select></label>
+
+@code {
+	private const string RawTip = "This route reads the raw travel its own way, whatever is set on the device.";
+
+	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+	[Parameter, EditorRequired] public string RouteId { get; set; } = null!;
+	[Parameter, EditorRequired] public AxisUse Use { get; set; } = null!;
+	[Parameter] public string Label { get; set; } = "Reads";
+	[Parameter] public bool ReadOnly { get; set; }
+
+	private string Value => Use.Reading.IsChoiceMissing ? string.Empty : Use.Reading.FollowsAxis ? nameof(AxisBase.Axis) : nameof(AxisBase.Raw);
+
+	private void Choose(string? value)
+	{
+		if (Enum.TryParse<AxisBase>(value, out var choice))
+		{
+			Work.EndStep();
+			Work.Edit(document => RouteReading.Choose(document, RouteId, Use.Input.Path, choice));
+		}
+	}
+}

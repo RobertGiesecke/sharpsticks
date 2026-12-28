@@ -1,0 +1,334 @@
+using System.Net;
+using System.Net.Sockets;
+using System.Net.WebSockets;
+using System.Runtime.CompilerServices;
+using System.Text;
+using System.Threading.Channels;
+
+namespace SharpSticks.App;
+
+/// <summary>
+/// Serves the editor page to a browser on this PC and answers it over a WebSocket. HttpListener
+/// instead of Kestrel keeps the exe small.
+/// </summary>
+internal sealed class EditorServer(string root, IProfileStore store, IProfileControl? control = null, EditorServices? services = null)
+	: IDisposable
+{
+	/// <summary>Events that wait for a slow browser. Beyond this, new ones are dropped.</summary>
+	private const int MaxWaitingEvents = 256;
+
+	private readonly string _Root = Path.GetFullPath(root);
+	private readonly string _Token = EditorSession.NewToken();
+	private readonly Lock _Gate = new();
+	private HttpListener? _Listener;
+	private int _Port;
+
+	/// <summary>Next to the exe; another folder helps while working on the page.</summary>
+	public static string DefaultRoot =>
+		Environment.GetEnvironmentVariable("SHARPSTICKS_EDITOR") is { Length: > 0 } folder
+			? folder
+			: Path.Combine(AppContext.BaseDirectory, "editor");
+
+	/// <summary>False when the exe was published without the page.</summary>
+	public bool IsAvailable => File.Exists(Path.Combine(_Root, "index.html"));
+
+	private string Authority => $"localhost:{_Port}";
+
+	/// <summary>The token is behind the #, which browsers send to no server and put in no Referer.</summary>
+	public string Url => $"http://{Authority}/#token={_Token}";
+
+	/// <summary>Starts listening if it doesn't yet.</summary>
+	public void Start()
+	{
+		lock (_Gate)
+		{
+			if (_Listener is not null)
+			{
+				return;
+			}
+
+			for (var attempt = 0;; attempt++)
+			{
+				var port = FreePort();
+				var listener = new HttpListener();
+				// "localhost" needs neither administrator rights nor a URL reservation on Windows.
+				listener.Prefixes.Add($"http://localhost:{port}/");
+				try
+				{
+					listener.Start();
+					_Listener = listener;
+					_Port = port;
+					break;
+				}
+				catch (HttpListenerException) when (attempt < 5)
+				{
+					// Another program took the port in between.
+					listener.Close();
+				}
+			}
+
+			_ = AcceptAsync(_Listener);
+		}
+	}
+
+	public void Open()
+	{
+		Start();
+		using var _ = Process.Start(new ProcessStartInfo(Url) { UseShellExecute = true });
+	}
+
+	public void Dispose()
+	{
+		lock (_Gate)
+		{
+			_Listener?.Close();
+			_Listener = null;
+		}
+	}
+
+	private static int FreePort()
+	{
+		using var probe = new TcpListener(IPAddress.Loopback, 0);
+		probe.Start();
+		return ((IPEndPoint)probe.LocalEndpoint).Port;
+	}
+
+	private async Task AcceptAsync(HttpListener listener)
+	{
+		while (listener.IsListening)
+		{
+			HttpListenerContext context;
+			try
+			{
+				context = await listener.GetContextAsync().ConfigureAwait(false);
+			}
+			catch (Exception exception) when (exception is HttpListenerException or ObjectDisposedException or InvalidOperationException)
+			{
+				return;
+			}
+
+			_ = Task.Run(() => HandleAsync(context));
+		}
+	}
+
+	private async Task HandleAsync(HttpListenerContext context)
+	{
+		try
+		{
+			var request = context.Request;
+
+			// A page from elsewhere can make the browser call this port under another name (DNS rebinding).
+			if (!string.Equals(request.Headers["Host"], Authority, StringComparison.OrdinalIgnoreCase))
+			{
+				Refuse(context, HttpStatusCode.Forbidden);
+				return;
+			}
+
+			if (request.Url!.AbsolutePath == "/ws")
+			{
+				// Browsers always send Origin with a WebSocket, so a missing one is not a browser.
+				if (!request.IsWebSocketRequest || request.Headers["Origin"] != $"http://{Authority}")
+				{
+					Refuse(context, HttpStatusCode.Forbidden);
+					return;
+				}
+
+				var socket = (await context.AcceptWebSocketAsync(null).ConfigureAwait(false)).WebSocket;
+				using (socket)
+				{
+					await TalkAsync(socket).ConfigureAwait(false);
+				}
+
+				return;
+			}
+
+			if (request.HttpMethod is not ("GET" or "HEAD"))
+			{
+				Refuse(context, HttpStatusCode.MethodNotAllowed);
+				return;
+			}
+
+			await SendFileAsync(context).ConfigureAwait(false);
+		}
+		catch (Exception exception) when (exception is HttpListenerException or WebSocketException or IOException or ObjectDisposedException)
+		{
+			// The browser went away.
+			context.Response.Abort();
+		}
+	}
+
+	private static void Refuse(HttpListenerContext context, HttpStatusCode status)
+	{
+		context.Response.StatusCode = (int)status;
+		context.Response.Close();
+	}
+
+	private async Task SendFileAsync(HttpListenerContext context)
+	{
+		var relative = Uri.UnescapeDataString(context.Request.Url!.AbsolutePath).TrimStart('/');
+		var file = Path.GetFullPath(Path.Combine(_Root, relative));
+		var inside = file.StartsWith(_Root + Path.DirectorySeparatorChar, StringComparison.Ordinal);
+		if (!inside || !File.Exists(file))
+		{
+			// The page handles its own addresses, so those without a file name get the page.
+			if (inside && Path.HasExtension(file))
+			{
+				Refuse(context, HttpStatusCode.NotFound);
+				return;
+			}
+
+			file = Path.Combine(_Root, "index.html");
+		}
+
+		var response = context.Response;
+		response.ContentType = ContentType(file);
+		response.Headers["Cache-Control"] = "no-cache";
+		response.Headers["X-Content-Type-Options"] = "nosniff";
+		//TODO: a Content-Security-Policy. The page's import map is an inline script and needs its hash in it.
+
+		// The publish step has compressed every file already.
+		if ((context.Request.Headers["Accept-Encoding"] ?? string.Empty).Contains("br", StringComparison.Ordinal)
+		    && File.Exists(file + ".br"))
+		{
+			file += ".br";
+			response.Headers["Content-Encoding"] = "br";
+		}
+
+		await using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read);
+		response.ContentLength64 = stream.Length;
+		if (context.Request.HttpMethod == "GET")
+		{
+			await stream.CopyToAsync(response.OutputStream).ConfigureAwait(false);
+		}
+
+		response.Close();
+	}
+
+	// application/wasm lets the browser compile while it downloads.
+	private static string ContentType(string file) => Path.GetExtension(file).ToLowerInvariant() switch
+	{
+		".html" => "text/html; charset=utf-8",
+		".js" or ".mjs" => "text/javascript; charset=utf-8",
+		".css" => "text/css; charset=utf-8",
+		".json" or ".map" => "application/json",
+		".wasm" => "application/wasm",
+		".svg" => "image/svg+xml",
+		".png" => "image/png",
+		".ico" => "image/x-icon",
+		".woff2" => "font/woff2",
+		".txt" => "text/plain; charset=utf-8",
+		_ => "application/octet-stream",
+	};
+
+	private async Task TalkAsync(WebSocket socket)
+	{
+		// Replies and events come from different threads, and a socket takes one send at a time.
+		// Not with SingleReader: such a channel can't tell its Count.
+		var outbox = Channel.CreateUnbounded<string>();
+		var dropped = new StrongBox<bool>();
+		using var session = new EditorSession(store, _Token, control)
+		{
+			Services = services ?? new(),
+			// A browser that doesn't keep up loses events, never replies. It is told so once it has
+			// caught up, and asks again for what it shows: only changes are sent, so a lost one would
+			// otherwise stay wrong on the page.
+			Push = text =>
+			{
+				if (outbox.Reader.Count < MaxWaitingEvents)
+				{
+					outbox.Writer.TryWrite(text);
+				}
+				else
+				{
+					dropped.Value = true;
+				}
+			},
+		};
+		var sending = SendAllAsync(socket, outbox.Reader, dropped);
+		WebSocketCloseStatus status;
+		try
+		{
+			status = await ReceiveAllAsync(socket, session, outbox.Writer).ConfigureAwait(false);
+		}
+		finally
+		{
+			outbox.Writer.TryComplete();
+		}
+
+		// What is still waiting goes out first, so the page gets the reply that explains the close.
+		await sending.ConfigureAwait(false);
+		if (socket.State == WebSocketState.CloseReceived)
+		{
+			await socket.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, null, CancellationToken.None).ConfigureAwait(false);
+		}
+		else if (socket.State == WebSocketState.Open)
+		{
+			await socket.CloseAsync(status, null, CancellationToken.None).ConfigureAwait(false);
+		}
+	}
+
+	/// <summary>The event that tells the page that events were lost.</summary>
+	private const string EventsDropped = """{"type":"events.dropped"}""";
+
+	private static async Task SendAllAsync(WebSocket socket, ChannelReader<string> outbox, StrongBox<bool> dropped)
+	{
+		try
+		{
+			await foreach (var text in outbox.ReadAllAsync().ConfigureAwait(false))
+			{
+				await SendAsync(text).ConfigureAwait(false);
+				if (Volatile.Read(ref dropped.Value) && outbox.Count == 0)
+				{
+					Volatile.Write(ref dropped.Value, false);
+					await SendAsync(EventsDropped).ConfigureAwait(false);
+				}
+			}
+		}
+		catch (Exception exception) when (exception is WebSocketException or ObjectDisposedException or InvalidOperationException)
+		{
+			// The browser went away. Receiving notices it too and ends the connection.
+		}
+
+		ValueTask SendAsync(string text) =>
+			socket.SendAsync(Encoding.UTF8.GetBytes(text).AsMemory(), WebSocketMessageType.Text, true, CancellationToken.None);
+	}
+
+	/// <returns>Why the connection ends.</returns>
+	private static async Task<WebSocketCloseStatus> ReceiveAllAsync(WebSocket socket, EditorSession session, ChannelWriter<string> outbox)
+	{
+		var buffer = new byte[64 * 1024];
+		using var message = new MemoryStream();
+		while (socket.State == WebSocketState.Open)
+		{
+			message.SetLength(0);
+			WebSocketReceiveResult result;
+			do
+			{
+				result = await socket.ReceiveAsync(buffer, CancellationToken.None).ConfigureAwait(false);
+				if (result.MessageType == WebSocketMessageType.Close)
+				{
+					return WebSocketCloseStatus.NormalClosure;
+				}
+
+				message.Write(buffer, 0, result.Count);
+				if (message.Length > EditorSession.MaxRequestBytes)
+				{
+					return WebSocketCloseStatus.MessageTooBig;
+				}
+			} while (!result.EndOfMessage);
+
+			if (result.MessageType != WebSocketMessageType.Text)
+			{
+				return WebSocketCloseStatus.InvalidMessageType;
+			}
+
+			outbox.TryWrite(session.Handle(Encoding.UTF8.GetString(message.GetBuffer(), 0, (int)message.Length)));
+			if (session.IsRefused)
+			{
+				return WebSocketCloseStatus.PolicyViolation;
+			}
+		}
+
+		return WebSocketCloseStatus.NormalClosure;
+	}
+}

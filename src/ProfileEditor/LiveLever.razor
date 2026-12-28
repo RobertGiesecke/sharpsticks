@@ -1,0 +1,54 @@
+@* The lever of a blended curve where it is now. Its content is the slider that stands in for it. *@
+@inherits LivePart
+@if (_Percent is not { } percent)
+{
+	@ChildContent
+}
+else
+{
+	<input id="lever-live" type="range" min="0" max="100" value="@percent" disabled aria-label="Lever, live"/>
+	<span class="m right">@percent%</span>
+}
+
+@code {
+	private int? _Percent;
+
+	/// <summary>The curves of the route as it runs, and the profile they are from.</summary>
+	[Parameter, EditorRequired] public DetailsShape Shape { get; set; } = null!;
+
+	[Parameter, EditorRequired] public ProfileDocument Document { get; set; } = null!;
+	[Parameter] public RenderFragment? ChildContent { get; set; }
+
+	protected override bool Update()
+	{
+		var percent = Sample is { IsLive: true, Blend: { } blend } ? (int)Math.Round(LeverAt(Shape, Document, blend) * 100.0) : (int?)null;
+		var isOther = percent != _Percent;
+		_Percent = percent;
+		return isOther;
+	}
+
+	// The host sends the share of the precision curve. A curve and limits can lie between the lever and that.
+	internal static double LeverAt(DetailsShape shape, ProfileDocument document, double share)
+	{
+		if (shape.Share(document, 0.0) is not { } atRest || shape.Share(document, 1.0) is not { } pulled || atRest == pulled)
+		{
+			return share;
+		}
+
+		var (low, high) = (0.0, 1.0);
+		for (var step = 0; step < 10; step++)
+		{
+			var middle = (low + high) / 2.0;
+			if (shape.Share(document, middle) < share == atRest < pulled)
+			{
+				low = middle;
+			}
+			else
+			{
+				high = middle;
+			}
+		}
+
+		return (low + high) / 2.0;
+	}
+}

@@ -1,0 +1,316 @@
+namespace SharpSticks.Profiles;
+
+/// <summary>Why an inherited route doesn't work in a layer. In the order in which reasons of one layer are listed.</summary>
+public enum HideKind
+{
+	Replaced,
+	RouteBlocked,
+	InputBlocked,
+	SameSource,
+	SameTarget,
+	OutputAxisTaken,
+}
+
+public sealed record HideReason
+{
+	public required HideKind Kind { get; init; }
+
+	/// <summary>The layer that hides the route.</summary>
+	public required LayerDto Layer { get; init; }
+
+	/// <summary>How many steps the layer is above the one that was asked about.</summary>
+	public required int Distance { get; init; }
+
+	/// <summary>The route that hides the other one. Null for a block.</summary>
+	public RouteDto? By { get; init; }
+
+	/// <summary>Null unless it is a block.</summary>
+	public BlockDto? Block { get; init; }
+}
+
+/// <summary>A route in a layer, or a part of one: each zone, and each output axis of a route with two.</summary>
+public sealed record RouteStatus
+{
+	public required RouteDto Route { get; init; }
+	public ZoneDto? Zone { get; init; }
+
+	/// <summary>The layer the route is set in.</summary>
+	public required LayerDto From { get; init; }
+
+	public required int Distance { get; init; }
+
+	/// <summary>All reasons, the nearest layer first. Without the first one, the next would still hide the route.</summary>
+	public ImmutableArray<HideReason> HiddenBy { get; init; } = [];
+
+	public bool IsActive => HiddenBy.IsEmpty;
+}
+
+/// <summary>
+/// Which routes work in a layer, and why the others don't. Needs neither devices nor a runtime. These are
+/// the rules of the runtime's LayerRoutingTable; a change to one belongs in the other.
+/// </summary>
+public sealed record LayerReport
+{
+	private sealed record Part(RouteStatus Status, object? Source, object? Target, bool IsExclusive);
+
+	/// <summary>The layer itself first, the main layer last.</summary>
+	public required ImmutableArray<LayerDto> Ancestry { get; init; }
+
+	/// <summary>The routes of the layer and of all it is based on, the nearest layer first.</summary>
+	public required ImmutableArray<RouteStatus> Routes { get; init; }
+
+	public static LayerReport For(ProfileDocument document, LayerDto layer)
+	{
+		var layers = document.Layers.OrEmpty();
+		var ancestry = Ancestors(layers, layer);
+		var routes = document.Routes.OrEmpty().ToLookup(static route => route.Layer, ProfileIds.Comparer);
+		ImmutableArray<Level> levels =
+		[
+			..ancestry.Select((current, distance) => new Level(current, distance, [..routes[current.Id]],
+				[..routes[current.Id].SelectMany(route => Parts(route, current, distance))])),
+		];
+
+		// The base layers first: what a layer takes out depends on what works in its base. Above the first
+		// layer that takes something out there is nothing to find.
+		var stillHidden = new Reasons<Part>(ReferenceEqualityComparer.Instance);
+		var first = levels.LastOrDefault(static level => level.TakesOut)?.Distance ?? -1;
+		for (var start = Math.Min(first + 1, levels.Length - 1); start > 0; start--)
+		{
+			KeepHidden(levels[start - 1], levels[start..], Find(levels[start..], stillHidden), stillHidden);
+		}
+
+		return new() { Ancestry = ancestry, Routes = Find(levels, stillHidden) };
+	}
+
+	/// <summary>One layer of the ancestry with its own routes.</summary>
+	private sealed record Level(LayerDto Layer, int Distance, ImmutableArray<RouteDto> Routes, ImmutableArray<Part> Parts)
+	{
+		public bool TakesOut => Layer.Blocks.OrEmpty().Length > 0 || Routes.Any(static route => route.Replaces is not null);
+	}
+
+	/// <summary>
+	/// A layer that replaces or blocks a route that worked in its base: what the route hid there stays
+	/// hidden. Otherwise blocking a route would bring back the one that it took the place of.
+	/// </summary>
+	/// <param name="level">The layer that takes routes out.</param>
+	/// <param name="bases">What it is based on.</param>
+	/// <param name="statuses">What works in its base, in the order of <paramref name="bases"/>.</param>
+	/// <param name="stillHidden">Gets the new reasons.</param>
+	private static void KeepHidden(Level level, ImmutableArray<Level> bases, ImmutableArray<RouteStatus> statuses, Reasons<Part> stillHidden)
+	{
+		var takenOut = new TakenOut();
+		takenOut.Add(level);
+		Part[] inherited = [..bases.SelectMany(static other => other.Parts)];
+		foreach (var (part, status) in inherited.Zip(statuses))
+		{
+			if (!status.IsActive || !takenOut.Of(part).Any())
+			{
+				continue;
+			}
+
+			var home = part.Status.From;
+			foreach (var other in inherited.Where(other => other.Status.Distance > part.Status.Distance))
+			{
+				if ((home.HideSameSource ?? true) && part.Status.Route.Replaces is null && part.Source is not null && part.Source.Equals(other.Source))
+				{
+					stillHidden.Add(other, By(part, HideKind.SameSource));
+				}
+
+				if (part.Target is null || !part.Target.Equals(other.Target))
+				{
+					continue;
+				}
+
+				if (home.HideSameTarget ?? false)
+				{
+					stillHidden.Add(other, By(part, HideKind.SameTarget));
+				}
+
+				if (part.IsExclusive && other.IsExclusive)
+				{
+					stillHidden.Add(other, By(part, HideKind.OutputAxisTaken));
+				}
+			}
+		}
+	}
+
+	private static HideReason By(Part part, HideKind kind) =>
+		new() { Kind = kind, Layer = part.Status.From, Distance = part.Status.Distance, By = part.Status.Route };
+
+	/// <summary>What works in the first of the layers.</summary>
+	private static ImmutableArray<RouteStatus> Find(ImmutableArray<Level> levels, Reasons<Part> stillHidden)
+	{
+		var result = ImmutableArray.CreateBuilder<RouteStatus>();
+
+		// What the layers so far hide from the ones above them.
+		var takenOut = new TakenOut();
+		var sources = new Reasons<object>();
+		var targets = new Reasons<object>();
+		var claimedAxes = new Reasons<object>();
+		foreach (var level in levels)
+		{
+			var working = new List<Part>();
+			foreach (var part in level.Parts)
+			{
+				ImmutableArray<HideReason> hiddenBy =
+				[
+					..takenOut.Of(part)
+						.Concat(stillHidden.Of(part))
+						.Concat(sources.Of(part.Source))
+						.Concat(targets.Of(part.Target))
+						.Concat(part.IsExclusive ? claimedAxes.Of(part.Target) : [])
+						.OrderBy(static reason => reason.Distance)
+						.ThenBy(static reason => reason.Kind),
+				];
+				result.Add(part.Status with { HiddenBy = hiddenBy });
+				if (hiddenBy.IsEmpty)
+				{
+					working.Add(part);
+				}
+			}
+
+			foreach (var part in working)
+			{
+				if ((level.Layer.HideSameSource ?? true) && part.Status.Route.Replaces is null)
+				{
+					sources.Add(part.Source, By(part, HideKind.SameSource));
+				}
+
+				if (level.Layer.HideSameTarget ?? false)
+				{
+					targets.Add(part.Target, By(part, HideKind.SameTarget));
+				}
+
+				if (part.IsExclusive)
+				{
+					claimedAxes.Add(part.Target, By(part, HideKind.OutputAxisTaken));
+				}
+			}
+
+			takenOut.Add(level);
+		}
+
+		return result.ToImmutable();
+	}
+
+	/// <summary>What layers replace or block by name or by input.</summary>
+	private sealed class TakenOut
+	{
+		private readonly Reasons<string> _Named = new(ProfileIds.Comparer);
+		private readonly Reasons<object> _BlockedSources = new();
+
+		public void Add(Level level)
+		{
+			foreach (var route in level.Routes)
+			{
+				foreach (var id in route.Replaces.OrEmpty())
+				{
+					_Named.Add(id, new() { Kind = HideKind.Replaced, Layer = level.Layer, Distance = level.Distance, By = route });
+				}
+			}
+
+			foreach (var block in level.Layer.Blocks.OrEmpty())
+			{
+				_Named.Add(block.Route, new() { Kind = HideKind.RouteBlocked, Layer = level.Layer, Distance = level.Distance, Block = block });
+				_BlockedSources.Add(
+					block.Axis is { } axis ? KeyOf(axis) : block.Button is { } button ? KeyOf(button) : null,
+					new() { Kind = HideKind.InputBlocked, Layer = level.Layer, Distance = level.Distance, Block = block });
+			}
+		}
+
+		public IEnumerable<HideReason> Of(Part part) =>
+			_Named.Of(part.Status.Route.Id).Concat(_Named.Of(part.Status.Zone?.Id)).Concat(_BlockedSources.Of(part.Source));
+	}
+
+	private sealed class Reasons<TKey>(IEqualityComparer<TKey>? comparer = null) where TKey : class
+	{
+		private readonly Dictionary<TKey, List<HideReason>> _Reasons = new(comparer);
+
+		public void Add(TKey? key, HideReason reason)
+		{
+			if (key is null)
+			{
+				return;
+			}
+
+			if (!_Reasons.TryGetValue(key, out var reasons))
+			{
+				_Reasons.Add(key, reasons = []);
+			}
+
+			reasons.Add(reason);
+		}
+
+		public IEnumerable<HideReason> Of(TKey? key) => key is not null && _Reasons.TryGetValue(key, out var reasons) ? reasons : [];
+	}
+
+	private static ImmutableArray<LayerDto> Ancestors(ImmutableArray<LayerDto> layers, LayerDto layer)
+	{
+		var ancestry = ImmutableArray.CreateBuilder<LayerDto>();
+		for (var current = layer; current is not null && !ancestry.Contains(current);)
+		{
+			ancestry.Add(current);
+			var parent = current.Base ?? LayerDto.MainId;
+			current = ProfileIds.IsMain(current.Id)
+				? null
+				: layers.FirstOrDefault(other => ProfileIds.Comparer.Equals(other.Id, parent));
+		}
+
+		return ancestry.ToImmutable();
+	}
+
+	private static IEnumerable<Part> Parts(RouteDto route, LayerDto from, int distance)
+	{
+		return route switch
+		{
+			ButtonRouteDto button => [Of(KeyOf(button.Source), KeyOf(button.Target))],
+			AxisRouteDto axis => [ToAxis(KeyOf(axis.Source), axis.Target)],
+			ZonesRouteDto zones => zones.Zones.OrEmpty().Select(zone => Of(KeyOf(zones.Source), KeyOf(zone.Target), zone)),
+			AxisToMouseRouteDto mouse => [Of(KeyOf(mouse.Source), mouse.Direction)],
+			AxisToScrollRouteDto scroll => [Of(KeyOf(scroll.Source), (scroll.Axis, scroll.Unit ?? MouseScrollUnit.Notch))],
+			MacroRouteDto macro => [Of(KeyOf(macro.Source), null)],
+			// Only the first input counts as the route's input.
+			MergedAxisRouteDto merged => [ToAxis(KeyOf(merged.First.Source), merged.Target)],
+			FineAxisRouteDto fine => [ToAxis(KeyOf(fine.Source), fine.Coarse), ToAxis(KeyOf(fine.Source), fine.Fine)],
+			// Both directions on one axis are a single route.
+			AbsoluteRelativeRouteDto relative when KeyOf(relative.Increase).Equals(KeyOf(relative.Decrease)) =>
+				[ToAxis(KeyOf(relative.Source), relative.Increase)],
+			AbsoluteRelativeRouteDto relative =>
+				[ToAxis(KeyOf(relative.Source), relative.Increase), ToAxis(KeyOf(relative.Source), relative.Decrease)],
+			_ => [Of(null, null)],
+		};
+
+		Part Of(object? source, object? target, ZoneDto? zone = null) =>
+			new(new() { Route = route, Zone = zone, From = from, Distance = distance }, source, target, false);
+
+		Part ToAxis(object? source, AxisTargetDto target) => Of(source, KeyOf(target)) with { IsExclusive = true };
+	}
+
+	// What the runtime compares. It fills in the usual values that a profile leaves out, and compares a
+	// joystick axis without its settings.
+	private static object KeyOf(AxisSourceDto source) => source switch
+	{
+		DeviceAxisSourceDto axis => (ProfileIds.Normalize(axis.Device), axis.Axis),
+		MouseAxisSourceDto mouse =>
+			(mouse.Axis, mouse.Mode ?? MouseAxisMode.VirtualStick, mouse.CountsPerUnit ?? MouseAxisBinding.DefaultCountsPerUnit,
+				mouse.Invert ?? false, mouse.Recenter is { } recenter ? KeyOf(recenter) : null),
+		_ => source,
+	};
+
+	private static object KeyOf(ButtonSourceDto source) => source switch
+	{
+		DeviceButtonSourceDto button => button with { Device = ProfileIds.Normalize(button.Device) },
+		HatSourceDto hat => hat with { Device = ProfileIds.Normalize(hat.Device) },
+		ProcessSourceDto process => process with { Program = process.Program.Trim() },
+		_ => source,
+	};
+
+	private static object KeyOf(AxisTargetDto target) => target with { Output = ProfileIds.Normalize(target.Output) };
+
+	private static object KeyOf(ButtonTargetDto target) => target switch
+	{
+		OutputButtonTargetDto button => button with { Output = ProfileIds.Normalize(button.Output) },
+		ScrollTargetDto scroll => scroll with { Amount = scroll.Amount ?? 1, Unit = scroll.Unit ?? MouseScrollUnit.Notch },
+		_ => target,
+	};
+}

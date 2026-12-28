@@ -118,6 +118,14 @@ public sealed unsafe class DirectInputJoystickDevice : JoystickDevice,
 			binding.Deadzone,
 			out var decoderKind
 		);
+		// Many sticks keep reporting 0..65535 after the range was set to a centered one, and the value is
+		// then read that way. The range reported with the raw value has to be the one it was read in, or
+		// a centered stick looks fully deflected to whoever shows the raw value.
+		if (range is { Min: < 0, Max: > 0 } && decoderKind != AxisDecoderKind.NativeSigned)
+		{
+			range = new(0, GetUnsignedCenteredMax(range));
+		}
+
 		return new(rawValue, range.Min, range.Max, normalized, decoderKind);
 	}
 

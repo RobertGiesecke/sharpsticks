@@ -1,0 +1,31 @@
+/* Styles of this pane only. Shared classes are in app.css, those of the lists of controls in controls.css. */
+.ss .dv-file { margin-left: auto; font-weight: 400; }
+.ss .dv-bar { gap: 8px; font-weight: 400; background: var(--pane); }
+.ss .dv-state { margin-left: auto; }
+.ss .dv-section { padding: 5px 10px 3px; background: var(--bg); border-bottom: 1px solid var(--line); }
+.ss .row.dv { grid-template-columns: 76px minmax(0, 1fr) minmax(0, 1.3fr) 112px; min-height: 28px; }
+.ss .dv-details { padding: 8px 12px; display: flex; flex-direction: column; gap: 8px; flex: none; }
+.ss .dv-name { display: grid; grid-template-columns: 52px 1fr; gap: 8px; align-items: center; }
+.ss .dv-title { font-weight: 600; }
+.ss .dv-start { align-self: flex-start; }
+.ss .dv-buttons { display: flex; gap: 4px; flex-wrap: wrap; align-items: center; }
+.ss .dv-axes { display: grid; grid-template-columns: 1fr; gap: 3px; }
+.ss .dv-axis { display: grid; grid-template-columns: 52px minmax(0, 1fr) 176px auto; gap: 8px; align-items: center; }
+.ss .dv-axis input { width: 72px; }
+.ss .dv-count { display: grid; grid-template-columns: 52px 72px; gap: 8px; align-items: center; margin-top: 3px; }
+.ss .dv-lacks { display: flex; flex-direction: column; gap: 2px; }
+.ss .dv-lacks .q { text-align: left; padding: 0; }
+.ss .dv-system { flex: none; }
+.ss .dv-system .h { border-top: 1px solid var(--line); padding: 0 12px; }
+.ss .dv-when { margin-left: auto; font-weight: 400; }
+.ss .dv-system p { margin: 0; padding: 8px 12px; }
+.ss .dv-system p.bad { padding-bottom: 0; }
+.ss .dv-facts { padding: 6px 12px 10px; display: flex; flex-direction: column; gap: 3px; }
+.ss .dv-facts div { display: grid; grid-template-columns: 104px minmax(0, 1fr); gap: 8px; }
+.ss .dv-facts .m { user-select: text; overflow-wrap: anywhere; }
+.ss .dv-back { position: fixed; inset: 0; z-index: 5; background: rgba(0, 0, 0, .35); display: flex; justify-content: center; align-items: flex-start; padding-top: 64px; }
+.ss .dv-picker { width: 720px; background: var(--pane); border: 1px solid var(--dim); border-radius: 4px; box-shadow: 0 12px 40px rgba(0, 0, 0, .4); overflow: hidden; }
+.ss .dv-question { padding: 8px; }
+.ss .dv-question .f { height: 30px; font-size: 14px; }
+.ss .dv-choices { height: 392px; overflow-y: auto; border-top: 1px solid var(--line); }
+.ss .row.dv-choice { height: 28px; grid-template-columns: minmax(0, 1fr) minmax(0, auto); }

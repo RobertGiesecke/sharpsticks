@@ -1,0 +1,481 @@
+@* The list of the Inputs and Outputs tabs: every control of one device, your name for it, and what it does. *@
+@using Microsoft.JSInterop
+@inject IJSRuntime Js
+@implements IDisposable
+<div class="h">
+	@Tabs
+	<span class="ctl-devices">
+		@foreach (var group in _Groups)
+		{
+			<button class="b @(group.Id == _Place.Group ? "on" : null)" @key="group.Id" data-device="@group.Name" title="@group.Hint" @onclick="() => SelectGroup(group)">@group.Name<LiveMoved Group="@(IsOutputs ? null : group.Id)"/></button>
+		}
+	</span>
+</div>
+<div class="h ctl-scopes">
+	<span class="d">Show</span>
+	@foreach (var scope in Scopes())
+	{
+		<button class="b @(scope.Value == Scope ? "on" : null)" data-scope="@scope.Value" title="@scope.Tip" aria-pressed="@(scope.Value == Scope ? "true" : "false")"
+		        @onclick="() => SelectScope(scope.Value)">@scope.Name <span class="m">@Lines.Count(line => line.IsIn(scope.Value))</span></button>
+	}
+	@if (_Filter.Length > 0)
+	{
+		<span class="m nm live ctl-filter" id="controls-filter">Filter: @_Filter</span>
+	}
+	@if (!IsOutputs)
+	{
+		<button class="b ctl-follow @(_View.Follows ? "on" : null)" id="controls-follow" aria-pressed="@(_View.Follows ? "true" : "false")"
+		        title="Press a button or move an axis of a device, and it is selected here. Not while you type in a field." @onclick="() => { _View.Follows = !_View.Follows; }">Follow</button>
+	}
+</div>
+@* The keys go to the outer element, which doesn't scroll. So the browser doesn't scroll on the arrow keys as well. *@
+<div class="ctl-keys" id="controls" tabindex="0" @ref="_List" @onkeydown="OnKey" aria-label="@AriaLabel">
+	<LiveScreen class="ctl-list" Id="controls-scroll" tabindex="-1" @onclick="FocusList" Routes="[.._Rows.Select(static row => row.Line.Route?.Id)]">
+		@foreach (var row in _Rows)
+		{
+			if (row.Line.Origin == _Editing)
+			{
+				@* Not a button: a field inside a button gets neither spaces nor Enter. *@
+				<div class="row ctl on" @key="row.Line.Origin" id="control-selected" data-control="@row.Line.Origin">
+					@Live(row.Line)
+					<span class="nm small">@row.Line.Origin</span>
+					<input class="f" id="control-name" @ref="_NameField" value="@_Draft" @oninput="args => _Draft = (string?)args.Value ?? string.Empty"
+					       @onkeydown="OnNameKey" @onkeydown:stopPropagation="true" @onclick:stopPropagation="true" @onblur="KeepName"
+					       aria-label="Name of @row.Line.End.Origin" title="@NameTip"/>
+					@Use(row)
+				</div>
+			}
+			else
+			{
+				<button class="row ctl @(row.Line.Origin == _Place.Origin ? "on" : null)" @key="row.Line.Origin" tabindex="-1"
+				        id="@(row.Line.Origin == _Place.Origin ? "control-selected" : null)" data-control="@row.Line.Origin"
+				        @onclick="() => Select(row.Line)" @ondblclick="() => Open(row.Line)">
+					@Live(row.Line)
+					<span class="nm small">@ControlsFilter.Marked(row.Line.Origin, row.OriginHits)</span>
+					<span class="nm @(IsDim(row.Line) ? "d" : null)">@ControlsFilter.Marked(NameOf(row.Line), row.NameHits)</span>
+					@Use(row)
+				</button>
+			}
+		}
+		@if (_Rows.Count == 0)
+		{
+			<p class="d ctl-empty" id="controls-empty">@EmptyText</p>
+		}
+	</LiveScreen>
+</div>
+<PickerDialog @ref="_Picker"/>
+
+@code {
+	private PickerDialog _Picker = null!;
+
+	private sealed record Row(ControlLine Line, int[]? OriginHits, int[]? NameHits, int[]? UseHits);
+
+	private sealed record ScopeButton(ControlScope Value, string Name, string Tip);
+
+	private ImmutableArray<ControlGroup> _Groups = [];
+	private List<Row> _Rows = [];
+	private ControlsView _View = null!;
+	private ControlsPlace _Place = null!;
+	private Workspace? _Shown;
+	private IDisposable? _Watching;
+	private int _LiveVersion;
+	private ProfileDocument? _Document;
+	private string? _LayerId;
+	private string _Filter = string.Empty;
+	private string? _Editing;
+	private string _Draft = string.Empty;
+	private bool _Reveal;
+	private bool _FocusName;
+	private ElementReference _List;
+	private ElementReference _NameField;
+
+	[CascadingParameter] public LiveValues? Values { get; set; }
+
+	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+	[Parameter] public bool IsOutputs { get; set; }
+	[Parameter] public RenderFragment? Tabs { get; set; }
+	[Parameter] public EventCallback<RouteDto> OnShowRoute { get; set; }
+
+	private ControlGroup? Group => _Groups.FirstOrDefault(group => group.Id == _Place.Group);
+	private ImmutableArray<ControlLine> Lines => Group?.Lines ?? [];
+	private bool IsMain => ProfileIds.IsMain(Work.Layer.Id);
+
+	// Main inherits nothing, so "set in Main" would be the same as "used in Main".
+	private ControlScope Scope => IsMain && _View.Scope == ControlScope.Own ? ControlScope.Mode : _View.Scope;
+
+	private string AriaLabel => $"{(IsOutputs ? "Outputs" : "Inputs")} of the device. Type to filter, F2 to name, Enter to open its route.";
+	private string NameTip => IsOutputs ? "Your name for this output in this profile. (F2)" : "Your name for this control. (F2)";
+
+	private string EmptyText => _Filter.Length > 0
+		? $"Nothing here contains “{_Filter}”. Esc clears the filter."
+		: Group is null
+			? "The devices of this profile are in a shared file. Their controls can’t be shown here yet."
+			: "No control of this device matches. Choose All to see every one.";
+
+	protected override void OnInitialized()
+	{
+		if (!IsOutputs && Values is { } values)
+		{
+			_Watching = values.ShowControls();
+			values.ControlsChanged += OnControlsChanged;
+		}
+	}
+
+	public void Dispose()
+	{
+		if (_Watching is not null)
+		{
+			_Watching.Dispose();
+			Values!.ControlsChanged -= OnControlsChanged;
+		}
+	}
+
+	private void OnControlsChanged(bool hasMoved)
+	{
+		if (_LiveVersion != Values!.Controls.Version)
+		{
+			// The devices have controls that the profile doesn't know.
+			OnParametersSet();
+			StateHasChanged();
+		}
+
+		if (hasMoved && _View.Follows && Values.Controls.Last is { } last && !IsTyping())
+		{
+			Follow(last);
+			StateHasChanged();
+		}
+	}
+
+	private bool IsTyping()
+	{
+		using var focused = ((IJSInProcessRuntime)Js).GetValue<IJSInProcessObjectReference?>("document.activeElement");
+		return focused?.Invoke<bool>("matches", "input, select, textarea, [role=dialog] *") == true;
+	}
+
+	private void Follow(LiveControl control)
+	{
+		if (_Groups.FirstOrDefault(group => group.Id == control.Group)?.Lines.FirstOrDefault(line => line.Origin == control.Origin) is not { } line)
+		{
+			return;
+		}
+
+		if (_Place.Group != control.Group)
+		{
+			_Place.Group = control.Group;
+			_Filter = string.Empty;
+		}
+
+		if (!line.IsIn(Scope))
+		{
+			_View.Scope = ControlScope.All;
+		}
+
+		Filter();
+		if (!_Rows.Any(row => row.Line.Origin == control.Origin))
+		{
+			SetFilter(string.Empty);
+		}
+
+		_Reveal = true;
+		Select(line);
+	}
+
+	protected override void OnParametersSet()
+	{
+		if (!ReferenceEquals(_Shown, Work))
+		{
+			_Shown = Work;
+			_Document = null;
+			_View = ControlsView.Of(Work);
+			_Place = IsOutputs ? _View.Outputs : _View.Inputs;
+			_Filter = string.Empty;
+			_Editing = null;
+
+			// The tab opens at the control of the selected route.
+			if (!_View.IsPlaced && Work.Route is { } route && ControlsModel.Find(Work, route, IsOutputs) is { } place)
+			{
+				(_Place.Group, _Place.Origin) = place;
+			}
+
+			_View.IsPlaced = false;
+
+			_Reveal = _Place.Origin is not null;
+		}
+
+		var live = IsOutputs ? null : Values?.Controls;
+		if (ReferenceEquals(_Document, Work.Document) && _LayerId == Work.Layer.Id && _LiveVersion == (live?.Version ?? 0))
+		{
+			return;
+		}
+
+		_Document = Work.Document;
+		_LayerId = Work.Layer.Id;
+		_LiveVersion = live?.Version ?? 0;
+		_Groups = IsOutputs ? ControlsModel.Outputs(Work) : ControlsModel.Inputs(Work, live);
+
+		//TODO: read the shared device file, once the host sends it. Until then no device is chosen, and the list says why,
+		// unless the devices report their controls.
+		if (Group is null)
+		{
+			_Place.Group = !IsOutputs && _Document.DeviceFile is not null && live?.DeviceIds.Any() != true ? null : _Groups[0].Id;
+			_Place.Origin = null;
+		}
+
+		Filter();
+	}
+
+	protected override async Task OnAfterRenderAsync(bool firstRender)
+	{
+		if (_FocusName)
+		{
+			_FocusName = false;
+			await _NameField.FocusAsync();
+			await using var field = await Js.InvokeAsync<IJSObjectReference>("document.getElementById", "control-name");
+			await field.InvokeVoidAsync("select");
+		}
+
+		if (_Reveal)
+		{
+			_Reveal = false;
+			if (_Rows.Any(row => row.Line.Origin == _Place.Origin))
+			{
+				await using var row = await Js.InvokeAsync<IJSObjectReference>("document.getElementById", "control-selected");
+				await row.InvokeVoidAsync("scrollIntoView", new { block = "nearest" });
+			}
+		}
+	}
+
+	private ScopeButton[] Scopes()
+	{
+		var mode = ControlsModel.ModeName(Work.Layer);
+		ScopeButton[] scopes =
+		[
+			new(ControlScope.All, "All", IsOutputs ? "Everything this device can send." : "Every control of the device."),
+			new(ControlScope.Profile, "Used in profile",
+				IsOutputs ? "Outputs used by a route or macro step in at least one mode." : "Controls used in at least one mode."),
+			new(ControlScope.Mode, IsMain ? $"Used in {mode}" : $"Used in {mode} or inherited",
+				IsOutputs
+					? "Outputs this mode can send, including inherited routes and macro steps."
+					: "Controls that do something in this mode, including inherited routes and mode switches."),
+			new(ControlScope.Own, $"Set in {mode}",
+				IsOutputs
+					? "Only outputs used by a route or macro step set in this mode itself."
+					: "Only controls with a route set in this mode itself, plus the button that switches to it."),
+		];
+		return [.. scopes.Take(IsMain ? 3 : 4).Select(static (scope, index) => scope with { Tip = $"{scope.Tip} (Alt+{index + 1})" })];
+	}
+
+	// Keys and mouse buttons have fixed names, which can't be missing.
+	private static string NameOf(ControlLine line) => line.End.IsNamed ? line.End.Name : "Not named";
+	private static bool IsDim(ControlLine line) => !line.End.IsNamed || (line.End.Rename is null && !line.InProfile);
+
+	private RenderFragment Live(ControlLine line)
+	{
+		RenderFragment bar = @<LiveBar Class="ctl-bar" Route="line.Route" Group="@_Place.Group" Control="@line.Origin" IsOutput="IsOutputs"/>;
+		return IsOutputs || _Place.Group is null ? bar : @<LiveInput Class="ctl-bar" Group="@_Place.Group" Line="line">@bar</LiveInput>;
+	}
+
+	private RenderFragment Use(Row row) => @<text>
+		<span class="d ctl-arrow" aria-hidden="true">@(row.Line.Use.Length == 0 ? null : IsOutputs ? "←" : "→")</span>
+		<span class="nm @(row.Line.Use.Length == 0 ? "d" : null)">@ControlsFilter.Marked(row.Line.Use.Length == 0 ? "No route" : row.Line.Use, row.UseHits)</span>
+		@*TODO: "on picture", once devices have pictures. *@
+		<span class="right"><LiveMoved Group="@(IsOutputs ? null : _Place.Group)" Origin="@row.Line.Origin"/></span>
+	</text>;
+
+	private void Filter()
+	{
+		_Rows = [];
+		foreach (var line in Lines)
+		{
+			if (!line.IsIn(Scope))
+			{
+				continue;
+			}
+
+			var origin = ControlsFilter.Match(line.Origin, _Filter);
+			var name = line.End.IsNamed ? ControlsFilter.Match(line.End.Name, _Filter) : null;
+			var use = line.Use.Length > 0 ? ControlsFilter.Match(line.Use, _Filter) : null;
+			if (origin is not null || name is not null || use is not null)
+			{
+				_Rows.Add(new(line, origin, name, use));
+			}
+		}
+	}
+
+	private void SetFilter(string filter)
+	{
+		_Filter = filter;
+		Filter();
+	}
+
+	private void SelectGroup(ControlGroup group)
+	{
+		_Editing = null;
+		_Place.Group = group.Id;
+		_Place.Origin = null;
+		SetFilter(string.Empty);
+		Work.SelectRoute(null);
+	}
+
+	private void SelectScope(ControlScope scope)
+	{
+		_View.Scope = scope;
+		Filter();
+	}
+
+	//TODO: show a button or an output itself in the details, with every place that uses it, as AxisDetails does for an axis.
+	// Until then the details show only its route.
+	private void Select(ControlLine line)
+	{
+		_Place.Origin = line.Origin;
+		Work.SelectRoute(line.Route?.Id);
+	}
+
+	private async Task Open(ControlLine line)
+	{
+		if (line.Route is { } route)
+		{
+			await OnShowRoute.InvokeAsync(route);
+		}
+		else if (line.Control is { } control and not HatSourceDto)
+		{
+			_Picker.Open(PickerRoutes.AddWith(Work, control), "controls");
+		}
+	}
+
+	private async Task FocusList()
+	{
+		// A row that the filter removes would take the focus with it.
+		if (_Editing is null)
+		{
+			await _List.FocusAsync(preventScroll: true);
+		}
+	}
+
+	private async Task OnKey(KeyboardEventArgs args)
+	{
+		if (args.CtrlKey || args.MetaKey)
+		{
+			return;
+		}
+
+		if (args.AltKey)
+		{
+			var scopes = Scopes();
+			if (args.Key is [>= '1' and <= '9' and var digit] && digit - '1' < scopes.Length)
+			{
+				SelectScope(scopes[digit - '1'].Value);
+			}
+
+			return;
+		}
+
+		switch (args.Key)
+		{
+			case "ArrowDown":
+				Move(1);
+				break;
+			case "ArrowUp":
+				Move(-1);
+				break;
+			case "Home" when _Rows.Count > 0:
+				Reveal(_Rows[0]);
+				break;
+			case "End" when _Rows.Count > 0:
+				Reveal(_Rows[^1]);
+				break;
+			case "PageDown":
+				await ScrollPage(1);
+				break;
+			case "PageUp":
+				await ScrollPage(-1);
+				break;
+			case "Enter" when _Rows.Count > 0:
+				var row = _Rows.Find(row => row.Line.Origin == _Place.Origin) ?? _Rows[0];
+				Reveal(row);
+				await Open(row.Line);
+				break;
+			case "F2":
+				StartName();
+				break;
+			case "Escape":
+				SetFilter(string.Empty);
+				break;
+			case "Backspace" when _Filter.Length > 0:
+				SetFilter(_Filter[..^1]);
+				break;
+			case { Length: 1 } letter when letter != " " || _Filter.Length > 0:
+				SetFilter(_Filter + letter);
+				break;
+		}
+	}
+
+	private void Move(int step)
+	{
+		if (_Rows.Count == 0)
+		{
+			return;
+		}
+
+		var index = _Rows.FindIndex(row => row.Line.Origin == _Place.Origin);
+		Reveal(_Rows[index < 0 ? step > 0 ? 0 : _Rows.Count - 1 : (index + step + _Rows.Count) % _Rows.Count]);
+	}
+
+	private void Reveal(Row row)
+	{
+		_Reveal = true;
+		Select(row.Line);
+	}
+
+	// The focused element doesn't scroll by itself, see above.
+	private async Task ScrollPage(int direction)
+	{
+		await using var list = await Js.InvokeAsync<IJSObjectReference>("document.querySelector", "#controls > .ctl-list");
+		await list.InvokeVoidAsync("scrollBy", 0, direction * 15 * 28);
+	}
+
+	//TODO: a name for a hat. RouteText can't rename one yet.
+	private void StartName()
+	{
+		if (_Rows.Find(row => row.Line.Origin == _Place.Origin)?.Line is { End.Rename: not null } line)
+		{
+			_Editing = line.Origin;
+			_Draft = line.End.IsNamed ? line.End.Name : string.Empty;
+			_FocusName = _Reveal = true;
+		}
+	}
+
+	private async Task OnNameKey(KeyboardEventArgs args)
+	{
+		switch (args.Key)
+		{
+			case "Enter":
+				KeepName();
+				await _List.FocusAsync(preventScroll: true);
+				break;
+			case "Escape":
+				_Editing = null;
+				await _List.FocusAsync(preventScroll: true);
+				break;
+		}
+	}
+
+	// Also when the field loses the focus, which happens once more after Enter and Esc.
+	private void KeepName()
+	{
+		if (_Editing is not { } origin)
+		{
+			return;
+		}
+
+		_Editing = null;
+		if (Lines.FirstOrDefault(line => line.Origin == origin) is not { End.Rename: { } rename } line
+			|| _Draft.Trim() == (line.End.IsNamed ? line.End.Name : string.Empty))
+		{
+			return;
+		}
+
+		var name = _Draft;
+		Work.Edit(document => rename(document, name));
+	}
+}

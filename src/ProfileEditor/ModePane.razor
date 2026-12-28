@@ -1,0 +1,584 @@
+@* The left column: the tree of modes and the setup of the selected one. *@
+@using Microsoft.JSInterop
+@inject IJSRuntime Js
+@{
+	var document = Work.Document;
+	var layers = Work.Layers;
+	var mode = Work.Layer;
+	var isMain = ProfileIds.IsMain(mode.Id);
+	var rows = ModeTree.Rows(layers, _Filter);
+}
+<nav aria-label="Modes">
+	<div class="h">Modes @if (_Filter.Length > 0)
+		{
+			<span class="m live" id="mode-filter">@_Filter</span>
+		}
+		<button class="q" id="mode-add" style="margin-left: auto" title="Create a mode under the selected one. It starts with all its routes." @onclick="AddChild">Add child</button>
+	</div>
+	<div id="mode-tree" tabindex="0" aria-label="Mode tree. Type to filter." @ref="_Tree" @onkeydown="OnTreeKey"
+	     @onpointermove="TreeMoves" @onpointerup="OnTreeUp" @onpointercancel="CancelDrag">
+		@foreach (var row in rows)
+		{
+			var isTarget = _Press is { IsDragging: true, Target: { } target } && ProfileIds.Comparer.Equals(target, row.Layer.Id);
+			var isDragged = _Press is { IsDragging: true } && ProfileIds.Comparer.Equals(_Press.LayerId, row.Layer.Id);
+			<button class="row mode-row @(ProfileIds.Comparer.Equals(row.Layer.Id, mode.Id) ? "on" : null) @(isDragged ? "drag" : null) @(isTarget ? "drop" : null)"
+			        data-mode="@row.Layer.Id" tabindex="-1" style="padding-left: @(10 + row.Depth * 14)px"
+			        @onpointerdown="args => OnTreeDown(args, row.Layer.Id)" @onclick="() => OnRowClickAsync(row.Layer.Id)">
+				<span class="nm">@foreach (var (text, isHit) in row.Segments())
+					{
+						if (isHit)
+						{
+							<mark>@text</mark>
+						}
+						else
+						{
+							@text
+						}
+					}</span>
+				<LiveModeNote LayerId="@row.Layer.Id" Note="@(isTarget ? "move here" : ModeTree.Note(document, row.Layer))" KeepNote="isTarget"/>
+			</button>
+		}
+	</div>
+	<div class="h" id="mode-title" style="border-top: 1px solid var(--line); margin-top: 10px">@ModeTree.Name(mode) setup</div>
+	<div class="mode-setup">
+		<label class="mode-field"><span class="d">Name</span>
+			<input class="f" id="mode-name" title="F2 in the mode tree also gets you here." disabled="@isMain" placeholder="@ModeTree.Name(mode)"
+			       value="@(isMain ? ModeTree.Name(mode) : mode.Name)" @oninput="args => Rename((string?)args.Value)" @onchange="EndRename"
+			       @onkeydown:stopPropagation="true"/>
+		</label>
+		@if (!isMain)
+		{
+			var parentId = ModeTree.ParentId(mode)!;
+			var parents = layers.Where(layer => !ModeTree.IsUnder(layers, layer, mode.Id)).ToList();
+			<label class="mode-field"><span class="d">Parent</span>
+				<select class="f" id="mode-parent" title="This mode inherits every route of its parent. You can also drag modes in the tree."
+				        value="@(ModeTree.Find(layers, parentId)?.Id ?? parentId)" @onchange="args => SetParent(mode.Id, (string)args.Value!)">
+					@if (!parents.Any(layer => ProfileIds.Comparer.Equals(layer.Id, parentId)))
+					{
+						@* A parent that is missing or inherits from this mode. It can't be chosen, only replaced. *@
+						<option value="@(ModeTree.Find(layers, parentId)?.Id ?? parentId)">@ModeTree.Name(layers, parentId)</option>
+					}
+					@foreach (var layer in parents)
+					{
+						<option value="@layer.Id">@ModeTree.Name(layer)</option>
+					}
+				</select>
+			</label>
+			var controls = ModeTree.Controls(document, mode.Id);
+			var names = new RouteText(document);
+			@if (controls.IsEmpty)
+			{
+				<div class="mode-field" id="mode-active"><span class="d">Active</span>
+					<PickerButton Id="mode-button-0" Class="b mode-text" Title="Choose the button that switches to this mode." Page="() => PickerModes.Button(Work, null)">Choose button</PickerButton></div>
+			}
+			@foreach (var control in controls)
+			{
+				var source = names.Source(control.Source);
+				var isInverted = control is HoldLayerDto { Inverted: true };
+				<div class="mode-active @(isInverted ? "wide" : null)" data-control="@control.Id">
+					<span class="d">@(ReferenceEquals(control, controls[0]) ? "Active" : null)</span>
+					<select class="f" aria-label="How the button switches this mode" title="While: active as long as the button is held. Cycle: each press moves to the next mode on that button."
+					        value="@(isInverted ? "unless" : control is HoldLayerDto ? "hold" : "cycle")" @onchange="args => SetHow(mode.Id, control.Id, (string)args.Value!)">
+						@if (isInverted)
+						{
+							<option value="unless">unless</option>
+						}
+						<option value="hold">while</option>
+						<option value="cycle">cycle</option>
+					</select>
+					<PickerButton Id="@($"mode-button-{controls.IndexOf(control)}")" Class="b mode-text" Title="@($"{ControlHint(control, source)} Click to choose another button.")"
+					              Page="() => PickerModes.Button(Work, control.Id)">@source.Name</PickerButton>
+					@*TODO: the arrow that goes to this input in the Inputs tab. Needs a way to open a tab from here. *@
+					<button class="q" style="padding: 0" title="The button no longer switches to this mode." aria-label="Remove button" @onclick="() => Work.Edit(document => ModeEdits.RemoveButton(document, mode.Id, control.Id))">×</button>
+				</div>
+			}
+		}
+		@* Main has steps only if the profile was written that way: they run once when the profile starts or stops. *@
+		@if (!isMain || !mode.OnActivated.OrEmpty().IsEmpty || !mode.OnDeactivated.OrEmpty().IsEmpty)
+		{
+			<div class="mode-lists" id="mode-steps" @onpointermove="StepMoves" @onpointerup="OnStepUp" @onpointercancel="CancelDrag">
+				@foreach (var list in new[] { StepList.Enter, StepList.Leave })
+				{
+					var steps = Steps(list);
+					var drag = _StepPress is { IsDragging: true } ? _StepPress : null;
+					<div class="mode-list" id="@ListId(list)">
+						<div class="mode-list-title" style="@(drag?.Target == list && steps.IsEmpty ? "box-shadow: 0 2px 0 var(--ac)" : null)">
+							<span class="d">@(list == StepList.Enter ? "On entering" : "On leaving")</span>
+							<PickerButton Id="@($"{ListId(list)}-add")" Class="q" Label="@(list == StepList.Enter ? "Add step on entering" : "Add step on leaving")"
+							              Title="@(list == StepList.Enter ? "Press or release an output when this mode starts." : "Press or release an output when this mode ends.")"
+							              Page="@(() => PickerSteps.Ask(Work, list == StepList.Enter ? "On entering: tap which output?" : "On leaving: tap which output?", null, step => EditSteps(list, steps => steps.Add(step.Value), step.Prepare)))">Add step</PickerButton>
+						</div>
+						@for (var number = 0; number < steps.Length; number++)
+						{
+							var index = number;
+							var step = steps[index];
+							<div class="mode-step" id="@StepId(list, index)" style="@StepStyle(drag, list, index, steps.Length)" @onpointerdown="args => OnStepDown(args, list, index)">
+								<button class="q mode-grip" id="@GripId(list, index)" aria-label="Move step" @onkeydown="args => OnStepKey(args, list, index)"
+								        title="Drag to reorder or move to the other list. Hold Ctrl to copy. Keyboard: Alt+Up or Alt+Down moves, Ctrl+D copies.">
+									<svg width="8" height="14" viewBox="0 0 8 14" aria-hidden="true"><path d="M1 2h2M5 2h2M1 7h2M5 7h2M1 12h2M5 12h2" stroke="currentColor" stroke-width="2"></path></svg>
+								</button>
+								@if (step.Kind is ModeStepKind.Tap or ModeStepKind.Press or ModeStepKind.Release)
+								{
+									<select class="f" aria-label="Action" title="Tap: press briefly. Press: hold down until something releases it. Release: let go."
+									        value="@step.Kind.ToString()" @onchange="args => SetAction(list, index, (string)args.Value!)" @onpointerdown:stopPropagation="true">
+										<option value="Tap">Tap</option>
+										<option value="Press">Press</option>
+										<option value="Release">Release</option>
+									</select>
+								}
+								else
+								{
+									<span class="nm" style="padding: 0 6px" title="@step.Text">@step.Text</span>
+								}
+								<PickerButton Id="@($"{StepId(list, index)}-what")" Class="@(step.Kind == ModeStepKind.Unsupported ? "b mode-text bad" : "b mode-text")" Title="@ModeSteps.ChangeHint(step)"
+								              Page="() => PickerSteps.Change(Work, step, changed => EditSteps(list, steps => steps.SetItem(index, changed.Value), changed.Prepare))">@ModeSteps.Label(step)</PickerButton>
+								@*TODO: the arrow that goes to this output in the Outputs tab. Needs a way to open a tab from here. *@
+								<span></span>
+								<button class="q" style="padding: 0 4px" title="Remove this step." aria-label="Remove step" @onclick="() => RemoveStep(list, index)" @onpointerdown:stopPropagation="true">×</button>
+							</div>
+						}
+					</div>
+				}
+			</div>
+		}
+		@if (!isMain)
+		{
+			<label class="mode-hide" title="When a route in this mode uses an output, inherited routes to that same output stop working here.">
+				<input type="checkbox" id="mode-hide" checked="@(mode.HideSameTarget == true)" @onchange="ToggleHide"/>
+				<span>Hide inherited routes that use the same output</span>
+			</label>
+			<button class="b" id="mode-delete" style="align-self: flex-start" title="Delete this mode and its own routes. Its child modes move up to its parent." @onclick="Delete">Delete mode</button>
+		}
+	</div>
+	@if (_StepPress is { IsDragging: true } moved && Steps(moved.List) is var from && moved.Index < from.Length)
+	{
+		<div class="mode-ghost" style="left: @Px(moved.PointerX + 14); top: @Px(moved.PointerY + 10)">@(moved.IsCopy ? "Copy: " : "Move: ")@from[moved.Index].Text @from[moved.Index].What</div>
+	}
+</nav>
+
+@code {
+	private enum StepList
+	{
+		Enter,
+		Leave,
+	}
+
+	/// <summary>A pointer held down on a mode. It becomes a drag once it has moved a little.</summary>
+	private sealed record ModePress(string LayerId, double X, double Y)
+	{
+		public bool IsDragging { get; init; }
+		public string? Target { get; init; }
+	}
+
+	/// <summary>A pointer held down on a step.</summary>
+	private sealed record StepPress(StepList List, int Index, double X, double Y)
+	{
+		public bool IsDragging { get; init; }
+		public StepList? Target { get; init; }
+		public int TargetIndex { get; init; }
+		public bool IsCopy { get; init; }
+		public double PointerX { get; init; }
+		public double PointerY { get; init; }
+	}
+
+	private const double DragDistance = 5;
+
+	// No handler without a drag. Otherwise the pane would render for every move of the mouse over it.
+	private EventCallback<PointerEventArgs> TreeMoves =>
+		_Press is null ? default : EventCallback.Factory.Create<PointerEventArgs>(this, OnTreeMove);
+
+	private EventCallback<PointerEventArgs> StepMoves =>
+		_StepPress is null ? default : EventCallback.Factory.Create<PointerEventArgs>(this, OnStepMove);
+
+	private ElementReference _Tree;
+	private string _Filter = string.Empty;
+	private ModePress? _Press;
+	private StepPress? _StepPress;
+	private bool _WasDragged;
+	private string? _FocusNext;
+
+	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+
+	protected override void OnAfterRender(bool firstRender)
+	{
+		if (_FocusNext is { } id)
+		{
+			_FocusNext = null;
+			ModeDom.Focus(Js, id);
+		}
+	}
+
+	private void Select(string layerId)
+	{
+		Work.SelectRoute(null);
+		Work.SelectLayer(layerId);
+	}
+
+	private async Task OnRowClickAsync(string layerId)
+	{
+		if (_WasDragged)
+		{
+			_WasDragged = false;
+			return;
+		}
+
+		Select(layerId);
+
+		// The tree keeps the focus, not the row: a row can disappear while the user types a filter.
+		await _Tree.FocusAsync(preventScroll: true);
+	}
+
+	private void OnTreeKey(KeyboardEventArgs args)
+	{
+		if (args.CtrlKey || args.MetaKey || args.AltKey)
+		{
+			return;
+		}
+
+		switch (args.Key)
+		{
+			case "ArrowDown":
+				Step(1);
+				break;
+			case "ArrowUp":
+				Step(-1);
+				break;
+			case "Home":
+				Go(0);
+				break;
+			case "End":
+				Go(^1);
+				break;
+			case "Enter":
+				var rows = ModeTree.Rows(Work.Layers, _Filter);
+				if (rows.Count > 0)
+				{
+					_Filter = string.Empty;
+					Select((rows.Find(IsSelected) ?? rows[0]).Layer.Id);
+				}
+
+				break;
+			case "F2":
+				ModeDom.Focus(Js, "mode-name", select: true);
+				break;
+			case "Escape" when _Press is not null:
+				CancelDrag();
+				break;
+			case "Escape":
+				_Filter = string.Empty;
+				break;
+			case "Backspace":
+				_Filter = _Filter.Length > 0 ? _Filter[..^1] : _Filter;
+				break;
+			case { Length: 1 } letter when letter != " " || _Filter.Length > 0:
+				_Filter += letter;
+				break;
+			default:
+				return;
+		}
+
+		ModeDom.PreventDefault(Js);
+	}
+
+	private bool IsSelected(ModeRow row) => ProfileIds.Comparer.Equals(row.Layer.Id, Work.Layer.Id);
+
+	private void Step(int by)
+	{
+		var rows = ModeTree.Rows(Work.Layers, _Filter);
+		if (rows.Count > 0)
+		{
+			var index = rows.FindIndex(IsSelected);
+			Select(rows[index < 0 ? (by > 0 ? 0 : rows.Count - 1) : (index + by + rows.Count) % rows.Count].Layer.Id);
+		}
+	}
+
+	private void Go(Index index)
+	{
+		var rows = ModeTree.Rows(Work.Layers, _Filter);
+		if (rows.Count > 0)
+		{
+			Select(rows[index].Layer.Id);
+		}
+	}
+
+	private void AddChild()
+	{
+		var parentId = Work.Layer.Id;
+		var id = ModeEdits.NewId(Work.Document, "m");
+		_Filter = string.Empty;
+		Work.Edit(document => ModeEdits.AddChild(document, parentId, id));
+		Select(id);
+	}
+
+	private void Rename(string? name)
+	{
+		var id = Work.Layer.Id;
+		Work.Edit(document => ModeEdits.Change(document, id, layer => layer with { Name = name }), RenameKey(id));
+	}
+
+	private void EndRename()
+	{
+		var id = Work.Layer.Id;
+		Work.Edit(document => ModeEdits.Change(document, id, layer => layer with
+		{
+			Name = string.IsNullOrWhiteSpace(layer.Name) ? null : layer.Name.Trim(),
+		}), RenameKey(id));
+		Work.EndStep();
+	}
+
+	private static string RenameKey(string id) => $"mode-name:{id}";
+
+	private void SetParent(string id, string parentId) =>
+		Work.Edit(document => ModeEdits.SetParent(document, id, parentId), describe: OverrideReferences.Describe);
+
+	private void SetHow(string id, string controlId, string how) =>
+		Work.Edit(document => ModeEdits.SetHow(document, id, controlId, how == "cycle"));
+
+	private string ControlHint(LayerControlDto control, Endpoint source) => control switch
+	{
+		CycleLayersDto cycle => $"{source.Origin}. Each press goes to the next of: {string.Join(", ", cycle.Layers.OrEmpty().Select(id => ModeTree.Name(Work.Layers, id)))}.",
+		HoldLayerDto { Inverted: true } => $"{source.Origin}. Active as long as the button is not held.",
+		_ => source.Origin,
+	};
+
+	private void ToggleHide()
+	{
+		// Off is what the library does without the setting, so then it leaves the file.
+		var id = Work.Layer.Id;
+		Work.Edit(document => ModeEdits.Change(document, id, layer => layer with { HideSameTarget = layer.HideSameTarget == true ? null : true }));
+	}
+
+	private void Delete()
+	{
+		var id = Work.Layer.Id;
+		var parentId = ModeTree.ParentId(Work.Layer);
+		Work.Edit(document => ModeEdits.Delete(document, id), describe: OverrideReferences.Describe);
+		Select(ModeTree.Find(Work.Layers, parentId)?.Id ?? LayerDto.MainId);
+	}
+
+	private void OnTreeDown(PointerEventArgs args, string layerId)
+	{
+		_WasDragged = false;
+		_Press = args.Button == 0 && !ProfileIds.IsMain(layerId) ? new(layerId, args.ClientX, args.ClientY) : null;
+	}
+
+	private void OnTreeMove(PointerEventArgs args)
+	{
+		if (_Press is not { } press)
+		{
+			return;
+		}
+
+		if (args.Buttons == 0)
+		{
+			// Released outside of the pane, which gets no event for that before the drag starts.
+			_Press = null;
+			return;
+		}
+
+		if (!press.IsDragging)
+		{
+			if (Math.Abs(args.ClientX - press.X) + Math.Abs(args.ClientY - press.Y) < DragDistance)
+			{
+				return;
+			}
+
+			ModeDom.Capture(Js, "mode-tree", args.PointerId);
+		}
+
+		string? target = null;
+		var rows = ModeTree.Rows(Work.Layers, _Filter);
+		if (rows.Count > 0 && ModeDom.Box(Js, "mode-tree") is { } box && box.Contains(args.ClientX, args.ClientY))
+		{
+			// All rows have the same height.
+			var index = (int)((args.ClientY - box.Top) / (box.Bottom - box.Top) * rows.Count);
+			var over = rows[Math.Clamp(index, 0, rows.Count - 1)].Layer;
+			var isParent = ModeTree.Find(Work.Layers, press.LayerId) is { } moved
+			               && ProfileIds.Comparer.Equals(ModeTree.ParentId(moved), over.Id);
+			target = isParent || ModeTree.IsUnder(Work.Layers, over, press.LayerId) ? null : over.Id;
+		}
+
+		_Press = press with { IsDragging = true, Target = target };
+	}
+
+	private void OnTreeUp()
+	{
+		var press = _Press;
+		_Press = null;
+		if (press is not { IsDragging: true })
+		{
+			return;
+		}
+
+		// The browser may still send a click for the row.
+		_WasDragged = true;
+		if (press.Target is { } target)
+		{
+			SetParent(press.LayerId, target);
+			Select(press.LayerId);
+		}
+	}
+
+	private void CancelDrag()
+	{
+		_WasDragged = _Press is { IsDragging: true };
+		_Press = null;
+		_StepPress = null;
+	}
+
+	private ImmutableArray<ModeStep> Steps(StepList list) => Steps(Work.Document, Work.Layer, list);
+
+	private static ImmutableArray<ModeStep> Steps(ProfileDocument document, LayerDto layer, StepList list) =>
+		ModeSteps.Read(document, list == StepList.Enter ? layer.OnActivated : layer.OnDeactivated);
+
+	private void EditSteps(StepList list, Func<ImmutableArray<ModeStep>, ImmutableArray<ModeStep>> change, Func<ProfileDocument, ProfileDocument>? prepare = null)
+	{
+		var id = Work.Layer.Id;
+		Work.Edit(document => ModeEdits.Change(prepare?.Invoke(document) ?? document, id, layer => With(layer, list, change(Steps(document, layer, list)))));
+	}
+
+	private static LayerDto With(LayerDto layer, StepList list, ImmutableArray<ModeStep> steps) => list == StepList.Enter
+		? layer with { OnActivated = ModeSteps.Write(steps) }
+		: layer with { OnDeactivated = ModeSteps.Write(steps) };
+
+	private void SetAction(StepList list, int index, string kind) =>
+		EditSteps(list, steps => steps.SetItem(index, ModeSteps.WithKind(steps[index], Enum.Parse<ModeStepKind>(kind))));
+
+	private void RemoveStep(StepList list, int index) => EditSteps(list, steps => steps.RemoveAt(index));
+
+	/// <param name="toIndex">The place in the target list before the step is taken out of its own.</param>
+	/// <returns>Where the step is now, or null if it stayed.</returns>
+	private int? MoveStep(StepList list, int index, StepList to, int toIndex, bool copy)
+	{
+		if (!copy && list == to && (toIndex == index || toIndex == index + 1))
+		{
+			return null;
+		}
+
+		var id = Work.Layer.Id;
+		var at = !copy && list == to && toIndex > index ? toIndex - 1 : toIndex;
+		Work.Edit(document => ModeEdits.Change(document, id, layer =>
+		{
+			var step = Steps(document, layer, list)[index];
+			if (!copy)
+			{
+				layer = With(layer, list, Steps(document, layer, list).RemoveAt(index));
+			}
+
+			var target = Steps(document, layer, to);
+			return With(layer, to, target.Insert(Math.Min(at, target.Length), step));
+		}));
+		return at;
+	}
+
+	private void OnStepKey(KeyboardEventArgs args, StepList list, int index)
+	{
+		var other = list == StepList.Enter ? StepList.Leave : StepList.Enter;
+		var last = Steps(list).Length - 1;
+		var (to, toIndex, copy) = args switch
+		{
+			{ CtrlKey: true, Key: "d" or "D" } => (list, index + 1, true),
+			{ AltKey: true, Key: "ArrowUp" } when index > 0 => (list, index - 1, false),
+			{ AltKey: true, Key: "ArrowUp" } when list == StepList.Leave => (other, Steps(other).Length, false),
+			{ AltKey: true, Key: "ArrowDown" } when index < last => (list, index + 2, false),
+			{ AltKey: true, Key: "ArrowDown" } when list == StepList.Enter => (other, 0, false),
+			_ => (list, -1, false),
+		};
+		if (args.Key == "Escape")
+		{
+			CancelDrag();
+		}
+
+		if (toIndex < 0)
+		{
+			return;
+		}
+
+		ModeDom.PreventDefault(Js);
+		if (MoveStep(list, index, to, toIndex, copy) is { } at)
+		{
+			_FocusNext = GripId(to, at);
+		}
+	}
+
+	private void OnStepDown(PointerEventArgs args, StepList list, int index) =>
+		_StepPress = args.Button == 0 ? new(list, index, args.ClientX, args.ClientY) : null;
+
+	private void OnStepMove(PointerEventArgs args)
+	{
+		if (_StepPress is not { } press)
+		{
+			return;
+		}
+
+		if (args.Buttons == 0)
+		{
+			// Released outside of the pane, which gets no event for that before the drag starts.
+			_StepPress = null;
+			return;
+		}
+
+		if (!press.IsDragging)
+		{
+			if (Math.Abs(args.ClientX - press.X) + Math.Abs(args.ClientY - press.Y) < DragDistance)
+			{
+				return;
+			}
+
+			ModeDom.Capture(Js, "mode-steps", args.PointerId);
+		}
+
+		StepList? target = null;
+		var targetIndex = 0;
+		if (ModeDom.Box(Js, "mode-steps") is { } box
+		    && args.ClientX > box.Left - 20 && args.ClientX < box.Right + 20
+		    && args.ClientY > box.Top - 24 && args.ClientY < box.Bottom + 24)
+		{
+			var isEnter = ModeDom.Box(Js, ListId(StepList.Enter)) is { } enter && args.ClientY < enter.Bottom + 4;
+			var list = isEnter ? StepList.Enter : StepList.Leave;
+			target = list;
+			targetIndex = Enumerable.Range(0, Steps(list).Length)
+				.Count(index => ModeDom.Box(Js, StepId(list, index)) is { } row && args.ClientY > (row.Top + row.Bottom) / 2);
+		}
+
+		_StepPress = press with
+		{
+			IsDragging = true,
+			Target = target,
+			TargetIndex = targetIndex,
+			IsCopy = args.CtrlKey || args.MetaKey,
+			PointerX = args.ClientX,
+			PointerY = args.ClientY,
+		};
+	}
+
+	private void OnStepUp(PointerEventArgs args)
+	{
+		var press = _StepPress;
+		_StepPress = null;
+		if (press is { IsDragging: true, Target: { } target } && press.Index < Steps(press.List).Length)
+		{
+			MoveStep(press.List, press.Index, target, press.TargetIndex, args.CtrlKey || args.MetaKey);
+		}
+	}
+
+	private static string? StepStyle(StepPress? drag, StepList list, int index, int count)
+	{
+		if (drag is null)
+		{
+			return null;
+		}
+
+		var opacity = drag.List == list && drag.Index == index && !drag.IsCopy ? "opacity: .45; " : string.Empty;
+		var line = drag.Target != list ? string.Empty
+			: drag.TargetIndex == index ? "box-shadow: 0 -3px 0 -1px var(--ac)"
+			: drag.TargetIndex == index + 1 && index == count - 1 ? "box-shadow: 0 3px 0 -1px var(--ac)"
+			: string.Empty;
+		return opacity + line;
+	}
+
+	private static string Px(double value) => value.ToString("0.#", CultureInfo.InvariantCulture) + "px";
+	private static string ListId(StepList list) => list == StepList.Enter ? "mode-enter" : "mode-leave";
+	private static string StepId(StepList list, int index) => $"{ListId(list)}-{index}";
+	private static string GripId(StepList list, int index) => $"{ListId(list)}-{index}-grip";
+}

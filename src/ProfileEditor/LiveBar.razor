@@ -1,0 +1,169 @@
+@* The bar at the start of a row: where an input or an output is now. An empty track without live values. *@
+@inherits LivePart
+<span class="live-bar @Class" aria-hidden="true">@if (_Style is not null)
+	{
+		<i style="@_Style"></i>
+	}</span>
+
+@code {
+	private enum Shape
+	{
+		None,
+
+		/// <summary>Filled or not.</summary>
+		Switch,
+
+		/// <summary>From where the axis rests: the middle or one end.</summary>
+		Axis,
+	}
+
+	private (RouteDto? Route, string? Group, string? Control, ImmutableSortedDictionary<string, DeviceDto>? Devices)? _Known;
+	private Shape _Shape;
+	private double _Rest;
+	private (ZoneDto Zone, AxisSourceDto Source)? _Zone;
+	private string? _Style;
+	private string? _Drawn;
+
+	/// <summary>The class of the track in its pane.</summary>
+	[Parameter] public string? Class { get; set; }
+
+	[Parameter] public RouteDto? Route { get; set; }
+
+	/// <summary>In the Inputs and Outputs lists, the control of the row. Null in a route row, which shows the route's input.</summary>
+	[Parameter] public string? Control { get; set; }
+
+	/// <summary>The device of the control, as the lists name it.</summary>
+	[Parameter] public string? Group { get; set; }
+
+	[Parameter] public bool IsOutput { get; set; }
+
+	protected override string? Key => Route?.Id;
+
+	protected override void OnParametersSet()
+	{
+		if (Values?.Work is { } work)
+		{
+			var known = (Route, Group, Control, work.Document.Devices);
+			if (_Known != known)
+			{
+				_Known = known;
+				_Zone = null;
+				_Rest = 0.0;
+				_Shape = Route is null ? Shape.None
+					: IsOutput ? OfOutput(work, Route)
+					: OfInput(work, Route);
+			}
+		}
+
+		base.OnParametersSet();
+	}
+
+	// The lists draw all their rows on every key.
+	protected override bool ShouldRender() => _Style != _Drawn;
+
+	protected override void OnAfterRender(bool firstRender) => _Drawn = _Style;
+
+	protected override bool Update()
+	{
+		var before = _Style;
+		_Style = _Shape == Shape.None || Now() is not { } value ? null : _Shape switch
+		{
+			Shape.Switch => ShowsPress(value != 0.0) ? Style(0.0, 1.0) : null,
+			_ => OfAxis(value, _Rest),
+		};
+		return _Style != before;
+	}
+
+	/// <param name="value">-1 to 1.</param>
+	/// <param name="rest">Where the axis rests. From one of its ends the bar grows from there, otherwise from the middle.</param>
+	internal static string OfAxis(double value, double rest) =>
+		rest == -1.0 ? Style(0.0, (value + 1.0) / 2.0)
+		: rest == 1.0 ? Style(Math.Clamp((value + 1.0) / 2.0, 0.0, 1.0), (1.0 - value) / 2.0)
+		: value < 0.0 ? Style(0.5 + Math.Max(value, -1.0) / 2.0, -value / 2.0)
+		: Style(0.5, value / 2.0);
+
+	private double? Now()
+	{
+		if (Sample is not { Available: true } sample)
+		{
+			return null;
+		}
+
+		if (!IsOutput)
+		{
+			// The input moves in every mode, also while the route is off. A route row shows the control
+			// itself, as the Inputs list does and as the prototype has it: before invert and deadzone.
+			return sample.Raw ?? sample.Normalized;
+		}
+
+		if (!sample.Active)
+		{
+			return null;
+		}
+
+		if (_Zone is var (zone, source))
+		{
+			return LiveZones.Value(sample, source) is { } value ? LiveZones.IsActive(zone, value) ? 1.0 : 0.0 : null;
+		}
+
+		return sample.Output;
+	}
+
+	// The track is 50 pixels wide, so finer steps can't be seen and needn't be drawn.
+	private static string Style(double from, double width) =>
+		string.Create(CultureInfo.InvariantCulture, $"transform:translateX({Steps(from)}%) scaleX({Steps(Math.Clamp(width, 0.0, 1.0)) / 100.0:0.###})");
+
+	private static double Steps(double share) => Math.Round(share * 200.0) / 2.0;
+
+	private Shape OfInput(Workspace work, RouteDto route)
+	{
+		// A lever that only blends the curves of a route is not the input the route reports.
+		//TODO: values of such levers, of buttons that switch modes, and of the second input of merged axes.
+		if (Control is not null && !IsControlOf(work, route))
+		{
+			return Shape.None;
+		}
+
+		return route switch
+		{
+			ButtonRouteDto or MacroRouteDto => Shape.Switch,
+			AxisRouteDto axis => Axis(axis.Source),
+			ZonesRouteDto zones => Axis(zones.Source),
+			AxisToMouseRouteDto mouse => Axis(mouse.Source),
+			AxisToScrollRouteDto scroll => Axis(scroll.Source),
+			MergedAxisRouteDto merged => Axis(merged.First.Source),
+			FineAxisRouteDto fine => Axis(fine.Source),
+			AbsoluteRelativeRouteDto relative => Axis(relative.Source),
+			_ => Shape.None,
+		};
+
+		Shape Axis(AxisSourceDto source)
+		{
+			_Rest = DetailsInput.Rest(work.Document, source);
+			return Shape.Axis;
+		}
+	}
+
+	// An axis of a virtual device goes from -1 to 1, wherever its input rests.
+	private Shape OfOutput(Workspace work, RouteDto route)
+	{
+		switch (route)
+		{
+			case ZonesRouteDto zones:
+				_Zone = zones.Zones.OrEmpty().FirstOrDefault(zone => IsControlOf(work, zones with { Zones = [zone] })) is { } own
+					? (own, RouteReading.Source(work.Document, zones)!)
+					: null;
+				return _Zone is null ? Shape.None : Shape.Switch;
+			case MacroRouteDto:
+				//TODO: what a macro presses at this moment. The host reports only its input.
+				return Shape.None;
+			case ButtonRouteDto:
+				return Shape.Switch;
+			default:
+				//TODO: the second output of fine and absolute-relative axes ("parts").
+				return IsControlOf(work, route) ? Shape.Axis : Shape.None;
+		}
+	}
+
+	private bool IsControlOf(Workspace work, RouteDto route) => ControlsModel.Find(work, route, IsOutput) == (Group, Control);
+}

@@ -1,0 +1,132 @@
+@* The menu of visited places, newest first. *@
+@using Microsoft.JSInterop
+@inject IJSRuntime Js
+<div class="history-back" id="history" @onpointerdown="() => OnClose.InvokeAsync()">
+	<div class="history" @onpointerdown:stopPropagation="true">
+		@if (_Filter.Length > 0)
+		{
+			<div class="m live history-filter">Filter: @_Filter</div>
+		}
+		<div class="history-list" id="history-list" tabindex="0" @ref="_List" @onkeydown="OnKeyAsync" @onkeydown:stopPropagation="true"
+		     aria-label="History. Type to filter, Enter to go there.">
+			@foreach (var row in _Rows)
+			{
+				<button class="row @(row.Visit.Entry.Number == _Selected ? "on" : null)" id="@(row.Visit.Entry.Number == _Selected ? "history-selected" : null)"
+				        @key="row.Visit.Entry.Number" tabindex="-1" @onclick="() => OnPick.InvokeAsync(row.Visit.Entry)">
+					<span class="live history-here">@if (row.Visit.Entry.Number == Current)
+						{
+							<svg width="8" height="8" viewBox="0 0 8 8" role="img" aria-label="You are here"><circle cx="4" cy="4" r="3.5" fill="currentColor"></circle></svg>
+						}</span>
+					<span class="nm">@ControlsFilter.Marked(row.Visit.Title, row.Hits)</span>
+					<span class="d nm small">@row.Visit.Detail</span>
+				</button>
+			}
+			@if (_Rows.Count == 0)
+			{
+				<p class="d" id="history-none">Nothing contains “@_Filter”.</p>
+			}
+		</div>
+	</div>
+</div>
+
+@code {
+	/// <summary>A visited place in the user's words.</summary>
+	public sealed record Visit(PlaceEntry Entry, string Title, string Detail);
+
+	private sealed record Row(Visit Visit, int[]? Hits);
+
+	private ElementReference _List;
+	private List<Row> _Rows = [];
+	private string _Filter = string.Empty;
+	private int _Selected;
+	private bool _Reveal;
+
+	/// <summary>Oldest first. Read once: the menu is created each time it is opened.</summary>
+	[Parameter, EditorRequired] public IReadOnlyList<Visit> Visits { get; set; } = [];
+
+	/// <summary>The number of the entry the page is at.</summary>
+	[Parameter, EditorRequired] public int Current { get; set; }
+
+	[Parameter] public EventCallback<PlaceEntry> OnPick { get; set; }
+	[Parameter] public EventCallback OnClose { get; set; }
+
+	protected override void OnInitialized()
+	{
+		_Selected = Current;
+		Find();
+	}
+
+	protected override async Task OnAfterRenderAsync(bool firstRender)
+	{
+		if (firstRender)
+		{
+			await _List.FocusAsync(preventScroll: true);
+		}
+
+		if ((firstRender || _Reveal) && _Rows.Any(row => row.Visit.Entry.Number == _Selected))
+		{
+			_Reveal = false;
+			await using var row = await Js.InvokeAsync<IJSObjectReference>("document.getElementById", "history-selected");
+			await row.InvokeVoidAsync("scrollIntoView", new Dictionary<string, string> { ["block"] = "nearest" });
+		}
+	}
+
+	private void Find()
+	{
+		_Rows = [];
+		foreach (var visit in Visits.Reverse())
+		{
+			var hits = ControlsFilter.Match(visit.Title, _Filter);
+			if (hits is not null || ControlsFilter.Match(visit.Detail, _Filter) is not null)
+			{
+				_Rows.Add(new(visit, hits));
+			}
+		}
+	}
+
+	private void SetFilter(string filter)
+	{
+		_Filter = filter;
+		Find();
+	}
+
+	private async Task OnKeyAsync(KeyboardEventArgs args)
+	{
+		if (args.CtrlKey || args.MetaKey || args.AltKey)
+		{
+			return;
+		}
+
+		switch (args.Key)
+		{
+			case "ArrowDown" or "ArrowUp" when _Rows.Count > 0:
+				var step = args.Key == "ArrowDown" ? 1 : -1;
+				var at = _Rows.FindIndex(row => row.Visit.Entry.Number == _Selected);
+				at = at < 0 ? step > 0 ? 0 : _Rows.Count - 1 : (at + step + _Rows.Count) % _Rows.Count;
+				_Selected = _Rows[at].Visit.Entry.Number;
+				_Reveal = true;
+				break;
+			case "Enter" when _Rows.Count > 0:
+				await OnPick.InvokeAsync((_Rows.Find(row => row.Visit.Entry.Number == _Selected) ?? _Rows[0]).Visit.Entry);
+				break;
+			case "Escape" when _Filter.Length == 0:
+				await OnClose.InvokeAsync();
+				break;
+			case "Escape":
+				SetFilter(string.Empty);
+				break;
+			case "Backspace" when _Filter.Length > 0:
+				SetFilter(_Filter[..^1]);
+				break;
+			case "Tab":
+				break;
+			case { Length: 1 } letter when letter != " " || _Filter.Length > 0:
+				SetFilter(_Filter + letter);
+				break;
+			default:
+				return;
+		}
+
+		ModeDom.PreventDefault(Js);
+	}
+}

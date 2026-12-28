@@ -6,7 +6,7 @@ namespace SharpSticks.Profiles;
 /// Checks a profile without opening a device. Reports every problem instead of stopping at the
 /// first, so an editor can mark them all.
 /// </summary>
-public static class ProfileValidator
+public static partial class ProfileValidator
 {
 	/// <param name="profile">The profile and its devices.</param>
 	/// <param name="customTypes">The custom modifiers the calling program contains.</param>
@@ -14,7 +14,7 @@ public static class ProfileValidator
 		IReadOnlySet<string>? customTypes = null) =>
 		new Walker(profile, customTypes).Run();
 
-	private sealed class Walker(LoadedProfile profile, IReadOnlySet<string>? customTypes)
+	private sealed partial class Walker(LoadedProfile profile, IReadOnlySet<string>? customTypes)
 	{
 		private const int MaxIdLength = 64;
 
@@ -45,6 +45,7 @@ public static class ProfileValidator
 				CheckRoute(_Routes[index], $"routes[{index}]");
 			}
 
+			CheckReplaces();
 			CheckAxisTargets();
 			return _Problems.ToImmutable();
 		}
@@ -53,7 +54,42 @@ public static class ProfileValidator
 		private void Warning(string code, string path, string message) => Add(ProblemSeverity.Warning, code, path, message);
 
 		private void Add(ProblemSeverity severity, string code, string path, string message) =>
-			_Problems.Add(new() { Severity = severity, Code = code, Path = path, Message = message });
+			_Problems.Add(new() { Severity = severity, Code = code, Path = path, Message = message, Ids = IdsAt(path) });
+
+		/// <summary>The id of the part a path starts in. Every path begins with one of these lists or maps.</summary>
+		private ImmutableArray<string> IdsAt(string path)
+		{
+			var end = path.AsSpan().IndexOfAny('.', '[');
+			if (end < 0)
+			{
+				return [];
+			}
+
+			var rest = path.AsSpan(end + 1);
+			if (path[end] == '.')
+			{
+				// Ids contain neither dots nor brackets, so the key ends at the next one.
+				var keyEnd = rest.IndexOfAny('.', '[');
+				var key = (keyEnd < 0 ? rest : rest[..keyEnd]).ToString();
+				return path.AsSpan(0, end) is "curves" or "devices" or "outputs" && key.Length > 0 ? [key] : [];
+			}
+
+			var close = rest.IndexOf(']');
+			if (close < 0 || !int.TryParse(rest[..close], NumberStyles.None, CultureInfo.InvariantCulture, out var index))
+			{
+				return [];
+			}
+
+			var id = path.AsSpan(0, end) switch
+			{
+				"routes" when index < _Routes.Length => _Routes[index].Id,
+				"layers" when index < _Layers.Length => _Layers[index].Id,
+				"layerControls" when _Document.LayerControls.OrEmpty() is var controls && index < controls.Length =>
+					controls[index].Id,
+				_ => null,
+			};
+			return string.IsNullOrEmpty(id) ? [] : [id];
+		}
 
 		private void CheckSupported(object? dto, string path)
 		{
@@ -163,8 +199,7 @@ public static class ProfileValidator
 
 					if (axis.Neutral is { } neutral)
 					{
-						Warning("neutral.unsupported", $"{path}.axes.{name}.neutral",
-							"The neutral position is stored, but not used yet when the device is unplugged.");
+						//TODO: use the neutral position while the device is unplugged (library design, section 6b).
 						CheckNeutral(neutral, $"{path}.axes.{name}.neutral");
 					}
 				}
@@ -308,10 +343,7 @@ public static class ProfileValidator
 					}
 				}
 
-				if (layer.Blocks.OrEmpty().Length > 0)
-				{
-					Error("block.unsupported", $"{path}.blocks", "Blocking inherited routes is not supported yet.");
-				}
+				CheckBlocks(layer, path);
 
 				CheckActions(layer.OnActivated, $"{path}.onActivated");
 				CheckActions(layer.OnDeactivated, $"{path}.onDeactivated");
@@ -409,11 +441,6 @@ public static class ProfileValidator
 		private void CheckRoute(RouteDto route, string path)
 		{
 			CheckLayer(route.Layer, $"{path}.layer");
-			if (route.Replaces is not null)
-			{
-				Error("replaces.unsupported", $"{path}.replaces", "Overriding single inherited routes is not supported yet.");
-			}
-
 			CheckSupported(route, path);
 			switch (route)
 			{
@@ -459,6 +486,28 @@ public static class ProfileValidator
 					CheckAbsoluteRelative(relative, path);
 					break;
 			}
+
+			CheckReadings(route, path);
+		}
+
+		private void CheckReadings(RouteDto route, string path)
+		{
+			foreach (var input in AxisReading.SourcesOf(route))
+			{
+				if (AxisReading.Of(profile.Devices, input.Source, input.HasRouteSettings) is { IsChoiceMissing: true, RestsAt: { } end })
+				{
+					Error("source.base.missing", $"{path}.{input.Path}.base",
+						$"{InputName(input.Source)} rests at its {(end == AxisEnd.Low ? "low" : "high")} end, and this route has settings of its own. Choose how it reads the axis.");
+				}
+			}
+		}
+
+		private string InputName(DeviceAxisSourceDto source)
+		{
+			var device = profile.Devices[source.Device];
+			return AxisReading.Entry(device, source.Axis)?.Name is { Length: > 0 } name
+				? name
+				: $"{source.Axis.ToStringFast()} of '{device.Name ?? source.Device}'";
 		}
 
 		private void CheckMergedInput(MergedInputDto input, string path)
@@ -562,6 +611,12 @@ public static class ProfileValidator
 					{
 						Warning("axis.missing", $"{path}.axis",
 							$"'{device.Name ?? axis.Device}' has no axis {axis.Axis.ToStringFast()} on this system.");
+					}
+
+					if (axis is { Base: AxisBase.Axis, Mode: not null })
+					{
+						Error("source.base.mode", $"{path}.mode",
+							"This follows the axis, so the axis gives the range. Remove the mode, or ignore the axis' setting.");
 					}
 
 					CheckRange(axis.Deadzone, 0, 1, $"{path}.deadzone", includeMax: false);
@@ -855,74 +910,6 @@ public static class ProfileValidator
 				}
 			}
 		}
-
-		/// <summary>The pairs of which one half works in a layer. Follows the rules of the runtime's routing table.</summary>
-		private HashSet<RouteDto> FindHalved(LayerDto layer, RouteDto[] pairs)
-		{
-			var hiddenSources = new HashSet<string>();
-			var claimed = new HashSet<(string, Axis)>();
-			var halved = new HashSet<RouteDto>();
-			var current = layer;
-			for (var steps = 0; current is not null && steps < _Layers.Length; steps++)
-			{
-				var active = new List<(string? Source, ImmutableArray<(string, Axis)> Targets)>();
-				foreach (var route in _Routes.Where(route => ProfileIds.Comparer.Equals(route.Layer, current.Id)))
-				{
-					var source = SourceKey(route);
-					if (source is not null && hiddenSources.Contains(source))
-					{
-						continue;
-					}
-
-					var targets = AxisTargets(route).Select(static target => TargetKey(target.Target)).ToImmutableArray();
-					var free = targets.Where(target => !claimed.Contains(target)).ToImmutableArray();
-					if (pairs.Contains(route) && free.Length == 1)
-					{
-						halved.Add(route);
-					}
-
-					if (targets.IsEmpty || !free.IsEmpty)
-					{
-						active.Add((source, free));
-					}
-				}
-
-				foreach (var (source, targets) in active)
-				{
-					claimed.UnionWith(targets);
-					if (source is not null && (current.HideSameSource ?? true))
-					{
-						hiddenSources.Add(source);
-					}
-				}
-
-				current = ProfileIds.IsMain(current.Id) ? null : FindLayer(current.Base ?? LayerDto.MainId);
-			}
-
-			return halved;
-		}
-
-		private static (string, Axis) TargetKey(AxisTargetDto target) => (ProfileIds.Normalize(target.Output), target.Axis);
-
-		/// <summary>What the runtime compares to hide inherited routes. Settings such as a deadzone don't count.</summary>
-		private static string? SourceKey(RouteDto route) => route switch
-		{
-			AxisRouteDto axis => SourceKey(axis.Source),
-			ZonesRouteDto zones => SourceKey(zones.Source),
-			AxisToMouseRouteDto mouse => SourceKey(mouse.Source),
-			AxisToScrollRouteDto scroll => SourceKey(scroll.Source),
-			MergedAxisRouteDto merged => SourceKey(merged.First.Source),
-			FineAxisRouteDto fine => SourceKey(fine.Source),
-			AbsoluteRelativeRouteDto relative => SourceKey(relative.Source),
-			_ => null,
-		};
-
-		private static string? SourceKey(AxisSourceDto source) => source switch
-		{
-			DeviceAxisSourceDto axis => $"{ProfileIds.Normalize(axis.Device)}/{axis.Axis}",
-			MouseAxisSourceDto mouse => $"mouse:{mouse.Axis}",
-			_ => null,
-		};
 
 		private void CheckFinite(double? value, string path)
 		{

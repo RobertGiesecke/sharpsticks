@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk.BlazorWebAssembly">
+
+    <PropertyGroup>
+        <Description>The profile editor that the tray app serves to the browser</Description>
+        <IsPackable>false</IsPackable>
+        <!-- Native AOT is for the desktop programs. In the browser, RunAOTCompilation decides. -->
+        <PublishAot>false</PublishAot>
+        <IsAotCompatible>false</IsAotCompatible>
+        <GenerateDocumentationFile>false</GenerateDocumentationFile>
+        <!-- The browser's runtime doesn't run methods compiled as runtime-async. -->
+        <Features>$(Features.Replace('runtime-async=on', ''))</Features>
+        <OverrideHtmlAssetPlaceholders>true</OverrideHtmlAssetPlaceholders>
+        <StaticWebAssetSpaFallbackEnabled>true</StaticWebAssetSpaFallbackEnabled>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly" Version="11.0.1"/>
+    </ItemGroup>
+
+    <ItemGroup>
+        <ProjectReference Include="..\Profiles\Profiles.csproj"/>
+    </ItemGroup>
+</Project>

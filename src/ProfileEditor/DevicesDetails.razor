@@ -1,0 +1,439 @@
+@* The details of the line selected in the Devices tab, at the right of the page. *@
+@using Microsoft.JSInterop
+@inject IJSRuntime Js
+@implements IDisposable
+@if (_View.Selected is { } row)
+{
+	var model = _View.Model;
+	<div class="dv-details" id="device-details" data-device="@row.Key">
+		@switch (row.Section)
+		{
+			case DevicesSection.Inputs:
+				var isReadOnly = model.IsShared;
+				<label class="dv-name"><span class="d">Name</span><input class="f" id="device-name" disabled="@isReadOnly" value="@(_Draft ?? row.Name)"
+					title="Your name for this device. It stays when you assign other hardware. (F2)"
+					@oninput="args => Rename(row, args)" @onblur="EndRename" @onkeydown="OnNameKey"/></label>
+				@if (isReadOnly)
+				{
+					@*TODO: change the shared file from here, once the app can write it. *@
+					<span class="d" id="device-shared">@SharedText Its devices can’t be changed here yet.</span>
+				}
+				<div class="dv-buttons">
+					@if (!isReadOnly)
+					{
+						<button class="b" id="device-assign" disabled="@(_View.Report.List is null)"
+						        title="@(_View.Report.List is null ? "The connected devices are not known here." : "Choose which connected device this is on this PC. All routes stay.")"
+						        @onclick="() => DevicesQuestions.AssignInput(Work, row)">@(model.Identity(row.Id!, model.System) is null ? "Choose device" : "Assign to another device")</button>
+					}
+					<button class="b" id="device-inputs" title="Every button and axis of this device." @onclick="() => Show(row, false)">Show inputs</button>
+					@if (!isReadOnly && model.Devices.Count > 1 && !HasNames(row) && !model.IsReferred(row.Id!))
+					{
+						<button class="b" id="device-remove" title="Take this device out of the profile. Possible while none of its inputs are used or named." @onclick="() => Remove(row)">Remove from profile</button>
+					}
+				</div>
+				@if (Axes(model, row) is { Length: > 0 } axes)
+				{
+					<div class="dv-axes">
+						<span class="d">Rests at</span>
+						@foreach (var axis in axes)
+						{
+							var name = RouteText.AxisName(axis);
+							var control = row.Controls.FirstOrDefault(line => line.Origin == name);
+							var neutral = DevicesEdits.Neutral(model.Devices[row.Id!], axis);
+							<div class="dv-axis" @key="axis" data-axis="@axis">
+								<span class="d">@name</span>
+								<span class="nm @(control?.End.IsNamed == true ? null : "d")">@(control?.End.IsNamed == true ? control.End.Name : "Not named")</span>
+								<AxisRest Work="Work" Device="@(row.Id!)" Axis="axis" Neutral="neutral" ReadOnly="isReadOnly"/>
+							</div>
+						}
+					</div>
+				}
+				@Lacks(row, false)
+				break;
+
+			case DevicesSection.OtherInputs:
+				<span class="dv-title">@row.Name</span>
+				@if (model.IsShared)
+				{
+					<span class="d">The devices of this profile are in a shared file, which can’t be changed here yet.</span>
+				}
+				else
+				{
+					<div class="dv-buttons">
+						<button class="b" id="device-add" title="Give it a name and use it as an additional device." @onclick="() => DevicesQuestions.Add(Work, row)">Add to profile</button>
+						@if (!model.Devices.IsEmpty)
+						{
+							<button class="b" id="device-use" title="Let it stand in for a device the profile already has, for example after replacing hardware." @onclick="() => DevicesQuestions.UseAs(Work, row)">Use as existing device</button>
+						}
+					</div>
+				}
+				break;
+
+			case DevicesSection.Outputs:
+				var output = model.Outputs[row.Id!];
+				<label class="dv-name"><span class="d">Name</span><input class="f" id="device-name" value="@(_Draft ?? row.Name)"
+					title="Your name for this output device in this profile. (F2)"
+					@oninput="args => Rename(row, args)" @onblur="EndRename" @onkeydown="OnNameKey"/></label>
+				<div class="dv-buttons">
+					<button class="b" id="device-assign" title="Send everything through a different virtual device. Routes stay as they are." @onclick="() => DevicesQuestions.AssignOutput(Work, row)">Assign to another device</button>
+					<button class="b" id="device-outputs" title="Every button and axis of this device, and what uses it." @onclick="() => Show(row, true)">Show outputs</button>
+					@if (model.Outputs.Count > 1 && !HasNames(row) && !model.IsReferred(row.Id!))
+					{
+						<button class="b" id="device-remove" title="Take this device out of the profile. Possible while none of its outputs are used or named." @onclick="() => Remove(row)">Remove from profile</button>
+					}
+				</div>
+				@Lacks(row, true)
+				<div class="dv-axes">
+					<span class="d">Axes and buttons the profile expects</span>
+					<div class="dv-buttons">
+						@foreach (var axis in Enum.GetValues<Axis>())
+						{
+							var isOn = output.Axes.OrEmpty().Contains(axis);
+							<button class="b @(isOn ? "on" : null)" data-output-axis="@axis" aria-pressed="@(isOn ? "true" : "false")"
+							        title="Whether the virtual device has this axis." @onclick="() => ToggleAxis(row, axis)">@RouteText.AxisName(axis)</button>
+						}
+					</div>
+					<label class="dv-count"><span class="d">Buttons</span><input class="f m" id="device-buttons" type="number" min="0" max="128" step="1"
+						title="How many buttons the virtual device has." value="@output.ButtonCount" @oninput="args => SetButtons(row, args)" @onblur="Work.EndStep"/></label>
+					@if (model.Slot(output.DeviceId) is { Axes: { } slotAxes } slot && !Agrees(output, slotAxes, slot.ButtonCount))
+					{
+						<div class="dv-buttons"><span>The device is set up differently.</span>
+							<button class="q" id="device-take" title="Use the axes and buttons that @row.Note has on this PC."
+							        @onclick="() => SetControls(row, slotAxes, slot.ButtonCount)">Take them from the device</button></div>
+					}
+				</div>
+				break;
+
+			case DevicesSection.OtherOutputs:
+				<span class="dv-title">@row.Name</span>
+				<button class="b dv-start" id="device-add" title="Give it a name and use it as an additional output device." @onclick="() => DevicesQuestions.Add(Work, row)">Add to profile</button>
+				break;
+
+			default:
+				<span class="dv-title">@row.Name</span>
+				<div class="dv-buttons">
+					<button class="b" id="device-inputs" title="What can be used as an input." @onclick="() => Show(row, false)">Show inputs</button>
+					<button class="b" id="device-outputs" title="What the profile can send." @onclick="() => Show(row, true)">Show outputs</button>
+				</div>
+				break;
+		}
+	</div>
+	@foreach (var system in Systems(model, row))
+	{
+		<section aria-label="@system.Title" class="dv-system" data-system="@system.System" @key="system.System">
+			<div class="h">
+				<span>@system.Title</span><span class="dv-when small @system.Tone">@system.Status</span>
+				@if (system.CanForget)
+				{
+					<button class="q" title="Remove these details from the profile. It is then matched again the next time you use that system." @onclick="() => Forget(row, system.System)">Forget</button>
+				}
+			</div>
+			@if (system.Note is not null)
+			{
+				<p class="@(system.Facts.Length > 0 ? "bad" : "d")">@system.Note</p>
+			}
+			@if (system.Facts.Length > 0)
+			{
+				<div class="dv-facts">
+					@foreach (var (label, value) in system.Facts)
+					{
+						<div><span class="d">@label</span><span class="m">@value</span></div>
+					}
+				</div>
+			}
+		</section>
+	}
+}
+
+@code {
+	/// <summary>What one operating system says about the device.</summary>
+	private sealed record SystemBlock(string System, string Title)
+	{
+		public string? Status { get; init; }
+		public string Tone { get; init; } = "d";
+		public string? Note { get; init; }
+		public bool CanForget { get; init; }
+		public ImmutableArray<(string Label, string Value)> Facts { get; init; } = [];
+	}
+
+	private DevicesView _View = null!;
+	private Workspace? _Shown;
+
+	// Only while typing: an empty field isn't a name, and a space at the end isn't one yet.
+	private string? _Draft;
+	private string? _DraftOf;
+
+	[Parameter, EditorRequired] public required Workspace Work { get; set; }
+
+	/// <summary>Opens the Inputs or Outputs tab. The device is selected there already.</summary>
+	[Parameter] public EventCallback OnShowInputs { get; set; }
+	[Parameter] public EventCallback OnShowOutputs { get; set; }
+
+	private string SharedText => _View.Report.SharedWith is { Length: > 0 } others
+		? $"Shared with {string.Join(" and ", others)}."
+		: "In a shared file. No other profile uses it yet.";
+
+	protected override void OnParametersSet()
+	{
+		if (!ReferenceEquals(_Shown, Work))
+		{
+			if (_View is not null)
+			{
+				_View.Changed -= OnViewChanged;
+			}
+
+			_Shown = Work;
+			_View = DevicesView.Of(Work);
+			_View.Changed += OnViewChanged;
+			_Draft = null;
+		}
+
+		CheckDraft();
+	}
+
+	private void OnViewChanged()
+	{
+		CheckDraft();
+		StateHasChanged();
+	}
+
+	// Undo and another line both make the typed text wrong.
+	private void CheckDraft()
+	{
+		if (_Draft is not null && (_View.Selected is not { } row || row.Key != _DraftOf || _Draft.Trim() is { Length: > 0 } name && name != row.Name))
+		{
+			_Draft = null;
+		}
+	}
+
+	private void Rename(DevicesRow row, ChangeEventArgs args)
+	{
+		_Draft = (string?)args.Value ?? string.Empty;
+		_DraftOf = row.Key;
+		var name = _Draft.Trim();
+		if (name.Length > 0)
+		{
+			Work.Edit(document => row.Section == DevicesSection.Inputs
+				? DevicesEdits.RenameInput(document, row.Id!, name)
+				: DevicesEdits.RenameOutput(document, row.Id!, name), $"device-name/{row.Key}");
+		}
+	}
+
+	private void EndRename()
+	{
+		_Draft = null;
+		Work.EndStep();
+	}
+
+	private void OnNameKey(KeyboardEventArgs args)
+	{
+		if (args.Key is "Enter" or "Escape")
+		{
+			EndRename();
+			ModeDom.Focus(Js, "devices-list");
+		}
+	}
+
+	private async Task Show(DevicesRow row, bool outputs, string? origin = null)
+	{
+		DevicesQuestions.Prepare(Work, row, outputs, origin);
+		await (outputs ? OnShowOutputs : OnShowInputs).InvokeAsync();
+	}
+
+	private static bool HasNames(DevicesRow row) => row.Controls.Any(static line => line.InProfile || line.End.IsNamed);
+
+	private void Remove(DevicesRow row)
+	{
+		Work.EndStep();
+		Work.Edit(document => row.Section == DevicesSection.Inputs
+			? DevicesEdits.RemoveInput(document, row.Id!)
+			: DevicesEdits.RemoveOutput(document, row.Id!));
+	}
+
+	private void Forget(DevicesRow row, string system)
+	{
+		Work.EndStep();
+		Work.Edit(document => DevicesEdits.Forget(document, system, row.Id!));
+	}
+
+	private static ImmutableArray<Axis> Axes(DevicesModel model, DevicesRow row)
+	{
+		var axes = row.Current?.Axes ?? model.Identity(row.Id!, model.System)?.Axes
+			?? model.Identity(row.Id!, DevicesModel.OtherSystem(model.System))?.Axes;
+		return axes is { IsDefaultOrEmpty: false } known
+			? [..known.Distinct().Order()]
+			: [..Enum.GetValues<Axis>().Where(axis => row.Controls.Any(line => line.Origin == RouteText.AxisName(axis)))];
+	}
+
+	private void SetControls(DevicesRow row, ImmutableArray<Axis> axes, int? buttons, string? key = null)
+	{
+		if (key is null)
+		{
+			Work.EndStep();
+		}
+
+		Work.Edit(document => DevicesEdits.SetOutputControls(document, row.Id!, axes, buttons), key);
+	}
+
+	private void ToggleAxis(DevicesRow row, Axis axis)
+	{
+		var output = _View.Model.Outputs[row.Id!];
+		var axes = output.Axes.OrEmpty();
+		SetControls(row, axes.Contains(axis) ? axes.Remove(axis) : [..axes.Append(axis).Order()], output.ButtonCount);
+	}
+
+	private void SetButtons(DevicesRow row, ChangeEventArgs args)
+	{
+		if (int.TryParse((string?)args.Value, NumberStyles.None, CultureInfo.InvariantCulture, out var count))
+		{
+			SetControls(row, _View.Model.Outputs[row.Id!].Axes.OrEmpty(), Math.Min(count, 128), $"device-buttons/{row.Key}");
+		}
+	}
+
+	private static bool Agrees(OutputDto output, ImmutableArray<Axis> axes, int? buttons) =>
+		output.ButtonCount == buttons && output.Axes.OrEmpty().Order().SequenceEqual(axes.Order());
+
+	private RenderFragment Lacks(DevicesRow row, bool outputs) => @<text>
+		@if (row.Lacks.Length > 0)
+		{
+			<div class="dv-lacks" id="device-lacks">
+				<span class="bad">This device does not have @(row.Lacks.Length == 1 ? "one" : row.Lacks.Length.ToString()) of your @(outputs ? "outputs" : "inputs"):</span>
+				@foreach (var line in row.Lacks)
+				{
+					<button class="q" title="@(outputs ? "Go to this output." : "Go to this input.")" @onclick="() => Show(row, outputs, line.Origin)">@(line.End.IsNamed ? $"{line.End.Name}, {line.Origin}" : line.Origin)</button>
+				}
+			</div>
+		}
+	</text>;
+
+	private static IEnumerable<SystemBlock> Systems(DevicesModel model, DevicesRow row)
+	{
+		foreach (var system in (string[])[model.System, DevicesModel.OtherSystem(model.System)])
+		{
+			var isHere = system == model.System;
+			var block = new SystemBlock(system, DevicesModel.SystemName(system) + (isHere ? ", this PC" : null));
+			switch (row.Section)
+			{
+				case DevicesSection.Inputs:
+					yield return Input(model, row, block, isHere);
+					break;
+				case DevicesSection.OtherInputs when isHere:
+					yield return block with { Status = "Connected", Tone = "live", Facts = Facts(row.Current!.ToIdentity(default), system, row.Current, null) };
+					break;
+				case DevicesSection.Outputs or DevicesSection.OtherOutputs:
+					yield return Output(model, row, block, isHere);
+					break;
+				case DevicesSection.System:
+					yield return block with
+					{
+						Facts = [("Sent through", system == DeviceMatching.Linux ? "uinput, as “SharpSticks Synthetic Keyboard+Mouse”" : "SendInput")],
+					};
+					break;
+			}
+		}
+	}
+
+	private static SystemBlock Input(DevicesModel model, DevicesRow row, SystemBlock block, bool isHere)
+	{
+		var stored = model.Identity(row.Id!, block.System);
+		var other = model.Identity(row.Id!, DevicesModel.OtherSystem(block.System));
+		var current = isHere ? row.Current : null;
+		var name = DevicesModel.SystemName(block.System);
+		if (current is not null)
+		{
+			var foundBy = row.Match == DeviceMatchKind.Exact ? "This exact device"
+				: stored is null ? $"Same model as on {DevicesModel.SystemName(DevicesModel.OtherSystem(block.System))}"
+				: "Same model only, its instance ID changed";
+			return block with
+			{
+				Status = row.Status,
+				Tone = row.Tone,
+				Facts = Facts(current.ToIdentity(default), block.System, current, foundBy),
+			};
+		}
+
+		if (stored is null)
+		{
+			return block with
+			{
+				Note = isHere
+					? $"No device chosen on {name} yet."
+					: $"This profile has not used it on {name} yet."
+					  + (DevicesModel.VendorProduct(other?.ProductGuid) is { } same ? $" There it first looks for the same vendor and product, {same}." : null),
+			};
+		}
+
+		var seen = stored.LastSeen?.ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
+		return block with
+		{
+			Status = !isHere ? seen is null ? null : $"Last used {seen}"
+				: row.Match is null || seen is null ? row.Status
+				: $"{row.Status}, last seen {seen}",
+			Tone = isHere ? row.Tone : "d",
+			CanForget = !isHere && !model.IsShared,
+			Note = !isHere && other is not null && other.ProductGuid != stored.ProductGuid
+				? $"This is different hardware than on {DevicesModel.SystemName(model.System)}. Assigning a device changes only the system you are on."
+				: null,
+			Facts = Facts(stored, block.System, null, null),
+		};
+	}
+
+	private static ImmutableArray<(string, string)> Facts(DeviceIdentityDto identity, string system, ConnectedDevice? current, string? foundBy)
+	{
+		(string Label, string? Value)[] facts =
+		[
+			("Name", identity.ProductName),
+			(system == DeviceMatching.Linux ? "Unique ID" : "Instance", identity.InstanceName),
+			("Event file", identity.EventPath),
+			("Vendor : product", DevicesModel.VendorProduct(identity.ProductGuid)),
+			("Product ID", identity.ProductGuid?.ToString().ToUpperInvariant()),
+			("Instance ID", identity.InstanceGuid?.ToString().ToUpperInvariant()),
+			("Device number", current?.Number.ToString(CultureInfo.InvariantCulture)),
+			("Axes", identity.Axes is { } axes ? Names(axes) : null),
+			("Buttons", identity.ButtonCount?.ToString(CultureInfo.InvariantCulture)),
+			//TODO: "Hats", once the app says how many there are.
+			("Found by", foundBy),
+		];
+		return [..facts.Where(static fact => !string.IsNullOrEmpty(fact.Value)).Select(static fact => (fact.Label, fact.Value!))];
+	}
+
+	private static string Names(ImmutableArray<Axis> axes) =>
+		axes.IsDefaultOrEmpty ? "None" : string.Join(", ", axes.Select(RouteText.AxisName));
+
+	private static SystemBlock Output(DevicesModel model, DevicesRow row, SystemBlock block, bool isHere)
+	{
+		var number = row.Slot.ToString(CultureInfo.InvariantCulture);
+		if (block.System == DeviceMatching.Linux)
+		{
+			return block with
+			{
+				Status = isHere ? "Created when the profile starts" : null,
+				Facts =
+				[
+					("Name", DevicesModel.SlotName(block.System, row.Slot)),
+					("Number", number),
+					("Vendor : product", $"{VirtualOutputProducts.UinputVendorId:X4} : {VirtualOutputProducts.UinputProductBase | row.Slot:X4}"),
+					("Axes", "As the profile needs"),
+					("Buttons", "As the profile needs"),
+				],
+			};
+		}
+
+		// Only this PC can tell how its vJoy is set up.
+		var slot = isHere ? model.Slot(row.Slot) : null;
+		ImmutableArray<(string, string)> facts =
+		[
+			("Name", "vJoy Device"),
+			("Number", number),
+			("Vendor : product", $"{VirtualOutputProducts.VJoyVendorId:X4} : {VirtualOutputProducts.VJoyProductId:X4}"),
+		];
+		return block with
+		{
+			Status = isHere ? slot?.Status == OutputSlotStatus.Busy ? "Used by another program" : row.Status : null,
+			Tone = isHere ? row.Tone : "d",
+			Facts = slot is null ? facts : [..facts, ("Axes", Names(slot.Axes.OrEmpty())), ("Buttons", $"{slot.ButtonCount ?? 0}")],
+		};
+	}
+
+	public void Dispose() => _View.Changed -= OnViewChanged;
+}

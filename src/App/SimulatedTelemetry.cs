@@ -1,0 +1,658 @@
+using System.Buffers;
+using System.Text;
+using System.Text.Json;
+using SharpSticks.InputSynthesis.Mouse;
+
+namespace SharpSticks.App;
+
+/// <summary>
+/// Made-up live values, to look at the editor without devices: every input moves slowly, and the mode
+/// changes now and then. Only for <c>sharpsticks editor</c> with <see cref="Variable"/> set to 1. With
+/// "watch", the values say that they come from a profile that doesn't run, and the controls of the
+/// devices move one after the other, to look at how the page finds them.
+/// </summary>
+internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetry, IDisposable
+{
+	private const string Variable = "SHARPSTICKS_SIMULATE";
+	private const double SecondsPerMode = 5.0;
+	private const int RawMax = 65535;
+
+	private readonly Lock _Gate = new();
+	private readonly Dictionary<object, CancellationTokenSource> _Running = new(ReferenceEqualityComparer.Instance);
+	private readonly Stopwatch _Clock = Stopwatch.StartNew();
+
+	/// <summary>Null unless the environment asks for it.</summary>
+	public static SimulatedTelemetry? FromEnvironment(IProfileStore store) => Environment.GetEnvironmentVariable(Variable) switch
+	{
+		"1" => new(store),
+		"blend" => new(store) { SendsBlend = true },
+		"watch" => new(store) { IsWatch = true },
+		_ => null,
+	};
+
+	private bool IsWatch { get; init; }
+
+	/// <summary>The real source doesn't send the position of a blended curve yet, so this one only does when asked with "blend".</summary>
+	private bool SendsBlend { get; init; }
+
+	public void Subscribe(object receiver, string profileId, ImmutableArray<string> routes, int maxHz, Action<string> send, bool controls = false)
+	{
+		// The browser checks read this to see what the page asks for.
+		Console.Error.WriteLine($"telemetry.subscribe {profileId} {maxHz} Hz, {(controls ? "controls, " : null)}{routes.Length} routes: {string.Join(' ', routes)}");
+		var stop = new CancellationTokenSource();
+		lock (_Gate)
+		{
+			End(receiver);
+			if (routes.IsEmpty && !controls)
+			{
+				return;
+			}
+
+			_Running[receiver] = stop;
+		}
+
+		_ = Task.Run(() => SendAsync(profileId, routes, maxHz, controls, send, stop.Token));
+	}
+
+	public void Unsubscribe(object receiver)
+	{
+		lock (_Gate)
+		{
+			End(receiver);
+		}
+	}
+
+	public void Dispose()
+	{
+		lock (_Gate)
+		{
+			foreach (var receiver in _Running.Keys.ToArray())
+			{
+				End(receiver);
+			}
+		}
+	}
+
+	private void End(object receiver)
+	{
+		if (_Running.Remove(receiver, out var stop))
+		{
+			stop.Cancel();
+		}
+	}
+
+	private async Task SendAsync(string profileId, ImmutableArray<string> routes, int maxHz, bool controls, Action<string> send, CancellationToken stop)
+	{
+		Simulation? simulation = null;
+		var revision = 0;
+		string? layer = null;
+		var sent = new Dictionary<string, Sample>();
+		var sentControls = new Dictionary<SimulatedControl, int>();
+		using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1.0 / maxHz));
+		try
+		{
+			while (await timer.WaitForNextTickAsync(stop).ConfigureAwait(false))
+			{
+				if (simulation is null || revision != store.Revision(profileId))
+				{
+					revision = store.Revision(profileId);
+					simulation = Read(profileId);
+					sent.Clear();
+					sentControls.Clear();
+					if (simulation is null)
+					{
+						return;
+					}
+				}
+
+				var time = _Clock.Elapsed;
+				var (now, cause) = simulation.LayerAt(time.TotalSeconds);
+				var isOther = layer != now;
+				if (isOther && layer is not null)
+				{
+					send(LayerChanged(now, layer, cause));
+				}
+
+				layer = now;
+				var changed = new List<(string Id, Sample Sample)>();
+				foreach (var id in routes)
+				{
+					if (simulation.At(id, now, time.TotalSeconds) is not { } sample)
+					{
+						continue;
+					}
+
+					sample = SendsBlend ? sample : sample with { Blend = null };
+					if (!sent.TryGetValue(id, out var last) || last != sample)
+					{
+						sent[id] = sample;
+						changed.Add((id, sample));
+					}
+				}
+
+				if (changed.Count > 0 || isOther)
+				{
+					send(Telemetry(revision, time.TotalMilliseconds, now, changed));
+				}
+
+				if (controls)
+				{
+					var isFull = sentControls.Count == 0;
+					var moved = new List<(SimulatedControl Control, int Value)>();
+					foreach (var control in simulation.Controls)
+					{
+						var value = simulation.At(control, time.TotalSeconds);
+						if (!sentControls.TryGetValue(control, out var last) || last != value)
+						{
+							sentControls[control] = value;
+							moved.Add((control, value));
+						}
+					}
+
+					if (moved.Count > 0)
+					{
+						send(ControlsMessage(revision, time.TotalMilliseconds, isFull, moved));
+					}
+				}
+			}
+		}
+		catch (OperationCanceledException)
+		{
+		}
+		catch (Exception exception)
+		{
+			// Nobody waits for this task, so a mistake in here would go unnoticed.
+			Console.Error.WriteLine(exception);
+		}
+	}
+
+	private Simulation? Read(string profileId)
+	{
+		try
+		{
+			return store.Read(profileId) is { } text ? new(ProfileJson.Parse(text), IsWatch) : null;
+		}
+		catch (ProfileException)
+		{
+			return null;
+		}
+	}
+
+	private string ControlsMessage(int revision, double milliseconds, bool isFull, List<(SimulatedControl Control, int Value)> moved) => Write("controls", json =>
+	{
+		json.WriteNumber("revision", revision);
+		json.WriteNumber("t", Math.Round(milliseconds, 1));
+		json.WriteBoolean("full", isFull);
+		json.WriteStartArray("devices");
+		foreach (var device in moved.Where(static entry => entry.Control.Device is not null).GroupBy(static entry => entry.Control.Device))
+		{
+			json.WriteStartObject();
+			json.WriteString("device", device.Key);
+			json.WriteBoolean("available", true);
+			json.WriteStartArray("axes");
+			foreach (var (control, value) in device)
+			{
+				if (control.Axis is { } axis)
+				{
+					json.WriteStartObject();
+					json.WriteString("axis", axis.ToString().ToLowerInvariant());
+					json.WriteNumber("raw", value);
+					json.WriteNumber("rawMin", 0);
+					json.WriteNumber("rawMax", RawMax);
+					json.WriteEndObject();
+				}
+			}
+
+			json.WriteEndArray();
+			json.WriteStartArray("buttons");
+			foreach (var (control, value) in device)
+			{
+				if (control.Button is { } button)
+				{
+					json.WriteStartObject();
+					json.WriteNumber("button", button);
+					json.WriteBoolean("pressed", value != 0);
+					json.WriteEndObject();
+				}
+			}
+
+			json.WriteEndArray();
+			json.WriteEndObject();
+		}
+
+		json.WriteEndArray();
+		Named("mouse", "buttons", "button", static control => control.MouseButton);
+		Named("keyboard", "keys", "key", static control => control.Key);
+		return;
+
+		void Named(string name, string list, string property, Func<SimulatedControl, string?> nameOf)
+		{
+			var entries = moved.Where(entry => nameOf(entry.Control) is not null).ToArray();
+			if (entries.Length == 0)
+			{
+				return;
+			}
+
+			json.WriteStartObject(name);
+			json.WriteBoolean("available", true);
+			if (name == "mouse")
+			{
+				json.WriteStartArray("axes");
+				json.WriteEndArray();
+			}
+
+			json.WriteStartArray(list);
+			foreach (var (control, value) in entries)
+			{
+				json.WriteStartObject();
+				json.WriteString(property, nameOf(control));
+				json.WriteBoolean("pressed", value != 0);
+				json.WriteEndObject();
+			}
+
+			json.WriteEndArray();
+			json.WriteEndObject();
+		}
+	});
+
+	private string LayerChanged(string layer, string previous, string cause) => Write("layer.changed", json =>
+	{
+		json.WriteString("layer", layer);
+		json.WriteString("previous", previous);
+		json.WriteString("cause", cause);
+	});
+
+	private string Telemetry(int revision, double milliseconds, string layer, List<(string Id, Sample Sample)> routes) => Write("telemetry", json =>
+	{
+		json.WriteNumber("revision", revision);
+		json.WriteNumber("t", Math.Round(milliseconds, 1));
+		json.WriteString("layer", layer);
+		json.WriteStartArray("routes");
+		foreach (var (id, sample) in routes)
+		{
+			json.WriteStartObject();
+			json.WriteString("route", id);
+			json.WriteBoolean("active", sample.Active);
+			json.WriteBoolean("available", sample.Available);
+			Number("raw", sample.Raw);
+			Number("rawMin", sample.Raw is null ? null : 0);
+			Number("rawMax", sample.Raw is null ? null : RawMax);
+			Number("normalized", sample.Normalized);
+			Number("scaled", sample.Scaled);
+			Number("modified", sample.Modified);
+			Number("output", sample.Output);
+			Number("blend", sample.Blend);
+			json.WriteEndObject();
+		}
+
+		json.WriteEndArray();
+		return;
+
+		void Number(string name, double? value)
+		{
+			if (value is { } number)
+			{
+				json.WriteNumber(name, Math.Round(number, 5));
+			}
+			else
+			{
+				json.WriteNull(name);
+			}
+		}
+	});
+
+	private string Write(string type, Action<Utf8JsonWriter> write)
+	{
+		var buffer = new ArrayBufferWriter<byte>();
+		using (var json = new Utf8JsonWriter(buffer))
+		{
+			json.WriteStartObject();
+			json.WriteString("type", type);
+			if (IsWatch)
+			{
+				json.WriteString("source", "watch");
+			}
+
+			write(json);
+			json.WriteEndObject();
+		}
+
+		return Encoding.UTF8.GetString(buffer.WrittenSpan);
+	}
+
+	/// <summary>A control as a <c>controls</c> message names it. One of the last four is set.</summary>
+	private readonly record struct SimulatedControl(string? Device, Axis? Axis = null, int? Button = null, string? MouseButton = null, string? Key = null);
+
+	private readonly record struct Sample
+	{
+		public bool Active { get; init; }
+		public bool Available { get; init; }
+		public double? Raw { get; init; }
+		public double? Normalized { get; init; }
+		public double? Scaled { get; init; }
+		public double? Modified { get; init; }
+		public double? Output { get; init; }
+		public double? Blend { get; init; }
+	}
+
+	/// <summary>The profile's routes with the numbers of its file. Good enough to look at, not the runtime.</summary>
+	private sealed class Simulation
+	{
+		private readonly ProfileDocument _Document;
+		private readonly ImmutableArray<LayerDto> _Layers;
+		private readonly Dictionary<string, RouteDto> _Routes = [];
+		private readonly Dictionary<string, HashSet<string>> _Active = [];
+
+		private const int MinButtons = 32;
+		private const double SecondsPerControl = 2.0;
+
+		// Not empty if the controls move one after the other: the control of each step.
+		private readonly ImmutableArray<SimulatedControl> _Steps = [];
+
+		// By control, because the text it is worked out from is long and asked for with every message.
+		private readonly Dictionary<object, double> _Phases = [];
+
+		/// <summary>More than the profile knows, as a real device may have: every axis, and one button more.</summary>
+		public ImmutableArray<SimulatedControl> Controls { get; }
+
+		public Simulation(ProfileDocument document, bool isOneByOne)
+		{
+			_Document = document;
+			var controls = new List<SimulatedControl>();
+			var steps = new List<SimulatedControl>();
+			foreach (var (alias, device) in document.Devices ?? ImmutableSortedDictionary<string, DeviceDto>.Empty)
+			{
+				var identity = device.Identities?.Values.FirstOrDefault();
+				var last = Math.Max(MinButtons, identity?.ButtonCount ?? 0) + 1;
+				controls.AddRange(Enum.GetValues<Axis>().Select(axis => new SimulatedControl(alias, Axis: axis)));
+				controls.AddRange(Enumerable.Range(1, last).Select(button => new SimulatedControl(alias, Button: button)));
+				steps.AddRange(
+				[
+					new(alias, Axis: identity?.Axes is { IsDefaultOrEmpty: false } axes ? axes[0] : Axis.X),
+					new(alias, Button: 1),
+					new(alias, Axis: Axis.Rz),
+					new(alias, Button: last),
+				]);
+			}
+
+			foreach (var route in document.Routes ?? [])
+			{
+				switch ((route as ButtonRouteDto)?.Source ?? (route as MacroRouteDto)?.Source)
+				{
+					case MouseButtonSourceDto mouse when (NamedMouseButton)mouse.Button.Index is var named && Enum.IsDefined(named):
+						controls.Add(new(null, MouseButton: named.ToString().ToLowerInvariant()));
+						break;
+					case KeySourceDto key:
+						controls.Add(new(null, Key: key.Key.ToString()));
+						break;
+				}
+			}
+
+			Controls = [..controls.Distinct()];
+			_Steps = isOneByOne ? [..steps] : [];
+			_Layers = document.Layers is { IsDefaultOrEmpty: false } layers ? layers : [new() { Id = LayerDto.MainId }];
+			foreach (var route in document.Routes ?? [])
+			{
+				_Routes[route.Id] = route;
+			}
+
+			foreach (var layer in _Layers)
+			{
+				_Active[layer.Id] = ActiveIn(layer);
+			}
+		}
+
+		public (string Layer, string Cause) LayerAt(double seconds)
+		{
+			var layer = _Layers[(int)(seconds / SecondsPerMode) % _Layers.Length].Id;
+			var isCycle = (_Document.LayerControls ?? []).Any(control => control is CycleLayersDto cycle && cycle.Layers.Any(id => Same(id, layer)));
+			return (layer, isCycle ? "cycle" : "hold");
+		}
+
+		public Sample? At(string routeId, string layer, double seconds)
+		{
+			if (!_Routes.TryGetValue(routeId, out var route))
+			{
+				return null;
+			}
+
+			var isActive = _Active[layer].Contains(routeId);
+			switch (route)
+			{
+				case ButtonRouteDto button:
+					return Button(button.Source);
+				case MacroRouteDto macro:
+					// It has steps, but no output that follows the input.
+					return Button(macro.Source) with { Output = null };
+				case AxisRouteDto axis:
+					return Axis(axis.Source, axis.Scale ?? 1.0, axis.Offset ?? 0.0, axis.Modifier);
+				case AxisToMouseRouteDto mouse:
+					return Axis(mouse.Source, 1.0, 0.0, mouse.Modifier);
+				case AxisToScrollRouteDto scroll:
+					return Axis(scroll.Source, 1.0, 0.0, scroll.Modifier);
+				case ZonesRouteDto zones:
+					var value = Normalized(Read(zones.Source), seconds);
+					return new()
+					{
+						Active = isActive,
+						Available = true,
+						Raw = Raw(zones.Source, seconds),
+						Normalized = value,
+						Output = isActive ? zones.Zones.Any(zone => (value >= zone.Min && value <= zone.Max) != (zone.Inverted ?? false)) ? 1.0 : 0.0 : null,
+					};
+				default:
+					//TODO: merged, fine and absolute-relative axes.
+					return new() { Active = isActive };
+			}
+
+			Sample Button(ButtonSourceDto source)
+			{
+				var pressed = IsPressed(ControlOf(source), seconds) ? 1.0 : 0.0;
+				return new() { Active = isActive, Available = true, Normalized = pressed, Output = isActive ? pressed : null };
+			}
+
+			// With the range and direction that the compiler gives it.
+			AxisSourceDto Read(AxisSourceDto source) => AxisReading.SourcesOf(route) is [var input]
+				? As(input.Source, AxisReading.Of(_Document.Devices, input.Source, input.HasRouteSettings))
+				: source;
+
+			Sample Axis(AxisSourceDto source, double scale, double offset, ModifierDto? modifier)
+			{
+				var normalized = Normalized(Read(source), seconds);
+				var scaled = normalized * scale + offset;
+				double? blend = null;
+				var modified = Apply(modifier, scaled, seconds, ref blend, 0);
+				return new()
+				{
+					Active = isActive,
+					Available = true,
+					Raw = Raw(source, seconds),
+					Normalized = normalized,
+					Scaled = isActive ? scaled : null,
+					Modified = isActive ? modified : null,
+					Output = isActive ? Math.Clamp(modified, -1.0, 1.0) : null,
+					Blend = isActive ? blend : null,
+				};
+			}
+		}
+
+		// Each kind of modifier the page can draw. The others let the value through.
+		private double Apply(ModifierDto? modifier, double value, double seconds, ref double? blend, int depth)
+		{
+			if (depth > 8)
+			{
+				return value;
+			}
+
+			switch (modifier)
+			{
+				case CurveReferenceDto reference:
+					return Apply(_Document.Curves?.GetValueOrDefault(reference.Curve), value, seconds, ref blend, depth + 1);
+				case CurveDto curve:
+					return Curve(curve, value);
+				case AxisValueDto axis:
+					var lever = axis.Source is DeviceAxisSourceDto known ? As(known, AxisReading.InModifier(_Document.Devices, known)) : axis.Source;
+					return Apply(axis.Modifier, Normalized(lever, seconds), seconds, ref blend, depth + 1);
+				case BlendedCurveDto blended:
+					double? inner = null;
+					var factor = 0.0;
+					foreach (var source in blended.Factors)
+					{
+						factor = Math.Max(factor, Math.Clamp(Apply(source, 0.0, seconds, ref inner, depth + 1), 0.0, 1.0));
+					}
+
+					factor = Math.Clamp(Apply(blended.FactorCurve, factor, seconds, ref inner, depth + 1), 0.0, 1.0);
+					var low = blended.FactorLow ?? 0.0;
+					var share = low + ((blended.FactorHigh ?? 1.0) - low) * factor;
+					blend = share;
+					return Apply(blended.Normal, value, seconds, ref inner, depth + 1) * (1.0 - share)
+					       + Apply(blended.Precision, value, seconds, ref inner, depth + 1) * share;
+				default:
+					return value;
+			}
+		}
+
+		private static double Curve(CurveDto dto, double value) => new AxisCurve
+		{
+			Max = dto.Max ?? 1.0,
+			Exponent = dto.Exponent ?? 1.0,
+			LinearShare = dto.LinearShare ?? 0.0,
+			Saturation = dto.Saturation ?? 1.0,
+		}.CreateModifierRuntimeContext<JoystickDevice>(null!).Apply(value, null!, ApplyMode.Peek);
+
+		// -1 to 1. Routes of the same input get the same position.
+		private double Position(AxisSourceDto source, double seconds)
+		{
+			if (!_Steps.IsEmpty && source is DeviceAxisSourceDto { Axis: var axis } device)
+			{
+				var (step, progress) = StepAt(seconds);
+				var turn = step.Axis == axis && Same(step.Device!, device.Device) ? progress * 2.0 * Math.PI : 0.0;
+				return axis is Axis.Slider1 or Axis.Slider2 ? -Math.Cos(turn) : Math.Sin(turn);
+			}
+
+			var phase = Phase(source, source, InputKey);
+			return Math.Sin(seconds * (0.6 + phase * 0.1) + phase);
+		}
+
+		/// <summary>What a <c>controls</c> message says: the raw position, or 1 and 0.</summary>
+		public int At(SimulatedControl control, double seconds) => control is { Device: { } device, Axis: { } axis }
+			? (int)Raw(new DeviceAxisSourceDto { Device = device, Axis = axis }, seconds)!.Value
+			: IsPressed(control, seconds) ? 1 : 0;
+
+		private bool IsPressed(SimulatedControl control, double seconds)
+		{
+			if (_Steps.IsEmpty)
+			{
+				return (seconds + Phase(control, control, static control => control.ToString())) % 4.0 < 1.0;
+			}
+
+			var (step, progress) = StepAt(seconds);
+			return step.Button is { } button && button == control.Button && Same(step.Device!, control.Device ?? string.Empty) && progress is > 0.2 and < 0.7;
+		}
+
+		private (SimulatedControl Control, double Progress) StepAt(double seconds)
+		{
+			var steps = seconds / SecondsPerControl;
+			return (_Steps[(int)steps % _Steps.Length], steps % 1.0);
+		}
+
+		private static SimulatedControl ControlOf(ButtonSourceDto source) => source switch
+		{
+			DeviceButtonSourceDto button => new(button.Device, Button: button.Button),
+			MouseButtonSourceDto mouse => new(null, MouseButton: ((NamedMouseButton)mouse.Button.Index).ToString().ToLowerInvariant()),
+			KeySourceDto key => new(null, Key: key.Key.ToString()),
+			_ => new(source.ToString()),
+		};
+
+		private double? Raw(AxisSourceDto source, double seconds) =>
+			source is DeviceAxisSourceDto ? Math.Round((Position(source, seconds) + 1.0) / 2.0 * RawMax) : null;
+
+		private static DeviceAxisSourceDto As(DeviceAxisSourceDto source, AxisReading reading) =>
+			source with { Mode = reading.Mode, Invert = reading.Invert };
+
+		private double Normalized(AxisSourceDto source, double seconds)
+		{
+			var value = Position(source, seconds);
+			if (source is not DeviceAxisSourceDto axis)
+			{
+				return source is MouseAxisSourceDto { Invert: true } ? -value : value;
+			}
+
+			var isUnsigned = axis.Mode == AxisMode.Unsigned;
+			value = isUnsigned ? (value + 1.0) / 2.0 : value;
+			if (axis.Invert == true)
+			{
+				value = isUnsigned ? 1.0 - value : -value;
+			}
+
+			var deadzone = axis.Deadzone ?? 0.0;
+			return Math.Abs(value) <= deadzone ? 0.0 : Math.CopySign((Math.Abs(value) - deadzone) / (1.0 - deadzone), value);
+		}
+
+		// 0 to 4, the same in every run.
+		private double Phase<T>(object key, T source, Func<T, string> textOf)
+		{
+			if (!_Phases.TryGetValue(key, out var phase))
+			{
+				var hash = textOf(source).Aggregate(17u, static (hash, letter) => unchecked(hash * 31u + letter));
+				_Phases[key] = phase = hash % 400u / 100.0;
+			}
+
+			return phase;
+		}
+
+		/// <summary>The routes that work in a mode, by the rules of the runtime's routing table.</summary>
+		private HashSet<string> ActiveIn(LayerDto layer)
+		{
+			var active = new HashSet<string>();
+			var sources = new HashSet<string>();
+			var targets = new HashSet<string>();
+			var current = layer;
+			for (var steps = 0; current is not null && steps < _Layers.Length; steps++)
+			{
+				var own = _Routes.Values.Where(route => Same(route.Layer, current.Id)
+				                                        && !sources.Contains(SourceKey(route))
+				                                        && !targets.Contains(TargetKey(route))).ToArray();
+				foreach (var route in own)
+				{
+					active.Add(route.Id);
+					if (TargetKey(route) is { Length: > 0 } target)
+					{
+						targets.Add(target);
+					}
+
+					if ((current.HideSameSource ?? true) && SourceKey(route) is { Length: > 0 } source)
+					{
+						sources.Add(source);
+					}
+				}
+
+				var parent = current.Base ?? LayerDto.MainId;
+				current = Same(current.Id, LayerDto.MainId) ? null : _Layers.FirstOrDefault(other => Same(other.Id, parent));
+			}
+
+			return active;
+		}
+
+		private static string SourceKey(RouteDto route) => route switch
+		{
+			AxisRouteDto axis => InputKey(axis.Source),
+			ZonesRouteDto zones => InputKey(zones.Source),
+			AxisToMouseRouteDto mouse => InputKey(mouse.Source),
+			AxisToScrollRouteDto scroll => InputKey(scroll.Source),
+			_ => string.Empty,
+		};
+
+		private static string InputKey(AxisSourceDto source) => source switch
+		{
+			DeviceAxisSourceDto axis => $"{axis.Device.ToUpperInvariant()}/{axis.Axis}",
+			MouseAxisSourceDto mouse => $"mouse:{mouse.Axis}",
+			_ => string.Empty,
+		};
+
+		private static string TargetKey(RouteDto route) =>
+			route is AxisRouteDto axis ? $"{axis.Target.Output.ToUpperInvariant()}/{axis.Target.Axis}" : string.Empty;
+
+		private static bool Same(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+	}
+}

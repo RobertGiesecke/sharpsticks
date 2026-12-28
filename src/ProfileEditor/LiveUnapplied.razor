@@ -1,0 +1,20 @@
+@* Says that the live values are not those of the route as it is on screen. For the kinds of routes without a stage row; the others have it in LiveSwitch. *@
+@inherits LivePart
+@if (_Note is not null)
+{
+	<p class="d note" id="unapplied">@_Note</p>
+}
+
+@code {
+	private string? _Note;
+
+	/// <summary>Set if the route has changes that are not applied.</summary>
+	[Parameter] public LivePreview? Preview { get; set; }
+
+	protected override bool Update()
+	{
+		var before = _Note;
+		_Note = Sample is { IsLive: true } sample ? Preview?.Note(sample) : null;
+		return _Note != before;
+	}
+}

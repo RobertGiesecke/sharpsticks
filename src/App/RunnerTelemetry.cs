@@ -1,0 +1,226 @@
+using System.Text;
+// Also a global using of the app, but the test project compiles this file too.
+using SharpSticks.Profiles;
+
+namespace SharpSticks.App;
+
+/// <summary>How a running profile talks to whoever started it.</summary>
+internal interface IRunnerHost
+{
+	void Report(RunnerMessage message);
+	IDisposable StopWhenAsked(CancellationTokenSource stop);
+
+	/// <summary>Called once before the profile runs, with the way to get its live values.</summary>
+	void OfferTelemetry(Func<TelemetrySink, TelemetryReporter> report);
+}
+
+/// <summary>
+/// The profile's end of the pipes to <c>ProfileSupervisor</c>: status and messages for the editor go out,
+/// <c>stop</c> and what the editor wants to see come in.
+/// </summary>
+internal sealed class SupervisedRunnerHost(TextReader commands, Stream output) : IRunnerHost
+{
+	/// <summary>Shorter than the supervisor waits before it kills the process.</summary>
+	private static readonly TimeSpan _StatusTimeout = TimeSpan.FromSeconds(2);
+
+	private readonly Lock _OutputGate = new();
+	private readonly Lock _TelemetryGate = new();
+	private TelemetryReporter? _Telemetry;
+	private TelemetryWatch? _Watch;
+	private bool _HasEnded;
+
+	public static SupervisedRunnerHost OnConsole()
+	{
+		var commands = Console.In;
+		var output = Console.OpenStandardOutput();
+		// Only lines for the supervisor may reach stdout. The library writes some messages to the console.
+		Console.SetOut(Console.Error);
+		return new(commands, output);
+	}
+
+	/// <summary>
+	/// Returns even if nobody empties the pipe: the frame loop starts after the first status, and the
+	/// process ends after the last one.
+	/// </summary>
+	public void Report(RunnerMessage message)
+	{
+		if (message.Status != RunnerStatus.Running)
+		{
+			EndTelemetry();
+		}
+
+		var line = Encoding.UTF8.GetBytes(message.ToLine() + "\n");
+		Task.Run(() => WriteLine(line)).Wait(_StatusTimeout);
+	}
+
+	public void OfferTelemetry(Func<TelemetrySink, TelemetryReporter> report)
+	{
+		lock (_TelemetryGate)
+		{
+			if (_HasEnded)
+			{
+				return;
+			}
+
+			_Telemetry = report(WriteLine);
+			if (_Watch is { } watch)
+			{
+				_Telemetry.Watch(watch);
+			}
+		}
+	}
+
+	private void EndTelemetry()
+	{
+		lock (_TelemetryGate)
+		{
+			_HasEnded = true;
+			_Telemetry?.Dispose();
+		}
+	}
+
+	private void Watch(TelemetryWatch watch)
+	{
+		lock (_TelemetryGate)
+		{
+			// Kept for a profile that is still being built.
+			_Watch = watch;
+			if (!_HasEnded)
+			{
+				_Telemetry?.Watch(watch);
+			}
+		}
+	}
+
+	private void WriteLine(ReadOnlySpan<byte> line)
+	{
+		lock (_OutputGate)
+		{
+			try
+			{
+				output.Write(line);
+				output.Flush();
+			}
+			catch (Exception exception) when (exception is IOException or ObjectDisposedException)
+			{
+				// The parent is gone. Its closed stdin stops the profile.
+			}
+		}
+	}
+
+	public IDisposable StopWhenAsked(CancellationTokenSource stop)
+	{
+		// Reading a pipe can't be cancelled, so this thread is left behind when the process ends.
+		new Thread(() =>
+		{
+			// A closed pipe means the parent is gone, even if it crashed.
+			while (commands.ReadLine() is { } line && line != RunnerMessage.StopCommand)
+			{
+				if (TelemetryWatch.FromLine(line) is { } watch)
+				{
+					Watch(watch);
+				}
+			}
+
+			try
+			{
+				stop.Cancel();
+			}
+			catch (ObjectDisposedException)
+			{
+				// The profile ended by itself in the meantime.
+			}
+		}) { IsBackground = true, Name = "Commands" }.Start();
+		return EmptyDisposable.Instance;
+	}
+
+	private sealed class EmptyDisposable : IDisposable
+	{
+		public static readonly EmptyDisposable Instance = new();
+		public void Dispose() { }
+	}
+}
+
+/// <summary>
+/// The supervisor's end of a profile's stdin. Never makes its caller wait, because a profile that hangs
+/// doesn't read and still has to be killed.
+/// </summary>
+internal sealed class RunnerInput(TextWriter input)
+{
+	private readonly Lock _Gate = new();
+	private string? _Watch;
+	private bool _StopWanted;
+	private bool _IsWriting;
+	private bool _IsClosed;
+
+	/// <summary>Only the newest one matters, so an older one that still waits is dropped.</summary>
+	public void Watch(string line)
+	{
+		lock (_Gate)
+		{
+			_Watch = line;
+			StartWriting();
+		}
+	}
+
+	/// <summary>Asks the profile to end and closes the pipe.</summary>
+	public void Stop()
+	{
+		lock (_Gate)
+		{
+			_StopWanted = true;
+			StartWriting();
+		}
+	}
+
+	private void StartWriting()
+	{
+		if (!_IsWriting && !_IsClosed)
+		{
+			_IsWriting = true;
+			_ = Task.Run(WriteAll);
+		}
+	}
+
+	private void WriteAll()
+	{
+		try
+		{
+			while (Next() is { } line)
+			{
+				input.WriteLine(line);
+				input.Flush();
+				if (line == RunnerMessage.StopCommand)
+				{
+					input.Close();
+				}
+			}
+		}
+		catch (Exception exception) when (exception is IOException or ObjectDisposedException or InvalidOperationException)
+		{
+			// It ended just now.
+			lock (_Gate)
+			{
+				_IsClosed = true;
+				_IsWriting = false;
+			}
+		}
+	}
+
+	private string? Next()
+	{
+		lock (_Gate)
+		{
+			if (!_IsClosed && _StopWanted)
+			{
+				_IsClosed = true;
+				return RunnerMessage.StopCommand;
+			}
+
+			var line = _IsClosed ? null : _Watch;
+			_Watch = null;
+			_IsWriting = line is not null;
+			return line;
+		}
+	}
+}

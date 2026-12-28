@@ -13,9 +13,20 @@ public sealed record CompiledProfile
 
 	/// <summary>Whether the profile presses keys, or presses, moves or scrolls the mouse.</summary>
 	public required bool SynthesizesInput { get; init; }
+
+	/// <summary>Which route of the profile each library route came from, in the profile's order. For live values.</summary>
+	public ImmutableArray<RouteOrigin> Origins { get; init; } = [];
 }
 
-public static class ProfileCompiler
+/// <summary>A library route and the profile route it was made from. A route with zones gives one per zone.</summary>
+public sealed record RouteOrigin
+{
+	public required string Id { get; init; }
+	public required string Layer { get; init; }
+	public required IConfigurableRoute Route { get; init; }
+}
+
+public static partial class ProfileCompiler
 {
 	/// <param name="profile">The profile and its devices.</param>
 	/// <param name="deviceIds">The device id of each alias that is assigned to a device.</param>
@@ -28,10 +39,11 @@ public static class ProfileCompiler
 			: new Compiler(profile, deviceIds).Run();
 	}
 
-	private sealed class Compiler(LoadedProfile profile, IReadOnlyDictionary<string, int> deviceIds)
+	private sealed partial class Compiler(LoadedProfile profile, IReadOnlyDictionary<string, int> deviceIds)
 	{
 		private readonly ProfileDocument _Document = profile.Document;
 		private readonly HashSet<string> _UsedDevices = [];
+		private readonly List<RouteOrigin> _Origins = [];
 
 		public CompiledProfile Run()
 		{
@@ -54,7 +66,7 @@ public static class ProfileCompiler
 				UsedDevices = [],
 				SynthesizesInput = SynthesizesInput(),
 			};
-			return compiled with { UsedDevices = [.._UsedDevices] };
+			return compiled with { UsedDevices = [.._UsedDevices], Origins = [.._Origins] };
 		}
 
 		private bool SynthesizesInput() =>
@@ -77,6 +89,7 @@ public static class ProfileCompiler
 		{
 			HideSameSource = layer.HideSameSource ?? true,
 			HideSameTarget = layer.HideSameTarget ?? false,
+			Blocks = [..layer.Blocks.OrEmpty().SelectMany(ToBlocks)],
 			OnActivated = Actions(layer.OnActivated),
 			OnDeactivated = Actions(layer.OnDeactivated),
 		};
@@ -93,8 +106,9 @@ public static class ProfileCompiler
 
 		private IEnumerable<IConfigurableRoute> ToRoutes(RouteDto route)
 		{
-			var routes = ToUnlayeredRoutes(route);
-			return ProfileIds.IsMain(route.Layer) ? routes : routes.Select(inner => (IConfigurableRoute)inner.In(route.Layer));
+			ImmutableArray<IConfigurableRoute> routes = [..ToUnlayeredRoutes(route)];
+			_Origins.AddRange(routes.Select(inner => new RouteOrigin { Id = route.Id, Layer = route.Layer, Route = inner }));
+			return InLayer(route, routes);
 		}
 
 		private IEnumerable<IConfigurableRoute> ToUnlayeredRoutes(RouteDto route) => route switch
@@ -104,7 +118,7 @@ public static class ProfileCompiler
 			[
 				new AxisRoute
 				{
-					Source = Source(axis.Source),
+					Source = Source(axis.Source, AxisReading.HasSettings(axis.Scale, axis.Offset)),
 					OutputBinding = Target(axis.Target),
 					Scale = axis.Scale ?? RouteAxisOptions.DefaultScale,
 					Offset = axis.Offset ?? 0,
@@ -126,7 +140,7 @@ public static class ProfileCompiler
 			],
 			MergedAxisRouteDto merged =>
 			[
-				Source(merged.First.Source).MergeWith(Source(merged.Second.Source), new()
+				Source(merged.First).MergeWith(Source(merged.Second), new()
 				{
 					OutputBinding = Target(merged.Target),
 					First = AxisOptions(merged.First),
@@ -143,7 +157,7 @@ public static class ProfileCompiler
 		{
 			var route = new AxisZoneRoute
 			{
-				Source = Source(source),
+				Source = Source(source, hasRouteSettings: true),
 				Target = Target(zone.Target),
 				Min = zone.Min,
 				Max = zone.Max,
@@ -161,7 +175,7 @@ public static class ProfileCompiler
 		{
 			var route = new AxisToMouseRoute
 			{
-				Source = Source(mouse.Source),
+				Source = Source(mouse.Source, hasRouteSettings: false),
 				Direction = mouse.Direction,
 				Modifier = Modifier(mouse.Modifier),
 			};
@@ -172,7 +186,7 @@ public static class ProfileCompiler
 		{
 			var route = new AxisToScrollRoute
 			{
-				Source = Source(scroll.Source),
+				Source = Source(scroll.Source, hasRouteSettings: false),
 				Axis = scroll.Axis,
 				Modifier = Modifier(scroll.Modifier),
 			};
@@ -182,6 +196,9 @@ public static class ProfileCompiler
 				Sensitivity = scroll.Sensitivity ?? route.Sensitivity,
 			};
 		}
+
+		private IAxisSource Source(MergedInputDto input) =>
+			Source(input.Source, AxisReading.HasSettings(input.Scale, input.Offset));
 
 		private RouteAxisOptions AxisOptions(MergedInputDto input) => new()
 		{
@@ -200,7 +217,7 @@ public static class ProfileCompiler
 				SwitchAxes = Modifiers(fine.SwitchAxes.OrEmpty()),
 				Modifier = Modifier(fine.Modifier),
 			};
-			return DeviceAxis(fine.Source).RouteWithFineAxis(options with
+			return DeviceAxis(fine.Source, AxisReading.HasSettings(fine.Scale, fine.Offset)).RouteWithFineAxis(options with
 			{
 				SwitchThreshold = fine.SwitchThreshold ?? options.SwitchThreshold,
 				FineDeadzone = fine.FineDeadzone ?? options.FineDeadzone,
@@ -217,7 +234,7 @@ public static class ProfileCompiler
 				IncreaseAxis = Target(dto.Increase),
 				DecreaseAxis = Target(dto.Decrease),
 			};
-			return DeviceAxis(dto.Source).RouteAbsoluteRelative(o with
+			return DeviceAxis(dto.Source, hasRouteSettings: false).RouteAbsoluteRelative(o with
 			{
 				SourceInputMinimum = dto.SourceInputMinimum ?? o.SourceInputMinimum,
 				SourceInputMaximum = dto.SourceInputMaximum ?? o.SourceInputMaximum,
@@ -259,16 +276,25 @@ public static class ProfileCompiler
 		private static TimeSpan? Duration(double? milliseconds) =>
 			milliseconds is { } value ? TimeSpan.FromMilliseconds(value) : null;
 
-		private AxisBinding DeviceAxis(AxisSourceDto source) =>
-			Source(source) as AxisBinding ?? throw Unknown(source);
+		private AxisBinding DeviceAxis(AxisSourceDto source, bool hasRouteSettings) =>
+			Source(source, hasRouteSettings) as AxisBinding ?? throw Unknown(source);
 
-		private IAxisSource Source(AxisSourceDto source)
+		private AxisBinding ModifierAxis(AxisSourceDto source) => source is DeviceAxisSourceDto axis
+			? Binding(axis, AxisReading.InModifier(profile.Devices, axis))
+			: throw Unknown(source);
+
+		// The runtime knows nothing of where an axis rests: what the source reads is in the binding.
+		private AxisBinding Binding(DeviceAxisSourceDto axis, AxisReading reading) =>
+			new(DeviceId(axis.Device), axis.Axis, reading.Mode, reading.Invert, axis.Deadzone ?? 0);
+
+		/// <param name="source">What the route reads.</param>
+		/// <param name="hasRouteSettings">See <see cref="RouteAxisSource.HasRouteSettings"/>.</param>
+		private IAxisSource Source(AxisSourceDto source, bool hasRouteSettings)
 		{
 			switch (source)
 			{
 				case DeviceAxisSourceDto axis:
-					return new AxisBinding(DeviceId(axis.Device), axis.Axis, axis.Mode ?? AxisMode.Signed,
-						axis.Invert ?? false, axis.Deadzone ?? 0);
+					return Binding(axis, AxisReading.Of(profile.Devices, axis, hasRouteSettings));
 				case MouseAxisSourceDto mouse:
 					return new MouseAxisBinding
 					{
@@ -337,10 +363,10 @@ public static class ProfileCompiler
 				WhenNotPressed = Modifier(whenPressed.NotPressed),
 				Stateful = whenPressed.Stateful ?? WhenButtonPressedStateful.None,
 			},
-			AxisValueDto { Modifier: null } value => DeviceAxis(value.Source),
+			AxisValueDto { Modifier: null } value => ModifierAxis(value.Source),
 			AxisValueDto value => new AxisBindingWithModifier
 			{
-				SourceAxis = DeviceAxis(value.Source),
+				SourceAxis = ModifierAxis(value.Source),
 				Modifier = Modifier(value.Modifier),
 			},
 			_ => throw Unknown(modifier),

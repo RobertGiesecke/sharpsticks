@@ -12,9 +12,29 @@ public sealed record DeviceAxisSourceDto : AxisSourceDto
 	public required string Device { get; init; }
 
 	public required Axis Axis { get; init; }
+
+	/// <summary>
+	/// Only matters if the axis rests at an end of its travel. Not set: a route without settings of its
+	/// own reads the axis as <see cref="AxisBase.Axis"/>, and one with settings has to say. See
+	/// <see cref="AxisReading"/>.
+	/// </summary>
+	public AxisBase? Base { get; init; }
+
+	/// <summary>Not together with <see cref="AxisBase.Axis"/>, because the axis gives the range then.</summary>
 	public AxisMode? Mode { get; init; }
+
 	public bool? Invert { get; init; }
 	public double? Deadzone { get; init; }
+}
+
+/// <summary>What a route's own settings start from.</summary>
+public enum AxisBase
+{
+	/// <summary>What the axis reads as: 0 to 1 from the end where it rests, or -1 to 1 if it rests elsewhere.</summary>
+	Axis,
+
+	/// <summary>The travel as the device reports it. Where the axis rests is ignored.</summary>
+	Raw,
 }
 
 public sealed record MouseAxisSourceDto : AxisSourceDto

@@ -1,0 +1,28 @@
+@* The value of the axis at each step from the device to the output: live, or of the simulated input. *@
+@inherits LivePart
+@{
+	var (raw, normalized, scaled, curved, output) = Sample is { IsLive: true } live
+		? Preview?.Stages(live) ?? new(Known(live.Raw), Known(live.Normalized), Known(live.Scaled), Known(live.Modified), Known(live.Output))
+		: Simulated;
+}
+<div class="stages" id="stages">
+	<div title="What the device reports."><div class="d small">Raw</div><div class="m">@DetailsText.Live(raw)</div></div>
+	<div title="After deadzone, invert and range."><div class="d small">Normalized</div><div class="m">@DetailsText.Live(normalized)</div></div>
+	<div title="After scale and offset. This goes into the curve."><div class="d small">Scaled</div><div class="m">@DetailsText.Live(scaled)</div></div>
+	<div title="What comes out of the curve."><div class="d small">Curved</div><div class="m">@DetailsText.Live(curved)</div></div>
+	<div title="@OutputTip"><div class="d small">Output</div><div class="m live">@OutputText(output)</div></div>
+</div>
+
+@code {
+	[Parameter] public AxisStages Simulated { get; set; }
+
+	/// <summary>Set if the route has changes that are not applied.</summary>
+	[Parameter] public LivePreview? Preview { get; set; }
+
+	[Parameter] public string? OutputTip { get; set; }
+
+	/// <summary>The output in its own unit.</summary>
+	[Parameter, EditorRequired] public Func<double, string> OutputText { get; set; } = null!;
+
+	private static double Known(double? value) => value ?? double.NaN;
+}

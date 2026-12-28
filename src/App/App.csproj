@@ -14,4 +14,23 @@
         <ProjectReference Include="..\PlatformDefaults\PlatformDefaults.csproj"/>
         <ProjectReference Include="..\Profiles\Profiles.csproj"/>
     </ItemGroup>
+
+    <!-- The editor page goes next to the exe, in "editor". -p:PublishEditor=false leaves it out.
+         The page is compiled ahead of time, which needs the wasm-tools workload and about a minute and a half;
+         it keeps 200 live routes at 7 ms a frame where the interpreter takes 30 to 60. -p:EditorAot=false skips that. -->
+    <Target Name="PublishEditor" AfterTargets="Publish" Condition="'$(PublishEditor)' != 'false'">
+        <PropertyGroup>
+            <_EditorPublishDir>$(MSBuildProjectDirectory)\obj\editor-publish\</_EditorPublishDir>
+            <_EditorAot Condition="'$(EditorAot)' == 'false'">false</_EditorAot>
+            <_EditorAot Condition="'$(_EditorAot)' == ''">true</_EditorAot>
+        </PropertyGroup>
+        <RemoveDir Directories="$(_EditorPublishDir);$(PublishDir)editor"/>
+        <MSBuild Projects="..\ProfileEditor\ProfileEditor.csproj" Targets="Publish"
+                 Properties="Configuration=$(Configuration);TargetFramework=net11.0;PublishDir=$(_EditorPublishDir);RunAOTCompilation=$(_EditorAot)"
+                 RemoveProperties="RuntimeIdentifier;SelfContained;PublishAot"/>
+        <ItemGroup>
+            <_EditorFile Include="$(_EditorPublishDir)wwwroot\**\*"/>
+        </ItemGroup>
+        <Copy SourceFiles="@(_EditorFile)" DestinationFolder="$(PublishDir)editor\%(RecursiveDir)"/>
+    </Target>
 </Project>

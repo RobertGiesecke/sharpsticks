@@ -1,0 +1,76 @@
+@* The axis selected in the Inputs tab, at the right of the page: where it rests and everything that uses it. Its content, the route, comes below. *@
+@implements IDisposable
+@{
+	var line = Selected();
+}
+@if (line?.Control is DeviceAxisSourceDto axis)
+{
+	var uses = ControlsModel.Uses(Work, axis);
+	var isNamedBelow = Work.Route is { } route && ControlsModel.Find(Work, route, outputs: false) == (_Place.Group, _Place.Origin);
+	<div class="axis-details" id="axis-details" data-control="@line.Origin">
+		<span class="axis-title">@line.End.Origin</span>
+		@if (!isNamedBelow)
+		{
+			<label><span class="d">Name</span><input class="f" id="axis-name" placeholder="Not named" disabled="@(line.End.Rename is null)" title="Your name for this control. (F2)"
+				@bind:get="@(line.End.IsNamed ? line.End.Name : string.Empty)" @bind:set="name => Rename(line.End, name)"/></label>
+		}
+		@if (Work.Document.Devices?.GetValueOrDefault(axis.Device) is { } device)
+		{
+			<div class="axis-rest"><span class="d">Rests at</span><AxisRest @key="(axis.Device, axis.Axis)" Work="Work" Device="@axis.Device" Axis="axis.Axis" Neutral="DevicesEdits.Neutral(device, axis.Axis)"/></div>
+		}
+		@foreach (var (used, text) in uses)
+		{
+			<button class="q" data-use="@used.Id" title="Go to this route." @onclick="() => OnShowRoute.InvokeAsync(used)">@text</button>
+		}
+		@if (uses.Count == 0)
+		{
+			<span class="d">Not used in any mode.</span>
+		}
+	</div>
+	if (Work.Route is null)
+	{
+		return;
+	}
+}
+@ChildContent
+
+@code {
+	private ControlsPlace _Place = null!;
+
+	[CascadingParameter] public LiveValues? Values { get; set; }
+
+	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+	[Parameter] public EventCallback<RouteDto> OnShowRoute { get; set; }
+	[Parameter] public RenderFragment? ChildContent { get; set; }
+
+	protected override void OnParametersSet()
+	{
+		var place = ControlsView.Of(Work).Inputs;
+		if (!ReferenceEquals(place, _Place))
+		{
+			Dispose();
+			_Place = place;
+			_Place.Changed += StateHasChanged;
+		}
+	}
+
+	private ControlLine? Selected() => _Place.Origin is null ? null
+		: ControlsModel.Inputs(Work, Values?.Controls).FirstOrDefault(group => group.Id == _Place.Group)?.Lines
+			.FirstOrDefault(line => line.Origin == _Place.Origin);
+
+	private void Rename(Endpoint end, string? name)
+	{
+		if (name?.Trim() != (end.IsNamed ? end.Name : string.Empty))
+		{
+			Work.Edit(document => end.Rename!(document, name));
+		}
+	}
+
+	public void Dispose()
+	{
+		if (_Place is not null)
+		{
+			_Place.Changed -= StateHasChanged;
+		}
+	}
+}

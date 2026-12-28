@@ -1,0 +1,25 @@
+@* In the header: the mode the running profile is in, or that only its inputs are read. Its content is what stands there otherwise. *@
+@inherits LivePart
+@if (Values is { IsWatch: true } && !IsRunning)
+{
+	<text>Not running · <span class="live" id="inputs-live" title="The devices of this profile are read, but nothing goes to the game.">inputs live</span></text>
+}
+else if (Values is { IsWatch: false, Mode: { } mode })
+{
+	<text>Live mode: <span class="live" id="live-mode">@ModeTree.Name(Layers, mode)</span></text>
+}
+else
+{
+	@ChildContent
+}
+
+@code {
+	[Parameter, EditorRequired] public ImmutableArray<LayerDto> Layers { get; set; }
+
+	/// <summary>A profile that has just started is still watched for a moment.</summary>
+	[Parameter] public bool IsRunning { get; set; }
+
+	[Parameter] public RenderFragment? ChildContent { get; set; }
+
+	protected override string Key => LiveValues.ModeKey;
+}

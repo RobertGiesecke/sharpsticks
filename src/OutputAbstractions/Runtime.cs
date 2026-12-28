@@ -5,7 +5,7 @@ using SharpSticks.InputSynthesis.Mouse;
 namespace SharpSticks.OutputAbstractions;
 
 //public sealed class Runtime : IOutputRuntimeContext, IDisposable
-public sealed class Runtime<TInputDevice, TOutputDevice>
+public sealed partial class Runtime<TInputDevice, TOutputDevice>
 	: IOutputRuntimeContext<TInputDevice, TOutputDevice>, IButtonSinkContext
 	where TInputDevice : JoystickDevice
 	where TOutputDevice : OutputDevice
@@ -37,6 +37,9 @@ public sealed class Runtime<TInputDevice, TOutputDevice>
 	private readonly LayerRoutingTable _LayerTable;
 	private LayerSelection _ActiveSelection;
 	private int _CycledLayerId;
+	// Why the layer is the one it is. Only a watcher wants to know, and it changes only with the layer.
+	private LayerChangeCause _CycledLayerCause;
+	private bool _IsActiveLayerHeld;
 	private readonly LayerCycleState[] _LayerCycles;
 	private readonly LayerHoldState[] _LayerHolds;
 	private bool _HasActivatedInitialLayer;
@@ -132,16 +135,21 @@ public sealed class Runtime<TInputDevice, TOutputDevice>
 	{
 		ValidateLayerId(layerId);
 		_CycledLayerId = layerId;
+		_CycledLayerCause = LayerChangeCause.Macro;
 	}
 
 	void IRuntimeContext.DeactivateLayer(int layerId)
 	{
 		ValidateLayerId(layerId);
 		if (_CycledLayerId == layerId)
+		{
 			_CycledLayerId = 0;
+			_CycledLayerCause = LayerChangeCause.Macro;
+		}
 	}
 
-	void IRuntimeContext.CycleLayers(ReadOnlySpan<int> layerIds) => CycleLayerSelection(layerIds);
+	void IRuntimeContext.CycleLayers(ReadOnlySpan<int> layerIds) =>
+		CycleLayerSelection(layerIds, LayerChangeCause.Macro);
 
 	public OutputButtonStateIndex? TryGetOutputStateIndex(OutputButtonBinding binding) =>
 		_OutputStateIndexByTarget.TryGetValue(binding, out var index) ? index : null;
@@ -532,9 +540,8 @@ public sealed class Runtime<TInputDevice, TOutputDevice>
 		var needsContinuousTick = !_MouseAxisRoutes.IsEmpty
 			|| !_ScrollAxisRoutes.IsEmpty
 			|| _AxisRoutes.Any(route => route.RuntimeModifier is IContinuousRuntimeModifier);
-		_ContinuousTickMs = needsContinuousTick
-			? Math.Max(1, (int)Math.Round(updateInterval?.TotalMilliseconds ?? DefaultUpdateIntervalMs))
-			: null;
+		var updateIntervalMs = Math.Max(1, (int)Math.Round(updateInterval?.TotalMilliseconds ?? DefaultUpdateIntervalMs));
+		_ContinuousTickMs = needsContinuousTick ? updateIntervalMs : null;
 		_ContinuousByLayer = new bool[_LayerTable.Selections.Length];
 		for (var layer = 0; layer < _ContinuousByLayer.Length; layer++)
 		{
@@ -554,10 +561,13 @@ public sealed class Runtime<TInputDevice, TOutputDevice>
 				mergedMacroRoutes,
 				_LayerTable.LifecycleActions,
 				this,
+				updateIntervalMs * _Time.Frequency / 1000,
 				IncrementPressers,
 				DecrementPressers,
 				IncrementSuppressors,
 				DecrementSuppressors);
+		// The engine has registered these sources already, so this adds none.
+		_MacroSourceSlots = [..mergedMacroRoutes.Select(route => RegisterButtonSource(route.Binding).Index)];
 
 		// Every route, modifier and macro has registered its sources: close registration
 		// and lay the slots out for the per-frame resolve.
@@ -851,7 +861,7 @@ public sealed class Runtime<TInputDevice, TOutputDevice>
 
 			LogStartup(debugLogger);
 
-			using var handles = new PooledList<WaitHandle>(Devices.Length + 3 + _ConditionSlots.Length);
+			using var handles = new PooledList<WaitHandle>(Devices.Length + 4 + _ConditionSlots.Length);
 			foreach (var device in Devices)
 			{
 				handles.Add(device.DataAvailable);
@@ -873,6 +883,11 @@ public sealed class Runtime<TInputDevice, TOutputDevice>
 				{
 					handles.Add(changed);
 				}
+			}
+
+			if (_TraceFrameRequested is not null)
+			{
+				handles.Add(_TraceFrameRequested);
 			}
 
 			handles.Add(cancellationToken.WaitHandle);
@@ -985,9 +1000,17 @@ public sealed class Runtime<TInputDevice, TOutputDevice>
 		SelectLayer();
 		StepAxisZones();
 		ApplyButtons(shouldLogNow ? debugLogger : null);
-		ApplyAxes(shouldLogNow ? debugLogger : null);
-		StepMouseAxes();
-		StepScrollAxes();
+		if (_Trace is { } trace)
+		{
+			ApplyAxesTraced(trace, shouldLogNow ? debugLogger : null);
+		}
+		else
+		{
+			ApplyAxes(shouldLogNow ? debugLogger : null);
+			StepMouseAxes();
+			StepScrollAxes();
+		}
+
 		// Commit this frame's synthesized events (macro keys + mouse moves/buttons/scroll)
 		// in one batch. No-op when no synthesizer is configured or none were emitted.
 		_InputSynthesizer?.Flush();
@@ -1017,7 +1040,7 @@ public sealed class Runtime<TInputDevice, TOutputDevice>
 			throw new ArgumentOutOfRangeException(nameof(layerId));
 	}
 
-	private void CycleLayerSelection(ReadOnlySpan<int> layerIds)
+	private void CycleLayerSelection(ReadOnlySpan<int> layerIds, LayerChangeCause cause)
 	{
 		if (layerIds.IsEmpty)
 			throw new InvalidOperationException("A layer cycle must have at least one layer.");
@@ -1033,6 +1056,7 @@ public sealed class Runtime<TInputDevice, TOutputDevice>
 			}
 		}
 		_CycledLayerId = layerIds[(currentIndex + 1) % layerIds.Length];
+		_CycledLayerCause = cause;
 	}
 
 	private void SelectLayer()
@@ -1042,7 +1066,7 @@ public sealed class Runtime<TInputDevice, TOutputDevice>
 		{
 			var pressed = frame.IsButtonPressed(cycle.Source);
 			if (pressed && !cycle.WasPressed)
-				CycleLayerSelection(cycle.Layers);
+				CycleLayerSelection(cycle.Layers, LayerChangeCause.Cycle);
 			cycle.WasPressed = pressed;
 		}
 
@@ -1090,9 +1114,8 @@ public sealed class Runtime<TInputDevice, TOutputDevice>
 				_AxisInactiveSince[i] = now;
 			else if (!previous.Axes[i] && next.Axes[i])
 				Resume(_AxisRoutes[i].RuntimeModifier, _AxisInactiveSince[i], now);
-			if (previous.Axes[i] && !next.Axes[i])
-				_AxisRoutes[i].OutputDevice.SetAxisValue(_AxisRoutes[i].OutputAxis, 0.0);
 		}
+		RestAxisOutputs(previous, next);
 		for (var i = 0; i < _MouseAxisRoutes.Length; i++)
 		{
 			if (previous.Mouse[i] && !next.Mouse[i]) _MouseInactiveSince[i] = now;
@@ -1113,6 +1136,11 @@ public sealed class Runtime<TInputDevice, TOutputDevice>
 			_ScrollLastTicks = now;
 			_ScrollHasLast = true;
 		}
+		// A hold that ends uncovers the layer below it, however that one was chosen.
+		var isHeld = selected != _CycledLayerId;
+		_Trace?.RecordLayerChange(new(selected, _ActiveLayerId,
+			isHeld || _IsActiveLayerHeld ? LayerChangeCause.Hold : _CycledLayerCause));
+		_IsActiveLayerHeld = isHeld;
 		_ActiveSelection = next;
 		_ActiveLayerId = selected;
 	}

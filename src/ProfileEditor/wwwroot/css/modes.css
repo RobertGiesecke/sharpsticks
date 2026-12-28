@@ -1,0 +1,18 @@
+/* Styles of this pane only. Shared classes are in app.css. */
+.ss .mode-row { height: 26px; grid-template-columns: 1fr auto; touch-action: none; user-select: none; }
+.ss .mode-setup { padding: 8px 10px; display: flex; flex-direction: column; gap: 8px; }
+.ss .mode-field { display: grid; grid-template-columns: 64px 1fr; align-items: center; }
+.ss .mode-active { display: grid; grid-template-columns: 64px 66px 1fr 20px; align-items: center; }
+/* "unless" is longer than "while" and "cycle". */
+.ss .mode-active.wide { grid-template-columns: 64px 76px 1fr 20px; }
+/* The buttons that open a picker. The rest of their looks is in pickers.css. */
+.ss .mode-text { min-height: 24px; padding: 3px 8px; overflow-wrap: anywhere; }
+.ss .mode-lists, .ss .mode-list { display: flex; flex-direction: column; }
+.ss .mode-lists { gap: 8px; }
+.ss .mode-list { gap: 4px; }
+.ss .mode-list-title { display: flex; align-items: center; justify-content: space-between; min-height: 22px; }
+.ss .mode-step { display: grid; grid-template-columns: 14px 88px 1fr 18px 14px; gap: 4px; align-items: center; user-select: none; }
+.ss .mode-step .mode-grip { padding: 0; cursor: grab; touch-action: none; color: var(--dim); }
+.ss .mode-hide { display: flex; gap: 6px; align-items: flex-start; }
+.ss .mode-hide input { margin: 3px 0 0; }
+.ss .mode-ghost { position: fixed; padding: 3px 8px; background: var(--sel); border: 1px solid var(--ac); border-radius: 3px; pointer-events: none; z-index: 6; white-space: nowrap; }

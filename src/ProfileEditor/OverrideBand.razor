@@ -1,0 +1,85 @@
+@* Where the selected route comes from, and what the mode can do with it. *@
+<div class="band" id="band">
+	@if (Row.Block is not null)
+	{
+		<span class="nm band-from" style="flex: 1">@(Row.From is null ? "Blocked in this mode" : "Blocked in")@FromLink</span>
+	}
+	else
+	{
+		<span class="nm band-from" style="flex: 1">@(Row.From is not null ? "Inherited from"
+			                                            : IsOverride ? "Overrides the inherited route"
+			                                            : $"Set in {RouteRowsBuilder.ModeName(Work.Layer)}")@FromLink</span>
+	}
+	@if (Row.From is not null)
+	{
+		<button class="b" id="override-route" title="Give this mode its own copy that you can change. The parent stays as it is. (Enter)" @onclick="() => OverrideEdits.Override(Work, Id)">Override</button>
+	}
+	@if (Row.Block is null && (Row.From is not null || IsOverride))
+	{
+		@*TODO: block everything an input does (BlockDto.Axis and Button) from here. The prototype has no control for it. *@
+		<button class="b" id="block-route" @onclick="() => OverrideEdits.Block(Work, Id)"
+		        title="@(Row.From is null ? "Remove this mode’s own route and switch the inherited one off here." : "Switch this route off in this mode and its child modes.")">Block here</button>
+	}
+	@if (Row.From is null)
+	{
+		if (Row.Block is not null)
+		{
+			<button class="b" id="unblock-route" title="Switch the route on again in this mode." @onclick="() => OverrideEdits.Remove(Work, Id)">Unblock</button>
+		}
+		else
+		{
+			<button class="b" id="delete-route" @onclick="() => OverrideEdits.Remove(Work, Id)"
+			        title="@(IsOverride ? "Remove the override and use the parent’s route again. (Delete)" : "Delete this route from this mode and the modes that inherit it.")">@(IsOverride ? "Back to inherited" : "Delete")</button>
+		}
+	}
+</div>
+@if (Row.Block is { } block && OverrideText.HasOutputAxis(Row.Line.Route))
+{
+	<div id="block-output" style="display: grid; grid-template-columns: auto 1fr 84px; gap: 8px; align-items: center; padding: 10px 12px">
+		<label for="block-select">@Row.Line.Output.Name while blocked</label>
+		<select class="f" id="block-select" title="What the output does while the route is blocked." disabled="@(Row.From is not null)"
+		        @bind:get="block.Output ?? BlockedAxisBehavior.Center" @bind:set="value => OverrideEdits.SetOutput(Work, block, value)">
+			<option value="@BlockedAxisBehavior.Keep">Keep last value</option>
+			<option value="@BlockedAxisBehavior.Center">Center</option>
+			<option value="@BlockedAxisBehavior.Min">Minimum</option>
+			<option value="@BlockedAxisBehavior.Max">Maximum</option>
+			<option value="@BlockedAxisBehavior.Value">Custom value</option>
+		</select>
+		@if (block.Output == BlockedAxisBehavior.Value)
+		{
+			<input class="f m" type="number" id="block-value" aria-label="Custom value" min="-1" max="1" step="0.05" disabled="@(Row.From is not null)"
+			       @bind:get="DetailsText.Number(block.Value ?? 0.0)" @bind:set="text => SetValue(block, text)" @onblur="Work.EndStep"/>
+		}
+	</div>
+	<p class="d" id="block-note" style="margin: 0; padding: 0 12px">Applies only while no other active route writes to this output.</p>
+}
+
+@code {
+	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+	[Parameter, EditorRequired] public ModeRoute Row { get; set; } = null!;
+
+	private string Id => Row.Line.Route.Id;
+	private bool IsOverride => Row.Hides.Count > 0;
+
+	/// <summary>The mode an inherited route or block comes from, as a link to it there.</summary>
+	private RenderFragment? FromLink => Row.From is not { } from ? null :
+		@<button class="q" id="band-go" title="Go to this route in @RouteRowsBuilder.ModeName(from), where it is set and can be changed." @onclick="() => Go(from.Id)">
+			@RouteRowsBuilder.ModeName(from)
+			<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 9L9 3M4 3H9V8" stroke="currentColor" stroke-width="1.5" fill="none"></path></svg>
+		</button>;
+
+	private void Go(string layerId)
+	{
+		Work.SelectLayer(layerId);
+		Work.SelectRoute(Id);
+	}
+
+	private void SetValue(BlockDto block, string? text)
+	{
+		if (double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var value))
+		{
+			// Clicks on the arrows of the field are one undo step.
+			OverrideEdits.SetOutput(Work, block, BlockedAxisBehavior.Value, Math.Clamp(value, -1.0, 1.0), $"block:{Work.LayerId}:{Id}");
+		}
+	}
+}

@@ -1,0 +1,118 @@
+@* Asks for a name or for one of several devices, as the prototype's search window does it. *@
+@using Microsoft.JSInterop
+@inject IJSRuntime Js
+<div class="dv-back" @onpointerdown="Close">
+	<div class="dv-picker" role="dialog" aria-label="@Question.Title" @onpointerdown:stopPropagation="true"
+	     @onkeydown="OnKey" @onkeydown:stopPropagation="true" id="devices-picker">
+		<div class="dv-question">
+			<input class="f" id="devices-picker-text" aria-label="@Question.Title" placeholder="@Question.Title" value="@_Text"
+			       @oninput="OnText" autocomplete="off"/>
+		</div>
+		<div class="dv-choices">
+			@if (Question.Name is { } proposed)
+			{
+				<button class="row dv-choice on" tabindex="-1" @onclick="AcceptAsync">
+					<span class="nm">@(Name.Length > 0 ? $"Save as “{Name}”" : $"Keep the name “{proposed}”")</span>
+				</button>
+			}
+			@for (var index = 0; index < _Found.Count; index++)
+			{
+				var (choice, hits) = _Found[index];
+				<button class="row dv-choice @(index == _Index ? "on" : null)" @key="choice.Key" tabindex="-1" data-choice="@choice.Key"
+				        id="@(index == _Index ? "devices-choice" : null)" @onclick="() => ChooseAsync(choice.Key)">
+					<span class="nm">@ControlsFilter.Marked(choice.Text, hits)</span>
+					<span class="d nm small">@choice.Note</span>
+				</button>
+			}
+			@if (Question.Name is null && _Found.Count == 0)
+			{
+				<p class="d ctl-empty">@(_Text.Length > 0 ? $"No match for “{_Text}”." : "No connected device was found.")</p>
+			}
+		</div>
+	</div>
+</div>
+
+@code {
+	private List<(DevicesChoice Choice, int[] Hits)> _Found = [];
+	private string _Text = string.Empty;
+	private int _Index;
+	private bool _Reveal;
+
+	[Parameter, EditorRequired] public required DevicesQuestion Question { get; set; }
+	[Parameter] public EventCallback OnClose { get; set; }
+
+	private string Name => _Text.Trim();
+
+	protected override void OnInitialized() => Filter();
+
+	protected override async Task OnAfterRenderAsync(bool firstRender)
+	{
+		if (firstRender)
+		{
+			ModeDom.Focus(Js, "devices-picker-text");
+		}
+
+		if (_Reveal && _Found.Count > 0)
+		{
+			_Reveal = false;
+			await using var row = await Js.InvokeAsync<IJSObjectReference>("document.getElementById", "devices-choice");
+			await row.InvokeVoidAsync("scrollIntoView", new { block = "nearest" });
+		}
+	}
+
+	private void OnText(ChangeEventArgs args)
+	{
+		_Text = (string?)args.Value ?? string.Empty;
+		_Index = 0;
+		Filter();
+	}
+
+	private void Filter()
+	{
+		_Found = [];
+		foreach (var choice in Question.Choices)
+		{
+			if (ControlsFilter.Match(choice.Text, Name) is { } hits)
+			{
+				_Found.Add((choice, hits));
+			}
+		}
+	}
+
+	private async Task OnKey(KeyboardEventArgs args)
+	{
+		switch (args.Key)
+		{
+			case "Escape":
+				await Close();
+				break;
+			case "Tab":
+				// The rest of the page is behind the window.
+				ModeDom.PreventDefault(Js);
+				break;
+			case "ArrowDown" or "ArrowUp" when _Found.Count > 0:
+				ModeDom.PreventDefault(Js);
+				_Index = (_Index + (args.Key == "ArrowDown" ? 1 : _Found.Count - 1)) % _Found.Count;
+				_Reveal = true;
+				break;
+			case "Enter" when Question.Name is not null:
+				ModeDom.PreventDefault(Js);
+				await AcceptAsync();
+				break;
+			case "Enter" when _Found.Count > 0:
+				ModeDom.PreventDefault(Js);
+				await ChooseAsync(_Found[_Index].Choice.Key);
+				break;
+		}
+	}
+
+	private Task AcceptAsync() => ChooseAsync(Name.Length > 0 ? Name : Question.Name!);
+
+	private async Task ChooseAsync(string answer)
+	{
+		await Close();
+		Question.Done(answer);
+	}
+
+	private Task Close() => OnClose.InvokeAsync();
+}

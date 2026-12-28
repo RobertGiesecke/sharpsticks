@@ -21,6 +21,7 @@ internal sealed unsafe class TrayIcon : IDisposable
 	private const int OpenFolderCommand = 2;
 	private const int StartAtLoginCommand = 3;
 	private const int QuitCommand = 4;
+	private const int OpenEditorCommand = 5;
 	private const int FirstProfileCommand = 100;
 
 	/// <summary>Windows gives a program about five seconds at logoff.</summary>
@@ -31,17 +32,19 @@ internal sealed unsafe class TrayIcon : IDisposable
 
 	private readonly ProfileCatalog _Catalog;
 	private readonly ProfileSupervisor _Supervisor;
+	private readonly EditorServer _Editor;
 	private readonly ConcurrentQueue<(string Title, string Text)> _Notifications = new();
 	private readonly uint _TaskbarCreatedMessage;
 	private readonly nint _Window;
 	private readonly nint _Icon;
 	private bool _MenuIsOpen;
 
-	public TrayIcon(ProfileCatalog catalog, ProfileSupervisor supervisor)
+	public TrayIcon(ProfileCatalog catalog, ProfileSupervisor supervisor, EditorServer editor)
 	{
 		_Instance = this;
 		_Catalog = catalog;
 		_Supervisor = supervisor;
+		_Editor = editor;
 		_TaskbarCreatedMessage = RegisterWindowMessage("TaskbarCreated");
 
 		var module = GetModuleHandle(null);
@@ -194,6 +197,7 @@ internal sealed unsafe class TrayIcon : IDisposable
 			AppendMenu(menu, MfSeparator, 0, null);
 			AppendMenu(menu, current is null ? MfGrayed : MfString, StopCommand, "&Stop profile");
 			AppendMenu(menu, MfSeparator, 0, null);
+			AppendMenu(menu, _Editor.IsAvailable ? MfString : MfGrayed, OpenEditorCommand, "Open &editor");
 			AppendMenu(menu, MfString, OpenFolderCommand, "&Open profile folder");
 			AppendMenu(menu, startAtLogin ? MfChecked : MfString, StartAtLoginCommand, "Start at &login");
 			AppendMenu(menu, MfSeparator, 0, null);
@@ -215,6 +219,9 @@ internal sealed unsafe class TrayIcon : IDisposable
 		{
 			case StopCommand:
 				_ = _Supervisor.StopAsync();
+				break;
+			case OpenEditorCommand:
+				_Editor.Open();
 				break;
 			case OpenFolderCommand:
 				_Catalog.EnsureFolder();

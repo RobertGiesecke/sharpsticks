@@ -1,0 +1,368 @@
+namespace SharpSticks.OutputAbstractions;
+
+public enum RuntimeRouteKind
+{
+	Axis,
+	Mouse,
+	Scroll,
+	Button,
+	Zone,
+	Macro,
+}
+
+/// <summary>A route of a built runtime. Its place in <see cref="ITraceableRuntime.Routes"/> is its number in a trace.</summary>
+/// <param name="Kind">What the route drives.</param>
+/// <param name="Layer">The name of the layer it belongs to.</param>
+/// <param name="Route">The route as it runs. Combined routes are expanded, equal ones merged.</param>
+public readonly record struct RuntimeRoute(RuntimeRouteKind Kind, string Layer, IRoute Route);
+
+/// <summary>A runtime that can be watched while it runs.</summary>
+public interface ITraceableRuntime
+{
+	ImmutableArray<RuntimeRoute> Routes { get; }
+
+	/// <summary>The layers' names by the number that a trace gives them.</summary>
+	ImmutableArray<string> LayerNames { get; }
+
+	/// <summary>Everything that can be read from the runtime's inputs. See <see cref="RuntimeControl"/>.</summary>
+	ImmutableArray<RuntimeControl> Controls { get; }
+
+	ITimeSource TimeSource { get; }
+
+	/// <summary>
+	/// Makes the runtime observable. Nothing is recorded before <see cref="RuntimeTrace.Watch"/>.
+	/// Only before the runtime runs, because its loop then also waits for a watcher's requests.
+	/// </summary>
+	RuntimeTrace EnableTrace();
+}
+
+public enum LayerChangeCause
+{
+	/// <summary>A hold began or ended.</summary>
+	Hold,
+	Cycle,
+	Macro,
+}
+
+public readonly record struct LayerChange(int Layer, int Previous, LayerChangeCause Cause);
+
+/// <summary>What a route did in one frame. A value that doesn't exist is null.</summary>
+public readonly record struct RouteSample
+{
+	/// <summary>Selected in the current layer.</summary>
+	public bool Active { get; init; }
+
+	/// <summary>The input could be read.</summary>
+	public bool Available { get; init; }
+
+	/// <summary>The device's own value. Only for joystick axes.</summary>
+	public int? Raw { get; init; }
+
+	public int? RawMin { get; init; }
+	public int? RawMax { get; init; }
+
+	/// <summary>The input; 1 or 0 for a button.</summary>
+	public double? Normalized { get; init; }
+
+	/// <summary>After scale and offset.</summary>
+	public double? Scaled { get; init; }
+
+	/// <summary>After the modifier.</summary>
+	public double? Modified { get; init; }
+
+	/// <summary>
+	/// What reaches the output, from −1 to 1: an axis position, the share of the full mouse or scroll
+	/// speed, or 1 and 0 for a pressed and a released button.
+	/// </summary>
+	public double? Output { get; init; }
+
+	/// <summary>The share of the precision curve in <see cref="Modified"/>. Null without a blended curve.</summary>
+	public double? Blend { get; init; }
+}
+
+/// <summary>A copy of the values of one frame, for the watching thread. Reused for every read.</summary>
+public sealed class RuntimeTraceFrame
+{
+	internal RuntimeTraceFrame(int routeCount, int controlCount)
+	{
+		Samples = new RouteSample[routeCount];
+		Controls = new ControlSample[controlCount];
+		Presses = new int[2 * routeCount + controlCount];
+	}
+
+	/// <summary>By route number. Only watched routes have current values.</summary>
+	public RouteSample[] Samples { get; }
+
+	/// <summary>By control number. Only current if controls are watched.</summary>
+	public ControlSample[] Controls { get; }
+
+	/// <summary>
+	/// By route number: how often its button went down, so that a reader also learns of a press that was
+	/// over before it looked. Counts from any number; only a difference means something.
+	/// </summary>
+	public ReadOnlySpan<int> InputPresses => Presses.AsSpan(0, Samples.Length);
+
+	/// <summary>Like <see cref="InputPresses"/>, for the button that a route presses.</summary>
+	public ReadOnlySpan<int> OutputPresses => Presses.AsSpan(Samples.Length, Samples.Length);
+
+	/// <summary>Like <see cref="InputPresses"/>, by control number.</summary>
+	public ReadOnlySpan<int> ControlPresses => Presses.AsSpan(2 * Samples.Length);
+
+	internal readonly int[] Presses;
+
+	public int Layer { get; internal set; }
+
+	/// <summary>In ticks of the runtime's clock.</summary>
+	public long Timestamp { get; internal set; }
+
+	/// <summary>Which call of <see cref="RuntimeTrace.Watch"/> the frame belongs to.</summary>
+	public int Watch { get; internal set; }
+
+	internal long Version;
+}
+
+/// <summary>
+/// Carries values out of a running frame loop to one watching thread. The loop writes into buffers that
+/// exist already and never waits: if the watcher reads at the same moment, the watcher tries again.
+/// </summary>
+/// <remarks>
+/// <see cref="Watch"/> and <see cref="Interrupt"/> may be called on any thread, everything else on the
+/// watching thread only.
+/// </remarks>
+public sealed class RuntimeTrace
+{
+	private const int MaxWaitingLayerChanges = 64;
+
+	internal sealed record Request(int Number, bool[] Routes, bool Controls);
+
+	private readonly Lock _WatchGate = new();
+	private readonly ITimeSource _Time;
+	private readonly Action<RuntimeTrace?> _Attach;
+	private readonly AutoResetEvent _FrameRequested;
+	private readonly AutoResetEvent _News = new(false);
+	private readonly RouteSample[] _Samples;
+	private readonly ControlSample[] _Controls;
+
+	// The inputs of all routes, then their outputs, then the controls.
+	private readonly int[] _Presses;
+	private readonly bool[] _WasPressed;
+	private volatile Request _Request;
+
+	// Odd while the loop writes a frame. The reader throws away what it copied if this has moved.
+	private long _Version;
+	private int _Layer;
+	private long _Timestamp;
+	private int _FrameRequest;
+	private bool _HasControls;
+
+	// The loop wakes the reader at the first frame that isn't earlier than this, once per wait. So the
+	// loop keeps the pace with its exact clock; waiting in the reader is only as fine as the system timer.
+	private long _WakeNotBefore;
+	private int _WakeWanted;
+
+	private readonly LayerChange[] _LayerChanges = new LayerChange[MaxWaitingLayerChanges];
+	private long _LayerChangesWritten;
+	private long _LayerChangesRead;
+
+	internal RuntimeTrace(int routeCount, int controlCount, ITimeSource time, AutoResetEvent frameRequested, Action<RuntimeTrace?> attach)
+	{
+		_Samples = new RouteSample[routeCount];
+		_Controls = new ControlSample[controlCount];
+		_Presses = new int[2 * routeCount + controlCount];
+		_WasPressed = new bool[_Presses.Length];
+		_Request = new(0, new bool[routeCount], false);
+		_Time = time;
+		_FrameRequested = frameRequested;
+		_Attach = attach;
+	}
+
+	/// <summary>
+	/// Replaces the watched routes and asks for a frame, so that their values arrive even if no device
+	/// moves. Without routes and controls the runtime records nothing.
+	/// </summary>
+	/// <param name="routes">Their numbers.</param>
+	/// <param name="controls">Whether every control is watched too.</param>
+	/// <returns>The number that frames with these routes carry.</returns>
+	public int Watch(ReadOnlySpan<int> routes, bool controls = false)
+	{
+		var isWatched = controls || !routes.IsEmpty;
+		var watched = new bool[_Samples.Length];
+		foreach (var route in routes)
+		{
+			watched[route] = true;
+		}
+
+		int number;
+		lock (_WatchGate)
+		{
+			number = _Request.Number + 1;
+			_Request = new(number, watched, controls);
+			_Attach(isWatched ? this : null);
+		}
+
+		if (isWatched)
+		{
+			_FrameRequested.Set();
+		}
+
+		return number;
+	}
+
+	public RuntimeTraceFrame CreateFrame() => new(_Samples.Length, _Controls.Length);
+
+	/// <summary>
+	/// Waits for a layer change, for a frame newer than <paramref name="last"/> once the clock has reached
+	/// <paramref name="notBefore"/>, or for <see cref="Interrupt"/>. Can return early for no reason.
+	/// </summary>
+	public void Wait(RuntimeTraceFrame last, long notBefore)
+	{
+		var now = _Time.GetTimestamp();
+		// Compared first: "at once" is long.MinValue, and subtracting from that wraps around.
+		var remaining = notBefore > now ? notBefore - now : 0;
+		// Full fences: either this thread sees the loop's new frame below, or the loop sees this request.
+		Interlocked.Exchange(ref _WakeNotBefore, remaining > 0 ? notBefore : long.MinValue);
+		Interlocked.Exchange(ref _WakeWanted, 1);
+		if (HasLayerChange || (remaining <= 0 && Volatile.Read(ref _Version) != last.Version))
+		{
+			return;
+		}
+
+		if (remaining <= 0)
+		{
+			_News.WaitOne();
+			return;
+		}
+
+		// The last value of a movement has to arrive too, although no later frame announces it.
+		var milliseconds = remaining * 1000 / _Time.Frequency + 1;
+		_News.WaitOne((int)Math.Min(milliseconds, int.MaxValue));
+	}
+
+	/// <summary>Ends a <see cref="Wait"/>, now or the next one.</summary>
+	public void Interrupt() => _News.Set();
+
+	/// <summary>Copies the newest frame.</summary>
+	/// <returns>False if there is none since <paramref name="frame"/> was filled.</returns>
+	public bool TryRead(RuntimeTraceFrame frame)
+	{
+		var spin = new SpinWait();
+		while (true)
+		{
+			var version = Volatile.Read(ref _Version);
+			if (version == frame.Version)
+			{
+				return false;
+			}
+
+			if ((version & 1) == 0)
+			{
+				_Samples.CopyTo(frame.Samples, 0);
+				_Presses.CopyTo(frame.Presses, 0);
+				if (_HasControls)
+				{
+					_Controls.CopyTo(frame.Controls, 0);
+				}
+
+				var layer = _Layer;
+				var timestamp = _Timestamp;
+				var request = _FrameRequest;
+				Interlocked.MemoryBarrier();
+				if (Volatile.Read(ref _Version) == version)
+				{
+					frame.Layer = layer;
+					frame.Timestamp = timestamp;
+					frame.Watch = request;
+					frame.Version = version;
+					return true;
+				}
+			}
+			else if (spin.Count > 100)
+			{
+				// The loop was suspended in the middle of a frame, or ended there.
+				return false;
+			}
+
+			spin.SpinOnce();
+		}
+	}
+
+	private bool HasLayerChange => Volatile.Read(ref _LayerChangesWritten) != _LayerChangesRead;
+
+	public bool TryReadLayerChange(out LayerChange change)
+	{
+		if (!HasLayerChange)
+		{
+			change = default;
+			return false;
+		}
+
+		change = _LayerChanges[_LayerChangesRead % MaxWaitingLayerChanges];
+		Volatile.Write(ref _LayerChangesRead, _LayerChangesRead + 1);
+		return true;
+	}
+
+	// From here on: the loop's side. No locks and no allocations.
+
+	/// <returns>What is watched in this frame.</returns>
+	internal Request BeginFrame(int layer, long timestamp)
+	{
+		var request = _Request;
+		Interlocked.Increment(ref _Version);
+		_Layer = layer;
+		_Timestamp = timestamp;
+		_FrameRequest = request.Number;
+		_HasControls = request.Controls;
+		return request;
+	}
+
+	internal void RecordControl(int control, in ControlSample sample, bool isButton)
+	{
+		_Controls[control] = sample;
+		if (isButton)
+		{
+			CountPress(2 * _Samples.Length + control, sample.Value != 0);
+		}
+	}
+
+	/// <summary>In addition to <see cref="Record"/>, for routes with a button at either end.</summary>
+	internal void RecordPresses(int route, bool input, bool output)
+	{
+		CountPress(route, input);
+		CountPress(_Samples.Length + route, output);
+	}
+
+	private void CountPress(int index, bool isPressed)
+	{
+		if (isPressed && !_WasPressed[index])
+		{
+			_Presses[index]++;
+		}
+
+		_WasPressed[index] = isPressed;
+	}
+
+	internal void Record(int route, in RouteSample sample) => _Samples[route] = sample;
+
+	internal void EndFrame()
+	{
+		Interlocked.Increment(ref _Version);
+		if (Volatile.Read(ref _WakeWanted) != 0 && _Timestamp >= Volatile.Read(ref _WakeNotBefore))
+		{
+			Volatile.Write(ref _WakeWanted, 0);
+			_News.Set();
+		}
+	}
+
+	internal void RecordLayerChange(LayerChange change)
+	{
+		var written = _LayerChangesWritten;
+		// A watcher that doesn't read any more must not stop the loop. Every frame carries its layer anyway.
+		if (written - Volatile.Read(ref _LayerChangesRead) < MaxWaitingLayerChanges)
+		{
+			_LayerChanges[written % MaxWaitingLayerChanges] = change;
+			Volatile.Write(ref _LayerChangesWritten, written + 1);
+		}
+
+		_News.Set();
+	}
+}

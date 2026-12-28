@@ -1,0 +1,119 @@
+using System.Collections.Immutable;
+using SharpSticks.Profiles;
+
+namespace SharpSticks.ProfileEditor;
+
+/// <summary>What the list and the details of the Devices tab both start: adding and assigning devices.</summary>
+public static class DevicesQuestions
+{
+	/// <summary>Asks for a name and adds the connected device or the output device of the line to the profile.</summary>
+	public static void Add(Workspace work, DevicesRow row)
+	{
+		var view = DevicesView.Of(work);
+		var model = view.Model;
+		if (row.Section == DevicesSection.OtherOutputs)
+		{
+			view.Ask(new($"Your name for {row.Name}", $"vJoy {row.Slot}", [], name =>
+			{
+				var id = DevicesEdits.NewId(model.Outputs.Keys, name, "output");
+				work.EndStep();
+				work.Edit(document => DevicesEdits.AddOutput(document, id, name, row.Slot, model.Slot(row.Slot)));
+				view.Select(PlaceText.OutputKey(id));
+			}));
+		}
+		else if (!model.IsShared && row.Current is { } hardware)
+		{
+			view.Ask(new($"Your name for {row.Name}", row.Name, [], name =>
+			{
+				var alias = DevicesEdits.NewId(model.Devices.Keys, name, "device");
+				work.EndStep();
+				work.Edit(document => DevicesEdits.AddInput(document, model.System, alias, name, hardware));
+				view.Select(PlaceText.DeviceKey(alias));
+			}));
+		}
+	}
+
+	/// <summary>Which connected device is this one of the profile?</summary>
+	//TODO: listen, so that moving the device picks it.
+	public static void AssignInput(Workspace work, DevicesRow row)
+	{
+		var view = DevicesView.Of(work);
+		var model = view.Model;
+		var hasOld = model.Identity(row.Id!, model.System) is not null;
+		view.Ask(new($"Which device is “{row.Name}”?", null,
+		[
+			..model.Rows.Where(static other => other.Current is not null).Select(other => new DevicesChoice(other.Key, other.Current!.ProductName,
+				other.Id is null ? "not in this profile" + Twin(model, other.Current)
+				: other.Id == row.Id ? "assigned now"
+				: $"is {other.Name}{(hasOld ? ", the two swap" : ", which loses it")}")),
+		], key => Assign(work, row.Id!, model.Rows.First(other => other.Key == key))));
+	}
+
+	/// <summary>Which device of the profile is this connected one?</summary>
+	public static void UseAs(Workspace work, DevicesRow hardware)
+	{
+		var view = DevicesView.Of(work);
+		view.Ask(new($"Use {hardware.Name} as", null,
+		[
+			..view.Model.Rows.Where(static row => row.Section == DevicesSection.Inputs)
+				.Select(static row => new DevicesChoice(row.Id!, row.Name, $"{row.Note}{(row.Current is null ? $", {row.Status.ToLowerInvariant()}" : null)}")),
+		], alias => Assign(work, alias, hardware)));
+	}
+
+	public static void AssignOutput(Workspace work, DevicesRow row)
+	{
+		var view = DevicesView.Of(work);
+		var model = view.Model;
+		view.Ask(new($"Which output device is “{row.Name}”?", null,
+		[
+			..model.SlotNumbers(16).Select(number => new DevicesChoice(number.ToString(), model.SlotName(number), Note(number))),
+		], key =>
+		{
+			var number = uint.Parse(key);
+			work.EndStep();
+			work.Edit(document => DevicesEdits.AssignOutput(document, row.Id!, number, model.Slot(number)));
+			view.Select(row.Key);
+		}));
+
+		string Note(uint number)
+		{
+			var slot = model.Slot(number);
+			var owner = model.Outputs.FirstOrDefault(output => output.Value.DeviceId == number);
+			var use = owner.Key is null ? slot?.Status == OutputSlotStatus.Busy ? "used by another program" : "not in this profile"
+				: owner.Key == row.Id ? "assigned now"
+				: $"is {owner.Value.Name ?? "not named"}, the two swap";
+			return slot?.ButtonCount is { } buttons ? $"{use}, {buttons} buttons" : use;
+		}
+	}
+
+	/// <summary>Selects the device in the Inputs or Outputs tab, for when that opens.</summary>
+	public static void Prepare(Workspace work, DevicesRow row, bool outputs, string? origin = null)
+	{
+		var view = ControlsView.Of(work);
+		var place = outputs ? view.Outputs : view.Inputs;
+		place.Group = row.Id is { } id ? ControlsModel.DeviceGroup(id) : row.Key;
+		place.Origin = origin;
+
+		// Otherwise that tab opens at the control of the selected route.
+		work.SelectRoute(null);
+	}
+
+	private static void Assign(Workspace work, string alias, DevicesRow hardware)
+	{
+		var view = DevicesView.Of(work);
+		var system = view.Model.System;
+		work.EndStep();
+		if (hardware.Id != alias || hardware.Match != DeviceMatchKind.Exact)
+		{
+			work.Edit(document => DevicesEdits.Assign(document, system, alias, hardware.Current!, hardware.Id));
+		}
+
+		view.Select(PlaceText.DeviceKey(alias));
+	}
+
+	// Two of the same model look the same, except for this.
+	private static string Twin(DevicesModel model, ConnectedDevice device) =>
+		device.InstanceGuid is { } instance && model.Matches.Count(match => match.Current?.ProductGuid == device.ProductGuid) > 1
+			? $", ID {instance.ToString()[..8]}"
+			: string.Empty;
+}

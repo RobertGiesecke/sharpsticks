@@ -1,0 +1,27 @@
+/* Styles of this pane only. Shared classes are in app.css. Sizes follow the prototype, lines 248 to 337. */
+.ss aside .names { display: grid; grid-template-columns: 52px 1fr auto; gap: 6px 8px; padding: 8px 12px; align-items: center; }
+.ss aside .origin { min-width: 112px; max-width: 170px; }
+.ss aside .band { display: flex; align-items: center; gap: 6px; padding: 6px 12px; background: var(--up); flex: none; }
+.ss aside .band .b { flex: none; max-width: 200px; overflow: hidden; text-overflow: ellipsis; }
+.ss aside .picker { display: flex; gap: 4px; padding: 8px 12px 0; align-items: center; flex-wrap: wrap; }
+.ss aside .picker select { flex: 1 1 200px; width: auto; }
+.ss aside .uses { padding: 3px 12px 0; }
+.ss aside .curve-graph { width: calc(100% - 24px); height: auto; aspect-ratio: 388 / 268; margin: 4px 12px 0; display: block; background: var(--bg); touch-action: none; user-select: none; cursor: crosshair; flex: none; }
+.ss aside .four { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; padding: 8px 12px; }
+.ss aside .settings { align-items: end; }
+.ss aside .check { display: flex; gap: 6px; align-items: center; height: 24px; }
+.ss aside .check input { margin: 0; }
+.ss aside .lever { display: grid; grid-template-columns: 108px 1fr 40px; gap: 8px; align-items: center; padding: 0 12px 8px; }
+.ss aside .simulate { display: grid; grid-template-columns: 108px 1fr; gap: 8px; align-items: center; padding: 8px 12px 0; }
+.ss aside .lever input, .ss aside .simulate input { width: 100%; accent-color: var(--live); }
+.ss aside .stages { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); flex: none; }
+.ss aside .stages > div { padding: 5px 0 5px 12px; }
+.ss aside .note { margin: 0; padding: 8px 12px; }
+.ss aside .zones { padding: 4px 12px 12px; display: flex; flex-direction: column; gap: 8px; }
+.ss aside .zones svg { width: 100%; height: auto; aspect-ratio: 388 / 62; display: block; background: var(--bg); touch-action: none; user-select: none; cursor: ew-resize; }
+.ss aside .zone { display: grid; grid-template-columns: 84px minmax(0, 1fr) auto 56px; gap: 8px; align-items: center; }
+.ss aside .steps { padding: 8px 12px 0; }
+.ss aside .step { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 8px; height: 24px; align-items: center; }
+
+.ss .band-from { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.ss .band-from .q { display: flex; align-items: center; gap: 4px; padding: 0; }

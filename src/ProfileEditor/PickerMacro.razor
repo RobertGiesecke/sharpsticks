@@ -1,0 +1,142 @@
+@* The steps of a macro route: when its input is pressed, and when it is released. *@
+@using Microsoft.JSInterop
+@inject IJSRuntime Js
+@foreach (var isRelease in new[] { false, true })
+{
+	var steps = Steps(isRelease);
+	<div class="steps pick-steps" id="@ListId(isRelease)">
+		<div class="pick-steps-title">
+			<span class="d">@Title(isRelease)</span>
+			@if (!ReadOnly)
+			{
+				<PickerButton Id="@(ListId(isRelease) + "-add")" Class="q" Label="@($"Add step {Title(isRelease).ToLowerInvariant()}")"
+				              Title="@(isRelease ? "Do something when the input is let go." : "Do something when the input is pressed.")"
+				              Page="() => Ask(isRelease)">Add step</PickerButton>
+			}
+			else if (steps.IsEmpty)
+			{
+				<span class="d">nothing</span>
+			}
+		</div>
+		@for (var number = 0; number < steps.Length; number++)
+		{
+			var index = number;
+			var step = steps[index];
+			var isUnsupported = step.Kind == ModeStepKind.Unsupported;
+			<div class="pick-step">
+				@*TODO: drag steps with the mouse, as in the setup of a mode. That code belongs to the mode pane. *@
+				@* mode-grip: the page keeps its own Alt+Down away from these. *@
+				<button class="q pick-grip mode-grip" id="@GripId(isRelease, index)" disabled="@ReadOnly" aria-label="Move step" @onkeydown="args => OnKey(args, isRelease, index)"
+				        title="Keyboard: Alt+Up or Alt+Down moves the step, also to the other list. Ctrl+D copies it.">
+					<svg width="8" height="14" viewBox="0 0 8 14" aria-hidden="true"><path d="M1 2h2M5 2h2M1 7h2M5 7h2M1 12h2M5 12h2" stroke="currentColor" stroke-width="2"></path></svg>
+				</button>
+				@if (step.Kind is ModeStepKind.Tap or ModeStepKind.Press or ModeStepKind.Release)
+				{
+					<select class="f" aria-label="Action" title="Tap: press briefly. Press: hold down until something releases it. Release: let go." disabled="@ReadOnly"
+					        value="@step.Kind.ToString()" @onchange="args => SetAction(isRelease, index, (string)args.Value!)">
+						<option value="Tap">Tap</option>
+						<option value="Press">Press</option>
+						<option value="Release">Release</option>
+					</select>
+				}
+				else
+				{
+					<span class="nm" title="@step.Text">@step.Text</span>
+				}
+				<PickerButton Id="@($"{ListId(isRelease)}-{index}-what")" Class="@(isUnsupported ? "b pick-what bad" : "b pick-what")" Disabled="ReadOnly"
+				              Title="@ModeSteps.ChangeHint(step)" Page="() => Change(isRelease, index, step)">@ModeSteps.Label(step)</PickerButton>
+				@if (!ReadOnly)
+				{
+					<button class="q" title="Remove this step." aria-label="Remove step" @onclick="() => Edit(isRelease, list => list.RemoveAt(index))">×</button>
+				}
+			</div>
+		}
+	</div>
+}
+@*TODO: what happens when the input is pressed again while the steps still run (MacroRouteDto.Reentry). The prototype has no place for it. *@
+
+@code {
+	private string? _FocusNext;
+
+	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+	[Parameter, EditorRequired] public MacroRouteDto Route { get; set; } = null!;
+	[Parameter] public bool ReadOnly { get; set; }
+
+	protected override void OnAfterRender(bool firstRender)
+	{
+		if (_FocusNext is { } id)
+		{
+			_FocusNext = null;
+			ModeDom.Focus(Js, id);
+		}
+	}
+
+	private ImmutableArray<ModeStep> Steps(bool isRelease) => Steps(Work.Document, Route, isRelease);
+
+	private static ImmutableArray<ModeStep> Steps(ProfileDocument document, MacroRouteDto route, bool isRelease) =>
+		ModeSteps.Read(document, isRelease ? route.OnRelease : route.OnPress);
+
+	private static MacroRouteDto With(MacroRouteDto route, bool isRelease, ImmutableArray<ModeStep> steps) => isRelease
+		? route with { OnRelease = ModeSteps.Write(steps) }
+		: route with { OnPress = ModeSteps.Write(steps) };
+
+	private void Edit(Func<ProfileDocument, MacroRouteDto, MacroRouteDto> change, Func<ProfileDocument, ProfileDocument>? prepare = null)
+	{
+		var id = Route.Id;
+		Work.Edit(document => RouteModifier.Replace(prepare?.Invoke(document) ?? document, id,
+			route => route is MacroRouteDto macro ? change(document, macro) : route));
+	}
+
+	private void Edit(bool isRelease, Func<ImmutableArray<ModeStep>, ImmutableArray<ModeStep>> change, Func<ProfileDocument, ProfileDocument>? prepare = null) =>
+		Edit((document, macro) => With(macro, isRelease, change(Steps(document, macro, isRelease))), prepare);
+
+	private PickerPage Ask(bool isRelease) => PickerSteps.Ask(Work, $"{Title(isRelease)}: tap which output?", null,
+		picked => Edit(isRelease, list => list.Add(picked.Value), picked.Prepare));
+
+	private PickerPage Change(bool isRelease, int index, ModeStep step) => PickerSteps.Change(Work, step,
+		picked => Edit(isRelease, list => list.SetItem(index, picked.Value), picked.Prepare));
+
+	private void SetAction(bool isRelease, int index, string kind) =>
+		Edit(isRelease, list => list.SetItem(index, ModeSteps.WithKind(list[index], Enum.Parse<ModeStepKind>(kind))));
+
+	private void OnKey(KeyboardEventArgs args, bool isRelease, int index)
+	{
+		var steps = Steps(isRelease);
+		var step = steps[index];
+		var (toRelease, to) = (isRelease, index);
+		switch (args)
+		{
+			case { CtrlKey: true, Key: "d" or "D" }:
+				to = index + 1;
+				Edit(isRelease, list => list.Insert(to, step));
+				break;
+			case { AltKey: true, Key: "ArrowUp" } when index > 0:
+				to = index - 1;
+				Edit(isRelease, list => list.RemoveAt(index).Insert(to, step));
+				break;
+			case { AltKey: true, Key: "ArrowDown" } when index < steps.Length - 1:
+				to = index + 1;
+				Edit(isRelease, list => list.RemoveAt(index).Insert(to, step));
+				break;
+			// At the end of a list the step goes on into the other one.
+			case { AltKey: true, Key: "ArrowUp" } when isRelease:
+			case { AltKey: true, Key: "ArrowDown" } when !isRelease:
+				toRelease = !isRelease;
+				to = toRelease ? 0 : Steps(toRelease).Length;
+				Edit((document, macro) => With(With(macro, isRelease, Steps(document, macro, isRelease).RemoveAt(index)),
+					toRelease, Steps(document, macro, toRelease).Insert(to, step)));
+				break;
+			case { AltKey: true, Key: "ArrowUp" or "ArrowDown" }:
+				break;
+			default:
+				return;
+		}
+
+		ModeDom.PreventDefault(Js);
+		_FocusNext = GripId(toRelease, to);
+	}
+
+	private static string Title(bool isRelease) => isRelease ? "On release" : "On press";
+	private static string ListId(bool isRelease) => isRelease ? "macro-release" : "macro-press";
+	private static string GripId(bool isRelease, int index) => $"{ListId(isRelease)}-{index}-grip";
+}

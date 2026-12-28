@@ -1,0 +1,656 @@
+@* The name of the open profile, and the popup behind it: open, create, copy and import. *@
+@using System.Text
+@using System.Text.Encodings.Web
+@using System.Text.Json
+@using Microsoft.AspNetCore.Components.Forms
+@using Microsoft.JSInterop
+@inject IJSRuntime Js
+@implements IDisposable
+<button class="b pp-name" id="profile" data-profile="@Work?.ProfileId" aria-haspopup="dialog"
+        title="Switch to another profile, create one or copy this one." @onclick="() => Show(Step.Profiles)">
+	<span class="nm">@(Work is null ? "Open a profile" : NameOf(Work))</span>
+	<svg width="10" height="10" viewBox="0 0 14 14" aria-hidden="true"><path d="M3 5L7 9L11 5" stroke="currentColor" stroke-width="1.6" fill="none"></path></svg>
+</button>
+@if (_Step != Step.Closed)
+{
+	<div class="pp-back" id="profile-picker" @onclick="CloseAsync">
+		<span tabindex="0" @onfocus="FocusAsync"></span>
+		<div class="pp-dialog" role="dialog" aria-modal="true" aria-label="@Title" tabindex="-1" @ref="_Dialog"
+		     @onkeydown="OnKey" @onkeydown:stopPropagation="true" @onclick:stopPropagation="true">
+			@if (HasField)
+			{
+				<div class="pp-field">
+					<input class="f" id="picker-input" autocomplete="off" spellcheck="false" aria-label="@Title" placeholder="@Title"
+					       value="@_Typed" @oninput="OnType" @ref="_Field"/>
+				</div>
+			}
+			else
+			{
+				<p class="pp-note" id="picker-note">@Title</p>
+				@if (_Step == Step.Working)
+				{
+					<p class="pp-note pp-detail" id="picker-detail">@Elapsed@(_Detail is null ? null : " · " + _Detail)</p>
+				}
+			}
+			@if (_Error is not null)
+			{
+				<p class="pp-error bad" id="picker-error" role="alert">@_Error</p>
+			}
+			<div class="pp-list" id="picker-list">
+				@{ var rows = Rows(); }
+				@for (var index = 0; index < rows.Count; index++)
+				{
+					var row = rows[index];
+					<button class="row @(row.IsNew ? "new" : null) @(index == Math.Min(_At, rows.Count - 1) ? "on" : null)" id="@($"picker-row-{index}")"
+					        tabindex="-1" @onclick="row.Run">
+						<span class="nm">@ControlsFilter.Marked(row.Text, row.Hits)</span>
+						<span class="d nm small">@row.Sub</span>
+						<span class="small right @(row.Mark == "open" ? "live" : "d")">@row.Mark</span>
+					</button>
+				}
+				@if (_Step == Step.Import && _Update is not null)
+				{
+					<div class="pp-none" id="picker-update">
+						This changes @_Script. The old lines stay in it as comments:
+						@foreach (var line in _Update.Lines)
+						{
+							<div class="m d pp-line">//@line.Old</div>
+							@if (line.New is not null)
+							{
+								<div class="m pp-line">@line.New</div>
+							}
+						}
+					</div>
+				}
+				else if (_Step == Step.Import)
+				{
+					<p class="d pp-none">A script is read by SharpSticks itself, so it needs the whole path, such as C:\Scripts\my-setup.cs. An exported JSON file can also be dropped anywhere on this page.</p>
+				}
+			</div>
+			<InputFile class="pp-file" id="import-file" @key="_FileRound" accept=".json" OnChange="OnFileAsync"/>
+		</div>
+		<span tabindex="0" @onfocus="FocusAsync"></span>
+	</div>
+}
+@if (_IsDropping)
+{
+	<div class="pp-drop" id="import-drop-area" @ondragleave="() => { _IsDropping = false; }">
+		<span>Drop an exported profile to import it</span>
+		<InputFile id="import-drop" aria-label="Drop an exported profile here" OnChange="OnFileAsync"/>
+	</div>
+}
+
+@code {
+	private enum Step
+	{
+		Closed,
+		Profiles,
+		NewName,
+		CopyName,
+		Import,
+		ConfirmScript,
+		Working,
+		SameSetup,
+	}
+
+	/// <param name="Mark">The word at the right end.</param>
+	private sealed record Row(string Text, string Sub, Func<Task> Run, bool IsNew = false, string Mark = "", int[]? Hits = null);
+
+	// Escaped as JSON text, a file may take twice its size, and the app refuses requests above EditorSession.MaxRequestBytes.
+	private const int MaxFileBytes = EditorSession.MaxRequestBytes / 2 - 4096;
+
+	private Step _Step;
+	private string _Typed = string.Empty;
+	private int _At;
+	private string? _Error;
+	private bool _Focus;
+	private bool _IsEnter;
+	private bool _IsBusy;
+	private bool _IsDropping;
+	private int _FileRound;
+	private string _Working = string.Empty;
+
+	// What the build has just printed, and when the import began: a first build can take a minute.
+	private string? _Detail;
+	private long _WorkingSince;
+	private CancellationTokenSource? _Ticking;
+
+	// The update the user has agreed to, and whether the script has it already.
+	private bool _IsUpdating;
+	private bool _IsScriptUpdated;
+
+	private string Elapsed => $"{Math.Max(0, (Environment.TickCount64 - _WorkingSince) / 1000)} s";
+
+	// The script to import. Only its name until the user has agreed.
+	private string _Script = string.Empty;
+
+	// What would make the script importable, next to the message that it isn't. Gone with the next step or letter.
+	private ScriptUpdate? _Update;
+
+	// The file that waits for the answer to "came from the same setup".
+	private (string File, string Text, string Existing) _Same;
+
+	private ElementReference _Field;
+	private ElementReference _Dialog;
+	private HostConnection? _Listening;
+	private readonly List<IDisposable> _Listeners = [];
+
+	[Parameter, EditorRequired] public HostConnection Host { get; set; } = null!;
+	[Parameter, EditorRequired] public ImmutableArray<StoredProfile> Profiles { get; set; }
+
+	/// <summary>The open profile. Null if there is none.</summary>
+	[Parameter] public Workspace? Work { get; set; }
+
+	/// <summary>A profile is to be opened, maybe one that has just been created.</summary>
+	[Parameter] public EventCallback<ProfileChoice> OnOpen { get; set; }
+
+	/// <summary>The user wants to see the Profile tab.</summary>
+	[Parameter] public EventCallback OnShowProfile { get; set; }
+
+	private bool HasField => _Step is Step.Profiles or Step.NewName or Step.CopyName or Step.Import;
+
+	private string Title => _Step switch
+	{
+		Step.Profiles => "Open a profile, or type a name for a new one",
+		Step.NewName => "Name of the new profile",
+		Step.CopyName => "Name of the copy",
+		Step.Import => "Which setup? Choose a file or type the path of a .cs file",
+		Step.ConfirmScript => $"This runs the code in {_Script} to read its setup, and the code of its packages while it is built. Only do this with scripts you trust.",
+		Step.Working => _Working,
+		Step.SameSetup => $"{_Same.Existing} came from the same setup.",
+		_ => string.Empty,
+	};
+
+	protected override void OnParametersSet()
+	{
+		if (_Listening == Host)
+		{
+			return;
+		}
+
+		StopListening();
+		_Listening = Host;
+		_Listeners.Add(Host.On("script.progress", message =>
+		{
+			var step = message.GetProperty("step").GetString();
+			var detail = message.TryGetProperty("detail", out var line) ? line.GetString() : null;
+			OnScript(() =>
+			{
+				_Detail = detail;
+
+				// The first line comes when the script has been changed, and all others after that.
+				_IsScriptUpdated |= _IsUpdating && detail is not null;
+				_Working = step == IScriptImporter.Exporting ? $"Reading the setup of {ScriptName}…" : $"Building {ScriptName}…";
+				return Task.CompletedTask;
+			});
+		}));
+		_Listeners.Add(Host.On("script.exported", message =>
+		{
+			var text = message.GetProperty("text").GetString()!;
+			OnScript(() => ImportAsync(ScriptName, text, asNew: false));
+		}));
+		_Listeners.Add(Host.On("script.failed", message =>
+		{
+			var why = message.GetProperty("message").GetString();
+			var update = message.TryGetProperty("update", out var possible) ? ReadUpdate(possible) : null;
+			OnScript(() =>
+			{
+				Fail(why);
+				_Update = update;
+				return Task.CompletedTask;
+			});
+		}));
+	}
+
+	// An answer that comes after the user has cancelled is not wanted anymore.
+	private void OnScript(Func<Task> action) => _ = InvokeAsync(async () =>
+	{
+		if (_Step == Step.Working)
+		{
+			await action();
+			StateHasChanged();
+		}
+	});
+
+	private static ScriptUpdate ReadUpdate(JsonElement update) => new()
+	{
+		Version = update.GetProperty("version").GetString()!,
+		Lines =
+		[
+			..update.GetProperty("lines").EnumerateArray().Select(static line => new ScriptLineChange
+			{
+				Old = line.GetProperty("old").GetString()!,
+				New = line.GetProperty("new").GetString(),
+			}),
+		],
+	};
+
+	private string ScriptName => _Script[(_Script.LastIndexOfAny(['/', '\\']) + 1)..];
+
+	private static string NameOf(Workspace work) => work.Document.Name is { Length: > 0 } name ? name : "Without a name";
+
+	private Task Show(Step step)
+	{
+		_Step = step;
+		_Typed = string.Empty;
+		_At = 0;
+		_Error = null;
+		_Update = null;
+		_Focus = true;
+		return Task.CompletedTask;
+	}
+
+	/// <summary>Opens the popup at the import, for other parts of the page.</summary>
+	public void ShowImport()
+	{
+		_ = Show(Step.Import);
+		StateHasChanged();
+	}
+
+	/// <summary>
+	/// For the outermost element of the page. A file that is dragged over it brings up the field that
+	/// takes it. Has no receiver, because the event comes for every element the pointer enters.
+	/// </summary>
+	public static EventCallback<DragEventArgs> WhenDragged(Func<ProfilePicker?> picker) => new(null, (DragEventArgs args) =>
+	{
+		if (args.DataTransfer?.Types?.Contains("Files") == true && picker() is { _IsDropping: false } found)
+		{
+			found._IsDropping = true;
+			found.StateHasChanged();
+		}
+	});
+
+	protected override async Task OnAfterRenderAsync(bool firstRender)
+	{
+		if (_Focus)
+		{
+			_Focus = false;
+			await FocusAsync();
+		}
+	}
+
+	private async Task FocusAsync()
+	{
+		if (_Step != Step.Closed)
+		{
+			await (HasField ? _Field : _Dialog).FocusAsync();
+		}
+	}
+
+	private async Task CloseAsync()
+	{
+		var isWorking = _Step == Step.Working;
+		if (isWorking && _IsScriptUpdated)
+		{
+			Fail("The script was updated before you cancelled. To undo: remove the new #:package lines and uncomment the old ones.");
+			await Try(async () => await Host.AskAsync("script.cancel"));
+			return;
+		}
+
+		_Step = Step.Closed;
+		if (isWorking)
+		{
+			await Try(async () => await Host.AskAsync("script.cancel"));
+		}
+
+		// Not the button after Enter: a held key would press it again.
+		await using var next = await Js.InvokeAsync<IJSObjectReference?>("document.querySelector", _IsEnter ? ".ss.frame" : "#profile");
+		if (next is not null)
+		{
+			await next.InvokeVoidAsync("focus");
+		}
+	}
+
+	private List<Row> Rows()
+	{
+		var typed = _Typed.Trim();
+		switch (_Step)
+		{
+			case Step.Profiles:
+				var rows = Profiles.Select(profile => (Profile: profile, Hits: ControlsFilter.Match(NameIn(profile), typed)))
+					.Where(static found => found.Hits is not null)
+					// The letters next to each other first. OrderBy keeps the order of equal ones.
+					.OrderBy(static found => found.Hits is { Length: > 0 } hits ? hits[^1] - hits[0] + 1 - hits.Length : 0)
+					.Select(found => new Row(NameIn(found.Profile), Sub(found.Profile), () => OpenAsync(found.Profile.Id),
+						Mark: found.Profile.Id == Work?.ProfileId ? "open" : string.Empty, Hits: found.Hits))
+					.ToList();
+				var named = typed.Length > 0 ? $" “{typed}”" : string.Empty;
+				rows.Add(new("New profile" + named, Work is null ? "empty" : "empty, with your devices",
+					() => typed.Length > 0 ? CreateAsync(typed) : Show(Step.NewName), IsNew: true));
+				if (typed.Length == 0)
+				{
+					rows.Add(new("Import a C# setup…", "a script or its exported JSON", () => Show(Step.Import), IsNew: true));
+				}
+
+				if (Work is not null)
+				{
+					rows.Add(new($"Copy of {NameOf(Work)}" + (typed.Length > 0 ? " as" + named : string.Empty), string.Empty,
+						() => typed.Length > 0 ? CopyAsync(typed) : Show(Step.CopyName), IsNew: true));
+					if (typed.Length == 0)
+					{
+						//TODO: "Save a version…" stands above this one in the prototype. It needs named versions.
+						rows.Add(new("Versions and start settings", string.Empty, async () =>
+						{
+							await CloseAsync();
+							await OnShowProfile.InvokeAsync();
+						}, IsNew: true));
+					}
+				}
+
+				return rows;
+			case Step.NewName:
+				return [NameRow(typed, "New profile", CreateAsync)];
+			case Step.CopyName:
+				return [NameRow(typed, $"{NameOf(Work!)} copy", CopyAsync)];
+			case Step.Import:
+				var path = typed.Trim('"');
+				return path.EndsWith(".cs", StringComparison.OrdinalIgnoreCase)
+					?
+					[
+						.._Update is { Version: var version }
+							? [new($"Update the script to SharpSticks {version} and import", ScriptName, () => RunScriptAsync(version), IsNew: true)]
+							: (List<Row>)[],
+						new($"Import “{path}”", "C# script, needs the .NET SDK", () => ConfirmAsync(path), IsNew: true),
+					]
+					: [new("Choose a file…", "exported setup, .json", ChooseFileAsync, IsNew: true)];
+			case Step.ConfirmScript:
+				return
+				[
+					new("Run it and import", "no output device is used", () => RunScriptAsync()),
+					new("Cancel", string.Empty, CloseAsync),
+				];
+			case Step.Working:
+				return [new("Cancel", string.Empty, CloseAsync)];
+			case Step.SameSetup:
+				//TODO: "Update …", with "changes arrive on their own branch, yours stay". It needs branches (library design,
+				// "Importing in the app"): one import branch per script, from the version of the first import, and every
+				// further import is added to it. The user then takes the changes over like those of any other branch.
+				return
+				[
+					new("Import as another profile", string.Empty, () => ImportAsync(_Same.File, _Same.Text, asNew: true)),
+					new("Cancel", string.Empty, CloseAsync),
+				];
+			default:
+				return [];
+		}
+	}
+
+	private static Row NameRow(string typed, string suggested, Func<string, Task> run) => typed.Length > 0
+		? new($"Save as “{typed}”", string.Empty, () => run(typed), IsNew: true)
+		: new($"Keep the name “{suggested}”", string.Empty, () => run(suggested), IsNew: true);
+
+	// The list has the names as they are stored; the open profile may have a new one that isn't applied.
+	private string NameIn(StoredProfile profile) => Work is not null && profile.Id == Work.ProfileId ? NameOf(Work) : profile.Name;
+
+	private string Sub(StoredProfile profile)
+	{
+		var isTwice = Profiles.Any(other => other.Id != profile.Id && string.Equals(other.Name, profile.Name, StringComparison.OrdinalIgnoreCase));
+		return (profile.IsRunning, isTwice) switch
+		{
+			(true, true) => $"running, {profile.File}",
+			(true, false) => "running",
+			(false, true) => profile.File,
+			_ => string.Empty,
+		};
+	}
+
+	private void OnType(ChangeEventArgs args)
+	{
+		_Typed = (string?)args.Value ?? string.Empty;
+		_At = 0;
+		_Error = null;
+		_Update = null;
+	}
+
+	private async Task OnKey(KeyboardEventArgs args)
+	{
+		var rows = Rows();
+		if (args.Key == "Enter")
+		{
+			// Otherwise the browser presses the button that gets the focus next, with the rest of the same key stroke.
+			ModeDom.PreventDefault(Js);
+		}
+
+		switch (args.Key)
+		{
+			case "Escape":
+				await CloseAsync();
+				break;
+			case "ArrowDown" or "ArrowUp" when rows.Count > 0:
+				_At = (Math.Min(_At, rows.Count - 1) + (args.Key == "ArrowDown" ? 1 : rows.Count - 1)) % rows.Count;
+				await using (var row = await Js.InvokeAsync<IJSObjectReference>("document.getElementById", $"picker-row-{_At}"))
+				{
+					await row.InvokeVoidAsync("scrollIntoView", new { block = "nearest" });
+				}
+
+				break;
+			// A held key must not answer the next question too.
+			case "Enter" when rows.Count > 0 && !args.Repeat:
+				_IsEnter = true;
+				try
+				{
+					await rows[Math.Min(_At, rows.Count - 1)].Run();
+				}
+				finally
+				{
+					_IsEnter = false;
+				}
+
+				break;
+		}
+	}
+
+	private async Task OpenAsync(string profileId, bool isImport = false, bool isNew = false)
+	{
+		_IsScriptUpdated = false;
+		await CloseAsync();
+		await OnOpen.InvokeAsync(new() { Id = profileId, IsImport = isImport, IsNew = isNew });
+	}
+
+	private Task CreateAsync(string name) => StoreAsync(name, null, Work is null ? null : new ProfileDocument
+	{
+		FormatVersion = ProfileDocument.CurrentFormatVersion,
+		Id = Work.ProfileId,
+		DeviceFile = Work.Document.DeviceFile,
+		Devices = Work.Document.Devices,
+		Outputs = Work.Document.Outputs,
+		Layers = [new() { Id = LayerDto.MainId }],
+	});
+
+	// The copy has what the page shows, also what isn't applied yet.
+	private Task CopyAsync(string name) => StoreAsync(name, Work!.ProfileId, Work.Pending > 0 ? Work.Document : null);
+
+	private Task StoreAsync(string name, string? copyOf, ProfileDocument? document) => Try(async () =>
+	{
+		var reply = await Host.AskAsync("profile.create", json =>
+		{
+			json.WriteString("name", name);
+			json.WriteString("copyOf", copyOf);
+			if (document is not null)
+			{
+				json.WritePropertyName("document");
+				json.WriteRawValue(ProfileJson.Write(document));
+			}
+		});
+		await OpenAsync(reply.GetProperty("profile").GetString()!, isNew: copyOf is null);
+	});
+
+	private async Task ChooseFileAsync()
+	{
+		_Error = null;
+		await using var field = await Js.InvokeAsync<IJSObjectReference>("document.getElementById", "import-file");
+		await field.InvokeVoidAsync("click");
+	}
+
+	private async Task OnFileAsync(InputFileChangeEventArgs args)
+	{
+		if (args.FileCount == 0)
+		{
+			return;
+		}
+
+		string? text = null;
+		string? failure = null;
+		var file = args.GetMultipleFiles(int.MaxValue)[0];
+		if (args.FileCount > 1)
+		{
+			failure = "Import one file at a time.";
+		}
+		else if (file.Name.EndsWith(".cs", StringComparison.OrdinalIgnoreCase))
+		{
+			failure = "The browser doesn’t tell where a script is, and it may need the files next to it. Type or paste its path instead.";
+		}
+		else if (file.Size > MaxFileBytes)
+		{
+			failure = $"“{file.Name}” is too large for a profile.";
+		}
+		else
+		{
+			try
+			{
+				await using var stream = file.OpenReadStream(MaxFileBytes);
+				using var reader = new StreamReader(stream, Encoding.UTF8);
+				text = await reader.ReadToEndAsync();
+			}
+			catch (Exception exception) when (exception is IOException or JSException)
+			{
+				failure = $"“{file.Name}” can’t be read: {exception.Message}";
+			}
+		}
+
+		// The fields go only now: the browser reads the file through them.
+		_IsDropping = false;
+		_FileRound++;
+		if (text is null)
+		{
+			Fail(failure);
+		}
+		else
+		{
+			await ImportAsync(file.Name, text, asNew: false);
+		}
+	}
+
+	private Task ConfirmAsync(string path)
+	{
+		_Script = path;
+		return Show(Step.ConfirmScript);
+	}
+
+	/// <param name="update">The version the script is changed to first.</param>
+	private async Task RunScriptAsync(string? update = null)
+	{
+		await Show(Step.Working);
+		_Working = $"Building {ScriptName}…";
+		_Detail = null;
+		(_IsUpdating, _IsScriptUpdated) = (update is not null, false);
+		_WorkingSince = Environment.TickCount64;
+		_ = TickAsync();
+		await Try(async () => await Host.AskAsync("script.import", json =>
+		{
+			json.WriteString("path", _Script);
+			if (update is not null)
+			{
+				json.WriteString("update", update);
+			}
+		}));
+	}
+
+	private Task ImportAsync(string file, string text, bool asNew) => Try(async () =>
+	{
+		var reply = await Host.AskAsync("profile.import", json =>
+		{
+			json.WriteString("file", file);
+			json.WriteString("text", JsonEncodedText.Encode(text, JavaScriptEncoder.UnsafeRelaxedJsonEscaping));
+			json.WriteBoolean("asNew", asNew);
+		});
+		if (reply.TryGetProperty("existing", out var existing))
+		{
+			_Same = (file, text, existing.GetProperty("name").GetString()!);
+			await Show(Step.SameSetup);
+			return;
+		}
+
+		await OpenAsync(reply.GetProperty("profile").GetString()!, isImport: true, isNew: true);
+	}, $"“{file}” can’t be imported. ");
+
+	/// <summary>Says what went wrong, where another file can be chosen. A typed path stays for the next try.</summary>
+	private void Fail(string? message)
+	{
+		var typed = _Step == Step.Working ? _Script : string.Empty;
+		_ = Show(Step.Import);
+		_Typed = typed;
+		_Error = message;
+	}
+
+	private async Task Try(Func<Task> action, string before = "")
+	{
+		// A second Enter or click while the app is still answering.
+		if (_IsBusy)
+		{
+			return;
+		}
+
+		_IsBusy = true;
+		try
+		{
+			await action();
+		}
+		catch (HostException exception)
+		{
+			// A dropped file is imported without the popup, and its failure opens it. All else ends with the popup.
+			if (_Step is Step.Closed && before.Length == 0)
+			{
+				return;
+			}
+
+			if (_Step is Step.Profiles or Step.NewName or Step.CopyName)
+			{
+				_Error = exception.Message;
+			}
+			else
+			{
+				Fail(before + exception.Message);
+			}
+		}
+		finally
+		{
+			_IsBusy = false;
+		}
+	}
+
+	private void StopListening()
+	{
+		foreach (var listener in _Listeners)
+		{
+			listener.Dispose();
+		}
+
+		_Listeners.Clear();
+	}
+
+	/// <summary>Shows the seconds going by for as long as the import is working.</summary>
+	private async Task TickAsync()
+	{
+		_Ticking?.Cancel();
+		var ticking = _Ticking = new CancellationTokenSource();
+		try
+		{
+			using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1));
+			while (await timer.WaitForNextTickAsync(ticking.Token) && _Step == Step.Working)
+			{
+				StateHasChanged();
+			}
+		}
+		catch (OperationCanceledException)
+		{
+			// Another import has begun, or the popup is gone.
+		}
+	}
+
+	public void Dispose()
+	{
+		_Ticking?.Cancel();
+		StopListening();
+	}
+}

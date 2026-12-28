@@ -1,0 +1,65 @@
+@* Stands in for the device. With Shift, the pointer and the arrow keys move it in tenths. *@
+@* Only shown while the route has no live values, see LiveSwitch. *@
+@using Microsoft.JSInterop
+@inject IJSRuntime Js
+<label class="simulate" title="Move the input without touching the device. Hold Shift for finer steps.">
+	<span>Simulate input</span>
+	<input id="sim" type="range" min="-100" max="100" step="any" @bind:get="DetailsText.Number(Percent)" @bind:set="Set" @bind:event="oninput"
+	       @onkeydown="OnKey" @onkeyup="() => { _Nudge = 0.0; }"
+	       @onpointerdown="OnDown" @onpointermove="OnMove" @onpointerup="OnUp" @onpointercancel="OnUp"/>
+</label>
+
+@code {
+	private double Percent => Math.Round(Value * 100.0, 1);
+
+	private double _Nudge;
+	private (double ClientX, double Percent, double PerPixel)? _Fine;
+
+	/// <summary>-1 to 1.</summary>
+	[Parameter] public double Value { get; set; }
+
+	[Parameter] public EventCallback<double> OnChange { get; set; }
+
+	// The browser moves the slider itself, before this is called. An arrow key or a fine drag then
+	// puts its own value in place of the browser's.
+	private async Task Set(string? text)
+	{
+		if (_Nudge != 0.0)
+		{
+			await Put(Percent + _Nudge);
+		}
+		else if (_Fine is null && double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var percent))
+		{
+			await Put(Math.Round(percent));
+		}
+	}
+
+	private Task Put(double percent) => OnChange.InvokeAsync(Math.Round(Math.Clamp(percent, -100.0, 100.0), 1) / 100.0);
+
+	private void OnKey(KeyboardEventArgs args) => _Nudge = (args.ShiftKey ? 0.1 : 1.0) * args.Key switch
+	{
+		"ArrowUp" or "ArrowRight" => 1.0,
+		"ArrowDown" or "ArrowLeft" => -1.0,
+		_ => 0.0,
+	};
+
+	private void OnDown(PointerEventArgs args)
+	{
+		_Nudge = 0.0;
+		if (args is { ShiftKey: true, Button: 0 })
+		{
+			var place = DetailsRect.Capture(Js, "sim", args.PointerId);
+			_Fine = (args.ClientX, Percent, 0.1 * 200.0 / Math.Max(40.0, place.Width - 16.0));
+		}
+	}
+
+	private async Task OnMove(PointerEventArgs args)
+	{
+		if (_Fine is { } fine)
+		{
+			await Put(fine.Percent + (args.ClientX - fine.ClientX) * fine.PerPixel);
+		}
+	}
+
+	private void OnUp(PointerEventArgs args) => _Fine = null;
+}

@@ -21,11 +21,17 @@ public sealed record ProfileProblem
 
 	public required string Message { get; init; }
 
+	/// <summary>
+	/// The route, layer, layer control, curve, device or output that <see cref="Path"/> lies in, so
+	/// that an editor can go there without reading the path. Empty for the profile itself.
+	/// </summary>
+	public ImmutableArray<string> Ids { get; init; } = [];
+
 	public override string ToString() => Path.Length == 0 ? Message : $"{Path}: {Message}";
 }
 
 /// <summary>A profile that can't be read or can't run.</summary>
-public sealed class ProfileException(params ImmutableArray<ProfileProblem> problems)
+public class ProfileException(params ImmutableArray<ProfileProblem> problems)
 	: Exception(string.Join(Environment.NewLine, problems))
 {
 	public ImmutableArray<ProfileProblem> Problems { get; } = problems;

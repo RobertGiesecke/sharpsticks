@@ -1,0 +1,82 @@
+@* What an import has left to do. Stands on the right of the Profile tab. *@
+<div class="im-head" id="import-summary">
+	<span>
+		<span class="im-from">Imported from @(Work.Document.Origin?.Script ?? "a script")</span><br/>
+		<span class="d" id="import-counts">@ImportInfo.Counts(Work)</span>
+	</span>
+	@if (Work.Errors == 0)
+	{
+		<button class="b im-done" id="import-done" title="Hide this summary." @onclick="() => Work.Edit(ImportInfo.Close)">Done</button>
+	}
+</div>
+@if (Work.Errors > 0)
+{
+	<div class="im-title d">To fix before it can run</div>
+	@foreach (var problem in Work.Problems.Where(static problem => problem.Severity == ProblemSeverity.Error))
+	{
+		var (where, why) = ImportInfo.Describe(Work, problem);
+		<button class="row im-todo" data-path="@problem.Path" title="Go there to replace or remove it." @onclick="() => OnGo.InvokeAsync(problem)">
+			<span class="nm">@where</span>
+			<span class="small bad">@why</span>
+		</button>
+	}
+}
+@if (_Curves.Count > 0)
+{
+	<div class="im-title d">Curves, named after what they are used for</div>
+	<div class="im-part im-curves">
+		@foreach (var id in _Curves)
+		{
+			if (Work.Document.Curves?.GetValueOrDefault(id) is { } curve)
+			{
+				<input class="f" @key="id" data-curve="@id" aria-label="Name of a curve" placeholder="@id" value="@curve.Name"
+				       @oninput="args => Rename(id, (string?)args.Value)" @onblur="Work.EndStep"/>
+			}
+		}
+	</div>
+}
+<div class="im-title d">Not in the profile</div>
+<div class="im-part im-notes" id="import-notes">
+	@foreach (var note in Work.Document.Origin?.Notes ?? [])
+	{
+		<div>@(note.Text ?? note.Code)</div>
+	}
+	<div>Comments and variable names</div>
+</div>
+
+@code {
+	private Workspace? _For;
+
+	// Renaming takes the mark away, but the field has to stay while the user types.
+	private readonly List<string> _Curves = [];
+
+	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+
+	/// <summary>The user wants to see where a problem is.</summary>
+	[Parameter] public EventCallback<ProfileProblem> OnGo { get; set; }
+
+	protected override void OnParametersSet()
+	{
+		if (_For != Work)
+		{
+			_For = Work;
+			_Curves.Clear();
+		}
+
+		foreach (var (id, curve) in Work.Document.Curves ?? ImmutableSortedDictionary<string, ModifierDto>.Empty)
+		{
+			if (curve.AutoName == true && !_Curves.Contains(id))
+			{
+				_Curves.Add(id);
+			}
+		}
+	}
+
+	private void Rename(string id, string? name) => Work.Edit(document =>
+	{
+		name = string.IsNullOrEmpty(name) ? null : name;
+		return document.Curves?.GetValueOrDefault(id) is { } curve && curve.Name != name
+			? document with { Curves = document.Curves.SetItem(id, curve with { Name = name, AutoName = null }) }
+			: document;
+	}, "import-curve-" + id);
+}

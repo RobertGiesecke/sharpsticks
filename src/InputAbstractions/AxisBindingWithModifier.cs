@@ -24,8 +24,10 @@ public sealed record AxisBindingWithModifier : IAxisModifier, IMergeableObject<A
 		Modifier?.FillDevices(deviceIds);
 	}
 
-	private sealed class AxisValueReader : IRuntimeAxisModifier
+	private sealed class AxisValueReader : IRuntimeAxisModifier, IBlendingRuntimeModifier
 	{
+		public double? Blend => (_RuntimeAxisModifier as IBlendingRuntimeModifier)?.Blend;
+
 		private readonly IRuntimeAxisModifier _AxisRuntime;
 		private readonly IRuntimeAxisModifier _RuntimeAxisModifier;
 

@@ -1,0 +1,22 @@
+@* Whether a zone presses its output: live, or for the simulated input. *@
+@inherits LivePart
+<span class="@(_IsPressed ? "live" : null)">@(_IsPressed ? "pressed" : "released")</span>
+
+@code {
+	private bool _IsPressed;
+
+	[Parameter, EditorRequired] public ZoneDto Zone { get; set; } = null!;
+
+	/// <summary>The axis as the route reads it, see <see cref="RouteReading"/>.</summary>
+	[Parameter, EditorRequired] public AxisSourceDto Source { get; set; } = null!;
+
+	/// <summary>Where the axis is while nothing is live.</summary>
+	[Parameter] public double Simulated { get; set; }
+
+	protected override bool Update()
+	{
+		var before = _IsPressed;
+		_IsPressed = LiveZones.IsActive(Zone, LiveZones.Value(Sample, Source, Simulated));
+		return _IsPressed != before;
+	}
+}

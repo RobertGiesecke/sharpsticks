@@ -18,6 +18,9 @@ public sealed class Layer
 	/// <summary>Hide inherited routes writing to the same output button, axis or mouse event.</summary>
 	public bool HideSameTarget { get; init; }
 
+	/// <summary>Single inherited routes, or everything one input does, that are off in this layer.</summary>
+	public ImmutableArray<LayerBlock> Blocks { get; init; } = [];
+
 	public Layer(string name)
 	{
 		Name = name;
@@ -51,7 +54,17 @@ public union LayerReference(Layer, string)
 }
 
 /// <summary>Associates a route (including a combined route) with a layer.</summary>
-public sealed record LayeredRoute(IConfigurableRoute Route, LayerReference Layer) : IConfigurableRoute;
+public sealed record LayeredRoute(IConfigurableRoute Route, LayerReference Layer) : IConfigurableRoute
+{
+	/// <summary>A name for <see cref="RouteReference"/>, where the route object itself isn't at hand.</summary>
+	public string? Id { get; init; }
+
+	/// <summary>
+	/// The inherited routes this one hides, see <see cref="RouteOverrideExtensions.Replacing"/>. Null: the
+	/// layer's <see cref="InputAbstractions.Layer.HideSameSource"/> decides. Empty: hides nothing by its source.
+	/// </summary>
+	public ImmutableArray<RouteReference>? Replaces { get; init; }
+}
 
 public sealed record LayerCycleRoute(IButtonSource Source, ImmutableArray<LayerReference> Layers) : IConfigurableRoute;
 

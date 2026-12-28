@@ -131,6 +131,8 @@ public static class ProfileExporter
 		{
 			// The runtime also ignores a route that is listed twice in one layer.
 			var seen = new HashSet<(string, IRoute)>();
+			//TODO: LayeredRoute.Replaces and Layer.Blocks. They name routes, and those get their ids only later.
+			// Until then an exported script loses them.
 			foreach (var configured in source.Routes)
 			{
 				var (route, layer) = configured is LayeredRoute layered
@@ -394,7 +396,11 @@ public static class ProfileExporter
 		{
 			AxisBinding axis => new DeviceAxisSourceDto
 			{
-				Device = Device(axis.DeviceId).Alias, Axis = axis.Axis, Mode = Unless(axis.Mode, AxisMode.Signed),
+				Device = Device(axis.DeviceId).Alias, Axis = axis.Axis,
+				// A script reads the raw travel wherever the axis rests, and the profile has to do the same.
+				//TODO: never the case yet, because a script can't say where an axis rests (FallbackTo, library design).
+				Base = AxisReading.RestingEnd(Device(axis.DeviceId).Dto, axis.Axis) is null ? null : AxisBase.Raw,
+				Mode = Unless(axis.Mode, AxisMode.Signed),
 				Invert = Unless(axis.Invert, false), Deadzone = Unless(axis.Deadzone, 0),
 			},
 			MouseAxisBinding mouse => new MouseAxisSourceDto

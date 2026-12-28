@@ -1,0 +1,33 @@
+/* The profile picker and the import. Shared classes are in app.css. */
+.ss .pp-name { display: flex; align-items: center; gap: 6px; max-width: 220px; font-weight: 600; }
+.ss .pp-name svg { flex: none; }
+.ss .pp-back { position: fixed; inset: 0; z-index: 20; background: rgba(0, 0, 0, .35); display: flex; justify-content: center; align-items: flex-start; padding-top: 64px; font-weight: 400; }
+.ss .pp-dialog { width: 720px; background: var(--pane); border: 1px solid var(--dim); border-radius: 4px; box-shadow: 0 12px 40px rgba(0, 0, 0, .4); overflow: hidden; outline: none; }
+.ss .pp-field { padding: 8px; }
+.ss .pp-field .f { height: 30px; font-size: 14px; }
+.ss .pp-note { margin: 0; padding: 10px; overflow-wrap: anywhere; }
+.ss .pp-error { margin: 0; padding: 8px 10px; border-top: 1px solid var(--line); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 180px; overflow-y: auto; }
+.ss .pp-list { height: 392px; overflow-y: auto; border-top: 1px solid var(--line); }
+.ss .pp-list .row { height: 28px; grid-template-columns: minmax(0, 1fr) minmax(0, auto) 84px; }
+.ss .pp-answers { height: auto; }
+.ss .pp-answers .row { grid-template-columns: 120px minmax(0, 1fr); }
+.ss .pp-answers .row:focus { background: var(--sel); }
+.ss .pp-list .new .nm:first-child { color: var(--ac); }
+.ss .pp-none { margin: 0; padding: 8px 10px; }
+.ss .pp-line { white-space: pre-wrap; overflow-wrap: anywhere; }
+.ss .pp-none .pp-line:first-of-type { margin-top: 6px; }
+.ss .pp-file { display: none; }
+/* A file field over the whole page takes what is dropped: the browser gives a dropped file to C# in no other way. */
+.ss .pp-drop { position: fixed; inset: 0; z-index: 30; display: grid; place-items: center; background: rgba(0, 0, 0, .5); }
+.ss .pp-drop span { padding: 12px 20px; background: var(--pane); border: 1px solid var(--ac); border-radius: 4px; pointer-events: none; }
+.ss .pp-drop input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; }
+.ss .im-head { display: flex; align-items: center; gap: 8px; padding: 8px 12px; }
+.ss .im-from { font-weight: 600; overflow-wrap: anywhere; }
+.ss .im-done { margin-left: auto; }
+.ss .im-title { padding: 5px 12px 3px; font-size: 12px; background: var(--bg); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.ss .im-todo { padding: 4px 12px; grid-template-columns: minmax(0, 1fr); }
+.ss .im-todo .bad { overflow-wrap: anywhere; }
+.ss .im-part { padding: 6px 12px; border-bottom: 1px solid var(--line); }
+.ss .im-curves { display: flex; flex-direction: column; gap: 4px; border-bottom: 0; }
+
+.ss .pp-detail { padding-top: 0; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }

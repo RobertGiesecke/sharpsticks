@@ -1,0 +1,289 @@
+using System.Text.Json;
+
+namespace SharpSticks.Profiles;
+
+/// <summary>An input device that is connected right now. The fields of <see cref="DeviceIdentityDto"/> and two more.</summary>
+public sealed record ConnectedDevice
+{
+	public required string ProductName { get; init; }
+
+	//TODO: the library's snapshot of the inputs has no instance name, event file or number of hats yet.
+	public string? InstanceName { get; init; }
+	public Guid? ProductGuid { get; init; }
+	public Guid? InstanceGuid { get; init; }
+	public ImmutableArray<Axis>? Axes { get; init; }
+	public int? ButtonCount { get; init; }
+	public string? EventPath { get; init; }
+
+	/// <summary>The place in the system's own order. It can change with every plug.</summary>
+	public int Number { get; init; }
+
+	/// <summary>The input side of a vJoy or uinput device. Nobody wants to assign that by accident.</summary>
+	public bool VirtualOutput { get; init; }
+
+	/// <summary>What the profile keeps of the device.</summary>
+	public DeviceIdentityDto ToIdentity(DateTimeOffset seen) => new()
+	{
+		ProductName = ProductName,
+		InstanceName = InstanceName,
+		ProductGuid = ProductGuid,
+		InstanceGuid = InstanceGuid,
+		Axes = Axes,
+		ButtonCount = ButtonCount,
+		EventPath = EventPath,
+		LastSeen = seen,
+	};
+}
+
+public enum OutputSlotStatus
+{
+	/// <summary>Not asked, or the driver didn't say.</summary>
+	Unknown,
+	Free,
+
+	/// <summary>Used by the profile that SharpSticks runs.</summary>
+	Own,
+
+	/// <summary>Used by another program.</summary>
+	Busy,
+
+	/// <summary>A profile uses it, but it is not set up.</summary>
+	Missing,
+}
+
+/// <summary>A virtual device that is set up on this PC, or that a profile expects.</summary>
+public sealed record OutputSlot
+{
+	public required uint DeviceId { get; init; }
+
+	/// <summary>The id in the profile's outputs. Only in the answer to an editor.</summary>
+	public string? Output { get; init; }
+
+	public OutputSlotStatus Status { get; init; }
+	public ImmutableArray<Axis>? Axes { get; init; }
+	public int? ButtonCount { get; init; }
+}
+
+/// <summary>What is connected to this PC. A short-lived process reads it and prints it as JSON.</summary>
+public sealed record DeviceList
+{
+	/// <summary>A key of <see cref="DeviceDto.Identities"/>.</summary>
+	public required string System { get; init; }
+
+	public ImmutableArray<ConnectedDevice>? Devices { get; init; }
+	public ImmutableArray<OutputSlot>? Outputs { get; init; }
+
+	/// <param name="statusOf">Asks the driver about a slot. Null leaves every status unknown.</param>
+	public static DeviceList From(
+		string system,
+		ImmutableArray<AvailableInputDevice> inputs,
+		ImmutableArray<AvailableOutputDevice> outputs,
+		Func<uint, OutputSlotStatus>? statusOf) => new()
+	{
+		System = system,
+		Devices =
+		[
+			..inputs.OrEmpty().Select(static (device, index) => new ConnectedDevice
+			{
+				ProductName = device.ProductName,
+				ProductGuid = NullIfEmpty(device.ProductGuid),
+				InstanceGuid = NullIfEmpty(device.InstanceGuid),
+				Axes = device.Axes.OrEmpty(),
+				ButtonCount = (int)device.ButtonCount,
+				Number = index,
+				VirtualOutput = VirtualOutputProducts.IsVirtualOutput(device.ProductGuid),
+			}),
+		],
+		Outputs =
+		[
+			..outputs.OrEmpty().Select(slot => new OutputSlot
+			{
+				DeviceId = slot.DeviceId,
+				Status = statusOf?.Invoke(slot.DeviceId) ?? OutputSlotStatus.Unknown,
+				Axes = slot.Axes.OrEmpty(),
+				ButtonCount = (int)slot.ButtonCount,
+			}),
+		],
+	};
+
+	/// <summary>Marks the slots that the running profile holds.</summary>
+	public DeviceList WithOwn(IReadOnlySet<uint> own) => own.Count == 0
+		? this
+		: this with
+		{
+			Outputs =
+			[
+				..Outputs.OrEmpty().Select(slot => own.Contains(slot.DeviceId) ? slot with { Status = OutputSlotStatus.Own } : slot),
+			],
+		};
+
+	/// <exception cref="JsonException">The text is something else.</exception>
+	public static DeviceList Parse(string json) =>
+		JsonSerializer.Deserialize(json, DeviceListJsonContext.Default.DeviceList)
+		?? throw new JsonException("The list of devices is empty.");
+
+	public string ToJson() => JsonSerializer.Serialize(this, DeviceListJsonContext.Default.DeviceList);
+
+	private static Guid? NullIfEmpty(Guid guid) => guid == Guid.Empty ? null : guid;
+}
+
+public enum DeviceMatchKind
+{
+	/// <summary>The very device that was assigned.</summary>
+	Exact,
+
+	/// <summary>The same model. Its instance id is another one or was never known.</summary>
+	Product,
+	Missing,
+}
+
+/// <summary>A device of the profile, a connected device, or both if they belong together.</summary>
+public sealed record DeviceMatch
+{
+	/// <summary>Null for a connected device that the profile doesn't use.</summary>
+	public string? Alias { get; init; }
+
+	/// <summary>Null without an alias, and as long as nobody knows what is connected.</summary>
+	public DeviceMatchKind? Match { get; init; }
+
+	/// <summary>Another connected device fits just as well, or another alias.</summary>
+	public bool Ambiguous { get; init; }
+
+	public ConnectedDevice? Current { get; init; }
+
+	/// <summary>
+	/// Every device of the profile, then every connected device that none of them is. Pairs them
+	/// as the runtime does when a profile starts.
+	/// </summary>
+	public static ImmutableArray<DeviceMatch> Find(IReadOnlyDictionary<string, DeviceDto> devices, DeviceList? list)
+	{
+		if (list is null)
+		{
+			return [..devices.Keys.Select(static alias => new DeviceMatch { Alias = alias })];
+		}
+
+		var connected = list.Devices.OrEmpty();
+		var ids = DeviceMatching.AssignIds(devices, list.System);
+		var wanted = DeviceMatching.Declare(devices, ids, list.System);
+		InputDeviceIdentity[] found = [..connected.Select(IdentityOf)];
+		var foundIds = new int[found.Length];
+		DeclaredInputDevices.AssignDeviceIds(wanted.AsSpan(), found, foundIds);
+
+		// The devices without a declaration got free ids, which can't be mistaken for declared ones.
+		var taken = wanted.Select(declared => (declared, Index: Array.IndexOf(foundIds, declared.DeviceId))).ToArray();
+		var exact = taken
+			.Where(pair => pair.Index >= 0 && IsSameInstance(found[pair.Index], pair.declared.Identity))
+			.Select(static pair => pair.Index)
+			.ToHashSet();
+
+		var result = ImmutableArray.CreateBuilder<DeviceMatch>();
+		foreach (var alias in devices.Keys)
+		{
+			var pair = ids.TryGetValue(alias, out var id) ? taken.First(pair => pair.declared.DeviceId == id) : (default, Index: -1);
+			if (pair.Index < 0)
+			{
+				result.Add(new() { Alias = alias, Match = DeviceMatchKind.Missing });
+				continue;
+			}
+
+			var identity = pair.declared.Identity;
+			var isExact = exact.Contains(pair.Index);
+			result.Add(new()
+			{
+				Alias = alias,
+				Match = isExact ? DeviceMatchKind.Exact : DeviceMatchKind.Product,
+				Current = connected[pair.Index],
+				Ambiguous = isExact
+					? found.Count(other => IsSameInstance(other, identity)) > 1
+					// Only one device left for only one alias is no guess.
+					: found.Where((other, index) => !exact.Contains(index) && IsSameProduct(other, identity)).Count() > 1
+					  || taken.Count(other => !exact.Contains(other.Index) && IsSameProduct(other.declared.Identity, identity)) > 1,
+			});
+		}
+
+		for (var index = 0; index < found.Length; index++)
+		{
+			if (!taken.Any(pair => pair.Index == index))
+			{
+				result.Add(new() { Current = connected[index] });
+			}
+		}
+
+		return result.ToImmutable();
+	}
+
+	private static InputDeviceIdentity IdentityOf(ConnectedDevice device) => new()
+	{
+		ProductName = device.ProductName,
+		ProductGuid = device.ProductGuid ?? Guid.Empty,
+		InstanceGuid = device.InstanceGuid ?? Guid.Empty,
+	};
+
+	private static bool IsSameInstance(in InputDeviceIdentity a, in InputDeviceIdentity b) =>
+		a.InstanceGuid != Guid.Empty && a.InstanceGuid == b.InstanceGuid && IsSameProduct(a, b);
+
+	// As DeclaredInputDevices compares them.
+	private static bool IsSameProduct(in InputDeviceIdentity a, in InputDeviceIdentity b) =>
+		a.ProductGuid == b.ProductGuid && (a.ProductGuid != Guid.Empty || a.ProductName == b.ProductName);
+}
+
+/// <summary>Finds out what is connected. It takes a moment, and it can fail.</summary>
+public interface IDeviceSource
+{
+	/// <summary>The devices now, or a moment ago.</summary>
+	Task<DeviceList> ReadAsync();
+}
+
+/// <summary>
+/// Reads at most once at a time and keeps the result for a moment, so that several pages and a
+/// hasty click on Refresh don't start one process each.
+/// </summary>
+public sealed class CachedDeviceSource(Func<Task<DeviceList>> read, TimeSpan keep, TimeProvider? time = null) : IDeviceSource
+{
+	private readonly Lock _Gate = new();
+	private readonly TimeProvider _Time = time ?? TimeProvider.System;
+	private Task<DeviceList>? _Last;
+	private long _EndedAt;
+
+	public Task<DeviceList> ReadAsync()
+	{
+		lock (_Gate)
+		{
+			if (_Last is { } last && (!last.IsCompleted || _Time.GetElapsedTime(Volatile.Read(ref _EndedAt)) < keep))
+			{
+				return last;
+			}
+
+			// On another thread: starting a process takes time too, and the caller answers a page.
+			return _Last = Task.Run(ReadNowAsync);
+		}
+	}
+
+	private async Task<DeviceList> ReadNowAsync()
+	{
+		try
+		{
+			return await read().ConfigureAwait(false);
+		}
+		finally
+		{
+			Volatile.Write(ref _EndedAt, _Time.GetTimestamp());
+		}
+	}
+}
+
+[JsonSourceGenerationOptions(
+	GenerationMode = JsonSourceGenerationMode.Metadata,
+	PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
+	DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+	RespectNullableAnnotations = true,
+	Converters =
+	[
+		typeof(CamelCaseEnumConverter<Axis>),
+		typeof(CamelCaseEnumConverter<OutputSlotStatus>),
+		typeof(CamelCaseEnumConverter<DeviceMatchKind>),
+	])]
+[JsonSerializable(typeof(DeviceList))]
+[JsonSerializable(typeof(ImmutableArray<DeviceMatch>))]
+[JsonSerializable(typeof(ImmutableArray<OutputSlot>))]
+internal sealed partial class DeviceListJsonContext : JsonSerializerContext;

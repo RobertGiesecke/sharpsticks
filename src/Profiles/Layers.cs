@@ -14,7 +14,7 @@ public sealed record LayerDto
 	public bool? HideSameSource { get; init; }
 	public bool? HideSameTarget { get; init; }
 
-	/// <summary>Inherited routes or inputs that are off in this layer. Not supported by the runtime yet.</summary>
+	/// <summary>Inherited routes or inputs that are off in this layer and the ones based on it.</summary>
 	public ImmutableArray<BlockDto>? Blocks { get; init; }
 
 	/// <summary>
@@ -34,13 +34,25 @@ public enum BlockedAxisBehavior
 	Value,
 }
 
-/// <summary>Blocks one inherited route, or everything one input does.</summary>
+/// <summary>
+/// Blocks one inherited route, or everything inherited that one input does. It has exactly one of
+/// <see cref="Route"/>, <see cref="Axis"/> and <see cref="Button"/>.
+/// </summary>
 public sealed record BlockDto
 {
+	/// <summary>The id of a route or of a single zone.</summary>
 	public string? Route { get; init; }
+
 	public AxisSourceDto? Axis { get; init; }
 	public ButtonSourceDto? Button { get; init; }
+
+	/// <summary>
+	/// What the output axis does while the block is in force and no other route writes to it. Not set: it
+	/// goes to the center.
+	/// </summary>
 	public BlockedAxisBehavior? Output { get; init; }
+
+	/// <summary>From -1 to 1, for <see cref="BlockedAxisBehavior.Value"/>.</summary>
 	public double? Value { get; init; }
 }
 

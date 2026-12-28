@@ -1,0 +1,169 @@
+using System.Runtime.CompilerServices;
+
+namespace SharpSticks.OutputAbstractions;
+
+public enum RuntimeControlKind
+{
+	/// <summary>An axis of a joystick. The number is the <see cref="Axis"/>.</summary>
+	Axis,
+
+	/// <summary>A button of a joystick, from 1.</summary>
+	Button,
+
+	/// <summary>The number is the <see cref="InputAbstractions.MouseAxis"/>.</summary>
+	MouseAxis,
+
+	/// <summary>A button of the mouse, from 1.</summary>
+	MouseButton,
+
+	/// <summary>The number is the usage on the HID keyboard page.</summary>
+	Key,
+}
+
+/// <summary>
+/// One control that a runtime reads: everything that its joysticks have, and of mouse and keyboard only
+/// what its routes name. Its place in <see cref="ITraceableRuntime.Controls"/> is its number in a trace.
+/// </summary>
+/// <param name="Kind">What it is.</param>
+/// <param name="DeviceId">The joystick. 0 for mouse and keyboard.</param>
+/// <param name="Number">Which one, see <see cref="RuntimeControlKind"/>.</param>
+public readonly record struct RuntimeControl(RuntimeControlKind Kind, int DeviceId, int Number);
+
+/// <summary>What a control reports, before any route.</summary>
+/// <param name="IsAvailable">Its device could be read. Otherwise the rest is 0.</param>
+/// <param name="Value">The position of an axis, the running count of a mouse axis, or 1 and 0 for a button.</param>
+/// <param name="Min">Only for a joystick axis.</param>
+/// <param name="Max">Only for a joystick axis.</param>
+public readonly record struct ControlSample(bool IsAvailable, long Value, int Min = 0, int Max = 0);
+
+/// <summary>The controls of a joystick, also of one that no runtime reads.</summary>
+public static class JoystickControls
+{
+	/// <summary>All that a <see cref="JoystickState"/> has room for.</summary>
+	private const int MaxButtons = 128;
+
+	//TODO: hats, once JoystickState has them.
+	public static ImmutableArray<RuntimeControl> Of(JoystickDevice device) =>
+	[
+		..device.PhysicalAxes.Select(axis => new RuntimeControl(RuntimeControlKind.Axis, device.DeviceId, (int)axis)),
+		..Enumerable.Range(1, (int)Math.Min(device.Capabilities.NumButtons, MaxButtons))
+			.Select(button => new RuntimeControl(RuntimeControlKind.Button, device.DeviceId, button)),
+	];
+
+	/// <summary>For <see cref="Read"/>. Unsigned, because reading a signed value makes some devices guess and remember how they are centred.</summary>
+	internal static AxisBinding? BindingOf(RuntimeControl control) => control.Kind == RuntimeControlKind.Axis
+		? new(control.DeviceId, (Axis)control.Number, AxisMode.Unsigned)
+		: null;
+
+	/// <param name="device">The control's device.</param>
+	/// <param name="state">What the device has reported.</param>
+	/// <param name="control">One of <see cref="Of"/>.</param>
+	/// <param name="binding">From <see cref="BindingOf"/>, made only once.</param>
+	internal static ControlSample Read(JoystickDevice device, in JoystickState state, RuntimeControl control, AxisBinding? binding)
+	{
+		if (binding is null)
+		{
+			return new(true, state.IsButtonPressed(control.Number) ? 1 : 0);
+		}
+
+		var axis = device.ReadAxisDebugSample(in state, binding);
+		return new(true, axis.RawValue, axis.RangeMin, axis.RangeMax);
+	}
+}
+
+/// <summary>Reads the controls of joysticks that a profile has but no route uses. The runtime doesn't open those.</summary>
+public sealed class JoystickReader
+{
+	private readonly JoystickDevice _Device;
+	private readonly ImmutableArray<AxisBinding?> _Bindings;
+
+	public JoystickReader(JoystickDevice device)
+	{
+		_Device = device;
+		Controls = JoystickControls.Of(device);
+		_Bindings = [..Controls.Select(JoystickControls.BindingOf)];
+	}
+
+	public ImmutableArray<RuntimeControl> Controls { get; }
+
+	/// <param name="samples">One for each of <see cref="Controls"/>.</param>
+	public void Read(Span<ControlSample> samples)
+	{
+		if (!_Device.TryReadState(out var state, out _))
+		{
+			samples.Clear();
+			return;
+		}
+
+		for (var index = 0; index < samples.Length; index++)
+		{
+			samples[index] = JoystickControls.Read(_Device, in state, Controls[index], _Bindings[index]);
+		}
+	}
+}
+
+public sealed partial class Runtime<TInputDevice, TOutputDevice>
+{
+	private ImmutableArray<RuntimeControl> _Controls;
+
+	/// <summary>By control, for the joysticks' axes.</summary>
+	private AxisBinding?[] _ControlBindings = [];
+
+	ImmutableArray<RuntimeControl> ITraceableRuntime.Controls => Controls;
+
+	private ImmutableArray<RuntimeControl> Controls
+	{
+		get
+		{
+			if (_Controls.IsDefault)
+			{
+				_Controls =
+				[
+					.._Devices.SelectMany(static device => JoystickControls.Of(device)),
+					.._MouseAxisSlots.Select(static slot => new RuntimeControl(RuntimeControlKind.MouseAxis, 0, (int)slot.Axis)).Distinct(),
+					.._MouseButtonSlots.Select(static slot => new RuntimeControl(RuntimeControlKind.MouseButton, 0, slot.Button.Index)),
+					.._KeySlots.Select(static slot => new RuntimeControl(RuntimeControlKind.Key, 0, slot.Usage)),
+				];
+			}
+
+			return _Controls;
+		}
+	}
+
+	[MethodImpl(MethodImplOptions.NoInlining)]
+	private void RecordControls(RuntimeTrace trace)
+	{
+		for (var index = 0; index < _Controls.Length; index++)
+		{
+			var control = _Controls[index];
+			trace.RecordControl(index, SampleControl(control, _ControlBindings[index]),
+				isButton: control.Kind is not (RuntimeControlKind.Axis or RuntimeControlKind.MouseAxis));
+		}
+	}
+
+	private ControlSample SampleControl(RuntimeControl control, AxisBinding? binding)
+	{
+		switch (control.Kind)
+		{
+			case RuntimeControlKind.Axis or RuntimeControlKind.Button:
+				var deviceIndex = DeviceIndexesById[control.DeviceId];
+				ref readonly var state = ref _CurrentStates[deviceIndex];
+				return state.HasValue
+					? JoystickControls.Read(_Devices[deviceIndex], in Nullable.GetValueRefOrDefaultRef(in state), control, binding)
+					: default;
+			case RuntimeControlKind.MouseAxis:
+				return _MouseState is { } moved
+					? new(true, (MouseAxis)control.Number switch
+					{
+						MouseAxis.X => moved.X,
+						MouseAxis.Y => moved.Y,
+						_ => moved.Wheel,
+					})
+					: default;
+			case RuntimeControlKind.MouseButton:
+				return _MouseState is { } mouse ? new(true, mouse.IsButtonPressed(new(control.Number)) ? 1 : 0) : default;
+			default:
+				return _KeyboardState is { } keyboard ? new(true, keyboard.IsKeyDown(control.Number) ? 1 : 0) : default;
+		}
+	}
+}

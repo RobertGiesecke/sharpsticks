@@ -1,0 +1,31 @@
+@* The right end of a line in the mode tree: "live" for the mode the running profile is in. *@
+@inherits LivePart
+@if (_IsLive)
+{
+	<span class="m live">live</span>
+}
+else
+{
+	<span class="m d">@Note</span>
+}
+
+@code {
+	private bool _IsLive;
+
+	[Parameter, EditorRequired] public string LayerId { get; set; } = null!;
+
+	/// <summary>What the line says otherwise.</summary>
+	[Parameter] public string? Note { get; set; }
+
+	/// <summary>The note is more important right now, for example while a mode is dragged here.</summary>
+	[Parameter] public bool KeepNote { get; set; }
+
+	protected override string Key => LiveValues.ModeKey;
+
+	protected override bool Update()
+	{
+		var before = _IsLive;
+		_IsLive = !KeepNote && Values?.Mode is { } mode && ProfileIds.Comparer.Equals(mode, LayerId);
+		return _IsLive != before;
+	}
+}

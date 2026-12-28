@@ -117,11 +117,14 @@ public sealed record BlendedAxisCurve :
 	private record RuntimeModifier<TInputDevice> :
 		StatefulRuntimeInputModifier<double, RuntimeModifier<TInputDevice>.LatchState>,
 		IRuntimeAxisModifier,
-		ISuspendableRuntimeModifier
+		ISuspendableRuntimeModifier,
+		IBlendingRuntimeModifier
 		where TInputDevice : JoystickDevice
 	{
 		internal struct LatchState
 		{
+			// Only for live values. Written once per frame, whether or not somebody watches.
+			public double AppliedBlend;
 			public bool HasState;
 			public double Offset;
 			public double LastFactorT;
@@ -158,6 +161,8 @@ public sealed record BlendedAxisCurve :
 
 			_ModifierAxisModifiers = [..modifiers.Span];
 		}
+
+		public double? Blend => State.AppliedBlend;
 
 		public void SkipInactiveTime(long elapsedTicks)
 		{
@@ -221,6 +226,7 @@ public sealed record BlendedAxisCurve :
 
 			if (!_Source.Stateful)
 			{
+				state.AppliedBlend = blend;
 				state.LastTimestamp = now;
 				return blended;
 			}
@@ -230,6 +236,8 @@ public sealed record BlendedAxisCurve :
 			// does, so this is just the clean terminal state, not a rule about rest.
 			if (factorT <= _Source.RestThreshold)
 			{
+				// Not the blend: with a FactorLow that isn't zero, the two differ here.
+				state.AppliedBlend = 0.0;
 				state.HasState = false;
 				state.Offset = 0.0;
 				state.LastTimestamp = now;
@@ -302,6 +310,7 @@ public sealed record BlendedAxisCurve :
 				}
 			}
 
+			state.AppliedBlend = blend;
 			state.LastTimestamp = now;
 
 			// Keep the sum within the axis limits by trimming the offset itself —

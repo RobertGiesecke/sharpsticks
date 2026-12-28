@@ -18,8 +18,8 @@ public abstract record RouteDto
 	public required string Layer { get; init; }
 
 	/// <summary>
-	/// The inherited routes this one hides. Not set: the layer's own rules apply. Empty: hides
-	/// nothing. Not supported by the runtime yet.
+	/// The inherited routes this one hides, by the ids of the routes or of single zones. Not set: the
+	/// layer hides those of the same input, unless it says otherwise. Empty: hides nothing by its input.
 	/// </summary>
 	public ImmutableArray<string>? Replaces { get; init; }
 }

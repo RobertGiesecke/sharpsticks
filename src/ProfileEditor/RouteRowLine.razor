@@ -1,0 +1,85 @@
+@* One line of the route list. It renders again only when something it shows changed. *@
+@using Microsoft.JSInterop
+@inject IJSRuntime Js
+<button type="button" class="row rt-row @(View.IsOwn ? null : "inh") @(Selected ? "on" : null)" tabindex="-1" data-route="@View.Route.Id"
+        @onclick="() => OnPick.InvokeAsync(View)" @ondblclick="() => OnOpen.InvokeAsync(View)">
+	<LiveBar Class="rt-bar" Route="View.Route"/>
+	<span class="nm">@Marked(View.Input, InputHits) <span class="d small">@View.Device</span></span>
+	<span class="d" aria-hidden="true">→</span>
+	<span class="nm @(View.IsBlocked ? "bad" : null)">@Marked(View.Output, OutputHits)</span>
+	<span class="rt-shape">
+		@if (View.Spark is not null)
+		{
+			<svg width="26" height="18" viewBox="0 0 26 18" aria-hidden="true"><path d="@View.Spark" fill="none" stroke="currentColor" stroke-width="1.3"></path></svg>
+		}
+		<span class="nm">@View.Shape</span>
+	</span>
+	<span class="nm rt-note @(View.Errors is null ? null : "bad")" title="@View.Errors">@View.Note</span>
+	@foreach (var replaced in View.Replaced)
+	{
+		<span class="d nm rt-replaced"><s>@replaced.Text</s> <span>@replaced.Why</span></span>
+	}
+</button>
+
+@code {
+	private static readonly Dictionary<string, string> Nearest = new() { ["block"] = "nearest" };
+
+	private RouteRowView? _View;
+	private int[] _InputHits = [];
+	private int[] _OutputHits = [];
+	private bool _Selected;
+	private bool _Changed;
+	private bool _Reveal;
+
+	[Parameter, EditorRequired] public RouteRowView View { get; set; } = null!;
+	[Parameter] public int[] InputHits { get; set; } = [];
+	[Parameter] public int[] OutputHits { get; set; } = [];
+	[Parameter] public bool Selected { get; set; }
+	[Parameter] public EventCallback<RouteRowView> OnPick { get; set; }
+	[Parameter] public EventCallback<RouteRowView> OnOpen { get; set; }
+
+	protected override void OnParametersSet()
+	{
+		_Changed |= !ReferenceEquals(_View, View) || _Selected != Selected
+			|| !_InputHits.AsSpan().SequenceEqual(InputHits) || !_OutputHits.AsSpan().SequenceEqual(OutputHits);
+		_Reveal |= Selected && !_Selected;
+		(_View, _Selected, _InputHits, _OutputHits) = (View, Selected, InputHits, OutputHits);
+	}
+
+	protected override bool ShouldRender() => _Changed;
+
+	protected override async Task OnAfterRenderAsync(bool firstRender)
+	{
+		_Changed = false;
+		if (_Reveal)
+		{
+			// Focusing the row would scroll too, but the focus belongs to the list, which takes the keys.
+			_Reveal = false;
+			await using var row = await Js.InvokeAsync<IJSObjectReference>("document.querySelector", $"#routes-scroll [data-route=\"{View.Route.Id}\"]");
+			await row.InvokeVoidAsync("scrollIntoView", Nearest);
+		}
+	}
+
+	private static RenderFragment Marked(string text, int[] hits) => builder =>
+	{
+		var at = 0;
+		for (var index = 0; index < hits.Length;)
+		{
+			var from = hits[index++];
+			var to = from + 1;
+			while (index < hits.Length && hits[index] == to)
+			{
+				to++;
+				index++;
+			}
+
+			builder.AddContent(0, text[at..from]);
+			builder.OpenElement(1, "mark");
+			builder.AddContent(2, text[from..to]);
+			builder.CloseElement();
+			at = to;
+		}
+
+		builder.AddContent(3, text[at..]);
+	};
+}

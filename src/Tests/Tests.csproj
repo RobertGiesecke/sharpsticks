@@ -14,6 +14,11 @@
         <PackageReference Include="xunit.runner.visualstudio" Version="3.1.5" />
     </ItemGroup>
 
+    <!-- The parts of the tray app that need neither a window nor native calls. The app itself is a program and can't be referenced. -->
+    <ItemGroup>
+        <Compile Include="..\App\ProfileCatalog.cs;..\App\ProfileStore.cs;..\App\ScriptImporter.cs;..\App\ScriptImportProcess.cs;..\App\ScriptUpdate.cs" LinkBase="App" />
+    </ItemGroup>
+
     <ItemGroup>
         <ProjectReference Include="..\Config\Config.csproj" />
         <ProjectReference Include="..\InputSynthesis.Linux\InputSynthesis.Linux.csproj" />
@@ -25,6 +30,18 @@
         <ProjectReference Include="..\Profiles\Profiles.csproj" />
         <ProjectReference Include="..\Testing\Testing.csproj" />
         <ProjectReference Include="..\VJoy\VJoy.csproj" />
+    </ItemGroup>
+
+    <!-- The app is a program for one platform, so its testable parts are compiled in instead of referenced. -->
+    <ItemGroup>
+        <Compile Include="..\App\RunnerMessage.cs" Link="App\RunnerMessage.cs" />
+        <Compile Include="..\App\RunnerTelemetry.cs" Link="App\RunnerTelemetry.cs" />
+        <Compile Include="..\App\RunnerLoop.cs;..\App\RunnerProcess.cs;..\App\ProfileSupervisor.cs;..\App\ProfileWatcher.cs" LinkBase="App" />
+    </ItemGroup>
+
+    <!-- The editor page is a program for the browser. These parts of it only change a profile. -->
+    <ItemGroup>
+        <Compile Include="..\ProfileEditor\Fuzzy.cs;..\ProfileEditor\ModeEdits.cs;..\ProfileEditor\ModeTree.cs;..\ProfileEditor\OverrideReferences.cs" LinkBase="ProfileEditor" />
     </ItemGroup>
 
 </Project>

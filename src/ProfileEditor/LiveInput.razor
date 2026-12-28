@@ -1,0 +1,47 @@
+@* The start of a row in the Inputs list: the bar of an axis or the dot of a button, from the device itself, so also without a route. *@
+@* Its content is shown for what the device doesn't report, such as a mouse axis. *@
+@inherits LivePart
+@if (_IsKnown && Line.Control is AxisSourceDto)
+{
+	<span class="live-bar @Class" aria-hidden="true">@if (_Style is not null)
+		{
+			<i style="@_Style"></i>
+		}</span>
+}
+else if (_IsKnown)
+{
+	<span class="live-dot @_Style" aria-hidden="true"></span>
+}
+else
+{
+	@ChildContent
+}
+
+@code {
+	private bool _IsKnown;
+
+	// The style of the bar, or the class of the dot.
+	private string? _Style;
+
+	[Parameter] public string? Class { get; set; }
+
+	/// <summary>The device, as the list names it.</summary>
+	[Parameter, EditorRequired] public string Group { get; set; } = null!;
+
+	[Parameter, EditorRequired] public ControlLine Line { get; set; } = null!;
+
+	[Parameter] public RenderFragment? ChildContent { get; set; }
+
+	protected override string Key => LiveControl.KeyOf(Group, Line.Origin);
+
+	protected override bool Update()
+	{
+		var before = (_IsKnown, _Style);
+		var value = Values?.Controls.Of(Group, Line.Origin)?.Value;
+		_IsKnown = value is not null;
+		_Style = value is not { } now ? null
+			: Line.Control is AxisSourceDto axis ? LiveBar.OfAxis(now, Values!.Work is { } work ? DetailsInput.Rest(work.Document, axis) : 0.0)
+			: ShowsPress(now != 0.0) ? "lit" : null;
+		return (_IsKnown, _Style) != before;
+	}
+}

@@ -25,17 +25,25 @@ internal sealed class MacroEngine : IDisposable
 	private readonly HandleOutputButtonBinding _DecSuppress;
 	private readonly PooledStack<MacroSession> _SessionPool;
 
+	/// <summary>
+	/// How long the next frame may take to come for a step that returned
+	/// <see cref="MacroStatus.RunAgainNextFrame"/>. Without a limit it would only come with the next input.
+	/// </summary>
+	internal long NextFrameTicks { get; }
+
 	public delegate void HandleOutputButtonBinding(OutputButtonStateIndex button);
 	
 	public MacroEngine(
 		ImmutableArray<ButtonMacroRoute> routes,
 		ImmutableArray<LayerLifecycleActions> layerHooks,
 		IRuntimeContext runtimeContext,
+		long nextFrameTicks,
 		HandleOutputButtonBinding incrementPressers,
 		HandleOutputButtonBinding decrementPressers,
 		HandleOutputButtonBinding incrementSuppressors,
 		HandleOutputButtonBinding decrementSuppressors)
 	{
+		NextFrameTicks = nextFrameTicks;
 		_Time = runtimeContext.TimeSource;
 		RuntimeContext = runtimeContext;
 		_IncPress = incrementPressers;
@@ -82,8 +90,8 @@ internal sealed class MacroEngine : IDisposable
 	}
 
 	/// <summary>
-	/// Earliest deadline at which the next sleeping macro must be revisited.
-	/// Null if no macro is sleeping. Used by <see cref="Runtime{TInputDevice, TOutputDevice}.Run"/> to set
+	/// Earliest deadline at which the next running macro must be revisited.
+	/// Null if none is running. Used by <see cref="Runtime{TInputDevice, TOutputDevice}.Run"/> to set
 	/// the timeout on <see cref="WaitHandle.WaitAny(WaitHandle[], int)"/>.
 	/// </summary>
 	public long? NextDeadlineTicks { get; private set; }
@@ -154,6 +162,11 @@ internal sealed class MacroEngine : IDisposable
 			if (hook.NextDeadlineTicks is { } hookDeadline
 				&& (NextDeadlineTicks is not { } earliestHookDeadline || hookDeadline < earliestHookDeadline))
 				NextDeadlineTicks = hookDeadline;
+
+		// A macro has changed the layer in this frame, after the hooks had their turn. They only run in
+		// the next one, and nothing else may ask for it.
+		if (_ScheduledLayerHookCount > 0)
+			NextDeadlineTicks = _Time.GetTimestamp();
 	}
 
 	/// <summary>
@@ -387,7 +400,7 @@ internal sealed class MacroRouteState : IDisposable
 			break;
 		}
 
-		NextDeadlineTicks = Running?.NextStepDeadline;
+		NextDeadlineTicks = Running is { RunsAgainNextFrame: true } ? now + _Engine.NextFrameTicks : Running?.NextStepDeadline;
 	}
 
 	public void Trigger(TriggerKind kind) => HandleTrigger(kind);
@@ -488,6 +501,12 @@ internal sealed class MacroSession : IDisposable, IMacroOutputSink
 
 	public long? NextStepDeadline { get; private set; }
 
+	/// <summary>
+	/// The current step wants every frame. Not a <see cref="NextStepDeadline"/>, because that would keep
+	/// it from the frames that an input causes earlier.
+	/// </summary>
+	public bool RunsAgainNextFrame { get; private set; }
+
 	public MacroSession(MacroEngine engine, long frequency)
 	{
 		_Engine = engine;
@@ -502,6 +521,7 @@ internal sealed class MacroSession : IDisposable, IMacroOutputSink
 	{
 		_Route = route;
 		NextStepDeadline = null;
+		RunsAgainNextFrame = false;
 		PushFrame(actions);
 	}
 
@@ -532,6 +552,7 @@ internal sealed class MacroSession : IDisposable, IMacroOutputSink
 		}
 
 		NextStepDeadline = null;
+		RunsAgainNextFrame = false;
 
 		while (true)
 		{
@@ -557,6 +578,7 @@ internal sealed class MacroSession : IDisposable, IMacroOutputSink
 					frame.Cursor++;
 					continue;
 				case MacroStatusKind.RunAgainNextFrame:
+					RunsAgainNextFrame = true;
 					return SessionStepResult.Waiting;
 				case MacroStatusKind.WaitUntil:
 					frame.Cursor++;

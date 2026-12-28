@@ -25,7 +25,8 @@ public sealed record WhenButtonPressedAxisModifier :
 	private sealed record RuntimeModifier<TInputDevice> :
 		StatefulRuntimeInputModifier<double, RuntimeModifier<TInputDevice>.BranchState>,
 		IRuntimeAxisModifier,
-		ISuspendableRuntimeModifier
+		ISuspendableRuntimeModifier,
+		IBlendingRuntimeModifier
 		where TInputDevice : JoystickDevice
 	{
 		internal struct BranchState
@@ -49,6 +50,8 @@ public sealed record WhenButtonPressedAxisModifier :
 			_Stateful = source.Stateful;
 			_Buttons = [..source.Buttons.Select(context.RegisterButtonSource)];
 		}
+
+		public double? Blend => (State.LastActive as IBlendingRuntimeModifier)?.Blend;
 
 		public void SkipInactiveTime(long elapsedTicks)
 		{

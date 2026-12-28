@@ -1,0 +1,14 @@
+/* Styles of this pane only. Shared classes are in app.css. */
+.ss .pf-settings { padding: 10px; display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 8px; align-items: center; border-bottom: 1px solid var(--line); flex: none; }
+.ss .pf-settings #pf-name { max-width: 320px; }
+.ss .pf-line { display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; min-height: 24px; }
+/* Looks like the prototype's button, but there is nothing to open yet. */
+.ss .pf-package { cursor: default; line-height: 22px; }
+.ss .pf-package:hover { border-color: var(--line); }
+.ss .pf-error { font-weight: 400; }
+.ss .pf-back { margin-left: auto; }
+.ss .pf-back:disabled { opacity: .5; cursor: default; }
+.ss .pf-versions { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+.ss .pf-scroll { flex: 1; min-height: 0; overflow-y: auto; }
+.ss .pf-version { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) 150px; min-height: 28px; }
+.ss .pf-none { margin: 0; padding: 14px 10px; }

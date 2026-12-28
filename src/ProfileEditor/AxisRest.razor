@@ -1,0 +1,89 @@
+@* The "Rests at" field of an axis, for the Devices tab and the details of an input. It has no element around it: the parent is a grid. *@
+@implements IDisposable
+<select class="f" aria-label="Where @Name rests" disabled="@ReadOnly" title="@Tip"
+        value="@(Neutral?.Kind.ToString() ?? string.Empty)" @onchange="OnPick">
+	<option value="">@(Axis is Axis.Slider1 or Axis.Slider2 ? "Low end, no center" : "Center") (assumed)</option>
+	<option value="@nameof(NeutralKind.Center)">Center</option>
+	<option value="@nameof(NeutralKind.Min)">Low end, no center</option>
+	<option value="@nameof(NeutralKind.Max)">High end, no center</option>
+	<option value="@nameof(NeutralKind.Value)">Other position</option>
+</select>
+@if (Neutral is { Kind: NeutralKind.Value })
+{
+	<input class="f m" type="number" min="-1" max="1" step="0.05" disabled="@ReadOnly" aria-label="Custom neutral position of @Name"
+	       title="From -1, the low end, to 1, the high end."
+	       value="@((Neutral.Value ?? 0).ToString("0.###", CultureInfo.InvariantCulture))"
+	       @oninput="SetValue" @onblur="Work.EndStep"/>
+}
+@if (_Watching is not null)
+{
+	<LiveRest Group="@ControlsModel.DeviceGroup(Device)" Axis="Axis" OnSet="Set"/>
+}
+
+@code {
+	private const string Tip =
+		"Where the axis is when nobody touches it, and whether it has a center. Low end is −1 of the raw travel, high end +1. From an end, the axis reads 0 to 1; otherwise −1 to 1. Routes without settings of their own follow.“Assumed” is a guess, because the system does not report it.";
+
+	private IDisposable? _Watching;
+
+	[CascadingParameter] public LiveValues? Values { get; set; }
+
+	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+
+	/// <summary>The id of the device in the profile.</summary>
+	[Parameter, EditorRequired] public string Device { get; set; } = null!;
+
+	[Parameter, EditorRequired] public Axis Axis { get; set; }
+
+	/// <summary>Null if the profile doesn't say.</summary>
+	[Parameter, EditorRequired] public NeutralDto? Neutral { get; set; }
+
+	[Parameter] public bool ReadOnly { get; set; }
+
+	private string Name => RouteText.AxisName(Axis);
+
+	// The position of the axis is only needed while there is something to suggest.
+	protected override void OnParametersSet()
+	{
+		if (Neutral is not null || ReadOnly)
+		{
+			Dispose();
+		}
+		else
+		{
+			_Watching ??= Values?.ShowControls();
+		}
+	}
+
+	private void OnPick(ChangeEventArgs args) => Set(Enum.TryParse<NeutralKind>((string?)args.Value, out var kind) ? kind : null);
+
+	private void Set(NeutralKind kind) => Set((NeutralKind?)kind);
+
+	private void Set(NeutralKind? kind)
+	{
+		NeutralDto? neutral = kind is { } known ? new() { Kind = known, Value = known == NeutralKind.Value ? 0 : null } : null;
+		Work.EndStep();
+		Work.Edit(document => DevicesEdits.SetNeutral(document, Device, Axis, neutral), asks: true, describe: (_, after) =>
+			RouteReading.CountMissing(after, Device, Axis) switch
+			{
+				0 => null,
+				1 => "1 route on this axis has settings of its own. Choose how it reads it.",
+				var count => $"{count} routes on this axis have settings of their own. Choose how they read it.",
+			});
+	}
+
+	private void SetValue(ChangeEventArgs args)
+	{
+		if (double.TryParse((string?)args.Value, CultureInfo.InvariantCulture, out var value) && double.IsFinite(value))
+		{
+			Work.Edit(document => DevicesEdits.SetNeutral(document, Device, Axis,
+				new() { Kind = NeutralKind.Value, Value = Math.Clamp(value, -1, 1) }), $"device-neutral/{Device}/{Axis}");
+		}
+	}
+
+	public void Dispose()
+	{
+		_Watching?.Dispose();
+		_Watching = null;
+	}
+}

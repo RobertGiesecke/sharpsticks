@@ -1,0 +1,27 @@
+@* The curve between normal and precision that applies now, at the live position of the lever or the simulated one. *@
+@inherits LivePart
+<path id="mix-path" d="@(_Share is { } share ? PathAt(share) : Path)" stroke="var(--tx)" stroke-width="2.2" fill="none"/>
+
+@code {
+	private double? _Share;
+
+	/// <summary>The path while nothing is live.</summary>
+	[Parameter] public string? Path { get; set; }
+
+	/// <summary>Set if the route has changes that are not applied.</summary>
+	[Parameter] public LivePreview? Preview { get; set; }
+
+	/// <summary>The path for a share of the precision curve.</summary>
+	[Parameter, EditorRequired] public Func<double, string> PathAt { get; set; } = null!;
+
+	protected override bool Update()
+	{
+		// In steps of a percent, because the whole curve is worked out for each.
+		var share = Sample is { IsLive: true, Blend: { } blend } sample
+			? Math.Round(Preview is null ? blend : Preview.Share(sample) ?? blend, 2)
+			: (double?)null;
+		var isOther = share != _Share;
+		_Share = share;
+		return isOther;
+	}
+}

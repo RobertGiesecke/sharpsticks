@@ -83,6 +83,115 @@ public sealed class WakeTimeoutTests : IDisposable
 		Assert.Equal(50, runtime.ComputeWaitTimeoutMs());
 	}
 
+	/// <summary>Counts how often it is called, and is done after that many times.</summary>
+	private sealed class RepeatingStep(int times) : IMacroAction, IRuntimeMacroAction
+	{
+		public int Calls { get; private set; }
+		public ManualResetEventSlim IsDone { get; } = new();
+
+		public void FillOutputs(ICollection<OutputButtonBinding> outputs)
+		{
+		}
+
+		public IRuntimeMacroAction CreateRuntimeAction(IRuntimeContext runtimeContext) => this;
+
+		public MacroStatus Step(MacroContext ctx)
+		{
+			if (++Calls < times)
+			{
+				return MacroStatus.RunAgainNextFrame;
+			}
+
+			IsDone.Set();
+			return MacroStatus.Done;
+		}
+	}
+
+	private ButtonMacroRoute Repeat(RepeatingStep step) => new() { Binding = _Stick.BindButton(1), OnPress = [step] };
+
+	[Fact]
+	public void RepeatingStep_WakesForTheNextFrame()
+	{
+		var step = new RepeatingStep(3);
+		using var runtime = Build(Repeat(step));
+		runtime.ProcessWithDefaultFrameTime();
+		_Stick.PressButton(1);
+
+		runtime.ProcessWithDefaultFrameTime();
+		Assert.Equal((1, 4), (step.Calls, runtime.ComputeWaitTimeoutMs()));
+
+		// An input can cause a frame before that, and the step gets it too.
+		runtime.ProcessFrame(1.Milliseconds);
+		Assert.Equal((2, 4), (step.Calls, runtime.ComputeWaitTimeoutMs()));
+
+		runtime.ProcessFrame(1.Milliseconds);
+		Assert.Equal((3, System.Threading.Timeout.Infinite), (step.Calls, runtime.ComputeWaitTimeoutMs()));
+	}
+
+	[Fact]
+	public void RepeatingStep_UsesTheUpdateInterval()
+	{
+		using var runtime = FakesRuntime.Build(new()
+		{
+			Name = "test",
+			ConnectedDevices = _Fakes.InputDevices,
+			OutputDeviceFactory = _Fakes.OutputDeviceFactory,
+			UpdateInterval = 10.Milliseconds,
+			Routes = [Repeat(new(3))],
+		});
+		runtime.ProcessWithDefaultFrameTime();
+		_Stick.PressButton(1);
+		runtime.ProcessWithDefaultFrameTime();
+
+		Assert.Equal(10, runtime.ComputeWaitTimeoutMs());
+	}
+
+	[Fact]
+	public void RepeatingStep_GetsItsFramesInTheRealLoop()
+	{
+		var step = new RepeatingStep(20);
+		using var runtime = Build(Repeat(step));
+		runtime.ProcessWithDefaultFrameTime();
+		using var stop = new CancellationTokenSource();
+		var loop = new Thread(() => runtime.Run(stop.Token)) { IsBackground = true };
+		loop.Start();
+		try
+		{
+			// The only input there is.
+			_Stick.PressButton(1);
+			Assert.True(step.IsDone.Wait(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken), $"It stood still after {step.Calls} calls.");
+		}
+		finally
+		{
+			stop.Cancel();
+			Assert.True(loop.Join(TimeSpan.FromSeconds(10)));
+		}
+	}
+
+	[Fact]
+	public void StepsOfALayer_StartRightAfterAMacroHasActivatedIt()
+	{
+		var mode = new Layer("mode") { OnActivated = [Macros.Press(_Output.BindButton(5))] };
+		using var runtime = FakesRuntime.Build(new()
+		{
+			Name = "test",
+			ConnectedDevices = _Fakes.InputDevices,
+			OutputDeviceFactory = _Fakes.OutputDeviceFactory,
+			Layers = [mode],
+			Routes = [new ButtonMacroRoute { Binding = _Stick.BindButton(1), OnPress = [Macros.ActivateLayer(mode)] }],
+		});
+		runtime.ProcessWithDefaultFrameTime();
+		_Stick.PressButton(1);
+		runtime.ProcessWithDefaultFrameTime();
+
+		// The layer's own steps had their turn in this frame already, so they need another one at once.
+		Assert.False(_Output.GetButtonState(5));
+		Assert.Equal(0, runtime.ComputeWaitTimeoutMs());
+		runtime.ProcessFrame(TimeSpan.Zero);
+		Assert.True(_Output.GetButtonState(5));
+		Assert.Equal(System.Threading.Timeout.Infinite, runtime.ComputeWaitTimeoutMs());
+	}
+
 	private ButtonMacroRoute WaitMacro(TimeSpan wait) => new()
 	{
 		Binding = _Stick.BindButton(1),

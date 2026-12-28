@@ -1,0 +1,42 @@
+@* A number with its label above it. *@
+<label title="@Tip">
+	<span class="d small">@Label</span>
+	<input id="@Id" class="f m" type="number" step="@N(Step)" min="@N(Min)" max="@N(Max)" placeholder="@N(Usual)" disabled="@ReadOnly"
+	       @bind:get="N(Value)" @bind:set="Set" @onblur="OnDone"/>
+</label>
+
+@code {
+	[Parameter, EditorRequired] public string Id { get; set; } = null!;
+	[Parameter, EditorRequired] public string Label { get; set; } = null!;
+	[Parameter] public string? Tip { get; set; }
+	[Parameter] public double? Value { get; set; }
+	[Parameter] public double? Step { get; set; }
+	[Parameter] public double? Min { get; set; }
+	[Parameter] public double? Max { get; set; }
+
+	/// <summary>Shown in an empty field. Only a field that has this can be emptied.</summary>
+	[Parameter] public double? Usual { get; set; }
+
+	[Parameter] public bool ReadOnly { get; set; }
+	[Parameter] public EventCallback<double?> OnChange { get; set; }
+
+	/// <summary>The field was left. Changes until then are one undo step, such as clicks on its arrows.</summary>
+	[Parameter] public EventCallback OnDone { get; set; }
+
+	private async Task Set(string? text)
+	{
+		if (string.IsNullOrWhiteSpace(text))
+		{
+			if (Usual is not null)
+			{
+				await OnChange.InvokeAsync(null);
+			}
+		}
+		else if (double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var value))
+		{
+			await OnChange.InvokeAsync(Math.Clamp(value, Min ?? double.MinValue, Max ?? double.MaxValue));
+		}
+	}
+
+	private static string? N(double? value) => value is { } number ? DetailsText.Number(number) : null;
+}

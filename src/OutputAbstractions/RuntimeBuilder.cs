@@ -30,11 +30,12 @@ public static class RuntimeBuilder
 
 		/// <summary>
 		/// Minimum frame cadence while a continuous (time-integrating) route is active —
-		/// relative mouse/scroll movement or an absolute-relative axis. The run loop wakes
+		/// relative mouse/scroll movement or an absolute-relative axis — or a macro step asks
+		/// for every frame (<see cref="MacroStatus.RunAgainNextFrame"/>). The run loop wakes
 		/// at least this often even without device events, so those integrators advance
 		/// smoothly rather than only when a device reports. Device events still dispatch
 		/// immediately; this is a floor, not a throttle. Defaults to 4 ms (~250 Hz);
-		/// ignored when no continuous route is present.
+		/// ignored while there is neither.
 		/// </summary>
 		public TimeSpan? UpdateInterval { get; init; }
 
@@ -77,8 +78,14 @@ public static class RuntimeBuilder
 				routeGroups[index] = [];
 			var cycles = new List<LayerCycleRoute>();
 			var holds = new List<LayerHoldRoute>();
+			// By place in options.Routes. Layer controls stay at -1: nothing can replace or block them.
+			var routeLayers = LayerOverrides.AreUsed(options.Routes, layers) ? new int[options.Routes.Length] : null;
+			if (routeLayers is not null)
+				Array.Fill(routeLayers, -1);
+			var configuredIndex = -1;
 			foreach (var configured in options.Routes)
 			{
+				configuredIndex++;
 				var layerId = 0;
 				IConfigurableRoute route = configured;
 				if (configured is LayeredRoute layered)
@@ -100,6 +107,8 @@ public static class RuntimeBuilder
 						throw new InvalidOperationException("Layer controls must not be assigned to a layer.");
 					default:
 						routeGroups[layerId].Add(route);
+						if (routeLayers is not null)
+							routeLayers[configuredIndex] = layerId;
 						break;
 				}
 			}
@@ -108,6 +117,13 @@ public static class RuntimeBuilder
 			var usedSourceRoutes = new List<LayerRoute<IRoute>>();
 			for (var layerId = 0; layerId < layers.Count; layerId++)
 			{
+				if (routeLayers is not null)
+				{
+					var indexes = Enumerable.Range(0, routeLayers.Length).Where(index => routeLayers[index] == layerId);
+					usedSourceRoutes.AddRange(LayerOverrides.Normalize(routeGroups[layerId].Zip(indexes), layerId));
+					continue;
+				}
+
 				ImmutableArray<IRoute> group = [..routeGroups[layerId]];
 				group = group.MergeOrGetAll(mergeOptions);
 				var expanded = new List<IRoute>();
@@ -125,19 +141,20 @@ public static class RuntimeBuilder
 			}
 
 			var layeredButtonRoutes = usedSourceRoutes.Where(entry => entry.Route is ButtonToTargetRoute)
-				.Select(entry => new LayerRoute<ButtonToTargetRoute>((ButtonToTargetRoute)entry.Route, entry.LayerId)).ToImmutableArray();
+				.Select(entry => new LayerRoute<ButtonToTargetRoute>((ButtonToTargetRoute)entry.Route, entry.LayerId, entry.Origins)).ToImmutableArray();
 			var layeredAxisRoutes = usedSourceRoutes.Where(entry => entry.Route is AxisRoute)
-				.Select(entry => new LayerRoute<AxisRoute>((AxisRoute)entry.Route, entry.LayerId)).ToImmutableArray();
+				.Select(entry => new LayerRoute<AxisRoute>((AxisRoute)entry.Route, entry.LayerId, entry.Origins)).ToImmutableArray();
 			var layeredMacroRoutes = usedSourceRoutes.Where(entry => entry.Route is ButtonMacroRoute)
-				.Select(entry => new LayerRoute<ButtonMacroRoute>((ButtonMacroRoute)entry.Route, entry.LayerId)).ToImmutableArray();
+				.Select(entry => new LayerRoute<ButtonMacroRoute>((ButtonMacroRoute)entry.Route, entry.LayerId, entry.Origins)).ToImmutableArray();
 			var layeredZoneRoutes = usedSourceRoutes.Where(entry => entry.Route is AxisZoneRoute)
-				.Select(entry => new LayerRoute<AxisZoneRoute>((AxisZoneRoute)entry.Route, entry.LayerId)).ToImmutableArray();
+				.Select(entry => new LayerRoute<AxisZoneRoute>((AxisZoneRoute)entry.Route, entry.LayerId, entry.Origins)).ToImmutableArray();
 			var layeredMouseRoutes = usedSourceRoutes.Where(entry => entry.Route is AxisToMouseRoute)
-				.Select(entry => new LayerRoute<AxisToMouseRoute>((AxisToMouseRoute)entry.Route, entry.LayerId)).ToImmutableArray();
+				.Select(entry => new LayerRoute<AxisToMouseRoute>((AxisToMouseRoute)entry.Route, entry.LayerId, entry.Origins)).ToImmutableArray();
 			var layeredScrollRoutes = usedSourceRoutes.Where(entry => entry.Route is AxisToScrollRoute)
-				.Select(entry => new LayerRoute<AxisToScrollRoute>((AxisToScrollRoute)entry.Route, entry.LayerId)).ToImmutableArray();
+				.Select(entry => new LayerRoute<AxisToScrollRoute>((AxisToScrollRoute)entry.Route, entry.LayerId, entry.Origins)).ToImmutableArray();
 			var table = LayerRoutingTable.Build(layers, layeredButtonRoutes, layeredAxisRoutes, layeredMacroRoutes,
-				layeredZoneRoutes, layeredMouseRoutes, layeredScrollRoutes, [..cycles], [..holds]);
+				layeredZoneRoutes, layeredMouseRoutes, layeredScrollRoutes, [..cycles], [..holds],
+				routeLayers is not null ? new LayerOverrides(options.Routes, routeLayers) : null);
 			using var buttonToTargetRoutes = layeredButtonRoutes.Select(entry => entry.Route).ToPooledList();
 			using var axisRoutes = layeredAxisRoutes.Select(entry => entry.Route).ToPooledList();
 			using var macroRoutes = layeredMacroRoutes.Select(entry => entry.Route).ToPooledList();
@@ -327,7 +344,19 @@ public static class RuntimeBuilder
 						options.InitializeInputSynthesizer,
 						options.UpdateInterval,
 						table,
-						options.HostInput);
+						options.HostInput)
+					{
+						// In the order in which a trace numbers them.
+						Routes =
+						[
+							..layeredAxisRoutes.Select(entry => ToRuntimeRoute(RuntimeRouteKind.Axis, entry)),
+							..layeredMouseRoutes.Select(entry => ToRuntimeRoute(RuntimeRouteKind.Mouse, entry)),
+							..layeredScrollRoutes.Select(entry => ToRuntimeRoute(RuntimeRouteKind.Scroll, entry)),
+							..layeredButtonRoutes.Select(entry => ToRuntimeRoute(RuntimeRouteKind.Button, entry)),
+							..layeredZoneRoutes.Select(entry => ToRuntimeRoute(RuntimeRouteKind.Zone, entry)),
+							..layeredMacroRoutes.Select(entry => ToRuntimeRoute(RuntimeRouteKind.Macro, entry)),
+						],
+					};
 				}
 				catch
 				{
@@ -353,6 +382,9 @@ public static class RuntimeBuilder
 				devices.Dispose();
 				throw;
 			}
+
+			RuntimeRoute ToRuntimeRoute<T>(RuntimeRouteKind kind, LayerRoute<T> entry) where T : IRoute =>
+				new(kind, layers[entry.LayerId].Name, entry.Route);
 
 			PooledList<TOutputDevice> CreateOutputDeviceList()
 			{

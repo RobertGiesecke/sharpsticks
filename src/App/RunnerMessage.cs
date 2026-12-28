@@ -1,5 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+// Also a global using of the app, but the test project compiles this file too.
+using SharpSticks.Profiles;
 
 namespace SharpSticks.App;
 
@@ -12,10 +14,13 @@ internal enum RunnerStatus
 	Stopped,
 }
 
-/// <summary>One line from a profile's process to <see cref="ProfileSupervisor"/>.</summary>
+/// <summary>
+/// One status line from a profile's process to <c>ProfileSupervisor</c>. The lines between them are
+/// messages for the editor, see <see cref="TelemetryWatch.IsForEditor"/>.
+/// </summary>
 internal sealed record RunnerMessage(RunnerStatus Status, string? Text = null)
 {
-	/// <summary>The only line in the other direction.</summary>
+	/// <summary>Ends the profile. The other lines in this direction are <see cref="TelemetryWatch"/>.</summary>
 	public const string StopCommand = "stop";
 
 	public string ToLine() => JsonSerializer.Serialize(this, RunnerMessageContext.Default.RunnerMessage);

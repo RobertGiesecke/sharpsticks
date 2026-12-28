@@ -1,0 +1,178 @@
+using System.Collections.Immutable;
+using System.Text;
+using SharpSticks.InputAbstractions;
+using SharpSticks.Profiles;
+
+namespace SharpSticks.ProfileEditor;
+
+/// <summary>
+/// The changes of the Devices tab. Each takes the profile and gives the changed one. Routes point to
+/// the id of a device, which none of them changes, so all routes follow.
+/// </summary>
+public static class DevicesEdits
+{
+	public static ProfileDocument RenameInput(ProfileDocument document, string alias, string name) =>
+		ChangeInput(document, alias, device => device.Name == name ? device : device with { Name = name });
+
+	public static ProfileDocument RenameOutput(ProfileDocument document, string id, string name) =>
+		ChangeOutput(document, id, output => output.Name == name ? output : output with { Name = name });
+
+	/// <summary>
+	/// Null takes the position back, so that it is assumed again. No route changes: those without settings
+	/// of their own follow the axis, and the others say how they read it, see <see cref="RouteReading"/>.
+	/// </summary>
+	public static ProfileDocument SetNeutral(ProfileDocument document, string alias, Axis axis, NeutralDto? neutral) =>
+		ChangeInput(document, alias, device =>
+		{
+			var axes = device.Axes ?? ImmutableSortedDictionary<string, DeviceAxisDto>.Empty;
+			var key = axes.Keys.FirstOrDefault(key => ControlNames.TryParseAxis(key, out var known) && known == axis) ?? AxisKey(axis);
+			var entry = axes.GetValueOrDefault(key);
+			if (Equals(entry?.Neutral, neutral))
+			{
+				return device;
+			}
+
+			// An entry that says nothing anymore leaves the file.
+			axes = neutral is null && entry?.Name is null
+				? axes.Remove(key)
+				: axes.SetItem(key, (entry ?? new()) with { Neutral = neutral });
+			return device with { Axes = axes.IsEmpty ? null : axes };
+		});
+
+	public static NeutralDto? Neutral(DeviceDto device, Axis axis) => device.Axes?
+		.FirstOrDefault(entry => ControlNames.TryParseAxis(entry.Key, out var known) && known == axis).Value?.Neutral;
+
+	/// <summary>
+	/// Gives the device other hardware on this system. The device that had it until now gets the old
+	/// one in exchange, or nothing if there was none.
+	/// </summary>
+	public static ProfileDocument Assign(ProfileDocument document, string system, string alias, ConnectedDevice hardware, string? previousAlias)
+	{
+		var old = document.Devices?.GetValueOrDefault(alias)?.Identities?.GetValueOrDefault(system);
+		if (previousAlias is not null && previousAlias != alias)
+		{
+			document = ChangeInput(document, previousAlias, device => WithIdentity(device, system, old));
+		}
+
+		return ChangeInput(document, alias, device => WithIdentity(device, system, hardware.ToIdentity(DateTimeOffset.UtcNow)));
+	}
+
+	public static ProfileDocument Forget(ProfileDocument document, string system, string alias) =>
+		ChangeInput(document, alias, device => WithIdentity(device, system, null));
+
+	public static ProfileDocument AddInput(ProfileDocument document, string system, string alias, string name, ConnectedDevice hardware)
+	{
+		var devices = document.Devices ?? ImmutableSortedDictionary<string, DeviceDto>.Empty;
+		return document with
+		{
+			Devices = devices.Add(alias, WithIdentity(new() { Name = name }, system, hardware.ToIdentity(DateTimeOffset.UtcNow))),
+		};
+	}
+
+	public static ProfileDocument RemoveInput(ProfileDocument document, string alias) =>
+		document.Devices is { } devices && devices.ContainsKey(alias) ? document with { Devices = devices.Remove(alias) } : document;
+
+	public static ProfileDocument AddOutput(ProfileDocument document, string id, string name, uint number, OutputSlot? slot)
+	{
+		var outputs = document.Outputs ?? ImmutableSortedDictionary<string, OutputDto>.Empty;
+		return document with
+		{
+			Outputs = outputs.Add(id, new() { DeviceId = number, Name = name, Axes = slot?.Axes, ButtonCount = slot?.ButtonCount }),
+		};
+	}
+
+	public static ProfileDocument RemoveOutput(ProfileDocument document, string id) =>
+		document.Outputs is { } outputs && outputs.ContainsKey(id) ? document with { Outputs = outputs.Remove(id) } : document;
+
+	/// <summary>Sends an output device to another number. If another one has that number, the two swap.</summary>
+	public static ProfileDocument AssignOutput(ProfileDocument document, string id, uint number, OutputSlot? slot)
+	{
+		if (document.Outputs?.GetValueOrDefault(id) is not { } old || old.DeviceId == number)
+		{
+			return document;
+		}
+
+		if (document.Outputs.FirstOrDefault(output => output.Value.DeviceId == number).Key is { } other)
+		{
+			var swapped = document.Outputs[other];
+			document = ChangeOutput(document, other, output =>
+				output with { DeviceId = old.DeviceId, Axes = old.Axes, ButtonCount = old.ButtonCount });
+			return ChangeOutput(document, id, output =>
+				output with { DeviceId = number, Axes = swapped.Axes, ButtonCount = swapped.ButtonCount });
+		}
+
+		return ChangeOutput(document, id, output => output with
+		{
+			DeviceId = number,
+			Axes = slot?.Axes ?? output.Axes,
+			ButtonCount = slot?.ButtonCount ?? output.ButtonCount,
+		});
+	}
+
+	public static ProfileDocument SetOutputControls(ProfileDocument document, string id, ImmutableArray<Axis> axes, int? buttons) =>
+		ChangeOutput(document, id, output => output.ButtonCount == buttons && output.Axes.OrEmpty().SequenceEqual(axes)
+			? output
+			: output with { Axes = axes, ButtonCount = buttons });
+
+	/// <summary>An id made from the name, such as "leftStick". Nobody sees it in the editor, but it is in the file.</summary>
+	public static string NewId(IEnumerable<string> used, string name, string fallback)
+	{
+		var text = new StringBuilder();
+		var isStart = false;
+		foreach (var letter in name)
+		{
+			if (!char.IsAsciiLetterOrDigit(letter))
+			{
+				isStart = text.Length > 0;
+				continue;
+			}
+
+			text.Append(text.Length == 0 ? char.ToLowerInvariant(letter) : isStart ? char.ToUpperInvariant(letter) : letter);
+			isStart = false;
+		}
+
+		var taken = used.ToHashSet(ProfileIds.Comparer);
+		var id = text.Length > 0 && char.IsAsciiLetter(text[0]) ? text.ToString() : fallback;
+		var candidate = id;
+		for (var number = 2; taken.Contains(candidate); number++)
+		{
+			candidate = $"{id}{number}";
+		}
+
+		return candidate;
+	}
+
+	private static DeviceDto WithIdentity(DeviceDto device, string system, DeviceIdentityDto? identity)
+	{
+		var identities = device.Identities ?? ImmutableSortedDictionary<string, DeviceIdentityDto>.Empty;
+		if (identity is null && !identities.ContainsKey(system))
+		{
+			return device;
+		}
+
+		identities = identity is null ? identities.Remove(system) : identities.SetItem(system, identity);
+		return device with { Identities = identities.IsEmpty ? null : identities };
+	}
+
+	private static ProfileDocument ChangeInput(ProfileDocument document, string alias, Func<DeviceDto, DeviceDto> change)
+	{
+		if (document.Devices?.GetValueOrDefault(alias) is not { } device || change(device) is var changed && ReferenceEquals(changed, device))
+		{
+			return document;
+		}
+
+		return document with { Devices = document.Devices.SetItem(alias, changed) };
+	}
+
+	private static ProfileDocument ChangeOutput(ProfileDocument document, string id, Func<OutputDto, OutputDto> change)
+	{
+		if (document.Outputs?.GetValueOrDefault(id) is not { } output || change(output) is var changed && ReferenceEquals(changed, output))
+		{
+			return document;
+		}
+
+		return document with { Outputs = document.Outputs.SetItem(id, changed) };
+	}
+
+	private static string AxisKey(Axis axis) => axis.ToString() is var name ? char.ToLowerInvariant(name[0]) + name[1..] : string.Empty;
+}

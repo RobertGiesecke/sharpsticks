@@ -1,0 +1,100 @@
+@* The zones below the strip: where each one is, how it presses, and what. *@
+@for (var number = 0; number < Route.Zones.Length; number++)
+{
+	var index = number;
+	var zone = Route.Zones[index];
+	<div class="zone pick-zone" data-zone="@zone.Id" @key="zone.Id">
+		<DetailsNumber Id="@($"zone-{index}-from")" Label="From" Tip="Where the zone starts on the axis." Value="zone.Min" Step="0.01" Min="ZoneStrip.Of(Source).Lowest" Max="zone.Max" ReadOnly="ReadOnly" OnDone="Work.EndStep"
+		               OnChange="value => Edit(zone.Id, current => current with { Min = value!.Value }, nameof(zone.Min))"/>
+		<DetailsNumber Id="@($"zone-{index}-to")" Label="To" Tip="Where the zone ends on the axis." Value="zone.Max" Step="0.01" Min="zone.Min" Max="1" ReadOnly="ReadOnly" OnDone="Work.EndStep"
+		               OnChange="value => Edit(zone.Id, current => current with { Max = value!.Value }, nameof(zone.Max))"/>
+		<label><span class="d small">Button is</span>
+			<select class="f" id="@($"zone-{index}-how")" disabled="@ReadOnly" title="Held inside: pressed while the axis is in the zone. Tapped on entry: one short press. Held outside: pressed everywhere else."
+			        @bind:get="How(zone)" @bind:set="value => SetHow(zone.Id, value)">
+				<option value="hold">held inside</option>
+				<option value="pulse">tapped on entry</option>
+				<option value="outside">held outside</option>
+				@if (How(zone) == "leaving")
+				{
+					<option value="leaving">tapped on leaving</option>
+				}
+			</select></label>
+		<div class="pick-zone-out">
+			<PickerButton Id="@($"zone-{index}-output")" Class="b pick-what" Disabled="ReadOnly" Title="Where the button goes. Click to choose another output."
+			              Page="() => ChangeOutput(zone.Id)">@(zone.Name ?? Text.Target(zone.Target).Name)</PickerButton>
+			@* A route without a zone would do nothing. Deleting the route is the way to that. *@
+			@if (!ReadOnly && Route.Zones.Length > 1)
+			{
+				<button class="q" title="Remove this zone." aria-label="Remove zone" @onclick="() => Change(zones => zones.RemoveAll(other => other.Id == zone.Id))">×</button>
+			}
+			<LiveZoneState RouteId="@Route.Id" Zone="zone" Source="Source" Simulated="Value"/>
+		</div>
+	</div>
+}
+@if (!ReadOnly)
+{
+	<PickerButton Id="zone-add" Class="q pick-zone-add" Title="Press another output in another part of the axis." Page="AddZone">Add zone</PickerButton>
+}
+
+@code {
+	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+	[Parameter, EditorRequired] public ZonesRouteDto Route { get; set; } = null!;
+	[Parameter, EditorRequired] public RouteText Text { get; set; } = null!;
+
+	/// <summary>The axis as the route reads it, see <see cref="RouteReading"/>.</summary>
+	[Parameter, EditorRequired] public AxisSourceDto Source { get; set; } = null!;
+
+	/// <summary>Where the axis is while nothing is live.</summary>
+	[Parameter] public double Value { get; set; }
+
+	[Parameter] public bool ReadOnly { get; set; }
+
+	private static string How(ZoneDto zone) => (zone.Mode, zone.Inverted) switch
+	{
+		(AxisZoneTriggerMode.Pulse, true) => "leaving",
+		(AxisZoneTriggerMode.Pulse, _) => "pulse",
+		(_, true) => "outside",
+		_ => "hold",
+	};
+
+	private void SetHow(string zoneId, string? how) => Edit(zoneId, zone => how switch
+	{
+		"pulse" => zone with { Mode = AxisZoneTriggerMode.Pulse, Inverted = null },
+		// The length of a tap means nothing for a held button.
+		"outside" => zone with { Mode = null, Inverted = true, PulseMs = null },
+		"hold" => zone with { Mode = null, Inverted = null, PulseMs = null },
+		_ => zone,
+	});
+
+	private PickerPage ChangeOutput(string zoneId) => PickerControls.Output(Work, "Choose an output", PickerControls.IsButton, picked =>
+	{
+		Change(zones => [..zones.Select(zone => zone.Id == zoneId ? zone with { Target = (ButtonTargetDto)picked.Value } : zone)], prepare: picked.Prepare);
+		return null;
+	});
+
+	private PickerPage AddZone() => PickerControls.Output(Work, "New zone: choose its output", PickerControls.IsButton, picked =>
+	{
+		Change(zones => zones.Add(PickerRoutes.NewZone(Work.Document, (ButtonTargetDto)picked.Value, zones,
+			fromZero: Source is DeviceAxisSourceDto { Mode: AxisMode.Unsigned })), prepare: picked.Prepare);
+		return null;
+	});
+
+	private void Edit(string zoneId, Func<ZoneDto, ZoneDto> change, string? field = null) =>
+		Change(zones => [..zones.Select(zone => zone.Id == zoneId ? change(zone) : zone)], field is null ? null : $"zone.{field}:{zoneId}");
+
+	private void Change(Func<ImmutableArray<ZoneDto>, ImmutableArray<ZoneDto>> change, string? key = null, Func<ProfileDocument, ProfileDocument>? prepare = null)
+	{
+		var id = Route.Id;
+		Work.Edit(document => RouteModifier.Replace(prepare?.Invoke(document) ?? document, id, route =>
+		{
+			if (route is not ZonesRouteDto zones)
+			{
+				return route;
+			}
+
+			// The same zones in a new array would count as a change.
+			var changed = change(zones.Zones);
+			return changed.SequenceEqual(zones.Zones) ? route : zones with { Zones = changed };
+		}), key);
+	}
+}

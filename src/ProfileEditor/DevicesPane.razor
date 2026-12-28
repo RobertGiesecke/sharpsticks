@@ -1,0 +1,255 @@
+@* The Devices tab: the devices of the profile, what else is connected, and the virtual devices. The details are in DevicesDetails. *@
+@using System.Text.Json
+@using Microsoft.JSInterop
+@inject IJSRuntime Js
+@implements IDisposable
+<div class="h">
+	@Tabs
+	@*TODO: choose a shared file, make a new one, or copy its devices back into the profile. The step that pairs the devices isn't drawn yet. *@
+	<span class="dv-file nm" id="devices-file" title="Where names, neutral positions and IDs of your devices are kept. A shared file can be used by several profiles."><span class="d">Device settings saved in</span> @(Work.Document.DeviceFile ?? "This profile")</span>
+</div>
+<div class="h dv-bar">
+	@if (_Filter.Length > 0)
+	{
+		<span class="m nm live" id="devices-filter">Filter: @_Filter</span>
+	}
+	<span class="dv-state nm @(Report.Failure is null ? "d" : "bad")" id="devices-state">@StateText</span>
+	@if (!Report.IsUnavailable)
+	{
+		<button class="b" id="devices-refresh" title="Look again for connected devices." @onclick="LoadAsync">Refresh</button>
+	}
+</div>
+@* The keys go to the outer element, which doesn't scroll. So the browser doesn't scroll on the arrow keys as well. *@
+<div class="ctl-keys" id="devices-list" tabindex="0" @ref="_List" @onkeydown="OnKey" aria-label="Devices. Type to filter, F2 to rename.">
+	<div class="ctl-list" tabindex="-1" @onclick="FocusList">
+		@foreach (var section in _Lines.GroupBy(static line => line.Row.Section))
+		{
+			<div class="d small dv-section" @key="section.Key">@Title(section.Key)</div>
+			@foreach (var line in section)
+			{
+				var row = line.Row;
+				<button class="row dv @(row == _Selected ? "on" : null)" @key="row.Key" tabindex="-1" data-device="@row.Key"
+				        id="@(row == _Selected ? "device-selected" : null)" @onclick="() => _View.Select(row.Key)" @ondblclick="() => Open(row)">
+					<span class="small nm @row.Tone" title="@row.StatusTip">@row.Status</span>
+					<span class="nm">@ControlsFilter.Marked(row.Name, line.NameHits)</span>
+					<span class="nm d">@ControlsFilter.Marked(row.Note, line.NoteHits)</span>
+					<span class="d small right">@row.Use</span>
+				</button>
+			}
+		}
+		@if (_Lines.Count == 0)
+		{
+			<p class="d ctl-empty">Nothing contains “@_Filter”. Esc clears the filter.</p>
+		}
+	</div>
+</div>
+@*TODO: pictures of the devices with their zones, below the list. *@
+@if (_View.Question is { } question)
+{
+	<DevicesPicker @key="question" Question="question" OnClose="CloseQuestion"/>
+}
+
+@code {
+	private sealed record Line(DevicesRow Row, int[]? NameHits, int[]? NoteHits);
+
+	private DevicesView _View = null!;
+	private Workspace? _Shown;
+	private HostConnection? _Heard;
+	private IDisposable? _Listening;
+	private List<Line> _Lines = [];
+	private DevicesRow? _Selected;
+	private string _Filter = string.Empty;
+	private string? _Revealed;
+	private ElementReference _List;
+
+	[Parameter, EditorRequired] public required Workspace Work { get; set; }
+	[Parameter, EditorRequired] public required RenderFragment Tabs { get; set; }
+	[Parameter] public HostConnection? Host { get; set; }
+
+	/// <summary>Opens the Inputs or Outputs tab. The device is selected there already.</summary>
+	[Parameter] public EventCallback OnShowInputs { get; set; }
+	[Parameter] public EventCallback OnShowOutputs { get; set; }
+
+	private DevicesReport Report => _View.Report;
+
+	private string? StateText => Report switch
+	{
+		{ FileFailure: { } text } => $"The shared file can’t be read: {text}",
+		{ IsReading: true } => "Looking for devices…",
+		{ Failure: { } text } => $"The connected devices could not be read: {text}",
+		{ IsUnavailable: true } => "Connected devices are only shown when the editor is opened from the SharpSticks icon.",
+		_ => null,
+	};
+
+	private static string Title(DevicesSection section) => section switch
+	{
+		DevicesSection.Inputs => "Input devices in this profile",
+		DevicesSection.OtherInputs => "Input devices, not in this profile",
+		DevicesSection.Outputs => "Output devices in this profile",
+		DevicesSection.OtherOutputs => "Output devices, not in this profile",
+		_ => "Mouse and keyboard",
+	};
+
+	protected override async Task OnParametersSetAsync()
+	{
+		var isNew = !ReferenceEquals(_Shown, Work);
+		if (isNew)
+		{
+			if (_View is not null)
+			{
+				_View.Changed -= OnViewChanged;
+			}
+
+			_Shown = Work;
+			_View = DevicesView.Of(Work);
+			_View.Changed += OnViewChanged;
+			_Filter = string.Empty;
+			_Revealed = null;
+		}
+
+		if (!ReferenceEquals(_Heard, Host))
+		{
+			_Listening?.Dispose();
+			_Heard = Host;
+			_Listening = Host?.On("devices.changed", message => _View.OnDevicesChanged(message));
+		}
+
+		Filter();
+		if (isNew || _View.AskedRevision != Work.Revision)
+		{
+			await LoadAsync();
+		}
+	}
+
+	protected override async Task OnAfterRenderAsync(bool firstRender)
+	{
+		if (_Selected?.Key is { } key && key != _Revealed)
+		{
+			_Revealed = key;
+			await using var row = await Js.InvokeAsync<IJSObjectReference>("document.getElementById", "device-selected");
+			await row.InvokeVoidAsync("scrollIntoView", new { block = "nearest" });
+		}
+	}
+
+	private async Task LoadAsync()
+	{
+		if (Host is { } host)
+		{
+			await _View.LoadAsync(host);
+		}
+	}
+
+	private void OnViewChanged()
+	{
+		Filter();
+		StateHasChanged();
+	}
+
+	private void Filter()
+	{
+		_Lines = [];
+		_Selected = _View.Selected;
+		foreach (var row in _View.Model.Rows)
+		{
+			var name = ControlsFilter.Match(row.Name, _Filter);
+			var note = ControlsFilter.Match(row.Note, _Filter);
+			if (name is not null || note is not null)
+			{
+				_Lines.Add(new(row, name, note));
+			}
+		}
+	}
+
+	private void SetFilter(string filter)
+	{
+		_Filter = filter;
+		Filter();
+	}
+
+	private async Task FocusList() => await _List.FocusAsync(preventScroll: true);
+
+	private async Task CloseQuestion()
+	{
+		_View.Ask(null);
+		await FocusList();
+	}
+
+	private async Task Open(DevicesRow row)
+	{
+		switch (row.Section)
+		{
+			case DevicesSection.OtherInputs or DevicesSection.OtherOutputs:
+				DevicesQuestions.Add(Work, row);
+				break;
+			case DevicesSection.Outputs:
+			case DevicesSection.System when !row.Use.Contains("input", StringComparison.Ordinal):
+				DevicesQuestions.Prepare(Work, row, outputs: true);
+				await OnShowOutputs.InvokeAsync();
+				break;
+			default:
+				DevicesQuestions.Prepare(Work, row, outputs: false);
+				await OnShowInputs.InvokeAsync();
+				break;
+		}
+	}
+
+	private async Task OnKey(KeyboardEventArgs args)
+	{
+		if (args.CtrlKey || args.MetaKey || args.AltKey)
+		{
+			return;
+		}
+
+		switch (args.Key)
+		{
+			case "ArrowDown":
+				Move(1);
+				break;
+			case "ArrowUp":
+				Move(-1);
+				break;
+			case "Home" when _Lines.Count > 0:
+				_View.Select(_Lines[0].Row.Key);
+				break;
+			case "End" when _Lines.Count > 0:
+				_View.Select(_Lines[^1].Row.Key);
+				break;
+			case "Enter" when _Lines.Count > 0:
+				await Open((_Lines.Find(line => line.Row == _Selected) ?? _Lines[0]).Row);
+				break;
+			case "F2" when _Selected?.Id is not null && !(_View.Model.IsShared && _Selected.Section == DevicesSection.Inputs):
+				ModeDom.Focus(Js, "device-name", select: true);
+				break;
+			case "Escape":
+				SetFilter(string.Empty);
+				break;
+			case "Backspace" when _Filter.Length > 0:
+				SetFilter(_Filter[..^1]);
+				break;
+			case { Length: 1 } letter when letter != " " || _Filter.Length > 0:
+				SetFilter(_Filter + letter);
+				break;
+		}
+	}
+
+	private void Move(int step)
+	{
+		if (_Lines.Count == 0)
+		{
+			return;
+		}
+
+		var index = _Lines.FindIndex(line => line.Row == _Selected);
+		_View.Select(_Lines[index < 0 ? step > 0 ? 0 : _Lines.Count - 1 : (index + step + _Lines.Count) % _Lines.Count].Row.Key);
+	}
+
+	public void Dispose()
+	{
+		_Listening?.Dispose();
+		_View.Changed -= OnViewChanged;
+		if (_View.Question is not null)
+		{
+			_View.Ask(null);
+		}
+	}
+}

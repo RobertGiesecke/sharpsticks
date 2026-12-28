@@ -1,0 +1,36 @@
+@* Next to "Rests at" while nothing is chosen there: which position the axis has now, to take it over. *@
+@inherits LivePart
+@if (_Now is { } now)
+{
+	<span class="rest-now"><span class="live">It sits at the @(now switch { NeutralKind.Min => "low end", NeutralKind.Max => "high end", _ => "center" }) now.</span>
+		<button class="q" title="Take your hand off the axis first." @onclick="() => OnSet.InvokeAsync(now)">Set</button></span>
+}
+
+@code {
+	// Values go from -1 to 1, so these are 2 % and 5 % of the travel.
+	private const double AtEnd = 0.96;
+	private const double AtCenter = 0.1;
+
+	private NeutralKind? _Now;
+
+	/// <summary>The device, as the Inputs list names it.</summary>
+	[Parameter, EditorRequired] public string Group { get; set; } = null!;
+
+	[Parameter, EditorRequired] public Axis Axis { get; set; }
+	[Parameter] public EventCallback<NeutralKind> OnSet { get; set; }
+
+	protected override string Key => LiveControl.KeyOf(Group, ControlsModel.Label(Axis));
+
+	protected override bool Update()
+	{
+		var before = _Now;
+		_Now = Values?.Controls.Of(Group, ControlsModel.Label(Axis))?.Value switch
+		{
+			<= -AtEnd => NeutralKind.Min,
+			>= AtEnd => NeutralKind.Max,
+			>= -AtCenter and <= AtCenter => NeutralKind.Center,
+			_ => null,
+		};
+		return _Now != before;
+	}
+}

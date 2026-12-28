@@ -1,0 +1,167 @@
+namespace SharpSticks.Profiles;
+
+/// <summary>
+/// Between the editor connections and the profiles that send live values: the one that runs, and one that
+/// is only watched. Connections come and go without the profile, and the profile restarts without them, so
+/// both are kept here.
+/// </summary>
+/// <remarks>
+/// A profile is asked for everything any connection wants from it, as often as the fastest one wants it,
+/// and all these connections get all of its messages. Sorting them out would mean parsing each one; a page
+/// ignores routes that it doesn't show.
+/// </remarks>
+/// <param name="revision">The current revision of a profile's file.</param>
+public sealed class TelemetryHub(Func<string, int> revision) : IProfileTelemetry
+{
+	private sealed record Subscriber(string ProfileId, ImmutableArray<string> Routes, int MaxHz, Action<string> Send, bool Controls);
+
+	private readonly Lock _Gate = new();
+	private readonly Dictionary<object, Subscriber> _Subscribers = new(ReferenceEqualityComparer.Instance);
+	private readonly List<RunningProfile> _Running = [];
+
+	/// <summary>The profile's end of the hub, for as long as its process runs. Disposing it says that it has ended.</summary>
+	public sealed class RunningProfile : IDisposable
+	{
+		private readonly TelemetryHub _Hub;
+		internal readonly string ProfileId;
+		internal readonly int Revision;
+		internal readonly Action<string> Ask;
+
+		/// <summary>Replaced as a whole, so that messages don't have to take the lock.</summary>
+		internal volatile Action<string>[] Receivers = [];
+
+		internal bool IsWatched;
+
+		internal RunningProfile(TelemetryHub hub, string profileId, int revision, Action<string> ask)
+		{
+			_Hub = hub;
+			ProfileId = profileId;
+			Revision = revision;
+			Ask = ask;
+		}
+
+		/// <summary>Passes a message from the profile on to the editors.</summary>
+		public void Publish(string message)
+		{
+			foreach (var send in Receivers)
+			{
+				send(message);
+			}
+		}
+
+		public void Dispose() => _Hub.End(this);
+	}
+
+	/// <summary>
+	/// An editor has subscribed, also if only to other routes, or has gone. Raised on the thread of the
+	/// connection, which must not be held up.
+	/// </summary>
+	public event Action? SubscriptionsChanged;
+
+	/// <summary>The profiles that an editor wants values of, whether or not they run.</summary>
+	public ImmutableArray<string> Wanted
+	{
+		get
+		{
+			lock (_Gate)
+			{
+				return [.._Subscribers.Values.Select(static subscriber => subscriber.ProfileId).Distinct(ProfileIds.Comparer)];
+			}
+		}
+	}
+
+	/// <summary>A profile runs now. If an editor waits for its values already, it is asked for them at once.</summary>
+	/// <param name="profileId">Its id.</param>
+	/// <param name="ask">Sends a <see cref="TelemetryWatch"/> line to the profile. It must not block.</param>
+	public RunningProfile Start(string profileId, Action<string> ask)
+	{
+		var running = new RunningProfile(this, profileId, revision(profileId), ask);
+		lock (_Gate)
+		{
+			_Running.Add(running);
+			Update(profileId);
+		}
+
+		return running;
+	}
+
+	private void End(RunningProfile running)
+	{
+		lock (_Gate)
+		{
+			running.Receivers = [];
+			_Running.Remove(running);
+		}
+	}
+
+	public void Subscribe(object receiver, string profileId, ImmutableArray<string> routes, int maxHz, Action<string> send, bool controls = false)
+	{
+		lock (_Gate)
+		{
+			_Subscribers.Remove(receiver, out var old);
+			if (controls || !routes.IsEmpty)
+			{
+				_Subscribers[receiver] = new(profileId, routes, maxHz, send, controls);
+			}
+
+			if (old is not null && !ProfileIds.Comparer.Equals(old.ProfileId, profileId))
+			{
+				Update(old.ProfileId);
+			}
+
+			Update(profileId);
+		}
+
+		SubscriptionsChanged?.Invoke();
+	}
+
+	public void Unsubscribe(object receiver)
+	{
+		lock (_Gate)
+		{
+			if (!_Subscribers.Remove(receiver, out var old))
+			{
+				return;
+			}
+
+			Update(old.ProfileId);
+		}
+
+		SubscriptionsChanged?.Invoke();
+	}
+
+	/// <summary>Also asks again if nothing seems to have changed: a new page needs the values that don't move.</summary>
+	private void Update(string profileId)
+	{
+		foreach (var running in _Running)
+		{
+			if (ProfileIds.Comparer.Equals(running.ProfileId, profileId))
+			{
+				Update(running);
+			}
+		}
+	}
+
+	private void Update(RunningProfile running)
+	{
+		Subscriber[] subscribers =
+		[
+			.._Subscribers.Values.Where(subscriber => ProfileIds.Comparer.Equals(subscriber.ProfileId, running.ProfileId)),
+		];
+		// First the receivers, then the question, so that the answer finds them.
+		running.Receivers = [..subscribers.Select(static subscriber => subscriber.Send)];
+		if (subscribers.Length == 0 && !running.IsWatched)
+		{
+			return;
+		}
+
+		running.IsWatched = subscribers.Length > 0;
+		running.Ask(new TelemetryWatch
+		{
+			Routes = [..subscribers.SelectMany(static subscriber => subscriber.Routes).Distinct(ProfileIds.Comparer)],
+			MaxHz = subscribers.Length > 0 ? subscribers.Max(static subscriber => subscriber.MaxHz) : 1,
+			Revision = running.Revision,
+			Controls = subscribers.Any(static subscriber => subscriber.Controls),
+		}.ToLine());
+	}
+}

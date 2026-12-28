@@ -1,0 +1,445 @@
+using System.Collections.Immutable;
+using System.Runtime.CompilerServices;
+using System.Text.Json;
+using SharpSticks.InputAbstractions;
+using SharpSticks.Profiles;
+
+namespace SharpSticks.ProfileEditor;
+
+/// <summary>What the app said about the devices of this PC.</summary>
+public sealed record DevicesReport
+{
+	/// <summary>A key of the identities of a device: the system the app runs on.</summary>
+	public required string System { get; init; }
+
+	/// <summary>Null as long as nobody has looked, or if that failed.</summary>
+	public DeviceList? List { get; init; }
+
+	public bool IsReading { get; init; }
+
+	/// <summary>The app doesn't look for devices, such as without its icon.</summary>
+	public bool IsUnavailable { get; init; }
+
+	public string? Failure { get; init; }
+
+	/// <summary>The devices of the shared file, if the profile uses one and it can be read.</summary>
+	public DeviceFileDocument? File { get; init; }
+
+	public string? FileFailure { get; init; }
+	public ImmutableArray<string> SharedWith { get; init; } = [];
+
+	/// <param name="message">The reply to devices.get, or the event devices.changed.</param>
+	public static DevicesReport Read(JsonElement message, string fallbackSystem)
+	{
+		var system = message.TryGetProperty("system", out var element) ? element.GetString()! : fallbackSystem;
+		var state = message.GetProperty("state").GetString();
+		var text = message.TryGetProperty("message", out var problem) ? problem.GetString() : null;
+		var report = new DevicesReport
+		{
+			System = system,
+			IsReading = state == "reading",
+			IsUnavailable = state == "unavailable",
+			Failure = state == "failed" ? text : null,
+		};
+		if (state == "ready")
+		{
+			// The pairs of the host belong to the profile as it was applied. The page pairs again after each
+			// change, so it keeps only what is connected.
+			var devices = message.GetProperty("devices").Deserialize(DeviceListJsonContext.Default.ImmutableArrayDeviceMatch);
+			var slots = message.GetProperty("outputs").Deserialize(DeviceListJsonContext.Default.ImmutableArrayOutputSlot);
+			report = report with
+			{
+				List = new()
+				{
+					System = system,
+					Devices = [..devices.Select(static device => device.Current).OfType<ConnectedDevice>().OrderBy(static device => device.Number)],
+					Outputs = [..slots.Where(static slot => slot.Status != OutputSlotStatus.Missing).OrderBy(static slot => slot.DeviceId)],
+				},
+			};
+		}
+
+		if (!message.TryGetProperty("deviceFile", out var file))
+		{
+			return report;
+		}
+
+		report = report with
+		{
+			SharedWith = [..file.GetProperty("sharedWith").EnumerateArray().Select(static name => name.GetString()!)],
+			FileFailure = file.TryGetProperty("message", out var failure) ? failure.GetString() : null,
+		};
+		return file.TryGetProperty("document", out var document)
+			? report with { File = ProfileJson.ParseDevices(document.GetRawText()) }
+			: report;
+	}
+}
+
+/// <summary>A line of the picker: another device to choose.</summary>
+public sealed record DevicesChoice(string Key, string Text, string Note);
+
+/// <summary>Something the tab has to ask: a name, or which device.</summary>
+/// <param name="Name">The proposed name. Null if one of the choices is wanted.</param>
+/// <param name="Done">Gets the name, or the key of the choice.</param>
+public sealed record DevicesQuestion(string Title, string? Name, ImmutableArray<DevicesChoice> Choices, Action<string> Done);
+
+/// <summary>
+/// What the Devices tab shows. Kept with the workspace, because the tab is created again each time it
+/// is opened, and because the list and the details are two components.
+/// </summary>
+public sealed class DevicesView
+{
+	private static readonly ConditionalWeakTable<Workspace, DevicesView> Views = [];
+
+	private readonly Workspace _Work;
+	private readonly PaneSelection _Selection;
+	private DevicesModel? _Model;
+	private int _Events;
+
+	private DevicesView(Workspace work)
+	{
+		_Work = work;
+		// Back, forward and search select a device there too.
+		_Selection = PaneSelection.Of(work);
+		_Selection.Changed += () => Changed?.Invoke();
+		Report = new() { System = work.Document.Origin?.Os ?? DeviceMatching.Windows };
+	}
+
+	public static DevicesView Of(Workspace work) => Views.GetValue(work, static work => new(work));
+
+	public DevicesReport Report { get; private set; }
+	public DevicesQuestion? Question { get; private set; }
+
+	/// <summary>The revision of the profile that the app was last asked about. An Apply may restart it on other outputs.</summary>
+	public int? AskedRevision { get; private set; }
+
+	public event Action? Changed;
+
+	public DevicesModel Model => _Model is { } model && model.IsFor(_Work.Document, Report)
+		? model
+		: _Model = new(_Work, Report);
+
+	/// <summary>The selected line. The first one if it is gone or none was selected.</summary>
+	public DevicesRow? Selected =>
+		Model.Rows.FirstOrDefault(row => ProfileIds.Comparer.Equals(row.Key, _Selection.Device)) ?? Model.Rows.FirstOrDefault();
+
+	/// <param name="key"><see cref="PlaceText.DeviceKey"/> or <see cref="PlaceText.OutputKey"/>, for example.</param>
+	public void Select(string key)
+	{
+		_Work.EndStep();
+		_Selection.SelectDevice(key);
+	}
+
+	public void Ask(DevicesQuestion? question)
+	{
+		Question = question;
+		Changed?.Invoke();
+	}
+
+	/// <summary>Asks the app what is connected. The answer may come in two parts, see <see cref="OnDevicesChanged"/>.</summary>
+	public async Task LoadAsync(HostConnection host)
+	{
+		AskedRevision = _Work.Revision;
+		var events = _Events;
+		Update(Report with { IsReading = true, Failure = null });
+		DevicesReport report;
+		try
+		{
+			var reply = await host.AskAsync("devices.get", json => json.WriteString("profile", _Work.ProfileId));
+			report = DevicesReport.Read(reply, Report.System);
+		}
+		catch (Exception exception) when (exception is HostException or ProfileException or JsonException)
+		{
+			report = Report with { IsReading = false, Failure = exception.Message };
+		}
+
+		// The list itself can overtake the reply that only announces it.
+		if (report.IsReading && events != _Events)
+		{
+			return;
+		}
+
+		// Until the new list is here, the old one is better than nothing.
+		Update(report.IsReading ? report with { List = Report.List } : report);
+	}
+
+	/// <summary>The event devices.changed. It names the profile that was asked about.</summary>
+	public void OnDevicesChanged(JsonElement message)
+	{
+		if (message.TryGetProperty("profile", out var profile) && profile.GetString() != _Work.ProfileId)
+		{
+			return;
+		}
+
+		_Events++;
+		try
+		{
+			Update(DevicesReport.Read(message, Report.System));
+		}
+		catch (Exception exception) when (exception is ProfileException or JsonException)
+		{
+			Update(Report with { IsReading = false, Failure = exception.Message });
+		}
+	}
+
+	private void Update(DevicesReport report)
+	{
+		Report = report;
+		Changed?.Invoke();
+	}
+}
+
+public enum DevicesSection
+{
+	Inputs,
+	OtherInputs,
+	Outputs,
+	OtherOutputs,
+	System,
+}
+
+/// <summary>One line of the list. Which of the other properties are set depends on the section.</summary>
+public sealed record DevicesRow(DevicesSection Section, string Key, string Name, string Note)
+{
+	public required string Status { get; init; }
+
+	/// <summary>The CSS class of the status.</summary>
+	public required string Tone { get; init; }
+
+	public string? StatusTip { get; init; }
+	public string Use { get; init; } = string.Empty;
+
+	/// <summary>The id of a device in the profile, input or output.</summary>
+	public string? Id { get; init; }
+
+	public ConnectedDevice? Current { get; init; }
+	public DeviceMatchKind? Match { get; init; }
+	public uint Slot { get; init; }
+
+	/// <summary>The controls that the profile uses or names and the device doesn't have.</summary>
+	public ImmutableArray<ControlLine> Lacks { get; init; } = [];
+
+	/// <summary>The device's controls, for their names.</summary>
+	public ImmutableArray<ControlLine> Controls { get; init; } = [];
+}
+
+/// <summary>The lines of the Devices tab, for one state of the profile and one list of the app.</summary>
+public sealed class DevicesModel
+{
+	public const string MouseKey = "mouse";
+	public const string KeyboardKey = "keyboard";
+
+	private readonly ProfileDocument _Document;
+	private readonly DevicesReport _Report;
+
+	public DevicesModel(Workspace work, DevicesReport report)
+	{
+		_Document = work.Document;
+		_Report = report;
+		Devices = _Document.Devices ?? report.File?.Devices ?? ImmutableSortedDictionary<string, DeviceDto>.Empty;
+		Outputs = _Document.Outputs ?? ImmutableSortedDictionary<string, OutputDto>.Empty;
+
+		// The lists of controls look for the devices in the profile itself.
+		var whole = IsShared ? new Workspace(work.ProfileId, work.Revision, _Document with { Devices = Devices, DeviceFile = null }) : work;
+		var inputs = ControlsModel.Inputs(whole).ToDictionary(static group => group.Id, static group => group.Lines);
+		var outputs = ControlsModel.Outputs(whole).ToDictionary(static group => group.Id, static group => group.Lines);
+		Matches = DeviceMatch.Find(Devices, report.List);
+		Rows =
+		[
+			..Matches.Where(static match => match.Alias is not null).Select(match => Input(match, Lines(inputs, match.Alias!))),
+			..Matches.Where(static match => match is { Alias: null, Current: { VirtualOutput: false } }).Select(static match => OtherInput(match.Current!)),
+			..Outputs.Select(output => Output(output.Key, output.Value, Lines(outputs, output.Key))),
+			..FreeSlots().Select(OtherOutput),
+			Synthesized(MouseKey, "Mouse"),
+			Synthesized(KeyboardKey, "Keyboard"),
+		];
+
+		DevicesRow Synthesized(string key, string name) => SystemRow(key, name, Used(inputs[key]), Used(outputs[key]));
+	}
+
+	public ImmutableSortedDictionary<string, DeviceDto> Devices { get; }
+	public ImmutableSortedDictionary<string, OutputDto> Outputs { get; }
+	public ImmutableArray<DeviceMatch> Matches { get; }
+	public ImmutableArray<DevicesRow> Rows { get; }
+
+	/// <summary>The devices are in a file for several profiles. The page can't write that yet.</summary>
+	public bool IsShared => _Document.DeviceFile is not null;
+
+	public string System => _Report.System;
+
+	public bool IsFor(ProfileDocument document, DevicesReport report) =>
+		ReferenceEquals(document, _Document) && ReferenceEquals(report, _Report);
+
+	public static string SlotKey(uint slot) => $"slot/{slot}";
+	public static string HardwareKey(ConnectedDevice device) => $"hw/{device.InstanceGuid?.ToString() ?? "-"}/{device.Number}";
+
+	public static string SystemName(string system) => system == DeviceMatching.Linux ? "Linux" : "Windows";
+	public static string OtherSystem(string system) => system == DeviceMatching.Linux ? DeviceMatching.Windows : DeviceMatching.Linux;
+
+	public string SlotName(uint slot) => SlotName(System, slot);
+
+	public static string SlotName(string system, uint slot) =>
+		system == DeviceMatching.Linux ? $"SharpSticks Virtual Joystick {slot}" : $"vJoy device {slot}";
+
+	/// <summary>"3344 : 40CC", or null for an id that isn't made of these two.</summary>
+	public static string? VendorProduct(Guid? product) =>
+		product is { } guid && ProductGuidEncoder.TryDecode(guid, out var vendor, out var number) ? $"{vendor:X4} : {number:X4}" : null;
+
+	public OutputSlot? Slot(uint number) => (_Report.List?.Outputs).OrEmpty().FirstOrDefault(slot => slot.DeviceId == number);
+
+	/// <summary>
+	/// The devices a route can be sent to. What isn't known can still be chosen by its number: on
+	/// Linux a device appears when a profile uses it, and without the app nobody can tell.
+	/// </summary>
+	public IEnumerable<uint> SlotNumbers(int count)
+	{
+		var known = (_Report.List?.Outputs).OrEmpty().Select(static slot => slot.DeviceId);
+		var open = _Report.List is null || System == DeviceMatching.Linux;
+		return known.Union(Outputs.Values.Select(static output => output.DeviceId))
+			.Union(open ? Enumerable.Range(1, count).Select(static number => (uint)number) : [])
+			.Order();
+	}
+
+	/// <summary>Whether anything but the device itself refers to the id: routes, modes, curves.</summary>
+	public bool IsReferred(string id) =>
+		// The ids are in many places, also in the values of custom modifiers. The text has them all.
+		ProfileJson.Write(_Document with { Devices = null, Outputs = null, Ui = null })
+			.Contains($"\"{id}\"", StringComparison.OrdinalIgnoreCase);
+
+	public DeviceIdentityDto? Identity(string alias, string system) => Devices[alias].Identities?.GetValueOrDefault(system);
+
+	private IEnumerable<uint> FreeSlots()
+	{
+		var used = Outputs.Values.Select(static output => output.DeviceId).ToHashSet();
+		var known = (_Report.List?.Outputs).OrEmpty().Select(static slot => slot.DeviceId).Where(slot => !used.Contains(slot)).ToArray();
+		return known.Length == 0 && (_Report.List is null || System == DeviceMatching.Linux)
+			? SlotNumbers(16).Where(slot => !used.Contains(slot)).Take(1)
+			: known;
+	}
+
+	private static ImmutableArray<ControlLine> Lines(Dictionary<string, ImmutableArray<ControlLine>> groups, string id) =>
+		groups.GetValueOrDefault(ControlsModel.DeviceGroup(id), []);
+
+	private static int Used(ImmutableArray<ControlLine> lines) => lines.Count(static line => line.InProfile);
+
+	private (string Status, string Tone, string? Tip) NotKnown() => _Report.IsReading
+		? ("Looking…", "d", null)
+		: ("Not checked", "d", "Whether it is connected is not known here.");
+
+	private DevicesRow Input(DeviceMatch match, ImmutableArray<ControlLine> lines)
+	{
+		var alias = match.Alias!;
+		var identity = Identity(alias, System);
+		var (status, tone, tip) = match switch
+		{
+			{ Match: null } => NotKnown(),
+			{ Ambiguous: true } => ("Two match", "bad", "More than one connected device could be this one. Choose the right one."),
+			{ Current: not null } => ("Connected", "live", null),
+			_ when identity is null => ("No device", "bad", $"No device was chosen on {SystemName(System)} yet."),
+			_ => ("Not found", "bad", "It is not connected, or the system gives it another ID now."),
+		};
+		var lacks = Lacking(lines, match.Current?.Axes ?? identity?.Axes, match.Current?.ButtonCount ?? identity?.ButtonCount);
+		return new(DevicesSection.Inputs, PlaceText.DeviceKey(alias), Devices[alias].Name ?? "Not named",
+			match.Current?.ProductName ?? identity?.ProductName ?? $"Nothing assigned on {SystemName(System)}")
+		{
+			Id = alias,
+			Status = status,
+			Tone = tone,
+			StatusTip = tip,
+			Current = match.Current,
+			Match = match.Match,
+			Controls = lines,
+			Lacks = lacks,
+			Use = lacks.Length > 0 ? $"{Count(lacks.Length, "input")} missing" : $"{Count(Used(lines), "input")} used",
+		};
+	}
+
+	private static DevicesRow OtherInput(ConnectedDevice device) =>
+		new(DevicesSection.OtherInputs, HardwareKey(device), device.ProductName, VendorProduct(device.ProductGuid) ?? string.Empty)
+		{
+			Status = "Connected",
+			Tone = "live",
+			Current = device,
+		};
+
+	private DevicesRow Output(string id, OutputDto output, ImmutableArray<ControlLine> lines)
+	{
+		var slot = Slot(output.DeviceId);
+		var (status, tone, tip) = (_Report.List, slot?.Status) switch
+		{
+			(null, _) => NotKnown(),
+			(_, OutputSlotStatus.Busy) => ("Busy", "bad", "Another program uses it, or a profile in another copy of SharpSticks."),
+			(_, OutputSlotStatus.Own) => ("Ready", "live", "The running profile uses it."),
+			(_, OutputSlotStatus.Free) => ("Ready", "live", null),
+			(_, null) when System == DeviceMatching.Linux => ("Ready", "live", "It is created when the profile starts."),
+			(_, null) => ("Not set up", "bad", "vJoy has no device with this number. Add it in “Configure vJoy”, or choose another one."),
+			_ => ("Not checked", "d", "It is set up. Whether another program uses it is not known."),
+		};
+		var lacks = Lacking(lines, slot?.Axes, slot?.ButtonCount);
+		return new(DevicesSection.Outputs, PlaceText.OutputKey(id), output.Name ?? "Not named", SlotName(output.DeviceId))
+		{
+			Id = id,
+			Slot = output.DeviceId,
+			Status = status,
+			Tone = tone,
+			StatusTip = tip,
+			Controls = lines,
+			Lacks = lacks,
+			Use = lacks.Length > 0 ? $"{Count(lacks.Length, "output")} missing" : $"{Count(Used(lines), "output")} used",
+		};
+	}
+
+	private DevicesRow OtherOutput(uint number)
+	{
+		var slot = Slot(number);
+		var (status, tone, tip) = (_Report.List, slot?.Status) switch
+		{
+			(null, _) => NotKnown(),
+			(_, OutputSlotStatus.Busy) => ("Busy", "bad", "Another program uses it."),
+			(_, OutputSlotStatus.Own) => ("In use", "live", "The profile that is running uses it."),
+			(_, OutputSlotStatus.Free) => ("Free", "d", null),
+			(_, null) => ("Available", "d", null),
+			_ => ("Not checked", "d", "It is set up. Whether another program uses it is not known."),
+		};
+		var note = slot is not null
+			? $"{Count(slot.ButtonCount ?? 0, "button")}, {Count(slot.Axes.OrEmpty().Length, "axis", "axes")}"
+			: System == DeviceMatching.Linux ? "Created when a profile uses it" : "Its axes and buttons are not known here";
+		return new(DevicesSection.OtherOutputs, SlotKey(number), SlotName(number), note)
+		{
+			Slot = number,
+			Status = status,
+			Tone = tone,
+			StatusTip = tip,
+		};
+	}
+
+	private static DevicesRow SystemRow(string key, string name, int inputs, int outputs) =>
+		new(DevicesSection.System, key, name, "Input and output")
+		{
+			Status = "Ready",
+			Tone = "live",
+			Use = (inputs, outputs) switch
+			{
+				(0, 0) => "not used",
+				(_, 0) => $"{Count(inputs, "input")} used",
+				(0, _) => $"{Count(outputs, "output")} used",
+				_ => $"{inputs} in, {outputs} out used",
+			},
+		};
+
+	//TODO: hats, once the app says how many a device has.
+	private static ImmutableArray<ControlLine> Lacking(ImmutableArray<ControlLine> lines, ImmutableArray<Axis>? axes, int? buttons)
+	{
+		var has = axes?.Select(RouteText.AxisName).ToHashSet();
+		return
+		[
+			..lines.Where(line => (line.InProfile || line.End.IsNamed)
+			                      && !line.Origin.StartsWith("Hat ", StringComparison.Ordinal)
+			                      && (Button(line) is { } button ? button > buttons : has?.Contains(line.Origin) == false)),
+		];
+
+		static int? Button(ControlLine line) =>
+			line.Origin.StartsWith("Button ", StringComparison.Ordinal) && int.TryParse(line.Origin.AsSpan(7), out var number) ? number : null;
+	}
+
+	private static string Count(int count, string one, string? many = null) => count == 1 ? $"1 {one}" : $"{count} {many ?? one + "s"}";
+}

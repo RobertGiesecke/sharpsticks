@@ -1,0 +1,55 @@
+@* The zones of an axis and which of them the simulated input is in. *@
+@*TODO: drag the edges of a zone. *@
+@*TODO: range, invert and deadzone of the input. The prototype has no place for them on a zone route. *@
+@using Microsoft.JSInterop
+@inject IJSRuntime Js
+<div class="zones">
+	<svg id="zone-strip" viewBox="0 0 388 62" role="img" aria-label="Active zones on the axis"
+	     @onpointerdown="OnDown" @onpointermove="OnMove" @onpointerup="OnUp" @onpointercancel="OnUp">
+		<title>Click or drag to move the input without the device.</title>
+		<rect x="12" y="22" width="364" height="14" fill="var(--up)"/>
+		<LiveZoneStrip Route="Route" Source="Source" Simulated="Value"/>
+		<text x="12" y="54" font-size="11" fill="var(--dim)">@DetailsText.Short(ZoneStrip.Of(Source).Left)</text>
+		<text x="194" y="54" font-size="11" text-anchor="middle" fill="var(--dim)">@DetailsText.Short(ZoneStrip.Of(Source).Middle)</text>
+		<text x="376" y="54" font-size="11" text-anchor="end" fill="var(--dim)">@DetailsText.Short(ZoneStrip.Of(Source).Right)</text>
+	</svg>
+	<PickerZones Work="Work" Route="Route" Text="Text" ReadOnly="ReadOnly" Source="Source" Value="Value"/>
+	<LiveSwitch RouteId="@Route.Id" Preview="LivePreview.For(Work, Route)"/>
+</div>
+
+@code {
+	private DetailsRect? _Place;
+
+	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+	[Parameter] public bool ReadOnly { get; set; }
+	[Parameter, EditorRequired] public ZonesRouteDto Route { get; set; } = null!;
+	[Parameter, EditorRequired] public RouteText Text { get; set; } = null!;
+
+	/// <summary>The axis as the route reads it, see <see cref="RouteReading"/>.</summary>
+	[Parameter, EditorRequired] public AxisSourceDto Source { get; set; } = null!;
+
+	/// <summary>The value of the axis that the zones look at.</summary>
+	[Parameter] public double Value { get; set; }
+
+	[Parameter] public EventCallback<double> OnInput { get; set; }
+
+	private async Task OnDown(PointerEventArgs args)
+	{
+		if (args.Button == 0)
+		{
+			_Place = DetailsRect.Capture(Js, "zone-strip", args.PointerId);
+			await OnMove(args);
+		}
+	}
+
+	private async Task OnMove(PointerEventArgs args)
+	{
+		if (_Place is { } place)
+		{
+			var x = (args.ClientX - place.Left) * 388.0 / Math.Max(place.Width, 1.0);
+			await OnInput.InvokeAsync(Math.Round(ZoneStrip.Of(Source).ValueAt(x), 2));
+		}
+	}
+
+	private void OnUp(PointerEventArgs args) => _Place = null;
+}

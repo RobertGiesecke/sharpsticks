@@ -1,0 +1,271 @@
+@* The Profile tab: name, how it starts, extensions, and the versions that each Apply keeps. *@
+@using Microsoft.JSInterop
+@inject IJSRuntime Js
+<div class="h">@Tabs</div>
+<div class="pf-settings">
+	<label for="pf-name" class="d">Name</label>
+	<input id="pf-name" class="f" title="The name of this profile." value="@Work.Document.Name" @oninput="Rename" @onblur="Work.EndStep"/>
+
+	<span class="d">Starts</span>
+	<div class="pf-line">
+		@*TODO: the choice between "With a program" and "By hand", the list of programs, "Out of focus" and "Keep running
+		  while this editor is in focus", once the app starts and pauses profiles by program (library design, section 6c).
+		  Until then the validator warns about a profile that names programs. *@
+		<span id="pf-how">By hand</span>
+		<button class="b" id="pf-run" title="@(CannotStart ? "The profile can’t run before its problems are fixed." : null)"
+		        disabled="@(CannotStart || _Toggling)" @onclick="ToggleRun">@(IsRunning ? "Stop" : "Start now")</button>
+		<span id="pf-state" class="@(IsRunning ? "live" : "d")">@StateText</span>
+	</div>
+
+	<span class="d">Extensions</span>
+	<div class="pf-line" id="pf-extensions">
+		@*TODO: "Add extension", and the details of one (origin, newer versions, what it adds), once the app uses packages. *@
+		@foreach (var package in Work.Document.Packages ?? [])
+		{
+			<span class="b pf-package" title="Stored in the profile, but not used yet.">@package.Id <span class="d">@package.Version</span></span>
+		}
+		@if (Work.Document.Packages is not { IsDefaultOrEmpty: false })
+		{
+			<span class="d">None</span>
+		}
+	</div>
+</div>
+<div class="h">
+	Versions
+	@*TODO: "New branch" and "Save version", names (F2), the graph of branches, merging neighbors, automatic versions. *@
+	@if (Failure is { } failure)
+	{
+		<span class="bad nm pf-error" id="pf-error" title="@failure.Why">@failure.Text</span>
+	}
+	@if (Selected is not null)
+	{
+		@*TODO: in the prototype this button is in the details on the right, above the differences to another version.
+		  It belongs there once ProfileDiff exists, with "New profile from it" and "Delete". *@
+		<button class="q pf-back" id="pf-back" disabled="@(!CanGoBack)" @onclick="GoBackAsync"
+		        title="Make the profile look like this version again. You can undo it, and it runs only after Apply.">Go back to this version</button>
+	}
+</div>
+@* The focus is on the outer element and the inner one scrolls. That way the browser doesn't scroll by itself on the arrow keys. *@
+<div class="pf-versions" id="pf-versions" tabindex="0" @ref="_List" @onkeydown="OnKey" aria-label="Versions. Arrows to move.">
+	<div class="pf-scroll">
+		@if (HasNow)
+		{
+			<button class="row pf-version @(Selected is null ? "on" : null)" id="@RowId(null)" tabindex="-1" @onclick="() => PickAsync(null)">
+				<span class="nm">Now</span>
+				<span class="nm d">@Work.Pending not applied</span>
+			</button>
+		}
+		else if (_Versions.Count == 0 && _IsListed)
+		{
+			<p class="d pf-none" id="pf-none">No versions yet. Each Apply keeps one.</p>
+		}
+		@foreach (var version in _Versions)
+		{
+			var saved = version.SavedAt.LocalDateTime;
+			<button class="row pf-version @(version == Selected ? "on" : null)" id="@RowId(version)" @key="version.Version" tabindex="-1"
+			        title="@($"The profile as it was applied on {saved.ToString("d MMM yyyy, HH:mm:ss", CultureInfo.InvariantCulture)}.")"
+			        @onclick="() => PickAsync(version)">
+				<span class="nm d">Applied</span>
+				<span class="nm d">@ProfileVersions.When(saved, DateTime.Now)</span>
+				@*TODO: "3 differences to now", once ProfileDiff exists (library design, section 6c). *@
+			</button>
+		}
+	</div>
+</div>
+
+@code {
+	private readonly Dictionary<string, ProfileDocument> _Documents = [];
+	private List<StoredVersion> _Versions = [];
+	private (string Profile, int Revision, bool IsRunning)? _Loaded;
+
+	// Kept with the workspace, so that back and forward find it.
+	private string? _Selected
+	{
+		get => PaneSelection.Of(Work).Version;
+		set => PaneSelection.Of(Work).SelectVersion(value);
+	}
+
+	private string? _Running;
+	private bool _IsListed;
+	private (string Text, string Why)? _Error;
+
+	// Versions that couldn't be read, with the reason. They are not asked for again.
+	private readonly Dictionary<string, string> _Unreadable = [];
+	private bool _Toggling;
+	private ElementReference _List;
+
+	// Comparing writes both documents as text, so the answer is kept until one of them is another.
+	private (ProfileDocument Now, ProfileDocument Version, bool Same)? _Compared;
+
+	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+	[Parameter] public RenderFragment? Tabs { get; set; }
+	[Parameter] public HostConnection? Host { get; set; }
+	[Parameter] public bool IsRunning { get; set; }
+	[Parameter] public EventCallback OnToggleRun { get; set; }
+
+	// The changes that aren't applied have a line of their own. Without any, the newest version is what there is now.
+	private bool HasNow => Work.Pending > 0;
+
+	/// <summary>Null for the line "Now". Without a choice of the user it is the first line.</summary>
+	private StoredVersion? Selected => _Versions.Find(version => version.Version == _Selected)
+	                                   ?? (HasNow ? null : _Versions.FirstOrDefault());
+
+	private (string Text, string Why)? Failure => _Error
+		?? (Selected is { } version && _Unreadable.TryGetValue(version.Version, out var why) ? ("This version can’t be read.", why) : null);
+
+	// Start runs what was applied last. Problems of changes that aren't applied don't matter to it.
+	// An imported profile is the exception: it is stored with its errors, so what was applied last can't run either.
+	private bool CannotStart => !IsRunning && Work.Errors > 0 && (Work.Pending == 0 || Work.Document.Origin is not null);
+
+	private string StateText => IsRunning ? "Running" : _Running is null ? "Not running" : $"Not running, {_Running} is";
+
+	private bool CanGoBack => Selected is { } version && _Documents.TryGetValue(version.Version, out var document) && !IsNow(document);
+
+	protected override async Task OnParametersSetAsync()
+	{
+		await LoadListAsync();
+
+		// Undo or Apply can take the line "Now" away, and then another one is selected.
+		await LoadSelectedAsync();
+	}
+
+	private async Task LoadListAsync()
+	{
+		if (Host is null || _Loaded == (Work.ProfileId, Work.Revision, IsRunning))
+		{
+			return;
+		}
+
+		if (_Loaded?.Profile != Work.ProfileId)
+		{
+			_Versions = [];
+			_IsListed = false;
+			_Documents.Clear();
+			_Unreadable.Clear();
+		}
+
+		var wanted = (Work.ProfileId, Work.Revision, IsRunning);
+		_Loaded = wanted;
+		_Error = null;
+		try
+		{
+			var versions = await ProfileVersions.ListAsync(Host, wanted.ProfileId);
+			//TODO: the host should say when another profile starts or stops (profiles.status) instead of being asked.
+			var running = wanted.IsRunning ? null : await ProfileVersions.RunningAsync(Host);
+			if (_Loaded == wanted)
+			{
+				_Versions = versions;
+				_IsListed = true;
+				_Running = running;
+			}
+		}
+		catch (HostException exception)
+		{
+			_Error = ("The versions can’t be read.", exception.Message);
+		}
+	}
+
+	private void Rename(ChangeEventArgs args)
+	{
+		var name = (string?)args.Value is { Length: > 0 } text ? text : null;
+		Work.Edit(document => document.Name == name ? document : document with { Name = name }, "profile-name");
+	}
+
+	private async Task ToggleRun()
+	{
+		_Toggling = true;
+		await OnToggleRun.InvokeAsync();
+		_Toggling = false;
+	}
+
+	private static string RowId(StoredVersion? version) => "pf-version-" + (version?.Version ?? "now");
+
+	private bool IsNow(ProfileDocument document)
+	{
+		if (_Compared is not { } compared || compared.Now != (object)Work.Document || compared.Version != (object)document)
+		{
+			compared = (Work.Document, document, ProfileJson.Write(Work.Document) == ProfileJson.Write(document));
+			_Compared = compared;
+		}
+
+		return compared.Same;
+	}
+
+	private async Task PickAsync(StoredVersion? version)
+	{
+		await _List.FocusAsync(preventScroll: true);
+		_Selected = version?.Version;
+		await LoadSelectedAsync();
+	}
+
+	private async Task LoadSelectedAsync()
+	{
+		if (Host is null || Selected is not { } version
+		    || _Documents.ContainsKey(version.Version) || _Unreadable.ContainsKey(version.Version))
+		{
+			return;
+		}
+
+		var profile = Work.ProfileId;
+		try
+		{
+			var document = await ProfileVersions.GetAsync(Host, profile, version);
+			if (profile == Work.ProfileId)
+			{
+				_Documents[version.Version] = document;
+			}
+		}
+		catch (Exception exception) when (exception is HostException or ProfileException)
+		{
+			if (profile == Work.ProfileId)
+			{
+				_Unreadable[version.Version] = exception.Message;
+			}
+		}
+	}
+
+	private async Task OnKey(KeyboardEventArgs args)
+	{
+		if (args.Key is not ("ArrowDown" or "ArrowUp") || args.CtrlKey || args.AltKey)
+		{
+			return;
+		}
+
+		// Null is the line "Now". Both ends lead to the other one, as in the prototype.
+		StoredVersion?[] lines = HasNow ? [null, .._Versions] : [.._Versions];
+		if (lines.Length == 0)
+		{
+			return;
+		}
+
+		var next = lines[(Array.IndexOf(lines, Selected) + (args.Key == "ArrowDown" ? 1 : -1) + lines.Length) % lines.Length];
+		_Selected = next?.Version;
+		var selecting = LoadSelectedAsync();
+		await using var row = await Js.InvokeAsync<IJSObjectReference>("document.getElementById", RowId(next));
+		await row.InvokeVoidAsync("scrollIntoView", new { block = "nearest" });
+		await selecting;
+	}
+
+	private async Task GoBackAsync()
+	{
+		if (Selected is not { } version || !_Documents.TryGetValue(version.Version, out var document))
+		{
+			return;
+		}
+
+		Work.Edit(_ => document);
+
+		// What was selected may not exist in the older profile.
+		if (!Work.Layers.Any(layer => ProfileIds.Comparer.Equals(layer.Id, Work.LayerId)))
+		{
+			Work.SelectLayer(Work.Layers[0].Id);
+		}
+
+		if (Work.RouteId is not null && Work.Route is null)
+		{
+			Work.SelectRoute(null);
+		}
+
+		await _List.FocusAsync(preventScroll: true);
+	}
+}

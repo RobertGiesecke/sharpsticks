@@ -137,6 +137,7 @@ public static class ProfileJson
 		typeof(KeyJsonConverter),
 		typeof(MouseButtonJsonConverter),
 		typeof(CamelCaseEnumConverter<Axis>),
+		typeof(CamelCaseEnumConverter<AxisBase>),
 		typeof(CamelCaseEnumConverter<AxisMode>),
 		typeof(CamelCaseEnumConverter<AxisZoneTriggerMode>),
 		typeof(CamelCaseEnumConverter<BlockedAxisBehavior>),

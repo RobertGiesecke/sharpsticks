@@ -3,9 +3,10 @@ using SharpSticks.InputSynthesis.Mouse;
 
 namespace SharpSticks.OutputAbstractions;
 
-internal readonly record struct LayerRoute<T>(T Route, int LayerId) where T : IRoute;
+/// <param name="Origins">Null unless the profile has <see cref="LayerOverrides"/>.</param>
+internal readonly record struct LayerRoute<T>(T Route, int LayerId, List<LayerRouteOrigin>? Origins = null) where T : IRoute;
 
-internal readonly record struct LayerRouteInfo(int LayerId, object? Source, object? Target, bool ExclusiveTarget = false);
+internal readonly record struct LayerRouteInfo(int LayerId, object? Source, object? Target, List<LayerRouteOrigin>? Origins, bool ExclusiveTarget = false);
 
 internal readonly record struct AxisSourceEvent(int DeviceId, Axis Axis)
 {
@@ -25,7 +26,8 @@ internal sealed record LayerSelection(
 	ImmutableArray<bool> Macros,
 	ImmutableArray<bool> Zones,
 	ImmutableArray<bool> Mouse,
-	ImmutableArray<bool> Scroll);
+	ImmutableArray<bool> Scroll,
+	ImmutableArray<AxisOutputState> Outputs);
 
 internal sealed record LayerLifecycleActions(
 	ImmutableArray<IMacroAction> OnActivated,
@@ -40,9 +42,12 @@ public sealed class LayerRoutingTable
 	internal ImmutableArray<LayerCycleRoute> Cycles { get; }
 	internal ImmutableArray<LayerHoldRoute> Holds { get; }
 
+	/// <summary>For each output axis one of the axis routes that write to it. In the order of <see cref="LayerSelection.Outputs"/>.</summary>
+	internal ImmutableArray<int> AxisOutputs { get; }
+
 	private LayerRoutingTable(ImmutableArray<LayerSelection> selections, ImmutableArray<ImmutableArray<int>> ancestries,
 		ImmutableArray<LayerLifecycleActions> lifecycleActions, FrozenDictionary<LayerReference, int> layerIds,
-		ImmutableArray<LayerCycleRoute> cycles, ImmutableArray<LayerHoldRoute> holds)
+		ImmutableArray<LayerCycleRoute> cycles, ImmutableArray<LayerHoldRoute> holds, ImmutableArray<int> axisOutputs)
 	{
 		Selections = selections;
 		Ancestries = ancestries;
@@ -50,6 +55,7 @@ public sealed class LayerRoutingTable
 		LayerIds = layerIds;
 		Cycles = cycles;
 		Holds = holds;
+		AxisOutputs = axisOutputs;
 	}
 
 	internal static LayerRoutingTable Build(
@@ -61,7 +67,8 @@ public sealed class LayerRoutingTable
 		ImmutableArray<LayerRoute<AxisToMouseRoute>> mouse,
 		ImmutableArray<LayerRoute<AxisToScrollRoute>> scroll,
 		ImmutableArray<LayerCycleRoute> cycles,
-		ImmutableArray<LayerHoldRoute> holds)
+		ImmutableArray<LayerHoldRoute> holds,
+		LayerOverrides? overrides = null)
 	{
 		using var ids = new PooledDictionary<LayerReference, int>(LayerReference.LayerNameComparer);
 		for (var i = 0; i < layers.Count; i++)
@@ -116,26 +123,29 @@ public sealed class LayerRoutingTable
 		}
 		foreach (var hold in holds)
 			Resolve(hold.Layer);
+		overrides?.Resolve(layers, ancestries);
 
 		var infos = new LayerRouteInfo[buttons.Length + axes.Length + macros.Length + zones.Length + mouse.Length + scroll.Length];
 		var offset = 0;
 		foreach (var entry in buttons)
-			infos[offset++] = new(entry.LayerId, entry.Route.Source, entry.Route.Target);
+			infos[offset++] = new(entry.LayerId, entry.Route.Source, entry.Route.Target, entry.Origins);
 		foreach (var entry in axes)
-			infos[offset++] = new(entry.LayerId, AxisSourceEvent.KeyOf(entry.Route.Source), entry.Route.OutputBinding, true);
+			infos[offset++] = new(entry.LayerId, AxisSourceEvent.KeyOf(entry.Route.Source), entry.Route.OutputBinding, entry.Origins, true);
 		foreach (var entry in macros)
-			infos[offset++] = new(entry.LayerId, entry.Route.Binding, null);
+			infos[offset++] = new(entry.LayerId, entry.Route.Binding, null, entry.Origins);
 		foreach (var entry in zones)
-			infos[offset++] = new(entry.LayerId, AxisSourceEvent.KeyOf(entry.Route.Source), entry.Route.Target);
+			infos[offset++] = new(entry.LayerId, AxisSourceEvent.KeyOf(entry.Route.Source), entry.Route.Target, entry.Origins);
 		foreach (var entry in mouse)
-			infos[offset++] = new(entry.LayerId, AxisSourceEvent.KeyOf(entry.Route.Source), new MouseTargetEvent(entry.Route.Direction));
+			infos[offset++] = new(entry.LayerId, AxisSourceEvent.KeyOf(entry.Route.Source), new MouseTargetEvent(entry.Route.Direction), entry.Origins);
 		foreach (var entry in scroll)
-			infos[offset++] = new(entry.LayerId, AxisSourceEvent.KeyOf(entry.Route.Source), new ScrollTargetEvent(entry.Route.Axis, entry.Route.Unit));
+			infos[offset++] = new(entry.LayerId, AxisSourceEvent.KeyOf(entry.Route.Source), new ScrollTargetEvent(entry.Route.Axis, entry.Route.Unit), entry.Origins);
 
 		var selections = new LayerSelection[layers.Count];
-		for (var root = 0; root < layers.Count; root++)
+		// The bases first: what a layer takes out depends on what works in its base.
+		foreach (var root in Enumerable.Range(0, layers.Count).OrderBy(layerId => ancestries[layerId].Length))
 		{
 			var active = new bool[infos.Length];
+			var takenOut = overrides?.FindTakenOut(infos, layers, root);
 			var hiddenSources = new HashSet<object>();
 			var hiddenTargets = new HashSet<object>();
 			var claimedAxes = new HashSet<object>();
@@ -146,6 +156,7 @@ public sealed class LayerRoutingTable
 					var info = infos[index];
 					if (
 						info.LayerId != layerId
+						|| takenOut?[index] == true
 						|| (info.Source is { } source && hiddenSources.Contains(source))
 						|| (
 							info.Target is { } target && (hiddenTargets.Contains(target)
@@ -166,7 +177,7 @@ public sealed class LayerRoutingTable
 						continue;
 					}
 
-					if (layers[layerId].HideSameSource && info.Source is { } source)
+					if (layers[layerId].HideSameSource && info.Source is { } source && overrides?.HidesSameSource(info) != false)
 					{
 						hiddenSources.Add(source);
 					}
@@ -182,6 +193,7 @@ public sealed class LayerRoutingTable
 					}
 				}
 			}
+			overrides?.SetActive(root, active);
 			var start = 0;
 			selections[root] = new LayerSelection(
 				Slice(buttons.Length),
@@ -189,7 +201,8 @@ public sealed class LayerRoutingTable
 				Slice(macros.Length),
 				Slice(zones.Length),
 				Slice(mouse.Length),
-				Slice(scroll.Length));
+				Slice(scroll.Length),
+				[]);
 			continue;
 
 			ImmutableArray<bool> Slice(int length)
@@ -199,6 +212,28 @@ public sealed class LayerRoutingTable
 				start += length;
 				return [..result];
 			}
+		}
+
+		using var axisOutputs = new PooledList<int>();
+		var axisInfos = infos.AsSpan(buttons.Length, axes.Length);
+		using var outputPlaces = new PooledDictionary<object, int>();
+		for (var axis = 0; axis < axisInfos.Length; axis++)
+		{
+			if (outputPlaces.TryAdd(axisInfos[axis].Target!, axisOutputs.Count))
+				axisOutputs.Add(axis);
+		}
+		for (var layerId = 0; layerId < layers.Count; layerId++)
+		{
+			var outputs = new AxisOutputState[axisOutputs.Count];
+			Array.Fill(outputs, new(-1, BlockedAxisOutput.Center));
+			overrides?.FindRests(axisInfos, layerId, (layer, axis) => selections[layer].Axes[axis],
+				(axis, rest) => outputs[outputPlaces[axes[axis].Route.OutputBinding]] = new(-1, rest));
+			for (var axis = 0; axis < axisInfos.Length; axis++)
+			{
+				if (selections[layerId].Axes[axis])
+					outputs[outputPlaces[axisInfos[axis].Target!]] = new(axis, BlockedAxisOutput.Center);
+			}
+			selections[layerId] = selections[layerId] with { Outputs = [..outputs] };
 		}
 
 		using var lifecycleActionsOwner =  MemoryPool<LayerLifecycleActions>.Shared.Rent(layers.Count);
@@ -213,7 +248,8 @@ public sealed class LayerRoutingTable
 			[.. lifecycleActions],
 			ids.ToFrozenDictionary(LayerReference.LayerNameComparer),
 			cycles,
-			holds);
+			holds,
+			[..axisOutputs.Span]);
 
 		int Resolve(LayerReference reference) => ids.TryGetValue(reference, out var id)
 			? id

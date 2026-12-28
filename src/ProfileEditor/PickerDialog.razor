@@ -1,0 +1,168 @@
+@* The window for every choice: type to filter, arrows, Enter, Escape. It has no parameters, so a pane that renders often doesn't render it. *@
+@using Microsoft.JSInterop
+@inject IJSRuntime Js
+@if (_Page is { } question)
+{
+	<div class="pick-back" id="picker-back" @onpointerdown="Close" @onpointerdown:stopPropagation="true" @onclick:stopPropagation="true">
+		<div class="pick" id="picker" role="dialog" aria-modal="true" aria-label="@question.Title" @onpointerdown:stopPropagation="true"
+		     @onkeydown="OnKey" @onkeydown:stopPropagation="true">
+			<div class="pick-field">
+				<input class="f" id="picker-text" aria-label="@question.Title" placeholder="@question.Title" autocomplete="off" spellcheck="false"
+				       role="combobox" aria-expanded="true" aria-controls="pick-list" aria-activedescendant="@(_Rows.Count > 0 ? RowId(_Index) : null)"
+				       @bind:get="_Typed" @bind:set="SetTyped" @bind:event="oninput"/>
+			</div>
+			@*TODO: "Listening": press or move a control to find it, once the host sends the values of devices to the page. *@
+			@* A row must not take the focus from the text field. *@
+			<div class="pick-list" id="pick-list" role="listbox" aria-label="@question.Title" @onmousedown:preventDefault="true">
+				@if (Note(question) is { } note)
+				{
+					<p class="d pick-none" id="picker-none">@note</p>
+				}
+				@for (var number = 0; number < _Rows.Count; number++)
+				{
+					var index = number;
+					var row = _Rows[index];
+					@if (row.Heading is not null)
+					{
+						<div class="d pick-head">@row.Heading</div>
+					}
+					<button type="button" class="row pick-row @(index == _Index ? "on" : null)" id="@RowId(index)" role="option" tabindex="-1"
+					        aria-selected="@(index == _Index ? "true" : "false")" @onclick="() => Choose(row)">
+						<span class="nm @(row.Item.IsNew ? "pick-new" : null)">@ControlsFilter.Marked(row.Item.Text, row.TextHits)</span>
+						<span class="d nm small">@ControlsFilter.Marked(row.Item.Sub, row.SubHits)</span>
+						<span class="d small right">@row.Item.Category</span>
+					</button>
+				}
+			</div>
+		</div>
+	</div>
+}
+
+@code {
+	private static readonly Dictionary<string, string> Nearest = new() { ["block"] = "nearest" };
+
+	private PickerPage? _Page;
+	private List<PickerRow> _Rows = [];
+	private string _Typed = string.Empty;
+	private int _Index;
+	private string? _Opener;
+	private string? _Then;
+	private string? _Return;
+	private bool _Focus;
+	private bool _Reveal;
+
+	/// <param name="page">The first question.</param>
+	/// <param name="then">The id of the element that gets the focus after the last answer. Not set: the one that had it.</param>
+	public void Open(PickerPage page, string? then = null)
+	{
+		// Not "document.activeElement.id": Blazor remembers the object a property was found on, and would always read the first one.
+		using var focused = (Js as IJSInProcessRuntime)?.GetValue<IJSInProcessObjectReference?>("document.activeElement");
+		_Opener = focused?.GetValue<string?>("id");
+		_Then = then;
+		Show(page);
+		StateHasChanged();
+	}
+
+	private void Show(PickerPage page)
+	{
+		_Page = page;
+		_Focus = true;
+		SetTyped(string.Empty);
+	}
+
+	private void SetTyped(string? typed)
+	{
+		_Typed = typed ?? string.Empty;
+		_Rows = PickerSearch.Rows(_Page!, _Typed);
+		_Index = 0;
+		_Reveal = true;
+	}
+
+	private void Close()
+	{
+		_Page = null;
+		_Return = _Opener;
+	}
+
+	private void Choose(PickerRow row)
+	{
+		// Closed first, because the answer changes the profile and that renders the whole page.
+		_Page = null;
+		if (row.Item.Choose() is { } next)
+		{
+			Show(next);
+		}
+		else
+		{
+			_Return = _Then ?? _Opener;
+		}
+	}
+
+	private void OnKey(KeyboardEventArgs args)
+	{
+		switch (args.Key)
+		{
+			case "Escape":
+				Close();
+				break;
+			case "ArrowDown" when _Rows.Count > 0:
+				Go((_Index + 1) % _Rows.Count);
+				break;
+			case "ArrowUp" when _Rows.Count > 0:
+				Go((_Index + _Rows.Count - 1) % _Rows.Count);
+				break;
+			case "Enter" when _Rows.Count > 0:
+				Choose(_Rows[_Index]);
+				break;
+			case "Enter" or "ArrowDown" or "ArrowUp" or "Tab":
+				break;
+			default:
+				return;
+		}
+
+		ModeDom.PreventDefault(Js);
+	}
+
+	private void Go(int index)
+	{
+		_Index = index;
+		_Reveal = true;
+	}
+
+	protected override void OnAfterRender(bool firstRender)
+	{
+		if (_Focus)
+		{
+			_Focus = false;
+			ModeDom.Focus(Js, "picker-text");
+		}
+
+		if (_Reveal && _Page is not null && _Rows.Count > 0 && Js is IJSInProcessRuntime browser)
+		{
+			using var row = browser.Invoke<IJSInProcessObjectReference?>("document.getElementById", RowId(_Index));
+			row?.InvokeVoid("scrollIntoView", Nearest);
+		}
+
+		_Reveal = false;
+		var id = _Return;
+		_Return = null;
+		if (!string.IsNullOrEmpty(id))
+		{
+			ModeDom.Focus(Js, id);
+		}
+	}
+
+	private string? Note(PickerPage page)
+	{
+		if (page.IsText)
+		{
+			return _Rows.Count == 0 ? page.Hint : null;
+		}
+
+		return _Rows.Any(static row => !row.Item.IsNew) ? null
+			: _Typed.Length > 0 ? $"No match for “{_Typed}” in this list."
+			: "Nothing here yet.";
+	}
+
+	private static string RowId(int index) => $"pick-row-{index}";
+}

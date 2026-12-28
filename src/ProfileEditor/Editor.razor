@@ -1,0 +1,390 @@
+@* The frame of the editor: header, mode pane, the tab in the middle and the details. Each pane is its own component. *@
+@using System.Text.Json
+@using Microsoft.JSInterop
+@using Tab = SharpSticks.ProfileEditor.EditorTab
+@inject NavigationManager Navigation
+@inject IJSRuntime Js
+@implements IAsyncDisposable
+@if (_Failure is not null)
+{
+	<div class="ss @Theme"><p class="notice" id="failure">@_Failure</p></div>
+}
+else if (_Profiles is null)
+{
+	<div class="ss @Theme"><p class="notice">Connecting to SharpSticks…</p></div>
+}
+else if (_Work is not { } work)
+{
+	<div class="ss @Theme" @ondragenter="_OnDrag">
+		<header><ProfilePicker @ref="_Picker" Host="_Host!" Profiles="_Profiles.Value" OnOpen="OpenProfileAsync"/></header>
+		<p class="notice" id="empty">@(_Notice ?? "There is no profile yet. Click “Open a profile” to create or import one.")</p>
+	</div>
+}
+else
+{
+	<LiveScope Host="_Host!" Work="work" IsRunning="IsRunning">
+	<div class="ss frame @Theme" id="frame" tabindex="-1" @onkeydown="RootKey" @onmousedown="RootDown" @onmouseleave="RootLeave" @ondragenter="_OnDrag">
+		<header>
+			<div class="places">
+				<button class="b" id="back" aria-label="Back" title="@BackTip" disabled="@(BackEntry is null)" @onclick="() => Step(back: true)"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M9 2L4 7L9 12" stroke="currentColor" stroke-width="1.6" fill="none"></path></svg></button>
+				<button class="b" id="forward" aria-label="Forward" title="@ForwardTip" disabled="@(ForwardEntry is null)" @onclick="() => Step(back: false)"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M5 2L10 7L5 12" stroke="currentColor" stroke-width="1.6" fill="none"></path></svg></button>
+				<button class="b @(_ShowHistory ? "on" : null)" id="history-open" aria-label="History" aria-expanded="@(_ShowHistory ? "true" : "false")" title="Choose a place to go back or forward to (Alt+Down)" @onclick="OpenHistory"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M3 5L7 9L11 5" stroke="currentColor" stroke-width="1.6" fill="none"></path></svg></button>
+			</div>
+			<ProfilePicker @ref="_Picker" Host="_Host!" Profiles="_Profiles.Value" Work="work" OnOpen="OpenProfileAsync" OnShowProfile="() => Show(Tab.Profile)"/>
+			<span class="d nm" id="run-state"><LiveModeName Layers="work.Layers" IsRunning="IsRunning">@(IsRunning ? "Running" : "Not running")</LiveModeName></span>
+			<button class="b" id="run" disabled="@CannotStart" @onclick="ToggleRun"
+			        title="@(IsRunning ? "Stop this profile. The game then gets nothing from it."
+			               : CannotStart ? "The profile can’t run before its problems are fixed."
+			               : work.Pending > 0 ? "Start this profile as it was applied last. Your changes reach it with Apply."
+			               : "Start this profile. A profile that is running is stopped.")">@(IsRunning ? "Stop" : "Start")</button>
+			@*TODO: the branch between the profile and the running state, once a profile has more than one. *@
+			<button class="b search-open" id="search-open" title="Find any input, output, route, mode, curve or action. Tab switches the category." @onclick="OpenSearch">Search everything <span class="m">Shift Shift</span></button>
+			@if (_Notice is not null)
+			{
+				<span class="bad nm" id="notice" title="@_Notice">@_Notice</span>
+			}
+			else if (work is { Notice: not null, NoticeAsks: true })
+			{
+				<button class="q nm" id="notice" title="@work.Notice Click for the list." @onclick="() => { _ShowProblems = true; }">@work.Notice</button>
+			}
+			else if (work.Notice is not null)
+			{
+				<span class="nm" id="notice" title="@work.Notice">@work.Notice</span>
+			}
+			@*TODO: Listen, once the app sends what is pressed and moved on a device. *@
+			<button class="b" id="undo" title="Undo the last change (Ctrl+Z)" disabled="@(!work.CanUndo)" @onclick="work.Undo">Undo</button>
+			<button class="b" id="redo" title="Redo (Ctrl+Y or Ctrl+Shift+Z)" disabled="@(!work.CanRedo)" @onclick="work.Redo">Redo</button>
+			<button class="b" id="theme" @onclick="ToggleTheme">@(_Light ? "Dark theme" : "Light theme")</button>
+			@if (work.Problems.Length > 0)
+			{
+				<button class="q @(work.Errors > 0 ? "bad" : null)" id="to-fix" title="@(work.Errors > 0 ? "The profile can’t run before these are fixed. Click for the list." : "Things that may not work as expected. Click for the list.")"
+				        @onclick="() => { _ShowProblems = !_ShowProblems; }">@(work.Errors > 0 ? $"{work.Errors} to fix" : $"{work.Problems.Length} to check")</button>
+			}
+			<button class="b @(work.Pending > 0 ? "on" : null)" id="apply" disabled="@(!CanApply)"
+			        title="@(IsRunning ? "Save the changes and start the profile again with them." : "Save the changes. The profile is not started.")"
+			        @onclick="ApplyAsync">@(work.Pending > 0 ? $"Apply {work.Pending}" : "Applied")</button>
+		</header>
+		<div class="body">
+			<ModePane Work="work"/>
+			<main>
+				@switch (_Tab)
+				{
+					case Tab.Inputs:
+						<InputsPane @key="_ListKey" Work="work" Tabs="Tabs" OnShowRoute="ShowRouteHere"/>
+						break;
+					case Tab.Outputs:
+						<OutputsPane @key="_ListKey" Work="work" Tabs="Tabs" OnShowRoute="ShowRouteHere"/>
+						break;
+					case Tab.Devices:
+						<DevicesPane Work="work" Tabs="Tabs" Host="_Host" OnShowInputs="() => Show(Tab.Inputs)" OnShowOutputs="() => Show(Tab.Outputs)"/>
+						break;
+					case Tab.Profile:
+						<ProfilePane Work="work" Tabs="Tabs" Host="_Host" IsRunning="IsRunning" OnToggleRun="ToggleRun"/>
+						break;
+					default:
+						<RoutesPane @key="_ListKey" Work="work" Tabs="Tabs"/>
+						break;
+				}
+			</main>
+			<aside aria-label="Details">
+				@if (_ShowProblems)
+				{
+					<div class="h">Problems<button class="q" style="margin-left: auto" @onclick="() => { _ShowProblems = false; }">Close</button></div>
+					@foreach (var problem in work.Problems)
+					{
+						<button class="row problem" disabled="@(PlaceText.Of(work, problem) is null)" @onclick="() => GoToAsync(problem)">
+							<span class="@(problem.Severity == ProblemSeverity.Error ? "bad" : "d")">@ProblemText.Message(work, problem)</span>
+							<span class="m d small">@problem.Path</span>
+						</button>
+					}
+				}
+				else if (_Tab == Tab.Profile && ImportInfo.IsOpen(work))
+				{
+					<ImportSummary Work="work" OnGo="GoToAsync"/>
+				}
+				else if (_Tab == Tab.Devices)
+				{
+					<DevicesDetails Work="work" OnShowInputs="() => Show(Tab.Inputs)" OnShowOutputs="() => Show(Tab.Outputs)"/>
+				}
+				else if (_Tab == Tab.Inputs)
+				{
+					<AxisDetails Work="work" OnShowRoute="ShowRoute"><DetailsPane Work="work"/></AxisDetails>
+				}
+				else
+				{
+					<DetailsPane Work="work"/>
+				}
+			</aside>
+		</div>
+		@if (_OldDraft is not null)
+		{
+			<DraftQuestion Draft="_OldDraft" OnKeep="KeepOldDraft" OnDiscard="DiscardOldDraftAsync"/>
+		}
+		@if (_ShowHistory)
+		{
+			<HistoryList Visits="Visits" Current="_History.Current?.Number ?? 0" OnPick="PickVisit" OnClose="CloseHistory"/>
+		}
+		@if (_Search is not null)
+		{
+			<SearchPopup Items="_Search" New="NewItems" OnRun="RunAsync" OnClose="CloseSearch"/>
+		}
+	</div>
+	</LiveScope>
+}
+
+@code {
+	private ProfilePicker? _Picker;
+	private EventCallback<DragEventArgs> _OnDrag;
+	private HostConnection? _Host;
+	private string? _Failure;
+	private string? _Notice;
+	private ImmutableArray<StoredProfile>? _Profiles;
+	private Workspace? _Work;
+	private Tab _Tab;
+	private bool _Light;
+	private bool _ShowProblems;
+	private bool _Applying;
+
+	private bool CanApply => _Work is { Pending: > 0, Errors: 0 } && !_Applying;
+	private string? Theme =>_Light ? "light" : null;
+	private bool IsRunning => _Profiles?.FirstOrDefault(profile => profile.Id == _Work?.ProfileId)?.IsRunning == true;
+
+	// The buttons that switch the middle of the page. Each pane puts them at the start of its header line.
+	private RenderFragment Tabs => @<text>
+		<button class="b @(_Tab == Tab.Routes ? "on" : null)" id="tab-routes" title="What this mode does, one line per route." @onclick="() => Show(Tab.Routes)">Routes</button>
+		<button class="b @(_Tab == Tab.Inputs ? "on" : null)" id="tab-inputs" title="Every button and axis of a device, with or without a route." @onclick="() => Show(Tab.Inputs)">Inputs</button>
+		<button class="b @(_Tab == Tab.Outputs ? "on" : null)" id="tab-outputs" title="Every vJoy button and axis, mouse action and key a profile can send." @onclick="() => Show(Tab.Outputs)">Outputs</button>
+		<button class="b @(_Tab == Tab.Devices ? "on" : null)" id="tab-devices" title="The sticks, pedals and virtual devices this profile uses, and what is connected." @onclick="() => Show(Tab.Devices)">Devices</button>
+		<button class="b @(_Tab == Tab.Profile ? "on" : null)" id="tab-profile" title="When this profile runs, and its saved versions." @onclick="() => Show(Tab.Profile)">Profile</button>
+	</text>;
+
+	protected override async Task OnInitializedAsync()
+	{
+		_OnDrag = ProfilePicker.WhenDragged(() => _Picker);
+		try
+		{
+			_Light = await Js.InvokeAsync<string?>("localStorage.getItem", "sharpsticks.theme") == "light";
+			var uri = new Uri(Navigation.Uri);
+			var token = await TakeTokenAsync(uri);
+			StartHistory();
+			if (token is null)
+			{
+				_Failure = "Open the editor from the SharpSticks icon next to the clock.";
+				return;
+			}
+
+			_Host = new();
+			_Host.Closed += reason => InvokeAsync(() =>
+			{
+				_Failure = reason ?? "The connection was closed.";
+				StateHasChanged();
+			});
+			_Host.On("profiles.status", message =>
+			{
+				_Profiles = ReadProfiles(message);
+				StateHasChanged();
+			});
+			var hello = await _Host.ConnectAsync(new($"ws://{uri.Authority}/ws"), token);
+			_Profiles = ReadProfiles(hello);
+			if (_Profiles is [var first, ..])
+			{
+				await LoadAsync(RememberedProfile ?? (_Profiles.Value.FirstOrDefault(static profile => profile.IsRunning) ?? first).Id);
+				await ReturnAsync();
+			}
+		}
+		catch (Exception exception) when (exception is HostException or System.Net.WebSockets.WebSocketException)
+		{
+			_Failure = exception.Message;
+		}
+	}
+
+	// The token arrives behind the # and leaves the address at once, so that it is in no history
+	// entry and no bookmark. The tab keeps it for a reload.
+	private async Task<string?> TakeTokenAsync(Uri uri)
+	{
+		const string prefix = "#token=";
+		if (uri.Fragment.StartsWith(prefix, StringComparison.Ordinal))
+		{
+			var token = uri.Fragment[prefix.Length..];
+			await Js.InvokeVoidAsync("sessionStorage.setItem", "sharpsticks.token", token);
+			await Js.InvokeVoidAsync("history.replaceState", null, "", uri.AbsolutePath);
+			return token;
+		}
+
+		return await Js.InvokeAsync<string?>("sessionStorage.getItem", "sharpsticks.token");
+	}
+
+	private static ImmutableArray<StoredProfile> ReadProfiles(JsonElement reply) =>
+	[
+		..reply.GetProperty("profiles").EnumerateArray().Select(static profile => new StoredProfile
+		{
+			Id = profile.GetProperty("profile").GetString()!,
+			Name = profile.GetProperty("name").GetString()!,
+			File = profile.GetProperty("file").GetString()!,
+			IsRunning = profile.GetProperty("state").GetString() == "running",
+		}),
+	];
+
+	private async Task OpenProfileAsync(ProfileChoice choice) => await Try(async () =>
+	{
+		// The open one keeps its changes.
+		if (choice.IsNew || choice.Id != _Work?.ProfileId)
+		{
+			_Profiles = ReadProfiles(await _Host!.AskAsync("profiles.get"));
+			await LoadAsync(choice.Id);
+			if (choice.IsNew)
+			{
+				Show(choice.IsImport ? Tab.Profile : Tab.Routes);
+			}
+		}
+
+		// Arrows and typing go to the list at once.
+		_FocusNext = FocusList;
+	});
+
+	// Profiles with changes that aren't applied, with all their undo steps. The app has only the result, as a draft.
+	private readonly Dictionary<string, Workspace> _Unapplied = new(ProfileIds.Comparer);
+
+	private async Task LoadAsync(string profileId)
+	{
+		await SaveDraftAsync();
+		OldDraft? old = null;
+		if (!_Unapplied.TryGetValue(profileId, out var next))
+		{
+			(next, old) = await FetchAsync(profileId);
+		}
+
+		if (_Work is not null)
+		{
+			_Work.Changed -= OnWorkChanged;
+			if (_Work.Pending > 0)
+			{
+				_Unapplied[_Work.ProfileId] = _Work;
+			}
+		}
+
+		_Unapplied.Remove(profileId);
+		_Work = next;
+		_OldDraft = old;
+		if (old is not null)
+		{
+			_FocusNext = FocusList;
+		}
+
+		_Work.Changed += OnWorkChanged;
+		PaneSelection.Of(_Work).Changed -= OnWorkChanged;
+		PaneSelection.Of(_Work).Changed += OnWorkChanged;
+		_ShowProblems = false;
+		_Notice = null;
+	}
+
+	private void OnWorkChanged()
+	{
+		StateHasChanged();
+		SaveDraftSoon();
+	}
+
+	private void Show(Tab tab)
+	{
+		_Tab = tab;
+		_ShowProblems = false;
+	}
+
+	private void ShowRoute(RouteDto route)
+	{
+		_IsExplicit = true;
+		_Tab = Tab.Routes;
+		_ShowProblems = false;
+		_Work!.SelectLayer(route.Layer);
+		_Work.SelectRoute(route.Id);
+	}
+
+	// From a list of controls: an inherited route is shown in the mode being edited, not in its own.
+	private void ShowRouteHere(RouteDto route)
+	{
+		if (ModeRoutes.For(_Work!).Any(row => row.Line.Route.Id == route.Id))
+		{
+			_IsExplicit = true;
+			_Tab = Tab.Routes;
+			_ShowProblems = false;
+			_Work!.SelectRoute(route.Id);
+		}
+		else
+		{
+			ShowRoute(route);
+		}
+	}
+
+	private async Task ToggleTheme()
+	{
+		_Light = !_Light;
+		await Js.InvokeVoidAsync("localStorage.setItem", "sharpsticks.theme", _Light ? "light" : "dark");
+	}
+
+	private async Task ApplyAsync()
+	{
+		_Applying = true;
+		var work = _Work!;
+
+		// Stays like this if it fails. The draft is then saved again: another page's Apply may have deleted it.
+		_Drafted.Remove(work.ProfileId);
+		await Try(async () =>
+		{
+			var sent = work.Document;
+			var reply = await _Host!.AskAsync("profile.apply", json =>
+			{
+				json.WriteString("profile", work.ProfileId);
+				json.WriteNumber("baseRevision", work.Revision);
+				json.WritePropertyName("document");
+				json.WriteRawValue(ProfileJson.Write(sent));
+			});
+			_Drafted[work.ProfileId] = sent;
+			work.MarkApplied(reply.GetProperty("revision").GetInt32(), sent);
+
+			// The name in the list of profiles may have changed.
+			_Profiles = ReadProfiles(await _Host.AskAsync("profiles.get"));
+		});
+		_Applying = false;
+
+		// Changes made in the meantime, or all of them if it was refused. At once: the message may ask for a reload.
+		await SaveDraftAsync();
+	}
+
+	// Start runs what was applied last. Problems of changes that aren't applied don't matter to it.
+	// An imported profile is the exception: it is stored with its errors, so what was applied last can't run either.
+	private bool CannotStart => _Work is { } work && !IsRunning && work.Errors > 0 && (work.Pending == 0 || work.Document.Origin is not null);
+
+	// The app says when it has started or stopped, with the event profiles.status.
+	private async Task ToggleRun() => await Try(() => _Host!.AskAsync("profile.run", json =>
+	{
+		json.WriteString("profile", _Work!.ProfileId);
+		json.WriteString("mode", IsRunning ? "stop" : "manual");
+	}));
+
+	private async Task Try(Func<Task> action)
+	{
+		try
+		{
+			_Notice = null;
+			await action();
+		}
+		catch (HostException exception)
+		{
+			_Notice = exception.Message;
+		}
+		catch (ProfileException exception)
+		{
+			_Notice = exception.Message;
+		}
+	}
+
+	public async ValueTask DisposeAsync()
+	{
+		_DraftWait?.Cancel();
+		_History?.Dispose();
+		if (_Host is not null)
+		{
+			await _Host.DisposeAsync();
+		}
+	}
+}

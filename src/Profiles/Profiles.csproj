@@ -12,6 +12,7 @@
 
     <ItemGroup>
         <InternalsVisibleTo Include="$(PackageRootName).Console"/>
+        <InternalsVisibleTo Include="$(PackageRootName).ProfileEditor"/>
         <InternalsVisibleTo Include="$(PackageRootName).Tests"/>
     </ItemGroup>
 

@@ -1,0 +1,19 @@
+@* Whether the button of the route is pressed. Nothing without live values. *@
+@inherits LivePart
+@if (_IsPressed is { } isPressed)
+{
+	<p class="note" id="live-button">@Text <span class="@(isPressed ? "live" : null)">@(isPressed ? "pressed" : "released")</span></p>
+}
+
+@code {
+	private bool? _IsPressed;
+
+	[Parameter] public string Text { get; set; } = "Input and output are";
+
+	protected override bool Update()
+	{
+		var before = _IsPressed;
+		_IsPressed = Sample is { IsLive: true } sample ? ShowsPress(sample.Normalized != 0.0) : null;
+		return _IsPressed != before;
+	}
+}

@@ -1,0 +1,285 @@
+@* The graph of a route's curve with its handles, drawn with the runtime's own curve code. *@
+@using Microsoft.JSInterop
+@inject IJSRuntime Js
+<svg id="graph" class="curve-graph" viewBox="0 0 388 268" role="img" aria-label="Curve: input left to right, output bottom to top"
+     @onpointerdown="e => OnDown(e, Handle.Live)" @onpointermove="OnMove" @onpointerup="OnUp" @onpointercancel="OnUp">
+	<path d="M12 134H376M194 12V256" stroke="var(--dim)" stroke-width="1" fill="none"/>
+	<path d="M103 12V256M285 12V256M12 73H376M12 195H376M12 12H376V256H12Z" stroke="var(--line)" stroke-width="1" fill="none"/>
+	<path id="other-path" d="@_OtherPath" stroke="var(--dim)" stroke-width="1.2" stroke-dasharray="4 3" fill="none"/>
+	<path id="curve-path" d="@_Path" stroke="var(--ac)" stroke-width="1.8" fill="none"/>
+	<LiveMix RouteId="@RouteId" Preview="Preview" Path="@_MixPath" PathAt="MixPath"/>
+	<LiveDot RouteId="@RouteId" Preview="Preview" Input="Input" Output="Output" IsCross="true"/>
+	@if (!ReadOnly)
+	{
+		@foreach (var (handle, id, label, tip) in Handles)
+		{
+			if (handle == Handle.Linear && Math.Abs(Shown.Exponent - 1.0) <= 0.05)
+			{
+				continue;
+			}
+
+			var (x, y) = At(handle);
+			var isEnd = handle == Handle.End;
+			<g @key="id">
+				<circle id="@id" cx="@F(X(x))" cy="@F(Y(y))" r="6" fill="var(--bg)" stroke="var(--ac)" stroke-width="2" style="cursor: move"
+				        @onpointerdown="e => OnDown(e, handle)" @onpointerdown:stopPropagation="true"><title>@tip</title></circle>
+				<text x="@F(X(x) + (isEnd ? -10 : 9))" y="@F(isEnd ? Math.Max(24.0, Y(y) - 8.0) : Y(y) + 15.0)" font-size="11"
+				      text-anchor="@(isEnd ? "end" : "start")" fill="var(--ac)">@label</text>
+			</g>
+		}
+	}
+	<LiveDot RouteId="@RouteId" Preview="Preview" Input="Input" Output="Output"/>
+</svg>
+
+@code {
+	private enum Handle
+	{
+		Live,
+		End,
+		Exponent,
+		Linear,
+	}
+
+	private static readonly (Handle Handle, string Id, string Label, string Tip)[] Handles =
+	[
+		(Handle.End, "handle-end", "max, saturation", "Drag up or down for Max, left or right for Saturation. Hold Shift for finer steps."),
+		(Handle.Exponent, "handle-exponent", "exponent", "Drag up or down to change the exponent. Hold Shift for finer steps."),
+		(Handle.Linear, "handle-linear", "linear share", "Drag up or down to change how strongly the center responds. The middle of the curve stays where it is, so the exponent changes along with the linear share. Hold Shift for finer steps."),
+	];
+
+	// The handles sit at these shares of the travel up to the saturation.
+	private const double ExponentAt = 0.5;
+	private const double LinearAt = 0.2;
+
+	private (CurveDto Curve, CurveDto? Other, double? Share, bool IsPrecision)? _Drawn;
+	private string _Path = string.Empty;
+	private string _OtherPath = "M0 0";
+	private string _MixPath = "M0 0";
+	private AxisCurve Shown { get; set; } = new();
+	private IRuntimeAxisModifier _Modifier = null!;
+	private Handle? _Dragging;
+	private double _Scale = 1.0;
+
+	// Where the drag is, in values of the graph, and where the pointer was last.
+	private double _X, _Y, _ClientX, _ClientY;
+
+	// Where a drag of the linear share began.
+	private double _YStart, _LinearStart, _MiddleStart;
+
+	/// <summary>The route whose live values the graph shows.</summary>
+	[Parameter] public string? RouteId { get; set; }
+
+	/// <summary>Set if the route has changes that are not applied.</summary>
+	[Parameter] public LivePreview? Preview { get; set; }
+
+	/// <summary>The curve being edited.</summary>
+	[Parameter, EditorRequired] public CurveDto Curve { get; set; } = null!;
+
+	/// <summary>The other curve of a blend.</summary>
+	[Parameter] public CurveDto? Other { get; set; }
+
+	/// <summary>The share of the precision curve in the blend. Null if it isn't known.</summary>
+	[Parameter] public double? Share { get; set; }
+
+	/// <summary>The curve being edited is the precision curve of the blend.</summary>
+	[Parameter] public bool IsPrecision { get; set; }
+
+	/// <summary>The value that goes into the curve now.</summary>
+	[Parameter] public double Input { get; set; }
+
+	/// <summary>The value the route gives now. NaN if it isn't known.</summary>
+	[Parameter] public double Output { get; set; }
+
+	[Parameter] public bool ReadOnly { get; set; }
+
+	/// <summary>The changed curve, and a key that is the same for all changes of one drag.</summary>
+	[Parameter] public EventCallback<(CurveDto Curve, string Key)> OnChange { get; set; }
+
+	[Parameter] public EventCallback OnStepEnded { get; set; }
+
+	/// <summary>The input was moved in the graph: the value that goes into the curve, and whether in fine steps.</summary>
+	[Parameter] public EventCallback<(double Value, bool Fine)> OnInput { get; set; }
+
+	protected override void OnParametersSet()
+	{
+		var next = (Curve, Other, Share, IsPrecision);
+		if (_Drawn == next)
+		{
+			return;
+		}
+
+		_Drawn = next;
+		Shown = Curves.ToCurve(Curve);
+		_Modifier = Curves.Runtime(Shown);
+		_Path = Path(Apply);
+		if (Other is null)
+		{
+			_OtherPath = _MixPath = "M0 0";
+			return;
+		}
+
+		var other = Curves.Runtime(Curves.ToCurve(Other));
+		_OtherPath = Path(x => other.Apply(x, null!, ApplyMode.Peek));
+		_MixPath = Share is { } share ? MixPath(share) : "M0 0";
+	}
+
+	private string MixPath(double share)
+	{
+		if (Other is null)
+		{
+			return "M0 0";
+		}
+
+		var other = Curves.Runtime(Curves.ToCurve(Other));
+		return Path(x => IsPrecision
+			? other.Apply(x, null!, ApplyMode.Peek) * (1.0 - share) + Apply(x) * share
+			: Apply(x) * (1.0 - share) + other.Apply(x, null!, ApplyMode.Peek) * share);
+	}
+
+	private double Apply(double x) => _Modifier.Apply(x, null!, ApplyMode.Peek);
+
+	private static string Path(Func<double, double> curve)
+	{
+		var text = new System.Text.StringBuilder(Curves.Points * 12);
+		for (var index = 0; index < Curves.Points; index++)
+		{
+			var x = -1.0 + 2.0 * index / (Curves.Points - 1);
+			text.Append(index == 0 ? 'M' : 'L').Append(F(X(x))).Append(' ').Append(F(Y(Math.Clamp(curve(x), -1.0, 1.0))));
+		}
+
+		return text.ToString();
+	}
+
+	private (double X, double Y) At(Handle handle)
+	{
+		var x = Shown.Saturation * handle switch
+		{
+			Handle.Exponent => ExponentAt,
+			Handle.Linear => LinearAt,
+			_ => 1.0,
+		};
+		return (x, Math.Clamp(Apply(x), -1.0, 1.0));
+	}
+
+	private async Task OnDown(PointerEventArgs args, Handle handle)
+	{
+		if (args.Button != 0)
+		{
+			return;
+		}
+
+		var place = DetailsRect.Capture(Js, "graph", args.PointerId);
+		_Scale = Math.Max(place.Width, 1.0) / 388.0;
+		_Dragging = handle;
+		(_ClientX, _ClientY) = (args.ClientX, args.ClientY);
+		await OnStepEnded.InvokeAsync();
+		if (handle == Handle.Live)
+		{
+			(_X, _Y) = (((args.ClientX - place.Left) / _Scale - 194.0) / 182.0, 0.0);
+			await Drag(args.ShiftKey);
+		}
+		else
+		{
+			// Relative to the handle and not to the pointer, so that touching it changes nothing.
+			(_X, _Y) = At(handle);
+			(_YStart, _LinearStart) = (_Y, Shown.LinearShare);
+			// The middle of the curve without its maximum: the linear-share handle keeps it.
+			_MiddleStart = Shown.LinearShare * 0.5 + (1.0 - Shown.LinearShare) * Math.Pow(0.5, Shown.Exponent);
+		}
+	}
+
+	private async Task OnMove(PointerEventArgs args)
+	{
+		if (_Dragging is null || (args.ClientX == _ClientX && args.ClientY == _ClientY))
+		{
+			return;
+		}
+
+		var step = (args.ShiftKey ? 0.1 : 1.0) / _Scale;
+		_X += (args.ClientX - _ClientX) * step / 182.0;
+		_Y -= (args.ClientY - _ClientY) * step / 122.0;
+		(_ClientX, _ClientY) = (args.ClientX, args.ClientY);
+		await Drag(args.ShiftKey);
+	}
+
+	private async Task OnUp(PointerEventArgs args)
+	{
+		if (_Dragging is not null)
+		{
+			_Dragging = null;
+			await OnStepEnded.InvokeAsync();
+		}
+	}
+
+	private async Task Drag(bool fine)
+	{
+		var curve = Shown;
+		switch (_Dragging)
+		{
+			case Handle.Live:
+				await OnInput.InvokeAsync((Math.Clamp(_X, -1.0, 1.0), fine));
+				break;
+			case Handle.End:
+				await Change(curve with
+				{
+					Saturation = Round(Math.Clamp(_X, 0.1, 1.0)),
+					// A curve that is upside down stays so until it is dragged over the middle.
+					Max = Round(Math.Clamp(_Y, curve.Max < 0.0 ? -1.0 : 0.0, 1.0)),
+				}, "curve.end");
+				break;
+			// Without a maximum, or as a straight line only, the curve has no exponent to see.
+			case Handle.Exponent when !curve.IsFlat && curve.LinearShare < 0.99:
+				var power = Math.Clamp((_Y / curve.Max - curve.LinearShare * ExponentAt) / (1.0 - curve.LinearShare), 0.001, 0.99);
+				await Change(curve with { Exponent = Round(Math.Clamp(Math.Log(power) / Math.Log(ExponentAt), 0.2, 6.0)) }, "curve.exponent");
+				break;
+			case Handle.Linear when !curve.IsFlat:
+				// Not where the handle would have to be for the pointer: near the middle of the graph the
+				// straight line and the curve are a few pixels apart, and the whole range would fit in
+				// those. Half the height of the graph is the whole range instead, in the direction the
+				// handle moves.
+				// The middle of the curve stays where it was when the drag began: the exponent is solved
+				// again for each share. Otherwise more linear share looks the same as less exponent.
+				var up = (_MiddleStart > 0.5 ? -1 : 1) * Math.Sign(curve.Max);
+				// The share at which the exponent would leave its range.
+				var limit = Math.Pow(0.5, _MiddleStart < 0.5 ? 6.0 : 0.2);
+				var most = Math.Abs(0.5 - limit) < 1e-9 ? 0.0 : Math.Clamp((_MiddleStart - limit) / (0.5 - limit), 0.0, 1.0);
+				var share = Round(Math.Clamp(_LinearStart + up * (_Y - _YStart), 0.0, Math.Max(most, 0.0)));
+				// No dead travel after the pointer went past an end.
+				_Y = _YStart + up * (share - _LinearStart);
+				if (share < 1.0)
+				{
+					var rest = Math.Max(1e-6, (_MiddleStart - share * 0.5) / (1.0 - share));
+					await Change(curve with { LinearShare = share, Exponent = Round(Math.Clamp(Math.Log(rest) / Math.Log(0.5), 0.2, 6.0)) }, "curve.linear");
+				}
+
+				break;
+		}
+
+		double Round(double value) => Math.Round(value, fine ? 3 : 2);
+	}
+
+	private async Task Change(AxisCurve curve, string key)
+	{
+		if (curve != Shown)
+		{
+			await OnChange.InvokeAsync((ToDto(Curve, curve), key));
+		}
+	}
+
+	/// <summary>A value that is the library's usual one stays out of the file.</summary>
+	public static CurveDto ToDto(CurveDto previous, AxisCurve curve)
+	{
+		var usual = new AxisCurve();
+		return previous with
+		{
+			Max = curve.Max == usual.Max ? null : curve.Max,
+			Exponent = curve.Exponent == usual.Exponent ? null : curve.Exponent,
+			LinearShare = curve.LinearShare == usual.LinearShare ? null : curve.LinearShare,
+			Saturation = curve.Saturation == usual.Saturation ? null : curve.Saturation,
+		};
+	}
+
+	internal static double X(double value) => 194.0 + value * 182.0;
+	internal static double Y(double value) => 134.0 - value * 122.0;
+	private static string F(double value) => value.ToString("0.##", CultureInfo.InvariantCulture);
+}

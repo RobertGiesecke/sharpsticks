@@ -53,8 +53,11 @@ internal sealed record MergeAxesModifier : IAxisModifier,
 		double secondOffset,
 		IRuntimeAxisModifier? secondModifier,
 		IRuntimeAxisModifier? firstModifier,
-		MergeMode mode) : IRuntimeAxisModifier
+		MergeMode mode) : IRuntimeAxisModifier, IBlendingRuntimeModifier
 	{
+		// Of the first input, like the raw and normalized values of the route.
+		public double? Blend => (firstModifier as IBlendingRuntimeModifier)?.Blend;
+
 		// No state of its own, but the child modifiers may be stateful — so
 		// the mode is forwarded to every child evaluation.
 		public double Apply(double input, InputFrame frame, ApplyMode applyMode = ApplyMode.Update)

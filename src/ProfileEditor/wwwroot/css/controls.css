@@ -1,0 +1,12 @@
+/* Styles of this pane only. Shared classes are in app.css. */
+.ss .ctl-devices { display: flex; gap: 4px; margin-left: 8px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.ss .ctl-devices .b { flex: none; }
+.ss .ctl-scopes { gap: 4px; font-weight: 400; }
+.ss .ctl-scopes > .d { margin-right: 4px; }
+.ss .ctl-filter { margin-left: 6px; }
+.ss .ctl-keys { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.ss .ctl-list { flex: 1; min-height: 0; overflow-y: auto; outline: none; }
+.ss .row.ctl { grid-template-columns: 52px 76px minmax(0, 1fr) 14px minmax(0, 1.2fr) 76px; min-height: 28px; }
+.ss .row.ctl .f { height: 22px; margin: 2px 0 2px -7px; width: calc(100% + 7px); }
+.ss .ctl-bar { height: 6px; background: var(--up); border: 1px solid var(--line); }
+.ss .ctl-empty { margin: 0; padding: 14px 10px; }

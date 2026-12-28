@@ -1,0 +1,27 @@
+@* The zones on the strip of their axis and where the axis is: live, or the simulated input. *@
+@inherits LivePart
+@{
+	var strip = ZoneStrip.Of(Source);
+	var value = LiveZones.Value(Sample, Source, Simulated);
+}
+@foreach (var zone in Route.Zones)
+{
+	var (from, to) = (strip.X(zone.Min), strip.X(zone.Max));
+	<rect @key="zone.Id" x="@F(Math.Min(from, to))" y="22" width="@F(Math.Abs(to - from))" height="14" fill="@(LiveZones.IsActive(zone, value) ? "var(--live)" : "var(--ac)")" fill-opacity="0.55"/>
+}
+<path d="@string.Concat(Route.Zones.Select(zone => $"M{F(strip.X(zone.Min))} 14V44M{F(strip.X(zone.Max))} 14V44"))" stroke="var(--ac)" stroke-width="3" fill="none"/>
+<path d="@($"M{F(strip.X(value))} 10V48")" stroke="var(--live)" stroke-width="2" fill="none"/>
+
+@code {
+	[Parameter, EditorRequired] public ZonesRouteDto Route { get; set; } = null!;
+
+	/// <summary>The axis as the route reads it, see <see cref="RouteReading"/>.</summary>
+	[Parameter, EditorRequired] public AxisSourceDto Source { get; set; } = null!;
+
+	/// <summary>Where the axis is while nothing is live.</summary>
+	[Parameter] public double Simulated { get; set; }
+
+	protected override string? Key => Route.Id;
+
+	private static string F(double value) => value.ToString("0.##", CultureInfo.InvariantCulture);
+}

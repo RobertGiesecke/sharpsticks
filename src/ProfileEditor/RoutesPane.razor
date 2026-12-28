@@ -1,0 +1,207 @@
+@* The routes of the selected mode, its own and the inherited ones. *@
+@using Microsoft.JSInterop
+@inject IJSRuntime Js
+<div class="h">
+	@Tabs
+	<span id="routes-mode">@RouteRowsBuilder.ModeName(Work.Layer)</span>
+	<span class="d rt-count" id="routes-count">@_Count</span>
+	@if (_Filter.Length > 0)
+	{
+		<span class="m live" id="routes-filter">Filter: @_Filter</span>
+		<button class="q" id="routes-clear" title="Show all routes again (Esc)" @onclick="ClearAsync">Clear</button>
+	}
+	<span style="margin-left: auto"></span>
+	<PickerButton Id="route-add" Class="q" Title="Choose an input and an output. The route belongs to the selected mode." Then="routes-list"
+	              Page="() => PickerRoutes.Add(Work, () => SetFilter(string.Empty))">Add route</PickerButton>
+</div>
+@* The outer element has the focus and the inner one scrolls. So the browser doesn't scroll on the arrow keys by itself. *@
+<div class="rt-list" id="routes-list" @ref="_List" tabindex="0" @onkeydown="OnKeyAsync" @onclick="FocusListAsync"
+     aria-label="Routes. Type to filter, arrows to move, Enter to override an inherited route, Delete to remove one of this mode.">
+	<LiveScreen class="rt-scroll" Id="routes-scroll" tabindex="-1" Routes="[.._Found.Select(static found => found.View.Route.Id)]">
+		@foreach (var found in _Found)
+		{
+			<RouteRowLine @key="(_LayerId, found.View.Route.Id)" View="found.View" InputHits="found.InputHits" OutputHits="found.OutputHits"
+			              Selected="found.View.Route.Id == Work.RouteId" OnPick="Pick" OnOpen="Open"/>
+		}
+		@if (_Found.Count == 0)
+		{
+			@*TODO: "or press Listen and move a control", once Listen exists. *@
+			<p class="d rt-none" id="routes-none">@(_Filter.Length > 0 ? $"Nothing contains “{_Filter}”. Esc clears the filter." : "No routes yet. Add one with Add route.")</p>
+		}
+	</LiveScreen>
+</div>
+
+@code {
+	private const int PageRows = 10;
+
+	private readonly RouteRowsBuilder _Builder = new();
+	private ElementReference _List;
+	private ImmutableArray<RouteRowView> _Rows = [];
+	private List<FoundRoute> _Found = [];
+	private ProfileDocument? _Document;
+	private string? _LayerId;
+	private string _Filter = string.Empty;
+	private string _Count = string.Empty;
+
+	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+	[Parameter] public RenderFragment? Tabs { get; set; }
+
+	protected override void OnParametersSet()
+	{
+		// Selecting a route comes through here too and changes no row.
+		var layerId = Work.Layer.Id;
+		if (ReferenceEquals(_Document, Work.Document) && _LayerId == layerId)
+		{
+			return;
+		}
+
+		if (_LayerId != layerId)
+		{
+			_Filter = string.Empty;
+		}
+
+		(_Document, _LayerId) = (Work.Document, layerId);
+
+		// Rows that look as before stay the same instance and are not rendered again.
+		var before = new Dictionary<string, RouteRowView>(_Rows.Length);
+		foreach (var row in _Rows)
+		{
+			before[row.Route.Id] = row;
+		}
+
+		_Rows = [.._Builder.Build(Work).Select(row => before.TryGetValue(row.Route.Id, out var old) && old.SameAs(row) ? old : row)];
+		var own = _Rows.Count(static row => row.IsOwn);
+		_Count = ProfileIds.IsMain(layerId)
+			? own == 1 ? "1 route" : $"{own} routes"
+			: $"{own} set here, {_Rows.Length - own} inherited";
+		Find();
+	}
+
+	protected override async Task OnAfterRenderAsync(bool firstRender)
+	{
+		// The list takes the keys as soon as its tab is opened.
+		if (firstRender)
+		{
+			await FocusListAsync();
+		}
+	}
+
+	private void Find() => _Found = RouteRowsFilter.Apply(_Rows, _Filter);
+
+	private Task FocusListAsync() => _List.FocusAsync(preventScroll: true).AsTask();
+
+	private void SetFilter(string filter)
+	{
+		if (filter != _Filter)
+		{
+			_Filter = filter;
+			Find();
+		}
+	}
+
+	private async Task ClearAsync()
+	{
+		SetFilter(string.Empty);
+		await FocusListAsync();
+	}
+
+	private void Pick(RouteRowView row) => Work.SelectRoute(row.Route.Id);
+
+	private void Open(RouteRowView row) => OverrideEdits.Override(Work, row.Route.Id);
+
+	private int SelectedIndex => _Found.FindIndex(found => found.View.Route.Id == Work.RouteId);
+
+	private async Task OnKeyAsync(KeyboardEventArgs args)
+	{
+		if (args.CtrlKey || args.MetaKey || args.AltKey)
+		{
+			return;
+		}
+
+		switch (args.Key)
+		{
+			case "ArrowDown":
+				Step(1);
+				break;
+			case "ArrowUp":
+				Step(-1);
+				break;
+			case "Home":
+				Select(0);
+				break;
+			case "End":
+				Select(_Found.Count - 1);
+				break;
+			case "PageDown":
+				Select(SelectedIndex + PageRows);
+				break;
+			case "PageUp":
+				Select(SelectedIndex - PageRows);
+				break;
+			case "Enter" when _Found.Count > 0:
+				var row = _Found[Math.Max(SelectedIndex, 0)].View;
+				Pick(row);
+				Open(row);
+				break;
+			case "Delete":
+				Delete();
+				break;
+			case "F2":
+				await RenameAsync();
+				break;
+			case "Escape":
+				SetFilter(string.Empty);
+				break;
+			case "Backspace" when _Filter.Length > 0:
+				SetFilter(_Filter[..^1]);
+				break;
+			case { Length: 1 } letter when letter != " " || _Filter.Length > 0:
+				SetFilter(_Filter + letter);
+				break;
+		}
+	}
+
+	// Goes around at both ends. Without a selection it starts at the end it comes from.
+	private void Step(int direction)
+	{
+		if (_Found.Count > 0)
+		{
+			var at = SelectedIndex;
+			Select(at < 0 ? direction > 0 ? 0 : _Found.Count - 1 : (at + direction + _Found.Count) % _Found.Count);
+		}
+	}
+
+	private void Select(int index)
+	{
+		if (_Found.Count > 0)
+		{
+			Pick(_Found[Math.Clamp(index, 0, _Found.Count - 1)].View);
+		}
+	}
+
+	private void Delete()
+	{
+		if (SelectedIndex is >= 0 and var index)
+		{
+			OverrideEdits.Remove(Work, _Found[index].View.Route.Id);
+		}
+	}
+
+	/// <summary>Goes to the name of the input in the details.</summary>
+	private async Task RenameAsync()
+	{
+		try
+		{
+			await using var field = await Js.InvokeAsync<IJSObjectReference?>("document.querySelector", "aside [data-r=input]");
+			if (field is not null)
+			{
+				await field.InvokeVoidAsync("focus");
+				await field.InvokeVoidAsync("select");
+			}
+		}
+		catch (JSException)
+		{
+			// There is no such field: no route is selected, or its input can't have a name.
+		}
+	}
+}

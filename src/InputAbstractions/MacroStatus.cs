@@ -24,6 +24,13 @@ public readonly record struct MacroStatus
 	}
 
 	public static MacroStatus Done { get; } = new(MacroStatusKind.Done, 0);
+
+	/// <summary>
+	/// Calls the same step again in the next frame. That comes with the next input, or after the runtime's
+	/// update interval (4 ms unless the profile sets another) if there is none.
+	/// </summary>
 	public static MacroStatus RunAgainNextFrame { get; } = new(MacroStatusKind.RunAgainNextFrame, 0);
+
+	/// <summary>Finishes the step. The one after it runs at that time.</summary>
 	public static MacroStatus WaitUntil(long deadlineTicks) => new(MacroStatusKind.WaitUntil, deadlineTicks);
 }

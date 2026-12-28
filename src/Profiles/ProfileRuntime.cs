@@ -7,11 +7,42 @@ public sealed class ProfileRuntime<TInputDevice, TOutputDevice> : IDisposable
 {
 	private readonly IOutputRuntimeContext<TInputDevice, TOutputDevice> _Runtime;
 	private readonly HeldInputTracker? _HeldInputs;
+	private readonly ImmutableArray<RouteOrigin> _Origins;
+	private readonly ImmutableDictionary<int, string> _Aliases;
 
-	internal ProfileRuntime(IOutputRuntimeContext<TInputDevice, TOutputDevice> runtime, HeldInputTracker? heldInputs)
+	/// <summary>Empty once a reporter owns them.</summary>
+	private ImmutableArray<JoystickDevice> _UnusedDevices;
+
+	/// <param name="runtime">What runs.</param>
+	/// <param name="heldInputs">What it holds down.</param>
+	/// <param name="origins">Which profile routes the runtime's routes come from.</param>
+	/// <param name="aliases">The profile's devices by device id.</param>
+	/// <param name="unusedDevices">Connected devices of the profile that no route reads. Only live values show them.</param>
+	internal ProfileRuntime(IOutputRuntimeContext<TInputDevice, TOutputDevice> runtime, HeldInputTracker? heldInputs,
+		ImmutableArray<RouteOrigin> origins, ImmutableDictionary<int, string>? aliases = null,
+		ImmutableArray<JoystickDevice> unusedDevices = default)
 	{
 		_Runtime = runtime;
 		_HeldInputs = heldInputs;
+		_Origins = origins;
+		_Aliases = aliases ?? ImmutableDictionary<int, string>.Empty;
+		_UnusedDevices = unusedDevices.OrEmpty();
+	}
+
+	/// <summary>
+	/// Makes the profile's live values available. Call it once and before <see cref="Run"/>. Nothing is
+	/// recorded until <see cref="TelemetryReporter.Watch"/>.
+	/// </summary>
+	public TelemetryReporter ReportTo(TelemetrySink sink)
+	{
+		var unusedDevices = _UnusedDevices;
+		_UnusedDevices = [];
+		return new((ITraceableRuntime)_Runtime, _Origins, sink)
+		{
+			IsWatch = typeof(TOutputDevice) == typeof(WatchOutputDevice),
+			Aliases = _Aliases,
+			UnusedDevices = unusedDevices,
+		};
 	}
 
 	/// <summary>Runs until cancelled. Releases every key and mouse button that is still held.</summary>
@@ -27,7 +58,14 @@ public sealed class ProfileRuntime<TInputDevice, TOutputDevice> : IDisposable
 		}
 	}
 
-	public void Dispose() => _Runtime.Dispose();
+	public void Dispose()
+	{
+		_Runtime.Dispose();
+		foreach (var device in _UnusedDevices)
+		{
+			device.Dispose();
+		}
+	}
 }
 
 public static class ProfileRuntime
@@ -42,9 +80,25 @@ public static class ProfileRuntime
 		where TInputDevice : JoystickDevice, IJoystickDeviceWithFactory<TInputDevice>
 		where TOutputDevice : OutputDevice, IOutputDeviceWithFactory<TOutputDevice>
 	{
-		var deviceIds = DeviceMatching.AssignIds(profile.Devices, DeviceMatching.CurrentPlatform);
-		var compiled = ProfileCompiler.Compile(profile, deviceIds);
+		Declare(profile);
+		return Build(profile, TInputDevice.Factory, TOutputDevice.Factory);
+	}
 
+	/// <summary>
+	/// Like <see cref="Build{TInputDevice,TOutputDevice}(LoadedProfile)"/>, but only to look at it: the inputs
+	/// are read and everything is worked out, and nothing reaches an output device, the mouse or the keyboard.
+	/// </summary>
+	/// <inheritdoc cref="Build{TInputDevice,TOutputDevice}(LoadedProfile)" path="/exception"/>
+	public static ProfileRuntime<TInputDevice, WatchOutputDevice> Watch<TInputDevice>(LoadedProfile profile)
+		where TInputDevice : JoystickDevice, IJoystickDeviceWithFactory<TInputDevice>
+	{
+		Declare(profile);
+		return Build(profile, TInputDevice.Factory, WatchOutputDeviceFactory.Instance);
+	}
+
+	private static void Declare(LoadedProfile profile)
+	{
+		var deviceIds = DeviceMatching.AssignIds(profile.Devices, DeviceMatching.CurrentPlatform);
 		foreach (var device in DeviceMatching.Declare(profile.Devices, deviceIds, DeviceMatching.CurrentPlatform))
 		{
 			DeclaredInputDevices.Register(device.DeviceId, device.Identity.ProductName, device.Identity.ProductGuid,
@@ -55,8 +109,18 @@ public static class ProfileRuntime
 		{
 			DeclaredOutputDevices.Register(output.DeviceId, (uint)(output.ButtonCount ?? 0), output.Axes.OrEmpty());
 		}
+	}
 
-		using var connected = TInputDevice.Factory.EnumerateConnectedInputDevices();
+	/// <summary>Without the process-wide registries, so that tests can build more than one.</summary>
+	internal static ProfileRuntime<TInputDevice, TOutputDevice> Build<TInputDevice, TOutputDevice>(
+		LoadedProfile profile, IJoystickDeviceFactory<TInputDevice> inputs, IOutputDeviceFactory<TOutputDevice> outputs)
+		where TInputDevice : JoystickDevice
+		where TOutputDevice : OutputDevice
+	{
+		var deviceIds = DeviceMatching.AssignIds(profile.Devices, DeviceMatching.CurrentPlatform);
+		var compiled = ProfileCompiler.Compile(profile, deviceIds);
+
+		using var connected = inputs.EnumerateConnectedInputDevices();
 		var connectedIds = connected.Select(static device => device.DeviceId).ToHashSet();
 		ProfileProblem[] missing =
 		[
@@ -75,7 +139,12 @@ public static class ProfileRuntime
 			throw new ProfileException([..missing]);
 		}
 
-		var outputs = TOutputDevice.Factory;
+		// Kept away from the runtime, which would close them. Its loop shouldn't wake up for them either.
+		var usedIds = compiled.UsedDevices.Select(alias => deviceIds[alias]).ToHashSet();
+		var aliases = deviceIds.ToImmutableDictionary(static device => device.Value, static device => device.Key);
+		ImmutableArray<JoystickDevice> unused =
+			[..connected.Where(device => aliases.ContainsKey(device.DeviceId) && !usedIds.Contains(device.DeviceId))];
+
 		var heldInputs = outputs.InputSynthesizer is { } synthesizer ? new HeldInputTracker(synthesizer) : null;
 		var runtime = RuntimeBuilder.Build(new RuntimeBuilder.BuildOptions<TInputDevice, TOutputDevice>
 		{
@@ -84,12 +153,12 @@ public static class ProfileRuntime
 			InputSynthesizer = heldInputs,
 			// Linux needs permissions for it, which not every profile should ask for.
 			InitializeInputSynthesizer = compiled.SynthesizesInput,
-			HostInput = TInputDevice.Factory.HostInput,
-			ConnectedDevices = [..connected],
+			HostInput = inputs.HostInput,
+			ConnectedDevices = [..connected.Where(device => !unused.Contains(device))],
 			MainLayer = compiled.MainLayer,
 			Layers = compiled.Layers,
 			Routes = compiled.Routes,
 		});
-		return new(runtime, heldInputs);
+		return new(runtime, heldInputs, compiled.Origins, aliases, unused);
 	}
 }

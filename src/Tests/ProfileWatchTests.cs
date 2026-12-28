@@ -1,0 +1,630 @@
+using System.Collections.Concurrent;
+using System.IO.Pipes;
+using SharpSticks.App;
+using SharpSticks.Profiles;
+using static SharpSticks.Tests.ProfileTestData;
+
+namespace SharpSticks.Tests;
+
+/// <summary>
+/// The tray app's supervisor with the profile's end of it, over real pipes: only the process is missing, and
+/// the devices are fakes. Covers running profiles, profiles that are only watched, and what both send.
+/// </summary>
+public sealed class ProfileWatchTests : IAsyncDisposable
+{
+	private const string Layers = """{ "id": "landing", "name": "Landing" }, { "id": "cruise", "name": "Cruise" }""";
+
+	private const string LayerControls =
+		"""
+		{ "kind": "hold", "id": "hold", "layer": "landing", "source": { "kind": "button", "device": "stick", "button": 7 } },
+		{ "kind": "cycle", "id": "cycle", "layers": ["cruise", "main"], "source": { "kind": "button", "device": "stick", "button": 8 } }
+		""";
+
+	private static readonly System.TimeSpan _Patience = FromSeconds(10);
+
+	private static readonly string _Routes = string.Join(",",
+		AxisRoute(),
+		ButtonRoute,
+		"""
+		{ "kind": "button", "id": "fireToo", "layer": "main", "source": { "kind": "button", "device": "stick", "button": 2 },
+		  "target": { "kind": "outputButton", "output": "vjoy", "button": 1 } }
+		""",
+		"""
+		{ "kind": "button", "id": "toKey", "layer": "main", "source": { "kind": "button", "device": "stick", "button": 3 },
+		  "target": { "kind": "key", "key": "A" } }
+		""",
+		"""
+		{ "kind": "button", "id": "fromKey", "layer": "main", "source": { "kind": "key", "key": "LeftShift" },
+		  "target": { "kind": "outputButton", "output": "vjoy", "button": 4 } }
+		""",
+		"""
+		{ "kind": "button", "id": "toMouse", "layer": "main", "source": { "kind": "mouseButton", "button": "right" },
+		  "target": { "kind": "mouseButton", "button": "left" } }
+		""",
+		"""
+		{ "kind": "macro", "id": "macro", "layer": "main", "source": { "kind": "button", "device": "stick", "button": 5 },
+		  "onPress": [ { "kind": "pressKey", "key": "B" } ], "onRelease": [ { "kind": "releaseKey", "key": "B" } ] }
+		""",
+		AxisRoute("pitch", source: "y", target: "y", extra:
+			"""
+			, "modifier": { "kind": "whenPressed", "buttons": [ { "kind": "button", "device": "stick", "button": 6 } ], "pressed": { "kind": "curve", "max": 0.5 } }
+			"""),
+		"""
+		{ "kind": "axisToMouse", "id": "aim", "layer": "main", "source": { "kind": "axis", "device": "stick", "axis": "z" }, "direction": "x" }
+		""");
+
+	private readonly string _Folder = Directory.CreateTempSubdirectory("sharpsticks-tests-").FullName;
+	private readonly BlockingCollection<Child> _Started = [];
+	private readonly ConcurrentQueue<Child> _All = [];
+	private readonly ConcurrentQueue<string> _Failures = [];
+	private readonly ProfileStore _Store;
+	private readonly TelemetryHub _Hub;
+	private readonly ProfileSupervisor _Supervisor;
+	private readonly List<string> _Order = [];
+
+	public ProfileWatchTests()
+	{
+		Save("test", _Routes);
+		_Supervisor = new(Launch, null) { WatchLinger = 300.Milliseconds };
+		_Store = new(new ProfileCatalog(_Folder), () => _Supervisor!.Current);
+		_Hub = new(_Store.Revision);
+		_Supervisor.ReportTo(_Hub, _Store.Find);
+		_Supervisor.Failed += (_, message) => _Failures.Enqueue(message);
+	}
+
+	public async ValueTask DisposeAsync()
+	{
+		await _Supervisor.DisposeAsync();
+		var isLeft = _All.Any(static child => !child.HasEnded);
+		foreach (var child in _All)
+		{
+			child.Fakes.Dispose();
+		}
+
+		Directory.Delete(_Folder, recursive: true);
+		Assert.False(isLeft, "A process was left running.");
+	}
+
+	private void Save(string id, string routes)
+	{
+		const string Throttle =
+			"""
+			"devices": {
+			    "throttle": { "name": "Throttle", "identities": {
+			        "windows": { "productName": "Throttle", "productGuid": "00000002-0000-0000-0000-504944564944" },
+			        "linux": { "productName": "Throttle", "productGuid": "00000002-0000-0000-0000-504944564944" } } },
+			    "pedals": { "name": "Pedals", "identities": {
+			        "windows": { "productName": "Pedals", "productGuid": "00000003-0000-0000-0000-504944564944" },
+			        "linux": { "productName": "Pedals", "productGuid": "00000003-0000-0000-0000-504944564944" } } },
+			""";
+		var json = Json(routes, Layers, LayerControls).Replace("\"devices\": {", Throttle).Replace("\"id\": \"test\"", $"\"id\": \"{id}\"");
+		File.WriteAllText(Path.Combine(_Folder, id + ".sharpsticks.json"), json);
+	}
+
+	private ProfileEntry Entry(string id = "test") => _Store.Find(id)!;
+
+	private IRunnerProcess Launch(RunnerCommand command)
+	{
+		var child = new Child(command, text =>
+		{
+			lock (_Order)
+			{
+				_Order.Add(text);
+			}
+		});
+		_All.Enqueue(child);
+		_Started.Add(child);
+		return child;
+	}
+
+	private Child NextChild()
+	{
+		Assert.True(_Started.TryTake(out var child, _Patience), "Nothing was started.");
+		return child;
+	}
+
+	private void AssertNothingStarts(int milliseconds = 200) => Assert.False(_Started.TryTake(out _, milliseconds));
+
+	/// <summary>What <c>sharpsticks run</c> does, on a thread of the test and with fake devices.</summary>
+	private sealed class Child : IRunnerProcess
+	{
+		private readonly AnonymousPipeServerStream _ToProfile = new(PipeDirection.Out);
+		private readonly AnonymousPipeServerStream _FromProfile = new(PipeDirection.In);
+		private readonly FakeOutputDeviceFactory _Outputs;
+		private readonly StreamReader _Messages;
+		private readonly Task _Loop;
+
+		public Child(RunnerCommand command, Action<string> log)
+		{
+			Command = command;
+			// Ids as DeviceMatching gives them: the aliases in order. The pedals are not connected.
+			Stick = Fakes.AddInputDevice("Stick", deviceId: 1).AddAxis(Axis.X).AddAxis(Axis.Y).AddAxis(Axis.Z).AddButtons(8).Build();
+			Throttle = Fakes.AddInputDevice("Throttle", deviceId: 2).AddAxis(Axis.Slider1).AddButtons(3).Build();
+			// The user has it, but not in the profile.
+			Fakes.AddInputDevice("Wheel", deviceId: 9).AddAxis(Axis.X).AddButtons(3).Build();
+			_Outputs = new(Synthesizer);
+			_Outputs.Register(Output);
+
+			var commands = new AnonymousPipeClientStream(PipeDirection.In, _ToProfile.ClientSafePipeHandle);
+			var messages = new AnonymousPipeClientStream(PipeDirection.Out, _FromProfile.ClientSafePipeHandle);
+			Input = new StreamWriter(_ToProfile);
+			_Messages = new(_FromProfile);
+			var name = $"{Path.GetFileName(command.Path).Split('.')[0]} {(command.IsWatch ? "watch" : "run")}";
+			log($"+{name}");
+			_Loop = Task.Factory.StartNew(() =>
+			{
+				var host = new SupervisedRunnerHost(new StreamReader(commands), messages);
+				var profile = LoadedProfile.Load(command.Path);
+				if (command.IsWatch)
+				{
+					RunnerLoop.Run(() => ProfileRuntime.Build(profile, Fakes.InputDeviceFactory, WatchOutputDeviceFactory.Instance), host);
+				}
+				else
+				{
+					RunnerLoop.Run(() => ProfileRuntime.Build(profile, Fakes.InputDeviceFactory, _Outputs), host);
+				}
+
+				log($"-{name}");
+				messages.Dispose();
+			}, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+		}
+
+		public RunnerCommand Command { get; }
+		public FakeDeviceManager Fakes { get; } = new();
+		public FakeJoystickDevice Stick { get; }
+		public FakeJoystickDevice Throttle { get; }
+		public FakeInputSynthesizer Synthesizer { get; } = new();
+		public FakeOutputDevice Output { get; } = new(1, [Axis.X, Axis.Y, Axis.Z, Axis.Rx, Axis.Ry, Axis.Rz], 16);
+		public bool HasEnded => _Loop.IsCompleted;
+
+		public TextWriter Input { get; }
+		TextReader IRunnerProcess.Output => _Messages;
+		public TextReader Errors { get; } = new StringReader(string.Empty);
+		public Task WaitForExitAsync() => _Loop;
+
+		/// <summary>Without its pipe, a profile ends.</summary>
+		public void Kill() => _ToProfile.Dispose();
+
+		public void Dispose() => _FromProfile.Dispose();
+	}
+
+	/// <summary>One page of the editor.</summary>
+	private sealed class Page(TelemetryHub hub)
+	{
+		private readonly BlockingCollection<JsonElement> _Messages = [];
+
+		public void Subscribe(string profile, string[] routes, int maxHz = 60, bool controls = false) =>
+			hub.Subscribe(this, profile, [..routes], maxHz, Add, controls);
+
+		public void Leave() => hub.Unsubscribe(this);
+
+		private void Add(string line)
+		{
+			using var document = JsonDocument.Parse(line);
+			_Messages.Add(document.RootElement.Clone());
+		}
+
+		public JsonElement Next(string what, Func<JsonElement, bool> isIt)
+		{
+			var end = System.Diagnostics.Stopwatch.StartNew();
+			while (_Messages.TryTake(out var message, _Patience) && end.Elapsed < _Patience)
+			{
+				if (isIt(message))
+				{
+					return message;
+				}
+			}
+
+			throw new Xunit.Sdk.XunitException($"No message came: {what}.");
+		}
+
+		public JsonElement Next(string type) => Next(type, message => Text(message, "type") == type);
+
+		/// <summary>The next values of a route.</summary>
+		public JsonElement Route(string id)
+		{
+			var found = default(JsonElement);
+			Next($"values of {id}", message => Text(message, "type") == "telemetry"
+			                                   && message.GetProperty("routes").EnumerateArray().Any(route =>
+			                                   {
+				                                   found = route;
+				                                   return Text(route, "route") == id;
+			                                   }));
+			return found;
+		}
+
+		/// <summary>The next change of a stick button.</summary>
+		public bool Button(int number)
+		{
+			var isPressed = false;
+			Next($"button {number}", message => Text(message, "type") == "controls" && !message.GetProperty("full").GetBoolean()
+			                                    && message.GetProperty("devices").EnumerateArray().Any(device =>
+				                                    Text(device, "device") == "stick" && device.GetProperty("buttons").EnumerateArray().Any(button =>
+				                                    {
+					                                    isPressed = button.GetProperty("pressed").GetBoolean();
+					                                    return button.GetProperty("button").GetInt32() == number;
+				                                    })));
+			return isPressed;
+		}
+
+		public void AssertQuiet() => Assert.False(_Messages.TryTake(out var message, 200), message.ToString());
+	}
+
+	private static string? Text(JsonElement message, string name) => message.TryGetProperty(name, out var value) ? value.GetString() : null;
+
+	private static (double? Normalized, double? Output) Read(JsonElement route)
+	{
+		return (Number("normalized"), Number("output"));
+
+		double? Number(string name) => route.GetProperty(name) is { ValueKind: JsonValueKind.Number } value ? value.GetDouble() : null;
+	}
+
+	private static void Until(Func<bool> isDone, string what) => Assert.True(SpinWait.SpinUntil(isDone, _Patience), what);
+
+	private Child Run(string id = "test")
+	{
+		_ = _Supervisor.SwitchToAsync(Entry(id));
+		var child = NextChild();
+		while (child.Command.IsWatch)
+		{
+			child = NextChild();
+		}
+
+		return child;
+	}
+
+	/// <summary>Pressed and released, each for itself, in a run and in a watcher.</summary>
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public void EveryButtonRoute_IsSentWhenOnlyItsButtonChanges(bool isWatch)
+	{
+		var page = new Page(_Hub);
+		string[] ids = ["roll", "fire", "fireToo", "toKey", "fromKey", "toMouse", "macro"];
+		if (!isWatch)
+		{
+			Run();
+		}
+
+		page.Subscribe("test", ids, controls: true);
+		var child = isWatch ? NextChild() : _All.Single();
+		var first = page.Next("telemetry");
+		Assert.Equal(isWatch ? "watch" : null, Text(first, "source"));
+		Assert.Equal(ids, first.GetProperty("routes").EnumerateArray().Select(static route => Text(route, "route")));
+
+		Check("fire", pressed => child.Stick.SetButtonState(1, pressed));
+		Check("fireToo", pressed => child.Stick.SetButtonState(2, pressed));
+		Check("toKey", pressed => child.Stick.SetButtonState(3, pressed));
+		Check("fromKey", pressed => child.Fakes.HostInput.Keyboard.SetKey(NamedKey.LeftShift, pressed));
+		Check("toMouse", pressed => child.Fakes.HostInput.Mouse.SetButton(NamedMouseButton.Right, pressed));
+		Check("macro", pressed => child.Stick.SetButtonState(5, pressed), hasOutput: false);
+
+		// Not a route, so only the control says it: a hold, a cycle and the button inside whenPressed.
+		foreach (var button in (int[])[7, 8, 6])
+		{
+			child.Stick.PressButton(button);
+			Assert.True(page.Button(button));
+			child.Stick.ReleaseButton(button);
+			Assert.False(page.Button(button));
+		}
+
+		return;
+
+		void Check(string id, Action<bool> set, bool hasOutput = true)
+		{
+			set(true);
+			Assert.Equal((1, hasOutput ? 1 : null), Read(page.Route(id)));
+			set(false);
+			Assert.Equal((0, hasOutput ? 0 : null), Read(page.Route(id)));
+		}
+	}
+
+	[Fact]
+	public void ButtonInsideACurve_ChangesTheRouteOfTheAxis()
+	{
+		var child = Run();
+		var page = new Page(_Hub);
+		child.Stick.SetAxisValue(Axis.Y, 1);
+		page.Subscribe("test", ["pitch"]);
+		Assert.Equal((1, 1), Read(page.Route("pitch")));
+
+		child.Stick.PressButton(6);
+
+		Assert.Equal((1, 0.5), Read(page.Route("pitch")));
+	}
+
+	[Fact]
+	public void ModeButtons_AreSeenByTheMode()
+	{
+		var child = Run();
+		var page = new Page(_Hub);
+		page.Subscribe("test", ["roll"]);
+		page.Next("telemetry");
+
+		child.Stick.PressButton(7);
+		var held = page.Next("layer.changed");
+		Assert.Equal(("landing", "hold"), (Text(held, "layer"), Text(held, "cause")));
+		child.Stick.ReleaseButton(7);
+		Assert.Equal("main", Text(page.Next("layer.changed"), "layer"));
+		child.Stick.PressButton(8);
+		var cycled = page.Next("layer.changed");
+		Assert.Equal(("cruise", "cycle"), (Text(cycled, "layer"), Text(cycled, "cause")));
+	}
+
+	/// <summary>Two messages a second, and a tap in the middle of the pause. Nothing moves afterwards, so no frame announces the end.</summary>
+	[Fact]
+	public void TapBetweenTwoMessages_IsShownAndTakenBack()
+	{
+		var child = Run();
+		var page = new Page(_Hub);
+		page.Subscribe("test", ["fire", "macro"], maxHz: 2, controls: true);
+		page.Next("controls");
+
+		child.Stick.PressButton(1);
+		Until(() => child.Output.GetButtonState(1), "The button was not pressed.");
+		child.Stick.ReleaseButton(1);
+		Until(() => !child.Output.GetButtonState(1), "The button was not released.");
+
+		Assert.Equal((1, 1), Read(page.Route("fire")));
+		Assert.True(page.Button(1));
+		Assert.Equal((0, 0), Read(page.Route("fire")));
+		Assert.False(page.Button(1));
+		page.AssertQuiet();
+	}
+
+	[Fact]
+	public void Controls_AreComplete_ThenOnlyWhatChanged()
+	{
+		var page = new Page(_Hub);
+		page.Subscribe("test", [], controls: true);
+		var child = NextChild();
+
+		var full = page.Next("controls");
+		Assert.Equal(["type", "source", "revision", "t", "full", "devices", "mouse", "keyboard"], full.EnumerateObject().Select(static field => field.Name));
+		Assert.True(full.GetProperty("full").GetBoolean());
+		Assert.Equal(_Store.Revision("test"), full.GetProperty("revision").GetInt32());
+		var devices = full.GetProperty("devices").EnumerateArray().ToArray();
+		// The pedals are not connected, and the wheel is not in the profile. No route uses the throttle.
+		Assert.Equal(["stick", "throttle"], devices.Select(static device => Text(device, "device")));
+		Assert.Equal(["x", "y", "z"], devices[0].GetProperty("axes").EnumerateArray().Select(static axis => Text(axis, "axis")));
+		Assert.Equal(Enumerable.Range(1, 8), devices[0].GetProperty("buttons").EnumerateArray().Select(static button => button.GetProperty("button").GetInt32()));
+		Assert.Equal(
+			"""{"device":"throttle","available":true,"axes":[{"axis":"slider1","raw":0,"rawMin":-32767,"rawMax":32767}],"buttons":[{"button":1,"pressed":false},{"button":2,"pressed":false},{"button":3,"pressed":false}]}""",
+			devices[1].GetRawText());
+		Assert.Equal("""{"available":true,"axes":[],"buttons":[{"button":"right","pressed":false}]}""", full.GetProperty("mouse").GetRawText());
+		Assert.Equal("""{"available":true,"keys":[{"key":"LeftShift","pressed":false}]}""", full.GetProperty("keyboard").GetRawText());
+
+		child.Stick.PressButton(4);
+		Assert.Equal("""{"full":false,"devices":[{"device":"stick","available":true,"axes":[],"buttons":[{"button":4,"pressed":true}]}]}""", Changes());
+
+		child.Throttle.SetAxisValue(Axis.Slider1, 0.5);
+		Assert.Equal("""{"full":false,"devices":[{"device":"throttle","available":true,"axes":[{"axis":"slider1","raw":16384,"rawMin":-32767,"rawMax":32767}],"buttons":[]}]}""", Changes());
+
+		// A key that the profile doesn't name is nobody's business.
+		child.Fakes.HostInput.Keyboard.Press(NamedKey.Q);
+		page.AssertQuiet();
+		child.Fakes.HostInput.Keyboard.Press(NamedKey.LeftShift);
+		Assert.Equal("""{"full":false,"devices":[],"keyboard":{"available":true,"keys":[{"key":"LeftShift","pressed":true}]}}""", Changes());
+
+		page.Subscribe("test", [], controls: true);
+		Assert.True(page.Next("controls").GetProperty("full").GetBoolean());
+		return;
+
+		string Changes()
+		{
+			var message = page.Next("controls");
+			return "{" + string.Join(",", message.EnumerateObject().SkipWhile(static field => field.Name != "full").Select(static field => $"\"{field.Name}\":{field.Value.GetRawText()}")) + "}";
+		}
+	}
+
+	[Fact]
+	public void Watcher_SendsWhatARunSends_AndNothingReachesAnOutput()
+	{
+		var run = Run();
+		var runPage = new Page(_Hub);
+		runPage.Subscribe("test", ["roll", "pitch", "fire", "toKey", "aim"]);
+		var fromRun = Play(run, runPage);
+		Until(() => run.Synthesizer.Events.Count > 0, "The run pressed no key.");
+		_Supervisor.StopAsync().Wait(_Patience, TestContext.Current.CancellationToken);
+
+		var watcher = NextChild();
+		Assert.True(watcher.Command.IsWatch);
+		var fromWatcher = Play(watcher, runPage);
+
+		Assert.Equal(fromRun, fromWatcher);
+		Assert.Empty(watcher.Synthesizer.Events);
+		Assert.Equal(0, watcher.Output.GetAxisValue(Axis.X));
+		Assert.False(watcher.Output.GetButtonState(1));
+		Assert.Equal(["run", Entry().Path, "--supervised", "--watch"], watcher.Command.Arguments);
+		return;
+
+		static string[] Play(Child child, Page page)
+		{
+			var isWatch = child.Command.IsWatch;
+			page.Next("the first values", message => Text(message, "type") == "telemetry" && Text(message, "source") == (isWatch ? "watch" : null));
+			var values = new List<string>();
+			Step("roll", () => child.Stick.SetAxisValue(Axis.X, 0.5));
+			Step("pitch", () => child.Stick.SetAxisValue(Axis.Y, -0.75));
+			Step("fire", () => child.Stick.PressButton(1));
+			Step("toKey", () => child.Stick.PressButton(3));
+			Step("aim", () => child.Stick.SetAxisValue(Axis.Z, 0.25));
+			return [..values];
+
+			void Step(string id, Action change)
+			{
+				change();
+				values.Add(page.Route(id).GetRawText());
+			}
+		}
+	}
+
+	[Fact]
+	public void Watcher_IsNeverARunningProfile()
+	{
+		var changes = 0;
+		_Supervisor.Changed += () => Interlocked.Increment(ref changes);
+		var page = new Page(_Hub);
+		AssertNothingStarts(50);
+
+		page.Subscribe("test", ["roll"]);
+		var watcher = NextChild();
+		page.Next("telemetry");
+
+		Assert.True(watcher.Command.IsWatch);
+		Assert.Null(_Supervisor.Current);
+		Assert.All(_Store.List(), static profile => Assert.False(profile.IsRunning));
+		page.Leave();
+		Until(() => watcher.HasEnded, "The watcher goes on without a page.");
+		Assert.Equal(0, changes);
+		Assert.Empty(_Failures);
+	}
+
+	[Fact]
+	public void PageThatComesBackSoon_KeepsTheWatcher()
+	{
+		var page = new Page(_Hub);
+		page.Subscribe("test", ["roll"]);
+		var watcher = NextChild();
+		page.Next("telemetry");
+
+		page.Leave();
+		var again = new Page(_Hub);
+		again.Subscribe("test", ["fire"]);
+
+		Assert.Equal("fire", Text(again.Next("telemetry").GetProperty("routes")[0], "route"));
+		AssertNothingStarts(600);
+		Assert.False(watcher.HasEnded);
+	}
+
+	[Fact]
+	public void Run_TakesOverFromTheWatcher_AndGivesBack()
+	{
+		var page = new Page(_Hub);
+		page.Subscribe("test", ["roll"]);
+		var watcher = NextChild();
+		page.Next("telemetry");
+
+		var run = Run();
+		Assert.True(watcher.HasEnded);
+		page.Next("values of the run", static message => Text(message, "type") == "telemetry" && Text(message, "source") is null);
+		run.Stick.SetAxisValue(Axis.X, 0.5);
+		Assert.Equal((0.5, 0.5), Read(page.Route("roll")));
+
+		// The same profile again, as after an Apply: no watcher in between.
+		var second = Run();
+		page.Next("values of the second run", static message => Text(message, "type") == "telemetry" && Text(message, "source") is null);
+
+		_Supervisor.StopAsync().Wait(_Patience, TestContext.Current.CancellationToken);
+		Assert.True(NextChild().Command.IsWatch);
+		page.Next("values of the watcher", static message => Text(message, "type") == "telemetry" && Text(message, "source") == "watch");
+		Assert.True(run.HasEnded && second.HasEnded);
+		lock (_Order)
+		{
+			Assert.Equal(["+test watch", "-test watch", "+test run", "-test run", "+test run", "-test run", "+test watch"], _Order);
+		}
+	}
+
+	[Fact]
+	public void AnotherProfile_CanBeWatchedWhileOneRuns()
+	{
+		Save("other", _Routes);
+		var run = Run();
+		var page = new Page(_Hub);
+
+		page.Subscribe("other", ["roll"]);
+		var watcher = NextChild();
+		page.Next("telemetry");
+
+		Assert.True(watcher.Command.IsWatch);
+		Assert.Equal("test", _Supervisor.Current?.Id);
+		run.Stick.SetAxisValue(Axis.X, 0.5);
+		page.AssertQuiet();
+
+		// The page moves on to the profile that runs. Nobody wants the watcher any more.
+		page.Subscribe("test", ["roll"]);
+		page.Next("telemetry");
+		Until(() => watcher.HasEnded, "The watcher goes on without a page.");
+		AssertNothingStarts();
+	}
+
+	[Fact]
+	public void PageThatShowsAnotherProfile_TakesTheWatcherAlong()
+	{
+		Save("other", _Routes);
+		var page = new Page(_Hub);
+		page.Subscribe("test", ["roll"]);
+		var first = NextChild();
+		page.Next("telemetry");
+
+		page.Subscribe("other", ["roll"]);
+
+		var second = NextChild();
+		Assert.True(first.HasEnded);
+		Assert.Contains("other", second.Command.Path);
+	}
+
+	[Fact]
+	public void Apply_WatchesTheNewFile()
+	{
+		var page = new Page(_Hub);
+		page.Subscribe("test", ["roll", "late"]);
+		var old = NextChild();
+		page.Next("telemetry");
+
+		Save("test", _Routes + "," + ButtonRoute.Replace("\"fire\"", "\"late\"").Replace("\"button\": 1", "\"button\": 4"));
+		_Supervisor.RestartWatcher("test");
+
+		NextChild();
+		Assert.True(old.HasEnded);
+		Assert.Equal((0, 0), Read(page.Route("late")));
+	}
+
+	[Fact]
+	public void ProfileThatCantRun_IsNotWatched_AndNobodyIsTold()
+	{
+		Save("test", AxisRoute(target: "nonsense"));
+		var page = new Page(_Hub);
+
+		page.Subscribe("test", ["roll"]);
+		page.Subscribe("test", ["fire"]);
+		AssertNothingStarts();
+		Assert.Empty(_Failures);
+
+		Save("test", _Routes);
+		_Supervisor.RestartWatcher("test");
+		NextChild();
+		page.Next("telemetry");
+	}
+
+	/// <summary>A device is missing, which only the process finds out.</summary>
+	[Fact]
+	public void WatcherThatFails_IsNotStartedOverAndOver()
+	{
+		Save("test", AxisRoute().Replace("\"stick\"", "\"pedals\""));
+		var page = new Page(_Hub);
+		page.Subscribe("test", ["roll"]);
+		var watcher = NextChild();
+		Until(() => watcher.HasEnded, "It runs without its device.");
+
+		page.Subscribe("test", ["fire"]);
+		page.Subscribe("test", ["roll"]);
+
+		AssertNothingStarts(400);
+		Assert.Empty(_Failures);
+	}
+
+	[Fact]
+	public async Task EndOfTheApp_EndsTheWatcher()
+	{
+		var page = new Page(_Hub);
+		page.Subscribe("test", ["roll"]);
+		var watcher = NextChild();
+		page.Next("telemetry");
+
+		await _Supervisor.DisposeAsync();
+
+		Assert.True(watcher.HasEnded);
+		page.Subscribe("test", ["fire"]);
+		AssertNothingStarts();
+	}
+}

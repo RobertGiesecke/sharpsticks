@@ -1,0 +1,144 @@
+using System.Collections.Immutable;
+using SharpSticks.Profiles;
+
+namespace SharpSticks.ProfileEditor;
+
+public enum ModeStepKind
+{
+	Tap,
+	Press,
+	Release,
+
+	/// <summary>Everything else, such as a pause. Shown with its own words.</summary>
+	Other,
+
+	/// <summary>Could not be imported from the script.</summary>
+	Unsupported,
+}
+
+/// <summary>One line of "On entering" or "On leaving".</summary>
+/// <param name="Actions">What the profile has for it. A tap is three: press, wait, release.</param>
+/// <param name="Text">The word for the action.</param>
+/// <param name="What">What it acts on, by the user's name.</param>
+public sealed record ModeStep(ImmutableArray<MacroActionDto> Actions, ModeStepKind Kind, string Text, string What, string? Hint);
+
+/// <summary>The steps of entering or leaving a mode as the user sees them.</summary>
+public static class ModeSteps
+{
+	// A longer wait is something the user should see and not a brief tap.
+	private const double LongestTapMs = 200;
+
+	// As long as Macros.PressShortly in the library.
+	private const double NewTapMs = 15;
+
+	public static ImmutableArray<ModeStep> Read(ProfileDocument document, ImmutableArray<MacroActionDto>? actions)
+	{
+		var text = new RouteText(document);
+		var list = actions.OrEmpty();
+		var steps = ImmutableArray.CreateBuilder<ModeStep>();
+		for (var index = 0; index < list.Length; index++)
+		{
+			var action = list[index];
+			if (index + 2 < list.Length
+			    && list[index + 1] is WaitDto { DurationMs: <= LongestTapMs } wait
+			    && Pair(action) is var (press, release)
+			    && Equals(action, press)
+			    && Equals(list[index + 2], release))
+			{
+				steps.Add(new([action, wait, release], ModeStepKind.Tap, "Tap", text.Step(action).What, $"Pressed for {wait.DurationMs:0.##} ms."));
+				index += 2;
+				continue;
+			}
+
+			var (word, what) = Words(document, text, action);
+			var kind = action is IUnsupportedDto ? ModeStepKind.Unsupported
+				: Pair(action) is not var (pressed, _) ? ModeStepKind.Other
+				: Equals(action, pressed) ? ModeStepKind.Press
+				: ModeStepKind.Release;
+			steps.Add(new([action], kind, word, what, null));
+		}
+
+		return steps.ToImmutable();
+	}
+
+	public static ImmutableArray<MacroActionDto>? Write(IEnumerable<ModeStep> steps)
+	{
+		ImmutableArray<MacroActionDto> actions = [..steps.SelectMany(static step => step.Actions)];
+		return actions.IsEmpty ? null : actions;
+	}
+
+	/// <summary>The same output with another action. Only for steps that press or release something.</summary>
+	public static ModeStep WithKind(ModeStep step, ModeStepKind kind) =>
+		step.Kind == kind || Pair(step.Actions[0]) is not var (press, release)
+			? step
+			: step with
+			{
+				Kind = kind,
+				Actions = kind switch
+				{
+					ModeStepKind.Tap => [press, new WaitDto { DurationMs = NewTapMs }, release],
+					ModeStepKind.Press => [press],
+					ModeStepKind.Release => [release],
+					_ => step.Actions,
+				},
+			};
+
+	/// <summary>A step from its actions alone. Its words come with the next <see cref="Read"/>.</summary>
+	public static ModeStep Of(ImmutableArray<MacroActionDto> actions) => new(actions, ModeStepKind.Other, string.Empty, string.Empty, null);
+
+	/// <summary>The actions that send an output the way another step sends its own. A new step taps it.</summary>
+	public static ImmutableArray<MacroActionDto> Actions(ButtonTargetDto target, ModeStep? like) => like is { Kind: ModeStepKind.Tap, Actions: [_, WaitDto wait, _] }
+		? [..Actions(target, ModeStepKind.Tap).Select(action => action is WaitDto ? wait : action)]
+		: Actions(target, like?.Kind ?? ModeStepKind.Tap);
+
+	/// <summary>Scrolling has no press and release, so it is the same for every kind.</summary>
+	public static ImmutableArray<MacroActionDto> Actions(ButtonTargetDto target, ModeStepKind kind)
+	{
+		MacroActionDto press = target switch
+		{
+			OutputButtonTargetDto button => new PressDto { Output = button.Output, Button = button.Button },
+			KeyTargetDto key => new PressKeyDto { Key = key.Key },
+			MouseButtonTargetDto mouse => new PressMouseButtonDto { Button = mouse.Button },
+			ScrollTargetDto scroll => new ScrollDto { Direction = scroll.Direction, Amount = scroll.Amount, Unit = scroll.Unit },
+			UnsupportedButtonTargetDto unsupported => new UnsupportedActionDto { Description = unsupported.Description, Reason = unsupported.Reason },
+			_ => throw new ArgumentException("Not an output.", nameof(target)),
+		};
+		var step = new ModeStep([press], ModeStepKind.Press, string.Empty, string.Empty, null);
+		return WithKind(step, kind is ModeStepKind.Press or ModeStepKind.Release ? kind : ModeStepKind.Tap).Actions;
+	}
+
+	/// <summary>What the button of a step says.</summary>
+	public static string Label(ModeStep step) => step.Kind == ModeStepKind.Unsupported ? $"{step.What}, not imported" : step.What;
+
+	/// <summary>What a click on that button is for.</summary>
+	public static string ChangeHint(ModeStep step) => step.Kind switch
+	{
+		ModeStepKind.Unsupported => "This step comes from the script and was not imported. Choose an output to replace it, or remove it.",
+		ModeStepKind.Other => "Choose something else for this step.",
+		_ => $"{step.Hint} Choose a different output for this step.".TrimStart(),
+	};
+
+	private static (MacroActionDto Press, MacroActionDto Release)? Pair(MacroActionDto action) => action switch
+	{
+		PressDto press => (press, new ReleaseDto { Output = press.Output, Button = press.Button }),
+		ReleaseDto release => (new PressDto { Output = release.Output, Button = release.Button }, release),
+		PressKeyDto press => (press, new ReleaseKeyDto { Key = press.Key }),
+		ReleaseKeyDto release => (new PressKeyDto { Key = release.Key }, release),
+		PressMouseButtonDto press => (press, new ReleaseMouseButtonDto { Button = press.Button }),
+		ReleaseMouseButtonDto release => (new PressMouseButtonDto { Button = release.Button }, release),
+		_ => null,
+	};
+
+	// RouteText.Step says the id of a mode, which the user never gave it.
+	private static (string Word, string What) Words(ProfileDocument document, RouteText text, MacroActionDto action)
+	{
+		var layers = document.Layers.OrEmpty();
+		return action switch
+		{
+			ActivateLayerDto activate => ("Enter mode", ModeTree.Name(layers, activate.Layer)),
+			DeactivateLayerDto deactivate => ("Leave mode", ModeTree.Name(layers, deactivate.Layer)),
+			CycleLayersActionDto cycle => ("Cycle",string.Join(", ", cycle.Layers.OrEmpty().Select(id => ModeTree.Name(layers, id)))),
+			_ => text.Step(action),
+		};
+	}
+}

@@ -141,6 +141,8 @@ internal sealed record FineAxisModifier : IAxisModifier, IMergeableObject<FineAx
 		public bool IsContinuous =>
 			_Inner is IContinuousRuntimeModifier || _SwitchAxes.Any(static axis => axis is IContinuousRuntimeModifier);
 
+		public double? Blend => (_Inner as IBlendingRuntimeModifier)?.Blend;
+
 		public double LastValue => _Value;
 		public double LastGate => _Gate;
 		public bool LastUseFine => _UseFine;
@@ -219,10 +221,12 @@ internal sealed record FineAxisModifier : IAxisModifier, IMergeableObject<FineAx
 		}
 	}
 
-	private class RuntimeModifier : IRuntimeAxisModifier, IRuntimeAxisDebugView
+	private class RuntimeModifier : IRuntimeAxisModifier, IRuntimeAxisDebugView, IBlendingRuntimeModifier
 	{
 		private readonly RuntimeSharedState _Shared;
 		private readonly FineAxisRole _Role;
+
+		public double? Blend => _Shared.Blend;
 
 		public RuntimeModifier(RuntimeSharedState shared, FineAxisRole role)
 		{

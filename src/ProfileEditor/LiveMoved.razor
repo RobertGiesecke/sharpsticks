@@ -1,0 +1,25 @@
+@* In the row of the control that moved last, and in the button of its device. The styles of both follow from it, so neither is drawn again. *@
+@inherits LivePart
+@if (_IsLast)
+{
+	<span class="d small live-moved">@(Origin is null ? null : "moved")</span>
+}
+
+@code {
+	private bool _IsLast;
+
+	/// <summary>The device, as the list names it.</summary>
+	[Parameter] public string? Group { get; set; }
+
+	/// <summary>The control. Null for the device as a whole.</summary>
+	[Parameter] public string? Origin { get; set; }
+
+	protected override string? Key => Group is null ? null : Origin is null ? Group : LiveControl.KeyOf(Group, Origin);
+
+	protected override bool Update()
+	{
+		var before = _IsLast;
+		_IsLast = Group is not null && Values?.Controls.Last is { } last && last.Group == Group && (Origin is null || last.Origin == Origin);
+		return _IsLast != before;
+	}
+}

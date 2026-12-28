@@ -1,0 +1,34 @@
+@* Shows its content only while the route has no live values, such as the slider that stands in for the device. With them, a note takes its place. *@
+@inherits LivePart
+@if (_IsLive)
+{
+	<div class="simulate live-note" id="live-note" title="@(_Note is null ? "These values come from the running profile." : "The input comes from the running profile.")">
+		<span>Input</span><span class="live">live</span>
+		@if (_Note is not null)
+		{
+			<span class="d small" id="unapplied">@_Note</span>
+		}
+	</div>
+}
+else
+{
+	@ChildContent
+}
+
+@code {
+	private bool _IsLive;
+	private string? _Note;
+
+	/// <summary>Set if the route has changes that are not applied.</summary>
+	[Parameter] public LivePreview? Preview { get; set; }
+
+	[Parameter] public RenderFragment? ChildContent { get; set; }
+
+	protected override bool Update()
+	{
+		var before = (_IsLive, _Note);
+		_IsLive = Sample is { IsLive: true };
+		_Note = _IsLive ? Preview?.Note(Sample!) : null;
+		return (_IsLive, _Note) != before;
+	}
+}

@@ -1,0 +1,28 @@
+namespace SharpSticks.App;
+
+/// <summary>Lets the editor start and stop profiles. Failures reach the user as the supervisor's notifications.</summary>
+internal sealed class SupervisorControl(ProfileStore store, ProfileSupervisor supervisor) : IProfileControl
+{
+	public bool RestartIfRunning(string profileId)
+	{
+		if (store.Find(profileId) is not { } entry
+		    || !string.Equals(entry.Path, supervisor.Current?.Path, StringComparison.OrdinalIgnoreCase))
+		{
+			supervisor.RestartWatcher(profileId);
+			return false;
+		}
+
+		_ = supervisor.SwitchToAsync(entry);
+		return true;
+	}
+
+	public void Run(string profileId)
+	{
+		if (store.Find(profileId) is { } entry)
+		{
+			_ = supervisor.SwitchToAsync(entry);
+		}
+	}
+
+	public void Stop() => _ = supervisor.StopAsync();
+}
