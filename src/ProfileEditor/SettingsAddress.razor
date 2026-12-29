@@ -1,0 +1,44 @@
+@* The key in the address of the editor. It is said nowhere on the page. *@
+@implements IDisposable
+@if (Settings.NewKeyAtStart is { } isNewAtStart)
+{
+	<section class="settings-section" id="settings-address" aria-labelledby="settings-address-title">
+		<h2 id="settings-address-title">Address of the editor</h2>
+		<p class="d">The address contains a key, so only someone who has the address can open the editor. Bookmarks and the installed editor work as long as the key stays the same.</p>
+		<label class="check" title="Then only the SharpSticks icon in the tray opens the editor.">
+			<input id="settings-key-start" type="checkbox" data-action="@(isNewAtStart ? "Keep the key in the editor’s address" : "Use a new key in the editor’s address at every start")"
+			       checked="@isNewAtStart" @onchange="args => Commands.Try(() => Settings.RenewKeyAtStartAsync(args.Value is true))"/>
+			New key at every start
+		</label>
+		<div class="settings-line">
+			<button class="b" id="settings-key-new" data-action="Make a new key for the editor’s address" title="Old links and other windows stop working. The SharpSticks icon in the tray opens the editor with the new key." @onclick="MakeAsync">Make a new key</button>
+			@if (_IsMade)
+			{
+				<span class="d" id="settings-key-made" role="status">Done. Bookmarks need the new address.</span>
+			}
+		</div>
+	</section>
+}
+
+@code {
+	private bool _IsMade;
+
+	[CascadingParameter] public AppCommands Commands { get; set; } = null!;
+
+	private AppSettings Settings => Commands.Settings;
+
+	protected override void OnInitialized()
+	{
+		Settings.Changed += StateHasChanged;
+		_ = Settings.LoadAsync();
+	}
+
+	public void Dispose() => Settings.Changed -= StateHasChanged;
+
+	private Task MakeAsync() => Commands.Try(async () =>
+	{
+		_IsMade = false;
+		Commands.TakeKey(await Settings.MakeKeyAsync());
+		_IsMade = true;
+	});
+}

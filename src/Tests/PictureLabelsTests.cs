@@ -23,6 +23,10 @@ public sealed class PictureLabelsTests
 			Assert.True(rect is { X: >= 0.0, Y: >= PictureLabels.Top - 0.01 } && rect.Right <= view.Width && rect.Bottom <= view.Height, $"{rect} is outside of {view}");
 			Assert.DoesNotContain(placed.Labels, other => other.Zone.Overlaps(rect));
 			Assert.DoesNotContain(shown.Skip(index + 1), other => other.Rect.Overlaps(rect));
+
+			// The line is beside the name, and never where it could be that of the next label.
+			Assert.Equal(rect.Y + 7.5, shown[index].From.Y, 3);
+			Assert.Equal(shown[index].IsLeft ? rect.Right : rect.X, shown[index].From.X, 3);
 		}
 	}
 
@@ -43,6 +47,7 @@ public sealed class PictureLabelsTests
 				var labels = Enumerable.Range(0, 40).Select(index => Label($"z{index}", random.NextDouble() * 0.95, random.NextDouble() * 0.95, 30.0 + random.NextDouble() * 200.0, index % 3 == 0)).ToArray();
 				var placed = PictureLabels.Place((width, height), ratio, labels, LabelsShown.All);
 				AssertNothingIsCovered(placed, (width, height));
+				Assert.DoesNotContain(placed.Labels, label => label.IsShown && label.Rect.Overlaps(placed.Picture));
 				Assert.Equal(40, placed.Labels.Count(static label => label.IsShown) + placed.Hidden);
 
 				// Those without a route are left out first.
@@ -79,8 +84,8 @@ public sealed class PictureLabelsTests
 		AssertNothingIsCovered(placed, view);
 
 		// While something is dragged it holds still, and the text is cut instead.
-		var held = PictureLabels.Place(view, 1.6, labels, LabelsShown.All, new LabelRect(10.0, 40.0, 440.0, 275.0));
-		Assert.Equal(440.0, held.Picture.Width);
+		var held = PictureLabels.Place(view, 1.6, labels, LabelsShown.All, new LabelRect(80.0, 100.0, 300.0, 187.5));
+		Assert.Equal(300.0, held.Picture.Width);
 		Assert.All(held.Labels, static label => Assert.True(label.Rect.Width < 100.0));
 	}
 
@@ -106,6 +111,64 @@ public sealed class PictureLabelsTests
 
 		// Pointed at, it is still where it was put.
 		Assert.Equal(PictureLabels.Place(View, 1.0, labels, LabelsShown.All).Labels[1].Rect, placed.Labels[1].Rect);
+	}
+
+	[Fact]
+	public void IfOneColumnNeedsMore_ThePictureMovesOver_BeforeItGetsSmaller()
+	{
+		var view = (500.0, 420.0);
+		PictureLabel[] labels = [Label("long", 0.1, 0.2, 180.0), Label("short", 0.8, 0.6, 50.0)];
+		var placed = PictureLabels.Place(view, 0.6, labels, LabelsShown.All);
+		Assert.Equal(378.0, placed.Picture.Height, 3);
+		Assert.Equal([180.0, 50.0], placed.Labels.Select(static label => label.Rect.Width));
+		Assert.True(placed.Picture.X > view.Item1 - placed.Picture.Right);
+		Assert.DoesNotContain(placed.Labels, label => label.Rect.Overlaps(placed.Picture));
+	}
+
+	[Fact]
+	public void InAVeryNarrowPart_NoLabelIsShown_AndThePictureKeepsItsSize()
+	{
+		PictureLabel[] labels = [Label("a", 0.1, 0.2), Label("b", 0.8, 0.6)];
+		var placed = PictureLabels.Place((140.0, 220.0), 1.33, labels, LabelsShown.All);
+		Assert.Equal((2, 120.0), (placed.Hidden, placed.Picture.Width));
+
+		// Pointed at, each one has all of its text above or below the picture.
+		Assert.All(placed.Labels, label =>
+		{
+			Assert.Equal(labels[0].Width, label.Rect.Width);
+			Assert.InRange(label.Rect.X, PictureLabels.Margin, 140.0 - PictureLabels.Margin - label.Rect.Width);
+			Assert.InRange(label.Rect.Y, PictureLabels.Top, 220.0 - PictureLabels.Margin - label.Rect.Height);
+			Assert.False(label.Rect.Overlaps(placed.Picture));
+		});
+	}
+
+	[Fact]
+	public void InAVeryNarrowAndLowPart_ALabelPointedAtCoversNoZone()
+	{
+		PictureLabel[] labels = [Label("a", 0.1, 0.1), Label("b", 0.8, 0.1), Label("c", 0.3, 0.45)];
+		var placed = PictureLabels.Place((140.0, 165.0), 1.33, labels, LabelsShown.All);
+		Assert.Equal(3, placed.Hidden);
+		Assert.All(placed.Labels, label => Assert.DoesNotContain(placed.Labels, other => other.Zone.Overlaps(label.Rect)));
+	}
+
+	[Fact]
+	public void InAVeryNarrowPart_ALabelMovedByHandIsStillShown()
+	{
+		PictureLabel[] labels = [Pin(Label("a", 0.1, 0.2, 180.0), 0.1, 0.5), Label("b", 0.8, 0.6), Label("c", 0.1, 0.6)];
+		var placed = PictureLabels.Place((140.0, 220.0), 1.33, labels, LabelsShown.All);
+		Assert.Equal((2, 120.0), (placed.Hidden, placed.Picture.Width));
+		Assert.Equal((true, 128.0), (placed.Labels[0].IsShown, placed.Labels[0].Rect.Width));
+		Assert.DoesNotContain(placed.Labels.Skip(1), static label => label.IsShown);
+	}
+
+	[Fact]
+	public void ALine_IsOnThePictureFromItsEdgeOn()
+	{
+		PictureLabel[] labels = [Label("beside", 0.1, 0.2), Pin(Label("on", 0.8, 0.7), 0.3, 0.3)];
+		var placed = PictureLabels.Place(View, 1.0, labels, LabelsShown.All);
+		Assert.Equal(placed.Picture.X, placed.Labels[0].Edge.X, 3);
+		Assert.InRange(placed.Labels[0].Edge.Y, placed.Picture.Y, placed.Picture.Bottom);
+		Assert.Equal(placed.Labels[1].From, placed.Labels[1].Edge);
 	}
 
 	[Fact]

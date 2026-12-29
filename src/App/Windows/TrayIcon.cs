@@ -17,6 +17,9 @@ internal sealed unsafe class TrayIcon : IDisposable
 	private const uint RefreshMessage = WmApp + 2;
 	private const uint AlreadyRunningMessage = WmApp + 3;
 
+	/// <summary>With <see cref="AlreadyRunningMessage"/>: the second start was one without the editor.</summary>
+	private const nint WithoutEditor = 1;
+
 	private const int StopCommand = 1;
 	private const int OpenFolderCommand = 2;
 	private const int StartAtLoginCommand = 3;
@@ -34,7 +37,7 @@ internal sealed unsafe class TrayIcon : IDisposable
 
 	private readonly ProfileCatalog _Catalog;
 	private readonly ProfileSupervisor _Supervisor;
-	private readonly EditorServer _Editor;
+	private readonly TrayEditor _Editor;
 	private readonly ConcurrentQueue<(string Title, string Text, uint Icon)> _Notifications = new();
 	private readonly uint _TaskbarCreatedMessage;
 	private readonly nint _Window;
@@ -44,7 +47,7 @@ internal sealed unsafe class TrayIcon : IDisposable
 	private readonly ProfileAutomation? _Automation;
 
 	/// <param name="automation">Starts profiles with their programs. Without it, they only start from this menu.</param>
-	public TrayIcon(ProfileCatalog catalog, ProfileSupervisor supervisor, EditorServer editor, ProfileAutomation? automation = null)
+	public TrayIcon(ProfileCatalog catalog, ProfileSupervisor supervisor, TrayEditor editor, ProfileAutomation? automation = null)
 	{
 		_Automation = automation;
 		_Instance = this;
@@ -127,9 +130,9 @@ internal sealed unsafe class TrayIcon : IDisposable
 		};
 	}
 
-	/// <summary>Opens the editor of the app that runs already.</summary>
+	/// <summary>Opens the editor of the app that runs already. If it has none, or this start wants none, a notification says that it runs.</summary>
 	/// <returns>False if it doesn't react.</returns>
-	public static bool ShowRunningInstance()
+	public static bool ShowRunningInstance(bool wantsEditor)
 	{
 		// Two starts at once: the other one may not have its window yet.
 		for (var attempt = 0; attempt < 20; attempt++)
@@ -139,7 +142,7 @@ internal sealed unsafe class TrayIcon : IDisposable
 				// Windows only lets the program that the user has just started put a window in front, unless it passes that on.
 				_ = GetWindowThreadProcessId(window, out var process);
 				AllowSetForegroundWindow(process);
-				return PostMessage(window, AlreadyRunningMessage, 0, 0);
+				return PostMessage(window, AlreadyRunningMessage, wantsEditor ? 0 : WithoutEditor, 0);
 			}
 
 			Thread.Sleep(250);
@@ -213,13 +216,9 @@ internal sealed unsafe class TrayIcon : IDisposable
 				Refresh();
 				return true;
 			case AlreadyRunningMessage:
-				if (_Editor.IsAvailable)
+				if (_Editor.OnSecondStart(wantsEditor: wParam != WithoutEditor) is { } answer)
 				{
-					_Editor.Open();
-				}
-				else
-				{
-					ShowNotification("SharpSticks", "SharpSticks is already running. Click this icon to pick a profile.", NiifInfo);
+					ShowNotification("SharpSticks", answer, NiifInfo);
 				}
 
 				return true;
@@ -281,8 +280,8 @@ internal sealed unsafe class TrayIcon : IDisposable
 
 			AppendMenu(menu, current is null ? MfGrayed : MfString, StopCommand, "&Stop profile");
 			AppendMenu(menu, MfSeparator, 0, null);
-			AppendMenu(menu, _Editor.IsAvailable ? MfString : MfGrayed, OpenEditorCommand, "Open &editor");
-			AppendMenu(menu, _Editor.IsAvailable ? MfString : MfGrayed, SettingsCommand, "Se&ttings");
+			AppendMenu(menu, _Editor.CanOpen ? MfString : MfGrayed, OpenEditorCommand, _Editor.MenuText);
+			AppendMenu(menu, _Editor.CanOpen ? MfString : MfGrayed, SettingsCommand, "Se&ttings");
 			AppendMenu(menu, MfString, OpenFolderCommand, "&Open profile folder");
 			AppendMenu(menu, startAtLogin ? MfChecked : MfString, StartAtLoginCommand, "Start at &login");
 			AppendMenu(menu, MfSeparator, 0, null);

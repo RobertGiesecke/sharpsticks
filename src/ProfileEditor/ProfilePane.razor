@@ -27,31 +27,31 @@
 		else
 		{
 			<button class="q" id="pf-versions-kept" data-action="Show how many versions are kept" title="How many versions stay on each branch, in the settings of SharpSticks." @onclick="@(() => App.Show("settings-versions"))">Versions to keep</button>
-			<button class="q" id="pf-branch" data-action="Start a new branch from now…" title="Try something without touching what you have. The new branch starts as the profile is now." @onclick="() => Commands.Ask.InvokeAsync(null)">New branch</button>
-			<button class="q" id="pf-keep" data-action="Save a version…" title="Keep the profile as it is now under a name, to compare with or go back to." @onclick="() => { _Naming = string.Empty; _FocusName = true; }">Save version</button>
+			<button class="q" id="pf-branch" data-menu="now-branch" data-action="Start a new branch from now…" title="Try something without touching what you have. The new branch starts as the profile is now." @onclick="() => Commands.Ask.InvokeAsync(null)">New branch…</button>
+			<button class="q" id="pf-keep" data-menu="now-save" data-action="Save a version…" title="Keep the profile as it is now under a name, to compare with or go back to." @onclick="() => { _Naming = string.Empty; _FocusName = true; }">Save version…</button>
 		}
 	</span>
 </div>
 @* The focus is on the outer element and the inner one scrolls. That way the browser doesn't scroll by itself on the arrow keys. *@
 <div class="pf-versions" id="pf-versions" tabindex="0" @ref="_List" @onkeydown="OnKey" aria-label="Versions. Arrows to move, F2 to rename, C to compare with now or with the previous version.">
 	@{ var range = View.Range; }
-	<div class="pf-scroll @(HasGraph ? "pf-graphed" : null)" style="@(HasGraph ? $"--graph: {View.Graph.Width}px" : null)">
-		<button class="row pf-version @(View.Selected is null && View.SelectedOther is null && PaneSelection.Of(Work).Extension is null ? "on" : null)" id="@RowId(null)" tabindex="-1" @onclick="() => PickAsync(null)">
+	<div class="pf-scroll @(HasGraph ? "pf-graphed" : null)" style="@ListStyle">
+		<button class="row pf-version short-counts @(View.Selected is null && View.SelectedOther is null && PaneSelection.Of(Work).Extension is null ? "on" : null)" id="@RowId(null)" style="@CountsStyle(null)" data-menu-of="now" tabindex="-1" @onclick="() => PickAsync(null)">
 			@GraphOf(0, true)
-			<span class="nm">Now <span class="d small">@(HasGraph ? $"on {HereName}" : null)</span></span>
-			<span class="nm d">@NowText</span>
-			<span></span>
+			<span class="nm pf-what">Now <span class="d small">@NowOn</span></span>
+			<span class="nm d pf-when">@NowText</span>
+			<span class="pf-counts"></span>
 		</button>
 		@{ var line = 1; }
 		@foreach (var branch in View.OtherBranches)
 		{
 			var key = VersionsView.KeyOf(branch.Id);
-			<button class="row pf-version pf-branch @(View.SelectedOther is { Version: null } open && open.Branch.Id == branch.Id ? "on" : null)" id="@RowId(key)" @key="key" tabindex="-1"
+			<button class="row pf-version pf-branch @CountsClass(NotHere(branch)) @(View.SelectedOther is { Version: null } open && open.Branch.Id == branch.Id ? "on" : null)" id="@RowId(key)" @key="key" style="@CountsStyle(NotHere(branch))" data-menu-of="version" tabindex="-1"
 			        title="@($"Another branch. Select it to see what it has that isn’t in “{HereName}”, and to merge. Double-click to show it.")" @onclick="() => PickAsync(key)" @ondblclick="() => Commands.Open.InvokeAsync(branch.Id)">
 				@GraphOf(line++, true)
-				<span class="nm"><CardText Of="new CardSubject.Branch(branch, branch.Id == RunningBranch, false)">@branch.Name</CardText> <span class="d small">branch</span></span>
-				<span class="nm d">@(branch.Id == RunningBranch ? IsRunning ? "runs now" : "the one that runs" : branch.StartedAt is { } started ? $"started {ProfileVersions.When(started.ToLocalTime(), DateTime.Now)}" : null)@if (View.NotApplied(branch.Id) is > 0 and var waiting) {<span class="pf-waiting">@(branch.Id == RunningBranch || branch.StartedAt is not null ? ", " : null)@waiting not applied</span>}</span>
-				<span class="nm d small pf-counts">@(View.NotHere(branch.Id) switch { null => null, 0 => $"nothing new for {HereName}", var count => $"{count} not in {HereName}" })</span>
+				<span class="nm pf-what"><CardText Of="new CardSubject.Branch(branch, branch.Id == RunningBranch, false)">@branch.Name</CardText> <span class="d small">branch</span></span>
+				<span class="nm d pf-when">@StateOf(branch)@if (WaitingOf(branch) is { } waiting) {<span class="pf-waiting">@waiting</span>}</span>
+				<span class="nm d small pf-counts">@NotHere(branch)</span>
 			</button>
 		}
 		@foreach (var version in View.All)
@@ -59,12 +59,12 @@
 			var saved = version.Stored.SavedAt.LocalDateTime;
 			var counts = Counts(version);
 			var foreign = version.Branch is not null && version.Branch != Work.Branch ? View.Branches.FirstOrDefault(branch => branch.Id == version.Branch) : null;
-			<button class="row pf-version @(foreign is not null ? "pf-foreign" : null) @(version.Id == (View.Selected ?? View.SelectedOther?.Version)?.Id || range.Contains(version) ? "on" : null)" id="@RowId(version.Id)" @key="version.Id" tabindex="-1"
+			<button class="row pf-version @CountsClass(counts.Text) @(foreign is not null ? "pf-foreign" : null) @(version.Id == (View.Selected ?? View.SelectedOther?.Version)?.Id || range.Contains(version) ? "on" : null)" id="@RowId(version.Id)" @key="version.Id" style="@CountsStyle(counts.Text)" data-menu-of="@(range.Contains(version) ? "versions" : "version")" tabindex="-1"
 			        title="@($"{(version.IsAutomatic ? "Kept automatically" : "Applied")} on {saved.ToString("d MMM yyyy, HH:mm:ss", CultureInfo.InvariantCulture)}{(foreign is not null ? $", on “{foreign.Name}”. Double-click to show that branch" : null)}.{(version.About is { } what ? $" Changed until then: {what}." : null)}")"
 			        @onclick="args => PickAsync(version.Id, args.ShiftKey)" @ondblclick="() => foreign is null ? Task.CompletedTask : Commands.Open.InvokeAsync(foreign.Id)">
 				@GraphOf(line++, false)
-				<span class="nm @(version.Name is null ? "d" : null)">@(version.Name ?? version.Kind) <span class="d small">@(View.MergedInto(version) switch { null => null, "" => "merged", var merged => $"{merged} merged" })@(version.Merged > 1 ? $" {version.Merged} in one" : null)</span>@if (version.Note is { } note) {<span title="@note"><svg class="pf-note" width="12" height="12" viewBox="0 0 12 12" role="img" aria-label="@($"Note: {note}")"><path d="M2 1.5H10V7.5L7 10.5H2ZM4 4.5H8M4 7H6" stroke="currentColor" stroke-width="1.2" fill="none"></path></svg></span>}</span>
-				<span class="nm d">@version.Time(DateTime.Now)@if (version.Runs) {<span class="live">, runs now</span>}</span>
+				<span class="nm pf-what @(version.Name is null ? "d" : null)">@(version.Name ?? version.Kind) <span class="d small">@MergedOf(version)</span>@if (version.Note is { } note) {<span title="@note"><svg class="pf-note" width="12" height="12" viewBox="0 0 12 12" role="img" aria-label="@($"Note: {note}")"><path d="M2 1.5H10V7.5L7 10.5H2ZM4 4.5H8M4 7H6" stroke="currentColor" stroke-width="1.2" fill="none"></path></svg></span>}</span>
+				<span class="nm d pf-when">@version.Time(DateTime.Now)@if (version.Runs) {<span class="live">, runs now</span>}</span>
 				<span class="nm d small pf-counts" title="@counts.InFull">@counts.Text</span>
 			</button>
 		}
@@ -144,6 +144,49 @@
 
 
 	/// <summary>"2 changed · 11 to now". Empty until it is counted.</summary>
+	private string ListStyle => (HasGraph ? $"--graph: {View.Graph.Width}px;" : null) + TextWidth.Weights(Widths());
+
+	private string? NowOn => HasGraph ? $"on {HereName}" : null;
+
+	private string? StateOf(ListedBranch branch) => branch.Id == RunningBranch ? IsRunning ? "runs now" : "the one that runs"
+		: branch.StartedAt is { } started ? $"started {ProfileVersions.When(started.ToLocalTime(), DateTime.Now)}" : null;
+
+	private string? WaitingOf(ListedBranch branch) => View.NotApplied(branch.Id) is > 0 and var waiting ? $"{(StateOf(branch) is null ? null : ", ")}{waiting} not applied" : null;
+
+	private string? NotHere(ListedBranch branch) => View.NotHere(branch.Id) switch { null => null, 0 => $"nothing new for {HereName}", var count => $"{count} not in {HereName}" };
+
+	private string MergedOf(ListedVersion version) =>
+		$"{View.MergedInto(version) switch { null => null, "" => "merged", var merged => $"{merged} merged" }}{(version.Merged > 1 ? $" {version.Merged} in one" : null)}";
+
+	// The time goes on into the column of the counts, up to them. Longer counts may be cut themselves, and keep their column.
+	private const int LongestShortCounts = 100;
+
+	private static int CountsRoom(string? counts) => string.IsNullOrEmpty(counts) ? 0 : (int)Math.Ceiling(TextWidth.Of(counts, TextWidth.Small)) + 12;
+	private static string? CountsClass(string? counts) => CountsRoom(counts) <= LongestShortCounts ? "short-counts" : null;
+	private static string? CountsStyle(string? counts) => CountsRoom(counts) is <= LongestShortCounts and var room ? $"--counts:{room}px" : null;
+
+	/// <summary>The widths of the name, the time and the counts in each row, and of the counts of a branch, see <see cref="TextWidth"/>.</summary>
+	private IEnumerable<double[]> Widths()
+	{
+		yield return Width("Now", NowOn, null, null);
+		foreach (var branch in View.OtherBranches)
+		{
+			// Its longer texts take what the versions leave: their times and counts stay whole first.
+			yield return [..Width(branch.Name, "branch", null, null), TextWidth.Of(NotHere(branch), TextWidth.Small)];
+		}
+
+		foreach (var version in View.All)
+		{
+			// The sign of a note is 12 pixels wide.
+			var row = Width(version.Name ?? version.Kind, MergedOf(version), version.Time(DateTime.Now) + (version.Runs ? ", runs now" : null), Counts(version).Text);
+			row[0] += version.Note is null ? 0.0 : 16.0;
+			yield return [..row, row[2]];
+		}
+	}
+
+	private static double[] Width(string name, string? about, string? when, string? counts) =>
+		[TextWidth.Of(name) + TextWidth.Of(" ") + TextWidth.Of(about, TextWidth.Small), TextWidth.Of(when), TextWidth.Of(counts, TextWidth.Small)];
+
 	private (string Text, string? InFull) Counts(ListedVersion version)
 	{
 		if (View.DifferencesToNow(version) is not { } toNow)

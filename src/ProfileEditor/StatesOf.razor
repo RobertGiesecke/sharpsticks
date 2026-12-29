@@ -8,7 +8,7 @@
 	var number = 0;
 }
 <div class="states-of" id="states-of">
-	<button class="b" id="state-of-this" data-action="@(isAxis ? "Make a state of a zone of this axis" : "Make a state of this button")"
+	<button class="b" id="state-of-this" data-menu="control-state" data-action="@(isAxis ? "Make a state of a zone of this axis" : "Make a state of this button")"
 	        title="@(isAxis ? "Make a state that is true while this axis is inside a zone. It is used like a button: to switch a mode, as the input of a route, or in a macro." : "Make a state that this button switches on and off with each press. It is used like a button: to switch a mode, as the input of a route, or in a macro.")"
 	        @onclick="() => OnGo.InvokeAsync(PickerStates.PlaceOf(Work, PickerStates.AddFor(Work, Control!)))">@(isAxis ? "Zone as state" : "Button as state")</button>
 	@foreach (var entry in States.Of(Work.Document, Control!))

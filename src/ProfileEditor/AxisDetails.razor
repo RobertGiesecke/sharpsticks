@@ -38,7 +38,7 @@ else
 			{
 				<button class="q" id="travel-reset" data-action="Reset the lowest and highest position" title="Start the marks on the bar anew, from where the axis is now." @onclick="() => Values?.ForgetTravel(_Place.Group!)">Reset</button>
 			}
-			<AddRouteHere Work="Work" Control="line.Control" OnAdd="OnAdd"/></div>
+			<AddRouteHere Work="Work" Control="line.Control" HasRoute="line.Route is not null" OnAdd="OnAdd"/></div>
 		@if (!isNamedBelow)
 		{
 			<label><span class="d">Name</span><input class="f" id="axis-name" placeholder="Not named" disabled="@(line.End.Rename is null)" title="@(IsOutputs ? "Your name for this output in this profile. (F2)" : "Your name for this control. (F2)")" data-action="@(IsOutputs ? "Rename output…" : "Rename input…")" data-why="it has a fixed name"

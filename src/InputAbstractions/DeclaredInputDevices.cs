@@ -26,10 +26,16 @@ public readonly record struct InputDeviceIdentity
 	public bool IsInstance(Guid saved) => saved != Guid.Empty && (InstanceGuid == saved || FormerInstanceGuid == saved);
 }
 
-/// A device id a profile was compiled against, plus the identity of the device it meant.
-public readonly record struct DeclaredInputDevice
+/// <summary>
+/// A device id a profile was compiled against, plus the identity of the device it meant. Inputs can be bound on it, whether
+/// or not the device is connected: <c>stick.BindAxis(Axis.X)</c>, <c>stick.BindButton(1)</c>.
+/// </summary>
+public readonly record struct DeclaredInputDevice : IJoystickDevice
 {
+	/// <summary>The number by which the bindings of a profile name the device.</summary>
 	public required int DeviceId { get; init; }
+
+	/// <summary>By which the device is found when the profile starts.</summary>
 	public required InputDeviceIdentity Identity { get; init; }
 }
 
@@ -46,11 +52,29 @@ public static class DeclaredInputDevices
 	private static readonly Dictionary<int, DeclaredInputDevice> ByDeviceId = new();
 	private static readonly Lock Gate = new();
 
-	public static void Register(int deviceId, string productName, Guid productGuid, Guid instanceGuid)
+	/// <summary>
+	/// Declares a device, so that the connected one gets this id in whatever order the system lists them. Call it before the
+	/// profile is built. The generated code does it for the devices that it has names for; a script without those calls it itself.
+	/// </summary>
+	/// <param name="deviceId">Any number from 0 that no other device has. Declaring it again replaces the device.</param>
+	/// <param name="productName">As the system reports it. It finds the device if there is no <paramref name="productGuid"/>.</param>
+	/// <param name="productGuid">The kind of device. <see cref="Guid.Empty"/> if it is not known.</param>
+	/// <param name="instanceGuid">
+	/// This one device among several of its kind. Without a match, any free one of the kind is taken. <see cref="Guid.Empty"/> if it doesn't matter.
+	/// </param>
+	/// <returns>The device, to bind its inputs on.</returns>
+	/// <example>
+	/// <code>
+	/// var stick = DeclaredInputDevices.Register(0, "VPC Stick", productGuid, instanceGuid);
+	/// var trigger = stick.BindButton(1);
+	/// var brake = stick.BindAxis(Axis.Slider1).WithMode(AxisMode.Unsigned).FallbackTo(AxisDefault.Min);
+	/// </code>
+	/// </example>
+	public static DeclaredInputDevice Register(int deviceId, string productName, Guid productGuid, Guid instanceGuid)
 	{
 		lock (Gate)
 		{
-			ByDeviceId[deviceId] = new()
+			return ByDeviceId[deviceId] = new()
 			{
 				DeviceId = deviceId,
 				Identity = new()

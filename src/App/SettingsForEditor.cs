@@ -34,7 +34,7 @@ internal sealed class SettingsForEditor(HostSettingsFile settings, string ownFol
 	{
 		if (login is null)
 		{
-			throw Refused("settings.login", "SharpSticks doesn’t start at login from here. Use the SharpSticks icon next to the clock.");
+			throw Refused("settings.login", "SharpSticks doesn’t start at login from here. Use the SharpSticks icon in the tray.");
 		}
 
 		try

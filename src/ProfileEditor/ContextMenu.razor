@@ -1,0 +1,157 @@
+@* The menu of a right-click. There is one for the page, see EditorMenus. What lies under it gets no click while it is open. *@
+@using Microsoft.JSInterop
+@inject IJSRuntime Js
+<div class="menu-back" id="menu-back" @onpointerdown="OnBackDown" @onclick="OnBackClick" @onclick:stopPropagation="true">
+	<div class="menu" id="menu" role="menu" tabindex="-1" aria-label="@Label" aria-activedescendant="@(_At < 0 ? null : ItemId(_At))" style="@Style" @onpointerdown:stopPropagation="true" @onclick:stopPropagation="true"
+	     @onkeydown="OnKey" @onkeydown:stopPropagation="true">
+		@for (var index = 0; index < Entries.Length; index++)
+		{
+			var (at, entry) = (index, Entries[index]);
+			<button type="button" class="menu-item @(at == _At ? "on" : null) @(entry.StartsGroup ? "menu-group" : null)" id="@ItemId(at)" role="@Role(entry)" tabindex="-1" aria-checked="@(entry.Mark == MenuMark.None ? null : entry.Control.IsOn ? "true" : "false")" aria-disabled="@(entry.Why is null ? null : "true")" title="@entry.Why"
+			        data-entry="@entry.Control.Name" @onmouseover="() => PointAsync(at)" @onclick="() => RunAsync(at)"><span class="menu-mark" aria-hidden="true">@(entry.Mark != MenuMark.None && entry.Control.IsOn ? "✓" : null)</span><span class="nm">@entry.Title</span><span class="d m">@entry.Control.Keys</span></button>
+		}
+	</div>
+</div>
+
+@code {
+	private const double Width = 264.0;
+
+	// As in the CSS.
+	private const double ItemHeight = 26.0;
+	private const double Frame = 8.0;
+	private const double Gap = 4.0;
+
+	private ImmutableArray<MenuEntry> _Shown = [];
+	private int _At = -1;
+	private int _Pointed = -1;
+	private bool _HasDown;
+
+	[Parameter, EditorRequired] public ImmutableArray<MenuEntry> Entries { get; set; }
+
+	/// <summary>What the menu is for, for a screen reader.</summary>
+	[Parameter] public string? Label { get; set; }
+
+	/// <summary>Where its corner is in the window, if there is room.</summary>
+	[Parameter, EditorRequired] public double X { get; set; }
+
+	[Parameter, EditorRequired] public double Y { get; set; }
+
+	[Parameter, EditorRequired] public PointerMoves Pointer { get; set; } = null!;
+
+	[Parameter] public EventCallback<MenuEntry> OnRun { get; set; }
+	[Parameter] public EventCallback OnClose { get; set; }
+
+	private static string ItemId(int at) => $"menu-item-{at}";
+
+	private static string Role(MenuEntry entry) => entry.Mark switch { MenuMark.Check => "menuitemcheckbox", MenuMark.Radio => "menuitemradio", _ => "menuitem" };
+
+	private string Style
+	{
+		get
+		{
+			var browser = (IJSInProcessRuntime)Js;
+			var (width, height) = (browser.GetValue<double>("innerWidth"), browser.GetValue<double>("innerHeight"));
+			var own = Entries.Length * ItemHeight + Frame;
+			var left = Math.Max(Gap, Math.Min(X, width - Width - Gap));
+			// Without room below, it opens upwards from the pointer.
+			var top = Y + own > height - Gap ? Math.Max(Gap, Math.Min(Y, height - Gap) - own) : Y;
+			return FormattableString.Invariant($"left: {left:0.#}px; top: {top:0.#}px");
+		}
+	}
+
+	protected override void OnParametersSet()
+	{
+		// They can change while it is open. The chosen one stays chosen.
+		if (_At >= 0 && _Shown != Entries)
+		{
+			var title = _Shown[_At].Title;
+			_At = Entries.Select(static (entry, at) => (entry, at)).Where(line => line.entry.Title == title && line.entry.Why is null).Select(static line => line.at).DefaultIfEmpty(-1).First();
+		}
+
+		_Shown = Entries;
+	}
+
+	protected override void OnAfterRender(bool firstRender)
+	{
+		if (firstRender)
+		{
+			ModeDom.Focus(Js, "menu");
+		}
+	}
+
+	private async Task PointAsync(int at)
+	{
+		_Pointed = at;
+		if (Pointer.Rests)
+		{
+			// A menu that opens under a resting pointer has nothing chosen yet, or Enter would run what nobody chose.
+			await Pointer.MovedAsync();
+		}
+
+		if (_Pointed == at && Entries[at].Why is null)
+		{
+			_At = at;
+		}
+	}
+
+	private async Task RunAsync(int at)
+	{
+		if (at >= 0 && at < Entries.Length && Entries[at].Why is null)
+		{
+			await OnRun.InvokeAsync(Entries[at]);
+		}
+	}
+
+	// The right button closes it when it goes down. So it opens again for what is under the pointer.
+	private async Task OnBackDown(PointerEventArgs args)
+	{
+		_HasDown = args.Button == 0;
+		if (!_HasDown)
+		{
+			await OnClose.InvokeAsync();
+		}
+	}
+
+	// Closing on the click and not before it, because whatever is below would get the click. That of a finger that was
+	// held down to open the menu didn't start here.
+	private Task OnBackClick() => _HasDown ? OnClose.InvokeAsync() : Task.CompletedTask;
+
+	private async Task OnKey(KeyboardEventArgs args)
+	{
+		if (args.CtrlKey || args.MetaKey || args.AltKey)
+		{
+			return;
+		}
+
+		switch (args.Key)
+		{
+			case "ArrowDown":
+				ModeDom.PreventDefault(Js);
+				_At = Menus.Step(Entries, _At, 1);
+				break;
+			case "ArrowUp":
+				ModeDom.PreventDefault(Js);
+				_At = Menus.Step(Entries, _At, -1);
+				break;
+			case "Home":
+				ModeDom.PreventDefault(Js);
+				_At = Menus.Step(Entries, -1, 1);
+				break;
+			case "End":
+				ModeDom.PreventDefault(Js);
+				_At = Menus.Step(Entries, 0, -1);
+				break;
+			case "Enter" or " ":
+				ModeDom.PreventDefault(Js);
+				await RunAsync(_At);
+				break;
+			case "Escape" or "Tab":
+				ModeDom.PreventDefault(Js);
+				await OnClose.InvokeAsync();
+				break;
+			case { Length: 1 } letter:
+				_At = Menus.Find(Entries, _At, letter);
+				break;
+		}
+	}
+}

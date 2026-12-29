@@ -203,6 +203,9 @@ public sealed class EditorSettingsTests : IDisposable
 					{ "program": "a", "versions": [ "20261229-070000-000" ], "name": "Good one", "builtAt": "2026-12-29T07:00:00Z", "native": true, "asked": false, "running": true, "broken": false, "size": 10200000 },
 					{ "program": "b", "versions": [ "20251228-070000-000" ], "builtAt": "2026-12-29T07:00:00Z", "native": false, "asked": true, "running": false, "broken": true, "size": 2600000 } ] } ] }
 				""",
+			"key.get" => """{ "newAtStart": false }""",
+			"key.new" => """{ "newAtStart": false, "key": "new" }""",
+			"key.atStart" => """{ "newAtStart": true }""",
 			_ => """{ "applied": 1, "automatic": 2, "ownFolder": "own", "sound": true, "codeCommand": "", "codeProgram": { "id": "own", "name": "", "path": "" }, "codePrograms": [ { "id": "rider", "name": "Rider", "path": "r" } ], "folders": [ { "path": "a", "packages": 3 }, { "path": "b" } ] }""",
 		}).RootElement));
 		await settings.NeedProgramsAsync();
@@ -214,6 +217,10 @@ public sealed class EditorSettingsTests : IDisposable
 		Assert.Equal("Good one", made.Programs[0].Label(DateTime.Now));
 		Assert.StartsWith("Applied, 28 Dec 2025", made.Programs[1].Label(new(2026, 12, 29)));
 		Assert.Equal([3, null], settings.Current!.Folders.Select(static folder => folder.Packages));
+		Assert.False(settings.NewKeyAtStart);
+		Assert.Equal("new", await settings.MakeKeyAsync());
+		await settings.RenewKeyAtStartAsync(true);
+		Assert.True(settings.NewKeyAtStart);
 		Assert.Equal(["10.2 MB", "120 MB", "1.5 GB"], new[] { 10_200_000L, 120_000_000, 1_500_000_000 }.Select(MadeProgram.SizeText));
 	}
 

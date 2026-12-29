@@ -165,71 +165,78 @@ public static partial class ProfileScript
 
 		private void AppendDevices(StringBuilder script)
 		{
-			if (profile.Devices.Count > 0)
-			{
-				script.Append('\n');
-			}
-
-			var number = 0;
-			foreach (var (alias, device) in profile.Devices)
-			{
-				script.Append(CultureInfo.InvariantCulture, $"const int {_Devices[alias]} = {number++};");
-				script.Append(device.Name is { } name && !name.Equals(alias, StringComparison.OrdinalIgnoreCase) ? $" // {ScriptNames.Comment(name)}\n" : "\n");
-			}
-
-			(string Platform, string Name)[] platforms = [(DeviceMatching.Windows, "Windows"), (DeviceMatching.Linux, "Linux")];
-			platforms = [..platforms.Where(platform => profile.Devices.Values.Any(device => device.Identities?.ContainsKey(platform.Platform) == true))];
-			if (platforms.Length == 0)
-			{
-				AppendRegistrations(script, DeviceMatching.Windows, null);
-			}
-			else if (platforms is [var only])
-			{
-				script.Append("if (!OperatingSystem.Is").Append(only.Name).Append("())\n{\n\tthrow new PlatformNotSupportedException(\"The devices are only known on ")
-					.Append(only.Name).Append(".\");\n}\n\n");
-				AppendRegistrations(script, only.Platform, null);
-			}
-
-			foreach (var (platform, name) in platforms.Length > 1 ? platforms : [])
-			{
-				script.Append("if (OperatingSystem.Is").Append(name).Append("())\n{\n");
-				AppendRegistrations(script, platform, "\t");
-				script.Append("}\n");
-			}
-
 			foreach (var (alias, _) in profile.Devices.Where(static device => device.Value.Identities is null or { Count: 0 }))
 			{
 				_Notes.Add($"“{alias}” is not assigned to a device.");
 			}
 
-			if (_Document.Outputs is not { Count: > 0 } outputs)
+			(string Platform, string Name, string Pattern)[] platforms = [(DeviceMatching.Windows, "Windows", "(true, _)"), (DeviceMatching.Linux, "Linux", "(_, true)")];
+			platforms = [..platforms.Where(platform => profile.Devices.Values.Any(device => device.Identities?.ContainsKey(platform.Platform) == true))];
+			string[] variables = [.._Devices.Values, .._Outputs.Values];
+			if (variables.Length == 0)
 			{
 				return;
 			}
 
 			script.Append('\n');
-			foreach (var (id, output) in outputs)
+			if (platforms.Length == 0)
 			{
-				script.Append(CultureInfo.InvariantCulture, $"const uint {_Outputs[id]} = {output.DeviceId};\n");
+				foreach (var (variable, (call, comment)) in variables.Zip(Registrations(DeviceMatching.Windows)))
+				{
+					script.Append("var ").Append(variable).Append(" = ").Append(call).Append(';').Append(comment).Append('\n');
+				}
+
+				return;
 			}
 
-			foreach (var (id, output) in outputs)
+			// Each system has a part of its own, because a device can have other names there.
+			script.Append("var ").Append(variables is [var single] ? single : $"({string.Join(", ", variables)})")
+				.Append(" = (OperatingSystem.IsWindows(), OperatingSystem.IsLinux()) switch\n{\n");
+			foreach (var platform in platforms)
+			{
+				(string Call, string? Comment)[] calls = [..Registrations(platform.Platform)];
+				script.Append('\t').Append(platform.Pattern).Append(" => ");
+				if (calls is [var (only, onlyComment)])
+				{
+					script.Append(only).Append(',').Append(onlyComment).Append('\n');
+					continue;
+				}
+
+				script.Append("(\n");
+				for (var index = 0; index < calls.Length; index++)
+				{
+					script.Append("\t\t").Append(calls[index].Call).Append(index < calls.Length - 1 ? "," : null).Append(calls[index].Comment).Append('\n');
+				}
+
+				script.Append("\t),\n");
+			}
+
+			script.Append("\t_ => throw new PlatformNotSupportedException(\"The devices are only known on ").AppendJoin(" and ", platforms.Select(static platform => platform.Name)).Append(".\"),\n};\n");
+		}
+
+		/// <summary>What declares the devices and then the outputs, in the order of their variables.</summary>
+		private IEnumerable<(string Call, string? Comment)> Registrations(string platform)
+		{
+			var number = 0;
+			foreach (var (alias, device) in profile.Devices)
+			{
+				yield return (Registration(number++, alias, device, platform),
+					device.Name is { } name && !name.Equals(alias, StringComparison.OrdinalIgnoreCase) ? $" // {ScriptNames.Comment(name)}" : null);
+			}
+
+			foreach (var (_, output) in _Document.Outputs ?? ImmutableSortedDictionary<string, OutputDto>.Empty)
 			{
 				// On Linux the device is made with these.
-				script.Append(CultureInfo.InvariantCulture, $"DeclaredOutputDevices.Register({_Outputs[id]}, {output.ButtonCount ?? 0}, [");
-				script.AppendJoin(", ", output.Axes.OrEmpty().Select(static axis => $"Axis.{axis.ToStringFast()}")).Append("]);\n");
+				var axes = string.Join(", ", output.Axes.OrEmpty().Select(static axis => $"Axis.{axis.ToStringFast()}"));
+				yield return (string.Create(Invariant, $"DeclaredOutputDevices.Register({output.DeviceId}, {output.ButtonCount ?? 0}, [{axes}])"), null);
 			}
 		}
 
-		private void AppendRegistrations(StringBuilder script, string platform, string? indent)
+		private static string Registration(int number, string alias, DeviceDto device, string platform)
 		{
-			foreach (var (alias, device) in profile.Devices)
-			{
-				// One that isn't known here is declared too. Its number would go to any other device otherwise.
-				var identity = device.Identities?.GetValueOrDefault(platform) ?? new() { ProductName = $"{alias} (not assigned)" };
-				script.Append(indent).Append("DeclaredInputDevices.Register(").Append(_Devices[alias]).Append(", ").Append(ScriptNames.Literal(identity.ProductName))
-					.Append(", ").Append(Id(identity.ProductGuid)).Append(", ").Append(Id(identity.InstanceGuid)).Append(");\n");
-			}
+			// One that isn't known here is declared too. Its number would go to any other device otherwise.
+			var identity = device.Identities?.GetValueOrDefault(platform) ?? new() { ProductName = $"{alias} (not assigned)" };
+			return string.Create(Invariant, $"DeclaredInputDevices.Register({number}, {ScriptNames.Literal(identity.ProductName)}, {Id(identity.ProductGuid)}, {Id(identity.InstanceGuid)})");
 
 			static string Id(Guid? guid) => guid is { } id && id != Guid.Empty ? $"new(\"{id:D}\")" : "Guid.Empty";
 		}

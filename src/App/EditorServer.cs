@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Net;
+using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Net.WebSockets;
 using System.Runtime.CompilerServices;
@@ -12,16 +13,16 @@ namespace SharpSticks.App;
 
 /// <summary>
 /// Serves the editor page to a browser on this PC and answers it over a WebSocket. HttpListener
-/// instead of Kestrel keeps the exe small.
+/// instead of Kestrel keeps the exe small. Without an address, there are a new port and a new key for this run.
 /// </summary>
-internal sealed class EditorServer(string root, IProfileStore store, IProfileControl? control = null, EditorServices? services = null, PictureFiles? pictures = null)
+internal sealed class EditorServer(string root, IProfileStore store, IProfileControl? control = null, EditorServices? services = null, PictureFiles? pictures = null, EditorAddress? address = null)
 	: IDisposable
 {
 	/// <summary>Events that wait for a slow browser. Beyond this, new ones are dropped.</summary>
 	private const int MaxWaitingEvents = 256;
 
 	private readonly string _Root = Path.GetFullPath(root);
-	private readonly string _Token = EditorSession.NewToken();
+	private readonly EditorAddress _Address = address ?? new();
 
 	// One for all connections: the open editors find each other through it.
 	private readonly EditorServices _Services = services ?? new();
@@ -41,7 +42,7 @@ internal sealed class EditorServer(string root, IProfileStore store, IProfileCon
 	private string Authority => $"localhost:{_Port}";
 
 	/// <summary>The token is behind the #, which browsers send to no server and put in no Referer.</summary>
-	public string Url => $"http://{Authority}/#token={_Token}";
+	public string Url => $"http://{Authority}/#token={_Address.Current}";
 
 	/// <summary>Starts listening if it doesn't yet.</summary>
 	public void Start()
@@ -53,26 +54,7 @@ internal sealed class EditorServer(string root, IProfileStore store, IProfileCon
 				return;
 			}
 
-			for (var attempt = 0;; attempt++)
-			{
-				var port = FreePort();
-				var listener = new HttpListener();
-				// "localhost" needs neither administrator rights nor a URL reservation on Windows.
-				listener.Prefixes.Add($"http://localhost:{port}/");
-				try
-				{
-					listener.Start();
-					_Listener = listener;
-					_Port = port;
-					break;
-				}
-				catch (HttpListenerException) when (attempt < 5)
-				{
-					// Another program took the port in between.
-					listener.Close();
-				}
-			}
-
+			(_Listener, _Port) = Listen();
 			_ = AcceptAsync(_Listener);
 		}
 	}
@@ -92,6 +74,96 @@ internal sealed class EditorServer(string root, IProfileStore store, IProfileCon
 		{
 			_Listener?.Close();
 			_Listener = null;
+		}
+	}
+
+	/// <summary>
+	/// Starts listening if the editor was opened here before, so that a bookmark or the installed editor finds it although
+	/// nobody has used the icon yet.
+	/// </summary>
+	public void StartIfKnown()
+	{
+		if (!IsAvailable || _Address.Port == 0)
+		{
+			return;
+		}
+
+		try
+		{
+			Start();
+		}
+		catch (HttpListenerException)
+		{
+			// Opening it from the icon tries again.
+		}
+	}
+
+	// Below those that Windows and Linux hand out by themselves, so that no program gets this one by chance.
+	private const int FirstPort = 20000;
+	private const int LastPort = 32767;
+
+	private (HttpListener Listener, int Port) Listen()
+	{
+		if (_Address.Port is > 0 and var kept)
+		{
+			// While another program has it, a free one does for this run.
+			if (!IsInUse(kept) && TryListen(kept) is { } listener)
+			{
+				return (listener, kept);
+			}
+		}
+		else if (_Address.IsKept)
+		{
+			for (var attempt = 0; attempt < 20; attempt++)
+			{
+				var port = Random.Shared.Next(FirstPort, LastPort + 1);
+				if (!IsInUse(port) && TryListen(port) is { } listener)
+				{
+					_Address.KeepPort(port);
+					return (listener, port);
+				}
+			}
+		}
+
+		for (var attempt = 0;; attempt++)
+		{
+			var port = FreePort();
+			// Another program can take the port in between.
+			if (TryListen(port, isLast: attempt == 5) is { } listener)
+			{
+				return (listener, port);
+			}
+		}
+	}
+
+	/// <returns>Null if the port can't be used.</returns>
+	private static HttpListener? TryListen(int port, bool isLast = false)
+	{
+		var listener = new HttpListener();
+		// "localhost" needs neither administrator rights nor a URL reservation on Windows.
+		listener.Prefixes.Add($"http://localhost:{port}/");
+		try
+		{
+			listener.Start();
+			return listener;
+		}
+		catch (HttpListenerException) when (!isLast)
+		{
+			listener.Close();
+			return null;
+		}
+	}
+
+	/// <summary>Windows lets two programs listen on one port if they do it in different ways, and only one of them is asked then.</summary>
+	private static bool IsInUse(int port)
+	{
+		try
+		{
+			return IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpListeners().Any(listener => listener.Port == port);
+		}
+		catch (NetworkInformationException)
+		{
+			return false;
 		}
 	}
 
@@ -185,7 +257,7 @@ internal sealed class EditorServer(string root, IProfileStore store, IProfileCon
 		var given = request.Headers["Authorization"] is { } header && header.StartsWith("Bearer ", StringComparison.Ordinal) ? header["Bearer ".Length..] : string.Empty;
 
 		// Compared in constant time, as in hello. A page from elsewhere can't set the header, and is refused by its origin anyway.
-		if (pictures is null || !CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(given), Encoding.UTF8.GetBytes(_Token))
+		if (pictures is null || !CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(given), Encoding.UTF8.GetBytes(_Address.Current))
 		    || request.Headers["Origin"] is { } origin && origin != $"http://{Authority}")
 		{
 			Refuse(context, HttpStatusCode.Forbidden);
@@ -307,6 +379,7 @@ internal sealed class EditorServer(string root, IProfileStore store, IProfileCon
 		".js" or ".mjs" => "text/javascript; charset=utf-8",
 		".css" => "text/css; charset=utf-8",
 		".json" or ".map" => "application/json",
+		".webmanifest" => "application/manifest+json",
 		".wasm" => "application/wasm",
 		".svg" => "image/svg+xml",
 		".png" => "image/png",
@@ -322,7 +395,7 @@ internal sealed class EditorServer(string root, IProfileStore store, IProfileCon
 		// Not with SingleReader: such a channel can't tell its Count.
 		var outbox = Channel.CreateUnbounded<string>();
 		var dropped = new StrongBox<bool>();
-		using var session = new EditorSession(store, _Token, control)
+		using var session = new EditorSession(store, () => _Address.Current, control)
 		{
 			Services = _Services,
 			Answer = text => outbox.Writer.TryWrite(text),
@@ -341,7 +414,15 @@ internal sealed class EditorServer(string root, IProfileStore store, IProfileCon
 				}
 			},
 		};
+		// A new key ends this connection. What waits still goes out, and nothing after that.
+		var hasExpired = new StrongBox<bool>();
+		session.Expired += () =>
+		{
+			Volatile.Write(ref hasExpired.Value, true);
+			outbox.Writer.TryComplete();
+		};
 		var sending = SendAllAsync(socket, outbox.Reader, dropped);
+		var closing = CloseExpiredAsync();
 		WebSocketCloseStatus status;
 		try
 		{
@@ -354,6 +435,7 @@ internal sealed class EditorServer(string root, IProfileStore store, IProfileCon
 
 		// What is still waiting goes out first, so the page gets the reply that explains the close.
 		await sending.ConfigureAwait(false);
+		await closing.ConfigureAwait(false);
 		if (socket.State == WebSocketState.CloseReceived)
 		{
 			await socket.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, null, CancellationToken.None).ConfigureAwait(false);
@@ -361,6 +443,25 @@ internal sealed class EditorServer(string root, IProfileStore store, IProfileCon
 		else if (socket.State == WebSocketState.Open)
 		{
 			await socket.CloseAsync(status, null, CancellationToken.None).ConfigureAwait(false);
+		}
+
+		// The page may ask nothing for a long time, so it is told at once. Its answer to that ends the receiving.
+		async Task CloseExpiredAsync()
+		{
+			await sending.ConfigureAwait(false);
+			if (!Volatile.Read(ref hasExpired.Value) || socket.State != WebSocketState.Open)
+			{
+				return;
+			}
+
+			try
+			{
+				await socket.CloseOutputAsync(WebSocketCloseStatus.PolicyViolation, null, CancellationToken.None).ConfigureAwait(false);
+			}
+			catch (Exception exception) when (exception is WebSocketException or ObjectDisposedException or InvalidOperationException)
+			{
+				// The browser went away.
+			}
 		}
 	}
 

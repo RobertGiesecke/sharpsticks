@@ -284,8 +284,12 @@ public enum ProfileApplied
 /// The requests of one feature are in one file each (EditorSession.Telemetry.cs and so on). Such a file
 /// answers its own request types and gives null for all others.
 /// </remarks>
-public sealed partial class EditorSession(IProfileStore store, string token, IProfileControl? control = null) : IDisposable
+public sealed partial class EditorSession(IProfileStore store, Func<string> token, IProfileControl? control = null) : IDisposable
 {
+	public EditorSession(IProfileStore store, string token, IProfileControl? control = null) : this(store, () => token, control)
+	{
+	}
+
 	public const int ProtocolVersion = 1;
 
 	/// <summary>Longer requests are refused before they are read.</summary>
@@ -317,7 +321,7 @@ public sealed partial class EditorSession(IProfileStore store, string token, IPr
 		_OnClose.Clear();
 	}
 
-	/// <summary>Set after a wrong token: the connection has to be closed.</summary>
+	/// <summary>Set after a wrong token, or when there is a new one: the connection has to be closed.</summary>
 	public bool IsRefused { get; private set; }
 
 	public static string NewToken() => Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32));
@@ -359,6 +363,11 @@ public sealed partial class EditorSession(IProfileStore store, string token, IPr
 
 			long? id = root.TryGetProperty("id", out var idElement) && idElement.TryGetInt64(out var number) ? number : null;
 			var type = typeElement.GetString()!;
+			if (_SaidHello && IsRefused)
+			{
+				return Error(id, "hello.token", LinkIsOld);
+			}
+
 			if (type == "hello")
 			{
 				return Hello(root, id);
@@ -398,7 +407,7 @@ public sealed partial class EditorSession(IProfileStore store, string token, IPr
 					"versions.squash" => SquashVersions(root, id),
 					_ => Telemetry(type, root, id) ?? Devices(type, root, id) ?? Profiles(type, root, id) ?? Custom(type, root, id)
 					     ?? Builds(type, root, id) ?? BranchRequest(type, root, id) ?? Places(type, root, id) ?? Listen(type, root, id)
-					     ?? VersionPrograms(type, root, id) ?? Tuning(type, root, id) ?? Settings(type, root, id)
+					     ?? VersionPrograms(type, root, id) ?? Tuning(type, root, id) ?? Settings(type, root, id) ?? Key(type, root, id)
 					     ?? Error(id, "request.unknown", $"There is no request '{type}'."),
 				};
 			}
@@ -416,10 +425,10 @@ public sealed partial class EditorSession(IProfileStore store, string token, IPr
 			: string.Empty;
 
 		// Compared in constant time: another local program could measure answers.
-		if (!CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(given), Encoding.UTF8.GetBytes(token)))
+		if (!CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(given), Encoding.UTF8.GetBytes(token())))
 		{
 			IsRefused = true;
-			return Error(id, "hello.token", "The token is wrong. Open the editor from the SharpSticks icon again.");
+			return Error(id, "hello.token", LinkIsOld);
 		}
 
 		if (!root.TryGetProperty("protocol", out var protocol) || !protocol.TryGetInt32(out var version)

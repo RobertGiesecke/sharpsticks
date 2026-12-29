@@ -434,6 +434,7 @@ public partial class Editor
 	/// </summary>
 	private async Task OnLostChangedAsync()
 	{
+		_FocusTold = null;
 		StateHasChanged();
 		if (_Host!.IsLost)
 		{
@@ -469,7 +470,15 @@ public partial class Editor
 	/// <summary>The app was started again and doesn't know this page, or it speaks another protocol now.</summary>
 	private void OnRefused(HostException exception)
 	{
-		_Failure = exception.Code == "hello.token" ? NeedsIcon : exception.Message;
+		if (exception.Code == "hello.token")
+		{
+			OnOldToken();
+		}
+		else
+		{
+			_Failure = exception.Message;
+		}
+
 		StateHasChanged();
 	}
 

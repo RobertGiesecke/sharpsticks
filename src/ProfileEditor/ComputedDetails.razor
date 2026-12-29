@@ -10,7 +10,7 @@
 }
 <div class="axis-details" id="computed-details" data-control="@Line.Origin" data-about="@Line.End.Name">
 	<div class="axis-head"><span class="axis-title nm"><CardText Of="Line.End">@Line.End.Origin</CardText></span>
-		<AddRouteHere Work="Work" Control="Line.Control" OnAdd="OnAdd"/></div>
+		<AddRouteHere Work="Work" Control="Line.Control" HasRoute="Line.Route is not null" OnAdd="OnAdd"/></div>
 	@if (!IsNamedBelow)
 	{
 		<label><span class="d">Name</span><input class="f" id="computed-name" title="Your name for this input. Empty: the name of its type. (F2)" data-action="Rename input…"
@@ -47,7 +47,7 @@
 	{
 		<p class="small bad computed-refused" id="computed-refused" role="alert">@Refusal(uses)</p>
 	}
-	<button class="b computed-remove" id="computed-remove" data-action="Remove computed input" title="Remove this input from the profile." @onclick="() => Remove(uses.Count > 0)">Remove</button>
+	<button class="b computed-remove" id="computed-remove" data-menu="computed-remove" data-action="Remove computed input" title="Remove this input from the profile." @onclick="() => Remove(uses.Count > 0)">Remove</button>
 </div>
 
 @code {

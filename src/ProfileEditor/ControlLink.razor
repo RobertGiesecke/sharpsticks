@@ -6,7 +6,7 @@
 	@foreach (var end in End?.Links ?? [])
 	{
 		var id = $"{_Id}-{number++}";
-		<a class="link go @Class" id="@id" href="@Href(end)" draggable="false" tabindex="@Tab" aria-label="@($"{end.Name}: go to this {Kind(end)}")" aria-haspopup="dialog" aria-keyshortcuts="ArrowDown" data-action="@Action(end)" data-about="@end.Origin"
+		<a class="link go @Class" id="@id" href="@Href(end)" draggable="false" tabindex="@Tab" aria-label="@($"{end.Name}: go to this {Kind(end)}")" aria-haspopup="dialog" aria-keyshortcuts="ArrowDown" data-action="@Action(end)" data-about="@end.Origin" data-menu="@Menu" data-menu-part="@(Menu is null ? null : end.Name)"
 		   @onclick="args => Click(args, end)" @onclick:stopPropagation="!PassesClick" @onkeydown="args => OnKey(args, id, end)"
 		   @onmouseenter="args => Point(args, id, end)" @onmouseleave="Unpoint" @onfocus="() => Cards!.FocusAsync(id, Of(end))" @onblur="Blur"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 9L9 3M4 3H9V8" stroke="currentColor" stroke-width="1.5" fill="none"></path></svg></a>
 	}
@@ -60,6 +60,9 @@ else
 
 	/// <summary>False in the rows of a list that aren't selected. Tab would take forever to get through them.</summary>
 	[Parameter] public bool IsTabStop { get; set; } = true;
+
+	/// <summary>The entry of a menu that does the same as the arrow, see <see cref="Menus"/>.</summary>
+	[Parameter] public string? Menu { get; set; }
 
 	[Parameter] public string? Class { get; set; }
 	[Parameter(CaptureUnmatchedValues = true)] public IReadOnlyDictionary<string, object>? Attributes { get; set; }

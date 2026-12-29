@@ -16,23 +16,23 @@
 	}
 	@if (Row.From is not null)
 	{
-		<button class="b" id="override-route" data-action="Override route in this mode" title="Give this mode its own copy that you can change. The parent stays as it is. (Enter)" @onclick="() => OverrideEdits.Override(Work, Id)">Override</button>
+		<button class="b" id="override-route" data-menu="route-override" data-action="Override route in this mode" title="Give this mode its own copy that you can change. The parent stays as it is. (Enter)" @onclick="() => OverrideEdits.Override(Work, Id)">Override</button>
 	}
 	@if (Row.Block is null && (Row.From is not null || IsOverride))
 	{
-		<button class="b" id="block-route" data-action="Block route in this mode" @onclick="() => OverrideEdits.Block(Work, Id)"
+		<button class="b" id="block-route" data-menu="route-block" data-action="Block route in this mode" @onclick="() => OverrideEdits.Block(Work, Id)"
 		        title="@(Row.From is null ? "Remove this mode’s own route and switch the inherited one off here." : "Switch this route off in this mode and its child modes.")">Block here</button>
 	}
 	@if (Row.From is null)
 	{
 		if (Row.Block is not null)
 		{
-			<button class="b" id="unblock-route" data-action="@(Row.Block.Route is null ? "Unblock the input of this route in this mode" : "Unblock route in this mode")"
+			<button class="b" id="unblock-route" data-menu="route-unblock" data-action="@(Row.Block.Route is null ? "Unblock the input of this route in this mode" : "Unblock route in this mode")"
 			        title="@(Row.Block.Route is null ? "The mode blocks everything this input does. Switch all of it on again in this mode." : "Switch the route on again in this mode.")" @onclick="() => OverrideEdits.Remove(Work, Id)">@(Row.Block.Route is null ? "Unblock input" : "Unblock")</button>
 		}
 		else
 		{
-			<button class="b" id="delete-route" data-action="@(IsOverride ? "Remove override and use the inherited route" : "Delete route")" @onclick="() => OverrideEdits.Remove(Work, Id)"
+			<button class="b" id="delete-route" data-menu="route-remove" data-action="@(IsOverride ? "Remove override and use the inherited route" : "Delete route")" @onclick="() => OverrideEdits.Remove(Work, Id)"
 			        title="@(IsOverride ? "Remove the override and use the parent’s route again. (Delete)" : "Delete this route from this mode and the modes that inherit it. (Delete)")">@(IsOverride ? "Back to inherited" : "Delete")</button>
 		}
 	}
@@ -69,7 +69,7 @@
 
 	/// <summary>The mode an inherited route or block comes from, as a link to it there.</summary>
 	private RenderFragment? FromLink => Row.From is not { } from ? null :
-		@<a class="q" id="band-go" href="@Cards?.Href(new Place { Profile = Work.ProfileId, Mode = from.Id, Route = Id })" draggable="false" data-action="Go to the route in @RouteRowsBuilder.ModeName(from), where it is set"
+		@<a class="q" id="band-go" data-menu="route-go-origin" data-menu-part="@RouteRowsBuilder.ModeName(from)" href="@Cards?.Href(new Place { Profile = Work.ProfileId, Mode = from.Id, Route = Id })" draggable="false" data-action="Go to the route in @RouteRowsBuilder.ModeName(from), where it is set"
 		    title="Go to this route in @RouteRowsBuilder.ModeName(from), where it is set and can be changed." @attributes="@(Cards?.On("band-go", new CardSubject.Mode(from.Id)))" @onclick="args => Cards!.FollowAsync(args, () => Cards.GoAsync(new CardStep(new() { Profile = Work.ProfileId, Mode = from.Id, Route = Id })))">
 			@RouteRowsBuilder.ModeName(from)
 			<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 9L9 3M4 3H9V8" stroke="currentColor" stroke-width="1.5" fill="none"></path></svg>

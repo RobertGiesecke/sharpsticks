@@ -192,6 +192,8 @@ public partial class Editor
 
 	protected override void OnAfterRender(bool firstRender)
 	{
+		// The profile that is shown can be another one, or the app has just said that it wants to know.
+		_ = TellFocusAsync();
 		if (_Work is { } work && !_IsMoving)
 		{
 			var place = PlaceOf(work, _Tab);
@@ -490,6 +492,21 @@ public partial class Editor
 			}
 
 			return;
+		}
+
+		if (token is not null && _Host is { } host)
+		{
+			if (host.IsLost)
+			{
+				// The app may have been started again with another one.
+				host.Token = token;
+			}
+			else
+			{
+				// The link is an old one: the app takes the one that this window has.
+				TakeKey(host.Token);
+				((IJSInProcessRuntime)Js).InvokeVoid("sessionStorage.removeItem", TokenBeforeKey);
+			}
 		}
 
 		_History.Adopt();
@@ -853,6 +870,32 @@ public partial class Editor
 		}
 	}
 
+	private static SearchItem Do(string title, string detail, Delegate action, string? keys = null) => new(SearchGroup.Actions, title, detail)
+	{
+		Also = $"{title} {detail}",
+		Keys = keys,
+		Run = async () =>
+		{
+			if (action is Func<Task> run)
+			{
+				await run();
+			}
+			else
+			{
+				((Action)action)();
+			}
+		},
+	};
+
+	/// <summary>Types a name for the selected input, output or state in its row. Null if none is selected.</summary>
+	private SearchItem? RenameSelected()
+	{
+		var work = _Work!;
+		return _Tab is EditorTab.Inputs or EditorTab.Outputs && SelectedControl(work, _Tab == EditorTab.Outputs) is { } line
+			? Do($"Rename {(_Tab == EditorTab.Outputs ? "output" : "input")}…", line.End.Origin, ControlsView.Of(work).AskName, "F2") with { IsHere = true, Disabled = line.End.Rename is null ? "it has a fixed name" : null }
+			: null;
+	}
+
 	/// <summary>
 	/// What has no button on this tab but works from here: what can be done with the selected line itself, and what
 	/// another tab has a button for. Everything else comes from the page, see <see cref="PageActions"/>.
@@ -872,9 +915,9 @@ public partial class Editor
 		}
 		var isList = _Tab is EditorTab.Inputs or EditorTab.Outputs;
 		var line = isList ? SelectedControl(work, _Tab == EditorTab.Outputs) : null;
-		if (line is { End.Rename: not null })
+		if (RenameSelected() is { Disabled: null } rename)
 		{
-			yield return Do($"Rename {(_Tab == EditorTab.Outputs ? "output" : "input")}…", line.End.Origin, ControlsView.Of(work).AskName, "F2") with { IsHere = true };
+			yield return rename;
 		}
 
 		if (isList && work.Route is { } shown)
@@ -905,6 +948,11 @@ public partial class Editor
 
 		yield return Do("Settings: versions to keep", "how many stay on each branch", () => ShowSettingsAt("settings-versions"));
 		yield return Do("Settings: folders with packages", "for extensions on this PC", () => ShowSettingsAt("settings-folders"));
+		if (_App.Settings.NewKeyAtStart is not null)
+		{
+			yield return Do("Settings: address of the editor", "the key in it, for bookmarks and the installed editor", () => ShowSettingsAt("settings-address"));
+		}
+
 		yield return Do("Settings: open code with", "which program opens your own extensions, such as Rider or VS Code", () => ShowSettingsAt("settings-code"));
 		yield return Do("Settings: programs of versions", "which there are, how many to keep, and the space they use", () => ShowSettingsAt("settings-programs"));
 		if (PickerCustom.CanAddInput(work))
@@ -971,30 +1019,14 @@ public partial class Editor
 		}
 
 		void GoToState(string id) => _ = GoAsync(PickerStates.PlaceOf(work, id));
-
-		SearchItem Do(string title, string detail, Delegate action, string? keys = null) => new(SearchGroup.Actions, title, detail)
-		{
-			Also = $"{title} {detail}",
-			Keys = keys,
-			Run = async () =>
-			{
-				if (action is Func<Task> run)
-				{
-					await run();
-				}
-				else
-				{
-					((Action)action)();
-				}
-			},
-		};
 	}
 
-	private static ControlLine? SelectedControl(Workspace work, bool isOutput)
+	// With the live ones, because the list has controls too that only the device knows.
+	private ControlLine? SelectedControl(Workspace work, bool isOutput)
 	{
 		var view = ControlsView.Of(work);
 		var place = isOutput ? view.Outputs : view.Inputs;
-		return place.Origin is null ? null : (isOutput ? ControlsModel.Outputs(work) : ControlsModel.Inputs(work))
+		return place.Origin is null ? null : (isOutput ? ControlsModel.Outputs(work) : ControlsModel.Inputs(work, _Live?.Controls))
 			.FirstOrDefault(group => group.Id == place.Group)?.Lines.FirstOrDefault(line => line.Origin == place.Origin);
 	}
 

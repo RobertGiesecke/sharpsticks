@@ -26,15 +26,7 @@ internal sealed class RunningEditorFile(string folder)
 
 		// Nobody else may read it, wherever the folder is.
 		Directory.CreateDirectory(folder, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-		System.IO.File.Delete(File);
-		using var stream = new FileStream(File, new FileStreamOptions
-		{
-			Mode = FileMode.CreateNew,
-			Access = FileAccess.Write,
-			UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite,
-		});
-		using var writer = new StreamWriter(stream);
-		writer.Write(url);
+		SafeWrite.WritePrivate(File, url);
 	}
 
 	/// <summary>Null if no app has written one.</summary>

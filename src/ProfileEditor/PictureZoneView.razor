@@ -1,7 +1,7 @@
 @* One zone of a device picture: a link to its control that lights up while the control is used. While zones are edited it is what gets dragged. *@
 @inherits LivePart
 <a class="pz @(Zone.Shape == PictureZoneShape.Ellipse ? "round" : null) @(IsAxis ? "axis" : null) @(Zone.Hat is null ? null : "hat") @(IsSelected ? "sel" : null) @(IsCurrent ? "cur" : null) @(_Level > 0.0 ? "lit" : null) @(Zone.IsAssigned ? null : "free")"
-   id="@Id" href="@Href" draggable="false" tabindex="0" data-zone="@Zone.Id" data-control="@Origin" data-hat="@Zone.Hat" data-action="" style="@Style" aria-label="@Label"
+   id="@Id" href="@Href" draggable="false" tabindex="0" data-zone="@Zone.Id" data-menu-of="zone" @oncontextmenu="() => OnMenu.InvokeAsync()" data-control="@Origin" data-hat="@Zone.Hat" data-action="" style="@Style" aria-label="@Label"
    title="@(IsEditing ? "Drag to move it, or its corner to resize it. Arrow keys move it, with Shift they resize it. (Delete removes it, Enter assigns a control)" : null)"
    @attributes="_Events" @onclick="args => OnPick.InvokeAsync(args)" @ondblclick="() => OnOpen.InvokeAsync()"
    @onpointerdown="args => OnDown.InvokeAsync((args, ZonePart.Zone))" @onpointerdown:stopPropagation="true">
@@ -14,11 +14,11 @@
 		@* The ring of the lists, with its tick where the hat is pushed now and none at rest. *@
 		<LiveMark IsButton="true" IsHat="true" Hat="_Pushed" Style="@(_Pushed is null ? null : LiveMark.Lit)"/>
 	}
-	<svg class="pz-line @(Placed.IsShown ? "shown" : null)" aria-hidden="true"><path class="under" d="@Line"/><path d="@Line"/></svg>
-	<span class="pz-label @(Placed.IsLeft ? "left" : null) @(Placed.IsShown ? "shown" : null)" style="@LabelStyle" title="@(IsEditing ? "Drag it to another place. “Arrange labels” lets it place itself again." : null)"
+	<svg class="pz-line @(Placed.IsShown ? "shown" : null)" aria-hidden="true"><path class="out" d="@Line(Placed.From, Placed.Edge)"/><path class="under" d="@Line(Placed.Edge, Placed.To)"/><path d="@Line(Placed.Edge, Placed.To)"/></svg>
+	<span class="pz-label @(Placed.IsLeft ? "left" : null) @(Placed.IsShown ? "shown" : null)" data-menu-of="label" style="@LabelStyle" title="@(IsEditing ? "Drag it to another place. “Arrange labels” lets it place itself again." : null)"
 	      @onpointerdown="args => OnDown.InvokeAsync((args, ZonePart.Label))" @onpointerdown:stopPropagation="true"><span class="pz-name">@Name</span>@if (Out.Length > 0)
 		{
-			<span class="pz-out">@Out</span>
+			<span class="pz-out"><span class="pz-use">@Out</span><span class="pz-more">@More</span></span>
 		}</span>
 	@if (IsEditing && IsSelected)
 	{
@@ -53,6 +53,9 @@
 	/// <summary>What the control does in the mode that is shown.</summary>
 	[Parameter] public string Out { get; set; } = string.Empty;
 
+	/// <summary>How many more things it does. Where there is no room for all of the text, this stays whole.</summary>
+	[Parameter] public string More { get; set; } = string.Empty;
+
 	[Parameter] public string? Href { get; set; }
 	[Parameter] public CardSubject? Subject { get; set; }
 	[Parameter] public bool IsSelected { get; set; }
@@ -64,6 +67,9 @@
 	[Parameter] public EventCallback<MouseEventArgs> OnPick { get; set; }
 	[Parameter] public EventCallback OnOpen { get; set; }
 
+	/// <summary>Its menu is about to open.</summary>
+	[Parameter] public EventCallback OnMenu { get; set; }
+
 	/// <summary>Where its label is, see <see cref="PictureLabels"/>.</summary>
 	[Parameter] public PlacedLabel Placed { get; set; }
 
@@ -73,7 +79,7 @@
 	[Parameter] public EventCallback<KeyboardEventArgs> OnKey { get; set; }
 
 	private bool IsAxis => Zone.Axis is not null;
-	private string Label => Out.Length > 0 ? $"{Name}, {Out}" : Name;
+	private string Label => Out.Length > 0 ? $"{Name}, {Out}{More}" : Name;
 
 	private string Style => string.Create(CultureInfo.InvariantCulture,
 		$"left:{Zone.X * 100.0:0.##}%;top:{Zone.Y * 100.0:0.##}%;width:{Zone.Width * 100.0:0.##}%;height:{Zone.Height * 100.0:0.##}%");
@@ -82,8 +88,8 @@
 	private string LabelStyle => string.Create(CultureInfo.InvariantCulture,
 		$"--x:{Placed.Rect.X - Placed.Zone.X:0.#}px;--y:{Placed.Rect.Y - Placed.Zone.Y:0.#}px;width:{Placed.Rect.Width:0.#}px;height:{Placed.Rect.Height:0.#}px");
 
-	private string Line => string.Create(CultureInfo.InvariantCulture,
-		$"M{Placed.From.X - Placed.Zone.X:0.#} {Placed.From.Y - Placed.Zone.Y:0.#}L{Placed.To.X - Placed.Zone.X:0.#} {Placed.To.Y - Placed.Zone.Y:0.#}");
+	private string Line((double X, double Y) from, (double X, double Y) to) => string.Create(CultureInfo.InvariantCulture,
+		$"M{from.X - Placed.Zone.X:0.#} {from.Y - Placed.Zone.Y:0.#}L{to.X - Placed.Zone.X:0.#} {to.Y - Placed.Zone.Y:0.#}");
 
 	// A hat has a line for each direction. Its zone follows the hat as a whole.
 	protected override string? Key => Zone.Hat is { } hat ? LiveControl.KeyOf(Group, LiveControls.HatOrigin(hat))

@@ -7,7 +7,7 @@
 	<div class="ver-details" id="version-range" data-about="@($"{range.Length} versions")">
 		<span id="range-text">@range.Length versions, @oldest.Label(DateTime.Now) to @newest.Label(DateTime.Now)</span>
 		<div class="ver-buttons">
-			<button class="b" id="range-merge" data-action="Merge these versions into one" disabled="@(!starting.IsEmpty)" data-why="@Needed(starting)"
+			<button class="b" id="range-merge" data-menu="versions-merge" data-action="Merge these versions into one" disabled="@(!starting.IsEmpty)" data-why="@Needed(starting)"
 			        title="@(starting.IsEmpty ? "Keeps the newest of them as one version, with the latest name. The states in between are dropped." : $"{Needed(starting)}.")" @onclick="MergeAsync">Merge into one</button>
 		</div>
 	</div>

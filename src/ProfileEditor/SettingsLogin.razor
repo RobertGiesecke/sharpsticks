@@ -4,8 +4,8 @@
 {
 	<section class="settings-section" id="settings-login" aria-labelledby="settings-login-title">
 		<h2 id="settings-login-title">Start at login</h2>
-		<p class="d">SharpSticks has to run for programs to start their profiles. It can start by itself when you log in to this PC, and waits next to the clock.</p>
-		<label class="check" title="The same as “Start at login” in the menu of the SharpSticks icon next to the clock. Needs no administrator.">
+		<p class="d">SharpSticks has to run for programs to start their profiles. It can start by itself when you log in to this PC, and waits in the tray.</p>
+		<label class="check" title="The same as “Start at login” in the menu of the SharpSticks icon in the tray. Needs no administrator.">
 			<input id="settings-login-on" type="checkbox" data-action="@(startsAtLogin ? "Don’t start SharpSticks at login" : "Start SharpSticks at login")"
 			       checked="@startsAtLogin" @onchange="args => Commands.Try(() => Commands.Settings.StartAtLoginAsync(args.Value is true))"/>
 			Start SharpSticks when you log in

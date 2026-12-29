@@ -102,17 +102,23 @@ public class EditorExtensionTests
 		Assert.Equal(text, ExtensionUses.Text([..paths.Select(static path => new CustomUse(path, "my.smooth", null))]));
 
 	[Fact]
-	public void ARefusedRemoval_CountsWhatIsShown_OrSaysWhereElse()
+	public void ARefusedRemoval_CountsWhatIsShown_AndSaysWhereElse()
 	{
 		static ExtensionUse Use(string profile, string branch, params string[] paths) =>
 			new() { ProfileId = profile, Name = profile, Branch = branch, BranchName = branch, Paths = [..paths] };
 		static string Text(params ExtensionUse[] uses) => ExtensionUses.Refusal("My.Package", [..uses], "a", "main");
 
 		Assert.Equal("My.Package is still used by 1 route.", Text(Use("a", "main", "routes[3].modifier", "routes[3].modifiers[1]")));
-		Assert.Equal("My.Package is still used by 2 routes.", Text(Use("b", "main", "routes[0]"), Use("A", "main", "routes[0]", "routes[1]")));
+		Assert.Equal("My.Package is still used by 2 routes here and by another profile.", Text(Use("b", "main", "routes[0]"), Use("A", "main", "routes[0]", "routes[1]")));
+		Assert.Equal("My.Package is still used in 1 place here, by another branch and by 2 other profiles.",
+			Text(Use("a", "main", "curves.soft.normal"), Use("a", "try", "routes[0]"), Use("b", "main", "routes[0]"), Use("c", "main", "routes[0]")));
 		Assert.Equal("My.Package is still used by another branch.", Text(Use("a", "try", "routes[0]")));
 		Assert.Equal("My.Package is still used by another profile.", Text(Use("b", "main", "routes[0]"), Use("b", "try", "routes[0]")));
 		Assert.Equal("My.Package is still used by 2 other profiles.", Text(Use("b", "main", "routes[0]"), Use("c", "main", "routes[0]")));
+
+		Assert.Equal("Branch try", ExtensionUses.LinkText(Use("A", "try"), "a", false));
+		Assert.Equal("Profile b", ExtensionUses.LinkText(Use("b", "main"), "a", true));
+		Assert.Equal("Profile b, branch try", ExtensionUses.LinkText(Use("b", "try"), "a", false));
 	}
 
 	[Fact]

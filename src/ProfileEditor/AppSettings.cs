@@ -186,6 +186,9 @@ public sealed class AppSettings(Func<string, Action<Utf8JsonWriter>?, Task<JsonE
 	/// <summary>Why it isn't.</summary>
 	public string? NoSettings { get; private set; }
 
+	/// <summary>Whether there is a new key in the editor's address at every start. Null while it isn't known, and where the app keeps none.</summary>
+	public bool? NewKeyAtStart { get; private set; }
+
 	/// <summary>Asks each time the page is opened: another window may have changed them.</summary>
 	public async Task LoadAsync()
 	{
@@ -198,6 +201,11 @@ public sealed class AppSettings(Func<string, Action<Utf8JsonWriter>?, Task<JsonE
 		try
 		{
 			Take(await ask("settings.get", null));
+			TakeKey(await ask("key.get", null));
+		}
+		catch (HostException exception) when (exception.Code == "key.unavailable")
+		{
+			// The rest is known.
 		}
 		catch (Exception exception) when (exception is HostException or WebSocketException or OperationCanceledException or ObjectDisposedException)
 		{
@@ -227,6 +235,22 @@ public sealed class AppSettings(Func<string, Action<Utf8JsonWriter>?, Task<JsonE
 
 	/// <summary>The same as "Start at login" in the menu of the app's icon.</summary>
 	public async Task StartAtLoginAsync(bool isOn) => Take(await ask("settings.login", json => json.WriteBoolean("on", isOn)));
+
+	public async Task RenewKeyAtStartAsync(bool isOn) => TakeKey(await ask("key.atStart", json => json.WriteBoolean("on", isOn)));
+
+	/// <returns>The new key. The app has forgotten the old one already.</returns>
+	public async Task<string> MakeKeyAsync()
+	{
+		var reply = await ask("key.new", null);
+		TakeKey(reply);
+		return reply.GetProperty("key").GetString()!;
+	}
+
+	private void TakeKey(JsonElement reply)
+	{
+		NewKeyAtStart = reply.GetProperty("newAtStart").GetBoolean();
+		Changed?.Invoke();
+	}
 
 	/// <summary>Asks again if the settings are known: the menu of the app's icon may have changed one.</summary>
 	public Task ReloadAsync() => Current is null ? Task.CompletedTask : LoadAsync();
@@ -282,4 +306,5 @@ public sealed class AppSettings(Func<string, Action<Utf8JsonWriter>?, Task<JsonE
 /// <param name="Settings">What is known.</param>
 /// <param name="Try">Does something, and says in the header why it didn't work.</param>
 /// <param name="Show">Opens the settings, at the section with this id.</param>
-public sealed record AppCommands(AppSettings Settings, Func<Func<Task>, Task> Try, Action<string> Show);
+/// <param name="TakeKey">Goes on with a new key in the address of the editor.</param>
+public sealed record AppCommands(AppSettings Settings, Func<Func<Task>, Task> Try, Action<string> Show, Action<string> TakeKey);

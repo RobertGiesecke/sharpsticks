@@ -64,7 +64,7 @@
 
     <!-- The programs for the user's code, and their sources as the app has them. -->
     <ItemGroup>
-        <Compile Include="..\App\SimulatedBuilds*.cs;..\App\HostSettings.cs" LinkBase="App" />
+        <Compile Include="..\App\SimulatedBuilds*.cs;..\App\HostSettings.cs;..\App\EditorAddress.cs" LinkBase="App" />
         <Compile Include="..\App\CustomBuilds*.cs;..\App\HostBuilder.cs;..\App\HostProject.cs;..\App\HostProxy.cs;..\App\HostWire.cs;..\App\HostFiles\*.cs" LinkBase="App" />
         <EmbeddedResource Include="..\App\HostFiles\*.cs;..\App\ConsoleRunnerHost.cs;..\App\HostWire.cs;..\App\RunnerLoop.cs;..\App\RunnerMessage.cs;..\App\RunnerProcess.cs;..\App\RunnerTelemetry.cs"
                           LogicalName="HostFiles/%(Filename)%(Extension)" />
@@ -77,12 +77,12 @@
         <!-- What those need. -->
         <Compile Include="..\ProfileEditor\ComputedInputs.cs;..\ProfileEditor\CustomCode.cs;..\ProfileEditor\CustomSteps.cs;..\ProfileEditor\CustomText.cs;..\ProfileEditor\ExtensionList.cs;..\ProfileEditor\ExtensionUses.cs;..\ProfileEditor\ModeSteps.cs;..\ProfileEditor\OverrideEdits.cs;..\ProfileEditor\RouteText.cs;..\ProfileEditor\States.cs" LinkBase="ProfileEditor" />
         <Compile Include="..\ProfileEditor\Curves.cs;..\ProfileEditor\RouteSimulation.cs;..\ProfileEditor\BlendSimulation.cs;..\ProfileEditor\HostConnection.cs;..\ProfileEditor\Picked.cs;..\ProfileEditor\FoundBy.cs" LinkBase="ProfileEditor" />
-        <Compile Include="..\ProfileEditor\ActionNames.cs;..\ProfileEditor\EditedValue.cs;..\ProfileEditor\Place.cs;..\ProfileEditor\PlaceUrl.cs;..\ProfileEditor\TextWidth.cs;..\ProfileEditor\VersionGraph.cs;..\ProfileEditor\ListedVersion.cs;..\ProfileEditor\ChangeWords.cs;..\ProfileEditor\LostText.cs" LinkBase="ProfileEditor" />
+        <Compile Include="..\ProfileEditor\ActionNames.cs;..\ProfileEditor\Menus.cs;..\ProfileEditor\EditedValue.cs;..\ProfileEditor\Place.cs;..\ProfileEditor\PlaceUrl.cs;..\ProfileEditor\TextWidth.cs;..\ProfileEditor\VersionGraph.cs;..\ProfileEditor\ListedVersion.cs;..\ProfileEditor\ChangeWords.cs;..\ProfileEditor\LostText.cs" LinkBase="ProfileEditor" />
         <Compile Include="..\ProfileEditor\Notices.cs;..\ProfileEditor\SharedDevices.cs;..\ProfileEditor\AppSettings.cs;..\ProfileEditor\TimeText.cs" LinkBase="ProfileEditor" />
         <Compile Include="..\ProfileEditor\DevicesChoices.cs;..\ProfileEditor\PictureEdits.cs;..\ProfileEditor\PictureLabels.cs;..\ProfileEditor\RowWindow.cs;..\ProfileEditor\ZoneStrip.cs" LinkBase="ProfileEditor" />
         <Compile Include="..\ProfileEditor\PathParts.cs" LinkBase="ProfileEditor" />
         <Compile Include="..\ProfileEditor\ProblemPlace.cs;..\ProfileEditor\ProblemField.cs;..\ProfileEditor\ProblemGroups.cs;..\ProfileEditor\ActionWords.cs" LinkBase="ProfileEditor" />
-        <Compile Include="..\App\PictureFiles.cs;..\App\EditorServer.cs" LinkBase="App" />
+        <Compile Include="..\App\PictureFiles.cs;..\App\EditorServer.cs;..\App\TrayEditor.cs" LinkBase="App" />
         <Compile Include="..\ProfileEditor\MacroRepeat.cs;..\ProfileEditor\StepNumbers.cs;..\ProfileEditor\ModifierSlots.cs;..\ProfileEditor\RouteSources.cs;..\ProfileEditor\RouteKinds.cs;..\ProfileEditor\ModifierStages.cs;..\ProfileEditor\InputBlocks.cs;..\ProfileEditor\SliderMath.cs;..\ProfileEditor\HalfOverrides.cs;..\ProfileEditor\StepLists.cs" LinkBase="ProfileEditor" Label="route kinds" />
     </ItemGroup>
 

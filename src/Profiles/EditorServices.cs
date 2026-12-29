@@ -42,6 +42,9 @@ public sealed record EditorServices
 	/// <summary>The settings of the app. Without them, the page shows none.</summary>
 	public IEditorSettings? Settings { get; init; }
 
+	/// <summary>The key in the editor's address, where it is kept from one start to the next. Without it, the page has no settings for it.</summary>
+	public IEditorKey? Key { get; init; }
+
 	/// <summary>Finds extensions of others. Without it, only those on this PC can be added.</summary>
 	public IPackageFeed? Feed { get; init; }
 

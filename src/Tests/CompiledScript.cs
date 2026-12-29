@@ -30,13 +30,21 @@ internal sealed record CompiledScript
 		public static class Inputs
 		{
 			public static List<(int, string, Guid, Guid)> All = [];
-			public static void Register(int id, string name, Guid product, Guid instance) => All.Add((id, name, product, instance));
+			public static DeclaredInputDevice Register(int id, string name, Guid product, Guid instance)
+			{
+				All.Add((id, name, product, instance));
+				return new() { DeviceId = id, Identity = new() { ProductName = name, ProductGuid = product, InstanceGuid = instance } };
+			}
 		}
 
 		public static class Outputs
 		{
 			public static List<(uint, uint, string)> All = [];
-			public static void Register(uint id, uint buttons, ImmutableArray<Axis> axes) => All.Add((id, buttons, string.Join(",", axes)));
+			public static DeclaredOutputDevice Register(uint id, uint buttons, ImmutableArray<Axis> axes)
+			{
+				All.Add((id, buttons, string.Join(",", axes)));
+				return new(id, buttons, axes);
+			}
 		}
 
 		public static class Host

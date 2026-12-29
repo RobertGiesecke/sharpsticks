@@ -197,11 +197,10 @@ public static partial class ProfileScript
 		{
 			var device = Device(source.Device);
 			var entry = AxisReading.Entry(profile.Devices[source.Device], source.Axis);
-			var expression = $"new AxisBinding({device}, Axis.{source.Axis.ToStringFast()}"
-				+ (reading.Mode == AxisMode.Signed ? null : $", AxisMode.{reading.Mode}")
-				+ (source.Deadzone is { } deadzone and not 0 ? $", Deadzone: {ScriptNames.Number(deadzone)}" : null)
-				+ ")"
+			var expression = $"{device}.BindAxis(Axis.{source.Axis.ToStringFast()})"
+				+ (reading.Mode == AxisMode.Signed ? null : $".WithMode(AxisMode.{reading.Mode})")
 				+ (reading.Invert ? ".Invert()" : null)
+				+ (source.Deadzone is { } deadzone and not 0 ? $".WithDeadzone({ScriptNames.Number(deadzone)})" : null)
 				+ entry?.Neutral switch
 				{
 					null => null,
@@ -216,9 +215,9 @@ public static partial class ProfileScript
 
 		private string Source(ButtonSourceDto source) => source switch
 		{
-			DeviceButtonSourceDto button => Shared(string.Create(Invariant, $"new ButtonBinding({Device(button.Device)}, {button.Button})"),
+			DeviceButtonSourceDto button => Shared(string.Create(Invariant, $"{Device(button.Device)}.BindButton({button.Button})"),
 				$"{button.Device} {NameOf(profile.Devices[button.Device].Buttons, button.Button)}"),
-			HatSourceDto hat => Shared(string.Create(Invariant, $"new HatBinding({Device(hat.Device)}, {hat.Hat}, HatDirection.{hat.Direction})"),
+			HatSourceDto hat => Shared(string.Create(Invariant, $"{Device(hat.Device)}.BindHat({hat.Hat}, HatDirection.{hat.Direction})"),
 				$"{hat.Device} {NameOf(profile.Devices[hat.Device].Hats, hat)}"),
 			KeySourceDto key => $"new KeyBinding({Key(key.Key)})",
 			MouseButtonSourceDto mouse => $"new MouseButtonBinding({Button(mouse.Button)})",
@@ -254,14 +253,14 @@ public static partial class ProfileScript
 			var output = Output(target.Output);
 			var name = _Document.Outputs![target.Output].AxisNames?.FirstOrDefault(entry =>
 				ControlNames.TryParseAxis(entry.Key, out var axis) && axis == target.Axis).Value;
-			return Shared($"new OutputAxisBinding({output}, Axis.{target.Axis.ToStringFast()})", $"{target.Output} {name ?? target.Axis.ToStringFast()}");
+			return Shared($"{output}.BindAxis(Axis.{target.Axis.ToStringFast()})", $"{target.Output} {name ?? target.Axis.ToStringFast()}");
 		}
 
 		private string OutputButton(string id, int number)
 		{
 			var key = number.ToString(Invariant);
 			var output = Output(id);
-			return Shared($"new OutputButtonBinding({output}, {key})", $"{id} {_Document.Outputs![id].ButtonNames?.GetValueOrDefault(key) ?? "button " + key}");
+			return Shared($"{output}.BindButton({key})", $"{id} {_Document.Outputs![id].ButtonNames?.GetValueOrDefault(key) ?? "button " + key}");
 		}
 
 		private string Target(ButtonTargetDto target) => target switch
@@ -463,8 +462,8 @@ public static partial class ProfileScript
 			CustomValueKinds.Enum => EnumValue(setting, Text(json)),
 			CustomValueKinds.Key => Key(CustomValueJson.Read(json, ProfileJsonContext.Default.Key)),
 			CustomValueKinds.MouseButton => Button(CustomValueJson.Read(json, ProfileJsonContext.Default.MouseButton)),
-			CustomValueKinds.InputDevice => $"new({Device(Text(json))})",
-			CustomValueKinds.OutputDevice => $"new({Output(Text(json))})",
+			CustomValueKinds.InputDevice => $"new({Device(Text(json))}.DeviceId)",
+			CustomValueKinds.OutputDevice => $"new({Output(Text(json))}.DeviceId)",
 			CustomValueKinds.Layer => LayerTitle(Text(json)),
 			CustomValueKinds.Modifier => Modifier(CustomValueJson.Read(json, ProfileJsonContext.Default.ModifierDto))!,
 			CustomValueKinds.MacroAction => Action(CustomValueJson.Read(json, ProfileJsonContext.Default.MacroActionDto)),

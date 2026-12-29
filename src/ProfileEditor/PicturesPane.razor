@@ -41,7 +41,7 @@
 			}
 			@if (!_IsHidden && CanTake)
 			{
-				<button class="b @(View.IsEditing ? "on" : null)" id="pic-edit" data-action="@(View.IsEditing ? "Stop editing zones" : "Edit zones")" aria-pressed="@(View.IsEditing ? "true" : "false")"
+				<button class="b @(View.IsEditing ? "on" : null)" id="pic-edit" data-menu="picture-edit" data-action="@(View.IsEditing ? "Stop editing zones" : "Edit zones")" aria-pressed="@(View.IsEditing ? "true" : "false")"
 				        title="Draw, move and resize the zones that mark buttons and axes." @onclick="() => View.Edit(!View.IsEditing)">Edit zones</button>
 			}
 			<button class="b" id="pic-hide" data-action="@(_IsHidden ? "Show device pictures" : "Hide device pictures")" data-about="" aria-expanded="@(_IsHidden ? "false" : "true")" aria-controls="pictures"
@@ -57,15 +57,15 @@
 			{
 				@if (selected.Line?.End.Rename is not null)
 				{
-					<label><span class="d">Name</span><input class="f" id="zone-name" data-r="zone" value="@(selected.Line.End.IsNamed ? selected.Line.End.Name : string.Empty)" placeholder="@selected.Line.Label"
+					<label><span class="d">Name</span><input class="f" id="zone-name" data-menu="zone-rename" data-r="zone" value="@(selected.Line.End.IsNamed ? selected.Line.End.Name : string.Empty)" placeholder="@selected.Line.Label"
 					                                          data-action="Edit name of the zone’s control" title="Your name for this control. It changes everywhere the control is used." @onchange="args => RenameControl(selected, (string?)args.Value)"/></label>
 				}
 				@*TODO: S5 (Listen): "by pressing" also for a control that nobody named yet. Until then the list in the picker shows what was just pressed or moved. *@
-				<button class="b" id="zone-assign" data-action="@(selected.Zone.IsAssigned ? "Change control of zone…" : "Assign control to zone…")"
-				        title="Press a button or move an axis to say what this zone stands for, or choose it from the list. (Enter)" @onclick="() => Assign(selected.Picture.Id, selected.Zone.Id)">@(selected.Zone.IsAssigned ? "Change control" : "Assign control")</button>
-				<button class="b" id="zone-shape" data-action="@(selected.Zone.Shape == PictureZoneShape.Ellipse ? "Make zone a rectangle" : "Make zone an ellipse")"
+				<button class="b" id="zone-assign" data-menu="zone-assign" data-action="@(selected.Zone.IsAssigned ? "Change control of zone…" : "Assign control to zone…")"
+				        title="Press a button or move an axis to say what this zone stands for, or choose it from the list. (Enter)" @onclick="() => Assign(selected.Picture.Id, selected.Zone.Id)">@(selected.Zone.IsAssigned ? "Change control…" : "Assign control…")</button>
+				<button class="b" id="zone-shape" data-menu="zone-shape" data-menu-part="@(selected.Zone.Shape == PictureZoneShape.Ellipse ? "a rectangle" : "an ellipse")" data-action="@(selected.Zone.Shape == PictureZoneShape.Ellipse ? "Make zone a rectangle" : "Make zone an ellipse")"
 				        title="Switch the zone between a rectangle and an ellipse." @onclick="() => ChangeZone(selected, zone => zone with { Shape = zone.Shape == PictureZoneShape.Ellipse ? PictureZoneShape.Rectangle : PictureZoneShape.Ellipse })">@(selected.Zone.Shape == PictureZoneShape.Ellipse ? "Rectangle" : "Ellipse")</button>
-				<button class="b" id="zone-delete" data-action="Delete zone" title="Remove the zone from the picture. Routes are not affected. (Delete)" @onclick="() => DeleteZone(selected)">Delete zone</button>
+				<button class="b" id="zone-delete" data-menu="zone-delete" data-action="Delete zone" title="Remove the zone from the picture. Routes are not affected. (Delete)" @onclick="() => DeleteZone(selected)">Delete zone</button>
 			}
 			else
 			{
@@ -79,13 +79,48 @@
 					<option value="@LabelsShown.Routed">With a route</option>
 					<option value="@LabelsShown.Pointed">When pointed at</option>
 				</select></label>
-				<button class="b" id="labels-arrange" data-action="Arrange labels" disabled="@(!_Views.Any(static view => view.Zones.Any(static zone => zone.Zone.LabelX is not null)))"
-				        title="Labels you dragged stay where you put them. This lets all of them place themselves again." @onclick="ArrangeLabels">Arrange labels</button>
+				<button class="b" id="labels-arrange" data-action="@ArrangeText" data-why="@NoneMoved" disabled="@(!HasMovedLabel)"
+				        title="Labels you dragged stay where you put them. This lets all of them place themselves again." @onclick="ArrangeLabels">@ArrangeText</button>
 			</span>
 		</div>
 	}
 	@if (!_IsHidden)
 	{
+		@* What the menu of a zone or a picture has besides the buttons above. By hand it is a click or a double click on the zone, the button in the details of its input, and drawing a zone. *@
+		<div hidden>
+			@if (Selected is { } zoned)
+			{
+				@if (zoned.Zone.IsAssigned && zoned.Line is not null)
+				{
+					<button type="button" data-menu="zone-go" data-menu-part="@zoned.Name" @onclick="() => GoToControlAsync(zoned)"></button>
+				}
+				@if (zoned is { Zone.Hat: null, Line.Control: { } control })
+				{
+					<button type="button" data-menu="zone-add-route" @onclick="@(() => _Picker.Open(PickerRoutes.AddWith(Work, control), ZoneId(zoned)))">Add route in @ModeTree.Name(Work.Layer)</button>
+				}
+				@if (!View.IsEditing && CanTake)
+				{
+					<button type="button" data-menu="zone-edit" @onclick="() => View.Edit(true, new(zoned.Picture.Id, zoned.Zone.Id))"></button>
+				}
+			}
+			@if (_MenuAt is not null && CanTake)
+			{
+				<button type="button" data-menu="picture-add-zone" @onclick="AddZoneHere"></button>
+			}
+			@if (_Views.Any(static view => view.Zones.Count > 0))
+			{
+				@* The two above for all labels are there only while zones are edited. *@
+				@if (Selected is { } labeled)
+				{
+					<button type="button" data-menu="label-free" data-why="it does already" disabled="@(labeled.Zone.LabelX is null)" @onclick="() => ChangeZone(labeled, static zone => zone with { LabelX = null, LabelY = null })"></button>
+				}
+				<button type="button" data-menu="labels-arrange" data-why="@NoneMoved" disabled="@(!HasMovedLabel)" @onclick="ArrangeLabels">@ArrangeText</button>
+				@foreach (var (labels, text) in _LabelChoices)
+				{
+					<button type="button" data-menu="labels-shown" aria-pressed="@(_Labels == labels ? "true" : "false")" @onclick="() => ShowLabels(labels)">@text</button>
+				}
+			}
+		</div>
 		<div class="pic-views" id="pic-views">
 			@if (_Blank is not null || Shown is null || _Views.Count == 0)
 			{
@@ -111,23 +146,24 @@
 								<input class="f pic-name" value="@picture.Name" aria-label="Name of the picture" data-action="Edit name of the picture" title="What this picture shows, such as “Back”." @onchange="args => RenamePicture(picture, (string?)args.Value)"/>
 								@if (view.Number > 0)
 								{
-									<button class="b" data-action="Move picture to the left" title="Put this picture before the one on its left." @onclick="() => MoveLeft(view)">Move left</button>
+									<button class="b" data-action="Move picture to the left" title="Put this picture before the one on its left." aria-label="Move left" @onclick="() => MoveLeft(view)"><span class="pic-full">Move left</span><svg class="pic-short" width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M9 2L4 7L9 12" stroke="currentColor" stroke-width="1.6" fill="none"></path></svg></button>
 								}
-								<button class="b" data-action="Remove picture" title="Take this picture and its zones off the device. Undo brings them back." @onclick="() => RemovePicture(picture)">Remove picture</button>
+								<button class="b" data-action="Remove picture" title="Take this picture and its zones off the device. Undo brings them back." aria-label="Remove picture" @onclick="() => RemovePicture(picture)"><span class="pic-full">Remove picture</span><span class="pic-short" aria-hidden="true">×</span></button>
 							}
 							else
 							{
-								<span class="d pic-name">@picture.Name</span>
+								<span class="d pic-name" title="@picture.Name">@picture.Name</span>
 							}
 							@if (placed is { Hidden: > 0 and var hidden })
 							{
-								<span class="d nm pic-hidden">@(hidden == 1 ? "1 label hidden" : $"{hidden} labels hidden")</span>
+								<span class="d nm pic-hidden">@hidden <span class="pic-word">@(hidden == 1 ? "label " : "labels ")</span>hidden</span>
 								<button class="q pic-show-all" data-action="Show every label when its zone is pointed at" title="There is no room for all labels at once. Each one is shown while you point at its zone." @onclick="() => ShowLabels(LabelsShown.Pointed)">Show all</button>
 							}
 						</div>
 						@if (placed is not null)
 						{
-						<div class="pic-box" id="@boxId" role="group" aria-label="@($"{Shown.Name}, {picture.Name}")" style="@Place(placed.Picture)"
+						<div class="pic-box" id="@boxId" role="group" aria-label="@($"{Shown.Name}, {picture.Name}")" style="@Place(placed.Picture)" data-menu-of="picture"
+						     @oncontextmenu="args => BoxMenu(args, picture, boxId)"
 						     @onpointerdown="args => BoxDown(args, picture, boxId)" @attributes="@(_Drag?.Picture == picture.Id ? BoxEvents : null)">
 							@if (_Urls.GetValueOrDefault(picture.File) is { } url)
 							{
@@ -139,10 +175,11 @@
 							}
 							@foreach (var (zone, label) in view.Zones.Zip(placed.Labels))
 							{
-								<PictureZoneView @key="zone.Zone.Id" Id="@($"pz-{picture.Id}-{zone.Zone.Id}")" Zone="Drawn(zone)" Placed="label" Group="@Shown.Group" Origin="@zone.Origin" Work="Work" Axis="zone.Axis"
-								                 Name="@zone.Name" Out="@zone.Out" Href="@Cards?.Href(zone.Place)" Subject="zone.Subject" IsEditing="View.IsEditing"
+								<PictureZoneView @key="zone.Zone.Id" Id="@ZoneId(zone)" Zone="Drawn(zone)" Placed="label" Group="@Shown.Group" Origin="@zone.Origin" Work="Work" Axis="zone.Axis"
+								                 Name="@zone.Name" Out="@zone.Out" More="@zone.More" Href="@Cards?.Href(zone.Place)" Subject="zone.Subject" IsEditing="View.IsEditing"
 								                 IsSelected="@(View.IsEditing && View.Zone == new ZonePlace(picture.Id, zone.Zone.Id))" IsCurrent="zone.IsCurrent"
-								                 OnPick="args => PickAsync(args, zone)" OnOpen="() => Open(zone)" OnDown="down => ZoneDown(down.Args, zone, boxId, down.Part, label)" OnKey="args => ZoneKey(args, zone)"/>
+								                 OnPick="args => PickAsync(args, zone)" OnOpen="() => Open(zone)" OnDown="down => ZoneDown(down.Args, zone, boxId, down.Part, label)" OnKey="args => ZoneKey(args, zone)"
+								                 OnMenu="() => ZoneMenu(zone)"/>
 							}
 							@if (_Drag is { Kind: DragKind.Draw, IsOn: true, Now: { } ghost } && _Drag.Picture == picture.Id)
 							{
@@ -167,9 +204,14 @@
 @code {
 	private const string StorageKey = "sharpsticks.pictures";
 	private const string LabelsKey = "sharpsticks.labels";
+	private const string ArrangeText = "Arrange labels";
+	private const string NoneMoved = "no label was moved";
 	private const int LeastHeight = 120;
 	private const int MostHeight = 900;
 	private const string NoDevices = "This profile has no input device yet. Add one in the Devices tab to give it pictures and zones.";
+
+	private static readonly (LabelsShown Labels, string Text)[] _LabelChoices =
+		[(LabelsShown.All, "All labels"), (LabelsShown.Routed, "Labels with a route"), (LabelsShown.Pointed, "Labels when pointed at")];
 
 	private sealed record DeviceTab(string Alias, string Name, string Group, string? Hint, int Number);
 
@@ -187,6 +229,9 @@
 
 		public string Name { get; init; } = string.Empty;
 		public string Out { get; init; } = string.Empty;
+
+		/// <summary>How many more things it does, behind <see cref="Out"/>.</summary>
+		public string More { get; init; } = string.Empty;
 		public Place? Place { get; init; }
 		public CardSubject? Subject { get; init; }
 		public bool IsCurrent { get; init; }
@@ -251,6 +296,9 @@
 	private bool _IsHidden;
 	private (double Y, int Height)? _Split;
 	private Drag? _Drag;
+
+	/// <summary>Where the menu of a picture was opened, for a zone at that place.</summary>
+	private (DevicePicture Picture, double X, double Y)? _MenuAt;
 	private bool _FocusName;
 	private bool? _Allowed;
 
@@ -268,6 +316,8 @@
 
 	private PicturesView View => PicturesView.Of(Work);
 	private DeviceTab? Shown => _Devices.Find(device => device.Alias == _Alias);
+
+	private bool HasMovedLabel => _Views.Any(static view => view.Zones.Any(static zone => zone.Zone.LabelX is not null));
 
 	// Not while the Devices tab has something selected that can't have pictures: the text says so then.
 	private bool CanTake => Shown is not null && _Blank is null;
@@ -445,7 +495,8 @@
 			Origin = zone.Hat is null ? line?.Origin ?? Fallback(zone) : null,
 			Axis = zone.Axis is { } axis ? new() { Device = device.Alias, Axis = axis } : null,
 			Name = name,
-			Out = uses.Count switch { 0 => "No route", 1 => uses[0], var count => $"{uses[0]} + {count - 1} more" },
+			Out = uses.Count == 0 ? "No route" : uses[0],
+			More = uses.Count > 1 ? $" + {uses.Count - 1} more" : string.Empty,
 			Place = line is null ? null : PlaceOf(device, line),
 			Subject = line?.End,
 			IsRouted = uses.Count > 0,
@@ -678,7 +729,7 @@
 		{
 			Zone = Drawn(zone), IsRouted = zone.IsRouted,
 			// As pz-label has it in pictures.css: lines of 13 pixels in letters of 11, and what is around them.
-			Width = Math.Ceiling(Math.Max(TextWidth.Of(zone.Name, 11.0), TextWidth.Of(zone.Out, 11.0))) + 12.0, Height = zone.Out.Length > 0 ? 28.0 : 15.0,
+			Width = Math.Ceiling(Math.Max(TextWidth.Of(zone.Name, 11.0), TextWidth.Of(zone.Out + zone.More, 11.0))) + 12.0, Height = zone.Out.Length > 0 ? 28.0 : 15.0,
 		})], _Labels, _Drag is { } drag && drag.Picture == view.Picture.Id ? drag.Held : null);
 
 	private void ShowLabels(LabelsShown labels)
@@ -734,11 +785,7 @@
 				return;
 			}
 
-			await FollowAsync(args, () =>
-			{
-				ControlsView.Of(Work).FilterWanted = LiveHatControls.Origin(hat);
-				return OnGo.InvokeAsync(new Place { Profile = Work.ProfileId, Mode = Work.Layer.Id, Tab = EditorTab.Inputs, Group = shown.Group });
-			});
+			await FollowAsync(args, () => ShowHatAsync(shown, hat));
 			return;
 		}
 
@@ -750,6 +797,51 @@
 	{
 		View.Edit(true, new(zone.Picture.Id, zone.Zone.Id));
 		_FocusName = true;
+	}
+
+	private static string ZoneId(ZoneVm zone) => $"pz-{zone.Picture.Id}-{zone.Zone.Id}";
+
+	// Its menu is about the zone that is selected. The press of a finger that opened it may have begun to move it.
+	private void ZoneMenu(ZoneVm zone)
+	{
+		_Drag = null;
+		View.Select(new(zone.Picture.Id, zone.Zone.Id));
+	}
+
+	private void BoxMenu(MouseEventArgs args, DevicePicture picture, string boxId)
+	{
+		_Drag = null;
+		var (x, y) = Point(DetailsRect.Of(Js, boxId), args);
+		_MenuAt = (picture, x, y);
+	}
+
+	/// <summary>A small zone where the menu was opened, which then asks for its control as a drawn one does.</summary>
+	private void AddZoneHere()
+	{
+		if (_MenuAt is not var (picture, x, y) || Shown is not { } shown)
+		{
+			return;
+		}
+
+		// As large as in the prototype, and as wide as high on the picture.
+		const double width = 0.05;
+		var height = picture is { Width: > 0, Height: > 0 } ? Math.Min(1.0, width * picture.Width / picture.Height) : width;
+		var id = PictureEdits.NewZoneId(Work.Document, shown.Alias, picture.Id);
+		var zone = PictureEdits.Moved(new() { Id = id, Width = width, Height = height }, x - width / 2.0, y - height / 2.0);
+		Work.Edit(document => PictureEdits.AddZone(document, shown.Alias, picture.Id, id, zone));
+		View.Edit(true, new(picture.Id, id));
+		Assign(picture.Id, id);
+	}
+
+	/// <summary>To the control in the list of inputs, also from the routes, where a click on its zone leads to its route.</summary>
+	private Task GoToControlAsync(ZoneVm zone) => Shown is not { } shown || zone.Line is not { } line ? Task.CompletedTask
+		: zone.Zone.Hat is { } hat ? ShowHatAsync(shown, hat)
+		: OnGo.InvokeAsync(new ControlSpot(false, shown.Group, line.Origin).In(Work));
+
+	private Task ShowHatAsync(DeviceTab shown, int hat)
+	{
+		ControlsView.Of(Work).FilterWanted = LiveHatControls.Origin(hat);
+		return OnGo.InvokeAsync(new Place { Profile = Work.ProfileId, Mode = Work.Layer.Id, Tab = EditorTab.Inputs, Group = shown.Group });
 	}
 
 	private void BoxDown(PointerEventArgs args, DevicePicture picture, string boxId)
@@ -797,7 +889,7 @@
 		["onpointercancel"] = EventCallback.Factory.Create<PointerEventArgs>(this, SplitUp),
 	};
 
-	private static (double X, double Y) Point(DetailsRect box, PointerEventArgs args) =>
+	private static (double X, double Y) Point(DetailsRect box, MouseEventArgs args) =>
 		box is { Width: > 0, Height: > 0 } ? ((args.ClientX - box.Left) / box.Width, (args.ClientY - box.Top) / box.Height) : (0.0, 0.0);
 
 	private void BoxMove(PointerEventArgs args)

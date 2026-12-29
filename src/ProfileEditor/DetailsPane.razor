@@ -44,8 +44,8 @@
 			<label for="@nameId" class="d">@sources[at].Label</label>
 			<input data-r="@(at == 0 ? "input" : null)" id="@nameId" class="f" title="Your name for this input. It applies to this profile." disabled="@(end.Rename is null)" data-action="@(sources.Length > 1 ? at == 0 ? "Rename the first input…" : "Rename the second input…" : "Rename input…")" data-about="@end.Full" data-why="@FixedName"
 			       @attributes="@(Cards?.On(nameId, end, CardOn.Text))" @bind:get="end.Name" @bind:set="name => Rename(end, name)"/>
-			<PickerOrigin Id="@originId" Action="@(sources.Length > 1 ? at == 0 ? "Change the first input…" : "Change the second input…" : "Change input…")" End="end" ReadOnly="isInherited" Title="The physical control. Click to use a different one." Page="@(() => PickerRoutes.ChangeInput(Work, route, path))"/>
-			<span id="@linkId"><ControlLink End="end" IsIcon="true"/></span>
+			<PickerOrigin Id="@originId" Menu="route-change-input" Action="@(sources.Length > 1 ? at == 0 ? "Change the first input…" : "Change the second input…" : "Change input…")" End="end" ReadOnly="isInherited" Title="The physical control. Click to use a different one." Page="@(() => PickerRoutes.ChangeInput(Work, route, path))"/>
+			<span id="@linkId"><ControlLink End="end" IsIcon="true" Menu="route-go-input"/></span>
 		}
 		@for (var index = 0; index < targets.Length; index++)
 		{
@@ -55,8 +55,8 @@
 			<label for="@nameId" class="d">@label</label>
 			<input id="@nameId" class="f" title="Your name for this output in this profile." disabled="@(end.Rename is null)" data-action="@($"Rename {what}…")" data-about="@end.Full" data-why="@FixedName"
 			       @attributes="@(Cards?.On(nameId, end, CardOn.Text))" @bind:get="end.Name" @bind:set="name => Rename(end, name)"/>
-			<PickerOrigin Id="@originId" Action="@($"Change {what}…")" End="end" ReadOnly="isInherited" Title="Where the value goes. Click to choose another output." Page="@(() => PickerRoutes.ChangeOutput(Work, route, at))"/>
-			<span id="@linkId"><ControlLink End="end" IsIcon="true"/></span>
+			<PickerOrigin Id="@originId" Menu="route-change-output" Action="@($"Change {what}…")" End="end" ReadOnly="isInherited" Title="Where the value goes. Click to choose another output." Page="@(() => PickerRoutes.ChangeOutput(Work, route, at))"/>
+			<span id="@linkId"><ControlLink End="end" IsIcon="true" Menu="route-go-output"/></span>
 		}
 	</div>
 }
@@ -66,16 +66,16 @@ else
 	<label for="nmIn" class="d">Input</label>
 	<input data-r="input" id="nmIn" class="f" title="Your name for this input. It applies to this profile. (F2)" disabled="@(input.Rename is null)" data-action="Rename input…" data-about="@input.Full" data-why="@FixedName"
 	       @attributes="@(Cards?.On("nmIn", input, CardOn.Text))" @bind:get="input.Name" @bind:set="name => Rename(input, name)"/>
-	<PickerOrigin Id="origin-in" Action="Change input…" End="input" ReadOnly="isInherited" Title="The physical control. Click to use a different one." Page="@(PickerRoutes.CanChangeInput(route) ? () => PickerRoutes.ChangeInput(Work, route) : null)"/>
-	<span id="link-in"><ControlLink End="input" IsIcon="true"/></span>
+	<PickerOrigin Id="origin-in" Menu="route-change-input" Action="Change input…" End="input" ReadOnly="isInherited" Title="The physical control. Click to use a different one." Page="@(PickerRoutes.CanChangeInput(route) ? () => PickerRoutes.ChangeInput(Work, route) : null)"/>
+	<span id="link-in"><ControlLink End="input" IsIcon="true" Menu="route-go-input"/></span>
 	@* The "output" of a macro or of several zones is only a count; their list is below. *@
 	@if (row.Block is null && (PickerRoutes.CanChangeOutput(route) || output.Rename is not null || output.Origin != output.Name))
 	{
 		<label for="nmOut" class="d">Output</label>
 		<input id="nmOut" class="f" title="Your name for this output in this profile." disabled="@(output.Rename is null)" data-action="Rename output…" data-about="@output.Full" data-why="@FixedName"
 		       @attributes="@(Cards?.On("nmOut", output, CardOn.Text))" @bind:get="output.Name" @bind:set="name => Rename(output, name)"/>
-		<PickerOrigin Id="origin-out" Action="Change output…" End="output" ReadOnly="isInherited" Title="Where the value goes. Click to choose another output." Page="@(PickerRoutes.CanChangeOutput(route) ? () => PickerRoutes.ChangeOutput(Work, route) : null)"/>
-		<span id="link-out"><ControlLink End="output" IsIcon="true"/></span>
+		<PickerOrigin Id="origin-out" Menu="route-change-output" Action="Change output…" End="output" ReadOnly="isInherited" Title="Where the value goes. Click to choose another output." Page="@(PickerRoutes.CanChangeOutput(route) ? () => PickerRoutes.ChangeOutput(Work, route) : null)"/>
+		<span id="link-out"><ControlLink End="output" IsIcon="true" Menu="route-go-output"/></span>
 	}
 </div>
 }

@@ -1,0 +1,33 @@
+// What the window around the page needs, before the page itself is there.
+
+// The title bar of the installed editor has the color of the page's header, also with a theme that was chosen by hand.
+function sharpsticksTheme(theme) {
+    for (const meta of document.querySelectorAll('meta[name="theme-color"]')) {
+        meta.content = meta.dataset[theme] ?? meta.dataset.own;
+    }
+}
+
+sharpsticksTheme(localStorage.getItem('sharpsticks.theme'));
+
+// A link that the browser gives to the installed editor comes here if the editor is open already. It then goes where the
+// link leads, as if the link had been opened. Browsers without this open links as always.
+{
+    const openedWith = location.href;
+    const last = 'sharpsticks.launch';
+    const isReload = performance.getEntriesByType('navigation')[0]?.type === 'reload';
+    let isFirst = true;
+    window.launchQueue?.setConsumer(({ targetURL }) => {
+        // The link that has opened this window comes too, and once more after each reload. It was followed already, and its key may be an old one by now.
+        const isOld = isFirst && performance.now() < 10000 && (targetURL === openedWith || isReload && targetURL === sessionStorage.getItem(last));
+        isFirst = false;
+        if (!targetURL) {
+            return;
+        }
+
+        sessionStorage.setItem(last, targetURL);
+        const url = new URL(targetURL);
+        if (!isOld && url.origin === location.origin && url.hash.length > 1) {
+            location.hash = url.hash;
+        }
+    });
+}

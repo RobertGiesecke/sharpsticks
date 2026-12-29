@@ -58,6 +58,9 @@ internal sealed class ProfileAutomation(Func<ImmutableArray<ProfileEntry>> read,
 	/// <summary>Tells the user something while no window of the app may be visible, such as that a choice is needed.</summary>
 	public Action<string>? Say { get; init; }
 
+	/// <summary>Whether the user can say in the editor which profile goes first. Otherwise they pick one in the menu each time.</summary>
+	public bool HasEditor { get; init; } = true;
+
 	/// <summary>A status, <see cref="Asking"/>, <see cref="Orders"/> or <see cref="IsAutomatic"/> has changed. Raised on any thread.</summary>
 	public event Action? Changed;
 
@@ -322,7 +325,7 @@ internal sealed class ProfileAutomation(Func<ImmutableArray<ProfileEntry>> read,
 				if (asked.Length > 0 && asked != _Asked)
 				{
 					var names = decision.Asking.Select(id => _Profiles.FirstOrDefault(profile => StringComparer.OrdinalIgnoreCase.Equals(profile.Id, id))?.Name ?? id);
-					toSay = $"{string.Join(" and ", names)} want to run now. Open the SharpSticks editor and choose which one goes first.";
+					toSay = $"{string.Join(" and ", names)} want to run now. {(HasEditor ? "Open the SharpSticks editor and choose which one goes first." : "Pick one in the menu of SharpSticks.")}";
 				}
 
 				_Asked = asked;

@@ -24,7 +24,7 @@ else if (_Work is not { } work)
 }
 else
 {
-	<LiveScope Host="_Host!" Work="work" IsRunning="IsRunning && ShowsRunning">
+	<LiveScope @ref="_Live" Host="_Host!" Work="work" IsRunning="IsRunning && ShowsRunning">
 	<CascadingValue Value="_Cards" IsFixed="true">
 	<CascadingValue Value="_BranchCommands" IsFixed="true">
 	<CascadingValue Value="_Start" IsFixed="true">
@@ -33,7 +33,7 @@ else
 	<CascadingValue Value="_Notices" IsFixed="true">
 <CascadingValue Value="_ProblemFields" IsFixed="true">
 	<div class="ss frame @Theme" id="frame" tabindex="-1" @onkeydown="RootKey" @onmousedown="RootDown" @onmouseup="RootUp" @onmouseleave="RootLeave" @onmouseenter="RootEnter"
-	     @oninput="RootInput" @onchange="RootChange" @onfocusin="RootFocusIn" @onfocusout="RootFocusOut" @onmouseover="RootOver" @ondragenter="_OnDrag">
+	     @oninput="RootInput" @onchange="RootChange" @onfocusin="RootFocusIn" @onfocusout="RootFocusOut" @onmouseover="RootOver" @oncontextmenu="RootMenu" @ondragenter="_OnDrag">
 		<header>
 			<div class="places">
 				<button class="b" id="back" aria-label="Back" data-action="Go back" data-about="@(BackEntry is { } former ? $"to {TextOf(former)?.Title}" : null)" data-why="there is nothing to go back to" title="@BackTip" disabled="@(BackEntry is null)" @onclick="() => Step(back: true)"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M9 2L4 7L9 12" stroke="currentColor" stroke-width="1.6" fill="none"></path></svg></button>
@@ -220,6 +220,10 @@ else
 		}
 		<PickerDialog @ref="_Asker"/>
 		<ControlCard Cards="_Cards" Work="work" Host="_Host"/>
+		@if (_Menu is { } menu)
+		{
+			<ContextMenu @key="menu.Id" Entries="menu.Entries" X="menu.X" Y="menu.Y" Label="@menu.Label" Pointer="_Pointer" OnRun="RunMenuAsync" OnClose="CloseMenu"/>
+		}
 		<TipBox @ref="_Tips" Pointer="_Pointer"/>
 	</div>
 	</CascadingValue>
@@ -238,6 +242,7 @@ else
 	private BranchCommands _BranchCommands = null!;
 	private ControlCards _Cards = null!;
 	private PointerMoves _Pointer = null!;
+	private LiveScope? _Live;
 
 	/// <summary>What happened, at the bottom right. Every pane can add to it.</summary>
 	private readonly Notices _Notices = new();
@@ -344,7 +349,7 @@ else
 	private StepPlace? _Step;
 
 	private const string LostText = "Lost connection to SharpSticks";
-	private const string LostTip = "Trying again every 2 seconds. Your changes stay here and are saved then. If SharpSticks was started again, open the editor from its icon next to the clock.";
+	private const string LostTip = "Trying again every 2 seconds. Your changes stay here and are saved then. If SharpSticks was started again, open the editor from its icon in the tray.";
 	private bool IsLost => _Host is { IsLost: true };
 
 	/// <summary>See <see cref="StoredProfile.Twins"/>.</summary>
@@ -404,12 +409,13 @@ else
 		_OnDrag = ProfilePicker.WhenDragged(() => _Picker);
 		_BranchCommands = NewBranchCommands();
 		_Start = NewStartCommands();
-		_App = new(new((type, write) => _Host!.AskAsync(type, write)), TryAndSayAsync, ShowSettingsAt);
+		_App = new(new((type, write) => _Host!.AskAsync(type, write)), TryAndSayAsync, ShowSettingsAt, TakeKey);
 		_App.Settings.Changed += OnSettingsChanged;
 		_App.Settings.CodeProgramsChanged += () => { _ = _Work?.Code?.LoadProgramsAsync(); };
 		try
 		{
 			await _Pointer.LoadAsync();
+			await WatchFocusAsync();
 			_Theme = await Js.InvokeAsync<string?>("localStorage.getItem", "sharpsticks.theme") is { } chosen and ("light" or "dark") ? chosen : "auto";
 			var uri = new Uri(Navigation.Uri);
 			var (asked, token) = TakeAddress(uri);
@@ -454,6 +460,7 @@ else
 				}
 			});
 			var hello = await _Host.ConnectAsync(new($"ws://{uri.Authority}/ws"), token);
+			((IJSInProcessRuntime)Js).InvokeVoid("sessionStorage.removeItem", TokenBeforeKey);
 			_Profiles = ReadProfiles(hello);
 			// The search names the settings that there are here.
 			_ = _App.Settings.LoadAsync();
@@ -470,8 +477,7 @@ else
 		}
 		catch (HostException exception) when (exception.Code == "hello.token")
 		{
-			// The link or the stored token is from before the app was started again.
-			_Failure = NeedsIcon;
+			OnOldToken();
 		}
 		catch (Exception exception) when (exception is HostException or System.Net.WebSockets.WebSocketException)
 		{
@@ -479,26 +485,56 @@ else
 		}
 	}
 
-	private const string NeedsIcon = "Open the editor from the SharpSticks icon next to the clock.";
+	private const string NeedsIcon = "Open the editor from the SharpSticks icon in the tray.";
+
+	private const string LinkIsOld = "This link is out of date. Open the editor from the SharpSticks icon in the tray.";
+	private const string TokenKey = "sharpsticks.token";
+
+	/// <summary>The one before that of a link, until the app has taken the link's.</summary>
+	private const string TokenBeforeKey = "sharpsticks.token.before";
 
 	// The token arrives behind the # and leaves the address at once, so that it is in no history entry, no
 	// bookmark and no copied link. The browser keeps it for this address and port, where a tab that is opened
-	// from a link finds it too. No other site can read it there, and it is worth nothing once the app has ended.
+	// from a link and the installed editor find it too. No other site can read it there.
 	private (Place? Place, string? Token) TakeAddress(Uri uri)
 	{
-		const string key = "sharpsticks.token";
 		var browser = (IJSInProcessRuntime)Js;
 		var (place, token) = PlaceUrl.Read(uri.Fragment);
 		// The icon next to the clock opens the settings this way.
 		_ShowSettings |= uri.Fragment.TrimStart('#').Split('&').Contains("page=settings");
+		var kept = browser.Invoke<string?>("localStorage.getItem", TokenKey);
 		if (token is null)
 		{
-			return (place, browser.Invoke<string?>("localStorage.getItem", key));
+			return (place, kept);
 		}
 
-		browser.InvokeVoid("localStorage.setItem", key, token);
+		if (kept is not null && kept != token)
+		{
+			browser.InvokeVoid("sessionStorage.setItem", TokenBeforeKey, kept);
+		}
+
+		browser.InvokeVoid("localStorage.setItem", TokenKey, token);
 		browser.InvokeVoid("history.replaceState", null, "", place is null ? uri.AbsolutePath : $"{uri.AbsolutePath}#{PlaceUrl.Of(place)}");
 		return (place, token);
+	}
+
+	/// <summary>The app doesn't take the token. An old link must not take the valid one away from all other windows.</summary>
+	private void OnOldToken()
+	{
+		_Failure = LinkIsOld;
+		var browser = (IJSInProcessRuntime)Js;
+		if (browser.Invoke<string?>("sessionStorage.getItem", TokenBeforeKey) is { } before)
+		{
+			browser.InvokeVoid("localStorage.setItem", TokenKey, before);
+			browser.InvokeVoid("sessionStorage.removeItem", TokenBeforeKey);
+		}
+	}
+
+	/// <summary>This window goes on with the new key. The others have the old one.</summary>
+	private void TakeKey(string key)
+	{
+		_Host!.Token = key;
+		((IJSInProcessRuntime)Js).InvokeVoid("localStorage.setItem", TokenKey, key);
 	}
 
 	private ImmutableArray<StoredProfile> ReadProfiles(JsonElement reply)
@@ -710,6 +746,7 @@ else
 		_Step = _Work.Step;
 		// It may say what isn't true anymore, or belong to a link that is gone.
 		_Cards.Close();
+		DropMenu();
 		_Work.Code?.CheckSoon();
 		StateHasChanged();
 		FollowMerge(_Work);
@@ -775,6 +812,7 @@ else
 	{
 		_Theme = _Theme switch { "auto" => "light", "light" => "dark", _ => "auto" };
 		await Js.InvokeVoidAsync("localStorage.setItem", "sharpsticks.theme", _Theme);
+		await Js.InvokeVoidAsync("sharpsticksTheme", _Theme);
 	}
 
 	private Task ApplyAsync()
@@ -927,7 +965,6 @@ else
 	public async ValueTask DisposeAsync()
 	{
 		_DraftWait?.Cancel();
-		_FocusWatch.Cancel();
 		_History?.Dispose();
 		_Notices.Dispose();
 		if (_Host is not null)

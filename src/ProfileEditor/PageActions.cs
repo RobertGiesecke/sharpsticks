@@ -64,8 +64,8 @@ public static class PageActions
 		var type = tag == "INPUT" ? control.GetValue<string>("type") : null;
 		var name = Attribute(control, "data-action");
 		var about = Around(control, "data-about") ?? string.Empty;
-		var why = tag != "A" && control.GetValue<bool>("disabled") ? Around(control, "data-why") ?? Unclear : null;
-		var keys = ActionNames.KeysOf(Attribute(control, "title") ?? Attribute(control, TipBox.Taken));
+		var why = WhyNot(control);
+		var keys = Keys(control);
 		switch (tag)
 		{
 			case "A":
@@ -119,6 +119,67 @@ public static class PageActions
 		};
 	}
 
+	/// <summary>The controls that the entries of a menu stand for, see <see cref="Menus"/>.</summary>
+	public static List<MenuControl> MenuControls(IJSRuntime js, IEnumerable<string> names)
+	{
+		var found = new List<MenuControl>();
+		foreach (var name in names)
+		{
+			using var controls = WithName(js, name);
+			var count = controls.GetValue<int>("length");
+			for (var index = 0; index < count; index++)
+			{
+				using var control = controls.Invoke<IJSInProcessObjectReference>("item", index);
+				found.Add(new(name, Text(control))
+				{
+					Index = index,
+					Part = Attribute(control, Menus.PartIs),
+					Why = WhyNot(control),
+					Keys = Keys(control),
+					IsOn = control.Invoke<bool>("matches", "[aria-pressed=true], [aria-checked=true], :checked"),
+				});
+			}
+		}
+
+		return found;
+	}
+
+	/// <summary>
+	/// Does what the control does. It doesn't get the focus for that unless it is a field: the list keeps it, so that the
+	/// keys go on there.
+	/// </summary>
+	public static void Run(IJSRuntime js, MenuControl entry)
+	{
+		using var controls = WithName(js, entry.Name);
+		using var control = controls.Invoke<IJSInProcessObjectReference?>("item", entry.Index);
+		if (control is null || WhyNot(control) is not null || Attribute(control, Menus.PartIs) != entry.Part)
+		{
+			return;
+		}
+
+		if (control.Invoke<bool>("matches", "input:not([type=checkbox], [type=radio])"))
+		{
+			Select(control);
+		}
+		else if (control.GetValue<string>("tagName") == "OPTION")
+		{
+			using var select = control.Invoke<IJSInProcessObjectReference>("closest", "select");
+			Choose(js, select, control.GetValue<string>("value"));
+		}
+		else
+		{
+			control.InvokeVoid("click");
+		}
+	}
+
+	private static IJSInProcessObjectReference WithName(IJSRuntime js, string name) =>
+		((IJSInProcessRuntime)js).Invoke<IJSInProcessObjectReference>("document.querySelectorAll", $"#frame [{Menus.Is}=\"{name}\"]");
+
+	private static string? WhyNot(IJSInProcessObjectReference control) =>
+		control.GetValue<string>("tagName") != "A" && control.GetValue<bool>("disabled") ? Around(control, "data-why") ?? Unclear : null;
+
+	private static string? Keys(IJSInProcessObjectReference control) => ActionNames.KeysOf(Attribute(control, "title") ?? Attribute(control, TipBox.Taken));
+
 	/// <summary>
 	/// Looks for the control again, because the page can have replaced it since. Nothing happens if it is gone.
 	/// </summary>
@@ -161,6 +222,11 @@ public static class PageActions
 	private static void Pick(IJSRuntime js, IJSInProcessObjectReference select, string value)
 	{
 		select.InvokeVoid("focus");
+		Choose(js, select, value);
+	}
+
+	private static void Choose(IJSRuntime js, IJSInProcessObjectReference select, string value)
+	{
 		select.SetValue("value", value);
 		using var change = ((IJSInProcessRuntime)js).InvokeConstructor("Event", "change", new Dictionary<string, bool> { ["bubbles"] = true });
 		select.Invoke<bool>("dispatchEvent", change);

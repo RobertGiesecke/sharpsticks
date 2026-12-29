@@ -11,7 +11,7 @@
 		{
 			case DevicesSection.Inputs:
 				var isReadOnly = model.IsReadOnly;
-				<label class="dv-name"><span class="d">Name</span><input class="f" id="device-name" data-action="Rename device…" disabled="@isReadOnly" value="@(_Draft ?? row.Name)"
+				<label class="dv-name"><span class="d">Name</span><input class="f" id="device-name" data-menu="device-rename" data-action="Rename device…" disabled="@isReadOnly" value="@(_Draft ?? row.Name)"
 					title="Your name for this device. It stays when you assign other hardware. (F2)"
 					@oninput="args => Rename(row, args)" @onblur="EndRename" @onkeydown="OnNameKey"/></label>
 				@if (model.IsShared)
@@ -21,20 +21,24 @@
 				<div class="dv-buttons">
 					@if (!isReadOnly)
 					{
-						<button class="b" id="device-assign" aria-invalid="@Fields?.Invalid("device-assign")" data-action="@(model.Identity(row.Id!, model.System) is null ? "Choose the connected device…" : "Assign to another connected device…")" data-why="the connected devices are not known here" disabled="@(_View.Report.List is null)"
+						<button class="b" id="device-assign" data-menu="device-assign" aria-invalid="@Fields?.Invalid("device-assign")" data-action="@(model.Identity(row.Id!, model.System) is null ? "Choose the connected device…" : "Assign to another connected device…")" data-why="the connected devices are not known here" disabled="@(_View.Report.List is null)"
 						        title="@(_View.Report.List is null ? "The connected devices are not known here." : "Choose which connected device this is on this PC. All routes stay.")"
-						        @onclick="() => DevicesQuestions.AssignInput(Work, row)">@(model.Identity(row.Id!, model.System) is null ? "Choose device" : "Assign to another device")</button>
+						        @onclick="() => DevicesQuestions.AssignInput(Work, row)">@(model.Identity(row.Id!, model.System) is null ? "Choose device…" : "Assign to another device…")</button>
 					}
-					<button class="b" id="device-inputs" title="Every button and axis of this device." @onclick="() => Show(row, false)">Show inputs</button>
-					@if (!isReadOnly && model.Devices.Count > 1 && !HasNames(row) && !model.IsReferred(row.Id!))
+					<button class="b" id="device-inputs" data-menu="device-show-inputs" title="Every button and axis of this device. (Enter)" @onclick="() => Show(row, false)">Show inputs</button>
+					@if (!isReadOnly && WhyKept(model, row) is { } why)
+					{
+						<button hidden disabled data-menu="device-remove" data-why="@why">@(model.IsShared ? "Remove from the file" : "Remove from profile")</button>
+					}
+					else if (!isReadOnly)
 					{
 						@if (model.IsShared)
 						{
-							<button class="b" id="device-remove" data-action="Remove device from the shared file" title="Take this device out of @Work.Document.DeviceFile. Possible while no profile uses it: this one doesn’t, and the others are asked." @onclick="() => RemoveSharedAsync(row)">Remove from the file</button>
+							<button class="b" id="device-remove" data-menu="device-remove" data-action="Remove device from the shared file" title="Take this device out of @Work.Document.DeviceFile. Possible while no profile uses it: this one doesn’t, and the others are asked." @onclick="() => RemoveSharedAsync(row)">Remove from the file</button>
 						}
 						else
 						{
-							<button class="b" id="device-remove" data-action="Remove device from profile" title="Take this device out of the profile. Possible while none of its inputs are used or named." @onclick="() => Remove(row)">Remove from profile</button>
+							<button class="b" id="device-remove" data-menu="device-remove" data-action="Remove device from profile" title="Take this device out of the profile. Possible while none of its inputs are used or named." @onclick="() => Remove(row)">Remove from profile</button>
 						}
 					}
 				</div>
@@ -105,10 +109,10 @@
 				else
 				{
 					<div class="dv-buttons">
-						<button class="b" id="device-add" title="Give it a name and use it as an additional device." @onclick="() => DevicesQuestions.Add(Work, row)">Add to profile</button>
+						<button class="b" id="device-add" data-menu="device-add" title="Give it a name and use it as an additional device. (Enter)" @onclick="() => DevicesQuestions.Add(Work, row)">Add to profile…</button>
 						@if (!model.Devices.IsEmpty)
 						{
-							<button class="b" id="device-use" title="Let it stand in for a device the profile already has, for example after replacing hardware." @onclick="() => DevicesQuestions.UseAs(Work, row)">Use as existing device</button>
+							<button class="b" id="device-use" data-menu="device-use" title="Let it stand in for a device the profile already has, for example after replacing hardware." @onclick="() => DevicesQuestions.UseAs(Work, row)">Use as existing device…</button>
 						}
 					</div>
 				}
@@ -116,15 +120,19 @@
 
 			case DevicesSection.Outputs:
 				var output = model.Outputs[row.Id!];
-				<label class="dv-name"><span class="d">Name</span><input class="f" id="device-name" data-action="Rename output device…" value="@(_Draft ?? row.Name)"
+				<label class="dv-name"><span class="d">Name</span><input class="f" id="device-name" data-menu="device-rename" data-action="Rename output device…" value="@(_Draft ?? row.Name)"
 					title="Your name for this output device in this profile. (F2)"
 					@oninput="args => Rename(row, args)" @onblur="EndRename" @onkeydown="OnNameKey"/></label>
 				<div class="dv-buttons">
-					<button class="b" id="device-assign" aria-invalid="@Fields?.Invalid("device-assign")" data-action="Assign to another virtual device…" title="Send everything through a different virtual device. Routes stay as they are." @onclick="() => DevicesQuestions.AssignOutput(Work, row)">Assign to another device</button>
-					<button class="b" id="device-outputs" title="Every button and axis of this device, and what uses it." @onclick="() => Show(row, true)">Show outputs</button>
-					@if (model.Outputs.Count > 1 && !HasNames(row) && !model.IsReferred(row.Id!))
+					<button class="b" id="device-assign" data-menu="device-assign" aria-invalid="@Fields?.Invalid("device-assign")" data-action="Assign to another virtual device…" title="Send everything through a different virtual device. Routes stay as they are." @onclick="() => DevicesQuestions.AssignOutput(Work, row)">Assign to another device…</button>
+					<button class="b" id="device-outputs" data-menu="device-show-outputs" title="Every button and axis of this device, and what uses it. (Enter)" @onclick="() => Show(row, true)">Show outputs</button>
+					@if (WhyKept(model, row) is { } needed)
 					{
-						<button class="b" id="device-remove" data-action="Remove output device from profile" title="Take this device out of the profile. Possible while none of its outputs are used or named." @onclick="() => Remove(row)">Remove from profile</button>
+						<button hidden disabled data-menu="device-remove" data-why="@needed">Remove from profile</button>
+					}
+					else
+					{
+						<button class="b" id="device-remove" data-menu="device-remove" data-action="Remove output device from profile" title="Take this device out of the profile. Possible while none of its outputs are used or named." @onclick="() => Remove(row)">Remove from profile</button>
 					}
 				</div>
 				@Lacks(row, true)
@@ -152,14 +160,14 @@
 
 			case DevicesSection.OtherOutputs:
 				<span class="dv-title">@row.Name</span>
-				<button class="b dv-start" id="device-add" title="Give it a name and use it as an additional output device." @onclick="() => DevicesQuestions.Add(Work, row)">Add to profile</button>
+				<button class="b dv-start" id="device-add" data-menu="device-add" title="Give it a name and use it as an additional output device. (Enter)" @onclick="() => DevicesQuestions.Add(Work, row)">Add to profile…</button>
 				break;
 
 			default:
 				<span class="dv-title">@row.Name</span>
 				<div class="dv-buttons">
-					<button class="b" id="device-inputs" title="What can be used as an input." @onclick="() => Show(row, false)">Show inputs</button>
-					<button class="b" id="device-outputs" title="What the profile can send." @onclick="() => Show(row, true)">Show outputs</button>
+					<button class="b" id="device-inputs" data-menu="device-show-inputs" title="What can be used as an input." @onclick="() => Show(row, false)">Show inputs</button>
+					<button class="b" id="device-outputs" data-menu="device-show-outputs" title="What the profile can send." @onclick="() => Show(row, true)">Show outputs</button>
 				</div>
 				break;
 		}
@@ -368,7 +376,21 @@ else
 		await (outputs ? OnShowOutputs : OnShowInputs).InvokeAsync();
 	}
 
-	private static bool HasNames(DevicesRow row) => row.Controls.Any(static line => line.InProfile || line.End.IsNamed);
+	/// <summary>
+	/// Why it can't be removed. Null if it can. There is no button then, because most devices are in use, but the menu of
+	/// the device says it.
+	/// </summary>
+	private static string? WhyKept(DevicesModel model, DevicesRow row) => row.Section switch
+	{
+		DevicesSection.Inputs when row.Controls.Any(IsKnown) || model.IsReferred(row.Id!) => "something in this profile still uses it",
+		DevicesSection.Inputs when model.Devices.Count < 2 => "it is the only input device of this profile",
+		DevicesSection.Outputs when row.Controls.Any(IsKnown) => "its outputs are still used or named",
+		DevicesSection.Outputs when model.IsReferred(row.Id!) => "something in this profile still uses it",
+		DevicesSection.Outputs when model.Outputs.Count < 2 => "it is the only output device of this profile",
+		_ => null,
+	};
+
+	private static bool IsKnown(ControlLine line) => line.InProfile || line.End.IsNamed;
 
 	private void Remove(DevicesRow row)
 	{

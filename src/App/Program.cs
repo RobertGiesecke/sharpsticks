@@ -16,10 +16,16 @@ internal static class Program
 			ParentConsole.Attach();
 		}
 
+		if (TrayOptions.FromArguments(args) is { } trayOptions)
+		{
+			return await RunTrayAsync(trayOptions);
+		}
+
 		switch (args)
 		{
-			case []:
-				return await RunTrayAsync();
+			// Only on its own. As a path, it would be a strange name for a profile.
+			case var _ when args.Contains(TrayOptions.NoEditorOption):
+				goto default;
 			case ["run", var path]:
 				return await RunAsync(path);
 			case ["run", var path, RunnerCommand.SupervisedOption, RunnerCommand.WatchOption]:
@@ -54,6 +60,8 @@ internal static class Program
 	private const string Usage =
 		"""
 		sharpsticks                 Show the tray icon with the profiles in ~/sharpsticks/profiles
+		sharpsticks --no-editor     The same without the editor, so nothing listens on a port. Profiles still start,
+		                            pause and stop with their programs
 		sharpsticks run <file>      Run one profile until Ctrl+C
 		sharpsticks check <file>    List the problems of a profile without running it
 		sharpsticks editor          Serve the editor without the tray icon and print its address
@@ -110,6 +118,7 @@ internal static class Program
 		{
 			Say = Console.WriteLine,
 		};
+		using var address = new EditorAddress(EditorAddress.PathOf(EditorAddress.Command));
 		var pictures = new PictureFiles(catalog.Folder);
 		var store = new ProfileStore(catalog, () => run?.Current) { Pictures = pictures, Starts = () => run?.Starts ?? 0 };
 		using var simulated = SimulatedTelemetry.FromEnvironment(store);
@@ -149,9 +158,10 @@ internal static class Program
 			// Only when asked for: this is mostly used to work on the page, which must not touch the devices of a running game.
 			Devices = devices,
 			Listener = (IInputListener?)simulatedListener ?? listener,
+			Key = address.IsKept ? address : null,
 		};
 		IProfileControl? control = automation is null ? run : new AutomationControl(automation, run!.RestartIfRunning);
-		using var editor = new EditorServer(EditorServer.DefaultRoot, store, control, services, pictures);
+		using var editor = new EditorServer(EditorServer.DefaultRoot, store, control, services, pictures, address);
 		if (automation is not null)
 		{
 			services.Sessions.FileChanged += automation.FileChanged;
@@ -180,7 +190,7 @@ internal static class Program
 		return Success;
 	}
 
-	private static async Task<int> RunTrayAsync()
+	private static async Task<int> RunTrayAsync(TrayOptions options)
 	{
 		// One per login session on Windows. Local on Linux would mean one per terminal.
 		var scope = OperatingSystem.IsWindows() ? @"Local\" : @"Global\";
@@ -189,17 +199,18 @@ internal static class Program
 		{
 			if (OperatingSystem.IsWindows())
 			{
-				return TrayIcon.ShowRunningInstance() ? Success : Failure;
+				return TrayIcon.ShowRunningInstance(options.HasEditor) ? Success : Failure;
 			}
 
 			// Without a tray icon, the app that runs says in a file how its editor is reached.
-			if (new RunningEditorFile(RunningEditorFile.DefaultFolder).Read() is { } running)
+			var url = new RunningEditorFile(RunningEditorFile.DefaultFolder).Read();
+			if (options.HasEditor && url is not null)
 			{
-				OpenInBrowser(running);
+				OpenInBrowser(url);
 				return Success;
 			}
 
-			Console.Error.WriteLine("SharpSticks is already running.");
+			Console.Error.WriteLine(url is null ? TrayEditor.RunsWithout : "SharpSticks is already running.");
 			return Failure;
 		}
 
@@ -216,6 +227,7 @@ internal static class Program
 			OperatingSystem.IsWindows() ? PlatformDefaultOutputDevice.Factory.InputSynthesizer : null,
 			builds);
 
+		using var address = options.HasEditor ? new EditorAddress(EditorAddress.PathOf(EditorAddress.App)) : null;
 		var pictures = new PictureFiles(catalog.Folder);
 		var store = new ProfileStore(catalog, () => supervisor.Running) { GlobalsOf = builds.GlobalsOf, Pictures = pictures, Starts = () => supervisor.Starts };
 		builds.NewestWithoutRecord = store.NewestWithoutGlobals;
@@ -231,6 +243,7 @@ internal static class Program
 		Action<string>? notify = null;
 		using var automation = new ProfileAutomation(catalog.Read, supervisor, programs, new AppSettingsFile(AppSettingsFile.DefaultPath))
 		{
+			HasEditor = options.HasEditor,
 			// Nobody may be looking at the editor when two profiles want to run: a line for a terminal, a notification and a sound.
 			Say = message =>
 			{
@@ -261,6 +274,7 @@ internal static class Program
 			Settings = new SettingsForEditor(store.Settings, PackageFiles.DefaultFolder, CustomCommand.Programs, OperatingSystem.IsWindows() ? new WindowsStartAtLogin() : null),
 			Devices = DeviceSources.FromFile() ?? DeviceSources.FromChild(Environment.ProcessPath!, runningOutputs),
 			Listener = (IInputListener?)simulatedListener ?? listener,
+			Key = address is { IsKept: true } ? address : null,
 		};
 		// A profile that runs keeps running as it was started. The values of one that doesn't run follow its file.
 		services.Sessions.FileChanged += supervisor.RestartWatcher;
@@ -269,12 +283,13 @@ internal static class Program
 		using var files = new ProfileFolderWatcher(catalog, store, services.Sessions);
 		using var saver = new ProfileSaver(store, services);
 		var byHand = new SupervisorControl(store, supervisor);
-		using var editor = new EditorServer(EditorServer.DefaultRoot, store, new AutomationControl(automation, byHand.RestartIfRunning), services, pictures);
+		using var editor = new TrayEditor(options, () => new(EditorServer.DefaultRoot, store, new AutomationControl(automation, byHand.RestartIfRunning), services, pictures, address));
 		if (OperatingSystem.IsWindows())
 		{
 			using var tray = new TrayIcon(catalog, supervisor, editor, automation) { PlaysSound = () => store.Settings.Current.PlaysSound };
 			notify = tray.Notify;
 			automation.Start();
+			editor.Server?.StartIfKnown();
 			tray.Run();
 		}
 		else
@@ -284,18 +299,24 @@ internal static class Program
 			// The package Tmds.DBus.Protocol (0.95.2, needs only System.IO.Pipelines) says of itself that it is compatible with
 			// native AOT; that was read, not tried. Nothing of a tray icon can run on the PC this was written on, so it waits
 			// for a Linux desktop. Until then: this menu, and a second start, which opens the editor.
-			var address = new RunningEditorFile(RunningEditorFile.DefaultFolder);
-			if (editor.IsAvailable)
+			var running = new RunningEditorFile(RunningEditorFile.DefaultFolder);
+			if (address is not null && editor.Server is { IsAvailable: true } server)
 			{
-				editor.Start();
-				address.Write(editor.Url);
+				server.Start();
+				running.Write(server.Url);
+				address.Changed += () => running.Write(server.Url);
+			}
+			else
+			{
+				// What a crash left would send a second start to an address where nobody answers.
+				running.Remove();
 			}
 
 			try
 			{
 				var menu = new TerminalMenu(catalog, supervisor, automation)
 				{
-					OpenEditor = editor.IsAvailable ? () => OpenInBrowser(editor.Url) : null,
+					OpenEditor = editor is { CanOpen: true, Server: { } shown } ? () => OpenInBrowser(shown.Url) : null,
 					Autostart = new(AutostartEntry.DefaultConfigHome, executable),
 				};
 				await menu.RunAsync();
@@ -307,7 +328,7 @@ internal static class Program
 			}
 			finally
 			{
-				address.Remove();
+				running.Remove();
 			}
 		}
 

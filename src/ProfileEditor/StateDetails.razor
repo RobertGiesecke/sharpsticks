@@ -20,7 +20,7 @@
 }
 <div class="axis-details" id="state-details" data-control="@Line.Origin" data-about="@Line.End.Name">
 	<div class="axis-head"><span class="axis-title nm"><CardText Of="Line.End">@Line.End.Origin</CardText></span>
-		<AddRouteHere Work="Work" Control="Line.Control" OnAdd="OnAdd"/></div>
+		<AddRouteHere Work="Work" Control="Line.Control" HasRoute="Line.Route is not null" OnAdd="OnAdd"/></div>
 	@if (!IsNamedBelow)
 	{
 		<label><span class="d">Name</span><input class="f" id="state-name" title="Your name for this state. Empty: it is called like what it is. (F2)" data-action="Rename state…"
@@ -99,7 +99,7 @@
 	<div class="state-foot">
 		<label title="Turns the state around: true where it would be false. A zone is then true outside, a program while it is not in front or not running, a button while it is not held or switched off."><input type="checkbox" id="state-invert" data-action="Invert the state" @bind:get="state.Inverted == true" @bind:set="Invert"/>Invert</label>
 		<LiveState Work="Work" Origin="@Line.Origin" State="state" Axis="axis" Reading="reading" IsLost="wait is not null"/>
-		<button class="b" id="state-remove" data-action="Remove state" data-why="it is still used" disabled="@(uses.Count > 0)" title="@(uses.Count > 0 ? "It is still used. Remove its routes and mode switches first." : "Remove this state from the profile.")" @onclick="RemoveAsync">Remove state</button>
+		<button class="b" id="state-remove" data-menu="state-remove" data-action="Remove state" data-why="it is still used" disabled="@(uses.Count > 0)" title="@(uses.Count > 0 ? "It is still used. Remove its routes and mode switches first." : "Remove this state from the profile.")" @onclick="RemoveAsync">Remove state</button>
 	</div>
 	@if (_Refused == (Work.Document, Line.Origin))
 	{

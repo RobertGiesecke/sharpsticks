@@ -13,6 +13,7 @@ public sealed class ContentPolicyTests
 		var expected = Convert.ToBase64String(System.Security.Cryptography.SHA256.HashData("\nalert(1)\n"u8));
 		Assert.Contains($"script-src 'self' 'wasm-unsafe-eval' 'sha256-{expected}';", policy, StringComparison.Ordinal);
 		Assert.Contains("connect-src 'self' ws://localhost:1234;", policy, StringComparison.Ordinal);
+		Assert.Contains("manifest-src 'self';", policy, StringComparison.Ordinal);
 	}
 
 	[Theory]

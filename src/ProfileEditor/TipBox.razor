@@ -136,6 +136,18 @@
 			return;
 		}
 
+		// Nor over the other entries of a menu.
+		using var menu = element.Invoke<IJSInProcessObjectReference?>("closest", ".menu");
+		if (menu?.Invoke<System.Text.Json.JsonElement>("getBoundingClientRect") is { } around)
+		{
+			var (left, right) = (around.GetProperty("left").GetDouble(), around.GetProperty("right").GetDouble());
+			_Shown = new(text, right + 288 <= browser.GetValue<double>("innerWidth")
+				? FormattableString.Invariant($"left: {right + 6:0.#}px; top: {Side("top"):0.#}px")
+				: FormattableString.Invariant($"left: {left - 6:0.#}px; top: {Side("top"):0.#}px; transform: translateX(-100%); width: max-content"));
+			StateHasChanged();
+			return;
+		}
+
 		_Shown = new(text, FormattableString.Invariant($"left: {x:0.#}px; top: {(isAbove ? Side("top") - 6 : Side("bottom") + 6):0.#}px") + (isAbove ? "; transform: translateY(-100%)" : null));
 		StateHasChanged();
 

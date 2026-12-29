@@ -29,7 +29,7 @@
 			@foreach (var line in section)
 			{
 				var row = line.Row;
-				<button class="row dv @(row == _Selected ? "on" : null)" @key="row.Key" tabindex="-1" data-device="@row.Key"
+				<button class="row dv @(row == _Selected ? "on" : null) @(line.HasShortUse ? "short-use" : null)" style="@(line.HasShortUse ? $"--use:{line.UseRoom}px" : null)" @key="row.Key" tabindex="-1" data-device="@row.Key" data-menu-of="device"
 				        id="@(row == _Selected ? "device-selected" : null)" @onclick="() => _View.Select(row.Key)" @ondblclick="() => Open(row)">
 					<span class="small nm @row.Tone" title="@row.StatusTip">@row.Status</span>
 					<span class="nm"><CardText Of="new CardSubject.Device(row.Key)">@ControlsFilter.Marked(row.Name, line.NameHits)</CardText></span>
@@ -58,6 +58,12 @@
 	{
 		/// <summary>The width of what each column shows, see <see cref="TextWidth"/>.</summary>
 		public double[] Widths { get; } = [TextWidth.Of(Row.Status, TextWidth.Small), TextWidth.Of(Row.Name), TextWidth.Of(Row.Note), TextWidth.Of(Row.Use, TextWidth.Small)];
+
+		// The text about the device goes on into the column of the use, up to it. A longer one may be cut itself, and keeps its column.
+		private const int LongestShortUse = 100;
+
+		public int UseRoom => string.IsNullOrEmpty(Row.Use) ? 0 : (int)Math.Ceiling(Widths[3]) + 12;
+		public bool HasShortUse => UseRoom <= LongestShortUse;
 	}
 
 	private DevicesView _View = null!;

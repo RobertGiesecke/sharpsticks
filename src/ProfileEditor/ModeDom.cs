@@ -38,8 +38,18 @@ public static class ModeDom
 			return false;
 		}
 
-		using var target = browser.GetValue<IJSInProcessObjectReference?>("window.event.target");
+		using var target = EventTarget(browser);
 		return target?.Invoke<bool>("matches", selector) == true;
+	}
+
+	/// <summary>
+	/// The element of the event that is handled right now. In two steps, because "window.event.target" gives that of the
+	/// first event ever after: Blazor keeps the object before the last dot for the next call.
+	/// </summary>
+	public static IJSInProcessObjectReference? EventTarget(IJSInProcessRuntime browser)
+	{
+		using var current = browser.GetValue<IJSInProcessObjectReference?>("window.event");
+		return current?.GetValue<IJSInProcessObjectReference?>("target");
 	}
 
 	/// <summary>Where keys and clicks go right now, for a window that listens for keys (<see cref="ListenRule"/>).</summary>
@@ -214,7 +224,7 @@ public static class ModeDom
 	/// <summary>Whether a popup is open that the element isn't in.</summary>
 	public static bool IsBehindDialog(IJSRuntime js, string elementId)
 	{
-		const string dialogs = ".pick-back, .search-back, .dv-back, .pp-back, .history-back";
+		const string dialogs = ".pick-back, .search-back, .dv-back, .pp-back, .history-back, .menu-back";
 		if (js is not IJSInProcessRuntime browser)
 		{
 			return false;

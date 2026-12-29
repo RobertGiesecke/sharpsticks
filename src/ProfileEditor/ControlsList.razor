@@ -81,7 +81,7 @@
 			else
 			{
 				@* Not a button either, because its links would be inside it. *@
-				<div class="row ctl @(row.Line.Origin == _Place.Origin ? "on" : null) @(_HasPictures ? "with-pic" : null) @(IsOwn ? "own" : null) @(Group?.Wait is null ? null : "gone")" @key="row.Line.Origin" role="row" aria-selected="@(row.Line.Origin == _Place.Origin ? "true" : "false")"
+				<div class="row ctl @(row.Line.Origin == _Place.Origin ? "on" : null) @(_HasPictures ? "with-pic" : null) @(IsOwn ? "own" : null) @(Group?.Wait is null ? null : "gone")" @key="row.Line.Origin" role="row" data-menu-of="control" aria-selected="@(row.Line.Origin == _Place.Origin ? "true" : "false")"
 				     id="@(row.Line.Origin == _Place.Origin ? "control-selected" : null)" data-control="@row.Line.Origin"
 				     @onclick="args => Pick(args, row.Line)" @ondblclick="() => Open(row.Line)">
 					@Live(row.Line)
@@ -232,7 +232,7 @@
 	private bool IsTyping()
 	{
 		using var focused = ((IJSInProcessRuntime)Js).GetValue<IJSInProcessObjectReference?>("document.activeElement");
-		return focused?.Invoke<bool>("matches", "input, select, textarea, [role=dialog] *") == true;
+		return focused?.Invoke<bool>("matches", "input, select, textarea, [role=dialog] *, [role=menu]") == true;
 	}
 
 	private void Follow(LiveControl control)
@@ -443,9 +443,11 @@
 		}
 
 		// The column behind the last text is empty in most rows, and the text goes on there (controls.css).
-		var behind = _HasPictures || IsOwn ? 0.0 : 54.0;
-		_Weights = TextWidth.Weights(_Rows.Select(row => (double[])[row.Widths[0], row.Widths[1], Math.Max(row.Widths[2] - behind, 0.0)]));
+		_Weights = TextWidth.Weights(_Rows.Select(row => (double[])[row.Widths[0], row.Widths[1], Math.Max(row.Widths[2] - Behind(row), 0.0)]));
 	}
+
+	// How wide the empty column behind the last text of a row is.
+	private double Behind(Row row) => IsOwn ? (IsStates && DeviceWaits.OfState(Work, row.Line.Origin) is not null) || Trouble(row.Line) is not null ? 0.0 : 66.0 : !_HasPictures ? 54.0 : PictureZones.IsOnPicture(_Pictures, row.Line.Origin) ? 0.0 : 76.0;
 
 	private void SetFilter(string filter)
 	{

@@ -84,6 +84,87 @@ public sealed class ProfileScriptTests
 		Assert.Contains("“b” is not assigned to a device.", script.Notes);
 	}
 
+	/// <summary>As somebody would write it: everything is bound on the device that its declaration returns.</summary>
+	[Fact]
+	public void InputsAndOutputs_AreBoundOnTheirDevices()
+	{
+		var script = Export(Profile(
+			"""
+			"devices": {
+				"leftStick": {
+					"name": "Left one", "axes": { "slider1": { "name": "Brake lever", "neutral": { "kind": "min" } } },
+					"identities": {
+						"windows": { "productName": "Stick", "productGuid": "11111111-2222-3333-4444-555555555555" },
+						"linux": { "productName": "The stick" }
+					}
+				}
+			},
+			"outputs": { "vJoy1": { "deviceId": 1, "buttonCount": 128, "axes": ["x"], "axisNames": { "x": "Roll" }, "buttonNames": { "1": "Fire" } } },
+			"layers": [{ "id": "main" }],
+			"routes": [
+				{ "id": "a", "kind": "axis", "layer": "main", "source": { "kind": "axis", "device": "leftStick", "axis": "slider1", "mode": "unsigned", "invert": true, "deadzone": 0.1 }, "target": { "output": "vJoy1", "axis": "x" } },
+				{ "id": "b", "kind": "button", "layer": "main", "source": { "kind": "button", "device": "leftStick", "button": 2 }, "target": { "kind": "outputButton", "output": "vJoy1", "button": 1 } },
+				{ "id": "c", "kind": "button", "layer": "main", "source": { "kind": "hat", "device": "leftStick", "hat": 1, "direction": "up" }, "target": { "kind": "outputButton", "output": "vJoy1", "button": 1 } }
+			]
+			"""));
+
+		Assert.Contains(
+			"""
+
+			var (leftStick, vJoy1) = (OperatingSystem.IsWindows(), OperatingSystem.IsLinux()) switch
+			{
+				(true, _) => (
+					DeclaredInputDevices.Register(0, "Stick", new("11111111-2222-3333-4444-555555555555"), Guid.Empty), // Left one
+					DeclaredOutputDevices.Register(1, 128, [Axis.X])
+				),
+				(_, true) => (
+					DeclaredInputDevices.Register(0, "The stick", Guid.Empty, Guid.Empty), // Left one
+					DeclaredOutputDevices.Register(1, 128, [Axis.X])
+				),
+				_ => throw new PlatformNotSupportedException("The devices are only known on Windows and Linux."),
+			};
+
+			var leftStickBrakeLever = leftStick.BindAxis(Axis.Slider1).WithMode(AxisMode.Unsigned).Invert().WithDeadzone(0.1).FallbackTo(AxisDefault.Min);
+			var vJoy1Roll = vJoy1.BindAxis(Axis.X);
+			var leftStickButton2 = leftStick.BindButton(2);
+			var vJoy1Fire = vJoy1.BindButton(1);
+			var leftStickHat1Up = leftStick.BindHat(1, HatDirection.Up);
+
+			""".ReplaceLineEndings("\n"), script.Text);
+
+		var run = CompiledScript.Run(script.Text);
+		Assert.Equal([(0, OperatingSystem.IsWindows() ? "Stick" : "The stick", OperatingSystem.IsWindows() ? new("11111111-2222-3333-4444-555555555555") : Guid.Empty, Guid.Empty)], run.Inputs);
+		var axis = Assert.IsType<AxisBinding>(Assert.IsType<AxisRoute>(run.Routes[0]).Source);
+		Assert.Equal(new(0, Axis.Slider1, AxisMode.Unsigned, Invert: true, Deadzone: 0.1), axis);
+		Assert.Equal(-1.0, axis.Neutral);
+	}
+
+	/// <summary>A tuple needs two parts.</summary>
+	[Theory]
+	[InlineData("windows", "(true, _)", "Windows")]
+	[InlineData("linux", "(_, true)", "Linux")]
+	public void OneDevice_NeedsNoTuple(string platform, string pattern, string name)
+	{
+		var script = Export(Profile($$"""
+			"devices": { "stick": { "identities": { "{{platform}}": { "productName": "Stick" } } } }, "layers": [{ "id": "main" }]
+			"""));
+
+		Assert.Contains(
+			$$"""
+
+			var stick = (OperatingSystem.IsWindows(), OperatingSystem.IsLinux()) switch
+			{
+				{{pattern}} => DeclaredInputDevices.Register(0, "Stick", Guid.Empty, Guid.Empty),
+				_ => throw new PlatformNotSupportedException("The devices are only known on {{name}}."),
+			};
+
+			""".ReplaceLineEndings("\n"), script.Text);
+		if (OperatingSystem.IsWindows() == (platform == "windows"))
+		{
+			Assert.Equal((0, "Stick", Guid.Empty, Guid.Empty), Assert.Single(CompiledScript.Run(script.Text).Inputs));
+		}
+	}
+
 	[Fact]
 	public void ActionsOfTheMainLayer_AndLayersThatNameEachOther()
 	{
@@ -166,6 +247,7 @@ public sealed class ProfileScriptTests
 			""");
 		var modifier = Assert.IsType<AxisRoute>(Assert.Single(run.Routes)).Modifier!;
 		Assert.Equal(0.25, modifier.GetType().GetProperty("Strength")!.GetValue(modifier));
+		Assert.Equal(new InputDeviceRef(0), modifier.GetType().GetProperty("Stick")!.GetValue(modifier));
 	}
 
 	[Fact]

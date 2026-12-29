@@ -123,7 +123,10 @@ It also works from a terminal. On Windows, put `start /wait` in front to wait fo
 ```
 sharpsticks check profile.json
 sharpsticks run profile.json
+sharpsticks --no-editor       the tray app without the editor
 ```
+
+With `--no-editor`, nothing listens on a port. Profiles still start, pause and stop with their programs, and from the menu.
 
 On Linux there is no tray icon yet; the same menu is shown in the terminal.
 

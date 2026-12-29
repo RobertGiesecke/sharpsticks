@@ -31,21 +31,40 @@ public static class ExtensionUses
 	/// <summary>"used by 3 routes". Several settings of one route count once.</summary>
 	public static string Text(ImmutableArray<CustomUse> uses) => Text(uses.Select(static use => use.Path));
 
-	/// <summary>Why a package can't be removed: the uses that the page shows, or else where the others are.</summary>
+	/// <summary>Why a package can't be removed: the uses that the page shows, and where else there are some.</summary>
 	/// <param name="uses">All that the app has found.</param>
 	/// <param name="profile">The shown profile.</param>
 	/// <param name="branch">Its shown branch.</param>
 	public static string Refusal(string packageId, ImmutableArray<ExtensionUse> uses, string profile, string branch)
 	{
-		if (uses.FirstOrDefault(use => IsShown(use, profile, branch)) is { } here)
+		var branches = uses.Count(use => ProfileIds.Comparer.Equals(use.ProfileId, profile) && !IsShown(use, profile, branch));
+		var profiles = uses.Select(static use => use.ProfileId).Where(id => !ProfileIds.Comparer.Equals(id, profile)).Distinct(ProfileIds.Comparer).Count();
+		List<string> where = [];
+		if (branches > 0)
 		{
-			return $"{packageId} is still {Text(here.Paths)}.";
+			where.Add(branches == 1 ? "by another branch" : $"by {branches} other branches");
 		}
 
-		var profiles = uses.Select(static use => use.ProfileId).Distinct(ProfileIds.Comparer).ToArray();
-		var where = profiles.Length > 1 ? $"{profiles.Length} other profiles" : ProfileIds.Comparer.Equals(profiles[0], profile) ? "another branch" : "another profile";
-		return $"{packageId} is still used by {where}.";
+		if (profiles > 0)
+		{
+			where.Add(profiles == 1 ? "by another profile" : $"by {profiles} other profiles");
+		}
+
+		if (uses.FirstOrDefault(use => IsShown(use, profile, branch)) is { } here)
+		{
+			var text = Text(here.Paths)["used ".Length..];
+			where.Insert(0, where.Count > 0 ? $"{text} here" : text);
+		}
+
+		return $"{packageId} is still used {(where.Count > 1 ? $"{string.Join(", ", where[..^1])} and {where[^1]}" : where[0])}.";
 	}
+
+	/// <summary>What a link to another place that uses a package says.</summary>
+	/// <param name="use">Not the shown branch.</param>
+	/// <param name="profile">The shown profile.</param>
+	/// <param name="isOpen">The profile opens with this branch, so its name says enough.</param>
+	public static string LinkText(ExtensionUse use, string profile, bool isOpen) =>
+		ProfileIds.Comparer.Equals(use.ProfileId, profile) ? $"Branch {use.BranchName}" : isOpen ? $"Profile {use.Name}" : $"Profile {use.Name}, branch {use.BranchName}";
 
 	public static bool IsShown(ExtensionUse use, string profile, string branch) =>
 		ProfileIds.Comparer.Equals(use.ProfileId, profile) && ProfileIds.Comparer.Equals(use.Branch, branch);

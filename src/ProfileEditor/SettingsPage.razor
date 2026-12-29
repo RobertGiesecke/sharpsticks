@@ -13,7 +13,7 @@
 			<p class="d">Two profiles that start with the same program want to run at the same moment. You are asked once which one goes first, and the answer is kept here.</p>
 			@if (Commands.Automation() is not { } automation)
 			{
-				<p class="d" id="settings-order-none">Programs start no profiles here. Open the editor from the SharpSticks icon next to the clock.</p>
+				<p class="d" id="settings-order-none">Programs start no profiles here. Open the editor from the SharpSticks icon in the tray.</p>
 			}
 			else if (Orders(automation).IsEmpty)
 			{
@@ -38,6 +38,7 @@
 		</section>
 		<SettingsLogin/>
 		<SettingsVersions/>
+		<SettingsAddress/>
 		</div>
 		<div class="settings-column">
 		<SettingsCode/>

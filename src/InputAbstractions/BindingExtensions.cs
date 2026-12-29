@@ -4,6 +4,7 @@ namespace SharpSticks.InputAbstractions;
 
 public static class BindingExtensions
 {
+	/// <summary>Turns the direction of the axis around. Twice is as before.</summary>
 	public static AxisBinding Invert(
 		this AxisBinding binding) => binding with { Invert = !binding.Invert };
 
@@ -12,6 +13,29 @@ public static class BindingExtensions
 	{
 		Neutral = position switch { AxisDefault.Min => -1.0, AxisDefault.Max => 1.0, _ => 0.0 },
 	};
+
+	/// <summary>Says in which range the axis is read.</summary>
+	/// <param name="binding">The axis.</param>
+	/// <param name="mode">From -1 to 1, as every axis at first, or from 0 to 1.</param>
+	public static AxisBinding WithMode(this AxisBinding binding, AxisMode mode) => binding.Mode == mode
+		? binding
+		: binding with
+		{
+			Mode = mode,
+		};
+
+	/// <summary>The same for each axis of the group.</summary>
+	public static GroupedSourceAxes WithMode(this GroupedSourceAxes axes, AxisMode mode) =>
+		new() { SourceAxes = [..axes.SourceAxes.Select(axis => axis.WithMode(mode))] };
+
+	/// <summary>Ignores the movement around the center, or at the start if the axis is read from 0 to 1.</summary>
+	/// <param name="binding">The axis.</param>
+	/// <param name="deadzone">The ignored share of the travel, from 0. The rest is stretched, so there is no step.</param>
+	public static AxisBinding WithDeadzone(this AxisBinding binding, double deadzone) => binding with { Deadzone = deadzone };
+
+	/// <summary>The same for each axis of the group.</summary>
+	public static GroupedSourceAxes WithDeadzone(this GroupedSourceAxes axes, double deadzone) =>
+		new() { SourceAxes = [..axes.SourceAxes.Select(axis => axis.WithDeadzone(deadzone))] };
 
 	/// <summary>Like <see cref="FallbackTo(AxisBinding,AxisDefault)"/>, for any position.</summary>
 	/// <param name="binding">The axis.</param>
@@ -46,13 +70,8 @@ public static class BindingExtensions
 			SourceAxes = [binding, ..otherAxes],
 		};
 
-	public static GroupedSourceAxes WithAxisMode(
-		this GroupedSourceAxes sourceAxes,
-		// ReSharper disable once WithExpressionModifiesAllMembers
-		AxisMode mode) => sourceAxes with
-	{
-		SourceAxes = [..sourceAxes.SourceAxes.Select(t => t with { Mode = mode })],
-	};
+	/// <summary>The former name of <see cref="WithMode(GroupedSourceAxes,AxisMode)"/>, for scripts that use it.</summary>
+	public static GroupedSourceAxes WithAxisMode(this GroupedSourceAxes sourceAxes, AxisMode mode) => sourceAxes.WithMode(mode);
 
 	public static GroupedSourceAxesWithModifiers WithModifier(
 		this GroupedSourceAxes sourceAxes,

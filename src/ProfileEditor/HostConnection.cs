@@ -60,18 +60,22 @@ public sealed class HostConnection : IAsyncDisposable
 	/// <summary>The app is there again, but it doesn't take this page. It won't be tried again.</summary>
 	public event Action<HostException>? Refused;
 
+	/// <summary>What the app wants to see from this page. Another one is used the next time it connects.</summary>
+	public string Token { get; set; } = string.Empty;
+
 	/// <returns>The reply to hello.</returns>
 	public async Task<JsonElement> ConnectAsync(Uri endpoint, string token)
 	{
-		var hello = await OpenAsync(endpoint, token);
-		_Again = () => OpenAsync(endpoint, token);
+		Token = token;
+		var hello = await OpenAsync(endpoint);
+		_Again = () => OpenAsync(endpoint);
 		return hello;
 	}
 
 	/// <summary>Null until the app has taken this page once.</summary>
 	private Func<Task<JsonElement>>? _Again;
 
-	private async Task<JsonElement> OpenAsync(Uri endpoint, string token)
+	private async Task<JsonElement> OpenAsync(Uri endpoint)
 	{
 		// One that was closed can't be opened again.
 		_Socket.Dispose();
@@ -81,7 +85,7 @@ public sealed class HostConnection : IAsyncDisposable
 		return await SendAsync("hello", json =>
 		{
 			json.WriteNumber("protocol", EditorSession.ProtocolVersion);
-			json.WriteString("token", token);
+			json.WriteString("token", Token);
 		});
 	}
 

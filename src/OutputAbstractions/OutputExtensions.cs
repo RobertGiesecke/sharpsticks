@@ -1,15 +1,21 @@
-﻿using System.Runtime.CompilerServices;
+using System.Runtime.CompilerServices;
 
 namespace SharpSticks.OutputAbstractions;
 
 public static class OutputExtensions
 {
+	/// <summary>A button of the output device, as the target of a route or in a macro.</summary>
+	/// <param name="device">The output device.</param>
+	/// <param name="sourceButton">From 1.</param>
 	public static OutputButtonBinding BindButton<T>(this T device, int sourceButton)
 		where T : IOutputDevice
 	{
 		return new(device.DeviceId, sourceButton);
 	}
 
+	/// <summary>An axis of the output device, as the target of a route.</summary>
+	/// <param name="device">The output device.</param>
+	/// <param name="axis">One that the device has.</param>
 	public static OutputAxisBinding BindAxis<T>(this T device, Axis axis)
 		where T : IOutputDevice
 	{

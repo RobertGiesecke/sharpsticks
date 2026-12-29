@@ -1,13 +1,23 @@
-﻿namespace SharpSticks.InputAbstractions;
+namespace SharpSticks.InputAbstractions;
 
 public static class DeviceExtensions
 {
+	/// <summary>
+	/// An axis of the device, read from -1 to 1. <see cref="BindingExtensions.WithMode(AxisBinding,AxisMode)"/>,
+	/// <see cref="BindingExtensions.Invert"/>, <see cref="BindingExtensions.WithDeadzone(AxisBinding,double)"/> and
+	/// <see cref="BindingExtensions.FallbackTo(AxisBinding,AxisDefault)"/> change how.
+	/// </summary>
+	/// <param name="device">The joystick.</param>
+	/// <param name="axis">The axis as the system calls it.</param>
 	public static AxisBinding BindAxis<T>(this T device, Axis axis)
 		where T : IJoystickDevice
 	{
 		return new(device.DeviceId, axis, AxisMode.Signed, false, 0.0);
 	}
 
+	/// <summary>A button of the device.</summary>
+	/// <param name="device">The joystick.</param>
+	/// <param name="sourceButton">From 1.</param>
 	public static ButtonBinding BindButton<T>(this T device, int sourceButton)
 		where T : IJoystickDevice
 	{

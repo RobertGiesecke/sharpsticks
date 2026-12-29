@@ -60,14 +60,15 @@ public sealed record PictureLabel
 /// <param name="Zone">Its zone.</param>
 /// <param name="IsShown">Without pointing at it. Every other label has a place too, for when it is pointed at.</param>
 /// <param name="IsLeft">In the column on the left, where the text ends at the zone's side.</param>
-/// <param name="From">The end of the line at the label.</param>
+/// <param name="From">The end of the line at the label, beside its name.</param>
+/// <param name="Edge">Where the line comes to the picture. The same as <paramref name="From"/> for a label that is on it.</param>
 /// <param name="To">The end of the line at the zone.</param>
-public readonly record struct PlacedLabel(LabelRect Rect, LabelRect Zone, bool IsShown, bool IsLeft, (double X, double Y) From, (double X, double Y) To);
+public readonly record struct PlacedLabel(LabelRect Rect, LabelRect Zone, bool IsShown, bool IsLeft, (double X, double Y) From, (double X, double Y) Edge, (double X, double Y) To);
 
 /// <summary>
 /// Places a picture and the labels of its zones so that no label covers a zone, another label or the name of the picture.
 /// The labels stand in a column on each side of the zones, in the order of the zones. The text is never scaled: if it needs more
-/// room, the picture gets smaller, down to half its size.
+/// room, the picture moves over and then gets smaller, down to half its size.
 /// </summary>
 public sealed record PictureLabels
 {
@@ -89,6 +90,12 @@ public sealed record PictureLabels
 	private const double Bottom = 10.0;
 	private const double LeastScale = 0.5;
 	private const double LeastWidth = 24.0;
+
+	/// <summary>“Button 4” needs this. In a narrower column many labels would read the same.</summary>
+	private const double LeastColumn = 52.0;
+
+	/// <summary>The middle of the first line of a label, which is the name, as pz-label has it in pictures.css.</summary>
+	private const double NameMiddle = 7.5;
 
 	public required LabelRect Picture { get; init; }
 
@@ -112,7 +119,7 @@ public sealed record PictureLabels
 			return new() { Picture = held ?? At(1.0), Labels = [] };
 		}
 
-		var placing = new Placing(view, labels, held ?? At(1.0));
+		var placing = new Placing(view, labels, held ?? At(1.0), held is not null);
 		if (held is null)
 		{
 			for (var scale = 1.0; !placing.HasRoom && scale > LeastScale; scale -= 0.05)
@@ -123,8 +130,8 @@ public sealed record PictureLabels
 
 		var placed = placing.Run(shown);
 
-		// If there is no height for any label, nothing is gained by a smaller picture.
-		return held is null && placing is { HasAny: false, HasWanted: true } ? new Placing(view, labels, At(1.0)).Run(shown) : placed;
+		// If there is no room for any label, nothing is gained by a smaller picture.
+		return held is null && placing is { IsTooNarrow: true } or { HasAny: false, HasWanted: true } ? new Placing(view, labels, At(1.0)).Run(shown) : placed;
 
 		LabelRect At(double scale) => new((view.Width - width * scale) / 2.0, Top + (room.Height - width * scale / ratio) / 2.0, width * scale, width * scale / ratio);
 	}
@@ -139,7 +146,7 @@ public sealed record PictureLabels
 	{
 		public int Index => index;
 		public PictureLabel Label => label;
-		public LabelRect Zone => zone;
+		public LabelRect Zone { get; set; } = zone;
 
 		/// <summary>What its text needs. In a narrow column it gets less.</summary>
 		public double Wanted { get; } = Math.Min(label.Width, MostWidth);
@@ -147,14 +154,19 @@ public sealed record PictureLabels
 		public double Width { get; set; } = Math.Min(label.Width, MostWidth);
 		public LabelRect Rect { get; set; }
 		public bool IsLeft { get; set; }
-		public (double X, double Y) From => (Math.Clamp(zone.CenterX, Rect.X, Rect.Right), Math.Clamp(zone.CenterY, Rect.Y, Rect.Bottom));
+
+		/// <summary>Above or below its zone, with no other label near it.</summary>
+		public bool IsAlone { get; set; }
+
+		/// <summary>Beside the name, at the side of the zone. Anywhere else it could belong to the label above or below as well.</summary>
+		public (double X, double Y) From => IsAlone ? (Math.Clamp(Zone.CenterX, Rect.X, Rect.Right), Math.Clamp(Zone.CenterY, Rect.Y, Rect.Bottom)) : (Zone.CenterX < Rect.CenterX ? Rect.X : Rect.Right, Rect.Y + Math.Min(NameMiddle, Rect.Height / 2.0));
 
 		/// <summary>The point of the zone's edge that is nearest to the label.</summary>
 		public (double X, double Y) To
 		{
 			get
 			{
-				var (x, y) = From;
+				var ((x, y), zone) = (From, Zone);
 				if (label.Zone.Shape != PictureZoneShape.Ellipse)
 				{
 					return (Math.Clamp(x, zone.X, zone.Right), Math.Clamp(y, zone.Y, zone.Bottom));
@@ -181,24 +193,51 @@ public sealed record PictureLabels
 		private readonly double _LeftEdge;
 		private readonly double _RightEdge;
 
-		public Placing((double Width, double Height) view, IReadOnlyList<PictureLabel> labels, LabelRect picture)
+		/// <param name="view">The size of the part of the pane that the picture has.</param>
+		/// <param name="labels">One for each zone.</param>
+		/// <param name="picture">Where the picture is if both columns have room beside it.</param>
+		/// <param name="isHeld">It stays there in any case.</param>
+		public Placing((double Width, double Height) view, IReadOnlyList<PictureLabel> labels, LabelRect picture, bool isHeld = false)
 		{
-			(_Width, _Picture, _Floor) = (view.Width, picture, view.Height - Margin);
+			(_Width, _Floor) = (view.Width, view.Height - Margin);
 			_All = [..labels.Select((label, index) => new Box(index, label, new(picture.X + label.Zone.X * picture.Width, picture.Y + label.Zone.Y * picture.Height,
 				label.Zone.Width * picture.Width, label.Zone.Height * picture.Height)))];
 			var (first, last) = (_All.Min(static box => box.Zone.X), _All.Max(static box => box.Zone.Right));
 			_Middle = (first + last) / 2.0;
 
-			// Beside the picture. Over its edge only if it can't get any smaller, and never nearer to a zone than this.
-			var (left, right) = (first - Distance, last + Distance);
+			// The columns begin beside the picture, and no nearer to a zone than this.
+			_LeftEdge = Math.Min(first - Distance, picture.X - Distance / 2.0);
+			_RightEdge = Math.Max(last + Distance, picture.Right + Distance / 2.0);
 			Divide(_All);
 			var (needLeft, needRight) = (Widest(true), Widest(false));
-			HasRoom = (needLeft == 0.0 || Margin + needLeft <= Math.Min(left, picture.X - Distance / 2.0))
-			          && (needRight == 0.0 || Math.Max(right, picture.Right + Distance / 2.0) + needRight <= view.Width - Margin);
-			_LeftEdge = Math.Min(left, Math.Max(picture.X - Distance / 2.0, Margin + needLeft));
-			_RightEdge = Math.Max(right, Math.Min(picture.Right + Distance / 2.0, view.Width - Margin - needRight));
+			var room = view.Width - 2.0 * Margin - (_RightEdge - _LeftEdge);
+			HasRoom = needLeft + needRight <= room;
+
+			// If one column needs more than half of the room, the picture moves over. If both do, their texts are cut.
+			var leftRoom = HasRoom ? Math.Clamp(_LeftEdge - Margin, needLeft, room - needRight)
+				: needLeft <= room / 2.0 ? needLeft
+				: needRight <= room / 2.0 ? room - needRight
+				: room / 2.0;
+			IsTooNarrow = !HasRoom && (leftRoom < Math.Min(needLeft, LeastColumn) || room - leftRoom < Math.Min(needRight, LeastColumn));
+			if (IsTooNarrow || isHeld)
+			{
+				_LeftEdge = Math.Min(first - Distance, Math.Max(_LeftEdge, Margin + needLeft));
+				_RightEdge = Math.Max(last + Distance, Math.Min(_RightEdge, view.Width - Margin - needRight));
+			}
+			else
+			{
+				var over = Margin + leftRoom - _LeftEdge;
+				(_LeftEdge, _RightEdge, _Middle, picture) = (_LeftEdge + over, _RightEdge + over, _Middle + over, picture with { X = picture.X + over });
+				foreach (var box in _All)
+				{
+					box.Zone = box.Zone with { X = box.Zone.X + over };
+				}
+			}
+
+			_Picture = picture;
 			foreach (var pin in _All.Where(static box => box.Label.IsPinned))
 			{
+				pin.Width = Math.Min(pin.Wanted, Math.Max(view.Width - 2.0 * Margin, LeastWidth));
 				pin.Rect = Inside(view, new(picture.X + pin.Label.Zone.LabelX!.Value * picture.Width, picture.Y + pin.Label.Zone.LabelY!.Value * picture.Height, pin.Width, pin.Label.Height));
 			}
 
@@ -207,6 +246,9 @@ public sealed record PictureLabels
 
 		/// <summary>The columns stand beside a picture of this size, and no text has to be cut.</summary>
 		public bool HasRoom { get; }
+
+		/// <summary>There is no column that a text could be read in. Only labels that were moved by hand are shown then.</summary>
+		public bool IsTooNarrow { get; }
 
 		/// <summary>After <see cref="Run"/>: labels are wanted.</summary>
 		public bool HasWanted { get; private set; }
@@ -219,7 +261,7 @@ public sealed record PictureLabels
 			// If only what is pointed at is shown, the labels still go around each other as if all were: several can be lit at once.
 			var wanted = _All.Where(box => shown != LabelsShown.Routed || box.Label.IsRouted).ToList();
 			_Pins = [..wanted.Where(static box => box.Label.IsPinned)];
-			var placed = wanted.ToList();
+			var placed = IsTooNarrow ? [.._Pins] : wanted.ToList();
 			while (Arrange(placed) is { } bad)
 			{
 				placed.Remove(bad);
@@ -228,7 +270,14 @@ public sealed record PictureLabels
 			(HasWanted, HasAny) = (wanted.Count > 0, placed.Count > 0);
 			foreach (var box in _All.Except(placed).Where(static box => !box.Label.IsPinned))
 			{
-				PlaceAlone(box, placed);
+				if (IsTooNarrow)
+				{
+					PlaceOver(box, placed);
+				}
+				else
+				{
+					PlaceAlone(box, placed);
+				}
 			}
 
 			var isShown = new bool[_All.Length];
@@ -240,9 +289,20 @@ public sealed record PictureLabels
 			return new()
 			{
 				Picture = _Picture,
-				Labels = [.._All.Select(box => new PlacedLabel(box.Rect, box.Zone, isShown[box.Index], box.Rect.CenterX < box.Zone.CenterX, box.From, box.To))],
+				Labels = [.._All.Select(box => new PlacedLabel(box.Rect, box.Zone, isShown[box.Index], box.Rect.CenterX < box.Zone.CenterX, box.From, Enter(box.From, box.To), box.To))],
 				Hidden = shown == LabelsShown.Pointed ? 0 : wanted.Count - placed.Count,
 			};
+		}
+
+		/// <summary>Where a line that ends on the picture comes to it.</summary>
+		private (double X, double Y) Enter((double X, double Y) from, (double X, double Y) to)
+		{
+			var part = Math.Clamp(Math.Max(Part(from.X, to.X, _Picture.X, _Picture.Right), Part(from.Y, to.Y, _Picture.Y, _Picture.Bottom)), 0.0, 1.0);
+			return (from.X + (to.X - from.X) * part, from.Y + (to.Y - from.Y) * part);
+
+			static double Part(double start, double end, double low, double high) => start < low && end > start ? (low - start) / (end - start)
+				: start > high && end < start ? (high - start) / (end - start)
+				: 0.0;
 		}
 
 		/// <summary>Gives each label its side: that of its zone, or the shorter column for zones near the middle and for what a full column can't take.</summary>
@@ -385,6 +445,22 @@ public sealed record PictureLabels
 
 			static double Side((double X, double Y) from, (double X, double Y) to, (double X, double Y) point) =>
 				(to.X - from.X) * (point.Y - from.Y) - (to.Y - from.Y) * (point.X - from.X);
+		}
+
+		/// <summary>Without columns, a label that is only shown while its zone is pointed at has the whole width: above or below the picture, or on it if it is not high enough there, if possible on no other zone.</summary>
+		private void PlaceOver(Box box, List<Box> placed)
+		{
+			var (zone, height) = (box.Zone, box.Label.Height);
+			box.IsAlone = true;
+			box.Width = Math.Min(box.Wanted, Math.Max(_Width - 2.0 * Margin, LeastWidth));
+			var x = Math.Clamp(zone.CenterX - box.Width / 2.0, Margin, Math.Max(_Width - Margin - box.Width, Margin));
+			var rects = Near(_Picture.Y - Gap - height, _Picture.Bottom + Gap).Concat(Near(Top, _Floor - height)).Concat(Near(zone.Y - Distance - height, zone.Bottom + Distance))
+				.Where(y => y >= Top && y + height <= _Floor)
+				.Select(y => new LabelRect(x, y, box.Width, height)).ToList();
+			var free = rects.FindIndex(rect => !placed.Exists(other => other.Rect.Overlaps(rect)) && !Array.Exists(_All, other => other.Zone.Overlaps(rect)));
+			box.MoveTo(x, rects.Count == 0 ? Math.Max(_Floor - height, Top) : free >= 0 ? rects[free].Y : rects[^1].Y);
+
+			IEnumerable<double> Near(double above, double below) => zone.CenterY - above - height < below - zone.CenterY ? [above, below] : [below, above];
 		}
 
 		/// <summary>A label that is only shown while its zone is pointed at: in the free place that is nearest to its zone, or over the others if there is none.</summary>

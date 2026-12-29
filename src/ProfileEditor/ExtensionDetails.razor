@@ -110,7 +110,7 @@
 			@* Those of this profile are below, under "Used by". *@
 			@foreach (var use in List.StillUsed.Where(use => !ExtensionUses.IsShown(use, Work.ProfileId, Work.Branch)))
 			{
-				@Go(IsOpenThere(use) ? use.Name : $"{use.Name}, {use.BranchName}", new() { Profile = use.ProfileId, Branch = use.Branch, Tab = EditorTab.Routes })
+				@Go(ExtensionUses.LinkText(use, Work.ProfileId, IsOpenThere(use)), new() { Profile = use.ProfileId, Branch = use.Branch, Tab = EditorTab.Routes })
 			}
 		</div>
 	}

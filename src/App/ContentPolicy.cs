@@ -21,6 +21,7 @@ internal static class ContentPolicy
 			"style-src-attr 'unsafe-inline'",
 			"img-src 'self' data: blob:",
 			"font-src 'self'",
+			"manifest-src 'self'",
 			$"connect-src 'self' ws://{authority}",
 			"base-uri 'self'",
 			"form-action 'none'",

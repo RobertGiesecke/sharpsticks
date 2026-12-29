@@ -10,6 +10,13 @@ public sealed class DetailsRect
 	public double Width { get; set; }
 	public double Height { get; set; }
 
+	/// <summary>Where the element is.</summary>
+	public static DetailsRect Of(IJSRuntime js, string elementId)
+	{
+		using var element = ((IJSInProcessRuntime)js).Invoke<IJSInProcessObjectReference>("document.getElementById", elementId);
+		return element.Invoke<DetailsRect>("getBoundingClientRect");
+	}
+
 	/// <summary>
 	/// Where the element is. All further events of the pointer go to it, so that a drag can leave it.
 	/// Calls the browser's own functions, so it needs no script file.

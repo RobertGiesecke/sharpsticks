@@ -10,13 +10,13 @@ namespace SharpSticks.ProfileEditor;
 // telling the app while this page is in front.
 public partial class Editor
 {
-	private static readonly TimeSpan _FocusPoll = TimeSpan.FromMilliseconds(250);
-
-	private readonly CancellationTokenSource _FocusWatch = new();
 	private StartCommands _Start = null!;
 	private AppCommands _App = null!;
 	private AutomationInfo? _Automation;
 	private bool _ShowSettings;
+	private bool _IsInFront;
+
+	/// <summary>What the app knows. Null if it has to be told in any case.</summary>
 	private (bool IsFocused, string? ProfileId)? _FocusTold;
 
 	private StartCommands NewStartCommands() => new()
@@ -54,7 +54,21 @@ public partial class Editor
 			StateHasChanged();
 		});
 		host.On("versionPrograms.changed", message => { _ = _App.Settings.OnProgramsChangedAsync(message); });
-		_ = WatchFocusAsync(host);
+	}
+
+	private async Task WatchFocusAsync()
+	{
+		// Neither goes away before the page does.
+		var module = await Js.InvokeAsync<IJSObjectReference>("import", "./focus.js");
+		_IsInFront = await module.InvokeAsync<bool>("watch", DotNetObjectReference.Create(this));
+	}
+
+	/// <summary>The window of the page has come to the front, or another one has.</summary>
+	[JSInvokable]
+	public void OnFocus(bool isInFront)
+	{
+		_IsInFront = isInFront;
+		_ = TellFocusAsync();
 	}
 
 	/// <summary>For parts of the page that aren't drawn together with the header, which has the message.</summary>
@@ -183,44 +197,40 @@ public partial class Editor
 	/// Tells the app while this page is in front, and which profile it shows: a profile that pauses out of focus keeps
 	/// running then, to watch and adjust it. A page that is closed says nothing anymore, which the app takes as not in front.
 	/// </summary>
-	private async Task WatchFocusAsync(HostConnection host)
+	private async Task TellFocusAsync()
 	{
-		using var timer = new PeriodicTimer(_FocusPoll);
+		if (_Automation is null || _Host is not { IsLost: false } host)
+		{
+			return;
+		}
+
+		var now = (_IsInFront, _Work?.ProfileId);
+		if (now == _FocusTold)
+		{
+			return;
+		}
+
+		if (_IsInFront && _FocusTold is not { IsFocused: true } && _ShowSettings)
+		{
+			// The menu of the icon next to the clock has some of the settings too, and was perhaps just used.
+			_ = _App.Settings.ReloadAsync();
+		}
+
+		_FocusTold = now;
 		try
 		{
-			while (await timer.WaitForNextTickAsync(_FocusWatch.Token))
+			await host.AskAsync("editor.focus", json =>
 			{
-				if (_Automation is null)
+				json.WriteBoolean("focused", now.Item1);
+				if (now.Item2 is { } profileId)
 				{
-					continue;
+					json.WriteString("profile", profileId);
 				}
-
-				var now = (((IJSInProcessRuntime)Js).Invoke<bool>("document.hasFocus"), _Work?.ProfileId);
-				if (now == _FocusTold)
-				{
-					continue;
-				}
-
-				if (now.Item1 && _FocusTold is not { IsFocused: true } && _ShowSettings)
-				{
-					// The menu of the icon next to the clock has some of the settings too, and was perhaps just used.
-					_ = _App.Settings.ReloadAsync();
-				}
-
-				_FocusTold = now;
-				await host.AskAsync("editor.focus", json =>
-				{
-					json.WriteBoolean("focused", now.Item1);
-					if (now.Item2 is { } profileId)
-					{
-						json.WriteString("profile", profileId);
-					}
-				});
-			}
+			});
 		}
 		catch (Exception exception) when (exception is HostException or WebSocketException or OperationCanceledException or ObjectDisposedException)
 		{
-			// The connection is gone, which the page says by itself.
+			// The connection is gone, which the page says by itself. The app is told again once it is back.
 		}
 	}
 }

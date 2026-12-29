@@ -1,7 +1,7 @@
 @* Deletes a version at once. A notice offers to bring it back for a moment. *@
 @using Microsoft.JSInterop
 @inject IJSRuntime Js
-<button class="b" id="ver-delete" data-action="Delete this version" data-why="@Needed" disabled="@(Needed is not null)"
+<button class="b" id="ver-delete" data-menu="version-delete" data-action="Delete this version" data-why="@Needed" disabled="@(Needed is not null)"
         title="@(Needed is null ? "Delete this version. The profile itself doesn’t change." : $"It can’t be deleted: {Needed}.")" @onclick="DeleteAsync">Delete</button>
 
 @code {

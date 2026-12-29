@@ -15,7 +15,7 @@
 		{
 			<span class="m live" id="mode-filter">@_Filter</span>
 		}
-		<button class="q" id="mode-add" data-action="Add child mode to @ModeTree.Name(mode)" style="margin-left: auto" title="Create a mode under the selected one. It starts with all its routes." @onclick="AddChild">Add child</button>
+		<button class="q" id="mode-add" data-menu="mode-add" data-action="Add child mode to @ModeTree.Name(mode)" style="margin-left: auto" title="Create a mode under the selected one. It starts with all its routes." @onclick="AddChild">Add child</button>
 	</div>
 	<div id="mode-tree" tabindex="0" aria-label="Mode tree. Type to filter." @ref="_Tree" @onkeydown="OnTreeKey"
 	     @onpointermove="TreeMoves" @onpointerup="OnTreeUp" @onpointercancel="CancelDrag">
@@ -24,7 +24,7 @@
 			var isTarget = _Press is { IsDragging: true, Target: { } target } && ProfileIds.Comparer.Equals(target, row.Layer.Id);
 			var isDragged = _Press is { IsDragging: true } && ProfileIds.Comparer.Equals(_Press.LayerId, row.Layer.Id);
 			<button class="row mode-row @(ProfileIds.Comparer.Equals(row.Layer.Id, mode.Id) ? "on" : null) @(isDragged ? "drag" : null) @(isTarget ? "drop" : null)"
-			        data-mode="@row.Layer.Id" tabindex="-1" style="padding-left: @(10 + row.Depth * 14)px"
+			        data-mode="@row.Layer.Id" data-menu-of="mode" tabindex="-1" style="padding-left: @(10 + row.Depth * 14)px"
 			        @onpointerdown="args => OnTreeDown(args, row.Layer.Id)" @onclick="() => OnRowClickAsync(row.Layer.Id)">
 				<CardText Class="nm" Of="new CardSubject.Mode(row.Layer.Id)">@foreach (var (text, isHit) in row.Segments())
 					{
@@ -44,7 +44,7 @@
 	<div class="h" id="mode-title" style="border-top: 1px solid var(--line); margin-top: 10px"><span class="nm"><CardText Of="new CardSubject.Mode(mode.Id)">@ModeTree.Name(mode)</CardText> setup</span></div>
 	<div class="mode-setup" data-about="mode @ModeTree.Name(mode)">
 		<label class="mode-field"><span class="d">Name</span>
-			<input class="f" id="mode-name" data-action="Rename mode…" data-why="Main keeps its name" title="The name of this mode. In the mode tree the key for it is F2. (F2)" disabled="@isMain" placeholder="@ModeTree.Name(mode)"
+			<input class="f" id="mode-name" data-menu="mode-rename" data-action="Rename mode…" data-why="Main keeps its name" title="The name of this mode. In the mode tree the key for it is F2. (F2)" disabled="@isMain" placeholder="@ModeTree.Name(mode)"
 			       value="@(isMain ? ModeTree.Name(mode) : mode.Name)" @oninput="args => Rename((string?)args.Value)" @onchange="EndRename"
 			       @onkeydown:stopPropagation="true"/>
 		</label>
@@ -70,7 +70,7 @@
 			@if (controls.IsEmpty)
 			{
 				<div class="mode-field" id="mode-active"><span class="d">Active</span>
-					<PickerButton Id="mode-button-0" Action="Choose the button of the mode…" Class="b mode-text" Title="Choose the button that switches to this mode." Page="() => PickerModes.Button(Work, null)">Choose button</PickerButton></div>
+					<PickerButton Id="mode-button-0" Menu="mode-choose-button" Action="Choose the button of the mode…" Class="b mode-text" Title="Choose the button that switches to this mode." Page="() => PickerModes.Button(Work, null)">Choose button</PickerButton></div>
 			}
 			@foreach (var control in controls)
 			{
@@ -87,9 +87,9 @@
 						<option value="hold">while</option>
 						<option value="cycle">cycle</option>
 					</select>
-					<PickerButton Id="@($"mode-button-{controls.IndexOf(control)}")" Action="Change the button of the mode…" Class="b mode-text" Title="@($"{ControlHint(control, source)} Click to choose another button.")" Of="source"
+					<PickerButton Id="@($"mode-button-{controls.IndexOf(control)}")" Menu="mode-change-button" MenuPart="@source.Name" Action="Change the button of the mode…" Class="b mode-text" Title="@($"{ControlHint(control, source)} Click to choose another button.")" Of="source"
 					              Page="() => PickerModes.Button(Work, control.Id)">@source.Name</PickerButton>
-					<span><ControlLink End="source" IsIcon="true"/></span>
+					<span><ControlLink End="source" IsIcon="true" Menu="mode-go-button"/></span>
 					<button class="q" style="padding: 0" title="The button no longer switches to this mode." aria-label="Remove button" data-action="Remove the button of the mode" @onclick="() => Work.Edit(document => ModeEdits.RemoveButton(document, mode.Id, control.Id))">×</button>
 				</div>
 			}
@@ -168,7 +168,7 @@
 				<input type="checkbox" id="mode-hide" data-action="@(mode.HideSameTarget == true ? "Stop hiding inherited routes that use the same output" : "Hide inherited routes that use the same output")" checked="@(mode.HideSameTarget == true)" @onchange="ToggleHide"/>
 				<span>Hide inherited routes that use the same output</span>
 			</label>
-			<button class="b" id="mode-delete" data-action="Delete mode" style="align-self: flex-start" title="Delete this mode and its own routes. Its child modes move up to its parent." @onclick="Delete">Delete mode</button>
+			<button class="b" id="mode-delete" data-menu="mode-delete" data-action="Delete mode" style="align-self: flex-start" title="Delete this mode and its own routes. Its child modes move up to its parent." @onclick="Delete">Delete mode</button>
 		}
 	</div>
 	@if (_Drag.Shown is { } moved && Steps(ListOf(moved.List)) is var from && moved.Index < from.Length)

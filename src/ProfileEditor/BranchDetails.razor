@@ -2,7 +2,7 @@
 @using Microsoft.JSInterop
 @inject IJSRuntime Js
 <div class="ver-details" id="branch-details" data-about="@Branch.Name">
-	<label class="ver-line"><span class="d">Branch</span><input class="f" id="br-name" data-action="Rename this branch…" autocomplete="off" spellcheck="false" maxlength="@EditorSession.MaxNameLength"
+	<label class="ver-line"><span class="d">Branch</span><input class="f" id="br-name" data-menu="@(Version is null ? "version-rename" : null)" data-action="Rename this branch…" autocomplete="off" spellcheck="false" maxlength="@EditorSession.MaxNameLength"
 		title="The name of this branch. (F2)" value="@(_Draft ?? Branch.Name)" @oninput="args => { _Draft = (string?)args.Value; }" @onblur="RenameAsync" @onkeydown="OnNameKey"/></label>
 	@if (Version is not null)
 	{
@@ -23,22 +23,26 @@
 		        title="@($"What this {(Version is null ? "branch" : "version")} is compared with. From where it branched off, the list has what isn’t in “{Here}” yet, to take over.")">
 			@foreach (var choice in choices)
 			{
-				<option value="@choice.Value" @key="choice.Value">@choice.Text</option>
+				<option value="@choice.Value" @key="choice.Value" data-menu="@(choice.Value switch { CompareChoices.Now => "version-with-now", CompareChoices.Previous => "version-with-previous", _ => null })">@choice.Text</option>
 			}
 		</select>
 	</label>
 	<div class="ver-buttons">
-		<button class="b" id="br-open" data-action="@($"Switch to branch “{Branch.Name}”")" data-about="" title="Show this branch in this window. What runs stays the same." @onclick="() => Commands.Open.InvokeAsync(Branch.Id)">Switch to it</button>
-		<button class="b" id="ver-branch" data-action="@(Version is null ? "Start a new branch from this branch…" : "Start a new branch from this version…")" data-why="it isn’t known yet" disabled="@(Start is null)"
-		        title="Start a new branch as it was here. What you have now stays on its branch." @onclick="() => Commands.Ask.InvokeAsync(Start)">Branch from here</button>
-		<button class="b" id="ver-profile" data-action="New profile from it…" data-why="it isn’t known yet" title="Create a new profile from this version." disabled="@(Start is null)" @onclick="() => Commands.AskForProfile.InvokeAsync(Start)">New profile from it</button>
+		<button class="b" id="br-open" data-menu="branch-open" data-menu-part="@Branch.Name" data-action="@($"Switch to branch “{Branch.Name}”")" data-about="" title="Show this branch in this window. What runs stays the same." @onclick="() => Commands.Open.InvokeAsync(Branch.Id)">Switch to it</button>
+		<button class="b" id="ver-branch" data-menu="version-branch" data-action="@(Version is null ? "Start a new branch from this branch…" : "Start a new branch from this version…")" data-why="it isn’t known yet" disabled="@(Start is null)"
+		        title="Start a new branch as it was here. What you have now stays on its branch." @onclick="() => Commands.Ask.InvokeAsync(Start)">Branch from here…</button>
+		<button class="b" id="ver-profile" data-menu="version-profile" data-action="New profile from it…" data-why="it isn’t known yet" title="Create a new profile from this version." disabled="@(Start is null)" @onclick="() => Commands.AskForProfile.InvokeAsync(Start)">New profile from it…</button>
 		<button class="b" id="ver-script" data-action="@(Version is null ? "Export this branch as C#…" : "Export this version as C#…")" data-why="it isn’t known yet" disabled="@(Start is null)"
 		        title="@($"Download this {(Version is null ? "branch" : "version")} as a C# script that does the same.")" @onclick="() => Commands.Export.InvokeAsync(Start!.Document)">Export as C#…</button>
 		@if (Version is not null)
 		{
 			<VersionDelete Work="Work" Host="Host" Version="Version"/>
 		}
-		else if (!IsOpenBranch)
+		else if (IsOpenBranch)
+		{
+			<button hidden disabled data-menu="branch-delete" data-why="it is the branch that runs">Delete branch…</button>
+		}
+		else
 		{
 			@if (_AsksToRemove)
 			{
@@ -47,7 +51,7 @@
 			}
 			else
 			{
-				<button class="b" id="br-remove" data-action="Delete this branch…" title="Its changes are gone then. Only its versions with a name stay." @onclick="() => { _AsksToRemove = true; }">Delete branch</button>
+				<button class="b" id="br-remove" data-menu="branch-delete" data-action="Delete this branch…" title="Its changes are gone then. Only its versions with a name stay." @onclick="() => { _AsksToRemove = true; }">Delete branch…</button>
 			}
 		}
 	</div>

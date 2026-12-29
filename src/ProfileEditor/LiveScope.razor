@@ -10,6 +10,9 @@
 	[Parameter] public bool IsRunning { get; set; }
 	[Parameter] public RenderFragment? ChildContent { get; set; }
 
+	/// <summary>For the page around it, which doesn't get the value that it cascades.</summary>
+	public LiveControls Controls => _Live.Controls;
+
 	protected override void OnInitialized()
 	{
 		_Live = new(Host);

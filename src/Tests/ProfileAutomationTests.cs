@@ -326,6 +326,20 @@ public sealed class ProfileAutomationTests : IDisposable
 		Assert.Equal(ProfileRunState.Running, State("black"));
 	}
 
+	[Theory]
+	[InlineData(true, "Open the SharpSticks editor and choose which one goes first.")]
+	[InlineData(false, "Pick one in the menu of SharpSticks.")]
+	public void WhereToChoose_IsAPlaceThatIsThere(bool hasEditor, string expected)
+	{
+		Add("training", "InTheBlack.exe");
+		using var automation = new ProfileAutomation(() => [.._Profiles], _Runs, _Programs, _Settings, _Clock) { Say = _Said.Add, HasEditor = hasEditor };
+		automation.Start();
+		_Programs.Start("InTheBlack.exe");
+		automation.LookAsync().GetAwaiter().GetResult();
+
+		Assert.Equal($"black and training want to run now. {expected}", Assert.Single(_Said));
+	}
+
 	[Fact]
 	public void TwoForOneProgram_AskOnce_AndTheOrderIsRemembered()
 	{
