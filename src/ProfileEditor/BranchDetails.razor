@@ -2,8 +2,7 @@
 @using Microsoft.JSInterop
 @inject IJSRuntime Js
 <div class="ver-details" id="branch-details" data-about="@Branch.Name">
-	<label class="ver-line"><span class="d">Branch</span><input class="f" id="br-name" data-menu="@(Version is null ? "version-rename" : null)" data-action="Rename this branch…" autocomplete="off" spellcheck="false" maxlength="@EditorSession.MaxNameLength"
-		title="The name of this branch. (F2)" value="@(_Draft ?? Branch.Name)" @oninput="args => { _Draft = (string?)args.Value; }" @onblur="RenameAsync" @onkeydown="OnNameKey"/></label>
+	<BranchName Branch="Branch" Menu="@(Version is null ? "version-rename" : null)"/>
 	@if (Version is not null)
 	{
 		<div class="ver-line"><span class="d">Version</span><span id="br-version">@Version.Label(DateTime.Now)</span></div>
@@ -119,9 +118,6 @@ else
 }
 
 @code {
-	/// <summary>The name while it is being typed.</summary>
-	private string? _Draft;
-
 	private bool _AsksToRemove;
 
 	/// <summary>As <see cref="CompareChoice.Value"/>. Empty for where it branched off, which lists what isn't here.</summary>
@@ -162,7 +158,7 @@ else
 	{
 		if (_Key != Key)
 		{
-			(_Key, _Draft, _AsksToRemove) = (Key, null, false);
+			(_Key, _AsksToRemove) = (Key, false);
 
 			// Another window can have changed it since it was last shown.
 			_ = View.LoadBranchAsync(Host, Branch.Id, isAgain: true);
@@ -257,29 +253,5 @@ else
 		_AsksToRemove = false;
 		PaneSelection.Of(Work).SelectVersion(null);
 		await Commands.Remove.InvokeAsync(Branch.Id);
-	}
-
-	private async Task RenameAsync()
-	{
-		var name = _Draft?.Trim();
-		_Draft = null;
-		if (name is { Length: > 0 } && name != Branch.Name)
-		{
-			await Commands.Rename.InvokeAsync((Branch.Id, name));
-		}
-	}
-
-	// The field gives the name when it loses the focus. The arrows then move in the list again.
-	private void OnNameKey(KeyboardEventArgs args)
-	{
-		if (args.Key is "Enter" or "Escape")
-		{
-			if (args.Key == "Escape")
-			{
-				_Draft = null;
-			}
-
-			ModeDom.Focus(Js, "pf-versions");
-		}
 	}
 }

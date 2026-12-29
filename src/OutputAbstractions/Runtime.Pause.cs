@@ -156,11 +156,21 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 			}
 		}
 
+		foreach (ref readonly var slot in _ComputedSlots.AsSpan())
+		{
+			if ((slot.Axis as object ?? slot.Button) is ISuspendableRuntimeModifier computed)
+			{
+				computed.SkipInactiveTime(now - _PausedSince);
+			}
+		}
+
 		// The mouse has moved for somebody else in the meantime.
 		_HasLastMouseState = false;
 		_MouseMoveHasLast = false;
 		_ScrollHasLast = false;
 
+		// Before the states read their buttons: a toggle would take one that was pressed in the meantime for a new press.
+		IgnoreHeldButtons();
 		ReadInputs();
 		ResolveSources();
 		var frame = _Frame;

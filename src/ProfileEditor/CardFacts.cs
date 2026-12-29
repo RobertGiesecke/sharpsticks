@@ -10,6 +10,11 @@ public abstract record CardSubject
 	/// <summary>An input or output, or each part of a name that is made of several.</summary>
 	public sealed record Control(Endpoint End) : CardSubject;
 
+	/// <summary>A control that the device reports as several inputs.</summary>
+	/// <param name="Alias">The device in the profile.</param>
+	/// <param name="Id">A key of its groups.</param>
+	public sealed record Group(string Alias, string Id) : CardSubject;
+
 	/// <param name="Key">Its line in the Devices tab.</param>
 	public sealed record Device(string Key) : CardSubject;
 
@@ -67,7 +72,7 @@ public abstract record CardSubject
 				return new Mode(place.Mode);
 			case EditorTab.Inputs or EditorTab.Outputs:
 				return (place.Tab == EditorTab.Outputs ? ControlsModel.Outputs(work) : ControlsModel.Inputs(work))
-					.FirstOrDefault(group => group.Id == place.Group)?.Lines.FirstOrDefault(line => line.Origin == place.Origin)?.End;
+					.FirstOrDefault(group => group.Id == place.Group)?.Lines.FirstOrDefault(line => line.Is(place.Origin))?.End;
 			case EditorTab.Devices:
 				return place.Device is { } key ? new Device(key) : null;
 			default:
@@ -122,6 +127,17 @@ public sealed record CardUse(string Id, string Text, CardStep Go, CardSubject? M
 	public string? Tip { get; init; }
 }
 
+/// <summary>One part of the control that an input belongs to.</summary>
+/// <param name="Hardware">What the device calls it.</param>
+/// <param name="IsHere">The card is about this one.</param>
+/// <param name="Go">To its line in the list of inputs.</param>
+public sealed record CardPiece(GroupPart Part, string Hardware, bool IsHere, CardStep Go);
+
+/// <summary>All of the control that an input belongs to.</summary>
+/// <param name="Alias">Its device in the profile.</param>
+/// <param name="Id">A key of the device's groups.</param>
+public sealed record CardWhole(string Alias, string Id, string Name, ImmutableArray<CardPiece> Pieces);
+
 /// <summary>What a card says about one thing, whatever kind it is.</summary>
 public sealed record CardFacts
 {
@@ -134,6 +150,9 @@ public sealed record CardFacts
 	public CardStep? Go { get; init; }
 
 	public ImmutableArray<CardLine> Lines { get; init; } = [];
+
+	/// <summary>Null for what is no part of a control with several.</summary>
+	public CardWhole? Whole { get; init; }
 
 	/// <summary>A sentence or more about it, from the doc comment of a custom type.</summary>
 	public string? About { get; init; }
@@ -151,7 +170,8 @@ public sealed record CardFacts
 	/// <summary>One for each part. Empty if there is nothing to say.</summary>
 	public static ImmutableArray<CardFacts> Of(Workspace work, CardSubject subject) => subject switch
 	{
-		CardSubject.Control control => [..control.End.Links.Select(end => OfControl(work, end)).OfType<CardFacts>()],
+		CardSubject.Control control => OncePerWhole([..control.End.Links.Select(end => OfControl(work, end)).OfType<CardFacts>()]),
+		CardSubject.Group group => One(OfGroup(work, group)),
 		CardSubject.DeviceOf { End: var end } => ControlsModel.Find(work, end) is { } spot && KeyOf(spot) is { } key ? One(OfDevice(work, key)) : [],
 		CardSubject.Device device => One(OfDevice(work, device.Key)),
 		CardSubject.Modifier modifier => One(OfModifier(work, modifier)),
@@ -234,6 +254,7 @@ public sealed record CardFacts
 	{
 		CardSubject.Control { End: var end } => end.Links.Select(link => ControlsModel.Find(work, link)).FirstOrDefault()?.In(work),
 		CardSubject.DeviceOf { End: var end } => ControlsModel.Find(work, end) is { } spot && KeyOf(spot) is { } key ? ToDevice(work, key).Place : null,
+		CardSubject.Group group => ToDevice(work, PlaceText.DeviceKey(group.Alias)).Place,
 		CardSubject.Device device => ToDevice(work, device.Key).Place,
 		CardSubject.Modifier { RouteId: { } route } => new() { Profile = work.ProfileId, Mode = work.Layer.Id, Route = route },
 		CardSubject.Modifier { SharedId: { } shared } => PlaceText.OfCurve(work, shared),
@@ -260,6 +281,48 @@ public sealed record CardFacts
 		var id = spot.Group[(spot.Group.IndexOf('/') + 1)..];
 		return spot.IsOutput ? PlaceText.OutputKey(id) : PlaceText.DeviceKey(id);
 	}
+
+	private static CardFacts? OfGroup(Workspace work, CardSubject.Group group)
+	{
+		if (DeviceOf(work, group.Alias) is not { } device || device.Groups?.ContainsKey(group.Id) != true)
+		{
+			return null;
+		}
+
+		var key = PlaceText.DeviceKey(group.Alias);
+		var step = ToDevice(work, key);
+		return new()
+		{
+			Name = InputNames.OfGroup(device, group.Id),
+			Go = step,
+			Lines = [new("Device", device.Name ?? group.Alias) { Go = step, More = new CardSubject.Device(key) }],
+			Whole = WholeOf(work, group.Alias, device, group.Id, null),
+		};
+	}
+
+	private static DeviceDto? DeviceOf(Workspace work, string alias) => work.Document.Devices?.FirstOrDefault(entry => ProfileIds.Comparer.Equals(entry.Key, alias)).Value;
+
+	private static CardWhole WholeOf(Workspace work, string alias, DeviceDto device, string id, string? here) => new(alias, id, InputNames.OfGroup(device, id),
+	[
+		..GroupParts.InOrder(device.Groups![id]).Where(static part => !part.Part.Inputs.IsEmpty).Select(part => new CardPiece(part.Kind, string.Join(", ", part.Part.Inputs.Select(InputNames.Hardware)), part.Kind.Key == here,
+			new(new ControlSpot(false, ControlsModel.DeviceGroup(alias), InputNames.Word(part.Part.Inputs[0])).In(work)))),
+	]);
+
+	/// <summary>Several parts of one control in one card: the list of them stands below the last one, with each of them marked.</summary>
+	private static ImmutableArray<CardFacts> OncePerWhole(ImmutableArray<CardFacts> facts) =>
+	[
+		..facts.Select(fact =>
+		{
+			if (fact.Whole is not { } whole)
+			{
+				return fact;
+			}
+
+			var same = facts.Where(other => other.Whole is { } its && its.Id == whole.Id && its.Alias == whole.Alias).ToList();
+			return !ReferenceEquals(same[^1], fact) ? fact with { Whole = null }
+				: fact with { Whole = whole with { Pieces = [..whole.Pieces.Select((piece, at) => piece with { IsHere = same.Exists(other => other.Whole!.Pieces[at].IsHere) })] } };
+		}),
+	];
 
 	private static CardFacts? OfControl(Workspace work, Endpoint end)
 	{
@@ -297,6 +360,28 @@ public sealed record CardFacts
 			device = DevicesView.Of(work).Model.Devices.FirstOrDefault(entry => ProfileIds.Comparer.Equals(entry.Key, id)).Value?.Name ?? id;
 		}
 
+		var reported = string.Empty;
+		CardWhole? whole = null;
+		if (id is not null && !spot.IsOutput && DeviceInput.Of(end.Control) is { } input)
+		{
+			var hasIt = DeviceOf(work, id);
+			hardware = InputNames.Shown(hasIt, input);
+			if (hasIt is not null && InputNames.GroupOf(hasIt, input) is { } grouped)
+			{
+				// Also if the group is shown as its inputs: then the card is where the part is named.
+				hardware = InputNames.PartName(hasIt, grouped);
+				reported = $"reported as {InputNames.ReportedAs(hasIt, input)}";
+				whole = WholeOf(work, id, hasIt, grouped.Id, grouped.Kind.Key);
+			}
+		}
+
+		if (hardware == end.Name)
+		{
+			hardware = string.Empty;
+		}
+
+		hardware = hardware.Length > 0 && reported.Length > 0 ? $"{hardware}, {reported}" : hardware + reported;
+
 		var place = spot.In(work);
 		var uses = spot.IsOutput ? ControlsModel.OutputUses(work, spot.Group, spot.Origin) : ControlsModel.Uses(work, spot.Group, spot.Origin);
 		var routes = new RouteText(work.Document);
@@ -310,10 +395,11 @@ public sealed record CardFacts
 				{
 					new("Device", device) { Go = key is null ? null : ToDevice(work, key), More = key is null ? null : new CardSubject.Device(key) },
 				},
-				// Without a name of its own, the title is the control already.
-				..spot.Group == States.Group || hardware == end.Name ? [] : new CardLine[] { new(spot.IsOutput ? "Output" : "Input", hardware) },
+				// Without a name of its own, the title is the control already. A part of a group still says what the device reports.
+				..spot.Group == States.Group || hardware.Length == 0 ? [] : new CardLine[] { new(spot.IsOutput ? "Output" : "Input", hardware) },
 			],
 			About = about,
+			Whole = whole,
 			UsesTitle = uses.Count == 0 ? "Not used in any mode." : "Used by",
 			Uses = [..uses.Select(use => new CardUse(use.Id, use.Text, new(use.Place), use.Place.Tab == EditorTab.Routes ? new CardSubject.Mode(use.Place.Mode) : null) { Tip = use.Route is null ? null : routes.WithAll(use.Text, use.Route) })],
 			AllUses = new(place) { ShowsUsed = true },

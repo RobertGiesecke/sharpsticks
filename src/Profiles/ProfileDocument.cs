@@ -8,8 +8,14 @@ namespace SharpSticks.Profiles;
 /// </summary>
 public sealed record ProfileDocument
 {
-	/// <summary>The only version this library writes. A file with a higher one is refused.</summary>
+	/// <summary>The version of a file, unless it needs <see cref="NewestFormatVersion"/>.</summary>
 	public const int CurrentFormatVersion = 1;
+
+	/// <summary>
+	/// The version of a profile with something that an app from before can't read: a zone without an output. Only such a profile is
+	/// written with it, so all others can still be opened there. A file with a higher one is refused.
+	/// </summary>
+	public const int NewestFormatVersion = 2;
 
 	public required int FormatVersion { get; init; }
 
@@ -35,6 +41,10 @@ public sealed record ProfileDocument
 	/// An empty map is no device at all. <see cref="LoadedProfile.Devices"/> are the devices as they are in effect.
 	/// </summary>
 	public ImmutableSortedDictionary<string, DeviceDto>? Devices { get; init; }
+
+	/// <summary>Only in the editor: <see cref="Devices"/> are those in effect, and this is where they come from. Null in what a file has.</summary>
+	[JsonIgnore]
+	internal FollowedDevices? Followed { get; init; }
 
 	/// <summary>Output devices by the id that targets refer to.</summary>
 	public ImmutableSortedDictionary<string, OutputDto>? Outputs { get; init; }

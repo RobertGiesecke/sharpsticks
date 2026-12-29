@@ -264,7 +264,7 @@ public static class States
 	}
 
 	/// <summary>The state with another value of one setting.</summary>
-	public static ComputedSourceDto With(ComputedSourceDto state, string setting, JsonNode value)
+	public static ComputedSourceDto With(ComputedSourceDto state, string setting, JsonNode? value)
 	{
 		if (JsonNode.DeepEquals(state.Settings[setting], value))
 		{
@@ -272,7 +272,15 @@ public static class States
 		}
 
 		var settings = (JsonObject)state.Settings.DeepClone();
-		settings[setting] = value;
+		if (value is null)
+		{
+			settings.Remove(setting);
+		}
+		else
+		{
+			settings[setting] = value;
+		}
+
 		return state with { Settings = settings };
 	}
 

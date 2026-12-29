@@ -7,8 +7,8 @@ namespace SharpSticks.App;
 
 /// <summary>
 /// Runs one profile at a time, each in its own process: a crash or hang in a profile doesn't take the
-/// tray with it, and the process-wide device registries start empty. Next to it, one more process may watch
-/// a profile that doesn't run, see <see cref="ProfileWatcher"/>. That one is never <see cref="Current"/>.
+/// tray with it, and the process-wide device registries start empty. Next to it, more processes may watch
+/// profiles that don't run, see <see cref="ProfileWatcher"/>. Those are never <see cref="Current"/>.
 /// </summary>
 /// <param name="launch">Starts a process.</param>
 /// <param name="synthesizer">Releases keys that a killed profile may have left down. Null if the system does that.</param>
@@ -75,7 +75,7 @@ internal sealed class ProfileSupervisor(Func<RunnerCommand, IRunnerProcess> laun
 	public event Action<ProfileEntry, string>? Failed;
 
 	/// <summary>
-	/// Gives the editors live values: of the profile that runs, and of one that they show and that doesn't.
+	/// Gives the editors live values: of the profile that runs, and of those that they show and that don't.
 	/// Called once, before a profile is started.
 	/// </summary>
 	/// <param name="telemetry">Gets the values.</param>

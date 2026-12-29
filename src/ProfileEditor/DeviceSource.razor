@@ -1,0 +1,123 @@
+@* The details of an input device: whether its settings come from the device library, and where a change of them goes. *@
+@using System.Net.WebSockets
+@implements IDisposable
+@{
+	var follows = LibraryEdits.Follows(Work.Document, Device);
+	var twin = follows ? null : LibraryEdits.Twin(Work, Device);
+}
+<div class="lib-source">
+	<label class="d" for="device-source">Settings</label>
+	<select class="f" id="device-source" @key="_SelectKey" data-action="where the settings of this device come from" value="@(follows ? "library" : "profile")" disabled="@(Host is null)" @onchange="ChooseAsync"
+	        title="Names, resting positions, grouped inputs, pictures and zones of this device. The library is shared by all profiles on this PC.">
+		<option value="library">From the library</option>
+		<option value="profile">Only in this profile</option>
+	</select>
+	@if (follows)
+	{
+		<span class="d">Changes go to</span>
+		<ChangesGoTo Work="Work"/>
+	}
+</div>
+<span class="d" id="device-shared">@(follows ? FollowsText
+	: twin is null ? "The library does not have this device yet."
+	: "The library has this device too. This profile does not follow it.")</span>
+@if (!follows && twin is null)
+{
+	<button class="b dv-start" id="device-save" data-menu="device-save" disabled="@(Host is null)" @onclick="FollowAsync"
+	        title="Put its names, resting positions, grouped inputs and pictures into the library, for all profiles. This profile then follows the library. Nothing changes in how it behaves.">Save to the library</button>
+}
+
+@code {
+	private int _SelectKey;
+
+	// The other profiles that follow the library for the device, and what was asked for that.
+	private ImmutableArray<string>? _Others;
+	private (string File, int Revision, string Users, string Device)? _Asked;
+
+	[Parameter, EditorRequired] public required Workspace Work { get; set; }
+
+	/// <summary>The id of the device in the profile.</summary>
+	[Parameter, EditorRequired] public required string Device { get; set; }
+
+	[Parameter] public HostConnection? Host { get; set; }
+	[CascadingParameter] public Notices? Notices { get; set; }
+
+	private string FollowsText => !SharedDevices.Current.GoesToLibrary ? "Changes stay in this profile and win over the library."
+		: _Others is not { } others ? "Changes apply to every profile that follows the library."
+		: others.IsEmpty ? "No other profile uses this device yet."
+		: $"Changes also apply to {(others.Length == 1 ? others[0] : $"{string.Join(", ", others[..^1])} and {others[^1]}")}.";
+
+	protected override void OnInitialized() => SharedDevices.Current.Changed += OnShared;
+
+	public void Dispose() => SharedDevices.Current.Changed -= OnShared;
+
+	private void OnShared() => InvokeAsync(async () =>
+	{
+		StateHasChanged();
+		await LoadOthersAsync();
+	});
+
+	protected override Task OnParametersSetAsync() => LoadOthersAsync();
+
+	/// <summary>Asks again when the library or the profiles that use it are others.</summary>
+	private async Task LoadOthersAsync()
+	{
+		if (Host is null || !LibraryEdits.Follows(Work.Document, Device) || SharedDevices.Current.Find(Work.Document.DeviceFile) is not { } file)
+		{
+			return;
+		}
+
+		var wanted = (file.Name, file.Revision, string.Join('\n', file.UsedBy), Device);
+		if (_Asked == wanted)
+		{
+			return;
+		}
+
+		if (_Asked?.Device != Device)
+		{
+			_Others = null;
+		}
+
+		_Asked = wanted;
+		try
+		{
+			var reply = await Host.AskAsync("deviceFile.uses", json =>
+			{
+				json.WriteString("name", wanted.Name);
+				json.WriteString("device", wanted.Device);
+			});
+			if (_Asked == wanted)
+			{
+				_Others = [..reply.GetProperty("follows").EnumerateArray()
+					.Where(profile => !ProfileIds.Comparer.Equals(profile.GetProperty("profile").GetString()!, Work.ProfileId)).Select(static profile => profile.GetProperty("name").GetString()!)];
+				StateHasChanged();
+			}
+		}
+		catch (Exception exception) when (exception is HostException or WebSocketException or OperationCanceledException or ObjectDisposedException)
+		{
+			// The text says it without names then.
+		}
+	}
+
+	private async Task ChooseAsync(ChangeEventArgs args)
+	{
+		// It shows where the settings come from, not what was clicked, until that is done.
+		_SelectKey++;
+		if ((string?)args.Value == "library")
+		{
+			await FollowAsync();
+		}
+		else
+		{
+			LibraryEdits.OnlyHere(Work, Device);
+		}
+	}
+
+	private async Task FollowAsync()
+	{
+		if (Host is { } host && await LibraryEdits.FollowAsync(Work, host, Device) is { } failure)
+		{
+			Notices?.Show(NoticeKind.Bad, failure, "device-source");
+		}
+	}
+}

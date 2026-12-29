@@ -11,6 +11,15 @@ public sealed record PickerItem
 	/// <summary>Where it is, such as "Left stick, Button 5".</summary>
 	public string Sub { get; init; } = string.Empty;
 
+	/// <summary>Other names that find it, such as the device's word for a part of a group. Of them, only <see cref="Hardware"/> is shown.</summary>
+	public ImmutableArray<string> Words { get; init; } = [];
+
+	/// <summary>What the device calls it, see <see cref="ControlLine.Hardware"/>. Dim behind the name of the part.</summary>
+	public string? Hardware { get; init; }
+
+	/// <summary>The name of the part is at the end of <see cref="Sub"/>, because the user has given it another one.</summary>
+	public bool IsPartInSub { get; init; }
+
 	/// <summary>The word at the right end.</summary>
 	public string Category { get; init; } = string.Empty;
 
@@ -107,7 +116,11 @@ public sealed record PickerPage
 public sealed record PickerFound(ImmutableArray<PickerItem> Items, string? Note = null);
 
 /// <summary>A line as it is shown, with the letters that match what the user typed.</summary>
-public sealed record PickerRow(PickerItem Item, int[] TextHits, int[] SubHits, string? Heading);
+public sealed record PickerRow(PickerItem Item, int[] TextHits, int[] SubHits, string? Heading)
+{
+	/// <summary>The letters that match in <see cref="PickerItem.Hardware"/>.</summary>
+	public int[] HardwareHits { get; init; } = [];
+}
 
 public static class PickerSearch
 {
@@ -124,13 +137,39 @@ public static class PickerSearch
 	public static int First(IReadOnlyList<PickerRow> rows, int used, string typed)
 	{
 		var filter = typed.Trim();
-		return filter.Length > 0 && used > 0 && used < rows.Count && !rows[used].Item.IsNew && Looseness(rows[used].Item) < Looseness(rows[0].Item) ? used : 0;
+		var first = filter.Length > 0 && used > 0 && used < rows.Count && !rows[used].Item.IsNew && Looseness(rows[used].Item) < Looseness(rows[0].Item) ? used : 0;
+
+		if (filter.Length == 0 || rows.Count == 0 || Looseness(rows[first].Item) < 2)
+		{
+			return first;
+		}
+
+		// "space" is the space key, although its letters are also in "Move the mouse to a place", whose group comes first.
+		var (closest, looseness) = (first, 2);
+		for (var index = 0; index < rows.Count; index++)
+		{
+			if (!rows[index].Item.IsNew && Looseness(rows[index].Item) is var its && its < looseness)
+			{
+				(closest, looseness) = (index, its);
+			}
+		}
+
+		return closest;
 
 		// "Button 2" is all of button 2, a part of button 27, and scattered in "Button 12".
 		int Looseness(PickerItem item) =>
-			item.Text.Equals(filter, StringComparison.OrdinalIgnoreCase) || item.Sub.EndsWith(" " + filter, StringComparison.OrdinalIgnoreCase) ? 0
-			: Match(item with { OnlyFiltered = false }, filter) is var (score, _, _) && score is < 3 or 1000 ? 1
+			IsAll(item, filter) ? 0
+			: Match(item with { OnlyFiltered = false }, filter) is var (score, _, _, _) && score is < 3 or 1000 ? 1
 			: 2;
+	}
+
+	/// <summary>The text is all of a name of the item, not only a part of one: "b1" is Button 1, and not Button 14.</summary>
+	private static bool IsAll(PickerItem item, string filter)
+	{
+		return Is(filter) || ControlsFilter.Spelled(filter) is { } spelled && Is(spelled);
+
+		bool Is(string text) => item.Text.Equals(text, StringComparison.OrdinalIgnoreCase) || item.Sub.EndsWith(" " + text, StringComparison.OrdinalIgnoreCase)
+			|| item.Hardware?.Split(", ").Contains(text, StringComparer.OrdinalIgnoreCase) == true;
 	}
 
 	/// <summary>The lines of the controls that reacted, as far as they fit what the user typed.</summary>
@@ -140,9 +179,9 @@ public static class PickerSearch
 		var rows = new List<PickerRow>();
 		foreach (var item in items)
 		{
-			if (Match(item with { OnlyFiltered = false }, filter) is var (_, text, sub))
+			if (Match(item with { OnlyFiltered = false }, filter) is var (_, text, sub, hardware))
 			{
-				rows.Add(new(item, text, sub, rows.Count == 0 ? Detected : null));
+				rows.Add(new(item, text, sub, rows.Count == 0 ? Detected : null) { HardwareHits = hardware });
 			}
 		}
 
@@ -153,12 +192,12 @@ public static class PickerSearch
 	{
 		var filter = typed.Trim();
 		var groups = page.Items.Select(static item => item.Group).Distinct().ToList();
-		var found = new List<(PickerItem Item, int Score, int[] Text, int[] Sub)>();
+		var found = new List<(PickerItem Item, int Score, int[] Text, int[] Sub, int[] Hardware)>();
 		foreach (var item in page.Items)
 		{
-			if (Match(item, filter) is var (score, text, sub))
+			if (Match(item, filter) is var (score, text, sub, hardware))
 			{
-				found.Add((item, score, text, sub));
+				found.Add((item, score, text, sub, hardware));
 			}
 		}
 
@@ -166,54 +205,74 @@ public static class PickerSearch
 		found = [.. found.OrderBy(entry => groups.IndexOf(entry.Item.Group)).ThenBy(static entry => entry.Score)];
 		var hasHeadings = found.Select(static entry => entry.Item.Group).Distinct().Count() > 1;
 		var rows = new List<PickerRow>();
-		foreach (var (item, _, text, sub) in found)
+		foreach (var (item, _, text, sub, hardware) in found)
 		{
 			var isFirst = rows.Count == 0 || rows[^1].Item.Group != item.Group;
-			rows.Add(new(item, text, sub, hasHeadings && isFirst ? item.Group : null));
+			rows.Add(new(item, text, sub, hasHeadings && isFirst ? item.Group : null) { HardwareHits = hardware });
 		}
 
 		rows.AddRange((page.Create?.Invoke(filter) ?? []).Select(static item => new PickerRow(item, [], [], null)));
 		return rows;
 	}
 
-	private static (int Score, int[] Text, int[] Sub)? Match(PickerItem item, string filter)
+	/// <returns>The letters found in each of the texts.</returns>
+	private static (int Score, int[] Text, int[] Sub, int[] Hardware)? Match(PickerItem item, string filter)
 	{
 		if (filter.Length == 0)
 		{
-			return item.OnlyFiltered ? null : (0, [], []);
+			return item.OnlyFiltered ? null : (0, [], [], []);
 		}
 
 		if (ControlsFilter.Match(item.Text, filter) is { } hits)
 		{
 			var span = hits[^1] - hits[0];
-			var score = span >= filter.Length ? 3 + span
+			var score = span >= hits.Length ? 3 + span
 				: hits[0] == 0 ? 0
 				: item.Text[hits[0] - 1] == ' ' ? 1
 				: 2;
 			if (score < 3 || !item.OnlyFiltered)
 			{
-				return (score, hits, []);
+				return (score, hits, [], []);
+			}
+		}
+
+		var hardware = item.Hardware ?? string.Empty;
+		foreach (var word in item.Words)
+		{
+			// Not with gaps: nothing in the line would show why it is there.
+			if (ControlsFilter.Together(word, filter) is var (at, _))
+			{
+				var score = IsAll(item, filter) ? -1 : at == 0 ? 1 : 2;
+				return ControlsFilter.Together(item.Sub, filter) is { } shown ? (score, [], Range(shown), [])
+					: ControlsFilter.Together(hardware, filter) is { } said ? (score, [], [], Range(said))
+					: (score, [], [], []);
 			}
 		}
 
 		// "left 5" finds button 5 of the left stick.
-		var (text, sub) = (new SortedSet<int>(), new SortedSet<int>());
+		var (inText, inSub, inHardware) = (new SortedSet<int>(), new SortedSet<int>(), new SortedSet<int>());
 		foreach (var word in filter.Split(' ', StringSplitOptions.RemoveEmptyEntries))
 		{
-			if (item.Text.IndexOf(word, StringComparison.OrdinalIgnoreCase) is >= 0 and var inText)
+			if (ControlsFilter.Together(item.Text, word) is { } text)
 			{
-				text.UnionWith(Enumerable.Range(inText, word.Length));
+				inText.UnionWith(Range(text));
 			}
-			else if (item.Sub.IndexOf(word, StringComparison.OrdinalIgnoreCase) is >= 0 and var inSub)
+			else if (ControlsFilter.Together(item.Sub, word) is { } sub)
 			{
-				sub.UnionWith(Enumerable.Range(inSub, word.Length));
+				inSub.UnionWith(Range(sub));
 			}
-			else
+			else if (ControlsFilter.Together(hardware, word) is { } said)
+			{
+				inHardware.UnionWith(Range(said));
+			}
+			else if (!item.Words.Any(other => ControlsFilter.Together(other, word) is not null))
 			{
 				return null;
 			}
 		}
 
-		return (1000, [.. text], [.. sub]);
+		return (1000, [.. inText], [.. inSub], [.. inHardware]);
+
+		static int[] Range((int At, int Length) found) => [.. Enumerable.Range(found.At, found.Length)];
 	}
 }

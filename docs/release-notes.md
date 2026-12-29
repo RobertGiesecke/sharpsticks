@@ -33,6 +33,7 @@ Scripts that use the packages normally need no changes in their code. A few thin
 - On a PC that can't tell which window is in front, such as Linux with Wayland, a profile that pauses out of focus or has a state "program in front" runs all the same: "in front" then counts as true while the program runs. The editor says so with a warning on that PC only.
 - The editor opens in the browser from the tray app and edits everything without code: modes, routes, curves and blends, macros, zones, devices and names.
 - The editor has the same address each time the app starts, so a bookmark works, and the browser can install it as an app of its own. The address contains a key, which each installation makes for itself. On the Settings page you can make a new one, or have a new one at every start.
+- If you open the installed editor or a bookmark while SharpSticks isn't running, a page says so. On Windows it has a button that starts SharpSticks, and then goes on to the editor. For this button, SharpSticks registers the link `sharpsticks:` for your user when it serves the editor. `sharpsticks remove-link` removes it again, for example before you delete SharpSticks.
 - `sharpsticks --no-editor` starts the tray app without the editor, so nothing listens on a port. Profiles still start, pause and stop with their programs, and from the menu.
 
 ### New: the editor

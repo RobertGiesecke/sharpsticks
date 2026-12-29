@@ -31,7 +31,7 @@ public sealed record BranchConflict
 	/// <exception cref="ProfileException">The two don't fit together.</exception>
 	public (ProfileDocument Document, BranchConflict? Again) GoBack(ProfileDocument now, ProfileDocument document)
 	{
-		var ours = ProfileDiff.Apply(document, Changes.Select(static change => change.Theirs));
+		var ours = EditorMemory.Keep(ProfileDiff.Apply(document, Changes.Select(static change => change.Theirs)), now);
 		var since = ProfileMerge.Compare(Theirs, now, ours);
 		return since.Any(static change => change.IsConflict)
 			? (ours, this with { Theirs = now, Changes = since })

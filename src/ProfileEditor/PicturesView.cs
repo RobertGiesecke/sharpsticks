@@ -79,34 +79,12 @@ public sealed class PicturesView
 /// <summary>Which controls of a device have a zone, for the lists.</summary>
 public static class PictureZones
 {
-	/// <summary>The lines of the Inputs list that a zone of the device stands for, as <see cref="ControlLine.Origin"/>.</summary>
-	public static bool IsOnPicture(ImmutableArray<DevicePicture> pictures, string origin)
-	{
-		foreach (var picture in pictures)
-		{
-			foreach (var zone in picture.Zones)
-			{
-				if (IsFor(zone, origin))
-				{
-					return true;
-				}
-			}
-		}
+	/// <summary>Whether a line of the list, which can be two inputs of the device, is one of these: see <see cref="LinkedZones.OnPictures"/>.</summary>
+	public static bool IsFor(IReadOnlySet<DeviceInput> inputs, ControlLine line) =>
+		DeviceInput.Of(line.Control) is { } input && inputs.Contains(input) || DeviceInput.Of(line.Twin) is { } twin && inputs.Contains(twin);
 
-		return false;
-	}
-
-	/// <summary>Whether a zone stands for the control that the lists call by this name. A hat's zone stands for all its directions.</summary>
-	public static bool IsFor(PictureZone zone, string origin) => zone switch
-	{
-		{ Axis: { } axis } => origin == ControlsModel.Label(axis),
-		{ Button: { } button } => origin == ControlsModel.ButtonLabel(button),
-		{ Hat: { } hat } => origin.StartsWith(HatPrefix(hat), StringComparison.Ordinal),
-		_ => false,
-	};
-
-	/// <summary>What the lists call the directions of a hat with, as in "Hat 1 Up".</summary>
-	public static string HatPrefix(int hat) => $"Hat {hat} ";
+	/// <summary>Whether a zone of the device stands for what the lists call by this name, such as "Button 5".</summary>
+	public static bool IsOnPicture(DeviceDto? device, string origin) => InputNames.OfWord(origin) is { } input && LinkedZones.OnPictures(device).Contains(input);
 
 	/// <summary>The device that a group of the Inputs list stands for. Null for the mouse, the keyboard and computed inputs.</summary>
 	public static string? AliasOf(ProfileDocument document, string? group) =>

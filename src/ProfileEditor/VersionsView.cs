@@ -16,6 +16,9 @@ public sealed class VersionsView
 	/// <summary>A drag changes the profile all the time. The numbers in the list follow when it rests.</summary>
 	private static readonly TimeSpan _CountDelay = TimeSpan.FromMilliseconds(300);
 
+	/// <summary>For the moment until the counting starts.</summary>
+	public TimeProvider Clock { get; set; } = TimeProvider.System;
+
 	private static readonly ConditionalWeakTable<Workspace, VersionsView> Views = [];
 
 	private readonly Workspace _Work;
@@ -336,18 +339,18 @@ public sealed class VersionsView
 		version is not null && _Documents.TryGetValue(version.Id, out var asked) && asked.IsCompletedSuccessfully ? WithDevicesOfNow(version.Id, asked.Result) : null;
 
 	/// <summary>
-	/// A version that uses the shared device file of the profile has that file's devices as they are now, also after
-	/// they were changed: they are not part of a version, so they are never a difference to it.
+	/// A version that follows the same device library as the profile has it as it is now, also after it was changed: the
+	/// library is not part of a version, so it is never a difference to it.
 	/// </summary>
 	private ProfileDocument? WithDevicesOfNow(string id, ProfileDocument? document)
 	{
 		var now = _Work.Document;
-		if (document?.DeviceFile is not { } file || !string.Equals(file, now.DeviceFile, StringComparison.OrdinalIgnoreCase) || ReferenceEquals(document.Devices, now.Devices))
+		if (document is null || !FollowedDevices.IsSameFile(document, now) || ReferenceEquals(document.Followed?.Library, now.Followed?.Library))
 		{
 			return document;
 		}
 
-		var current = SharedDevices.Current.WithDevices(document, now.Devices);
+		var current = SharedDevices.Current.WithLibraryOf(document, now);
 		_Documents[id] = Task.FromResult<ProfileDocument?>(current);
 		return current;
 	}
@@ -476,7 +479,7 @@ public sealed class VersionsView
 	{
 		try
 		{
-			await Task.Delay(_CountDelay, cancellation);
+			await Task.Delay(_CountDelay, Clock, cancellation);
 			var now = _Work.Document;
 			var isNew = !ReferenceEquals(_CountedFor, now);
 			foreach (var version in All)
@@ -638,6 +641,10 @@ public sealed class VersionsView
 
 	/// <summary>The names of the branches that start from one of the older versions in the range, which has to stay then.</summary>
 	public ImmutableArray<string> StartingInRange => [..Branches.Where(branch => Range.Skip(1).Any(version => version.Id == branch.From)).Select(static branch => branch.Name)];
+
+	/// <summary>Whether there are two neighbors that can become one, see <see cref="MergeRangeAsync"/>.</summary>
+	public bool CanMerge => All.Where(static version => version.Branch is not null).GroupBy(static version => version.Branch)
+		.Any(own => own.Skip(1).Any(older => !Branches.Any(branch => branch.From == older.Id)));
 
 	/// <summary>What the versions of the range changed together. Null while that isn't known.</summary>
 	public ImmutableArray<ChangedItem>? RangeChanges => Range is [var newest, .., var oldest] && DocumentOf(oldest) is { } before && DocumentOf(newest) is { } after

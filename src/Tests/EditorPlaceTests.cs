@@ -95,4 +95,18 @@ public sealed class EditorPlaceTests
 		Assert.Equal("--n1:0;--sum:1", TextWidth.Needs(0.0));
 		Assert.Equal("--w1:104fr;--m1:104px;--w2:54fr;--m2:54px;--w3:24fr;--m3:0px", TextWidth.Weights([[10.0, 50.0, 0.0], [100.0, 20.0, 0.0]]));
 	}
+
+	[Fact]
+	public void Names_that_differ_in_their_last_word_keep_it()
+	{
+		var same = TextWidth.SameBeginnings(["Wheel press", "Wheel press harder", "Button 1", "Button 12", "Button 1", "Trigger", "Thumb horizontal"]);
+
+		Assert.Equal("Wheel press".Length, TextWidth.KeptEnd("Wheel press harder", same));
+		Assert.Equal("Button".Length, TextWidth.KeptEnd("Button 12", same));
+
+		// These can't be taken for another one.
+		Assert.Null(TextWidth.KeptEnd("Wheel press", same));
+		Assert.Null(TextWidth.KeptEnd("Trigger", same));
+		Assert.Null(TextWidth.KeptEnd("Thumb horizontal", same));
+	}
 }

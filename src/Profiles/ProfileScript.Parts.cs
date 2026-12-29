@@ -12,9 +12,10 @@ public static partial class ProfileScript
 		{
 			string[] routes = [..Unlayered(route)];
 			string[]? replaces = route.Replaces is null ? null : [..route.Replaces.OrEmpty().SelectMany(References)];
+			var bound = (route as ZonesRouteDto)?.Bound ?? [];
 			for (var index = 0; index < routes.Length; index++)
 			{
-				var id = route is ZonesRouteDto zones ? zones.Zones[index].Id : route.Id;
+				var id = bound.IsEmpty ? route.Id : bound[index].Id;
 				var isNamed = _NamedRoutes.Contains(route.Id) || _NamedRoutes.Contains(id);
 				var isMain = ProfileIds.IsMain(route.Layer);
 				if (isMain && !isNamed)
@@ -37,7 +38,7 @@ public static partial class ProfileScript
 				Call(Source(axis.Source, AxisReading.HasSettings(axis.Scale, axis.Offset)) + ".RouteTo", Target(axis.Target),
 					Argument("scale", axis.Scale), Argument("offset", axis.Offset), Argument("modifier", Modifier(axis.Modifier))),
 			],
-			ZonesRouteDto zones => zones.Zones.OrEmpty().Select(zone => Zone(zones.Source, zone)),
+			ZonesRouteDto zones => zones.Bound.Select(zone => Zone(zones.Source, zone, zone.Target!)),
 			AxisToMouseRouteDto mouse =>
 			[
 				Call(Source(mouse.Source, hasRouteSettings: false) + ".RouteToMouse", $"MouseDirection.{mouse.Direction}",
@@ -70,7 +71,7 @@ public static partial class ProfileScript
 			_ => throw Unknown(route),
 		};
 
-		private string Zone(AxisSourceDto source, ZoneDto zone)
+		private string Zone(AxisSourceDto source, ZoneDto zone, ButtonTargetDto target)
 		{
 			var options = Braces(
 				Setting("IncludeMax", zone.IncludeMax),
@@ -78,7 +79,7 @@ public static partial class ProfileScript
 				Option("Mode", zone.Mode),
 				Duration("PulseDuration", zone.PulseMs));
 			return Call(Source(source, hasRouteSettings: true) + ".RouteWhenInRange", ScriptNames.Number(zone.Min), ScriptNames.Number(zone.Max),
-				Target(zone.Target), options.Length > 0 ? "new()" + options : null);
+				Target(target), options.Length > 0 ? "new()" + options : null);
 		}
 
 		private string Source(MergedInputDto input) => Source(input.Source, AxisReading.HasSettings(input.Scale, input.Offset));

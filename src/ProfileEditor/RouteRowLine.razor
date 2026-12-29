@@ -4,7 +4,7 @@
 @* Not a button, because its links would be inside it. The list around it takes the keys. *@
 <div class="row rt-row @(View.IsOwn ? null : "inh") @(Selected ? "on" : null) @(View.Spark is null && View.Shape.Length == 0 ? "no-shape" : null) @(HasShortNote ? "short-note" : null)" style="@(HasShortNote ? $"--note:{NoteRoom}px" : null)" role="row" aria-rowindex="@Number" aria-selected="@(Selected ? "true" : "false")" data-route="@View.Route.Id" data-menu-of="route"
      @onclick="args => ControlCards.IsForBrowser(args) ? Task.CompletedTask : OnPick.InvokeAsync(View)" @ondblclick="() => OnOpen.InvokeAsync(View)">
-	<LiveBar Class="rt-bar" Route="@(View.LacksInput ? null : View.Route)" IsButton="LiveMark.Of(View.Route)" Hat="LiveMark.HatOf(View.Route)"/>
+	<LiveBar Class="rt-bar" Route="@(View.LacksInput ? null : View.Route)" IsButton="LiveMark.Of(View.Route)" Hat="@(LiveMark.Of(View.Route) ? View.InputEnd.Points : null)"/>
 	<span class="nm @(View.NoteEnd is null ? null : "rt-struck")" role="gridcell"><ControlLink End="View.InputEnd" Text="@View.Input" Hits="InputHits" IsTabStop="Selected" IsInRow="true"/> <CardText Class="d small" Of="@(View.Device.Length == 0 ? null : CardSubject.OfDevice(View.InputEnd))">@View.Device</CardText></span>
 	<span class="d" aria-hidden="true">→</span>
 	<span class="nm @(View.IsBlocked ? "bad" : null)" role="gridcell" title="@(View.OutputEnd?.Links.Any() == true ? null : View.Output)"><ControlLink End="View.OutputEnd" Text="@(View.OutputMore is { } counted ? View.Output[..^counted.Length] : View.Output)" Hits="OutputHits" IsTabStop="Selected" IsInRow="true"/>@if (View.OutputMore is { } more)

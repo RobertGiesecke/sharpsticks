@@ -24,11 +24,21 @@ public sealed class Workspace
 	/// <param name="Document">What the profile is then.</param>
 	/// <param name="IsForeign">Another window has made it.</param>
 	/// <param name="IsBranch">The edits went to a branch of their own here, see <see cref="Conflict"/>.</param>
-	private readonly record struct UndoStep(ProfileDocument Document, bool IsForeign, bool IsBranch = false);
+	private readonly record struct UndoStep(ProfileDocument Document, bool IsForeign, bool IsBranch = false)
+	{
+		/// <summary>
+		/// The device library after the step. What the step did to it is taken back from the library as it is then: others
+		/// change it too, and that stays.
+		/// </summary>
+		public ImmutableSortedDictionary<string, DeviceDto>? Library { get; init; }
+	}
 
 	private readonly List<UndoStep> _Undo = [];
 	private readonly List<UndoStep> _Redo = [];
 	private ProfileDocument _Applied;
+
+	// The applied state as the app has it. It is another object only while the editor remembers more than that.
+	private ProfileDocument _Stored;
 	private int _AppliedDepth;
 	private string? _LastKey;
 
@@ -38,7 +48,7 @@ public sealed class Workspace
 		Branch = branch;
 		Revision = revision;
 		Activation = document.Activation;
-		Document = _Applied = document;
+		Document = _Applied = _Stored = document;
 		Check();
 	}
 
@@ -149,6 +159,9 @@ public sealed class Workspace
 	/// </summary>
 	public ProfileDocument Applied => _Applied;
 
+	/// <summary><see cref="Applied"/> without what the editor remembers since then.</summary>
+	public ProfileDocument Stored => _Stored;
+
 	/// <summary>Whether Start can run the stored profile. Edits with errors are kept next to it.</summary>
 	public bool CanStart
 	{
@@ -179,6 +192,9 @@ public sealed class Workspace
 		? _AppliedDepth - _Undo.Count
 		: _Undo.Skip(_AppliedDepth).Count(static step => !step.IsBranch));
 
+	/// <summary>Whether the app has to keep a draft: changes that aren't applied, or only something that the editor remembers.</summary>
+	public bool NeedsDraft => Pending > 0 || !ReferenceEquals(_Applied, _Stored);
+
 	public ImmutableArray<LayerDto> Layers => Document.Layers is { IsDefaultOrEmpty: false } layers
 		? layers
 		: [new() { Id = LayerDto.MainId }];
@@ -197,17 +213,54 @@ public sealed class Workspace
 		bool asks = false)
 	{
 		var next = change(Document);
-		if (ReferenceEquals(next, Document))
+		if (!ReferenceEquals(next, Document))
+		{
+			Edit(SharedDevices.Current.Settle(Document, next), key, describe, asks);
+		}
+	}
+
+	/// <summary>
+	/// The same for what is moved between the device library and the profile, wherever changes of a device go otherwise.
+	/// Nothing happens in a profile that follows no library.
+	/// </summary>
+	/// <param name="change">Gets the devices of the library and what the profile has itself. See <see cref="DeviceLibrary"/>.</param>
+	public void EditLibrary(Func<ImmutableSortedDictionary<string, DeviceDto>, ImmutableSortedDictionary<string, DeviceDto>, LibraryAndOwn> change,
+		Func<ProfileDocument, ProfileDocument, string?>? describe = null, bool asks = false) =>
+		EditStored((profile, library) =>
+		{
+			var now = change(library, profile.Devices!);
+			return (ReferenceEquals(now.Own, profile.Devices) ? profile : profile with { Devices = now.Own }, now.Library);
+		}, describe, asks);
+
+	/// <summary>The same for a change that is also one of the rest of the profile, such as a device that gets the id that the library has for it.</summary>
+	/// <param name="change">Gets the profile as it is stored, so its devices are only what it has itself, and the library. It returns both.</param>
+	/// <param name="library">For a profile that follows none yet, and does after this.</param>
+	public void EditStored(
+		Func<ProfileDocument, ImmutableSortedDictionary<string, DeviceDto>, (ProfileDocument Profile, ImmutableSortedDictionary<string, DeviceDto> Library)> change,
+		Func<ProfileDocument, ProfileDocument, string?>? describe = null, bool asks = false, ImmutableSortedDictionary<string, DeviceDto>? library = null)
+	{
+		if ((Document.DeviceFile is null ? library : Document.Followed?.Library) is not { } known)
 		{
 			return;
 		}
 
+		var stored = FollowedDevices.Stored(Document);
+		var (next, now) = change(stored, known);
+		if (!ReferenceEquals(next, stored) || !ReferenceEquals(now, known))
+		{
+			Edit(FollowedDevices.Of(next, now), null, describe, asks);
+		}
+	}
+
+	private void Edit(ProfileDocument next, string? key, Func<ProfileDocument, ProfileDocument, string?>? describe, bool asks)
+	{
 		Notice = WorkNotice.Of(describe?.Invoke(Document, next), asks ? NoticeKind.Ask : NoticeKind.Done);
 		if (key is null || key != _LastKey)
 		{
 			_Undo.Add(new(Document, IsForeign: false));
 		}
 
+		_Undo[^1] = _Undo[^1] with { Library = next.Followed?.Library };
 		_LastKey = key;
 		_Redo.Clear();
 		Step = Step is null ? null : CustomSteps.Follow(Document, next, Step);
@@ -220,14 +273,71 @@ public sealed class Workspace
 	/// Puts facts into the profile that the user didn't edit, such as what a connected device reports about itself. No
 	/// step for undo and no notice. Only call it when the profile is about to be sent anyway: it counts as not applied.
 	/// </summary>
-	public void Restate(Func<ProfileDocument, ProfileDocument> change)
+	/// <param name="goesToLibrary">Where facts about a device go that follows the device library.</param>
+	public void Restate(Func<ProfileDocument, ProfileDocument> change, bool goesToLibrary)
 	{
 		var next = change(Document);
 		if (!ReferenceEquals(next, Document))
 		{
-			Document = next;
+			Document = SharedDevices.Current.Settle(Document, next, goesToLibrary);
 			Check();
 		}
+	}
+
+	/// <summary>
+	/// Another profile, window or program has changed the device library. Nothing here is done by that, so it is no step for
+	/// undo. The steps that are there take back only what they did themselves, see <see cref="Reach"/>.
+	/// </summary>
+	/// <param name="library">With the changes made here that aren't saved yet. Null if it can't be read anymore.</param>
+	/// <param name="stored">As its file has it.</param>
+	/// <param name="keepsApplied">The game goes on with the devices as they were, until Apply.</param>
+	public void FollowLibrary(ImmutableSortedDictionary<string, DeviceDto>? library, ImmutableSortedDictionary<string, DeviceDto>? stored, bool keepsApplied)
+	{
+		var before = Document;
+		Document = FollowedDevices.Of(before, library);
+		if (!keepsApplied && FollowedDevices.IsSameFile(_Applied, before))
+		{
+			var isStored = ReferenceEquals(_Stored, _Applied);
+			_Applied = ReferenceEquals(_Applied, before) ? Document : FollowedDevices.Of(_Applied, stored);
+			_Stored = isStored ? _Applied : FollowedDevices.Of(_Stored, stored);
+		}
+
+		_LastKey = null;
+		Check();
+		Changed?.Invoke();
+	}
+
+	/// <summary>
+	/// Something that only the editor remembers, see <see cref="EditorMemory"/>. It is stored with the profile, but it is
+	/// nothing to undo and nothing to apply: every state that is known here has it from now on.
+	/// </summary>
+	/// <param name="now">The profile with it.</param>
+	public void Remember(ProfileDocument now)
+	{
+		KeepMemory(now);
+		Changed?.Invoke();
+	}
+
+	private void KeepMemory(ProfileDocument now)
+	{
+		if (ReferenceEquals(EditorMemory.Keep(Document, now), Document) && ReferenceEquals(EditorMemory.Keep(_Applied, now), _Applied))
+		{
+			return;
+		}
+
+		// What was the same object still is, because zero changes to apply means that.
+		var kept = new Dictionary<ProfileDocument, ProfileDocument>(ReferenceEqualityComparer.Instance);
+		(Document, _Applied) = (With(Document), With(_Applied));
+		foreach (var steps in (ReadOnlySpan<List<UndoStep>>)[_Undo, _Redo])
+		{
+			for (var i = 0; i < steps.Count; i++)
+			{
+				steps[i] = steps[i] with { Document = With(steps[i].Document) };
+			}
+		}
+
+		ProfileDocument With(ProfileDocument document) =>
+			kept.TryGetValue(document, out var known) ? known : kept[document] = EditorMemory.Keep(document, now);
 	}
 
 	/// <summary>The next edit starts a new undo step, even with the same key.</summary>
@@ -243,20 +353,21 @@ public sealed class Workspace
 			return;
 		}
 
-		var (next, isForeign, isBranch) = from[^1];
-		if (isBranch)
+		var step = from[^1];
+		if (step.IsBranch)
 		{
 			ConflictUndone?.Invoke();
 			return;
 		}
 
-		to.Add(new(Document, isForeign));
+		var next = Reach(step, out var left);
+		to.Add(new(Document, step.IsForeign) { Library = next.Followed?.Library });
 		var selected = OverrideEdits.Find(this, RouteId ?? string.Empty);
 		Step = Step is null ? null : CustomSteps.Follow(Document, next, Step);
 		Document = next;
 		from.RemoveAt(from.Count - 1);
 		_LastKey = null;
-		Notice = null;
+		Notice = WorkNotice.Of(left, NoticeKind.Ask);
 		Check();
 		if (selected is not null)
 		{
@@ -270,6 +381,44 @@ public sealed class Workspace
 		}
 
 		Changed?.Invoke();
+	}
+
+	/// <summary>
+	/// The state that a step leads to. Its device library is the one of now without what the step did to it: what others
+	/// have changed there since stays, also where that was the same thing.
+	/// </summary>
+	/// <param name="left">What to say about that. Null if there is nothing.</param>
+	private ProfileDocument Reach(UndoStep step, out string? left)
+	{
+		left = null;
+		if (step.Document.Followed is not { } then)
+		{
+			return step.Document;
+		}
+
+		ImmutableSortedDictionary<string, DeviceDto>? library;
+		if (Document.Followed is not { } now || !FollowedDevices.IsSameFile(Document, step.Document))
+		{
+			library = SharedDevices.Current.Find(step.Document.DeviceFile)?.Devices ?? then.Library;
+		}
+		else if (now.Library is null || then.Library is null || step.Library is null)
+		{
+			library = now.Library;
+		}
+		else
+		{
+			(library, var kept) = DeviceLibrary.Undo(now.Library, DeviceLibrary.Changes(then.Library, step.Library));
+			if (!kept.IsEmpty)
+			{
+				var names = kept.Select(static change => change.Device).Distinct().Select(alias => $"“{library.GetValueOrDefault(alias)?.Name ?? then.Library.GetValueOrDefault(alias)?.Name ?? alias}”");
+				left = $"{string.Join(" and ", names)} was changed in the device library since, so that stays as it is there.";
+			}
+		}
+
+		// Zero changes to apply means the same object, so equal states stay one.
+		return SharedDevices.IsSame(library, then.Library) ? step.Document
+			: FollowedDevices.Of(step.Document, library) is var next && SharedDevices.IsSame(next, _Applied) ? _Applied
+			: next;
 	}
 
 	/// <param name="applied">What was sent. The profile may have been changed since.</param>
@@ -293,7 +442,7 @@ public sealed class Workspace
 	public void BranchOff(string branch, ProfileDocument start, BranchConflict conflict)
 	{
 		(Branch, Conflict) = (branch, conflict);
-		_Undo.Add(new(Document, IsForeign: true, IsBranch: true));
+		_Undo.Add(new(Document, IsForeign: true, IsBranch: true) { Library = Document.Followed?.Library });
 		SetApplied(0, start);
 		_Redo.Clear();
 		_LastKey = null;
@@ -335,8 +484,21 @@ public sealed class Workspace
 	private void SetApplied(int revision, ProfileDocument applied)
 	{
 		Revision = revision;
-		_Applied = applied;
-		var depth = ReferenceEquals(Document, applied) ? -1 : _Undo.FindLastIndex(step => ReferenceEquals(step.Document, applied));
+		_Stored = _Applied = applied;
+		var known = EditorMemory.Keep(applied, Document);
+		if (!ReferenceEquals(known, applied))
+		{
+			// It was sent before the editor remembered more. The same state is one object here.
+			var text = ProfileJson.Write(known);
+			_Applied = _Undo.Select(static step => step.Document).Append(Document).LastOrDefault(state => ProfileJson.Write(state) == text) ?? known;
+		}
+
+		FindApplied();
+	}
+
+	private void FindApplied()
+	{
+		var depth = ReferenceEquals(Document, _Applied) ? -1 : _Undo.FindLastIndex(step => ReferenceEquals(step.Document, _Applied));
 		_AppliedDepth = depth < 0 ? _Undo.Count : depth;
 	}
 
@@ -349,20 +511,18 @@ public sealed class Workspace
 	/// <param name="notice">What the user couldn't see happen. Edits come in all the time and need none.</param>
 	public void Adopt(ProfileDocument next, (int Revision, ProfileDocument Document)? applied = null, string? notice = null)
 	{
+		next = SharedDevices.Current.Settle(Document, next);
+		KeepMemory(next);
+
 		// Zero changes to apply means the same object, so equal documents become one.
 		var text = ProfileJson.Write(next);
 		next = IsNext(Document) ? Document : IsNext(_Applied) ? _Applied : next;
-		var (revision, stored) = applied ?? (Revision, _Applied);
-		if (IsNext(stored))
-		{
-			stored = next;
-		}
 
 		if (!ReferenceEquals(next, Document))
 		{
 			var selected = RouteId;
 			var rows = selected is null ? [] : ModeRoutes.For(this);
-			_Undo.Add(new(Document, IsForeign: true));
+			_Undo.Add(new(Document, IsForeign: true) { Library = next.Followed?.Library });
 			_Redo.Clear();
 			Step = Step is null ? null : CustomSteps.Follow(Document, next, Step);
 			Document = next;
@@ -376,7 +536,20 @@ public sealed class Workspace
 			}
 		}
 
-		SetApplied(revision, stored);
+		if (applied is { } now)
+		{
+			SetApplied(now.Revision, IsNext(now.Document) ? next : now.Document);
+		}
+		else
+		{
+			if (IsNext(_Applied))
+			{
+				(_Stored, _Applied) = (ReferenceEquals(_Stored, _Applied) ? next : _Stored, next);
+			}
+
+			FindApplied();
+		}
+
 		if (notice is not null)
 		{
 			Notice = WorkNotice.Of(notice);

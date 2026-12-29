@@ -3,8 +3,8 @@ using SharpSticks.Profiles;
 
 namespace SharpSticks.Tests;
 
-// Packages that are made of a single .cs file.
-public sealed partial class CustomBuildTests
+/// <summary>Packages that are made of a single .cs file.</summary>
+public sealed class CustomBuildScriptTests : CustomBuildTestBase
 {
 	private const string ScriptId = "MouseAssist";
 	private IExtensionPackages Packages => _Builds;

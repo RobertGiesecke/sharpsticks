@@ -36,15 +36,18 @@ public sealed class PlacesHistory : IDisposable
 
 	private readonly NavigationManager _Navigation;
 	private readonly IJSInProcessRuntime _Js;
+	private readonly TimeProvider _Clock;
 	private readonly List<PlaceEntry> _Entries = [];
 	private int _At = -1;
-	private long _ChangedAt;
+	// Null after a visit that the next one must not change.
+	private long? _ChangedAt;
 	private CancellationTokenSource? _Write;
 
-	public PlacesHistory(NavigationManager navigation, IJSRuntime js)
+	public PlacesHistory(NavigationManager navigation, IJSRuntime js, TimeProvider clock)
 	{
 		_Navigation = navigation;
 		_Js = (IJSInProcessRuntime)js;
+		_Clock = clock;
 		Restore();
 		_Navigation.LocationChanged += OnLocationChanged;
 	}
@@ -87,9 +90,9 @@ public sealed class PlacesHistory : IDisposable
 			return false;
 		}
 
-		var now = Environment.TickCount64;
-		var elapsed = now - _ChangedAt;
-		_ChangedAt = isExplicit ? 0 : now;
+		var now = _Clock.GetTimestamp();
+		var elapsed = _ChangedAt is { } before ? (long)_Clock.GetElapsedTime(before, now).TotalMilliseconds : long.MaxValue;
+		_ChangedAt = isExplicit ? null : now;
 		if (replace || !isExplicit && IsSameVisit(current.Place, place, elapsed))
 		{
 			_Entries[_At] = current with { Place = place, Title = title };
@@ -169,7 +172,7 @@ public sealed class PlacesHistory : IDisposable
 
 		if (Current is { } current && entry.Number != current.Number)
 		{
-			_ChangedAt = 0;
+			_ChangedAt = null;
 			Enter(entry);
 			Arrived?.Invoke(current.Number);
 		}
@@ -221,7 +224,7 @@ public sealed class PlacesHistory : IDisposable
 	{
 		_Write?.Cancel();
 		var write = _Write = new();
-		await Task.Delay(WriteDelayMs, write.Token).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+		await Task.Delay(TimeSpan.FromMilliseconds(WriteDelayMs), _Clock, write.Token).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
 		if (!write.IsCancellationRequested)
 		{
 			WriteNow();

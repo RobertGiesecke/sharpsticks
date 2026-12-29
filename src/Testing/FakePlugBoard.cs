@@ -17,6 +17,9 @@ public sealed class FakePlug
 	/// <summary>The instance id that it had with an earlier way to make them. See <see cref="InputDeviceIdentity.FormerInstanceGuid"/>.</summary>
 	public Guid FormerInstanceGuid { get; init; }
 
+	/// <summary>The id that the system gives it, as for a device that a profile has declared. Null: its place in the system's order.</summary>
+	public int? DeviceId { get; set; }
+
 	internal List<FakeJoystickDevice> Opened { get; } = [];
 
 	/// <summary>The device as it was opened last. Set its axes and buttons here.</summary>
@@ -137,7 +140,7 @@ public sealed class FakePlugBoard : IJoystickDeviceFactory<FakeJoystickDevice>, 
 		lock (_Gate)
 		{
 			Listings++;
-			return [.._Present.Select(static (plug, index) => new AvailableInputDevice(index, plug.Name, plug.ProductGuid, [Axis.X, Axis.Slider1], 8) { InstanceGuid = plug.InstanceGuid, FormerInstanceGuid = plug.FormerInstanceGuid })];
+			return [.._Present.Select(static (plug, index) => new AvailableInputDevice(plug.DeviceId ?? index, plug.Name, plug.ProductGuid, [Axis.X, Axis.Slider1], 8) { InstanceGuid = plug.InstanceGuid, FormerInstanceGuid = plug.FormerInstanceGuid })];
 		}
 	}
 
@@ -161,8 +164,8 @@ public sealed class FakePlugBoard : IJoystickDeviceFactory<FakeJoystickDevice>, 
 					continue;
 				}
 
-				// The id is the place in the system's order, which is what changes with every plug.
-				var device = new FakeJoystickDevice(index, plug.Name, [Axis.X, Axis.Slider1], 8, instanceGuid: plug.InstanceGuid, productGuid: plug.ProductGuid) { FormerInstanceGuid = plug.FormerInstanceGuid };
+				// Without an id of its own it is the place in the system's order, which is what changes with every plug.
+				var device = new FakeJoystickDevice(plug.DeviceId ?? index, plug.Name, [Axis.X, Axis.Slider1], 8, instanceGuid: plug.InstanceGuid, productGuid: plug.ProductGuid) { FormerInstanceGuid = plug.FormerInstanceGuid };
 				foreach (var (axis, value) in plug.Axes)
 				{
 					device.SetAxisValue(axis, value);

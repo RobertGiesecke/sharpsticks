@@ -53,21 +53,24 @@ public sealed record OpenCard(string Anchor, ImmutableArray<CardFacts> Parts, Mo
 /// </summary>
 /// <param name="js">For the place of an element in the window.</param>
 /// <param name="pointer">Knows whether somebody moved the pointer to an element.</param>
+/// <param name="clock">For the time until a card opens or closes.</param>
 /// <param name="work">The open profile.</param>
 /// <param name="go">Goes to a place, and puts the cursor into a field there.</param>
-public sealed class ControlCards(IJSRuntime js, PointerMoves pointer, Func<Workspace?> work, Func<Place, CardField, Task> go)
+public sealed class ControlCards(IJSRuntime js, PointerMoves pointer, TimeProvider clock, Func<Workspace?> work, Func<Place, CardField, Task> go)
 {
-	private const int OpenMs = 400;
+	private static readonly TimeSpan _OpenAfter = TimeSpan.FromMilliseconds(400);
 
 	// Long enough to get from the link into the card.
-	private const int CloseMs = 250;
+	private static readonly TimeSpan _CloseAfter = TimeSpan.FromMilliseconds(250);
 
 	private int _Turn;
 
 	// Counts the elements that the pointer came to or left.
 	private int _Pointed;
 	private bool _HasPointer;
-	private bool _HasFocus;
+
+	// The element that has the focus, if it is one with a card.
+	private string? _Focused;
 	private bool _IsInside;
 	private bool _IsPointerOnCard;
 
@@ -209,7 +212,7 @@ public sealed class ControlCards(IJSRuntime js, PointerMoves pointer, Func<Works
 		}
 
 		_HasPointer = true;
-		if (_LeftPicker.Anchor != anchor || Environment.TickCount64 >= _LeftPicker.Until)
+		if (_LeftPicker.Anchor != anchor || clock.GetElapsedTime(_LeftPicker.Since) >= _CloseAfter)
 		{
 			await OpenSoonAsync(anchor, subject, hint, byKeyboard: false);
 		}
@@ -229,15 +232,15 @@ public sealed class ControlCards(IJSRuntime js, PointerMoves pointer, Func<Works
 			return Task.CompletedTask;
 		}
 
-		_HasFocus = true;
+		_Focused = anchor;
 		return OpenSoonAsync(anchor, subject, hint, byKeyboard: true, isLink);
 	}
 
 	/// <summary>The element gets the focus because a picker has closed, which is no reason to open its card.</summary>
-	public void KeepQuiet(string anchor) => (_QuietAnchor, _LeftPicker) = (anchor, (anchor, Environment.TickCount64 + CloseMs));
+	public void KeepQuiet(string anchor) => (_QuietAnchor, _LeftPicker) = (anchor, (anchor, clock.GetTimestamp()));
 
 	// With the picker gone, the pointer is on what was below it, and the browser says so although nobody moved it.
-	private (string? Anchor, long Until) _LeftPicker;
+	private (string? Anchor, long Since) _LeftPicker;
 
 	public Task UnpointAsync()
 	{
@@ -248,7 +251,8 @@ public sealed class ControlCards(IJSRuntime js, PointerMoves pointer, Func<Works
 
 	public Task BlurAsync()
 	{
-		_HasFocus = _IsInside = false;
+		_IsInside = false;
+		_Focused = null;
 		return CloseSoonAsync();
 	}
 
@@ -256,7 +260,7 @@ public sealed class ControlCards(IJSRuntime js, PointerMoves pointer, Func<Works
 	public void Hold() => (_HasPointer, _IsPointerOnCard, _Turn) = (true, true, _Turn + 1);
 
 	/// <summary>The focus is in the card.</summary>
-	public void HoldFocus() => (_HasFocus, _IsInside, _Turn) = (true, true, _Turn + 1);
+	public void HoldFocus() => (_IsInside, _Turn) = (true, _Turn + 1);
 
 	/// <summary>A button of the mouse went down somewhere. Whatever that does, the card is not to be in its way.</summary>
 	public void Press()
@@ -287,7 +291,7 @@ public sealed class ControlCards(IJSRuntime js, PointerMoves pointer, Func<Works
 		}
 
 		var turn = _Turn;
-		await Task.Delay(OpenMs);
+		await Task.Delay(_OpenAfter, clock);
 		if (turn == _Turn && ModeDom.Box(js, list) is { } box && ModeDom.Box(js, anchor) is { } line)
 		{
 			// At the height of its line.
@@ -319,7 +323,7 @@ public sealed class ControlCards(IJSRuntime js, PointerMoves pointer, Func<Works
 			return;
 		}
 
-		await Task.Delay(OpenMs);
+		await Task.Delay(_OpenAfter, clock);
 		if (turn == _Turn && (isLink || !byKeyboard || ModeDom.Matches(js, anchor, ":focus-visible")))
 		{
 			Open(anchor, subject, hint, byKeyboard);
@@ -329,8 +333,9 @@ public sealed class ControlCards(IJSRuntime js, PointerMoves pointer, Func<Works
 	private async Task CloseSoonAsync()
 	{
 		var turn = ++_Turn;
-		await Task.Delay(CloseMs);
-		if (turn == _Turn && !_HasPointer && !_HasFocus)
+		await Task.Delay(_CloseAfter, clock);
+		// The focus holds only the card of its own element, not one that the pointer has opened elsewhere.
+		if (turn == _Turn && !_HasPointer && !_IsInside && (_Focused is null || _Focused != Shown?.Anchor))
 		{
 			Close();
 		}
@@ -481,7 +486,8 @@ public sealed class ControlCards(IJSRuntime js, PointerMoves pointer, Func<Works
 
 	public Task GoAsync(CardStep step)
 	{
-		_HasPointer = _HasFocus = false;
+		_HasPointer = false;
+		_Focused = null;
 		Close();
 		Leaving?.Invoke();
 		if (step.ShowsUsed && work() is { } profile)

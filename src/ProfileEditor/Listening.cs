@@ -68,9 +68,18 @@ public static class ListenRule
 	/// <param name="control">A key or a mouse button.</param>
 	/// <param name="focus">Where keys and clicks went when it was pressed.</param>
 	/// <param name="held">What else was down then.</param>
-	public static bool Counts(RuntimeControl control, PageFocus focus, ListenHeld held = ListenHeld.None)
+	/// <param name="takesPageKeys">
+	/// The page keeps the keys from doing anything else while it listens, so what it uses itself counts too. Only Escape
+	/// never does, because it ends the listening.
+	/// </param>
+	public static bool Counts(RuntimeControl control, PageFocus focus, ListenHeld held = ListenHeld.None, bool takesPageKeys = false)
 	{
 		var isKey = control.Kind == RuntimeControlKind.Key;
+		if (takesPageKeys && isKey && control.Number == Escape)
+		{
+			return false;
+		}
+
 		if (IsSystem(control) || isKey && held.HasFlag(ListenHeld.System) || isKey && !IsAlt(control) && held.HasFlag(ListenHeld.Alt))
 		{
 			return false;
@@ -81,12 +90,14 @@ public static class ListenRule
 			PageFocus.Away => true,
 			PageFocus.OtherField => false,
 			_ when !isKey => control.Number is (int)NamedMouseButton.Right or (int)NamedMouseButton.Middle,
-			_ => !IsPagesOwn(control.Number) && (IsCtrl(control) || !held.HasFlag(ListenHeld.Ctrl)),
+			_ => (takesPageKeys || !IsPagesOwn(control.Number)) && (IsCtrl(control) || !held.HasFlag(ListenHeld.Ctrl)),
 		};
 	}
 
+	private const int Escape = 0x29;
+
 	/// <summary>The keys that mean something in every window of the page that listens, by their HID usage: Enter (also of the number pad), Escape, Tab, F2 and the arrows.</summary>
-	public static bool IsPagesOwn(int usage) => usage is 0x28 or 0x29 or 0x2B or 0x3B or 0x58 or (>= 0x4F and <= 0x52);
+	public static bool IsPagesOwn(int usage) => usage is 0x28 or Escape or 0x2B or 0x3B or 0x58 or (>= 0x4F and <= 0x52);
 
 	// The keys that change windows with another one: Alt with Tab or Escape, and the Windows key with nearly everything.
 	internal static bool IsAlt(RuntimeControl control) => control is { Kind: RuntimeControlKind.Key, Number: 0xE2 or 0xE6 };
@@ -156,6 +167,9 @@ public sealed class ListenClient : IDisposable
 			host.On(ListenMessages.ListeningType, OnListening), host.On(ListenMessages.CandidateType, OnCandidate), host.On(ListenMessages.EndedType, OnEnded),
 		];
 	}
+
+	/// <summary>One key is asked for, and whoever asks keeps the page from using it. See <see cref="ListenRule.Counts"/>.</summary>
+	public bool TakesPageKeys { get; init; }
 
 	/// <summary>Something of what is here has changed.</summary>
 	public event Action? Changed;
@@ -373,7 +387,7 @@ public sealed class ListenClient : IDisposable
 				_Waiting.RemoveAll(waiting => waiting.InPage && IsHeldForOthers(waiting.Candidate.Control) && IsDown(waiting.Candidate.Control.Number, now));
 			}
 
-			if (ListenRule.Counts(control, focus, held))
+			if (ListenRule.Counts(control, focus, held, TakesPageKeys))
 			{
 				_Waiting.Add((candidate, fresh, now, inPage));
 			}

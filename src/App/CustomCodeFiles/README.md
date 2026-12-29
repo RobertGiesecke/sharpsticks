@@ -168,7 +168,7 @@ Frames don't come evenly. There is one whenever a device reports something, and 
 - Never count frames to measure time. Take `context.TimeSource`, remember `GetTimestamp()`, and divide the difference by `Frequency` to get seconds.
 - If your value keeps changing while the stick rests, also implement `IContinuousRuntimeModifier` on the runtime object. It has no members. Frames then come at least every 4 ms.
 - That interface counts only on the modifier that the route itself uses. If you wrap a modifier that needs it, implement it on yours too.
-- While a route belongs to a mode that isn't active, its modifier isn't called, and its state stays. Implement `ISuspendableRuntimeModifier` to learn how long that took. Without it, the next difference you measure includes that time.
+- While a route belongs to a mode that isn't active, its modifier isn't called, and its state stays. The same goes for all modifiers while the profile is paused. Implement `ISuspendableRuntimeModifier` to learn how long that took. Without it, the next difference you measure includes that time.
 
 This one uses all of it:
 
@@ -321,6 +321,7 @@ bool IsPressed(InputFrame frame)
 - It is called once per frame, before all modifiers and routes, however many routes use the source. There is no `ApplyMode`, so you can keep state in ordinary fields.
 - You read the inputs from `frame`, with the slots you registered, as in a modifier.
 - **If the value changes while the inputs stand still**, as with the time in `ButtonAxis`, add `IContinuousRuntimeModifier` to the runtime object, and take the time from `context.TimeSource`. Without it, the next frame only comes with the next input.
+- While the profile is paused, your method isn't called. If you measure time, add `ISuspendableRuntimeModifier` as `ButtonAxis` does, to learn how long the pause took. Without it, the next difference you measure includes that time.
 - While one of the inputs can't be read, the source can't be read either: the axis is 0 and the button is released. Your method isn't called then.
 - Values beyond the range are cut off. `NaN` counts as an axis that can't be read.
 - Be quick, create no objects and don't throw, for the same reasons as in `Apply` of a modifier.

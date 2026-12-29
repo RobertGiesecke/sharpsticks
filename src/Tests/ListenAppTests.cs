@@ -168,6 +168,22 @@ public sealed class SimulatedListenerTests
 	}
 
 	[Fact]
+	public void AHat_IsPushedAndLetGo()
+	{
+		using var listener = new SimulatedListener(DeviceList.Parse(Devices.Replace("\"buttonCount\": 32,", "\"buttonCount\": 32, \"hatCount\": 1,")));
+		listener.Start(this, [RuntimeControlKind.Hat], Send);
+		Take();
+
+		Assert.True(listener.Do("""{ "device": 0, "hat": 1, "direction": "upRight" }"""));
+		Assert.Equal("upRight", Take().GetProperty("control").GetProperty("direction").GetString());
+		Assert.True(listener.Do("""{ "device": 0, "hat": 1 }"""));
+		Assert.False(Take().GetProperty("held").GetBoolean());
+
+		Assert.False(listener.Do("""{ "device": 0, "hat": 2, "direction": "up" }"""));
+		Assert.False(listener.Do("""{ "device": 1, "hat": 1, "direction": "up" }"""));
+	}
+
+	[Fact]
 	public void KeysAndMouseButtons_AreMovesToo()
 	{
 		using var listener = new SimulatedListener(DeviceList.Parse(Devices));

@@ -73,11 +73,24 @@ public sealed partial class MenusTests
 	}
 
 	[Fact]
+	public void AnInput_CanBecomeAPart_AndAPartLeadsToItsGroup()
+	{
+		Assert.Equal(["Add route in Main", "Rename", "/ Part of a hat, trigger or wheel…", "Button as state"],
+			Lines("control", On("control-add", "Add route in Main"), On(Menus.RenameControl), On("control-state", "Button as state"), On("control-group", "Part of a hat, trigger or wheel…")));
+		Assert.Equal(["Add route in Main", "Rename", "/ Part of a thumbstick…", "Zone as state"],
+			Lines("control", On("control-add", "Add route in Main"), On(Menus.RenameControl), On("control-state", "Zone as state"), On("control-group", "Part of a thumbstick…")));
+		Assert.Equal(["/ Go to Hat 2", "Show as Button 12", "Button as state"],
+			Lines("control", On("control-add", "Add route in Main"), On("control-state", "Button as state"), On("control-show-as", "Hat 2 right") with { IsOn = true }, On("control-show-as", "Button 12", index: 1), On("control-go-group", "Hat 2"))[1..]);
+	}
+
+	[Fact]
 	public void Devices()
 	{
 		Assert.Equal(["Show inputs [Enter]", "Rename [F2]", "Assign to another device…", "/ Remove from profile (Something in this profile still uses it.)"],
 			Lines("device", On("device-rename", keys: "F2"), On("device-assign", "Assign to another device…"), On("device-show-inputs", "Show inputs", keys: "Enter"),
 				On("device-remove", "Remove from profile", why: "something in this profile still uses it")));
+		Assert.Equal(["Show inputs", "/ Add hat switch", "Add scroll wheel"],
+			Lines("device", On("device-show-inputs"), On("device-add-group", "Hat switch", "hat switch"), On("device-add-group", "Scroll wheel", "scroll wheel", index: 1)));
 		Assert.Equal(["Show inputs", "Show outputs"], Lines("device", On("device-show-inputs"), On("device-show-outputs")));
 		Assert.Equal(["Add to profile… [Enter]", "Use as existing device…"], Lines("device", On("device-add", "Add to profile…", keys: "Enter"), On("device-use", "Use as existing device…")));
 	}
@@ -104,6 +117,8 @@ public sealed partial class MenusTests
 		Assert.Equal(["Go to Trigger", "Add route in Main", "/ Edit this zone"], Lines("zone", [..always, On("zone-edit")]));
 		Assert.Equal(["Go to Trigger", "Add route in Main", "/ Change control… [Enter]", "Rename", "Make it an ellipse", "Delete zone [Delete]"],
 			Lines("zone", [..always, On("zone-assign", "Change control…", keys: "Enter"), On("zone-rename"), On("zone-shape", "Ellipse", "an ellipse"), On("zone-delete", keys: "Delete")]));
+		Assert.Equal(["Add zone for up", "Add zone for press", "One zone for all", "/ Delete zone [Delete]"],
+			Lines("zone", [On("zone-add-linked", part: "up"), On("zone-add-linked", part: "press"), On("zone-join", "One zone for all"), On("zone-delete", keys: "Delete")]));
 		Assert.Equal(["Edit this zone"], Lines("zone", On("zone-edit")));
 		var picture = Menus.For("picture", [On("picture-add-zone"), On("picture-edit") with { IsOn = true }]);
 		Assert.Equal([("Add zone here…", MenuMark.None), ("Edit zones", MenuMark.Check)], picture.Select(static entry => (entry.Title, entry.Mark)));
@@ -158,21 +173,10 @@ public sealed partial class MenusTests
 	{
 		var names = Menus.Kinds.SelectMany(Menus.NamesOf).Where(static name => name != Menus.RenameControl).Order().Distinct();
 		var kinds = Menus.Kinds.Order();
-		var page = string.Concat(Directory.GetFiles(Path.Combine(Repository(), "src", "ProfileEditor"), "*.razor").Select(File.ReadAllText));
+		var page = string.Concat(Directory.GetFiles(Path.Combine(RepositoryFolder.Path, "src", "ProfileEditor"), "*.razor").Select(File.ReadAllText));
 
 		Assert.Equal(names, Named().Matches(page).Select(static match => match.Groups[1].Value).Order().Distinct());
 		Assert.Equal(kinds, Rows().Matches(page).SelectMany(static match => new[] { match.Groups[1].Value, match.Groups[2].Value }).Where(static kind => kind.Length > 0).Order().Distinct());
-	}
-
-	// Not by the path of this file: a release build writes /_/ in its place.
-	private static string Repository()
-	{
-		var folder = AppContext.BaseDirectory;
-		while (!File.Exists(Path.Combine(folder, "SharpSticks.slnx")))
-		{
-			folder = Path.GetDirectoryName(folder) ?? throw new DirectoryNotFoundException("The tests don't run inside the repository.");
-		}
-		return folder;
 	}
 
 	[GeneratedRegex(@"\b(?:data-menu|Menu)=""([a-z-]+)""")]

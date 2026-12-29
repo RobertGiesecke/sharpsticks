@@ -271,7 +271,7 @@ public sealed record LayerReport
 		{
 			ButtonRouteDto button => [Of(keys.KeyOf(button.Source), KeyOf(button.Target))],
 			AxisRouteDto axis => [ToAxis(keys.KeyOf(axis.Source), axis.Target)],
-			ZonesRouteDto zones => zones.Zones.OrEmpty().Select(zone => Of(keys.KeyOf(zones.Source), KeyOf(zone.Target), zone)),
+			ZonesRouteDto zones => zones.Zones.OrEmpty().Select(zone => Of(keys.KeyOf(zones.Source), zone.Target is { } target ? KeyOf(target) : null, zone)),
 			AxisToMouseRouteDto mouse => [Of(keys.KeyOf(mouse.Source), mouse.Direction)],
 			AxisToScrollRouteDto scroll => [Of(keys.KeyOf(scroll.Source), (scroll.Axis, scroll.Unit ?? MouseScrollUnit.Notch))],
 			MacroRouteDto macro => [Of(keys.KeyOf(macro.Source), null)],

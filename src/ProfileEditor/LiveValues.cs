@@ -64,8 +64,8 @@ public sealed class LiveSample
 	/// <summary>The share of the precision curve in a blended curve.</summary>
 	public double? Blend { get; private set; }
 
-	/// <summary>For a macro: the output buttons that it holds down right now. Null if the running profile doesn't say.</summary>
-	public IReadOnlyList<(string Output, int Button)>? Held { get; private set; }
+	/// <summary>For a macro: the output buttons, keys and mouse buttons that it holds down right now. Null if the running profile doesn't say.</summary>
+	public IReadOnlyList<ButtonTargetDto>? Held { get; private set; }
 
 	/// <summary>Whether the route works right now, so that its values take the place of the simulated input.</summary>
 	public bool IsLive => Active && Available && Normalized is not null;
@@ -127,16 +127,7 @@ public sealed class LiveSample
 			}
 			else if (field.NameEquals("held"u8) && field.Value.ValueKind == JsonValueKind.Array)
 			{
-				var held = new List<(string, int)>();
-				foreach (var button in field.Value.EnumerateArray())
-				{
-					if (button.TryGetProperty("output"u8, out var output) && output.GetString() is { } id && button.TryGetProperty("button"u8, out var number) && number.TryGetInt32(out var which))
-					{
-						held.Add((id, which));
-					}
-				}
-
-				Held = held;
+				Held = [..field.Value.EnumerateArray().Select(HeldBy).OfType<ButtonTargetDto>()];
 			}
 			else if (field.NameEquals("parts"u8) && field.Value.ValueKind == JsonValueKind.Array)
 			{
@@ -164,6 +155,14 @@ public sealed class LiveSample
 	}
 
 	private static double? Number(JsonElement value) => value.ValueKind == JsonValueKind.Number ? value.GetDouble() : null;
+
+	/// <returns>Null for something that this page doesn't know.</returns>
+	private static ButtonTargetDto? HeldBy(JsonElement held) =>
+		held.TryGetProperty("key"u8, out var key) ? new KeyTargetDto { Key = LiveControls.ReadKey(key.GetRawText()) }
+		: held.TryGetProperty("mouseButton"u8, out var mouse) ? Enum.TryParse(mouse.GetString(), ignoreCase: true, out InputSynthesis.Mouse.OutputMouseButton pressed) ? new MouseButtonTargetDto { Button = pressed } : null
+		: held.TryGetProperty("output"u8, out var output) && output.GetString() is { } id && held.TryGetProperty("button"u8, out var number) && number.TryGetInt32(out var which)
+			? new OutputButtonTargetDto { Output = id, Button = which }
+			: null;
 }
 
 /// <summary>

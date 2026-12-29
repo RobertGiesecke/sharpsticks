@@ -8,7 +8,15 @@ internal sealed class ManualTimers : TimeProvider
 	private TimeSpan _Now = FromHours(1);
 
 	public override long TimestampFrequency => TicksPerSecond;
-	public override long GetTimestamp() => _Now.Ticks;
+
+	/// <summary>Runs each time somebody looks at the clock, before it tells the time.</summary>
+	public Action? OnLook { get; set; }
+
+	public override long GetTimestamp()
+	{
+		OnLook?.Invoke();
+		return _Now.Ticks;
+	}
 
 	/// <summary>How many timers wait.</summary>
 	public int Waiting

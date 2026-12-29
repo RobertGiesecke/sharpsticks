@@ -45,6 +45,9 @@ public sealed record ListedVersion
 	/// <summary>What it is called if it has no name.</summary>
 	public string Kind => IsStart ? "Start of the branch" : IsAutomatic ? "Automatic" : "Applied";
 
+	/// <summary>Kept because the user, or something that the user did, gave it a name.</summary>
+	public bool IsSaved => IsAutomatic && Name is not null;
+
 	/// <summary>"Today, 14:05"</summary>
 	public string Time(DateTime now) => TimeText.When(Stored.SavedAt.LocalDateTime, now);
 

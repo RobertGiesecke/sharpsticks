@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Runtime.CompilerServices;
 using System.Text.Json;
 using SharpSticks.App;
 using SharpSticks.Profiles;
@@ -39,8 +38,6 @@ public sealed class RealHostTests(ITestOutputHelper log) : IDisposable
 			Directory.Delete(_Home, recursive: true);
 		}
 	}
-
-	private static string Repository([CallerFilePath] string file = "") => Path.GetFullPath(Path.Combine(Path.GetDirectoryName(file)!, "..", ".."));
 
 	/// <summary>The program that the app would start with real devices, but with an axis that stands at 0.7 and an output that is a file.</summary>
 	private const string Program =
@@ -132,7 +129,7 @@ public sealed class RealHostTests(ITestOutputHelper log) : IDisposable
 		var custom = new CustomCode(CustomRoot, Version, static () => [], static (_, _) => { });
 		var folder = custom.Create(GlobalId).Folder;
 		var file = Path.Combine(folder, "Extensions", "Steps.cs");
-		await File.WriteAllTextAsync(file, await File.ReadAllTextAsync(Path.Combine(Repository(), "src", "App", "CustomCodeFiles", "Steps.cs")));
+		await File.WriteAllTextAsync(file, await File.ReadAllTextAsync(Path.Combine(RepositoryFolder.Path, "src", "App", "CustomCodeFiles", "Steps.cs")));
 		var before = Files(folder);
 
 		var project = new HostProject(Version, PackageFolder, Packages.DebugFolder) { DevicePackages = ["SharpSticks.OutputAbstractions"], Program = Program };
@@ -417,7 +414,7 @@ public sealed class RealHostTests(ITestOutputHelper log) : IDisposable
 	/// <summary>The types that a script declares, with names that only a script can use without a using directive.</summary>
 	private async Task TakesAScriptsTypesAsync(CustomBuilds builds, CustomCode custom)
 	{
-		var example = await File.ReadAllTextAsync(Path.Combine(Repository(), "src", "App", "CustomCodeFiles", "Smooth.cs"));
+		var example = await File.ReadAllTextAsync(Path.Combine(RepositoryFolder.Path, "src", "App", "CustomCodeFiles", "Smooth.cs"));
 		var path = Path.Combine(_Home, "with types.cs");
 		await File.WriteAllTextAsync(path,
 			"#!/usr/bin/env dotnet\n#:package SharpSticks.Editor@1.0.0\nusing System.Numerics;\nBuildAndRunAsConsole(new() { Name = \"class A {\" });\n"
@@ -618,10 +615,10 @@ public sealed class RealHostTests(ITestOutputHelper log) : IDisposable
 		{
 			var result = await processes.RunAsync(new()
 			{
-				File = dotnet, Folder = Repository(), Timeout = _Patience,
+				File = dotnet, Folder = RepositoryFolder.Path, Timeout = _Patience,
 				Arguments =
 				[
-					"pack", Path.Combine(Repository(), "src", name, name + ".csproj"), "-c", "Release", "--nologo", "-v:q", "-tl:off", "-nodeReuse:false",
+					"pack", Path.Combine(RepositoryFolder.Path, "src", name, name + ".csproj"), "-c", "Release", "--nologo", "-v:q", "-tl:off", "-nodeReuse:false",
 					"-p:UseSharedCompilation=false", $"-p:MinVerVersionOverride={Version}", "--artifacts-path", Path.Combine(_Home, "artifacts"), "-o", PackageFolder,
 				],
 			}, CancellationToken.None);

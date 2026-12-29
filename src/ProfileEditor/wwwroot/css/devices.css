@@ -1,5 +1,4 @@
 /* Styles of this pane only. Shared classes are in app.css, those of the lists of controls in controls.css. */
-.ss .dv-file { margin-left: auto; font-weight: 400; }
 .ss .dv-bar { gap: 8px; font-weight: 400; background: var(--pane); }
 .ss .dv-state { margin-left: auto; }
 .ss .dv-section { padding: 5px 10px 3px; background: var(--bg); border-bottom: 1px solid var(--line); }
@@ -40,13 +39,20 @@
 /* It was unplugged while the window is open. The line stays, so that the others don't move under the pointer. */
 .ss .row.dv-choice.gone { cursor: default; }
 .ss .row.dv-choice.gone > .nm:first-child { opacity: .55; }
-.ss label.dv-file { display: flex; align-items: center; gap: 8px; }
-.ss .dv-file select { width: 190px; }
-.ss .dv-join-head { padding: 10px 12px 8px; display: flex; flex-direction: column; gap: 4px; }
-.ss .dv-join-list { max-height: 420px; overflow-y: auto; border-top: 1px solid var(--line); }
-.ss .dv-join-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; align-items: center; min-height: 28px; padding: 2px 10px; border-bottom: 1px solid var(--line); }
-.ss .dv-join-note { padding: 4px 10px 6px; }
-.ss .dv-join-foot { display: flex; gap: 4px; padding: 8px 12px; border-top: 1px solid var(--line); }
+/* Where the settings of a device come from, and where a change of them goes. */
+.ss .lib-source { display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: 6px 8px; align-items: center; }
+.ss .lib-choice { display: flex; gap: 4px; }
+.ss .lib-saved { display: grid; grid-template-columns: 52px minmax(0, 1fr); gap: 8px; align-items: center; }
+.ss .lib-saved-line { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; }
+.ss .lib-saved-line .f { width: 190px; }
+/* What only this profile has of a device. */
+.ss .lib-own { border: 1px solid var(--line); border-radius: 3px; }
+.ss .lib-own-head { display: flex; align-items: center; gap: 4px; padding: 2px 4px 2px 8px; border-bottom: 1px solid var(--line); }
+.ss .lib-own-head b { flex: 1; font-weight: 600; }
+.ss .lib-own-line { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 0 2px; align-items: center; padding: 3px 4px 3px 8px; }
+.ss .lib-own-text { min-width: 0; overflow-wrap: anywhere; }
+.ss .lib-own-value { color: var(--tx); }
+.ss .lib-own-drop { grid-column: 3; }
 /* The hats of a device: the ring, its number, your name for it, where it is now, then its directions. */
 .ss .dv-hats { display: grid; grid-template-columns: 1fr; gap: 3px; }
 .ss .dv-hat { display: grid; grid-template-columns: 14px 52px minmax(0, 1fr) 72px; gap: 4px 8px; align-items: center; }

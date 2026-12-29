@@ -236,7 +236,7 @@ public static class PlaceText
 			? ids.FirstOrDefault(id => ProfileIds.Comparer.Equals(id, group[DevicePrefix.Length..]))
 			: null;
 
-	/// <summary>The user's name for a control. Null if it has none.</summary>
+	/// <summary>The user's name for a control, or the device and what it is there. Null if it can't be found.</summary>
 	private static string? ControlName(ProfileDocument document, Place place)
 	{
 		var text = new RouteText(document);
@@ -247,28 +247,14 @@ public static class PlaceText
 			return null;
 		}
 
-		Endpoint? end = null;
-		if (place.Origin!.StartsWith("Button ", StringComparison.Ordinal) && int.TryParse(place.Origin["Button ".Length..], out var button))
+		var end = InputNames.OfWord(place.Origin!) switch
 		{
-			end = isInput
-				? text.Source(new DeviceButtonSourceDto { Device = id, Button = button })
-				: text.Target(new OutputButtonTargetDto { Output = id, Button = button });
-		}
-		else
-		{
-			foreach (var axis in Enum.GetValues<Axis>())
-			{
-				if (RouteText.AxisName(axis) == place.Origin)
-				{
-					end = isInput
-						? text.Source(new DeviceAxisSourceDto { Device = id, Axis = axis })
-						: text.Target(new AxisTargetDto { Output = id, Axis = axis });
-					break;
-				}
-			}
-		}
-
-		return end is { IsNamed: true } ? end.Name : null;
+			{ Axis: { } axis } => isInput ? text.Source(new DeviceAxisSourceDto { Device = id, Axis = axis }) : text.Target(new AxisTargetDto { Output = id, Axis = axis }),
+			{ Button: { } button } => isInput ? text.Source(new DeviceButtonSourceDto { Device = id, Button = button }) : text.Target(new OutputButtonTargetDto { Output = id, Button = button }),
+			{ Hat: { } hat, Direction: { } direction } when isInput => text.Source(new HatSourceDto { Device = id, Hat = hat, Direction = direction }),
+			_ => null,
+		};
+		return end is null ? null : end.IsNamed ? end.Name : $"{end.Group} {end.Name}";
 	}
 
 	private static string? Device(ProfileDocument document, string? device)

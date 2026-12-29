@@ -150,6 +150,125 @@ public sealed class PauseTests : IDisposable
 		Assert.True(_Output.GetButtonState(3));
 	}
 
+	/// <summary>Whatever is on when the profile goes on has come on for nobody, whether a button, a hat, a zone or a state did it.</summary>
+	[Fact]
+	public void Resume_WhatCameOnWhilePaused_SwitchesNoToggle()
+	{
+		var stick = _Fakes.AddInputDevice("Hat").AddHats(1).Build();
+		var inZone = _Stick.BindAxis(Axis.X).InZone(0.4, 0.6);
+		IButtonSource[] toggles =
+		[
+			_Stick.BindButton(1).Toggled(), _Stick.BindButton(1).Toggled().Inverted(), stick.BindHat(1, HatDirection.Up).Toggled(),
+			inZone.Toggled(), _Stick.BindButton(2).Inverted().Toggled(), _Stick.BindButton(1).Toggled().Inverted().Toggled(),
+		];
+		using var runtime = Build(Options([..toggles.Select((toggle, index) => toggle.RouteTo(_Output.BindButton(index + 1)))]));
+		bool[] Shown() => [..toggles.Select((_, index) => _Output.GetButtonState(index + 1))];
+		_Stick.PressButton(2);
+		runtime.ProcessWithDefaultFrameTime();
+		runtime.ProcessWithDefaultFrameTime();
+		var before = Shown();
+		Assert.Equal([false, true, false, false, false, false], before);
+
+		runtime.Pause();
+		_Stick.PressButton(1);
+		_Stick.ReleaseButton(2);
+		stick.SetHat(1, HatDirection.Up);
+		_Stick.SetAxisValue(Axis.X, 0.5);
+		runtime.Resume();
+		Assert.Equal(before, Shown());
+		runtime.ProcessWithDefaultFrameTime();
+		Assert.Equal(before, Shown());
+
+		// The next press of each counts.
+		_Stick.ReleaseButton(1);
+		_Stick.PressButton(2);
+		stick.SetHat(1, null);
+		_Stick.SetAxisValue(Axis.X, 0.0);
+		runtime.ProcessWithDefaultFrameTime();
+		Assert.Equal(before, Shown());
+		_Stick.PressButton(1);
+		_Stick.ReleaseButton(2);
+		stick.SetHat(1, HatDirection.Up);
+		_Stick.SetAxisValue(Axis.X, 0.5);
+		runtime.ProcessWithDefaultFrameTime();
+		Assert.Equal([true, false, true, true, true, false], Shown());
+	}
+
+	[Fact]
+	public void Resume_AButtonThatWasLetGoWhilePaused_SwitchesItsToggleWithTheNextPress()
+	{
+		using var runtime = Build(Options(_Stick.BindButton(1).Toggled().RouteTo(_Output.BindButton(1))));
+		runtime.ProcessWithDefaultFrameTime();
+		_Stick.PressButton(1);
+		runtime.ProcessWithDefaultFrameTime();
+		Assert.True(_Output.GetButtonState(1));
+
+		runtime.Pause();
+		_Stick.ReleaseButton(1);
+		runtime.Resume();
+		Assert.True(_Output.GetButtonState(1));
+		_Stick.PressButton(1);
+		runtime.ProcessWithDefaultFrameTime();
+		Assert.False(_Output.GetButtonState(1));
+	}
+
+	/// <summary>The same if the device was gone in between, or comes back only later.</summary>
+	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public void Resume_AButtonThatIsHeldOnADeviceThatComesBack_SwitchesNoToggle(bool isBackBefore)
+	{
+		using var runtime = Build(Options(
+			_Stick.BindButton(1).Toggled().RouteTo(_Output.BindButton(1)),
+			_Stick.BindButton(1).Inverted().Toggled().RouteTo(_Output.BindButton(2))));
+		runtime.ProcessWithDefaultFrameTime();
+		runtime.Pause();
+		_Stick.FailWith = "gone";
+		if (isBackBefore)
+		{
+			runtime.Resume();
+			runtime.Pause();
+		}
+
+		_Stick.PressButton(1);
+		_Stick.FailWith = isBackBefore ? null : "gone";
+		runtime.Resume();
+		runtime.ProcessWithDefaultFrameTime();
+		_Stick.FailWith = null;
+		runtime.ProcessWithDefaultFrameTime();
+		runtime.ProcessWithDefaultFrameTime();
+		Assert.Equal((false, false), (_Output.GetButtonState(1), _Output.GetButtonState(2)));
+
+		_Stick.ReleaseButton(1);
+		runtime.ProcessWithDefaultFrameTime();
+		_Stick.PressButton(1);
+		runtime.ProcessWithDefaultFrameTime();
+		Assert.True(_Output.GetButtonState(1));
+	}
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public void Resume_AnAxisThatCameIntoAZoneWhilePaused_TapsNothing(bool isLeaving)
+	{
+		using var runtime = Build(Options(_Stick.BindAxis(Axis.X).RouteWhenInRange(0.4, 0.6, _Output.BindButton(1),
+			new() { Mode = AxisZoneTriggerMode.Pulse, PulseDuration = TimeSpan.FromMilliseconds(50), Inverted = isLeaving })));
+		var (outside, inside) = isLeaving ? (0.5, 0.0) : (0.0, 0.5);
+		_Stick.SetAxisValue(Axis.X, outside);
+		runtime.ProcessWithDefaultFrameTime();
+		runtime.Pause();
+		_Stick.SetAxisValue(Axis.X, inside);
+		runtime.Resume();
+		runtime.ProcessWithDefaultFrameTime();
+		Assert.False(_Output.GetButtonState(1));
+
+		_Stick.SetAxisValue(Axis.X, outside);
+		runtime.ProcessWithDefaultFrameTime();
+		_Stick.SetAxisValue(Axis.X, inside);
+		runtime.ProcessWithDefaultFrameTime();
+		Assert.True(_Output.GetButtonState(1));
+	}
+
 	[Fact]
 	public void Pause_KeepsTheLayer_AndRunsNoHook_AndHoldsFollowTheButtonsOnResume()
 	{
@@ -192,6 +311,66 @@ public sealed class PauseTests : IDisposable
 		_Fakes.TimeSource.Advance(TimeSpan.FromSeconds(3));
 		runtime.Resume();
 		Assert.Equal(TimeSpan.FromSeconds(3).Ticks, modifier.Runtime!.Skipped);
+	}
+
+	[Fact]
+	public void PausedTime_DoesNotPassForAComputedAxis()
+	{
+		var axis = new ComputedSourceTests.ButtonAxis { Left = _Stick.BindButton(1), Right = _Stick.BindButton(2), Ramp = TimeSpan.FromSeconds(1) };
+		// The second one has settings of a route, and reads the same runtime object.
+		using var runtime = Build(Options(axis.RouteTo(_Output.BindAxis(Axis.X)), new ComputedAxisBinding { Source = axis, Invert = true }.RouteTo(_Output.BindAxis(Axis.Y))));
+		runtime.ProcessFrame(TimeSpan.Zero);
+		_Stick.PressButton(2);
+		runtime.ProcessFrame(TimeSpan.FromMilliseconds(250));
+		Assert.Equal(0.25, _Output.GetAxisValue(Axis.X), 6);
+
+		runtime.Pause();
+		_Fakes.TimeSource.Advance(TimeSpan.FromSeconds(3));
+		runtime.Resume();
+		Assert.Equal(0.25, _Output.GetAxisValue(Axis.X), 6);
+
+		runtime.ProcessFrame(TimeSpan.FromMilliseconds(250));
+		Assert.Equal((0.5, -0.5), (Math.Round(_Output.GetAxisValue(Axis.X), 6), Math.Round(_Output.GetAxisValue(Axis.Y), 6)));
+	}
+
+	/// <summary>Is pressed once another button has been held for a second.</summary>
+	private sealed record HeldForASecond(IButtonSource Button) : IComputedButtonSource
+	{
+		public void FillDevices(ICollection<int> deviceIds) => Button.FillDevices(deviceIds);
+
+		public IRuntimeButtonSource CreateRuntimeSource<TInputDevice>(IRuntimeContext<TInputDevice> context)
+			where TInputDevice : JoystickDevice => new Runtime(context.RegisterButtonSource(Button), context.TimeSource);
+
+		private sealed class Runtime(ButtonSourceSlot button, ITimeSource time) : IRuntimeButtonSource, ISuspendableRuntimeModifier
+		{
+			private long _Since = time.GetTimestamp();
+
+			public bool IsPressed(InputFrame frame)
+			{
+				_Since = frame.IsButtonPressed(button) ? _Since : time.GetTimestamp();
+				return time.GetTimestamp() - _Since >= time.Frequency;
+			}
+
+			public void SkipInactiveTime(long elapsedTicks) => _Since += elapsedTicks;
+		}
+	}
+
+	[Fact]
+	public void PausedTime_DoesNotPassForAComputedButton()
+	{
+		using var runtime = Build(Options(new HeldForASecond(_Stick.BindButton(1)).RouteTo(_Output.BindButton(1))));
+		runtime.ProcessFrame(TimeSpan.Zero);
+		_Stick.PressButton(1);
+		runtime.ProcessFrame(TimeSpan.FromMilliseconds(400));
+
+		runtime.Pause();
+		_Fakes.TimeSource.Advance(TimeSpan.FromSeconds(3));
+		runtime.Resume();
+		runtime.ProcessFrame(TimeSpan.FromMilliseconds(400));
+		Assert.False(_Output.GetButtonState(1));
+
+		runtime.ProcessFrame(TimeSpan.FromMilliseconds(400));
+		Assert.True(_Output.GetButtonState(1));
 	}
 
 	[Fact]
@@ -312,6 +491,43 @@ public sealed class PauseTests : IDisposable
 		Assert.Equal(EventKind.KeyDown, _Synth.Events[^1].Kind);
 	}
 
+	/// <summary>The setting was taken out while the profile was paused: the next one runs at once.</summary>
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public void TheNextState_OfAPausedOne_WithoutAPause_TakesNothingThatIsHeldForAPress(bool isOtherProcess)
+	{
+		using var pause = new PauseSwitch();
+		var options = Options(
+			_Stick.BindButton(1).Toggled().RouteTo(_Output.BindButton(1)),
+			_Stick.BindButton(1).ComplexRoute(new() { OnPress = [Macros.Press(_Output.BindButton(2))] }),
+			_Stick.BindAxis(Axis.X).RouteWhenInRange(0.4, 0.6, _Output.BindButton(3), new() { Mode = AxisZoneTriggerMode.Pulse })) with
+		{
+			DeviceOwnership = DeviceOwnership.Caller,
+			KeepOutputValues = true,
+		};
+		using var old = Runtime<FakeJoystickDevice, FakeOutputDevice>.Build(options with { PauseWhen = pause, PauseDelay = TimeSpan.Zero });
+		old.ProcessFrame();
+		pause.IsOn = true;
+		old.Pause();
+		_Stick.PressButton(1);
+		_Stick.SetAxisValue(Axis.X, 0.5);
+
+		using var next = Runtime<FakeJoystickDevice, FakeOutputDevice>.Build(options);
+		if (isOtherProcess)
+		{
+			((IHandoverRuntime)next).TakeOver(((IHandoverRuntime)old).CaptureHandover());
+		}
+		else
+		{
+			((IHandoverRuntime)next).TakeOverFrom((IHandoverRuntime)old);
+		}
+
+		next.ProcessFrame();
+		Assert.False(next.IsPaused);
+		Assert.Equal([false, false, false], Enumerable.Range(1, 3).Select(_Output.GetButtonState));
+	}
+
 	/// <summary>The same between two processes, where the next one only has what the old one wrote down.</summary>
 	[Fact]
 	public void TheNextProcess_OfAPausedOne_StartsPaused_AndPressesNothingInBetween()
@@ -391,8 +607,9 @@ public sealed class PauseTests : IDisposable
 		Assert.Equal(changes, _Output.ButtonChanges);
 		Assert.False(_Output.GetButtonState(1));
 
-		// It goes on with what the other one had, and nobody has touched anything.
+		// It goes on with what the other one had. What was pressed in between was for another program.
 		pause.IsOn = false;
+		_Stick.PressButton(1);
 		next.Resume();
 		Assert.True(_Output.GetButtonState(1));
 		Assert.Equal(0.4, _Output.GetAxisValue(Axis.X), 1e-9);

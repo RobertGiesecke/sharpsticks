@@ -55,7 +55,7 @@ public static class VersionChanges
 {
 	private static readonly (string Part, string Kind)[] Kinds =
 	[
-		("name", "Profile"), ("activation", "Profile"), ("layers", "Modes"), ("layerControls", "Mode switches"), ("routes", "Routes"), ("curves", "Curves"),
+		("name", "Profile"), ("activation", "Profile"), ("ui", "Profile"), ("layers", "Modes"), ("layerControls", "Mode switches"), ("routes", "Routes"), ("curves", "Curves"),
 		("computed", "Computed inputs"), ("devices", "Devices"), ("outputs", "Outputs"), ("packages", "Extensions"),
 	];
 
@@ -75,6 +75,9 @@ public static class VersionChanges
 				.OrderBy(static item => Order(item.Key.Part)),
 		];
 	}
+
+	/// <summary>Whether going back from one to the other would change nothing.</summary>
+	public static bool IsSame(ProfileDocument one, ProfileDocument other) => ProfileDiff.Compare(one, other).IsEmpty;
 
 	/// <summary>Which items are different, without the words for them.</summary>
 	public static HashSet<(string Part, string Id)> Keys(ProfileDocument before, ProfileDocument after) => [..ProfileDiff.Compare(before, after).Select(KeyOf)];
@@ -117,7 +120,7 @@ public static class VersionChanges
 				_ => ChangeText.Of(after, before, changes[0]).Item,
 			},
 			Change = kind,
-			Settings = kind == ItemChange.Edited ? [..changes.SelectMany(change => Settings(before, after, origin, change))] : [],
+			Settings = kind == ItemChange.Edited ? [..changes.SelectMany(change => Settings(before, after, origin, change)).Distinct()] : [],
 			Subject = subject,
 			Place = part switch
 			{
@@ -134,12 +137,38 @@ public static class VersionChanges
 		};
 	}
 
-	private static IEnumerable<ChangedSetting> Settings(ProfileDocument before, ProfileDocument after, ProfileDocument? origin, ProfileChange change) =>
-		change.Path is ["layers", var mode, "blocks"] && ChangeWords.Blocks(before, after, mode) is { IsEmpty: false } blocks
-			? blocks.Select(static block => block.IsAdded is null
+	private static IEnumerable<ChangedSetting> Settings(ProfileDocument before, ProfileDocument after, ProfileDocument? origin, ProfileChange change)
+	{
+		if (change.Path is ["layers", var mode, "blocks"] && ChangeWords.Blocks(before, after, mode) is { IsEmpty: false } blocks)
+		{
+			return blocks.Select(static block => block.IsAdded is null
 				? new ChangedSetting(block.Text, block.Before, block.After ?? string.Empty)
-				: new ChangedSetting(block.Text, null, string.Empty) { IsAdded = block.IsAdded })
-			: [Setting(before, after, origin, change)];
+				: new ChangedSetting(block.Text, null, string.Empty) { IsAdded = block.IsAdded });
+		}
+
+		if (ChangeWords.IsMovedName(before, after, change))
+		{
+			return [];
+		}
+
+		// The editor's own data of a device came or went as a whole. The first picture and the first move of a tab do that.
+		if (change.Path is ["devices", _, "ui"] && !ChangeText.IsTabOrder(change))
+		{
+			ChangedSetting pictures = new(ChangeText.Pictures, null, "changed");
+			return ChangeText.HasTabOrder(change) ? [pictures, new(ChangeText.TabOrder, null, "changed")] : [pictures];
+		}
+
+		// Numbers of a place, or the name of a file, say nothing to anybody. A picture or zone that is new or gone is a line of its own.
+		if (change.Path is ["devices", _, "ui", DevicePictures.Key, .. var picture] && !change.IsOrder && picture is not [_, "name"])
+		{
+			var name = ChangeText.Of(after, before, change).Setting;
+			return picture.Length is 1 or 3 && (change.Before is null || change.After is null)
+				? [new(name, null, string.Empty) { IsAdded = change.Before is null }]
+				: [new(name, null, "changed")];
+		}
+
+		return [Setting(before, after, origin, change)];
+	}
 
 	private static ChangedSetting Setting(ProfileDocument before, ProfileDocument after, ProfileDocument? origin, ProfileChange change)
 	{

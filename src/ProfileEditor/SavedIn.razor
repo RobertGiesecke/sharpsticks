@@ -1,0 +1,19 @@
+@* The details of an input: whether a change to its device goes to the library or stays in this profile, and whether its name is only here. Nothing for a device that doesn't follow the library. *@
+@if (Alias is { } alias && LibraryEdits.Follows(Work.Document, alias))
+{
+	<div class="lib-saved"><label class="d" for="input-saved">Saved in</label>
+		<span class="lib-saved-line"><ChangesGoTo Work="Work" Kind="ChangesGoTo.Look.Long" Id="input-saved"/>
+			@if (DeviceInput.Of(Control) is { } input && LibraryText.OwnName(Work.Document, alias, InputNames.Named(Work.Document.Devices?.GetValueOrDefault(alias), input)) is { } own)
+			{
+				<span class="small" id="input-own">@own</span>
+			}</span></div>
+}
+
+@code {
+	[Parameter, EditorRequired] public required Workspace Work { get; set; }
+
+	/// <summary>What a route would have as its source.</summary>
+	[Parameter, EditorRequired] public required object? Control { get; set; }
+
+	private string? Alias => States.AliasOf(Control);
+}

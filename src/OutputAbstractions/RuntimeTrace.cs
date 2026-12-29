@@ -1,3 +1,6 @@
+using SharpSticks.InputSynthesis.Keyboard;
+using SharpSticks.InputSynthesis.Mouse;
+
 namespace SharpSticks.OutputAbstractions;
 
 public enum RuntimeRouteKind
@@ -15,6 +18,22 @@ public enum RuntimeRouteKind
 /// <param name="Layer">The name of the layer it belongs to.</param>
 /// <param name="Route">The route as it runs. Combined routes are expanded, equal ones merged.</param>
 public readonly record struct RuntimeRoute(RuntimeRouteKind Kind, string Layer, IRoute Route);
+
+public enum HeldControlKind
+{
+	OutputButton,
+	Key,
+	MouseButton,
+}
+
+/// <summary>Something that a macro holds down.</summary>
+/// <param name="Route">The number of the macro.</param>
+/// <param name="Kind">What it is.</param>
+/// <param name="Number">
+/// Its place in <see cref="ITraceableRuntime.OutputButtons"/>, the <see cref="Key.Code"/> of a key, or the number of an
+/// <see cref="OutputMouseButton"/>.
+/// </param>
+public readonly record struct HeldControl(int Route, HeldControlKind Kind, int Number);
 
 /// <summary>A runtime that can be watched while it runs.</summary>
 public interface ITraceableRuntime
@@ -36,7 +55,7 @@ public interface ITraceableRuntime
 	/// <summary>The programs that are watched.</summary>
 	ImmutableArray<IConditionSource> Conditions { get; }
 
-	/// <summary>The buttons that the runtime can press, by their place in <see cref="RuntimeTraceFrame.Held"/>.</summary>
+	/// <summary>The buttons that the runtime can press, by the number that a <see cref="HeldControl"/> has.</summary>
 	ImmutableArray<ButtonTarget> OutputButtons { get; }
 
 	/// <summary>
@@ -108,12 +127,12 @@ public readonly record struct RouteSample
 /// <summary>A copy of the values of one frame, for the watching thread. Reused for every read.</summary>
 public sealed class RuntimeTraceFrame
 {
-	internal RuntimeTraceFrame(int routeCount, int controlCount)
+	internal RuntimeTraceFrame(int routeCount, int controlCount, int maxHeld)
 	{
 		Samples = new RouteSample[routeCount];
 		Controls = new ControlSample[controlCount];
 		Presses = new int[2 * routeCount + controlCount];
-		Held = new ulong[routeCount];
+		HeldControls = new HeldControl[maxHeld];
 	}
 
 	/// <summary>By route number. Only watched routes have current values.</summary>
@@ -136,14 +155,11 @@ public sealed class RuntimeTraceFrame
 
 	internal readonly int[] Presses;
 
-	/// <summary>
-	/// By route number, for a macro: the buttons that it holds down, one bit for each of the first
-	/// <see cref="MaxHeld"/> of <see cref="ITraceableRuntime.OutputButtons"/>.
-	/// </summary>
-	public ulong[] Held { get; }
+	/// <summary>What the watched macros hold down, in any order.</summary>
+	public ReadOnlySpan<HeldControl> Held => HeldControls.AsSpan(0, HeldCount);
 
-	//TODO: the buttons after the first 64. A macro that holds one of them doesn't report it.
-	public const int MaxHeld = 64;
+	internal readonly HeldControl[] HeldControls;
+	internal int HeldCount;
 
 	public int Layer { get; internal set; }
 
@@ -181,7 +197,8 @@ public sealed class RuntimeTrace
 	// The inputs of all routes, then their outputs, then the controls.
 	private readonly int[] _Presses;
 	private readonly bool[] _WasPressed;
-	private readonly ulong[] _Held;
+	private readonly HeldControl[] _Held;
+	private int _HeldCount;
 	private volatile Request _Request;
 
 	// Odd while the loop writes a frame. The reader throws away what it copied if this has moved.
@@ -200,13 +217,13 @@ public sealed class RuntimeTrace
 	private long _LayerChangesWritten;
 	private long _LayerChangesRead;
 
-	internal RuntimeTrace(int routeCount, int controlCount, ITimeSource time, AutoResetEvent frameRequested, Action<RuntimeTrace?> attach)
+	internal RuntimeTrace(int routeCount, int controlCount, int maxHeld, ITimeSource time, AutoResetEvent frameRequested, Action<RuntimeTrace?> attach)
 	{
 		_Samples = new RouteSample[routeCount];
 		_Controls = new ControlSample[controlCount];
 		_Presses = new int[2 * routeCount + controlCount];
 		_WasPressed = new bool[_Presses.Length];
-		_Held = new ulong[routeCount];
+		_Held = new HeldControl[maxHeld];
 		_Request = new(0, new bool[routeCount], false);
 		_Time = time;
 		_FrameRequested = frameRequested;
@@ -245,7 +262,7 @@ public sealed class RuntimeTrace
 		return number;
 	}
 
-	public RuntimeTraceFrame CreateFrame() => new(_Samples.Length, _Controls.Length);
+	public RuntimeTraceFrame CreateFrame() => new(_Samples.Length, _Controls.Length, _Held.Length);
 
 	/// <summary>
 	/// Waits for a layer change, for a frame newer than <paramref name="last"/> once the clock has reached
@@ -301,7 +318,8 @@ public sealed class RuntimeTrace
 			{
 				_Samples.CopyTo(frame.Samples, 0);
 				_Presses.CopyTo(frame.Presses, 0);
-				_Held.CopyTo(frame.Held, 0);
+				var heldCount = _HeldCount;
+				_Held.AsSpan(0, heldCount).CopyTo(frame.HeldControls);
 				if (_HasControls)
 				{
 					_Controls.CopyTo(frame.Controls, 0);
@@ -314,6 +332,7 @@ public sealed class RuntimeTrace
 				if (Volatile.Read(ref _Version) == version)
 				{
 					frame.Layer = layer;
+					frame.HeldCount = heldCount;
 					frame.Timestamp = timestamp;
 					frame.Watch = request;
 					frame.Version = version;
@@ -356,6 +375,7 @@ public sealed class RuntimeTrace
 		_Timestamp = timestamp;
 		_FrameRequest = request.Number;
 		_HasControls = request.Controls;
+		_HeldCount = 0;
 		return request;
 	}
 
@@ -387,8 +407,15 @@ public sealed class RuntimeTrace
 
 	internal void Record(int route, in RouteSample sample) => _Samples[route] = sample;
 
-	/// <summary>In addition to <see cref="Record"/>, for a macro: the buttons it holds down.</summary>
-	internal void RecordHeld(int route, ulong held) => _Held[route] = held;
+	/// <summary>In addition to <see cref="Record"/>, for a macro: one of the things it holds down.</summary>
+	internal void RecordHeld(in HeldControl held)
+	{
+		// Only a custom action can hold more than its macro says.
+		if (_HeldCount < _Held.Length)
+		{
+			_Held[_HeldCount++] = held;
+		}
+	}
 
 	internal void EndFrame()
 	{

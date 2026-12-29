@@ -76,6 +76,10 @@
 	case CustomValueKinds.Key:
 		<div class="custom-pick">
 			<PickerButton Id="@id" Class="@($"b pick-what {css}")" Action="@choose" Title="@tip" Disabled="ReadOnly" Page="AskKey">@(Value is null || IsNull ? EmptyText : Plain)</PickerButton>
+			@if (!ReadOnly)
+			{
+				<CustomHear Work="Work" Id="@id" Name="@name" IsKey="true" OnPicked="HeardKey"/>
+			}
 			@ClearButton
 		</div>
 		break;
@@ -305,6 +309,13 @@
 	private void Heard(long number)
 	{
 		Store(JsonValue.Create(number), isTyped: false);
+		Work.EndStep();
+		StateHasChanged();
+	}
+
+	private void HeardKey(long usage)
+	{
+		Set(JsonSerializer.SerializeToNode(Key.FromKeyboard((int)usage), ProfileJsonContext.Default.Key));
 		Work.EndStep();
 		StateHasChanged();
 	}

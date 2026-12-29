@@ -1,0 +1,51 @@
+@* One part in the label of a group on a device picture. It lights up while its input is used, and a click selects that. *@
+@inherits LivePart
+<a class="pz-row @(_IsLit ? "lit" : null) @(Row.IsCurrent ? "cur" : null) @(IsPointed ? "at" : null) @(Row.IsRouted ? null : "none")" id="@Id" href="@Href" draggable="false" tabindex="@(IsEditing ? "-1" : "0")" data-part="@Row.Part.Key" data-action="" title="@Tip" aria-label="@($"{Row.Part.Word}, {Row.Out}{Row.More}")"
+   @attributes="@(IsEditing ? null : Cards?.On(Id, Row.Line?.End))" @onclick="args => OnPick.InvokeAsync(args)" @onpointerenter="() => OnPoint?.Invoke(true)" @onpointerleave="() => OnPoint?.Invoke(false)" @onpointerdown="args => OnDown.InvokeAsync(args)" @onpointerdown:stopPropagation="true"><PartSign Part="Row.Part"/><span class="pz-use">@Out</span><span class="pz-more">@More</span></a>
+
+@code {
+	private bool _IsLit;
+
+	[CascadingParameter] public ControlCards? Cards { get; set; }
+
+	[Parameter, EditorRequired] public string Id { get; set; } = null!;
+	[Parameter, EditorRequired] public PictureGroupLabel.RowVm Row { get; set; } = null!;
+
+	/// <summary>What it does, as far as there is room for it.</summary>
+	[Parameter] public string Out { get; set; } = string.Empty;
+
+	/// <summary>How many more things, likewise.</summary>
+	[Parameter] public string More { get; set; } = string.Empty;
+
+	/// <summary>Only while zones are edited. Otherwise the card says it all.</summary>
+	[Parameter] public string? Tip { get; set; }
+
+	/// <summary>The device, as the lists name it.</summary>
+	[Parameter, EditorRequired] public string Group { get; set; } = null!;
+
+	[Parameter] public string? Href { get; set; }
+	[Parameter] public bool IsEditing { get; set; }
+
+	/// <summary>The pointer is on it or on its zone.</summary>
+	[Parameter] public bool IsPointed { get; set; }
+
+	/// <summary>Is told when the pointer comes and goes.</summary>
+	[Parameter] public Action<bool>? OnPoint { get; set; }
+
+	[Parameter] public EventCallback<MouseEventArgs> OnPick { get; set; }
+	[Parameter] public EventCallback<PointerEventArgs> OnDown { get; set; }
+
+	protected override string? Key => Row.Line is { } line ? LiveControl.KeyOf(Group, line.Origin) : null;
+	protected override string? AlsoKey => Row.Line?.TwinOrigin is { } twin ? LiveControl.KeyOf(Group, twin) : null;
+
+	protected override bool Update()
+	{
+		var before = _IsLit;
+
+		// An axis is always somewhere.
+		_IsLit = Row.Line is { } line && !Row.Part.IsAxis && ShowsPress(IsPressed(line.Origin) || line.TwinOrigin is { } twin && IsPressed(twin));
+		return _IsLit != before;
+	}
+
+	private bool IsPressed(string origin) => Values?.Controls.Of(Group, origin)?.Value is { } value && value != 0.0;
+}

@@ -1,8 +1,9 @@
 @* In the details of an input: switches off everything inherited that the input does, in the mode that is being edited. *@
 @{
 	var layer = Work.Layer;
-	var own = InputBlocks.Own(layer, Control);
-	var inherited = own is null ? InputBlocks.Inherited(Work.Document, layer, Control) : null;
+	// Two inputs of the device can be one control in the lists. It is blocked if both are.
+	var own = Twin is null || InputBlocks.Own(layer, Twin) is not null ? InputBlocks.Own(layer, Control) : null;
+	var inherited = own is null && (Twin is null || InputBlocks.Inherited(Work.Document, layer, Twin) is not null) ? InputBlocks.Inherited(Work.Document, layer, Control) : null;
 	var mode = ModeTree.Name(layer);
 	var isAxis = Control is AxisSourceDto;
 }
@@ -59,6 +60,9 @@
 	/// <summary>The axis or button, as the list of inputs has it.</summary>
 	[Parameter, EditorRequired] public object Control { get; set; } = null!;
 
+	/// <summary>See <see cref="ControlLine.Twin"/>.</summary>
+	[Parameter] public object? Twin { get; set; }
+
 	/// <summary>Where the input is in the Inputs tab.</summary>
 	[Parameter] public string? Group { get; set; }
 
@@ -67,14 +71,14 @@
 
 	private void Block()
 	{
-		var (id, control) = (Work.Layer.Id, Control);
-		Work.Edit(document => InputBlocks.Block(document, id, control));
+		var (id, control, twin) = (Work.Layer.Id, Control, Twin);
+		Work.Edit(document => InputBlocks.Block(document, id, control) is var blocked && twin is not null ? InputBlocks.Block(blocked, id, twin) : blocked);
 	}
 
 	private void Unblock()
 	{
-		var (id, control) = (Work.Layer.Id, Control);
-		Work.Edit(document => InputBlocks.Unblock(document, id, control));
+		var (id, control, twin) = (Work.Layer.Id, Control, Twin);
+		Work.Edit(document => InputBlocks.Unblock(document, id, control) is var free && twin is not null ? InputBlocks.Unblock(free, id, twin) : free);
 	}
 
 	private void SetValue(BlockDto block, string? text)

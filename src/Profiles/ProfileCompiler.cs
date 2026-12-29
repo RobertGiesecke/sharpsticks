@@ -109,6 +109,12 @@ public static partial class ProfileCompiler
 		{
 			var layers = _Document.Layers.OrEmpty();
 			var main = layers.First(static layer => ProfileIds.IsMain(layer.Id));
+			// Before the layers, which ask what the routes read.
+			ImmutableArray<IConfigurableRoute> routes =
+			[
+				.._Document.LayerControls.OrEmpty().Select(ToControl),
+				.._Document.Routes.OrEmpty().SelectMany(ToRoutes),
+			];
 			var compiled = new CompiledProfile
 			{
 				Name = profile.Name,
@@ -118,11 +124,7 @@ public static partial class ProfileCompiler
 					OnDeactivated = Actions(main.OnDeactivated),
 				},
 				Layers = [..layers.Where(static layer => !ProfileIds.IsMain(layer.Id)).Select(ToLayer)],
-				Routes =
-				[
-					.._Document.LayerControls.OrEmpty().Select(ToControl),
-					.._Document.Routes.OrEmpty().SelectMany(ToRoutes),
-				],
+				Routes = routes,
 				UsedDevices = [],
 				SynthesizesInput = SynthesizesInput(),
 			};
@@ -172,7 +174,7 @@ public static partial class ProfileCompiler
 			{
 				AxisToMouseRouteDto or AxisToScrollRouteDto => true,
 				ButtonRouteDto button => button.Target is not OutputButtonTargetDto,
-				ZonesRouteDto zones => zones.Zones.OrEmpty().Any(static zone => zone.Target is not OutputButtonTargetDto),
+				ZonesRouteDto zones => zones.Bound.Any(static zone => zone.Target is not OutputButtonTargetDto),
 				MacroRouteDto macro => macro.OnPress.OrEmpty().Any(IsInput) || macro.OnRelease.OrEmpty().Any(IsInput),
 				_ => false,
 			});
@@ -185,9 +187,16 @@ public static partial class ProfileCompiler
 		{
 			HideSameSource = layer.HideSameSource ?? true,
 			HideSameTarget = layer.HideSameTarget ?? false,
-			Blocks = [..layer.Blocks.OrEmpty().SelectMany(ToBlocks)],
+			Blocks = [.._Document.AllBlocks(layer, IsRead).SelectMany(ToBlocks)],
 			OnActivated = Actions(layer.OnActivated),
 			OnDeactivated = Actions(layer.OnDeactivated),
+		};
+
+		private bool IsRead(AxisSourceDto source) => source switch
+		{
+			DeviceAxisSourceDto axis => _UsedDevices.Contains(axis.Device, ProfileIds.Comparer),
+			ComputedAxisSourceDto computed => _Computed.Keys.Contains(computed.Source, ProfileIds.Comparer),
+			_ => true,
 		};
 
 		private IConfigurableRoute ToControl(LayerControlDto control) => control switch
@@ -223,7 +232,7 @@ public static partial class ProfileCompiler
 					Modifier = Modifier(axis.Modifier, TuneOf(axis)),
 				},
 			],
-			ZonesRouteDto zones => zones.Zones.OrEmpty().Select(zone => (IConfigurableRoute)ToZone(zones.Source, zone)),
+			ZonesRouteDto zones => zones.Bound.Select(zone => (IConfigurableRoute)ToZone(zones.Source, zone, zone.Target!)),
 			AxisToMouseRouteDto mouse => [ToMouse(mouse)],
 			AxisToScrollRouteDto scroll => [ToScroll(scroll)],
 			MacroRouteDto macro =>
@@ -251,12 +260,12 @@ public static partial class ProfileCompiler
 			_ => throw Unknown(route),
 		};
 
-		private AxisZoneRoute ToZone(AxisSourceDto source, ZoneDto zone)
+		private AxisZoneRoute ToZone(AxisSourceDto source, ZoneDto zone, ButtonTargetDto target)
 		{
 			var route = new AxisZoneRoute
 			{
 				Source = Source(source, hasRouteSettings: true),
-				Target = Target(zone.Target),
+				Target = Target(target),
 				Min = zone.Min,
 				Max = zone.Max,
 			};

@@ -66,6 +66,8 @@
 				               OnChange="value => SetEdge(isEnd: false, value!.Value, nameof(Setting.Min))"/>
 				<DetailsNumber Id="@Field(id, Setting.Max)" Action="Edit where the zone of the state ends" Label="To" Tip="Where the zone ends on the axis." Value="max" Step="0.01" Min="min" Max="strip.Highest" OnDone="Work.EndStep"
 				               OnChange="value => SetEdge(isEnd: true, value!.Value, nameof(Setting.Max))"/>
+				<DetailsNumber Id="@Field(id, Setting.Margin)" Action="Edit the margin of the zone of the state" Label="Margin" Tip="How far past an edge the axis must go before the state changes back. Keeps it from flickering." Value="States.Number(state, Setting.Margin)"
+				               Usual="AxisZoneState.DefaultMargin" Step="0.01" Min="0" OnDone="Work.EndStep" OnChange="SetMargin"/>
 			</div>
 			break;
 		case BuiltInSources.Program:
@@ -159,6 +161,9 @@
 	private void Set(string setting, string value) => Edit(state => States.With(state, setting, JsonValue.Create(value)));
 
 	private void SetEdge(bool isEnd, double value, string field) => Edit(state => States.WithEdge(state, isEnd, value), field);
+
+	/// <param name="value">Null for the usual one, which the profile then doesn't mention.</param>
+	private void SetMargin(double? value) => Edit(state => States.With(state, Setting.Margin, value is { } margin ? JsonValue.Create(margin) : null), nameof(Setting.Margin));
 
 	private void Invert(bool isInverted) => Edit(state => state with { Inverted = isInverted ? true : null });
 

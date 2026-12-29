@@ -29,7 +29,10 @@ public sealed class ProfileRuntime<TInputDevice, TOutputDevice> : IDisposable
 	private DeviceSupervisor<TInputDevice, TOutputDevice>? _Supervisor;
 
 	/// <summary>Empty once a reporter owns them.</summary>
-	private ImmutableArray<JoystickDevice> _UnusedDevices;
+	private readonly UnusedDevices? _Unused;
+
+	/// <summary>The reporter has <see cref="_Unused"/> now, and closes them.</summary>
+	private bool _IsUnusedTaken;
 
 	/// <summary>The input devices of a runtime that doesn't close them itself, see <see cref="ProfileOutputs{TOutputDevice}"/>.</summary>
 	internal ImmutableArray<JoystickDevice> OwnedInputs { get; init; } = [];
@@ -98,16 +101,16 @@ public sealed class ProfileRuntime<TInputDevice, TOutputDevice> : IDisposable
 	/// <param name="heldInputs">What it holds down.</param>
 	/// <param name="origins">Which profile routes the runtime's routes come from.</param>
 	/// <param name="aliases">The profile's devices by device id.</param>
-	/// <param name="unusedDevices">Connected devices of the profile that no route reads. Only live values show them.</param>
+	/// <param name="unused">The devices of the profile that no route reads. Only live values show them.</param>
 	internal ProfileRuntime(IOutputRuntimeContext<TInputDevice, TOutputDevice> runtime, HeldInputSynthesizer? heldInputs,
 		ImmutableArray<RouteOrigin> origins, ImmutableDictionary<int, string>? aliases = null,
-		ImmutableArray<JoystickDevice> unusedDevices = default)
+		UnusedDevices? unused = null)
 	{
 		_Runtime = runtime;
 		_HeldInputs = heldInputs;
 		_Origins = origins;
 		_Aliases = aliases ?? ImmutableDictionary<int, string>.Empty;
-		_UnusedDevices = unusedDevices.OrEmpty();
+		_Unused = unused;
 	}
 
 	/// <summary>The computed sources of the profile. Only live values need them.</summary>
@@ -125,7 +128,7 @@ public sealed class ProfileRuntime<TInputDevice, TOutputDevice> : IDisposable
 	/// <summary>What each device id stands for, as the profile says it.</summary>
 	internal IReadOnlyDictionary<int, InputDeviceIdentity>? Identities { get; init; }
 
-	/// <summary>Connected devices that belong to other devices of the profile, so that they are never taken for a missing one.</summary>
+	/// <summary>What stands for devices of the profile that no route reads, connected or not, so that it is never taken for a missing one.</summary>
 	internal ImmutableArray<InputDeviceIdentity> Reserved { get; init; } = [];
 
 	/// <summary>
@@ -160,7 +163,18 @@ public sealed class ProfileRuntime<TInputDevice, TOutputDevice> : IDisposable
 		}
 
 		var reserved = Reserved;
-		_Supervisor = new(_Runtime, inputs, inputs.WatchDevices(), new()
+		var watcher = inputs.WatchDevices();
+		if (watcher is not null && _Unused is { } unused)
+		{
+			watcher.DevicesMayHaveChanged += unused.Hint;
+			if (unused.Devices.Length < unused.Ids.Length)
+			{
+				// It may have been plugged in since the devices were opened.
+				unused.Hint();
+			}
+		}
+
+		_Supervisor = new(_Runtime, inputs, watcher, new()
 		{
 			Identities = Identities,
 			IsIgnored = device => VirtualOutputProducts.IsVirtualOutput(device.ProductGuid)
@@ -182,13 +196,12 @@ public sealed class ProfileRuntime<TInputDevice, TOutputDevice> : IDisposable
 	/// </summary>
 	public TelemetryReporter ReportTo(TelemetrySink sink)
 	{
-		var unusedDevices = _UnusedDevices;
-		_UnusedDevices = [];
+		_IsUnusedTaken = true;
 		return new((ITraceableRuntime)_Runtime, _Origins, sink)
 		{
 			IsWatch = typeof(TOutputDevice) == typeof(WatchOutputDevice),
 			Aliases = _Aliases,
-			UnusedDevices = unusedDevices,
+			Unused = _Unused,
 			ComputedSources = ComputedSources,
 			Outputs = OutputIds,
 		};
@@ -274,9 +287,9 @@ public sealed class ProfileRuntime<TInputDevice, TOutputDevice> : IDisposable
 			device.Dispose();
 		}
 
-		foreach (var device in _UnusedDevices)
+		if (!_IsUnusedTaken)
 		{
-			device.Dispose();
+			_Unused?.Dispose();
 		}
 	}
 }
@@ -411,7 +424,19 @@ public static class ProfileRuntime
 			throw;
 		}
 
-		return new(runtime, heldInputs, compiled.Origins, aliases, unused)
+		var identities = DeviceMatching.Declare(profile.Devices, deviceIds, DeviceMatching.CurrentPlatform)
+			.ToDictionary(static device => device.DeviceId, static device => device.Identity);
+		ImmutableArray<int> unusedIds = [..aliases.Keys.Where(id => !usedIds.Contains(id)).Order()];
+		return new(runtime, heldInputs, compiled.Origins, aliases, new(unused)
+		{
+			Ids = unusedIds,
+			List = inputs.EnumerateAvailableInputs,
+			Open = isWanted =>
+			{
+				using var opened = inputs.OpenInputDevices(isWanted);
+				return [..opened];
+			},
+		})
 		{
 			ComputedSources = compiled.ComputedSources,
 			// Two outputs can't have the same device.
@@ -424,9 +449,12 @@ public static class ProfileRuntime
 			CompileTuned = isTunable ? (id, modifier) => ProfileCompiler.CompileTuned(profile, deviceIds, customTypes, id, modifier) : null,
 			OwnedInputs = kept is not null ? [..used] : [],
 			Inputs = inputs,
-			Identities = DeviceMatching.Declare(profile.Devices, deviceIds, DeviceMatching.CurrentPlatform)
-				.ToDictionary(static device => device.DeviceId, static device => device.Identity),
-			Reserved = [..unused.Select(static device => new InputDeviceIdentity { ProductName = device.Name, ProductGuid = device.ProductGuid, InstanceGuid = device.InstanceGuid })],
+			Identities = identities,
+			Reserved =
+			[
+				..unused.Select(static device => new InputDeviceIdentity { ProductName = device.Name, ProductGuid = device.ProductGuid, InstanceGuid = device.InstanceGuid }),
+				..unusedIds.Where(id => unused.All(device => device.DeviceId != id)).Select(id => identities[id]),
+			],
 			MissingDevices = missing,
 		};
 

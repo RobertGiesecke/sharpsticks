@@ -158,7 +158,7 @@ public static partial class ProfileValidator
 			{
 				AxisToMouseRouteDto or AxisToScrollRouteDto => true,
 				ButtonRouteDto button => button.Target is not OutputButtonTargetDto,
-				ZonesRouteDto zones => zones.Zones.OrEmpty().Any(static zone => zone.Target is not OutputButtonTargetDto),
+				ZonesRouteDto zones => zones.Bound.Any(static zone => zone.Target is not OutputButtonTargetDto),
 				MacroRouteDto macro => macro.OnPress.OrEmpty().Any(IsInput) || macro.OnRelease.OrEmpty().Any(IsInput),
 				_ => false,
 			};
@@ -407,7 +407,7 @@ public static partial class ProfileValidator
 					case ButtonRouteDto button when walker.SentBy(button.Target) is { } control:
 						return [control];
 					case ZonesRouteDto zones:
-						return zones.Zones.OrEmpty().Select(zone => walker.SentBy(zone.Target)).OfType<CircleControl>();
+						return zones.Bound.Select(zone => walker.SentBy(zone.Target!)).OfType<CircleControl>();
 					case AxisToMouseRouteDto mouse:
 						return [CircleControl.Of(mouse.Direction)];
 					case AxisToScrollRouteDto scroll when CircleControl.Of(scroll.Axis) is { } wheel:

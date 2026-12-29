@@ -19,10 +19,11 @@ public static partial class ProfileCompiler
 			ImmutableArray<RouteReference>? replaces = route.Replaces is null
 				? null
 				: [..route.Replaces.OrEmpty().SelectMany(References)];
+			var bound = (route as ZonesRouteDto)?.Bound ?? [];
 			for (var index = 0; index < routes.Length; index++)
 			{
 				// Each zone is a route of its own in the runtime, and can be named alone.
-				var id = route is ZonesRouteDto zones ? zones.Zones[index].Id : route.Id;
+				var id = bound.IsEmpty ? route.Id : bound[index].Id;
 				var isNamed = _NamedRoutes.Contains(route.Id) || _NamedRoutes.Contains(id);
 				yield return isMain && !isNamed
 					? routes[index]
@@ -31,9 +32,7 @@ public static partial class ProfileCompiler
 		}
 
 		private IEnumerable<RouteReference> References(string id) =>
-			_Document.Routes.OrEmpty().FirstOrDefault(route => ProfileIds.Comparer.Equals(route.Id, id)) is ZonesRouteDto zones
-				? zones.Zones.OrEmpty().Select(static zone => (RouteReference)zone.Id)
-				: [id];
+			_Document.RuntimeIds(id).Select(static name => (RouteReference)name);
 
 		private IEnumerable<LayerBlock> ToBlocks(BlockDto block)
 		{

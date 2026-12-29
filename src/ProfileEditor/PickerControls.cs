@@ -66,7 +66,7 @@ public static class PickerControls
 	private static PickerPage Input(Workspace work, string title, Func<object, bool> accepts, Func<Picked<object>, PickerPage?> done, bool asksName, string device = "") =>
 		Controls("input", title, Lines(ControlsModel.Inputs(work, allDirections: true), accepts), done, [], typed => PickerCustom.NewInputs(work, typed, accepts, done),
 			// The device can have more than the profile knows.
-			(live, control) => Lines(ControlsModel.Inputs(work, live, allDirections: true), accepts).FirstOrDefault(entry => entry.Group.Id == control.Group && entry.Line.Origin == control.Origin),
+			(live, control) => Lines(ControlsModel.Inputs(work, live, allDirections: true), accepts).FirstOrDefault(entry => entry.Group.Id == control.Group && entry.Line.Is(control.Origin)),
 			(list, heard) => Heard(work, list, heard, accepts), Hears(accepts, device), asksName);
 
 	/// <summary>The kinds of controls that the app listens for when a question takes these answers.</summary>
@@ -122,7 +122,7 @@ public static class PickerControls
 
 			// Hole 8: it comes into the profile under the system's name, in the step that uses its control. With a shared
 			// device file that is a device of the file, which is written before the profile is saved.
-			var (id, name) = (DevicesEdits.NewId(devices.Keys, device.ProductName, "device"), FreeName(devices.Values, device.ProductName));
+			var (id, name) = (DevicesEdits.NewInputId(work.Document, device.ProductName), FreeName(devices.Values, device.ProductName));
 			alias = id;
 			outside = DevicesChoices.HardwareKey(device);
 			prepare = document => document.Devices?.ContainsKey(id) == true ? document : DevicesEdits.AddInput(document, list.System, id, name, device);
@@ -310,6 +310,9 @@ public static class PickerControls
 		{
 			Text = entry.Line.End.Name,
 			Sub = entry.Line.End.Origin,
+			Words = entry.Line.Words,
+			Hardware = entry.Line.Hardware,
+			IsPartInSub = !entry.Line.IsCalledByLabel,
 			Category = Category(entry.Line),
 			IsTaken = IsTaken(entry.Line),
 			Warning = warn?.Invoke(entry.Line.Control!),
@@ -320,8 +323,10 @@ public static class PickerControls
 
 		PickerItem Unused((ControlGroup Group, ControlLine Line) entry) => new()
 		{
-			Text = entry.Line.Origin,
+			Text = entry.Line.Label,
 			Sub = entry.Group.Name,
+			Words = entry.Line.Words,
+			Hardware = entry.Line.Hardware,
 			Category = Category(entry.Line),
 			IsTaken = IsTaken(entry.Line),
 			Warning = warn?.Invoke(entry.Line.Control!),
@@ -333,7 +338,7 @@ public static class PickerControls
 
 		PickerItem Outside(HeardLine found, Func<ProfileDocument, ProfileDocument> prepare) => new()
 		{
-			Text = found.Line.Origin,
+			Text = found.Line.Label,
 			Sub = $"{found.Group.Name}, {NotInProfile}",
 			Category = Category(found.Line),
 			IsTaken = IsTaken(found.Line),
@@ -369,7 +374,7 @@ public static class PickerControls
 
 			return null;
 		}, isOutput ? null : (live, control) => Lines(ControlsModel.Inputs(work, live), static _ => true)
-			.FirstOrDefault(entry => entry.Group.Id == control.Group && entry.Line.Origin == control.Origin),
+			.FirstOrDefault(entry => entry.Group.Id == control.Group && entry.Line.Is(control.Origin)),
 			isOutput ? null : (list, heard) => Heard(work, list, heard, static _ => true), isOutput ? default : Hears(static _ => true));
 	}
 
@@ -396,8 +401,10 @@ public static class PickerControls
 
 		PickerItem Item((ControlGroup Group, ControlLine Line) entry, Func<Picked<object>, PickerPage?>? then = null) => new()
 		{
-			Text = entry.Line.Origin,
+			Text = entry.Line.Label,
 			Sub = name.Length > 0 && entry.Line.End.Rename is null ? $"{entry.Group.Name}, keeps its own name" : entry.Group.Name,
+			Words = entry.Line.Words,
+			Hardware = entry.Line.Hardware,
 			Category = Category(entry.Line),
 			IsTaken = IsTaken(entry.Line),
 			Of = entry.Line.End,
@@ -409,13 +416,13 @@ public static class PickerControls
 
 	private static PickerPage Name(string device, ControlLine line, Func<ProfileDocument, string?, ProfileDocument> rename, Func<Picked<object>, PickerPage?> done) => new()
 	{
-		Title = $"Name for {device}, {line.Origin}",
+		Title = $"Name for {device}, {line.Label}",
 		IsText = true,
 		Create = typed =>
 		[
 			new()
 			{
-				Text = typed.Length > 0 ? $"Save as “{typed}”" : $"Keep the name “{line.Origin}”",
+				Text = typed.Length > 0 ? $"Save as “{typed}”" : $"Keep the name “{line.Label}”",
 				IsNew = true,
 				Choose = () => done(new(line.Control!, typed.Length > 0 ? document => rename(document, typed) : null)),
 			},

@@ -554,18 +554,16 @@
 		await OnOpen.InvokeAsync(new() { Id = profileId, IsImport = isImport, IsNew = isNew });
 	}
 
-	private Task CreateAsync(string name) => StoreAsync(name, null, Work is null ? null : new ProfileDocument
+	private Task CreateAsync(string name) => StoreAsync(name, null, Work is null ? null : LibraryEdits.WithDevicesForNew(Work, new()
 	{
 		FormatVersion = ProfileDocument.CurrentFormatVersion,
 		Id = Work.ProfileId,
-		DeviceFile = Work.Document.DeviceFile,
-		Devices = Work.Document.Devices,
 		Outputs = Work.Document.Outputs,
 		Layers = [new() { Id = LayerDto.MainId }],
-	});
+	}));
 
 	// The copy has what the page shows, also what isn't applied yet.
-	private Task CopyAsync(string name) => StoreAsync(name, Work!.ProfileId, Work.Pending > 0 ? Work.Document : null);
+	private Task CopyAsync(string name) => StoreAsync(name, Work!.ProfileId, Work.NeedsDraft ? Work.Document : null);
 
 	private Task StoreAsync(string name, string? copyOf, ProfileDocument? document) => Try(async () =>
 	{

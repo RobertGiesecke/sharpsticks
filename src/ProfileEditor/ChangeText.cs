@@ -36,11 +36,12 @@ public sealed record ChangeText(string Item, string Setting)
 			"outputs" when id.Length > 0 => Find(document => document.Outputs?.GetValueOrDefault(id) is { } output ? output.Name ?? $"vJoy {output.DeviceId}" : null, "Output"),
 			"name" => "Profile name",
 			"layers" => "Modes",
+			"ui" => id == EditorSession.ImportDoneKey ? "Summary of the import" : "Settings of the editor",
 			var other => CustomText.Words(other),
 		};
 
 		// The item's own ids say nothing. What is in a source, target or modifier is named by its last part.
-		var setting = PictureSetting(ours, theirs, change) ?? (IsTabOrder(change) ? TabOrder : null) ?? (change.IsOrder ? "Order" : path.Length > 2 ? SettingOf(path) : string.Empty);
+		var setting = PictureSetting(ours, theirs, change) ?? (IsTabOrder(change) ? TabOrder : null) ?? (change.IsOrder ? "Order" : path.Length > 2 ? SettingOf(ours, theirs, path) : string.Empty);
 		return new(item, setting) { End = id.Length > 0 ? EndOf(ours, path[0], id) : null };
 
 		string Find(Func<ProfileDocument, string?> name, string otherwise) => name(ours) ?? name(theirs) ?? otherwise;
@@ -95,6 +96,7 @@ public sealed record ChangeText(string Item, string Setting)
 	}
 
 	public const string TabOrder = "Place among the device tabs";
+	public const string Pictures = "Pictures";
 
 	/// <summary>The user has moved the device's tab (<see cref="DevicesEdits.MoveInput"/>). The number itself says nothing to anybody.</summary>
 	public static bool IsTabOrder(ProfileChange change) => change.Path is ["devices", _, "ui", ..] path && path.Length switch
@@ -103,6 +105,9 @@ public sealed record ChangeText(string Item, string Setting)
 		4 => path[3] == DevicesEdits.OrderKey,
 		_ => false,
 	};
+
+	/// <summary>The place of the tab is among what a change of all the editor's data of a device came or went with.</summary>
+	public static bool HasTabOrder(ProfileChange change) => (change.Before ?? change.After) is { } json && JsonNode.Parse(json) is JsonObject items && items.ContainsKey(DevicesEdits.OrderKey);
 
 	private static bool OnlyOrder(string? json) => json is null || JsonNode.Parse(json) is JsonObject items && items.All(static item => item.Key == DevicesEdits.OrderKey);
 
@@ -117,7 +122,7 @@ public sealed record ChangeText(string Item, string Setting)
 
 		if (path.Length == 4)
 		{
-			return change.IsOrder ? "Order of the pictures" : "Pictures";
+			return change.IsOrder ? "Order of the pictures" : Pictures;
 		}
 
 		var alias = path[1];
@@ -130,20 +135,23 @@ public sealed record ChangeText(string Item, string Setting)
 		}
 
 		var zone = Find(ours)?.Zones.FirstOrDefault(zone => zone.Id == path[6]) ?? Find(theirs)?.Zones.FirstOrDefault(zone => zone.Id == path[6]);
-		var control = zone is null ? null : PictureEdits.ControlOf(alias, zone) switch
+		var control = zone is null ? null : WholeOf(ours, zone) ?? WholeOf(theirs, zone) ?? PictureEdits.ControlOf(alias, zone) switch
 		{
 			AxisSourceDto axis => new RouteText(ours).Source(axis).Name,
-			HatSourceDto hat => $"Hat {hat.Hat}",
+			HatSourceDto hat when zone.Direction is null => $"Hat {hat.Hat}",
 			ButtonSourceDto button => new RouteText(ours).Source(button).Name,
 			_ => null,
 		};
 		var what = control is null ? $"{name}, zone" : $"{name}, zone of {control}";
-		return path.Length == 7 ? what : $"{what}, {path[^1] switch { "x" or "y" => "place", "width" or "height" => "size", "axis" or "button" or "hat" => "control", var other => Lower(CustomText.Words(other)) }}";
+		return path.Length == 7 ? what : $"{what}, {path[^1] switch { "x" or "y" => "place", "width" or "height" => "size", "axis" or "button" or "hat" or "direction" or "group" => "control", var other => Lower(CustomText.Words(other)) }}";
+
+		string? WholeOf(ProfileDocument document, PictureZone zone) =>
+			document.Devices?.GetValueOrDefault(alias) is { } device && LinkedZones.WholeOf(device, zone) is { } id ? InputNames.OfGroup(device, id) : null;
 
 		static string Lower(string text) => text.Length == 0 ? text : char.ToLowerInvariant(text[0]) + text[1..];
 	}
 
-	private static string SettingOf(ImmutableArray<string> path)
+	private static string SettingOf(ProfileDocument ours, ProfileDocument theirs, ImmutableArray<string> path)
 	{
 		switch (path)
 		{
@@ -156,23 +164,72 @@ public sealed record ChangeText(string Item, string Setting)
 				return "Blocked";
 			// A device has many controls, so the setting says whose it is.
 			case ["devices", _, "axes" or "buttons" or "hats", var control, .. var rest]:
-				var which = path[2] switch
+				DeviceInput? input = path[2] switch
 				{
-					"axes" => Enum.TryParse<Axis>(control, ignoreCase: true, out var axis) ? RouteText.AxisName(axis) : control,
-					"buttons" => $"Button {control}",
-					_ => $"Hat {control}",
+					"axes" when Enum.TryParse<Axis>(control, ignoreCase: true, out var axis) => DeviceInput.Of(axis),
+					"buttons" when int.TryParse(control, out var button) => DeviceInput.OfButton(button),
+					"hats" when int.TryParse(control, out var hat) && rest is ["directions", var way, ..] && HatDto.TryParseDirection(way, out var direction) => DeviceInput.OfHat(hat, direction),
+					_ => null,
 				};
+				var which = input is { } known ? InputNames.Shown(ours.Devices?.GetValueOrDefault(path[1]) ?? theirs.Devices?.GetValueOrDefault(path[1]), known)
+					: path[2] == "hats" ? $"Hat {control}"
+					: control;
 				return rest.Length == 0 ? which : $"{which}, {Lower(CustomText.Words(rest[^1]))}";
+			case ["devices", _, "hats"]:
+				return "Names of hats";
+			case ["devices", _, "ui"]:
+				return Pictures;
+			case ["devices", _, "groups"]:
+				return GroupedInputs;
+			case ["devices", var alias, "groups", var id, .. var rest]:
+				var name = GroupName(ours, alias, id) ?? GroupName(theirs, alias, id);
+				return rest switch
+				{
+					_ when name is null => GroupedInputs,
+					[] => $"{GroupedInputs}, {name}",
+					["parts"] => $"{name}, inputs",
+					["parts", var part, ..] => $"{name} {PartWord(ours, alias, id, part) ?? PartWord(theirs, alias, id, part) ?? part}",
+					_ => $"{name}, {Lower(CustomText.Words(rest[^1]))}",
+				};
 		}
 
-		var name = CustomText.Words(path[^1]);
+		var last = CustomText.Words(path[^1]);
 		return path[^2] switch
 		{
-			"target" or "source" => ChangeWords.OfEnd(path[^2], name),
-			_ => name,
+			"target" or "source" => ChangeWords.OfEnd(path[^2], last),
+			_ => last,
 		};
 
 		static string Lower(string text) => text.Length == 0 ? text : char.ToLowerInvariant(text[0]) + text[1..];
+	}
+
+	private const string GroupedInputs = "Grouped inputs";
+
+	private static string? GroupName(ProfileDocument document, string alias, string id) =>
+		document.Devices?.GetValueOrDefault(alias) is { } device && device.Groups?.ContainsKey(id) == true ? InputNames.OfGroup(device, id) : null;
+
+	private static string? PartWord(ProfileDocument document, string alias, string id, string part) =>
+		document.Devices?.GetValueOrDefault(alias)?.Groups?.GetValueOrDefault(id) is { } group ? GroupParts.Find(group.Kind, part)?.Word : null;
+
+	/// <summary>What is grouped in one state of a profile. Null if the path is about something else.</summary>
+	private static string? Grouped(ProfileDocument document, ImmutableArray<string> path)
+	{
+		var groups = path is ["devices", var alias, "groups", ..] ? document.Devices?.GetValueOrDefault(alias)?.Groups : null;
+		return path switch
+		{
+			// A name is all that a hat has, itself or for its directions.
+			["devices", var having, "hats"] => document.Devices?.GetValueOrDefault(having)?.Hats is { } hats ? Named(hats) : "none",
+			["devices", _, "groups"] => groups is null ? "none" : string.Join(", ", groups.Keys.Select(id => GroupName(document, path[1], id))),
+			["devices", _, "groups", var id, .. var rest] when rest is [] or ["name"] => GroupName(document, path[1], id) ?? "none",
+			["devices", _, "groups", var id, "parts"] => groups?.GetValueOrDefault(id)?.Parts is { Count: > 0 } parts ? string.Join(", ", parts.Values.Select(Inputs)) : "none",
+			["devices", _, "groups", var id, "parts", var part, ..] => groups?.GetValueOrDefault(id)?.Parts?.GetValueOrDefault(part) is { } known ? Inputs(known) : "not set",
+			_ => null,
+		};
+
+		static string Inputs(GroupPartDto part) => string.Join(" and ", part.Inputs.Select(InputNames.Word));
+
+		static string Named(ImmutableSortedDictionary<string, HatDto> hats) =>
+			string.Join(", ", hats.Values.SelectMany(static hat => (hat.Directions?.Values.Select(static way => way.Name) ?? []).Prepend(hat.Name)).Where(static name => !string.IsNullOrEmpty(name)));
 	}
 
 	/// <summary>The value that a change leads to.</summary>
@@ -194,6 +251,11 @@ public sealed record ChangeText(string Item, string Setting)
 				"onActivated" => Steps(document, of?.OnActivated),
 				_ => Steps(document, of?.OnDeactivated),
 			};
+		}
+
+		if (Grouped(document, path) is { } grouped)
+		{
+			return grouped;
 		}
 
 		if (json is null)

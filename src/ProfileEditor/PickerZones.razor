@@ -3,7 +3,7 @@
 {
 	var index = number;
 	var zone = Route.Zones[index];
-	<div class="zone pick-zone" data-zone="@zone.Id" data-about="@($"Zone {index + 1}, {zone.Name ?? Text.Target(zone.Target).Name}")" @key="zone.Id">
+	<div class="zone pick-zone" data-zone="@zone.Id" data-about="@($"Zone {index + 1}, {Text.Zone(zone)}")" @key="zone.Id">
 		<DetailsNumber Id="@($"zone-{index}-from")" Action="Edit where the zone starts" Label="From" Tip="Where the zone starts on the axis." Value="zone.Min" Step="0.01" Min="ZoneStrip.Of(Source).Lowest" Max="zone.Max" ReadOnly="ReadOnly" OnDone="Work.EndStep"
 		               OnChange="value => Edit(zone.Id, current => current with { Min = value!.Value }, nameof(zone.Min))"/>
 		<DetailsNumber Id="@($"zone-{index}-to")" Action="Edit where the zone ends" Label="To" Tip="Where the zone ends on the axis." Value="zone.Max" Step="0.01" Min="zone.Min" Max="1" ReadOnly="ReadOnly" OnDone="Work.EndStep"
@@ -20,9 +20,12 @@
 				}
 			</select></label>
 		<div class="pick-zone-out">
-			<PickerButton Id="@($"zone-{index}-output")" Action="Change output of the zone…" Class="b pick-what" Disabled="ReadOnly" Title="Where the button goes. Click to choose another output." Of="Text.Target(zone.Target)"
-			              Page="() => ChangeOutput(zone.Id)">@(zone.Name ?? Text.Target(zone.Target).Name)</PickerButton>
-			<ControlLink End="Text.Target(zone.Target)" IsIcon="true"/>
+			<PickerButton Id="@($"zone-{index}-output")" Action="Change output of the zone…" Class="b pick-what" Disabled="ReadOnly" Title="Where the button goes. Click to choose another output." Of="zone.Target is { } sent ? Text.Target(sent) : null"
+			              Page="() => ChangeOutput(zone.Id)">@Text.Zone(zone)</PickerButton>
+			@if (zone.Target is { } target)
+			{
+				<ControlLink End="Text.Target(target)" IsIcon="true"/>
+			}
 			@* A route without a zone would do nothing. Deleting the route is the way to that. *@
 			@if (!ReadOnly && Route.Zones.Length > 1)
 			{

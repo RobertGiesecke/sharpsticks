@@ -40,7 +40,7 @@ public partial class Editor
 
 	// By the key of the workspace.
 	private readonly Dictionary<string, SyncedState> _Synced = new(ProfileIds.Comparer);
-	private readonly TypedNumber _TypedNumber = new();
+	private TypedNumber _TypedNumber = null!;
 	private CancellationTokenSource? _DraftWait;
 
 	/// <summary>Since when there is something to save.</summary>
@@ -80,7 +80,7 @@ public partial class Editor
 	}
 
 	/// <summary>Whether the page has more of a profile than the app: changes that wait, or the steps for undo.</summary>
-	private static bool IsWorthKeeping(Workspace work) => work.Pending > 0 || work.CanUndo || work.CanRedo;
+	private static bool IsWorthKeeping(Workspace work) => work.NeedsDraft || work.CanUndo || work.CanRedo;
 
 	/// <summary>Waits for an answer. Until then nothing can be edited, which would replace the draft.</summary>
 	private OldDraft? _OldDraft;
@@ -91,8 +91,43 @@ public partial class Editor
 	/// <summary>With the keyboard it goes without the pointer: a reload, or closing the tab if the browser tells the page of that key.</summary>
 	private static bool IsLeaving(KeyboardEventArgs args) => args.Key == "F5" || ((args.CtrlKey || args.MetaKey) && args.Key is "r" or "R" or "w" or "W" or "F4");
 
-	private bool HasUnsavedDraft(Workspace? work) =>
-		work is not null && !(_Synced.TryGetValue(work.Key, out var synced) && ReferenceEquals(work.Document, synced.Document));
+	/// <summary>What the app gets just now. It hasn't answered yet.</summary>
+	private (string Key, ProfileDocument Document)? _Sending;
+
+	/// <summary>
+	/// Whether the app doesn't have what the page shows: neither as what it was sent last, answered or not, nor in the file of
+	/// the device library. What it had before a save that is under way doesn't count: undo leads back to exactly that.
+	/// </summary>
+	private bool HasUnsavedDraft(Workspace? work)
+	{
+		if (work is null)
+		{
+			return false;
+		}
+
+		var known = _Sending is { } sending && ProfileIds.Comparer.Equals(sending.Key, work.Key) ? sending.Document
+			: _Synced.TryGetValue(work.Key, out var synced) ? synced.Document
+			: null;
+		return !ReferenceEquals(work.Document, known) || Shared.ToSave(work) is not null;
+	}
+
+	/// <summary>The app has answered. Whatever was done here since is saved next, also if it was only taken back.</summary>
+	private void SaveWhatIsLeft(Workspace work)
+	{
+		if (!HasUnsavedDraft(work))
+		{
+			return;
+		}
+
+		if (work == _Work)
+		{
+			SaveDraftSoon();
+		}
+		else
+		{
+			_ = SaveDraftAsync(work);
+		}
+	}
 
 	/// <summary>Names the branch, and which state of it this page knows.</summary>
 	private void WriteState(Utf8JsonWriter json, Workspace work)
@@ -132,10 +167,14 @@ public partial class Editor
 			{
 				old = new() { Document = draft, SavedAt = state.SavedAt };
 			}
-			else if (ProfileJson.Write(draft) != ProfileJson.Write(document))
+			else
 			{
-				// One step, because the single changes are not kept. A branch that has just started has none.
-				work.Edit(_ => draft);
+				work.Remember(draft);
+				if (ProfileJson.Write(draft) != ProfileJson.Write(work.Document))
+				{
+					// One step, because the single changes are not kept. A branch that has just started has none.
+					work.Edit(_ => draft);
+				}
 			}
 		}
 
@@ -153,8 +192,8 @@ public partial class Editor
 			return;
 		}
 
-		_UnsavedSince ??= Stopwatch.GetTimestamp();
-		var left = _LongestDelay - Stopwatch.GetElapsedTime(_UnsavedSince.Value);
+		_UnsavedSince ??= Clock.GetTimestamp();
+		var left = _LongestDelay - Clock.GetElapsedTime(_UnsavedSince.Value);
 		var delay = _IsPressed || left > _DraftDelay ? _DraftDelay : left > TimeSpan.Zero ? left : TimeSpan.Zero;
 		KeepPlaceSoon();
 		_DraftWait?.Cancel();
@@ -165,11 +204,11 @@ public partial class Editor
 		{
 			try
 			{
-				await Task.Delay(delay, cancellation);
+				await Task.Delay(delay, Clock, cancellation);
 
 				while (_TypedNumber.IsHalf)
 				{
-					await Task.Delay(_Turn, cancellation);
+					await Task.Delay(_Turn, Clock, cancellation);
 				}
 			}
 			catch (OperationCanceledException)
@@ -192,7 +231,7 @@ public partial class Editor
 		// One at a time: each names the state that the one before has made.
 		while (_IsSaving || _IsBranching)
 		{
-			await Task.Delay(_Turn);
+			await Task.Delay(_Turn, Clock);
 		}
 
 		// Apply decides what is left to save. It comes back here.
@@ -208,21 +247,28 @@ public partial class Editor
 		}
 
 		var document = work!.Document;
-		var isStored = false;
+		var (isStored, isAnswered) = (false, false);
 		_IsSaving = true;
 		try
 		{
 			// The devices of a shared file go to that file first. If nothing else was changed, that is all.
-			if (!await SaveDevicesAsync(work) || SettleDevicesOnly(work))
+			if (!await SaveDevicesAsync(work))
 			{
 				return;
 			}
 
+			if (!HasUnsavedDraft(work) || SettleDevicesOnly(work))
+			{
+				isAnswered = true;
+				return;
+			}
+
 			document = work.Document;
-			var reply = await _Host!.AskAsync(work.Pending > 0 ? "draft.save" : "draft.discard", json =>
+			_Sending = (work.Key, document);
+			var reply = await _Host!.AskAsync(work.NeedsDraft ? "draft.save" : "draft.discard", json =>
 			{
 				WriteState(json, work);
-				if (work.Pending > 0)
+				if (work.NeedsDraft)
 				{
 					json.WriteNumber("baseRevision", work.Revision);
 					if (work.Cause is { } cause)
@@ -237,6 +283,7 @@ public partial class Editor
 			work.Cause = null;
 			_UnsavedSince = null;
 			_Synced[work.Key] = new(document, reply.GetProperty("serial").GetInt64());
+			isAnswered = true;
 			isStored = reply.TryGetProperty("stored", out _);
 			if (isStored)
 			{
@@ -267,7 +314,11 @@ public partial class Editor
 		}
 		finally
 		{
-			_IsSaving = false;
+			(_IsSaving, _Sending) = (false, null);
+			if (isAnswered)
+			{
+				SaveWhatIsLeft(work);
+			}
 		}
 
 		if (_Merge is { IsDue: true })

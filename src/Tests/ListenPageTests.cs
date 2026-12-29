@@ -345,6 +345,26 @@ public sealed class ListenClientTests
 		Assert.Equal(1, Assert.Single(client.Heard).Candidate.Presses);
 	}
 
+	[Theory]
+	[InlineData("Tab", true)]
+	[InlineData("Enter", true)]
+	[InlineData("ArrowUp", true)]
+	[InlineData("F2", true)]
+	[InlineData("A", true)]
+	[InlineData("LeftGui", false)]
+	[InlineData("Escape", false)]
+	public void WhereOneKeyIsAskedFor_ThoseOfThePageCountToo_ExceptEscape(string key, bool counts)
+	{
+		_HasFocus = true;
+		using var client = new ListenClient(new HostConnection(), () => _Focus, () => FromMilliseconds(_Now)) { TakesPageKeys = true };
+		client.OnListening(Json(Listening));
+
+		client.OnCandidate(Key(1, 1, key));
+		Wait(client, 1000);
+
+		Assert.Equal(counts ? 1 : 0, client.Heard.Count);
+	}
+
 	[Fact]
 	public void AShortcutWithCtrl_IsNoAnswerInThePage_AndCtrlByItselfIs()
 	{

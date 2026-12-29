@@ -114,23 +114,27 @@ public static class PictureEdits
 	/// <summary>The zone for another control of its device. Anything else leaves it as it is.</summary>
 	/// <param name="alias">The device of the picture: a zone can't stand for a control of another one.</param>
 	/// <param name="control">A source as a route has it.</param>
-	public static PictureZone Assigned(PictureZone zone, string alias, object? control) => control switch
+	/// <param name="device">For its groups: a direction of a hat that is in one can have a zone of its own.</param>
+	public static PictureZone Assigned(PictureZone zone, string alias, object? control, DeviceDto? device = null) => control switch
 	{
 		DeviceAxisSourceDto axis when IsOf(alias, axis.Device) => zone.Without() with { Axis = axis.Axis },
 		DeviceButtonSourceDto button when IsOf(alias, button.Device) => zone.Without() with { Button = button.Button },
-		// One zone stands for a whole hat, not for one of its directions.
-		HatSourceDto hat when IsOf(alias, hat.Device) => zone.Without() with { Hat = hat.Hat },
+		// Without a group one zone stands for the whole hat, not for one of its directions.
+		HatSourceDto hat when IsOf(alias, hat.Device) => zone.Without() with
+		{
+			Hat = hat.Hat, Direction = InputNames.GroupOf(device, DeviceInput.OfHat(hat.Hat, hat.Direction)) is null ? null : hat.Direction,
+		},
 		_ => zone,
 	};
 
 	private static bool IsOf(string alias, string device) => ProfileIds.Comparer.Equals(alias, device);
 
-	/// <summary>What a zone stands for, as a route would read it. Null if it stands for nothing. A hat is one of its directions.</summary>
+	/// <summary>What a zone stands for, as a route would read it. Null if it stands for nothing or for a whole group. A hat is one of its directions.</summary>
 	public static object? ControlOf(string alias, PictureZone zone) => zone switch
 	{
 		{ Axis: { } axis } => new DeviceAxisSourceDto { Device = alias, Axis = axis },
 		{ Button: { } button } => new DeviceButtonSourceDto { Device = alias, Button = button },
-		{ Hat: { } hat } => new HatSourceDto { Device = alias, Hat = hat, Direction = HatDirection.Up },
+		{ Hat: { } hat } => new HatSourceDto { Device = alias, Hat = hat, Direction = zone.Direction ?? HatDirection.Up },
 		_ => null,
 	};
 
@@ -139,7 +143,7 @@ public static class PictureEdits
 	{
 		DeviceAxisSourceDto axis => zone.Axis == axis.Axis && IsOf(alias, axis.Device),
 		DeviceButtonSourceDto button => zone.Button == button.Button && IsOf(alias, button.Device),
-		HatSourceDto hat => zone.Hat == hat.Hat && IsOf(alias, hat.Device),
+		HatSourceDto hat => zone.Hat == hat.Hat && (zone.Direction is null || zone.Direction == hat.Direction) && IsOf(alias, hat.Device),
 		_ => false,
 	};
 
@@ -173,7 +177,7 @@ public static class PictureEdits
 	}
 
 	/// <summary>The smallest number that makes an id no other item has.</summary>
-	private static string NewId(string prefix, IEnumerable<string> taken)
+	internal static string NewId(string prefix, IEnumerable<string> taken)
 	{
 		var ids = taken.ToHashSet(StringComparer.Ordinal);
 		for (var number = 1;; number++)
@@ -203,7 +207,7 @@ public static class PictureEdits
 		}
 	}
 
-	private static ProfileDocument ChangePicture(ProfileDocument document, string alias, string pictureId, Func<DevicePicture, DevicePicture> change) =>
+	internal static ProfileDocument ChangePicture(ProfileDocument document, string alias, string pictureId, Func<DevicePicture, DevicePicture> change) =>
 		Change(document, alias, pictures =>
 		{
 			var at = pictures.FindIndex(picture => picture.Id == pictureId);

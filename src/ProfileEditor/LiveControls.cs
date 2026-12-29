@@ -566,7 +566,7 @@ public sealed class LiveControls
 	// The converters want options but don't look at them. JsonSerializerOptions.Default doesn't work in a trimmed page.
 	private static readonly JsonSerializerOptions Unused = new();
 
-	private static Key ReadKey(string json)
+	internal static Key ReadKey(string json)
 	{
 		var reader = new Utf8JsonReader(Encoding.UTF8.GetBytes(json));
 		reader.Read();

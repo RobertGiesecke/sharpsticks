@@ -1,7 +1,7 @@
 @* One zone of a device picture: a link to its control that lights up while the control is used. While zones are edited it is what gets dragged. *@
 @inherits LivePart
-<a class="pz @(Zone.Shape == PictureZoneShape.Ellipse ? "round" : null) @(IsAxis ? "axis" : null) @(Zone.Hat is null ? null : "hat") @(IsSelected ? "sel" : null) @(IsCurrent ? "cur" : null) @(_Level > 0.0 ? "lit" : null) @(Zone.IsAssigned ? null : "free")"
-   id="@Id" href="@Href" draggable="false" tabindex="0" data-zone="@Zone.Id" data-menu-of="zone" @oncontextmenu="() => OnMenu.InvokeAsync()" data-control="@Origin" data-hat="@Zone.Hat" data-action="" style="@Style" aria-label="@Label"
+<a class="pz @(Zone.Shape == PictureZoneShape.Ellipse ? "round" : null) @(IsAxis ? "axis" : null) @(IsWholeHat ? "hat" : null) @(SignBox == 0.0 ? "no-sign" : null) @(Signs is null ? null : "whole") @(IsSelected ? "sel" : null) @(IsCurrent ? "cur" : null) @(_Level > 0.0 ? "lit" : null) @(Zone.IsAssigned ? null : "free")"
+   id="@Id" href="@Href" draggable="false" tabindex="0" data-zone="@Zone.Id" data-menu-of="zone" @oncontextmenu="() => OnMenu.InvokeAsync()" data-control="@Origin" data-hat="@(IsWholeHat ? Zone.Hat : null)" data-action="" style="@Style" aria-label="@Label"
    title="@(IsEditing ? "Drag to move it, or its corner to resize it. Arrow keys move it, with Shift they resize it. (Delete removes it, Enter assigns a control)" : null)"
    @attributes="_Events" @onclick="args => OnPick.InvokeAsync(args)" @ondblclick="() => OnOpen.InvokeAsync()"
    @onpointerdown="args => OnDown.InvokeAsync((args, ZonePart.Zone))" @onpointerdown:stopPropagation="true">
@@ -9,20 +9,46 @@
 	{
 		<i class="pz-level" style="@($"opacity:{_Level.ToString("0.##", CultureInfo.InvariantCulture)}")"></i>
 	}
-	@if (Zone.Hat is not null)
+	@if (Signs is not null)
+	{
+		<span class="pz-signs" style="@SignStyle">@Signs</span>
+	}
+	else if (Part is not null)
+	{
+		<span class="pz-signs" style="@SignStyle"><span class="pz-sign"><PartSign Part="Part"/></span></span>
+	}
+	@if (IsWholeHat)
 	{
 		@* The ring of the lists, with its tick where the hat is pushed now and none at rest. *@
 		<LiveMark IsButton="true" IsHat="true" Hat="_Pushed" Style="@(_Pushed is null ? null : LiveMark.Lit)"/>
 	}
-	<svg class="pz-line @(Placed.IsShown ? "shown" : null)" aria-hidden="true"><path class="out" d="@Line(Placed.From, Placed.Edge)"/><path class="under" d="@Line(Placed.Edge, Placed.To)"/><path d="@Line(Placed.Edge, Placed.To)"/></svg>
-	<span class="pz-label @(Placed.IsLeft ? "left" : null) @(Placed.IsShown ? "shown" : null)" data-menu-of="label" style="@LabelStyle" title="@(IsEditing ? "Drag it to another place. “Arrange labels” lets it place itself again." : null)"
-	      @onpointerdown="args => OnDown.InvokeAsync((args, ZonePart.Label))" @onpointerdown:stopPropagation="true"><span class="pz-name">@Name</span>@if (Out.Length > 0)
-		{
-			<span class="pz-out"><span class="pz-use">@Out</span><span class="pz-more">@More</span></span>
-		}</span>
-	@if (IsEditing && IsSelected)
+	@if (Placed.HasLine)
 	{
-		<span class="pz-grip" @onpointerdown="args => OnDown.InvokeAsync((args, ZonePart.Grip))" @onpointerdown:stopPropagation="true"></span>
+		<svg class="pz-line @(Placed.IsShown ? "shown" : null) @(Placed.IsLineOfSeveral ? "several" : null)" aria-hidden="true"><path class="out" d="@Line(Placed.From, Placed.Edge)"/><path class="under" d="@Line(Placed.Edge, Placed.To)"/><path d="@Line(Placed.Edge, Placed.To)"/></svg>
+	}
+	@if (HasLabel)
+	{
+		<span class="pz-label @(Placed.IsLeft ? "left" : null) @(Placed.IsShown ? "shown" : null)" data-menu-of="label" style="@LabelStyle" title="@(IsEditing ? PictureLabels.DragTip(Placed.Rect.Width, Name, Out + More) : null)"
+		      @onpointerdown="args => OnDown.InvokeAsync((args, ZonePart.Label))" @onpointerdown:stopPropagation="true"><span class="pz-name">@if (KeptEnd is { } end)
+			{
+				<span class="ctl-begin" style="@(FormattableString.Invariant($"--end:{TextWidth.Of(Name[end..], 11.0):0.#}px"))">@Name[..end]</span>@Name[end..]
+			}
+			else
+			{
+				@Name
+			}</span>@if (Out.Length > 0)
+			{
+				var (use, more) = PictureLabels.Fitting(Out, Device, More, Placed.Rect.Width);
+				<span class="pz-out"><span class="pz-use">@use</span><span class="pz-more">@more</span></span>
+			}</span>
+	}
+	@if (Pointed is not null)
+	{
+		<PointedMark Id="@Id" Pointed="Pointed"/>
+	}
+	@if (IsEditing && Grip is not null)
+	{
+		<span class="pz-grip" style="@GripStyle" @onpointerdown="args => OnDown.InvokeAsync((args, ZonePart.Grip))" @onpointerdown:stopPropagation="true"></span>
 	}
 </a>
 
@@ -43,6 +69,24 @@
 	/// <summary>The control as the lists name it. Null for a zone that stands for nothing, and for a hat, which has a line for each direction.</summary>
 	[Parameter] public string? Origin { get; set; }
 
+	/// <summary>The same part of a group as the device also reports it. Either of them lights the zone.</summary>
+	[Parameter] public string? Twin { get; set; }
+
+	/// <summary>The part of a group that the zone stands for, whose symbol it shows.</summary>
+	[Parameter] public GroupPart? Part { get; set; }
+
+	/// <summary>The symbols of a zone that stands for a whole group. Each lights up by itself.</summary>
+	[Parameter] public RenderFragment? Signs { get; set; }
+
+	/// <summary>How many of them are next to each other, see <see cref="ZoneSign.Across"/>.</summary>
+	[Parameter] public int SignsAcross { get; set; } = 1;
+
+	/// <summary>Is told when the pointer is on the zone. Only for a zone of one part that shares its label.</summary>
+	[Parameter] public PointedZone? Pointed { get; set; }
+
+	/// <summary>False for a zone whose label is that of its group, <see cref="PictureGroupLabel"/>.</summary>
+	[Parameter] public bool HasLabel { get; set; } = true;
+
 	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
 
 	/// <summary>Set for the zone of an axis.</summary>
@@ -50,8 +94,14 @@
 
 	[Parameter] public string Name { get; set; } = string.Empty;
 
+	/// <summary>Where the part of the name begins that stays when it is cut, see <see cref="TextWidth.KeptEnd"/>.</summary>
+	[Parameter] public int? KeptEnd { get; set; }
+
 	/// <summary>What the control does in the mode that is shown.</summary>
 	[Parameter] public string Out { get; set; } = string.Empty;
+
+	/// <summary>How much of <see cref="Out"/> is the device of the output. Without room for all of the text it is left out.</summary>
+	[Parameter] public int Device { get; set; }
 
 	/// <summary>How many more things it does. Where there is no room for all of the text, this stays whole.</summary>
 	[Parameter] public string More { get; set; } = string.Empty;
@@ -73,28 +123,40 @@
 	/// <summary>Where its label is, see <see cref="PictureLabels"/>.</summary>
 	[Parameter] public PlacedLabel Placed { get; set; }
 
+	/// <summary>The square that resizes it, see <see cref="ZoneGrip"/>. Only the selected zone has one.</summary>
+	[Parameter] public LabelRect? Grip { get; set; }
+
 	/// <summary>The pointer went down on the zone, on the corner that resizes it, or on its label.</summary>
 	[Parameter] public EventCallback<(PointerEventArgs Args, ZonePart Part)> OnDown { get; set; }
 
 	[Parameter] public EventCallback<KeyboardEventArgs> OnKey { get; set; }
 
 	private bool IsAxis => Zone.Axis is not null;
+
+	private double SignBox => ZoneSign.BoxIn(Math.Min(Placed.Zone.Width, Placed.Zone.Height), SignsAcross, Signs is null && Part is { Key: "press" });
+	private string SignStyle => string.Create(CultureInfo.InvariantCulture, $"--sign:{SignBox:0.#}px");
+	private bool IsWholeHat => Zone is { Hat: not null, Direction: null } && Signs is null;
 	private string Label => Out.Length > 0 ? $"{Name}, {Out}{More}" : Name;
 
 	private string Style => string.Create(CultureInfo.InvariantCulture,
 		$"left:{Zone.X * 100.0:0.##}%;top:{Zone.Y * 100.0:0.##}%;width:{Zone.Width * 100.0:0.##}%;height:{Zone.Height * 100.0:0.##}%");
 
 	// The label belongs to the zone's element, so that pointing at one is pointing at the other. Its place counts from there.
-	private string LabelStyle => string.Create(CultureInfo.InvariantCulture,
-		$"--x:{Placed.Rect.X - Placed.Zone.X:0.#}px;--y:{Placed.Rect.Y - Placed.Zone.Y:0.#}px;width:{Placed.Rect.Width:0.#}px;height:{Placed.Rect.Height:0.#}px");
+	private string LabelStyle => StyleOf(Placed.Rect);
+	private string? GripStyle => Grip is { } grip ? StyleOf(grip) : null;
+
+	private string StyleOf(LabelRect rect) => string.Create(CultureInfo.InvariantCulture,
+		$"--x:{rect.X - Placed.Zone.X:0.#}px;--y:{rect.Y - Placed.Zone.Y:0.#}px;width:{rect.Width:0.#}px;height:{rect.Height:0.#}px");
 
 	private string Line((double X, double Y) from, (double X, double Y) to) => string.Create(CultureInfo.InvariantCulture,
 		$"M{from.X - Placed.Zone.X:0.#} {from.Y - Placed.Zone.Y:0.#}L{to.X - Placed.Zone.X:0.#} {to.Y - Placed.Zone.Y:0.#}");
 
 	// A hat has a line for each direction. Its zone follows the hat as a whole.
-	protected override string? Key => Zone.Hat is { } hat ? LiveControl.KeyOf(Group, LiveControls.HatOrigin(hat))
+	protected override string? Key => IsWholeHat ? LiveControl.KeyOf(Group, LiveControls.HatOrigin(Zone.Hat ?? 0))
 		: Origin is null ? null
 		: LiveControl.KeyOf(Group, Origin);
+
+	protected override string? AlsoKey => Origin is null || Twin is null ? null : LiveControl.KeyOf(Group, Twin);
 
 	protected override void OnParametersSet()
 	{
@@ -102,15 +164,22 @@
 		_Events = IsEditing
 			? new() { ["onkeydown"] = EventCallback.Factory.Create<KeyboardEventArgs>(this, args => OnKey.InvokeAsync(args)) }
 			: Cards?.On(Id, Subject);
+		if (Pointed is { } pointed)
+		{
+			_Events ??= [];
+			_Events["onpointerenter"] = new EventCallback<PointerEventArgs>(Quiet.Instance, (Action)(() => pointed.Set(Id)));
+			_Events["onpointerleave"] = new EventCallback<PointerEventArgs>(Quiet.Instance, (Action)(() => pointed.Set(null)));
+		}
+
 		base.OnParametersSet();
 	}
 
 	protected override bool Update()
 	{
 		var before = (_Level, _Pushed);
-		if (Zone.Hat is { } hat)
+		if (IsWholeHat)
 		{
-			var pushed = Values?.Controls.Of(Group, LiveControls.HatOrigin(hat))?.Pushed;
+			var pushed = Values?.Controls.Of(Group, LiveControls.HatOrigin(Zone.Hat ?? 0))?.Pushed;
 			_Last = pushed ?? _Last;
 
 			// A push can be too short to be seen. Then the tick stays where it was for a moment.
@@ -120,9 +189,10 @@
 		}
 
 		var control = Origin is null ? null : Values?.Controls.Of(Group, Origin);
-		_Level = control?.Value is not { } value ? 0.0
+		var also = Origin is null || Twin is null ? null : Values?.Controls.Of(Group, Twin);
+		_Level = (control?.Value is null or 0.0 ? also?.Value ?? control?.Value : control.Value) is not { } value ? 0.0
 			: !IsAxis ? ShowsPress(value != 0.0) ? 1.0 : 0.0
-			: Level(value, Axis is null ? 0.0 : DetailsInput.Rest(Work.Document, Axis, Work.Kinds, control.SeenAtRest));
+			: Level(value, Axis is null ? 0.0 : DetailsInput.Rest(Work.Document, Axis, Work.Kinds, control?.SeenAtRest));
 		return _Level != before.Item1;
 	}
 

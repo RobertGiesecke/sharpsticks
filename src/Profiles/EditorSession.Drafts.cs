@@ -50,13 +50,18 @@ public sealed partial class EditorSession
 			document = WithOwnStart(document);
 			var json = ProfileJson.Write(document);
 			var cause = Text(root, "cause");
-			var kept = KeepBefore(state, always: cause is VersionCause or TakeOverCause);
-			if (kept is not null)
+			StoredVersion? kept = null;
+			if (!EditorMemory.IsAllThatChanged(ReadDraft(store, state)?.Document ?? state.Read(), document))
 			{
-				TellVersions(profileId, this);
+				kept = KeepBefore(state, always: cause is VersionCause or TakeOverCause);
+				if (kept is not null)
+				{
+					TellVersions(profileId, this);
+				}
+
+				Sessions.Saver?.NoteEdit(profileId, state.Branch);
 			}
 
-			Sessions.Saver?.NoteEdit(profileId, state.Branch);
 			if (json == Normalized(state))
 			{
 				// Edited back by hand, or applied in the meantime.

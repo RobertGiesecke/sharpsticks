@@ -5,26 +5,15 @@ using static SharpSticks.Tests.ProfileTestData;
 
 namespace SharpSticks.Tests;
 
-// The packages that the app makes of the user's code, and the versions that profiles and branches use.
-public sealed partial class CustomBuildTests
+/// <summary>The packages that the app makes of the user's code, and the versions that profiles and branches use.</summary>
+public sealed class CustomBuildPackageTests : CustomBuildTestBase
 {
-	private const string OwnId = "Hunternet.Extensions";
 	private ExtensionFile Record => new(Path.Combine(_Home, ExtensionFile.Name));
 
-	private static PackageDto Follows(string version = PackageDto.NothingBuilt, string id = OwnId) => new() { Id = id, Version = version, Follow = true };
 	private static PackageDto Pinned(string version, string id = OwnId) => new() { Id = id, Version = version };
 
-	private static LoadedProfile With(params ImmutableArray<PackageDto> packages) =>
-		LoadedProfile.FromDocument(ProfileJson.Parse(Json(CustomRoute())) with { Packages = packages });
-
-	private Task<CustomBuildState> Built(LoadedProfile profile) => _Builds.BuildAsync(profile, CancellationToken.None).WaitAsync(_Patience);
 	private Task<CustomBuildState> Reloaded(LoadedProfile profile) => _Builds.ReloadAsync(profile, CancellationToken.None).WaitAsync(_Patience);
-	private Task<string> Newest(string id = OwnId) => ((IExtensionPackages)_Builds).BuildAsync(id, CancellationToken.None).WaitAsync(_Patience);
-	private static string Loaded(CustomBuildState state) => string.Join(", ", state.Loaded!.Packages.Select(static package => package.Version));
 	private string[] DebugFiles => [..Directory.EnumerateFiles(DebugFolder).Select(static file => Path.GetFileName(file)).Order(StringComparer.Ordinal)];
-
-	/// <summary>Changes the code so that something else comes out of the build.</summary>
-	private static void Edit(string folder) => File.AppendAllText(Path.Combine(folder, "Extensions", "Chord.cs"), $"// {Guid.NewGuid()}\n");
 
 	private static void SetVersion(string folder, string version)
 	{
@@ -322,16 +311,6 @@ public sealed partial class CustomBuildTests
 		$"{row.GetProperty("package").GetString()} {row.GetProperty("scope").GetString()} {(row.GetProperty("follow").GetBoolean() ? "follow" : "pinned")} {row.GetProperty("version").GetString() ?? "nothing"}"));
 
 	private const string OwnScope = $""" "scope": "profile", "package": "{OwnId}" """;
-
-	private static async Task Until(Func<bool> isDone)
-	{
-		for (var tries = 0; tries < 1000 && !isDone(); tries++)
-		{
-			await Task.Delay(10, TestContext.Current.CancellationToken);
-		}
-
-		Assert.True(isDone());
-	}
 
 	[Fact]
 	public async Task TheProfile_NamesWhatItHasLoaded()

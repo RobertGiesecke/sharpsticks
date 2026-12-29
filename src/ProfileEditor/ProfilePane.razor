@@ -1,6 +1,7 @@
 @* The Profile tab: name, how it starts, extensions, and the versions that are kept with each Apply and by themselves. *@
 @using Microsoft.JSInterop
 @inject IJSRuntime Js
+@inject TimeProvider Clock
 @implements IDisposable
 <div class="h">@Tabs</div>
 <div class="pf-settings" data-about="@Work.Document.Name">
@@ -60,7 +61,7 @@
 			var counts = Counts(version);
 			var foreign = version.Branch is not null && version.Branch != Work.Branch ? View.Branches.FirstOrDefault(branch => branch.Id == version.Branch) : null;
 			<button class="row pf-version @CountsClass(counts.Text) @(foreign is not null ? "pf-foreign" : null) @(version.Id == (View.Selected ?? View.SelectedOther?.Version)?.Id || range.Contains(version) ? "on" : null)" id="@RowId(version.Id)" @key="version.Id" style="@CountsStyle(counts.Text)" data-menu-of="@(range.Contains(version) ? "versions" : "version")" tabindex="-1"
-			        title="@($"{(version.IsAutomatic ? "Kept automatically" : "Applied")} on {saved.ToString("d MMM yyyy, HH:mm:ss", CultureInfo.InvariantCulture)}{(foreign is not null ? $", on “{foreign.Name}”. Double-click to show that branch" : null)}.{(version.About is { } what ? $" Changed until then: {what}." : null)}")"
+			        title="@($"{(version.IsSaved ? "Saved" : version.IsAutomatic ? "Kept automatically" : "Applied")} on {saved.ToString("d MMM yyyy, HH:mm:ss", CultureInfo.InvariantCulture)}{(foreign is not null ? $", on “{foreign.Name}”. Double-click to show that branch" : null)}.{(version.About is { } what ? $" Changed until then: {what}." : null)}")"
 			        @onclick="args => PickAsync(version.Id, args.ShiftKey)" @ondblclick="() => foreign is null ? Task.CompletedTask : Commands.Open.InvokeAsync(foreign.Id)">
 				@GraphOf(line++, false)
 				<span class="nm pf-what @(version.Name is null ? "d" : null)">@(version.Name ?? version.Kind) <span class="d small">@MergedOf(version)</span>@if (version.Note is { } note) {<span title="@note"><svg class="pf-note" width="12" height="12" viewBox="0 0 12 12" role="img" aria-label="@($"Note: {note}")"><path d="M2 1.5H10V7.5L7 10.5H2ZM4 4.5H8M4 7H6" stroke="currentColor" stroke-width="1.2" fill="none"></path></svg></span>}</span>
@@ -216,7 +217,7 @@
 			_Naming = null;
 		}
 
-		View.Branches = Branches;
+		(View.Branches, View.Clock) = (Branches, Clock);
 		return Host is null ? Task.CompletedTask : LoadAsync(Host);
 	}
 
@@ -298,7 +299,7 @@
 
 		switch (args.Key)
 		{
-			case "F2" when View.SelectedOther is not null:
+			case "F2" when View.SelectedOther is not null || View.Selected is null && PaneSelection.Of(Work).Extension is null:
 				ModeDom.PreventDefault(Js);
 				ModeDom.Focus(Js, "br-name", select: true);
 				return;

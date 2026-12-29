@@ -19,6 +19,9 @@ public sealed class RuntimeTelemetryTests
 		public FakeJoystickDevice Stick { get; }
 		public FakeOutputDevice Output { get; }
 		public FakeInputSynthesizer Synthesizer { get; } = new();
+
+		/// <summary>Without the list of what was pressed, which grows.</summary>
+		public bool IsSilent { get; init; }
 		public FakeMouse Mouse => _Fakes.HostInput.Mouse;
 		public FakeTimeSource Time => _Fakes.TimeSource;
 		public RuntimeTrace? Trace { get; private set; }
@@ -33,7 +36,7 @@ public sealed class RuntimeTelemetryTests
 				OutputDeviceFactory = _Fakes.OutputDeviceFactory,
 				TimeSource = _Fakes.TimeSource,
 				HostInput = _Fakes.HostInput,
-				InputSynthesizer = Synthesizer,
+				InputSynthesizer = IsSilent ? new NoKeys() : Synthesizer,
 				Layers = layers,
 				Routes = [..routes],
 			});
@@ -70,6 +73,18 @@ public sealed class RuntimeTelemetryTests
 			_Runtime?.Dispose();
 			_Fakes.Dispose();
 		}
+	}
+
+	private sealed class NoKeys : IInputSynthesizer
+	{
+		public void KeyDown(Key key) { }
+		public void KeyUp(Key key) { }
+		public void MouseButtonDown(OutputMouseButton button) { }
+		public void MouseButtonUp(OutputMouseButton button) { }
+		public void MoveMouseRelative(int dx, int dy) { }
+		public void MoveMouseAbsolute(double x, double y) { }
+		public void Scroll(int vertical, int horizontal, MouseScrollUnit unit = MouseScrollUnit.Notch) { }
+		public void Flush() { }
 	}
 
 	/// <summary>Z is the lever. At rest it still asks for a fifth of the precision curve.</summary>
@@ -503,23 +518,23 @@ public sealed class RuntimeTelemetryTests
 	[Fact]
 	public void WatchedFrame_WithMacrosThatHoldButtons_DoesNotAllocate()
 	{
-		using var rig = new Rig();
+		using var rig = new Rig { IsSilent = true };
 		rig.Build([],
-			new ButtonMacroRoute { Binding = rig.Stick.BindButton(1), OnPress = [rig.Output.BindButton(3).Press(), rig.Output.BindButton(4).Press()], OnRelease = [rig.Output.BindButton(4).Release()] },
-			new ButtonMacroRoute { Binding = rig.Stick.BindButton(2), OnPress = [rig.Output.BindButton(3).Release(), rig.Output.BindButton(5).Press()], OnRelease = [rig.Output.BindButton(5).Release()] }).WatchAll();
+			new ButtonMacroRoute { Binding = rig.Stick.BindButton(1), OnPress = [rig.Output.BindButton(3).Press(), rig.Output.BindButton(4).Press(), Macros.PressKey(NamedKey.A)], OnRelease = [rig.Output.BindButton(4).Release(), Macros.ReleaseKey(NamedKey.A)] },
+			new ButtonMacroRoute { Binding = rig.Stick.BindButton(2), OnPress = [rig.Output.BindButton(3).Release(), rig.Output.BindButton(5).Press(), Macros.PressMouseButton(OutputMouseButton.X1)], OnRelease = [rig.Output.BindButton(5).Release(), Macros.ReleaseMouseButton(OutputMouseButton.X1)] }).WatchAll();
 
 		// The very first frames, with the first press, are measured too: nothing may wait for a first use.
 		var before = AllocatedBytes.Start();
-		var held = 0UL;
+		var held = 0;
 		for (var frame = 0; frame < 500; frame++)
 		{
 			rig.Stick.SetButtonState(1, frame % 4 < 2);
 			rig.Stick.SetButtonState(2, frame % 6 < 3);
-			held |= rig.StepAndRead().Held[0];
+			held = Math.Max(held, rig.StepAndRead().Held.Length);
 		}
 
 		Assert.Equal(0, AllocatedBytes.Since(before));
-		Assert.NotEqual(0UL, held);
+		Assert.Equal(5, held);
 	}
 
 	[Fact]

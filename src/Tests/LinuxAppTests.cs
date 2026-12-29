@@ -50,6 +50,26 @@ public sealed class LinuxAppTests : IDisposable
 		Assert.False(new AutostartEntry(config, "/old/sharpsticks").IsEnabled);
 	}
 
+	[Fact]
+	public void StartedWithoutTheEditor_TheEntryStartsItSo_AndEitherEntryCounts()
+	{
+		var config = Path.Combine(_Home, ".config");
+		var with = new AutostartEntry(config, "/opt/sharp sticks", new());
+		var without = new AutostartEntry(config, "/opt/sharp sticks", new() { HasEditor = false });
+
+		without.IsEnabled = true;
+		Assert.Contains("Exec=\"/opt/sharp sticks\" --no-editor", File.ReadAllLines(with.File));
+		Assert.True(without.IsEnabled);
+		Assert.True(with.IsEnabled);
+
+		with.IsEnabled = true;
+		Assert.Contains("Exec=\"/opt/sharp sticks\"", File.ReadAllLines(with.File));
+		Assert.True(without.IsEnabled);
+
+		without.IsEnabled = false;
+		Assert.False(with.IsEnabled);
+	}
+
 	[Theory]
 	[InlineData("/opt/sharpsticks", "\"/opt/sharpsticks\"")]
 	[InlineData("/home/a b/sharp sticks", "\"/home/a b/sharp sticks\"")]

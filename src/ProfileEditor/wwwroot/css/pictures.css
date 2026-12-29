@@ -16,13 +16,16 @@
 }
 /* The tools of the selected zone have a line of their own, so that they push nothing away. In a narrow pane the choice of the labels goes below them, whatever is selected. */
 .ss .pic-zone-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 6px; min-height: 28px; padding: 2px 10px; border-bottom: 1px solid var(--line); flex: none; }
-.ss .pic-zone-own { display: flex; align-items: center; gap: 4px; flex: 1 1 380px; min-width: 0; }
+.ss .pic-zone-own { display: flex; align-items: center; gap: 4px; flex: 1 1 380px; min-width: 0; min-height: 24px; }
 .ss .pic-zone-own .b { flex: none; }
 .ss .pic-zone-tools label { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .ss .pic-zone-own .f { width: 160px; min-width: 60px; flex: 0 1 160px; }
 .ss .pic-labels { display: flex; align-items: center; gap: 6px; flex: none; margin-left: auto; }
 .ss .pic-labels .f { width: 128px; }
 .ss .pic-details { display: inline-flex; align-items: center; gap: 4px; flex: none; text-decoration: none; }
+/* The hint behind the count wraps into a line that is not seen, if there is no room for it. */
+.ss .pic-hidden { flex: 1 1 116px; min-width: 0; display: flex; flex-wrap: wrap; height: 18px; line-height: 18px; overflow: hidden; padding-left: 8px; font-size: 12px; font-weight: 400; }
+.ss .pic-hidden > span { flex: none; white-space: pre; }
 .ss .pic-tools { margin-left: auto; display: flex; align-items: center; gap: 4px; flex: none; font-weight: 400; }
 .ss .pic-tools label { display: flex; align-items: center; gap: 6px; }
 .ss .pic-tools .f { width: 112px; }
@@ -36,9 +39,7 @@
 .ss .pic-head > * { pointer-events: auto; flex: none; }
 .ss .pic-head .f { flex: 0 1 112px; min-width: 44px; }
 .ss .pic-short { display: none; }
-.ss .pic-head .pic-hidden { margin-left: auto; padding-left: 8px; }
 .ss .pic-head span.pic-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ss .pic-head .pic-show-all { padding: 0 0 0 4px; }
 /* Beside other pictures there is no room for words. The tooltips have them. */
 @container (max-width: 400px) {
 	.ss .pic-head .pic-full { display: none; }
@@ -46,13 +47,6 @@
 	.ss .pic-head .b { padding: 0 6px; }
 	.ss .pic-head .b > svg { vertical-align: -2px; }
 }
-@container (max-width: 200px) {
-	.ss .pic-head { left: 6px; right: 6px; }
-	.ss .pic-head .pic-word { display: none; }
-	.ss .pic-head .pic-hidden { padding-left: 0; }
-}
-/* While zones are edited, the line above has the choice of the labels as well. */
-@container (max-width: 300px) { .ss .pic.editing .pic-head :is(.pic-hidden, .pic-show-all) { display: none; } }
 /* On a photo the colors of the theme can't be relied on: every line is a light one with a dark one around it, in both themes. The labels stand mostly beside the photo and keep the theme, which --t-… hands on to them. */
 .ss .pic-box { --t-bg: var(--bg); --t-tx: var(--tx); --t-dim: var(--dim); --t-ac: var(--ac); --t-live: var(--live); position: absolute; touch-action: none; }
 .ss .pic-box img { position: absolute; inset: 0; width: 100%; height: 100%; display: block; pointer-events: none; }
@@ -69,6 +63,8 @@
 .ss .pz > .live-hat { position: absolute; left: 50%; top: 50%; width: min(100%, 28px); height: min(100%, 28px); transform: translate(-50%, -50%); pointer-events: none; }
 .ss .pz.hat.lit { background: color-mix(in srgb, var(--live) 18%, var(--bg)); }
 .ss .pz:hover, .ss .pz:focus-visible, .ss .pz.sel, .ss .pz.lit { z-index: 2; }
+/* Zones that share a label: the pointer is on this one or on its line of text. */
+.ss .pz-at { position: absolute; inset: calc(-2px - var(--edge)); border: 2px solid var(--ac); border-radius: inherit; pointer-events: none; }
 .ss .pz:focus-visible { outline: 2px solid var(--ac); outline-offset: 2px; }
 .ss .pz-level { position: absolute; inset: 0; border-radius: inherit; background: var(--live); pointer-events: none; }
 /* What it is and does, with a line to the zone. The place counts from the outside of the zone's border. */
@@ -80,8 +76,8 @@
 /* Beside the picture a line is on the pane, and has the colors of the theme. */
 .ss .pz-line path.out { --dim: var(--t-dim); --ac: var(--t-ac); --live: var(--t-live); }
 .ss .pz-line path.under { stroke: var(--under); stroke-width: 3; }
-.ss .pz:is(.cur, .sel) .pz-line path:not(.under) { stroke: var(--ac); }
-.ss .pz.lit .pz-line path:not(.under) { stroke: var(--live); }
+.ss .pz:is(.cur, .sel) .pz-line:not(.several) path:not(.under) { stroke: var(--ac); }
+.ss .pz.lit .pz-line:not(.several) path:not(.under) { stroke: var(--live); }
 .ss .pz-label.shown { display: flex; }
 .ss .pz-line.shown { display: block; }
 /* A label that has no room, or that nobody wants to see all the time, is there under the pointer, when its control is selected and while it is used. */
@@ -95,11 +91,49 @@
 .ss .pz.cur .pz-name { color: var(--ac); }
 .ss .pz.lit .pz-name { color: var(--live); }
 .ss .pic.editing .pz { cursor: move; }
-/* Outside of the zone, or there would be nothing left of a small one to move it by. */
-.ss .pz-grip { position: absolute; right: calc(-9px - var(--edge)); bottom: calc(-9px - var(--edge)); width: 9px; height: 9px; background: var(--ac); cursor: nwse-resize; }
+/* ZoneGrip.cs says where it is, so that it covers no other zone. */
+.ss .pz-grip { position: absolute; left: calc(var(--x) - var(--edge)); top: calc(var(--y) - var(--edge)); background: var(--ac); cursor: nwse-resize; }
+/* The parts of a group of inputs: a zone shows the symbol of its part, and a zone for all of them shows each where it is. */
+.ss .pz-signs { position: absolute; inset: 0; pointer-events: none; }
+.ss .pz-sign { position: absolute; left: 50%; top: 50%; display: grid; place-items: center; transform: translate(-50%, -50%); color: var(--tx); }
+/* ZoneSign.cs says how large. */
+.ss .pz-sign .part-sign { width: var(--sign); height: var(--sign); min-width: 0; font-size: min(11px, var(--sign)); line-height: var(--sign); }
+.ss .pz.whole .pz-sign .d { color: inherit; }
+/* Still there, because a zone for all parts lights up by them. */
+.ss .pz.no-sign .pz-sign { display: none; }
+.ss .pz.lit:not(.axis) .pz-sign { color: var(--bg); }
+.ss .pz.whole:has(.gr-sign.live) { --edge: 2px; border-color: var(--live); z-index: 2; }
+.ss .pz.whole:has(.gr-sign.live) .pz-line path:not(.under) { stroke: var(--live); }
+/* The label that they share. Its place counts from the picture. */
+.ss .pz-block { display: contents; }
+.ss .pz-rows { --edge: 0px; }
+.ss .pz-rows > .pz-name { font-weight: 600; }
+.ss .pz-row { display: flex; align-items: center; color: var(--tx); text-decoration: none; }
+.ss .pz-row > .part-sign { height: 13px; width: 14px; margin-right: 2px; color: var(--dim); line-height: 13px; }
+.ss .pz-row.none { color: var(--dim); }
+.ss .pz-row.at { background: color-mix(in srgb, var(--ac) 30%, var(--bg)); }
+/* Left of the picture its lines end at the zones' side, with the symbols below each other there. */
+.ss .pz-label.left > .pz-row { justify-content: flex-end; }
+.ss .pz-label.left > .pz-row > .part-sign { order: 1; margin: 0 0 0 2px; }
+.ss .pz-row.cur, .ss .pz-row.cur > .part-sign { color: var(--ac); }
+.ss .pz-row.lit, .ss .pz-row.lit > .part-sign { color: var(--live); }
+.ss .pz-row:hover > .pz-use { text-decoration: underline; }
+.ss .pz-row:focus-visible { outline: 2px solid var(--ac); outline-offset: -1px; }
+.ss .pz-block:is(:hover, :focus-within, :has(> .pz:is(.cur, .sel, .lit)), :has(.gr-sign.live)) > .pz-label { display: flex; z-index: 3; }
+.ss .pz-block:is(:hover, :focus-within, :has(> .pz:is(.cur, .sel, .lit)), :has(.gr-sign.live)) > .pz > .pz-line { display: block; }
+.ss .pic.editing .pz-rows, .ss .pic.editing .pz-row { cursor: move; }
+.ss .pic.editing .pz-row:hover > .pz-use { text-decoration: none; }
+/* What can be done with them, for the selected zone. In a narrow pane the symbols are enough. */
+.ss .pic-linked { container-type: inline-size; }
+.ss .pic-linked > b { font-weight: 600; min-width: 0; max-width: 160px; }
+.ss .pic-linked > .b { flex: none; display: inline-flex; align-items: center; gap: 2px; }
+@container (max-width: 560px) {
+	.ss .pic-linked .pic-wide { display: none; }
+	.ss .pic-linked .pic-short { display: inline; }
+}
 .ss .pz-ghost { border: 1px dashed var(--ac); background: color-mix(in srgb, var(--ac) 20%, transparent); pointer-events: none; }
 /* The Inputs list of a device that has zones says which of its controls are on a picture. */
-.ss .row.ctl.with-pic { --room: (100% - 182px); grid-template-columns: 52px minmax(min(var(--m1), var(--room) / 3), var(--w1)) minmax(min(var(--m2), var(--room) / 3), var(--w2)) 14px minmax(min(var(--m3), var(--room) / 3), var(--w3)) 66px; }
+.ss .row.ctl.with-pic { --room: (100% - 182px); grid-template-columns: 52px minmax(var(--first), var(--w1)) minmax(min(var(--m2), var(--room) / 3), var(--w2)) 14px minmax(min(var(--m3), var(--room) / 3), var(--w3)) 66px; }
 .ss .ctl-pic { grid-row: 1; grid-column: -2; justify-self: end; font-size: 12px; white-space: nowrap; }
 .ss .row.ctl.with-pic:has(> .ctl-pic > *, > .right > *) > .ctl-arrow + .nm { grid-row: 1; grid-column: 5; }
 /* What is said about such a control, as "moved", stands before it, and the use ends there. */

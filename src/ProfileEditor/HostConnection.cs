@@ -15,9 +15,10 @@ public sealed class HostException(string code, string message, JsonElement? deta
 }
 
 /// <summary>The WebSocket to the tray app: one reply per request, matched by id.</summary>
-public sealed class HostConnection : IAsyncDisposable
+/// <param name="open">Opens the socket in another way than over the network.</param>
+public sealed class HostConnection(Func<Uri, CancellationToken, Task<WebSocket>>? open = null) : IAsyncDisposable
 {
-	private ClientWebSocket _Socket = new();
+	private WebSocket? _Socket;
 	private readonly CancellationTokenSource _Stop = new();
 	private readonly Dictionary<long, TaskCompletionSource<JsonElement>> _Pending = new();
 	private readonly Dictionary<string, List<Action<JsonElement>>> _Listeners = new();
@@ -78,15 +79,29 @@ public sealed class HostConnection : IAsyncDisposable
 	private async Task<JsonElement> OpenAsync(Uri endpoint)
 	{
 		// One that was closed can't be opened again.
-		_Socket.Dispose();
-		var socket = _Socket = new();
-		await socket.ConnectAsync(endpoint, _Stop.Token);
+		_Socket?.Dispose();
+		var socket = _Socket = await (open ?? DialAsync)(endpoint, _Stop.Token);
 		_ = ReceiveAsync(socket);
 		return await SendAsync("hello", json =>
 		{
 			json.WriteNumber("protocol", EditorSession.ProtocolVersion);
 			json.WriteString("token", Token);
 		});
+	}
+
+	private static async Task<WebSocket> DialAsync(Uri endpoint, CancellationToken cancellation)
+	{
+		var socket = new ClientWebSocket();
+		try
+		{
+			await socket.ConnectAsync(endpoint, cancellation);
+			return socket;
+		}
+		catch
+		{
+			socket.Dispose();
+			throw;
+		}
 	}
 
 	private async Task ReconnectAsync()
@@ -111,7 +126,7 @@ public sealed class HostConnection : IAsyncDisposable
 			}
 
 			// It can be gone again already. Nobody else tries again while this is lost.
-			if (_Socket.State == WebSocketState.Open)
+			if (_Socket?.State == WebSocketState.Open)
 			{
 				IsLost = false;
 				LostChanged?.Invoke();
@@ -126,6 +141,11 @@ public sealed class HostConnection : IAsyncDisposable
 
 	private async Task<JsonElement> SendAsync(string type, Action<Utf8JsonWriter>? write)
 	{
+		if (_Socket is not { } socket)
+		{
+			throw new HostException(ClosedCode, LostText);
+		}
+
 		var id = ++_NextId;
 		var buffer = new ArrayBufferWriter<byte>();
 		using (var json = new Utf8JsonWriter(buffer))
@@ -141,7 +161,7 @@ public sealed class HostConnection : IAsyncDisposable
 		_Pending[id] = reply;
 		try
 		{
-			await _Socket.SendAsync(buffer.WrittenMemory, WebSocketMessageType.Text, true, _Stop.Token);
+			await socket.SendAsync(buffer.WrittenMemory, WebSocketMessageType.Text, true, _Stop.Token);
 		}
 		catch (Exception exception) when (exception is WebSocketException or InvalidOperationException && !_Stop.IsCancellationRequested)
 		{
@@ -153,7 +173,7 @@ public sealed class HostConnection : IAsyncDisposable
 		return await reply.Task;
 	}
 
-	private async Task ReceiveAsync(ClientWebSocket socket)
+	private async Task ReceiveAsync(WebSocket socket)
 	{
 		try
 		{
@@ -224,6 +244,6 @@ public sealed class HostConnection : IAsyncDisposable
 	public async ValueTask DisposeAsync()
 	{
 		await _Stop.CancelAsync();
-		_Socket.Dispose();
+		_Socket?.Dispose();
 	}
 }

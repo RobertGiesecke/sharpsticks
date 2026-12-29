@@ -44,6 +44,9 @@ internal sealed class EditorServer(string root, IProfileStore store, IProfileCon
 	/// <summary>The token is behind the #, which browsers send to no server and put in no Referer.</summary>
 	public string Url => $"http://{Authority}/#token={_Address.Current}";
 
+	/// <summary>Called each time it has begun to listen.</summary>
+	public Action? Started { get; init; }
+
 	/// <summary>Starts listening if it doesn't yet.</summary>
 	public void Start()
 	{
@@ -57,6 +60,8 @@ internal sealed class EditorServer(string root, IProfileStore store, IProfileCon
 			(_Listener, _Port) = Listen();
 			_ = AcceptAsync(_Listener);
 		}
+
+		Started?.Invoke();
 	}
 
 	/// <param name="page">A page of the editor that belongs to no profile, such as <see cref="SettingsPage"/>.</param>
@@ -333,6 +338,13 @@ internal sealed class EditorServer(string root, IProfileStore store, IProfileCon
 		var relative = Uri.UnescapeDataString(context.Request.Url!.AbsolutePath).TrimStart('/');
 		var file = Path.GetFullPath(Path.Combine(_Root, relative));
 		var inside = file.StartsWith(_Root + Path.DirectorySeparatorChar, StringComparison.Ordinal);
+		// The browser keeps it for this port. Nobody would come back to a port that is only for this run.
+		if (inside && relative == "worker.js" && _Port != _Address.Port)
+		{
+			Refuse(context, HttpStatusCode.NotFound);
+			return;
+		}
+
 		if (!inside || !File.Exists(file))
 		{
 			// The page handles its own addresses, so those without a file name get the page.

@@ -531,6 +531,34 @@ public sealed class EditorSavingTests : IDisposable
 	}
 
 	[Fact]
+	public void WhatOnlyTheEditorRemembers_MakesNoVersion()
+	{
+		NewSaver();
+		var page = NewPage();
+		page.Save(WithUi("importDone"));
+		_Clock.Pass(FromHours(1));
+
+		Assert.Equal(0, KeptCount);
+		Assert.True(InFile.Ui!.ContainsKey("importDone"));
+
+		// The first real edit keeps what was there before it.
+		page.Save(WithUi("importDone").Replace("Test profile", "Changed"));
+		_Clock.Pass(FromHours(1));
+		Assert.Equal(2, KeptCount);
+
+		page.Save(Named("Changed"));
+		_Clock.Pass(FromHours(1));
+		Assert.Equal(2, KeptCount);
+	}
+
+	private static string WithUi(string key)
+	{
+		var profile = JsonNode.Parse(Json(ButtonRoute))!;
+		profile["ui"] = new JsonObject { [key] = true };
+		return profile.ToJsonString();
+	}
+
+	[Fact]
 	public void OneValueManyTimes_IsOnePlace()
 	{
 		var page = NewPage();

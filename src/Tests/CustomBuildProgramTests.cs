@@ -5,11 +5,9 @@ using static SharpSticks.Tests.ProfileTestData;
 
 namespace SharpSticks.Tests;
 
-// The programs with a version of a profile in them.
-public sealed partial class CustomBuildTests
+/// <summary>The programs with a version of a profile in them.</summary>
+public sealed class CustomBuildProgramTests : CustomBuildTestBase
 {
-	private bool _HasNativeTools;
-
 	/// <summary>A profile with custom code in a store whose versions get programs.</summary>
 	private ProfileStore StoreWithPrograms()
 	{

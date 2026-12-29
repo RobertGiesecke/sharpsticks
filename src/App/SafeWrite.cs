@@ -16,9 +16,10 @@ internal static class SafeWrite
 	/// virus scanner, Windows refuses that. Edits are saved all the time, so this happens, and is over in a moment.
 	/// </summary>
 	/// <param name="isPrivate">Nobody but the user may read it, wherever it is.</param>
+	/// <param name="wait">Lets this time pass after each time it was refused. Null just waits.</param>
 	/// <exception cref="IOException">It can't be written, or somebody keeps it open for longer.</exception>
 	/// <exception cref="UnauthorizedAccessException">As above.</exception>
-	public static void Replace(string path, string text, bool isPrivate = false)
+	public static void Replace(string path, string text, bool isPrivate = false, Action<TimeSpan>? wait = null)
 	{
 		var temporary = path + ".new";
 		if (isPrivate)
@@ -39,7 +40,7 @@ internal static class SafeWrite
 			}
 			catch (Exception exception) when (left > 1 && exception is IOException or UnauthorizedAccessException)
 			{
-				Thread.Sleep(Wait);
+				(wait ?? Thread.Sleep)(Wait);
 			}
 		}
 	}

@@ -71,7 +71,7 @@ public partial class Editor
 		{
 			if (from?.Version is { } version)
 			{
-				json.WriteString("profile", source.ProfileId);
+				WriteBranch(json, source);
 				json.WriteString("name", name);
 				json.WriteString("version", version);
 				return;
@@ -422,7 +422,7 @@ public partial class Editor
 		{
 			while (IsBusy || IsHolding)
 			{
-				await Task.Delay(_Turn);
+				await Task.Delay(_Turn, Clock);
 			}
 
 			if (work == _Work && work.Conflict is { } conflict && isWanted())
@@ -472,7 +472,7 @@ public partial class Editor
 
 		var left = work.Branch;
 		Move(work, () => work.GoBackTo(conflict.Shared, stored, next));
-		_Synced[work.Key] = new(ProfileJson.Write(work.Document) == ProfileJson.Write(theirs) ? work.Document : theirs, state.Serial);
+		_Synced[work.Key] = new(SharedDevices.IsSame(work.Document, theirs) ? work.Document : theirs, state.Serial);
 		TakeProfiles(await _Host!.AskAsync("branch.delete", json =>
 		{
 			json.WriteString("profile", work.ProfileId);

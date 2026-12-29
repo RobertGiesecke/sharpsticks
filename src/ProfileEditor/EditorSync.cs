@@ -181,7 +181,7 @@ public partial class Editor
 				if (IsBusy || change.Key == KeyOf(_Work) && IsHolding && !FitsWhileTyping(change))
 				{
 					ShowContested(IsBusy ? null : _Foreign.Last(later => later.Key == change.Key));
-					await Task.Delay(_Turn);
+					await Task.Delay(_Turn, Clock);
 					continue;
 				}
 
@@ -335,11 +335,11 @@ public partial class Editor
 				return;
 			}
 
-			next = ProfileMerge.Combine(work.Document, changes);
+			next = EditorMemory.Keep(ProfileMerge.Combine(work.Document, changes), theirs);
 		}
 
 		work.Adopt(next, stored, notice);
-		_Synced[work.Key] = new(ProfileJson.Write(work.Document) == ProfileJson.Write(theirs) ? work.Document : theirs, serial);
+		_Synced[work.Key] = new(SharedDevices.IsSame(work.Document, theirs) ? work.Document : theirs, serial);
 		if (work == _Work)
 		{
 			SaveDraftSoon();

@@ -471,6 +471,75 @@ public static class DeviceLibrary
 		}
 	}
 
+	/// <summary>
+	/// The same, but no device takes anything from the library yet: each is only in this profile until the user says otherwise.
+	/// Only devices that are certainly the same get the library's ids.
+	/// </summary>
+	public static (ProfileDocument Profile, ImmutableSortedDictionary<string, string> Renamed) JoinApart(ProfileDocument profile, string fileName,
+		ImmutableSortedDictionary<string, DeviceDto> library, CustomKinds? kinds = null)
+	{
+		var pairs = DeviceFileJoin.Pair(WithoutIgnored(profile.Devices), library).Select(static pair => pair.Kind == DevicePairKind.Certain ? pair : pair with { FileAlias = null });
+		var (joined, renamed) = Join(profile, fileName, library, [..pairs], kinds);
+		var own = joined.Devices!.Keys.Aggregate(joined.Devices, (left, alias) => Follows(library, left, alias) ? OnlyHere(library, left, alias)! : left);
+		return (joined with { Devices = own }, renamed);
+	}
+
+	/// <summary>
+	/// The device of the library that one is which is only in the profile: the one with its id, unless that is other hardware by
+	/// now, or else one with its hardware that the profile doesn't have. Null if the library doesn't have it.
+	/// </summary>
+	public static DevicePair? Twin(ImmutableSortedDictionary<string, DeviceDto> library, ImmutableSortedDictionary<string, DeviceDto>? own, string alias)
+	{
+		if (Entry(own, alias) is not { From: DeviceOrigin.Profile } entry)
+		{
+			return null;
+		}
+
+		var free = library.Where(device => ProfileIds.Comparer.Equals(device.Key, alias) || Entry(own, device.Key) is null or { Ignored: true }).ToImmutableSortedDictionary();
+		var pair = DeviceFileJoin.Pair(None.Add(alias, entry), free)[0];
+		if (pair.Kind != DevicePairKind.Certain && Key(free, alias) is { } same
+		    && (pair.Candidates.Contains(same) || entry.Identities is null or { IsEmpty: true } || library[same].Identities is null or { IsEmpty: true }))
+		{
+			return pair with { FileAlias = same, Kind = DevicePairKind.Certain };
+		}
+
+		return pair.FileAlias is null ? null : pair;
+	}
+
+	/// <summary>
+	/// "From the library" for a device that is only in the profile, and "Save to the library" for one that the library doesn't
+	/// have. Its behavior stays: what differs is the profile's own.
+	/// </summary>
+	/// <param name="profile">As it is stored, with its library's name.</param>
+	/// <param name="twin">What it is in the library, see <see cref="Twin"/>. Null: it is added there.</param>
+	/// <param name="kinds">See <see cref="DeviceFileJoin.Rewrite"/>.</param>
+	/// <returns>The id of the device is another one if the library has another for it.</returns>
+	public static (ProfileDocument Profile, ImmutableSortedDictionary<string, DeviceDto> Library, string Alias) Attach(ProfileDocument profile,
+		ImmutableSortedDictionary<string, DeviceDto> library, string alias, string? twin, CustomKinds? kinds = null)
+	{
+		if (Entry(profile.Devices, alias) is not { From: DeviceOrigin.Profile } entry)
+		{
+			return (profile, library, alias);
+		}
+
+		var id = twin ?? (Key(library, alias) is null ? alias : DeviceFileJoin.FreeId([..library.Keys, ..profile.Devices!.Keys], alias));
+		if (id != alias)
+		{
+			// What the profile ignored until now is this device.
+			var own = profile.Devices!.Remove(Key(profile.Devices, alias)!);
+			own = (Key(own, id) is { } ignored ? own.Remove(ignored) : own).Add(id, entry);
+			profile = DeviceFileJoin.Rewrite(profile with { Devices = own }, new Dictionary<string, string> { [alias] = id }, kinds);
+		}
+
+		if (twin is not null)
+		{
+			return (profile with { Devices = Follow(library, profile.Devices, id) }, library, id);
+		}
+
+		var saved = Save(library, profile.Devices, id);
+		return (profile with { Devices = saved.Own }, saved.Library, id);
+	}
+
 	/// <summary>The profile has a copy of the devices in effect and follows no library anymore.</summary>
 	public static ProfileDocument Leave(ProfileDocument profile, ImmutableSortedDictionary<string, DeviceDto>? library)
 	{
@@ -485,6 +554,14 @@ public static class DeviceLibrary
 
 	/// <summary>What a new profile stores beside the name of the library's file: none of its devices is in the profile until it is added.</summary>
 	public static ImmutableSortedDictionary<string, DeviceDto> NoDevices => None;
+
+	/// <summary>
+	/// The same for a new profile that begins with the devices of another one: those that this one has from the library, and
+	/// a copy of those that are only there. What the other profile has otherwise, or ignores, is its own affair.
+	/// </summary>
+	/// <param name="own">What the other profile stores beside the name of the same file. Null: all devices of the file.</param>
+	public static ImmutableSortedDictionary<string, DeviceDto>? ForNewProfile(ImmutableSortedDictionary<string, DeviceDto>? own) =>
+		own?.Where(static entry => !entry.Value.Ignored).ToImmutableSortedDictionary(static entry => entry.Key, static entry => entry.Value.From is null ? new() : entry.Value);
 
 	/// <summary>
 	/// The profile with an entry for each device. One from before the library names only the file, which means all of its
@@ -532,6 +609,42 @@ public static class DeviceLibrary
 		}
 
 		return result.ToImmutable();
+	}
+
+	/// <summary>
+	/// What was changed in one state of the library, on top of another one that comes from the same state. Where both have
+	/// changed the same, the first one's stays.
+	/// </summary>
+	/// <param name="known">What both come from.</param>
+	/// <param name="changed">The state with the changes that are wanted.</param>
+	public static ImmutableSortedDictionary<string, DeviceDto> Combine(
+		ImmutableSortedDictionary<string, DeviceDto> library, ImmutableSortedDictionary<string, DeviceDto> known, ImmutableSortedDictionary<string, DeviceDto> changed)
+	{
+		foreach (var alias in known.Keys.Union(changed.Keys))
+		{
+			var (old, now) = (known.GetValueOrDefault(alias), changed.GetValueOrDefault(alias));
+			if (ReferenceEquals(old, now))
+			{
+				continue;
+			}
+
+			if (now is null)
+			{
+				library = library.Remove(alias);
+			}
+			else if (old is null || !library.ContainsKey(alias))
+			{
+				// One that was removed in the other state and that nobody has changed here stays removed.
+				library = old is not null && DeviceThings.IsSame(string.Empty, Text(old), Text(now)) ? library : library.SetItem(alias, now);
+			}
+			else
+			{
+				var (was, wanted) = (DeviceThings.Of(old), DeviceThings.Of(now));
+				library = Put(library, alias, wanted, [..was.ChangedIn(wanted)], hasOrder: !was.HasSameOrder(wanted));
+			}
+		}
+
+		return library;
 	}
 
 	/// <summary>Takes changes back. What somebody has changed again since stays, and is in <c>Left</c>, so that the user can be told.</summary>

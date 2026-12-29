@@ -242,6 +242,61 @@ public sealed class HandoverTests : IDisposable
 		Assert.Equal(["main", "one", "inner"], ((IHandoverRuntime)next).CaptureHandover().Layers);
 	}
 
+	/// <summary>What is held or within a zone has done its part in the one before.</summary>
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public void WhatIsHeld_RunsNoMacroAgain_AndTapsNothingAgain(bool isOtherProcess)
+	{
+		IConfigurableRoute[] routes =
+		[
+			_Stick.BindButton(1).ComplexRoute(new() { OnPress = [Macros.PressKey(NamedKey.A), Macros.ReleaseKey(NamedKey.A)], OnRelease = [Macros.PressKey(NamedKey.B), Macros.ReleaseKey(NamedKey.B)] }),
+			_Stick.BindAxis(Axis.X).RouteWhenInRange(0.4, 0.6, _Output.BindButton(2), new() { Mode = AxisZoneTriggerMode.Pulse, PulseDuration = TimeSpan.FromMilliseconds(4) }),
+		];
+		var old = Build(routes);
+		Step(old);
+		_Stick.PressButton(1);
+		_Stick.SetAxisValue(Axis.X, 0.5);
+		for (var frame = 0; frame < 100; frame++)
+		{
+			Step(old);
+		}
+
+		Assert.Equal(["down A", "up A"], KeyEvents());
+		Assert.False(_Output.GetButtonState(2));
+		var changes = _Output.ButtonChanges;
+
+		var next = Build(routes);
+		if (isOtherProcess)
+		{
+			var handover = ((IHandoverRuntime)old).CaptureHandover();
+			((IHandoverRuntime)old).ReleaseOutputs();
+			_Output.Reclaim();
+			((IHandoverRuntime)next).TakeOver(handover);
+		}
+		else
+		{
+			TakeOver(next, old);
+		}
+
+		Step(next);
+		Assert.Equal(["down A", "up A"], KeyEvents());
+		Assert.Equal(changes, _Output.ButtonChanges);
+
+		// Letting go is seen by the new one, and so is the next time.
+		_Stick.ReleaseButton(1);
+		_Stick.SetAxisValue(Axis.X, 0.0);
+		for (var frame = 0; frame < 100; frame++)
+		{
+			Step(next);
+		}
+
+		Assert.Equal(["down A", "up A", "down B", "up B"], KeyEvents());
+		_Stick.SetAxisValue(Axis.X, 0.5);
+		Step(next);
+		Assert.True(_Output.GetButtonState(2));
+	}
+
 	[Fact]
 	public void TakeOver_FromAnotherProcess_WithALayerThatIsGone_GoesOnBelowIt()
 	{

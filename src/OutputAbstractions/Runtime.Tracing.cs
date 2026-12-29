@@ -69,7 +69,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice> : ITraceableRun
 		_TraceButtons = buttons;
 		_ControlBindings = [..Controls.Select(JoystickControls.BindingOf)];
 		_TraceFrameRequested = new(false);
-		return new(TraceMacroStart + _MacroSourceSlots.Length, Controls.Length, _Time, _TraceFrameRequested, trace => _Trace = trace);
+		return new(TraceMacroStart + _MacroSourceSlots.Length, Controls.Length, _Macros?.MaxHeld ?? 0, _Time, _TraceFrameRequested, trace => _Trace = trace);
 	}
 
 	[MethodImpl(MethodImplOptions.NoInlining)]
@@ -308,7 +308,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice> : ITraceableRun
 				// What it holds down, also after its button is up again or its mode is left.
 				trace.Record(start + i, SampleButton(_MacroSourceSlots[i], _ActiveSelection.Macros[i]));
 				trace.RecordPresses(start + i, _ButtonsPressed[_MacroSourceSlots[i]], false);
-				trace.RecordHeld(start + i, _Macros!.HeldBy(i));
+				_Macros!.RecordHeld(trace, start + i, i);
 			}
 		}
 	}

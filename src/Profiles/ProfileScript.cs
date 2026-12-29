@@ -270,7 +270,7 @@ public static partial class ProfileScript
 		private string Layer(LayerDto layer)
 		{
 			var start = $"var {_Layers[layer.Id]} = new Layer({LayerTitle(layer.Id)}{(layer.Base is { } parent && !ProfileIds.IsMain(parent) ? ", " + LayerTitle(parent) : null)})";
-			var blocks = layer.Blocks.OrEmpty().Select(block => Try(() => [..Block(block)], $"a block of the mode “{layer.Name ?? layer.Id}”")).ToArray();
+			var blocks = _Document.AllBlocks(layer).Select(block => Try(() => [..Block(block)], $"a block of the mode “{layer.Name ?? layer.Id}”")).ToArray();
 			var body = Lines(
 			[
 				[Setting("HideSameSource", layer.HideSameSource == false ? "false" : null)],
@@ -314,9 +314,7 @@ public static partial class ProfileScript
 
 		/// <summary>The routes that the script has in place of one. A zone is a route of its own there.</summary>
 		private IEnumerable<string> References(string id) =>
-			_Document.Routes.OrEmpty().FirstOrDefault(route => ProfileIds.Comparer.Equals(route.Id, id)) is ZonesRouteDto zones
-				? zones.Zones.OrEmpty().Select(static zone => ScriptNames.Literal(zone.Id))
-				: [ScriptNames.Literal(id)];
+			_Document.RuntimeIds(id).Select(ScriptNames.Literal);
 
 		private string Control(LayerControlDto control) => control switch
 		{

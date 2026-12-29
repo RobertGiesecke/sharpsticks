@@ -41,7 +41,7 @@ else
 			<AddRouteHere Work="Work" Control="line.Control" HasRoute="line.Route is not null" OnAdd="OnAdd"/></div>
 		@if (!isNamedBelow)
 		{
-			<label><span class="d">Name</span><input class="f" id="axis-name" placeholder="Not named" disabled="@(line.End.Rename is null)" title="@(IsOutputs ? "Your name for this output in this profile. (F2)" : "Your name for this control. (F2)")" data-action="@(IsOutputs ? "Rename output…" : "Rename input…")" data-why="it has a fixed name"
+			<label><span class="d">Name</span><input class="f" id="axis-name" placeholder="Not named" disabled="@(line.End.Rename is null)" title="@(IsOutputs ? "Your name for this output in this profile. (F2)" : $"Your name for this control. {LibraryText.WhereOf(Work.Document, line.Control)} (F2)")" data-action="@(IsOutputs ? "Rename output…" : "Rename input…")" data-why="it has a fixed name"
 				@attributes="@(Cards?.On("axis-name", line.End, CardOn.Text))"
 				@bind:get="@(line.End.IsNamed ? line.End.Name : string.Empty)" @bind:set="name => Rename(line.End, name)"/></label>
 		}
@@ -49,14 +49,22 @@ else
 		{
 			<div class="axis-rest"><span class="d">Range</span><AxisRest @key="(axis.Device, axis.Axis)" Work="Work" Device="@axis.Device" Axis="axis.Axis" Neutral="DevicesEdits.Neutral(device, axis.Axis)" HasLabels="true"/></div>
 		}
+		@if (!IsOutputs)
+		{
+			<SavedIn Work="Work" Control="line.Control"/>
+		}
 		@if (IsOutputs && line.Control is AxisTargetDto target && Work.Activation is { Pauses: true })
 		{
 			<WhilePaused @key="(target.Output, target.Axis)" Work="Work" Target="target"/>
 		}
+		@if (!IsOutputs)
+		{
+			<InputGroup @key="line.Origin" Work="Work" Line="line" OnGo="OnGo"/>
+		}
 		<ControlUses Work="Work" Uses="@(IsOutputs ? ControlsModel.OutputUses(Work, _Place.Group!, line.Origin) : ControlsModel.Uses(Work, _Place.Group!, line.Origin))" OnShowRoute="OnShowRoute" OnGo="OnGo"/>
 		@if (!IsOutputs && InputBlocks.CanBlock(line.Control))
 		{
-			<InputBlock Work="Work" Control="line.Control" Group="@_Place.Group" Origin="@line.Origin" About="@line.End.Full"/>
+			<InputBlock Work="Work" Control="line.Control" Twin="line.Twin" Group="@_Place.Group" Origin="@line.Origin" About="@line.End.Full"/>
 		}
 		@if (!IsOutputs)
 		{
@@ -107,7 +115,7 @@ else
 
 	private ControlLine? Selected() => _Place.Origin is null ? null
 		: (IsOutputs ? ControlsModel.Outputs(Work) : ControlsModel.Inputs(Work, Values?.Controls)).FirstOrDefault(group => group.Id == _Place.Group)?.Lines
-			.FirstOrDefault(line => line.Origin == _Place.Origin);
+			.FirstOrDefault(line => line.Is(_Place.Origin));
 
 	private void Rename(Endpoint end, string? name)
 	{

@@ -25,7 +25,7 @@ public static class DevicesQuestions
 		{
 			view.Ask(new($"Your name for {row.Name}", row.Name, null, name =>
 			{
-				var alias = DevicesEdits.NewId(model.Devices.Keys, name, "device");
+				var alias = DevicesEdits.NewInputId(work.Document, name);
 				work.EndStep();
 				work.Edit(document => DevicesEdits.AddInput(document, model.System, alias, name, hardware));
 				view.Select(PlaceText.DeviceKey(alias));

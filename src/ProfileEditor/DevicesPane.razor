@@ -5,7 +5,6 @@
 @implements IDisposable
 <div class="h">
 	@Tabs
-	<DevicesFile Work="Work" Host="Host"/>
 </div>
 <div class="h dv-bar">
 	@if (_Filter.Length > 0)
@@ -34,7 +33,7 @@
 					<span class="small nm @row.Tone" title="@row.StatusTip">@row.Status</span>
 					<span class="nm"><CardText Of="new CardSubject.Device(row.Key)">@ControlsFilter.Marked(row.Name, line.NameHits)</CardText></span>
 					<span class="nm d" title="@row.Note">@ControlsFilter.Marked(row.Note, line.NoteHits)</span>
-					<span class="d small right nm">@row.Use@if (row.Section == DevicesSection.Inputs)
+					<span class="small right nm @(row.Lacks.IsEmpty ? "d" : "bad")">@row.Use@if (row.Section == DevicesSection.Inputs)
 						{
 							<LiveMoved Group="@ControlsModel.DeviceGroup(row.Id!)"/>
 						}</span>
@@ -47,7 +46,6 @@
 		}
 	</div>
 </div>
-@*TODO: pictures of the devices with their zones, below the list. *@
 @if (_View.Question is { } question)
 {
 	<DevicesPicker @key="question" Question="question" Host="Host" OnClose="CloseQuestion"/>
@@ -89,7 +87,7 @@
 	{
 		_ when Work.Document.DeviceFile is { } name && SharedDevices.Current.Find(name) is not { Document: not null } => SharedDevices.Current.Find(name) is { Failure: { } text }
 			? $"{name} can’t be read: {text}"
-			: $"{name} is missing. Choose another file, or This profile.",
+			: $"{name} is missing. It has the devices of this profile. Put it back into the folder of the profiles.",
 		{ IsReading: true } => "Looking for devices…",
 		{ Failure: { } text } => $"The connected devices could not be read: {text}",
 		{ IsUnavailable: true } => "Connected devices are only shown when the editor is opened from the SharpSticks icon.",
@@ -145,7 +143,7 @@
 		{
 			try
 			{
-				// Who else uses a shared file changes without the file changing.
+				// Who else follows the library changes without its file changing.
 				SharedDevices.Current.Load(await host.AskAsync("deviceFiles.get"));
 			}
 			catch (Exception exception) when (exception is HostException or System.Net.WebSockets.WebSocketException or OperationCanceledException or ObjectDisposedException)

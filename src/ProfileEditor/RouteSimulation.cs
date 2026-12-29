@@ -74,7 +74,6 @@ public sealed class RouteSimulation
 		return simulation;
 	}
 
-	//TODO: the devices of a shared device file, once the page has them (see Workspace).
 	private static LoadedProfile Profile(ProfileDocument document) => new()
 	{
 		Document = document,

@@ -1,6 +1,7 @@
 @* The card of whatever is pointed at or has the focus: an input, an output, a device, a modifier, a mode, a custom type. There is one for the whole page, see ControlCards. *@
 @using Microsoft.JSInterop
 @inject IJSRuntime Js
+@inject TimeProvider Clock
 @implements IDisposable
 @if (Cards.Shown is { } card && WidthOf(card) is var width and > 0.0)
 {
@@ -38,6 +39,27 @@
 						@if (part.About is { Length: > 0 } about)
 						{
 							<p class="card-about">@about</p>
+						}
+						@if (part.Whole is { } whole)
+						{
+							<div class="card-whole" data-whole="@whole.Id" role="group" aria-label="@($"All of {whole.Name}")">
+								@if (whole.Name != part.Name)
+								{
+									<span class="d small">@whole.Name</span>
+								}
+								@foreach (var piece in whole.Pieces)
+								{
+									if (piece.IsHere || card.IsBeside)
+									{
+										<span class="card-piece @(piece.IsHere ? "here" : null)" data-part="@piece.Part.Key" aria-current="@(piece.IsHere ? "true" : null)"><PartSign Part="piece.Part"/><span>@piece.Part.Word</span><span>@piece.Hardware</span></span>
+									}
+									else
+									{
+										var at = number++;
+										<a class="q card-piece" id="@ItemId(at)" href="@Cards.Href(piece.Go.Place)" data-part="@piece.Part.Key" title="@($"Go to {whole.Name} {piece.Part.Word}")" @onclick="args => Follow(args, piece.Go)" @onfocus="() => OnItemFocus(at)"><PartSign Part="piece.Part"/><span>@piece.Part.Word</span><span>@piece.Hardware</span></a>
+									}
+								}
+							</div>
 						}
 					</div>
 				}
@@ -216,7 +238,7 @@
 		var turn = ++_SideTurn;
 		if (after > 0)
 		{
-			await Task.Delay(after);
+			await Task.Delay(TimeSpan.FromMilliseconds(after), Clock);
 		}
 
 		if (turn != _SideTurn)
@@ -252,7 +274,7 @@
 	private async Task HideSide()
 	{
 		var turn = ++_SideTurn;
-		await Task.Delay(SideMs);
+		await Task.Delay(TimeSpan.FromMilliseconds(SideMs), Clock);
 		if (turn == _SideTurn)
 		{
 			_Side = null;

@@ -147,11 +147,13 @@ public sealed class ProfileOverrideTests
 				}
 
 				rig.Runtime.ProcessWithDefaultFrameTime();
-				var working = LayerReport.For(profile.Document, profile.Document.Layers!.Value.Single(other => other.Id == layer)).Routes
+				var active = LayerReport.For(profile.Document, profile.Document.Layers!.Value.Single(other => other.Id == layer)).Routes
 					.Where(static status => status.IsActive)
-					.Select(static status => status.Route)
 					.ToList();
-				var buttons = working.OfType<ButtonRouteDto>().Select(static route => ((OutputButtonTargetDto)route.Target).Button);
+				var working = active.Select(static status => status.Route).ToList();
+				// All axes are at their upper end, where the zones are.
+				var buttons = working.OfType<ButtonRouteDto>().Select(static route => route.Target).Concat(active.Select(static status => status.Zone?.Target))
+					.OfType<OutputButtonTargetDto>().Select(static target => target.Button);
 				Assert.True(string.Concat(buttons.Distinct().Order()) == rig.Pressed(), $"{layer}: {json}");
 				foreach (var route in working.OfType<AxisRouteDto>())
 				{
@@ -182,7 +184,13 @@ public sealed class ProfileOverrideTests
 					1 => ", \"replaces\": []",
 					_ => "",
 				};
-				routes.Add(random.Next(2) == 0
+				routes.Add(random.Next(5) == 0
+					? $$"""
+					  { "kind": "zones", "id": "{{id}}", "layer": "{{layer}}"{{replaces}},
+					    "source": { "kind": "axis", "device": "stick", "axis": "{{axes[random.Next(3)]}}" },
+					    "zones": [ {{string.Join(", ", Enumerable.Range(0, random.Next(1, 3)).Select(number => Zone($"{id}-{number}")))}} ] }
+					  """
+					: random.Next(2) == 0
 					? AxisRoute(id, layer, axes[random.Next(3)], axes[random.Next(3)],
 						string.Create(CultureInfo.InvariantCulture, $", \"scale\": {(homes.Count + 1) * 0.05:0.00}{replaces}"))
 					: $$"""
@@ -195,6 +203,10 @@ public sealed class ProfileOverrideTests
 		}
 
 		return Json(string.Join(",", routes), string.Join(",", layers.Skip(1).Select(Layer)), Holds("a", "b", "c"));
+
+		// Half of them have no output.
+		string Zone(string id) =>
+			$$"""{ "id": "{{id}}", "min": 0.4, "max": 1{{(random.Next(2) == 0 ? "" : $$""", "target": { "kind": "outputButton", "output": "vjoy", "button": {{random.Next(1, 7)}} }""")}} }""";
 
 		string Layer(string layer)
 		{

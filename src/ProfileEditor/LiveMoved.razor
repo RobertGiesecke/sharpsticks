@@ -14,6 +14,11 @@
 	/// <summary>The control. Null for the device as a whole.</summary>
 	[Parameter] public string? Origin { get; set; }
 
+	/// <summary>See <see cref="ControlLine.TwinOrigin"/>.</summary>
+	[Parameter] public string? Twin { get; set; }
+
+	protected override string? AlsoKey => Group is null || Twin is null ? null : LiveControl.KeyOf(Group, Twin);
+
 	protected override string? Key => Group is null ? null : Origin is null ? Group : LiveControl.KeyOf(Group, Origin);
 
 	protected override bool Update()
@@ -22,7 +27,7 @@
 		var isComputed = ComputedInputs.IsGroup(Group);
 		var moved = isComputed ? Values?.Controls.LastComputed : Values?.Controls.Last;
 		// The button of the group stays quiet for a computed input: the device that moved it is the news.
-		_IsLast = Group is not null && moved is not null && (isComputed || moved.Group == Group) && (Origin is null ? !isComputed : moved.Origin == Origin);
+		_IsLast = Group is not null && moved is not null && (isComputed || moved.Group == Group) && (Origin is null ? !isComputed : moved.Origin == Origin || moved.Origin == Twin);
 		return _IsLast != before;
 	}
 }

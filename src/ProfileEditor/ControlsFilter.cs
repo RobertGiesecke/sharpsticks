@@ -1,3 +1,4 @@
+using System.Text;
 using Microsoft.AspNetCore.Components;
 
 namespace SharpSticks.ProfileEditor;
@@ -8,6 +9,40 @@ namespace SharpSticks.ProfileEditor;
 /// </summary>
 public static class ControlsFilter
 {
+	/// <summary>"b14" and "h2 down" as they are written in the lists: "Button 14", "Hat 2 down". Null if there is nothing short in it.</summary>
+	public static string? Spelled(string filter)
+	{
+		StringBuilder? spelled = null;
+		var copied = 0;
+		for (var at = 0; at + 1 < filter.Length; at++)
+		{
+			if (filter[at] is not ('b' or 'B' or 'h' or 'H') || at > 0 && filter[at - 1] != ' ' || !char.IsAsciiDigit(filter[at + 1]))
+			{
+				continue;
+			}
+
+			var end = at + 1;
+			while (end < filter.Length && char.IsAsciiDigit(filter[end]))
+			{
+				end++;
+			}
+
+			if (end == filter.Length || filter[end] == ' ')
+			{
+				(spelled ??= new()).Append(filter, copied, at - copied).Append(filter[at] is 'b' or 'B' ? "Button " : "Hat ").Append(filter, at + 1, end - at - 1);
+				copied = end;
+			}
+		}
+
+		return spelled?.Append(filter, copied, filter.Length - copied).ToString();
+	}
+
+	/// <summary>Where the letters of the filter stand together in the text, or those that it is short for. Null if nowhere.</summary>
+	public static (int At, int Length)? Together(string text, string filter) =>
+		text.IndexOf(filter, StringComparison.OrdinalIgnoreCase) is >= 0 and var at ? (at, filter.Length)
+		: Spelled(filter) is { } spelled && text.IndexOf(spelled, StringComparison.OrdinalIgnoreCase) is >= 0 and var other ? (other, spelled.Length)
+		: null;
+
 	/// <summary>The positions of the filter's letters in the text. Null if it doesn't contain them.</summary>
 	public static int[]? Match(string text, string filter)
 	{
@@ -16,10 +51,9 @@ public static class ControlsFilter
 			return [];
 		}
 
-		var together = text.IndexOf(filter, StringComparison.OrdinalIgnoreCase);
-		if (together >= 0)
+		if (Together(text, filter) is var (together, length))
 		{
-			return [.. Enumerable.Range(together, filter.Length)];
+			return [.. Enumerable.Range(together, length)];
 		}
 
 		int[]? best = null;

@@ -255,7 +255,12 @@ internal sealed partial class ProfileStore
 		return File.Exists(path) ? BranchList.Parse(File.ReadAllText(path)) : BranchList.Default;
 	}
 
-	private void WriteBranches(string profileId, BranchList list) => SafeWrite.Replace(BranchesPath(profileId), list.Write());
+	private void WriteBranches(string profileId, BranchList list)
+	{
+		// A branch can get its name before there is any version.
+		Directory.CreateDirectory(VersionFolder(profileId));
+		SafeWrite.Replace(BranchesPath(profileId), list.Write());
+	}
 
 	private List<string> Names(string profileId) => [..Versions(profileId).Select(static version => version.Version)];
 

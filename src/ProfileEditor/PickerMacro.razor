@@ -17,7 +17,7 @@
 		</select>
 	</label>
 }
-<LiveHeld RouteId="@Route.Id" Name="@((output, button) => names.Target(new OutputButtonTargetDto { Output = output, Button = button }).Name)" IsLine="true"/>
+<LiveHeld RouteId="@Route.Id" Name="@(target => names.Target(target).Name)" IsLine="true"/>
 <div class="macro-lists" id="macro-steps" @onpointermove="StepMoves" @onpointerup="OnStepUp" @onpointercancel="CancelDrag">
 @foreach (var isRelease in new[] { false, true })
 {

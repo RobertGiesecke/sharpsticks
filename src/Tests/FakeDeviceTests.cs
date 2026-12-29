@@ -361,35 +361,47 @@ public sealed class FakeDeviceTests
 	[Fact]
 	public async Task Devices_CanBeUsedByTheTest_WhileALoopUsesThem()
 	{
-		// Each axis and button for the first time, because that is when a dictionary would grow.
-		for (var run = 0; run < 2000; run++)
+		// Buttons are in a dictionary. The more there are, the longer it takes to grow, and a read just then would go wrong.
+		const int buttons = 50_000;
+		using var fakes = new FakeDeviceManager();
+		var stick = fakes.AddInputDevice("Stick").AddAxis(Axis.X).AddButtons(2).Build();
+		// Goes on until both have been at it at the same time often enough. On a busy PC, one can be done before the other gets its turn.
+		var together = 0;
+		for (var run = 0; run < 100 && together < 10; run++)
 		{
-			using var fakes = new FakeDeviceManager();
-			var stick = fakes.AddInputDevice("Stick").AddAxis(Axis.X).AddButtons(2).Build();
 			using var output = new FakeOutputDevice(deviceId: 1);
-			using var start = new Barrier(2);
+			output.SetButtonState(1, pressed: true);
 			var loop = Task.Factory.StartNew(() =>
 			{
-				start.SignalAndWait();
-				for (var step = 0; step < 8; step++)
+				for (var button = 2; button <= buttons; button++)
 				{
 					Assert.True(stick.TryReadState(out _, out _));
-					output.SetAxisValue((Axis)step, 1.0);
-					output.SetButtonState(step + 1, pressed: true);
+					output.SetAxisValue((Axis)(button % 8), 1.0);
+					output.SetButtonState(button, pressed: true);
 				}
 			}, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
 
-			start.SignalAndWait();
-			for (var step = 0; step < 8; step++)
+			var (writes, seen) = (0, 0);
+			for (var step = 0; !loop.IsCompleted; step++)
 			{
-				stick.SetAxisValue((Axis)step, 0.5);
-				Assert.Equal(0.5, stick.GetAxisValue((Axis)step));
-				Assert.True(output.GetAxisValue((Axis)step) is 0.0 or 1.0);
-				_ = output.GetButtonState(step + 1);
+				Assert.True(output.GetButtonState(1));
+				if (output.ButtonWrites is var now && now != writes)
+				{
+					(writes, seen) = (now, seen + 1);
+				}
+
+				if (step % 64 == 0)
+				{
+					var axis = (Axis)(step / 64 % 8);
+					stick.SetAxisValue(axis, 0.5);
+					Assert.Equal(0.5, stick.GetAxisValue(axis));
+					Assert.True(output.GetAxisValue(axis) is 0.0 or 1.0);
+				}
 			}
 
 			await loop;
-			Assert.True(output.GetButtonState(8));
+			Assert.True(output.GetButtonState(buttons));
+			together += seen > 1000 ? 1 : 0;
 		}
 	}
 

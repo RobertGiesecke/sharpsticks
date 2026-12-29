@@ -1,8 +1,8 @@
 namespace SharpSticks.Profiles;
 
 /// <summary>
-/// Between the editor connections and the profiles that send live values: the one that runs, and one that
-/// is only watched. Connections come and go without the profile, and the profile restarts without them, so
+/// Between the editor connections and the profiles that send live values: the one that runs, and those that
+/// are only watched. Connections come and go without the profile, and the profile restarts without them, so
 /// both are kept here.
 /// </summary>
 /// <remarks>
@@ -13,11 +13,14 @@ namespace SharpSticks.Profiles;
 /// <param name="revision">The current revision of a profile's file.</param>
 public sealed class TelemetryHub(Func<string, int> revision) : IProfileTelemetry
 {
-	private sealed record Subscriber(string ProfileId, ImmutableArray<string> Routes, int MaxHz, Action<string> Send, bool Controls);
+	private sealed record Subscriber(string ProfileId, ImmutableArray<string> Routes, int MaxHz, Action<string> Send, bool Controls, long Number);
 
 	private readonly Lock _Gate = new();
 	private readonly Dictionary<object, Subscriber> _Subscribers = new(ReferenceEqualityComparer.Instance);
 	private readonly List<RunningProfile> _Running = [];
+
+	/// <summary>Goes up with each subscription.</summary>
+	private long _LastNumber;
 
 	/// <summary>The profile's end of the hub, for as long as its process runs. Disposing it says that it has ended.</summary>
 	public sealed class RunningProfile : IDisposable
@@ -62,14 +65,14 @@ public sealed class TelemetryHub(Func<string, int> revision) : IProfileTelemetry
 	/// </summary>
 	public event Action? SubscriptionsChanged;
 
-	/// <summary>The profiles that an editor wants values of, whether or not they run.</summary>
+	/// <summary>The profiles that an editor wants values of, whether or not they run. The one that was asked for last comes first.</summary>
 	public ImmutableArray<string> Wanted
 	{
 		get
 		{
 			lock (_Gate)
 			{
-				return [.._Subscribers.Values.Select(static subscriber => subscriber.ProfileId).Distinct(ProfileIds.Comparer)];
+				return [.._Subscribers.Values.OrderByDescending(static subscriber => subscriber.Number).Select(static subscriber => subscriber.ProfileId).Distinct(ProfileIds.Comparer)];
 			}
 		}
 	}
@@ -116,7 +119,7 @@ public sealed class TelemetryHub(Func<string, int> revision) : IProfileTelemetry
 			_Subscribers.Remove(receiver, out var old);
 			if (controls || !routes.IsEmpty)
 			{
-				_Subscribers[receiver] = new(profileId, routes, maxHz, send, controls);
+				_Subscribers[receiver] = new(profileId, routes, maxHz, send, controls, ++_LastNumber);
 			}
 
 			if (old is not null && !ProfileIds.Comparer.Equals(old.ProfileId, profileId))

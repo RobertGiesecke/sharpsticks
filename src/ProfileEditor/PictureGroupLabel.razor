@@ -1,0 +1,89 @@
+@* The label of a group of inputs on a device picture: its name, then a line for each part with its symbol and what it does. *@
+@implements IDisposable
+<div class="pz-label pz-rows @(Placed.IsLeft ? "left" : null) @(Placed.IsShown ? "shown" : null)" data-menu-of="label" data-group="@GroupId" style="@Style" title="@(IsEditing ? PictureLabels.DragTip(Placed.Rect.Width, Name) : null)"
+     @oncontextmenu="() => OnMenu.InvokeAsync()" @onpointerdown="args => OnDown.InvokeAsync((args, null))" @onpointerdown:stopPropagation="true">
+	<CardText Of="@(IsEditing ? null : Subject)" Class="pz-name">@Name</CardText>
+	@for (var number = 0; number < Rows.Length; number++)
+	{
+		var (at, row) = (number, Rows[number]);
+		var (use, more) = PictureLabels.Fitting(row.Out, row.Device, row.More, Placed.Rect.Width - PictureLabels.SignWidth);
+		<PictureGroupRow @key="(row.Zone, row.Part.Key)" Id="@($"{Id}-{row.Zone}-{row.Part.Key}")" Row="row" Out="@use" More="@more" Tip="@(IsEditing ? PictureLabels.DragTip(Placed.Rect.Width - PictureLabels.SignWidth, row.Out + row.More) : null)" Group="@Group" Href="@(row.Place is { } place ? Cards?.Href(place) : null)" IsEditing="IsEditing" OnPoint="isOn => Pointed?.Set(isOn ? ZoneIds + row.Zone : null)" IsPointed="@(Pointed?.Id is { } zone && zone == ZoneIds + row.Zone)"
+		                 OnPick="args => OnPick.InvokeAsync((args, at))" OnDown="args => OnDown.InvokeAsync((args, at))"/>
+	}
+</div>
+
+@code {
+	/// <summary>A line of the label.</summary>
+	/// <param name="Zone">The zone that it leads to.</param>
+	/// <param name="Part">Which part of the group it is.</param>
+	/// <param name="Line">Its input as the lists have it. Null if they don't.</param>
+	/// <param name="Out">What it does in the mode that is shown.</param>
+	/// <param name="More">How many more things it does.</param>
+	public sealed record RowVm(string Zone, GroupPart Part, ControlLine? Line, string Out, string More)
+	{
+		/// <summary>How much of <see cref="Out"/> is the device of the output.</summary>
+		public int Device { get; init; }
+
+		/// <summary>Where a click leads.</summary>
+		public Place? Place { get; init; }
+
+		/// <summary>It does something.</summary>
+		public bool IsRouted { get; init; }
+
+		/// <summary>It is the one that the list above has selected.</summary>
+		public bool IsCurrent { get; init; }
+	}
+
+	[CascadingParameter] public ControlCards? Cards { get; set; }
+
+	[Parameter, EditorRequired] public string Id { get; set; } = null!;
+
+	/// <summary>The key of the group in the device.</summary>
+	[Parameter, EditorRequired] public string GroupId { get; set; } = null!;
+
+	/// <summary>The device, as the lists name it.</summary>
+	[Parameter, EditorRequired] public string Group { get; set; } = null!;
+
+	[Parameter] public string Name { get; set; } = string.Empty;
+
+	/// <summary>The group, for the card of its name.</summary>
+	[Parameter] public CardSubject? Subject { get; set; }
+	[Parameter] public ImmutableArray<RowVm> Rows { get; set; } = [];
+	[Parameter] public PlacedLabel Placed { get; set; }
+
+	/// <summary>Where the picture is, from which the place of the label counts.</summary>
+	[Parameter] public LabelRect Picture { get; set; }
+
+	[Parameter] public bool IsEditing { get; set; }
+
+	/// <summary>The zone that the pointer is on, or on whose line. Both are marked. Null for a zone that stands for all lines.</summary>
+	[Parameter] public PointedZone? Pointed { get; set; }
+
+	/// <summary>What the ids of the picture's zones start with. The id of a zone in the picture follows.</summary>
+	[Parameter] public string ZoneIds { get; set; } = string.Empty;
+
+	/// <summary>A line was clicked.</summary>
+	[Parameter] public EventCallback<(MouseEventArgs Args, int Row)> OnPick { get; set; }
+
+	/// <summary>The pointer went down on a line, or on the name.</summary>
+	[Parameter] public EventCallback<(PointerEventArgs Args, int? Row)> OnDown { get; set; }
+
+	[Parameter] public EventCallback OnMenu { get; set; }
+
+	private PointedZone? _Followed;
+
+	protected override void OnParametersSet()
+	{
+		if (Pointed != _Followed)
+		{
+			Dispose();
+			_Followed = Pointed;
+			_Followed?.Changed += StateHasChanged;
+		}
+	}
+
+	public void Dispose() => _Followed?.Changed -= StateHasChanged;
+
+	private string Style => string.Create(CultureInfo.InvariantCulture,
+		$"--x:{Placed.Rect.X - Picture.X:0.#}px;--y:{Placed.Rect.Y - Picture.Y:0.#}px;width:{Placed.Rect.Width:0.#}px;height:{Placed.Rect.Height:0.#}px");
+}

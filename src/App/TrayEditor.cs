@@ -12,9 +12,19 @@ internal sealed class TrayOptions
 	public static TrayOptions? FromArguments(ReadOnlySpan<string> arguments) => arguments switch
 	{
 		[] => new(),
+		// Whatever comes with the link: any page in a browser can have one.
+		[var first, ..] when StartLink.IsLink(first) => new(),
 		[NoEditorOption] => new() { HasEditor = false },
 		_ => null,
 	};
+
+	/// <summary>The command that starts the app in the same way.</summary>
+	/// <param name="program">The exe, in quotes as the system wants them.</param>
+	public string CommandOf(string program) => HasEditor ? program : $"{program} {NoEditorOption}";
+
+	/// <summary>Whether a command starts this program as the app with the tray icon, with the editor or without.</summary>
+	public static bool IsCommandOf(string program, string? command, StringComparison comparison) =>
+		string.Equals(command, program, comparison) || string.Equals(command, $"{program} {NoEditorOption}", comparison);
 }
 
 /// <summary>The editor as the tray icon and the menu in a terminal offer it, also where the app runs without one.</summary>

@@ -10,15 +10,16 @@ internal static class Program
 
 	private static async Task<int> Main(string[] args)
 	{
-		if (args.Length > 0 && OperatingSystem.IsWindows())
+		if (TrayOptions.FromArguments(args) is { } trayOptions)
+		{
+			// Without the console of a terminal, which would end the app when it is closed.
+			return await RunTrayAsync(trayOptions);
+		}
+
+		if (OperatingSystem.IsWindows())
 		{
 			// The exe has no console of its own, so that starting the tray doesn't open one.
 			ParentConsole.Attach();
-		}
-
-		if (TrayOptions.FromArguments(args) is { } trayOptions)
-		{
-			return await RunTrayAsync(trayOptions);
 		}
 
 		switch (args)
@@ -46,6 +47,8 @@ internal static class Program
 				return ListenCommand.Run(accept);
 			case [ListenCommand.Verb, var accept, var without]:
 				return ListenCommand.Run(accept, without);
+			case [StartLink.RemoveVerb]:
+				return RemoveLink();
 			case [CustomCommand.Verb, .. var more] when CustomCommand.Run(more) is { } exitCode:
 				return exitCode;
 			case ["help" or "--help" or "-h"]:
@@ -74,7 +77,16 @@ internal static class Program
 		                            Create the code of an extension with this package id, such as
 		                            YourName.Extensions, and print its folder
 		                            With --profile <file>, that profile uses it. With --global, all profiles do
+		sharpsticks remove-link     Remove the link sharpsticks: from Windows, before you delete SharpSticks
 		""";
+
+	private static int RemoveLink()
+	{
+		var link = StartLinkFile.FromEnvironment() ?? (OperatingSystem.IsWindows() ? new WindowsStartLink() : (IStartLink?)null);
+		var (isGone, message) = StartLink.Remove(link, Environment.ProcessPath!);
+		(isGone ? Console.Out : Console.Error).WriteLine(message);
+		return isGone ? Success : Failure;
+	}
 
 	/// <summary>Runs a profile for somebody at a terminal. One with custom code runs in its own program, as with the tray.</summary>
 	private static async Task<int> RunAsync(string path)
@@ -161,7 +173,18 @@ internal static class Program
 			Key = address.IsKept ? address : null,
 		};
 		IProfileControl? control = automation is null ? run : new AutomationControl(automation, run!.RestartIfRunning);
-		using var editor = new EditorServer(EditorServer.DefaultRoot, store, control, services, pictures, address);
+		// The link starts the app with the icon, so this run only writes it into the file of a check.
+		var link = StartLinkFile.FromEnvironment();
+		using var editor = new EditorServer(EditorServer.DefaultRoot, store, control, services, pictures, address)
+		{
+			Started = () =>
+			{
+				if (link is not null)
+				{
+					StartLink.Register(link, Environment.ProcessPath!);
+				}
+			},
+		};
 		if (automation is not null)
 		{
 			services.Sessions.FileChanged += automation.FileChanged;
@@ -218,6 +241,8 @@ internal static class Program
 		catalog.EnsureFolder();
 
 		var executable = Environment.ProcessPath ?? throw new InvalidOperationException("The path of this program is unknown.");
+		// The same for the menu and for the settings page.
+		var login = OperatingSystem.IsWindows() ? new StartAtLogin(options) : null;
 		var custom = CustomCommand.Create();
 		using var builds = CustomCommand.CreateBuilds(custom);
 		using var feed = new NuGetFeed();
@@ -271,7 +296,7 @@ internal static class Program
 			Feed = feed,
 			VersionPrograms = new VersionPrograms(builds, store, CodePrograms.Show),
 			//TODO: on Linux too, with the AutostartEntry that the terminal menu has. It waits for a Linux desktop to try it on.
-			Settings = new SettingsForEditor(store.Settings, PackageFiles.DefaultFolder, CustomCommand.Programs, OperatingSystem.IsWindows() ? new WindowsStartAtLogin() : null),
+			Settings = new SettingsForEditor(store.Settings, PackageFiles.DefaultFolder, CustomCommand.Programs, login),
 			Devices = DeviceSources.FromFile() ?? DeviceSources.FromChild(Environment.ProcessPath!, runningOutputs),
 			Listener = (IInputListener?)simulatedListener ?? listener,
 			Key = address is { IsKept: true } ? address : null,
@@ -283,10 +308,21 @@ internal static class Program
 		using var files = new ProfileFolderWatcher(catalog, store, services.Sessions);
 		using var saver = new ProfileSaver(store, services);
 		var byHand = new SupervisorControl(store, supervisor);
-		using var editor = new TrayEditor(options, () => new(EditorServer.DefaultRoot, store, new AutomationControl(automation, byHand.RestartIfRunning), services, pictures, address));
+		// A test run with files of its own must not take the link from the copy that the user has.
+		var link = StartLinkFile.FromEnvironment() ?? (OperatingSystem.IsWindows() && !EditorAddress.IsOfTestRun ? new WindowsStartLink() : (IStartLink?)null);
+		using var editor = new TrayEditor(options, () => new(EditorServer.DefaultRoot, store, new AutomationControl(automation, byHand.RestartIfRunning), services, pictures, address)
+		{
+			Started = () =>
+			{
+				if (link is not null)
+				{
+					StartLink.Register(link, executable);
+				}
+			},
+		});
 		if (OperatingSystem.IsWindows())
 		{
-			using var tray = new TrayIcon(catalog, supervisor, editor, automation) { PlaysSound = () => store.Settings.Current.PlaysSound };
+			using var tray = new TrayIcon(catalog, supervisor, editor, automation) { PlaysSound = () => store.Settings.Current.PlaysSound, Login = login! };
 			notify = tray.Notify;
 			automation.Start();
 			editor.Server?.StartIfKnown();
@@ -317,7 +353,7 @@ internal static class Program
 				var menu = new TerminalMenu(catalog, supervisor, automation)
 				{
 					OpenEditor = editor is { CanOpen: true, Server: { } shown } ? () => OpenInBrowser(shown.Url) : null,
-					Autostart = new(AutostartEntry.DefaultConfigHome, executable),
+					Autostart = new(AutostartEntry.DefaultConfigHome, executable, options),
 				};
 				await menu.RunAsync();
 				if (!menu.HasQuit && Console.IsInputRedirected)

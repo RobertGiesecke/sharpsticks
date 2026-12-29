@@ -6,18 +6,16 @@
 {
 	var model = _View.Model;
 	var names = new RouteText(Work.Document);
-	<div class="dv-details" id="device-details" data-device="@row.Key" data-about="@row.Name" data-why="@(model.IsReadOnly ? "the shared device file can’t be read" : null)">
+	<div class="dv-details" id="device-details" data-device="@row.Key" data-about="@row.Name" data-why="@(model.IsReadOnly ? "the device library can’t be read" : null)">
 		@switch (row.Section)
 		{
 			case DevicesSection.Inputs:
 				var isReadOnly = model.IsReadOnly;
 				<label class="dv-name"><span class="d">Name</span><input class="f" id="device-name" data-menu="device-rename" data-action="Rename device…" disabled="@isReadOnly" value="@(_Draft ?? row.Name)"
-					title="Your name for this device. It stays when you assign other hardware. (F2)"
+					title="@($"Your name for this device. It stays when you assign other hardware. {LibraryText.Where(Work.Document, row.Id!)} (F2)")"
 					@oninput="args => Rename(row, args)" @onblur="EndRename" @onkeydown="OnNameKey"/></label>
-				@if (model.IsShared)
-				{
-					<span class="d" id="device-shared">@(isReadOnly ? "The shared file can’t be read, so nothing can be changed here." : SharedText)</span>
-				}
+				<DeviceSource @key="@($"source/{row.Id}")" Work="Work" Device="@(row.Id!)" Host="Host"/>
+				<OnlyHere Work="Work" Device="@(row.Id!)"/>
 				<div class="dv-buttons">
 					@if (!isReadOnly)
 					{
@@ -28,18 +26,13 @@
 					<button class="b" id="device-inputs" data-menu="device-show-inputs" title="Every button and axis of this device. (Enter)" @onclick="() => Show(row, false)">Show inputs</button>
 					@if (!isReadOnly && WhyKept(model, row) is { } why)
 					{
-						<button hidden disabled data-menu="device-remove" data-why="@why">@(model.IsShared ? "Remove from the file" : "Remove from profile")</button>
+						<button hidden disabled data-menu="device-remove" data-why="@why">Remove from profile</button>
 					}
 					else if (!isReadOnly)
 					{
-						@if (model.IsShared)
-						{
-							<button class="b" id="device-remove" data-menu="device-remove" data-action="Remove device from the shared file" title="Take this device out of @Work.Document.DeviceFile. Possible while no profile uses it: this one doesn’t, and the others are asked." @onclick="() => RemoveSharedAsync(row)">Remove from the file</button>
-						}
-						else
-						{
-							<button class="b" id="device-remove" data-menu="device-remove" data-action="Remove device from profile" title="Take this device out of the profile. Possible while none of its inputs are used or named." @onclick="() => Remove(row)">Remove from profile</button>
-						}
+						<button class="b" id="device-remove" data-menu="device-remove" data-action="Remove device from profile" title="@(model.Follows(row.Id!)
+							? "Take this device out of the profile. Possible while nothing in the profile uses it. The library keeps its settings."
+							: "Take this device out of the profile. Possible while none of its inputs are used or named.")" @onclick="() => Remove(row)">Remove from profile</button>
 					}
 				</div>
 				@if (Axes(model, row) is { Length: > 0 } axes)
@@ -83,7 +76,7 @@
 								<LiveHat Device="@(row.Id!)" Hat="hat"/>
 								<span class="d">Hat @hat</span>
 								<input class="f" id="@hatId" data-action="@($"Rename hat {hat}…")" data-about="@whole.Origin" disabled="@(isReadOnly || whole.Rename is null)" value="@(whole.IsNamed ? whole.Name : string.Empty)" placeholder="Not named"
-								       aria-label="@($"Name of hat {hat}")" title="Your name for the whole hat. Its directions are then called by it, such as “Trim up”, unless they have a name of their own."
+								       aria-label="@($"Name of hat {hat}")" title="@($"Your name for the whole hat. Its directions are then called by it, such as “Trim up”, unless they have a name of their own. {LibraryText.Where(Work.Document, row.Id!)}")"
 								       @onchange="args => RenameHat(whole, args)" @onkeydown="OnHatKey"/>
 								<span class="dv-directions">
 									@foreach (var line in row.Controls.Where(line => line.Control is HatSourceDto source && source.Hat == hat))
@@ -96,6 +89,7 @@
 						}
 					</div>
 				}
+				<DeviceGroupsEditor @key="row.Id" Work="Work" Row="row" IsReadOnly="isReadOnly"/>
 				<LiveDevice Device="@(row.Id!)" Lines="row.Controls"/>
 				@Lacks(row, false)
 				break;
@@ -104,7 +98,7 @@
 				<span class="dv-title">@row.Name</span>
 				@if (model.IsReadOnly)
 				{
-					<span class="d">The devices of this profile are in a shared file that can’t be read.</span>
+					<span class="d">The devices of this profile are in the device library, which can’t be read.</span>
 				}
 				else
 				{
@@ -230,52 +224,9 @@ else
 	[Parameter] public EventCallback OnShowInputs { get; set; }
 	[Parameter] public EventCallback OnShowOutputs { get; set; }
 
-	// As the prototype says it.
-	private string SharedText => SharedDevices.Current.Find(Work.Document.DeviceFile)?.UsedBy
-		.Where(user => !ProfileIds.Comparer.Equals(user.Id, Work.ProfileId)).Select(static user => user.Name).ToList() is { Count: > 0 } others
-		? $"Shared with {string.Join(" and ", others)}. Changes here apply there too."
-		: "In a shared file. No other profile uses it yet.";
-
 	[Parameter] public HostConnection? Host { get; set; }
 	[CascadingParameter] public Notices? Notices { get; set; }
 	[CascadingParameter] public ProblemFields? Fields { get; set; }
-
-	/// <summary>The other profiles that use the file are asked first: they would lose the device without a word.</summary>
-	private async Task RemoveSharedAsync(DevicesRow row)
-	{
-		if (Host is not { } host || Work.Document.DeviceFile is not { } file)
-		{
-			return;
-		}
-
-		try
-		{
-			var reply = await host.AskAsync("deviceFile.uses", json =>
-			{
-				json.WriteString("name", file);
-				json.WriteString("device", row.Id);
-			});
-			var users = reply.GetProperty("profiles").EnumerateArray()
-				.Where(user => !ProfileIds.Comparer.Equals(user.GetProperty("profile").GetString(), Work.ProfileId))
-				.Select(static user => $"{user.GetProperty("name").GetString()} ({(user.GetProperty("uses").GetInt32() is var uses and not 1 ? $"{uses} inputs" : "1 input")})").ToList();
-			if (users.Count > 0)
-			{
-				Notices?.Show(NoticeKind.Bad, $"{row.Name} stays in {file}: {string.Join(" and ", users)} still {(users.Count == 1 ? "uses" : "use")} it.", "device.remove");
-				return;
-			}
-
-			Notices?.Dismiss("device.remove");
-			Remove(row);
-		}
-		catch (HostException exception)
-		{
-			Notices?.Show(NoticeKind.Bad, $"{row.Name} was not removed: {exception.Message}", "device.remove");
-		}
-		catch (Exception exception) when (exception is System.Net.WebSockets.WebSocketException or OperationCanceledException or ObjectDisposedException)
-		{
-			// The connection is gone, which the page says by itself.
-		}
-	}
 
 	protected override void OnParametersSet()
 	{
@@ -339,8 +290,12 @@ else
 	}
 
 	// The hats that the lists have for the device: what it has, and what the profile names or uses. One that it lacks is
-	// only among the inputs that it doesn't have, as an axis is.
-	private static int[] Hats(DevicesRow row) => [..HatsOf(row.Controls).Except(HatsOf(row.Lacks)).Order()];
+	// only among the inputs that it doesn't have, as an axis is. One in a group is below, with the group: that has its name.
+	private int[] Hats(DevicesRow row) =>
+	[
+		..HatsOf(row.Controls).Except(HatsOf(row.Lacks))
+			.Except((_View.Model.Devices[row.Id!].Groups?.Values ?? []).Select(InputNames.ReportedHat).OfType<int>()).Order(),
+	];
 
 	private static IEnumerable<int> HatsOf(IEnumerable<ControlLine> lines) => lines.Select(static line => line.Control).OfType<HatSourceDto>().Select(static hat => hat.Hat);
 
@@ -382,8 +337,10 @@ else
 	/// </summary>
 	private static string? WhyKept(DevicesModel model, DevicesRow row) => row.Section switch
 	{
+		// The library keeps the names of its devices, so they don't stand in the way.
+		DevicesSection.Inputs when model.Follows(row.Id!) => row.Controls.Any(static line => line.InProfile) || model.IsReferred(row.Id!) ? "something in this profile still uses it" : null,
 		DevicesSection.Inputs when row.Controls.Any(IsKnown) || model.IsReferred(row.Id!) => "something in this profile still uses it",
-		DevicesSection.Inputs when model.Devices.Count < 2 => "it is the only input device of this profile",
+		DevicesSection.Inputs when model.Devices.Count < 2 && !model.IsShared => "it is the only input device of this profile",
 		DevicesSection.Outputs when row.Controls.Any(IsKnown) => "its outputs are still used or named",
 		DevicesSection.Outputs when model.IsReferred(row.Id!) => "something in this profile still uses it",
 		DevicesSection.Outputs when model.Outputs.Count < 2 => "it is the only output device of this profile",
@@ -471,7 +428,8 @@ else
 
 	private RenderFragment Lacks(DevicesRow row, bool outputs) => @<text>
 		@* What the list of problems says about this device, so that whoever comes from there finds it again. *@
-		@if (Work.Problems.Where(problem => PlaceText.Of(Work, problem) is { Tab: EditorTab.Devices, Device: { } key } && key == row.Key).ToList() is { Count: > 0 } problems)
+		@* Those of a group are in its own list, DeviceGroupsEditor. *@
+		@if (Work.Problems.Where(problem => ProblemField.GroupOf(Work.Document, problem) is null && PlaceText.Of(Work, problem) is { Tab: EditorTab.Devices, Device: { } key } && key == row.Key).ToList() is { Count: > 0 } problems)
 		{
 			<div class="dv-lacks" id="device-problems">
 				@foreach (var problem in problems)
@@ -487,7 +445,7 @@ else
 				@foreach (var line in row.Lacks)
 				{
 					<div class="with-links use-line">
-						<ControlLink Class="q nm" End="line.End" Text="@(line.End.IsNamed ? $"{line.End.Name}, {line.Origin}" : line.Origin)" IsWhole="true"/>
+						<ControlLink Class="q nm" End="line.End" Text="@(line.End.IsNamed ? $"{line.End.Name}, {line.Label}" : line.Label)" IsWhole="true"/>
 					</div>
 					@if (line.Route is { } route && Cards is { } cards)
 					{

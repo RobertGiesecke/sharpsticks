@@ -22,5 +22,6 @@
 
     <ItemGroup>
         <ProjectReference Include="..\Profiles\Profiles.csproj"/>
+        <InternalsVisibleTo Include="$(PackageRootName).Tests"/>
     </ItemGroup>
 </Project>

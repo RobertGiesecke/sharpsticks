@@ -42,6 +42,23 @@ public sealed class TrayEditorTests : IDisposable
 	[InlineData("")]
 	public void TheOption_StandsAlone(params string[] arguments) => Assert.Null(TrayOptions.FromArguments(arguments));
 
+	[Theory]
+	[InlineData("\"C:\\Sharp Sticks\\sharpsticks.exe\"", true)]
+	[InlineData("\"c:\\sharp sticks\\SharpSticks.exe\" --no-editor", true)]
+	[InlineData("\"C:\\Sharp Sticks\\sharpsticks.exe\" editor", false)]
+	[InlineData("\"C:\\Old\\sharpsticks.exe\" --no-editor", false)]
+	[InlineData("", false)]
+	[InlineData(null, false)]
+	public void StartAtLogin_IsOn_WithAndWithoutTheEditor(string? entry, bool expected) =>
+		Assert.Equal(expected, TrayOptions.IsCommandOf("\"C:\\Sharp Sticks\\sharpsticks.exe\"", entry, StringComparison.OrdinalIgnoreCase));
+
+	[Fact]
+	public void StartAtLogin_StartsTheAppAsItRuns()
+	{
+		Assert.Equal("\"a.exe\"", TrayOptions.FromArguments([])!.CommandOf("\"a.exe\""));
+		Assert.Equal("\"a.exe\" --no-editor", TrayOptions.FromArguments(["--no-editor"])!.CommandOf("\"a.exe\""));
+	}
+
 	[Fact]
 	public void WithTheOption_NoServerIsMade_WhateverTheUserDoes()
 	{

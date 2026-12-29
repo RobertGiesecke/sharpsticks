@@ -1,21 +1,17 @@
-@* Below the range of an axis while nothing is chosen there: which position the axis has now, to take it over. *@
+@* Where "Rests at" is chosen, while an axis has no range: a button that takes over the position it has now, or a dash. Its tooltip says the rest. *@
 @inherits LivePart
 @if (_Now is { } now)
 {
-	<span class="rest-now"><span class="d">This axis seems to rest at its @(now switch { NeutralKind.Min => "low end", NeutralKind.Max => "high end", _ => "center" }).</span>
-		<button class="q" data-action="@($"Set axis range to {(now == NeutralKind.Center ? "signed" : "unsigned")}, as it rests now")" data-about="@ControlsModel.Label(Axis)" title="Take your hand off the axis first." @onclick="() => OnSet.InvokeAsync(now)">@(now == NeutralKind.Center ? "Set Signed" : "Set Unsigned")</button></span>
+	<span class="rest-now"><button class="q" data-action="@($"Set axis range to {(now == NeutralKind.Center ? "signed" : "unsigned")}, as it rests now")" data-about="@ControlsModel.Label(Axis)"
+	        title="@($"This axis seems to rest at its {(now switch { NeutralKind.Min => "low end", NeutralKind.Max => "high end", _ => "center" })}. Take your hand off the axis first.")" @onclick="() => OnSet.InvokeAsync(now)">@(now == NeutralKind.Center ? "Set Signed" : "Set Unsigned")</button></span>
 }
-else if (_HasValue)
+else
 {
-	@* Keeps the room, so that nothing below moves while the axis does. *@
-	<span class="rest-room"></span>
+	<span class="d" title="Choose a range first. The axis counts as resting in its center until then.">–</span>
 }
 
 @code {
 	private NeutralKind? _Now;
-
-	// Without a value there is nothing to say and no room to keep.
-	private bool _HasValue;
 
 	/// <summary>The device, as the Inputs list names it.</summary>
 	[Parameter, EditorRequired] public string Group { get; set; } = null!;
@@ -27,10 +23,8 @@ else if (_HasValue)
 
 	protected override bool Update()
 	{
-		var before = (_Now, _HasValue);
-		var value = Values?.Controls.Of(Group, ControlsModel.Label(Axis))?.Value;
-		_HasValue = value is not null;
-		_Now = DetailsInput.Detect(value);
-		return (_Now, _HasValue) != before;
+		var before = _Now;
+		_Now = DetailsInput.Detect(Values?.Controls.Of(Group, ControlsModel.Label(Axis))?.Value);
+		return _Now != before;
 	}
 }

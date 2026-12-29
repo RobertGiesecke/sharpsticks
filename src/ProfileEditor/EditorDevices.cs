@@ -1,14 +1,15 @@
 using System.Collections.Immutable;
 using System.Net.WebSockets;
 using System.Text.Json;
+using Microsoft.JSInterop;
 using SharpSticks.Profiles;
 
 namespace SharpSticks.ProfileEditor;
 
-// Shared device files (SharedDevices.cs). A workspace whose profile uses one has the file's devices in its document.
-// What is changed there is written to the file before the profile is saved, and what others do to the file comes
-// in as a change by another window. A file has no drafts: while the profile runs, the new devices wait for Apply
-// only in so far as the game goes on with the old ones.
+// The device library (SharedDevices.cs). A workspace whose profile follows one has it in its document. What is changed
+// there is written to the library's file before the profile is saved, and what others do to the file comes in without being
+// a step for undo. A file has no drafts: while the profile runs, the new devices wait for Apply only in so far as the game
+// goes on with the old ones.
 public partial class Editor
 {
 	private const string DeviceFileStale = "deviceFile.stale";
@@ -16,8 +17,36 @@ public partial class Editor
 	private SharedDevices Shared => SharedDevices.Current;
 	private bool _IsFollowingDevices;
 
+	private const string ChangesKey = "sharpsticks.deviceChanges";
+
+	/// <summary>Where changes of a device go is remembered on this PC. It starts at the library.</summary>
+	private void RememberChangesGoTo()
+	{
+		Shared.GoesToLibrary = ((IJSInProcessRuntime)Js).Invoke<string?>("localStorage.getItem", ChangesKey) != "profile";
+		var known = Shared.GoesToLibrary;
+		Shared.Changed += OnShared;
+		_StopsListening = () => Shared.Changed -= OnShared;
+
+		void OnShared()
+		{
+			if (known == Shared.GoesToLibrary)
+			{
+				return;
+			}
+
+			known = Shared.GoesToLibrary;
+			((IJSInProcessRuntime)Js).InvokeVoid("localStorage.setItem", ChangesKey, known ? "library" : "profile");
+
+			// Many places say it: the details of a device and of an input, the row above the pictures, and every field of a name.
+			InvokeAsync(StateHasChanged);
+		}
+	}
+
+	private Action? _StopsListening;
+
 	private void ListenToDeviceFiles(HostConnection host)
 	{
+		RememberChangesGoTo();
 		host.On("deviceFile.changed", message =>
 		{
 			var by = message.GetProperty("by").ValueKind == JsonValueKind.Null;
@@ -43,7 +72,7 @@ public partial class Editor
 		try
 		{
 			// Several of these come together.
-			await Task.Delay(TimeSpan.FromMilliseconds(300));
+			await Task.Delay(TimeSpan.FromMilliseconds(300), Clock);
 			_IsLoadingUsers = false;
 			await LoadDeviceFilesAsync();
 			_ = FollowDevicesAsync();
@@ -86,7 +115,7 @@ public partial class Editor
 		{
 			while (IsBusy || IsHolding)
 			{
-				await Task.Delay(_Turn);
+				await Task.Delay(_Turn, Clock);
 			}
 
 			foreach (var work in Workspaces.ToList())
@@ -104,30 +133,24 @@ public partial class Editor
 
 	private void FollowDevices(Workspace work)
 	{
-		var isMerged = false;
-		ImmutableSortedDictionary<string, DeviceDto>? devices = null;
-		if (!Shared.IsLost(work))
+		LibraryNews? news = null;
+		if (!Shared.IsLost(work) && (news = Shared.Newer(work)) is null)
 		{
-			devices = Shared.Newer(work, out isMerged);
-			if (devices is null)
-			{
-				return;
-			}
+			return;
 		}
 
 		var hasSynced = _Synced.TryGetValue(work.Key, out var synced);
 		var wasSynced = hasSynced && ReferenceEquals(synced.Document, work.Document);
-		var theirs = Shared.Find(work.Document.DeviceFile)?.Devices;
 
-		// What is stored has them too. Only a game that runs goes on with the old ones, until Apply.
-		(int, ProfileDocument)? applied = Runs(work) || !IsSameFile(work.Applied, work.Document) ? null : (work.Revision, work.Applied with { Devices = theirs });
-		work.Adopt(work.Document with { Devices = devices }, applied);
+		// What is stored has it too. Only a game that runs goes on with the old one, until Apply.
+		work.FollowLibrary(news?.Library, news?.Stored, keepsApplied: Runs(work));
 		if (hasSynced)
 		{
-			_Synced[work.Key] = synced with { Document = wasSynced && !isMerged ? work.Document : IsSameFile(synced.Document, work.Document) ? synced.Document with { Devices = theirs } : synced.Document };
+			_Synced[work.Key] = synced with { Document = wasSynced && news?.IsMerged != true ? work.Document
+				: FollowedDevices.IsSameFile(synced.Document, work.Document) ? FollowedDevices.Of(synced.Document, news?.Stored) : synced.Document };
 		}
 
-		if (isMerged)
+		if (news?.IsMerged == true)
 		{
 			if (work == _Work)
 			{
@@ -139,10 +162,6 @@ public partial class Editor
 			}
 		}
 	}
-
-	private static bool IsSameFile(ProfileDocument one, ProfileDocument other) =>
-		one.DeviceFile is { } name && string.Equals(name, other.DeviceFile, StringComparison.OrdinalIgnoreCase);
-
 	/// <summary>Writes the devices to their file if they were changed here. The file is saved before the profile.</summary>
 	/// <returns>False if the profile has to wait: the file could not be written, or is another one by now.</returns>
 	private async Task<bool> SaveDevicesAsync(Workspace work)
@@ -172,7 +191,8 @@ public partial class Editor
 				FollowDevices(other);
 			}
 
-			return true;
+			// What was changed or taken back while the file was written, so that the profile never comes before its devices.
+			return await SaveDevicesAsync(work);
 		}
 		catch (HostException exception) when (exception.Code == DeviceFileStale)
 		{
@@ -216,7 +236,7 @@ public partial class Editor
 
 		var document = work.Document;
 		_Synced[work.Key] = synced with { Document = document };
-		if (!Runs(work) && SharedDevices.Text(work.Applied) == SharedDevices.Text(document))
+		if (!Runs(work) && SharedDevices.Text(work.Stored) == SharedDevices.Text(document))
 		{
 			work.MarkSaved(work.Revision, document);
 		}

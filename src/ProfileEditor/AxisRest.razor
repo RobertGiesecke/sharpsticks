@@ -13,7 +13,12 @@
 {
 	<span class="d rest-label">Rests at</span>
 }
-@if (Neutral is null)
+@if (Neutral is null && !ReadOnly && Suggests)
+{
+	@* In the column that is free until a range is chosen, so that everything below stays where it is when the values come or go. *@
+	<LiveRest Group="@ControlsModel.DeviceGroup(Device)" Axis="Axis" OnSet="Set"/>
+}
+else if (Neutral is null)
 {
 	<span class="d" title="Choose a range first. The axis counts as resting in its center until then.">–</span>
 }
@@ -47,10 +52,6 @@ else
 	</div>
 }
 <LiveAxis Group="@ControlsModel.DeviceGroup(Device)" Axis="Axis" Neutral="@(_IsTyping ? new NeutralDto { Kind = NeutralKind.Value, Value = Neutral?.Value } : Neutral)"/>
-@if (Neutral is null && !ReadOnly && Suggests)
-{
-	<LiveRest Group="@ControlsModel.DeviceGroup(Device)" Axis="Axis" OnSet="Set"/>
-}
 
 @code {
 	private const string Tip = "Signed for sticks that rest in the middle, unsigned for levers and pedals that rest at one end. Routes and levers without settings of their own follow this.";
@@ -93,7 +94,7 @@ else
 
 	// Both for the search.
 	private string Text => new RouteText(Work.Document).Source(new DeviceAxisSourceDto { Device = Device, Axis = Axis }).Full;
-	private string? Why => ReadOnly ? "the devices are in a shared file" : null;
+	private string? Why => ReadOnly ? "the device library can’t be read" : null;
 
 	private string TypingKey => $"device-neutral/{Device}/{Axis}";
 

@@ -1,0 +1,88 @@
+@* In the details of an input: which control it is a part of, what the other parts are, and the way to say so for one that is in no group. *@
+@using Microsoft.JSInterop
+@inject IJSRuntime Js
+@if (DeviceInput.Of(Line.Control) is not { } input || Alias is not { } alias || Work.Document.Devices?.GetValueOrDefault(alias) is not { } device)
+{
+	return;
+}
+@if (InputNames.GroupOf(device, input) is { } grouped)
+{
+	var name = InputNames.OfGroup(device, grouped.Id);
+	var place = new Place { Profile = Work.ProfileId, Mode = Work.Layer.Id, Tab = EditorTab.Devices, Device = PlaceText.DeviceKey(alias) };
+	var others = Others(device, alias, grouped);
+	<div class="gr-of" id="input-group"><span class="d">Part of</span>
+		<span class="gr-of-line"><a class="q" id="input-group-link" data-menu="control-go-group" href="@Cards?.Href(place)" draggable="false" data-action="@($"Go to {name}")" title="Go to this group." @onclick="args => Cards!.FollowAsync(args, () => GoAsync(alias, grouped.Id, place))">@name</a>
+			<span class="d" id="input-reported">reported as @InputNames.ReportedAs(device, input)</span></span>
+		@if (others.Count > 0)
+		{
+			<span class="gr-others" id="input-parts">@foreach (var (part, end) in others)
+				{
+					<span class="gr-other" @key="part.Key"><PartSign Part="part"/><ControlLink End="end" Text="@part.Word" IsWhole="true"/></span>
+				}</span>
+		}
+		@* With a label of its own: next to the group it would look like the choice of the part. *@
+		<label for="input-show" class="d">Show as</label>
+		<select class="f" id="input-show" data-action="what the parts are shown as" title="For the whole group: its part, or what the device calls it."
+		        @bind:get="grouped.Group.ShowAs ?? GroupShownAs.Part" @bind:set="value => SetShowAs(alias, grouped.Id, value)">
+			<option value="@GroupShownAs.Part" data-menu="control-show-as">@InputNames.PartName(device, grouped)</option>
+			<option value="@GroupShownAs.Input" data-menu="control-show-as">@InputNames.Word(input)</option>
+		</select>
+	</div>
+}
+else
+{
+	<button type="button" class="b gr-join" id="input-join" data-menu="control-group"
+	        title="@(input.Axis is not null ? PickerGroups.AxisTip : "Say that this input is one part of a control with several: a direction of a hat, a stage of a trigger, a wheel turned up.")"
+	        @onclick="() => _Picker.Open(PickerGroups.PartOf(Work, alias, input), After)">@PickerGroups.PartOfText(input)…</button>
+}
+<PickerDialog @ref="_Picker"/>
+
+@code {
+	// It is there after the answer, in the place of the button.
+	private const string After = "input-group-link";
+
+	private PickerDialog _Picker = null!;
+
+	[CascadingParameter] public ControlCards? Cards { get; set; }
+
+	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+	[Parameter, EditorRequired] public ControlLine Line { get; set; } = null!;
+	[Parameter] public EventCallback<Place> OnGo { get; set; }
+
+	private string? Alias => Line.Control switch
+	{
+		DeviceAxisSourceDto axis => axis.Device,
+		DeviceButtonSourceDto button => button.Device,
+		HatSourceDto hat => hat.Device,
+		_ => null,
+	};
+
+	private List<(GroupPart Part, Endpoint End)> Others(DeviceDto device, string alias, GroupedInput grouped)
+	{
+		var text = new RouteText(Work.Document);
+		var others = new List<(GroupPart, Endpoint)>();
+		foreach (var (kind, part) in GroupParts.InOrder(grouped.Group))
+		{
+			if (kind.Key != grouped.Kind.Key)
+			{
+				others.Add((kind, text.SourceOf(part.Inputs[0].On(alias))));
+			}
+		}
+
+		return others;
+	}
+
+	private Task GoAsync(string alias, string id, Place place)
+	{
+		var view = GroupsView.Of(Work);
+		view.Show((alias, id));
+		view.IsWanted = true;
+		return OnGo.InvokeAsync(place);
+	}
+
+	private void SetShowAs(string alias, string id, GroupShownAs showAs)
+	{
+		Work.EndStep();
+		Work.Edit(document => GroupEdits.SetShowAs(document, alias, id, showAs));
+	}
+}

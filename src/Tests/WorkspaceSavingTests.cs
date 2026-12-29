@@ -69,6 +69,83 @@ public sealed class WorkspaceSavingTests
 		Assert.Same(sent, work.Applied);
 	}
 
+	private static ProfileDocument Read(ProfileDocument document) => document with { Ui = new() { [EditorSession.ImportDoneKey] = true } };
+
+	private static bool IsRead(Workspace work) => work.Document.Ui?.ContainsKey(EditorSession.ImportDoneKey) == true;
+
+	[Fact]
+	public void Remember_IsNothingToApplyAndNothingToUndo_ButIsStored()
+	{
+		var work = Open();
+		Assert.False(work.NeedsDraft);
+
+		work.Remember(Read(work.Document));
+
+		Assert.True(IsRead(work));
+		Assert.Equal((0, false, true), (work.Pending, work.CanUndo, work.NeedsDraft));
+
+		work.MarkSaved(2, work.Document);
+		Assert.Equal((0, false), (work.Pending, work.NeedsDraft));
+	}
+
+	[Fact]
+	public void Remember_StaysThroughUndo_AndCountsWithNoOtherChange()
+	{
+		var work = Open();
+		Rename(work, "a");
+		work.Remember(Read(work.Document));
+		Rename(work, "b");
+		Assert.Equal(2, work.Pending);
+
+		work.Undo();
+		Assert.Equal(1, work.Pending);
+		work.Undo();
+		Assert.Equal(("Test profile", true, 0), (work.Document.Name, IsRead(work), work.Pending));
+		work.Redo();
+		Assert.Equal(("a", true, 1), (work.Document.Name, IsRead(work), work.Pending));
+	}
+
+	[Fact]
+	public void Remember_WhileAnEditIsBeingSaved_LeavesNothingToApply()
+	{
+		var work = Open();
+		Rename(work, "a");
+		var sent = work.Document;
+		work.Remember(Read(work.Document));
+		Rename(work, "b");
+
+		work.MarkSaved(2, sent);
+		Assert.Equal((1, true), (work.Pending, work.NeedsDraft));
+
+		work.Undo();
+		Assert.Equal(("a", true, 0, true), (work.Document.Name, IsRead(work), work.Pending, work.NeedsDraft));
+	}
+
+	[Fact]
+	public void Adopt_WithoutANewStoredState_StillKnowsThatMoreIsRemembered()
+	{
+		var work = Open();
+		work.Remember(Read(work.Document));
+
+		work.Adopt(work.Document with { Name = "a" });
+		Assert.Equal((1, true), (work.Pending, work.NeedsDraft));
+
+		work.Undo();
+		Assert.Equal((0, true), (work.Pending, work.NeedsDraft));
+	}
+
+	[Fact]
+	public void Remembered_InAnotherWindow_IsNoStepHereEither()
+	{
+		var work = Open();
+		var stored = work.Document;
+
+		work.Adopt(Read(stored), (1, stored));
+
+		Assert.True(IsRead(work));
+		Assert.Equal((0, false, true), (work.Pending, work.CanUndo, work.NeedsDraft));
+	}
+
 	[Fact]
 	public void CanStart_IsAboutTheStoredState()
 	{

@@ -49,7 +49,7 @@ public partial class Editor
 
 	private void StartHistory()
 	{
-		_History = new(Navigation, Js);
+		_History = new(Navigation, Js, Clock);
 		_History.Arrived += from => _ = InvokeAsync(() => ArriveAsync(from));
 		_History.AddressChanged += () => _ = InvokeAsync(OnAddressAsync);
 	}
@@ -112,7 +112,7 @@ public partial class Editor
 		}
 		else if (!PlaceText.Nearest(work, asked).IsSame(asked)
 		         || asked is { Tab: EditorTab.Inputs or EditorTab.Outputs, Group: { } group, Origin: { } origin }
-		         && !(asked.Tab == EditorTab.Inputs ? ControlsModel.Inputs(work) : ControlsModel.Outputs(work)).Any(controls => controls.Id == group && controls.Lines.Any(line => line.Origin == origin)))
+		         && !(asked.Tab == EditorTab.Inputs ? ControlsModel.Inputs(work) : ControlsModel.Outputs(work)).Any(controls => controls.Id == group && controls.Lines.Any(line => line.Is(origin))))
 		{
 			work.Say(PlaceIsGone, NoticeKind.Bad);
 		}
@@ -133,7 +133,7 @@ public partial class Editor
 
 		async Task WaitAsync(CancellationToken cancellation)
 		{
-			await Task.Delay(_PlaceDelay, cancellation).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+			await Task.Delay(_PlaceDelay, Clock, cancellation).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
 			if (!cancellation.IsCancellationRequested)
 			{
 				await KeepPlaceAsync();
@@ -304,7 +304,7 @@ public partial class Editor
 		}
 
 		var line = (isInput ? ControlsModel.Inputs(work) : ControlsModel.Outputs(work))
-			.FirstOrDefault(group => group.Id == place.Group)?.Lines.FirstOrDefault(line => line.Origin == place.Origin);
+			.FirstOrDefault(group => group.Id == place.Group)?.Lines.FirstOrDefault(line => line.Is(place.Origin));
 		if (line?.IsIn(view.Scope) == false)
 		{
 			view.Scope = ControlScope.All;
@@ -551,8 +551,8 @@ public partial class Editor
 		{
 			if (!args.Repeat)
 			{
-				var now = Environment.TickCount64;
-				if (_IsShiftAlone && now - _ShiftAt < DoubleShiftMs)
+				var now = Clock.GetTimestamp();
+				if (_IsShiftAlone && Clock.GetElapsedTime(_ShiftAt, now).TotalMilliseconds < DoubleShiftMs)
 				{
 					_ShiftAt = 0;
 					OpenSearch();
@@ -713,8 +713,6 @@ public partial class Editor
 	/// one it goes to the control in the Inputs list. Nothing is assigned: one that has no name gets one, and a device
 	/// that the profile doesn't have comes into it, in one step for undo.
 	/// </summary>
-	//TODO: "Assign control" of a zone in a device's picture (the pictures are another stream's) asks with PickerControls.Input and what
-	// the zone takes. That window listens in the same way, so there is nothing more to build for it here.
 	private void Listen()
 	{
 		var work = _Work!;
@@ -789,7 +787,7 @@ public partial class Editor
 		await devices.LoadAsync(_Host!);
 		for (var tries = 0; tries < 50 && devices.Report is { List: null, IsReading: true }; tries++)
 		{
-			await Task.Delay(100);
+			await Task.Delay(TimeSpan.FromMilliseconds(100), Clock);
 		}
 
 		if (_Search is { } shown && search == _Searches && ReferenceEquals(work, _Work))
@@ -1027,7 +1025,7 @@ public partial class Editor
 		var view = ControlsView.Of(work);
 		var place = isOutput ? view.Outputs : view.Inputs;
 		return place.Origin is null ? null : (isOutput ? ControlsModel.Outputs(work) : ControlsModel.Inputs(work, _Live?.Controls))
-			.FirstOrDefault(group => group.Id == place.Group)?.Lines.FirstOrDefault(line => line.Origin == place.Origin);
+			.FirstOrDefault(group => group.Id == place.Group)?.Lines.FirstOrDefault(line => line.Is(place.Origin));
 	}
 
 	/// <summary>The selected control, and what the selected route reads and sends.</summary>

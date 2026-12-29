@@ -22,7 +22,7 @@
 		var pressed = available != true ? string.Empty : string.Join(", ", Values!.Controls.In(Key)
 			// Of a hat only the place it is pushed to, and not the two directions beside a diagonal.
 			.Where(static control => control is { Button: not null, Value: > 0.0 } or { IsPushedTo: true })
-			.OrderBy(static control => control.Button ?? int.MaxValue).ThenBy(static control => control.Hat).Select(NameOf));
+			.OrderBy(static control => control.Button ?? int.MaxValue).ThenBy(static control => control.Hat).Select(NameOf).Distinct());
 
 		// A press can be too short to be seen. Then its name stays for a moment.
 		_IsLit = ShowsPress(pressed.Length > 0);
@@ -36,7 +36,7 @@
 		return (_Text, _IsLit) != before;
 	}
 
-	private string NameOf(LiveControl control) => Lines.FirstOrDefault(line => line.Origin == control.Origin) is { End.IsNamed: true } line
-		? $"{control.Origin} ({line.End.Name})"
-		: control.Origin;
+	private string NameOf(LiveControl control) => Lines.FirstOrDefault(line => line.Is(control.Origin)) is not { } line ? control.Origin
+		: line.End.IsNamed ? $"{line.Label} ({line.End.Name})"
+		: line.Label;
 }

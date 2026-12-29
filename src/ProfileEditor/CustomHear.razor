@@ -1,12 +1,12 @@
-@* Beside a number of a custom type that a device can tell: the number of a button by pressing it, and mouse counts by moving the mouse. *@
+@* Beside a value of a custom type that a device can tell: the number of a button or a key by pressing it, and mouse counts by moving the mouse. *@
 @using Microsoft.JSInterop
 @implements IDisposable
 @inject IJSRuntime Js
 @if (Values is not null)
 {
 	var hearId = Id + "-hear";
-	<button class="b custom-hear @(_Client is null ? null : "on")" type="button" id="@hearId" data-action="@(IsCounts ? $"Measure {Name} by moving the mouse" : $"Press the button for {Name}")"
-	        title="@Tip" @onclick="Toggle" @onkeydown="OnKey" @onblur="Stop">@Text</button>
+	<button class="b custom-hear @(_Client is null ? null : "on")" type="button" id="@hearId" data-action="@(IsCounts ? $"Measure {Name} by moving the mouse" : IsKey ? $"Press the key for {Name}" : $"Press the button for {Name}")"
+	        title="@Tip" @onclick="Toggle" @onkeydown="OnKey" @onkeydown:stopPropagation="@(IsKey && _Client is not null)" @onblur="Stop">@Text</button>
 }
 
 @code {
@@ -22,6 +22,9 @@
 
 	/// <summary>Mouse counts are wanted. Otherwise the number of a button.</summary>
 	[Parameter] public bool IsCounts { get; set; }
+
+	/// <summary>A key is wanted: its usage on the keyboard page.</summary>
+	[Parameter] public bool IsKey { get; set; }
 
 	/// <summary>The alias of the device that has the button, if the type says which setting has it and that is set.</summary>
 	[Parameter] public string? Device { get; set; }
@@ -45,8 +48,10 @@
 		{ State: ListenState.Failed } client => client.Failure ?? "The app could not listen.",
 		{ State: ListenState.Unavailable } => "This app doesn't listen to devices.",
 		null when IsCounts => "Move the mouse as far as one unit should be, and take the counts it went. The game gets the movement too.",
+		null when IsKey => "Press a key and it is taken. Escape ends the listening, so choose Escape from the list, and the Windows key too.",
 		null => DeviceName is { } name ? $"Press the button on {name} and its number is taken. The game gets the press too." : "Press the button on its device and its number is taken. The game gets the press too.",
 		_ when IsCounts => "Move the mouse as far as one unit should be, then press Enter or click here to take the counts. Escape leaves it as it was.",
+		_ when IsKey => "Listening. Press the key. Escape or another click leaves it as it was: choose Escape and the Windows key from the list.",
 		_ => "Listening. Escape or another click leaves it as it was.",
 	};
 
@@ -69,9 +74,16 @@
 
 	private void OnKey(KeyboardEventArgs args)
 	{
+		var isListening = _Client is not null;
 		if (args.Key == "Escape")
 		{
 			Stop();
+		}
+
+		// The key is an answer, so it must not click this button or leave it. Nor if it is still held after it was taken.
+		if (IsKey && (isListening || args.Repeat))
+		{
+			ModeDom.PreventDefault(Js);
 		}
 	}
 
@@ -83,10 +95,9 @@
 		}
 
 		(_Counts, _Note) = (0, null);
-		// Neither keys nor mouse buttons are asked for here, so where the focus is changes nothing.
-		_Client = new(values.Host, () => ModeDom.FocusOf(Js));
+		_Client = new(values.Host, () => ModeDom.FocusOf(Js)) { TakesPageKeys = IsKey };
 		_Client.Changed += Heard;
-		_Client.Start([ListenMessages.NameOf(IsCounts ? RuntimeControlKind.MouseAxis : RuntimeControlKind.Button)]);
+		_Client.Start([ListenMessages.NameOf(IsCounts ? RuntimeControlKind.MouseAxis : IsKey ? RuntimeControlKind.Key : RuntimeControlKind.Button)]);
 	}
 
 	private void Stop()
@@ -111,6 +122,14 @@
 			// The wheel counts something else.
 			_Counts = client.Heard.Where(static heard => heard.Control is { Kind: RuntimeControlKind.MouseAxis, Number: (int)MouseAxis.X or (int)MouseAxis.Y })
 				.Select(static heard => heard.Candidate.Counts ?? 0).DefaultIfEmpty().Max();
+		}
+		else if (IsKey)
+		{
+			if (client.Last is { Control: { Kind: RuntimeControlKind.Key, Number: var usage } })
+			{
+				Stop();
+				OnPicked(usage);
+			}
 		}
 		else if (client.Last is { Control.Kind: RuntimeControlKind.Button, Device: { } device } last)
 		{

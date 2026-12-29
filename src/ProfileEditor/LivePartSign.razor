@@ -1,0 +1,29 @@
+@* The symbol of a part of a group, lit up while its input is pressed. *@
+@inherits LivePart
+<span class="gr-sign @(_IsLit ? "live" : "d")"><PartSign Part="Part"/></span>
+
+@code {
+	private bool _IsLit;
+
+	[Parameter, EditorRequired] public GroupPart Part { get; set; } = null!;
+
+	/// <summary>The device, as the list names it.</summary>
+	[Parameter, EditorRequired] public string Group { get; set; } = null!;
+
+	/// <summary>The input. Null if the part has none.</summary>
+	[Parameter, EditorRequired] public ControlLine? Line { get; set; }
+
+	protected override string? Key => Line is null ? null : LiveControl.KeyOf(Group, Line.Origin);
+	protected override string? AlsoKey => Line?.TwinOrigin is { } twin ? LiveControl.KeyOf(Group, twin) : null;
+
+	protected override bool Update()
+	{
+		var before = _IsLit;
+
+		// An axis is always somewhere.
+		_IsLit = Line is not null && !Part.IsAxis && ShowsPress(IsPressed(Line.Origin) || Line.TwinOrigin is { } twin && IsPressed(twin));
+		return _IsLit != before;
+	}
+
+	private bool IsPressed(string origin) => Values?.Controls.Of(Group, origin)?.Value is { } value && value != 0.0;
+}

@@ -240,6 +240,50 @@ public sealed class DeviceGroupTests
 		Assert.Contains(problems, static problem => problem.Code == "button.missing" && problem.Message.EndsWith("'Thumbstick press' is Button 12.", StringComparison.Ordinal));
 	}
 
+	[Fact]
+	public void TheWordOfAnInput_LeadsBackToIt()
+	{
+		DeviceInput[] inputs =
+		[
+			..Enum.GetValues<Axis>().Select(static axis => DeviceInput.Of(axis)), Button(12),
+			..Enum.GetValues<HatDirection>().Select(static direction => DeviceInput.OfHat(2, direction)),
+		];
+		Assert.All(inputs, static input => Assert.Equal(input, InputNames.OfWord(InputNames.Word(input))));
+		Assert.All((string[])["Button", "Button x", "Hat 1", "Hat 1 press", "Hat x up", "Trigger"], static word => Assert.Null(InputNames.OfWord(word)));
+	}
+
+	[Fact]
+	public void ADirectionReportedAsAButton_PointsLikeAHat()
+	{
+		var device = Device(WithGroups(Groups));
+		Assert.Equal((HatDirection.Right, null), (InputNames.PointsTo(device, Button(12)), InputNames.PointsTo(device, Button(15))));
+		Assert.Null(InputNames.PointsTo(device, Button(13)));
+		Assert.Equal(HatDirection.Left, InputNames.PointsTo(null, DeviceInput.OfHat(1, HatDirection.Left)));
+
+		// The button stands for both, except where there is none.
+		Assert.Equal(Button(11), InputNames.Lead(device, DeviceInput.OfHat(1, HatDirection.Up)));
+		Assert.Equal(DeviceInput.OfHat(1, HatDirection.Down), InputNames.Lead(device, DeviceInput.OfHat(1, HatDirection.Down)));
+	}
+
+	[Fact]
+	public void ANewName_ReplacesTheOneThatIsSeen()
+	{
+		var up = new HatSourceDto { Device = "stick", Hat = 1, Direction = HatDirection.Up };
+		var document = ProfileJson.Parse(WithGroups(Groups, """ "hats": { "1": { "directions": { "up": { "name": "Nose down" } } } }, """));
+		var end = new RouteText(document).Source(new DeviceButtonSourceDto { Device = "stick", Button = 11 });
+		Assert.Equal(("Nose down", "Right stick, Hat 2 up", true, HatDirection.Up), (end.Name, end.Origin, end.IsNamed, end.Points));
+
+		document = end.Rename!(document, "Dive");
+		Assert.Equal("Dive", new RouteText(document).Source(up).Name);
+		Assert.Null(document.Devices!["stick"].Buttons?.GetValueOrDefault("11"));
+
+		// Without a name it is called by its part again, and the next name is the button's.
+		document = new RouteText(document).Source(up).Rename!(document, string.Empty);
+		Assert.Null(document.Devices!["stick"].Hats);
+		document = new RouteText(document).Source(up).Rename!(document, "Dive");
+		Assert.Equal("Dive", document.Devices!["stick"].Buttons!["11"].Name);
+	}
+
 	// ---- Pictures ----
 
 	[Fact]

@@ -29,6 +29,15 @@ public sealed record SearchItem(SearchGroup Group, string Title, string Detail =
 	/// <summary>A part of the detail that finds it too, such as the input of a route.</summary>
 	public string? Also { get; init; }
 
+	/// <summary>Other names for it, each of which finds it as well as <see cref="Also"/>.</summary>
+	public ImmutableArray<string> Words { get; init; } = [];
+
+	/// <summary>What the device calls it, see <see cref="ControlLine.Hardware"/>. Dim behind the name of the part.</summary>
+	public string? Hardware { get; init; }
+
+	/// <summary>The name of the part is at the end of <see cref="Detail"/>, because the user has given it another one.</summary>
+	public bool IsPartInDetail { get; init; }
+
 	public Place? Place { get; init; }
 
 	/// <summary>What it is about, for its card.</summary>
@@ -178,11 +187,14 @@ public static class SearchItems
 			{
 				foreach (var line in controls.Lines)
 				{
-					// Keys and mouse buttons always have a name, so there only the used ones count.
-					if (line.InProfile || line.End is { IsNamed: true, Rename: not null })
+					// Keys and mouse buttons always have a name, so there only the used ones count. A part of a group says what it is.
+					if (line.InProfile || !line.Words.IsEmpty || line.End is { IsNamed: true, Rename: not null })
 					{
 						items.Add(new(group, line.End.Name, line.End.Origin)
 						{
+							Words = line.Words,
+							Hardware = line.Hardware,
+							IsPartInDetail = !line.IsCalledByLabel,
 							Place = here with { Tab = tab, Group = controls.Id, Origin = line.Origin },
 							Of = line.End,
 						});
@@ -226,6 +238,10 @@ public static class SearchItems
 			{
 				found.Add((new(item, alike), Alike));
 			}
+			else if (item.Hardware is { } hardware && (hits is null || Score(item.Title, hits) >= Alike) && ControlsFilter.Together(hardware, query) is not null)
+			{
+				found.Add((new(item, []), Alike));
+			}
 			else if (hits is not null)
 			{
 				found.Add((new(item, hits), Score(item.Title, hits)));
@@ -234,6 +250,10 @@ public static class SearchItems
 			{
 				// After those that are called like that.
 				found.Add((new(item, []), 1000 + Score(also, others)));
+			}
+			else if (BestOf(item.Words, query) is { } best)
+			{
+				found.Add((new(item, []), 1000 + best));
 			}
 		}
 
@@ -249,6 +269,20 @@ public static class SearchItems
 
 	// The score of a word that means the same: after every place that has the typed letters together, before those with gaps.
 	private const int Alike = 3;
+
+	private static int? BestOf(ImmutableArray<string> words, string query)
+	{
+		int? best = null;
+		foreach (var word in words)
+		{
+			if (ControlsFilter.Match(word, query) is { } hits && Score(word, hits) is var score && (best is null || score < best))
+			{
+				best = score;
+			}
+		}
+
+		return best;
+	}
 
 	private static int Score(string title, int[] hits)
 	{

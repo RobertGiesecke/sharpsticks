@@ -1,0 +1,39 @@
+@* The ring on a zone while the pointer is on it or on its line in the label that it shares. *@
+@implements IDisposable
+@if (_IsOn)
+{
+	<i class="pz-at"></i>
+}
+
+@code {
+	private PointedZone? _Followed;
+	private bool _IsOn;
+
+	/// <summary>See <see cref="PictureZoneView.Id"/>.</summary>
+	[Parameter, EditorRequired] public string Id { get; set; } = null!;
+
+	[Parameter, EditorRequired] public PointedZone Pointed { get; set; } = null!;
+
+	protected override void OnParametersSet()
+	{
+		if (Pointed != _Followed)
+		{
+			Dispose();
+			_Followed = Pointed;
+			_Followed.Changed += Follow;
+		}
+
+		_IsOn = Pointed.Id == Id;
+	}
+
+	private void Follow()
+	{
+		if (_IsOn != (Pointed.Id == Id))
+		{
+			_IsOn = !_IsOn;
+			StateHasChanged();
+		}
+	}
+
+	public void Dispose() => _Followed?.Changed -= Follow;
+}

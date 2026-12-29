@@ -17,6 +17,7 @@ namespace SharpSticks.App;
 /// <code>
 /// { "device": 3, "axis": "x", "value": 0.4 }
 /// { "device": 0, "button": 5, "pressed": true }
+/// { "device": 0, "hat": 1, "direction": "up" }
 /// { "key": "F5", "pressed": true }
 /// { "mouseButton": "X1", "pressed": false }
 /// { "device": 3, "plugged": false }
@@ -24,7 +25,7 @@ namespace SharpSticks.App;
 /// </code>
 /// The device is its number in the list. An axis goes from -1 to 1 and rests at 0, a slider at -1. A device
 /// that is pulled out is gone for whoever listens, until a line plugs it in again. The mouse moves on by its
-/// counts, which can be negative.
+/// counts, which can be negative. A hat without a direction is at rest.
 /// </summary>
 internal sealed class SimulatedListener : IInputListener, IDisposable
 {
@@ -163,6 +164,12 @@ internal sealed class SimulatedListener : IInputListener, IDisposable
 				return button.TryGetInt32(out var which) && stick.SetButton(which, isPressed);
 			}
 
+			if (move.TryGetProperty("hat", out var hat))
+			{
+				return hat.TryGetInt32(out var which)
+				       && stick.SetHat(which, move.TryGetProperty("direction", out var way) && HatDto.TryParseDirection(way.GetString() ?? string.Empty, out var direction) ? direction : null);
+			}
+
 			return move.TryGetProperty("axis", out var axis) && Enum.TryParse<Axis>(axis.GetString(), ignoreCase: true, out var moved)
 			       && move.TryGetProperty("value", out var value) && value.TryGetDouble(out var position) && stick.SetAxis(moved, position);
 		}
@@ -225,6 +232,7 @@ internal sealed class SimulatedListener : IInputListener, IDisposable
 		private readonly Lock _Gate = new();
 		private readonly Dictionary<Axis, double> _Axes = [];
 		private ulong _Low, _High;
+		private HatStates _Hats;
 
 		[SetsRequiredMembers]
 		public Stick(ConnectedDevice device)
@@ -235,7 +243,7 @@ internal sealed class SimulatedListener : IInputListener, IDisposable
 			ProductGuid = device.ProductGuid ?? Guid.Empty;
 			InstanceGuid = device.InstanceGuid ?? Guid.Empty;
 			PhysicalAxes = device.Axes ?? [];
-			Capabilities = new((uint)PhysicalAxes.Length, (uint)Math.Clamp(device.ButtonCount ?? 0, 0, 128), 0);
+			Capabilities = new((uint)PhysicalAxes.Length, (uint)Math.Clamp(device.ButtonCount ?? 0, 0, 128), (uint)Math.Clamp(device.HatCount ?? 0, 0, HatStates.MaxHats));
 			DataAvailable = new ManualResetEvent(false);
 		}
 
@@ -245,6 +253,20 @@ internal sealed class SimulatedListener : IInputListener, IDisposable
 			{
 				_Axes[axis] = Math.Clamp(position, -1.0, 1.0);
 				return PhysicalAxes.Contains(axis);
+			}
+		}
+
+		public bool SetHat(int number, HatDirection? direction)
+		{
+			if (number < 1 || number > Capabilities.NumPovs)
+			{
+				return false;
+			}
+
+			lock (_Gate)
+			{
+				_Hats = _Hats.With(number, direction);
+				return true;
 			}
 		}
 
@@ -268,7 +290,7 @@ internal sealed class SimulatedListener : IInputListener, IDisposable
 		{
 			lock (_Gate)
 			{
-				state = new(At(Axis.X), At(Axis.Y), At(Axis.Z), At(Axis.Rx), At(Axis.Ry), At(Axis.Rz), At(Axis.Slider1), At(Axis.Slider2), _Low, _High);
+				state = new(At(Axis.X), At(Axis.Y), At(Axis.Z), At(Axis.Rx), At(Axis.Ry), At(Axis.Rz), At(Axis.Slider1), At(Axis.Slider2), _Low, _High) { Hats = _Hats };
 			}
 
 			error = null;

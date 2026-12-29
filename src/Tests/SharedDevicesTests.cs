@@ -4,7 +4,7 @@ using SharpSticks.Profiles;
 
 namespace SharpSticks.Tests;
 
-/// <summary>A profile with a shared device file in the page: the file's devices are in its document. All devices are made up.</summary>
+/// <summary>A profile that follows a device library in the page: the devices in effect are in its document. All devices are made up.</summary>
 public sealed class SharedDevicesTests
 {
 	private const string Name = "desk.devices.json";
@@ -35,6 +35,8 @@ public sealed class SharedDevicesTests
 		return work;
 	}
 
+	private static void Follow(Workspace work, LibraryNews news) => work.FollowLibrary(news.Library, news.Stored, keepsApplied: false);
+
 	private static void Rename(Workspace work, string device, string name) => work.Edit(document => DevicesEdits.RenameInput(document, device, name));
 
 	[Fact]
@@ -43,7 +45,9 @@ public sealed class SharedDevicesTests
 		var work = Open();
 		Assert.Equal("Desk stick", work.Document.Devices!["stick"].Name);
 		Assert.Equal(0, work.Errors);
-		Assert.Equal(ProfileJson.Write(ProfileJson.Parse(Profile)), SharedDevices.Text(work.Document));
+
+		// With an entry for each of them, so that what another profile adds to the library later is not in this one.
+		Assert.Equal(ProfileJson.Write(ProfileJson.Parse(Profile.Replace("\"outputs\"", "\"devices\": { \"pedals\": {}, \"stick\": {} }, \"outputs\"", StringComparison.Ordinal))), SharedDevices.Text(work.Document));
 	}
 
 	[Fact]
@@ -66,7 +70,7 @@ public sealed class SharedDevicesTests
 
 		var (file, document) = _Shared.ToSave(work)!.Value;
 		Assert.Equal((Name, 1, "Mine"), (file.Name, file.Revision, document.Devices!["stick"].Name));
-		Assert.Null(_Shared.Newer(work, out _));
+		Assert.Null(_Shared.Newer(work));
 
 		// Written: nothing is left, and undo is an edit again.
 		_Shared.Saved(Name, 2, document);
@@ -82,11 +86,12 @@ public sealed class SharedDevicesTests
 		var work = Open();
 		Take(File(2, stick: "Theirs"));
 
-		var devices = _Shared.Newer(work, out var isMerged)!;
+		var news = _Shared.Newer(work)!;
+		Assert.Equal(("Theirs", false), (news.Library["stick"].Name, news.IsMerged));
 
-		Assert.Equal(("Theirs", false), (devices["stick"].Name, isMerged));
-		work.Adopt(work.Document with { Devices = devices });
-		Assert.Null(_Shared.Newer(work, out _));
+		Follow(work, news);
+		Assert.Equal(("Theirs", 0, false), (work.Document.Devices!["stick"].Name, work.Pending, work.CanUndo));
+		Assert.Null(_Shared.Newer(work));
 		Assert.Null(_Shared.ToSave(work));
 	}
 
@@ -98,10 +103,10 @@ public sealed class SharedDevicesTests
 		Take(File(2, stick: "Theirs"));
 
 		// Taken over first. Written as it is, the app would refuse it, because it is based on the older file.
-		var devices = _Shared.Newer(work, out var isMerged)!;
-		Assert.Equal(("Theirs", "My pedals", true), (devices["stick"].Name, devices["pedals"].Name, isMerged));
+		var news = _Shared.Newer(work)!;
+		Assert.Equal(("Theirs", "My pedals", true), (news.Library["stick"].Name, news.Library["pedals"].Name, news.IsMerged));
 
-		work.Adopt(work.Document with { Devices = devices });
+		Follow(work, news);
 		var (file, document) = _Shared.ToSave(work)!.Value;
 		Assert.Equal((2, "My pedals", "Theirs"), (file.Revision, document.Devices!["pedals"].Name, document.Devices["stick"].Name));
 	}
@@ -112,7 +117,7 @@ public sealed class SharedDevicesTests
 		var work = Open();
 		Rename(work, "stick", "Mine");
 		Take(File(2, stick: "Theirs"));
-		Assert.Null(_Shared.Newer(work, out _));
+		Assert.Null(_Shared.Newer(work));
 		Assert.Equal("Mine", _Shared.ToSave(work)!.Value.Document.Devices!["stick"].Name);
 	}
 
@@ -123,7 +128,7 @@ public sealed class SharedDevicesTests
 		var before = _Shared.Find(Name)!.Devices;
 		Take(File(2));
 		Assert.Same(before, _Shared.Find(Name)!.Devices);
-		Assert.Null(_Shared.Newer(work, out _));
+		Assert.Null(_Shared.Newer(work));
 	}
 
 	[Fact]
@@ -132,7 +137,7 @@ public sealed class SharedDevicesTests
 		Take(File(1));
 		var work = new Workspace("one", 1, _Shared.Whole(ProfileJson.Parse(Profile)));
 		Rename(work, "stick", "Mine");
-		Assert.Null(_Shared.Newer(work, out _));
+		Assert.Null(_Shared.Newer(work));
 		Assert.Equal("Mine", _Shared.ToSave(work)!.Value.Document.Devices!["stick"].Name);
 	}
 
@@ -161,16 +166,17 @@ public sealed class SharedDevicesTests
 		Take($$"""{ "name": "{{Name}}", "revision": 2, "usedBy": [], "message": "Broken." }""");
 
 		Assert.True(_Shared.IsLost(work));
-		Assert.Null(_Shared.Newer(work, out _));
-		work.Adopt(work.Document with { Devices = null });
+		Assert.Null(_Shared.Newer(work));
+		work.FollowLibrary(null, null, keepsApplied: false);
+		Assert.Null(work.Document.Devices);
 		Assert.False(_Shared.IsLost(work));
 		Assert.Contains(work.Problems, static problem => problem.Path == "deviceFile");
 		Assert.Null(_Shared.ToSave(work));
 
 		// Also when it comes back as it was.
 		Take(File(3));
-		Assert.Equal("Desk stick", _Shared.Newer(work, out var isMerged)!["stick"].Name);
-		Assert.False(isMerged);
+		var news = _Shared.Newer(work)!;
+		Assert.Equal(("Desk stick", false), (news.Library["stick"].Name, news.IsMerged));
 	}
 
 	[Fact]
@@ -184,8 +190,148 @@ public sealed class SharedDevicesTests
 
 		// Once it can be read again, the change is still there and goes on top.
 		Take(File(3, pedals: "Theirs"));
-		var devices = _Shared.Newer(work, out var isMerged)!;
-		Assert.Equal(("Mine", "Theirs", true), (devices["stick"].Name, devices["pedals"].Name, isMerged));
+		var news = _Shared.Newer(work)!;
+		Assert.Equal(("Mine", "Theirs", true), (news.Library["stick"].Name, news.Library["pedals"].Name, news.IsMerged));
+	}
+
+	// ---- What only the profile has ----
+
+	/// <summary>The stick has a name and a button of its own in this profile, and the pedals are only there.</summary>
+	private const string Own = """{ "pedals": { "from": "profile", "name": "Old pedals" }, "stick": { "name": "Mine", "buttons": { "1": { "name": "Fire" } } } }""";
+
+	private Workspace OpenWithOwn()
+	{
+		Take(File(1));
+		var work = new Workspace("one", 1, _Shared.Whole(ProfileJson.Parse(Profile.Replace("\"outputs\"", $"\"devices\": {Own}, \"outputs\"", StringComparison.Ordinal))));
+		_Shared.Note(work);
+		return work;
+	}
+
+	/// <summary>What the profile stores as its devices.</summary>
+	private static ImmutableSortedDictionary<string, DeviceDto> Entries(Workspace work) => ProfileJson.Parse(SharedDevices.Text(work.Document)).Devices!;
+
+	/// <summary>The library that has to be written.</summary>
+	private ImmutableSortedDictionary<string, DeviceDto> ToSave(Workspace work) => _Shared.ToSave(work)!.Value.Document.Devices!;
+
+	[Fact]
+	public void WhatIsOnlyInTheProfile_WinsInThePage_AndIsWhatIsStored()
+	{
+		var work = OpenWithOwn();
+		Assert.Equal(("Mine", "Old pedals", 0), (work.Document.Devices!["stick"].Name, work.Document.Devices["pedals"].Name, work.Errors));
+		Assert.Equal(("Mine", DeviceOrigin.Profile), (Entries(work)["stick"].Name, Entries(work)["pedals"].From));
+
+		// Somebody else changes the library. It is taken over, and doesn't show where the profile has its own.
+		Take(File(2, stick: "Theirs"));
+		Follow(work, _Shared.Newer(work)!);
+		Assert.Equal("Mine", work.Document.Devices["stick"].Name);
+		Assert.Null(_Shared.ToSave(work));
+	}
+
+	[Fact]
+	public void AChange_GoesWhereTheUserWantsIt()
+	{
+		var shared = new SharedDevices { GoesToLibrary = false };
+		SharedDevices.Use(shared);
+		var work = OpenWithOwn();
+
+		work.Edit(document => DevicesEdits.SetNeutral(document, "stick", Axis.Z, new() { Kind = NeutralKind.Min }));
+		Assert.Null(_Shared.ToSave(work));
+		Assert.Equal(NeutralKind.Min, Entries(work)["stick"].Axes!["z"].Neutral!.Kind);
+
+		// In the library it ends the difference, and the others stay.
+		shared.GoesToLibrary = true;
+		Rename(work, "stick", "For all");
+		Assert.Equal("For all", ToSave(work)["stick"].Name);
+		Assert.Null(Entries(work)["stick"].Name);
+		Assert.Equal("Fire", Entries(work)["stick"].Buttons!["1"].Name);
+
+		// The pedals are only in this profile, so the choice isn't about them.
+		Rename(work, "pedals", "Pedals here");
+		Assert.Equal(("Pedals here", "Desk pedals"), (Entries(work)["pedals"].Name, ToSave(work)["pedals"].Name));
+	}
+
+	[Fact]
+	public void Undo_BringsBackTheProfileAndTheLibrary()
+	{
+		var work = OpenWithOwn();
+		var before = SharedDevices.Text(work.Document);
+		Rename(work, "stick", "For all");
+		Assert.Equal("For all", ToSave(work)["stick"].Name);
+
+		work.Undo();
+		Assert.Equal((before, 0), (SharedDevices.Text(work.Document), work.Pending));
+		Assert.Null(_Shared.ToSave(work));
+
+		work.Redo();
+		Assert.Equal("For all", ToSave(work)["stick"].Name);
+	}
+
+	[Fact]
+	public void Undo_LeavesWhatOthersDidToTheLibrary()
+	{
+		var work = Open();
+		Rename(work, "stick", "Mine");
+		Rename(work, "pedals", "My pedals");
+		_Shared.Saved(Name, 2, _Shared.ToSave(work)!.Value.Document);
+		_Shared.Note(work);
+
+		// Somebody has another idea for the stick.
+		Take(File(3, stick: "Theirs", pedals: "My pedals"));
+		Follow(work, _Shared.Newer(work)!);
+
+		work.Undo();
+		Assert.Equal(("Theirs", "Desk pedals", null), (work.Document.Devices!["stick"].Name, work.Document.Devices["pedals"].Name, work.Notice));
+		work.Undo();
+		Assert.Equal(("Theirs", "Desk pedals"), (work.Document.Devices!["stick"].Name, work.Document.Devices["pedals"].Name));
+		Assert.Contains("“Theirs” was changed in the device library since", work.Notice!.Text, StringComparison.Ordinal);
+		Assert.Equal(("Theirs", "Desk pedals"), (ToSave(work)["stick"].Name, ToSave(work)["pedals"].Name));
+	}
+
+	[Fact]
+	public void AnOlderState_FollowsTheLibraryAsItIsNow()
+	{
+		var work = Open();
+		var version = work.Document;
+		Rename(work, "stick", "New name");
+
+		work.Edit(_ => version with { Name = "Older" });
+
+		Assert.Equal(("Older", "New name"), (work.Document.Name, work.Document.Devices!["stick"].Name));
+		Assert.Equal("New name", ToSave(work)["stick"].Name);
+	}
+
+	[Fact]
+	public void TheLibraryIsGoneAndBack_AndNothingOfTheProfileIsLost()
+	{
+		var work = OpenWithOwn();
+		var before = SharedDevices.Text(work.Document);
+		Take($$"""{ "name": "{{Name}}", "revision": 2, "usedBy": [], "message": "Broken." }""");
+		work.FollowLibrary(null, null, keepsApplied: false);
+		Assert.Equal(before, SharedDevices.Text(work.Document));
+		work.Edit(document => document with { Name = "Other" });
+
+		Take(File(3));
+		Follow(work, _Shared.Newer(work)!);
+		Assert.Equal(("Mine", "Other"), (work.Document.Devices!["stick"].Name, work.Document.Name));
+		Assert.Equal(["pedals", "stick"], Entries(work).Keys);
+	}
+
+	[Fact]
+	public void ANewDevice_DoesntBecomeOneOfTheLibraryThatIsntInTheProfile()
+	{
+		var work = Open();
+		work.Edit(document => DevicesEdits.RemoveInput(document, "pedals"));
+		Assert.Equal(["stick"], Entries(work).Keys);
+		Assert.Null(_Shared.ToSave(work));
+		Assert.Equal("pedals2", DevicesEdits.NewInputId(work.Document, "Pedals"));
+	}
+
+	[Fact]
+	public void TheLastDevice_StaysRemoved()
+	{
+		var work = Open();
+		work.Edit(document => DevicesEdits.RemoveInput(DevicesEdits.RemoveInput(document, "pedals"), "stick"));
+		Assert.Empty(_Shared.Whole(ProfileJson.Parse(SharedDevices.Text(work.Document))).Devices!);
 	}
 
 	// ---- The order of the device tabs ----

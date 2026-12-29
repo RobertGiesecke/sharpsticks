@@ -1,0 +1,75 @@
+@* The details of an input device that follows the library: what only this profile has, one line for each thing, to be saved in the library or dropped. *@
+@using Microsoft.JSInterop
+@inject IJSRuntime Js
+@{
+	var lines = LibraryEdits.Differences(Work.Document, Device);
+	_Count = lines.Length;
+}
+@if (lines.Length > 0)
+{
+	<section class="lib-own" id="device-own" aria-label="Only in this profile">
+		<div class="lib-own-head"><b>@LibraryText.Count(lines.Length)</b>
+			<button class="q" id="own-save-all" data-menu="device-save-all" data-action="@($"Save all of {Name} to the library")" title="Every profile that follows the library gets them." @onclick="() => Save(null)">All to the library</button>
+			<button class="q" id="own-drop-all" data-action="@($"Drop what only this profile has of {Name}")" data-why="@LibraryText.Needed" disabled="@(lines.All(IsNeeded))" title="Drop them and follow the library again. You can undo it."
+			        @onclick="() => Drop(null)">Drop all</button></div>
+		@* No keys: the button under the pointer or with the focus is then the one of the next line, once its own line is gone. *@
+		@for (var index = 0; index < lines.Length; index++)
+		{
+			var (at, line) = (index, lines[index]);
+			var (title, isNeeded) = (LibraryText.Title(Work.Document, line), IsNeeded(line));
+			var (theirs, own) = LibraryText.Values(Work.Document, line);
+			var (saveId, dropId) = ($"own-save-{index}", $"own-drop-{index}");
+			<div class="lib-own-line" data-thing="@line.Thing">
+				<span class="lib-own-text"><span>@title</span> <span class="d small">@if (theirs is not null)
+					{
+						<s title="In the library">@theirs</s>@:&#32;
+					}<span class="lib-own-value">@own</span></span></span>
+				@if (!line.IsSame)
+				{
+					<button class="q" id="@saveId" data-action="@($"{title}: save to the library")" title="Save this one to the library." @onclick="() => Save(at, line.Thing)">To the library</button>
+				}
+				<button class="q lib-own-drop" id="@dropId" data-action="@($"{title}: follow the library again")" data-why="@LibraryText.Needed" disabled="@isNeeded" title="@(isNeeded ? "The library does not have it, and this profile uses it." : "Follow the library again.")"
+				        @onclick="() => Drop(at, line.Thing)">Drop</button>
+			</div>
+		}
+	</section>
+}
+
+@code {
+	private int _Count;
+
+	// The line that a button was just used of.
+	private int? _Used;
+
+	[Parameter, EditorRequired] public required Workspace Work { get; set; }
+
+	/// <summary>The id of the device in the profile.</summary>
+	[Parameter, EditorRequired] public required string Device { get; set; }
+
+	private string Name => Work.Document.Devices?.GetValueOrDefault(Device)?.Name ?? Device;
+
+	private bool IsNeeded(DeviceDifference line) => LibraryEdits.IsNeeded(Work.Document, line);
+
+	private void Save(int? line, string? thing = null)
+	{
+		_Used = line ?? 0;
+		LibraryEdits.SaveOwn(Work, Device, thing);
+	}
+
+	private void Drop(int? line, string? thing = null)
+	{
+		_Used = line ?? 0;
+		LibraryEdits.Drop(Work, Device, thing);
+	}
+
+	protected override void OnAfterRender(bool firstRender)
+	{
+		// The last line is gone together with the focus.
+		if (_Used is { } used && used >= _Count)
+		{
+			ModeDom.Focus(Js, _Count > 0 ? $"own-drop-{_Count - 1}" : "device-source");
+		}
+
+		_Used = null;
+	}
+}

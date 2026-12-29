@@ -167,11 +167,16 @@ public sealed class DevicesView
 	/// </summary>
 	public void StoreDetails()
 	{
-		// The devices of a shared file are not the profile's to write.
-		if (Report.List is not null && _Work.Document.Devices is not null)
+		if (Report.List is null || _Work.Document.Devices is null)
 		{
-			var (system, matches) = (Report.System, Paired);
-			_Work.Restate(document => DevicesEdits.Refresh(document, system, matches, DateTimeOffset.UtcNow));
+			return;
+		}
+
+		// Each identity stays where it is, whatever the user has chosen for changes: in the library, or in the profile.
+		var (system, now, followed) = (Report.System, DateTimeOffset.UtcNow, _Work.Document.Followed);
+		foreach (var matches in Paired.Where(static match => match.Alias is not null).ToLookup(match => followed?.Library is { } library && DeviceLibrary.Follows(library, followed.Own, match.Alias!, $"identities.{system}")))
+		{
+			_Work.Restate(document => DevicesEdits.Refresh(document, system, [..matches], now), goesToLibrary: matches.Key);
 		}
 	}
 
@@ -345,6 +350,9 @@ public sealed class DevicesModel
 	/// <summary>The devices are in a file for several profiles. What is changed here changes that file.</summary>
 	public bool IsShared => _Document.DeviceFile is not null;
 
+	/// <summary>Whether whatever the profile doesn't set itself for the device comes from the library.</summary>
+	public bool Follows(string alias) => _Document.Followed is { } followed && DeviceLibrary.Follows(followed.Library, followed.Own, alias);
+
 	/// <summary>That file is missing or can't be read, so there is nothing to change.</summary>
 	public bool IsReadOnly => _Document is { DeviceFile: not null, Devices: null };
 
@@ -424,7 +432,8 @@ public sealed class DevicesModel
 		var lacks = Lacking(lines, match.Current?.Axes ?? identity?.Axes, match.Current?.ButtonCount ?? identity?.ButtonCount,
 			match.Current?.HatCount ?? identity?.HatCount);
 		return new(DevicesSection.Inputs, PlaceText.DeviceKey(alias), Devices[alias].Name ?? "Not named",
-			match.Current?.ProductName ?? identity?.ProductName ?? $"Nothing assigned on {SystemName(System)}")
+			(match.Current?.ProductName ?? identity?.ProductName ?? $"Nothing assigned on {SystemName(System)}")
+			+ (LibraryEdits.Differences(_Document, alias).Length is > 0 and var own ? $", {LibraryText.Count(own)}" : null))
 		{
 			Id = alias,
 			Status = status,

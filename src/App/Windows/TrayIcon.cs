@@ -99,6 +99,8 @@ internal sealed unsafe class TrayIcon : IDisposable
 	/// </summary>
 	public required Func<bool> PlaysSound { get; init; }
 
+	public required IStartAtLogin Login { get; init; }
+
 	/// <summary>Something the user has to know while no window of the app may be open. Called on any thread.</summary>
 	public void Notify(string message)
 	{
@@ -251,7 +253,7 @@ internal sealed unsafe class TrayIcon : IDisposable
 
 		var profiles = _Catalog.Read();
 		var current = _Supervisor.Current;
-		var startAtLogin = StartAtLogin.IsEnabled;
+		var startAtLogin = Login.IsEnabled;
 		var menu = CreatePopupMenu();
 		int command;
 		try
@@ -318,7 +320,7 @@ internal sealed unsafe class TrayIcon : IDisposable
 				ProfileFolder.Open(_Catalog.Folder);
 				break;
 			case StartAtLoginCommand:
-				StartAtLogin.IsEnabled = !startAtLogin;
+				Login.IsEnabled = !startAtLogin;
 				break;
 			case QuitCommand:
 				_ = QuitAsync();

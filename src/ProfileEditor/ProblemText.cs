@@ -9,7 +9,8 @@ namespace SharpSticks.ProfileEditor;
 /// </summary>
 public static partial class ProblemText
 {
-	[GeneratedRegex("'([^']+)'")]
+	// An apostrophe inside a word, as in "can't", is no quotation mark.
+	[GeneratedRegex(@"(?<!\w)'(.+?)'(?!\w)")]
 	private static partial Regex Quoted();
 
 	/// <summary>
@@ -84,7 +85,7 @@ public static partial class ProblemText
 				return $"“{device}”";
 			}
 
-			return document.Outputs?.GetValueOrDefault(id) is { Name: { Length: > 0 } output } ? $"“{output}”" : match.Value;
+			return document.Outputs?.GetValueOrDefault(id) is { Name: { Length: > 0 } output } ? $"“{output}”" : $"“{id}”";
 		});
 	}
 }

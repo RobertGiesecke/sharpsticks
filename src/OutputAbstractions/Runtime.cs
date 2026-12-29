@@ -34,6 +34,9 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 
 	// What routes and macros press goes through here, so that it can be released when the runtime ends.
 	private readonly HeldInputSynthesizer? _HeldInputs;
+
+	// In front of _HeldInputs, for everything that presses keys or mouse buttons.
+	private readonly MacroInputs? _MacroInputs;
 	private readonly bool _OwnsDevices;
 	private readonly bool _InitializeInputSynthesizer;
 	private readonly ImmutableArray<OutputMouseAxisRoute> _MouseAxisRoutes;
@@ -145,7 +148,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 	public FrozenDictionary<int, int> DeviceIndexesById { get; }
 	public ImmutableArray<TInputDevice> Devices => _Devices;
 	public ITimeSource TimeSource => _Time;
-	public IInputSynthesizer? InputSynthesizer => _HeldInputs;
+	public IInputSynthesizer? InputSynthesizer => _MacroInputs;
 
 	int IRuntimeContext.ResolveLayer(LayerReference layer) =>
 		_LayerTable.LayerIds.TryGetValue(layer, out var layerId)
@@ -175,7 +178,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 	public OutputButtonStateIndex? TryGetOutputStateIndex(OutputButtonBinding binding) =>
 		_OutputStateIndexByTarget.TryGetValue(binding, out var index) ? index : null;
 
-	IInputSynthesizer? IButtonSinkContext.Synthesizer => _HeldInputs;
+	IInputSynthesizer? IButtonSinkContext.Synthesizer => _MacroInputs;
 
 	IButtonStateSink IButtonSinkContext.CreateOutputButtonSink(OutputButtonBinding binding) =>
 		new OutputButtonSink(_OutputDevicesById[binding.OutputDeviceId], binding.ButtonNumber);
@@ -374,6 +377,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 			HeldInputSynthesizer held => held,
 			_ => new(inputSynthesizer),
 		};
+		_MacroInputs = _HeldInputs is null ? null : new(_HeldInputs);
 		_InputSynthesizer = _HeldInputs?.Inner;
 		_InitializeInputSynthesizer = initializeInputSynthesizer;
 		_Devices = [..devices.Values];
@@ -597,6 +601,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 				mergedMacroRoutes,
 				_LayerTable.LifecycleActions,
 				this,
+				_MacroInputs,
 				updateIntervalMs * _Time.Frequency / 1000,
 				IncrementPressers,
 				DecrementPressers,

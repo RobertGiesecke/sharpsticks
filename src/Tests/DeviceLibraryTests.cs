@@ -532,6 +532,43 @@ public sealed class DeviceLibraryTests
 		Assert.Equal((Text(loaded.Devices), "off"), (Text(left.Devices), Assert.Single(left.Ignored.Keys)));
 	}
 
+	[Fact]
+	public void JoiningApart_TakesNothingFromTheLibrary_AndAttachingADeviceChangesNothing()
+	{
+		var hardware = $$"""{ "windows": { "productName": "Made up", "productGuid": "{{Product}}", "instanceGuid": "0000000a-0000-0000-0000-000000000001" } }""";
+		var library = Devices($$"""
+			"rightStick": { "name": "Right stick", "identities": {{hardware}}, "buttons": { "1": { "name": "Trigger" }, "2": { "name": "Pinky" } } },
+			"pedals": {{Pedals}}
+			""");
+		var alone = ProfileJson.Parse(Json(
+			$$"""
+			"left": { "name": "My stick", "identities": {{hardware}}, "buttons": { "1": { "name": "Fire" } } },
+			"pedals": { "name": "Not those pedals", "identities": { "windows": { "productName": "Else", "productGuid": "0000cccc-0000-0000-0000-504944564944" } } }
+			""", $"{Route("a", "\"device\": \"left\", \"axis\": \"z\"")}, {Route("b", "\"device\": \"pedals\", \"axis\": \"x\"")}", file: ""));
+
+		var (joined, renamed) = DeviceLibrary.JoinApart(alone, "library.devices.json", library);
+		Assert.Equal([("left", "rightStick"), ("pedals", "pedals2")], renamed.Select(static entry => (entry.Key, entry.Value)));
+		Assert.All(joined.Devices!.Values, static entry => Assert.Equal(DeviceOrigin.Profile, entry.From));
+		var whole = Text(DeviceLibrary.Whole(library, joined.Devices));
+
+		Assert.Equal(("rightStick", DevicePairKind.Certain), (DeviceLibrary.Twin(library, joined.Devices, "rightStick")!.FileAlias, DeviceLibrary.Twin(library, joined.Devices, "rightStick")!.Kind));
+		var followed = DeviceLibrary.Attach(joined, library, "rightStick", "rightStick");
+		Assert.Same(library, followed.Library);
+		Assert.Equal(whole, Text(DeviceLibrary.Whole(library, followed.Profile.Devices)));
+		Assert.Equal(["buttons.1", "buttons.2", "name"], DeviceLibrary.Differences(library, followed.Profile.Devices).Select(static difference => difference.Thing));
+
+		// Another one under an id that the library has by now for other hardware is not that one.
+		Assert.Null(DeviceLibrary.Twin(library, joined.Devices, "pedals2"));
+		var taken = library.Add("pedals2", library["pedals"] with { Identities = Devices("""
+			"x": { "identities": { "windows": { "productName": "Third", "productGuid": "0000dddd-0000-0000-0000-504944564944" } } }
+			""")["x"].Identities });
+		Assert.Null(DeviceLibrary.Twin(taken, joined.Devices, "pedals2"));
+		var saved = DeviceLibrary.Attach(joined, taken, "pedals2", null);
+		Assert.Equal(("pedals22", "Not those pedals"), (saved.Alias, saved.Library["pedals22"].Name));
+		Assert.Equal(["rightStick", "pedals22"], saved.Profile.Routes!.Value.Select(static route => ((DeviceAxisSourceDto)((AxisRouteDto)route).Source).Device));
+		Assert.Equal("Third", saved.Library["pedals2"].Identities!["windows"].ProductName);
+	}
+
 	// ---- Changes of the library ----
 
 	[Fact]

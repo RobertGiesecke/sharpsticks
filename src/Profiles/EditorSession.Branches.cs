@@ -57,7 +57,8 @@ public sealed partial class EditorSession
 
 	private static void WriteBranches(Utf8JsonWriter json, BranchList list)
 	{
-		if (list.Branches.Length < 2)
+		// The page knows the first one by itself, as long as nobody has given it a name.
+		if (list.Branches is [var only] && only.Name == BranchList.Default.Branches[0].Name)
 		{
 			return;
 		}
@@ -139,6 +140,13 @@ public sealed partial class EditorSession
 		lock (Sessions.Gate)
 		{
 			Sessions.NoticeFiles(store);
+
+			// What the editor remembers on the branch that is left, as when somebody goes back to the version there.
+			if (StateOf(store, profileId, Text(root, "branch")) is { } shown)
+			{
+				restored = EditorMemory.Keep(restored, ReadDraft(store, shown)?.Document ?? shown.Read());
+			}
+
 			return Created(id, profileId, store.CreateBranch(profileId, version, name), ProfileJson.Write(restored) == ProfileJson.Write(before) ? null : restored);
 		}
 	}

@@ -399,6 +399,18 @@ internal sealed class TelemetryControls
 		json.WriteEndArray();
 	}
 
+	/// <summary>The name of any key, also of a media key, which is no control.</summary>
+	internal static byte[] NameOf(Key key)
+	{
+		var buffer = new ArrayBufferWriter<byte>();
+		using (var json = new Utf8JsonWriter(buffer))
+		{
+			new KeyJsonConverter().Write(json, key, _NoOptions);
+		}
+
+		return buffer.WrittenSpan.ToArray();
+	}
+
 	/// <summary>The name of a control as a profile writes it, as finished JSON.</summary>
 	internal static byte[] NameOf(RuntimeControl control)
 	{

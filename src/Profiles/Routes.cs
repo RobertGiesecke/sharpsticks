@@ -56,6 +56,9 @@ public sealed record ZonesRouteDto : RouteDto
 {
 	public required AxisSourceDto Source { get; init; }
 	public required ImmutableArray<ZoneDto> Zones { get; init; }
+
+	/// <summary>The zones that press something. Each is a route of its own in the runtime; the others are none.</summary>
+	internal ImmutableArray<ZoneDto> Bound => [..Zones.OrEmpty().Where(static zone => zone.Target is not null)];
 }
 
 public sealed record ZoneDto
@@ -64,7 +67,10 @@ public sealed record ZoneDto
 	public string? Name { get; init; }
 	public required double Min { get; init; }
 	public required double Max { get; init; }
-	public required ButtonTargetDto Target { get; init; }
+
+	/// <summary>What the zone presses. Null: nothing yet.</summary>
+	public ButtonTargetDto? Target { get; init; }
+
 	public bool? IncludeMax { get; init; }
 
 	/// <summary>Active outside the range instead of inside.</summary>

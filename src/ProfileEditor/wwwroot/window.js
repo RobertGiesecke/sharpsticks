@@ -9,6 +9,9 @@ function sharpsticksTheme(theme) {
 
 sharpsticksTheme(localStorage.getItem('sharpsticks.theme'));
 
+// Shows a page of ours while the app doesn't run. An address that is only for this run of the app has no worker, see EditorServer.
+navigator.serviceWorker?.register('worker.js', { updateViaCache: 'none' }).catch(() => { });
+
 // A link that the browser gives to the installed editor comes here if the editor is open already. It then goes where the
 // link leads, as if the link had been opened. Browsers without this open links as always.
 {

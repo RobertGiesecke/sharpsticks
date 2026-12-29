@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 
 namespace SharpSticks.Profiles;
@@ -27,7 +28,7 @@ public sealed class TelemetryReporter : IDisposable
 		/// <summary>A macro, which also says what it holds down.</summary>
 		public bool IsMacro { get; init; }
 
-		public ulong Held;
+		public List<HeldControl> Held = [];
 		public int InputPresses;
 		public int OutputPresses;
 	}
@@ -58,7 +59,13 @@ public sealed class TelemetryReporter : IDisposable
 	// Only for the thread.
 	private ImmutableArray<WatchedRoute> _Watched = [];
 	private TelemetryControls? _Controls;
+
+	/// <summary>Somebody asked for the controls.</summary>
+	private bool _WantsControls;
+
+	/// <summary>Somebody asked for them, and there are some.</summary>
 	private bool _WatchesControls;
+
 	private bool _HasFrame;
 
 	/// <summary>
@@ -67,8 +74,14 @@ public sealed class TelemetryReporter : IDisposable
 	/// </summary>
 	private bool _HasTaps;
 
-	// By the bits of RuntimeTraceFrame.Held: the output and the number of the button. No name for one that the profile doesn't have.
+	// By the number of a held button: its output and its number there. No name for one that the profile doesn't have.
 	private (JsonEncodedText? Output, int Button)[]? _HeldButtons;
+
+	// The names of the keys and mouse buttons that macros have held so far, as JSON.
+	private readonly Dictionary<(HeldControlKind Kind, int Number), byte[]> _HeldNames = [];
+
+	// Filled for each macro, and then changes places with the list of the route.
+	private List<HeldControl> _HeldNow = [];
 	private int _WatchNumber;
 	private int _Revision;
 	private long _Period;
@@ -100,7 +113,15 @@ public sealed class TelemetryReporter : IDisposable
 	/// Devices of the profile that the runtime doesn't read. The reporter reads them itself, on its own
 	/// thread and only while controls are watched, and closes them at the end.
 	/// </summary>
-	internal ImmutableArray<JoystickDevice> UnusedDevices { get; init; } = [];
+	internal UnusedDevices? Unused
+	{
+		get;
+		init
+		{
+			field = value;
+			value?.Hinted = _Trace.Interrupt;
+		}
+	}
 
 	/// <summary>The ids of the profile's outputs by the number of their device.</summary>
 	internal ImmutableDictionary<uint, string> Outputs { get; init; } = ImmutableDictionary<uint, string>.Empty;
@@ -140,7 +161,7 @@ public sealed class TelemetryReporter : IDisposable
 		{
 			if (!_IsStarted && !_IsDisposed)
 			{
-				CloseUnusedDevices();
+				Unused?.Dispose();
 			}
 
 			_IsDisposed = true;
@@ -149,13 +170,6 @@ public sealed class TelemetryReporter : IDisposable
 		_Trace.Interrupt();
 	}
 
-	private void CloseUnusedDevices()
-	{
-		foreach (var device in UnusedDevices)
-		{
-			device.Dispose();
-		}
-	}
 
 	private void Run()
 	{
@@ -176,6 +190,15 @@ public sealed class TelemetryReporter : IDisposable
 					}
 				}
 
+				if (_WantsControls && Unused?.Update(_Time) == true)
+				{
+					// The next message has all of them again.
+					_Controls = CreateControls();
+					_WatchesControls = !_Controls.IsEmpty;
+				}
+
+				// Nothing is looked for while nobody watches, but a hint is kept until somebody does.
+				var isLooking = _WantsControls && Unused?.IsDue == true;
 				var now = _Time.GetTimestamp();
 				// An older number is a frame from before the last Watch, without the values it asked for.
 				if (now >= _NotBefore)
@@ -196,14 +219,14 @@ public sealed class TelemetryReporter : IDisposable
 						SendControls(now);
 					}
 
-					if (isDue || isAsked)
+					if (isDue || isAsked || isLooking)
 					{
 						_NotBefore = now + _Period;
 					}
 				}
 
 				// The next message can be due before this one is sent, and those two don't come with a frame.
-				var isPolling = _HasFrame && (_HasTaps || _WatchesControls && _Controls!.HasReaders);
+				var isPolling = _HasFrame && (_HasTaps || isLooking || _WatchesControls && _Controls!.HasReaders);
 				_Trace.Wait(_Frame, _NotBefore, needsFrame: !isPolling);
 			}
 		}
@@ -215,7 +238,7 @@ public sealed class TelemetryReporter : IDisposable
 		finally
 		{
 			_Trace.Watch([]);
-			CloseUnusedDevices();
+			Unused?.Dispose();
 		}
 	}
 
@@ -240,7 +263,7 @@ public sealed class TelemetryReporter : IDisposable
 		];
 		_HeldButtons ??=
 		[
-			.._Runtime.OutputButtons.Take(RuntimeTraceFrame.MaxHeld).Select(button =>
+			.._Runtime.OutputButtons.Select(button =>
 				button is OutputButtonBinding binding && Outputs.TryGetValue(binding.OutputDeviceId, out var output)
 					? ((JsonEncodedText?)JsonEncodedText.Encode(output), binding.ButtonNumber)
 					: (null, 0)),
@@ -252,16 +275,19 @@ public sealed class TelemetryReporter : IDisposable
 		_HasTaps = false;
 		if (watch.Controls)
 		{
-			_Controls ??= new(_RuntimeControls, Aliases, UnusedDevices, ComputedControls(), _Runtime.Conditions);
+			_Controls ??= CreateControls();
 			_Controls.Restart();
 		}
 
+		_WantsControls = watch.Controls;
 		_WatchesControls = watch.Controls && !_Controls!.IsEmpty;
 		_WatchNumber = _Trace.Watch(
 		[
 			.._Watched.SelectMany(static route => route.Numbers.Concat(route.Parts.Select(static part => part.Number))),
 		], _WatchesControls);
 	}
+
+	private TelemetryControls CreateControls() => new(_RuntimeControls, Aliases, Unused?.Devices ?? [], ComputedControls(), _Runtime.Conditions);
 
 	/// <summary>
 	/// The ids of the computed sources with the controls that have their values. Equal ones have the same, and a state
@@ -313,9 +339,7 @@ public sealed class TelemetryReporter : IDisposable
 			route.Sent = sample;
 			if (route.IsMacro)
 			{
-				var held = _Frame.Held[route.Numbers[0]];
-				isOther |= held != route.Held;
-				route.Held = held;
+				isOther |= ReadHeld(route);
 			}
 
 			foreach (var part in route.Parts)
@@ -348,6 +372,30 @@ public sealed class TelemetryReporter : IDisposable
 			_Json.WriteEndArray();
 			End();
 		}
+	}
+
+	/// <returns>Whether the macro holds something else than before.</returns>
+	private bool ReadHeld(WatchedRoute route)
+	{
+		_HeldNow.Clear();
+		foreach (var held in _Frame.Held)
+		{
+			if (held.Route == route.Numbers[0])
+			{
+				_HeldNow.Add(held);
+			}
+		}
+
+		// In the same order each time, whichever went down first.
+		var now = CollectionsMarshal.AsSpan(_HeldNow);
+		now.Sort(static (one, other) => (one.Kind, one.Number).CompareTo((other.Kind, other.Number)));
+		if (now.SequenceEqual(CollectionsMarshal.AsSpan(route.Held)))
+		{
+			return false;
+		}
+
+		(route.Held, _HeldNow) = (_HeldNow, route.Held);
+		return true;
 	}
 
 	/// <summary>A button that is up, but was down since the last message, is shown as pressed once.</summary>
@@ -428,12 +476,18 @@ public sealed class TelemetryReporter : IDisposable
 		Write("blend"u8, sample.Blend);
 		if (route.IsMacro)
 		{
-			// The output buttons that it holds down at this moment.
-			//TODO: keys and mouse buttons that a macro holds. They go straight to the system, and the runtime doesn't keep them by route.
+			// What it holds down at this moment.
 			_Json.WriteStartArray("held"u8);
-			for (var (held, bit) = (route.Held, 0); held != 0; held >>= 1, bit++)
+			foreach (var held in route.Held)
 			{
-				if ((held & 1) != 0 && _HeldButtons![bit] is ({ } output, var button))
+				if (held.Kind != HeldControlKind.OutputButton)
+				{
+					_Json.WriteStartObject();
+					_Json.WritePropertyName(held.Kind == HeldControlKind.Key ? "key"u8 : "mouseButton"u8);
+					_Json.WriteRawValue(NameOf(held), skipInputValidation: true);
+					_Json.WriteEndObject();
+				}
+				else if (_HeldButtons![held.Number] is ({ } output, var button))
 				{
 					_Json.WriteStartObject();
 					_Json.WriteString("output"u8, output);
@@ -464,6 +518,18 @@ public sealed class TelemetryReporter : IDisposable
 		}
 
 		_Json.WriteEndObject();
+	}
+
+	private byte[] NameOf(HeldControl held)
+	{
+		if (!_HeldNames.TryGetValue((held.Kind, held.Number), out var name))
+		{
+			_HeldNames[(held.Kind, held.Number)] = name = held.Kind == HeldControlKind.Key
+				? TelemetryControls.NameOf(new Key(held.Number))
+				: TelemetryControls.NameOf(new RuntimeControl(RuntimeControlKind.MouseButton, 0, held.Number));
+		}
+
+		return name;
 	}
 
 	private void Write(ReadOnlySpan<byte> name, int? value)

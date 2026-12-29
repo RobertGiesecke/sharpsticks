@@ -1,0 +1,51 @@
+@* The name of a branch in the details of the Profile tab, which can be changed there. *@
+@using Microsoft.JSInterop
+@inject IJSRuntime Js
+<label class="ver-line"><span class="d">Branch</span><input class="f" id="br-name" data-menu="@Menu" data-action="Rename this branch…" autocomplete="off" spellcheck="false" maxlength="@EditorSession.MaxNameLength"
+	title="The name of this branch. (F2)" value="@(_Draft ?? Branch.Name)" @oninput="args => { _Draft = (string?)args.Value; }" @onblur="RenameAsync" @onkeydown="OnKey"/></label>
+
+@code {
+	/// <summary>The name while it is being typed.</summary>
+	private string? _Draft;
+
+	private string? _Shown;
+
+	[CascadingParameter] public BranchCommands Commands { get; set; } = null!;
+
+	[Parameter, EditorRequired] public ListedBranch Branch { get; set; } = null!;
+
+	/// <summary>The entry of the right-click menu that leads here.</summary>
+	[Parameter] public string? Menu { get; set; }
+
+	protected override void OnParametersSet()
+	{
+		if (_Shown != Branch.Id)
+		{
+			(_Shown, _Draft) = (Branch.Id, null);
+		}
+	}
+
+	private async Task RenameAsync()
+	{
+		var name = _Draft?.Trim();
+		_Draft = null;
+		if (name is { Length: > 0 } && name != Branch.Name)
+		{
+			await Commands.Rename.InvokeAsync((Branch.Id, name));
+		}
+	}
+
+	// The field gives the name when it loses the focus. The arrows then move in the list again.
+	private void OnKey(KeyboardEventArgs args)
+	{
+		if (args.Key is "Enter" or "Escape")
+		{
+			if (args.Key == "Escape")
+			{
+				_Draft = null;
+			}
+
+			ModeDom.Focus(Js, "pf-versions");
+		}
+	}
+}

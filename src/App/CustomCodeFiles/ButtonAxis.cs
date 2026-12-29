@@ -27,11 +27,15 @@ public sealed record ButtonAxis : IComputedAxisSource
 		new Runtime(context.RegisterButtonSource(Left), context.RegisterButtonSource(Right), context.TimeSource, Ramp.TotalSeconds);
 
 	// IContinuousRuntimeModifier: the axis still moves while a button is just held, so frames must go on.
+	// ISuspendableRuntimeModifier: it says how long the profile was paused.
 	private sealed class Runtime(ButtonSourceSlot left, ButtonSourceSlot right, ITimeSource time, double rampSeconds)
-		: IRuntimeAxisSource, IContinuousRuntimeModifier
+		: IRuntimeAxisSource, IContinuousRuntimeModifier, ISuspendableRuntimeModifier
 	{
 		private double _Value;
 		private long _LastTime = time.GetTimestamp();
+
+		// The axis goes on where it was, as if no time had passed.
+		public void SkipInactiveTime(long elapsedTicks) => _LastTime += elapsedTicks;
 
 		// Runs once in every frame, however many routes use the axis.
 		public double GetValue(InputFrame frame)

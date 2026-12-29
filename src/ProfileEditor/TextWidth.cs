@@ -49,6 +49,39 @@ public static class TextWidth
 		return sum * size / 1000.0;
 	}
 
+	/// <summary>
+	/// The beginnings that several names of a list have in common, each up to a last word: "Wheel press" for
+	/// "Wheel press" and "Wheel press harder". Cut at the end, such names would look the same.
+	/// </summary>
+	public static HashSet<string> SameBeginnings(IEnumerable<string> names)
+	{
+		var (seen, same) = (new HashSet<string>(), new HashSet<string>());
+		foreach (var name in names.Distinct())
+		{
+			Add(name);
+			if (LastWord(name) is > 0 and var at)
+			{
+				Add(name[..at]);
+			}
+		}
+
+		return same;
+
+		void Add(string beginning)
+		{
+			if (!seen.Add(beginning))
+			{
+				same.Add(beginning);
+			}
+		}
+	}
+
+	/// <summary>Where the end begins that has to stay when the name is cut, with the space before it. Null for a name that can be cut at its end.</summary>
+	/// <param name="same">The <see cref="SameBeginnings"/> of the list.</param>
+	public static int? KeptEnd(string name, HashSet<string> same) => LastWord(name) is > 0 and var at && same.Contains(name[..at]) ? at : null;
+
+	private static int LastWord(string name) => name.LastIndexOf(' ');
+
 	/// <summary>The style of one row that sizes its own columns: what each of them needs. The columns themselves are in the CSS of the list.</summary>
 	/// <param name="columns">The width of the text in each column.</param>
 	public static string Needs(params ReadOnlySpan<double> columns)
@@ -89,6 +122,9 @@ public static class TextWidth
 
 		return string.Join(';', most.Select(static (width, column) => string.Create(CultureInfo.InvariantCulture, $"--w{column + 1}:{Math.Max(Need(width), Least)}fr;--m{column + 1}:{Need(width)}px")));
 	}
+
+	/// <summary>To add to <see cref="Weights"/>: what the widest of these texts needs, as another variable.</summary>
+	public static string Room(string name, IEnumerable<double> widths) => string.Create(CultureInfo.InvariantCulture, $";--{name}:{Need(widths.DefaultIfEmpty(0.0).Max())}px");
 
 	private static int Need(double width) => width <= 0.0 ? 0 : (int)Math.Ceiling(width + Slack);
 }

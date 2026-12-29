@@ -6,7 +6,7 @@
 	</span>
 	@if (Work.Errors == 0)
 	{
-		<button class="b im-done" id="import-done" data-action="Finish the import" title="Hide this summary." @onclick="() => Work.Edit(ImportInfo.Close)">Done</button>
+		<button class="b im-done" id="import-done" data-action="Finish the import" title="Hide this summary." @onclick="() => Work.Remember(ImportInfo.Close(Work.Document))">Done</button>
 	}
 </div>
 @if (Work.Errors > 0)

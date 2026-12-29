@@ -29,6 +29,7 @@ internal sealed partial class CustomBuilds
 		HostProxy? proxy = null;
 		proxy = new(() => startProxy(built.Program))
 		{
+			Clock = AnswerClock,
 			IsNeeded = () =>
 			{
 				lock (_Gate)

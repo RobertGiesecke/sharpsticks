@@ -945,8 +945,66 @@ public sealed class ProfileWatchTests : IAsyncDisposable
 		page.Subscribe("other", ["roll"]);
 
 		var second = NextChild();
-		Assert.True(first.HasEnded);
 		Assert.Contains("other", second.Command.Path);
+		Assert.Equal("watch", Text(page.Next("telemetry"), "source"));
+		Until(() => first.HasEnded, "The first watcher goes on without a page.");
+		Assert.False(second.HasEnded);
+	}
+
+	/// <summary>Two windows of the editor, each with a profile of its own.</summary>
+	[Fact]
+	public void TwoPages_EachGetTheValuesOfTheirProfile()
+	{
+		Save("other", _Routes);
+		var (page, otherPage) = (new Page(_Hub), new Page(_Hub));
+		page.Subscribe("test", ["roll"], controls: true);
+		var watcher = NextChild();
+		page.Next("controls");
+		otherPage.Subscribe("other", ["roll"], controls: true);
+		var otherWatcher = NextChild();
+		otherPage.Next("controls");
+
+		watcher.Stick.SetAxisValue(Axis.X, 0.5);
+		otherWatcher.Stick.SetAxisValue(Axis.X, -0.25);
+		Assert.Equal((0.5, 0.5), Read(page.Route("roll")));
+		Assert.Equal((-0.25, -0.25), Read(otherPage.Route("roll")));
+		watcher.Stick.PressButton(4);
+		Assert.True(page.Button(4));
+		otherWatcher.Stick.PressButton(5);
+		Assert.True(otherPage.Button(5));
+
+		// An edit of one is nothing to the other.
+		var revision = Edit(_Halved);
+		page.Next("the new state", message => message.GetProperty("revision").GetInt32() == revision);
+		Assert.Equal((2, 1), (watcher.Builds, otherWatcher.Builds));
+
+		page.Leave();
+		Until(() => watcher.HasEnded, "The first watcher goes on without a page.");
+		otherWatcher.Stick.SetAxisValue(Axis.X, 1);
+		Assert.Equal((1, 1), Read(otherPage.Route("roll")));
+		AssertNothingStarts();
+	}
+
+	[Fact]
+	public void Run_EndsOnlyTheWatcherOfItsOwnProfile()
+	{
+		Save("other", _Routes);
+		var (page, otherPage) = (new Page(_Hub), new Page(_Hub));
+		page.Subscribe("test", ["roll"]);
+		var watcher = NextChild();
+		page.Next("telemetry");
+		otherPage.Subscribe("other", ["roll"]);
+		var otherWatcher = NextChild();
+		otherPage.Next("telemetry");
+
+		var run = Run();
+
+		Assert.Equal((true, false), (watcher.HasEnded, otherWatcher.HasEnded));
+		page.Next("values of the run", static message => Text(message, "type") == "telemetry" && Text(message, "source") is null);
+		run.Stick.SetAxisValue(Axis.X, 0.5);
+		Assert.Equal((0.5, 0.5), Read(page.Route("roll")));
+		otherWatcher.Stick.SetAxisValue(Axis.X, 0.25);
+		Assert.Equal((0.25, 0.25), Read(otherPage.Route("roll")));
 	}
 
 	/// <summary>Saves the profile as the editor does while it doesn't run.</summary>

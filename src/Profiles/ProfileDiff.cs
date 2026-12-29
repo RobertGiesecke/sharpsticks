@@ -40,11 +40,15 @@ public static class ProfileDiff
 {
 	private const string Id = "id";
 
+	/// <summary>What is another in the two. What only the editor remembers doesn't count, see <see cref="EditorMemory"/>.</summary>
 	/// <param name="withOwn">Also what belongs to the profile and not to a branch: its name and programs.</param>
 	public static ImmutableArray<ProfileChange> Compare(ProfileDocument before, ProfileDocument after, bool withOwn = true)
 	{
 		var changes = ImmutableArray.CreateBuilder<ProfileChange>();
+		(before, after) = (FollowedDevices.Stored(before), FollowedDevices.Stored(after));
 		var (old, now) = (Node(before), Node(after));
+		EditorMemory.Remove(old);
+		EditorMemory.Remove(now);
 		foreach (var name in Names(old, now))
 		{
 			if (name is "formatVersion" or Id || !withOwn && name is "name" or "activation")
@@ -71,7 +75,7 @@ public static class ProfileDiff
 		return changes.ToImmutable();
 	}
 
-	/// <summary>Makes the changes in another state of the same profile.</summary>
+	/// <summary>Makes the changes in another state of the same profile. In the editor, the library is the one of that state.</summary>
 	/// <exception cref="ProfileException">They don't fit there.</exception>
 	public static ProfileDocument Apply(ProfileDocument document, IEnumerable<ProfileChange> changes)
 	{
@@ -83,7 +87,8 @@ public static class ProfileDiff
 			Apply(root, change);
 		}
 
-		return ProfileJson.Parse(root.ToJsonString());
+		var result = ProfileJson.Parse(root.ToJsonString());
+		return document.Followed is { } followed && FollowedDevices.IsSameFile(document, result) ? FollowedDevices.Of(result, followed.Library) : result;
 	}
 
 	/// <summary>The value at a path as JSON, or null if there is none.</summary>

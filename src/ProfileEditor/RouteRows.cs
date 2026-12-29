@@ -35,8 +35,8 @@ public sealed record RouteRowView
 	/// <summary>What <see cref="OutputMore"/> stands for, see <see cref="RouteText.Also"/>.</summary>
 	public string? OutputAlso { get; init; }
 
-	/// <summary>For a macro: the name of an output button, for those that it holds down while the profile runs.</summary>
-	public Func<string, int, string>? HeldName { get; init; }
+	/// <summary>For a macro: the name of something that it holds down while the profile runs.</summary>
+	public Func<ButtonTargetDto, string>? HeldName { get; init; }
 
 	/// <summary>What the two names stand for, for their links.</summary>
 	public required Endpoint InputEnd { get; init; }
@@ -86,7 +86,7 @@ public sealed record RouteRowView
 	// because the card takes them from here, also where the row has only the first of them.
 	private static bool IsSame(Endpoint? one, Endpoint? two) => one is null || two is null
 		? ReferenceEquals(one, two)
-		: one.Name == two.Name && one.Group == two.Group && one.IsNamed == two.IsNamed && one.Control is null == two.Control is null;
+		: one.Name == two.Name && one.Group == two.Group && one.IsNamed == two.IsNamed && one.Points == two.Points && one.Control is null == two.Control is null;
 }
 
 /// <summary>A row that matches the filter, with the positions of the letters to highlight.</summary>
@@ -132,7 +132,7 @@ public sealed class RouteRowsBuilder
 		return new()
 		{
 			Route = route,
-			HeldName = route is MacroRouteDto ? (output, button) => text.Target(new OutputButtonTargetDto { Output = output, Button = button }).Name : null,
+			HeldName = route is MacroRouteDto ? target => text.Target(target).Name : null,
 			IsOwn = row.From is null,
 			IsBlocked = row.Block is not null,
 			LacksInput = wait?.Lacks is not null,

@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en">
+<!-- What the browser shows instead of the editor while SharpSticks doesn't run. worker.js keeps this one file, so everything it needs is in it. -->
+<head>
+    <meta charset="utf-8"/>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+    <title>SharpSticks</title>
+    <meta name="theme-color" content="#191d21"/>
+    <style>
+        :root { --bg: #121518; --tx: #e4e8eb; --dim: #9ca7b0; --sel: #1d3a57; --ac: #7ab8ff; color-scheme: dark; }
+        :root.light { --bg: #f3f5f6; --tx: #14181b; --dim: #55606a; --sel: #cfe3f8; --ac: #0a58a6; color-scheme: light; }
+        body { margin: 0; min-height: 100vh; display: grid; place-content: center; justify-items: center; gap: 12px; padding: 24px; box-sizing: border-box; background: var(--bg); color: var(--tx); font: 13px/18px "IBM Plex Sans", system-ui, sans-serif; text-align: center; }
+        h1 { margin: 0; font-size: 16px; line-height: 22px; font-weight: 600; }
+        /* Room for two lines, so that the button stays where it is when the text changes. */
+        p { margin: 0; max-width: 380px; min-height: 36px; color: var(--dim); }
+        a { background: var(--sel); border: 1px solid var(--ac); border-radius: 3px; padding: 5px 12px; color: inherit; text-decoration: none; }
+        a:focus-visible { outline: 2px solid var(--ac); outline-offset: 1px; }
+        [hidden] { display: none; }
+    </style>
+</head>
+<body>
+<h1>SharpSticks isn’t running</h1>
+<a id="start" href="sharpsticks:" hidden>Start SharpSticks</a>
+<p id="hint" role="status">Start SharpSticks, and the editor opens here.</p>
+<script>
+    const theme = localStorage.getItem('sharpsticks.theme');
+    if (theme === 'light' || theme !== 'dark' && matchMedia('(prefers-color-scheme: light)').matches) {
+        document.documentElement.classList.add('light');
+        document.querySelector('meta[name="theme-color"]').content = '#ffffff';
+    }
+
+    //TODO: the button on Linux too, once the app registers its link there (StartLink.cs).
+    if (navigator.userAgent.includes('Windows')) {
+        const button = document.querySelector('#start');
+        const hint = document.querySelector('#hint');
+        hint.textContent = 'The editor opens here as soon as it runs.';
+        button.hidden = false;
+        button.focus();
+        // It can be pressed again at any time: the browser may have asked first, and the answer was no.
+        let waiting;
+        button.addEventListener('click', () => {
+            hint.textContent = 'Starting…';
+            clearTimeout(waiting);
+            waiting = setTimeout(() => hint.textContent = 'It did not start. Start SharpSticks yourself, the editor opens here as soon as it runs.', 10000);
+        });
+    }
+    // Goes on once the app answers. Another program could have the port by now, so the answer has to be ours.
+    async function look() {
+        try {
+            const answer = await fetch('/manifest.webmanifest', { cache: 'no-store' });
+            if (answer.ok && (await answer.json()).name === 'SharpSticks') {
+                // The address stays as it is, with the place in the editor that it names.
+                location.pathname === '/offline.html' ? location.replace('/') : location.reload();
+                return;
+            }
+        } catch {
+            // Not yet.
+        }
+
+        setTimeout(look, 500);
+    }
+
+    look();
+</script>
+</body>
+</html>

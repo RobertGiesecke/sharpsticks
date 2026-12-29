@@ -16,6 +16,12 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice> : IHandoverRunt
 			return;
 		}
 
+		if (old.IsPaused)
+		{
+			// Its macros have forgotten what was down, and more can have been pressed since.
+			IgnoreHeldTriggers();
+		}
+
 		// With one synthesizer for both, what the old one holds stays down until this one has said what it presses.
 		var sharesHeldInputs = _HeldInputs is not null && ReferenceEquals(_HeldInputs, old._HeldInputs);
 		if (sharesHeldInputs)
@@ -181,6 +187,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice> : IHandoverRunt
 			}
 
 			IgnoreHeldButtons();
+			IgnoreHeldTriggers();
 		}
 
 		foreach (var route in _AxisRoutes)

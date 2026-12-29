@@ -1,6 +1,7 @@
 @* The tooltip of whatever is pointed at or has the focus from the keyboard. There is one for the whole page. An element only needs its title. *@
 @using Microsoft.JSInterop
 @inject IJSRuntime Js
+@inject TimeProvider Clock
 @implements IDisposable
 @if (_Shown is { } tip)
 {
@@ -109,7 +110,7 @@
 			}
 		}
 
-		await Task.Delay(wait);
+		await Task.Delay(TimeSpan.FromMilliseconds(wait), Clock);
 		if (turn != _Turn || _Element is not { } element || Browser is not { } browser || !element.GetValue<bool>("isConnected"))
 		{
 			return;

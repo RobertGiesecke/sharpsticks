@@ -671,7 +671,11 @@ public static partial class ProfileValidator
 					Error("zone.order", zonePath, $"The zone ends at {Text(zone.Max)}, before it starts at {Text(zone.Min)}.");
 				}
 
-				CheckTarget(zone.Target, $"{zonePath}.target");
+				if (zone.Target is { } target)
+				{
+					CheckTarget(target, $"{zonePath}.target");
+				}
+
 				CheckDuration(zone.PulseMs, $"{zonePath}.pulseMs", allowZero: zone.Mode != AxisZoneTriggerMode.Pulse);
 			}
 		}

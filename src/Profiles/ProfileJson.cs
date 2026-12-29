@@ -52,14 +52,26 @@ public static class ProfileJson
 			});
 	}
 
-	public static string Write(ProfileDocument document) => DeviceThings.HasRemoved(document)
-		? ToNode(document, null).ToJsonString(ProfileJsonContext.Default.Options)
-		: JsonSerializer.Serialize(document, ProfileJsonContext.Default.ProfileDocument);
+	public static string Write(ProfileDocument document)
+	{
+		document = Stored(document);
+		return DeviceThings.HasRemoved(document)
+			? ToNode(document, null).ToJsonString(ProfileJsonContext.Default.Options)
+			: JsonSerializer.Serialize(document, ProfileJsonContext.Default.ProfileDocument);
+	}
+
+	private static ProfileDocument Stored(ProfileDocument document) => FollowedDevices.Stored(document) with
+	{
+		FormatVersion = document.Routes.OrEmpty().OfType<ZonesRouteDto>().Any(static route => route.Zones.OrEmpty().Any(static zone => zone.Target is null))
+			? ProfileDocument.NewestFormatVersion
+			: ProfileDocument.CurrentFormatVersion,
+	};
 
 	/// <summary>The profile as it is written, for whoever compares or changes parts of it. <see cref="Parse"/> reads its text again.</summary>
 	/// <param name="removed">Stands for what the profile has removed from a device of the library. Null for null.</param>
 	internal static JsonObject ToNode(ProfileDocument document, string? removed)
 	{
+		document = Stored(document);
 		var root = JsonSerializer.SerializeToNode(document, ProfileJsonContext.Default.ProfileDocument)!.AsObject();
 		if (DeviceThings.HasRemoved(document))
 		{
@@ -186,7 +198,7 @@ public static class ProfileJson
 		var message = version switch
 		{
 			< 1 => $"This is not a SharpSticks {what}: \"formatVersion\" is missing.",
-			> ProfileDocument.CurrentFormatVersion =>
+			> ProfileDocument.NewestFormatVersion =>
 				$"This {what} was written by a newer SharpSticks (format {version}). Update SharpSticks to open it.",
 			_ => null,
 		};

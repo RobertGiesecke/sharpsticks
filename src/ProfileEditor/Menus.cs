@@ -84,6 +84,9 @@ public static class Menus
 
 		/// <summary>No entry instead of a dimmed one, because what is clicked can't have this at all.</summary>
 		public bool IsLeftOutWhenOff { get; init; }
+
+		/// <summary>No entry for the option that is chosen already.</summary>
+		public bool IsLeftOutWhenOn { get; init; }
 	}
 
 	// At most three groups, and what removes something is in the last one.
@@ -123,10 +126,11 @@ public static class Menus
 			[
 				new("control-add"),
 				new(RenameControl, "Rename"),
-				//TODO: "Go to <group>", once inputs can be parts of a hat, trigger or wheel.
 			],
 			[
-				//TODO: "Part of a hat, trigger or wheel…" and "Show as <other word>", once inputs can be grouped.
+				new("control-group"),
+				new("control-go-group", "Go to {0}"),
+				new("control-show-as", "Show as {0}") { IsLeftOutWhenOn = true },
 				new("control-state"),
 			],
 			[
@@ -145,10 +149,12 @@ public static class Menus
 				new("device-assign"),
 			],
 			[
-				//TODO: "Add hat switch", "Add button with stages" and "Add scroll wheel", once inputs can be grouped.
+				new("device-add-group", "Add {0}"),
 			],
 			[
-				//TODO: "Save to the library", "All to the library" and "Ignore", with the library.
+				//TODO: "Ignore".
+				new("device-save"),
+				new("device-save-all", "All to the library"),
 				new("device-remove"),
 			],
 		],
@@ -177,8 +183,7 @@ public static class Menus
 		[
 			[new("zone-go", "Go to {0}"), new("zone-add-route")],
 			[
-				//TODO: "Add zone for <part>" and "One zone for all", with linked zones.
-				new("zone-edit", "Edit this zone"),
+				new("zone-edit", "Edit this zone"), new("zone-add-linked", "Add zone for {0}"), new("zone-join"),
 			],
 			[new("zone-assign"), new("zone-rename", "Rename"), new("zone-shape", "Make it {0}"), new("zone-delete", "Delete zone")],
 		],
@@ -210,7 +215,7 @@ public static class Menus
 			var isFirst = entries.Count > 0;
 			foreach (var item in group)
 			{
-				List<MenuControl> found = [..controls.Where(control => control.Name == item.Name && (control.Why is null || !item.IsLeftOutWhenOff))];
+				List<MenuControl> found = [..controls.Where(control => control.Name == item.Name && (control.Why is null || !item.IsLeftOutWhenOff) && !(control.IsOn && item.IsLeftOutWhenOn))];
 				foreach (var control in found)
 				{
 					var title = (found.Count > 1 ? item.TitleOfPart : null) ?? item.Title ?? control.Text;

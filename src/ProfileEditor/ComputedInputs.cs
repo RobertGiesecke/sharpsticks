@@ -198,6 +198,33 @@ public static class ComputedInputs
 		}
 	}
 
+	/// <summary>Those of <see cref="Read(CustomKinds, string, string?, JsonObject)"/> that the form of the settings doesn't show, such as the lever of a curve. All of them if there is no form, because the type isn't known.</summary>
+	public static IEnumerable<object> ReadHidden(CustomKinds kinds, ComputedSourceDto source) =>
+		ReadHidden(kinds, source.Type, source.Package, CustomValueJson.ToElement(source.Settings));
+
+	private static IEnumerable<object> ReadHidden(CustomKinds kinds, string type, string? package, JsonElement values)
+	{
+		if (kinds.Find(type, package)?.Schema is not { } schema)
+		{
+			return Read(kinds, type, package, values).Select(static read => read.Source);
+		}
+
+		// A value without a setting isn't read anymore.
+		return values.ValueKind != JsonValueKind.Object ? [] : values.EnumerateObject()
+			.SelectMany(value => schema.Find(value.Name) is not { } setting ? []
+				: (value.Value.ValueKind == JsonValueKind.Array ? value.Value.EnumerateArray() : Enumerable.Repeat(value.Value, 1)).SelectMany(item => Behind(setting, item)));
+
+		IEnumerable<object> Behind(CustomSettingSchema setting, JsonElement value) => setting.Value switch
+		{
+			// The field shows the input itself.
+			CustomValueKinds.AxisSource or CustomValueKinds.ButtonSource => In(kinds, value, true).Skip(1),
+			// It has a form of its own in this one.
+			CustomValueKinds.Modifier or CustomValueKinds.MacroAction when value.ValueKind == JsonValueKind.Object && Text(value, ProfileJson.Discriminator) == "custom" && Text(value, "type") is { } inner =>
+				value.TryGetProperty("values", out var settings) ? ReadHidden(kinds, inner, Text(value, "package"), settings) : [],
+			_ => In(kinds, value, false),
+		};
+	}
+
 	/// <param name="isInput">A key or a mouse button here is one that is read. Otherwise it could be one that is pressed.</param>
 	private static IEnumerable<object> In(CustomKinds kinds, JsonElement value, bool isInput)
 	{

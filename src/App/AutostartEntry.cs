@@ -40,8 +40,9 @@ internal sealed class StartAtLoginFile(string path) : IStartAtLogin
 /// </summary>
 /// <param name="configHome">The user's folder for settings, see <see cref="DefaultConfigHome"/>.</param>
 /// <param name="executable">The program to start.</param>
+/// <param name="options">How this run was started. Switched on, the next login starts it in the same way.</param>
 //TODO: never tried on a real Linux desktop: log in with the entry there, and see the app run without a terminal.
-internal sealed class AutostartEntry(string configHome, string executable) : IStartAtLogin
+internal sealed class AutostartEntry(string configHome, string executable, TrayOptions? options = null) : IStartAtLogin
 {
 	public const string FileName = "sharpsticks.desktop";
 
@@ -61,12 +62,12 @@ internal sealed class AutostartEntry(string configHome, string executable) : ISt
 		Type=Application
 		Name=SharpSticks
 		Comment=Runs joystick profiles with their programs
-		{ExecLine}
+		{ExecKey}{(options ?? new()).CommandOf(Quote(executable))}
 		Terminal=false
 
 		""".ReplaceLineEndings("\n");
 
-	private string ExecLine => $"Exec={Quote(executable)}";
+	private const string ExecKey = "Exec=";
 
 	/// <summary>False if another copy of the program is registered, so that switching it on takes over.</summary>
 	public bool IsEnabled
@@ -75,7 +76,7 @@ internal sealed class AutostartEntry(string configHome, string executable) : ISt
 		{
 			try
 			{
-				return System.IO.File.ReadLines(File).Contains(ExecLine, StringComparer.Ordinal);
+				return System.IO.File.ReadLines(File).Any(line => line.StartsWith(ExecKey, StringComparison.Ordinal) && TrayOptions.IsCommandOf(Quote(executable), line[ExecKey.Length..], StringComparison.Ordinal));
 			}
 			catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
 			{

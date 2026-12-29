@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Globalization;
 using SharpSticks.Profiles;
 
 namespace SharpSticks.ProfileEditor;
@@ -57,6 +58,53 @@ public static class ChangeWords
 			("source", _) => $"Input, {lower}",
 			_ => $"Output, {lower}",
 		};
+	}
+
+	/// <summary>
+	/// The name of a grouped hat is that of the hat, if the device reports one, and else that of the group. Whether a change
+	/// only moves it from one to the other, or is told by the name of the group.
+	/// </summary>
+	public static bool IsMovedName(ProfileDocument before, ProfileDocument after, ProfileChange change)
+	{
+		if (change.IsOrder || change.Path is not ["devices", var alias, ..]
+		    || before.Devices?.GetValueOrDefault(alias) is not { } was || after.Devices?.GetValueOrDefault(alias) is not { } now)
+		{
+			return false;
+		}
+
+		switch (change.Path)
+		{
+			case [_, _, "groups", var id, "name"]:
+				return IsInBoth(id) && InputNames.OfGroup(was, id) == InputNames.OfGroup(now, id);
+			case [_, _, "hats"]:
+				return (was.Hats?.Keys ?? []).Union(now.Hats?.Keys ?? []).All(IsMoved);
+			case [_, _, "hats", var hat, .. var rest] when rest is [] or ["name"]:
+				return IsMoved(hat);
+			default:
+				return false;
+		}
+
+		bool IsInBoth(string id) => was.Groups?.ContainsKey(id) == true && now.Groups?.ContainsKey(id) == true;
+
+		bool IsMoved(string hat)
+		{
+			var (old, own) = (was.Hats?.GetValueOrDefault(hat), now.Hats?.GetValueOrDefault(hat));
+			if (!HaveSameDirections(old, own))
+			{
+				return false;
+			}
+
+			// Another name, and not one that came or went, is a change of the user.
+			return old?.Name == own?.Name || (old?.Name is null || own?.Name is null)
+				&& (old?.Name is null ? now : was).Groups?.FirstOrDefault(group => InputNames.ReportedHat(group.Value)?.ToString(CultureInfo.InvariantCulture) == hat).Key is { } id
+				&& IsInBoth(id) && was.Groups![id].Name != now.Groups![id].Name;
+		}
+
+		static bool HaveSameDirections(HatDto? one, HatDto? other)
+		{
+			var (first, second) = (one?.Directions, other?.Directions);
+			return (first?.Count ?? 0) == (second?.Count ?? 0) && (first is null || first.All(way => second!.GetValueOrDefault(way.Key)?.Name == way.Value.Name));
+		}
 	}
 
 	private static ImmutableArray<BlockDto> Of(ProfileDocument document, string mode) => ModeTree.Find(document.Layers ?? [], mode)?.Blocks.OrEmpty() ?? [];

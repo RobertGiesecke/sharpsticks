@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Diagnostics;
 // Also a global using of the app, but the test project compiles this file too.
 using SharpSticks.Profiles;
@@ -21,12 +22,12 @@ internal interface IWatchProcess
 }
 
 /// <summary>
-/// Decides which profile is watched, so that the editor has live values of a profile that doesn't run.
-/// There is at most one: the first that an editor wants values of, until no editor wants them any more.
+/// Watches the profiles that an editor wants live values of while they don't run, each in a process of its own.
 /// </summary>
 /// <remarks>
 /// One loop does all the starting and stopping. Everybody else only leaves word of what has changed, so
-/// no order of events can start two. A watcher that can't start or ends by itself is no error to report:
+/// no order of events can start two for a profile. The loop waits for no process to end, so that one that takes
+/// its time holds up no other profile. A watcher that can't start or ends by itself is no error to report:
 /// the page shows the problems of a profile, and nobody asked for a watcher by name.
 /// </remarks>
 internal sealed class ProfileWatcher : IAsyncDisposable
@@ -46,8 +47,21 @@ internal sealed class ProfileWatcher : IAsyncDisposable
 	private readonly Dictionary<string, long> _Failures = new(StringComparer.OrdinalIgnoreCase);
 
 	private readonly HashSet<string> _Changed = new(StringComparer.OrdinalIgnoreCase);
-	private readonly List<TaskCompletionSource> _Waiting = [];
+	private readonly List<(string ProfileId, TaskCompletionSource IsFree)> _Waiting = [];
 	private bool _IsOver;
+
+	/// <summary>One process. Only the loop uses it.</summary>
+	private sealed class Watched(string profileId, IWatchProcess process)
+	{
+		public string ProfileId => profileId;
+		public IWatchProcess Process => process;
+
+		/// <summary>Null while an editor wants its values.</summary>
+		public long? UnwantedSince { get; set; }
+
+		/// <summary>It was told to end. Until it has, there is no other one for the profile.</summary>
+		public bool IsEnding { get; set; }
+	}
 
 	/// <param name="telemetry">Knows what the editors want.</param>
 	/// <param name="start">Starts watching a profile. Null if it can't.</param>
@@ -61,6 +75,12 @@ internal sealed class ProfileWatcher : IAsyncDisposable
 
 	/// <summary>How long a watcher goes on without an editor. A page that is loaded again is back within that.</summary>
 	public TimeSpan Linger { get; init; } = TimeSpan.FromSeconds(5);
+
+	/// <summary>
+	/// The most processes at a time, not counting those that are ending. If editors want more profiles, those that were
+	/// asked for last are watched.
+	/// </summary>
+	public int Limit { get; init; } = 8;
 
 	/// <summary>
 	/// After a failure, a new subscription tries again only after this. A page subscribes with each
@@ -84,7 +104,7 @@ internal sealed class ProfileWatcher : IAsyncDisposable
 			}
 			else
 			{
-				_Waiting.Add(isFree);
+				_Waiting.Add((profileId, isFree));
 			}
 		}
 
@@ -144,145 +164,172 @@ internal sealed class ProfileWatcher : IAsyncDisposable
 		}
 	}
 
-	/// <summary>Takes note of what has changed since the last time.</summary>
-	/// <returns>Whether the process that watches now has to end because of it.</returns>
-	private bool IsOutdated((string ProfileId, IWatchProcess Process)? current)
+	/// <summary>Lets the process go on with the new state of its profile's file.</summary>
+	/// <returns>False if it can't. Then another process has to.</returns>
+	private static bool TryReload(Watched watched)
 	{
-		lock (_Gate)
-		{
-			// Without a process, the next one reads the file anyway.
-			var hasChanged = current is { } running && _Changed.Contains(running.ProfileId);
-			_Changed.Clear();
-			if (!hasChanged || current!.Value.Process.Ended.IsCompleted)
-			{
-				return hasChanged;
-			}
-		}
-
 		try
 		{
-			return !current!.Value.Process.TryReload();
+			return watched.Process.TryReload();
 		}
 		catch (Exception exception)
 		{
 			// As in TryStart. A new process may do better.
-			Console.Error.WriteLine($"Can't watch the new state of '{current!.Value.ProfileId}': {exception.Message}");
-			return true;
-		}
-	}
-
-	private async Task RunAsync()
-	{
-		(string ProfileId, IWatchProcess Process)? current = null;
-		long? unwantedSince = null;
-		var answered = new List<TaskCompletionSource>();
-		while (true)
-		{
-			var isOutdated = IsOutdated(current);
-			var wanted = _Telemetry.Wanted;
-			string? next;
-			bool mustStop, isOver;
-			lock (_Gate)
-			{
-				if (current is { Process.Ended.IsCompleted: true } ended)
-				{
-					// With a newer file it may do better.
-					if (!isOutdated)
-					{
-						_Failures[ended.ProfileId] = Stopwatch.GetTimestamp();
-					}
-
-					current = null;
-				}
-
-				isOver = _IsOver;
-				answered.AddRange(_Waiting);
-				_Waiting.Clear();
-
-				var isWanted = current is { } watched && wanted.Contains(watched.ProfileId, StringComparer.OrdinalIgnoreCase);
-				mustStop = isOver || isOutdated || current is { } claimed && _Claims.ContainsKey(claimed.ProfileId);
-				if (current is not null && isWanted && !mustStop)
-				{
-					next = null;
-					unwantedSince = null;
-				}
-				else
-				{
-					next = isOver ? null : wanted.FirstOrDefault(CanStart);
-				}
-			}
-
-			var wait = Timeout.InfiniteTimeSpan;
-			if (current is { } old && (mustStop || next is not null || HasLingered(out wait)))
-			{
-				await old.Process.StopAsync().ConfigureAwait(false);
-				current = null;
-				// Stopping takes a moment, in which everything may have changed.
-				continue;
-			}
-
-			if (current is null && next is not null)
-			{
-				unwantedSince = null;
-				if (TryStart(next) is { } process)
-				{
-					current = (next, process);
-					_ = process.Ended.ContinueWith(_ => Wake(), CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
-				}
-				else
-				{
-					lock (_Gate)
-					{
-						_Failures[next] = Stopwatch.GetTimestamp();
-					}
-
-					// Another one may be wanted as well.
-					continue;
-				}
-			}
-
-			foreach (var waiting in answered)
-			{
-				waiting.SetResult();
-			}
-
-			answered.Clear();
-			if (isOver)
-			{
-				return;
-			}
-
-			await _News.WaitAsync(wait).ConfigureAwait(false);
-		}
-
-		// Under the lock.
-		bool CanStart(string profileId) =>
-			!_Claims.ContainsKey(profileId)
-			&& (!_Failures.TryGetValue(profileId, out var failedAt) || Stopwatch.GetElapsedTime(failedAt) >= RetryAfter);
-
-		// Only asked if there is one, and nothing else to watch.
-		bool HasLingered(out TimeSpan rest)
-		{
-			rest = Timeout.InfiniteTimeSpan;
-			if (_Telemetry.Wanted.Contains(current!.Value.ProfileId, StringComparer.OrdinalIgnoreCase))
-			{
-				return false;
-			}
-
-			unwantedSince ??= Stopwatch.GetTimestamp();
-			var left = Linger - Stopwatch.GetElapsedTime(unwantedSince.Value);
-			if (left <= TimeSpan.Zero)
-			{
-				return true;
-			}
-
-			// Rounded up, or the last part of a millisecond would be spent in a busy loop.
-			rest = TimeSpan.FromMilliseconds(Math.Ceiling(left.TotalMilliseconds));
+			Console.Error.WriteLine($"Can't watch the new state of '{watched.ProfileId}': {exception.Message}");
 			return false;
 		}
 	}
 
-	/// <summary>Ends the watcher and waits for that.</summary>
+	private static void End(Watched watched)
+	{
+		if (watched.IsEnding)
+		{
+			return;
+		}
+
+		watched.IsEnding = true;
+		// Its end wakes the loop, see Follow.
+		_ = watched.Process.StopAsync();
+	}
+
+	private void Follow(IWatchProcess process) =>
+		_ = process.Ended.ContinueWith(_ => Wake(), CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+
+	private async Task RunAsync()
+	{
+		var all = new Dictionary<string, Watched>(StringComparer.OrdinalIgnoreCase);
+		var changed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+		var waiting = new List<(string ProfileId, TaskCompletionSource IsFree)>();
+		while (true)
+		{
+			// Those that were asked for last come first.
+			var asked = _Telemetry.Wanted;
+			ImmutableArray<string> wanted;
+			ImmutableArray<Watched> claimed;
+			bool isOver;
+			lock (_Gate)
+			{
+				isOver = _IsOver;
+				changed.Clear();
+				changed.UnionWith(_Changed);
+				_Changed.Clear();
+				foreach (var profileId in changed)
+				{
+					// The file may have changed while the one before it was tried.
+					_Failures.Remove(profileId);
+				}
+
+				waiting.AddRange(_Waiting);
+				_Waiting.Clear();
+
+				foreach (var watched in all.Values.Where(static watched => watched.Process.Ended.IsCompleted).ToArray())
+				{
+					all.Remove(watched.ProfileId);
+					// With a newer file it may do better.
+					if (!watched.IsEnding && !changed.Contains(watched.ProfileId))
+					{
+						_Failures[watched.ProfileId] = Stopwatch.GetTimestamp();
+					}
+				}
+
+				wanted = isOver ? [] : [..asked.Where(CanBeWatched).Take(Limit)];
+				claimed = [..all.Values.Where(watched => isOver || _Claims.ContainsKey(watched.ProfileId))];
+			}
+
+			foreach (var watched in claimed)
+			{
+				End(watched);
+			}
+
+			foreach (var watched in all.Values.Where(watched => !watched.IsEnding && changed.Contains(watched.ProfileId)))
+			{
+				if (!TryReload(watched))
+				{
+					End(watched);
+				}
+			}
+
+			var hasFailed = false;
+			foreach (var profileId in wanted.Where(profileId => !all.ContainsKey(profileId)))
+			{
+				if (TryStart(profileId) is { } process)
+				{
+					all.Add(profileId, new(profileId, process));
+					Follow(process);
+				}
+				else
+				{
+					hasFailed = true;
+					lock (_Gate)
+					{
+						_Failures[profileId] = Stopwatch.GetTimestamp();
+					}
+				}
+			}
+
+			// Nothing starts for a profile that is claimed, so what is gone now stays gone.
+			foreach (var claim in waiting.Where(claim => !all.ContainsKey(claim.ProfileId)))
+			{
+				claim.IsFree.TrySetResult();
+			}
+
+			waiting.RemoveAll(static claim => claim.IsFree.Task.IsCompleted);
+			if (isOver && all.Count == 0)
+			{
+				return;
+			}
+
+			// Only now that the others have started: one that can't start needs no place, and what is wanted is another list then.
+			if (!hasFailed)
+			{
+				EndUnwanted(asked, wanted, out var wait);
+				await _News.WaitAsync(wait).ConfigureAwait(false);
+			}
+		}
+
+		// Under the lock.
+		bool CanBeWatched(string profileId) =>
+			!_Claims.ContainsKey(profileId)
+			&& (all.ContainsKey(profileId) || !_Failures.TryGetValue(profileId, out var failedAt) || Stopwatch.GetElapsedTime(failedAt) >= RetryAfter);
+
+		// Those that no editor has wanted for long enough, and those whose place another one needs.
+		void EndUnwanted(ImmutableArray<string> asked, ImmutableArray<string> wanted, out TimeSpan rest)
+		{
+			rest = Timeout.InfiniteTimeSpan;
+			var places = Limit - wanted.Length;
+			foreach (var watched in all.Values.Where(static watched => !watched.IsEnding))
+			{
+				if (!asked.Contains(watched.ProfileId, StringComparer.OrdinalIgnoreCase))
+				{
+					watched.UnwantedSince ??= Stopwatch.GetTimestamp();
+					continue;
+				}
+
+				watched.UnwantedSince = null;
+				if (!wanted.Contains(watched.ProfileId, StringComparer.OrdinalIgnoreCase))
+				{
+					End(watched);
+				}
+			}
+
+			foreach (var watched in all.Values.Where(static watched => !watched.IsEnding && watched.UnwantedSince is not null)
+				         .OrderByDescending(static watched => watched.UnwantedSince))
+			{
+				var left = Linger - Stopwatch.GetElapsedTime(watched.UnwantedSince!.Value);
+				if (places-- <= 0 || left <= TimeSpan.Zero)
+				{
+					End(watched);
+				}
+				else if (rest == Timeout.InfiniteTimeSpan || left < rest)
+				{
+					// Rounded up, or the last part of a millisecond would be spent in a busy loop.
+					rest = TimeSpan.FromMilliseconds(Math.Ceiling(left.TotalMilliseconds));
+				}
+			}
+		}
+	}
+
+	/// <summary>Ends all of them and waits for that.</summary>
 	public async ValueTask DisposeAsync()
 	{
 		_Telemetry.SubscriptionsChanged -= Wake;

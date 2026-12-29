@@ -36,7 +36,7 @@ else
 	/// <summary>What fills the bar, see <see cref="LiveBar.OfAxis"/>, or <see cref="Lit"/>. Null if nothing does.</summary>
 	[Parameter, EditorRequired] public string? Style { get; set; }
 
-	/// <summary>The ring of a hat in place of the dot. See <see cref="HatOf"/>.</summary>
+	/// <summary>The ring of a hat in place of the dot. See <see cref="Endpoint.Points"/>.</summary>
 	[Parameter] public bool IsHat { get; set; }
 
 	/// <summary>Where the tick of the ring is. Null for a whole hat at rest, which has none.</summary>
@@ -45,14 +45,4 @@ else
 	/// <summary>Whether it is shown as a dot.</summary>
 	/// <param name="shown">An input, an output, or a route, which shows its input.</param>
 	internal static bool Of(object? shown) => shown is ButtonSourceDto or ButtonTargetDto or ButtonRouteDto or MacroRouteDto;
-
-	/// <summary>The direction of a hat that is shown, and so a ring in place of the dot. Null for everything else.</summary>
-	/// <param name="shown">An input, or a route, which shows its input.</param>
-	internal static HatDirection? HatOf(object? shown) => shown switch
-	{
-		HatSourceDto hat => hat.Direction,
-		ButtonRouteDto { Source: HatSourceDto hat } => hat.Direction,
-		MacroRouteDto { Source: HatSourceDto hat } => hat.Direction,
-		_ => null,
-	};
 }

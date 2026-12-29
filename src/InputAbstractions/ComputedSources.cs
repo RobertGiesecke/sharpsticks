@@ -39,7 +39,7 @@ public interface IComputedButtonSource : IButtonSource
 
 /// <summary>
 /// Works out a computed axis. Add <see cref="IContinuousRuntimeModifier"/> if the value changes over time
-/// while its inputs stand still.
+/// while its inputs stand still, and <see cref="ISuspendableRuntimeModifier"/> if the time of a pause must not count.
 /// </summary>
 public interface IRuntimeAxisSource
 {

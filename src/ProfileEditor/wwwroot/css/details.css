@@ -1,6 +1,6 @@
 /* Styles of this pane only. Shared classes are in app.css. Sizes follow the prototype, lines 248 to 337. */
-/* The name and the button beside it share the width by what they need, see TextWidth.cs. */
-.ss aside .names { --room: (100% - 88px); display: grid; grid-template-columns: 52px minmax(min(var(--n1) * 1px, var(--room) * var(--n1) / var(--sum)), 1fr) minmax(min(var(--n2) * 1px, var(--room) * var(--n2) / var(--sum)), max-content) auto; gap: 6px 8px; padding: 8px 12px; align-items: center; }
+/* The name and the button beside it get what they need, see TextWidth.cs. Without room for both, one that needs less than half of it stays whole. */
+.ss aside .names { --room: (100% - 88px); display: grid; grid-template-columns: 52px minmax(min(var(--n1) * 1px, var(--room) / 2), 1fr) minmax(min(var(--n2) * 1px, var(--room) / 2), max-content) auto; gap: 6px 8px; padding: 8px 12px; align-items: center; }
 .ss aside .names > :nth-child(4n) { display: flex; margin: 0 -6px 0 -4px; }
 .ss aside .origin { min-width: 0; }
 .ss aside .band { display: flex; align-items: center; gap: 6px; padding: 6px 12px; background: var(--up); flex: none; }
@@ -32,7 +32,7 @@
 .ss aside .settings { align-items: end; }
 .ss aside .two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .ss aside .route-kind { display: grid; grid-template-columns: 52px 1fr; gap: 6px 8px; padding: 8px 12px 0; align-items: center; }
-.ss aside .names.long { --room: (100% - 98px); grid-template-columns: 62px minmax(min(var(--n1) * 1px, var(--room) * var(--n1) / var(--sum)), 1fr) minmax(min(var(--n2) * 1px, var(--room) * var(--n2) / var(--sum)), max-content) auto; }
+.ss aside .names.long { --room: (100% - 98px); grid-template-columns: 62px minmax(min(var(--n1) * 1px, var(--room) / 2), 1fr) minmax(min(var(--n2) * 1px, var(--room) / 2), max-content) auto; }
 .ss aside .route-kind:has(+ .names.long) { grid-template-columns: 62px 1fr; }
 .ss aside .merge-tip { align-self: center; }
 .ss aside .stages.parts { grid-template-columns: repeat(4, minmax(0, 1fr)); border-top: 0; }

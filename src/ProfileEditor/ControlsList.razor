@@ -71,10 +71,10 @@
 				@* A key of its own: turned into this one, the element of the plain row can lose its attributes. *@
 				<div class="row ctl on @(_HasPictures ? "with-pic" : null) @(IsOwn ? "own" : null)" @key="(row.Line.Origin, true)" id="control-selected" role="row" aria-selected="true" data-control="@row.Line.Origin">
 					@Live(row.Line)
-					<span class="nm small">@row.Line.Label</span>
+					<span class="nm small">@Cut(row.Line.Label, null, TextWidth.Small)</span>
 					<input class="f" id="control-name" value="@_Draft" @oninput="args => _Draft = (string?)args.Value ?? string.Empty"
 					       @onkeydown="OnNameKey" @onkeydown:stopPropagation="true" @onclick:stopPropagation="true" @onblur="KeepName"
-					       aria-label="Name of @row.Line.End.Origin" title="@NameTip"/>
+					       aria-label="Name of @row.Line.End.Origin" title="@NameTip(row.Line.Control)"/>
 					@Use(row)
 				</div>
 			}
@@ -85,8 +85,15 @@
 				     id="@(row.Line.Origin == _Place.Origin ? "control-selected" : null)" data-control="@row.Line.Origin"
 				     @onclick="args => Pick(args, row.Line)" @ondblclick="() => Open(row.Line)">
 					@Live(row.Line)
-					<span class="nm small" role="gridcell"><CardText Of="row.Line.End">@ControlsFilter.Marked(row.Line.Label, row.OriginHits)</CardText></span>
-					<span class="nm @(IsDim(row.Line) ? "d" : null)" role="gridcell"><CardText Of="row.Line.End">@ControlsFilter.Marked(NameOf(row.Line), row.NameHits)</CardText>@if (row.Line.About is { } about)
+					@if (row.Line.Hardware is { } hardware)
+					{
+						<span class="nm small" role="gridcell"><CardText Of="row.Line.End" Class="with-hw"><span class="nm">@Cut(row.Line.Label, row.OriginHits, TextWidth.Small)</span><span class="d hw">@ControlsFilter.Marked(hardware, row.HardwareHits)</span></CardText></span>
+					}
+					else
+					{
+						<span class="nm small" role="gridcell"><CardText Of="row.Line.End">@Cut(row.Line.Label, row.OriginHits, TextWidth.Small)</CardText></span>
+					}
+					<span class="nm @(IsDim(row.Line) ? "d" : null)" role="gridcell"><CardText Of="row.Line.End">@Cut(NameOf(row.Line), row.NameHits, TextWidth.Plain)</CardText>@if (row.Line.About is { } about)
 						{
 							<span class="d small state-about">@about</span>
 						}</span>
@@ -107,7 +114,10 @@
 
 	private sealed record Row(ControlLine Line, int[]? OriginHits, int[]? NameHits, int[]? UseHits)
 	{
-		/// <summary>The width of what each column shows, see <see cref="TextWidth"/>.</summary>
+		/// <summary>The letters found in what the device calls it.</summary>
+		public int[]? HardwareHits { get; init; }
+
+		/// <summary>The width of what each column shows, see <see cref="TextWidth"/>. Without <see cref="ControlLine.Hardware"/>, which only takes what the others leave.</summary>
 		public double[] Widths { get; } = [TextWidth.Of(Line.Label, TextWidth.Small), TextWidth.Of(NameOf(Line)) + (Line.About is { } about ? TextWidth.Of(about, TextWidth.Small) + 8.0 : 0.0), TextWidth.Of(UseOf(Line))];
 	}
 
@@ -117,6 +127,9 @@
 	private DevicesReport? _Devices;
 	private List<Row> _Rows = [];
 	private string _Weights = string.Empty;
+
+	// What the names in the rows have in common.
+	private HashSet<string> _Same = [];
 	private ControlsView _View = null!;
 	private ControlsPlace _Place = null!;
 	private Workspace? _Shown;
@@ -126,7 +139,7 @@
 	private string? _LayerId;
 
 	// The zones on the pictures of the device that is shown. Only such a device has the column for them.
-	private ImmutableArray<DevicePicture> _Pictures = [];
+	private HashSet<DeviceInput> _OnPictures = [];
 	private bool _HasPictures;
 	private string _Filter = string.Empty;
 	private string? _Editing;
@@ -152,12 +165,12 @@
 	private ControlScope Scope => IsMain && _View.Scope == ControlScope.Own ? ControlScope.Mode : _View.Scope;
 
 	private string AriaLabel => IsStates ? "States. Type to filter, F2 to name, Enter to add or open a route." : $"{(IsOutputs ? "Outputs" : "Inputs")} of the device. Type to filter, F2 to name, Enter to open its route.";
-	private string NameTip => IsOutputs ? "Your name for this output in this profile. (F2)" : "Your name for this control. (F2)";
+	private string NameTip(object? control) => IsOutputs ? "Your name for this output in this profile. (F2)" : $"Your name for this control. {LibraryText.WhereOf(Work.Document, control)} (F2)";
 
 	private string EmptyText => _Filter.Length > 0
 		? $"Nothing here contains “{_Filter}”. Esc clears the filter."
 		: Group is null
-			? "The devices of this profile are in a shared file that is missing or can’t be read. The Devices tab says more."
+			? "The device library is missing or can’t be read. The Devices tab says more."
 			: IsStates ? Lines.IsEmpty
 				? "No states yet. A state is true or false: an axis inside a zone, or a program that runs or is in front. Use one wherever a button fits: to switch a mode, as the input of a route, or in a macro."
 				: "No state matches. Choose All to see every one."
@@ -237,7 +250,7 @@
 
 	private void Follow(LiveControl control)
 	{
-		if (_Groups.FirstOrDefault(group => group.Id == control.Group)?.Lines.FirstOrDefault(line => line.Origin == control.Origin) is not { } line)
+		if (_Groups.FirstOrDefault(group => group.Id == control.Group)?.Lines.FirstOrDefault(line => line.Is(control.Origin)) is not { } line)
 		{
 			return;
 		}
@@ -254,7 +267,7 @@
 		}
 
 		Filter();
-		if (!_Rows.Any(row => row.Line.Origin == control.Origin))
+		if (!_Rows.Any(row => row.Line.Is(control.Origin)))
 		{
 			SetFilter(string.Empty);
 		}
@@ -318,6 +331,11 @@
 			_Place.Group = !IsOutputs && _Document is { DeviceFile: not null, Devices: null } ? null : _Groups[0].Id;
 			_Place.Origin = null;
 		}
+		else if (Lines.FirstOrDefault(line => line.Twin is not null && line.Is(_Place.Origin)) is { } line)
+		{
+			// A link from before the two were one part of a group.
+			_Place.Origin = line.Origin;
+		}
 
 		Filter();
 	}
@@ -372,10 +390,6 @@
 	private static string NameOf(ControlLine line) => HasName(line) ? line.End.Name : "Not named";
 	private static string UseOf(ControlLine line) => line.Use.Length == 0 ? "No route" : line.Use;
 
-	/// <summary>How much of the use is the device in front of the first name, as in "VJoy1 · Button 4". It is what gives way first.</summary>
-	private static int DeviceIn(ControlLine line) =>
-		line.UseEnd?.Links.FirstOrDefault() is { Group.Length: > 0 } end && line.Use.StartsWith($"{end.Group} · ", StringComparison.Ordinal) ? end.Group.Length + 3 : 0;
-
 	private static int[]? Part(int[]? hits, int from, int to) => hits is not { Length: > 0 } ? null : [..hits.Where(at => at >= from && at < to).Select(at => at - from)];
 
 	private static string Id(string group) => group.Replace('/', '-');
@@ -388,20 +402,24 @@
 
 	private RenderFragment Live(ControlLine line)
 	{
-		RenderFragment bar = @<LiveBar Class="ctl-bar" Route="line.Route" Group="@_Place.Group" Control="@line.Origin" IsOutput="IsOutputs" IsButton="LiveMark.Of(line.Control)" Hat="LiveMark.HatOf(line.Control)"/>;
+		RenderFragment bar = @<LiveBar Class="ctl-bar" Route="line.Route" Group="@_Place.Group" Control="@line.Origin" IsOutput="IsOutputs" IsButton="LiveMark.Of(line.Control)" Hat="line.End.Points"/>;
 		return IsOutputs || _Place.Group is null ? bar : @<LiveInput Class="ctl-bar" Group="@_Place.Group" Line="line">@bar</LiveInput>;
 	}
 
+	// A name that differs from another one only in its last word is cut before that word. The whole name is in its card.
+	private RenderFragment Cut(string name, int[]? hits, double size) => TextWidth.KeptEnd(name, _Same) is not { } at ? ControlsFilter.Marked(name, hits)
+		: @<text><span class="ctl-begin" style="@(FormattableString.Invariant($"--end:{TextWidth.Of(name[at..], size):0.#}px"))">@ControlsFilter.Marked(name[..at], Part(hits, 0, at))</span>@ControlsFilter.Marked(name[at..], Part(hits, at, name.Length))</text>;
+
 	private RenderFragment Use(Row row) => @<text>
 		<span class="d ctl-arrow" aria-hidden="true">@(row.Line.Use.Length == 0 ? null : IsOutputs ? "←" : "→")</span>
-		@{ var (use, at) = (UseOf(row.Line), DeviceIn(row.Line)); }
+		@{ var (use, at) = (UseOf(row.Line), row.Line.DeviceIn(row.Line.Use)); }
 		<span class="nm @(at > 0 ? "ctl-use" : null) @(row.Line.Use.Length == 0 ? "d" : null)" role="gridcell" title="@(row.Line.UseEnd?.Links.Any() == true ? null : use)">@if (at > 0)
 			{
 				<span class="ctl-use-device" title="@use">@ControlsFilter.Marked(use[..at], Part(row.UseHits, 0, at))</span>
 			}<span class="ctl-use-name"><ControlLink End="row.Line.UseEnd" Text="@use[at..]" Hits="Part(row.UseHits, at, use.Length)" IsInRow="true" IsTabStop="row.Line.Origin == _Place.Origin"/></span></span>
 		@if (_HasPictures)
 		{
-			<span class="ctl-pic">@if (PictureZones.IsOnPicture(_Pictures, row.Line.Origin))
+			<span class="ctl-pic">@if (IsOnPicture(row.Line))
 				{
 					<button class="q" tabindex="@(row.Line.Origin == _Place.Origin ? "0" : "-1")" title="A zone on a picture of the device stands for this control. Click to see it there." @onclick="ShowPicture" @onclick:stopPropagation="!ControlCards.RowClickSelects">on picture</button>
 				}</span>
@@ -417,14 +435,15 @@
 			}
 			else
 			{
-				<LiveMoved Group="@(IsOutputs ? null : _Place.Group)" Origin="@row.Line.Origin"/>
+				<LiveMoved Group="@(IsOutputs ? null : _Place.Group)" Origin="@row.Line.Origin" Twin="@row.Line.TwinOrigin"/>
 			}</span>
 	</text>;
 
 	private void Filter()
 	{
-		_Pictures = !IsOutputs && PictureZones.AliasOf(Work.Document, _Place.Group) is { } alias ? PictureEdits.Of(Work.Document, alias) : [];
-		_HasPictures = _Pictures.Any(static picture => !picture.Zones.IsEmpty);
+		var device = !IsOutputs && PictureZones.AliasOf(Work.Document, _Place.Group) is { } alias ? Work.Document.Devices![alias] : null;
+		_HasPictures = DevicePictures.Of(device).Any(static picture => !picture.Zones.IsEmpty);
+		_OnPictures = LinkedZones.OnPictures(device);
 		_Rows = [];
 		foreach (var line in Lines)
 		{
@@ -436,18 +455,24 @@
 			var origin = ControlsFilter.Match(line.Label, _Filter);
 			var name = HasName(line) ? ControlsFilter.Match(line.End.Name, _Filter) : null;
 			var use = line.Use.Length > 0 ? ControlsFilter.Match(line.Use, _Filter) : null;
-			if (origin is not null || name is not null || use is not null || line.About is { } about && ControlsFilter.Match(about, _Filter) is not null)
+			if (origin is not null || name is not null || use is not null || line.About is { } about && ControlsFilter.Match(about, _Filter) is not null
+			    || line.Words.Any(word => ControlsFilter.Match(word, _Filter) is not null))
 			{
-				_Rows.Add(new(line, origin, name, use));
+				_Rows.Add(new(line, origin, name, use) { HardwareHits = line.Hardware is { } hardware && origin is not { Length: > 0 } ? ControlsFilter.Match(hardware, _Filter) : null });
 			}
 		}
 
+		_Same = TextWidth.SameBeginnings(_Rows.SelectMany(static row => (string[])[row.Line.Label, NameOf(row.Line)]));
+
 		// The column behind the last text is empty in most rows, and the text goes on there (controls.css).
-		_Weights = TextWidth.Weights(_Rows.Select(row => (double[])[row.Widths[0], row.Widths[1], Math.Max(row.Widths[2] - Behind(row), 0.0)]));
+		_Weights = TextWidth.Weights(_Rows.Select(row => (double[])[row.Widths[0], row.Widths[1], Math.Max(row.Widths[2] - Behind(row), 0.0)]))
+			+ TextWidth.Room("h1", _Rows.Select(static row => row.Line.Hardware is { } hardware ? row.Widths[0] + 8.0 + TextWidth.Of(hardware, TextWidth.Small) : 0.0));
 	}
 
 	// How wide the empty column behind the last text of a row is.
-	private double Behind(Row row) => IsOwn ? (IsStates && DeviceWaits.OfState(Work, row.Line.Origin) is not null) || Trouble(row.Line) is not null ? 0.0 : 66.0 : !_HasPictures ? 54.0 : PictureZones.IsOnPicture(_Pictures, row.Line.Origin) ? 0.0 : 76.0;
+	private double Behind(Row row) => IsOwn ? (IsStates && DeviceWaits.OfState(Work, row.Line.Origin) is not null) || Trouble(row.Line) is not null ? 0.0 : 66.0 : !_HasPictures ? 54.0 : IsOnPicture(row.Line) ? 0.0 : 76.0;
+
+	private bool IsOnPicture(ControlLine line) => PictureZones.IsFor(_OnPictures, line);
 
 	private void SetFilter(string filter)
 	{

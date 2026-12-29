@@ -5,10 +5,10 @@
 @using System.Text.Json.Nodes
 @implements IAsyncDisposable
 <div class="custom-try source-try" id="source-try" title="What this input would give. The inputs it reads are moved only here, not on your devices and not in the profile.">
-	<div class="custom-try-row"><span class="d">Would give</span><span class="@(_IsStopped ? "bad small" : "m")" id="source-out">@(_Note ?? OutputText)</span></div>
-	@if (_Note is null)
+	@if (_Note is null && Inputs is { Count: > 0 } inputs)
 	{
-		@foreach (var input in Inputs)
+		<span class="d small">Try it without the device</span>
+		@foreach (var input in inputs)
 		{
 			<div class="custom-try-row" data-try="@input.Name" data-about="only here, not in the profile">
 				<span class="d nm">@input.Label</span>
@@ -26,6 +26,7 @@
 			</div>
 		}
 	}
+	<div class="custom-try-row"><span class="d">Would give</span><span class="@(_IsStopped ? "bad small" : "m")" id="source-out">@(_Note ?? OutputText)</span></div>
 </div>
 
 @code {

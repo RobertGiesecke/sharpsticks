@@ -98,17 +98,6 @@ public sealed class DeviceFileJoinTests
 	}
 
 	[Fact]
-	public void Differences_ListWhereAnAxisRestsElsewhere()
-	{
-		var profile = Devices($"\"a\": {Device("A", StickProduct, Instance(1), more: """, "axes": { "slider1": { "neutral": { "kind": "min" } }, "x": { "neutral": { "kind": "center" } }, "z": { "name": "Twist" } }""")}");
-		var file = Devices($"\"one\": {Device("1", StickProduct, Instance(1), more: """, "axes": { "Slider1": { "neutral": { "kind": "max" } }, "y": { "neutral": { "kind": "value", "value": 0.5 } } }""")}");
-		var differences = DeviceFileJoin.Differences(profile, file, DeviceFileJoin.Pair(profile, file));
-		Assert.Equal([Axis.Y, Axis.Slider1], differences.Select(static difference => difference.Axis));
-		Assert.Equal((null, NeutralKind.Value), (differences[0].InProfile, differences[0].InFile!.Kind));
-		Assert.Equal((NeutralKind.Min, NeutralKind.Max), (differences[1].InProfile!.Kind, differences[1].InFile!.Kind));
-	}
-
-	[Fact]
 	public void Join_TakesTheFilesIds_AndTheFileWins()
 	{
 		var profile = Profile(
@@ -178,16 +167,6 @@ public sealed class DeviceFileJoinTests
 		var profile = Profile($"\"a\": {Device("A", StickProduct)}, \"b\": {Device("B", PedalProduct)}", $"{Route("one", "a")}, {Route("two", "a", 2)}");
 		Assert.Equal(2, DeviceFileJoin.Uses(profile, "A"));
 		Assert.Equal(0, DeviceFileJoin.Uses(profile, "b"));
-	}
-
-	[Fact]
-	public void Leave_CopiesTheDevicesBack()
-	{
-		var file = Devices($"\"stick\": {Device("Shared", StickProduct)}");
-		var profile = Profile(string.Empty, Route("fire", "stick")) with { Devices = null, DeviceFile = "f.json" };
-		var left = DeviceFileJoin.Leave(profile, file);
-		Assert.Null(left.DeviceFile);
-		Assert.Same(file, left.Devices);
 	}
 
 	// ---- Settings of custom types ----

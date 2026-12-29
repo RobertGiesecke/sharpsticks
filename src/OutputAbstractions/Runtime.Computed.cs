@@ -505,8 +505,10 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		};
 	}
 
-	/// <summary>A button that is down now has done its part already. This lasts for one frame, which reads the buttons.</summary>
-	//TODO: also when a paused profile goes on, once that is built.
+	/// <summary>
+	/// A button that is down now has done its part already, and so has an axis in a zone that only taps. This lasts for
+	/// one frame, which reads them. Macros need that frame first, see <see cref="IgnoreHeldTriggers"/>.
+	/// </summary>
 	private void IgnoreHeldButtons()
 	{
 		foreach (var cycle in _LayerCycles)
@@ -517,6 +519,26 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		foreach (ref var slot in _ComputedSlots.AsSpan())
 		{
 			slot.WasPressed = true;
+		}
+
+		foreach (var route in _AxisToButtonRoutes)
+		{
+			// As after a tap: the axis has to leave the zone first.
+			route.Zone.PulseCooldown = true;
+		}
+	}
+
+	/// <summary>
+	/// The same for macros. They have to know what is down, because a button that they take for held and that isn't
+	/// would be let go for them. So this reads the inputs once more than the frame that follows.
+	/// </summary>
+	private void IgnoreHeldTriggers()
+	{
+		if (_Macros is { } macros)
+		{
+			ReadInputs();
+			ResolveSources();
+			macros.TakeTriggers(_Frame);
 		}
 	}
 }

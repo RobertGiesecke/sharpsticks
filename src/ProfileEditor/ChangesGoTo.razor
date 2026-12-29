@@ -1,0 +1,40 @@
+@* "Changes go to": the device library, or only this profile. One choice for the whole editor (SharedDevices.GoesToLibrary), wherever it is shown. *@
+@if (Kind == Look.Buttons)
+{
+	<span class="lib-choice" role="group" aria-label="Changes go to">
+		<button class="b @(ToLibrary ? "on" : null)" id="changes-library" aria-pressed="@(ToLibrary ? "true" : "false")" data-action="Save device changes in the library"
+		        title="A change to this device applies to every profile that follows the library." @onclick="() => Choose(true)">Library</button>
+		<button class="b @(ToLibrary ? null : "on")" id="changes-profile" aria-pressed="@(ToLibrary ? "false" : "true")" data-action="Save device changes only in this profile"
+		        title="A change to this device stays in this profile and wins over the library." @onclick="() => Choose(false)">This profile</button>
+	</span>
+}
+else
+{
+	<select class="f" id="@Id" data-action="where device changes are saved" value="@(ToLibrary ? "library" : "profile")" @onchange="@(args => Choose((string?)args.Value != "profile"))"
+	        title="@(Kind == Look.Short ? "The library is shared by all profiles that follow it." : "Where a change to this device goes: to the library, for all profiles that follow it, or only into this profile.")">
+		<option value="library">@(Kind == Look.Short ? "Library" : "Library, for all profiles")</option>
+		<option value="profile">@(Kind == Look.Short ? "This profile" : "This profile only")</option>
+	</select>
+}
+
+@code {
+	public enum Look
+	{
+		Buttons,
+		Short,
+		Long,
+	}
+
+	[Parameter, EditorRequired] public required Workspace Work { get; set; }
+	[Parameter] public Look Kind { get; set; }
+	[Parameter] public string? Id { get; set; }
+
+	private static bool ToLibrary => SharedDevices.Current.GoesToLibrary;
+
+	// The editor remembers it and draws every place that says it (EditorDevices.cs).
+	private void Choose(bool toLibrary)
+	{
+		Work.EndStep();
+		SharedDevices.Current.GoesToLibrary = toLibrary;
+	}
+}

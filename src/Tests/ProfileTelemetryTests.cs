@@ -24,7 +24,8 @@ public sealed class ProfileTelemetryTests
 
 		/// <param name="json">The profile.</param>
 		/// <param name="time">The fakes' clock, unless a test runs the real loop.</param>
-		public Rig(string json, ITimeSource? time = null)
+		/// <param name="outputButtons">How many buttons the output has.</param>
+		public Rig(string json, ITimeSource? time = null, int outputButtons = 16)
 		{
 			Stick = _Fakes.AddInputDevice("Stick", deviceId: 0).AddAxis(Axis.X).AddAxis(Axis.Y).AddAxis(Axis.Z).AddButtons(8).Build();
 			var output = _Fakes.AddOutputDevice();
@@ -33,7 +34,7 @@ public sealed class ProfileTelemetryTests
 				output.AddAxis(axis);
 			}
 
-			output.AddButtons(16).Build();
+			output.AddButtons(outputButtons).Build();
 			var profile = Load(json);
 			var compiled = ProfileCompiler.Compile(profile, DeviceMatching.AssignIds(profile.Devices, DeviceMatching.Windows));
 			Runtime = Runtime<FakeJoystickDevice, FakeOutputDevice>.Build(new()
@@ -205,6 +206,72 @@ public sealed class ProfileTelemetryTests
 				}
 			}
 		}
+	}
+
+	[Fact]
+	public void AMacro_SaysWhichKeysAndMouseButtonsItHoldsDown()
+	{
+		using var rig = new Rig(Json(string.Join(",", Macro("one", 2, """{ "kind": "pressKey", "key": "W" }, { "kind": "pressMouseButton", "button": "right" }, { "kind": "press", "output": "vjoy", "button": 5 }""",
+			"""{ "kind": "releaseMouseButton", "button": "right" }"""), Macro("other", 3, """{ "kind": "pressKey", "key": "VolumeUp" }""", """{ "kind": "releaseKey", "key": "W" }"""))));
+		var messages = new Messages();
+		using var reporter = rig.Profile.ReportTo(messages.Add);
+
+		// Also what went down before anybody watched.
+		rig.Stick.PressButton(2);
+		rig.Step();
+		reporter.Watch(Watch("one", "other"));
+		var held = new Dictionary<string, string>();
+		UntilHeld("""[{"output":"vjoy","button":5},{"key":"W"},{"mouseButton":"right"}]""", "[]");
+
+		rig.Stick.PressButton(3);
+		UntilHeld("""[{"output":"vjoy","button":5},{"key":"W"},{"mouseButton":"right"}]""", """[{"key":"VolumeUp"}]""");
+
+		rig.Stick.ReleaseButton(2);
+		UntilHeld("""[{"output":"vjoy","button":5},{"key":"W"}]""", """[{"key":"VolumeUp"}]""");
+
+		// The other one lets go of a key of the first.
+		rig.Stick.ReleaseButton(3);
+		UntilHeld("""[{"output":"vjoy","button":5}]""", """[{"key":"VolumeUp"}]""");
+
+		rig.Runtime.Pause();
+		rig.Runtime.Resume();
+		UntilHeld("[]", "[]");
+
+		void UntilHeld(string one, string other)
+		{
+			while (held.GetValueOrDefault("one") != one || held.GetValueOrDefault("other") != other)
+			{
+				foreach (var route in StepUntilNext(rig, messages).GetProperty("routes").EnumerateArray())
+				{
+					held[route.GetProperty("route").GetString()!] = route.GetProperty("held").GetRawText();
+				}
+			}
+		}
+
+		static string Macro(string id, int button, string onPress, string onRelease) =>
+			$$"""{ "kind": "macro", "id": "{{id}}", "layer": "main", "source": { "kind": "button", "device": "stick", "button": {{button}} }, "onPress": [ {{onPress}} ], "onRelease": [ {{onRelease}} ] }""";
+	}
+
+	[Fact]
+	public void AMacro_SaysThatItHoldsAButton_AfterThe64th()
+	{
+		var others = Enumerable.Range(1, 69).Select(static number =>
+			$$"""{ "kind": "button", "id": "b{{number}}", "layer": "main", "source": { "kind": "button", "device": "stick", "button": 1 }, "target": { "kind": "outputButton", "output": "vjoy", "button": {{number}} } }""");
+		const string Macro =
+			"""
+			{ "kind": "macro", "id": "mac", "layer": "main", "source": { "kind": "button", "device": "stick", "button": 2 },
+			  "onPress": [ { "kind": "press", "output": "vjoy", "button": 70 } ] }
+			""";
+		using var rig = new Rig(Json(string.Join(",", [..others, Macro])).Replace("\"buttonCount\": 16", "\"buttonCount\": 70", StringComparison.Ordinal), outputButtons: 70);
+		Assert.Equal(70, ((ITraceableRuntime)rig.Runtime).OutputButtons.Length);
+		var messages = new Messages();
+		using var reporter = rig.Profile.ReportTo(messages.Add);
+		rig.Stick.PressButton(2);
+		rig.Step();
+
+		reporter.Watch(Watch("mac"));
+
+		Assert.Equal("""[{"output":"vjoy","button":70}]""", StepUntilNext(rig, messages).GetProperty("routes")[0].GetProperty("held").GetRawText());
 	}
 
 	[Fact]

@@ -1,0 +1,386 @@
+@* "Grouped inputs" in the details of a device: the controls that it reports as several inputs. One of them is open at a time. *@
+@using Microsoft.JSInterop
+@inject IJSRuntime Js
+@implements IDisposable
+@if (Device is not { } device)
+{
+	return;
+}
+<section class="gr" id="device-groups" aria-label="Grouped inputs" @onkeydown="OnKey">
+	<div class="gr-head"><span class="d">Grouped inputs</span>
+		<select @key="_Added" class="f" id="group-add" aria-label="Add grouped inputs" data-action="grouped inputs to add" disabled="@IsReadOnly" @onchange="Add"
+		        title="For one control that the device reports as several inputs, such as a hat switch, a trigger with two stages or a wheel that can be pressed. Press each part and it is filled in.">
+			<option value="" selected>Add…</option>
+			@foreach (var kind in Enum.GetValues<DeviceGroupKind>())
+			{
+				if (kind is DeviceGroupKind.Hat or DeviceGroupKind.Stages or DeviceGroupKind.Wheel)
+				{
+					@* The usual ones are in the menu of the device too. *@
+					<option value="@kind" data-action="@($"Add {PickerGroups.KindName(kind)}")" data-menu="device-add-group" data-menu-part="@PickerGroups.KindName(kind)">@GroupParts.KindName(kind)</option>
+				}
+				else
+				{
+					<option value="@kind" data-action="@($"Add {PickerGroups.KindName(kind)}")">@GroupParts.KindName(kind)</option>
+				}
+			}
+		</select></div>
+	@foreach (var (id, group) in device.Groups ?? ImmutableSortedDictionary<string, DeviceGroupDto>.Empty)
+	{
+		var isOpen = IsOpen(id);
+		var name = InputNames.OfGroup(device, id);
+		<div class="gr-group" @key="id" data-group="@id">
+			<button type="button" class="row gr-row @(isOpen ? "on" : null)" id="@RowId(id)" aria-invalid="@Fields?.Invalid(RowId(id))" aria-expanded="@(isOpen ? "true" : "false")" data-action="@($"{(isOpen ? "Close" : "Show")} the parts of {name}")" @onclick="() => Toggle(id)">
+				<span class="nm"><b>@name</b> <span class="d">@PickerGroups.KindName(group.Kind)</span></span>
+				<span class="gr-signs d">@foreach (var (part, _) in GroupParts.InOrder(group))
+					{
+						<PartSign @key="part.Key" Part="part"/>
+					}
+					@if (group.Parts is not { Count: > 0 })
+					{
+						@:empty
+					}</span>
+			</button>
+			@if (ProblemsOf(id) is { Count: > 0 } problems)
+			{
+				<div class="dv-lacks gr-problems">
+					@foreach (var problem in problems)
+					{
+						<span class="@(problem.Severity == ProblemSeverity.Error ? "bad" : "live")" data-path="@problem.Path">@ProblemText.Message(Work, problem)</span>
+					}
+				</div>
+			}
+			@if (isOpen)
+			{
+				@Opened(device, id, group, name)
+			}
+		</div>
+	}
+</section>
+<PickerDialog @ref="_Picker"/>
+
+@code {
+	private readonly GroupAsking _Asking = new();
+	private PickerDialog _Picker = null!;
+	private ListenClient? _Client;
+
+	/// <summary>The group whose parts are asked for.</summary>
+	private (string Device, string Id)? _Asked;
+
+	// The choice of a kind goes back to "Add…" after each.
+	private int _Added;
+	private string? _Focus;
+
+	[CascadingParameter] public LiveValues? Values { get; set; }
+	[CascadingParameter] public ProblemFields? Fields { get; set; }
+
+	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+
+	/// <summary>A device of the profile.</summary>
+	[Parameter, EditorRequired] public DevicesRow Row { get; set; } = null!;
+
+	[Parameter] public bool IsReadOnly { get; set; }
+
+	private string Alias => Row.Id!;
+	private DeviceDto? Device => Work.Document.Devices?.GetValueOrDefault(Alias);
+	private GroupsView View => GroupsView.Of(Work);
+
+	private List<ProfileProblem> ProblemsOf(string id) => Work.Problems.IsDefaultOrEmpty ? []
+		: [..Work.Problems.Where(problem => ProblemPlace.Split(problem.Path) is [_, { Name: var device }, ..] && device == Alias && ProblemField.GroupOf(Work.Document, problem) == id)];
+
+	private static string RowId(string id) => ProblemField.GroupId(id);
+	private static string PartId(string part) => $"group-part-{part}";
+	private bool IsOpen(string id) => View.Open == (Alias, id);
+
+	private RenderFragment Opened(DeviceDto device, string id, DeviceGroupDto group, string name) =>
+		@<div class="gr-open" data-about="@name">
+			<div class="gr-fields"><label for="group-name" class="d">Name</label>
+				<input class="f" id="group-name" aria-label="Name of the group" data-action="Rename the group…" disabled="@IsReadOnly" title="@($"Parts without a name of their own are called by this and where they are, such as Hat 2 right. {LibraryText.Where(Work.Document, Alias)}")"
+				       @bind:get="name" @bind:set="value => Rename(id, name, value)"/>
+				<label for="group-show" class="d">Show as</label>
+				<select class="f" id="group-show" aria-label="Show as" data-action="what the parts are shown as" disabled="@IsReadOnly" title="What lists, pickers and pictures call these inputs. Routes keep their input either way, and search finds both."
+				        @bind:get="group.ShowAs ?? GroupShownAs.Part" @bind:set="value => Edit(document => GroupEdits.SetShowAs(document, Alias, id, value))">
+					@{
+						var first = GroupParts.InOrder(group).Select(static part => ((string Part, DeviceInput Input)?)(part.Kind.Word, part.Part.Inputs[0])).FirstOrDefault();
+					}
+					<option value="@GroupShownAs.Part">@(first is { } named ? $"{name} {named.Part}" : "Its part")</option>
+					<option value="@GroupShownAs.Input">@(first is { } said ? InputNames.Word(said.Input) : "What the device says")</option>
+				</select></div>
+			<div class="gr-parts">
+				@foreach (var part in GroupEdits.Listed(group, Asked(id)))
+				{
+					var has = group.Parts?.GetValueOrDefault(part.Key);
+					var line = has is null ? null : LineOf(has.Inputs[0]);
+					var isAsked = Asked(id) == part.Key;
+					<div class="gr-part" @key="part.Key" data-part="@part.Key">
+						<LivePartSign Part="part" Group="@ControlsModel.DeviceGroup(Alias)" Line="line"/>
+						<span>@part.Word</span>
+						@if (isAsked)
+						{
+							<span class="@(CanHear ? "live" : "d")" id="group-ask" role="status">@AskText(part)</span>
+							<span class="gr-buttons">
+								<button type="button" class="q" id="group-choose" data-action="@($"Choose the input for {part.Word}…")" title="Choose it from the list." @onclick="() => ChooseAsync(id, part)">Choose…</button>
+								<button type="button" class="q" id="group-skip" data-action="@($"Skip {part.Word}")" title="This control does not have it." @onclick="() => AskNext(id, part.Key)">Skip</button>
+							</span>
+						}
+						else
+						{
+							<span class="gr-input"><button type="button" class="b nm" id="@PartId(part.Key)" data-action="@($"Set the input for {part.Word}…")" disabled="@IsReadOnly" title="Choose a different input, or press it."
+							                               @onclick="() => Ask(id, part.Key)">@(has is null ? "Not set" : string.Join(" and ", has.Inputs.Select(InputNames.Word)))</button>
+								@if (line is not null)
+								{
+									<span class="d small nm"><ControlLink End="line.End" Text="@UseText(line)" IsWhole="true"/></span>
+								}</span>
+							@if (has is not null && !IsReadOnly)
+							{
+								<button type="button" class="q" id="@($"group-clear-{part.Key}")" aria-label="@($"Take {part.Word} out")" title="Take this input out of the group. Its routes stay." @onclick="() => Clear(id, part.Key)">×</button>
+							}
+						}
+					</div>
+				}
+			</div>
+			@if (!IsReadOnly)
+			{
+				<div class="gr-foot">
+					@if (GroupEdits.Extra(group, Asked(id)) is { IsEmpty: false } extra)
+					{
+						<select @key="(_Added, id)" class="f" id="group-more" aria-label="Add part" data-action="part to add" @onchange="args => AddPart(id, args)">
+							<option value="" selected>Add part…</option>
+							@foreach (var part in extra)
+							{
+								<option value="@part.Key" data-action="@($"Add part {part.Word}")">@part.Word</option>
+							}
+						</select>
+					}
+					<button type="button" class="b" id="group-remove" data-action="@($"Remove the group {name}")" title="The inputs and their routes stay. Only the grouping goes." @onclick="() => Remove(id)">Remove group</button>
+				</div>
+			}
+		</div>;
+
+	protected override void OnParametersSet()
+	{
+		if (_Asked is not { } asked)
+		{
+			return;
+		}
+
+		if (asked.Device != Alias || !IsOpen(asked.Id) || IsReadOnly || Device?.Groups?.ContainsKey(asked.Id) != true)
+		{
+			// Another device, or an undo that took the group away.
+			StopAsking();
+		}
+		else if (Row.Current is null)
+		{
+			StopListening();
+		}
+		else if (_Client is null)
+		{
+			Listen();
+		}
+	}
+
+	protected override void OnAfterRender(bool firstRender)
+	{
+		if (View is { IsWanted: true, Open: { } open } view && open.Device == Alias)
+		{
+			view.IsWanted = false;
+			ModeDom.Reveal(Js, "device-groups");
+			ModeDom.Focus(Js, RowId(open.Id));
+		}
+
+		if (_Focus is { } wanted)
+		{
+			_Focus = null;
+			ModeDom.Focus(Js, wanted);
+		}
+	}
+
+	private string? Asked(string id) => _Asked == (Alias, id) ? _Asking.Part : null;
+	private bool CanHear => _Client is { State: ListenState.Listening };
+
+	private string AskText(GroupPart part) => _Asking.Refusal ?? (Row.Current is null ? "Not connected"
+		: _Client switch
+		{
+			{ State: ListenState.Listening } => part.IsAxis ? "Move it now" : "Press it now",
+			{ State: ListenState.Starting } => "One moment…",
+			{ State: ListenState.Failed, Failure: { } failure } => $"Can’t listen: {failure}",
+			_ => "Can’t listen here",
+		});
+
+	private ControlLine? LineOf(DeviceInput input) => InputNames.Word(input) is var word ? Row.Controls.FirstOrDefault(line => line.Is(word)) : null;
+
+	private static string UseText(ControlLine line)
+	{
+		var name = line.End.IsNamed ? line.End.Name : "Not named";
+		return line.Uses switch
+		{
+			{ IsEmpty: true } => name,
+			[var use] => $"{name} → {use}",
+			var uses => $"{name} → {uses[0]} + {uses.Length - 1} more",
+		};
+	}
+
+	private void Edit(Func<ProfileDocument, ProfileDocument> change)
+	{
+		Work.EndStep();
+		Work.Edit(change);
+	}
+
+	private void Toggle(string id)
+	{
+		StopAsking();
+		View.Show(IsOpen(id) ? null : (Alias, id));
+	}
+
+	private void Add(ChangeEventArgs args)
+	{
+		_Added++;
+		if (Device is not { } device || !Enum.TryParse<DeviceGroupKind>((string?)args.Value, out var kind))
+		{
+			return;
+		}
+
+		var id = GroupEdits.NewId(device, kind);
+		Edit(document => GroupEdits.Add(document, Alias, id, kind));
+		StopAsking();
+		View.Show((Alias, id));
+		AskNext(id, null);
+	}
+
+	private void AddPart(string id, ChangeEventArgs args)
+	{
+		_Added++;
+		if ((string?)args.Value is { Length: > 0 } part)
+		{
+			Ask(id, part);
+		}
+	}
+
+	private void Rename(string id, string before, string? name)
+	{
+		if (name?.Trim() != before)
+		{
+			Edit(document => GroupEdits.Rename(document, Alias, id, name));
+		}
+	}
+
+	private void Clear(string id, string part)
+	{
+		Edit(document => GroupEdits.Clear(document, Alias, id, part));
+		_Focus = PartId(part);
+	}
+
+	private void Remove(string id)
+	{
+		StopAsking();
+		Edit(document => GroupEdits.Remove(document, Alias, id));
+		View.Show(null);
+		_Focus = "group-add";
+	}
+
+	/// <summary>Asks for the next part that has no input, or stops after the last.</summary>
+	private void AskNext(string id, string? after)
+	{
+		if (Device?.Groups?.GetValueOrDefault(id) is { } group && GroupEdits.Next(group, after) is { } part)
+		{
+			Ask(id, part);
+			return;
+		}
+
+		StopAsking();
+		_Focus = RowId(id);
+	}
+
+	private void Ask(string id, string part)
+	{
+		_Asked = (Alias, id);
+		_Asking.Ask(part);
+		_Focus = "group-choose";
+		if (_Client is null)
+		{
+			Listen();
+		}
+		else if (Device?.Groups?.GetValueOrDefault(id) is { } group && GroupParts.Find(group.Kind, part) is { IsAxis: true })
+		{
+			// How far an axis went counts from where it is now. Between two buttons nothing is forgotten: the second
+			// stage of a trigger can come at once.
+			_Client.Clear();
+		}
+	}
+
+	private void Listen()
+	{
+		if (Values is not { } values || Row.Current is null)
+		{
+			return;
+		}
+
+		// The app hears the device wherever the focus is. No key or mouse button is an answer.
+		_Client = new(values.Host, static () => PageFocus.Page);
+		_Asking.Restart();
+		_Client.Changed += OnHeard;
+		_Client.Start([..PickerGroups.Hears(isAxis: true), ..PickerGroups.Hears(isAxis: false)]);
+	}
+
+	private void OnHeard()
+	{
+		if (_Client is { Last: { Device: { } hardware } heard } && Row.Current is { } current && ListenClient.IsSame(current, hardware)
+		    && _Asked is (_, var id) && Device is { } device && _Asking.Hear(device, id, heard.Candidate) is { } answer)
+		{
+			if (!answer.Joins)
+			{
+				Work.EndStep();
+			}
+
+			Work.Edit(document => GroupEdits.Fill(document, Alias, id, answer.Part, answer.Inputs), $"group/{Alias}/{id}/{answer.Part}");
+			if (!answer.Joins)
+			{
+				AskNext(id, answer.Part);
+			}
+		}
+
+		StateHasChanged();
+	}
+
+	private async Task ChooseAsync(string id, GroupPart part)
+	{
+		StopAsking();
+
+		// The list gives the focus back to what had it, and "Choose…" is gone by then.
+		await Task.Yield();
+		ModeDom.Focus(Js, PartId(part.Key));
+		_Picker.Open(PickerGroups.InputOfPart(Work, Alias, id, part, input =>
+		{
+			Edit(document => GroupEdits.Fill(document, Alias, id, part.Key, input));
+			AskNext(id, part.Key);
+			StateHasChanged();
+		}));
+	}
+
+	private void OnKey(KeyboardEventArgs args)
+	{
+		if (args.Key == "Escape" && _Asked is not null && _Asking.Part is { } part)
+		{
+			StopAsking();
+			_Focus = PartId(part);
+		}
+	}
+
+	private void StopAsking()
+	{
+		_Asking.Ask(null);
+		_Asked = null;
+		StopListening();
+	}
+
+	private void StopListening()
+	{
+		if (_Client is { } client)
+		{
+			_Client = null;
+			client.Changed -= OnHeard;
+			client.Dispose();
+		}
+	}
+
+	public void Dispose() => StopListening();
+}

@@ -4,6 +4,7 @@
 @using Tab = SharpSticks.ProfileEditor.EditorTab
 @inject NavigationManager Navigation
 @inject IJSRuntime Js
+@inject TimeProvider Clock
 @implements IAsyncDisposable
 @if (_Failure is not null)
 {
@@ -237,6 +238,9 @@ else
 }
 
 @code {
+	/// <summary>The connection to the app, which isn't there yet.</summary>
+	[Parameter] public Func<HostConnection> NewHost { get; set; } = static () => new();
+
 	private ProfilePicker? _Picker;
 	private BranchPicker? _Branches;
 	private BranchCommands _BranchCommands = null!;
@@ -245,7 +249,7 @@ else
 	private LiveScope? _Live;
 
 	/// <summary>What happened, at the bottom right. Every pane can add to it.</summary>
-	private readonly Notices _Notices = new();
+	private Notices _Notices = null!;
 	private ProblemFields _ProblemFields = null!;
 	private DeviceNotices? _DeviceNotices;
 
@@ -404,8 +408,10 @@ else
 	protected override async Task OnInitializedAsync()
 	{
 		_ProblemFields = new(() => _Work, static work => PaneSelection.Of(work).Device, static work => PaneSelection.Of(work).ShowsPrecision);
+		_Notices = new(Clock);
+		_TypedNumber = new(Clock);
 		_Pointer = new(Js);
-		_Cards = new(Js, _Pointer, () => _Work, GoToCardAsync) { Branch = () => ShowsRunning ? null : _Work!.Branch };
+		_Cards = new(Js, _Pointer, Clock, () => _Work, GoToCardAsync) { Branch = () => ShowsRunning ? null : _Work!.Branch };
 		_OnDrag = ProfilePicker.WhenDragged(() => _Picker);
 		_BranchCommands = NewBranchCommands();
 		_Start = NewStartCommands();
@@ -426,7 +432,7 @@ else
 				return;
 			}
 
-			_Host = new();
+			_Host = NewHost();
 			_Host.LostChanged += () => InvokeAsync(OnLostChangedAsync);
 			_Host.Refused += exception => InvokeAsync(() => OnRefused(exception));
 			_Host.On("profiles.status", message =>
@@ -839,7 +845,7 @@ else
 		while (_IsSaving || _IsBranching)
 		{
 			// Both change the state that this Apply is based on.
-			await Task.Delay(_Turn);
+			await Task.Delay(_Turn, Clock);
 		}
 
 		var isBehind = false;
@@ -965,6 +971,7 @@ else
 	public async ValueTask DisposeAsync()
 	{
 		_DraftWait?.Cancel();
+		_StopsListening?.Invoke();
 		_History?.Dispose();
 		_Notices.Dispose();
 		if (_Host is not null)

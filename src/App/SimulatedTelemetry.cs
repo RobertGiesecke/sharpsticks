@@ -365,11 +365,25 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 			if (sample.Held is { } held)
 			{
 				json.WriteStartArray("held");
-				foreach (var (output, button) in held)
+				foreach (var target in held)
 				{
 					json.WriteStartObject();
-					json.WriteString("output", output);
-					json.WriteNumber("button", button);
+					switch (target)
+					{
+						case OutputButtonTargetDto button:
+							json.WriteString("output", button.Output);
+							json.WriteNumber("button", button.Button);
+							break;
+						case KeyTargetDto key:
+							json.WritePropertyName("key");
+							json.WriteRawValue(TelemetryControls.NameOf(key.Key), skipInputValidation: true);
+							break;
+						case MouseButtonTargetDto mouse:
+							json.WritePropertyName("mouseButton");
+							json.WriteRawValue(TelemetryControls.NameOf(new RuntimeControl(RuntimeControlKind.MouseButton, 0, (int)mouse.Button)), skipInputValidation: true);
+							break;
+					}
+
 					json.WriteEndObject();
 				}
 
@@ -461,8 +475,8 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 		public double? Output { get; init; }
 		public double? Blend { get; init; }
 
-		/// <summary>For a macro: the output buttons that it holds down.</summary>
-		public ImmutableArray<(string Output, int Button)>? Held { get; init; }
+		/// <summary>For a macro: what it holds down.</summary>
+		public ImmutableArray<ButtonTargetDto>? Held { get; init; }
 
 		/// <summary>The outputs of a route with two, as the real source names them.</summary>
 		public Part? First { get; init; }
@@ -473,19 +487,32 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 
 	private readonly record struct Part(string Target, double? Scaled, double? Modified, double? Output);
 
-	private static ImmutableArray<(string Output, int Button)> HeldBy(ImmutableArray<MacroActionDto>? steps)
+	private static ImmutableArray<ButtonTargetDto> HeldBy(ImmutableArray<MacroActionDto>? steps)
 	{
-		var held = new List<(string, int)>();
+		var held = new List<ButtonTargetDto>();
 		foreach (var step in steps ?? [])
 		{
-			switch (step)
+			ButtonTargetDto? pressed = step switch
 			{
-				case PressDto press when !held.Contains((press.Output, press.Button)):
-					held.Add((press.Output, press.Button));
-					break;
-				case ReleaseDto release:
-					held.Remove((release.Output, release.Button));
-					break;
+				PressDto press => new OutputButtonTargetDto { Output = press.Output, Button = press.Button },
+				PressKeyDto press => new KeyTargetDto { Key = press.Key },
+				PressMouseButtonDto press => new MouseButtonTargetDto { Button = press.Button },
+				_ => null,
+			};
+			ButtonTargetDto? released = step switch
+			{
+				ReleaseDto release => new OutputButtonTargetDto { Output = release.Output, Button = release.Button },
+				ReleaseKeyDto release => new KeyTargetDto { Key = release.Key },
+				ReleaseMouseButtonDto release => new MouseButtonTargetDto { Button = release.Button },
+				_ => null,
+			};
+			if (pressed is not null && !held.Contains(pressed))
+			{
+				held.Add(pressed);
+			}
+			else if (released is not null)
+			{
+				held.Remove(released);
 			}
 		}
 
@@ -740,7 +767,7 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 				case MacroRouteDto macro:
 					// While its input is held, it holds what its steps press and don't let go again. Good enough to look at.
 					var input = Button(macro.Source);
-					ImmutableArray<(string, int)> held = input.Normalized is > 0 ? HeldBy(macro.OnPress) : [];
+					ImmutableArray<ButtonTargetDto> held = input.Normalized is > 0 ? HeldBy(macro.OnPress) : [];
 					return input with { Output = null, Held = held };
 				case AxisRouteDto axis:
 					return Axis(axis.Source, axis.Scale ?? 1.0, axis.Offset ?? 0.0, axis.Modifier);
@@ -748,6 +775,9 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 					return Axis(mouse.Source, 1.0, 0.0, mouse.Modifier);
 				case AxisToScrollRouteDto scroll:
 					return Axis(scroll.Source, 1.0, 0.0, scroll.Modifier);
+				// The real source knows nothing of a route without any output.
+				case ZonesRouteDto unbound when unbound.Zones.All(static zone => zone.Target is null):
+					return null;
 				case ZonesRouteDto zones:
 					var value = Normalized(Read(zones.Source), seconds);
 					return new()
@@ -756,7 +786,7 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 						Available = true,
 						Raw = Raw(zones.Source, seconds),
 						Normalized = value,
-						Output = isActive ? zones.Zones.Any(zone => (value >= zone.Min && value <= zone.Max) != (zone.Inverted ?? false)) ? 1.0 : 0.0 : null,
+						Output = isActive ? zones.Zones.Any(zone => zone.Target is not null && (value >= zone.Min && value <= zone.Max) != (zone.Inverted ?? false)) ? 1.0 : 0.0 : null,
 					};
 				case MergedAxisRouteDto merged:
 				{

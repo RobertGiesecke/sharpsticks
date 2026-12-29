@@ -84,8 +84,8 @@ public sealed class PictureLabelsTests
 		AssertNothingIsCovered(placed, view);
 
 		// While something is dragged it holds still, and the text is cut instead.
-		var held = PictureLabels.Place(view, 1.6, labels, LabelsShown.All, new LabelRect(80.0, 100.0, 300.0, 187.5));
-		Assert.Equal(300.0, held.Picture.Width);
+		var held = PictureLabels.Place(view, 1.6, labels, LabelsShown.All, new LabelRect(85.0, 100.0, 290.0, 181.25));
+		Assert.Equal(290.0, held.Picture.Width);
 		Assert.All(held.Labels, static label => Assert.True(label.Rect.Width < 100.0));
 	}
 
@@ -125,6 +125,74 @@ public sealed class PictureLabelsTests
 		Assert.DoesNotContain(placed.Labels, label => label.Rect.Overlaps(placed.Picture));
 	}
 
+	[Theory]
+	[InlineData(140.0, 0)]
+	[InlineData(246.0, 1)]
+	[InlineData(295.0, 1)]
+	[InlineData(300.0, 2)]
+	public void AColumnHasRoomForTheLongestNumberOfAButton_OrThereAreFewer(double width, int columns)
+	{
+		var least = PictureLabels.WidthFor("Button 128");
+		PictureLabel[] labels = [Label("a", 0.1, 0.3, 120.0), Label("b", 0.85, 0.3, 120.0)];
+		var placed = PictureLabels.Place((width, 247.0), 4.0 / 3.0, labels, LabelsShown.All);
+		Assert.Equal(columns, placed.Labels.Where(static label => label.IsShown).Select(static label => label.IsLeft).Distinct().Count());
+		Assert.Equal(columns == 0 ? 2 : 0, placed.Hidden);
+		Assert.All(placed.Labels.Where(static label => label.IsShown), label => Assert.InRange(label.Rect.Width, least, 120.0));
+	}
+
+	[Fact]
+	public void WithLabelsOnOneSide_ThePictureIsAtTheEdgeOfTheOther()
+	{
+		// The size of a part with two pictures at 960, and the width of "Button 50 +1" with its symbol.
+		var placed = PictureLabels.Place((210.0, 221.0), 4.0 / 3.0, [Label("a", 0.8, 0.3, 200.0)], LabelsShown.All);
+		Assert.Equal(PictureLabels.Margin, placed.Picture.X, 3);
+		Assert.InRange(Assert.Single(placed.Labels).Rect.Width, PictureLabels.WidthFor("Button 50 +1") + PictureLabels.SignWidth, 200.0);
+	}
+
+	[Fact]
+	public void ALabelAlone_GetsTheSideThatHasTheRoom()
+	{
+		for (var x = 0.0; x < 0.95; x += 0.01)
+		{
+			var placed = PictureLabels.Place((246.0, 420.0), 4.0 / 3.0, [Label("a", x, 0.3, 125.0)], LabelsShown.All);
+			Assert.InRange(Assert.Single(placed.Labels).Rect.Width, 100.0, 125.0);
+		}
+	}
+
+	[Theory]
+	[InlineData(0.75, 0.45, false)]
+	[InlineData(0.1, 0.8, false)]
+	[InlineData(0.1, 0.2, true)]
+	public void WithoutRoomForTwoColumns_OneHoldsAllLabels_WhereMostZonesAre(double second, double third, bool isLeft)
+	{
+		PictureLabel[] labels = [Label("a", 0.8, 0.2, 100.0), Label("b", second, 0.4, 100.0), Label("c", third, 0.7, 100.0)];
+		var view = (Width: 240.0, Height: 220.0);
+		var placed = PictureLabels.Place(view, 4.0 / 3.0, labels, LabelsShown.All);
+		Assert.Equal(0, placed.Hidden);
+		Assert.All(placed.Labels, label => Assert.Equal((true, isLeft), (label.IsShown, label.IsLeft)));
+		AssertNothingIsCovered(placed, view);
+
+		// While a zone is dragged to the other side, the picture and the column stay where they are.
+		labels[1] = labels[1] with { Zone = labels[1].Zone with { X = 0.9 - second } };
+		var held = PictureLabels.Place(view, 4.0 / 3.0, labels, LabelsShown.All, placed.Picture);
+		Assert.Equal(placed.Picture, held.Picture);
+		Assert.All(held.Labels, label => Assert.Equal((true, isLeft), (label.IsShown, label.IsLeft)));
+	}
+
+	[Theory]
+	[InlineData(5, 0)]
+	[InlineData(6, 6)]
+	public void OneColumn_HoldsAllLabels_OrNoneIsShown(int count, int hidden)
+	{
+		var labels = Enumerable.Range(0, count).Select(index => Label($"z{index}", index % 2 == 0 ? 0.1 : 0.8, 0.1 + index * 0.12, 100.0, isRouted: index < 2)).ToArray();
+		var view = (240.0, 200.0);
+		var placed = PictureLabels.Place(view, 4.0 / 3.0, labels, LabelsShown.All);
+		Assert.Equal((hidden, hidden == 0), (placed.Hidden, placed.Labels.Any(static label => label.IsShown)));
+
+		// Those with a route are all that is wanted then.
+		Assert.Equal((0, 2), (PictureLabels.Place(view, 4.0 / 3.0, labels, LabelsShown.Routed) is var routed ? routed.Hidden : -1, routed.Labels.Count(static label => label.IsShown)));
+	}
+
 	[Fact]
 	public void InAVeryNarrowPart_NoLabelIsShown_AndThePictureKeepsItsSize()
 	{
@@ -141,6 +209,53 @@ public sealed class PictureLabelsTests
 			Assert.False(label.Rect.Overlaps(placed.Picture));
 		});
 	}
+
+	[Theory]
+	[InlineData(165.0, 90.0)]
+	[InlineData(150.0, 76.0)]
+	public void InAVeryNarrowPart_ThePictureMakesRoomForOneLabel_AndNoLineRunsThroughAnotherZone(double height, double picture)
+	{
+		// The third is right below the second, and the label of each has room above the picture only.
+		PictureLabel[] labels = [Label("a", 0.1, 0.1), Label("b", 0.3, 0.1), Label("c", 0.3, 0.45), Label("d", 0.8, 0.1)];
+		var placed = PictureLabels.Place((140.0, height), 4.0 / 3.0, labels, LabelsShown.All);
+		Assert.Equal((4, picture), (placed.Hidden, placed.Picture.Height));
+		Assert.All(placed.Labels, label =>
+		{
+			Assert.False(label.Rect.Overlaps(placed.Picture));
+			Assert.InRange(label.Rect.Y, PictureLabels.Top, height - PictureLabels.Margin - label.Rect.Height);
+			Assert.DoesNotContain(placed.Labels, other => other != label && Runs(label, other.Zone));
+		});
+	}
+
+	[Theory]
+	[InlineData(0.1)]
+	[InlineData(0.45)]
+	public void InARowOfZones_NoLineRunsThroughAnotherOne(double y)
+	{
+		var labels = Enumerable.Range(0, 8).Select(index => Label($"z{index}", 0.1 + index * 0.1, y)).ToArray();
+		var placed = PictureLabels.Place(View, 1.3, labels, LabelsShown.All);
+		Assert.Equal(0, placed.Hidden);
+		AssertNothingIsCovered(placed, View);
+		Assert.All(placed.Labels, label => Assert.DoesNotContain(placed.Labels, other => other != label && Runs(label, other.Zone)));
+
+		// The outermost one has the straight line, or the one that is nearest to it.
+		Assert.Equal(placed.Labels.Where(static label => label.IsLeft).Min(static label => label.Rect.Y), placed.Labels[0].Rect.Y);
+	}
+
+	[Fact]
+	public void ANewLabel_StandsBesideTheLineOfAMovedOne()
+	{
+		// The moved one is further out than the column, so its line runs through where the other one would be.
+		PictureLabel[] labels = [Pin(Label("moved", 0.8, 0.5), 1.45, 0.5), Label("new", 0.8, 0.52)];
+		var placed = PictureLabels.Place(View, 1.0, labels, LabelsShown.All);
+		Assert.True(placed.Labels[0].Rect.X > placed.Labels[1].Rect.Right);
+		Assert.False(Runs(placed.Labels[0], placed.Labels[1].Rect));
+	}
+
+	/// <summary>Whether the line of a label runs through a zone, looked at in small steps.</summary>
+	private static bool Runs(PlacedLabel label, LabelRect zone) => Enumerable.Range(0, 1001).Select(static step => step / 1000.0).Any(part =>
+		label.From.X + (label.To.X - label.From.X) * part is var x && label.From.Y + (label.To.Y - label.From.Y) * part is var y
+		&& x > zone.X + 0.01 && x < zone.Right - 0.01 && y > zone.Y + 0.01 && y < zone.Bottom - 0.01);
 
 	[Fact]
 	public void InAVeryNarrowAndLowPart_ALabelPointedAtCoversNoZone()
@@ -280,5 +395,121 @@ public sealed class PictureLabelsTests
 		var moved = PictureEdits.ChangeZone(document, "stick", picture, "z1", static zone => zone with { LabelX = -0.5, LabelY = 0.5 });
 		Assert.True(PictureEdits.HasMovedLabel(PictureEdits.Of(moved, "stick")));
 		Assert.Equal(PictureEdits.Of(document, "stick")[0].Zones, PictureEdits.Of(PictureEdits.ArrangeLabels(moved, "stick"), "stick")[0].Zones);
+	}
+
+	[Theory]
+	[InlineData(740.0, 420.0)]
+	[InlineData(460.0, 250.0)]
+	public void ZonesThatShareALabel_EachHaveALineFromTheirOwnText(double width, double height)
+	{
+		var labels = new List<PictureLabel> { Label("a", 0.1, 0.3), Label("b", 0.75, 0.8) };
+		PictureZone Part(string id, double x, double y) => new() { Id = id, X = x, Y = y, Width = 0.05, Height = 0.05, Shape = PictureZoneShape.Ellipse };
+		labels.Add(new() { Zone = Part("up", 0.6, 0.2), Others = [Part("right", 0.7, 0.3), Part("down", 0.6, 0.4), Part("left", 0.5, 0.3)], Width = 90.0, Height = 15.0 + 4 * PictureLabels.LineHeight, IsRouted = true });
+
+		var placed = PictureLabels.Place((width, height), 1.3, labels, LabelsShown.All);
+
+		Assert.Equal(3, placed.Labels.Length);
+		var shared = placed.Labels[2];
+		Assert.True(shared.IsShown);
+		var lines = shared.Others.Prepend(shared).ToArray();
+		Assert.Equal(4, lines.Length);
+		Assert.DoesNotContain(lines.Concat(placed.Labels), other => other.Zone.Overlaps(shared.Rect));
+		Assert.DoesNotContain(placed.Labels.Take(2), other => other.Rect.Overlaps(shared.Rect));
+		for (var index = 0; index < lines.Length; index++)
+		{
+			Assert.Equal(shared.Rect.Y + 7.5 + PictureLabels.LineHeight * (index + 1), lines[index].From.Y, 3);
+			Assert.InRange(lines[index].To.X, lines[index].Zone.X - 0.01, lines[index].Zone.Right + 0.01);
+			Assert.InRange(lines[index].To.Y, lines[index].Zone.Y - 0.01, lines[index].Zone.Bottom + 0.01);
+		}
+
+		// Whichever zone has the place of the label, it is that of all.
+		labels[2] = labels[2] with { Others = labels[2].Others.SetItem(1, labels[2].Others[1] with { LabelX = 1.02, LabelY = 0.1 }) };
+		placed = PictureLabels.Place((740.0, 420.0), 1.3, labels, LabelsShown.All);
+		Assert.Equal(placed.Picture.X + 1.02 * placed.Picture.Width, placed.Labels[2].Rect.X, 3);
+	}
+
+	[Theory]
+	[InlineData("VJoy1 · Button 50 + 1 more", "VJoy1 · Button 50", " + 1 more")]
+	[InlineData("VJoy1 · Button 50 + 1 mor", "Button 50", " + 1 more")]
+	[InlineData("Button 50 + 1 mor", "Button 50", " +1")]
+	[InlineData("Button 50 +", "Button 50", "")]
+	public void WithoutRoomForAUse_TheNumberOfTheButtonStaysLongest(string room, string use, string more) =>
+		Assert.Equal((use, more), PictureLabels.Fitting("VJoy1 · Button 50", 8, " + 1 more", PictureLabels.WidthFor(room)));
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public void AShownLabel_HasRoomForAButtonWithANumber_BesideItsSymbol(bool hasSigns)
+	{
+		var least = PictureLabels.WidthFor("Button 128") + (hasSigns ? PictureLabels.SignWidth : 0.0);
+		for (var width = 120.0; width < 420.0; width += 5.0)
+		{
+			PictureLabel[] labels = [Label("a", 0.8, 0.5) with { Width = 190.0, HasSigns = hasSigns }, Label("b", 0.1, 0.5) with { Width = 190.0, HasSigns = hasSigns }];
+			Assert.DoesNotContain(PictureLabels.Place((width, 250.0), 1.3, labels, LabelsShown.All).Labels, label => label.IsShown && label.Rect.Width < least);
+		}
+	}
+
+	[Theory]
+	[InlineData(740.0, 420.0)]
+	[InlineData(420.0, 240.0)]
+	public void ZonesThatLieTogether_HaveOneLineFromTheNameToTheNearest(double width, double height)
+	{
+		PictureZone Part(string id, double x, double y) => new() { Id = id, X = x, Y = y, Width = 0.05, Height = 0.05 };
+
+		// A hat on the left with its press in the middle, and one part of it far away.
+		PictureLabel[] labels =
+		[
+			new() { Zone = Part("up", 0.2, 0.2), Others = [Part("right", 0.26, 0.26), Part("down", 0.2, 0.32), Part("left", 0.14, 0.26), Part("press", 0.2, 0.26), Part("far", 0.3, 0.8)], Width = 90.0, Height = 15.0 + 6 * PictureLabels.LineHeight, IsRouted = true },
+			Label("b", 0.8, 0.5),
+		];
+
+		var shared = PictureLabels.Place((width, height), 1.3, labels, LabelsShown.All).Labels[0];
+
+		Assert.True(shared.IsLeft);
+		var lines = shared.Others.Prepend(shared).ToArray();
+		var one = Assert.Single(lines, static line => line.IsLineOfSeveral && line.HasLine);
+		Assert.Equal((shared.Rect.Right, shared.Rect.Y + 7.5), one.From);
+		Assert.Contains(one.Zone, lines.Take(5).Select(static line => line.Zone));
+		Assert.All(lines.Take(5), other => Assert.True(Length(one.From, one.To) <= Length(one.From, (Math.Clamp(one.From.X, other.Zone.X, other.Zone.Right), Math.Clamp(one.From.Y, other.Zone.Y, other.Zone.Bottom))) + 0.001));
+		Assert.True(lines[5] is { HasLine: true, IsLineOfSeveral: false });
+		Assert.Equal(shared.Rect.Y + 7.5 + PictureLabels.LineHeight * 6, lines[5].From.Y, 3);
+
+		static double Length((double X, double Y) from, (double X, double Y) to) => Math.Sqrt(Math.Pow(to.X - from.X, 2.0) + Math.Pow(to.Y - from.Y, 2.0));
+	}
+
+	[Theory]
+	[InlineData(0.04, true)]
+	[InlineData(0.06, false)]
+	public void ZonesAreTogether_IfLessThanTheSizeOfOneIsBetweenThem(double gap, bool areTogether)
+	{
+		PictureZone Part(string id, double y, double height) => new() { Id = id, X = 0.8, Y = y, Width = 0.05, Height = height };
+		PictureLabel[] labels = [new() { Zone = Part("1", 0.2, 0.05), Others = [Part("2", 0.25 + gap, 0.2)], Width = 60.0, Height = 41.0, IsRouted = true }];
+
+		var shared = PictureLabels.Place((740.0, 420.0), 1.0, labels, LabelsShown.All).Labels[0];
+
+		Assert.Equal(areTogether ? 1 : 2, shared.Others.Prepend(shared).Count(static line => line.HasLine));
+	}
+
+	[Fact]
+	public void OtherLabels_KeepOffEveryLineOfASharedLabelThatWasMoved()
+	{
+		PictureZone Part(string id, double y) => new() { Id = id, X = 0.6, Y = y, Width = 0.05, Height = 0.05 };
+		var labels = new List<PictureLabel>
+		{
+			Label("a", 0.1, 0.12), Label("b", 0.1, 0.5),
+			new() { Zone = Part("up", 0.1) with { LabelX = -0.5, LabelY = 0.0 }, Others = [Part("press", 0.4), Part("down", 0.7)], Width = 80.0, Height = 15.0 + 3 * PictureLabels.LineHeight, IsRouted = true },
+		};
+
+		var placed = PictureLabels.Place((740.0, 420.0), 1.3, labels, LabelsShown.All);
+
+		var shared = placed.Labels[2];
+		foreach (var line in shared.Others.Prepend(shared))
+		{
+			for (var part = 0.0; part <= 1.0; part += 0.01)
+			{
+				var point = new LabelRect(line.From.X + (line.To.X - line.From.X) * part, line.From.Y + (line.To.Y - line.From.Y) * part, 0.0, 0.0);
+				Assert.DoesNotContain(placed.Labels.Take(2), other => other.Rect.Overlaps(point));
+			}
+		}
 	}
 }

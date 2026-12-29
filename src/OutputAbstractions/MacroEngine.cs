@@ -19,6 +19,10 @@ internal sealed class MacroEngine : IDisposable
 	private int _ScheduledLayerHookCount;
 	private readonly ITimeSource _Time;
 	public IRuntimeContext RuntimeContext { get; }
+
+	/// <summary>Where the macros press keys and mouse buttons. Null if nothing can be pressed.</summary>
+	internal MacroInputs? Inputs { get; }
+
 	private readonly HandleOutputButtonBinding _IncPress;
 	private readonly HandleOutputButtonBinding _DecPress;
 	private readonly HandleOutputButtonBinding _IncSuppress;
@@ -37,6 +41,7 @@ internal sealed class MacroEngine : IDisposable
 		ImmutableArray<ButtonMacroRoute> routes,
 		ImmutableArray<LayerLifecycleActions> layerHooks,
 		IRuntimeContext runtimeContext,
+		MacroInputs? inputs,
 		long nextFrameTicks,
 		HandleOutputButtonBinding incrementPressers,
 		HandleOutputButtonBinding decrementPressers,
@@ -46,6 +51,7 @@ internal sealed class MacroEngine : IDisposable
 		NextFrameTicks = nextFrameTicks;
 		_Time = runtimeContext.TimeSource;
 		RuntimeContext = runtimeContext;
+		Inputs = inputs;
 		_IncPress = incrementPressers;
 		_DecPress = decrementPressers;
 		_IncSuppress = incrementSuppressors;
@@ -182,6 +188,7 @@ internal sealed class MacroEngine : IDisposable
 			hook.Cancel();
 		}
 
+		Inputs?.Clear();
 		Array.Clear(_LayerHookScheduled);
 		_ScheduledLayerHookCount = 0;
 		NextDeadlineTicks = null;
@@ -226,12 +233,23 @@ internal sealed class MacroEngine : IDisposable
 		}
 	}
 
-	/// <summary>The buttons that a route holds down right now, one bit for each of the first 64 output buttons.</summary>
-	/// <param name="route">Its place among the routes that the engine was made with.</param>
-	/// <remarks>Kept as the buttons go down and up, so a watched frame reads one number and walks no set.</remarks>
-	internal ulong HeldBy(int route) => _Routes[route].Held;
+	/// <summary>How many buttons and keys all routes together can hold down.</summary>
+	internal int MaxHeld => _Routes.Sum(static route => route.MaxButtons) + MacroInputs.Capacity;
 
-	private static ulong BitOf(OutputButtonStateIndex button) => button.Value < RuntimeTraceFrame.MaxHeld ? 1UL << button.Value : 0;
+	/// <summary>Reports what a route holds down right now. Only for a watched frame.</summary>
+	/// <param name="trace">Where to.</param>
+	/// <param name="number">The number of the route in the trace.</param>
+	/// <param name="route">Its place among the routes that the engine was made with.</param>
+	internal void RecordHeld(RuntimeTrace trace, int number, int route)
+	{
+		var macro = _Routes[route];
+		foreach (var button in macro.PressedButtons)
+		{
+			trace.RecordHeld(new(number, HeldControlKind.OutputButton, button.Value));
+		}
+
+		Inputs?.Record(trace, number, macro);
+	}
 
 	internal void OnPress(MacroRouteState route, OutputButtonStateIndex button)
 	{
@@ -242,7 +260,6 @@ internal sealed class MacroEngine : IDisposable
 
 		if (route.PressedButtons.Add(button))
 		{
-			route.Held |= BitOf(button);
 			_IncPress(button);
 		}
 	}
@@ -251,7 +268,6 @@ internal sealed class MacroEngine : IDisposable
 	{
 		if (route.PressedButtons.Remove(button))
 		{
-			route.Held &= ~BitOf(button);
 			_DecPress(button);
 		}
 
@@ -269,7 +285,6 @@ internal sealed class MacroEngine : IDisposable
 		}
 
 		route.PressedButtons.Clear();
-		route.Held = 0;
 
 		foreach (var button in route.ReleasedButtons)
 		{
@@ -352,9 +367,9 @@ internal sealed class MacroRouteState : IDisposable
 		// actions can ever touch. Pre-size both sets to that bound so their
 		// backing is allocated here at build time, never lazily on the first
 		// macro fire inside the per-frame hot path.
-		var maxButtons = Math.Max(1, CountDistinctOutputs(onPress, onRelease));
-		PressedButtons = new(maxButtons);
-		ReleasedButtons = new(maxButtons);
+		MaxButtons = Math.Max(1, CountDistinctOutputs(onPress, onRelease));
+		PressedButtons = new(MaxButtons);
+		ReleasedButtons = new(MaxButtons);
 	}
 
 	private static int CountDistinctOutputs(ImmutableArray<IMacroAction> onPress, ImmutableArray<IMacroAction> onRelease)
@@ -403,8 +418,8 @@ internal sealed class MacroRouteState : IDisposable
 	// size the queue grows inside a frame. The rule for it (drop, merge or a limit) is not decided.
 	public PooledQueue<TriggerKind> Pending { get; } = new(4);
 
-	/// <summary>Those of <see cref="PressedButtons"/> among the first 64 output buttons, one bit each, for who watches.</summary>
-	public ulong Held;
+	/// <summary>How many output buttons its actions name.</summary>
+	public int MaxButtons { get; }
 
 	/// <summary>Buttons this route currently asserts via <c>Press</c>.</summary>
 	public PooledSet<OutputButtonStateIndex> PressedButtons { get; }
@@ -609,7 +624,25 @@ internal sealed class MacroSession : IDisposable, IMacroOutputSink
 
 		NextStepDeadline = null;
 		RunsAgainNextFrame = false;
+		if (_Engine.Inputs is not { } inputs)
+		{
+			return StepActions(now);
+		}
 
+		inputs.Acting = _Route;
+		try
+		{
+			return StepActions(now);
+		}
+		finally
+		{
+			// A simulated step goes on with the same runtime after an error in own code.
+			inputs.Acting = null;
+		}
+	}
+
+	private SessionStepResult StepActions(long now)
+	{
 		while (true)
 		{
 			if (_CallStack.Count == 0)

@@ -16,7 +16,9 @@
 .ss .ctl-keys { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .ss .ctl-list { flex: 1; min-height: 0; overflow-y: auto; outline: none; }
 /* The columns with text share the width by what they need, as in the list of routes (routes.css). */
-.ss .row.ctl { --room: (100% - 160px); grid-template-columns: 52px minmax(min(var(--m1), var(--room) / 3), var(--w1)) minmax(min(var(--m2), var(--room) / 3), var(--w2)) 14px minmax(min(var(--m3), var(--room) / 3), var(--w3)) 44px; min-height: 28px; }
+.ss .row.ctl { --room: (100% - 160px); grid-template-columns: 52px minmax(var(--first), var(--w1)) minmax(min(var(--m2), var(--room) / 3), var(--w2)) 14px minmax(min(var(--m3), var(--room) / 3), var(--w3)) 44px; min-height: 28px; }
+/* What the device calls the parts of a control stands in the first column too, as far as the others leave room. */
+.ss .row.ctl { --first: max(min(var(--m1), var(--room) / 3), min(var(--h1), var(--room) - var(--m2) - var(--m3))); }
 .ss .row.ctl .f { height: 22px; margin: 2px 0 2px -7px; width: calc(100% + 7px); }
 /* The device in front of the name of what a control does gives way first: often it is the same in all rows. */
 .ss .ctl-use { display: flex; }
@@ -30,7 +32,18 @@
 /* Without a use there is no arrow either. */
 .ss .row.ctl > .ctl-arrow { grid-row: 1; grid-column: 4; }
 .ss .row.ctl:has(> .ctl-arrow:empty) > .nm:nth-child(3) { grid-row: 1; grid-column: 3 / 5; }
+/* The beginning of a name whose last word tells it from another one: it gives way first, down to a letter or two. */
+.ss .ctl-begin { display: inline-block; vertical-align: top; max-width: max(2.5ch, 100% - var(--end)); overflow: hidden; text-overflow: ellipsis; white-space: pre; }
 .ss .ctl-bar { height: 6px; background: var(--rest); border: 1px solid var(--rest-line); }
 /* The controls of a device that is not connected: there, as the profile has them, and they report nothing. */
 .ss .row.ctl.gone > :not(.right) { opacity: .55; }
 .ss .ctl-empty { margin: 0; padding: 14px 10px; }
+/* The name of a part of a control, and dim behind it what the device calls that. Without room for all of it, it is in a second line, which nobody sees: a cut
+   number is worse than none. The name is cut last. */
+.ss .with-hw { display: inline-flex; flex-wrap: wrap; align-items: baseline; column-gap: 8px; max-width: 100%; min-width: 0; height: 18px; line-height: 18px; overflow: hidden; vertical-align: top; }
+.ss .with-hw > .nm { flex: 0 1 auto; min-width: 0; max-width: 100%; }
+/* Its width is that of its text, which only the browser knows exactly: so the beginning shrinks, instead of being as wide as the end leaves it. */
+.ss .with-hw > .nm:has(> .ctl-begin) { display: flex; white-space: pre; }
+.ss .with-hw > .nm > .ctl-begin { flex: 0 1 auto; min-width: 2.5ch; max-width: none; }
+.ss .with-hw > .hw { flex: none; white-space: nowrap; }
+.ss .nm > .hw { margin-left: 8px; }

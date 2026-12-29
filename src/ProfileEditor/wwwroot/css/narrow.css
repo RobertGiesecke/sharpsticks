@@ -9,8 +9,6 @@
 .ss main { flex: 1 1 480px; }
 
 /* The choice of the file in Devices gets a line of its own when it doesn't fit beside the tabs, at any width. */
-.ss main > .h:has(> .dv-file) { height: auto; min-height: 28px; flex-wrap: wrap; row-gap: 3px; padding-block: 2px; }
-.ss .dv-file > .d { white-space: nowrap; }
 
 @media (max-width: 1179px) {
 	/* The notices are as wide as the details let them be, and stay where they are. */
@@ -51,12 +49,12 @@
 	.ss .rt-row.short-note:not(:has(> .rt-shape > svg)) > .nm:nth-child(4) { grid-column-end: -1; margin-right: var(--note); z-index: 1; }
 	/* What a device is called and how much of it is used stay whole, before the name of its hardware. */
 	.ss .row.dv { grid-template-columns: minmax(min(var(--m1), var(--room) / 3), var(--w1)) minmax(min(var(--m2), var(--room) - min(var(--m1), var(--room) / 3) - min(var(--m4), var(--room) / 3) - 40px), var(--w2)) minmax(0, var(--w3)) minmax(min(var(--m4), var(--room) / 3), var(--w4)); }
-	.ss .row.ctl { --room: (100% - 120px); grid-template-columns: 36px minmax(min(var(--m1), var(--room) / 3), var(--w1)) minmax(min(var(--m2), var(--room) / 3), var(--w2)) 14px minmax(min(var(--m3), var(--room) / 3), var(--w3)) 40px; column-gap: 6px; }
-	.ss .row.ctl.with-pic { --room: (100% - 146px); grid-template-columns: 36px minmax(min(var(--m1), var(--room) / 3), var(--w1)) minmax(min(var(--m2), var(--room) / 3), var(--w2)) 14px minmax(min(var(--m3), var(--room) / 3), var(--w3)) 66px; }
+	.ss .row.ctl { --room: (100% - 120px); grid-template-columns: 36px minmax(var(--first), var(--w1)) minmax(min(var(--m2), var(--room) / 3), var(--w2)) 14px minmax(min(var(--m3), var(--room) / 3), var(--w3)) 40px; column-gap: 6px; }
+	.ss .row.ctl.with-pic { --room: (100% - 146px); grid-template-columns: 36px minmax(var(--first), var(--w1)) minmax(min(var(--m2), var(--room) / 3), var(--w2)) 14px minmax(min(var(--m3), var(--room) / 3), var(--w3)) 66px; }
 	/* As in the routes, instead of a letter or two of it. */
 	.ss .ctl-use > .ctl-use-device { display: none; }
 	/* A state has a dot where others have a bar, and longer words at the end. "Button 30" stays whole at 900 px. */
-	.ss .row.ctl.own { --room: (100% - 120px); grid-template-columns: 20px minmax(min(var(--m1), var(--room) / 3), var(--w1)) minmax(min(var(--m2), var(--room) / 3), var(--w2)) 14px minmax(min(var(--m3), var(--room) / 3), var(--w3)) 56px; }
+	.ss .row.ctl.own { --room: (100% - 120px); grid-template-columns: 20px minmax(var(--first), var(--w1)) minmax(min(var(--m2), var(--room) / 3), var(--w2)) 14px minmax(min(var(--m3), var(--room) / 3), var(--w3)) 56px; }
 	.ss main > .h { height: auto; min-height: 28px; flex-wrap: wrap; row-gap: 3px; padding-block: 2px; }
 }
 

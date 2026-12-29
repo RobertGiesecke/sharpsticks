@@ -236,6 +236,22 @@ public sealed class EditorSyncTests : IDisposable
 		Assert.Equal("B", NameIn(_First.Get()));
 	}
 
+	[Fact]
+	public void Branch_FromAVersion_KeepsTheSummaryOfTheImportClosed()
+	{
+		_First.Send("profile.apply", _First.Get(), "A");
+		var old = _First.Ask("versions.list").GetProperty("versions")[0].GetProperty("version").GetString();
+		var now = JsonNode.Parse(Named("A"))!;
+		now["ui"] = new JsonObject { [EditorSession.ImportDoneKey] = true };
+		var state = _First.Get();
+		_First.Ask("draft.save", ("branch", "main"), ("baseRevision", state.GetProperty("revision").GetInt32()), ("serial", state.GetProperty("serial").GetInt64()), ("document", now));
+
+		var branch = _First.Ask("branch.create", ("branch", "main"), ("name", "Back"), ("version", old)).GetProperty("branch").GetString();
+
+		var draft = _First.Get(branch).GetProperty("draft").GetProperty("document");
+		Assert.True(draft.GetProperty("ui").GetProperty(EditorSession.ImportDoneKey).GetBoolean());
+	}
+
 	[Theory]
 	[InlineData("20200101-000000-000", "version.unknown")]
 	[InlineData("../secret", "request.invalid")]

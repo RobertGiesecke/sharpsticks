@@ -28,6 +28,9 @@ public sealed record Endpoint(
 	/// </summary>
 	public object? Control { get; init; }
 
+	/// <summary>Where it points if it is a direction of a hat, also of one that the device reports as buttons. Null for everything else.</summary>
+	public HatDirection? Points { get; init; }
+
 	/// <summary>Set if the name is made of the names of several controls.</summary>
 	public ImmutableArray<Endpoint> Parts { get; init; } = [];
 
@@ -189,10 +192,10 @@ public sealed class RouteText(ProfileDocument document)
 	{
 		IEnumerable<Endpoint> all = route switch
 		{
-			ZonesRouteDto { Zones.IsDefault: false } zones => zones.Zones.Select(zone => Target(zone.Target)),
+			ZonesRouteDto zones => zones.Bound.Select(zone => Target(zone.Target!)),
 			FineAxisRouteDto fine => [Target(fine.Coarse), Target(fine.Fine)],
 			AbsoluteRelativeRouteDto relative => [Target(relative.Increase), Target(relative.Decrease)],
-			ZonesRouteDto or MacroRouteDto or IUnsupportedDto => [],
+			MacroRouteDto or IUnsupportedDto => [],
 			_ => [Line(route).Output],
 		};
 		return [..all.DistinctBy(static end => end.Origin)];
@@ -206,13 +209,7 @@ public sealed class RouteText(ProfileDocument document)
 		switch (source)
 		{
 			case DeviceAxisSourceDto axis:
-				var key = Key(axis.Axis);
-				var name = DeviceOf(axis.Device)?.Axes?.GetValueOrDefault(key)?.Name;
-				return new(name ?? AxisName(axis.Axis), Device(axis.Device), $"{Device(axis.Device)}, {AxisName(axis.Axis)}", name is not null,
-					Rename(axis.Device, (device, to) => device with
-					{
-						Axes = Set(device.Axes, key, current => (current ?? new()) with { Name = to }, static axis => axis.Neutral is null),
-					})) { Control = Known(axis.Device, axis) };
+				return Input(axis.Device, DeviceInput.Of(axis.Axis), axis);
 			case MouseAxisSourceDto mouse:
 				return new($"Mouse {mouse.Axis}", "Mouse", $"Mouse, {mouse.Axis}", IsNamed: true) { Control = mouse };
 			case ComputedAxisSourceDto computed:
@@ -229,30 +226,9 @@ public sealed class RouteText(ProfileDocument document)
 		switch (source)
 		{
 			case DeviceButtonSourceDto button:
-				var key = Key(button.Button);
-				var name = DeviceOf(button.Device)?.Buttons?.GetValueOrDefault(key)?.Name;
-				return new(name ?? $"Button {button.Button}", Device(button.Device), $"{Device(button.Device)}, Button {button.Button}",
-					name is not null,
-					Rename(button.Device, (device, to) => device with { Buttons = Set(device.Buttons, key, _ => new() { Name = to }, static _ => true) }))
-				{
-					Control = Known(button.Device, button),
-				};
+				return Input(button.Device, DeviceInput.OfButton(button.Button), button);
 			case HatSourceDto hat:
-				var hatKey = Key(hat.Hat);
-				var direction = HatDto.Key(hat.Direction);
-				var named = DeviceOf(hat.Device)?.Hats?.GetValueOrDefault(hatKey);
-				var own = named?.Directions?.GetValueOrDefault(direction)?.Name;
-				var origin = HatName(hat.Hat, hat.Direction);
-				// A direction without a name of its own is called by the hat's name and where it points.
-				return new(own ?? (named?.Name is { } whole ? $"{whole} {DirectionName(hat.Direction)}" : origin), Device(hat.Device),
-					$"{Device(hat.Device)}, {origin}", own is not null || named?.Name is not null,
-					Rename(hat.Device, (device, to) => device with
-					{
-						Hats = Set(device.Hats, hatKey, current => (current ?? new()) with
-						{
-							Directions = Set((current ?? new()).Directions, direction, _ => new() { Name = to }, static _ => true),
-						}, static whole => whole.Directions is null),
-					})) { Control = Known(hat.Device, hat) };
+				return Input(hat.Device, DeviceInput.OfHat(hat.Hat, hat.Direction), hat);
 			case KeySourceDto pressed:
 				return new(Label(pressed.Key), "Keyboard", $"Keyboard, {pressed.Key}", IsNamed: true) { Control = pressed };
 			case MouseButtonSourceDto mouse:
@@ -267,6 +243,34 @@ public sealed class RouteText(ProfileDocument document)
 				return Endpoint.Plain(source.GetType().Name);
 		}
 	}
+
+	/// <summary>An input of a device: the user's name for it, or else its part of a group, or else the device's word.</summary>
+	private Endpoint Input(string alias, DeviceInput input, object source)
+	{
+		var (device, group) = (DeviceOf(alias), Device(alias));
+		return new(InputNames.Name(device, input), group, InputNames.Place(group, device, input), InputNames.IsNamed(device, input),
+			Rename(alias, (changed, to) => WithName(changed, InputNames.Named(changed, input), to)))
+		{
+			Control = Known(alias, source), Points = InputNames.PointsTo(device, input),
+		};
+	}
+
+	private static DeviceDto WithName(DeviceDto device, DeviceInput input, string? to) => input switch
+	{
+		{ Axis: { } axis } => device with
+		{
+			Axes = Set(device.Axes, Key(axis), current => (current ?? new()) with { Name = to }, static axis => axis.Neutral is null),
+		},
+		{ Button: { } button } => device with { Buttons = Set(device.Buttons, Key(button), _ => new() { Name = to }, static _ => true) },
+		{ Hat: { } hat, Direction: { } direction } => device with
+		{
+			Hats = Set(device.Hats, Key(hat), current => (current ?? new()) with
+			{
+				Directions = Set((current ?? new()).Directions, HatDto.Key(direction), _ => new() { Name = to }, static _ => true),
+			}, static whole => whole.Directions is null),
+		},
+		_ => device,
+	};
 
 	/// <summary>A whole hat switch, for the Devices tab. No route reads it as a whole, so it is no link.</summary>
 	/// <param name="alias">The device.</param>
@@ -283,17 +287,10 @@ public sealed class RouteText(ProfileDocument document)
 	}
 
 	/// <summary>A direction of a hat as the lists call it before it has a name: "Hat 1 up right".</summary>
-	public static string HatName(int hat, HatDirection direction) => $"Hat {hat} {DirectionName(direction)}";
+	public static string HatName(int hat, HatDirection direction) => InputNames.Word(DeviceInput.OfHat(hat, direction));
 
 	/// <summary>"up right", as the user reads it.</summary>
-	public static string DirectionName(HatDirection direction) => direction switch
-	{
-		HatDirection.UpRight => "up right",
-		HatDirection.DownRight => "down right",
-		HatDirection.DownLeft => "down left",
-		HatDirection.UpLeft => "up left",
-		_ => direction.ToString().ToLowerInvariant(),
-	};
+	public static string DirectionName(HatDirection direction) => InputNames.OfDirection(direction);
 
 	// Without a name of its own it is called like its type, so it always has one.
 	private Endpoint Computed(string id, object control) => States.Find(document, id) is { } state
@@ -314,6 +311,11 @@ public sealed class RouteText(ProfileDocument document)
 			Control = OutputOf(target.Output) is null ? null : target,
 		};
 	}
+
+	/// <summary>What a zone is called: its own name, or that of its output.</summary>
+	public string Zone(ZoneDto zone) => zone.Name ?? (zone.Target is { } target ? Target(target).Name : NoOutput);
+
+	public const string NoOutput = "No output";
 
 	public Endpoint Target(ButtonTargetDto target)
 	{
@@ -461,12 +463,7 @@ public sealed class RouteText(ProfileDocument document)
 	};
 
 	/// <summary>An axis as the user reads it: "Slider 1", not the code name "Slider1".</summary>
-	public static string AxisName(Axis axis)
-	{
-		var name = axis.ToString();
-		var digit = name.AsSpan().IndexOfAnyInRange('0', '9');
-		return digit > 0 ? $"{name[..digit]} {name[digit..]}" : name;
-	}
+	public static string AxisName(Axis axis) => InputNames.OfAxis(axis);
 
 	// The keys of the name maps are written like the values in the file.
 	private static string Key(Axis axis) => axis.ToString() is var name ? char.ToLowerInvariant(name[0]) + name[1..] : string.Empty;

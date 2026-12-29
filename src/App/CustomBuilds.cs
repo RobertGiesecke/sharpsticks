@@ -102,6 +102,9 @@ internal sealed partial class CustomBuilds(
 
 	public event Action<CustomBuildReport>? Changed;
 
+	/// <summary>Tells how long the programs take to answer, see <see cref="HostProxy.Clock"/>.</summary>
+	public TimeProvider AnswerClock { get; init; } = TimeProvider.System;
+
 	/// <summary>One program. Everything but the packages is guarded by the gate.</summary>
 	private sealed class Build(ImmutableArray<PackageDto> packages, string hash)
 	{
@@ -694,7 +697,7 @@ internal sealed partial class CustomBuilds(
 	/// <exception cref="ProfileException">The code doesn't load.</exception>
 	private async Task<JsonElement> AskForKindsAsync(HostProgram program, CancellationToken cancellation)
 	{
-		using var proxy = new HostProxy(() => startProxy(program));
+		using var proxy = new HostProxy(() => startProxy(program)) { Clock = AnswerClock };
 		var reply = await proxy.AskAsync(new() { Type = HostRequest.Kinds }, cancellation).ConfigureAwait(false);
 		return reply.Kinds ?? throw new ProfileException([..(reply.Problems ?? []).Select(static problem => problem.ToProblem())]);
 	}

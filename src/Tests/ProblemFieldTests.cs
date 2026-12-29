@@ -57,6 +57,7 @@ public sealed class ProblemFieldTests
 	[InlineData("computed.boost.settings.how", "custom-computed-boost-settings-how")]
 	[InlineData("devices.stick", "device-assign")]
 	[InlineData("devices.stick.axes.Slider1.neutral.value", "rest-stick-slider1")]
+	[InlineData("devices.stick.groups.hat2.parts.up.button", "group-hat2")]
 	[InlineData("outputs.vjoy.deviceId", "device-assign")]
 	[InlineData("outputs.vjoy.buttonCount", "device-buttons")]
 	[InlineData("activation.programs[1]", "pf-program-1")]

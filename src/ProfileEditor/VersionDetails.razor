@@ -12,7 +12,13 @@ else if (View.SelectedOther is var (branch, ofBranch))
 }
 else if (View.Selected is not { } version)
 {
-	<p class="d ver-hint" id="version-none">Select a version to see what has changed since then, or what it changed. A version is kept with each Apply, and by itself while you edit.</p>
+	@if (View.Branches.FirstOrDefault(branch => branch.Id == Work.Branch) is { } here)
+	{
+		<div class="ver-details" id="now-details" data-about="@here.Name">
+			<BranchName Branch="here"/>
+		</div>
+	}
+	<p class="d ver-hint" id="version-none" title="A version is kept with each Apply, and by itself while you edit.">Select a version to see what has changed since then, or what it changed.@(View.CanMerge ? " Shift+click selects several to merge into one." : null)</p>
 }
 else
 {
@@ -21,7 +27,7 @@ else
 		<label class="ver-line"><span class="d">Version</span><input class="f" id="ver-name" data-menu="version-rename" data-action="Name this version…" autocomplete="off" spellcheck="false" maxlength="@EditorSession.MaxNameLength"
 			placeholder="@($"{version.Kind}, not named")" title="A version with a name is never deleted automatically. (F2)" value="@(_Draft ?? version.Name)" @oninput="args => { _Draft = (string?)args.Value; }" @onblur="NameAsync" @onkeydown="OnNameKey"/></label>
 		<VersionNote Work="Work" Host="Host" Version="version"/>
-		<div class="ver-line"><span class="d">@(version.IsAutomatic ? "Kept" : "Applied")</span><span id="ver-time">@version.Time(DateTime.Now)@(version.Runs ? ", runs now" : null)</span></div>
+		<div class="ver-line"><span class="d">@(version.IsSaved ? "Saved" : version.IsAutomatic ? "Kept" : "Applied")</span><span id="ver-time">@version.Time(DateTime.Now)@(version.Runs ? ", runs now" : null)</span></div>
 		<VersionProgram Work="Work" Version="version"/>
 		<label class="ver-line"><span class="d">Compare with</span>
 			<select class="f" id="ver-compare" value="@(View.ComparesWithPrevious ? VersionsView.Previous : View.Other?.Id ?? string.Empty)" @onchange="args => View.Compare(args.Value as string)"
@@ -119,7 +125,7 @@ else
 	/// <summary>It has nothing that isn't there now anyway.</summary>
 	private bool IsSame => View.Other is null
 		? View.Differences is { IsEmpty: true }
-		: View.Document is { } document && (ReferenceEquals(document, Work.Document) || ProfileJson.Write(document) == ProfileJson.Write(Work.Document));
+		: View.Document is { } document && (ReferenceEquals(document, Work.Document) || VersionChanges.IsSame(document, Work.Document));
 
 	protected override void OnParametersSet()
 	{
@@ -153,7 +159,9 @@ else
 	private void AddAgain(string alias, DeviceDto device)
 	{
 		Work.EndStep();
-		Work.Edit(document => document.Devices is { } devices && !devices.Keys.Contains(alias, ProfileIds.Comparer) ? document with { Devices = devices.Add(alias, device) } : document);
+		// Into the library, which has lost it, and into the profile with what that has itself.
+		Work.EditLibrary((library, own) => library.Keys.Contains(alias, ProfileIds.Comparer) ? new(library, own)
+			: new(library.Add(alias, device), own.ContainsKey(alias) ? own : own.Add(alias, new())));
 	}
 
 	private async Task NameAsync()
@@ -198,7 +206,7 @@ else
 		// The app keeps what is replaced here, for which it has to know the last edits.
 		await Flush();
 		Work.Cause = EditorSession.VersionCause;
-		Work.Edit(_ => document);
+		Work.Edit(now => EditorMemory.Keep(document, now));
 
 		// What was selected may not exist in the older profile.
 		if (!Work.Layers.Any(layer => ProfileIds.Comparer.Equals(layer.Id, Work.LayerId)))

@@ -5,7 +5,7 @@
 .ss .custom-setting > .nm { line-height: 18px; padding: 3px 0; white-space: normal; overflow-wrap: anywhere; }
 .ss .custom-control { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .ss .custom-pick, .ss .custom-entry { display: flex; gap: 4px; align-items: flex-start; min-width: 0; }
-.ss .custom-pick > .b, .ss .custom-entry > .custom-control { flex: 1; min-width: 0; }
+.ss .custom-pick > .b:not(.custom-hear), .ss .custom-entry > .custom-control { flex: 1; min-width: 0; }
 .ss .custom-pick > .q, .ss .custom-entry > .q { padding: 0 4px; height: 24px; }
 .ss .custom-word { width: 88px; flex: none; }
 .ss .custom-number { display: flex; gap: 6px; align-items: center; min-width: 0; }
@@ -15,7 +15,7 @@
 .ss .custom-number input:not([type]) { flex: 1; min-width: 0; }
 .ss .custom-number:not(:has(input[type=range])) input[type=number] { flex: 1; width: auto; }
 .ss .custom-number .custom-step { width: 52px; flex: none; padding: 0; text-align: left; font-size: 12px; }
-.ss .custom-number .custom-now, .ss .custom-number .custom-hear { flex: none; padding: 0 6px; }
+.ss .custom-number .custom-now, .ss .custom-hear { flex: none; padding: 0 6px; }
 .ss .custom-plain { display: contents; }
 .ss .custom-number .custom-mini { flex: none; color: var(--ac); }
 .ss .custom-check { margin: 5px 0; align-self: flex-start; }
@@ -33,7 +33,7 @@
 .ss .custom-row { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .ss .custom-row .missing { color: var(--bad); border-color: var(--bad); }
 .ss aside .custom-graph { cursor: default; }
-.ss aside .custom-step { border-top: 1px solid var(--line); margin-top: 8px; }
+.ss aside section.custom-step { border-top: 1px solid var(--line); margin-top: 8px; }
 .ss .custom-agree { padding: 8px 12px; border-bottom: 1px solid var(--line); }
 .ss .custom-agree p { margin: 0 0 6px; }
 .ss .custom-agree .custom-from { margin-top: -4px; }
@@ -43,7 +43,7 @@
 .ss .custom-error { display: flex; flex-direction: column; gap: 2px; padding: 5px 12px; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
 .ss .custom-error > .q { align-self: flex-start; padding: 0; }
 .ss .axis-details .source-try { padding: 0; }
-.ss .macro-held { padding: 0 12px 4px; }
+.ss .macro-held { padding: 0 12px 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ss .step-try { padding: 4px 12px 8px; display: flex; flex-direction: column; gap: 4px; }
 .ss .step-try-head { display: flex; gap: 8px; align-items: center; }
 .ss .step-sent { display: flex; flex-direction: column; max-height: 180px; overflow-y: auto; }

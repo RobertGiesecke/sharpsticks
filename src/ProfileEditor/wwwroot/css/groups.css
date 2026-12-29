@@ -1,0 +1,33 @@
+/* Grouped inputs: in the details of a device, and in those of an input. Shared classes are in app.css. */
+.ss .gr { display: flex; flex-direction: column; }
+.ss .gr-head { display: flex; align-items: center; gap: 8px; padding-bottom: 4px; }
+.ss .gr-head > select { width: 160px; margin-left: auto; }
+.ss .gr-group { border-top: 1px solid var(--line); }
+.ss .row.gr-row { grid-template-columns: minmax(0, 1fr) auto; border: 0; padding: 0 6px; min-height: 26px; }
+.ss .gr-row b { font-weight: 600; }
+.ss .gr-signs { display: flex; align-items: center; gap: 4px; }
+.ss .part-sign { display: block; flex: none; min-width: 14px; text-align: center; line-height: 14px; }
+.ss .gr-open { padding: 6px 6px 8px; display: flex; flex-direction: column; gap: 6px; container-type: inline-size; }
+.ss .gr-fields { display: grid; grid-template-columns: 52px minmax(0, 1fr) auto minmax(0, 1fr); gap: 6px 8px; align-items: center; }
+@container (max-width: 320px) { .ss .gr-fields { grid-template-columns: 52px minmax(0, 1fr); } }
+.ss .gr-part { display: grid; grid-template-columns: 16px 76px minmax(0, 1fr) auto; gap: 6px; align-items: center; min-height: 26px; }
+.ss .gr-sign { justify-self: center; }
+.ss .gr-input { display: flex; align-items: center; gap: 6px; min-width: 0; }
+/* The input is what the line is about, so its use is cut first. */
+.ss .gr-input > .b { flex: 0 1 auto; }
+.ss .gr-input > .small { flex: 1 1000 0; min-width: 0; }
+.ss .gr-buttons { display: flex; }
+.ss .gr-foot { display: flex; gap: 8px; }
+.ss .gr-foot > select { width: 120px; }
+.ss .gr-foot > .b { margin-left: auto; }
+.ss .gr-of { display: grid; grid-template-columns: 52px minmax(0, 1fr); gap: 4px 8px; align-items: center; }
+.ss .gr-of-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
+.ss .gr-of-line > .q { padding: 0; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; line-height: 22px; }
+.ss .gr-of-line > .d { flex: 1 1 112px; min-width: 0; }
+.ss .gr-of > select { width: 160px; max-width: 100%; }
+.ss .gr-others { grid-column: 2; display: flex; flex-wrap: wrap; gap: 0 10px; }
+.ss .gr-other { display: inline-flex; align-items: center; gap: 2px; color: var(--ac); }
+.ss .gr-join { align-self: flex-start; }
+/* A problem of the group or one of its parts, see ProblemField.cs. */
+.ss .gr-row[aria-invalid=true] b { color: var(--bad); }
+.ss .gr-problems { padding: 4px 6px 6px; }

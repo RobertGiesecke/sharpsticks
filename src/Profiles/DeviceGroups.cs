@@ -104,6 +104,15 @@ public readonly record struct DeviceInput
 	public static DeviceInput OfButton(int button) => new() { Button = button };
 	public static DeviceInput OfHat(int hat, HatDirection direction) => new() { Hat = hat, Direction = direction };
 
+	/// <summary>What a route has as its source for this input.</summary>
+	/// <param name="device">The device in the profile.</param>
+	public object On(string device) => this switch
+	{
+		{ Axis: { } axis } => new DeviceAxisSourceDto { Device = device, Axis = axis },
+		{ Hat: { } hat, Direction: { } direction } => new HatSourceDto { Device = device, Hat = hat, Direction = direction },
+		_ => new DeviceButtonSourceDto { Device = device, Button = Button ?? 0 },
+	};
+
 	/// <returns>Null for a source that is no input of a device.</returns>
 	public static DeviceInput? Of(object? source) => source switch
 	{

@@ -19,8 +19,14 @@ public sealed record Moody : IAxisModifier
 	public IButtonSource? Hang { get; init; }
 	public IButtonSource? Talk { get; init; }
 
-	/// <summary>The real program redirects the console of its process.</summary>
-	public static TextWriter Console { get; set; } = TextWriter.Null;
+	/// <summary>The real program redirects the console of its process. Here, each program is a thread, and others run at the same time.</summary>
+	public static TextWriter Console
+	{
+		get => _Console.Value ?? TextWriter.Null;
+		set => _Console.Value = value;
+	}
+
+	private static readonly AsyncLocal<TextWriter?> _Console = new();
 
 	public void FillDevices(ICollection<int> deviceIds)
 	{
@@ -61,7 +67,7 @@ public sealed record Moody : IAxisModifier
 
 			if (Hangs is { } hangs && frame.IsButtonPressed(hangs))
 			{
-				Thread.Sleep(3000);
+				Thread.Sleep(Timeout.Infinite);
 			}
 
 			steps++;
@@ -70,8 +76,8 @@ public sealed record Moody : IAxisModifier
 	}
 }
 
-// Modifiers that the editor keeps open.
-public sealed partial class CustomBuildTests
+/// <summary>Modifiers that the editor keeps open.</summary>
+public sealed class CustomBuildInstanceTests : CustomBuildTestBase
 {
 	private const string Buttons =
 		""" "throw": { "kind": "button", "device": "stick", "button": 1 }, "hang": { "kind": "button", "device": "stick", "button": 2 }, "talk": { "kind": "button", "device": "stick", "button": 3 } """;
@@ -112,8 +118,6 @@ public sealed partial class CustomBuildTests
 
 		throw new TimeoutException($"There was no {type}.");
 	}
-
-	private static string? Code(JsonElement reply) => reply.TryGetProperty("code", out var code) ? code.GetString() : null;
 
 	[Fact]
 	public void AnOpenModifier_KeepsItsStateBetweenRequests()
@@ -460,21 +464,23 @@ public sealed partial class CustomBuildTests
 	[Fact]
 	public async Task AProgram_StaysWhileSomethingIsOpenInIt()
 	{
+		var clock = new ManualTimers();
 		var isNeeded = true;
 		var started = 0;
 		using var proxy = new HostProxy(() =>
 		{
 			started++;
 			return new InProcessProxy(static () => CustomTypes.All);
-		}) { IdleTimeout = FromMilliseconds(100), IsNeeded = () => isNeeded };
+		}) { IdleTimeout = FromMinutes(2), IsNeeded = () => isNeeded, Clock = clock };
 		var question = new HostRequest { Type = HostRequest.Kinds };
 		await proxy.AskAsync(question, CancellationToken.None);
-		await Task.Delay(600);
+		clock.Pass(FromMinutes(2));
+		clock.Pass(FromMinutes(2));
 		await proxy.AskAsync(question, CancellationToken.None);
 		Assert.Equal(1, started);
 
 		isNeeded = false;
-		await Task.Delay(600);
+		clock.Pass(FromMinutes(2));
 		await proxy.AskAsync(question, CancellationToken.None);
 		Assert.Equal(2, started);
 	}
@@ -482,10 +488,11 @@ public sealed partial class CustomBuildTests
 	[Fact]
 	public async Task CodeThatHangs_EndsTheProgram()
 	{
+		var clock = new ManualTimers();
 		var crashes = new BlockingCollection<ProfileProblem>();
 		using var proxy = new HostProxy(static () => new InProcessProxy(static () => CustomTypes.All))
 		{
-			AnswerTimeout = FromSeconds(2), Crashed = crashes.Add,
+			AnswerTimeout = FromSeconds(2), Clock = clock, Crashed = crashes.Add,
 		};
 		var prepared = ModifierSimulator.Prepare(_Profile, JsonSerializer.Deserialize(MoodyModifier(), ProfileJsonContext.Default.ModifierDto)!);
 		await proxy.AskAsync(new() { Type = HostRequest.Open, Instance = 1, Document = HostRequest.ToElement(prepared) }, CancellationToken.None);
@@ -495,16 +502,16 @@ public sealed partial class CustomBuildTests
 			Type = HostRequest.Step, Instance = 1, ElapsedMs = 4,
 			Settings = ImmutableSortedDictionary<string, double>.Empty.Add("hang", 1),
 		};
-		var failure = await Assert.ThrowsAsync<ProfileException>(() => proxy.AskAsync(hangs, CancellationToken.None).WaitAsync(_Patience));
+		var hanging = proxy.AskAsync(hangs, CancellationToken.None);
+		await PassUntilOver(clock, hanging);
 
-		Assert.Equal("custom.timeout", failure.Problems[0].Code);
+		Assert.Equal("custom.timeout", (await Fails(hanging)).Problems[0].Code);
 		// Whoever has something open in it is told by this.
 		Assert.True(crashes.TryTake(out var crash));
 		Assert.Equal("custom.timeout", crash.Code);
 
 		// A question that comes later gets the same reason. A new program would say that its code failed.
-		failure = await Assert.ThrowsAsync<ProfileException>(() => proxy.AskAsync(hangs, CancellationToken.None).WaitAsync(_Patience));
-		Assert.Equal("custom.timeout", failure.Problems[0].Code);
+		Assert.Equal("custom.timeout", (await Fails(proxy.AskAsync(hangs, CancellationToken.None))).Problems[0].Code);
 	}
 
 	/// <summary>The time is over, and the answer comes before anybody does something about it.</summary>
@@ -512,42 +519,37 @@ public sealed partial class CustomBuildTests
 	public async Task AnAnswerAtTheLastMoment_KeepsTheProgram()
 	{
 		var started = 0;
-		var clock = new LateClock();
+		var clock = new ManualTimers();
+		using var isLate = new ManualResetEventSlim();
+		InProcessProxy? program = null;
 		using var proxy = new HostProxy(() =>
 		{
 			started++;
-			return new InProcessProxy(() =>
+			return program = new(() =>
 			{
-				clock.IsLate.Wait(_Patience);
+				isLate.Wait(_Patience);
 				return CustomTypes.All;
 			});
 		}) { AnswerTimeout = FromSeconds(1), Clock = clock };
 		var prepared = ModifierSimulator.Prepare(_Profile, JsonSerializer.Deserialize(MoodyModifier(), ProfileJsonContext.Default.ModifierDto)!);
 
-		await proxy.AskAsync(new() { Type = HostRequest.Open, Instance = 1, Document = HostRequest.ToElement(prepared) }, CancellationToken.None).WaitAsync(_Patience);
-		Assert.True(clock.IsLate.IsSet);
+		var opened = proxy.AskAsync(new() { Type = HostRequest.Open, Instance = 1, Document = HostRequest.ToElement(prepared) }, CancellationToken.None);
+		// The program has said that it is ready. So the next one to look at the clock is the one who waits for the answer.
+		NextLine();
+		NextLine();
+		clock.OnLook = () =>
+		{
+			clock.OnLook = null;
+			isLate.Set();
+			NextLine();
+		};
+		clock.Pass(FromSeconds(1));
+		await opened.WaitAsync(_Patience);
+		Assert.True(isLate.IsSet);
 		var step = await proxy.AskAsync(new() { Type = HostRequest.Step, Instance = 1, ElapsedMs = 4 }, CancellationToken.None).WaitAsync(_Patience);
 		Assert.Equal((0.01, 1), (step.Output, started));
-	}
 
-	/// <summary>Whoever looks how late it is once the second is over, only gets to know it after the answer has come.</summary>
-	private sealed class LateClock : TimeProvider
-	{
-		private readonly long _Start = System.GetTimestamp();
-		private int _Looks;
-
-		public ManualResetEventSlim IsLate { get; } = new();
-
-		public override long GetTimestamp()
-		{
-			if (!IsLate.IsSet && System.GetElapsedTime(_Start) >= FromSeconds(1) && Interlocked.Increment(ref _Looks) == 1)
-			{
-				IsLate.Set();
-				Thread.Sleep(500);
-			}
-
-			return System.GetTimestamp();
-		}
+		void NextLine() => Assert.True(program!.Asked.Wait(_Patience));
 	}
 
 	[Fact]

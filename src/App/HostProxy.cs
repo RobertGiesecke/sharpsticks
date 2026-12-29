@@ -31,7 +31,7 @@ internal sealed class HostProxy(Func<IRunnerProcess> start) : IDisposable
 
 	private readonly Lock _Gate = new();
 	private Session? _Session;
-	private Timer? _Idle;
+	private ITimer? _Idle;
 	private long _LastId;
 
 	/// <summary>Why the last program ended.</summary>
@@ -41,7 +41,7 @@ internal sealed class HostProxy(Func<IRunnerProcess> start) : IDisposable
 	/// <summary>Code that takes longer for one question hangs.</summary>
 	public TimeSpan AnswerTimeout { get; init; } = TimeSpan.FromSeconds(10);
 
-	/// <summary>Tells how long a question takes.</summary>
+	/// <summary>Tells how long a question takes, and when nobody has asked for a while.</summary>
 	public TimeProvider Clock { get; init; } = TimeProvider.System;
 
 	public TimeSpan IdleTimeout { get; init; } = TimeSpan.FromMinutes(2);
@@ -151,7 +151,7 @@ internal sealed class HostProxy(Func<IRunnerProcess> start) : IDisposable
 
 			try
 			{
-				return await answer.WaitAsync(left, cancellation).ConfigureAwait(false);
+				return await answer.WaitAsync(left, Clock, cancellation).ConfigureAwait(false);
 			}
 			catch (TimeoutException)
 			{
@@ -272,7 +272,7 @@ internal sealed class HostProxy(Func<IRunnerProcess> start) : IDisposable
 			return;
 		}
 
-		_Idle ??= new(_ => EndIfIdle());
+		_Idle ??= Clock.CreateTimer(_ => EndIfIdle(), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
 		_Idle.Change(IdleTimeout, Timeout.InfiniteTimeSpan);
 	}
 

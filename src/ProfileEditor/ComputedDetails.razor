@@ -5,7 +5,7 @@
 }
 @{
 	var schema = ComputedInputs.Schema(Work.Kinds, source);
-	var reads = ControlsModel.Reads(Work, source);
+	var reads = ControlsModel.HiddenReads(Work, source);
 	var uses = ControlsModel.Uses(Work, ComputedInputs.Group, Line.Origin);
 }
 <div class="axis-details" id="computed-details" data-control="@Line.Origin" data-about="@Line.End.Name">
@@ -17,6 +17,9 @@
 			@attributes="@(Cards?.On("computed-name", Line.End, CardOn.Text))"
 			@bind:get="Line.End.Name" @bind:set="Rename"/></label>
 	}
+	<span class="d small">Used by</span>
+	<ControlUses Work="Work" Uses="uses" OnShowRoute="OnShowRoute" OnGo="OnGo"/>
+	<StatesOf Work="Work" Control="Line.Control" OnGo="OnGo"/>
 	<div class="axis-rest"><span class="d">Type</span><span class="nm computed-type" id="computed-type" title="@schema?.Description"><CardText Of="new CardSubject.Custom(source.Type, source.Package)">@(schema is null ? source.Type : $"{CustomText.Name(schema)}, {CustomText.Origin(schema)}")</CardText></span></div>
 	@if (schema is not null)
 	{
@@ -34,15 +37,13 @@
 	}
 	@if (reads.Count > 0)
 	{
+		@* The others are in the settings above, each with its link. *@
 		<span class="d small">Reads</span>
-		@foreach (var read in reads.DistinctBy(static read => (read.Group, read.Origin)))
+		@foreach (var read in reads)
 		{
-			<span class="link-line"><ControlLink End="read.End" Class="q" data-reads="@read.Origin"/></span>
+			<span class="link-line"><ControlLink End="read" Class="q" data-reads="@read.Origin"/></span>
 		}
 	}
-	<span class="d small">Used by</span>
-	<ControlUses Work="Work" Uses="uses" OnShowRoute="OnShowRoute" OnGo="OnGo"/>
-	<StatesOf Work="Work" Control="Line.Control" OnGo="OnGo"/>
 	@if (_Refused == (Work.Document, Line.Origin))
 	{
 		<p class="small bad computed-refused" id="computed-refused" role="alert">@Refusal(uses)</p>

@@ -33,16 +33,22 @@ public sealed class ProfileBranchTests : IDisposable
 		_Store.Branches("test").CommonVersion(one, other, Versions) is { } version ? _Store.ReadVersion("test", StoredVersion.Parse(version)!) : null;
 
 	[Fact]
-	public async Task Save_WaitsForAnotherProgramThatReadsTheFile()
+	public void SafeWrite_WaitsForAnotherProgramThatReadsTheFile()
 	{
 		Assert.SkipUnless(OperatingSystem.IsWindows(), "Only Windows refuses to replace an open file.");
 		var file = Directory.GetFiles(_Folder, "*.json").Single();
-		var reader = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-		var saving = Task.Run(() => _Store.Save("test", Named("Saved")));
-		await Task.Delay(50, TestContext.Current.CancellationToken);
-		Assert.False(saving.IsCompleted);
-		await reader.DisposeAsync();
-		await saving;
+		using var reader = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+		var refused = 0;
+
+		SafeWrite.Replace(file, Named("Saved"), wait: time =>
+		{
+			refused++;
+			reader.Dispose();
+			// Something else can have it open too, such as a virus scanner.
+			Thread.Sleep(time);
+		});
+
+		Assert.NotEqual(0, refused);
 		Assert.Contains("Saved", File.ReadAllText(file));
 	}
 

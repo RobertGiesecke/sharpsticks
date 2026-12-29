@@ -10,13 +10,13 @@ namespace SharpSticks.App;
 internal static class ContentPolicy
 {
 	/// <summary>The value of the header Content-Security-Policy.</summary>
-	/// <param name="html">The page. The scripts written in it, such as its import map, are allowed by their hash.</param>
+	/// <param name="html">The page. The scripts and styles written in it, such as its import map, are allowed by their hash.</param>
 	/// <param name="authority">Host and port. Not every browser counts a WebSocket to them as the page's own.</param>
 	public static string For(string html, string authority) =>
 		string.Join("; ",
 			"default-src 'none'",
-			$"script-src 'self' 'wasm-unsafe-eval'{string.Concat(InlineScripts(html).Select(static script => $" '{Hash(script)}'"))}",
-			"style-src 'self'",
+			$"script-src 'self' 'wasm-unsafe-eval'{HashesOf(html, "script")}",
+			$"style-src 'self'{HashesOf(html, "style")}",
 			// Blazor writes the style attributes of the page.
 			"style-src-attr 'unsafe-inline'",
 			"img-src 'self' data: blob:",
@@ -27,14 +27,16 @@ internal static class ContentPolicy
 			"form-action 'none'",
 			"frame-ancestors 'none'");
 
-	// Browsers read every line end as a line feed, before they take the hash.
-	private static string Hash(string script) =>
-		$"sha256-{Convert.ToBase64String(SHA256.HashData(Encoding.UTF8.GetBytes(script.ReplaceLineEndings("\n"))))}";
+	private static string HashesOf(string html, string element) => string.Concat(Inline(html, element).Select(static text => $" '{Hash(text)}'"));
 
-	private static IEnumerable<string> InlineScripts(string html)
+	// Browsers read every line end as a line feed, before they take the hash.
+	private static string Hash(string text) =>
+		$"sha256-{Convert.ToBase64String(SHA256.HashData(Encoding.UTF8.GetBytes(text.ReplaceLineEndings("\n"))))}";
+
+	private static IEnumerable<string> Inline(string html, string element)
 	{
-		const string end = "</script>";
-		for (var at = 0; (at = html.IndexOf("<script", at, StringComparison.OrdinalIgnoreCase)) >= 0;)
+		var end = $"</{element}>";
+		for (var at = 0; (at = html.IndexOf($"<{element}", at, StringComparison.OrdinalIgnoreCase)) >= 0;)
 		{
 			var start = html.IndexOf('>', at) + 1;
 			var stop = start == 0 ? -1 : html.IndexOf(end, start, StringComparison.OrdinalIgnoreCase);

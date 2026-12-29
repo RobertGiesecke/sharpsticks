@@ -31,19 +31,6 @@ public sealed record DevicePair
 	public ImmutableArray<string> Candidates { get; init; } = [];
 }
 
-/// <summary>An axis that rests elsewhere in the file than in the profile. The file wins, so the profile behaves differently.</summary>
-public sealed record NeutralDifference
-{
-	public required string Alias { get; init; }
-	public required string FileAlias { get; init; }
-	public required Axis Axis { get; init; }
-
-	/// <summary>Null: nothing was set, so the middle is assumed.</summary>
-	public NeutralDto? InProfile { get; init; }
-
-	public NeutralDto? InFile { get; init; }
-}
-
 /// <summary>What joining gives: the file is saved first, then the profile.</summary>
 /// <param name="Profile">Without devices of its own, named <see cref="ProfileDocument.DeviceFile"/>, with the ids of the file.</param>
 /// <param name="Devices">The devices of the file from then on.</param>
@@ -121,36 +108,7 @@ public static class DeviceFileJoin
 			: pair),
 	];
 
-	/// <summary>The axes of paired devices that rest elsewhere in the file, which changes how the profile behaves.</summary>
-	public static ImmutableArray<NeutralDifference> Differences(
-		ImmutableSortedDictionary<string, DeviceDto>? profile,
-		ImmutableSortedDictionary<string, DeviceDto>? file,
-		ImmutableArray<DevicePair> pairs)
-	{
-		var result = ImmutableArray.CreateBuilder<NeutralDifference>();
-		foreach (var pair in pairs)
-		{
-			if (pair.FileAlias is null || profile?.GetValueOrDefault(pair.Alias) is not { } own || file?.GetValueOrDefault(pair.FileAlias) is not { } shared)
-			{
-				continue;
-			}
-
-			var mine = Neutrals(own);
-			var theirs = Neutrals(shared);
-			foreach (var axis in mine.Keys.Union(theirs.Keys).Order())
-			{
-				var (inProfile, inFile) = (mine.GetValueOrDefault(axis), theirs.GetValueOrDefault(axis));
-				if (!IsSame(inProfile, inFile))
-				{
-					result.Add(new() { Alias = pair.Alias, FileAlias = pair.FileAlias, Axis = axis, InProfile = inProfile, InFile = inFile });
-				}
-			}
-		}
-
-		return result.ToImmutable();
-	}
-
-	//TODO: only the editor page of before the device library and the import of a script still use this. The page's new half calls DeviceLibrary.Join.
+	//TODO: only the import of a script still uses this. A profile that begins to follow the library calls DeviceLibrary.Join.
 	/// <param name="profile">With its own devices.</param>
 	/// <param name="fileName">A plain file name in the profile folder.</param>
 	/// <param name="file">What the file has now. Empty for a new one.</param>
@@ -205,10 +163,6 @@ public static class DeviceFileJoin
 			}
 		}
 	}
-
-	/// <summary>The profile gets a copy of the file's devices and no longer uses the file.</summary>
-	public static ProfileDocument Leave(ProfileDocument profile, ImmutableSortedDictionary<string, DeviceDto>? file) =>
-		profile with { DeviceFile = null, Devices = file ?? None };
 
 	/// <summary>The ids of devices in sources of routes, mode buttons, modifiers and macros, and in the settings of custom types.</summary>
 	/// <param name="renamed">Old to new. All at once, so two devices can swap their ids.</param>
@@ -373,20 +327,6 @@ public static class DeviceFileJoin
 		}
 
 		return best;
-	}
-
-	private static Dictionary<Axis, NeutralDto> Neutrals(DeviceDto device)
-	{
-		var result = new Dictionary<Axis, NeutralDto>();
-		foreach (var (key, axis) in device.Axes ?? ImmutableSortedDictionary<string, DeviceAxisDto>.Empty)
-		{
-			if (axis.Neutral is { } neutral && ControlNames.TryParseAxis(key, out var known))
-			{
-				result[known] = neutral;
-			}
-		}
-
-		return result;
 	}
 
 	// Not set is the middle.

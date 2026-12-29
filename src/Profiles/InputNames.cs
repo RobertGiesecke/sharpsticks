@@ -46,6 +46,36 @@ public static class InputNames
 		_ => string.Empty,
 	};
 
+	/// <summary>The input that <see cref="Word"/> has this word for. Null if there is none.</summary>
+	public static DeviceInput? OfWord(string word)
+	{
+		if (word.StartsWith("Button ", StringComparison.Ordinal))
+		{
+			return int.TryParse(word.AsSpan("Button ".Length), NumberStyles.None, CultureInfo.InvariantCulture, out var button) ? DeviceInput.OfButton(button) : null;
+		}
+
+		if (word.Split(' ', 3) is ["Hat", var number, var way] && int.TryParse(number, NumberStyles.None, CultureInfo.InvariantCulture, out var hat))
+		{
+			foreach (var direction in Enum.GetValues<HatDirection>())
+			{
+				if (OfDirection(direction) == way)
+				{
+					return DeviceInput.OfHat(hat, direction);
+				}
+			}
+		}
+
+		foreach (var axis in Enum.GetValues<Axis>())
+		{
+			if (OfAxis(axis) == word)
+			{
+				return DeviceInput.Of(axis);
+			}
+		}
+
+		return null;
+	}
+
 	/// <summary>The name that the user gave this input itself.</summary>
 	public static string? Own(DeviceDto? device, DeviceInput input) => device is null ? null : Filled(input switch
 	{
@@ -76,7 +106,15 @@ public static class InputNames
 	/// for an input without a group: nothing else is ever shown for it.
 	/// </summary>
 	public static string? ReportedAs(DeviceDto? device, DeviceInput input) =>
-		GroupOf(device, input) is { } grouped ? string.Join(" and ", grouped.Part.Inputs.Select(Word)) : null;
+		GroupOf(device, input) is { } grouped ? string.Join(" and ", grouped.Part.Inputs.Select(Hardware)) : null;
+
+	/// <summary>The device's word where it stands behind that of a part: "Button 12", or "X axis", because "Stick X" is followed by it.</summary>
+	public static string Hardware(DeviceInput input) => input.Axis is { } axis and not (Axis.Slider1 or Axis.Slider2) ? $"{OfAxis(axis)} axis" : Word(input);
+
+	/// <summary>What stands behind the name of a part in a list, "Button 27, Hat 2 down": everything that the device calls it and the name doesn't say. Null for nothing.</summary>
+	public static string? Beside(DeviceDto? device, DeviceInput input) =>
+		GroupOf(device, input) is { } grouped && Shown(device, input) is var shown
+		&& string.Join(", ", grouped.Part.Inputs.Where(each => Word(each) != shown).Select(Hardware)) is { Length: > 0 } words ? words : null;
 
 	/// <summary>Everything a search finds an input by, whichever of it is shown.</summary>
 	public static ImmutableArray<string> SearchWords(DeviceDto? device, DeviceInput input)
@@ -90,6 +128,32 @@ public static class InputNames
 			..(grouped?.Part.Inputs ?? [input]).SelectMany(each => (string?[])[Own(device, each), Word(each)]),
 		];
 		return [..words.OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase)];
+	}
+
+	/// <summary>
+	/// The input that stands for its part of a group in a list: the button, where the device reports a direction of a
+	/// hat also as one. Any other input stands for itself.
+	/// </summary>
+	public static DeviceInput Lead(DeviceDto? device, DeviceInput input) =>
+		input.Hat is not null && GroupOf(device, input)?.Part.Button is { } button ? DeviceInput.OfButton(button) : input;
+
+	/// <summary>The input of the part whose name is shown, so that a new name replaces the one that the user sees. Without any name it is the button's.</summary>
+	public static DeviceInput Named(DeviceDto? device, DeviceInput input)
+	{
+		if (GroupOf(device, input) is not { } grouped)
+		{
+			return input;
+		}
+
+		foreach (var each in grouped.Part.Inputs)
+		{
+			if (Own(device, each) is not null)
+			{
+				return each;
+			}
+		}
+
+		return grouped.Part.Inputs[0];
 	}
 
 	/// <summary>The group that an input is in. Null if it is in none.</summary>
@@ -108,6 +172,10 @@ public static class InputNames
 
 		return null;
 	}
+
+	/// <summary>Where a direction of a hat points, whether the device reports it as one or as a button. Null for everything else.</summary>
+	public static HatDirection? PointsTo(DeviceDto? device, DeviceInput input) =>
+		GroupOf(device, input) is { Group.Kind: DeviceGroupKind.Hat } grouped && HatDto.TryParseDirection(grouped.Kind.Key, out var direction) ? direction : input.Direction;
 
 	/// <summary>"Hat 2 right".</summary>
 	public static string PartName(DeviceDto device, GroupedInput grouped) => $"{OfGroup(device, grouped.Id)} {grouped.Kind.Word}";

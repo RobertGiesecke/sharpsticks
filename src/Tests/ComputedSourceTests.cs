@@ -31,10 +31,12 @@ public sealed class ComputedSourceTests : IDisposable
 			new Runtime(context.RegisterButtonSource(Left), context.RegisterButtonSource(Right), context.TimeSource, Ramp.TotalSeconds);
 
 		private sealed class Runtime(ButtonSourceSlot left, ButtonSourceSlot right, ITimeSource time, double rampSeconds)
-			: IRuntimeAxisSource, IContinuousRuntimeModifier
+			: IRuntimeAxisSource, IContinuousRuntimeModifier, ISuspendableRuntimeModifier
 		{
 			private double _Value;
 			private long _LastTime = time.GetTimestamp();
+
+			public void SkipInactiveTime(long elapsedTicks) => _LastTime += elapsedTicks;
 
 			public double GetValue(InputFrame frame)
 			{

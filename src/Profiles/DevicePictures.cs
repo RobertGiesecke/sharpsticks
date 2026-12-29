@@ -29,8 +29,14 @@ public sealed record PictureZone
 
 	public int? Button { get; init; }
 
-	/// <summary>The hat as a whole, in every direction.</summary>
+	/// <summary>The hat as a whole, in every direction, or one of them with <see cref="Direction"/>.</summary>
 	public int? Hat { get; init; }
+
+	/// <summary>
+	/// Only this direction of <see cref="Hat"/>, for one that is a part of a group. An editor that doesn't know it still
+	/// shows the hat as a whole.
+	/// </summary>
+	public HatDirection? Direction { get; init; }
 
 	/// <summary>A key of <see cref="DeviceDto.Groups"/>: the control as a whole, with all its parts.</summary>
 	public string? Group { get; init; }
@@ -46,7 +52,7 @@ public sealed record PictureZone
 
 	public bool IsAssigned => Axis is not null || Button is not null || Hat is not null || Group is not null;
 
-	public PictureZone Without() => this with { Axis = null, Button = null, Hat = null, Group = null };
+	public PictureZone Without() => this with { Axis = null, Button = null, Hat = null, Direction = null, Group = null };
 }
 
 /// <summary>A photo of a device. The bytes are a file in <see cref="DevicePictures.Folder"/>, which the profile only names.</summary>
@@ -160,6 +166,7 @@ public static partial class DevicePictures
 			Axis = axis,
 			Button = button,
 			Hat = hat,
+			Direction = hat is not null && Text(zone, "direction") is { } way && HatDto.TryParseDirection(way, out var direction) ? direction : null,
 			Group = axis is null && button is null && hat is null ? Text(zone, "group") : null,
 			LabelX = labelX,
 			LabelY = labelY,
@@ -238,6 +245,10 @@ public static partial class DevicePictures
 		else if (zone.Hat is { } hat)
 		{
 			item["hat"] = hat;
+			if (zone.Direction is { } direction)
+			{
+				item["direction"] = HatDto.Key(direction);
+			}
 		}
 		else if (zone.Group is { } group)
 		{

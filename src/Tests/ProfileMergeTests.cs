@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json.Nodes;
 using SharpSticks.ProfileEditor;
 using SharpSticks.Profiles;
 using static SharpSticks.Tests.ProfileTestData;
@@ -181,6 +182,45 @@ public sealed class ProfileMergeTests
 		var (result, again) = conflict.GoBack(Profile($"{Curved("roll", 3)}, {Curved("pitch", 6, "y")}"), ours);
 
 		Assert.Equal("routes/pitch/modifier/exponent", PathOf(Assert.Single(again!.Open(result)).Theirs));
+	}
+
+	private static ProfileDocument WithUi(ProfileDocument document, string ui) => document with { Ui = JsonNode.Parse(ui)!.AsObject() };
+
+	[Fact]
+	public void Compare_LeavesOutWhatOnlyTheEditorRemembers()
+	{
+		var read = WithUi(_Start, """{ "importDone": true }""");
+
+		Assert.Empty(ProfileDiff.Compare(_Start, read));
+		Assert.Empty(ProfileDiff.Compare(read, _Start));
+		Assert.Null(VersionText.About(_Start, read));
+
+		// Anything else there is a change.
+		Assert.Equal("ui/zoom", PathOf(Assert.Single(ProfileDiff.Compare(_Start, WithUi(_Start, """{ "importDone": true, "zoom": 2 }""")))));
+		Assert.Equal("devices/stick/ui", PathOf(Assert.Single(ProfileDiff.Compare(_Start, _Start with
+		{
+			Devices = _Start.Devices!.SetItem("stick", _Start.Devices["stick"] with { Ui = new() { ["order"] = 1 } }),
+		}))));
+	}
+
+	[Fact]
+	public void WhatTheEditorRemembers_ComesAlongToAnotherState()
+	{
+		var read = WithUi(_Start, """{ "importDone": true, "zoom": 2 }""");
+
+		Assert.Equal("""{"importDone":true}""", EditorMemory.Keep(_Start, read).Ui!.ToJsonString());
+		Assert.Equal("""{"zoom":1,"importDone":true}""", EditorMemory.Keep(WithUi(_Start, """{ "zoom": 1 }"""), read).Ui!.ToJsonString());
+		Assert.Same(_Start, EditorMemory.Keep(_Start, _Start));
+		Assert.Same(read, EditorMemory.Keep(read, _Start));
+	}
+
+	[Fact]
+	public void Conflict_GoingBack_KeepsWhatTheOtherWindowRemembers()
+	{
+		var theirs = WithUi(Profile($"{Curved("roll", 3)}, {Curved("pitch", 2, "y")}"), """{ "importDone": true }""");
+		var ours = Profile($"{Curved("roll", 4)}, {Curved("pitch", 5, "y")}");
+
+		Assert.Equal(ProfileJson.Write(theirs with { Routes = Profile($"{Curved("roll", 3)}, {Curved("pitch", 5, "y")}").Routes }), ProfileJson.Write(Conflict(theirs, ours).GoBack(theirs, ours).Document));
 	}
 
 	private static Workspace Work(ProfileDocument document) => new("test", 1, document);

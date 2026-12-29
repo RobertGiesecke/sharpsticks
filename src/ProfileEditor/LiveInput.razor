@@ -4,7 +4,7 @@
 @inherits LivePart
 @if (_IsKnown || ChildContent is null)
 {
-	<LiveMark Class="@Class" IsButton="LiveMark.Of(Line.Control)" IsHat="LiveMark.HatOf(Line.Control) is not null" Hat="LiveMark.HatOf(Line.Control)" Style="@_Style"/>
+	<LiveMark Class="@Class" IsButton="LiveMark.Of(Line.Control)" IsHat="Line.End.Points is not null" Hat="Line.End.Points" Style="@_Style"/>
 }
 else
 {
@@ -28,11 +28,19 @@ else
 
 	protected override string Key => LiveControl.KeyOf(Group, Line.Origin);
 
+	/// <summary>The same part of a group as the device also reports it. Either of them lights the row.</summary>
+	protected override string? AlsoKey => Line.TwinOrigin is { } twin ? LiveControl.KeyOf(Group, twin) : null;
+
 	protected override bool Update()
 	{
 		var before = (_IsKnown, _Style);
 		var control = Values?.Controls.Of(Group, Line.Origin);
 		var value = control?.Value;
+		if (value is null or 0.0 && Line.TwinOrigin is { } twin)
+		{
+			value = Values?.Controls.Of(Group, twin)?.Value ?? value;
+		}
+
 		_IsKnown = value is not null;
 		_Style = value is not { } now ? null
 			: Line.Control is MouseAxisSourceDto ? LiveBar.OfAxis(IsMoving(control!) ? now : 0.0, 0.0)

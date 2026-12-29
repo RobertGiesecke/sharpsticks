@@ -41,6 +41,7 @@ public static class ProblemField
 			[{ Name: "curves" }, { Name: var id }, .. var rest] => OfCurve(document, id, rest, route),
 			[{ Name: "devices" }, _] => "device-assign",
 			[{ Name: "devices" }, { Name: var device }, { Name: "axes" }, { Name: var axis }, { Name: "neutral" }, ..] => RestId(device, axis),
+			[{ Name: "devices" }, _, { Name: "groups" }, { Name: var group }, ..] => GroupId(group),
 			[{ Name: "outputs" }, _, { Name: "deviceId" }] => "device-assign",
 			[{ Name: "outputs" }, _, { Name: "buttonCount" }] => "device-buttons",
 			[{ Name: "activation" }, { Name: "programs", Index: { } program }] => ProgramId(program),
@@ -52,6 +53,14 @@ public static class ProblemField
 	/// <param name="device">Its id in the profile.</param>
 	/// <param name="axis">As the profile has it.</param>
 	public static string RestId(string device, string axis) => $"rest-{device}-{axis}".ToLowerInvariant();
+
+	/// <summary>The line of a group of inputs. It opens the group, whose parts are only shown then.</summary>
+	public static string GroupId(string group) => $"group-{group}";
+
+	/// <summary>The group of inputs that a problem is about, if the device has it. Its text is below the line of the group then. Null for all others.</summary>
+	public static string? GroupOf(ProfileDocument document, ProfileProblem problem) =>
+		ProblemPlace.Split(problem.Path) is [{ Name: "devices" }, { Name: var device }, { Name: "groups" }, { Name: var group }, ..]
+		&& document.Devices?.GetValueOrDefault(device)?.Groups?.ContainsKey(group) == true ? group : null;
 
 	/// <summary>A program that the profile starts with.</summary>
 	public static string ProgramId(int index) => $"pf-program-{Text(index)}";

@@ -31,9 +31,9 @@ public sealed record PressableInputs(ImmutableHashSet<Key> Keys, ImmutableHashSe
 					AddTarget(button.Target);
 					break;
 				case ZonesRouteDto zones:
-					foreach (var zone in zones.Zones.OrEmpty())
+					foreach (var zone in zones.Bound)
 					{
-						AddTarget(zone.Target);
+						AddTarget(zone.Target!);
 					}
 
 					break;

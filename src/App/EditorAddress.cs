@@ -79,6 +79,9 @@ internal sealed class EditorAddress : IEditorKey, IDisposable
 	/// <summary>Raised after a new key, on the thread that made it.</summary>
 	public event Action? Changed;
 
+	/// <summary>Whether this run has settings or profiles of its own.</summary>
+	public static bool IsOfTestRun => Environment.GetEnvironmentVariable("SHARPSTICKS_SETTINGS") is { Length: > 0 } || Environment.GetEnvironmentVariable("SHARPSTICKS_PROFILES") is { Length: > 0 };
+
 	/// <summary>
 	/// The file for the app or for the command "editor". Beside the settings that a test run names, or beside its profile
 	/// folder; otherwise in the user's data for programs on this PC, which is not copied to others.

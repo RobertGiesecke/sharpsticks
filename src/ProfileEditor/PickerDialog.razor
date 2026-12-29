@@ -1,6 +1,7 @@
 @* The window for every choice: type to filter, arrows, Enter, Escape. It has no parameters, so a pane that renders often doesn't render it. *@
 @using Microsoft.JSInterop
 @inject IJSRuntime Js
+@inject TimeProvider Clock
 @implements IDisposable
 @if (_Page is { } question)
 {
@@ -61,8 +62,18 @@
 							@* A device that the profile doesn't have reports no values. *@
 							<span class="ctl-bar"></span>
 						}
-						<span class="nm @(row.Item.IsNew ? "pick-new" : null)">@ControlsFilter.Marked(row.Item.Text, row.TextHits)</span>
-						<span class="d nm small" title="@row.Item.Warning">@ControlsFilter.Marked(row.Item.Sub, row.SubHits)@if (row.Item.Warning is { } warning)
+						@if (row.Item is { Hardware: { } hardware, IsPartInSub: false })
+						{
+							<span class="with-hw"><span class="nm">@ControlsFilter.Marked(row.Item.Text, row.TextHits)</span><span class="d small hw">@ControlsFilter.Marked(hardware, row.HardwareHits)</span></span>
+						}
+						else
+						{
+							<span class="nm @(row.Item.IsNew ? "pick-new" : null)">@ControlsFilter.Marked(row.Item.Text, row.TextHits)</span>
+						}
+						<span class="d nm small" title="@row.Item.Warning">@ControlsFilter.Marked(row.Item.Sub, row.SubHits)@if (row.Item is { Hardware: { } behind, IsPartInSub: true })
+							{
+								<span class="hw">@ControlsFilter.Marked(behind, row.HardwareHits)</span>
+							}@if (row.Item.Warning is { } warning)
 							{
 								<span class="bad pick-warn"> · @warning</span>
 							}</span>
@@ -232,7 +243,7 @@
 		if (text.Length > 0)
 		{
 			// Not for each letter.
-			await Task.Delay(400);
+			await Task.Delay(TimeSpan.FromMilliseconds(400), Clock);
 		}
 
 		if (number != _Searches)
@@ -265,7 +276,7 @@
 	private async Task CheckAsync(Func<string, Task<string?>> check, string text, int number)
 	{
 		// Not for each letter.
-		await Task.Delay(150);
+		await Task.Delay(TimeSpan.FromMilliseconds(150), Clock);
 		if (number != _Checks)
 		{
 			return;
@@ -389,7 +400,7 @@
 	{
 		while (ReferenceEquals(_Used, used))
 		{
-			await Task.Delay(ListenDetector.UpdatePause);
+			await Task.Delay(ListenDetector.UpdatePause, Clock);
 			if (ReferenceEquals(_Used, used))
 			{
 				Listen();

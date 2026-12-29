@@ -182,6 +182,10 @@ public static class DevicesEdits
 			? output
 			: output with { Axes = axes, ButtonCount = buttons });
 
+	/// <summary>An id for a new input device. The ids of the library's other devices are not free: the device would become one of them.</summary>
+	public static string NewInputId(ProfileDocument document, string name) =>
+		NewId([..document.Devices?.Keys ?? [], ..document.Followed?.Library?.Keys ?? [], ..document.Followed?.Own?.Keys ?? []], name, "device");
+
 	/// <summary>An id made from the name, such as "leftStick". Nobody sees it in the editor, but it is in the file.</summary>
 	public static string NewId(IEnumerable<string> used, string name, string fallback)
 	{

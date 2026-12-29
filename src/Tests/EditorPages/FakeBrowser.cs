@@ -1,0 +1,416 @@
+// BL0016: this is the browser, it doesn't call one.
+#pragma warning disable BL0016
+
+using System.Text.Json;
+using Microsoft.AspNetCore.Components;
+using Microsoft.JSInterop;
+using SharpSticks.ProfileEditor;
+
+namespace SharpSticks.Tests.EditorPages;
+
+/// <summary>
+/// The parts of a browser that the editor asks for: elements by their id or a selector, the focus, the storage and the history.
+/// It has no layout: every element is at 0, 0 and has no size, only the pane of the pictures knows how much room it has. Checks of places, widths, scrolling and dragging need a real one.
+/// </summary>
+internal sealed class FakeBrowser : BrowserObject, IJSInProcessRuntime
+{
+	// What a script of the page has set. Blazor doesn't know of it.
+	private readonly Dictionary<ElementPath, Dictionary<string, string>> _Set = [];
+	// What a field shows, and what the page had given it then.
+	private readonly Dictionary<ElementPath, (string? Given, string Shown)> _Typed = [];
+	private readonly Dictionary<string, string> _Local = [];
+	private readonly Dictionary<string, string> _Session = [];
+	private readonly PicturesScript _Pictures = new();
+	private ElementPath? _Focus;
+
+	public PageRenderer Renderer { get; set; } = null!;
+	public PageNavigation Navigation { get; } = new();
+
+	/// <summary>The element of the event that is handled right now.</summary>
+	public PageElement? EventTarget { get; set; }
+
+	/// <summary>What the pointer is on.</summary>
+	public PageElement? Hovered { get; set; }
+
+	/// <summary>The page has kept the browser from handling the last event too.</summary>
+	public bool IsPrevented { get; set; }
+
+	/// <summary>The whole text of this field is selected, so that typing replaces it.</summary>
+	public ElementPath? Selected { get; set; }
+
+	/// <summary>Events that a script has caused. They are raised after the one that is handled now.</summary>
+	public Queue<(ElementPath Path, string Name, EventArgs Args)> Caused { get; } = [];
+
+	/// <summary>Null while the page itself has it, as after the element with the focus is gone.</summary>
+	public PageElement? Focused => _Focus is { } path ? Renderer.At(path) : null;
+
+	/// <summary>A page is loaded. Only the storage and the history stay.</summary>
+	public void Clear()
+	{
+		_Set.Clear();
+		_Typed.Clear();
+		Caused.Clear();
+		(_Focus, Hovered, Selected, EventTarget, IsPrevented) = (null, null, null, null, false);
+	}
+
+	/// <summary>Adds what Blazor's own tree doesn't have.</summary>
+	public void Complete(PageElement body)
+	{
+		foreach (var element in body.Descendants)
+		{
+			element.IsFocused = element.Path == _Focus;
+			if (_Typed.TryGetValue(element.Path, out var typed))
+			{
+				if (typed.Given == element["value"])
+				{
+					element.Set("value", typed.Shown);
+				}
+				else
+				{
+					_Typed.Remove(element.Path);
+				}
+			}
+
+			if (_Set.TryGetValue(element.Path, out var set))
+			{
+				foreach (var (name, value) in set)
+				{
+					element.Set(name, value);
+				}
+			}
+		}
+	}
+
+	/// <summary>Puts a text into a field. It stays there until the page gives the field another one.</summary>
+	public void Type(PageElement field, string text)
+	{
+		_Typed[field.Path] = (_Typed.TryGetValue(field.Path, out var before) ? before.Given : field["value"], text);
+		Renderer.Forget();
+	}
+
+	/// <summary>The page has got the text of a field, so the field shows what the page has made of it.</summary>
+	public void Settle(ElementPath path)
+	{
+		if (_Typed.TryGetValue(path, out var typed) && typed.Given is not null)
+		{
+			_Typed.Remove(path);
+			Renderer.Forget();
+		}
+	}
+
+	public void Focus(PageElement? element)	{
+		if (element?.Path == _Focus || element?.IsDisabled == true)
+		{
+			return;
+		}
+
+		Selected = null;
+		if (Focused is { } before)
+		{
+			Caused.Enqueue((before.Path, "onblur", new FocusEventArgsOf("blur")));
+			Caused.Enqueue((before.Path, "onfocusout", new FocusEventArgsOf("focusout")));
+		}
+
+		_Focus = element?.Path;
+		Renderer.Forget();
+		if (element is not null)
+		{
+			Caused.Enqueue((element.Path, "onfocus", new FocusEventArgsOf("focus")));
+			Caused.Enqueue((element.Path, "onfocusin", new FocusEventArgsOf("focusin")));
+		}
+	}
+
+	private sealed class FocusEventArgsOf : Microsoft.AspNetCore.Components.Web.FocusEventArgs
+	{
+		public FocusEventArgsOf(string type) => Type = type;
+	}
+
+	protected override object? Wrap(object? result) => Wrapped(result);
+
+	private object? Wrapped(object? result) => result switch
+	{
+		PageElement element => new ElementObject(this, element),
+		IEnumerable<PageElement> elements => new ListObject(this, [..elements]),
+		_ => result,
+	};
+
+	protected override object? Call(string name, object?[] args)
+	{
+		switch (name)
+		{
+			case "document.getElementById":
+				return Renderer.Page.Descendants.FirstOrDefault(element => element.Id == (string)args[0]!);
+			case "document.querySelector":
+				return Renderer.Page.Find((string)args[0]!);
+			case "document.querySelectorAll":
+				return Renderer.Page.All((string)args[0]!);
+			case "document.hasFocus":
+				return true;
+			case "document.elementFromPoint":
+				return Hovered;
+			case "getSelection":
+				return null;
+			case "localStorage.getItem":
+				return _Local.GetValueOrDefault((string)args[0]!);
+			case "localStorage.setItem":
+				_Local[(string)args[0]!] = (string)args[1]!;
+				return null;
+			case "sessionStorage.getItem":
+				return _Session.GetValueOrDefault((string)args[0]!);
+			case "sessionStorage.setItem":
+				_Session[(string)args[0]!] = (string)args[1]!;
+				return null;
+			case "sessionStorage.removeItem":
+				_Session.Remove((string)args[0]!);
+				return null;
+			case "history.replaceState":
+				return null;
+			// Nobody chooses a file here.
+			case "Blazor._internal.InputFile.init":
+				return null;
+			case "history.go":
+				Navigation.Go((int)args[0]!);
+				return null;
+			case "Blazor._internal.domWrapper.focus":
+				var id = ((ElementReference)args[0]!).Id;
+				Focus(Renderer.Page.Descendants.FirstOrDefault(element => element.ReferenceId == id)
+				      ?? throw new JSException("The element to focus is not in the page."));
+				return null;
+			case "import":
+				return (string)args[0]! switch
+				{
+					// The pointer is never moved.
+					"./pointer.js" => new SilentObject { Results = { ["moved"] = new TaskCompletionSource().Task } },
+					"./pictures.js" => _Pictures,
+					// The window is in front.
+					"./focus.js" => new SilentObject { Results = { ["watch"] = true } },
+					var other => throw Unknown(other),
+				};
+			case "new Event":
+				return new EventObject(this, (string)args[0]!);
+			case "sharpsticksTheme":
+				return null;
+			default:
+				throw Unknown(name);
+		}
+	}
+
+	protected override object? Get(string name) => name switch
+	{
+		"document.activeElement" => Focused ?? Renderer.Page,
+		"window.event" => EventTarget is null ? null : new EventObject(this, string.Empty),
+		"history.state" => Navigation.State,
+		"screen.height" or "innerHeight" => 900.0,
+		"innerWidth" => 1440.0,
+		_ => throw Unknown(name),
+	};
+
+	private sealed class EventObject(FakeBrowser browser, string type) : BrowserObject
+	{
+		public string Type { get; } = type;
+
+		protected override object? Wrap(object? result) => browser.Wrapped(result);
+
+		protected override object? Call(string name, object?[] args)
+		{
+			if (name != "preventDefault")
+			{
+				throw Unknown(name);
+			}
+
+			browser.IsPrevented = true;
+			return null;
+		}
+
+		protected override object? Get(string name) => name switch
+		{
+			"target" => browser.EventTarget,
+			"pointerType" => "mouse",
+			_ => throw Unknown(name),
+		};
+	}
+
+	/// <summary>How often the page has asked for the file of a picture. It gets none.</summary>
+	public int PicturesAsked => _Pictures.Asked;
+
+	/// <summary>The script of the pictures. It only says how much room they have, and has none of their files.</summary>
+	private sealed class PicturesScript : BrowserObject
+	{
+		private DotNetObjectReference<PicturesPane>? _Pane;
+
+		public int Asked { get; private set; }
+
+		protected override object? Call(string name, object?[] args)
+		{
+			switch (name)
+			{
+				case "watch":
+					_Pane = (DotNetObjectReference<PicturesPane>)args[2]!;
+					return this;
+				case "measure":
+					_Pane!.Value.OnSize(740.0, 420.0);
+					return null;
+				case "show":
+					Asked++;
+					return null;
+				default:
+					return null;
+			}
+		}
+	}
+
+	private sealed class ListObject(FakeBrowser browser, IReadOnlyList<PageElement> elements) : BrowserObject
+	{
+		protected override object? Wrap(object? result) => browser.Wrapped(result);
+
+		protected override object? Call(string name, object?[] args) =>
+			name == "item" ? elements.ElementAtOrDefault((int)args[0]!) : throw Unknown(name);
+
+		protected override object? Get(string name) => name == "length" ? elements.Count : throw Unknown(name);
+	}
+
+	private sealed class ElementObject(FakeBrowser browser, PageElement element) : BrowserObject
+	{
+		protected override object? Wrap(object? result) => browser.Wrapped(result);
+
+		// The object goes on when the page changes, so it shows the element as it is now.
+		private PageElement Now => browser.Renderer.At(element.Path) ?? element;
+
+		protected override object? Call(string name, object?[] args)
+		{
+			switch (name)
+			{
+				case "focus":
+					browser.Focus(Now);
+					return null;
+				case "select":
+					browser.Selected = element.Path;
+					return null;
+				case "click":
+					if (Now is not { IsDisabled: false } now)
+					{
+						return null;
+					}
+
+					browser.Caused.Enqueue((element.Path, "onclick", new Microsoft.AspNetCore.Components.Web.MouseEventArgs { Type = "click" }));
+					if (now["type"] is "checkbox" or "radio")
+					{
+						browser.Caused.Enqueue((element.Path, "onchange", new ChangeEventArgs { Value = !now.IsChecked }));
+					}
+
+					return null;
+				case "dispatchEvent":
+					browser.Caused.Enqueue((element.Path, $"on{((EventObject)args[0]!).Type}", new ChangeEventArgs { Value = Now.Value }));
+					return true;
+				case "matches":
+					return Now.Matches((string)args[0]!);
+				case "closest":
+					return Now.Closest((string)args[0]!);
+				case "querySelector":
+					return Now.Find((string)args[0]!);
+				case "querySelectorAll" or "getElementsByTagName":
+					return Now.All((string)args[0]!);
+				case "isSameNode":
+					return args[0] is ElementObject other && other.Is(element);
+				case "getAttribute":
+					return Now[(string)args[0]!];
+				case "setAttribute":
+					if (!browser._Set.TryGetValue(element.Path, out var set))
+					{
+						browser._Set[element.Path] = set = [];
+					}
+
+					set[(string)args[0]!] = (string)args[1]!;
+					browser.Renderer.Forget();
+					return null;
+				case "removeAttribute":
+					browser._Set.GetValueOrDefault(element.Path)?.Remove((string)args[0]!);
+					browser.Renderer.Forget();
+					return null;
+				case "checkVisibility":
+					return true;
+				case "getBoundingClientRect":
+					return new { left = 0.0, top = 0.0, right = 0.0, bottom = 0.0, width = 0.0, height = 0.0, x = 0.0, y = 0.0 };
+				case "scrollIntoView" or "scrollBy" or "setPointerCapture":
+					return null;
+				default:
+					throw Unknown(name);
+			}
+		}
+
+		private bool Is(PageElement other) => element.Path == other.Path;
+
+		protected override object? Get(string name) => name switch
+		{
+			"id" => Now.Id ?? string.Empty,
+			"tagName" => Now.Tag.ToUpperInvariant(),
+			"type" => Now["type"] ?? "text",
+			"href" => Now["href"],
+			"disabled" => Now.IsDisabled,
+			"checked" => Now.IsChecked,
+			"selected" => Now is var option && option.Closest("select")?.Value == option.Value,
+			"isConnected" => browser.Renderer.At(element.Path) is not null,
+			"textContent" => Now.RawText,
+			"text" => Now.Text,
+			"value" => Now.Value,
+			"options" => Now.All("option"),
+			"parentElement" => Now.Parent,
+			"lastElementChild" => Now.Children.LastOrDefault(),
+			"labels" => Now.Closest("label") is { } label ? (IEnumerable<PageElement>)[label] : [],
+			"style" => new SilentObject(),
+			"scrollTop" or "scrollLeft" or "scrollWidth" or "scrollHeight" or "clientWidth" or "clientHeight" or "offsetTop" or "offsetHeight" => 0.0,
+			_ => throw Unknown(name),
+		};
+
+		protected override void Set(string name, object? value)
+		{
+			if (name == "value")
+			{
+				browser.Type(Now, (string)value!);
+			}
+			else if (name is not ("scrollTop" or "scrollLeft"))
+			{
+				throw Unknown(name);
+			}
+		}
+	}
+}
+
+/// <summary>The address and the history of the browser.</summary>
+internal sealed class PageNavigation : NavigationManager
+{
+	private readonly List<(string Uri, string? State)> _Entries = [];
+	private int _At;
+
+	public PageNavigation()
+	{
+		const string address = "http://localhost:1/";
+		Initialize(address, $"{address}#token={EditorHost.Token}");
+		_Entries.Add((Uri, null));
+	}
+
+	/// <summary>Blazor wraps what the page gives to an entry.</summary>
+	public JsonElement State => _Entries[_At].State is { } state ? JsonSerializer.SerializeToElement(new { userState = state }) : default;
+
+	protected override void NavigateToCore(string uri, NavigationOptions options)
+	{
+		if (!options.ReplaceHistoryEntry)
+		{
+			_Entries.RemoveRange(++_At, _Entries.Count - _At);
+			_Entries.Add(default);
+		}
+
+		_Entries[_At] = (ToAbsoluteUri(uri).AbsoluteUri, options.HistoryEntryState);
+		Uri = _Entries[_At].Uri;
+	}
+
+	public void Go(int by)
+	{
+		if (_At + by >= 0 && _At + by < _Entries.Count)
+		{
+			_At += by;
+			Uri = _Entries[_At].Uri;
+			NotifyLocationChanged(isInterceptedLink: false);
+		}
+	}
+}

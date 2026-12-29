@@ -29,7 +29,25 @@ public sealed record ControlLine
 		init;
 	}
 
+	/// <summary>The same part of a group as the device also reports it: "Hat 1 right" of "Button 18". Both are one line. Null if there is none.</summary>
+	public HatSourceDto? Twin { get; init; }
+
+	/// <summary>The device's words for it that <see cref="Label"/> doesn't have, "Button 18, Hat 1 right", if it is in a group. Dim behind it. Null for none.</summary>
+	public string? Hardware { get; init; }
+
+	/// <summary><see cref="Label"/> is the name that is shown, not one that the user gave it.</summary>
+	public bool IsCalledByLabel => End.Name == Label;
+
+	/// <summary>Everything else that a filter or a search finds it by. Empty without a group.</summary>
+	public ImmutableArray<string> Words { get; init; } = [];
+
 	public required Endpoint End { get; init; }
+
+	/// <summary><see cref="Origin"/> of <see cref="Twin"/>.</summary>
+	public string? TwinOrigin => Twin is { } twin ? RouteText.HatName(twin.Hat, twin.Direction) : null;
+
+	/// <summary>Whether it is the line of a control, by either word that the device has for it.</summary>
+	public bool Is(string? origin) => origin is not null && (origin == Origin || Twin is not null && origin == TwinOrigin);
 
 	/// <summary>What a state is, if its name is the user's and doesn't say that.</summary>
 	public string? About { get; init; }
@@ -45,6 +63,10 @@ public sealed record ControlLine
 
 	/// <summary>The outputs or inputs named in <see cref="Use"/>, for their links. Null if there are none.</summary>
 	public Endpoint? UseEnd { get; init; }
+
+	/// <summary>How much of a use is the device in front of the first name, as in "VJoy1 · Button 4". Where there is no room it is what gives way first.</summary>
+	/// <param name="use"><see cref="Use"/>, or the first of <see cref="Uses"/>.</param>
+	public int DeviceIn(string use) => UseEnd?.Links.FirstOrDefault() is { Group.Length: > 0 } end && use.StartsWith($"{end.Group} · ", StringComparison.Ordinal) ? end.Group.Length + 3 : 0;
 
 	/// <summary>The route to open. Null if nothing but a mode uses the control here.</summary>
 	public RouteDto? Route { get; init; }
@@ -428,12 +450,14 @@ public sealed class ControlsModel
 		return uses;
 	}
 
-	/// <summary>The inputs that a computed one reads, and where the list has them.</summary>
-	public static List<(string Setting, Endpoint End, string Group, string Origin)> Reads(Workspace work, ComputedSourceDto source)
+	/// <summary>The inputs that a computed one reads without a setting that shows them, see <see cref="ComputedInputs.ReadHidden"/>.</summary>
+	public static List<Endpoint> HiddenReads(Workspace work, ComputedSourceDto source)
 	{
 		var model = new ControlsModel(work);
-		return [..model.Reads(source).Select(static read => (read.Setting, read.End, read.Id.Group, read.Id.Origin))];
+		return [..ComputedInputs.ReadHidden(work.Kinds, source).DistinctBy(input => model.Id(input)).Where(input => model.Id(input) is not null).Select(model.End)];
 	}
+
+	private Endpoint End(object input) => input is AxisSourceDto axis ? _Text.Source(axis) : _Text.Source((ButtonSourceDto)input);
 
 	private IEnumerable<(string Setting, Endpoint End, ControlId Id)> Reads(ComputedSourceDto source)
 	{
@@ -441,7 +465,7 @@ public sealed class ControlsModel
 		{
 			if (Id(input) is { } id)
 			{
-				yield return (setting, input is AxisSourceDto axis ? _Text.Source(axis) : _Text.Source((ButtonSourceDto)input), id);
+				yield return (setting, End(input), id);
 			}
 		}
 	}
@@ -610,7 +634,7 @@ public sealed class ControlsModel
 
 	private string Does(RouteLine line) => line.Route switch
 	{
-		ZonesRouteDto zones => string.Join(", ", zones.Zones.OrEmpty().Select(zone => _Text.Target(zone.Target).Name).Distinct()),
+		ZonesRouteDto zones => string.Join(", ", zones.Bound.Select(zone => _Text.Target(zone.Target!).Name).Distinct()),
 		MacroRouteDto => $"Macro ({line.Output.Name})",
 		_ => line.Target,
 	};
@@ -618,7 +642,7 @@ public sealed class ControlsModel
 	/// <summary>The outputs that <see cref="Does"/> names.</summary>
 	private Endpoint? Ends(RouteLine line) => line.Route switch
 	{
-		ZonesRouteDto zones => Endpoint.Join(zones.Zones.OrEmpty().Select(zone => _Text.Target(zone.Target)).DistinctBy(static end => end.Name), ", "),
+		ZonesRouteDto zones => Endpoint.Join(zones.Bound.Select(zone => _Text.Target(zone.Target!)).DistinctBy(static end => end.Name), ", "),
 		MacroRouteDto => null,
 		_ => line.Output,
 	};
@@ -647,6 +671,9 @@ public sealed class ControlsModel
 				}
 			}
 
+			// The profile knows them from the groups too.
+			DeviceInput[] grouped = [..(device.Groups?.Values ?? []).SelectMany(static known => GroupParts.InOrder(known)).SelectMany(static part => part.Part.Inputs)];
+			axes.UnionWith(grouped.Select(static input => input.Axis).OfType<Axis>());
 			axes.UnionWith(UsedAxes(group));
 			axes.UnionWith(reported.Select(static control => control.Axis).OfType<Axis>());
 			var lines = ImmutableArray.CreateBuilder<ControlLine>();
@@ -656,26 +683,33 @@ public sealed class ControlsModel
 			}
 
 			foreach (var button in Buttons(group, identity?.ButtonCount, device.Buttons?.Keys)
-				         .Union(reported.Select(static control => control.Button).OfType<int>()).Order())
+				         .Union(reported.Select(static control => control.Button).OfType<int>()).Union(grouped.Select(static input => input.Button).OfType<int>()).Order())
 			{
 				lines.Add(Line(group, new DeviceButtonSourceDto { Device = alias, Button = button }));
 			}
 
 			// Four rows per hat. A diagonal has one once something uses it or it has a name of its own.
-			foreach (var hat in HatRows.Hats(hatCounts.GetValueOrDefault(alias), device.Hats?.Keys, UsedNumbers(group, "Hat "), reported.Select(static control => control.Hat).OfType<int>()))
+			foreach (var hat in HatRows.Hats(hatCounts.GetValueOrDefault(alias), device.Hats?.Keys, UsedNumbers(group, "Hat ").Union(grouped.Select(static input => input.Hat).OfType<int>()), reported.Select(static control => control.Hat).OfType<int>()))
 			{
 				var named = device.Hats?.GetValueOrDefault(hat.ToString(System.Globalization.CultureInfo.InvariantCulture));
 				foreach (var direction in Enum.GetValues<HatDirection>())
 				{
+					var input = DeviceInput.OfHat(hat, direction);
+					if (InputNames.Lead(device, input) != input)
+					{
+						// The line of the button stands for both.
+						continue;
+					}
+
 					var line = Line(group, new HatSourceDto { Device = alias, Hat = hat, Direction = direction });
-					if (HatRows.Has(direction, named, line.InProfile, allDirections))
+					if (HatRows.Has(direction, named, line.InProfile, allDirections || grouped.Contains(input)))
 					{
 						lines.Add(line);
 					}
 				}
 			}
 
-			groups.Add(new(group, device.Name ?? alias, DeviceWaits.Hint(_Work, alias, device) ?? identity?.ProductName ?? "Not assigned to a device", lines.ToImmutable())
+			groups.Add(new(group, device.Name ?? alias, DeviceWaits.Hint(_Work, alias, device) ?? identity?.ProductName ?? "Not assigned to a device", InGroups(alias, device, lines.ToImmutable()))
 			{
 				Device = devices.ContainsKey(alias) ? alias : null,
 				Wait = DevicesView.Find(_Work)?.StateOf(alias) is { } state and (DeviceState.Missing or DeviceState.Unclear)
@@ -706,6 +740,54 @@ public sealed class ControlsModel
 		// Always there, because the States tab shows it. The Inputs tab has no button for it.
 		groups.Add(new(States.Group, States.GroupName, null, [..States.All(_Document).Select(State)]));
 		return groups.ToImmutable();
+	}
+
+	/// <summary>
+	/// Calls the inputs of groups by their parts and puts those of a group together, in the order of its parts, where the
+	/// first of them stands.
+	/// </summary>
+	private static ImmutableArray<ControlLine> InGroups(string alias, DeviceDto device, ImmutableArray<ControlLine> lines)
+	{
+		if (device.Groups is not { Count: > 0 } groups)
+		{
+			return lines;
+		}
+
+		var parts = new Dictionary<string, List<ControlLine>>();
+		var order = new List<object>();
+		foreach (var line in lines)
+		{
+			if (DeviceInput.Of(line.Control) is not { } input || InputNames.GroupOf(device, input) is not { } grouped)
+			{
+				order.Add(line);
+				continue;
+			}
+
+			if (!parts.TryGetValue(grouped.Id, out var together))
+			{
+				parts[grouped.Id] = together = [];
+				order.Add(together);
+			}
+
+			together.Add(line with
+			{
+				Label = InputNames.Shown(device, input),
+				Twin = grouped.Part is { Button: not null, Hat: { } hat, Direction: { } direction } ? new() { Device = alias, Hat = hat, Direction = direction } : null,
+
+				Hardware = InputNames.Beside(device, input),
+				Words = InputNames.SearchWords(device, input),
+			});
+		}
+
+		foreach (var (id, together) in parts)
+		{
+			string[] places = [..GroupParts.InOrder(groups[id]).Select(static part => part.Kind.Key)];
+			var sorted = together.OrderBy(line => Array.IndexOf(places, InputNames.GroupOf(device, DeviceInput.Of(line.Control)!.Value)!.Kind.Key)).ToList();
+			together.Clear();
+			together.AddRange(sorted);
+		}
+
+		return [..order.SelectMany(static entry => entry is ControlLine line ? [line] : (IEnumerable<ControlLine>)entry)];
 	}
 
 	private ControlLine State(StateEntry entry) => Line(States.Group, new ComputedButtonSourceDto { Source = entry.Id }) with
@@ -941,7 +1023,7 @@ public sealed class ControlsModel
 		{
 			ButtonRouteDto button => [Id(button.Target)],
 			AxisRouteDto axis => [Id(axis.Target)],
-			ZonesRouteDto zones => zones.Zones.OrEmpty().Select(zone => Id(zone.Target)),
+			ZonesRouteDto zones => zones.Bound.Select(zone => Id(zone.Target!)),
 			AxisToMouseRouteDto mouse => [Id(mouse.Direction)],
 			AxisToScrollRouteDto scroll => [Id(scroll.Axis)],
 			MacroRouteDto macro => Steps(macro.OnPress).Concat(Steps(macro.OnRelease)).Select(static id => (ControlId?)id),
@@ -996,11 +1078,15 @@ public sealed class ControlsModel
 	{
 		ComputedButtonSourceDto computed => ComputedId(computed.Source),
 		DeviceButtonSourceDto button => new(DeviceGroup(button.Device), ButtonLabel(button.Button)),
-		HatSourceDto hat => new(DeviceGroup(hat.Device), RouteText.HatName(hat.Hat, hat.Direction)),
+		HatSourceDto hat => new(DeviceGroup(hat.Device), InputNames.Word(InputNames.Lead(DeviceOf(hat.Device), DeviceInput.OfHat(hat.Hat, hat.Direction)))),
 		KeySourceDto key => Id(key.Key),
 		MouseButtonSourceDto mouse => new(MouseGroup, MouseButtonLabel(mouse.Button.Index)),
 		_ => null,
 	};
+
+	private DeviceDto? DeviceOf(string alias) =>
+		_Document.Devices is not { } devices ? null
+		: devices.GetValueOrDefault(alias) ?? devices.FirstOrDefault(device => ProfileIds.Comparer.Equals(device.Key, alias)).Value;
 
 	private static ControlId Id(AxisTargetDto target) => new(DeviceGroup(target.Output), Label(target.Axis));
 
