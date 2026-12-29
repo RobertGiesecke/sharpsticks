@@ -125,7 +125,7 @@ public sealed class RouteRowsBuilder
 			Output = row.Block is null ? Output(text, row.Line) : "Blocked",
 			InputEnd = row.Line.Input,
 			OutputEnd = row.Block is null ? text.Outputs(route).FirstOrDefault() : null,
-			Spark = row.Block is null ? Spark(document, route) : null,
+			Spark = row.Block is null ? Spark(document, route, work.Kinds) : null,
 			Shape = row.Block is { } block ? OverrideText.Shape(route, block) : Shape(document, route),
 			Modifier = row.Block is null && route is not ZonesRouteDto && HasShape(route)
 				? new CardSubject.Modifier((Modifier(route) as CurveReferenceDto)?.Curve, route.Id)
@@ -203,7 +203,7 @@ public sealed class RouteRowsBuilder
 		_ => [],
 	};
 
-	private string? Spark(ProfileDocument document, RouteDto route)
+	private string? Spark(ProfileDocument document, RouteDto route, CustomKinds? kinds)
 	{
 		if (!HasShape(route))
 		{
@@ -212,10 +212,10 @@ public sealed class RouteRowsBuilder
 
 		// A blended curve is drawn as it is with the lever at rest.
 		var modifier = SharedModifiers.Resolve(document, Modifier(route)) is BlendedCurveDto blended ? blended.Normal : Modifier(route);
-		//TODO: modifiers other than plain curves, once the library's AxisSimulator can run them without a device.
 		if (RouteModifier.Curve(document, modifier) is not { } curve)
 		{
-			return null;
+			// Any other modifier the page can run, with its levers at rest and its buttons released.
+			return RouteSimulation.For(document, modifier, kinds) is { } simulation ? Path(simulation) : null;
 		}
 
 		var dto = curve.Dto ?? new CurveDto();
@@ -225,6 +225,20 @@ public sealed class RouteRowsBuilder
 		}
 
 		return path;
+	}
+
+	private static string Path(RouteSimulation simulation)
+	{
+		Span<double> outputs = stackalloc double[SparkSteps + 1];
+		simulation.Sweep(outputs);
+		var path = new StringBuilder(SparkSteps * 10);
+		for (var step = 0; step <= SparkSteps; step++)
+		{
+			var x = -1.0 + 2.0 * step / SparkSteps;
+			path.Append(CultureInfo.InvariantCulture, $"{(step == 0 ? 'M' : 'L')}{13 + 12 * x:0.0} {9 - 8 * outputs[step]:0.0}");
+		}
+
+		return path.ToString();
 	}
 
 	private static string Path(IRuntimeAxisModifier modifier)

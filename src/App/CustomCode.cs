@@ -80,10 +80,12 @@ internal sealed partial class CustomCode(
 			.GroupBy(static property => property.Name).ToDictionary(static group => group.Key, static group => group.Last().Value);
 		var assembly = Value("AssemblyName") ?? CustomCodeTemplate.ExtensionsProject;
 		var isTrusted = record.Sources.Values.Any(source => source.IsTrusted(folder));
+		var id = Value("PackageId") ?? assembly;
 		return new()
 		{
 			Folder = folder,
-			Id = Value("PackageId") ?? assembly,
+			Id = id,
+			Script = isTrusted ? ScriptOf(folder, id) : null,
 			Version = Value("Version") ?? Value("VersionPrefix") ?? "1.0.0",
 			IsTrusted = isTrusted,
 			OldOwner = isTrusted ? null : ownerId,
@@ -141,7 +143,10 @@ internal sealed partial class CustomCode(
 
 	private static bool IsSame(string one, string other) => string.Equals(one, other, StringComparison.OrdinalIgnoreCase);
 
-	public CodeSolution Create(string id) => Try(() =>
+	public CodeSolution Create(string id) => Create(id, () => CustomCodeTemplate.Files(id, version));
+
+	/// <param name="files">Only asked for once the id is known to be good.</param>
+	private CodeSolution Create(string id, Func<IEnumerable<(string Name, string Text)>> files) => Try(() =>
 	{
 		lock (_Gate)
 		{
@@ -154,7 +159,7 @@ internal sealed partial class CustomCode(
 			var folder = Path.Combine(root, id.ToLowerInvariant());
 			// First, so that nobody who sees the folder has to ask about it.
 			Trust(id, folder);
-			WriteFiles(folder, id);
+			WriteFiles(folder, files());
 			return Read(folder, _File.Read())!;
 		}
 	});
@@ -359,13 +364,13 @@ internal sealed partial class CustomCode(
 	private static bool IsMissing(string folder) =>
 		!Directory.Exists(folder) || !Directory.EnumerateFileSystemEntries(folder).Any();
 
-	private void WriteFiles(string folder, string id)
+	private void WriteFiles(string folder, IEnumerable<(string Name, string Text)> files)
 	{
 		// Written elsewhere and then moved: a folder that exists is taken as complete.
 		var temporary = Path.Combine(root, $"{TemporaryPrefix}{Guid.NewGuid():N}");
 		try
 		{
-			foreach (var (name, text) in CustomCodeTemplate.Files(id, version))
+			foreach (var (name, text) in files)
 			{
 				var path = Path.Combine(temporary, name);
 				Directory.CreateDirectory(Path.GetDirectoryName(path)!);

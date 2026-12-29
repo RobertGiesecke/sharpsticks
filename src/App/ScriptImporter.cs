@@ -74,6 +74,20 @@ internal sealed partial class ScriptImporter(IScriptProcessRunner processes, Scr
 		}
 	}
 
+	public string? ReadScript(string path) => ReadText(path);
+
+	internal static string? ReadText(string path)
+	{
+		try
+		{
+			return File.Exists(path) ? File.ReadAllText(path) : null;
+		}
+		catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+		{
+			return null;
+		}
+	}
+
 	/// <summary>The path names a script that can export its setup, as far as its text tells.</summary>
 	internal static void CheckScript(string path)
 	{

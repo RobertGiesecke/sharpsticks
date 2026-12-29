@@ -1,0 +1,192 @@
+using SharpSticks.Profiles;
+
+namespace SharpSticks.Tests;
+
+/// <summary>A profile as a C# script. That it does the same is in <see cref="ProfileExporterTests"/>.</summary>
+public sealed class ProfileScriptTests
+{
+	private static ExportedScript Export(string json, CustomKinds? types = null) =>
+		ProfileScript.Export(LoadedProfile.FromDocument(ProfileJson.Parse(json)), types, "1.2.3");
+
+	private static string Profile(string parts, string name = "Test") =>
+		$$"""{ "formatVersion": {{ProfileDocument.CurrentFormatVersion}}, "id": "p-1", "name": {{JsonSerializer.Serialize(name)}}, {{parts}} }""";
+
+	[Theory]
+	[InlineData("Left stick", "leftStick")]
+	[InlineData("VPC-Stick (L)", "vPCStickL")]
+	[InlineData("3rd", "_3rd")]
+	[InlineData("event", "@event")]
+	[InlineData("höhe", "höhe")]
+	[InlineData("…", "kind1")]
+	[InlineData(null, "kind1")]
+	public void Names_FollowTheRule(string? name, string expected) => Assert.Equal(expected, new ScriptNames().Unique(name, "kind"));
+
+	[Fact]
+	public void Names_AreUnique()
+	{
+		var names = new ScriptNames();
+		Assert.Equal(["fire", "fire2", "fire3", "@event", "event2", "kind1", "kind2"],
+			((string[])["fire", "Fire", "fire!", "event", "Event", "-", "+"]).Select(name => names.Unique(name, "kind")));
+	}
+
+	/// <summary>A profile can come from somebody else, and its names must not become code.</summary>
+	[Fact]
+	public void TextOfTheProfile_NeverBecomesCode()
+	{
+		string[] nasty =
+		[
+			"\"); System.IO.File.Delete(\"x\"); (\"", "a\nthrow new Exception();\n//", "b\r\u2028throw null;\u2029\u0085throw null;", "*/ throw null; /*", "\\", "\\u0022); throw null; //",
+			"{0}", "\u202Ereversed", "#:package Evil@1.0.0",
+		];
+		foreach (var text in nasty)
+		{
+			var name = JsonSerializer.Serialize(text);
+			var script = Export(Profile(
+				$$"""
+				"packages": [{ "id": {{name}}, "version": "1.0.0" }, { "id": "Good", "version": {{name}} }],
+				"devices": { "stick": { "name": {{name}}, "axes": { "x": { "name": {{name}} } }, "identities": { "windows": { "productName": {{name}} }, "linux": { "productName": {{name}} } } } },
+				"outputs": { "out": { "deviceId": 1, "axisNames": { "x": {{name}} } } },
+				"curves": { "c": { "kind": "curve", "name": {{name}}, "max": 0.5 } },
+				"layers": [{ "id": "main" }, { "id": "m", "name": {{name}} }],
+				"layerControls": [{ "kind": "hold", "id": "h", "source": { "kind": "process", "program": {{name}}, "condition": "running" }, "layer": "m" }],
+				"routes": [
+					{ "id": "r", "kind": "axis", "layer": "m", "source": { "kind": "axis", "device": "stick", "axis": "x" }, "target": { "output": "out", "axis": "x" }, "modifier": { "kind": "ref", "curve": "c" } },
+					{ "id": "u", "kind": "unsupported", "layer": "main", "description": {{name}} }
+				]
+				""", text));
+
+			var run = CompiledScript.Run(script.Text);
+			Assert.Equal(text, run.Name);
+			Assert.Equal(text, Assert.Single(run.Layers).Name);
+			Assert.Equal(text, Assert.Single(run.Inputs).Name);
+			Assert.Equal(2, run.Routes.Length);
+			Assert.Equal(["#:package SharpSticks.Editor@1.2.3"], script.Text.Split('\n').Where(static line => line.StartsWith("#:", StringComparison.Ordinal)));
+		}
+	}
+
+	[Fact]
+	public void Devices_AreDeclared_AndUnknownOnesKeepTheirNumber()
+	{
+		var known = OperatingSystem.IsWindows() ? "windows" : "linux";
+		var script = Export(Profile(
+			$$"""
+			"devices": {
+				"a": { "identities": { "{{known}}": { "productName": "Stick", "productGuid": "11111111-2222-3333-4444-555555555555" } } },
+				"b": { "name": "Not here" }
+			},
+			"outputs": { "vjoy": { "deviceId": 3, "buttonCount": 12, "axes": ["x", "slider1"] } },
+			"layers": [{ "id": "main" }]
+			"""));
+
+		var run = CompiledScript.Run(script.Text);
+		Assert.Equal([(0, "Stick", new("11111111-2222-3333-4444-555555555555"), Guid.Empty), (1, "b (not assigned)", Guid.Empty, Guid.Empty)], run.Inputs);
+		Assert.Equal([(3u, 12u, "X,Slider1")], run.Outputs);
+		Assert.Contains("“b” is not assigned to a device.", script.Notes);
+	}
+
+	[Fact]
+	public void ActionsOfTheMainLayer_AndLayersThatNameEachOther()
+	{
+		var run = CompiledScript.Run(Export(Profile(
+			"""
+			"layers": [
+				{ "id": "main", "onActivated": [{ "kind": "activateLayer", "layer": "one" }] },
+				{ "id": "one", "name": "Same", "onActivated": [{ "kind": "cycleLayers", "layers": ["two", "main"] }] },
+				{ "id": "two", "name": "same", "base": "one", "onDeactivated": [{ "kind": "deactivateLayer", "layer": "one" }] }
+			]
+			""")).Text);
+
+		Assert.Single(run.MainLayer!.OnActivated);
+		Assert.Equal(["Same", "same 2"], run.Layers.Select(static layer => layer.Name));
+		Assert.Equal("Same", run.Layers[1].BaseLayer!.Value.LayerName);
+	}
+
+	[Fact]
+	public void WhatCantBeWritten_IsACommentAndANote()
+	{
+		var script = Export(Profile(
+			"""
+			"devices": { "stick": {} },
+			"outputs": { "out": { "deviceId": 1 } },
+			"layers": [{ "id": "main" }],
+			"curves": { "loop": { "kind": "axisValue", "source": { "kind": "axis", "device": "stick", "axis": "x" }, "modifier": { "kind": "ref", "curve": "loop" } } },
+			"routes": [
+				{ "id": "hat", "kind": "button", "layer": "main", "source": { "kind": "hat", "device": "stick", "hat": 1, "direction": "up" }, "target": { "kind": "outputButton", "output": "out", "button": 1 } },
+				{ "id": "good", "kind": "button", "layer": "main", "source": { "kind": "button", "device": "stick", "button": 1 }, "target": { "kind": "outputButton", "output": "out", "button": 1 } },
+				{ "id": "custom", "kind": "axis", "layer": "main", "source": { "kind": "axis", "device": "stick", "axis": "x" }, "target": { "output": "out", "axis": "x" }, "modifier": { "kind": "custom", "type": "no.idea", "values": {} } }
+			]
+			"""));
+
+		Assert.Single(CompiledScript.Run(script.Text).Routes);
+		Assert.Equal(2, script.Text.Split("\t//TODO: ").Length - 1);
+		Assert.Contains(script.Notes, static note => note.Contains("“loop”"));
+	}
+
+	[Fact]
+	public void CustomTypes_AreWrittenWithTheNamesOfTheirSettings()
+	{
+		var types = CustomKinds.FromSchemas(
+		[
+			new()
+			{
+				Type = "me.softEdge", Category = CustomCategories.Modifier,
+				Properties =
+				[
+					new() { Name = "strength", Value = CustomValueKinds.Ratio }, new() { Name = "wait", Value = CustomValueKinds.Duration },
+					new() { Name = "shape", Value = CustomValueKinds.Enum, Options = ["veryRound"] }, new() { Name = "inner", Value = CustomValueKinds.Modifier, List = true },
+					new() { Name = "stick", Value = CustomValueKinds.InputDevice }, new() { Name = "label", Value = CustomValueKinds.Text, Nullable = true },
+				],
+			},
+		]);
+		var script = Export(Profile(
+			"""
+			"devices": { "stick": {} },
+			"outputs": { "out": { "deviceId": 1 } },
+			"layers": [{ "id": "main" }],
+			"routes": [{ "id": "r", "kind": "axis", "layer": "main", "source": { "kind": "axis", "device": "stick", "axis": "x" }, "target": { "output": "out", "axis": "x" },
+				"modifier": { "kind": "custom", "type": "me.softEdge", "values": { "strength": 0.25, "wait": 30, "shape": "veryRound", "inner": [{ "kind": "curve", "max": 0.5 }], "stick": "stick", "label": null } } }]
+			"""), types);
+
+		Assert.Contains(script.Notes, static note => note.Contains("[DeriveConfig(\"me.softEdge\")]"));
+		var run = CompiledScript.Run(script.Text,
+			"""
+			using System.Collections.Immutable;
+			public enum Shape { VeryRound }
+			public sealed record SoftEdge : IAxisModifier
+			{
+				public double Strength { get; init; }
+				public TimeSpan Wait { get; init; }
+				public Shape Shape { get; init; }
+				public ImmutableArray<IAxisModifier> Inner { get; init; }
+				public InputDeviceRef Stick { get; init; }
+				public string? Label { get; init; }
+				public void FillDevices(ICollection<int> deviceIds) { }
+				public IRuntimeAxisModifier CreateModifierRuntimeContext<T>(IRuntimeContext<T> context) where T : JoystickDevice => null!;
+			}
+			""");
+		var modifier = Assert.IsType<AxisRoute>(Assert.Single(run.Routes)).Modifier!;
+		Assert.Equal(0.25, modifier.GetType().GetProperty("Strength")!.GetValue(modifier));
+	}
+
+	[Fact]
+	public void ReadBack_IsKept()
+	{
+		var script = Export(Profile(
+			"""
+			"outputs": { "out": { "deviceId": 1 } },
+			"layers": [{ "id": "main" }],
+			"readBack": [{ "kind": "key", "key": "A" }, { "kind": "mouseButton", "button": "left" }, { "kind": "mouseAxis", "axis": "x" }, { "kind": "outputButton", "output": "out", "button": 3 },
+				{ "kind": "outputAxis", "output": "out", "axis": "y" }]
+			"""));
+
+		Assert.Empty(script.Notes);
+		Assert.Equal([NamedKey.A, OutputMouseButton.Left, MouseAxis.X, new OutputButtonBinding(1, 3), new OutputAxisBinding(1, Axis.Y)], CompiledScript.Run(script.Text).ReadBack);
+	}
+
+	[Theory]
+	[InlineData("My: \"profile\"", "My   profile.cs")]
+	[InlineData("..", "profile.cs")]
+	[InlineData("a/../../b", "a .. .. b.cs")]
+	public void FileName_HasNoPath(string name, string expected) =>
+		Assert.Equal(expected, ProfileScript.FileName(LoadedProfile.FromDocument(ProfileJson.Parse(Profile("\"layers\": [{ \"id\": \"main\" }]", name)))));
+}

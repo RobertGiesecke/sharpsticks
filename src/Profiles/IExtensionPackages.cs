@@ -88,7 +88,12 @@ public interface IExtensionPackages
 public sealed record PackedScript
 {
 	public required string Path { get; init; }
-	public required ScriptState State { get; init; }
+
+	/// <summary>Always <see cref="ScriptState.Same"/> for a copy.</summary>
+	public ScriptState State { get; init; }
+
+	/// <summary>The user has taken the code over, so the script is no longer looked at.</summary>
+	public bool IsCopy { get; init; }
 }
 
 public enum ScriptState

@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using System.Text;
 
 namespace SharpSticks.InputAbstractions;
@@ -11,7 +12,7 @@ internal sealed record AbsoluteRelativeAxisModifier :
 	// edge-hold; clamped mapping yields exact 0/1 at/beyond the source extremes.
 	private const double EdgeEpsilon = 1e-9;
 
-	private SharedStateClass SharedState { get; init; }
+	private SharedDefinition Shared { get; init; }
 
 	// null = bidirectional: both directions on one output axis, resting at
 	// center, increase pulsing positive and decrease negative.
@@ -21,7 +22,7 @@ internal sealed record AbsoluteRelativeAxisModifier :
 	public static (AbsoluteRelativeAxisModifier Increase, AbsoluteRelativeAxisModifier Decrease) Create(
 		AbsoluteRelativeAxisOptions options)
 	{
-		var sharedState = new SharedStateClass(options);
+		var sharedState = new SharedDefinition(options);
 		var increaseModifier = new AbsoluteRelativeAxisModifier(
 			sharedState,
 			RelativeDirection.Increase,
@@ -42,10 +43,10 @@ internal sealed record AbsoluteRelativeAxisModifier :
 	public static IAxisModifier CreateBidirectional(AbsoluteRelativeAxisOptions options) =>
 		new AbsoluteRelativeAxisModifier(new(options), direction: null, restPosition: 0.5);
 
-	private AbsoluteRelativeAxisModifier(SharedStateClass sharedState, RelativeDirection? direction,
+	private AbsoluteRelativeAxisModifier(SharedDefinition sharedState, RelativeDirection? direction,
 		double restPosition)
 	{
-		SharedState = sharedState;
+		Shared = sharedState;
 		_Direction = direction;
 		_RestPosition = Math.Clamp(restPosition, 0.0, 1.0);
 	}
@@ -57,8 +58,8 @@ internal sealed record AbsoluteRelativeAxisModifier :
 	public IRuntimeAxisModifier CreateModifierRuntimeContext<TInputDevice>(IRuntimeContext<TInputDevice> context)
 		where TInputDevice : JoystickDevice =>
 		_Direction is { } direction
-			? new DualAxesRuntimeModifier(SharedState, direction, _RestPosition, context.TimeSource)
-			: new BidirectionalRuntimeModifier(SharedState, context.TimeSource);
+			? new DualAxesRuntimeModifier(Shared.For(context), direction, _RestPosition, context.TimeSource)
+			: new BidirectionalRuntimeModifier(Shared.For(context), context.TimeSource);
 
 	private enum RelativeDirection
 	{
@@ -66,7 +67,30 @@ internal sealed record AbsoluteRelativeAxisModifier :
 		Decrease,
 	}
 
-	private sealed class SharedStateClass : IMergeableObject<SharedStateClass>
+	/// <summary>
+	/// What the two halves of a route have in common. The tracked position mirrors a value inside the game,
+	/// and belongs to the runtime that sends the pulses: two runtimes or simulators built from one route would
+	/// otherwise move each other's position.
+	/// </summary>
+	private sealed class SharedDefinition(AbsoluteRelativeAxisOptions options) : IMergeableObject<SharedDefinition>
+	{
+		// The runtime hands the same context to every modifier of one build, as for FineAxisModifier.
+		private readonly ConditionalWeakTable<IRuntimeContext, SharedStateClass> _States = new();
+
+		public SharedStateClass For(IRuntimeContext context)
+		{
+			if (!_States.TryGetValue(context, out var state))
+			{
+				_States.Add(context, state = new(options));
+			}
+
+			return state;
+		}
+
+		public SharedDefinition Merge(MergeObjectContext context) => this;
+	}
+
+	private sealed class SharedStateClass
 	{
 		private readonly AbsoluteRelativeAxisOptions _Options;
 		private readonly double _Minimum;
@@ -83,6 +107,14 @@ internal sealed record AbsoluteRelativeAxisModifier :
 
 		public AbsoluteRelativeAxisOptions Options => _Options;
 		public double Current { get; private set; }
+
+		/// <summary>Goes on where another route's position is: the game's value is still there.</summary>
+		public void TakePositionOf(SharedStateClass other)
+		{
+			Current = Clamp(other.Current);
+			LastCurrentBefore = LastCurrentAfter = Current;
+		}
+
 		public double LastSourceInput { get; private set; }
 		public double LastTarget { get; private set; }
 		public double LastError { get; private set; }
@@ -494,14 +526,31 @@ internal sealed record AbsoluteRelativeAxisModifier :
 		}
 
 		private double Clamp(double value) => Math.Clamp(value, _Minimum, _Maximum);
-		public SharedStateClass Merge(MergeObjectContext context) => this;
+	}
+
+	private interface ITracking
+	{
+		SharedStateClass Tracked { get; }
 	}
 
 	private abstract record RuntimeModifier<TState> : StatefulRuntimeInputModifier<double, TState>,
-		ISuspendableRuntimeModifier
+		ISuspendableRuntimeModifier, IContinuedRuntimeModifier, ITracking
 		where TState : struct
 	{
 		protected SharedStateClass SharedState { get; }
+
+		SharedStateClass ITracking.Tracked => SharedState;
+
+		public string? ContinuationKey => SharedState.Options.Id;
+
+		public void ContinueFrom(IContinuedRuntimeModifier previous)
+		{
+			if (previous is ITracking before)
+			{
+				SharedState.TakePositionOf(before.Tracked);
+			}
+		}
+
 		protected ITimeSource TimeSource { get; }
 		private readonly long _StartTimestamp;
 		private long _SkippedTicks;
@@ -903,13 +952,13 @@ internal sealed record AbsoluteRelativeAxisModifier :
 	public AbsoluteRelativeAxisModifier Merge(MergeObjectContext context)
 	{
 		var hasChanged = false;
-		var x1 = SharedState.MergeOrGet(context, ref hasChanged);
+		var x1 = Shared.MergeOrGet(context, ref hasChanged);
 
 		return !hasChanged
 			? this
 			: this with
 			{
-				SharedState = x1,
+				Shared = x1,
 			};
 	}
 }

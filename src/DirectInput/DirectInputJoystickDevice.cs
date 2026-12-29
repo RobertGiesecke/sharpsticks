@@ -397,20 +397,7 @@ public sealed unsafe class DirectInputJoystickDevice : JoystickDevice,
 	{
 		var normalized = NormalizeBase(axis, rawValue, range, mode, out decoderKind);
 
-		if (invert)
-		{
-			normalized = mode == AxisMode.Signed ? -normalized : 1.0 - normalized;
-		}
-
-		deadzone = Math.Clamp(deadzone, 0.0, 0.99);
-		if (deadzone > 0.0)
-		{
-			normalized = mode == AxisMode.Signed
-				? ApplySignedDeadzone(normalized, deadzone)
-				: ApplyUnsignedDeadzone(normalized, deadzone);
-		}
-
-		return normalized;
+		return AxisArithmetic.Read(normalized, mode, invert, deadzone);
 	}
 
 	private double NormalizeBase(
@@ -548,27 +535,6 @@ public sealed unsafe class DirectInputJoystickDevice : JoystickDevice,
 		return checked(Math.Max(Math.Abs(range.Min), Math.Abs(range.Max)) * 2 + 1);
 	}
 
-	private static double ApplySignedDeadzone(double value, double deadzone)
-	{
-		var magnitude = Math.Abs(value);
-		if (magnitude <= deadzone)
-		{
-			return 0.0;
-		}
-
-		var adjusted = (magnitude - deadzone) / (1.0 - deadzone);
-		return Math.CopySign(adjusted, value);
-	}
-
-	private static double ApplyUnsignedDeadzone(double value, double deadzone)
-	{
-		if (value <= deadzone)
-		{
-			return 0.0;
-		}
-
-		return (value - deadzone) / (1.0 - deadzone);
-	}
 
 	[UnmanagedCallersOnly(
 		CallConvs =

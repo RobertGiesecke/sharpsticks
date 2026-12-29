@@ -8,6 +8,9 @@ namespace SharpSticks.ProfileEditor;
 public static class EditedValue
 {
 	private const string ValuesPart = "values";
+
+	// What a computed input calls its values.
+	private const string SettingsPart = "settings";
 	private const string ZoneField = "zone-";
 
 	/// <summary>The path as in <see cref="ProfileChange.Path"/>. Empty for a field that isn't known here.</summary>
@@ -27,9 +30,9 @@ public static class EditedValue
 		var document = work.Document;
 		foreach (var id in document.Computed?.Keys ?? [])
 		{
-			if (Setting(ComputedInputs.Path(id)) is { } setting)
+			if (Setting(ComputedInputs.Path(id), SettingsPart) is { } setting)
 			{
-				return ["computed", id, ValuesPart, setting];
+				return ["computed", id, SettingsPart, setting];
 			}
 		}
 
@@ -84,9 +87,9 @@ public static class EditedValue
 		ImmutableArray<string> Curve(string setting) => Side(route, isPrecision) is { IsEmpty: false } side ? [..side, setting] : [];
 
 		// The settings inside a setting, such as the exponent of a curve, belong to it.
-		string? Setting(string path)
+		string? Setting(string path, string part = ValuesPart)
 		{
-			var start = CustomText.FieldId($"{path}.{ValuesPart}.");
+			var start = CustomText.FieldId($"{path}.{part}.");
 			if (!elementId.StartsWith(start, StringComparison.Ordinal))
 			{
 				return null;

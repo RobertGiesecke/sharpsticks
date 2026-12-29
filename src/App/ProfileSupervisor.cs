@@ -117,6 +117,15 @@ internal sealed class ProfileSupervisor(Func<RunnerCommand, IRunnerProcess> laun
 				return;
 			}
 
+			// The same profile again, as after an Apply: its process builds the new state next to the running one and lets
+			// it take over the outputs, so nothing is released in between.
+			if (_Current is { StopRequested: false } current && IsSameFile(current.Entry, entry)
+			    && current.FixedPart == FixedPart(entry, profile, host))
+			{
+				current.Reload();
+				return;
+			}
+
 			// Before the old one ends: if it is the same profile, it would be watched until it is back.
 			var claim = _Watcher is { } watcher ? await watcher.ClaimAsync(profile.Document.Id).ConfigureAwait(false) : null;
 
@@ -135,6 +144,32 @@ internal sealed class ProfileSupervisor(Func<RunnerCommand, IRunnerProcess> laun
 			}
 
 			_Gate.Release();
+		}
+	}
+
+	private static bool IsSameFile(ProfileEntry one, ProfileEntry other) =>
+		string.Equals(one.Path, other.Path, StringComparison.OrdinalIgnoreCase);
+
+	/// <summary>
+	/// Whether the profile runs and its process can go on with what the file says now, so that <see cref="SwitchToAsync"/>
+	/// lets go of no output. False also while its program is still being built.
+	/// </summary>
+	public bool CanTakeOver(ProfileEntry entry)
+	{
+		if (_Current is not { StopRequested: false } current || !IsSameFile(current.Entry, entry))
+		{
+			return false;
+		}
+
+		try
+		{
+			var profile = LoadedProfile.Load(entry.Path);
+			var host = hosts is null ? ProfileHost.Own : hosts.TryGet(profile);
+			return host is not null && current.FixedPart == FixedPart(entry, profile, host);
+		}
+		catch (ProfileException)
+		{
+			return false;
 		}
 	}
 
@@ -227,6 +262,8 @@ internal sealed class ProfileSupervisor(Func<RunnerCommand, IRunnerProcess> laun
 		try
 		{
 			running = Launch(entry, profile, host, isWatch: false, claim);
+			running.FixedPart = FixedPart(entry, profile, host);
+			running.ReloadFailed = text => Failed?.Invoke(entry, text);
 		}
 		catch (Exception exception) when (exception is System.ComponentModel.Win32Exception or InvalidOperationException)
 		{
@@ -437,6 +474,9 @@ internal sealed class ProfileSupervisor(Func<RunnerCommand, IRunnerProcess> laun
 						}
 
 						break;
+					case { Status: RunnerStatus.ReloadFailed } message:
+						ReloadFailed?.Invoke(message.Text ?? "The profile could not take its new state.");
+						break;
 					case { Status: RunnerStatus.Failed } message:
 						ReleasedEverything = true;
 						FailureText ??= message.Text;
@@ -474,6 +514,12 @@ internal sealed class ProfileSupervisor(Func<RunnerCommand, IRunnerProcess> laun
 		/// <summary>Whether this process can go on with what the profile's file says now.</summary>
 		public Func<bool>? CanReload { get; set; }
 
+		/// <summary>See <see cref="ProfileSupervisor.FixedPart"/>. Null for a watcher, which has <see cref="CanReload"/>.</summary>
+		public string? FixedPart { get; set; }
+
+		/// <summary>The process goes on as it was, because the new state of the file couldn't be built.</summary>
+		public Action<string>? ReloadFailed { get; set; }
+
 		public bool TryReload()
 		{
 			try
@@ -488,6 +534,13 @@ internal sealed class ProfileSupervisor(Func<RunnerCommand, IRunnerProcess> laun
 				return false;
 			}
 
+			Reload();
+			return true;
+		}
+
+		/// <summary>Tells the process that its file has changed.</summary>
+		public void Reload()
+		{
 			lock (_TelemetryGate)
 			{
 				if (_Telemetry is { } telemetry)
@@ -500,8 +553,6 @@ internal sealed class ProfileSupervisor(Func<RunnerCommand, IRunnerProcess> laun
 					_Input.Reload();
 				}
 			}
-
-			return true;
 		}
 
 		/// <summary>Asks the process to stop, kills it after <paramref name="patience"/>, and waits for its end.</summary>

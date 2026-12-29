@@ -562,6 +562,12 @@ internal sealed partial class SimulatedBuilds : IExtensionPackages, IPackageFeed
 			}
 		}
 
+		public CodeSolution CreateFrom(string id, ScriptClasses script, bool isCopy) =>
+			Change(Create(id).Folder, solution => solution with { Script = new() { Path = script.Path, IsCopy = isCopy } });
+
+		public void TakeScript(CodeSolution solution, ScriptClasses script) =>
+			Change(solution.Folder, static solution => solution with { Script = solution.Script! with { State = ScriptState.Same } });
+
 		public CodeSolution Create(string id)
 		{
 			lock (builds._Gate)

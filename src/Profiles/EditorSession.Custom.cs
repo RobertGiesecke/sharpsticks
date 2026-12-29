@@ -35,6 +35,15 @@ public interface ICustomCode
 	/// <exception cref="ProfileException">The name can't be used, or the files can't be written.</exception>
 	CustomCodePlace AddClass(string folder, CustomClassKind kind, string name);
 
+	/// <summary>Creates a solution with the types that a script declares.</summary>
+	/// <param name="isCopy">The user takes the code over. Otherwise the script stays the source of it.</param>
+	/// <exception cref="ProfileException">As for <see cref="Create"/>.</exception>
+	CodeSolution CreateFrom(string id, ScriptClasses script, bool isCopy);
+
+	/// <summary>Writes the script's types into its solution again.</summary>
+	/// <exception cref="ProfileException">The folder can't be written.</exception>
+	void TakeScript(CodeSolution solution, ScriptClasses script);
+
 	/// <summary>The user lets this code run on this PC, though the app hasn't created the folder.</summary>
 	/// <exception cref="ProfileException">It can't be stored.</exception>
 	void Trust(string id, string folder);
@@ -79,6 +88,9 @@ public sealed record CodeSolution
 
 	/// <summary>The app has created it, or the user was asked.</summary>
 	public bool IsTrusted { get; init; }
+
+	/// <summary>The script that its code came from. Null for most.</summary>
+	public PackedScript? Script { get; init; }
 
 	/// <summary>It is from before solutions were packages, and needs <see cref="ICustomCode.Convert"/>.</summary>
 	public bool IsOld { get; init; }

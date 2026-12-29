@@ -81,6 +81,30 @@ public sealed partial class EditorSession
 		}
 	}
 
+	/// <summary>
+	/// The running profile has taken what was applied. Its own event after <c>profile.changed</c>, which goes out before
+	/// anybody knows how the profile takes it.
+	/// </summary>
+	/// <param name="outputsRecreated">The outputs were released and opened again, which a game sees.</param>
+	private void TellApplied(BranchState state, bool outputsRecreated)
+	{
+		var message = Message("profile.applied", null, json =>
+		{
+			WriteBy(json, this);
+			json.WriteString("profile", state.ProfileId);
+			json.WriteString("branch", state.Branch);
+			json.WriteNumber("revision", state.Revision);
+			json.WriteBoolean("outputsRecreated", outputsRecreated);
+		});
+		lock (Sessions.Gate)
+		{
+			foreach (var session in Sessions.Others(this))
+			{
+				session.Push?.Invoke(message);
+			}
+		}
+	}
+
 	/// <summary>What is stored on the branch, or whether it runs, is not as it was.</summary>
 	/// <param name="by">Doesn't get the event.</param>
 	/// <returns>The new serial.</returns>

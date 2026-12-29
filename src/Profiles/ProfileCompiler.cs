@@ -257,6 +257,8 @@ public static partial class ProfileCompiler
 		{
 			var o = new AbsoluteRelativeAxisOptions
 			{
+				// The tracked position goes along when the profile is applied while it runs.
+				Id = dto.Id,
 				IncreaseAxis = Target(dto.Increase),
 				DecreaseAxis = Target(dto.Decrease),
 			};
@@ -364,7 +366,14 @@ public static partial class ProfileCompiler
 			Message = $"'{profile.Devices[alias].Name ?? alias}' is used, but not assigned to a device.",
 		});
 
-		private uint OutputId(string id) => _Document.Outputs![id].DeviceId;
+		private uint OutputId(string id) => IsLenient ? LenientOutputId(id) : _Document.Outputs![id].DeviceId;
+
+		// Only has to tell the outputs apart: a simulated route sends nothing.
+		private uint LenientOutputId(string id)
+		{
+			var place = (_Document.Outputs?.Keys ?? []).TakeWhile(key => !ProfileIds.Comparer.Equals(key, id)).Count();
+			return (uint)place + 1;
+		}
 
 		private OutputAxisBinding Target(AxisTargetDto target) => new(OutputId(target.Output), target.Axis);
 
@@ -384,8 +393,8 @@ public static partial class ProfileCompiler
 		private IAxisModifier? Modifier(ModifierDto? modifier) => modifier switch
 		{
 			null => null,
-			CurveReferenceDto reference => Modifier(_Document.Curves![reference.Curve]),
-			CurveDto curve => ToCurve(curve),
+			CurveReferenceDto reference => Referenced(reference),
+			CurveDto curve => IsLenient ? ToLenientCurve(curve) : ToCurve(curve),
 			BlendedCurveDto blended => ToBlended(blended),
 			WhenPressedDto whenPressed => new WhenButtonPressedAxisModifier
 			{
@@ -403,6 +412,26 @@ public static partial class ProfileCompiler
 			CustomModifierDto custom => (IAxisModifier)ToCustom(custom),
 			_ => throw Unknown(modifier),
 		};
+
+		private int _ReferenceDepth;
+
+		// The validator reports curves that refer to each other in a circle. Without it, as for a graph in the editor, this ends them.
+		private IAxisModifier? Referenced(CurveReferenceDto reference)
+		{
+			if (++_ReferenceDepth > 16)
+			{
+				throw new InvalidOperationException("Curves refer to each other in a circle.");
+			}
+
+			try
+			{
+				return Modifier(_Document.Curves![reference.Curve]);
+			}
+			finally
+			{
+				_ReferenceDepth--;
+			}
+		}
 
 		private static AxisCurve ToCurve(CurveDto curve)
 		{
@@ -422,7 +451,7 @@ public static partial class ProfileCompiler
 			{
 				NormalCurve = Modifier(dto.Normal)!,
 				PrecisionCurve = Modifier(dto.Precision)!,
-				ModifierAxes = Modifiers(dto.Factors),
+				ModifierAxes = HasOneLever ? [SimulatedLever.Instance] : Modifiers(dto.Factors),
 				BlendFactorCurve = Modifier(dto.FactorCurve),
 			};
 			return curve with

@@ -211,6 +211,48 @@ public sealed partial class CustomCodeTests : IDisposable
 		Assert.All(solutions, static solution => Assert.False(solution.IsOld));
 	}
 
+	private string WriteScript(string classes)
+	{
+		Directory.CreateDirectory(_Home);
+		var path = Path.Combine(_Home, "my setup.cs");
+		File.WriteAllText(path, $"#:package Contoso.Math@2.0.0\nusing System.Numerics;\nRun();\n[DeriveConfig(\"my.{classes}\")]\nrecord {classes};\n");
+		return path;
+	}
+
+	private static ScriptClasses ClassesOf(string path) => ScriptClasses.Read(path, File.ReadAllText(path))!;
+
+	[Fact]
+	public void TheTypesOfAScript_BecomeASolution_ThatKnowsWhenTheScriptHasChanged()
+	{
+		var path = WriteScript("First");
+		var custom = Custom();
+		var solution = custom.CreateFrom("Mine.Extensions", ClassesOf(path), isCopy: false);
+
+		Assert.Equal((path, false, ScriptState.Same), (solution.Script!.Path, solution.Script.IsCopy, solution.Script.State));
+		var files = Content(solution.Folder);
+		Assert.Contains("namespace Mine.Extensions;", files["Extensions/my setup.cs"]);
+		Assert.Contains("using System.Numerics;", files["Extensions/my setup.cs"]);
+		Assert.DoesNotContain("Run();", files["Extensions/my setup.cs"]);
+		Assert.Contains("""Include="Contoso.Math" VersionOverride="2.0.0" """.Trim(), files["Extensions/Script.props"]);
+		Assert.All(files.Where(static file => Path.GetExtension(file.Key) is ".props" or ".csproj" or ".slnx"), static file => XDocument.Parse(file.Value));
+
+		WriteScript("Second");
+		solution = Assert.Single(custom.Solutions());
+		Assert.Equal(ScriptState.Changed, solution.Script!.State);
+		custom.TakeScript(solution, ClassesOf(path));
+		Assert.Equal(ScriptState.Same, Assert.Single(custom.Solutions()).Script!.State);
+		Assert.Contains("record Second", Content(solution.Folder)["Extensions/my setup.cs"]);
+	}
+
+	[Fact]
+	public void ACopyOfAScriptsTypes_IsTheUsers()
+	{
+		var path = WriteScript("First");
+		var solution = Custom().CreateFrom("Mine.Extensions", ClassesOf(path), isCopy: true);
+		WriteScript("Second");
+		Assert.Equal((true, ScriptState.Same), (solution.Script!.IsCopy, Assert.Single(Custom().Solutions()).Script!.State));
+	}
+
 	[Fact]
 	public void TheCommand_CreatesOrUsesCode()
 	{

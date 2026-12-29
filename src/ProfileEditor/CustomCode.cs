@@ -533,7 +533,8 @@ public sealed class CustomCode(HostConnection host, Workspace work, Func<Task> f
 				}
 			});
 			work.Say(Text(reply, "place") is { } place && await copyAsync(place)
-				? $"{file} opens in {program.Name}. The path and the line are on the clipboard."
+				// First what the user has to do something with: the header cuts long texts off.
+				? $"Path and line copied. {file} opens in {program.Name}."
 				: $"{file} opens in {program.Name}.");
 		}
 		catch (HostException exception)

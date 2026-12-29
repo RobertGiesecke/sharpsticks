@@ -1,0 +1,222 @@
+using System.Text.Json;
+
+namespace SharpSticks.Profiles;
+
+// Importing a script again into the profile that came from it (library design, "Importing in the app"). Each script has a
+// branch of its own. It starts from the first import and gets every further one, so what the user has edited stays, and
+// taking over is a merge like any other.
+public sealed partial class EditorSession
+{
+	/// <summary>
+	/// <c>update</c> names the profile. If it can't tell which of its devices one of the script's is, it changes nothing and asks
+	/// with <c>devices</c>. The next request then has the answers in <c>pairs</c>, by the script's id: that of the profile's
+	/// device, or null for one that is new.
+	/// </summary>
+	private string UpdateFromScript(ProfileDocument import, string profileId, JsonElement root, long? id)
+	{
+		if (import.Origin?.Script is not { Length: > 0 } script)
+		{
+			return Error(id, "request.invalid", "This file doesn’t say which script it came from.");
+		}
+
+		var answers = Answers(root);
+		lock (Sessions.Gate)
+		{
+			Sessions.NoticeFiles(store);
+			if (StateOf(store, profileId, null) is not { } running)
+			{
+				return Error(id, "profile.unknown", $"There is no profile '{profileId}'.");
+			}
+
+			var now = ReadDraft(store, running)?.Document ?? running.Read();
+			var last = LastImport(profileId, script) ?? KeepNow(running, static _ => true);
+			var before = ProfileJson.Parse(store.ReadVersion(profileId, last)!);
+
+			// The ids of its devices first: they are in everything that is compared after that.
+			var devices = LoadedProfile.FromDocument(now, store.ReadDeviceFile).Devices;
+			var (pairs, asked) = PairDevices(import, before, devices, answers);
+			if (asked.Count > 0)
+			{
+				return AskForDevices(id, import, devices, asked);
+			}
+
+			var joined = WithDevicesOf(import, now, devices, pairs);
+			var based = WithDevicesOf(before, now, devices, PairDevices(before, before, devices, answers).Pairs).Profile;
+			var aligned = ImportPairing.Align(based, joined.Profile) with { Id = profileId };
+			var list = store.Branches(profileId);
+			var branch = list.Branches.LastOrDefault(other => other.Id != list.Open && IsSame(other.Import, script)
+				&& store.ReadDraft(profileId, other.Id) is null)?.Id;
+			if (ProfileDiff.Compare(based, aligned, withOwn: false).All(static change => change.IsAt("origin")))
+			{
+				return Reply(id, json =>
+				{
+					json.WriteString("profile", profileId);
+					json.WriteBoolean("unchanged", true);
+				});
+			}
+
+			if (now.DeviceFile is { } file && !joined.Devices.SequenceEqual(devices))
+			{
+				// It only gets more: a device, or how the other system calls one. So nothing changes for the other profiles that use it.
+				store.WriteDeviceFile(file, ProfileJson.Write(store.ReadDeviceFile(file) with { Devices = joined.Devices }) + "\n");
+				TellDeviceFile(Sessions, store, file, this);
+			}
+
+			// One that the user has edited, or that runs, isn't the script's alone anymore. The next one starts from the last import.
+			branch ??= store.CreateBranch(profileId, last, $"From {script}");
+			store.KeepImport(profileId, branch, ProfileJson.Write(aligned) + "\n", script, "Imported again");
+			TellList(Sessions, store, this, []);
+			TellState(Sessions, store, StateOf(store, profileId, branch)!, "file", null);
+			TellVersions(profileId, null);
+			return Reply(id, json =>
+			{
+				json.WriteString("profile", profileId);
+				json.WriteString("branch", branch);
+				WriteProfiles(json);
+			});
+		}
+	}
+
+	/// <summary>The first import, for the next one to be compared with.</summary>
+	private void KeepFirstImport(string profileId, ProfileDocument document, string text)
+	{
+		if (document.Origin?.Script is { Length: > 0 } script)
+		{
+			store.KeepImport(profileId, store.Branches(profileId).Open, text, script, $"Imported from {script}");
+		}
+	}
+
+	private StoredVersion? LastImport(string profileId, string script)
+	{
+		string[] versions = [..store.Versions(profileId).Select(static version => version.Version)];
+		var list = store.Branches(profileId);
+		if (list.LastImport(script, versions) is { } last)
+		{
+			return StoredVersion.Parse(last);
+		}
+
+		// Imported before the app noted that. The oldest version is the closest to the import.
+		return versions.Where(version => list.BranchOf(version) == BranchList.MainId && !list.IsDropped(version)).Order(StringComparer.Ordinal)
+			.Select(StoredVersion.Parse).OfType<StoredVersion>()
+			.FirstOrDefault(version => store.ReadVersion(profileId, version) is { } text && IsSame(ProfileJson.Parse(text).Origin?.Script, script));
+	}
+
+	private static bool IsSame(string? script, string other) => string.Equals(script, other, StringComparison.OrdinalIgnoreCase);
+
+	private static Dictionary<string, string?> Answers(JsonElement root)
+	{
+		var answers = new Dictionary<string, string?>(StringComparer.Ordinal);
+		if (root.TryGetProperty("pairs", out var pairs) && pairs.ValueKind == JsonValueKind.Object)
+		{
+			foreach (var pair in pairs.EnumerateObject())
+			{
+				answers[pair.Name] = pair.Value.ValueKind == JsonValueKind.String ? pair.Value.GetString() : null;
+			}
+		}
+
+		return answers;
+	}
+
+	/// <summary>Which device of the profile each one of the script is, and those that only the user knows, with what they could be.</summary>
+	/// <param name="import">What the script gives.</param>
+	/// <param name="before">What it gave last time.</param>
+	/// <param name="devices">Those of the profile now.</param>
+	/// <param name="answers">What the user has said already.</param>
+	private static (ImmutableArray<DevicePair> Pairs, List<(string Alias, ImmutableArray<string> Candidates)> Asked) PairDevices(ProfileDocument import,
+		ProfileDocument before, ImmutableSortedDictionary<string, DeviceDto> devices, Dictionary<string, string?> answers)
+	{
+		var pairs = DeviceFileJoin.Pair(import.Devices, devices);
+		var sure = pairs.Where(static pair => pair.Kind == DevicePairKind.Certain).Select(static pair => pair.Alias).ToHashSet();
+		foreach (var pair in pairs.Where(pair => !sure.Contains(pair.Alias)).ToArray())
+		{
+			var isFree = devices.ContainsKey(pair.Alias) && !pairs.Any(other => sure.Contains(other.Alias) && other.FileAlias == pair.Alias);
+			if (answers.TryGetValue(pair.Alias, out var answer) && (answer is null || devices.ContainsKey(answer)))
+			{
+				pairs = DeviceFileJoin.Choose(pairs, pair.Alias, answer);
+			}
+			else if (isFree && before.Devices?.ContainsKey(pair.Alias) == true)
+			{
+				// The script calls it like last time. That the user has another device there now doesn't make it a new one.
+				pairs = DeviceFileJoin.Choose(pairs, pair.Alias, pair.Alias);
+			}
+			else
+			{
+				continue;
+			}
+
+			sure.Add(pair.Alias);
+		}
+
+		var asked = new List<(string, ImmutableArray<string>)>();
+		var taken = pairs.Where(pair => sure.Contains(pair.Alias)).Select(static pair => pair.FileAlias).OfType<string>().ToHashSet();
+		foreach (var pair in pairs.Where(pair => !sure.Contains(pair.Alias)))
+		{
+			// Nothing tells that a device is the same one on the other system if that calls it something else.
+			var systems = import.Devices![pair.Alias].Identities?.Keys.ToArray() ?? [];
+			ImmutableArray<string> candidates =
+			[
+				..pair.Candidates.IsEmpty
+					? devices.Where(device => device.Value.Identities is not { } known || !systems.Any(known.ContainsKey)).Select(static device => device.Key)
+					: pair.Candidates,
+			];
+			candidates = [..candidates.Where(candidate => !taken.Contains(candidate))];
+			if (candidates.IsEmpty)
+			{
+				pairs = DeviceFileJoin.Choose(pairs, pair.Alias, null);
+			}
+			else
+			{
+				asked.Add((pair.Alias, candidates));
+			}
+		}
+
+		return (pairs, asked);
+	}
+
+	private string AskForDevices(long? id, ProfileDocument import, ImmutableSortedDictionary<string, DeviceDto> devices,
+		List<(string Alias, ImmutableArray<string> Candidates)> asked) => Reply(id, json =>
+	{
+		json.WriteStartArray("devices");
+		foreach (var (alias, candidates) in asked)
+		{
+			json.WriteStartObject();
+			json.WriteString("device", alias);
+			json.WriteString("name", NameOf(import.Devices!, alias));
+			json.WriteStartArray("candidates");
+			foreach (var candidate in candidates)
+			{
+				json.WriteStartObject();
+				json.WriteString("device", candidate);
+				json.WriteString("name", NameOf(devices, candidate));
+				json.WriteEndObject();
+			}
+
+			json.WriteEndArray();
+			json.WriteEndObject();
+		}
+
+		json.WriteEndArray();
+
+		static string NameOf(ImmutableSortedDictionary<string, DeviceDto> all, string alias) => all[alias] switch
+		{
+			{ Name: { Length: > 0 } name } => name,
+			{ Identities: { IsEmpty: false } identities } => identities.Values.First().ProductName,
+			_ => alias,
+		};
+	});
+
+	/// <summary>With the profile's ids of the devices, and in the same file if it uses one.</summary>
+	private JoinedDevices WithDevicesOf(ProfileDocument import, ProfileDocument now, ImmutableSortedDictionary<string, DeviceDto> devices, ImmutableArray<DevicePair> pairs)
+	{
+		// Imported while the profile used the file already.
+		if (import.DeviceFile is not null)
+		{
+			return new(import, devices, ImmutableSortedDictionary<string, string>.Empty);
+		}
+
+		// The settings of custom types name devices too. Without the types nobody knows which.
+		var kinds = Services.Builds?.Get(LoadedProfile.FromDocument(import)).Kinds;
+		var joined = DeviceFileJoin.Join(import, now.DeviceFile ?? string.Empty, devices, pairs, kinds);
+		return now.DeviceFile is null ? joined with { Profile = joined.Profile with { DeviceFile = null, Devices = joined.Devices } } : joined;
+	}
+}

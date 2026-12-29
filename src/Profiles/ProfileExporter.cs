@@ -14,6 +14,9 @@ public sealed record ProfileExportSource
 	/// <summary>What the setup sends and also reads again on purpose.</summary>
 	public ImmutableArray<ReadBackControl> ReadBack { get; init; } = [];
 
+	/// <summary>Only its actions count.</summary>
+	public Layer? MainLayer { get; init; }
+
 	/// <summary>File name of the script. A path is cut off, because it can contain the user's name.</summary>
 	public string? Script { get; init; }
 
@@ -57,7 +60,14 @@ public static partial class ProfileExporter
 
 	public static ExportedProfile Export(ProfileExportSource source)
 	{
-		var document = new Exporter(source).Run();
+		var exporter = new Exporter(source, new());
+		var document = exporter.Run();
+		if (exporter.Neutral.Count > 0)
+		{
+			// How a route reads an axis depends on where that rests, and any other route can be the one that says it.
+			document = new Exporter(source, exporter.Neutral).Run();
+		}
+
 		return new()
 		{
 			Document = document,
@@ -66,9 +76,13 @@ public static partial class ProfileExporter
 	}
 
 	/// <summary>One route of the profile: a single runtime route, or several that belong together.</summary>
-	private sealed record Unit(string Layer, IRoute Route, ImmutableArray<AxisZoneRoute> Zones);
+	private sealed record Unit(string Layer, IRoute Route, ImmutableArray<AxisZoneRoute> Zones)
+	{
+		public string Id { get; set; } = string.Empty;
+		public ImmutableArray<RouteReference>? Replaces { get; init; }
+	}
 
-	private sealed partial class Exporter(ProfileExportSource source)
+	private sealed partial class Exporter(ProfileExportSource source, Dictionary<(int DeviceId, Axis Axis), double> neutral)
 	{
 		private readonly HashSet<string> _Ids = new(ProfileIds.Comparer) { LayerDto.MainId };
 		private readonly Dictionary<string, string> _LayerIds = new(ProfileIds.Comparer) { [LayerDto.MainId] = LayerDto.MainId };
@@ -104,9 +118,24 @@ public static partial class ProfileExporter
 
 			AssignCurveIds();
 
+			// Before anything is written, because a layer or another route can name any of them.
+			foreach (var unit in units)
+			{
+				unit.Id = UniqueId("r-" + Hash(Key(unit)), _Ids);
+			}
+
 			ImmutableArray<LayerControlDto> layerControls = [..controls.Select(ToControl)];
-			ImmutableArray<RouteDto> routes = [..units.Select(ToRoute)];
-			ImmutableArray<LayerDto> layers = [new() { Id = LayerDto.MainId }, ..source.Layers.Select(ToLayer)];
+			ImmutableArray<RouteDto> routes = [..units.Select(unit => ToRoute(unit) with { Replaces = ReplacedBy(unit) })];
+			ImmutableArray<LayerDto> layers =
+			[
+				new()
+				{
+					Id = LayerDto.MainId,
+					OnActivated = Actions(source.MainLayer?.OnActivated ?? []),
+					OnDeactivated = Actions(source.MainLayer?.OnDeactivated ?? []),
+				},
+				..source.Layers.Select(ToLayer),
+			];
 			ImmutableArray<ReadBackDto> readBack = [..source.ReadBack.OrEmpty().Select(ToReadBack)];
 
 			// Last, because everything above adds to them.
@@ -154,30 +183,45 @@ public static partial class ProfileExporter
 		{
 			// The runtime also ignores a route that is listed twice in one layer.
 			var seen = new HashSet<(string, IRoute)>();
-			//TODO: LayeredRoute.Replaces and Layer.Blocks. They name routes, and those get their ids only later.
-			// Until then an exported script loses them.
+			var unitOf = new Dictionary<(string, IRoute), Unit>();
 			foreach (var configured in source.Routes)
 			{
-				var (route, layer) = configured is LayeredRoute layered
-					? (layered.Route, LayerId(layered.Layer))
-					: (configured, LayerDto.MainId);
+				var (route, layer, replaces) = configured is LayeredRoute layered
+					? (layered.Route, LayerId(layered.Layer), layered.Replaces)
+					: (configured, LayerDto.MainId, null);
 				if (route is LayerCycleRoute or LayerHoldRoute)
 				{
 					controls.Add(route);
 					continue;
 				}
 
-				var parts = Expand(route).Where(part => seen.Add((layer, part))).ToArray();
+				var all = Expand(route).ToArray();
+				var parts = all.Where(part => seen.Add((layer, part))).ToArray();
 
 				// The zones of one axis that were written together stay together.
 				var zones = parts.OfType<AxisZoneRoute>().ToLookup(static zone => zone.Source);
 				foreach (var axis in zones)
 				{
 					ImmutableArray<AxisZoneRoute> axisZones = [..axis];
-					units.Add(new(layer, axisZones[0], axisZones));
+					Add(new(layer, axisZones[0], axisZones) { Replaces = replaces }, axisZones);
 				}
 
-				units.AddRange(parts.Where(static part => part is not AxisZoneRoute).Select(part => new Unit(layer, part, [])));
+				foreach (var part in parts.Where(static part => part is not AxisZoneRoute))
+				{
+					Add(new(layer, part, []) { Replaces = replaces }, [part]);
+				}
+
+				// One that is listed twice can be named by both.
+				_Named.Add(new(configured, layer, [..all.Select(part => unitOf[(layer, part)]).Distinct(ReferenceEqualityComparer.Instance).Cast<Unit>()]));
+			}
+
+			void Add(Unit unit, IEnumerable<IRoute> parts)
+			{
+				units.Add(unit);
+				foreach (var part in parts)
+				{
+					unitOf.Add((unit.Layer, part), unit);
+				}
 			}
 		}
 
@@ -192,7 +236,7 @@ public static partial class ProfileExporter
 		private RouteDto ToRoute(Unit unit)
 		{
 			var layer = unit.Layer;
-			var id = UniqueId("r-" + Hash(Key(unit)), _Ids);
+			var id = unit.Id;
 			switch (unit.Route)
 			{
 				case ButtonToTargetRoute button:
@@ -352,6 +396,7 @@ public static partial class ProfileExporter
 			Base = layer.BaseLayer is { } baseLayer && !ProfileIds.IsMain(baseLayer.LayerName) ? LayerId(baseLayer) : null,
 			HideSameSource = Unless(layer.HideSameSource, true),
 			HideSameTarget = Unless(layer.HideSameTarget, false),
+			Blocks = layer.Blocks.IsDefaultOrEmpty ? null : [..layer.Blocks.SelectMany(block => ToBlocks(block, LayerId(layer)))],
 			OnActivated = Actions(layer.OnActivated),
 			OnDeactivated = Actions(layer.OnDeactivated),
 		};
@@ -417,15 +462,7 @@ public static partial class ProfileExporter
 
 		private AxisSourceDto Source(IAxisSource axisSource) => axisSource switch
 		{
-			AxisBinding axis => new DeviceAxisSourceDto
-			{
-				Device = Device(axis.DeviceId).Alias, Axis = axis.Axis,
-				// A script reads the raw travel wherever the axis rests, and the profile has to do the same.
-				//TODO: never the case yet, because a script can't say where an axis rests (FallbackTo, library design).
-				Base = AxisReading.RestingEnd(Device(axis.DeviceId).Dto, axis.Axis) is null ? null : AxisBase.Raw,
-				Mode = Unless(axis.Mode, AxisMode.Signed),
-				Invert = Unless(axis.Invert, false), Deadzone = Unless(axis.Deadzone, 0),
-			},
+			AxisBinding axis => DeviceAxis(axis),
 			MouseAxisBinding mouse => new MouseAxisSourceDto
 			{
 				Axis = mouse.Axis, Mode = Unless(mouse.Mode, MouseAxisMode.VirtualStick), CountsPerUnit = mouse.CountsPerUnit,
@@ -701,9 +738,7 @@ public static partial class ProfileExporter
 						ButtonCount = (int?)connected?.ButtonCount,
 					})
 					: null,
-				Axes = names is { Axes.Length: > 0 }
-					? names.Axes.ToImmutableSortedDictionary(static a => AxisKey(a.Axis), static a => new DeviceAxisDto { Name = a.Name })
-					: null,
+				Axes = AxesOf(deviceId, names),
 				Buttons = names is { Buttons.Length: > 0 }
 					? names.Buttons.ToImmutableSortedDictionary(static b => Text(b.Button), static b => new NamedControlDto { Name = b.Name })
 					: null,

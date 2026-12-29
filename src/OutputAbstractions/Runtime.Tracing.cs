@@ -104,7 +104,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice> : ITraceableRun
 				continue;
 			}
 
-			var scaled = _AxisValues[slot] * route.Scale + route.Offset;
+			var scaled = AxisArithmetic.Route(_AxisValues[slot], route.Scale, route.Offset);
 			var output = scaled;
 			if (route.RuntimeModifier is { } m)
 			{
@@ -118,7 +118,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice> : ITraceableRun
 				{
 					Scaled = scaled,
 					Modified = output,
-					Output = Math.Clamp(output, -1.0, 1.0),
+					Output = AxisArithmetic.Output(output),
 					Blend = (route.RuntimeModifier as IBlendingRuntimeModifier)?.Blend,
 				});
 			}
@@ -258,7 +258,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice> : ITraceableRun
 			{
 				Scaled = value,
 				Modified = modified,
-				Output = Math.Clamp(modified, -1.0, 1.0),
+				Output = AxisArithmetic.Output(modified),
 				Blend = (modifier as IBlendingRuntimeModifier)?.Blend,
 			});
 		}

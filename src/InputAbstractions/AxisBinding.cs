@@ -31,4 +31,45 @@ public sealed record AxisBinding(
 	}
 
 	public AxisBinding Merge(MergeObjectContext context) => this;
+
+	/// <summary>
+	/// Where the axis is when nobody touches it, from -1 (start of the travel) to 1 (end), before
+	/// <see cref="Mode"/>, <see cref="Invert"/> and <see cref="Deadzone"/>. It is what the binding reads while
+	/// its device is not connected. Null: the start for a slider and the middle for every other axis, which is a
+	/// guess, because no system says whether an axis has a center.
+	/// </summary>
+	public double? Neutral { get; init; }
+
+	/// <summary>What the binding reads while its device is not connected: <see cref="Neutral"/> as it would be read.</summary>
+	public double NeutralValue
+	{
+		get
+		{
+			var position = Math.Clamp(Neutral ?? (Axis is Axis.Slider1 or Axis.Slider2 ? -1.0 : 0.0), -1.0, 1.0);
+			var deadzone = Math.Clamp(Deadzone, 0.0, 0.99);
+			if (Mode == AxisMode.Unsigned)
+			{
+				var value = (position + 1.0) / 2.0;
+				value = Invert ? 1.0 - value : value;
+				return value <= deadzone ? 0.0 : (value - deadzone) / (1.0 - deadzone);
+			}
+
+			var signed = Invert ? -position : position;
+			var magnitude = Math.Abs(signed);
+			return magnitude <= deadzone ? 0.0 : Math.CopySign((magnitude - deadzone) / (1.0 - deadzone), signed);
+		}
+	}
+}
+
+/// <summary>Where an axis rests. See <see cref="AxisBinding.Neutral"/>.</summary>
+public enum AxisDefault
+{
+	/// <summary>The middle of the travel: a stick, a twist, a rudder.</summary>
+	Center,
+
+	/// <summary>The start of the travel: a throttle, a brake lever, a toe brake.</summary>
+	Min,
+
+	/// <summary>The end of the travel.</summary>
+	Max,
 }

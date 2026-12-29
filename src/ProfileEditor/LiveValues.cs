@@ -641,6 +641,7 @@ public abstract class LivePart : ComponentBase, IDisposable
 	private static readonly TimeSpan ShowPressFor = TimeSpan.FromMilliseconds(150);
 
 	private (LiveValues Values, string Key)? _Followed;
+	private (LiveValues Values, string Key)? _AlsoFollowed;
 	private long? _PressedAt;
 	private bool _IsWaiting;
 
@@ -650,6 +651,9 @@ public abstract class LivePart : ComponentBase, IDisposable
 	[Parameter] public string? RouteId { get; set; }
 
 	protected virtual string? Key => RouteId;
+
+	/// <summary>Something else whose changes draw the part again, such as a control of a device.</summary>
+	protected virtual string? AlsoKey => null;
 
 	protected LiveSample? Sample => Values?.Of(Key);
 
@@ -661,6 +665,14 @@ public abstract class LivePart : ComponentBase, IDisposable
 			Dispose();
 			_Followed = next;
 			_Followed?.Values.Add(_Followed.Value.Key, this);
+		}
+
+		(LiveValues, string)? also = Values is { } all && AlsoKey is { } other && other != Key ? (all, other) : null;
+		if (_AlsoFollowed != also)
+		{
+			_AlsoFollowed?.Values.Remove(_AlsoFollowed.Value.Key, this);
+			_AlsoFollowed = also;
+			_AlsoFollowed?.Values.Add(_AlsoFollowed.Value.Key, this);
 		}
 
 		Update();
@@ -718,6 +730,8 @@ public abstract class LivePart : ComponentBase, IDisposable
 	{
 		_Followed?.Values.Remove(_Followed.Value.Key, this);
 		_Followed = null;
+		_AlsoFollowed?.Values.Remove(_AlsoFollowed.Value.Key, this);
+		_AlsoFollowed = null;
 		_PressedAt = null;
 	}
 }

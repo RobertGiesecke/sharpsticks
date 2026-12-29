@@ -89,7 +89,7 @@ public sealed record Extension
 	public string OriginText => HasSource ? "code on this PC" : Script is not null ? "script" : IsRemote ? "nuget.org" : "file";
 
 	/// <summary>With who made it.</summary>
-	public string OriginDetails => Script is { } script ? $"script {script.Name}" : By is { Length: > 0 } by ? IsRemote ? $"{OriginText}, by {by}" : $"{OriginText}, made by {by} as it says" : OriginText;
+	public string OriginDetails => Script is { } script ? script.IsCopy ? $"{OriginText}, copied from {script.Name}" : $"script {script.Name}" : By is { Length: > 0 } by ? IsRemote ? $"{OriginText}, by {by}" : $"{OriginText}, made by {by} as it says" : OriginText;
 
 	public string StateText => NeedsPermission ? IsOther ? "you are asked before it runs" : "not allowed yet"
 		: Status == CustomBuildStatus.Building ? "building…"
@@ -106,6 +106,9 @@ public sealed record Extension
 /// <summary>The .cs file that a package was made of.</summary>
 public sealed record ExtensionScript(string Path, ScriptState State)
 {
+	/// <summary>The user has taken the code over, so the script is no longer looked at.</summary>
+	public bool IsCopy { get; init; }
+
 	public string Name => Path[(Path.LastIndexOfAny(['\\', '/']) + 1)..];
 
 	/// <summary>mouse-assist.cs gives MouseAssist.</summary>
@@ -287,7 +290,7 @@ public sealed class ExtensionList(HostConnection host, Workspace work, Func<Task
 			"changed" => ScriptState.Changed,
 			"missing" => ScriptState.Missing,
 			_ => ScriptState.Same,
-		});
+		}) { IsCopy = script.TryGetProperty("copy", out _) };
 
 	private static ImmutableArray<CustomSchema> ReadOffers(JsonElement row) => [..row.GetProperty("offers").EnumerateArray().Select(CustomSchema.Read)];
 
@@ -545,6 +548,17 @@ public sealed class ExtensionList(HostConnection host, Workspace work, Func<Task
 	/// <summary>Makes a new version from the script, and goes over to it.</summary>
 	public async Task PackAgainAsync(Extension row)
 	{
+		// The script has a setup too, so its types have code of their own on this PC. The app builds that like any other change of code.
+		if (row.HasSource)
+		{
+			if (await DoAsync(row.Id, "Reading the script…", "extensions.takeScript"))
+			{
+				work.Say($"{row.Id} has the code of {row.Script?.Name} as it is now.");
+			}
+
+			return;
+		}
+
 		if (await AskAsync(row.Id, "Packing the script…", "extensions.packScript") is { } reply)
 		{
 			work.Say($"{row.Id} is {CustomCode.Text(reply, "version")} now.");

@@ -255,6 +255,34 @@ public sealed class AxisToButtonRouteTests : IDisposable
 		Assert.True(_Output.GetButtonState(2));
 	}
 
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public void RouteZones_OfSeveralAxes_PressesTheButtonsOfEach(bool usesOverrides)
+	{
+		var stick = _Fakes.AddInputDevice("Second").AddAxis(Axis.X).AddAxis(Axis.Y).Build();
+		var axes = new GroupedSourceAxes { SourceAxes = [stick.BindAxis(Axis.X), stick.BindAxis(Axis.Y)] };
+		var zones = axes.RouteZones([new(-1, -0.5, _Output.BindButton(1)), new(0.5, 1, _Output.BindButton(2))]);
+		using var runtime = FakesRuntime.Build(new()
+		{
+			Name = "test",
+			ConnectedDevices = _Fakes.InputDevices,
+			OutputDeviceFactory = _Fakes.OutputDeviceFactory,
+			Routes = [zones],
+			// The builder expands the routes in another way when a layer blocks something.
+			Layers = usesOverrides ? [new("mode") { Blocks = [LayerBlock.Of(zones)] }] : [],
+		});
+
+		stick.SetAxisValue(Axis.X, -0.8);
+		stick.SetAxisValue(Axis.Y, 0.8);
+		runtime.ProcessWithDefaultFrameTime();
+		Assert.Equal((true, true), (_Output.GetButtonState(1), _Output.GetButtonState(2)));
+
+		stick.SetAxisValue(Axis.Y, 0);
+		runtime.ProcessWithDefaultFrameTime();
+		Assert.Equal((true, false), (_Output.GetButtonState(1), _Output.GetButtonState(2)));
+	}
+
 	[Fact]
 	public void Build_RejectsMaxLessThanMin()
 	{

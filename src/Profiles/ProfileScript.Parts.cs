@@ -1,0 +1,485 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+
+namespace SharpSticks.Profiles;
+
+// Routes and what they are made of. Each part does what ProfileCompiler makes of it.
+public static partial class ProfileScript
+{
+	private sealed partial class Writer
+	{
+		private IEnumerable<string> Route(RouteDto route)
+		{
+			string[] routes = [..Unlayered(route)];
+			string[]? replaces = route.Replaces is null ? null : [..route.Replaces.OrEmpty().SelectMany(References)];
+			for (var index = 0; index < routes.Length; index++)
+			{
+				var id = route is ZonesRouteDto zones ? zones.Zones[index].Id : route.Id;
+				var isNamed = _NamedRoutes.Contains(route.Id) || _NamedRoutes.Contains(id);
+				var isMain = ProfileIds.IsMain(route.Layer);
+				if (isMain && !isNamed)
+				{
+					yield return routes[index];
+					continue;
+				}
+
+				yield return routes[index] + $".In({(isMain ? "Layer.Main" : LayerVariable(route.Layer))})"
+					+ (replaces is null ? null : $".Replacing({string.Join(", ", replaces)})")
+					+ (isNamed ? $" with {{ Id = {ScriptNames.Literal(id)} }}" : null);
+			}
+		}
+
+		private IEnumerable<string> Unlayered(RouteDto route) => route switch
+		{
+			ButtonRouteDto button => [$"{Source(button.Source)}.RouteTo({Target(button.Target)})"],
+			AxisRouteDto axis =>
+			[
+				Call(Source(axis.Source, AxisReading.HasSettings(axis.Scale, axis.Offset)) + ".RouteTo", Target(axis.Target),
+					Argument("scale", axis.Scale), Argument("offset", axis.Offset), Argument("modifier", Modifier(axis.Modifier))),
+			],
+			ZonesRouteDto zones => zones.Zones.OrEmpty().Select(zone => Zone(zones.Source, zone)),
+			AxisToMouseRouteDto mouse =>
+			[
+				Call(Source(mouse.Source, hasRouteSettings: false) + ".RouteToMouse", $"MouseDirection.{mouse.Direction}",
+					Argument("sensitivity", mouse.Sensitivity), Argument("modifier", Modifier(mouse.Modifier))),
+			],
+			AxisToScrollRouteDto scroll =>
+			[
+				Call(Source(scroll.Source, hasRouteSettings: false) + ".RouteToScroll", $"ScrollAxis.{scroll.Axis}",
+					scroll.Unit is { } unit ? $"unit: MouseScrollUnit.{unit}" : null,
+					Argument("sensitivity", scroll.Sensitivity), Argument("modifier", Modifier(scroll.Modifier))),
+			],
+			MacroRouteDto macro =>
+			[
+				Create("ButtonMacroRoute",
+					Setting("Binding", Source(macro.Source)),
+					Setting("OnPress", ActionList(macro.OnPress)),
+					Setting("OnRelease", ActionList(macro.OnRelease)),
+					Option("Reentry", macro.Reentry)),
+			],
+			MergedAxisRouteDto merged =>
+			[
+				Source(merged.First) + $".MergeWith({Source(merged.Second)}, new()" + Braces(
+					Setting("OutputBinding", Target(merged.Target)),
+					Setting("First", AxisOptions(merged.First)),
+					Setting("Second", AxisOptions(merged.Second)),
+					Option("Mode", merged.Mode)) + ")",
+			],
+			FineAxisRouteDto fine => [FineAxis(fine)],
+			AbsoluteRelativeRouteDto relative => [AbsoluteRelative(relative)],
+			_ => throw Unknown(route),
+		};
+
+		private string Zone(AxisSourceDto source, ZoneDto zone)
+		{
+			var options = Braces(
+				Setting("IncludeMax", zone.IncludeMax),
+				Setting("Inverted", zone.Inverted),
+				Option("Mode", zone.Mode),
+				Duration("PulseDuration", zone.PulseMs));
+			return Call(Source(source, hasRouteSettings: true) + ".RouteWhenInRange", ScriptNames.Number(zone.Min), ScriptNames.Number(zone.Max),
+				Target(zone.Target), options.Length > 0 ? "new()" + options : null);
+		}
+
+		private string Source(MergedInputDto input) => Source(input.Source, AxisReading.HasSettings(input.Scale, input.Offset));
+
+		private string? AxisOptions(MergedInputDto input) => Braces(
+			Setting("Scale", input.Scale),
+			Setting("Offset", input.Offset),
+			Setting("Modifier", Modifier(input.Modifier))) is { Length: > 0 } settings ? "new()" + settings : null;
+
+		private string FineAxis(FineAxisRouteDto fine) => DeviceAxis(fine.Source, AxisReading.HasSettings(fine.Scale, fine.Offset))
+			+ ".RouteWithFineAxis(new()" + Braces(
+				Setting("CoarseAxis", Target(fine.Coarse)),
+				Setting("FineAxis", Target(fine.Fine)),
+				Setting("FineAxisScale", fine.FineScale),
+				Setting("SwitchAxes", ModifierList(fine.SwitchAxes.OrEmpty())),
+				Setting("SwitchThreshold", fine.SwitchThreshold),
+				Setting("FineDeadzone", fine.FineDeadzone),
+				Setting("Hysteresis", fine.Hysteresis),
+				Setting("Scale", fine.Scale),
+				Setting("Offset", fine.Offset),
+				Setting("Modifier", Modifier(fine.Modifier))) + ")";
+
+		private string AbsoluteRelative(AbsoluteRelativeRouteDto dto) => DeviceAxis(dto.Source, hasRouteSettings: false)
+			+ ".RouteAbsoluteRelative(new()" + Braces(
+				Setting("IncreaseAxis", Target(dto.Increase)),
+				Setting("DecreaseAxis", Target(dto.Decrease)),
+				Setting("SourceInputMinimum", dto.SourceInputMinimum),
+				Setting("SourceInputMaximum", dto.SourceInputMaximum),
+				Setting("ResetWhileInputAtMinimum", dto.ResetWhileInputAtMinimum),
+				Duration("ResumeDelayAfterMinimum", dto.ResumeDelayAfterMinimumMs),
+				Setting("IncreaseRestPosition", dto.IncreaseRestPosition),
+				Setting("DecreaseRestPosition", dto.DecreaseRestPosition),
+				Setting("Minimum", dto.Minimum),
+				Setting("Maximum", dto.Maximum),
+				Setting("InitialValue", dto.InitialValue),
+				Setting("Gain", dto.Gain),
+				Setting("TargetVelocityFeedForward", dto.TargetVelocityFeedForward),
+				Duration("TargetVelocitySmoothingTimeConstant", dto.TargetVelocitySmoothingMs),
+				Setting("TargetVelocityDeadband", dto.TargetVelocityDeadband),
+				Duration("TargetPositionSmoothingTimeConstant", dto.TargetPositionSmoothingMs),
+				Setting("SuppressOpposingPulseUntilSourceReverses", dto.SuppressOpposingPulseUntilSourceReverses),
+				Duration("DirectionReversalBoostTime", dto.DirectionReversalBoostMs),
+				Setting("IncreaseResponseDeadzone", dto.IncreaseResponseDeadzone),
+				Setting("DecreaseResponseDeadzone", dto.DecreaseResponseDeadzone),
+				Setting("IncreaseResponseExponent", dto.IncreaseResponseExponent),
+				Setting("DecreaseResponseExponent", dto.DecreaseResponseExponent),
+				Duration("IncreaseResponseTimeConstant", dto.IncreaseResponseMs),
+				Duration("DecreaseResponseTimeConstant", dto.DecreaseResponseMs),
+				Setting("MaxOutput", dto.MaxOutput),
+				Setting("MinOutput", dto.MinOutput),
+				Setting("ErrorTolerance", dto.ErrorTolerance),
+				Duration("IncreaseEdgeHoldTime", dto.IncreaseEdgeHoldMs),
+				Duration("DecreaseEdgeHoldTime", dto.DecreaseEdgeHoldMs),
+				Duration("OutputRiseTime", dto.OutputRiseMs),
+				Duration("OutputFallTime", dto.OutputFallMs),
+				Duration("IncreaseTimeToFull", dto.IncreaseTimeToFullMs),
+				Duration("DecreaseTimeToFull", dto.DecreaseTimeToFullMs)) + ")";
+
+		private static string Call(string method, params ReadOnlySpan<string?> arguments)
+		{
+			var given = new List<string>();
+			foreach (var argument in arguments)
+			{
+				if (argument is not null)
+				{
+					given.Add(argument);
+				}
+			}
+
+			return $"{method}({string.Join(", ", given)})";
+		}
+
+		private static string? Argument(string name, string? value) => value is null ? null : $"{name}: {value}";
+		private static string? Argument(string name, double? value) => value is { } number ? Argument(name, ScriptNames.Number(number)) : null;
+
+		// ---- Inputs and outputs -----------------------------------------------------------------
+
+		/// <summary>The variable for an input or output. The same expression gets the same one.</summary>
+		private string Shared(string expression, string name)
+		{
+			if (!_Controls.TryGetValue(expression, out var variable))
+			{
+				variable = _Names.Unique(name, "input");
+				_Controls.Add(expression, variable);
+				_ControlLines.Append("var ").Append(variable).Append(" = ").Append(expression).Append(";\n");
+			}
+
+			return variable;
+		}
+
+		private string Source(AxisSourceDto source, bool hasRouteSettings) => source switch
+		{
+			DeviceAxisSourceDto axis => Axis(axis, AxisReading.Of(profile.Devices, axis, hasRouteSettings)),
+			MouseAxisSourceDto mouse => Create("MouseAxisBinding",
+				Setting("Axis", $"MouseAxis.{mouse.Axis}"),
+				Option("Mode", mouse.Mode),
+				Setting("CountsPerUnit", mouse.CountsPerUnit),
+				Setting("Invert", mouse.Invert),
+				Setting("Recenter", mouse.Recenter is { } recenter ? Source(recenter) : null)),
+			ComputedAxisSourceDto { Invert: null or false, Deadzone: null or 0 } computed => Computed(computed.Source),
+			ComputedAxisSourceDto computed => Create("ComputedAxisBinding",
+				Setting("Source", Computed(computed.Source)),
+				Setting("Invert", computed.Invert),
+				Setting("Deadzone", computed.Deadzone)),
+			_ => throw Unknown(source),
+		};
+
+		private string DeviceAxis(AxisSourceDto source, bool hasRouteSettings) =>
+			source is DeviceAxisSourceDto ? Source(source, hasRouteSettings) : throw new NotWrittenException("Only an axis of a device can be used here.");
+
+		private string ModifierAxis(AxisSourceDto source) => source is DeviceAxisSourceDto axis
+			? Axis(axis, AxisReading.InModifier(profile.Devices, axis))
+			: throw new NotWrittenException("Only an axis of a device can be used in a modifier.");
+
+		private string Axis(DeviceAxisSourceDto source, AxisReading reading)
+		{
+			var device = Device(source.Device);
+			var entry = AxisReading.Entry(profile.Devices[source.Device], source.Axis);
+			var expression = $"new AxisBinding({device}, Axis.{source.Axis.ToStringFast()}"
+				+ (reading.Mode == AxisMode.Signed ? null : $", AxisMode.{reading.Mode}")
+				+ (source.Deadzone is { } deadzone and not 0 ? $", Deadzone: {ScriptNames.Number(deadzone)}" : null)
+				+ ")"
+				+ (reading.Invert ? ".Invert()" : null)
+				+ entry?.Neutral switch
+				{
+					null => null,
+					{ Kind: NeutralKind.Value } neutral => $".FallbackTo({ScriptNames.Number(neutral.Value ?? 0)})",
+					var neutral => $".FallbackTo(AxisDefault.{neutral.Kind})",
+				};
+			return Shared(expression, $"{source.Device} {entry?.Name ?? source.Axis.ToStringFast()}");
+		}
+
+		private string Device(string alias) => _Devices.GetValueOrDefault(alias) ?? throw Unknown($"the device “{alias}”");
+		private string Output(string id) => _Outputs.GetValueOrDefault(id) ?? throw Unknown($"the output “{id}”");
+
+		private string Source(ButtonSourceDto source) => source switch
+		{
+			DeviceButtonSourceDto button => Shared(string.Create(Invariant, $"new ButtonBinding({Device(button.Device)}, {button.Button})"),
+				$"{button.Device} {NameOf(profile.Devices[button.Device].Buttons, button.Button)}"),
+			KeySourceDto key => $"new KeyBinding({Key(key.Key)})",
+			MouseButtonSourceDto mouse => $"new MouseButtonBinding({Button(mouse.Button)})",
+			ProcessSourceDto process => $"ProcessEvents.For({ScriptNames.Literal(process.Program)}).{process.Condition}",
+			ComputedButtonSourceDto computed => Computed(computed.Source),
+			_ => throw Unknown(source),
+		};
+
+		private static string NameOf(ImmutableSortedDictionary<string, NamedControlDto>? names, int number)
+		{
+			var key = number.ToString(Invariant);
+			return names?.GetValueOrDefault(key)?.Name is { Length: > 0 } name ? name : "button " + key;
+		}
+
+		private static string Key(Key key) => ((NamedKey)key.Code).TryGetEnumName() is { } name
+			? $"NamedKey.{name}"
+			: string.Create(Invariant, $"new Key(0x{key.Code:X})");
+
+		private static string Button(MouseButton button) => ((NamedMouseButton)button.Index).TryGetEnumName() is { } name
+			? $"NamedMouseButton.{name}"
+			: string.Create(Invariant, $"new MouseButton({button.Index})");
+
+		private string Target(AxisTargetDto target)
+		{
+			var output = Output(target.Output);
+			var name = _Document.Outputs![target.Output].AxisNames?.FirstOrDefault(entry =>
+				ControlNames.TryParseAxis(entry.Key, out var axis) && axis == target.Axis).Value;
+			return Shared($"new OutputAxisBinding({output}, Axis.{target.Axis.ToStringFast()})", $"{target.Output} {name ?? target.Axis.ToStringFast()}");
+		}
+
+		private string OutputButton(string id, int number)
+		{
+			var key = number.ToString(Invariant);
+			var output = Output(id);
+			return Shared($"new OutputButtonBinding({output}, {key})", $"{id} {_Document.Outputs![id].ButtonNames?.GetValueOrDefault(key) ?? "button " + key}");
+		}
+
+		private string Target(ButtonTargetDto target) => target switch
+		{
+			OutputButtonTargetDto button => OutputButton(button.Output, button.Button),
+			KeyTargetDto key => $"new KeyTarget({Key(key.Key)})",
+			MouseButtonTargetDto mouse => $"new MouseButtonTarget {{ Button = OutputMouseButton.{mouse.Button} }}",
+			ScrollTargetDto scroll => "ScrollTarget.Towards" + Scroll(scroll.Direction, scroll.Amount, scroll.Unit),
+			_ => throw Unknown(target),
+		};
+
+		private string ReadBack(ReadBackDto entry) => entry switch
+		{
+			ReadBackKeyDto key => Key(key.Key),
+			ReadBackMouseButtonDto button => $"OutputMouseButton.{button.Button}",
+			ReadBackMouseAxisDto axis => $"MouseAxis.{axis.Axis}",
+			ReadBackOutputButtonDto button => OutputButton(button.Output, button.Button),
+			ReadBackOutputAxisDto axis => Target(new AxisTargetDto { Output = axis.Output, Axis = axis.Axis }),
+			_ => throw Unknown(entry),
+		};
+
+		private static string Scroll(ScrollDirection direction, int? amount, MouseScrollUnit? unit) =>
+			string.Create(Invariant, $"(ScrollDirection.{direction}, {amount ?? 1}, MouseScrollUnit.{unit ?? MouseScrollUnit.Notch})");
+
+		// ---- Modifiers --------------------------------------------------------------------------
+
+		private string? Modifier(ModifierDto? modifier) => modifier switch
+		{
+			null => null,
+			CurveReferenceDto reference => Curve(reference.Curve),
+			CurveDto curve => Create("AxisCurve",
+				Setting("Max", curve.Max),
+				Setting("Exponent", curve.Exponent),
+				Setting("LinearShare", curve.LinearShare),
+				Setting("Saturation", curve.Saturation)),
+			BlendedCurveDto blended => Create("BlendedAxisCurve",
+				Setting("NormalCurve", Modifier(blended.Normal)),
+				Setting("PrecisionCurve", Modifier(blended.Precision)),
+				Setting("ModifierAxes", ModifierList(blended.Factors)),
+				Setting("BlendFactorCurve", Modifier(blended.FactorCurve)),
+				Setting("FactorLow", blended.FactorLow),
+				Setting("FactorHigh", blended.FactorHigh),
+				Setting("Stateful", blended.Stateful),
+				Setting("RestThreshold", blended.RestThreshold),
+				Duration("OffsetDecayTime", blended.OffsetDecayMs),
+				Setting("OffsetFadeStart", blended.OffsetFadeStart),
+				Setting("OffsetFadeEnd", blended.OffsetFadeEnd),
+				Duration("LeverSmoothingTimeConstant", blended.LeverSmoothingMs)),
+			WhenPressedDto whenPressed => Create("WhenButtonPressedAxisModifier",
+				Setting("Buttons", List(whenPressed.Buttons.OrEmpty().Select(Source))),
+				Setting("WhenPressed", Modifier(whenPressed.Pressed)),
+				Setting("WhenNotPressed", Modifier(whenPressed.NotPressed)),
+				Option("Stateful", whenPressed.Stateful)),
+			AxisValueDto { Modifier: null } value => ModifierAxis(value.Source),
+			AxisValueDto value => Create("AxisBindingWithModifier",
+				Setting("SourceAxis", ModifierAxis(value.Source)),
+				Setting("Modifier", Modifier(value.Modifier))),
+			CustomModifierDto custom => Custom(custom),
+			_ => throw Unknown(modifier),
+		};
+
+		private string? ModifierList(ImmutableArray<ModifierDto> modifiers) =>
+			modifiers.OrEmpty() is { Length: > 0 } some ? List(some.Select(modifier => Modifier(modifier)!)) : null;
+
+		private string Curve(string id) => Definition("curve " + id.ToUpperInvariant(), $"the curve “{id}”", "curve", () =>
+			_Document.Curves?.GetValueOrDefault(id) is { } curve
+				? (Modifier(curve)!, curve.Name ?? id)
+				: throw Unknown($"the curve “{id}”"));
+
+		private string Computed(string id) => Definition("source " + id.ToUpperInvariant(), $"the source “{id}”", "source", () =>
+			_Document.Computed?.GetValueOrDefault(id) is { } computed
+				? ((BuiltInSources.Find(computed.Type, computed.Package) is { Schema: var schema } ? State(schema, computed) : Custom(computed))
+					+ (computed.Inverted == true ? ".Inverted()" : null), computed.Name ?? id)
+				: throw Unknown($"the source “{id}”"));
+
+		private string State(CustomSchema schema, ComputedSourceDto state)
+		{
+			return state.Type switch
+			{
+				BuiltInSources.AxisZone => Call(Setting(BuiltInSources.Settings.Axis) + ".InZone", Setting(BuiltInSources.Settings.Min), Setting(BuiltInSources.Settings.Max),
+					state.Settings.ContainsKey(BuiltInSources.Settings.Margin) ? Argument("margin", Setting(BuiltInSources.Settings.Margin)) : null),
+				BuiltInSources.Program => $"ProcessEvents.For({Setting(BuiltInSources.Settings.Program)}).{(Is(BuiltInSources.Settings.When, BuiltInSources.Settings.Running) ? "Running" : "Focused")}",
+				BuiltInSources.ButtonState => Setting(BuiltInSources.Settings.Button) + (Is(BuiltInSources.Settings.How, BuiltInSources.Settings.Toggle) ? ".Toggled()" : null),
+				_ => throw Unknown(state),
+			};
+
+			string Setting(string name) => Read(name, json => Single(schema.Find(name)!, json));
+			bool Is(string name, string option) => Read(name, Text) == option;
+
+			string Read(string name, Func<JsonElement, string> read)
+			{
+				try
+				{
+					return state.Settings[name] is { } json ? read(CustomValueJson.ToElement(json)) : throw new NotWrittenException($"“{name}” is missing.");
+				}
+				catch (Exception exception) when (IsWrongValue(exception))
+				{
+					throw new NotWrittenException($"“{name}” has a value that doesn’t fit.");
+				}
+			}
+		}
+
+		private static bool IsWrongValue(Exception exception) => exception is JsonException or FormatException or InvalidOperationException or ProfileException;
+
+		/// <summary>The variable of something with an id. It is written when it is needed for the first time, so after what it uses itself.</summary>
+		private string Definition(string key, string what, string kind, Func<(string Expression, string Name)> write)
+		{
+			if (_SharedNames.TryGetValue(key, out var known))
+			{
+				return known ?? throw new NotWrittenException($"{char.ToUpperInvariant(what[0])}{what[1..]} uses itself.");
+			}
+
+			_SharedNames.Add(key, null);
+			try
+			{
+				var (expression, name) = write();
+				var variable = _Names.Unique(name, kind);
+				_Shared.Append("var ").Append(variable).Append(" = ").Append(expression).Append(";\n");
+				_SharedNames[key] = variable;
+				return variable;
+			}
+			finally
+			{
+				if (_SharedNames[key] is null)
+				{
+					_SharedNames.Remove(key);
+				}
+			}
+		}
+
+		// ---- Actions ----------------------------------------------------------------------------
+
+		private string? ActionList(ImmutableArray<MacroActionDto>? actions) =>
+			actions.OrEmpty() is { Length: > 0 } some ? List(some.Select(Action)) : null;
+
+		private string Action(MacroActionDto action) => action switch
+		{
+			PressDto press => OutputButton(press.Output, press.Button) + ".Press()",
+			ReleaseDto release => OutputButton(release.Output, release.Button) + ".Release()",
+			WaitDto wait => $"Macros.WaitFor({ScriptNames.Duration(wait.DurationMs)})",
+			PressKeyDto key => $"Macros.PressKey({Key(key.Key)})",
+			ReleaseKeyDto key => $"Macros.ReleaseKey({Key(key.Key)})",
+			PressMouseButtonDto mouse => $"Macros.PressMouseButton(OutputMouseButton.{mouse.Button})",
+			ReleaseMouseButtonDto mouse => $"Macros.ReleaseMouseButton(OutputMouseButton.{mouse.Button})",
+			MoveMouseDto move => string.Create(Invariant, $"Macros.MoveMouse({move.Dx}, {move.Dy})"),
+			MoveMouseToDto move => $"Macros.MoveMouseTo({ScriptNames.Number(move.X)}, {ScriptNames.Number(move.Y)})",
+			ScrollDto scroll => "Macros.Scroll" + Scroll(scroll.Direction, scroll.Amount, scroll.Unit),
+			// By name: an action of a layer can be about one that is defined after it.
+			ActivateLayerDto activate => $"Macros.ActivateLayer({LayerTitle(activate.Layer)})",
+			DeactivateLayerDto deactivate => $"Macros.DeactivateLayer({LayerTitle(deactivate.Layer)})",
+			CycleLayersActionDto cycle => $"Macros.CycleLayers({string.Join(", ", cycle.Layers.OrEmpty().Select(LayerTitle))})",
+			CustomActionDto custom => Custom(custom),
+			_ => throw Unknown(action),
+		};
+
+		// ---- Custom types -----------------------------------------------------------------------
+
+		/// <summary>Only the name for profiles is known here, not what the class and its enums are called in the code.</summary>
+		private string Custom(ICustomDto custom)
+		{
+			if (customTypes.Find(custom.Type, custom.Package)?.Schema is not { } schema)
+			{
+				throw new NotWrittenException($"The code of “{custom.Type}” is not known here.");
+			}
+
+			var type = ScriptNames.Pascal(custom.Type[(custom.Type.LastIndexOf('.') + 1)..], "CustomType");
+			_Notes.Add(custom.Package is { } package
+				? $"“{custom.Type}” is taken as the class {type} of the package {package}, and its properties as called like its settings. Where they aren't, change it here."
+				: $"Add the class with [DeriveConfig({ScriptNames.Literal(custom.Type)})] to this script. It is called {type} here, and its properties like its settings.");
+			return Create(type, custom.Values.Select(value =>
+			{
+				var setting = schema.Find(value.Key) ?? throw new NotWrittenException($"“{custom.Type}” has no setting “{value.Key}”.");
+				try
+				{
+					return Setting(ScriptNames.Pascal(setting.Name, "Setting"), Value(setting, value.Value is { } json ? CustomValueJson.ToElement(json) : default));
+				}
+				catch (Exception exception) when (IsWrongValue(exception))
+				{
+					throw new NotWrittenException($"“{value.Key}” of “{custom.Type}” has a value that doesn’t fit.");
+				}
+			}));
+		}
+
+		private string Value(CustomSettingSchema setting, JsonElement json)
+		{
+			if (json.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined)
+			{
+				return "null";
+			}
+
+			return setting.List ? List(json.EnumerateArray().Select(item => Single(setting, item))) : Single(setting, json);
+		}
+
+		private string Single(CustomSettingSchema setting, JsonElement json) => setting.Value switch
+		{
+			CustomValueKinds.Boolean => json.GetBoolean() ? "true" : "false",
+			CustomValueKinds.Duration => ScriptNames.Duration(json.GetDouble()),
+			CustomValueKinds.Text or CustomValueKinds.Process => ScriptNames.Literal(Text(json)),
+			CustomValueKinds.Enum => EnumValue(setting, Text(json)),
+			CustomValueKinds.Key => Key(CustomValueJson.Read(json, ProfileJsonContext.Default.Key)),
+			CustomValueKinds.MouseButton => Button(CustomValueJson.Read(json, ProfileJsonContext.Default.MouseButton)),
+			CustomValueKinds.InputDevice => $"new({Device(Text(json))})",
+			CustomValueKinds.OutputDevice => $"new({Output(Text(json))})",
+			CustomValueKinds.Layer => LayerTitle(Text(json)),
+			CustomValueKinds.Modifier => Modifier(CustomValueJson.Read(json, ProfileJsonContext.Default.ModifierDto))!,
+			CustomValueKinds.MacroAction => Action(CustomValueJson.Read(json, ProfileJsonContext.Default.MacroActionDto)),
+			CustomValueKinds.AxisSource => CustomValueJson.Read(json, ProfileJsonContext.Default.AxisSourceDto) is var axis and DeviceAxisSourceDto
+				? ModifierAxis(axis)
+				: Source(CustomValueJson.Read(json, ProfileJsonContext.Default.AxisSourceDto), hasRouteSettings: false),
+			CustomValueKinds.ButtonSource => Source(CustomValueJson.Read(json, ProfileJsonContext.Default.ButtonSourceDto)),
+			CustomValueKinds.ButtonTarget => Target(CustomValueJson.Read(json, ProfileJsonContext.Default.ButtonTargetDto)),
+			// Every other kind is a number, also one that a newer library added. Anything else throws.
+			_ => ScriptNames.Number(json.GetDouble()),
+		};
+
+		private static string Text(JsonElement json) => json.GetString() ?? throw new FormatException();
+
+		private string EnumValue(CustomSettingSchema setting, string value)
+		{
+			if (!setting.Options.Contains(value))
+			{
+				throw new FormatException();
+			}
+
+			// Most are called like their property. The code has to say it if not.
+			var type = ScriptNames.Pascal(setting.Name, "Option");
+			_Notes.Add($"“{value}” is taken as a value of an enum {type}. If the enum has another name, change it here.");
+			return $"{type}.{ScriptNames.Pascal(value, "None")}";
+		}
+	}
+}

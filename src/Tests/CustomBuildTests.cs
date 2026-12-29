@@ -647,11 +647,12 @@ public sealed partial class CustomBuildTests : IDisposable
 		Assert.EndsWith(HostProject.ProgramFile, started.Take().Host!.Library);
 		Assert.Single(failures);
 
-		// As after an Apply. The editor would save edits into the file if it saw the profile stop.
+		// As after an Apply: its process takes the new state. The editor would save edits into the file if it saw the profile stop.
 		var seen = new ConcurrentQueue<ProfileEntry?>();
 		supervisor.Changed += () => seen.Enqueue(supervisor.Running);
+		Assert.True(supervisor.CanTakeOver(custom));
 		await supervisor.SwitchToAsync(custom).WaitAsync(_Patience);
-		Assert.NotEmpty(seen);
+		Assert.Empty(started);
 		Assert.All(seen, running => Assert.Equal(custom, running));
 		await supervisor.StopAsync().WaitAsync(_Patience);
 		Assert.Null(supervisor.Running);

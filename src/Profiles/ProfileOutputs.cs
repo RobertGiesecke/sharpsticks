@@ -1,0 +1,36 @@
+namespace SharpSticks.Profiles;
+
+/// <summary>
+/// The output devices of a process, open for as long as it lives, and the keys and mouse buttons that are down. Every state
+/// of a profile is built on the same one, so that the next state can take over without anything being let go.
+/// </summary>
+public sealed class ProfileOutputs<TOutputDevice> : IDisposable
+	where TOutputDevice : OutputDevice
+{
+	/// <param name="factory">Opens the devices.</param>
+	public ProfileOutputs(IOutputDeviceFactory<TOutputDevice> factory)
+	{
+		Devices = new(factory);
+		HeldInputs = factory.InputSynthesizer is { } synthesizer ? new(synthesizer) : null;
+	}
+
+	internal KeptOutputDevices<TOutputDevice> Devices { get; }
+	internal HeldInputSynthesizer? HeldInputs { get; }
+
+	/// <summary>Releases every key and mouse button that is still held, and closes the devices.</summary>
+	public void Dispose()
+	{
+		HeldInputs?.ReleaseAll();
+		Devices.Dispose();
+	}
+}
+
+/// <summary>What a build of a profile can be asked for beyond the profile itself.</summary>
+public sealed record ProfileBuildSettings
+{
+	/// <summary>Curves can get new numbers while the profile runs, see <see cref="RuntimeBuilder.BuildOptions{TInputDevice,TOutputDevice}.EnableLiveTuning"/>.</summary>
+	public bool EnableLiveTuning { get; init; }
+
+	/// <summary>The output devices were given up by another process just now and are opened as they are.</summary>
+	public bool KeepOutputValues { get; init; }
+}

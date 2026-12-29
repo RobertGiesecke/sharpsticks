@@ -10,6 +10,9 @@ internal enum RunnerStatus
 	Running,
 	Failed,
 
+	/// <summary>The new state of its file can't be built. The profile goes on as it was.</summary>
+	ReloadFailed,
+
 	/// <summary>Ended as asked, with everything released.</summary>
 	Stopped,
 }
@@ -24,8 +27,8 @@ internal sealed record RunnerMessage(RunnerStatus Status, string? Text = null)
 	public const string StopCommand = "stop";
 
 	/// <summary>
-	/// The file of a profile that is only watched has changed. What <see cref="TelemetryWatch"/> says after this is
-	/// for the new state.
+	/// The file of the profile has changed, and the process can go on with it. What <see cref="TelemetryWatch"/> says
+	/// after this is for the new state.
 	/// </summary>
 	public const string ReloadCommand = "reload";
 

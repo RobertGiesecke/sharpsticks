@@ -1,0 +1,330 @@
+using SharpSticks.InputSynthesis;
+
+namespace SharpSticks.Tests;
+
+/// <summary>One runtime takes the place of another one on the same output devices, without the outputs letting go.</summary>
+public sealed class HandoverTests : IDisposable
+{
+	private readonly FakeDeviceManager _Fakes = new();
+	private readonly FakeJoystickDevice _Stick;
+	private readonly FakeOutputDevice _Output;
+	private readonly FakeInputSynthesizer _Synthesizer = new();
+	private readonly HeldInputSynthesizer _Held;
+	private readonly List<IDisposable> _Runtimes = [];
+
+	public HandoverTests()
+	{
+		_Stick = _Fakes.AddInputDevice("Stick").AddAxis(Axis.X).AddAxis(Axis.Y).AddButtons(4).Build();
+		_Output = _Fakes.AddOutputDevice().AddAxis(Axis.X).AddAxis(Axis.Y).AddAxis(Axis.Slider1).AddButtons(4).Build();
+		_Held = new(_Synthesizer);
+	}
+
+	public void Dispose()
+	{
+		foreach (var runtime in _Runtimes)
+		{
+			runtime.Dispose();
+		}
+
+		_Fakes.Dispose();
+	}
+
+	private IOutputRuntimeContext<FakeJoystickDevice, FakeOutputDevice> Build(DeviceOwnership ownership, params IConfigurableRoute[] routes)
+	{
+		var runtime = Runtime<FakeJoystickDevice, FakeOutputDevice>.Build(new()
+		{
+			Name = "test",
+			ConnectedDevices = _Fakes.InputDevices,
+			OutputDeviceFactory = _Fakes.OutputDeviceFactory,
+			InputSynthesizer = _Held,
+			TimeSource = _Fakes.TimeSource,
+			HostInput = _Fakes.HostInput,
+			DeviceOwnership = ownership,
+			Routes = [..routes],
+		});
+		_Runtimes.Add(runtime);
+		return runtime;
+	}
+
+	private IOutputRuntimeContext<FakeJoystickDevice, FakeOutputDevice> Build(params IConfigurableRoute[] routes) =>
+		Build(DeviceOwnership.Caller, routes);
+
+	private void Step(IOutputRuntimeContext<FakeJoystickDevice, FakeOutputDevice> runtime)
+	{
+		_Fakes.TimeSource.Advance(TimeSpan.FromMilliseconds(4));
+		runtime.ProcessFrame();
+	}
+
+	private static void TakeOver(IOutputRuntimeContext<FakeJoystickDevice, FakeOutputDevice> next, IOutputRuntimeContext<FakeJoystickDevice, FakeOutputDevice> old) =>
+		((IHandoverRuntime)next).TakeOverFrom((IHandoverRuntime)old);
+
+	private IEnumerable<string> KeyEvents(int from = 0) => _Synthesizer.Events.Skip(from)
+		.Where(static e => e.Kind is FakeInputSynthesizer.EventKind.KeyDown or FakeInputSynthesizer.EventKind.KeyUp
+			or FakeInputSynthesizer.EventKind.MouseButtonDown or FakeInputSynthesizer.EventKind.MouseButtonUp)
+		.Select(static e => e.Kind switch
+		{
+			FakeInputSynthesizer.EventKind.KeyDown => $"down {e.Key}",
+			FakeInputSynthesizer.EventKind.KeyUp => $"up {e.Key}",
+			FakeInputSynthesizer.EventKind.MouseButtonDown => $"down {e.MouseButton}",
+			_ => $"up {e.MouseButton}",
+		});
+
+	[Fact]
+	public void OutputButtons_StayDown_AndOnlyWhatTheNewOneDoesNotHoldIsReleased()
+	{
+		var old = Build(_Stick.BindButton(1).RouteTo(_Output.BindButton(1)), _Stick.BindButton(2).RouteTo(_Output.BindButton(2)),
+			_Stick.BindButton(3).RouteTo(_Output.BindButton(3)));
+		_Stick.PressButton(1);
+		_Stick.PressButton(2);
+		Step(old);
+		Assert.Equal(2, _Output.ButtonChanges);
+
+		// Button 2 has no route anymore, and button 3 goes where button 1 went.
+		var next = Build(_Stick.BindButton(1).RouteTo(_Output.BindButton(1)), _Stick.BindButton(3).RouteTo(_Output.BindButton(2)));
+		TakeOver(next, old);
+
+		Assert.True(_Output.GetButtonState(1));
+		Assert.False(_Output.GetButtonState(2));
+		// One release, and button 1 was never let go.
+		Assert.Equal(3, _Output.ButtonChanges);
+
+		_Stick.ReleaseButton(1);
+		Step(next);
+		Assert.False(_Output.GetButtonState(1));
+	}
+
+	[Fact]
+	public void KeysAndMouseButtons_StayDown_AndOnlyWhatTheNewOneDoesNotPressIsReleased()
+	{
+		var old = Build(_Stick.BindButton(1).RouteToKey(NamedKey.A), _Stick.BindButton(2).RouteToKey(NamedKey.B),
+			_Stick.BindButton(3).RouteTo(new MouseButtonTarget { Button = OutputMouseButton.Left }));
+		_Stick.PressButton(1);
+		_Stick.PressButton(2);
+		_Stick.PressButton(3);
+		Step(old);
+		Assert.Equal(["down A", "down B", "down Left"], KeyEvents());
+		var before = _Synthesizer.Events.Count;
+
+		var next = Build(_Stick.BindButton(1).RouteToKey(NamedKey.A), _Stick.BindButton(3).RouteTo(new MouseButtonTarget { Button = OutputMouseButton.Left }));
+		TakeOver(next, old);
+
+		Assert.Equal(["up B"], KeyEvents(before));
+		Assert.True(_Held.IsHeld(NamedKey.A));
+
+		_Stick.ReleaseButton(1);
+		Step(next);
+		Assert.Equal(["up B", "up A"], KeyEvents(before));
+	}
+
+	[Fact]
+	public void AnAxisThatTheNewOneDoesNotDrive_KeepsItsValue()
+	{
+		var old = Build(_Stick.BindAxis(Axis.X).RouteTo(_Output.BindAxis(Axis.X)), _Stick.BindAxis(Axis.Y).RouteTo(_Output.BindAxis(Axis.Y)));
+		_Stick.SetAxisValue(Axis.X, 0.4);
+		_Stick.SetAxisValue(Axis.Y, -0.6);
+		Step(old);
+
+		var next = Build(_Stick.BindAxis(Axis.X).RouteTo(_Output.BindAxis(Axis.X), scale: 0.5));
+		TakeOver(next, old);
+
+		Assert.Equal(0.2, _Output.GetAxisValue(Axis.X), 1e-9);
+		Assert.Equal(-0.6, _Output.GetAxisValue(Axis.Y), 1e-9);
+	}
+
+	[Fact]
+	public void AVirtualStickOfTheMouse_StaysWhereItWas()
+	{
+		var old = Build(Mouse.X.AsVirtualStick(100).RouteTo(_Output.BindAxis(Axis.X)));
+		Step(old);
+		_Fakes.HostInput.Mouse.Move(40, 0);
+		Step(old);
+		Assert.Equal(0.4, _Output.GetAxisValue(Axis.X), 1e-9);
+
+		// Another route for it, and one that reads the mouse in another way.
+		var next = Build(Mouse.X.AsVirtualStick(100).RouteTo(_Output.BindAxis(Axis.Y)), Mouse.X.AsVirtualStick(50).RouteTo(_Output.BindAxis(Axis.Slider1)));
+		TakeOver(next, old);
+
+		Assert.Equal(0.4, _Output.GetAxisValue(Axis.Y), 1e-9);
+		Assert.Equal(0.0, _Output.GetAxisValue(Axis.Slider1), 1e-9);
+	}
+
+	[Theory]
+	[InlineData("zoom", "zoom", true)]
+	[InlineData("zoom", "other", false)]
+	[InlineData(null, null, false)]
+	public void TheTrackedPositionOfAnAbsoluteFromRelativeRoute_GoesAlongByItsId(string? oldId, string? newId, bool goesAlong)
+	{
+		AbsoluteRelativeAxisOptions options = new()
+		{
+			IncreaseAxis = _Output.BindAxis(Axis.Slider1),
+			DecreaseAxis = _Output.BindAxis(Axis.Slider1),
+			InitialValue = 0.0,
+			Minimum = 0.0,
+			Maximum = 1.0,
+			SourceInputMinimum = 0.0,
+			SourceInputMaximum = 1.0,
+		};
+		var old = Build(_Stick.BindAxis(Axis.X).RouteAbsoluteRelative(options with { Id = oldId }));
+		_Stick.SetAxisValue(Axis.X, 0.8);
+		for (var frame = 0; frame < 5000; frame++)
+		{
+			Step(old);
+		}
+
+		// The position is where the stick asks for it, so nothing is sent anymore.
+		Assert.Equal(0.0, _Output.GetAxisValue(Axis.Slider1), 1e-6);
+
+		var next = Build(_Stick.BindAxis(Axis.X).RouteAbsoluteRelative(options with { Id = newId }));
+		TakeOver(next, old);
+		Step(next);
+		Step(next);
+
+		// One that starts over thinks that the game is at the initial value, and pushes all the way again.
+		Assert.Equal(goesAlong, Math.Abs(_Output.GetAxisValue(Axis.Slider1)) < 1e-6);
+	}
+
+	[Fact]
+	public void WithCallerOwnership_NothingIsClosedOrReleased()
+	{
+		var runtime = Build(_Stick.BindButton(1).RouteToKey(NamedKey.A), _Stick.BindButton(1).RouteTo(_Output.BindButton(1)));
+		_Stick.PressButton(1);
+		using (var stop = new CancellationTokenSource())
+		{
+			stop.Cancel();
+			Step(runtime);
+			runtime.Run(stop.Token);
+		}
+
+		Assert.True(_Held.IsHeld(NamedKey.A));
+		_Runtimes.Remove(runtime);
+		runtime.Dispose();
+
+		Assert.True(_Output.GetButtonState(1));
+		_Output.SetButtonState(1, false);
+		_Stick.SetAxisValue(Axis.X, 0.1);
+		Assert.True(_Held.IsHeld(NamedKey.A));
+	}
+
+	[Fact]
+	public void WhenRunEnds_HeldKeysAreReleased()
+	{
+		var runtime = Build(DeviceOwnership.Runtime, _Stick.BindButton(1).RouteToKey(NamedKey.A),
+			_Stick.BindButton(2).RouteTo(new MouseButtonTarget { Button = OutputMouseButton.Right }));
+		_Stick.PressButton(1);
+		_Stick.PressButton(2);
+		Step(runtime);
+		var before = _Synthesizer.Events.Count;
+
+		using var stop = new CancellationTokenSource();
+		stop.Cancel();
+		runtime.Run(stop.Token);
+
+		Assert.Equal(["up A", "up Right"], KeyEvents(before).Order());
+		Assert.False(_Held.HoldsAnything);
+	}
+
+	[Fact]
+	public void ASynthesizerOfItsOwn_IsWrappedAndReleasedToo()
+	{
+		var runtime = Runtime<FakeJoystickDevice, FakeOutputDevice>.Build(new()
+		{
+			Name = "test",
+			ConnectedDevices = _Fakes.InputDevices,
+			OutputDeviceFactory = _Fakes.OutputDeviceFactory,
+			InputSynthesizer = _Synthesizer,
+			TimeSource = _Fakes.TimeSource,
+			Routes = [_Stick.BindButton(1).RouteToKey(NamedKey.A)],
+		});
+		_Runtimes.Add(runtime);
+		_Stick.PressButton(1);
+		Step(runtime);
+
+		using var stop = new CancellationTokenSource();
+		stop.Cancel();
+		runtime.Run(stop.Token);
+
+		Assert.Equal(["down A", "up A"], KeyEvents());
+	}
+
+	[Fact]
+	public void ReleaseOutputs_GivesTheDevicesUp_AndReclaimWritesEverythingAgain()
+	{
+		var runtime = Build(_Stick.BindButton(1).RouteTo(_Output.BindButton(1)), _Stick.BindButton(2).RouteToKey(NamedKey.A),
+			_Stick.BindAxis(Axis.X).RouteTo(_Output.BindAxis(Axis.X)));
+		var handover = (IHandoverRuntime)runtime;
+		_Stick.PressButton(1);
+		_Stick.PressButton(2);
+		_Stick.SetAxisValue(Axis.X, 0.3);
+		Step(runtime);
+		var before = _Synthesizer.Events.Count;
+
+		handover.ReleaseOutputs();
+
+		Assert.True(_Output.IsReleased);
+		Assert.Equal(["up A"], KeyEvents(before));
+		// The device itself is left as it is: whoever takes it finds the button down.
+		Assert.True(_Output.GetButtonState(1));
+
+		handover.ReclaimOutputs();
+		Assert.False(_Output.IsReleased);
+		var changes = _Output.ButtonWrites;
+		Step(runtime);
+
+		Assert.Equal(changes + 1, _Output.ButtonWrites);
+		Assert.True(_Output.GetButtonState(1));
+		Assert.Equal(["up A", "down A"], KeyEvents(before));
+	}
+
+	[Fact]
+	public void ReclaimOutputs_TakesAllOrNone()
+	{
+		var second = _Fakes.AddOutputDevice().AddAxis(Axis.X).AddButtons(1).Build();
+		var runtime = Build(_Stick.BindButton(1).RouteTo(_Output.BindButton(1)), _Stick.BindButton(1).RouteTo(second.BindButton(1)));
+		var handover = (IHandoverRuntime)runtime;
+		handover.ReleaseOutputs();
+		second.FailReclaimWith = "taken";
+
+		Assert.Equal("taken", Assert.Throws<InvalidOperationException>(handover.ReclaimOutputs).Message);
+		Assert.True(_Output.IsReleased);
+		Assert.True(second.IsReleased);
+
+		second.FailReclaimWith = null;
+		handover.ReclaimOutputs();
+		Assert.False(_Output.IsReleased || second.IsReleased);
+	}
+
+	[Fact]
+	public void KeptOutputDevices_HandsTheSameDeviceOutAgain_AndClosesItAtTheEnd()
+	{
+		using var kept = new KeptOutputDevices<FakeOutputDevice>(_Fakes.OutputDeviceFactory);
+		OutputDeviceRequest[] requests = [new(_Output.DeviceId, [], [], [])];
+
+		using var first = kept.EnumerateConnectedOutputDevices(requests, []);
+		using var again = kept.EnumerateConnectedOutputDevices(requests, []);
+
+		Assert.Same(first[0], again[0]);
+		Assert.Same(_Output, Assert.Single(kept.Devices));
+	}
+
+	[Fact]
+	public void HeldInputSynthesizer_Handover()
+	{
+		_Held.KeyDown(NamedKey.A);
+		_Held.KeyDown(NamedKey.B);
+		_Held.MouseButtonDown(OutputMouseButton.Left);
+		var before = _Synthesizer.Events.Count;
+
+		_Held.BeginHandover();
+		_Held.KeyDown(NamedKey.A);
+		_Held.KeyDown(NamedKey.C);
+		_Held.EndHandover();
+
+		Assert.Equal(["down C", "up B", "up Left"], KeyEvents(before));
+		Assert.True(_Held.IsHeld(NamedKey.A) && _Held.IsHeld(NamedKey.C));
+		Assert.False(_Held.IsHeld(NamedKey.B) || _Held.IsHeld(OutputMouseButton.Left));
+
+		// Outside of a handover, a second press goes through as before.
+		_Held.KeyDown(NamedKey.A);
+		Assert.Equal("down A", KeyEvents(before).Last());
+	}
+}

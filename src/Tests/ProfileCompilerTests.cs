@@ -293,7 +293,7 @@ public sealed class ProfileCompilerTests
 	public void HeldInputs_AreReleasedOnce()
 	{
 		var inner = new FakeInputSynthesizer();
-		var tracker = new HeldInputTracker(inner);
+		var tracker = new HeldInputSynthesizer(inner);
 		tracker.KeyDown(NamedKey.A);
 		tracker.KeyDown(NamedKey.B);
 		tracker.KeyUp(NamedKey.B);

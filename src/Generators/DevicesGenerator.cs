@@ -105,7 +105,10 @@ public sealed class DevicesGenerator : IIncrementalGenerator
 							GetDeviceRenames(targetSymbol.GetAttributes()),
 							GetAxisRenames(targetSymbol.GetAttributes()),
 							GetButtonRenames(targetSymbol.GetAttributes()),
-							GetOutputDevices(targetSymbol.GetAttributes())),
+							GetOutputDevices(targetSymbol.GetAttributes()))
+						{
+							Neutral = AxisFallbacks.Read(targetSymbol.GetAttributes(), syntaxContext.SemanticModel.Compilation),
+						},
 						ISourceAssemblySymbol targetSymbol
 							when targetSymbol.Compilation.GetTypeByMetadataName(
 									     DefaultDevicesClassName) is
@@ -118,7 +121,10 @@ public sealed class DevicesGenerator : IIncrementalGenerator
 								GetDeviceRenames(allAttributes),
 								GetAxisRenames(allAttributes),
 								GetButtonRenames(allAttributes),
-								GetOutputDevices(allAttributes)),
+								GetOutputDevices(allAttributes))
+							{
+								Neutral = AxisFallbacks.Read(allAttributes, syntaxContext.SemanticModel.Compilation),
+							},
 						ISourceAssemblySymbol targetSymbol
 							when targetSymbol.GetAttributes() is var allAttributes
 							=> new DeviceInfoTarget(
@@ -159,7 +165,10 @@ public sealed class DevicesGenerator : IIncrementalGenerator
 								GetDeviceRenames(allAttributes),
 								GetAxisRenames(allAttributes),
 								GetButtonRenames(allAttributes),
-								GetOutputDevices(allAttributes)),
+								GetOutputDevices(allAttributes))
+							{
+								Neutral = AxisFallbacks.Read(allAttributes, syntaxContext.SemanticModel.Compilation),
+							},
 						_ => throw new ArgumentOutOfRangeException(nameof(syntaxContext.TargetSymbol),
 							syntaxContext.TargetSymbol,
 							$"unsupported target symbol: {syntaxContext.TargetSymbol.ToDisplayString()}"),
@@ -316,6 +325,11 @@ public sealed class DevicesGenerator : IIncrementalGenerator
 		}
 
 		var coalesced = CoalesceTargets(targets);
+		foreach (var problem in coalesced.SelectMany(static target => target.Neutral.Problems).Distinct())
+		{
+			context.ReportDiagnostic(problem.ToDiagnostic());
+		}
+
 
 		// Carry [OutputDevice] declarations to runtime via a module initializer, so the runtime can
 		// materialize each device with its full declared capability (see DeclaredOutputDevices).
@@ -377,7 +391,7 @@ public sealed class DevicesGenerator : IIncrementalGenerator
 
 			var source = GenerateDeviceInfosSource(
 				target.DeviceType, target.Levels,
-				effectiveDeviceRenames, target.AxisRenames, target.ButtonRenames,
+				effectiveDeviceRenames, target.AxisRenames, target.ButtonRenames, target.Neutral.Fallbacks,
 				directInputDevices, effectiveOutputs);
 			var hintName = GetDeviceInfosHintName(target.DeviceType);
 			GeneratorLog.Log(
@@ -812,6 +826,7 @@ public sealed class DevicesGenerator : IIncrementalGenerator
 		ImmutableArray<DeviceRename> deviceRenames,
 		ImmutableArray<AxisRename> axisRenames,
 		ImmutableArray<ButtonRename> buttonRenames,
+		ImmutableArray<AxisFallback> fallbacks,
 		ImmutableArray<InputDeviceSnapshot> directInputDevices,
 		ImmutableArray<OutputDeviceSnapshot> outputDevices)
 	{
@@ -855,7 +870,7 @@ public sealed class DevicesGenerator : IIncrementalGenerator
 			builder.Append(indent).AppendLine("{");
 		}
 
-		AppendDeviceMembers(builder, levels, deviceRenames, axisRenames, buttonRenames, directInputDevices,
+		AppendDeviceMembers(builder, levels, deviceRenames, axisRenames, buttonRenames, fallbacks, directInputDevices,
 			outputDevices,
 			containingTypes.Length);
 
@@ -874,6 +889,7 @@ public sealed class DevicesGenerator : IIncrementalGenerator
 		ImmutableArray<DeviceRename> deviceRenames,
 		ImmutableArray<AxisRename> axisRenames,
 		ImmutableArray<ButtonRename> buttonRenames,
+		ImmutableArray<AxisFallback> fallbacks,
 		ImmutableArray<InputDeviceSnapshot> directInputDevices,
 		ImmutableArray<OutputDeviceSnapshot> outputDevices,
 		int indentLevel)
@@ -1060,11 +1076,14 @@ public sealed class DevicesGenerator : IIncrementalGenerator
 				using var buttonPropertyNames = BuildButtonPropertyNames(directInputDevices[index].ProductName,
 					directInputNames[index], buttonRenames, deviceIdentifiers[index]);
 				AppendSeparator(builder, ref wroteMember);
+				var current = index;
 				AppendTypedDeviceClass(
 					builder,
 					deviceIdentifiers[index],
 					directInputNames[index],
 					directInputDevices[index],
+					axis => AxisFallbacks.Of(fallbacks, axis,
+						directInputDevices[current].ProductName, directInputNames[current], deviceIdentifiers[current]),
 					axisPropertyNames,
 					buttonPropertyNames,
 					indent + "\t",
@@ -1137,6 +1156,7 @@ public sealed class DevicesGenerator : IIncrementalGenerator
 		string deviceIdentifier,
 		string deviceOriginalName,
 		InputDeviceSnapshot device,
+		Func<Axis, double?> neutral,
 		PooledDictionary<Axis, string> axisPropertyNames,
 		PooledDictionary<int, string> buttonPropertyNames,
 		string indent,
@@ -1181,7 +1201,9 @@ public sealed class DevicesGenerator : IIncrementalGenerator
 				.Append(propName)
 				.Append(" { get; } = new(DeviceId, Axis.")
 				.Append(axisName)
-				.AppendLine(");");
+				.Append(')')
+				.Append(AxisFallbacks.Initializer(neutral(axisName)))
+				.AppendLine(";");
 		}
 
 		builder.Append(innerMemberIndent).AppendLine("public ImmutableArray<AxisBinding> All { get; }");
@@ -1744,7 +1766,7 @@ public sealed class DevicesGenerator : IIncrementalGenerator
 			}
 
 			if (attr.ApplicationSyntaxReference?.GetSyntax() is not AttributeSyntax { ArgumentList: { } argList }
-			    || argList.Arguments.Count != 3)
+			    || argList.Arguments.Count(static argument => argument.NameEquals is null) != 3)
 			{
 				continue;
 			}
@@ -1954,7 +1976,11 @@ public sealed class DevicesGenerator : IIncrementalGenerator
 					existing.DeviceRenames.IsDefaultOrEmpty ? target.DeviceRenames : existing.DeviceRenames,
 					existing.AxisRenames.IsDefaultOrEmpty ? target.AxisRenames : existing.AxisRenames,
 					existing.ButtonRenames.IsDefaultOrEmpty ? target.ButtonRenames : existing.ButtonRenames,
-					existing.OutputDevices.IsDefaultOrEmpty ? target.OutputDevices : existing.OutputDevices);
+					existing.OutputDevices.IsDefaultOrEmpty ? target.OutputDevices : existing.OutputDevices)
+				{
+					Neutral = (existing.Neutral.Fallbacks.IsEmpty ? target.Neutral.Fallbacks : existing.Neutral.Fallbacks,
+						existing.Neutral.Problems.AddRange(target.Neutral.Problems)),
+				};
 			}
 			else
 			{
@@ -2273,6 +2299,8 @@ public sealed class DevicesGenerator : IIncrementalGenerator
 			&& DeviceRenames.SequenceEqual(other.DeviceRenames)
 			&& AxisRenames.SequenceEqual(other.AxisRenames)
 			&& ButtonRenames.SequenceEqual(other.ButtonRenames)
+			&& Neutral.Fallbacks.SequenceEqual(other.Neutral.Fallbacks)
+			&& Neutral.Problems.SequenceEqual(other.Neutral.Problems)
 			&& OutputDevices.SequenceEqual(other.OutputDevices);
 
 		private static (int? Start, bool? IsInSource, string? FilePath) GetLocationTuple(Location? location) => (
@@ -2299,6 +2327,7 @@ public sealed class DevicesGenerator : IIncrementalGenerator
 		public ImmutableArray<AxisRename> AxisRenames { get; init; }
 		public ImmutableArray<ButtonRename> ButtonRenames { get; init; }
 		public ImmutableArray<OutputDeviceDeclaration> OutputDevices { get; init; }
+		public (ImmutableArray<AxisFallback> Fallbacks, ImmutableArray<AxisFallbacks.FallbackProblem> Problems) Neutral { get; init; } = ([], []);
 	}
 
 

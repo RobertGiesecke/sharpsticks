@@ -62,7 +62,7 @@ internal sealed class SupervisedRunnerHost(TextReader commands, Stream output) :
 	/// </summary>
 	public void Report(RunnerMessage message)
 	{
-		if (message.Status != RunnerStatus.Running)
+		if (message.Status is RunnerStatus.Failed or RunnerStatus.Stopped)
 		{
 			EndTelemetry();
 		}

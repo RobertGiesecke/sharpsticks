@@ -35,7 +35,7 @@ else
 				<button class="b" id="forward" aria-label="Forward" data-action="Go forward" data-about="@(ForwardEntry is { } later ? $"to {TextOf(later)?.Title}" : null)" data-why="there is nothing to go forward to" title="@ForwardTip" disabled="@(ForwardEntry is null)" @onclick="() => Step(back: false)"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M5 2L10 7L5 12" stroke="currentColor" stroke-width="1.6" fill="none"></path></svg></button>
 				<button class="b @(_ShowHistory ? "on" : null)" id="history-open" aria-label="History" data-action="Show the history of places…" aria-expanded="@(_ShowHistory ? "true" : "false")" title="Choose a place to go back or forward to (Alt+Down)" @onclick="OpenHistory"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M3 5L7 9L11 5" stroke="currentColor" stroke-width="1.6" fill="none"></path></svg></button>
 			</div>
-			<ProfilePicker @ref="_Picker" Host="_Host!" Profiles="_Profiles.Value" Work="work" OnOpen="OpenProfileAsync" OnShowProfile="() => Show(Tab.Profile)" OnSaveVersion="AskForVersion"/>
+			<ProfilePicker @ref="_Picker" Host="_Host!" Profiles="_Profiles.Value" Work="work" OnOpen="OpenProfileAsync" OnShowProfile="() => Show(Tab.Profile)" OnSaveVersion="AskForVersion" OnExport="() => ExportScriptAsync(work.Document)"/>
 			@if (OpenProfile is { } listed)
 			{
 				<BranchPicker @ref="_Branches" Work="work" Profile="listed"/>
@@ -61,7 +61,7 @@ else
 			{
 				<span class="d nm" id="others" title="What is changed there shows here at once, and the other way round.">Also open in another window</span>
 			}
-			<button class="b search-open" id="search-open" data-action="" title="Find any input, output, route, mode, curve or action. Tab switches the category. (Shift twice or Ctrl+K)" @onclick="OpenSearch">Search everything <span class="m">Shift Shift</span></button>
+			<button class="b search-open" id="search-open" data-action="" title="Find any input, output, route, mode, curve or action. Tab switches the category. (Shift twice or @(SearchesForBrowser ? "Ctrl+K or Ctrl+F" : "Ctrl+K"))" @onclick="OpenSearch">Search everything <span class="m">Shift Shift</span></button>
 			@if (_Notice is not null)
 			{
 				<span class="bad nm" id="notice" title="@_Notice">@_Notice</span>
@@ -385,7 +385,7 @@ else
 	private async Task OpenProfileAsync(ProfileChoice choice) => await Try(async () =>
 	{
 		// The open one keeps its changes.
-		if (choice.IsNew || choice.Id != _Work?.ProfileId)
+		if (choice.IsNew || choice.Branch is not null || choice.Id != _Work?.ProfileId)
 		{
 			_Profiles = ReadProfiles(await _Host!.AskAsync("profiles.get"));
 			await LoadAsync(choice.Id);
@@ -397,6 +397,14 @@ else
 
 		// Arrows and typing go to the list at once.
 		_FocusNext = FocusList;
+		if (choice.Branch is { } branch)
+		{
+			await ShowImportAsync(branch);
+		}
+		else if (choice.SameAsBefore is { } script)
+		{
+			_Notices.Show(NoticeKind.Done, $"{script} gives the same as the last time you imported it.", "script");
+		}
 	});
 
 	// Profiles that were open before, with all their undo steps. The app has only the result.

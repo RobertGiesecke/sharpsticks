@@ -38,4 +38,7 @@ public sealed record BranchCommands
 
 	/// <summary>Asks for the name of a new profile, which starts as a version.</summary>
 	public required EventCallback<BranchStart> AskForProfile { get; init; }
+
+	/// <summary>Gives the user this state as a C# script.</summary>
+	public required EventCallback<ProfileDocument> Export { get; init; }
 }

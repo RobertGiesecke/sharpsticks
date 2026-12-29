@@ -20,6 +20,7 @@ public sealed class LivePreview
 	private readonly DetailsShape? _Shape;
 	private readonly double? _Share;
 	private readonly bool _HasSameInput;
+	private readonly BlendSimulation? _Blend;
 
 	// Several parts ask for the same values with each message.
 	private ((double Raw, double? Blend, double? Lever) For, AxisStages? Stages)? _Last;
@@ -27,10 +28,11 @@ public sealed class LivePreview
 	private readonly LiveControls? _Controls;
 	private readonly DeviceAxisSourceDto? _Lever;
 
-	private LivePreview(Workspace work, ProfileDocument running, RouteDto applied, RouteDto route, DetailsShape? shape, double? share, LiveControls? controls)
+	private LivePreview(Workspace work, ProfileDocument running, RouteDto applied, RouteDto route, DetailsShape? shape, double? share, LiveControls? controls, BlendSimulation? blend)
 	{
+		_Blend = blend;
 		_Controls = controls;
-		_Lever = shape?.Blend is { } blend ? RouteReading.Lever(work.Document, blend) as DeviceAxisSourceDto : null;
+		_Lever = shape?.Blend is { } blended ? RouteReading.Lever(work.Document, blended) as DeviceAxisSourceDto : null;
 		_Document = work.Document;
 		_Kinds = work.Kinds;
 		_Route = route;
@@ -55,8 +57,9 @@ public sealed class LivePreview
 	/// <param name="shape">Its curves.</param>
 	/// <param name="share">The share of the precision curve at the simulated lever, for when the real one isn't known.</param>
 	/// <param name="values">Knows which state of the profile runs, and has the lever if the devices report it.</param>
+	/// <param name="blend">The edited blend, kept running at the live input and lever.</param>
 	/// <returns>Null if the route works as it was applied, or if the running profile doesn't have it yet.</returns>
-	public static LivePreview? For(Workspace work, RouteDto route, LiveValues? values, DetailsShape? shape = null, double? share = null)
+	public static LivePreview? For(Workspace work, RouteDto route, LiveValues? values, DetailsShape? shape = null, double? share = null, BlendSimulation? blend = null)
 	{
 		// Right after an edit was saved, the values are still those of the state before.
 		var running = values is not null && ReferenceEquals(values.Work, work) ? values.Source! : work.Applied;
@@ -68,7 +71,7 @@ public sealed class LivePreview
 
 		// Range, invert and deadzone of the input are part of the route, but where its axis rests is not.
 		return applied != route || HasOtherCurves(work.Document, running, route) || RouteReading.IsReadOtherwise(work.Document, running, route)
-			? new(work, running, applied, route, shape, share, values?.Controls)
+			? new(work, running, applied, route, shape, share, values?.Controls, blend)
 			: null;
 	}
 
@@ -81,29 +84,40 @@ public sealed class LivePreview
 		}
 
 		var key = (raw, sample.Blend, LeverRaw);
-		if (_Last is { } last && last.For == key)
+		// A blend that fades gives another value for the same input.
+		if (_Last is { } last && last.For == key && _Blend is not { IsSettling: true })
 		{
 			return last.Stages;
 		}
 
 		var stages = AxisMath.Stages(_Document, _Route, raw, _Kinds);
-		var curved = _Shape.Apply(stages.Scaled, Share(sample) ?? _Share);
+		var curved = _Blend is not null && LeverOf(sample) is { } lever
+			? _Blend.Move(stages.Scaled, lever)
+			: _Shape.Apply(stages.Scaled, Share(sample) ?? _Share);
 		AxisStages? result = double.IsNaN(curved) ? null : stages with { Curved = curved, Output = Math.Clamp(curved, -1.0, 1.0) };
 		_Last = (key, result);
 		return result;
 	}
 
 	/// <summary>The share of the precision curve in the edited blend at the live lever. Null if the lever isn't known.</summary>
-	public double? Share(LiveSample sample)
+	public double? Share(LiveSample sample) => LeverOf(sample) is { } lever ? _Shape?.Share(_Document, lever) : null;
+
+	/// <summary>What goes into the curves of the edited route, and where the lever of the edited blend is, from 0 to 1. Null if one isn't known.</summary>
+	public (double Input, double Lever)? At(LiveSample sample) =>
+		_HasSameInput && sample.Raw is { } raw && LeverOf(sample) is { } lever
+			? (AxisMath.Stages(_Document, _Route, raw, _Kinds).Scaled, lever)
+			: null;
+
+	private double? LeverOf(LiveSample sample)
 	{
-		if (sample.Blend is not { } blend)
+		if (sample.Blend is not { } blend || _Shape?.Blend is null)
 		{
 			return null;
 		}
 
-		//TODO: draw the graph again when only the lever moves, in a part of its way that the applied blend ignores.
-		return LeverRaw is { } raw ? _Shape!.Share(_Document, Math.Clamp(AxisMath.Normalize(raw, _Lever!), 0.0, 1.0))
-			: AppliedShape is { Blend: not null } applied ? _Shape?.Share(_Document, Lever(applied.Blend, LiveLever.LeverAt(applied, Applied, blend)))
+		// The lever itself where its device reports it: the applied blend may ignore a part of its way.
+		return LeverRaw is { } raw ? Math.Clamp(AxisMath.Normalize(raw, _Lever!), 0.0, 1.0)
+			: AppliedShape is { Blend: not null } applied ? Lever(applied.Blend, LiveLever.LeverAt(applied, Applied, blend))
 			: null;
 	}
 

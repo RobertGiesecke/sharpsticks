@@ -16,6 +16,15 @@ internal sealed class SupervisorControl(ProfileStore store, ProfileSupervisor su
 		return true;
 	}
 
+	public ProfileApplied ApplyIfRunning(string profileId)
+	{
+		// Asked before the switch, which answers nothing: it only has the notifications.
+		var takesOver = store.Find(profileId) is { } entry && supervisor.CanTakeOver(entry);
+		return !RestartIfRunning(profileId) ? ProfileApplied.NotRunning
+			: takesOver ? ProfileApplied.TakenOver
+			: ProfileApplied.Restarted;
+	}
+
 	public void Run(string profileId)
 	{
 		if (store.Find(profileId) is { } entry)

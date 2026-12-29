@@ -128,16 +128,7 @@ internal sealed class SimulatedInput : JoystickDevice
 
 	public override AxisDebugSample ReadAxisDebugSample(in JoystickState state, AxisBinding binding)
 	{
-		var isUnsigned = binding.Mode == AxisMode.Unsigned;
-		var value = isUnsigned ? (Position(binding.Axis) + 1) / 2 : Position(binding.Axis);
-		if (binding.Invert)
-		{
-			value = isUnsigned ? 1 - value : -value;
-		}
-
-		value = Math.Abs(value) <= binding.Deadzone
-			? 0
-			: Math.CopySign((Math.Abs(value) - binding.Deadzone) / (1 - binding.Deadzone), value);
+		var value = AxisArithmetic.Read(AxisArithmetic.FromTravel(Position(binding.Axis), binding.Mode), binding);
 		return new(state.GetAxisValue(binding.Axis), -Range, Range, value, AxisDecoderKind.NativeSigned);
 	}
 

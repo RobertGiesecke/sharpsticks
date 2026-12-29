@@ -10,15 +10,23 @@ internal static class RunnerLoop
 {
 	/// <summary>
 	/// Runs until the host says stop. A profile that is only watched is also replaced by what its file says
-	/// now when the host asks for that, without a pause in its live values.
+	/// now when the host asks for that, without a pause in its live values. So is one that runs for real and keeps
+	/// its outputs: the new state takes them over, and what both hold down is never let go.
 	/// </summary>
-	/// <param name="build">Reads the file and builds the profile. For one that is watched, it is called again for each new state.</param>
+	/// <param name="build">Reads the file and builds the profile. It is called again for each new state.</param>
 	/// <param name="host">Whoever started it.</param>
+	/// <param name="keptOutputs">
+	/// Gives the outputs that <paramref name="build"/> builds every state on, for a profile that runs for real, or null
+	/// if it hasn't got that far. They are closed when the profile ends. Without it, such a profile runs as it was started
+	/// until it ends.
+	/// </param>
 	/// <returns>The exit code.</returns>
-	public static int Run<TInputDevice, TOutputDevice>(Func<ProfileRuntime<TInputDevice, TOutputDevice>> build, IRunnerHost host)
+	public static int Run<TInputDevice, TOutputDevice>(Func<ProfileRuntime<TInputDevice, TOutputDevice>> build, IRunnerHost host,
+		Func<IDisposable?>? keptOutputs = null)
 		where TInputDevice : JoystickDevice
 		where TOutputDevice : OutputDevice
 	{
+		var isWatch = typeof(TOutputDevice) == typeof(WatchOutputDevice);
 		using var stop = new CancellationTokenSource();
 		using var hostStop = host.StopWhenAsked(stop);
 		try
@@ -30,16 +38,26 @@ internal static class RunnerLoop
 			{
 				host.OfferTelemetry(profile.ReportTo);
 				host.Report(new(RunnerStatus.Running));
-				if (typeof(TOutputDevice) != typeof(WatchOutputDevice))
+				if (!isWatch && keptOutputs is null)
 				{
 					// Two of them at the same time would both want the output devices.
 					profile.Run(stop.Token);
 				}
 				else
 				{
-					while (RunUntilNext(profile, build, host, stop.Token) is { } next)
+					// A watched profile that can't be built ends, and its watcher starts it again when the file is right.
+					// One that runs for real goes on as it is: its outputs must not let go because of a mistake in a file.
+					while (RunUntilNext(profile, build, host, keepsRunning: !isWatch, stop.Token) is { } next)
 					{
-						next.ContinueFrom(profile);
+						if (isWatch)
+						{
+							next.ContinueFrom(profile);
+						}
+						else
+						{
+							next.TakeOverFrom(profile);
+						}
+
 						host.OfferTelemetry(next.ReportTo);
 						var old = profile;
 						profile = next;
@@ -50,6 +68,8 @@ internal static class RunnerLoop
 			finally
 			{
 				profile.Dispose();
+				// Releases what is still held down, before the host hears that everything is released.
+				keptOutputs?.Invoke()?.Dispose();
 			}
 		}
 		// Everything ends up here on purpose: the message is all that the user gets to see.
@@ -67,7 +87,7 @@ internal static class RunnerLoop
 	/// <returns>Null if the host said stop.</returns>
 	private static ProfileRuntime<TInputDevice, TOutputDevice>? RunUntilNext<TInputDevice, TOutputDevice>(
 		ProfileRuntime<TInputDevice, TOutputDevice> profile, Func<ProfileRuntime<TInputDevice, TOutputDevice>> build, IRunnerHost host,
-		CancellationToken stop)
+		bool keepsRunning, CancellationToken stop)
 		where TInputDevice : JoystickDevice
 		where TOutputDevice : OutputDevice
 	{
@@ -77,7 +97,7 @@ internal static class RunnerLoop
 		{
 			try
 			{
-				return await BuildNextAsync(build, host, stop).ConfigureAwait(false);
+				return await BuildNextAsync(build, host, keepsRunning, stop).ConfigureAwait(false);
 			}
 			finally
 			{
@@ -91,30 +111,41 @@ internal static class RunnerLoop
 	}
 
 	private static async Task<ProfileRuntime<TInputDevice, TOutputDevice>?> BuildNextAsync<TInputDevice, TOutputDevice>(
-		Func<ProfileRuntime<TInputDevice, TOutputDevice>> build, IRunnerHost host, CancellationToken stop)
+		Func<ProfileRuntime<TInputDevice, TOutputDevice>> build, IRunnerHost host, bool keepsRunning, CancellationToken stop)
 		where TInputDevice : JoystickDevice
 		where TOutputDevice : OutputDevice
 	{
-		try
+		while (true)
 		{
-			do
+			try
 			{
-				await host.ReloadAskedAsync(stop).ConfigureAwait(false);
-			} while (!host.TakeReload());
-		}
-		catch (OperationCanceledException)
-		{
-			return null;
-		}
+				do
+				{
+					await host.ReloadAskedAsync(stop).ConfigureAwait(false);
+				} while (!host.TakeReload());
+			}
+			catch (OperationCanceledException)
+			{
+				return null;
+			}
 
-		var next = build();
-		while (host.TakeReload())
-		{
-			// The file has changed once more in the meantime.
-			next.Dispose();
-			next = build();
-		}
+			try
+			{
+				var next = build();
+				while (host.TakeReload())
+				{
+					// The file has changed once more in the meantime.
+					next.Dispose();
+					next = build();
+				}
 
-		return next;
+				return next;
+			}
+			// Like the first build: the message is all that the user gets to see.
+			catch (Exception exception) when (keepsRunning)
+			{
+				host.Report(new(RunnerStatus.ReloadFailed, exception.Message));
+			}
+		}
 	}
 }

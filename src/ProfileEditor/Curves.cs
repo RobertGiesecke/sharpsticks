@@ -25,10 +25,48 @@ public static class Curves
 
 	private static double Number(double? value, double usual) => value is { } number && double.IsFinite(number) ? number : usual;
 
-	// The built-in curves read neither the context nor the frame, so the graph can run the
-	// runtime's own code without a runtime. Other modifiers need the AxisSimulator of the design.
-	public static IRuntimeAxisModifier Runtime(AxisCurve curve) =>
-		curve.CreateModifierRuntimeContext<JoystickDevice>(null!);
+	/// <summary>
+	/// The curve as it runs, in the library's simulator. The result takes what goes into the curve, also beyond
+	/// -1 and 1, and needs no frame.
+	/// </summary>
+	public static IRuntimeAxisModifier Runtime(AxisCurve curve) => new Plotted(curve);
+
+	/// <summary>An input that is passed on as it is.</summary>
+	private sealed record PlotInput : IAxisSource
+	{
+		public static PlotInput Instance { get; } = new();
+
+		public void FillDevices(ICollection<int> deviceIds)
+		{
+		}
+	}
+
+	private sealed class Plotted(IAxisModifier modifier) : IRuntimeAxisModifier
+	{
+		private readonly AxisSimulator _Simulator =
+			new(new AxisRoute { Source = PlotInput.Instance, OutputBinding = new(1, Axis.X), Modifier = modifier });
+
+		public double Apply(double input, InputFrame frame, ApplyMode applyMode = ApplyMode.Peek) => _Simulator.Stages(input).Modified;
+	}
+
+	/// <summary>Where a value is in the graph of the details, which is 388 by 268.</summary>
+	public static double GraphX(double value) => 194.0 + value * 182.0;
+
+	public static double GraphY(double value) => 134.0 - value * 122.0;
+
+	/// <summary>The path in the graph of the details through outputs for inputs from -1 to 1 in even steps.</summary>
+	public static string GraphPath(ReadOnlySpan<double> outputs)
+	{
+		var text = new StringBuilder(outputs.Length * 12);
+		for (var index = 0; index < outputs.Length; index++)
+		{
+			var x = -1.0 + 2.0 * index / (outputs.Length - 1);
+			text.Append(index == 0 ? 'M' : 'L').Append(GraphX(x).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)).Append(' ')
+				.Append(GraphY(Math.Clamp(outputs[index], -1.0, 1.0)).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture));
+		}
+
+		return text.ToString();
+	}
 
 	public static string Path(IRuntimeAxisModifier modifier)
 	{

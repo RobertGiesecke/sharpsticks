@@ -219,6 +219,7 @@ public sealed class RealHostTests(ITestOutputHelper log) : IDisposable
 		await FollowsAsync(builds, custom);
 		await ConvertsAsync(builds, custom);
 		await PacksAScriptAsync(builds);
+		await TakesAScriptsTypesAsync(builds, custom);
 
 		// The program with the real devices is only compiled, never started.
 		var real = new HostProject(Version, PackageFolder, Packages.DebugFolder);
@@ -396,6 +397,21 @@ public sealed class RealHostTests(ITestOutputHelper log) : IDisposable
 		Assert.Contains("half-way.cs", (await Assert.ThrowsAsync<ProfileException>(() => packages.PackScriptAsync("HalfWay", null, CancellationToken.None).WaitAsync(_Patience))).Message);
 		await File.WriteAllTextAsync(path, Code.Replace("/// <summary>", "Console.WriteLine();\n/// <summary>"));
 		Assert.Contains("main program", (await Assert.ThrowsAsync<ProfileException>(() => packages.PackScriptAsync("HalfWay", null, CancellationToken.None).WaitAsync(_Patience))).Message);
+	}
+
+	/// <summary>The types that a script declares, with names that only a script can use without a using directive.</summary>
+	private async Task TakesAScriptsTypesAsync(CustomBuilds builds, CustomCode custom)
+	{
+		var example = await File.ReadAllTextAsync(Path.Combine(Repository(), "src", "App", "CustomCodeFiles", "Smooth.cs"));
+		var path = Path.Combine(_Home, "with types.cs");
+		await File.WriteAllTextAsync(path,
+			"#!/usr/bin/env dotnet\n#:package SharpSticks.Editor@1.0.0\nusing System.Numerics;\nBuildAndRunAsConsole(new() { Name = \"class A {\" });\n"
+			+ example.Replace("namespace Globals.Extensions;", string.Empty).Replace("globals.smooth", "script.smooth").Replace("public sealed record Smooth", "sealed record Smooth")
+			+ "static class Unused { static OutputAxisBinding Target => new(1, Axis.X); static AxisCurve Curve => new() { Exponent = 2 }; }\n");
+		var solution = custom.CreateFrom("Script.Extensions", ScriptClasses.Read(path, await File.ReadAllTextAsync(path))!, isCopy: false);
+		var version = await ((IExtensionPackages)builds).BuildAsync(solution.Id, CancellationToken.None).WaitAsync(_Patience);
+		var state = await builds.BuildAsync(Uses("script.smooth", new PackageDto { Id = solution.Id, Version = version, Follow = true }), CancellationToken.None).WaitAsync(_Patience);
+		Assert.NotNull(state.Kinds.Find("script.smooth", solution.Id));
 	}
 
 	private static async Task ReplaceAsync(string file, string old, string text)

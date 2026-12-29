@@ -45,7 +45,7 @@ public sealed class LinuxOutputDevice : OutputDevice, IOutputDeviceWithFactory<L
 			throw new InvalidOperationException($"Axis '{axis}' was not declared on this output device.");
 		}
 
-		normalizedValue = Math.Clamp(normalizedValue, -1.0, 1.0);
+		normalizedValue = AxisArithmetic.Output(normalizedValue);
 		var translated = (int)Math.Round(
 			(normalizedValue + 1.0) / 2.0 * (AxisRangeMax - AxisRangeMin) + AxisRangeMin);
 

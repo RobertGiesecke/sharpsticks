@@ -38,6 +38,7 @@ public sealed partial class EditorSession
 			"extensions.pin" => PinExtension(packages, builds, root, id),
 			"extensions.follow" => FollowExtension(custom, packages, root, id),
 			"extensions.pack" => PackExtension(packages, root, id),
+			"extensions.takeScript" => TakeScriptAgain(custom, root, id),
 			"extensions.migrate" => MigrateExtension(custom, builds, packages, root, id),
 			"extensions.search" => SearchExtensions(packages, root, id),
 			"extensions.update" => UpdateExtension(packages, root, id),
@@ -257,7 +258,7 @@ public sealed partial class EditorSession
 				         .Where(static schema => schema.Package is not null).GroupBy(static schema => schema.Package!, ProfileIds.Comparer))
 			{
 				var before = ProfileJson.Write(document);
-				var named = WithPackage(document, types.Key, [..types]);
+				var named = WithPackage(document, types.Key, name => types.Any(known => known.Type == name));
 				if (ProfileJson.Write(named) == before)
 				{
 					continue;
@@ -373,7 +374,7 @@ public sealed partial class EditorSession
 					reply.WriteString("projectVersion", source?.ProjectVersion ?? solution.Version);
 				}
 
-				WriteScript(reply, solution is null ? packages.ScriptOf(package.Id) : null);
+				WriteScript(reply, solution is null ? packages.ScriptOf(package.Id) : solution.Script);
 				WriteVersions(reply, versions);
 				// While its program isn't there, the package itself still says it.
 				WriteOffers(reply, types.IsEmpty ? packages.OffersOf(package.Id, loaded) : types, versions.Length > 0);
@@ -406,7 +407,7 @@ public sealed partial class EditorSession
 				reply.WriteString("about", about?.About);
 				reply.WriteBoolean("allowed", solution is not null ? solution.IsTrusted : packages.IsAllowed(name, newest!));
 				WriteOffers(reply, newest is null ? null : packages.OffersOf(name, newest), newest is not null);
-				WriteScript(reply, solution is null ? packages.ScriptOf(name) : null);
+				WriteScript(reply, solution is null ? packages.ScriptOf(name) : solution.Script);
 				WriteVersions(reply, versions);
 				reply.WriteEndObject();
 			}
@@ -659,6 +660,11 @@ public sealed partial class EditorSession
 			json.WriteStartObject("script");
 			json.WriteString("path", script.Path);
 			json.WriteString("state", script.State switch { ScriptState.Changed => "changed", ScriptState.Missing => "missing", _ => "same" });
+			if (script.IsCopy)
+			{
+				json.WriteBoolean("copy", true);
+			}
+
 			json.WriteEndObject();
 		}
 	}
@@ -977,7 +983,7 @@ public sealed partial class EditorSession
 			{
 				try
 				{
-					Change(filled, branch.Id, document => WithPackage(change(document), solution.Id, types));
+					Change(filled, branch.Id, document => WithPackage(change(document), solution.Id, name => types.Any(known => known.Type == name)));
 				}
 				catch (ProfileException) when (old.OldOwner is null)
 				{
@@ -988,7 +994,8 @@ public sealed partial class EditorSession
 	}
 
 	/// <summary>Names the package at each use of one of its types that has none.</summary>
-	private static ProfileDocument WithPackage(ProfileDocument document, string packageId, ImmutableArray<CustomSchema> types)
+	/// <param name="isOfPackage">Whether it has a type of this name.</param>
+	private static ProfileDocument WithPackage(ProfileDocument document, string packageId, Func<string, bool> isOfPackage)
 	{
 		var json = JsonNode.Parse(ProfileJson.Write(document))!;
 		Fill(json);
@@ -1006,7 +1013,7 @@ public sealed partial class EditorSession
 
 					break;
 				case JsonObject entry:
-					if (!entry.ContainsKey("package") && entry["type"] is JsonValue value && value.TryGetValue(out string? type) && types.Any(known => known.Type == type))
+					if (!entry.ContainsKey("package") && entry["type"] is JsonValue value && value.TryGetValue(out string? type) && isOfPackage(type))
 					{
 						entry["package"] = packageId;
 					}

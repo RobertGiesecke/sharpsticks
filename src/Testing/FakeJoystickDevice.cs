@@ -56,6 +56,12 @@ public sealed class FakeJoystickDevice : JoystickDevice, IFakeDevice
 	/// <summary>When set, the next reads fail with this error, as if the device was unplugged.</summary>
 	public string? FailWith { get; set; }
 
+	/// <summary>
+	/// Reads like a real device: a value is the position over the whole travel, from -1 to 1, whatever the
+	/// mode of the binding, and the binding's deadzone counts. Off by default, see the class.
+	/// </summary>
+	public bool ReadsTravel { get; init; }
+
 	public void PressButton(int buttonNumber) => SetButtonState(buttonNumber, pressed: true);
 
 	public void ReleaseButton(int buttonNumber) => SetButtonState(buttonNumber, pressed: false);
@@ -130,13 +136,20 @@ public sealed class FakeJoystickDevice : JoystickDevice, IFakeDevice
 	public override AxisDebugSample ReadAxisDebugSample(in JoystickState state, AxisBinding binding)
 	{
 		var value = _NormalizedAxes.GetValueOrDefault(binding.Axis, 0.0);
-		value = binding.Mode == AxisMode.Unsigned
-			? Math.Clamp(value, 0.0, 1.0)
-			: Math.Clamp(value, -1.0, 1.0);
-
-		if (binding.Invert)
+		if (ReadsTravel)
 		{
-			value = binding.Mode == AxisMode.Signed ? -value : 1.0 - value;
+			value = AxisArithmetic.Read(AxisArithmetic.FromTravel(value, binding.Mode), binding);
+		}
+		else
+		{
+			value = binding.Mode == AxisMode.Unsigned
+				? Math.Clamp(value, 0.0, 1.0)
+				: Math.Clamp(value, -1.0, 1.0);
+
+			if (binding.Invert)
+			{
+				value = AxisArithmetic.Invert(value, binding.Mode);
+			}
 		}
 
 		return new(

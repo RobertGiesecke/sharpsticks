@@ -100,10 +100,16 @@ else
 	var shape = DetailsShape.Of(document, RouteModifier.Get(route));
 	var stages = AxisMath.Stages(document, route, Raw(source), Work.Kinds);
 	var lever = shape?.Blend is { } withLever ? Lever(route, withLever) : 0.0;
-	var share = shape?.Share(document, lever);
-	var curved = shape?.Apply(stages.Scaled, share) ?? StageMath.Apply(document, RouteModifier.Get(route), stages.Scaled, _View.Inputs);
+	// A blend runs in the library's simulator, once at the simulated input and lever and once at the live ones.
+	var (blended, liveBlended) = shape?.Blend is { } runs ? Blends(document, route.Id, runs) : default;
+	var curved = blended?.Move(stages.Scaled, lever) ?? shape?.Apply(stages.Scaled, shape.Share(document, lever))
+		?? StageMath.Apply(document, RouteModifier.Get(route), stages.Scaled, _View.Inputs);
+	var share = blended is null ? shape?.Share(document, lever) : blended.Share;
 	var result = Math.Clamp(curved, -1.0, 1.0);
-	var preview = LivePreview.For(Work, route, Values, shape, share);
+	var preview = LivePreview.For(Work, route, Values, shape, share, liveBlended);
+	var leverKey = shape?.Blend is { } keyed && RouteReading.Lever(document, keyed) is DeviceAxisSourceDto leverAxis
+		? LiveControl.KeyOf(ControlsModel.DeviceGroup(leverAxis.Device), ControlsModel.Label(leverAxis.Axis))
+		: null;
 	var entries = Entries(document);
 	var levers = RouteReading.InnerUses(document, route);
 	if (shape is not null)
@@ -178,6 +184,7 @@ else
 		}
 		<CurveEditor RouteId="@route.Id" Preview="preview" Curve="curve" Other="@(shape.Blend is null ? null : isPrecision ? shape.Normal : shape.Precision)" Share="share" IsPrecision="isPrecision"
 		             Input="stages.Scaled" Output="result" ReadOnly="isInherited" OnStepEnded="Work.EndStep"
+		             Blend="blended" LiveBlend="liveBlended" LeverKey="@leverKey"
 		             OnChange="change => SetCurve(route.Id, shape, isPrecision, change.Curve, change.Key)"
 		             OnInput="change => Simulate(route, RouteReading.Source(document, route, Work.Kinds)!, change.Value, change.Fine)"/>
 		<div class="four" id="params">
@@ -496,6 +503,21 @@ else
 				}
 			}
 		}
+	}
+
+	private (string RouteId, BlendedCurveDto Blend, object? Curves, object? Devices, CustomKinds Kinds, BlendSimulation? Simulated, BlendSimulation? Live)? _Blends;
+
+	// Kept while the blend is the same, because it holds what the blend holds.
+	private (BlendSimulation? Simulated, BlendSimulation? Live) Blends(ProfileDocument document, string routeId, BlendedCurveDto blend)
+	{
+		if (_Blends is not { } made || made.RouteId != routeId || !ReferenceEquals(made.Curves, document.Curves) || !ReferenceEquals(made.Devices, document.Devices)
+		    || !ReferenceEquals(made.Kinds, Work.Kinds) || made.Blend != blend)
+		{
+			_Blends = made = (routeId, blend, document.Curves, document.Devices, Work.Kinds,
+				BlendSimulation.For(document, blend, Work.Kinds), BlendSimulation.For(document, blend, Work.Kinds));
+		}
+
+		return (made.Simulated, made.Live);
 	}
 
 	private double Raw(AxisSourceDto source) =>

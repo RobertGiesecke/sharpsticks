@@ -44,6 +44,8 @@ else
 			        title="Start a new branch as it was here. What you have now stays on its branch." @onclick="() => Commands.Ask.InvokeAsync(start)">Branch from here</button>
 			<button class="b" id="ver-profile" data-action="New profile from it…" data-why="it isn’t known yet" disabled="@(start is null)"
 			        title="Create a new profile from this version." @onclick="() => Commands.AskForProfile.InvokeAsync(start)">New profile from it</button>
+			<button class="b" id="ver-script" data-action="Export this version as C#…" data-why="it isn’t known yet" disabled="@(start is null)"
+			        title="Download this version as a C# script that does the same." @onclick="() => Commands.Export.InvokeAsync(start!.Document)">Export as C#…</button>
 			<VersionDelete Work="Work" Host="Host" Version="version"/>
 		</div>
 		@if (View.Document is { DeviceFile: { } file } then)

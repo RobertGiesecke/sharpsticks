@@ -34,7 +34,7 @@ public sealed class VJoyDevice : OutputDevice, IOutputDeviceWithFactory<VJoyDevi
 			throw new InvalidOperationException($"Axis '{axis}' was not initialized.");
 		}
 
-		normalizedValue = Math.Clamp(normalizedValue, -1.0, 1.0);
+		normalizedValue = AxisArithmetic.Output(normalizedValue);
 		var translated = limits.TranslateSigned(normalizedValue);
 
 		if (_LastAxisValues.TryGetValue(axis, out var lastValue) && lastValue == translated)
@@ -68,9 +68,30 @@ public sealed class VJoyDevice : OutputDevice, IOutputDeviceWithFactory<VJoyDevi
 		_LastButtonValues[buttonNumber] = pressed;
 	}
 
+	// Another feeder can take the slot from here on. The driver keeps what was written last.
+	protected override void OnRelease() => VJoyNative.RelinquishVJD(DeviceId);
+
+	// Without ResetVJD, which would move every axis and release every button before the first frame.
+	protected override void OnReclaim()
+	{
+		if (!VJoyNative.AcquireVJD(DeviceId))
+		{
+			throw new InvalidOperationException(
+				$"Failed to acquire vJoy device {DeviceId} again. Current status: {VJoyNative.GetVJDStatus(DeviceId)}.");
+		}
+
+		// Whoever had it in between may have written anything, so the next frame writes everything.
+		_LastAxisValues.Clear();
+		_LastButtonValues.Clear();
+	}
+
 	protected override void OnDispose()
 	{
-		VJoyNative.RelinquishVJD(DeviceId);
+		if (!IsReleased)
+		{
+			VJoyNative.RelinquishVJD(DeviceId);
+		}
+
 		_LastAxisValues.Dispose();
 		_LastButtonValues.Dispose();
 	}

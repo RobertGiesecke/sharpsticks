@@ -45,8 +45,8 @@ internal sealed class LayerOverrides(ImmutableArray<IConfigurableRoute> routes, 
 	public static IEnumerable<LayerRoute<IRoute>> Normalize(IEnumerable<(IRoute Route, int Index)> group, int layerId)
 	{
 		var merged = Merge(group.Select(static entry => (entry.Route, new List<LayerRouteOrigin> { new(entry.Index) })));
-		var expanded = merged.SelectMany(static entry => entry.Route is ICombinedRoute combined
-			? combined.GetRoutes().Select((child, part) => (child, entry.Origins
+		var expanded = merged.SelectMany(static entry => entry.Route is ICombinedRoute
+			? entry.Route.Expand().Select((child, part) => (child, entry.Origins
 				.Select(origin => origin with { IsFineHalf = entry.Route is FineAxisRoute && part > 0 }).ToList()))
 			: [entry]);
 		return Merge(expanded).Select(entry => new LayerRoute<IRoute>(entry.Route, layerId, entry.Origins));

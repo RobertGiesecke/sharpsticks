@@ -520,8 +520,7 @@ public readonly record struct AxisStages(double Raw, double Normalized, double S
 
 public static class AxisMath
 {
-	//TODO: use the library's AxisSimulator once it exists (library design, section 7, "Plotting without a runtime").
-	// Until then these are the formulas of the devices' Normalize and of the axis route.
+	/// <summary>What a source makes of a position of its axis: the library's own arithmetic for range, invert and deadzone.</summary>
 	/// <param name="raw">-1 to 1.</param>
 	/// <param name="source">As the profile reads it, see <see cref="RouteReading"/>.</param>
 	public static double Normalize(double raw, AxisSourceDto source)
@@ -536,36 +535,32 @@ public static class AxisMath
 			return raw;
 		}
 
-		var unsigned = axis.Mode == AxisMode.Unsigned;
-		var value = unsigned ? (raw + 1.0) / 2.0 : raw;
-		if (axis.Invert == true)
-		{
-			value = unsigned ? 1.0 - value : -value;
-		}
-
-		var deadzone = Math.Clamp(axis.Deadzone ?? 0.0, 0.0, 0.99);
-		if (deadzone <= 0.0)
-		{
-			return value;
-		}
-
-		var size = Math.Abs(value);
-		return size <= deadzone ? 0.0 : Math.CopySign((size - deadzone) / (1.0 - deadzone), value);
+		var mode = axis.Mode ?? AxisMode.Signed;
+		return AxisArithmetic.Read(AxisArithmetic.FromTravel(raw, mode), mode, axis.Invert == true, axis.Deadzone ?? 0.0);
 	}
 
+	/// <summary>
+	/// The route in the library's simulator, with every other input at rest. Where the page can't run the route
+	/// (a computed input, a custom modifier), the stages up to the curve are worked out here and the rest is NaN.
+	/// </summary>
 	public static AxisStages Stages(ProfileDocument document, RouteDto route, double raw, CustomKinds? kinds)
 	{
+		if (RouteSimulation.For(document, route, kinds) is { } simulation)
+		{
+			return simulation.Stages(raw);
+		}
+
 		if (!RouteModifier.Has(route) || RouteReading.Source(document, route, kinds) is not { } source)
 		{
 			return new(raw, raw, raw, double.NaN, double.NaN);
 		}
 
 		var normalized = Normalize(raw, source);
-		var scaled = route is AxisRouteDto axis ? normalized * (axis.Scale ?? 1.0) + (axis.Offset ?? 0.0) : normalized;
+		var scaled = route is AxisRouteDto axis ? AxisArithmetic.Route(normalized, axis.Scale ?? 1.0, axis.Offset ?? 0.0) : normalized;
 		var curved = RouteModifier.Curve(document, RouteModifier.Get(route)) is { } curve
 			? Curves.Runtime(Curves.ToCurve(curve.Dto)).Apply(scaled, null!, ApplyMode.Peek)
 			: double.NaN;
-		return new(raw, normalized, scaled, curved, Math.Clamp(curved, -1.0, 1.0));
+		return new(raw, normalized, scaled, curved, AxisArithmetic.Output(curved));
 	}
 }
 

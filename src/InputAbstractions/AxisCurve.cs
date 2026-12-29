@@ -3,6 +3,13 @@ namespace SharpSticks.InputAbstractions;
 public sealed record AxisCurve : IAxisModifier
 {
 	public double Max { get; init; } = 1.0;
+
+	/// <summary>
+	/// Names the curve for <see cref="CurveTuning"/>. In a runtime that was built for live tuning, a curve
+	/// with an id is one modifier that reads its numbers each frame, and all routes that use the id share it.
+	/// Without an id, or in any other runtime, the curve builds the fastest modifier for its numbers.
+	/// </summary>
+	public string? Id { get; init; }
 	private const double Tolerance = 0.000001;
 	private const double InitialExponent = 1.0;
 
@@ -75,6 +82,11 @@ public sealed record AxisCurve : IAxisModifier
 	public IRuntimeAxisModifier CreateModifierRuntimeContext<TInputDevice>(IRuntimeContext<TInputDevice> context)
 		where TInputDevice : JoystickDevice
 	{
+		if (Id is { } id && context.LiveTuning is { } tuning)
+		{
+			return tuning.GetOrAdd(id, () => new TunableRuntimeModifier(this));
+		}
+
 		return this switch
 		{
 			{ IsFlat: true } => FlatRuntimeModifier.Instance,
@@ -93,6 +105,44 @@ public sealed record AxisCurve : IAxisModifier
 		inverseSaturation > 0.0
 			? Math.Sign(input) * Math.Min(Math.Abs(input) * inverseSaturation, 1.0)
 			: input;
+
+	/// <summary>Any curve, with numbers that can change between two frames. Gives what the modifier made for those numbers gives.</summary>
+	private sealed class TunableRuntimeModifier : IRuntimeAxisModifier, ITunableModifier
+	{
+		private double _Max;
+		private double _Exponent;
+		private double _InverseSaturation;
+		private double _LinearShare;
+		private double _PowerShare;
+		private bool _IsLinear;
+
+		public TunableRuntimeModifier(AxisCurve curve) => Take(curve);
+
+		public object? Prepare(IAxisModifier parameters) => parameters as AxisCurve;
+
+		public void Take(object prepared)
+		{
+			var curve = (AxisCurve)prepared;
+			_Max = curve.IsFlat ? 0.0 : curve.Max;
+			_Exponent = curve.Exponent;
+			_InverseSaturation = InverseSaturationOf(curve);
+			_LinearShare = curve.LinearShare;
+			_PowerShare = 1.0 - curve.LinearShare;
+			_IsLinear = curve.IsLinear || curve.IsFlat;
+		}
+
+		public double Apply(double input, InputFrame frame, ApplyMode applyMode = ApplyMode.Update)
+		{
+			var saturated = Saturate(input, _InverseSaturation);
+			if (_IsLinear)
+			{
+				return _Max * saturated;
+			}
+
+			var magnitude = Math.Abs(saturated);
+			return _Max * Math.Sign(saturated) * (_LinearShare * magnitude + _PowerShare * Math.Pow(magnitude, _Exponent));
+		}
+	}
 
 	private sealed record FlatRuntimeModifier : IRuntimeAxisModifier
 	{

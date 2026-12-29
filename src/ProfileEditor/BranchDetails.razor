@@ -32,6 +32,8 @@
 		<button class="b" id="ver-branch" data-action="@(Version is null ? "Start a new branch from this branch…" : "Start a new branch from this version…")" data-why="it isn’t known yet" disabled="@(Start is null)"
 		        title="Start a new branch as it was here. What you have now stays on its branch." @onclick="() => Commands.Ask.InvokeAsync(Start)">Branch from here</button>
 		<button class="b" id="ver-profile" data-action="New profile from it…" data-why="it isn’t known yet" title="Create a new profile from this version." disabled="@(Start is null)" @onclick="() => Commands.AskForProfile.InvokeAsync(Start)">New profile from it</button>
+		<button class="b" id="ver-script" data-action="@(Version is null ? "Export this branch as C#…" : "Export this version as C#…")" data-why="it isn’t known yet" disabled="@(Start is null)"
+		        title="@($"Download this {(Version is null ? "branch" : "version")} as a C# script that does the same.")" @onclick="() => Commands.Export.InvokeAsync(Start!.Document)">Export as C#…</button>
 		@if (Version is not null)
 		{
 			<VersionDelete Work="Work" Host="Host" Version="Version"/>

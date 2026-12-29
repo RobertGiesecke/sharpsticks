@@ -17,6 +17,9 @@
 	/// <summary>The routes of the rows from top to bottom, null for a row without one. A row is a child with the class "row".</summary>
 	[Parameter, EditorRequired] public IReadOnlyList<string?> Routes { get; set; } = null!;
 
+	/// <summary>For a list that doesn't have all of its rows in the page. Not an event of the component, so nothing is drawn after it.</summary>
+	[Parameter] public Action? Scrolled { get; set; }
+
 	[Parameter] public RenderFragment? ChildContent { get; set; }
 
 	[Parameter(CaptureUnmatchedValues = true)] public IReadOnlyDictionary<string, object>? Attributes { get; set; }
@@ -24,7 +27,11 @@
 	protected override void OnInitialized()
 	{
 		// Without a receiver, so that scrolling doesn't draw the list again.
-		_Scrolled = new(null, () => Values?.SubscribeSoon());
+		_Scrolled = new(null, () =>
+		{
+			Scrolled?.Invoke();
+			Values?.SubscribeSoon();
+		});
 		Values?.Add(this);
 	}
 

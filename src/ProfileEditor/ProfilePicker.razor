@@ -91,6 +91,10 @@
 		ConfirmScript,
 		Working,
 		SameSetup,
+		WhichDevice,
+		Classes,
+		PackageId,
+		PackageScope,
 	}
 
 	/// <param name="Mark">The word at the right end.</param>
@@ -127,8 +131,37 @@
 	// What would make the script importable, next to the message that it isn't. Gone with the next step or letter.
 	private ScriptUpdate? _Update;
 
-	// The file that waits for the answer to "came from the same setup".
-	private (string File, string Text, string Existing) _Same;
+	/// <summary>What is being imported. It is sent again with each answer, until the app has no more questions.</summary>
+	private sealed record ImportRequest
+	{
+		public required string File { get; init; }
+		public required string Text { get; init; }
+
+		/// <summary>Also if there is a profile from the same setup.</summary>
+		public bool AsNew { get; init; }
+
+		/// <summary>The profile from the same setup that gets the changes.</summary>
+		public string? Update { get; init; }
+
+		/// <summary>Which device of that profile each one of the script is. Null: a new one.</summary>
+		public ImmutableDictionary<string, string?> Pairs { get; init; } = ImmutableDictionary<string, string?>.Empty;
+
+		/// <summary>What becomes of the script's own types. Null: not asked yet.</summary>
+		public ScriptCodeChoice? Code { get; init; }
+	}
+
+	/// <param name="Package">Null: the types stay unknown.</param>
+	private sealed record ScriptCodeChoice(string? Package = null, bool IsCopy = false, bool IsGlobal = false);
+
+	private ImportRequest? _Import;
+
+	// The profile from the same setup, the devices of the script that it may have under another name, and the script's own types.
+	private (string Id, string Name) _Same;
+	private ImmutableArray<AskedDevice> _Asked = [];
+	private (ImmutableArray<string> Types, string Suggested) _Classes;
+	private ScriptCodeChoice _Code = new();
+
+	private sealed record AskedDevice(string Id, string Name, ImmutableArray<(string Id, string Name)> Candidates);
 
 	private ElementReference _Field;
 	private ElementReference _Dialog;
@@ -150,7 +183,10 @@
 	/// <summary>Asks for the name of a version.</summary>
 	[Parameter] public EventCallback OnSaveVersion { get; set; }
 
-	private bool HasField => _Step is Step.Profiles or Step.NewName or Step.CopyName or Step.Import;
+	/// <summary>The open profile is wanted as a C# script.</summary>
+	[Parameter] public EventCallback OnExport { get; set; }
+
+	private bool HasField => _Step is Step.Profiles or Step.NewName or Step.CopyName or Step.Import or Step.PackageId;
 
 	private string Title => _Step switch
 	{
@@ -160,7 +196,11 @@
 		Step.Import => "Which setup? Choose a file or type the path of a .cs file",
 		Step.ConfirmScript => $"This runs the code in {_Script} to read its setup, and the code of its packages while it is built. Only do this with scripts you trust.",
 		Step.Working => _Working,
-		Step.SameSetup => $"{_Same.Existing} came from the same setup.",
+		Step.SameSetup => $"{_Same.Name} came from the same setup.",
+		Step.WhichDevice => $"Which device of {_Same.Name} is “{_Asked[0].Name}”?",
+		Step.Classes => $"{_Import!.File} has {(_Classes.Types is [var type] ? $"a type of its own: {type}" : $"types of its own: {string.Join(", ", _Classes.Types)}")}. A profile needs their code beside it, and this code runs on your PC, already while it is built. What should become of it?",
+		Step.PackageId => $"Id of the extension, such as {_Classes.Suggested}",
+		Step.PackageScope => $"Who can use {_Code.Package}?",
 		_ => string.Empty,
 	};
 
@@ -190,7 +230,7 @@
 		_Listeners.Add(Host.On("script.exported", message =>
 		{
 			var text = message.GetProperty("text").GetString()!;
-			OnScript(() => ImportAsync(ScriptName, text, asNew: false));
+			OnScript(() => ImportAsync(ScriptName, text));
 		}));
 		_Listeners.Add(Host.On("script.failed", message =>
 		{
@@ -343,6 +383,14 @@
 				if (typed.Length == 0)
 				{
 					rows.Add(new("Import a C# setup…", "a script or its exported JSON", () => Show(Step.Import), IsNew: true));
+					if (Work is not null)
+					{
+						rows.Add(new("Export as C#…", $"{NameOf(Work)} as a script that does the same", async () =>
+						{
+							await CloseAsync();
+							await OnExport.InvokeAsync();
+						}, IsNew: true));
+					}
 				}
 
 				if (Work is not null)
@@ -389,22 +437,43 @@
 			case Step.Working:
 				return [new("Cancel", string.Empty, CloseAsync)];
 			case Step.SameSetup:
-				//TODO: "Update …", with "changes arrive on their own branch, yours stay". It needs branches (library design,
-				// "Importing in the app"): one import branch per script, from the version of the first import, and every
-				// further import is added to it. The user then takes the changes over like those of any other branch.
 				return
 				[
-					new("Import as another profile", string.Empty, () => ImportAsync(_Same.File, _Same.Text, asNew: true)),
+					new($"Update {_Same.Name}", "changes arrive on their own branch, yours stay", () => SendAsync(_Import! with { Update = _Same.Id })),
+					new("Import as another profile", string.Empty, () => SendAsync(_Import! with { AsNew = true })),
 					new("Cancel", string.Empty, CloseAsync),
+				];
+			case Step.WhichDevice:
+				return
+				[
+					.._Asked[0].Candidates.Select(device => new Row(device.Name, "it keeps its settings", () => PairAsync(device.Id))),
+					new("A new device", $"not one of {_Same.Name} so far", () => PairAsync(null), IsNew: true),
+					new("Cancel", string.Empty, CloseAsync),
+				];
+			case Step.Classes:
+				return
+				[
+					new("Pack them as an extension", "the script stays the source", () => TakeCode(isCopy: false)),
+					new("Copy them into my custom code", "the copy is yours, the script isn’t looked at anymore", () => TakeCode(isCopy: true)),
+					new("Import without them", "what uses them has to be replaced", () => SendAsync(_Import! with { Code = new() })),
+					new("Cancel", string.Empty, CloseAsync),
+				];
+			case Step.PackageId:
+				return [NameRow(typed, _Classes.Suggested, ChooseIdAsync, isId: true)];
+			case Step.PackageScope:
+				return
+				[
+					new("This profile", "you can give it to all profiles later", () => SendAsync(_Import! with { Code = _Code })),
+					new("All profiles", string.Empty, () => SendAsync(_Import! with { Code = _Code with { IsGlobal = true } })),
 				];
 			default:
 				return [];
 		}
 	}
 
-	private static Row NameRow(string typed, string suggested, Func<string, Task> run) => typed.Length > 0
-		? new($"Save as “{typed}”", string.Empty, () => run(typed), IsNew: true)
-		: new($"Keep the name “{suggested}”", string.Empty, () => run(suggested), IsNew: true);
+	private static Row NameRow(string typed, string suggested, Func<string, Task> run, bool isId = false) => typed.Length > 0
+		? new($"{(isId ? "Use" : "Save as")} “{typed}”", string.Empty, () => run(typed), IsNew: true)
+		: new($"{(isId ? "Use" : "Keep the name")} “{suggested}”", string.Empty, () => run(suggested), IsNew: true);
 
 	// The list has the names as they are stored; the open profile may have a new one that isn't applied.
 	private string NameIn(StoredProfile profile) => Work is not null && profile.Id == Work.ProfileId ? NameOf(Work) : profile.Name;
@@ -554,7 +623,7 @@
 		}
 		else
 		{
-			await ImportAsync(file.Name, text, asNew: false);
+			await ImportAsync(file.Name, text);
 		}
 	}
 
@@ -583,23 +652,106 @@
 		}));
 	}
 
-	private Task ImportAsync(string file, string text, bool asNew) => Try(async () =>
+	private Task ImportAsync(string file, string text) => SendAsync(new() { File = file, Text = text });
+
+	/// <summary>The app stores the import, or asks something that only the user knows.</summary>
+	private Task SendAsync(ImportRequest import) => Try(async () =>
 	{
-		var reply = await Host.AskAsync("profile.import", json =>
-		{
-			json.WriteString("file", file);
-			json.WriteString("text", JsonEncodedText.Encode(text, JavaScriptEncoder.UnsafeRelaxedJsonEscaping));
-			json.WriteBoolean("asNew", asNew);
-		});
+		_Import = import;
+		var reply = await Host.AskAsync("profile.import", json => Write(json, import));
 		if (reply.TryGetProperty("existing", out var existing))
 		{
-			_Same = (file, text, existing.GetProperty("name").GetString()!);
+			_Same = (existing.GetProperty("profile").GetString()!, existing.GetProperty("name").GetString()!);
 			await Show(Step.SameSetup);
+		}
+		else if (reply.TryGetProperty("classes", out var classes))
+		{
+			_Classes = ([..classes.GetProperty("types").EnumerateArray().Select(static type => type.GetString()!)], classes.GetProperty("suggested").GetString()!);
+			await Show(Step.Classes);
+		}
+		else if (reply.TryGetProperty("devices", out var devices))
+		{
+			_Asked =
+			[
+				..devices.EnumerateArray().Select(static device => new AskedDevice(device.GetProperty("device").GetString()!, device.GetProperty("name").GetString()!,
+				[
+					..device.GetProperty("candidates").EnumerateArray().Select(static other => (other.GetProperty("device").GetString()!, other.GetProperty("name").GetString()!)),
+				])),
+			];
+			await Show(Step.WhichDevice);
+		}
+		else if (import.Update is not null)
+		{
+			_IsScriptUpdated = false;
+			await CloseAsync();
+			await OnOpen.InvokeAsync(new()
+			{
+				Id = import.Update,
+				Branch = reply.TryGetProperty("branch", out var branch) ? branch.GetString() : null,
+				SameAsBefore = reply.TryGetProperty("unchanged", out _) ? import.File : null,
+			});
+		}
+		else
+		{
+			await OpenAsync(reply.GetProperty("profile").GetString()!, isImport: true, isNew: true);
+		}
+	}, $"“{import.File}” can’t be imported. ");
+
+	private static void Write(Utf8JsonWriter json, ImportRequest import)
+	{
+		json.WriteString("file", import.File);
+		json.WriteString("text", JsonEncodedText.Encode(import.Text, JavaScriptEncoder.UnsafeRelaxedJsonEscaping));
+		json.WriteBoolean("asNew", import.AsNew);
+		if (import.Update is not null)
+		{
+			json.WriteString("update", import.Update);
+			json.WriteStartObject("pairs");
+			foreach (var (id, device) in import.Pairs)
+			{
+				json.WriteString(id, device);
+			}
+
+			json.WriteEndObject();
+		}
+
+		switch (import.Code)
+		{
+			case null:
+				break;
+			case { Package: null }:
+				json.WriteNull("code");
+				break;
+			case var code:
+				json.WriteStartObject("code");
+				json.WriteString("package", code.Package);
+				json.WriteString("scope", code.IsGlobal ? "global" : "profile");
+				json.WriteBoolean("copy", code.IsCopy);
+				json.WriteEndObject();
+				break;
+		}
+	}
+
+	// One at a time: with this answer the app may know the others.
+	private Task PairAsync(string? device) => SendAsync(_Import! with { Pairs = _Import.Pairs.SetItem(_Asked[0].Id, device) });
+
+	private Task TakeCode(bool isCopy)
+	{
+		_Code = new(IsCopy: isCopy);
+		return Show(Step.PackageId);
+	}
+
+	private Task ChooseIdAsync(string package) => Try(async () =>
+	{
+		var reply = await Host.AskAsync("extensions.check", json => json.WriteString("package", package));
+		if (reply.TryGetProperty("problem", out var problem) && problem.GetString() is { } why)
+		{
+			_Error = why;
 			return;
 		}
 
-		await OpenAsync(reply.GetProperty("profile").GetString()!, isImport: true, isNew: true);
-	}, $"“{file}” can’t be imported. ");
+		_Code = _Code with { Package = package };
+		await Show(Step.PackageScope);
+	});
 
 	/// <summary>Says what went wrong, where another file can be chosen. A typed path stays for the next try.</summary>
 	private void Fail(string? message)
@@ -631,7 +783,7 @@
 				return;
 			}
 
-			if (_Step is Step.Profiles or Step.NewName or Step.CopyName)
+			if (_Step is Step.Profiles or Step.NewName or Step.CopyName or Step.PackageId)
 			{
 				_Error = exception.Message;
 			}

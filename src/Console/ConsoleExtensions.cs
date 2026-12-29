@@ -50,6 +50,9 @@ public static class ConsoleExtensions<TInputDevice, TOutputDevice>
 		/// <inheritdoc cref="RuntimeBuilder.BuildOptions{TInputDevice,TOutputDevice}.ReadBack"/>
 		public ImmutableArray<ReadBackControl> ReadBack { get; init; } = [];
 
+		/// <summary>Only for its actions, such as those that run at the start. Its name stays the one of <see cref="Layer.Main"/>.</summary>
+		public Layer? MainLayer { get; init; }
+
 		/// <summary>
 		/// The script's own types with <see cref="DeriveConfigAttribute"/>: <c>CustomTypes.All</c>. Only for
 		/// exporting the script as a profile. Without it they are exported as placeholders.

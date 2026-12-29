@@ -102,6 +102,7 @@ public partial class Editor
 		Taken = EventCallback.Factory.Create<(string Branch, BranchState State)>(this, StartMerge),
 		KeepRest = EventCallback.Factory.Create<(string Branch, BranchState State)>(this, KeepRestAsync),
 		AskForProfile = EventCallback.Factory.Create<BranchStart>(this, AskForProfile),
+		Export = EventCallback.Factory.Create<ProfileDocument>(this, ExportScriptAsync),
 	};
 
 	/// <summary>What the other branch has is beside the list of versions.</summary>

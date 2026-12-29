@@ -42,6 +42,46 @@ public abstract class OutputDevice : IDisposable, IOutputDevice
 	public abstract void SetAxisValue(Axis axis, double normalizedValue);
 	public abstract void SetButtonState(int buttonNumber, bool pressed);
 
+	/// <summary>Given up with <see cref="Release"/>, for somebody else. Nothing can be written until <see cref="Reclaim"/>.</summary>
+	public bool IsReleased { get; private set; }
+
+	/// <summary>
+	/// Gives the device up without closing it here, so that another process can take it, where the platform has
+	/// such a thing (a vJoy slot has one owner at a time).
+	/// </summary>
+	public void Release()
+	{
+		if (Disposed || IsReleased)
+		{
+			return;
+		}
+
+		OnRelease();
+		IsReleased = true;
+	}
+
+	/// <summary>Takes the device back after <see cref="Release"/>, as it is: nothing on it is reset.</summary>
+	/// <exception cref="InvalidOperationException">Somebody else has it.</exception>
+	public void Reclaim()
+	{
+		ThrowIfDisposed();
+		if (!IsReleased)
+		{
+			return;
+		}
+
+		OnReclaim();
+		IsReleased = false;
+	}
+
+	protected virtual void OnRelease()
+	{
+	}
+
+	protected virtual void OnReclaim()
+	{
+	}
+
 	public void Dispose()
 	{
 		if (Disposed)

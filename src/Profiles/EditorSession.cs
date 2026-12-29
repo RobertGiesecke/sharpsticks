@@ -174,6 +174,16 @@ public interface IProfileStore
 	/// <exception cref="ProfileException">The files can't be written, or there is no such branch.</exception>
 	StoredVersion? KeepVersion(string profileId, string branch, string json, string? name) => null;
 
+	/// <summary>
+	/// Keeps what a script gave, to compare the next import with it. On a branch that doesn't run, it is the branch's state
+	/// from then on, and the next import of the script goes there too.
+	/// </summary>
+	/// <param name="script">The file name of the script.</param>
+	/// <param name="name">What the version is called.</param>
+	/// <returns>Null if the store keeps no versions.</returns>
+	/// <exception cref="ProfileException">The file can't be written, or there is no such branch.</exception>
+	StoredVersion? KeepImport(string profileId, string branch, string json, string script, string name) => null;
+
 	/// <param name="name">Null takes the name away.</param>
 	/// <exception cref="ProfileException">The file can't be written, or there is no such version.</exception>
 	void NameVersion(string profileId, StoredVersion version, string? name) => throw new NotSupportedException();
@@ -221,8 +231,27 @@ public interface IProfileControl
 	/// <returns>Whether it was running.</returns>
 	bool RestartIfRunning(string profileId);
 
+	/// <summary>
+	/// Like <see cref="RestartIfRunning"/>, and says how the running profile gets its new content: whether its outputs
+	/// stay as they are or are opened again, which a game sees.
+	/// </summary>
+	ProfileApplied ApplyIfRunning(string profileId) =>
+		RestartIfRunning(profileId) ? ProfileApplied.Restarted : ProfileApplied.NotRunning;
+
 	void Run(string profileId);
 	void Stop();
+}
+
+/// <summary>What an Apply did to the profile that runs.</summary>
+public enum ProfileApplied
+{
+	NotRunning,
+
+	/// <summary>The running process took the new state. No output was let go that the new state still holds.</summary>
+	TakenOver,
+
+	/// <summary>The process was started again: every output was released and opened again.</summary>
+	Restarted,
 }
 
 /// <summary>
@@ -599,14 +628,26 @@ public sealed partial class EditorSession(IProfileStore store, string token, IPr
 			}
 		}
 
-		//TODO: hand over to the new process without the outputs jumping (library design, section 6).
-		var restarted = control?.RestartIfRunning(profileId) ?? false;
+		//TODO: when the profile's program or its declared devices have changed, the process is started again and the outputs
+		// are let go. The library can give the devices to another process as they are (ReleaseOutputs, ReclaimOutputs,
+		// KeepOutputValues); the app doesn't use that yet.
+		var how = control?.ApplyIfRunning(profileId) ?? ProfileApplied.NotRunning;
+		if (how != ProfileApplied.NotRunning)
+		{
+			TellApplied(applied, how == ProfileApplied.Restarted);
+		}
+
 		return Reply(id, json =>
 		{
 			json.WriteString("profile", profileId);
 			json.WriteNumber("revision", applied.Revision);
 			json.WriteNumber("serial", now);
-			json.WriteBoolean("restarted", restarted);
+			json.WriteBoolean("restarted", how != ProfileApplied.NotRunning);
+			if (how != ProfileApplied.NotRunning)
+			{
+				json.WriteBoolean("outputsRecreated", how == ProfileApplied.Restarted);
+			}
+
 			WriteProblems(json, problems);
 			if (hasDraft)
 			{

@@ -32,6 +32,12 @@ public interface IRuntimeContext
 	/// </summary>
 	public IInputSynthesizer? InputSynthesizer { get; }
 
+	/// <summary>
+	/// Where a curve with an id registers a modifier whose numbers can change while the runtime runs. Null
+	/// unless the runtime was built for live tuning: a curve then builds the fastest modifier for its numbers.
+	/// </summary>
+	public CurveTuning? LiveTuning => null;
+
 	/// <summary>Resolve a layer reference once while a macro is prepared.</summary>
 	public int ResolveLayer(LayerReference layer);
 

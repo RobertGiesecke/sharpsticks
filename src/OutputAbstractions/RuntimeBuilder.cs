@@ -46,6 +46,22 @@ public static class RuntimeBuilder
 		/// </summary>
 		public IHostInputFactory? HostInput { get; init; }
 
+		/// <summary>
+		/// Curves with an id can be changed while the runtime runs, see
+		/// <see cref="Runtime{TInputDevice,TOutputDevice}.TryTune"/>. Each of them then reads its numbers every
+		/// frame, instead of being the fastest modifier for the numbers it was built with. Off by default.
+		/// </summary>
+		public bool EnableLiveTuning { get; init; }
+
+		/// <summary>Who closes the devices. With <see cref="OutputAbstractions.DeviceOwnership.Caller"/>, the runtime can be replaced on them.</summary>
+		public DeviceOwnership DeviceOwnership { get; init; }
+
+		/// <summary>
+		/// Output devices that are opened by this build keep the values they have, instead of starting from their
+		/// reset state: for taking over from another process that has just given them up.
+		/// </summary>
+		public bool KeepOutputValues { get; init; }
+
 		public required ImmutableArray<TInputDevice> ConnectedDevices { get; init; }
 		public ImmutableArray<IConfigurableRoute> Routes { get; init; } = [];
 		/// <summary>The layer of all routes without one. It must be named like <see cref="Layer.Main"/>.</summary>
@@ -88,6 +104,7 @@ public static class RuntimeBuilder
 			var optionsOutputDeviceFactory = options.OutputDeviceFactory ??
 			                                 throw new ArgumentNullException(nameof(options.OutputDeviceFactory));
 			var timeSource = options.TimeSource ?? StopwatchTimeSource.Instance;
+			var ownsDevices = options.DeviceOwnership == DeviceOwnership.Runtime;
 			// An explicit synthesizer wins; otherwise take the output backend's
 			// platform default (vJoy → SendInput, uinput → uinput).
 			var inputSynthesizer = options.InputSynthesizer ?? optionsOutputDeviceFactory.InputSynthesizer;
@@ -155,8 +172,7 @@ public static class RuntimeBuilder
 				var seen = new HashSet<IRoute>();
 				foreach (var route in group)
 				{
-					var children = route is ICombinedRoute combined ? combined.GetRoutes() : [route];
-					foreach (var child in children)
+					foreach (var child in route.Expand())
 						if (seen.Add(child))
 							expanded.Add(child);
 				}
@@ -352,7 +368,7 @@ public static class RuntimeBuilder
 
 				foreach (var device in options.ConnectedDevices)
 				{
-					if (!referencedDeviceIds.Contains(device.DeviceId))
+					if (ownsDevices && !referencedDeviceIds.Contains(device.DeviceId))
 					{
 						device.Dispose();
 					}
@@ -394,7 +410,9 @@ public static class RuntimeBuilder
 						table,
 						hostInput,
 						unusedStates,
-						options.ReadsUnusedStates)
+						options.ReadsUnusedStates,
+						options.EnableLiveTuning,
+						options.DeviceOwnership)
 					{
 						// In the order in which a trace numbers them.
 						Routes =
@@ -426,13 +444,21 @@ public static class RuntimeBuilder
 				catch
 				{
 					hostInput?.Dispose();
-					foreach (var outputDevice in outputDevices)
+					if (ownsDevices)
 					{
-						outputDevice.Dispose();
+						foreach (var outputDevice in outputDevices)
+						{
+							outputDevice.Dispose();
+						}
 					}
 
 					throw;
 				}
+			}
+			catch when (!ownsDevices)
+			{
+				devices.Dispose();
+				throw;
 			}
 			catch
 			{
@@ -522,6 +548,7 @@ public static class RuntimeBuilder
 							{
 								ButtonCount = buttonCount,
 								DeclaredAxes = declaredAxes,
+								KeepValues = options.KeepOutputValues,
 							}
 						);
 					}

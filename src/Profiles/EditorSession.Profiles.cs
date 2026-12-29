@@ -15,6 +15,9 @@ public interface IScriptImporter
 	/// <exception cref="ProfileException">It didn't work. The message is for the user.</exception>
 	Task<string> ExportAsync(string path, string? update, Action<string, string?> progress, CancellationToken cancellation);
 
+	/// <summary>The text of a script. Null if there is none, or it can't be read.</summary>
+	string? ReadScript(string path) => null;
+
 	const string Building = "building";
 	const string Exporting = "exporting";
 }
@@ -56,6 +59,7 @@ public sealed partial class EditorSession
 	{
 		"profile.create" => Create(root, id),
 		"profile.import" => Import(root, id),
+		"profile.script" => ExportScript(root, id),
 		"profile.newId" => GiveNewId(root, id),
 		"draft.save" => SaveDraft(root, id),
 		"draft.discard" => DiscardDraft(root, id),
@@ -105,7 +109,7 @@ public sealed partial class EditorSession
 
 	/// <summary>
 	/// Stores the text of an exported file as a new profile. If a profile came from the same setup, it
-	/// stores nothing and names that one, until the request says <c>asNew</c>.
+	/// stores nothing and names that one, until the request says <c>asNew</c>, or <c>update</c> with the id of that profile.
 	/// </summary>
 	private string Import(JsonElement root, long? id)
 	{
@@ -135,8 +139,9 @@ public sealed partial class EditorSession
 			name = name[..MaxNameLength];
 		}
 
+		// Not before it is clear that something is imported.
 		var asNew = root.TryGetProperty("asNew", out var asNewElement) && asNewElement.ValueKind == JsonValueKind.True;
-		if (!asNew && FromSameSetup(document) is { } existing)
+		if (Text(root, "update") is null && !asNew && FromSameSetup(document) is { } existing)
 		{
 			return Reply(id, json =>
 			{
@@ -147,18 +152,49 @@ public sealed partial class EditorSession
 			});
 		}
 
+		if (TakeClasses(ref document, text, root, id) is { } question)
+		{
+			return question;
+		}
+
+		if (Text(root, "update") is { } update)
+		{
+			return UpdateFromScript(document, update, root, id);
+		}
+
 		if (document.Ui is { } ui && ui.ContainsKey(ImportDoneKey))
 		{
 			ui.Remove(ImportDoneKey);
 			document = document with { Ui = ui.Count == 0 ? null : ui };
 		}
 
-		return Store(document, FreeName(name), id);
+		return Store(document, FreeName(name), id, isImport: true);
 	}
 
-	//TODO: updating that profile. The rule (library design, "Importing in the app"): each script has one import
-	// branch, which starts from the version of the first import and gets every further one. The user takes the
-	// changes over from there, so edits made in the editor aren't lost. It needs branches and ProfileMerge (section 6c).
+	/// <summary>The <c>document</c>, which is what the page shows or an older version, as a C# script. Nothing is stored.</summary>
+	private string ExportScript(JsonElement root, long? id)
+	{
+		if (!root.TryGetProperty("document", out var element) || element.ValueKind != JsonValueKind.Object)
+		{
+			return Error(id, "request.invalid", "profile.script needs a document.");
+		}
+
+		var profile = LoadedProfile.FromDocument(ProfileJson.Parse(element.GetRawText()), store.ReadDeviceFile);
+		var script = ProfileScript.Export(profile, Services.Builds?.Get(profile).Kinds);
+		return Reply(id, json =>
+		{
+			json.WriteString("file", ProfileScript.FileName(profile));
+			json.WriteString("text", script.Text);
+			json.WriteStartArray("notes");
+			foreach (var note in script.Notes)
+			{
+				json.WriteStringValue(note);
+			}
+
+			json.WriteEndArray();
+		});
+	}
+
 	private StoredProfile? FromSameSetup(ProfileDocument document)
 	{
 		if (document.Origin?.Script is not { Length: > 0 } script)
@@ -232,7 +268,7 @@ public sealed partial class EditorSession
 		return profileId;
 	}
 
-	private string Store(ProfileDocument document, string name, long? id)
+	private string Store(ProfileDocument document, string name, long? id, bool isImport = false)
 	{
 		var profileId = FreeId();
 
@@ -240,7 +276,13 @@ public sealed partial class EditorSession
 		document = document with { Id = profileId, Name = name };
 		lock (Sessions.Gate)
 		{
-			store.Create(name, ProfileJson.Write(document) + "\n");
+			var text = ProfileJson.Write(document) + "\n";
+			store.Create(name, text);
+			if (isImport)
+			{
+				KeepFirstImport(profileId, document, text);
+			}
+
 			TellList(Sessions, store, this, []);
 		}
 
@@ -302,6 +344,7 @@ public sealed partial class EditorSession
 						json.WriteString("detail", detail);
 					}
 				})), stop.Token).ConfigureAwait(false);
+			Remember(scripts, path, text);
 			result = Message("script.exported", null, json => json.WriteString("text", text));
 		}
 		catch (OperationCanceledException)

@@ -71,7 +71,7 @@ public sealed record DetailsShape
 		return low + ((Blend.FactorHigh ?? 1.0) - low) * lever;
 	}
 
-	//TODO: a stateful blend holds an offset while the lever moves. That takes the library's simulator; this is the curve without it.
+	/// <summary>The plain mix of the two curves, for where the page can't run the blend itself. BlendSimulation has what a blend holds.</summary>
 	public double Apply(double value, double? share)
 	{
 		var normal = Curves.Runtime(Curves.ToCurve(Normal)).Apply(value, null!, ApplyMode.Peek);

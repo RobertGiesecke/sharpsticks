@@ -21,6 +21,7 @@ public static partial class ProfileExporter
 			ImmutableArray<OriginNoteDto> notes =
 			[
 				..source.Notes.OrEmpty(),
+				.._OwnNotes,
 				.._OwnCode.Select(static type => new OriginNoteDto { Code = "type.custom", Text = $"the code of '{type}'" }),
 			];
 			return notes.IsEmpty ? null : notes;

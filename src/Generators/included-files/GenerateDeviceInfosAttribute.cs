@@ -113,4 +113,38 @@ internal sealed class RenameAxis : Attribute
 		Axis = axis;
 		NewName = newName;
 	}
+
+	/// Where the axis rests, as in [AxisFallback]. Says nothing if it isn't written.
+	public AxisDefault FallbackTo { get; set; }
+
+	/// The same as a number from -1 (start of the travel) to 1 (end).
+	public double FallbackPosition { get; set; }
+}
+
+// Where an axis rests when nobody touches it: what it reads while its device is not connected. It
+// counts for every use of the generated axis. FallbackTo(...) on a binding says it for that one only.
+[ExcludeFromCodeCoverage]
+[ AttributeUsage(AttributeTargets.Assembly | AttributeTargets.Class | AttributeTargets.Struct, Inherited = false, AllowMultiple = true)]
+internal sealed class AxisFallbackAttribute : Attribute
+{
+	public string DeviceName { get; }
+	public Axis Axis { get; }
+
+	/// From -1 (start of the travel) to 1 (end).
+	public double Position { get; }
+	public AxisFallbackAttribute(string deviceName, Axis axis, AxisDefault position)
+	{
+		DeviceName = deviceName;
+		Axis = axis;
+		Position = position switch { AxisDefault.Min => -1, AxisDefault.Max => 1, _ => 0 };
+	}
+
+	// A plain 0 would fit both. As a number it is the middle too.
+	[System.Runtime.CompilerServices.OverloadResolutionPriority(1)]
+	public AxisFallbackAttribute(string deviceName, Axis axis, double position)
+	{
+		DeviceName = deviceName;
+		Axis = axis;
+		Position = position;
+	}
 }

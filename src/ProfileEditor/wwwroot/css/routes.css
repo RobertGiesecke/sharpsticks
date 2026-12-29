@@ -13,6 +13,9 @@
    widest text (--m1 to --m4) and how they share the width (--w1 to --w4), see TextWidth.cs. Without room for all of it, a column
    that needs less than an equal part keeps what it needs. */
 .ss .rt-row { --room: (100% - 116px); grid-template-columns: 52px minmax(min(var(--m1), var(--room) / 4), var(--w1)) 14px minmax(min(var(--m2), var(--room) / 4), var(--w2)) minmax(min(var(--m3), var(--room) / 4), var(--w3)) minmax(min(var(--m4), var(--room) / 4), var(--w4)); min-height: 28px; row-gap: 0; padding-top: 3px; padding-bottom: 3px; content-visibility: auto; contain-intrinsic-size: auto 21px; }
+/* A long list has only the rows around the visible part in the page and room for the others. So a row is as high as RowWindow.cs says. */
+.ss .rt-even { overflow-anchor: none; }
+.ss .rt-even .rt-row { grid-template-rows: 21px; grid-auto-rows: 17px; content-visibility: visible; }
 .ss .rt-bar { height: 6px; background: var(--up); border: 1px solid var(--line); }
 .ss .rt-shape { display: flex; align-items: center; gap: 6px; font-size: 12px; min-width: 0; }
 .ss .rt-shape svg { flex: none; }

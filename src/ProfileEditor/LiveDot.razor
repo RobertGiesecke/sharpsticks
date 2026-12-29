@@ -1,7 +1,8 @@
 @* The point on the curve where the input is: live, or of the simulated input. The lines to the axes are drawn apart, under the handles. *@
-@inherits LivePart
+@inherits LiveBlendPart
 @{
-	var (input, output) = Sample is not { IsLive: true } live ? (Input, Output)
+	// A blend that fades is ahead of the values the pane was drawn with.
+	var (input, output) = Sample is not { IsLive: true } live ? (Input, Blend is { IsSettling: true } fading ? Math.Clamp(fading.Output, -1.0, 1.0) : Output)
 		: Preview?.Stages(live) is { } edited ? (edited.Scaled, edited.Output)
 		: (live.Scaled ?? double.NaN, live.Output ?? double.NaN);
 	var x = Text(CurveEditor.X(Math.Clamp(input, -1.0, 1.0)));
@@ -27,8 +28,11 @@ else
 	[Parameter] public double Output { get; set; }
 	[Parameter] public bool IsCross { get; set; }
 
-	/// <summary>Set if the route has changes that are not applied.</summary>
-	[Parameter] public LivePreview? Preview { get; set; }
+	protected override bool Update()
+	{
+		Run();
+		return true;
+	}
 
 	private static string Text(double value) => value.ToString("0.#", CultureInfo.InvariantCulture);
 }

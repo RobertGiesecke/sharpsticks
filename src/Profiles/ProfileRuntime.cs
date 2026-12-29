@@ -6,19 +6,25 @@ public sealed class ProfileRuntime<TInputDevice, TOutputDevice> : IDisposable
 	where TOutputDevice : OutputDevice
 {
 	private readonly IOutputRuntimeContext<TInputDevice, TOutputDevice> _Runtime;
-	private readonly HeldInputTracker? _HeldInputs;
+	private readonly HeldInputSynthesizer? _HeldInputs;
 	private readonly ImmutableArray<RouteOrigin> _Origins;
 	private readonly ImmutableDictionary<int, string> _Aliases;
 
 	/// <summary>Empty once a reporter owns them.</summary>
 	private ImmutableArray<JoystickDevice> _UnusedDevices;
 
+	/// <summary>The input devices of a runtime that doesn't close them itself, see <see cref="ProfileOutputs{TOutputDevice}"/>.</summary>
+	internal ImmutableArray<JoystickDevice> OwnedInputs { get; init; } = [];
+
+	/// <summary>The outputs outlive this state of the profile.</summary>
+	internal bool KeepsOutputs { get; init; }
+
 	/// <param name="runtime">What runs.</param>
 	/// <param name="heldInputs">What it holds down.</param>
 	/// <param name="origins">Which profile routes the runtime's routes come from.</param>
 	/// <param name="aliases">The profile's devices by device id.</param>
 	/// <param name="unusedDevices">Connected devices of the profile that no route reads. Only live values show them.</param>
-	internal ProfileRuntime(IOutputRuntimeContext<TInputDevice, TOutputDevice> runtime, HeldInputTracker? heldInputs,
+	internal ProfileRuntime(IOutputRuntimeContext<TInputDevice, TOutputDevice> runtime, HeldInputSynthesizer? heldInputs,
 		ImmutableArray<RouteOrigin> origins, ImmutableDictionary<int, string>? aliases = null,
 		ImmutableArray<JoystickDevice> unusedDevices = default)
 	{
@@ -56,7 +62,24 @@ public sealed class ProfileRuntime<TInputDevice, TOutputDevice> : IDisposable
 	public void ContinueFrom(ProfileRuntime<TInputDevice, TOutputDevice> previous) =>
 		((ITraceableRuntime)_Runtime).ContinueFrom((ITraceableRuntime)previous._Runtime);
 
-	/// <summary>Runs until cancelled. Releases every key and mouse button that is still held.</summary>
+	/// <summary>
+	/// Takes the place of an earlier state of the profile on the same outputs, see <see cref="IHandoverRuntime.TakeOverFrom"/>:
+	/// what the other one holds and this one holds too is never let go. Both need the same <see cref="ProfileOutputs{TOutputDevice}"/>.
+	/// Call it before <see cref="ReportTo"/>, after the other one has stopped running and before it is disposed.
+	/// </summary>
+	public void TakeOverFrom(ProfileRuntime<TInputDevice, TOutputDevice> previous) =>
+		((IHandoverRuntime)_Runtime).TakeOverFrom((IHandoverRuntime)previous._Runtime);
+
+	/// <summary>Gives the output devices to another process for a while. See <see cref="IHandoverRuntime.ReleaseOutputs"/>.</summary>
+	public void ReleaseOutputs() => ((IHandoverRuntime)_Runtime).ReleaseOutputs();
+
+	/// <inheritdoc cref="IHandoverRuntime.ReclaimOutputs"/>
+	public void ReclaimOutputs() => ((IHandoverRuntime)_Runtime).ReclaimOutputs();
+
+	/// <summary>
+	/// Runs until cancelled. Then releases every key and mouse button that is still held, unless the outputs are kept
+	/// for the next state: then whoever keeps them releases at the very end.
+	/// </summary>
 	public void Run(CancellationToken cancellationToken)
 	{
 		try
@@ -65,13 +88,21 @@ public sealed class ProfileRuntime<TInputDevice, TOutputDevice> : IDisposable
 		}
 		finally
 		{
-			_HeldInputs?.ReleaseAll();
+			if (!KeepsOutputs)
+			{
+				_HeldInputs?.ReleaseAll();
+			}
 		}
 	}
 
 	public void Dispose()
 	{
 		_Runtime.Dispose();
+		foreach (var device in OwnedInputs)
+		{
+			device.Dispose();
+		}
+
 		foreach (var device in _UnusedDevices)
 		{
 			device.Dispose();
@@ -126,10 +157,30 @@ public static class ProfileRuntime
 		}
 	}
 
+	/// <summary>
+	/// Like <see cref="Build{TInputDevice,TOutputDevice}(LoadedProfile,CustomKinds)"/>, for a profile that is replaced
+	/// by its next state while it runs: the output devices stay open in <paramref name="outputs"/>, and the next
+	/// state takes them over with <see cref="ProfileRuntime{TInputDevice,TOutputDevice}.TakeOverFrom"/>.
+	/// </summary>
+	/// <param name="outputs">From <see cref="KeepOutputs{TOutputDevice}"/>, the same for every state.</param>
+	/// <inheritdoc cref="Build{TInputDevice,TOutputDevice}(LoadedProfile,CustomKinds)" path="/*[not(self::summary)]"/>
+	public static ProfileRuntime<TInputDevice, TOutputDevice> Build<TInputDevice, TOutputDevice>(
+		LoadedProfile profile, ProfileOutputs<TOutputDevice> outputs, CustomKinds? customTypes = null, ProfileBuildSettings? settings = null)
+		where TInputDevice : JoystickDevice, IJoystickDeviceWithFactory<TInputDevice>
+		where TOutputDevice : OutputDevice
+	{
+		Declare(profile);
+		return Build(profile, TInputDevice.Factory, outputs.Devices, customTypes, outputs, settings);
+	}
+
+	/// <summary>The output devices of this platform, kept open over the states of a profile. Dispose it when the process ends.</summary>
+	public static ProfileOutputs<TOutputDevice> KeepOutputs<TOutputDevice>()
+		where TOutputDevice : OutputDevice, IOutputDeviceWithFactory<TOutputDevice> => new(TOutputDevice.Factory);
+
 	/// <summary>Without the process-wide registries, so that tests can build more than one.</summary>
 	internal static ProfileRuntime<TInputDevice, TOutputDevice> Build<TInputDevice, TOutputDevice>(
 		LoadedProfile profile, IJoystickDeviceFactory<TInputDevice> inputs, IOutputDeviceFactory<TOutputDevice> outputs,
-		CustomKinds? customTypes = null)
+		CustomKinds? customTypes = null, ProfileOutputs<TOutputDevice>? kept = null, ProfileBuildSettings? settings = null)
 		where TInputDevice : JoystickDevice
 		where TOutputDevice : OutputDevice
 	{
@@ -170,16 +221,44 @@ public static class ProfileRuntime
 		ImmutableArray<JoystickDevice> unused =
 			[..connected.Where(device => aliases.ContainsKey(device.DeviceId) && !usedIds.Contains(device.DeviceId))];
 
-		var heldInputs = outputs.InputSynthesizer is { } synthesizer ? new HeldInputTracker(synthesizer) : null;
-		var runtime = RuntimeBuilder.Build(new RuntimeBuilder.BuildOptions<TInputDevice, TOutputDevice>
+		var heldInputs = kept is not null ? kept.HeldInputs
+			: outputs.InputSynthesizer is { } synthesizer ? new HeldInputSynthesizer(synthesizer) : null;
+		ImmutableArray<TInputDevice> used = [..connected.Where(device => !unused.Contains(device))];
+		IOutputRuntimeContext<TInputDevice, TOutputDevice> runtime;
+		try
+		{
+			runtime = RuntimeBuilder.Build(Options());
+		}
+		catch when (kept is not null)
+		{
+			// With devices that are kept, the build closes none, so the inputs that were opened for it are closed here.
+			foreach (var device in connected)
+			{
+				device.Dispose();
+			}
+
+			throw;
+		}
+
+		return new(runtime, heldInputs, compiled.Origins, aliases, unused)
+		{
+			ComputedSources = compiled.ComputedSources,
+			KeepsOutputs = kept is not null,
+			OwnedInputs = kept is not null ? [..used] : [],
+		};
+
+		RuntimeBuilder.BuildOptions<TInputDevice, TOutputDevice> Options() => new()
 		{
 			Name = compiled.Name,
-			OutputDeviceFactory = outputs,
+			OutputDeviceFactory = kept?.Devices ?? outputs,
+			DeviceOwnership = kept is not null ? DeviceOwnership.Caller : DeviceOwnership.Runtime,
+			KeepOutputValues = settings?.KeepOutputValues ?? false,
+			EnableLiveTuning = settings?.EnableLiveTuning ?? false,
 			InputSynthesizer = heldInputs,
 			// Linux needs permissions for it, which not every profile should ask for.
 			InitializeInputSynthesizer = compiled.SynthesizesInput,
 			HostInput = inputs.HostInput,
-			ConnectedDevices = [..connected.Where(device => !unused.Contains(device))],
+			ConnectedDevices = used,
 			MainLayer = compiled.MainLayer,
 			Layers = compiled.Layers,
 			Routes = compiled.Routes,
@@ -187,8 +266,7 @@ public static class ProfileRuntime
 			PossibleCircles = PossibleCircles.Ignore,
 			UnusedStates = unusedStates,
 			ReadsUnusedStates = isWatch,
-		});
-		return new(runtime, heldInputs, compiled.Origins, aliases, unused) { ComputedSources = compiled.ComputedSources };
+		};
 
 		static HashSet<int> DevicesOf(IButtonSource source)
 		{

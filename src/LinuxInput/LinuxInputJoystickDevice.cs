@@ -192,28 +192,7 @@ public sealed class LinuxInputJoystickDevice : JoystickDevice, IJoystickDeviceWi
 			normalized = Math.Clamp(normalized, -1.0, 1.0);
 		}
 
-		if (invert)
-		{
-			normalized = mode == AxisMode.Signed ? -normalized : 1.0 - normalized;
-		}
-
-		deadzone = Math.Clamp(deadzone, 0.0, 0.99);
-		if (deadzone > 0.0)
-		{
-			if (mode == AxisMode.Signed)
-			{
-				var magnitude = Math.Abs(normalized);
-				normalized = magnitude <= deadzone
-					? 0.0
-					: Math.CopySign((magnitude - deadzone) / (1.0 - deadzone), normalized);
-			}
-			else
-			{
-				normalized = normalized <= deadzone ? 0.0 : (normalized - deadzone) / (1.0 - deadzone);
-			}
-		}
-
-		return normalized;
+		return AxisArithmetic.Read(normalized, mode, invert, deadzone);
 	}
 
 	public static PooledList<LinuxInputJoystickDevice> EnumerateConnected() =>

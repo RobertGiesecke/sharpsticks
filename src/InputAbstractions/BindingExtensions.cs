@@ -7,6 +7,30 @@ public static class BindingExtensions
 	public static AxisBinding Invert(
 		this AxisBinding binding) => binding with { Invert = !binding.Invert };
 
+	/// <summary>Says where the axis rests, which is what the binding reads while its device is not connected.</summary>
+	public static AxisBinding FallbackTo(this AxisBinding binding, AxisDefault position) => binding with
+	{
+		Neutral = position switch { AxisDefault.Min => -1.0, AxisDefault.Max => 1.0, _ => 0.0 },
+	};
+
+	/// <summary>Like <see cref="FallbackTo(AxisBinding,AxisDefault)"/>, for any position.</summary>
+	/// <param name="binding">The axis.</param>
+	/// <param name="position">From -1 (start of the travel) to 1 (end).</param>
+	// A plain 0 would fit both. As a number it is the middle too.
+	[OverloadResolutionPriority(1)]
+	public static AxisBinding FallbackTo(this AxisBinding binding, double position) => position is >= -1.0 and <= 1.0
+		? binding with { Neutral = position }
+		: throw new ArgumentOutOfRangeException(nameof(position), position, "A neutral position is from -1 to 1.");
+
+	/// <summary>The same for each axis of the group.</summary>
+	public static GroupedSourceAxes FallbackTo(this GroupedSourceAxes axes, AxisDefault position) =>
+		new() { SourceAxes = [..axes.SourceAxes.Select(axis => axis.FallbackTo(position))] };
+
+	/// <summary>The same for each axis of the group.</summary>
+	[OverloadResolutionPriority(1)]
+	public static GroupedSourceAxes FallbackTo(this GroupedSourceAxes axes, double position) =>
+		new() { SourceAxes = [..axes.SourceAxes.Select(axis => axis.FallbackTo(position))] };
+
 	[OverloadResolutionPriority(2)]
 	public static AxisRoute RouteToSameAxisOnOutput(
 		this AxisBinding binding,

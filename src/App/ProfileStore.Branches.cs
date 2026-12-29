@@ -138,6 +138,20 @@ internal sealed partial class ProfileStore
 		return StoredVersion.Parse(version)!;
 	});
 
+	public StoredVersion KeepImport(string profileId, string branch, string json, string script, string name) => Change(profileId, _ =>
+	{
+		Directory.CreateDirectory(VersionFolder(profileId));
+		var list = ReadBranches(profileId);
+		var on = list.Find(branch) ?? throw NoBranch(branch);
+		var version = NewVersion(profileId);
+		list = Keep(profileId, list, version, branch, json, VersionInfo.Automatic, name);
+		list = list with { Versions = list.Versions.SetItem(version, list.Versions[version] with { Import = script }) };
+
+		// The branch that runs has its state in the profile's own file.
+		WriteBranches(profileId, branch == list.Open ? list : list.With(on with { Applied = version, Import = script }));
+		return StoredVersion.Parse(version)!;
+	});
+
 	public void NameVersion(string profileId, StoredVersion version, string? name) => ChangeInfo(profileId, version, info => info with { Name = name });
 
 	public void NoteVersion(string profileId, StoredVersion version, string? note) => ChangeInfo(profileId, version, info => info with { Note = note });

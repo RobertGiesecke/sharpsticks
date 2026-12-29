@@ -174,7 +174,27 @@ public sealed class ProfileWatchTests : IAsyncDisposable
 				}
 				else
 				{
-					RunnerLoop.Run(() => ProfileRuntime.Build(LoadedProfile.Load(command.Path), Fakes.InputDeviceFactory, _Outputs), host);
+					// As the app does it: the outputs stay open for every state of the profile.
+					var kept = new ProfileOutputs<FakeOutputDevice>(_Outputs);
+					RunnerLoop.Run(() =>
+					{
+						if (Interlocked.Increment(ref _Builds) > 1)
+						{
+							BeforeReload?.Invoke();
+							Plug();
+							Plugged?.Invoke(this);
+						}
+
+						try
+						{
+							return ProfileRuntime.Build(LoadedProfile.Load(command.Path), Fakes.InputDeviceFactory, _Outputs, kept: kept);
+						}
+						catch (Exception exception)
+						{
+							Failure = exception;
+							throw;
+						}
+					}, host, () => kept);
 				}
 
 				log($"-{name}");
@@ -215,6 +235,9 @@ public sealed class ProfileWatchTests : IAsyncDisposable
 
 		/// <summary>Called when the process reads the file again, before anything else.</summary>
 		public Action? BeforeReload { get; set; }
+
+		/// <summary>Called with the new fakes of a state that is about to be built: what is held on a real device is still held there.</summary>
+		public Action<Child>? Plugged { get; set; }
 		public FakeInputSynthesizer Synthesizer { get; } = new();
 		public FakeOutputDevice Output { get; } = new(1, [Axis.X, Axis.Y, Axis.Z, Axis.Rx, Axis.Ry, Axis.Rz], 16);
 		public bool HasEnded => _Loop.IsCompleted;
@@ -552,18 +575,103 @@ public sealed class ProfileWatchTests : IAsyncDisposable
 		run.Stick.SetAxisValue(Axis.X, 0.5);
 		Assert.Equal((0.5, 0.5), Read(page.Route("roll")));
 
-		// The same profile again, as after an Apply: no watcher in between.
-		var second = Run();
-		page.Next("values of the second run", static message => Text(message, "type") == "telemetry" && Text(message, "source") is null);
+		// The same profile again, as after an Apply: the same process goes on, and no watcher in between.
+		_Supervisor.SwitchToAsync(Entry()).Wait(_Patience, TestContext.Current.CancellationToken);
+		Until(() => run.Builds == 2, "The run did not read its file again.");
+		AssertNothingStarts();
+		page.Next("values of the second state", static message => Text(message, "type") == "telemetry" && Text(message, "source") is null);
 
 		_Supervisor.StopAsync().Wait(_Patience, TestContext.Current.CancellationToken);
 		Assert.True(NextChild().Command.IsWatch);
 		page.Next("values of the watcher", static message => Text(message, "type") == "telemetry" && Text(message, "source") == "watch");
-		Assert.True(run.HasEnded && second.HasEnded);
+		Assert.True(run.HasEnded);
 		lock (_Order)
 		{
-			Assert.Equal(["+test watch", "-test watch", "+test run", "-test run", "+test run", "-test run", "+test watch"], _Order);
+			Assert.Equal(["+test watch", "-test watch", "+test run", "-test run", "+test watch"], _Order);
 		}
+	}
+
+	/// <summary>Apply while the profile runs: its process builds the new state and lets it take over the outputs.</summary>
+	[Fact]
+	public void Apply_IsTakenByTheRunningProcess_AndWhatIsHeldStaysDown()
+	{
+		var run = Run();
+		Until(() => run.Builds == 1 && _Supervisor.Current is not null, "The profile does not run.");
+		run.Stick.PressButton(1);
+		run.Stick.PressButton(3);
+		run.Stick.PressButton(5);
+		run.Stick.SetAxisValue(Axis.X, 0.8);
+		Until(() => run.Output.GetButtonState(1) && run.Synthesizer.Events.Count == 2, "The buttons were not pressed.");
+		Until(() => Math.Abs(run.Output.GetAxisValue(Axis.X) - 0.8) < 1e-9, "The axis was not written.");
+		var changes = run.Output.ButtonChanges;
+		// What a person holds on a device is still held when it is opened once more.
+		run.Plugged = static child =>
+		{
+			child.Stick.PressButton(1);
+			child.Stick.PressButton(3);
+			child.Stick.PressButton(5);
+			child.Stick.SetAxisValue(Axis.X, 0.8);
+		};
+		Assert.True(_Supervisor.CanTakeOver(Entry()));
+
+		// The key of button 3 goes, and the roll axis is halved.
+		Edit(_Halved.Replace("\"key\": \"A\"", "\"key\": \"C\""));
+		_Supervisor.SwitchToAsync(Entry()).Wait(_Patience, TestContext.Current.CancellationToken);
+
+		Until(() => Math.Abs(run.Output.GetAxisValue(Axis.X) - 0.4) < 1e-9, "The new state did not take over.");
+		AssertNothingStarts();
+		Assert.False(run.HasEnded);
+		// Button 1 was never let go, and the device was never closed.
+		Assert.True(run.Output.GetButtonState(1));
+		Assert.Equal(changes, run.Output.ButtonChanges);
+		// The macro's key B is released, because a held button is no new press. Key A has no route anymore.
+		Until(() => run.Synthesizer.Events.Count >= 5, "The keys were not handed over.");
+		Assert.Equal(["KeyDown A", "KeyDown B", "KeyDown C", "KeyUp A", "KeyUp B"],
+			run.Synthesizer.Events.Select(static e => $"{e.Kind} {e.Key}").Order());
+		Assert.Empty(_Failures);
+
+		_Supervisor.StopAsync().Wait(_Patience, TestContext.Current.CancellationToken);
+		Assert.Equal("KeyUp C", run.Synthesizer.Events.Select(static e => $"{e.Kind} {e.Key}").Last());
+	}
+
+	[Fact]
+	public void ApplyThatCantBeBuilt_LeavesTheProfileRunning_AndSaysWhy()
+	{
+		var run = Run();
+		Until(() => run.Builds == 1 && _Supervisor.Current is not null, "The profile does not run.");
+		run.Stick.PressButton(1);
+		Until(() => run.Output.GetButtonState(1), "The button was not pressed.");
+
+		// The pedals are not connected. The validator can't know that.
+		Edit(_Routes + "," + AxisRoute("yaw", target: "z").Replace("\"stick\"", "\"pedals\""));
+		_Supervisor.SwitchToAsync(Entry()).Wait(_Patience, TestContext.Current.CancellationToken);
+
+		Until(() => !_Failures.IsEmpty, "Nobody was told.");
+		Assert.Contains("Pedals", Assert.Single(_Failures));
+		Assert.False(run.HasEnded);
+		Assert.True(run.Output.GetButtonState(1));
+		Assert.NotNull(_Supervisor.Current);
+
+		// The next state that can be built is taken.
+		run.Plugged = static child => child.Stick.SetAxisValue(Axis.X, 0.8);
+		Edit(_Halved);
+		_Supervisor.SwitchToAsync(Entry()).Wait(_Patience, TestContext.Current.CancellationToken);
+		Until(() => Math.Abs(run.Output.GetAxisValue(Axis.X) - 0.4) < 1e-9, "The new state did not take over.");
+		AssertNothingStarts();
+	}
+
+	[Fact]
+	public void ApplyWithOtherOutputs_StartsTheProcessAgain()
+	{
+		var run = Run();
+		Until(() => run.Builds == 1 && _Supervisor.Current is not null, "The profile does not run.");
+
+		Edit(_Routes, static text => text.Replace("\"buttonCount\": 16", "\"buttonCount\": 20"));
+		Assert.False(_Supervisor.CanTakeOver(Entry()));
+		var second = Run();
+
+		Assert.NotSame(run, second);
+		Assert.True(run.HasEnded);
 	}
 
 	[Fact]

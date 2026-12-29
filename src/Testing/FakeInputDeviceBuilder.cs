@@ -18,6 +18,7 @@ public sealed class FakeInputDeviceBuilder
 	private Guid? _InstanceGuid;
 	private Guid? _ProductGuid;
 	private FakeJoystickDevice? _Built;
+	private bool _ReadsTravel;
 
 	internal FakeInputDeviceBuilder(FakeDeviceManager manager, int deviceId, string name)
 	{
@@ -77,6 +78,14 @@ public sealed class FakeInputDeviceBuilder
 		return this;
 	}
 
+	/// <summary>Makes it read like a real device, see <see cref="FakeJoystickDevice.ReadsTravel"/>.</summary>
+	public FakeInputDeviceBuilder ReadingTravel()
+	{
+		ThrowIfBuilt();
+		_ReadsTravel = true;
+		return this;
+	}
+
 	public FakeJoystickDevice Build()
 	{
 		if (_Built is not null)
@@ -91,7 +100,7 @@ public sealed class FakeInputDeviceBuilder
 			Math.Max(_ButtonCount, 1),
 			_InstanceName,
 			_InstanceGuid,
-			_ProductGuid);
+			_ProductGuid) { ReadsTravel = _ReadsTravel };
 
 		foreach (var (axis, rest) in _RestValues)
 		{

@@ -72,6 +72,7 @@ public static class FactoryExtensions
 			Routes = options.Routes,
 			Layers = options.Layers,
 			ReadBack = options.ReadBack,
+			MainLayer = options.MainLayer,
 			CustomTypes = options.CustomTypes,
 			Script = ExportCommand.ScriptName,
 			Library = ExportCommand.LibraryVersion,
@@ -165,6 +166,7 @@ public static class FactoryExtensions
 			Layers = o.Layers,
 			PossibleCircles = o.PossibleCircles,
 			ReadBack = o.ReadBack,
+			MainLayer = o.MainLayer ?? Layer.Main,
 		};
 
 

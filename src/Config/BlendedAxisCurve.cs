@@ -19,6 +19,16 @@ public sealed record BlendedAxisCurve :
 	public double FactorLow { get; init; }
 	public double FactorHigh { get; init; } = 1.0;
 
+	/// <summary>
+	/// Names the blend for <see cref="CurveTuning"/>. In a runtime that was built for live tuning, its numbers
+	/// can then change while it runs: <see cref="FactorLow"/>, <see cref="FactorHigh"/>,
+	/// <see cref="RestThreshold"/>, <see cref="OffsetFadeStart"/>, <see cref="OffsetFadeEnd"/>,
+	/// <see cref="OffsetDecayTime"/> and <see cref="LeverSmoothingTimeConstant"/>. The last two not between
+	/// zero and more, because that decides at build time whether the runtime keeps ticking. The curves inside
+	/// have ids of their own. What a stateful blend holds belongs to the old numbers, so the output can move.
+	/// </summary>
+	public string? Id { get; init; }
+
 	// When true, the output is integrated from input deltas through the
 	// currently-active blended curve, so engaging or moving the modifier
 	// axis no longer makes the output jump. Releasing the modifier axis
@@ -86,12 +96,21 @@ public sealed record BlendedAxisCurve :
 	public TimeSpan LeverSmoothingTimeConstant { get; init; }
 
 	public IRuntimeAxisModifier CreateModifierRuntimeContext<TInputDevice>(IRuntimeContext<TInputDevice> context)
-		where TInputDevice : JoystickDevice =>
-		Stateful && (OffsetDecayTime > TimeSpan.Zero || LeverSmoothingTimeConstant > TimeSpan.Zero)
+		where TInputDevice : JoystickDevice
+	{
+		var modifier = Stateful && (OffsetDecayTime > TimeSpan.Zero || LeverSmoothingTimeConstant > TimeSpan.Zero)
 			// Decay and lever smoothing both move the output on a steady input, so
 			// the runtime must keep ticking through input gaps to converge.
 			? new ContinuousRuntimeModifier<TInputDevice>(this, context)
 			: new RuntimeModifier<TInputDevice>(this, context);
+		if (Id is { } id)
+		{
+			// Each route keeps what its blend holds, so each has a modifier of its own.
+			context.LiveTuning?.Add(id, modifier);
+		}
+
+		return modifier;
+	}
 
 	public void FillDevices(ICollection<int> deviceIds)
 	{
@@ -118,7 +137,8 @@ public sealed record BlendedAxisCurve :
 		StatefulRuntimeInputModifier<double, RuntimeModifier<TInputDevice>.LatchState>,
 		IRuntimeAxisModifier,
 		ISuspendableRuntimeModifier,
-		IBlendingRuntimeModifier
+		IBlendingRuntimeModifier,
+		ITunableModifier
 		where TInputDevice : JoystickDevice
 	{
 		internal struct LatchState
@@ -137,10 +157,11 @@ public sealed record BlendedAxisCurve :
 		private readonly ImmutableArray<IRuntimeAxisModifier> _ModifierAxisModifiers;
 		private readonly IRuntimeAxisModifier _NormalCurve;
 		private readonly IRuntimeAxisModifier _PrecisionCurve;
-		private readonly BlendedAxisCurve _Source;
+		// Only CurveTuning changes these three, between two frames.
+		private BlendedAxisCurve _Source;
 		private readonly ITimeSource _TimeSource;
-		private readonly double _DecaySeconds;
-		private readonly double _SmoothingSeconds;
+		private double _DecaySeconds;
+		private double _SmoothingSeconds;
 		private readonly IRuntimeAxisModifier? _BlendFactorCurve;
 		private long _SkippedTicks;
 
@@ -163,6 +184,38 @@ public sealed record BlendedAxisCurve :
 		}
 
 		public double? Blend => State.AppliedBlend;
+
+		public object? Prepare(IAxisModifier parameters)
+		{
+			var source = _Source;
+			if (parameters is not BlendedAxisCurve values
+			    || values.Stateful != source.Stateful
+			    || values.OffsetDecayTime > TimeSpan.Zero != source.OffsetDecayTime > TimeSpan.Zero
+			    || values.LeverSmoothingTimeConstant > TimeSpan.Zero != source.LeverSmoothingTimeConstant > TimeSpan.Zero)
+			{
+				return null;
+			}
+
+			// The curves and levers stay those that were built.
+			return source with
+			{
+				FactorLow = values.FactorLow,
+				FactorHigh = values.FactorHigh,
+				RestThreshold = values.RestThreshold,
+				OffsetFadeStart = values.OffsetFadeStart,
+				OffsetFadeEnd = values.OffsetFadeEnd,
+				OffsetDecayTime = values.OffsetDecayTime,
+				LeverSmoothingTimeConstant = values.LeverSmoothingTimeConstant,
+			};
+		}
+
+		public void Take(object prepared)
+		{
+			var source = (BlendedAxisCurve)prepared;
+			_Source = source;
+			_DecaySeconds = source.OffsetDecayTime.TotalSeconds;
+			_SmoothingSeconds = source.LeverSmoothingTimeConstant.TotalSeconds;
+		}
 
 		public void SkipInactiveTime(long elapsedTicks)
 		{

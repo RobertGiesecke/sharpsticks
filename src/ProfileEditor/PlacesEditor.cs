@@ -562,6 +562,11 @@ public partial class Editor
 				ModeDom.PreventDefault(Js);
 				OpenSearch();
 				break;
+			// The browser would miss the rows that aren't in the page. Pressed again in the search, it is the browser's key.
+			case "f" when SearchesForBrowser:
+				ModeDom.PreventDefault(Js);
+				OpenSearch();
+				break;
 			case "z" when args.ShiftKey:
 			case "y":
 				_Work.Redo();
@@ -571,6 +576,9 @@ public partial class Editor
 				break;
 		}
 	}
+
+	/// <summary>Whether Ctrl+F opens the search of the page: the list of routes can be too long to be there as a whole.</summary>
+	private bool SearchesForBrowser => _Tab == EditorTab.Routes && _Work?.Document.Routes.OrEmpty().Length > RowWindow.AllRows;
 
 	private IJSInProcessObjectReference? Focused() =>
 		((IJSInProcessRuntime)Js).GetValue<IJSInProcessObjectReference?>("document.activeElement");
@@ -809,7 +817,6 @@ public partial class Editor
 	/// What has no button on this tab but works from here: what can be done with the selected line itself, and what
 	/// another tab has a button for. Everything else comes from the page, see <see cref="PageActions"/>.
 	/// </summary>
-	//TODO: "Listen for input" from other tabs, once it exists.
 	private IEnumerable<SearchItem> Actions()
 	{
 		var work = _Work!;
@@ -873,6 +880,7 @@ public partial class Editor
 		}
 
 		yield return Do("Save a version…", $"of {work.Document.Name}", AskForVersion);
+		yield return Do("Export as C#…", work.Document.Name, () => ExportScriptAsync(work.Document));
 		yield return Do("Start a new branch from now…", $"of {work.Document.Name}", () => _Branches?.AskNew());
 		var here = BranchName(OpenProfile, work.Branch);
 		foreach (var branch in (OpenProfile?.Branches).OrEmpty().Where(branch => branch.Id != work.Branch))

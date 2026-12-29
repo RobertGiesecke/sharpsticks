@@ -129,7 +129,8 @@ public sealed class VJoyDeviceFactory : IOutputDeviceFactory<VJoyDevice>
 			throw new InvalidOperationException($"Failed to acquire vJoy device {deviceId}. Current status: {status}.");
 		}
 
-		if (!VJoyNative.ResetVJD(deviceId))
+		// Taking over from another feeder: a reset would move every axis and release every button before the first frame.
+		if (!request.KeepValues && !VJoyNative.ResetVJD(deviceId))
 		{
 			VJoyNative.RelinquishVJD(deviceId);
 			throw new InvalidOperationException($"Failed to reset vJoy device {deviceId}.");
@@ -155,6 +156,19 @@ public sealed class VJoyDeviceFactory : IOutputDeviceFactory<VJoyDevice>
 				}
 
 				axisLimits.Add(axis, new(min, max));
+			}
+
+			// Every other axis that is enabled on the slot too: a runtime that replaces this one on the open device may drive it.
+			foreach (var axis in EnumerateAxes(deviceId))
+			{
+				var hidUsage = axis.GetVJoyAxisId();
+				var min = 0;
+				var max = 0;
+				if (!axisLimits.ContainsKey(axis) && VJoyNative.GetVJDAxisMin(deviceId, hidUsage, ref min) &&
+				    VJoyNative.GetVJDAxisMax(deviceId, hidUsage, ref max))
+				{
+					axisLimits.Add(axis, new(min, max));
+				}
 			}
 
 			var buttonCount = VJoyNative.GetVJDButtonNumber(deviceId);

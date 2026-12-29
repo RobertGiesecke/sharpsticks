@@ -20,6 +20,8 @@ internal static class ScriptImport
 	/// <summary>Runs nothing, but a script that exists is offered its update and gets it.</summary>
 	private sealed class Canned(string file, ScriptUpdater updater) : IScriptImporter
 	{
+		public string? ReadScript(string path) => ScriptImporter.ReadText(path);
+
 		public async Task<string> ExportAsync(string path, string? update, Action<string, string?> progress, CancellationToken cancellation)
 		{
 			progress(IScriptImporter.Building, null);

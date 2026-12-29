@@ -15,6 +15,10 @@ public readonly record struct OutputDeviceRequest(
 	/// falls back to creating exactly the routed buttons.
 	public uint ButtonCount { get; init; }
 
+	/// The device is taken over from somebody who has just given it up: open it as it is, and reset nothing on
+	/// it. Backends whose devices start empty anyway ignore this.
+	public bool KeepValues { get; init; }
+
 	/// Declared axis set from [OutputDevice], so axes the device advertises but no route drives
 	/// are still created. Default (empty) when nothing is declared.
 	public ImmutableArray<Axis> DeclaredAxes { get; init; }

@@ -53,7 +53,7 @@ public sealed partial record BranchList
 	/// <param name="other">The other one.</param>
 	/// <param name="versions">All of the profile.</param>
 	/// <returns>The list, and the version that stays.</returns>
-	/// <exception cref="ProfileException">They are not on one branch, or a branch starts from one of the older ones.</exception>
+	/// <exception cref="ProfileException">They are not on one branch, or one of the older ones is needed.</exception>
 	public (BranchList List, string Stays) Squash(string one, string other, IReadOnlyCollection<string> versions, DateTimeOffset now)
 	{
 		var branch = BranchOf(one);
@@ -73,6 +73,11 @@ public sealed partial record BranchList
 		if (Branches.FirstOrDefault(started => started.From is { } from && dropped.Contains(from)) is { } child)
 		{
 			throw Error("version.start", $"“{child.Name}” starts from one of the older ones, so that one has to stay.");
+		}
+
+		if (dropped.Any(version => Versions.GetValueOrDefault(version)?.Import is not null))
+		{
+			throw Error("version.import", "One of the older ones came from a script. The next import is compared with it, so it has to stay.");
 		}
 
 		var infos = range.Select(version => InfoOf(version, versions)).ToArray();

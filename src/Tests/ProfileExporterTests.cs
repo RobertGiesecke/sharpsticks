@@ -29,8 +29,14 @@ public sealed class ProfileExporterTests
 		var ids = profile.Devices.Keys.ToDictionary(static alias => alias, static _ => 0);
 		var compiled = ProfileCompiler.Compile(profile, ids);
 
+		// And back to C#.
+		var script = ProfileScript.Export(profile, version: "1.0.0");
+		Assert.Equal(["“device0” is not assigned to a device."], script.Notes);
+		var written = CompiledScript.Run(script.Text);
+
 		using var expected = new Rig(sameInCode, layers, Layer.Main);
 		using var actual = new Rig(compiled.Routes, compiled.Layers, compiled.MainLayer);
+		using var fromScript = new Rig(written.Routes, written.Layers, written.MainLayer ?? Layer.Main);
 		var random = new Random(1);
 		var states = new HashSet<string>();
 		for (var frame = 0; frame < 600; frame++)
@@ -39,7 +45,7 @@ public sealed class ProfileExporterTests
 			var value = random.NextDouble() * 2 - 1;
 			var button = random.Next(1, 9);
 			var pressed = random.Next(2) == 0;
-			foreach (var rig in (ReadOnlySpan<Rig>)[expected, actual])
+			foreach (var rig in (ReadOnlySpan<Rig>)[expected, actual, fromScript])
 			{
 				rig.Stick.SetAxisValue(axis, value);
 				rig.Stick.SetButtonState(button, pressed);
@@ -47,6 +53,7 @@ public sealed class ProfileExporterTests
 			}
 
 			Assert.Equal(expected.State(), actual.State());
+			Assert.Equal(expected.State(), fromScript.State());
 			states.Add(expected.State());
 		}
 
@@ -179,7 +186,8 @@ public sealed class ProfileExporterTests
 
 		var layered = Assert.Single(compiled.Routes);
 		var route = Assert.IsType<AbsoluteRelativeAxisRoute>(layered is LayeredRoute { Route: var inner } ? inner : layered);
-		Assert.Equal(options, route.Options);
+		// The id is the route's, which the export gives it.
+		Assert.Equal(options, route.Options with { Id = null });
 	}
 
 	[Fact]
@@ -197,15 +205,81 @@ public sealed class ProfileExporterTests
 		new AxisSplitIntoButtons { Axis = In(Axis.Z), Outputs = [ToButton(3), new KeyTarget(NamedKey.A), ToButton(4)] },
 	]);
 
-	// Compared with the single routes: the runtime expands only one level of combined routes, so
-	// AxesWithZones itself does nothing there.
 	[Fact]
 	public void ZonesOfSeveralAxes()
 	{
 		ImmutableArray<AxisZone> zones = [new(-1, -0.5, ToButton(1)), new(0.5, 1, ToButton(2))];
-		AssertBehavesLike(
-			[..In(Axis.X).RouteZones(zones), ..In(Axis.Y).RouteZones(zones)],
-			[new GroupedSourceAxes { SourceAxes = [In(Axis.X), In(Axis.Y)] }.RouteZones(zones)]);
+		IConfigurableRoute grouped = new GroupedSourceAxes { SourceAxes = [In(Axis.X), In(Axis.Y)] }.RouteZones(zones);
+		AssertSame([grouped]);
+		AssertBehavesLike([..In(Axis.X).RouteZones(zones), ..In(Axis.Y).RouteZones(zones)], [grouped]);
+	}
+
+	[Fact]
+	public void OverridesAndBlocks()
+	{
+		var named = Button(1).RouteTo(ToButton(1));
+		var zones = new AxisSplitIntoButtons { Axis = In(Axis.Z), Outputs = [ToButton(5), ToButton(6)] };
+		var roll = In(Axis.X).RouteTo(To(Axis.X));
+		var mode = new Layer("mode")
+		{
+			Blocks =
+			[
+				LayerBlock.Of(roll, BlockedAxisOutput.At(0.25)), LayerBlock.Of(zones), LayerBlock.Of("by name"),
+				LayerBlock.Input(In(Axis.Y), BlockedAxisOutput.Keep), LayerBlock.Input(Button(5)),
+			],
+		};
+		var inner = new Layer("inner", mode) { Blocks = [LayerBlock.Of(Button(1).RouteTo(ToButton(3)), BlockedAxisOutput.Max)] };
+		IConfigurableRoute[] routes =
+		[
+			named,
+			Button(1).RouteTo(ToButton(2)),
+			Button(4).RouteTo(ToButton(4)).In(Layer.Main) with { Id = "By Name" },
+			Button(5).RouteTo(ToButton(9)),
+			zones,
+			roll,
+			In(Axis.Y).RouteTo(To(Axis.Y)),
+			Button(1).RouteTo(ToButton(3)).In(mode).Replacing(named),
+			Button(2).RouteTo(ToButton(7)).In(mode).Replacing(),
+			Button(2).RouteTo(ToButton(8)),
+			Button(7).UseLayer(mode),
+			Button(8).UseLayer(inner),
+		];
+		AssertSame(routes, mode, inner);
+
+		var document = Export(routes, mode, inner).Document;
+		var all = document.Routes!.Value;
+		Assert.Equal([all[0].Id], all.Single(static route => route is { Layer: "mode", Replaces: { Length: 1 } }).Replaces!.Value);
+		Assert.Contains(all, static route => route is { Layer: "mode", Replaces: { Length: 0 } });
+		var blocks = document.Layers!.Value[1].Blocks!.Value;
+		Assert.Equal((all[5].Id, BlockedAxisBehavior.Value, 0.25), (blocks[0].Route, blocks[0].Output, blocks[0].Value));
+		Assert.Equal((all[4].Id, all[2].Id), (blocks[1].Route, blocks[2].Route));
+		Assert.Null(document.Origin!.Notes);
+	}
+
+	[Fact]
+	public void Neutral_IsKeptAtTheDevice_AndTheRoutesStillReadTheRawTravel()
+	{
+		var lever = In(Axis.X).FallbackTo(AxisDefault.Min);
+		IConfigurableRoute[] routes =
+		[
+			// The first one doesn't say it.
+			In(Axis.X).RouteTo(To(Axis.X), scale: 0.5),
+			lever.RouteTo(To(Axis.Y)),
+			In(Axis.Y).FallbackTo(-0.8).RouteTo(To(Axis.Z), modifier: new BlendedAxisCurve
+			{
+				NormalCurve = new AxisCurve(), PrecisionCurve = new AxisCurve { Max = 0.5 }, ModifierAxes = [lever],
+			}),
+			In(Axis.Y).FallbackTo(0.5).RouteTo(To(Axis.Rx)),
+		];
+		AssertSame(routes);
+
+		var document = Export(routes).Document;
+		var axes = Assert.Single(document.Devices!).Value.Axes!;
+		Assert.Equal(NeutralKind.Min, axes["x"].Neutral!.Kind);
+		Assert.Equal((NeutralKind.Value, -0.8), (axes["y"].Neutral!.Kind, axes["y"].Neutral!.Value));
+		Assert.Equal([AxisBase.Raw, AxisBase.Raw, null, null], document.Routes!.Value.Cast<AxisRouteDto>().Select(static route => ((DeviceAxisSourceDto)route.Source).Base));
+		var note = Assert.Single(document.Origin!.Notes!.Value);
+		Assert.Equal(("neutral.differs", "the neutral position 0.5 of 'Y', because another route says -0.8"), (note.Code, note.Text));
 	}
 
 	[Fact]
@@ -235,6 +309,22 @@ public sealed class ProfileExporterTests
 				],
 			},
 		], combat, landing);
+	}
+
+	[Fact]
+	public void States()
+	{
+		var combat = new Layer("combat");
+		var toggled = Button(3).Toggled();
+		AssertSame(
+		[
+			In(Axis.X).InZone(0.2, 0.8).RouteTo(ToButton(1)),
+			new AxisBinding(0, Axis.Y, AxisMode.Unsigned, Invert: true).InZone(0.5, 1, margin: 0.1).Inverted().RouteTo(ToButton(2)),
+			toggled.RouteTo(ToButton(3)),
+			toggled.UseLayer(combat),
+			Button(4).Inverted().RouteTo(ToButton(4)).In(combat),
+			In(Axis.Z).InZone(-1, 0).Toggled().Inverted().RouteTo(ToButton(5)),
+		], combat);
 	}
 
 	[Fact]

@@ -14,13 +14,37 @@
 	<button class="q" id="route-add" data-action="Add route…" data-about="to @ModeTree.Name(Work.Layer)" title="Choose an input and an output. The route belongs to the selected mode. (Insert)" aria-label="Add route" aria-keyshortcuts="Insert" @onclick="OnAdd">Add route <span class="m d">Insert</span></button>
 </div>
 @* The outer element has the focus and the inner one scrolls. So the browser doesn't scroll on the arrow keys by itself. *@
-<div class="rt-list" id="routes-list" @ref="_List" tabindex="0" @onkeydown="OnKeyAsync" @onclick="FocusListAsync"
+@{
+	if (_SelectedId != Work.RouteId)
+	{
+		(_SelectedId, _Reveals) = (Work.RouteId, true);
+	}
+
+	if (_Reveals && _Window.IsPart)
+	{
+		_Window.Show(SelectedIndex);
+	}
+
+	var isPart = _Window.IsPart;
+	var rows = isPart ? _Found.GetRange(_Window.First, _Window.End - _Window.First) : _Found;
+	var number = _Window.First;
+}
+<div class="rt-list" id="routes-list" @ref="_List" tabindex="0" @onkeydown="OnKeyAsync" @onclick="FocusListAsync" aria-rowcount="@(isPart ? _Found.Count : null)"
      role="grid" aria-label="Routes. Type to filter, arrows to move, Enter to override an inherited route, Delete to remove one of this mode.">
-	<LiveScreen class="rt-scroll" role="rowgroup" Id="routes-scroll" tabindex="-1" style="@_Weights" Routes="[.._Found.Select(static found => found.View.Route.Id)]">
-		@foreach (var found in _Found)
+	<LiveScreen class="@(isPart ? "rt-scroll rt-even" : "rt-scroll")" role="rowgroup" Id="routes-scroll" tabindex="-1" style="@_Weights" Scrolled="OnScrolled" Routes="[..rows.Select(static found => found.View.Route.Id)]">
+		@if (isPart)
 		{
+			<div style="height: @(_Window.Above)px" aria-hidden="true"></div>
+		}
+		@foreach (var found in rows)
+		{
+			number++;
 			<RouteRowLine @key="(_LayerId, found.View.Route.Id)" View="found.View" InputHits="found.InputHits" OutputHits="found.OutputHits"
-			              Selected="found.View.Route.Id == Work.RouteId" OnPick="Pick" OnOpen="Open"/>
+			              Number="@(isPart ? number : null)" Reveals="_Reveals" Selected="found.View.Route.Id == Work.RouteId" OnPick="Pick" OnOpen="Open"/>
+		}
+		@if (isPart)
+		{
+			<div style="height: @(_Window.Below)px" aria-hidden="true"></div>
 		}
 		@if (_Found.Count == 0)
 		{
@@ -33,7 +57,13 @@
 	private const int PageRows = 10;
 
 	private readonly RouteRowsBuilder _Builder = new();
+	private readonly RowWindow _Window = new();
 	private ElementReference _List;
+
+	// The list scrolls to the selected row when that or the rows changed, but not while the user scrolls away from it.
+	private string? _SelectedId;
+	private bool _Reveals = true;
+	private bool _TakesFocusBack;
 	private ImmutableArray<RouteRowView> _Rows = [];
 	private List<FoundRoute> _Found = [];
 	private ProfileDocument? _Document;
@@ -91,14 +121,36 @@
 
 	protected override async Task OnAfterRenderAsync(bool firstRender)
 	{
+		_Reveals = false;
+
 		// The list takes the keys as soon as its tab is opened.
-		if (firstRender && TakesFocus)
+		if (firstRender && TakesFocus || _TakesFocusBack)
 		{
+			_TakesFocusBack = false;
 			await FocusListAsync();
 		}
 	}
 
-	private void Find() => _Found = RouteRowsFilter.Apply(_Rows, _Filter);
+	private void Find()
+	{
+		_Found = RouteRowsFilter.Apply(_Rows, _Filter);
+		_Window.Height = ModeDom.ScreenHeight(Js);
+		_Window.Measure([.._Found.Select(static found => found.View.Replaced.Length)]);
+		_Reveals = true;
+	}
+
+	private void OnScrolled()
+	{
+		if (!_Window.Scroll(ModeDom.ScrollTop(Js, "routes-scroll")))
+		{
+			return;
+		}
+
+		// A link in the selected row has the focus and goes with the row. Without this, the keys would go nowhere.
+		var selected = SelectedIndex;
+		_TakesFocusBack = (selected < _Window.First || selected >= _Window.End) && ModeDom.Matches(Js, "routes-scroll", ":has(.row :focus)");
+		StateHasChanged();
+	}
 
 	private Task FocusListAsync() => _List.FocusAsync(preventScroll: true).AsTask();
 

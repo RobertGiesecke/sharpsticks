@@ -251,14 +251,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 
 		public double GetValue(InputFrame frame)
 		{
-			var value = frame.GetAxisValue(source);
-			if (_Invert)
-			{
-				value = isUncentered ? 1.0 - value : -value;
-			}
-
-			var magnitude = Math.Abs(value);
-			return magnitude <= _Deadzone ? 0.0 : Math.CopySign((magnitude - _Deadzone) / (1.0 - _Deadzone), value);
+			return AxisArithmetic.Read(frame.GetAxisValue(source), isUncentered ? AxisMode.Unsigned : AxisMode.Signed, _Invert, _Deadzone);
 		}
 	}
 

@@ -7,8 +7,8 @@
 	<path d="M103 12V256M285 12V256M12 73H376M12 195H376M12 12H376V256H12Z" stroke="var(--line)" stroke-width="1" fill="none"/>
 	<path id="other-path" d="@_OtherPath" stroke="var(--dim)" stroke-width="1.2" stroke-dasharray="4 3" fill="none"/>
 	<path id="curve-path" d="@_Path" stroke="var(--ac)" stroke-width="1.8" fill="none"/>
-	<LiveMix RouteId="@RouteId" Preview="Preview" Path="@_MixPath" PathAt="MixPath"/>
-	<LiveDot RouteId="@RouteId" Preview="Preview" Input="Input" Output="Output" IsCross="true"/>
+	<LiveMix RouteId="@RouteId" Preview="Preview" Path="@_MixPath" PathAt="MixPath" Blend="Blend" LiveBlend="LiveBlend" LeverKey="@LeverKey"/>
+	<LiveDot RouteId="@RouteId" Preview="Preview" Input="Input" Output="Output" IsCross="true" Blend="Blend" LiveBlend="LiveBlend" LeverKey="@LeverKey"/>
 	@if (!ReadOnly)
 	{
 		@foreach (var (handle, id, label, tip) in Handles)
@@ -28,7 +28,7 @@
 			</g>
 		}
 	}
-	<LiveDot RouteId="@RouteId" Preview="Preview" Input="Input" Output="Output"/>
+	<LiveDot RouteId="@RouteId" Preview="Preview" Input="Input" Output="Output" Blend="Blend" LiveBlend="LiveBlend" LeverKey="@LeverKey"/>
 </svg>
 
 @code {
@@ -51,7 +51,7 @@
 	private const double ExponentAt = 0.5;
 	private const double LinearAt = 0.2;
 
-	private (CurveDto Curve, CurveDto? Other, double? Share, bool IsPrecision)? _Drawn;
+	private (CurveDto Curve, CurveDto? Other, double? Share, bool IsPrecision, BlendSimulation? Blend, int Version)? _Drawn;
 	private string _Path = string.Empty;
 	private string _OtherPath = "M0 0";
 	private string _MixPath = "M0 0";
@@ -81,6 +81,15 @@
 	/// <summary>The share of the precision curve in the blend. Null if it isn't known.</summary>
 	[Parameter] public double? Share { get; set; }
 
+	/// <summary>The blend as it runs at the simulated input and lever. Its curve is drawn in place of the mix at <see cref="Share"/>, with what a stateful blend holds.</summary>
+	[Parameter] public BlendSimulation? Blend { get; set; }
+
+	/// <summary>The same blend for the live values.</summary>
+	[Parameter] public BlendSimulation? LiveBlend { get; set; }
+
+	/// <summary>The live control of the lever. The graph is drawn again when only that moves.</summary>
+	[Parameter] public string? LeverKey { get; set; }
+
 	/// <summary>The curve being edited is the precision curve of the blend.</summary>
 	[Parameter] public bool IsPrecision { get; set; }
 
@@ -102,7 +111,7 @@
 
 	protected override void OnParametersSet()
 	{
-		var next = (Curve, Other, Share, IsPrecision);
+		var next = (Curve, Other, Share, IsPrecision, Blend, Blend?.Version ?? 0);
 		if (_Drawn == next)
 		{
 			return;
@@ -120,7 +129,7 @@
 
 		var other = Curves.Runtime(Curves.ToCurve(Other));
 		_OtherPath = Path(x => other.Apply(x, null!, ApplyMode.Peek));
-		_MixPath = Share is { } share ? MixPath(share) : "M0 0";
+		_MixPath = Blend?.Path() ?? (Share is { } share ? MixPath(share) : "M0 0");
 	}
 
 	private string MixPath(double share)
@@ -279,7 +288,7 @@
 		};
 	}
 
-	internal static double X(double value) => 194.0 + value * 182.0;
-	internal static double Y(double value) => 134.0 - value * 122.0;
+	internal static double X(double value) => Curves.GraphX(value);
+	internal static double Y(double value) => Curves.GraphY(value);
 	private static string F(double value) => value.ToString("0.##", CultureInfo.InvariantCulture);
 }

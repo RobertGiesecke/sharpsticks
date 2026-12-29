@@ -43,6 +43,12 @@ public sealed class EditorSavingTests : IDisposable
 		public string? Running { get; private set; }
 		public event Action? Changed;
 		public bool RestartIfRunning(string profileId) => Running == profileId;
+
+		/// <summary>Whether the running process can take a new state of its file.</summary>
+		public bool TakesOver { get; set; }
+
+		public ProfileApplied ApplyIfRunning(string profileId) =>
+			Running != profileId ? ProfileApplied.NotRunning : TakesOver ? ProfileApplied.TakenOver : ProfileApplied.Restarted;
 		public void Run(string profileId) => Set(profileId);
 		public void Stop() => Set(null);
 
@@ -223,6 +229,39 @@ public sealed class EditorSavingTests : IDisposable
 		Assert.False(reply.TryGetProperty("stored", out _));
 		Assert.Equal("Test profile", InFile.Name);
 		Assert.True(HasDraft);
+	}
+
+	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public void Apply_SaysWhetherTheOutputsWereOpenedAgain(bool takesOver)
+	{
+		_Runner.Run("test");
+		_Runner.TakesOver = takesOver;
+		var (page, other) = (NewPage(), NewPage());
+		var now = page.Ask("profile.get");
+
+		var reply = page.Ask("profile.apply", ("baseRevision", now.GetProperty("revision").GetInt32()), ("document", JsonNode.Parse(Named("Applied"))));
+
+		Assert.True(reply.GetProperty("restarted").GetBoolean());
+		Assert.Equal(!takesOver, reply.GetProperty("outputsRecreated").GetBoolean());
+		var told = Assert.Single(other.Events, static message => message.GetProperty("type").GetString() == "profile.applied");
+		Assert.Equal(("test", reply.GetProperty("revision").GetInt32(), !takesOver),
+			(told.GetProperty("profile").GetString(), told.GetProperty("revision").GetInt32(), told.GetProperty("outputsRecreated").GetBoolean()));
+		Assert.DoesNotContain(page.Events, static message => message.GetProperty("type").GetString() == "profile.applied");
+	}
+
+	[Fact]
+	public void Apply_OfAProfileThatDoesNotRun_SaysNothingAboutOutputs()
+	{
+		var (page, other) = (NewPage(), NewPage());
+		var now = page.Ask("profile.get");
+
+		var reply = page.Ask("profile.apply", ("baseRevision", now.GetProperty("revision").GetInt32()), ("document", JsonNode.Parse(Named("Applied"))));
+
+		Assert.False(reply.GetProperty("restarted").GetBoolean());
+		Assert.False(reply.TryGetProperty("outputsRecreated", out _));
+		Assert.DoesNotContain(other.Events, static message => message.GetProperty("type").GetString() == "profile.applied");
 	}
 
 	[Fact]

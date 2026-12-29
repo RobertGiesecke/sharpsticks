@@ -26,7 +26,12 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 	private readonly FrozenDictionary<uint, TOutputDevice> _OutputDevicesById;
 	private readonly MacroEngine? _Macros;
 	private readonly ITimeSource _Time;
+	// Where the frame sends mouse movement, without the detour through _HeldInputs.
 	private readonly IInputSynthesizer? _InputSynthesizer;
+
+	// What routes and macros press goes through here, so that it can be released when the runtime ends.
+	private readonly HeldInputSynthesizer? _HeldInputs;
+	private readonly bool _OwnsDevices;
 	private readonly bool _InitializeInputSynthesizer;
 	private readonly ImmutableArray<OutputMouseAxisRoute> _MouseAxisRoutes;
 	private readonly ImmutableArray<OutputScrollAxisRoute> _ScrollAxisRoutes;
@@ -90,6 +95,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 	private PooledList<MouseButtonSlot>? _MouseButtonSlotBuilder = new();
 	private PooledList<ConditionSlot>? _ConditionSlotBuilder = new();
 	private PooledList<MouseAxisSlot>? _MouseAxisSlotBuilder = new();
+	private PooledList<MouseAxisBinding>? _MouseAxisSourceBuilder = new();
 
 	// Host inputs, opened on the first source that needs them.
 	private readonly IHostInputFactory? _HostInput;
@@ -112,6 +118,9 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 	private readonly MouseButtonSlot[] _MouseButtonSlots;
 	private readonly ConditionSlot[] _ConditionSlots;
 	private readonly MouseAxisSlot[] _MouseAxisSlots;
+
+	// The bindings of _MouseAxisSlots, in their order. Only a handover reads them.
+	private readonly ImmutableArray<MouseAxisBinding> _MouseAxisSources;
 	private readonly double[] _AxisValues;
 	private readonly bool[] _AxisAvailable;
 	private readonly bool[] _ButtonsPressed;
@@ -128,7 +137,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 	public FrozenDictionary<int, int> DeviceIndexesById { get; }
 	public ImmutableArray<TInputDevice> Devices => _Devices;
 	public ITimeSource TimeSource => _Time;
-	public IInputSynthesizer? InputSynthesizer => _InputSynthesizer;
+	public IInputSynthesizer? InputSynthesizer => _HeldInputs;
 
 	int IRuntimeContext.ResolveLayer(LayerReference layer) =>
 		_LayerTable.LayerIds.TryGetValue(layer, out var layerId)
@@ -158,7 +167,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 	public OutputButtonStateIndex? TryGetOutputStateIndex(OutputButtonBinding binding) =>
 		_OutputStateIndexByTarget.TryGetValue(binding, out var index) ? index : null;
 
-	IInputSynthesizer? IButtonSinkContext.Synthesizer => _InputSynthesizer;
+	IInputSynthesizer? IButtonSinkContext.Synthesizer => _HeldInputs;
 
 	IButtonStateSink IButtonSinkContext.CreateOutputButtonSink(OutputButtonBinding binding) =>
 		new OutputButtonSink(_OutputDevicesById[binding.OutputDeviceId], binding.ButtonNumber);
@@ -338,13 +347,25 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		LayerRoutingTable? layerTable = null,
 		IHostInputFactory? hostInput = null,
 		ImmutableArray<IButtonSource> unusedStates = default,
-		bool readsUnusedStates = false)
+		bool readsUnusedStates = false,
+		bool enableLiveTuning = false,
+		DeviceOwnership deviceOwnership = DeviceOwnership.Runtime)
 	{
+		_OwnsDevices = deviceOwnership == DeviceOwnership.Runtime;
 		Name = name;
+		// Before the first modifier is made: a curve asks for it.
+		_Tuning = enableLiveTuning ? new() : null;
 		_HostInput = hostInput;
 		_DebugLogger = debugLogger;
 		_Time = timeSource;
-		_InputSynthesizer = inputSynthesizer;
+		// Two runtimes that are given the same one share what is held, for a handover.
+		_HeldInputs = inputSynthesizer switch
+		{
+			null => null,
+			HeldInputSynthesizer held => held,
+			_ => new(inputSynthesizer),
+		};
+		_InputSynthesizer = _HeldInputs?.Inner;
 		_InitializeInputSynthesizer = initializeInputSynthesizer;
 		_Devices = [..devices.Values];
 		DevicesById = devices.ToFrozenDictionary();
@@ -576,6 +597,9 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		_MouseButtonSlots = [.._MouseButtonSlotBuilder!.Span];
 		_ConditionSlots = [.._ConditionSlotBuilder!.Span];
 		_MouseAxisSlots = [.._MouseAxisSlotBuilder!.Span];
+		_MouseAxisSources = [.._MouseAxisSourceBuilder!.Span];
+		_MouseAxisSourceBuilder.Dispose();
+		_MouseAxisSourceBuilder = null;
 		_ComputedSlots = [.._ComputedSlotBuilder!.Span];
 		_ComputedSources = [.._ComputedSourceBuilder!.Span];
 		if (!readsUnusedStates && !unusedStates.IsDefaultOrEmpty)
@@ -690,6 +714,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 				var recenterSlot = mouseAxis is { Mode: MouseAxisMode.VirtualStick, Recenter: { } recenter }
 					? AddButtonSource(recenter).Index
 					: -1;
+				_MouseAxisSourceBuilder!.Add(mouseAxis);
 				_MouseAxisSlotBuilder!.Add(new()
 				{
 					Slot = slot,
@@ -943,7 +968,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 
 			LogStartup(debugLogger);
 
-			using var handles = new PooledList<WaitHandle>(Devices.Length + 4 + _ConditionSlots.Length);
+			using var handles = new PooledList<WaitHandle>(Devices.Length + 5 + _ConditionSlots.Length);
 			foreach (var device in Devices)
 			{
 				handles.Add(device.DataAvailable);
@@ -972,6 +997,12 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 				handles.Add(_TraceFrameRequested);
 			}
 
+			// Without it, new numbers of a curve would show only when a device moves.
+			if (_Tuning is not null)
+			{
+				handles.Add(_Tuning.Changed);
+			}
+
 			handles.Add(cancellationToken.WaitHandle);
 			var waitHandles = handles.ToArray();
 			var cancelIndex = waitHandles.Length - 1;
@@ -989,9 +1020,14 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		}
 		finally
 		{
-			foreach (var outputDevice in _OutputDevices)
+			// Otherwise a key that a macro or a held button has down stays down in the system when the script ends.
+			if (_OwnsDevices)
 			{
-				outputDevice.Dispose();
+				_HeldInputs?.ReleaseAll();
+				foreach (var outputDevice in _OutputDevices)
+				{
+					outputDevice.Dispose();
+				}
 			}
 		}
 	}
@@ -1044,6 +1080,10 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 	public void ProcessFrame(DebugLogger? debugLogger = null)
 	{
 		debugLogger ??= _DebugLogger;
+		if (_Tuning is { HasPending: true } tuning)
+		{
+			tuning.ApplyPending();
+		}
 
 		var currentStates = _CurrentStates;
 		currentStates.AsSpan().Clear();
@@ -1537,7 +1577,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 				continue;
 			}
 
-			var output = values[slot] * route.Scale + route.Offset;
+			var output = AxisArithmetic.Route(values[slot], route.Scale, route.Offset);
 			if (route.RuntimeModifier is { } m)
 			{
 				output = m.Apply(output, _Frame);
@@ -1606,9 +1646,14 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 
 	public void Dispose()
 	{
+		_Tuning?.Dispose();
 		_Macros?.Dispose();
 		_LastReportedReadFailure.Dispose();
-		DisposeDevices(DevicesById.Values);
+		if (_OwnsDevices)
+		{
+			DisposeDevices(DevicesById.Values);
+		}
+
 		_Mouse?.Dispose();
 		_Keyboard?.Dispose();
 		foreach (var slot in AllConditionSlots)
@@ -1618,9 +1663,12 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 
 		_ConditionChanged?.Dispose();
 
-		foreach (var outputDevice in _OutputDevices)
+		if (_OwnsDevices)
 		{
-			outputDevice.Dispose();
+			foreach (var outputDevice in _OutputDevices)
+			{
+				outputDevice.Dispose();
+			}
 		}
 	}
 

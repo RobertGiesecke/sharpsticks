@@ -73,6 +73,17 @@ public static class ModeDom
 		element?.InvokeVoid("scrollIntoView", new Dictionary<string, string> { ["block"] = "nearest" });
 	}
 
+	/// <summary>How far a list is scrolled.</summary>
+	public static double ScrollTop(IJSRuntime js, string elementId)
+	{
+		using var element = Find(js, elementId);
+		return element?.GetValue<double>("scrollTop") ?? 0.0;
+	}
+
+	/// <summary>At least the height of anything on screen. A page that is zoomed out can be higher than the screen says.</summary>
+	public static double ScreenHeight(IJSRuntime js) =>
+		js is IJSInProcessRuntime browser ? Math.Max(browser.GetValue<double>("screen.height"), browser.GetValue<double>("innerHeight")) : 0.0;
+
 	/// <param name="value">Null takes the attribute away.</param>
 	public static void SetAttribute(IJSRuntime js, string elementId, string name, string? value)
 	{

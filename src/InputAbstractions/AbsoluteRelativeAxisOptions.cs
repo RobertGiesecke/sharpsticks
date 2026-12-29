@@ -47,6 +47,13 @@ namespace SharpSticks.InputAbstractions;
 public readonly record struct AbsoluteRelativeAxisOptions()
 {
 	/// <summary>
+	/// Names the route for a runtime that takes over from another one: the tracked position goes along to the
+	/// route with the same id, because it mirrors a value inside the game that hasn't moved. Without an id it
+	/// starts at <see cref="InitialValue"/> again.
+	/// </summary>
+	public string? Id { get; init; }
+
+	/// <summary>
 	/// Output axis pulsed to move the simulated value <em>up</em> (toward
 	/// <see cref="Maximum"/>). May be the same binding as
 	/// <see cref="DecreaseAxis"/>: the route then becomes a single

@@ -50,4 +50,13 @@ public sealed class EditedValueTests
 	[InlineData("p-max", "curves/slow/max")]
 	[InlineData("side-name", "curves/slow/name")]
 	public void Path_InABlend_IsThatOfTheShownSide(string elementId, string path) => Assert.Equal(path, PathOf("roll", elementId, isPrecision: true));
+
+	[Fact]
+	public void Path_InAComputedInput_IsThatOfItsSetting()
+	{
+		var document = ProfileJson.Parse(Json(AxisRoute("roll")));
+		var computed = document.Computed ?? System.Collections.Immutable.ImmutableSortedDictionary<string, ComputedSourceDto>.Empty;
+		var work = new Workspace("test", 1, document with { Computed = computed.Add("cs-1", new() { Type = "Pull", Settings = [] }) });
+		Assert.Equal(["computed", "cs-1", "settings", "limit"], EditedValue.PathOf(work, "custom-computed-cs-1-settings-limit"));
+	}
 }

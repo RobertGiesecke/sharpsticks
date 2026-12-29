@@ -17,6 +17,9 @@ public sealed record StoredBranch
 	/// </summary>
 	public string? Applied { get; init; }
 
+	/// <summary>The script whose imports are added here (library design, "Importing in the app"). Null for every other branch.</summary>
+	public string? Import { get; init; }
+
 	/// <summary>The version that holds its stored state.</summary>
 	[JsonIgnore]
 	public string? State => Applied ?? From;
@@ -50,6 +53,12 @@ public sealed record VersionInfo
 
 	/// <summary>What the user wants to remember of it. It keeps the version like a name does.</summary>
 	public string? Note { get; init; }
+
+	/// <summary>
+	/// The script that gave this state. The next import is compared with the last one, so these stay like the versions that
+	/// branches start from.
+	/// </summary>
+	public string? Import { get; init; }
 
 	/// <summary>What was changed since its <see cref="Parent"/>, see <see cref="VersionText"/>.</summary>
 	public string? About { get; init; }
@@ -194,6 +203,12 @@ public sealed partial record BranchList
 		? info.Parent
 		: versions.Where(earlier => BranchOf(earlier) == MainId && string.CompareOrdinal(earlier, version) < 0).Max(StringComparer.Ordinal);
 
+	/// <summary>The newest version that came from a script. Null if there is none.</summary>
+	/// <param name="versions">All of the profile.</param>
+	public string? LastImport(string script, IEnumerable<string> versions) => versions
+		.Where(version => !IsDropped(version) && string.Equals(Versions.GetValueOrDefault(version)?.Import, script, StringComparison.OrdinalIgnoreCase))
+		.Max(StringComparer.Ordinal);
+
 	/// <summary>What is known of a version, also if it is from before there was a list.</summary>
 	/// <param name="versions">All of the profile.</param>
 	public VersionInfo InfoOf(string version, IReadOnlyCollection<string> versions) =>
@@ -231,7 +246,7 @@ public sealed partial record BranchList
 	}
 
 	/// <summary>
-	/// The versions beyond the limits, the oldest first to go. Never one with a name or a note, one that a branch starts from, the
+	/// The versions beyond the limits, the oldest first to go. Never one with a name or a note, an import, one that a branch starts from, the
 	/// last one that was applied on a branch, or the two of a merge. And those that aren't listed anymore, once nobody can
 	/// bring them back.
 	/// </summary>
@@ -249,7 +264,7 @@ public sealed partial record BranchList
 		[
 			..free[true].Where(version => now - Versions[version].DroppedAt > DroppedFor),
 			..free[false]
-				.Where(version => Versions.GetValueOrDefault(version) is not ({ IsKeptByUser: true } or { Kind: VersionInfo.BranchPoint }))
+				.Where(version => Versions.GetValueOrDefault(version) is not ({ IsKeptByUser: true } or { Kind: VersionInfo.BranchPoint } or { Import: not null }))
 				.GroupBy(version => (BranchOf(version), IsAutomatic: Versions.GetValueOrDefault(version)?.Kind == VersionInfo.Automatic))
 				.SelectMany(group => group.OrderDescending(StringComparer.Ordinal).Skip(group.Key.IsAutomatic ? automatic : applied)),
 		];
