@@ -70,3 +70,30 @@
 .ss .ver-added { color: var(--ac); }
 .ss .ver-do { display: flex; align-items: center; }
 .ss .ver-lost { display: flex; gap: 8px; align-items: baseline; }
+
+/* How the profile starts: its programs, what happens out of focus, and which profile goes first. */
+.ss .pf-select { width: 200px; }
+.ss .pf-top { align-self: start; line-height: 24px; }
+.ss .pf-programs, .ss .pf-orders { display: flex; flex-direction: column; gap: 4px; align-items: flex-start; }
+.ss .pf-program, .ss .pf-order { display: flex; gap: 6px; align-items: center; min-height: 24px; }
+.ss .pf-add { padding: 0; }
+.ss .pf-blur { gap: 4px 12px; }
+.ss .pf-check, .ss .order-remember { display: flex; gap: 6px; align-items: center; }
+.ss .pf-check input, .ss .order-remember input { margin: 0; }
+/* The question which profile goes first: under "Starts", and at the bottom right when two want to run. */
+.ss .order-ask { pointer-events: auto; display: flex; flex-direction: column; gap: 8px; padding: 10px; background: var(--up); border: 1px solid var(--ac); border-radius: 4px; max-width: 388px; }
+.ss .toasts .order-ask { box-shadow: 0 8px 24px rgba(0, 0, 0, .35); }
+.ss .order-buttons { display: flex; gap: 4px; flex-wrap: wrap; }
+/* Where an output axis stays while paused, in its details. */
+.ss .axis-details > .while-paused { grid-template-columns: auto 1fr; }
+.ss .while-paused-fields { display: flex; gap: 6px; min-width: 0; }
+.ss .while-paused-fields select { flex: 1; min-width: 0; }
+.ss .while-paused-fields input { width: 72px; }
+/* The settings of the app take the place of the profile until they are closed. */
+.ss .body.off { display: none; }
+.ss .settings { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.ss .settings-note { font-weight: 400; }
+.ss .settings-body { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 12px 12px; }
+.ss .settings-section { max-width: 640px; padding: 8px 0; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 6px; }
+.ss .settings-section h2 { font-size: inherit; font-weight: 600; margin: 0; }
+.ss .settings-section p { margin: 0; }

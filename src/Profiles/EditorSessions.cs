@@ -35,11 +35,17 @@ public sealed class EditorSessions
 
 	internal Lock Gate { get; } = new();
 
+	/// <summary>What the programs make of the profiles, for the list that every editor gets. Null where nothing starts by itself.</summary>
+	internal IProfilePrograms? Programs { get; set; }
+
 	/// <summary>
 	/// The file of this profile is another one without an Apply: another program has changed it, or edits were saved.
 	/// Raised on any thread, and must not take long.
 	/// </summary>
 	public event Action<string>? FileChanged;
+
+	/// <summary>A profile was added or removed by another program. Raised on any thread, and must not take long.</summary>
+	public event Action? ListChanged;
 
 	/// <summary>Null in tests, and until the app has made one.</summary>
 	internal ProfileSaver? Saver { get; set; }
@@ -77,6 +83,7 @@ public sealed class EditorSessions
 			if (changes.IsListChanged || !changes.Removed.IsEmpty)
 			{
 				EditorSession.TellList(this, store, null, changes.Removed);
+				ListChanged?.Invoke();
 			}
 
 			foreach (var name in changes.DeviceFiles)

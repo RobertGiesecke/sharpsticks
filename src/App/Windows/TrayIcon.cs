@@ -22,6 +22,8 @@ internal sealed unsafe class TrayIcon : IDisposable
 	private const int StartAtLoginCommand = 3;
 	private const int QuitCommand = 4;
 	private const int OpenEditorCommand = 5;
+	private const int AutomaticCommand = 6;
+	private const int SettingsCommand = 7;
 	private const int FirstProfileCommand = 100;
 
 	/// <summary>Windows gives a program about five seconds at logoff.</summary>
@@ -39,8 +41,12 @@ internal sealed unsafe class TrayIcon : IDisposable
 	private readonly nint _Icon;
 	private bool _MenuIsOpen;
 
-	public TrayIcon(ProfileCatalog catalog, ProfileSupervisor supervisor, EditorServer editor)
+	private readonly ProfileAutomation? _Automation;
+
+	/// <param name="automation">Starts profiles with their programs. Without it, they only start from this menu.</param>
+	public TrayIcon(ProfileCatalog catalog, ProfileSupervisor supervisor, EditorServer editor, ProfileAutomation? automation = null)
 	{
+		_Automation = automation;
 		_Instance = this;
 		_Catalog = catalog;
 		_Supervisor = supervisor;
@@ -78,6 +84,36 @@ internal sealed unsafe class TrayIcon : IDisposable
 		AddIcon();
 		_Supervisor.Changed += PostRefresh;
 		_Supervisor.Failed += OnFailed;
+		if (_Automation is not null)
+		{
+			_Automation.Changed += PostRefresh;
+		}
+	}
+
+	/// <summary>Something the user has to know while no window of the app may be open. Called on any thread.</summary>
+	public void Notify(string message)
+	{
+		_Notifications.Enqueue(("SharpSticks", message));
+		PostRefresh();
+	}
+
+	/// <summary>What the profile does, if that is not what its mark in the menu says already.</summary>
+	private string StateText(ProfileEntry profile)
+	{
+		if (profile.Obstacle is { } obstacle)
+		{
+			return $"{profile.Name} ({obstacle})";
+		}
+
+		var status = profile.Id is { } id ? _Automation?.StatusOf(id) : null;
+		return status?.State switch
+		{
+			ProfileRunState.Paused when status.Program is { } program => $"{profile.Name} (paused, {program} is not in focus)",
+			ProfileRunState.Waiting when status.Program is { } program => $"{profile.Name} (waiting for {program})",
+			ProfileRunState.Queued => $"{profile.Name} (not running, another profile goes first)",
+			ProfileRunState.Blocked => $"{profile.Name} (can't run)",
+			_ => profile.Name,
+		};
 	}
 
 	/// <summary>Opens the editor of the app that runs already.</summary>
@@ -114,6 +150,11 @@ internal sealed unsafe class TrayIcon : IDisposable
 	{
 		_Supervisor.Changed -= PostRefresh;
 		_Supervisor.Failed -= OnFailed;
+		if (_Automation is not null)
+		{
+			_Automation.Changed -= PostRefresh;
+		}
+
 		_Instance = null;
 	}
 
@@ -217,13 +258,20 @@ internal sealed unsafe class TrayIcon : IDisposable
 				var isCurrent = string.Equals(profile.Path, current?.Path, StringComparison.OrdinalIgnoreCase);
 				// The editor can give one of the two a new id. One that can't be read can still be chosen: the message then says why.
 				AppendMenu(menu, (isCurrent ? MfChecked : MfString) | (profile.HasTwin ? MfGrayed : MfString), (nuint)(FirstProfileCommand + index),
-					MenuText(profile.Obstacle is { } obstacle ? $"{profile.Name} ({obstacle})" : profile.Name));
+					MenuText(StateText(profile)));
 			}
 
 			AppendMenu(menu, MfSeparator, 0, null);
+			if (_Automation is not null)
+			{
+				// Checked while programs decide. After a profile was picked by hand, this gives it back to them.
+				AppendMenu(menu, _Automation.IsAutomatic ? MfChecked : MfString, AutomaticCommand, "&Automatic");
+			}
+
 			AppendMenu(menu, current is null ? MfGrayed : MfString, StopCommand, "&Stop profile");
 			AppendMenu(menu, MfSeparator, 0, null);
 			AppendMenu(menu, _Editor.IsAvailable ? MfString : MfGrayed, OpenEditorCommand, "Open &editor");
+			AppendMenu(menu, _Editor.IsAvailable ? MfString : MfGrayed, SettingsCommand, "Se&ttings");
 			AppendMenu(menu, MfString, OpenFolderCommand, "&Open profile folder");
 			AppendMenu(menu, startAtLogin ? MfChecked : MfString, StartAtLoginCommand, "Start at &login");
 			AppendMenu(menu, MfSeparator, 0, null);
@@ -244,10 +292,16 @@ internal sealed unsafe class TrayIcon : IDisposable
 		switch (command)
 		{
 			case StopCommand:
-				_ = _Supervisor.StopAsync();
+				_ = _Automation?.StopByHandAsync() ?? _Supervisor.StopAsync();
+				break;
+			case AutomaticCommand:
+				_Automation?.Automatic();
 				break;
 			case OpenEditorCommand:
 				_Editor.Open();
+				break;
+			case SettingsCommand:
+				_Editor.Open(EditorServer.SettingsPage);
 				break;
 			case OpenFolderCommand:
 				_Catalog.EnsureFolder();
@@ -260,7 +314,9 @@ internal sealed unsafe class TrayIcon : IDisposable
 				_ = QuitAsync();
 				break;
 			case >= FirstProfileCommand:
-				_ = _Supervisor.SwitchToAsync(profiles[command - FirstProfileCommand]);
+				var picked = profiles[command - FirstProfileCommand];
+				// One that can't be read has no id. Starting it says why.
+				_ = _Automation is not null && picked.Id is { } pickedId ? _Automation.RunByHandAsync(pickedId) : _Supervisor.SwitchToAsync(picked);
 				break;
 		}
 	}

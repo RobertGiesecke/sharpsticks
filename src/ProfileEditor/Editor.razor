@@ -25,6 +25,7 @@ else
 	<LiveScope Host="_Host!" Work="work" IsRunning="IsRunning && ShowsRunning">
 	<CascadingValue Value="_Cards" IsFixed="true">
 	<CascadingValue Value="_BranchCommands" IsFixed="true">
+	<CascadingValue Value="_Start" IsFixed="true">
 	<CascadingValue Value="_TypedNumber" IsFixed="true">
 	<CascadingValue Value="_Notices" IsFixed="true">
 	<div class="ss frame @Theme" id="frame" tabindex="-1" @onkeydown="RootKey" @onmousedown="RootDown" @onmouseup="RootUp" @onmouseleave="RootLeave" @onmouseenter="RootEnter"
@@ -35,7 +36,7 @@ else
 				<button class="b" id="forward" aria-label="Forward" data-action="Go forward" data-about="@(ForwardEntry is { } later ? $"to {TextOf(later)?.Title}" : null)" data-why="there is nothing to go forward to" title="@ForwardTip" disabled="@(ForwardEntry is null)" @onclick="() => Step(back: false)"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M5 2L10 7L5 12" stroke="currentColor" stroke-width="1.6" fill="none"></path></svg></button>
 				<button class="b @(_ShowHistory ? "on" : null)" id="history-open" aria-label="History" data-action="Show the history of places…" aria-expanded="@(_ShowHistory ? "true" : "false")" title="Choose a place to go back or forward to (Alt+Down)" @onclick="OpenHistory"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M3 5L7 9L11 5" stroke="currentColor" stroke-width="1.6" fill="none"></path></svg></button>
 			</div>
-			<ProfilePicker @ref="_Picker" Host="_Host!" Profiles="_Profiles.Value" Work="work" OnOpen="OpenProfileAsync" OnShowProfile="() => Show(Tab.Profile)" OnSaveVersion="AskForVersion" OnExport="() => ExportScriptAsync(work.Document)"/>
+			<ProfilePicker @ref="_Picker" Host="_Host!" Profiles="_Profiles.Value" Work="work" OnOpen="OpenProfileAsync" OnShowProfile="() => Show(Tab.Profile)" OnShowSettings="ShowSettings" OnSaveVersion="AskForVersion" OnExport="() => ExportScriptAsync(work.Document)"/>
 			@if (OpenProfile is { } listed)
 			{
 				<BranchPicker @ref="_Branches" Work="work" Profile="listed"/>
@@ -48,7 +49,15 @@ else
 				}
 				else if (ShowsRunning)
 				{
-					<LiveModeName Layers="work.Layers" IsRunning="IsRunning">@(IsRunning ? "Running" : "Not running")</LiveModeName>
+					@if (RunText is { } runText)
+					{
+						@* Waiting, paused, behind another profile: what a profile that starts with a program does instead of running. *@
+						<span id="run-text" title="@runText">@runText</span>
+					}
+					else
+					{
+						<LiveModeName Layers="work.Layers" IsRunning="IsRunning">@(IsRunning ? "Running" : "Not running")</LiveModeName>
+					}
 				}
 				else
 				{
@@ -57,6 +66,10 @@ else
 			</span>
 			<button class="b" id="run" data-action="@(IsRunning ? "Stop profile" : "Start profile")" data-about="@work.Document.Name" data-why="@WhyNotStart" disabled="@CannotStart" @onclick="ToggleRun"
 			        title="@RunTip">@(IsRunning ? "Stop" : "Start")</button>
+			@if (_Automation is { IsAutomatic: false })
+			{
+				<button class="q" id="automatic" data-action="Let programs start the profiles again" data-anywhere title="A profile that was started by hand runs until it is stopped. With this, programs start and stop the profiles again." @onclick="AutomaticAsync">Automatic</button>
+			}
 			@if (_Others > 0)
 			{
 				<span class="d nm" id="others" title="What is changed there shows here at once, and the other way round.">Also open in another window</span>
@@ -115,7 +128,11 @@ else
 			}
 		</header>
 		<ConflictBar @key="work" Work="work" SharedName="@BranchName(OpenProfile, work.Conflict?.Shared ?? string.Empty)" OnUse="change => Take([change.Theirs])"/>
-		<div class="body">
+		@if (_ShowSettings)
+		{
+			<SettingsPage OnClose="CloseSettings"/>
+		}
+		<div class="body @(_ShowSettings ? "off" : null)">
 			<ModePane Work="work"/>
 			<main>
 				@switch (_Tab)
@@ -130,7 +147,7 @@ else
 						<DevicesPane Work="work" Tabs="Tabs" Host="_Host" OnShowInputs="() => Show(Tab.Inputs)" OnShowOutputs="() => Show(Tab.Outputs)"/>
 						break;
 					case Tab.Profile:
-						<ProfilePane Work="work" Tabs="Tabs" Host="_Host" IsRunning="IsRunning" CannotStart="CannotStart" WhyNotStart="@WhyNotStart" RunTip="@RunTip" RunningProfile="@_Profiles.Value.FirstOrDefault(static profile => profile.IsRunning)?.Name" OnToggleRun="ToggleRun"
+						<ProfilePane Work="work" Tabs="Tabs" Host="_Host" IsRunning="IsRunning" CannotStart="CannotStart" WhyNotStart="@WhyNotStart" RunTip="@RunTip" OnToggleRun="ToggleRun"
 						             ShowsRunning="ShowsRunning" Stamp="_VersionStamp" Flush="SaveDraftAsync" Branches="OpenProfile?.Branches ?? []" RunningBranch="@(OpenProfile?.Open ?? BranchList.MainId)" OnAsk="page => _Asker.Open(page)"/>
 						break;
 					default:
@@ -217,10 +234,16 @@ else
 			<SearchPopup Items="_Search" Here="@_SearchHere" New="NewItems" OnRun="RunAsync" OnClose="CloseSearch"/>
 		}
 		<PickerDialog @ref="_Asker"/>
-		<NoticeStack Notices="_Notices"/>
+		<NoticeStack Notices="_Notices">
+			@if (_Automation is { Asking: { IsEmpty: false } asking })
+			{
+				<OrderQuestion Id="order-ask" Profiles="asking" AsksToRemember="true" Text="@($"{string.Join(" and ", asking.Select(_Start.NameOf))} want to run now. Which one goes first?")"/>
+			}
+		</NoticeStack>
 		<ControlCard Cards="_Cards" Work="work" Host="_Host"/>
 		<TipBox @ref="_Tips"/>
 	</div>
+	</CascadingValue>
 	</CascadingValue>
 	</CascadingValue>
 	</CascadingValue>
@@ -290,6 +313,7 @@ else
 		_Cards = new(Js, () => _Work, GoToCardAsync) { Branch = () => ShowsRunning ? null : _Work!.Branch };
 		_OnDrag = ProfilePicker.WhenDragged(() => _Picker);
 		_BranchCommands = NewBranchCommands();
+		_Start = NewStartCommands();
 		try
 		{
 			_Theme = await Js.InvokeAsync<string?>("localStorage.getItem", "sharpsticks.theme") is { } chosen and ("light" or "dark") ? chosen : "auto";
@@ -312,6 +336,7 @@ else
 			});
 			ListenToOthers(_Host);
 			ListenToDeviceFiles(_Host);
+			ListenToPrograms(_Host);
 			_Host.On("custom.build", message => _Work?.Code?.OnBuild(message));
 			_Host.On("extensions.changed", message => _Work?.Code?.Extensions.LoadAsync());
 			_Host.On("modifier.failed",message => _Work?.Code?.OnFailed(message));
@@ -330,7 +355,10 @@ else
 			await LoadDeviceFilesAsync();
 			if (!_Profiles.Value.IsEmpty)
 			{
+				var showSettings = _ShowSettings;
 				await OpenFirstAsync(asked, LastPlace.Read(hello));
+				// Opening the profile shows a tab, which closes them.
+				_ShowSettings = showSettings;
 			}
 		}
 		catch (HostException exception) when (exception.Code == "hello.token")
@@ -354,6 +382,8 @@ else
 		const string key = "sharpsticks.token";
 		var browser = (IJSInProcessRuntime)Js;
 		var (place, token) = PlaceUrl.Read(uri.Fragment);
+		// The icon next to the clock opens the settings this way.
+		_ShowSettings |= uri.Fragment.TrimStart('#').Split('&').Contains("page=settings");
 		if (token is null)
 		{
 			return (place, browser.Invoke<string?>("localStorage.getItem", key));
@@ -364,14 +394,24 @@ else
 		return (place, token);
 	}
 
-	private static ImmutableArray<StoredProfile> ReadProfiles(JsonElement reply) =>
+	private ImmutableArray<StoredProfile> ReadProfiles(JsonElement reply)
+	{
+		// It always comes with the list.
+		_Automation = AutomationInfo.Read(reply);
+		return ReadList(reply);
+	}
+
+	private static ImmutableArray<StoredProfile> ReadList(JsonElement reply) =>
 	[
 		..reply.GetProperty("profiles").EnumerateArray().Select(static profile => new StoredProfile
 		{
 			Id = profile.GetProperty("profile").GetString()!,
 			Name = profile.GetProperty("name").GetString()!,
 			File = profile.GetProperty("file").GetString()!,
-			IsRunning = profile.GetProperty("state").GetString() == "running",
+			// A paused profile has its process too, and edits wait for Apply as while it runs.
+			IsRunning = profile.TryGetProperty("runs", out var runs) ? runs.GetBoolean() : profile.GetProperty("state").GetString() == "running",
+			Status = AutomationInfo.Status(profile),
+			Programs = profile.TryGetProperty("programs", out var programs) ? [..programs.EnumerateArray().Select(static name => name.GetString()!)] : [],
 			Twins = profile.TryGetProperty("twins", out var twins) ? [..twins.EnumerateArray().Select(static file => file.GetString()!)] : [],
 			Open = profile.TryGetProperty("open", out var open) ? open.GetString()! : BranchList.MainId,
 			Branches = profile.TryGetProperty("branches", out var branches)
@@ -512,6 +552,7 @@ else
 		{
 			// Its settings take the place of the list.
 			_ShowProblems = false;
+			_ShowSettings = false;
 		}
 
 		_Step = _Work.Step;
@@ -529,6 +570,7 @@ else
 		_Cards.Close();
 		_Tab = tab;
 		_ShowProblems = false;
+		_ShowSettings = false;
 	}
 
 	private void ShowRoute(RouteDto route)
@@ -536,6 +578,7 @@ else
 		_IsExplicit = true;
 		_Tab = Tab.Routes;
 		_ShowProblems = false;
+		_ShowSettings = false;
 		_Work!.SelectLayer(route.Layer);
 		_Work.SelectRoute(route.Id);
 	}
@@ -548,6 +591,7 @@ else
 			_IsExplicit = true;
 			_Tab = Tab.Routes;
 			_ShowProblems = false;
+			_ShowSettings = false;
 			_Work!.SelectRoute(route.Id);
 		}
 		else
@@ -708,6 +752,7 @@ else
 	public async ValueTask DisposeAsync()
 	{
 		_DraftWait?.Cancel();
+		_FocusWatch.Cancel();
 		_History?.Dispose();
 		_Notices.Dispose();
 		if (_Host is not null)

@@ -24,6 +24,9 @@ public sealed record EditorServices
 	/// <summary>Says when a profile starts or stops.</summary>
 	public IProfileStatus? Status { get; init; }
 
+	/// <summary>Starts, pauses and stops profiles by the programs that run. Without it, profiles only start by hand.</summary>
+	public IProfilePrograms? Programs { get; init; }
+
 	/// <summary>The solutions with the user's own modifiers.</summary>
 	public ICustomCode? Custom { get; init; }
 

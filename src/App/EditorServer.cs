@@ -77,11 +77,14 @@ internal sealed class EditorServer(string root, IProfileStore store, IProfileCon
 		}
 	}
 
-	public void Open()
+	/// <param name="page">A page of the editor that belongs to no profile, such as <see cref="SettingsPage"/>.</param>
+	public void Open(string? page = null)
 	{
 		Start();
-		using var _ = Process.Start(new ProcessStartInfo(Url) { UseShellExecute = true });
+		using var _ = Process.Start(new ProcessStartInfo(page is null ? Url : $"{Url}&page={page}") { UseShellExecute = true });
 	}
+
+	public const string SettingsPage = "settings";
 
 	public void Dispose()
 	{

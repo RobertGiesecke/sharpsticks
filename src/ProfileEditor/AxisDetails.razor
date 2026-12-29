@@ -32,6 +32,10 @@ else
 		{
 			<div class="axis-rest"><span class="d">Range</span><AxisRest @key="(axis.Device, axis.Axis)" Work="Work" Device="@axis.Device" Axis="axis.Axis" Neutral="DevicesEdits.Neutral(device, axis.Axis)"/></div>
 		}
+		@if (IsOutputs && line.Control is AxisTargetDto target && Work.Activation is { Pauses: true })
+		{
+			<WhilePaused @key="(target.Output, target.Axis)" Work="Work" Target="target"/>
+		}
 		<ControlUses Work="Work" Uses="@(IsOutputs ? ControlsModel.OutputUses(Work, _Place.Group!, line.Origin) : ControlsModel.Uses(Work, _Place.Group!, line.Origin))" OnShowRoute="OnShowRoute" OnGo="OnGo"/>
 		@if (!IsOutputs && InputBlocks.CanBlock(line.Control))
 		{

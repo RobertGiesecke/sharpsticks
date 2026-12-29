@@ -14,7 +14,7 @@ namespace SharpSticks.App;
 /// <param name="synthesizer">Releases keys that a killed profile may have left down. Null if the system does that.</param>
 /// <param name="hosts">Gives the program for a profile with custom code. Without it, such a profile can't run.</param>
 internal sealed class ProfileSupervisor(Func<RunnerCommand, IRunnerProcess> launch, IInputSynthesizer? synthesizer, IProfileHosts? hosts = null)
-	: IAsyncDisposable, IProfileStatus
+	: IAsyncDisposable, IProfileStatus, IProfileRuns
 {
 	/// <summary>Opening devices takes a moment. After this, the profile is considered stuck.</summary>
 	private static readonly TimeSpan _StartTimeout = TimeSpan.FromSeconds(15);
@@ -94,7 +94,18 @@ internal sealed class ProfileSupervisor(Func<RunnerCommand, IRunnerProcess> laun
 	/// Stops the running profile and starts another one. A profile with errors is refused before
 	/// the running one is touched. The same goes for one whose custom code can't be built.
 	/// </summary>
-	public async Task SwitchToAsync(ProfileEntry entry)
+	public Task SwitchToAsync(ProfileEntry entry) => SwitchToAsync(entry, _Current?.Entry.Path == entry.Path ? Steering : default);
+
+	/// <summary>How the running profile was told to run last. Nothing special if none runs.</summary>
+	public RunSteering Steering => _Current?.Steering ?? default;
+
+	/// <summary>Pauses the running profile or lets it go on, and holds its keys back or not. It keeps its process either way.</summary>
+	public void Steer(RunSteering steering) => _Current?.Steer(steering);
+
+	/// <inheritdoc cref="SwitchToAsync(ProfileEntry)"/>
+	/// <param name="entry">The profile.</param>
+	/// <param name="steering">How it starts.</param>
+	public async Task SwitchToAsync(ProfileEntry entry, RunSteering steering)
 	{
 		var request = Interlocked.Increment(ref _LastRequest);
 		if (await BuildFirstAsync(entry, request).ConfigureAwait(false) is not { } host)
@@ -123,6 +134,11 @@ internal sealed class ProfileSupervisor(Func<RunnerCommand, IRunnerProcess> laun
 			    && current.FixedPart == FixedPart(entry, profile, host))
 			{
 				current.Reload();
+				if (current.Steering != steering)
+				{
+					current.Steer(steering);
+				}
+
 				return;
 			}
 
@@ -132,7 +148,7 @@ internal sealed class ProfileSupervisor(Func<RunnerCommand, IRunnerProcess> laun
 			// First the old one ends: only one process can own an output device.
 			_Next = entry;
 			await StopCurrentAsync().ConfigureAwait(false);
-			await StartAsync(entry, profile, host, claim).ConfigureAwait(false);
+			await StartAsync(entry, profile, host, claim, steering).ConfigureAwait(false);
 		}
 		finally
 		{
@@ -252,16 +268,16 @@ internal sealed class ProfileSupervisor(Func<RunnerCommand, IRunnerProcess> laun
 		}
 	}
 
-	private RunningProfile Launch(ProfileEntry entry, LoadedProfile profile, ProfileHost host, bool isWatch, IDisposable? claim) =>
-		new(entry, launch(new(entry.Path, isWatch) { Host = host.Program }), PressableInputs.Of(profile.Document, host.Kinds),
-			ask => _Telemetry?.Start(profile.Document.Id, ask), claim);
+	private RunningProfile Launch(ProfileEntry entry, LoadedProfile profile, ProfileHost host, bool isWatch, IDisposable? claim, RunSteering steering = default) =>
+		new(entry, launch(new(entry.Path, isWatch) { Host = host.Program, Steering = steering }), PressableInputs.Of(profile.Document, host.Kinds),
+			ask => _Telemetry?.Start(profile.Document.Id, ask), claim) { Steering = steering };
 
-	private async Task StartAsync(ProfileEntry entry, LoadedProfile profile, ProfileHost host, IDisposable? claim)
+	private async Task StartAsync(ProfileEntry entry, LoadedProfile profile, ProfileHost host, IDisposable? claim, RunSteering steering)
 	{
 		RunningProfile running;
 		try
 		{
-			running = Launch(entry, profile, host, isWatch: false, claim);
+			running = Launch(entry, profile, host, isWatch: false, claim, steering);
 			running.FixedPart = FixedPart(entry, profile, host);
 			running.ReloadFailed = text => Failed?.Invoke(entry, text);
 		}
@@ -448,6 +464,15 @@ internal sealed class ProfileSupervisor(Func<RunnerCommand, IRunnerProcess> laun
 
 		public volatile bool StopRequested;
 		public string? FailureText { get; set; }
+
+		/// <summary>What it was told last.</summary>
+		public RunSteering Steering { get; set; }
+
+		public void Steer(RunSteering steering)
+		{
+			Steering = steering;
+			_Input.Steer(steering);
+		}
 
 		/// <summary>The process said goodbye, or never got to pressing anything.</summary>
 		public bool ReleasedEverything { get; private set; } = true;

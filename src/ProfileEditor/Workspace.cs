@@ -27,6 +27,7 @@ public sealed class Workspace
 		ProfileId = profileId;
 		Branch = branch;
 		Revision = revision;
+		Activation = document.Activation;
 		Document = _Applied = document;
 		Check();
 	}
@@ -47,6 +48,21 @@ public sealed class Workspace
 
 	/// <summary>Of a branch that doesn't run it is always 0.</summary>
 	public int Revision { get; private set; }
+
+	/// <summary>
+	/// How the profile starts. It belongs to the profile and to no branch or version, and the app saves it at once: it
+	/// is no edit, so <see cref="Document"/> doesn't say it, and undo doesn't change it.
+	/// </summary>
+	public ActivationDto? Activation { get; private set; }
+
+	/// <summary>The app has saved how the profile starts.</summary>
+	/// <param name="revision">Of the stored profile, if this is the branch that has changed with it and nothing else has.</param>
+	public void SetStart(ActivationDto? activation, int? revision)
+	{
+		Activation = activation;
+		Revision = revision ?? Revision;
+		Changed?.Invoke();
+	}
 	public ProfileDocument Document { get; private set; }
 	public ImmutableArray<ProfileProblem> Problems { get; private set; } = [];
 	public string LayerId { get; private set; } = LayerDto.MainId;

@@ -47,6 +47,7 @@ public sealed partial class EditorSession
 				return Error(id, "profile.id", "The document is another profile than the one named.");
 			}
 
+			document = WithOwnStart(document);
 			var json = ProfileJson.Write(document);
 			var cause = Text(root, "cause");
 			var kept = KeepBefore(state, always: cause is VersionCause or TakeOverCause);

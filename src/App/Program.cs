@@ -23,10 +23,10 @@ internal static class Program
 			//TODO: build and use the profile's own program here too. For now, only the tray runs profiles with custom code.
 			case ["run", var path]:
 				return ProfileRunner.Run(path, new ConsoleRunnerHost());
-			case ["run", var path, RunnerCommand.SupervisedOption]:
-				return ProfileRunner.Run(path, SupervisedRunnerHost.OnConsole());
 			case ["run", var path, RunnerCommand.SupervisedOption, RunnerCommand.WatchOption]:
 				return ProfileRunner.Run(path, SupervisedRunnerHost.OnConsole(), isWatch: true);
+			case ["run", var path, RunnerCommand.SupervisedOption, .. var options] when RunSteering.FromOptions(options) is { } steering:
+				return ProfileRunner.Run(path, SupervisedRunnerHost.OnConsole(steering));
 			case ["check", var path]:
 				return Check(path);
 			case ["editor"]:
@@ -72,7 +72,13 @@ internal static class Program
 	{
 		var catalog = new ProfileCatalog(ProfileCatalog.DefaultFolder);
 		// The parts of EditorServices that work without a running profile go here.
-		var run = SimulatedTelemetry.SimulatesRun ? new SimulatedRun(catalog) : null;
+		using var programs = SimulatedPrograms.FromEnvironment();
+		var run = SimulatedTelemetry.SimulatesRun || programs is not null ? new SimulatedRun(catalog, startsFirst: programs is null) : null;
+		// Programs that a file names start and pause what only pretends to run, to look at the page.
+		using var automation = programs is null ? null : new ProfileAutomation(catalog.Read, run!, programs, new AppSettingsFile(AppSettingsFile.DefaultPath))
+		{
+			Say = Console.WriteLine,
+		};
 		var pictures = new PictureFiles(catalog.Folder);
 		var store = new ProfileStore(catalog, () => run?.Current) { Pictures = pictures };
 		using var simulated = SimulatedTelemetry.FromEnvironment(store);
@@ -87,7 +93,8 @@ internal static class Program
 		var services = new EditorServices
 		{
 			Telemetry = simulated,
-			Status = run,
+			Status = automation is null ? run : automation,
+			Programs = automation,
 			Scripts = ScriptImport.Create(),
 			Custom = simulatedBuilds is null ? custom : simulatedBuilds.Code,
 			Builds = simulatedBuilds is null ? builds : simulatedBuilds,
@@ -96,7 +103,15 @@ internal static class Program
 			Devices = DeviceSources.FromFile() ?? (listDevices ? DeviceSources.FromChild(Environment.ProcessPath!) : null),
 			Listener = (IInputListener?)simulatedListener ?? listener,
 		};
-		using var editor = new EditorServer(EditorServer.DefaultRoot, store, run, services, pictures);
+		IProfileControl? control = automation is null ? run : new AutomationControl(automation, run!.RestartIfRunning);
+		using var editor = new EditorServer(EditorServer.DefaultRoot, store, control, services, pictures);
+		if (automation is not null)
+		{
+			services.Sessions.FileChanged += automation.FileChanged;
+			services.Sessions.ListChanged += automation.Refresh;
+			automation.Start();
+		}
+
 		if (!editor.IsAvailable)
 		{
 			Console.Error.WriteLine($"The editor's files are missing in {EditorServer.DefaultRoot}.");
@@ -155,10 +170,24 @@ internal static class Program
 		using var listener = ListenProcess.Of(executable);
 		var telemetry = new TelemetryHub(store.Revision);
 		supervisor.ReportTo(telemetry, store.Find);
+		using var programs = SimulatedPrograms.FromEnvironment()
+		                     // The same watcher that a profile uses for a program as a button. It touches no device.
+		                     ?? (IProgramWatch)new HostProgramWatch(PlatformDefaultInputDevice.Factory.HostInput);
+		Action<string>? notify = null;
+		using var automation = new ProfileAutomation(catalog.Read, supervisor, programs, new AppSettingsFile(AppSettingsFile.DefaultPath))
+		{
+			// Nobody may be looking at the editor when two profiles want to run: a line for a terminal, and a notification with its sound.
+			Say = message =>
+			{
+				Console.WriteLine(message);
+				notify?.Invoke(message);
+			},
+		};
 		var services = new EditorServices
 		{
 			Telemetry = telemetry,
-			Status = supervisor,
+			Status = automation,
+			Programs = automation,
 			Scripts = ScriptImport.Create(),
 			Custom = custom,
 			Builds = builds,
@@ -168,18 +197,24 @@ internal static class Program
 		};
 		// A profile that runs keeps running as it was started. The values of one that doesn't run follow its file.
 		services.Sessions.FileChanged += supervisor.RestartWatcher;
+		services.Sessions.FileChanged += automation.FileChanged;
+		services.Sessions.ListChanged += automation.Refresh;
 		using var files = new ProfileFolderWatcher(catalog, store, services.Sessions);
 		using var saver = new ProfileSaver(store, services);
-		using var editor = new EditorServer(EditorServer.DefaultRoot, store, new SupervisorControl(store, supervisor), services, pictures);
+		var byHand = new SupervisorControl(store, supervisor);
+		using var editor = new EditorServer(EditorServer.DefaultRoot, store, new AutomationControl(automation, byHand.RestartIfRunning), services, pictures);
 		if (OperatingSystem.IsWindows())
 		{
-			using var tray = new TrayIcon(catalog, supervisor, editor);
+			using var tray = new TrayIcon(catalog, supervisor, editor, automation);
+			notify = tray.Notify;
+			automation.Start();
 			tray.Run();
 		}
 		else
 		{
+			automation.Start();
 			//TODO: an entry for the editor in the terminal menu. Until then: sharpsticks editor.
-			await new TerminalMenu(catalog, supervisor).RunAsync();
+			await new TerminalMenu(catalog, supervisor, automation).RunAsync();
 		}
 
 		return Success;

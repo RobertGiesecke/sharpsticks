@@ -157,6 +157,36 @@ internal sealed class MacroEngine : IDisposable
 		}
 	}
 
+	/// <summary>Buttons that are down now are no new presses, and one that went up in the meantime is no release.</summary>
+	public void TakeTriggers(InputFrame frame)
+	{
+		foreach (var route in _Routes)
+		{
+			if (frame.IsButtonAvailable(route.Source))
+			{
+				route.WasPressedLastFrame = frame.IsButtonPressed(route.Source);
+			}
+		}
+	}
+
+	/// <summary>Ends every macro where it is, without its release part, and lets go of what it holds.</summary>
+	public void CancelAll()
+	{
+		foreach (var route in _Routes)
+		{
+			route.Cancel();
+		}
+
+		foreach (var hook in _LayerHooks)
+		{
+			hook.Cancel();
+		}
+
+		Array.Clear(_LayerHookScheduled);
+		_ScheduledLayerHookCount = 0;
+		NextDeadlineTicks = null;
+	}
+
 	public void CancelInactive(ImmutableArray<bool> previous, ImmutableArray<bool> next)
 	{
 		for (var index = 0; index < _Routes.Length; index++)

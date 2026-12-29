@@ -1,0 +1,460 @@
+using SharpSticks.App;
+using SharpSticks.Profiles;
+
+namespace SharpSticks.Tests;
+
+/// <summary>Programs start, pause and stop profiles (library design, section 6c). No program and no profile really runs here.</summary>
+public sealed class ProfileAutomationTests : IDisposable
+{
+	private sealed class Programs : IProgramWatch
+	{
+		private readonly HashSet<string> _Running = new(StringComparer.OrdinalIgnoreCase);
+		private string? _Focused;
+
+		public bool FocusKnown { get; set; } = true;
+		public event Action? Changed;
+		public IReadOnlyCollection<string> Watched { get; private set; } = [];
+
+		public void Watch(IReadOnlyCollection<string> programs) => Watched = programs;
+		public bool IsRunning(string program) => _Running.Contains(ProgramNames.Key(program));
+		public bool IsFocused(string program) => _Focused is not null && ProgramNames.AreEqual(_Focused, program);
+		public ImmutableArray<string> Running() => [.._Running.Select(static name => name + ".exe")];
+
+		public void Start(string program, bool focus = true)
+		{
+			_Running.Add(ProgramNames.Key(program));
+			_Focused = focus ? program : _Focused;
+			Changed?.Invoke();
+		}
+
+		public void End(string program)
+		{
+			_Running.Remove(ProgramNames.Key(program));
+			_Focused = _Focused is not null && ProgramNames.AreEqual(_Focused, program) ? null : _Focused;
+			Changed?.Invoke();
+		}
+
+		public void Focus(string? program)
+		{
+			_Focused = program;
+			Changed?.Invoke();
+		}
+
+		public void Dispose()
+		{
+		}
+	}
+
+	/// <summary>Time that only the test moves. Its timers never fire: the test looks again itself.</summary>
+	private sealed class ManualClock : TimeProvider
+	{
+		private DateTimeOffset _Now = new(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
+
+		public override DateTimeOffset GetUtcNow() => _Now;
+		public void Advance(TimeSpan time) => _Now += time;
+		public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period) => new Never();
+
+		private sealed class Never : ITimer
+		{
+			public bool Change(TimeSpan dueTime, TimeSpan period) => true;
+
+			public void Dispose()
+			{
+			}
+
+			public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+		}
+	}
+
+	private sealed class Runs : IProfileRuns
+	{
+		public ProfileEntry? Running { get; private set; }
+		public RunSteering Steering { get; private set; }
+		public List<string> Log { get; } = [];
+		public string? FailsFor { get; set; }
+		public event Action? Changed;
+		public event Action<ProfileEntry, string>? Failed;
+
+		public Task SwitchToAsync(ProfileEntry entry, RunSteering steering)
+		{
+			if (entry.Id == FailsFor)
+			{
+				Running = null;
+				Log.Add($"fail {entry.Id}");
+				Failed?.Invoke(entry, "It has problems.");
+				return Task.CompletedTask;
+			}
+
+			Running = entry;
+			Steering = steering;
+			Log.Add($"start {entry.Id}{Text(steering)}");
+			Changed?.Invoke();
+			return Task.CompletedTask;
+		}
+
+		public Task StopAsync()
+		{
+			Log.Add($"stop {Running?.Id}");
+			Running = null;
+			Steering = default;
+			Changed?.Invoke();
+			return Task.CompletedTask;
+		}
+
+		public void Steer(RunSteering steering)
+		{
+			Steering = steering;
+			Log.Add($"steer {Running?.Id}{Text(steering)}");
+		}
+
+		private static string Text(RunSteering steering) =>
+			(steering.IsPaused ? " paused" : string.Empty) + (steering.HoldsInputBack ? " held" : string.Empty);
+	}
+
+	private readonly Programs _Programs = new();
+	private readonly Runs _Runs = new();
+	private readonly AppSettingsInMemory _Settings = new();
+	private readonly ManualClock _Clock = new();
+	private readonly List<ProfileEntry> _Profiles = [];
+	private readonly List<string> _Said = [];
+	private readonly ProfileAutomation _Automation;
+
+	public ProfileAutomationTests()
+	{
+		_Automation = new(() => [.._Profiles], _Runs, _Programs, _Settings, _Clock) { Say = _Said.Add };
+		Add("black", "InTheBlack.exe");
+		Add("hand");
+	}
+
+	public void Dispose() => _Automation.Dispose();
+
+	private void Add(string id, string? program = null, bool pauses = true, bool editor = true) =>
+		_Profiles.Add(new($"{id}.json", id, true, id)
+		{
+			Activation = program is null
+				? null
+				: new()
+				{
+					Programs = [program],
+					WhenUnfocused = pauses ? null : UnfocusedBehavior.KeepRunning,
+					RunWhileEditorFocused = editor ? null : false,
+				},
+		});
+
+	/// <summary>Everything that was asked for is done when this returns: the fakes don't wait.</summary>
+	private void Settle() => _Automation.LookAsync().GetAwaiter().GetResult();
+
+	private void Begin()
+	{
+		_Automation.Start();
+		Settle();
+	}
+
+	private ProfileRunState State(string id) => _Automation.StatusOf(id).State;
+
+	[Fact]
+	public void AProfile_WaitsForItsProgram_RunsWithIt_AndStopsWithIt()
+	{
+		Begin();
+		Assert.Equal(ProfileRunState.Waiting, State("black"));
+		Assert.Equal("InTheBlack.exe", _Automation.StatusOf("black").Program);
+		Assert.Equal(ProfileRunState.Stopped, State("hand"));
+		Assert.Equal(["InTheBlack.exe"], _Programs.Watched);
+
+		_Programs.Start("inTheBlack");
+		Settle();
+		Assert.Equal(ProfileRunState.Running, State("black"));
+
+		_Programs.End("InTheBlack.exe");
+		Settle();
+		Assert.Equal(ProfileRunState.Waiting, State("black"));
+		Assert.Equal(["start black", "stop black"], _Runs.Log);
+	}
+
+	[Fact]
+	public void OutOfFocus_ItPausesAfterAMoment_KeepsItsProcess_AndGoesOnAtOnce()
+	{
+		Begin();
+		_Programs.Start("InTheBlack.exe");
+		Settle();
+
+		_Programs.Focus("explorer.exe");
+		Settle();
+		Assert.Equal(ProfileRunState.Running, State("black"));
+
+		_Clock.Advance(TimeSpan.FromMilliseconds(250));
+		Settle();
+		Assert.Equal(ProfileRunState.Paused, State("black"));
+		Assert.Equal("InTheBlack.exe", _Automation.StatusOf("black").Program);
+
+		_Programs.Focus("InTheBlack.exe");
+		Settle();
+		Assert.Equal(ProfileRunState.Running, State("black"));
+		Assert.Equal(["start black", "steer black paused", "steer black"], _Runs.Log);
+	}
+
+	[Fact]
+	public void FocusThatOnlyFlickers_PausesNothing()
+	{
+		Begin();
+		_Programs.Start("InTheBlack.exe");
+		Settle();
+		_Programs.Focus("notification.exe");
+		Settle();
+		_Clock.Advance(TimeSpan.FromMilliseconds(100));
+		_Programs.Focus("InTheBlack.exe");
+		Settle();
+		_Clock.Advance(TimeSpan.FromSeconds(1));
+		Settle();
+		Assert.Equal(["start black"], _Runs.Log);
+	}
+
+	[Fact]
+	public void AProgramThatStartsBehindAnotherWindow_GetsItsProfilePaused()
+	{
+		Begin();
+		_Programs.Start("InTheBlack.exe", focus: false);
+		Settle();
+		Assert.Equal(ProfileRunState.Paused, State("black"));
+		Assert.Equal(["start black paused"], _Runs.Log);
+	}
+
+	[Fact]
+	public void KeepRunning_NeverPauses()
+	{
+		Add("always", "Other.exe", pauses: false);
+		Begin();
+		_Programs.Start("Other.exe", focus: false);
+		Settle();
+		Assert.Equal(ProfileRunState.Running, State("always"));
+	}
+
+	[Fact]
+	public void WhereFocusIsUnknown_ItRunsAsLongAsItsProgram()
+	{
+		_Programs.FocusKnown = false;
+		Begin();
+		_Programs.Start("InTheBlack.exe", focus: false);
+		Settle();
+		Assert.False(_Automation.FocusKnown);
+		Assert.Equal(ProfileRunState.Running, State("black"));
+	}
+
+	[Fact]
+	public void TheEditorInFront_KeepsItRunning_WithItsKeysHeldBack()
+	{
+		Begin();
+		_Programs.Start("InTheBlack.exe");
+		Settle();
+		var editor = new object();
+
+		_Programs.Focus("browser.exe");
+		_Automation.EditorFocus(editor, "black");
+		Settle();
+		_Clock.Advance(TimeSpan.FromSeconds(1));
+		Settle();
+		Assert.Equal(ProfileRunState.Running, State("black"));
+		Assert.True(_Automation.StatusOf("black").IsEditorOnly);
+
+		// An editor that shows another profile doesn't count, and neither does one that is gone.
+		_Automation.EditorFocus(editor, "hand");
+		Settle();
+		_Clock.Advance(TimeSpan.FromSeconds(1));
+		Settle();
+		Assert.Equal(ProfileRunState.Paused, State("black"));
+
+		_Automation.EditorFocus(editor, "black");
+		Settle();
+		_Programs.Focus("InTheBlack.exe");
+		Settle();
+		Assert.False(_Automation.StatusOf("black").IsEditorOnly);
+		Assert.Equal(["start black", "steer black held", "steer black paused", "steer black held", "steer black"], _Runs.Log);
+	}
+
+	[Fact]
+	public void TheEditorInFront_DoesNothing_ForAProfileThatDoesNotWantIt()
+	{
+		Add("strict", "Strict.exe", editor: false);
+		Begin();
+		_Programs.Start("Strict.exe", focus: false);
+		_Automation.EditorFocus(new(), "strict");
+		Settle();
+		Assert.Equal(ProfileRunState.Paused, State("strict"));
+	}
+
+	[Fact]
+	public void StartedByHand_WinsOverPrograms_UntilAutomatic()
+	{
+		Begin();
+		_Automation.RunByHandAsync("hand").GetAwaiter().GetResult();
+		Assert.False(_Automation.IsAutomatic);
+		Assert.Equal(ProfileRunState.Running, State("hand"));
+
+		_Programs.Start("InTheBlack.exe");
+		Settle();
+		Assert.Equal(ProfileRunState.Queued, State("black"));
+		Assert.Equal("hand", _Automation.StatusOf("black").Behind);
+
+		_Automation.Automatic();
+		Settle();
+		Assert.True(_Automation.IsAutomatic);
+		Assert.Equal(ProfileRunState.Running, State("black"));
+		Assert.Equal(ProfileRunState.Stopped, State("hand"));
+		Assert.Equal(["start hand", "start black"], _Runs.Log);
+	}
+
+	[Fact]
+	public void StoppedByHand_StaysStopped_UntilItsProgramHasEnded()
+	{
+		Begin();
+		_Programs.Start("InTheBlack.exe");
+		Settle();
+
+		_Automation.StopByHandAsync().GetAwaiter().GetResult();
+		Assert.Equal(ProfileRunState.Stopped, State("black"));
+		Assert.True(_Automation.IsAutomatic);
+
+		_Programs.Focus("other.exe");
+		_Programs.Focus("InTheBlack.exe");
+		Settle();
+		Assert.Equal(ProfileRunState.Stopped, State("black"));
+
+		_Programs.End("InTheBlack.exe");
+		Settle();
+		_Programs.Start("InTheBlack.exe");
+		Settle();
+		Assert.Equal(ProfileRunState.Running, State("black"));
+	}
+
+	[Fact]
+	public void TwoForOneProgram_AskOnce_AndTheOrderIsRemembered()
+	{
+		Add("training", "InTheBlack.exe");
+		Begin();
+		_Programs.Start("InTheBlack.exe");
+		Settle();
+		Assert.Equal(["black", "training"], _Automation.Asking);
+		Assert.Equal(ProfileRunState.Queued, State("black"));
+		Assert.Equal(ProfileRunState.Queued, State("training"));
+		Assert.Empty(_Runs.Log);
+		Assert.Contains("black and training want to run now", Assert.Single(_Said));
+
+		_Automation.SetOrder("training", "black", remember: true);
+		Settle();
+		Assert.Empty(_Automation.Asking);
+		Assert.Equal(ProfileRunState.Running, State("training"));
+		Assert.Equal("training", _Automation.StatusOf("black").Behind);
+		Assert.Equal(new ProfileOrder { First = "training", Second = "black" }, Assert.Single(_Automation.Orders));
+
+		// Swapped.
+		_Automation.SetOrder("black", "training", remember: true);
+		Settle();
+		Assert.Equal(ProfileRunState.Running, State("black"));
+		Assert.Single(_Automation.Orders);
+
+		_Automation.ForgetOrder("training", "black");
+		Settle();
+		Assert.Equal(["black", "training"], _Automation.Asking);
+		// Until there is an answer, the one that runs goes on.
+		Assert.Equal(ProfileRunState.Running, State("black"));
+		Assert.Single(_Said);
+	}
+
+	[Fact]
+	public void AnOrderForOnce_IsGoneWhenTheProgramEnds()
+	{
+		Add("training", "InTheBlack.exe");
+		Begin();
+		_Programs.Start("InTheBlack.exe");
+		Settle();
+		_Automation.SetOrder("black", "training", remember: false);
+		Settle();
+		Assert.Equal(ProfileRunState.Running, State("black"));
+		Assert.Empty(_Automation.Orders);
+
+		_Programs.End("InTheBlack.exe");
+		Settle();
+		_Programs.Start("InTheBlack.exe");
+		Settle();
+		Assert.Equal(["black", "training"], _Automation.Asking);
+		Assert.Equal(ProfileRunState.Queued, State("black"));
+	}
+
+	[Fact]
+	public void OrdersInACircle_AskAgain()
+	{
+		Add("b", "InTheBlack.exe");
+		Add("c", "InTheBlack.exe");
+		_Settings.Change(static document => document with
+		{
+			Order =
+			[
+				new() { First = "black", Second = "b" }, new() { First = "b", Second = "c" }, new() { First = "c", Second = "black" },
+			],
+		});
+		Begin();
+		_Programs.Start("InTheBlack.exe");
+		Settle();
+		Assert.Equal(3, _Automation.Asking.Length);
+
+		_Automation.SetOrder("c", "b", remember: true);
+		Settle();
+		Assert.Empty(_Automation.Asking);
+		Assert.Equal(ProfileRunState.Running, State("c"));
+	}
+
+	[Fact]
+	public void TwoGames_DoNotCollide_TheOneInFrontRuns()
+	{
+		Add("elite", "Elite.exe");
+		Begin();
+		_Programs.Start("InTheBlack.exe");
+		Settle();
+		_Programs.Start("Elite.exe");
+		Settle();
+		Assert.Empty(_Automation.Asking);
+		Assert.Equal(ProfileRunState.Running, State("elite"));
+		Assert.Equal(ProfileRunState.Paused, State("black"));
+		Assert.Equal(["start black", "start elite"], _Runs.Log);
+	}
+
+	[Fact]
+	public void AProfileThatCannotStart_IsBlocked_UntilItsFileChanges()
+	{
+		_Runs.FailsFor = "black";
+		Begin();
+		_Programs.Start("InTheBlack.exe");
+		Settle();
+		Settle();
+		Assert.Equal(ProfileRunState.Blocked, State("black"));
+		Assert.Equal("It has problems.", _Automation.StatusOf("black").Reason);
+		Assert.Equal(["fail black"], _Runs.Log);
+
+		_Runs.FailsFor = null;
+		_Automation.FileChanged("black");
+		Settle();
+		Assert.Equal(ProfileRunState.Running, State("black"));
+	}
+
+	[Fact]
+	public void Programs_AreTheRunningOnes_AndThoseThatProfilesName()
+	{
+		Add("elite", "Elite.exe");
+		Begin();
+		_Programs.Start("InTheBlack.exe");
+		Settle();
+		Assert.Equal([new ListedProgram("InTheBlack.exe", true), new ListedProgram("Elite.exe", false)], _Automation.Programs());
+	}
+
+	[Fact]
+	public void AChange_IsTold()
+	{
+		var changes = 0;
+		_Automation.Changed += () => changes++;
+		Begin();
+		var before = changes;
+		_Programs.Start("InTheBlack.exe");
+		Settle();
+		Assert.True(changes > before);
+	}
+}

@@ -53,6 +53,9 @@ internal sealed record ProfileEntry(string Path, string Name, bool IsReadable, s
 
 	/// <summary>Null if it can be started.</summary>
 	public string? Obstacle => !IsReadable ? "can't be read" : HasTwin ? "same id as another file" : null;
+
+	/// <summary>Which programs start it. Null if none does.</summary>
+	public ActivationDto? Activation { get; init; }
 }
 
 /// <summary>The profiles in a folder. Read anew each time, so files can be added while the app runs.</summary>
@@ -109,7 +112,7 @@ internal sealed class ProfileCatalog(string folder)
 			}
 
 			var profile = ProfileJson.Parse(json);
-			return new(path, string.IsNullOrWhiteSpace(profile.Name) ? FileName(path) : profile.Name, IsReadable: true, profile.Id);
+			return new(path, string.IsNullOrWhiteSpace(profile.Name) ? FileName(path) : profile.Name, IsReadable: true, profile.Id) { Activation = profile.Activation };
 		}
 		catch (Exception exception) when (exception
 			is ProfileException or JsonException or IOException or UnauthorizedAccessException)

@@ -261,6 +261,7 @@ public partial class Editor
 
 			_Tab = place.Tab;
 			_ShowProblems = false;
+			_ShowSettings = false;
 			_ListKey++;
 			_FocusNext = FocusList;
 		}
@@ -313,6 +314,7 @@ public partial class Editor
 			_IsExplicit = true;
 			_ShowProblems = false;
 			shown.SelectRoute(place.Route, place.Stage);
+			_ShowSettings = false;
 			StateHasChanged();
 			await Task.Yield();
 			ModeDom.Focus(Js, "curve-select");
@@ -465,6 +467,8 @@ public partial class Editor
 		_History.Adopt();
 		if (place is null || _Work is null)
 		{
+			// The settings, perhaps.
+			StateHasChanged();
 			return;
 		}
 
@@ -644,6 +648,7 @@ public partial class Editor
 			_IsExplicit = true;
 			_Tab = EditorTab.Routes;
 			_ShowProblems = false;
+			_ShowSettings = false;
 
 			// A filter could hide the new one.
 			_ListKey++;
@@ -856,6 +861,7 @@ public partial class Editor
 		}
 
 		yield return Do("Add route…", $"to {ModeTree.Name(work.Layer)}", AddRoute, "Insert");
+		yield return Do(_ShowSettings ? "Close the settings" : "Settings", "of SharpSticks, for all profiles: which profile goes first", _ShowSettings ? CloseSettings : ShowSettings);
 		if (PickerCustom.CanAddInput(work))
 		{
 			yield return Do("New computed input…", string.Empty, AddComputed);

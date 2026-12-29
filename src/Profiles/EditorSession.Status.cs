@@ -39,5 +39,6 @@ public sealed partial class EditorSession
 		}
 
 		Push!(message);
+		PushAsking();
 	}
 }

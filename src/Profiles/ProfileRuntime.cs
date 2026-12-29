@@ -77,6 +77,27 @@ public sealed class ProfileRuntime<TInputDevice, TOutputDevice> : IDisposable
 	public void ReclaimOutputs() => ((IHandoverRuntime)_Runtime).ReclaimOutputs();
 
 	/// <summary>
+	/// While true, keys and mouse actions are worked out and shown to an editor, and not sent. Output devices still
+	/// get everything. From any thread. Give <see cref="ProfileRunOptions.Pause"/> too, so that it takes effect at once.
+	/// </summary>
+	public bool HoldsInputBack
+	{
+		get => Gate?.HoldBack == true;
+		set
+		{
+			if (Gate is { } held && held.HoldBack != value)
+			{
+				held.HoldBack = value;
+				Pause?.Wake();
+			}
+		}
+	}
+
+	private HeldBackInput? Gate => _HeldInputs?.Inner as HeldBackInput;
+
+	internal PauseSwitch? Pause { get; init; }
+
+	/// <summary>
 	/// Runs until cancelled. Then releases every key and mouse button that is still held, unless the outputs are kept
 	/// for the next state: then whoever keeps them releases at the very end.
 	/// </summary>
@@ -110,6 +131,16 @@ public sealed class ProfileRuntime<TInputDevice, TOutputDevice> : IDisposable
 	}
 }
 
+/// <summary>How a program steers the profile that it runs.</summary>
+public sealed record ProfileRunOptions
+{
+	/// <summary>
+	/// Pauses the profile while it is on: everything is let go without doing anything, and the mode stays. A profile
+	/// that starts with it on opens its devices and waits.
+	/// </summary>
+	public PauseSwitch? Pause { get; init; }
+}
+
 public static class ProfileRuntime
 {
 	/// <summary>
@@ -118,14 +149,15 @@ public static class ProfileRuntime
 	/// </summary>
 	/// <param name="profile">The profile and its devices.</param>
 	/// <param name="customTypes">The custom types this program contains.</param>
+	/// <param name="options">How whoever runs it steers it.</param>
 	/// <exception cref="ProfileException">The profile has errors, or a device is not connected.</exception>
 	public static ProfileRuntime<TInputDevice, TOutputDevice> Build<TInputDevice, TOutputDevice>(
-		LoadedProfile profile, CustomKinds? customTypes = null)
+		LoadedProfile profile, CustomKinds? customTypes = null, ProfileRunOptions? options = null)
 		where TInputDevice : JoystickDevice, IJoystickDeviceWithFactory<TInputDevice>
 		where TOutputDevice : OutputDevice, IOutputDeviceWithFactory<TOutputDevice>
 	{
 		Declare(profile);
-		return Build(profile, TInputDevice.Factory, TOutputDevice.Factory, customTypes);
+		return Build(profile, TInputDevice.Factory, TOutputDevice.Factory, customTypes, options: options);
 	}
 
 	/// <summary>
@@ -165,12 +197,13 @@ public static class ProfileRuntime
 	/// <param name="outputs">From <see cref="KeepOutputs{TOutputDevice}"/>, the same for every state.</param>
 	/// <inheritdoc cref="Build{TInputDevice,TOutputDevice}(LoadedProfile,CustomKinds)" path="/*[not(self::summary)]"/>
 	public static ProfileRuntime<TInputDevice, TOutputDevice> Build<TInputDevice, TOutputDevice>(
-		LoadedProfile profile, ProfileOutputs<TOutputDevice> outputs, CustomKinds? customTypes = null, ProfileBuildSettings? settings = null)
+		LoadedProfile profile, ProfileOutputs<TOutputDevice> outputs, CustomKinds? customTypes = null, ProfileBuildSettings? settings = null,
+		ProfileRunOptions? options = null)
 		where TInputDevice : JoystickDevice, IJoystickDeviceWithFactory<TInputDevice>
 		where TOutputDevice : OutputDevice
 	{
 		Declare(profile);
-		return Build(profile, TInputDevice.Factory, outputs.Devices, customTypes, outputs, settings);
+		return Build(profile, TInputDevice.Factory, outputs.Devices, customTypes, outputs, settings, options);
 	}
 
 	/// <summary>The output devices of this platform, kept open over the states of a profile. Dispose it when the process ends.</summary>
@@ -180,7 +213,8 @@ public static class ProfileRuntime
 	/// <summary>Without the process-wide registries, so that tests can build more than one.</summary>
 	internal static ProfileRuntime<TInputDevice, TOutputDevice> Build<TInputDevice, TOutputDevice>(
 		LoadedProfile profile, IJoystickDeviceFactory<TInputDevice> inputs, IOutputDeviceFactory<TOutputDevice> outputs,
-		CustomKinds? customTypes = null, ProfileOutputs<TOutputDevice>? kept = null, ProfileBuildSettings? settings = null)
+		CustomKinds? customTypes = null, ProfileOutputs<TOutputDevice>? kept = null, ProfileBuildSettings? settings = null,
+		ProfileRunOptions? options = null)
 		where TInputDevice : JoystickDevice
 		where TOutputDevice : OutputDevice
 	{
@@ -222,7 +256,7 @@ public static class ProfileRuntime
 			[..connected.Where(device => aliases.ContainsKey(device.DeviceId) && !usedIds.Contains(device.DeviceId))];
 
 		var heldInputs = kept is not null ? kept.HeldInputs
-			: outputs.InputSynthesizer is { } synthesizer ? new HeldInputSynthesizer(synthesizer) : null;
+			: outputs.InputSynthesizer is { } synthesizer ? new HeldInputSynthesizer(new HeldBackInput(synthesizer)) : null;
 		ImmutableArray<TInputDevice> used = [..connected.Where(device => !unused.Contains(device))];
 		IOutputRuntimeContext<TInputDevice, TOutputDevice> runtime;
 		try
@@ -244,6 +278,7 @@ public static class ProfileRuntime
 		{
 			ComputedSources = compiled.ComputedSources,
 			KeepsOutputs = kept is not null,
+			Pause = options?.Pause,
 			OwnedInputs = kept is not null ? [..used] : [],
 		};
 
@@ -266,6 +301,10 @@ public static class ProfileRuntime
 			PossibleCircles = PossibleCircles.Ignore,
 			UnusedStates = unusedStates,
 			ReadsUnusedStates = isWatch,
+			WhilePaused = compiled.WhilePaused,
+			// Whoever turns the switch has waited already for a focus that only flickers.
+			PauseWhen = options?.Pause,
+			PauseDelay = TimeSpan.Zero,
 		};
 
 		static HashSet<int> DevicesOf(IButtonSource source)

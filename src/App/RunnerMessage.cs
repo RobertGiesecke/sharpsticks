@@ -21,6 +21,34 @@ internal enum RunnerStatus
 /// One status line from a profile's process to <c>ProfileSupervisor</c>. The lines between them are
 /// messages for the editor, see <see cref="TelemetryWatch.IsForEditor"/>.
 /// </summary>
+/// <summary>What whoever started a profile tells it while it runs.</summary>
+/// <param name="IsPaused">Its program is not in front.</param>
+/// <param name="HoldsInputBack">It runs only because its editor is in front.</param>
+internal readonly record struct RunSteering(bool IsPaused, bool HoldsInputBack)
+{
+	/// <summary>Null if the options are not all of this kind.</summary>
+	public static RunSteering? FromOptions(ReadOnlySpan<string> options)
+	{
+		var steering = new RunSteering();
+		foreach (var option in options)
+		{
+			switch (option)
+			{
+				case RunnerCommand.PausedOption:
+					steering = steering with { IsPaused = true };
+					break;
+				case RunnerCommand.HeldBackOption:
+					steering = steering with { HoldsInputBack = true };
+					break;
+				default:
+					return null;
+			}
+		}
+
+		return steering;
+	}
+}
+
 internal sealed record RunnerMessage(RunnerStatus Status, string? Text = null)
 {
 	/// <summary>Ends the profile. The other lines in this direction are <see cref="TelemetryWatch"/>.</summary>
@@ -31,6 +59,16 @@ internal sealed record RunnerMessage(RunnerStatus Status, string? Text = null)
 	/// after this is for the new state.
 	/// </summary>
 	public const string ReloadCommand = "reload";
+
+	/// <summary>Everything is let go, without anything happening because of it, and the mode stays.</summary>
+	public const string PauseCommand = "pause";
+
+	public const string ResumeCommand = "resume";
+
+	/// <summary>Keys and mouse actions are worked out and shown, and not sent.</summary>
+	public const string HoldCommand = "hold";
+
+	public const string SendCommand = "send";
 
 	public string ToLine() => JsonSerializer.Serialize(this, RunnerMessageContext.Default.RunnerMessage);
 

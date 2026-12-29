@@ -129,6 +129,37 @@ internal sealed unsafe partial class WindowsProcessWatcher
 		}
 	}
 
+	/// <summary>The file names of all processes, each once, in the order of the alphabet.</summary>
+	public static IReadOnlyList<string> RunningPrograms()
+	{
+		var names = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
+		var snapshot = CreateToolhelp32Snapshot(Th32CsSnapProcess, 0);
+		if (snapshot == -1)
+		{
+			return [];
+		}
+
+		try
+		{
+			var entry = new ProcessEntry32W { Size = (uint)sizeof(ProcessEntry32W) };
+			for (var more = Process32FirstW(snapshot, &entry); more; more = Process32NextW(snapshot, &entry))
+			{
+				var exe = MemoryMarshal.CreateReadOnlySpanFromNullTerminated(entry.ExeFile);
+				// The first two entries of every list are the system itself.
+				if (entry.ProcessId > 4 && !exe.IsEmpty)
+				{
+					names.Add(exe.ToString());
+				}
+			}
+		}
+		finally
+		{
+			DirectInputNative.CloseHandle(snapshot);
+		}
+
+		return [..names];
+	}
+
 	private ReadOnlySpan<char> GetForegroundExecutable()
 	{
 		var window = GetForegroundWindow();

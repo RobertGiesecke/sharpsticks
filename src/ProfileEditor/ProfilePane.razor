@@ -7,16 +7,7 @@
 	<label for="pf-name" class="d">Name</label>
 	<input id="pf-name" data-action="Rename profile…" class="f" title="The name of this profile." value="@Work.Document.Name" @oninput="Rename" @onblur="Work.EndStep"/>
 
-	<span class="d">Starts</span>
-	<div class="pf-line">
-		@*TODO: the choice between "With a program" and "By hand", the list of programs, "Out of focus" and "Keep running
-		  while this editor is in focus", once the app starts and pauses profiles by program (library design, section 6c).
-		  Until then the validator warns about a profile that names programs. *@
-		<span id="pf-how">By hand</span>
-		<button class="b" id="pf-run" data-action="@(IsRunning ? "Stop profile" : "Start profile")" data-why="@WhyNotStart" title="@RunTip"
-		        disabled="@(CannotStart || _Toggling)" @onclick="ToggleRun">@(IsRunning ? "Stop" : "Start now")</button>
-		<span id="pf-state" class="@(IsRunning ? "live" : "d")">@StateText</span>
-	</div>
+	<StartSettings Work="Work" IsRunning="IsRunning" CannotStart="CannotStart" WhyNotStart="@WhyNotStart" RunTip="@RunTip" OnToggleRun="OnToggleRun" OnAsk="OnAsk"/>
 </div>
 <ExtensionsSection Work="Work" OnAsk="OnAsk"/>
 <div class="h">
@@ -90,7 +81,6 @@
 	private string? _Naming;
 
 	private bool _FocusName;
-	private bool _Toggling;
 	private ElementReference _List;
 
 	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
@@ -105,8 +95,6 @@
 	/// <summary>The tooltip of the button that starts and stops, here as in the header.</summary>
 	[Parameter] public string? RunTip { get; set; }
 
-	/// <summary>The name of the profile that runs, which can be another one.</summary>
-	[Parameter] public string? RunningProfile { get; set; }
 	[Parameter] public EventCallback OnToggleRun { get; set; }
 
 	/// <summary>Opens a list to choose from.</summary>
@@ -152,7 +140,6 @@
 
 	private string NowText => Work.Errors > 0 ? $"{Work.Errors} to fix" : IsRunning && ShowsRunning && Work.Pending > 0 ? $"{Work.Pending} not applied" : string.Empty;
 
-	private string StateText => IsRunning ? "Running" : RunningProfile is null ? "Not running" : $"Not running, {RunningProfile} is";
 
 	/// <summary>"2 changed · 11 to now". Empty until it is counted.</summary>
 	private (string Text, string? InFull) Counts(ListedVersion version)
@@ -212,12 +199,6 @@
 		Work.Edit(document => document.Name == name ? document : document with { Name = name }, "profile-name");
 	}
 
-	private async Task ToggleRun()
-	{
-		_Toggling = true;
-		await OnToggleRun.InvokeAsync();
-		_Toggling = false;
-	}
 
 	/// <param name="key">As in <see cref="PaneSelection.Version"/>.</param>
 	private static string RowId(string? key) => "pf-version-" + (key ?? "now");

@@ -86,5 +86,12 @@ public static class FakesRuntime
 
 		int IOutputRuntimeContext<FakeJoystickDevice, FakeOutputDevice>.ComputeWaitTimeoutMs() =>
 			_Implementation.ComputeWaitTimeoutMs();
+
+		bool IOutputRuntimeContext<FakeJoystickDevice, FakeOutputDevice>.IsPaused => _Implementation.IsPaused;
+
+		void IOutputRuntimeContext<FakeJoystickDevice, FakeOutputDevice>.Pause() => _Implementation.Pause();
+
+		void IOutputRuntimeContext<FakeJoystickDevice, FakeOutputDevice>.Resume(DebugLogger? debugLogger) =>
+			_Implementation.Resume(debugLogger);
 	}
 }

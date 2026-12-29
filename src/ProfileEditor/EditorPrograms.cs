@@ -1,0 +1,185 @@
+using System.Collections.Immutable;
+using System.Net.WebSockets;
+using System.Text.Json;
+using Microsoft.JSInterop;
+using SharpSticks.Profiles;
+
+namespace SharpSticks.ProfileEditor;
+
+// Profiles that start with a program: how the open one starts, which of two goes first, the settings page, and
+// telling the app while this page is in front.
+public partial class Editor
+{
+	private static readonly TimeSpan _FocusPoll = TimeSpan.FromMilliseconds(250);
+
+	private readonly CancellationTokenSource _FocusWatch = new();
+	private StartCommands _Start = null!;
+	private AutomationInfo? _Automation;
+	private bool _ShowSettings;
+	private (bool IsFocused, string? ProfileId)? _FocusTold;
+
+	private StartCommands NewStartCommands() => new()
+	{
+		Profiles = () => _Profiles ?? [],
+		Automation = () => _Automation,
+		Set = SetStartAsync,
+		Programs = ProgramsAsync,
+		Order = (first, second, remember) => PrecedenceAsync(first, second, json => json.WriteBoolean("remember", remember)),
+		Forget = (first, second) => PrecedenceAsync(first, second, static json => json.WriteBoolean("forget", true)),
+		Automatic = AutomaticAsync,
+		ShowSettings = ShowSettings,
+	};
+
+	/// <summary>What the header says in place of "Running" and "Not running". Null if one of those is right.</summary>
+	private string? RunText
+	{
+		get
+		{
+			if (OpenProfile is not { } profile || _Work is not { } work)
+			{
+				return null;
+			}
+
+			var isPlain = profile.Status is { State: ProfileRunState.Stopped, Program: null } or { State: ProfileRunState.Running, IsEditorOnly: false };
+			return isPlain ? null : StartText.State(profile, work.Activation, _Profiles?.FirstOrDefault(other => other.IsRunning && other.Id != profile.Id)?.Name);
+		}
+	}
+
+	private void ListenToPrograms(HostConnection host)
+	{
+		host.On("profile.activation", message =>
+		{
+			TakeStart(message);
+			StateHasChanged();
+		});
+		_ = WatchFocusAsync(host);
+	}
+
+	private void ShowSettings()
+	{
+		_Cards.Close();
+		_ShowSettings = true;
+		StateHasChanged();
+	}
+
+	private void CloseSettings()
+	{
+		_ShowSettings = false;
+		StateHasChanged();
+	}
+
+	private IEnumerable<Workspace> WorksOf(string profileId) =>
+		_Unapplied.Values.Append(_Work).OfType<Workspace>().Distinct().Where(work => ProfileIds.Comparer.Equals(work.ProfileId, profileId));
+
+	/// <param name="message">The event profile.activation, or the reply to the request.</param>
+	private void TakeStart(JsonElement message)
+	{
+		var activation = message.GetProperty("activation") is { ValueKind: JsonValueKind.Object } element ? ProfileJson.ParseActivation(element.GetRawText()) : null;
+		var (branch, revision, previous) = (message.GetProperty("branch").GetString(), message.GetProperty("revision").GetInt32(), message.GetProperty("previousRevision").GetInt32());
+		foreach (var work in WorksOf(message.GetProperty("profile").GetString()!))
+		{
+			// The stored profile is another one now, and nothing but this has changed in it.
+			work.SetStart(activation, work.Branch == branch && work.Revision == previous ? revision : null);
+		}
+	}
+
+	/// <summary>Another program has changed the profile's file, and with it perhaps how it starts.</summary>
+	private void TakeStartFromFile(JsonElement message)
+	{
+		if (message.TryGetProperty("cause", out var cause) && cause.GetString() == "file" && message.TryGetProperty("document", out var document)
+		    && document.ValueKind == JsonValueKind.Object)
+		{
+			var activation = document.TryGetProperty("activation", out var element) && element.ValueKind == JsonValueKind.Object
+				? ProfileJson.ParseActivation(element.GetRawText())
+				: null;
+			foreach (var work in WorksOf(message.GetProperty("profile").GetString()!))
+			{
+				work.SetStart(activation, null);
+			}
+		}
+	}
+
+	private Task SetStartAsync(Workspace work, ActivationDto? activation) => Try(async () =>
+	{
+		// The edits first: the app keeps the ones that wait as edits of the profile with the new start.
+		await SaveDraftAsync(work);
+		var reply = await _Host!.AskAsync("profile.activation", json =>
+		{
+			json.WriteString("profile", work.ProfileId);
+			json.WritePropertyName("activation");
+			if (activation is null)
+			{
+				json.WriteNullValue();
+			}
+			else
+			{
+				json.WriteRawValue(ProfileJson.Write(activation));
+			}
+		});
+		TakeStart(reply);
+		TakeProfiles(reply);
+	});
+
+	private async Task<ImmutableArray<ListedProgram>> ProgramsAsync()
+	{
+		try
+		{
+			var reply = await _Host!.AskAsync("processes.get");
+			return [..reply.GetProperty("programs").EnumerateArray().Select(static program => new ListedProgram(program.GetProperty("name").GetString()!, program.GetProperty("running").GetBoolean()))];
+		}
+		catch (Exception exception) when (exception is HostException or WebSocketException or OperationCanceledException or ObjectDisposedException)
+		{
+			return [];
+		}
+	}
+
+	private Task PrecedenceAsync(string first, string second, Action<Utf8JsonWriter> write) => Try(async () =>
+		TakeProfiles(await _Host!.AskAsync("profile.precedence", json =>
+		{
+			json.WriteString("first", first);
+			json.WriteString("second", second);
+			write(json);
+		})));
+
+	private Task AutomaticAsync() => Try(async () =>
+		await _Host!.AskAsync("profile.run", static json => json.WriteString("mode", "automatic")));
+
+	/// <summary>
+	/// Tells the app while this page is in front, and which profile it shows: a profile that pauses out of focus keeps
+	/// running then, to watch and adjust it. A page that is closed says nothing anymore, which the app takes as not in front.
+	/// </summary>
+	private async Task WatchFocusAsync(HostConnection host)
+	{
+		using var timer = new PeriodicTimer(_FocusPoll);
+		try
+		{
+			while (await timer.WaitForNextTickAsync(_FocusWatch.Token))
+			{
+				if (_Automation is null)
+				{
+					continue;
+				}
+
+				var now = (((IJSInProcessRuntime)Js).Invoke<bool>("document.hasFocus"), _Work?.ProfileId);
+				if (now == _FocusTold)
+				{
+					continue;
+				}
+
+				_FocusTold = now;
+				await host.AskAsync("editor.focus", json =>
+				{
+					json.WriteBoolean("focused", now.Item1);
+					if (now.Item2 is { } profileId)
+					{
+						json.WriteString("profile", profileId);
+					}
+				});
+			}
+		}
+		catch (Exception exception) when (exception is HostException or WebSocketException or OperationCanceledException or ObjectDisposedException)
+		{
+			// The connection is gone, which the page says by itself.
+		}
+	}
+}

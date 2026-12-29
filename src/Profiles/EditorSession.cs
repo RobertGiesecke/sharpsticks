@@ -20,6 +20,12 @@ public sealed record StoredProfile
 	/// <summary>The names of other files with the same id. The profile can't be started until they have another one.</summary>
 	public ImmutableArray<string> Twins { get; init; } = [];
 
+	/// <summary>The programs that start it. Empty if it starts by hand.</summary>
+	public ImmutableArray<string> Programs { get; init; } = [];
+
+	/// <summary>What it does right now, for the page. A store leaves it out: <see cref="IProfilePrograms"/> knows.</summary>
+	public ProfileRunStatus Status { get; init; } = ProfileRunStatus.Stopped;
+
 	/// <summary>The branch that runs. A store leaves this and <see cref="Branches"/> out: it has <see cref="IProfileStore.Branches"/>.</summary>
 	public string Open { get; init; } = BranchList.MainId;
 
@@ -361,6 +367,10 @@ public sealed partial class EditorSession(IProfileStore store, string token, IPr
 					"profile.validate" => Validate(root, id),
 					"profile.apply" => Apply(root, id),
 					"profile.run" => Run(root, id),
+					"profile.activation" => SetActivation(root, id),
+					"profile.precedence" => SetPrecedence(root, id),
+					"processes.get" => GetProcesses(id),
+					"editor.focus" => EditorFocus(root, id),
 					"profile.open" => OpenProfile(root, id),
 					"versions.list" => GetVersions(root, id),
 					"versions.get" => GetVersion(root, id),
@@ -415,9 +425,9 @@ public sealed partial class EditorSession(IProfileStore store, string token, IPr
 		});
 	}
 
-	private void WriteProfiles(Utf8JsonWriter json) => WriteProfiles(json, store);
+	private void WriteProfiles(Utf8JsonWriter json) => WriteProfiles(json, store, Services.Programs);
 
-	private static void WriteProfiles(Utf8JsonWriter json, IProfileStore store)
+	private static void WriteProfiles(Utf8JsonWriter json, IProfileStore store, IProfilePrograms? programs)
 	{
 		json.WriteStartArray("profiles");
 		foreach (var profile in store.List())
@@ -426,8 +436,7 @@ public sealed partial class EditorSession(IProfileStore store, string token, IPr
 			json.WriteString("profile", profile.Id);
 			json.WriteString("name", profile.Name);
 			json.WriteString("file", profile.File);
-			// The other states of the design (waiting, paused, queued, blocked) come with program triggers.
-			json.WriteString("state", profile.IsRunning ? "running" : "stopped");
+			WriteRunState(json, profile, programs);
 			if (!profile.Twins.IsEmpty)
 			{
 				json.WriteStartArray("twins");
@@ -444,6 +453,7 @@ public sealed partial class EditorSession(IProfileStore store, string token, IPr
 		}
 
 		json.WriteEndArray();
+		WriteAutomation(json, programs);
 	}
 
 	private string GetProfile(JsonElement root, long? id)
@@ -544,6 +554,7 @@ public sealed partial class EditorSession(IProfileStore store, string token, IPr
 		}
 
 		var serial = SerialOf(root);
+		document = WithOwnStart(document);
 		return WithCustomCode(document) is { } custom
 			? AfterBuild(id, custom, problems => ApplyChecked(id, profileId, branch, document, problems, based, serial, makesOpen))
 			: ApplyChecked(id, profileId, branch, document, Check(document), based, serial, makesOpen);
@@ -672,6 +683,14 @@ public sealed partial class EditorSession(IProfileStore store, string token, IPr
 			case "stop":
 				control.Stop();
 				break;
+			case "automatic":
+				if (Services.Programs is not { } programs)
+				{
+					return Error(id, "run.unavailable", "Programs start no profiles here.");
+				}
+
+				programs.Automatic();
+				break;
 			case "manual":
 				var profileId = ProfileId(root);
 				if (store.Read(profileId) is not { } stored)
@@ -730,8 +749,7 @@ public sealed partial class EditorSession(IProfileStore store, string token, IPr
 					});
 				}
 			default:
-				//TODO: "automatic", once programs can start profiles.
-				return Error(id, "request.invalid", "The mode is manual or stop.");
+				return Error(id, "request.invalid", "The mode is manual, stop or automatic.");
 		}
 
 		return Reply(id, static _ => { });

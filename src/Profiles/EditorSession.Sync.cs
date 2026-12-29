@@ -19,6 +19,7 @@ public sealed partial class EditorSession
 	{
 		if (_Number == 0)
 		{
+			Sessions.Programs ??= Services.Programs;
 			_Number = Sessions.Join(this);
 			OnClose(() => Sessions.Leave(this));
 		}
@@ -58,7 +59,7 @@ public sealed partial class EditorSession
 		var message = Message("profiles.changed", null, json =>
 		{
 			WriteBy(json, by);
-			WriteProfiles(json, store);
+			WriteProfiles(json, store, sessions.Programs);
 			json.WriteStartArray("removed");
 			foreach (var profileId in removed)
 			{

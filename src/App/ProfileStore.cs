@@ -28,6 +28,7 @@ internal sealed partial class ProfileStore(ProfileCatalog catalog, Func<ProfileE
 				File = Path.GetFileName(group.First().Path),
 				IsRunning = group.Any(entry => string.Equals(entry.Path, runningPath, StringComparison.OrdinalIgnoreCase)),
 				Twins = [..group.Skip(1).Select(static entry => Path.GetFileName(entry.Path))],
+				Programs = group.First().Activation?.Programs ?? [],
 			}),
 		];
 	}

@@ -1,0 +1,76 @@
+@* Where an output axis stays while the profile is paused, in the details of the axis in the Outputs tab. Only a profile that pauses out of focus has it. *@
+<label class="while-paused" title="Where this axis stays while the profile is paused, because its program is not in focus. At rest is what it sends with its input let go.">
+	<span class="d">While paused</span>
+	<span class="while-paused-fields">
+		<select class="f" id="while-paused" data-action="Choose where the axis stays while paused…" value="@Choice" @onchange="Choose">
+			<option value="rest">At rest</option>
+			<option value="keep">Keep its value</option>
+			<option value="center">Center</option>
+			<option value="min">Lowest</option>
+			<option value="max">Highest</option>
+			<option value="value">A value</option>
+		</select>
+		@if (Current is { Output: BlockedAxisBehavior.Value })
+		{
+			<input class="f m" id="while-paused-value" type="number" aria-label="Value while paused" title="From -1 to 1." min="-1" max="1" step="0.05" value="@Number(Current.Value ?? 0.0)"
+			       @onchange="SetValue" @onblur="Work.EndStep"/>
+		}
+	</span>
+</label>
+
+@code {
+	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+	[Parameter, EditorRequired] public AxisTargetDto Target { get; set; } = null!;
+
+	/// <summary>As it is written in a profile, such as "slider1".</summary>
+	private string Key => Target.Axis.ToString() is var name ? char.ToLowerInvariant(name[0]) + name[1..] : string.Empty;
+
+	private PausedAxisDto? Current => Work.Document.Outputs?.GetValueOrDefault(Target.Output)?.WhilePaused?.GetValueOrDefault(Key);
+
+	private string Choice => Current?.Output switch
+	{
+		null => "rest",
+		BlockedAxisBehavior.Keep => "keep",
+		BlockedAxisBehavior.Center => "center",
+		BlockedAxisBehavior.Min => "min",
+		BlockedAxisBehavior.Max => "max",
+		_ => "value",
+	};
+
+	private static string Number(double value) => value.ToString("0.###", CultureInfo.InvariantCulture);
+
+	private void Choose(ChangeEventArgs args) => Set((string?)args.Value switch
+	{
+		"keep" => new() { Output = BlockedAxisBehavior.Keep },
+		"center" => new() { Output = BlockedAxisBehavior.Center },
+		"min" => new() { Output = BlockedAxisBehavior.Min },
+		"max" => new() { Output = BlockedAxisBehavior.Max },
+		"value" => new() { Output = BlockedAxisBehavior.Value, Value = 0.0 },
+		_ => null,
+	});
+
+	private void SetValue(ChangeEventArgs args)
+	{
+		if (double.TryParse((string?)args.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var value))
+		{
+			Set(new() { Output = BlockedAxisBehavior.Value, Value = Math.Clamp(value, -1.0, 1.0) });
+		}
+	}
+
+	private void Set(PausedAxisDto? paused)
+	{
+		var (output, key) = (Target.Output, Key);
+		Work.Edit(document =>
+		{
+			if (document.Outputs?.GetValueOrDefault(output) is not { } device)
+			{
+				return document;
+			}
+
+			var all = device.WhilePaused ?? ImmutableSortedDictionary<string, PausedAxisDto>.Empty;
+			all = paused is null ? all.Remove(key) : all.SetItem(key, paused);
+			return document with { Outputs = document.Outputs.SetItem(output, device with { WhilePaused = all.IsEmpty ? null : all }) };
+		});
+		Work.EndStep();
+	}
+}

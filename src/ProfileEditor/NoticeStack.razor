@@ -1,6 +1,7 @@
 @* The notices at the bottom right, one above the other. Each has its buttons and one that closes it. *@
 @implements IDisposable
 <div class="toasts" role="status">
+	@ChildContent
 	@foreach (var notice in Notices.Items)
 	{
 		<div class="toast @(notice.Kind switch { NoticeKind.Done => "done", NoticeKind.Ask => "ask", _ => "bad" })" @key="notice.Key" data-about="@notice.About"
@@ -19,6 +20,9 @@
 
 @code {
 	[Parameter, EditorRequired] public Notices Notices { get; set; } = null!;
+
+	/// <summary>A question that is more than a text with buttons. It stands above the notices.</summary>
+	[Parameter] public RenderFragment? ChildContent { get; set; }
 
 	private Notices? _Watched;
 

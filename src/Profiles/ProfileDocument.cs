@@ -152,12 +152,53 @@ public enum UnfocusedBehavior
 	KeepRunning,
 }
 
-/// <summary>Which programs start the profile.</summary>
+/// <summary>Which programs start the profile. It belongs to the profile, not to a branch or a version of it.</summary>
 public sealed record ActivationDto
 {
+	/// <summary>File names. Any of them running is enough. None: the profile only starts by hand.</summary>
 	public ImmutableArray<string>? Programs { get; init; }
+
+	/// <summary>Not set: <see cref="UnfocusedBehavior.Pause"/>.</summary>
 	public UnfocusedBehavior? WhenUnfocused { get; init; }
+
+	/// <summary>Not set: true. Editing takes the focus away from the game.</summary>
 	public bool? RunWhileEditorFocused { get; init; }
+
+	/// <summary>Whether a program starts the profile.</summary>
+	[JsonIgnore]
+	public bool HasPrograms => Programs is { IsDefaultOrEmpty: false };
+
+	/// <summary>Whether the profile pauses while none of its programs is in front.</summary>
+	[JsonIgnore]
+	public bool Pauses => HasPrograms && WhenUnfocused != UnfocusedBehavior.KeepRunning;
+
+	/// <summary>Whether <paramref name="fileName"/> is one of the programs: upper and lower case are equal, and ".exe" may be left out.</summary>
+	public bool Names(string fileName)
+	{
+		foreach (var program in Programs.OrEmpty())
+		{
+			if (ProgramNames.AreEqual(program, fileName))
+			{
+				return true;
+			}
+		}
+
+		return false;
+	}
+}
+
+/// <summary>The rules of <c>ProcessEvents.For</c> for the name of a program.</summary>
+public static class ProgramNames
+{
+	public static bool AreEqual(string one, string other) =>
+		Key(one).Equals(Key(other), StringComparison.OrdinalIgnoreCase);
+
+	/// <summary>What two names of the same program have in common.</summary>
+	public static string Key(string name)
+	{
+		var trimmed = name.Trim();
+		return trimmed.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? trimmed[..^4] : trimmed;
+	}
 }
 
 public sealed record DeviceDto
@@ -229,4 +270,19 @@ public sealed record OutputDto
 	public int? ButtonCount { get; init; }
 	public ImmutableSortedDictionary<string, string>? AxisNames { get; init; }
 	public ImmutableSortedDictionary<string, string>? ButtonNames { get; init; }
+
+	/// <summary>
+	/// By axis: where it stays while the profile is paused. An axis without an entry goes to what its route gives for
+	/// a neutral input, so a throttle would drop.
+	/// </summary>
+	public ImmutableSortedDictionary<string, PausedAxisDto>? WhilePaused { get; init; }
+}
+
+/// <summary>What an output axis does while the profile is paused.</summary>
+public sealed record PausedAxisDto
+{
+	public required BlockedAxisBehavior Output { get; init; }
+
+	/// <summary>From -1 to 1, for <see cref="BlockedAxisBehavior.Value"/>.</summary>
+	public double? Value { get; init; }
 }

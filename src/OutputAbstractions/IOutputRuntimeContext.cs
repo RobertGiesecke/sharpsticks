@@ -22,4 +22,22 @@ public interface IOutputRuntimeContext<TInputDevice, TOutputDevice> : IRuntimeCo
 	/// driving the real wait loop.
 	/// </summary>
 	int ComputeWaitTimeoutMs();
+
+	/// <summary>Whether <see cref="Pause"/> was called and <see cref="Resume"/> wasn't yet.</summary>
+	bool IsPaused { get; }
+
+	/// <summary>
+	/// Lets everything go, without anything happening because of it: macros end without their release part, keys,
+	/// mouse buttons and output buttons go up, and each output axis goes to what its route gives for a neutral input,
+	/// or to what <c>WhilePaused</c> says. The layer stays. <see cref="Run"/> does this by itself for
+	/// <c>PauseWhen</c> and <c>PauseUnless</c>; call it only if you call <see cref="ProcessFrame"/> yourself, and
+	/// then no frame until <see cref="Resume"/>.
+	/// </summary>
+	void Pause();
+
+	/// <summary>
+	/// Goes on with one frame: positions are read fresh, layer holds follow the buttons as they are now, and a
+	/// button that is down is no new press.
+	/// </summary>
+	void Resume(DebugLogger? debugLogger = null);
 }

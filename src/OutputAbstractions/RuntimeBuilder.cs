@@ -2,6 +2,8 @@
 
 public static class RuntimeBuilder
 {
+	private static readonly TimeSpan DefaultPauseDelay = TimeSpan.FromMilliseconds(200);
+
 	public readonly record struct BuildOptions<TInputDevice, TOutputDevice>()
 		where TInputDevice : JoystickDevice
 		where TOutputDevice : OutputDevice
@@ -61,6 +63,28 @@ public static class RuntimeBuilder
 		/// reset state: for taking over from another process that has just given them up.
 		/// </summary>
 		public bool KeepOutputValues { get; init; }
+
+		/// <summary>
+		/// Pauses the profile while this holds, for example while another program is in front:
+		/// <c>PauseWhen = ProcessEvents.For("Editor.exe").Focused</c>. See
+		/// <see cref="IOutputRuntimeContext{TInputDevice,TOutputDevice}.Pause"/> for what a pause does.
+		/// </summary>
+		public IConditionSource? PauseWhen { get; init; }
+
+		/// <summary>
+		/// Pauses the profile while this does not hold: <c>PauseUnless = ProcessEvents.For("Game.exe").Focused</c>
+		/// lets everything go while the game is not in front. With <see cref="PauseWhen"/> too, either one pauses.
+		/// </summary>
+		public IConditionSource? PauseUnless { get; init; }
+
+		/// <summary>
+		/// How long a reason to pause must last before the profile pauses. Focus often leaves for a moment, for
+		/// example when a notification opens. It goes on at once. 200 ms if not set.
+		/// </summary>
+		public TimeSpan? PauseDelay { get; init; }
+
+		/// <summary>Output axes that don't go to their neutral position while paused, such as a throttle that stays.</summary>
+		public ImmutableArray<PausedAxisOutput> WhilePaused { get; init; } = [];
 
 		public required ImmutableArray<TInputDevice> ConnectedDevices { get; init; }
 		public ImmutableArray<IConfigurableRoute> Routes { get; init; } = [];
@@ -437,6 +461,20 @@ public static class RuntimeBuilder
 					foreach (var circle in circles)
 					{
 						Console.Error.WriteLine(circle);
+					}
+
+					if (options.PauseWhen is not null || options.PauseUnless is not null || !options.WhilePaused.IsDefaultOrEmpty)
+					{
+						try
+						{
+							runtime.UsePause(options.PauseWhen, options.PauseUnless, options.PauseDelay ?? DefaultPauseDelay, options.WhilePaused);
+						}
+						catch
+						{
+							// It owns the macro engine and the host inputs already. The devices are closed by the callers.
+							runtime.DisposeWithoutDevices();
+							throw;
+						}
 					}
 
 					return runtime;

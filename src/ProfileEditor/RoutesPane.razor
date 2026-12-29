@@ -26,8 +26,8 @@
 	}
 
 	var isPart = _Window.IsPart;
-	var rows = isPart ? _Found.GetRange(_Window.First, _Window.End - _Window.First) : _Found;
-	var number = _Window.First;
+	var first = _Window.First;
+	var rows = isPart ? _Found.GetRange(first, _Window.End - first) : _Found;
 }
 <div class="rt-list" id="routes-list" @ref="_List" tabindex="0" @onkeydown="OnKeyAsync" @onclick="FocusListAsync" aria-rowcount="@(isPart ? _Found.Count : null)"
      role="grid" aria-label="Routes. Type to filter, arrows to move, Enter to override an inherited route, Delete to remove one of this mode.">
@@ -36,11 +36,10 @@
 		{
 			<div style="height: @(_Window.Above)px" aria-hidden="true"></div>
 		}
-		@foreach (var found in rows)
+		@foreach (var (index, found) in rows.Index())
 		{
-			number++;
 			<RouteRowLine @key="(_LayerId, found.View.Route.Id)" View="found.View" InputHits="found.InputHits" OutputHits="found.OutputHits"
-			              Number="@(isPart ? number : null)" Reveals="_Reveals" Selected="found.View.Route.Id == Work.RouteId" OnPick="Pick" OnOpen="Open"/>
+			              Number="@(isPart ? first + index + 1 : null)" Reveals="_Reveals" Selected="found.View.Route.Id == Work.RouteId" OnPick="Pick" OnOpen="Open"/>
 		}
 		@if (isPart)
 		{

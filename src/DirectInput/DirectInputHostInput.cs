@@ -21,4 +21,6 @@ public sealed class DirectInputHostInput : IHostInputFactory
 
 	public IRuntimeCondition OpenProcessCondition(ProcessCondition condition, EventWaitHandle changed) =>
 		WindowsProcessWatcher.Instance.Open(condition, changed);
+
+	public IReadOnlyList<string> RunningPrograms() => WindowsProcessWatcher.RunningPrograms();
 }

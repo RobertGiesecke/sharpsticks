@@ -30,6 +30,44 @@ public static class ProfileJson
 	public static string Write(ProfileDocument document) =>
 		JsonSerializer.Serialize(document, ProfileJsonContext.Default.ProfileDocument);
 
+	/// <exception cref="ProfileException">The text doesn't say how a profile starts.</exception>
+	public static ActivationDto? ParseActivation(string json)
+	{
+		try
+		{
+			return JsonSerializer.Deserialize(json, ProfileJsonContext.Default.ActivationDto);
+		}
+		catch (JsonException exception)
+		{
+			throw new ProfileException(new ProfileProblem
+			{
+				Severity = ProblemSeverity.Error, Code = "activation.unreadable", Path = "activation", Message = exception.Message,
+			});
+		}
+	}
+
+	public static string Write(ActivationDto activation) => JsonSerializer.Serialize(activation, ProfileJsonContext.Default.ActivationDto);
+
+	/// <exception cref="ProfileException">The text is no settings file.</exception>
+	public static AppSettingsDocument ParseSettings(string json)
+	{
+		try
+		{
+			return JsonSerializer.Deserialize(json, ProfileJsonContext.Default.AppSettingsDocument)
+			       ?? throw new JsonException("The settings are empty.");
+		}
+		catch (JsonException exception)
+		{
+			throw new ProfileException(new ProfileProblem
+			{
+				Severity = ProblemSeverity.Error, Code = "settings.unreadable", Path = string.Empty, Message = exception.Message,
+			});
+		}
+	}
+
+	public static string Write(AppSettingsDocument document) =>
+		JsonSerializer.Serialize(document, ProfileJsonContext.Default.AppSettingsDocument);
+
 	public static string Write(DeviceFileDocument document) =>
 		JsonSerializer.Serialize(document, ProfileJsonContext.Default.DeviceFileDocument);
 
@@ -163,6 +201,8 @@ public static class ProfileJson
 	])]
 [JsonSerializable(typeof(ProfileDocument))]
 [JsonSerializable(typeof(DeviceFileDocument))]
+[JsonSerializable(typeof(AppSettingsDocument))]
+[JsonSerializable(typeof(ActivationDto))]
 [JsonSerializable(typeof(JsonObject))]
 [JsonSerializable(typeof(JsonNode))]
 internal sealed partial class ProfileJsonContext : JsonSerializerContext;

@@ -173,10 +173,17 @@ public static partial class ProfileValidator
 				return;
 			}
 
-			Warning("activation.unsupported", "activation", "Programs can't start a profile yet. Start it by hand.");
 			for (var index = 0; index < programs.Length; index++)
 			{
 				CheckProgram(programs[index], $"activation.programs[{index}]");
+				for (var earlier = 0; earlier < index; earlier++)
+				{
+					if (ProgramNames.AreEqual(programs[earlier], programs[index]))
+					{
+						Warning("program.duplicate", $"activation.programs[{index}]", $"'{programs[index]}' is listed twice.");
+						break;
+					}
+				}
 			}
 		}
 
@@ -314,6 +321,28 @@ public static partial class ProfileValidator
 					if (!ControlNames.TryParseAxis(name, out _))
 					{
 						Error("axis.unknown", $"{path}.axisNames.{name}", $"There is no axis '{name}'.");
+					}
+				}
+
+				foreach (var (name, paused) in output.WhilePaused ?? ImmutableSortedDictionary<string, PausedAxisDto>.Empty)
+				{
+					var pausedPath = $"{path}.whilePaused.{name}";
+					if (!ControlNames.TryParseAxis(name, out _))
+					{
+						Error("axis.unknown", pausedPath, $"There is no axis '{name}'.");
+					}
+
+					switch (paused)
+					{
+						case { Output: BlockedAxisBehavior.Value, Value: null }:
+							Error("value.missing", pausedPath, "An axis with a custom value while paused needs that value.");
+							break;
+						case { Output: BlockedAxisBehavior.Value, Value: { } value }:
+							CheckRange(value, -1, 1, $"{pausedPath}.value");
+							break;
+						case { Value: not null }:
+							Error("value.unexpected", $"{pausedPath}.value", "Only a custom value while paused has a value.");
+							break;
 					}
 				}
 			}

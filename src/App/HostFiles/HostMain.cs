@@ -36,16 +36,17 @@ internal static class HostMain
 					Console.SetError(log);
 				});
 			// The kinds are loaded where an exception still becomes a message for the user.
-			case ["run", var path, RunnerCommand.SupervisedOption]:
+			case ["run", var path, RunnerCommand.SupervisedOption, RunnerCommand.WatchOption]:
+				return RunnerLoop.Run(() => ProfileRuntime.Watch<TInputDevice>(LoadedProfile.Load(path), LoadKinds()),
+					SupervisedRunnerHost.OnConsole());
+			case ["run", var path, RunnerCommand.SupervisedOption, .. var options] when RunSteering.FromOptions(options) is { } steering:
+				var host = SupervisedRunnerHost.OnConsole(steering);
 				// Kept open over the states of the profile, so that an Apply doesn't let go of anything.
 				ProfileOutputs<TOutputDevice>? outputs = null;
 				return RunnerLoop.Run(
 					() => ProfileRuntime.Build<TInputDevice, TOutputDevice>(LoadedProfile.Load(path), outputs ??= ProfileRuntime.KeepOutputs<TOutputDevice>(),
-						LoadKinds()),
-					SupervisedRunnerHost.OnConsole(), () => outputs);
-			case ["run", var path, RunnerCommand.SupervisedOption, RunnerCommand.WatchOption]:
-				return RunnerLoop.Run(() => ProfileRuntime.Watch<TInputDevice>(LoadedProfile.Load(path), LoadKinds()),
-					SupervisedRunnerHost.OnConsole());
+						LoadKinds(), options: host.Options),
+					host, () => outputs);
 			default:
 				Console.Error.WriteLine("SharpSticks starts this program by itself.");
 				return WrongUsage;

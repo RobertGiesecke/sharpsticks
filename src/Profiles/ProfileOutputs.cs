@@ -11,7 +11,8 @@ public sealed class ProfileOutputs<TOutputDevice> : IDisposable
 	public ProfileOutputs(IOutputDeviceFactory<TOutputDevice> factory)
 	{
 		Devices = new(factory);
-		HeldInputs = factory.InputSynthesizer is { } synthesizer ? new(synthesizer) : null;
+		// Through the gate, so that a profile that runs only for its editor sends nothing.
+		HeldInputs = factory.InputSynthesizer is { } synthesizer ? new(new HeldBackInput(synthesizer)) : null;
 	}
 
 	internal KeptOutputDevices<TOutputDevice> Devices { get; }

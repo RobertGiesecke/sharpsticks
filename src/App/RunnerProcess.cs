@@ -22,10 +22,21 @@ internal sealed record RunnerCommand(string Path, bool IsWatch)
 	/// <summary>No output device is opened, and neither the mouse nor the keyboard is used.</summary>
 	public const string WatchOption = "--watch";
 
+	/// <summary>The profile opens its devices and waits: everything is let go until it is told to go on.</summary>
+	public const string PausedOption = "--paused";
+
+	/// <summary>Keys and mouse actions are worked out and not sent, until it is told otherwise.</summary>
+	public const string HeldBackOption = "--held-back";
+
 	/// <summary>The program with the user's code, for a profile that needs it. Null for the app itself.</summary>
 	public HostProgram? Host { get; init; }
 
-	public string[] Arguments => IsWatch ? ["run", Path, SupervisedOption, WatchOption] : ["run", Path, SupervisedOption];
+	/// <summary>How it starts. A profile that is only watched sends nothing anyway.</summary>
+	public RunSteering Steering { get; init; }
+
+	public string[] Arguments => IsWatch
+		? ["run", Path, SupervisedOption, WatchOption]
+		: ["run", Path, SupervisedOption, ..Steering.IsPaused ? [PausedOption] : (ReadOnlySpan<string>)[], ..Steering.HoldsInputBack ? [HeldBackOption] : (ReadOnlySpan<string>)[]];
 }
 
 /// <summary>A program that the app has built. It takes the same arguments as the app's own <c>run</c>.</summary>

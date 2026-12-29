@@ -1,0 +1,38 @@
+@* Which of the profiles that want to run goes first: one button per profile. Not answering is allowed. *@
+<div class="order-ask" id="@Id" role="group" aria-label="Which profile goes first">
+	<span class="order-text">@Text</span>
+	<div class="order-buttons">
+		@foreach (var profile in Profiles)
+		{
+			<button class="b" data-profile="@profile" title="@($"{Commands.NameOf(profile)} goes first. The other one doesn’t run while it does.")" disabled="@_Busy" @onclick="() => ChooseAsync(profile)">@Commands.NameOf(profile)</button>
+		}
+	</div>
+	@if (AsksToRemember)
+	{
+		<label class="order-remember" title="You can change the order later under Profile."><input type="checkbox" @bind="_Remember"/>Remember this order</label>
+	}
+</div>
+
+@code {
+	private bool _Remember = true;
+	private bool _Busy;
+
+	[CascadingParameter] public StartCommands Commands { get; set; } = null!;
+	[Parameter] public string? Id { get; set; }
+	[Parameter, EditorRequired] public string Text { get; set; } = null!;
+	[Parameter, EditorRequired] public ImmutableArray<string> Profiles { get; set; }
+
+	/// <summary>False where the answer is a setting anyway.</summary>
+	[Parameter] public bool AsksToRemember { get; set; }
+
+	private async Task ChooseAsync(string first)
+	{
+		_Busy = true;
+		foreach (var other in Profiles.Where(other => other != first))
+		{
+			await Commands.Order(first, other, !AsksToRemember || _Remember);
+		}
+
+		_Busy = false;
+	}
+}

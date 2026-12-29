@@ -1003,9 +1003,22 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 				handles.Add(_Tuning.Changed);
 			}
 
+			foreach (var condition in (ReadOnlySpan<IRuntimeCondition?>)[_PauseWhen, _PauseUnless])
+			{
+				if (condition?.Changed is { } changed && !handles.Contains(changed))
+				{
+					handles.Add(changed);
+				}
+			}
+
 			handles.Add(cancellationToken.WaitHandle);
 			var waitHandles = handles.ToArray();
 			var cancelIndex = waitHandles.Length - 1;
+			if (_PauseWhen is not null || _PauseUnless is not null)
+			{
+				RunPausing(waitHandles, debugLogger);
+				return;
+			}
 
 			while (true)
 			{
@@ -1085,6 +1098,35 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 			tuning.ApplyPending();
 		}
 
+		ReadInputs();
+		ResolveSources();
+		SelectLayer();
+		var shouldLogNow = debugLogger?.ShouldLogNow() is true;
+
+		_Macros?.Step(_Frame, _ActiveSelection.Macros);
+		SelectLayer();
+		StepAxisZones();
+		ApplyButtons(shouldLogNow ? debugLogger : null);
+		if (_Trace is { } trace)
+		{
+			ApplyAxesTraced(trace, shouldLogNow ? debugLogger : null);
+		}
+		else
+		{
+			ApplyAxes(shouldLogNow ? debugLogger : null);
+			StepMouseAxes();
+			StepScrollAxes();
+		}
+
+		// Commit this frame's synthesized events (macro keys + mouse moves/buttons/scroll)
+		// in one batch. No-op when no synthesizer is configured or none were emitted.
+		_InputSynthesizer?.Flush();
+	}
+
+	/// <summary>The state of every device as it is now.</summary>
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	private void ReadInputs()
+	{
 		var currentStates = _CurrentStates;
 		currentStates.AsSpan().Clear();
 
@@ -1113,29 +1155,6 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 			_KeyboardState = ReadHostState(_Keyboard.TryReadState(out var keyboardState, out var keyboardError),
 				keyboardState, keyboardError, KeyboardFailureKey);
 		}
-
-		ResolveSources();
-		SelectLayer();
-		var shouldLogNow = debugLogger?.ShouldLogNow() is true;
-
-		_Macros?.Step(_Frame, _ActiveSelection.Macros);
-		SelectLayer();
-		StepAxisZones();
-		ApplyButtons(shouldLogNow ? debugLogger : null);
-		if (_Trace is { } trace)
-		{
-			ApplyAxesTraced(trace, shouldLogNow ? debugLogger : null);
-		}
-		else
-		{
-			ApplyAxes(shouldLogNow ? debugLogger : null);
-			StepMouseAxes();
-			StepScrollAxes();
-		}
-
-		// Commit this frame's synthesized events (macro keys + mouse moves/buttons/scroll)
-		// in one batch. No-op when no synthesizer is configured or none were emitted.
-		_InputSynthesizer?.Flush();
 	}
 
 	private T? ReadHostState<T>(bool succeeded, T state, string? error, int failureKey) where T : struct
@@ -1661,6 +1680,8 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 			slot.Condition.Dispose();
 		}
 
+		_PauseWhen?.Dispose();
+		_PauseUnless?.Dispose();
 		_ConditionChanged?.Dispose();
 
 		if (_OwnsDevices)

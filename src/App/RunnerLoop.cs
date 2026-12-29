@@ -36,6 +36,7 @@ internal static class RunnerLoop
 			var profile = build();
 			try
 			{
+				host.OfferHoldBack(holdsBack => profile.HoldsInputBack = holdsBack);
 				host.OfferTelemetry(profile.ReportTo);
 				host.Report(new(RunnerStatus.Running));
 				if (!isWatch && keptOutputs is null)

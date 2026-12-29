@@ -1,0 +1,289 @@
+namespace SharpSticks.OutputAbstractions;
+
+// Pausing: everything is let go without doing anything, and the layer stays. A runtime that is never paused
+// pays nothing for it: ProcessFrame doesn't know about it, and Run chooses its loop once.
+public sealed partial class Runtime<TInputDevice, TOutputDevice>
+{
+	/// <summary>How often a paused loop looks at a condition that can't wake it.</summary>
+	private const int PausePollMs = 50;
+
+	private IRuntimeCondition? _PauseWhen;
+	private IRuntimeCondition? _PauseUnless;
+	private long _PauseDelayTicks;
+	private long _PausedSince;
+
+	/// <summary>By place in <see cref="LayerRoutingTable.AxisOutputs"/>. Null where the axis goes to what a neutral input gives.</summary>
+	private BlockedAxisOutput?[] _WhilePaused = [];
+
+	public bool IsPaused { get; private set; }
+
+	/// <summary>Called once by the builder, before the first frame.</summary>
+	/// <exception cref="NotSupportedException">The platform can't tell whether a condition holds.</exception>
+	internal void UsePause(IConditionSource? when, IConditionSource? unless, TimeSpan delay, ImmutableArray<PausedAxisOutput> whilePaused)
+	{
+		if (!whilePaused.IsDefaultOrEmpty)
+		{
+			var outputs = _LayerTable.AxisOutputs;
+			_WhilePaused = new BlockedAxisOutput?[outputs.Length];
+			for (var place = 0; place < outputs.Length; place++)
+			{
+				var route = _AxisRoutes[outputs[place]];
+				foreach (var paused in whilePaused)
+				{
+					if (paused.Output.OutputDeviceId == route.OutputDevice.DeviceId && paused.Output.Axis == route.OutputAxis)
+					{
+						_WhilePaused[place] = paused.Position;
+					}
+				}
+			}
+		}
+
+		_PauseDelayTicks = (long)(delay.TotalSeconds * _Time.Frequency);
+		if (when is null && unless is null)
+		{
+			return;
+		}
+
+		// Programs wake the loop through the one event that all of its conditions share: a wait takes only 64 handles.
+		var hostInput = _HostInput is null ? null : new SharedConditionHostInput(_HostInput, _ConditionChanged ??= new(false));
+		_PauseWhen = when?.OpenCondition(hostInput);
+		_PauseUnless = unless?.OpenCondition(hostInput);
+	}
+
+	private bool IsPauseWanted => _PauseWhen?.IsActive == true || _PauseUnless?.IsActive == false;
+
+	/// <summary>
+	/// Lets everything go, without anything happening because of it: macros end without their release part, keys,
+	/// mouse buttons and output buttons go up, and each output axis goes to what its route gives for a neutral input,
+	/// or to what was set for it. The layer stays. Until <see cref="Resume(DebugLogger?)"/>, don't call <see cref="ProcessFrame"/>.
+	/// </summary>
+	public void Pause()
+	{
+		if (IsPaused)
+		{
+			return;
+		}
+
+		IsPaused = true;
+		_PausedSince = _Time.GetTimestamp();
+		_Macros?.CancelAll();
+
+		// Only at the sinks. Who presses what stays counted, so that a button that is still held is down again afterwards.
+		var states = _OutputButtonStates;
+		for (var index = 0; index < states.Length; index++)
+		{
+			if (states[index].LastApplied)
+			{
+				states[index].LastApplied = false;
+				_Sinks[index].SetButtonState(false);
+			}
+		}
+
+		PauseAxisOutputs();
+		_InputSynthesizer?.Flush();
+	}
+
+	private void PauseAxisOutputs()
+	{
+		var outputs = _LayerTable.AxisOutputs;
+		for (var place = 0; place < outputs.Length; place++)
+		{
+			var state = _ActiveSelection.Outputs[place];
+			var target = _AxisRoutes[outputs[place]];
+			if (place < _WhilePaused.Length && _WhilePaused[place] is { } chosen)
+			{
+				// An axis that a block keeps where it was has no value to come back to.
+				if (!chosen.IsKept && (state.Route >= 0 || !state.Rest.IsKept))
+				{
+					target.OutputDevice.SetAxisValue(target.OutputAxis, chosen.Position);
+				}
+
+				continue;
+			}
+
+			if (state.Route < 0)
+			{
+				continue;
+			}
+
+			var route = _AxisRoutes[state.Route];
+			var neutral = route.Offset;
+			if (route.RuntimeModifier is { } modifier)
+			{
+				// Only asked: the time it stands still must not pass for it, and its state belongs to the real input.
+				neutral = modifier.Apply(neutral, _Frame, ApplyMode.Peek);
+			}
+
+			route.OutputDevice.SetAxisValue(route.OutputAxis, neutral);
+		}
+	}
+
+	/// <summary>
+	/// Goes on after <see cref="Pause"/> with one frame: positions are read fresh, the time in between didn't pass for
+	/// the modifiers, layer holds follow the buttons as they are now, and a button that is down is no new press.
+	/// </summary>
+	public void Resume(DebugLogger? debugLogger = null)
+	{
+		if (!IsPaused)
+		{
+			return;
+		}
+
+		IsPaused = false;
+		var now = _Time.GetTimestamp();
+		var active = _ActiveSelection;
+		for (var index = 0; index < _AxisRoutes.Length; index++)
+		{
+			if (active.Axes[index])
+			{
+				Resume(_AxisRoutes[index].RuntimeModifier, _PausedSince, now);
+			}
+		}
+
+		for (var index = 0; index < _MouseAxisRoutes.Length; index++)
+		{
+			if (active.Mouse[index])
+			{
+				Resume(_MouseAxisRoutes[index].RuntimeModifier, _PausedSince, now);
+			}
+		}
+
+		for (var index = 0; index < _ScrollAxisRoutes.Length; index++)
+		{
+			if (active.Scroll[index])
+			{
+				Resume(_ScrollAxisRoutes[index].RuntimeModifier, _PausedSince, now);
+			}
+		}
+
+		// The mouse has moved for somebody else in the meantime.
+		_HasLastMouseState = false;
+		_MouseMoveHasLast = false;
+		_ScrollHasLast = false;
+
+		ReadInputs();
+		ResolveSources();
+		var frame = _Frame;
+		foreach (var cycle in _LayerCycles)
+		{
+			cycle.WasPressed = frame.IsButtonPressed(cycle.Source);
+		}
+
+		_Macros?.TakeTriggers(frame);
+		RestAxisOutputsAfterPause();
+		ProcessFrame(debugLogger);
+	}
+
+	/// <summary>The axes that no route writes now go back to where their layer wants them.</summary>
+	private void RestAxisOutputsAfterPause()
+	{
+		var outputs = _LayerTable.AxisOutputs;
+		for (var place = 0; place < _WhilePaused.Length; place++)
+		{
+			var state = _ActiveSelection.Outputs[place];
+			if (_WhilePaused[place] is { IsKept: false } && state is { Route: < 0, Rest.IsKept: false })
+			{
+				var target = _AxisRoutes[outputs[place]];
+				target.OutputDevice.SetAxisValue(target.OutputAxis, state.Rest.Position);
+			}
+		}
+	}
+
+	/// <summary>For a runtime that was built and can't be used: everything it has opened itself.</summary>
+	internal void DisposeWithoutDevices()
+	{
+		_Macros?.Dispose();
+		_LastReportedReadFailure.Dispose();
+		_Mouse?.Dispose();
+		_Keyboard?.Dispose();
+		foreach (var slot in _ConditionSlots)
+		{
+			slot.Condition.Dispose();
+		}
+
+		_PauseWhen?.Dispose();
+		_PauseUnless?.Dispose();
+	}
+
+	/// <summary>The loop of <see cref="Run"/> for a runtime with something that pauses it.</summary>
+	/// <param name="waitHandles">Everything that wakes the loop. The last one ends it.</param>
+	/// <param name="debugLogger">For the frames.</param>
+	private void RunPausing(WaitHandle[] waitHandles, DebugLogger? debugLogger)
+	{
+		var cancelIndex = waitHandles.Length - 1;
+		// The devices go on reporting while nobody reads them, so a paused loop must not wait for them.
+		using var paused = new PooledList<WaitHandle>(3);
+		var isWoken = true;
+		foreach (var condition in (ReadOnlySpan<IRuntimeCondition?>)[_PauseWhen, _PauseUnless])
+		{
+			if (condition is null)
+			{
+				continue;
+			}
+
+			if (condition.Changed is not { } changed)
+			{
+				isWoken = false;
+			}
+			else if (!paused.Contains(changed))
+			{
+				paused.Add(changed);
+			}
+		}
+
+		paused.Add(waitHandles[cancelIndex]);
+		var pausedHandles = paused.ToArray();
+		long? wantedSince = null;
+		while (true)
+		{
+			var isWanted = IsPauseWanted;
+			if (IsPaused)
+			{
+				if (!isWanted)
+				{
+					Resume(debugLogger);
+				}
+				else if (WaitHandle.WaitAny(pausedHandles, isWoken ? Timeout.Infinite : PausePollMs) == pausedHandles.Length - 1)
+				{
+					return;
+				}
+
+				continue;
+			}
+
+			var timeout = ComputeWaitTimeoutMs();
+			if (isWanted)
+			{
+				// Focus often leaves for a moment, for example when a notification opens.
+				var now = _Time.GetTimestamp();
+				wantedSince ??= now;
+				var remaining = wantedSince.Value + _PauseDelayTicks - now;
+				if (remaining <= 0)
+				{
+					wantedSince = null;
+					Pause();
+					continue;
+				}
+
+				timeout = Sooner(timeout, (int)Math.Min(int.MaxValue, (remaining * 1000 + _Time.Frequency - 1) / _Time.Frequency));
+			}
+			else
+			{
+				wantedSince = null;
+				if (!isWoken)
+				{
+					timeout = Sooner(timeout, PausePollMs);
+				}
+			}
+
+			if (WaitHandle.WaitAny(waitHandles, timeout) == cancelIndex)
+			{
+				return;
+			}
+
+			ProcessFrame(debugLogger);
+		}
+
+		static int Sooner(int timeout, int other) => timeout == Timeout.Infinite || other < timeout ? other : timeout;
+	}
+}

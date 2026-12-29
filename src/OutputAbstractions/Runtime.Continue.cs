@@ -8,6 +8,14 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice> : IHandoverRunt
 		var old = (Runtime<TInputDevice, TOutputDevice>)previous;
 		((ITraceableRuntime)this).ContinueFrom(old);
 
+		// What is paused stays paused: the old one has let everything go, and a frame in between would press it all
+		// for a moment. Only where this one's own conditions end the pause again.
+		if (old.IsPaused && (_PauseWhen is not null || _PauseUnless is not null))
+		{
+			Pause();
+			return;
+		}
+
 		// With one synthesizer for both, what the old one holds stays down until this one has said what it presses.
 		var sharesHeldInputs = _HeldInputs is not null && ReferenceEquals(_HeldInputs, old._HeldInputs);
 		if (sharesHeldInputs)

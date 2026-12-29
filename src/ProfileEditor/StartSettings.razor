@@ -1,0 +1,192 @@
+@* How the profile starts, in the Profile tab: with a program or by hand, its programs, what happens out of focus, and which profile goes first. None of it is an edit: the app saves it at once, for all branches. *@
+<label for="pf-how" class="d">Starts</label>
+<div class="pf-line">
+	<select id="pf-how" class="f pf-select" data-action="Choose how the profile starts…" title="With a program: the profile runs while the program does. By hand: you start and stop it." value="@(ByProgram ? "program" : "manual")" @onchange="SetHowAsync">
+		<option value="program">With a program</option>
+		<option value="manual">By hand</option>
+	</select>
+	@if (!ByProgram)
+	{
+		<button class="b" id="pf-run" data-action="@(IsRunning ? "Stop profile" : "Start profile")" data-why="@WhyNotStart" title="@RunTip"
+		        disabled="@(CannotStart || _Toggling)" @onclick="ToggleRun">@(IsRunning ? "Stop" : "Start now")</button>
+	}
+	<span id="pf-state" class="@(StateText == "Running" ? "live" : "d")">@StateText</span>
+	@if (Commands.Automation() is { IsAutomatic: false })
+	{
+		<button class="q" id="pf-automatic" data-action="Let programs start the profiles again" title="A profile that was started by hand runs until it is stopped. With this, programs start and stop the profiles again." @onclick="Commands.Automatic">Automatic</button>
+	}
+</div>
+@if (ByProgram)
+{
+	<span class="d pf-top">Program</span>
+	<div class="pf-programs" id="pf-programs">
+		@foreach (var program in Programs)
+		{
+			var isUp = IsUp(program);
+			<div class="pf-program" data-program="@program">
+				<button class="b m" title="Choose a different program." @onclick="() => PickAsync(program)">@program</button>
+				<span class="small @(isUp ? "live" : "d")">@(isUp ? "running" : "not running")</span>
+				<button class="q" aria-label="Remove program" title="Remove this program." @onclick="() => SetAsync(Activation! with { Programs = Programs.Remove(program) })">×</button>
+			</div>
+		}
+		<button class="q pf-add" id="pf-add-program" data-action="Add program…" title="The profile runs while any of its programs is running." @onclick="() => PickAsync(null)">Add program</button>
+	</div>
+	<label for="pf-blur" class="d">Out of focus</label>
+	<div class="pf-line pf-blur">
+		@if (Commands.Automation() is { FocusKnown: false })
+		{
+			@* Wayland, for example, tells no program which window is in front. *@
+			<span id="pf-no-focus" class="d">This system doesn’t say which window is in focus, so the profile can’t pause. It runs as long as its program does.</span>
+		}
+		else
+		{
+			<select id="pf-blur" class="f pf-select" data-action="Choose what happens out of focus…" title="Pause: buttons are released, axes go to neutral and macros stop, until the program is in focus again. The current mode is kept."
+			        value="@(Activation!.Pauses || !Activation.HasPrograms && Activation.WhenUnfocused != UnfocusedBehavior.KeepRunning ? "pause" : "keep")" @onchange="SetBlurAsync">
+				<option value="pause">Pause until it is back</option>
+				<option value="keep">Keep running</option>
+			</select>
+			@if (Activation.WhenUnfocused != UnfocusedBehavior.KeepRunning)
+			{
+				<label class="pf-check" title="So you can watch and adjust curves live. The program still receives the inputs."><input type="checkbox" id="pf-editor-run" checked="@(Activation.RunWhileEditorFocused != false)" @onchange="SetEditorAsync"/>Keep running while this editor is in focus</label>
+			}
+		}
+	</div>
+	@foreach (var (other, program) in Unordered)
+	{
+		<span></span>
+		<OrderQuestion Id="@($"pf-ask-{other.Id}")" Profiles="[Profile.Id, other.Id]" Text="@($"{Profile.Name} and {other.Name} both start with {program}. Which one goes first?")"/>
+	}
+}
+@if (!Orders.IsEmpty)
+{
+	<span class="d pf-top">Order</span>
+	<div class="pf-orders" id="pf-orders">
+		@foreach (var order in Orders)
+		{
+			var isFirst = ProfileIds.Comparer.Equals(order.First, Profile.Id);
+			var other = isFirst ? order.Second : order.First;
+			<div class="pf-order" data-other="@other">
+				<span>@(isFirst ? "Goes before" : "Goes after") @Commands.NameOf(other)</span>
+				<button class="q" title="The other profile goes first." @onclick="() => Commands.Order(order.Second, order.First, true)">Swap</button>
+				<button class="q" title="Ask again the next time both want to run." @onclick="() => Commands.Forget(order.First, order.Second)">Ask again</button>
+			</div>
+		}
+		<button class="q pf-add" id="pf-all-orders" title="The orders of all profiles, in the settings of SharpSticks." @onclick="Commands.ShowSettings">All orders</button>
+	</div>
+}
+
+@code {
+	private bool _Toggling;
+	private ImmutableArray<ListedProgram> _Listed = [];
+	private object? _ListedFor;
+
+	[CascadingParameter] public StartCommands Commands { get; set; } = null!;
+	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+	[Parameter] public bool IsRunning { get; set; }
+	[Parameter] public bool CannotStart { get; set; }
+
+	/// <summary>The reason in a few words, for the search.</summary>
+	[Parameter] public string? WhyNotStart { get; set; }
+
+	/// <summary>The tooltip of the button that starts and stops, here as in the header.</summary>
+	[Parameter] public string? RunTip { get; set; }
+	[Parameter] public EventCallback OnToggleRun { get; set; }
+
+	/// <summary>Opens a list to choose from.</summary>
+	[Parameter] public EventCallback<PickerPage> OnAsk { get; set; }
+
+	private ActivationDto? Activation => Work.Activation;
+	private bool ByProgram => Activation is not null;
+	private ImmutableArray<string> Programs => Activation?.Programs.OrEmpty() ?? [];
+
+	private StoredProfile Profile => Commands.Profiles().FirstOrDefault(profile => ProfileIds.Comparer.Equals(profile.Id, Work.ProfileId))
+	                                 ?? new StoredProfile { Id = Work.ProfileId, Name = Work.Document.Name ?? Work.ProfileId, File = string.Empty };
+
+	private string StateText => StartText.State(Profile, Activation,
+		Commands.Profiles().FirstOrDefault(other => other.IsRunning && !ProfileIds.Comparer.Equals(other.Id, Work.ProfileId))?.Name);
+
+	private ImmutableArray<ProfileOrder> Orders =>
+		[..(Commands.Automation()?.Orders ?? []).Where(order => (ProfileIds.Comparer.Equals(order.First, Work.ProfileId) || ProfileIds.Comparer.Equals(order.Second, Work.ProfileId))
+		                                                         && IsListed(order.First) && IsListed(order.Second))];
+
+	private bool IsListed(string profileId) => Commands.Profiles().Any(profile => ProfileIds.Comparer.Equals(profile.Id, profileId));
+
+	/// <summary>The profiles that start with one of this one's programs and have no order with it yet, each with that program.</summary>
+	private IEnumerable<(StoredProfile Other, string Program)> Unordered
+	{
+		get
+		{
+			if (Commands.Automation() is not { } automation)
+			{
+				yield break;
+			}
+
+			foreach (var other in Commands.Profiles())
+			{
+				if (ProfileIds.Comparer.Equals(other.Id, Work.ProfileId) || automation.Orders.Any(order => order.IsFor(other.Id, Work.ProfileId)))
+				{
+					continue;
+				}
+
+				if (Programs.FirstOrDefault(program => other.Programs.Any(theirs => ProgramNames.AreEqual(theirs, program))) is { } shared)
+				{
+					yield return (other, shared);
+				}
+			}
+		}
+	}
+
+	private bool IsUp(string program) => _Listed.Any(listed => listed.IsRunning && ProgramNames.AreEqual(listed.Name, program));
+
+	// The app says with its list of profiles when a program has started or ended one. Which programs run is asked then.
+	protected override async Task OnParametersSetAsync()
+	{
+		var profiles = Commands.Profiles();
+		var stamp = (object)profiles;
+		if (ByProgram && !Equals(_ListedFor, stamp))
+		{
+			_ListedFor = stamp;
+			_Listed = await Commands.Programs();
+		}
+	}
+
+	private Task SetAsync(ActivationDto? activation) => Commands.Set(Work, activation);
+
+	private async Task SetHowAsync(ChangeEventArgs args)
+	{
+		if ((string?)args.Value == "manual")
+		{
+			await SetAsync(null);
+			return;
+		}
+
+		await SetAsync(Activation ?? new());
+		if (Programs.IsEmpty)
+		{
+			await PickAsync(null);
+		}
+	}
+
+	private Task SetBlurAsync(ChangeEventArgs args) =>
+		SetAsync(Activation! with { WhenUnfocused = (string?)args.Value == "keep" ? UnfocusedBehavior.KeepRunning : null });
+
+	private Task SetEditorAsync(ChangeEventArgs args) => SetAsync(Activation! with { RunWhileEditorFocused = args.Value is true ? null : false });
+
+	/// <param name="old">The program that the answer replaces. Null to add one.</param>
+	private async Task PickAsync(string? old)
+	{
+		_Listed = await Commands.Programs();
+		await OnAsk.InvokeAsync(StartText.Picker(_Listed, Programs, name =>
+		{
+			var programs = old is null ? Programs.Add(name) : Programs.Replace(old, name);
+			_ = SetAsync((Activation ?? new()) with { Programs = programs });
+		}));
+	}
+
+	private async Task ToggleRun()
+	{
+		_Toggling = true;
+		await OnToggleRun.InvokeAsync();
+		_Toggling = false;
+	}
+}

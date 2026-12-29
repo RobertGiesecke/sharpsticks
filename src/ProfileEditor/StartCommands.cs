@@ -1,0 +1,142 @@
+using System.Collections.Immutable;
+using System.Text.Json;
+using SharpSticks.Profiles;
+
+namespace SharpSticks.ProfileEditor;
+
+/// <summary>What the app says about starting profiles with programs, next to its list of profiles. Null where programs start nothing.</summary>
+/// <param name="IsAutomatic">False while a profile that was started by hand runs.</param>
+/// <param name="FocusKnown">False where the system doesn't say which window is in front.</param>
+/// <param name="Asking">The profiles that want to run now and have no order.</param>
+/// <param name="Orders">Of all profiles.</param>
+public sealed record AutomationInfo(bool IsAutomatic, bool FocusKnown, ImmutableArray<string> Asking, ImmutableArray<ProfileOrder> Orders)
+{
+	public static AutomationInfo? Read(JsonElement reply) => !reply.TryGetProperty("automation", out var automation) ? null : new(
+		automation.GetProperty("automatic").GetBoolean(),
+		automation.GetProperty("focusKnown").GetBoolean(),
+		[..automation.GetProperty("asking").EnumerateArray().Select(static id => id.GetString()!)],
+		[
+			..automation.GetProperty("orders").EnumerateArray().Select(static order =>
+				new ProfileOrder { First = order.GetProperty("first").GetString()!, Second = order.GetProperty("second").GetString()! }),
+		]);
+
+	public static ProfileRunStatus Status(JsonElement profile) => new()
+	{
+		State = profile.GetProperty("state").GetString() switch
+		{
+			"running" => ProfileRunState.Running,
+			"waiting" => ProfileRunState.Waiting,
+			"paused" => ProfileRunState.Paused,
+			"queued" => ProfileRunState.Queued,
+			"blocked" => ProfileRunState.Blocked,
+			_ => ProfileRunState.Stopped,
+		},
+		Program = Text(profile, "program"),
+		IsEditorOnly = profile.TryGetProperty("editorOnly", out var editorOnly) && editorOnly.GetBoolean(),
+		Behind = Text(profile, "behind"),
+		Reason = Text(profile, "reason"),
+	};
+
+	private static string? Text(JsonElement profile, string name) => profile.TryGetProperty(name, out var value) ? value.GetString() : null;
+}
+
+/// <summary>What the Profile tab and the settings do about how profiles start. The editor has them, because they go to the app.</summary>
+public sealed record StartCommands
+{
+	public required Func<ImmutableArray<StoredProfile>> Profiles { get; init; }
+	public required Func<AutomationInfo?> Automation { get; init; }
+
+	/// <summary>Changes how the profile starts. That is saved at once, and is no edit to undo or apply.</summary>
+	public required Func<Workspace, ActivationDto?, Task> Set { get; init; }
+
+	/// <summary>The programs that run now, and those that profiles name.</summary>
+	public required Func<Task<ImmutableArray<ListedProgram>>> Programs { get; init; }
+
+	/// <summary>The first profile goes before the second. With false only this time.</summary>
+	public required Func<string, string, bool, Task> Order { get; init; }
+
+	/// <summary>The next time both want to run, the app asks.</summary>
+	public required Func<string, string, Task> Forget { get; init; }
+
+	/// <summary>Programs start and stop the profiles again.</summary>
+	public required Func<Task> Automatic { get; init; }
+
+	public required Action ShowSettings { get; init; }
+
+	public string NameOf(string profileId) =>
+		Profiles().FirstOrDefault(profile => ProfileIds.Comparer.Equals(profile.Id, profileId))?.Name ?? profileId;
+}
+
+/// <summary>What the page says about a profile that starts with a program.</summary>
+public static class StartText
+{
+	/// <summary>What the profile does, as the header and the Profile tab say it. "Running" if it just runs.</summary>
+	/// <param name="profile">As the app lists it.</param>
+	/// <param name="activation">How it starts.</param>
+	/// <param name="running">The name of the profile that runs in its place, if one does.</param>
+	public static string State(StoredProfile profile, ActivationDto? activation, string? running) => profile.Status switch
+	{
+		{ State: ProfileRunState.Running, IsEditorOnly: true } => "Running for this editor, keys and mouse are not sent",
+		{ State: ProfileRunState.Running } => "Running",
+		{ State: ProfileRunState.Paused, Program: { } program } => $"Paused, {program} is not in focus",
+		{ State: ProfileRunState.Paused } => "Paused",
+		{ State: ProfileRunState.Queued } when running is not null => $"Not running, {running} is",
+		{ State: ProfileRunState.Queued } => "Not running yet",
+		{ State: ProfileRunState.Waiting, Program: { } program } => $"Waiting for {program}",
+		{ State: ProfileRunState.Blocked, Reason: { } reason } => $"Can’t run: {reason}",
+		{ State: ProfileRunState.Blocked } => "Can’t run",
+		_ when profile.IsRunning => "Running",
+		_ when running is not null => $"Not running, {running} is",
+		_ when activation is { HasPrograms: false } => "No program chosen",
+		{ Program: not null } => "Stopped until its program is started again",
+		_ => "Not running",
+	};
+
+	/// <summary>The file name as the user means it: a program without an ending is an .exe.</summary>
+	public static string Program(string typed)
+	{
+		var name = typed.Trim();
+		return name.Length == 0 || Path.HasExtension(name) ? name : name + ".exe";
+	}
+
+	/// <summary>The question for a program, for "Add program" and for choosing a different one.</summary>
+	/// <param name="programs">The programs that run, and those that profiles name.</param>
+	/// <param name="has">The programs the profile has already. They aren't offered again.</param>
+	/// <param name="choose">Called with the file name.</param>
+	public static PickerPage Picker(ImmutableArray<ListedProgram> programs, ImmutableArray<string> has, Action<string> choose) => new()
+	{
+		Title = "Which program? Choose a running one or type its file name",
+		Hint = "Type the file name of the program, such as Game.exe",
+		Items =
+		[
+			..programs.Where(program => !has.Any(name => ProgramNames.AreEqual(name, program.Name))).Select(program => new PickerItem
+			{
+				Text = program.Name,
+				Sub = program.IsRunning ? "running" : "used before",
+				// There are a hundred programs on any PC, and the game is one of the last that were started.
+				OnlyFiltered = false,
+				Choose = () =>
+				{
+					choose(program.Name);
+					return null;
+				},
+			}),
+		],
+		Create = typed => Program(typed) is { Length: > 0 } name && !programs.Any(program => ProgramNames.AreEqual(program.Name, name)) && !has.Any(other => ProgramNames.AreEqual(other, name))
+			?
+			[
+				new()
+				{
+					Text = $"Use {name}",
+					Sub = "a program that is not running",
+					IsNew = true,
+					Choose = () =>
+					{
+						choose(name);
+						return null;
+					},
+				},
+			]
+			: [],
+	};
+}

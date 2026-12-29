@@ -5,9 +5,37 @@ namespace SharpSticks.App;
 /// until Apply, and can start and stop it. No process is started and no device is touched. At first, the first profile of the
 /// list runs.
 /// </summary>
-internal sealed class SimulatedRun(ProfileCatalog catalog) : IProfileControl, IProfileStatus
+/// <param name="catalog">The profiles.</param>
+/// <param name="startsFirst">False where programs decide what runs (<see cref="SimulatedPrograms"/>).</param>
+internal sealed class SimulatedRun(ProfileCatalog catalog, bool startsFirst = true) : IProfileControl, IProfileStatus, IProfileRuns
 {
-	private volatile ProfileEntry? _Current = catalog.Read().FirstOrDefault(static entry => entry is { IsReadable: true, Id: not null });
+	private volatile ProfileEntry? _Current = startsFirst ? catalog.Read().FirstOrDefault(static entry => entry is { IsReadable: true, Id: not null }) : null;
+
+	public ProfileEntry? Running => _Current;
+	public RunSteering Steering { get; private set; }
+
+	// Nothing fails that doesn't run.
+	event Action<ProfileEntry, string>? IProfileRuns.Failed
+	{
+		add { }
+		remove { }
+	}
+
+	public Task SwitchToAsync(ProfileEntry entry, RunSteering steering)
+	{
+		Steering = steering;
+		Set(entry);
+		return Task.CompletedTask;
+	}
+
+	public Task StopAsync()
+	{
+		Steering = default;
+		Set(null);
+		return Task.CompletedTask;
+	}
+
+	public void Steer(RunSteering steering) => Steering = steering;
 
 	public ProfileEntry? Current => _Current;
 

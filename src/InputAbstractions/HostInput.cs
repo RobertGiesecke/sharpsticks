@@ -20,6 +20,12 @@ public interface IHostInputFactory
 	/// <see cref="IRuntimeCondition.Changed"/>, and not dispose it. One with an event of its own works too.
 	/// </summary>
 	IRuntimeCondition? OpenProcessCondition(ProcessCondition condition, EventWaitHandle changed) => OpenProcessCondition(condition);
+
+	/// <summary>
+	/// The file names of the programs that run now, each once, such as "Game.exe": no paths and no window titles.
+	/// Empty where the platform doesn't tell.
+	/// </summary>
+	IReadOnlyList<string> RunningPrograms() => [];
 }
 
 /// <summary>

@@ -20,7 +20,7 @@ internal static class ProfileRunner
 		ProfileOutputs<PlatformDefaultOutputDevice>? outputs = null;
 		return RunnerLoop.Run(
 			() => ProfileRuntime.Build<PlatformDefaultInputDevice, PlatformDefaultOutputDevice>(LoadedProfile.Load(path),
-				outputs ??= ProfileRuntime.KeepOutputs<PlatformDefaultOutputDevice>()),
+				outputs ??= ProfileRuntime.KeepOutputs<PlatformDefaultOutputDevice>(), options: host.Options),
 			host, () => outputs);
 	}
 }

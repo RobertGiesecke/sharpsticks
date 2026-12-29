@@ -25,6 +25,9 @@ public sealed record CompiledProfile
 	/// one that would need a class of the user that nothing else needs is left out.
 	/// </summary>
 	public ImmutableArray<IButtonSource> UnusedStates { get; init; } = [];
+
+	/// <summary>The output axes that don't go to their neutral position while the profile is paused.</summary>
+	public ImmutableArray<PausedAxisOutput> WhilePaused { get; init; } = [];
 }
 
 /// <summary>A library route and the profile route it was made from. A route with zones gives one per zone.</summary>
@@ -87,6 +90,7 @@ public static partial class ProfileCompiler
 				UsedDevices = usedDevices,
 				Origins = [.._Origins],
 				UnusedStates = unusedStates,
+				WhilePaused = [..WhilePaused()],
 				ComputedSources =
 				[
 					.._Computed.OrderBy(static source => source.Key, StringComparer.Ordinal)
@@ -94,6 +98,23 @@ public static partial class ProfileCompiler
 				],
 			};
 		}
+
+		private IEnumerable<PausedAxisOutput> WhilePaused() =>
+			from output in _Document.Outputs?.Values ?? []
+			from paused in output.WhilePaused ?? ImmutableSortedDictionary<string, PausedAxisDto>.Empty
+			where ControlNames.TryParseAxis(paused.Key, out _)
+			select new PausedAxisOutput
+			{
+				Output = new(output.DeviceId, ControlNames.TryParseAxis(paused.Key, out var axis) ? axis : default),
+				Position = paused.Value.Output switch
+				{
+					BlockedAxisBehavior.Keep => BlockedAxisOutput.Keep,
+					BlockedAxisBehavior.Min => BlockedAxisOutput.Min,
+					BlockedAxisBehavior.Max => BlockedAxisOutput.Max,
+					BlockedAxisBehavior.Value => BlockedAxisOutput.At(paused.Value.Value ?? 0),
+					_ => BlockedAxisOutput.Center,
+				},
+			};
 
 		private bool SynthesizesInput() =>
 			_Document.Layers.OrEmpty().Any(static layer =>

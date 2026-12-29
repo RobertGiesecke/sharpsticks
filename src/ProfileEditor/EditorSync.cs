@@ -139,6 +139,7 @@ public partial class Editor
 	{
 		try
 		{
+			TakeStartFromFile(message);
 			Receive(ForeignChange.Read(message));
 		}
 		catch (ProfileException exception)

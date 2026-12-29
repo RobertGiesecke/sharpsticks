@@ -22,14 +22,49 @@ internal interface IRunnerHost
 	/// <summary>Called before the file is read. What was asked for until now is done with that.</summary>
 	/// <returns>Whether there was anything.</returns>
 	bool TakeReload() => false;
+
+	/// <summary>How this host steers the profile. Null if it doesn't.</summary>
+	ProfileRunOptions? Options => null;
+
+	/// <summary>Called for each state of the profile before it runs, with the way to hold its keys and mouse actions back.</summary>
+	void OfferHoldBack(Action<bool> holdBack)
+	{
+	}
 }
 
 /// <summary>
 /// The profile's end of the pipes to <c>ProfileSupervisor</c>: status and messages for the editor go out,
 /// <c>stop</c> and what the editor wants to see come in.
 /// </summary>
-internal sealed class SupervisedRunnerHost(TextReader commands, Stream output) : IRunnerHost
+internal sealed class SupervisedRunnerHost(TextReader commands, Stream output, RunSteering steering = default) : IRunnerHost, IDisposable
 {
+	private readonly PauseSwitch _Pause = new() { IsOn = steering.IsPaused };
+	private readonly Lock _HoldGate = new();
+	private bool _HoldsBack = steering.HoldsInputBack;
+	private Action<bool>? _HoldBack;
+
+	public ProfileRunOptions Options => new() { Pause = _Pause };
+
+	public void OfferHoldBack(Action<bool> holdBack)
+	{
+		lock (_HoldGate)
+		{
+			_HoldBack = holdBack;
+			holdBack(_HoldsBack);
+		}
+	}
+
+	private void HoldBack(bool holdsBack)
+	{
+		lock (_HoldGate)
+		{
+			_HoldsBack = holdsBack;
+			_HoldBack?.Invoke(holdsBack);
+		}
+	}
+
+	public void Dispose() => _Pause.Dispose();
+
 	/// <summary>Shorter than the supervisor waits before it kills the process.</summary>
 	private static readonly TimeSpan _StatusTimeout = TimeSpan.FromSeconds(2);
 
@@ -47,13 +82,13 @@ internal sealed class SupervisedRunnerHost(TextReader commands, Stream output) :
 	/// <summary>What was asked last is for a state that hasn't taken over yet.</summary>
 	private bool _WatchIsForNext;
 
-	public static SupervisedRunnerHost OnConsole()
+	public static SupervisedRunnerHost OnConsole(RunSteering steering = default)
 	{
 		var commands = Console.In;
 		var output = Console.OpenStandardOutput();
 		// Only lines for the supervisor may reach stdout. The library writes some messages to the console.
 		Console.SetOut(Console.Error);
-		return new(commands, output);
+		return new(commands, output, steering);
 	}
 
 	/// <summary>
@@ -164,6 +199,14 @@ internal sealed class SupervisedRunnerHost(TextReader commands, Stream output) :
 				{
 					AskForReload();
 				}
+				else if (line is RunnerMessage.PauseCommand or RunnerMessage.ResumeCommand)
+				{
+					_Pause.IsOn = line == RunnerMessage.PauseCommand;
+				}
+				else if (line is RunnerMessage.HoldCommand or RunnerMessage.SendCommand)
+				{
+					HoldBack(line == RunnerMessage.HoldCommand);
+				}
 				else if (TelemetryWatch.FromLine(line) is { } watch)
 				{
 					Watch(watch);
@@ -199,6 +242,8 @@ internal sealed class RunnerInput(TextWriter input)
 	private string? _Watch;
 	private bool _ReloadWanted;
 	private bool _StopWanted;
+	private bool? _PauseWanted;
+	private bool? _HoldWanted;
 	private bool _IsWriting;
 	private bool _IsClosed;
 
@@ -222,6 +267,17 @@ internal sealed class RunnerInput(TextWriter input)
 		{
 			_ReloadWanted = true;
 			_Watch = null;
+			StartWriting();
+		}
+	}
+
+	/// <summary>Only the newest wish matters.</summary>
+	public void Steer(RunSteering steering)
+	{
+		lock (_Gate)
+		{
+			_PauseWanted = steering.IsPaused;
+			_HoldWanted = steering.HoldsInputBack;
 			StartWriting();
 		}
 	}
@@ -284,6 +340,19 @@ internal sealed class RunnerInput(TextWriter input)
 			{
 				_ReloadWanted = false;
 				return RunnerMessage.ReloadCommand;
+			}
+
+			// Held back first: a profile that goes on must not send a key before it knows that it shouldn't.
+			if (!_IsClosed && _HoldWanted is { } hold)
+			{
+				_HoldWanted = null;
+				return hold ? RunnerMessage.HoldCommand : RunnerMessage.SendCommand;
+			}
+
+			if (!_IsClosed && _PauseWanted is { } pause)
+			{
+				_PauseWanted = null;
+				return pause ? RunnerMessage.PauseCommand : RunnerMessage.ResumeCommand;
 			}
 
 			var line = _IsClosed ? null : _Watch;

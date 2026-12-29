@@ -180,6 +180,9 @@
 	/// <summary>The user wants to see the Profile tab.</summary>
 	[Parameter] public EventCallback OnShowProfile { get; set; }
 
+	/// <summary>The settings of the app, which belong to no profile.</summary>
+	[Parameter] public EventCallback OnShowSettings { get; set; }
+
 	/// <summary>Asks for the name of a version.</summary>
 	[Parameter] public EventCallback OnSaveVersion { get; set; }
 
@@ -408,6 +411,11 @@
 						{
 							await CloseAsync();
 							await OnShowProfile.InvokeAsync();
+						}, IsNew: true));
+						rows.Add(new("Settings", "of SharpSticks, for all profiles", async () =>
+						{
+							await CloseAsync();
+							await OnShowSettings.InvokeAsync();
 						}, IsNew: true));
 					}
 				}
