@@ -32,10 +32,16 @@ public sealed class JustUsed
 
 		foreach (var control in controls)
 		{
-			// Not mouse, keyboard and computed inputs, and no device that can't be read.
-			if (control is { Axis: null, Button: null } || control.Value is not { } value)
+			// Not mouse, keyboard, computed inputs and whole hats, and no device that can't be read.
+			if (control is { Axis: null, IsSwitch: false } || control.Value is not { } value)
 			{
 				continue;
+			}
+
+			// A hat pushed to a diagonal presses the two beside it as well. What was used is the diagonal alone.
+			if (control.Direction is not null)
+			{
+				value = control.IsPushedTo ? 1.0 : 0.0;
 			}
 
 			var isNew = !_Ids.TryGetValue(control, out var id);
@@ -48,7 +54,10 @@ public sealed class JustUsed
 					_Groups.Add(control.Group);
 				}
 
-				id = control.Axis is { } axis ? new(RuntimeControlKind.Axis, device, (int)axis) : new(RuntimeControlKind.Button, device, control.Button!.Value);
+				id = control.Axis is { } axis ? new(RuntimeControlKind.Axis, device, (int)axis)
+					// Each direction of a hat is found by itself, like a button.
+					: control is { Hat: { } hat, Direction: { } direction } ? ListenMessages.HatControl(device, hat, direction)
+					: new(RuntimeControlKind.Button, device, control.Button!.Value);
 				_Ids[control] = id;
 				_Controls[id] = control;
 			}
@@ -91,7 +100,7 @@ public sealed class JustUsed
 		_Detector.Restart(now);
 		foreach (var (control, id) in _Ids)
 		{
-			if (control is { Button: not null, Value: not null and not 0.0 })
+			if (control is { Button: not null, Value: not null and not 0.0 } or { IsPushedTo: true })
 			{
 				_Detector.Held(id);
 			}

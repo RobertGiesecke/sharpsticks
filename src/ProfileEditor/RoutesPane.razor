@@ -66,6 +66,7 @@
 	private ImmutableArray<RouteRowView> _Rows = [];
 	private List<FoundRoute> _Found = [];
 	private ProfileDocument? _Document;
+	private DevicesReport? _Devices;
 	private ImmutableArray<ProfileProblem> _Problems;
 	private string? _LayerId;
 	private string _Filter = string.Empty;
@@ -88,10 +89,14 @@
 		// Selecting a route comes through here too and changes no row.
 		var layerId = Work.Layer.Id;
 		// The problems can change without the document, when a build of custom types ends.
-		if (ReferenceEquals(_Document, Work.Document) && _Problems == Work.Problems && _LayerId == layerId)
+		// And a row says when its device is gone, which changes with what the app says about the devices.
+		var devices = DevicesView.Of(Work).Report;
+		if (ReferenceEquals(_Document, Work.Document) && _Problems == Work.Problems && _LayerId == layerId && ReferenceEquals(_Devices, devices))
 		{
 			return;
 		}
+
+		_Devices = devices;
 
 		if (_LayerId != layerId)
 		{

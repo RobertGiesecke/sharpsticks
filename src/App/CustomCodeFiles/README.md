@@ -23,7 +23,8 @@ There are no other kinds, see [What you can't write](#what-you-cant-write).
 | Writing modifiers, macro steps and computed sources, building them, testing them with fake devices | Works |
 | `[DeriveConfig]` and the attributes for settings | Work: the build checks them and generates the code that profiles need |
 | The app builds your classes, packs them and offers them in the editor, with a form for their settings | Works |
-| The app runs profiles that use them | Works. `sharpsticks run` on the command line can't do that yet (planned) |
+| The app runs profiles that use them | Works, also with `sharpsticks run` on the command line |
+| Each applied version of a profile with your code gets its own program | Works. With the C++ build tools it is compiled ahead of time |
 | Searching nuget.org for extensions, and updating them from there | Works. The app only asks nuget.org when you search or look for an update |
 
 What is planned is marked with that word below. It describes the design, and details can change.
@@ -529,7 +530,9 @@ The app can also make an extension from a single `.cs` file with such classes, i
 - To draw the curve, the editor calls `Apply` with `ApplyMode.Peek`, which must not change anything the modifier remembers. The base class `StatefulRuntimeInputModifier` takes care of that. Pass the mode on to modifiers inside yours.
 - Compiler errors appear in the editor, with file and line. They never stop a profile that is running.
 
-Planned: profiles are compiled ahead of time. Code that creates types or methods at run time won't work then, so the build of `Extensions` already warns about it. That also applies to the packages you use.
+With each **Apply**, the app builds a program in the background that has this version of the profile, your code and its packages in it. The profile runs in it from the next start on. It also runs without the app, and a copy of your source is kept with it.
+
+If the C++ build tools are on this PC, that program is compiled ahead of time. Code that creates types or methods at run time doesn't work then, so the build of `Extensions` warns about it. That also applies to the packages you use. If it can't be compiled like that, the app makes a normal .NET program.
 
 ## Testing
 

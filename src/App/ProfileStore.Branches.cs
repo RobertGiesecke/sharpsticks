@@ -120,6 +120,7 @@ internal sealed partial class ProfileStore
 			File.Delete(VersionPath(profileId, version));
 		}
 
+		VersionsGone?.Invoke(profileId);
 		return true;
 	});
 
@@ -217,6 +218,11 @@ internal sealed partial class ProfileStore
 			Thin(profileId);
 		}
 
+		if (now.Find(now.Open)?.Applied is { } applied)
+		{
+			Applied?.Invoke(profileId, applied, File.ReadAllText(path));
+		}
+
 		return true;
 	});
 
@@ -296,6 +302,8 @@ internal sealed partial class ProfileStore
 		{
 			File.Delete(VersionPath(profileId, version));
 		}
+
+		VersionsGone?.Invoke(profileId);
 	}
 
 	/// <summary>

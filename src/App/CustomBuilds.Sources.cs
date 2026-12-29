@@ -261,6 +261,7 @@ internal sealed partial class CustomBuilds : IExtensionPackages
 			if (!HasOtherContent(solution, content))
 			{
 				files.Add(folder, isDebug: true);
+				KeepSource(new() { Id = solution.Id, Version = version }, solution.Folder, HostProject.AllSources(solution.Folder));
 				isTaken = true;
 			}
 		}, _Over.Token).ConfigureAwait(false);
@@ -316,7 +317,11 @@ internal sealed partial class CustomBuilds : IExtensionPackages
 				throw Refused("package.exists", $"{solution.Id} {version} was packed before. Set a new version in {CustomCodeTemplate.ExtensionsProject}.csproj first.");
 			}
 
-			var result = await TryBuildAsync(() => _Builder.PackSourceAsync(solution, version, isDebug: false, folder => files.Add(folder, isDebug: false), cancellation)).ConfigureAwait(false);
+			var result = await TryBuildAsync(() => _Builder.PackSourceAsync(solution, version, isDebug: false, folder =>
+			{
+				files.Add(folder, isDebug: false);
+				KeepSource(new() { Id = solution.Id, Version = version }, solution.Folder, HostProject.AllSources(solution.Folder));
+			}, cancellation)).ConfigureAwait(false);
 			cancellation.ThrowIfCancellationRequested();
 			if (!result.Errors.IsEmpty)
 			{
@@ -367,6 +372,10 @@ internal sealed partial class CustomBuilds : IExtensionPackages
 			foreach (var package in old.Where(package => !named.Contains(package.Version)))
 			{
 				files.DeleteDebug(package);
+				if (SourceFile(new() { Id = package.Id, Version = package.Version }) is var source && File.Exists(source))
+				{
+					File.Delete(source);
+				}
 			}
 		}
 		// A file that can't be read could name any of them, so all of them stay.

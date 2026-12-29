@@ -14,6 +14,12 @@ internal sealed record ProfileHost
 	public HostProgram? Program { get; init; }
 
 	public CustomKinds Kinds { get; init; } = CustomKinds.Empty;
+
+	/// <summary>The program has this profile in it, see <see cref="HostProject.VersionKey"/>. Null for one that reads the file.</summary>
+	public string? VersionKey { get; init; }
+
+	/// <summary>The program with the same code that reads the file. Programs with the same one can go on with each other's profiles.</summary>
+	public HostProgram? Code { get => field ?? Program; init; }
 }
 
 /// <summary>Finds the program for a profile, and builds it if it needs one of its own.</summary>
@@ -25,6 +31,11 @@ internal interface IProfileHosts
 
 	/// <summary>Null if there is no program yet. It is being built then, unless that has failed already.</summary>
 	ProfileHost? TryGet(LoadedProfile profile);
+
+	/// <summary>Says how the program does that <see cref="GetAsync"/> has given.</summary>
+	void NoteRun(string profileId, ProfileHost host, ProgramRun what)
+	{
+	}
 
 	/// <summary>See <see cref="ICustomBuilds.Changed"/>.</summary>
 	event Action<CustomBuildReport>? Changed;
@@ -230,7 +241,9 @@ internal sealed partial class CustomBuilds(
 
 	async Task<ProfileHost> IProfileHosts.GetAsync(LoadedProfile profile) =>
 		CustomCodeNeed.UsesCustomTypes(profile) && await ReadyAsync(profile, CancellationToken.None, isHost: true).ConfigureAwait(false) is { } ready
-			? new() { Program = ready.Program, Kinds = ready.State.Kinds }
+			? ProgramFor(profile, ready.Build.Packages) is { } version
+				? new() { Program = new(version.Path), Kinds = ready.State.Kinds, VersionKey = version.Key, Code = ready.Program }
+				: new() { Program = ready.Program, Kinds = ready.State.Kinds }
 			: ProfileHost.Own;
 
 	ProfileHost? IProfileHosts.TryGet(LoadedProfile profile)
@@ -656,16 +669,18 @@ internal sealed partial class CustomBuilds(
 	/// <exception cref="ProfileException">The code doesn't load.</exception>
 	private async Task FirstLoadAsync(string folder)
 	{
-		using var proxy = new HostProxy(() => startProxy(ProgramIn(folder)!));
-		var reply = await proxy.AskAsync(new() { Type = HostRequest.Kinds }, _Over.Token).ConfigureAwait(false);
-		if (reply.Kinds is not { } json)
-		{
-			throw new ProfileException([..(reply.Problems ?? []).Select(static problem => problem.ToProblem())]);
-		}
-
+		var json = await AskForKindsAsync(ProgramIn(folder)!, _Over.Token).ConfigureAwait(false);
 		var file = Path.Combine(folder, KindsFile);
 		await File.WriteAllTextAsync(file + ".new", json.GetRawText()).ConfigureAwait(false);
 		File.Move(file + ".new", file, overwrite: true);
+	}
+
+	/// <exception cref="ProfileException">The code doesn't load.</exception>
+	private async Task<JsonElement> AskForKindsAsync(HostProgram program, CancellationToken cancellation)
+	{
+		using var proxy = new HostProxy(() => startProxy(program));
+		var reply = await proxy.AskAsync(new() { Type = HostRequest.Kinds }, cancellation).ConfigureAwait(false);
+		return reply.Kinds ?? throw new ProfileException([..(reply.Problems ?? []).Select(static problem => problem.ToProblem())]);
 	}
 
 	// ---- Telling about it -----------------------------------------------------------------------

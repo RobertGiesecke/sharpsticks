@@ -15,9 +15,24 @@ internal sealed partial class ProfileStore(ProfileCatalog catalog, Func<ProfileE
 	/// <summary>The pictures of devices, which the profiles and their versions name. Null where nothing keeps them.</summary>
 	public PictureFiles? Pictures { get; init; }
 
+	/// <summary>
+	/// A version is what runs from now on: the id of the profile, the name of the version, and its text. Raised under the
+	/// gate, so whoever listens only takes note of it.
+	/// </summary>
+	public event Action<string, string, string>? Applied;
+
+	/// <summary>Versions of this profile were deleted. Raised under the gate too.</summary>
+	public event Action<string>? VersionsGone;
+
 	public ImmutableArray<StoredProfile> List()
 	{
 		var runningPath = running()?.Path;
+		lock (_Gate)
+		{
+			// Everybody who hears that a profile was started asks for this list.
+			NoteStart();
+		}
+
 		return
 		[
 			// The first of several files with one id stands for it, as in Find.
@@ -217,6 +232,7 @@ internal sealed partial class ProfileStore(ProfileCatalog catalog, Func<ProfileE
 		}
 
 		Thin(profileId);
+		Applied?.Invoke(profileId, version, json);
 		return revision;
 	});
 
@@ -407,7 +423,7 @@ internal sealed partial class ProfileStore(ProfileCatalog catalog, Func<ProfileE
 		Path.Combine(VersionFolder(profileId), branch == BranchList.MainId ? "draft.json" : $"draft-{SafeName(branch)}.json");
 
 	// An id from a file may contain anything; a folder name may not.
-	private static string SafeName(string id) =>
+	internal static string SafeName(string id) =>
 		string.Concat(id.Select(static c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' ? c : '_')) is { Length: > 0 } name
 			? name
 			: "_";

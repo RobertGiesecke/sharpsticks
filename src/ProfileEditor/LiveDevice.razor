@@ -1,4 +1,4 @@
-@* Below the axes of a device: which of its buttons are pressed now, or why there are no values. Always one line, so that nothing below moves. *@
+@* Below the axes of a device: which of its buttons are pressed now and where its hats are pushed, or why there are no values. Always one line, so that nothing below moves. *@
 @inherits LivePart
 <span class="live-device nm @(_IsLit ? "live" : "d")" id="device-pressed" title="@_Text">@_Text</span>
 
@@ -20,7 +20,9 @@
 		var before = (_Text, _IsLit);
 		var available = Values?.Controls.IsAvailable(Device);
 		var pressed = available != true ? string.Empty : string.Join(", ", Values!.Controls.In(Key)
-			.Where(static control => control is { Button: not null, Value: > 0.0 }).OrderBy(static control => control.Button).Select(NameOf));
+			// Of a hat only the place it is pushed to, and not the two directions beside a diagonal.
+			.Where(static control => control is { Button: not null, Value: > 0.0 } or { IsPushedTo: true })
+			.OrderBy(static control => control.Button ?? int.MaxValue).ThenBy(static control => control.Hat).Select(NameOf));
 
 		// A press can be too short to be seen. Then its name stays for a moment.
 		_IsLit = ShowsPress(pressed.Length > 0);

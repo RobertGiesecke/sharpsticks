@@ -64,6 +64,9 @@ public sealed record ControlGroup(string Id, string Name, string? Hint, Immutabl
 {
 	/// <summary>The id of the profile's device that it is, whose place among the tabs the user chooses. Null for everything else.</summary>
 	public string? Device { get; init; }
+
+	/// <summary>Its device is not connected, or nobody can tell which one it is.</summary>
+	public bool IsBad { get; init; }
 }
 
 /// <summary>Something that uses an input or output, and where that is.</summary>
@@ -146,8 +149,6 @@ public sealed class ControlsModel
 	internal const string MouseGroup = "mouse";
 	internal const string KeyboardGroup = "keyboard";
 
-	//TODO: the system the app runs on, once the host tells the page.
-	private const string ThisSystem = "windows";
 
 	private readonly record struct ControlId(string Group, string Origin);
 
@@ -190,12 +191,41 @@ public sealed class ControlsModel
 		_Text = new(_Document);
 	}
 
+	/// <param name="work">The profile.</param>
 	/// <param name="live">Adds what the devices report and the profile doesn't know.</param>
-	public static ImmutableArray<ControlGroup> Inputs(Workspace work, LiveControls? live = null)
+	/// <param name="allDirections">
+	/// Also the diagonals of a hat that nothing uses and that have no name. A list of inputs leaves those out; whoever
+	/// chooses an input can take one.
+	/// </param>
+	public static ImmutableArray<ControlGroup> Inputs(Workspace work, LiveControls? live = null, bool allDirections = false)
 	{
 		var model = new ControlsModel(work);
 		model.CollectInputs();
-		return model.InputGroups(live);
+		return model.InputGroups(live, allDirections);
+	}
+
+	/// <summary>Up, right, down and left: the four that a list of inputs always has.</summary>
+	public static bool IsMainDirection(HatDirection direction) =>
+		direction is HatDirection.Up or HatDirection.Right or HatDirection.Down or HatDirection.Left;
+
+	/// <summary>
+	/// How many hats each device of the profile has here: what the connected device says, or else what the profile kept
+	/// of it. A profile from before hats were read kept nothing.
+	/// </summary>
+	public static Dictionary<string, int> HatCounts(Workspace work)
+	{
+		var devices = work.Document.Devices ?? ImmutableSortedDictionary<string, DeviceDto>.Empty;
+		var counts = new Dictionary<string, int>(ProfileIds.Comparer);
+		foreach (var match in DeviceMatch.Find(devices, DevicesView.Of(work).Report.List))
+		{
+			if (match.Alias is { } alias)
+			{
+				var identity = devices[alias].Identities?.GetValueOrDefault(DevicesView.Of(work).Report.System) ?? devices[alias].Identities?.Values.FirstOrDefault();
+				counts[alias] = Math.Clamp(match.Current?.HatCount ?? identity?.HatCount ?? 0, 0, HatStates.MaxHats);
+			}
+		}
+
+		return counts;
 	}
 
 	/// <summary>
@@ -204,18 +234,18 @@ public sealed class ControlsModel
 	/// </summary>
 	/// <param name="work">The profile.</param>
 	/// <param name="alias">The device.</param>
-	/// <param name="source">A <see cref="DeviceAxisSourceDto"/> or a <see cref="DeviceButtonSourceDto"/> of it.</param>
+	/// <param name="source">A <see cref="DeviceAxisSourceDto"/>, a <see cref="DeviceButtonSourceDto"/> or a <see cref="HatSourceDto"/> of it.</param>
 	internal static (ControlGroup Group, ControlLine Line)? InputLine(Workspace work, string alias, object source)
 	{
 		var model = new ControlsModel(work);
 		model.CollectInputs();
 		var id = DeviceGroup(alias);
-		if (model.InputGroups(null).FirstOrDefault(group => group.Id == id) is not { } found)
+		if (model.InputGroups(null, allDirections: true).FirstOrDefault(group => group.Id == id) is not { } found)
 		{
 			return null;
 		}
 
-		var line = source is DeviceAxisSourceDto axis ? model.Line(id, axis) : model.Line(id, (DeviceButtonSourceDto)source);
+		var line = source is DeviceAxisSourceDto axis ? model.Line(id, axis) : model.Line(id, (ButtonSourceDto)source);
 		return (found, found.Lines.FirstOrDefault(known => known.Origin == line.Origin) ?? line);
 	}
 
@@ -530,9 +560,10 @@ public sealed class ControlsModel
 		_ => line.Output,
 	};
 
-	private ImmutableArray<ControlGroup> InputGroups(LiveControls? live)
+	private ImmutableArray<ControlGroup> InputGroups(LiveControls? live, bool allDirections)
 	{
 		var groups = ImmutableArray.CreateBuilder<ControlGroup>();
+		var hatCounts = HatCounts(_Work);
 
 		// The devices of a shared device file are in the document too (SharedDevices). If that file can't be read, its
 		// devices are here only while they report something, without names.
@@ -541,7 +572,7 @@ public sealed class ControlsModel
 			.Order(ProfileIds.Comparer).Select(static id => KeyValuePair.Create(id, new DeviceDto()));
 		foreach (var (alias, device) in DevicesEdits.InOrder(devices).Concat(others))
 		{
-			var identity = device.Identities?.GetValueOrDefault(ThisSystem) ?? device.Identities?.Values.FirstOrDefault();
+			var identity = device.Identities?.GetValueOrDefault(DevicesView.Find(_Work)?.Report.System ?? DeviceMatching.Windows) ?? device.Identities?.Values.FirstOrDefault();
 			var group = DeviceGroup(alias);
 			LiveControl[] reported = [..live?.In(group) ?? []];
 			var axes = new SortedSet<Axis>(identity?.Axes.OrEmpty() ?? []);
@@ -567,17 +598,26 @@ public sealed class ControlsModel
 				lines.Add(Line(group, new DeviceButtonSourceDto { Device = alias, Button = button }));
 			}
 
-			// Neither system says how many hats a device has, so only the ones the profile knows are here.
-			foreach (var hat in Numbers(device.Hats?.Keys).Union(UsedNumbers(group, "Hat ")).Order())
+			// Four rows per hat. A diagonal has one once something uses it or it has a name of its own.
+			foreach (var hat in Enumerable.Range(1, hatCounts.GetValueOrDefault(alias)).Union(Numbers(device.Hats?.Keys)).Union(UsedNumbers(group, "Hat "))
+				         .Union(reported.Select(static control => control.Hat).OfType<int>()).Order())
 			{
+				var named = device.Hats?.GetValueOrDefault(hat.ToString(System.Globalization.CultureInfo.InvariantCulture))?.Directions;
 				foreach (var direction in Enum.GetValues<HatDirection>())
 				{
-					lines.Add(Line(group, new HatSourceDto { Device = alias, Hat = hat, Direction = direction }));
+					var line = Line(group, new HatSourceDto { Device = alias, Hat = hat, Direction = direction });
+					if (allDirections || IsMainDirection(direction) || line.InProfile || named?.ContainsKey(HatDto.Key(direction)) == true)
+					{
+						lines.Add(line);
+					}
 				}
 			}
 
-			//TODO: color and "not found" in the hint, once the host tells which devices are connected.
-			groups.Add(new(group, device.Name ?? alias, identity?.ProductName ?? "Not assigned to a device", lines.ToImmutable()) { Device = devices.ContainsKey(alias) ? alias : null });
+			groups.Add(new(group, device.Name ?? alias, DeviceWaits.Hint(_Work, alias, device) ?? identity?.ProductName ?? "Not assigned to a device", lines.ToImmutable())
+			{
+				Device = devices.ContainsKey(alias) ? alias : null,
+				IsBad = DevicesView.Find(_Work)?.StateOf(alias) is DeviceState.Missing or DeviceState.Unclear,
+			});
 		}
 
 		AxisSourceDto[] mouseAxes = [.. Enum.GetValues<MouseAxis>().Select(static axis => new MouseAxisSourceDto { Axis = axis })];
@@ -884,7 +924,7 @@ public sealed class ControlsModel
 	{
 		ComputedButtonSourceDto computed => ComputedId(computed.Source),
 		DeviceButtonSourceDto button => new(DeviceGroup(button.Device), ButtonLabel(button.Button)),
-		HatSourceDto hat => new(DeviceGroup(hat.Device), $"Hat {hat.Hat} {Label(hat.Direction)}"),
+		HatSourceDto hat => new(DeviceGroup(hat.Device), RouteText.HatName(hat.Hat, hat.Direction)),
 		KeySourceDto key => Id(key.Key),
 		MouseButtonSourceDto mouse => new(MouseGroup, MouseButtonLabel(mouse.Button.Index)),
 		_ => null,
@@ -923,15 +963,6 @@ public sealed class ControlsModel
 		Axis.Slider1 => "Slider 1",
 		Axis.Slider2 => "Slider 2",
 		_ => axis.ToString(),
-	};
-
-	private static string Label(HatDirection direction) => direction switch
-	{
-		HatDirection.UpRight => "up right",
-		HatDirection.DownRight => "down right",
-		HatDirection.DownLeft => "down left",
-		HatDirection.UpLeft => "up left",
-		_ => direction.ToString().ToLowerInvariant(),
 	};
 
 	// The digits are called D0 to D9 in code only.

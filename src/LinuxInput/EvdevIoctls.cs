@@ -11,6 +11,7 @@ internal static class EvdevIoctls
 	public static uint EviocgId => LinuxIoctl.Ior(IocType, 0x02, (uint)LinuxInputId.Size);
 	public static uint EviocgName(uint length) => LinuxIoctl.Ior(IocType, 0x06, length);
 	public static uint EviocgUniq(uint length) => LinuxIoctl.Ior(IocType, 0x08, length);
+	public static uint EviocgKey(uint length) => LinuxIoctl.Ior(IocType, 0x18, length);
 	public static uint EviocgBit(uint ev, uint length) => LinuxIoctl.Ior(IocType, 0x20 + ev, length);
 	public static uint EviocgAbs(uint absCode) => LinuxIoctl.Ior(IocType, 0x40u + absCode, (uint)LinuxAbsInfo.Size);
 }

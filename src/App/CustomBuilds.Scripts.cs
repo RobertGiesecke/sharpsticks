@@ -69,6 +69,7 @@ internal sealed partial class CustomBuilds
 				if (ContentOf(path) == content)
 				{
 					files.Add(folder, isDebug: false);
+					KeepSource(new() { Id = id, Version = version }, Path.GetDirectoryName(path)!, SourceReferences.OfScript(path, File.ReadAllText(path)).Prepend(path));
 					isTaken = true;
 				}
 			}, cancellation)).ConfigureAwait(false);

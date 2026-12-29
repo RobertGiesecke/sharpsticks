@@ -37,12 +37,15 @@ internal sealed record RunnerCommand(string Path, bool IsWatch)
 	public string[] Arguments => IsWatch
 		? ["run", Path, SupervisedOption, WatchOption]
 		: ["run", Path, SupervisedOption, ..Steering.IsPaused ? [PausedOption] : (ReadOnlySpan<string>)[], ..Steering.HoldsInputBack ? [HeldBackOption] : (ReadOnlySpan<string>)[]];
+
+	/// <summary>What the process before this one has handed over, see <see cref="RunnerMessage.HandoverVariable"/>. Null for a profile that starts.</summary>
+	public string? Handover { get; init; }
 }
 
 /// <summary>A program that the app has built. It takes the same arguments as the app's own <c>run</c>.</summary>
-/// <param name="Dotnet">The path of dotnet, which runs it.</param>
-/// <param name="Library">The path of the program.</param>
-internal sealed record HostProgram(string Dotnet, string Library);
+/// <param name="File">What is started: dotnet, or the program itself.</param>
+/// <param name="Library">The path of the program if dotnet runs it.</param>
+internal sealed record HostProgram(string File, string? Library = null);
 
 /// <param name="process">What was started.</param>
 /// <param name="job">Ends with the process, and takes along what the process has started itself.</param>
@@ -56,7 +59,9 @@ internal sealed class RunnerProcess(Process process, IDisposable? job = null) : 
 	/// <param name="command">What it does.</param>
 	/// <exception cref="System.ComponentModel.Win32Exception">It can't be started.</exception>
 	public static RunnerProcess Start(string executable, RunnerCommand command) =>
-		command.Host is { } host ? new(Start(host, command.Arguments)) : new(Start(executable, command.Arguments));
+		command.Host is { } host
+			? new(Start(host.File, ArgumentsOf(host, command.Arguments), command.Handover))
+			: new(Start(executable, command.Arguments, command.Handover));
 
 	/// <summary>Starts this program for something else than a profile.</summary>
 	/// <exception cref="System.ComponentModel.Win32Exception">It can't be started.</exception>
@@ -73,16 +78,39 @@ internal sealed class RunnerProcess(Process process, IDisposable? job = null) : 
 		return new(process, contain(process));
 	}
 
-	private static Process Start(HostProgram host, string[] arguments) => Start(host.Dotnet, [host.Library, ..arguments]);
+	private static Process Start(HostProgram host, string[] arguments) => Start(host.File, ArgumentsOf(host, arguments));
 
-	private static Process Start(string file, string[] arguments) =>
-		Process.Start(new ProcessStartInfo(file, arguments)
+	private static string[] ArgumentsOf(HostProgram host, string[] arguments) => host.Library is { } library ? [library, ..arguments] : arguments;
+
+	/// <summary>Runs a program in the terminal of this one, to its end. Ctrl+C is for that program: both get it, and this one waits.</summary>
+	/// <returns>The exit code.</returns>
+	/// <exception cref="System.ComponentModel.Win32Exception">It can't be started.</exception>
+	public static int RunAtTerminal(HostProgram host, string[] arguments)
+	{
+		Console.CancelKeyPress += static (_, args) => args.Cancel = true;
+		using var process = Process.Start(new ProcessStartInfo(host.File, ArgumentsOf(host, arguments)) { UseShellExecute = false })!;
+		process.WaitForExit();
+		return process.ExitCode;
+	}
+
+	private static Process Start(string file, string[] arguments, string? handover = null)
+	{
+		var start = new ProcessStartInfo(file, arguments)
 		{
 			RedirectStandardInput = true,
 			RedirectStandardOutput = true,
 			RedirectStandardError = true,
 			CreateNoWindow = true,
-		})!;
+		};
+		// Never inherited from whoever started the app.
+		start.Environment.Remove(RunnerMessage.HandoverVariable);
+		if (handover is not null)
+		{
+			start.Environment[RunnerMessage.HandoverVariable] = handover;
+		}
+
+		return Process.Start(start)!;
+	}
 
 	public Task WaitForExitAsync() => process.WaitForExitAsync();
 	public void Kill() => process.Kill();

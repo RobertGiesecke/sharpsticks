@@ -21,6 +21,9 @@ public sealed record EditorServices
 	/// <summary>Finds the controls that somebody presses or moves. Without it, the editor can only look at the devices of a profile.</summary>
 	public IInputListener? Listener { get; init; }
 
+	/// <summary>The devices of the profile that runs. Without it, only the app's own look at the devices tells.</summary>
+	public IRunningDevices? Running { get; init; }
+
 	/// <summary>Says when a profile starts or stops.</summary>
 	public IProfileStatus? Status { get; init; }
 
@@ -32,6 +35,9 @@ public sealed record EditorServices
 
 	/// <summary>Builds that code, and knows its types. Without it, they are unknown.</summary>
 	public ICustomBuilds? Builds { get; init; }
+
+	/// <summary>The programs with a version of a profile in them.</summary>
+	public IVersionPrograms? VersionPrograms { get; init; }
 
 	/// <summary>Finds extensions of others. Without it, only those on this PC can be added.</summary>
 	public IPackageFeed? Feed { get; init; }

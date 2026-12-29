@@ -138,7 +138,8 @@ public sealed class RealHostTests(ITestOutputHelper log) : IDisposable
 		using var builds = NewBuilds();
 		builds.ChangeGlobal(static all => all.Add(new() { Id = GlobalId, Version = PackageDto.NothingBuilt, Follow = true }));
 		var profile = Path.Combine(_Home, "test.sharpsticks.json");
-		await File.WriteAllTextAsync(profile, Json(AxisRoute(extra: """, "modifier": { "kind": "custom", "type": "globals.steps", "package": "Globals.Extensions", "values": { "count": 2 } }""")));
+		await File.WriteAllTextAsync(profile, Json(AxisRoute(extra: """, "modifier": { "kind": "custom", "type": "globals.steps", "package": "Globals.Extensions", "values": { "count": 2 } }"""))
+			.Replace("\"deviceId\": 1,", """ "deviceId": 1, "whilePaused": { "x": { "output": "value", "value": -1 } }, """));
 		var loaded = LoadedProfile.Load(profile);
 
 		var since = Stopwatch.GetTimestamp();
@@ -178,6 +179,15 @@ public sealed class RealHostTests(ITestOutputHelper log) : IDisposable
 			log.WriteLine($"Cached, until the profile runs: {Stopwatch.GetElapsedTime(since).TotalMilliseconds:0} ms");
 			Assert.Null(failure);
 			Assert.True(SpinWait.SpinUntil(() => File.Exists(output) && Lines(output).Contains("X 0.5"), FromSeconds(10)), "The output never got the value of the modifier.");
+
+			// Paused and back, over the input of its process: the axis goes where the profile says and comes back.
+			supervisor.Steer(new(IsPaused: true, HoldsInputBack: false));
+			Assert.True(SpinWait.SpinUntil(() => Lines(output).Contains("X -1"), FromSeconds(10)), "The paused profile didn't put its axis where it says.");
+			var written = Lines(output).Length;
+			Assert.NotNull(supervisor.Current);
+			supervisor.Steer(default);
+			Assert.True(SpinWait.SpinUntil(() => Lines(output).Skip(written - 1).Contains("X 0.5"), FromSeconds(10)), "The profile didn't go on after its pause.");
+			Assert.Null(failure);
 
 			// Broken code. The profile still starts, with the code that is loaded.
 			await File.AppendAllTextAsync(file, "\ninternal class Broken { int X => nope; }\n");
@@ -220,6 +230,7 @@ public sealed class RealHostTests(ITestOutputHelper log) : IDisposable
 		await ConvertsAsync(builds, custom);
 		await PacksAScriptAsync(builds);
 		await TakesAScriptsTypesAsync(builds, custom);
+		await MakesProgramsAsync(NewBuilds, output);
 
 		// The program with the real devices is only compiled, never started.
 		var real = new HostProject(Version, PackageFolder, Packages.DebugFolder);
@@ -231,8 +242,11 @@ public sealed class RealHostTests(ITestOutputHelper log) : IDisposable
 		Assert.Empty(result.Errors);
 		Assert.Equal($"{GlobalId}|{GlobalId}|{newest}", Assert.Single(await File.ReadAllLinesAsync(Path.Combine(result.Folder!, HostMain.ExtensionList))));
 
-		CustomBuilds NewBuilds() => new(project, Path.Combine(_Home, "cache"), CustomRoot, Packages, custom, processes,
-			static program => RunnerProcess.Start(program, [HostRequest.ProxyVerb], static _ => null), Path.Combine(_Home, "profiles"));
+		CustomBuilds NewBuilds(Func<CancellationToken, Task<bool>>? hasNativeTools = null) => new(project, Path.Combine(_Home, "cache"), CustomRoot, Packages, custom, processes,
+			static program => RunnerProcess.Start(program, [HostRequest.ProxyVerb], static _ => null), Path.Combine(_Home, "profiles"))
+		{
+			HasNativeTools = hasNativeTools ?? (static _ => Task.FromResult(false)),
+		};
 
 		static string[] Lines(string path)
 		{
@@ -412,6 +426,87 @@ public sealed class RealHostTests(ITestOutputHelper log) : IDisposable
 		var version = await ((IExtensionPackages)builds).BuildAsync(solution.Id, CancellationToken.None).WaitAsync(_Patience);
 		var state = await builds.BuildAsync(Uses("script.smooth", new PackageDto { Id = solution.Id, Version = version, Follow = true }), CancellationToken.None).WaitAsync(_Patience);
 		Assert.NotNull(state.Kinds.Find("script.smooth", solution.Id));
+	}
+
+	/// <summary>A program with a profile in it, first a normal one, and then a native one if this PC can make it.</summary>
+	private async Task MakesProgramsAsync(Func<Func<CancellationToken, Task<bool>>?, CustomBuilds> newBuilds, string output)
+	{
+		var isNativePossible = await new BuildTools(new ScriptProcessRunner()).HasNativeAsync(CancellationToken.None);
+		log.WriteLine($"This PC can compile ahead of time: {isNativePossible}");
+		foreach (var isNative in (bool[])(isNativePossible ? [false, true] : [false]))
+		{
+			using var builds = newBuilds(_ => Task.FromResult(isNative));
+			var path = Path.Combine(_Home, $"version-{isNative}.sharpsticks.json");
+			await File.WriteAllTextAsync(path, Json(AxisRoute(extra: """, "modifier": { "kind": "custom", "type": "script.half", "package": "HalfWay", "values": {} }"""))
+				.Replace("Test profile", $"Native {isNative}"));
+			var profile = LoadedProfile.FromDocument(LoadedProfile.Load(path).Document with { Packages = [new() { Id = "HalfWay", Version = "1.0.2" }] });
+			await File.WriteAllTextAsync(path, ProfileJson.Write(profile.Document));
+
+			var since = Stopwatch.GetTimestamp();
+			var program = await builds.MakeProgramAsync(profile, "1", false, CancellationToken.None).WaitAsync(_Patience);
+			log.WriteLine($"A program of a version, native {program.About.IsNative}: {Stopwatch.GetElapsedTime(since).TotalSeconds:0.0} s, {program.Size() / 1e6:0.0} MB");
+			Assert.Equal(isNative, program.About.IsNative);
+			// The one for all profiles is in it too.
+			Assert.Equal(program.About.Packages.Select(static package => $"{package.Id}.{package.Version}.zip".ToLowerInvariant()).Order(StringComparer.Ordinal),
+				Directory.GetFiles(Path.Combine(program.Folder, ProgramShelf.SourceFolder)).Select(Path.GetFileName).Order(StringComparer.Ordinal));
+			Assert.Contains(program.About.Packages, static package => package.Id == "HalfWay");
+
+			File.Delete(output);
+			string? failure = null;
+			HostProgram? started = null;
+			await using var supervisor = new ProfileSupervisor(command =>
+			{
+				started = command.Host;
+				return RunnerProcess.Start("not the app", command);
+			}, null, builds);
+			supervisor.Failed += (_, text) => failure = text;
+			since = Stopwatch.GetTimestamp();
+			await supervisor.SwitchToAsync(new(path, "Version", IsReadable: true)).WaitAsync(_Patience);
+			log.WriteLine($"Until the profile runs in it: {Stopwatch.GetElapsedTime(since).TotalMilliseconds:0} ms");
+			Assert.Null(failure);
+			Assert.Equal(program.Path, started!.File);
+			// The axis stands at 0.7, and the script takes a quarter of that.
+			Assert.True(SpinWait.SpinUntil(() => File.Exists(output) && Text().Contains("X 0.175"), FromSeconds(10)), $"The output got: {(File.Exists(output) ? Text() : "nothing")}");
+
+			// The next state is only in the file, and the same process takes it.
+			started = null;
+			await File.WriteAllTextAsync(path, ProfileJson.Write(profile.Document with
+			{
+				Routes = [..profile.Document.Routes!.Value, ..ProfileJson.Parse(Json(AxisRoute("second", target: "y"))).Routes!.Value],
+			}));
+			await supervisor.SwitchToAsync(new(path, "Version", IsReadable: true)).WaitAsync(_Patience);
+			Assert.True(SpinWait.SpinUntil(() => Text().Contains("Y 0.7"), FromSeconds(20)), $"The output got: {Text()}");
+			Assert.Null(started);
+			Assert.Null(failure);
+			await supervisor.StopAsync().WaitAsync(_Patience);
+			Assert.NotNull(Assert.Single(builds.Programs(profile.Document.Id), found => found.Key == program.Key).About.WorkedAt);
+		}
+
+		if (isNativePossible)
+		{
+			// A profile without any code, in a program that somebody starts by hand.
+			using var builds = newBuilds(static _ => Task.FromResult(true));
+			var program = await builds.MakeProgramAsync(Load(Json(AxisRoute())), "1", true, CancellationToken.None).WaitAsync(_Patience);
+			log.WriteLine($"A program without code: {program.Size() / 1e6:0.0} MB");
+			File.Delete(output);
+			using var process = RunnerProcess.Start(new HostProgram(program.Path), [], static _ => null);
+			try
+			{
+				Assert.Equal("The profile is running. Press Ctrl+C to stop.", await process.Output.ReadLineAsync().WaitAsync(FromSeconds(20)));
+				Assert.True(SpinWait.SpinUntil(() => File.Exists(output) && Text().Contains("X 0.7"), FromSeconds(10)), $"The output got: {(File.Exists(output) ? Text() : "nothing")}");
+			}
+			finally
+			{
+				process.Kill();
+				await process.WaitForExitAsync();
+			}
+		}
+
+		string Text()
+		{
+			using var reader = new StreamReader(new FileStream(output, FileMode.Open, FileAccess.Read, FileShare.ReadWrite));
+			return reader.ReadToEnd();
+		}
 	}
 
 	private static async Task ReplaceAsync(string file, string old, string text)

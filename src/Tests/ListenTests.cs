@@ -518,7 +518,7 @@ public sealed class EditorSessionListenTests
 		session.Handle("""{ "type": "listen.start", "id": 3, "accept": ["button", "hat", "key", "mouseButton"] }""");
 
 		Assert.Equal(("reply", 2), (reply.GetProperty("type").GetString(), reply.GetProperty("id").GetInt32()));
-		Assert.Equal(["start Button,Axis", "start Button,Key,MouseButton"], _Listener.Calls);
+		Assert.Equal(["start Button,Hat,Axis", "start Button,Hat,Key,MouseButton"], _Listener.Calls);
 	}
 
 	[Fact]

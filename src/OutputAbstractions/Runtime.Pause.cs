@@ -207,8 +207,9 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 
 	/// <summary>The loop of <see cref="Run"/> for a runtime with something that pauses it.</summary>
 	/// <param name="waitHandles">Everything that wakes the loop. The last one ends it.</param>
+	/// <param name="cancellationToken">Ends it.</param>
 	/// <param name="debugLogger">For the frames.</param>
-	private void RunPausing(WaitHandle[] waitHandles, DebugLogger? debugLogger)
+	private void RunPausing(WaitHandle[] waitHandles, CancellationToken cancellationToken, DebugLogger? debugLogger)
 	{
 		var cancelIndex = waitHandles.Length - 1;
 		// The devices go on reporting while nobody reads them, so a paused loop must not wait for them.
@@ -236,6 +237,13 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		long? wantedSince = null;
 		while (true)
 		{
+			if (_AreWaitHandlesStale)
+			{
+				// A device came or went in the last frame. While paused nobody waits for a device, so nothing changes there.
+				waitHandles = WaitHandles(cancellationToken);
+				cancelIndex = waitHandles.Length - 1;
+			}
+
 			var isWanted = IsPauseWanted;
 			if (IsPaused)
 			{

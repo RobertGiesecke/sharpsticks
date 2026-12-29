@@ -590,6 +590,22 @@ public sealed class RuntimeTelemetryTests
 		Assert.Equal("main", LayerOf(next));
 	}
 
+	[Fact]
+	public void ContinueFrom_LayerThatIsGone_StartsInTheNearestOneBelowIt()
+	{
+		using var old = new Rig();
+		old.Build([new("one"), new("inner", "one"), new("innermost", "inner")], Any(old), Cycle(old, false, "innermost")).WatchAll();
+		old.Stick.PressButton(5);
+		Assert.Equal("innermost", LayerOf(old));
+
+		using var next = new Rig();
+		next.Build([new("one"), new("other", "one")], Any(next), Cycle(next, false, "other"));
+		next.Runtime.ContinueFrom(old.Runtime);
+		next.WatchAll();
+
+		Assert.Equal("one", LayerOf(next));
+	}
+
 	/// <summary>The hold covers the chosen layer, which has to be there when it ends.</summary>
 	[Fact]
 	public void ContinueFrom_WhileALayerIsHeld_KeepsTheOneBelow_AndRunsNoHooks()

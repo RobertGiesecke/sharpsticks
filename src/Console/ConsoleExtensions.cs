@@ -1,4 +1,4 @@
-﻿using System.Collections.Immutable;
+using System.Collections.Immutable;
 using System.Runtime.CompilerServices;
 
 namespace SharpSticks.Console;
@@ -39,6 +39,12 @@ public static class ConsoleExtensions<TInputDevice, TOutputDevice>
 		/// backend's default (<see cref="IJoystickDeviceFactory.HostInput"/>).
 		/// </summary>
 		public IHostInputFactory? HostInput { get; init; }
+
+		/// <summary>
+		/// Keeps the script going when a device is pulled out, and gives the device back to its routes when it returns
+		/// (<see cref="DeviceSupervisor{TInputDevice,TOutputDevice}"/>). Default true.
+		/// </summary>
+		public bool SuperviseDevices { get; init; } = true;
 
 		public ImmutableArray<TInputDevice>? ConnectedDevices { get; init; }
 		public ImmutableArray<IConfigurableRoute> Routes { get; init; } = [];

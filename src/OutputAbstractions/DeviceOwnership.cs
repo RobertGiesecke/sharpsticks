@@ -47,4 +47,19 @@ public interface IHandoverRuntime
 	/// </summary>
 	/// <exception cref="InvalidOperationException">A device is taken. None is claimed then.</exception>
 	void ReclaimOutputs();
+
+	/// <summary>
+	/// What a runtime in another process needs to go on from here. Only while this one doesn't run, and before
+	/// <see cref="ReleaseOutputs"/>.
+	/// </summary>
+	RuntimeHandover CaptureHandover();
+
+	/// <summary>
+	/// Takes the place of a runtime of another process that has given its output devices up, before the first frame:
+	/// build this one with <see cref="RuntimeBuilder.BuildOptions{TInputDevice,TOutputDevice}.KeepOutputValues"/>. Goes
+	/// on in the other one's layer, or in the nearest one below it that is still there, and with what modifiers kept.
+	/// Then processes one frame and releases every output button that the other one held and this one doesn't.
+	/// </summary>
+	/// <param name="handover">From <see cref="CaptureHandover"/> of the other one.</param>
+	void TakeOver(RuntimeHandover handover);
 }

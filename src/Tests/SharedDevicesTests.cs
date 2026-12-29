@@ -154,6 +154,40 @@ public sealed class SharedDevicesTests
 		Assert.Empty(_Shared.Files);
 	}
 
+	[Fact]
+	public void AFileThatCantBeReadAnymore_TakesItsDevicesAway_AndBringsThemBack()
+	{
+		var work = Open();
+		Take($$"""{ "name": "{{Name}}", "revision": 2, "usedBy": [], "message": "Broken." }""");
+
+		Assert.True(_Shared.IsLost(work));
+		Assert.Null(_Shared.Newer(work, out _));
+		work.Adopt(work.Document with { Devices = null });
+		Assert.False(_Shared.IsLost(work));
+		Assert.Contains(work.Problems, static problem => problem.Path == "deviceFile");
+		Assert.Null(_Shared.ToSave(work));
+
+		// Also when it comes back as it was.
+		Take(File(3));
+		Assert.Equal("Desk stick", _Shared.Newer(work, out var isMerged)!["stick"].Name);
+		Assert.False(isMerged);
+	}
+
+	[Fact]
+	public void AFileThatCantBeReadAnymore_LeavesWhatWasChangedHere()
+	{
+		var work = Open();
+		Rename(work, "stick", "Mine");
+		Take($$"""{ "name": "{{Name}}", "revision": 2, "usedBy": [], "message": "Broken." }""");
+		Assert.False(_Shared.IsLost(work));
+		Assert.Null(_Shared.ToSave(work));
+
+		// Once it can be read again, the change is still there and goes on top.
+		Take(File(3, pedals: "Theirs"));
+		var devices = _Shared.Newer(work, out var isMerged)!;
+		Assert.Equal(("Mine", "Theirs", true), (devices["stick"].Name, devices["pedals"].Name, isMerged));
+	}
+
 	// ---- The order of the device tabs ----
 
 	private static ProfileDocument WithDevices(params (string Alias, string Name)[] devices) =>

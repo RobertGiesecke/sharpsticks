@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using SharpSticks.Profiles;
 
 namespace SharpSticks.Tests;
@@ -187,5 +188,54 @@ public sealed class DeviceFileJoinTests
 		var left = DeviceFileJoin.Leave(profile, file);
 		Assert.Null(left.DeviceFile);
 		Assert.Same(file, left.Devices);
+	}
+
+	// ---- Settings of custom types ----
+
+	private static readonly CustomKinds _Kinds = CustomKinds.FromSchemas(
+	[
+		new()
+		{
+			Type = "test.rumble", Category = CustomCategories.Modifier,
+			Properties = [new() { Name = "on", Value = CustomValueKinds.InputDevice }, new() { Name = "label", Value = CustomValueKinds.Text }],
+		},
+	]);
+
+	private static string Custom(string type) =>
+		$$"""{ "kind": "axis", "id": "custom", "layer": "main", "source": { "kind": "axis", "device": "a", "axis": "x" }, "target": { "output": "vjoy", "axis": "x" }, "modifier": { "kind": "custom", "type": "{{type}}", "values": { "on": "b", "label": "b" } } }""";
+
+	private static string? Value(ProfileDocument profile, string name) =>
+		JsonNode.Parse(ProfileJson.Write(profile))!["routes"]![0]!["modifier"]!["values"]![name]!.GetValue<string>();
+
+	[Fact]
+	public void Uses_CountsADeviceThatASettingOfACustomTypeNames()
+	{
+		var profile = Profile($"\"a\": {Device("A", StickProduct)}, \"b\": {Device("B", PedalProduct)}", Custom("test.rumble"));
+
+		// Only the setting that is a device, and not a text that happens to be the same.
+		Assert.Equal(1, DeviceFileJoin.Uses(profile, "b", _Kinds));
+		Assert.Equal(1, DeviceFileJoin.Uses(profile, "b", _Kinds, guesses: true));
+		Assert.Equal(0, DeviceFileJoin.Uses(profile, "b"));
+	}
+
+	[Fact]
+	public void Uses_OfATypeThatNobodyKnows_CountsEveryTextWhenAsked()
+	{
+		var profile = Profile($"\"a\": {Device("A", StickProduct)}, \"b\": {Device("B", PedalProduct)}", Custom("test.unknown"));
+		Assert.Equal(2, DeviceFileJoin.Uses(profile, "b", _Kinds, guesses: true));
+		Assert.Equal(2, DeviceFileJoin.Uses(profile, "b", guesses: true));
+		Assert.Equal(0, DeviceFileJoin.Uses(profile, "b", _Kinds));
+	}
+
+	[Fact]
+	public void Rewrite_ChangesTheDeviceInASettingOfACustomType_AndNoOtherText()
+	{
+		var profile = Profile($"\"a\": {Device("A", StickProduct)}, \"b\": {Device("B", PedalProduct)}", Custom("test.rumble"));
+		var changed = DeviceFileJoin.Rewrite(profile, new Dictionary<string, string> { ["b"] = "pedals" }, _Kinds);
+		Assert.Equal(("pedals", "b"), (Value(changed, "on"), Value(changed, "label")));
+
+		// A type that isn't known stays as it is.
+		var unknown = Profile($"\"a\": {Device("A", StickProduct)}, \"b\": {Device("B", PedalProduct)}", Custom("test.unknown"));
+		Assert.Equal("b", Value(DeviceFileJoin.Rewrite(unknown, new Dictionary<string, string> { ["b"] = "pedals" }, _Kinds), "on"));
 	}
 }

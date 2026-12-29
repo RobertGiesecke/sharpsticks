@@ -41,7 +41,24 @@ internal sealed class SimulatedRun(ProfileCatalog catalog, bool startsFirst = tr
 
 	public event Action? Changed;
 
-	public bool RestartIfRunning(string profileId) => string.Equals(_Current?.Id, profileId, StringComparison.OrdinalIgnoreCase);
+	private int _Starts;
+
+	/// <summary>As <see cref="ProfileSupervisor.Starts"/>.</summary>
+	public int Starts => Volatile.Read(ref _Starts);
+
+	public bool RestartIfRunning(string profileId)
+	{
+		if (!string.Equals(_Current?.Id, profileId, StringComparison.OrdinalIgnoreCase))
+		{
+			return false;
+		}
+
+		Interlocked.Increment(ref _Starts);
+		return true;
+	}
+
+	public bool Tune(string profileId, string curve, IReadOnlyDictionary<string, double> values) =>
+		string.Equals(_Current?.Id, profileId, StringComparison.OrdinalIgnoreCase);
 
 	public void Run(string profileId) => Set(catalog.Read().FirstOrDefault(entry => string.Equals(entry.Id, profileId, StringComparison.OrdinalIgnoreCase)));
 
@@ -49,6 +66,7 @@ internal sealed class SimulatedRun(ProfileCatalog catalog, bool startsFirst = tr
 
 	private void Set(ProfileEntry? entry)
 	{
+		Interlocked.Increment(ref _Starts);
 		_Current = entry;
 		Changed?.Invoke();
 	}

@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Net.WebSockets;
 using System.Text.Json;
 using SharpSticks.Profiles;
@@ -103,14 +104,20 @@ public partial class Editor
 
 	private void FollowDevices(Workspace work)
 	{
-		if (Shared.Newer(work, out var isMerged) is not { } devices)
+		var isMerged = false;
+		ImmutableSortedDictionary<string, DeviceDto>? devices = null;
+		if (!Shared.IsLost(work))
 		{
-			return;
+			devices = Shared.Newer(work, out isMerged);
+			if (devices is null)
+			{
+				return;
+			}
 		}
 
 		var hasSynced = _Synced.TryGetValue(work.Key, out var synced);
 		var wasSynced = hasSynced && ReferenceEquals(synced.Document, work.Document);
-		var theirs = Shared.Find(work.Document.DeviceFile)!.Devices;
+		var theirs = Shared.Find(work.Document.DeviceFile)?.Devices;
 
 		// What is stored has them too. Only a game that runs goes on with the old ones, until Apply.
 		(int, ProfileDocument)? applied = Runs(work) || !IsSameFile(work.Applied, work.Document) ? null : (work.Revision, work.Applied with { Devices = theirs });

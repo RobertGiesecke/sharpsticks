@@ -283,6 +283,44 @@ public sealed class PauseTests : IDisposable
 		Assert.Equal(EventKind.KeyDown, _Synth.Events[^1].Kind);
 	}
 
+	/// <summary>The same between two processes, where the next one only has what the old one wrote down.</summary>
+	[Fact]
+	public void TheNextProcess_OfAPausedOne_StartsPaused_AndPressesNothingInBetween()
+	{
+		using var pause = new PauseSwitch();
+		var options = Options(_Stick.BindButton(1).RouteTo(_Output.BindButton(1)), _Stick.BindButton(2).RouteToKey(NamedKey.A)) with
+		{
+			PauseWhen = pause,
+			PauseDelay = TimeSpan.Zero,
+			DeviceOwnership = DeviceOwnership.Caller,
+			KeepOutputValues = true,
+		};
+		using var old = Runtime<FakeJoystickDevice, FakeOutputDevice>.Build(options);
+		_Stick.PressButton(1);
+		_Stick.PressButton(2);
+		_Fakes.TimeSource.Advance(TimeSpan.FromMilliseconds(4));
+		old.ProcessFrame();
+		pause.IsOn = true;
+		old.Pause();
+		var handover = ((IHandoverRuntime)old).CaptureHandover();
+		var changes = _Output.ButtonChanges;
+		var events = _Synth.Events.Count;
+
+		Assert.True(handover.IsPaused);
+		Assert.Empty(handover.HeldButtons);
+
+		using var next = Runtime<FakeJoystickDevice, FakeOutputDevice>.Build(options);
+		((IHandoverRuntime)next).TakeOver(handover);
+		Assert.True(next.IsPaused);
+		Assert.Equal(changes, _Output.ButtonChanges);
+		Assert.Equal(events, _Synth.Events.Count);
+
+		pause.IsOn = false;
+		next.Resume();
+		Assert.True(_Output.GetButtonState(1));
+		Assert.Equal(EventKind.KeyDown, _Synth.Events[^1].Kind);
+	}
+
 	[Fact]
 	public void PauseCondition_WithoutHostInput_FailsAtBuild()
 	{

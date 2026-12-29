@@ -14,11 +14,18 @@ namespace SharpSticks.App;
 /// </summary>
 /// <param name="version">Of our packages, which is the app's.</param>
 /// <param name="packageFolders">The packages on this PC, sources beside nuget.org.</param>
-//TODO: compile it ahead of time, one program for each version of a profile (app design, "One exe per profile version").
 internal sealed class HostProject(string version, params ImmutableArray<string> packageFolders)
 {
 	public const string ProjectFile = "host.csproj";
 	public const string ProgramFile = "sharpsticks-host.dll";
+
+	/// <summary>The name of a program with a profile in it, without the ending.</summary>
+	private const string VersionProgramName = "sharpsticks-profile";
+
+	public static readonly string VersionProgramFile = OperatingSystem.IsWindows() ? VersionProgramName + ".exe" : VersionProgramName;
+
+	/// <summary>The profile inside such a program. HostMain looks for this name.</summary>
+	private const string ProfileFile = "profile.json";
 
 	/// <summary>Imported by all projects of the build, so that nothing is written into the user's folders.</summary>
 	public const string RedirectFile = "redirect.props";
@@ -31,7 +38,7 @@ internal sealed class HostProject(string version, params ImmutableArray<string> 
 
 	private static readonly string[] _SourceFiles =
 	[
-		"HostMain.cs", "HostProxyServer.cs", "HostWire.cs", "RunnerLoop.cs", "RunnerMessage.cs", "RunnerProcess.cs", "RunnerTelemetry.cs",
+		"ConsoleRunnerHost.cs", "HostMain.cs", "HostProxyServer.cs", "HostWire.cs", "RunnerLoop.cs", "RunnerMessage.cs", "RunnerProcess.cs", "RunnerTelemetry.cs",
 	];
 
 	/// <summary>The packages with the devices. Tests have others, which open nothing.</summary>
@@ -40,6 +47,27 @@ internal sealed class HostProject(string version, params ImmutableArray<string> 
 	/// <summary>Says which devices the program uses.</summary>
 	public string Program { get; init; } =
 		"return SharpSticks.App.HostMain.Run<PlatformDefaultInputDevice, PlatformDefaultOutputDevice>(args, static () => CustomTypes.All);\n";
+
+	/// <summary>
+	/// The files of a program with a profile in it, which runs without the app. Without packages it has no custom types, and
+	/// the profile is all that is in it.
+	/// </summary>
+	/// <param name="packages">Each in one exact version.</param>
+	/// <param name="profile">The text of the whole profile, with its devices.</param>
+	/// <param name="isNative">Compiled ahead of time. Needs more than the .NET SDK, see <see cref="BuildTools"/>.</param>
+	public ImmutableArray<(string Name, string Text)> VersionFiles(ImmutableArray<PackageDto> packages, string profile, bool isNative) =>
+	[
+		(ProjectFile, Project(packages, isNative)),
+		..Files(packages).Where(static file => file.Name != ProjectFile),
+		(ProfileFile, profile),
+	];
+
+	/// <summary>Names a program with a profile in it: the same profile with the same packages gives the same name.</summary>
+	public string VersionKey(ImmutableArray<PackageDto> packages, string profile) => Hash(hash =>
+	{
+		AddText(hash, ContentHash(packages));
+		AddText(hash, profile);
+	});
 
 	/// <summary>Makes the generator write <c>CustomTypes</c> with the types of all referenced assemblies.</summary>
 	private const string ExtensionExport = "using SharpSticks.InputAbstractions;\n\n[assembly: GenerateExtensionExport]\n";
@@ -89,6 +117,15 @@ internal sealed class HostProject(string version, params ImmutableArray<string> 
 	/// <exception cref="ProfileException">A file can't be read.</exception>
 	public string SourceHash(CodeSolution solution) =>
 		HashFiles(solution.Folder, WithReferences(solution.Folder), $"{solution.Id} {version}");
+
+	/// <summary>All that the user has written for a solution, also the tests and the notes.</summary>
+	public static IEnumerable<string> AllSources(string solution)
+	{
+		return Below(solution).Union(WithReferences(solution));
+
+		static IEnumerable<string> Below(string folder) => Directory.EnumerateFiles(folder)
+			.Concat(Directory.EnumerateDirectories(folder).Where(static sub => SourceReferences.IsSource(Path.GetFileName(sub))).SelectMany(Below));
+	}
 
 	private static IEnumerable<string> WithReferences(string solution)
 	{
@@ -165,8 +202,22 @@ internal sealed class HostProject(string version, params ImmutableArray<string> 
 
 	private static string Escape(string text) => SecurityElement.Escape(text);
 
-	private string Project(ImmutableArray<PackageDto> all)
+	/// <param name="all">The packages.</param>
+	/// <param name="isNative">For a program with a profile in it: whether it is compiled ahead of time. Null for the others.</param>
+	private string Project(ImmutableArray<PackageDto> all, bool? isNative = null)
 	{
+		string[] kind = isNative is not { } native
+			? ["<AssemblyName>sharpsticks-host</AssemblyName>", "<UseAppHost>false</UseAppHost>"]
+			:
+			[
+				$"<AssemblyName>{VersionProgramName}</AssemblyName>",
+				$"<RuntimeIdentifier>{(OperatingSystem.IsWindows() ? "win" : "linux")}-{RuntimeInformation.OSArchitecture.ToString().ToLowerInvariant()}</RuntimeIdentifier>",
+				native ? "<PublishAot>true</PublishAot>" : "<SelfContained>false</SelfContained>",
+				"<DebugType>none</DebugType>",
+				"<CopyOutputSymbolsToPublishDirectory>false</CopyOutputSymbolsToPublishDirectory>",
+			];
+		// Publishing copies the program to another folder, and the list has to be next to it.
+		var (after, output) = isNative is null ? ("Build", "OutDir") : ("Publish", "PublishDir");
 		string[] ours = [..DevicePackages, "SharpSticks.Profiles", "SharpSticks.Generators"];
 		var packages = all.Where(package => !ours.Contains(package.Id, StringComparer.OrdinalIgnoreCase)).ToArray();
 		return $"""
@@ -175,13 +226,12 @@ internal sealed class HostProject(string version, params ImmutableArray<string> 
 		          <PropertyGroup>
 		            <OutputType>Exe</OutputType>
 		            <TargetFramework>net11.0</TargetFramework>
-		            <AssemblyName>sharpsticks-host</AssemblyName>
+		        {Items(kind)}
 		            <RootNamespace>SharpSticks.App</RootNamespace>
 		            <LangVersion>preview</LangVersion>
 		            <Nullable>enable</Nullable>
 		            <ImplicitUsings>enable</ImplicitUsings>
 		            <InvariantGlobalization>true</InvariantGlobalization>
-		            <UseAppHost>false</UseAppHost>
 		            <!-- One extension can ask for the release of another one, and a debug version of that counts as older. -->
 		            <NoWarn>$(NoWarn);NU1605</NoWarn>
 		          </PropertyGroup>
@@ -189,12 +239,13 @@ internal sealed class HostProject(string version, params ImmutableArray<string> 
 		        {Items(ours.Select(id => $"""<PackageReference Include="{id}" Version="[{Escape(version)}]" />"""))}
 		        {Items(packages.Select(static package => $"""<PackageReference Include="{Escape(package.Id)}" Version="[{Escape(package.Version)}]" />"""))}
 		          </ItemGroup>
+		          {(isNative is null ? string.Empty : $"""<ItemGroup><EmbeddedResource Include="{ProfileFile}" LogicalName="{ProfileFile}" /></ItemGroup>""")}
 		          <!-- Tells the program which types came with which package. -->
-		          <Target Name="WriteExtensionList" AfterTargets="Build" DependsOnTargets="ResolveReferences">
+		          <Target Name="WriteExtensionList" AfterTargets="{after}" DependsOnTargets="ResolveReferences">
 		            <ItemGroup>
 		        {Items(packages.Select(static package => $"""<_Extension Include="@(ReferencePath)" Condition="'%(ReferencePath.NuGetPackageId)' == '{Escape(package.Id)}'" />"""), "      ")}
 		            </ItemGroup>
-		            <WriteLinesToFile File="$(OutDir)extensions.txt" Overwrite="true" Lines="@(_Extension->'%(Filename)|%(NuGetPackageId)|%(NuGetPackageVersion)')" />
+		            <WriteLinesToFile File="$({output})extensions.txt" Overwrite="true" Lines="@(_Extension->'%(Filename)|%(NuGetPackageId)|%(NuGetPackageVersion)')" />
 		          </Target>
 		        </Project>
 

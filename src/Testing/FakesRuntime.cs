@@ -1,4 +1,4 @@
-﻿using System.Collections.Frozen;
+using System.Collections.Frozen;
 
 namespace SharpSticks.Testing;
 
@@ -93,5 +93,18 @@ public static class FakesRuntime
 
 		void IOutputRuntimeContext<FakeJoystickDevice, FakeOutputDevice>.Resume(DebugLogger? debugLogger) =>
 			_Implementation.Resume(debugLogger);
+
+		ImmutableArray<int> IOutputRuntimeContext<FakeJoystickDevice, FakeOutputDevice>.DeviceSlotIds => _Implementation.DeviceSlotIds;
+
+		bool IOutputRuntimeContext<FakeJoystickDevice, FakeOutputDevice>.HasDevice(int slotId) => _Implementation.HasDevice(slotId);
+
+		void IOutputRuntimeContext<FakeJoystickDevice, FakeOutputDevice>.SetDevice(int slotId, FakeJoystickDevice? device) =>
+			_Implementation.SetDevice(slotId, device);
+
+		event Action<int, InputDeviceStatus>? IOutputRuntimeContext<FakeJoystickDevice, FakeOutputDevice>.DeviceStatusChanged
+		{
+			add => _Implementation.DeviceStatusChanged += value;
+			remove => _Implementation.DeviceStatusChanged -= value;
+		}
 	}
 }

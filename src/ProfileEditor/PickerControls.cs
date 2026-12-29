@@ -52,21 +52,24 @@ public static class PickerControls
 			Note = "Nothing changes by pressing: you choose. The game gets the press too.",
 		};
 
+	// With every direction of a hat: the diagonals have no row in the Inputs list until something uses them, and this is where they are chosen.
 	private static PickerPage Input(Workspace work, string title, Func<object, bool> accepts, Func<Picked<object>, PickerPage?> done, bool asksName) =>
-		Controls("input", title, Lines(ControlsModel.Inputs(work), accepts), done, [], typed => PickerCustom.NewInputs(work, typed, accepts, done),
+		Controls("input", title, Lines(ControlsModel.Inputs(work, allDirections: true), accepts), done, [], typed => PickerCustom.NewInputs(work, typed, accepts, done),
 			// The device can have more than the profile knows.
-			(live, control) => Lines(ControlsModel.Inputs(work, live), accepts).FirstOrDefault(entry => entry.Group.Id == control.Group && entry.Line.Origin == control.Origin),
+			(live, control) => Lines(ControlsModel.Inputs(work, live, allDirections: true), accepts).FirstOrDefault(entry => entry.Group.Id == control.Group && entry.Line.Origin == control.Origin),
 			(list, heard) => Heard(work, list, heard, accepts), Hears(accepts), asksName);
 
 	/// <summary>The kinds of controls that the app listens for when a question takes these answers.</summary>
 	private static ImmutableArray<string> Hears(Func<object, bool> accepts) =>
 	[
 		..accepts(new DeviceButtonSourceDto { Device = string.Empty, Button = 1 }) ? [ListenMessages.NameOf(RuntimeControlKind.Button)] : Array.Empty<string>(),
+
+		// Each direction by itself, also a diagonal (vote 18).
+		..accepts(new HatSourceDto { Device = string.Empty, Hat = 1, Direction = HatDirection.Up }) ? [ListenMessages.NameOf(RuntimeControlKind.Hat)] : Array.Empty<string>(),
 		..accepts(new DeviceAxisSourceDto { Device = string.Empty, Axis = Axis.X }) ? [ListenMessages.NameOf(RuntimeControlKind.Axis)] : Array.Empty<string>(),
 
 		//TODO: keys and mouse buttons. The app can hear them, and the page can leave out those that it got itself (ListenClient), but
 		// coming back to the page with Alt and Tab would put both in the list. Until somebody has tried that with real keys, a key is typed.
-		//TODO: VOTE 18 hat directions, each diagonal as its own entry, once the hats of ss-wt-hats are here ("hat" in listen.start).
 	];
 
 	private static HeardLine? Heard(Workspace work, DeviceList list, HeardControl heard, Func<object, bool> accepts)
@@ -96,9 +99,12 @@ public static class PickerControls
 			whole = new(work.ProfileId, work.Revision, prepare(work.Document), work.Branch);
 		}
 
-		object source = heard.Control.Kind == RuntimeControlKind.Axis
-			? new DeviceAxisSourceDto { Device = alias, Axis = (Axis)heard.Control.Number }
-			: new DeviceButtonSourceDto { Device = alias, Button = heard.Control.Number };
+		object source = heard.Control.Kind switch
+		{
+			RuntimeControlKind.Axis => new DeviceAxisSourceDto { Device = alias, Axis = (Axis)heard.Control.Number },
+			RuntimeControlKind.Hat when ListenMessages.HatOf(heard.Control) is var (hat, direction) => new HatSourceDto { Device = alias, Hat = hat, Direction = direction },
+			_ => new DeviceButtonSourceDto { Device = alias, Button = heard.Control.Number },
+		};
 		return accepts(source) && ControlsModel.InputLine(whole, alias, source) is var (group, line) ? new(group, line, outside, prepare) : null;
 	}
 
@@ -230,9 +236,8 @@ public static class PickerControls
 
 	private static ImmutableArray<(ControlGroup Group, ControlLine Line)> Lines(ImmutableArray<ControlGroup> groups, Func<object, bool> accepts) =>
 	[
-		//TODO: hat directions, once the runtime can read them. Until then the validator refuses every profile with one.
 		..groups.SelectMany(static group => group.Lines.Select(line => (group, line)))
-			.Where(entry => entry.line.Control is { } control and not HatSourceDto && accepts(control)),
+			.Where(entry => entry.line.Control is { } control && accepts(control)),
 	];
 
 	// Keys and the mouse always have a name, so there only being used counts.

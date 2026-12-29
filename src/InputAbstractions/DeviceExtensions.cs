@@ -14,6 +14,17 @@ public static class DeviceExtensions
 		return new(device.DeviceId, sourceButton);
 	}
 
+	/// <summary>One direction of a hat switch as a button.</summary>
+	/// <param name="device">The joystick.</param>
+	/// <param name="hatNumber">From 1.</param>
+	/// <param name="direction">Up, right, down and left are also pressed on the diagonals beside them.</param>
+	//TODO: typed hats on the generated device classes (Hats.Hat1.Up), like Buttons.
+	public static HatBinding BindHat<T>(this T device, int hatNumber, HatDirection direction)
+		where T : IJoystickDevice
+	{
+		return new(device.DeviceId, hatNumber, direction);
+	}
+
 	public static T ResolveDevice<T>(this IReadOnlyList<T> devices, string productName)
 		where T : JoystickDevice
 	{

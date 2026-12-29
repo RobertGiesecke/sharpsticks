@@ -87,6 +87,12 @@ public interface IProfileStore
 	/// <exception cref="ProfileException">The file can't be written.</exception>
 	string CreateDeviceFile(string name, string json) => throw new NotSupportedException();
 
+	/// <summary>
+	/// Whether the profile runs with other devices than its shared device file has now. The file is written at once,
+	/// and the process that runs has read it when it started.
+	/// </summary>
+	bool RunsWithOlderDevices(string profileId) => false;
+
 	/// <summary>Counts the changes of one profile, so that two editors don't overwrite each other.</summary>
 	int Revision(string profileId);
 
@@ -244,6 +250,16 @@ public interface IProfileControl
 	ProfileApplied ApplyIfRunning(string profileId) =>
 		RestartIfRunning(profileId) ? ProfileApplied.Restarted : ProfileApplied.NotRunning;
 
+	/// <summary>
+	/// Gives a curve of the profile other numbers while it runs. Nothing is stored: the next Apply or start runs
+	/// what the profile says.
+	/// </summary>
+	/// <param name="profileId">The profile.</param>
+	/// <param name="curve">The curve's name, see <see cref="CurveTunes"/>.</param>
+	/// <param name="values">The numbers that change, by the names they have in a profile.</param>
+	/// <returns>Whether the profile runs and was told.</returns>
+	bool Tune(string profileId, string curve, IReadOnlyDictionary<string, double> values) => false;
+
 	void Run(string profileId);
 	void Stop();
 }
@@ -381,7 +397,8 @@ public sealed partial class EditorSession(IProfileStore store, string token, IPr
 					"versions.restore" => ChangeVersion(root, id, store.RestoreVersion),
 					"versions.squash" => SquashVersions(root, id),
 					_ => Telemetry(type, root, id) ?? Devices(type, root, id) ?? Profiles(type, root, id) ?? Custom(type, root, id)
-					     ?? Builds(type, root, id) ?? BranchRequest(type, root, id) ?? Places(type, root, id) ?? Listen(type, root, id) ?? Error(id, "request.unknown", $"There is no request '{type}'."),
+					     ?? Builds(type, root, id) ?? BranchRequest(type, root, id) ?? Places(type, root, id) ?? Listen(type, root, id)
+					     ?? VersionPrograms(type, root, id) ?? Tuning(type, root, id) ?? Error(id, "request.unknown", $"There is no request '{type}'."),
 				};
 			}
 			catch (ProfileException exception)
@@ -480,6 +497,11 @@ public sealed partial class EditorSession(IProfileStore store, string token, IPr
 				json.WriteRawValue(ProfileJson.Write(document));
 				WriteProblems(json, Check(document));
 				WriteDraft(json, store, state);
+				if (document.DeviceFile is not null && store.RunsWithOlderDevices(profileId))
+				{
+					// Nothing of the profile is different, so the page could not know that Apply has something to do.
+					json.WriteBoolean("devicesPending", true);
+				}
 			});
 		}
 	}
@@ -639,9 +661,8 @@ public sealed partial class EditorSession(IProfileStore store, string token, IPr
 			}
 		}
 
-		//TODO: when the profile's program or its declared devices have changed, the process is started again and the outputs
-		// are let go. The library can give the devices to another process as they are (ReleaseOutputs, ReclaimOutputs,
-		// KeepOutputValues); the app doesn't use that yet.
+		// When the profile's program or its declared devices have changed, another process takes the outputs as they are.
+		// With other outputs, the process is started again and they are let go. Both count as opened again here.
 		var how = control?.ApplyIfRunning(profileId) ?? ProfileApplied.NotRunning;
 		if (how != ProfileApplied.NotRunning)
 		{

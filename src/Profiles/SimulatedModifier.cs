@@ -304,6 +304,14 @@ public sealed class SimulatedModifier : IDisposable
 	private Action Move(string name, ButtonSourceDto source, bool isPressed) => source switch
 	{
 		DeviceButtonSourceDto { Button: >= 1 and <= 128 } button => () => _Controls.SetButton(button.Device, button.Button, isPressed),
+		// A hat is in one place at a time: pressing a direction moves it there, and letting go of the one it is at puts it to rest.
+		HatSourceDto { Hat: >= 1 and <= HatStates.MaxHats } hat => () =>
+		{
+			if (isPressed || _Controls.Hats(hat.Device)[hat.Hat] == hat.Direction)
+			{
+				_Controls.SetHat(hat.Device, hat.Hat, isPressed ? hat.Direction : null);
+			}
+		},
 		KeySourceDto { Key: { UsagePage: Key.KeyboardUsagePage, Usage: < KeyboardState.KeyCount } key } => () => _Controls.SetKey(key, isPressed),
 		MouseButtonSourceDto { Button: { Index: >= 1 and <= 64 } button } => () => _Controls.SetMouseButton(button, isPressed),
 		ProcessSourceDto process => () => _Controls.SetProgram(process.Program, process.Condition, isPressed),

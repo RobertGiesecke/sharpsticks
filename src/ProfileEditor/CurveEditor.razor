@@ -275,17 +275,22 @@
 		}
 	}
 
-	/// <summary>A value that is the library's usual one stays out of the file.</summary>
+	/// <summary>
+	/// A value that is the library's usual one stays out of the file. One that is in the file and wasn't changed stays there:
+	/// without it, another window would hear that this value was changed as well.
+	/// </summary>
 	public static CurveDto ToDto(CurveDto previous, AxisCurve curve)
 	{
 		var usual = new AxisCurve();
 		return previous with
 		{
-			Max = curve.Max == usual.Max ? null : curve.Max,
-			Exponent = curve.Exponent == usual.Exponent ? null : curve.Exponent,
-			LinearShare = curve.LinearShare == usual.LinearShare ? null : curve.LinearShare,
-			Saturation = curve.Saturation == usual.Saturation ? null : curve.Saturation,
+			Max = Stored(previous.Max, curve.Max, usual.Max),
+			Exponent = Stored(previous.Exponent, curve.Exponent, usual.Exponent),
+			LinearShare = Stored(previous.LinearShare, curve.LinearShare, usual.LinearShare),
+			Saturation = Stored(previous.Saturation, curve.Saturation, usual.Saturation),
 		};
+
+		static double? Stored(double? before, double now, double usual) => now == before ? before : now == usual ? null : now;
 	}
 
 	internal static double X(double value) => Curves.GraphX(value);

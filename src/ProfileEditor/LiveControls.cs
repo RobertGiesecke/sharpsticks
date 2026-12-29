@@ -14,7 +14,10 @@ public sealed class LiveControls
 	{
 		public Dictionary<string, LiveControl> Axes { get; } = [];
 		public Dictionary<int, LiveControl> Buttons { get; } = [];
-		public IEnumerable<LiveControl> All => Axes.Values.Concat(Buttons.Values);
+
+		/// <summary>By hat: the hat as a whole, then its eight directions in their order.</summary>
+		public Dictionary<int, LiveControl[]> Hats { get; } = [];
+		public IEnumerable<LiveControl> All => Axes.Values.Concat(Buttons.Values).Concat(Hats.Values.SelectMany(static hat => hat));
 
 		/// <summary>Null before the first message.</summary>
 		public bool? IsAvailable { get; set; }
@@ -149,6 +152,8 @@ public sealed class LiveControls
 		foreach (var control in _ByKey.Values)
 		{
 			control.Value = null;
+			control.Pushed = null;
+			control.IsPushedTo = false;
 			control.IsUnavailable = false;
 			changed(control.Key);
 		}
@@ -200,6 +205,8 @@ public sealed class LiveControls
 		{
 			foreach (var control in device.All)
 			{
+				control.Pushed = null;
+				control.IsPushedTo = false;
 				Set(control, null, changed);
 			}
 
@@ -249,6 +256,11 @@ public sealed class LiveControls
 
 			Set(control, isPressed ? 1.0 : 0.0, changed);
 		}
+
+		foreach (var item in Items(element, "hats"))
+		{
+			ReadHat(device, group, item, changed);
+		}
 	}
 
 	/// <summary>
@@ -294,6 +306,61 @@ public sealed class LiveControls
 			changed(control.Key);
 		}
 	}
+
+	// A hat arrives as a whole. The lists have a row per direction, which is pressed or not by the rule of the runtime.
+	private void ReadHat(Device device, string group, JsonElement item, Action<string> changed)
+	{
+		var number = item.GetProperty("hat").GetInt32();
+		if (!device.Hats.TryGetValue(number, out var hat))
+		{
+			device.Hats[number] = hat =
+			[
+				Add(new(group, HatOrigin(number)) { Hat = number }),
+				..Enum.GetValues<HatDirection>().Select(direction => Add(new(group, RouteText.HatName(number, direction)) { Hat = number, Direction = direction })),
+			];
+		}
+
+		HatDirection? pushed = item.TryGetProperty("direction", out var name) && name.ValueKind == JsonValueKind.String
+		                       && HatDto.TryParseDirection(name.GetString()!, out var found)
+			? found
+			: null;
+		var whole = hat[0];
+		var isFirst = whole.Value is null;
+		var before = whole.Pushed;
+		whole.Pushed = pushed;
+		// Not through Set alone: from one direction to the next the value stays "pushed", and the mark has to turn.
+		if (before != pushed)
+		{
+			changed(whole.Key);
+		}
+
+		Set(whole, pushed is null ? 0.0 : 1.0, changed);
+		var state = default(HatStates).With(1, pushed);
+		foreach (var direction in hat.AsSpan(1))
+		{
+			direction.IsPushedTo = direction.Direction == pushed;
+			Set(direction, state.IsPressed(1, direction.Direction!.Value) ? 1.0 : 0.0, changed);
+		}
+
+		// What was used is the place the hat was pushed to: the diagonal itself, and not the two beside it.
+		if (pushed is { } now && before != pushed)
+		{
+			if (!isFirst)
+			{
+				_Buttons.Add((hat[1 + (int)now], true));
+			}
+
+			changed(group);
+		}
+		else if (pushed is null && before is { } left && !isFirst)
+		{
+			_Buttons.Add((hat[1 + (int)left], false));
+			changed(group);
+		}
+	}
+
+	/// <summary>A whole hat as the lists call it: "Hat 1".</summary>
+	internal static string HatOrigin(int number) => $"Hat {number}";
 
 	private void ReadNamed(JsonElement element, string list, string property, Dictionary<string, LiveControl> known,
 		Func<string, (string Group, string Origin)> find, Action<string> changed)

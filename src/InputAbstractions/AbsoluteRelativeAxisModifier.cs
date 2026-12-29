@@ -109,9 +109,11 @@ internal sealed record AbsoluteRelativeAxisModifier :
 		public double Current { get; private set; }
 
 		/// <summary>Goes on where another route's position is: the game's value is still there.</summary>
-		public void TakePositionOf(SharedStateClass other)
+		public void TakePositionOf(SharedStateClass other) => TakePosition(other.Current);
+
+		public void TakePosition(double position)
 		{
-			Current = Clamp(other.Current);
+			Current = Clamp(position);
 			LastCurrentBefore = LastCurrentAfter = Current;
 		}
 
@@ -550,6 +552,10 @@ internal sealed record AbsoluteRelativeAxisModifier :
 				SharedState.TakePositionOf(before.Tracked);
 			}
 		}
+
+		public double? ContinuationValue => SharedState.Current;
+
+		public void Continue(double value) => SharedState.TakePosition(value);
 
 		protected ITimeSource TimeSource { get; }
 		private readonly long _StartTimestamp;

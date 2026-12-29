@@ -1,4 +1,4 @@
-﻿namespace SharpSticks.OutputAbstractions;
+namespace SharpSticks.OutputAbstractions;
 
 public static class RuntimeBuilder
 {
@@ -87,6 +87,12 @@ public static class RuntimeBuilder
 		public ImmutableArray<PausedAxisOutput> WhilePaused { get; init; } = [];
 
 		public required ImmutableArray<TInputDevice> ConnectedDevices { get; init; }
+
+		/// <summary>What happens if a route reads a device that is not among <see cref="ConnectedDevices"/>.</summary>
+		public MissingDevices MissingDevices { get; init; } = MissingDevices.Throw;
+
+		/// <summary>What the inputs of a device read while it is missing or can't be read.</summary>
+		public LostDevices LostDevices { get; init; } = LostDevices.Neutral;
 		public ImmutableArray<IConfigurableRoute> Routes { get; init; } = [];
 		/// <summary>The layer of all routes without one. It must be named like <see cref="Layer.Main"/>.</summary>
 		public Layer MainLayer { get; init; } = Layer.Main;
@@ -381,6 +387,7 @@ public static class RuntimeBuilder
 				Layers = layers, Cycles = [..cycles], Holds = [..holds], Routes = [..usedSourceRoutes],
 				InputDevice = connectedDevicesById.GetValueOrDefault, OutputDeviceIds = [..referencedOutputDeviceIds],
 			};
+			using var missingDeviceIds = new PooledList<int>();
 
 			try
 			{
@@ -400,14 +407,23 @@ public static class RuntimeBuilder
 
 				foreach (var deviceId in referencedDeviceIds)
 				{
-					if (!connectedDevicesById.TryGetValue(deviceId, out var device))
+					if (connectedDevicesById.TryGetValue(deviceId, out var device))
+					{
+						devices.Add(deviceId, device);
+					}
+					else if (options.MissingDevices == MissingDevices.Throw)
 					{
 						throw new InvalidOperationException(
 							$"Configured joystick {DeclaredInputDevices.Describe(deviceId)} is not connected.");
 					}
-
-					devices.Add(deviceId, device);
+					else
+					{
+						missingDeviceIds.Add(deviceId);
+					}
 				}
+
+				// In the order of their ids, so that the same profile is always laid out the same way.
+				missingDeviceIds.Sort();
 
 				using var openedOutputs = CreateOutputDeviceList();
 
@@ -436,7 +452,9 @@ public static class RuntimeBuilder
 						unusedStates,
 						options.ReadsUnusedStates,
 						options.EnableLiveTuning,
-						options.DeviceOwnership)
+						options.DeviceOwnership,
+						[..missingDeviceIds.Span],
+						options.LostDevices)
 					{
 						// In the order in which a trace numbers them.
 						Routes =
@@ -611,6 +629,11 @@ public static class RuntimeBuilder
 		if (source is ButtonBinding { ButtonNumber: < 1 })
 		{
 			throw new InvalidOperationException("Source buttons are 1-based.");
+		}
+
+		if (source is HatBinding { HatNumber: < 1 or > HatStates.MaxHats } hat)
+		{
+			throw new InvalidOperationException($"Hats are numbered from 1 to {HatStates.MaxHats}, and this is hat {hat.HatNumber}.");
 		}
 	}
 }

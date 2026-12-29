@@ -100,7 +100,8 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 			ref readonly var state = ref _CurrentStates[slot.DeviceIndex];
 			_AxisAvailable[slot.Slot] = state.HasValue;
 			_AxisValues[slot.Slot] = state.HasValue
-				? slot.Device.ReadNormalizedAxisValue(in Nullable.GetValueRefOrDefaultRef(in state), slot.Binding)
+				// The device of now: it may be another one than when the slot was made. There is a state only for one that is there.
+				? _DeviceSlots[slot.DeviceIndex]!.ReadNormalizedAxisValue(in Nullable.GetValueRefOrDefaultRef(in state), slot.Binding)
 				: 0.0;
 		}
 

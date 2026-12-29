@@ -476,6 +476,7 @@ public static partial class ProfileExporter
 		private ButtonSourceDto Source(IButtonSource buttonSource) => buttonSource switch
 		{
 			ButtonBinding button => new DeviceButtonSourceDto { Device = Device(button.DeviceId).Alias, Button = button.ButtonNumber },
+			HatBinding hat => new HatSourceDto { Device = Device(hat.DeviceId).Alias, Hat = hat.HatNumber, Direction = hat.Direction },
 			KeyBinding key => new KeySourceDto { Key = key.Key },
 			MouseButtonBinding mouse => new MouseButtonSourceDto { Button = mouse.Button },
 			ProcessCondition process => new ProcessSourceDto { Program = process.ProcessName, Condition = process.Kind },
@@ -736,6 +737,7 @@ public static partial class ProfileExporter
 						InstanceGuid = hardware.InstanceGuid == Guid.Empty ? null : hardware.InstanceGuid,
 						Axes = connected?.Axes,
 						ButtonCount = (int?)connected?.ButtonCount,
+						HatCount = (int?)connected?.HatCount,
 					})
 					: null,
 				Axes = AxesOf(deviceId, names),
@@ -842,6 +844,7 @@ public static partial class ProfileExporter
 		private string Key(IButtonSource buttonSource) => buttonSource switch
 		{
 			ButtonBinding button => $"{Device(button.DeviceId).Alias}.{button.ButtonNumber}",
+			HatBinding hat => $"{Device(hat.DeviceId).Alias}.hat{hat.HatNumber}.{hat.Direction}",
 			KeyBinding key => $"key.{key.Key.Code}",
 			MouseButtonBinding mouse => $"mouse.{mouse.Button.Index}",
 			ProcessCondition process => $"process.{process.ProcessName}.{process.Kind}",

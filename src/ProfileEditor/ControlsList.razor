@@ -10,7 +10,7 @@
 			var id = $"group-{Id(group.Id)}";
 			var device = group.Device;
 			var card = Cards?.On(id, DeviceOf(group));
-			<button class="b @(group.Id == _Place.Group ? "on" : null) @(_Over == group.Id && _Dragged != device ? "ctl-drop" : null)" @key="group.Id" id="@id" data-device="@group.Name" data-action="@(group.Id == _Place.Group ? "" : $"Show {group.Name}’s {(IsOutputs ? "outputs" : "inputs")}")"
+			<button class="b @(group.Id == _Place.Group ? "on" : null) @(_Over == group.Id && _Dragged != device ? "ctl-drop" : null)" @key="group.Id" id="@id" data-device="@group.Name" data-state="@(group.IsBad ? "bad" : null)" style="@(group.IsBad ? "color: var(--bad)" : null)" data-action="@(group.Id == _Place.Group ? "" : $"Show {group.Name}’s {(IsOutputs ? "outputs" : "inputs")}")"
 			        title="@(device is null ? group.Hint : $"{group.Hint}. Drag it, or press Shift+Alt+Left or Shift+Alt+Right, to change the order of the devices.")" draggable="@(device is null ? "false" : "true")"
 			        @ondragstart="() => { _Dragged = device; }" @ondragend="EndDrag" @ondragenter="() => { _Over = _Dragged is null ? null : group.Id; }"
 			        @ondragover:preventDefault="@(_Dragged is not null)" @ondragover="NoOp" @ondrop="() => Drop(group)" @ondrop:preventDefault="true"
@@ -89,6 +89,7 @@
 	private sealed record ScopeButton(ControlScope Value, string Name, string Tip);
 
 	private ImmutableArray<ControlGroup> _Groups = [];
+	private DevicesReport? _Devices;
 	private List<Row> _Rows = [];
 	private string _Weights = string.Empty;
 	private ControlsView _View = null!;
@@ -241,10 +242,14 @@
 		}
 
 		var live = IsOutputs ? null : Values?.Controls;
-		if (ReferenceEquals(_Document, Work.Document) && _LayerId == Work.Layer.Id && _LiveVersion == (live?.Version ?? 0))
+		// The buttons of the devices say whether each is connected.
+		var devices = DevicesView.Of(Work).Report;
+		if (ReferenceEquals(_Document, Work.Document) && _LayerId == Work.Layer.Id && _LiveVersion == (live?.Version ?? 0) && ReferenceEquals(_Devices, devices))
 		{
 			return;
 		}
+
+		_Devices = devices;
 
 		_Document = Work.Document;
 		_LayerId = Work.Layer.Id;
@@ -311,7 +316,7 @@
 
 	private RenderFragment Live(ControlLine line)
 	{
-		RenderFragment bar = @<LiveBar Class="ctl-bar" Route="line.Route" Group="@_Place.Group" Control="@line.Origin" IsOutput="IsOutputs" IsButton="LiveMark.Of(line.Control)"/>;
+		RenderFragment bar = @<LiveBar Class="ctl-bar" Route="line.Route" Group="@_Place.Group" Control="@line.Origin" IsOutput="IsOutputs" IsButton="LiveMark.Of(line.Control)" Hat="LiveMark.HatOf(line.Control)"/>;
 		return IsOutputs || _Place.Group is null ? bar : @<LiveInput Class="ctl-bar" Group="@_Place.Group" Line="line">@bar</LiveInput>;
 	}
 
@@ -460,7 +465,7 @@
 		{
 			await OnShowRoute.InvokeAsync(route);
 		}
-		else if (line.Control is { } control and not HatSourceDto)
+		else if (line.Control is { } control)
 		{
 			_Picker.Open(PickerRoutes.AddWith(Work, control), "controls");
 		}
@@ -567,7 +572,6 @@
 		await list.InvokeVoidAsync("scrollBy", 0, direction * 15 * 28);
 	}
 
-	//TODO: a name for a hat. RouteText can't rename one yet.
 	private void StartName()
 	{
 		if (_Rows.Find(row => row.Line.Origin == _Place.Origin)?.Line is { End.Rename: not null } line)

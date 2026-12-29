@@ -20,19 +20,21 @@ internal static unsafe class DirectInputCapabilityReader
 		nint directInput,
 		Guid instanceGuid,
 		out ImmutableArray<Axis> axes,
-		out uint buttonCount)
+		out uint buttonCount,
+		out uint hatCount)
 	{
 		if (!TryCreateDevice(directInput, instanceGuid, out var devicePointer))
 		{
 			axes = ImmutableArray<Axis>.Empty;
 			buttonCount = 0;
+			hatCount = 0;
 			return false;
 		}
 
 		try
 		{
 			axes = EnumerateAxes(devicePointer);
-			buttonCount = GetButtonCount(devicePointer);
+			(buttonCount, hatCount) = GetCounts(devicePointer);
 			return true;
 		}
 		finally
@@ -50,12 +52,12 @@ internal static unsafe class DirectInputCapabilityReader
 		return DirectInputNative.Succeeded(result) && device != 0;
 	}
 
-	private static uint GetButtonCount(nint devicePointer)
+	private static (uint Buttons, uint Hats) GetCounts(nint devicePointer)
 	{
 		var vtable = *(DeviceCapVTable**)devicePointer;
 		var caps = new DeviceCaps { Size = (uint)sizeof(DeviceCaps) };
 		var result = vtable->GetCapabilities(devicePointer, &caps);
-		return DirectInputNative.Succeeded(result) ? caps.Buttons : 0;
+		return DirectInputNative.Succeeded(result) ? (caps.Buttons, Math.Min(caps.Povs, HatStates.MaxHats)) : (0, 0);
 	}
 
 	private static ImmutableArray<Axis> EnumerateAxes(nint devicePointer)

@@ -1,4 +1,4 @@
-﻿using System.Collections.Immutable;
+using System.Collections.Immutable;
 using System.Runtime.CompilerServices;
 using SharpSticks.Profiles;
 
@@ -49,6 +49,15 @@ public static class FactoryExtensions
 				}
 			}
 
+			using var supervisor = effectiveOptions.SuperviseDevices
+				? new DeviceSupervisor<TInputDevice, TOutputDevice>(runtimeMapping, TInputDevice.Factory, TInputDevice.Factory.WatchDevices())
+				: null;
+			supervisor?.Changed += static change => System.Console.Error.WriteLine(change switch
+			{
+				{ Kind: DeviceEventKind.Lost } => $"'{change.ProductName}' (device {change.Slots[0]}) is disconnected. Its buttons are released and its axes are in neutral.",
+				{ Kind: DeviceEventKind.Reconnected } => $"'{change.ProductName}' (device {change.Slots[0]}) is back.",
+				_ => $"{change.Candidates.Length} connected devices could be '{change.ProductName}' (device {string.Join(", ", change.Slots)}). None is used: unplug the others, or start again.",
+			});
 			runtimeMapping.RunAsConsole(debugLogger, runtimeEventInstances: eventInstances);
 		}
 

@@ -16,6 +16,21 @@ public sealed record LiveControl(string Group, string Origin)
 	/// <summary>Set for a button of a joystick.</summary>
 	public int? Button { get; init; }
 
+	/// <summary>Set for a hat of a joystick and for each of its directions: the number of the hat.</summary>
+	public int? Hat { get; init; }
+
+	/// <summary>Set for one direction of a hat, which is pressed or not. Null for the hat as a whole.</summary>
+	public HatDirection? Direction { get; init; }
+
+	/// <summary>Where a whole hat is pushed now. Null at rest, and for everything that is no whole hat.</summary>
+	public HatDirection? Pushed { get; internal set; }
+
+	/// <summary>For one direction of a hat: the hat is pushed exactly there, and not only to a diagonal beside it.</summary>
+	public bool IsPushedTo { get; internal set; }
+
+	/// <summary>Pressed or not, and no axis: a button or one direction of a hat.</summary>
+	public bool IsSwitch => Button is not null || Direction is not null;
+
 	/// <summary>
 	/// An axis from -1 to 1 over its travel, a button 1 or 0. Null while the device can't be read. A computed
 	/// axis can go from 0 to 1 instead, which its type says. For an axis of the mouse it is how fast it moved last.

@@ -30,6 +30,10 @@ internal sealed partial class HostBuilder(HostProject project, string cache, str
 	private const int ProgramsToKeep = 10;
 	private const int MaxErrors = 50;
 	private static readonly TimeSpan _BuildTimeout = TimeSpan.FromMinutes(5);
+
+	/// <summary>Compiling ahead of time takes longer, and it has to share the PC.</summary>
+	private static readonly TimeSpan _BackgroundTimeout = TimeSpan.FromMinutes(20);
+
 	private static readonly TimeSpan _LockTimeout = TimeSpan.FromMinutes(5);
 
 	public string FolderOf(string hash) => Path.Combine(cache, "programs", hash);
@@ -59,6 +63,41 @@ internal sealed partial class HostBuilder(HostProject project, string cache, str
 			Publish(Path.Combine(work, HostProject.OutputFolder), FolderOf(hash));
 			DeleteOld(Path.Combine(cache, "programs"));
 			return new() { Folder = FolderOf(hash) };
+		});
+
+	/// <summary>Makes a program with a profile in it. Nobody waits for it.</summary>
+	/// <param name="packages">What to build in.</param>
+	/// <param name="profile">The text of the whole profile.</param>
+	/// <param name="isNative">See <see cref="HostProject.VersionFiles"/>.</param>
+	/// <param name="takeAsync">Gets the folder with the program. It is gone afterwards.</param>
+	/// <param name="cancellation">Leaves nothing half-finished behind.</param>
+	public Task<HostBuildResult> BuildVersionAsync(ImmutableArray<PackageDto> packages, string profile, bool isNative, Func<string, Task> takeAsync,
+		CancellationToken cancellation) =>
+		InAsync($"version-{(isNative ? "native-" : string.Empty)}{HostProject.Key(packages)}", cancellation, async work =>
+		{
+			foreach (var (name, text) in project.VersionFiles(packages, profile, isNative))
+			{
+				WriteIfDifferent(Path.Combine(work, name), text);
+			}
+
+			var output = Path.Combine(work, $"program-{Guid.NewGuid():N}");
+			try
+			{
+				if (await RunAsync(work, "publish", HostProject.ProjectFile, ["-o", output], cancellation, isBackground: true).ConfigureAwait(false) is { } failed)
+				{
+					return failed;
+				}
+
+				await takeAsync(output).ConfigureAwait(false);
+				return new();
+			}
+			finally
+			{
+				if (Directory.Exists(output))
+				{
+					Directory.Delete(output, recursive: true);
+				}
+			}
 		});
 
 	/// <summary>Builds the user's code, without the version that a package of it would get.</summary>
@@ -145,7 +184,7 @@ internal sealed partial class HostBuilder(HostProject project, string cache, str
 						$"-p:PackageId={id}", $"-p:AssemblyName={id}", $"-p:Version={version}", $"-p:PackageVersion={version}", "-o", output,
 					],
 				}, cancellation).ConfigureAwait(false);
-				if (Failure(result, Path.GetDirectoryName(path)!) is { } failed)
+				if (Failure(result, Path.GetDirectoryName(path)!, _BuildTimeout) is { } failed)
 				{
 					return failed;
 				}
@@ -187,7 +226,8 @@ internal sealed partial class HostBuilder(HostProject project, string cache, str
 	private static string WorkOf(CodeSolution solution) => $"source-{HostProject.Key([new() { Id = solution.Id, Version = string.Empty }])}";
 
 	/// <returns>Null if it went well.</returns>
-	private async Task<HostBuildResult?> RunAsync(string work, string verb, string projectFile, ImmutableArray<string> more, CancellationToken cancellation)
+	private async Task<HostBuildResult?> RunAsync(string work, string verb, string projectFile, ImmutableArray<string> more, CancellationToken cancellation,
+		bool isBackground = false)
 	{
 		if (processes.FindDotnet() is not { } dotnet)
 		{
@@ -201,23 +241,25 @@ internal sealed partial class HostBuilder(HostProject project, string cache, str
 		{
 			File = dotnet,
 			Folder = work,
-			Timeout = _BuildTimeout,
+			Timeout = isBackground ? _BackgroundTimeout : _BuildTimeout,
+			IsBackground = isBackground,
 			Arguments =
 			[
 				verb, projectFile, "-c", "Release", "--nologo", "-v:q", "-tl:off", "-nodeReuse:false",
 				"-p:UseSharedCompilation=false", $"-p:CustomBeforeDirectoryBuildProps={redirect}", ..more,
 			],
 		}, cancellation).ConfigureAwait(false);
-		return Failure(result, customRoot);
+		return Failure(result, customRoot, isBackground ? _BackgroundTimeout : _BuildTimeout);
 	}
 
 	private static HostBuildResult NoSdk() => Failed("custom.sdk", "This needs the .NET 11 SDK. Install it from https://dotnet.microsoft.com and try again.");
 
 	/// <param name="result">What dotnet has said.</param>
 	/// <param name="root">The files in errors are relative to it.</param>
+	/// <param name="timeout">How long it had.</param>
 	/// <returns>Null if it went well.</returns>
-	private static HostBuildResult? Failure(ScriptProcessResult result, string root) =>
-		result.End == ScriptProcessEnd.TimedOut ? Failed("custom.timeout", $"The build took longer than {_BuildTimeout.TotalMinutes:0} minutes.")
+	private static HostBuildResult? Failure(ScriptProcessResult result, string root, TimeSpan timeout) =>
+		result.End == ScriptProcessEnd.TimedOut ? Failed("custom.timeout", $"The build took longer than {timeout.TotalMinutes:0} minutes.")
 		: result.ExitCode != 0 ? new() { Errors = ReadErrors([..result.Output, ..result.Errors], root) }
 		: null;
 

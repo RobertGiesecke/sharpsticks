@@ -9,4 +9,8 @@ public readonly record struct LinuxInputDeviceInfo(
 	Guid InstanceGuid,
 	Guid ProductGuid,
 	ImmutableArray<Axis> Axes,
-	ImmutableArray<ushort> ButtonCodes);
+	ImmutableArray<ushort> ButtonCodes)
+{
+	/// <summary>How many hat switches it has, counted from the first one without a gap.</summary>
+	public int Hats { get; init; }
+}

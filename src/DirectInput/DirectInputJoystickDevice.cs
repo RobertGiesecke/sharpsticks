@@ -13,6 +13,9 @@ public sealed unsafe class DirectInputJoystickDevice : JoystickDevice,
 	private readonly PooledDictionary<Axis, AxisDecoderKind> _AxisDecoderKinds;
 	private readonly FrozenDictionary<Axis, AxisRange> _AxisRanges;
 	private readonly nint _DevicePointer;
+
+	/// <summary>How many hats the device has. DirectInput leaves the others at 0, which would read as "up".</summary>
+	private readonly int _Hats;
 	private bool _Disposed;
 
 	public static DirectInputJoystickDeviceFactory Factory => DirectInputJoystickDeviceFactory.Instance;
@@ -28,14 +31,16 @@ public sealed unsafe class DirectInputJoystickDevice : JoystickDevice,
 		nint devicePointer,
 		ImmutableArray<Axis> physicalAxes,
 		FrozenDictionary<Axis, AxisRange> axisRanges,
+		int hats,
 		WaitHandle dataAvailable)
 	{
+		_Hats = hats;
 		DeviceId = deviceId;
 		InstanceGuid = info.InstanceGuid;
 		ProductGuid = info.ProductGuid;
 		Name = info.ProductName;
 		InstanceName = info.InstanceName;
-		Capabilities = new(caps.Axes, caps.Buttons, caps.Povs);
+		Capabilities = new(caps.Axes, caps.Buttons, (uint)hats);
 		PhysicalAxes = physicalAxes;
 		_DevicePointer = devicePointer;
 		_AxisRanges = axisRanges;
@@ -91,7 +96,7 @@ public sealed unsafe class DirectInputJoystickDevice : JoystickDevice,
 			}
 		}
 
-		state = JoystickState.FromNative(rawState);
+		state = JoystickState.FromNative(rawState, _Hats);
 		error = null;
 		return true;
 	}
@@ -227,6 +232,7 @@ public sealed unsafe class DirectInputJoystickDevice : JoystickDevice,
 					..physicalAxes
 				],
 				axisRanges.ToFrozenDictionary(),
+				Hats(objectInfos).Count(),
 				dataAvailable
 			);
 		}
@@ -305,11 +311,9 @@ public sealed unsafe class DirectInputJoystickDevice : JoystickDevice,
 			);
 		}
 
-		foreach (var pov in objects.Where(objectInfo => objectInfo.TypeGuid == DirectInputNative.GuidPov)
-			         .OrderBy(objectInfo => DirectInputNative.GetInstance(objectInfo.Type))
-			         .Take(4))
+		// One after the other, whatever numbers the device gives them: hat 1 is the first one it has.
+		foreach (var (index, pov) in Hats(objects).Index())
 		{
-			var index = DirectInputNative.GetInstance(pov.Type);
 			objectFormats.Add(
 				new()
 				{
@@ -359,6 +363,11 @@ public sealed unsafe class DirectInputJoystickDevice : JoystickDevice,
 			}
 		}
 	}
+
+	private static IEnumerable<DirectInputDeviceObjectInfo> Hats(IEnumerable<DirectInputDeviceObjectInfo> objects) =>
+		objects.Where(static objectInfo => objectInfo.TypeGuid == DirectInputNative.GuidPov)
+			.OrderBy(static objectInfo => DirectInputNative.GetInstance(objectInfo.Type))
+			.Take(HatStates.MaxHats);
 
 	private static bool IsAxisObject(DirectInputDeviceObjectInfo objectInfo)
 	{

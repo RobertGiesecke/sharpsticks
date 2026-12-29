@@ -55,6 +55,13 @@ public static partial class LinuxLibc
 	[LibraryImport(Libc, EntryPoint = "epoll_wait", SetLastError = true)]
 	public static partial int EpollWaitAligned(int epfd, ref LinuxEpollEventAligned events, int maxEvents, int timeoutMs);
 
+	// inotify — used by LinuxInput to hear of devices that come and go
+	[LibraryImport(Libc, EntryPoint = "inotify_init1", SetLastError = true)]
+	public static partial int InotifyInit1(OpenFlags flags);
+
+	[LibraryImport(Libc, EntryPoint = "inotify_add_watch", StringMarshalling = StringMarshalling.Utf8, SetLastError = true)]
+	public static partial int InotifyAddWatch(int fd, string path, uint mask);
+
 	public static int LastError => Marshal.GetLastPInvokeError();
 }
 

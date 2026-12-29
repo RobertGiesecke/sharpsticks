@@ -89,7 +89,17 @@ else
 		   @attributes="Cards?.On(linkId, text.Source(new ComputedAxisSourceDto { Source = id }))" title="Show what works this input out." @onclick="args => Cards!.FollowAsync(args, () => OnGo.InvokeAsync(PlaceOfComputed(id)))">Settings of @computedName</a>
 	}
 }
-@*TODO: say when the device isn't connected, with "Show device", once the host sends the state of the devices. *@
+@if (row.Block is null && DeviceWaits.Of(Work, row.Line) is { } wait)
+{
+	<div class="wait" id="route-waits" role="status" data-device="@wait.Alias">
+		<span>@wait.Text</span>
+		@if (OnGo.HasDelegate)
+		{
+			<button class="b" id="show-device" data-action="@($"Show {wait.Name}, which this route waits for")" title="@DeviceWait.ShowTip"
+			        @onclick="() => OnGo.InvokeAsync(new() { Profile = Work.ProfileId, Mode = Work.Layer.Id, Tab = EditorTab.Devices, Device = PlaceText.DeviceKey(wait.Alias) })">Show device</button>
+		}
+	</div>
+}
 <OverrideBand Work="Work" Row="row"/>
 @if (row.Block is not null)
 {
@@ -197,6 +207,10 @@ else
 			<DetailsNumber Id="p-saturation" Label="Saturation" Tip="How much of the travel is needed to reach Max. 0.8 reaches it at 80%." Value="values.Saturation" Step="0.05" Min="0.1" Max="1" ReadOnly="isInherited" OnDone="Work.EndStep"
 			               OnChange="value => SetValues(route.Id, shape, isPrecision, values with { Saturation = value!.Value }, nameof(AxisCurve.Saturation))"/>
 		</div>
+		@if (Values is { IsRunning: true } running && !isInherited)
+		{
+			<TuneSwitch Tuning="running.Tuning"/>
+		}
 		@if (shape.Blend is { } pulled)
 		{
 			var pull = RouteReading.Pull(document, pulled);
@@ -796,6 +810,12 @@ else
 
 	private void SetCurve(string routeId, DetailsShape shape, bool precision, CurveDto curve, string key)
 	{
+		// "Tune while running": the game gets the numbers now, and the profile with the next Apply.
+		if (Values is { IsRunning: true, Tuning: { IsOn: true } tuning })
+		{
+			tuning.Send(Work.ProfileId, Work.Revision, LiveTuning.IdOf(routeId, shape, precision), curve);
+		}
+
 		if ((precision ? shape.PrecisionId : shape.NormalId) is { } id)
 		{
 			// A shared curve changes for every route that uses it.

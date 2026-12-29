@@ -104,7 +104,7 @@ internal static class LinuxInputDeviceEnumerator
 				BuildStableGuid(inputId, uniq, path),
 				ProductGuidEncoder.Encode(inputId.Vendor, inputId.Product),
 				axes.ToImmutable(),
-				buttonCodes.ToImmutable());
+				buttonCodes.ToImmutable()) { Hats = CountHats(absBits) };
 			return true;
 		}
 		finally
@@ -173,6 +173,20 @@ internal static class LinuxInputDeviceEnumerator
 		{
 			target.Add(axis);
 		}
+	}
+
+	/// <summary>A hat is there when both of its axes are. Counted from the first one, up to the first that is missing.</summary>
+	internal static int CountHats(ReadOnlySpan<byte> absBits)
+	{
+		var hats = 0;
+		while (hats < HatStates.MaxHats
+		       && TestBit(absBits, (ushort)(LinuxEventCodes.AbsHat0X + hats * 2))
+		       && TestBit(absBits, (ushort)(LinuxEventCodes.AbsHat0X + hats * 2 + 1)))
+		{
+			hats++;
+		}
+
+		return hats;
 	}
 
 	private static string ReadStringIoctl(int fd, uint request)

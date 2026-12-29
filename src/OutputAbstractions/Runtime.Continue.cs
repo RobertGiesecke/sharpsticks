@@ -86,6 +86,89 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice> : IHandoverRunt
 		}
 	}
 
+	public RuntimeHandover CaptureHandover()
+	{
+		var positions = ImmutableDictionary.CreateBuilder<string, double>(StringComparer.Ordinal);
+		foreach (var route in _AxisRoutes)
+		{
+			if (route.RuntimeModifier is IContinuedRuntimeModifier { ContinuationKey: { } key, ContinuationValue: { } value })
+			{
+				positions[key] = value;
+			}
+		}
+
+		var names = ((ITraceableRuntime)this).LayerNames;
+		return new()
+		{
+			Layers = _HasActivatedInitialLayer ? [.._LayerTable.Ancestries[_CycledLayerId].Select(layerId => names[layerId])] : [],
+			Positions = positions.ToImmutable(),
+			IsPaused = IsPaused,
+			HeldButtons =
+			[
+				..from state in _OutputStateIndexByTarget
+				where state.Key is OutputButtonBinding && _OutputButtonStates[state.Value.Value].LastApplied
+				let button = (OutputButtonBinding)state.Key
+				select new HeldOutputButton(button.OutputDeviceId, button.ButtonNumber),
+			],
+		};
+	}
+
+	public void TakeOver(RuntimeHandover handover)
+	{
+		if (!_HasActivatedInitialLayer && !handover.Layers.IsDefaultOrEmpty)
+		{
+			// As in ContinueFrom: the layers were entered long ago, in the other process.
+			_HasActivatedInitialLayer = true;
+			_CycledLayerId = 0;
+			for (var index = handover.Layers.Length - 1; index >= 0; index--)
+			{
+				if (_LayerTable.LayerIds.TryGetValue(handover.Layers[index], out var layerId))
+				{
+					_CycledLayerId = layerId;
+					break;
+				}
+			}
+
+			if (_CycledLayerId != _ActiveLayerId)
+			{
+				SwitchTo(_CycledLayerId);
+			}
+
+			IgnoreHeldButtons();
+		}
+
+		foreach (var route in _AxisRoutes)
+		{
+			if (route.RuntimeModifier is IContinuedRuntimeModifier { ContinuationKey: { } key } modifier
+			    && handover.Positions.TryGetValue(key, out var value))
+			{
+				modifier.Continue(value);
+			}
+		}
+
+		// As in TakeOverFrom: what is paused stays paused, without a frame in between that presses everything for a moment.
+		if (handover.IsPaused && (_PauseWhen is not null || _PauseUnless is not null))
+		{
+			Pause();
+			return;
+		}
+
+		ProcessFrame();
+
+		// The devices were opened as the other process left them, and a button is only written when it changes.
+		foreach (var held in handover.HeldButtons)
+		{
+			var isStillHeld = _OutputStateIndexByTarget.TryGetValue(new OutputButtonBinding(held.Device, held.Button), out var mine)
+			                  && _OutputButtonStates[mine.Value].LastApplied;
+			if (!isStillHeld && _OutputDevicesById.TryGetValue(held.Device, out var device))
+			{
+				device.SetButtonState(held.Button, false);
+			}
+		}
+
+		_InputSynthesizer?.Flush();
+	}
+
 	/// <summary>A virtual stick of the mouse stays where it was, if the new runtime reads the mouse in the same way.</summary>
 	private void ContinueMouseSticks(Runtime<TInputDevice, TOutputDevice> old)
 	{
@@ -135,7 +218,8 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice> : IHandoverRunt
 
 		// The layers were entered long ago, so their hooks don't run again. One of them could choose another layer.
 		_HasActivatedInitialLayer = true;
-		_CycledLayerId = Find(old._CycledLayerId) ?? 0;
+		// A chosen layer that is gone leaves its nearest layer below that is still there, down to the main one.
+		_CycledLayerId = FindNearest(old._CycledLayerId);
 		_CycledLayerCause = old._CycledLayerCause;
 		var active = Find(old._ActiveLayerId) ?? _CycledLayerId;
 		if (active != _ActiveLayerId)
@@ -157,6 +241,21 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice> : IHandoverRunt
 		{
 			var name = old._LayerTable.LayerIds.First(layer => layer.Value == oldLayerId).Key;
 			return _LayerTable.LayerIds.TryGetValue(name, out var layerId) ? layerId : null;
+		}
+
+		int FindNearest(int oldLayerId)
+		{
+			// From the main layer up to the layer itself.
+			var ancestry = old._LayerTable.Ancestries[oldLayerId];
+			for (var index = ancestry.Length - 1; index >= 0; index--)
+			{
+				if (Find(ancestry[index]) is { } layerId)
+				{
+					return layerId;
+				}
+			}
+
+			return 0;
 		}
 	}
 }

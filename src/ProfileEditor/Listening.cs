@@ -181,7 +181,7 @@ public sealed class ListenClient : IDisposable
 
 		var control = candidate.Control;
 		ConnectedDevice? device = null;
-		if (control.Kind is RuntimeControlKind.Axis or RuntimeControlKind.Button)
+		if (control.Kind is RuntimeControlKind.Axis or RuntimeControlKind.Button or RuntimeControlKind.Hat)
 		{
 			device = (Devices?.Devices ?? []).FirstOrDefault(known => known.Number == control.DeviceId);
 			if (device is null)

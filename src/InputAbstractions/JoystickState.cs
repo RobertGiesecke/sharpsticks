@@ -12,6 +12,9 @@ public readonly record struct JoystickState(
 	ulong ButtonBitsLow,
 	ulong ButtonBitsHigh)
 {
+	/// <summary>The hat switches. All at rest unless the device has reported otherwise.</summary>
+	public HatStates Hats { get; init; }
+
 	public int GetAxisValue(Axis axis)
 	{
 		return axis switch

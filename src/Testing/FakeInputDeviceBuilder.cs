@@ -14,6 +14,7 @@ public sealed class FakeInputDeviceBuilder
 	private readonly List<Axis> _Axes = [];
 	private readonly Dictionary<Axis, double> _RestValues = [];
 	private int _ButtonCount;
+	private int _HatCount;
 	private string? _InstanceName;
 	private Guid? _InstanceGuid;
 	private Guid? _ProductGuid;
@@ -49,6 +50,18 @@ public sealed class FakeInputDeviceBuilder
 		}
 
 		_ButtonCount = count;
+		return this;
+	}
+
+	public FakeInputDeviceBuilder AddHats(int count)
+	{
+		ThrowIfBuilt();
+		if (count < 0 || count > HatStates.MaxHats)
+		{
+			throw new ArgumentOutOfRangeException(nameof(count));
+		}
+
+		_HatCount = count;
 		return this;
 	}
 
@@ -100,7 +113,8 @@ public sealed class FakeInputDeviceBuilder
 			Math.Max(_ButtonCount, 1),
 			_InstanceName,
 			_InstanceGuid,
-			_ProductGuid) { ReadsTravel = _ReadsTravel };
+			_ProductGuid,
+			_HatCount) { ReadsTravel = _ReadsTravel };
 
 		foreach (var (axis, rest) in _RestValues)
 		{

@@ -7,12 +7,15 @@ public sealed record ConnectedDevice
 {
 	public required string ProductName { get; init; }
 
-	//TODO: the library's snapshot of the inputs has no instance name, event file or number of hats yet.
+	//TODO: the library's snapshot of the inputs has no instance name or event file yet.
 	public string? InstanceName { get; init; }
 	public Guid? ProductGuid { get; init; }
 	public Guid? InstanceGuid { get; init; }
 	public ImmutableArray<Axis>? Axes { get; init; }
 	public int? ButtonCount { get; init; }
+
+	/// <summary>Null when whoever made the list didn't look.</summary>
+	public int? HatCount { get; init; }
 	public string? EventPath { get; init; }
 
 	/// <summary>The place in the system's own order. It can change with every plug.</summary>
@@ -30,6 +33,7 @@ public sealed record ConnectedDevice
 		InstanceGuid = InstanceGuid,
 		Axes = Axes,
 		ButtonCount = ButtonCount,
+		HatCount = HatCount,
 		EventPath = EventPath,
 		LastSeen = seen,
 	};
@@ -86,10 +90,13 @@ public sealed record DeviceList
 			..inputs.OrEmpty().Select(static (device, index) => new ConnectedDevice
 			{
 				ProductName = device.ProductName,
+				InstanceName = device.InstanceName is { Length: > 0 } instanceName && instanceName != device.ProductName ? instanceName : null,
+				EventPath = device.EventPath,
 				ProductGuid = NullIfEmpty(device.ProductGuid),
 				InstanceGuid = NullIfEmpty(device.InstanceGuid),
 				Axes = device.Axes.OrEmpty(),
 				ButtonCount = (int)device.ButtonCount,
+				HatCount = (int)device.HatCount,
 				Number = index,
 				VirtualOutput = VirtualOutputProducts.IsVirtualOutput(device.ProductGuid),
 			}),
@@ -232,6 +239,16 @@ public interface IDeviceSource
 {
 	/// <summary>The devices now, or a moment ago.</summary>
 	Task<DeviceList> ReadAsync();
+
+	/// <summary>
+	/// Something was plugged in or pulled out, and the next <see cref="ReadAsync"/> looks anew. Raised on any thread,
+	/// and only by a source that hears of it.
+	/// </summary>
+	event Action? Changed
+	{
+		add { }
+		remove { }
+	}
 }
 
 /// <summary>
@@ -244,6 +261,45 @@ public sealed class CachedDeviceSource(Func<Task<DeviceList>> read, TimeSpan kee
 	private readonly TimeProvider _Time = time ?? TimeProvider.System;
 	private Task<DeviceList>? _Last;
 	private long _EndedAt;
+	private ITimer? _Settling;
+
+	/// <summary>How long after a hint the devices are looked at: they appear in several steps.</summary>
+	public TimeSpan Settle { get; init; } = TimeSpan.FromMilliseconds(300);
+
+	/// <summary>Whatever gives the hints, so that it lives as long as this.</summary>
+	public object? Watcher { get; init; }
+
+	public event Action? Changed;
+
+	/// <summary>
+	/// A hint that something was plugged in or pulled out. After <see cref="Settle"/> without another one, what was
+	/// read is forgotten and <see cref="Changed"/> is raised.
+	/// </summary>
+	public void MayHaveChanged()
+	{
+		lock (_Gate)
+		{
+			if (_Settling is null)
+			{
+				_Settling = _Time.CreateTimer(_ => Forget(), null, Settle, Timeout.InfiniteTimeSpan);
+			}
+			else
+			{
+				_Settling.Change(Settle, Timeout.InfiniteTimeSpan);
+			}
+		}
+	}
+
+	private void Forget()
+	{
+		lock (_Gate)
+		{
+			// One that is still being read may have started before the change.
+			_Last = null;
+		}
+
+		Changed?.Invoke();
+	}
 
 	public Task<DeviceList> ReadAsync()
 	{
@@ -286,4 +342,6 @@ public sealed class CachedDeviceSource(Func<Task<DeviceList>> read, TimeSpan kee
 [JsonSerializable(typeof(DeviceList))]
 [JsonSerializable(typeof(ImmutableArray<DeviceMatch>))]
 [JsonSerializable(typeof(ImmutableArray<OutputSlot>))]
+[JsonSerializable(typeof(ImmutableArray<ConnectedDevice>))]
+[JsonSerializable(typeof(string))]
 internal sealed partial class DeviceListJsonContext : JsonSerializerContext;

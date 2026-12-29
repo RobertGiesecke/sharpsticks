@@ -36,6 +36,16 @@ public abstract record CardSubject
 	/// <param name="Runs">It is the one that runs, or would.</param>
 	public sealed record Branch(ListedBranch Listed, bool Runs, bool IsShown) : CardSubject;
 
+	/// <summary>A program that profiles start with. It says what is known of it itself: no document has it.</summary>
+	/// <param name="Profiles">The names of the profiles that start with it, as one text.</param>
+	public sealed record Program(string Name, bool IsRunning, string Profiles) : CardSubject;
+
+	/// <summary>Which of two profiles goes first, a setting of the app.</summary>
+	/// <param name="First">The name of the profile that goes first.</param>
+	/// <param name="Second">The name of the other one.</param>
+	/// <param name="Programs">The programs that both start with, as one text. Empty if none now.</param>
+	public sealed record Order(string First, string Second, string Programs) : CardSubject;
+
 	/// <summary>The device that a control belongs to. Computed inputs have none.</summary>
 	public static CardSubject? OfDevice(Endpoint? end) => end is { Control: not null } ? new DeviceOf(end) : null;
 
@@ -145,6 +155,8 @@ public sealed record CardFacts
 		CardSubject.Custom custom => One(OfCustom(work, custom.Type, custom.Package)),
 		CardSubject.PackageOf package => One(OfPackage(work, package.Id)),
 		CardSubject.Branch branch => One(OfBranch(branch)),
+		CardSubject.Program program => One(OfProgram(program)),
+		CardSubject.Order order => One(OfOrder(order)),
 		_ => [],
 	};
 
@@ -176,6 +188,30 @@ public sealed record CardFacts
 	[
 		..PlaceText.OfUses(work, uses).Where(static use => use.Place is not null).Select(static use => new CardUse(use.Text, use.Text, new(use.Place!), null)),
 	];
+
+	private static CardFacts OfProgram(CardSubject.Program program) => new()
+	{
+		Name = program.Name,
+		Lines =
+		[
+			new("Kind", "Program"),
+			new("Now", program.IsRunning ? "Running" : "Not running") { Tone = program.IsRunning ? "live" : null },
+			..program.Profiles.Length > 0 ? [new CardLine("Starts", program.Profiles)] : Array.Empty<CardLine>(),
+		],
+	};
+
+	private static CardFacts OfOrder(CardSubject.Order order) => new()
+	{
+		Name = $"{order.First} before {order.Second}",
+		Lines =
+		[
+			new("Kind", "Which profile goes first"),
+			new("Runs", order.First),
+			new("Waits", order.Second),
+			..order.Programs.Length > 0 ? [new CardLine("Both start with", order.Programs)] : Array.Empty<CardLine>(),
+			new("Kept", "In the settings of SharpSticks, on this PC"),
+		],
+	};
 
 	private static CardFacts OfBranch(CardSubject.Branch branch) => new()
 	{

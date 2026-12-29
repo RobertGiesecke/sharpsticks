@@ -182,6 +182,18 @@ public sealed class SharedDevices
 		}
 	}
 
+	/// <summary>The version with other devices of its file. What it used stays known.</summary>
+	public ProfileDocument WithDevices(ProfileDocument version, ImmutableSortedDictionary<string, DeviceDto>? devices)
+	{
+		var result = version with { Devices = devices };
+		if (_Used.TryGetValue(version, out var used))
+		{
+			_Used.AddOrUpdate(result, used);
+		}
+
+		return result;
+	}
+
 	/// <summary>The devices that a version used and that its file doesn't have anymore, so that they can be added again.</summary>
 	public ImmutableSortedDictionary<string, DeviceDto> Lost(ProfileDocument version) =>
 		version.DeviceFile is { } name && Find(name)?.Devices is { } now && _Used.TryGetValue(version, out var used)
@@ -200,6 +212,14 @@ public sealed class SharedDevices
 		}
 	}
 
+	/// <summary>
+	/// The workspace still has the devices of a file that is gone or can't be read anymore. It must not go on as if
+	/// they were there: the profile can't start. Not while they were changed here, which would lose that.
+	/// </summary>
+	public bool IsLost(Workspace work) =>
+		work.Document is { DeviceFile: { } name, Devices: { } mine } && Find(name) is not { Document: not null }
+		&& (!_Known.TryGetValue(work, out var noted) || noted.Item2 is null || IsSame(mine, noted.Item2));
+
 	/// <summary>The devices that the workspace has to take over, because the file is another one than it knows. Null if there is nothing new.</summary>
 	/// <param name="isMerged">Edits made here are on top, so they still have to be saved.</param>
 	public ImmutableSortedDictionary<string, DeviceDto>? Newer(Workspace work, out bool isMerged)
@@ -212,7 +232,7 @@ public sealed class SharedDevices
 
 		var mine = work.Document.Devices;
 		var known = _Known.TryGetValue(work, out var noted) && string.Equals(noted.Item1, name, StringComparison.OrdinalIgnoreCase) ? noted.Item2 : null;
-		if (known is not null && IsSame(known, theirs))
+		if (known is not null && mine is not null && IsSame(known, theirs))
 		{
 			return null;
 		}

@@ -76,23 +76,18 @@ public sealed record DeviceButtonSourceDto : ButtonSourceDto
 	public required int Button { get; init; }
 }
 
-public enum HatDirection
-{
-	Up,
-	UpRight,
-	Right,
-	DownRight,
-	Down,
-	DownLeft,
-	Left,
-	UpLeft,
-}
-
-/// <summary>One direction of a hat switch. Not supported by the runtime yet.</summary>
+/// <summary>
+/// One direction of a hat switch as a button. Up, right, down and left are also pressed on the two diagonals beside
+/// them; a diagonal is pressed only there.
+/// </summary>
 public sealed record HatSourceDto : ButtonSourceDto
 {
+	/// <summary>Alias of the device.</summary>
 	public required string Device { get; init; }
+
+	/// <summary>Starts at 1.</summary>
 	public required int Hat { get; init; }
+
 	public required HatDirection Direction { get; init; }
 }
 

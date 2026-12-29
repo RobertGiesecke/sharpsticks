@@ -13,6 +13,7 @@ public sealed class FakeJoystickDevice : JoystickDevice, IFakeDevice
 {
 	private readonly PooledDictionary<Axis, double> _NormalizedAxes = new();
 	private readonly bool[] _Buttons;
+	private HatStates _Hats;
 	private readonly AutoResetEvent _DataAvailable;
 	private bool _Disposed;
 
@@ -24,7 +25,8 @@ public sealed class FakeJoystickDevice : JoystickDevice, IFakeDevice
 		int buttonCount = 32,
 		string? instanceName = null,
 		Guid? instanceGuid = null,
-		Guid? productGuid = null)
+		Guid? productGuid = null,
+		int hatCount = 0)
 	{
 		_DataAvailable = new(initialState: false);
 		_Buttons = new bool[Math.Max(buttonCount, 1)];
@@ -34,7 +36,7 @@ public sealed class FakeJoystickDevice : JoystickDevice, IFakeDevice
 		InstanceName = instanceName ?? name;
 		InstanceGuid = instanceGuid ?? Guid.CreateVersion7();
 		ProductGuid = productGuid ?? Guid.Empty;
-		Capabilities = new((uint)axes.Length, (uint)buttonCount, 0);
+		Capabilities = new((uint)axes.Length, (uint)buttonCount, (uint)hatCount);
 		PhysicalAxes = axes;
 		DataAvailable = _DataAvailable;
 	}
@@ -73,6 +75,22 @@ public sealed class FakeJoystickDevice : JoystickDevice, IFakeDevice
 		_DataAvailable.Set();
 	}
 
+	/// <summary>Pushes a hat, or lets it go with null.</summary>
+	/// <param name="hatNumber">From 1.</param>
+	/// <param name="direction">Null for at rest.</param>
+	public void SetHat(int hatNumber, HatDirection? direction)
+	{
+		if (hatNumber < 1 || hatNumber > Capabilities.NumPovs)
+		{
+			throw new ArgumentOutOfRangeException(nameof(hatNumber));
+		}
+
+		_Hats = _Hats.With(hatNumber, direction);
+		_DataAvailable.Set();
+	}
+
+	public HatDirection? GetHat(int hatNumber) => _Hats[hatNumber];
+
 	public bool GetButtonState(int buttonNumber)
 	{
 		ValidateButtonNumber(buttonNumber);
@@ -87,12 +105,32 @@ public sealed class FakeJoystickDevice : JoystickDevice, IFakeDevice
 		}
 	}
 
+	/// <summary>
+	/// While set, the device can't be read, as if it had been unplugged, and this is the error it reports.
+	/// Setting or clearing it signals <see cref="JoystickDevice.DataAvailable"/>.
+	/// </summary>
+	public string? ReadError
+	{
+		get;
+		set
+		{
+			field = value;
+			_DataAvailable.Set();
+		}
+	}
+
+	/// <summary>How often the device was read, failures included.</summary>
+	public int Reads { get; private set; }
+
+	public bool IsDisposed => _Disposed;
+
 	public override bool TryReadState(out JoystickState state, out string? error)
 	{
-		if (FailWith is not null)
+		Reads++;
+		if ((ReadError ?? FailWith) is { } failure)
 		{
 			state = default;
-			error = FailWith;
+			error = failure;
 			return false;
 		}
 
@@ -120,7 +158,7 @@ public sealed class FakeJoystickDevice : JoystickDevice, IFakeDevice
 			ToInt(Axis.Rx), ToInt(Axis.Ry), ToInt(Axis.Rz),
 			ToInt(Axis.Slider1), ToInt(Axis.Slider2),
 			low,
-			high);
+			high) { Hats = _Hats };
 		error = null;
 		return true;
 

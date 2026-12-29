@@ -4,7 +4,7 @@
 @inherits LivePart
 @if (_IsKnown || ChildContent is null)
 {
-	<LiveMark Class="@Class" IsButton="LiveMark.Of(Line.Control)" Style="@_Style"/>
+	<LiveMark Class="@Class" IsButton="LiveMark.Of(Line.Control)" IsHat="LiveMark.HatOf(Line.Control) is not null" Hat="LiveMark.HatOf(Line.Control)" Style="@_Style"/>
 }
 else
 {

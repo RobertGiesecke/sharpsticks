@@ -58,6 +58,45 @@ public static class DevicesEdits
 		return ChangeInput(document, alias, device => WithIdentity(device, system, hardware.ToIdentity(DateTimeOffset.UtcNow)));
 	}
 
+	/// <summary>
+	/// Stores what the connected devices report about themselves now, for the devices that were found as the very ones
+	/// that are assigned. A device whose details are as stored is left alone, so that the time it was last seen alone
+	/// never makes a profile another one.
+	/// </summary>
+	/// <param name="document">The profile.</param>
+	/// <param name="system">The system the app runs on.</param>
+	/// <param name="matches">From <see cref="DeviceMatch.Find"/> for the devices of this document.</param>
+	/// <param name="now">When they were seen.</param>
+	/// <returns>The same document if nothing differs.</returns>
+	public static ProfileDocument Refresh(ProfileDocument document, string system, ImmutableArray<DeviceMatch> matches, DateTimeOffset now)
+	{
+		foreach (var match in matches)
+		{
+			if (match is not { Alias: { } alias, Match: DeviceMatchKind.Exact, Ambiguous: false, Current: { } current }
+			    || document.Devices?.GetValueOrDefault(alias)?.Identities?.GetValueOrDefault(system) is not { } stored)
+			{
+				continue;
+			}
+
+			// Whatever else is stored, such as what another stream of work adds, stays as it is.
+			var fresh = stored with
+			{
+				ProductName = current.ProductName,
+				InstanceName = current.InstanceName ?? stored.InstanceName,
+				Axes = current.Axes ?? stored.Axes,
+				ButtonCount = current.ButtonCount ?? stored.ButtonCount,
+				EventPath = current.EventPath ?? stored.EventPath,
+			};
+			if (fresh.ProductName != stored.ProductName || fresh.InstanceName != stored.InstanceName || fresh.ButtonCount != stored.ButtonCount
+			    || fresh.EventPath != stored.EventPath || !(fresh.Axes ?? []).SequenceEqual(stored.Axes ?? []))
+			{
+				document = ChangeInput(document, alias, device => WithIdentity(device, system, fresh with { LastSeen = now }));
+			}
+		}
+
+		return document;
+	}
+
 	public static ProfileDocument Forget(ProfileDocument document, string system, string alias) =>
 		ChangeInput(document, alias, device => WithIdentity(device, system, null));
 
@@ -159,7 +198,7 @@ public static class DevicesEdits
 	// The user's own order is a number in the device's "ui" object, so it goes with the device into a shared file and
 	// out of it. Devices without one come after the others, by name and never by id: new ones are at the end.
 
-	private const string OrderKey = "order";
+	internal const string OrderKey = "order";
 
 	/// <summary>The devices as the tabs show them.</summary>
 	public static IEnumerable<KeyValuePair<string, DeviceDto>> InOrder(ImmutableSortedDictionary<string, DeviceDto>? devices) =>

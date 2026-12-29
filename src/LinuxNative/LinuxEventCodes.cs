@@ -48,10 +48,13 @@ public static class LinuxEventCodes
 	public const ushort AbsThrottle = 0x06;
 	public const ushort AbsRudder = 0x07;
 
-	/// first POV/hat — pair with AbsHat0Y (hat support pending)
+	/// ABS_HAT0X: the first hat switch. Each hat has two axes, X before Y, up to ABS_HAT3Y.
 	public const ushort AbsHat0X = 0x10;
 
 	public const ushort AbsHat0Y = 0x11;
+
+	/// ABS_HAT3Y: the last axis of the fourth hat.
+	public const ushort AbsHat3Y = 0x17;
 	public const ushort AbsMax = 0x3f;
 
 	// poll(2)

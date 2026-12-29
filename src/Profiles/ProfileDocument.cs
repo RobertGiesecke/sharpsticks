@@ -210,7 +210,8 @@ public sealed record DeviceDto
 
 	public ImmutableSortedDictionary<string, DeviceAxisDto>? Axes { get; init; }
 	public ImmutableSortedDictionary<string, NamedControlDto>? Buttons { get; init; }
-	public ImmutableSortedDictionary<string, NamedControlDto>? Hats { get; init; }
+	/// <summary>By the number of the hat, from 1.</summary>
+	public ImmutableSortedDictionary<string, HatDto>? Hats { get; init; }
 	public JsonObject? Ui { get; init; }
 }
 
@@ -222,6 +223,9 @@ public sealed record DeviceIdentityDto
 	public Guid? InstanceGuid { get; init; }
 	public ImmutableArray<Axis>? Axes { get; init; }
 	public int? ButtonCount { get; init; }
+
+	/// <summary>How many hat switches it has. Null in a profile from before hats were read: then nobody knows.</summary>
+	public int? HatCount { get; init; }
 
 	/// <summary>Linux only, for display. Never used to find the device.</summary>
 	public string? EventPath { get; init; }
@@ -255,6 +259,35 @@ public sealed record NeutralDto
 public sealed record NamedControlDto
 {
 	public string? Name { get; init; }
+}
+
+/// <summary>The user's names for a hat switch and for its directions.</summary>
+public sealed record HatDto
+{
+	/// <summary>For the whole hat. A direction without a name of its own is called by this one and where it points.</summary>
+	public string? Name { get; init; }
+
+	/// <summary>By direction as a hat source writes it, such as <c>upRight</c>. Only those that have a name of their own.</summary>
+	// Decided as vote hats-1: the lists have a row per direction and a diagonal gets one "once used or named", so each can have a name.
+	public ImmutableSortedDictionary<string, NamedControlDto>? Directions { get; init; }
+
+	/// <summary>How a direction is written as a key of <see cref="Directions"/>.</summary>
+	public static string Key(HatDirection direction) => System.Text.Json.JsonNamingPolicy.CamelCase.ConvertName(direction.ToString());
+
+	public static bool TryParseDirection(string key, out HatDirection direction)
+	{
+		foreach (var candidate in Enum.GetValues<HatDirection>())
+		{
+			if (Key(candidate) == key)
+			{
+				direction = candidate;
+				return true;
+			}
+		}
+
+		direction = default;
+		return false;
+	}
 }
 
 public sealed record OutputDto

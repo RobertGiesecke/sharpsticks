@@ -225,19 +225,24 @@ public static class DeviceFileJoin
 	}
 
 	/// <summary>How often the profile names the device, outside of its own entry.</summary>
-	public static int Uses(ProfileDocument profile, string alias, CustomKinds? kinds = null)
+	/// <param name="kinds">See <see cref="Rewrite"/>.</param>
+	/// <param name="guesses">
+	/// Also counts a text with the device's id in the settings of a custom type that <paramref name="kinds"/> doesn't
+	/// know, for example because its code isn't built. For whoever must not miss a use.
+	/// </param>
+	public static int Uses(ProfileDocument profile, string alias, CustomKinds? kinds = null, bool guesses = false)
 	{
 		var count = 0;
 		Walk(JsonNode.Parse(ProfileJson.Write(profile with { Devices = null, Ui = null })), kinds, value =>
 		{
 			count += ProfileIds.Comparer.Equals(value, alias) ? 1 : 0;
 			return null;
-		});
+		}, guesses);
 		return count;
 	}
 
 	/// <param name="replace">Gets each id of a device, and gives another one or null to leave it.</param>
-	private static void Walk(JsonNode? node, CustomKinds? kinds, Func<string, string?> replace)
+	private static void Walk(JsonNode? node, CustomKinds? kinds, Func<string, string?> replace, bool guesses = false)
 	{
 		switch (node)
 		{
@@ -253,16 +258,16 @@ public static class DeviceFileJoin
 					}
 					else
 					{
-						Walk(value, kinds, replace);
+						Walk(value, kinds, replace, guesses);
 					}
 				}
 
-				WalkCustom(items, kinds, replace);
+				WalkCustom(items, kinds, replace, guesses);
 				break;
 			case JsonArray list:
 				foreach (var item in list)
 				{
-					Walk(item, kinds, replace);
+					Walk(item, kinds, replace, guesses);
 				}
 
 				break;
@@ -273,27 +278,33 @@ public static class DeviceFileJoin
 	private static bool IsSource(JsonObject item) =>
 		item[ProfileJson.Discriminator] is JsonValue kind && kind.TryGetValue<string>(out var name) && name is "axis" or "button" or "hat";
 
-	// A custom type keeps its settings as "values", a computed source as "settings".
-	private static void WalkCustom(JsonObject custom, CustomKinds? kinds, Func<string, string?> replace)
+	// A custom type keeps its settings as "values", a computed source as "settings". A setting that is an axis or a
+	// button of a device is a source like any other, which Walk finds. Left is the setting that names a whole device.
+	private static void WalkCustom(JsonObject custom, CustomKinds? kinds, Func<string, string?> replace, bool guesses)
 	{
-		if (kinds is null || custom["type"] is not JsonValue typeValue || !typeValue.TryGetValue<string>(out var type)
+		if (custom["type"] is not JsonValue typeValue || !typeValue.TryGetValue<string>(out var type)
 		    || (custom["values"] ?? custom["settings"]) is not JsonObject values)
 		{
 			return;
 		}
 
 		var package = custom["package"] is JsonValue packageValue && packageValue.TryGetValue<string>(out var named) ? named : null;
-		foreach (var kind in kinds.Where(kind => kind.Schema.Type == type && (package is null || kind.Schema.Package is null || ProfileIds.Comparer.Equals(kind.Schema.Package, package))))
+		var kind = BuiltInSources.Find(type, package)
+		           ?? kinds?.FirstOrDefault(kind => kind.Schema.Type == type && (package is null || kind.Schema.Package is null || ProfileIds.Comparer.Equals(kind.Schema.Package, package)));
+		if (kind is null && kinds is not null && kinds.TryGet(type, out var exported, package))
 		{
-			foreach (var setting in kind.Schema.Properties.Where(static setting => setting.Value == CustomValueKinds.InputDevice))
-			{
-				if (values[setting.Name] is JsonValue text && text.TryGetValue<string>(out var id) && replace(id) is { } other)
-				{
-					values[setting.Name] = other;
-				}
-			}
+			kind = exported;
+		}
 
-			return;
+		// Of a type that nobody knows, any text can be the id of a device.
+		var names = kind?.Schema.Properties.OrEmpty().Where(static setting => setting.Value == CustomValueKinds.InputDevice).Select(static setting => setting.Name)
+		            ?? (guesses ? values.Select(static value => value.Key) : []);
+		foreach (var name in names.ToList())
+		{
+			if (values[name] is JsonValue text && text.TryGetValue<string>(out var id) && replace(id) is { } other)
+			{
+				values[name] = other;
+			}
 		}
 	}
 

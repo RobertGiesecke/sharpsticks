@@ -27,6 +27,9 @@ public enum RuntimeControlKind
 
 	/// <summary>Whether a program runs or has the focus. The number is the place in <see cref="ITraceableRuntime.Conditions"/>.</summary>
 	Condition,
+
+	/// <summary>A hat switch of a joystick, from 1. Its value is 0 at rest, and else 1 more than the <see cref="HatDirection"/>.</summary>
+	Hat,
 }
 
 /// <summary>
@@ -52,13 +55,20 @@ public static class JoystickControls
 	/// <summary>All that a <see cref="JoystickState"/> has room for.</summary>
 	private const int MaxButtons = 128;
 
-	//TODO: hats, once JoystickState has them.
 	public static ImmutableArray<RuntimeControl> Of(JoystickDevice device) =>
 	[
 		..device.PhysicalAxes.Select(axis => new RuntimeControl(RuntimeControlKind.Axis, device.DeviceId, (int)axis)),
 		..Enumerable.Range(1, (int)Math.Min(device.Capabilities.NumButtons, MaxButtons))
 			.Select(button => new RuntimeControl(RuntimeControlKind.Button, device.DeviceId, button)),
+		..Enumerable.Range(1, (int)Math.Min(device.Capabilities.NumPovs, HatStates.MaxHats))
+			.Select(hat => new RuntimeControl(RuntimeControlKind.Hat, device.DeviceId, hat)),
 	];
+
+	/// <summary>What a <see cref="RuntimeControlKind.Hat"/> reports for a direction.</summary>
+	public static long HatValue(HatDirection? direction) => direction is { } pushed ? (int)pushed + 1 : 0;
+
+	/// <summary>The direction that a <see cref="RuntimeControlKind.Hat"/> has reported.</summary>
+	public static HatDirection? HatDirectionOf(long value) => value is >= 1 and <= 8 ? (HatDirection)(value - 1) : null;
 
 	/// <summary>For <see cref="Read"/>. Unsigned, because reading a signed value makes some devices guess and remember how they are centred.</summary>
 	internal static AxisBinding? BindingOf(RuntimeControl control) => control.Kind == RuntimeControlKind.Axis
@@ -73,7 +83,9 @@ public static class JoystickControls
 	{
 		if (binding is null)
 		{
-			return new(true, state.IsButtonPressed(control.Number) ? 1 : 0);
+			return control.Kind == RuntimeControlKind.Hat
+				? new(true, HatValue(state.Hats[control.Number]))
+				: new(true, state.IsButtonPressed(control.Number) ? 1 : 0);
 		}
 
 		var axis = device.ReadAxisDebugSample(in state, binding);
@@ -188,7 +200,9 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		{
 			var control = _Controls[index];
 			trace.RecordControl(index, SampleControl(control, _ControlBindings[index]),
-				isButton: control.Kind is not (RuntimeControlKind.Axis or RuntimeControlKind.MouseAxis or RuntimeControlKind.ComputedAxis));
+				//TODO: a hat that was pushed and let go between two frames someone looks at is missed. A press count can't say which direction it was.
+				isButton: control.Kind is not (RuntimeControlKind.Axis or RuntimeControlKind.MouseAxis or RuntimeControlKind.ComputedAxis
+					or RuntimeControlKind.Hat));
 		}
 	}
 
@@ -196,11 +210,11 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 	{
 		switch (control.Kind)
 		{
-			case RuntimeControlKind.Axis or RuntimeControlKind.Button:
+			case RuntimeControlKind.Axis or RuntimeControlKind.Button or RuntimeControlKind.Hat:
 				var deviceIndex = DeviceIndexesById[control.DeviceId];
 				ref readonly var state = ref _CurrentStates[deviceIndex];
 				return state.HasValue
-					? JoystickControls.Read(_Devices[deviceIndex], in Nullable.GetValueRefOrDefaultRef(in state), control, binding)
+					? JoystickControls.Read(_DeviceSlots[deviceIndex]!, in Nullable.GetValueRefOrDefaultRef(in state), control, binding)
 					: default;
 			case RuntimeControlKind.MouseAxis:
 				return _MouseState is { } moved

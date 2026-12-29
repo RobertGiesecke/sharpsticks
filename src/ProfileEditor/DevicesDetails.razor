@@ -59,6 +59,31 @@
 						}
 					</div>
 				}
+				@if (Hats(row) is { Length: > 0 } hats)
+				{
+					<div class="dv-hats" id="device-hats">
+						<span class="d">Hat switches</span>
+						@foreach (var hat in hats)
+						{
+							var whole = names.Hat(row.Id!, hat);
+							var hatId = $"hat-name-{hat}";
+							<div class="dv-hat" @key="hat" data-hat="@hat">
+								<LiveHat Device="@(row.Id!)" Hat="hat"/>
+								<span class="d">Hat @hat</span>
+								<input class="f" id="@hatId" data-action="@($"Rename hat {hat}…")" data-about="@whole.Origin" disabled="@(isReadOnly || whole.Rename is null)" value="@(whole.IsNamed ? whole.Name : string.Empty)" placeholder="Not named"
+								       aria-label="@($"Name of hat {hat}")" title="Your name for the whole hat. Its directions are then called by it, such as “Trim up”, unless they have a name of their own."
+								       @onchange="args => RenameHat(whole, args)" @onkeydown="OnHatKey"/>
+								<span class="dv-directions">
+									@foreach (var line in row.Controls.Where(line => line.Control is HatSourceDto source && source.Hat == hat))
+									{
+										<span class="dv-direction" @key="line.Origin"><LiveInput Group="@ControlsModel.DeviceGroup(row.Id!)" Line="line"/>
+											<span class="@(line.InProfile ? null : "d")"><ControlLink End="line.End" Text="@(DirectionText(row, line))" IsWhole="true"/></span></span>
+									}
+								</span>
+							</div>
+						}
+					</div>
+				}
 				<LiveDevice Device="@(row.Id!)" Lines="row.Controls"/>
 				@Lacks(row, false)
 				break;
@@ -292,6 +317,36 @@
 		}
 	}
 
+	// The hats that the lists have for the device: what it has, and what the profile names or uses.
+	private static int[] Hats(DevicesRow row) =>
+		[..row.Controls.Select(static line => line.Control).OfType<HatSourceDto>().Select(static hat => hat.Hat).Distinct().Order()];
+
+	// Its own name, and else only where it points: the hat is named on the same line.
+	private string DirectionText(DevicesRow row, ControlLine line)
+	{
+		var hat = (HatSourceDto)line.Control!;
+		var own = _View.Model.Devices[row.Id!].Hats?.GetValueOrDefault(hat.Hat.ToString(CultureInfo.InvariantCulture))?.Directions?.GetValueOrDefault(HatDto.Key(hat.Direction))?.Name;
+		return own ?? RouteText.DirectionName(hat.Direction);
+	}
+
+	private void RenameHat(Endpoint whole, ChangeEventArgs args)
+	{
+		var name = ((string?)args.Value ?? string.Empty).Trim();
+		if (whole.Rename is { } rename && name != (whole.IsNamed ? whole.Name : string.Empty))
+		{
+			Work.EndStep();
+			Work.Edit(document => rename(document, name));
+		}
+	}
+
+	private void OnHatKey(KeyboardEventArgs args)
+	{
+		if (args.Key is "Escape")
+		{
+			ModeDom.Focus(Js, "devices-list");
+		}
+	}
+
 	private async Task Show(DevicesRow row, bool outputs, string? origin = null)
 	{
 		DevicesQuestions.Prepare(Work, row, outputs, origin);
@@ -451,7 +506,8 @@
 			("Device number", current?.Number.ToString(CultureInfo.InvariantCulture)),
 			("Axes", identity.Axes is { } axes ? Names(axes) : null),
 			("Buttons", identity.ButtonCount?.ToString(CultureInfo.InvariantCulture)),
-			//TODO: "Hats", once the app says how many there are.
+			// Not for a profile from before hats were read: nobody knows then.
+			("Hats", identity.HatCount?.ToString(CultureInfo.InvariantCulture)),
 			("Found by", foundBy),
 		];
 		return [..facts.Where(static fact => !string.IsNullOrEmpty(fact.Value)).Select(static fact => (fact.Label, fact.Value!))];

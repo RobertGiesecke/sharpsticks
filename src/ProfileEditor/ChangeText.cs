@@ -38,7 +38,7 @@ public sealed record ChangeText(string Item, string Setting)
 		};
 
 		// The item's own ids say nothing. What is in a source, target or modifier is named by its last part.
-		var setting = PictureSetting(ours, theirs, change) ?? (change.IsOrder ? "Order" : path.Length > 2 ? SettingOf(path) : string.Empty);
+		var setting = PictureSetting(ours, theirs, change) ?? (IsTabOrder(change) ? TabOrder : null) ?? (change.IsOrder ? "Order" : path.Length > 2 ? SettingOf(path) : string.Empty);
 		return new(item, setting) { End = id.Length > 0 ? EndOf(ours, path[0], id) : null };
 
 		string Find(Func<ProfileDocument, string?> name, string otherwise) => name(ours) ?? name(theirs) ?? otherwise;
@@ -57,6 +57,18 @@ public sealed record ChangeText(string Item, string Setting)
 			_ => null,
 		};
 	}
+
+	public const string TabOrder = "Place among the device tabs";
+
+	/// <summary>The user has moved the device's tab (<see cref="DevicesEdits.MoveInput"/>). The number itself says nothing to anybody.</summary>
+	public static bool IsTabOrder(ProfileChange change) => change.Path is ["devices", _, "ui", ..] path && path.Length switch
+	{
+		3 => OnlyOrder(change.Before) && OnlyOrder(change.After) && (change.Before ?? change.After) is not null,
+		4 => path[3] == DevicesEdits.OrderKey,
+		_ => false,
+	};
+
+	private static bool OnlyOrder(string? json) => json is null || JsonNode.Parse(json) is JsonObject items && items.All(static item => item.Key == DevicesEdits.OrderKey);
 
 	/// <summary>A picture of a device or a zone on it, by the picture's name and the zone's control. Null for everything else.</summary>
 	private static string? PictureSetting(ProfileDocument ours, ProfileDocument theirs, ProfileChange change)

@@ -22,12 +22,15 @@ internal sealed record HostSettings
 	//TODO: a field for it on the Settings page, and the command of Passenger as soon as it takes a file and a line.
 	public string CodeCommand { get; init; } = string.Empty;
 
+	/// <summary>How many programs with a version in them stay for each profile, see <see cref="ProgramShelf"/>.</summary>
+	public int KeptPrograms { get; init; } = 30;
+
 	/// <summary>What a newer SharpSticks has written. It must not get lost here.</summary>
 	[JsonExtensionData]
 	public Dictionary<string, JsonElement>? Others { get; init; }
 
 	/// <summary>With numbers that make sense, whatever is in the file.</summary>
-	public HostSettings Checked() => this with { KeptApplied = Math.Max(1, KeptApplied), KeptAutomatic = Math.Max(1, KeptAutomatic) };
+	public HostSettings Checked() => this with { KeptApplied = Math.Max(1, KeptApplied), KeptAutomatic = Math.Max(1, KeptAutomatic), KeptPrograms = Math.Max(1, KeptPrograms) };
 }
 
 /// <summary>Keeps the settings in a file. All of the app uses the same one.</summary>

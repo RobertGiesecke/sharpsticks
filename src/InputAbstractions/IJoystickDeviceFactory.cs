@@ -14,12 +14,34 @@ public interface IJoystickDeviceFactory
 	/// backend has none. Profiles that use mouse, keyboard or process sources fail
 	/// at build without one.
 	IHostInputFactory? HostInput => null;
+
+	/// Starts to watch for devices that are plugged in or pulled out, or returns null when the
+	/// backend can't tell. The caller disposes it.
+	IDeviceWatcher? WatchDevices() => null;
 }
 
 public interface IJoystickDeviceFactory<T> : IJoystickDeviceFactory
 	where T : JoystickDevice
 {
 	new PooledList<T> EnumerateConnectedInputDevices();
+
+	/// Opens only the connected devices that <paramref name="isWanted"/> accepts, for a device that came back
+	/// while others are in use. A backend that can't open one device alone opens all and closes the others.
+	PooledList<T> OpenInputDevices(Func<InputDeviceIdentity, bool> isWanted)
+	{
+		var devices = EnumerateConnectedInputDevices();
+		for (var index = devices.Count - 1; index >= 0; index--)
+		{
+			var device = devices[index];
+			if (!isWanted(new() { ProductName = device.Name, ProductGuid = device.ProductGuid, InstanceGuid = device.InstanceGuid }))
+			{
+				devices.RemoveAt(index);
+				device.Dispose();
+			}
+		}
+
+		return devices;
+	}
 
 	PooledList<JoystickDevice> IJoystickDeviceFactory.EnumerateConnectedInputDevices()
 	{

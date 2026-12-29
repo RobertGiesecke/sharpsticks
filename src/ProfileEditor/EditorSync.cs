@@ -23,6 +23,9 @@ internal sealed record ForeignChange
 	/// <summary>The draft was made on another state than the stored one.</summary>
 	public bool IsOldDraft { get; init; }
 
+	/// <summary>The profile runs with older devices than its shared device file has now. Only in the reply to profile.get.</summary>
+	public bool HasDevicesPending { get; init; }
+
 	public DateTime SavedAt { get; init; }
 	public string? Cause { get; init; }
 
@@ -41,6 +44,7 @@ internal sealed record ForeignChange
 			Serial = message.GetProperty("serial").GetInt64(),
 			Cause = message.TryGetProperty("cause", out var cause) ? cause.GetString() : null,
 			Stored = isDraft ? null : (message.GetProperty("revision").GetInt32(), SharedDevices.Parse(document.GetRawText())),
+			HasDevicesPending = message.TryGetProperty("devicesPending", out var pending) && pending.GetBoolean(),
 		};
 		if (isDraft)
 		{

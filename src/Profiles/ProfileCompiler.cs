@@ -45,20 +45,53 @@ public static partial class ProfileCompiler
 	/// <param name="customTypes">The custom types this program contains.</param>
 	/// <exception cref="ProfileException">The profile has errors, or uses a device that has no id.</exception>
 	public static CompiledProfile Compile(LoadedProfile profile, IReadOnlyDictionary<string, int> deviceIds,
-		CustomKinds? customTypes = null)
+		CustomKinds? customTypes = null) => Compile(profile, deviceIds, customTypes, isTunable: false);
+
+	/// <param name="profile">The profile and its devices.</param>
+	/// <param name="deviceIds">The device id of each alias that is assigned to a device.</param>
+	/// <param name="customTypes">The custom types this program contains.</param>
+	/// <param name="isTunable">
+	/// Curves get the names of <see cref="CurveTunes"/>, so that a runtime built with live tuning can change their
+	/// numbers. Without it they have none, and equal curves stay equal for the runtime.
+	/// </param>
+	/// <exception cref="ProfileException">The profile has errors, or uses a device that has no id.</exception>
+	public static CompiledProfile Compile(LoadedProfile profile, IReadOnlyDictionary<string, int> deviceIds,
+		CustomKinds? customTypes, bool isTunable)
 	{
 		// A description alone is enough for an editor, but not to run anything.
 		var runnable = (customTypes ?? CustomKinds.Empty).Runnable;
 		var problems = ProfileValidator.Validate(profile, runnable);
 		return problems.Any(static problem => problem.Severity == ProblemSeverity.Error)
 			? throw new ProfileException([..problems.Where(static problem => problem.Severity == ProblemSeverity.Error)])
-			: new Compiler(profile, deviceIds, runnable).Run();
+			: new Compiler(profile, deviceIds, runnable) { IsTunable = isTunable }.Run();
 	}
+
+	/// <summary>
+	/// One curve of a profile with other numbers, as <see cref="ITunableRuntime.TryTune"/> takes it.
+	/// </summary>
+	/// <param name="profile">The profile that runs.</param>
+	/// <param name="deviceIds">As for <see cref="Compile(LoadedProfile,IReadOnlyDictionary{string,int},CustomKinds)"/>.</param>
+	/// <param name="customTypes">The custom types this program contains.</param>
+	/// <param name="tuneId">Its name, see <see cref="CurveTunes"/>.</param>
+	/// <param name="modifier">A curve or a blended curve, from <see cref="CurveTunes.With"/>.</param>
+	public static IAxisModifier CompileTuned(LoadedProfile profile, IReadOnlyDictionary<string, int> deviceIds,
+		CustomKinds? customTypes, string tuneId, ModifierDto modifier) =>
+		new Compiler(profile, deviceIds, (customTypes ?? CustomKinds.Empty).Runnable) { IsTunable = true }.Tuned(modifier, tuneId);
 
 	private sealed partial class Compiler(LoadedProfile profile, IReadOnlyDictionary<string, int> deviceIds,
 		CustomKinds customTypes)
 	{
 		private readonly ProfileDocument _Document = profile.Document;
+
+		/// <summary>See <see cref="ProfileCompiler.Compile(LoadedProfile,IReadOnlyDictionary{string,int},CustomKinds,bool)"/>.</summary>
+		public bool IsTunable { get; init; }
+
+		public IAxisModifier Tuned(ModifierDto modifier, string tuneId) => Modifier(modifier, tuneId)!;
+
+		private string? TuneOf(RouteDto route) => IsTunable ? CurveTunes.OfRoute(route.Id) : null;
+
+		private static string? Inside(string? tuneId, string part) => tuneId is null ? null : CurveTunes.Inside(tuneId, part);
+
 		private readonly HashSet<string> _UsedDevices = [];
 		private readonly List<RouteOrigin> _Origins = [];
 
@@ -169,7 +202,7 @@ public static partial class ProfileCompiler
 					OutputBinding = Target(axis.Target),
 					Scale = axis.Scale ?? RouteAxisOptions.DefaultScale,
 					Offset = axis.Offset ?? 0,
-					Modifier = Modifier(axis.Modifier),
+					Modifier = Modifier(axis.Modifier, TuneOf(axis)),
 				},
 			],
 			ZonesRouteDto zones => zones.Zones.OrEmpty().Select(zone => (IConfigurableRoute)ToZone(zones.Source, zone)),
@@ -224,7 +257,7 @@ public static partial class ProfileCompiler
 			{
 				Source = Source(mouse.Source, hasRouteSettings: false),
 				Direction = mouse.Direction,
-				Modifier = Modifier(mouse.Modifier),
+				Modifier = Modifier(mouse.Modifier, TuneOf(mouse)),
 			};
 			return route with { Sensitivity = mouse.Sensitivity ?? route.Sensitivity };
 		}
@@ -235,7 +268,7 @@ public static partial class ProfileCompiler
 			{
 				Source = Source(scroll.Source, hasRouteSettings: false),
 				Axis = scroll.Axis,
-				Modifier = Modifier(scroll.Modifier),
+				Modifier = Modifier(scroll.Modifier, TuneOf(scroll)),
 			};
 			return route with
 			{
@@ -262,7 +295,7 @@ public static partial class ProfileCompiler
 				FineAxis = Target(fine.Fine),
 				FineAxisScale = fine.FineScale,
 				SwitchAxes = Modifiers(fine.SwitchAxes.OrEmpty()),
-				Modifier = Modifier(fine.Modifier),
+				Modifier = Modifier(fine.Modifier, TuneOf(fine)),
 			};
 			return DeviceAxis(fine.Source, AxisReading.HasSettings(fine.Scale, fine.Offset)).RouteWithFineAxis(options with
 			{
@@ -332,9 +365,22 @@ public static partial class ProfileCompiler
 			? Binding(axis, AxisReading.InModifier(profile.Devices, axis))
 			: throw Unknown(source);
 
-		// The runtime knows nothing of where an axis rests: what the source reads is in the binding.
+		// The runtime knows nothing of where an axis rests: what the source reads is in the binding, and so is the
+		// position that stands in for the axis while its device is gone.
 		private AxisBinding Binding(DeviceAxisSourceDto axis, AxisReading reading) =>
-			new(DeviceId(axis.Device), axis.Axis, reading.Mode, reading.Invert, axis.Deadzone ?? 0);
+			new(DeviceId(axis.Device), axis.Axis, reading.Mode, reading.Invert, axis.Deadzone ?? 0)
+			{
+				Neutral = profile.Devices.TryGetValue(axis.Device, out var device)
+					? AxisReading.Entry(device, axis.Axis)?.Neutral switch
+					{
+						{ Kind: NeutralKind.Center } => 0.0,
+						{ Kind: NeutralKind.Min } => -1.0,
+						{ Kind: NeutralKind.Max } => 1.0,
+						{ Kind: NeutralKind.Value, Value: { } value } => Math.Clamp(value, -1.0, 1.0),
+						_ => null,
+					}
+					: null,
+			};
 
 		/// <param name="source">What the route reads.</param>
 		/// <param name="hasRouteSettings">See <see cref="RouteAxisSource.HasRouteSettings"/>.</param>
@@ -363,6 +409,7 @@ public static partial class ProfileCompiler
 		private IButtonSource Source(ButtonSourceDto source) => source switch
 		{
 			DeviceButtonSourceDto button => new ButtonBinding(DeviceId(button.Device), button.Button),
+			HatSourceDto hat => new HatBinding(DeviceId(hat.Device), hat.Hat, hat.Direction),
 			KeySourceDto key => new KeyBinding(key.Key),
 			MouseButtonSourceDto mouse => new MouseButtonBinding(mouse.Button),
 			ProcessSourceDto { Condition: ProcessConditionKind.Running } process => ProcessEvents.For(process.Program).Running,
@@ -411,24 +458,28 @@ public static partial class ProfileCompiler
 		private ImmutableArray<IAxisModifier> Modifiers(ImmutableArray<ModifierDto> modifiers) =>
 			[..modifiers.Select(modifier => Modifier(modifier)!)];
 
-		private IAxisModifier? Modifier(ModifierDto? modifier) => modifier switch
+		private IAxisModifier? Modifier(ModifierDto? modifier) => Modifier(modifier, null);
+
+		/// <param name="modifier">What to make.</param>
+		/// <param name="tuneId">Its name for live tuning, see <see cref="CurveTunes"/>. Null: its numbers stay as they are.</param>
+		private IAxisModifier? Modifier(ModifierDto? modifier, string? tuneId) => modifier switch
 		{
 			null => null,
 			CurveReferenceDto reference => Referenced(reference),
-			CurveDto curve => IsLenient ? ToLenientCurve(curve) : ToCurve(curve),
-			BlendedCurveDto blended => ToBlended(blended),
+			CurveDto curve => IsLenient ? ToLenientCurve(curve) : ToCurve(curve) with { Id = tuneId },
+			BlendedCurveDto blended => ToBlended(blended, tuneId),
 			WhenPressedDto whenPressed => new WhenButtonPressedAxisModifier
 			{
 				Buttons = [..whenPressed.Buttons.Select(Source)],
-				WhenPressed = Modifier(whenPressed.Pressed),
-				WhenNotPressed = Modifier(whenPressed.NotPressed),
+				WhenPressed = Modifier(whenPressed.Pressed, Inside(tuneId, CurveTunes.Pressed)),
+				WhenNotPressed = Modifier(whenPressed.NotPressed, Inside(tuneId, CurveTunes.NotPressed)),
 				Stateful = whenPressed.Stateful ?? WhenButtonPressedStateful.None,
 			},
 			AxisValueDto { Modifier: null } value => ModifierAxis(value.Source),
 			AxisValueDto value => new AxisBindingWithModifier
 			{
 				SourceAxis = ModifierAxis(value.Source),
-				Modifier = Modifier(value.Modifier),
+				Modifier = Modifier(value.Modifier, Inside(tuneId, CurveTunes.Modifier)),
 			},
 			CustomModifierDto custom => (IAxisModifier)ToCustom(custom),
 			_ => throw Unknown(modifier),
@@ -446,7 +497,8 @@ public static partial class ProfileCompiler
 
 			try
 			{
-				return Modifier(_Document.Curves![reference.Curve]);
+				// A shared curve has one name, whoever uses it.
+				return Modifier(_Document.Curves![reference.Curve], IsTunable ? reference.Curve : null);
 			}
 			finally
 			{
@@ -466,14 +518,15 @@ public static partial class ProfileCompiler
 			};
 		}
 
-		private BlendedAxisCurve ToBlended(BlendedCurveDto dto)
+		private BlendedAxisCurve ToBlended(BlendedCurveDto dto, string? tuneId)
 		{
 			var curve = new BlendedAxisCurve
 			{
-				NormalCurve = Modifier(dto.Normal)!,
-				PrecisionCurve = Modifier(dto.Precision)!,
+				Id = tuneId,
+				NormalCurve = Modifier(dto.Normal, Inside(tuneId, CurveTunes.Normal))!,
+				PrecisionCurve = Modifier(dto.Precision, Inside(tuneId, CurveTunes.Precision))!,
 				ModifierAxes = HasOneLever ? [SimulatedLever.Instance] : Modifiers(dto.Factors),
-				BlendFactorCurve = Modifier(dto.FactorCurve),
+				BlendFactorCurve = Modifier(dto.FactorCurve, Inside(tuneId, CurveTunes.FactorCurve)),
 			};
 			return curve with
 			{

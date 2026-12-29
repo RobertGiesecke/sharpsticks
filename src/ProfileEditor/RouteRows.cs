@@ -115,6 +115,8 @@ public sealed class RouteRowsBuilder
 		var document = work.Document;
 		var route = row.Line.Route;
 		ProfileProblem[] problems = [..errors[route.Id], ..SharedCurves(Modifier(route)).Concat(ComputedInputs.Of(route)).SelectMany(id => errors[id])];
+		// A lever that is gone doesn't stop the route, so only the device of its input counts here.
+		var wait = DeviceWaits.Of(work, row.Line) is { IsLever: false } gone ? gone : null;
 		return new()
 		{
 			Route = route,
@@ -130,15 +132,15 @@ public sealed class RouteRowsBuilder
 			Modifier = row.Block is null && route is not ZonesRouteDto && HasShape(route)
 				? new CardSubject.Modifier((Modifier(route) as CurveReferenceDto)?.Curve, route.Id)
 				: null,
-			//TODO: "no device" for a device that isn't connected, once the host tells the page which ones are.
 			NoteEnd = problems.Length == 0 && row.Block is { Route: null } ? row.Line.Input : null,
-			Note = problems.Length > 0 ? Trouble(problems[0])
+			Note = row.Block is null && wait is not null ? "no device"
+				: problems.Length > 0 ? Trouble(problems[0])
 				: row.Block is { Route: null } ? $"input blocked in {ModeName(row.From ?? work.Layer)}"
 				: row.From is { } from ? $"from {ModeName(from)}"
 				: row.Hides.Count > 0 ? "overrides"
 				: string.Empty,
-			NoteMode = problems.Length == 0 ? row.From?.Id : null,
-			Errors = problems.Length > 0 ? string.Join('\n', problems.Select(problem => ProblemText.Message(work, problem))) : null,
+			NoteMode = problems.Length == 0 && wait is null ? row.From?.Id : null,
+			Errors = string.Join('\n', problems.Select(problem => ProblemText.Message(work, problem)).Prepend(row.Block is null ? wait?.Text : null).OfType<string>()) is { Length: > 0 } trouble ? trouble : null,
 			Replaced = row.From is null
 				? [..row.Hides.Select(hidden => Replaced(document, text, hidden))]
 				: [],

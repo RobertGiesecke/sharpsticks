@@ -47,12 +47,13 @@
         <Compile Include="..\App\RunnerLoop.cs;..\App\RunnerProcess.cs;..\App\ProfileSupervisor.cs;..\App\ProfileWatcher.cs" LinkBase="App" />
         <Compile Include="..\App\ListenProcess.cs;..\App\SimulatedListener.cs" LinkBase="App" />
         <Compile Include="..\ProfileEditor\Listening.cs;..\ProfileEditor\JustUsed.cs;..\ProfileEditor\LiveControl.cs" LinkBase="ProfileEditor" />
-        <Compile Include="..\App\IProfileRuns.cs;..\App\ProfileAutomation.cs;..\App\ProgramWatch.cs;..\App\AppSettings.cs" LinkBase="App" />
+        <Compile Include="..\App\IProfileRuns.cs;..\App\ProfileAutomation.cs;..\App\ProgramWatch.cs;..\App\AppSettings.cs;..\App\TerminalMenu.cs;..\App\ProfileFolder.cs" LinkBase="App" />
     </ItemGroup>
 
     <!-- The solutions for the user's own code. Their example files are compiled and run here too, so that they fit the library. -->
     <ItemGroup>
         <Compile Include="..\App\CustomCode.cs;..\App\CustomCode.Scripts.cs;..\App\CustomCodeTemplate.cs;..\App\CustomCodeTemplate.Scripts.cs;..\App\CodePrograms.cs;..\App\CustomCommand.Run.cs;..\App\ExtensionFile.cs;..\App\NuGetFeed.cs;..\App\ContentPolicy.cs;..\App\PackageFiles.cs;..\App\PackageOffers.cs;..\App\SourceReferences.cs" LinkBase="App" />
+        <Compile Include="..\App\ProgramShelf.cs;..\App\VersionPrograms.cs;..\App\BuildTools.cs;..\App\ConsoleRunnerHost.cs" LinkBase="App" />
         <Compile Include="..\App\CustomCodeFiles\*.cs" LinkBase="CustomCodeFiles" />
         <EmbeddedResource Include="..\App\CustomCodeFiles\*" LogicalName="CustomCodeFiles/%(Filename)%(Extension)" />
     </ItemGroup>
@@ -61,7 +62,7 @@
     <ItemGroup>
         <Compile Include="..\App\SimulatedBuilds*.cs;..\App\HostSettings.cs" LinkBase="App" />
         <Compile Include="..\App\CustomBuilds*.cs;..\App\HostBuilder.cs;..\App\HostProject.cs;..\App\HostProxy.cs;..\App\HostWire.cs;..\App\HostFiles\*.cs" LinkBase="App" />
-        <EmbeddedResource Include="..\App\HostFiles\*.cs;..\App\HostWire.cs;..\App\RunnerLoop.cs;..\App\RunnerMessage.cs;..\App\RunnerProcess.cs;..\App\RunnerTelemetry.cs"
+        <EmbeddedResource Include="..\App\HostFiles\*.cs;..\App\ConsoleRunnerHost.cs;..\App\HostWire.cs;..\App\RunnerLoop.cs;..\App\RunnerMessage.cs;..\App\RunnerProcess.cs;..\App\RunnerTelemetry.cs"
                           LogicalName="HostFiles/%(Filename)%(Extension)" />
     </ItemGroup>
 

@@ -17,13 +17,24 @@ public static class ListenMessages
 	public const string Failed = "failed";
 
 	/// <summary>What listen.start accepts if it doesn't say.</summary>
-	public static ImmutableArray<RuntimeControlKind> Usual { get; } = [RuntimeControlKind.Button, RuntimeControlKind.Axis];
+	public static ImmutableArray<RuntimeControlKind> Usual { get; } = [RuntimeControlKind.Button, RuntimeControlKind.Hat, RuntimeControlKind.Axis];
 
-	//TODO: "hat", once JoystickState has hats (another stream builds them). A hat pushed diagonally is an entry of its own then.
+	/// <summary>
+	/// One direction of a hat as a control that is listened for. Each of the eight is one of its own: a hat pushed
+	/// diagonally is that diagonal, and not the two directions beside it.
+	/// </summary>
+	/// <param name="device">The number of the device.</param>
+	/// <param name="hat">From 1.</param>
+	/// <param name="direction">Where it is pushed.</param>
+	public static RuntimeControl HatControl(int device, int hat, HatDirection direction) => new(RuntimeControlKind.Hat, device, hat * 8 + (int)direction);
+
+	/// <summary>The hat and the direction of a control from <see cref="HatControl"/>.</summary>
+	public static (int Hat, HatDirection Direction) HatOf(RuntimeControl control) => (control.Number / 8, (HatDirection)(control.Number % 8));
+
 	private static readonly (string Name, RuntimeControlKind? Kind)[] _Kinds =
 	[
 		("button", RuntimeControlKind.Button),
-		("hat", null),
+		("hat", RuntimeControlKind.Hat),
 		("axis", RuntimeControlKind.Axis),
 		("key", RuntimeControlKind.Key),
 		("mouseButton", RuntimeControlKind.MouseButton),
@@ -97,13 +108,23 @@ public static class ListenMessages
 		var kind = candidate.Control.Kind;
 		json.WriteStartObject("control");
 		json.WriteString("kind", NameOf(kind));
-		json.WritePropertyName(kind switch
+		if (kind == RuntimeControlKind.Hat)
 		{
-			RuntimeControlKind.Axis or RuntimeControlKind.MouseAxis => "axis",
-			RuntimeControlKind.Key => "key",
-			_ => "button",
-		});
-		json.WriteRawValue(TelemetryControls.NameOf(candidate.Control), skipInputValidation: true);
+			var (hat, direction) = HatOf(candidate.Control);
+			json.WriteNumber("hat", hat);
+			json.WriteString("direction", HatDto.Key(direction));
+		}
+		else
+		{
+			json.WritePropertyName(kind switch
+			{
+				RuntimeControlKind.Axis or RuntimeControlKind.MouseAxis => "axis",
+				RuntimeControlKind.Key => "key",
+				_ => "button",
+			});
+			json.WriteRawValue(TelemetryControls.NameOf(candidate.Control), skipInputValidation: true);
+		}
+
 		json.WriteEndObject();
 		if (candidate.Travel is { } travel)
 		{
@@ -167,6 +188,9 @@ public static class ListenMessages
 					_ => (int)MouseAxis.Wheel,
 				},
 				RuntimeControlKind.Button => control.GetProperty("button").GetInt32(),
+				RuntimeControlKind.Hat => HatDto.TryParseDirection(control.GetProperty("direction").GetString() ?? string.Empty, out var direction)
+					? HatControl(0, control.GetProperty("hat").GetInt32(), direction).Number
+					: throw new JsonException("There is no such direction of a hat."),
 				RuntimeControlKind.MouseButton => Read(control.GetProperty("button"), new MouseButtonJsonConverter()).Index,
 				_ => Read(control.GetProperty("key"), new KeyJsonConverter()).Usage,
 			};
@@ -313,7 +337,9 @@ public sealed class ListenLoop
 		_Detector.Collect(now, _Due);
 		foreach (var candidate in _Due)
 		{
-			send(ListenMessages.Candidate(candidate, candidate.Control.Kind is RuntimeControlKind.Axis or RuntimeControlKind.Button ? _Devices[candidate.Control.DeviceId] : null));
+			send(ListenMessages.Candidate(candidate, candidate.Control.Kind is RuntimeControlKind.Axis or RuntimeControlKind.Button or RuntimeControlKind.Hat
+				? _Devices[candidate.Control.DeviceId]
+				: null));
 		}
 	}
 
@@ -354,7 +380,35 @@ public sealed class ListenLoop
 			}
 		}
 
-		//TODO: hat directions, once JoystickState has them. A diagonal is a control of its own (vote 18).
+		if (_Detector.Accepts(RuntimeControlKind.Hat))
+		{
+			// The place a hat is pushed to is what was used: a diagonal is a control of its own (vote 18).
+			var hats = (int)Math.Min(stick.Device.Capabilities.NumPovs, HatStates.MaxHats);
+			for (var hat = 1; hat <= hats; hat++)
+			{
+				var pushed = state.Hats[hat];
+				if (!stick.HasLast)
+				{
+					if (pushed is { } held)
+					{
+						_Detector.Held(ListenMessages.HatControl(stick.Number, hat, held));
+					}
+				}
+				else if (stick.Last.Hats[hat] is var before && before != pushed)
+				{
+					if (before is { } left)
+					{
+						_Detector.Button(ListenMessages.HatControl(stick.Number, hat, left), false, now);
+					}
+
+					if (pushed is { } entered)
+					{
+						_Detector.Button(ListenMessages.HatControl(stick.Number, hat, entered), true, now);
+					}
+				}
+			}
+		}
+
 		if (_Detector.Accepts(RuntimeControlKind.Button))
 		{
 			var count = (int)Math.Min(stick.Device.Capabilities.NumButtons, MaxButtons);

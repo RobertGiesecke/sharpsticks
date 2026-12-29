@@ -4,7 +4,9 @@ public sealed class LinuxInputJoystickDeviceFactory : IJoystickDeviceFactory<Lin
 {
 	public static readonly LinuxInputJoystickDeviceFactory Instance = new();
 
-	public PooledList<LinuxInputJoystickDevice> EnumerateConnectedInputDevices()
+	public PooledList<LinuxInputJoystickDevice> EnumerateConnectedInputDevices() => OpenInputDevices(static _ => true);
+
+	public PooledList<LinuxInputJoystickDevice> OpenInputDevices(Func<InputDeviceIdentity, bool> isWanted)
 	{
 		var infos = LinuxInputDeviceEnumerator.EnumerateConnectedDeviceInfos();
 		var devices = new PooledList<LinuxInputJoystickDevice>(infos.Length);
@@ -12,6 +14,11 @@ public sealed class LinuxInputJoystickDeviceFactory : IJoystickDeviceFactory<Lin
 		{
 			foreach (var info in infos)
 			{
+				if (!isWanted(new() { ProductName = info.ProductName, ProductGuid = info.ProductGuid, InstanceGuid = info.InstanceGuid }))
+				{
+					continue;
+				}
+
 				var device = LinuxInputJoystickDevice.OpenDevice(info);
 				if (device is not null)
 				{
@@ -29,6 +36,8 @@ public sealed class LinuxInputJoystickDeviceFactory : IJoystickDeviceFactory<Lin
 		}
 	}
 
+	public IDeviceWatcher? WatchDevices() => LinuxDeviceWatcher.TryStart();
+
 	public ImmutableArray<AvailableInputDevice> EnumerateAvailableInputs()
 	{
 		try
@@ -45,6 +54,9 @@ public sealed class LinuxInputJoystickDeviceFactory : IJoystickDeviceFactory<Lin
 					(uint)info.ButtonCodes.Length)
 				{
 					InstanceGuid = info.InstanceGuid,
+					HatCount = (uint)info.Hats,
+					InstanceName = info.InstanceName,
+					EventPath = info.EventPath,
 				});
 			}
 

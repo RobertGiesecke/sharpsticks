@@ -108,13 +108,12 @@ public sealed partial class EditorSession
 
 		lock (Sessions.Gate)
 		{
-			//TODO: devices that only a setting of a custom type names. That needs the types of every profile, which are known only once its code is built.
 			var found = new List<(StoredProfile Profile, int Uses)>();
 			foreach (var profile in store.List())
 			{
 				var uses = Documents(store, profile.Id)
 					.Where(document => string.Equals(document.DeviceFile, name, StringComparison.OrdinalIgnoreCase))
-					.Select(document => DeviceFileJoin.Uses(document, alias))
+					.Select(document => DeviceFileJoin.Uses(document, alias, KindsOf(document), guesses: true))
 					.DefaultIfEmpty(0).Max();
 				if (uses > 0)
 				{
@@ -222,6 +221,22 @@ public sealed partial class EditorSession
 		}
 
 		return users;
+	}
+
+	/// <summary>
+	/// The custom types of a profile as far as they are known now, which say which of their settings name a device.
+	/// Null without code, and while it isn't built: then <see cref="DeviceFileJoin.Uses"/> guesses.
+	/// </summary>
+	private CustomKinds? KindsOf(ProfileDocument document)
+	{
+		try
+		{
+			return WithCustomCode(document) is { } custom && Services.Builds?.Get(custom) is { Status: CustomBuildStatus.Ok } state ? state.Kinds : null;
+		}
+		catch (ProfileException)
+		{
+			return null;
+		}
 	}
 
 	/// <summary>Every state of a profile that is stored: each branch, and its changes that aren't applied.</summary>

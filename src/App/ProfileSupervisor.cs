@@ -14,12 +14,29 @@ namespace SharpSticks.App;
 /// <param name="synthesizer">Releases keys that a killed profile may have left down. Null if the system does that.</param>
 /// <param name="hosts">Gives the program for a profile with custom code. Without it, such a profile can't run.</param>
 internal sealed class ProfileSupervisor(Func<RunnerCommand, IRunnerProcess> launch, IInputSynthesizer? synthesizer, IProfileHosts? hosts = null)
-	: IAsyncDisposable, IProfileStatus, IProfileRuns
+	: IAsyncDisposable, IProfileStatus, IProfileRuns, IRunningDevices
 {
+	/// <summary>What the profile that runs says about its devices: its id and a message for the editor.</summary>
+	public event Action<string, string>? Reported;
+
+	public bool IsRunning(string profileId) => _Current is { Started.IsCompletedSuccessfully: true, Ended.IsCompleted: false } current
+		&& string.Equals(current.Entry.Id, profileId, StringComparison.OrdinalIgnoreCase);
+
+	public void Assign(string profileId, string alias, Guid instanceGuid)
+	{
+		if (_Current is { } current && string.Equals(current.Entry.Id, profileId, StringComparison.OrdinalIgnoreCase))
+		{
+			current.Assign(alias, instanceGuid);
+		}
+	}
+
 	/// <summary>Opening devices takes a moment. After this, the profile is considered stuck.</summary>
 	private static readonly TimeSpan _StartTimeout = TimeSpan.FromSeconds(15);
 
 	private static readonly TimeSpan _StopTimeout = TimeSpan.FromSeconds(3);
+
+	/// <summary>How long a running profile may take to give its outputs to the process that replaces it. It does that between two frames.</summary>
+	private static readonly TimeSpan _ReleaseTimeout = TimeSpan.FromSeconds(2);
 
 	/// <summary>Shorter, because a watcher holds nothing down that it would have to release.</summary>
 	private static readonly TimeSpan _WatchStopTimeout = TimeSpan.FromSeconds(1);
@@ -45,6 +62,11 @@ internal sealed class ProfileSupervisor(Func<RunnerCommand, IRunnerProcess> laun
 	/// that starts again with an Apply has never stopped.
 	/// </summary>
 	public ProfileEntry? Running => _Current?.Entry ?? _Next;
+
+	private int _Starts;
+
+	/// <summary>How many profiles were started. One that is applied is started again.</summary>
+	public int Starts => Volatile.Read(ref _Starts);
 
 	/// <summary><see cref="Current"/> or <see cref="Running"/> has changed. Raised on any thread.</summary>
 	public event Action? Changed;
@@ -130,16 +152,25 @@ internal sealed class ProfileSupervisor(Func<RunnerCommand, IRunnerProcess> laun
 
 			// The same profile again, as after an Apply: its process builds the new state next to the running one and lets
 			// it take over the outputs, so nothing is released in between.
-			if (_Current is { StopRequested: false } current && IsSameFile(current.Entry, entry)
-			    && current.FixedPart == FixedPart(entry, profile, host))
+			if (_Current is { StopRequested: false } current && IsSameFile(current.Entry, entry))
 			{
-				current.Reload();
-				if (current.Steering != steering)
+				if (current.FixedPart == FixedPart(entry, profile, host))
 				{
-					current.Steer(steering);
+					current.Reload();
+					if (current.Steering != steering)
+					{
+						current.Steer(steering);
+					}
+
+					return;
 				}
 
-				return;
+				// Its process can't go on with the file, but the outputs are the same: the next process takes them as they are.
+				if (current.OutputsPart == OutputsPart(profile)
+				    && await ReplaceAsync(current, entry, profile, host, steering).ConfigureAwait(false))
+				{
+					return;
+				}
 			}
 
 			// Before the old one ends: if it is the same profile, it would be watched until it is back.
@@ -161,6 +192,75 @@ internal sealed class ProfileSupervisor(Func<RunnerCommand, IRunnerProcess> laun
 
 			_Gate.Release();
 		}
+	}
+
+	/// <summary>
+	/// Starts another process for the profile that runs, and gives it the output devices as they are: the running one
+	/// releases its keys and mouse buttons, says where it is and gives the devices up, and the new one opens them without
+	/// resetting them. If the new one doesn't get to run, the old one takes them back and goes on.
+	/// </summary>
+	/// <returns>False if the running one didn't give anything up. It runs as before then.</returns>
+	//TODO: start the new process first and let it open its inputs before the old one gives the outputs up, as the design
+	// has it. Now nobody writes the outputs while the new process starts, and a device that is missing shows only then.
+	private async Task<bool> ReplaceAsync(RunningProfile current, ProfileEntry entry, LoadedProfile profile, ProfileHost host, RunSteering steering)
+	{
+		if (await current.ReleaseAsync(_ReleaseTimeout).ConfigureAwait(false) is not { } handover)
+		{
+			return false;
+		}
+
+		RunningProfile next;
+		try
+		{
+			next = Launch(entry, profile, host, isWatch: false, claim: null, steering, handover);
+			next.FixedPart = FixedPart(entry, profile, host);
+			next.OutputsPart = OutputsPart(profile);
+			next.ReloadFailed = text => Failed?.Invoke(entry, text);
+		}
+		catch (Exception exception) when (exception is System.ComponentModel.Win32Exception or InvalidOperationException)
+		{
+			current.Reclaim();
+			Failed?.Invoke(entry, exception.Message);
+			return true;
+		}
+
+		// Says why, if it ends without getting to run.
+		Interlocked.Increment(ref _Starts);
+		hosts?.NoteRun(profile.Document.Id, host, ProgramRun.Starting);
+		next.OnRunning = () => hosts?.NoteRun(profile.Document.Id, host, ProgramRun.Works);
+		_ = WatchAsync(next, profile.Document.Id, host);
+		if (await Task.WhenAny(next.Started, Task.Delay(_StartTimeout)).ConfigureAwait(false) != next.Started)
+		{
+			next.FailureText = "The profile did not start in time.";
+			await next.EndAsync(TimeSpan.Zero).ConfigureAwait(false);
+		}
+
+		if (!next.HasRun || next.Ended.IsCompleted)
+		{
+			current.Reclaim();
+			return true;
+		}
+
+		// The profile is still the one that runs, so it isn't watched in between.
+		next.TakeClaimOf(current);
+		_Current = next;
+		current.StopRequested = true;
+		await current.EndAsync(_StopTimeout).ConfigureAwait(false);
+		Changed?.Invoke();
+		return true;
+	}
+
+	/// <summary>Gives a curve of the profile other numbers, if it is the one that runs. Its file stays as it is.</summary>
+	/// <returns>Whether it runs.</returns>
+	public bool Tune(ProfileEntry entry, CurveTune tune)
+	{
+		if (_Current is not { StopRequested: false } current || !IsSameFile(current.Entry, entry))
+		{
+			return false;
+		}
+
+		current.Tune(tune);
+		return true;
 	}
 
 	private static bool IsSameFile(ProfileEntry one, ProfileEntry other) =>
@@ -268,9 +368,15 @@ internal sealed class ProfileSupervisor(Func<RunnerCommand, IRunnerProcess> laun
 		}
 	}
 
-	private RunningProfile Launch(ProfileEntry entry, LoadedProfile profile, ProfileHost host, bool isWatch, IDisposable? claim, RunSteering steering = default) =>
-		new(entry, launch(new(entry.Path, isWatch) { Host = host.Program, Steering = steering }), PressableInputs.Of(profile.Document, host.Kinds),
-			ask => _Telemetry?.Start(profile.Document.Id, ask), claim) { Steering = steering };
+	private RunningProfile Launch(ProfileEntry entry, LoadedProfile profile, ProfileHost host, bool isWatch, IDisposable? claim,
+		RunSteering steering = default, string? handover = null) =>
+		new(entry, launch(new(entry.Path, isWatch) { Host = host.Program, Steering = steering, Handover = handover }), PressableInputs.Of(profile.Document, host.Kinds),
+			ask => _Telemetry?.Start(profile.Document.Id, ask), claim) 
+		{
+			Steering = steering,
+			// One that is only watched says nothing: the app looks at the devices itself then.
+			ReportDevice = isWatch ? null : message => Reported?.Invoke(profile.Document.Id, message),
+		};
 
 	private async Task StartAsync(ProfileEntry entry, LoadedProfile profile, ProfileHost host, IDisposable? claim, RunSteering steering)
 	{
@@ -279,6 +385,7 @@ internal sealed class ProfileSupervisor(Func<RunnerCommand, IRunnerProcess> laun
 		{
 			running = Launch(entry, profile, host, isWatch: false, claim, steering);
 			running.FixedPart = FixedPart(entry, profile, host);
+			running.OutputsPart = OutputsPart(profile);
 			running.ReloadFailed = text => Failed?.Invoke(entry, text);
 		}
 		catch (Exception exception) when (exception is System.ComponentModel.Win32Exception or InvalidOperationException)
@@ -288,10 +395,13 @@ internal sealed class ProfileSupervisor(Func<RunnerCommand, IRunnerProcess> laun
 			return;
 		}
 
+		Interlocked.Increment(ref _Starts);
 		_Current = running;
 		_Next = null;
+		hosts?.NoteRun(profile.Document.Id, host, ProgramRun.Starting);
+		running.OnRunning = () => hosts?.NoteRun(profile.Document.Id, host, ProgramRun.Works);
 		Changed?.Invoke();
-		_ = WatchAsync(running);
+		_ = WatchAsync(running, profile.Document.Id, host);
 
 		if (await Task.WhenAny(running.Started, Task.Delay(_StartTimeout)).ConfigureAwait(false) != running.Started)
 		{
@@ -312,9 +422,10 @@ internal sealed class ProfileSupervisor(Func<RunnerCommand, IRunnerProcess> laun
 	}
 
 	/// <summary>Follows a process to its end, whoever ends it.</summary>
-	private async Task WatchAsync(RunningProfile running)
+	private async Task WatchAsync(RunningProfile running, string profileId, ProfileHost host)
 	{
 		await running.ReadToEndAsync().ConfigureAwait(false);
+		hosts?.NoteRun(profileId, host, running.HasSpoken || running.StopRequested ? ProgramRun.Ended : ProgramRun.Broken);
 
 		if (!running.ReleasedEverything && synthesizer is not null)
 		{
@@ -382,13 +493,18 @@ internal sealed class ProfileSupervisor(Func<RunnerCommand, IRunnerProcess> laun
 		var deviceIds = DeviceMatching.AssignIds(profile.Devices, DeviceMatching.CurrentPlatform);
 		return string.Join('\n',
 		[
-			host.Program?.ToString(),
+			// A program with a version in it goes on with another state too, as long as that needs the same code.
+			host.Code?.ToString(),
 			entry.Path,
 			..DeviceMatching.Declare(profile.Devices, deviceIds, DeviceMatching.CurrentPlatform)
 				.Select(static device => $"{device.DeviceId} {device.Identity.ProductGuid} {device.Identity.InstanceGuid} {device.Identity.ProductName}"),
-			..(profile.Document.Outputs?.Values ?? []).Select(static output => $"output {output.DeviceId} {output.ButtonCount} {string.Join(' ', output.Axes ?? [])}"),
+			OutputsPart(profile),
 		]);
 	}
+
+	/// <summary>The output devices as the profile declares them. With the same ones, another process can take them as they are.</summary>
+	private static string OutputsPart(LoadedProfile profile) => string.Join('\n',
+		(profile.Document.Outputs?.Values ?? []).Select(static output => $"output {output.DeviceId} {output.ButtonCount} {string.Join(' ', output.Axes ?? [])}"));
 
 	/// <summary>Null while it is being built: a start for real waits for the watcher, so this can't wait. See <see cref="WatchBuilt"/>.</summary>
 	private ProfileHost? HostForWatcher(LoadedProfile profile)
@@ -474,6 +590,43 @@ internal sealed class ProfileSupervisor(Func<RunnerCommand, IRunnerProcess> laun
 			_Input.Steer(steering);
 		}
 
+		/// <summary>Called once the profile runs, and always before its end is noticed.</summary>
+		public Action? OnRunning { get; set; }
+
+		/// <summary>It has said how it does, also if that was why it can't run.</summary>
+		public bool HasSpoken { get; private set; }
+
+		/// <summary>It got as far as running, at least once.</summary>
+		public bool HasRun => _HasRun;
+
+		private volatile bool _HasRun;
+		private IDisposable? _Claim = claim;
+
+		/// <summary>Completes with what the process hands over when it has given its outputs up, or with null at its end.</summary>
+		private volatile TaskCompletionSource<string?>? _Released;
+
+		/// <summary>Asks the process for its output devices, for the one that replaces it.</summary>
+		/// <returns>What it hands over. Null if it didn't answer in time or has ended.</returns>
+		public async Task<string?> ReleaseAsync(TimeSpan patience)
+		{
+			var released = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+			_Released = released;
+			if (_Ended.Task.IsCompleted || !_HasRun)
+			{
+				return null;
+			}
+
+			_Input.Release();
+			var first = await Task.WhenAny(released.Task, _Ended.Task, Task.Delay(patience)).ConfigureAwait(false);
+			return first == released.Task ? await released.Task.ConfigureAwait(false) : null;
+		}
+
+		/// <summary>The process that was to replace this one doesn't run: this one takes its outputs back and goes on.</summary>
+		public void Reclaim() => _Input.Reclaim();
+
+		/// <summary>The other process ends, and this one is the profile from now on.</summary>
+		public void TakeClaimOf(RunningProfile other) => _Claim = Interlocked.Exchange(ref other._Claim, null);
+
 		/// <summary>The process said goodbye, or never got to pressing anything.</summary>
 		public bool ReleasedEverything { get; private set; } = true;
 
@@ -482,16 +635,38 @@ internal sealed class ProfileSupervisor(Func<RunnerCommand, IRunnerProcess> laun
 			var errors = ReadErrorsAsync();
 			while (await process.Output.ReadLineAsync().ConfigureAwait(false) is { } line)
 			{
+				if (RunnerMessage.IsAboutDevice(line))
+				{
+					// Not with the live values: every page is told, whether it shows values or not.
+					ReportDevice?.Invoke(line);
+					continue;
+				}
+
 				if (TelemetryWatch.IsForEditor(line))
 				{
 					_Telemetry?.Publish(line);
 					continue;
 				}
 
-				switch (RunnerMessage.FromLine(line))
+				var message = RunnerMessage.FromLine(line);
+				HasSpoken |= message is not null;
+				switch (message)
 				{
+					case { Status: RunnerStatus.Released }:
+						ReleasedEverything = true;
+						lock (_TelemetryGate)
+						{
+							// Until it runs again, if it ever does: the process that replaces it reports under the same name.
+							_Telemetry?.Dispose();
+							_Telemetry = null;
+						}
+
+						_Released?.TrySetResult(message.Text ?? "{}");
+						break;
 					case { Status: RunnerStatus.Running }:
 						ReleasedEverything = false;
+						OnRunning?.Invoke();
+						_HasRun = true;
 						_Started.TrySetResult();
 						lock (_TelemetryGate)
 						{
@@ -499,12 +674,12 @@ internal sealed class ProfileSupervisor(Func<RunnerCommand, IRunnerProcess> laun
 						}
 
 						break;
-					case { Status: RunnerStatus.ReloadFailed } message:
-						ReloadFailed?.Invoke(message.Text ?? "The profile could not take its new state.");
+					case { Status: RunnerStatus.ReloadFailed, Text: var text }:
+						ReloadFailed?.Invoke(text ?? "The profile could not take its new state.");
 						break;
-					case { Status: RunnerStatus.Failed } message:
+					case { Status: RunnerStatus.Failed, Text: var text }:
 						ReleasedEverything = true;
-						FailureText ??= message.Text;
+						FailureText ??= text;
 						break;
 					case { Status: RunnerStatus.Stopped }:
 						ReleasedEverything = true;
@@ -536,11 +711,19 @@ internal sealed class ProfileSupervisor(Func<RunnerCommand, IRunnerProcess> laun
 
 		Task IWatchProcess.StopAsync() => EndAsync(_WatchStopTimeout);
 
+		/// <summary>Gets what the process says about its devices.</summary>
+		public Action<string>? ReportDevice { get; init; }
+
+		public void Assign(string alias, Guid instanceGuid) => _Input.Assign(alias, instanceGuid);
+
 		/// <summary>Whether this process can go on with what the profile's file says now.</summary>
 		public Func<bool>? CanReload { get; set; }
 
 		/// <summary>See <see cref="ProfileSupervisor.FixedPart"/>. Null for a watcher, which has <see cref="CanReload"/>.</summary>
 		public string? FixedPart { get; set; }
+
+		/// <summary>See <see cref="ProfileSupervisor.OutputsPart"/>. Null for a watcher.</summary>
+		public string? OutputsPart { get; set; }
 
 		/// <summary>The process goes on as it was, because the new state of the file couldn't be built.</summary>
 		public Action<string>? ReloadFailed { get; set; }
@@ -562,6 +745,8 @@ internal sealed class ProfileSupervisor(Func<RunnerCommand, IRunnerProcess> laun
 			Reload();
 			return true;
 		}
+
+		public void Tune(CurveTune tune) => _Input.Tune(tune);
 
 		/// <summary>Tells the process that its file has changed.</summary>
 		public void Reload()
@@ -628,7 +813,7 @@ internal sealed class ProfileSupervisor(Func<RunnerCommand, IRunnerProcess> laun
 				process.Dispose();
 			}
 
-			claim?.Dispose();
+			_Claim?.Dispose();
 		}
 	}
 }

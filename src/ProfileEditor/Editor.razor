@@ -259,6 +259,60 @@ else
 
 	/// <summary>What happened, at the bottom right. Every pane can add to it.</summary>
 	private readonly Notices _Notices = new();
+	private DeviceNotices? _DeviceNotices;
+
+	private DeviceNotices DeviceNotices => _DeviceNotices ??= new(_Notices,
+		alias => _ = GoAsync(DevicePlace(alias)),
+		alias => _ = Try(async () =>
+		{
+			await ShowAsync(DevicePlace(alias));
+			if (_Work is { } work && DevicesView.Of(work).Model.Rows.FirstOrDefault(row => row.Section == DevicesSection.Inputs && ProfileIds.Comparer.Equals(row.Id, alias)) is { } row)
+			{
+				DevicesQuestions.AssignInput(work, row);
+			}
+		}));
+
+	private Place DevicePlace(string alias) => PlaceOf(_Work!, EditorTab.Devices) with { Tab = EditorTab.Devices, Device = PlaceText.DeviceKey(alias) };
+
+	/// <summary>The rows and details of routes say which devices are missing, so they follow what the app says about them.</summary>
+	private void WatchDevices(Workspace work)
+	{
+		var devices = DevicesView.Of(work);
+		devices.Changed -= OnDevicesShown;
+		devices.Changed += OnDevicesShown;
+		devices.Assigned -= OnDeviceAssigned;
+		devices.Assigned += OnDeviceAssigned;
+		if (devices.AskedRevision is null && _Host is { } host)
+		{
+			// Also makes the app tell this page when something is plugged in or pulled out.
+			_ = devices.LoadAsync(host);
+		}
+	}
+
+	private void OnDevicesShown() => InvokeAsync(StateHasChanged);
+
+	private void OnDeviceAssigned(string alias, ConnectedDevice hardware, bool waited)
+	{
+		if (_Work is not { } work || hardware.InstanceGuid is not { } instance)
+		{
+			return;
+		}
+
+		if (IsRunning)
+		{
+			// It binds the device without starting again, and says so when its routes work.
+			_ = Try(() => _Host!.AskAsync("device.assign", json =>
+			{
+				json.WriteString("profile", work.ProfileId);
+				json.WriteString("alias", alias);
+				json.WriteString("instanceGuid", instance);
+			}));
+		}
+		else if (waited)
+		{
+			DeviceNotices.Assigned(work, alias, hardware.ProductName);
+		}
+	}
 
 	// For questions that can be asked from every tab.
 	private PickerDialog _Asker = null!;
@@ -341,6 +395,17 @@ else
 			_Host.On("extensions.changed", message => _Work?.Code?.Extensions.LoadAsync());
 			_Host.On("modifier.failed",message => _Work?.Code?.OnFailed(message));
 			_Host.On("custom.output", message => _Work?.Code?.OnOutput(message));
+			foreach (var type in (string[])["device.disconnected", "device.reconnected", "device.needsChoice"])
+			{
+				_Host.On(type, message =>
+				{
+					if (_Work is { } work)
+					{
+						DeviceNotices.On(work, message);
+					}
+				});
+			}
+
 			_Host.On("devices.changed", message =>
 			{
 				if (_Work is { } work)
@@ -504,6 +569,7 @@ else
 		_ShowProblems = false;
 		_Notice = null;
 		AskAboutTwins();
+		WatchDevices(_Work);
 
 		// Nobody waits for the code: everything else can be edited without it.
 		if (_Work.Code is not { } code)
@@ -636,6 +702,7 @@ else
 		var isBehind = false;
 		await Try(async () =>
 		{
+			DevicesView.Of(work).StoreDetails();
 			await SaveDevicesAsync(work);
 			var sent = work.Document;
 			JsonElement reply;

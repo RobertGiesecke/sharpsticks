@@ -13,4 +13,13 @@ public readonly record struct AvailableInputDevice(
 	/// Per-instance identity (see <see cref="JoystickDevice.InstanceGuid"/>);
 	/// <see cref="Guid.Empty"/> when the backend has none.
 	public Guid InstanceGuid { get; init; }
+
+	/// How many hat switches it has, at most <see cref="HatStates.MaxHats"/>.
+	public uint HatCount { get; init; }
+
+	/// The system's name for this very device, if it has one beside the product's name.
+	public string? InstanceName { get; init; }
+
+	/// The event file on Linux, such as <c>/dev/input/event7</c>. Null elsewhere.
+	public string? EventPath { get; init; }
 }

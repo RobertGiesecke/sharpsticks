@@ -183,6 +183,109 @@ public sealed class HandoverTests : IDisposable
 		Assert.Equal(goesAlong, Math.Abs(_Output.GetAxisValue(Axis.Slider1)) < 1e-6);
 	}
 
+	private IOutputRuntimeContext<FakeJoystickDevice, FakeOutputDevice> BuildLayered(params IConfigurableRoute[] routes)
+	{
+		var runtime = Runtime<FakeJoystickDevice, FakeOutputDevice>.Build(new()
+		{
+			Name = "test",
+			ConnectedDevices = _Fakes.InputDevices,
+			OutputDeviceFactory = _Fakes.OutputDeviceFactory,
+			InputSynthesizer = _Held,
+			TimeSource = _Fakes.TimeSource,
+			HostInput = _Fakes.HostInput,
+			DeviceOwnership = DeviceOwnership.Caller,
+			KeepOutputValues = true,
+			Layers = [new("one"), new("inner", "one")],
+			Routes = [..routes, _Stick.BindButton(4).CycleLayers("inner")],
+		});
+		_Runtimes.Add(runtime);
+		return runtime;
+	}
+
+	/// <summary>Between two processes there is no other runtime to ask, only what it wrote down.</summary>
+	[Fact]
+	public void TakeOver_FromAnotherProcess_GoesOnInItsLayer_AndReleasesOnlyWhatIsNotHeldAnymore()
+	{
+		IConfigurableRoute[] routes =
+		[
+			_Stick.BindButton(1).RouteTo(_Output.BindButton(1)), _Stick.BindButton(2).RouteTo(_Output.BindButton(2)),
+			_Stick.BindButton(3).RouteTo(_Output.BindButton(3)), _Stick.BindButton(1).RouteToKey(NamedKey.A),
+		];
+		var old = BuildLayered(routes);
+		_Stick.PressButton(1);
+		_Stick.PressButton(2);
+		_Stick.PressButton(3);
+		_Stick.PressButton(4);
+		Step(old);
+
+		var handover = ((IHandoverRuntime)old).CaptureHandover();
+		((IHandoverRuntime)old).ReleaseOutputs();
+
+		Assert.Equal(["main", "one", "inner"], handover.Layers);
+		Assert.Equal([1, 2, 3], handover.HeldButtons.Select(static held => held.Button).Order());
+		// Keys are released, not handed over. The buttons of the device stay as they are.
+		Assert.False(_Held.IsHeld(NamedKey.A));
+		Assert.True(_Output.GetButtonState(2));
+
+		// The other process opens the device as it is. Button 2 was let go in the meantime, and button 3 has no route there.
+		_Output.Reclaim();
+		_Stick.ReleaseButton(2);
+		var changes = _Output.ButtonChanges;
+		var next = BuildLayered(routes[0], routes[1], routes[3]);
+		((IHandoverRuntime)next).TakeOver(handover);
+
+		Assert.Equal((true, false, false), (_Output.GetButtonState(1), _Output.GetButtonState(2), _Output.GetButtonState(3)));
+		Assert.Equal(changes + 2, _Output.ButtonChanges);
+		Assert.True(_Held.IsHeld(NamedKey.A));
+		// The button that chose the layer is still down, which is no second press.
+		Step(next);
+		Assert.Equal(["main", "one", "inner"], ((IHandoverRuntime)next).CaptureHandover().Layers);
+	}
+
+	[Fact]
+	public void TakeOver_FromAnotherProcess_WithALayerThatIsGone_GoesOnBelowIt()
+	{
+		var handover = new RuntimeHandover { Layers = ["main", "one", "gone"] };
+		var next = BuildLayered();
+
+		((IHandoverRuntime)next).TakeOver(handover);
+
+		Assert.Equal(["main", "one"], ((IHandoverRuntime)next).CaptureHandover().Layers);
+	}
+
+	[Fact]
+	public void TheTrackedPosition_GoesToAnotherProcessByItsId()
+	{
+		AbsoluteRelativeAxisOptions options = new()
+		{
+			Id = "zoom",
+			IncreaseAxis = _Output.BindAxis(Axis.Slider1),
+			DecreaseAxis = _Output.BindAxis(Axis.Slider1),
+			InitialValue = 0.0,
+			Minimum = 0.0,
+			Maximum = 1.0,
+			SourceInputMinimum = 0.0,
+			SourceInputMaximum = 1.0,
+		};
+		var old = Build(_Stick.BindAxis(Axis.X).RouteAbsoluteRelative(options));
+		_Stick.SetAxisValue(Axis.X, 0.8);
+		for (var frame = 0; frame < 5000; frame++)
+		{
+			Step(old);
+		}
+
+		var handover = ((IHandoverRuntime)old).CaptureHandover();
+		Assert.Equal(0.8, handover.Positions["zoom"], 1e-3);
+
+		var next = Build(_Stick.BindAxis(Axis.X).RouteAbsoluteRelative(options));
+		((IHandoverRuntime)next).TakeOver(handover);
+		Step(next);
+		Step(next);
+
+		// One that starts over thinks that the game is at the initial value, and pushes all the way again.
+		Assert.Equal(0.0, _Output.GetAxisValue(Axis.Slider1), 1e-6);
+	}
+
 	[Fact]
 	public void WithCallerOwnership_NothingIsClosedOrReleased()
 	{

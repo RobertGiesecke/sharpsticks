@@ -23,7 +23,7 @@
 				@foreach (var order in Orders(automation))
 				{
 					<div class="pf-order settings-order" data-first="@order.First" data-second="@order.Second">
-						<span><b>@Commands.NameOf(order.First)</b> goes before <b>@Commands.NameOf(order.Second)</b></span>
+						<span><CardText Of="Commands.CardOf(order)"><b>@Commands.NameOf(order.First)</b> goes before <b>@Commands.NameOf(order.Second)</b></CardText></span>
 						<button class="q" title="The other profile goes first." @onclick="() => Commands.Order(order.Second, order.First, true)">Swap</button>
 						<button class="q" title="Ask again the next time both want to run." @onclick="() => Commands.Forget(order.First, order.Second)">Ask again</button>
 					</div>

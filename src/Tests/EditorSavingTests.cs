@@ -47,6 +47,19 @@ public sealed class EditorSavingTests : IDisposable
 		/// <summary>Whether the running process can take a new state of its file.</summary>
 		public bool TakesOver { get; set; }
 
+		public List<(string Curve, IReadOnlyDictionary<string, double> Values)> Tuned { get; } = [];
+
+		public bool Tune(string profileId, string curve, IReadOnlyDictionary<string, double> values)
+		{
+			if (Running != profileId)
+			{
+				return false;
+			}
+
+			Tuned.Add((curve, values));
+			return true;
+		}
+
 		public ProfileApplied ApplyIfRunning(string profileId) =>
 			Running != profileId ? ProfileApplied.NotRunning : TakesOver ? ProfileApplied.TakenOver : ProfileApplied.Restarted;
 		public void Run(string profileId) => Set(profileId);
@@ -132,8 +145,9 @@ public sealed class EditorSavingTests : IDisposable
 			return reply;
 		}
 
-		/// <returns>The code of the error.</returns>
-		public string? Refuse(string request) => JsonElement.Parse(_Session.Handle(request)).GetProperty("code").GetString();
+		/// <returns>The code of the error. Null if it was taken.</returns>
+		public string? Refuse(string request) =>
+			JsonElement.Parse(_Session.Handle(request)).TryGetProperty("code", out var code) ? code.GetString() : null;
 
 		public JsonElement Save(string document, string? cause = null, string? branch = null)
 		{
@@ -249,6 +263,72 @@ public sealed class EditorSavingTests : IDisposable
 		Assert.Equal(("test", reply.GetProperty("revision").GetInt32(), !takesOver),
 			(told.GetProperty("profile").GetString(), told.GetProperty("revision").GetInt32(), told.GetProperty("outputsRecreated").GetBoolean()));
 		Assert.DoesNotContain(page.Events, static message => message.GetProperty("type").GetString() == "profile.applied");
+	}
+
+	private const string Tunable =
+		"""
+		"c-fine": { "kind": "curve", "max": 0.5 },
+		"c-blend": { "kind": "blended", "normal": { "kind": "curve" }, "precision": { "kind": "ref", "curve": "c-fine" },
+		             "factors": [ { "kind": "axisValue", "source": { "kind": "axis", "device": "stick", "axis": "z" } } ] }
+		""";
+
+	/// <summary>A page on a profile with curves that runs.</summary>
+	private (Page Page, int Revision) Tuning()
+	{
+		var page = NewPage();
+		var now = page.Ask("profile.get");
+		var routes = AxisRoute(extra: """, "modifier": { "kind": "ref", "curve": "c-fine" }""") + ","
+			+ AxisRoute("pitch", source: "y", target: "y", extra: """, "modifier": { "kind": "curve", "exponent": 2 }""");
+		var applied = page.Ask("profile.apply", ("baseRevision", now.GetProperty("revision").GetInt32()), ("document", JsonNode.Parse(Json(routes, curves: Tunable))));
+		_Runner.Run("test");
+		return (page, applied.GetProperty("revision").GetInt32());
+	}
+
+	private static string Tune(int revision, string curve, string values) =>
+		$$"""{ "type": "curve.tune", "id": 5, "profile": "test", "revision": {{revision}}, "curve": "{{curve}}", "values": {{values}} }""";
+
+	[Fact]
+	public void Tune_ReachesTheRunningProfile_AndStoresNothing()
+	{
+		var (page, revision) = Tuning();
+		var file = File.ReadAllText(Directory.GetFiles(_Folder, "*.sharpsticks.json").Single());
+
+		Assert.Null(page.Refuse(Tune(revision, "c-fine", """{ "max": 0.25 }""")));
+		Assert.Null(page.Refuse(Tune(revision, "route:pitch", """{ "exponent": 1.5, "saturation": 0.9 }""")));
+
+		Assert.Equal(["c-fine", "route:pitch"], _Runner.Tuned.Select(static tune => tune.Curve));
+		Assert.Equal(0.25, _Runner.Tuned[0].Values["max"]);
+		Assert.Equal((1.5, 0.9), (_Runner.Tuned[1].Values["exponent"], _Runner.Tuned[1].Values["saturation"]));
+		Assert.Equal(file, File.ReadAllText(Directory.GetFiles(_Folder, "*.sharpsticks.json").Single()));
+		Assert.Equal(revision, page.Ask("profile.get").GetProperty("revision").GetInt32());
+		Assert.False(HasDraft);
+	}
+
+	[Theory]
+	[InlineData("c-none", """{ "max": 1 }""", "curve.unknown")]
+	// A reference has the name of the curve it refers to.
+	[InlineData("route:roll", """{ "max": 1 }""", "curve.unknown")]
+	[InlineData("c-fine", """{ "saturation": 0 }""", "curve.value")]
+	[InlineData("c-fine", """{ "factorLow": 0.5 }""", "curve.value")]
+	[InlineData("c-fine", """{ "max": "1" }""", "request.invalid")]
+	[InlineData("c-blend", """{ "offsetDecayMs": 200 }""", "curve.needsApply")]
+	public void Tune_RefusesWhatTheProfileCantTake(string curve, string values, string code)
+	{
+		var (page, revision) = Tuning();
+
+		Assert.Equal(code, page.Refuse(Tune(revision, curve, values)));
+		Assert.Empty(_Runner.Tuned);
+	}
+
+	[Fact]
+	public void Tune_IsOnlyForTheStateThatRuns()
+	{
+		var (page, revision) = Tuning();
+
+		Assert.Equal("revision.stale", page.Refuse(Tune(revision - 1, "c-fine", """{ "max": 1 }""")));
+		_Runner.Stop();
+		Assert.Equal("profile.stopped", page.Refuse(Tune(revision, "c-fine", """{ "max": 1 }""")));
+		Assert.Empty(_Runner.Tuned);
 	}
 
 	[Fact]

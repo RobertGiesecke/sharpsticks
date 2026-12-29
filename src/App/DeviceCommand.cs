@@ -79,24 +79,74 @@ internal static class DeviceSources
 	/// </summary>
 	public static IDeviceSource? FromFile() =>
 		Environment.GetEnvironmentVariable("SHARPSTICKS_DEVICES_FILE") is { Length: > 0 } path
-			// Read each time, so that changing the file is like plugging something in.
-			? new CachedDeviceSource(async () => DeviceList.Parse(await File.ReadAllTextAsync(path).ConfigureAwait(false)), TimeSpan.Zero)
+			? Watched(path)
 			: null;
+
+	// Read each time, so that changing the file is like plugging something in. And as with a real plug, the page hears of it.
+	private static CachedDeviceSource Watched(string path)
+	{
+		var full = Path.GetFullPath(path);
+		var watcher = new FileSystemWatcher(Path.GetDirectoryName(full)!, Path.GetFileName(full)) { NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.FileName | NotifyFilters.Size };
+		var source = new CachedDeviceSource(async () => DeviceList.Parse(await ReadSharedAsync(full).ConfigureAwait(false)), TimeSpan.Zero) { Watcher = watcher };
+		watcher.Changed += (_, _) => source.MayHaveChanged();
+		watcher.Created += (_, _) => source.MayHaveChanged();
+		watcher.Renamed += (_, _) => source.MayHaveChanged();
+		watcher.EnableRaisingEvents = true;
+		return source;
+	}
+
+	// Whoever changes the file may still have it open.
+	private static async Task<string> ReadSharedAsync(string path)
+	{
+		for (var attempt = 0; ; attempt++)
+		{
+			try
+			{
+				return await File.ReadAllTextAsync(path).ConfigureAwait(false);
+			}
+			catch (IOException) when (attempt < 5)
+			{
+				await Task.Delay(50).ConfigureAwait(false);
+			}
+		}
+	}
+
+	/// <summary>Hears from the system when something is plugged in or pulled out. Opens no device.</summary>
+	private static CachedDeviceSource Watching(Func<Task<DeviceList>> read)
+	{
+		IDeviceWatcher? watcher = null;
+		try
+		{
+			watcher = PlatformDefaultInputDevice.Factory.WatchDevices();
+		}
+		catch (Exception exception) when (exception is DllNotFoundException or EntryPointNotFoundException or BadImageFormatException)
+		{
+			// Then the list is as old as the last question for it, as before.
+		}
+
+		var source = new CachedDeviceSource(read, _Keep) { Watcher = watcher };
+		if (watcher is not null)
+		{
+			watcher.DevicesMayHaveChanged += source.MayHaveChanged;
+		}
+
+		return source;
+	}
 
 	/// <summary>For the editor without the tray. It doesn't know what runs, so it leaves the vJoy driver alone.</summary>
 	public static IDeviceSource FromChild(string executable) =>
-		new CachedDeviceSource(() => ReadInChildAsync(executable, withStatus: false), _Keep);
+		Watching(() => ReadInChildAsync(executable, withStatus: false));
 
 	/// <summary>For the tray, which knows the outputs of the running profile.</summary>
 	public static IDeviceSource FromChild(string executable, RunningOutputs running) =>
-		new CachedDeviceSource(async () =>
+		Watching(async () =>
 		{
 			// Nobody has checked whether asking about one vJoy device disturbs the others, so the
 			// driver is left alone while a profile runs, starts or stops.
 			//TODO: ask about the other devices then too, once that is known to be harmless.
 			var list = await ReadInChildAsync(executable, withStatus: running.IsQuiet).ConfigureAwait(false);
 			return list.WithOwn(running.Slots);
-		}, _Keep);
+		});
 
 	private static async Task<DeviceList> ReadInChildAsync(string executable, bool withStatus)
 	{

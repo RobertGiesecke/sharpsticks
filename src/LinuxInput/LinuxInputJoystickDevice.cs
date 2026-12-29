@@ -10,9 +10,13 @@ public sealed class LinuxInputJoystickDevice : JoystickDevice, IJoystickDeviceWi
 	private readonly int _Fd;
 	private readonly FrozenDictionary<Axis, AxisRange> _AxisRanges;
 	private readonly FrozenDictionary<ushort, int> _ButtonCodeToIndex;
+	private readonly int _Hats;
 	private MutableState _CurrentState;
 	private byte[] _ReadBuffer = new byte[LinuxInputEvent.Size * 64];
 	private bool _Disposed;
+
+	// The device is gone: reads fail from now on, and the event loop no longer watches it.
+	private string? _Gone;
 
 	public static LinuxInputJoystickDeviceFactory Factory => LinuxInputJoystickDeviceFactory.Instance;
 	static IJoystickDeviceFactory<LinuxInputJoystickDevice> IJoystickDeviceWithFactory<LinuxInputJoystickDevice>.Factory => Factory;
@@ -37,11 +41,13 @@ public sealed class LinuxInputJoystickDevice : JoystickDevice, IJoystickDeviceWi
 		Capabilities = new(
 			(uint)info.Axes.Length,
 			(uint)Math.Min(info.ButtonCodes.Length, 128),
-			NumPovs: 0
+			(uint)info.Hats
 		);
+		_Hats = info.Hats;
 		DataAvailable = dataAvailable;
 		_CurrentState = default;
 
+		ReadCurrentPosition();
 		LinuxInputEventLoop.Register(_Fd, dataAvailable);
 	}
 
@@ -53,14 +59,29 @@ public sealed class LinuxInputJoystickDevice : JoystickDevice, IJoystickDeviceWi
 		}
 
 		_Disposed = true;
-		LinuxInputEventLoop.Unregister(_Fd);
+		if (_Gone is null)
+		{
+			LinuxInputEventLoop.Unregister(_Fd);
+		}
+
 		LinuxLibc.Close(_Fd);
 		((AutoResetEvent)DataAvailable).Dispose();
 	}
 
 	public override bool TryReadState(out JoystickState state, out string? error)
 	{
-		DrainEvents();
+		if (_Gone is null)
+		{
+			DrainEvents();
+		}
+
+		if (_Gone is not null)
+		{
+			state = default;
+			error = _Gone;
+			return false;
+		}
+
 		state = _CurrentState.ToImmutable();
 		error = null;
 		return true;
@@ -91,6 +112,16 @@ public sealed class LinuxInputJoystickDevice : JoystickDevice, IJoystickDeviceWi
 			var bytesRead = LinuxLibc.Read(_Fd, ref MemoryMarshal.GetReference(buffer), (nuint)buffer.Length);
 			if (bytesRead <= 0)
 			{
+				// Nothing more to read is the normal end. Anything else, ENODEV after unplugging above all, is the
+				// end of the device: a dead descriptor would otherwise stay readable for epoll and wake the loop forever.
+				if (bytesRead < 0 && LinuxLibc.LastError is var errno and not (ErrnoAgain or ErrnoInterrupted))
+				{
+					_Gone = errno == ErrnoNoDevice
+						? $"'{Name}' is no longer there (ENODEV)."
+						: $"'{Name}' can't be read, errno {errno}.";
+					LinuxInputEventLoop.Unregister(_Fd);
+				}
+
 				return;
 			}
 
@@ -98,6 +129,42 @@ public sealed class LinuxInputJoystickDevice : JoystickDevice, IJoystickDeviceWi
 			foreach (ref readonly var ev in events)
 			{
 				ApplyEvent(in ev);
+			}
+		}
+	}
+
+	private const int ErrnoInterrupted = 4;
+	private const int ErrnoAgain = 11;
+	private const int ErrnoNoDevice = 19;
+
+	// KEY_MAX of the kernel: the size of the answer to EVIOCGKEY.
+	private const int KeyMax = 0x2ff;
+
+	// Events only tell what changes. Where the axes stand and which buttons are down when the device is opened has
+	// to be asked, or a device that comes back would read as centred and let go until every control has moved.
+	private void ReadCurrentPosition()
+	{
+		foreach (var axis in PhysicalAxes)
+		{
+			var info = default(LinuxAbsInfo);
+			if (AbsCodeOf(axis) is var code and not NoAbsCode && LinuxLibc.IoctlAbsInfo(_Fd, EvdevIoctls.EviocgAbs(code), ref info) >= 0)
+			{
+				ApplyAbsEvent(code, info.Value);
+			}
+		}
+
+		Span<byte> keys = stackalloc byte[(KeyMax + 8) / 8];
+		keys.Clear();
+		if (LinuxLibc.IoctlBuffer(_Fd, EvdevIoctls.EviocgKey((uint)keys.Length), ref MemoryMarshal.GetReference(keys)) < 0)
+		{
+			return;
+		}
+
+		foreach (var code in _ButtonCodeToIndex.Keys)
+		{
+			if (code / 8 < keys.Length && (keys[code / 8] & (1 << (code % 8))) != 0)
+			{
+				ApplyKeyEvent(code, 1);
 			}
 		}
 	}
@@ -127,7 +194,22 @@ public sealed class LinuxInputJoystickDevice : JoystickDevice, IJoystickDeviceWi
 			case LinuxEventCodes.AbsRz: _CurrentState.Rz = value; break;
 			case LinuxEventCodes.AbsThrottle: _CurrentState.Slider1 = value; break;
 			case LinuxEventCodes.AbsRudder: _CurrentState.Slider2 = value; break;
+			case >= LinuxEventCodes.AbsHat0X and <= LinuxEventCodes.AbsHat3Y:
+				ApplyHatEvent(code - LinuxEventCodes.AbsHat0X, value);
+				break;
 		}
+	}
+
+	// Two axes per hat, X before Y, each below zero, zero or above.
+	private void ApplyHatEvent(int offset, int value)
+	{
+		var hat = offset / 2;
+		if (hat >= _Hats)
+		{
+			return;
+		}
+
+		_CurrentState.Hats = _CurrentState.Hats.WithAxis(hat + 1, isVertical: offset % 2 != 0, value);
 	}
 
 	private void ApplyKeyEvent(ushort code, int value)
@@ -244,9 +326,10 @@ public sealed class LinuxInputJoystickDevice : JoystickDevice, IJoystickDeviceWi
 		}
 	}
 
-	private static bool TryGetAbsRange(int fd, Axis axis, out AxisRange range)
-	{
-		var absCode = axis switch
+	private const ushort NoAbsCode = 0xffff;
+
+	private static ushort AbsCodeOf(Axis axis) =>
+		axis switch
 		{
 			Axis.X => LinuxEventCodes.AbsX,
 			Axis.Y => LinuxEventCodes.AbsY,
@@ -256,11 +339,14 @@ public sealed class LinuxInputJoystickDevice : JoystickDevice, IJoystickDeviceWi
 			Axis.Rz => LinuxEventCodes.AbsRz,
 			Axis.Slider1 => LinuxEventCodes.AbsThrottle,
 			Axis.Slider2 => LinuxEventCodes.AbsRudder,
-			_ => (ushort)0xffff,
+			_ => NoAbsCode,
 		};
 
+	private static bool TryGetAbsRange(int fd, Axis axis, out AxisRange range)
+	{
+		var absCode = AbsCodeOf(axis);
 		var info = default(LinuxAbsInfo);
-		if (absCode == 0xffff || LinuxLibc.IoctlAbsInfo(fd, EvdevIoctls.EviocgAbs(absCode), ref info) < 0)
+		if (absCode == NoAbsCode || LinuxLibc.IoctlAbsInfo(fd, EvdevIoctls.EviocgAbs(absCode), ref info) < 0)
 		{
 			range = default;
 			return false;
@@ -290,9 +376,10 @@ public sealed class LinuxInputJoystickDevice : JoystickDevice, IJoystickDeviceWi
 		public int Slider2;
 		public ulong ButtonBitsLow;
 		public ulong ButtonBitsHigh;
+		public HatStates Hats;
 
 		public readonly JoystickState ToImmutable() =>
-			new(X, Y, Z, Rx, Ry, Rz, Slider1, Slider2, ButtonBitsLow, ButtonBitsHigh);
+			new(X, Y, Z, Rx, Ry, Rz, Slider1, Slider2, ButtonBitsLow, ButtonBitsHigh) { Hats = Hats };
 	}
 
 	internal readonly record struct AxisRange(int Min, int Max);

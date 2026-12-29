@@ -104,11 +104,14 @@ public static class DevicesQuestions
 	{
 		var view = DevicesView.Of(work);
 		var system = view.Model.System;
+		var waited = view.StateOf(alias) is DeviceState.Missing or DeviceState.Unclear;
 		work.EndStep();
 		if (hardware.Id != alias || hardware.Match != DeviceMatchKind.Exact)
 		{
 			work.Edit(document => DevicesEdits.Assign(document, system, alias, hardware.Current!, hardware.Id));
 		}
+
+		view.TellAssigned(alias, hardware.Current!, waited);
 
 		view.Select(PlaceText.DeviceKey(alias));
 	}

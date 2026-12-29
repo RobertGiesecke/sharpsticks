@@ -1,6 +1,6 @@
 @* The mark at the start of a row, from the live values of a route: where its input or its output is now. *@
 @inherits LivePart
-<LiveMark Class="@Class" IsButton="IsButton" Style="@_Style"/>
+<LiveMark Class="@Class" IsButton="IsButton" IsHat="Hat is not null" Hat="Hat" Style="@_Style"/>
 
 @code {
 	private enum Shape
@@ -19,13 +19,16 @@
 	private double _Rest;
 	private (ZoneDto Zone, AxisSourceDto Source)? _Zone;
 	private string? _Style;
-	private (string? Style, bool IsButton)? _Drawn;
+	private (string? Style, bool IsButton, HatDirection? Hat)? _Drawn;
 
 	/// <summary>The class of the bar in its pane.</summary>
 	[Parameter] public string? Class { get; set; }
 
 	/// <summary>What the row shows is a button, see <see cref="LiveMark.Of"/>.</summary>
 	[Parameter, EditorRequired] public bool IsButton { get; set; }
+
+	/// <summary>What the row shows is a direction of a hat, see <see cref="LiveMark.HatOf"/>.</summary>
+	[Parameter] public HatDirection? Hat { get; set; }
 
 	[Parameter] public RouteDto? Route { get; set; }
 
@@ -59,9 +62,9 @@
 	}
 
 	// The lists draw all their rows on every key.
-	protected override bool ShouldRender() => (_Style, IsButton) != _Drawn;
+	protected override bool ShouldRender() => (_Style, IsButton, Hat) != _Drawn;
 
-	protected override void OnAfterRender(bool firstRender) => _Drawn = (_Style, IsButton);
+	protected override void OnAfterRender(bool firstRender) => _Drawn = (_Style, IsButton, Hat);
 
 	protected override bool Update()
 	{

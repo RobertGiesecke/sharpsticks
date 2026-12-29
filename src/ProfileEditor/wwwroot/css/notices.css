@@ -1,4 +1,9 @@
 /* The notices at the bottom right. Below the pickers and the search, which the user has asked for. */
+/* A route that waits for a device: the line in its details. */
+.ss .wait { display: flex; align-items: center; gap: 6px; padding: 6px 12px; color: var(--bad); }
+.ss .wait > span { flex: 1; }
+.ss .wait > .b { flex: none; color: var(--tx); }
+
 .ss .toasts { position: fixed; right: 12px; bottom: 12px; width: 388px; display: flex; flex-direction: column; gap: 6px; z-index: 4; pointer-events: none; }
 /* Buttons with long names go below the text, so that it always has room. */
 .ss .toast { pointer-events: auto; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 10px; background: var(--up); border: 1px solid var(--bad); border-radius: 4px; box-shadow: 0 8px 24px rgba(0, 0, 0, .35); }

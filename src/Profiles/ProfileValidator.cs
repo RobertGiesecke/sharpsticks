@@ -215,13 +215,22 @@ public static partial class ProfileValidator
 
 					if (axis.Neutral is { } neutral)
 					{
-						//TODO: use the neutral position while the device is unplugged (library design, section 6b).
 						CheckNeutral(neutral, $"{path}.axes.{name}.neutral");
 					}
 				}
 
 				CheckNumbers(device.Buttons?.Keys, $"{path}.buttons", "button");
 				CheckNumbers(device.Hats?.Keys, $"{path}.hats", "hat");
+				foreach (var (number, hat) in device.Hats ?? ImmutableSortedDictionary<string, HatDto>.Empty)
+				{
+					foreach (var direction in hat.Directions?.Keys ?? [])
+					{
+						if (!HatDto.TryParseDirection(direction, out _))
+						{
+							Error("hat.direction", $"{path}.hats.{number}.directions.{direction}", $"A hat has no direction '{direction}'.");
+						}
+					}
+				}
 			}
 		}
 
@@ -723,8 +732,24 @@ public static partial class ProfileValidator
 
 					break;
 				case HatSourceDto hat:
-					CheckDevice(hat.Device, $"{path}.device");
-					Error("hat.unsupported", path, "Hat switches are not supported yet.");
+					if (hat.Hat is < 1 or > HatStates.MaxHats)
+					{
+						Error("hat.number", $"{path}.hat", $"Hats are numbered from 1 to {HatStates.MaxHats}.");
+					}
+
+					if (!Enum.IsDefined(hat.Direction))
+					{
+						Error("hat.direction", $"{path}.direction", "A hat has eight directions.");
+					}
+
+					if (CheckDevice(hat.Device, $"{path}.device") is { } hatDevice
+					    && Identity(hatDevice)?.HatCount is { } hats && hat.Hat > hats)
+					{
+						Warning("hat.missing", $"{path}.hat", hats == 0
+							? $"'{hatDevice.Name ?? hat.Device}' has no hat on this system."
+							: $"'{hatDevice.Name ?? hat.Device}' has only {(hats == 1 ? "1 hat" : $"{hats} hats")} on this system.");
+					}
+
 					break;
 				case ProcessSourceDto process:
 					CheckProgram(process.Program, $"{path}.program");

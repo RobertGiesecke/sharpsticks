@@ -38,3 +38,10 @@
 .ss .dv-join-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; align-items: center; min-height: 28px; padding: 2px 10px; border-bottom: 1px solid var(--line); }
 .ss .dv-join-note { padding: 4px 10px 6px; }
 .ss .dv-join-foot { display: flex; gap: 4px; padding: 8px 12px; border-top: 1px solid var(--line); }
+/* The hats of a device: the ring, its number, your name for it, where it is now, then its directions. */
+.ss .dv-hats { display: grid; grid-template-columns: 1fr; gap: 3px; }
+.ss .dv-hat { display: grid; grid-template-columns: 14px 52px minmax(0, 1fr) 72px; gap: 4px 8px; align-items: center; }
+/* Where it is pushed now stands last in its line, after the name. */
+.ss .dv-hat > .live-hat-now { order: 1; }
+.ss .dv-directions { order: 2; grid-column: 2 / -1; display: flex; flex-wrap: wrap; gap: 2px 12px; }
+.ss .dv-direction { display: inline-flex; align-items: center; gap: 4px; }

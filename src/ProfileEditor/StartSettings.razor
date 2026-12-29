@@ -24,7 +24,7 @@
 		{
 			var isUp = IsUp(program);
 			<div class="pf-program" data-program="@program">
-				<button class="b m" title="Choose a different program." @onclick="() => PickAsync(program)">@program</button>
+				<button class="b m" title="Choose a different program." @onclick="() => PickAsync(program)"><CardText Of="Commands.CardOf(program, isUp)">@program</CardText></button>
 				<span class="small @(isUp ? "live" : "d")">@(isUp ? "running" : "not running")</span>
 				<button class="q" aria-label="Remove program" title="Remove this program." @onclick="() => SetAsync(Activation! with { Programs = Programs.Remove(program) })">×</button>
 			</div>
@@ -66,7 +66,7 @@
 			var isFirst = ProfileIds.Comparer.Equals(order.First, Profile.Id);
 			var other = isFirst ? order.Second : order.First;
 			<div class="pf-order" data-other="@other">
-				<span>@(isFirst ? "Goes before" : "Goes after") @Commands.NameOf(other)</span>
+				<span><CardText Of="Commands.CardOf(order)">@(isFirst ? "Goes before" : "Goes after") @Commands.NameOf(other)</CardText></span>
 				<button class="q" title="The other profile goes first." @onclick="() => Commands.Order(order.Second, order.First, true)">Swap</button>
 				<button class="q" title="Ask again the next time both want to run." @onclick="() => Commands.Forget(order.First, order.Second)">Ask again</button>
 			</div>

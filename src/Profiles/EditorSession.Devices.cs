@@ -7,16 +7,146 @@ public sealed partial class EditorSession
 {
 	private const string DevicesChanged = "devices.changed";
 
-	private string? Devices(string type, JsonElement root, long? id) => type == "devices.get" ? GetDevices(root, id) : DeviceFiles(type, root, id);
+	private readonly DeviceChanges _DeviceChanges = new();
+	private readonly Lock _DevicesGate = new();
+	private bool _WatchesDevices;
+
+	/// <summary>The profile that the page asked about last. News of the devices are for this one.</summary>
+	private string? _DevicesProfile;
+
+	private string? Devices(string type, JsonElement root, long? id) => type switch
+	{
+		"devices.get" => GetDevices(root, id),
+		"device.assign" => AssignDevice(root, id),
+		_ => DeviceFiles(type, root, id),
+	};
+
+	/// <summary>
+	/// The user has said which of several devices one of the profile is. The page stores that in the profile as any
+	/// other assignment. This tells the profile that runs, which binds the device without starting again.
+	/// </summary>
+	private string AssignDevice(JsonElement root, long? id)
+	{
+		if (Text(root, "alias") is not { Length: > 0 } alias || !root.TryGetProperty("instanceGuid", out var instance) || !instance.TryGetGuid(out var instanceGuid))
+		{
+			return Error(id, "request.invalid", "device.assign needs an alias and an instanceGuid.");
+		}
+
+		Services.Running?.Assign(ProfileId(root), alias, instanceGuid);
+		return Reply(id, static _ => { });
+	}
+
+	private void WatchDevices()
+	{
+		if (_WatchesDevices || Push is null)
+		{
+			return;
+		}
+
+		_WatchesDevices = true;
+		if (Services.Devices is { } source)
+		{
+			source.Changed += OnDevicesChanged;
+			OnClose(() => source.Changed -= OnDevicesChanged);
+		}
+
+		if (Services.Running is { } running)
+		{
+			running.Reported += PushReported;
+			OnClose(() => running.Reported -= PushReported);
+		}
+	}
+
+	// A message of the profile that runs: it knows its devices, the page has to know which profile it is.
+	private void PushReported(string profileId, string message) =>
+		Push!($"{{\"profile\":{JsonSerializer.Serialize(profileId, DeviceListJsonContext.Default.String)},{message.AsSpan(1)}");
+
+	private void OnDevicesChanged() => _ = PushDevicesAsync();
+
+	private async Task PushDevicesAsync()
+	{
+		if (Services.Devices is not { } source)
+		{
+			return;
+		}
+
+		var reading = source.ReadAsync();
+		await ((Task)reading).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+		string? profileId;
+		lock (_DevicesGate)
+		{
+			profileId = _DevicesProfile;
+		}
+
+		try
+		{
+			var document = profileId is not null && store.Read(profileId) is { } text ? ProfileJson.Parse(text) : null;
+			Push?.Invoke(Message(DevicesChanged, null, json => WriteResult(json, document is null ? null : profileId, document, reading)));
+		}
+		catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ProfileException)
+		{
+			// The profile can't be read right now. The next change tells again.
+		}
+	}
+
+	/// <summary>Says what has happened to the profile's devices since the last look, each as an event of its own.</summary>
+	private void TellChanges(string profileId, ImmutableArray<DeviceMatch> matches)
+	{
+		ImmutableArray<DeviceChange> changes;
+		lock (_DevicesGate)
+		{
+			changes = _DeviceChanges.Next(profileId, matches);
+		}
+
+		foreach (var change in changes)
+		{
+			// Only the profile's own process knows when its routes work again, and it says so itself.
+			if (change.Kind == DeviceEventKind.Reconnected && Services.Running?.IsRunning(profileId) == true)
+			{
+				continue;
+			}
+
+			Push?.Invoke(Message(change.Kind switch
+			{
+				DeviceEventKind.Lost => "device.disconnected",
+				DeviceEventKind.Reconnected => "device.reconnected",
+				_ => "device.needsChoice",
+			}, null, json =>
+			{
+				json.WriteString("profile", profileId);
+				if (change.Kind == DeviceEventKind.NeedsChoice)
+				{
+					json.WriteStartArray("aliases");
+					foreach (var alias in change.Aliases)
+					{
+						json.WriteStringValue(alias);
+					}
+
+					json.WriteEndArray();
+					json.WritePropertyName("candidates");
+					JsonSerializer.Serialize(json, change.Candidates, DeviceListJsonContext.Default.ImmutableArrayConnectedDevice);
+				}
+				else
+				{
+					json.WriteString("alias", change.Aliases[0]);
+				}
+
+				if (change.Match is { } match)
+				{
+					json.WriteString("match", match == DeviceMatchKind.Exact ? "exact" : "product");
+				}
+			}));
+		}
+	}
 
 	/// <summary>
 	/// Answers at once. Finding out what is connected takes a moment, so unless it was just done, the
 	/// answer has the state "reading" and the list follows as the event devices.changed.
 	/// </summary>
-	//TODO: refresh the stored details and "last seen" of the devices that were found, on Apply. Now only assigning a device stores them.
-	//TODO: devices.changed when a device is plugged in or out. It needs a watcher (library design, section 6b).
+	// The page stores the details of the devices that were found with the next profile it sends: DevicesEdits.Refresh.
 	private string GetDevices(JsonElement root, long? id)
 	{
+		WatchDevices();
 		string? profileId = null;
 		ProfileDocument? document = null;
 		if (root.TryGetProperty("profile", out _))
@@ -28,6 +158,11 @@ public sealed partial class EditorSession
 			}
 
 			document = ProfileJson.Parse(text);
+		}
+
+		lock (_DevicesGate)
+		{
+			_DevicesProfile = profileId;
 		}
 
 		if (Services.Devices is not { } source)
@@ -90,8 +225,15 @@ public sealed partial class EditorSession
 			devices = WriteDeviceFile(json, document, name);
 		}
 
+		var matches = DeviceMatch.Find(devices, list);
+		if (profileId is not null && list is not null)
+		{
+			// Before the list goes out, so that the page hears what happened and then sees it.
+			TellChanges(profileId, matches);
+		}
+
 		json.WritePropertyName("devices");
-		JsonSerializer.Serialize(json, DeviceMatch.Find(devices, list), DeviceListJsonContext.Default.ImmutableArrayDeviceMatch);
+		JsonSerializer.Serialize(json, matches, DeviceListJsonContext.Default.ImmutableArrayDeviceMatch);
 		json.WritePropertyName("outputs");
 		JsonSerializer.Serialize(json, Slots(document, list), DeviceListJsonContext.Default.ImmutableArrayOutputSlot);
 	}

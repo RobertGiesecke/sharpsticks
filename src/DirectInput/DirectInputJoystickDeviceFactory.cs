@@ -6,7 +6,9 @@ public sealed class DirectInputJoystickDeviceFactory : IJoystickDeviceFactory<Di
 
 	public IHostInputFactory HostInput => DirectInputHostInput.Instance;
 
-	public PooledList<DirectInputJoystickDevice> EnumerateConnectedInputDevices()
+	public PooledList<DirectInputJoystickDevice> EnumerateConnectedInputDevices() => OpenInputDevices(static _ => true);
+
+	public PooledList<DirectInputJoystickDevice> OpenInputDevices(Func<InputDeviceIdentity, bool> isWanted)
 	{
 		var directInput = DirectInputDeviceEnumerator.GetOrCreateContext();
 		var deviceInfos = DirectInputDeviceEnumerator.EnumerateConnectedDeviceInfos(directInput);
@@ -16,6 +18,11 @@ public sealed class DirectInputJoystickDeviceFactory : IJoystickDeviceFactory<Di
 		{
 			foreach (var deviceInfo in deviceInfos)
 			{
+				if (!isWanted(new() { ProductName = deviceInfo.ProductName, ProductGuid = deviceInfo.ProductGuid, InstanceGuid = deviceInfo.InstanceGuid }))
+				{
+					continue;
+				}
+
 				var device = DirectInputJoystickDevice.OpenDevice(directInput, deviceInfo);
 				if (device is not null)
 				{
@@ -33,6 +40,8 @@ public sealed class DirectInputJoystickDeviceFactory : IJoystickDeviceFactory<Di
 		}
 	}
 
+	public IDeviceWatcher? WatchDevices() => WindowsDeviceWatcher.TryStart();
+
 	public ImmutableArray<AvailableInputDevice> EnumerateAvailableInputs()
 	{
 		try
@@ -43,10 +52,12 @@ public sealed class DirectInputJoystickDeviceFactory : IJoystickDeviceFactory<Di
 			foreach (var info in deviceInfos)
 			{
 				DirectInputCapabilityReader.TryGetCapabilities(
-					directInput, info.InstanceGuid, out var axes, out var buttonCount);
+					directInput, info.InstanceGuid, out var axes, out var buttonCount, out var hatCount);
 				builder.Add(new(info.DeviceId, info.ProductName, info.ProductGuid, axes, buttonCount)
 				{
 					InstanceGuid = info.InstanceGuid,
+					HatCount = hatCount,
+					InstanceName = info.InstanceName,
 				});
 			}
 

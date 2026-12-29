@@ -169,6 +169,69 @@ public sealed class StateTests : IDisposable
 	}
 
 	[Fact]
+	public void AStateOnTopOfAStateOfALostDevice_IsOffToo()
+	{
+		var zone = X.InZone(0.4, 0.6);
+		var both = new ComputedSourceTests.BothHeld { First = zone, Second = zone };
+		Show(both, both.Inverted(), zone.Inverted());
+		Assert.False(At(0.9));
+		Assert.True(Step(2));
+		Assert.True(Step(3));
+
+		_Stick.FailWith = "gone";
+		Assert.False(Step());
+		// Not on because what it reads is off: nobody moved the stick out of the zone.
+		Assert.False(Step(2));
+		Assert.False(Step(3));
+	}
+
+	[Fact]
+	public void AStateThatIsAsBeforeTheLoss_IsNoNewPress()
+	{
+		var inverted = Button(1).Inverted();
+		Show(inverted, inverted.Toggled(), new ComputedSourceTests.BothHeld { First = inverted, Second = inverted }.Inverted());
+		Assert.True(Step());
+		// What is on from the start is no press for the toggle.
+		Assert.False(Step(2));
+
+		_Stick.FailWith = "gone";
+		Assert.False(Step());
+		_Stick.FailWith = null;
+		// Released as before: it stays off until the button has really been pressed once, and nothing that reads it sees a press.
+		Assert.False(Step());
+		Assert.False(Step(2));
+		Assert.False(Step(3));
+
+		Assert.False(Press(1));
+		// Only now the one on top is on: the button is really down.
+		Assert.True(Step(3));
+		// And letting it go is the first press that the toggle sees.
+		Assert.True(Press(1, false));
+		Assert.True(Step(2));
+	}
+
+	[Fact]
+	public void AStateThatChangedWhileItsDeviceWasAway_IsAPress()
+	{
+		var inverted = Button(1).Inverted();
+		Show(inverted, inverted.Toggled(), X.InZone(0.4, 0.6));
+		Assert.False(Press(1));
+		Assert.False(Step(2));
+		Assert.False(At(0.9));
+
+		_Stick.FailWith = "gone";
+		Assert.False(Step());
+		_Stick.SetButtonState(1, false);
+		_Stick.SetAxisValue(Axis.X, 0.5);
+		_Stick.FailWith = null;
+
+		Assert.True(Step());
+		Assert.True(Step(3));
+		// A toggle takes whatever comes back on as held all the time, as it does with a button.
+		Assert.False(Step(2));
+	}
+
+	[Fact]
 	public void InvertingTwice_GivesTheSourceItself()
 	{
 		IButtonSource[] sources = [Button(1), Button(1).Toggled(), X.InZone(0, 1), Button(1).Inverted()];

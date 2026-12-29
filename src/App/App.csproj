@@ -24,7 +24,7 @@
     <!-- The sources of the programs that the app builds for the user's code (HostProject.cs). What is not in HostFiles is also part of the app. -->
     <ItemGroup>
         <Compile Remove="HostFiles\**"/>
-        <EmbeddedResource Include="HostFiles\*.cs;HostWire.cs;RunnerLoop.cs;RunnerMessage.cs;RunnerProcess.cs;RunnerTelemetry.cs"
+        <EmbeddedResource Include="HostFiles\*.cs;ConsoleRunnerHost.cs;HostWire.cs;RunnerLoop.cs;RunnerMessage.cs;RunnerProcess.cs;RunnerTelemetry.cs"
                           LogicalName="HostFiles/%(Filename)%(Extension)"/>
     </ItemGroup>
 

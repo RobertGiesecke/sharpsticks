@@ -171,6 +171,12 @@ public sealed class LiveValues : IDisposable
 	/// <summary>The app that the values come from.</summary>
 	public HostConnection Host => _Host;
 
+	/// <summary>"Tune while running", for this connection.</summary>
+	public LiveTuning Tuning => field ??= new(_Host);
+
+	/// <summary>The profile on screen runs, and the page shows the branch that does.</summary>
+	public bool IsRunning => _WasRunning;
+
 	/// <summary>What the devices report, for as long as somebody has asked with <see cref="ShowControls"/>.</summary>
 	public LiveControls Controls { get; } = new();
 

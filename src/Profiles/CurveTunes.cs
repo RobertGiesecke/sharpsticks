@@ -1,0 +1,153 @@
+namespace SharpSticks.Profiles;
+
+/// <summary>
+/// Names the curves of a profile whose numbers can change while it runs, and puts new numbers into one. A shared
+/// curve is named by its id among the profile's curves, a route's own modifier by <see cref="OfRoute"/>, and a curve
+/// inside another modifier by <see cref="Inside"/>.
+/// </summary>
+public static class CurveTunes
+{
+	private const string RoutePrefix = "route:";
+	private const char Separator = '/';
+
+	public const string Normal = "normal";
+	public const string Precision = "precision";
+	public const string FactorCurve = "factorCurve";
+	public const string Pressed = "pressed";
+	public const string NotPressed = "notPressed";
+	public const string Modifier = "modifier";
+
+	/// <summary>The modifier that a route has for itself. If it is a reference to a shared curve, that curve's id is the name.</summary>
+	public static string OfRoute(string routeId) => RoutePrefix + routeId;
+
+	/// <summary>A modifier inside the one that <paramref name="id"/> names: <see cref="Normal"/>, <see cref="Precision"/> and so on.</summary>
+	public static string Inside(string id, string part) => $"{id}{Separator}{part}";
+
+	/// <summary>What the id names in the document: a curve or a blended curve. Null if there is none, or if it is of another kind.</summary>
+	public static ModifierDto? Find(ProfileDocument document, string id)
+	{
+		var parts = id.Split(Separator);
+		ModifierDto? at;
+		if (parts[0].StartsWith(RoutePrefix, StringComparison.Ordinal))
+		{
+			var routeId = parts[0][RoutePrefix.Length..];
+			at = document.Routes.OrEmpty().FirstOrDefault(route => ProfileIds.Comparer.Equals(route.Id, routeId)) switch
+			{
+				AxisRouteDto axis => axis.Modifier,
+				AxisToMouseRouteDto mouse => mouse.Modifier,
+				AxisToScrollRouteDto scroll => scroll.Modifier,
+				FineAxisRouteDto fine => fine.Modifier,
+				_ => null,
+			};
+		}
+		else
+		{
+			at = document.Curves?.GetValueOrDefault(parts[0]);
+		}
+
+		foreach (var part in parts.AsSpan(1))
+		{
+			at = (at, part) switch
+			{
+				(BlendedCurveDto blended, Normal) => blended.Normal,
+				(BlendedCurveDto blended, Precision) => blended.Precision,
+				(BlendedCurveDto blended, FactorCurve) => blended.FactorCurve,
+				(WhenPressedDto when, Pressed) => when.Pressed,
+				(WhenPressedDto when, NotPressed) => when.NotPressed,
+				(AxisValueDto value, Modifier) => value.Modifier,
+				_ => null,
+			};
+		}
+
+		// A reference has the name of what it refers to.
+		return at is CurveDto or BlendedCurveDto ? at : null;
+	}
+
+	/// <summary>The modifier with other numbers. The rest of it stays.</summary>
+	/// <param name="modifier">From <see cref="Find"/>.</param>
+	/// <param name="values">By the names that the numbers have in a profile, such as <c>max</c>.</param>
+	/// <param name="refusal">Why not, as a code and a sentence for the user.</param>
+	public static ModifierDto? With(ModifierDto modifier, IReadOnlyDictionary<string, double> values,
+		out (string Code, string Message) refusal)
+	{
+		refusal = default;
+		foreach (var (name, value) in values)
+		{
+			if (!double.IsFinite(value))
+			{
+				refusal = ("curve.value", $"'{name}' is no number.");
+				return null;
+			}
+
+			var isInRange = name switch
+			{
+				"exponent" => value > 0.0,
+				"linearShare" => value is >= 0.0 and <= 1.0,
+				"saturation" => value is > 0.0 and <= 1.0,
+				"offsetDecayMs" or "leverSmoothingMs" => value >= 0.0,
+				_ => true,
+			};
+			if (!isInRange)
+			{
+				// The same limits as for a profile: the running curve must not divide by zero either.
+				refusal = ("curve.value", $"'{name}' can't be {value.ToString(System.Globalization.CultureInfo.InvariantCulture)}.");
+				return null;
+			}
+
+			if (modifier is BlendedCurveDto timed && name is "offsetDecayMs" or "leverSmoothingMs"
+			    && ((name == "offsetDecayMs" ? timed.OffsetDecayMs : timed.LeverSmoothingMs) ?? 0.0) > 0.0 != value > 0.0)
+			{
+				// Whether the curve needs time to pass is decided when the profile is built.
+				refusal = ("curve.needsApply", $"Switching '{name}' on or off needs Apply.");
+				return null;
+			}
+
+			var changed = (modifier, name) switch
+			{
+				(CurveDto curve, "max") => curve with { Max = value },
+				(CurveDto curve, "exponent") => curve with { Exponent = value },
+				(CurveDto curve, "linearShare") => curve with { LinearShare = value },
+				(CurveDto curve, "saturation") => curve with { Saturation = value },
+				(BlendedCurveDto blended, "factorLow") => blended with { FactorLow = value },
+				(BlendedCurveDto blended, "factorHigh") => blended with { FactorHigh = value },
+				(BlendedCurveDto blended, "restThreshold") => blended with { RestThreshold = value },
+				(BlendedCurveDto blended, "offsetFadeStart") => blended with { OffsetFadeStart = value },
+				(BlendedCurveDto blended, "offsetFadeEnd") => blended with { OffsetFadeEnd = value },
+				(BlendedCurveDto blended, "offsetDecayMs") => blended with { OffsetDecayMs = value },
+				(BlendedCurveDto blended, "leverSmoothingMs") => blended with { LeverSmoothingMs = value },
+				_ => (ModifierDto?)null,
+			};
+			if (changed is null)
+			{
+				refusal = ("curve.value", $"'{name}' can't be changed while the profile runs.");
+				return null;
+			}
+
+			modifier = changed;
+		}
+
+		return modifier;
+	}
+
+	/// <summary>Reads the <c>values</c> of a <c>curve.tune</c> message. Null if it isn't an object of numbers.</summary>
+	public static Dictionary<string, double>? ReadValues(System.Text.Json.JsonElement values)
+	{
+		if (values.ValueKind != System.Text.Json.JsonValueKind.Object)
+		{
+			return null;
+		}
+
+		var numbers = new Dictionary<string, double>(StringComparer.Ordinal);
+		foreach (var value in values.EnumerateObject())
+		{
+			if (value.Value.ValueKind != System.Text.Json.JsonValueKind.Number)
+			{
+				return null;
+			}
+
+			numbers[value.Name] = value.Value.GetDouble();
+		}
+
+		return numbers;
+	}
+}

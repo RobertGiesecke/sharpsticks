@@ -141,6 +141,9 @@ public sealed class Workspace
 	// Asked with every rendering, but only another stored profile or another build changes the answer.
 	private (ProfileDocument Document, CustomBuildState? Custom, bool IsValid)? _CheckedApplied;
 
+	/// <summary>What <see cref="ModeRoutes"/> found last.</summary>
+	internal (ProfileDocument Document, string Layer, IReadOnlyList<ModeRoute> Routes)? KnownRoutes { get; set; }
+
 	/// <summary>How many changes Apply would send. Zero if the profile is as it was applied.</summary>
 	public int Pending => ReferenceEquals(Document, _Applied) ? 0 : Math.Max(1, _Undo.Count < _AppliedDepth
 		? _AppliedDepth - _Undo.Count
@@ -182,6 +185,20 @@ public sealed class Workspace
 		Document = next;
 		Check();
 		Changed?.Invoke();
+	}
+
+	/// <summary>
+	/// Puts facts into the profile that the user didn't edit, such as what a connected device reports about itself. No
+	/// step for undo and no notice. Only call it when the profile is about to be sent anyway: it counts as not applied.
+	/// </summary>
+	public void Restate(Func<ProfileDocument, ProfileDocument> change)
+	{
+		var next = change(Document);
+		if (!ReferenceEquals(next, Document))
+		{
+			Document = next;
+			Check();
+		}
 	}
 
 	/// <summary>The next edit starts a new undo step, even with the same key.</summary>
@@ -326,7 +343,7 @@ public sealed class Workspace
 			Check();
 			if (selected is not null && RouteId is null)
 			{
-				RouteId = Neighbor(rows.ConvertAll(static row => row.Line.Route.Id), selected);
+				RouteId = Neighbor([..rows.Select(static row => row.Line.Route.Id)], selected);
 			}
 		}
 
@@ -470,7 +487,19 @@ public static class ModeRoutes
 	/// order of their own mode, from the root mode down; a route that replaces inherited ones sits
 	/// where the first of them was; the mode's routes that replace nothing come last.
 	/// </summary>
-	public static List<ModeRoute> For(Workspace workspace)
+	/// <remarks>Every pane asks for them on every selection, so they are kept until the document or the mode is another one.</remarks>
+	public static IReadOnlyList<ModeRoute> For(Workspace workspace)
+	{
+		var (document, layer) = (workspace.Document, workspace.Layer.Id);
+		if (workspace.KnownRoutes is not { } known || !ReferenceEquals(known.Document, document) || known.Layer != layer)
+		{
+			workspace.KnownRoutes = known = (document, layer, Find(workspace));
+		}
+
+		return known.Routes;
+	}
+
+	private static List<ModeRoute> Find(Workspace workspace)
 	{
 		var text = new RouteText(workspace.Document);
 		var result = new List<ModeRoute>();

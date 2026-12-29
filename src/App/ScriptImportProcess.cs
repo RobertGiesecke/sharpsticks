@@ -14,6 +14,9 @@ internal sealed record ScriptProcessCommand
 	public required string Folder { get; init; }
 	public required TimeSpan Timeout { get; init; }
 
+	/// <summary>Nobody waits for it, so it leaves the PC to everything else, such as a game.</summary>
+	public bool IsBackground { get; init; }
+
 	/// <summary>Kills the program as soon as it prints such a line.</summary>
 	public Func<string, bool>? StopWhen { get; init; }
 
@@ -98,6 +101,10 @@ internal sealed class ScriptProcessRunner(Func<IScriptJob?>? createJob = null) :
 		using var job = createJob?.Invoke();
 		using var process = Start(start);
 		job?.Add(process);
+		if (command.IsBackground)
+		{
+			LowerPriority(process);
+		}
 
 		var stopped = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 		using var timeout = new CancellationTokenSource(command.Timeout);
@@ -144,6 +151,19 @@ internal sealed class ScriptProcessRunner(Func<IScriptJob?>? createJob = null) :
 
 		// Checked at the very end: a line may have been read just before the process ended by itself.
 		return result with { End = stopped.Task.IsCompleted ? ScriptProcessEnd.Stopped : end };
+	}
+
+	// What it starts itself gets the same.
+	private static void LowerPriority(Process process)
+	{
+		try
+		{
+			process.PriorityClass = ProcessPriorityClass.BelowNormal;
+		}
+		catch (Exception exception) when (exception is InvalidOperationException or Win32Exception)
+		{
+			// It has ended already, or the system doesn't allow it. Then it is only faster.
+		}
 	}
 
 	private static Process Start(ProcessStartInfo start)

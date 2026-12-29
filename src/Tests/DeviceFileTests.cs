@@ -30,10 +30,12 @@ public sealed class DeviceFileTests : IDisposable
 	private readonly Page _First;
 	private readonly Page _Second;
 	private readonly List<string> _Followed = [];
+	private ProfileEntry? _Running;
+	private int _Starts;
 
 	public DeviceFileTests()
 	{
-		_Store = new(new(_Folder), static () => null);
+		_Store = new(new(_Folder), () => _Running) { Starts = () => _Starts };
 		File.WriteAllText(Path.Combine(_Folder, FileName), Devices);
 		_Store.Create("One", Profile("one", "One"));
 		_Store.Create("Two", Profile("two", "Two", device: "pedals"));
@@ -271,5 +273,35 @@ public sealed class DeviceFileTests : IDisposable
 	{
 		var names = _First.Ask("profiles.get").GetProperty("profiles").EnumerateArray().Select(static profile => profile.GetProperty("name").GetString());
 		Assert.Equal(["One", "Test profile", "Two"], names.Order());
+	}
+
+	private bool HasDevicesPending(string profile) =>
+		_First.Ask("profile.get", ("profile", profile)).TryGetProperty("devicesPending", out var pending) && pending.GetBoolean();
+
+	[Fact]
+	public void ARunningProfile_IsToldThatItsDevicesAreNewer_UntilItIsStartedAgain()
+	{
+		(_Running, _Starts) = (_Store.Find("one"), 1);
+		Assert.False(HasDevicesPending("one"));
+
+		_First.Save(FileName, 1, Renamed("Renamed"));
+
+		// Also for a page that is opened only now.
+		Assert.True(HasDevicesPending("one"));
+		Assert.False(HasDevicesPending("two"));
+
+		// Apply starts it again, with the file as it is.
+		_Starts = 2;
+		Assert.False(HasDevicesPending("one"));
+
+		// Back to what it was started with: nothing to apply.
+		_First.Save(FileName, 2, Renamed("Other"));
+		Assert.True(HasDevicesPending("one"));
+		_First.Save(FileName, 3, Renamed("Renamed"));
+		Assert.False(HasDevicesPending("one"));
+
+		_Running = null;
+		_First.Save(FileName, 4, Renamed("Stopped"));
+		Assert.False(HasDevicesPending("one"));
 	}
 }

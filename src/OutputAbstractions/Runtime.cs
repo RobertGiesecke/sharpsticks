@@ -22,6 +22,9 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 	private long? _AxisZoneNextDeadlineTicks;
 	private readonly FrozenDictionary<ButtonTarget, OutputButtonStateIndex> _OutputStateIndexByTarget;
 	private readonly ImmutableArray<TInputDevice> _Devices;
+	// What is read each frame, by device index. An entry is null while its device is missing. Only the frame loop writes it.
+	private readonly TInputDevice?[] _DeviceSlots;
+	private readonly int[] _DeviceSlotIds;
 	private readonly ImmutableArray<TOutputDevice> _OutputDevices;
 	private readonly FrozenDictionary<uint, TOutputDevice> _OutputDevicesById;
 	private readonly MacroEngine? _Macros;
@@ -65,9 +68,12 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 	// Per-kind source slots: every distinct source is evaluated once per frame into the
 	// flat value arrays below, by one monomorphic loop per kind (ResolveSources), so routes
 	// and modifiers read by index and never dispatch on the kind of input.
-	private readonly record struct JoystickAxisSlot(int Slot, int DeviceIndex, TInputDevice Device, AxisBinding Binding);
+	private readonly record struct JoystickAxisSlot(int Slot, int DeviceIndex, TInputDevice? Device, AxisBinding Binding);
 
 	private readonly record struct JoystickButtonSlot(int Slot, int DeviceIndex, int ButtonNumber);
+
+	// Pressed while the hats' bits under the mask equal the value (HatStates.Test).
+	private readonly record struct JoystickHatSlot(int Slot, int DeviceIndex, ushort Mask, ushort Value);
 
 	private readonly record struct KeySlot(int Slot, int Usage);
 
@@ -91,6 +97,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 	private PooledDictionary<IButtonSource, int>? _ButtonSourceRegistry = new();
 	private PooledList<JoystickAxisSlot>? _JoystickAxisSlotBuilder = new();
 	private PooledList<JoystickButtonSlot>? _JoystickButtonSlotBuilder = new();
+	private PooledList<JoystickHatSlot>? _JoystickHatSlotBuilder = new();
 	private PooledList<KeySlot>? _KeySlotBuilder = new();
 	private PooledList<MouseButtonSlot>? _MouseButtonSlotBuilder = new();
 	private PooledList<ConditionSlot>? _ConditionSlotBuilder = new();
@@ -114,6 +121,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 
 	private readonly JoystickAxisSlot[] _JoystickAxisSlots;
 	private readonly JoystickButtonSlot[] _JoystickButtonSlots;
+	private readonly JoystickHatSlot[] _JoystickHatSlots;
 	private readonly KeySlot[] _KeySlots;
 	private readonly MouseButtonSlot[] _MouseButtonSlots;
 	private readonly ConditionSlot[] _ConditionSlots;
@@ -219,7 +227,6 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		public required AxisSourceSlot SourceSlot { get; init; }
 		// Only used to log the raw sample of a joystick source.
 		public required int SourceDeviceIndex { get; init; }
-		public required TInputDevice? SourceDevice { get; init; }
 		public required IAxisSource Source { get; init; }
 		public required Axis OutputAxis { get; init; }
 		public required double Scale { get; init; }
@@ -349,7 +356,9 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		ImmutableArray<IButtonSource> unusedStates = default,
 		bool readsUnusedStates = false,
 		bool enableLiveTuning = false,
-		DeviceOwnership deviceOwnership = DeviceOwnership.Runtime)
+		DeviceOwnership deviceOwnership = DeviceOwnership.Runtime,
+		ImmutableArray<int> missingDeviceIds = default,
+		LostDevices lostDevices = LostDevices.Neutral)
 	{
 		_OwnsDevices = deviceOwnership == DeviceOwnership.Runtime;
 		Name = name;
@@ -377,8 +386,24 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 				indexesById.Add(joystickDevice.DeviceId, index);
 			}
 
+			// After the connected ones, so that a setup where nothing is missing is laid out as it always was.
+			foreach (var missingId in missingDeviceIds.IsDefault ? [] : missingDeviceIds)
+			{
+				indexesById.Add(missingId, indexesById.Count);
+			}
+
 			DeviceIndexesById = indexesById.ToFrozenDictionary();
 		}
+		_DeviceSlots = new TInputDevice?[DeviceIndexesById.Count];
+		_DeviceSlotIds = new int[_DeviceSlots.Length];
+		_Devices.AsSpan().CopyTo(_DeviceSlots!);
+		foreach (var (slotId, index) in DeviceIndexesById)
+		{
+			_DeviceSlotIds[index] = slotId;
+		}
+
+		_Held = new HeldButtons[_DeviceSlots.Length];
+		_LostIsNeutral = lostDevices == LostDevices.Neutral;
 		_LayerTable = layerTable ?? LayerRoutingTable.Build([Layer.Main], [], [], [], [], [], [], [], []);
 		_ActiveSelection = _LayerTable.Selections[0];
 		_LayerCycles = _LayerTable.Cycles.Select(cycle => new LayerCycleState
@@ -491,7 +516,6 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 				OutputDevice = outputDevices[outputDeviceIndexes[route.OutputBinding.OutputDeviceId]],
 				SourceSlot = RegisterAxisSource(route.Source),
 				SourceDeviceIndex = route.Source is AxisBinding joystickAxis ? DeviceIndexesById[joystickAxis.DeviceId] : -1,
-				SourceDevice = route.Source is AxisBinding joystickAxisDevice ? DevicesById[joystickAxisDevice.DeviceId] : null,
 				Source = route.Source,
 				OutputAxis = route.OutputBinding.Axis,
 				Scale = route.Scale,
@@ -563,7 +587,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		Array.Fill(_MouseInactiveSince, -1L);
 		Array.Fill(_ScrollInactiveSince, -1L);
 		var updateIntervalMs = Math.Max(1, (int)Math.Round(updateInterval?.TotalMilliseconds ?? DefaultUpdateIntervalMs));
-		_CurrentStates = new JoystickState?[DevicesById.Count];
+		_CurrentStates = new JoystickState?[_DeviceSlots.Length];
 		_LastReportedReadFailure = new();
 		var hasLayerHooks = _LayerTable.LifecycleActions.Any(actions =>
 			!actions.OnActivated.IsDefaultOrEmpty || !actions.OnDeactivated.IsDefaultOrEmpty);
@@ -593,6 +617,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		// and lay the slots out for the per-frame resolve.
 		_JoystickAxisSlots = [.._JoystickAxisSlotBuilder!.Span];
 		_JoystickButtonSlots = [.._JoystickButtonSlotBuilder!.Span];
+		_JoystickHatSlots = [.._JoystickHatSlotBuilder!.Span];
 		_KeySlots = [.._KeySlotBuilder!.Span];
 		_MouseButtonSlots = [.._MouseButtonSlotBuilder!.Span];
 		_ConditionSlots = [.._ConditionSlotBuilder!.Span];
@@ -631,11 +656,14 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		_AxisAvailable = new bool[_AxisValues.Length];
 		_ButtonsPressed = new bool[_ButtonSourceRegistry!.Count];
 		_ButtonsAvailable = new bool[_ButtonsPressed.Length];
+		_AxisLost = new bool[_AxisValues.Length];
+		_ButtonsLost = new bool[_ButtonsPressed.Length];
 		_Frame = new(_CurrentStates, _AxisValues, _AxisAvailable, _ButtonsPressed, _ButtonsAvailable);
 		_AxisSourceRegistry.Dispose();
 		_ButtonSourceRegistry.Dispose();
 		_JoystickAxisSlotBuilder.Dispose();
 		_JoystickButtonSlotBuilder.Dispose();
+		_JoystickHatSlotBuilder.Dispose();
 		_KeySlotBuilder.Dispose();
 		_MouseButtonSlotBuilder.Dispose();
 		_ConditionSlotBuilder.Dispose();
@@ -652,6 +680,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		_ButtonSourceRegistry = null;
 		_JoystickAxisSlotBuilder = null;
 		_JoystickButtonSlotBuilder = null;
+		_JoystickHatSlotBuilder = null;
 		_KeySlotBuilder = null;
 		_MouseButtonSlotBuilder = null;
 		_ConditionSlotBuilder = null;
@@ -692,7 +721,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 				break;
 			case AxisBinding binding:
 				_JoystickAxisSlotBuilder!.Add(new(
-					slot, DeviceIndexesById[binding.DeviceId], DevicesById[binding.DeviceId], binding));
+					slot, DeviceIndexesById[binding.DeviceId], _DeviceSlots[DeviceIndexesById[binding.DeviceId]], binding));
 				break;
 			case MouseAxisBinding mouseAxis:
 			{
@@ -768,6 +797,10 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 			case ButtonBinding binding:
 				_JoystickButtonSlotBuilder!.Add(new(slot, DeviceIndexesById[binding.DeviceId], binding.ButtonNumber));
 				break;
+			case HatBinding hat:
+				var (mask, value) = HatStates.Test(hat.HatNumber, hat.Direction);
+				_JoystickHatSlotBuilder!.Add(new(slot, DeviceIndexesById[hat.DeviceId], mask, value));
+				break;
 			case KeyBinding key:
 				if (key.Key.UsagePage != Key.KeyboardUsagePage || key.Key.Usage >= KeyboardState.KeyCount)
 				{
@@ -823,6 +856,15 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 				Nullable.GetValueRefOrDefaultRef(in entry).IsButtonPressed(slot.ButtonNumber);
 		}
 
+		foreach (ref readonly var slot in _JoystickHatSlots.AsSpan())
+		{
+			ref readonly var entry = ref states[slot.DeviceIndex];
+			var available = entry.HasValue;
+			buttonsAvailable[slot.Slot] = available;
+			buttonsPressed[slot.Slot] = available &&
+				(Nullable.GetValueRefOrDefaultRef(in entry).Hats.Bits & slot.Mask) == slot.Value;
+		}
+
 		if (_KeySlots.Length != 0)
 		{
 			var keyboardAvailable = _KeyboardState.HasValue;
@@ -855,7 +897,8 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 			ref readonly var entry = ref states[slot.DeviceIndex];
 			if (entry.HasValue)
 			{
-				axisValues[slot.Slot] = slot.Device.ReadNormalizedAxisValue(
+				// There is a state only for a device that is there.
+				axisValues[slot.Slot] = slot.Device!.ReadNormalizedAxisValue(
 					in Nullable.GetValueRefOrDefaultRef(in entry), slot.Binding);
 				axisAvailable[slot.Slot] = true;
 			}
@@ -864,6 +907,12 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 				axisValues[slot.Slot] = 0.0;
 				axisAvailable[slot.Slot] = false;
 			}
+		}
+
+		// A device that is lost counts as let go: its buttons are released and its axes are in neutral.
+		if (_IsStateMissing | _HadLost)
+		{
+			ResolveLost();
 		}
 
 		if (_MouseAxisSlots.Length != 0)
@@ -968,55 +1017,17 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 
 			LogStartup(debugLogger);
 
-			using var handles = new PooledList<WaitHandle>(Devices.Length + 5 + _ConditionSlots.Length);
-			foreach (var device in Devices)
-			{
-				handles.Add(device.DataAvailable);
-			}
-
-			if (_Mouse is not null)
-			{
-				handles.Add(_Mouse.DataAvailable);
-			}
-
-			if (_Keyboard is not null)
-			{
-				handles.Add(_Keyboard.DataAvailable);
-			}
-
-			foreach (var slot in AllConditionSlots)
-			{
-				if (slot.Condition.Changed is { } changed && !handles.Contains(changed))
-				{
-					handles.Add(changed);
-				}
-			}
-
-			if (_TraceFrameRequested is not null)
-			{
-				handles.Add(_TraceFrameRequested);
-			}
-
-			// Without it, new numbers of a curve would show only when a device moves.
-			if (_Tuning is not null)
-			{
-				handles.Add(_Tuning.Changed);
-			}
-
-			foreach (var condition in (ReadOnlySpan<IRuntimeCondition?>)[_PauseWhen, _PauseUnless])
-			{
-				if (condition?.Changed is { } changed && !handles.Contains(changed))
-				{
-					handles.Add(changed);
-				}
-			}
-
-			handles.Add(cancellationToken.WaitHandle);
-			var waitHandles = handles.ToArray();
+			var waitHandles = WaitHandles(cancellationToken);
 			var cancelIndex = waitHandles.Length - 1;
+			if (_LostIsNeutral && Array.IndexOf(_DeviceSlots, null) >= 0)
+			{
+				// A device that is missing from the start counts as let go, and the outputs say so before anything moves.
+				_DevicesChanged.Set();
+			}
+
 			if (_PauseWhen is not null || _PauseUnless is not null)
 			{
-				RunPausing(waitHandles, debugLogger);
+				RunPausing(waitHandles, cancellationToken, debugLogger);
 				return;
 			}
 
@@ -1029,6 +1040,12 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 				}
 
 				ProcessFrame(debugLogger);
+				if (_AreWaitHandlesStale)
+				{
+					// A device came or went in this frame. The one that went is closed already.
+					waitHandles = WaitHandles(cancellationToken);
+					cancelIndex = waitHandles.Length - 1;
+				}
 			}
 		}
 		finally
@@ -1130,17 +1147,35 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		var currentStates = _CurrentStates;
 		currentStates.AsSpan().Clear();
 
-		for (var deviceIndex = 0; deviceIndex < _Devices.Length; deviceIndex++)
+		if (Volatile.Read(ref _HasPendingDevices))
 		{
-			var device = _Devices[deviceIndex];
+			ApplyPendingDevices();
+		}
+
+		var devices = _DeviceSlots;
+		var held = _Held;
+		_IsStateMissing = false;
+		for (var deviceIndex = 0; deviceIndex < devices.Length; deviceIndex++)
+		{
+			// A device that is missing isn't read, so it costs nothing.
+			if (devices[deviceIndex] is not { } device)
+			{
+				_IsStateMissing = true;
+				continue;
+			}
+
 			if (device.TryReadState(out var state, out var error))
 			{
-				currentStates[deviceIndex] = state;
-				_LastReportedReadFailure.Remove(device.DeviceId);
+				currentStates[deviceIndex] = held[deviceIndex].IsActive ? WithoutHeld(deviceIndex, in state) : state;
+				_LastReportedReadFailure.Remove(_DeviceSlotIds[deviceIndex]);
 			}
-			else if (_LastReportedReadFailure.Add(device.DeviceId) && error is not null)
+			else
 			{
-				Console.Error.WriteLine(error);
+				_IsStateMissing = true;
+				if (_LastReportedReadFailure.Add(_DeviceSlotIds[deviceIndex]))
+				{
+					OnReadFailed(deviceIndex, error);
+				}
 			}
 		}
 
@@ -1612,7 +1647,8 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 
 	private void LogAxisRoute(OutputAxisRoute route, double output, DebugLogger debugLines)
 	{
-		if (route.Source is not AxisBinding joystickAxis || route.SourceDevice is not { } sourceDevice)
+		if (route.Source is not AxisBinding joystickAxis || _DeviceSlots[route.SourceDeviceIndex] is not { } sourceDevice
+		    || !_CurrentStates[route.SourceDeviceIndex].HasValue)
 		{
 			debugLines.WriteLine(
 				$"axis {route.Source.ToString()}" +
@@ -1668,11 +1704,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		_Tuning?.Dispose();
 		_Macros?.Dispose();
 		_LastReportedReadFailure.Dispose();
-		if (_OwnsDevices)
-		{
-			DisposeDevices(DevicesById.Values);
-		}
-
+		DisposeDevices();
 		_Mouse?.Dispose();
 		_Keyboard?.Dispose();
 		foreach (var slot in AllConditionSlots)

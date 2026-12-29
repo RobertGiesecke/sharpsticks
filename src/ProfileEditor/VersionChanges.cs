@@ -128,6 +128,11 @@ public static class VersionChanges
 			return new("Order", null, "changed");
 		}
 
+		if (ChangeText.IsTabOrder(change))
+		{
+			return new(ChangeText.TabOrder, null, "changed");
+		}
+
 		var (was, now) = (ChangeText.Value(before, change.Path, change.Before), ChangeText.Value(after, change.Path, change.After));
 		return was == now ? new(name, null, "changed") : new(name, was, now);
 	}

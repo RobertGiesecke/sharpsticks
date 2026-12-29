@@ -8,6 +8,7 @@ internal sealed class SimulatedControls : ITimeSource
 {
 	private readonly Dictionary<(string Device, Axis Axis), double> _Axes = [];
 	private readonly HashSet<(string Device, int Button)> _Buttons = [];
+	private readonly Dictionary<string, HatStates> _Hats = [];
 	private readonly HashSet<(string Program, ProcessConditionKind Kind)> _Programs = [];
 
 	// The mouse counts whole steps. What is left over goes into the next movement.
@@ -51,6 +52,14 @@ internal sealed class SimulatedControls : ITimeSource
 
 		return (low, high);
 	}
+
+	public HatStates Hats(string device) => _Hats.GetValueOrDefault(ProfileIds.Normalize(device));
+
+	/// <param name="device">Alias of the device.</param>
+	/// <param name="hat">From 1.</param>
+	/// <param name="direction">Null lets it go.</param>
+	public void SetHat(string device, int hat, HatDirection? direction) =>
+		_Hats[ProfileIds.Normalize(device)] = Hats(device).With(hat, direction);
 
 	public void SetButton(string device, int button, bool isPressed) => Set(_Buttons, (ProfileIds.Normalize(device), button), isPressed);
 	public void SetKey(Key key, bool isPressed) => Keyboard = Keyboard.WithKey(key.Usage, isPressed);
@@ -109,14 +118,14 @@ internal sealed class SimulatedInput : JoystickDevice
 		Name = InstanceName = device.Name ?? string.Empty;
 		InstanceGuid = ProductGuid = Guid.Empty;
 		PhysicalAxes = [Axis.X, Axis.Y, Axis.Z, Axis.Rx, Axis.Ry, Axis.Rz, Axis.Slider1, Axis.Slider2];
-		Capabilities = new((uint)PhysicalAxes.Length, ButtonCount, 0);
+		Capabilities = new((uint)PhysicalAxes.Length, ButtonCount, HatStates.MaxHats);
 		DataAvailable = Never;
 	}
 
 	public override bool TryReadState(out JoystickState state, out string? error)
 	{
 		var (low, high) = _Controls.Buttons(_Alias);
-		state = new(At(Axis.X), At(Axis.Y), At(Axis.Z), At(Axis.Rx), At(Axis.Ry), At(Axis.Rz), At(Axis.Slider1), At(Axis.Slider2), low, high);
+		state = new(At(Axis.X), At(Axis.Y), At(Axis.Z), At(Axis.Rx), At(Axis.Ry), At(Axis.Rz), At(Axis.Slider1), At(Axis.Slider2), low, high) { Hats = _Controls.Hats(_Alias) };
 		error = null;
 		return true;
 

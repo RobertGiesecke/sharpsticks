@@ -14,6 +14,51 @@ internal sealed partial class ProfileStore
 	// Null until the first Refresh. By file name, the text as the store has read or written it last.
 	private Dictionary<string, string>? _KnownDevices;
 
+	/// <summary>Counts the starts of profiles, so that one that is started again is told from one that goes on. Null where nothing runs.</summary>
+	public Func<int>? Starts { get; init; }
+
+	// What the running profile's device file had when the profile was started, as far as the store has seen it.
+	private (string Path, int Start, string? Devices)? _Started;
+
+	public bool RunsWithOlderDevices(string profileId)
+	{
+		lock (_Gate)
+		{
+			NoteStart();
+			return _Started is var (path, _, devices) && Find(profileId) is { } entry
+			       && string.Equals(entry.Path, path, StringComparison.OrdinalIgnoreCase) && devices != DevicesOf(path);
+		}
+	}
+
+	/// <summary>Looks at the devices of a profile that was started since the last look. Under the gate.</summary>
+	private void NoteStart()
+	{
+		var (entry, start) = (running(), Starts?.Invoke() ?? 0);
+		if (entry is null)
+		{
+			_Started = null;
+		}
+		else if (_Started is not var (path, known, _) || known != start || !string.Equals(path, entry.Path, StringComparison.OrdinalIgnoreCase))
+		{
+			_Started = (entry.Path, start, DevicesOf(entry.Path));
+		}
+	}
+
+	/// <summary>The content of the device file that a profile names, without what is only for the page. Null if there is none to read.</summary>
+	private string? DevicesOf(string profilePath)
+	{
+		try
+		{
+			return ProfileJson.Parse(SafeRead.Text(profilePath)).DeviceFile is { } name && LoadedProfile.IsPlainFileName(name)
+				? ProfileJson.Write(ReadDeviceFile(name) with { Ui = null })
+				: null;
+		}
+		catch (Exception exception) when (exception is ProfileException or IOException or UnauthorizedAccessException)
+		{
+			return null;
+		}
+	}
+
 	public ImmutableArray<string> DeviceFiles()
 	{
 		try

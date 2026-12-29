@@ -1,0 +1,27 @@
+@* "Tune while running": the switch under a curve, shown while the profile runs. *@
+@implements IDisposable
+<label class="check tune" id="tune-line" data-sent="@Tuning.Sent" title="Send the numbers of a curve to the running profile while you change them, so that you feel the curve in the game. Nothing is stored until Apply."><input id="tune" type="checkbox" data-action="@(Tuning.IsOn ? "Stop tuning while running" : "Tune while running")" checked="@Tuning.IsOn" @onchange="args => Tuning.Switch(args.Value is true)"/>Tune while running</label>
+@if (Tuning.IsOn && Tuning.Refusal is { } refusal)
+{
+	<p class="d note" id="tune-note">@refusal</p>
+}
+
+@code {
+	private LiveTuning? _Followed;
+
+	[Parameter, EditorRequired] public LiveTuning Tuning { get; set; } = null!;
+
+	protected override void OnParametersSet()
+	{
+		if (ReferenceEquals(_Followed, Tuning))
+		{
+			return;
+		}
+
+		_Followed?.Changed -= StateHasChanged;
+		_Followed = Tuning;
+		Tuning.Changed += StateHasChanged;
+	}
+
+	public void Dispose() => _Followed?.Changed -= StateHasChanged;
+}

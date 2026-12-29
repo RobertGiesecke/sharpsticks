@@ -1,4 +1,4 @@
-﻿namespace SharpSticks.OutputAbstractions;
+namespace SharpSticks.OutputAbstractions;
 
 public interface IOutputRuntimeContext<TInputDevice, TOutputDevice> : IRuntimeContext<TInputDevice>, IDisposable
 	where TInputDevice : JoystickDevice
@@ -40,4 +40,30 @@ public interface IOutputRuntimeContext<TInputDevice, TOutputDevice> : IRuntimeCo
 	/// button that is down is no new press.
 	/// </summary>
 	void Resume(DebugLogger? debugLogger = null);
+
+	/// <summary>
+	/// The ids of the input devices that the routes read: those of <see cref="IRuntimeContext{TInputDevice}.Devices"/>
+	/// and those that were missing when the runtime was built (<see cref="MissingDevices.Unavailable"/>). Routes point to
+	/// these ids and never to an object, so only the device behind an id changes.
+	/// </summary>
+	ImmutableArray<int> DeviceSlotIds { get; }
+
+	/// <summary>Whether a device is behind the id now. From any thread.</summary>
+	bool HasDevice(int slotId);
+
+	/// <summary>
+	/// Puts a device behind an id, or with null takes it away. From any thread: it takes effect between two frames,
+	/// and a frame runs at once. The device belongs to the runtime from here on, which closes the one it replaces.
+	/// Nothing else changes: the selected layer, what modifiers and macros remember, and all other devices carry on.
+	/// Buttons that are held on the new device when it is first read count from their next press.
+	/// </summary>
+	/// <param name="slotId">One of <see cref="DeviceSlotIds"/>.</param>
+	/// <param name="device">Opened and ready to be read. Its own id doesn't matter.</param>
+	void SetDevice(int slotId, TInputDevice? device);
+
+	/// <summary>
+	/// Raised by the frame loop, with one of <see cref="DeviceSlotIds"/>. A handler must return at once, and it
+	/// may call <see cref="SetDevice"/>.
+	/// </summary>
+	event Action<int, InputDeviceStatus>? DeviceStatusChanged;
 }

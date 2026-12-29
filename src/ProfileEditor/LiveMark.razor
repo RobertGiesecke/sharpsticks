@@ -1,6 +1,17 @@
-@* The live mark of a row, the same in every list and picker: a bar for an axis, a dot for what is pressed or not. Without live values both are empty. *@
-@*TODO: a hat direction gets a ring with a tick at its direction, once hats are shown (DESIGN.md, "The live mark of a row"). *@
-@if (IsButton)
+@* The live mark of a row, the same in every list and picker: a bar for an axis, a dot for what is pressed or not, and for a direction *@
+@* of a hat a ring with a tick where it points. Without live values all are empty. *@
+@if (IsHat)
+{
+	@* As the prototype draws it. The tick is always there and lights up, so the row says which way without its name. *@
+	<svg class="live-hat @(Style is null ? null : "lit")" width="14" height="14" viewBox="0 0 14 14" aria-hidden="true" data-direction="@(Hat is { } pointed ? HatDto.Key(pointed) : null)">
+		<circle cx="7" cy="7" r="4.4" fill="none" stroke-width="1.2"></circle>
+		@if (Hat is { } direction)
+		{
+			<path d="M7 4.6V0.4" stroke-width="2.4" fill="none" transform="rotate(@((int)direction * 45) 7 7)"></path>
+		}
+	</svg>
+}
+else if (IsButton)
 {
 	<span class="live-dot @(Style is null ? null : "lit")" aria-hidden="true"></span>
 }
@@ -25,7 +36,23 @@ else
 	/// <summary>What fills the bar, see <see cref="LiveBar.OfAxis"/>, or <see cref="Lit"/>. Null if nothing does.</summary>
 	[Parameter, EditorRequired] public string? Style { get; set; }
 
+	/// <summary>The ring of a hat in place of the dot. See <see cref="HatOf"/>.</summary>
+	[Parameter] public bool IsHat { get; set; }
+
+	/// <summary>Where the tick of the ring is. Null for a whole hat at rest, which has none.</summary>
+	[Parameter] public HatDirection? Hat { get; set; }
+
 	/// <summary>Whether it is shown as a dot.</summary>
 	/// <param name="shown">An input, an output, or a route, which shows its input.</param>
 	internal static bool Of(object? shown) => shown is ButtonSourceDto or ButtonTargetDto or ButtonRouteDto or MacroRouteDto;
+
+	/// <summary>The direction of a hat that is shown, and so a ring in place of the dot. Null for everything else.</summary>
+	/// <param name="shown">An input, or a route, which shows its input.</param>
+	internal static HatDirection? HatOf(object? shown) => shown switch
+	{
+		HatSourceDto hat => hat.Direction,
+		ButtonRouteDto { Source: HatSourceDto hat } => hat.Direction,
+		MacroRouteDto { Source: HatSourceDto hat } => hat.Direction,
+		_ => null,
+	};
 }

@@ -36,6 +36,9 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 
 	private bool IsWatch { get; init; }
 
+	/// <summary>Says which devices are pulled out. Null: none ever is.</summary>
+	public SimulatedPlugs? Plugs { get; set; }
+
 	/// <summary>The real source doesn't send the position of a blended curve yet, so this one only does when asked with "blend".</summary>
 	private bool SendsBlend { get; init; }
 
@@ -143,9 +146,10 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 				{
 					var isFull = sentControls.Count == 0;
 					var moved = new List<(SimulatedControl Control, int Value)>();
+					var missing = Plugs?.Missing(profileId);
 					foreach (var control in simulation.Controls)
 					{
-						var value = simulation.At(control, time.TotalSeconds);
+						var value = control.Device is { } device && missing?.Contains(device) == true ? Unavailable : simulation.At(control, time.TotalSeconds);
 						if (!sentControls.TryGetValue(control, out var last) || last != value)
 						{
 							sentControls[control] = value;
@@ -192,11 +196,12 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 		{
 			json.WriteStartObject();
 			json.WriteString("device", device.Key);
-			json.WriteBoolean("available", true);
+			// A device that is pulled out has no values, as in what a real profile sends.
+			json.WriteBoolean("available", device.All(static entry => entry.Value != Unavailable));
 			json.WriteStartArray("axes");
 			foreach (var (control, value) in device)
 			{
-				if (control.Axis is { } axis)
+				if (control.Axis is { } axis && value != Unavailable)
 				{
 					json.WriteStartObject();
 					json.WriteString("axis", axis.ToString().ToLowerInvariant());
@@ -211,7 +216,7 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 			json.WriteStartArray("buttons");
 			foreach (var (control, value) in device)
 			{
-				if (control.Button is { } button)
+				if (control.Button is { } button && value != Unavailable)
 				{
 					json.WriteStartObject();
 					json.WriteNumber("button", button);
@@ -221,6 +226,26 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 			}
 
 			json.WriteEndArray();
+			// As the real source: only a device that has hats says so.
+			if (device.Any(static entry => entry.Control.Hat is not null))
+			{
+				json.WriteStartArray("hats");
+				foreach (var (control, value) in device)
+				{
+					if (control.Hat is { } hat)
+					{
+						json.WriteStartObject();
+						json.WriteNumber("hat", hat);
+						json.WriteString("direction", JoystickControls.HatDirectionOf(value) is { } direction
+							? JsonNamingPolicy.CamelCase.ConvertName(direction.ToString())
+							: null);
+						json.WriteEndObject();
+					}
+				}
+
+				json.WriteEndArray();
+			}
+
 			json.WriteEndObject();
 		}
 
@@ -358,10 +383,12 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 		return Encoding.UTF8.GetString(buffer.WrittenSpan);
 	}
 
-	/// <summary>A control as a <c>controls</c> message names it. One of the four after the device is set, or <paramref name="Computed"/>.
-	/// An axis without a device is one of the mouse, with <see cref="InputAbstractions.Axis.Z"/> for the wheel.</summary>
+	/// <summary>
+	/// A control as a <c>controls</c> message names it. One of the four after the device is set, or <paramref name="Computed"/>,
+	/// or <paramref name="Hat"/> with the device. An axis without a device is one of the mouse, with <see cref="InputAbstractions.Axis.Z"/> for the wheel.
+	/// </summary>
 	private readonly record struct SimulatedControl(string? Device, Axis? Axis = null, int? Button = null, string? MouseButton = null, string? Key = null,
-		string? Computed = null, bool IsButton = false);
+		string? Computed = null, bool IsButton = false, int? Hat = null);
 
 	/// <summary>In place of the value of a computed input that reads a missing device.</summary>
 	private const int Unavailable = int.MinValue;
@@ -415,6 +442,9 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 				var last = Math.Max(MinButtons, identity?.ButtonCount ?? 0) + 1;
 				controls.AddRange(Enum.GetValues<Axis>().Select(axis => new SimulatedControl(alias, Axis: axis)));
 				controls.AddRange(Enumerable.Range(1, last).Select(button => new SimulatedControl(alias, Button: button)));
+				// Only the hats that the device is known to have: a device without one must look as it always did.
+				var hats = Math.Min(identity?.HatCount ?? 0, HatStates.MaxHats);
+				controls.AddRange(Enumerable.Range(1, hats).Select(hat => new SimulatedControl(alias, Hat: hat)));
 				steps.AddRange(
 				[
 					new(alias, Axis: identity?.Axes is { IsDefaultOrEmpty: false } axes ? axes[0] : Axis.X),
@@ -422,6 +452,10 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 					new(alias, Axis: Axis.Rz),
 					new(alias, Button: last),
 				]);
+				if (hats > 0)
+				{
+					steps.Add(new(alias, Hat: 1));
+				}
 			}
 
 			foreach (var route in document.Routes ?? [])
@@ -519,7 +553,7 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 
 			Sample Button(ButtonSourceDto source)
 			{
-				var pressed = IsPressed(ControlOf(source), seconds) ? 1.0 : 0.0;
+				var pressed = (source is HatSourceDto hat ? IsPressed(hat, seconds) : IsPressed(ControlOf(source), seconds)) ? 1.0 : 0.0;
 				return new() { Active = isActive, Available = true, Normalized = pressed, Output = isActive ? pressed : null };
 			}
 
@@ -612,6 +646,7 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 			: control is { Device: { } device, Axis: { } axis }
 			? (int)Raw(new DeviceAxisSourceDto { Device = device, Axis = axis }, seconds)!.Value
 			: control is { Device: null, Axis: { } mouse } ? MouseCounts(mouse, seconds)
+			: control.Hat is not null ? (int)JoystickControls.HatValue(HatAt(control, seconds))
 			: IsPressed(control, seconds) ? 1 : 0;
 
 		// The mouse goes there and back in two seconds and then rests for two. The wheel turns by a notch each second.
@@ -667,6 +702,7 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 					// Every second press of a toggle switches it off. Presses come every four seconds.
 					return BuiltInSources.TextIn(state, BuiltInSources.Settings.How) == BuiltInSources.Settings.Toggle
 						? seconds % 8.0 < 4.0
+						: button is HatSourceDto hat ? IsPressed(hat, seconds)
 						: IsPressed(ControlOf(button), seconds, depth + 1);
 				default:
 					return (seconds + Phase(control, control, static program => program.ToString())) % 6.0 < 3.0;
@@ -674,6 +710,30 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 
 			double Number(string setting) => state.Settings[setting] is { } number && double.TryParse(number.ToJsonString(), CultureInfo.InvariantCulture, out var parsed) ? parsed : 0.0;
 		}
+
+		/// <summary>
+		/// Where a hat is pushed. By itself it goes once around with a rest after every direction. One after the other, it is
+		/// pushed up and then up and to the right, so that a look shows that "up" stays pressed on the diagonal.
+		/// </summary>
+		private HatDirection? HatAt(SimulatedControl hat, double seconds)
+		{
+			if (_Steps.IsEmpty)
+			{
+				var turn = (seconds + Phase(hat, hat, static control => control.ToString())) / 1.5;
+				return turn % 1.0 < 0.6 ? (HatDirection)((int)turn % 8) : null;
+			}
+
+			var (step, progress) = StepAt(seconds);
+			return step.Hat != hat.Hat || !Same(step.Device!, hat.Device ?? string.Empty) ? null
+				: progress is > 0.15 and < 0.45 ? HatDirection.Up
+				: progress is >= 0.45 and < 0.75 ? HatDirection.UpRight
+				: null;
+		}
+
+		private bool IsPressed(HatSourceDto hat, double seconds) =>
+			// The control as the list has it, so that the route and the row of the hat agree.
+			default(HatStates).With(1, HatAt(Controls.FirstOrDefault(control => control.Hat == hat.Hat && Same(control.Device!, hat.Device),
+				new(hat.Device, Hat: hat.Hat)), seconds)).IsPressed(1, hat.Direction);
 
 		private (SimulatedControl Control, double Progress) StepAt(double seconds)
 		{

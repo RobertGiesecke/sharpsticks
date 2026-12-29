@@ -37,10 +37,19 @@ internal static class RunnerLoop
 			try
 			{
 				host.OfferHoldBack(holdsBack => profile.HoldsInputBack = holdsBack);
+				if (host.Handover is { } handover && !isWatch)
+				{
+					profile.TakeOver(handover);
+				}
+
 				host.OfferTelemetry(profile.ReportTo);
+				host.OfferTuning(profile.IsTunable ? profile.TryTune : null);
 				host.Report(new(RunnerStatus.Running));
 				if (!isWatch && keptOutputs is null)
 				{
+					// Only a profile that runs says what happens to its devices. For one that is watched, the app looks itself.
+					profile.DeviceChanged += host.ReportDevice;
+					host.AssignDevicesWith(profile.AssignDevice);
 					// Two of them at the same time would both want the output devices.
 					profile.Run(stop.Token);
 				}
@@ -48,8 +57,32 @@ internal static class RunnerLoop
 				{
 					// A watched profile that can't be built ends, and its watcher starts it again when the file is right.
 					// One that runs for real goes on as it is: its outputs must not let go because of a mistake in a file.
-					while (RunUntilNext(profile, build, host, keepsRunning: !isWatch, stop.Token) is { } next)
+					while (true)
 					{
+						var (next, isRelease) = RunUntilNext(profile, build, host, keepsRunning: !isWatch, stop.Token);
+						if (isRelease)
+						{
+							// Another process of this profile takes the outputs as they are. Keys and mouse buttons are released
+							// and not handed over.
+							var handedOver = profile.CaptureHandover();
+							profile.ReleaseOutputs();
+							host.Report(new(RunnerStatus.Released, RunnerMessage.ToText(handedOver)));
+							if (!host.WaitForReclaim(stop.Token))
+							{
+								break;
+							}
+
+							// The other one didn't get to run.
+							profile.ReclaimOutputs();
+							host.Report(new(RunnerStatus.Running));
+							continue;
+						}
+
+						if (next is null)
+						{
+							break;
+						}
+
 						if (isWatch)
 						{
 							next.ContinueFrom(profile);
@@ -60,6 +93,7 @@ internal static class RunnerLoop
 						}
 
 						host.OfferTelemetry(next.ReportTo);
+						host.OfferTuning(next.IsTunable ? next.TryTune : null);
 						var old = profile;
 						profile = next;
 						old.Dispose();
@@ -85,8 +119,8 @@ internal static class RunnerLoop
 	}
 
 	/// <summary>Runs the profile until its next state is ready to take over. Opening the devices takes a moment, in which the old one goes on.</summary>
-	/// <returns>Null if the host said stop.</returns>
-	private static ProfileRuntime<TInputDevice, TOutputDevice>? RunUntilNext<TInputDevice, TOutputDevice>(
+	/// <returns>Without a next one, the host said stop, or wants the outputs for another process.</returns>
+	private static (ProfileRuntime<TInputDevice, TOutputDevice>? Next, bool IsRelease) RunUntilNext<TInputDevice, TOutputDevice>(
 		ProfileRuntime<TInputDevice, TOutputDevice> profile, Func<ProfileRuntime<TInputDevice, TOutputDevice>> build, IRunnerHost host,
 		bool keepsRunning, CancellationToken stop)
 		where TInputDevice : JoystickDevice
@@ -111,7 +145,7 @@ internal static class RunnerLoop
 		return next;
 	}
 
-	private static async Task<ProfileRuntime<TInputDevice, TOutputDevice>?> BuildNextAsync<TInputDevice, TOutputDevice>(
+	private static async Task<(ProfileRuntime<TInputDevice, TOutputDevice>? Next, bool IsRelease)> BuildNextAsync<TInputDevice, TOutputDevice>(
 		Func<ProfileRuntime<TInputDevice, TOutputDevice>> build, IRunnerHost host, bool keepsRunning, CancellationToken stop)
 		where TInputDevice : JoystickDevice
 		where TOutputDevice : OutputDevice
@@ -123,11 +157,15 @@ internal static class RunnerLoop
 				do
 				{
 					await host.ReloadAskedAsync(stop).ConfigureAwait(false);
+					if (keepsRunning && host.TakeRelease())
+					{
+						return (null, true);
+					}
 				} while (!host.TakeReload());
 			}
 			catch (OperationCanceledException)
 			{
-				return null;
+				return (null, false);
 			}
 
 			try
@@ -140,7 +178,7 @@ internal static class RunnerLoop
 					next = build();
 				}
 
-				return next;
+				return (next, false);
 			}
 			// Like the first build: the message is all that the user gets to see.
 			catch (Exception exception) when (keepsRunning)

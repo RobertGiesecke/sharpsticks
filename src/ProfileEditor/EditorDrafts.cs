@@ -111,6 +111,12 @@ public partial class Editor
 		}));
 		var (revision, document) = state.Stored!.Value;
 		var work = new Workspace(profileId, revision, document, state.Branch);
+		if (state.HasDevicesPending && Runs(work))
+		{
+			// The game goes on with the devices it was started with. Another object of the same profile is what Apply counts.
+			work.MarkSaved(revision, document with { });
+		}
+
 		OldDraft? old = null;
 		if (state.Draft is { } draft)
 		{
@@ -181,6 +187,12 @@ public partial class Editor
 		if (_Applying || !HasUnsavedDraft(work))
 		{
 			return;
+		}
+
+		if (!ShowsRunning && work!.Errors == 0)
+		{
+			// This save becomes the profile's file.
+			DevicesView.Of(work).StoreDetails();
 		}
 
 		var document = work!.Document;

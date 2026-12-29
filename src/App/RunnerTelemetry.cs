@@ -1,4 +1,5 @@
 using System.Text;
+using SharpSticks.OutputAbstractions;
 // Also a global using of the app, but the test project compiles this file too.
 using SharpSticks.Profiles;
 
@@ -30,6 +31,43 @@ internal interface IRunnerHost
 	void OfferHoldBack(Action<bool> holdBack)
 	{
 	}
+
+	/// <summary>A device of the running profile is lost or back, or the user has to choose. Called on any thread.</summary>
+	void ReportDevice(ProfileDeviceEvent change)
+	{
+	}
+
+	/// <summary>Called before the profile runs, with the way to pass on the user's choice of a device.</summary>
+	void AssignDevicesWith(Action<string, Guid> assign)
+	{
+	}
+
+	/// <summary>
+	/// Whether the next state is to be built so that its curves can get new numbers while it runs. That costs a
+	/// little in every frame, so a profile is only built like this once somebody has tuned a curve.
+	/// </summary>
+	bool WantsTuning => false;
+
+	/// <summary>Called with each state that runs, after it has taken over: how to give one of its curves new numbers, or null if it wasn't built for that.</summary>
+	void OfferTuning(Func<string, IReadOnlyDictionary<string, double>, bool>? tune)
+	{
+	}
+
+	/// <summary>
+	/// What the profile's process before this one has handed over. Then the output devices are opened as they are, and
+	/// the first state goes on from it.
+	/// </summary>
+	RuntimeHandover? Handover => null;
+
+	/// <summary>
+	/// Whether the output devices are wanted by the process that replaces this one. <see cref="ReloadAskedAsync"/>
+	/// completes for that too.
+	/// </summary>
+	bool TakeRelease() => false;
+
+	/// <summary>Waits after the output devices were given up.</summary>
+	/// <returns>True if the profile is to take them back and go on, false if it is to end.</returns>
+	bool WaitForReclaim(CancellationToken stop) => false;
 }
 
 /// <summary>
@@ -75,6 +113,99 @@ internal sealed class SupervisedRunnerHost(TextReader commands, Stream output, R
 	private bool _HasEnded;
 
 	private readonly SemaphoreSlim _ReloadAsked = new(0);
+	private Action<string, Guid>? _Assign;
+	private readonly SemaphoreSlim _ReclaimAsked = new(0);
+	private volatile bool _IsReleaseAsked;
+
+	public RuntimeHandover? Handover { get; init; }
+
+	public bool TakeRelease()
+	{
+		var wasAsked = _IsReleaseAsked;
+		_IsReleaseAsked = false;
+		return wasAsked;
+	}
+
+	public bool WaitForReclaim(CancellationToken stop)
+	{
+		try
+		{
+			_ReclaimAsked.Wait(stop);
+			return true;
+		}
+		catch (OperationCanceledException)
+		{
+			return false;
+		}
+	}
+
+	/// <summary>Guards the three below.</summary>
+	private readonly Lock _TuneGate = new();
+	private Func<string, IReadOnlyDictionary<string, double>, bool>? _Tune;
+	private bool _WantsTuning;
+
+	/// <summary>What was tuned since the file was read last, by curve. A state that is built in the meantime gets it again.</summary>
+	private readonly Dictionary<string, Dictionary<string, double>> _Tuned = new(StringComparer.Ordinal);
+
+	public bool WantsTuning
+	{
+		get
+		{
+			lock (_TuneGate)
+			{
+				return _WantsTuning;
+			}
+		}
+	}
+
+	public void OfferTuning(Func<string, IReadOnlyDictionary<string, double>, bool>? tune)
+	{
+		lock (_TuneGate)
+		{
+			_Tune = tune;
+			if (tune is null)
+			{
+				return;
+			}
+
+			foreach (var (curve, values) in _Tuned)
+			{
+				tune(curve, values);
+			}
+		}
+	}
+
+	private void Tune(CurveTune tune)
+	{
+		bool isFirst;
+		lock (_TuneGate)
+		{
+			if (!_Tuned.TryGetValue(tune.Curve, out var values))
+			{
+				_Tuned[tune.Curve] = values = new(StringComparer.Ordinal);
+			}
+
+			foreach (var (name, value) in tune.Values)
+			{
+				values[name] = value;
+			}
+
+			if (_Tune is { } apply)
+			{
+				apply(tune.Curve, tune.Values);
+				return;
+			}
+
+			isFirst = !_WantsTuning;
+			_WantsTuning = true;
+		}
+
+		if (isFirst)
+		{
+			// The profile is built once more, now with curves that take new numbers, and takes over like after an Apply.
+			AskForReload(isNewFile: false);
+		}
+	}
 
 	/// <summary>A newer state of the file is wanted than the one that is built or being built.</summary>
 	private bool _IsOutdated;
@@ -88,7 +219,7 @@ internal sealed class SupervisedRunnerHost(TextReader commands, Stream output, R
 		var output = Console.OpenStandardOutput();
 		// Only lines for the supervisor may reach stdout. The library writes some messages to the console.
 		Console.SetOut(Console.Error);
-		return new(commands, output, steering);
+		return new(commands, output, steering) { Handover = RunnerMessage.ToHandover(Environment.GetEnvironmentVariable(RunnerMessage.HandoverVariable)) };
 	}
 
 	/// <summary>
@@ -128,6 +259,21 @@ internal sealed class SupervisedRunnerHost(TextReader commands, Stream output, R
 
 	public Task ReloadAskedAsync(CancellationToken cancellation) => _ReloadAsked.WaitAsync(cancellation);
 
+	public void ReportDevice(ProfileDeviceEvent change)
+	{
+		lock (_TelemetryGate)
+		{
+			if (_HasEnded)
+			{
+				return;
+			}
+		}
+
+		WriteLine(Encoding.UTF8.GetBytes(RunnerMessage.DeviceLine(change) + "\n"));
+	}
+
+	public void AssignDevicesWith(Action<string, Guid> assign) => Volatile.Write(ref _Assign, assign);
+
 	public bool TakeReload()
 	{
 		lock (_TelemetryGate)
@@ -138,12 +284,26 @@ internal sealed class SupervisedRunnerHost(TextReader commands, Stream output, R
 		}
 	}
 
-	private void AskForReload()
+	/// <param name="isNewFile">The file has changed, so what was tuned on the old one is gone.</param>
+	private void AskForReload(bool isNewFile = true)
 	{
+		if (isNewFile)
+		{
+			lock (_TuneGate)
+			{
+				_Tuned.Clear();
+			}
+		}
+
 		lock (_TelemetryGate)
 		{
-			_IsOutdated = _WatchIsForNext = true;
-			_Watch = null;
+			_IsOutdated = true;
+			if (isNewFile)
+			{
+				// The supervisor asks again for the new state. The same file again shows the same things.
+				_WatchIsForNext = true;
+				_Watch = null;
+			}
 		}
 
 		_ReloadAsked.Release();
@@ -207,6 +367,23 @@ internal sealed class SupervisedRunnerHost(TextReader commands, Stream output, R
 				{
 					HoldBack(line == RunnerMessage.HoldCommand);
 				}
+				else if (RunnerMessage.ParseAssign(line) is var (alias, instanceGuid))
+				{
+					Volatile.Read(ref _Assign)?.Invoke(alias, instanceGuid);
+				}
+				else if (line == RunnerMessage.ReleaseCommand)
+				{
+					_IsReleaseAsked = true;
+					_ReloadAsked.Release();
+				}
+				else if (line == RunnerMessage.ReclaimCommand)
+				{
+					_ReclaimAsked.Release();
+				}
+				else if (CurveTune.FromLine(line) is { } tune)
+				{
+					Tune(tune);
+				}
 				else if (TelemetryWatch.FromLine(line) is { } watch)
 				{
 					Watch(watch);
@@ -240,10 +417,15 @@ internal sealed class RunnerInput(TextWriter input)
 {
 	private readonly Lock _Gate = new();
 	private string? _Watch;
+	private readonly Queue<string> _Assignments = [];
+
+	/// <summary>The newest numbers of each curve that still wait.</summary>
+	private readonly Dictionary<string, Dictionary<string, double>> _Tunes = new(StringComparer.Ordinal);
 	private bool _ReloadWanted;
 	private bool _StopWanted;
 	private bool? _PauseWanted;
 	private bool? _HoldWanted;
+	private string? _Handover;
 	private bool _IsWriting;
 	private bool _IsClosed;
 
@@ -267,6 +449,27 @@ internal sealed class RunnerInput(TextWriter input)
 		{
 			_ReloadWanted = true;
 			_Watch = null;
+			// They were for the state before.
+			_Tunes.Clear();
+			StartWriting();
+		}
+	}
+
+	/// <summary>New numbers for a curve. Only the newest value of each number matters, so they go into what still waits for that curve.</summary>
+	public void Tune(CurveTune tune)
+	{
+		lock (_Gate)
+		{
+			if (!_Tunes.TryGetValue(tune.Curve, out var waiting))
+			{
+				_Tunes[tune.Curve] = waiting = new(StringComparer.Ordinal);
+			}
+
+			foreach (var (name, value) in tune.Values)
+			{
+				waiting[name] = value;
+			}
+
 			StartWriting();
 		}
 	}
@@ -282,12 +485,37 @@ internal sealed class RunnerInput(TextWriter input)
 		}
 	}
 
+	/// <summary>The user has said which connected device a device of the profile is.</summary>
+	public void Assign(string alias, Guid instanceGuid)
+	{
+		lock (_Gate)
+		{
+			_Assignments.Enqueue(RunnerMessage.AssignLine(alias, instanceGuid));
+			StartWriting();
+		}
+	}
+
 	/// <summary>Asks the profile to end and closes the pipe.</summary>
 	public void Stop()
 	{
 		lock (_Gate)
 		{
 			_StopWanted = true;
+			StartWriting();
+		}
+	}
+
+	/// <summary>Asks for the output devices, see <see cref="RunnerMessage.ReleaseCommand"/>.</summary>
+	public void Release() => Hand(RunnerMessage.ReleaseCommand);
+
+	/// <summary>Gives them back, see <see cref="RunnerMessage.ReclaimCommand"/>.</summary>
+	public void Reclaim() => Hand(RunnerMessage.ReclaimCommand);
+
+	private void Hand(string command)
+	{
+		lock (_Gate)
+		{
+			_Handover = command;
 			StartWriting();
 		}
 	}
@@ -336,10 +564,21 @@ internal sealed class RunnerInput(TextWriter input)
 				return RunnerMessage.StopCommand;
 			}
 
+			if (!_IsClosed && _Handover is { } handover)
+			{
+				_Handover = null;
+				return handover;
+			}
+
 			if (!_IsClosed && _ReloadWanted)
 			{
 				_ReloadWanted = false;
 				return RunnerMessage.ReloadCommand;
+			}
+
+			if (!_IsClosed && _Assignments.TryDequeue(out var assignment))
+			{
+				return assignment;
 			}
 
 			// Held back first: a profile that goes on must not send a key before it knows that it shouldn't.
@@ -353,6 +592,13 @@ internal sealed class RunnerInput(TextWriter input)
 			{
 				_PauseWanted = null;
 				return pause ? RunnerMessage.PauseCommand : RunnerMessage.ResumeCommand;
+			}
+
+			if (!_IsClosed && _Tunes.Count > 0)
+			{
+				var (curve, values) = _Tunes.First();
+				_Tunes.Remove(curve);
+				return new CurveTune(curve, values).ToLine();
 			}
 
 			var line = _IsClosed ? null : _Watch;

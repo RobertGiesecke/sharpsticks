@@ -102,6 +102,11 @@ internal static partial class CodePrograms
 	public static bool ShowsLine(InstalledProgram program) =>
 		program.Id is "vscode" or "rider" or "zed" || program.Arguments.Any(static argument => argument.Contains("{line}"));
 
+	/// <summary>Shows a folder in the file manager.</summary>
+	/// <exception cref="InvalidOperationException">There is none.</exception>
+	public static void Show(string folder) =>
+		Start(Find().FirstOrDefault(static program => program.Id == Files)?.Path ?? throw new InvalidOperationException("No file manager was found."), folder);
+
 	public static void Start(string program, string argument) => Start(program, [argument]);
 
 	/// <param name="program">Its path.</param>

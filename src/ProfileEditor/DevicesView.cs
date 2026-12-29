@@ -113,6 +113,9 @@ public sealed class DevicesView
 
 	public static DevicesView Of(Workspace work) => Views.GetValue(work, static work => new(work));
 
+	/// <summary>Null for a workspace that nothing was ever asked about, such as one that is only made to work something out.</summary>
+	public static DevicesView? Find(Workspace work) => Views.TryGetValue(work, out var view) ? view : null;
+
 	public DevicesReport Report { get; private set; }
 	public DevicesQuestion? Question { get; private set; }
 
@@ -120,6 +123,61 @@ public sealed class DevicesView
 	public int? AskedRevision { get; private set; }
 
 	public event Action? Changed;
+
+	/// <summary>
+	/// The user has said which connected device a device of the profile is. The last value says whether its routes
+	/// waited for that.
+	/// </summary>
+	public event Action<string, ConnectedDevice, bool>? Assigned;
+
+	internal void TellAssigned(string alias, ConnectedDevice hardware, bool waited) => Assigned?.Invoke(alias, hardware, waited);
+
+	private (ImmutableSortedDictionary<string, DeviceDto> Devices, DevicesReport Report, ImmutableArray<DeviceMatch> Matches)? _Paired;
+
+	/// <summary>The devices of the profile, from its own file or the shared one.</summary>
+	public ImmutableSortedDictionary<string, DeviceDto> Devices =>
+		_Work.Document.Devices ?? Report.File?.Devices ?? ImmutableSortedDictionary<string, DeviceDto>.Empty;
+
+	// Not the model: that has every control of every device, and the rows of the routes ask this for each of them after each edit.
+	private ImmutableArray<DeviceMatch> Paired
+	{
+		get
+		{
+			var devices = Devices;
+			if (_Paired is not var (known, report, matches) || !ReferenceEquals(known, devices) || !ReferenceEquals(report, Report))
+			{
+				matches = DeviceMatch.Find(devices, Report.List);
+				_Paired = (devices, Report, matches);
+			}
+
+			return matches;
+		}
+	}
+
+	/// <summary>
+	/// Before the profile is sent to become the profile's file: takes in what the found devices report about themselves
+	/// now, if it differs from what is stored. See <see cref="DevicesEdits.Refresh"/>.
+	/// </summary>
+	public void StoreDetails()
+	{
+		// The devices of a shared file are not the profile's to write.
+		if (Report.List is not null && _Work.Document.Devices is not null)
+		{
+			var (system, matches) = (Report.System, Paired);
+			_Work.Restate(document => DevicesEdits.Refresh(document, system, matches, DateTimeOffset.UtcNow));
+		}
+	}
+
+	/// <summary>Whether a device of the profile is connected, as far as the app has said.</summary>
+	public DeviceState StateOf(string alias) =>
+		Report.List is null || Paired.FirstOrDefault(match => ProfileIds.Comparer.Equals(match.Alias, alias)) is not { } match ? DeviceState.Unknown
+		: match.Ambiguous ? DeviceState.Unclear
+		: match.Current is null ? DeviceState.Missing
+		: DeviceState.Connected;
+
+	/// <summary>The connected device that a device of the profile is.</summary>
+	public ConnectedDevice? Current(string alias) =>
+		Report.List is null ? null : Paired.FirstOrDefault(match => ProfileIds.Comparer.Equals(match.Alias, alias))?.Current;
 
 	public DevicesModel Model => _Model is { } model && model.IsFor(_Work.Document, Report)
 		? model
@@ -345,7 +403,8 @@ public sealed class DevicesModel
 			_ when identity is null => ("No device", "bad", $"No device was chosen on {SystemName(System)} yet."),
 			_ => ("Not found", "bad", "It is not connected, or the system gives it another ID now."),
 		};
-		var lacks = Lacking(lines, match.Current?.Axes ?? identity?.Axes, match.Current?.ButtonCount ?? identity?.ButtonCount);
+		var lacks = Lacking(lines, match.Current?.Axes ?? identity?.Axes, match.Current?.ButtonCount ?? identity?.ButtonCount,
+			match.Current?.HatCount ?? identity?.HatCount);
 		return new(DevicesSection.Inputs, PlaceText.DeviceKey(alias), Devices[alias].Name ?? "Not named",
 			match.Current?.ProductName ?? identity?.ProductName ?? $"Nothing assigned on {SystemName(System)}")
 		{
@@ -382,7 +441,7 @@ public sealed class DevicesModel
 			(_, null) => ("Not set up", "bad", "vJoy has no device with this number. Add it in “Configure vJoy”, or choose another one."),
 			_ => ("Not checked", "d", "It is set up. Whether another program uses it is not known."),
 		};
-		var lacks = Lacking(lines, slot?.Axes, slot?.ButtonCount);
+		var lacks = Lacking(lines, slot?.Axes, slot?.ButtonCount, null);
 		return new(DevicesSection.Outputs, PlaceText.OutputKey(id), output.Name ?? "Not named", SlotName(output.DeviceId))
 		{
 			Id = id,
@@ -434,15 +493,19 @@ public sealed class DevicesModel
 			},
 		};
 
-	//TODO: hats, once the app says how many a device has.
-	private static ImmutableArray<ControlLine> Lacking(ImmutableArray<ControlLine> lines, ImmutableArray<Axis>? axes, int? buttons)
+	/// <param name="lines">The controls of the device.</param>
+	/// <param name="axes">The axes it has. Null if nobody knows.</param>
+	/// <param name="buttons">How many buttons it has. Null if nobody knows.</param>
+	/// <param name="hats">How many hats it has. Null if nobody knows, as for a device that was assigned before hats were read.</param>
+	private static ImmutableArray<ControlLine> Lacking(ImmutableArray<ControlLine> lines, ImmutableArray<Axis>? axes, int? buttons, int? hats)
 	{
 		var has = axes?.Select(RouteText.AxisName).ToHashSet();
 		return
 		[
 			..lines.Where(line => (line.InProfile || line.End.IsNamed)
-			                      && !line.Origin.StartsWith("Hat ", StringComparison.Ordinal)
-			                      && (Button(line) is { } button ? button > buttons : has?.Contains(line.Origin) == false)),
+			                      && (line.Control is HatSourceDto hat ? hat.Hat > hats
+				                      : Button(line) is { } button ? button > buttons
+				                      : has?.Contains(line.Origin) == false)),
 		];
 
 		static int? Button(ControlLine line) =>

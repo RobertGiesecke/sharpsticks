@@ -20,9 +20,8 @@ internal static class Program
 		{
 			case []:
 				return await RunTrayAsync();
-			//TODO: build and use the profile's own program here too. For now, only the tray runs profiles with custom code.
 			case ["run", var path]:
-				return ProfileRunner.Run(path, new ConsoleRunnerHost());
+				return await RunAsync(path);
 			case ["run", var path, RunnerCommand.SupervisedOption, RunnerCommand.WatchOption]:
 				return ProfileRunner.Run(path, SupervisedRunnerHost.OnConsole(), isWatch: true);
 			case ["run", var path, RunnerCommand.SupervisedOption, .. var options] when RunSteering.FromOptions(options) is { } steering:
@@ -67,6 +66,36 @@ internal static class Program
 		                            With --profile <file>, that profile uses it. With --global, all profiles do
 		""";
 
+	/// <summary>Runs a profile for somebody at a terminal. One with custom code runs in its own program, as with the tray.</summary>
+	private static async Task<int> RunAsync(string path)
+	{
+		HostProgram? program;
+		try
+		{
+			var profile = LoadedProfile.Load(path);
+			if (!CustomCodeNeed.UsesCustomTypes(profile))
+			{
+				return ProfileRunner.Run(path, new ConsoleRunnerHost());
+			}
+
+			using var builds = CustomCommand.CreateBuilds(CustomCommand.Create());
+			var building = ((IProfileHosts)builds).GetAsync(profile);
+			if (!building.IsCompleted)
+			{
+				Console.WriteLine("Building the profile's own code…");
+			}
+
+			program = (await building).Program;
+		}
+		catch (ProfileException exception)
+		{
+			Console.Error.WriteLine(exception.Message);
+			return Failure;
+		}
+
+		return program is null ? ProfileRunner.Run(path, new ConsoleRunnerHost()) : RunnerProcess.RunAtTerminal(program, ["run", path]);
+	}
+
 	/// <summary>The editor without the tray, to look at profiles. Nothing runs, so every edit goes to the profile's file.</summary>
 	private static int ServeEditor(bool listDevices)
 	{
@@ -80,7 +109,7 @@ internal static class Program
 			Say = Console.WriteLine,
 		};
 		var pictures = new PictureFiles(catalog.Folder);
-		var store = new ProfileStore(catalog, () => run?.Current) { Pictures = pictures };
+		var store = new ProfileStore(catalog, () => run?.Current) { Pictures = pictures, Starts = () => run?.Starts ?? 0 };
 		using var simulated = SimulatedTelemetry.FromEnvironment(store);
 		var custom = CustomCommand.Create();
 		using var builds = CustomCommand.CreateBuilds(custom);
@@ -89,18 +118,32 @@ internal static class Program
 		using var simulatedListener = SimulatedListener.FromEnvironment();
 		using var listener = simulatedListener is null && listDevices ? ListenProcess.Of(Environment.ProcessPath!) : null;
 		store.GlobalsOf = simulatedBuilds is null ? builds.GlobalsOf : simulatedBuilds.GlobalsOf;
+		if (simulatedBuilds is null)
+		{
+			builds.MakeProgramsFor(store);
+		}
+
 		builds.NewestWithoutRecord = store.NewestWithoutGlobals;
+		var devices = DeviceSources.FromFile() ?? (listDevices ? DeviceSources.FromChild(Environment.ProcessPath!) : null);
+		using var plugs = new SimulatedPlugs(simulated is null ? null : devices, store, () => run?.Current?.Id);
+		if (simulated is not null && devices is not null)
+		{
+			simulated.Plugs = plugs;
+		}
+
 		var services = new EditorServices
 		{
 			Telemetry = simulated,
 			Status = automation is null ? run : automation,
 			Programs = automation,
+			Running = run is null ? null : plugs,
 			Scripts = ScriptImport.Create(),
 			Custom = simulatedBuilds is null ? custom : simulatedBuilds.Code,
 			Builds = simulatedBuilds is null ? builds : simulatedBuilds,
 			Feed = simulatedBuilds is null ? feed : simulatedBuilds,
+			VersionPrograms = simulatedBuilds is null ? new VersionPrograms(builds, store, CodePrograms.Show) : null,
 			// Only when asked for: this is mostly used to work on the page, which must not touch the devices of a running game.
-			Devices = DeviceSources.FromFile() ?? (listDevices ? DeviceSources.FromChild(Environment.ProcessPath!) : null),
+			Devices = devices,
 			Listener = (IInputListener?)simulatedListener ?? listener,
 		};
 		IProfileControl? control = automation is null ? run : new AutomationControl(automation, run!.RestartIfRunning);
@@ -163,8 +206,9 @@ internal static class Program
 			builds);
 
 		var pictures = new PictureFiles(catalog.Folder);
-		var store = new ProfileStore(catalog, () => supervisor.Running) { GlobalsOf = builds.GlobalsOf, Pictures = pictures };
+		var store = new ProfileStore(catalog, () => supervisor.Running) { GlobalsOf = builds.GlobalsOf, Pictures = pictures, Starts = () => supervisor.Starts };
 		builds.NewestWithoutRecord = store.NewestWithoutGlobals;
+		builds.MakeProgramsFor(store);
 		using var runningOutputs = new RunningOutputs(supervisor);
 		using var simulatedListener = SimulatedListener.FromEnvironment();
 		using var listener = ListenProcess.Of(executable);
@@ -188,10 +232,12 @@ internal static class Program
 			Telemetry = telemetry,
 			Status = automation,
 			Programs = automation,
+			Running = supervisor,
 			Scripts = ScriptImport.Create(),
 			Custom = custom,
 			Builds = builds,
 			Feed = feed,
+			VersionPrograms = new VersionPrograms(builds, store, CodePrograms.Show),
 			Devices = DeviceSources.FromFile() ?? DeviceSources.FromChild(Environment.ProcessPath!, runningOutputs),
 			Listener = (IInputListener?)simulatedListener ?? listener,
 		};

@@ -14,6 +14,12 @@ internal sealed class TelemetryControls
 	// The converters don't read them. Not JsonSerializerOptions.Default: that needs reflection, which the AOT build lacks.
 	private static readonly JsonSerializerOptions _NoOptions = new();
 
+	/// <summary>As a profile writes them, by <see cref="HatDirection"/>.</summary>
+	private static readonly JsonEncodedText[] _Directions =
+	[
+		..Enum.GetValues<HatDirection>().Select(static direction => JsonEncodedText.Encode(JsonNamingPolicy.CamelCase.ConvertName(direction.ToString()))),
+	];
+
 	private sealed class Device
 	{
 		/// <summary>Null for mouse and keyboard.</summary>
@@ -36,6 +42,9 @@ internal sealed class TelemetryControls
 		/// <summary>How often each button had gone down at the last message.</summary>
 		public required int[] Presses { get; init; }
 		public bool HasChanged;
+
+		/// <summary>So that a device without one sends what it always did.</summary>
+		public bool HasHats { get; init; }
 
 		/// <summary>One device can be read or not, so all its controls agree.</summary>
 		public bool IsAvailable => Now[0].IsAvailable;
@@ -147,6 +156,11 @@ internal sealed class TelemetryControls
 				json.WriteBoolean("available"u8, device.IsAvailable);
 				WriteList(json, "axes"u8, device, RuntimeControlKind.Axis);
 				WriteList(json, "buttons"u8, device, RuntimeControlKind.Button);
+				if (device.HasHats)
+				{
+					WriteList(json, "hats"u8, device, RuntimeControlKind.Hat);
+				}
+
 				json.WriteEndObject();
 			}
 		}
@@ -189,7 +203,8 @@ internal sealed class TelemetryControls
 		_IsFull = false;
 	}
 
-	private static bool IsJoystick(RuntimeControlKind kind) => kind is RuntimeControlKind.Axis or RuntimeControlKind.Button;
+	private static bool IsJoystick(RuntimeControlKind kind) =>
+		kind is RuntimeControlKind.Axis or RuntimeControlKind.Button or RuntimeControlKind.Hat;
 	private static bool IsComputed(RuntimeControlKind kind) => kind is RuntimeControlKind.ComputedAxis or RuntimeControlKind.ComputedButton;
 
 	// Not like a device: each one is available or not by itself.
@@ -268,6 +283,7 @@ internal sealed class TelemetryControls
 				Names = [..controls.Select(NameOf)],
 				Start = all.IndexOf(controls[0]),
 				Reader = reader,
+				HasHats = controls.Any(static control => control.Kind == RuntimeControlKind.Hat),
 				Now = new ControlSample[controls.Length],
 				Sent = new ControlSample[controls.Length],
 				Presses = new int[controls.Length],
@@ -324,6 +340,7 @@ internal sealed class TelemetryControls
 			{
 				RuntimeControlKind.Axis or RuntimeControlKind.MouseAxis => "axis"u8,
 				RuntimeControlKind.Key => "key"u8,
+				RuntimeControlKind.Hat => "hat"u8,
 				_ => "button"u8,
 			});
 			json.WriteRawValue(device.Names[index], skipInputValidation: true);
@@ -336,6 +353,18 @@ internal sealed class TelemetryControls
 					break;
 				case RuntimeControlKind.MouseAxis:
 					json.WriteNumber("raw"u8, sample.Value);
+					break;
+				// Null at rest.
+				case RuntimeControlKind.Hat:
+					if (JoystickControls.HatDirectionOf(sample.Value) is { } direction)
+					{
+						json.WriteString("direction"u8, _Directions[(int)direction]);
+					}
+					else
+					{
+						json.WriteNull("direction"u8);
+					}
+
 					break;
 				default:
 					json.WriteBoolean("pressed"u8, sample.Value != 0);
@@ -367,7 +396,7 @@ internal sealed class TelemetryControls
 						_ => "wheel",
 					});
 					break;
-				case RuntimeControlKind.Button:
+				case RuntimeControlKind.Button or RuntimeControlKind.Hat:
 					json.WriteNumberValue(control.Number);
 					break;
 				// Not through the serializer: that one indents, and a message is one line.

@@ -847,7 +847,7 @@ public partial class Editor
 			var mode = PlaceOf(work, EditorTab.Routes);
 			yield return new(SearchGroup.Actions, $"Go to route {new RouteText(work.Document).Name(shown)}", $"in {ModeTree.Name(work.Layer)}") { Place = mode, Also = "Go to route", Keys = "Enter", IsHere = true };
 		}
-		else if (line?.Control is { } control and not HatSourceDto)
+		else if (line?.Control is { } control)
 		{
 			yield return Do($"Add route with this {(_Tab == EditorTab.Outputs ? "output" : "input")}…", line.End.Full, () => _Asker.Open(PickerRoutes.AddWith(work, control), "controls"), "Enter") with { IsHere = true };
 		}

@@ -38,7 +38,16 @@ public sealed record AxisBinding(
 	/// its device is not connected. Null: the start for a slider and the middle for every other axis, which is a
 	/// guess, because no system says whether an axis has a center.
 	/// </summary>
+	/// <remarks>
+	/// Not part of what makes two bindings equal: it is a fact about the axis and not about how it is read. Of two
+	/// bindings that read the same and say different things here, the runtime takes the first one's.
+	/// </remarks>
 	public double? Neutral { get; init; }
+
+	public bool Equals(AxisBinding? other) =>
+		other is not null && base.Equals(other) && Axis == other.Axis && Mode == other.Mode && Invert == other.Invert && Deadzone.Equals(other.Deadzone);
+
+	public override int GetHashCode() => HashCode.Combine(base.GetHashCode(), Axis, Mode, Invert, Deadzone);
 
 	/// <summary>What the binding reads while its device is not connected: <see cref="Neutral"/> as it would be read.</summary>
 	public double NeutralValue

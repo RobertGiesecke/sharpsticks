@@ -14,6 +14,9 @@ internal static class HostMain
 
 	public const char Separator = '|';
 
+	/// <summary>The profile, in a program that was made for one.</summary>
+	public const string ProfileResource = "profile.json";
+
 	private const int WrongUsage = 2;
 
 	/// <param name="args">What to do.</param>
@@ -22,6 +25,9 @@ internal static class HostMain
 		where TInputDevice : JoystickDevice, IJoystickDeviceWithFactory<TInputDevice>
 		where TOutputDevice : OutputDevice, IOutputDeviceWithFactory<TOutputDevice>
 	{
+		// Whoever starts a program with a profile in it wants that one, whatever the file says by now.
+		static LoadedProfile Load(string path) => OwnProfile() ?? LoadedProfile.Load(path);
+
 		CustomKinds LoadKinds() => InPackages(customTypes(), File.ReadAllLines(Path.Combine(AppContext.BaseDirectory, ExtensionList)));
 
 		switch (args)
@@ -35,6 +41,19 @@ internal static class HostMain
 					Console.SetOut(log);
 					Console.SetError(log);
 				});
+			case [] when OwnProfile() is { } profile:
+				var exitCode = RunnerLoop.Run(() => ProfileRuntime.Build<TInputDevice, TOutputDevice>(profile, LoadKinds()), new ConsoleRunnerHost());
+				if (exitCode != 0 && !Console.IsInputRedirected)
+				{
+					// Started with a double click, its window would close before anybody has read why it ended.
+					Console.Error.WriteLine("Press Enter to close this.");
+					Console.ReadLine();
+				}
+
+				return exitCode;
+			// For "sharpsticks run" at a terminal.
+			case ["run", var path]:
+				return RunnerLoop.Run(() => ProfileRuntime.Build<TInputDevice, TOutputDevice>(Load(path), LoadKinds()), new ConsoleRunnerHost());
 			// The kinds are loaded where an exception still becomes a message for the user.
 			case ["run", var path, RunnerCommand.SupervisedOption, RunnerCommand.WatchOption]:
 				return RunnerLoop.Run(() => ProfileRuntime.Watch<TInputDevice>(LoadedProfile.Load(path), LoadKinds()),
@@ -43,14 +62,34 @@ internal static class HostMain
 				var host = SupervisedRunnerHost.OnConsole(steering);
 				// Kept open over the states of the profile, so that an Apply doesn't let go of anything.
 				ProfileOutputs<TOutputDevice>? outputs = null;
+				var isStart = true;
 				return RunnerLoop.Run(
-					() => ProfileRuntime.Build<TInputDevice, TOutputDevice>(LoadedProfile.Load(path), outputs ??= ProfileRuntime.KeepOutputs<TOutputDevice>(),
-						LoadKinds(), options: host.Options),
+					() =>
+					{
+						// What comes after the start is a newer state, and only the file has that.
+						var profile = isStart ? Load(path) : LoadedProfile.Load(path);
+						isStart = false;
+						return ProfileRuntime.Build<TInputDevice, TOutputDevice>(profile, outputs ??= ProfileRuntime.KeepOutputs<TOutputDevice>(), LoadKinds(),
+							new() { EnableLiveTuning = host.WantsTuning, KeepOutputValues = host.Handover is not null }, host.Options);
+					},
 					host, () => outputs);
 			default:
 				Console.Error.WriteLine("SharpSticks starts this program by itself.");
 				return WrongUsage;
 		}
+	}
+
+	/// <summary>Null in a program that runs the profiles that it is given.</summary>
+	private static LoadedProfile? OwnProfile()
+	{
+		using var stream = typeof(HostMain).Assembly.GetManifestResourceStream(ProfileResource);
+		if (stream is null)
+		{
+			return null;
+		}
+
+		using var reader = new StreamReader(stream);
+		return LoadedProfile.FromDocument(ProfileJson.Parse(reader.ReadToEnd()));
 	}
 
 	/// <summary>

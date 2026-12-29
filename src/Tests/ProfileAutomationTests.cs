@@ -6,7 +6,7 @@ namespace SharpSticks.Tests;
 /// <summary>Programs start, pause and stop profiles (library design, section 6c). No program and no profile really runs here.</summary>
 public sealed class ProfileAutomationTests : IDisposable
 {
-	private sealed class Programs : IProgramWatch
+	internal sealed class Programs : IProgramWatch
 	{
 		private readonly HashSet<string> _Running = new(StringComparer.OrdinalIgnoreCase);
 		private string? _Focused;
@@ -46,7 +46,7 @@ public sealed class ProfileAutomationTests : IDisposable
 	}
 
 	/// <summary>Time that only the test moves. Its timers never fire: the test looks again itself.</summary>
-	private sealed class ManualClock : TimeProvider
+	internal sealed class ManualClock : TimeProvider
 	{
 		private DateTimeOffset _Now = new(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
 
@@ -66,7 +66,7 @@ public sealed class ProfileAutomationTests : IDisposable
 		}
 	}
 
-	private sealed class Runs : IProfileRuns
+	internal sealed class Runs : IProfileRuns
 	{
 		public ProfileEntry? Running { get; private set; }
 		public RunSteering Steering { get; private set; }

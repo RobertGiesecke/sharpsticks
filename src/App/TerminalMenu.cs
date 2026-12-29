@@ -4,15 +4,20 @@ namespace SharpSticks.App;
 /// <param name="catalog">The profiles.</param>
 /// <param name="supervisor">Runs them.</param>
 /// <param name="automation">Starts profiles with their programs. Without it, they only start from this menu.</param>
-internal sealed class TerminalMenu(ProfileCatalog catalog, ProfileSupervisor supervisor, ProfileAutomation? automation = null)
+/// <param name="input">What is typed. The console if null.</param>
+/// <param name="output">Where the menu is written. The console if null.</param>
+internal sealed class TerminalMenu(ProfileCatalog catalog, ProfileSupervisor supervisor, ProfileAutomation? automation = null,
+	TextReader? input = null, TextWriter? output = null)
 {
+	private TextWriter Out => output ?? Console.Out;
+
 	public async Task RunAsync()
 	{
-		supervisor.Failed += static (entry, message) => Console.WriteLine($"{entry.Name}: {message}");
+		supervisor.Failed += (entry, message) => Out.WriteLine($"{entry.Name}: {message}");
 		while (true)
 		{
 			var profiles = Print();
-			switch (Console.ReadLine()?.Trim())
+			switch ((input ?? Console.In).ReadLine()?.Trim())
 			{
 				case null or "q":
 					return;
@@ -36,10 +41,10 @@ internal sealed class TerminalMenu(ProfileCatalog catalog, ProfileSupervisor sup
 	private ImmutableArray<ProfileEntry> Print()
 	{
 		var profiles = catalog.Read();
-		Console.WriteLine();
+		Out.WriteLine();
 		if (profiles.IsEmpty)
 		{
-			Console.WriteLine($"There are no profiles in {catalog.Folder}");
+			Out.WriteLine($"There are no profiles in {catalog.Folder}");
 		}
 
 		for (var index = 0; index < profiles.Length; index++)
@@ -55,10 +60,10 @@ internal sealed class TerminalMenu(ProfileCatalog catalog, ProfileSupervisor sup
 				ProfileRunState.Blocked => " (can't run)",
 				_ => string.Empty,
 			};
-			Console.WriteLine($"{mark} {index + 1} {profile.Name}{(profile.Obstacle is { } obstacle ? $" ({obstacle})" : text)}");
+			Out.WriteLine($"{mark} {index + 1} {profile.Name}{(profile.Obstacle is { } obstacle ? $" ({obstacle})" : text)}");
 		}
 
-		Console.WriteLine(automation is null
+		Out.WriteLine(automation is null
 			? "  s Stop   o Open profile folder   Enter Refresh   q Quit"
 			: $"  s Stop   a Automatic{(automation.IsAutomatic ? " (on)" : string.Empty)}   o Open profile folder   Enter Refresh   q Quit");
 		return profiles;

@@ -63,6 +63,19 @@ public sealed record StartCommands
 
 	public required Action ShowSettings { get; init; }
 
+	/// <summary>The card of a program in a list of them.</summary>
+	public CardSubject CardOf(string program, bool isRunning) => new CardSubject.Program(program, isRunning,
+		string.Join(", ", Profiles().Where(profile => profile.Programs.Any(theirs => ProgramNames.AreEqual(theirs, program))).Select(static profile => profile.Name)));
+
+	/// <summary>The card of an order of two profiles.</summary>
+	public CardSubject CardOf(ProfileOrder order)
+	{
+		var second = Profiles().FirstOrDefault(profile => ProfileIds.Comparer.Equals(profile.Id, order.Second))?.Programs ?? [];
+		var shared = Profiles().FirstOrDefault(profile => ProfileIds.Comparer.Equals(profile.Id, order.First))?.Programs
+			.Where(program => second.Any(theirs => ProgramNames.AreEqual(theirs, program)));
+		return new CardSubject.Order(NameOf(order.First), NameOf(order.Second), string.Join(", ", shared ?? []));
+	}
+
 	public string NameOf(string profileId) =>
 		Profiles().FirstOrDefault(profile => ProfileIds.Comparer.Equals(profile.Id, profileId))?.Name ?? profileId;
 }

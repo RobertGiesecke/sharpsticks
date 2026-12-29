@@ -4,7 +4,9 @@ public static class JoystickStateExtensions
 {
 	extension(JoystickState)
 	{
-		internal static unsafe JoystickState FromNative(DirectInputJoyState2 state)
+		/// <param name="state">What DirectInput has filled in.</param>
+		/// <param name="hats">How many hats the device has. The others are not looked at.</param>
+		internal static unsafe JoystickState FromNative(DirectInputJoyState2 state, int hats = 0)
 		{
 			ulong buttonBitsLow = 0;
 			ulong buttonBitsHigh = 0;
@@ -21,6 +23,12 @@ public static class JoystickStateExtensions
 					buttonBitsHigh |= 1UL << index;
 				}
 
+			var hatStates = default(HatStates);
+			for (var index = 0; index < hats; index++)
+			{
+				hatStates = hatStates.With(index + 1, HatStates.FromAngle(state.Povs[index]));
+			}
+
 			return new(
 				state.X,
 				state.Y,
@@ -31,7 +39,7 @@ public static class JoystickStateExtensions
 				state.Sliders[0],
 				state.Sliders[1],
 				buttonBitsLow,
-				buttonBitsHigh);
+				buttonBitsHigh) { Hats = hatStates };
 		}
 	}
 }

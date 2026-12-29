@@ -41,7 +41,7 @@ public sealed partial class CustomBuildTests : IDisposable
 	{
 		_Proxies++;
 		return _StartProxy();
-	}, ProfileFolder);
+	}, ProfileFolder) { HasNativeTools = _ => Task.FromResult(_HasNativeTools) };
 
 	private const string GlobalId = "Globals.Extensions";
 
@@ -658,6 +658,41 @@ public sealed partial class CustomBuildTests : IDisposable
 		Assert.Null(supervisor.Running);
 	}
 
+	/// <summary>The program is a part of the profile's process that can't change while it runs, but the outputs are the same.</summary>
+	[Fact]
+	public async Task ApplyThatChangesTheProgram_GivesTheOutputsToTheNewProgram()
+	{
+		CreateGlobal();
+		var custom = Store("custom", Json(CustomRoute()));
+		var started = new BlockingCollection<(RunnerCommand Command, Runner Runner)>();
+		var failures = new ConcurrentQueue<string>();
+		await using var supervisor = new ProfileSupervisor(command =>
+		{
+			var runner = new Runner();
+			started.Add((command, runner));
+			return runner;
+		}, null, _Builds);
+		supervisor.Failed += (_, text) => failures.Enqueue(text);
+		await supervisor.SwitchToAsync(custom).WaitAsync(_Patience);
+		var first = started.Take();
+		Assert.NotNull(first.Command.Host);
+		Assert.Null(first.Command.Handover);
+
+		// The profile needs no code anymore, so it runs in the app's own program from now on.
+		SafeWrite.Replace(custom.Path, Json(AxisRoute()).Replace("\"id\": \"test\"", "\"id\": \"custom\""));
+		Assert.False(supervisor.CanTakeOver(custom));
+		await supervisor.SwitchToAsync(custom).WaitAsync(_Patience);
+
+		var second = started.Take();
+		Assert.Null(second.Command.Host);
+		Assert.Equal(["main"], RunnerMessage.ToHandover(second.Command.Handover)!.Layers);
+		Assert.Equal([RunnerMessage.ReleaseCommand, RunnerMessage.StopCommand], first.Runner.Commands);
+		Assert.Empty(second.Runner.Commands);
+		Assert.Equal(custom, supervisor.Current);
+		Assert.Empty(failures);
+		await supervisor.StopAsync().WaitAsync(_Patience);
+	}
+
 	private ProfileEntry Store(string id, string json)
 	{
 		var catalog = new ProfileCatalog(Path.Combine(_Home, "profiles"));
@@ -740,6 +775,9 @@ public sealed partial class CustomBuildTests : IDisposable
 		public int Packs => Commands.Count(static command => command.Arguments[0] == "pack");
 		public string? Error { get; set; }
 
+		/// <summary>What the linker says when a program is compiled ahead of time.</summary>
+		public string? NativeError { get; set; }
+
 		/// <summary>Runs when the user's code is compiled.</summary>
 		public Action? OnBuild { get; set; }
 
@@ -758,6 +796,17 @@ public sealed partial class CustomBuildTests : IDisposable
 			if (Error is { } error)
 			{
 				return Task.FromResult(new ScriptProcessResult { ExitCode = 1, Output = [error] });
+			}
+
+			if (command.Arguments[0] == "publish")
+			{
+				if (NativeError is { } native && File.ReadAllText(Path.Combine(command.Folder, HostProject.ProjectFile)).Contains("PublishAot"))
+				{
+					return Task.FromResult(new ScriptProcessResult { ExitCode = 1, Output = [native] });
+				}
+
+				Write(Path.Combine(command.Arguments[command.Arguments.IndexOf("-o") + 1], HostProject.VersionProgramFile), string.Empty);
+				return Task.FromResult(new ScriptProcessResult());
 			}
 
 			if (!IsSource(command))
@@ -843,12 +892,22 @@ public sealed partial class CustomBuildTests : IDisposable
 				messages.WriteLine(new RunnerMessage(RunnerStatus.Running).ToLine());
 				while (commands.ReadLine() is { } line && line != RunnerMessage.StopCommand)
 				{
+					Commands.Enqueue(line);
+					if (line == RunnerMessage.ReleaseCommand)
+					{
+						messages.WriteLine(new RunnerMessage(RunnerStatus.Released, RunnerMessage.ToText(new() { Layers = ["main"] })).ToLine());
+					}
 				}
+
+				Commands.Enqueue(RunnerMessage.StopCommand);
 
 				messages.WriteLine(new RunnerMessage(RunnerStatus.Stopped).ToLine());
 				messages.Dispose();
 			}) { IsBackground = true }.Start();
 		}
+
+		/// <summary>What it was told.</summary>
+		public ConcurrentQueue<string> Commands { get; } = [];
 
 		public TextWriter Input { get; }
 		public TextReader Output { get; }

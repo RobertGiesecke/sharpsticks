@@ -34,6 +34,12 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		/// <summary>Only for a toggle.</summary>
 		public bool WasPressed;
 
+		/// <summary>
+		/// Not 0 while what it reads is lost, or while it waits to be off once after that. See <see cref="AfterLoss"/>.
+		/// One byte, so that a state is no larger for it.
+		/// </summary>
+		public byte Loss;
+
 		/// <summary>The edges of a zone, and those that count while it is on.</summary>
 		public double Low, High, OuterLow, OuterHigh;
 
@@ -260,6 +266,12 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 
 	private void ResolveComputedSources(ComputedSlot[] slots)
 	{
+		if (_HadLost | _RecoveringStates != 0)
+		{
+			ResolveComputedSourcesAfterLoss(slots);
+			return;
+		}
+
 		var buttonsPressed = _ButtonsPressed;
 		var buttonsAvailable = _ButtonsAvailable;
 		foreach (ref var slot in slots.AsSpan())
@@ -296,13 +308,127 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 					break;
 				}
 				default:
-					ResolveCustom(in slot);
+					ResolveCustom(ref slot, false);
 					break;
 			}
 		}
 	}
 
-	private void ResolveCustom(in ComputedSlot slot)
+	/// <summary>
+	/// As <see cref="ResolveComputedSources(ComputedSlot[])"/>, while a device is lost and until every state is over it.
+	/// A loop of its own, so that the usual one is as short as it was.
+	/// </summary>
+	[MethodImpl(MethodImplOptions.NoInlining)]
+	private void ResolveComputedSourcesAfterLoss(ComputedSlot[] slots)
+	{
+		var buttonsPressed = _ButtonsPressed;
+		var buttonsAvailable = _ButtonsAvailable;
+		foreach (ref var slot in slots.AsSpan())
+		{
+			switch (slot.Kind)
+			{
+				case ComputedKind.Zone:
+				{
+					// An axis that is in neutral because its device is lost is in no zone.
+					var isLost = _AxisLost[slot.Input];
+					var available = _AxisAvailable[slot.Input] && !isLost;
+					var value = _AxisValues[slot.Input];
+					// Once the axis is back, it has to come into the zone itself again.
+					slot.IsOn = available && (slot.IsOn
+						? value >= slot.OuterLow && value <= slot.OuterHigh
+						: value >= slot.Low && value <= slot.High);
+					var pressed = available && slot.IsOn != slot.IsInverted;
+					if (isLost || slot.Loss != 0)
+					{
+						pressed = AfterLoss(ref slot, isLost, pressed);
+					}
+
+					buttonsPressed[slot.Slot] = pressed;
+					buttonsAvailable[slot.Slot] = available;
+					break;
+				}
+				case ComputedKind.Toggle:
+				{
+					// While the button is away it counts as held, so that it is no press if it comes back held.
+					var isThere = buttonsAvailable[slot.Input] && !_ButtonsLost[slot.Input];
+					var pressed = buttonsPressed[slot.Input] || !isThere;
+					slot.IsOn ^= pressed && !slot.WasPressed && isThere;
+					slot.WasPressed = pressed;
+					buttonsPressed[slot.Slot] = slot.IsOn != slot.IsInverted;
+					buttonsAvailable[slot.Slot] = true;
+					break;
+				}
+				case ComputedKind.Inverted:
+				{
+					// Released because its device is lost is not released by the user.
+					var isLost = _ButtonsLost[slot.Input];
+					var available = buttonsAvailable[slot.Input] && !isLost;
+					var pressed = available && !buttonsPressed[slot.Input];
+					if (isLost || slot.Loss != 0)
+					{
+						pressed = AfterLoss(ref slot, isLost, pressed);
+					}
+
+					buttonsPressed[slot.Slot] = pressed;
+					buttonsAvailable[slot.Slot] = available;
+					break;
+				}
+				default:
+					ResolveCustom(ref slot, true);
+					break;
+			}
+		}
+	}
+
+	/// <summary>
+	/// For a state that reads something of a lost device. It is off while the device is away, and whatever reads it in
+	/// turn takes it as lost too. When the device is back and the state is as it was before, nothing has happened: it
+	/// stays off, and lost for its readers, until it has been off once. So no action runs because a plug was pulled.
+	/// </summary>
+	private const byte WasLost = 1, WasOnBeforeLoss = 2, IsMuted = 4;
+
+	[MethodImpl(MethodImplOptions.NoInlining)]
+	private bool AfterLoss(ref ComputedSlot slot, bool isLost, bool pressed)
+	{
+		var before = slot.Loss;
+		if (isLost)
+		{
+			if ((before & WasLost) == 0)
+			{
+				// What it showed in the frame before. One that was still waiting has been on all the time.
+				var wasOn = (before & IsMuted) != 0 || _ButtonsPressed[slot.Slot];
+				slot.Loss = (byte)(WasLost | (wasOn ? WasOnBeforeLoss : 0));
+				_RecoveringStates += before == 0 ? 1 : 0;
+			}
+
+			_ButtonsLost[slot.Slot] = true;
+			return false;
+		}
+
+		var isMuted = pressed && ((before & WasLost) != 0 ? (before & WasOnBeforeLoss) != 0 : (before & IsMuted) != 0);
+		slot.Loss = isMuted ? IsMuted : (byte)0;
+		_RecoveringStates -= before != 0 && !isMuted ? 1 : 0;
+		_ButtonsLost[slot.Slot] = isMuted;
+		return pressed && !isMuted;
+	}
+
+	private bool ReadsLost(in ComputedSlot slot)
+	{
+		var isLost = false;
+		foreach (var input in slot.AxisInputs)
+		{
+			isLost |= _AxisLost[input];
+		}
+
+		foreach (var input in slot.ButtonInputs)
+		{
+			isLost |= _ButtonsLost[input];
+		}
+
+		return isLost;
+	}
+
+	private void ResolveCustom(ref ComputedSlot slot, bool afterLoss)
 	{
 		var available = true;
 		foreach (var input in slot.AxisInputs)
@@ -315,16 +441,30 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 			available &= _ButtonsAvailable[input];
 		}
 
+		var isLost = afterLoss && ReadsLost(in slot);
+
 		if (slot.Axis is { } axis)
 		{
 			var value = available ? Math.Clamp(axis.GetValue(_Frame), slot.Minimum, 1.0) : 0.0;
 			available &= !double.IsNaN(value);
 			_AxisValues[slot.Slot] = available ? value : 0.0;
 			_AxisAvailable[slot.Slot] = available;
+			// It is computed from the neutral values of a lost device, as a route would read them. A zone of it is off.
+			if (afterLoss)
+			{
+				_AxisLost[slot.Slot] = isLost;
+			}
 		}
 		else
 		{
-			_ButtonsPressed[slot.Slot] = available && slot.Button!.IsPressed(_Frame);
+			available &= !isLost;
+			var pressed = available && slot.Button!.IsPressed(_Frame);
+			if (afterLoss && (isLost || slot.Loss != 0))
+			{
+				pressed = AfterLoss(ref slot, isLost, pressed);
+			}
+
+			_ButtonsPressed[slot.Slot] = pressed;
 			_ButtonsAvailable[slot.Slot] = available;
 		}
 	}
@@ -343,6 +483,13 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 					if (IsSame(source, old._ComputedSources[oldIndex]))
 					{
 						slot.IsOn = old._ComputedSlots[oldIndex].IsOn;
+						if (slot.Kind == ComputedKind.Zone && old._ComputedSlots[oldIndex].Loss is not 0 and var loss)
+						{
+							// Its device is still lost, or it still waits to be left once.
+							slot.Loss = loss;
+							_RecoveringStates++;
+						}
+
 						break;
 					}
 				}

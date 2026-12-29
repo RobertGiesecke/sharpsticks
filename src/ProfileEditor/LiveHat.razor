@@ -1,0 +1,32 @@
+@* A whole hat switch in the Devices tab: the ring with its tick where the hat is pushed now, and none at rest. Then the same in words. *@
+@inherits LivePart
+<LiveMark IsButton="true" IsHat="true" Hat="_Shown" Style="@(_Shown is null ? null : LiveMark.Lit)"/>
+<span class="live-hat-now nm small @(_Shown is null ? "d" : "live")" data-pushed="@(_Shown is { } pushed ? HatDto.Key(pushed) : null)">@_Text</span>
+
+@code {
+	private HatDirection? _Shown;
+	private HatDirection? _Last;
+	private string _Text = string.Empty;
+
+	/// <summary>The id of the device in the profile.</summary>
+	[Parameter, EditorRequired] public string Device { get; set; } = null!;
+
+	/// <summary>From 1.</summary>
+	[Parameter, EditorRequired] public int Hat { get; set; }
+
+	protected override string Key => LiveControl.KeyOf(ControlsModel.DeviceGroup(Device), LiveControls.HatOrigin(Hat));
+
+	protected override bool Update()
+	{
+		var before = (_Shown, _Text);
+		var control = Values?.Controls.Of(ControlsModel.DeviceGroup(Device), LiveControls.HatOrigin(Hat));
+		_Last = control?.Pushed ?? _Last;
+
+		// A push can be too short to be seen. Then the tick stays where it was for a moment.
+		_Shown = ShowsPress(control?.Pushed is not null) ? _Last : null;
+		_Text = control?.Value is null ? string.Empty
+			: _Shown is { } pushed ? RouteText.DirectionName(pushed)
+			: "at rest";
+		return (_Shown, _Text) != before;
+	}
+}

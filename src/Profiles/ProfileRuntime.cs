@@ -1,4 +1,21 @@
+using System.Globalization;
+
 namespace SharpSticks.Profiles;
+
+/// <summary>A device of a running profile is lost, back, or can't be told from another one.</summary>
+public sealed record ProfileDeviceEvent
+{
+	public required DeviceEventKind Kind { get; init; }
+
+	/// <summary>The devices of the profile that it is about. More than one only for <see cref="DeviceEventKind.NeedsChoice"/>.</summary>
+	public required ImmutableArray<string> Aliases { get; init; }
+
+	/// <summary>Only for <see cref="DeviceEventKind.Reconnected"/>.</summary>
+	public DeviceRebind? Match { get; init; }
+
+	/// <summary>Only for <see cref="DeviceEventKind.NeedsChoice"/>: the connected devices that could be meant.</summary>
+	public ImmutableArray<InputDeviceIdentity> Candidates { get; init; } = [];
+}
 
 /// <summary>A profile that is ready to run in this process.</summary>
 public sealed class ProfileRuntime<TInputDevice, TOutputDevice> : IDisposable
@@ -9,6 +26,7 @@ public sealed class ProfileRuntime<TInputDevice, TOutputDevice> : IDisposable
 	private readonly HeldInputSynthesizer? _HeldInputs;
 	private readonly ImmutableArray<RouteOrigin> _Origins;
 	private readonly ImmutableDictionary<int, string> _Aliases;
+	private DeviceSupervisor<TInputDevice, TOutputDevice>? _Supervisor;
 
 	/// <summary>Empty once a reporter owns them.</summary>
 	private ImmutableArray<JoystickDevice> _UnusedDevices;
@@ -18,6 +36,63 @@ public sealed class ProfileRuntime<TInputDevice, TOutputDevice> : IDisposable
 
 	/// <summary>The outputs outlive this state of the profile.</summary>
 	internal bool KeepsOutputs { get; init; }
+
+	/// <summary>Makes a curve of the profile with other numbers. Null if the profile wasn't built for live tuning.</summary>
+	internal Func<string, ModifierDto, IAxisModifier>? CompileTuned { get; init; }
+
+	/// <summary>The profile as it was built. Only with <see cref="CompileTuned"/>.</summary>
+	internal ProfileDocument? Document { get; init; }
+
+	/// <summary>The curves that were tuned, as they are now. Guarded by itself.</summary>
+	private readonly Dictionary<string, ModifierDto> _Tuned = new(StringComparer.Ordinal);
+
+	/// <summary>One frame, for tests.</summary>
+	internal void ProcessFrame() => _Runtime.ProcessFrame();
+
+	/// <summary>Whether <see cref="TryTune"/> can do anything, see <see cref="ProfileBuildSettings.EnableLiveTuning"/>.</summary>
+	public bool IsTunable => CompileTuned is not null;
+
+	/// <summary>
+	/// Gives a curve of the running profile other numbers, from the next frame on. The profile's file stays as it
+	/// is. Can be called from any thread.
+	/// </summary>
+	/// <param name="curveId">The curve's name, see <see cref="CurveTunes"/>.</param>
+	/// <param name="values">The numbers that change, by the names they have in a profile. The others stay.</param>
+	/// <returns>False if the profile wasn't built for it, has no such curve, or the numbers can't be taken without building it again.</returns>
+	public bool TryTune(string curveId, IReadOnlyDictionary<string, double> values)
+	{
+		if (CompileTuned is not { } compile || Document is not { } document || _Runtime is not ITunableRuntime tunable)
+		{
+			return false;
+		}
+
+		lock (_Tuned)
+		{
+			if ((_Tuned.GetValueOrDefault(curveId) ?? CurveTunes.Find(document, curveId)) is not { } current
+			    || CurveTunes.With(current, values, out _) is not { } changed)
+			{
+				return false;
+			}
+
+			IAxisModifier modifier;
+			try
+			{
+				modifier = compile(curveId, changed);
+			}
+			catch (Exception exception) when (exception is ProfileException or InvalidOperationException or ArgumentException or KeyNotFoundException)
+			{
+				return false;
+			}
+
+			if (!tunable.TryTune(curveId, modifier))
+			{
+				return false;
+			}
+
+			_Tuned[curveId] = changed;
+			return true;
+		}
+	}
 
 	/// <param name="runtime">What runs.</param>
 	/// <param name="heldInputs">What it holds down.</param>
@@ -37,6 +112,63 @@ public sealed class ProfileRuntime<TInputDevice, TOutputDevice> : IDisposable
 
 	/// <summary>The computed sources of the profile. Only live values need them.</summary>
 	internal ImmutableArray<ComputedOrigin> ComputedSources { get; init; } = [];
+
+	/// <summary>Finds and opens the devices. Without it, a device that is lost stays lost.</summary>
+	internal IJoystickDeviceFactory<TInputDevice>? Inputs { get; init; }
+
+	/// <summary>What each device id stands for, as the profile says it.</summary>
+	internal IReadOnlyDictionary<int, InputDeviceIdentity>? Identities { get; init; }
+
+	/// <summary>Connected devices that belong to other devices of the profile, so that they are never taken for a missing one.</summary>
+	internal ImmutableArray<InputDeviceIdentity> Reserved { get; init; } = [];
+
+	/// <summary>
+	/// The devices that routes read and that were not connected when the profile was built. Their inputs count as let
+	/// go until they appear (library design, section 6b).
+	/// </summary>
+	public ImmutableArray<string> MissingDevices { get; internal init; } = [];
+
+	/// <summary>
+	/// A device is lost or back, or the user has to say which one it is. Raised on a thread of its own while
+	/// the profile runs. "Back" is only said after a frame has read the device.
+	/// </summary>
+	public event Action<ProfileDeviceEvent>? DeviceChanged;
+
+	/// <summary>The user's answer to <see cref="DeviceEventKind.NeedsChoice"/>. Does nothing for a device that no route reads.</summary>
+	public void AssignDevice(string alias, Guid instanceGuid)
+	{
+		foreach (var (id, known) in _Aliases)
+		{
+			if (known == alias && _Runtime.DeviceSlotIds.Contains(id))
+			{
+				_Supervisor?.Assign(id, instanceGuid);
+			}
+		}
+	}
+
+	private void WatchDevices()
+	{
+		if (_Supervisor is not null || Inputs is not { } inputs)
+		{
+			return;
+		}
+
+		var reserved = Reserved;
+		_Supervisor = new(_Runtime, inputs, inputs.WatchDevices(), new()
+		{
+			Identities = Identities,
+			IsIgnored = device => VirtualOutputProducts.IsVirtualOutput(device.ProductGuid)
+				|| (device.InstanceGuid != Guid.Empty
+				    && reserved.Any(other => other.ProductGuid == device.ProductGuid && other.InstanceGuid == device.InstanceGuid)),
+		});
+		_Supervisor.Changed += change => DeviceChanged?.Invoke(new()
+		{
+			Kind = change.Kind,
+			Aliases = [..change.Slots.Select(id => _Aliases.GetValueOrDefault(id, id.ToString(CultureInfo.InvariantCulture)))],
+			Match = change.Match,
+			Candidates = change.Candidates,
+		});
+	}
 
 	/// <summary>
 	/// Makes the profile's live values available. Call it once and before <see cref="Run"/>. Nothing is
@@ -76,6 +208,15 @@ public sealed class ProfileRuntime<TInputDevice, TOutputDevice> : IDisposable
 	/// <inheritdoc cref="IHandoverRuntime.ReclaimOutputs"/>
 	public void ReclaimOutputs() => ((IHandoverRuntime)_Runtime).ReclaimOutputs();
 
+	/// <inheritdoc cref="IHandoverRuntime.CaptureHandover"/>
+	public RuntimeHandover CaptureHandover() => ((IHandoverRuntime)_Runtime).CaptureHandover();
+
+	/// <summary>
+	/// Takes the place of the profile's process before this one, which has given its outputs up. Build this one with
+	/// <see cref="ProfileBuildSettings.KeepOutputValues"/>. See <see cref="IHandoverRuntime.TakeOver"/>.
+	/// </summary>
+	public void TakeOver(RuntimeHandover handover) => ((IHandoverRuntime)_Runtime).TakeOver(handover);
+
 	/// <summary>
 	/// While true, keys and mouse actions are worked out and shown to an editor, and not sent. Output devices still
 	/// get everything. From any thread. Give <see cref="ProfileRunOptions.Pause"/> too, so that it takes effect at once.
@@ -105,6 +246,7 @@ public sealed class ProfileRuntime<TInputDevice, TOutputDevice> : IDisposable
 	{
 		try
 		{
+			WatchDevices();
 			_Runtime.Run(cancellationToken);
 		}
 		finally
@@ -118,6 +260,7 @@ public sealed class ProfileRuntime<TInputDevice, TOutputDevice> : IDisposable
 
 	public void Dispose()
 	{
+		_Supervisor?.Dispose();
 		_Runtime.Dispose();
 		foreach (var device in OwnedInputs)
 		{
@@ -150,7 +293,7 @@ public static class ProfileRuntime
 	/// <param name="profile">The profile and its devices.</param>
 	/// <param name="customTypes">The custom types this program contains.</param>
 	/// <param name="options">How whoever runs it steers it.</param>
-	/// <exception cref="ProfileException">The profile has errors, or a device is not connected.</exception>
+	/// <exception cref="ProfileException">The profile has errors.</exception>
 	public static ProfileRuntime<TInputDevice, TOutputDevice> Build<TInputDevice, TOutputDevice>(
 		LoadedProfile profile, CustomKinds? customTypes = null, ProfileRunOptions? options = null)
 		where TInputDevice : JoystickDevice, IJoystickDeviceWithFactory<TInputDevice>
@@ -219,26 +362,13 @@ public static class ProfileRuntime
 		where TOutputDevice : OutputDevice
 	{
 		var deviceIds = DeviceMatching.AssignIds(profile.Devices, DeviceMatching.CurrentPlatform);
-		var compiled = ProfileCompiler.Compile(profile, deviceIds, customTypes);
+		var isTunable = settings?.EnableLiveTuning ?? false;
+		var compiled = ProfileCompiler.Compile(profile, deviceIds, customTypes, isTunable);
 
 		using var connected = inputs.EnumerateConnectedInputDevices();
 		var connectedIds = connected.Select(static device => device.DeviceId).ToHashSet();
-		ProfileProblem[] missing =
-		[
-			..from alias in compiled.UsedDevices
-			where !connectedIds.Contains(deviceIds[alias])
-			select new ProfileProblem
-			{
-				Severity = ProblemSeverity.Error,
-				Code = "device.not-connected",
-				Path = $"devices.{alias}",
-				Message = $"'{profile.Devices[alias].Name ?? alias}' is not connected.",
-			},
-		];
-		if (missing.Length > 0)
-		{
-			throw new ProfileException([..missing]);
-		}
+		// A device that isn't there is no reason not to start: the others work, and it is bound when it appears.
+		ImmutableArray<string> missing = [..compiled.UsedDevices.Where(alias => !connectedIds.Contains(deviceIds[alias]))];
 
 		// Kept away from the runtime, which would close them. Its loop shouldn't wake up for them either.
 		var usedIds = compiled.UsedDevices.Select(alias => deviceIds[alias]).ToHashSet();
@@ -279,7 +409,14 @@ public static class ProfileRuntime
 			ComputedSources = compiled.ComputedSources,
 			KeepsOutputs = kept is not null,
 			Pause = options?.Pause,
+			Document = isTunable ? profile.Document : null,
+			CompileTuned = isTunable ? (id, modifier) => ProfileCompiler.CompileTuned(profile, deviceIds, customTypes, id, modifier) : null,
 			OwnedInputs = kept is not null ? [..used] : [],
+			Inputs = inputs,
+			Identities = DeviceMatching.Declare(profile.Devices, deviceIds, DeviceMatching.CurrentPlatform)
+				.ToDictionary(static device => device.DeviceId, static device => device.Identity),
+			Reserved = [..unused.Select(static device => new InputDeviceIdentity { ProductName = device.Name, ProductGuid = device.ProductGuid, InstanceGuid = device.InstanceGuid })],
+			MissingDevices = missing,
 		};
 
 		RuntimeBuilder.BuildOptions<TInputDevice, TOutputDevice> Options() => new()
@@ -288,12 +425,13 @@ public static class ProfileRuntime
 			OutputDeviceFactory = kept?.Devices ?? outputs,
 			DeviceOwnership = kept is not null ? DeviceOwnership.Caller : DeviceOwnership.Runtime,
 			KeepOutputValues = settings?.KeepOutputValues ?? false,
-			EnableLiveTuning = settings?.EnableLiveTuning ?? false,
+			EnableLiveTuning = isTunable,
 			InputSynthesizer = heldInputs,
 			// Linux needs permissions for it, which not every profile should ask for.
 			InitializeInputSynthesizer = compiled.SynthesizesInput,
 			HostInput = inputs.HostInput,
 			ConnectedDevices = used,
+			MissingDevices = OutputAbstractions.MissingDevices.Unavailable,
 			MainLayer = compiled.MainLayer,
 			Layers = compiled.Layers,
 			Routes = compiled.Routes,

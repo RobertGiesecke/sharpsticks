@@ -323,6 +323,12 @@
 	/// <summary>What the Devices tab has selected that can't have pictures, in the words of why.</summary>
 	private string? Blank()
 	{
+		// The pictures of a shared device file are in that file, with its devices (SharedDevices).
+		if (Work.Document is { DeviceFile: { } file, Devices: null })
+		{
+			return $"The devices of this profile are in the shared file {file}, which is missing or can’t be read.";
+		}
+
 		return Tab != EditorTab.Devices ? null : DevicesView.Of(Work).Selected switch
 		{
 			{ Section: DevicesSection.Outputs or DevicesSection.OtherOutputs } => "Pictures are for input devices.",

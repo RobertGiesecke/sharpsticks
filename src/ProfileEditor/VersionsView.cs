@@ -306,7 +306,24 @@ public sealed class VersionsView
 	}
 
 	private ProfileDocument? DocumentOf(ListedVersion? version) =>
-		version is not null && _Documents.TryGetValue(version.Id, out var asked) && asked.IsCompletedSuccessfully ? asked.Result : null;
+		version is not null && _Documents.TryGetValue(version.Id, out var asked) && asked.IsCompletedSuccessfully ? WithDevicesOfNow(version.Id, asked.Result) : null;
+
+	/// <summary>
+	/// A version that uses the shared device file of the profile has that file's devices as they are now, also after
+	/// they were changed: they are not part of a version, so they are never a difference to it.
+	/// </summary>
+	private ProfileDocument? WithDevicesOfNow(string id, ProfileDocument? document)
+	{
+		var now = _Work.Document;
+		if (document?.DeviceFile is not { } file || !string.Equals(file, now.DeviceFile, StringComparison.OrdinalIgnoreCase) || ReferenceEquals(document.Devices, now.Devices))
+		{
+			return document;
+		}
+
+		var current = SharedDevices.Current.WithDevices(document, now.Devices);
+		_Documents[id] = Task.FromResult<ProfileDocument?>(current);
+		return current;
+	}
 
 	/// <summary>How many items a version changed since the one before it. Null if that isn't known or there is none.</summary>
 	public int? ChangedIn(ListedVersion version) => Before(version) is { } before && _Changed.TryGetValue((version.Id, before.Id), out var count) ? count : null;

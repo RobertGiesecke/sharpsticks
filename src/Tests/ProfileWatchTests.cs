@@ -93,6 +93,7 @@ public sealed class ProfileWatchTests : IAsyncDisposable
 			    "throttle": { "name": "Throttle", "identities": {
 			        "windows": { "productName": "Throttle", "productGuid": "00000002-0000-0000-0000-504944564944" },
 			        "linux": { "productName": "Throttle", "productGuid": "00000002-0000-0000-0000-504944564944" } } },
+			    "rudder": { "name": "Rudder" },
 			    "pedals": { "name": "Pedals", "identities": {
 			        "windows": { "productName": "Pedals", "productGuid": "00000003-0000-0000-0000-504944564944" },
 			        "linux": { "productName": "Pedals", "productGuid": "00000003-0000-0000-0000-504944564944" } } },
@@ -150,7 +151,7 @@ public sealed class ProfileWatchTests : IAsyncDisposable
 			log($"+{name}");
 			_Loop = Task.Factory.StartNew(() =>
 			{
-				var host = new SupervisedRunnerHost(new StreamReader(commands), messages);
+				var host = new SupervisedRunnerHost(new StreamReader(commands), messages, command.Steering) { Handover = RunnerMessage.ToHandover(command.Handover) };
 				if (command.IsWatch)
 				{
 					RunnerLoop.Run(() =>
@@ -187,7 +188,8 @@ public sealed class ProfileWatchTests : IAsyncDisposable
 
 						try
 						{
-							return ProfileRuntime.Build(LoadedProfile.Load(command.Path), Fakes.InputDeviceFactory, _Outputs, kept: kept);
+							return ProfileRuntime.Build(LoadedProfile.Load(command.Path), Fakes.InputDeviceFactory, _Outputs, kept: kept,
+								settings: new() { EnableLiveTuning = host.WantsTuning, KeepOutputValues = host.Handover is not null }, options: host.Options);
 						}
 						catch (Exception exception)
 						{
@@ -634,6 +636,105 @@ public sealed class ProfileWatchTests : IAsyncDisposable
 		Assert.Equal("KeyUp C", run.Synthesizer.Events.Select(static e => $"{e.Kind} {e.Key}").Last());
 	}
 
+	/// <summary>The profile is built for tuning by the first numbers that come, in its process, and what is held stays down.</summary>
+	[Fact]
+	public void Tune_ChangesTheRunningCurve_UntilTheNextApply()
+	{
+		var run = Run();
+		Until(() => run.Builds == 1 && _Supervisor.Current is not null, "The profile does not run.");
+		Action<Child> hold = static child =>
+		{
+			child.Stick.PressButton(1);
+			child.Stick.PressButton(6);
+			child.Stick.SetAxisValue(Axis.Y, 0.8);
+		};
+		hold(run);
+		run.Plugged = hold;
+		Until(() => Math.Abs(run.Output.GetAxisValue(Axis.Y) - 0.4) < 1e-9 && run.Output.GetButtonState(1), "The profile does not react.");
+		var changes = run.Output.ButtonChanges;
+
+		Assert.True(_Supervisor.Tune(Entry(), new("route:pitch/pressed", new() { ["max"] = 0.25 })));
+
+		Until(() => Math.Abs(run.Output.GetAxisValue(Axis.Y) - 0.2) < 1e-9, "The curve did not change.");
+		Assert.Equal(2, run.Builds);
+		Assert.Equal(changes, run.Output.ButtonChanges);
+		AssertNothingStarts();
+
+		// From now on without building anything.
+		Assert.True(_Supervisor.Tune(Entry(), new("route:pitch/pressed", new() { ["max"] = 1.0 })));
+		Until(() => Math.Abs(run.Output.GetAxisValue(Axis.Y) - 0.8) < 1e-9, "The curve did not change again.");
+		Assert.Equal(2, run.Builds);
+
+		// The file knows nothing of it: after an Apply the profile is what the file says.
+		Edit(_Halved);
+		_Supervisor.SwitchToAsync(Entry()).Wait(_Patience, TestContext.Current.CancellationToken);
+		Until(() => run.Builds == 3 && Math.Abs(run.Output.GetAxisValue(Axis.Y) - 0.4) < 1e-9, "The tuned numbers stayed.");
+		Assert.True(_Supervisor.Tune(Entry(), new("route:pitch/pressed", new() { ["max"] = 0.5, ["exponent"] = 2.0 })));
+		Until(() => Math.Abs(run.Output.GetAxisValue(Axis.Y) - 0.32) < 1e-9, "The new state takes no numbers.");
+		Assert.Equal(3, run.Builds);
+		Assert.Empty(_Failures);
+	}
+
+	/// <summary>A paused profile holds nothing. The state that is built for tuning takes over paused, and has the numbers when it goes on.</summary>
+	[Fact]
+	public void Tune_WhileTheProfileIsPaused_PressesNothing_AndCountsWhenItGoesOn()
+	{
+		var run = Run();
+		Until(() => run.Builds == 1 && _Supervisor.Current is not null, "The profile does not run.");
+		Action<Child> hold = static child =>
+		{
+			child.Stick.PressButton(1);
+			child.Stick.PressButton(6);
+			child.Stick.SetAxisValue(Axis.Y, 0.8);
+		};
+		hold(run);
+		run.Plugged = hold;
+		Until(() => Math.Abs(run.Output.GetAxisValue(Axis.Y) - 0.4) < 1e-9 && run.Output.GetButtonState(1), "The profile does not react.");
+
+		_Supervisor.Steer(new(IsPaused: true, HoldsInputBack: false));
+		Until(() => !run.Output.GetButtonState(1), "The profile did not pause.");
+		var changes = run.Output.ButtonChanges;
+
+		Assert.True(_Supervisor.Tune(Entry(), new("route:pitch/pressed", new() { ["max"] = 0.25 })));
+		Until(() => run.Builds == 2, "The profile was not built for tuning.");
+		Thread.Sleep(100);
+		Assert.False(run.Output.GetButtonState(1));
+		Assert.Equal(changes, run.Output.ButtonChanges);
+
+		_Supervisor.Steer(default);
+		Until(() => run.Output.GetButtonState(1) && Math.Abs(run.Output.GetAxisValue(Axis.Y) - 0.2) < 1e-9, "The tuned curve does not count.");
+		AssertNothingStarts();
+		Assert.Empty(_Failures);
+	}
+
+	[Fact]
+	public void ApplyWithOtherDevices_WhileTheProfileIsPaused_StartsTheNewProcessPaused()
+	{
+		var run = Run();
+		Until(() => run.Builds == 1 && _Supervisor.Current is not null, "The profile does not run.");
+		run.Stick.PressButton(1);
+		Until(() => run.Output.GetButtonState(1), "The button was not pressed.");
+		_Supervisor.Steer(new(IsPaused: true, HoldsInputBack: false));
+		Until(() => !run.Output.GetButtonState(1), "The profile did not pause.");
+
+		Edit(_Routes, OtherPedals);
+		Assert.True(_Supervisor.SwitchToAsync(Entry()).Wait(_Patience, TestContext.Current.CancellationToken));
+		var second = NextChild();
+
+		Until(() => run.HasEnded, "The old process goes on.");
+		Assert.True(second.Command.Steering.IsPaused);
+		Assert.True(_Supervisor.Steering.IsPaused);
+		Assert.True(RunnerMessage.ToHandover(second.Command.Handover)!.IsPaused);
+		// Somebody holds the button on the new one's stick too. Paused, that presses nothing.
+		second.Stick.PressButton(1);
+		Thread.Sleep(100);
+		Assert.Equal(0, second.Output.ButtonChanges);
+
+		_Supervisor.Steer(default);
+		Until(() => second.Output.GetButtonState(1), "The new process does not go on.");
+		Assert.Empty(_Failures);
+	}
+
 	[Fact]
 	public void ApplyThatCantBeBuilt_LeavesTheProfileRunning_AndSaysWhy()
 	{
@@ -642,12 +743,12 @@ public sealed class ProfileWatchTests : IAsyncDisposable
 		run.Stick.PressButton(1);
 		Until(() => run.Output.GetButtonState(1), "The button was not pressed.");
 
-		// The pedals are not connected. The validator can't know that.
-		Edit(_Routes + "," + AxisRoute("yaw", target: "z").Replace("\"stick\"", "\"pedals\""));
+		// The rudder was never assigned to a device. One that is only not connected would not stop it.
+		Edit(_Routes + "," + AxisRoute("yaw", target: "z").Replace("\"stick\"", "\"rudder\""));
 		_Supervisor.SwitchToAsync(Entry()).Wait(_Patience, TestContext.Current.CancellationToken);
 
 		Until(() => !_Failures.IsEmpty, "Nobody was told.");
-		Assert.Contains("Pedals", Assert.Single(_Failures));
+		Assert.Contains("Rudder", Assert.Single(_Failures));
 		Assert.False(run.HasEnded);
 		Assert.True(run.Output.GetButtonState(1));
 		Assert.NotNull(_Supervisor.Current);
@@ -672,6 +773,78 @@ public sealed class ProfileWatchTests : IAsyncDisposable
 
 		Assert.NotSame(run, second);
 		Assert.True(run.HasEnded);
+	}
+
+	/// <summary>The pedals become another product: the registry of declared devices is process-wide, so that needs another process.</summary>
+	private static string OtherPedals(string text) => text.Replace("00000003-0000", "00000004-0000");
+
+	[Fact]
+	public void ApplyWithOtherDevices_GivesTheOutputsToANewProcess_AsTheyAre()
+	{
+		var run = Run();
+		Until(() => run.Builds == 1 && _Supervisor.Current is not null, "The profile does not run.");
+		run.Stick.PressButton(1);
+		run.Stick.PressButton(3);
+		run.Stick.PressButton(8);
+		Until(() => run.Output.GetButtonState(1) && run.Synthesizer.Events.Count > 0, "The buttons were not pressed.");
+		var changes = run.Output.ButtonChanges;
+
+		Edit(_Routes, OtherPedals);
+		Assert.False(_Supervisor.CanTakeOver(Entry()));
+		Assert.True(_Supervisor.SwitchToAsync(Entry()).Wait(_Patience, TestContext.Current.CancellationToken));
+		var second = NextChild();
+
+		Until(() => run.HasEnded, "The old process goes on.");
+		Assert.False(second.HasEnded);
+		Assert.Equal(Entry().Path, _Supervisor.Current?.Path);
+		Assert.Empty(_Failures);
+		// The old one let go of its key, but of no button: its device was given up as it was.
+		Assert.Equal(["KeyDown A", "KeyUp A"], run.Synthesizer.Events.Select(static e => $"{e.Kind} {e.Key}"));
+		Assert.Equal(changes, run.Output.ButtonChanges);
+		Assert.True(run.Output.IsReleased);
+		// It said where it was.
+		var handover = RunnerMessage.ToHandover(second.Command.Handover);
+		Assert.NotNull(handover);
+		Assert.Equal(["main", "cruise"], handover.Layers);
+		Assert.Equal([new HeldOutputButton(1, 1)], handover.HeldButtons);
+		// Nobody holds the button on the new one's stick, so the new one lets go of it.
+		Assert.Equal(1, second.Output.ButtonWrites);
+		Assert.False(second.Output.GetButtonState(1));
+
+		second.Stick.SetAxisValue(Axis.X, 0.5);
+		Until(() => Math.Abs(second.Output.GetAxisValue(Axis.X) - 0.5) < 1e-9, "The new process does not run.");
+	}
+
+	[Fact]
+	public void ApplyWithOtherDevices_ThatCantBeBuilt_GivesTheOutputsBack()
+	{
+		var run = Run();
+		Until(() => run.Builds == 1 && _Supervisor.Current is not null, "The profile does not run.");
+		run.Stick.PressButton(1);
+		Until(() => run.Output.GetButtonState(1), "The button was not pressed.");
+		var changes = run.Output.ButtonChanges;
+
+		// The rudder was never assigned to a device. One that is only not connected would not stop it.
+		Edit(_Routes + "," + AxisRoute("yaw", target: "z").Replace("\"stick\"", "\"rudder\""), OtherPedals);
+		Assert.True(_Supervisor.SwitchToAsync(Entry()).Wait(_Patience, TestContext.Current.CancellationToken));
+		var second = NextChild();
+
+		Until(() => second.HasEnded, "The new process goes on.");
+		Until(() => !_Failures.IsEmpty, "Nobody was told.");
+		Assert.Contains("Rudder", Assert.Single(_Failures));
+		Assert.False(run.HasEnded);
+		Assert.NotNull(_Supervisor.Current);
+		// The old one has its device back and goes on. The button was never let go.
+		Until(() => !run.Output.IsReleased, "The old process did not take its outputs back.");
+		run.Stick.SetAxisValue(Axis.X, 0.5);
+		Until(() => Math.Abs(run.Output.GetAxisValue(Axis.X) - 0.5) < 1e-9, "The old process does not run anymore.");
+		Assert.True(run.Output.GetButtonState(1));
+		Assert.Equal(changes, run.Output.ButtonChanges);
+
+		// It is still the profile's process: an Apply that it can take is taken by it.
+		Edit(_Halved);
+		_Supervisor.SwitchToAsync(Entry()).Wait(_Patience, TestContext.Current.CancellationToken);
+		Assert.True(run.HasEnded || !run.Output.IsReleased);
 	}
 
 	[Fact]
@@ -884,8 +1057,8 @@ public sealed class ProfileWatchTests : IAsyncDisposable
 		var old = NextChild();
 		page.Next("telemetry");
 
-		// The pedals are not connected.
-		Edit(AxisRoute().Replace("\"stick\"", "\"pedals\""));
+		// The rudder was never assigned to a device. One that is only not connected would not stop it.
+		Edit(AxisRoute().Replace("\"stick\"", "\"rudder\""));
 		Until(() => old.HasEnded, "It goes on with values that aren't true anymore.");
 		AssertNothingStarts();
 		Edit(_Halved);
@@ -932,7 +1105,7 @@ public sealed class ProfileWatchTests : IAsyncDisposable
 	[Fact]
 	public void WatcherThatFails_IsNotStartedOverAndOver()
 	{
-		Save("test", AxisRoute().Replace("\"stick\"", "\"pedals\""));
+		Save("test", AxisRoute().Replace("\"stick\"", "\"rudder\""));
 		var page = new Page(_Hub);
 		page.Subscribe("test", ["roll"]);
 		var watcher = NextChild();
