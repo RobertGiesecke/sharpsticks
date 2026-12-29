@@ -73,6 +73,13 @@ public static class ModeDom
 		element?.InvokeVoid("scrollIntoView", new Dictionary<string, string> { ["block"] = "nearest" });
 	}
 
+	/// <summary>Scrolls the element to the top of its list.</summary>
+	public static void Top(IJSRuntime js, string elementId)
+	{
+		using var element = Find(js, elementId);
+		element?.InvokeVoid("scrollIntoView", new Dictionary<string, string> { ["block"] = "start" });
+	}
+
 	/// <summary>How far a list is scrolled.</summary>
 	public static double ScrollTop(IJSRuntime js, string elementId)
 	{

@@ -13,9 +13,10 @@
 .ss .row.dv:has(.live-moved) { box-shadow: inset 3px 0 var(--ac); }
 .ss .row.dv .live-moved { display: none; }
 /* Where an axis is now, below its range: a thin line that is always there, so nothing moves when the values come. */
-.ss .live-axis { grid-column: 1 / -1; display: grid; grid-template-columns: 40px minmax(0, 1fr) 40px; gap: 8px; align-items: center; height: 16px; }
-.ss .live-axis > .m { font-size: 11px; text-align: right; }
-.ss .live-axis > .m:last-child { text-align: left; }
+/* On the columns of the axis above it: the raw value below the name, the bar up to the end of the range, what is read below "Rests at". */
+.ss .live-axis { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: center; height: 16px; }
+.ss .live-axis > .m { font-size: 11px; }
+.ss .live-axis > .live-track { grid-column: 2 / 4; }
 .ss .live-track { position: relative; height: 8px; }
 .ss .live-track > .live-bar { position: absolute; inset: 1px 0; background: var(--up); border: 1px solid var(--line); }
 .ss .live-track > b { position: absolute; width: 2px; margin-left: -1px; }
@@ -24,13 +25,16 @@
 .ss .live-device { font-size: 12px; min-height: 18px; }
 .ss .axis-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .ss .axis-head .q { height: 18px; }
+.ss .axis-each { grid-column: 1 / 3; display: flex; align-items: center; gap: 8px; }
+.ss .axis-each .q { height: 18px; }
 /* Below its field, because there is no room beside it. */
 .ss .rest-now { grid-column: 2 / -1; justify-self: start; height: 22px; line-height: 22px; }
 .ss .rest-room { grid-column: 1 / -1; height: 22px; }
 .ss .rest-now .q { padding: 0 4px; }
-.ss .rest-row { grid-column: 2 / -1; display: flex; gap: 8px; align-items: center; }
-.ss .rest-row select { width: 132px; }
-.ss .rest-row input { width: 72px; }
+/* The number of another position is below its choice, in the same column. */
+.ss .rest-at { display: contents; }
+.ss .rest-at input { grid-column: -2 / -1; }
+.ss .rest-label { justify-self: end; }
 /* How a route reads its axis has longer texts than the numbers beside it. */
 .ss aside .settings .wide { grid-column: span 2; }
 .ss aside .settings .missing { color: var(--bad); border-color: var(--bad); }
@@ -41,12 +45,37 @@
 .ss .hold-test { padding: 4px 12px 12px; display: flex; gap: 10px; align-items: center; }
 .ss .hold-test button { touch-action: none; user-select: none; }
 .ss .axis-details > label {display: grid; grid-template-columns: 52px 1fr; gap: 8px; align-items: center; }
-.ss .axis-rest { display: grid; grid-template-columns: 52px minmax(0, 1fr); gap: 8px; align-items: center; }
+.ss .axis-rest { display: grid; grid-template-columns: 52px 132px minmax(0, 1fr) 88px; gap: 4px 8px; align-items: center; }
 .ss .axis-details > .q { text-align: left; padding: 0; }
 .ss .axis-details .computed-type { grid-column: 2 / -1; }
 .ss .axis-details > .custom-form, .ss .axis-details > .custom-needs, .ss .axis-details > .note { padding: 0; margin: 0; }
 .ss .computed-refused { margin: 0; }
 .ss .computed-remove { align-self: flex-start; }
+/* The States tab. */
+.ss .state-adds { margin-left: auto; display: flex; gap: 4px; }
+/* Beside six tabs there is no room for them on a narrow page, so they get a line of their own. */
+@media (max-width: 1440px) {
+	.ss main > .h:has(> .state-adds) { height: auto; min-height: 28px; flex-wrap: wrap; row-gap: 3px; padding-block: 2px; }
+}
+/* The narrowest page that is supported: "Add route" stays whole. */
+@media (max-width: 1240px) {
+	.ss main > .h { gap: 4px; }
+	.ss main > .h > .b { padding: 0 5px; }
+	.ss main > .h > #routes-mode { min-width: 30px; }
+}
+.ss .state-about { margin-left: 8px; }
+.ss .state-text .q { padding: 0; }
+.ss .state-text #state-input { margin-left: 8px; }
+.ss aside .state-zone { padding: 0; }
+.ss .state-edges { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 6px; }
+.ss .state-foot { display: flex; align-items: center; gap: 12px; }
+.ss .state-foot > label { display: flex; align-items: center; gap: 6px; }
+.ss .state-foot > .b { margin-left: auto; }
+.ss .state-problem { margin: 0; }
+.ss .states-of, .ss .read-back { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; }
+.ss .states-of .q, .ss .read-back .q, .ss aside .zone-state .q { padding: 0; }
+.ss aside .zone-state { grid-column: 1 / -1; }
+.ss .problem-mark { flex: none; margin-right: 8px; }
 .ss aside .computed-link { display: block; margin: -4px 12px 6px 72px; padding: 0; text-align: left; }
 /* As high as the slider it replaces, so that nothing below moves when the route goes on or off. */
 .ss aside .live-note { min-height: 28px; grid-template-columns: auto auto 1fr; }

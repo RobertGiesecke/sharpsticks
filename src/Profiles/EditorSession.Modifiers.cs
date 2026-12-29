@@ -2,7 +2,7 @@ using System.Text.Json;
 
 namespace SharpSticks.Profiles;
 
-// Modifiers that the page keeps open, so that it can show what they remember. They end with the page.
+// Modifiers, computed inputs and macro steps that the page keeps open, so that it can show what they remember. They end with the page.
 public sealed partial class EditorSession
 {
 	private const int MaxModifiers = 64;
@@ -12,6 +12,7 @@ public sealed partial class EditorSession
 	private sealed class PageModifier
 	{
 		public required long Number { get; init; }
+		public required SimulatedKind Kind { get; init; }
 		public required string ProfileId { get; init; }
 		public required string Branch { get; init; }
 
@@ -21,6 +22,7 @@ public sealed partial class EditorSession
 		/// <summary>It is in the app and not in the program with the user's code.</summary>
 		public bool IsHere { get; set; }
 
+		// A computed input or a step has the same methods.
 		public IOpenModifier Modifier { get; set; } = null!;
 	}
 
@@ -33,18 +35,34 @@ public sealed partial class EditorSession
 	private string? Modifiers(string type, JsonElement root, long? id) => type switch
 	{
 		"modifier.simulate" => Simulate(root, id),
-		"modifier.open" => OpenModifier(root, id),
-		"modifier.step" => StepModifier(root, id),
+		"modifier.open" => OpenPart(root, id, SimulatedKind.Modifier),
+		"modifier.step" => StepPart(root, id, SimulatedKind.Modifier),
 		"modifier.sweep" => SweepModifier(root, id),
-		"modifier.set" => SetModifier(root, id),
-		"modifier.close" => CloseModifier(root, id),
+		"modifier.set" => SetPart(root, id, SimulatedKind.Modifier),
+		"modifier.close" => ClosePart(root, id, SimulatedKind.Modifier),
+		"source.open" => OpenPart(root, id, SimulatedKind.Source),
+		"source.step" => StepPart(root, id, SimulatedKind.Source),
+		"source.set" => SetPart(root, id, SimulatedKind.Source),
+		"source.close" => ClosePart(root, id, SimulatedKind.Source),
+		"action.open" => OpenPart(root, id, SimulatedKind.Action),
+		"action.step" => StepPart(root, id, SimulatedKind.Action),
+		"action.set" => SetPart(root, id, SimulatedKind.Action),
+		"action.close" => ClosePart(root, id, SimulatedKind.Action),
 		_ => null,
+	};
+
+	/// <summary>In requests and in the codes of errors.</summary>
+	private static string WordOf(SimulatedKind kind) => kind switch
+	{
+		SimulatedKind.Source => "source",
+		SimulatedKind.Action => "action",
+		_ => "modifier",
 	};
 
 	private string Simulate(JsonElement root, long? id)
 	{
 		var sweep = ReadSweep(root);
-		var prepared = PreparedModifier(root);
+		var prepared = PreparedPart(root, SimulatedKind.Modifier);
 		return Later(id, async cancellation =>
 		{
 			var (modifier, _) = await OpenAsync(prepared, ModifierListener.None, cancellation).ConfigureAwait(false);
@@ -52,15 +70,15 @@ public sealed partial class EditorSession
 		});
 	}
 
-	private string OpenModifier(JsonElement root, long? id)
+	private string OpenPart(JsonElement root, long? id, SimulatedKind kind)
 	{
 		if (_Modifiers.Count >= MaxModifiers)
 		{
-			return Error(id, "modifier.many", $"At most {MaxModifiers} modifiers can be open.");
+			return Error(id, $"{WordOf(kind)}.many", $"At most {MaxModifiers} modifiers, computed inputs and steps can be open.");
 		}
 
-		var prepared = PreparedModifier(root);
-		var opened = new PageModifier { Number = ++_LastModifier, ProfileId = ProfileId(root), Branch = BranchOf(root, ProfileId(root)), Name = NameOf(prepared) };
+		var prepared = PreparedPart(root, kind);
+		var opened = new PageModifier { Number = ++_LastModifier, Kind = kind, ProfileId = ProfileId(root), Branch = BranchOf(root, ProfileId(root)), Name = NameOf(prepared) };
 		if (!_ClosesModifiers)
 		{
 			_ClosesModifiers = true;
@@ -98,25 +116,43 @@ public sealed partial class EditorSession
 		json.WriteBoolean("failed", opened.Modifier.Failure is not null);
 	}
 
-	private string StepModifier(JsonElement root, long? id)
+	private string StepPart(JsonElement root, long? id, SimulatedKind kind)
 	{
-		var modifier = Opened(root).Modifier;
+		var modifier = Opened(root, kind).Modifier;
 		var elapsedMs = 4.0;
-		if (!TryNumber(root, "elapsedMs", ref elapsedMs) || elapsedMs is not (>= 0 and <= SimulatedModifier.MaxElapsedMs))
+		if (!TryNumber(root, "elapsedMs", ref elapsedMs) || elapsedMs is not (>= 0 and <= SimulatedPart.MaxElapsedMs))
 		{
-			throw Invalid($"A step takes 0 to {SimulatedModifier.MaxElapsedMs} ms.");
+			throw Invalid($"A step takes 0 to {SimulatedPart.MaxElapsedMs} ms.");
 		}
 
 		var inputs = ReadInputs(root);
+		if (kind == SimulatedKind.Action)
+		{
+			inputs = inputs with { Run = root.TryGetProperty("run", out var run) && run.ValueKind == JsonValueKind.True };
+		}
+
 		return Later(id, async cancellation =>
 		{
 			var step = await modifier.StepAsync(inputs, elapsedMs, cancellation).ConfigureAwait(false);
 			return Reply(id, json =>
 			{
+				if (kind == SimulatedKind.Action)
+				{
+					json.WriteBoolean("running", step.IsRunning);
+					json.WritePropertyName("waitMs");
+					WriteFinite(json, step.WaitMs);
+					json.WritePropertyName("sent");
+					MacroActionJson.ToElement(step.Sent).WriteTo(json);
+					return;
+				}
+
 				json.WritePropertyName("output");
 				WriteFinite(json, step.Output);
-				json.WritePropertyName("blend");
-				WriteFinite(json, step.Blend);
+				if (kind == SimulatedKind.Modifier)
+				{
+					json.WritePropertyName("blend");
+					WriteFinite(json, step.Blend);
+				}
 			});
 		});
 	}
@@ -166,16 +202,16 @@ public sealed partial class EditorSession
 
 	private string SweepModifier(JsonElement root, long? id)
 	{
-		var modifier = Opened(root).Modifier;
+		var modifier = Opened(root, SimulatedKind.Modifier).Modifier;
 		var sweep = ReadSweep(root);
 		return Later(id, async cancellation =>
 			ReplySweep(id, sweep, await modifier.SweepAsync(sweep.From, sweep.To, sweep.Points, cancellation).ConfigureAwait(false)));
 	}
 
-	private string SetModifier(JsonElement root, long? id)
+	private string SetPart(JsonElement root, long? id, SimulatedKind kind)
 	{
-		var opened = Opened(root);
-		var prepared = PreparedModifier(root);
+		var opened = Opened(root, kind);
+		var prepared = PreparedPart(root, kind);
 		return Later(id, async cancellation =>
 		{
 			SimulatedState state;
@@ -193,7 +229,7 @@ public sealed partial class EditorSession
 					if (!_Modifiers.ContainsKey(opened.Number))
 					{
 						modifier.Close();
-						throw UnknownModifier(opened.Number);
+						throw UnknownPart(opened.Number, kind);
 					}
 
 					opened.Modifier.Close();
@@ -218,9 +254,9 @@ public sealed partial class EditorSession
 		});
 	}
 
-	private string CloseModifier(JsonElement root, long? id)
+	private string ClosePart(JsonElement root, long? id, SimulatedKind kind)
 	{
-		var opened = Opened(root);
+		var opened = Opened(root, kind);
 		_Modifiers.Remove(opened.Number);
 		opened.Modifier.Close();
 		return Reply(id, static _ => { });
@@ -280,7 +316,7 @@ public sealed partial class EditorSession
 
 	// ---- Reading requests -----------------------------------------------------------------------
 
-	private PageModifier Opened(JsonElement root)
+	private PageModifier Opened(JsonElement root, SimulatedKind kind)
 	{
 		long number = 0;
 		if (root.TryGetProperty("instance", out var element) && element.ValueKind == JsonValueKind.Number)
@@ -288,20 +324,24 @@ public sealed partial class EditorSession
 			element.TryGetInt64(out number);
 		}
 
-		return _Modifiers.GetValueOrDefault(number) ?? throw UnknownModifier(number);
+		return _Modifiers.GetValueOrDefault(number) is { } opened && opened.Kind == kind ? opened : throw UnknownPart(number, kind);
 	}
 
-	private static ProfileException UnknownModifier(long number) => new(new ProfileProblem
+	private static ProfileException UnknownPart(long number, SimulatedKind kind) => new(new ProfileProblem
 	{
-		Severity = ProblemSeverity.Error, Code = "modifier.unknown", Path = string.Empty, Message = $"There is no open modifier {number}.",
+		Severity = ProblemSeverity.Error, Code = $"{WordOf(kind)}.unknown", Path = string.Empty,
+		Message = $"There is no open {SimulatedText.Of(kind)} {number}.",
 	});
 
-	/// <summary>The <c>modifier</c> of the request, itself or its path in the profile, cut out of the profile.</summary>
-	private LoadedProfile PreparedModifier(JsonElement root)
+	/// <summary>
+	/// The <c>modifier</c>, <c>source</c> or <c>action</c> of the request, itself or its path in the profile, cut out of
+	/// the profile.
+	/// </summary>
+	private LoadedProfile PreparedPart(JsonElement root, SimulatedKind kind)
 	{
-		if (!root.TryGetProperty("modifier", out var element) || element.ValueKind is not (JsonValueKind.Object or JsonValueKind.String))
+		if (!root.TryGetProperty(WordOf(kind), out var element) || element.ValueKind is not (JsonValueKind.Object or JsonValueKind.String))
 		{
-			throw Invalid("The request needs a modifier.");
+			throw Invalid($"The request needs a {WordOf(kind)}.");
 		}
 
 		var profile = NamedProfile(root);
@@ -309,10 +349,15 @@ public sealed partial class EditorSession
 		{
 			if (element.ValueKind == JsonValueKind.String)
 			{
-				element = AtPath(profile.Document, element.GetString()!) ?? throw Invalid($"There is no modifier at '{element.GetString()}'.");
+				element = AtPath(profile.Document, element.GetString()!) ?? throw Invalid($"There is no {SimulatedText.Of(kind)} at '{element.GetString()}'.");
 			}
 
-			return ModifierSimulator.Prepare(profile, element.Deserialize(ProfileJsonContext.Default.ModifierDto)!);
+			return kind switch
+			{
+				SimulatedKind.Source => ModifierSimulator.PrepareSource(profile, element.Deserialize(ProfileJsonContext.Default.ComputedSourceDto)!),
+				SimulatedKind.Action => ModifierSimulator.PrepareAction(profile, element.Deserialize(ProfileJsonContext.Default.MacroActionDto)!),
+				_ => ModifierSimulator.Prepare(profile, element.Deserialize(ProfileJsonContext.Default.ModifierDto)!),
+			};
 		}
 		catch (Exception exception) when (exception is JsonException or NotSupportedException)
 		{
@@ -324,11 +369,18 @@ public sealed partial class EditorSession
 	private static JsonElement? AtPath(ProfileDocument document, string path)
 	{
 		const string curves = "curves.";
-		// The names of shared curves can have dots.
+		const string computed = "computed.";
+		// These names can have dots.
 		if (path.StartsWith(curves, StringComparison.Ordinal)
 		    && document.Curves?.FirstOrDefault(curve => ProfileIds.Comparer.Equals(curve.Key, path[curves.Length..])).Value is { } shared)
 		{
 			return JsonSerializer.SerializeToElement(shared, ProfileJsonContext.Default.ModifierDto);
+		}
+
+		if (path.StartsWith(computed, StringComparison.Ordinal)
+		    && document.Computed?.FirstOrDefault(source => ProfileIds.Comparer.Equals(source.Key, path[computed.Length..])).Value is { } input)
+		{
+			return JsonSerializer.SerializeToElement(input, ProfileJsonContext.Default.ComputedSourceDto);
 		}
 
 		using var json = JsonDocument.Parse(ProfileJson.Write(document));
@@ -350,7 +402,18 @@ public sealed partial class EditorSession
 
 	private static string? NameOf(LoadedProfile prepared)
 	{
-		var modifier = ((AxisRouteDto)prepared.Document.Routes!.Value[0]).Modifier;
+		var route = prepared.Document.Routes!.Value[0];
+		if (route is MacroRouteDto macro)
+		{
+			return (macro.OnPress!.Value[0] as CustomActionDto)?.Type;
+		}
+
+		if (route is ButtonRouteDto { Source: ComputedButtonSourceDto source })
+		{
+			return prepared.Document.Computed![source.Source].Type;
+		}
+
+		var modifier = ((AxisRouteDto)route).Modifier;
 		// Shared ones can lead in a circle, which the validator refuses later.
 		for (var depth = 0; depth < 10 && modifier is CurveReferenceDto reference; depth++)
 		{

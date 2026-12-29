@@ -18,9 +18,25 @@
 {
 	case CustomValueKinds.Ratio or CustomValueKinds.AxisPosition or CustomValueKinds.Exponent or CustomValueKinds.Factor or CustomValueKinds.MouseCounts
 		or CustomValueKinds.PerSecond or CustomValueKinds.Duration or CustomValueKinds.Number or CustomValueKinds.Integer or CustomValueKinds.ButtonNumber:
+		@if (SliderMath.Of(Setting) is { } limits && (Value is null or { ValueKind: JsonValueKind.Number }))
+		{
+			<CustomNumber Id="@id" Name="@name" Kind="limits" Tip="@tip" Css="@css" Invalid="@invalid" ReadOnly="ReadOnly" Placeholder="@Placeholder" OnDone="Work.EndStep"
+			              Value="@(Value?.GetDouble())" Usual="@(Usual is { ValueKind: JsonValueKind.Number } usual ? usual.GetDouble() : null)"
+			              OnChange="@(number => SetNumber(number is { } stored ? CustomText.Number(stored) : null))"/>
+			break;
+		}
+
+		var hears = !ReadOnly && Setting.Value is CustomValueKinds.MouseCounts or CustomValueKinds.ButtonNumber;
 		@* The limits are only for the arrows: a value beyond them stays, with the message why it doesn't work. *@
-		<input id="@id" class="f m @css" type="number" step="@CustomText.Number(NumberStep)" min="@Limit(Setting.Min)" max="@Limit(Setting.Max)" aria-label="@name" title="@tip" aria-invalid="@invalid"
-		       placeholder="@Placeholder" disabled="@ReadOnly" @bind:get="Plain" @bind:set="SetNumber" @onblur="Work.EndStep"/>
+		<div class="@(hears ? "custom-number" : "custom-plain")">
+			<input id="@id" class="f m @css" type="number" step="@CustomText.Number(NumberStep)" min="@Limit(Setting.Min)" max="@Limit(Setting.Max)" aria-label="@name" title="@tip" aria-invalid="@invalid"
+			       placeholder="@Placeholder" disabled="@ReadOnly" @bind:get="Plain" @bind:set="SetNumber" @onblur="Work.EndStep"/>
+			@if (hears)
+			{
+				@* The number of a button by pressing it, and mouse counts by moving the mouse. *@
+				<CustomHear Work="Work" Id="@id" Name="@name" IsCounts="@(Setting.Value == CustomValueKinds.MouseCounts)" Device="@Device" OnPicked="Heard"/>
+			}
+		</div>
 		break;
 	case CustomValueKinds.Boolean:
 		<input id="@id" type="checkbox" class="custom-check" aria-label="@name" title="@tip" disabled="@ReadOnly"
@@ -175,8 +191,17 @@
 		break;
 	default:
 		@* Text, the name of a program, and kinds that a newer library has. *@
-		<input id="@id" class="f @css" aria-label="@name" title="@tip" aria-invalid="@invalid" autocomplete="off" spellcheck="false" disabled="@ReadOnly"
-		       placeholder="@(Placeholder ?? (Setting.Value == CustomValueKinds.Process ? "game.exe" : null))" @bind:get="Plain" @bind:set="SetText" @onblur="Work.EndStep"/>
+		var listsPrograms = Setting.Value == CustomValueKinds.Process && Programs is not null && !ReadOnly;
+		<div class="@(listsPrograms ? "custom-number" : "custom-plain")">
+			<input id="@id" class="f @css" aria-label="@name" title="@tip" aria-invalid="@invalid" autocomplete="off" spellcheck="false" disabled="@ReadOnly"
+			       placeholder="@(Placeholder ?? (Setting.Value == CustomValueKinds.Process ? "game.exe" : null))" @bind:get="Plain" @bind:set="SetText" @onblur="Work.EndStep"/>
+			@if (listsPrograms)
+			{
+				@* The same list as for the programs a profile starts with: what runs now, and what profiles name. *@
+				<button class="b custom-hear" type="button" id="@(id + "-pick")" data-action="@($"Choose a running program for {name}…")" title="Choose one of the programs that run now." @onclick="AskProgram">Choose…</button>
+				<PickerDialog @ref="_Programs"/>
+			}
+		</div>
 		break;
 }
 
@@ -198,6 +223,9 @@
 
 	/// <summary>It is an entry of a list, which always has a value.</summary>
 	[Parameter] public bool IsEntry { get; set; }
+
+	/// <summary>For the number of a button: the device that has it, if the type names the setting with it and that is set.</summary>
+	[Parameter] public string? Device { get; set; }
 
 	/// <summary>What the button says while nothing is chosen.</summary>
 	[Parameter] public string? Empty { get; set; }
@@ -256,6 +284,30 @@
 	};
 
 	private static string? Limit(double? value) => value is { } number ? CustomText.Number(number) : null;
+
+	private PickerDialog? _Programs;
+
+	/// <summary>Lists the programs. Null where the page can't ask for them.</summary>
+	[CascadingParameter] public StartCommands? Programs { get; set; }
+
+	private async Task AskProgram()
+	{
+		var listed = await Programs!.Programs();
+		_Programs?.Open(StartText.Picker(listed, Plain is { Length: > 0 } now ? [now] : [], program =>
+		{
+			Store(JsonValue.Create(program), isTyped: false);
+			Work.EndStep();
+			StateHasChanged();
+		}), CustomText.FieldId(Path));
+	}
+
+	// Not typed: it is there at once and is one step.
+	private void Heard(long number)
+	{
+		Store(JsonValue.Create(number), isTyped: false);
+		Work.EndStep();
+		StateHasChanged();
+	}
 
 	private void SetNumber(string? typed)
 	{

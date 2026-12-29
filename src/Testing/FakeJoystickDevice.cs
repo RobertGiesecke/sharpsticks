@@ -1,5 +1,3 @@
-using Collections.Pooled;
-
 namespace SharpSticks.Testing;
 
 /// <summary>
@@ -11,7 +9,8 @@ namespace SharpSticks.Testing;
 /// </summary>
 public sealed class FakeJoystickDevice : JoystickDevice, IFakeDevice
 {
-	private readonly PooledDictionary<Axis, double> _NormalizedAxes = new();
+	// Arrays of a fixed size, because a test moves the device while a loop reads it on another thread.
+	private readonly double[] _NormalizedAxes = new double[Enum.GetValues<Axis>().Length];
 	private readonly bool[] _Buttons;
 	private HatStates _Hats;
 	private readonly AutoResetEvent _DataAvailable;
@@ -49,11 +48,11 @@ public sealed class FakeJoystickDevice : JoystickDevice, IFakeDevice
 	/// </summary>
 	public void SetAxisValue(Axis axis, double normalizedValue)
 	{
-		_NormalizedAxes[axis] = normalizedValue;
+		_NormalizedAxes[(int)axis] = normalizedValue;
 		_DataAvailable.Set();
 	}
 	
-	public double GetAxisValue(Axis axis) => _NormalizedAxes.GetValueOrDefault(axis);
+	public double GetAxisValue(Axis axis) => _NormalizedAxes[(int)axis];
 
 	/// <summary>When set, the next reads fail with this error, as if the device was unplugged.</summary>
 	public string? FailWith { get; set; }
@@ -162,10 +161,7 @@ public sealed class FakeJoystickDevice : JoystickDevice, IFakeDevice
 		error = null;
 		return true;
 
-		int ToInt(Axis a) =>
-			_NormalizedAxes.TryGetValue(a, out var v)
-				? (int)Math.Round(Math.Clamp(v, -1.0, 1.0) * 32767.0)
-				: 0;
+		int ToInt(Axis a) => (int)Math.Round(Math.Clamp(_NormalizedAxes[(int)a], -1.0, 1.0) * 32767.0);
 	}
 
 	public override double ReadNormalizedAxisValue(in JoystickState state, AxisBinding binding) =>
@@ -173,7 +169,7 @@ public sealed class FakeJoystickDevice : JoystickDevice, IFakeDevice
 
 	public override AxisDebugSample ReadAxisDebugSample(in JoystickState state, AxisBinding binding)
 	{
-		var value = _NormalizedAxes.GetValueOrDefault(binding.Axis, 0.0);
+		var value = _NormalizedAxes[(int)binding.Axis];
 		if (ReadsTravel)
 		{
 			value = AxisArithmetic.Read(AxisArithmetic.FromTravel(value, binding.Mode), binding);
@@ -206,7 +202,6 @@ public sealed class FakeJoystickDevice : JoystickDevice, IFakeDevice
 		}
 
 		_Disposed = true;
-		_NormalizedAxes.Dispose();
 		_DataAvailable.Dispose();
 	}
 }

@@ -9,7 +9,7 @@ public sealed partial class EditorSession
 	public const string TakeOverCause = "takeOver";
 
 	/// <summary>The cause of <c>profile.changed</c> for edits that became the profile without an Apply.</summary>
-	private const string SavedCause = "saved";
+	public const string SavedCause = "saved";
 
 	/// <summary>In how many places the profile has to differ from its newest version before another one is made.</summary>
 	private const int PlacesPerVersion = 10;
@@ -25,14 +25,23 @@ public sealed partial class EditorSession
 
 	/// <summary>The profile's own file gets these edits, and the draft is gone. Under the gate.</summary>
 	/// <param name="by">Doesn't get the event.</param>
+	/// <param name="later">Edits made since then, which stay a draft.</param>
 	/// <returns>What is stored now, and its serial.</returns>
-	private (BranchState State, long Serial) Store(BranchState state, ProfileDocument document, string cause, EditorSession? by)
+	private (BranchState State, long Serial) Store(BranchState state, ProfileDocument document, string cause, EditorSession? by, (DateTime SavedAt, ProfileDocument Document)? later = null)
 	{
 		var name = NameOf(state.ProfileId);
 		var text = ProfileJson.Write(document) + "\n";
 		var saved = state with { Text = text, Revision = store.Save(state.ProfileId, text) };
 		RememberGiven(saved);
-		store.DeleteDraft(state.ProfileId, state.Branch);
+		if (later is { } draft)
+		{
+			KeepDraft(saved, draft.Document, draft.SavedAt, HashOf(text));
+		}
+		else
+		{
+			store.DeleteDraft(state.ProfileId, state.Branch);
+		}
+
 		var serial = TellState(Sessions, store, saved, cause, by);
 		Sessions.NoteFile(state.ProfileId);
 		if (NameOf(state.ProfileId) != name)
@@ -82,7 +91,8 @@ public sealed partial class EditorSession
 	internal async Task SettleAsync(string profileId, CancellationToken cancellation)
 	{
 		LoadedProfile custom;
-		string json;
+		ProfileDocument document;
+		string json, before;
 		lock (Sessions.Gate)
 		{
 			if (Settle(profileId) || Waiting(profileId) is not { } waiting || WithCustomCode(waiting.Document) is not { } profile)
@@ -90,14 +100,19 @@ public sealed partial class EditorSession
 				return;
 			}
 
-			(custom, json) = (profile, ProfileJson.Write(waiting.Document));
+			(custom, document, json, before) = (profile, waiting.Document, ProfileJson.Write(waiting.Document), waiting.State.Text);
 		}
 
 		await Services.Builds!.BuildAsync(custom, cancellation).ConfigureAwait(false);
 		var result = await CheckWithCodeAsync(custom, cancellation).ConfigureAwait(false);
 		lock (Sessions.Gate)
 		{
-			Settle(profileId, (json, result));
+			// Somebody who goes on editing is faster than a slow check, so what was checked doesn't have to be the newest.
+			if (!Settle(profileId, (json, result)) && !result.HasErrors && Waiting(profileId) is { } waiting && waiting.State.Text == before
+			    && ProfileJson.Write(waiting.Document) != json && ReadDraft(store, waiting.State) is { } draft)
+			{
+				Store(waiting.State, document, SavedCause, null, (draft.SavedAt, draft.Document));
+			}
 		}
 	}
 

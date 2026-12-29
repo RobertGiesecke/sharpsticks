@@ -1,0 +1,88 @@
+@* How many versions stay, and the folders with packages on this PC. *@
+@implements IDisposable
+<section class="settings-section" id="settings-versions" aria-labelledby="settings-versions-title">
+	<h2 id="settings-versions-title">Versions to keep</h2>
+	<p class="d">A version is kept with each Apply, and by itself while you edit. Older ones are deleted beyond these numbers. A version with a name or a note always stays.</p>
+	@if (Settings.Current is { } current)
+	{
+		<label class="settings-line" title="For each branch of a profile. The next version that is kept deletes the oldest ones beyond this number.">
+			<span>Applied versions on each branch</span>
+			<input class="f m" id="settings-kept-applied" type="number" @key="(_Entry, true)" min="1" step="10" data-action="Edit how many applied versions to keep" value="@current.KeptApplied" @onchange="args => KeepAsync(args, isApplied: true)"/>
+		</label>
+		<label class="settings-line" title="For each branch of a profile. The next version that is kept deletes the oldest ones beyond this number.">
+			<span>Automatic versions on each branch</span>
+			<input class="f m" id="settings-kept-automatic" type="number" @key="(_Entry, false)" min="1" step="10" data-action="Edit how many automatic versions to keep" value="@current.KeptAutomatic" @onchange="args => KeepAsync(args, isApplied: false)"/>
+		</label>
+	}
+	else
+	{
+		<p class="d">@Settings.NoSettings</p>
+	}
+</section>
+<section class="settings-section" id="settings-folders" aria-labelledby="settings-folders-title">
+	<h2 id="settings-folders-title">Folders with packages</h2>
+	<p class="d">Extensions can come from packages on this PC. SharpSticks looks in these folders and on nuget.org. A solution with your own code names its folders in its own NuGet.Config.</p>
+	@if (Settings.Current is { } known)
+	{
+		<div class="settings-folder">
+			<span class="m settings-name" title="@known.OwnFolder">@known.OwnFolder</span>
+			<span class="d">always used</span>
+		</div>
+		@foreach (var folder in known.Folders)
+		{
+			<div class="settings-folder" data-folder="@folder.Path" data-about="@folder.Path" @key="folder.Path">
+				<span class="m settings-name" title="@folder.Path">@folder.Path</span>
+				<span class="@(folder.Packages is null ? "bad" : "d")" title="@(folder.Packages is null ? "It isn’t there now, for example because its drive is not connected. It is used again when it is back." : null)">@(folder.Packages switch { null => "not found", 1 => "1 package", var count => $"{count} packages" })</span>
+				<button class="q" data-action="Don’t look for packages in this folder" title="Don’t look for packages here anymore. Nothing in the folder is deleted." @onclick="() => Commands.Try(() => Settings.RemoveFolderAsync(folder.Path))">Remove</button>
+			</div>
+		}
+		<div class="settings-line">
+			<input class="f m settings-path" id="settings-folder" data-action="Add a folder with packages…" aria-label="Path of a folder with packages" placeholder="Path of another folder" autocomplete="off" spellcheck="false"
+			       title="The whole path of a folder on this PC with .nupkg files. Add it with Enter." value="@_Path" @oninput="args => { _Path = (string?)args.Value ?? string.Empty; }" @onkeydown="OnKeyAsync"/>
+			<button class="b" id="settings-add-folder" data-action="" disabled="@(_Path.Trim().Length == 0)" title="Look for packages in this folder too." @onclick="AddAsync">Add folder</button>
+		</div>
+	}
+	else
+	{
+		<p class="d">@Settings.NoSettings</p>
+	}
+</section>
+
+@code {
+	// Another one makes the field new, which takes away what was typed and can't be used.
+	private int _Entry;
+
+	private string _Path = string.Empty;
+
+	[CascadingParameter] public AppCommands Commands { get; set; } = null!;
+
+	private AppSettings Settings => Commands.Settings;
+
+	protected override void OnInitialized()
+	{
+		Settings.Changed += StateHasChanged;
+		_ = Settings.LoadAsync();
+	}
+
+	public void Dispose() => Settings.Changed -= StateHasChanged;
+
+	private Task KeepAsync(ChangeEventArgs args, bool isApplied) => Commands.Try(async () =>
+	{
+		if (int.TryParse(args.Value as string, out var count) && count >= 1)
+		{
+			await Settings.KeepVersionsAsync(isApplied ? count : null, isApplied ? null : count);
+		}
+		else
+		{
+			_Entry++;
+		}
+	});
+
+	private Task OnKeyAsync(KeyboardEventArgs args) => args.Key == "Enter" && _Path.Trim().Length > 0 ? AddAsync() : Task.CompletedTask;
+
+	private Task AddAsync() => Commands.Try(async () =>
+	{
+		await Settings.AddFolderAsync(_Path);
+		_Path = string.Empty;
+	});
+}

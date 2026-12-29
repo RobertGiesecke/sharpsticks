@@ -9,8 +9,8 @@ using SharpSticks.Profiles;
 namespace SharpSticks.App;
 
 /// <summary>
-/// Answers questions about the custom types in this program, and keeps the modifiers that the editor has
-/// open, until the input ends. Opens no device.
+/// Answers questions about the custom types in this program, and keeps the modifiers, computed inputs and macro
+/// steps that the editor has open, until the input ends. Opens no device.
 /// </summary>
 /// <remarks>
 /// One thread reads, so that a question can be cancelled, and another one runs all of the user's code, one
@@ -24,7 +24,7 @@ internal sealed class HostProxyServer
 	private readonly Func<CustomKinds> _Load;
 	private readonly Lock _Writing = new();
 	private readonly BlockingCollection<HostRequest> _Questions = [];
-	private readonly Dictionary<long, SimulatedModifier> _Instances = [];
+	private readonly Dictionary<long, SimulatedPart> _Instances = [];
 
 	/// <summary>By the id of the question. Those that wait and the one that is worked on.</summary>
 	private readonly ConcurrentDictionary<long, CancellationTokenSource> _Open = [];
@@ -156,17 +156,21 @@ internal sealed class HostProxyServer
 				return new() { Problems = HostProblem.From(ProfileValidator.Validate(Profile(request), kinds)) };
 			case HostRequest.Open:
 				Remove(request.Instance);
-				var opened = SimulatedModifier.Open(Profile(request), kinds);
+				var opened = SimulatedPart.Open(Profile(request), kinds);
 				_Instances.Add(request.Instance, opened);
 				return new() { IsContinuous = opened.IsContinuous };
 			case HostRequest.Step:
 				var step = Instance(request).Step(new()
 				{
-					Value = request.Value, Settings = request.Settings ?? ImmutableSortedDictionary<string, double>.Empty,
+					Value = request.Value, Run = request.Run, Settings = request.Settings ?? ImmutableSortedDictionary<string, double>.Empty,
 				}, request.ElapsedMs);
-				return new() { Output = step.Output, Blend = step.Blend };
+				return new()
+				{
+					Output = step.Output, Blend = step.Blend, IsRunning = step.IsRunning, WaitMs = step.WaitMs,
+					Sent = step.Sent.IsDefaultOrEmpty ? null : MacroActionJson.ToElement(step.Sent),
+				};
 			case HostRequest.Sweep:
-				return new() { Outputs = Instance(request).Sweep(request.From, request.To, request.Points, cancellation) };
+				return new() { Outputs = ((SimulatedModifier)Instance(request)).Sweep(request.From, request.To, request.Points, cancellation) };
 			case HostRequest.Set:
 				var changed = Instance(request);
 				var state = changed.Set(Profile(request));
@@ -179,14 +183,14 @@ internal sealed class HostProxyServer
 		}
 	}
 
-	private SimulatedModifier Instance(HostRequest request) =>
-		_Instances.GetValueOrDefault(request.Instance) ?? throw new InvalidOperationException("The modifier isn't open.");
+	private SimulatedPart Instance(HostRequest request) =>
+		_Instances.GetValueOrDefault(request.Instance) ?? throw new InvalidOperationException("It isn't open.");
 
 	private void Remove(long instance)
 	{
-		if (_Instances.Remove(instance, out var modifier))
+		if (_Instances.Remove(instance, out var part))
 		{
-			modifier.Dispose();
+			part.Dispose();
 		}
 	}
 

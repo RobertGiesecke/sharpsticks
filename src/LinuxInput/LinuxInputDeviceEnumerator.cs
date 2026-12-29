@@ -27,6 +27,19 @@ internal static class LinuxInputDeviceEnumerator
 			}
 		}
 
+		// The ids of the devices depend on each other: two with the same serial number are told apart by their ports.
+		var facts = new LinuxDeviceFacts[builder.Count];
+		for (var index = 0; index < facts.Length; index++)
+		{
+			facts[index] = builder[index].Facts;
+		}
+
+		var instanceGuids = LinuxDeviceIds.For(facts);
+		for (var index = 0; index < facts.Length; index++)
+		{
+			builder[index] = builder[index] with { InstanceGuid = instanceGuids[index], FormerInstanceGuid = LinuxDeviceIds.Former(facts[index]) };
+		}
+
 		// Probe order follows the event node numbering, which changes between boots. A compiled
 		// profile addresses its devices by the ids it was built against, so hand those ids to
 		// the devices they were declared for (see DeclaredInputDevices).
@@ -38,6 +51,7 @@ internal static class LinuxInputDeviceEnumerator
 				ProductName = builder[index].ProductName,
 				ProductGuid = builder[index].ProductGuid,
 				InstanceGuid = builder[index].InstanceGuid,
+				FormerInstanceGuid = builder[index].FormerInstanceGuid,
 			};
 		}
 
@@ -78,6 +92,7 @@ internal static class LinuxInputDeviceEnumerator
 
 			var name = ReadStringIoctl(fd, EvdevIoctls.EviocgName(256));
 			var uniq = ReadStringIoctl(fd, EvdevIoctls.EviocgUniq(256));
+			var port = ReadStringIoctl(fd, EvdevIoctls.EviocgPhys(256));
 
 			var inputId = default(LinuxInputId);
 			LinuxLibc.IoctlInputId(fd, EvdevIoctls.EviocgId, ref inputId);
@@ -101,10 +116,15 @@ internal static class LinuxInputDeviceEnumerator
 				path,
 				string.IsNullOrEmpty(name) ? Path.GetFileName(path) : name,
 				string.IsNullOrEmpty(uniq) ? Path.GetFileName(path) : uniq,
-				BuildStableGuid(inputId, uniq, path),
+				// Made once all devices are known, see EnumerateConnectedDeviceInfos.
+				Guid.Empty,
 				ProductGuidEncoder.Encode(inputId.Vendor, inputId.Product),
 				axes.ToImmutable(),
-				buttonCodes.ToImmutable()) { Hats = CountHats(absBits) };
+				buttonCodes.ToImmutable())
+			{
+				Hats = CountHats(absBits),
+				Facts = new() { Id = inputId, Serial = uniq, Port = port, EventPath = path },
+			};
 			return true;
 		}
 		finally
@@ -206,17 +226,5 @@ internal static class LinuxInputDeviceEnumerator
 		}
 
 		return System.Text.Encoding.UTF8.GetString(buffer[..length]);
-	}
-
-	private static Guid BuildStableGuid(LinuxInputId id, string uniq, string path)
-	{
-		// Deterministic UUIDv5-style hash from the device identity. Matches DirectInput's
-		// promise that the GUID survives across sessions for the same device instance.
-		var input = string.Create(CultureInfo.InvariantCulture,
-			$"{id.BusType:x4}:{id.Vendor:x4}:{id.Product:x4}:{id.Version:x4}:{uniq}:{path}");
-		var bytes = System.Text.Encoding.UTF8.GetBytes(input);
-		Span<byte> hash = stackalloc byte[16];
-		System.Security.Cryptography.MD5.HashData(bytes, hash);
-		return new(hash);
 	}
 }

@@ -3,6 +3,17 @@ using Collections.Pooled;
 namespace SharpSticks.InputAbstractions;
 
 /// <summary>
+/// Counts what looking for circles goes through, so that a test can tell how it grows without a clock, which
+/// depends on what else the PC does.
+/// </summary>
+internal static class CircleWork
+{
+	/// <summary>On this thread, since it started: parts, connections, switches between modes and values of the settings.</summary>
+	[ThreadStatic]
+	public static long Steps;
+}
+
+/// <summary>
 /// Parts of a setup, and what each one leads to. Finds the circles among them, for profiles and for code. The
 /// search takes time in proportion to parts and connections, unless there are circles.
 /// </summary>
@@ -16,11 +27,16 @@ internal sealed class CircleGraph : IDisposable
 	/// <returns>Its number. They start at 0.</returns>
 	public int Add(string id, string name)
 	{
+		CircleWork.Steps++;
 		_Nodes.Add((id, name));
 		return _Nodes.Count - 1;
 	}
 
-	public void Connect(int from, int to) => _Edges.Add((from, to));
+	public void Connect(int from, int to)
+	{
+		CircleWork.Steps++;
+		_Edges.Add((from, to));
+	}
 
 	public string IdOf(int node) => _Nodes[node].Id;
 	public string NameOf(int node) => _Nodes[node].Name;
@@ -122,6 +138,7 @@ internal sealed class CircleGraph : IDisposable
 			Enter(root);
 			while (path.Count > 0)
 			{
+				CircleWork.Steps++;
 				var node = path.Peek();
 				if (position[node] < starts[node + 1])
 				{
@@ -194,6 +211,7 @@ internal sealed class CircleGraph : IDisposable
 			{
 				for (var index = starts[node]; index < starts[node + 1]; index++)
 				{
+					CircleWork.Steps++;
 					var target = targets[index];
 					if (groups[target] != groups[start] || !previous.TryAdd(target, node))
 					{

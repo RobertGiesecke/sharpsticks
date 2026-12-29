@@ -507,6 +507,203 @@ public sealed class HatTests : IDisposable
 	public void ADirectionThatNoHatHas_IsRefused() =>
 		Assert.Equal(["Error hat.direction @ devices.stick.hats.1.directions.north"], Problems(WithHats("""{ "1": { "directions": { "north": { "name": "N" } } } }""")));
 
+	// ---- the rows of the lists and the live values of the page ----
+
+	[Fact]
+	public void Rows_AreTheFourMainDirections_AndADiagonalOnceUsedOrNamed()
+	{
+		var named = new HatDto { Directions = ImmutableSortedDictionary<string, NamedControlDto>.Empty.Add("downLeft", new() { Name = "Gear" }) };
+
+		Assert.Equal([HatDirection.Up, HatDirection.Right, HatDirection.Down, HatDirection.Left], All.Where(static direction => HatRows.Has(direction, null, isUsed: false, allDirections: false)));
+		Assert.True(HatRows.Has(HatDirection.UpRight, null, isUsed: true, allDirections: false));
+		Assert.True(HatRows.Has(HatDirection.DownLeft, named, isUsed: false, allDirections: false));
+		Assert.False(HatRows.Has(HatDirection.UpLeft, named, isUsed: false, allDirections: false));
+
+		// The name of the whole hat gives no diagonal a row.
+		Assert.False(HatRows.Has(HatDirection.UpLeft, new() { Name = "Trim" }, isUsed: false, allDirections: false));
+		Assert.All(All, static direction => Assert.True(HatRows.Has(direction, null, isUsed: false, allDirections: true)));
+	}
+
+	[Fact]
+	public void Hats_AreThoseOfTheDevice_AndWhatIsNamedUsedOrReported()
+	{
+		Assert.Empty(HatRows.Hats(0, null, [], []));
+		Assert.Equal([1, 2], HatRows.Hats(2, null, [], []));
+		Assert.Equal([1, 2, 3, 4], HatRows.Hats(1, ["2", "x", "0"], [4], [3, 1]));
+		Assert.Equal([1, 2, 3, 4], HatRows.Hats(9, null, [], []));
+	}
+
+	private static void SetValue(LiveControl control, double value) => control.Value = value;
+
+	[Fact]
+	public void LiveHat_PressesTheDirectionsByTheRule_AndSaysWhichOneWasUsed()
+	{
+		var hat = new LiveHatControls("device/stick", 2);
+		var turned = 0;
+		(LiveControl Control, bool IsPressed)? Read(HatDirection? pushed) => hat.Read(pushed, SetValue, _ => turned++);
+		string[] Pressed() => [..hat.Directions.Where(static direction => direction.Value == 1.0).Select(static direction => direction.Origin)];
+
+		Assert.Equal("Hat 2", hat.Whole.Origin);
+		Assert.Equal("Hat 2 up right", hat.Directions[1].Origin);
+		Assert.Equal(9, hat.All.Count());
+
+		// The first report says where it is, which is no use of it.
+		Assert.Null(Read(null));
+		Assert.Empty(Pressed());
+		Assert.Equal(0.0, hat.Whole.Value);
+
+		Assert.Equal((hat.Directions[1], true), Read(HatDirection.UpRight));
+		Assert.Equal(["Hat 2 up", "Hat 2 up right", "Hat 2 right"], Pressed());
+		Assert.Equal(HatDirection.UpRight, hat.Whole.Pushed);
+		Assert.Equal([hat.Directions[1]], hat.Directions.Where(static direction => direction.IsPushedTo));
+		Assert.Null(Read(HatDirection.UpRight));
+
+		// On to the next place: the whole hat stays "pushed", but it has turned.
+		turned = 0;
+		Assert.Equal((hat.Directions[0], true), Read(HatDirection.Up));
+		Assert.Equal(1, turned);
+		Assert.Equal(1.0, hat.Whole.Value);
+		Assert.Equal(["Hat 2 up"], Pressed());
+
+		Assert.Equal((hat.Directions[0], false), Read(null));
+		Assert.Empty(Pressed());
+		Assert.Null(hat.Whole.Pushed);
+		Assert.DoesNotContain(hat.Directions, static direction => direction.IsPushedTo);
+	}
+
+	[Fact]
+	public void LiveHat_ThatIsPushedAtFirst_IsNotUsedUntilItMoves()
+	{
+		var hat = new LiveHatControls("device/stick", 1);
+
+		Assert.Null(hat.Read(HatDirection.Left, SetValue, static _ => { }));
+		Assert.Equal((hat.Directions[(int)HatDirection.Left], false), hat.Read(null, SetValue, static _ => { }));
+	}
+
+	[Fact]
+	public void JustUsed_FindsTheDiagonalAlone_AndNotTheDirectionsBesideIt()
+	{
+		var hat = new LiveHatControls("device/stick", 1);
+		var button = new LiveControl("device/stick", "Button 1") { Button = 1, Value = 0.0 };
+		var used = new JustUsed();
+		var pressed = new List<string>();
+		var now = TimeSpan.FromSeconds(100);
+
+		void Look(int times = 1)
+		{
+			for (var count = 0; count < times; count++)
+			{
+				now += TimeSpan.FromMilliseconds(20);
+				used.Update([..hat.All, button], now, (control, _) =>
+				{
+					if (!pressed.Contains(control.Origin))
+					{
+						pressed.Add(control.Origin);
+					}
+				}, static (_, _) => { });
+			}
+		}
+
+		void Push(HatDirection? direction) => hat.Read(direction, SetValue, static _ => { });
+
+		Push(null);
+		Look();
+		Push(HatDirection.UpRight);
+		Look(5);
+		Push(null);
+		Look(5);
+
+		// Up and right are pressed as well while it is there, and were not what the user did.
+		Assert.Equal(["Hat 1 up right"], pressed);
+
+		Push(HatDirection.Up);
+		Look(5);
+		Push(null);
+		button.Value = 1.0;
+		Look(5);
+		Assert.Equal(["Hat 1 up right", "Hat 1 up", "Button 1"], pressed);
+	}
+
+	[Fact]
+	public void JustUsed_AHatThatIsHeldWhenListeningStarts_HasToBeLetGoFirst()
+	{
+		var hat = new LiveHatControls("device/stick", 1);
+		var used = new JustUsed();
+		var pressed = new List<string>();
+		var now = TimeSpan.FromSeconds(100);
+		void Push(HatDirection? direction) => hat.Read(direction, SetValue, static _ => { });
+		void Look()
+		{
+			for (var count = 0; count < 5; count++)
+			{
+				now += TimeSpan.FromMilliseconds(20);
+				used.Update(hat.All, now, (control, _) => pressed.Add(control.Origin), static (_, _) => { });
+			}
+		}
+
+		Push(HatDirection.Down);
+		Look();
+		Assert.Empty(pressed);
+
+		Push(null);
+		Look();
+		Push(HatDirection.Down);
+		Look();
+		Assert.Contains("Hat 1 down", pressed);
+	}
+
+	// ---- the device classes of a script ----
+
+	// The part of a generated device class that has the hats, around what it needs of the rest.
+	private static Type DeviceClass(uint hats)
+	{
+		var code = new System.Text.StringBuilder("""
+			using System.Collections.Immutable;
+			using SharpSticks.InputAbstractions;
+			public sealed record Stick
+			{
+				public const int DeviceId = 3;
+
+			""");
+		SharpSticks.Generators.TypedHats.AppendProperty(code, "\t");
+		SharpSticks.Generators.TypedHats.AppendTypes(code, hats, "\t");
+		code.AppendLine("}");
+
+		var cancellation = TestContext.Current.CancellationToken;
+		var references = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator)
+			.Where(static path => !Path.GetFileName(path).StartsWith("SharpSticks.Tests", StringComparison.Ordinal))
+			.Select(static path => Microsoft.CodeAnalysis.MetadataReference.CreateFromFile(path));
+		var compilation = Microsoft.CodeAnalysis.CSharp.CSharpCompilation.Create("hats" + Guid.NewGuid().ToString("N"),
+			[Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree.ParseText(code.ToString(), new(Microsoft.CodeAnalysis.CSharp.LanguageVersion.Preview), cancellationToken: cancellation)],
+			references, new(Microsoft.CodeAnalysis.OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: Microsoft.CodeAnalysis.NullableContextOptions.Enable));
+		using var file = new MemoryStream();
+		var result = compilation.Emit(file, cancellationToken: cancellation);
+		Assert.True(result.Success, string.Join("\n", result.Diagnostics) + "\n\n" + code);
+		return System.Reflection.Assembly.Load(file.ToArray()).GetType("Stick")!;
+	}
+
+	[Fact]
+	public void DeviceClass_HasEachHatWithItsDirections()
+	{
+		dynamic stick = Activator.CreateInstance(DeviceClass(2))!;
+
+		Assert.Equal(new HatBinding(3, 1, HatDirection.Up), (HatBinding)stick.Hats.Hat1.Up);
+		Assert.Equal(new HatBinding(3, 2, HatDirection.DownLeft), (HatBinding)stick.Hats.Hat2.DownLeft);
+		Assert.Equal(new HatBinding(3, 2, HatDirection.Right), (HatBinding)stick.Hats.Hat2[HatDirection.Right]);
+		Assert.Equal(All.Select(static direction => new HatBinding(3, 1, direction)), (ImmutableArray<HatBinding>)stick.Hats.Hat1.All);
+		Assert.Equal(2, stick.Hats.All.Length);
+		Assert.Equal(2, (int)stick.Hats.All[1].Number);
+	}
+
+	[Fact]
+	public void DeviceClass_WithoutHats_HasAnEmptyList()
+	{
+		dynamic stick = Activator.CreateInstance(DeviceClass(0))!;
+
+		Assert.Equal(0, stick.Hats.All.Length);
+		Assert.Null(((object)stick.Hats).GetType().GetProperty("Hat1"));
+	}
+
 	// ---- listening ----
 
 	[Fact]

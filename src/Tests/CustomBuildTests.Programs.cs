@@ -97,6 +97,7 @@ public sealed partial class CustomBuildTests
 		_Sdk.NativeError = "error : link failed";
 		var other = await _Builds.MakeProgramAsync(Named("Other"), "2", false, CancellationToken.None).WaitAsync(_Patience);
 		Assert.False(other.About.IsNative);
+		Assert.Contains("link failed", Assert.Single(_Said));
 		Assert.Equal(3, Published);
 	}
 

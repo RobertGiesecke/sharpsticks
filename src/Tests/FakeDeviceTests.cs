@@ -358,6 +358,41 @@ public sealed class FakeDeviceTests
 		Assert.True(stick.DataAvailable.WaitOne(0));
 	}
 
+	[Fact]
+	public async Task Devices_CanBeUsedByTheTest_WhileALoopUsesThem()
+	{
+		// Each axis and button for the first time, because that is when a dictionary would grow.
+		for (var run = 0; run < 2000; run++)
+		{
+			using var fakes = new FakeDeviceManager();
+			var stick = fakes.AddInputDevice("Stick").AddAxis(Axis.X).AddButtons(2).Build();
+			using var output = new FakeOutputDevice(deviceId: 1);
+			using var start = new Barrier(2);
+			var loop = Task.Factory.StartNew(() =>
+			{
+				start.SignalAndWait();
+				for (var step = 0; step < 8; step++)
+				{
+					Assert.True(stick.TryReadState(out _, out _));
+					output.SetAxisValue((Axis)step, 1.0);
+					output.SetButtonState(step + 1, pressed: true);
+				}
+			}, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+
+			start.SignalAndWait();
+			for (var step = 0; step < 8; step++)
+			{
+				stick.SetAxisValue((Axis)step, 0.5);
+				Assert.Equal(0.5, stick.GetAxisValue((Axis)step));
+				Assert.True(output.GetAxisValue((Axis)step) is 0.0 or 1.0);
+				_ = output.GetButtonState(step + 1);
+			}
+
+			await loop;
+			Assert.True(output.GetButtonState(8));
+		}
+	}
+
 	// ── IFakeDevice contract ────────────────────────────────────────────
 
 	[Fact]

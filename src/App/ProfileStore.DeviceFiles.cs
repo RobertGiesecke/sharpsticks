@@ -191,7 +191,11 @@ internal sealed partial class ProfileStore
 			}
 			catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
 			{
-				// Being written just now. The next look has it.
+				// Being written just now, or held by a virus scanner. The next look has it, and until then it is what it was.
+				if (_KnownDevices?.GetValueOrDefault(Path.GetFileName(path)) is { } before)
+				{
+					files[Path.GetFileName(path)] = before;
+				}
 			}
 		}
 

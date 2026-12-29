@@ -625,7 +625,7 @@ public sealed class ComputedSourceTests : IDisposable
 		string NextComputed()
 		{
 			var clock = System.Diagnostics.Stopwatch.StartNew();
-			while (clock.Elapsed < TimeSpan.FromSeconds(10))
+			while (clock.Elapsed < Patience.Limit)
 			{
 				while (messages.TryDequeue(out var line))
 				{

@@ -6,10 +6,40 @@ using SharpSticks.Profiles;
 
 namespace SharpSticks.ProfileEditor;
 
+/// <summary>One output of a route with two, such as the fine one of a fine axis. They share the input, so that is only in the route.</summary>
+public sealed class LiveOutput
+{
+	/// <summary>Which output: "coarse" or "fine", "increase" or "decrease", "target" for a merged axis.</summary>
+	public required string Target { get; init; }
+
+	public bool Active { get; internal set; } = true;
+	public double? Scaled { get; internal set; }
+	public double? Modified { get; internal set; }
+	public double? Output { get; internal set; }
+}
+
 /// <summary>The latest values of one route of the running profile. One instance per route, changed by each message.</summary>
 public sealed class LiveSample
 {
+	private readonly List<LiveOutput> _Parts = [];
 	private double? _Raw, _RawMin, _RawMax;
+
+	/// <summary>Empty for a route with one output.</summary>
+	public IReadOnlyList<LiveOutput> Parts => _Parts;
+
+	/// <summary>Null if the running profile reports no such output of the route.</summary>
+	public LiveOutput? Part(string target)
+	{
+		foreach (var part in _Parts)
+		{
+			if (part.Target == target)
+			{
+				return part;
+			}
+		}
+
+		return null;
+	}
 
 	/// <summary>False while the running mode hides the route. Its later stages then have no value.</summary>
 	public bool Active { get; private set; } = true;
@@ -29,6 +59,9 @@ public sealed class LiveSample
 
 	/// <summary>The share of the precision curve in a blended curve.</summary>
 	public double? Blend { get; private set; }
+
+	/// <summary>For a macro: the output buttons that it holds down right now. Null if the running profile doesn't say.</summary>
+	public IReadOnlyList<(string Output, int Button)>? Held { get; private set; }
 
 	/// <summary>Whether the route works right now, so that its values take the place of the simulated input.</summary>
 	public bool IsLive => Active && Available && Normalized is not null;
@@ -85,8 +118,41 @@ public sealed class LiveSample
 			{
 				Blend = Number(field.Value);
 			}
+			else if (field.NameEquals("held"u8) && field.Value.ValueKind == JsonValueKind.Array)
+			{
+				var held = new List<(string, int)>();
+				foreach (var button in field.Value.EnumerateArray())
+				{
+					if (button.TryGetProperty("output"u8, out var output) && output.GetString() is { } id && button.TryGetProperty("button"u8, out var number) && number.TryGetInt32(out var which))
+					{
+						held.Add((id, which));
+					}
+				}
 
-			//TODO: "parts", the second output of fine and absolute-relative axes.
+				Held = held;
+			}
+			else if (field.NameEquals("parts"u8) && field.Value.ValueKind == JsonValueKind.Array)
+			{
+				foreach (var sent in field.Value.EnumerateArray())
+				{
+					if (!sent.TryGetProperty("target"u8, out var name) || name.GetString() is not { } target)
+					{
+						continue;
+					}
+
+					var part = Part(target);
+					if (part is null)
+					{
+						part = new() { Target = target };
+						_Parts.Add(part);
+					}
+
+					part.Active = !sent.TryGetProperty("active"u8, out var active) || active.ValueKind != JsonValueKind.False;
+					part.Scaled = sent.TryGetProperty("scaled"u8, out var scaled) ? Number(scaled) : null;
+					part.Modified = sent.TryGetProperty("modified"u8, out var modified) ? Number(modified) : null;
+					part.Output = sent.TryGetProperty("output"u8, out var output) ? Number(output) : null;
+				}
+			}
 		}
 	}
 

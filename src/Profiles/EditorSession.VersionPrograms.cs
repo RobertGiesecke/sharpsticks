@@ -37,7 +37,8 @@ public sealed record VersionProgram
 
 /// <param name="HasSdk">The .NET SDK, without which nothing can be built.</param>
 /// <param name="HasNative">The C++ build tools, for programs that need no .NET runtime.</param>
-public sealed record ProgramTools(bool HasSdk, bool HasNative);
+/// <param name="Native">What has to be installed for <paramref name="HasNative"/>.</param>
+public sealed record ProgramTools(bool HasSdk, bool HasNative, string Native);
 
 /// <summary>The programs with a version of a profile in them (app design, "One exe per profile version").</summary>
 public interface IVersionPrograms
@@ -117,16 +118,23 @@ public sealed partial class EditorSession
 				json.WriteNumber("keep", programs.Keep);
 				json.WriteBoolean("sdk", tools.HasSdk);
 				json.WriteBoolean("native", tools.HasNative);
+				json.WriteString("nativeTools", tools.Native);
 				json.WriteStartArray("profiles");
 				foreach (var profileId in profileIds)
 				{
+					var branches = BranchesOf(profileId);
 					json.WriteStartObject();
 					json.WriteString("profile", profileId);
 					json.WriteBoolean("making", programs.IsMaking(profileId));
+					if (AppliedOf(branches) is { } applied)
+					{
+						json.WriteString("applied", applied);
+					}
+
 					json.WriteStartArray("programs");
 					foreach (var program in programs.Of(profileId))
 					{
-						Write(json, program);
+						Write(json, program, branches);
 					}
 
 					json.WriteEndArray();
@@ -140,14 +148,16 @@ public sealed partial class EditorSession
 
 	private string MakeProgram(IVersionPrograms programs, JsonElement root, long? id)
 	{
-		var (profileId, version) = (KnownProfile(root), Text(root, "version") ?? throw Refused("request.invalid", "This request needs a version."));
+		var profileId = KnownProfile(root);
+		var branches = BranchesOf(profileId);
+		var version = Text(root, "version") ?? AppliedOf(branches) ?? throw Refused("version.none", "Apply this profile once. Then there is a version to make a program of.");
 		return Later(id, async cancellation =>
 		{
 			var program = await programs.MakeAsync(profileId, version, cancellation).ConfigureAwait(false);
 			return Reply(id, json =>
 			{
 				json.WritePropertyName("program");
-				Write(json, program);
+				Write(json, program, branches);
 			});
 		});
 	}
@@ -177,7 +187,23 @@ public sealed partial class EditorSession
 
 	private static string KeyOf(JsonElement root) => Text(root, "program") ?? throw Refused("request.invalid", "This request needs a program.");
 
-	private static void Write(Utf8JsonWriter json, VersionProgram program)
+	private BranchList BranchesOf(string profileId)
+	{
+		try
+		{
+			return store.Branches(profileId);
+		}
+		catch (ProfileException)
+		{
+			// Only the names of the versions are missing then.
+			return BranchList.Default;
+		}
+	}
+
+	/// <summary>The version that runs, or would.</summary>
+	private static string? AppliedOf(BranchList branches) => branches.Find(branches.Open)?.Applied;
+
+	private static void Write(Utf8JsonWriter json, VersionProgram program, BranchList branches)
 	{
 		json.WriteStartObject();
 		json.WriteString("program", program.Key);
@@ -188,6 +214,11 @@ public sealed partial class EditorSession
 		}
 
 		json.WriteEndArray();
+		if (program.Versions.Select(version => branches.Versions.GetValueOrDefault(version)?.Name).FirstOrDefault(static name => name is not null) is { } named)
+		{
+			json.WriteString("name", named);
+		}
+
 		json.WriteString("builtAt", program.BuiltAt);
 		json.WriteBoolean("native", program.IsNative);
 		json.WriteBoolean("asked", program.IsAsked);

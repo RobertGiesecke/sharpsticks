@@ -113,6 +113,12 @@ public sealed class ProfileRuntime<TInputDevice, TOutputDevice> : IDisposable
 	/// <summary>The computed sources of the profile. Only live values need them.</summary>
 	internal ImmutableArray<ComputedOrigin> ComputedSources { get; init; } = [];
 
+	/// <summary>The ids of the profile's outputs by the number of their device. Only live values need them.</summary>
+	internal ImmutableDictionary<uint, string> OutputIds { get; init; } = ImmutableDictionary<uint, string>.Empty;
+
+	/// <inheritdoc cref="CompiledProfile.HandoverNames"/>
+	internal HandoverNames? HandoverNames { get; init; }
+
 	/// <summary>Finds and opens the devices. Without it, a device that is lost stays lost.</summary>
 	internal IJoystickDeviceFactory<TInputDevice>? Inputs { get; init; }
 
@@ -184,6 +190,7 @@ public sealed class ProfileRuntime<TInputDevice, TOutputDevice> : IDisposable
 			Aliases = _Aliases,
 			UnusedDevices = unusedDevices,
 			ComputedSources = ComputedSources,
+			Outputs = OutputIds,
 		};
 	}
 
@@ -209,13 +216,13 @@ public sealed class ProfileRuntime<TInputDevice, TOutputDevice> : IDisposable
 	public void ReclaimOutputs() => ((IHandoverRuntime)_Runtime).ReclaimOutputs();
 
 	/// <inheritdoc cref="IHandoverRuntime.CaptureHandover"/>
-	public RuntimeHandover CaptureHandover() => ((IHandoverRuntime)_Runtime).CaptureHandover();
+	public RuntimeHandover CaptureHandover() => ((IHandoverRuntime)_Runtime).CaptureHandover(HandoverNames);
 
 	/// <summary>
 	/// Takes the place of the profile's process before this one, which has given its outputs up. Build this one with
 	/// <see cref="ProfileBuildSettings.KeepOutputValues"/>. See <see cref="IHandoverRuntime.TakeOver"/>.
 	/// </summary>
-	public void TakeOver(RuntimeHandover handover) => ((IHandoverRuntime)_Runtime).TakeOver(handover);
+	public void TakeOver(RuntimeHandover handover) => ((IHandoverRuntime)_Runtime).TakeOver(handover, HandoverNames);
 
 	/// <summary>
 	/// While true, keys and mouse actions are worked out and shown to an editor, and not sent. Output devices still
@@ -407,6 +414,10 @@ public static class ProfileRuntime
 		return new(runtime, heldInputs, compiled.Origins, aliases, unused)
 		{
 			ComputedSources = compiled.ComputedSources,
+			// Two outputs can't have the same device.
+			OutputIds = (profile.Document.Outputs ?? ImmutableSortedDictionary<string, OutputDto>.Empty)
+				.DistinctBy(static output => output.Value.DeviceId).ToImmutableDictionary(static output => output.Value.DeviceId, static output => output.Key),
+			HandoverNames = compiled.HandoverNames,
 			KeepsOutputs = kept is not null,
 			Pause = options?.Pause,
 			Document = isTunable ? profile.Document : null,

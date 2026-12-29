@@ -21,6 +21,12 @@ public sealed record CompiledProfile
 	public ImmutableArray<ComputedOrigin> ComputedSources { get; init; } = [];
 
 	/// <summary>
+	/// The names under which toggles and virtual sticks of the mouse go along to the profile's next process: a toggle
+	/// by the id of its state, a stick by the id of the route or computed source that reads it and its axis.
+	/// </summary>
+	public HandoverNames HandoverNames { get; init; } = new();
+
+	/// <summary>
 	/// The states that nothing uses, only for live values. Their devices aren't among <see cref="UsedDevices"/>, and
 	/// one that would need a class of the user that nothing else needs is left out.
 	/// </summary>
@@ -94,6 +100,10 @@ public static partial class ProfileCompiler
 
 		private readonly HashSet<string> _UsedDevices = [];
 		private readonly List<RouteOrigin> _Origins = [];
+		private readonly Dictionary<string, MouseAxisBinding> _MouseSticks = new(StringComparer.Ordinal);
+
+		/// <summary>The route that is being made.</summary>
+		private string? _RouteId;
 
 		public CompiledProfile Run()
 		{
@@ -129,6 +139,12 @@ public static partial class ProfileCompiler
 					.._Computed.OrderBy(static source => source.Key, StringComparer.Ordinal)
 						.Select(static source => new ComputedOrigin { Id = source.Key, Source = source.Value }),
 				],
+				HandoverNames = new()
+				{
+					Toggles = _Computed.Where(static source => source.Value is ToggleState)
+						.ToImmutableDictionary(static source => source.Key, static source => (ToggleState)source.Value, StringComparer.Ordinal),
+					MouseSticks = _MouseSticks.ToImmutableDictionary(StringComparer.Ordinal),
+				},
 			};
 		}
 
@@ -186,7 +202,9 @@ public static partial class ProfileCompiler
 
 		private IEnumerable<IConfigurableRoute> ToRoutes(RouteDto route)
 		{
+			_RouteId = route.Id;
 			ImmutableArray<IConfigurableRoute> routes = [..ToUnlayeredRoutes(route)];
+			_RouteId = null;
 			_Origins.AddRange(routes.Select(inner => new RouteOrigin { Id = route.Id, Layer = route.Layer, Route = inner }));
 			return InLayer(route, routes);
 		}
@@ -391,7 +409,7 @@ public static partial class ProfileCompiler
 				case DeviceAxisSourceDto axis:
 					return Binding(axis, AxisReading.Of(profile.Devices, axis, hasRouteSettings));
 				case MouseAxisSourceDto mouse:
-					return new MouseAxisBinding
+					MouseAxisBinding binding = new()
 					{
 						Axis = mouse.Axis,
 						Mode = mouse.Mode ?? MouseAxisMode.VirtualStick,
@@ -399,12 +417,24 @@ public static partial class ProfileCompiler
 						Invert = mouse.Invert ?? false,
 						Recenter = mouse.Recenter is { } recenter ? Source(recenter) : null,
 					};
+					if (binding.Mode == MouseAxisMode.VirtualStick && MouseStickOwner() is { } owner)
+					{
+						// The first one, if a route reads the same axis of the mouse twice.
+						_MouseSticks.TryAdd($"{owner}/{binding.Axis}", binding);
+					}
+
+					return binding;
 				case ComputedAxisSourceDto computed:
 					return ComputedAxis(computed);
 				default:
 					throw Unknown(source);
 			}
 		}
+
+		/// <summary>What reads the mouse, as a name that lasts: the innermost computed source, or else the route.</summary>
+		private string? MouseStickOwner() => _ComputedPath.Count != 0
+			? $"computed:{_ComputedPath[^1]}"
+			: _RouteId is { } route ? $"route:{route}" : null;
 
 		private IButtonSource Source(ButtonSourceDto source) => source switch
 		{
@@ -462,7 +492,10 @@ public static partial class ProfileCompiler
 
 		/// <param name="modifier">What to make.</param>
 		/// <param name="tuneId">Its name for live tuning, see <see cref="CurveTunes"/>. Null: its numbers stay as they are.</param>
-		private IAxisModifier? Modifier(ModifierDto? modifier, string? tuneId) => modifier switch
+		private IAxisModifier? Modifier(ModifierDto? modifier, string? tuneId) =>
+			HasStandIns ? ModifierOrStandIn(modifier, tuneId) : MakeModifier(modifier, tuneId);
+
+		private IAxisModifier? MakeModifier(ModifierDto? modifier, string? tuneId) => modifier switch
 		{
 			null => null,
 			CurveReferenceDto reference => Referenced(reference),
@@ -470,7 +503,7 @@ public static partial class ProfileCompiler
 			BlendedCurveDto blended => ToBlended(blended, tuneId),
 			WhenPressedDto whenPressed => new WhenButtonPressedAxisModifier
 			{
-				Buttons = [..whenPressed.Buttons.Select(Source)],
+				Buttons = HasStandIns ? [..whenPressed.Buttons.Select(static button => new SimulatedButton(button))] : [..whenPressed.Buttons.Select(Source)],
 				WhenPressed = Modifier(whenPressed.Pressed, Inside(tuneId, CurveTunes.Pressed)),
 				WhenNotPressed = Modifier(whenPressed.NotPressed, Inside(tuneId, CurveTunes.NotPressed)),
 				Stateful = whenPressed.Stateful ?? WhenButtonPressedStateful.None,
@@ -485,12 +518,12 @@ public static partial class ProfileCompiler
 			_ => throw Unknown(modifier),
 		};
 
-		private int _ReferenceDepth;
+		private readonly HashSet<string> _Following = new(ProfileIds.Comparer);
 
 		// The validator reports curves that refer to each other in a circle. Without it, as for a graph in the editor, this ends them.
 		private IAxisModifier? Referenced(CurveReferenceDto reference)
 		{
-			if (++_ReferenceDepth > 16)
+			if (!_Following.Add(reference.Curve))
 			{
 				throw new InvalidOperationException("Curves refer to each other in a circle.");
 			}
@@ -502,7 +535,7 @@ public static partial class ProfileCompiler
 			}
 			finally
 			{
-				_ReferenceDepth--;
+				_Following.Remove(reference.Curve);
 			}
 		}
 

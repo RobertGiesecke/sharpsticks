@@ -91,9 +91,26 @@
 .ss .while-paused-fields input { width: 72px; }
 /* The settings of the app take the place of the profile until they are closed. */
 .ss .body.off { display: none; }
-.ss .settings { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.ss .settings-page { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .ss .settings-note { font-weight: 400; }
 .ss .settings-body { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 12px 12px; }
 .ss .settings-section { max-width: 640px; padding: 8px 0; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 6px; }
 .ss .settings-section h2 { font-size: inherit; font-weight: 600; margin: 0; }
 .ss .settings-section p { margin: 0; }
+.ss .settings-section .check { display: flex; gap: 6px; align-items: center; min-height: 24px; }
+.ss .settings-section .check input { margin: 0; flex: none; }
+.ss .settings-choices { display: flex; flex-direction: column; }
+.ss .settings-choices .check > span:not(.settings-name) { flex: none; }
+.ss .settings-line, .ss .settings-program, .ss .settings-folder { display: flex; gap: 8px; align-items: center; min-height: 24px; }
+.ss .settings-line .f { width: 72px; }
+.ss .settings-line .settings-path { flex: 1; min-width: 0; width: auto; }
+.ss label.settings-line > span { flex: 0 0 232px; }
+.ss .settings-missing { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; padding: 6px 8px; border: 1px solid var(--bad); border-radius: 4px; }
+.ss .settings-missing span { flex: 1 1 100%; }
+.ss .settings-missing .q { padding: 0; }
+.ss .settings-folder span:not(.settings-name) { flex: none; }
+.ss .settings-page .q:disabled, .ss .ver-program .q:disabled { opacity: .5; cursor: default; }
+.ss .settings-profile { display: flex; flex-direction: column; }
+.ss .settings-program { display: grid; grid-template-columns: minmax(0, 1fr) 76px 64px 88px auto auto; padding-left: 12px; }
+.ss .settings-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ss .ver-program { display: flex; flex-wrap: wrap; gap: 0 8px; align-items: baseline; }

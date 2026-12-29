@@ -17,6 +17,9 @@ internal sealed record InstalledProgram
 
 	/// <summary>For the user's own command: its arguments, with {solution}, {file} and {line} in them.</summary>
 	public ImmutableArray<string> Arguments { get; init; } = [];
+
+	/// <summary>The user wants this one, whichever was used last.</summary>
+	public bool IsChosen { get; init; }
 }
 
 /// <summary>Looks in the places where the installers put the programs, and in PATH. Starts nothing to find out.</summary>
@@ -29,13 +32,10 @@ internal static partial class CodePrograms
 	public const string Default = "default";
 
 	/// <summary>The one from <see cref="HostSettings.CodeCommand"/>.</summary>
-	private const string Own = "own";
+	public const string Own = "own";
 
 	/// <summary>Instead of a path: Windows itself opens the file.</summary>
 	private const string Shell = "shell:open";
-
-	/// <param name="command">See <see cref="HostSettings.CodeCommand"/>.</param>
-	public static ImmutableArray<InstalledProgram> Find(string? command) => FromCommand(command) is { } own ? [own, ..Find()] : Find();
 
 	/// <summary>Null for an empty one, and for one that doesn't start with the whole path of a program that is there.</summary>
 	internal static InstalledProgram? FromCommand(string? command)
@@ -62,8 +62,7 @@ internal static partial class CodePrograms
 		[
 			("vscode", "VS Code", isWindows ? WindowsCode() : OnPath("code"), false),
 			("rider", "Rider", isWindows ? WindowsRider() : LinuxRider(), true),
-			//TODO: where Passenger is on Linux.
-			("passenger", "Passenger", isWindows ? Existing(Local("PassengerIDE", "current", "Passenger.exe")) : null, true),
+			("passenger", "Passenger", isWindows ? Existing(Local("PassengerIDE", "current", "bin", "passenger-ide.exe")) : LinuxPassenger(), true),
 			("zed", "Zed", isWindows ? Existing(Local("Programs", "Zed", "bin", "zed.exe")) ?? OnPath("zed.exe") : OnPath("zed") ?? OnPath("zeditor"), false),
 			(Default, "Default program", isWindows ? Shell : OnPath("xdg-open"), true),
 			(Files, isWindows ? "File Explorer" : "File manager", isWindows
@@ -81,7 +80,6 @@ internal static partial class CodePrograms
 	}
 
 	/// <summary>Opens the solution and shows a line in a file, or as much of that as the program can. Null if it can only open the solution.</summary>
-	//TODO: Passenger, once it can be told a file on its command line. Until then, the user can set a command (HostSettings.CodeCommand).
 	public static IReadOnlyList<string>? ArgumentsFor(InstalledProgram program, string solution, string file, int line) => program.Id switch
 	{
 		Own when program.Arguments.IsEmpty => null,
@@ -92,15 +90,22 @@ internal static partial class CodePrograms
 		Files => [Path.GetDirectoryName(file)!],
 		// The system would run a file of another kind, such as a script.
 		Default => Path.GetExtension(file).ToLowerInvariant() is ".cs" or ".csproj" or ".props" ? [file] : null,
+		// "code --help": -g file:line, after other paths.
 		"vscode" => [solution, "-g", $"{file}:{line.ToString(CultureInfo.InvariantCulture)}"],
+		// The help of Rider has --line and the file. That the solution can come first is how it behaves, not what its help says.
 		"rider" => [solution, "--line", line.ToString(CultureInfo.InvariantCulture), file],
+		// The readme of Passenger: passenger-ide . --file Program.cs --caret 12:5, with a file of that folder.
+		"passenger" when Path.GetDirectoryName(solution) is { } folder =>
+			[folder, "--file", Path.GetRelativePath(folder, file), "--caret", $"{line.ToString(CultureInfo.InvariantCulture)}:1"],
+		// "zed --help": any number of paths, each with path:line:column.
 		"zed" => [solution, $"{file}:{line.ToString(CultureInfo.InvariantCulture)}"],
-		_ => null,
+		// One that opens C# files, but no solutions.
+		_ => program.OpensSolution ? null : [file],
 	};
 
 	/// <summary>Whether <see cref="ArgumentsFor"/> also tells it the line.</summary>
 	public static bool ShowsLine(InstalledProgram program) =>
-		program.Id is "vscode" or "rider" or "zed" || program.Arguments.Any(static argument => argument.Contains("{line}"));
+		program.Id is "vscode" or "rider" or "passenger" or "zed" || program.Arguments.Any(static argument => argument.Contains("{line}"));
 
 	/// <summary>Shows a folder in the file manager.</summary>
 	/// <exception cref="InvalidOperationException">There is none.</exception>
@@ -153,6 +158,10 @@ internal static partial class CodePrograms
 			? Directory.EnumerateDirectories(folder, pattern).OrderDescending(StringComparer.OrdinalIgnoreCase)
 				.Select(static rider => Existing(Path.Combine(rider, "bin", "rider64.exe"))).FirstOrDefault(static path => path is not null)
 			: null;
+
+	// Its install.sh puts it there, and a login may not have that folder in PATH.
+	private static string? LinuxPassenger() =>
+		OnPath("passenger-ide") ?? Existing(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".local", "bin", "passenger-ide"));
 
 	private static string? LinuxRider() =>
 		OnPath("rider") ?? Existing(Local("JetBrains", "Toolbox", "scripts", "rider"));

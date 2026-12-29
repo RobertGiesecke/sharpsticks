@@ -22,16 +22,19 @@ internal sealed record HostRequest
 	/// <summary>Checks <see cref="Document"/> with the code, so it also tells what a constructor refuses.</summary>
 	public const string Validate = "validate";
 
-	/// <summary>Makes the modifier of <see cref="Document"/> and keeps it as <see cref="Instance"/>, in place of an older one.</summary>
+	/// <summary>
+	/// Makes the modifier, computed input or macro step of <see cref="Document"/> and keeps it as <see cref="Instance"/>, in
+	/// place of an older one. What it is follows from the document, see <see cref="SimulatedPart.KindOf"/>.
+	/// </summary>
 	public const string Open = "open";
 
-	/// <summary>One frame of an open modifier.</summary>
+	/// <summary>One frame of an open one.</summary>
 	public const string Step = "step";
 
 	/// <summary>The curve of an open modifier as it is now.</summary>
 	public const string Sweep = "sweep";
 
-	/// <summary>Gives an open modifier the settings in <see cref="Document"/>.</summary>
+	/// <summary>Gives an open one the settings in <see cref="Document"/>.</summary>
 	public const string Set = "set";
 
 	public const string Close = "close";
@@ -43,8 +46,8 @@ internal sealed record HostRequest
 	public required string Type { get; init; }
 
 	/// <summary>
-	/// A profile with its devices in it: the program reads no other file. For an open modifier it is
-	/// one from <see cref="ModifierSimulator.Prepare"/>.
+	/// A profile with its devices in it: the program reads no other file. For something open it is
+	/// one from <see cref="ModifierSimulator"/>.
 	/// </summary>
 	public JsonElement? Document { get; init; }
 
@@ -60,6 +63,9 @@ internal sealed record HostRequest
 	public double? Value { get; init; }
 
 	public ImmutableSortedDictionary<string, double>? Settings { get; init; }
+
+	/// <inheritdoc cref="SimulatedInputs.Run"/>
+	public bool Run { get; init; }
 
 	public long Target { get; init; }
 
@@ -97,6 +103,15 @@ internal sealed record HostMessage
 	public ImmutableArray<double>? Outputs { get; init; }
 	public double? Output { get; init; }
 	public double? Blend { get; init; }
+
+	/// <summary>See <see cref="SimulatedStep"/>.</summary>
+	public bool IsRunning { get; init; }
+
+	public double? WaitMs { get; init; }
+
+	/// <summary>From <see cref="MacroActionJson"/>. Null if nothing was sent.</summary>
+	public JsonElement? Sent { get; init; }
+
 	public bool IsContinuous { get; init; }
 	public SimulatedState? State { get; init; }
 

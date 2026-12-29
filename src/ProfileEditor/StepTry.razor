@@ -1,0 +1,218 @@
+@* What a step of a macro would send: the app makes it once and keeps it while this is shown, and runs it without anything reaching the PC. *@
+@using System.Diagnostics
+@using System.Net.WebSockets
+@using System.Text.Json
+@implements IAsyncDisposable
+<div class="step-try" id="step-try">
+	<div class="step-try-head">
+		<button class="b" type="button" id="step-run" data-action="Show what the step would send" disabled="@(_Note is not null || _Instance is null)"
+		        title="Runs the step here and lists what it would send. Nothing reaches the game or the PC." @onclick="() => { _RunAsked = true; }">@(_IsRunning ? "Run again" : "Try it")</button>
+		<span class="@(_IsStopped ? "bad small" : "d small")" id="step-state">@(_Note ?? (_IsRunning ? "running…" : _Lines is null ? "Nothing reaches the PC." : _Lines.Count == 0 ? "It sent nothing." : "Done. Nothing reached the PC."))</span>
+	</div>
+	@if (_Lines is { Count: > 0 } lines)
+	{
+		<div class="step-sent" id="step-sent" role="list" aria-label="What the step would send">
+			@foreach (var line in lines)
+			{
+				<div class="step-sent-row" role="listitem"><span class="m d">@line.At.ToString("0", CultureInfo.InvariantCulture) ms</span><span class="nm">@line.Text</span></div>
+			}
+		</div>
+	}
+</div>
+
+@code {
+	private const int MostLines = 200;
+	private static readonly TimeSpan _Pause = TimeSpan.FromMilliseconds(25);
+	private static readonly TimeSpan _SettingsDelay = TimeSpan.FromMilliseconds(250);
+
+	/// <summary>A step that never ends is left alone after this long.</summary>
+	private static readonly TimeSpan _Longest = TimeSpan.FromSeconds(20);
+
+	private sealed record Wish(CustomCode? Code, string Path, string Text, DateTimeOffset? LoadedAt, bool IsReady);
+
+	private Wish? _Wish;
+	private long _WishedAt;
+	private Wish? _Done;
+	private long? _Instance;
+	private bool _IsStopped;
+	private bool _IsOver;
+	private bool _RunAsked;
+	private bool _IsRunning;
+	private string? _Note;
+	private List<(double At, string Text)>? _Lines;
+	private long _RunAt;
+
+	// The time that the step was given since it started.
+	private double _RunMs;
+	private long _SteppedAt;
+
+	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+
+	/// <summary>Where the step is in the profile, such as <c>routes[2].onPress[0]</c>.</summary>
+	[Parameter, EditorRequired] public string Path { get; set; } = null!;
+
+	[Parameter, EditorRequired] public CustomActionDto Step { get; set; } = null!;
+
+	protected override void OnParametersSet()
+	{
+		var isBuilt = Work.Custom?.Status == CustomBuildStatus.Ok;
+		var isRight = !Work.Problems.Any(problem => problem.Severity == ProblemSeverity.Error && problem.Path.StartsWith(Path, StringComparison.Ordinal));
+		var wish = new Wish(Work.Code, Path, $"{Step.Type}|{Step.Package}|{Step.Values?.ToJsonString()}", Work.Custom?.Loaded?.LoadedAt, isBuilt && isRight);
+		if (_Wish != wish)
+		{
+			(_Wish, _WishedAt) = (wish, Stopwatch.GetTimestamp());
+			if (!wish.IsReady)
+			{
+				(_IsStopped, _IsRunning) = (false, false);
+				_Note = isBuilt ? "Once the settings are right." : "Once your code builds.";
+			}
+		}
+	}
+
+	protected override void OnAfterRender(bool firstRender)
+	{
+		if (firstRender)
+		{
+			_ = FollowAsync();
+		}
+	}
+
+	public async ValueTask DisposeAsync()
+	{
+		_IsOver = true;
+		await CloseAsync();
+	}
+
+	/// <summary>The only one that asks the host, one question after the other.</summary>
+	private async Task FollowAsync()
+	{
+		while (!_IsOver)
+		{
+			try
+			{
+				if (await LookAsync() && !_IsOver)
+				{
+					StateHasChanged();
+				}
+			}
+			catch (HostException exception) when (exception.Code == "action.unknown")
+			{
+				// Opened again in the next turn.
+				(_Instance, _Done, _IsRunning) = (null, null, false);
+			}
+			catch (HostException exception)
+			{
+				(_IsStopped, _IsRunning) = (true, false);
+				_Note = exception.Code is ModifierFailure.ThrownCode or "custom.crashed" or "custom.timeout"
+					? "Stopped by an error. The problems show it. Another setting or a reload of your code starts it again."
+					: exception.Code == "request.unknown" ? "This app can't try steps yet."
+					: CustomErrors.Message(exception, Work);
+				StateHasChanged();
+			}
+			catch (Exception exception) when (exception is WebSocketException or OperationCanceledException or ObjectDisposedException or InvalidOperationException)
+			{
+				// The page says that the connection is gone.
+				return;
+			}
+
+			await Task.Delay(_Pause);
+		}
+	}
+
+	/// <returns>Something looks different now.</returns>
+	private async Task<bool> LookAsync()
+	{
+		if (_Wish is not { IsReady: true, Code: { } code } wish)
+		{
+			return false;
+		}
+
+		if (_Done != wish)
+		{
+			if (_Instance is not null && Stopwatch.GetElapsedTime(_WishedAt) < _SettingsDelay)
+			{
+				return false;
+			}
+
+			// Another step is another one.
+			if (_Done is not null && (_Done.Code != wish.Code || _Done.Path != wish.Path))
+			{
+				await CloseAsync();
+				_Lines = null;
+			}
+
+			_Done = wish;
+			var opened = _Instance is { } open ? await code.SetActionAsync(open, wish.Path) : await code.OpenActionAsync(wish.Path);
+			// Other settings end a run.
+			(_Instance, _IsStopped, _IsRunning, _Note) = (opened.Instance, false, false, null);
+			if (_IsOver)
+			{
+				// Closed meanwhile, before the number was known.
+				await CloseAsync();
+				return false;
+			}
+
+			if (opened.HasFailed)
+			{
+				throw new HostException(ModifierFailure.ThrownCode, string.Empty);
+			}
+
+			return true;
+		}
+
+		if (_Instance is not { } instance || _IsStopped)
+		{
+			return false;
+		}
+
+		if (_RunAsked)
+		{
+			_RunAsked = false;
+			(_Lines, _IsRunning) = ([], true);
+			_RunAt = _SteppedAt = Stopwatch.GetTimestamp();
+			_RunMs = 0.0;
+			Take(await code.StepActionAsync(instance, run: true, 0.0));
+			return true;
+		}
+
+		if (!_IsRunning)
+		{
+			return false;
+		}
+
+		var elapsedMs = Math.Clamp(Stopwatch.GetElapsedTime(_SteppedAt).TotalMilliseconds, 1.0, 1000.0);
+		_SteppedAt = Stopwatch.GetTimestamp();
+		_RunMs += elapsedMs;
+		Take(await code.StepActionAsync(instance, run: false, elapsedMs));
+		if (_IsRunning && Stopwatch.GetElapsedTime(_RunAt) > _Longest)
+		{
+			_IsRunning = false;
+			_Lines!.Add((_RunMs, "It still runs. Not followed any longer here."));
+		}
+
+		return true;
+	}
+
+	private void Take(ActionFrame frame)
+	{
+		_IsRunning = frame.IsRunning;
+		var at = _RunMs;
+		foreach (var action in frame.Sent)
+		{
+			if (_Lines!.Count < MostLines)
+			{
+				var step = ModeSteps.Read(Work.Document, [action]) is [var read, ..] ? read : null;
+				_Lines.Add((at, step is null ? action.GetType().Name : $"{step.Text} {step.What}".Trim()));
+			}
+		}
+	}
+
+	private async Task CloseAsync()
+	{
+		if (_Instance is { } instance && _Done?.Code is { } code)
+		{
+			_Instance = null;
+			await code.ClosePartAsync(instance, isSource: false);
+		}
+	}
+}

@@ -162,8 +162,7 @@ public static class RuntimeExtensions
 				}
 
 				var match = connectedDevices.FirstOrDefault(d =>
-					d.InstanceGuid != Guid.Empty
-					&& d.InstanceGuid == guid
+					(d.InstanceGuid == guid || d.FormerInstanceGuid == guid)
 					&& !matchedCurrentIds.Contains(d.DeviceId));
 				if (match is null)
 				{

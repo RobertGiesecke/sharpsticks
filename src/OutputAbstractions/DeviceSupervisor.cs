@@ -375,6 +375,13 @@ public sealed class DeviceSupervisor<TInputDevice, TOutputDevice> : IDisposable
 				{
 					var exact = Enumerable.Range(0, present.Length)
 						.Where(index => !claimed[index] && IsSameProduct(present[index], wanted) && present[index].InstanceGuid == wanted.InstanceGuid).ToArray();
+					if (exact.Length == 0)
+					{
+						// Saved before the backend made its instance ids as it does now.
+						exact = Enumerable.Range(0, present.Length)
+							.Where(index => !claimed[index] && IsSameProduct(present[index], wanted) && present[index].FormerInstanceGuid == wanted.InstanceGuid).ToArray();
+					}
+
 					// Two devices that claim to be the same one are no better than two of a product.
 					if (exact.Length == 1)
 					{
@@ -496,10 +503,10 @@ public sealed class DeviceSupervisor<TInputDevice, TOutputDevice> : IDisposable
 	}
 
 	private static InputDeviceIdentity IdentityOf(AvailableInputDevice device) =>
-		new() { ProductName = device.ProductName, ProductGuid = device.ProductGuid, InstanceGuid = device.InstanceGuid };
+		new() { ProductName = device.ProductName, ProductGuid = device.ProductGuid, InstanceGuid = device.InstanceGuid, FormerInstanceGuid = device.FormerInstanceGuid };
 
 	private static InputDeviceIdentity IdentityOf(JoystickDevice device) =>
-		new() { ProductName = device.Name, ProductGuid = device.ProductGuid, InstanceGuid = device.InstanceGuid };
+		new() { ProductName = device.Name, ProductGuid = device.ProductGuid, InstanceGuid = device.InstanceGuid, FormerInstanceGuid = device.FormerInstanceGuid };
 
 	private static bool IsSame(in InputDeviceIdentity a, in InputDeviceIdentity b) => IsSameProduct(a, b) && a.InstanceGuid == b.InstanceGuid;
 

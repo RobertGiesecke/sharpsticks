@@ -100,6 +100,43 @@ public sealed class DeviceEventTests
 	}
 
 	[Fact]
+	public void A_device_that_is_found_by_its_former_id_gets_its_id_of_today_stored()
+	{
+		// Saved on Linux when the id still had the event file in it. Two of the product, so the product alone would be a guess.
+		var document = ProfileJson.Parse(ProfileTestData.Json(ProfileTestData.ButtonRoute)) with
+		{
+			Devices = ImmutableSortedDictionary<string, DeviceDto>.Empty.Add("left", new()
+			{
+				Identities = ImmutableSortedDictionary<string, DeviceIdentityDto>.Empty.Add(DeviceMatching.Linux,
+					new() { ProductName = "Stick", ProductGuid = new(StickProduct), InstanceGuid = new(First), ButtonCount = 8, EventPath = "/dev/input/event7" }),
+			}),
+		};
+		var today = Guid.NewGuid();
+		var list = DeviceList.Parse(
+			$$"""
+			{ "system": "linux", "devices": [
+				{ "productName": "Stick", "productGuid": "{{StickProduct}}", "instanceGuid": "{{Guid.NewGuid()}}", "formerInstanceGuid": "{{Second}}", "buttonCount": 8, "eventPath": "/dev/input/event8", "number": 0 },
+				{ "productName": "Stick", "productGuid": "{{StickProduct}}", "instanceGuid": "{{today}}", "formerInstanceGuid": "{{First}}", "buttonCount": 8, "eventPath": "/dev/input/event7", "number": 1 } ] }
+			""");
+
+		var match = Assert.Single(DeviceMatch.Find(document.Devices!, list), static match => match.Alias == "left");
+		Assert.Equal((DeviceMatchKind.Exact, false, 1), (match.Match, match.Ambiguous, match.Current!.Number));
+
+		var stored = DevicesEdits.Refresh(document, DeviceMatching.Linux, DeviceMatch.Find(document.Devices!, list), DateTimeOffset.UtcNow);
+		Assert.Equal(today, stored.Devices!["left"].Identities![DeviceMatching.Linux].InstanceGuid);
+
+		// From then on the event files may be others, and the former ids with them.
+		var later = DeviceList.Parse(
+			$$"""
+			{ "system": "linux", "devices": [
+				{ "productName": "Stick", "productGuid": "{{StickProduct}}", "instanceGuid": "{{today}}", "formerInstanceGuid": "{{Second}}", "buttonCount": 8, "eventPath": "/dev/input/event8", "number": 0 } ] }
+			""");
+		Assert.Equal(DeviceMatchKind.Exact, Assert.Single(DeviceMatch.Find(stored.Devices, later), static match => match.Alias == "left").Match);
+		Assert.Equal(today, DeviceList.Parse(later.ToJson()).Devices!.Value[0].InstanceGuid);
+		Assert.Equal(new Guid(Second), DeviceList.Parse(later.ToJson()).Devices!.Value[0].FormerInstanceGuid);
+	}
+
+	[Fact]
 	public void A_device_that_is_only_found_by_its_product_keeps_what_is_stored()
 	{
 		var document = ProfileJson.Parse(ProfileTestData.Json(ProfileTestData.ButtonRoute)) with { Devices = Devices(("left", First)) };

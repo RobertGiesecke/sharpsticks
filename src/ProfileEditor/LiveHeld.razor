@@ -1,0 +1,42 @@
+@* The output buttons that a macro holds down right now, as the running profile reports them. Nothing without live values. *@
+@inherits LivePart
+@if (_Text is not null)
+{
+	@if (IsLine)
+	{
+		<div class="macro-held" id="macro-held" title="The output buttons that this macro holds down right now in the running profile."><span class="d">Holds now</span> <span class="m live" data-held="@_Count">@_Text</span></div>
+	}
+	else if (_Count > 0)
+	{
+		<span class="m live live-held @Class" data-held="@_Count" title="The output buttons that this macro holds down right now."> holds @_Text</span>
+	}
+}
+
+@code {
+	private string? _Text;
+	private int _Count;
+
+	/// <summary>The name of a button of an output.</summary>
+	[Parameter, EditorRequired] public Func<string, int, string> Name { get; set; } = null!;
+
+	/// <summary>A line of its own that also says when nothing is held. Otherwise a few words after other text, and nothing while nothing is held.</summary>
+	[Parameter] public bool IsLine { get; set; }
+
+	[Parameter] public string? Class { get; set; }
+
+	protected override bool Update()
+	{
+		var before = (_Text, _Count);
+		if (Sample is { Available: true, Held: { } held })
+		{
+			_Count = held.Count;
+			_Text = held.Count == 0 ? "nothing" : string.Join(", ", held.Select(button => Name(button.Output, button.Button)));
+		}
+		else
+		{
+			(_Text, _Count) = (null, 0);
+		}
+
+		return (_Text, _Count) != before;
+	}
+}

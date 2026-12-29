@@ -2,7 +2,7 @@
 
 An experiment in building low-latency [vJoy](https://github.com/njz3/vJoy) configurations purely from C# code, with heavy assistance from a Roslyn source generator that materialises a strongly-typed `Devices` / `Typed` surface so scripts can refer to axes and buttons by name (`RightStick.Axes.X`, `VJoy1.Buttons.Fire`).
 
-See [`examples/`](examples/) for working scripts.
+See [`examples/`](examples/) for working scripts, and the [release notes](docs/release-notes.md) for what is new.
 
 ## Prerequisites
 
@@ -69,6 +69,8 @@ BuildAndRunAsConsole(new()
         RightStick.Buttons.Trigger.RouteTo(VJoyDevice1.Buttons.FireWeapon2).In(precision),
         RightStick.Buttons.SecondStageTrigger.RouteTo(VJoyDevice1.Buttons.FireWeapon2).In("alternate"),
         RightStick.Buttons.CounterMeasureHatEast.CycleLayers([Layer.Main, "precision", alternate]),
+        // A direction of a hat switch is a button. Up is also pressed on the two diagonals beside it, UpRight only there.
+        RightStick.Hats.Hat1.Up.RouteTo(VJoyDevice1.Buttons.Btn9),
         LeftVpcStickWarBRD.Buttons.Btn1.UseLayer(precision),
     ],
 });

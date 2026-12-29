@@ -28,6 +28,10 @@
 	}
 	<CustomForm @key="@($"{Line.Origin} {source.Type}")" Work="Work" Type="@source.Type" Package="@source.Package" Category="@CustomCategories.Source" Values="source.Settings"
 	            Path="@ComputedInputs.Path(Id)" OnChange="Change"/>
+	@if (schema is not null)
+	{
+		<SourceTry @key="@($"try {Line.Origin}")" Work="Work" Id="@Id" Source="source" IsAxis="schema.Output == CustomOutputs.Axis"/>
+	}
 	@if (reads.Count > 0)
 	{
 		<span class="d small">Reads</span>
@@ -38,6 +42,7 @@
 	}
 	<span class="d small">Used by</span>
 	<ControlUses Work="Work" Uses="uses" OnShowRoute="OnShowRoute" OnGo="OnGo"/>
+	<StatesOf Work="Work" Control="Line.Control" OnGo="OnGo"/>
 	@if (_Refused == (Work.Document, Line.Origin))
 	{
 		<p class="small bad computed-refused" id="computed-refused" role="alert">@Refusal(uses)</p>

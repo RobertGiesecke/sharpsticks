@@ -22,6 +22,7 @@ else
 			placeholder="@($"{version.Kind}, not named")" title="A version with a name is never deleted automatically. (F2)" value="@(_Draft ?? version.Name)" @oninput="args => { _Draft = (string?)args.Value; }" @onblur="NameAsync" @onkeydown="OnNameKey"/></label>
 		<VersionNote Work="Work" Host="Host" Version="version"/>
 		<div class="ver-line"><span class="d">@(version.IsAutomatic ? "Kept" : "Applied")</span><span id="ver-time">@version.Time(DateTime.Now)@(version.Runs ? ", runs now" : null)</span></div>
+		<VersionProgram Work="Work" Version="version"/>
 		<label class="ver-line"><span class="d">Compare with</span>
 			<select class="f" id="ver-compare" value="@(View.ComparesWithPrevious ? VersionsView.Previous : View.Other?.Id ?? string.Empty)" @onchange="args => View.Compare(args.Value as string)"
 			        title="What the selected version is compared with. In the list of versions, C switches between now and the previous version.">

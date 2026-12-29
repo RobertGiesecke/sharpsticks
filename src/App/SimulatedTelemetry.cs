@@ -345,11 +345,48 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 			Number("modified", sample.Modified);
 			Number("output", sample.Output);
 			Number("blend", sample.Blend);
+			if (sample.Held is { } held)
+			{
+				json.WriteStartArray("held");
+				foreach (var (output, button) in held)
+				{
+					json.WriteStartObject();
+					json.WriteString("output", output);
+					json.WriteNumber("button", button);
+					json.WriteEndObject();
+				}
+
+				json.WriteEndArray();
+			}
+
+			if (sample.First is { } first)
+			{
+				json.WriteStartArray("parts");
+				WritePart(first);
+				if (sample.Second is { } second)
+				{
+					WritePart(second);
+				}
+
+				json.WriteEndArray();
+			}
+
 			json.WriteEndObject();
 		}
 
 		json.WriteEndArray();
 		return;
+
+		void WritePart(Part part)
+		{
+			json.WriteStartObject();
+			json.WriteString("target", part.Target);
+			json.WriteBoolean("active", part.Output is not null);
+			Number("scaled", part.Scaled);
+			Number("modified", part.Modified);
+			Number("output", part.Output);
+			json.WriteEndObject();
+		}
 
 		void Number(string name, double? value)
 		{
@@ -406,6 +443,36 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 		public double? Modified { get; init; }
 		public double? Output { get; init; }
 		public double? Blend { get; init; }
+
+		/// <summary>For a macro: the output buttons that it holds down.</summary>
+		public ImmutableArray<(string Output, int Button)>? Held { get; init; }
+
+		/// <summary>The outputs of a route with two, as the real source names them.</summary>
+		public Part? First { get; init; }
+
+		/// <inheritdoc cref="First"/>
+		public Part? Second { get; init; }
+	}
+
+	private readonly record struct Part(string Target, double? Scaled, double? Modified, double? Output);
+
+	private static ImmutableArray<(string Output, int Button)> HeldBy(ImmutableArray<MacroActionDto>? steps)
+	{
+		var held = new List<(string, int)>();
+		foreach (var step in steps ?? [])
+		{
+			switch (step)
+			{
+				case PressDto press when !held.Contains((press.Output, press.Button)):
+					held.Add((press.Output, press.Button));
+					break;
+				case ReleaseDto release:
+					held.Remove((release.Output, release.Button));
+					break;
+			}
+		}
+
+		return [..held];
 	}
 
 	/// <summary>The profile's routes with the numbers of its file. Good enough to look at, not the runtime.</summary>
@@ -528,8 +595,10 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 				case ButtonRouteDto button:
 					return Button(button.Source);
 				case MacroRouteDto macro:
-					// It has steps, but no output that follows the input.
-					return Button(macro.Source) with { Output = null };
+					// While its input is held, it holds what its steps press and don't let go again. Good enough to look at.
+					var input = Button(macro.Source);
+					ImmutableArray<(string, int)> held = input.Normalized is > 0 ? HeldBy(macro.OnPress) : [];
+					return input with { Output = null, Held = held };
 				case AxisRouteDto axis:
 					return Axis(axis.Source, axis.Scale ?? 1.0, axis.Offset ?? 0.0, axis.Modifier);
 				case AxisToMouseRouteDto mouse:
@@ -546,8 +615,64 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 						Normalized = value,
 						Output = isActive ? zones.Zones.Any(zone => (value >= zone.Min && value <= zone.Max) != (zone.Inverted ?? false)) ? 1.0 : 0.0 : null,
 					};
+				case MergedAxisRouteDto merged:
+				{
+					// The message has the way of the first input. The second one only shows in the output.
+					var first = Axis(merged.First.Source, merged.First.Scale ?? 1.0, merged.First.Offset ?? 0.0, merged.First.Modifier);
+					double? none = null;
+					var second = Apply(merged.Second.Modifier, Normalized(merged.Second.Source, seconds) * (merged.Second.Scale ?? 1.0) + (merged.Second.Offset ?? 0.0), seconds, ref none, 0);
+					var curved = first.Modified ?? 0.0;
+					double? merge = isActive
+						? Math.Clamp(merged.Mode switch
+						{
+							MergeMode.Average => (curved + second) * 0.5,
+							MergeMode.Min => Math.Min(curved, second),
+							MergeMode.Max => Math.Max(curved, second),
+							MergeMode.Multiply => curved * second,
+							_ => curved + second,
+						}, -1.0, 1.0)
+						: null;
+					return first with { Output = merge, First = new("target", first.Scaled, first.Modified, merge) };
+				}
+				case FineAxisRouteDto fine:
+				{
+					// Without the levers and the hysteresis of the real one.
+					var both = Axis(fine.Source, fine.Scale ?? 1.0, fine.Offset ?? 0.0, fine.Modifier);
+					if (both.Modified is not { } moved)
+					{
+						return both;
+					}
+
+					var isFine = fine.FineScale > 0.0 && Math.Abs(moved) <= fine.FineScale;
+					var coarse = isFine ? 0.0 : Math.Clamp(moved, -1.0, 1.0);
+					return both with
+					{
+						Output = coarse,
+						First = new("coarse", both.Scaled, moved, coarse),
+						Second = new("fine", both.Scaled, moved, isFine ? moved / fine.FineScale : 0.0),
+					};
+				}
+				case AbsoluteRelativeRouteDto relative:
+				{
+					// The real one pushes until the game's value is where the input says. This pushes while the input moves.
+					var target = Axis(relative.Source, 1.0, 0.0, null);
+					if (target.Normalized is not { } now || !isActive)
+					{
+						return target with { Scaled = null, Modified = null, Output = null };
+					}
+
+					const double Step = 0.05;
+					var push = Math.Clamp((now - Normalized(Read(relative.Source), seconds - Step)) / Step, -1.0, 1.0);
+					return relative.Increase == relative.Decrease
+						? target with { Scaled = now, Modified = now, Output = push, First = new("increase", now, now, push) }
+						: target with
+						{
+							Scaled = now, Modified = now, Output = Math.Max(push, 0.0),
+							First = new("increase", now, now, Math.Max(push, 0.0)),
+							Second = new("decrease", now, now, Math.Max(-push, 0.0)),
+						};
+				}
 				default:
-					//TODO: merged, fine and absolute-relative axes.
 					return new() { Active = isActive };
 			}
 
@@ -661,6 +786,9 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 			ZonesRouteDto zones => zones.Source,
 			AxisToMouseRouteDto mouse => mouse.Source,
 			AxisToScrollRouteDto scroll => scroll.Source,
+			MergedAxisRouteDto merged => merged.First.Source,
+			FineAxisRouteDto fine => fine.Source,
+			AbsoluteRelativeRouteDto relative => relative.Source,
 			_ => null,
 		};
 

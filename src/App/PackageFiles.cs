@@ -24,8 +24,17 @@ internal sealed class PackageFiles(string folder, string nugetCache)
 			? Path.GetFullPath(other)
 			: Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".nuget", "packages");
 
+	/// <summary>Next to the solutions with the user's code, whose NuGet.Config names it too.</summary>
+	public static string DefaultFolder { get; } = Path.GetFullPath(Path.Combine(CustomCode.DefaultRoot, "..", "packages"));
+
 	public string Folder => folder;
 	public string DebugFolder { get; } = Path.Combine(folder, "dev");
+
+	/// <summary>Folders that the user has added. Nothing is written there. Asked each time, so a change counts at once.</summary>
+	public Func<IEnumerable<string>> Others { get; init; } = static () => [];
+
+	/// <summary>NuGet refuses to restore if one of its folders is missing, such as one on a drive that is not connected.</summary>
+	public IEnumerable<string> FoundOthers => Others().Where(Directory.Exists);
 
 	/// <summary>NuGet refuses to restore if a folder of its configuration is missing.</summary>
 	public void EnsureFolders() => Directory.CreateDirectory(DebugFolder);
@@ -33,7 +42,8 @@ internal sealed class PackageFiles(string folder, string nugetCache)
 	/// <summary>All packages, the newest version of each first.</summary>
 	public ImmutableArray<LocalPackage> All() =>
 	[
-		..In(folder).Concat(In(DebugFolder)).OrderBy(static package => package.Id, StringComparer.OrdinalIgnoreCase)
+		..In(folder).Concat(In(DebugFolder)).Concat(FoundOthers.SelectMany(static other => In(other)).Where(static package => !package.IsDebug))
+			.DistinctBy(static package => (package.Id.ToLowerInvariant(), package.Version.ToLowerInvariant())).OrderBy(static package => package.Id, StringComparer.OrdinalIgnoreCase)
 			.ThenByDescending(static package => package.Version, PackageVersion.Comparer),
 	];
 
@@ -65,12 +75,16 @@ internal sealed class PackageFiles(string folder, string nugetCache)
 	public bool HasDebug(string id, string version) =>
 		PackageVersion.IsVersion(version) && ExtensionId.WhyNot(id) is null && File.Exists(Path.Combine(DebugFolder, NameOf(id, version)));
 
-	public bool HasRelease(string id, string version) => File.Exists(Path.Combine(folder, NameOf(id, version)));
+	public bool HasRelease(string id, string version) => ReleaseOf(id, version) is not null;
+
+	/// <summary>In the app's folder first. What is in it was chosen for the app.</summary>
+	private string? ReleaseOf(string id, string version) =>
+		FoundOthers.Prepend(folder).Select(from => Path.Combine(from, NameOf(id, version))).FirstOrDefault(File.Exists);
 
 	/// <summary>The file of a package. Null if there is none.</summary>
 	public string? PathOf(string id, string version) =>
 		HasDebug(id, version) ? Path.Combine(DebugFolder, NameOf(id, version))
-		: PackageVersion.IsId(id) && PackageVersion.IsVersion(version) && HasRelease(id, version) ? Path.Combine(folder, NameOf(id, version))
+		: PackageVersion.IsId(id) && PackageVersion.IsVersion(version) ? ReleaseOf(id, version)
 		: null;
 
 	/// <summary>NuGet has unpacked this version once, and would use that again.</summary>

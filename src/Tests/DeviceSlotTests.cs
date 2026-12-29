@@ -574,6 +574,31 @@ public sealed class DeviceSlotTests : IDisposable
 	}
 
 	[Fact]
+	public void What_routes_read_on_a_device_that_is_missing_from_the_start_is_among_the_controls()
+	{
+		using var runtime = Runtime<FakeJoystickDevice, FakeOutputDevice>.Build(new()
+		{
+			Name = "test", ConnectedDevices = [_Right], MissingDevices = MissingDevices.Unavailable,
+			OutputDeviceFactory = _Fakes.OutputDeviceFactory, TimeSource = _Fakes.TimeSource, HostInput = _Fakes.HostInput,
+			Routes =
+			[
+				_Left.BindAxis(Axis.Slider1).RouteTo(_Output.BindAxis(Axis.X)),
+				_Left.BindButton(3).RouteTo(_Output.BindButton(1)),
+				_Left.BindButton(3).RouteTo(_Output.BindButton(2)),
+				_Right.BindButton(1).RouteTo(_Output.BindButton(3)),
+			],
+		});
+
+		var controls = ((ITraceableRuntime)runtime).Controls;
+
+		// Everything of the one that is there first, as always.
+		Assert.Equal(JoystickControls.Of(_Right), controls.Take(JoystickControls.Of(_Right).Length));
+		Assert.Equal(
+			[new(RuntimeControlKind.Axis, _Left.DeviceId, (int)Axis.Slider1), new(RuntimeControlKind.Button, _Left.DeviceId, 3)],
+			controls.Where(control => control.DeviceId == _Left.DeviceId));
+	}
+
+	[Fact]
 	public void An_id_that_no_route_reads_is_refused()
 	{
 		using var runtime = Build(_Left.BindAxis(Axis.X).RouteTo(_Output.BindAxis(Axis.X)));

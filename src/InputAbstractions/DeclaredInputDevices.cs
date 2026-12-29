@@ -15,6 +15,15 @@ public readonly record struct InputDeviceIdentity
 	/// Per-instance identity (see <see cref="JoystickDevice.InstanceGuid"/>);
 	/// <see cref="Guid.Empty"/> when unknown.
 	public Guid InstanceGuid { get; init; }
+
+	/// <summary>
+	/// The instance id that an earlier version of the backend gave this device, where the way to make it has changed.
+	/// What was saved with it still finds the device. <see cref="Guid.Empty"/> where there is none.
+	/// </summary>
+	public Guid FormerInstanceGuid { get; init; }
+
+	/// <summary>Whether this connected device is the one that was saved under an instance id.</summary>
+	public bool IsInstance(Guid saved) => saved != Guid.Empty && (InstanceGuid == saved || FormerInstanceGuid == saved);
 }
 
 /// A device id a profile was compiled against, plus the identity of the device it meant.
@@ -80,6 +89,14 @@ public static class DeclaredInputDevices
 		}
 	}
 
+	private enum InstanceMatch
+	{
+		/// <summary>Any device of the product.</summary>
+		None,
+		Current,
+		Former,
+	}
+
 	/// "4 ('VPC Stick WarBRD')" for a declared id, the bare number otherwise.
 	public static string Describe(int deviceId) =>
 		TryGet(deviceId, out var device)
@@ -102,7 +119,8 @@ public static class DeclaredInputDevices
 
 	/// <summary>
 	/// Pairs each declaration with a connected device and gives that device the declared id.
-	/// Tier 1: same product and same (non-empty) instance guid. Tier 2: the remaining
+	/// Tier 1: same product and same (non-empty) instance guid, then the same with the instance guid
+	/// that a device had formerly (<see cref="InputDeviceIdentity.FormerInstanceGuid"/>). Tier 2: the remaining
 	/// declarations of a product, by ascending declared id, take the remaining connected devices
 	/// of that product in enumeration order. A declaration nothing matches keeps its id reserved,
 	/// so the id reads as "not connected" instead of silently naming another device. Connected
@@ -135,12 +153,29 @@ public static class DeclaredInputDevices
 			reservedIds.Add(declaration.DeviceId);
 		}
 
-		using var pending = new PooledList<DeclaredInputDevice>(sortedDeclared.Count);
+		// The id of today first, for all of them: a former id of one device must not take what is another's by its id of today.
+		using var formerly = new PooledList<DeclaredInputDevice>(sortedDeclared.Count);
 		foreach (var declaration in sortedDeclared)
 		{
 			var match = declaration.Identity.InstanceGuid == Guid.Empty
 				? unassigned
-				: FindUnassigned(connected, deviceIds, declaration.Identity, matchInstance: true);
+				: FindUnassigned(connected, deviceIds, declaration.Identity, InstanceMatch.Current);
+			if (match == unassigned)
+			{
+				formerly.Add(declaration);
+			}
+			else
+			{
+				deviceIds[match] = declaration.DeviceId;
+			}
+		}
+
+		using var pending = new PooledList<DeclaredInputDevice>(formerly.Count);
+		foreach (var declaration in formerly)
+		{
+			var match = declaration.Identity.InstanceGuid == Guid.Empty
+				? unassigned
+				: FindUnassigned(connected, deviceIds, declaration.Identity, InstanceMatch.Former);
 			if (match == unassigned)
 			{
 				pending.Add(declaration);
@@ -153,7 +188,7 @@ public static class DeclaredInputDevices
 
 		foreach (var declaration in pending)
 		{
-			var match = FindUnassigned(connected, deviceIds, declaration.Identity, matchInstance: false);
+			var match = FindUnassigned(connected, deviceIds, declaration.Identity, InstanceMatch.None);
 			if (match != unassigned)
 			{
 				deviceIds[match] = declaration.DeviceId;
@@ -180,7 +215,7 @@ public static class DeclaredInputDevices
 			ReadOnlySpan<InputDeviceIdentity> connected,
 			ReadOnlySpan<int> deviceIds,
 			in InputDeviceIdentity wanted,
-			bool matchInstance)
+			InstanceMatch instance)
 		{
 			for (var index = 0; index < connected.Length; index++)
 			{
@@ -189,7 +224,12 @@ public static class DeclaredInputDevices
 					continue;
 				}
 
-				if (!matchInstance || connected[index].InstanceGuid == wanted.InstanceGuid)
+				if (instance switch
+				    {
+					    InstanceMatch.Current => connected[index].InstanceGuid == wanted.InstanceGuid,
+					    InstanceMatch.Former => connected[index].FormerInstanceGuid == wanted.InstanceGuid,
+					    _ => true,
+				    })
 				{
 					return index;
 				}

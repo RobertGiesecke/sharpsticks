@@ -111,7 +111,7 @@ public sealed class ProfileScriptTests
 			"layers": [{ "id": "main" }],
 			"curves": { "loop": { "kind": "axisValue", "source": { "kind": "axis", "device": "stick", "axis": "x" }, "modifier": { "kind": "ref", "curve": "loop" } } },
 			"routes": [
-				{ "id": "hat", "kind": "button", "layer": "main", "source": { "kind": "hat", "device": "stick", "hat": 1, "direction": "up" }, "target": { "kind": "outputButton", "output": "out", "button": 1 } },
+				{ "id": "wheel", "kind": "button", "layer": "main", "source": { "kind": "unsupported", "description": "a wheel", "reason": "Not known." }, "target": { "kind": "outputButton", "output": "out", "button": 1 } },
 				{ "id": "good", "kind": "button", "layer": "main", "source": { "kind": "button", "device": "stick", "button": 1 }, "target": { "kind": "outputButton", "output": "out", "button": 1 } },
 				{ "id": "custom", "kind": "axis", "layer": "main", "source": { "kind": "axis", "device": "stick", "axis": "x" }, "target": { "output": "out", "axis": "x" }, "modifier": { "kind": "custom", "type": "no.idea", "values": {} } }
 			]

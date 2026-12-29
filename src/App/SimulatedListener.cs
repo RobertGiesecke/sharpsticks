@@ -19,8 +19,12 @@ namespace SharpSticks.App;
 /// { "device": 0, "button": 5, "pressed": true }
 /// { "key": "F5", "pressed": true }
 /// { "mouseButton": "X1", "pressed": false }
+/// { "device": 3, "plugged": false }
+/// { "mouseAxis": "x", "counts": 120 }
 /// </code>
-/// The device is its number in the list. An axis goes from -1 to 1 and rests at 0, a slider at -1.
+/// The device is its number in the list. An axis goes from -1 to 1 and rests at 0, a slider at -1. A device
+/// that is pulled out is gone for whoever listens, until a line plugs it in again. The mouse moves on by its
+/// counts, which can be negative.
 /// </summary>
 internal sealed class SimulatedListener : IInputListener, IDisposable
 {
@@ -33,6 +37,8 @@ internal sealed class SimulatedListener : IInputListener, IDisposable
 	private readonly Mouse _Mouse = new();
 	private readonly Keyboard _Keyboard = new();
 	private readonly LocalListener _Listener;
+	private readonly Lock _Gate = new();
+	private readonly HashSet<int> _Gone = [];
 	private readonly string? _Path;
 	private readonly CancellationTokenSource _Stop = new();
 	private long _Read;
@@ -43,13 +49,45 @@ internal sealed class SimulatedListener : IInputListener, IDisposable
 	{
 		_System = devices.System;
 		_Sticks = [..(devices.Devices ?? []).OrderBy(static device => device.Number).Select(static device => new Stick(device))];
-		_Listener = new(accept => (new ListenLoop(_System, _Sticks, _Mouse, _Keyboard, accept), static () => { }));
+		_Listener = new(accept =>
+		{
+			var there = Present();
+			var loop = new ListenLoop(_System, there, _Mouse, _Keyboard, accept);
+			loop.Plugs = _ =>
+			{
+				// The loop keeps the order in which they came, as with real ones.
+				var now = Present();
+				var hasChanged = false;
+				foreach (var stick in there.Except(now))
+				{
+					hasChanged |= loop.Remove(stick) is not null;
+				}
+
+				foreach (var stick in now.Except(there))
+				{
+					loop.Add(stick);
+					hasChanged = true;
+				}
+
+				there = now;
+				return hasChanged;
+			};
+			return (loop, static () => { });
+		});
 		_Path = path;
 		if (path is not null)
 		{
 			// What is in the file already was for an app before this one.
 			_Read = File.Exists(path) ? new FileInfo(path).Length : 0;
 			_ = Task.Run(FollowAsync);
+		}
+	}
+
+	private List<Stick> Present()
+	{
+		lock (_Gate)
+		{
+			return [.._Sticks.Where(stick => !_Gone.Contains(stick.DeviceId))];
 		}
 	}
 
@@ -97,9 +135,23 @@ internal sealed class SimulatedListener : IInputListener, IDisposable
 				return Enum.TryParse<NamedMouseButton>(mouseButton.GetString(), ignoreCase: true, out var named) && _Mouse.Set(named, isPressed);
 			}
 
+			if (move.TryGetProperty("mouseAxis", out var mouseAxis))
+			{
+				return Enum.TryParse<MouseAxis>(mouseAxis.GetString(), ignoreCase: true, out var which) && Enum.IsDefined(which)
+				       && move.TryGetProperty("counts", out var counts) && counts.TryGetInt64(out var by) && _Mouse.Move(which, by);
+			}
+
 			if (!move.TryGetProperty("device", out var number) || !number.TryGetInt32(out var index) || _Sticks.FirstOrDefault(known => known.DeviceId == index) is not { } stick)
 			{
 				return false;
+			}
+
+			if (move.TryGetProperty("plugged", out var plugged))
+			{
+				lock (_Gate)
+				{
+					return plugged.ValueKind == JsonValueKind.True ? _Gone.Remove(index) : plugged.ValueKind == JsonValueKind.False && _Gone.Add(index);
+				}
 			}
 
 			if (move.TryGetProperty("button", out var button))
@@ -243,6 +295,20 @@ internal sealed class SimulatedListener : IInputListener, IDisposable
 			lock (DataAvailable)
 			{
 				_State = _State.WithButton(button, isPressed);
+				return true;
+			}
+		}
+
+		public bool Move(MouseAxis axis, long counts)
+		{
+			lock (DataAvailable)
+			{
+				_State = axis switch
+				{
+					MouseAxis.X => _State with { X = _State.X + counts },
+					MouseAxis.Y => _State with { Y = _State.Y + counts },
+					_ => _State with { Wheel = _State.Wheel + counts },
+				};
 				return true;
 			}
 		}

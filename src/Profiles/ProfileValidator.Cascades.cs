@@ -150,7 +150,7 @@ public static partial class ProfileValidator
 			{
 				if (unused.Contains(id))
 				{
-					Warning("readback.unused", path, "This is marked as read back, but nothing leads back through it. Remove the mark.");
+					Warning(ReadBackMarks.UnusedCode, path, "This is marked as read back, but nothing leads back through it. Remove the mark.");
 				}
 			}
 
@@ -467,6 +467,7 @@ public static partial class ProfileValidator
 
 				void Walk(JsonElement element, bool isOutermost)
 				{
+					CircleWork.Steps++;
 					switch (element.ValueKind)
 					{
 						case JsonValueKind.Array:

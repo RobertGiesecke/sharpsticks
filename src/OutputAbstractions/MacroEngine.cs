@@ -226,6 +226,13 @@ internal sealed class MacroEngine : IDisposable
 		}
 	}
 
+	/// <summary>The buttons that a route holds down right now, one bit for each of the first 64 output buttons.</summary>
+	/// <param name="route">Its place among the routes that the engine was made with.</param>
+	/// <remarks>Kept as the buttons go down and up, so a watched frame reads one number and walks no set.</remarks>
+	internal ulong HeldBy(int route) => _Routes[route].Held;
+
+	private static ulong BitOf(OutputButtonStateIndex button) => button.Value < RuntimeTraceFrame.MaxHeld ? 1UL << button.Value : 0;
+
 	internal void OnPress(MacroRouteState route, OutputButtonStateIndex button)
 	{
 		if (route.ReleasedButtons.Remove(button))
@@ -235,6 +242,7 @@ internal sealed class MacroEngine : IDisposable
 
 		if (route.PressedButtons.Add(button))
 		{
+			route.Held |= BitOf(button);
 			_IncPress(button);
 		}
 	}
@@ -243,6 +251,7 @@ internal sealed class MacroEngine : IDisposable
 	{
 		if (route.PressedButtons.Remove(button))
 		{
+			route.Held &= ~BitOf(button);
 			_DecPress(button);
 		}
 
@@ -260,6 +269,7 @@ internal sealed class MacroEngine : IDisposable
 		}
 
 		route.PressedButtons.Clear();
+		route.Held = 0;
 
 		foreach (var button in route.ReleasedButtons)
 		{
@@ -388,6 +398,9 @@ internal sealed class MacroRouteState : IDisposable
 	public ButtonSourceSlot Source { get; }
 	public bool WasPressedLastFrame;
 	public PooledQueue<TriggerKind> Pending { get; } = new(4);
+
+	/// <summary>Those of <see cref="PressedButtons"/> among the first 64 output buttons, one bit each, for who watches.</summary>
+	public ulong Held;
 
 	/// <summary>Buttons this route currently asserts via <c>Press</c>.</summary>
 	public PooledSet<OutputButtonStateIndex> PressedButtons { get; }

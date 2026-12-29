@@ -1,0 +1,31 @@
+# Linux: open points
+
+Windows comes first. Nothing on this page has run on a Linux machine: the Linux code builds (`dotnet build src\App -r linux-x64`) and its parts are unit tested with fakes, and that is all.
+
+## Not built
+
+- **Tray icon.** There is none. It needs the StatusNotifierItem protocol over D-Bus; `Tmds.DBus.Protocol` 0.95.2 says it works with native AOT, untried. Until then the app is driven from the terminal menu and the editor.
+- **Mouse and keyboard as inputs.** `LinuxHostInput` has no mouse and no keyboard, so routes from them, and keys in Listen, do nothing.
+- **Sound** when two profiles could start. Windows only.
+
+## Built, never run
+
+- **Programs that start and stop** (`LinuxProcessWatcher`, `LinuxProcesses`): reads `/proc`. Untested against games started through Proton or Flatpak, where the process name differs from the exe's.
+- **Which window is in front** (`LinuxFocus`): X11 only. On Wayland it can't be told; a profile that pauses out of focus keeps running there, with a warning on that PC.
+- **Start with the PC** (`AutostartEntry`): a `.desktop` file in `~/.config/autostart`.
+- **Second start opens the running editor** (`RunningEditorFile`).
+- **Opening code** in an editor: finding the installed editors reads Start menu shortcuts and file associations, which is Windows only. What Linux finds is unchecked.
+
+## Device IDs
+
+- An ID is a hash of bus, vendor, product and serial number; without a serial number the port, and without that the event file. The firmware version is left out, so that an update of the device keeps its ID.
+- Two equal devices without serial numbers are told apart by their port: plugged into another port, they swap or are not found.
+- IDs written by older builds are still found (`FormerInstanceGuid`), and the next save stores the new one.
+
+## To try on a real machine
+
+- A profile made on Windows, opened unchanged: which devices are found and by what.
+- udev rights for `/dev/input/event*` and `/dev/uinput` without root.
+- The output device (`uinput`) as a game sees it: axis ranges, button numbers, hats.
+- Apply while a profile runs: the handover between the old and the new process.
+- The editor in the default browser, started from the terminal menu.

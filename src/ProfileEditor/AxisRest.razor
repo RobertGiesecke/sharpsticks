@@ -1,18 +1,25 @@
-@* The range of an axis and where it rests, for the Devices tab and the details of an input. It has no element around it: the parent is a grid. *@
+@* The range of an axis and where it rests, for the Devices tab and the details of an input. It has no element around it: the parent is a grid of four columns. *@
 @implements IDisposable
 @{
 	var end = _IsTyping ? null : AxisReading.RestingEnd(Neutral);
 }
 <select class="f" aria-label="Range of @Name" data-action="axis range" data-about="@Text" data-why="@Why" data-rest="range" disabled="@ReadOnly" title="@Tip"
         value="@(Neutral is null ? string.Empty : end is null ? Signed : Unsigned)" @onchange="OnRange">
-	<option value="">Signed, −1 to 1 (not set)</option>
-	<option value="@Signed">Signed, −1 to 1 (has a center)</option>
-	<option value="@Unsigned">Unsigned, 0 to 1 (no center)</option>
+	<option value="">Not set, −1 to 1</option>
+	<option value="@Signed">Signed, −1 to 1</option>
+	<option value="@Unsigned">Unsigned, 0 to 1</option>
 </select>
-@if (Neutral is not null)
+@if (HasLabels)
 {
-	<div class="rest-row" data-about="@Text" data-why="@Why">
-		<span class="d">Rests at</span>
+	<span class="d rest-label">Rests at</span>
+}
+@if (Neutral is null)
+{
+	<span class="d" title="Choose a range first. The axis counts as resting in its center until then.">–</span>
+}
+else
+{
+	<div class="rest-at" data-about="@Text" data-why="@Why">
 		@if (end is not null)
 		{
 			<select class="f" aria-label="Where @Name rests" data-action="resting end" data-rest="at" disabled="@ReadOnly" title="The end where the axis is when nobody touches it. It reads 0 there. Low end is −1 of the raw travel, high end is 1."
@@ -26,7 +33,7 @@
 			<select class="f" aria-label="Where @Name rests" data-action="resting position" data-rest="at" disabled="@ReadOnly" title="Where the axis is when nobody touches it."
 			        value="@(Neutral.Kind == NeutralKind.Value ? NeutralKind.Value : NeutralKind.Center)" @onchange="OnRest">
 				<option value="@NeutralKind.Center">Center</option>
-				<option value="@NeutralKind.Value">Other position…</option>
+				<option value="@NeutralKind.Value">Other…</option>
 			</select>
 			@if (Neutral.Kind == NeutralKind.Value)
 			{
@@ -71,6 +78,9 @@
 	[Parameter, EditorRequired] public NeutralDto? Neutral { get; set; }
 
 	[Parameter] public bool ReadOnly { get; set; }
+
+	/// <summary>Whether "Rests at" is said here. Not where the columns have a heading.</summary>
+	[Parameter] public bool HasLabels { get; set; }
 
 	private string Name => RouteText.AxisName(Axis);
 

@@ -32,7 +32,10 @@
 .ss .pz.free { border-style: dashed; }
 .ss .pz.cur, .ss .pz.sel { border: 2px solid var(--ac); background: color-mix(in srgb, var(--ac) 35%, transparent); }
 .ss .pz.lit { border: 2px solid var(--live); }
-.ss .pz.lit:not(.axis) { background: color-mix(in srgb, var(--live) 90%, transparent); }
+.ss .pz.lit:not(.axis):not(.hat) { background: color-mix(in srgb, var(--live) 90%, transparent); }
+/* A hat: the ring of the lists in the middle, as large as the zone lets it be. Not filled while pushed, so that its tick shows the direction. */
+.ss .pz > .live-hat { position: absolute; left: 50%; top: 50%; width: min(100%, 28px); height: min(100%, 28px); transform: translate(-50%, -50%); pointer-events: none; }
+.ss .pz.hat.lit { background: color-mix(in srgb, var(--live) 18%, var(--bg)); }
 .ss .pz:hover, .ss .pz:focus-visible, .ss .pz.sel, .ss .pz.lit { z-index: 2; }
 .ss .pz:focus-visible { outline: 2px solid var(--ac); outline-offset: 2px; }
 .ss .pz-level { position: absolute; inset: 0; border-radius: inherit; background: var(--live); pointer-events: none; }

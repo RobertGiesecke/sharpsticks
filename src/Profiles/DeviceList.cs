@@ -7,10 +7,12 @@ public sealed record ConnectedDevice
 {
 	public required string ProductName { get; init; }
 
-	//TODO: the library's snapshot of the inputs has no instance name or event file yet.
 	public string? InstanceName { get; init; }
 	public Guid? ProductGuid { get; init; }
 	public Guid? InstanceGuid { get; init; }
+
+	/// <summary>The instance id it had before the system's backend made them as it does now. A profile saved back then has it.</summary>
+	public Guid? FormerInstanceGuid { get; init; }
 	public ImmutableArray<Axis>? Axes { get; init; }
 	public int? ButtonCount { get; init; }
 
@@ -94,6 +96,7 @@ public sealed record DeviceList
 				EventPath = device.EventPath,
 				ProductGuid = NullIfEmpty(device.ProductGuid),
 				InstanceGuid = NullIfEmpty(device.InstanceGuid),
+				FormerInstanceGuid = NullIfEmpty(device.FormerInstanceGuid),
 				Axes = device.Axes.OrEmpty(),
 				ButtonCount = (int)device.ButtonCount,
 				HatCount = (int)device.HatCount,
@@ -144,6 +147,19 @@ public enum DeviceMatchKind
 	Missing,
 }
 
+/// <summary>What a device was found by. Its product is compared every time: by its id, or by its name where neither side has an id.</summary>
+public enum DeviceMatchBy
+{
+	/// <summary>The instance id, and the product.</summary>
+	Instance,
+
+	/// <summary>The instance id that the device had formerly, see <see cref="ConnectedDevice.FormerInstanceGuid"/>, and the product.</summary>
+	FormerInstance,
+
+	/// <summary>The product alone.</summary>
+	Product,
+}
+
 /// <summary>A device of the profile, a connected device, or both if they belong together.</summary>
 public sealed record DeviceMatch
 {
@@ -152,6 +168,18 @@ public sealed record DeviceMatch
 
 	/// <summary>Null without an alias, and as long as nobody knows what is connected.</summary>
 	public DeviceMatchKind? Match { get; init; }
+
+	/// <summary>Null for a device that wasn't found.</summary>
+	public DeviceMatchBy? By { get; init; }
+
+	/// <summary>How many connected devices are of the product. Null where nothing was looked for.</summary>
+	public int? OfProduct { get; init; }
+
+	/// <summary>How many connected devices fit by what it was found by. The ones that were found by their instance id don't fit another device by their product.</summary>
+	public int? Fitting { get; init; }
+
+	/// <summary>How many devices of the profile look for the same product and were not found by an instance id, this one included.</summary>
+	public int? Seeking { get; init; }
 
 	/// <summary>Another connected device fits just as well, or another alias.</summary>
 	public bool Ambiguous { get; init; }
@@ -189,22 +217,34 @@ public sealed record DeviceMatch
 			var pair = ids.TryGetValue(alias, out var id) ? taken.First(pair => pair.declared.DeviceId == id) : (default, Index: -1);
 			if (pair.Index < 0)
 			{
-				result.Add(new() { Alias = alias, Match = DeviceMatchKind.Missing });
+				result.Add(new()
+				{
+					Alias = alias,
+					Match = DeviceMatchKind.Missing,
+					OfProduct = pair.declared is { } sought && ids.ContainsKey(alias) ? found.Count(other => IsSameProduct(other, sought.Identity)) : null,
+				});
 				continue;
 			}
 
 			var identity = pair.declared.Identity;
 			var isExact = exact.Contains(pair.Index);
+			// Only one device left for only one alias is no guess.
+			var fitting = isExact
+				? found.Count(other => IsSameInstance(other, identity))
+				: found.Where((other, index) => !exact.Contains(index) && IsSameProduct(other, identity)).Count();
+			var seeking = taken.Count(other => !exact.Contains(other.Index) && IsSameProduct(other.declared.Identity, identity));
 			result.Add(new()
 			{
 				Alias = alias,
 				Match = isExact ? DeviceMatchKind.Exact : DeviceMatchKind.Product,
+				By = !isExact ? DeviceMatchBy.Product
+					: found[pair.Index].InstanceGuid == identity.InstanceGuid ? DeviceMatchBy.Instance
+					: DeviceMatchBy.FormerInstance,
+				OfProduct = found.Count(other => IsSameProduct(other, identity)),
+				Fitting = fitting,
+				Seeking = seeking,
 				Current = connected[pair.Index],
-				Ambiguous = isExact
-					? found.Count(other => IsSameInstance(other, identity)) > 1
-					// Only one device left for only one alias is no guess.
-					: found.Where((other, index) => !exact.Contains(index) && IsSameProduct(other, identity)).Count() > 1
-					  || taken.Count(other => !exact.Contains(other.Index) && IsSameProduct(other.declared.Identity, identity)) > 1,
+				Ambiguous = fitting > 1 || !isExact && seeking > 1,
 			});
 		}
 
@@ -224,10 +264,11 @@ public sealed record DeviceMatch
 		ProductName = device.ProductName,
 		ProductGuid = device.ProductGuid ?? Guid.Empty,
 		InstanceGuid = device.InstanceGuid ?? Guid.Empty,
+		FormerInstanceGuid = device.FormerInstanceGuid ?? Guid.Empty,
 	};
 
-	private static bool IsSameInstance(in InputDeviceIdentity a, in InputDeviceIdentity b) =>
-		a.InstanceGuid != Guid.Empty && a.InstanceGuid == b.InstanceGuid && IsSameProduct(a, b);
+	private static bool IsSameInstance(in InputDeviceIdentity connected, in InputDeviceIdentity saved) =>
+		connected.IsInstance(saved.InstanceGuid) && IsSameProduct(connected, saved);
 
 	// As DeclaredInputDevices compares them.
 	private static bool IsSameProduct(in InputDeviceIdentity a, in InputDeviceIdentity b) =>
@@ -338,6 +379,7 @@ public sealed class CachedDeviceSource(Func<Task<DeviceList>> read, TimeSpan kee
 		typeof(CamelCaseEnumConverter<Axis>),
 		typeof(CamelCaseEnumConverter<OutputSlotStatus>),
 		typeof(CamelCaseEnumConverter<DeviceMatchKind>),
+		typeof(CamelCaseEnumConverter<DeviceMatchBy>),
 	])]
 [JsonSerializable(typeof(DeviceList))]
 [JsonSerializable(typeof(ImmutableArray<DeviceMatch>))]

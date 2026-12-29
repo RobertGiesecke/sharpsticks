@@ -3,7 +3,8 @@ using System.Text.Json;
 namespace SharpSticks.Profiles;
 
 /// <summary>
-/// Cuts a profile down to one modifier, to try it without a device. See <see cref="SimulatedModifier"/>.
+/// Cuts a profile down to one modifier, computed input or macro step, to try it without a device. See
+/// <see cref="SimulatedPart"/>.
 /// </summary>
 public static class ModifierSimulator
 {
@@ -18,21 +19,53 @@ public static class ModifierSimulator
 	/// problems don't matter. This is what <see cref="SimulatedModifier.Open(LoadedProfile, CustomKinds?)"/> takes, also in another process.
 	/// </summary>
 	/// <exception cref="ProfileException">A key of the profile can't be read.</exception>
-	public static LoadedProfile Prepare(LoadedProfile profile, ModifierDto modifier)
+	public static LoadedProfile Prepare(LoadedProfile profile, ModifierDto modifier) =>
+		Prepare(profile, Text(modifier), (input, output) => new AxisRouteDto
+		{
+			Id = "r-simulated-modifier", Layer = LayerDto.MainId,
+			Source = new DeviceAxisSourceDto { Device = input, Axis = Axis.X },
+			Target = new() { Output = output, Axis = Axis.X },
+			Modifier = modifier,
+		});
+
+	/// <summary>As <see cref="Prepare(LoadedProfile, ModifierDto)"/>, for a computed input. See <see cref="SimulatedSource"/>.</summary>
+	/// <exception cref="ProfileException">A key of the profile can't be read.</exception>
+	public static LoadedProfile PrepareSource(LoadedProfile profile, ComputedSourceDto source)
+	{
+		var id = NewKey(profile.Document.Computed?.Keys ?? [], "simulated-source");
+		// It may be an axis. That is found out where its code is.
+		var prepared = Prepare(profile, source.Settings.ToJsonString(), (_, output) => new ButtonRouteDto
+		{
+			Id = "r-simulated-source", Layer = LayerDto.MainId,
+			Source = new ComputedButtonSourceDto { Source = id },
+			Target = new OutputButtonTargetDto { Output = output, Button = 1 },
+		});
+		return LoadedProfile.FromDocument(prepared.Document with
+		{
+			Devices = prepared.Devices,
+			Computed = (prepared.Document.Computed ?? ImmutableSortedDictionary<string, ComputedSourceDto>.Empty).Add(id, source),
+		});
+	}
+
+	/// <summary>As <see cref="Prepare(LoadedProfile, ModifierDto)"/>, for a step of a macro. See <see cref="SimulatedAction"/>.</summary>
+	/// <exception cref="ProfileException">A key of the profile can't be read.</exception>
+	public static LoadedProfile PrepareAction(LoadedProfile profile, MacroActionDto action) =>
+		Prepare(profile, JsonSerializer.Serialize(action, ProfileJsonContext.Default.MacroActionDto), (input, _) => new MacroRouteDto
+		{
+			Id = "r-simulated-action", Layer = LayerDto.MainId,
+			Source = new DeviceButtonSourceDto { Device = input, Button = 1 },
+			OnPress = [action],
+			Reentry = MacroReentry.CancelAndRestart,
+		});
+
+	private static LoadedProfile Prepare(LoadedProfile profile, string part, Func<string, string, RouteDto> createRoute)
 	{
 		var document = profile.Document;
 		var input = NewKey(profile.Devices.Keys, "simulated-input");
 		var outputs = document.Outputs ?? ImmutableSortedDictionary<string, OutputDto>.Empty;
 		var output = NewKey(outputs.Keys, "simulated-output");
 		var devices = profile.Devices.Add(input, new()).ToImmutableSortedDictionary(static device => device.Key, static device => WithIdentity(device.Key, device.Value));
-		var route = new AxisRouteDto
-		{
-			Id = "r-simulated-modifier", Layer = LayerDto.MainId,
-			Source = new DeviceAxisSourceDto { Device = input, Axis = Axis.X },
-			Target = new() { Output = output, Axis = Axis.X },
-			Modifier = modifier,
-		};
-		var (curves, computed) = Needed(document, modifier);
+		var (curves, computed) = Needed(document, part);
 		return LoadedProfile.FromDocument(document with
 		{
 			Activation = null,
@@ -40,7 +73,7 @@ public static class ModifierSimulator
 			Devices = devices,
 			Outputs = outputs.Add(output, new()
 			{
-				DeviceId = outputs.Values.Select(static known => known.DeviceId).DefaultIfEmpty().Max() + 1, Axes = [Axis.X],
+				DeviceId = outputs.Values.Select(static known => known.DeviceId).DefaultIfEmpty().Max() + 1, Axes = [Axis.X], ButtonCount = 1,
 			}),
 			Curves = curves,
 			Computed = computed,
@@ -52,12 +85,12 @@ public static class ModifierSimulator
 			],
 			LayerControls = null,
 			ReadBack = null,
-			Routes = [route],
+			Routes = [createRoute(input, output)],
 		});
 	}
 
 	/// <summary>The curve of a modifier while every other control is at rest.</summary>
-	/// <param name="prepared">From <see cref="Prepare"/>.</param>
+	/// <param name="prepared">From <see cref="Prepare(LoadedProfile, ModifierDto)"/>.</param>
 	/// <param name="from">The first input, -1 to 1.</param>
 	/// <param name="to">The last input.</param>
 	/// <param name="points">How many, with both ends.</param>
@@ -101,9 +134,9 @@ public static class ModifierSimulator
 		}
 	}
 
-	/// <summary>Keeps a modifier in this program, which has the built-in types only.</summary>
-	/// <param name="prepared">From <see cref="Prepare"/>.</param>
-	/// <exception cref="ProfileException">The modifier has errors.</exception>
+	/// <summary>Keeps a part of a profile in this program, which has the built-in types only.</summary>
+	/// <param name="prepared">From one of the methods that prepare a part.</param>
+	/// <exception cref="ProfileException">The part has errors.</exception>
 	public static IOpenModifier OpenHere(LoadedProfile prepared) => new LocalModifier(prepared);
 
 	private static string NewKey(IEnumerable<string> known, string name)
@@ -128,14 +161,14 @@ public static class ModifierSimulator
 			: device;
 
 	/// <summary>
-	/// The shared curves and computed sources that the modifier can lead to. A broken one elsewhere mustn't
+	/// The shared curves and computed sources that the part can lead to. A broken one elsewhere mustn't
 	/// stop this one.
 	/// </summary>
 	private static (ImmutableSortedDictionary<string, ModifierDto>?, ImmutableSortedDictionary<string, ComputedSourceDto>?) Needed(
-		ProfileDocument document, ModifierDto modifier)
+		ProfileDocument document, string part)
 	{
 		// Looks for the names in the text: the settings of a custom type can have a reference anywhere. One too many is harmless.
-		var texts = new Queue<string>([Text(modifier)]);
+		var texts = new Queue<string>([part]);
 		var curves = ImmutableSortedDictionary.CreateBuilder<string, ModifierDto>();
 		var computed = ImmutableSortedDictionary.CreateBuilder<string, ComputedSourceDto>();
 		while (texts.TryDequeue(out var text))
@@ -157,7 +190,7 @@ public static class ModifierSimulator
 		}
 
 		return (document.Curves is null ? null : curves.ToImmutable(), document.Computed is null ? null : computed.ToImmutable());
-
-		static string Text(ModifierDto modifier) => JsonSerializer.Serialize(modifier, ProfileJsonContext.Default.ModifierDto);
 	}
+
+	private static string Text(ModifierDto modifier) => JsonSerializer.Serialize(modifier, ProfileJsonContext.Default.ModifierDto);
 }

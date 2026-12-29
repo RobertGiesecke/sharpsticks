@@ -129,8 +129,9 @@ internal sealed class ScriptProcessRunner(Func<IScriptJob?>? createJob = null) :
 			var ended = process.WaitForExitAsync(either.Token);
 			await await Task.WhenAny(ended, stopped.Task).ConfigureAwait(false);
 		}
-		catch (OperationCanceledException) when (!cancellation.IsCancellationRequested)
+		catch (OperationCanceledException)
 		{
+			// Or cancelled, which is said once the process is gone: until then it keeps its folder and its files.
 			end = ScriptProcessEnd.TimedOut;
 		}
 		finally
@@ -148,6 +149,10 @@ internal sealed class ScriptProcessRunner(Func<IScriptJob?>? createJob = null) :
 			Output = await output!.ConfigureAwait(false),
 			Errors = await errors!.ConfigureAwait(false),
 		};
+		if (end == ScriptProcessEnd.TimedOut)
+		{
+			cancellation.ThrowIfCancellationRequested();
+		}
 
 		// Checked at the very end: a line may have been read just before the process ended by itself.
 		return result with { End = stopped.Task.IsCompleted ? ScriptProcessEnd.Stopped : end };

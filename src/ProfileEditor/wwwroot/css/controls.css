@@ -11,4 +11,6 @@
 .ss .row.ctl { --room: (100% - 160px); grid-template-columns: 52px minmax(min(var(--m1), var(--room) / 3), var(--w1)) minmax(min(var(--m2), var(--room) / 3), var(--w2)) 14px minmax(min(var(--m3), var(--room) / 3), var(--w3)) 44px; min-height: 28px; }
 .ss .row.ctl .f { height: 22px; margin: 2px 0 2px -7px; width: calc(100% + 7px); }
 .ss .ctl-bar { height: 6px; background: var(--up); border: 1px solid var(--line); }
+/* The controls of a device that is not connected: there, as the profile has them, and they report nothing. */
+.ss .row.ctl.gone > :not(.right) { opacity: .55; }
 .ss .ctl-empty { margin: 0; padding: 14px 10px; }

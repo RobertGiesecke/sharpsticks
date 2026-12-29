@@ -394,6 +394,49 @@ public sealed class DeviceSupervisorTests : IDisposable
 	}
 
 	[Fact]
+	public void A_device_is_bound_by_the_instance_id_that_it_had_formerly()
+	{
+		var stick = _Board.Add("Stick", Stick);
+		using var all = _Board.EnumerateConnectedInputDevices();
+		var stickDevice = all[0];
+		// What the profile was saved with: an id that the throttle had when the backend made them another way.
+		var saved = Guid.NewGuid();
+		var missing = new FakeJoystickDevice(1, "Throttle", [Axis.X, Axis.Slider1], 8, instanceGuid: saved, productGuid: Throttle);
+		_Runtime = _Fakes.BuildRuntime(new()
+		{
+			Name = "test",
+			ConnectedDevices = [stickDevice],
+			MissingDevices = MissingDevices.Unavailable,
+			Routes = [stickDevice.BindAxis(Axis.X).RouteTo(_Output.BindAxis(Axis.X)), missing.BindAxis(Axis.X).RouteTo(_Output.BindAxis(Axis.Y))],
+		});
+		missing.Dispose();
+		_Owned.Add(_Runtime);
+		var supervisor = new DeviceSupervisor<FakeJoystickDevice, FakeOutputDevice>(_Runtime, _Board, _Board.WatchDevices(), new()
+		{
+			Settle = FromMilliseconds(1),
+			Identities = new Dictionary<int, InputDeviceIdentity> { [1] = new() { ProductName = "Throttle", ProductGuid = Throttle, InstanceGuid = saved } },
+		});
+		supervisor.Changed += change =>
+		{
+			lock (_Events)
+			{
+				_Events.Add(change);
+			}
+		};
+		_Owned.Add(supervisor);
+
+		// Two of the product come: without the former id nobody could tell which one it is.
+		_Board.Add("Throttle", Throttle, announce: false);
+		var mine = _Board.Add("Throttle", Throttle, announce: false, formerInstanceGuid: saved);
+		mine.Axes[Axis.X] = 0.45;
+		_Board.Announce();
+		Until(() => Said == "Reconnected:1:Exact", "it is there");
+
+		Assert.Equal(1, mine.Opens);
+		Assert.Equal(0.45, _Output.GetAxisValue(Axis.Y), 3);
+	}
+
+	[Fact]
 	public void The_input_side_of_a_virtual_output_device_is_left_alone()
 	{
 		var stick = _Board.Add("Stick", Stick);

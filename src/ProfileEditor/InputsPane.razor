@@ -1,8 +1,9 @@
 @* Every button and axis of a device, with or without a route. *@
-<ControlsList Work="Work" Tabs="Tabs" OnShowRoute="OnShowRoute"/>
+<ControlsList Work="Work" Tabs="Tabs" OnShowRoute="OnShowRoute" OnGo="OnGo"/>
 
 @code {
 	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
 	[Parameter] public RenderFragment? Tabs { get; set; }
 	[Parameter] public EventCallback<RouteDto> OnShowRoute { get; set; }
+	[Parameter] public EventCallback<Place> OnGo { get; set; }
 }

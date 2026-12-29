@@ -12,7 +12,9 @@ public sealed class ListenProcessTests
 	{
 		private readonly AnonymousPipeServerStream _ToChild = new(PipeDirection.Out);
 		private readonly AnonymousPipeServerStream _FromChild = new(PipeDirection.In);
-		private readonly TaskCompletionSource _Ended = new();
+		// Whoever waits for the end goes on by itself. Otherwise the test that waits runs on the thread of the child, and
+		// the listener, which waits too, hears of the end only when the test is through.
+		private readonly TaskCompletionSource _Ended = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
 		public Child(FakeJoystickDevice stick, string[] arguments, string? failure)
 		{
@@ -51,16 +53,17 @@ public sealed class ListenProcessTests
 	private readonly List<Child> _Children = [];
 	private string? _Failure;
 
+	// However busy the machine is, a child that ends when it is told to is not ended by force.
 	private ListenProcess Listener() => new(arguments =>
 	{
 		_Started.Add(arguments);
 		var child = new Child(_Stick, arguments, _Failure);
 		_Children.Add(child);
 		return child;
-	});
+	}) { Patience = Patience.Limit };
 
 	private void Send(string message) => _Sent.Add(JsonDocument.Parse(message).RootElement);
-	private JsonElement Take() => _Sent.TryTake(out var message, FromSeconds(10)) ? message : throw new TimeoutException();
+	private JsonElement Take() => _Sent.TryTake(out var message, Patience.Limit) ? message : throw new TimeoutException();
 
 	[Fact]
 	public void ItStartsAProcessWithTheKinds_AndPassesOnWhatThatPrints()
@@ -97,7 +100,7 @@ public sealed class ListenProcessTests
 
 		Assert.True(listener.Stop(this));
 
-		await _Children[0].Ended.WaitAsync(FromSeconds(10), TestContext.Current.CancellationToken);
+		await _Children[0].Ended.WaitAsync(Patience.Limit, TestContext.Current.CancellationToken);
 		Assert.False(listener.Stop(this));
 		Assert.False(_Sent.TryTake(out _, FromMilliseconds(200)));
 		Assert.False(_Children[0].WasKilled);
@@ -126,7 +129,7 @@ public sealed class ListenProcessTests
 
 		listener.Start(this, [RuntimeControlKind.Axis], Send);
 
-		await _Children[0].Ended.WaitAsync(FromSeconds(10), TestContext.Current.CancellationToken);
+		await _Children[0].Ended.WaitAsync(Patience.Limit, TestContext.Current.CancellationToken);
 		Assert.Equal(1, Take().GetProperty("round").GetInt32());
 		Assert.Equal(2, _Started.Count);
 	}
@@ -144,7 +147,7 @@ public sealed class SimulatedListenerTests
 	private readonly BlockingCollection<JsonElement> _Sent = [];
 
 	private void Send(string message) => _Sent.Add(JsonDocument.Parse(message).RootElement);
-	private JsonElement Take() => _Sent.TryTake(out var message, FromSeconds(10)) ? message : throw new TimeoutException();
+	private JsonElement Take() => _Sent.TryTake(out var message, Patience.Limit) ? message : throw new TimeoutException();
 
 	[Fact]
 	public void AMove_IsFoundOnTheDeviceItNames()
@@ -175,6 +178,42 @@ public sealed class SimulatedListenerTests
 		Assert.Equal("F5", Take().GetProperty("control").GetProperty("key").GetString());
 		Assert.True(listener.Do("""{ "mouseButton": "x1", "pressed": true }"""));
 		Assert.Equal("mouseButton", Take().GetProperty("control").GetProperty("kind").GetString());
+	}
+
+	[Fact]
+	public void ADeviceThatIsPulledOut_DropsOut_AndComesBack()
+	{
+		using var listener = new SimulatedListener(DeviceList.Parse(Devices));
+		listener.Start(this, [RuntimeControlKind.Button], Send);
+		Assert.Equal(2, Take().GetProperty("devices").GetArrayLength());
+
+		Assert.True(listener.Do("""{ "device": 0, "plugged": false }"""));
+		var without = Take();
+		Assert.Equal(("listen.listening", 1, "Pedals"), (without.GetProperty("type").GetString(), without.GetProperty("round").GetInt32(),
+			Assert.Single(without.GetProperty("devices").EnumerateArray()).GetProperty("productName").GetString()));
+		Assert.False(listener.Do("""{ "device": 0, "plugged": false }"""));
+
+		Assert.True(listener.Do("""{ "device": 0, "plugged": true }"""));
+		Assert.Equal(2, Take().GetProperty("devices").GetArrayLength());
+		Assert.True(listener.Do("""{ "device": 0, "button": 5, "pressed": true }"""));
+		Assert.Equal("LEFT Stick", Take().GetProperty("device").GetProperty("productName").GetString());
+	}
+
+	[Fact]
+	public void TheMouse_TellsHowFarItWent()
+	{
+		using var listener = new SimulatedListener(DeviceList.Parse(Devices));
+		listener.Start(this, [RuntimeControlKind.MouseAxis], Send);
+		Take();
+		// Where it is at first counts as nothing.
+		Thread.Sleep(FromMilliseconds(200));
+
+		Assert.True(listener.Do("""{ "mouseAxis": "x", "counts": 120 }"""));
+		var moved = Take();
+		Assert.Equal(("mouseAxis", "x", 120), (moved.GetProperty("control").GetProperty("kind").GetString(), moved.GetProperty("control").GetProperty("axis").GetString(),
+			moved.GetProperty("counts").GetInt64()));
+		Assert.False(listener.Do("""{ "mouseAxis": "x" }"""));
+		Assert.False(listener.Do("""{ "mouseAxis": "sideways", "counts": 3 }"""));
 	}
 
 	[Theory]

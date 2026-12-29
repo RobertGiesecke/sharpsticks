@@ -32,10 +32,13 @@ internal sealed partial class CustomBuilds : IExtensionPackages
 
 		public Task? Running { get; set; }
 
-		public SourceState State => new(Status, Errors, Version, Running);
+		/// <summary>What <see cref="_Ends"/> was when a build of it last ended.</summary>
+		public int End { get; set; }
+
+		public SourceState State => new(Status, Errors, Version, Running, End);
 	}
 
-	private sealed record SourceState(CustomBuildStatus Status, ImmutableArray<CustomBuildError> Errors, string? Version, Task? Running);
+	private sealed record SourceState(CustomBuildStatus Status, ImmutableArray<CustomBuildError> Errors, string? Version, Task? Running, int End);
 
 	IExtensionPackages ICustomBuilds.Packages => this;
 
@@ -212,7 +215,7 @@ internal sealed partial class CustomBuilds : IExtensionPackages
 					source.Errors = result.Errors;
 					source.Status = version is null ? CustomBuildStatus.Failed : CustomBuildStatus.Ok;
 					source.Version = version ?? source.Version;
-					_Ends++;
+					source.End = ++_Ends;
 				}
 			}
 

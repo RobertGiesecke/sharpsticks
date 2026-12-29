@@ -17,7 +17,7 @@ else if (_Work is not { } work)
 {
 	<div class="ss @Theme" @ondragenter="_OnDrag">
 		<header><ProfilePicker @ref="_Picker" Host="_Host!" Profiles="_Profiles.Value" OnOpen="OpenProfileAsync"/></header>
-		<p class="notice" id="empty">@(_Notice ?? "There is no profile yet. Click “Open a profile” to create or import one.")</p>
+		<p class="notice" id="empty">@(CommandFailure ?? "There is no profile yet. Click “Open a profile” to create or import one.")</p>
 	</div>
 }
 else
@@ -26,6 +26,7 @@ else
 	<CascadingValue Value="_Cards" IsFixed="true">
 	<CascadingValue Value="_BranchCommands" IsFixed="true">
 	<CascadingValue Value="_Start" IsFixed="true">
+	<CascadingValue Value="_App" IsFixed="true">
 	<CascadingValue Value="_TypedNumber" IsFixed="true">
 	<CascadingValue Value="_Notices" IsFixed="true">
 	<div class="ss frame @Theme" id="frame" tabindex="-1" @onkeydown="RootKey" @onmousedown="RootDown" @onmouseup="RootUp" @onmouseleave="RootLeave" @onmouseenter="RootEnter"
@@ -75,11 +76,7 @@ else
 				<span class="d nm" id="others" title="What is changed there shows here at once, and the other way round.">Also open in another window</span>
 			}
 			<button class="b search-open" id="search-open" data-action="" title="Find any input, output, route, mode, curve or action. Tab switches the category. (Shift twice or @(SearchesForBrowser ? "Ctrl+K or Ctrl+F" : "Ctrl+K"))" @onclick="OpenSearch">Search everything <span class="m">Shift Shift</span></button>
-			@if (_Notice is not null)
-			{
-				<span class="bad nm" id="notice" title="@_Notice">@_Notice</span>
-			}
-			else if (work is { Notice: not null, NoticeAsks: true })
+			@if (work is { Notice: not null, NoticeAsks: true })
 			{
 				<button class="q nm" id="notice" data-action="" title="@work.Notice Click for the list." @onclick="() => { _ShowProblems = true; }">@work.Notice</button>
 			}
@@ -130,7 +127,7 @@ else
 		<ConflictBar @key="work" Work="work" SharedName="@BranchName(OpenProfile, work.Conflict?.Shared ?? string.Empty)" OnUse="change => Take([change.Theirs])"/>
 		@if (_ShowSettings)
 		{
-			<SettingsPage OnClose="CloseSettings"/>
+			<SettingsPage OnClose="CloseSettings">@NoticesNow</SettingsPage>
 		}
 		<div class="body @(_ShowSettings ? "off" : null)">
 			<ModePane Work="work"/>
@@ -138,7 +135,7 @@ else
 				@switch (_Tab)
 				{
 					case Tab.Inputs:
-						<InputsPane @key="_ListKey" Work="work" Tabs="Tabs" OnShowRoute="ShowRouteHere"/>
+						<InputsPane @key="_ListKey" Work="work" Tabs="Tabs" OnShowRoute="ShowRouteHere" OnGo="GoAsync"/>
 						break;
 					case Tab.Outputs:
 						<OutputsPane @key="_ListKey" Work="work" Tabs="Tabs" OnShowRoute="ShowRouteHere"/>
@@ -177,6 +174,16 @@ else
 								<span class="@(problem.Severity == ProblemSeverity.Error ? "bad" : "d")">@ProblemText.Message(work, problem)</span>
 								<span class="m d small">@problem.Path</span>
 							</a>
+							@if (ReadBackMarks.Of(work.Document, problem) is { } mark)
+							{
+								<button class="q problem-mark" data-action="This is intended" data-about="@ProblemText.Message(work, problem)" title="Take the warning away. The control is then marked as read back on purpose, which its details show."
+								        @onclick="() => { work.EndStep(); work.Edit(document => ReadBackMarks.Add(document, mark)); }">This is intended</button>
+							}
+							else if (ReadBackMarks.Unused(work.Document, problem) is { } unused)
+							{
+								<button class="q problem-mark" data-action="Remove the mark for reading back" title="Nothing leads back through this control anymore, so the mark does nothing."
+								        @onclick="() => { work.EndStep(); work.Edit(document => ReadBackMarks.Remove(document, unused)); }">Remove mark</button>
+							}
 							<ControlLink End="ProblemText.Controls(work, problem)" IsIcon="true"/>
 						</div>
 					}
@@ -204,7 +211,7 @@ else
 				}
 				else if (_Tab == Tab.Inputs)
 				{
-					<AxisDetails Work="work" OnShowRoute="ShowRoute" OnGo="GoAsync" OnAdd="AddRouteWith"><RouteAbout Work="work"><DetailsPane Work="work"/></RouteAbout></AxisDetails>
+					<AxisDetails Work="work" OnShowRoute="ShowRoute" OnGo="GoAsync" OnAdd="AddRouteWith"><RouteAbout Work="work"><DetailsPane Work="work" OnGo="GoAsync" IsAtInput="true"/></RouteAbout></AxisDetails>
 				}
 				else if (_Tab == Tab.Outputs)
 				{
@@ -213,6 +220,11 @@ else
 				else
 				{
 					<RouteAbout Work="work"><DetailsPane Work="work" OnGo="GoAsync"/></RouteAbout>
+				}
+				@* In the pane, at its lower edge: what is under the notices can be scrolled clear of them. *@
+				@if (!_ShowSettings)
+				{
+					@NoticesNow
 				}
 			</aside>
 		</div>
@@ -234,15 +246,10 @@ else
 			<SearchPopup Items="_Search" Here="@_SearchHere" New="NewItems" OnRun="RunAsync" OnClose="CloseSearch"/>
 		}
 		<PickerDialog @ref="_Asker"/>
-		<NoticeStack Notices="_Notices">
-			@if (_Automation is { Asking: { IsEmpty: false } asking })
-			{
-				<OrderQuestion Id="order-ask" Profiles="asking" AsksToRemember="true" Text="@($"{string.Join(" and ", asking.Select(_Start.NameOf))} want to run now. Which one goes first?")"/>
-			}
-		</NoticeStack>
 		<ControlCard Cards="_Cards" Work="work" Host="_Host"/>
 		<TipBox @ref="_Tips"/>
 	</div>
+	</CascadingValue>
 	</CascadingValue>
 	</CascadingValue>
 	</CascadingValue>
@@ -319,7 +326,38 @@ else
 	private EventCallback<DragEventArgs> _OnDrag;
 	private HostConnection? _Host;
 	private string? _Failure;
-	private string? _Notice;
+	/// <summary>The notices, in the details or below the settings, which hide the details.</summary>
+	private RenderFragment NoticesNow =>
+		@<NoticeStack Notices="_Notices">
+			@if (_Automation is { Asking: { IsEmpty: false } asking })
+			{
+				<OrderQuestion Id="order-ask" Profiles="asking" AsksToRemember="true" Text="@($"{string.Join(" and ", asking.Select(_Start.NameOf))} want to run now. Which one goes first?")"/>
+			}
+		</NoticeStack>;
+
+	/// <summary>The notice about a failure is about this. A newer failure takes its place.</summary>
+	internal const string FailureNotice = "failure";
+
+	/// <summary>
+	/// What went wrong with the last thing that was tried. It is a notice, which stays until it is closed or the next
+	/// thing is tried. Without a profile there are no notices, so the page says it in their place.
+	/// </summary>
+	private string? CommandFailure
+	{
+		get;
+		set
+		{
+			field = value;
+			if (value is null)
+			{
+				_Notices.Dismiss(FailureNotice);
+			}
+			else
+			{
+				_Notices.Show(NoticeKind.Bad, value, FailureNotice);
+			}
+		}
+	}
 	private ImmutableArray<StoredProfile>? _Profiles;
 	private Workspace? _Work;
 	private Tab _Tab;
@@ -354,13 +392,30 @@ else
 	private RenderFragment Tabs => @<text>
 		@TabButton(Tab.Routes, "What this mode does, one line per route.")
 		@TabButton(Tab.Inputs, "Every button and axis of a device, with or without a route.")
+		<button class="b @(ShowsStates ? "on" : null)" id="tab-states" data-action="@(ShowsStates ? "" : "Show States")" data-anywhere title="Things that are true or false and can be used like a button: an axis inside a zone, a program that runs or is in front." @onclick="ShowStates">States</button>
 		@TabButton(Tab.Outputs, "Every vJoy button and axis, mouse action and key a profile can send.")
 		@TabButton(Tab.Devices, "The sticks, pedals and virtual devices this profile uses, and what is connected.")
 		@TabButton(Tab.Profile, "When this profile runs, and its saved versions.")
 	</text>;
 
 	private RenderFragment TabButton(Tab tab, string tip) =>
-		@<button class="b @(_Tab == tab ? "on" : null)" id="tab-@(tab.ToString().ToLowerInvariant())" data-action="@(_Tab == tab ? "" : $"Show {tab}")" data-anywhere title="@tip" @onclick="() => Show(tab)">@tab</button>;
+		@<button class="b @(IsOn(tab) ? "on" : null)" id="tab-@(tab.ToString().ToLowerInvariant())" data-action="@(IsOn(tab) ? "" : $"Show {tab}")" data-anywhere title="@tip" @onclick="() => Show(tab)">@tab</button>;
+
+	private bool IsOn(Tab tab) => _Tab == tab && !(tab == Tab.Inputs && ShowsStates);
+
+	/// <summary>The States tab is the list of inputs with the states, which are inputs too.</summary>
+	private bool ShowsStates => _Tab == Tab.Inputs && ControlsView.Of(_Work!).ShowsStates;
+
+	private void ShowStates()
+	{
+		if (ShowsStates)
+		{
+			return;
+		}
+
+		_Work!.SelectRoute(null);
+		Show(Tab.Inputs, isStates: true);
+	}
 
 	protected override async Task OnInitializedAsync()
 	{
@@ -368,6 +423,8 @@ else
 		_OnDrag = ProfilePicker.WhenDragged(() => _Picker);
 		_BranchCommands = NewBranchCommands();
 		_Start = NewStartCommands();
+		_App = new(new((type, write) => _Host!.AskAsync(type, write)), TryAndSayAsync, ShowSettingsAt);
+		_App.Settings.CodeProgramsChanged += () => { _ = _Work?.Code?.LoadProgramsAsync(); };
 		try
 		{
 			_Theme = await Js.InvokeAsync<string?>("localStorage.getItem", "sharpsticks.theme") is { } chosen and ("light" or "dark") ? chosen : "auto";
@@ -567,7 +624,7 @@ else
 		PaneSelection.Of(_Work).Changed -= OnWorkChanged;
 		PaneSelection.Of(_Work).Changed += OnWorkChanged;
 		_ShowProblems = false;
-		_Notice = null;
+		CommandFailure = null;
 		AskAboutTwins();
 		WatchDevices(_Work);
 
@@ -631,9 +688,28 @@ else
 		ReturnIfSettled(_Work);
 	}
 
-	private void Show(Tab tab)
+	private void Show(Tab tab, bool isStates = false)
 	{
 		_Cards.Close();
+		if (tab == Tab.Inputs)
+		{
+			var view = ControlsView.Of(_Work!);
+			if (_Tab == Tab.Inputs && view.ShowsStates != isStates)
+			{
+				// A new list. With the filter of the other one it could look empty.
+				_ListKey++;
+			}
+
+			if (isStates)
+			{
+				view.ShowStates();
+			}
+			else
+			{
+				view.ShowDevices();
+			}
+		}
+
 		_Tab = tab;
 		_ShowProblems = false;
 		_ShowSettings = false;
@@ -800,19 +876,19 @@ else
 	{
 		try
 		{
-			_Notice = null;
+			CommandFailure = null;
 			await action();
 		}
 		catch (HostException exception)
 		{
-			_Notice = CustomErrors.Message(exception, _Work);
+			CommandFailure = CustomErrors.Message(exception, _Work);
 
 			// The button that allows the packages is there.
 			_ShowProblems |= CustomErrors.NeedsPermission(exception, _Work);
 		}
 		catch (ProfileException exception)
 		{
-			_Notice = exception.Message;
+			CommandFailure = exception.Message;
 		}
 	}
 

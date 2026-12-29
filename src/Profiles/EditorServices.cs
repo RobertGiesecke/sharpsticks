@@ -39,6 +39,9 @@ public sealed record EditorServices
 	/// <summary>The programs with a version of a profile in them.</summary>
 	public IVersionPrograms? VersionPrograms { get; init; }
 
+	/// <summary>The settings of the app. Without them, the page shows none.</summary>
+	public IEditorSettings? Settings { get; init; }
+
 	/// <summary>Finds extensions of others. Without it, only those on this PC can be added.</summary>
 	public IPackageFeed? Feed { get; init; }
 

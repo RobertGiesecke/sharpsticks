@@ -36,6 +36,7 @@ public sealed class LinuxInputJoystickDevice : JoystickDevice, IJoystickDeviceWi
 		Name = info.ProductName;
 		InstanceName = info.InstanceName;
 		InstanceGuid = info.InstanceGuid;
+		FormerInstanceGuid = info.FormerInstanceGuid;
 		ProductGuid = info.ProductGuid;
 		PhysicalAxes = info.Axes;
 		Capabilities = new(

@@ -50,10 +50,10 @@ public interface ICustomBuilds
 	Task<ImmutableArray<ProfileProblem>> ValidateAsync(LoadedProfile profile, CancellationToken cancellation);
 
 	/// <summary>
-	/// Makes a modifier where its code is, and keeps it. Waits for the first build. If its own code throws, it
-	/// is there with a <see cref="IOpenModifier.Failure"/>.
+	/// Makes a modifier, computed input or macro step where its code is, and keeps it. Waits for the first build. If
+	/// its own code throws, it is there with a <see cref="IOpenModifier.Failure"/>.
 	/// </summary>
-	/// <param name="prepared">From <see cref="ModifierSimulator.Prepare"/>.</param>
+	/// <param name="prepared">From one of the methods of <see cref="ModifierSimulator"/> that prepare a part.</param>
 	/// <param name="listener">Hears of it until it is closed.</param>
 	/// <param name="cancellation">Gives up.</param>
 	/// <exception cref="ProfileException">The modifier has errors, the build failed, or the program doesn't start.</exception>

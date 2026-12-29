@@ -52,6 +52,67 @@ public sealed class DeviceListTests
 
 	private static DeviceMatch Of(ImmutableArray<DeviceMatch> matches, string alias) => Assert.Single(matches, match => match.Alias == alias);
 
+	private static string? FoundBy(ImmutableSortedDictionary<string, DeviceDto> devices, DeviceList? list, string alias = "a", bool isStoredAnew = true) =>
+		ProfileEditor.FoundBy.Text(Of(DeviceMatch.Find(devices, list), alias), devices[alias].Identities?.GetValueOrDefault(DeviceMatching.Windows), "Linux", isStoredAnew);
+
+	[Fact]
+	public void FoundBy_TheInstance_NamesWhatWasCompared()
+	{
+		Assert.Equal("Instance ID and product ID", FoundBy(Devices(("a", Device(StickProduct, First))), Connected((StickProduct, First), (StickProduct, Second))));
+		Assert.Equal("Instance ID and product ID, but two connected devices have both", FoundBy(Devices(("a", Device(StickProduct, First))), Connected((StickProduct, First), (StickProduct, First))));
+	}
+
+	[Fact]
+	public void FoundBy_TheFormerInstance_SaysThatTheNewOneIsStored()
+	{
+		var connected = Connected((StickProduct, Second));
+		var list = connected with { Devices = [connected.Devices!.Value[0] with { FormerInstanceGuid = First }] };
+		var devices = Devices(("a", Device(StickProduct, First)));
+		Assert.Equal(DeviceMatchBy.FormerInstance, Of(DeviceMatch.Find(devices, list), "a").By);
+		Assert.Equal("Its former instance ID and product ID. The next save stores the new one.", FoundBy(devices, list));
+		// The devices of a shared file aren't written with the profile.
+		Assert.Equal("Its former instance ID and product ID.", FoundBy(devices, list, isStoredAnew: false));
+	}
+
+	[Fact]
+	public void FoundBy_TheProductAlone_SaysWhyThatIsEnoughOrNot()
+	{
+		var unknown = new Guid("33333333-0000-0000-0000-000000000000");
+		var one = Connected((StickProduct, First));
+		var two = Connected((StickProduct, First), (StickProduct, Second));
+		Assert.Equal("Product ID, the only one connected. No connected device has the saved instance ID.", FoundBy(Devices(("a", Device(StickProduct, unknown))), one));
+		Assert.Equal("Product ID, the only one connected. The profile has no instance ID of it.", FoundBy(Devices(("a", Device(StickProduct))), one));
+		Assert.Equal("Product ID, the only one connected. The profile knows it from Linux only, and instance IDs are different there.",
+			FoundBy(Devices(("a", Device(StickProduct, First, DeviceMatching.Linux))), one));
+		Assert.Equal("Product ID, the only one left: the others were found by their instance ID. No connected device has the saved instance ID.",
+			FoundBy(Devices(("a", Device(StickProduct, unknown)), ("b", Device(StickProduct, First))), two));
+		Assert.Equal("Product ID matches two connected devices. No connected device has the saved instance ID.", FoundBy(Devices(("a", Device(StickProduct, unknown))), two));
+		Assert.Equal("Product ID matches one connected device, but two devices of the profile look for it. The profile has no instance ID of it.",
+			FoundBy(Devices(("a", Device(StickProduct)), ("b", Device(StickProduct))), one));
+	}
+
+	[Fact]
+	public void FoundBy_TheName_WhereThereIsNoProductId()
+	{
+		var connected = Connected((StickProduct, First));
+		var list = connected with { Devices = [connected.Devices!.Value[0] with { ProductGuid = null, InstanceGuid = null }] };
+		var devices = Devices(("a", new() { Identities = ImmutableSortedDictionary<string, DeviceIdentityDto>.Empty.Add(DeviceMatching.Windows, new() { ProductName = "Stick" }) }));
+		Assert.Equal("Product name, the only one connected. The profile has no instance ID of it.", FoundBy(devices, list));
+	}
+
+	[Fact]
+	public void NotFound_SaysWhatWasLookedFor()
+	{
+		var pedals = Connected((PedalsProduct, First));
+		Assert.Equal("Looked for its instance ID and product ID, then the product ID alone. No connected device has that product ID.", FoundBy(Devices(("a", Device(StickProduct, First))), pedals));
+		Assert.Equal("Looked for its product ID. No connected device has it.", FoundBy(Devices(("a", Device(StickProduct))), pedals));
+		Assert.Equal("Product ID matches one connected device, but other devices of the profile were found there. No connected device has the saved instance ID.",
+			FoundBy(Devices(("a", Device(StickProduct, Second)), ("b", Device(StickProduct, First))), Connected((StickProduct, First))));
+		// Nothing assigned, and nobody knows what is connected.
+		Assert.Null(FoundBy(Devices(("a", new DeviceDto())), pedals));
+		Assert.Null(FoundBy(Devices(("a", Device(StickProduct, First))), null));
+	}
+
 	[Fact]
 	public void TheListSurvivesTheWayThroughTheChildProcess()
 	{

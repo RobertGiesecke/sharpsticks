@@ -62,7 +62,7 @@ public sealed class EditorPlaceTests
 	[InlineData("Find anything. (Shift twice or Ctrl+K)", "Shift Shift")]
 	[InlineData("Choose an input and an output. (Insert)", "Insert")]
 	[InlineData("Everything (Alt+1)", "Alt+1")]
-	[InlineData("Signed, −1 to 1 (has a center)", null)]
+	[InlineData("Not found (last seen today)", null)]
 	[InlineData("Nothing to go back to", null)]
 	[InlineData(null, null)]
 	public void The_shortcut_comes_from_the_tooltip(string? tooltip, string? keys) => Assert.Equal(keys, ActionNames.KeysOf(tooltip));

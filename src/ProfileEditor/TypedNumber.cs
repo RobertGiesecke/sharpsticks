@@ -1,3 +1,5 @@
+using System.Diagnostics;
+
 namespace SharpSticks.ProfileEditor;
 
 /// <summary>
@@ -7,12 +9,16 @@ namespace SharpSticks.ProfileEditor;
 /// <remarks>The fields tell it themselves, because the browser's change event doesn't reach the elements around a field here.</remarks>
 public sealed class TypedNumber
 {
+	/// <summary>Nobody pauses this long in the middle of a number.</summary>
+	private static readonly TimeSpan _Pause = TimeSpan.FromSeconds(2);
+
 	private object? _Field;
+	private long _LastKey;
 
-	/// <summary>A number has been started, and neither Enter nor leaving the field has finished it.</summary>
-	public bool IsHalf => _Field is not null;
+	/// <summary>A number has been started, and neither Enter nor leaving the field nor a pause has finished it.</summary>
+	public bool IsHalf => _Field is not null && Stopwatch.GetElapsedTime(_LastKey) < _Pause;
 
-	public void Start(object field) => _Field = field;
+	public void Start(object field) => (_Field, _LastKey) = (field, Stopwatch.GetTimestamp());
 
 	public void Finish(object field)
 	{

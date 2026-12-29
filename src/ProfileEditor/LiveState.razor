@@ -1,0 +1,59 @@
+@* What a state is now: true or false in words, or the zone of one with the position of its axis. Nothing without live values. *@
+@inherits LivePart
+@if (Strip is { } strip)
+{
+	var (from, to) = (strip.X(States.Number(State, BuiltInSources.Settings.Min) ?? strip.Lowest), strip.X(States.Number(State, BuiltInSources.Settings.Max) ?? strip.Highest));
+	<rect x="@F(Math.Min(from, to))" y="22" width="@F(Math.Abs(to - from))" height="14" fill="@(_Now == true ? "var(--live)" : "var(--ac)")" fill-opacity="0.55"/>
+	<path d="@($"M{F(from)} 14V44M{F(to)} 14V44")" stroke="var(--ac)" stroke-width="3" fill="none"/>
+	@if (_At is { } at)
+	{
+		<path id="state-at" d="@($"M{F(strip.X(at))} 10V48")" stroke="var(--live)" stroke-width="2" fill="none"/>
+	}
+}
+else if (_Now is { } now)
+{
+	<span id="state-now">Now <span class="@(now ? "live" : null)">@(now ? "true" : "false")</span></span>
+}
+
+@code {
+	private bool? _Now;
+	private double? _At;
+
+	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+
+	/// <summary>Its id, see <see cref="ControlLine.Origin"/>.</summary>
+	[Parameter, EditorRequired] public string Origin { get; set; } = null!;
+
+	[Parameter, EditorRequired] public ComputedSourceDto State { get; set; } = null!;
+
+	/// <summary>Where the lists have the axis of a zone. Null for every other state, and if there is no such axis.</summary>
+	[Parameter] public ControlSpot? Axis { get; set; }
+
+	/// <summary>The axis with the range that the edges are in.</summary>
+	[Parameter] public AxisSourceDto? Reading { get; set; }
+
+	/// <summary>Set to draw the zone.</summary>
+	[Parameter] public ZoneStrip? Strip { get; set; }
+
+	// The app says what the state is. While that is still the one from before the last changes, only the axis says it.
+	private bool IsKnown => Values?.Source is { } source && States.IsSame(States.Find(source, Origin), State);
+
+	protected override string? Key => Axis is { } axis && (Strip is not null || !IsKnown) ? LiveControl.KeyOf(axis.Group, axis.Origin) : LiveControl.KeyOf(States.Group, Origin);
+
+	protected override bool Update()
+	{
+		var before = (_Now, _At);
+		_At = Axis is { } axis && Reading is { } reading && Values?.Controls.Of(axis.Group, axis.Origin)?.Value is { } value ? Position(value, axis, reading) : null;
+		var state = Values?.Controls.Of(States.Group, Origin);
+		_Now = !IsKnown ? _At is { } at ? States.IsInZone(State, at) : null
+			: state is null or { IsUnavailable: true } ? null
+			: state.Value is { } pressed ? pressed != 0.0 : null;
+		return (_Now, _At) != before;
+	}
+
+	// A device reports its travel from -1 to 1, a computed axis its own value.
+	private static double Position(double value, ControlSpot axis, AxisSourceDto reading) =>
+		AxisMath.Normalize(ComputedInputs.IsGroup(axis.Group) && reading is DeviceAxisSourceDto { Mode: AxisMode.Unsigned } ? value * 2.0 - 1.0 : value, reading);
+
+	private static string F(double value) => value.ToString("0.##", CultureInfo.InvariantCulture);
+}

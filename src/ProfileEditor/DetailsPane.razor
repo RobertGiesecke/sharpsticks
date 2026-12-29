@@ -79,12 +79,12 @@ else
 	}
 </div>
 }
-@if (OnGo.HasDelegate)
+@if (!IsAtInput)
 {
 	@foreach (var id in ComputedInputs.Of(route).Where(id => ComputedInputs.Find(document, id) is not null).Distinct(ProfileIds.Comparer))
 	{
 		var linkId = $"computed-link-{id}";
-		var computedName = ComputedInputs.Name(ComputedInputs.Find(document, id)!);
+		var computedName = ComputedInputs.Name(document, ComputedInputs.Find(document, id)!);
 		<a class="q computed-link" id="@linkId" href="@Cards?.Href(PlaceOfComputed(id))" draggable="false" data-computed="@id" data-action="@($"Go to the settings of {computedName}")"
 		   @attributes="Cards?.On(linkId, text.Source(new ComputedAxisSourceDto { Source = id }))" title="Show what works this input out." @onclick="args => Cards!.FollowAsync(args, () => OnGo.InvokeAsync(PlaceOfComputed(id)))">Settings of @computedName</a>
 	}
@@ -113,7 +113,7 @@ else
 	// A blend runs in the library's simulator, once at the simulated input and lever and once at the live ones.
 	var (blended, liveBlended) = shape?.Blend is { } runs ? Blends(document, route.Id, runs) : default;
 	var curved = blended?.Move(stages.Scaled, lever) ?? shape?.Apply(stages.Scaled, shape.Share(document, lever))
-		?? StageMath.Apply(document, RouteModifier.Get(route), stages.Scaled, _View.Inputs);
+		?? StageMath.Apply(document, RouteModifier.Get(route), stages.Scaled, _View.Inputs, Work.Kinds);
 	var share = blended is null ? shape?.Share(document, lever) : blended.Share;
 	var result = Math.Clamp(curved, -1.0, 1.0);
 	var preview = LivePreview.For(Work, route, Values, shape, share, liveBlended);
@@ -144,8 +144,8 @@ else
 					<option value="@Own">@(shape.Blend is { } ownBlend ? ownBlend.Name ?? "Own blend" : curve.Name ?? "Own curve")</option>
 				}
 				@SharedOptions(entries)
-				@CustomOptions
 				@StageOptions
+				@CustomOptions
 				@UnusedOptions(entries)
 			</select>
 			@Sharing(route, RouteModifier.Get(route), wholeId, input.Name, isInherited)
@@ -171,8 +171,8 @@ else
 						<option value="@Own">@(curve.Name ?? "Own curve")</option>
 					}
 					@SharedOptions(curves)
-					@CustomOptions
 					@StageOptions
+					@CustomOptions
 					@UnusedOptions(curves)
 				</select>
 				@if (curveId is null)
@@ -262,8 +262,8 @@ else
 					<option value="@CustomKey(custom.Type, custom.Package)">@CustomText.Name(custom.Type)</option>
 				}
 				@SharedOptions(entries)
-				@CustomOptions
 				@StageOptions
+				@CustomOptions
 				@UnusedOptions(entries)
 			</select>
 			@Sharing(route, custom, customId, input.Name, isInherited)
@@ -277,8 +277,10 @@ else
 		{
 			<p class="d note">@description</p>
 		}
-		<CustomForm @key="@($"{route.Id} {custom.Type}")" Work="Work" Type="@custom.Type" Package="@custom.Package" Category="@CustomCategories.Modifier" Values="custom.Values" Path="@path" ReadOnly="isInherited"
+		<CascadingValue Value="@(new InputNow(stages.Scaled))">
+			<CustomForm @key="@($"{route.Id} {custom.Type}")" Work="Work" Type="@custom.Type" Package="@custom.Package" Category="@CustomCategories.Modifier" Values="custom.Values" Path="@path" ReadOnly="isInherited"
 		            OnChange="(changed, edit) => SetCustom(route.Id, customId, custom with { Values = changed }, edit)"/>
+		</CascadingValue>
 	}
 	else
 	{
@@ -296,8 +298,8 @@ else
 					<option value="@Own">@ModifierStages.Name(document, kept, text)</option>
 				}
 				@SharedOptions(entries)
-				@CustomOptions
 				@StageOptions
+				@CustomOptions
 				@UnusedOptions(entries)
 			</select>
 			@Sharing(route, kept, keptId, input.Name, isInherited)
@@ -397,7 +399,7 @@ else
 				</div>
 			}
 			<DetailsZones Work="Work" ReadOnly="isInherited" Route="zones" Text="text" Source="zoned" Value="AxisMath.Normalize(Raw(zoned), zoned)"
-			              OnInput="value => { _Raw[DetailsInput.Key(zoned)] = DetailsInput.Raw(value, zoned); }"/>
+			              OnInput="value => { _Raw[DetailsInput.Key(zoned)] = DetailsInput.Raw(value, zoned); }" OnGo="OnGo"/>
 			break;
 		case MacroRouteDto macro:
 			<PickerMacro Work="Work" Route="macro" ReadOnly="isInherited"/>
@@ -463,6 +465,9 @@ else
 	/// <summary>Goes to a computed input. Not set where its details are shown already.</summary>
 	[Parameter] public EventCallback<Place> OnGo { get; set; }
 
+	/// <summary>The input of the route is selected above, with its settings, so nothing has to lead there.</summary>
+	[Parameter] public bool IsAtInput { get; set; }
+
 	/// <summary>How wide the names and the buttons beside them have to be. The insides of a field and a button take 18 pixels.</summary>
 	private static string NameNeeds(IReadOnlyList<Endpoint> ends) => TextWidth.Needs(
 		ends.Max(static end => TextWidth.Of(end.Name)) + 14.0,
@@ -478,7 +483,7 @@ else
 
 	private Place PlaceOfComputed(string id) => new()
 	{
-		Profile = Work.ProfileId, Mode = Work.Layer.Id, Tab = EditorTab.Inputs, Group = ComputedInputs.Group, Origin = ComputedInputs.Origin(id),
+		Profile = Work.ProfileId, Mode = Work.Layer.Id, Tab = EditorTab.Inputs, Group = ComputedInputs.GroupOf(Work.Document, id), Origin = ComputedInputs.Origin(id),
 	};
 
 	protected override void OnParametersSet()
@@ -494,6 +499,7 @@ else
 			PaneSelection.Of(Work).ShowsPrecision = false;
 			_View = new()
 			{
+				Raw = Raw,
 				Read = source => RouteReading.InModifier(Work.Document, source) is var read ? AxisMath.Normalize(Raw(read), read) : 0.0,
 				Move = (source, value) =>
 				{

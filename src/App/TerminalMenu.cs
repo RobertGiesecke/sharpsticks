@@ -11,6 +11,15 @@ internal sealed class TerminalMenu(ProfileCatalog catalog, ProfileSupervisor sup
 {
 	private TextWriter Out => output ?? Console.Out;
 
+	/// <summary>Opens the editor. Without it, the menu has no entry for it.</summary>
+	public Action? OpenEditor { get; init; }
+
+	/// <summary>Start at login, where the system has it as a file. Without it, the menu has no entry for it.</summary>
+	public AutostartEntry? Autostart { get; init; }
+
+	/// <summary>False if the input only ended, as it does at once for an app that was started without a terminal.</summary>
+	public bool HasQuit { get; private set; }
+
 	public async Task RunAsync()
 	{
 		supervisor.Failed += (entry, message) => Out.WriteLine($"{entry.Name}: {message}");
@@ -19,8 +28,17 @@ internal sealed class TerminalMenu(ProfileCatalog catalog, ProfileSupervisor sup
 			var profiles = Print();
 			switch ((input ?? Console.In).ReadLine()?.Trim())
 			{
-				case null or "q":
+				case null:
 					return;
+				case "q":
+					HasQuit = true;
+					return;
+				case "e":
+					OpenEditor?.Invoke();
+					break;
+				case "l" when Autostart is not null:
+					Autostart.IsEnabled = !Autostart.IsEnabled;
+					break;
 				case "s":
 					await (automation?.StopByHandAsync() ?? supervisor.StopAsync());
 					break;
@@ -63,9 +81,10 @@ internal sealed class TerminalMenu(ProfileCatalog catalog, ProfileSupervisor sup
 			Out.WriteLine($"{mark} {index + 1} {profile.Name}{(profile.Obstacle is { } obstacle ? $" ({obstacle})" : text)}");
 		}
 
-		Out.WriteLine(automation is null
-			? "  s Stop   o Open profile folder   Enter Refresh   q Quit"
-			: $"  s Stop   a Automatic{(automation.IsAutomatic ? " (on)" : string.Empty)}   o Open profile folder   Enter Refresh   q Quit");
+		var automatic = automation is null ? string.Empty : $"   a Automatic{(automation.IsAutomatic ? " (on)" : string.Empty)}";
+		var editor = OpenEditor is null ? string.Empty : "   e Editor";
+		var login = Autostart is null ? string.Empty : $"   l Start at login{(Autostart.IsEnabled ? " (on)" : string.Empty)}";
+		Out.WriteLine($"  s Stop{automatic}{editor}{login}   o Open profile folder   Enter Refresh   q Quit");
 		return profiles;
 	}
 }

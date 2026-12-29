@@ -1,0 +1,50 @@
+@* The program with the selected version in it, or the button that makes one. *@
+@implements IDisposable
+@if (Settings.KnowsPrograms)
+{
+	<div class="ver-line" id="ver-program"><span class="d">Program</span>
+		<span class="ver-program">
+			@if (Made.Of(Version.Id) is { IsBroken: false } program)
+			{
+				<span title="@(program.IsNative ? "It runs without SharpSticks, also on a PC without .NET." : "It runs without SharpSticks and needs the .NET 11 runtime.")">@(program.IsNative ? "native" : "needs .NET"), @MadeProgram.SizeText(program.Size)</span>
+				<button class="q" id="ver-program-show" data-action="Show the program of this version" title="Show the program in its folder." @onclick="() => Commands.Try(() => Settings.ShowAsync(Work.ProfileId, program))">Show</button>
+			}
+			else if (_IsMaking)
+			{
+				<span class="d" id="ver-program-making">Making it…</span>
+			}
+			else
+			{
+				<button class="q" id="ver-program-make" data-action="Make a program of this version" data-why="the .NET 11 SDK is missing" disabled="@(!Settings.HasSdk)"
+				        title="@(Settings.HasSdk ? "Make a program of this version. It runs without SharpSticks, and stays until you delete it or the version." : "It can’t be made: the .NET 11 SDK is missing.")" @onclick="MakeAsync">Make a program</button>
+			}
+			<button class="q" id="ver-program-all" data-action="Show all programs of versions" title="The programs of all profiles, and how many stay, in the settings of SharpSticks." @onclick="@(() => Commands.Show("settings-programs"))">All programs</button>
+		</span>
+	</div>
+}
+
+@code {
+	private bool _IsMaking;
+
+	[CascadingParameter] public AppCommands Commands { get; set; } = null!;
+	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+	[Parameter, EditorRequired] public ListedVersion Version { get; set; } = null!;
+
+	private AppSettings Settings => Commands.Settings;
+	private MadePrograms Made => Settings.ProgramsOf(Work.ProfileId);
+
+	protected override void OnInitialized()
+	{
+		Settings.Changed += StateHasChanged;
+		_ = Settings.NeedProgramsAsync();
+	}
+
+	public void Dispose() => Settings.Changed -= StateHasChanged;
+
+	private async Task MakeAsync()
+	{
+		_IsMaking = true;
+		await Commands.Try(() => Settings.MakeAsync(Work.ProfileId, Version.Id));
+		_IsMaking = false;
+	}
+}

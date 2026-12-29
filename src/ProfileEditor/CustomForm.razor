@@ -70,7 +70,8 @@
 				}
 				else
 				{
-					<CustomField Work="Work" Setting="setting" Value="value" Path="@path" ReadOnly="ReadOnly" OnChange="edit => Change(setting.Name, edit)"/>
+					<CustomField Work="Work" Setting="setting" Value="value" Path="@path" ReadOnly="ReadOnly" OnChange="edit => Change(setting.Name, edit)"
+					             Device="@(setting.Device is { } from && stored.TryGetProperty(from, out var device) && device.ValueKind == JsonValueKind.String ? device.GetString() : null)"/>
 					@Messages(path, schema)
 				}
 			</div>

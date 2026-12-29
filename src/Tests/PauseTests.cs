@@ -322,6 +322,54 @@ public sealed class PauseTests : IDisposable
 	}
 
 	[Fact]
+	public void TheNextProcess_OfAPausedOne_StaysPaused_WithItsTogglesAndMouseSticks()
+	{
+		using var pause = new PauseSwitch();
+		var toggle = _Stick.BindButton(1).Toggled();
+		var stick = Mouse.X.AsVirtualStick(100);
+		HandoverNames names = new()
+		{
+			Toggles = ImmutableDictionary<string, ToggleState>.Empty.Add("gear", toggle),
+			MouseSticks = ImmutableDictionary<string, MouseAxisBinding>.Empty.Add("aim", stick),
+		};
+		var options = Options(toggle.RouteTo(_Output.BindButton(1)), stick.RouteTo(_Output.BindAxis(Axis.X))) with
+		{
+			PauseWhen = pause,
+			PauseDelay = TimeSpan.Zero,
+			DeviceOwnership = DeviceOwnership.Caller,
+			KeepOutputValues = true,
+		};
+		using var old = Runtime<FakeJoystickDevice, FakeOutputDevice>.Build(options);
+		old.ProcessFrame();
+		_Stick.PressButton(1);
+		_Fakes.HostInput.Mouse.Move(40, 0);
+		_Fakes.TimeSource.Advance(TimeSpan.FromMilliseconds(4));
+		old.ProcessFrame();
+		_Stick.ReleaseButton(1);
+		Assert.True(_Output.GetButtonState(1));
+		pause.IsOn = true;
+		old.Pause();
+		var handover = ((IHandoverRuntime)old).CaptureHandover(names);
+		var changes = _Output.ButtonChanges;
+
+		Assert.True(handover.IsPaused);
+		Assert.True(handover.Toggles["gear"]);
+		Assert.Equal(0.4, handover.MouseSticks["aim"], 1e-9);
+
+		using var next = Runtime<FakeJoystickDevice, FakeOutputDevice>.Build(options);
+		((IHandoverRuntime)next).TakeOver(handover, names);
+		Assert.True(next.IsPaused);
+		Assert.Equal(changes, _Output.ButtonChanges);
+		Assert.False(_Output.GetButtonState(1));
+
+		// It goes on with what the other one had, and nobody has touched anything.
+		pause.IsOn = false;
+		next.Resume();
+		Assert.True(_Output.GetButtonState(1));
+		Assert.Equal(0.4, _Output.GetAxisValue(Axis.X), 1e-9);
+	}
+
+	[Fact]
 	public void PauseCondition_WithoutHostInput_FailsAtBuild()
 	{
 		_Fakes.HostInput.Supported = false;

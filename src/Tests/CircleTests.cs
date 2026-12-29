@@ -432,11 +432,23 @@ public sealed class CircleTests
 		Assert.Equal(2, text.ToString().Split(F9Circle).Length);
 	}
 
-	/// <summary>An editor checks again with each change, so this mustn't grow faster than the profile.</summary>
+	/// <summary>
+	/// An editor checks again with each change, so this mustn't grow faster than the routes and states do. The steps
+	/// are counted, because the time depends on what else the PC does.
+	/// </summary>
 	[Fact]
-	public void ALargeProfile_IsCheckedQuickly()
+	public void TheWorkForALargeProfile_GrowsWithIt()
 	{
-		const int count = 600;
+		var (small, medium, large) = (StepsFor(150), StepsFor(300), StepsFor(600));
+		// The modes are the same each time, so the differences are what the routes and states take.
+		var (first, second) = (medium - small, large - medium);
+		Assert.True(first >= 150, $"{first} steps aren't all of them");
+		Assert.True(second <= first * 2.1, $"{small}, {medium} and {large} steps");
+	}
+
+	/// <summary>With a chain of that many states, and a route for each one.</summary>
+	private static long StepsFor(int count)
+	{
 		var layers = string.Join(", ", Enumerable.Range(0, 30).Select(static n => Layer($"m{n}", $"{Activate($"m{n + 1}")}, {PressF9}")).Append(Layer("m30")));
 		var routes = string.Join(", ", Enumerable.Range(0, count).Select(static n =>
 			$$"""{ "kind": "button", "id": "r{{n}}", "layer": "m{{n % 30}}", "source": { "kind": "computed", "source": "s{{n}}" }, "target": { "kind": "key", "key": "A" } }"""));
@@ -445,8 +457,8 @@ public sealed class CircleTests
 			"s{{n}}": { "type": "buttonState", "settings": { "how": "toggle", "button": {{(n == 0 ? F9 : $$"""{ "kind": "computed", "source": "s{{n - 1}}" }""")}} } }
 			"""));
 		var profile = Load(Json(routes, layers).Replace("\"curves\": {", $"\"computed\": {{ {computed} }}, \"curves\": {{"));
-		var time = System.Diagnostics.Stopwatch.StartNew();
+		var before = ProfileValidator.CircleSteps;
 		Assert.Empty(ProfileValidator.Validate(profile));
-		Assert.True(time.Elapsed < TimeSpan.FromSeconds(5), $"{time.Elapsed}");
+		return ProfileValidator.CircleSteps - before;
 	}
 }

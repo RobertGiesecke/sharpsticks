@@ -14,6 +14,7 @@ public partial class Editor
 
 	private readonly CancellationTokenSource _FocusWatch = new();
 	private StartCommands _Start = null!;
+	private AppCommands _App = null!;
 	private AutomationInfo? _Automation;
 	private bool _ShowSettings;
 	private (bool IsFocused, string? ProfileId)? _FocusTold;
@@ -52,7 +53,22 @@ public partial class Editor
 			TakeStart(message);
 			StateHasChanged();
 		});
+		host.On("versionPrograms.changed", message => { _ = _App.Settings.OnProgramsChangedAsync(message); });
 		_ = WatchFocusAsync(host);
+	}
+
+	/// <summary>For parts of the page that aren't drawn together with the header, which has the message.</summary>
+	private async Task TryAndSayAsync(Func<Task> action)
+	{
+		await Try(action);
+		StateHasChanged();
+	}
+
+	/// <param name="section">The id of the section to show.</param>
+	private void ShowSettingsAt(string section)
+	{
+		ShowSettings();
+		_FocusNext = () => ModeDom.Top(Js, section);
 	}
 
 	private void ShowSettings()

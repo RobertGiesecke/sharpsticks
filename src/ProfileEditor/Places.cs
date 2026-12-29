@@ -113,7 +113,7 @@ public static class PlaceText
 			place = place with { Group = null, Origin = null };
 		}
 
-		if (IsComputed(place) && ComputedInputs.Find(work.Document, place.Origin) is null)
+		if (IsComputed(place) && ComputedInputs.Find(work.Document, place.Origin) is null || IsState(place) && States.Find(work.Document, place.Origin) is null)
 		{
 			place = place with { Origin = null };
 		}
@@ -150,7 +150,7 @@ public static class PlaceText
 			case "curves" when id is not null:
 				return OfCurve(work, id);
 			case ComputedInputs.Group when id is not null:
-				return place with { Tab = EditorTab.Inputs, Group = ComputedInputs.Group, Origin = ComputedInputs.Origin(id) };
+				return place with { Tab = EditorTab.Inputs, Group = ComputedInputs.GroupOf(document, id), Origin = ComputedInputs.Origin(id) };
 			case "devices" when id is not null:
 				return place with { Tab = EditorTab.Devices, Device = DeviceKey(id) };
 			case "outputs" when id is not null:
@@ -192,7 +192,7 @@ public static class PlaceText
 			case "curves" when document.Curves?.GetValueOrDefault(name) is { } curve:
 				return ($"Shared modifier {SharedModifiers.Name(document, curve)}", OfCurve(work, name));
 			case ComputedInputs.Group when document.Computed?.GetValueOrDefault(name) is { } source:
-				return ($"Input {ComputedInputs.Name(source)}", Of(work, problem with { Ids = [name] }));
+				return ($"{(States.Is(source) ? "State" : "Input")} {ComputedInputs.Name(document, source)}", Of(work, problem with { Ids = [name] }));
 			default:
 				return null;
 		}
@@ -246,7 +246,14 @@ public static class PlaceText
 		if (IsComputed(place))
 		{
 			return place.Origin is null ? "Computed inputs"
-				: ComputedInputs.Find(document, place.Origin) is { } source ? $"Input {ComputedInputs.Name(source)}"
+				: ComputedInputs.Find(document, place.Origin) is { } source ? $"Input {ComputedInputs.Name(document, source)}"
+				: null;
+		}
+
+		if (IsState(place))
+		{
+			return place.Origin is null ? States.GroupName
+				: States.Find(document, place.Origin) is { } state ? $"State {States.Name(document, state)}"
 				: null;
 		}
 
@@ -256,10 +263,12 @@ public static class PlaceText
 	}
 
 	private static bool IsComputed(Place place) => place is { Tab: EditorTab.Inputs, Group: ComputedInputs.Group };
+	private static bool IsState(Place place) => place is { Tab: EditorTab.Inputs, Group: States.Group };
 
 	private static string? GroupName(ProfileDocument document, Place place) => place.Group switch
 	{
 		_ when IsComputed(place) => ComputedInputs.GroupName,
+		_ when IsState(place) => States.GroupName,
 		Mouse => "Mouse",
 		Keyboard => "Keyboard",
 		{ } group when place.Tab == EditorTab.Outputs => document.Outputs is { } outputs && Find(outputs.Keys, group) is { } id

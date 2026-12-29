@@ -278,6 +278,10 @@ public sealed record DevicesRow(DevicesSection Section, string Key, string Name,
 
 	public ConnectedDevice? Current { get; init; }
 	public DeviceMatchKind? Match { get; init; }
+
+	/// <summary>What it was found by, or what was looked for. See <see cref="ProfileEditor.FoundBy"/>.</summary>
+	public string? FoundBy { get; init; }
+
 	public uint Slot { get; init; }
 
 	/// <summary>The controls that the profile uses or names and the device doesn't have.</summary>
@@ -395,13 +399,14 @@ public sealed class DevicesModel
 	{
 		var alias = match.Alias!;
 		var identity = Identity(alias, System);
+		var foundBy = FoundBy.Text(match, identity, SystemName(OtherSystem(System)), isStoredAnew: !IsShared);
 		var (status, tone, tip) = match switch
 		{
 			{ Match: null } => NotKnown(),
-			{ Ambiguous: true } => ("Two match", "bad", "More than one connected device could be this one. Choose the right one."),
-			{ Current: not null } => ("Connected", "live", null),
-			_ when identity is null => ("No device", "bad", $"No device was chosen on {SystemName(System)} yet."),
-			_ => ("Not found", "bad", "It is not connected, or the system gives it another ID now."),
+			{ Ambiguous: true } => ("Two match", "bad", $"{foundBy} Choose the right one."),
+			{ Current: not null } => ("Connected", "live", $"Found by: {foundBy}"),
+			_ when identity is null => ("No device", "bad", $"No device was chosen on {SystemName(System)} yet. {foundBy}".TrimEnd()),
+			_ => ("Not found", "bad", foundBy),
 		};
 		var lacks = Lacking(lines, match.Current?.Axes ?? identity?.Axes, match.Current?.ButtonCount ?? identity?.ButtonCount,
 			match.Current?.HatCount ?? identity?.HatCount);
@@ -414,6 +419,7 @@ public sealed class DevicesModel
 			StatusTip = tip,
 			Current = match.Current,
 			Match = match.Match,
+			FoundBy = foundBy,
 			Controls = lines,
 			Lacks = lacks,
 			Use = lacks.Length > 0 ? $"{Count(lacks.Length, "input")} missing" : $"{Count(Used(lines), "input")} used",

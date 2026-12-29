@@ -97,11 +97,23 @@ internal sealed class ProfileCatalog(string folder)
 	}
 
 	/// <summary>Null for a file with shared devices, which can't be run.</summary>
-	public static ProfileEntry? ReadEntry(string path)
+	private static ProfileEntry? ReadEntry(string path)
 	{
 		try
 		{
-			var json = SafeRead.Text(path);
+			return Entry(path, SafeRead.Text(path));
+		}
+		catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+		{
+			return new(path, FileName(path), IsReadable: false);
+		}
+	}
+
+	/// <summary>As the file is listed when this is its text. Null for a file with shared devices, which can't be run.</summary>
+	public static ProfileEntry? Entry(string path, string json)
+	{
+		try
+		{
 			using (var document = JsonDocument.Parse(json))
 			{
 				if (document.RootElement.ValueKind == JsonValueKind.Object
@@ -114,8 +126,7 @@ internal sealed class ProfileCatalog(string folder)
 			var profile = ProfileJson.Parse(json);
 			return new(path, string.IsNullOrWhiteSpace(profile.Name) ? FileName(path) : profile.Name, IsReadable: true, profile.Id) { Activation = profile.Activation };
 		}
-		catch (Exception exception) when (exception
-			is ProfileException or JsonException or IOException or UnauthorizedAccessException)
+		catch (Exception exception) when (exception is ProfileException or JsonException)
 		{
 			return new(path, FileName(path), IsReadable: false);
 		}

@@ -1,0 +1,22 @@
+@* Whether a sound says that one of two profiles has to be chosen. *@
+@implements IDisposable
+@if (Commands.Settings.Current is { } current)
+{
+	<label class="check" title="You may not see the question behind a game. It is the sound that the system has for notifications.">
+		<input id="settings-sound" type="checkbox" data-action="@(current.PlaysSound ? "Ask without a sound which profile goes first" : "Play a sound when two profiles want to run")"
+		       checked="@current.PlaysSound" @onchange="args => Commands.Try(() => Commands.Settings.PlaySoundAsync(args.Value is true))"/>
+		Play a sound when two profiles want to run and you have to choose
+	</label>
+}
+
+@code {
+	[CascadingParameter] public AppCommands Commands { get; set; } = null!;
+
+	protected override void OnInitialized()
+	{
+		Commands.Settings.Changed += StateHasChanged;
+		_ = Commands.Settings.LoadAsync();
+	}
+
+	public void Dispose() => Commands.Settings.Changed -= StateHasChanged;
+}

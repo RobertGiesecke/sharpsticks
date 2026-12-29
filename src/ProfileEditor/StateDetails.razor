@@ -1,0 +1,200 @@
+@* The state selected in the States tab: its name, what uses it, and what makes it true. *@
+@using System.Text.Json.Nodes
+@using Microsoft.JSInterop
+@using Setting = SharpSticks.Profiles.BuiltInSources.Settings
+@inject IJSRuntime Js
+@if (States.Find(Work.Document, Line.Origin) is not { } state)
+{
+	return;
+}
+@{
+	var id = Id;
+	var uses = ControlsModel.Uses(Work, States.Group, Line.Origin);
+	var input = States.Input(state);
+	var source = input is null ? null : new RouteText(Work.Document).SourceOf(input);
+	var reading = input is AxisSourceDto readAxis ? States.Reading(Work.Document, readAxis, Work.Kinds) : null;
+	var axis = reading is null || source is null ? null : ControlsModel.Find(Work, source);
+}
+<div class="axis-details" id="state-details" data-control="@Line.Origin" data-about="@Line.End.Name">
+	<div class="axis-head"><span class="axis-title nm"><CardText Of="Line.End">@Line.End.Origin</CardText></span>
+		<AddRouteHere Work="Work" Control="Line.Control" OnAdd="OnAdd"/></div>
+	@if (!IsNamedBelow)
+	{
+		<label><span class="d">Name</span><input class="f" id="state-name" title="Your name for this state. Empty: it is called like what it is. (F2)" data-action="Rename state…"
+			@attributes="@(Cards?.On("state-name", Line.End, CardOn.Text))"
+			@bind:get="Line.End.Name" @bind:set="Rename"/></label>
+	}
+	<ControlUses Work="Work" Uses="uses" OnShowRoute="OnShowRoute" OnGo="OnGo"/>
+	@switch (state.Type)
+	{
+		case BuiltInSources.AxisZone:
+			var strip = ZoneStrip.Of(reading ?? new DeviceAxisSourceDto { Device = string.Empty, Axis = Axis.X });
+			var (min, max) = (States.Number(state, Setting.Min) ?? strip.Lowest, States.Number(state, Setting.Max) ?? strip.Highest);
+			<div class="d small state-text">True while <ControlLink End="source" Text="@(source?.Control is null ? "Missing axis" : null)" Class="q"/> is @(state.Inverted == true ? "outside" : "inside") the zone. Drag an edge, or type.
+				<PickerButton Id="state-input" Action="Change the axis of the state…" Class="q" Title="Choose another axis for this state." Page="() => PickerStates.ChangeInput(Work, id)">Change axis</PickerButton></div>
+			<div class="zones state-zone">
+				<svg id="state-strip" viewBox="0 0 388 62" role="img" aria-label="Zone of the state on its axis" @onpointermove="args => OnMove(args, strip)" @onpointerup="OnUp" @onpointercancel="OnUp">
+					<rect x="12" y="22" width="364" height="14" fill="var(--up)"/>
+					<text x="12" y="54" font-size="11" fill="var(--dim)">@DetailsText.Short(strip.Left)</text>
+					<text x="194" y="54" font-size="11" text-anchor="middle" fill="var(--dim)">@DetailsText.Short(strip.Middle)</text>
+					<text x="376" y="54" font-size="11" text-anchor="end" fill="var(--dim)">@DetailsText.Short(strip.Right)</text>
+					<LiveState Work="Work" Origin="@Line.Origin" State="state" Axis="axis" Reading="reading" Strip="strip"/>
+					@foreach (var isEnd in Sides)
+					{
+						@* Each side takes the pointer up to the middle of the zone, and a little outside of it. *@
+						var at = strip.X(isEnd ? max : min);
+						var inside = Math.Min(Reach, Math.Abs(strip.X(max) - strip.X(min)) / 2.0);
+						var isLeft = isEnd == strip.Left > strip.Right;
+						<rect @key="isEnd" class="zone-edge" id="@(isEnd ? "state-edge-to" : "state-edge-from")" x="@F(at - (isLeft ? Reach : inside))" y="8" width="@F(Reach + inside)" height="42" fill="transparent"
+						      @onpointerdown="args => OnDown(args, isEnd, isEnd ? max : min)"><title>@(isEnd ? "Drag to change where the zone ends. Hold Shift for finer steps." : "Drag to change where the zone starts. Hold Shift for finer steps.")</title></rect>
+					}
+				</svg>
+			</div>
+			<div class="state-edges">
+				<DetailsNumber Id="@Field(id, Setting.Min)" Action="Edit where the zone of the state starts" Label="From" Tip="Where the zone starts on the axis." Value="min" Step="0.01" Min="strip.Lowest" Max="max" OnDone="Work.EndStep"
+				               OnChange="value => SetEdge(isEnd: false, value!.Value, nameof(Setting.Min))"/>
+				<DetailsNumber Id="@Field(id, Setting.Max)" Action="Edit where the zone of the state ends" Label="To" Tip="Where the zone ends on the axis." Value="max" Step="0.01" Min="min" Max="strip.Highest" OnDone="Work.EndStep"
+				               OnChange="value => SetEdge(isEnd: true, value!.Value, nameof(Setting.Max))"/>
+			</div>
+			break;
+		case BuiltInSources.Program:
+			<label><span class="d">Program</span><input class="f" id="@Field(id, Setting.Program)" placeholder="Game.exe" title="File name only. Upper and lower case are equal, and .exe can be left out." autocomplete="off" spellcheck="false" data-action="Edit the program of the state"
+				@bind:get="@(BuiltInSources.TextIn(state, Setting.Program))" @bind:set="value => Set(Setting.Program, value?.Trim() ?? string.Empty)"/></label>
+			<label><span class="d">True</span><select class="f" id="@Field(id, Setting.When)" data-action="when the state is true"
+				@bind:get="@(States.IsRunning(state) ? Setting.Running : Setting.Focused)" @bind:set="value => Set(Setting.When, value!)">
+				<option value="@Setting.Focused">while it is in front</option>
+				<option value="@Setting.Running">while it runs</option>
+			</select></label>
+			@if (States.IsUnseen(Work.Document, state))
+			{
+				<span class="small live" id="state-unseen">This profile pauses while @BuiltInSources.TextIn(state, Setting.Program) is not in front, so it never sees this state turn @(state.Inverted == true ? "true" : "false"). It is useful for another program, or with “keep running”.</span>
+			}
+			break;
+		default:
+			<div class="axis-rest"><span class="d">Button</span><span class="state-text"><ControlLink End="source" Text="@(source?.Control is null ? "Missing button" : null)" Class="q"/>
+				<PickerButton Id="state-input" Action="Change the button of the state…" Class="q" Title="Choose another button for this state." Page="() => PickerStates.ChangeInput(Work, id)">Change button</PickerButton></span></div>
+			<label><span class="d">True</span><select class="f" id="@Field(id, Setting.How)" data-action="when the state is true"
+				title="Switched: the first press turns it on, the next one off. Held: true only while the button is down, which is the same as the button itself under another name."
+				@bind:get="@(States.IsHeld(state) ? Setting.Held : Setting.Toggle)" @bind:set="value => Set(Setting.How, value!)">
+				<option value="@Setting.Toggle">switched on and off by each press</option>
+				<option value="@Setting.Held">while it is held</option>
+			</select></label>
+			break;
+	}
+	@foreach (var problem in Work.Problems.Where(problem => ProfileIds.Comparer.Equals(ComputedInputs.IdOf(problem), id)))
+	{
+		<p class="small @(problem.Severity == ProblemSeverity.Error ? "bad" : "d") state-problem" role="status">@ProblemText.Message(Work, problem)</p>
+	}
+	<div class="state-foot">
+		<label title="Turns the state around: true where it would be false. A zone is then true outside, a program while it is not in front or not running, a button while it is not held or switched off."><input type="checkbox" id="state-invert" data-action="Invert the state" @bind:get="state.Inverted == true" @bind:set="Invert"/>Invert</label>
+		<LiveState Work="Work" Origin="@Line.Origin" State="state" Axis="axis" Reading="reading"/>
+		<button class="b" id="state-remove" data-action="Remove state" data-why="it is still used" disabled="@(uses.Count > 0)" title="@(uses.Count > 0 ? "It is still used. Remove its routes and mode switches first." : "Remove this state from the profile.")" @onclick="RemoveAsync">Remove state</button>
+	</div>
+	@if (_Refused == (Work.Document, Line.Origin))
+	{
+		<p class="small bad state-problem" id="state-refused" role="alert">It can’t be removed: something in this profile still uses it.</p>
+	}
+</div>
+
+@code {
+	// How near to an edge the pointer takes it, in units of the drawing.
+	private const double Reach = 9.0;
+
+	private static readonly bool[] Sides = [false, true];
+
+	private DetailsRect? _Place;
+	private bool _IsEnd;
+
+	// Where the drag has the edge, without limits and rounding, and where the pointer was last.
+	private double _Value, _ClientX;
+
+	// Only until the profile changes, because then the reason can be gone.
+	private (ProfileDocument, string)? _Refused;
+
+	[CascadingParameter] public ControlCards? Cards { get; set; }
+
+	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+	[Parameter, EditorRequired] public ControlLine Line { get; set; } = null!;
+
+	/// <summary>The route below shows the name of its input, which is this one.</summary>
+	[Parameter] public bool IsNamedBelow { get; set; }
+
+	[Parameter] public EventCallback<RouteDto> OnShowRoute { get; set; }
+	[Parameter] public EventCallback<Place> OnGo { get; set; }
+	[Parameter] public EventCallback<object> OnAdd { get; set; }
+	[Parameter] public EventCallback OnRemoved { get; set; }
+
+	// As the profile writes it, because the problems have it like that.
+	private string Id => Work.Document.Computed!.First(entry => ProfileIds.Comparer.Equals(entry.Key, Line.Origin)).Key;
+
+	/// <summary>The same as in the form of a custom type, so that a problem leads to its field.</summary>
+	private static string Field(string id, string setting) => CustomText.FieldId($"{ComputedInputs.Path(id)}.settings.{setting}");
+
+	private void Rename(string? name)
+	{
+		if (name?.Trim() != Line.End.Name)
+		{
+			Work.Edit(document => Line.End.Rename!(document, name));
+		}
+	}
+
+	/// <param name="field">Changes of the same field in a row are one step for undo.</param>
+	private void Edit(Func<ComputedSourceDto, ComputedSourceDto> change, string? field = null)
+	{
+		var id = Id;
+		Work.Edit(document => ComputedInputs.Change(document, id, change), field is null ? null : $"state.{field}:{id}");
+	}
+
+	private void Set(string setting, string value) => Edit(state => States.With(state, setting, JsonValue.Create(value)));
+
+	private void SetEdge(bool isEnd, double value, string field) => Edit(state => States.WithEdge(state, isEnd, value), field);
+
+	private void Invert(bool isInverted) => Edit(state => state with { Inverted = isInverted ? true : null });
+
+	private async Task RemoveAsync()
+	{
+		var id = Id;
+		if (ComputedInputs.IsReferred(Work.Document, id))
+		{
+			_Refused = (Work.Document, Line.Origin);
+			return;
+		}
+
+		Work.Edit(document => ComputedInputs.Remove(document, id));
+		await OnRemoved.InvokeAsync();
+	}
+
+	private void OnDown(PointerEventArgs args, bool isEnd, double value)
+	{
+		if (args.Button == 0)
+		{
+			// Relative to the edge and not to the pointer, so that touching it changes nothing.
+			_Place = DetailsRect.Capture(Js, "state-strip", args.PointerId);
+			(_IsEnd, _Value, _ClientX) = (isEnd, value, args.ClientX);
+			Work.EndStep();
+		}
+	}
+
+	private void OnMove(PointerEventArgs args, ZoneStrip strip)
+	{
+		if (_Place is not { } place || args.ClientX == _ClientX)
+		{
+			return;
+		}
+
+		_Value += strip.Distance((args.ClientX - _ClientX) * 388.0 / Math.Max(place.Width, 1.0)) * (args.ShiftKey ? 0.1 : 1.0);
+		_ClientX = args.ClientX;
+		SetEdge(_IsEnd, Math.Clamp(Math.Round(_Value, args.ShiftKey ? 3 : 2), strip.Lowest, strip.Highest), "drag");
+	}
+
+	private void OnUp(PointerEventArgs args)
+	{
+		if (_Place is not null)
+		{
+			Work.EndStep();
+			_Place = null;
+		}
+	}
+
+	private static string F(double value) => value.ToString("0.##", CultureInfo.InvariantCulture);
+}

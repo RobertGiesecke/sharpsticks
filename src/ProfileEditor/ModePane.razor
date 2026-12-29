@@ -1,5 +1,6 @@
 @* The left column: the tree of modes and the setup of the selected one. *@
 @using Microsoft.JSInterop
+@implements IDisposable
 @inject IJSRuntime Js
 @{
 	var document = Work.Document;
@@ -112,9 +113,9 @@
 				@foreach (var list in new[] { StepList.Enter, StepList.Leave })
 				{
 					var steps = Steps(list);
-					var drag = _StepPress is { IsDragging: true } ? _StepPress : null;
+					var listNumber = list == StepList.Enter ? 0 : 1;
 					<div class="mode-list" id="@ListId(list)">
-						<div class="mode-list-title" style="@(drag?.Target == list && steps.IsEmpty ? "box-shadow: 0 2px 0 var(--ac)" : null)">
+						<div class="mode-list-title" style="@(_Drag.TitleStyle(listNumber, steps.Length) ?? StepDrop.TitleStyle(StepDrop.Mode, listNumber, steps.Length))">
 							<span class="d">@(list == StepList.Enter ? "On entering" : "On leaving")</span>
 							<PickerButton Id="@($"{ListId(list)}-add")" Class="q" Action="@(list == StepList.Enter ? "Add step on entering…" : "Add step on leaving…")" Label="@(list == StepList.Enter ? "Add step on entering" : "Add step on leaving")"
 							              Title="@(list == StepList.Enter ? "Press or release an output when this mode starts." : "Press or release an output when this mode ends.")"
@@ -124,9 +125,9 @@
 						{
 							var index = number;
 							var step = steps[index];
-							<div class="mode-step" id="@StepId(list, index)" data-about="@ModeSteps.About(list == StepList.Enter ? "On entering" : "On leaving", index, step)" style="@StepStyle(drag, list, index, steps.Length)" @onpointerdown="args => OnStepDown(args, list, index)">
+							<div class="mode-step" id="@StepId(list, index)" data-about="@ModeSteps.About(list == StepList.Enter ? "On entering" : "On leaving", index, step)" style="@(_Drag.Style(listNumber, index, steps.Length) is { Length: > 0 } own ? own : StepDrop.Style(StepDrop.Mode, listNumber, index, steps.Length))" @onpointerdown="args => OnStepDown(args, list, index)">
 								<button class="q mode-grip" id="@GripId(list, index)" aria-label="Move step" data-action="" @onkeydown="args => OnStepKey(args, list, index)"
-								        title="Drag to reorder or move to the other list. Hold Ctrl to copy. Keyboard: Alt+Up or Alt+Down moves, Ctrl+D copies.">
+								        title="Drag to reorder, to the other list, or onto the steps of the macro route in the details. Hold Ctrl to copy. Keyboard: Alt+Up or Alt+Down moves, Ctrl+D copies.">
 									<svg width="8" height="14" viewBox="0 0 8 14" aria-hidden="true"><path d="M1 2h2M5 2h2M1 7h2M5 7h2M1 12h2M5 12h2" stroke="currentColor" stroke-width="2"></path></svg>
 								</button>
 								@if (step.Kind is ModeStepKind.Tap or ModeStepKind.Press or ModeStepKind.Release)
@@ -170,9 +171,9 @@
 			<button class="b" id="mode-delete" data-action="Delete mode" style="align-self: flex-start" title="Delete this mode and its own routes. Its child modes move up to its parent." @onclick="Delete">Delete mode</button>
 		}
 	</div>
-	@if (_StepPress is { IsDragging: true } moved && Steps(moved.List) is var from && moved.Index < from.Length)
+	@if (_Drag.Shown is { } moved && Steps(ListOf(moved.List)) is var from && moved.Index < from.Length)
 	{
-		<div class="mode-ghost" style="left: @Px(moved.PointerX + 14); top: @Px(moved.PointerY + 10)">@(moved.IsCopy ? "Copy: " : "Move: ")@from[moved.Index].Text @from[moved.Index].What</div>
+		<div class="mode-ghost" style="@_Drag.GhostStyle">@(moved.IsCopy ? "Copy: " : "Move: ")@from[moved.Index].Text @from[moved.Index].What</div>
 	}
 </nav>
 
@@ -190,17 +191,6 @@
 		public string? Target { get; init; }
 	}
 
-	/// <summary>A pointer held down on a step.</summary>
-	private sealed record StepPress(StepList List, int Index, double X, double Y)
-	{
-		public bool IsDragging { get; init; }
-		public StepList? Target { get; init; }
-		public int TargetIndex { get; init; }
-		public bool IsCopy { get; init; }
-		public double PointerX { get; init; }
-		public double PointerY { get; init; }
-	}
-
 	private const double DragDistance = 5;
 
 	// No handler without a drag. Otherwise the pane would render for every move of the mouse over it.
@@ -208,12 +198,12 @@
 		_Press is null ? default : EventCallback.Factory.Create<PointerEventArgs>(this, OnTreeMove);
 
 	private EventCallback<PointerEventArgs> StepMoves =>
-		_StepPress is null ? default : EventCallback.Factory.Create<PointerEventArgs>(this, OnStepMove);
+		_Drag.Press is null ? default : EventCallback.Factory.Create<PointerEventArgs>(this, OnStepMove);
 
 	private ElementReference _Tree;
 	private string _Filter = string.Empty;
 	private ModePress? _Press;
-	private StepPress? _StepPress;
+	private StepDrag _Drag = null!;
 	private bool _WasDragged;
 	private string? _FocusNext;
 
@@ -445,7 +435,8 @@
 	{
 		_WasDragged = _Press is { IsDragging: true };
 		_Press = null;
-		_StepPress = null;
+		_Drag.Cancel();
+		StepDrop.Set(null);
 	}
 
 	private ImmutableArray<ModeStep> Steps(StepList list) => Steps(Work.Document, Work.Layer, list);
@@ -526,83 +517,50 @@
 		}
 	}
 
-	private void OnStepDown(PointerEventArgs args, StepList list, int index) =>
-		_StepPress = args.Button == 0 ? new(list, index, args.ClientX, args.ClientY) : null;
+	private void OnStepDown(PointerEventArgs args, StepList list, int index) => _Drag.Down(args, list == StepList.Enter ? 0 : 1, index);
 
 	private void OnStepMove(PointerEventArgs args)
 	{
-		if (_StepPress is not { } press)
-		{
-			return;
-		}
-
-		if (args.Buttons == 0)
-		{
-			// Released outside of the pane, which gets no event for that before the drag starts.
-			_StepPress = null;
-			return;
-		}
-
-		if (!press.IsDragging)
-		{
-			if (Math.Abs(args.ClientX - press.X) + Math.Abs(args.ClientY - press.Y) < DragDistance)
-			{
-				return;
-			}
-
-			ModeDom.Capture(Js, "mode-steps", args.PointerId);
-		}
-
-		StepList? target = null;
-		var targetIndex = 0;
-		if (ModeDom.Box(Js, "mode-steps") is { } box
-		    && args.ClientX > box.Left - 20 && args.ClientX < box.Right + 20
-		    && args.ClientY > box.Top - 24 && args.ClientY < box.Bottom + 24)
-		{
-			var isEnter = ModeDom.Box(Js, ListId(StepList.Enter)) is { } enter && args.ClientY < enter.Bottom + 4;
-			var list = isEnter ? StepList.Enter : StepList.Leave;
-			target = list;
-			targetIndex = Enumerable.Range(0, Steps(list).Length)
-				.Count(index => ModeDom.Box(Js, StepId(list, index)) is { } row && args.ClientY > (row.Top + row.Bottom) / 2);
-		}
-
-		_StepPress = press with
-		{
-			IsDragging = true,
-			Target = target,
-			TargetIndex = targetIndex,
-			IsCopy = args.CtrlKey || args.MetaKey,
-			PointerX = args.ClientX,
-			PointerY = args.ClientY,
-		};
+		_Drag.Move(Js, args);
+		// Outside of its own lists the step can go on into the steps of the macro route that the details show.
+		StepDrop.Set(_Drag.Press is { IsDragging: true, Target: null } ? StepDrop.Find(Js, args, StepDrop.Macro, MacroCounts()) : null);
 	}
 
 	private void OnStepUp(PointerEventArgs args)
 	{
-		var press = _StepPress;
-		_StepPress = null;
-		if (press is { IsDragging: true, Target: { } target } && press.Index < Steps(press.List).Length)
+		var press = _Drag.Press;
+		var other = StepDrop.Current;
+		StepDrop.Set(null);
+		if (_Drag.Up(args) is { Target: { } target } drag)
 		{
-			MoveStep(press.List, press.Index, target, press.TargetIndex, args.CtrlKey || args.MetaKey);
+			MoveStep(ListOf(drag.List), drag.Index, ListOf(target), drag.TargetIndex, drag.IsCopy);
+		}
+		else if (press is { IsDragging: true, Target: null } && other is { Pane: StepDrop.Macro } place && Work.RouteId is { } routeId)
+		{
+			// Dropped on the steps of the macro route that the details show.
+			var layerId = Work.Layer.Id;
+			var isCopy = args.CtrlKey || args.MetaKey;
+			Work.Edit(document => StepLists.Move(document, StepListRef.OfMode(layerId, press.List == 1), press.Index, StepListRef.OfRoute(routeId, place.List == 1), place.Index, isCopy));
 		}
 	}
 
-	private static string? StepStyle(StepPress? drag, StepList list, int index, int count)
+	private static StepList ListOf(int number) => number == 0 ? StepList.Enter : StepList.Leave;
+
+	private (int First, int Second) MacroCounts() =>
+		Work.RouteId is { } id && Work.Document.Routes.OrEmpty().FirstOrDefault(route => ProfileIds.Comparer.Equals(route.Id, id)) is MacroRouteDto macro
+			? (ModeSteps.Read(Work.Document, macro.OnPress).Length, ModeSteps.Read(Work.Document, macro.OnRelease).Length)
+			: (0, 0);
+
+	private void OnDropChanged() => InvokeAsync(StateHasChanged);
+
+	protected override void OnInitialized()
 	{
-		if (drag is null)
-		{
-			return null;
-		}
-
-		var opacity = drag.List == list && drag.Index == index && !drag.IsCopy ? "opacity: .45; " : string.Empty;
-		var line = drag.Target != list ? string.Empty
-			: drag.TargetIndex == index ? "box-shadow: 0 -3px 0 -1px var(--ac)"
-			: drag.TargetIndex == index + 1 && index == count - 1 ? "box-shadow: 0 3px 0 -1px var(--ac)"
-			: string.Empty;
-		return opacity + line;
+		_Drag = new("mode-steps", static list => ListId(ListOf(list)), static (list, index) => StepId(ListOf(list), index), () => [Steps(StepList.Enter).Length, Steps(StepList.Leave).Length]);
+		StepDrop.Changed += OnDropChanged;
 	}
 
-	private static string Px(double value) => value.ToString("0.#", CultureInfo.InvariantCulture) + "px";
+	public void Dispose() => StepDrop.Changed -= OnDropChanged;
+
 	private static string ListId(StepList list) => list == StepList.Enter ? "mode-enter" : "mode-leave";
 	private static string StepId(StepList list, int index) => $"{ListId(list)}-{index}";
 	private static string GripId(StepList list, int index) => $"{ListId(list)}-{index}-grip";

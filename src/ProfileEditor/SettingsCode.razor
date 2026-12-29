@@ -1,0 +1,105 @@
+@* The program that opens the user's code: one that was found, the one of the system, or a command. *@
+@implements IDisposable
+<section class="settings-section" id="settings-code" aria-labelledby="settings-code-title">
+	<h2 id="settings-code-title">Open code with</h2>
+	<p class="d">The program that is offered first when you open the code of your extensions. These are in the Start menu, or open solutions or C# files.</p>
+	@if (Settings.Current is { } current)
+	{
+		<div role="radiogroup" aria-labelledby="settings-code-title" class="settings-choices">
+			@Choice(string.Empty, "The one you used last", string.Empty, current.CodeProgram is null)
+			@foreach (var program in current.CodePrograms)
+			{
+				@Choice(program.Id, program.Name, program.Id == Default ? "What opens C# files and solutions on this PC" : program.Path, program.Id == current.CodeProgram?.Id)
+			}
+			@if (current.CodeProgram is { Path.Length: > 0 } gone && !_IsLooking && current.CodePrograms.All(program => program.Id != gone.Id))
+			{
+				<p class="bad" id="settings-code-gone">@gone.Name isn’t on this PC anymore. Choose another program.</p>
+			}
+			@if (current.CodeCommand.Length > 0)
+			{
+				@Choice(Own, "Your own command", "The one below", current.CodeProgram?.Id == Own)
+			}
+		</div>
+		<div>
+			<button class="b" id="settings-code-look" data-action="Look for programs that open code again" title="After one was installed." disabled="@_IsLooking" @onclick="LookAsync">@(_IsLooking ? "Looking…" : "Look again")</button>
+		</div>
+		<p class="d">For another program, enter its whole path, in quotes if it has spaces, and then what it needs. <span class="m">{solution}</span>, <span class="m">{file}</span> and <span class="m">{line}</span> are filled in. Without any of them, it gets the folder or file of the solution.</p>
+		<div class="settings-line">
+			<input class="f m settings-path" id="settings-code-command" @key="current.CodeCommand" data-action="Edit the command that opens code" aria-label="Command that opens code" placeholder="@Example" autocomplete="off" spellcheck="false"
+			       title="Your own command. Save it with Enter." value="@(_Command ?? current.CodeCommand)" @oninput="args => { _Command = (string?)args.Value ?? string.Empty; }" @onkeydown="OnKeyAsync"/>
+			<button class="b" id="settings-code-save" data-action="" disabled="@(!IsOther(current))" title="Open your code with this command from now on." @onclick="() => SaveAsync(_Command!)">Save</button>
+			@if (current.CodeCommand.Length > 0)
+			{
+				<button class="q" id="settings-code-remove" data-action="Remove the command that opens code" title="Offer only the programs above." @onclick="() => SaveAsync(string.Empty)">Remove</button>
+			}
+		</div>
+	}
+	else
+	{
+		<p class="d">@Settings.NoSettings</p>
+	}
+</section>
+
+@code {
+	private const string Default = "default";
+	private const string Own = "own";
+
+	private const string Example = """
+		"C:\Program Files\Editor\editor.exe" {solution} --goto {file}:{line}
+		""";
+
+	/// <summary>What was typed and isn't saved yet.</summary>
+	private string? _Command;
+
+	private bool _IsLooking;
+	private bool _HasLooked;
+
+	[CascadingParameter] public AppCommands Commands { get; set; } = null!;
+
+	private AppSettings Settings => Commands.Settings;
+
+	protected override void OnInitialized()
+	{
+		Settings.Changed += OnChanged;
+		_ = Settings.LoadAsync();
+	}
+
+	public void Dispose() => Settings.Changed -= OnChanged;
+
+	private void OnChanged()
+	{
+		// Once, as soon as the app has answered, whichever part of the page has asked it.
+		if (!_HasLooked && Settings.Current is not null)
+		{
+			_HasLooked = true;
+			_ = LookAsync();
+		}
+
+		StateHasChanged();
+	}
+
+	private RenderFragment Choice(string id, string name, string about, bool isChosen) => @<label class="check" title="@(about.Length > 0 ? about : "Whichever program you opened your code with before.")">
+		<input type="radio" name="settings-code-program" value="@id" data-action="@(isChosen ? string.Empty : $"Open code with: {name}")" checked="@isChosen" @onchange="() => Commands.Try(() => Settings.ChooseCodeProgramAsync(id))"/>
+		<span>@name</span>
+		<span class="d m settings-name">@about</span>
+	</label>;
+
+	private async Task LookAsync()
+	{
+		_IsLooking = true;
+		await Commands.Try(Settings.FindCodeProgramsAsync);
+		_IsLooking = false;
+		StateHasChanged();
+	}
+
+	private bool IsOther(EditorSettings current) => _Command is { } command && command.Trim() != current.CodeCommand;
+
+	private Task OnKeyAsync(KeyboardEventArgs args) =>
+		args.Key == "Enter" && Settings.Current is { } current && IsOther(current) ? SaveAsync(_Command!) : Task.CompletedTask;
+
+	private Task SaveAsync(string command) => Commands.Try(async () =>
+	{
+		await Settings.OpenCodeWithAsync(command);
+		_Command = null;
+	});
+}

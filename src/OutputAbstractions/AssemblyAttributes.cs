@@ -6,3 +6,4 @@ using System.Runtime.CompilerServices;
 [assembly: InternalsVisibleTo("SharpSticks.VJoy")]
 [assembly: InternalsVisibleTo("SharpSticks.LinuxOutput")]
 [assembly: InternalsVisibleTo("SharpSticks.Testing")]
+[assembly: InternalsVisibleTo("SharpSticks.Tests")]

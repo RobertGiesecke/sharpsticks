@@ -23,6 +23,11 @@ public sealed class TelemetryReporter : IDisposable
 		public required ImmutableArray<int> Numbers { get; init; }
 		public required ImmutableArray<WatchedPart> Parts { get; init; }
 		public RouteSample? Sent;
+
+		/// <summary>A macro, which also says what it holds down.</summary>
+		public bool IsMacro { get; init; }
+
+		public ulong Held;
 		public int InputPresses;
 		public int OutputPresses;
 	}
@@ -61,6 +66,9 @@ public sealed class TelemetryReporter : IDisposable
 	/// two messages. The next one takes it back, whether or not there is a new frame.
 	/// </summary>
 	private bool _HasTaps;
+
+	// By the bits of RuntimeTraceFrame.Held: the output and the number of the button. No name for one that the profile doesn't have.
+	private (JsonEncodedText? Output, int Button)[]? _HeldButtons;
 	private int _WatchNumber;
 	private int _Revision;
 	private long _Period;
@@ -93,6 +101,9 @@ public sealed class TelemetryReporter : IDisposable
 	/// thread and only while controls are watched, and closes them at the end.
 	/// </summary>
 	internal ImmutableArray<JoystickDevice> UnusedDevices { get; init; } = [];
+
+	/// <summary>The ids of the profile's outputs by the number of their device.</summary>
+	internal ImmutableDictionary<uint, string> Outputs { get; init; } = ImmutableDictionary<uint, string>.Empty;
 
 	/// <summary>The profile's computed sources. Those that the runtime doesn't have are left out.</summary>
 	internal ImmutableArray<ComputedOrigin> ComputedSources { get; init; } = [];
@@ -191,7 +202,9 @@ public sealed class TelemetryReporter : IDisposable
 					}
 				}
 
-				_Trace.Wait(_Frame, _NotBefore);
+				// The next message can be due before this one is sent, and those two don't come with a frame.
+				var isPolling = _HasFrame && (_HasTaps || _WatchesControls && _Controls!.HasReaders);
+				_Trace.Wait(_Frame, _NotBefore, needsFrame: !isPolling);
 			}
 		}
 		catch (Exception exception)
@@ -214,6 +227,7 @@ public sealed class TelemetryReporter : IDisposable
 			{
 				Id = JsonEncodedText.Encode(id),
 				Numbers = _Routes[id].Numbers,
+				IsMacro = _Runtime.Routes[_Routes[id].Numbers[0]].Kind == RuntimeRouteKind.Macro,
 				Parts =
 				[
 					.._Routes[id].Parts.Select(static part => new WatchedPart
@@ -223,6 +237,13 @@ public sealed class TelemetryReporter : IDisposable
 					}),
 				],
 			}),
+		];
+		_HeldButtons ??=
+		[
+			.._Runtime.OutputButtons.Take(RuntimeTraceFrame.MaxHeld).Select(button =>
+				button is OutputButtonBinding binding && Outputs.TryGetValue(binding.OutputDeviceId, out var output)
+					? ((JsonEncodedText?)JsonEncodedText.Encode(output), binding.ButtonNumber)
+					: (null, 0)),
 		];
 		_Revision = watch.Revision;
 		_Period = _Time.Frequency / Math.Clamp(watch.MaxHz, 1, TelemetryWatch.MaxHzLimit);
@@ -290,6 +311,13 @@ public sealed class TelemetryReporter : IDisposable
 			var sample = WithTaps(route, Read(route.Numbers));
 			var isOther = route.Sent != sample;
 			route.Sent = sample;
+			if (route.IsMacro)
+			{
+				var held = _Frame.Held[route.Numbers[0]];
+				isOther |= held != route.Held;
+				route.Held = held;
+			}
+
 			foreach (var part in route.Parts)
 			{
 				var value = Rounded(_Frame.Samples[part.Number]);
@@ -398,6 +426,25 @@ public sealed class TelemetryReporter : IDisposable
 		Write("modified"u8, sample.Modified);
 		Write("output"u8, sample.Output);
 		Write("blend"u8, sample.Blend);
+		if (route.IsMacro)
+		{
+			// The output buttons that it holds down at this moment.
+			//TODO: keys and mouse buttons that a macro holds. They go straight to the system, and the runtime doesn't keep them by route.
+			_Json.WriteStartArray("held"u8);
+			for (var (held, bit) = (route.Held, 0); held != 0; held >>= 1, bit++)
+			{
+				if ((held & 1) != 0 && _HeldButtons![bit] is ({ } output, var button))
+				{
+					_Json.WriteStartObject();
+					_Json.WriteString("output"u8, output);
+					_Json.WriteNumber("button"u8, button);
+					_Json.WriteEndObject();
+				}
+			}
+
+			_Json.WriteEndArray();
+		}
+
 		if (!route.Parts.IsEmpty)
 		{
 			_Json.WriteStartArray("parts"u8);

@@ -41,8 +41,9 @@
 				@if (Axes(model, row) is { Length: > 0 } axes)
 				{
 					<div class="dv-axes">
-						<div class="axis-head"><span class="d">Range of each axis</span>
-							<button class="q" id="travel-reset" data-action="Reset the lowest and highest positions" title="Start the marks on the bars anew, from where the axes are now." @onclick="() => Values?.ForgetTravel(ControlsModel.DeviceGroup(row.Id!))">Reset</button></div>
+						<div class="dv-axis"><span class="axis-each"><span class="d">Axes</span>
+							<button class="q" id="travel-reset" data-action="Reset the lowest and highest positions" title="Start the marks on the bars anew, from where the axes are now." @onclick="() => Values?.ForgetTravel(ControlsModel.DeviceGroup(row.Id!))">Reset</button></span>
+							<span class="d">Range</span><span class="d">Rests at</span></div>
 						@foreach (var axis in axes)
 						{
 							var name = RouteText.AxisName(axis);
@@ -456,14 +457,11 @@
 		var name = DevicesModel.SystemName(block.System);
 		if (current is not null)
 		{
-			var foundBy = row.Match == DeviceMatchKind.Exact ? "This exact device"
-				: stored is null ? $"Same model as on {DevicesModel.SystemName(DevicesModel.OtherSystem(block.System))}"
-				: "Same model only, its instance ID changed";
 			return block with
 			{
 				Status = row.Status,
 				Tone = row.Tone,
-				Facts = Facts(current.ToIdentity(default), block.System, current, foundBy),
+				Facts = Facts(current.ToIdentity(default), block.System, current, row.FoundBy),
 			};
 		}
 
@@ -472,7 +470,7 @@
 			return block with
 			{
 				Note = isHere
-					? $"No device chosen on {name} yet."
+					? $"No device chosen on {name} yet. {row.FoundBy}".TrimEnd()
 					: $"This profile has not used it on {name} yet."
 					  + (DevicesModel.VendorProduct(other?.ProductGuid) is { } same ? $" There it first looks for the same vendor and product, {same}." : null),
 			};
@@ -489,7 +487,7 @@
 			Note = !isHere && other is not null && other.ProductGuid != stored.ProductGuid
 				? $"This is different hardware than on {DevicesModel.SystemName(model.System)}. Assigning a device changes only the system you are on."
 				: null,
-			Facts = Facts(stored, block.System, null, null),
+			Facts = Facts(stored, block.System, null, isHere ? row.FoundBy : null),
 		};
 	}
 
@@ -508,7 +506,7 @@
 			("Buttons", identity.ButtonCount?.ToString(CultureInfo.InvariantCulture)),
 			// Not for a profile from before hats were read: nobody knows then.
 			("Hats", identity.HatCount?.ToString(CultureInfo.InvariantCulture)),
-			("Found by", foundBy),
+			(current is null ? "Not found" : "Found by", foundBy),
 		];
 		return [..facts.Where(static fact => !string.IsNullOrEmpty(fact.Value)).Select(static fact => (fact.Label, fact.Value!))];
 	}

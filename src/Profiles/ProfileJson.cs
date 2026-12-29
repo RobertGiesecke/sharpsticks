@@ -164,6 +164,16 @@ public static class ProfileJson
 	}
 }
 
+/// <summary>Steps of a macro outside of a profile, in the form that they have in one.</summary>
+public static class MacroActionJson
+{
+	public static JsonElement ToElement(ImmutableArray<MacroActionDto> actions) =>
+		JsonSerializer.SerializeToElement(actions, ProfileJsonContext.Default.ImmutableArrayMacroActionDto);
+
+	public static ImmutableArray<MacroActionDto> Parse(JsonElement actions) =>
+		actions.Deserialize(ProfileJsonContext.Default.ImmutableArrayMacroActionDto);
+}
+
 // Metadata mode: the fast path can't read, and ignores polymorphism settings added by converters.
 [JsonSourceGenerationOptions(
 	WriteIndented = true,
@@ -205,6 +215,7 @@ public static class ProfileJson
 [JsonSerializable(typeof(ActivationDto))]
 [JsonSerializable(typeof(JsonObject))]
 [JsonSerializable(typeof(JsonNode))]
+[JsonSerializable(typeof(ImmutableArray<MacroActionDto>))]
 internal sealed partial class ProfileJsonContext : JsonSerializerContext;
 
 internal sealed class CamelCaseEnumConverter<TEnum>()

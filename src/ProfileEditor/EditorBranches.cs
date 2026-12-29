@@ -167,7 +167,7 @@ public partial class Editor
 		_DraftWait?.Cancel();
 		_Synced.Remove(work.Key);
 		await Try(() => LoadAsync(work.ProfileId, OpenProfile!.Open));
-		_Notice ??= "The branch was removed in another window.";
+		CommandFailure ??= "The branch was removed in another window.";
 		StateHasChanged();
 	}
 
@@ -327,7 +327,7 @@ public partial class Editor
 		}
 		catch (ProfileException exception)
 		{
-			_Notice = exception.Message;
+			CommandFailure = exception.Message;
 		}
 	}
 
@@ -357,7 +357,7 @@ public partial class Editor
 		catch (HostException exception)
 		{
 			// Still not saved. The next edit tries it again.
-			_Notice = $"Your changes can’t be saved as a new branch: {exception.Message}";
+			CommandFailure = $"Your changes can’t be saved as a new branch: {exception.Message}";
 			StateHasChanged();
 		}
 		finally
@@ -438,7 +438,7 @@ public partial class Editor
 		}
 		catch (Exception exception) when (exception is HostException or ProfileException)
 		{
-			_Notice = exception.Message;
+			CommandFailure = exception.Message;
 		}
 		catch (Exception exception) when (exception is WebSocketException or OperationCanceledException or ObjectDisposedException)
 		{

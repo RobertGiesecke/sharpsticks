@@ -1,3 +1,4 @@
+using SharpSticks.App.Windows;
 using SharpSticks.Profiles;
 
 namespace SharpSticks.App;
@@ -5,18 +6,21 @@ namespace SharpSticks.App;
 // The parts with this app's own folders and programs.
 internal static partial class CustomCommand
 {
+	/// <summary>One for all of the app, so that what the Settings page finds can be used everywhere.</summary>
+	public static CodeSearch Programs { get; } = new(OperatingSystem.IsWindows() ? new WindowsPrograms() : null, CodePrograms.Find);
+
 	public static CustomCode Create()
 	{
 		var settings = new HostSettingsFile(new ProfileCatalog(ProfileCatalog.DefaultFolder));
-		return new(CustomCode.DefaultRoot, LibraryVersion.Current, () => CodePrograms.Find(settings.Current.CodeCommand), CodePrograms.Start, CodePrograms.Start);
+		return new(CustomCode.DefaultRoot, LibraryVersion.Current, () => Programs.All(settings.Current), CodePrograms.Start, CodePrograms.Start);
 	}
 
 	/// <summary>Builds the user's code into packages and programs. See <see cref="CustomBuilds"/>.</summary>
 	public static CustomBuilds CreateBuilds(ICustomCode custom)
 	{
-		// Next to the solutions, whose NuGet.Config names it too.
-		var packages = new PackageFiles(Path.GetFullPath(Path.Combine(CustomCode.DefaultRoot, "..", "packages")), PackageFiles.DefaultNuGetCache);
-		return new(new(LibraryVersion.Current, packages.Folder, packages.DebugFolder), CustomBuilds.DefaultCache, CustomCode.DefaultRoot, packages, custom,
+		var settings = new HostSettingsFile(new ProfileCatalog(ProfileCatalog.DefaultFolder));
+		var packages = new PackageFiles(PackageFiles.DefaultFolder, PackageFiles.DefaultNuGetCache) { Others = () => settings.Current.PackageFolders };
+		return new(new(LibraryVersion.Current, packages.Folder, packages.DebugFolder) { MoreFolders = () => packages.FoundOthers }, CustomBuilds.DefaultCache, CustomCode.DefaultRoot, packages, custom,
 			new ScriptProcessRunner(ScriptJob.Create),
 			static program => RunnerProcess.Start(program, [HostRequest.ProxyVerb], static process =>
 			{

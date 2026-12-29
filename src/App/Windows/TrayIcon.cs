@@ -35,7 +35,7 @@ internal sealed unsafe class TrayIcon : IDisposable
 	private readonly ProfileCatalog _Catalog;
 	private readonly ProfileSupervisor _Supervisor;
 	private readonly EditorServer _Editor;
-	private readonly ConcurrentQueue<(string Title, string Text)> _Notifications = new();
+	private readonly ConcurrentQueue<(string Title, string Text, uint Icon)> _Notifications = new();
 	private readonly uint _TaskbarCreatedMessage;
 	private readonly nint _Window;
 	private readonly nint _Icon;
@@ -90,10 +90,21 @@ internal sealed unsafe class TrayIcon : IDisposable
 		}
 	}
 
+	/// <summary>
+	/// Whether <see cref="Notify"/> plays the sound for notifications. While a game fills the screen, Windows can keep
+	/// notifications back, and their own sound with them.
+	/// </summary>
+	public required Func<bool> PlaysSound { get; init; }
+
 	/// <summary>Something the user has to know while no window of the app may be open. Called on any thread.</summary>
 	public void Notify(string message)
 	{
-		_Notifications.Enqueue(("SharpSticks", message));
+		if (PlaysSound())
+		{
+			PlaySound("Notification.Default", 0, SndAlias | SndAsync | SndNoDefault | SndSystem);
+		}
+
+		_Notifications.Enqueue(("SharpSticks", message, NiifWarning | NiifNoSound));
 		PostRefresh();
 	}
 
@@ -162,7 +173,7 @@ internal sealed unsafe class TrayIcon : IDisposable
 
 	private void OnFailed(ProfileEntry entry, string message)
 	{
-		_Notifications.Enqueue((entry.Name, message));
+		_Notifications.Enqueue((entry.Name, message, NiifWarning));
 		PostRefresh();
 	}
 
@@ -360,7 +371,7 @@ internal sealed unsafe class TrayIcon : IDisposable
 
 		while (_Notifications.TryDequeue(out var notification))
 		{
-			ShowNotification(notification.Title, notification.Text);
+			ShowNotification(notification.Title, notification.Text, notification.Icon);
 		}
 	}
 

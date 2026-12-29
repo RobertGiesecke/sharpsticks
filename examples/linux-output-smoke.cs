@@ -15,13 +15,13 @@ var axisRoutes = new[]
 {
 	new AxisRoute
 	{
-		Source = new(DeviceId: 99, Axis: Axis.X),
+		Source = new AxisBinding(DeviceId: 99, Axis: Axis.X),
 		OutputBinding = new(deviceId, Axis.X),
 		Modifier = null,
 	},
 	new AxisRoute
 	{
-		Source = new(DeviceId: 99, Axis: Axis.Y),
+		Source = new AxisBinding(DeviceId: 99, Axis: Axis.Y),
 		OutputBinding = new(deviceId, Axis.Y),
 		Modifier = null,
 	},

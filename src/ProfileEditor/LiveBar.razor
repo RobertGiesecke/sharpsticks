@@ -18,6 +18,9 @@
 	private Shape _Shape;
 	private double _Rest;
 	private (ZoneDto Zone, AxisSourceDto Source)? _Zone;
+
+	// The second output of a route with two, by the name the running profile reports it with.
+	private string? _Part;
 	private string? _Style;
 	private (string? Style, bool IsButton, HatDirection? Hat)? _Drawn;
 
@@ -51,6 +54,7 @@
 			{
 				_Known = known;
 				_Zone = null;
+				_Part = null;
 				_Rest = 0.0;
 				_Shape = Route is null ? Shape.None
 					: IsOutput ? OfOutput(work, Route)
@@ -104,6 +108,12 @@
 			return null;
 		}
 
+		if (_Part is { } target)
+		{
+			// A profile that runs since before the page knew of the outputs reports the first one as the route's.
+			return sample.Part(target) is { } part ? part.Active ? part.Output : null : target is "coarse" or "increase" ? sample.Output : null;
+		}
+
 		if (_Zone is var (zone, source))
 		{
 			return LiveZones.Value(sample, source) is { } value ? LiveZones.IsActive(zone, value) ? 1.0 : 0.0 : null;
@@ -120,8 +130,9 @@
 
 	private Shape OfInput(Workspace work, RouteDto route)
 	{
-		// A lever that only blends the curves of a route is not the input the route reports.
-		//TODO: values of such levers, of buttons that switch modes, and of the second input of merged axes.
+		// A lever that only blends the curves of a route is not the input the route reports, and neither is the second
+		// input of a merged axis or a button that switches modes. The Inputs list shows those from the device itself
+		// (LiveInput), with this bar only for what a device doesn't report.
 		if (Control is not null && !IsControlOf(work, route))
 		{
 			return Shape.None;
@@ -158,12 +169,19 @@
 					: null;
 				return _Zone is null ? Shape.None : Shape.Switch;
 			case MacroRouteDto:
-				//TODO: what a macro presses at this moment. The host reports only its input.
+				// What it holds down has no bar: LiveHeld names the buttons, in the row and in the details.
 				return Shape.None;
 			case ButtonRouteDto:
 				return Shape.Switch;
+			case FineAxisRouteDto or AbsoluteRelativeRouteDto:
+				_Part = ControlsModel.OutputIndex(work, route, Group, Control) switch
+				{
+					0 => route is FineAxisRouteDto ? "coarse" : "increase",
+					1 => route is FineAxisRouteDto ? "fine" : "decrease",
+					_ => null,
+				};
+				return _Part is null ? Shape.None : Shape.Axis;
 			default:
-				//TODO: the second output of fine and absolute-relative axes ("parts").
 				return IsControlOf(work, route) ? Shape.Axis : Shape.None;
 		}
 	}

@@ -499,6 +499,29 @@ public sealed class RuntimeTelemetryTests
 		}
 	}
 
+	/// <summary>Macros that hold buttons down, press and let go while they are watched, and a frame is read each time.</summary>
+	[Fact]
+	public void WatchedFrame_WithMacrosThatHoldButtons_DoesNotAllocate()
+	{
+		using var rig = new Rig();
+		rig.Build([],
+			new ButtonMacroRoute { Binding = rig.Stick.BindButton(1), OnPress = [rig.Output.BindButton(3).Press(), rig.Output.BindButton(4).Press()], OnRelease = [rig.Output.BindButton(4).Release()] },
+			new ButtonMacroRoute { Binding = rig.Stick.BindButton(2), OnPress = [rig.Output.BindButton(3).Release(), rig.Output.BindButton(5).Press()], OnRelease = [rig.Output.BindButton(5).Release()] }).WatchAll();
+
+		// The very first frames, with the first press, are measured too: nothing may wait for a first use.
+		var before = GC.GetAllocatedBytesForCurrentThread();
+		var held = 0UL;
+		for (var frame = 0; frame < 500; frame++)
+		{
+			rig.Stick.SetButtonState(1, frame % 4 < 2);
+			rig.Stick.SetButtonState(2, frame % 6 < 3);
+			held |= rig.StepAndRead().Held[0];
+		}
+
+		Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+		Assert.NotEqual(0UL, held);
+	}
+
 	[Fact]
 	public async Task ReadingWhileTheLoopWrites_NeverMixesTwoFrames()
 	{

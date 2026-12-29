@@ -96,6 +96,46 @@ public sealed class DeclaredInputDevicesTests
 	}
 
 	[Fact]
+	public void ADeviceIsFoundByTheInstanceItHadFormerly()
+	{
+		// Saved when the backend made other instance ids: A and B are what the two sticks had then.
+		DeclaredInputDevice[] declared =
+		[
+			Declared(2, Device("Stick", StickProduct, InstanceA)),
+			Declared(3, Device("Stick", StickProduct, InstanceB)),
+		];
+
+		var ids = Assign(
+			declared,
+			Device("Stick", StickProduct, Guid.NewGuid()) with { FormerInstanceGuid = InstanceB },
+			Device("Stick", StickProduct, Guid.NewGuid()) with { FormerInstanceGuid = InstanceA });
+
+		Assert.Equal([3, 2], ids);
+	}
+
+	[Fact]
+	public void TheInstanceOfTodayComesBeforeAFormerOne()
+	{
+		DeclaredInputDevice[] declared =
+		[
+			Declared(2, Device("Stick", StickProduct, InstanceA)),
+			Declared(3, Device("Stick", StickProduct, InstanceB)),
+		];
+
+		// The first one had A formerly, which is the id of the second one today. And a former id is asked for only
+		// where an id of today isn't found: the first one takes what is left, as one of the product.
+		var ids = Assign(
+			declared,
+			Device("Stick", StickProduct, InstanceC) with { FormerInstanceGuid = InstanceA },
+			Device("Stick", StickProduct, InstanceA));
+
+		Assert.Equal([3, 2], ids);
+		Assert.True(Device("Stick", StickProduct, InstanceC).IsInstance(InstanceC));
+		Assert.True((Device("Stick", StickProduct, InstanceC) with { FormerInstanceGuid = InstanceA }).IsInstance(InstanceA));
+		Assert.False(Device("Stick", StickProduct).IsInstance(Guid.Empty));
+	}
+
+	[Fact]
 	public void TwinDevices_WithOneReplaced_PairTheLeftoverByOrder()
 	{
 		DeclaredInputDevice[] declared =

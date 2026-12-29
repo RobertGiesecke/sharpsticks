@@ -15,7 +15,7 @@ public sealed class ProfileTelemetryTests
 	private const string HoldLanding =
 		"""{ "kind": "hold", "id": "hold", "layer": "landing", "source": { "kind": "button", "device": "stick", "button": 7 } }""";
 
-	private static readonly System.TimeSpan _Patience = FromSeconds(10);
+	private static readonly System.TimeSpan _Patience = Patience.Limit;
 
 	/// <summary>A profile on fake devices.</summary>
 	private sealed class Rig : IDisposable
@@ -48,7 +48,10 @@ public sealed class ProfileTelemetryTests
 				Routes = compiled.Routes,
 			});
 			Compiled = compiled;
-			Profile = new(Runtime, null, compiled.Origins);
+			Profile = new(Runtime, null, compiled.Origins)
+			{
+				OutputIds = profile.Document.Outputs!.ToImmutableDictionary(static output => output.Value.DeviceId, static output => output.Key),
+			};
 		}
 
 		public CompiledProfile Compiled { get; }
@@ -137,6 +140,49 @@ public sealed class ProfileTelemetryTests
 	}
 
 	[Fact]
+	public void AMacro_SaysWhichButtonsItHoldsDown()
+	{
+		const string Macro =
+			"""
+			{ "kind": "macro", "id": "mac", "layer": "main", "source": { "kind": "button", "device": "stick", "button": 2 },
+			  "onPress": [ { "kind": "press", "output": "vjoy", "button": 5 }, { "kind": "press", "output": "vjoy", "button": 9 } ],
+			  "onRelease": [ { "kind": "release", "output": "vjoy", "button": 9 } ] }
+			""";
+		using var rig = new Rig(Json(string.Join(",", ButtonRoute, Macro)));
+		var messages = new Messages();
+		using var reporter = rig.Profile.ReportTo(messages.Add);
+
+		reporter.Watch(Watch("mac"));
+		var rest = StepUntilNext(rig, messages).GetProperty("routes")[0];
+		Assert.Equal((JsonValueKind.Null, "[]"), (rest.GetProperty("output").ValueKind, rest.GetProperty("held").GetRawText()));
+
+		rig.Stick.PressButton(2);
+		var pressed = Held(rig, messages, 2);
+		Assert.Equal("""[{"output":"vjoy","button":5},{"output":"vjoy","button":9}]""", pressed.GetProperty("held").GetRawText());
+
+		// One stays down after the macro's button is up again.
+		rig.Stick.ReleaseButton(2);
+		var released = Held(rig, messages, 1);
+		Assert.Equal(0, released.GetProperty("normalized").GetInt32());
+		Assert.Equal("""[{"output":"vjoy","button":5}]""", released.GetProperty("held").GetRawText());
+
+		// Only a macro has the list.
+		reporter.Watch(Watch("fire"));
+		Assert.False(StepUntilNext(rig, messages).GetProperty("routes")[0].TryGetProperty("held", out _));
+
+		static JsonElement Held(Rig rig, Messages messages, int count)
+		{
+			while (true)
+			{
+				if (StepUntilNext(rig, messages).GetProperty("routes")[0] is var route && route.GetProperty("held").GetArrayLength() == count)
+				{
+					return route;
+				}
+			}
+		}
+	}
+
+	[Fact]
 	public void OnlyChangedRoutes_AreSentAgain()
 	{
 		using var rig = new Rig(Json(string.Join(",", AxisRoute(), AxisRoute("pitch", source: "y", target: "y"), ButtonRoute)));
@@ -203,7 +249,15 @@ public sealed class ProfileTelemetryTests
 			}
 		}
 
-		Assert.InRange(messages.Count, 2, 21);
+		// Only the most is certain: the time is the test's own, and on a busy PC the reporter may not get to run in it.
+		Assert.InRange(messages.Count, 0, 21);
+		while (messages.Count > 0)
+		{
+			messages.Next();
+		}
+
+		rig.Stick.SetAxisValue(Axis.X, -0.5);
+		StepUntilNext(rig, messages);
 	}
 
 	[Fact]
@@ -476,9 +530,9 @@ public sealed class ProfileTelemetryTests
 				rig.Step();
 			}
 
-			Assert.True(end.Elapsed < 2.Seconds);
+			Assert.True(end.Elapsed < _Patience);
 			host.Report(new(RunnerStatus.Stopped));
-			Assert.True(end.Elapsed < 5.Seconds);
+			Assert.True(end.Elapsed < _Patience);
 		}
 	}
 

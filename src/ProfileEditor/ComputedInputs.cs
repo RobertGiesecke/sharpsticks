@@ -25,8 +25,16 @@ public static class ComputedInputs
 	public static ComputedSourceDto? Find(ProfileDocument document, string? id) =>
 		id is null ? null : document.Computed?.FirstOrDefault(entry => ProfileIds.Comparer.Equals(entry.Key, id)).Value;
 
-	/// <summary>The user's name, or that of the type.</summary>
-	public static string Name(ComputedSourceDto source) => source.Name is { Length: > 0 } name ? name : CustomText.Name(source.Type);
+	/// <summary>The user's name, or that of the type. A state says what it is instead, see <see cref="States"/>.</summary>
+	public static string Name(ProfileDocument document, ComputedSourceDto source) => source.Name is { Length: > 0 } name ? name
+		: States.Is(source) ? States.Name(document, source)
+		: CustomText.Name(source.Type);
+
+	/// <summary>The group that the lists have it in: the states have one of their own.</summary>
+	public static string GroupOf(ProfileDocument document, string id) => States.Find(document, id) is null ? Group : States.Group;
+
+	/// <summary>Whether it is one of the groups with entries of the profile instead of controls of a device.</summary>
+	public static bool IsGroup(string? group) => group is Group or States.Group;
 
 	public static CustomSchema? Schema(CustomKinds? kinds, ComputedSourceDto? source) =>
 		source is not null && kinds?.Find(source.Type, source.Package) is { Schema: { Category: CustomCategories.Source } schema } ? schema : null;
@@ -96,7 +104,7 @@ public static class ComputedInputs
 	// Two of the same type must differ in the lists.
 	private static string Free(ProfileDocument document, string name)
 	{
-		var used = document.Computed?.Values.Select(Name).ToHashSet(StringComparer.CurrentCultureIgnoreCase) ?? [];
+		var used = document.Computed?.Values.Select(source => Name(document, source)).ToHashSet(StringComparer.CurrentCultureIgnoreCase) ?? [];
 		var free = name;
 		for (var number = 2; used.Contains(free); number++)
 		{

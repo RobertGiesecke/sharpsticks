@@ -315,6 +315,110 @@ public sealed class CustomCode(HostConnection host, Workspace work, Func<Task> f
 
 	private static double Finite(JsonElement value) => value.ValueKind == JsonValueKind.Number ? value.GetDouble() : double.NaN;
 
+	// ---- A computed input or a step that the host keeps ------------------------------------------
+
+	/// <summary>Makes the computed input once and keeps it, until <see cref="ClosePartAsync"/>.</summary>
+	/// <param name="id">Its id under <c>computed</c>.</param>
+	/// <exception cref="HostException">It has errors, or its code doesn't build.</exception>
+	public Task<OpenedModifier> OpenSourceAsync(string id) => OpenPartAsync("source.open", null, "source", ComputedInputs.Path(id));
+
+	/// <summary>Gives the open computed input its present settings.</summary>
+	/// <exception cref="HostException">As for <see cref="OpenSourceAsync"/>. The old settings stay then.</exception>
+	public Task<OpenedModifier> SetSourceAsync(long instance, string id) => OpenPartAsync("source.set", instance, "source", ComputedInputs.Path(id));
+
+	/// <summary>Makes the step of a macro once and keeps it, until <see cref="ClosePartAsync"/>.</summary>
+	/// <param name="path">Where it is in the profile, such as <c>routes[2].onPress[0]</c>.</param>
+	/// <exception cref="HostException">It has errors, or its code doesn't build.</exception>
+	public Task<OpenedModifier> OpenActionAsync(string path) => OpenPartAsync("action.open", null, "action", path);
+
+	/// <summary>Gives the open step its present settings. A run of it ends.</summary>
+	/// <exception cref="HostException">As for <see cref="OpenActionAsync"/>. The old settings stay then.</exception>
+	public Task<OpenedModifier> SetActionAsync(long instance, string path) => OpenPartAsync("action.set", instance, "action", path);
+
+	private async Task<OpenedModifier> OpenPartAsync(string type, long? instance, string name, string path)
+	{
+		var document = work.Document;
+		return Opened(await host.AskAsync(type, json =>
+		{
+			if (instance is { } number)
+			{
+				json.WriteNumber("instance", number);
+			}
+
+			json.WriteString("profile", work.ProfileId);
+			WriteDocument(json, document);
+			json.WriteString(name, path);
+		}));
+	}
+
+	/// <summary>One frame of a computed input.</summary>
+	/// <param name="instance">From <see cref="OpenSourceAsync"/>.</param>
+	/// <param name="settings">The inputs that move, by the setting that holds them. A button is 1 while it is held.</param>
+	/// <param name="elapsedMs">Since the last one.</param>
+	/// <returns>What it gives. NaN if that is no number.</returns>
+	/// <exception cref="HostException">Its code threw, hangs or crashed.</exception>
+	public async Task<double> StepSourceAsync(long instance, IReadOnlyDictionary<string, double> settings, double elapsedMs)
+	{
+		var reply = await host.AskAsync("source.step", json =>
+		{
+			json.WriteNumber("instance", instance);
+			json.WriteNumber("elapsedMs", elapsedMs);
+			json.WriteStartObject("inputs");
+			json.WriteStartObject("settings");
+			foreach (var (name, value) in settings)
+			{
+				json.WriteNumber(name, value);
+			}
+
+			json.WriteEndObject();
+			json.WriteEndObject();
+		});
+		return Finite(reply.GetProperty("output"));
+	}
+
+	/// <summary>One frame of a step of a macro. Nothing of what it sends reaches the PC.</summary>
+	/// <param name="instance">From <see cref="OpenActionAsync"/>.</param>
+	/// <param name="run">Starts it, from its beginning if it still runs. Otherwise only time passes.</param>
+	/// <param name="elapsedMs">Since the last one.</param>
+	/// <exception cref="HostException">Its code threw, hangs or crashed.</exception>
+	public async Task<ActionFrame> StepActionAsync(long instance, bool run, double elapsedMs)
+	{
+		var reply = await host.AskAsync("action.step", json =>
+		{
+			json.WriteNumber("instance", instance);
+			json.WriteNumber("elapsedMs", elapsedMs);
+			if (run)
+			{
+				json.WriteBoolean("run", true);
+			}
+		});
+		ImmutableArray<MacroActionDto> sent = [];
+		try
+		{
+			sent = MacroActionJson.Parse(reply.GetProperty("sent"));
+		}
+		catch (JsonException)
+		{
+			// A newer app can send something this page has no words for.
+		}
+
+		return new(reply.GetProperty("running").GetBoolean(), reply.TryGetProperty("waitMs", out var wait) && wait.ValueKind == JsonValueKind.Number ? wait.GetDouble() : null, sent);
+	}
+
+	/// <summary>Closes a computed input or a step.</summary>
+	/// <param name="isSource">A computed input. Otherwise a step.</param>
+	public async Task ClosePartAsync(long instance, bool isSource)
+	{
+		try
+		{
+			await host.AskAsync(isSource ? "source.close" : "action.close", json => json.WriteNumber("instance", instance));
+		}
+		catch (Exception exception) when (exception is HostException || IsClosed(exception))
+		{
+			// It is gone already.
+		}
+	}
+
 	// ---- Errors in the code -----------------------------------------------------------------------
 
 	private readonly List<StoppedModifier> _Stopped = [];
@@ -641,6 +745,12 @@ public sealed class CustomCode(HostConnection host, Workspace work, Func<Task> f
 }
 
 /// <summary>A modifier that the host keeps for the page.</summary>
+/// <summary>What a step of a macro did in one frame.</summary>
+/// <param name="IsRunning">It wants another frame.</param>
+/// <param name="WaitMs">How long the macro still waits because of it.</param>
+/// <param name="Sent">What it did, as steps of a macro that do the same.</param>
+public sealed record ActionFrame(bool IsRunning, double? WaitMs, ImmutableArray<MacroActionDto> Sent);
+
 public sealed record OpenedModifier
 {
 	public required long Instance { get; init; }

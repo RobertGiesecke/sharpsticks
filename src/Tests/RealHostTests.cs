@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
+using System.Text.Json;
 using SharpSticks.App;
 using SharpSticks.Profiles;
 using static SharpSticks.Tests.ProfileTestData;
@@ -523,6 +524,20 @@ public sealed class RealHostTests(ITestOutputHelper log) : IDisposable
 		var lines = new System.Collections.Concurrent.BlockingCollection<string>();
 		var listener = new ModifierListener { Failed = failures.Add, Wrote = lines.Add };
 		var modifier = await builds.OpenAsync(Prepare(""), listener, CancellationToken.None).WaitAsync(_Patience);
+		var empty = Load(Json());
+		var axis = await builds.OpenAsync(ModifierSimulator.PrepareSource(empty, JsonSerializer.Deserialize($$"""
+			{ "type": "globals.buttonAxis", "package": "{{GlobalId}}", "settings": { "left": { "kind": "button", "device": "stick", "button": 1 }, "right": { "kind": "button", "device": "stick", "button": 2 }, "rampMs": 100 } }
+			""", ProfileJsonContext.Default.ComputedSourceDto)!), listener, CancellationToken.None).WaitAsync(_Patience);
+		var chord = await builds.OpenAsync(ModifierSimulator.PrepareAction(empty, JsonSerializer.Deserialize($$"""
+			{ "kind": "custom", "type": "globals.chord", "package": "{{GlobalId}}", "values": { "buttons": [ { "kind": "outputButton", "output": "vjoy", "button": 1 }, { "kind": "outputButton", "output": "vjoy", "button": 2 } ] } }
+			""", ProfileJsonContext.Default.MacroActionDto)!), listener, CancellationToken.None).WaitAsync(_Patience);
+		Assert.True(axis.IsContinuous);
+		Assert.Equal(0.25, await MoveAsync(1));
+		Assert.Equal(0.5, await MoveAsync(1));
+		var pressed = await chord.StepAsync(new() { Run = true }, 4, CancellationToken.None).WaitAsync(_Patience);
+		Assert.Equal([1, 2], pressed.Sent.Cast<PressDto>().Select(static sent => sent.Button).Order());
+		Assert.False(pressed.IsRunning);
+
 		var at = Stopwatch.GetTimestamp();
 		Assert.Equal([-1, 0, 1], await SweepAsync());
 		Assert.Equal(0.25, (await StepAsync(0, 0.25)).Output, 6);
@@ -551,7 +566,10 @@ public sealed class RealHostTests(ITestOutputHelper log) : IDisposable
 		Assert.Empty(lines);
 
 		await builds.ReloadAsync(loaded, CancellationToken.None).WaitAsync(_Patience);
-		Assert.Equal(1, modifier.Reloads);
+		Assert.Equal((1, 1, 1), (modifier.Reloads, axis.Reloads, chord.Reloads));
+		Assert.Equal(-0.25, await MoveAsync(0));
+		axis.Close();
+		chord.Close();
 		Assert.Equal(0.05, (await StepAsync(0.1, 0)).Output, 6);
 		Assert.True(lines.TryTake(out var line, _Patience));
 		Assert.Equal("at 0.1", line);
@@ -563,6 +581,12 @@ public sealed class RealHostTests(ITestOutputHelper log) : IDisposable
 		Assert.Equal(SimulatedState.Lost, await modifier.SetAsync(Prepare(""), CancellationToken.None));
 		Assert.Null(modifier.Failure);
 		modifier.Close();
+
+		// Button 1 is left, and 2 is right.
+		async Task<double> MoveAsync(int right) => Math.Round((await axis.StepAsync(new()
+		{
+			Settings = ImmutableSortedDictionary<string, double>.Empty.Add("right", right).Add("left", 1 - right),
+		}, 25, CancellationToken.None).WaitAsync(_Patience)).Output, 6);
 
 		LoadedProfile Prepare(string values)
 		{

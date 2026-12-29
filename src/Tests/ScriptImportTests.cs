@@ -196,10 +196,10 @@ public sealed class ScriptImportTests : IDisposable
 	// The real runner, with harmless commands of the system.
 
 	private ScriptProcessCommand Shell(string windows, string other) => OperatingSystem.IsWindows()
-		? new() { File = Path.Combine(Environment.SystemDirectory, "cmd.exe"), Arguments = ["/d", "/c", windows], Folder = _Folder, Timeout = FromSeconds(20) }
-		: new() { File = "/bin/sh", Arguments = ["-c", other], Folder = _Folder, Timeout = FromSeconds(20) };
+		? new() { File = Path.Combine(Environment.SystemDirectory, "cmd.exe"), Arguments = ["/d", "/c", windows], Folder = _Folder, Timeout = Patience.Limit }
+		: new() { File = "/bin/sh", Arguments = ["-c", other], Folder = _Folder, Timeout = Patience.Limit };
 
-	private ScriptProcessCommand Endless => Shell("echo first& ping -n 60 127.0.0.1", "echo first; sleep 60");
+	private ScriptProcessCommand Endless => Shell("echo first& ping -n 600 127.0.0.1", "echo first; sleep 600");
 
 	[Fact]
 	public async Task Runner_GivesOutputErrorsAndCode()
@@ -217,9 +217,9 @@ public sealed class ScriptImportTests : IDisposable
 	{
 		var stopped = await new ScriptProcessRunner().RunAsync(Endless with { StopWhen = static line => line.Trim() == "first" },
 				TestContext.Current.CancellationToken)
-			.WaitAsync(FromSeconds(15), TestContext.Current.CancellationToken);
+			.WaitAsync(Patience.Limit, TestContext.Current.CancellationToken);
 		var timedOut = await new ScriptProcessRunner().RunAsync(Endless with { Timeout = FromMilliseconds(500) }, TestContext.Current.CancellationToken)
-			.WaitAsync(FromSeconds(15), TestContext.Current.CancellationToken);
+			.WaitAsync(Patience.Limit, TestContext.Current.CancellationToken);
 
 		Assert.Equal(ScriptProcessEnd.Stopped, stopped.End);
 		Assert.Equal(ScriptProcessEnd.TimedOut, timedOut.End);
@@ -228,9 +228,26 @@ public sealed class ScriptImportTests : IDisposable
 	[Fact]
 	public async Task Runner_EndsTheProcessWhenCancelled()
 	{
-		using var stop = new CancellationTokenSource(FromMilliseconds(300));
+		using var stop = new CancellationTokenSource();
+		var isRunning = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		using var started = new Started();
+		var run = new ScriptProcessRunner(() => started).RunAsync(Endless with { OnLine = _ => isRunning.TrySetResult() }, stop.Token);
+		await isRunning.Task.WaitAsync(Patience.Limit, TestContext.Current.CancellationToken);
 
-		await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-			new ScriptProcessRunner().RunAsync(Endless, stop.Token).WaitAsync(FromSeconds(15), TestContext.Current.CancellationToken));
+		stop.Cancel();
+
+		await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run.WaitAsync(Patience.Limit, TestContext.Current.CancellationToken));
+		// Gone, not only told to go: whoever cancels may delete the folder next.
+		Assert.True(started.Process!.HasExited);
+	}
+
+	/// <summary>Remembers the process. The runner closes its own object.</summary>
+	private sealed class Started : IScriptJob
+	{
+		public System.Diagnostics.Process? Process { get; private set; }
+		public void Add(System.Diagnostics.Process process) => Process = System.Diagnostics.Process.GetProcessById(process.Id);
+		public void Dispose()
+		{
+		}
 	}
 }

@@ -172,9 +172,6 @@ public static class ProfileVersions
 		return document;
 	}
 
-	/// <summary>"Today, 14:20", "20 Dec, 21:40", and the year only if it is another one.</summary>
-	public static string When(DateTime local, DateTime now) =>
-		local.Date == now.Date
-			? local.ToString("'Today', HH:mm", CultureInfo.InvariantCulture)
-			: local.ToString(local.Year == now.Year ? "d MMM, HH:mm" : "d MMM yyyy, HH:mm", CultureInfo.InvariantCulture);
+	/// <inheritdoc cref="TimeText.When"/>
+	public static string When(DateTime local, DateTime now) => TimeText.When(local, now);
 }

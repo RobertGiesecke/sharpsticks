@@ -15,6 +15,8 @@ public sealed class RouteSimulation
 	// A document never changes, so what was made for it stays right. It goes away with the document.
 	private static readonly ConditionalWeakTable<ProfileDocument, Dictionary<object, RouteSimulation?>> _Made = new();
 
+	private static readonly ConditionalWeakTable<ProfileDocument, Dictionary<object, RouteSimulation?>> _WithStandIns = new();
+
 	private readonly ProfileDocument _Document;
 	private readonly CustomKinds? _Kinds;
 	private readonly SimulatedRoute _Route;
@@ -38,7 +40,7 @@ public sealed class RouteSimulation
 			return null;
 		}
 
-		return Cached(document, route, () => ProfileCompiler.Simulate(Profile(document), route, kinds) is { } made
+		return Cached(_Made, document, route, () => ProfileCompiler.Simulate(Profile(document), route, kinds) is { } made
 			? new RouteSimulation(document, kinds, made, RouteModifier.Source(route) is MouseAxisSourceDto { Invert: true })
 			: null);
 	}
@@ -48,13 +50,22 @@ public sealed class RouteSimulation
 	/// <param name="modifier">Null is a straight line.</param>
 	/// <param name="kinds">The custom types.</param>
 	public static RouteSimulation? For(ProfileDocument document, ModifierDto? modifier, CustomKinds? kinds) =>
-		Cached(document, (object?)modifier ?? typeof(RouteSimulation), () => ProfileCompiler.Simulate(Profile(document), modifier, kinds) is { } made
+		Cached(_Made, document, (object?)modifier ?? typeof(RouteSimulation), () => ProfileCompiler.Simulate(Profile(document), modifier, kinds) is { } made
 			? new RouteSimulation(document, kinds, made, negatesInput: false)
 			: null);
 
-	private static RouteSimulation? Cached(ProfileDocument document, object key, Func<RouteSimulation?> make)
+	/// <summary>
+	/// As <see cref="For(ProfileDocument,ModifierDto,CustomKinds)"/>, with <see cref="SimulatedUnknown"/> in place of
+	/// the parts that the page can't run.
+	/// </summary>
+	public static RouteSimulation? WithStandIns(ProfileDocument document, ModifierDto? modifier, CustomKinds? kinds) =>
+		Cached(_WithStandIns, document, (object?)modifier ?? typeof(RouteSimulation), () => ProfileCompiler.Simulate(Profile(document), modifier, kinds, hasStandIns: true) is { } made
+			? new RouteSimulation(document, kinds, made, negatesInput: false)
+			: null);
+
+	private static RouteSimulation? Cached(ConditionalWeakTable<ProfileDocument, Dictionary<object, RouteSimulation?>> table, ProfileDocument document, object key, Func<RouteSimulation?> make)
 	{
-		var made = _Made.GetValue(document, static _ => new(ReferenceEqualityComparer.Instance));
+		var made = table.GetValue(document, static _ => new(ReferenceEqualityComparer.Instance));
 		if (!made.TryGetValue(key, out var simulation))
 		{
 			made[key] = simulation = make();
@@ -73,15 +84,18 @@ public sealed class RouteSimulation
 	public int PartCount => _Route.Parts.Length;
 
 	/// <summary>A simulator of its own, with every input where it rests. For whoever wants to keep state.</summary>
-	public AxisSimulator Open()
+	public AxisSimulator Open() => Open(source => DetailsInput.Rest(_Document, source, _Kinds));
+
+	/// <summary>A simulator of its own.</summary>
+	/// <param name="raw">Where each axis is that a modifier reads, from -1 to 1 over its travel.</param>
+	public AxisSimulator Open(Func<DeviceAxisSourceDto, double> raw)
 	{
 		var simulator = _Route.Open();
 		foreach (var source in simulator.AxisSources)
 		{
 			if (source is AxisBinding binding && Alias(binding.DeviceId) is { } alias)
 			{
-				simulator.SetAxis(binding.DeviceId, binding.Axis,
-					DetailsInput.Rest(_Document, new DeviceAxisSourceDto { Device = alias, Axis = binding.Axis }, _Kinds));
+				simulator.SetAxis(binding.DeviceId, binding.Axis, raw(new() { Device = alias, Axis = binding.Axis }));
 			}
 		}
 

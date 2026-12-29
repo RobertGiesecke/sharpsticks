@@ -10,7 +10,7 @@ namespace SharpSticks.App;
 /// a build that started or ended. With <c>"refused": { "path": "", "message": "" }</c>, the code refuses
 /// the setting at that path. With <c>"newer": "building"</c>, <c>"ready"</c> or <c>"failed"</c>, files were saved
 /// since the code was loaded. With <c>"throws": { "message": "", "file": "", "line": 1 }</c>, a modifier throws in its
-/// first step. The lines in <c>"writes": []</c> go to the console when one is opened.
+/// first step, and so do a computed input and a macro step. The lines in <c>"writes": []</c> go to the console when one is opened.
 /// </summary>
 internal sealed partial class SimulatedBuilds : ICustomBuilds, IDisposable
 {
@@ -27,7 +27,7 @@ internal sealed partial class SimulatedBuilds : ICustomBuilds, IDisposable
 	private ProfileProblem? _Refused;
 	private volatile ModifierFailure? _Throws;
 	private string[] _Writes = [];
-	private readonly HashSet<Cube> _Open = [];
+	private readonly HashSet<Made> _Open = [];
 	private CustomBuildVersion _FirstVersion = new() { Id = "first", BuiltAt = DateTimeOffset.UtcNow, LoadedAt = DateTimeOffset.UtcNow };
 	private string _Text;
 
@@ -105,7 +105,7 @@ internal sealed partial class SimulatedBuilds : ICustomBuilds, IDisposable
 	public async Task<IOpenModifier> OpenAsync(LoadedProfile prepared, ModifierListener listener, CancellationToken cancellation)
 	{
 		await BuildAsync(prepared, cancellation).ConfigureAwait(false);
-		var modifier = new Cube(this, listener, prepared);
+		var modifier = new Made(this, listener, prepared);
 		lock (_Gate)
 		{
 			_Open.Add(modifier);
@@ -120,7 +120,7 @@ internal sealed partial class SimulatedBuilds : ICustomBuilds, IDisposable
 		await BuildAsync(profile, cancellation).ConfigureAwait(false);
 		CustomBuildState state;
 		ImmutableArray<PackageDto> moved;
-		Cube[] open;
+		Made[] open;
 		lock (_Gate)
 		{
 			if (_State.Newer == CustomBuildStatus.Failed)
@@ -155,11 +155,21 @@ internal sealed partial class SimulatedBuilds : ICustomBuilds, IDisposable
 	}
 
 	/// <summary>
-	/// A cube with the setting "limit" as its height, because there is no code to ask. It remembers the sum of
-	/// all movements of "mouseDelta", and adds it.
+	/// There is no code to ask. A modifier is a cube with the setting "limit" as its height. It remembers the sum of
+	/// all movements of "mouseDelta", and adds it. A computed input is the sum of its inputs, and a button is pressed
+	/// while that isn't 0. A macro step holds the first button of the first output for <see cref="HoldMs"/>.
 	/// </summary>
-	private sealed class Cube(SimulatedBuilds builds, ModifierListener listener, LoadedProfile prepared) : IOpenModifier
+	private sealed class Made(SimulatedBuilds builds, ModifierListener listener, LoadedProfile prepared) : IOpenModifier
 	{
+		private const double HoldMs = 100;
+
+		private readonly SimulatedKind _Kind = SimulatedPart.KindOf(prepared);
+		private readonly Dictionary<string, double> _Settings = [];
+		private LoadedProfile _Prepared = prepared;
+
+		/// <summary>How long a macro step still holds its button.</summary>
+		private double? _Left;
+
 		private double _Limit = LimitOf(prepared);
 		private double _Input;
 		private double _Offset;
@@ -178,17 +188,23 @@ internal sealed partial class SimulatedBuilds : ICustomBuilds, IDisposable
 
 		public void Reload()
 		{
-			(_Offset, Failure) = (0, null);
+			Forget();
 			Reloads++;
 			Start();
+		}
+
+		private void Forget()
+		{
+			(_Offset, _Left, Failure) = (0, null, null);
+			_Settings.Clear();
 		}
 
 		public Task<SimulatedStep> StepAsync(SimulatedInputs inputs, double elapsedMs, CancellationToken cancellation)
 		{
 			if (Failure is null && builds._Throws is { } throws)
 			{
-				Failure = throws;
-				listener.Failed(throws);
+				Failure = throws with { Kind = _Kind };
+				listener.Failed(Failure);
 			}
 
 			if (Failure is { } failure)
@@ -196,9 +212,50 @@ internal sealed partial class SimulatedBuilds : ICustomBuilds, IDisposable
 				return Task.FromException<SimulatedStep>(failure.ToException());
 			}
 
+			switch (_Kind)
+			{
+				case SimulatedKind.Source:
+					return Task.FromResult(StepSource(inputs));
+				case SimulatedKind.Action:
+					return Task.FromResult(StepAction(inputs.Run, elapsedMs));
+			}
+
 			_Input = inputs.Value ?? _Input;
 			_Offset += inputs.Settings.GetValueOrDefault("mouseDelta");
 			return Task.FromResult(new SimulatedStep(Output(_Input), null));
+		}
+
+		private SimulatedStep StepSource(SimulatedInputs inputs)
+		{
+			foreach (var (name, value) in inputs.Settings)
+			{
+				_Settings[name] = value;
+			}
+
+			var sum = _Settings.Values.Sum();
+			var source = _Prepared.Document.Computed![((ComputedButtonSourceDto)((ButtonRouteDto)_Prepared.Document.Routes!.Value[0]).Source).Source];
+			var isAxis = builds._State.Kinds.Find(source.Type, source.Package)?.Schema.Output == CustomOutputs.Axis;
+			return new(isAxis ? Math.Clamp(sum, -1, 1) : sum != 0 != (source.Inverted == true) ? 1 : 0, null);
+		}
+
+		private SimulatedStep StepAction(bool isStart, double elapsedMs)
+		{
+			var output = _Prepared.Document.Outputs!.First().Key;
+			var sent = ImmutableArray.CreateBuilder<MacroActionDto>();
+			_Left -= elapsedMs;
+			if (_Left <= 0 || isStart && _Left is not null)
+			{
+				_Left = null;
+				sent.Add(new ReleaseDto { Output = output, Button = 1 });
+			}
+
+			if (isStart)
+			{
+				_Left = HoldMs;
+				sent.Add(new PressDto { Output = output, Button = 1 });
+			}
+
+			return new(double.NaN, null) { IsRunning = _Left is not null, Sent = sent.ToImmutable() };
 		}
 
 		public Task<ImmutableArray<double>> SweepAsync(double from, double to, int points, CancellationToken cancellation) =>
@@ -208,13 +265,13 @@ internal sealed partial class SimulatedBuilds : ICustomBuilds, IDisposable
 
 		public Task<SimulatedState> SetAsync(LoadedProfile prepared, CancellationToken cancellation)
 		{
-			_Limit = LimitOf(prepared);
+			(_Limit, _Prepared, _Left) = (LimitOf(prepared), prepared, null);
 			if (Failure is null)
 			{
-				return Task.FromResult(SimulatedState.Kept);
+				return Task.FromResult(_Kind == SimulatedKind.Modifier ? SimulatedState.Kept : SimulatedState.None);
 			}
 
-			(_Offset, Failure) = (0, null);
+			Forget();
 			return Task.FromResult(SimulatedState.Lost);
 		}
 

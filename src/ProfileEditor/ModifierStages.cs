@@ -5,9 +5,9 @@ using SharpSticks.Profiles;
 namespace SharpSticks.ProfileEditor;
 
 /// <summary>What the page pretends about the controls a modifier reads, while it shows what the modifier does.</summary>
-/// <param name="Read">What another axis gives, as the modifier reads it.</param>
-/// <param name="IsHeld">Whether the buttons of a modifier count as held.</param>
-public sealed record StageInputs(Func<AxisSourceDto, double> Read, Func<WhenPressedDto, bool> IsHeld)
+/// <param name="Raw">Where an axis is, from -1 to 1 over its travel.</param>
+/// <param name="IsHeld">Whether a button counts as held.</param>
+public sealed record StageInputs(Func<DeviceAxisSourceDto, double> Raw, Func<ButtonSourceDto, bool> IsHeld)
 {
 	public static readonly StageInputs AtRest = new(static _ => 0.0, static _ => false);
 }
@@ -21,13 +21,16 @@ public sealed class StageView
 	/// <summary>The blends that show their precision side, by the key of the part.</summary>
 	public HashSet<string> Precision { get; } = [];
 
+	/// <summary>Where an axis is, from -1 to 1 over its travel.</summary>
+	public required Func<AxisSourceDto, double> Raw { get; init; }
+
 	/// <summary>What another axis gives, as a modifier reads it.</summary>
 	public required Func<AxisSourceDto, double> Read { get; init; }
 
 	/// <summary>Moves another axis to where a modifier reads a value.</summary>
 	public required Action<AxisSourceDto, double> Move { get; init; }
 
-	public StageInputs Inputs => new(Read, pressed => pressed.Buttons.OrEmpty().Any(Held.Contains));
+	public StageInputs Inputs => new(Raw, Held.Contains);
 
 	public bool IsHeld(WhenPressedDto pressed) => pressed.Buttons.OrEmpty().Any(Held.Contains);
 
@@ -53,7 +56,7 @@ public sealed class StageView
 			case WhenPressedDto pressed:
 				var held = path is [ModifierSlots.Pressed, ..];
 				Hold(pressed, held);
-				Open(document, held ? pressed.Pressed : pressed.NotPressed, held ? path[1..] : path, key + (held ? ModifierStages.HeldKey : ModifierStages.ElseKey));
+				Open(document, held ? ModifierStages.WhenHeld(pressed) : pressed.NotPressed, held ? path[1..] : path, key + (held ? ModifierStages.HeldKey : ModifierStages.ElseKey));
 				break;
 			case AxisValueDto other:
 				Open(document, other.Modifier, path, key + ModifierStages.AxisKey);
@@ -62,69 +65,121 @@ public sealed class StageView
 	}
 }
 
-/// <summary>Works out what a modifier of any kind gives, as far as the page can.</summary>
+/// <summary>What a modifier of any kind gives, from the library's simulator: the modifiers here are those of a running profile.</summary>
 public static class StageMath
 {
-	// The parts of a broken profile can form a circle through the shared entries.
-	private const int MaxDepth = 16;
+	// Long enough for a smoothed lever to arrive.
+	private static readonly TimeSpan Settle = TimeSpan.FromSeconds(60);
 
-	//TODO: use the library's AxisSimulator once it exists (library design, section 7, "Plotting without a runtime").
-	// Without it a stateful blend has no held offset here, and a custom modifier has no value.
-	/// <returns>NaN if a part of it can't be worked out here: a custom modifier, or one the script export didn't write.</returns>
-	public static double Apply(ProfileDocument document, ModifierDto? modifier, double value, StageInputs inputs, int depth = 0)
+	/// <returns>NaN if it depends on a part that the page can't run, such as a custom modifier.</returns>
+	public static double Apply(ProfileDocument document, ModifierDto? modifier, double value, StageInputs inputs, CustomKinds? kinds = null) =>
+		modifier is null ? value : Run(document, modifier, value, inputs, kinds, simulator => simulator.Stages(value).Modified);
+
+	/// <summary>The share of the precision side of a blend, from 0 to 1.</summary>
+	public static double Share(ProfileDocument document, BlendedCurveDto blend, StageInputs inputs, CustomKinds? kinds = null) =>
+		Run(document, blend, 0.0, inputs, kinds, static simulator => simulator.Blend() ?? double.NaN);
+
+	private static double Run(ProfileDocument document, ModifierDto modifier, double value, StageInputs inputs, CustomKinds? kinds, Func<AxisSimulator, double> read)
 	{
-		if (depth > MaxDepth)
+		if (RouteSimulation.WithStandIns(document, modifier, kinds) is not { } simulation)
 		{
 			return double.NaN;
 		}
 
-		switch (modifier)
+		var simulator = Open();
+
+		// What the page can't run may give anything. Only where that makes no difference is there a value to show,
+		// such as in a blend whose other side applies alone.
+		if (!simulator.SetAxis(SimulatedUnknown.Instance, -1.0))
 		{
-			case null:
-				return value;
-			case CurveDto curve:
-				return Curves.Runtime(Curves.ToCurve(curve)).Apply(value, null!, ApplyMode.Peek);
-			case CurveReferenceDto reference:
-				return document.Curves?.GetValueOrDefault(reference.Curve) is { } shared ? Apply(document, shared, value, inputs, depth + 1) : double.NaN;
-			case BlendedCurveDto blend:
-				var share = Share(document, blend, inputs, depth + 1);
-				var normal = Apply(document, blend.Normal, value, inputs, depth + 1);
-				// A side that takes no part doesn't have to be known.
-				return share switch
-				{
-					0.0 => normal,
-					1.0 => Apply(document, blend.Precision, value, inputs, depth + 1),
-					_ => normal * (1.0 - share) + Apply(document, blend.Precision, value, inputs, depth + 1) * share,
-				};
-			case WhenPressedDto pressed:
-				return Apply(document, inputs.IsHeld(pressed) ? pressed.Pressed : pressed.NotPressed, value, inputs, depth + 1);
-			case AxisValueDto other:
-				return other.Source is IUnsupportedDto ? double.NaN : Apply(document, other.Modifier, inputs.Read(other.Source), inputs, depth + 1);
-			default:
-				return double.NaN;
+			return Settled(simulator);
+		}
+
+		var low = Settled(simulator);
+		simulator = Open();
+		simulator.SetAxis(SimulatedUnknown.Instance, 1.0);
+		return Settled(simulator) == low ? low : double.NaN;
+
+		AxisSimulator Open()
+		{
+			var opened = simulation.Open(inputs.Raw);
+			foreach (var source in opened.ButtonSources)
+			{
+				opened.SetButton(source, source is SimulatedButton button && inputs.IsHeld(button.Source));
+			}
+
+			return opened;
+		}
+
+		// As in a profile that has run with these controls for long: a stateful part holds nothing.
+		double Settled(AxisSimulator settled)
+		{
+			settled.Step(0.0, Settle);
+			settled.Step(value, TimeSpan.Zero);
+			return read(settled);
 		}
 	}
 
-	/// <summary>The share of the precision side of a blend, from 0 to 1: the largest of what its levers give.</summary>
-	public static double Share(ProfileDocument document, BlendedCurveDto blend, StageInputs inputs, int depth = 0)
+	private static readonly OutputAxisBinding _Coarse = new(1, Axis.X);
+	private static readonly OutputAxisBinding _Fine = new(1, Axis.Y);
+
+	/// <summary>An input that is what it is set to, also beyond -1 and 1.</summary>
+	private sealed record Value(int Index) : IAxisSource
 	{
-		var lever = 0.0;
-		foreach (var factor in blend.Factors.OrEmpty())
+		public void FillDevices(ICollection<int> deviceIds)
 		{
-			lever = Math.Max(lever, Apply(document, factor, 0.0, inputs, depth + 1));
+		}
+	}
+
+	/// <summary>Two values, each after its own curve, combined by the library's merge.</summary>
+	/// <returns>What the output shows of it.</returns>
+	public static double Merge(MergeMode mode, double first, double second)
+	{
+		if (double.IsNaN(first) || double.IsNaN(second))
+		{
+			return double.NaN;
 		}
 
-		lever = Math.Clamp(lever, 0.0, 1.0);
-		if (blend.FactorCurve is { } curve)
+		var simulator = new AxisSimulator(new Value(0).MergeWith(new Value(1), new() { OutputBinding = _Coarse, Mode = mode }));
+		simulator.SetAxis(new Value(1), second);
+		return simulator.Stages(first).Output;
+	}
+
+	/// <summary>Which of the two outputs of a fine axis gets a value, as the library decides it for one that comes from the center.</summary>
+	/// <param name="fine">The route.</param>
+	/// <param name="value">What comes out of its curve.</param>
+	/// <param name="lever">How far its levers are pulled, from 0 to 1. Null if it has none.</param>
+	public static (double Coarse, double Fine) Split(FineAxisRouteDto fine, double value, double? lever)
+	{
+		if (double.IsNaN(value) || lever is double.NaN)
 		{
-			lever = Math.Clamp(Apply(document, curve, lever, inputs, depth + 1), 0.0, 1.0);
+			return (double.NaN, double.NaN);
 		}
 
-		var low = blend.FactorLow ?? 0.0;
-		return double.IsNaN(lever) ? double.NaN : low + ((blend.FactorHigh ?? 1.0) - low) * lever;
+		var usual = new FineAxisOptions { CoarseAxis = _Coarse, FineAxis = _Fine, FineAxisScale = fine.FineScale };
+		try
+		{
+			var parts = new AxisBinding(1, Axis.X).RouteWithFineAxis(usual with
+			{
+				SwitchAxes = lever is null ? [] : [SimulatedLever.Instance],
+				SwitchThreshold = fine.SwitchThreshold ?? usual.SwitchThreshold,
+				FineDeadzone = fine.FineDeadzone ?? usual.FineDeadzone,
+				Hysteresis = fine.Hysteresis ?? usual.Hysteresis,
+			}).GetRoutes().OfType<AxisRoute>().ToArray();
+			var simulator = new AxisSimulator(parts);
+			simulator.SetAxis(SimulatedLever.Instance, lever ?? 0.0);
+			Span<double> outputs = stackalloc double[2];
+			simulator.Step(0.0, TimeSpan.Zero, outputs);
+			simulator.Step(value, TimeSpan.Zero, outputs);
+			return (outputs[0], outputs[1]);
+		}
+		// A number that the library refuses, while it is being typed. The list of problems says so.
+		catch (InvalidOperationException)
+		{
+			return (double.NaN, double.NaN);
+		}
 	}
 }
-
 /// <summary>Makes and takes apart the modifiers that have other modifiers inside.</summary>
 public static class ModifierStages
 {
@@ -139,8 +194,17 @@ public static class ModifierStages
 	public static (ModifierDto? Modifier, string? SharedId) Resolve(ProfileDocument document, ModifierDto? modifier) =>
 		modifier is CurveReferenceDto reference ? (document.Curves?.GetValueOrDefault(reference.Curve), reference.Curve) : (modifier, null);
 
-	/// <summary>The modifier applies as it is while the button isn't held. While it is, another one applies, a straight line at first.</summary>
-	public static WhenPressedDto WhileHeld(ModifierDto? current, ButtonSourceDto button) => new() { Buttons = [button], NotPressed = current };
+	/// <summary>
+	/// The modifier applies as it is while the button isn't held. While it is, another one applies, a straight line at
+	/// first. That one is in the file: without it the button would change nothing, see <see cref="WhenHeld"/>.
+	/// </summary>
+	public static WhenPressedDto WhileHeld(ModifierDto? current, ButtonSourceDto button) => new() { Buttons = [button], Pressed = new CurveDto(), NotPressed = current };
+
+	/// <summary>What applies while the button is held. If the file doesn't say, that is what applies without it.</summary>
+	public static ModifierDto? WhenHeld(WhenPressedDto pressed) => pressed.Pressed ?? pressed.NotPressed;
+
+	public static WhenPressedDto WithSide(WhenPressedDto pressed, bool held, ModifierDto? side) =>
+		held ? pressed with { Pressed = side ?? new CurveDto() } : pressed with { NotPressed = side };
 
 	/// <summary>The value of another axis in place of what comes in.</summary>
 	public static AxisValueDto ValueOf(AxisSourceDto source) => new() { Source = source };

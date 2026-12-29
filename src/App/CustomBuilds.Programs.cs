@@ -41,6 +41,9 @@ internal sealed partial class CustomBuilds
 	/// <summary>Whether programs can be compiled ahead of time on this PC.</summary>
 	public Func<CancellationToken, Task<bool>> HasNativeTools { get; init; } = new BuildTools(processes).HasNativeAsync;
 
+	/// <summary>Takes a line for somebody who looks for the reason of something. Nothing has failed for the user.</summary>
+	public Action<string> Say { get; init; } = Console.Error.WriteLine;
+
 	/// <summary>Whether anything can be built on this PC.</summary>
 	public bool HasSdk => processes.FindDotnet() is not null;
 
@@ -109,6 +112,7 @@ internal sealed partial class CustomBuilds
 	{
 		var profileId = profile.Document.Id;
 		Count(1);
+		ProgramsChanged?.Invoke(profileId);
 		try
 		{
 			var ready = CustomCodeNeed.UsesCustomTypes(profile) ? await ReadyAsync(profile, cancellation, isHost: true).ConfigureAwait(false) : null;
@@ -140,7 +144,7 @@ internal sealed partial class CustomBuilds
 				if (made.Program is null && isNative && ready is not null)
 				{
 					// Not every package can be compiled ahead of time.
-					Console.Error.WriteLine($"{profile.Name} gets no native program: {made.Errors.FirstOrDefault()}");
+					Say($"{profile.Name} gets no native program: {made.Errors.FirstOrDefault()}");
 					made = await BuildVersionAsync(false).ConfigureAwait(false);
 				}
 

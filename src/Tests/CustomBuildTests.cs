@@ -13,7 +13,7 @@ namespace SharpSticks.Tests;
 public sealed partial class CustomBuildTests : IDisposable
 {
 	private const string Version = "1.2.3-test";
-	private static readonly TimeSpan _Patience = FromSeconds(20);
+	private static readonly TimeSpan _Patience = Patience.Limit;
 
 	private readonly string _Home = Path.Combine(Path.GetTempPath(), $"sharpsticks-builds-{Guid.NewGuid():N}");
 	private readonly FakeSdk _Sdk = new();
@@ -37,11 +37,12 @@ public sealed partial class CustomBuildTests : IDisposable
 	private string ProfileFolder => Path.Combine(_Home, "profiles");
 	private PackageFiles Files => new(PackageFolder, Path.Combine(_Home, "nuget"));
 
-	private CustomBuilds NewBuilds() => new(new(Version, PackageFolder, DebugFolder), Cache, CustomRoot, Files, _Custom, _Sdk, _ =>
+	private CustomBuilds NewBuilds(ICustomCode? custom = null) => new(new(Version, PackageFolder, DebugFolder), Cache, CustomRoot, Files, custom ?? _Custom, _Sdk, _ =>
 	{
 		_Proxies++;
 		return _StartProxy();
-	}, ProfileFolder) { HasNativeTools = _ => Task.FromResult(_HasNativeTools) };
+	}, ProfileFolder) { HasNativeTools = _ => Task.FromResult(_HasNativeTools), Say = _Said.Enqueue };
+	private readonly System.Collections.Concurrent.ConcurrentQueue<string> _Said = new();
 
 	private const string GlobalId = "Globals.Extensions";
 
@@ -291,6 +292,54 @@ public sealed partial class CustomBuildTests : IDisposable
 		Assert.Equal(builds, _Sdk.Builds);
 	}
 
+	/// <summary>Everything as it is, but <see cref="ICustomCode.KeepVersions"/> can be held.</summary>
+	private class HeldCode : System.Reflection.DispatchProxy
+	{
+		public ICustomCode Code { get; set; } = null!;
+		public Action<string>? OnKeepVersions { get; set; }
+
+		protected override object? Invoke(System.Reflection.MethodInfo? method, object?[]? arguments)
+		{
+			if (method!.Name == nameof(ICustomCode.KeepVersions))
+			{
+				OnKeepVersions?.Invoke((string)arguments![0]!);
+			}
+
+			return method.Invoke(Code, arguments);
+		}
+	}
+
+	[Fact]
+	public async Task ABuildThatFailsWhileTheRestIsLookedAt_IsNotTriedAgainAtOnce()
+	{
+		var code = System.Reflection.DispatchProxy.Create<ICustomCode, HeldCode>();
+		var held = (HeldCode)(object)code;
+		held.Code = _Custom;
+		using var builds = NewBuilds(code);
+		var folder = CreateGlobal();
+		await builds.BuildAsync(_Profile, CancellationToken.None).WaitAsync(_Patience);
+		Assert.Equal(1, _Sdk.Builds);
+
+		// Looked at before the other one, by its name.
+		const string first = "First.Extensions";
+		_Custom.Create(first);
+		builds.ChangeGlobal(static all => all.Add(new() { Id = first, Version = PackageDto.NothingBuilt, Follow = true }));
+		_Sdk.Error = "x.csproj : error NU1301: Unable to load the service index";
+		held.OnKeepVersions = other =>
+		{
+			if (other == folder)
+			{
+				Assert.True(SpinWait.SpinUntil(() => ((ICustomBuilds)builds).Packages.Source(first)!.Status == CustomBuildStatus.Failed, _Patience));
+			}
+		};
+
+		await Fails(builds.BuildAsync(_Profile, CancellationToken.None));
+		Assert.Equal(2, _Sdk.Builds);
+
+		await Fails(builds.BuildAsync(_Profile, CancellationToken.None));
+		Assert.Equal(3, _Sdk.Builds);
+	}
+
 	[Fact]
 	public async Task OnlyFailuresThatCanGoAway_AreTriedAgain()
 	{
@@ -372,6 +421,7 @@ public sealed partial class CustomBuildTests : IDisposable
 	{
 		var kind = 0;
 		var started = 0;
+		using var isOver = new ManualResetEventSlim();
 		using var proxy = new HostProxy(() =>
 		{
 			started++;
@@ -381,7 +431,7 @@ public sealed partial class CustomBuildTests : IDisposable
 				1 => throw new InvalidOperationException("My mistake"),
 				_ => CustomTypes.All,
 			});
-		}) { AnswerTimeout = FromMilliseconds(300), IdleTimeout = FromMilliseconds(100) };
+		}) { AnswerTimeout = FromSeconds(2) };
 		var question = new HostRequest { Type = HostRequest.Kinds };
 
 		Assert.Equal("custom.timeout", (await Fails(proxy.AskAsync(question, CancellationToken.None))).Problems[0].Code);
@@ -390,17 +440,30 @@ public sealed partial class CustomBuildTests : IDisposable
 		kind = 2;
 		await proxy.AskAsync(question, CancellationToken.None);
 		Assert.Equal(2, started);
+		isOver.Set();
 
-		// Nobody asks for a while.
-		await Task.Delay(1000);
-		await proxy.AskAsync(question, CancellationToken.None);
-		Assert.Equal(3, started);
-
-		static CustomKinds Hang()
+		CustomKinds Hang()
 		{
-			Thread.Sleep(2000);
+			isOver.Wait(_Patience);
 			return CustomKinds.Empty;
 		}
+	}
+
+	[Fact]
+	public async Task AProgramThatNobodyAsks_Ends()
+	{
+		var programs = new List<InProcessProxy>();
+		using var proxy = new HostProxy(() =>
+		{
+			programs.Add(new(static () => CustomTypes.All));
+			return programs[^1];
+		}) { IdleTimeout = FromMilliseconds(100) };
+		var question = new HostRequest { Type = HostRequest.Kinds };
+
+		await proxy.AskAsync(question, CancellationToken.None);
+		Assert.True(programs[0].IsKilled.Wait(_Patience));
+		await proxy.AskAsync(question, CancellationToken.None);
+		Assert.Equal(2, programs.Count);
 	}
 
 	[Fact]
@@ -582,6 +645,80 @@ public sealed partial class CustomBuildTests : IDisposable
 
 			Assert.True(isDone(store.Read("test")!));
 		}
+	}
+
+	[Fact]
+	public async Task AnEditDuringASlowCheck_DoesNotKeepTheOneBeforeFromBeingSaved()
+	{
+		CreateGlobal();
+		await _Builds.BuildAsync(_Profile, CancellationToken.None).WaitAsync(_Patience);
+		var store = new ProfileStore(new(Path.Combine(_Home, "profiles")), static () => null);
+		store.Create("Test", Json(AxisRoute()));
+		using var turns = new SemaphoreSlim(0);
+		using var asked = new SemaphoreSlim(0);
+		var services = new EditorServices { Custom = _Custom, Builds = new SlowChecks(_Builds, asked, turns) };
+		using var saver = new ProfileSaver(store, services);
+		using var session = new EditorSession(store, "secret") { Services = services };
+		session.Handle("""{ "type": "hello", "id": 1, "protocol": 1, "token": "secret" }""");
+
+		Save(3);
+		Assert.True(await asked.WaitAsync(_Patience, TestContext.Current.CancellationToken));
+		Save(4);
+		turns.Release();
+		// The next check has begun, so all of the first one is done.
+		Assert.True(await asked.WaitAsync(_Patience, TestContext.Current.CancellationToken));
+		Assert.Contains("\"count\": 3", store.Read("test"));
+
+		// The newer edit is still there, and is one of the state that is stored now.
+		var state = Ask(session, """{ "type": "profile.get", "id": 2, "profile": "test" }""");
+		Assert.Contains("\"count\": 4", state.GetProperty("draft").GetProperty("document").GetRawText());
+		Assert.Equal(state.GetProperty("revision").GetInt32(), state.GetProperty("draft").GetProperty("baseRevision").GetInt32());
+
+		turns.Release();
+		for (var tries = 0; tries < 500 && store.ReadDraft("test", BranchList.MainId) is not null; tries++)
+		{
+			await Task.Delay(10, TestContext.Current.CancellationToken);
+		}
+
+		Assert.Contains("\"count\": 4", store.Read("test"));
+
+		void Save(int count)
+		{
+			var revision = Ask(session, """{ "type": "profile.get", "id": 2, "profile": "test" }""").GetProperty("revision").GetInt32();
+			var document = Json(CustomRoute(values: $""" "count": {count} """));
+			Assert.Equal("reply", Ask(session, $$"""{ "type": "draft.save", "id": 3, "profile": "test", "baseRevision": {{revision}}, "document": {{document}} }""").GetProperty("type").GetString());
+		}
+	}
+
+	/// <summary>Each check waits for its turn.</summary>
+	private sealed class SlowChecks(ICustomBuilds builds, SemaphoreSlim asked, SemaphoreSlim turns) : ICustomBuilds
+	{
+		public event Action<CustomBuildReport>? Changed
+		{
+			add => builds.Changed += value;
+			remove => builds.Changed -= value;
+		}
+
+		public event Action<CustomOutput>? Wrote
+		{
+			add => builds.Wrote += value;
+			remove => builds.Wrote -= value;
+		}
+
+		public async Task<ImmutableArray<ProfileProblem>> ValidateAsync(LoadedProfile profile, CancellationToken cancellation)
+		{
+			asked.Release();
+			await turns.WaitAsync(cancellation);
+			return await builds.ValidateAsync(profile, cancellation);
+		}
+
+		public CustomBuildState Get(LoadedProfile profile, bool retry = false) => builds.Get(profile, retry);
+		public Task<CustomBuildState> BuildAsync(LoadedProfile profile, CancellationToken cancellation) => builds.BuildAsync(profile, cancellation);
+		public Task<CustomBuildState> ReloadAsync(LoadedProfile profile, CancellationToken cancellation, string? branch = null) => builds.ReloadAsync(profile, cancellation, branch);
+		public Task<IOpenModifier> OpenAsync(LoadedProfile prepared, ModifierListener listener, CancellationToken cancellation) => builds.OpenAsync(prepared, listener, cancellation);
+		public void Follow(object follower, LoadedProfile profile) => builds.Follow(follower, profile);
+		public void Unfollow(object follower) => builds.Unfollow(follower);
+		public void Agree(ImmutableArray<PackageDto> packages) => builds.Agree(packages);
 	}
 
 	[Fact]
@@ -871,7 +1008,14 @@ public sealed partial class CustomBuildTests : IDisposable
 		public TextReader Output { get; }
 		public TextReader Errors { get; } = new StringReader(string.Empty);
 		public Task WaitForExitAsync() => Task.CompletedTask;
-		public void Kill() => _ToProxy.Dispose();
+		public ManualResetEventSlim IsKilled { get; } = new();
+
+		public void Kill()
+		{
+			_ToProxy.Dispose();
+			IsKilled.Set();
+		}
+
 		public void Dispose() => _FromProxy.Dispose();
 	}
 

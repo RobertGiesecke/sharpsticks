@@ -1,0 +1,172 @@
+@* A number of a custom type: a slider where the range is small, "Now" for a position of an axis, the field for typing, and the step that can be made finer. *@
+@using Microsoft.JSInterop
+@inject IJSRuntime Js
+@implements IDisposable
+@{
+	var level = Steps.GetValueOrDefault(Id);
+	var step = SliderMath.Step(Kind, level);
+	var shown = Value ?? Usual;
+	var number = shown is { } known ? SliderMath.Shown(Kind, known) : (double?)null;
+	var (low, high) = Kind.Slider;
+	var sliderId = Id + "-slider";
+}
+<div class="custom-number">
+	@if (Kind.HasSlider)
+	{
+		<input id="@sliderId" type="range" class="@(Kind is { IsLog: false, Min: < 0.0, Max: > 0.0 } ? "centered" : null)" aria-label="@Name" title="@($"{Tip} Drag, or use the arrow keys. Hold Shift for finer steps.".TrimStart())" data-action="@($"Move the slider of {Name}")"
+		       min="@SliderMath.Text(low)" max="@SliderMath.Text(high)" step="@(Kind.IsLog ? "any" : SliderMath.Text(step))" disabled="@ReadOnly"
+		       @bind:get="SliderMath.Text(SliderMath.ToSlider(Kind, number ?? (Kind.IsLog ? 1.0 : Math.Clamp(0.0, low, high))))" @bind:set="value => Slide(value, number, step)" @bind:event="oninput"
+		       @onkeydown="args => OnKey(args, true, number, step)" @onkeyup="() => { _Nudge = 0.0; }" @onchange="OnDone"
+		       @onpointerdown="args => OnDown(args, sliderId, number, low, high, level)" @onpointermove="args => OnMove(args, step)" @onpointerup="OnUp" @onpointercancel="OnUp"/>
+	}
+	@if (Now is not null && Kind.IsPosition && !ReadOnly)
+	{
+		<button class="b custom-now" type="button" id="@(Id + "-now")" data-action="@($"Set {Name} to where the input is now")" title="Use where the input of this route is right now." @onclick="UseNow">Now</button>
+	}
+	@if (Kind.IsLog)
+	{
+		<svg class="custom-mini" width="28" height="20" viewBox="0 0 28 20" aria-hidden="true"><path d="@SliderMath.Mini(shown ?? 1.0)" stroke="currentColor" stroke-width="1.5" fill="none"></path></svg>
+	}
+	@* The limits are only for the arrows: a typed value beyond them stays, with the message why it doesn't work. *@
+	<input id="@Id" class="f m @Css" type="number" aria-label="@Name" title="@Tip" aria-invalid="@Invalid" disabled="@ReadOnly"
+	       min="@SliderMath.Text(Kind.Low)" max="@SliderMath.Text(Kind.High)" step="@SliderMath.Text(step)" placeholder="@(Value is null && Usual is { } usual ? SliderMath.Text(SliderMath.Shown(Kind, usual)) : Placeholder)"
+	       @bind:get="FieldText" @bind:set="value => Type(value, number, step)" @bind:event="oninput"
+	       @onkeydown="args => OnKey(args, false, number, step)" @onkeyup="() => { _Nudge = 0.0; }" @onchange="() => Typing?.Finish(this)" @onblur="Leave"/>
+	<button class="q custom-step" type="button" id="@(Id + "-step")" aria-label="@($"{Name} step")" data-action="@($"Finer steps for {Name}")"
+	        title="@($"Step of the slider and the arrow keys: {SliderMath.StepText(Kind, level)[1..]}. Click for finer steps. Or hold Shift for a tenth of it. You can always type any value.")"
+	        @onclick="() => { Steps[Id] = (level + 1) % SliderMath.Levels; }">@SliderMath.StepText(Kind, level)</button>
+</div>
+
+@code {
+	// How fine the step of each field is, for as long as the page is open.
+	private static readonly Dictionary<string, int> Steps = [];
+
+	// What is in the field while somebody types: "0.10" on the way to "0.105" must not become "0.1".
+	private string? _Typed;
+
+	// An arrow key is down. It has moved the value by a step already, so what the browser then makes of the key is left out.
+	private double _Nudge;
+	private (double ClientX, double Shown, double PerPixel)? _Fine;
+
+	[CascadingParameter] public InputNow? Now { get; set; }
+	[CascadingParameter] public TypedNumber? Typing { get; set; }
+
+	[Parameter, EditorRequired] public string Id { get; set; } = null!;
+	[Parameter, EditorRequired] public string Name { get; set; } = null!;
+	[Parameter, EditorRequired] public NumberKind Kind { get; set; } = null!;
+	[Parameter] public string? Tip { get; set; }
+
+	/// <summary>As it is stored. Null if nothing is.</summary>
+	[Parameter] public double? Value { get; set; }
+
+	/// <summary>The default of the type, which counts while nothing is stored.</summary>
+	[Parameter] public double? Usual { get; set; }
+
+	[Parameter] public string? Placeholder { get; set; }
+	[Parameter] public string? Css { get; set; }
+	[Parameter] public string? Invalid { get; set; }
+	[Parameter] public bool ReadOnly { get; set; }
+
+	/// <summary>Gets the value as it is stored, or null if the field was emptied.</summary>
+	[Parameter, EditorRequired] public Action<double?> OnChange { get; set; } = null!;
+
+	/// <summary>The field or the slider was left: what follows is another step for undo.</summary>
+	[Parameter] public EventCallback OnDone { get; set; }
+
+	private string? FieldText => _Typed ?? (Value is { } stored ? SliderMath.Text(SliderMath.Shown(Kind, stored)) : null);
+
+	private void Put(double shown) => OnChange(SliderMath.Stored(Kind, shown));
+
+	private void OnKey(KeyboardEventArgs args, bool isSlider, double? number, double step)
+	{
+		_Nudge = args.CtrlKey || args.AltKey || args.MetaKey ? 0.0 : args.Key switch
+		{
+			"ArrowUp" => 1.0,
+			"ArrowDown" => -1.0,
+			// In the field these move the caret.
+			"ArrowRight" when isSlider => 1.0,
+			"ArrowLeft" when isSlider => -1.0,
+			_ => 0.0,
+		};
+		if (_Nudge != 0.0 && !ReadOnly)
+		{
+			var by = args.ShiftKey ? step / 10.0 : step;
+			_Typed = null;
+			Put(SliderMath.Snap(Kind, (number ?? (Kind.IsLog ? 1.0 : 0.0)) + _Nudge * by, by));
+		}
+	}
+
+	private void Slide(string? text, double? number, double step)
+	{
+		if (_Nudge == 0.0 && _Fine is null && double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var position))
+		{
+			_Typed = null;
+			Put(SliderMath.Snap(Kind, SliderMath.FromSlider(Kind, position), step));
+		}
+	}
+
+	private void Type(string? text, double? number, double step)
+	{
+		if (_Nudge != 0.0)
+		{
+			return;
+		}
+
+		// "5" on the way to "50" is not saved yet.
+		Typing?.Start(this);
+		if (string.IsNullOrWhiteSpace(text))
+		{
+			_Typed = null;
+			OnChange(null);
+		}
+		else if (double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var typed) && double.IsFinite(typed))
+		{
+			// Any value can be typed: it is neither put on a step nor kept within the limits.
+			_Typed = text;
+			Put(typed);
+		}
+	}
+
+	// A field can go away while it has the focus.
+	public void Dispose() => Typing?.Finish(this);
+
+	private Task Leave()
+	{
+		Typing?.Finish(this);
+		_Typed = null;
+		return OnDone.InvokeAsync();
+	}
+
+	private void UseNow()
+	{
+		_Typed = null;
+		OnChange(Math.Round(Math.Clamp(Now!.Value, Kind.Min, Kind.Max), 2));
+	}
+
+	// With Shift the slider follows the pointer at a tenth of the speed, from where it is.
+	private void OnDown(PointerEventArgs args, string sliderId, double? number, double low, double high, int level)
+	{
+		_Nudge = 0.0;
+		if (args is { ShiftKey: true, Button: 0 })
+		{
+			var place = DetailsRect.Capture(Js, sliderId, args.PointerId);
+			_Fine = (args.ClientX, SliderMath.ToSlider(Kind, number ?? 0.0), 0.1 * (high - low) / Math.Max(40.0, place.Width - 16.0));
+		}
+	}
+
+	private void OnMove(PointerEventArgs args, double step)
+	{
+		if (_Fine is { } fine)
+		{
+			var (low, high) = Kind.Slider;
+			var position = Math.Clamp(fine.Shown + (args.ClientX - fine.ClientX) * fine.PerPixel, low, high);
+			Put(SliderMath.Snap(Kind, SliderMath.FromSlider(Kind, position), step / 10.0));
+		}
+	}
+
+	private async Task OnUp(PointerEventArgs args)
+	{
+		_Fine = null;
+		await OnDone.InvokeAsync();
+	}
+}

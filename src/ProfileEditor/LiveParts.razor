@@ -1,0 +1,31 @@
+@* What each output of a route with two outputs gets right now from the running profile. Without one, its content: the same for the simulated input. *@
+@inherits LivePart
+@if (Sample is { IsLive: true, Parts.Count: > 0 } live)
+{
+	<div class="stages parts" id="live-parts" title="What the running profile sends to each output right now.">
+		@foreach (var part in live.Parts)
+		{
+			<div><div class="d small">@Name(part.Target)</div><div class="m live" data-part="@part.Target">@(part is { Active: true, Output: { } value } ? OutputText(value) : "–")</div></div>
+		}
+	</div>
+}
+else
+{
+	@ChildContent
+}
+
+@code {
+	[Parameter] public RenderFragment? ChildContent { get; set; }
+
+	/// <summary>The output in its own unit.</summary>
+	[Parameter, EditorRequired] public Func<double, string> OutputText { get; set; } = null!;
+
+	private static string Name(string target) => target switch
+	{
+		"coarse" => "Coarse",
+		"fine" => "Fine",
+		"increase" => "Increase",
+		"decrease" => "Decrease",
+		_ => "Output",
+	};
+}

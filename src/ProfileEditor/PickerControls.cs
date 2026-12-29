@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using System.Globalization;
 using SharpSticks.InputAbstractions;
+using SharpSticks.InputSynthesis.Keyboard;
 using SharpSticks.InputSynthesis.Mouse;
 using SharpSticks.Profiles;
 
@@ -42,6 +43,15 @@ public static class PickerControls
 	public static PickerPage Input(Workspace work, string title, Func<object, bool> accepts, Func<Picked<object>, PickerPage?> done) =>
 		Input(work, title, accepts, done, asksName: false);
 
+	/// <summary>Asks for a control of one device, as a picture of it does.</summary>
+	/// <param name="work">The profile.</param>
+	/// <param name="title">The question.</param>
+	/// <param name="device">The device. Controls of others are no answer.</param>
+	/// <param name="accepts">Whether a control of the device is a possible answer.</param>
+	/// <param name="done">Gets the answer. Returns the next question or null.</param>
+	public static PickerPage InputOf(Workspace work, string title, string device, Func<object, bool> accepts, Func<Picked<object>, PickerPage?> done) =>
+		Input(work, title, accepts, done, asksName: false, device);
+
 	/// <summary>
 	/// Asks for any control, to go to it: the header's Listen. One without a name gets one first, because a control
 	/// that nothing uses and nobody has named has no place to go to.
@@ -53,33 +63,46 @@ public static class PickerControls
 		};
 
 	// With every direction of a hat: the diagonals have no row in the Inputs list until something uses them, and this is where they are chosen.
-	private static PickerPage Input(Workspace work, string title, Func<object, bool> accepts, Func<Picked<object>, PickerPage?> done, bool asksName) =>
+	private static PickerPage Input(Workspace work, string title, Func<object, bool> accepts, Func<Picked<object>, PickerPage?> done, bool asksName, string device = "") =>
 		Controls("input", title, Lines(ControlsModel.Inputs(work, allDirections: true), accepts), done, [], typed => PickerCustom.NewInputs(work, typed, accepts, done),
 			// The device can have more than the profile knows.
 			(live, control) => Lines(ControlsModel.Inputs(work, live, allDirections: true), accepts).FirstOrDefault(entry => entry.Group.Id == control.Group && entry.Line.Origin == control.Origin),
-			(list, heard) => Heard(work, list, heard, accepts), Hears(accepts), asksName);
+			(list, heard) => Heard(work, list, heard, accepts), Hears(accepts, device), asksName);
 
 	/// <summary>The kinds of controls that the app listens for when a question takes these answers.</summary>
-	private static ImmutableArray<string> Hears(Func<object, bool> accepts) =>
+	/// <param name="accepts">Asked with one control of each kind.</param>
+	/// <param name="device">The device of those controls, for a question that takes only the controls of one.</param>
+	private static ImmutableArray<string> Hears(Func<object, bool> accepts, string device = "") =>
 	[
-		..accepts(new DeviceButtonSourceDto { Device = string.Empty, Button = 1 }) ? [ListenMessages.NameOf(RuntimeControlKind.Button)] : Array.Empty<string>(),
+		..accepts(new DeviceButtonSourceDto { Device = device, Button = 1 }) ? [ListenMessages.NameOf(RuntimeControlKind.Button)] : Array.Empty<string>(),
 
 		// Each direction by itself, also a diagonal (vote 18).
-		..accepts(new HatSourceDto { Device = string.Empty, Hat = 1, Direction = HatDirection.Up }) ? [ListenMessages.NameOf(RuntimeControlKind.Hat)] : Array.Empty<string>(),
-		..accepts(new DeviceAxisSourceDto { Device = string.Empty, Axis = Axis.X }) ? [ListenMessages.NameOf(RuntimeControlKind.Axis)] : Array.Empty<string>(),
+		..accepts(new HatSourceDto { Device = device, Hat = 1, Direction = HatDirection.Up }) ? [ListenMessages.NameOf(RuntimeControlKind.Hat)] : Array.Empty<string>(),
+		..accepts(new DeviceAxisSourceDto { Device = device, Axis = Axis.X }) ? [ListenMessages.NameOf(RuntimeControlKind.Axis)] : Array.Empty<string>(),
 
-		//TODO: keys and mouse buttons. The app can hear them, and the page can leave out those that it got itself (ListenClient), but
-		// coming back to the page with Alt and Tab would put both in the list. Until somebody has tried that with real keys, a key is typed.
+		// Those that the page gets itself are no answer, and neither is the way back to it (ListenClient).
+		..accepts(new KeySourceDto { Key = (Key)NamedKey.A }) ? [ListenMessages.NameOf(RuntimeControlKind.Key)] : Array.Empty<string>(),
+		..accepts(new MouseButtonSourceDto { Button = new((int)NamedMouseButton.Left) }) ? [ListenMessages.NameOf(RuntimeControlKind.MouseButton)] : Array.Empty<string>(),
 	];
 
 	private static HeardLine? Heard(Workspace work, DeviceList list, HeardControl heard, Func<object, bool> accepts)
 	{
-		//TODO: devices of a shared device file. The page can't read or write that file here yet, so only what the running profile reports of them is found.
-		if (heard.Device is not { } device || work.Document.DeviceFile is not null)
+		if (heard.Control.Kind is RuntimeControlKind.Key or RuntimeControlKind.MouseButton)
+		{
+			// These are in every profile, each with a line of its own.
+			object pressed = heard.Control.Kind == RuntimeControlKind.Key
+				? new KeySourceDto { Key = Key.FromKeyboard(heard.Control.Number) }
+				: new MouseButtonSourceDto { Button = new(heard.Control.Number) };
+			return accepts(pressed) && ControlsModel.InputLine(work, pressed) is var (keys, key) ? new(keys, key) : null;
+		}
+
+		if (heard.Device is not { } device)
 		{
 			return null;
 		}
 
+		// The devices of a shared device file are in the document too (SharedDevices), so they are found by their hardware
+		// as the profile's own are, whether the profile runs or not.
 		var devices = work.Document.Devices ?? ImmutableSortedDictionary<string, DeviceDto>.Empty;
 		var alias = DeviceMatch.Find(devices, list).FirstOrDefault(match => match is { Alias: not null, Current: { } current } && ListenClient.IsSame(current, device))?.Alias;
 		var (whole, outside, prepare) = (work, (string?)null, (Func<ProfileDocument, ProfileDocument>?)null);
@@ -91,7 +114,14 @@ public static class PickerControls
 				return null;
 			}
 
-			// Hole 8: it comes into the profile under the system's name, in the step that uses its control.
+			// A shared device file that can't be read has devices that are not here. Nothing is added to it blindly.
+			if (work.Document.DeviceFile is { } file && SharedDevices.Current.Find(file) is not { Document: not null })
+			{
+				return null;
+			}
+
+			// Hole 8: it comes into the profile under the system's name, in the step that uses its control. With a shared
+			// device file that is a device of the file, which is written before the profile is saved.
 			var (id, name) = (DevicesEdits.NewId(devices.Keys, device.ProductName, "device"), FreeName(devices.Values, device.ProductName));
 			alias = id;
 			outside = DevicesModel.HardwareKey(device);
@@ -128,6 +158,12 @@ public static class PickerControls
 	public static PickerPage Output(Workspace work, string title, Func<object, bool> accepts, Func<Picked<object>, PickerPage?> done,
 		params ImmutableArray<PickerItem> others) =>
 		Controls("output", title, Lines(ControlsModel.Outputs(work), accepts), done, others);
+
+	/// <inheritdoc cref="Output"/>
+	/// <param name="warn">What choosing an output would break, to say so in its row before it is chosen. Null if nothing.</param>
+	public static PickerPage OutputWarned(Workspace work, string title, Func<object, bool> accepts, Func<Picked<object>, PickerPage?> done, Func<object, string?> warn,
+		params ImmutableArray<PickerItem> others) =>
+		Controls("output", title, Lines(ControlsModel.Outputs(work), accepts), done, others, warn: warn);
 
 	/// <summary>Asks for a mode. A new one is a child of the mode being edited.</summary>
 	public static PickerPage Mode(Workspace work, string title, Func<Picked<string>, PickerPage?> done)
@@ -244,7 +280,8 @@ public static class PickerControls
 	private static bool IsKnown(ControlLine line) => line.InProfile || line.End is { IsNamed: true, Rename: not null };
 
 	private static PickerPage Controls(string what, string title, ImmutableArray<(ControlGroup Group, ControlLine Line)> lines,
-		Func<Picked<object>, PickerPage?> done, ImmutableArray<PickerItem> others, Func<string, ImmutableArray<PickerItem>>? create = null, Finder? find = null, Hearer? hear = null, ImmutableArray<string> hears = default, bool asksName = false)
+		Func<Picked<object>, PickerPage?> done, ImmutableArray<PickerItem> others, Func<string, ImmutableArray<PickerItem>>? create = null, Finder? find = null, Hearer? hear = null, ImmutableArray<string> hears = default, bool asksName = false,
+		Func<object, string?>? warn = null)
 	{
 		var free = lines.Where(static entry => !IsKnown(entry.Line)).ToImmutableArray();
 		return new()
@@ -274,7 +311,9 @@ public static class PickerControls
 			Text = entry.Line.End.Name,
 			Sub = entry.Line.End.Origin,
 			Category = Category(entry.Line),
-			Group = entry.Group.Id == ComputedInputs.Group ? entry.Group.Name : what == "input" ? "Inputs" : "Outputs",
+			IsTaken = IsTaken(entry.Line),
+			Warning = warn?.Invoke(entry.Line.Control!),
+			Group = ComputedInputs.IsGroup(entry.Group.Id) ? entry.Group.Name : what == "input" ? "Inputs" : "Outputs",
 			Of = entry.Line.End,
 			Choose = () => done(new(entry.Line.Control!)),
 		};
@@ -284,6 +323,8 @@ public static class PickerControls
 			Text = entry.Line.Origin,
 			Sub = entry.Group.Name,
 			Category = Category(entry.Line),
+			IsTaken = IsTaken(entry.Line),
+			Warning = warn?.Invoke(entry.Line.Control!),
 			Group = Free,
 			OnlyFiltered = true,
 			Of = entry.Line.End,
@@ -295,6 +336,8 @@ public static class PickerControls
 			Text = found.Line.Origin,
 			Sub = $"{found.Group.Name}, {NotInProfile}",
 			Category = Category(found.Line),
+			IsTaken = IsTaken(found.Line),
+			Warning = warn?.Invoke(found.Line.Control!),
 			Outside = found.Outside,
 			Choose = () => asksName && found.Line.End.Rename is { } rename
 				? Name(found.Group.Name, found.Line, rename, picked => done(After(prepare, picked)))
@@ -356,6 +399,7 @@ public static class PickerControls
 			Text = entry.Line.Origin,
 			Sub = name.Length > 0 && entry.Line.End.Rename is null ? $"{entry.Group.Name}, keeps its own name" : entry.Group.Name,
 			Category = Category(entry.Line),
+			IsTaken = IsTaken(entry.Line),
 			Of = entry.Line.End,
 			Choose = () => entry.Line.End.Rename is not { } rename ? (then ?? done)(new(entry.Line.Control!))
 				: name.Length > 0 ? (then ?? done)(new(entry.Line.Control!, document => rename(document, name)))
@@ -383,6 +427,7 @@ public static class PickerControls
 		picked with { Prepare = document => picked.Apply(first(document)) };
 
 	// Two routes of one mode can't move the same output axis, so the list says which ones are taken.
-	private static string Category(ControlLine line) =>
-		line is { Control: AxisTargetDto, IsOwn: true } ? "in use here" : IsAxis(line.Control!) ? "Axis" : "Button";
+	private static string Category(ControlLine line) => IsTaken(line) ? "in use here" : IsAxis(line.Control!) ? "Axis" : "Button";
+
+	private static bool IsTaken(ControlLine line) => line is { Control: AxisTargetDto, IsOwn: true };
 }

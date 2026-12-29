@@ -24,10 +24,32 @@ public static class PickerRoutes
 			source => Make(work, source, new(control), added));
 
 	private static PickerPage AddFrom(Workspace work, Picked<object> source, Action? added) =>
-		Output(work, "Choose its output", source.Value is AxisSourceDto, target => Make(work, source, target, added));
+		Output(work, "Choose its output", source.Value is AxisSourceDto, target => Make(work, source, target, added),
+			(document, target) => source.Value is AxisSourceDto axis
+				? document with { Routes = document.Routes.OrEmpty().Add(FromAxis(document, "\0new", work.Layer.Id, axis, target)) }
+				: document);
 
-	private static PickerPage Output(Workspace work, string title, bool isAxis, Func<Picked<object>, PickerPage?> done) => isAxis
-		? PickerControls.Output(work, title, static _ => true, done)
+	/// <summary>
+	/// Says in the row of an output if taking it would leave a mode with only one of the two outputs of a fine
+	/// axis or an absolute from relative. The profile couldn't run then, and would only say so afterwards.
+	/// </summary>
+	/// <param name="work">The profile.</param>
+	/// <param name="with">The profile with an output axis chosen.</param>
+	private static Func<object, string?> HalfWarning(Workspace work, Func<ProfileDocument, AxisTargetDto, ProfileDocument> with)
+	{
+		var document = work.Document;
+		var text = new RouteText(document);
+		return control => control is AxisTargetDto target && HalfOverrides.Added(document, with(document, target)) is { } half
+		                  && document.Routes.OrEmpty().FirstOrDefault(route => ProfileIds.Comparer.Equals(route.Id, half.RouteId)) is var broken
+			? $"breaks {(broken is null ? "this route" : $"“{text.Name(broken)}”")} in {ModeTree.Name(work.Layers, half.LayerId)}: only one of its two outputs is left there"
+			: null;
+	}
+
+	private static Func<object, string?> HalfWarning(Workspace work, RouteDto route, Func<RouteDto, AxisTargetDto, RouteDto> with) =>
+		HalfWarning(work, (document, target) => RouteModifier.Replace(document, route.Id, current => with(current, target)));
+
+	private static PickerPage Output(Workspace work, string title, bool isAxis, Func<Picked<object>, PickerPage?> done, Func<ProfileDocument, AxisTargetDto, ProfileDocument> with) => isAxis
+		? PickerControls.OutputWarned(work, title, static _ => true, done, HalfWarning(work, with))
 		: PickerControls.Output(work, title, PickerControls.IsButton, done, new PickerItem
 		{
 			Text = "New macro",
@@ -99,7 +121,7 @@ public static class PickerRoutes
 			work.Edit(document => RouteModifier.Replace(picked.Apply(document), route.Id, current =>
 				RouteReading.WithChoice(document, current, WithTarget(document, current, picked.Value))));
 			return null;
-		});
+		}, (document, target) => RouteModifier.Replace(document, route.Id, current => WithTarget(document, current, target)));
 
 	/// <summary>Another axis for one of the inputs of a merged axis, a fine axis or an absolute from relative.</summary>
 	/// <param name="work">The profile.</param>
@@ -124,11 +146,11 @@ public static class PickerRoutes
 	{
 		// The two outputs of a fine axis can't be one.
 		var other = route is FineAxisRouteDto fine ? index == 0 ? fine.Fine : fine.Coarse : null;
-		return PickerControls.Output(work, SecondOutputTitle(route, index), control => control is AxisTargetDto target && target != other, picked =>
+		return PickerControls.OutputWarned(work, SecondOutputTitle(route, index), control => control is AxisTargetDto target && target != other, picked =>
 		{
 			work.Edit(document => RouteModifier.Replace(picked.Apply(document), route.Id, current => RouteSources.SetOutput(current, index, (AxisTargetDto)picked.Value)));
 			return null;
-		});
+		}, HalfWarning(work, route, (current, target) => RouteSources.SetOutput(current, index, target)));
 	}
 
 	private static string SecondOutputTitle(RouteDto route, int index) => (route, index) switch
@@ -150,8 +172,9 @@ public static class PickerRoutes
 				return PickerControls.Input(work, "Merge with which axis?", static control => control is AxisSourceDto, picked => Done(picked, WithRange(work.Document, (AxisSourceDto)picked.Value)));
 			case RouteKindNeed.SecondOutput:
 				var first = RouteSources.Outputs(route) is [var (_, target), ..] ? target : (route as AxisRouteDto)?.Target;
-				return PickerControls.Output(work, kind == RouteKind.Fine ? "Which output gets the fine part?" : "Which output lowers the value? The same one works for both ways",
-					control => control is AxisTargetDto chosen && (kind != RouteKind.Fine || chosen != first), picked => Done(picked, picked.Value));
+				return PickerControls.OutputWarned(work, kind == RouteKind.Fine ? "Which output gets the fine part?" : "Which output lowers the value? The same one works for both ways",
+					control => control is AxisTargetDto chosen && (kind != RouteKind.Fine || chosen != first), picked => Done(picked, picked.Value),
+					HalfWarning(work, route, (current, target) => RouteKinds.Convert(current, kind, target)));
 			default:
 				Done(new(route), null);
 				return null;

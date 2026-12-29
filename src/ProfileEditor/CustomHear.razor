@@ -1,0 +1,134 @@
+@* Beside a number of a custom type that a device can tell: the number of a button by pressing it, and mouse counts by moving the mouse. *@
+@using Microsoft.JSInterop
+@implements IDisposable
+@inject IJSRuntime Js
+@if (Values is not null)
+{
+	var hearId = Id + "-hear";
+	<button class="b custom-hear @(_Client is null ? null : "on")" type="button" id="@hearId" data-action="@(IsCounts ? $"Measure {Name} by moving the mouse" : $"Press the button for {Name}")"
+	        title="@Tip" @onclick="Toggle" @onkeydown="OnKey" @onblur="Stop">@Text</button>
+}
+
+@code {
+	private ListenClient? _Client;
+	private long _Counts;
+	private string? _Note;
+
+	[CascadingParameter] public LiveValues? Values { get; set; }
+
+	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+	[Parameter, EditorRequired] public string Id { get; set; } = null!;
+	[Parameter, EditorRequired] public string Name { get; set; } = null!;
+
+	/// <summary>Mouse counts are wanted. Otherwise the number of a button.</summary>
+	[Parameter] public bool IsCounts { get; set; }
+
+	/// <summary>The alias of the device that has the button, if the type says which setting has it and that is set.</summary>
+	[Parameter] public string? Device { get; set; }
+
+	[Parameter, EditorRequired] public Action<long> OnPicked { get; set; } = null!;
+
+	private string? DeviceName => Device is { } alias && Work.Document.Devices?.GetValueOrDefault(alias) is { } device ? device.Name ?? alias : null;
+
+	private string Text => _Client switch
+	{
+		null => IsCounts ? "Measure" : "Press it",
+		{ State: ListenState.Unavailable } => "Can't listen here",
+		{ State: ListenState.Failed } => "Failed",
+		{ State: ListenState.Starting } => "Starting…",
+		_ when IsCounts => _Counts > 0 ? $"Use {_Counts.ToString(CultureInfo.InvariantCulture)}" : "Move the mouse…",
+		_ => _Note ?? "Press it now…",
+	};
+
+	private string Tip => _Client switch
+	{
+		{ State: ListenState.Failed } client => client.Failure ?? "The app could not listen.",
+		{ State: ListenState.Unavailable } => "This app doesn't listen to devices.",
+		null when IsCounts => "Move the mouse as far as one unit should be, and take the counts it went. The game gets the movement too.",
+		null => DeviceName is { } name ? $"Press the button on {name} and its number is taken. The game gets the press too." : "Press the button on its device and its number is taken. The game gets the press too.",
+		_ when IsCounts => "Move the mouse as far as one unit should be, then press Enter or click here to take the counts. Escape leaves it as it was.",
+		_ => "Listening. Escape or another click leaves it as it was.",
+	};
+
+	private void Toggle()
+	{
+		if (_Client is null)
+		{
+			Start();
+		}
+		else
+		{
+			if (IsCounts && _Counts > 0)
+			{
+				OnPicked(_Counts);
+			}
+
+			Stop();
+		}
+	}
+
+	private void OnKey(KeyboardEventArgs args)
+	{
+		if (args.Key == "Escape")
+		{
+			Stop();
+		}
+	}
+
+	private void Start()
+	{
+		if (Values is not { } values)
+		{
+			return;
+		}
+
+		(_Counts, _Note) = (0, null);
+		_Client = new(values.Host, () => (Js as IJSInProcessRuntime)?.Invoke<bool>("document.hasFocus") ?? true);
+		_Client.Changed += Heard;
+		_Client.Start([ListenMessages.NameOf(IsCounts ? RuntimeControlKind.MouseAxis : RuntimeControlKind.Button)]);
+	}
+
+	private void Stop()
+	{
+		if (_Client is { } client)
+		{
+			_Client = null;
+			client.Changed -= Heard;
+			client.Dispose();
+		}
+	}
+
+	private void Heard()
+	{
+		if (_Client is not { } client)
+		{
+			return;
+		}
+
+		if (IsCounts)
+		{
+			// The wheel counts something else.
+			_Counts = client.Heard.Where(static heard => heard.Control is { Kind: RuntimeControlKind.MouseAxis, Number: (int)MouseAxis.X or (int)MouseAxis.Y })
+				.Select(static heard => heard.Candidate.Counts ?? 0).DefaultIfEmpty().Max();
+		}
+		else if (client.Last is { Control.Kind: RuntimeControlKind.Button, Device: { } device } last)
+		{
+			var devices = Work.Document.Devices ?? ImmutableSortedDictionary<string, DeviceDto>.Empty;
+			var alias = DeviceMatch.Find(devices, client.Devices).FirstOrDefault(match => match is { Alias: not null, Current: { } current } && ListenClient.IsSame(current, device))?.Alias;
+			if (Device is null || !devices.ContainsKey(Device) || ProfileIds.Comparer.Equals(alias, Device))
+			{
+				var number = last.Control.Number;
+				Stop();
+				OnPicked(number);
+			}
+			else
+			{
+				_Note = $"That was {device.ProductName}";
+			}
+		}
+
+		StateHasChanged();
+	}
+
+	public void Dispose() => Stop();
+}

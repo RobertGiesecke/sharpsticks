@@ -8,6 +8,16 @@
 .ss .custom-pick > .b, .ss .custom-entry > .custom-control { flex: 1; min-width: 0; }
 .ss .custom-pick > .q, .ss .custom-entry > .q { padding: 0 4px; height: 24px; }
 .ss .custom-word { width: 88px; flex: none; }
+.ss .custom-number { display: flex; gap: 6px; align-items: center; min-width: 0; }
+.ss .custom-number input[type=range] { flex: 1; min-width: 0; accent-color: var(--ac); }
+.ss .custom-number input[type=range].centered { background: linear-gradient(var(--line), var(--line)) center / 1px 14px no-repeat; }
+.ss .custom-number input[type=number] { width: 72px; flex: none; }
+.ss .custom-number input:not([type]) { flex: 1; min-width: 0; }
+.ss .custom-number:not(:has(input[type=range])) input[type=number] { flex: 1; width: auto; }
+.ss .custom-number .custom-step { width: 52px; flex: none; padding: 0; text-align: left; font-size: 12px; }
+.ss .custom-number .custom-now, .ss .custom-number .custom-hear { flex: none; padding: 0 6px; }
+.ss .custom-plain { display: contents; }
+.ss .custom-number .custom-mini { flex: none; color: var(--ac); }
 .ss .custom-check { margin: 5px 0; align-self: flex-start; }
 .ss .custom-add { align-self: flex-start; }
 .ss .custom-problem { overflow-wrap: anywhere; white-space: normal; }
@@ -32,6 +42,12 @@
 .ss .custom-package { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; height: 24px; align-items: center; }
 .ss .custom-error { display: flex; flex-direction: column; gap: 2px; padding: 5px 12px; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
 .ss .custom-error > .q { align-self: flex-start; padding: 0; }
+.ss .axis-details .source-try { padding: 0; }
+.ss .macro-held { padding: 0 12px 4px; }
+.ss .step-try { padding: 4px 12px 8px; display: flex; flex-direction: column; gap: 4px; }
+.ss .step-try-head { display: flex; gap: 8px; align-items: center; }
+.ss .step-sent { display: flex; flex-direction: column; max-height: 180px; overflow-y: auto; }
+.ss .step-sent-row { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 8px; min-height: 20px; align-items: center; }
 .ss .custom-try { display: flex; flex-direction: column; gap: 4px; padding: 0 12px 8px; }
 .ss .custom-try-row { display: grid; grid-template-columns: 116px minmax(0, 1fr); gap: 8px; align-items: center; min-height: 24px; }
 .ss .custom-log { max-height: 260px; overflow: auto; border-bottom: 1px solid var(--line); }

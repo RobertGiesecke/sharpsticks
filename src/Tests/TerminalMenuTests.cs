@@ -12,6 +12,7 @@ public sealed class TerminalMenuTests : IDisposable
 	private readonly ProfileAutomationTests.Runs _Runs = new();
 	private readonly ProfileCatalog _Catalog;
 	private readonly ProfileAutomation _Automation;
+	private bool _HasQuit;
 
 	public TerminalMenuTests()
 	{
@@ -36,12 +37,20 @@ public sealed class TerminalMenuTests : IDisposable
 	private void Settle() => _Automation.LookAsync().GetAwaiter().GetResult();
 
 	/// <summary>What the menu wrote, one text for each time it was shown.</summary>
-	private async Task<string[]> TypeAsync(params string[] lines)
+	private Task<string[]> TypeAsync(params string[] lines) => TypeAsync(null, null, lines);
+
+	private async Task<string[]> TypeAsync(Action? openEditor, AutostartEntry? autostart, params string[] lines)
 	{
 		// Nothing is ever launched: with an automation, the menu starts and stops through it.
 		await using var supervisor = new ProfileSupervisor(static _ => throw new InvalidOperationException("No process in a test."), null);
 		var written = new StringWriter();
-		await new TerminalMenu(_Catalog, supervisor, _Automation, new StringReader(string.Join('\n', lines)), written).RunAsync();
+		var menu = new TerminalMenu(_Catalog, supervisor, _Automation, new StringReader(string.Join('\n', lines)), written)
+		{
+			OpenEditor = openEditor,
+			Autostart = autostart,
+		};
+		await menu.RunAsync();
+		_HasQuit = menu.HasQuit;
 		return written.ToString().Split("q Quit", StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 	}
 
@@ -59,6 +68,37 @@ public sealed class TerminalMenuTests : IDisposable
 		Assert.Contains("a Automatic (on)", shown[2]);
 		Assert.True(_Automation.IsAutomatic);
 		Assert.Equal("start hand", _Runs.Log[0]);
+	}
+
+	[Fact]
+	public async Task E_OpensTheEditor_AndOnlyWhereThereIsOne()
+	{
+		var opened = 0;
+		var shown = await TypeAsync(() => opened++, null, "e", "q");
+		Assert.Equal(1, opened);
+		Assert.Contains("e Editor", shown[0]);
+		Assert.True(_HasQuit);
+
+		shown = await TypeAsync("e");
+		Assert.DoesNotContain("Editor", shown[0]);
+		Assert.DoesNotContain("Start at login", shown[0]);
+	}
+
+	[Fact]
+	public async Task L_SwitchesStartAtLogin_OnAndOff()
+	{
+		var autostart = new AutostartEntry(Path.Combine(_Folder, "config"), "/opt/sharpsticks/sharpsticks");
+		var shown = await TypeAsync(null, autostart, "l");
+		Assert.Contains("l Start at login   o", shown[0]);
+		Assert.Contains("l Start at login (on)", shown[1]);
+		Assert.True(File.Exists(Path.Combine(_Folder, "config", "autostart", "sharpsticks.desktop")));
+		// The input only ended, as for an app that was started without a terminal: nobody said quit.
+		Assert.False(_HasQuit);
+
+		shown = await TypeAsync(null, autostart, "l");
+		Assert.Contains("l Start at login (on)", shown[0]);
+		Assert.DoesNotContain("(on)   o", shown[1]);
+		Assert.False(File.Exists(Path.Combine(_Folder, "config", "autostart", "sharpsticks.desktop")));
 	}
 
 	[Fact]

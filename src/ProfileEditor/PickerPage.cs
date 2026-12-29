@@ -14,6 +14,9 @@ public sealed record PickerItem
 	/// <summary>The word at the right end.</summary>
 	public string Category { get; init; } = string.Empty;
 
+	/// <summary>What choosing it would break, said in the row before it is chosen. Null if nothing.</summary>
+	public string? Warning { get; init; }
+
 	/// <summary>Heading above the first line of the group. Headings only show if there is more than one.</summary>
 	public string Group { get; init; } = string.Empty;
 
@@ -22,6 +25,12 @@ public sealed record PickerItem
 	/// of these, and a loose match would take Enter away from "New input".
 	/// </summary>
 	public bool OnlyFiltered { get; init; }
+
+	/// <summary>
+	/// Choosing it makes a problem that the line names, as an output axis that a route of this mode drives already.
+	/// It can be chosen, but the highlight doesn't start on it while another line is free.
+	/// </summary>
+	public bool IsTaken { get; init; }
 
 	/// <summary>Creates something. Stands at the end and is never filtered out.</summary>
 	public bool IsNew { get; init; }

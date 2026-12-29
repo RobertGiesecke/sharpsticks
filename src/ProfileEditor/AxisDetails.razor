@@ -12,6 +12,10 @@
 {
 	<ComputedDetails @key="line.Origin" Work="Work" Line="line" IsNamedBelow="isNamedBelow" OnShowRoute="OnShowRoute" OnGo="OnGo" OnAdd="OnAdd" OnRemoved="() => { _Place.Origin = null; }"/>
 }
+else if (!IsOutputs && _Place.Group == States.Group)
+{
+	<StateDetails @key="line.Origin" Work="Work" Line="line" IsNamedBelow="isNamedBelow" OnShowRoute="OnShowRoute" OnGo="OnGo" OnAdd="OnAdd" OnRemoved="() => { _Place.Origin = null; }"/>
+}
 else
 {
 	var axis = IsOutputs ? null : line.Control as DeviceAxisSourceDto;
@@ -30,7 +34,7 @@ else
 		}
 		@if (axis is not null && Work.Document.Devices?.GetValueOrDefault(axis.Device) is { } device)
 		{
-			<div class="axis-rest"><span class="d">Range</span><AxisRest @key="(axis.Device, axis.Axis)" Work="Work" Device="@axis.Device" Axis="axis.Axis" Neutral="DevicesEdits.Neutral(device, axis.Axis)"/></div>
+			<div class="axis-rest"><span class="d">Range</span><AxisRest @key="(axis.Device, axis.Axis)" Work="Work" Device="@axis.Device" Axis="axis.Axis" Neutral="DevicesEdits.Neutral(device, axis.Axis)" HasLabels="true"/></div>
 		}
 		@if (IsOutputs && line.Control is AxisTargetDto target && Work.Activation is { Pauses: true })
 		{
@@ -40,6 +44,15 @@ else
 		@if (!IsOutputs && InputBlocks.CanBlock(line.Control))
 		{
 			<InputBlock Work="Work" Control="line.Control" Group="@_Place.Group" Origin="@line.Origin" About="@line.End.Full"/>
+		}
+		@if (!IsOutputs)
+		{
+			<StatesOf Work="Work" Control="line.Control" OnGo="OnGo"/>
+		}
+		@if (ReadBackMarks.OfControl(line.Control) is { } mark && Work.Document.ReadBack.OrEmpty().Contains(mark))
+		{
+			<div class="read-back" id="read-back"><span title="What SharpSticks sends to it may come back in as input. This was marked as intended, so there is no warning about it.">Read back on purpose</span>
+				<button class="q" data-action="Warn again when it is read back" title="Take the mark away. The warning about a possible circle then comes back." @onclick="() => { Work.EndStep(); Work.Edit(document => ReadBackMarks.Remove(document, mark)); }">Remove mark</button></div>
 		}
 	</div>
 }

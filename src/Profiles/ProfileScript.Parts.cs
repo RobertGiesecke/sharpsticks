@@ -218,6 +218,8 @@ public static partial class ProfileScript
 		{
 			DeviceButtonSourceDto button => Shared(string.Create(Invariant, $"new ButtonBinding({Device(button.Device)}, {button.Button})"),
 				$"{button.Device} {NameOf(profile.Devices[button.Device].Buttons, button.Button)}"),
+			HatSourceDto hat => Shared(string.Create(Invariant, $"new HatBinding({Device(hat.Device)}, {hat.Hat}, HatDirection.{hat.Direction})"),
+				$"{hat.Device} {NameOf(profile.Devices[hat.Device].Hats, hat)}"),
 			KeySourceDto key => $"new KeyBinding({Key(key.Key)})",
 			MouseButtonSourceDto mouse => $"new MouseButtonBinding({Button(mouse.Button)})",
 			ProcessSourceDto process => $"ProcessEvents.For({ScriptNames.Literal(process.Program)}).{process.Condition}",
@@ -229,6 +231,14 @@ public static partial class ProfileScript
 		{
 			var key = number.ToString(Invariant);
 			return names?.GetValueOrDefault(key)?.Name is { Length: > 0 } name ? name : "button " + key;
+		}
+
+		private static string NameOf(ImmutableSortedDictionary<string, HatDto>? hats, HatSourceDto source)
+		{
+			var key = source.Hat.ToString(Invariant);
+			var hat = hats?.GetValueOrDefault(key);
+			return hat?.Directions?.GetValueOrDefault(HatDto.Key(source.Direction))?.Name is { Length: > 0 } own ? own
+				: $"{(hat?.Name is { Length: > 0 } name ? name : "hat " + key)} {source.Direction}";
 		}
 
 		private static string Key(Key key) => ((NamedKey)key.Code).TryGetEnumName() is { } name

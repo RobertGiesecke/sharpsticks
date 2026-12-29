@@ -153,6 +153,84 @@ public sealed partial class CustomBuildTests
 		Assert.NotEqual(instance, byPath.GetProperty("instance").GetInt64());
 	}
 
+	private static JsonElement Good(JsonElement reply)
+	{
+		Assert.True(reply.GetProperty("type").GetString() == "reply", reply.GetRawText());
+		return reply;
+	}
+
+	[Fact]
+	public void AComputedInput_IsKeptToo()
+	{
+		CreateGlobal();
+		var events = new BlockingCollection<string>();
+		using var session = Session(events);
+		const string source = """{ "type": "test.buttonAxis", "settings": { "left": { "kind": "button", "device": "stick", "button": 1 }, "right": { "kind": "button", "device": "stick", "button": 2 }, "rampMs": 100 } }""";
+		var document = Json(AxisRoute()).Replace("\"curves\": {", $"\"computed\": {{ \"my.axis\": {source} }}, \"curves\": {{");
+		var opened = Good(Ask(session, $$"""{ "type": "source.open", "id": 40, "profile": "test", "document": {{document}}, "source": "computed.my.axis" }"""));
+		var instance = opened.GetProperty("instance").GetInt64();
+		Assert.Equal((true, false), (opened.GetProperty("continuous").GetBoolean(), opened.GetProperty("failed").GetBoolean()));
+
+		Assert.Equal(0.25, Output(Move(""" "right": true """)));
+		Assert.Equal(0.5, Output(Move("")));
+		Assert.False(Move("").TryGetProperty("blend", out _));
+		Assert.Equal("input.unknown", Code(Move(""" "up": true """)));
+
+		// The number belongs to a computed input, and not to a modifier.
+		Assert.Equal("modifier.unknown", Code(Step(session, instance)));
+		Assert.Equal("source.unknown", Code(Ask(session, $$"""{ "type": "source.step", "id": 41, "instance": {{instance + 1}} }""")));
+
+		// One of the library takes its place.
+		var set = Good(Ask(session, $$"""
+			{ "type": "source.set", "id": 42, "instance": {{instance}}, "profile": "test",
+			  "source": { "type": "buttonState", "settings": { "button": { "kind": "button", "device": "stick", "button": 1 }, "how": "held" } } }
+			"""));
+		Assert.Equal("lost", set.GetProperty("state").GetString());
+		Assert.Equal(1, Output(Move(""" "button": true """)));
+		Good(Ask(session, $$"""{ "type": "source.close", "id": 43, "instance": {{instance}} }"""));
+		Assert.Equal("source.unknown", Code(Move("")));
+
+		JsonElement Move(string settings) =>
+			Ask(session, $$"""{ "type": "source.step", "id": 41, "instance": {{instance}}, "elapsedMs": 25, "inputs": { "settings": { {{settings}} } } }""");
+	}
+
+	[Fact]
+	public void AMacroStep_IsKeptToo_AndCanFail()
+	{
+		CreateGlobal();
+		var events = new BlockingCollection<string>();
+		using var session = Session(events);
+		var burst = Open("""{ "kind": "custom", "type": "test.burst", "values": { "button": { "kind": "outputButton", "output": "vjoy", "button": 3 }, "along": "A" } }""");
+		var step = Run(burst, true);
+		Assert.Equal((true, JsonValueKind.Null), (step.GetProperty("running").GetBoolean(), step.GetProperty("waitMs").ValueKind));
+		Assert.Equal("""[{"kind":"pressKey","key":"A"},{"kind":"releaseKey","key":"A"},{"kind":"press","output":"vjoy","button":3}]""", Text(step.GetProperty("sent")));
+		Assert.Equal("[]", Text(Run(burst, false).GetProperty("sent")));
+
+		var once = Open("""{ "kind": "custom", "type": "test.onlyOnce", "values": { } }""");
+		Assert.False(Run(once, true).GetProperty("running").GetBoolean());
+		Assert.Equal("modifier.failed", Code(Run(once, true)));
+		var failed = Run(once, true);
+		Assert.Equal(("modifier.failed", "The step was stopped by an error: Not again"), (Code(failed), failed.GetProperty("message").GetString()));
+		var told = Next(events, "modifier.failed");
+		Assert.Equal((once, "test.onlyOnce", "Not again"),
+			(told.GetProperty("instance").GetInt64(), told.GetProperty("modifier").GetString(), told.GetProperty("message").GetString()));
+		Assert.True(Run(burst, false).GetProperty("running").GetBoolean());
+
+		// Loading the code again makes both again.
+		var reloaded = Good(Ask(session, """{ "type": "custom.reload", "id": 30, "profile": "test" }"""));
+		Assert.Equal([burst, once], reloaded.GetProperty("instances").EnumerateArray().Select(static entry => entry.GetProperty("instance").GetInt64()).Order());
+		Assert.False(Run(burst, false).GetProperty("running").GetBoolean());
+		Good(Run(once, true));
+
+		long Open(string action) =>
+			Good(Ask(session, $$"""{ "type": "action.open", "id": 50, "profile": "test", "action": {{action}} }""")).GetProperty("instance").GetInt64();
+
+		JsonElement Run(long instance, bool isStart) =>
+			Ask(session, $$"""{ "type": "action.step", "id": 51, "instance": {{instance}}, "elapsedMs": 4, "run": {{(isStart ? "true" : "false")}} }""");
+
+		static string Text(JsonElement json) => JsonSerializer.Serialize(json);
+	}
+
 	[Fact]
 	public void AnInstance_BelongsToItsPage()
 	{
@@ -407,7 +485,7 @@ public sealed partial class CustomBuildTests
 		var crashes = new BlockingCollection<ProfileProblem>();
 		using var proxy = new HostProxy(static () => new InProcessProxy(static () => CustomTypes.All))
 		{
-			AnswerTimeout = FromMilliseconds(700), Crashed = crashes.Add,
+			AnswerTimeout = FromSeconds(2), Crashed = crashes.Add,
 		};
 		var prepared = ModifierSimulator.Prepare(_Profile, JsonSerializer.Deserialize(MoodyModifier(), ProfileJsonContext.Default.ModifierDto)!);
 		await proxy.AskAsync(new() { Type = HostRequest.Open, Instance = 1, Document = HostRequest.ToElement(prepared) }, CancellationToken.None);
@@ -423,6 +501,53 @@ public sealed partial class CustomBuildTests
 		// Whoever has something open in it is told by this.
 		Assert.True(crashes.TryTake(out var crash));
 		Assert.Equal("custom.timeout", crash.Code);
+
+		// A question that comes later gets the same reason. A new program would say that its code failed.
+		failure = await Assert.ThrowsAsync<ProfileException>(() => proxy.AskAsync(hangs, CancellationToken.None).WaitAsync(_Patience));
+		Assert.Equal("custom.timeout", failure.Problems[0].Code);
+	}
+
+	/// <summary>The time is over, and the answer comes before anybody does something about it.</summary>
+	[Fact]
+	public async Task AnAnswerAtTheLastMoment_KeepsTheProgram()
+	{
+		var started = 0;
+		var clock = new LateClock();
+		using var proxy = new HostProxy(() =>
+		{
+			started++;
+			return new InProcessProxy(() =>
+			{
+				clock.IsLate.Wait(_Patience);
+				return CustomTypes.All;
+			});
+		}) { AnswerTimeout = FromSeconds(1), Clock = clock };
+		var prepared = ModifierSimulator.Prepare(_Profile, JsonSerializer.Deserialize(MoodyModifier(), ProfileJsonContext.Default.ModifierDto)!);
+
+		await proxy.AskAsync(new() { Type = HostRequest.Open, Instance = 1, Document = HostRequest.ToElement(prepared) }, CancellationToken.None).WaitAsync(_Patience);
+		Assert.True(clock.IsLate.IsSet);
+		var step = await proxy.AskAsync(new() { Type = HostRequest.Step, Instance = 1, ElapsedMs = 4 }, CancellationToken.None).WaitAsync(_Patience);
+		Assert.Equal((0.01, 1), (step.Output, started));
+	}
+
+	/// <summary>Whoever looks how late it is once the second is over, only gets to know it after the answer has come.</summary>
+	private sealed class LateClock : TimeProvider
+	{
+		private readonly long _Start = System.GetTimestamp();
+		private int _Looks;
+
+		public ManualResetEventSlim IsLate { get; } = new();
+
+		public override long GetTimestamp()
+		{
+			if (!IsLate.IsSet && System.GetElapsedTime(_Start) >= FromSeconds(1) && Interlocked.Increment(ref _Looks) == 1)
+			{
+				IsLate.Set();
+				Thread.Sleep(500);
+			}
+
+			return System.GetTimestamp();
+		}
 	}
 
 	[Fact]

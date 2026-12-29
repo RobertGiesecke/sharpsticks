@@ -36,6 +36,9 @@ public interface ITraceableRuntime
 	/// <summary>The programs that are watched.</summary>
 	ImmutableArray<IConditionSource> Conditions { get; }
 
+	/// <summary>The buttons that the runtime can press, by their place in <see cref="RuntimeTraceFrame.Held"/>.</summary>
+	ImmutableArray<ButtonTarget> OutputButtons { get; }
+
 	/// <summary>
 	/// The control of a button, a key, a program or a computed source. A button or a key can be one that the runtime
 	/// doesn't read, and then it isn't among the <see cref="Controls"/>. Null for any other source that it doesn't have.
@@ -110,6 +113,7 @@ public sealed class RuntimeTraceFrame
 		Samples = new RouteSample[routeCount];
 		Controls = new ControlSample[controlCount];
 		Presses = new int[2 * routeCount + controlCount];
+		Held = new ulong[routeCount];
 	}
 
 	/// <summary>By route number. Only watched routes have current values.</summary>
@@ -131,6 +135,15 @@ public sealed class RuntimeTraceFrame
 	public ReadOnlySpan<int> ControlPresses => Presses.AsSpan(2 * Samples.Length);
 
 	internal readonly int[] Presses;
+
+	/// <summary>
+	/// By route number, for a macro: the buttons that it holds down, one bit for each of the first
+	/// <see cref="MaxHeld"/> of <see cref="ITraceableRuntime.OutputButtons"/>.
+	/// </summary>
+	public ulong[] Held { get; }
+
+	//TODO: the buttons after the first 64. A macro that holds one of them doesn't report it.
+	public const int MaxHeld = 64;
 
 	public int Layer { get; internal set; }
 
@@ -168,6 +181,7 @@ public sealed class RuntimeTrace
 	// The inputs of all routes, then their outputs, then the controls.
 	private readonly int[] _Presses;
 	private readonly bool[] _WasPressed;
+	private readonly ulong[] _Held;
 	private volatile Request _Request;
 
 	// Odd while the loop writes a frame. The reader throws away what it copied if this has moved.
@@ -192,6 +206,7 @@ public sealed class RuntimeTrace
 		_Controls = new ControlSample[controlCount];
 		_Presses = new int[2 * routeCount + controlCount];
 		_WasPressed = new bool[_Presses.Length];
+		_Held = new ulong[routeCount];
 		_Request = new(0, new bool[routeCount], false);
 		_Time = time;
 		_FrameRequested = frameRequested;
@@ -236,7 +251,13 @@ public sealed class RuntimeTrace
 	/// Waits for a layer change, for a frame newer than <paramref name="last"/> once the clock has reached
 	/// <paramref name="notBefore"/>, or for <see cref="Interrupt"/>. Can return early for no reason.
 	/// </summary>
-	public void Wait(RuntimeTraceFrame last, long notBefore)
+	/// <param name="last">The frame that the watcher has.</param>
+	/// <param name="notBefore">In ticks of the runtime's clock.</param>
+	/// <param name="needsFrame">
+	/// False if the watcher has something to do at <paramref name="notBefore"/> without a new frame. Then this
+	/// doesn't wait any longer than that, also if the time is over already.
+	/// </param>
+	public void Wait(RuntimeTraceFrame last, long notBefore, bool needsFrame = true)
 	{
 		var now = _Time.GetTimestamp();
 		// Compared first: "at once" is long.MinValue, and subtracting from that wraps around.
@@ -244,7 +265,7 @@ public sealed class RuntimeTrace
 		// Full fences: either this thread sees the loop's new frame below, or the loop sees this request.
 		Interlocked.Exchange(ref _WakeNotBefore, remaining > 0 ? notBefore : long.MinValue);
 		Interlocked.Exchange(ref _WakeWanted, 1);
-		if (HasLayerChange || (remaining <= 0 && Volatile.Read(ref _Version) != last.Version))
+		if (HasLayerChange || (remaining <= 0 && (!needsFrame || Volatile.Read(ref _Version) != last.Version)))
 		{
 			return;
 		}
@@ -280,6 +301,7 @@ public sealed class RuntimeTrace
 			{
 				_Samples.CopyTo(frame.Samples, 0);
 				_Presses.CopyTo(frame.Presses, 0);
+				_Held.CopyTo(frame.Held, 0);
 				if (_HasControls)
 				{
 					_Controls.CopyTo(frame.Controls, 0);
@@ -364,6 +386,9 @@ public sealed class RuntimeTrace
 	}
 
 	internal void Record(int route, in RouteSample sample) => _Samples[route] = sample;
+
+	/// <summary>In addition to <see cref="Record"/>, for a macro: the buttons it holds down.</summary>
+	internal void RecordHeld(int route, ulong held) => _Held[route] = held;
 
 	internal void EndFrame()
 	{

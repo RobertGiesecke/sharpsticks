@@ -1164,13 +1164,31 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 				continue;
 			}
 
-			if (device.TryReadState(out var state, out var error))
+			// The device writes its state where the frame reads it. A state is large, and on the way through a local
+			// it would be copied once more for every device in every frame.
+			ref var entry = ref currentStates[deviceIndex];
+			if (device.TryReadState(out Unsafe.AsRef(in Nullable.GetValueRefOrDefaultRef(in entry)), out var error))
 			{
-				currentStates[deviceIndex] = held[deviceIndex].IsActive ? WithoutHeld(deviceIndex, in state) : state;
+				if (JoystickStateEntry.CanMarkInPlace)
+				{
+					JoystickStateEntry.MarkAsRead(ref entry);
+				}
+				else
+				{
+					JoystickStateEntry.AssignAsRead(ref entry);
+				}
+
+				if (held[deviceIndex].IsActive)
+				{
+					entry = WithoutHeld(deviceIndex, in Nullable.GetValueRefOrDefaultRef(in entry));
+				}
+
 				_LastReportedReadFailure.Remove(_DeviceSlotIds[deviceIndex]);
 			}
 			else
 			{
+				// Whatever the device has written there doesn't count.
+				entry = null;
 				_IsStateMissing = true;
 				if (_LastReportedReadFailure.Add(_DeviceSlotIds[deviceIndex]))
 				{

@@ -150,6 +150,7 @@ internal static class ModeCircles
 		// Where the steps go on to, after the switch from one mode to another. Nowhere means that it stays there.
 		HashSet<int> Outcomes(int from, int to, out bool isCertain)
 		{
+			CircleWork.Steps++;
 			var (left, entered) = (ancestries[from], ancestries[to]);
 			var shared = 0;
 			while (shared < left.Length && shared < entered.Length && left[shared] == entered[shared])

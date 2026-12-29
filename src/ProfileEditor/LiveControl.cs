@@ -52,6 +52,6 @@ public sealed record LiveControl(string Group, string Origin)
 	/// <summary>Where the axis was when the control that moved last was found.</summary>
 	internal double Baseline { get; set; }
 
-	// No route has an id that starts like this.
-	internal static string KeyOf(string group, string origin) => $"\0{group}\n{origin}";
+	// No route has an id that starts like this. The app has the states among the computed inputs.
+	internal static string KeyOf(string group, string origin) => $"\0{(group == States.Group ? ComputedInputs.Group : group)}\n{origin}";
 }

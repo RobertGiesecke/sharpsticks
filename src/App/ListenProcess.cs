@@ -14,8 +14,8 @@ internal sealed class ListenProcess(Func<string[], IRunnerProcess> start) : IInp
 {
 	public const string Verb = "listen";
 
-	/// <summary>A process that doesn't end by itself after it was told to gets this long.</summary>
-	private static readonly TimeSpan _Patience = TimeSpan.FromSeconds(2);
+	/// <summary>A process that doesn't end by itself after it was told to gets this long, and is ended then. Nobody hears of that: it was stopped.</summary>
+	public TimeSpan Patience { get; init; } = TimeSpan.FromSeconds(2);
 
 	private sealed class Child(IRunnerProcess process)
 	{
@@ -124,7 +124,7 @@ internal sealed class ListenProcess(Func<string[], IRunnerProcess> start) : IInp
 		}
 	}
 
-	private static void End(Child child)
+	private void End(Child child)
 	{
 		child.IsStopped = true;
 		Tell(child, ListenPump.StopLine);
@@ -133,7 +133,7 @@ internal sealed class ListenProcess(Func<string[], IRunnerProcess> start) : IInp
 			try
 			{
 				var ended = child.Process.WaitForExitAsync();
-				if (await Task.WhenAny(ended, Task.Delay(_Patience)).ConfigureAwait(false) != ended)
+				if (await Task.WhenAny(ended, Task.Delay(Patience)).ConfigureAwait(false) != ended)
 				{
 					child.Process.Kill();
 				}

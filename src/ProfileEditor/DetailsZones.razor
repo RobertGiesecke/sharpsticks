@@ -18,7 +18,7 @@
 			}
 		}
 	</svg>
-	<PickerZones Work="Work" Route="Route" Text="Text" ReadOnly="ReadOnly" Source="Source" Value="Value"/>
+	<PickerZones Work="Work" Route="Route" Text="Text" ReadOnly="ReadOnly" Source="Source" Value="Value" OnGo="OnGo"/>
 	<LiveSwitch RouteId="@Route.Id" Preview="LivePreview.For(Work, Route, Values)"/>
 </div>
 
@@ -49,6 +49,9 @@
 	[Parameter] public double Value { get; set; }
 
 	[Parameter] public EventCallback<double> OnInput { get; set; }
+
+	/// <summary>See <see cref="PickerZones.OnGo"/>.</summary>
+	[Parameter] public EventCallback<Place> OnGo { get; set; }
 
 	/// <summary>
 	/// Where the pointer takes an edge, from bottom to top. The parts inside of a zone are above those outside of

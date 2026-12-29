@@ -1,5 +1,5 @@
 @* The settings of SharpSticks that belong to this PC and to no profile. Reached from the icon next to the clock, the search, the list of profiles, and from each place that a setting acts on. *@
-<div class="settings" id="settings">
+<div class="settings-page" id="settings">
 	<div class="h">
 		Settings
 		<span class="d nm settings-note">of SharpSticks on this PC, for all profiles</span>
@@ -29,17 +29,25 @@
 					</div>
 				}
 			}
+			<SettingsSound/>
 			@if (Commands.Automation() is { IsAutomatic: false })
 			{
 				<p id="settings-manual">A profile was started by hand, so programs start none until it is stopped. <button class="q" id="settings-automatic" title="Programs start and stop the profiles again." @onclick="Commands.Automatic">Automatic</button></p>
 			}
 		</section>
+		<SettingsVersions/>
+		<SettingsCode/>
+		<SettingsPrograms/>
 	</div>
+	@ChildContent
 </div>
 
 @code {
 	[CascadingParameter] public StartCommands Commands { get; set; } = null!;
 	[Parameter] public EventCallback OnClose { get; set; }
+
+	/// <summary>Stays below the settings while they are scrolled.</summary>
+	[Parameter] public RenderFragment? ChildContent { get; set; }
 
 	/// <summary>Without those of profiles that are gone. Their order comes back with them.</summary>
 	private ImmutableArray<ProfileOrder> Orders(AutomationInfo automation) =>

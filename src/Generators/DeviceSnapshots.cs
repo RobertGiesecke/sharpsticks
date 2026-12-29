@@ -62,7 +62,7 @@ internal static class DeviceSnapshots
 			foreach (var device in available)
 			{
 				builder.Add(new(
-					device.DeviceId, device.ProductName, device.ProductGuid, device.InstanceGuid, device.Axes, device.ButtonCount));
+					device.DeviceId, device.ProductName, device.ProductGuid, device.InstanceGuid, device.Axes, device.ButtonCount, device.HatCount));
 			}
 
 			GeneratorLog.Log($"{nameof(DeviceSnapshots)}.{nameof(EnumerateInputDevicesCore)}: ok, count={available.Length}");
@@ -104,7 +104,8 @@ internal readonly record struct InputDeviceSnapshot(
 	Guid ProductGuid,
 	Guid InstanceGuid,
 	ImmutableArray<Axis> Axes,
-	uint ButtonCount);
+	uint ButtonCount,
+	uint HatCount);
 
 internal readonly record struct OutputDeviceSnapshot(
 	uint DeviceId,

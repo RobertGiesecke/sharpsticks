@@ -1,0 +1,192 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using SharpSticks.App;
+using SharpSticks.ProfileEditor;
+using SharpSticks.Profiles;
+
+namespace SharpSticks.Tests;
+
+/// <summary>What is set for the app on this PC, from the page to its file.</summary>
+public sealed class EditorSettingsTests : IDisposable
+{
+	private readonly string _Home = Directory.CreateTempSubdirectory("sharpsticks settings").FullName;
+	private readonly ProfileStore _Store;
+	private readonly EditorSession _Session;
+	private readonly FakePrograms _Programs = new();
+
+	public EditorSettingsTests()
+	{
+		var profiles = Path.Combine(_Home, "profiles");
+		Directory.CreateDirectory(profiles);
+		Directory.CreateDirectory(OwnFolder);
+		_Store = new(new(profiles), static () => null);
+		_Session = new(_Store, "secret") { Services = new() { Settings = new SettingsForEditor(_Store.Settings, OwnFolder, new(_Programs, static () => [])) } };
+		_Session.Handle("""{ "type": "hello", "id": 1, "protocol": 1, "token": "secret" }""");
+	}
+
+	private string OwnFolder => Path.Combine(_Home, "packages");
+
+	public void Dispose()
+	{
+		_Session.Dispose();
+		Directory.Delete(_Home, recursive: true);
+	}
+
+	private JsonNode Ask(string type, string name = "none", JsonNode? value = null) =>
+		JsonNode.Parse(_Session.Handle(new JsonObject { ["type"] = type, ["id"] = 2, [name] = value }.ToJsonString()))!;
+
+	private string Folder(string name, params string[] files)
+	{
+		var folder = Directory.CreateDirectory(Path.Combine(_Home, name)).FullName;
+		foreach (var file in files)
+		{
+			File.WriteAllText(Path.Combine(folder, file), name);
+		}
+
+		return folder;
+	}
+
+	[Fact]
+	public void HowManyVersionsStay_IsChangedOneByOne()
+	{
+		var before = Ask("settings.get");
+		Assert.Equal((100, 50, OwnFolder), (before["applied"]!.GetValue<int>(), before["automatic"]!.GetValue<int>(), before["ownFolder"]!.GetValue<string>()));
+		Ask("settings.versions", "applied", 7);
+		var after = Ask("settings.versions", "automatic", 8);
+		Assert.Equal((7, 8), (after["applied"]!.GetValue<int>(), after["automatic"]!.GetValue<int>()));
+		Assert.Equal("request.invalid", Ask("settings.versions", "applied", 0)["code"]!.GetValue<string>());
+		Assert.Equal("request.invalid", Ask("settings.versions", "applied", "many")["code"]!.GetValue<string>());
+		Assert.Equal((7, 8), (_Store.Settings.Current.KeptApplied, _Store.Settings.Current.KeptAutomatic));
+	}
+
+	[Fact]
+	public void TheSound_IsOnUntilItIsTurnedOff()
+	{
+		Assert.True(Ask("settings.get")["sound"]!.GetValue<bool>());
+		Assert.False(Ask("settings.sound", "on", false)["sound"]!.GetValue<bool>());
+		Assert.Equal("request.invalid", Ask("settings.sound", "on", "no")["code"]!.GetValue<string>());
+		Assert.False(_Store.Settings.Current.PlaysSound);
+	}
+
+	[Fact]
+	public void TheCommandForCode_StartsWithAProgramThatIsThere()
+	{
+		var program = Path.Combine(Folder("an editor", "editor.exe"), "editor.exe");
+		var command = $"\"{program}\" {{solution}} --line {{line}} {{file}}";
+		Assert.Equal(command, Ask("settings.codeCommand", "command", $" {command} ")["codeCommand"]!.GetValue<string>());
+		Assert.Equal(command, _Store.Settings.Current.CodeCommand);
+		Assert.All([program, "editor.exe", $"\"{program}.gone\"", @"\\server\share\editor.exe", "\"//server/share/editor.exe\""],
+			wrong => Assert.Equal("command.path", Ask("settings.codeCommand", "command", wrong)["code"]!.GetValue<string>()));
+		Assert.Equal(string.Empty, Ask("settings.codeCommand", "command", " ")["codeCommand"]!.GetValue<string>());
+		Assert.Empty(_Store.Settings.Current.CodeCommand);
+	}
+
+	[Fact]
+	public void TheProgramForCode_IsSearchedOnlyWhenAsked_AndStored()
+	{
+		const string rider = @"C:\Rider\bin\rider64.exe";
+		_Programs.StartMenu = [rider];
+		_Programs.There.Add(rider);
+		Assert.Empty(Ask("settings.get")["codePrograms"]!.AsArray());
+		Assert.Equal("custom.program", Ask("settings.codeProgram", "program", "rider")["code"]!.GetValue<string>());
+
+		var found = Assert.Single(Ask("settings.findCodePrograms")["codePrograms"]!.AsArray())!;
+		Assert.Equal(("rider", "Rider", rider), (found["id"]!.GetValue<string>(), found["name"]!.GetValue<string>(), found["path"]!.GetValue<string>()));
+		Assert.Equal("rider", Ask("settings.codeProgram", "program", "rider")["codeProgram"]!["id"]!.GetValue<string>());
+		Assert.Equal(new() { Id = "rider", Name = "Rider", Path = rider, OpensSolution = true }, _Store.Settings.Current.CodeProgram);
+
+		// It stays chosen, so that the page can say that it is gone.
+		_Programs.There.Clear();
+		var gone = Ask("settings.get");
+		Assert.Empty(gone["codePrograms"]!.AsArray());
+		Assert.Equal("Rider", gone["codeProgram"]!["name"]!.GetValue<string>());
+		Assert.Null(Ask("settings.codeProgram", "program", "")["codeProgram"]);
+	}
+
+	[Fact]
+	public void AnOwnCommand_IsChosenUntilItIsRemoved()
+	{
+		var program = Path.Combine(Folder("editor", "editor.exe"), "editor.exe");
+		Assert.Equal("own", Ask("settings.codeCommand", "command", $"\"{program}\"")["codeProgram"]!["id"]!.GetValue<string>());
+		Assert.Null(Ask("settings.codeCommand", "command", "")["codeProgram"]);
+	}
+
+	[Fact]
+	public void AFolder_IsAddedOnceAndForgotten()
+	{
+		var folder = Folder("shared", "Contoso.Smooth.1.0.0.nupkg", "readme.txt");
+		// As the file manager copies it.
+		var added = Assert.Single(Ask("settings.addFolder", "path", $"\"{folder}{Path.DirectorySeparatorChar}\"")["folders"]!.AsArray())!;
+		Assert.Equal((folder, 1), (added["path"]!.GetValue<string>(), added["packages"]!.GetValue<int>()));
+		Assert.Equal("folder.known", Ask("settings.addFolder", "path", folder)["code"]!.GetValue<string>());
+		Assert.Equal("folder.known", Ask("settings.addFolder", "path", OwnFolder)["code"]!.GetValue<string>());
+		Assert.Equal("folder.missing", Ask("settings.addFolder", "path", Path.Combine(_Home, "nowhere"))["code"]!.GetValue<string>());
+		Assert.All(["shared", @"\\server\share", "//server/share", string.Empty],
+			path => Assert.Equal("folder.path", Ask("settings.addFolder", "path", path)["code"]!.GetValue<string>()));
+
+		// It may be on a drive that is taken out.
+		Directory.Delete(folder, recursive: true);
+		Assert.Null(Assert.Single(Ask("settings.get")["folders"]!.AsArray())!["packages"]);
+		Assert.Empty(Ask("settings.removeFolder", "path", folder)["folders"]!.AsArray());
+		Assert.Empty(_Store.Settings.Current.PackageFolders);
+	}
+
+	[Fact]
+	public void PackagesInOtherFolders_AreFound()
+	{
+		var folder = Folder("shared", "Contoso.Smooth.1.0.0.nupkg", "Contoso.Smooth.2.0.0.nupkg", "Globals.Extensions.1.0.0-debug.1.nupkg");
+		File.WriteAllText(Path.Combine(OwnFolder, "Contoso.Smooth.1.0.0.nupkg"), "own");
+		List<string> others = [folder, Path.Combine(_Home, "gone")];
+		var files = new PackageFiles(OwnFolder, Path.Combine(_Home, "nuget")) { Others = () => others };
+
+		// A debug version is the app's own, and only its folder has those.
+		Assert.Equal(["2.0.0", "1.0.0"], files.All().Select(static package => package.Version));
+		Assert.Equal(Path.Combine(OwnFolder, "Contoso.Smooth.1.0.0.nupkg"), files.PathOf("Contoso.Smooth", "1.0.0"));
+		Assert.Equal(Path.Combine(folder, "Contoso.Smooth.2.0.0.nupkg"), files.PathOf("Contoso.Smooth", "2.0.0"));
+		Assert.Null(files.PathOf("Contoso.Smooth", "3.0.0"));
+
+		var project = new HostProject("1.0.0", OwnFolder) { MoreFolders = () => files.FoundOthers };
+		var hash = project.ContentHash([]);
+		Assert.Contains(folder, Config());
+		Assert.DoesNotContain("gone", Config());
+		others.Clear();
+		Assert.DoesNotContain(folder, Config());
+		// No program is built again because of a folder.
+		Assert.Equal(hash, project.ContentHash([]));
+
+		string Config() => project.Files([]).Single(static file => file.Name == "NuGet.Config").Text;
+	}
+
+	[Fact]
+	public async Task ThePage_KnowsWhatTheAppAnswers()
+	{
+		var settings = new AppSettings((type, _) => Task.FromResult(JsonDocument.Parse(type switch
+		{
+			"versionPrograms.list" => """
+				{ "keep": 30, "sdk": true, "native": false, "nativeTools": "clang", "profiles": [ { "profile": "test", "making": false, "applied": "20261229-070000-000", "programs": [
+					{ "program": "a", "versions": [ "20261229-070000-000" ], "name": "Good one", "builtAt": "2026-12-29T07:00:00Z", "native": true, "asked": false, "running": true, "broken": false, "size": 10200000 },
+					{ "program": "b", "versions": [ "20251228-070000-000" ], "builtAt": "2026-12-29T07:00:00Z", "native": false, "asked": true, "running": false, "broken": true, "size": 2600000 } ] } ] }
+				""",
+			_ => """{ "applied": 1, "automatic": 2, "ownFolder": "own", "sound": true, "codeCommand": "", "codeProgram": { "id": "own", "name": "", "path": "" }, "codePrograms": [ { "id": "rider", "name": "Rider", "path": "r" } ], "folders": [ { "path": "a", "packages": 3 }, { "path": "b" } ] }""",
+		}).RootElement));
+		await settings.NeedProgramsAsync();
+		await settings.LoadAsync();
+
+		var made = settings.ProgramsOf("TEST");
+		Assert.Equal((2, 12_800_000L, false), (settings.Total, settings.TotalSize, settings.HasNative));
+		Assert.Equal("a", made.Of(made.Applied!)?.Key);
+		Assert.Equal("Good one", made.Programs[0].Label(DateTime.Now));
+		Assert.StartsWith("Applied, 28 Dec 2025", made.Programs[1].Label(new(2026, 12, 29)));
+		Assert.Equal([3, null], settings.Current!.Folders.Select(static folder => folder.Packages));
+		Assert.Equal(["10.2 MB", "120 MB", "1.5 GB"], new[] { 10_200_000L, 120_000_000, 1_500_000_000 }.Select(MadeProgram.SizeText));
+	}
+
+	[Fact]
+	public async Task WithoutTheApp_ThePageSaysWhy()
+	{
+		var settings = new AppSettings(static (_, _) => Task.FromException<JsonElement>(new HostException("versionPrograms.unavailable", "Not here.")));
+		await settings.NeedProgramsAsync();
+		await settings.LoadAsync();
+		Assert.Equal(("Not here.", "Not here.", false), (settings.NoPrograms, settings.NoSettings, settings.KnowsPrograms));
+	}
+}

@@ -16,7 +16,9 @@ namespace SharpSticks.Testing;
 /// </remarks>
 public sealed class FakeOutputDevice : OutputDevice, IFakeDevice
 {
-	private readonly PooledDictionary<Axis, double> _Axes;
+	private readonly double[] _Axes = new double[Enum.GetValues<Axis>().Length];
+
+	// Any number is allowed without a count. Also the lock, because a test looks at it while a loop writes on another thread.
 	private readonly PooledDictionary<int, bool> _Buttons;
 	private readonly ImmutableHashSet<Axis>? _DeclaredAxes;
 	private readonly int? _ButtonCount;
@@ -29,7 +31,6 @@ public sealed class FakeOutputDevice : OutputDevice, IFakeDevice
 	{
 		_DeclaredAxes = declaredAxes;
 		_ButtonCount = buttonCount;
-		_Axes = new(declaredAxes?.Count ?? 0);
 		_Buttons = new(buttonCount ?? 0);
 	}
 
@@ -70,7 +71,7 @@ public sealed class FakeOutputDevice : OutputDevice, IFakeDevice
 				$"Axis '{axis}' was not declared on fake output device {DeviceId}.");
 		}
 
-		_Axes[axis] = AxisArithmetic.Output(normalizedValue);
+		_Axes[(int)axis] = AxisArithmetic.Output(normalizedValue);
 	}
 
 	public override void SetButtonState(int buttonNumber, bool pressed)
@@ -85,22 +86,33 @@ public sealed class FakeOutputDevice : OutputDevice, IFakeDevice
 				$"Button {buttonNumber} exceeds declared count {count} on fake output device {DeviceId}.");
 		}
 
-		ButtonWrites++;
-		if (GetButtonState(buttonNumber) != pressed)
+		lock (_Buttons)
 		{
-			ButtonChanges++;
-		}
+			ButtonWrites++;
+			if (_Buttons.GetValueOrDefault(buttonNumber, false) != pressed)
+			{
+				ButtonChanges++;
+			}
 
-		_Buttons[buttonNumber] = pressed;
+			_Buttons[buttonNumber] = pressed;
+		}
 	}
 
-	public double GetAxisValue(Axis axis) => _Axes.GetValueOrDefault(axis, 0.0);
+	public double GetAxisValue(Axis axis) => _Axes[(int)axis];
 
-	public bool GetButtonState(int buttonNumber) => _Buttons.GetValueOrDefault(buttonNumber, false);
+	public bool GetButtonState(int buttonNumber)
+	{
+		lock (_Buttons)
+		{
+			return _Buttons.GetValueOrDefault(buttonNumber, false);
+		}
+	}
 
 	protected override void OnDispose()
 	{
-		_Axes.Dispose();
-		_Buttons.Dispose();
+		lock (_Buttons)
+		{
+			_Buttons.Dispose();
+		}
 	}
 }

@@ -6,6 +6,9 @@ namespace SharpSticks.Profiles;
 // Parts of a profile that lead back to themselves.
 public static partial class ProfileValidator
 {
+	/// <inheritdoc cref="CircleWork.Steps"/>
+	internal static long CircleSteps => CircleWork.Steps;
+
 	private sealed partial class Walker
 	{
 		private void CheckCircles()
@@ -54,6 +57,7 @@ public static partial class ProfileValidator
 			// Looks at the JSON, because the settings of a custom type can have a source or a curve anywhere.
 			void AddReads(int from, JsonElement value)
 			{
+				CircleWork.Steps++;
 				switch (value.ValueKind)
 				{
 					case JsonValueKind.Array:

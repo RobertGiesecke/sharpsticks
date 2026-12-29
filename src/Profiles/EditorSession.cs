@@ -398,7 +398,8 @@ public sealed partial class EditorSession(IProfileStore store, string token, IPr
 					"versions.squash" => SquashVersions(root, id),
 					_ => Telemetry(type, root, id) ?? Devices(type, root, id) ?? Profiles(type, root, id) ?? Custom(type, root, id)
 					     ?? Builds(type, root, id) ?? BranchRequest(type, root, id) ?? Places(type, root, id) ?? Listen(type, root, id)
-					     ?? VersionPrograms(type, root, id) ?? Tuning(type, root, id) ?? Error(id, "request.unknown", $"There is no request '{type}'."),
+					     ?? VersionPrograms(type, root, id) ?? Tuning(type, root, id) ?? Settings(type, root, id)
+					     ?? Error(id, "request.unknown", $"There is no request '{type}'."),
 				};
 			}
 			catch (ProfileException exception)

@@ -150,25 +150,78 @@ internal sealed class SimulatedInput : JoystickDevice
 	};
 }
 
-/// <summary>Takes everything and does nothing with it. The result of a simulation is read at the modifier.</summary>
-internal sealed class SimulatedOutput(uint deviceId) : OutputDevice(deviceId)
+/// <summary>Writes down what would be sent, as the macro steps that do the same.</summary>
+internal sealed class SimulatedSink(ImmutableSortedDictionary<string, OutputDto>? outputs) : IInputSynthesizer
+{
+	private readonly List<MacroActionDto> _Sent = [];
+	private readonly HashSet<(uint Device, int Button)> _Down = [];
+
+	public bool IsAnyButtonDown => _Down.Count > 0;
+
+	public void Add(MacroActionDto action) => _Sent.Add(action);
+	public void Clear() => _Sent.Clear();
+
+	/// <summary>What was sent since the last time.</summary>
+	public ImmutableArray<MacroActionDto> Take()
+	{
+		ImmutableArray<MacroActionDto> sent = [.._Sent];
+		_Sent.Clear();
+		return sent;
+	}
+
+	public void SetButton(uint device, int button, bool isPressed)
+	{
+		if (!(isPressed ? _Down.Add((device, button)) : _Down.Remove((device, button)))
+		    || outputs?.FirstOrDefault(output => output.Value.DeviceId == device).Key is not { } name)
+		{
+			return;
+		}
+
+		Add(isPressed ? new PressDto { Output = name, Button = button } : new ReleaseDto { Output = name, Button = button });
+	}
+
+	public void KeyDown(Key key) => Add(new PressKeyDto { Key = key });
+	public void KeyUp(Key key) => Add(new ReleaseKeyDto { Key = key });
+	public void MouseButtonDown(OutputMouseButton button) => Add(new PressMouseButtonDto { Button = button });
+	public void MouseButtonUp(OutputMouseButton button) => Add(new ReleaseMouseButtonDto { Button = button });
+	public void MoveMouseRelative(int dx, int dy) => Add(new MoveMouseDto { Dx = dx, Dy = dy });
+	public void MoveMouseAbsolute(double x, double y) => Add(new MoveMouseToDto { X = x, Y = y });
+
+	public void Scroll(int vertical, int horizontal, MouseScrollUnit unit = MouseScrollUnit.Notch)
+	{
+		Add(vertical, ScrollDirection.Up, ScrollDirection.Down);
+		Add(horizontal, ScrollDirection.Right, ScrollDirection.Left);
+
+		void Add(int amount, ScrollDirection positive, ScrollDirection negative)
+		{
+			if (amount != 0)
+			{
+				_Sent.Add(new ScrollDto { Direction = amount > 0 ? positive : negative, Amount = Math.Abs(amount), Unit = unit });
+			}
+		}
+	}
+
+	public void Flush()
+	{
+	}
+}
+
+/// <summary>An output that only tells the <see cref="SimulatedSink"/> about its buttons.</summary>
+internal sealed class SimulatedOutput(uint deviceId, SimulatedSink sink) : OutputDevice(deviceId)
 {
 	public override void SetAxisValue(Axis axis, double normalizedValue)
 	{
 	}
 
-	public override void SetButtonState(int buttonNumber, bool pressed)
-	{
-	}
+	public override void SetButtonState(int buttonNumber, bool pressed) => sink.SetButton(DeviceId, buttonNumber, pressed);
 
 	protected override void OnDispose()
 	{
 	}
 
-	public sealed class Factory : IOutputDeviceFactory<SimulatedOutput>
+	public sealed class Factory(SimulatedSink sink) : IOutputDeviceFactory<SimulatedOutput>
 	{
-		public static Factory Instance { get; } = new();
-		public IInputSynthesizer? InputSynthesizer => null;
+		public IInputSynthesizer InputSynthesizer => sink;
 
 		public PooledList<SimulatedOutput> EnumerateConnectedOutputDevices(IReadOnlyCollection<OutputDeviceRequest> requests,
 			IReadOnlyList<JoystickDevice> availableInputs)
@@ -176,7 +229,7 @@ internal sealed class SimulatedOutput(uint deviceId) : OutputDevice(deviceId)
 			var devices = new PooledList<SimulatedOutput>(requests.Count);
 			foreach (var request in requests)
 			{
-				devices.Add(new(request.DeviceId));
+				devices.Add(new(request.DeviceId, sink));
 			}
 
 			return devices;

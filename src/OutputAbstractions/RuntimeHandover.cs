@@ -5,8 +5,6 @@ namespace SharpSticks.OutputAbstractions;
 /// <see cref="IHandoverRuntime.CaptureHandover"/> and <see cref="IHandoverRuntime.TakeOver"/>. Keys and mouse buttons
 /// aren't in it: they are released instead of handed over.
 /// </summary>
-//TODO: states that were switched on and the positions of virtual mouse sticks, once they have names that last. In one
-// process they are taken over by what they read (ITraceableRuntime.ContinueFrom).
 public sealed record RuntimeHandover
 {
 	/// <summary>The chosen layer and the layers below it by name, from the main one up. Empty before the first frame.</summary>
@@ -15,11 +13,32 @@ public sealed record RuntimeHandover
 	/// <summary>What modifiers kept, by <see cref="IContinuedRuntimeModifier.ContinuationKey"/>.</summary>
 	public ImmutableDictionary<string, double> Positions { get; init; } = ImmutableDictionary<string, double>.Empty;
 
+	/// <summary>Whether each state that is switched by a button is on, by its name in <see cref="HandoverNames.Toggles"/>.</summary>
+	public ImmutableDictionary<string, bool> Toggles { get; init; } = ImmutableDictionary<string, bool>.Empty;
+
+	/// <summary>Where each virtual stick of the mouse is, by its name in <see cref="HandoverNames.MouseSticks"/>.</summary>
+	public ImmutableDictionary<string, double> MouseSticks { get; init; } = ImmutableDictionary<string, double>.Empty;
+
 	/// <summary>It was paused, and so held nothing.</summary>
 	public bool IsPaused { get; init; }
 
 	/// <summary>The buttons of output devices that are down.</summary>
 	public ImmutableArray<HeldOutputButton> HeldButtons { get; init; } = [];
+}
+
+/// <summary>
+/// Names that last from one process to the next for what a runtime keeps and has no name for itself. A profile has
+/// them: the ids of its states and routes. Within one process nothing needs them, there the sources themselves are
+/// compared (<see cref="ITraceableRuntime.ContinueFrom"/>). What has no name here starts over in the other process:
+/// toggles off, virtual sticks of the mouse in the middle.
+/// </summary>
+public sealed record HandoverNames
+{
+	/// <summary>A toggle counts as the same one whether it is inverted or not.</summary>
+	public ImmutableDictionary<string, ToggleState> Toggles { get; init; } = ImmutableDictionary<string, ToggleState>.Empty;
+
+	/// <summary>Sources in the mode <see cref="MouseAxisMode.VirtualStick"/>. One source can have several names.</summary>
+	public ImmutableDictionary<string, MouseAxisBinding> MouseSticks { get; init; } = ImmutableDictionary<string, MouseAxisBinding>.Empty;
 }
 
 /// <param name="Device">The id of the output device.</param>

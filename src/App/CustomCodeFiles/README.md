@@ -27,8 +27,6 @@ There are no other kinds, see [What you can't write](#what-you-cant-write).
 | Each applied version of a profile with your code gets its own program | Works. With the C++ build tools it is compiled ahead of time |
 | Searching nuget.org for extensions, and updating them from there | Works. The app only asks nuget.org when you search or look for an update |
 
-What is planned is marked with that word below. It describes the design, and details can change.
-
 ## Quick start
 
 You need the .NET SDK 11. In this folder:
@@ -624,7 +622,7 @@ More examples are in the [tests of SharpSticks](https://github.com/RobertGieseck
 1. Add the version to `Directory.Packages.props`: `<PackageVersion Include="Name" Version="1.2.3" />`
 2. Add the package to the project, without a version: `<PackageReference Include="Name" />`
 
-Packages that are only on this PC go into the folder `packages` in your `sharpsticks` folder.
+Packages that are only on this PC go into the folder `packages` in your `sharpsticks` folder. To use another folder, add it to `NuGet.Config` of this solution. For profiles that use its packages directly, add it under **Folders with packages** in the settings of SharpSticks.
 
 ## Id and versions
 

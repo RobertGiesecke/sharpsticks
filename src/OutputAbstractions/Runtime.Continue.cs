@@ -86,8 +86,27 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice> : IHandoverRunt
 		}
 	}
 
-	public RuntimeHandover CaptureHandover()
+	public RuntimeHandover CaptureHandover(HandoverNames? names = null)
 	{
+		var toggles = ImmutableDictionary.CreateBuilder<string, bool>(StringComparer.Ordinal);
+		var mouseSticks = ImmutableDictionary.CreateBuilder<string, double>(StringComparer.Ordinal);
+		foreach (var (name, toggle) in names?.Toggles ?? ImmutableDictionary<string, ToggleState>.Empty)
+		{
+			if (FindToggle(toggle) is >= 0 and var index)
+			{
+				toggles[name] = _ComputedSlots[index].IsOn;
+			}
+		}
+
+		foreach (var (name, stick) in names?.MouseSticks ?? ImmutableDictionary<string, MouseAxisBinding>.Empty)
+		{
+			if (FindMouseStick(stick) is >= 0 and var index)
+			{
+				mouseSticks[name] = _MouseAxisSlots[index].Position;
+			}
+		}
+
+
 		var positions = ImmutableDictionary.CreateBuilder<string, double>(StringComparer.Ordinal);
 		foreach (var route in _AxisRoutes)
 		{
@@ -97,11 +116,13 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice> : IHandoverRunt
 			}
 		}
 
-		var names = ((ITraceableRuntime)this).LayerNames;
+		var layerNames = ((ITraceableRuntime)this).LayerNames;
 		return new()
 		{
-			Layers = _HasActivatedInitialLayer ? [.._LayerTable.Ancestries[_CycledLayerId].Select(layerId => names[layerId])] : [],
+			Layers = _HasActivatedInitialLayer ? [.._LayerTable.Ancestries[_CycledLayerId].Select(layerId => layerNames[layerId])] : [],
 			Positions = positions.ToImmutable(),
+			Toggles = toggles.ToImmutable(),
+			MouseSticks = mouseSticks.ToImmutable(),
 			IsPaused = IsPaused,
 			HeldButtons =
 			[
@@ -113,8 +134,33 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice> : IHandoverRunt
 		};
 	}
 
-	public void TakeOver(RuntimeHandover handover)
+	public void TakeOver(RuntimeHandover handover, HandoverNames? names = null)
 	{
+		// Before the frame below, and for a paused one too: it goes on with them later.
+		foreach (var (name, toggle) in names?.Toggles ?? ImmutableDictionary<string, ToggleState>.Empty)
+		{
+			if (!handover.Toggles.TryGetValue(name, out var isOn))
+			{
+				continue;
+			}
+
+			// Its button may be down right now. That was a press for the other process already (a toggle starts so).
+			// The inverted one is a state of its own that is switched along.
+			for (var index = FindToggle(toggle); index >= 0; index = FindToggle(toggle, index + 1))
+			{
+				_ComputedSlots[index].IsOn = isOn;
+			}
+		}
+
+		foreach (var (name, stick) in names?.MouseSticks ?? ImmutableDictionary<string, MouseAxisBinding>.Empty)
+		{
+			if (handover.MouseSticks.TryGetValue(name, out var position) && FindMouseStick(stick) is >= 0 and var index)
+			{
+				_MouseAxisSlots[index].Position = Math.Clamp(position, -1.0, 1.0);
+			}
+		}
+
+
 		if (!_HasActivatedInitialLayer && !handover.Layers.IsDefaultOrEmpty)
 		{
 			// As in ContinueFrom: the layers were entered long ago, in the other process.
@@ -168,6 +214,24 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice> : IHandoverRunt
 
 		_InputSynthesizer?.Flush();
 	}
+
+	/// <returns>The place in <see cref="_ComputedSlots"/>, or -1. An unused state isn't found: nothing reads it.</returns>
+	private int FindToggle(ToggleState toggle, int from = 0)
+	{
+		for (var index = from; index < _ComputedSlots.Length; index++)
+		{
+			if (_ComputedSources[index] is ToggleState mine && mine.Button.Equals(toggle.Button))
+			{
+				return index;
+			}
+		}
+
+		return -1;
+	}
+
+	/// <returns>The place in <see cref="_MouseAxisSlots"/>, or -1.</returns>
+	private int FindMouseStick(MouseAxisBinding stick) =>
+		stick.Mode == MouseAxisMode.VirtualStick ? _MouseAxisSources.IndexOf(stick) : -1;
 
 	/// <summary>A virtual stick of the mouse stays where it was, if the new runtime reads the mouse in the same way.</summary>
 	private void ContinueMouseSticks(Runtime<TInputDevice, TOutputDevice> old)

@@ -51,7 +51,7 @@ internal sealed partial class CustomCode(
 	public ImmutableArray<CodeProgram> Programs()
 	{
 		var last = LastChoice();
-		return [..programs().OrderByDescending(program => program.Id == last).Select(static program => new CodeProgram { Id = program.Id, Name = program.Name })];
+		return [..programs().OrderByDescending(static program => program.IsChosen).ThenByDescending(program => program.Id == last).Select(static program => new CodeProgram { Id = program.Id, Name = program.Name })];
 	}
 
 	public ImmutableArray<CodeSolution> Solutions() => Try<ImmutableArray<CodeSolution>>(() =>

@@ -20,7 +20,7 @@ public sealed class ProfileWatchTests : IAsyncDisposable
 		{ "kind": "cycle", "id": "cycle", "layers": ["cruise", "main"], "source": { "kind": "button", "device": "stick", "button": 8 } }
 		""";
 
-	private static readonly System.TimeSpan _Patience = FromSeconds(10);
+	private static readonly System.TimeSpan _Patience = Patience.Limit;
 
 	private static readonly string _Routes = string.Join(",",
 		AxisRoute(),
@@ -286,6 +286,20 @@ public sealed class ProfileWatchTests : IAsyncDisposable
 		}
 
 		public JsonElement Next(string type) => Next(type, message => Text(message, "type") == type);
+
+		/// <returns>False if none comes for a moment.</returns>
+		public bool TryNext(string type, out JsonElement message)
+		{
+			while (_Messages.TryTake(out message, 200))
+			{
+				if (Text(message, "type") == type)
+				{
+					return true;
+				}
+			}
+
+			return false;
+		}
 
 		/// <summary>The next values of a route.</summary>
 		public JsonElement Route(string id)
@@ -815,6 +829,55 @@ public sealed class ProfileWatchTests : IAsyncDisposable
 		Until(() => Math.Abs(second.Output.GetAxisValue(Axis.X) - 0.5) < 1e-9, "The new process does not run.");
 	}
 
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public void ApplyWithOtherDevices_KeepsAStateThatIsSwitchedOn(bool isPaused)
+	{
+		const string gearRoute =
+			"""
+			{ "kind": "button", "id": "gearOut", "layer": "main", "source": { "kind": "computed", "source": "gear" },
+			  "target": { "kind": "outputButton", "output": "vjoy", "button": 9 } }
+			""";
+		static string WithGear(string text) => text.Replace("\"curves\": {",
+			"""
+			"computed": { "gear": { "name": "Gear", "type": "buttonState", "settings": { "button": { "kind": "button", "device": "stick", "button": 4 }, "how": "toggle" } } },
+			"curves": {
+			""");
+		Edit(_Routes + "," + gearRoute, WithGear);
+		var run = Run();
+		Until(() => run.Builds == 1 && _Supervisor.Current is not null, "The profile does not run.");
+		// A button that is down when the profile starts is no press, so it has to run first.
+		run.Stick.PressButton(1);
+		Until(() => run.Output.GetButtonState(1), "The profile does not read its stick.");
+		run.Stick.ReleaseButton(1);
+		run.Stick.PressButton(4);
+		Until(() => run.Output.GetButtonState(9), "The state was not switched on.");
+		run.Stick.ReleaseButton(4);
+		if (isPaused)
+		{
+			_Supervisor.Steer(new(IsPaused: true, HoldsInputBack: false));
+			Until(() => !run.Output.GetButtonState(9), "The profile did not pause.");
+		}
+
+		Edit(_Routes + "," + gearRoute, static text => OtherPedals(WithGear(text)));
+		Assert.True(_Supervisor.SwitchToAsync(Entry()).Wait(_Patience, TestContext.Current.CancellationToken));
+		var second = NextChild();
+
+		Until(() => run.HasEnded, "The old process goes on.");
+		Assert.True(RunnerMessage.ToHandover(second.Command.Handover)!.Toggles["gear"]);
+		if (isPaused)
+		{
+			Thread.Sleep(100);
+			Assert.Equal(0, second.Output.ButtonChanges);
+			_Supervisor.Steer(default);
+		}
+
+		// Nobody has pressed anything on the new one's stick.
+		Until(() => second.Output.GetButtonState(9), "The state is off in the new process.");
+		Assert.Empty(_Failures);
+	}
+
 	[Fact]
 	public void ApplyWithOtherDevices_ThatCantBeBuilt_GivesTheOutputsBack()
 	{
@@ -997,8 +1060,15 @@ public sealed class ProfileWatchTests : IAsyncDisposable
 
 		var next = page.Next("the new state", message => Text(message, "type") == "telemetry" && message.GetProperty("revision").GetInt32() == revision);
 		Assert.Equal("cruise", Text(next, "layer"));
-		watcher.Stick.PressButton(8);
-		var changed = page.Next("layer.changed");
+		JsonElement changed;
+		var clock = System.Diagnostics.Stopwatch.StartNew();
+		do
+		{
+			Assert.True(clock.Elapsed < _Patience, "The mode did not change.");
+			// Each time, because it may read the last state twice, which brings new fake devices.
+			watcher.Stick.PressButton(8);
+		} while (!page.TryNext("layer.changed", out changed));
+
 		Assert.Equal(("main", "cruise"), (Text(changed, "layer"), Text(changed, "previous")));
 	}
 

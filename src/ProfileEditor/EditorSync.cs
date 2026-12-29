@@ -148,7 +148,7 @@ public partial class Editor
 		}
 		catch (ProfileException exception)
 		{
-			_Notice = exception.Message;
+			CommandFailure = exception.Message;
 			StateHasChanged();
 		}
 	}
@@ -172,7 +172,13 @@ public partial class Editor
 		{
 			while (_Foreign.TryPeek(out var change))
 			{
-				if (IsBusy || change.Key == KeyOf(_Work) && IsHolding)
+				if (!IsBusy && TakeOwn(change))
+				{
+					_Foreign.Dequeue();
+					continue;
+				}
+
+				if (IsBusy || change.Key == KeyOf(_Work) && IsHolding && !FitsWhileTyping(change))
 				{
 					ShowContested(IsBusy ? null : _Foreign.Last(later => later.Key == change.Key));
 					await Task.Delay(_Turn);
@@ -191,7 +197,7 @@ public partial class Editor
 		catch (ProfileException exception)
 		{
 			// The two states don't fit together. The next save finds that out again, and keeps the edits made here until then.
-			_Notice = exception.Message;
+			CommandFailure = exception.Message;
 			StateHasChanged();
 		}
 		finally
@@ -199,6 +205,55 @@ public partial class Editor
 			_IsFollowing = false;
 			ShowContested(null);
 		}
+	}
+
+	/// <summary>
+	/// The app has stored what this window sent, a moment later because it had to ask the user's own code first. Nothing
+	/// in the page changes, so this doesn't wait until a field is left: the next save would wait with it.
+	/// </summary>
+	private bool TakeOwn(ForeignChange change)
+	{
+		if (change.IsOldDraft || change.Cause is not (null or EditorSession.SavedCause) || _OldDraft is not null
+		    || !_Synced.TryGetValue(change.Key, out var synced) || change.Serial <= synced.Serial
+		    || (change.Key == KeyOf(_Work) ? _Work : _Unapplied.GetValueOrDefault(change.Key)) is not { } work
+		    || (change.Draft ?? change.Stored?.Document) is not { } theirs || ProfileJson.Write(theirs) != ProfileJson.Write(synced.Document))
+		{
+			return false;
+		}
+
+		if (change.Stored is { } stored)
+		{
+			// Without a draft, the same object: that is what "nothing to apply" means.
+			work.MarkSaved(stored.Revision, change.Draft is null ? synced.Document : stored.Document);
+		}
+
+		_Synced[change.Key] = synced with { Serial = change.Serial };
+		if (work == _Work)
+		{
+			SaveDraftSoon();
+			StateHasChanged();
+		}
+		else if (HasUnsavedDraft(work))
+		{
+			_ = SaveDraftAsync(work);
+		}
+
+		return true;
+	}
+
+	/// <summary>The edits made here can't be saved before this is taken over, and it isn't about the value that is being typed.</summary>
+	private bool FitsWhileTyping(ForeignChange change)
+	{
+		if (_IsPressed || _Contested is not null || _TypedNumber.IsHalf || _OldDraft is not null || change.IsOldDraft || change.Cause == "file"
+		    || _Work is not { } work || !HasUnsavedDraft(work) || !_Synced.TryGetValue(change.Key, out var synced))
+		{
+			return false;
+		}
+
+		// Whether the value is being typed is only known once this was asked.
+		ShowContested(_Foreign.Last(later => later.Key == change.Key));
+		var theirs = change.Draft ?? change.Stored?.Document ?? work.Applied;
+		return _Contested is null && !ProfileMerge.Compare(synced.Document, theirs, work.Document).Any(static other => other.IsConflict);
 	}
 
 	private async Task FollowAsync(ForeignChange change)
@@ -368,7 +423,7 @@ public partial class Editor
 		}
 		catch (Exception exception) when (exception is HostException or ProfileException)
 		{
-			_Notice = exception.Message;
+			CommandFailure = exception.Message;
 			StateHasChanged();
 		}
 	}
@@ -386,6 +441,8 @@ public partial class Editor
 		}
 
 		await CatchUpAsync();
+		// The app only tells a page that has asked since it is connected.
+		_ = _App.Settings.ReloadProgramsAsync();
 		if (_Work is not { } work)
 		{
 			return;
@@ -519,7 +576,7 @@ public partial class Editor
 	{
 		_DraftWait?.Cancel();
 		StopWatching(work);
-		_Notice = $"“{ProfilePicker.NameOf(work)}” was removed.";
+		CommandFailure = $"“{ProfilePicker.NameOf(work)}” was removed.";
 		(_Work, _OldDraft, _Search, _ShowHistory, _Others) = (null, null, null, false, 0);
 		_ = SayOpenAsync();
 		_FocusNext = () => _Picker?.ShowProfiles();

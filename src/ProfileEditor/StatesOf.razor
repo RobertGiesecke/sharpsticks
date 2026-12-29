@@ -1,0 +1,33 @@
+@* Below an axis or a button in Inputs: makes a state of it, and leads to those it has. *@
+@if (!PickerStates.CanHave(Control))
+{
+	return;
+}
+@{
+	var isAxis = Control is AxisSourceDto;
+	var number = 0;
+}
+<div class="states-of" id="states-of">
+	<button class="b" id="state-of-this" data-action="@(isAxis ? "Make a state of a zone of this axis" : "Make a state of this button")"
+	        title="@(isAxis ? "Make a state that is true while this axis is inside a zone. It is used like a button: to switch a mode, as the input of a route, or in a macro." : "Make a state that this button switches on and off with each press. It is used like a button: to switch a mode, as the input of a route, or in a macro.")"
+	        @onclick="() => OnGo.InvokeAsync(PickerStates.PlaceOf(Work, PickerStates.AddFor(Work, Control!)))">@(isAxis ? "Zone as state" : "Button as state")</button>
+	@foreach (var entry in States.Of(Work.Document, Control!))
+	{
+		var linkId = $"state-link-{number++}";
+		var place = PickerStates.PlaceOf(Work, entry.Id);
+		var name = States.Name(Work.Document, entry.State);
+		<a class="q" id="@linkId" @key="entry.Id" href="@Cards?.Href(place)" draggable="false" data-state="@entry.Id" data-action="@($"Go to state {name}")" title="Go to this state."
+		   @onclick="args => Cards!.FollowAsync(args, () => OnGo.InvokeAsync(place))">@name</a>
+	}
+</div>
+
+@code {
+	[CascadingParameter] public ControlCards? Cards { get; set; }
+
+	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+
+	/// <summary>See <see cref="ControlLine.Control"/>.</summary>
+	[Parameter, EditorRequired] public object? Control { get; set; }
+
+	[Parameter] public EventCallback<Place> OnGo { get; set; }
+}

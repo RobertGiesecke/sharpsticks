@@ -1,0 +1,50 @@
+# Release notes
+
+## Next version (since 0.1.0-preview.3)
+
+### Check these when you update a script
+
+Scripts that use the packages normally need no changes in their code. A few things behave differently:
+
+- Held keys and mouse buttons are released when `Run` ends.
+- When the layer changes, an axis is centered only if the new layer doesn't drive it. It used to jump to the center first.
+- `SharpSticks.Config` no longer brings the packages for your platform with it. If you reference only `SharpSticks.Config`, add `SharpSticks.PlatformDefaults`.
+- Layers that activate each other forever, and a key that holds itself down, are now errors when the setup is built.
+- A macro step that returned `RunAgainNextFrame` waited for the next input. It now runs in the next frame.
+- When a device is unplugged while the script runs, its buttons are released and its axes go to their neutral position. The script goes on when the device is back. `SuperviseDevices = false` turns off the watching for returning devices.
+
+### New for scripts
+
+- `dotnet run script.cs -- export` writes the script's setup as a JSON profile.
+- Your own modifiers, macro steps and calculated inputs, in classes marked with `DeriveConfig`. The editor shows a form for their settings.
+- Zones, toggles and inverted buttons as inputs.
+- Hat switches: every direction can be used like a button, for example `Stick.Hats.Hat1.Up`. Up, right, down and left also count as pressed on the diagonals beside them.
+- A layer can replace or block a single inherited route.
+- Curves of a running setup can be changed without building it again, with `BuildOptions.EnableLiveTuning`.
+- `BuildOptions.PauseWhen` and `PauseUnless` pause a script, for example while the game isn't in front.
+- `FallbackTo` says where an axis goes when its device is gone.
+
+### New: profiles and the tray app
+
+- Profiles are JSON files in `~/sharpsticks/profiles`. The tray app runs one at a time, and also works from a terminal. On Linux its menu is shown in the terminal.
+- A profile can start with a program and pause while that program isn't in front. If several profiles fit, the order on the Settings page decides. While you still have to choose one, a sound tells you, which you can turn off there. A profile you start yourself runs until you stop it, start another one, or choose Automatic in the tray menu.
+- The editor opens in the browser from the tray app and edits everything without code: modes, routes, curves and blends, macros, zones, devices and names.
+
+### New: the editor
+
+- Every valid edit is saved. While a profile runs, Apply puts the edits into it. The outputs keep their values, unless you changed which outputs the profile uses.
+- With Tune while running, a curve changes in the running profile while you drag it.
+- When a device is unplugged or comes back, the editor says so and shows which routes wait for it.
+- Live values on routes, inputs, outputs and curves, also without running the profile.
+- Listen: press or move a control and the editor finds it, also on a device the profile doesn't have yet or that you plug in just then. Where a key or a mouse button fits, it finds those too.
+- A new route suggests an output that no other route of the mode uses yet.
+- Routes that merge two axes, make an axis finer, or turn a relative axis into an absolute one. Stages that are active only while a button is held.
+- States: a part of an axis, a running program or another button can be used like a button, in routes, macros and modes.
+- Macros that can be pressed again while they run, that move the mouse, and whose steps can be dragged.
+- Versions of a profile with their changes, branches, and taking changes over from one branch into another. Several editor windows stay in step.
+- Device files that several profiles share.
+- Pictures of your devices with zones that light up.
+- Extensions: packages with your own code, for one profile or for all. Your code opens in Rider, VS Code, Passenger, Zed or another program that you choose on the Settings page.
+- A profile with your own code gets a program of its own for each applied version, so it starts faster. For other profiles you can have one made. The Settings page lists these programs with their size, and you choose there how many programs and versions are kept.
+- Scripts can be imported as profiles.
+- A search for every input, output, route, mode, curve and action (Ctrl+K).

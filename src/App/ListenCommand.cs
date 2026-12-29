@@ -4,9 +4,9 @@ namespace SharpSticks.App;
 /// <c>sharpsticks listen &lt;kinds&gt;</c>: opens every connected device for itself, and prints a line for each
 /// control that somebody presses or moves, until its input ends (library design, "Listen rules"). A process of
 /// its own, as <c>sharpsticks devices</c> is: the devices of a running profile belong to that profile, and
-/// two readers of one handle would take each other's wake-ups.
+/// two readers of one handle would take each other's wake-ups. A device that is plugged in while it listens is
+/// listened to as well, and one that is pulled out drops out (<see cref="ListenPlugs{T}"/>).
 /// </summary>
-//TODO: a device that is plugged in while it listens is not found before the next start.
 internal static class ListenCommand
 {
 	public const string Verb = ListenProcess.Verb;
@@ -23,9 +23,10 @@ internal static class ListenCommand
 			var kinds = ListenMessages.Kinds(accept.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
 			            ?? throw new ArgumentException($"'{accept}' has a kind of control that is unknown.");
 			var system = DeviceMatching.CurrentPlatform ?? throw new PlatformNotSupportedException("Devices can be read on Windows and Linux only.");
-			IJoystickDeviceFactory factory = PlatformDefaultInputDevice.Factory;
-			using var devices = factory.EnumerateConnectedInputDevices();
-			opened.AddRange(devices);
+			var factory = PlatformDefaultInputDevice.Factory;
+			var plugs = new ListenPlugs<PlatformDefaultInputDevice>(factory);
+			opened.Add(plugs);
+			var devices = plugs.Open();
 			var mouse = kinds.Contains(RuntimeControlKind.MouseButton) || kinds.Contains(RuntimeControlKind.MouseAxis) ? factory.HostInput?.OpenMouse() : null;
 			var keyboard = kinds.Contains(RuntimeControlKind.Key) ? factory.HostInput?.OpenKeyboard() : null;
 			opened.AddRange(new IDisposable?[] { mouse, keyboard }.OfType<IDisposable>());
@@ -35,7 +36,9 @@ internal static class ListenCommand
 				output.Flush();
 			});
 			pump.Follow(Console.In);
-			pump.Run(new(system, [..devices], mouse, keyboard, kinds));
+			var loop = new ListenLoop(system, [..devices], mouse, keyboard, kinds);
+			loop.Plugs = now => plugs.Update(loop, now);
+			pump.Run(loop);
 			return 0;
 		}
 		// Everything ends up here on purpose: the message is all that the parent gets to see.

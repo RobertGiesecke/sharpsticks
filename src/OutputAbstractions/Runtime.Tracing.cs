@@ -29,6 +29,9 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice> : ITraceableRun
 
 	ImmutableArray<RuntimeRoute> ITraceableRuntime.Routes => Routes;
 
+	ImmutableArray<ButtonTarget> ITraceableRuntime.OutputButtons =>
+		[.._OutputStateIndexByTarget.OrderBy(static button => button.Value.Value).Select(static button => button.Key)];
+
 	ImmutableArray<string> ITraceableRuntime.LayerNames =>
 		[.._LayerTable.LayerIds.OrderBy(static layer => layer.Value).Select(static layer => layer.Key.LayerName)];
 
@@ -302,8 +305,10 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice> : ITraceableRun
 		{
 			if (watched[start + i])
 			{
+				// What it holds down, also after its button is up again or its mode is left.
 				trace.Record(start + i, SampleButton(_MacroSourceSlots[i], _ActiveSelection.Macros[i]));
 				trace.RecordPresses(start + i, _ButtonsPressed[_MacroSourceSlots[i]], false);
+				trace.RecordHeld(start + i, _Macros!.HeldBy(i));
 			}
 		}
 	}

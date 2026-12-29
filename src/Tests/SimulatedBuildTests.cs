@@ -10,7 +10,7 @@ public sealed class SimulatedBuildTests : IDisposable
 {
 	private const string Mine = "Mine.Extensions";
 	private const string Type = """{ "type": "globals.steps", "category": "modifier", "properties": [] }""";
-	private static readonly TimeSpan _Patience = TimeSpan.FromSeconds(20);
+	private static readonly TimeSpan _Patience = Patience.Limit;
 
 	private readonly string _Home = Path.Combine(Path.GetTempPath(), "sharpsticks-simulated-" + Guid.NewGuid().ToString("N"));
 	private readonly BlockingCollection<string> _Answers = [];
@@ -211,6 +211,39 @@ public sealed class SimulatedBuildTests : IDisposable
 		Done(session, "extensions.pin", $""" "package": "{Curves}", "version": "1.0.0" """);
 		Assert.Contains("pinned 1.0.0", Rows(session));
 		Assert.Equal("package.missing", Ask(session, "extensions.pin", $""" "package": "{Curves}", "version": "3.0.0" """).GetProperty("code").GetString());
+	}
+
+	[Fact]
+	public void MadeUpInputsAndSteps_CanBeTried()
+	{
+		using var session = Session("", """
+			{ "type": "globals.axis", "category": "source", "output": "axis", "properties": [ { "name": "left", "value": "buttonSource" } ] },
+			{ "type": "globals.both", "category": "source", "output": "button", "properties": [ { "name": "first", "value": "buttonSource" } ] },
+			{ "type": "globals.tap", "category": "macroAction", "properties": [] }
+			""");
+		Assert.Equal([0.5, 0.5], Source("globals.axis"));
+		Assert.Equal([1, 1], Source("globals.both"));
+
+		var action = Done(session, "action.open", """ "action": { "kind": "custom", "type": "globals.tap", "values": { } } """).GetProperty("instance").GetInt64();
+		Assert.Equal((true, 1), Step(action, true));
+		Assert.Equal((true, 0), Step(action, false));
+		Assert.Equal((false, 1), Step(action, false));
+
+		double[] Source(string type)
+		{
+			var instance = Done(session, "source.open", $$""" "source": { "type": "{{type}}", "settings": { } } """).GetProperty("instance").GetInt64();
+			return
+			[
+				Done(session, "source.step", $$""" "instance": {{instance}}, "inputs": { "settings": { "left": 0.5 } } """).GetProperty("output").GetDouble(),
+				Done(session, "source.step", $$""" "instance": {{instance}} """).GetProperty("output").GetDouble(),
+			];
+		}
+
+		(bool, int) Step(long instance, bool isStart)
+		{
+			var reply = Done(session, "action.step", $""" "instance": {instance}, "elapsedMs": 60, "run": {(isStart ? "true" : "false")} """);
+			return (reply.GetProperty("running").GetBoolean(), reply.GetProperty("sent").GetArrayLength());
+		}
 	}
 
 	private static async Task Wait(Func<bool> isDone)

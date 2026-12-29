@@ -198,7 +198,8 @@ internal sealed partial class ProfileStore(ProfileCatalog catalog, Func<ProfileE
 	/// <summary>The store has written this file itself. Under the gate.</summary>
 	private void Remember(string path, string json)
 	{
-		if (_Known is not null && ProfileCatalog.ReadEntry(path) is { IsReadable: true, Id: { } id } entry)
+		// Not read again: a virus scanner may hold the new file just now, and the next look would then take it for somebody else's.
+		if (_Known is not null && ProfileCatalog.Entry(path, json) is { IsReadable: true, Id: { } id } entry)
 		{
 			_Known[id] = new(path, entry.Name, json) { HasTwin = _Known.GetValueOrDefault(id)?.HasTwin == true };
 		}

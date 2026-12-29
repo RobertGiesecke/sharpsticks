@@ -6,6 +6,7 @@
 
 using SharpSticks.Console;
 using SharpSticks.InputAbstractions;
+using SharpSticks.LinuxInput;
 using SharpSticks.LinuxOutput;
 
 const uint deviceId = 1;
@@ -32,7 +33,7 @@ var buttonRoutes = new[]
 		.RouteTo(new OutputButtonBinding(deviceId, ButtonNumber: 2)),
 };
 
-BuildAndRunAsConsole(new ConsoleExtensions.BuildOptions
+ConsoleExtensions<LinuxInputJoystickDevice, LinuxOutputDevice>.BuildAndRunAsConsole(new()
 {
 	Name = "linux-setup-smoke",
 	OutputDeviceFactory = LinuxOutputDeviceFactory.Instance,

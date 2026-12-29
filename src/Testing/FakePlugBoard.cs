@@ -14,6 +14,9 @@ public sealed class FakePlug
 	public Guid ProductGuid { get; }
 	public Guid InstanceGuid { get; }
 
+	/// <summary>The instance id that it had with an earlier way to make them. See <see cref="InputDeviceIdentity.FormerInstanceGuid"/>.</summary>
+	public Guid FormerInstanceGuid { get; init; }
+
 	internal List<FakeJoystickDevice> Opened { get; } = [];
 
 	/// <summary>The device as it was opened last. Set its axes and buttons here.</summary>
@@ -63,9 +66,10 @@ public sealed class FakePlugBoard : IJoystickDeviceFactory<FakeJoystickDevice>, 
 	/// <param name="instanceGuid">Null: one of its own.</param>
 	/// <param name="first">It comes first in the system's order, in front of what is there.</param>
 	/// <param name="announce">False: the watchers hear nothing yet, as when more devices follow in the same moment.</param>
-	public FakePlug Add(string name, Guid productGuid, Guid? instanceGuid = null, bool first = false, bool announce = true)
+	/// <param name="formerInstanceGuid">See <see cref="FakePlug.FormerInstanceGuid"/>.</param>
+	public FakePlug Add(string name, Guid productGuid, Guid? instanceGuid = null, bool first = false, bool announce = true, Guid formerInstanceGuid = default)
 	{
-		var plug = new FakePlug(name, productGuid, instanceGuid ?? Guid.CreateVersion7());
+		var plug = new FakePlug(name, productGuid, instanceGuid ?? Guid.CreateVersion7()) { FormerInstanceGuid = formerInstanceGuid };
 		lock (_Gate)
 		{
 			_All.Add(plug);
@@ -133,7 +137,7 @@ public sealed class FakePlugBoard : IJoystickDeviceFactory<FakeJoystickDevice>, 
 		lock (_Gate)
 		{
 			Listings++;
-			return [.._Present.Select(static (plug, index) => new AvailableInputDevice(index, plug.Name, plug.ProductGuid, [Axis.X, Axis.Slider1], 8) { InstanceGuid = plug.InstanceGuid })];
+			return [.._Present.Select(static (plug, index) => new AvailableInputDevice(index, plug.Name, plug.ProductGuid, [Axis.X, Axis.Slider1], 8) { InstanceGuid = plug.InstanceGuid, FormerInstanceGuid = plug.FormerInstanceGuid })];
 		}
 	}
 
@@ -152,13 +156,13 @@ public sealed class FakePlugBoard : IJoystickDeviceFactory<FakeJoystickDevice>, 
 			for (var index = 0; index < _Present.Count; index++)
 			{
 				var plug = _Present[index];
-				if (!isWanted(new() { ProductName = plug.Name, ProductGuid = plug.ProductGuid, InstanceGuid = plug.InstanceGuid }))
+				if (!isWanted(new() { ProductName = plug.Name, ProductGuid = plug.ProductGuid, InstanceGuid = plug.InstanceGuid, FormerInstanceGuid = plug.FormerInstanceGuid }))
 				{
 					continue;
 				}
 
 				// The id is the place in the system's order, which is what changes with every plug.
-				var device = new FakeJoystickDevice(index, plug.Name, [Axis.X, Axis.Slider1], 8, instanceGuid: plug.InstanceGuid, productGuid: plug.ProductGuid);
+				var device = new FakeJoystickDevice(index, plug.Name, [Axis.X, Axis.Slider1], 8, instanceGuid: plug.InstanceGuid, productGuid: plug.ProductGuid) { FormerInstanceGuid = plug.FormerInstanceGuid };
 				foreach (var (axis, value) in plug.Axes)
 				{
 					device.SetAxisValue(axis, value);

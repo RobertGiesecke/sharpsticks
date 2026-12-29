@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Net.WebSockets;
 using System.Text.Json;
 using Microsoft.AspNetCore.Components;
@@ -26,6 +27,9 @@ public partial class Editor
 {
 	private static readonly TimeSpan _DraftDelay = TimeSpan.FromSeconds(1);
 
+	/// <summary>An edit waits no longer than this for the ones after it, except during a drag.</summary>
+	private static readonly TimeSpan _LongestDelay = TimeSpan.FromSeconds(2);
+
 	/// <summary>How long to wait before looking again whether something else is done.</summary>
 	private static readonly TimeSpan _Turn = TimeSpan.FromMilliseconds(50);
 
@@ -38,6 +42,9 @@ public partial class Editor
 	private readonly Dictionary<string, SyncedState> _Synced = new(ProfileIds.Comparer);
 	private readonly TypedNumber _TypedNumber = new();
 	private CancellationTokenSource? _DraftWait;
+
+	/// <summary>Since when there is something to save.</summary>
+	private long? _UnsavedSince;
 	private bool _IsSaving;
 
 	/// <summary>Another number says that there are other versions than before.</summary>
@@ -141,9 +148,13 @@ public partial class Editor
 	{
 		if (!HasUnsavedDraft(_Work))
 		{
+			_UnsavedSince = null;
 			return;
 		}
 
+		_UnsavedSince ??= Stopwatch.GetTimestamp();
+		var left = _LongestDelay - Stopwatch.GetElapsedTime(_UnsavedSince.Value);
+		var delay = _IsPressed || left > _DraftDelay ? _DraftDelay : left > TimeSpan.Zero ? left : TimeSpan.Zero;
 		KeepPlaceSoon();
 		_DraftWait?.Cancel();
 		_DraftWait = new();
@@ -153,7 +164,7 @@ public partial class Editor
 		{
 			try
 			{
-				await Task.Delay(_DraftDelay, cancellation);
+				await Task.Delay(delay, cancellation);
 
 				while (_TypedNumber.IsHalf)
 				{
@@ -223,6 +234,7 @@ public partial class Editor
 				}
 			});
 			work.Cause = null;
+			_UnsavedSince = null;
 			_Synced[work.Key] = new(document, reply.GetProperty("serial").GetInt64());
 			isStored = reply.TryGetProperty("stored", out _);
 			if (isStored)
@@ -245,7 +257,7 @@ public partial class Editor
 		// It was removed, and the event about that says so.
 		catch (HostException exception) when (exception.Code is not (UnknownCode or UnknownBranchCode or HostConnection.ClosedCode))
 		{
-			_Notice = $"Your changes can’t be saved: {exception.Message}";
+			CommandFailure = $"Your changes can’t be saved: {exception.Message}";
 			StateHasChanged();
 		}
 		catch (Exception exception) when (exception is HostException or WebSocketException or OperationCanceledException or ObjectDisposedException)

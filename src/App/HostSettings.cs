@@ -19,18 +19,30 @@ internal sealed record HostSettings
 	/// Opens the user's code in a program that the app doesn't know: its whole path in quotes, then its arguments, in which
 	/// {solution}, {file} and {line} are replaced. Without any, it only gets the solution.
 	/// </summary>
-	//TODO: a field for it on the Settings page, and the command of Passenger as soon as it takes a file and a line.
 	public string CodeCommand { get; init; } = string.Empty;
+
+	/// <summary>What opens the user's code. Null for the program that was used last.</summary>
+	public ChosenProgram? CodeProgram { get; init; }
+
+	/// <summary>Whether a sound says that two profiles want to run and the user has to choose.</summary>
+	public bool PlaysSound { get; init; } = true;
 
 	/// <summary>How many programs with a version in them stay for each profile, see <see cref="ProgramShelf"/>.</summary>
 	public int KeptPrograms { get; init; } = 30;
+
+	/// <summary>Folders with packages beside the one that the app has made.</summary>
+	public string[] PackageFolders { get; init; } = [];
 
 	/// <summary>What a newer SharpSticks has written. It must not get lost here.</summary>
 	[JsonExtensionData]
 	public Dictionary<string, JsonElement>? Others { get; init; }
 
 	/// <summary>With numbers that make sense, whatever is in the file.</summary>
-	public HostSettings Checked() => this with { KeptApplied = Math.Max(1, KeptApplied), KeptAutomatic = Math.Max(1, KeptAutomatic), KeptPrograms = Math.Max(1, KeptPrograms) };
+	public HostSettings Checked() => this with
+	{
+		KeptApplied = Math.Max(1, KeptApplied), KeptAutomatic = Math.Max(1, KeptAutomatic), KeptPrograms = Math.Max(1, KeptPrograms),
+		PackageFolders = [..(PackageFolders ?? []).Where(Path.IsPathFullyQualified)],
+	};
 }
 
 /// <summary>Keeps the settings in a file. All of the app uses the same one.</summary>

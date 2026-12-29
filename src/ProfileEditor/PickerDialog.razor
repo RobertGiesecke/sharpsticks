@@ -22,7 +22,7 @@
 				}
 				@if (_IsListening)
 				{
-					<p class="d small pick-listen" id="picker-listen" role="status">
+					<p class="d small pick-listen" id="picker-listen" role="status" title="@(question.Hears.Contains("key") ? HearsKeys : null)">
 						<span class="pick-live">Listening.</span> <span id="picker-heard">@HearText(question)</span>
 						@if (_Heard.Entries.Count > 0)
 						{
@@ -61,7 +61,10 @@
 							<span class="ctl-bar"></span>
 						}
 						<span class="nm @(row.Item.IsNew ? "pick-new" : null)">@ControlsFilter.Marked(row.Item.Text, row.TextHits)</span>
-						<span class="d nm small">@ControlsFilter.Marked(row.Item.Sub, row.SubHits)</span>
+						<span class="d nm small" title="@row.Item.Warning">@ControlsFilter.Marked(row.Item.Sub, row.SubHits)@if (row.Item.Warning is { } warning)
+							{
+								<span class="bad pick-warn"> · @warning</span>
+							}</span>
 						<span class="d small right">@(index < _HeardRows ? Reaction(row.Item) : row.Item.Category)</span>
 					</button>
 				}
@@ -212,7 +215,10 @@
 	// The control that was probably meant, until somebody types: then the text says which one is.
 	private int First() => _Typed.Trim().Length == 0 && _Heard.Likely is { } likely && _Rows.FindIndex(0, _HeardRows, row => ReferenceEquals(row.Item, likely.Item)) is >= 0 and var at
 		? at
-		: PickerSearch.First(_Rows, _HeardRows, _Typed);
+		: PickerSearch.First(_Rows, _HeardRows, _Typed) is var first && _Typed.Trim().Length == 0 && first < _Rows.Count && _Rows[first].Item.IsTaken
+		  && _Rows.FindIndex(static row => row.Item is { IsTaken: false, IsNew: false }) is >= 0 and var free
+			? free
+			: first;
 
 	private void StopSearching()
 	{
@@ -399,6 +405,8 @@
 		{ IsButton: true } => "pressed",
 		var entry => string.Create(CultureInfo.InvariantCulture, $"moved {Math.Round(entry.Amount * 100.0)} %"),
 	};
+
+	private const string HearsKeys = "A key or a mouse button is found too, while another window has the focus. What you type or click here doesn’t count.";
 
 	private string HearText(PickerPage page) => _Heard.Entries.Count switch
 	{

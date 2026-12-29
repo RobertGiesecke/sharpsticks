@@ -34,6 +34,14 @@ internal static unsafe partial class NativeMethods
 
 	public const uint NiifInfo = 0x1;
 	public const uint NiifWarning = 0x2;
+	public const uint NiifNoSound = 0x10;
+
+	public const uint SndAsync = 0x1;
+	public const uint SndNoDefault = 0x2;
+	public const uint SndAlias = 0x10000;
+
+	/// <summary>With the volume that Windows has for its own sounds.</summary>
+	public const uint SndSystem = 0x200000;
 
 	public const uint MfString = 0x000;
 	public const uint MfGrayed = 0x001;
@@ -122,6 +130,10 @@ internal static unsafe partial class NativeMethods
 	[LibraryImport("shell32", EntryPoint = "Shell_NotifyIconW")]
 	[return: MarshalAs(UnmanagedType.Bool)]
 	public static partial bool ShellNotifyIcon(uint message, in NotifyIconData data);
+
+	[LibraryImport("winmm", EntryPoint = "PlaySoundW", StringMarshalling = StringMarshalling.Utf16)]
+	[return: MarshalAs(UnmanagedType.Bool)]
+	public static partial bool PlaySound(string sound, nint module, uint flags);
 
 	[LibraryImport("comctl32")]
 	public static partial int LoadIconMetric(nint instance, nint name, int size, out nint icon);

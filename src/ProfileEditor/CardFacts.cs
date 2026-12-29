@@ -249,7 +249,7 @@ public sealed record CardFacts
 				return DevicesModel.MouseKey;
 			case ControlsModel.KeyboardGroup:
 				return DevicesModel.KeyboardKey;
-			case ComputedInputs.Group:
+			case ComputedInputs.Group or States.Group:
 				return null;
 		}
 
@@ -276,6 +276,10 @@ public sealed record CardFacts
 			hardware = source is null ? "Missing" : $"Worked out by {CustomText.Name(source.Type)}";
 			about = source is null ? null : ComputedInputs.Schema(work.Kinds, source)?.Description;
 		}
+		else if (spot.Group == States.Group && States.Find(document, spot.Origin) is { } state)
+		{
+			hardware = $"{States.Label(document, spot.Origin)}, {States.Describe(document, state)}";
+		}
 		else if (id is not null && spot.IsOutput)
 		{
 			if (document.Outputs?.FirstOrDefault(output => ProfileIds.Comparer.Equals(output.Key, id)).Value is { } output)
@@ -297,8 +301,11 @@ public sealed record CardFacts
 			Go = new(place),
 			Lines =
 			[
-				new("Device", device) { Go = key is null ? null : ToDevice(work, key), More = key is null ? null : new CardSubject.Device(key) },
-				new(spot.IsOutput ? "Output" : "Input", hardware),
+				..spot.Group == States.Group ? [new CardLine("State", hardware)] : new CardLine[]
+				{
+					new("Device", device) { Go = key is null ? null : ToDevice(work, key), More = key is null ? null : new CardSubject.Device(key) },
+					new(spot.IsOutput ? "Output" : "Input", hardware),
+				},
 			],
 			About = about,
 			UsesTitle = uses.Count == 0 ? "Not used in any mode." : "Used by",
@@ -335,6 +342,7 @@ public sealed record CardFacts
 				("Vendor : product", DevicesModel.VendorProduct(identity?.ProductGuid)),
 				("Instance ID", identity?.InstanceGuid?.ToString().ToUpperInvariant()),
 				("Event file", identity?.EventPath),
+				(row.Current is null ? "Not found" : "Found by", row.FoundBy),
 				("Device number", row.Current?.Number.ToString(CultureInfo.InvariantCulture)),
 			];
 		}
@@ -522,7 +530,7 @@ public sealed record CardFacts
 			case WhenPressedDto pressed:
 				yield return new("Kind", "Changes while a button is held");
 				yield return new("Button", string.Join(", ", pressed.Buttons.OrEmpty().Select(button => text.Source(button).Full)));
-				yield return Side("Held", pressed.Pressed);
+				yield return Side("Held", ModifierStages.WhenHeld(pressed));
 				yield return Side("Released", pressed.NotPressed);
 				break;
 			case AxisValueDto other:

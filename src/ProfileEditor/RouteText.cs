@@ -171,6 +171,9 @@ public sealed class RouteText(ProfileDocument document)
 		return [..all.DistinctBy(static end => end.Origin)];
 	}
 
+	/// <param name="source">An axis or a button.</param>
+	public Endpoint SourceOf(object source) => source is AxisSourceDto axis ? Source(axis) : Source((ButtonSourceDto)source);
+
 	public Endpoint Source(AxisSourceDto source)
 	{
 		switch (source)
@@ -266,8 +269,11 @@ public sealed class RouteText(ProfileDocument document)
 	};
 
 	// Without a name of its own it is called like its type, so it always has one.
-	private Endpoint Computed(string id, object control) => ComputedInputs.Find(document, id) is { } source
-		? new(ComputedInputs.Name(source), ComputedInputs.GroupName, $"{ComputedInputs.GroupName}, {CustomText.Name(source.Type)}", IsNamed: true,
+	private Endpoint Computed(string id, object control) => States.Find(document, id) is { } state
+		? new(States.Name(document, state), States.GroupName, $"{States.GroupName}, {States.Label(document, id)}", IsNamed: true,
+			(changed, to) => States.Rename(changed, id, to)) { Control = control }
+		: ComputedInputs.Find(document, id) is { } source
+		? new(ComputedInputs.Name(document, source), ComputedInputs.GroupName, $"{ComputedInputs.GroupName}, {CustomText.Name(source.Type)}", IsNamed: true,
 			(changed, to) => ComputedInputs.Change(changed, id, before => before.Name == Clean(to) ? before : before with { Name = Clean(to) })) { Control = control }
 		: new("Missing input", ComputedInputs.GroupName, $"{ComputedInputs.GroupName}, missing");
 

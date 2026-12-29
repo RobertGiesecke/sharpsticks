@@ -76,7 +76,7 @@ public static partial class ProblemText
 
 			if (ComputedInputs.Find(document, id) is { } computed)
 			{
-				return $"“{ComputedInputs.Name(computed)}”";
+				return $"“{ComputedInputs.Name(document, computed)}”";
 			}
 
 			if (document.Devices?.GetValueOrDefault(id) is { Name: { Length: > 0 } device })

@@ -15,7 +15,7 @@
 		var shown = isSecond ? merged.Second : merged.First;
 		var (first, second) = (Stages(merged, RouteSources.First), Stages(merged, RouteSources.Second));
 		var mode = merged.Mode ?? MergeMode.Sum;
-		var result = Math.Clamp(Merge(mode, first.Curved, second.Curved), -1.0, 1.0);
+		var result = StageMath.Merge(mode, first.Curved, second.Curved);
 		var stages = (isSecond ? second : first) with { Output = result };
 		var source = RouteReading.Source(document, merged, path, Work.Kinds);
 		<div class="four settings" id="merge-settings">
@@ -63,17 +63,21 @@
 		var source = RouteReading.Source(document, fine, AxisUse.Main, Work.Kinds);
 		var stages = Stages(fine);
 		var levers = fine.SwitchAxes.OrEmpty();
-		var (coarse, small, isOpen) = Split(fine, stages.Curved);
+		var pulled = Pulled(fine);
+		var isOpen = pulled is null || pulled >= (fine.SwitchThreshold ?? RouteKinds.SwitchThreshold);
+		var (coarse, small) = StageMath.Split(fine, stages.Curved, pulled);
 		<DetailsStage Work="Work" RouteId="@id" View="View" ReadOnly="ReadOnly" Input="stages.Scaled" IsUnsigned="source is DeviceAxisSourceDto { Mode: AxisMode.Unsigned }"
 		              Modifier="fine.Modifier" Path="@ModifierStages.Path(document, fine, string.Empty)" OnView="StateHasChanged" Label="Curve"
 		              OnInput="change => Simulate(source, change.Value, fine.Scale, fine.Offset, change.Fine)"
 		              Put="(changed, modifier) => RouteModifier.Replace(changed, id, route => ModifierStages.Set(route, string.Empty, modifier))"/>
 		<LiveStages RouteId="@id" Preview="preview" Simulated="stages with { Output = coarse }" OutputText="DetailsText.Live" OutputTip="What the coarse output receives."/>
+		<LiveParts RouteId="@id" OutputText="DetailsText.Live">
 		<div class="stages parts" id="fine-parts" title="Where the value goes for the simulated input. The page doesn't keep the lag between the two that the running profile has.">
 			<div><div class="d small">Coarse</div><div class="m" id="fine-coarse">@DetailsText.Live(coarse)</div></div>
 			<div><div class="d small">Fine</div><div class="m" id="fine-fine">@DetailsText.Live(small)</div></div>
 			<div class="wide"><div class="d small">Fine output</div><div class="small" id="fine-state">@(levers.IsEmpty ? "used for small values" : isOpen ? "lever pulled: used for small values" : "lever not pulled far enough")</div></div>
 		</div>
+		</LiveParts>
 		@if (source is not null)
 		{
 			<LiveSwitch RouteId="@id" Preview="preview"><DetailsSimulate Value="stages.Raw" OnChange="value => OnRaw(source, value)"/></LiveSwitch>
@@ -138,6 +142,7 @@
 			<div><div class="d small">Normalized</div><div class="m">@DetailsText.Live(normalized)</div></div>
 			<div class="wide"><div class="d small">Goes to</div><div class="m live" id="relative-target">@DetailsText.Live(Target(relative, normalized))</div></div>
 		</div>
+		<LiveParts RouteId="@id" OutputText="DetailsText.Live"/>
 		@if (source is not null)
 		{
 			<LiveSwitch RouteId="@id" Preview="preview"><DetailsSimulate Value="raw" OnChange="value => OnRaw(source, value)"/></LiveSwitch>
@@ -243,16 +248,6 @@
 		_ => string.Empty,
 	};
 
-	// As in the library's merge.
-	private static double Merge(MergeMode mode, double first, double second) => mode switch
-	{
-		MergeMode.Average => (first + second) * 0.5,
-		MergeMode.Min => Math.Min(first, second),
-		MergeMode.Max => Math.Max(first, second),
-		MergeMode.Multiply => first * second,
-		_ => first + second,
-	};
-
 	private AxisStages Stages(MergedAxisRouteDto merged, string path)
 	{
 		var input = path == RouteSources.Second ? merged.Second : merged.First;
@@ -271,26 +266,15 @@
 
 		var raw = Raw(source);
 		var normalized = AxisMath.Normalize(raw, source);
-		var scaled = normalized * (scale ?? 1.0) + (offset ?? 0.0);
-		var curved = StageMath.Apply(Work.Document, modifier, scaled, View.Inputs);
-		return new(raw, normalized, scaled, curved, Math.Clamp(curved, -1.0, 1.0));
+		var scaled = AxisArithmetic.Route(normalized, scale ?? 1.0, offset ?? 0.0);
+		var curved = StageMath.Apply(Work.Document, modifier, scaled, View.Inputs, Work.Kinds);
+		return new(raw, normalized, scaled, curved, AxisArithmetic.Output(curved));
 	}
 
-	/// <summary>Which of the two outputs gets the value, as the library's fine axis decides it, without its hysteresis.</summary>
-	private (double Coarse, double Fine, bool IsOpen) Split(FineAxisRouteDto fine, double value)
-	{
-		var levers = fine.SwitchAxes.OrEmpty();
-		var pulled = levers.IsEmpty ? 1.0 : levers.Max(lever => StageMath.Apply(Work.Document, lever, 0.0, View.Inputs));
-		var isOpen = levers.IsEmpty || pulled >= (fine.SwitchThreshold ?? RouteKinds.SwitchThreshold);
-		if (double.IsNaN(value) || !isOpen || Math.Abs(value) > fine.FineScale || fine.FineScale <= 0.0)
-		{
-			return (Math.Clamp(value, -1.0, 1.0), 0.0, isOpen);
-		}
-
-		var small = value / fine.FineScale;
-		return (0.0, Math.Abs(small) < (fine.FineDeadzone ?? 0.0) ? 0.0 : small, isOpen);
-	}
-
+	/// <summary>How far the levers of a fine axis are pulled: the one that is pulled furthest counts. Null without levers.</summary>
+	private double? Pulled(FineAxisRouteDto fine) => fine.SwitchAxes.OrEmpty() is { IsEmpty: false } levers
+		? Math.Clamp(levers.Max(lever => StageMath.Apply(Work.Document, lever, 0.0, View.Inputs, Work.Kinds)), 0.0, 1.0)
+		: null;
 	/// <summary>Where the input says the value should be.</summary>
 	private static double Target(AbsoluteRelativeRouteDto relative, double input)
 	{

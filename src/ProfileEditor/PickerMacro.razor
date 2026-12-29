@@ -1,5 +1,6 @@
 @* The steps of a macro route: when its input is pressed, and when it is released. *@
 @using Microsoft.JSInterop
+@implements IDisposable
 @inject IJSRuntime Js
 @{
 	var names = new RouteText(Work.Document);
@@ -16,13 +17,14 @@
 		</select>
 	</label>
 }
-<div class="macro-lists" id="macro-steps" @onpointermove="StepMoves" @onpointerup="OnStepUp" @onpointercancel="_Drag.Cancel">
+<LiveHeld RouteId="@Route.Id" Name="@((output, button) => names.Target(new OutputButtonTargetDto { Output = output, Button = button }).Name)" IsLine="true"/>
+<div class="macro-lists" id="macro-steps" @onpointermove="StepMoves" @onpointerup="OnStepUp" @onpointercancel="CancelDrag">
 @foreach (var isRelease in new[] { false, true })
 {
 	var steps = Steps(isRelease);
 	var listNumber = isRelease ? 1 : 0;
 	<div class="steps pick-steps" id="@ListId(isRelease)">
-		<div class="pick-steps-title" style="@_Drag.TitleStyle(listNumber, steps.Length)">
+		<div class="pick-steps-title" style="@(_Drag.TitleStyle(listNumber, steps.Length) ?? StepDrop.TitleStyle(StepDrop.Macro, listNumber, steps.Length))">
 			<span class="d">@Title(isRelease)</span>
 			@if (!ReadOnly)
 			{
@@ -40,11 +42,11 @@
 			var index = number;
 			var step = steps[index];
 			var isUnsupported = step.Kind == ModeStepKind.Unsupported;
-			<div class="pick-step" id="@StepId(isRelease, index)" data-about="@ModeSteps.About(Title(isRelease), index, step)" style="@_Drag.Style(listNumber, index, steps.Length)"
+			<div class="pick-step" id="@StepId(isRelease, index)" data-about="@ModeSteps.About(Title(isRelease), index, step)" style="@(_Drag.Style(listNumber, index, steps.Length) is { Length: > 0 } own ? own : StepDrop.Style(StepDrop.Macro, listNumber, index, steps.Length))"
 			     @onpointerdown="args => OnStepDown(args, listNumber, index)">
 				@* mode-grip: the page keeps its own Alt+Down away from these. *@
 				<button class="q pick-grip mode-grip" id="@GripId(isRelease, index)" disabled="@ReadOnly" aria-label="Move step" data-action="" @onkeydown="args => OnKey(args, isRelease, index)"
-				        title="Drag to reorder or move to the other list. Hold Ctrl to copy. Keyboard: Alt+Up or Alt+Down moves, Ctrl+D copies.">
+				        title="Drag to reorder, to the other list, or onto the steps of the mode at the left. Hold Ctrl to copy. Keyboard: Alt+Up or Alt+Down moves, Ctrl+D copies.">
 					<svg width="8" height="14" viewBox="0 0 8 14" aria-hidden="true"><path d="M1 2h2M5 2h2M1 7h2M5 7h2M1 12h2M5 12h2" stroke="currentColor" stroke-width="2"></path></svg>
 				</button>
 				@if (step.Kind is ModeStepKind.Tap or ModeStepKind.Press or ModeStepKind.Release)
@@ -96,14 +98,36 @@
 
 	// No handler without a drag. Otherwise the pane would render for every move of the mouse over it.
 	private EventCallback<PointerEventArgs> StepMoves =>
-		_Drag.Press is null ? default : EventCallback.Factory.Create<PointerEventArgs>(this, args => _Drag.Move(Js, args));
+		_Drag.Press is null ? default : EventCallback.Factory.Create<PointerEventArgs>(this, OnStepMove);
+
+	// Outside of its own lists the step can go on into the steps of the mode that is edited.
+	private void OnStepMove(PointerEventArgs args)
+	{
+		_Drag.Move(Js, args);
+		StepDrop.Set(_Drag.Press is { IsDragging: true, Target: null }
+			? StepDrop.Find(Js, args, StepDrop.Mode, (ModeSteps.Read(Work.Document, Work.Layer.OnActivated).Length, ModeSteps.Read(Work.Document, Work.Layer.OnDeactivated).Length))
+			: null);
+	}
+
+	private void OnDropChanged() => InvokeAsync(StateHasChanged);
+
+	private void CancelDrag()
+	{
+		_Drag.Cancel();
+		StepDrop.Set(null);
+	}
+
+	public void Dispose() => StepDrop.Changed -= OnDropChanged;
 
 	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
 	[Parameter, EditorRequired] public MacroRouteDto Route { get; set; } = null!;
 	[Parameter] public bool ReadOnly { get; set; }
 
-	protected override void OnInitialized() =>
+	protected override void OnInitialized()
+	{
 		_Drag = new("macro-steps", static list => ListId(list == 1), static (list, index) => StepId(list == 1, index), () => [Steps(false).Length, Steps(true).Length]);
+		StepDrop.Changed += OnDropChanged;
+	}
 
 	protected override void OnAfterRender(bool firstRender)
 	{
@@ -218,9 +242,18 @@
 
 	private void OnStepUp(PointerEventArgs args)
 	{
+		var press = _Drag.Press;
+		var other = StepDrop.Current;
+		StepDrop.Set(null);
 		if (_Drag.Up(args) is { Target: { } target } drag)
 		{
 			MoveStep(drag.List == 1, drag.Index, target == 1, drag.TargetIndex, drag.IsCopy);
+		}
+		else if (press is { IsDragging: true, Target: null } && other is { Pane: StepDrop.Mode } place)
+		{
+			var (routeId, layerId) = (Route.Id, Work.Layer.Id);
+			var isCopy = args.CtrlKey || args.MetaKey;
+			Work.Edit(document => StepLists.Move(document, StepListRef.OfRoute(routeId, press.List == 1), press.Index, StepListRef.OfMode(layerId, place.List == 1), place.Index, isCopy));
 		}
 	}
 

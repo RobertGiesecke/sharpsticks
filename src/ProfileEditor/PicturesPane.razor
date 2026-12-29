@@ -346,7 +346,8 @@
 			// Only if there is a zone to show for it: a route of a device without pictures needn't take those of another one away.
 			EditorTab.Routes => Current() is { } found && PictureZones.AliasOf(Work.Document, found.Group) is { } alias
 			                    && PictureZones.IsOnPicture(PictureEdits.Of(Work.Document, alias), found.Origin) ? alias : null,
-			EditorTab.Inputs => PictureZones.AliasOf(Work.Document, ControlsView.Of(Work).Inputs.Group),
+			// A state has no device. The one of the axis or button that it reads is shown for it.
+			EditorTab.Inputs => PictureZones.AliasOf(Work.Document, ControlsView.Of(Work).Inputs.Group is States.Group ? Current()?.Group : ControlsView.Of(Work).Inputs.Group),
 			EditorTab.Devices => DevicesView.Of(Work).Selected is { Section: DevicesSection.Inputs, Id: { } id } ? id : null,
 			_ => null,
 		};
@@ -362,9 +363,16 @@
 	private (string Group, string Origin)? Current() => Tab switch
 	{
 		EditorTab.Routes => Work.Route is { } route ? ControlsModel.Find(Work, route, outputs: false) : null,
-		EditorTab.Inputs => ControlsView.Of(Work).Inputs is { Group: { } group, Origin: { } origin } ? (group, origin) : null,
+		EditorTab.Inputs => ControlsView.Of(Work).Inputs is not { Group: { } group, Origin: { } origin } ? null
+			: group == States.Group ? InputOf(origin)
+			: (group, origin),
 		_ => null,
 	};
+
+	private (string Group, string Origin)? InputOf(string stateId) =>
+		States.Find(Work.Document, stateId) is { } state && States.Input(state) is { } input && ControlsModel.Find(Work, new RouteText(Work.Document).SourceOf(input)) is { } spot
+			? (spot.Group, spot.Origin)
+			: null;
 
 	private ZoneVm Describe(DeviceTab device, ImmutableArray<ControlLine> lines, DevicePicture picture, PictureZone zone, (string Group, string Origin)? current)
 	{
@@ -795,7 +803,7 @@
 		}
 
 		var alias = shown.Alias;
-		_Picker.Open(PickerControls.Input(Work, "Which control is this? Type a name to search", control => PictureEdits.Assigned(new() { Id = string.Empty }, alias, control).IsAssigned, picked =>
+		_Picker.Open(PickerControls.InputOf(Work, "Which control is this? Type a name to search", alias, control => PictureEdits.Assigned(new() { Id = string.Empty }, alias, control).IsAssigned, picked =>
 		{
 			Work.Edit(document => PictureEdits.ChangeZone(picked.Apply(document), alias, pictureId, zoneId, zone => PictureEdits.Assigned(zone, alias, picked.Value)));
 			return null;

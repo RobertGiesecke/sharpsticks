@@ -1,13 +1,18 @@
 @* One zone of a device picture: a link to its control that lights up while the control is used. While zones are edited it is what gets dragged. *@
 @inherits LivePart
-<a class="pz @(Zone.Shape == PictureZoneShape.Ellipse ? "round" : null) @(IsAxis ? "axis" : null) @(IsSelected ? "sel" : null) @(IsCurrent ? "cur" : null) @(_Level > 0.0 ? "lit" : null) @(Zone.IsAssigned ? null : "free")"
-   id="@Id" href="@Href" draggable="false" tabindex="0" data-zone="@Zone.Id" data-control="@Origin" data-action="" style="@Style" aria-label="@Label"
+<a class="pz @(Zone.Shape == PictureZoneShape.Ellipse ? "round" : null) @(IsAxis ? "axis" : null) @(Zone.Hat is null ? null : "hat") @(IsSelected ? "sel" : null) @(IsCurrent ? "cur" : null) @(_Level > 0.0 ? "lit" : null) @(Zone.IsAssigned ? null : "free")"
+   id="@Id" href="@Href" draggable="false" tabindex="0" data-zone="@Zone.Id" data-control="@Origin" data-hat="@Zone.Hat" data-action="" style="@Style" aria-label="@Label"
    title="@(IsEditing ? "Drag to move it, or its corner to resize it. Arrow keys move it, with Shift they resize it. (Delete removes it, Enter assigns a control)" : null)"
    @attributes="_Events" @onclick="args => OnPick.InvokeAsync(args)" @ondblclick="() => OnOpen.InvokeAsync()"
    @onpointerdown="args => OnDown.InvokeAsync((args, false))" @onpointerdown:stopPropagation="true">
 	@if (IsAxis && _Level > 0.0)
 	{
 		<i class="pz-level" style="@($"opacity:{_Level.ToString("0.##", CultureInfo.InvariantCulture)}")"></i>
+	}
+	@if (Zone.Hat is not null)
+	{
+		@* The ring of the lists, with its tick where the hat is pushed now and none at rest. *@
+		<LiveMark IsButton="true" IsHat="true" Hat="_Pushed" Style="@(_Pushed is null ? null : LiveMark.Lit)"/>
 	}
 	<span class="pz-label @(Zone.X + Zone.Width / 2.0 > 0.62 ? "left" : null)"><span class="pz-name">@Name</span>@if (Out.Length > 0)
 		{
@@ -22,6 +27,8 @@
 @code {
 	private Dictionary<string, object>? _Events;
 	private double _Level;
+	private HatDirection? _Pushed;
+	private HatDirection? _Last;
 
 	[CascadingParameter] public ControlCards? Cards { get; set; }
 
@@ -64,8 +71,10 @@
 	private string Style => string.Create(CultureInfo.InvariantCulture,
 		$"left:{Zone.X * 100.0:0.##}%;top:{Zone.Y * 100.0:0.##}%;width:{Zone.Width * 100.0:0.##}%;height:{Zone.Height * 100.0:0.##}%");
 
-	//TODO: a hat's zone lights up while any direction is active and shows which one, with the mark of the hats stream (ring with a tick) once that is in.
-	protected override string? Key => Origin is null ? null : LiveControl.KeyOf(Group, Origin);
+	// A hat has a line for each direction. Its zone follows the hat as a whole.
+	protected override string? Key => Zone.Hat is { } hat ? LiveControl.KeyOf(Group, LiveControls.HatOrigin(hat))
+		: Origin is null ? null
+		: LiveControl.KeyOf(Group, Origin);
 
 	protected override void OnParametersSet()
 	{
@@ -78,11 +87,22 @@
 
 	protected override bool Update()
 	{
-		var before = _Level;
+		var before = (_Level, _Pushed);
+		if (Zone.Hat is { } hat)
+		{
+			var pushed = Values?.Controls.Of(Group, LiveControls.HatOrigin(hat))?.Pushed;
+			_Last = pushed ?? _Last;
+
+			// A push can be too short to be seen. Then the tick stays where it was for a moment.
+			_Pushed = ShowsPress(pushed is not null) ? _Last : null;
+			_Level = _Pushed is null ? 0.0 : 1.0;
+			return (_Level, _Pushed) != before;
+		}
+
 		_Level = Origin is null || Values?.Controls.Of(Group, Origin)?.Value is not { } value ? 0.0
 			: !IsAxis ? ShowsPress(value != 0.0) ? 1.0 : 0.0
 			: Level(value, Rest);
-		return _Level != before;
+		return _Level != before.Item1;
 	}
 
 	/// <summary>How far an axis is from where it rests, in steps that can be seen. A hand that only lies on it doesn't count.</summary>

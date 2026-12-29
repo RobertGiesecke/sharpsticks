@@ -14,6 +14,9 @@ public readonly record struct AvailableInputDevice(
 	/// <see cref="Guid.Empty"/> when the backend has none.
 	public Guid InstanceGuid { get; init; }
 
+	/// <inheritdoc cref="InputDeviceIdentity.FormerInstanceGuid"/>
+	public Guid FormerInstanceGuid { get; init; }
+
 	/// How many hat switches it has, at most <see cref="HatStates.MaxHats"/>.
 	public uint HatCount { get; init; }
 

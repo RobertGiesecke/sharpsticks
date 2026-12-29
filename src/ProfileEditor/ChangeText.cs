@@ -27,7 +27,7 @@ public sealed record ChangeText(string Item, string Setting)
 				? new RouteText(document).Name(route)
 				: null, "Route"),
 			"curves" when id.Length > 0 => Find(document => document.Curves?.GetValueOrDefault(id)?.Name, "Curve"),
-			"computed" when id.Length > 0 => Find(document => document.Computed?.GetValueOrDefault(id) is { } source ? ComputedInputs.Name(source) : null, "Computed input"),
+			"computed" when id.Length > 0 => Find(document => document.Computed?.GetValueOrDefault(id) is { } source ? ComputedInputs.Name(document, source) : null, "Computed input"),
 			"layers" when id.Length > 0 => Find(document => ModeTree.Find(document.Layers ?? [], id) is { } layer ? ModeTree.Name(layer) : null, "Mode"),
 			"layerControls" when id.Length > 0 => "Mode switch",
 			"devices" when id.Length > 0 => Find(document => document.Devices?.GetValueOrDefault(id)?.Name, "Device"),

@@ -52,7 +52,8 @@ public interface IHandoverRuntime
 	/// What a runtime in another process needs to go on from here. Only while this one doesn't run, and before
 	/// <see cref="ReleaseOutputs"/>.
 	/// </summary>
-	RuntimeHandover CaptureHandover();
+	/// <param name="names">For the toggles and virtual sticks of the mouse that are to go along.</param>
+	RuntimeHandover CaptureHandover(HandoverNames? names = null);
 
 	/// <summary>
 	/// Takes the place of a runtime of another process that has given its output devices up, before the first frame:
@@ -61,5 +62,6 @@ public interface IHandoverRuntime
 	/// Then processes one frame and releases every output button that the other one held and this one doesn't.
 	/// </summary>
 	/// <param name="handover">From <see cref="CaptureHandover"/> of the other one.</param>
-	void TakeOver(RuntimeHandover handover);
+	/// <param name="names">What this runtime has under the names that the other one gave. A name that only one of them has is left out.</param>
+	void TakeOver(RuntimeHandover handover, HandoverNames? names = null);
 }

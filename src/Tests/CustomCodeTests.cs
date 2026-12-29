@@ -332,7 +332,7 @@ public sealed partial class CustomCodeTests : IDisposable
 
 		Assert.Null(Open("own"));
 		Assert.Null(Open("rider"));
-		Assert.Equal(untold, Open("passenger"));
+		Assert.Null(Open("passenger"));
 		Assert.Equal(untold, Open(CodePrograms.Files));
 		Assert.Equal(untold, Open(CodePrograms.Default));
 		// The system could run such a file.
@@ -343,7 +343,7 @@ public sealed partial class CustomCodeTests : IDisposable
 
 		Assert.Equal(
 			[
-				$"{tool}|--open|{solution}|{file}:7", $"rider|{solution}|--line|7|{file}", $"passenger|{solution}", $"files|{Path.GetDirectoryName(file)}", $"default|{file}",
+				$"{tool}|--open|{solution}|{file}:7", $"rider|{solution}|--line|7|{file}", $"passenger|{folder}|--file|{Path.Combine("Extensions", "Chord.cs")}|--caret|7:1", $"files|{Path.GetDirectoryName(file)}", $"default|{file}",
 				$"default|{solution}", $"files|{folder}",
 			], started);
 

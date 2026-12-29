@@ -35,20 +35,49 @@ public sealed class ListenClient : IDisposable
 	private readonly IDisposable[] _Listeners;
 	private readonly List<HeardControl> _Heard = [];
 
-	// By candidate: how often it was pressed in all, and how many of these presses were the page's own.
-	private readonly Dictionary<int, (int Presses, int Own)> _Presses = [];
+	// By candidate, for keys and mouse buttons: how often it was pressed in all, and how many of these presses count.
+	private readonly Dictionary<int, (int Presses, int Shown)> _Presses = [];
+
+	// Presses of keys and mouse buttons that may still turn out to be the page's own, or the way to it.
+	private readonly List<(ListenCandidate Candidate, int Count, TimeSpan At)> _Waiting = [];
+
+	// The keys that are down, by usage, and when the others were let go.
+	private readonly HashSet<int> _Down = [];
+	private readonly Dictionary<int, TimeSpan> _LetGo = [];
+	private readonly Func<TimeSpan>? _Clock;
+	private bool _HadFocus;
+	private TimeSpan? _FocusChanged;
+	private bool _IsWatching;
 	private int? _Round;
 	private bool _IsOver;
+
+	/// <summary>
+	/// A key or a mouse button counts only if the page had no focus for this long before it went down and gets
+	/// none for this long after: a click on another window is heard a moment after the focus is gone, and the click or
+	/// the keys that bring somebody back are heard before the focus is here.
+	/// </summary>
+	public static readonly TimeSpan FocusPause = TimeSpan.FromMilliseconds(300);
+
+	/// <summary>A key that changes windows together with another one counts as held for this long after it was let go, because the app reports both a moment late.</summary>
+	public static readonly TimeSpan SwitchPause = TimeSpan.FromMilliseconds(100);
 
 	/// <param name="host">The app.</param>
 	/// <param name="hasFocus">
 	/// Whether keys and clicks go to this page right now. The app can't tell them from others, so a key or a
-	/// mouse button that goes down then is the page's own and no answer.
+	/// mouse button that goes down then is the page's own and no answer (design, "Listening": "Ignore clicks and
+	/// keys that come from the editor page itself").
 	/// </param>
-	public ListenClient(HostConnection host, Func<bool> hasFocus)
+	/// <param name="clock">Any clock that only goes forward. Then <see cref="Settle"/> has to be called by whoever owns it. Null: the system's, and it looks by itself.</param>
+	// Keys and mouse buttons count while another window has the focus, and not while the page has it. The design says so
+	// twice: "Ignore clicks and keys that come from the editor page itself" ("Listening") and "Keyboard keys don't
+	// count while the filter box has the focus" (input pickers).
+	//TODO: only tried with simulated keys. Whether Alt and Tab, the Windows key and a click on the taskbar stay out with real ones has to be tried.
+	public ListenClient(HostConnection host, Func<bool> hasFocus, Func<TimeSpan>? clock = null)
 	{
 		_Host = host;
 		_HasFocus = hasFocus;
+		_Clock = clock;
+		_HadFocus = hasFocus();
 		_Listeners =
 		[
 			host.On(ListenMessages.ListeningType, OnListening), host.On(ListenMessages.CandidateType, OnCandidate), host.On(ListenMessages.EndedType, OnEnded),
@@ -73,16 +102,25 @@ public sealed class ListenClient : IDisposable
 	public HeardControl? Last { get; private set; }
 
 	/// <param name="accept">The kinds of controls that are wanted, as <c>listen.start</c> names them.</param>
-	public void Start(ImmutableArray<string> accept) => _ = AskAsync("listen.start", json =>
+	public void Start(ImmutableArray<string> accept)
 	{
-		json.WriteStartArray("accept");
-		foreach (var kind in accept)
+		// From the start, so that it is known when the focus went away before the first key.
+		if (accept.Contains(ListenMessages.NameOf(RuntimeControlKind.Key)) || accept.Contains(ListenMessages.NameOf(RuntimeControlKind.MouseButton)))
 		{
-			json.WriteStringValue(kind);
+			Watch();
 		}
 
-		json.WriteEndArray();
-	});
+		_ = AskAsync("listen.start", json =>
+		{
+			json.WriteStartArray("accept");
+			foreach (var kind in accept)
+			{
+				json.WriteStringValue(kind);
+			}
+
+			json.WriteEndArray();
+		});
+	}
 
 	/// <summary>Forgets what was found and listens anew. What is still on its way from before is dropped.</summary>
 	public void Clear()
@@ -90,7 +128,7 @@ public sealed class ListenClient : IDisposable
 		Last = null;
 		_Round = null;
 		_Heard.Clear();
-		_Presses.Clear();
+		Forget();
 		if (State == ListenState.Listening)
 		{
 			_ = AskAsync("listen.restart", null);
@@ -105,6 +143,7 @@ public sealed class ListenClient : IDisposable
 		}
 
 		_IsOver = true;
+		_Waiting.Clear();
 		foreach (var listener in _Listeners)
 		{
 			listener.Dispose();
@@ -145,18 +184,27 @@ public sealed class ListenClient : IDisposable
 
 	internal void OnListening(JsonElement message)
 	{
+		int round;
 		try
 		{
-			(_Round, Devices) = ListenMessages.ReadListening(message);
+			(round, Devices) = ListenMessages.ReadListening(message);
 		}
 		catch (Exception exception) when (exception is JsonException or KeyNotFoundException or InvalidOperationException)
 		{
 			return;
 		}
 
+		// Said again in the same round: a device was plugged in or pulled out. What was heard stays, also from one that is gone.
+		if (round == _Round)
+		{
+			Changed?.Invoke();
+			return;
+		}
+
+		_Round = round;
 		Last = null;
 		_Heard.Clear();
-		_Presses.Clear();
+		Forget();
 		(State, Failure) = (ListenState.Listening, null);
 		Changed?.Invoke();
 	}
@@ -191,21 +239,144 @@ public sealed class ListenClient : IDisposable
 		}
 		else if (control.Kind is RuntimeControlKind.Key or RuntimeControlKind.MouseButton)
 		{
-			var (presses, own) = _Presses.GetValueOrDefault(candidate.Number);
-			if (candidate.Presses > presses && _HasFocus())
-			{
-				own += candidate.Presses - presses;
-			}
-
-			_Presses[candidate.Number] = (candidate.Presses, own);
-			if (candidate.Presses <= own)
-			{
-				return;
-			}
-
-			candidate = candidate with { Presses = candidate.Presses - own };
+			Take(candidate);
+			return;
 		}
 
+		Show(candidate, device);
+	}
+
+	private void Forget()
+	{
+		_Presses.Clear();
+		_Waiting.Clear();
+		_Down.Clear();
+		_LetGo.Clear();
+	}
+
+	private TimeSpan Now => _Clock?.Invoke() ?? System.Diagnostics.Stopwatch.GetElapsedTime(0);
+
+	// The keys that change windows with another one: Alt with Tab or Escape, and the Windows key with nearly everything.
+	private static bool IsAlt(RuntimeControl control) => control is { Kind: RuntimeControlKind.Key, Number: 0xE2 or 0xE6 };
+	private static bool IsSystem(RuntimeControl control) => control is { Kind: RuntimeControlKind.Key, Number: 0xE3 or 0xE7 };
+
+	private bool IsDown(int usage, TimeSpan now) => _Down.Contains(usage) || _LetGo.TryGetValue(usage, out var at) && now - at < SwitchPause;
+
+	/// <summary>A key or a mouse button has done something.</summary>
+	private void Take(ListenCandidate candidate)
+	{
+		var now = Now;
+		var hasFocus = Look(now);
+		var control = candidate.Control;
+		var (presses, shown) = _Presses.GetValueOrDefault(candidate.Number);
+		var fresh = candidate.Presses - presses;
+		_Presses[candidate.Number] = (candidate.Presses, shown);
+		if (control.Kind == RuntimeControlKind.Key)
+		{
+			if (candidate.Held)
+			{
+				_Down.Add(control.Number);
+			}
+			else if (_Down.Remove(control.Number))
+			{
+				_LetGo[control.Number] = now;
+			}
+		}
+
+		if (fresh > 0 && !hasFocus && !(_FocusChanged is { } changed && now - changed < FocusPause) && !IsSystem(control))
+		{
+			var withAlt = control.Kind == RuntimeControlKind.Key && !IsAlt(control) && (IsDown(0xE2, now) || IsDown(0xE6, now));
+			var withSystem = control.Kind == RuntimeControlKind.Key && (IsDown(0xE3, now) || IsDown(0xE7, now));
+			if (withAlt || withSystem)
+			{
+				// Both are the way to another window, and Alt was down first.
+				_Waiting.RemoveAll(static waiting => IsAlt(waiting.Candidate.Control));
+			}
+			else
+			{
+				_Waiting.Add((candidate, fresh, now));
+			}
+		}
+
+		// The newest state of one that waits: whether it is still down.
+		for (var index = 0; index < _Waiting.Count; index++)
+		{
+			if (_Waiting[index].Candidate.Number == candidate.Number)
+			{
+				_Waiting[index] = _Waiting[index] with { Candidate = candidate };
+			}
+		}
+
+		Settle(now);
+	}
+
+	/// <summary>Notices when the focus comes or goes. True if the page has it.</summary>
+	private bool Look(TimeSpan now)
+	{
+		var hasFocus = _HasFocus();
+		if (hasFocus != _HadFocus)
+		{
+			(_HadFocus, _FocusChanged) = (hasFocus, now);
+			if (hasFocus)
+			{
+				// What was pressed a moment before the page got the focus has brought somebody here.
+				_Waiting.Clear();
+			}
+		}
+
+		return hasFocus;
+	}
+
+	/// <summary>Shows the presses that have waited long enough. Called often while something waits.</summary>
+	internal void Settle() => Settle(Now);
+
+	private void Settle(TimeSpan now)
+	{
+		Look(now);
+		for (var index = 0; index < _Waiting.Count;)
+		{
+			var (candidate, count, at) = _Waiting[index];
+
+			// Alt waits until it is let go: Tab may still follow.
+			if (now - at < FocusPause || IsAlt(candidate.Control) && _Down.Contains(candidate.Control.Number))
+			{
+				index++;
+				continue;
+			}
+
+			_Waiting.RemoveAt(index);
+			if (_Presses.TryGetValue(candidate.Number, out var known))
+			{
+				_Presses[candidate.Number] = known with { Shown = known.Shown + count };
+				Show(candidate with { Presses = known.Shown + count }, null);
+			}
+		}
+	}
+
+	/// <summary>Looks at the focus all the time, because it is when it changed that says which presses count.</summary>
+	private void Watch()
+	{
+		if (_Clock is null && !_IsWatching)
+		{
+			_IsWatching = true;
+			_ = WatchAsync();
+		}
+	}
+
+	private async Task WatchAsync()
+	{
+		while (!_IsOver)
+		{
+			await Task.Delay(ListenDetector.UpdatePause);
+			if (!_IsOver)
+			{
+				Settle();
+			}
+		}
+	}
+
+	private void Show(ListenCandidate candidate, ConnectedDevice? device)
+	{
 		var heard = Last = new HeardControl(candidate, device);
 		var at = _Heard.FindIndex(known => known.Candidate.Number == candidate.Number);
 		if (at < 0)

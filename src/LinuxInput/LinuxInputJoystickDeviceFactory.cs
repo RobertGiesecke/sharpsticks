@@ -4,6 +4,8 @@ public sealed class LinuxInputJoystickDeviceFactory : IJoystickDeviceFactory<Lin
 {
 	public static readonly LinuxInputJoystickDeviceFactory Instance = new();
 
+	public IHostInputFactory HostInput => LinuxHostInput.Instance;
+
 	public PooledList<LinuxInputJoystickDevice> EnumerateConnectedInputDevices() => OpenInputDevices(static _ => true);
 
 	public PooledList<LinuxInputJoystickDevice> OpenInputDevices(Func<InputDeviceIdentity, bool> isWanted)
@@ -14,7 +16,7 @@ public sealed class LinuxInputJoystickDeviceFactory : IJoystickDeviceFactory<Lin
 		{
 			foreach (var info in infos)
 			{
-				if (!isWanted(new() { ProductName = info.ProductName, ProductGuid = info.ProductGuid, InstanceGuid = info.InstanceGuid }))
+				if (!isWanted(new() { ProductName = info.ProductName, ProductGuid = info.ProductGuid, InstanceGuid = info.InstanceGuid, FormerInstanceGuid = info.FormerInstanceGuid }))
 				{
 					continue;
 				}
@@ -54,6 +56,7 @@ public sealed class LinuxInputJoystickDeviceFactory : IJoystickDeviceFactory<Lin
 					(uint)info.ButtonCodes.Length)
 				{
 					InstanceGuid = info.InstanceGuid,
+					FormerInstanceGuid = info.FormerInstanceGuid,
 					HatCount = (uint)info.Hats,
 					InstanceName = info.InstanceName,
 					EventPath = info.EventPath,

@@ -1,0 +1,106 @@
+@* The programs with a version of a profile in them: how many stay, what they need, and those that there are. *@
+@implements IDisposable
+<section class="settings-section" id="settings-programs" aria-labelledby="settings-programs-title">
+	<h2 id="settings-programs-title">Programs of versions</h2>
+	<p class="d">Each version that you apply with extensions gets a program of its own, which also runs without SharpSticks. For other profiles, you can make one here or in the details of a version.</p>
+	@if (Settings.NoPrograms is { } why)
+	{
+		<p class="d" id="settings-programs-none">@why</p>
+	}
+	else if (!Settings.KnowsPrograms)
+	{
+		<p class="d">Looking for them…</p>
+	}
+	else
+	{
+		@if (!Settings.HasSdk)
+		{
+			<div class="settings-missing" id="settings-no-sdk">
+				<span>The .NET 11 SDK is missing on this PC. Without it, no program can be made and no extension can be used.</span>
+				<a class="q" href="https://dotnet.microsoft.com/download" target="_blank" rel="noreferrer" title="Opens the website of Microsoft in a new tab.">Get the .NET SDK</a>
+				<button class="q" data-action="Look for the .NET SDK again" title="After it was installed." @onclick="Settings.ReloadProgramsAsync">Look again</button>
+			</div>
+		}
+		else if (!Settings.HasNative)
+		{
+			<div class="settings-missing" id="settings-no-native">
+				<span>The C++ build tools are missing on this PC. Programs then need the .NET runtime and start slower, and profiles without extensions can’t get one. Install @Settings.NativeTools.</span>
+				<button class="q" data-action="Look for the C++ build tools again" title="After they were installed." @onclick="Settings.ReloadProgramsAsync">Look again</button>
+			</div>
+		}
+		<label class="settings-line" title="The running program, the last one that worked and those you asked for always stay. With a smaller number, the oldest ones are deleted at once.">
+			<span>Programs to keep for each profile</span>
+			<input class="f m" id="settings-kept-programs" type="number" @key="_Entry" min="1" step="1" data-action="Edit how many programs of versions to keep" value="@Settings.KeptPrograms" @onchange="KeepAsync"/>
+		</label>
+		<p id="settings-programs-size">@(Settings.Total == 0 ? "There are no programs yet." : $"{Settings.Total} {(Settings.Total == 1 ? "program uses" : "programs use")} {MadeProgram.SizeText(Settings.TotalSize)}.")</p>
+		@foreach (var profile in Start.Profiles())
+		{
+			var made = Settings.ProgramsOf(profile.Id);
+			var whyNot = WhyNot(made);
+			<div class="settings-profile" data-profile="@profile.Id" data-about="@profile.Name" @key="profile.Id">
+				<div class="settings-line">
+					<b>@profile.Name</b>
+					@if (made.IsMaking)
+					{
+						<span class="d settings-making">Making a program…</span>
+					}
+					else
+					{
+						<button class="q settings-make" data-action="Make a program of the applied version" data-why="@whyNot" disabled="@(whyNot is not null)"
+						        title="@(whyNot is null ? "Make a program of the version that was applied last. It runs without SharpSticks, and stays until you delete it or its version." : $"It can’t be made: {whyNot}.")"
+						        @onclick="() => Commands.Try(() => Settings.MakeAsync(profile.Id, null))">Make a program</button>
+					}
+				</div>
+				@foreach (var program in made.Programs)
+				{
+					var label = program.Label(DateTime.Now);
+					<div class="settings-program" data-program="@program.Key" data-about="@($"{label}, {profile.Name}")" @key="program.Key">
+						<span class="settings-name" title="@label">@label</span>
+						<span class="d" title="@(program.IsNative ? "Runs on a PC without .NET." : "Needs the .NET 11 runtime.")">@(program.IsNative ? "native" : "needs .NET")</span>
+						<span class="d m">@MadeProgram.SizeText(program.Size)</span>
+						<span class="@(program.IsRunning ? "live" : program.IsBroken ? "bad" : "d")" title="@(program.IsBroken ? "It didn’t start, so the profile runs without it." : null)">@(program.IsRunning ? "running" : program.IsBroken ? "doesn’t start" : program.IsAsked ? "made for you" : null)</span>
+						<button class="q" data-action="Show the program in its folder" title="Show the program in its folder." @onclick="() => Commands.Try(() => Settings.ShowAsync(profile.Id, program))">Show</button>
+						<button class="q" data-action="Delete the program" data-why="the profile runs in it" disabled="@program.IsRunning" title="@(program.IsRunning ? "The profile runs in it now." : "Delete the program. The version stays, and a program can be made of it again.")"
+						        @onclick="() => Commands.Try(() => Settings.DeleteAsync(profile.Id, program))">Delete</button>
+					</div>
+				}
+			</div>
+		}
+	}
+</section>
+
+@code {
+	// Another one makes the field new, which takes away what was typed and can't be used.
+	private int _Entry;
+
+	[CascadingParameter] public AppCommands Commands { get; set; } = null!;
+	[CascadingParameter] public StartCommands Start { get; set; } = null!;
+
+	private AppSettings Settings => Commands.Settings;
+
+	protected override void OnInitialized()
+	{
+		Settings.Changed += StateHasChanged;
+		_ = Settings.NeedProgramsAsync();
+	}
+
+	public void Dispose() => Settings.Changed -= StateHasChanged;
+
+	private string? WhyNot(MadePrograms made) =>
+		!Settings.HasSdk ? "the .NET 11 SDK is missing"
+		: made.Applied is null ? "nothing was applied in this profile yet"
+		: made.Of(made.Applied) is { IsBroken: false } ? "the applied version has one"
+		: null;
+
+	private Task KeepAsync(ChangeEventArgs args) => Commands.Try(async () =>
+	{
+		if (int.TryParse(args.Value as string, out var count) && count >= 1)
+		{
+			await Settings.KeepProgramsAsync(count);
+		}
+		else
+		{
+			_Entry++;
+		}
+	});
+}

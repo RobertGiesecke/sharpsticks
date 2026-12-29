@@ -100,11 +100,12 @@ public sealed class ListenClientTests
 
 	private bool _HasFocus;
 	private int _Changes;
+	private double _Now;
 
 	private ListenClient Client()
 	{
 		// Not connected: what it asks goes nowhere.
-		var client = new ListenClient(new HostConnection(), () => _HasFocus);
+		var client = new ListenClient(new HostConnection(), () => _HasFocus, () => FromMilliseconds(_Now));
 		client.Changed += () => _Changes++;
 		return client;
 	}
@@ -117,8 +118,30 @@ public sealed class ListenClientTests
 	private static JsonElement Axis(int round, int candidate, int device, string axis, double travel) => Json(
 		$$"""{ "type": "listen.candidate", "round": {{round}}, "candidate": {{candidate}}, "device": { "number": {{device}}, "productName": "?" }, "control": { "kind": "axis", "axis": "{{axis}}" }, "travel": {{travel.ToString(System.Globalization.CultureInfo.InvariantCulture)}}, "t": 12.5 }""");
 
-	private static JsonElement Key(int candidate, int presses) => Json(
-		$$"""{ "type": "listen.candidate", "round": 3, "candidate": {{candidate}}, "control": { "kind": "key", "key": "F5" }, "held": true, "presses": {{presses}}, "t": 1 }""");
+	private static JsonElement Key(int candidate, int presses, string key = "F5", bool held = true) => Json(
+		$$"""{ "type": "listen.candidate", "round": 3, "candidate": {{candidate}}, "control": { "kind": "key", "key": "{{key}}" }, "held": {{(held ? "true" : "false")}}, "presses": {{presses}}, "t": 1 }""");
+
+	private static JsonElement Mouse(int candidate, int presses) => Json(
+		$$"""{ "type": "listen.candidate", "round": 3, "candidate": {{candidate}}, "control": { "kind": "mouseButton", "button": "left" }, "held": true, "presses": {{presses}}, "t": 1 }""");
+
+	/// <summary>Time goes by, and the client looks as often as it does in the page.</summary>
+	private void Wait(ListenClient client, double ms)
+	{
+		for (var end = _Now + ms; _Now < end;)
+		{
+			_Now += 50;
+			client.Settle();
+		}
+	}
+
+	private ListenClient Listening_(bool hasFocus)
+	{
+		_HasFocus = hasFocus;
+		var client = Client();
+		client.OnListening(Json(Listening));
+		Wait(client, 1000);
+		return client;
+	}
 
 	[Fact]
 	public void ItListens_OnceTheAppSaysWhatTo()
@@ -180,16 +203,106 @@ public sealed class ListenClientTests
 	[Fact]
 	public void AKeyThatThePageGotItself_IsNoAnswer()
 	{
-		using var client = Client();
-		client.OnListening(Json(Listening));
+		using var client = Listening_(hasFocus: true);
 
-		_HasFocus = true;
 		client.OnCandidate(Key(1, 1));
+		Wait(client, 1000);
 		Assert.Empty(client.Heard);
 
 		_HasFocus = false;
+		Wait(client, 1000);
 		client.OnCandidate(Key(1, 2));
+		Assert.Empty(client.Heard);
+		Wait(client, 300);
+
 		Assert.Equal((null, 1), (client.Heard[0].Device, client.Heard[0].Candidate.Presses));
+		client.OnCandidate(Key(1, 3));
+		Wait(client, 300);
+		Assert.Equal(2, Assert.Single(client.Heard).Candidate.Presses);
+	}
+
+	[Fact]
+	public void TheClickThatLeavesThePage_AndTheOneThatComesBack_AreNoAnswers()
+	{
+		using var client = Listening_(hasFocus: true);
+
+		// The app reports the click on another window a moment after the focus is gone.
+		_HasFocus = false;
+		Wait(client, 50);
+		client.OnCandidate(Mouse(1, 1));
+		Wait(client, 1000);
+		Assert.Empty(client.Heard);
+
+		// And the click on the page before the browser says that it has the focus.
+		client.OnCandidate(Mouse(1, 2));
+		Wait(client, 100);
+		_HasFocus = true;
+		Wait(client, 1000);
+		Assert.Empty(client.Heard);
+
+		_HasFocus = false;
+		Wait(client, 1000);
+		client.OnCandidate(Mouse(1, 3));
+		Wait(client, 300);
+		Assert.Equal(1, Assert.Single(client.Heard).Candidate.Presses);
+	}
+
+	[Fact]
+	public void AltAndTab_AreTheWayToAnotherWindow_HoweverLongTheyTake()
+	{
+		using var client = Listening_(hasFocus: false);
+
+		client.OnCandidate(Key(1, 1, "LeftAlt"));
+		Wait(client, 2000);
+		Assert.Empty(client.Heard);
+		client.OnCandidate(Key(2, 1, "Tab"));
+		Wait(client, 2000);
+		client.OnCandidate(Key(2, 1, "Tab", held: false));
+		client.OnCandidate(Key(1, 1, "LeftAlt", held: false));
+		Wait(client, 2000);
+
+		Assert.Empty(client.Heard);
+	}
+
+	[Fact]
+	public void AltByItself_IsAnAnswer_OnceItIsLetGo()
+	{
+		using var client = Listening_(hasFocus: false);
+
+		client.OnCandidate(Key(1, 1, "LeftAlt"));
+		Wait(client, 1000);
+		Assert.Empty(client.Heard);
+		client.OnCandidate(Key(1, 1, "LeftAlt", held: false));
+		Wait(client, 150);
+		client.OnCandidate(Key(2, 1, "Tab"));
+		Wait(client, 300);
+
+		Assert.Equal([0xE2, 0x2B], client.Heard.Select(static heard => heard.Control.Number));
+	}
+
+	[Fact]
+	public void TheWindowsKey_AndWhatIsPressedWithIt_AreNoAnswers()
+	{
+		using var client = Listening_(hasFocus: false);
+
+		client.OnCandidate(Key(1, 1, "LeftGui"));
+		client.OnCandidate(Key(2, 1, "D"));
+		Wait(client, 1000);
+
+		Assert.Empty(client.Heard);
+	}
+
+	[Fact]
+	public void Clear_ForgetsWhatWaits()
+	{
+		using var client = Listening_(hasFocus: false);
+		client.OnCandidate(Key(1, 1));
+
+		client.Clear();
+		client.OnListening(Json(Listening.Replace("\"round\": 3", "\"round\": 4")));
+		Wait(client, 1000);
+
+		Assert.Empty(client.Heard);
 	}
 
 	[Fact]

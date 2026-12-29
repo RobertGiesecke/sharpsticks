@@ -175,6 +175,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 				_Controls =
 				[
 					.._Devices.SelectMany(static device => JoystickControls.Of(device)),
+					..MissingControls(),
 					.._MouseAxisSlots.Select(static slot => new RuntimeControl(RuntimeControlKind.MouseAxis, 0, (int)slot.Axis)).Distinct(),
 					.._MouseButtonSlots.Concat(_Unused?.MouseButtons ?? [])
 						.Select(static slot => new RuntimeControl(RuntimeControlKind.MouseButton, 0, slot.Button.Index)),
@@ -185,6 +186,34 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 			}
 
 			return _Controls;
+		}
+	}
+
+	/// <summary>
+	/// Of a device that was missing when the runtime was built, nobody knows what it has. What the routes read on it is
+	/// known, so that is listed: not available until the device comes, and with values from then on.
+	/// </summary>
+	private IEnumerable<RuntimeControl> MissingControls()
+	{
+		for (var index = _Devices.Length; index < _DeviceSlotIds.Length; index++)
+		{
+			var (at, id) = (index, _DeviceSlotIds[index]);
+			foreach (var axis in _JoystickAxisSlots.Where(slot => slot.DeviceIndex == at).Select(static slot => slot.Binding.Axis).Distinct().Order())
+			{
+				yield return new(RuntimeControlKind.Axis, id, (int)axis);
+			}
+
+			foreach (var button in _JoystickButtonSlots.Where(slot => slot.DeviceIndex == at).Select(static slot => slot.ButtonNumber).Distinct().Order())
+			{
+				yield return new(RuntimeControlKind.Button, id, button);
+			}
+
+			// Four bits for each hat, see HatStates.Test.
+			foreach (var hat in _JoystickHatSlots.Where(slot => slot.DeviceIndex == at)
+				         .Select(static slot => System.Numerics.BitOperations.TrailingZeroCount(slot.Mask) / 4 + 1).Distinct().Order())
+			{
+				yield return new(RuntimeControlKind.Hat, id, hat);
+			}
 		}
 	}
 

@@ -1,0 +1,270 @@
+@* What a computed input would give: the app makes it once and keeps it while this is shown, and the inputs it reads are moved here. *@
+@using System.Diagnostics
+@using System.Net.WebSockets
+@using System.Text.Json
+@using System.Text.Json.Nodes
+@implements IAsyncDisposable
+<div class="custom-try source-try" id="source-try" title="What this input would give. The inputs it reads are moved only here, not on your devices and not in the profile.">
+	<div class="custom-try-row"><span class="d">Would give</span><span class="@(_IsStopped ? "bad small" : "m")" id="source-out">@(_Note ?? OutputText)</span></div>
+	@if (_Note is null)
+	{
+		@foreach (var input in Inputs)
+		{
+			<div class="custom-try-row" data-try="@input.Name" data-about="only here, not in the profile">
+				<span class="d nm">@input.Label</span>
+				@if (input.IsButton)
+				{
+					<label class="check" title="Hold this button. Only here, not in the profile."><input type="checkbox" data-action="@($"{(_Held.GetValueOrDefault(input.Name) != 0 ? "Release" : "Hold")} {input.Label} to try the input")"
+						checked="@(_Held.GetValueOrDefault(input.Name) != 0)" @onchange="args => Move(input.Name, args.Value is true ? 1 : 0)"/> held</label>
+				}
+				else
+				{
+					<input type="range" aria-label="@input.Label" title="Move this input. Only here, not in the profile." data-action="@($"Move {input.Label} to try the input")" min="@(input.IsUnsigned ? "0" : "-1")" max="1" step="0.01"
+					       value="@DetailsText.Number(_Held.GetValueOrDefault(input.Name))"
+					       @oninput="args => { if (double.TryParse(args.Value?.ToString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var value)) { Move(input.Name, value); } }"/>
+				}
+			</div>
+		}
+	}
+</div>
+
+@code {
+	private static readonly TimeSpan _Pause = TimeSpan.FromMilliseconds(40);
+	private static readonly TimeSpan _SettingsDelay = TimeSpan.FromMilliseconds(250);
+	private static readonly TimeSpan _SettleTime = TimeSpan.FromSeconds(1);
+
+	private sealed record TriedInput(string Name, string Label, bool IsButton, bool IsUnsigned);
+
+	/// <summary>Everything that the open input depends on.</summary>
+	private sealed record Wish(CustomCode? Code, string Id, string Text, DateTimeOffset? LoadedAt, bool IsReady);
+
+	private Wish? _Wish;
+	private long _WishedAt;
+	private Wish? _Done;
+	private long? _Instance;
+	private bool _IsContinuous;
+	private bool _IsStopped;
+	private bool _IsOver;
+	private string? _Note;
+	private double? _Output;
+	private long _SteppedAt;
+	private long _MovedAt;
+	private readonly Dictionary<string, double> _Moves = [];
+	private readonly Dictionary<string, double> _Held = [];
+
+	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+
+	/// <summary>The id under <c>computed</c>.</summary>
+	[Parameter, EditorRequired] public string Id { get; set; } = null!;
+
+	[Parameter, EditorRequired] public ComputedSourceDto Source { get; set; } = null!;
+
+	/// <summary>It gives the value of an axis. Otherwise it is a button.</summary>
+	[Parameter] public bool IsAxis { get; set; }
+
+	private string OutputText => _Output is not { } output ? "…"
+		: !double.IsFinite(output) ? "no number"
+		: IsAxis ? DetailsText.Live(output)
+		: output != 0.0 ? "pressed" : "not pressed";
+
+	protected override void OnParametersSet()
+	{
+		var path = ComputedInputs.Path(Id);
+		// One of the library needs no code.
+		var isBuilt = Work.Custom?.Status is not (CustomBuildStatus.Building or CustomBuildStatus.Failed);
+		var isRight = !Work.Problems.Any(problem => problem.Severity == ProblemSeverity.Error && problem.Path.StartsWith(path, StringComparison.Ordinal));
+		var wish = new Wish(Work.Code, Id, $"{Source.Type}|{Source.Package}|{Source.Inverted}|{Source.Settings.ToJsonString()}", Work.Custom?.Loaded?.LoadedAt, isRight && isBuilt);
+		if (_Wish != wish)
+		{
+			(_Wish, _WishedAt) = (wish, Stopwatch.GetTimestamp());
+			if (!wish.IsReady)
+			{
+				(_Output, _IsStopped) = (null, false);
+				_Note = isRight ? "once your code builds" : "once the settings are right";
+			}
+		}
+	}
+
+	protected override void OnAfterRender(bool firstRender)
+	{
+		if (firstRender)
+		{
+			_ = FollowAsync();
+		}
+	}
+
+	public async ValueTask DisposeAsync()
+	{
+		_IsOver = true;
+		await CloseAsync();
+	}
+
+	/// <summary>The only one that asks the host, one question after the other.</summary>
+	private async Task FollowAsync()
+	{
+		while (!_IsOver)
+		{
+			try
+			{
+				if (await LookAsync() && !_IsOver)
+				{
+					StateHasChanged();
+				}
+			}
+			catch (HostException exception) when (exception.Code == "source.unknown")
+			{
+				// Opened again in the next turn.
+				(_Instance, _Done) = (null, null);
+			}
+			catch (HostException exception)
+			{
+				(_Output, _IsStopped) = (null, true);
+				_Note = exception.Code is ModifierFailure.ThrownCode or "custom.crashed" or "custom.timeout"
+					? "Stopped by an error. Another setting or a reload of your code starts it again."
+					: exception.Code == "request.unknown" ? "This app can't try inputs yet."
+					: CustomErrors.Message(exception, Work);
+				StateHasChanged();
+			}
+			catch (Exception exception) when (exception is WebSocketException or OperationCanceledException or ObjectDisposedException or InvalidOperationException)
+			{
+				// The page says that the connection is gone.
+				return;
+			}
+
+			await Task.Delay(_Pause);
+		}
+	}
+
+	/// <returns>Something looks different now.</returns>
+	private async Task<bool> LookAsync()
+	{
+		if (_Wish is not { IsReady: true, Code: { } code } wish)
+		{
+			return false;
+		}
+
+		if (_Done != wish)
+		{
+			if (_Output is not null && Stopwatch.GetElapsedTime(_WishedAt) < _SettingsDelay)
+			{
+				return false;
+			}
+
+			// Another input has its own state.
+			if (_Done is not null && (_Done.Code != wish.Code || _Done.Id != wish.Id))
+			{
+				await CloseAsync();
+			}
+
+			var isOther = _Instance is null || _Done?.LoadedAt != wish.LoadedAt || _IsStopped;
+			_Done = wish;
+			var opened = _Instance is { } open ? await code.SetSourceAsync(open, wish.Id) : await code.OpenSourceAsync(wish.Id);
+			(_Instance, _IsContinuous, _IsStopped, _Note) = (opened.Instance, opened.IsContinuous, false, null);
+			if (_IsOver)
+			{
+				// Closed meanwhile, before the number was known.
+				await CloseAsync();
+				return false;
+			}
+
+			if (opened.HasFailed)
+			{
+				throw new HostException(ModifierFailure.ThrownCode, string.Empty);
+			}
+
+			if (isOther)
+			{
+				_Moves.Clear();
+				_Held.Clear();
+			}
+			else
+			{
+				// It starts over with other settings, and what is held here is held for it too.
+				foreach (var (name, value) in _Held)
+				{
+					_Moves.TryAdd(name, value);
+				}
+			}
+
+			await StepAsync(code, opened.Instance);
+			return true;
+		}
+
+		if (_Instance is not { } instance || _IsStopped)
+		{
+			return false;
+		}
+
+		if (_Moves.Count == 0 && (!_IsContinuous || Stopwatch.GetElapsedTime(_MovedAt) > _SettleTime))
+		{
+			return false;
+		}
+
+		var before = _Output;
+		await StepAsync(code, instance);
+		return !Equals(before, _Output);
+	}
+
+	private async Task StepAsync(CustomCode code, long instance)
+	{
+		var known = Inputs.Select(static input => input.Name).ToHashSet();
+		var moves = _Moves.Where(move => known.Contains(move.Key)).ToDictionary();
+		_Moves.Clear();
+		var elapsedMs = _SteppedAt == 0 ? 4.0 : Math.Clamp(Stopwatch.GetElapsedTime(_SteppedAt).TotalMilliseconds, 1.0, 1000.0);
+		_SteppedAt = Stopwatch.GetTimestamp();
+		var output = await code.StepSourceAsync(instance, moves, elapsedMs);
+		if (moves.Count > 0 || _Output is not { } last || !(Math.Abs(output - last) < 0.0005))
+		{
+			_MovedAt = Stopwatch.GetTimestamp();
+		}
+
+		_Output = output;
+	}
+
+	private async Task CloseAsync()
+	{
+		if (_Instance is { } instance && _Done?.Code is { } code)
+		{
+			(_Instance, _Output) = (null, null);
+			await code.ClosePartAsync(instance, isSource: true);
+		}
+	}
+
+	/// <summary>The inputs that it reads itself.</summary>
+	private List<TriedInput> Inputs
+	{
+		get
+		{
+			var inputs = new List<TriedInput>();
+			var values = Source.Settings;
+			if (ComputedInputs.Schema(Work.Kinds, Source) is not { } schema)
+			{
+				return inputs;
+			}
+
+			foreach (var setting in schema.Properties.OrEmpty())
+			{
+				if (setting.List || values[setting.Name] is not JsonObject value)
+				{
+					continue;
+				}
+
+				switch (setting.Value)
+				{
+					case CustomValueKinds.ButtonSource:
+						inputs.Add(new(setting.Name, CustomText.Label(setting), true, false));
+						break;
+					case CustomValueKinds.AxisSource when Text(value, "kind") == "axis":
+						inputs.Add(new(setting.Name, CustomText.Label(setting), false, Text(value, "mode") == "unsigned"));
+						break;
+				}
+			}
+
+			return inputs;
+
+			static string? Text(JsonObject json, string name) => json[name] is JsonValue text && text.TryGetValue<string>(out var word) ? word : null;
+		}
+	}
+
+	private void Move(string name, double value) => _Moves[name] = _Held[name] = value;
+}

@@ -7,7 +7,10 @@
 	<LiveBar Class="rt-bar" Route="View.Route" IsButton="LiveMark.Of(View.Route)" Hat="LiveMark.HatOf(View.Route)"/>
 	<span class="nm @(View.NoteEnd is null ? null : "rt-struck")" role="gridcell"><ControlLink End="View.InputEnd" Text="@View.Input" Hits="InputHits" IsTabStop="Selected" IsInRow="true"/> <CardText Class="d small" Of="@(View.Device.Length == 0 ? null : CardSubject.OfDevice(View.InputEnd))">@View.Device</CardText></span>
 	<span class="d" aria-hidden="true">→</span>
-	<span class="nm @(View.IsBlocked ? "bad" : null)" role="gridcell" title="@(View.OutputEnd?.Links.Any() == true ? null : View.Output)"><ControlLink End="View.OutputEnd" Text="@View.Output" Hits="OutputHits" IsTabStop="Selected" IsInRow="true"/></span>
+	<span class="nm @(View.IsBlocked ? "bad" : null)" role="gridcell" title="@(View.OutputEnd?.Links.Any() == true ? null : View.Output)"><ControlLink End="View.OutputEnd" Text="@View.Output" Hits="OutputHits" IsTabStop="Selected" IsInRow="true"/>@if (View.HeldName is { } heldName)
+		{
+			<LiveHeld RouteId="@View.Route.Id" Name="heldName" Class="small"/>
+		}</span>
 	<span class="rt-shape" role="gridcell">
 		@if (View.Spark is not null)
 		{

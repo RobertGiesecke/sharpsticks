@@ -14,7 +14,7 @@ public sealed class ModifierStageTests
 
 	private static ProfileDocument Document(string curves = "") => ProfileJson.Parse(Json(AxisRoute(), curves: curves));
 
-	private static StageInputs Inputs(double lever = 0.0, bool held = false) => new(_ => lever, _ => held);
+	private static StageInputs Inputs(double lever = 0.0, bool held = false) => new(_ => lever * 2.0 - 1.0, _ => held);
 
 	[Fact]
 	public void NoModifier_IsAStraightLine_AndACurveIsItsCurve()
@@ -39,8 +39,51 @@ public sealed class ModifierStageTests
 		var wrapped = ModifierStages.WhileHeld(Half, Button);
 		Assert.Equal([Button], wrapped.Buttons);
 		Assert.Same(Half, wrapped.NotPressed);
-		Assert.Null(wrapped.Pressed);
+		Assert.Equal(new CurveDto(), wrapped.Pressed);
 		Assert.Same(Half, ModifierStages.WithoutButtons(wrapped));
+	}
+
+	[Fact]
+	public void WithoutAHeldSide_TheButtonChangesNothing_AsInARunningProfile()
+	{
+		var modifier = new WhenPressedDto { Buttons = [Button], NotPressed = Half };
+		Assert.Same(Half, ModifierStages.WhenHeld(modifier));
+		Assert.Equal(0.5, StageMath.Apply(Document(), modifier, 1.0, Inputs(held: true)), 6);
+
+		// A straight line is written out, or it would be no straight line.
+		Assert.Equal(1.0, StageMath.Apply(Document(), ModifierStages.WithSide(modifier, held: true, null), 1.0, Inputs(held: true)), 6);
+	}
+
+	[Fact]
+	public void AStatefulBlend_IsAsAfterALongTimeWithTheLeverThere()
+	{
+		var blend = new BlendedCurveDto { Normal = new CurveDto(), Precision = Half, Factors = [ModifierStages.ValueOf(Lever)], Stateful = true, LeverSmoothingMs = 200 };
+		Assert.Equal(0.75, StageMath.Apply(Document(), blend, 1.0, Inputs(lever: 0.5)), 6);
+		Assert.Equal(0.5, StageMath.Share(Document(), blend, Inputs(lever: 0.5)), 6);
+	}
+
+	[Fact]
+	public void AMerge_IsTheLibrarys()
+	{
+		Assert.Equal(1.0, StageMath.Merge(InputAbstractions.MergeMode.Sum, 0.7, 0.6), 6);
+		Assert.Equal(0.5, StageMath.Merge(InputAbstractions.MergeMode.Sum, 1.5, -1.0), 6);
+		Assert.Equal(0.65, StageMath.Merge(InputAbstractions.MergeMode.Average, 0.7, 0.6), 6);
+		Assert.Equal(0.42, StageMath.Merge(InputAbstractions.MergeMode.Multiply, 0.7, 0.6), 6);
+		Assert.True(double.IsNaN(StageMath.Merge(InputAbstractions.MergeMode.Max, 0.7, double.NaN)));
+	}
+
+	[Fact]
+	public void AFineAxis_SendsSmallValuesToItsFineOutput_WhileTheLeverIsPulled()
+	{
+		var target = new AxisTargetDto { Output = "vjoy", Axis = InputAbstractions.Axis.X };
+		var fine = new FineAxisRouteDto { Id = "f", Layer = "main", Source = Lever, Coarse = target, Fine = target with { Axis = InputAbstractions.Axis.Y }, FineScale = 0.2 };
+		Assert.Equal((0.0, 0.5), Rounded(StageMath.Split(fine, 0.1, null)));
+		Assert.Equal((0.5, 0.0), Rounded(StageMath.Split(fine, 0.5, null)));
+		Assert.Equal((0.1, 0.0), Rounded(StageMath.Split(fine, 0.1, 0.5)));
+		Assert.Equal((0.0, 0.5), Rounded(StageMath.Split(fine, 0.1, 1.0)));
+		Assert.True(double.IsNaN(StageMath.Split(fine with { FineScale = 0.0 }, 0.1, null).Coarse));
+
+		static (double, double) Rounded((double Coarse, double Fine) split) => (Math.Round(split.Coarse, 6), Math.Round(split.Fine, 6));
 	}
 
 	[Fact]
@@ -113,11 +156,11 @@ public sealed class ModifierStageTests
 		var document = Document(""" "soft": { "kind": "curve", "max": 0.5 } """);
 		var inner = new BlendedCurveDto { Normal = Half, Precision = new CurveReferenceDto { Curve = "soft" }, Factors = [] };
 		var modifier = ModifierStages.WhileHeld(null, Button) with { Pressed = inner };
-		var view = new StageView { Read = static _ => 0.0, Move = static (_, _) => { } };
+		var view = new StageView { Raw = static _ => 0.0, Read = static _ => 0.0, Move = static (_, _) => { } };
 		view.Open(document, modifier, ["pressed", "precision"]);
 		Assert.True(view.IsHeld(modifier));
 		Assert.Contains(ModifierStages.HeldKey, view.Precision);
-		Assert.True(view.Inputs.IsHeld(modifier));
+		Assert.True(view.Inputs.IsHeld(Button));
 
 		// Another link shows the first sides again.
 		view.Open(document, modifier, []);

@@ -4,7 +4,7 @@
 	var text = new RouteText(document);
 	var (node, sharedId) = ModifierStages.Resolve(document, Modifier);
 	var isMissing = Modifier is CurveReferenceDto && node is null;
-	var output = StageMath.Apply(document, Modifier, Input, View.Inputs);
+	var output = StageMath.Apply(document, Modifier, Input, View.Inputs, Work.Kinds);
 	var basePath = sharedId is null ? Path : $"curves.{sharedId}";
 	var of = Where is null ? string.Empty : $" {Where}";
 }
@@ -92,7 +92,7 @@
 		break;
 	case BlendedCurveDto blend:
 		var isPrecision = View.Precision.Contains(Key);
-		var share = StageMath.Share(document, blend, View.Inputs);
+		var share = StageMath.Share(document, blend, View.Inputs, Work.Kinds);
 		var levers = Endpoint.Join(blend.Factors.OrEmpty().OfType<AxisValueDto>().Select(axis => text.Source(axis.Source)), " / ");
 		<div class="picker stage-head" id="@($"stage-blend{Key}")">
 			<span class="d small blend-title">@(sharedId is null ? "Blend" : $"Inside “{SharedModifiers.Name(document, blend)}”")</span>
@@ -145,9 +145,9 @@
 		</div>
 		<div class="blend-inside">
 			<DetailsStage @key="isHeld" Work="Work" RouteId="@RouteId" View="View" ReadOnly="ReadOnly" Input="Input" IsUnsigned="IsUnsigned" OnInput="OnInput" OnView="Changed" Depth="Depth + 1"
-			              Modifier="@(isHeld ? pressed.Pressed : pressed.NotPressed)" Path="@($"{basePath}.{(isHeld ? "pressed" : "notPressed")}")" Key="@(Key + (isHeld ? ModifierStages.HeldKey : ModifierStages.ElseKey))"
+			              Modifier="@(isHeld ? ModifierStages.WhenHeld(pressed) : pressed.NotPressed)" Path="@($"{basePath}.{(isHeld && pressed.Pressed is not null ? "pressed" : "notPressed")}")" Key="@(Key + (isHeld ? ModifierStages.HeldKey : ModifierStages.ElseKey))"
 			              Label="@(isHeld ? "While held" : "While not held")" Where="@($"while the button is {(isHeld ? null : "not ")}held{of}")"
-			              Put="(changed, side) => PutNode(changed, sharedId, isHeld ? pressed with { Pressed = side } : pressed with { NotPressed = side })"/>
+			              Put="(changed, side) => PutNode(changed, sharedId, ModifierStages.WithSide(pressed, isHeld, side))"/>
 		</div>
 		break;
 	case AxisValueDto other when other.Source is not IUnsupportedDto:
@@ -183,8 +183,10 @@
 		{
 			<p class="d note">@description</p>
 		}
-		<CustomForm @key="@($"{RouteId} {Key} {custom.Type}")" Work="Work" Type="@custom.Type" Package="@custom.Package" Category="@CustomCategories.Modifier" Values="custom.Values" Path="@basePath" ReadOnly="ReadOnly"
+		<CascadingValue Value="@(new InputNow(Input))">
+			<CustomForm @key="@($"{RouteId} {Key} {custom.Type}")" Work="Work" Type="@custom.Type" Package="@custom.Package" Category="@CustomCategories.Modifier" Values="custom.Values" Path="@basePath" ReadOnly="ReadOnly"
 		            OnChange="(changed, edit) => Work.Edit(profile => PutNode(edit.Prepare?.Invoke(profile) ?? profile, sharedId, custom with { Values = changed }), edit.Key)"/>
+		</CascadingValue>
 		break;
 	default:
 		<p class="d note" id="@(Key.Length == 0 ? "modifier-note" : $"stage-note{Key}")">@(node is IUnsupportedDto unsupported

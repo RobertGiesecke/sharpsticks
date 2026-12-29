@@ -26,6 +26,9 @@ public sealed record RouteRowView
 	public required string Device { get; init; }
 	public required string Output { get; init; }
 
+	/// <summary>For a macro: the name of an output button, for those that it holds down while the profile runs.</summary>
+	public Func<string, int, string>? HeldName { get; init; }
+
 	/// <summary>What the two names stand for, for their links.</summary>
 	public required Endpoint InputEnd { get; init; }
 
@@ -120,6 +123,7 @@ public sealed class RouteRowsBuilder
 		return new()
 		{
 			Route = route,
+			HeldName = route is MacroRouteDto ? (output, button) => text.Target(new OutputButtonTargetDto { Output = output, Button = button }).Name : null,
 			IsOwn = row.From is null,
 			IsBlocked = row.Block is not null,
 			Input = row.Line.Input.Name,

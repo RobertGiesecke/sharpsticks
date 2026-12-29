@@ -379,7 +379,6 @@ public static partial class ProfileScript
 		{
 			IUnsupportedDto unsupported => $"“{unsupported.Description}” could not be read from the script that the profile came from.",
 			string name => $"There is no {name.Replace("the ", null)}.",
-			//TODO: hats, once the library has a binding for them.
 			_ => $"A script can't say {part.GetType().Name.Replace("Dto", null)} yet.",
 		});
 	}

@@ -1183,6 +1183,7 @@ public sealed class DevicesGenerator : IIncrementalGenerator
 
 		builder.Append(innerIndent).AppendLine("public TypedAxisBindings Axes { get; } = new();");
 		builder.Append(innerIndent).AppendLine("public TypedButtonBindings Buttons { get; } = new();");
+		TypedHats.AppendProperty(builder, innerIndent);
 
 		builder.AppendLine();
 		builder.Append(innerIndent).AppendLine("public sealed record TypedAxisBindings");
@@ -1279,6 +1280,7 @@ public sealed class DevicesGenerator : IIncrementalGenerator
 			builder.Append(innerIndent).AppendLine("}");
 		}
 
+		TypedHats.AppendTypes(builder, device.HatCount, innerIndent);
 		builder.Append(classIndent).AppendLine("}");
 	}
 

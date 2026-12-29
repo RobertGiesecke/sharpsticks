@@ -8,7 +8,7 @@ namespace SharpSticks.Tests;
 /// <summary>How the app tells a profile's process to pause, to go on, and to hold its keys back, and how it follows the real conditions for programs.</summary>
 public sealed class RunnerSteeringTests
 {
-	private static readonly TimeSpan _Patience = TimeSpan.FromSeconds(10);
+	private static readonly TimeSpan _Patience = Patience.Limit;
 
 	[Fact]
 	public void TheCommandLine_SaysHowItStarts()

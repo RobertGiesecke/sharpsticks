@@ -37,7 +37,8 @@ internal sealed class VersionPrograms(CustomBuilds builds, ProfileStore store, A
 	public bool IsMaking(string profileId) => builds.IsMakingProgram(profileId);
 
 	public async Task<ProgramTools> ToolsAsync(CancellationToken cancellation) =>
-		new(builds.HasSdk, await builds.HasNativeTools(cancellation).ConfigureAwait(false));
+		new(builds.HasSdk, await builds.HasNativeTools(cancellation).ConfigureAwait(false),
+			OperatingSystem.IsWindows() ? "“Desktop development with C++” in the Visual Studio Installer" : "clang or gcc");
 
 	public async Task<VersionProgram> MakeAsync(string profileId, string version, CancellationToken cancellation)
 	{

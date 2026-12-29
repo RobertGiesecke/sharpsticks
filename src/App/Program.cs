@@ -141,7 +141,8 @@ internal static class Program
 			Custom = simulatedBuilds is null ? custom : simulatedBuilds.Code,
 			Builds = simulatedBuilds is null ? builds : simulatedBuilds,
 			Feed = simulatedBuilds is null ? feed : simulatedBuilds,
-			VersionPrograms = simulatedBuilds is null ? new VersionPrograms(builds, store, CodePrograms.Show) : null,
+			VersionPrograms = simulatedBuilds is null ? new VersionPrograms(builds, store, CodePrograms.Show) : simulatedBuilds.ProgramsOf(store),
+			Settings = new SettingsForEditor(store.Settings, PackageFiles.DefaultFolder, CustomCommand.Programs),
 			// Only when asked for: this is mostly used to work on the page, which must not touch the devices of a running game.
 			Devices = devices,
 			Listener = (IInputListener?)simulatedListener ?? listener,
@@ -188,6 +189,13 @@ internal static class Program
 				return TrayIcon.ShowRunningInstance() ? Success : Failure;
 			}
 
+			// Without a tray icon, the app that runs says in a file how its editor is reached.
+			if (new RunningEditorFile(RunningEditorFile.DefaultFolder).Read() is { } running)
+			{
+				OpenInBrowser(running);
+				return Success;
+			}
+
 			Console.Error.WriteLine("SharpSticks is already running.");
 			return Failure;
 		}
@@ -220,11 +228,19 @@ internal static class Program
 		Action<string>? notify = null;
 		using var automation = new ProfileAutomation(catalog.Read, supervisor, programs, new AppSettingsFile(AppSettingsFile.DefaultPath))
 		{
-			// Nobody may be looking at the editor when two profiles want to run: a line for a terminal, and a notification with its sound.
+			// Nobody may be looking at the editor when two profiles want to run: a line for a terminal, a notification and a sound.
 			Say = message =>
 			{
 				Console.WriteLine(message);
-				notify?.Invoke(message);
+				if (notify is not null)
+				{
+					notify(message);
+				}
+				else if (store.Settings.Current.PlaysSound)
+				{
+					// What the terminal does with it is up to the terminal.
+					Console.Write('\a');
+				}
 			},
 		};
 		var services = new EditorServices
@@ -238,6 +254,7 @@ internal static class Program
 			Builds = builds,
 			Feed = feed,
 			VersionPrograms = new VersionPrograms(builds, store, CodePrograms.Show),
+			Settings = new SettingsForEditor(store.Settings, PackageFiles.DefaultFolder, CustomCommand.Programs),
 			Devices = DeviceSources.FromFile() ?? DeviceSources.FromChild(Environment.ProcessPath!, runningOutputs),
 			Listener = (IInputListener?)simulatedListener ?? listener,
 		};
@@ -251,7 +268,7 @@ internal static class Program
 		using var editor = new EditorServer(EditorServer.DefaultRoot, store, new AutomationControl(automation, byHand.RestartIfRunning), services, pictures);
 		if (OperatingSystem.IsWindows())
 		{
-			using var tray = new TrayIcon(catalog, supervisor, editor, automation);
+			using var tray = new TrayIcon(catalog, supervisor, editor, automation) { PlaysSound = () => store.Settings.Current.PlaysSound };
 			notify = tray.Notify;
 			automation.Start();
 			tray.Run();
@@ -259,11 +276,69 @@ internal static class Program
 		else
 		{
 			automation.Start();
-			//TODO: an entry for the editor in the terminal menu. Until then: sharpsticks editor.
-			await new TerminalMenu(catalog, supervisor, automation).RunAsync();
+			//TODO: a tray icon on Linux. It is a StatusNotifierItem with a com.canonical.dbusmenu menu on the session bus.
+			// The package Tmds.DBus.Protocol (0.95.2, needs only System.IO.Pipelines) says of itself that it is compatible with
+			// native AOT; that was read, not tried. Nothing of a tray icon can run on the PC this was written on, so it waits
+			// for a Linux desktop. Until then: this menu, and a second start, which opens the editor.
+			var address = new RunningEditorFile(RunningEditorFile.DefaultFolder);
+			if (editor.IsAvailable)
+			{
+				editor.Start();
+				address.Write(editor.Url);
+			}
+
+			try
+			{
+				var menu = new TerminalMenu(catalog, supervisor, automation)
+				{
+					OpenEditor = editor.IsAvailable ? () => OpenInBrowser(editor.Url) : null,
+					Autostart = new(AutostartEntry.DefaultConfigHome, executable),
+				};
+				await menu.RunAsync();
+				if (!menu.HasQuit && Console.IsInputRedirected)
+				{
+					// Started at login, without a terminal: it runs until the session ends.
+					WaitForTheEnd();
+				}
+			}
+			finally
+			{
+				address.Remove();
+			}
 		}
 
 		return Success;
+	}
+
+	/// <summary>Says the address too: not every terminal has a desktop with a browser behind it.</summary>
+	private static void OpenInBrowser(string url)
+	{
+		Console.WriteLine(url);
+		try
+		{
+			using var _ = Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+		}
+		catch (Exception exception) when (exception is System.ComponentModel.Win32Exception or InvalidOperationException or PlatformNotSupportedException)
+		{
+			Console.WriteLine("No browser could be started. Open the address in one.");
+		}
+	}
+
+	/// <summary>Returns when the system or the user ends the process, so that everything is released on the way out.</summary>
+	private static void WaitForTheEnd()
+	{
+		using var ended = new ManualResetEventSlim();
+		using var terminated = System.Runtime.InteropServices.PosixSignalRegistration.Create(System.Runtime.InteropServices.PosixSignal.SIGTERM, context =>
+		{
+			context.Cancel = true;
+			ended.Set();
+		});
+		Console.CancelKeyPress += (_, args) =>
+		{
+			args.Cancel = true;
+			ended.Set();
+		};
+		ended.Wait();
 	}
 
 	private static int Check(string path)

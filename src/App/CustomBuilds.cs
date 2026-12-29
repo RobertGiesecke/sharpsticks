@@ -113,6 +113,9 @@ internal sealed partial class CustomBuilds(
 		/// <summary>The failure is in the code, so the same code fails again.</summary>
 		public bool IsCodeError { get; set; }
 
+		/// <summary>What <see cref="_Ends"/> was when it last ended. Zero if it didn't yet.</summary>
+		public int End { get; set; }
+
 		public BuiltProgram? Built { get; set; }
 		public DateTimeOffset LoadedAt { get; set; }
 
@@ -165,6 +168,9 @@ internal sealed partial class CustomBuilds(
 
 		public ImmutableArray<Task> Running { get; init; } = [];
 
+		/// <summary>The end of the build that failed last, as in <see cref="_Ends"/>. Zero if none did.</summary>
+		public int LastFailure { get; init; }
+
 		/// <summary>Why nothing at all is known.</summary>
 		public ProfileException? Exception { get; init; }
 	}
@@ -186,8 +192,15 @@ internal sealed partial class CustomBuilds(
 	/// <summary>Waits until something is loaded. Null if there is nothing to build.</summary>
 	private async Task<InUse?> ReadyAsync(LoadedProfile profile, CancellationToken cancellation, bool isHost = false)
 	{
+		int before;
+		lock (_Gate)
+		{
+			before = _Ends;
+		}
+
 		var view = Ask(profile, retry: false, isHost: isHost);
-		if (view.State.Status == CustomBuildStatus.Failed)
+		// A build that this has started itself can be over already, and that one was the chance.
+		if (view.State.Status == CustomBuildStatus.Failed && view.LastFailure <= before)
 		{
 			// Without anything to use, what failed for another reason than the code gets another chance.
 			view = Ask(profile, retry: true, isHost: isHost);
@@ -481,6 +494,9 @@ internal sealed partial class CustomBuilds(
 		return new()
 		{
 			Newest = newest, Running = running,
+			LastFailure = sources.Where(static source => source.Status == CustomBuildStatus.Failed).Select(static source => source.End)
+				.Concat(new[] { loaded, newest }.OfType<Build>().Where(static build => build.Status == CustomBuildStatus.Failed).Select(static build => build.End))
+				.DefaultIfEmpty().Max(),
 			State = new()
 			{
 				Status = running.IsEmpty ? CustomBuildStatus.Failed : CustomBuildStatus.Building,
@@ -630,7 +646,7 @@ internal sealed partial class CustomBuilds(
 				}
 
 				build.Running = null;
-				_Ends++;
+				build.End = ++_Ends;
 			}
 		}
 		finally

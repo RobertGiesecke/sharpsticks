@@ -1,12 +1,12 @@
 namespace SharpSticks.Profiles;
 
 /// <summary>
-/// A modifier that was made once and keeps its state until it is closed. It lives in the app or in the
-/// program with the user's code. One question after the other; every method can be called on any thread.
+/// A modifier, computed input or macro step that was made once and keeps its state until it is closed. It lives in
+/// the app or in the program with the user's code. One question after the other; every method can be called on any thread.
 /// </summary>
 public interface IOpenModifier
 {
-	/// <inheritdoc cref="SimulatedModifier.IsContinuous"/>
+	/// <inheritdoc cref="SimulatedPart.IsContinuous"/>
 	bool IsContinuous { get; }
 
 	/// <summary>
@@ -17,13 +17,13 @@ public interface IOpenModifier
 	/// <summary>Counts how often the code was reloaded under it. Its state started over each time.</summary>
 	int Reloads { get; }
 
-	/// <inheritdoc cref="SimulatedModifier.Step"/>
+	/// <inheritdoc cref="SimulatedPart.Step(SimulatedInputs, double)"/>
 	Task<SimulatedStep> StepAsync(SimulatedInputs inputs, double elapsedMs, CancellationToken cancellation);
 
-	/// <inheritdoc cref="SimulatedModifier.Sweep"/>
+	/// <summary>Only for a modifier. <inheritdoc cref="SimulatedModifier.Sweep"/></summary>
 	Task<ImmutableArray<double>> SweepAsync(double from, double to, int points, CancellationToken cancellation);
 
-	/// <inheritdoc cref="SimulatedModifier.Set"/>
+	/// <inheritdoc cref="SimulatedPart.Set"/>
 	Task<SimulatedState> SetAsync(LoadedProfile prepared, CancellationToken cancellation);
 
 	void Close();
@@ -51,6 +51,9 @@ public sealed record ModifierFailure
 
 	public required string Code { get; init; }
 
+	/// <summary>What has stopped, for the message.</summary>
+	public SimulatedKind Kind { get; init; }
+
 	/// <summary>The type of the exception.</summary>
 	public string? Exception { get; init; }
 
@@ -64,7 +67,7 @@ public sealed record ModifierFailure
 	public ProfileException ToException() => new(new ProfileProblem
 	{
 		Severity = ProblemSeverity.Error, Code = Code, Path = string.Empty,
-		Message = Code == ThrownCode ? $"The modifier was stopped by an error: {Message}" : Message,
+		Message = Code == ThrownCode ? $"The {SimulatedText.Of(Kind)} was stopped by an error: {Message}" : Message,
 	});
 }
 
@@ -72,7 +75,7 @@ public sealed record ModifierFailure
 internal sealed class LocalModifier(LoadedProfile prepared) : IOpenModifier
 {
 	private readonly Lock _Gate = new();
-	private readonly SimulatedModifier _Modifier = SimulatedModifier.Open(prepared);
+	private readonly SimulatedPart _Part = SimulatedPart.Open(prepared);
 
 	public bool IsContinuous
 	{
@@ -80,7 +83,7 @@ internal sealed class LocalModifier(LoadedProfile prepared) : IOpenModifier
 		{
 			lock (_Gate)
 			{
-				return _Modifier.IsContinuous;
+				return _Part.IsContinuous;
 			}
 		}
 	}
@@ -89,18 +92,18 @@ internal sealed class LocalModifier(LoadedProfile prepared) : IOpenModifier
 	public int Reloads => 0;
 
 	public Task<SimulatedStep> StepAsync(SimulatedInputs inputs, double elapsedMs, CancellationToken cancellation) =>
-		Do(() => _Modifier.Step(inputs, elapsedMs));
+		Do(() => _Part.Step(inputs, elapsedMs));
 
 	public Task<ImmutableArray<double>> SweepAsync(double from, double to, int points, CancellationToken cancellation) =>
-		Do(() => _Modifier.Sweep(from, to, points, cancellation));
+		Do(() => ((SimulatedModifier)_Part).Sweep(from, to, points, cancellation));
 
-	public Task<SimulatedState> SetAsync(LoadedProfile prepared, CancellationToken cancellation) => Do(() => _Modifier.Set(prepared));
+	public Task<SimulatedState> SetAsync(LoadedProfile prepared, CancellationToken cancellation) => Do(() => _Part.Set(prepared));
 
 	public void Close()
 	{
 		lock (_Gate)
 		{
-			_Modifier.Dispose();
+			_Part.Dispose();
 		}
 	}
 

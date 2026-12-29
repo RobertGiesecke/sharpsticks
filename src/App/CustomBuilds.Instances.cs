@@ -3,7 +3,7 @@ using SharpSticks.Profiles;
 
 namespace SharpSticks.App;
 
-// The modifiers that live in the programs, and the change from one program to the next.
+// The modifiers, computed inputs and macro steps that live in the programs, and the change from one program to the next.
 internal sealed partial class CustomBuilds
 {
 	/// <summary>Everything that lives in a program, by its number there. Guarded by the gate.</summary>
@@ -99,7 +99,7 @@ internal sealed partial class CustomBuilds
 				return;
 			}
 
-			living.Failure = failure;
+			living.Failure = failure = failure with { Kind = SimulatedPart.KindOf(living.Owner.Prepared) };
 		}
 
 		living.Owner.Listener.Failed(failure);
@@ -328,9 +328,12 @@ internal sealed partial class CustomBuilds
 		{
 			var reply = await AskAsync(new()
 			{
-				Type = HostRequest.Step, Value = inputs.Value, Settings = inputs.Settings.IsEmpty ? null : inputs.Settings, ElapsedMs = elapsedMs,
+				Type = HostRequest.Step, Value = inputs.Value, Settings = inputs.Settings.IsEmpty ? null : inputs.Settings, Run = inputs.Run, ElapsedMs = elapsedMs,
 			}, cancellation).ConfigureAwait(false);
-			return new(reply.Output ?? double.NaN, reply.Blend);
+			return new(reply.Output ?? double.NaN, reply.Blend)
+			{
+				IsRunning = reply.IsRunning, WaitMs = reply.WaitMs, Sent = reply.Sent is { } sent ? MacroActionJson.Parse(sent) : [],
+			};
 		}
 
 		public async Task<ImmutableArray<double>> SweepAsync(double from, double to, int points, CancellationToken cancellation) =>

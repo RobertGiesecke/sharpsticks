@@ -19,9 +19,10 @@
 	protected override bool Update()
 	{
 		var before = _IsLast;
-		var moved = Group == ComputedInputs.Group ? Values?.Controls.LastComputed : Values?.Controls.Last;
+		var isComputed = ComputedInputs.IsGroup(Group);
+		var moved = isComputed ? Values?.Controls.LastComputed : Values?.Controls.Last;
 		// The button of the group stays quiet for a computed input: the device that moved it is the news.
-		_IsLast = Group is not null && moved is not null && moved.Group == Group && (Origin is null ? Group != ComputedInputs.Group : moved.Origin == Origin);
+		_IsLast = Group is not null && moved is not null && (isComputed || moved.Group == Group) && (Origin is null ? !isComputed : moved.Origin == Origin);
 		return _IsLast != before;
 	}
 }

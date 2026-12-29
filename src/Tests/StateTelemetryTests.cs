@@ -66,11 +66,11 @@ public sealed class StateTelemetryTests : IDisposable
 	public void Dispose()
 	{
 		_Stop.Cancel();
-		_Loop.Wait(TimeSpan.FromSeconds(10));
+		_Loop.Wait(Patience.Limit);
 		_Fakes.Dispose();
 	}
 
-	private void Start(bool isWatch)
+	private void Start(bool isWatch, int sendMilliseconds = 0)
 	{
 		if (isWatch)
 		{
@@ -83,7 +83,11 @@ public sealed class StateTelemetryTests : IDisposable
 
 		void Run<TOutputDevice>(ProfileRuntime<FakeJoystickDevice, TOutputDevice> runtime) where TOutputDevice : OutputDevice
 		{
-			var reporter = runtime.ReportTo(line => _Messages.Add(Encoding.UTF8.GetString(line)));
+			var reporter = runtime.ReportTo(line =>
+			{
+				Thread.Sleep(sendMilliseconds);
+				_Messages.Add(Encoding.UTF8.GetString(line));
+			});
 			_Loop = Task.Factory.StartNew(() =>
 			{
 				using (runtime)
@@ -102,7 +106,7 @@ public sealed class StateTelemetryTests : IDisposable
 		var clock = Stopwatch.StartNew();
 		while (!isDone())
 		{
-			Assert.True(clock.Elapsed < TimeSpan.FromSeconds(10), $"{what}: {string.Join(", ", _States)}, {string.Join(", ", _Programs)}");
+			Assert.True(clock.Elapsed < Patience.Limit, $"{what}: {string.Join(", ", _States)}, {string.Join(", ", _Programs)}");
 			if (_Messages.TryTake(out var line, 100))
 			{
 				Read(line);
@@ -176,7 +180,22 @@ public sealed class StateTelemetryTests : IDisposable
 		}
 		else
 		{
-			Assert.True(SpinWait.SpinUntil(() => _Output.GetButtonState(1) && _Output.GetButtonState(2), 5000));
+			Assert.True(SpinWait.SpinUntil(() => _Output.GetButtonState(1) && _Output.GetButtonState(2), Patience.Limit));
+		}
+	}
+
+	[Fact]
+	public void ADeviceThatNoRouteReads_IsStillAsked_WhenSendingTakesLongerThanThePeriod()
+	{
+		// 240 messages a second are one every 4 ms. Nothing else moves, so no frame helps.
+		Start(isWatch: false, sendMilliseconds: 20);
+		Until(() => Is("f-otherHeld", false), "first message");
+		for (var press = 0; press < 3; press++)
+		{
+			_Throttle.PressButton(1);
+			Until(() => Is("f-otherHeld", true), "down");
+			_Throttle.ReleaseButton(1);
+			Until(() => Is("f-otherHeld", false), "up");
 		}
 	}
 

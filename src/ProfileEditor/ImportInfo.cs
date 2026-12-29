@@ -66,7 +66,7 @@ public static class ImportInfo
 
 			if (ComputedInputs.IdOf(problem) is not null && ComputedInputs.Find(document, id) is { } computed)
 			{
-				return $"Computed input {ComputedInputs.Name(computed)}";
+				return $"{(States.Is(computed) ? "State" : "Computed input")} {ComputedInputs.Name(document, computed)}";
 			}
 		}
 

@@ -30,6 +30,24 @@
 			}
 			<LiveZoneState RouteId="@Route.Id" Zone="zone" Source="Source" Simulated="Value"/>
 		</div>
+		@if (OnGo.HasDelegate && States.OfRoute(Work.Document, Route, zone, Work.Kinds) is { } copy && PickerStates.IsAxis(copy.Axis))
+		{
+			<div class="zone-state">
+				@if (States.FindZone(Work.Document, copy) is { } known)
+				{
+					var linkId = $"zone-{index}-state";
+					var place = PickerStates.PlaceOf(Work, known.Id);
+					var name = States.Name(Work.Document, known.State);
+					<a class="q" id="@linkId" href="@Cards?.Href(place)" draggable="false" data-action="@($"Go to state {name}")" title="Go to this state." @onclick="args => Cards!.FollowAsync(args, () => OnGo.InvokeAsync(place))">Also the state “@name”</a>
+				}
+				else
+				{
+					@* An inherited route stays as it is, so this is there for one too. *@
+					<button class="q" id="@($"zone-{index}-state-add")" data-action="Use this zone as a state" title="Make a state that is true while the axis is in this zone. It is a copy: this route stays as it is."
+					        @onclick="() => OnGo.InvokeAsync(PickerStates.PlaceOf(Work, PickerStates.Add(Work, document => States.CopyZone(document, copy))))">Use this zone as a state</button>
+				}
+			</div>
+		}
 	</div>
 }
 @if (!ReadOnly)
@@ -38,6 +56,11 @@
 }
 
 @code {
+	[CascadingParameter] public ControlCards? Cards { get; set; }
+
+	/// <summary>Goes to a state that was made of a zone. Without it, none can be made.</summary>
+	[Parameter] public EventCallback<Place> OnGo { get; set; }
+
 	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
 	[Parameter, EditorRequired] public ZonesRouteDto Route { get; set; } = null!;
 	[Parameter, EditorRequired] public RouteText Text { get; set; } = null!;

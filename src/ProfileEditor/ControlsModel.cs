@@ -31,6 +31,9 @@ public sealed record ControlLine
 
 	public required Endpoint End { get; init; }
 
+	/// <summary>What a state is, if its name is the user's and doesn't say that.</summary>
+	public string? About { get; init; }
+
 	/// <summary>What a route has as its source or target for this control, for the pickers.</summary>
 	public object? Control { get; init; }
 
@@ -66,7 +69,10 @@ public sealed record ControlGroup(string Id, string Name, string? Hint, Immutabl
 	public string? Device { get; init; }
 
 	/// <summary>Its device is not connected, or nobody can tell which one it is.</summary>
-	public bool IsBad { get; init; }
+	public bool IsBad => Wait is not null;
+
+	/// <summary>Why its controls report nothing. They are still listed, as the profile has them.</summary>
+	public DeviceWait? Wait { get; init; }
 }
 
 /// <summary>Something that uses an input or output, and where that is.</summary>
@@ -106,6 +112,31 @@ public sealed class ControlsView
 
 	/// <summary>Back, forward or search has chosen the control, so the next list doesn't choose the one of the selected route.</summary>
 	public bool IsPlaced { get; set; }
+
+	/// <summary>The device that the Inputs tab goes back to after the States tab, which is the same list.</summary>
+	private string? _DeviceGroup;
+
+	/// <summary>Whether the list of inputs is that of the States tab.</summary>
+	public bool ShowsStates => Inputs.Group == States.Group;
+
+	public void ShowStates()
+	{
+		if (!ShowsStates)
+		{
+			(_DeviceGroup, Inputs.Origin, Inputs.Group) = (Inputs.Group, null, States.Group);
+		}
+
+		IsPlaced = true;
+	}
+
+	/// <summary>The Inputs tab is opened. Whoever has chosen a device for it stays right.</summary>
+	public void ShowDevices()
+	{
+		if (ShowsStates)
+		{
+			(Inputs.Origin, Inputs.Group) = (null, _DeviceGroup);
+		}
+	}
 
 	/// <summary>The list that is shown puts the cursor into the name of the selected control.</summary>
 	public event Action? NameWanted;
@@ -204,10 +235,6 @@ public sealed class ControlsModel
 		return model.InputGroups(live, allDirections);
 	}
 
-	/// <summary>Up, right, down and left: the four that a list of inputs always has.</summary>
-	public static bool IsMainDirection(HatDirection direction) =>
-		direction is HatDirection.Up or HatDirection.Right or HatDirection.Down or HatDirection.Left;
-
 	/// <summary>
 	/// How many hats each device of the profile has here: what the connected device says, or else what the profile kept
 	/// of it. A profile from before hats were read kept nothing.
@@ -249,6 +276,17 @@ public sealed class ControlsModel
 		return (found, found.Lines.FirstOrDefault(known => known.Origin == line.Origin) ?? line);
 	}
 
+	/// <summary>The line of a key or a button of the mouse. Null if the list has none for it.</summary>
+	internal static (ControlGroup Group, ControlLine Line)? InputLine(Workspace work, object source)
+	{
+		var model = new ControlsModel(work);
+		model.CollectInputs();
+		return model.Id(source) is { } id && model.InputGroups(null, allDirections: true).FirstOrDefault(group => group.Id == id.Group) is { } found
+		       && found.Lines.FirstOrDefault(known => known.Origin == id.Origin) is { } line
+			? (found, line)
+			: null;
+	}
+
 	public static ImmutableArray<ControlGroup> Outputs(Workspace work)
 	{
 		var model = new ControlsModel(work);
@@ -266,13 +304,30 @@ public sealed class ControlsModel
 		return found is { } id ? (id.Group, id.Origin) : null;
 	}
 
+	/// <summary>Which of the outputs of a route a row of the Outputs list is: 0 for the first. -1 if it is none of them.</summary>
+	public static int OutputIndex(Workspace work, RouteDto route, string? group, string? origin)
+	{
+		var index = 0;
+		foreach (var id in new ControlsModel(work).Targets(route))
+		{
+			if ((id.Group, id.Origin) == (group, origin))
+			{
+				return index;
+			}
+
+			index++;
+		}
+
+		return -1;
+	}
+
 	/// <summary>Where the lists have a control. Null if they don't have it.</summary>
 	public static ControlSpot? Find(Workspace work, Endpoint end)
 	{
 		var model = new ControlsModel(work);
 		return end.Control switch
 		{
-			AxisSourceDto source => At(false, Id(source)),
+			AxisSourceDto source => At(false, model.Id(source)),
 			ButtonSourceDto source => At(false, model.Id(source)),
 			AxisTargetDto target => At(true, Id(target)),
 			ButtonTargetDto target => At(true, model.Id(target)),
@@ -358,8 +413,9 @@ public sealed class ControlsModel
 		{
 			if (model.Reads(source).Any(read => read.Id == wanted))
 			{
-				uses.Add(new(id, $"{ComputedInputs.GroupName}: {ComputedInputs.Name(source)}",
-					place with { Mode = work.Layer.Id, Tab = EditorTab.Inputs, Group = ComputedInputs.Group, Origin = ComputedInputs.Origin(id) }));
+				var name = ComputedInputs.Name(work.Document, source);
+				uses.Add(new(id, States.Is(source) ? $"State {name}" : $"{ComputedInputs.GroupName}: {name}",
+					place with { Mode = work.Layer.Id, Tab = EditorTab.Inputs, Group = ComputedInputs.GroupOf(work.Document, id), Origin = ComputedInputs.Origin(id) }));
 			}
 		}
 
@@ -471,7 +527,8 @@ public sealed class ControlsModel
 				usage.InProfile = true;
 				usage.InMode |= computed?.InMode == true;
 				usage.IsOwn |= computed?.IsOwn == true;
-				usage.Say(ComputedInputs.Name(source), _Text.Source(new ComputedAxisSourceDto { Source = id }));
+				var name = ComputedInputs.Name(_Document, source);
+				usage.Say(States.Is(source) ? $"state {name}" : name, _Text.Source(new ComputedAxisSourceDto { Source = id }));
 			}
 		}
 	}
@@ -599,14 +656,13 @@ public sealed class ControlsModel
 			}
 
 			// Four rows per hat. A diagonal has one once something uses it or it has a name of its own.
-			foreach (var hat in Enumerable.Range(1, hatCounts.GetValueOrDefault(alias)).Union(Numbers(device.Hats?.Keys)).Union(UsedNumbers(group, "Hat "))
-				         .Union(reported.Select(static control => control.Hat).OfType<int>()).Order())
+			foreach (var hat in HatRows.Hats(hatCounts.GetValueOrDefault(alias), device.Hats?.Keys, UsedNumbers(group, "Hat "), reported.Select(static control => control.Hat).OfType<int>()))
 			{
-				var named = device.Hats?.GetValueOrDefault(hat.ToString(System.Globalization.CultureInfo.InvariantCulture))?.Directions;
+				var named = device.Hats?.GetValueOrDefault(hat.ToString(System.Globalization.CultureInfo.InvariantCulture));
 				foreach (var direction in Enum.GetValues<HatDirection>())
 				{
 					var line = Line(group, new HatSourceDto { Device = alias, Hat = hat, Direction = direction });
-					if (allDirections || IsMainDirection(direction) || line.InProfile || named?.ContainsKey(HatDto.Key(direction)) == true)
+					if (HatRows.Has(direction, named, line.InProfile, allDirections))
 					{
 						lines.Add(line);
 					}
@@ -616,7 +672,9 @@ public sealed class ControlsModel
 			groups.Add(new(group, device.Name ?? alias, DeviceWaits.Hint(_Work, alias, device) ?? identity?.ProductName ?? "Not assigned to a device", lines.ToImmutable())
 			{
 				Device = devices.ContainsKey(alias) ? alias : null,
-				IsBad = DevicesView.Find(_Work)?.StateOf(alias) is DeviceState.Missing or DeviceState.Unclear,
+				Wait = DevicesView.Find(_Work)?.StateOf(alias) is var state and (DeviceState.Missing or DeviceState.Unclear)
+					? new(alias, device.Name ?? alias, state.Value, false)
+					: null,
 			});
 		}
 
@@ -633,14 +691,22 @@ public sealed class ControlsModel
 
 		// Somebody without code for one has no use for an empty group.
 		var computed = _Document.Computed ?? ImmutableSortedDictionary<string, ComputedSourceDto>.Empty;
-		if (!computed.IsEmpty || PickerCustom.Schemas(_Work, CustomCategories.Source).Any())
+		var ofCode = computed.Where(static entry => !States.Is(entry.Value)).ToList();
+		if (ofCode.Count > 0 || PickerCustom.Schemas(_Work, CustomCategories.Source).Any())
 		{
-			groups.Add(new(ComputedInputs.Group, ComputedInputs.GroupName, "Inputs that code works out from other inputs", [..computed.Select(Computed)]));
+			groups.Add(new(ComputedInputs.Group, ComputedInputs.GroupName, "Inputs that code works out from other inputs", [..ofCode.Select(Computed)]));
 		}
 
-		//TODO: a place for "while a program runs" as an input. It belongs to no device, and the prototype has none for it.
+		// Always there, because the States tab shows it. The Inputs tab has no button for it.
+		groups.Add(new(States.Group, States.GroupName, null, [..States.All(_Document).Select(State)]));
 		return groups.ToImmutable();
 	}
+
+	private ControlLine State(StateEntry entry) => Line(States.Group, new ComputedButtonSourceDto { Source = entry.Id }) with
+	{
+		Label = entry.Label,
+		About = entry.State.Name is { Length: > 0 } ? States.Describe(_Document, entry.State) : null,
+	};
 
 	private ControlLine Computed(KeyValuePair<string, ComputedSourceDto> entry)
 	{
@@ -906,7 +972,7 @@ public sealed class ControlsModel
 		return ids.OfType<ControlId>();
 	}
 
-	private static ControlId? Id(AxisSourceDto source) => source switch
+	private ControlId? Id(AxisSourceDto source) => source switch
 	{
 		DeviceAxisSourceDto axis => new(DeviceGroup(axis.Device), Label(axis.Axis)),
 		MouseAxisSourceDto mouse => new(MouseGroup, MouseAxisLabel(mouse.Axis)),
@@ -916,7 +982,7 @@ public sealed class ControlsModel
 
 	internal static string MouseAxisLabel(MouseAxis axis) => axis == MouseAxis.Wheel ? "Scroll" : $"Move {axis}";
 
-	private static ControlId ComputedId(string id) => new(ComputedInputs.Group, ComputedInputs.Origin(id));
+	private ControlId ComputedId(string id) => new(ComputedInputs.GroupOf(_Document, id), ComputedInputs.Origin(id));
 
 	private ControlId? Id(object source) => source is AxisSourceDto axis ? Id(axis) : Id((ButtonSourceDto)source);
 

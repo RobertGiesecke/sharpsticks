@@ -69,7 +69,18 @@ public partial class Editor
 		var place = asked is not null && IsListed(asked.Profile) ? asked
 			: last.Select(static known => PlaceUrl.Read(known.Place).Place).FirstOrDefault(known => known is not null && IsListed(known.Profile));
 		var profiles = _Profiles!.Value;
-		await LoadAsync(place?.Profile ?? (profiles.FirstOrDefault(static profile => profile.IsRunning) ?? profiles[0]).Id, Listed(place));
+		// The page is drawn while the profile loads. What it shows then is no place yet: after a reload it would
+		// become a visit of its own and take away those that Forward leads to.
+		_IsMoving = true;
+		try
+		{
+			await LoadAsync(place?.Profile ?? (profiles.FirstOrDefault(static profile => profile.IsRunning) ?? profiles[0]).Id, Listed(place));
+		}
+		finally
+		{
+			_IsMoving = false;
+		}
+
 		_IsArriving = isReload;
 		if (place is not null)
 		{
@@ -278,6 +289,11 @@ public partial class Editor
 		var isInput = place.Tab == EditorTab.Inputs;
 		var view = ControlsView.Of(work);
 		var controls = isInput ? view.Inputs : view.Outputs;
+		if (isInput && place.Group == States.Group)
+		{
+			view.ShowStates();
+		}
+
 		(controls.Group, controls.Origin) = (place.Group, place.Origin);
 		view.IsPlaced = place.Group is not null;
 		if (place.Origin is null)
@@ -862,10 +878,19 @@ public partial class Editor
 
 		yield return Do("Add route…", $"to {ModeTree.Name(work.Layer)}", AddRoute, "Insert");
 		yield return Do(_ShowSettings ? "Close the settings" : "Settings", "of SharpSticks, for all profiles: which profile goes first", _ShowSettings ? CloseSettings : ShowSettings);
+		yield return Do("Settings: sound", "when two profiles want to run and one has to be chosen", () => ShowSettingsAt("settings-order"));
+		yield return Do("Settings: versions to keep", "how many stay on each branch", () => ShowSettingsAt("settings-versions"));
+		yield return Do("Settings: folders with packages", "for extensions on this PC", () => ShowSettingsAt("settings-folders"));
+		yield return Do("Settings: open code with", "which program opens your own extensions, such as Rider or VS Code", () => ShowSettingsAt("settings-code"));
+		yield return Do("Settings: programs of versions", "which there are, how many to keep, and the space they use", () => ShowSettingsAt("settings-programs"));
 		if (PickerCustom.CanAddInput(work))
 		{
 			yield return Do("New computed input…", string.Empty, AddComputed);
 		}
+
+		yield return Do("Add axis zone…", "a state that is true while an axis is inside a zone", () => _Asker.Open(PickerStates.AddZone(work, GoToState), "controls"));
+		yield return Do("Add program", "a state that is true while a program runs, or while it is in front", () => GoAsync(PickerStates.PlaceOf(work, PickerStates.AddProgram(work))));
+		yield return Do("Add button…", "a state that a button switches, or that is true while it is held", () => _Asker.Open(PickerStates.AddButton(work, GoToState), "controls"));
 
 		if (_Tab != EditorTab.Profile && PickerCustom.CanCreate(work))
 		{
@@ -920,6 +945,8 @@ public partial class Editor
 				yield return Do($"Go to problem: {ProblemText.Message(work, problem)}", string.Empty, () => GoToAsync(problem));
 			}
 		}
+
+		void GoToState(string id) => _ = GoAsync(PickerStates.PlaceOf(work, id));
 
 		SearchItem Do(string title, string detail, Delegate action, string? keys = null) => new(SearchGroup.Actions, title, detail)
 		{

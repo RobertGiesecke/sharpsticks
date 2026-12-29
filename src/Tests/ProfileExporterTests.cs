@@ -38,6 +38,7 @@ public sealed class ProfileExporterTests
 		using var actual = new Rig(compiled.Routes, compiled.Layers, compiled.MainLayer);
 		using var fromScript = new Rig(written.Routes, written.Layers, written.MainLayer ?? Layer.Main);
 		var random = new Random(1);
+		var hats = new Random(2);
 		var states = new HashSet<string>();
 		for (var frame = 0; frame < 600; frame++)
 		{
@@ -45,10 +46,12 @@ public sealed class ProfileExporterTests
 			var value = random.NextDouble() * 2 - 1;
 			var button = random.Next(1, 9);
 			var pressed = random.Next(2) == 0;
+			var (hat, direction) = (hats.Next(1, 3), hats.Next(9) is < 8 and var pushed ? (HatDirection?)pushed : null);
 			foreach (var rig in (ReadOnlySpan<Rig>)[expected, actual, fromScript])
 			{
 				rig.Stick.SetAxisValue(axis, value);
 				rig.Stick.SetButtonState(button, pressed);
+				rig.Stick.SetHat(hat, direction);
 				rig.Frame();
 			}
 
@@ -69,7 +72,7 @@ public sealed class ProfileExporterTests
 
 		public Rig(IEnumerable<IConfigurableRoute> routes, IEnumerable<Layer> layers, Layer main)
 		{
-			Stick = _Fakes.AddInputDevice("Stick", deviceId: 0).AddAxis(Axis.X).AddAxis(Axis.Y).AddAxis(Axis.Z).AddButtons(8).Build();
+			Stick = _Fakes.AddInputDevice("Stick", deviceId: 0).AddAxis(Axis.X).AddAxis(Axis.Y).AddAxis(Axis.Z).AddButtons(8).AddHats(2).Build();
 			var output = _Fakes.AddOutputDevice();
 			foreach (var axis in Axes)
 			{
@@ -310,6 +313,16 @@ public sealed class ProfileExporterTests
 			},
 		], combat, landing);
 	}
+
+	[Fact]
+	public void Hats() => AssertSame(
+	[
+		new HatBinding(0, 1, HatDirection.Up).RouteTo(ToButton(1)),
+		new HatBinding(0, 1, HatDirection.UpRight).RouteTo(ToButton(2)),
+		new HatBinding(0, 2, HatDirection.Left).Toggled().RouteTo(ToButton(3)),
+		new HatBinding(0, 2, HatDirection.Down).UseLayer("combat"),
+		new HatBinding(0, 1, HatDirection.Up).RouteTo(ToButton(4)).In("combat"),
+	], new Layer("combat"));
 
 	[Fact]
 	public void States()

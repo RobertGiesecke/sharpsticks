@@ -83,11 +83,13 @@ public static class DevicesEdits
 			{
 				ProductName = current.ProductName,
 				InstanceName = current.InstanceName ?? stored.InstanceName,
+				// Another one only where the device was found by the id it had formerly.
+				InstanceGuid = current.InstanceGuid ?? stored.InstanceGuid,
 				Axes = current.Axes ?? stored.Axes,
 				ButtonCount = current.ButtonCount ?? stored.ButtonCount,
 				EventPath = current.EventPath ?? stored.EventPath,
 			};
-			if (fresh.ProductName != stored.ProductName || fresh.InstanceName != stored.InstanceName || fresh.ButtonCount != stored.ButtonCount
+			if (fresh.ProductName != stored.ProductName || fresh.InstanceName != stored.InstanceName || fresh.InstanceGuid != stored.InstanceGuid || fresh.ButtonCount != stored.ButtonCount
 			    || fresh.EventPath != stored.EventPath || !(fresh.Axes ?? []).SequenceEqual(stored.Axes ?? []))
 			{
 				document = ChangeInput(document, alias, device => WithIdentity(device, system, fresh with { LastSeen = now }));

@@ -36,10 +36,15 @@ internal sealed class HostProject(string version, params ImmutableArray<string> 
 	/// <summary>In front of the resource names. See App.csproj.</summary>
 	private const string ResourceFolder = "HostFiles/";
 
+	private const string NuGetFile = "NuGet.Config";
+
 	private static readonly string[] _SourceFiles =
 	[
 		"ConsoleRunnerHost.cs", "HostMain.cs", "HostProxyServer.cs", "HostWire.cs", "RunnerLoop.cs", "RunnerMessage.cs", "RunnerProcess.cs", "RunnerTelemetry.cs",
 	];
+
+	/// <summary>More folders with packages. They can change while the app runs. Each has to exist.</summary>
+	public Func<IEnumerable<string>> MoreFolders { get; init; } = static () => [];
 
 	/// <summary>The packages with the devices. Tests have others, which open nothing.</summary>
 	public ImmutableArray<string> DevicePackages { get; init; } = ["SharpSticks.PlatformDefaults"];
@@ -80,7 +85,7 @@ internal sealed class HostProject(string version, params ImmutableArray<string> 
 		("Program.cs", Program),
 		("ExtensionExport.cs", ExtensionExport),
 		(RedirectFile, Redirect),
-		("NuGet.Config", NuGetConfig),
+		(NuGetFile, NuGetConfig),
 		// They keep files of the same name in the folders above out of the build.
 		("Directory.Build.props", "<Project />\n"),
 		("Directory.Build.targets", "<Project />\n"),
@@ -103,7 +108,8 @@ internal sealed class HostProject(string version, params ImmutableArray<string> 
 	public string ContentHash(ImmutableArray<PackageDto> packages) => Hash(hash =>
 	{
 		AddText(hash, $"{RuntimeInformation.OSArchitecture} {Environment.OSVersion.Platform}");
-		foreach (var (name, text) in Files(packages))
+		// Where a package comes from doesn't change what is in it.
+		foreach (var (name, text) in Files(packages).Where(static file => file.Name != NuGetFile))
 		{
 			AddText(hash, name);
 			AddText(hash, text);
@@ -291,5 +297,5 @@ internal sealed class HostProject(string version, params ImmutableArray<string> 
 		 """;
 
 	private string Lines(Func<string, string, string> line) =>
-		string.Join('\n', packageFolders.Select((folder, index) => line($"sharpsticks-local-{index + 1}", folder)));
+		string.Join('\n', packageFolders.Concat(MoreFolders()).Select((folder, index) => line($"sharpsticks-local-{index + 1}", folder)));
 }

@@ -15,6 +15,9 @@ public abstract class JoystickDevice : IDisposable, IJoystickDevice
 	/// </summary>
 	public required Guid InstanceGuid { get; init; }
 
+	/// <inheritdoc cref="InputDeviceIdentity.FormerInstanceGuid"/>
+	public Guid FormerInstanceGuid { get; init; }
+
 	/// <summary>
 	/// Per-hardware-kind identity. DirectInput's <c>guidProduct</c> (PIDVID-encoded
 	/// VID/PID) on Windows; the same encoding synthesised from

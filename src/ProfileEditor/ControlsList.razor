@@ -4,25 +4,36 @@
 @implements IDisposable
 <div class="h">
 	@Tabs
-	<span class="ctl-devices">
-		@foreach (var group in _Groups)
-		{
-			var id = $"group-{Id(group.Id)}";
-			var device = group.Device;
-			var card = Cards?.On(id, DeviceOf(group));
-			<button class="b @(group.Id == _Place.Group ? "on" : null) @(_Over == group.Id && _Dragged != device ? "ctl-drop" : null)" @key="group.Id" id="@id" data-device="@group.Name" data-state="@(group.IsBad ? "bad" : null)" style="@(group.IsBad ? "color: var(--bad)" : null)" data-action="@(group.Id == _Place.Group ? "" : $"Show {group.Name}’s {(IsOutputs ? "outputs" : "inputs")}")"
-			        title="@(device is null ? group.Hint : $"{group.Hint}. Drag it, or press Shift+Alt+Left or Shift+Alt+Right, to change the order of the devices.")" draggable="@(device is null ? "false" : "true")"
-			        @ondragstart="() => { _Dragged = device; }" @ondragend="EndDrag" @ondragenter="() => { _Over = _Dragged is null ? null : group.Id; }"
-			        @ondragover:preventDefault="@(_Dragged is not null)" @ondragover="NoOp" @ondrop="() => Drop(group)" @ondrop:preventDefault="true"
-			        @attributes="card" @onkeydown="args => OnTabKeyAsync(args, group, card)" @onclick="() => SelectGroup(group)">@group.Name<LiveMoved Group="@(IsOutputs ? null : group.Id)"/></button>
-		}
-	</span>
+	@if (IsStates)
+	{
+		<span class="state-adds">
+			<button class="b" id="state-add-zone" data-action="Add axis zone…" title="A state that is true while an axis is inside a zone you choose." @onclick="@(() => _Picker.Open(PickerStates.AddZone(Work, Reveal), "controls"))">Add axis zone</button>
+			<button class="b" id="state-add-program" title="A state that is true while a program runs, or while it is in front." @onclick="() => Reveal(PickerStates.AddProgram(Work))">Add program</button>
+			<button class="b" id="state-add-button" data-action="Add button…" title="A state that a button switches on and off with each press, or that is true while it is held." @onclick="@(() => _Picker.Open(PickerStates.AddButton(Work, Reveal), "controls"))">Add button</button>
+		</span>
+	}
+	else
+	{
+		<span class="ctl-devices">
+			@foreach (var group in _Groups.Where(static group => group.Id != States.Group))
+			{
+				var id = $"group-{Id(group.Id)}";
+				var device = group.Device;
+				var card = Cards?.On(id, DeviceOf(group));
+				<button class="b @(group.Id == _Place.Group ? "on" : null) @(_Over == group.Id && _Dragged != device ? "ctl-drop" : null)" @key="group.Id" id="@id" data-device="@group.Name" data-state="@(group.IsBad ? "bad" : null)" style="@(group.IsBad ? "color: var(--bad)" : null)" data-action="@(group.Id == _Place.Group ? "" : $"Show {group.Name}’s {(IsOutputs ? "outputs" : "inputs")}")"
+				        title="@(device is null ? group.Hint : $"{group.Hint}. Drag it, or press Shift+Alt+Left or Shift+Alt+Right, to change the order of the devices.")" draggable="@(device is null ? "false" : "true")"
+				        @ondragstart="() => { _Dragged = device; }" @ondragend="EndDrag" @ondragenter="() => { _Over = _Dragged is null ? null : group.Id; }"
+				        @ondragover:preventDefault="@(_Dragged is not null)" @ondragover="NoOp" @ondrop="() => Drop(group)" @ondrop:preventDefault="true"
+				        @attributes="card" @onkeydown="args => OnTabKeyAsync(args, group, card)" @onclick="() => SelectGroup(group)">@group.Name<LiveMoved Group="@(IsOutputs ? null : group.Id)"/></button>
+			}
+		</span>
+	}
 </div>
 <div class="h ctl-scopes">
 	<span class="d">Show</span>
 	@foreach (var scope in Scopes())
 	{
-		<button class="b @(scope.Value == Scope ? "on" : null)" data-scope="@scope.Value" title="@scope.Tip" data-action="@(scope.Value == Scope ? "" : scope.Value == ControlScope.All ? $"Show all {(IsOutputs ? "outputs" : "inputs")}" : $"Show only {scope.Name[..1].ToLowerInvariant()}{scope.Name[1..]}")" data-about="@Group?.Name" aria-pressed="@(scope.Value == Scope ? "true" : "false")"
+		<button class="b @(scope.Value == Scope ? "on" : null)" data-scope="@scope.Value" title="@scope.Tip" data-action="@(scope.Value == Scope ? "" : scope.Value == ControlScope.All ? $"Show all {(IsOutputs ? "outputs" : IsStates ? "states" : "inputs")}" : $"Show only {scope.Name[..1].ToLowerInvariant()}{scope.Name[1..]}")" data-about="@Group?.Name" aria-pressed="@(scope.Value == Scope ? "true" : "false")"
 		        @onclick="() => SelectScope(scope.Value)">@scope.Name <span class="m">@Lines.Count(line => line.IsIn(scope.Value))</span></button>
 	}
 	@if (_Filter.Length > 0)
@@ -33,12 +44,23 @@
 	{
 		<button class="q" id="computed-add" data-action="New computed input…" title="An axis or a button that code works out from other inputs." @onclick="AddComputed">New computed input</button>
 	}
-	@if (!IsOutputs)
+	@if (!IsOutputs && !IsStates)
 	{
 		<button class="b ctl-follow @(_View.Follows ? "on" : null)" id="controls-follow" data-action="@(_View.Follows ? "Stop following moved inputs" : "Follow moved inputs")" aria-pressed="@(_View.Follows ? "true" : "false")"
 		        title="Press a button or move an axis of a device, and it is selected here. Not while you type in a field." @onclick="() => { _View.Follows = !_View.Follows; }">Follow</button>
 	}
 </div>
+@if (Group?.Wait is { } wait)
+{
+	<div class="wait" id="controls-waits" role="status" data-device="@wait.Alias">
+		<span>@wait.Text Its controls are listed as the profile has them.</span>
+		@if (OnGo.HasDelegate)
+		{
+			<button class="b" id="controls-show-device" data-action="@($"Show {wait.Name}, which is not connected")" title="@DeviceWait.ShowTip"
+			        @onclick="() => OnGo.InvokeAsync(new() { Profile = Work.ProfileId, Mode = Work.Layer.Id, Tab = EditorTab.Devices, Device = PlaceText.DeviceKey(wait.Alias) })">Show device</button>
+		}
+	</div>
+}
 @* The keys go to the outer element, which doesn't scroll. So the browser doesn't scroll on the arrow keys as well. *@
 <div class="ctl-keys" id="controls" tabindex="0" @ref="_List" @onkeydown="OnKey" role="grid" aria-label="@AriaLabel">
 	<LiveScreen class="ctl-list" role="rowgroup" Id="controls-scroll" tabindex="-1" style="@_Weights" @onclick="FocusList" Routes="[.._Rows.Select(static row => row.Line.Route?.Id)]">
@@ -59,12 +81,15 @@
 			else
 			{
 				@* Not a button either, because its links would be inside it. *@
-				<div class="row ctl @(row.Line.Origin == _Place.Origin ? "on" : null) @(_HasPictures ? "with-pic" : null)" @key="row.Line.Origin" role="row" aria-selected="@(row.Line.Origin == _Place.Origin ? "true" : "false")"
+				<div class="row ctl @(row.Line.Origin == _Place.Origin ? "on" : null) @(_HasPictures ? "with-pic" : null) @(Group?.Wait is null ? null : "gone")" @key="row.Line.Origin" role="row" aria-selected="@(row.Line.Origin == _Place.Origin ? "true" : "false")"
 				     id="@(row.Line.Origin == _Place.Origin ? "control-selected" : null)" data-control="@row.Line.Origin"
 				     @onclick="args => Pick(args, row.Line)" @ondblclick="() => Open(row.Line)">
 					@Live(row.Line)
 					<span class="nm small" role="gridcell"><CardText Of="row.Line.End">@ControlsFilter.Marked(row.Line.Label, row.OriginHits)</CardText></span>
-					<span class="nm @(IsDim(row.Line) ? "d" : null)" role="gridcell"><CardText Of="row.Line.End">@ControlsFilter.Marked(NameOf(row.Line), row.NameHits)</CardText></span>
+					<span class="nm @(IsDim(row.Line) ? "d" : null)" role="gridcell"><CardText Of="row.Line.End">@ControlsFilter.Marked(NameOf(row.Line), row.NameHits)</CardText>@if (row.Line.About is { } about)
+						{
+							<span class="d small state-about">@about</span>
+						}</span>
 					@Use(row)
 				</div>
 			}
@@ -83,7 +108,7 @@
 	private sealed record Row(ControlLine Line, int[]? OriginHits, int[]? NameHits, int[]? UseHits)
 	{
 		/// <summary>The width of what each column shows, see <see cref="TextWidth"/>.</summary>
-		public double[] Widths { get; } = [TextWidth.Of(Line.Label, TextWidth.Small), TextWidth.Of(NameOf(Line)), TextWidth.Of(UseOf(Line))];
+		public double[] Widths { get; } = [TextWidth.Of(Line.Label, TextWidth.Small), TextWidth.Of(NameOf(Line)) + (Line.About is { } about ? TextWidth.Of(about, TextWidth.Small) + 8.0 : 0.0), TextWidth.Of(UseOf(Line))];
 	}
 
 	private sealed record ScopeButton(ControlScope Value, string Name, string Tip);
@@ -117,6 +142,7 @@
 	[Parameter] public bool IsOutputs { get; set; }
 	[Parameter] public RenderFragment? Tabs { get; set; }
 	[Parameter] public EventCallback<RouteDto> OnShowRoute { get; set; }
+	[Parameter] public EventCallback<Place> OnGo { get; set; }
 
 	private ControlGroup? Group => _Groups.FirstOrDefault(group => group.Id == _Place.Group);
 	private ImmutableArray<ControlLine> Lines => Group?.Lines ?? [];
@@ -125,18 +151,24 @@
 	// Main inherits nothing, so "set in Main" would be the same as "used in Main".
 	private ControlScope Scope => IsMain && _View.Scope == ControlScope.Own ? ControlScope.Mode : _View.Scope;
 
-	private string AriaLabel => $"{(IsOutputs ? "Outputs" : "Inputs")} of the device. Type to filter, F2 to name, Enter to open its route.";
+	private string AriaLabel => IsStates ? "States. Type to filter, F2 to name, Enter to add or open a route." : $"{(IsOutputs ? "Outputs" : "Inputs")} of the device. Type to filter, F2 to name, Enter to open its route.";
 	private string NameTip => IsOutputs ? "Your name for this output in this profile. (F2)" : "Your name for this control. (F2)";
 
 	private string EmptyText => _Filter.Length > 0
 		? $"Nothing here contains “{_Filter}”. Esc clears the filter."
 		: Group is null
 			? "The devices of this profile are in a shared file that is missing or can’t be read. The Devices tab says more."
+			: IsStates ? Lines.IsEmpty
+				? "No states yet. A state is true or false: an axis inside a zone, or a program that runs or is in front. Use one wherever a button fits: to switch a mode, as the input of a route, or in a macro."
+				: "No state matches. Choose All to see every one."
 			: !IsComputed ? "No control of this device matches. Choose All to see every one."
 			: Lines.IsEmpty ? "No computed input yet."
 			: "No computed input matches. Choose All to see every one.";
 
 	private bool IsComputed => !IsOutputs && _Place.Group == ComputedInputs.Group;
+
+	/// <summary>The list of the States tab.</summary>
+	private bool IsStates => !IsOutputs && _Place.Group == States.Group;
 
 	protected override void OnInitialized()
 	{
@@ -172,7 +204,7 @@
 			StateHasChanged();
 		}
 
-		if (hasMoved && _View.Follows && Values.Controls.Last is { } last && !IsTyping())
+		if (hasMoved && _View.Follows && !IsStates && Values.Controls.Last is { } last && !IsTyping())
 		{
 			Follow(last);
 			StateHasChanged();
@@ -231,7 +263,7 @@
 			_Editing = null;
 
 			// The tab opens at the control of the selected route.
-			if (!_View.IsPlaced && Work.Route is { } route && ControlsModel.Find(Work, route, IsOutputs) is { } place)
+			if (!_View.IsPlaced && Work.Route is { } route && ControlsModel.Find(Work, route, IsOutputs) is { } place && place.Group != States.Group)
 			{
 				(_Place.Group, _Place.Origin) = place;
 			}
@@ -285,7 +317,15 @@
 	private ScopeButton[] Scopes()
 	{
 		var mode = ControlsModel.ModeName(Work.Layer);
-		ScopeButton[] scopes =
+		ScopeButton[] scopes = IsStates
+			?
+			[
+				new(ControlScope.All, "All", "Every state of the profile."),
+				new(ControlScope.Profile, "Used in profile", "States used in at least one mode."),
+				new(ControlScope.Mode, IsMain ? $"Used in {mode}" : $"Used in {mode} or inherited", "States that do something in this mode, including inherited routes and mode switches."),
+				new(ControlScope.Own, $"Set in {mode}", "Only states with a route set in this mode itself, plus the one that switches to it."),
+			]
+			:
 		[
 			new(ControlScope.All, "All", IsOutputs ? "Everything this device can send." : "Every control of the device."),
 			new(ControlScope.Profile, "Used in profile",
@@ -348,7 +388,7 @@
 			var origin = ControlsFilter.Match(line.Label, _Filter);
 			var name = line.End.IsNamed ? ControlsFilter.Match(line.End.Name, _Filter) : null;
 			var use = line.Use.Length > 0 ? ControlsFilter.Match(line.Use, _Filter) : null;
-			if (origin is not null || name is not null || use is not null)
+			if (origin is not null || name is not null || use is not null || line.About is { } about && ControlsFilter.Match(about, _Filter) is not null)
 			{
 				_Rows.Add(new(line, origin, name, use));
 			}
@@ -471,7 +511,10 @@
 		}
 	}
 
-	private void AddComputed() => _Picker.Open(PickerCustom.AddInput(Work, id =>
+	private void AddComputed() => _Picker.Open(PickerCustom.AddInput(Work, Reveal), "controls");
+
+	/// <summary>Selects a computed input or a state that was made just now.</summary>
+	private void Reveal(string id)
 	{
 		// Nothing uses it yet, so the other lists don't have it.
 		_View.Scope = ControlScope.All;
@@ -479,7 +522,7 @@
 		Work.SelectRoute(null);
 		_Place.Origin = ComputedInputs.Origin(id);
 		_Reveal = true;
-	}), "controls");
+	}
 
 	private async Task FocusList()
 	{

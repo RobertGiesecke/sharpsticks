@@ -286,6 +286,100 @@ public sealed class HandoverTests : IDisposable
 		Assert.Equal(0.0, _Output.GetAxisValue(Axis.Slider1), 1e-6);
 	}
 
+	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public void AToggleThatIsOn_GoesToAnotherProcessByItsName_AndPressesNothing(bool hasName)
+	{
+		var toggle = _Stick.BindButton(1).Toggled();
+		HandoverNames? names = hasName ? new() { Toggles = ImmutableDictionary<string, ToggleState>.Empty.Add("gear", toggle) } : null;
+		var old = Build(toggle.RouteTo(_Output.BindButton(1)));
+		Step(old);
+		_Stick.PressButton(1);
+		Step(old);
+		Assert.True(_Output.GetButtonState(1));
+
+		// The button is still held while the processes change.
+		var handover = ((IHandoverRuntime)old).CaptureHandover(names);
+		((IHandoverRuntime)old).ReleaseOutputs();
+		Assert.Equal(hasName, handover.Toggles.GetValueOrDefault("gear"));
+		_Output.Reclaim();
+		var changes = _Output.ButtonChanges;
+
+		// Inverting it is no other toggle.
+		var next = Build(toggle.Inverted().RouteTo(_Output.BindButton(2)), toggle.RouteTo(_Output.BindButton(1)));
+		((IHandoverRuntime)next).TakeOver(handover, hasName ? names! with { Toggles = names.Toggles.SetItem("gear", (ToggleState)toggle.Inverted()) } : null);
+
+		// Without a name it starts off, as it always has: the output is let go, and the inverted one comes on.
+		Assert.Equal((hasName, !hasName), (_Output.GetButtonState(1), _Output.GetButtonState(2)));
+		Assert.Equal(hasName ? changes : changes + 2, _Output.ButtonChanges);
+
+		// The held button was no press. The next one is.
+		Step(next);
+		Assert.Equal(hasName, _Output.GetButtonState(1));
+		_Stick.ReleaseButton(1);
+		Step(next);
+		_Stick.PressButton(1);
+		Step(next);
+		Assert.Equal(!hasName, _Output.GetButtonState(1));
+	}
+
+	[Fact]
+	public void AVirtualStickOfTheMouse_GoesToAnotherProcessByItsName()
+	{
+		var stick = Mouse.X.AsVirtualStick(100);
+		var old = Build(stick.RouteTo(_Output.BindAxis(Axis.X)), Mouse.Y.AsVirtualStick(100).RouteTo(_Output.BindAxis(Axis.Y)));
+		Step(old);
+		_Fakes.HostInput.Mouse.Move(40, 30);
+		Step(old);
+		Assert.Equal(0.4, _Output.GetAxisValue(Axis.X), 1e-9);
+
+		var handover = ((IHandoverRuntime)old).CaptureHandover(new() { MouseSticks = ImmutableDictionary<string, MouseAxisBinding>.Empty.Add("aim", stick) });
+		((IHandoverRuntime)old).ReleaseOutputs();
+		Assert.Equal(0.4, Assert.Single(handover.MouseSticks).Value, 1e-9);
+		_Output.Reclaim();
+
+		// The route of that name reads the mouse in another way now. The other stick has no name, and starts in the middle.
+		var finer = Mouse.X.AsVirtualStick(200);
+		var next = Build(finer.RouteTo(_Output.BindAxis(Axis.X)), Mouse.Y.AsVirtualStick(100).RouteTo(_Output.BindAxis(Axis.Y)));
+		((IHandoverRuntime)next).TakeOver(handover, new()
+		{
+			MouseSticks = ImmutableDictionary<string, MouseAxisBinding>.Empty.Add("aim", finer).Add("gone", Mouse.Wheel.AsVirtualStick(10)),
+		});
+
+		Assert.Equal(0.4, _Output.GetAxisValue(Axis.X), 1e-9);
+		Assert.Equal(0.0, _Output.GetAxisValue(Axis.Y), 1e-9);
+		_Fakes.HostInput.Mouse.Move(20, 0);
+		Step(next);
+		Assert.Equal(0.5, _Output.GetAxisValue(Axis.X), 1e-9);
+	}
+
+	[Fact]
+	public void AProfile_NamesItsToggles_AndTheMouseSticksOfItsRoutes()
+	{
+		var json = ProfileTestData.Json(
+			"""
+			{ "kind": "axis", "id": "aim", "layer": "main", "source": { "kind": "mouseAxis", "axis": "x" }, "target": { "output": "vjoy", "axis": "x" } },
+			{ "kind": "axis", "id": "scroll", "layer": "main", "source": { "kind": "mouseAxis", "axis": "y", "mode": "delta" }, "target": { "output": "vjoy", "axis": "y" } },
+			{ "kind": "button", "id": "gearOut", "layer": "main", "source": { "kind": "computed", "source": "gear" }, "target": { "kind": "outputButton", "output": "vjoy", "button": 5 } },
+			{ "kind": "button", "id": "heldOut", "layer": "main", "source": { "kind": "computed", "source": "held" }, "target": { "kind": "outputButton", "output": "vjoy", "button": 6 } }
+			""").Replace("\"curves\": {",
+			"""
+			"computed": {
+			  "gear": { "type": "buttonState", "inverted": true, "settings": { "button": { "kind": "button", "device": "stick", "button": 2 }, "how": "toggle" } },
+			  "held": { "type": "buttonState", "inverted": true, "settings": { "button": { "kind": "button", "device": "stick", "button": 3 }, "how": "held" } } },
+			"curves": {
+			""");
+		var profile = ProfileTestData.Load(json);
+
+		var names = ProfileCompiler.Compile(profile, DeviceMatching.AssignIds(profile.Devices, DeviceMatching.Windows)).HandoverNames;
+
+		Assert.Equal(new ButtonBinding(0, 2), Assert.Single(names.Toggles, static toggle => toggle.Key == "gear").Value.Button);
+		Assert.Single(names.Toggles);
+		var stick = Assert.Single(names.MouseSticks);
+		Assert.Equal(("route:aim/X", MouseAxis.X), (stick.Key, stick.Value.Axis));
+	}
+
 	[Fact]
 	public void WithCallerOwnership_NothingIsClosedOrReleased()
 	{

@@ -18,7 +18,6 @@ public static class DeviceExtensions
 	/// <param name="device">The joystick.</param>
 	/// <param name="hatNumber">From 1.</param>
 	/// <param name="direction">Up, right, down and left are also pressed on the diagonals beside them.</param>
-	//TODO: typed hats on the generated device classes (Hats.Hat1.Up), like Buttons.
 	public static HatBinding BindHat<T>(this T device, int hatNumber, HatDirection direction)
 		where T : IJoystickDevice
 	{

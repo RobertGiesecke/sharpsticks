@@ -15,6 +15,7 @@
 		}
 		<CustomForm Work="Work" Type="@step.Type" Package="@step.Package" Category="@CustomCategories.MacroAction" Values="step.Values" Path="@CustomSteps.Path(Work.Document, place)"
 		            ReadOnly="ReadOnly" OnChange="(values, edit) => Work.Edit(document => CustomSteps.WithValues(edit.Prepare?.Invoke(document) ?? document, place, values), edit.Key)"/>
+		<StepTry @key="@($"{place}")" Work="Work" Path="@CustomSteps.Path(Work.Document, place)" Step="step"/>
 	</section>
 }
 

@@ -11,7 +11,7 @@
 .ss .dv-start { align-self: flex-start; }
 .ss .dv-buttons { display: flex; gap: 4px; flex-wrap: wrap; align-items: center; }
 .ss .dv-axes { display: grid; grid-template-columns: 1fr; gap: 3px; }
-.ss .dv-axis { display: grid; grid-template-columns: 52px minmax(0, 1fr) 216px; gap: 4px 8px; align-items: center; }
+.ss .dv-axis { display: grid; grid-template-columns: 52px minmax(0, 1fr) 132px 88px; gap: 4px 8px; align-items: center; }
 /* There is no room for a long name beside its fields, so it breaks. */
 .ss .dv-axis > :nth-child(2) { overflow-wrap: anywhere; }
 .ss .dv-count { display: grid; grid-template-columns: 52px 72px; gap: 8px; align-items: center; margin-top: 3px; }

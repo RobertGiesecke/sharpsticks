@@ -254,8 +254,9 @@ public sealed class ListenLoop
 	}
 
 	private readonly string _System;
-	private readonly ImmutableArray<ConnectedDevice> _Devices;
-	private readonly ImmutableArray<Stick> _Sticks;
+	private readonly List<ConnectedDevice> _Devices = [];
+	private readonly List<Stick> _Sticks = [];
+	private int _Numbers;
 	private readonly MouseDevice? _Mouse;
 	private readonly KeyboardDevice? _Keyboard;
 	private readonly ListenDetector _Detector;
@@ -272,35 +273,80 @@ public sealed class ListenLoop
 	{
 		_System = system;
 		_Detector = new(accept);
-		_Devices =
-		[
-			..devices.Select(static (device, index) => new ConnectedDevice
-			{
-				ProductName = device.Name,
-				InstanceName = device.InstanceName.Length > 0 && device.InstanceName != device.Name ? device.InstanceName : null,
-				ProductGuid = device.ProductGuid == Guid.Empty ? null : device.ProductGuid,
-				InstanceGuid = device.InstanceGuid == Guid.Empty ? null : device.InstanceGuid,
-				Axes = device.PhysicalAxes,
-				ButtonCount = (int)device.Capabilities.NumButtons,
-				Number = index,
-				VirtualOutput = IsVirtualOutput(device),
-			}),
-		];
-		_Sticks =
-		[
-			..devices.Select(static (device, index) => new Stick
-			{
-				Device = device,
-				Number = index,
-				// Unsigned, because reading a signed value makes some devices guess and remember how they are centred.
-				Axes = [..device.PhysicalAxes.Select(axis => new AxisBinding(device.DeviceId, axis, AxisMode.Unsigned))],
-			}).Where(static stick => !IsVirtualOutput(stick.Device)),
-		];
+		foreach (var device in devices)
+		{
+			Add(device);
+		}
+
 		_Mouse = _Detector.Accepts(RuntimeControlKind.MouseButton) || _Detector.Accepts(RuntimeControlKind.MouseAxis) ? mouse : null;
 		_Keyboard = _Detector.Accepts(RuntimeControlKind.Key) ? keyboard : null;
 	}
 
-	public ImmutableArray<ConnectedDevice> Devices => _Devices;
+	public ImmutableArray<ConnectedDevice> Devices => [.._Devices];
+
+	/// <summary>
+	/// Keeps the devices in step with what is plugged in: called before each look, with the clock of the loop, on the
+	/// thread that reads. True if it has added or removed one, which is then said to the page.
+	/// </summary>
+	public Func<TimeSpan, bool>? Plugs { get; set; }
+
+	/// <summary>
+	/// A device that was plugged in is listened to from now on. It gets a number that no device had before, so what
+	/// was said about the others stays true. What is down on it now has to be let go first.
+	/// </summary>
+	public void Add(JoystickDevice device)
+	{
+		var number = _Numbers++;
+		_Devices.Add(new()
+		{
+			ProductName = device.Name,
+			InstanceName = device.InstanceName.Length > 0 && device.InstanceName != device.Name ? device.InstanceName : null,
+			ProductGuid = device.ProductGuid == Guid.Empty ? null : device.ProductGuid,
+			InstanceGuid = device.InstanceGuid == Guid.Empty ? null : device.InstanceGuid,
+			Axes = device.PhysicalAxes,
+			ButtonCount = (int)device.Capabilities.NumButtons,
+			Number = number,
+			VirtualOutput = IsVirtualOutput(device),
+		});
+		if (!IsVirtualOutput(device))
+		{
+			_Sticks.Add(new()
+			{
+				Device = device,
+				Number = number,
+				// Unsigned, because reading a signed value makes some devices guess and remember how they are centred.
+				Axes = [..device.PhysicalAxes.Select(axis => new AxisBinding(device.DeviceId, axis, AxisMode.Unsigned))],
+			});
+		}
+	}
+
+	/// <summary>A device that was pulled out is not read any more, and not listed. Its number is not given again.</summary>
+	/// <returns>The number it had, or null if it isn't one of these.</returns>
+	public int? Remove(JoystickDevice device)
+	{
+		// The input sides of virtual outputs are listed and not read, so they are only known by what they are.
+		var number = _Sticks.FirstOrDefault(stick => ReferenceEquals(stick.Device, device))?.Number
+		             ?? _Devices.Where(known => known.VirtualOutput && known.ProductName == device.Name && known.InstanceGuid == (device.InstanceGuid == Guid.Empty ? null : device.InstanceGuid))
+			             .Select(static known => (int?)known.Number).FirstOrDefault();
+		if (number is { } gone)
+		{
+			_Sticks.RemoveAll(stick => stick.Number == gone);
+			_Devices.RemoveAll(known => known.Number == gone);
+		}
+
+		return number;
+	}
+
+	/// <summary>Says again what is listened to, in the round that goes on, after devices have come or gone.</summary>
+	/// <param name="now">The clock of <see cref="Restart"/>.</param>
+	/// <param name="send">Gets the message.</param>
+	public void Announce(TimeSpan now, Action<string> send)
+	{
+		// As in Restart: what is down on a new device at this moment has to be let go first, and a press after the
+		// message counts. Looking only after the message would take such a press for one that was down before.
+		Look(now);
+		send(ListenMessages.Listening(_Detector.Round, _System, Devices));
+	}
 
 	/// <summary>
 	/// Whether a joystick is the input side of a vJoy or uinput device. Otherwise the outputs of the running
@@ -324,7 +370,7 @@ public sealed class ListenLoop
 
 		// What is down at this moment has to be let go first. A press after the message counts.
 		Look(now);
-		send(ListenMessages.Listening(_Detector.Round, _System, _Devices));
+		send(ListenMessages.Listening(_Detector.Round, _System, Devices));
 	}
 
 	/// <summary>Reads everything once and sends what is new.</summary>
@@ -337,9 +383,15 @@ public sealed class ListenLoop
 		_Detector.Collect(now, _Due);
 		foreach (var candidate in _Due)
 		{
-			send(ListenMessages.Candidate(candidate, candidate.Control.Kind is RuntimeControlKind.Axis or RuntimeControlKind.Button or RuntimeControlKind.Hat
-				? _Devices[candidate.Control.DeviceId]
-				: null));
+			if (candidate.Control.Kind is not (RuntimeControlKind.Axis or RuntimeControlKind.Button or RuntimeControlKind.Hat))
+			{
+				send(ListenMessages.Candidate(candidate, null));
+			}
+			else if (_Devices.FirstOrDefault(known => known.Number == candidate.Control.DeviceId) is { } device)
+			{
+				// Not what a device still had to say when it was pulled out.
+				send(ListenMessages.Candidate(candidate, device));
+			}
 		}
 	}
 
@@ -552,6 +604,11 @@ public sealed class ListenPump(Action<string> send, TimeSpan? pause = null)
 			if (Interlocked.Exchange(ref _Restarts, 0) > 0)
 			{
 				loop.Restart(clock.Elapsed, send);
+			}
+
+			if (loop.Plugs?.Invoke(clock.Elapsed) == true)
+			{
+				loop.Announce(clock.Elapsed, send);
 			}
 
 			loop.Poll(clock.Elapsed, send);
