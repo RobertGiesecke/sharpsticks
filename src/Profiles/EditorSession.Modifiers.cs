@@ -13,6 +13,7 @@ public sealed partial class EditorSession
 	{
 		public required long Number { get; init; }
 		public required string ProfileId { get; init; }
+		public required string Branch { get; init; }
 
 		/// <summary>The custom type, for messages. Null if it is only somewhere inside.</summary>
 		public string? Name { get; set; }
@@ -59,7 +60,7 @@ public sealed partial class EditorSession
 		}
 
 		var prepared = PreparedModifier(root);
-		var opened = new PageModifier { Number = ++_LastModifier, ProfileId = ProfileId(root), Name = NameOf(prepared) };
+		var opened = new PageModifier { Number = ++_LastModifier, ProfileId = ProfileId(root), Branch = BranchOf(root, ProfileId(root)), Name = NameOf(prepared) };
 		if (!_ClosesModifiers)
 		{
 			_ClosesModifiers = true;
@@ -249,7 +250,7 @@ public sealed partial class EditorSession
 		(PageModifier Opened, int Reloads)[] before = [.._Modifiers.Values.Select(static opened => (opened, opened.Modifier.Reloads))];
 		return Later(id, async cancellation =>
 		{
-			var state = await builds.ReloadAsync(profile, cancellation).ConfigureAwait(false);
+			var state = await builds.ReloadAsync(profile, cancellation, branch).ConfigureAwait(false);
 			if (!state.Moved.IsEmpty || profile.Document.Packages.OrEmpty().Any(static package => package.Global))
 			{
 				ChangePackages(profile.Document.Id, branch, packages => [..Moved(packages, state.Moved).Where(static package => !package.Global)]);
@@ -416,6 +417,7 @@ public sealed partial class EditorSession
 
 	private ModifierListener ListenerFor(PageModifier opened) => new()
 	{
+		Branch = opened.Branch,
 		Failed = failure => Push?.Invoke(Message("modifier.failed", null, json =>
 		{
 			json.WriteNumber("instance", opened.Number);

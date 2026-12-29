@@ -1,58 +1,48 @@
-@* The control selected in the Inputs or Outputs tab, at the right of the page: the settings of an axis or computed input, and everything that uses it. Its content, the route, comes below. *@
+@* The control selected in the Inputs or Outputs tab, at the right of the page: its name, the settings of an axis or computed input, and everything that uses it. Its content, the route, comes below. *@
 @implements IDisposable
+@if (Selected() is not { } line)
+{
+	@ChildContent
+	return;
+}
 @{
-	var line = Selected();
 	var isNamedBelow = Work.Route is { } route && ControlsModel.Find(Work, route, IsOutputs) == (_Place.Group, _Place.Origin);
 }
-@if (IsOutputs || line?.Control is ButtonSourceDto and not ComputedButtonSourceDto)
+@if (!IsOutputs && _Place.Group == ComputedInputs.Group)
 {
-	@* These have no settings of their own. With one use, that is the route below. *@
-	var all = line is null ? [] : IsOutputs ? ControlsModel.OutputUses(Work, _Place.Group!, line.Origin) : ControlsModel.Uses(Work, _Place.Group!, line.Origin);
-	@if (all.Count > (Work.Route is null ? 0 : 1))
-	{
-		<div class="axis-details" id="control-uses" data-control="@line!.Origin" data-about="@line.End.Full">
-			<span class="axis-title"><CardText Of="line.End">@line.End.Origin</CardText></span>
-			<span class="d small">Used by</span>
-			<ControlUses Work="Work" Uses="all" OnShowRoute="OnShowRoute" OnGo="OnGo"/>
-		</div>
-		if (Work.Route is null)
-		{
-			return;
-		}
-	}
+	<ComputedDetails @key="line.Origin" Work="Work" Line="line" IsNamedBelow="isNamedBelow" OnShowRoute="OnShowRoute" OnGo="OnGo" OnAdd="OnAdd" OnRemoved="() => { _Place.Origin = null; }"/>
 }
-else if (line is not null && _Place.Group == ComputedInputs.Group)
+else
 {
-	<ComputedDetails @key="line.Origin" Work="Work" Line="line" IsNamedBelow="isNamedBelow" OnShowRoute="OnShowRoute" OnGo="OnGo" OnRemoved="() => { _Place.Origin = null; }"/>
-	if (Work.Route is null)
-	{
-		return;
-	}
-}
-else if (line?.Control is DeviceAxisSourceDto axis)
-{
-	var uses = ControlsModel.Uses(Work, _Place.Group!, line.Origin);
-	<div class="axis-details" id="axis-details" data-control="@line.Origin" data-about="@line.End.Full">
-		<div class="axis-head"><span class="axis-title"><CardText Of="line.End">@line.End.Origin</CardText></span>
-			<button class="q" id="travel-reset" data-action="Reset the lowest and highest position" title="Start the marks on the bar anew, from where the axis is now." @onclick="() => Values?.ForgetTravel(_Place.Group!)">Reset</button></div>
+	var axis = IsOutputs ? null : line.Control as DeviceAxisSourceDto;
+	<div class="axis-details" id="@(axis is null ? "control-uses" : "axis-details")" data-control="@line.Origin" data-about="@line.End.Full">
+		<div class="axis-head"><span class="axis-title nm"><CardText Of="line.End">@line.End.Origin</CardText></span>
+			@if (axis is not null)
+			{
+				<button class="q" id="travel-reset" data-action="Reset the lowest and highest position" title="Start the marks on the bar anew, from where the axis is now." @onclick="() => Values?.ForgetTravel(_Place.Group!)">Reset</button>
+			}
+			<AddRouteHere Work="Work" Control="line.Control" OnAdd="OnAdd"/></div>
 		@if (!isNamedBelow)
 		{
-			<label><span class="d">Name</span><input class="f" id="axis-name" placeholder="Not named" disabled="@(line.End.Rename is null)" title="Your name for this control. (F2)" data-action="Rename input…" data-why="it has a fixed name"
+			<label><span class="d">Name</span><input class="f" id="axis-name" placeholder="Not named" disabled="@(line.End.Rename is null)" title="@(IsOutputs ? "Your name for this output in this profile. (F2)" : "Your name for this control. (F2)")" data-action="@(IsOutputs ? "Rename output…" : "Rename input…")" data-why="it has a fixed name"
 				@attributes="@(Cards?.On("axis-name", line.End, CardOn.Text))"
 				@bind:get="@(line.End.IsNamed ? line.End.Name : string.Empty)" @bind:set="name => Rename(line.End, name)"/></label>
 		}
-		@if (Work.Document.Devices?.GetValueOrDefault(axis.Device) is { } device)
+		@if (axis is not null && Work.Document.Devices?.GetValueOrDefault(axis.Device) is { } device)
 		{
 			<div class="axis-rest"><span class="d">Range</span><AxisRest @key="(axis.Device, axis.Axis)" Work="Work" Device="@axis.Device" Axis="axis.Axis" Neutral="DevicesEdits.Neutral(device, axis.Axis)"/></div>
 		}
-		<ControlUses Work="Work" Uses="uses" OnShowRoute="OnShowRoute" OnGo="OnGo"/>
+		<ControlUses Work="Work" Uses="@(IsOutputs ? ControlsModel.OutputUses(Work, _Place.Group!, line.Origin) : ControlsModel.Uses(Work, _Place.Group!, line.Origin))" OnShowRoute="OnShowRoute" OnGo="OnGo"/>
+		@if (!IsOutputs && InputBlocks.CanBlock(line.Control))
+		{
+			<InputBlock Work="Work" Control="line.Control" Group="@_Place.Group" Origin="@line.Origin" About="@line.End.Full"/>
+		}
 	</div>
-	if (Work.Route is null)
-	{
-		return;
-	}
 }
-@ChildContent
+@if (Work.Route is not null)
+{
+	@ChildContent
+}
 
 @code {
 	private ControlsPlace _Place = null!;
@@ -64,6 +54,10 @@ else if (line?.Control is DeviceAxisSourceDto axis)
 	[Parameter] public bool IsOutputs { get; set; }
 	[Parameter] public EventCallback<RouteDto> OnShowRoute { get; set; }
 	[Parameter] public EventCallback<Place> OnGo { get; set; }
+
+	/// <summary>Asks for the rest of a new route with this control.</summary>
+	[Parameter] public EventCallback<object> OnAdd { get; set; }
+
 	[Parameter] public RenderFragment? ChildContent { get; set; }
 
 	protected override void OnParametersSet()

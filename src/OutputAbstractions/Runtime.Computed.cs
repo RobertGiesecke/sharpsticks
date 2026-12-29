@@ -2,29 +2,50 @@ using System.Runtime.CompilerServices;
 
 namespace SharpSticks.OutputAbstractions;
 
-// Computed sources. They come after everything that is read from devices, in the order in which they were
-// registered. A profile without any pays one length check for them (at the end of ResolveSources).
+// Computed sources, and the states that the library has itself: zones, toggles and inverted buttons. They come
+// after everything that is read from devices, each one after what it reads. A profile without any pays one
+// length check for them (at the end of ResolveSources).
 public sealed partial class Runtime<TInputDevice, TOutputDevice>
 {
-	private readonly record struct ComputedSlot
+	private enum ComputedKind : byte
 	{
-		public required int Slot { get; init; }
+		CustomAxis,
+		CustomButton,
+		Zone,
+		Toggle,
+		Inverted,
+	}
 
-		/// <summary>One of these two is set.</summary>
-		public IRuntimeAxisSource? Axis { get; init; }
+	// Mutable: zones and toggles keep their state here between frames.
+	private struct ComputedSlot
+	{
+		public required ComputedKind Kind;
+		public required int Slot;
 
-		public IRuntimeButtonSource? Button { get; init; }
+		/// <summary>The one slot that a state reads.</summary>
+		public int Input;
+
+		/// <summary>Zones and toggles have it built in. For any other button it is a kind of its own.</summary>
+		public bool IsInverted;
+
+		/// <summary>Inside the zone, or switched on.</summary>
+		public bool IsOn;
+
+		/// <summary>Only for a toggle.</summary>
+		public bool WasPressed;
+
+		/// <summary>The edges of a zone, and those that count while it is on.</summary>
+		public double Low, High, OuterLow, OuterHigh;
+
+		// Only for custom ones.
+		public IRuntimeAxisSource? Axis;
+		public IRuntimeButtonSource? Button;
 
 		/// <summary>The slots that all have to be available.</summary>
-		public required int[] AxisInputs { get; init; }
-
-		public required int[] ButtonInputs { get; init; }
+		public int[] AxisInputs, ButtonInputs;
 
 		/// <summary>The lowest value of an axis.</summary>
-		public double Minimum { get; init; }
-
-		/// <summary>Null if it only has a route's settings for another one.</summary>
-		public object? Source { get; init; }
+		public double Minimum;
 	}
 
 	/// <summary>What a computed source has registered while its runtime object is made.</summary>
@@ -34,14 +55,42 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		public SortedSet<int> Buttons { get; } = [];
 	}
 
+	/// <summary>Only a class that makes ever new sources gets there.</summary>
+	private const int MaxComputedDepth = 64;
+
 	private PooledList<ComputedSlot>? _ComputedSlotBuilder = new();
 	private readonly ComputedSlot[] _ComputedSlots;
 
-	/// <summary>Only set while a computed source is being made.</summary>
+	/// <summary>
+	/// By place in <see cref="_ComputedSlots"/>, which no frame needs it for. Null for one that only has a route's
+	/// settings for another one.
+	/// </summary>
+	private PooledList<object?>? _ComputedSourceBuilder = new();
+
+	private readonly ImmutableArray<object?> _ComputedSources;
+
+	/// <summary>Only set while a custom computed source is being made.</summary>
 	private ComputedInputs? _ComputedInputs;
+
+	/// <summary>The sources that are being made, each for the one before it.</summary>
+	private PooledList<object>? _ComputedPath;
+
+	/// <summary>Until <see cref="TakeSourceReads"/>.</summary>
+	private SourceReads? _SourceReads = new();
+
+	/// <summary>What was read while this was made. Only once: nothing needs it afterwards.</summary>
+	internal SourceReads TakeSourceReads()
+	{
+		var reads = _SourceReads!;
+		_SourceReads = null;
+		return reads;
+	}
 
 	private bool HasContinuousComputedSource =>
 		_ComputedSlots.Any(static slot => slot.Axis is IContinuousRuntimeModifier || slot.Button is IContinuousRuntimeModifier);
+
+	private static bool IsComputed(IButtonSource source) =>
+		source is IComputedButtonSource or AxisZoneState or ToggleState or InvertedButton;
 
 	public AxisSourceSlot RegisterAxisSource(IAxisSource source)
 	{
@@ -57,36 +106,74 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		return slot;
 	}
 
-	private void ThrowIfNested(object source)
+	/// <summary>
+	/// Registers what a source reads. Its own slot is only added afterwards, and that alone puts all of them
+	/// into an order in which each one comes after what it reads.
+	/// </summary>
+	private T RegisterInputs<T>(object source, Func<T> register)
 	{
-		// Also for one that is registered already. Otherwise it would depend on the order of the routes.
-		if (_ComputedInputs is not null && source is IComputedAxisSource or ComputedAxisBinding or IComputedButtonSource)
+		var path = _ComputedPath ??= new();
+		for (var index = 0; index < path.Count; index++)
 		{
-			throw new NotSupportedException($"A computed source can't read another one, such as {source}.");
+			if (path[index].Equals(source))
+			{
+				throw new InvalidOperationException(
+					$"These sources read each other in a circle: {string.Join(" -> ", path.Skip(index).Append(source))}.");
+			}
 		}
+
+		if (path.Count == MaxComputedDepth)
+		{
+			throw new InvalidOperationException(
+				$"More than {MaxComputedDepth} sources read each other in a row, starting with {path[0]} -> {path[1]}.");
+		}
+
+		path.Add(source);
+		var reads = _SourceReads!;
+		var reader = reads.Reader;
+		reads.Reader = source;
+		try
+		{
+			return register();
+		}
+		finally
+		{
+			reads.Reader = reader;
+			path.RemoveAt(path.Count - 1);
+		}
+	}
+
+	/// <summary>Lets a custom source register its inputs, and also says which ones they are.</summary>
+	private (T Runtime, ComputedInputs Inputs) CreateCustom<T>(object source, Func<T> create)
+	{
+		var outer = _ComputedInputs;
+		var inputs = _ComputedInputs = new();
+		try
+		{
+			return (RegisterInputs(source, create), inputs);
+		}
+		finally
+		{
+			_ComputedInputs = outer;
+		}
+	}
+
+	private int AddComputed(ComputedSlot slot, object? source)
+	{
+		_ComputedSlotBuilder!.Add(slot);
+		_ComputedSourceBuilder!.Add(source);
+		return slot.Slot;
 	}
 
 	private int AddComputedAxis(IComputedAxisSource source)
 	{
-		var inputs = _ComputedInputs = new();
-		IRuntimeAxisSource axis;
-		try
+		var (axis, inputs) = CreateCustom(source, () => source.CreateRuntimeSource(this));
+		return AddComputed(new()
 		{
-			axis = source.CreateRuntimeSource(this);
-		}
-		finally
-		{
-			_ComputedInputs = null;
-		}
-
-		// Only now, because its inputs have taken slots too.
-		var slot = _AxisSourceRegistry!.Count;
-		_ComputedSlotBuilder!.Add(new()
-		{
-			Slot = slot, Axis = axis, AxisInputs = [..inputs.Axes], ButtonInputs = [..inputs.Buttons],
-			Minimum = source is IUncenteredComputedAxisSource ? 0.0 : -1.0, Source = source,
-		});
-		return slot;
+			Kind = ComputedKind.CustomAxis, Slot = _AxisSourceRegistry!.Count, Axis = axis,
+			AxisInputs = [..inputs.Axes], ButtonInputs = [..inputs.Buttons],
+			Minimum = source is IUncenteredComputedAxisSource ? 0.0 : -1.0,
+		}, source);
 	}
 
 	private int AddComputedAxis(ComputedAxisBinding binding)
@@ -103,34 +190,57 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		}
 
 		var isUncentered = binding.Source is IUncenteredComputedAxisSource;
-		var slot = _AxisSourceRegistry!.Count;
-		_ComputedSlotBuilder!.Add(new()
+		return AddComputed(new()
 		{
-			Slot = slot, Axis = new AdjustedAxis(source, binding, isUncentered), AxisInputs = [source.Index], ButtonInputs = [],
-			Minimum = isUncentered ? 0.0 : -1.0,
-		});
-		return slot;
+			Kind = ComputedKind.CustomAxis, Slot = _AxisSourceRegistry!.Count, Axis = new AdjustedAxis(source, binding, isUncentered),
+			AxisInputs = [source.Index], ButtonInputs = [], Minimum = isUncentered ? 0.0 : -1.0,
+		}, null);
 	}
 
 	private int AddComputedButton(IComputedButtonSource source)
 	{
-		var inputs = _ComputedInputs = new();
-		IRuntimeButtonSource button;
-		try
+		var (button, inputs) = CreateCustom(source, () => source.CreateRuntimeSource(this));
+		return AddComputed(new()
 		{
-			button = source.CreateRuntimeSource(this);
-		}
-		finally
+			Kind = ComputedKind.CustomButton, Slot = _ButtonSourceRegistry!.Count, Button = button,
+			AxisInputs = [..inputs.Axes], ButtonInputs = [..inputs.Buttons],
+		}, source);
+	}
+
+	private int AddZone(AxisZoneState zone)
+	{
+		if (!(zone.Min <= zone.Max) || !(zone.Margin >= 0))
 		{
-			_ComputedInputs = null;
+			throw new InvalidOperationException($"{zone}: Max can't be below Min, and Margin can't be below 0.");
 		}
 
-		var slot = _ButtonSourceRegistry!.Count;
-		_ComputedSlotBuilder!.Add(new()
+		var input = RegisterInputs(zone, () => AddAxisSource(zone.Axis)).Index;
+		return AddComputed(new()
 		{
-			Slot = slot, Button = button, AxisInputs = [..inputs.Axes], ButtonInputs = [..inputs.Buttons], Source = source,
-		});
-		return slot;
+			Kind = ComputedKind.Zone, Slot = _ButtonSourceRegistry!.Count, Input = input, IsInverted = zone.Inverted,
+			Low = zone.Min, High = zone.Max, OuterLow = zone.Min - zone.Margin, OuterHigh = zone.Max + zone.Margin,
+			AxisInputs = [], ButtonInputs = [],
+		}, zone);
+	}
+
+	private int AddToggle(ToggleState toggle)
+	{
+		var input = RegisterInputs(toggle, () => AddButtonSource(toggle.Button)).Index;
+		return AddComputed(new()
+		{
+			// A button that is held already is no press.
+			Kind = ComputedKind.Toggle, Slot = _ButtonSourceRegistry!.Count, Input = input, IsInverted = toggle.Inverted, WasPressed = true,
+			AxisInputs = [], ButtonInputs = [],
+		}, toggle);
+	}
+
+	private int AddInverted(InvertedButton inverted)
+	{
+		var input = RegisterInputs(inverted, () => AddButtonSource(inverted.Button)).Index;
+		return AddComputed(new()
+		{
+			Kind = ComputedKind.Inverted, Slot = _ButtonSourceRegistry!.Count, Input = input, AxisInputs = [], ButtonInputs = [],
+		}, inverted);
 	}
 
 	/// <summary>A route's own settings, applied to an axis that comes earlier in the same loop.</summary>
@@ -153,33 +263,120 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 	}
 
 	[MethodImpl(MethodImplOptions.NoInlining)]
-	private void ResolveComputedSources()
+	private void ResolveComputedSources() => ResolveComputedSources(_ComputedSlots);
+
+	private void ResolveComputedSources(ComputedSlot[] slots)
 	{
-		foreach (ref readonly var slot in _ComputedSlots.AsSpan())
+		var buttonsPressed = _ButtonsPressed;
+		var buttonsAvailable = _ButtonsAvailable;
+		foreach (ref var slot in slots.AsSpan())
 		{
-			var available = true;
-			foreach (var input in slot.AxisInputs)
+			switch (slot.Kind)
 			{
-				available &= _AxisAvailable[input];
+				case ComputedKind.Zone:
+				{
+					var available = _AxisAvailable[slot.Input];
+					var value = _AxisValues[slot.Input];
+					// Once the axis is back, it has to come into the zone itself again.
+					slot.IsOn = available && (slot.IsOn
+						? value >= slot.OuterLow && value <= slot.OuterHigh
+						: value >= slot.Low && value <= slot.High);
+					buttonsPressed[slot.Slot] = available && slot.IsOn != slot.IsInverted;
+					buttonsAvailable[slot.Slot] = available;
+					break;
+				}
+				case ComputedKind.Toggle:
+				{
+					// While the button is away it counts as held, so that it is no press if it comes back held.
+					var pressed = buttonsPressed[slot.Input] || !buttonsAvailable[slot.Input];
+					slot.IsOn ^= pressed && !slot.WasPressed && buttonsAvailable[slot.Input];
+					slot.WasPressed = pressed;
+					buttonsPressed[slot.Slot] = slot.IsOn != slot.IsInverted;
+					buttonsAvailable[slot.Slot] = true;
+					break;
+				}
+				case ComputedKind.Inverted:
+				{
+					var available = buttonsAvailable[slot.Input];
+					buttonsPressed[slot.Slot] = available && !buttonsPressed[slot.Input];
+					buttonsAvailable[slot.Slot] = available;
+					break;
+				}
+				default:
+					ResolveCustom(in slot);
+					break;
 			}
+		}
+	}
 
-			foreach (var input in slot.ButtonInputs)
-			{
-				available &= _ButtonsAvailable[input];
-			}
+	private void ResolveCustom(in ComputedSlot slot)
+	{
+		var available = true;
+		foreach (var input in slot.AxisInputs)
+		{
+			available &= _AxisAvailable[input];
+		}
 
-			if (slot.Axis is { } axis)
+		foreach (var input in slot.ButtonInputs)
+		{
+			available &= _ButtonsAvailable[input];
+		}
+
+		if (slot.Axis is { } axis)
+		{
+			var value = available ? Math.Clamp(axis.GetValue(_Frame), slot.Minimum, 1.0) : 0.0;
+			available &= !double.IsNaN(value);
+			_AxisValues[slot.Slot] = available ? value : 0.0;
+			_AxisAvailable[slot.Slot] = available;
+		}
+		else
+		{
+			_ButtonsPressed[slot.Slot] = available && slot.Button!.IsPressed(_Frame);
+			_ButtonsAvailable[slot.Slot] = available;
+		}
+	}
+
+	/// <summary>Takes over which toggles are on, and which zones are still within their margin.</summary>
+	private void ContinueStates(Runtime<TInputDevice, TOutputDevice> old)
+	{
+		for (var index = 0; index < _ComputedSlots.Length; index++)
+		{
+			ref var slot = ref _ComputedSlots[index];
+			var source = _ComputedSources[index];
+			if (slot.Kind is ComputedKind.Zone or ComputedKind.Toggle)
 			{
-				var value = available ? Math.Clamp(axis.GetValue(_Frame), slot.Minimum, 1.0) : 0.0;
-				available &= !double.IsNaN(value);
-				_AxisValues[slot.Slot] = available ? value : 0.0;
-				_AxisAvailable[slot.Slot] = available;
+				for (var oldIndex = 0; oldIndex < old._ComputedSlots.Length; oldIndex++)
+				{
+					if (IsSame(source, old._ComputedSources[oldIndex]))
+					{
+						slot.IsOn = old._ComputedSlots[oldIndex].IsOn;
+						break;
+					}
+				}
 			}
-			else
-			{
-				_ButtonsPressed[slot.Slot] = available && slot.Button!.IsPressed(_Frame);
-				_ButtonsAvailable[slot.Slot] = available;
-			}
+		}
+
+		// Inverting one doesn't switch it.
+		static bool IsSame(object? source, object? old) => (source, old) switch
+		{
+			(ToggleState a, ToggleState b) => a.Button.Equals(b.Button),
+			(AxisZoneState a, AxisZoneState b) => a with { Inverted = false } == b with { Inverted = false },
+			_ => false,
+		};
+	}
+
+	/// <summary>A button that is down now has done its part already. This lasts for one frame, which reads the buttons.</summary>
+	//TODO: also when a paused profile goes on, once that is built.
+	private void IgnoreHeldButtons()
+	{
+		foreach (var cycle in _LayerCycles)
+		{
+			cycle.WasPressed = true;
+		}
+
+		foreach (ref var slot in _ComputedSlots.AsSpan())
+		{
+			slot.WasPressed = true;
 		}
 	}
 }

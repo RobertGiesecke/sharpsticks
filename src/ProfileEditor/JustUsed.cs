@@ -1,97 +1,100 @@
+using SharpSticks.Profiles;
+
 namespace SharpSticks.ProfileEditor;
 
 /// <summary>
-/// The controls that the user has pressed or moved since a picker was opened, newest first. It only looks at
-/// how they changed after that: a stick rests a little beside its center, a lever anywhere, and a button can
-/// be a switch that is on all the time.
+/// Finds the controls that the user presses or moves in what the running profile reports of its devices, by the
+/// same rules as the app's own listening (<see cref="ListenDetector"/>). That one sees every connected device
+/// (<see cref="ListenClient"/>); this one needs no second look at the devices, is there at once, and is all there
+/// is with an app that can't listen.
 /// </summary>
 public sealed class JustUsed
 {
-	/// <summary>More would push the rest of the list out of view.</summary>
-	public const int Most = 5;
-
-	// A tenth of the travel, which goes from -1 to 1.
-	private const double Travel = 0.2;
-
-	// An axis has to get that far in this time. Otherwise it drifts.
-	private static readonly TimeSpan Within = TimeSpan.FromSeconds(1);
+	private readonly ListenDetector _Detector = new(ListenMessages.Usual);
 
 	// By reference: the value is a part of what makes two of these records equal.
-	private readonly Dictionary<LiveControl, (double Value, TimeSpan At)> _Before = new(ReferenceEqualityComparer.Instance);
-	private readonly List<LiveControl> _Found = [];
-
-	public IReadOnlyList<LiveControl> Found => _Found;
+	private readonly Dictionary<LiveControl, RuntimeControl> _Ids = new(ReferenceEqualityComparer.Instance);
+	private readonly Dictionary<RuntimeControl, LiveControl> _Controls = [];
+	private readonly List<string> _Groups = [];
+	private readonly List<ListenCandidate> _Due = [];
 
 	/// <summary>Looks at the controls once more.</summary>
 	/// <param name="controls">Everything that is reported now.</param>
 	/// <param name="now">Any clock that only goes forward.</param>
-	/// <param name="accepts">Whether a control is a possible answer. Only asked about one that was used.</param>
-	/// <param name="keepsOrder">Somebody chooses from the list already, so what is in it stays where it is.</param>
-	/// <returns>Whether <see cref="Found"/> has changed.</returns>
-	public bool Update(IEnumerable<LiveControl> controls, TimeSpan now, Func<LiveControl, bool> accepts, bool keepsOrder = false)
+	/// <param name="pressed">Gets a button that went down, and how often it has done so.</param>
+	/// <param name="moved">Gets an axis that was moved, and the share of its travel that it got away from where it was at first.</param>
+	public void Update(IEnumerable<LiveControl> controls, TimeSpan now, Action<LiveControl, int> pressed, Action<LiveControl, double> moved)
 	{
-		var hasChanged = false;
+		if (_Detector.Round == 0)
+		{
+			_Detector.Restart(now);
+		}
+
 		foreach (var control in controls)
 		{
+			// Not mouse, keyboard and computed inputs, and no device that can't be read.
 			if (control is { Axis: null, Button: null } || control.Value is not { } value)
 			{
-				// Mouse, keyboard and computed inputs. A device that can't be read starts anew when it is back.
-				_Before.Remove(control);
 				continue;
 			}
 
-			if (!_Before.TryGetValue(control, out var before))
+			var isNew = !_Ids.TryGetValue(control, out var id);
+			if (isNew)
 			{
-				_Before[control] = (value, now);
-				continue;
+				var device = _Groups.IndexOf(control.Group);
+				if (device < 0)
+				{
+					device = _Groups.Count;
+					_Groups.Add(control.Group);
+				}
+
+				id = control.Axis is { } axis ? new(RuntimeControlKind.Axis, device, (int)axis) : new(RuntimeControlKind.Button, device, control.Button!.Value);
+				_Ids[control] = id;
+				_Controls[id] = control;
 			}
 
-			if (control.Button is not null)
+			if (control.Axis is not null)
 			{
-				_Before[control] = (value, now);
-				if (value != 0.0 && before.Value == 0.0)
-				{
-					hasChanged |= Add(control, accepts, keepsOrder);
-				}
+				_Detector.Axis(id, (value + 1.0) / 2.0, now);
 			}
-			else if (Math.Abs(value - before.Value) >= Travel)
+			else
 			{
-				_Before[control] = (value, now);
+				// A switch that is on all the time is no press.
+				if (isNew && value != 0.0)
+				{
+					_Detector.Held(id);
+				}
 
-				// Moving on doesn't bring an axis to the front again: the two of a stick would change places all the time.
-				if (!_Found.Contains(control))
-				{
-					hasChanged |= Add(control, accepts, keepsOrder);
-				}
-			}
-			else if (now - before.At > Within)
-			{
-				_Before[control] = (value, now);
+				_Detector.Button(id, value != 0.0, now);
 			}
 		}
 
-		return hasChanged;
+		_Due.Clear();
+		_Detector.Collect(now, _Due);
+		foreach (var candidate in _Due)
+		{
+			var control = _Controls[candidate.Control];
+			if (candidate.Travel is { } travel)
+			{
+				moved(control, travel);
+			}
+			else if (candidate.Presses > 0)
+			{
+				pressed(control, candidate.Presses);
+			}
+		}
 	}
 
-	private bool Add(LiveControl control, Func<LiveControl, bool> accepts, bool keepsOrder)
+	/// <summary>Forgets what was found. What is held or away from its place now is where everything starts again.</summary>
+	public void Clear(TimeSpan now)
 	{
-		var at = _Found.IndexOf(control);
-		if (at == 0 || at > 0 && keepsOrder || at < 0 && !accepts(control))
+		_Detector.Restart(now);
+		foreach (var (control, id) in _Ids)
 		{
-			return false;
+			if (control is { Button: not null, Value: not null and not 0.0 })
+			{
+				_Detector.Held(id);
+			}
 		}
-
-		if (at > 0)
-		{
-			_Found.RemoveAt(at);
-		}
-
-		_Found.Insert(0, control);
-		if (_Found.Count > Most)
-		{
-			_Found.RemoveAt(Most);
-		}
-
-		return true;
 	}
 }

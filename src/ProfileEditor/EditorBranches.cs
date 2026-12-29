@@ -2,6 +2,7 @@ using System.Collections.Immutable;
 using System.Globalization;
 using System.Net.WebSockets;
 using System.Text.Json;
+using Microsoft.AspNetCore.Components;
 using Microsoft.JSInterop;
 using SharpSticks.Profiles;
 
@@ -56,6 +57,109 @@ public partial class Editor
 		_FocusNext = FocusList;
 	});
 
+	/// <summary>
+	/// A new branch starts from what is shown now, and this window shows it from then on. The one it comes from keeps its
+	/// changes, the ones that aren't applied too.
+	/// </summary>
+	/// <param name="name">What it is called.</param>
+	/// <param name="from">Another state than now that it starts as.</param>
+	private Task StartBranchAsync(string name, BranchStart? from) => Try(async () =>
+	{
+		await SaveDraftAsync();
+		var source = _Work!;
+		var reply = await _Host!.AskAsync("branch.create", json =>
+		{
+			if (from?.Version is { } version)
+			{
+				json.WriteString("profile", source.ProfileId);
+				json.WriteString("name", name);
+				json.WriteString("version", version);
+				return;
+			}
+
+			var start = SharedDevices.Text(from?.Document ?? source.Document);
+			WriteBranch(json, source);
+			json.WriteString("name", name);
+			json.WritePropertyName("start");
+			json.WriteRawValue(start);
+			json.WritePropertyName("document");
+			json.WriteRawValue(start);
+		});
+		_VersionStamp++;
+		TakeProfiles(reply);
+		await OpenBranchAsync(reply.GetProperty("branch").GetString()!);
+	});
+
+	private BranchCommands NewBranchCommands() => new()
+	{
+		Open = EventCallback.Factory.Create<string>(this, OpenBranchAsync),
+		Ask = EventCallback.Factory.Create<BranchStart?>(this, from => _Branches?.AskNew(from)),
+		Start = EventCallback.Factory.Create<(string Name, BranchStart? From)>(this, start => StartBranchAsync(start.Name, start.From)),
+		Rename = EventCallback.Factory.Create<(string Branch, string Name)>(this, renamed => RenameBranchAsync(renamed.Branch, renamed.Name)),
+		Remove = EventCallback.Factory.Create<string>(this, RemoveBranchAsync),
+		Merge = EventCallback.Factory.Create<string>(this, ShowMerge),
+		MergeInto = EventCallback.Factory.Create<string>(this, MergeIntoAsync),
+		Taken = EventCallback.Factory.Create<(string Branch, BranchState State)>(this, StartMerge),
+		KeepRest = EventCallback.Factory.Create<(string Branch, BranchState State)>(this, KeepRestAsync),
+		AskForProfile = EventCallback.Factory.Create<BranchStart>(this, AskForProfile),
+	};
+
+	/// <summary>What the other branch has is beside the list of versions.</summary>
+	private void ShowMerge(string branch)
+	{
+		Show(EditorTab.Profile);
+		PaneSelection.Of(_Work!).SelectVersion(VersionsView.KeyOf(branch));
+		_FocusNext = FocusList;
+	}
+
+	private async Task MergeIntoAsync(string branch)
+	{
+		var from = _Work!.Branch;
+		await OpenBranchAsync(branch);
+
+		// Otherwise the page says why it couldn't be opened.
+		if (_Work!.Branch == branch)
+		{
+			ShowMerge(from);
+		}
+	}
+
+	private void AskForProfile(BranchStart from) => _Asker.Open(new()
+	{
+		Title = "Name of the new profile",
+		Note = $"It starts as “{from.Label}”. This profile stays as it is.",
+		IsText = true,
+		Start = $"{_Work!.Document.Name} copy",
+		Create = typed => typed.Length == 0 ? [] :
+		[
+			new()
+			{
+				Text = $"Create “{typed}”", IsNew = true,
+				Choose = () =>
+				{
+					_ = CreateProfileAsync(typed, from);
+					return null;
+				},
+			},
+		],
+	});
+
+	private async Task CreateProfileAsync(string name, BranchStart from)
+	{
+		await Try(async () =>
+		{
+			var reply = await _Host!.AskAsync("profile.create", json =>
+			{
+				json.WriteString("name", name);
+				json.WriteString("copyOf", _Work!.ProfileId);
+				json.WritePropertyName("document");
+				json.WriteRawValue(SharedDevices.Text(from.Document));
+			});
+			await OpenProfileAsync(new() { Id = reply.GetProperty("profile").GetString()! });
+		});
+		StateHasChanged();
+	}
+
 	/// <summary>The branch that this window shows was removed.</summary>
 	private async Task LeaveBranchAsync(Workspace work)
 	{
@@ -66,19 +170,144 @@ public partial class Editor
 		StateHasChanged();
 	}
 
-	private Task RenameBranchAsync(string name) => Try(async () => TakeProfiles(await _Host!.AskAsync("branch.rename", json =>
+	private Task RenameBranchAsync(string branch, string name) => Try(async () => TakeProfiles(await _Host!.AskAsync("branch.rename", json =>
 	{
-		WriteBranch(json, _Work!);
+		json.WriteString("profile", _Work!.ProfileId);
+		json.WriteString("branch", branch);
 		json.WriteString("name", name);
 	})));
 
-	private Task RemoveBranchAsync() => Try(async () =>
+	private Task RemoveBranchAsync(string branch) => Try(async () =>
 	{
-		var work = _Work!;
-		await LoadAsync(work.ProfileId, OpenProfile!.Open);
-		TakeProfiles(await _Host!.AskAsync("branch.delete", json => WriteBranch(json, work)));
+		var profile = _Work!.ProfileId;
+		if (_Work.Branch == branch)
+		{
+			await LoadAsync(profile, OpenProfile!.Open);
+		}
+
+		TakeProfiles(await _Host!.AskAsync("branch.delete", json =>
+		{
+			json.WriteString("profile", profile);
+			json.WriteString("branch", branch);
+		}));
+		_VersionStamp++;
 		_FocusNext = FocusList;
 	});
+
+	/// <summary>A merge that the app doesn't know of yet, see <see cref="NoteMergeAsync"/>.</summary>
+	private sealed record OpenMerge
+	{
+		public required Workspace Work { get; init; }
+		public required string Branch { get; init; }
+		public required BranchState State { get; init; }
+
+		/// <summary>The state in which everything of the other branch was here. Null while something is left.</summary>
+		public ProfileDocument? Done { get; init; }
+
+		/// <summary>What was shown last.</summary>
+		public required ProfileDocument Last { get; init; }
+
+		/// <summary>It was edited further, so it isn't undone anymore.</summary>
+		public bool IsDue { get; init; }
+	}
+
+	private OpenMerge? _Merge;
+
+	private void StartMerge((string Branch, BranchState State) taken)
+	{
+		var now = _Work!.Document;
+		_Merge = new() { Work = _Work, Branch = taken.Branch, State = taken.State, Last = now, Done = BranchMerge.IsDone(now, taken.State) ? now : null };
+	}
+
+	/// <summary>
+	/// Until the next edit, undo takes the merge back, and then the changes are to be offered again. So the app is told of it
+	/// with that edit, with Apply, or when this window shows something else.
+	/// </summary>
+	private void FollowMerge(Workspace work)
+	{
+		if (_Merge is { IsDue: false } merge && merge.Work == work && !ReferenceEquals(merge.Last, work.Document))
+		{
+			_Merge = merge with { Last = work.Document, IsDue = merge.Done is not null && ReferenceEquals(merge.Last, merge.Done) && !work.CanRedo };
+		}
+	}
+
+	/// <summary>
+	/// Tells the app that everything of the other branch was dealt with. The next comparison starts there, so that a merged
+	/// item that is changed here later doesn't come up again.
+	/// </summary>
+	private async Task NoteMergeAsync()
+	{
+		if (_Merge is not { } merge || !merge.IsDue && !ReferenceEquals(merge.Work.Document, merge.Done))
+		{
+			return;
+		}
+
+		_Merge = null;
+		try
+		{
+			await TellMergedAsync(merge.Work, merge.Branch, merge.State);
+			StateHasChanged();
+		}
+		catch (Exception exception) when (exception is HostException or WebSocketException or OperationCanceledException or ObjectDisposedException)
+		{
+			// One of the branches was changed or removed in another window meanwhile. The next comparison starts where this one did.
+		}
+	}
+
+	private async Task TellMergedAsync(Workspace work, string branch, BranchState state)
+	{
+		await _Host!.AskAsync("branch.merged", json =>
+		{
+			WriteBranch(json, work);
+			json.WriteString("from", branch);
+			json.WriteNumber("serial", state.Serial);
+		});
+		_VersionStamp++;
+	}
+
+	private Task KeepRestAsync((string Branch, BranchState State) merged) => Try(async () =>
+	{
+		// What was taken over before belongs to the merge.
+		await SaveDraftAsync();
+		_Merge = null;
+		await TellMergedAsync(_Work!, merged.Branch, merged.State);
+		_FocusNext = FocusList;
+	});
+
+	/// <summary>Asks for a name and keeps the branch as it is now, from any tab.</summary>
+	private void AskForVersion()
+	{
+		_Cards.Close();
+		var view = VersionsView.Of(_Work!);
+		_Asker.Open(new()
+		{
+			Title = "Name of this version",
+			IsText = true,
+			Start = $"Version {view.All.Count(static version => version.Name is not null) + 1}",
+			Create = typed => typed.Length == 0 ? [] :
+			[
+				new()
+				{
+					Text = $"Save “{typed}”", IsNew = true,
+					Choose = () =>
+					{
+						_ = SaveVersionAsync(typed);
+						return null;
+					},
+				},
+			],
+		});
+	}
+
+	private async Task SaveVersionAsync(string name)
+	{
+		// It is kept as the app has it.
+		await SaveDraftAsync();
+		await VersionsView.Of(_Work!).KeepAsync(_Host!, name);
+		Show(EditorTab.Profile);
+		_FocusNext = FocusList;
+		StateHasChanged();
+	}
 
 	/// <summary>Takes something from another branch or from a version. The app keeps what is here before.</summary>
 	private async Task TakeOverAsync(ImmutableArray<ProfileChange> changes)
@@ -116,9 +345,9 @@ public partial class Editor
 				WriteBranch(json, work);
 				json.WriteString("name", $"From another window, {DateTime.Now.ToString("HH:mm", CultureInfo.InvariantCulture)}");
 				json.WritePropertyName("start");
-				json.WriteRawValue(ProfileJson.Write(start));
+				json.WriteRawValue(SharedDevices.Text(start));
 				json.WritePropertyName("document");
-				json.WriteRawValue(ProfileJson.Write(sent));
+				json.WriteRawValue(SharedDevices.Text(sent));
 			});
 			Move(work, () => work.BranchOff(reply.GetProperty("branch").GetString()!, start, conflict));
 			_Synced[work.Key] = new(sent, reply.GetProperty("serial").GetInt64());

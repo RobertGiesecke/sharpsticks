@@ -48,13 +48,18 @@ public sealed record ProfileDocument
 	public ImmutableArray<LayerControlDto>? LayerControls { get; init; }
 	public ImmutableArray<RouteDto>? Routes { get; init; }
 
+	/// <summary>
+	/// What the profile sends and also reads again on purpose, so that a circle through it isn't reported.
+	/// </summary>
+	public ImmutableArray<ReadBackDto>? ReadBack { get; init; }
+
 	/// <summary>Data of the editor. Kept as it is.</summary>
 	public JsonObject? Ui { get; init; }
 }
 
 /// <summary>
-/// A source written in C# that reads other inputs. Its type says whether it gives an axis or a button.
-/// One that nothing uses doesn't run.
+/// A source that reads other inputs: a state from <see cref="BuiltInSources"/>, or one written in C#. Its type
+/// says whether it gives an axis or a button. One that nothing uses doesn't run.
 /// </summary>
 public sealed record ComputedSourceDto : ICustomDto
 {
@@ -64,11 +69,14 @@ public sealed record ComputedSourceDto : ICustomDto
 	/// <summary>Shown in lists.</summary>
 	public string? Name { get; init; }
 
-	/// <summary>The name from <see cref="DeriveConfigAttribute"/>.</summary>
+	/// <summary>One of <see cref="BuiltInSources"/>, or the name from <see cref="DeriveConfigAttribute"/>.</summary>
 	public required string Type { get; init; }
 
 	/// <inheritdoc cref="CustomModifierDto.Package"/>
 	public string? Package { get; init; }
+
+	/// <summary>Only for one that gives a button: it is pressed while the button wouldn't be.</summary>
+	public bool? Inverted { get; init; }
 
 	/// <summary>Its settings, among them the inputs that it reads. See <see cref="CustomSchema"/>.</summary>
 	public required JsonObject Settings { get; init; }

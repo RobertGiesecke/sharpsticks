@@ -82,11 +82,19 @@ internal sealed class HostProject(string version, params ImmutableArray<string> 
 		}
 	});
 
-	/// <summary>Stands for all files that go into a package of the user's code.</summary>
+	/// <summary>
+	/// Stands for all files that go into a package of the user's code, also those that a project names in other folders.
+	/// Only the solution's folder is watched, so a change elsewhere counts with the next build.
+	/// </summary>
 	/// <exception cref="ProfileException">A file can't be read.</exception>
-	//TODO: files that a project uses from outside its solution folder. A change there needs a change here too to be noticed.
 	public string SourceHash(CodeSolution solution) =>
-		HashFiles(solution.Folder, SourceFiles(solution.Folder), $"{solution.Id} {version}");
+		HashFiles(solution.Folder, WithReferences(solution.Folder), $"{solution.Id} {version}");
+
+	private static IEnumerable<string> WithReferences(string solution)
+	{
+		string[] files = [..SourceFiles(solution)];
+		return files.Concat(SourceReferences.Outside(files, solution));
+	}
 
 	/// <summary>Stands for what a build has made, and for the project, which says what else is in the package.</summary>
 	/// <exception cref="ProfileException">A file can't be read.</exception>
@@ -128,7 +136,7 @@ internal sealed class HostProject(string version, params ImmutableArray<string> 
 				.Concat(Directory.EnumerateDirectories(folder).Where(sub => IsSource(Path.GetFileName(sub), isTop)).SelectMany(static sub => Below(sub, isTop: false)));
 
 		static bool IsSource(string name, bool isTop) =>
-			!name.StartsWith('.') && name.ToLowerInvariant() is not ("bin" or "obj") && !(isTop && name == CustomCodeTemplate.TestsProject);
+			SourceReferences.IsSource(name) && !(isTop && name == CustomCodeTemplate.TestsProject);
 	}
 
 	private static string Hash(Action<IncrementalHash> add)

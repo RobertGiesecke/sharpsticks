@@ -76,7 +76,7 @@
 				<label title="How far the mouse moves for a full deflection. Empty is the usual distance."><span class="d small">Counts for full</span>
 					<input id="@(id + "-counts")" class="f m" type="number" min="1" step="100" placeholder="usual" disabled="@ReadOnly" @onblur="Work.EndStep"
 					       @bind:get="Limit(mouse.CountsPerUnit)" @bind:set="value => SetCounts(mouse, value)"/></label>
-				<label class="check"><input id="@(id + "-invert")" type="checkbox" data-action="@(mouse.Invert == true ? $"Stop inverting {name}" : $"Invert {name}")" disabled="@ReadOnly" @bind:get="mouse.Invert ?? false" @bind:set="value => SetAxis(mouse with { Invert = value ? true : null })"/>Invert</label>
+				<label class="check" title="Reverse the direction of the axis."><input id="@(id + "-invert")" type="checkbox" data-action="@(mouse.Invert == true ? $"Stop inverting {name}" : $"Invert {name}")" disabled="@ReadOnly" @bind:get="mouse.Invert ?? false" @bind:set="value => SetAxis(mouse with { Invert = value ? true : null })"/>Invert</label>
 			</div>
 		}
 		else if (axis is DeviceAxisSourceDto device)
@@ -87,13 +87,13 @@
 				{
 					<RouteReads Work="Work" RouteId="" Use="use" ReadOnly="ReadOnly" OnChoose="choice => SetAxis(RouteReading.Chosen(device, choice))"/>
 				}
-				<label class="check"><input id="@(id + "-invert")" type="checkbox" data-action="@(device.Invert == true ? $"Stop inverting {name}" : $"Invert {name}")" disabled="@ReadOnly" @bind:get="device.Invert ?? false" @bind:set="value => SetAxis(RouteReading.WithChoice(Work.Document, device, device with { Invert = value ? true : null }))"/>Invert</label>
+				<label class="check" title="Reverse the direction of the axis."><input id="@(id + "-invert")" type="checkbox" data-action="@(device.Invert == true ? $"Stop inverting {name}" : $"Invert {name}")" disabled="@ReadOnly" @bind:get="device.Invert ?? false" @bind:set="value => SetAxis(RouteReading.WithChoice(Work.Document, device, device with { Invert = value ? true : null }))"/>Invert</label>
 			</div>
 		}
 		else if (axis is ComputedAxisSourceDto computed)
 		{
 			<div class="custom-more">
-				<label class="check"><input id="@(id + "-invert")" type="checkbox" data-action="@(computed.Invert == true ? $"Stop inverting {name}" : $"Invert {name}")" disabled="@ReadOnly" @bind:get="computed.Invert ?? false" @bind:set="value => SetAxis(computed with { Invert = value ? true : null })"/>Invert</label>
+				<label class="check" title="Reverse the direction of the axis."><input id="@(id + "-invert")" type="checkbox" data-action="@(computed.Invert == true ? $"Stop inverting {name}" : $"Invert {name}")" disabled="@ReadOnly" @bind:get="computed.Invert ?? false" @bind:set="value => SetAxis(computed with { Invert = value ? true : null })"/>Invert</label>
 			</div>
 		}
 		break;

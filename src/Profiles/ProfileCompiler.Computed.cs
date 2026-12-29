@@ -1,3 +1,5 @@
+using System.Text.Json.Nodes;
+
 namespace SharpSticks.Profiles;
 
 /// <summary>An entry of <see cref="ProfileDocument.Computed"/> and the object that was made from it. For live values.</summary>
@@ -5,7 +7,10 @@ public sealed record ComputedOrigin
 {
 	public required string Id { get; init; }
 
-	/// <summary>An <see cref="IComputedAxisSource"/> or <see cref="IComputedButtonSource"/>.</summary>
+	/// <summary>
+	/// An <see cref="IAxisSource"/> or <see cref="IButtonSource"/>. For a state that is just a button or a
+	/// program, it is that one, which other parts of the profile can use too.
+	/// </summary>
 	public required object Source { get; init; }
 }
 
@@ -17,15 +22,76 @@ public static partial class ProfileCompiler
 		/// <summary>Only those that something uses. The others don't run, and don't need their devices.</summary>
 		private readonly Dictionary<string, object> _Computed = [];
 
+		/// <summary>Those that are being made, each because the one before reads it.</summary>
+		private readonly List<string> _ComputedPath = [];
+
 		private object Computed(string id)
 		{
-			if (!_Computed.TryGetValue(id, out var source))
+			if (_Computed.TryGetValue(id, out var source))
 			{
-				source = ToCustom(_Document.Computed![id]);
-				_Computed.Add(id, source);
+				return source;
 			}
 
+			var start = _ComputedPath.IndexOf(id);
+			if (start >= 0)
+			{
+				// The validator finds this first. Here it only keeps the program from running out of stack.
+				string[] circle = [.._ComputedPath[start..]];
+				throw new ProfileException(new ProfileProblem
+				{
+					Severity = ProblemSeverity.Error, Code = "computed.cycle", Path = $"computed.{id}", Ids = [..circle],
+					Message = CircleText.Reads([..circle.Select(entry => _Document.Computed![entry].Name ?? entry)]),
+				});
+			}
+
+			var dto = _Document.Computed![id];
+			_ComputedPath.Add(id);
+			source = ToCustom(dto);
+			_ComputedPath.RemoveAt(_ComputedPath.Count - 1);
+			if (dto.Inverted == true)
+			{
+				source = ((IButtonSource)source).Inverted();
+			}
+
+			_Computed.Add(id, source);
 			return source;
+		}
+
+		/// <summary>After everything else, so that what is still missing is unused.</summary>
+		private ImmutableArray<IButtonSource> UnusedStates()
+		{
+			var states = ImmutableArray.CreateBuilder<IButtonSource>();
+			string[] unused = [..(_Document.Computed?.Keys ?? []).Where(id => !_Computed.ContainsKey(id))];
+			foreach (var id in unused.Where(NeedsNoOtherClass))
+			{
+				try
+				{
+					states.Add((IButtonSource)Computed(id));
+				}
+				catch (ProfileException)
+				{
+					// One of its devices isn't assigned. It has no value then, and nothing else misses it.
+					_ComputedPath.Clear();
+				}
+			}
+
+			return states.ToImmutable();
+		}
+
+		private bool NeedsNoOtherClass(string id)
+		{
+			return _Computed.ContainsKey(id)
+			       || _Document.Computed!.TryGetValue(id, out var source) && BuiltInSources.Find(source.Type, source.Package) is not null && Check(source.Settings);
+
+			bool Check(JsonNode? value) => value switch
+			{
+				JsonObject settings =>
+					(settings[ProfileJson.Discriminator] is not JsonValue kind || !kind.TryGetValue(out string? name) || name != ComputedSourceDto.Kind
+					 || settings["source"] is JsonValue text && text.TryGetValue(out string? source) && NeedsNoOtherClass(source))
+					&& settings.All(property => Check(property.Value)),
+				JsonArray items => items.All(Check),
+				_ => true,
+			};
 		}
 
 		private IAxisSource ComputedAxis(ComputedAxisSourceDto dto)

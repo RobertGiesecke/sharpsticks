@@ -6,7 +6,7 @@
 		<div class="search-tabs">
 			@foreach (var group in Enum.GetValues<SearchGroup>())
 			{
-				<button class="b @(group == _Group ? "on" : null)" data-group="@group" tabindex="-1" @onclick="() => PickGroupAsync(group)">@group</button>
+				<button class="b @(group == _Group ? "on" : null)" data-group="@group" tabindex="-1" title="@(group == SearchGroup.All ? "Search everything. (Tab for the next)" : $"Search only {group.ToString().ToLowerInvariant()}. (Tab for the next)")" @onclick="() => PickGroupAsync(group)">@group</button>
 			}
 		</div>
 		<div class="search-field">
@@ -58,8 +58,10 @@
 
 	[CascadingParameter] public ControlCards? Cards { get; set; }
 
-	/// <summary>Read once: the popup is created each time it is opened.</summary>
+	/// <summary>What the app has to be asked for comes a moment after the rest, as another list.</summary>
 	[Parameter, EditorRequired] public IReadOnlyList<SearchItem> Items { get; set; } = [];
+
+	private IReadOnlyList<SearchItem>? _Known;
 
 	/// <summary>What is selected, for the title above what can be done with it.</summary>
 	[Parameter] public string? Here { get; set; }
@@ -70,7 +72,25 @@
 	[Parameter] public EventCallback<SearchItem> OnRun { get; set; }
 	[Parameter] public EventCallback OnClose { get; set; }
 
-	protected override void OnInitialized() => Find();
+	protected override void OnParametersSet()
+	{
+		if (ReferenceEquals(_Known, Items))
+		{
+			return;
+		}
+
+		var isFirst = _Known is null;
+		var chosen = _At < _Shown.Count ? _Shown[_At].Item : null;
+		_Known = Items;
+		Find();
+
+		// Enter must not hit another line than the one that was marked. A line that makes something only stood there because nothing was found.
+		if (!isFirst && chosen is { IsNew: false } && _Shown.FindIndex(hit => ReferenceEquals(hit.Item, chosen)) is > 0 and var at)
+		{
+			_At = at;
+			Peek(_At);
+		}
+	}
 
 	protected override async Task OnAfterRenderAsync(bool firstRender)
 	{

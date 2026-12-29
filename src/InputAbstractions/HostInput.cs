@@ -13,6 +13,13 @@ public interface IHostInputFactory
 	KeyboardDevice? OpenKeyboard();
 
 	IRuntimeCondition? OpenProcessCondition(ProcessCondition condition);
+
+	/// <summary>
+	/// The same for a runtime, which wants all of its conditions to signal one event: it can only wait for 64
+	/// handles at once. The condition should set <paramref name="changed"/> and return it as
+	/// <see cref="IRuntimeCondition.Changed"/>, and not dispose it. One with an event of its own works too.
+	/// </summary>
+	IRuntimeCondition? OpenProcessCondition(ProcessCondition condition, EventWaitHandle changed) => OpenProcessCondition(condition);
 }
 
 /// <summary>

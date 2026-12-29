@@ -1,6 +1,7 @@
 @* The Profile tab: name, how it starts, extensions, and the versions that are kept with each Apply and by themselves. *@
 @using Microsoft.JSInterop
 @inject IJSRuntime Js
+@implements IDisposable
 <div class="h">@Tabs</div>
 <div class="pf-settings" data-about="@Work.Document.Name">
 	<label for="pf-name" class="d">Name</label>
@@ -12,87 +13,70 @@
 		  while this editor is in focus", once the app starts and pauses profiles by program (library design, section 6c).
 		  Until then the validator warns about a profile that names programs. *@
 		<span id="pf-how">By hand</span>
-		<button class="b" id="pf-run" data-action="@(IsRunning ? "Stop profile" : "Start profile")" data-why="its problems have to be fixed first" title="@(CannotStart ? "The profile can’t run before its problems are fixed." : null)"
+		<button class="b" id="pf-run" data-action="@(IsRunning ? "Stop profile" : "Start profile")" data-why="@WhyNotStart" title="@RunTip"
 		        disabled="@(CannotStart || _Toggling)" @onclick="ToggleRun">@(IsRunning ? "Stop" : "Start now")</button>
 		<span id="pf-state" class="@(IsRunning ? "live" : "d")">@StateText</span>
 	</div>
-
-	<span class="d">Extensions</span>
-	<div class="pf-line" id="pf-extensions">
-		@*TODO: "Add extension", and the details of one (origin, newer versions, what it adds), once the app uses packages. *@
-		@foreach (var package in Work.Document.Packages ?? [])
-		{
-			<span class="b pf-package" title="Stored in the profile, but not used yet.">@package.Id <span class="d">@package.Version</span></span>
-		}
-		@if (Work.Document.Packages is not { IsDefaultOrEmpty: false })
-		{
-			<span class="d">None</span>
-		}
-	</div>
 </div>
+<ExtensionsSection Work="Work" OnAsk="OnAsk"/>
 <div class="h">
 	Versions
-	@*TODO: "New branch", names with F2, the graph of branches, merging neighbors. *@
-	@if (Failure is { } failure)
+	@if (View.Error is { } error)
 	{
-		<span class="bad nm pf-error" id="pf-error" title="@failure.Why">@failure.Text</span>
+		<span class="bad nm pf-error" id="pf-error" title="@error.Why">@error.Text</span>
 	}
 	<span class="pf-actions">
 		@if (_Naming is not null)
 		{
-			<input class="f" id="pf-version-name" aria-label="Name of the version" placeholder="Name of the version" autocomplete="off" spellcheck="false" maxlength="@EditorSession.MaxNameLength"
+			<input class="f" id="pf-version-name" aria-label="Name of the version" title="A version with a name is always kept." placeholder="Name of the version" autocomplete="off" spellcheck="false" maxlength="@EditorSession.MaxNameLength"
 			       @bind="_Naming" @bind:event="oninput" @onkeydown="OnNameKey" @onkeydown:stopPropagation="true"/>
-			<button class="b" id="pf-version-save" disabled="@(Selected is null && _Naming.Trim().Length == 0)" data-why="it needs a name" @onclick="SaveNameAsync">Save</button>
-			<button class="q" id="pf-version-cancel" @onclick="CancelNameAsync">Cancel</button>
-		}
-		else if (Selected is { } selected)
-		{
-			@*TODO: in the prototype these are in the details on the right, with "New profile from it" and "Delete". *@
-			var about = selected.Title(DateTime.Now);
-			<button class="q" id="pf-compare" aria-expanded="@(_IsComparing ? "true" : "false")" data-action="@(_IsComparing ? "Hide the differences to a version" : "Compare a version with now")" data-about="@about" data-why="it is the same as now" disabled="@(!CanGoBack)"
-			        @onclick="() => { _IsComparing = !_IsComparing; }">@(_IsComparing ? "Hide differences" : "Compare with now")</button>
-			<button class="q" id="pf-rename" data-action="Name this version…" data-about="@about" title="A version with a name is never deleted automatically." @onclick="() => StartNaming(selected.Name)">Name</button>
-			<button class="q" id="pf-back" data-action="Restore this version" data-about="@about" data-why="it is the same as now" disabled="@(!CanGoBack)" @onclick="GoBackAsync"
-			        title="@($"Make the profile look like this version again. What is there now is kept as a version{(IsRunning ? ", and the game gets the change with Apply" : null)}.")">Restore</button>
+			<button class="b" id="pf-version-save" title="Save the profile as it is now under this name. (Enter)" disabled="@(_Naming.Trim().Length == 0)" data-why="it needs a name" @onclick="SaveNameAsync">Save</button>
+			<button class="q" id="pf-version-cancel" title="Save no version. (Esc)" @onclick="CancelNameAsync">Cancel</button>
 		}
 		else
 		{
-			<button class="q" id="pf-keep" data-action="Keep this version…" title="Give the profile as it is now a name, to find it again." @onclick="() => StartNaming(null)">Keep this version</button>
+			<button class="q" id="pf-branch" data-action="Start a new branch from now…" title="Try something without touching what you have. The new branch starts as the profile is now." @onclick="() => Commands.Ask.InvokeAsync(null)">New branch</button>
+			<button class="q" id="pf-keep" data-action="Save a version…" title="Keep the profile as it is now under a name, to compare with or go back to." @onclick="() => { _Naming = string.Empty; _FocusName = true; }">Save version</button>
 		}
 	</span>
 </div>
-@if (_IsComparing && Differences is { IsEmpty: false } differences)
-{
-	<div class="pf-differences">
-		<ChangeList Ours="Work.Document" Theirs="_Documents[Selected!.Id]" Changes="differences" IdPrefix="version" UseText="Take back" UseTip="Only this one becomes what it was in the version."
-		            TheirsTitle="In the version" OursTitle="Now" OnUse="change => OnTake.InvokeAsync(ProfileMerge.WithNeeded(change.Theirs, differences))"/>
-	</div>
-}
 @* The focus is on the outer element and the inner one scrolls. That way the browser doesn't scroll by itself on the arrow keys. *@
-<div class="pf-versions" id="pf-versions" tabindex="0" @ref="_List" @onkeydown="OnKey" aria-label="Versions. Arrows to move.">
-	<div class="pf-scroll">
-		<button class="row pf-version @(Selected is null ? "on" : null)" id="@RowId(null)" tabindex="-1" @onclick="() => PickAsync(null)">
-			<span class="nm">Now</span>
+<div class="pf-versions" id="pf-versions" tabindex="0" @ref="_List" @onkeydown="OnKey" aria-label="Versions. Arrows to move, F2 to rename, C to compare with now or with the previous version.">
+	@{ var range = View.Range; }
+	<div class="pf-scroll @(HasGraph ? "pf-graphed" : null)" style="@(HasGraph ? $"--graph: {View.Graph.Width}px" : null)">
+		<button class="row pf-version @(View.Selected is null && View.SelectedOther is null && PaneSelection.Of(Work).Extension is null ? "on" : null)" id="@RowId(null)" tabindex="-1" @onclick="() => PickAsync(null)">
+			@GraphOf(0, true)
+			<span class="nm">Now <span class="d small">@(HasGraph ? $"on {HereName}" : null)</span></span>
 			<span class="nm d">@NowText</span>
+			<span></span>
 		</button>
-		@foreach (var version in _Versions)
+		@{ var line = 1; }
+		@foreach (var branch in View.OtherBranches)
 		{
-			var saved = version.Stored.SavedAt.LocalDateTime;
-			<button class="row pf-version @(version.Id == Selected?.Id ? "on" : null)" id="@RowId(version)" @key="version.Id" tabindex="-1"
-			        title="@($"{(version.IsAutomatic ? "Kept automatically" : "Applied")} on {saved.ToString("d MMM yyyy, HH:mm:ss", CultureInfo.InvariantCulture)}.{(version.About is { } what ? $" Changed until then: {what}." : null)}")"
-			        @onclick="() => PickAsync(version)">
-				<span class="nm @(version.Name is null ? "d" : null)">@version.Title(DateTime.Now)</span>
-				@if (version.Runs)
-				{
-					<span class="nm live">runs now</span>
-				}
-				else
-				{
-					<span class="nm d">@(version.Name is not null ? ProfileVersions.When(saved, DateTime.Now) : version.IsAutomatic ? "automatic" : null)</span>
-				}
+			var key = VersionsView.KeyOf(branch.Id);
+			<button class="row pf-version pf-branch @(View.SelectedOther is { Version: null } open && open.Branch.Id == branch.Id ? "on" : null)" id="@RowId(key)" @key="key" tabindex="-1"
+			        title="@($"Another branch. Select it to see what it has that isn’t in “{HereName}”, and to merge. Double-click to show it.")" @onclick="() => PickAsync(key)" @ondblclick="() => Commands.Open.InvokeAsync(branch.Id)">
+				@GraphOf(line++, true)
+				<span class="nm"><CardText Of="new CardSubject.Branch(branch, branch.Id == RunningBranch, false)">@branch.Name</CardText> <span class="d small">branch</span></span>
+				<span class="nm d">@(branch.Id == RunningBranch ? IsRunning ? "runs now" : "the one that runs" : branch.StartedAt is { } started ? $"started {ProfileVersions.When(started.ToLocalTime(), DateTime.Now)}" : null)</span>
+				<span class="nm d small pf-counts">@(View.NotHere(branch.Id) switch { null => null, 0 => $"nothing new for {HereName}", var count => $"{count} not in {HereName}" })</span>
 			</button>
 		}
-		@if (_Versions.Count == 0 && _IsListed)
+		@foreach (var version in View.All)
+		{
+			var saved = version.Stored.SavedAt.LocalDateTime;
+			var counts = Counts(version);
+			var foreign = version.Branch is not null && version.Branch != Work.Branch ? View.Branches.FirstOrDefault(branch => branch.Id == version.Branch) : null;
+			<button class="row pf-version @(foreign is not null ? "pf-foreign" : null) @(version.Id == (View.Selected ?? View.SelectedOther?.Version)?.Id || range.Contains(version) ? "on" : null)" id="@RowId(version.Id)" @key="version.Id" tabindex="-1"
+			        title="@($"{(version.IsAutomatic ? "Kept automatically" : "Applied")} on {saved.ToString("d MMM yyyy, HH:mm:ss", CultureInfo.InvariantCulture)}{(foreign is not null ? $", on “{foreign.Name}”. Double-click to show that branch" : null)}.{(version.About is { } what ? $" Changed until then: {what}." : null)}")"
+			        @onclick="args => PickAsync(version.Id, args.ShiftKey)" @ondblclick="() => foreign is null ? Task.CompletedTask : Commands.Open.InvokeAsync(foreign.Id)">
+				@GraphOf(line++, false)
+				<span class="nm @(version.Name is null ? "d" : null)">@(version.Name ?? version.Kind) <span class="d small">@(View.MergedInto(version) switch { null => null, "" => "merged", var merged => $"{merged} merged" })@(version.Merged > 1 ? $" {version.Merged} in one" : null)</span>@if (version.Note is { } note) {<span title="@note"><svg class="pf-note" width="12" height="12" viewBox="0 0 12 12" role="img" aria-label="@($"Note: {note}")"><path d="M2 1.5H10V7.5L7 10.5H2ZM4 4.5H8M4 7H6" stroke="currentColor" stroke-width="1.2" fill="none"></path></svg></span>}</span>
+				<span class="nm d">@version.Time(DateTime.Now)@if (version.Runs) {<span class="live">, runs now</span>}</span>
+				<span class="nm d small pf-counts" title="@counts.InFull">@counts.Text</span>
+			</button>
+		}
+		@if (View.All.IsEmpty && View.IsListed)
 		{
 			<p class="d pf-none" id="pf-none">No versions yet. They are kept automatically while you edit.</p>
 		}
@@ -100,40 +84,41 @@
 </div>
 
 @code {
-	private readonly Dictionary<string, ProfileDocument> _Documents = [];
-	private List<ListedVersion> _Versions = [];
-	private (string Profile, string Branch, int Revision, bool IsRunning, int Stamp)? _Loaded;
+	private VersionsView? _View;
 
-	/// <summary>The name that is being typed, of the selected version or of what there is now. Null if none is.</summary>
+	/// <summary>The name that is being typed for a version of what there is now. Null if none is.</summary>
 	private string? _Naming;
 
 	private bool _FocusName;
-	private bool _IsComparing;
-
-	// Kept with the workspace, so that back and forward find it.
-	private string? _Selected
-	{
-		get => PaneSelection.Of(Work).Version;
-		set => PaneSelection.Of(Work).SelectVersion(value);
-	}
-
-	private string? _Running;
-	private bool _IsListed;
-	private (string Text, string Why)? _Error;
-
-	// Versions that couldn't be read, with the reason. They are not asked for again.
-	private readonly Dictionary<string, string> _Unreadable = [];
 	private bool _Toggling;
 	private ElementReference _List;
-
-	// Comparing writes both documents as text, so the answer is kept until one of them is another.
-	private (ProfileDocument Now, ProfileDocument Version, ImmutableArray<MergeChange> Changes)? _Compared;
 
 	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
 	[Parameter] public RenderFragment? Tabs { get; set; }
 	[Parameter] public HostConnection? Host { get; set; }
 	[Parameter] public bool IsRunning { get; set; }
+	[Parameter] public bool CannotStart { get; set; }
+
+	/// <summary>The reason in a few words, for the search.</summary>
+	[Parameter] public string? WhyNotStart { get; set; }
+
+	/// <summary>The tooltip of the button that starts and stops, here as in the header.</summary>
+	[Parameter] public string? RunTip { get; set; }
+
+	/// <summary>The name of the profile that runs, which can be another one.</summary>
+	[Parameter] public string? RunningProfile { get; set; }
 	[Parameter] public EventCallback OnToggleRun { get; set; }
+
+	/// <summary>Opens a list to choose from.</summary>
+	[Parameter] public EventCallback<PickerPage> OnAsk { get; set; }
+
+	[CascadingParameter] public BranchCommands Commands { get; set; } = null!;
+
+	/// <summary>All branches of the profile, as the app lists them.</summary>
+	[Parameter] public ImmutableArray<ListedBranch> Branches { get; set; } = [];
+
+	/// <summary>The branch that runs, or would.</summary>
+	[Parameter] public string RunningBranch { get; set; } = BranchList.MainId;
 
 	/// <summary>Whether the branch that is shown is the one that runs, or would run.</summary>
 	[Parameter] public bool ShowsRunning { get; set; } = true;
@@ -141,52 +126,75 @@
 	/// <summary>Another number says that the app has kept or named a version.</summary>
 	[Parameter] public int Stamp { get; set; }
 
-	/// <summary>Sends the last edits to the app, so that it knows what is replaced or kept.</summary>
+	/// <summary>Sends the last edits to the app, so that it knows what is kept.</summary>
 	[Parameter, EditorRequired] public Func<Task> Flush { get; set; } = null!;
 
-	/// <summary>Single differences to a version are taken back.</summary>
-	[Parameter] public EventCallback<ImmutableArray<ProfileChange>> OnTake { get; set; }
+	private VersionsView View => _View!;
+
+	/// <summary>With one branch it would only be a straight line.</summary>
+	private bool HasGraph => View.Branches.Length > 1;
+
+	/// <param name="row">Counted from the top of the list.</param>
+	/// <param name="isTip">A branch as it is now, not a version.</param>
+	private RenderFragment? GraphOf(int row, bool isTip) => !HasGraph ? null :
+		@<svg class="pf-graph" width="@View.Graph.Width" height="@VersionGraph.RowHeight" aria-hidden="true">
+			@foreach (var stroke in View.Graph.StrokesOf(row))
+			{
+				<path class="@LaneClass(stroke.Lane)" d="@stroke.Path"></path>
+			}
+			<circle class="@LaneClass(View.Graph.LaneOf(row)) @(isTip ? "tip" : null)" cx="@VersionGraph.X(View.Graph.LaneOf(row))" cy="@(VersionGraph.RowHeight / 2)" r="3.6"></circle>
+		</svg>;
+
+	/// <summary>There are five colors.</summary>
+	private static string LaneClass(int lane) => $"lane-{lane % 5}";
+
+	private string HereName => View.Branches.FirstOrDefault(branch => branch.Id == Work.Branch)?.Name ?? "Default";
 
 	private string NowText => Work.Errors > 0 ? $"{Work.Errors} to fix" : IsRunning && ShowsRunning && Work.Pending > 0 ? $"{Work.Pending} not applied" : string.Empty;
 
-	/// <summary>Null for the line "Now", also without a choice of the user.</summary>
-	private ListedVersion? Selected => _Versions.Find(version => version.Id == _Selected);
+	private string StateText => IsRunning ? "Running" : RunningProfile is null ? "Not running" : $"Not running, {RunningProfile} is";
 
-	private (string Text, string Why)? Failure => _Error
-		?? (Selected is { } version && _Unreadable.TryGetValue(version.Id, out var why) ? ("This version can’t be read.", why) : null);
-
-	// Another branch than the one that is shown would start, and its problems aren't known here.
-	private bool CannotStart => !IsRunning && ShowsRunning && !Work.CanStart;
-
-	private string StateText => IsRunning ? "Running" : _Running is null ? "Not running" : $"Not running, {_Running} is";
-
-	private bool CanGoBack => Differences is { IsEmpty: false };
-
-	/// <summary>What is different in the selected version. Null while it isn't known.</summary>
-	private ImmutableArray<MergeChange>? Differences
+	/// <summary>"2 changed · 11 to now". Empty until it is counted.</summary>
+	private (string Text, string? InFull) Counts(ListedVersion version)
 	{
-		get
+		if (View.DifferencesToNow(version) is not { } toNow)
 		{
-			if (Selected is not { } version || !_Documents.TryGetValue(version.Id, out var document))
-			{
-				return null;
-			}
-
-			if (_Compared is not { } compared || compared.Now != (object)Work.Document || compared.Version != (object)document)
-			{
-				_Compared = compared = (Work.Document, document, ProfileMerge.Compare(Work.Document, document, Work.Document));
-			}
-
-			return compared.Changes;
+			return (string.Empty, null);
 		}
+
+		var changed = View.ChangedIn(version) is > 0 and var count ? count : 0;
+		return ((changed > 0 ? $"{changed} changed · " : null) + (toNow == 0 ? "same as now" : $"{toNow} to now"),
+			(changed switch { 0 => null, 1 => "1 change from the version before. ", _ => $"{changed} changes from the version before. " })
+			+ (toNow switch { 0 => "The same as now.", 1 => "1 difference to now.", _ => $"{toNow} differences to now." }));
 	}
 
-	protected override async Task OnParametersSetAsync()
+	private async Task LoadAsync(HostConnection host)
 	{
-		await LoadListAsync();
+		await View.LoadAsync(host, IsRunning, Stamp);
+		View.CountSoon(host);
+	}
 
-		// Back and forward select versions too.
-		await LoadSelectedAsync();
+	protected override Task OnParametersSetAsync()
+	{
+		if (_View != VersionsView.Of(Work))
+		{
+			Dispose();
+			_View = VersionsView.Of(Work);
+			_View.Changed += StateHasChanged;
+			_Naming = null;
+		}
+
+		View.Branches = Branches;
+		return Host is null ? Task.CompletedTask : LoadAsync(Host);
+	}
+
+	public void Dispose()
+	{
+		if (_View is not null)
+		{
+			_View.StopCounting();
+			_View.Changed -= StateHasChanged;
+		}
 	}
 
 	protected override void OnAfterRender(bool firstRender)
@@ -195,43 +203,6 @@
 		{
 			_FocusName = false;
 			ModeDom.Focus(Js, "pf-version-name", select: true);
-		}
-	}
-
-	private async Task LoadListAsync()
-	{
-		if (Host is null || _Loaded == (Work.ProfileId, Work.Branch, Work.Revision, IsRunning, Stamp))
-		{
-			return;
-		}
-
-		if (_Loaded?.Profile != Work.ProfileId || _Loaded?.Branch != Work.Branch)
-		{
-			_Versions = [];
-			_IsListed = false;
-			(_Naming, _IsComparing) = (null, false);
-			_Documents.Clear();
-			_Unreadable.Clear();
-		}
-
-		var wanted = (Work.ProfileId, Work.Branch, Work.Revision, IsRunning, Stamp);
-		_Loaded = wanted;
-		_Error = null;
-		try
-		{
-			var versions = await ProfileVersions.ListAsync(Host, wanted.ProfileId, wanted.Branch);
-			//TODO: the host should say when another profile starts or stops (profiles.status) instead of being asked.
-			var running = wanted.IsRunning ? null : await ProfileVersions.RunningAsync(Host);
-			if (_Loaded == wanted)
-			{
-				_Versions = versions;
-				_IsListed = true;
-				_Running = running;
-			}
-		}
-		catch (HostException exception)
-		{
-			_Error = ("The versions can’t be read.", exception.Message);
 		}
 	}
 
@@ -248,49 +219,22 @@
 		_Toggling = false;
 	}
 
-	private static string RowId(ListedVersion? version) => "pf-version-" + (version?.Id ?? "now");
+	/// <param name="key">As in <see cref="PaneSelection.Version"/>.</param>
+	private static string RowId(string? key) => "pf-version-" + (key ?? "now");
 
-	private async Task PickAsync(ListedVersion? version)
+	/// <param name="toHere">Select everything from the selected version to this one. Without such a version, or on another branch, it is selected alone.</param>
+	private async Task PickAsync(string? key, bool toHere = false)
 	{
 		await _List.FocusAsync(preventScroll: true);
-		Select(version?.Id);
-		await LoadSelectedAsync();
-	}
-
-	private void Select(string? version)
-	{
-		// The name that is being typed is that of the version selected before.
-		_Naming = null;
-		_Selected = version;
-	}
-
-	private async Task LoadSelectedAsync()
-	{
-		if (Host is null || Selected is not { } version
-		    || _Documents.ContainsKey(version.Id) || _Unreadable.ContainsKey(version.Id))
+		if (!toHere || !View.ExtendTo(key))
 		{
-			return;
-		}
-
-		var profile = Work.ProfileId;
-		try
-		{
-			var document = await ProfileVersions.GetAsync(Host, profile, version.Stored);
-			if (profile == Work.ProfileId)
-			{
-				_Documents[version.Id] = document;
-			}
-		}
-		catch (Exception exception) when (exception is HostException or ProfileException)
-		{
-			if (profile == Work.ProfileId)
-			{
-				_Unreadable[version.Id] = exception.Message;
-			}
+			View.EndRange();
+			PaneSelection.Of(Work).SelectVersion(key);
 		}
 	}
 
-	private void StartNaming(string? name) => (_Naming, _FocusName) = (name ?? string.Empty, true);
+	/// <summary>What the arrow keys go through, in the order of the lines. Null is the line "Now".</summary>
+	private List<string?> Lines() => [null, ..View.OtherBranches.Select(static branch => VersionsView.KeyOf(branch.Id)), ..View.All.Select(static version => version.Id)];
 
 	private async Task CancelNameAsync()
 	{
@@ -307,80 +251,63 @@
 
 	private async Task SaveNameAsync()
 	{
-		if (Host is null || _Naming?.Trim() is not { } name || Selected is null && name.Length == 0)
+		if (Host is null || _Naming?.Trim() is not { Length: > 0 } name)
 		{
 			return;
 		}
 
-		var selected = Selected;
-		_Error = null;
 		_Naming = null;
-		try
-		{
-			if (selected is not null)
-			{
-				await ProfileVersions.NameAsync(Host, Work.ProfileId, selected.Id, name);
-			}
-			else
-			{
-				await Flush();
-				_Selected = await ProfileVersions.KeepAsync(Host, Work.ProfileId, Work.Branch, name);
-			}
-
-			// The app tells the other windows, but not the one that has asked.
-			_Loaded = _Loaded is { } loaded ? loaded with { Revision = -1 } : null;
-			await LoadListAsync();
-			await LoadSelectedAsync();
-		}
-		catch (HostException exception)
-		{
-			_Error = ("The version can’t be named.", exception.Message);
-		}
-
+		await Flush();
+		await View.KeepAsync(Host, name);
+		View.CountSoon(Host);
 		await _List.FocusAsync(preventScroll: true);
 	}
 
 	private async Task OnKey(KeyboardEventArgs args)
 	{
-		if (args.Key is not ("ArrowDown" or "ArrowUp") || args.CtrlKey || args.AltKey)
+		if (args.CtrlKey || args.AltKey || args.MetaKey)
 		{
 			return;
 		}
 
-		// Null is the line "Now". Both ends lead to the other one, as in the prototype.
-		ListedVersion?[] lines = [null, .._Versions];
-		var next = lines[(Array.IndexOf(lines, Selected) + (args.Key == "ArrowDown" ? 1 : -1) + lines.Length) % lines.Length];
-		Select(next?.Id);
-		var selecting = LoadSelectedAsync();
+		switch (args.Key)
+		{
+			case "F2" when View.SelectedOther is not null:
+				ModeDom.PreventDefault(Js);
+				ModeDom.Focus(Js, "br-name", select: true);
+				return;
+			case "F2" when View.Selected is not null:
+				ModeDom.PreventDefault(Js);
+				ModeDom.Focus(Js, "ver-name", select: true);
+				return;
+			case "c" or "C" when View.Selected is not null:
+				View.SwitchCompare();
+				return;
+			case not ("ArrowDown" or "ArrowUp"):
+				return;
+		}
+
+		// Both ends lead to the other one, as in the prototype.
+		var lines = Lines();
+		var step = args.Key == "ArrowDown" ? 1 : -1;
+		string? next;
+		if (args.ShiftKey)
+		{
+			next = View.ExtendBy(step);
+			if (next is null)
+			{
+				return;
+			}
+		}
+		else
+		{
+			var selected = View.SelectedOther is null && View.Selected is null ? null : View.RangeEnd ?? PaneSelection.Of(Work).Version;
+			next = lines[(lines.IndexOf(selected) + step + lines.Count) % lines.Count];
+			View.EndRange();
+			PaneSelection.Of(Work).SelectVersion(next);
+		}
+
 		await using var row = await Js.InvokeAsync<IJSObjectReference>("document.getElementById", RowId(next));
 		await row.InvokeVoidAsync("scrollIntoView", new { block = "nearest" });
-		await selecting;
-	}
-
-	private async Task GoBackAsync()
-	{
-		if (Selected is not { } version || !_Documents.TryGetValue(version.Id, out var document))
-		{
-			return;
-		}
-
-		// The app keeps what is replaced here, for which it has to know the last edits.
-		await Flush();
-		Work.Cause = EditorSession.VersionCause;
-		Work.Edit(_ => document);
-		_IsComparing = false;
-
-		// What was selected may not exist in the older profile.
-		if (!Work.Layers.Any(layer => ProfileIds.Comparer.Equals(layer.Id, Work.LayerId)))
-		{
-			Work.SelectLayer(Work.Layers[0].Id);
-		}
-
-		if (Work.RouteId is not null && Work.Route is null)
-		{
-			Work.SelectRoute(null);
-		}
-
-		await _List.FocusAsync(preventScroll: true);
 	}
 }

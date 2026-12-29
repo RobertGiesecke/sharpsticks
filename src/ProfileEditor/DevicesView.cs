@@ -80,7 +80,14 @@ public sealed record DevicesChoice(string Key, string Text, string Note);
 /// <summary>Something the tab has to ask: a name, or which device.</summary>
 /// <param name="Name">The proposed name. Null if one of the choices is wanted.</param>
 /// <param name="Done">Gets the name, or the key of the choice.</param>
-public sealed record DevicesQuestion(string Title, string? Name, ImmutableArray<DevicesChoice> Choices, Action<string> Done);
+public sealed record DevicesQuestion(string Title, string? Name, ImmutableArray<DevicesChoice> Choices, Action<string> Done)
+{
+	/// <summary>
+	/// The choice that a connected device is, for a question that is also answered by pressing or moving something
+	/// on the device that is meant. Null if the device is no answer. Not set: nothing is listened to.
+	/// </summary>
+	public Func<ConnectedDevice, string?>? Moved { get; init; }
+}
 
 /// <summary>
 /// What the Devices tab shows. Kept with the workspace, because the tab is created again each time it
@@ -235,13 +242,11 @@ public sealed class DevicesModel
 	{
 		_Document = work.Document;
 		_Report = report;
-		Devices = _Document.Devices ?? report.File?.Devices ?? ImmutableSortedDictionary<string, DeviceDto>.Empty;
+		Devices = _Document.Devices ?? ImmutableSortedDictionary<string, DeviceDto>.Empty;
 		Outputs = _Document.Outputs ?? ImmutableSortedDictionary<string, OutputDto>.Empty;
 
-		// The lists of controls look for the devices in the profile itself.
-		var whole = IsShared ? new Workspace(work.ProfileId, work.Revision, _Document with { Devices = Devices, DeviceFile = null }) : work;
-		var inputs = ControlsModel.Inputs(whole).ToDictionary(static group => group.Id, static group => group.Lines);
-		var outputs = ControlsModel.Outputs(whole).ToDictionary(static group => group.Id, static group => group.Lines);
+		var inputs = ControlsModel.Inputs(work).ToDictionary(static group => group.Id, static group => group.Lines);
+		var outputs = ControlsModel.Outputs(work).ToDictionary(static group => group.Id, static group => group.Lines);
 		Matches = DeviceMatch.Find(Devices, report.List);
 		Rows =
 		[
@@ -261,8 +266,11 @@ public sealed class DevicesModel
 	public ImmutableArray<DeviceMatch> Matches { get; }
 	public ImmutableArray<DevicesRow> Rows { get; }
 
-	/// <summary>The devices are in a file for several profiles. The page can't write that yet.</summary>
+	/// <summary>The devices are in a file for several profiles. What is changed here changes that file.</summary>
 	public bool IsShared => _Document.DeviceFile is not null;
+
+	/// <summary>That file is missing or can't be read, so there is nothing to change.</summary>
+	public bool IsReadOnly => _Document is { DeviceFile: not null, Devices: null };
 
 	public string System => _Report.System;
 

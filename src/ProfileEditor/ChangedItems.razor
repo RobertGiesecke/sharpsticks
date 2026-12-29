@@ -1,0 +1,54 @@
+@* What is different between two states of the profile: one line per route, curve, mode and so on, with its settings below. *@
+<div class="ver-changes" id="ver-changes">
+	@for (var index = 0; index < Items.Length; index++)
+	{
+		var item = Items[index];
+		@if (index == 0 || Items[index - 1].Kind != item.Kind)
+		{
+			<div class="ver-kind d small">@item.Kind</div>
+		}
+		<div class="ver-change" id="@($"ver-change-{index}")" data-about="@item.Name" @key="item.Key">
+			<span class="m @(item.Change switch { ItemChange.Added => "ver-added", ItemChange.Removed => "bad", _ => "live" })" title="@(item.Change switch { ItemChange.Added => "Added", ItemChange.Removed => "Removed", _ => "Changed" })">@(item.Change switch { ItemChange.Added => "+", ItemChange.Removed => "−", _ => "~" })</span>
+			<div class="ver-what">
+				<div><CardText Of="item.Subject">@item.Name</CardText></div>
+				@if (Marks?.Invoke(item) is { } mark)
+				{
+					<div class="bad small">@mark</div>
+				}
+				@if (Hints?.Invoke(item) is { } hint)
+				{
+					<div class="small ver-hinted">@hint</div>
+				}
+				@foreach (var setting in item.Settings)
+				{
+					<div class="d small">@setting.Name: @if (setting.Before is not null) {<s>@setting.Before</s>@(" ")}<span class="ver-new">@setting.After</span></div>
+				}
+			</div>
+			<div class="ver-do">
+				@Action?.Invoke((item, index))
+				@if (item.Place is { } place && Cards is { } cards)
+				{
+					<a class="link go" href="@cards.Href(place)" draggable="false" aria-label="@($"Go to {item.Name}")" title="Go to it." data-action="@($"Go to {item.Name}")" data-about="@item.Kind"
+					   @onclick="args => cards.FollowAsync(args, () => OnGo.InvokeAsync(place))"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 9L9 3M4 3H9V8" stroke="currentColor" stroke-width="1.5" fill="none"></path></svg></a>
+				}
+			</div>
+		</div>
+	}
+</div>
+
+@code {
+	[CascadingParameter] public ControlCards? Cards { get; set; }
+
+	[Parameter, EditorRequired] public ImmutableArray<ChangedItem> Items { get; set; }
+
+	/// <summary>The button of an item, which also gets the number of its line.</summary>
+	[Parameter] public RenderFragment<(ChangedItem Item, int Index)>? Action { get; set; }
+
+	/// <summary>What the user should know of an item before anything is done with it.</summary>
+	[Parameter] public Func<ChangedItem, string?>? Marks { get; set; }
+
+	/// <summary>What may not be meant, but works.</summary>
+	[Parameter] public Func<ChangedItem, string?>? Hints { get; set; }
+
+	[Parameter] public EventCallback<Place> OnGo { get; set; }
+}

@@ -5,8 +5,7 @@
 @implements IDisposable
 <div class="h">
 	@Tabs
-	@*TODO: choose a shared file, make a new one, or copy its devices back into the profile. The step that pairs the devices isn't drawn yet. *@
-	<span class="dv-file nm" id="devices-file" title="Where names, neutral positions and IDs of your devices are kept. A shared file can be used by several profiles."><span class="d">Device settings saved in</span> @(Work.Document.DeviceFile ?? "This profile")</span>
+	<DevicesFile Work="Work" Host="Host"/>
 </div>
 <div class="h dv-bar">
 	@if (_Filter.Length > 0)
@@ -31,10 +30,10 @@
 			{
 				var row = line.Row;
 				<button class="row dv @(row == _Selected ? "on" : null)" @key="row.Key" tabindex="-1" data-device="@row.Key"
-				        id="@(row == _Selected ? "device-selected" : null)" style="@TextWidth.Needs(line.Widths)" @onclick="() => _View.Select(row.Key)" @ondblclick="() => Open(row)">
+				        id="@(row == _Selected ? "device-selected" : null)" @onclick="() => _View.Select(row.Key)" @ondblclick="() => Open(row)">
 					<span class="small nm @row.Tone" title="@row.StatusTip">@row.Status</span>
 					<span class="nm"><CardText Of="new CardSubject.Device(row.Key)">@ControlsFilter.Marked(row.Name, line.NameHits)</CardText></span>
-					<span class="nm d">@ControlsFilter.Marked(row.Note, line.NoteHits)</span>
+					<span class="nm d" title="@row.Note">@ControlsFilter.Marked(row.Note, line.NoteHits)</span>
 					<span class="d small right nm">@row.Use@if (row.Section == DevicesSection.Inputs)
 						{
 							<LiveMoved Group="@ControlsModel.DeviceGroup(row.Id!)"/>
@@ -51,7 +50,7 @@
 @*TODO: pictures of the devices with their zones, below the list. *@
 @if (_View.Question is { } question)
 {
-	<DevicesPicker @key="question" Question="question" OnClose="CloseQuestion"/>
+	<DevicesPicker @key="question" Question="question" Host="Host" OnClose="CloseQuestion"/>
 }
 
 @code {
@@ -82,7 +81,9 @@
 
 	private string? StateText => Report switch
 	{
-		{ FileFailure: { } text } => $"The shared file can’t be read: {text}",
+		_ when Work.Document.DeviceFile is { } name && SharedDevices.Current.Find(name) is not { Document: not null } => SharedDevices.Current.Find(name) is { Failure: { } text }
+			? $"{name} can’t be read: {text}"
+			: $"{name} is missing. Choose another file, or This profile.",
 		{ IsReading: true } => "Looking for devices…",
 		{ Failure: { } text } => $"The connected devices could not be read: {text}",
 		{ IsUnavailable: true } => "Connected devices are only shown when the editor is opened from the SharpSticks icon.",
@@ -136,6 +137,16 @@
 	{
 		if (Host is { } host)
 		{
+			try
+			{
+				// Who else uses a shared file changes without the file changing.
+				SharedDevices.Current.Load(await host.AskAsync("deviceFiles.get"));
+			}
+			catch (Exception exception) when (exception is HostException or System.Net.WebSockets.WebSocketException or OperationCanceledException or ObjectDisposedException)
+			{
+				// The list is as old as the last change of a file then.
+			}
+
 			await _View.LoadAsync(host);
 		}
 	}
@@ -220,7 +231,7 @@
 			case "Enter" when _Lines.Count > 0:
 				await Open((_Lines.Find(line => line.Row == _Selected) ?? _Lines[0]).Row);
 				break;
-			case "F2" when _Selected?.Id is not null && !(_View.Model.IsShared && _Selected.Section == DevicesSection.Inputs):
+			case "F2" when _Selected?.Id is not null && !(_View.Model.IsReadOnly && _Selected.Section == DevicesSection.Inputs):
 				ModeDom.Focus(Js, "device-name", select: true);
 				break;
 			case "Escape":

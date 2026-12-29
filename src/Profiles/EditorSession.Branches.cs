@@ -4,7 +4,6 @@ namespace SharpSticks.Profiles;
 
 // Branches of a profile (library design, section 6c). Each window shows one of them, which doesn't have to be the
 // one that runs. What it shows is named in its requests.
-//TODO: branch.create from a version, mergedFrom, and named versions.
 public sealed partial class EditorSession
 {
 	/// <summary>What is stored on a branch, without its draft.</summary>
@@ -72,6 +71,7 @@ public sealed partial class EditorSession
 			json.WriteString("name", branch.Name);
 			if (branch.From is { } from && StoredVersion.Parse(from) is { } start)
 			{
+				json.WriteString("from", from);
 				json.WriteString("savedAt", start.SavedAt.UtcDateTime);
 			}
 
@@ -87,13 +87,20 @@ public sealed partial class EditorSession
 		"branch.rename" => RenameBranch(root, id),
 		"branch.delete" => DeleteBranch(root, id),
 		"branch.compare" => CompareBranch(root, id),
+		"branch.merged" => NoteMerge(root, id),
 		_ => null,
 	};
 
+	/// <remarks>It starts with a <c>version</c>, or with a state that the page has: <c>start</c> and, with its edits, <c>document</c>.</remarks>
 	private string CreateBranch(JsonElement root, long? id)
 	{
 		var profileId = ProfileId(root);
 		var name = BranchName(root);
+		if (root.TryGetProperty("version", out _))
+		{
+			return CreateBranchFromVersion(root, id, profileId, name);
+		}
+
 		var start = Document(root, "start", profileId);
 		var document = Document(root, "document", profileId);
 		lock (Sessions.Gate)
@@ -104,19 +111,56 @@ public sealed partial class EditorSession
 				return Error(id, "profile.unknown", $"There is no profile '{profileId}'.");
 			}
 
-			var branch = store.CreateBranch(profileId, source.Branch, name, ProfileJson.Write(source.WithoutOwn(start)) + "\n");
-			var state = StateOf(store, profileId, branch)!;
-			RememberGiven(state);
-			KeepDraft(state, document, DateTime.UtcNow, HashOf(state.Text));
-			var serial = Sessions.Count(state.Key);
-			TellList(Sessions, store, this, []);
-			return Reply(id, json =>
-			{
-				json.WriteString("branch", branch);
-				json.WriteNumber("serial", serial);
-				WriteProfiles(json);
-			});
+			return Created(id, profileId, store.CreateBranch(profileId, source.Branch, name, ProfileJson.Write(source.WithoutOwn(start)) + "\n"), document);
 		}
+	}
+
+	private string CreateBranchFromVersion(JsonElement root, long? id, string profileId, string name)
+	{
+		// The name becomes part of a path, so nothing but the names the host makes itself gets through.
+		if (Text(root, "version") is not { } text || StoredVersion.Parse(text) is not { } version)
+		{
+			return Error(id, "request.invalid", "The request needs the name of a version, as versions.list gives it.");
+		}
+
+		if (store.Read(profileId) is null)
+		{
+			return Error(id, "profile.unknown", $"There is no profile '{profileId}'.");
+		}
+
+		if (store.ReadVersion(profileId, version) is not { } kept)
+		{
+			return Error(id, "version.unknown", $"There is no version '{version.Version}' of this profile.");
+		}
+
+		// It may have been used with other packages for all profiles. Naming them is an edit, the first one on the branch.
+		var before = ProfileJson.Parse(kept);
+		var restored = Restored(profileId, before, store.Branches(profileId).Versions.GetValueOrDefault(version.Version)?.Globals);
+		lock (Sessions.Gate)
+		{
+			Sessions.NoticeFiles(store);
+			return Created(id, profileId, store.CreateBranch(profileId, version, name), ProfileJson.Write(restored) == ProfileJson.Write(before) ? null : restored);
+		}
+	}
+
+	/// <param name="draft">The edits on it. Null if there are none.</param>
+	private string Created(long? id, string profileId, string branch, ProfileDocument? draft)
+	{
+		var state = StateOf(store, profileId, branch)!;
+		RememberGiven(state);
+		if (draft is not null)
+		{
+			KeepDraft(state, draft, DateTime.UtcNow, HashOf(state.Text));
+		}
+
+		var serial = Sessions.Count(state.Key);
+		TellList(Sessions, store, this, []);
+		return Reply(id, json =>
+		{
+			json.WriteString("branch", branch);
+			json.WriteNumber("serial", serial);
+			WriteProfiles(json);
+		});
 	}
 
 	private string RenameBranch(JsonElement root, long? id)
@@ -166,8 +210,66 @@ public sealed partial class EditorSession
 				json.WriteRawValue(ProfileJson.Write(start));
 				json.WritePropertyName("theirs");
 				json.WriteRawValue(ProfileJson.Write(theirs));
+				json.WriteNumber("serial", Sessions.Serial(state.Key));
 			});
 		}
+	}
+
+	/// <summary>
+	/// The user has decided about everything that <c>from</c> has, so the next comparison of the two starts here. The page
+	/// says with <c>serial</c> what it had shown: what came later was never decided about.
+	/// </summary>
+	private string NoteMerge(JsonElement root, long? id)
+	{
+		var profileId = ProfileId(root);
+		var branch = Text(root, "branch") ?? throw Invalid("The request needs the id of a branch.");
+		var other = Text(root, "from") ?? throw Invalid("The request needs the branch that was merged.");
+		var serial = SerialOf(root) ?? throw Invalid("The request needs the serial that branch.compare gave.");
+		if (branch == other)
+		{
+			throw Invalid("A branch can't be merged into itself.");
+		}
+
+		lock (Sessions.Gate)
+		{
+			Sessions.NoticeFiles(store);
+			if (StateOf(store, profileId, branch) is not { } ours || StateOf(store, profileId, other) is not { } theirs)
+			{
+				return Error(id, "profile.unknown", $"There is no profile '{profileId}'.");
+			}
+
+			if (serial != Sessions.Serial(theirs.Key))
+			{
+				return Error(id, "branch.changed", "The other branch was changed just now. Look at it again.");
+			}
+
+			var from = KeepNow(theirs, static _ => true);
+			var list = store.Branches(profileId);
+			string[] versions = [..store.Versions(profileId).Select(static version => version.Version)];
+			if (list.Tip(branch, versions) is { } tip && list.ComesFrom(tip, from.Version, versions))
+			{
+				// Nothing was done there since the last time.
+				return Reply(id, static _ => { });
+			}
+
+			// Not a version that the other branch comes from, or each would come from the other. And one can only name one merge.
+			var into = KeepNow(ours, version => list.BranchOf(version) == branch && list.Versions.GetValueOrDefault(version)?.MergedFrom is null
+				&& !list.ComesFrom(from.Version, version, versions));
+			store.NoteMerge(profileId, into, from);
+			TellVersions(profileId, this);
+			return Reply(id, static _ => { });
+		}
+	}
+
+	/// <summary>The version that has what a branch is now, with its edits. It is made if there is none.</summary>
+	/// <param name="fits">Whether the newest one can be it, if it has the same content.</param>
+	private StoredVersion KeepNow(BranchState state, Func<string, bool> fits)
+	{
+		// As branch.compare shows it.
+		var text = ReadDraft(store, state) is { } draft ? ProfileJson.Write(state.WithoutOwn(draft.Document)) + "\n" : state.Text;
+		return NewestVersion(state) is { } newest && PlacesBetween(newest.Text, text) == 0 && fits(newest.Version.Version)
+			? newest.Version
+			: store.KeepVersion(state.ProfileId, state.Branch, text, null) ?? throw new NotSupportedException();
 	}
 
 	private static string BranchName(JsonElement root) =>

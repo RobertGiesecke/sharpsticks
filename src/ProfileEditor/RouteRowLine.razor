@@ -2,10 +2,10 @@
 @using Microsoft.JSInterop
 @inject IJSRuntime Js
 @* Not a button, because its links would be inside it. The list around it takes the keys. *@
-<div class="row rt-row @(View.IsOwn ? null : "inh") @(Selected ? "on" : null)" role="row" aria-selected="@(Selected ? "true" : "false")" data-route="@View.Route.Id" style="@TextWidth.Needs(View.Widths)"
+<div class="row rt-row @(View.IsOwn ? null : "inh") @(Selected ? "on" : null)" role="row" aria-selected="@(Selected ? "true" : "false")" data-route="@View.Route.Id"
      @onclick="args => ControlCards.IsForBrowser(args) ? Task.CompletedTask : OnPick.InvokeAsync(View)" @ondblclick="() => OnOpen.InvokeAsync(View)">
-	<LiveBar Class="rt-bar" Route="View.Route"/>
-	<span class="nm" role="gridcell"><ControlLink End="View.InputEnd" Text="@View.Input" Hits="InputHits" IsTabStop="Selected" IsInRow="true"/> <CardText Class="d small" Of="@(View.Device.Length == 0 ? null : CardSubject.OfDevice(View.InputEnd))">@View.Device</CardText></span>
+	<LiveBar Class="rt-bar" Route="View.Route" IsButton="LiveMark.Of(View.Route)"/>
+	<span class="nm @(View.NoteEnd is null ? null : "rt-struck")" role="gridcell"><ControlLink End="View.InputEnd" Text="@View.Input" Hits="InputHits" IsTabStop="Selected" IsInRow="true"/> <CardText Class="d small" Of="@(View.Device.Length == 0 ? null : CardSubject.OfDevice(View.InputEnd))">@View.Device</CardText></span>
 	<span class="d" aria-hidden="true">→</span>
 	<span class="nm @(View.IsBlocked ? "bad" : null)" role="gridcell" title="@(View.OutputEnd?.Links.Any() == true ? null : View.Output)"><ControlLink End="View.OutputEnd" Text="@View.Output" Hits="OutputHits" IsTabStop="Selected" IsInRow="true"/></span>
 	<span class="rt-shape" role="gridcell">
@@ -15,7 +15,14 @@
 		}
 		<CardLink Class="nm" Of="View.Modifier" Title="@View.Shape" IsTabStop="Selected" IsInRow="true">@View.Shape</CardLink>
 	</span>
-	<span class="nm rt-note @(View.Errors is null ? null : "bad")" role="gridcell" title="@(View.Errors ?? View.Note)"><CardText Of="@Mode(View.NoteMode)">@View.Note</CardText></span>
+	<span class="nm rt-note @(View.Errors is null ? null : "bad")" role="gridcell" title="@(View.Errors ?? View.Note)">@if (View.NoteEnd is null)
+		{
+			<CardText Of="@Mode(View.NoteMode)">@View.Note</CardText>
+		}
+		else
+		{
+			<ControlLink End="View.NoteEnd" Text="@View.Note" IsWhole="true" IsTabStop="Selected" IsInRow="true"/>
+		}</span>
 	@foreach (var replaced in View.Replaced)
 	{
 		<span class="d nm rt-replaced" role="gridcell"><s><ControlLink End="replaced.End" Text="@replaced.Text" IsTabStop="Selected" IsInRow="true"/></s> <span><CardText Of="@Mode(replaced.From)">@replaced.Why</CardText></span></span>

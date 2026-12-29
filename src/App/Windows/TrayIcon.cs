@@ -80,9 +80,26 @@ internal sealed unsafe class TrayIcon : IDisposable
 		_Supervisor.Failed += OnFailed;
 	}
 
-	/// <summary>Tells the user where the app is that they tried to start again.</summary>
-	public static void ShowRunningInstance() =>
-		PostMessage(FindWindow(WindowClassName, null), AlreadyRunningMessage, 0, 0);
+	/// <summary>Opens the editor of the app that runs already.</summary>
+	/// <returns>False if it doesn't react.</returns>
+	public static bool ShowRunningInstance()
+	{
+		// Two starts at once: the other one may not have its window yet.
+		for (var attempt = 0; attempt < 20; attempt++)
+		{
+			if (FindWindow(WindowClassName, null) is not 0 and var window)
+			{
+				// Windows only lets the program that the user has just started put a window in front, unless it passes that on.
+				_ = GetWindowThreadProcessId(window, out var process);
+				AllowSetForegroundWindow(process);
+				return PostMessage(window, AlreadyRunningMessage, 0, 0);
+			}
+
+			Thread.Sleep(250);
+		}
+
+		return false;
+	}
 
 	/// <summary>Returns when the user quits.</summary>
 	public void Run()
@@ -144,7 +161,15 @@ internal sealed unsafe class TrayIcon : IDisposable
 				Refresh();
 				return true;
 			case AlreadyRunningMessage:
-				ShowNotification("SharpSticks", "SharpSticks is already running. Click this icon to pick a profile.", NiifInfo);
+				if (_Editor.IsAvailable)
+				{
+					_Editor.Open();
+				}
+				else
+				{
+					ShowNotification("SharpSticks", "SharpSticks is already running. Click this icon to pick a profile.", NiifInfo);
+				}
+
 				return true;
 			case WmEndSession when wParam != 0:
 				// Windows ends the process when this returns.
@@ -190,8 +215,9 @@ internal sealed unsafe class TrayIcon : IDisposable
 			{
 				var profile = profiles[index];
 				var isCurrent = string.Equals(profile.Path, current?.Path, StringComparison.OrdinalIgnoreCase);
-				AppendMenu(menu, isCurrent ? MfChecked : MfString, (nuint)(FirstProfileCommand + index),
-					MenuText(profile.IsReadable ? profile.Name : $"{profile.Name} (can't be read)"));
+				// The editor can give one of the two a new id. One that can't be read can still be chosen: the message then says why.
+				AppendMenu(menu, (isCurrent ? MfChecked : MfString) | (profile.HasTwin ? MfGrayed : MfString), (nuint)(FirstProfileCommand + index),
+					MenuText(profile.Obstacle is { } obstacle ? $"{profile.Name} ({obstacle})" : profile.Name));
 			}
 
 			AppendMenu(menu, MfSeparator, 0, null);

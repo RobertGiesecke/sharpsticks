@@ -36,6 +36,7 @@ public partial class Editor
 
 	// By the key of the workspace.
 	private readonly Dictionary<string, SyncedState> _Synced = new(ProfileIds.Comparer);
+	private readonly TypedNumber _TypedNumber = new();
 	private CancellationTokenSource? _DraftWait;
 	private bool _IsSaving;
 
@@ -78,8 +79,10 @@ public partial class Editor
 	private OldDraft? _OldDraft;
 
 	// A page can't be told in C# that it is being closed. The pointer leaves it on the way to the tab's close button.
-	//TODO: a reload with the keyboard within a second of the last change still loses that change.
 	private EventCallback<MouseEventArgs> RootLeave => new(Quiet.Instance, (Func<MouseEventArgs, Task>)(_ => Task.WhenAll(SaveDraftAsync(), KeepPlaceAsync())));
+
+	/// <summary>With the keyboard it goes without the pointer: a reload, or closing the tab if the browser tells the page of that key.</summary>
+	private static bool IsLeaving(KeyboardEventArgs args) => args.Key == "F5" || ((args.CtrlKey || args.MetaKey) && args.Key is "r" or "R" or "w" or "W" or "F4");
 
 	private bool HasUnsavedDraft(Workspace? work) =>
 		work is not null && !(_Synced.TryGetValue(work.Key, out var synced) && ReferenceEquals(work.Document, synced.Document));
@@ -115,14 +118,15 @@ public partial class Editor
 			{
 				old = new() { Document = draft, SavedAt = state.SavedAt };
 			}
-			else
+			else if (ProfileJson.Write(draft) != ProfileJson.Write(document))
 			{
-				// One step, because the single changes are not kept.
+				// One step, because the single changes are not kept. A branch that has just started has none.
 				work.Edit(_ => draft);
 			}
 		}
 
 		_Synced[work.Key] = new(work.Document, state.Serial);
+		Shared.Note(work);
 		return (work, old);
 	}
 
@@ -144,6 +148,11 @@ public partial class Editor
 			try
 			{
 				await Task.Delay(_DraftDelay, cancellation);
+
+				while (_TypedNumber.IsHalf)
+				{
+					await Task.Delay(_Turn, cancellation);
+				}
 			}
 			catch (OperationCanceledException)
 			{
@@ -179,6 +188,13 @@ public partial class Editor
 		_IsSaving = true;
 		try
 		{
+			// The devices of a shared file go to that file first. If nothing else was changed, that is all.
+			if (!await SaveDevicesAsync(work) || SettleDevicesOnly(work))
+			{
+				return;
+			}
+
+			document = work.Document;
 			var reply = await _Host!.AskAsync(work.Pending > 0 ? "draft.save" : "draft.discard", json =>
 			{
 				WriteState(json, work);
@@ -191,7 +207,7 @@ public partial class Editor
 					}
 
 					json.WritePropertyName("document");
-					json.WriteRawValue(ProfileJson.Write(document));
+					json.WriteRawValue(SharedDevices.Text(document));
 				}
 			});
 			work.Cause = null;
@@ -215,7 +231,7 @@ public partial class Editor
 			await RefetchAsync(work);
 		}
 		// It was removed, and the event about that says so.
-		catch (HostException exception) when (exception.Code is not (UnknownCode or UnknownBranchCode))
+		catch (HostException exception) when (exception.Code is not (UnknownCode or UnknownBranchCode or HostConnection.ClosedCode))
 		{
 			_Notice = $"Your changes can’t be saved: {exception.Message}";
 			StateHasChanged();
@@ -227,6 +243,17 @@ public partial class Editor
 		finally
 		{
 			_IsSaving = false;
+		}
+
+		if (_Merge is { IsDue: true })
+		{
+			await NoteMergeAsync();
+		}
+
+		if (ReferenceEquals(work, _Work) && _Synced.TryGetValue(work.Key, out var synced) && ReferenceEquals(synced.Document, document) && work.Code is { } code)
+		{
+			// Nobody waits for it, and it can ask to save the edits again.
+			_ = code.FollowPackagesAsync(document);
 		}
 
 		if (isStored)
@@ -275,7 +302,7 @@ public partial class Editor
 				WriteState(json, work);
 				json.WriteString("name", draft.VersionName);
 				json.WritePropertyName("document");
-				json.WriteRawValue(ProfileJson.Write(draft.Document));
+				json.WriteRawValue(SharedDevices.Text(draft.Document));
 			});
 			_Synced[work.Key] = new(work.Document, reply.GetProperty("serial").GetInt64());
 			_VersionStamp++;

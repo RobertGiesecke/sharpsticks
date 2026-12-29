@@ -22,16 +22,83 @@ internal static class DocComment
 	/// <summary>Between paragraphs. Not a line break, because those in the source mean nothing.</summary>
 	private const char Break = '\u2029';
 
+	/// <summary>
+	/// The symbol's own text, or with <c>inheritdoc</c> that of what it names, or else of what it overrides, implements or
+	/// derives from.
+	/// </summary>
 	/// <returns>Null if there is none, if it isn't valid XML, or if the source is in another assembly.</returns>
-	//TODO: follow <inheritdoc/>. Until then, such a setting has no help text.
-	public static string? Of(ISymbol symbol, Compilation compilation, CancellationToken cancellation) =>
-		symbol.DeclaringSyntaxReferences
+	public static string? Of(ISymbol symbol, Compilation compilation, CancellationToken cancellation)
+	{
+		// The code can be wrong, so a type could derive from itself.
+		var seen = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
+		return Find(symbol);
+
+		string? Find(ISymbol from)
+		{
+			if (!seen.Add(from.OriginalDefinition))
+			{
+				return null;
+			}
+
+			var declarations = DeclarationsOf(from, compilation, cancellation);
+			return declarations.Select(static declaration => ToPlainText(declaration.Comment)).FirstOrDefault(static text => text is not null)
+			       ?? declarations.Where(static declaration => declaration.Comment.Contains("<inheritdoc"))
+				       .SelectMany(declaration => ReferenceIn(declaration.Comment) is { } name ? Named(name, declaration.Node, compilation) : Bases(from))
+				       .Select(Find).FirstOrDefault(static text => text is not null);
+		}
+	}
+
+	/// <summary>The <c>cref</c> of the <c>inheritdoc</c>. Null without one, or if the comment isn't valid XML.</summary>
+	private static string? ReferenceIn(string xml)
+	{
+		try
+		{
+			return XElement.Parse($"<doc>{xml}</doc>").Element("inheritdoc")?.Attribute("cref")?.Value;
+		}
+		catch (XmlException)
+		{
+			return null;
+		}
+	}
+
+	/// <summary>What a <c>cref</c> means where it is written: a type, or a property of one.</summary>
+	private static IEnumerable<ISymbol> Named(string name, SyntaxNode from, Compilation compilation)
+	{
+		// The prefix is what the compiler writes itself, such as "T:".
+		var text = (name.Length > 2 && name[1] == ':' ? name.Substring(2) : name).Replace('{', '<').Replace('}', '>');
+		var expression = SyntaxFactory.ParseExpression(text);
+		if (expression.ContainsDiagnostics)
+		{
+			return [];
+		}
+
+		var model = compilation.GetSemanticModel(from.SyntaxTree);
+		return new[] { SpeculativeBindingOption.BindAsTypeOrNamespace, SpeculativeBindingOption.BindAsExpression }
+			.Select(option => model.GetSpeculativeSymbolInfo(from.SpanStart, expression, option))
+			// A property isn't static, so naming it like this is wrong for the compiler, but it knows which one is meant.
+			.SelectMany(static found => found.Symbol is { } symbol ? [symbol] : found.CandidateSymbols.AsEnumerable())
+			.Where(static symbol => symbol is INamedTypeSymbol or IPropertySymbol);
+	}
+
+	/// <summary>Where a comment can come from, in the order of the compiler: what it overrides, then the interfaces.</summary>
+	private static IEnumerable<ISymbol> Bases(ISymbol symbol) => symbol switch
+	{
+		INamedTypeSymbol type => (type.BaseType is { } parent ? new ISymbol[] { parent } : []).Concat(type.Interfaces),
+		IPropertySymbol property => (property.OverriddenProperty is { } parent ? new ISymbol[] { parent } : [])
+			.Concat(property.ContainingType.AllInterfaces.SelectMany(static type => type.GetMembers().OfType<IPropertySymbol>())
+				.Where(member => SymbolEqualityComparer.Default.Equals(property.ContainingType.FindImplementationForInterfaceMember(member), property))),
+		_ => [],
+	};
+
+	private static (SyntaxNode Node, string Comment)[] DeclarationsOf(ISymbol symbol, Compilation compilation, CancellationToken cancellation) =>
+	[
+		..symbol.DeclaringSyntaxReferences
 			// The code of a referenced project is only there in an IDE, and the build has to give the same.
 			.Where(reference => compilation.ContainsSyntaxTree(reference.SyntaxTree))
 			.Select(reference => reference.GetSyntax(cancellation))
 			.Where(static node => node is BaseTypeDeclarationSyntax or BasePropertyDeclarationSyntax)
-			.Select(static node => ToPlainText(XmlOf(node)))
-			.FirstOrDefault(static text => text is not null);
+			.Select(static node => (node, XmlOf(node))),
+	];
 
 	private static string XmlOf(SyntaxNode declaration)
 	{

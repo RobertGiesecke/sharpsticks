@@ -1,0 +1,51 @@
+@* The user's note on a version: one line that grows with its text. *@
+@using Microsoft.JSInterop
+@inject IJSRuntime Js
+<label class="ver-line ver-note"><span class="d">Note</span><textarea class="f" id="ver-note" rows="1" data-action="Write a note on this version…" maxlength="@EditorSession.MaxNoteLength" placeholder="None"
+	title="What you want to remember of this version. One with a note is never deleted automatically." value="@(_Draft ?? Version.Note)" @oninput="args => { _Draft = (string?)args.Value; }" @onblur="SaveAsync" @onkeydown="OnKey"></textarea></label>
+
+@code {
+	/// <summary>The note while it is being typed.</summary>
+	private string? _Draft;
+
+	private string? _Shown;
+
+	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+	[Parameter, EditorRequired] public HostConnection Host { get; set; } = null!;
+	[Parameter, EditorRequired] public ListedVersion Version { get; set; } = null!;
+
+	protected override void OnParametersSet()
+	{
+		if (_Shown != Version.Id)
+		{
+			(_Shown, _Draft) = (Version.Id, null);
+		}
+	}
+
+	private async Task SaveAsync()
+	{
+		// It is one line. Pasted text can have more.
+		var note = _Draft is null ? null : string.Join(' ', _Draft.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+		if (note is not null && note != (Version.Note ?? string.Empty))
+		{
+			await VersionsView.Of(Work).NoteAsync(Host, Version, note);
+		}
+
+		_Draft = null;
+	}
+
+	// The field saves the note when it loses the focus. The arrows then move in the list again.
+	private void OnKey(KeyboardEventArgs args)
+	{
+		if (args.Key is "Enter" or "Escape")
+		{
+			ModeDom.PreventDefault(Js);
+			if (args.Key == "Escape")
+			{
+				_Draft = null;
+			}
+
+			ModeDom.Focus(Js, "pf-versions");
+		}
+	}
+}

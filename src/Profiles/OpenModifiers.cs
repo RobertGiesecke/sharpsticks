@@ -38,6 +38,9 @@ public sealed record ModifierListener
 
 	/// <summary>Its code wrote a line to the console.</summary>
 	public required Action<string> Wrote { get; init; }
+
+	/// <summary>The branch of the profile that it was opened for. A reload in another branch leaves it alone.</summary>
+	public string? Branch { get; init; }
 }
 
 /// <summary>Why an open modifier stopped working.</summary>

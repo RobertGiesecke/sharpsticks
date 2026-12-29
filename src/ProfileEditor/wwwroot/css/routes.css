@@ -1,20 +1,22 @@
 /* Styles of this pane only. Shared classes are in app.css. */
-.ss .rt-count { font-weight: 400; white-space: nowrap; }
-.ss #route-add { white-space: nowrap; }
+/* What gives way first is the count, then the name of the mode, never the button. */
+.ss #routes-mode { flex: 0 1 auto; min-width: 40px; }
+.ss .rt-count { font-weight: 400; flex: 0 1000 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 1280px) { .ss .rt-count { display: none; } }
+.ss #route-add { white-space: nowrap; flex: none; }
 .ss #route-add .m { font-weight: 400; }
 /* The name of the mode needs the room more. The key is in the tooltip too. */
 @media (max-width: 1400px) { .ss #route-add .m { display: none; } }
 .ss .rt-list { flex: 1; min-height: 0; display: flex; position: relative; }
 .ss .rt-scroll { flex: 1; min-width: 0; overflow-y: auto; }
-/* The rows would paint over an outline of the list, because content-visibility gives them layers of their own. */
-.ss .rt-list:focus-visible, .ss .rt-scroll:focus-visible { outline: none; }
-.ss .rt-list:focus-visible::after { content: ""; position: absolute; inset: 0; z-index: 1; border: 2px solid var(--ac); pointer-events: none; }
-/* Each row says what its columns need (--n1 to --n4 and their --sum) and the list how they share the rest (--w1 to --w4), see TextWidth.cs.
-   So nothing is cut off as long as the row has room for all of it. Without that room, each gets its share. */
-.ss .rt-row { --room: (100% - 116px); grid-template-columns: 52px minmax(min(var(--n1) * 1px, var(--room) * var(--n1) / var(--sum)), var(--w1)) 14px minmax(min(var(--n2) * 1px, var(--room) * var(--n2) / var(--sum)), var(--w2)) minmax(min(var(--n3) * 1px, var(--room) * var(--n3) / var(--sum)), var(--w3)) minmax(min(var(--n4) * 1px, var(--room) * var(--n4) / var(--sum)), var(--w4)); min-height: 28px; row-gap: 0; padding-top: 3px; padding-bottom: 3px; content-visibility: auto; contain-intrinsic-size: auto 21px; }
+/* One grid for the whole list, so that the arrows and outputs stand below each other. The list says what each column needs for its
+   widest text (--m1 to --m4) and how they share the width (--w1 to --w4), see TextWidth.cs. Without room for all of it, a column
+   that needs less than an equal part keeps what it needs. */
+.ss .rt-row { --room: (100% - 116px); grid-template-columns: 52px minmax(min(var(--m1), var(--room) / 4), var(--w1)) 14px minmax(min(var(--m2), var(--room) / 4), var(--w2)) minmax(min(var(--m3), var(--room) / 4), var(--w3)) minmax(min(var(--m4), var(--room) / 4), var(--w4)); min-height: 28px; row-gap: 0; padding-top: 3px; padding-bottom: 3px; content-visibility: auto; contain-intrinsic-size: auto 21px; }
 .ss .rt-bar { height: 6px; background: var(--up); border: 1px solid var(--line); }
 .ss .rt-shape { display: flex; align-items: center; gap: 6px; font-size: 12px; min-width: 0; }
 .ss .rt-shape svg { flex: none; }
+.ss .rt-struck { text-decoration: line-through; }
 .ss .rt-note { font-size: 12px; text-align: right; }
 .ss .rt-replaced { grid-column: 2 / -1; font-size: 12px; }
 .ss .rt-none { margin: 0; padding: 14px 10px; }

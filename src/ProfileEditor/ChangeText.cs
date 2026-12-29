@@ -38,13 +38,15 @@ public sealed record ChangeText(string Item, string Setting)
 		};
 
 		// The item's own ids say nothing. What is in a source, target or modifier is named by its last part.
-		var setting = change.IsOrder ? "Order" : path.Length > 2 ? SettingOf(path) : string.Empty;
+		var setting = PictureSetting(ours, theirs, change) ?? (change.IsOrder ? "Order" : path.Length > 2 ? SettingOf(path) : string.Empty);
 		return new(item, setting) { End = id.Length > 0 ? EndOf(ours, path[0], id) : null };
 
 		string Find(Func<ProfileDocument, string?> name, string otherwise) => name(ours) ?? name(theirs) ?? otherwise;
 	}
 
-	private static Endpoint? EndOf(ProfileDocument document, string part, string id)
+	/// <summary>What a route or a computed input is called like. Null if the profile doesn't have it.</summary>
+	/// <param name="part">The part of the profile it is in, such as "routes".</param>
+	internal static Endpoint? EndOf(ProfileDocument document, string part, string id)
 	{
 		var text = new RouteText(document);
 		return part switch
@@ -54,6 +56,43 @@ public sealed record ChangeText(string Item, string Setting)
 			"computed" => text.Source(new ComputedAxisSourceDto { Source = id }),
 			_ => null,
 		};
+	}
+
+	/// <summary>A picture of a device or a zone on it, by the picture's name and the zone's control. Null for everything else.</summary>
+	private static string? PictureSetting(ProfileDocument ours, ProfileDocument theirs, ProfileChange change)
+	{
+		var path = change.Path;
+		if (path.Length < 4 || path[0] != "devices" || path[2] != "ui" || path[3] != DevicePictures.Key)
+		{
+			return null;
+		}
+
+		if (path.Length == 4)
+		{
+			return change.IsOrder ? "Order of the pictures" : "Pictures";
+		}
+
+		var alias = path[1];
+		DevicePicture? Find(ProfileDocument document) => PictureEdits.Of(document, alias).FirstOrDefault(picture => picture.Id == path[4]);
+		var picture = Find(ours) ?? Find(theirs);
+		var name = picture?.Name is { } given ? $"Picture “{given}”" : "Picture";
+		if (path.Length < 7 || path[5] != "zones")
+		{
+			return path.Length == 5 ? name : path[5] == "zones" ? $"{name}, zones" : $"{name}, {Lower(CustomText.Words(path[5]))}";
+		}
+
+		var zone = Find(ours)?.Zones.FirstOrDefault(zone => zone.Id == path[6]) ?? Find(theirs)?.Zones.FirstOrDefault(zone => zone.Id == path[6]);
+		var control = zone is null ? null : PictureEdits.ControlOf(alias, zone) switch
+		{
+			AxisSourceDto axis => new RouteText(ours).Source(axis).Name,
+			HatSourceDto hat => $"Hat {hat.Hat}",
+			ButtonSourceDto button => new RouteText(ours).Source(button).Name,
+			_ => null,
+		};
+		var what = control is null ? $"{name}, zone" : $"{name}, zone of {control}";
+		return path.Length == 7 ? what : $"{what}, {path[^1] switch { "x" or "y" => "place", "width" or "height" => "size", "axis" or "button" or "hat" => "control", var other => Lower(CustomText.Words(other)) }}";
+
+		static string Lower(string text) => text.Length == 0 ? text : char.ToLowerInvariant(text[0]) + text[1..];
 	}
 
 	private static string SettingOf(ImmutableArray<string> path)
@@ -69,6 +108,30 @@ public sealed record ChangeText(string Item, string Setting)
 	/// <summary>The value that a change leads to.</summary>
 	public static string Value(ProfileChange change) =>
 		change.IsOrder ? "another order" : change.After is null ? change.Path.Length == 2 ? "removed" : "default" : Value(JsonNode.Parse(change.After));
+
+	/// <summary>A value in one state of a profile. What it names is called by its name there, and not by its id.</summary>
+	/// <param name="path">As in <see cref="ProfileChange.Path"/>.</param>
+	/// <param name="json">Null if the setting isn't there, which leaves it at its default.</param>
+	public static string Value(ProfileDocument document, ImmutableArray<string> path, string? json)
+	{
+		if (json is null)
+		{
+			return "default";
+		}
+
+		var node = JsonNode.Parse(json);
+		if (path[^1] is "name" or "kind" or "axis" || node is not JsonValue value || !value.TryGetValue<string>(out var id))
+		{
+			return Value(node);
+		}
+
+		return document.Curves?.GetValueOrDefault(id)?.Name
+			?? (ModeTree.Find(document.Layers ?? [], id) is { } layer ? ModeTree.Name(layer) : null)
+			?? document.Devices?.GetValueOrDefault(id)?.Name
+			?? document.Outputs?.GetValueOrDefault(id)?.Name
+			?? document.Computed?.GetValueOrDefault(id)?.Name
+			?? id;
+	}
 
 	/// <summary>What there is here, in the place of a change made elsewhere.</summary>
 	public static string Here(MergeChange change) => change.Ours switch
@@ -89,40 +152,4 @@ public sealed record ChangeText(string Item, string Setting)
 		JsonArray list => list.Count == 1 ? "1 entry" : $"{list.Count} entries",
 		_ => "changed",
 	};
-}
-
-/// <summary>Which value of the profile a field of the page is for.</summary>
-public static class EditedValue
-{
-	/// <summary>The path as in <see cref="ProfileChange.Path"/>. Empty for a field that isn't known here.</summary>
-	//TODO: the fields of zones, macros, blends and custom types. They are only marked once they have changed the profile themselves.
-	public static ImmutableArray<string> PathOf(Workspace work, string? elementId)
-	{
-		if (elementId == "pf-name")
-		{
-			return ["name"];
-		}
-
-		if (work.Route is not { } route)
-		{
-			return [];
-		}
-
-		var shared = RouteModifier.Has(route) ? RouteModifier.Curve(work.Document, RouteModifier.Get(route))?.SharedId : null;
-		return elementId switch
-		{
-			"p-max" => Curve("max"),
-			"p-exponent" => Curve("exponent"),
-			"p-linear" => Curve("linearShare"),
-			"p-saturation" => Curve("saturation"),
-			"p-deadzone" => ["routes", route.Id, "source", "deadzone"],
-			"p-scale" => ["routes", route.Id, "scale"],
-			"p-offset" => ["routes", route.Id, "offset"],
-			"p-sensitivity" => ["routes", route.Id, "sensitivity"],
-			_ => [],
-		};
-
-		ImmutableArray<string> Curve(string setting) =>
-			shared is not null ? ["curves", shared, setting] : ["routes", route.Id, "modifier", setting];
-	}
 }

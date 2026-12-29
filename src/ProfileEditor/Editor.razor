@@ -24,27 +24,29 @@ else
 {
 	<LiveScope Host="_Host!" Work="work" IsRunning="IsRunning && ShowsRunning">
 	<CascadingValue Value="_Cards" IsFixed="true">
+	<CascadingValue Value="_BranchCommands" IsFixed="true">
+	<CascadingValue Value="_TypedNumber" IsFixed="true">
+	<CascadingValue Value="_Notices" IsFixed="true">
 	<div class="ss frame @Theme" id="frame" tabindex="-1" @onkeydown="RootKey" @onmousedown="RootDown" @onmouseup="RootUp" @onmouseleave="RootLeave" @onmouseenter="RootEnter"
-	     @oninput="RootInput" @onchange="RootChange" @onfocusout="RootFocusOut" @ondragenter="_OnDrag">
-		@if (_Contested?.ElementId is { } contested)
-		{
-			@* The field is deep in one of the panes, which needn't know of other windows for this. *@
-			<style>@($"#{contested} {{ outline: 2px solid var(--live); }}")</style>
-		}
+	     @oninput="RootInput" @onchange="RootChange" @onfocusin="RootFocusIn" @onfocusout="RootFocusOut" @onmouseover="RootOver" @ondragenter="_OnDrag">
 		<header>
 			<div class="places">
 				<button class="b" id="back" aria-label="Back" data-action="Go back" data-about="@(BackEntry is { } former ? $"to {TextOf(former)?.Title}" : null)" data-why="there is nothing to go back to" title="@BackTip" disabled="@(BackEntry is null)" @onclick="() => Step(back: true)"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M9 2L4 7L9 12" stroke="currentColor" stroke-width="1.6" fill="none"></path></svg></button>
 				<button class="b" id="forward" aria-label="Forward" data-action="Go forward" data-about="@(ForwardEntry is { } later ? $"to {TextOf(later)?.Title}" : null)" data-why="there is nothing to go forward to" title="@ForwardTip" disabled="@(ForwardEntry is null)" @onclick="() => Step(back: false)"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M5 2L10 7L5 12" stroke="currentColor" stroke-width="1.6" fill="none"></path></svg></button>
 				<button class="b @(_ShowHistory ? "on" : null)" id="history-open" aria-label="History" data-action="Show the history of places…" aria-expanded="@(_ShowHistory ? "true" : "false")" title="Choose a place to go back or forward to (Alt+Down)" @onclick="OpenHistory"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M3 5L7 9L11 5" stroke="currentColor" stroke-width="1.6" fill="none"></path></svg></button>
 			</div>
-			<ProfilePicker @ref="_Picker" Host="_Host!" Profiles="_Profiles.Value" Work="work" OnOpen="OpenProfileAsync" OnShowProfile="() => Show(Tab.Profile)"/>
-			@if (OpenProfile is { Branches.Length: > 1 } branched)
+			<ProfilePicker @ref="_Picker" Host="_Host!" Profiles="_Profiles.Value" Work="work" OnOpen="OpenProfileAsync" OnShowProfile="() => Show(Tab.Profile)" OnSaveVersion="AskForVersion"/>
+			@if (OpenProfile is { } listed)
 			{
-				<BranchPicker Host="_Host!" Work="work" Profile="branched" OnOpen="OpenBranchAsync" OnRename="RenameBranchAsync" OnRemove="RemoveBranchAsync" OnTake="TakeOverAsync"/>
+				<BranchPicker @ref="_Branches" Work="work" Profile="listed"/>
 			}
 			@* It has a tooltip only where the text isn't always the same, because the header can be too narrow for it. *@
-			<span class="d nm" id="run-state" title="@(ShowsRunning ? null : BranchState)">
-				@if (ShowsRunning)
+			<span class="@(IsLost ? "bad" : "d") nm" id="run-state" title="@(IsLost ? LostTip : ShowsRunning ? null : BranchState)">
+				@if (IsLost)
+				{
+					@LostText
+				}
+				else if (ShowsRunning)
 				{
 					<LiveModeName Layers="work.Layers" IsRunning="IsRunning">@(IsRunning ? "Running" : "Not running")</LiveModeName>
 				}
@@ -53,11 +55,8 @@ else
 					@BranchState
 				}
 			</span>
-			<button class="b" id="run" data-action="@(IsRunning ? "Stop profile" : "Start profile")" data-about="@work.Document.Name" data-why="its problems have to be fixed first" disabled="@CannotStart" @onclick="ToggleRun"
-			        title="@(IsRunning ? "Stop this profile. The game then gets nothing from it."
-			               : CannotStart ? "The profile can’t run before its problems are fixed."
-			               : ShowsRunning && work.Errors > 0 ? "Start the last valid state of this profile. What you see has problems."
-			               : "Start this profile. A profile that is running is stopped.")">@(IsRunning ? "Stop" : "Start")</button>
+			<button class="b" id="run" data-action="@(IsRunning ? "Stop profile" : "Start profile")" data-about="@work.Document.Name" data-why="@WhyNotStart" disabled="@CannotStart" @onclick="ToggleRun"
+			        title="@RunTip">@(IsRunning ? "Stop" : "Start")</button>
 			@if (_Others > 0)
 			{
 				<span class="d nm" id="others" title="What is changed there shows here at once, and the other way round.">Also open in another window</span>
@@ -75,7 +74,7 @@ else
 			{
 				<span class="nm" id="notice" title="@work.Notice">@work.Notice</span>
 			}
-			@*TODO: Listen, once the app sends what is pressed and moved on a device. *@
+			<button class="b" id="listen" data-action="Listen for input" title="Press or move something on your device to find its route." @onclick="Listen">Listen</button>
 			<button class="b" id="undo" data-action="@work.UndoText" data-why="there is nothing to undo" title="@($"{work.UndoText} (Ctrl+Z)")" disabled="@(!work.CanUndo)" @onclick="work.Undo">Undo</button>
 			<button class="b" id="redo" data-action="@(work.RedoText == "Redo" ? "Redo the last undone change" : work.RedoText)" data-why="there is nothing to redo" title="@($"{work.RedoText} (Ctrl+Y or Ctrl+Shift+Z)")" disabled="@(!work.CanRedo)" @onclick="work.Redo">Redo</button>
 			<button class="b ico" id="theme" data-theme="@_Theme" data-action="@(_Theme switch { "auto" => "Switch to light theme", "light" => "Switch to dark theme", _ => "Follow the system’s theme" })" aria-label="@ThemeTitle" title="@ThemeTitle" @onclick="ToggleTheme">
@@ -110,7 +109,7 @@ else
 			@if (IsRunning || !ShowsRunning)
 			{
 				<button class="b @(!ShowsRunning || work.Pending > 0 ? "on" : null)" id="apply" disabled="@(!CanApply)" data-action="@(!ShowsRunning ? "Run this branch" : work.Pending switch { 0 => "Apply changes", 1 => "Apply 1 change", _ => $"Apply {work.Pending} changes" })"
-				        data-why="@(work.Errors > 0 ? "the problems have to be fixed first" : _Applying ? "it is being applied" : "everything is applied")"
+				        data-why="@(IsLost ? LostText : work.Errors > 0 ? "the problems have to be fixed first" : _Applying ? "it is being applied" : "everything is applied")"
 				        title="@(work.Errors > 0 ? "The problems have to be fixed first. The game runs the state before these changes." : !ShowsRunning ? "Make this the branch that runs, with the changes." : "Give the changes to the game. The profile starts again with them.") @CustomText.ApplyNote(work)"
 				        @onclick="ApplyAsync">@(_Applying && work.Custom?.Status == CustomBuildStatus.Building ? "Waiting for your code…" : !ShowsRunning ? "Run this branch" : work.Pending > 0 ? $"Apply {work.Pending}" : "Applied")</button>
 			}
@@ -131,12 +130,17 @@ else
 						<DevicesPane Work="work" Tabs="Tabs" Host="_Host" OnShowInputs="() => Show(Tab.Inputs)" OnShowOutputs="() => Show(Tab.Outputs)"/>
 						break;
 					case Tab.Profile:
-						<ProfilePane Work="work" Tabs="Tabs" Host="_Host" IsRunning="IsRunning" OnToggleRun="ToggleRun"
-						             ShowsRunning="ShowsRunning" Stamp="_VersionStamp" Flush="SaveDraftAsync" OnTake="TakeOverAsync"/>
+						<ProfilePane Work="work" Tabs="Tabs" Host="_Host" IsRunning="IsRunning" CannotStart="CannotStart" WhyNotStart="@WhyNotStart" RunTip="@RunTip" RunningProfile="@_Profiles.Value.FirstOrDefault(static profile => profile.IsRunning)?.Name" OnToggleRun="ToggleRun"
+						             ShowsRunning="ShowsRunning" Stamp="_VersionStamp" Flush="SaveDraftAsync" Branches="OpenProfile?.Branches ?? []" RunningBranch="@(OpenProfile?.Open ?? BranchList.MainId)" OnAsk="page => _Asker.Open(page)"/>
 						break;
 					default:
 						<RoutesPane @key="_ListKey" Work="work" Tabs="Tabs" TakesFocus="_FieldToFocus is null" OnAdd="AddRoute"/>
 						break;
+				}
+				@* The Profile tab is about the profile as a whole, which has no device to show. *@
+				@if (_Tab != Tab.Profile)
+				{
+					<PicturesPane Work="work" Tab="_Tab" OnGo="GoAsync"/>
 				}
 			</main>
 			<aside aria-label="Details">
@@ -146,7 +150,7 @@ else
 				}
 				@if (_ShowProblems)
 				{
-					<div class="h">Problems<button class="q" data-action="" style="margin-left: auto" @onclick="() => { _ShowProblems = false; }">Close</button></div>
+					<div class="h">Problems<button class="q" data-action="" title="Hide the list." style="margin-left: auto" @onclick="() => { _ShowProblems = false; }">Close</button></div>
 					<CustomState Work="work" IsList="true"/>
 					@foreach (var problem in work.Problems)
 					{
@@ -165,21 +169,29 @@ else
 				{
 					<CustomStepForm Work="work"/>
 				}
-				else if (_Tab == Tab.Profile && ImportInfo.IsOpen(work))
+				else if (_Tab == Tab.Profile && work.Code?.Extensions.Find(PaneSelection.Of(work).Extension) is { } extension)
+				{
+					<ExtensionDetails Work="work" Row="extension" Profiles="_Profiles.Value" OnGo="GoAsync" OnAsk="page => _Asker.Open(page)"/>
+				}
+				else if (_Tab == Tab.Profile && PaneSelection.Of(work).Version is null && ImportInfo.IsOpen(work))
 				{
 					<ImportSummary Work="work" OnGo="GoToAsync"/>
 				}
+				else if (_Tab == Tab.Profile)
+				{
+					<VersionDetails Work="work" Host="_Host!" Profile="OpenProfile" IsRunning="IsRunning && ShowsRunning" Flush="SaveDraftAsync" OnTake="TakeOverAsync" OnGo="GoAsync"/>
+				}
 				else if (_Tab == Tab.Devices)
 				{
-					<DevicesDetails Work="work" OnShowInputs="() => Show(Tab.Inputs)" OnShowOutputs="() => Show(Tab.Outputs)"/>
+					<DevicesDetails Work="work" Host="_Host" OnShowInputs="() => Show(Tab.Inputs)" OnShowOutputs="() => Show(Tab.Outputs)"/>
 				}
 				else if (_Tab == Tab.Inputs)
 				{
-					<AxisDetails Work="work" OnShowRoute="ShowRoute" OnGo="GoAsync"><RouteAbout Work="work"><DetailsPane Work="work"/></RouteAbout></AxisDetails>
+					<AxisDetails Work="work" OnShowRoute="ShowRoute" OnGo="GoAsync" OnAdd="AddRouteWith"><RouteAbout Work="work"><DetailsPane Work="work"/></RouteAbout></AxisDetails>
 				}
 				else if (_Tab == Tab.Outputs)
 				{
-					<AxisDetails Work="work" IsOutputs="true" OnShowRoute="ShowRoute" OnGo="GoAsync"><RouteAbout Work="work"><DetailsPane Work="work" OnGo="GoAsync"/></RouteAbout></AxisDetails>
+					<AxisDetails Work="work" IsOutputs="true" OnShowRoute="ShowRoute" OnGo="GoAsync" OnAdd="AddRouteWith"><RouteAbout Work="work"><DetailsPane Work="work" OnGo="GoAsync"/></RouteAbout></AxisDetails>
 				}
 				else
 				{
@@ -205,15 +217,25 @@ else
 			<SearchPopup Items="_Search" Here="@_SearchHere" New="NewItems" OnRun="RunAsync" OnClose="CloseSearch"/>
 		}
 		<PickerDialog @ref="_Asker"/>
+		<NoticeStack Notices="_Notices"/>
 		<ControlCard Cards="_Cards" Work="work" Host="_Host"/>
+		<TipBox @ref="_Tips"/>
 	</div>
+	</CascadingValue>
+	</CascadingValue>
+	</CascadingValue>
 	</CascadingValue>
 	</LiveScope>
 }
 
 @code {
 	private ProfilePicker? _Picker;
+	private BranchPicker? _Branches;
+	private BranchCommands _BranchCommands = null!;
 	private ControlCards _Cards = null!;
+
+	/// <summary>What happened, at the bottom right. Every pane can add to it.</summary>
+	private readonly Notices _Notices = new();
 
 	// For questions that can be asked from every tab.
 	private PickerDialog _Asker = null!;
@@ -230,7 +252,14 @@ else
 	private bool _Applying;
 	private StepPlace? _Step;
 
-	private bool CanApply => _Work is { Errors: 0 } work && (work.Pending > 0 || !ShowsRunning) && !_Applying;
+	private const string LostText = "Lost connection to SharpSticks";
+	private const string LostTip = "Trying again every 2 seconds. Your changes stay here and are saved then. If SharpSticks was started again, open the editor from its icon next to the clock.";
+	private bool IsLost => _Host is { IsLost: true };
+
+	/// <summary>See <see cref="StoredProfile.Twins"/>.</summary>
+	private bool HasTwins => OpenProfile is { Twins.IsEmpty: false };
+
+	private bool CanApply => _Work is { Errors: 0 } work && (work.Pending > 0 || !ShowsRunning) && !_Applying && !IsLost;
 	private string ToFixText => _Work!.Errors > 0 ? $"{_Work.Errors} to fix" : $"{_Work.Problems.Length} to check";
 	private string Theme => _Theme;
 	private string ThemeTitle => _Theme switch
@@ -260,6 +289,7 @@ else
 	{
 		_Cards = new(Js, () => _Work, GoToCardAsync) { Branch = () => ShowsRunning ? null : _Work!.Branch };
 		_OnDrag = ProfilePicker.WhenDragged(() => _Picker);
+		_BranchCommands = NewBranchCommands();
 		try
 		{
 			_Theme = await Js.InvokeAsync<string?>("localStorage.getItem", "sharpsticks.theme") is { } chosen and ("light" or "dark") ? chosen : "auto";
@@ -273,19 +303,18 @@ else
 			}
 
 			_Host = new();
-			_Host.Closed += reason => InvokeAsync(() =>
-			{
-				_Failure = reason ?? "The connection was closed.";
-				StateHasChanged();
-			});
+			_Host.LostChanged += () => InvokeAsync(OnLostChangedAsync);
+			_Host.Refused += exception => InvokeAsync(() => OnRefused(exception));
 			_Host.On("profiles.status", message =>
 			{
 				_Profiles = ReadProfiles(message);
 				StateHasChanged();
 			});
 			ListenToOthers(_Host);
+			ListenToDeviceFiles(_Host);
 			_Host.On("custom.build", message => _Work?.Code?.OnBuild(message));
-			_Host.On("modifier.failed", message => _Work?.Code?.OnFailed(message));
+			_Host.On("extensions.changed", message => _Work?.Code?.Extensions.LoadAsync());
+			_Host.On("modifier.failed",message => _Work?.Code?.OnFailed(message));
 			_Host.On("custom.output", message => _Work?.Code?.OnOutput(message));
 			_Host.On("devices.changed", message =>
 			{
@@ -296,6 +325,9 @@ else
 			});
 			var hello = await _Host.ConnectAsync(new($"ws://{uri.Authority}/ws"), token);
 			_Profiles = ReadProfiles(hello);
+
+			// Before any profile: one that uses a shared device file is shown with the devices of that file.
+			await LoadDeviceFilesAsync();
 			if (!_Profiles.Value.IsEmpty)
 			{
 				await OpenFirstAsync(asked, LastPlace.Read(hello));
@@ -340,11 +372,13 @@ else
 			Name = profile.GetProperty("name").GetString()!,
 			File = profile.GetProperty("file").GetString()!,
 			IsRunning = profile.GetProperty("state").GetString() == "running",
+			Twins = profile.TryGetProperty("twins", out var twins) ? [..twins.EnumerateArray().Select(static file => file.GetString()!)] : [],
 			Open = profile.TryGetProperty("open", out var open) ? open.GetString()! : BranchList.MainId,
 			Branches = profile.TryGetProperty("branches", out var branches)
 				? [..branches.EnumerateArray().Select(static branch => new ListedBranch(branch.GetProperty("branch").GetString()!, branch.GetProperty("name").GetString()!,
-					branch.TryGetProperty("savedAt", out var started) ? started.GetDateTime() : null))]
-				: [],
+					branch.TryGetProperty("savedAt", out var started) ? started.GetDateTime() : null, branch.TryGetProperty("from", out var from) ? from.GetString() : null))]
+				// The app only lists them if there is more than the first one.
+				: [new(BranchList.MainId, "Default", null)],
 		}),
 	];
 
@@ -372,6 +406,7 @@ else
 	private async Task LoadAsync(string profileId, string? branch = null)
 	{
 		await SaveDraftAsync();
+		await NoteMergeAsync();
 		_IsLoading = true;
 		try
 		{
@@ -420,11 +455,40 @@ else
 		PaneSelection.Of(_Work).Changed += OnWorkChanged;
 		_ShowProblems = false;
 		_Notice = null;
+		AskAboutTwins();
 
 		// Nobody waits for the code: everything else can be edited without it.
-		var code = _Work.Code ??= new(_Host!, _Work);
+		if (_Work.Code is not { } code)
+		{
+			_Work.Code = code = new(_Host!, next, () => SaveDraftAsync(next));
+			code.Extensions.Changed += () =>
+			{
+				if (_Work == next)
+				{
+					AskForId(next);
+					StateHasChanged();
+				}
+			};
+		}
+
 		_ = code.LoadAsync();
 		_ = code.LoadProgramsAsync();
+	}
+
+	/// <summary>Folders with code that needs an id. Each is asked for once, and the Profile tab goes on showing it.</summary>
+	private readonly HashSet<string> _AskedForId = [];
+
+	private void AskForId(Workspace work)
+	{
+		// Another question comes first. The next answer of the app brings this one again.
+		if (_OldDraft is not null || _Search is not null || _AsksToRun || _Asker is not { IsOpen: false }
+		    || work.Code!.Extensions is not { Doing: null } list || list.Old.FirstOrDefault(old => !_AskedForId.Contains(old.Folder)) is not { } next)
+		{
+			return;
+		}
+
+		_AskedForId.Add(next.Folder);
+		_Asker.Open(ExtensionPages.Migrate(work, next));
 	}
 
 	private void StopWatching(Workspace work)
@@ -447,6 +511,7 @@ else
 		_Cards.Close();
 		_Work.Code?.CheckSoon();
 		StateHasChanged();
+		FollowMerge(_Work);
 		SaveDraftSoon();
 		ReturnIfSettled(_Work);
 	}
@@ -519,6 +584,7 @@ else
 		var isBehind = false;
 		await Try(async () =>
 		{
+			await SaveDevicesAsync(work);
 			var sent = work.Document;
 			JsonElement reply;
 			try
@@ -533,7 +599,7 @@ else
 					}
 
 					json.WritePropertyName("document");
-					json.WriteRawValue(ProfileJson.Write(sent));
+					json.WriteRawValue(SharedDevices.Text(sent));
 				});
 			}
 			catch (HostException exception) when (exception.Code is StaleCode or "revision.stale" or "branch.stale")
@@ -558,7 +624,7 @@ else
 				// Edits that another window has made while the code was built.
 				Receive(new()
 				{
-					ProfileId = work.ProfileId, Branch = work.Branch, Serial = serial, Draft = ProfileJson.Parse(later.GetProperty("document").GetRawText()),
+					ProfileId = work.ProfileId, Branch = work.Branch, Serial = serial, Draft = SharedDevices.Parse(later.GetProperty("document").GetRawText()),
 				});
 				_Synced[work.Key] = new(sent, serial - 1);
 			}
@@ -575,10 +641,20 @@ else
 
 		// Changes made in the meantime, or all of them if it was refused.
 		await SaveDraftAsync(work);
+		await NoteMergeAsync();
 	}
 
 	// Another branch than the one that is shown would start, and its problems aren't known here.
-	private bool CannotStart => _Work is { CanStart: false } && !IsRunning && ShowsRunning;
+	private bool CannotStart => IsLost || !IsRunning && (HasTwins || _Work is { CanStart: false } && ShowsRunning);
+
+	private string WhyNotStart => IsLost ? LostText : HasTwins ? "another file has the same id" : "its problems have to be fixed first";
+
+	private string RunTip => IsLost ? LostTip
+		: IsRunning ? "Stop this profile. The game then gets nothing from it."
+		: HasTwins ? "Another file has the same id. Give one of them a new one first."
+		: CannotStart ? "The profile can’t run before its problems are fixed."
+		: ShowsRunning && _Work!.Errors > 0 ? "Start the last valid state of this profile. What you see has problems."
+		: "Start this profile. A profile that is running is stopped.";
 
 	// The app says when it has started or stopped, with the event profiles.status.
 	private async Task ToggleRun() => await Try(async () =>
@@ -625,6 +701,7 @@ else
 	{
 		_DraftWait?.Cancel();
 		_History?.Dispose();
+		_Notices.Dispose();
 		if (_Host is not null)
 		{
 			await _Host.DisposeAsync();

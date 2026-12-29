@@ -140,7 +140,8 @@ public sealed class ControlCards(IJSRuntime js, Func<Workspace?> work, Func<Plac
 			return null;
 		}
 
-		var events = new Dictionary<string, object>();
+		// The mark tells the tooltip that the card says what it would, see TipBox.
+		var events = new Dictionary<string, object> { ["data-card-of"] = id };
 		if (on.HasFlag(CardOn.Hover))
 		{
 			// With a button of the mouse down, something is being dragged over it.

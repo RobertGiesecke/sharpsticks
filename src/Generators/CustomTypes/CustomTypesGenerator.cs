@@ -169,6 +169,11 @@ public sealed class CustomTypesGenerator : IIncrementalGenerator
 				code.AppendLine($"[assembly: {library}ExportedExtension({Literal(type.Key)}, {Literal(type.TypeName)}, {Literal(type.AssemblyName)})]");
 			}
 
+			foreach (var type in types)
+			{
+				code.AppendLine($"[assembly: global::System.Reflection.AssemblyMetadata({Literal(TypeDescription.MetadataKey)}, {Literal(TypeDescription.Of(type))})]");
+			}
+
 			code.AppendLine($"namespace {inNamespace};");
 		}
 

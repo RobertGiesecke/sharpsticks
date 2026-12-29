@@ -1,0 +1,216 @@
+using Collections.Pooled;
+using SharpSticks.InputSynthesis.Keyboard;
+using SharpSticks.InputSynthesis.Mouse;
+
+namespace SharpSticks.InputAbstractions;
+
+/// <summary>A key, mouse button, mouse movement or output control that a setup can both read and send.</summary>
+/// <param name="Id">What a problem calls it, such as <c>key:F9</c>. The same one for reading and sending.</param>
+/// <param name="Name">What a text calls it.</param>
+/// <param name="Sending">What sending it is, after "F9" or "entering 'Landing'".</param>
+internal sealed record CircleControl(string Id, string Name, string Sending)
+{
+	public static CircleControl Of(Key key)
+	{
+		// The digits are called D0 to D9 in code only.
+		var name = key.ToString() is ['D', >= '0' and <= '9' and var digit] ? digit.ToString() : key.ToString();
+		return new($"key:{key}", name, $"presses {name}");
+	}
+
+	public static CircleControl Of(OutputMouseButton button)
+	{
+		var name = button switch
+		{
+			OutputMouseButton.Left => "the left mouse button",
+			OutputMouseButton.Right => "the right mouse button",
+			OutputMouseButton.Middle => "the middle mouse button",
+			OutputMouseButton.X1 => "the back mouse button",
+			OutputMouseButton.X2 => "the forward mouse button",
+			_ => $"mouse button {(int)button}",
+		};
+		return new($"mouseButton:{button.ToString().ToLowerInvariant()}", name, $"presses {name}");
+	}
+
+	public static CircleControl Of(MouseAxis axis) => axis switch
+	{
+		MouseAxis.X => new("mouse:x", "mouse X", "moves the mouse left or right"),
+		MouseAxis.Y => new("mouse:y", "mouse Y", "moves the mouse up or down"),
+		_ => new("mouse:wheel", "the mouse wheel", "turns the mouse wheel"),
+	};
+
+	public static CircleControl Of(MouseDirection direction) => Of(direction == MouseDirection.X ? MouseAxis.X : MouseAxis.Y);
+
+	/// <summary>Null for the wheel that no source reads.</summary>
+	public static CircleControl? Of(ScrollAxis axis) => axis == ScrollAxis.Vertical ? Of(MouseAxis.Wheel) : null;
+
+	/// <param name="output">The id of the output device.</param>
+	/// <param name="name">The name of the output device.</param>
+	/// <param name="button">Its number.</param>
+	public static CircleControl OfOutput(string output, string name, int button) =>
+		new($"output:{output}.button.{button}", $"button {button} of '{name}'", $"presses button {button} of '{name}'");
+
+	/// <inheritdoc cref="OfOutput(string, string, int)"/>
+	public static CircleControl OfOutput(string output, string name, Axis axis) =>
+		new($"output:{output}.{axis.ToStringFast().ToLowerInvariant()}", $"{axis.ToStringFast()} of '{name}'",
+			$"moves {axis.ToStringFast()} of '{name}'");
+}
+
+/// <summary>
+/// Finds circles that go through something the setup sends and also reads: F9 switches a mode on, and entering that
+/// mode presses F9. Whether they really go round depends on what is pressed and when, so they are only possible ones.
+/// </summary>
+/// <remarks>
+/// A control that is sent and read, without a way from the reading to the sending, is no circle. Neither is one
+/// that is read back on purpose. Everywhere, "at" is where the profile says it; code has nothing to say there.
+/// </remarks>
+internal sealed class CascadeCheck : IDisposable
+{
+	private enum LinkKind : byte
+	{
+		Changes,
+		SwitchesOn,
+		SwitchesOff,
+		Enters,
+		Includes,
+		Sends,
+		SendsOnLeaving,
+	}
+
+	private readonly record struct Node(string Id, string Name, string? Sending, bool IsMode);
+
+	private readonly record struct Link(int From, int To, LinkKind Kind, string At);
+
+	private readonly PooledList<Node> _Nodes = new();
+	private readonly PooledDictionary<string, int> _Controls = new(StringComparer.OrdinalIgnoreCase);
+	private readonly PooledList<Link> _Links = new();
+
+	/// <summary>A state, or something else that only passes on what it reads.</summary>
+	public int AddPart(string id, string name) => Add(new(id, $"'{name}'", null, IsMode: false));
+
+	public int AddMode(string id, string name) => Add(new(id, $"'{name}'", null, IsMode: true));
+
+	/// <summary>The same one gives the same number.</summary>
+	public int AddControl(CircleControl control)
+	{
+		if (!_Controls.TryGetValue(control.Id, out var node))
+		{
+			node = Add(new(control.Id, control.Name, control.Sending, IsMode: false));
+			_Controls.Add(control.Id, node);
+		}
+
+		return node;
+	}
+
+	private int Add(Node node)
+	{
+		_Nodes.Add(node);
+		return _Nodes.Count - 1;
+	}
+
+	/// <summary>One part reads another one, or a control.</summary>
+	public void Reads(int part, int read, string at = "") => _Links.Add(new(read, part, LinkKind.Changes, at));
+
+	/// <summary>An input switches a mode.</summary>
+	public void Switches(int source, int mode, bool isOn = true, string at = "") =>
+		_Links.Add(new(source, mode, isOn ? LinkKind.SwitchesOn : LinkKind.SwitchesOff, at));
+
+	/// <summary>The steps of a mode switch to another one.</summary>
+	public void Enters(int mode, int other, string at = "") => _Links.Add(new(mode, other, LinkKind.Enters, at));
+
+	/// <summary>A mode is based on another one, which is on as long as it is.</summary>
+	public void Includes(int mode, int other, string at = "") => _Links.Add(new(mode, other, LinkKind.Includes, at));
+
+	/// <summary>An input sends something through a route, or a mode does with its steps.</summary>
+	public void Sends(int from, int control, bool isLeaving = false, string at = "") =>
+		_Links.Add(new(from, control, isLeaving ? LinkKind.SendsOnLeaving : LinkKind.Sends, at));
+
+	/// <param name="readBack">The ids of the controls that are read back on purpose.</param>
+	/// <param name="unused">Those of them that no circle goes through.</param>
+	/// <returns>The circles, and where the first link of each one is set.</returns>
+	public List<(FoundCircle Circle, string At)> Find(IReadOnlyCollection<string> readBack, out ImmutableArray<string> unused)
+	{
+		unused = [];
+		using var intended = new PooledSet<int>();
+		if (readBack.Count > 0)
+		{
+			using var all = GraphWithout(intended);
+			var inCircles = all.InCircles();
+			unused = [..readBack.Where(id => !_Controls.TryGetValue(id, out var node) || !inCircles[node])];
+			foreach (var id in readBack)
+			{
+				if (_Controls.TryGetValue(id, out var node))
+				{
+					intended.Add(node);
+				}
+			}
+		}
+
+		var found = new List<(FoundCircle, string)>();
+		using var graph = GraphWithout(intended);
+		// Modes that only go round among themselves are found by ModeCircles, and it knows more about them.
+		foreach (var circle in graph.Find(node => _Nodes[node].Sending is not null))
+		{
+			Link[] links = [..circle.Select((from, index) => LinkBetween(from, circle[(index + 1) % circle.Length]))];
+			found.Add((new()
+			{
+				Code = FoundCircle.Possible, Text = TextOf(links), Ids = [..circle.Select(node => _Nodes[node].Id)],
+			}, links[0].At));
+		}
+
+		return found;
+	}
+
+	private Link LinkBetween(int from, int to) => _Links.First(link => link.From == from && link.To == to);
+
+	private string TextOf(Link[] links)
+	{
+		string[] parts =
+		[
+			..links.Select(link =>
+			{
+				var (source, target) = (_Nodes[link.From], _Nodes[link.To]);
+				return link.Kind switch
+				{
+					LinkKind.Changes => $"{source.Name} changes {target.Name}",
+					LinkKind.SwitchesOn => $"{source.Name} switches {target.Name} on",
+					LinkKind.SwitchesOff => $"{source.Name} switches {target.Name} off",
+					LinkKind.Enters => $"entering {source.Name} switches to {target.Name}",
+					LinkKind.Includes => $"{source.Name} includes {target.Name}",
+					LinkKind.SendsOnLeaving => $"leaving {source.Name} {target.Sending}",
+					_ => $"{(source.IsMode ? "entering " : "")}{source.Name} {target.Sending}",
+				};
+			}),
+		];
+		var text = parts.Length == 1 ? parts[0] : $"{string.Join(", ", parts[..^1])}, and {parts[^1]}";
+		return $"{char.ToUpperInvariant(text[0])}{text[1..]}. This can go round by itself. "
+		       + $"If that is intended, mark {_Nodes[links[0].From].Name} as read back.";
+	}
+
+	/// <summary>Sending a control that is read back on purpose leads nowhere.</summary>
+	private CircleGraph GraphWithout(PooledSet<int> intended)
+	{
+		var graph = new CircleGraph();
+		foreach (var node in _Nodes)
+		{
+			graph.Add(node.Id, node.Name);
+		}
+
+		foreach (var link in _Links)
+		{
+			// Nothing but sending leads to a control.
+			if (!intended.Contains(link.To))
+			{
+				graph.Connect(link.From, link.To);
+			}
+		}
+
+		return graph;
+	}
+
+	public void Dispose()
+	{
+		_Nodes.Dispose();
+		_Controls.Dispose();
+		_Links.Dispose();
+	}
+}

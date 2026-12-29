@@ -47,9 +47,11 @@ public static class CustomSteps
 		var index = place.IsOfMode
 			? document.Layers.OrEmpty().TakeWhile(layer => !ProfileIds.Comparer.Equals(layer.Id, place.Owner)).Count()
 			: document.Routes.OrEmpty().TakeWhile(route => route.Id != place.Owner).Count();
-		var name = Names.First(entry => entry.List == place.List).Name;
-		return string.Create(CultureInfo.InvariantCulture, $"{(place.IsOfMode ? "layers" : "routes")}[{index}].{name}[{place.Action}]");
+		return string.Create(CultureInfo.InvariantCulture, $"{(place.IsOfMode ? "layers" : "routes")}[{index}].{NameOf(place.List)}[{place.Action}]");
 	}
+
+	/// <summary>What the list is called in the profile.</summary>
+	public static string NameOf(StepsOf list) => Names.First(entry => entry.List == list).Name;
 
 	/// <summary>The step a problem lies in, if it is one from custom code.</summary>
 	public static StepPlace? Of(ProfileDocument document, ProfileProblem problem)

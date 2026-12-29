@@ -116,6 +116,23 @@ public sealed partial class CustomBuildTests
 		Assert.Equal(2, _Sdk.Builds);
 	}
 
+	[Fact]
+	public async Task AFileOfAnotherFolder_BelongsToTheCode()
+	{
+		var folder = _Custom.Create(OwnId).Folder;
+		var shared = Path.Combine(_Home, "shared.cs");
+		File.WriteAllText(shared, "// one");
+		var project = CustomCode.ProjectOf(folder);
+		File.WriteAllText(project, File.ReadAllText(project).Replace("</Project>", $"<ItemGroup><Compile Include=\"{shared}\" /></ItemGroup></Project>"));
+		await Newest();
+		await Newest();
+		Assert.Equal(1, _Sdk.Builds);
+
+		File.WriteAllText(shared, "// two");
+		await Newest();
+		Assert.Equal(2, _Sdk.Builds);
+	}
+
 	// ---- What a profile uses ----------------------------------------------------------------------
 
 	[Fact]
@@ -264,6 +281,20 @@ public sealed partial class CustomBuildTests
 		Edit(folder);
 		Assert.Equal("1.0.0-debug.9", await Newest());
 		Assert.Equal(7, DebugFiles.Length);
+
+		// Since then, all versions say it. Those that were packed before still could be needed.
+		_Builds.NewestWithoutRecord = static () => DateTimeOffset.UtcNow.AddDays(-4);
+		File.SetLastWriteTimeUtc(Path.Combine(DebugFolder, $"{OwnId}.1.0.0-debug.1.nupkg"), DateTime.UtcNow.AddDays(-5));
+		Edit(folder);
+		Assert.Equal("1.0.0-debug.10", await Newest());
+		// The sixth and the seventh are gone. The eighth is too new.
+		Assert.Equal([1, 10, 2, 3, 4, 8, 9], DebugFiles.Select(static file => PackageVersion.NumberOf(file[..^".nupkg".Length])));
+
+		// No version without a record is left.
+		_Builds.NewestWithoutRecord = static () => null;
+		Edit(folder);
+		Assert.Equal("1.0.0-debug.11", await Newest());
+		Assert.Equal([10, 11, 2, 3, 4, 8, 9], DebugFiles.Select(static file => PackageVersion.NumberOf(file[..^".nupkg".Length])));
 
 		static void Write(string path, string version)
 		{
@@ -437,6 +468,10 @@ public sealed partial class CustomBuildTests
 		var globals = _Builds.GlobalsOf(kept);
 		Assert.Equal([new() { Id = GlobalId, Version = "1.0.0-debug.1", Global = true }], globals!.Value);
 		Assert.Null(_Builds.GlobalsOf("{ broken"));
+		_Builds.ChangeGlobal(static _ => []);
+		Assert.Empty(_Builds.GlobalsOf(kept)!.Value);
+		Assert.Null(_Builds.GlobalsOf(Json(AxisRoute())));
+		_Builds.ChangeGlobal(static _ => [Follows("1.0.0-debug.1", GlobalId)]);
 
 		// As long as nothing has changed, the restored text is the kept one.
 		var document = ProfileJson.Parse(kept);
@@ -465,6 +500,52 @@ public sealed partial class CustomBuildTests
 		File.Delete(Path.Combine(DebugFolder, $"{GlobalId}.1.0.0-debug.1.nupkg"));
 		state = await Built(profile);
 		Assert.Equal(("1.0.0-debug.2", "1.0.0-debug.1"), (Loaded(state), state.Replaced[0].Version));
+	}
+
+	/// <summary>Listing what is on this PC neither builds nor runs anything, whether the user has allowed it or not.</summary>
+	[Fact]
+	public void WhatIsNotUsed_IsListedWithoutRunningIt()
+	{
+		_StartProxy = static () => throw new InvalidOperationException("It was run.");
+		_Custom.Create(OwnId);
+		Directory.CreateDirectory(Path.GetDirectoryName(DebugFolder)!);
+		File.WriteAllText(Path.Combine(Path.GetDirectoryName(DebugFolder)!, "Contoso.Smooth.1.0.0.nupkg"), string.Empty);
+		using var session = Session();
+
+		Assert.Equal(["Contoso.Smooth file False unknown", $"{OwnId} source True notBuilt"], Available());
+		_Builds.Agree([Pinned("1.0.0", "Contoso.Smooth")]);
+		Assert.Equal("Contoso.Smooth file True unknown", Available()[0]);
+		Assert.Empty(_Sdk.Commands);
+
+		string[] Available() =>
+		[
+			..Done(Extension(session, "list", """ "more": 0 """)).GetProperty("available").EnumerateArray().Select(static row =>
+				$"{row.GetProperty("package").GetString()} {row.GetProperty("origin").GetString()} {row.GetProperty("allowed").GetBoolean()} {row.GetProperty("offersState").GetString()}"),
+		];
+	}
+
+	/// <summary>From the start of a version's life to the page that restores it.</summary>
+	[Fact]
+	public async Task AKeptVersion_ComesWithThePackagesItRanWith()
+	{
+		var types = CustomTypes.All;
+		_StartProxy = () => new InProcessProxy(() => types.InPackage(GlobalId));
+		var folder = CreateGlobal();
+		using var session = Session();
+		var store = new ProfileStore(new(ProfileFolder), static () => null) { GlobalsOf = _Builds.GlobalsOf };
+		var text = Json(CustomRoute().Replace("\"globals.steps\"", $"\"globals.steps\", \"package\": \"{GlobalId}\""));
+		store.Write("test", text);
+		await Built(Load(text));
+		var kept = store.KeepVersion("test", BranchList.MainId, text, "Good one").Version;
+
+		Assert.False(Restored().TryGetProperty("packages", out _));
+		Edit(folder);
+		await Reloaded(Load(text));
+
+		var package = Assert.Single(Restored().GetProperty("packages").EnumerateArray());
+		Assert.Equal((GlobalId, "1.0.0-debug.1", true), (package.GetProperty("id").GetString(), package.GetProperty("version").GetString(), package.GetProperty("global").GetBoolean()));
+
+		JsonElement Restored() => Done(Ask(session, $$"""{ "type": "versions.get", "id": 50, "profile": "test", "version": "{{kept}}" }""")).GetProperty("document");
 	}
 
 	[Fact]
@@ -496,7 +577,7 @@ public sealed partial class CustomBuildTests
 		Assert.Equal("package.id", Code(Extension(session, "create", """ "scope": "profile", "package": "../evil" """)));
 		Assert.Equal("custom.program", Code(Extension(session, "create", OwnScope + """, "with": "C:\\evil.exe" """)));
 		Assert.False(Directory.Exists(CustomRoot) && Directory.EnumerateDirectories(CustomRoot).Any());
-		Assert.Equal("request.unsupported", Code(Extension(session, "search", """ "text": "x" """)));
+		Assert.Equal("feed.unavailable", Code(Extension(session, "search", """ "text": "x" """)));
 	}
 
 	[Fact]
@@ -527,38 +608,6 @@ public sealed partial class CustomBuildTests
 			using var writer = new StreamWriter(zip.CreateEntry("a.nuspec").Open());
 			writer.Write($"<package xmlns=\"http://schemas.microsoft.com/packaging/2013/05/nuspec.xsd\"><metadata><id>{id}</id><version>{version}</version><description>{about}</description></metadata></package>");
 		}
-	}
-
-	/// <summary>With a page that only knows the question whether code may run.</summary>
-	[Fact]
-	public void OldCode_CanBeAgreedTo()
-	{
-		var created = _Custom.Create("Hunternet2.Extensions");
-		var folder = Path.Combine(CustomRoot, "hunternet-2");
-		Directory.Move(created.Folder, folder);
-		File.Delete(Path.Combine(_Home, ExtensionFile.Name));
-		File.WriteAllText(Path.Combine(folder, CustomCode.OwnerFile), "test");
-		var project = CustomCode.ProjectOf(folder);
-		File.WriteAllText(project, File.ReadAllText(project).Replace("<PackageId>Hunternet2.Extensions</PackageId>", string.Empty));
-		var types = CustomTypes.All;
-		_StartProxy = () => new InProcessProxy(() => types.InPackage("Hunternet2.Extensions"));
-		using var session = Session();
-		var store = new ProfileStore(new(ProfileFolder), static () => null);
-		store.Write("test", Json(CustomRoute()));
-
-		var asked = Ask(session, KindsGet);
-		var package = Assert.Single(asked.GetProperty("packagesToAgree").EnumerateArray());
-		Assert.Equal(("failed", "Hunternet2.Extensions", "source"), (asked.GetProperty("state").GetString(), package.GetProperty("id").GetString(), package.GetProperty("version").GetString()));
-		// Opening the code must not create a second folder.
-		Assert.Equal(folder, Ask(session, """{ "type": "custom.get", "id": 9, "profile": "test" }""").GetProperty("folders").GetProperty("profile").GetString());
-		Assert.Equal("none", Ask(session, """{ "type": "custom.get", "id": 9 }""").GetProperty("folders").GetProperty("global").GetString() ?? "none");
-
-		Done(Ask(session, $$"""{ "type": "packages.agree", "id": 31, "profile": "test", "packages": [ {{package.GetRawText()}} ] }"""));
-
-		asked = Ask(session, KindsGet);
-		Assert.Equal(("ok", 0), (asked.GetProperty("state").GetString(), asked.GetProperty("packagesToAgree").GetArrayLength()));
-		Assert.Equal("Hunternet2.Extensions profile follow 1.0.0-debug.1", Row(session));
-		Assert.Equal(1, Rows(session)[0].GetProperty("uses").GetArrayLength());
 	}
 
 	[Fact]

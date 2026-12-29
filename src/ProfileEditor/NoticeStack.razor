@@ -1,0 +1,50 @@
+@* The notices at the bottom right, one above the other. Each has its buttons and one that closes it. *@
+@implements IDisposable
+<div class="toasts" role="status">
+	@foreach (var notice in Notices.Items)
+	{
+		<div class="toast @(notice.Kind switch { NoticeKind.Done => "done", NoticeKind.Ask => "ask", _ => "bad" })" @key="notice.Key" data-about="@notice.About"
+		     @onmouseenter="() => Notices.Hold(notice)" @onmouseleave="() => Notices.Release(notice)">
+			<span class="toast-text">@notice.Text</span>
+			<span class="toast-actions">
+				@foreach (var action in notice.Actions)
+				{
+					<button class="b" data-action="@(action.Name ?? action.Label)" data-anywhere title="@action.Tip" @onclick="() => RunAsync(notice, action)">@action.Label</button>
+				}
+				<button class="q" aria-label="Dismiss" data-action="" title="Hide this message." @onclick="() => Notices.Dismiss(notice)">×</button>
+			</span>
+		</div>
+	}
+</div>
+
+@code {
+	[Parameter, EditorRequired] public Notices Notices { get; set; } = null!;
+
+	private Notices? _Watched;
+
+	protected override void OnParametersSet()
+	{
+		if (_Watched == Notices)
+		{
+			return;
+		}
+
+		_Watched?.Changed -= OnChanged;
+		_Watched = Notices;
+		_Watched.Changed += OnChanged;
+	}
+
+	private void OnChanged() => InvokeAsync(StateHasChanged);
+
+	private async Task RunAsync(Notice notice, NoticeAction action)
+	{
+		if (action.Closes)
+		{
+			Notices.Dismiss(notice);
+		}
+
+		await action.Run();
+	}
+
+	public void Dispose() => _Watched?.Changed -= OnChanged;
+}

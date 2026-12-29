@@ -1,0 +1,862 @@
+@* The pictures of the devices under the lists: several per device, with zones that stand for a button or an axis. *@
+@* A zone lights up while its control is used, and a click on it selects the control. "Edit zones" is for drawing them. *@
+@using System.Text.Json
+@using Microsoft.JSInterop
+@inject IJSRuntime Js
+@implements IAsyncDisposable
+<section class="pic @(_IsHidden ? "hidden" : null) @(View.IsEditing ? "editing" : null)" id="pictures" aria-label="Device pictures" style="@(_IsHidden ? null : $"height:{_Height}px")" @ref="_Pane">
+	@if (!_IsHidden)
+	{
+		<div class="pic-split" id="pictures-split" role="separator" aria-orientation="horizontal" aria-label="Height of the device pictures" tabindex="0"
+		     title="Drag to give the pictures more or less room. (Arrow up and down)"
+		     @onpointerdown="SplitDown" @attributes="SplitEvents" @onkeydown="SplitKey"></div>
+	}
+	<div class="h pic-bar">
+		@if (_IsHidden)
+		{
+			<span class="d pic-title">Device pictures</span>
+		}
+		else
+		{
+			<span class="pic-devices">
+				@foreach (var device in _Devices)
+				{
+					var id = $"pic-device-{device.Number}";
+					<button class="b @(device.Alias == _Alias && _Blank is null ? "on" : null)" @key="device.Alias" id="@id" data-pic-device="@device.Name" title="@device.Hint"
+					        data-action="@(device.Alias == _Alias && _Blank is null ? "" : $"Show pictures of {device.Name}")" data-anywhere
+					        @attributes="Cards?.On(id, new CardSubject.Device(PlaceText.DeviceKey(device.Alias)))" @onclick="() => ShowDeviceAsync(device)">@device.Name</button>
+				}
+			</span>
+			@if (Shown is { } shown && _Blank is null)
+			{
+				var place = new Place { Profile = Work.ProfileId, Mode = Work.Layer.Id, Tab = EditorTab.Devices, Device = PlaceText.DeviceKey(shown.Alias) };
+				<a class="q pic-details" id="pic-details" href="@Cards?.Href(place)" draggable="false" data-action="@($"Go to device {shown.Name}")" data-anywhere
+				   title="Go to this device to rename it, see its IDs or assign it to other hardware." @onclick="args => FollowAsync(args, place)">Device details <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 9L9 3M4 3H9V8" stroke="currentColor" stroke-width="1.5" fill="none"></path></svg></a>
+			}
+		}
+		<span class="pic-tools" data-about="@Shown?.Name" data-anywhere>
+			@if (!_IsHidden && View.IsEditing && Selected is { } selected)
+			{
+				@if (selected.Line?.End.Rename is not null)
+				{
+					<label><span class="d">Name</span><input class="f" id="zone-name" data-r="zone" value="@(selected.Line.End.IsNamed ? selected.Line.End.Name : string.Empty)" placeholder="@selected.Line.Label"
+					                                          data-action="Edit name of the zone’s control" title="Your name for this control. It changes everywhere the control is used." @onchange="args => RenameControl(selected, (string?)args.Value)"/></label>
+				}
+				@*TODO: S5 (Listen): "by pressing" also for a control that nobody named yet. Until then the list in the picker shows what was just pressed or moved. *@
+				<button class="b" id="zone-assign" data-action="@(selected.Zone.IsAssigned ? "Change control of zone…" : "Assign control to zone…")"
+				        title="Press a button or move an axis to say what this zone stands for, or choose it from the list. (Enter)" @onclick="() => Assign(selected.Picture.Id, selected.Zone.Id)">@(selected.Zone.IsAssigned ? "Change control" : "Assign control")</button>
+				<button class="b" id="zone-shape" data-action="@(selected.Zone.Shape == PictureZoneShape.Ellipse ? "Make zone a rectangle" : "Make zone an ellipse")"
+				        title="Switch the zone between a rectangle and an ellipse." @onclick="() => ChangeZone(selected, zone => zone with { Shape = zone.Shape == PictureZoneShape.Ellipse ? PictureZoneShape.Rectangle : PictureZoneShape.Ellipse })">@(selected.Zone.Shape == PictureZoneShape.Ellipse ? "Rectangle" : "Ellipse")</button>
+				<button class="b" id="zone-delete" data-action="Delete zone" title="Remove the zone from the picture. Routes are not affected. (Delete)" @onclick="() => DeleteZone(selected)">Delete zone</button>
+			}
+			else if (!_IsHidden && CanTake)
+			{
+				<button class="b" id="pic-add" data-action="Add picture…" title="Add a photo of this device, for example from another angle. You can also drop a picture on the page or paste one." @onclick="ChooseFileAsync">Add picture</button>
+			}
+			@if (!_IsHidden && CanTake)
+			{
+				<button class="b @(View.IsEditing ? "on" : null)" id="pic-edit" data-action="@(View.IsEditing ? "Stop editing zones" : "Edit zones")" aria-pressed="@(View.IsEditing ? "true" : "false")"
+				        title="Draw, move and resize the zones that mark buttons and axes." @onclick="() => View.Edit(!View.IsEditing)">Edit zones</button>
+			}
+			<button class="b" id="pic-hide" data-action="@(_IsHidden ? "Show device pictures" : "Hide device pictures")" data-about="" aria-expanded="@(_IsHidden ? "false" : "true")" aria-controls="pictures"
+			        title="@(_IsHidden ? "Show the pictures of the devices again." : "Fold the pictures away, to give the list all the room.")" @onclick="() => SetHidden(!_IsHidden)">@(_IsHidden ? "Show pictures" : "Hide")</button>
+		</span>
+	</div>
+	@if (!_IsHidden)
+	{
+		<div class="pic-views" id="pic-views">
+			@if (_Blank is not null || Shown is null || _Views.Count == 0)
+			{
+				<div class="pic-empty">
+					<span class="d" id="pic-empty">@(_Blank ?? (Shown is null ? NoDevices : $"No picture of {Shown.Name} yet."))</span>
+					@if (CanTake)
+					{
+						<button class="b" id="pic-add-first" data-action="" title="Add a photo of this device, then draw zones on it. You can also drop a picture on the page or paste one." @onclick="ChooseFileAsync">Add picture</button>
+					}
+				</div>
+			}
+			else
+			{
+				@foreach (var view in _Views)
+				{
+					var picture = view.Picture;
+					var boxId = $"pic-box-{picture.Id}";
+					<div class="pic-view" @key="picture.Id" data-picture="@picture.Id" data-about="@($"{Shown.Name}, {picture.Name}")">
+						<div class="pic-head">
+							@if (View.IsEditing)
+							{
+								<input class="f pic-name" value="@picture.Name" aria-label="Name of the picture" data-action="Edit name of the picture" title="What this picture shows, such as “Back”." @onchange="args => RenamePicture(picture, (string?)args.Value)"/>
+								@if (view.Number > 0)
+								{
+									<button class="b" data-action="Move picture to the left" title="Put this picture before the one on its left." @onclick="() => MoveLeft(view)">Move left</button>
+								}
+								<button class="b" data-action="Remove picture" title="Take this picture and its zones off the device. Undo brings them back." @onclick="() => RemovePicture(picture)">Remove picture</button>
+							}
+							else
+							{
+								<span class="d pic-name">@picture.Name</span>
+							}
+						</div>
+						<div class="pic-box" id="@boxId" role="group" aria-label="@($"{Shown.Name}, {picture.Name}")" style="@Ratio(picture)"
+						     @onpointerdown="args => BoxDown(args, picture, boxId)" @attributes="@(_Drag?.Picture == picture.Id ? BoxEvents : null)">
+							@if (_Urls.GetValueOrDefault(picture.File) is { } url)
+							{
+								<img src="@url" alt="" draggable="false"/>
+							}
+							else if (_Missing.Contains(picture.File))
+							{
+								<span class="d pic-missing">The file of this picture is missing.</span>
+							}
+							@foreach (var zone in view.Zones)
+							{
+								<PictureZoneView @key="zone.Zone.Id" Id="@($"pz-{picture.Id}-{zone.Zone.Id}")" Zone="Drawn(zone)" Group="@Shown.Group" Origin="@zone.Origin" Rest="zone.Rest"
+								                 Name="@zone.Name" Out="@zone.Out" Href="@Cards?.Href(zone.Place)" Subject="zone.Subject" IsEditing="View.IsEditing"
+								                 IsSelected="@(View.IsEditing && View.Zone == new ZonePlace(picture.Id, zone.Zone.Id))" IsCurrent="zone.IsCurrent"
+								                 OnPick="args => PickAsync(args, zone)" OnOpen="() => Open(zone)" OnDown="down => ZoneDown(down.Args, zone, boxId, down.IsGrip)" OnKey="args => ZoneKey(args, zone)"/>
+							}
+							@if (_Drag is { Kind: DragKind.Draw, IsOn: true, Now: { } ghost } && _Drag.Picture == picture.Id)
+							{
+								<span class="pz pz-ghost" style="@Place(ghost)"></span>
+							}
+						</div>
+					</div>
+				}
+			}
+		</div>
+		@if (_Views.Any(static view => view.Zones.Count > 0))
+		{
+			@* So that a zone lights up on every tab, not only where a list asks for the controls anyway. *@
+			<LiveWatch @key="Work"/>
+		}
+	}
+	<input type="file" class="pic-file" id="pictures-file" accept="image/*" multiple tabindex="-1" aria-hidden="true" @ref="_File"/>
+</section>
+<PickerDialog @ref="_Picker"/>
+
+@code {
+	private const string StorageKey = "sharpsticks.pictures";
+	private const int LeastHeight = 120;
+	private const int MostHeight = 900;
+	private const string NoDevices = "This profile has no input device yet. Add one in the Devices tab to give it pictures and zones.";
+
+	private sealed record DeviceTab(string Alias, string Name, string Group, string? Hint, int Number);
+
+	/// <summary>A zone with everything the page says about its control.</summary>
+	private sealed record ZoneVm(DevicePicture Picture, PictureZone Zone)
+	{
+		/// <summary>The line of the Inputs list. Null if the zone stands for nothing, or for something the list doesn't have.</summary>
+		public ControlLine? Line { get; init; }
+
+		/// <summary>See <see cref="PictureZoneView.Origin"/>.</summary>
+		public string? Origin { get; init; }
+
+		public double Rest { get; init; }
+		public string Name { get; init; } = string.Empty;
+		public string Out { get; init; } = string.Empty;
+		public Place? Place { get; init; }
+		public CardSubject? Subject { get; init; }
+		public bool IsCurrent { get; init; }
+	}
+
+	private sealed record ViewVm(DevicePicture Picture, int Number, List<ZoneVm> Zones);
+
+	private enum DragKind
+	{
+		Draw,
+		Move,
+		Size,
+	}
+
+	/// <summary>A zone that is being drawn, moved or resized. The profile gets it when the pointer is let go, as one change.</summary>
+	private sealed class Drag
+	{
+		public required DragKind Kind { get; init; }
+		public required string Picture { get; init; }
+		public string? Zone { get; init; }
+		public required DetailsRect Box { get; init; }
+		public required (double X, double Y) From { get; init; }
+		public PictureZone? Start { get; init; }
+		public PictureZone? Now { get; set; }
+
+		/// <summary>The pointer has moved far enough that this is no click.</summary>
+		public bool IsOn { get; set; }
+	}
+
+	private PickerDialog _Picker = null!;
+	private ElementReference _Pane;
+	private ElementReference _File;
+	private IJSObjectReference? _Module;
+	private IJSObjectReference? _Watch;
+	private DotNetObjectReference<PicturesPane>? _Self;
+	private bool _IsDisposed;
+	private readonly Dictionary<string, string> _Urls = [];
+	private readonly HashSet<string> _Missing = [];
+	private readonly HashSet<string> _Asked = [];
+	private Workspace? _Watched;
+	private (ProfileDocument Document, string Layer, int Live)? _Built;
+	private ImmutableArray<ControlGroup> _Groups = [];
+	private List<DeviceTab> _Devices = [];
+	private List<ViewVm> _Views = [];
+	private string? _Alias;
+	private string? _Blank;
+	private (EditorTab Tab, string? Alias)? _Followed;
+	private int _Height = 280;
+	private bool _IsHidden;
+	private (double Y, int Height)? _Split;
+	private Drag? _Drag;
+	private bool _FocusName;
+	private bool? _Allowed;
+
+	[CascadingParameter] public ControlCards? Cards { get; set; }
+	[CascadingParameter] public LiveValues? Values { get; set; }
+	[CascadingParameter] public Notices? Notices { get; set; }
+
+	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+
+	/// <summary>The tab above, which says what is selected.</summary>
+	[Parameter] public EditorTab Tab { get; set; }
+
+	/// <summary>Goes to a place of the page, as a link does.</summary>
+	[Parameter] public EventCallback<Place> OnGo { get; set; }
+
+	private PicturesView View => PicturesView.Of(Work);
+	private DeviceTab? Shown => _Devices.Find(device => device.Alias == _Alias);
+
+	// Not while the Devices tab has something selected that can't have pictures: the text says so then.
+	private bool CanTake => Shown is not null && _Blank is null;
+
+	private ZoneVm? Selected => View.Zone is { } place
+		? _Views.Find(view => view.Picture.Id == place.Picture)?.Zones.Find(zone => zone.Zone.Id == place.Zone)
+		: null;
+
+	protected override void OnInitialized()
+	{
+		// How high it is and whether it is folded away belongs to the window, as the theme does.
+		if (((IJSInProcessRuntime)Js).Invoke<string?>("localStorage.getItem", StorageKey) is { } stored
+		    && int.TryParse(stored, NumberStyles.Integer, CultureInfo.InvariantCulture, out var height) && height != 0)
+		{
+			(_IsHidden, _Height) = (height < 0, Math.Clamp(Math.Abs(height), LeastHeight, MostHeight));
+		}
+	}
+
+	protected override void OnParametersSet()
+	{
+		if (!ReferenceEquals(_Watched, Work))
+		{
+			Unwatch();
+			_Watched = Work;
+			View.Changed += OnViewChanged;
+			ControlsView.Of(Work).Inputs.Changed += OnViewChanged;
+			(_Built, _Followed, _Drag) = (null, null, null);
+		}
+
+		Build();
+	}
+
+	private void Unwatch()
+	{
+		if (_Watched is { } work)
+		{
+			PicturesView.Of(work).Changed -= OnViewChanged;
+			ControlsView.Of(work).Inputs.Changed -= OnViewChanged;
+		}
+	}
+
+	private void OnViewChanged()
+	{
+		Build();
+		StateHasChanged();
+	}
+
+	private void Build()
+	{
+		var live = Values?.Controls;
+		var known = (Work.Document, Work.Layer.Id, live?.Version ?? 0);
+		if (_Built != known)
+		{
+			_Built = known;
+			_Groups = ControlsModel.Inputs(Work, live);
+
+			// In the order of the Inputs tab, which is where the same devices are chosen.
+			// The devices of a shared file are here too (SharedDevices), and their pictures are written to that file with them.
+			var devices = Work.Document.Devices ?? ImmutableSortedDictionary<string, DeviceDto>.Empty;
+			_Devices = [];
+			foreach (var group in _Groups)
+			{
+				if (PictureZones.AliasOf(Work.Document, group.Id) is { } alias)
+				{
+					_Devices.Add(new(alias, group.Name, group.Id, group.Hint, _Devices.Count));
+				}
+			}
+		}
+
+		Follow();
+		if (View.IsWanted)
+		{
+			View.Shown();
+			SetHidden(false);
+		}
+
+		_Alias = _Devices.Find(device => ProfileIds.Comparer.Equals(device.Alias, View.Device))?.Alias ?? _Devices.FirstOrDefault()?.Alias;
+		_Blank = Blank();
+		_Views = [];
+		if (Shown is { } shown && _Blank is null)
+		{
+			var lines = _Groups.First(group => group.Id == shown.Group).Lines;
+			var current = Current();
+			var number = 0;
+			foreach (var picture in PictureEdits.Of(Work.Document, shown.Alias))
+			{
+				_Views.Add(new(picture, number++, [..picture.Zones.Select(zone => Describe(shown, lines, picture, zone, current))]));
+			}
+		}
+
+		if (View.Zone is not null && Selected is null)
+		{
+			// Undo, or another window, has taken the zone away.
+			View.Select(null);
+		}
+
+		PicturesView.TakesPictures = CanTake;
+	}
+
+	/// <summary>What the Devices tab has selected that can't have pictures, in the words of why.</summary>
+	private string? Blank()
+	{
+		return Tab != EditorTab.Devices ? null : DevicesView.Of(Work).Selected switch
+		{
+			{ Section: DevicesSection.Outputs or DevicesSection.OtherOutputs } => "Pictures are for input devices.",
+			{ Section: DevicesSection.System } row => $"No picture of {row.Name}.",
+			{ Section: DevicesSection.OtherInputs } => "Add this device to the profile to give it pictures and zones.",
+			_ => null,
+		};
+	}
+
+	/// <summary>The pane shows the device of what was selected last in the tab above. Its own buttons choose another one until then.</summary>
+	private void Follow()
+	{
+		var wanted = Tab switch
+		{
+			// Only if there is a zone to show for it: a route of a device without pictures needn't take those of another one away.
+			EditorTab.Routes => Current() is { } found && PictureZones.AliasOf(Work.Document, found.Group) is { } alias
+			                    && PictureZones.IsOnPicture(PictureEdits.Of(Work.Document, alias), found.Origin) ? alias : null,
+			EditorTab.Inputs => PictureZones.AliasOf(Work.Document, ControlsView.Of(Work).Inputs.Group),
+			EditorTab.Devices => DevicesView.Of(Work).Selected is { Section: DevicesSection.Inputs, Id: { } id } ? id : null,
+			_ => null,
+		};
+		if (wanted is not null && _Followed != (Tab, wanted))
+		{
+			View.ShowDevice(wanted);
+		}
+
+		_Followed = (Tab, wanted);
+	}
+
+	/// <summary>The control that the list above has selected, as the Inputs list names it.</summary>
+	private (string Group, string Origin)? Current() => Tab switch
+	{
+		EditorTab.Routes => Work.Route is { } route ? ControlsModel.Find(Work, route, outputs: false) : null,
+		EditorTab.Inputs => ControlsView.Of(Work).Inputs is { Group: { } group, Origin: { } origin } ? (group, origin) : null,
+		_ => null,
+	};
+
+	private ZoneVm Describe(DeviceTab device, ImmutableArray<ControlLine> lines, DevicePicture picture, PictureZone zone, (string Group, string Origin)? current)
+	{
+		if (!zone.IsAssigned)
+		{
+			return new(picture, zone) { Name = "Unassigned" };
+		}
+
+		// A hat has a line for each direction. The first one that does something stands for it.
+		var own = lines.Where(line => PictureZones.IsFor(zone, line.Origin)).ToList();
+		var line = own.Find(static line => line.Route is not null) ?? own.Find(static line => line.Use.Length > 0) ?? own.FirstOrDefault();
+		var uses = own.SelectMany(static line => line.Uses).Distinct().ToList();
+		var name = zone switch
+		{
+			{ Hat: { } hat } => Work.Document.Devices?.GetValueOrDefault(device.Alias)?.Hats?.GetValueOrDefault(hat.ToString(CultureInfo.InvariantCulture))?.Name ?? $"Hat {hat}",
+			_ => line is null ? Fallback(zone) : line.End.IsNamed ? line.End.Name : line.Label,
+		};
+		return new(picture, zone)
+		{
+			Line = line,
+			Origin = zone.Hat is null ? line?.Origin ?? Fallback(zone) : null,
+			Rest = zone.Axis is { } axis ? DetailsInput.Rest(Work.Document, new DeviceAxisSourceDto { Device = device.Alias, Axis = axis }, Work.Kinds) : 0.0,
+			Name = name,
+			Out = uses.Count switch { 0 => "No route", 1 => uses[0], var count => $"{uses[0]} + {count - 1} more" },
+			Place = line is null ? null : PlaceOf(device, line),
+			Subject = line?.End,
+			IsCurrent = current is { } selected && selected.Group == device.Group && PictureZones.IsFor(zone, selected.Origin),
+		};
+
+		static string Fallback(PictureZone zone) => zone.Axis is { } axis ? ControlsModel.Label(axis) : ControlsModel.ButtonLabel(zone.Button ?? 0);
+	}
+
+	/// <summary>Where a click on a zone leads: to its route if the list of routes is shown and has one, otherwise to the control itself.</summary>
+	private Place PlaceOf(DeviceTab device, ControlLine line) =>
+		Tab == EditorTab.Routes && line.Route is { } route && ModeRoutes.For(Work).Any(row => row.Line.Route.Id == route.Id)
+			? new() { Profile = Work.ProfileId, Mode = Work.Layer.Id, Tab = EditorTab.Routes, Route = route.Id }
+			: new ControlSpot(false, device.Group, line.Origin).In(Work);
+
+	protected override async Task OnAfterRenderAsync(bool firstRender)
+	{
+		if (firstRender)
+		{
+			// The pane can be gone before the script is here: another tab, another profile. Then nothing is watched.
+			var module = await Js.InvokeAsync<IJSObjectReference>("import", "./pictures.js");
+			if (_IsDisposed)
+			{
+				await module.DisposeAsync();
+				return;
+			}
+
+			_Module = module;
+			_Self = DotNetObjectReference.Create(this);
+			var watch = await module.InvokeAsync<IJSObjectReference>("watch", _Pane, _File, _Self, DevicePictures.MaxSide, DevicePictures.MaxBytes);
+			if (_IsDisposed)
+			{
+				await watch.InvokeVoidAsync("stop");
+				await watch.DisposeAsync();
+				return;
+			}
+
+			_Watch = watch;
+		}
+
+		if (_IsDisposed)
+		{
+			return;
+		}
+
+		if (_Watch is not null && _Allowed != CanTake)
+		{
+			_Allowed = CanTake;
+			await _Watch.InvokeVoidAsync("allow", CanTake);
+		}
+
+		if (_FocusName)
+		{
+			_FocusName = false;
+			ModeDom.Focus(Js, "zone-name", select: true);
+		}
+
+		if (_Module is not null && !_IsHidden && !_IsDisposed)
+		{
+			await LoadAsync(_Module);
+		}
+	}
+
+	/// <summary>Asks for the pictures that are shown and not here yet.</summary>
+	private async Task LoadAsync(IJSObjectReference module)
+	{
+		var isNew = false;
+		foreach (var file in _Views.Select(static view => view.Picture.File).Where(file => !_Urls.ContainsKey(file) && _Asked.Add(file)).ToList())
+		{
+			var shown = await module.InvokeAsync<string?>("show", file);
+			if (_IsDisposed)
+			{
+				return;
+			}
+
+			if (shown is { } url)
+			{
+				_Urls[file] = url;
+				_Missing.Remove(file);
+			}
+			else
+			{
+				// The next time it is shown, it is asked for again: the app may have it by then.
+				_Missing.Add(file);
+				_Asked.Remove(file);
+			}
+
+			isNew = true;
+		}
+
+		if (isNew)
+		{
+			StateHasChanged();
+		}
+	}
+
+	// A newer refusal takes the place of the one before.
+	private void Refuse(string why) => Notices?.Show(NoticeKind.Bad, why, "pictures");
+
+	/// <summary>The script has stored a picture that was dropped, pasted or chosen, or says why it couldn't.</summary>
+	[JSInvokable]
+	public void OnPicture(JsonElement result)
+	{
+		if (_IsDisposed)
+		{
+			return;
+		}
+
+		if (result.TryGetProperty("message", out var message))
+		{
+			Refuse(message.GetString() ?? "The picture can’t be added.");
+			return;
+		}
+
+		if (Shown is not { } shown || !CanTake)
+		{
+			Refuse("Choose an input device of the profile first, then add the picture.");
+			return;
+		}
+
+		var file = result.GetProperty("file").GetString()!;
+		var name = result.TryGetProperty("name", out var given) ? given.GetString() : null;
+		var (width, height) = (result.GetProperty("width").GetInt32(), result.GetProperty("height").GetInt32());
+		_Missing.Remove(file);
+		SetHidden(false);
+		Work.Edit(document => PictureEdits.Add(document, shown.Alias, file, Tidy(name), width, height));
+	}
+
+	// A camera calls its files "IMG_2041", which says nothing.
+	private static string? Tidy(string? name) =>
+		name?.Trim() is { Length: > 0 and <= 40 } text && !text.Any(char.IsDigit) && text != "image" ? text : null;
+
+	// The field itself is not to be seen: a button looks like the others, and the search finds it.
+	private async Task ChooseFileAsync()
+	{
+		await using var field = await Js.InvokeAsync<IJSObjectReference>("document.getElementById", "pictures-file");
+		await field.InvokeVoidAsync("click");
+	}
+
+	private async Task ShowDeviceAsync(DeviceTab device)
+	{
+		View.ShowDevice(device.Alias);
+
+		// The list above goes along, so that both show the same device.
+		switch (Tab)
+		{
+			case EditorTab.Inputs when ControlsView.Of(Work).Inputs.Group != device.Group:
+				await OnGo.InvokeAsync(new() { Profile = Work.ProfileId, Mode = Work.Layer.Id, Tab = EditorTab.Inputs, Group = device.Group });
+				break;
+			case EditorTab.Devices:
+				await OnGo.InvokeAsync(new() { Profile = Work.ProfileId, Mode = Work.Layer.Id, Tab = EditorTab.Devices, Device = PlaceText.DeviceKey(device.Alias) });
+				break;
+		}
+	}
+
+	private Task FollowAsync(MouseEventArgs args, Place place) =>
+		Cards is { } cards ? cards.FollowAsync(args, () => OnGo.InvokeAsync(place)) : OnGo.InvokeAsync(place);
+
+	private void SetHidden(bool isHidden)
+	{
+		if (_IsHidden != isHidden)
+		{
+			_IsHidden = isHidden;
+			Store();
+		}
+	}
+
+	private void Store() =>
+		((IJSInProcessRuntime)Js).InvokeVoid("localStorage.setItem", StorageKey, (_IsHidden ? -_Height : _Height).ToString(CultureInfo.InvariantCulture));
+
+	private void SplitDown(PointerEventArgs args)
+	{
+		ModeDom.Capture(Js, "pictures-split", args.PointerId);
+		_Split = (args.ClientY, _Height);
+	}
+
+	private void SplitMove(PointerEventArgs args)
+	{
+		if (_Split is var (y, height))
+		{
+			_Height = Math.Clamp((int)Math.Round(height + y - args.ClientY), LeastHeight, MostHeight);
+		}
+	}
+
+	private void SplitUp()
+	{
+		if (_Split is not null)
+		{
+			_Split = null;
+			Store();
+		}
+	}
+
+	private void SplitKey(KeyboardEventArgs args)
+	{
+		if (args.Key is "ArrowUp" or "ArrowDown")
+		{
+			ModeDom.PreventDefault(Js);
+			_Height = Math.Clamp(_Height + (args.Key == "ArrowUp" ? 24 : -24), LeastHeight, MostHeight);
+			Store();
+		}
+	}
+
+	private static string Ratio(DevicePicture picture) => picture is { Width: > 0, Height: > 0 }
+		? string.Create(CultureInfo.InvariantCulture, $"--w:{picture.Width};--h:{picture.Height}")
+		: "--w:4;--h:3";
+
+	private static string Place(PictureZone zone) => string.Create(CultureInfo.InvariantCulture,
+		$"left:{zone.X * 100.0:0.##}%;top:{zone.Y * 100.0:0.##}%;width:{zone.Width * 100.0:0.##}%;height:{zone.Height * 100.0:0.##}%");
+
+	/// <summary>The zone as it is drawn: where the pointer has dragged it to, until that is in the profile.</summary>
+	private PictureZone Drawn(ZoneVm zone) =>
+		_Drag is { IsOn: true, Now: { } now } drag && drag.Picture == zone.Picture.Id && drag.Zone == zone.Zone.Id ? now : zone.Zone;
+
+	private async Task PickAsync(MouseEventArgs args, ZoneVm zone)
+	{
+		// While zones are edited, a click has selected the zone already, and the link must not lead away.
+		if (View.IsEditing)
+		{
+			ModeDom.PreventDefault(Js);
+			return;
+		}
+
+		if (zone.Place is not { } place)
+		{
+			// It stands for nothing yet, so the only thing to do with it is to say what it is.
+			ModeDom.PreventDefault(Js);
+			View.Edit(true, new(zone.Picture.Id, zone.Zone.Id));
+			return;
+		}
+
+		await FollowAsync(args, place);
+	}
+
+	/// <summary>A double click: to the name of the control.</summary>
+	private void Open(ZoneVm zone)
+	{
+		View.Edit(true, new(zone.Picture.Id, zone.Zone.Id));
+		_FocusName = true;
+	}
+
+	private void BoxDown(PointerEventArgs args, DevicePicture picture, string boxId)
+	{
+		if (!View.IsEditing || args.Button != 0)
+		{
+			return;
+		}
+
+		var box = DetailsRect.Capture(Js, boxId, args.PointerId);
+		_Drag = new() { Kind = DragKind.Draw, Picture = picture.Id, Box = box, From = Point(box, args) };
+		View.Select(null);
+	}
+
+	private void ZoneDown(PointerEventArgs args, ZoneVm zone, string boxId, bool isGrip)
+	{
+		if (!View.IsEditing || args.Button != 0)
+		{
+			return;
+		}
+
+		var box = DetailsRect.Capture(Js, boxId, args.PointerId);
+		_Drag = new()
+		{
+			Kind = isGrip ? DragKind.Size : DragKind.Move, Picture = zone.Picture.Id, Zone = zone.Zone.Id, Box = box, From = Point(box, args), Start = zone.Zone,
+		};
+		View.Select(new(zone.Picture.Id, zone.Zone.Id));
+	}
+
+	// Only while something is dragged: the pane would be drawn again for every move of the pointer over a picture otherwise.
+	private Dictionary<string, object> BoxEvents => new()
+	{
+		["onpointermove"] = EventCallback.Factory.Create<PointerEventArgs>(this, BoxMove),
+		["onpointerup"] = EventCallback.Factory.Create<PointerEventArgs>(this, BoxUp),
+		["onpointercancel"] = EventCallback.Factory.Create<PointerEventArgs>(this, BoxCancel),
+	};
+
+	private Dictionary<string, object>? SplitEvents => _Split is null ? null : new()
+	{
+		["onpointermove"] = EventCallback.Factory.Create<PointerEventArgs>(this, SplitMove),
+		["onpointerup"] = EventCallback.Factory.Create<PointerEventArgs>(this, SplitUp),
+		["onpointercancel"] = EventCallback.Factory.Create<PointerEventArgs>(this, SplitUp),
+	};
+
+	private static (double X, double Y) Point(DetailsRect box, PointerEventArgs args) =>
+		box is { Width: > 0, Height: > 0 } ? ((args.ClientX - box.Left) / box.Width, (args.ClientY - box.Top) / box.Height) : (0.0, 0.0);
+
+	private void BoxMove(PointerEventArgs args)
+	{
+		if (_Drag is not { } drag)
+		{
+			return;
+		}
+
+		var point = Point(drag.Box, args);
+		var (x, y) = (point.X - drag.From.X, point.Y - drag.From.Y);
+
+		// A click that slips a little neither draws a zone nor moves one.
+		if (!drag.IsOn && Math.Abs(x) * drag.Box.Width + Math.Abs(y) * drag.Box.Height < 6.0)
+		{
+			return;
+		}
+
+		drag.IsOn = true;
+		drag.Now = drag.Kind switch
+		{
+			DragKind.Draw => PictureEdits.Between(new() { Id = string.Empty }, drag.From, (Math.Clamp(point.X, 0.0, 1.0), Math.Clamp(point.Y, 0.0, 1.0))),
+			DragKind.Move => PictureEdits.Moved(drag.Start!, drag.Start!.X + x, drag.Start.Y + y),
+			_ => PictureEdits.Sized(drag.Start!, drag.Start!.Width + x, drag.Start.Height + y),
+		};
+	}
+
+	private void BoxUp()
+	{
+		if (_Drag is not { } drag)
+		{
+			return;
+		}
+
+		_Drag = null;
+		if (drag is not { IsOn: true, Now: { } now } || Shown is not { } shown)
+		{
+			return;
+		}
+
+		if (drag.Kind != DragKind.Draw)
+		{
+			Work.Edit(document => PictureEdits.ChangeZone(document, shown.Alias, drag.Picture, drag.Zone!, zone => now with { Id = zone.Id }));
+			return;
+		}
+
+		var id = PictureEdits.NewZoneId(Work.Document, shown.Alias, drag.Picture);
+		Work.Edit(document => PictureEdits.AddZone(document, shown.Alias, drag.Picture, id, now));
+		View.Select(new(drag.Picture, id));
+
+		// A zone is drawn to stand for something, so the question comes at once. Escape leaves it unassigned.
+		Assign(drag.Picture, id);
+	}
+
+	private void BoxCancel() => _Drag = null;
+
+	private void ZoneKey(KeyboardEventArgs args, ZoneVm zone)
+	{
+		if (args.CtrlKey || args.AltKey || args.MetaKey)
+		{
+			return;
+		}
+
+		const double step = 0.005;
+		var (x, y) = args.Key switch
+		{
+			"ArrowLeft" => (-step, 0.0),
+			"ArrowRight" => (step, 0.0),
+			"ArrowUp" => (0.0, -step),
+			"ArrowDown" => (0.0, step),
+			_ => (0.0, 0.0),
+		};
+		switch (args.Key)
+		{
+			case "Delete" or "Backspace":
+				ModeDom.PreventDefault(Js);
+				DeleteZone(zone);
+				break;
+			case "Enter":
+				ModeDom.PreventDefault(Js);
+				View.Select(new(zone.Picture.Id, zone.Zone.Id));
+				Assign(zone.Picture.Id, zone.Zone.Id);
+				break;
+			case "Escape":
+				View.Select(null);
+				break;
+			case not null when x != 0.0 || y != 0.0:
+				ModeDom.PreventDefault(Js);
+				View.Select(new(zone.Picture.Id, zone.Zone.Id));
+
+				// One step for undo as long as the same zone is moved.
+				ChangeZone(zone, args.ShiftKey
+					? current => PictureEdits.Sized(current, current.Width + x, current.Height + y)
+					: current => PictureEdits.Moved(current, current.X + x, current.Y + y), $"zone-keys-{zone.Picture.Id}-{zone.Zone.Id}");
+				break;
+		}
+	}
+
+	private void ChangeZone(ZoneVm zone, Func<PictureZone, PictureZone> change, string? key = null)
+	{
+		if (Shown is { } shown)
+		{
+			Work.Edit(document => PictureEdits.ChangeZone(document, shown.Alias, zone.Picture.Id, zone.Zone.Id, change), key);
+		}
+	}
+
+	private void DeleteZone(ZoneVm zone)
+	{
+		if (Shown is { } shown)
+		{
+			View.Select(null);
+			Work.Edit(document => PictureEdits.RemoveZone(document, shown.Alias, zone.Picture.Id, zone.Zone.Id));
+		}
+	}
+
+	private void Assign(string pictureId, string zoneId)
+	{
+		if (Shown is not { } shown)
+		{
+			return;
+		}
+
+		var alias = shown.Alias;
+		_Picker.Open(PickerControls.Input(Work, "Which control is this? Type a name to search", control => PictureEdits.Assigned(new() { Id = string.Empty }, alias, control).IsAssigned, picked =>
+		{
+			Work.Edit(document => PictureEdits.ChangeZone(picked.Apply(document), alias, pictureId, zoneId, zone => PictureEdits.Assigned(zone, alias, picked.Value)));
+			return null;
+		}), "pic-edit");
+	}
+
+	private void RenameControl(ZoneVm zone, string? name)
+	{
+		if (zone.Line?.End.Rename is { } rename && name is not null)
+		{
+			Work.Edit(document => rename(document, name));
+		}
+	}
+
+	private void RenamePicture(DevicePicture picture, string? name)
+	{
+		if (Shown is { } shown)
+		{
+			Work.Edit(document => PictureEdits.Rename(document, shown.Alias, picture.Id, name ?? string.Empty));
+		}
+	}
+
+	private void MoveLeft(ViewVm view)
+	{
+		if (Shown is { } shown && view.Number > 0)
+		{
+			Work.Edit(document => PictureEdits.Move(document, shown.Alias, view.Picture.Id, _Views[view.Number - 1].Picture.Id));
+		}
+	}
+
+	private void RemovePicture(DevicePicture picture)
+	{
+		if (Shown is { } shown)
+		{
+			Work.Edit(document => PictureEdits.Remove(document, shown.Alias, picture.Id));
+		}
+	}
+
+	public async ValueTask DisposeAsync()
+	{
+		_IsDisposed = true;
+		Unwatch();
+		PicturesView.TakesPictures = false;
+		try
+		{
+			// The script is told first, so that it never calls into a reference that is gone.
+			if (_Watch is { } watch)
+			{
+				_Watch = null;
+				await watch.InvokeVoidAsync("stop");
+				await watch.DisposeAsync();
+			}
+
+			if (_Module is { } module)
+			{
+				_Module = null;
+				await module.DisposeAsync();
+			}
+		}
+		catch (JSDisconnectedException)
+		{
+			// The page is going away, and its listeners with it.
+		}
+		finally
+		{
+			_Self?.Dispose();
+			_Self = null;
+		}
+	}
+}

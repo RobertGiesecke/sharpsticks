@@ -9,18 +9,23 @@ namespace SharpSticks.ProfileEditor;
 /// What the page asks the host about the user's own code and packages, for one profile: which types
 /// there are, whether the code builds, and what a modifier does. The answers are in <see cref="Workspace.Custom"/>.
 /// </summary>
-public sealed class CustomCode(HostConnection host, Workspace work)
+/// <param name="host">The app.</param>
+/// <param name="work">The profile and its branch.</param>
+/// <param name="flush">Sends the last edits, because the app works on what it has.</param>
+public sealed class CustomCode(HostConnection host, Workspace work, Func<Task> flush)
 {
 	private static readonly TimeSpan _CheckDelay = TimeSpan.FromMilliseconds(500);
 	private int _Loads;
 	private int _Checks;
 	private ProfileDocument? _Checked;
+	private ImmutableArray<PackageDto> _Packages = [];
+	private ImmutableArray<PackageDto> _Replaced = [];
+
+	/// <summary>The packages that the types come from.</summary>
+	public ExtensionList Extensions { get; } = new(host, work, flush);
 
 	/// <summary>The programs on this PC that can open the code. Empty if it can't be opened from here.</summary>
 	public ImmutableArray<CodeProgram> Programs { get; private set; } = [];
-
-	public bool HasGlobal { get; private set; }
-	public bool HasOwn { get; private set; }
 
 	/// <summary>
 	/// Gets the types. The host builds the code first if it has to, and tells when that is done. Asked
@@ -30,18 +35,13 @@ public sealed class CustomCode(HostConnection host, Workspace work)
 	public async Task LoadAsync(bool retry = false)
 	{
 		var load = ++_Loads;
+		_Packages = work.Document.Packages.OrEmpty();
 		CustomBuildState state;
 		try
 		{
-			var document = work.Document;
 			var reply = await host.AskAsync("kinds.get", json =>
 			{
-				json.WriteString("profile", work.ProfileId);
-				if (!Equals(document.Packages, work.Applied.Packages))
-				{
-					WriteDocument(json, document);
-				}
-
+				WriteBranch(json);
 				if (retry)
 				{
 					json.WriteBoolean("retry", true);
@@ -70,11 +70,35 @@ public sealed class CustomCode(HostConnection host, Workspace work)
 			}
 
 			work.SetCustom(state);
+			SayReplaced(state);
 
 			// Other code can refuse other values.
 			_Checked = null;
 			CheckSoon();
+			await Extensions.LoadAsync();
 		}
+	}
+
+	/// <summary>
+	/// The app has the edits now. Undo and a restored version can bring other packages, which are other code. The
+	/// app only tells about those that it has changed itself.
+	/// </summary>
+	public Task FollowPackagesAsync(ProfileDocument saved) => _Packages.SequenceEqual(saved.Packages.OrEmpty()) ? Task.CompletedTask : LoadAsync();
+
+	/// <summary>Versions of a restored state that are gone. Said once.</summary>
+	private void SayReplaced(CustomBuildState state)
+	{
+		if (state.Replaced.IsEmpty || state.Replaced.SequenceEqual(_Replaced))
+		{
+			_Replaced = state.Replaced;
+			return;
+		}
+
+		_Replaced = state.Replaced;
+		var packages = string.Join(" and ", _Replaced.Select(static package => $"{package.Id} {package.Version}"));
+		work.Say(_Replaced.Length == 1
+			? $"This version ran with {packages}, which isn’t on this PC anymore. The current one is used."
+			: $"This version ran with {packages}, which aren’t on this PC anymore. The current ones are used.");
 	}
 
 	/// <summary>Which programs can open the code. Not needed for anything else, so nobody waits for it.</summary>
@@ -83,9 +107,6 @@ public sealed class CustomCode(HostConnection host, Workspace work)
 		try
 		{
 			var reply = await host.AskAsync("custom.get", json => json.WriteString("profile", work.ProfileId));
-			var folders = reply.GetProperty("folders");
-			HasGlobal = folders.GetProperty("global").ValueKind == JsonValueKind.String;
-			HasOwn = folders.GetProperty("profile").ValueKind == JsonValueKind.String;
 			Programs =
 			[
 				..reply.GetProperty("programs").EnumerateArray().Select(static program => new CodeProgram
@@ -121,21 +142,17 @@ public sealed class CustomCode(HostConnection host, Workspace work)
 
 		_Loads++;
 		work.SetCustom(state with { Kinds = state.Status == CustomBuildStatus.None ? CustomKinds.Empty : work.Kinds });
+		SayReplaced(state);
+		_ = Extensions.LoadAsync();
 	}
 
 	/// <summary>Uses the newest build of the code from now on, here and in all other editors with it.</summary>
 	/// <exception cref="HostException">That build failed or doesn't start. The old one is still in use.</exception>
 	public async Task ReloadAsync()
 	{
-		var document = work.Document;
-		await host.AskAsync("custom.reload", json =>
-		{
-			json.WriteString("profile", work.ProfileId);
-			if (!Equals(document.Packages, work.Applied.Packages))
-			{
-				WriteDocument(json, document);
-			}
-		});
+		// The versions in the profile move with it.
+		await flush();
+		await host.AskAsync("custom.reload", WriteBranch);
 		await LoadAsync();
 	}
 
@@ -161,7 +178,7 @@ public sealed class CustomCode(HostConnection host, Workspace work)
 		var document = work.Document;
 
 		// The code is only asked once everything else is right.
-		if (check != _Checks || work.Custom?.Status != CustomBuildStatus.Ok || work.Errors > 0 || !CustomCodeNeed.UsesCustomTypes(LoadedProfile.FromDocument(document)))
+		if (check != _Checks || work.Custom?.Status != CustomBuildStatus.Ok || work.Errors > 0 || !CustomCodeNeed.UsesCustomTypes(SharedDevices.Load(document)))
 		{
 			return;
 		}
@@ -497,44 +514,27 @@ public sealed class CustomCode(HostConnection host, Workspace work)
 		await LoadAsync();
 	}
 
-	//TODO: a name for the new class. The host then adds a starting class with it and a test, once custom.open can do that.
-	/// <summary>Opens the code, and creates it first if there is none.</summary>
-	/// <param name="isOwn">The solution of this profile, and not the one for all.</param>
+	/// <summary>Opens a place in the code.</summary>
 	/// <param name="program">One of <see cref="Programs"/>.</param>
-	/// <param name="file">A file in it to show, as the host names it.</param>
+	/// <param name="file">As the host names it. It starts with the folder of its extension.</param>
 	/// <param name="line">The line in that file.</param>
-	public async Task OpenAsync(bool isOwn, CodeProgram program, string? file = null, int? line = null)
+	/// <param name="copyAsync">Puts a text on the clipboard. Gets the place if the program can't be told the line.</param>
+	public async Task OpenAsync(CodeProgram program, string file, int? line, Func<string, Task<bool>> copyAsync)
 	{
 		try
 		{
-			await host.AskAsync("custom.open", json =>
+			var reply = await host.AskAsync("custom.open", json =>
 			{
-				json.WriteString("scope", isOwn ? "profile" : "global");
-				if (isOwn)
-				{
-					json.WriteString("profile", work.ProfileId);
-				}
-
 				json.WriteString("with", program.Id);
-				if (file is not null)
+				json.WriteString("file", file);
+				if (line is { } number)
 				{
-					json.WriteString("file", file);
-					if (line is { } number)
-					{
-						json.WriteNumber("line", number);
-					}
+					json.WriteNumber("line", number);
 				}
 			});
-			if (file is not null)
-			{
-				work.Say($"{file} opens in {program.Name}.");
-				return;
-			}
-
-			work.Say($"Your code for {(isOwn ? "this profile" : "all profiles")} opens in {program.Name}. Its README shows how to add a class.");
-			// The code may be there only since now.
-			await LoadAsync();
-			await LoadProgramsAsync();
+			work.Say(Text(reply, "place") is { } place && await copyAsync(place)
+				? $"{file} opens in {program.Name}. The path and the line are on the clipboard."
+				: $"{file} opens in {program.Name}.");
 		}
 		catch (HostException exception)
 		{
@@ -545,7 +545,32 @@ public sealed class CustomCode(HostConnection host, Workspace work)
 		}
 	}
 
-	private static CustomBuildState Read(JsonElement json) => new()
+	/// <summary>What the app says about the packages that need a permission, by id and version.</summary>
+	private readonly Dictionary<(string, string), string> _Origins = [];
+
+	/// <summary>Where a package that needs a permission comes from. Null if the app didn't say.</summary>
+	public string? OriginOf(PackageDto package) => _Origins.GetValueOrDefault((package.Id, package.Version));
+
+	private CustomBuildState Read(JsonElement json)
+	{
+		if (json.TryGetProperty("packagesToAgree", out var packages))
+		{
+			foreach (var package in packages.EnumerateArray())
+			{
+				if (Text(package, "origin") is { } origin and not "source")
+				{
+					var isOnline = origin == "nuget";
+					_Origins[(Text(package, "id")!, Text(package, "version")!)] = Text(package, "by") is { Length: > 0 } by
+						? isOnline ? $"From nuget.org, by {by}." : $"A file on this PC. It says that {by} made it."
+						: isOnline ? "From nuget.org." : "A file on this PC. It doesn’t say who made it.";
+				}
+			}
+		}
+
+		return ReadState(json);
+	}
+
+	private static CustomBuildState ReadState(JsonElement json) => new()
 	{
 		Status = json.GetProperty("state").GetString() switch
 		{
@@ -563,23 +588,24 @@ public sealed class CustomCode(HostConnection host, Workspace work)
 		},
 		Loaded = Version(json, "loaded"),
 		Built = Version(json, "built"),
-		Errors =
-		[
-			..json.GetProperty("errors").EnumerateArray().Select(static error => new CustomBuildError
-			{
-				File = Text(error, "file"), Line = Number(error, "line"), Column = Number(error, "column"),
-				Code = Text(error, "code") ?? string.Empty, Message = Text(error, "message") ?? string.Empty,
-			}),
-		],
-		//TODO: author and source of a package, once the host sends them.
-		PackagesToAgree =
-		[
-			..json.GetProperty("packagesToAgree").EnumerateArray().Select(static package => new PackageDto
-			{
-				Id = Text(package, "id")!, Version = Text(package, "version")!,
-			}),
-		],
+		Errors = ReadErrors(json),
+		PackagesToAgree = ReadPackages(json, "packagesToAgree"),
+		Replaced = ReadPackages(json, "replaced"),
 	};
+
+	internal static ImmutableArray<CustomBuildError> ReadErrors(JsonElement json) =>
+	[
+		..json.GetProperty("errors").EnumerateArray().Select(static error => new CustomBuildError
+		{
+			File = Text(error, "file"), Line = Number(error, "line"), Column = Number(error, "column"),
+			Code = Text(error, "code") ?? string.Empty, Message = Text(error, "message") ?? string.Empty,
+		}),
+	];
+
+	private static ImmutableArray<PackageDto> ReadPackages(JsonElement json, string name) => !json.TryGetProperty(name, out var packages) ? [] :
+	[
+		..packages.EnumerateArray().Select(static package => new PackageDto { Id = Text(package, "id")!, Version = Text(package, "version")! }),
+	];
 
 	private static CustomBuildVersion? Version(JsonElement json, string name) =>
 		json.TryGetProperty(name, out var version) && version.ValueKind == JsonValueKind.Object
@@ -591,7 +617,13 @@ public sealed class CustomCode(HostConnection host, Workspace work)
 			}
 			: null;
 
-	private static string? Text(JsonElement json, string name) =>
+	private void WriteBranch(Utf8JsonWriter json)
+	{
+		json.WriteString("profile", work.ProfileId);
+		json.WriteString("branch", work.Branch);
+	}
+
+	internal static string? Text(JsonElement json, string name) =>
 		json.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
 
 	private static int? Number(JsonElement json, string name) =>
@@ -600,7 +632,7 @@ public sealed class CustomCode(HostConnection host, Workspace work)
 	private static void WriteDocument(Utf8JsonWriter json, ProfileDocument document)
 	{
 		json.WritePropertyName("document");
-		json.WriteRawValue(ProfileJson.Write(document));
+		json.WriteRawValue(SharedDevices.Text(document));
 	}
 
 	// The page says by itself that the connection is gone.

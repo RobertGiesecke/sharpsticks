@@ -17,8 +17,14 @@ public sealed record CompiledProfile
 	/// <summary>Which route of the profile each library route came from, in the profile's order. For live values.</summary>
 	public ImmutableArray<RouteOrigin> Origins { get; init; } = [];
 
-	/// <summary>The computed sources that something uses.</summary>
+	/// <summary>The computed sources that something uses, and <see cref="UnusedStates"/>.</summary>
 	public ImmutableArray<ComputedOrigin> ComputedSources { get; init; } = [];
+
+	/// <summary>
+	/// The states that nothing uses, only for live values. Their devices aren't among <see cref="UsedDevices"/>, and
+	/// one that would need a class of the user that nothing else needs is left out.
+	/// </summary>
+	public ImmutableArray<IButtonSource> UnusedStates { get; init; } = [];
 }
 
 /// <summary>A library route and the profile route it was made from. A route with zones gives one per zone.</summary>
@@ -74,10 +80,13 @@ public static partial class ProfileCompiler
 				UsedDevices = [],
 				SynthesizesInput = SynthesizesInput(),
 			};
+			ImmutableSortedSet<string> usedDevices = [.._UsedDevices];
+			var unusedStates = UnusedStates();
 			return compiled with
 			{
-				UsedDevices = [.._UsedDevices],
+				UsedDevices = usedDevices,
 				Origins = [.._Origins],
+				UnusedStates = unusedStates,
 				ComputedSources =
 				[
 					.._Computed.OrderBy(static source => source.Key, StringComparer.Ordinal)
@@ -335,7 +344,7 @@ public static partial class ProfileCompiler
 			MouseButtonSourceDto mouse => new MouseButtonBinding(mouse.Button),
 			ProcessSourceDto { Condition: ProcessConditionKind.Running } process => ProcessEvents.For(process.Program).Running,
 			ProcessSourceDto process => ProcessEvents.For(process.Program).Focused,
-			ComputedButtonSourceDto computed => (IComputedButtonSource)Computed(computed.Source),
+			ComputedButtonSourceDto computed => (IButtonSource)Computed(computed.Source),
 			_ => throw Unknown(source),
 		};
 

@@ -38,7 +38,7 @@ public static class PickerCustom
 		}
 	}
 
-	public static bool CanCreate(Workspace work) => work.Code is { Programs.IsEmpty: false };
+	public static bool CanCreate(Workspace work) => work.Code is { Extensions: { Rows: not null, IsUnavailable: false } };
 
 	private static string What(string category) => category switch
 	{
@@ -116,42 +116,8 @@ public static class PickerCustom
 	private static string About(CustomSchema schema) =>
 		schema.Description is { Length: > 0 } description ? $"{CustomText.Origin(schema)}. {description}" : CustomText.Origin(schema);
 
-	/// <summary>Asks where the new one belongs and what to open the code with.</summary>
-	public static PickerPage New(Workspace work, string category)
-	{
-		var code = work.Code!;
-		return new()
-		{
-			Title = $"Which profiles can use the new {What(category)}?",
-			Items =
-			[
-				Scope("All profiles", code.HasGlobal, false),
-				Scope($"Only {work.Document.Name}", code.HasOwn, true),
-			],
-		};
-
-		PickerItem Scope(string text, bool exists, bool isOwn) => new()
-		{
-			Text = text,
-			Sub = exists ? "opens the code you have" : "creates a folder for your code",
-			Choose = () => new()
-			{
-				Title = "Open the code with",
-				Items =
-				[
-					..code.Programs.Select(program => new PickerItem
-					{
-						Text = program.Name,
-						Choose = () =>
-						{
-							_ = code.OpenAsync(isOwn, program);
-							return null;
-						},
-					}),
-				],
-			},
-		};
-	}
+	/// <summary>Asks which code the new one goes into, or for the id of a new extension, and then for its name.</summary>
+	public static PickerPage New(Workspace work, string category) => ExtensionPages.NewType(work, What(category), category);
 
 	/// <summary>Asks for a modifier as the setting of a custom type.</summary>
 	public static PickerPage Modifier(Workspace work, string title, Func<ModifierDto, bool> accepts, Action<ModifierDto> done)

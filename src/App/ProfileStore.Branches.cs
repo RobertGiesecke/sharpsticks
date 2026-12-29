@@ -7,12 +7,8 @@ namespace SharpSticks.App;
 // The branches of a profile and what is known of its versions: the file branches.json next to these (library design, section 6c).
 internal sealed partial class ProfileStore
 {
-	/// <summary>How many applied versions without a name stay on each branch.</summary>
-	//TODO: a setting for both limits.
-	internal int KeptApplied { get; init; } = 100;
-
-	/// <summary>The same for the automatic ones.</summary>
-	internal int KeptAutomatic { get; init; } = 50;
+	/// <summary>How many versions stay is one of them.</summary>
+	public HostSettingsFile Settings { get; } = new(catalog);
 
 	private string BranchesPath(string profileId) => Path.Combine(VersionFolder(profileId), "branches.json");
 
@@ -64,6 +60,17 @@ internal sealed partial class ProfileStore
 			list = Keep(profileId, list, from, source, start, VersionInfo.BranchPoint);
 		}
 
+		return AddBranch(profileId, list, name, from);
+	});
+
+	public string CreateBranch(string profileId, StoredVersion from, string name) => Change(profileId, path =>
+	{
+		// What runs needs a version before there is a second branch, or it would be lost when that one is applied.
+		return AddBranch(profileId, KeepOldState(profileId, path, ListWith(profileId, from)), name, from.Version);
+	});
+
+	private string AddBranch(string profileId, BranchList list, string name, string from)
+	{
 		var id = "b-" + Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(6));
 		var free = name;
 		for (var number = 2; list.Branches.Any(branch => string.Equals(branch.Name, free, StringComparison.OrdinalIgnoreCase)); number++)
@@ -73,7 +80,7 @@ internal sealed partial class ProfileStore
 
 		WriteBranches(profileId, list with { Branches = [..list.Branches, new() { Id = id, Name = free, From = from }] });
 		return id;
-	});
+	}
 
 	public void RenameBranch(string profileId, string branch, string name) => Change(profileId, _ =>
 	{
@@ -96,9 +103,9 @@ internal sealed partial class ProfileStore
 			throw BranchList.Error("branch.start", $"“{child.Name}” starts from “{removed.Name}”.");
 		}
 
-		// Where it began is of no use without it, unless another branch began there too. Named versions stay in the list.
+		// Where it began is of no use without it, unless another branch began there too. Versions with a name or a note stay in the list.
 		var names = Names(profileId);
-		var gone = names.Where(version => list.BranchOf(version) == branch && list.Versions.GetValueOrDefault(version)?.Name is null).ToHashSet();
+		var gone = names.Where(version => list.BranchOf(version) == branch && list.Versions.GetValueOrDefault(version) is not { IsKeptByUser: true }).ToHashSet();
 		if (removed.From is { } start && list.Versions.GetValueOrDefault(start)?.Kind == VersionInfo.BranchPoint
 		    && !list.Branches.Any(other => other != removed && other.From == start))
 		{
@@ -131,17 +138,59 @@ internal sealed partial class ProfileStore
 		return StoredVersion.Parse(version)!;
 	});
 
-	public void NameVersion(string profileId, StoredVersion version, string? name) => Change(profileId, _ =>
+	public void NameVersion(string profileId, StoredVersion version, string? name) => ChangeInfo(profileId, version, info => info with { Name = name });
+
+	public void NoteVersion(string profileId, StoredVersion version, string? note) => ChangeInfo(profileId, version, info => info with { Note = note });
+
+	private void ChangeInfo(string profileId, StoredVersion version, Func<VersionInfo, VersionInfo> change) => Change(profileId, _ =>
+	{
+		var list = ListWith(profileId, version);
+		WriteBranches(profileId, list with { Versions = list.Versions.SetItem(version.Version, change(list.InfoOf(version.Version, Names(profileId)))) });
+		return true;
+	});
+
+	public void NoteMerge(string profileId, StoredVersion into, StoredVersion from) => Change(profileId, _ =>
+	{
+		ListWith(profileId, from);
+		var list = ListWith(profileId, into);
+		WriteBranches(profileId, list with { Versions = list.Versions.SetItem(into.Version, list.InfoOf(into.Version, Names(profileId)) with { MergedFrom = from.Version }) });
+		return true;
+	});
+
+	public void DeleteVersion(string profileId, StoredVersion version) => Change(profileId, _ =>
+	{
+		WriteBranches(profileId, ListWith(profileId, version).Drop(version.Version, Names(profileId), DateTimeOffset.UtcNow));
+		return true;
+	});
+
+	public StoredVersion SquashVersions(string profileId, StoredVersion one, StoredVersion other) => Change(profileId, _ =>
+	{
+		ListWith(profileId, one);
+		var names = Names(profileId);
+		var (list, stays) = ListWith(profileId, other).Squash(one.Version, other.Version, names, DateTimeOffset.UtcNow);
+		var info = list.Versions[stays];
+		list = list with { Versions = list.Versions.SetItem(stays, info with { About = About(profileId, info.Parent, File.ReadAllText(VersionPath(profileId, stays))) }) };
+		WriteBranches(profileId, list);
+		return StoredVersion.Parse(stays)!;
+	});
+
+	public void RestoreVersion(string profileId, StoredVersion version) => Change(profileId, _ =>
 	{
 		if (!File.Exists(VersionPath(profileId, version.Version)))
 		{
-			throw BranchList.Error("version.unknown", $"There is no version '{version.Version}' of this profile.");
+			throw NoVersion(version);
 		}
 
-		var list = ReadBranches(profileId);
-		WriteBranches(profileId, list with { Versions = list.Versions.SetItem(version.Version, list.InfoOf(version.Version, Names(profileId)) with { Name = name }) });
+		WriteBranches(profileId, ReadBranches(profileId).Restore(version.Version));
 		return true;
 	});
+
+	/// <summary>The list, if it has this version.</summary>
+	private BranchList ListWith(string profileId, StoredVersion version)
+	{
+		var list = ReadBranches(profileId);
+		return File.Exists(VersionPath(profileId, version.Version)) && !list.IsDropped(version.Version) ? list : throw NoVersion(version);
+	}
 
 	public void NoteStart(string profileId) => Change(profileId, path =>
 	{
@@ -195,27 +244,34 @@ internal sealed partial class ProfileStore
 	private BranchList Keep(string profileId, BranchList list, string version, string branch, string json, string? kind, string? name = null)
 	{
 		var parent = list.Tip(branch, Names(profileId));
-		string? about = null;
+		File.WriteAllText(VersionPath(profileId, version), json);
+		var info = new VersionInfo { Branch = branch, Parent = parent, Kind = kind, Name = name, About = About(profileId, parent, json), Globals = GlobalsOf?.Invoke(json), Devices = UsedDevices(json) };
+		return list with { Versions = list.Versions.SetItem(version, info) };
+	}
+
+	/// <summary>See <see cref="VersionInfo.About"/>.</summary>
+	private string? About(string profileId, string? parent, string json)
+	{
 		try
 		{
-			about = parent is null ? null : VersionText.About(ProfileJson.Parse(File.ReadAllText(VersionPath(profileId, parent))), ProfileJson.Parse(json));
+			return parent is null ? null : VersionText.About(ProfileJson.Parse(File.ReadAllText(VersionPath(profileId, parent))), ProfileJson.Parse(json));
 		}
 		catch (Exception exception) when (exception is ProfileException or IOException or UnauthorizedAccessException)
 		{
 			// One of them was broken by hand. The version just doesn't say what is new in it.
+			return null;
 		}
-
-		File.WriteAllText(VersionPath(profileId, version), json);
-		var info = new VersionInfo { Branch = branch, Parent = parent, Kind = kind, Name = name, About = about, Globals = GlobalsOf?.Invoke(json) };
-		return list with { Versions = list.Versions.SetItem(version, info) };
 	}
 
 	/// <summary>Deletes the versions beyond the limits.</summary>
 	private void Thin(string profileId)
 	{
+		// With the versions go the pictures that only they have named. It looks at all profiles, so not each time.
+		Pictures?.CleanUpSoon();
 		var names = Names(profileId);
 		var list = ReadBranches(profileId);
-		var gone = list.Superfluous(names, KeptApplied, KeptAutomatic);
+		var limits = Settings.Current;
+		var gone = list.Superfluous(names, limits.KeptApplied, limits.KeptAutomatic, DateTimeOffset.UtcNow);
 		if (gone.Count == 0)
 		{
 			return;
@@ -240,7 +296,7 @@ internal sealed partial class ProfileStore
 		var text = File.ReadAllText(path);
 		var globals = GlobalsOf?.Invoke(text) ?? [];
 		var hasText = false;
-		foreach (var known in (string?[])[open.State, list.Tip(open.Id, Names(profileId))])
+		foreach (var known in (string?[])[open.State, list.Newest(open.Id, Names(profileId))])
 		{
 			if (known is null || !File.Exists(VersionPath(profileId, known)) || File.ReadAllText(VersionPath(profileId, known)) != text)
 			{
@@ -276,6 +332,8 @@ internal sealed partial class ProfileStore
 
 		return StoredVersion.NameFor(time);
 	}
+
+	private static ProfileException NoVersion(StoredVersion version) => BranchList.Error("version.unknown", $"There is no version '{version.Version}' of this profile.");
 
 	private static ProfileException NoBranch(string branch) => BranchList.Error("branch.unknown", $"There is no branch '{branch}' anymore.");
 }

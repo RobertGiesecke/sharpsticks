@@ -147,6 +147,9 @@
 	/// <summary>The user wants to see the Profile tab.</summary>
 	[Parameter] public EventCallback OnShowProfile { get; set; }
 
+	/// <summary>Asks for the name of a version.</summary>
+	[Parameter] public EventCallback OnSaveVersion { get; set; }
+
 	private bool HasField => _Step is Step.Profiles or Step.NewName or Step.CopyName or Step.Import;
 
 	private string Title => _Step switch
@@ -248,6 +251,15 @@
 		StateHasChanged();
 	}
 
+	/// <summary>Makes an empty profile with the devices of the open one. The popup asks for a name if there is none, and shows it if that fails.</summary>
+	public Task NewProfileAsync(string name)
+	{
+		_ = Show(Step.NewName);
+		_Typed = name;
+		StateHasChanged();
+		return name.Length > 0 ? CreateAsync(name) : Task.CompletedTask;
+	}
+
 	/// <summary>Opens the popup at the import, for other parts of the page.</summary>
 	public void ShowImport()
 	{
@@ -261,7 +273,10 @@
 	/// </summary>
 	public static EventCallback<DragEventArgs> WhenDragged(Func<ProfilePicker?> picker) => new(null, (DragEventArgs args) =>
 	{
-		if (args.DataTransfer?.Types?.Contains("Files") == true && picker() is { _IsDropping: false } found)
+		// A picture is for the device that the picture pane shows, which takes it by itself.
+		var isPicture = PicturesView.TakesPictures && args.DataTransfer?.Items is { Length: > 0 } items
+		                && items.All(static item => item.Kind != "file" || item.Type.StartsWith("image/", StringComparison.Ordinal));
+		if (args.DataTransfer?.Types?.Contains("Files") == true && !isPicture && picker() is { _IsDropping: false } found)
 		{
 			found._IsDropping = true;
 			found.StateHasChanged();
@@ -336,7 +351,11 @@
 						() => typed.Length > 0 ? CopyAsync(typed) : Show(Step.CopyName), IsNew: true));
 					if (typed.Length == 0)
 					{
-						//TODO: "Save a version…" stands above this one in the prototype. It needs named versions.
+						rows.Add(new("Save a version…", string.Empty, async () =>
+						{
+							await CloseAsync();
+							await OnSaveVersion.InvokeAsync();
+						}, IsNew: true));
 						rows.Add(new("Versions and start settings", string.Empty, async () =>
 						{
 							await CloseAsync();
@@ -477,7 +496,7 @@
 			if (document is not null)
 			{
 				json.WritePropertyName("document");
-				json.WriteRawValue(ProfileJson.Write(document));
+				json.WriteRawValue(SharedDevices.Text(document));
 			}
 		});
 		await OpenAsync(reply.GetProperty("profile").GetString()!, isNew: copyOf is null);

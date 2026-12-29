@@ -49,7 +49,7 @@ public static class TextWidth
 		return sum * size / 1000.0;
 	}
 
-	/// <summary>The style of a row: what each of its columns needs. The columns themselves are in the CSS of the list.</summary>
+	/// <summary>The style of one row that sizes its own columns: what each of them needs. The columns themselves are in the CSS of the list.</summary>
 	/// <param name="columns">The width of the text in each column.</param>
 	public static string Needs(params ReadOnlySpan<double> columns)
 	{
@@ -66,7 +66,10 @@ public static class TextWidth
 		return style.Append(CultureInfo.InvariantCulture, $"--sum:{Math.Max(sum, 1)}").ToString();
 	}
 
-	/// <summary>The style of a list: how its rows share the width that is left, so that their columns stand below each other.</summary>
+	/// <summary>
+	/// The style of a list, for all its rows, so that their columns stand below each other: what the widest text
+	/// of each column needs (--m1 and so on), and how the columns share the width (--w1 and so on).
+	/// </summary>
 	/// <param name="rows">The widths in each row.</param>
 	public static string Weights(IEnumerable<double[]> rows)
 	{
@@ -84,7 +87,7 @@ public static class TextWidth
 			}
 		}
 
-		return string.Join(';', most.Select(static (width, column) => string.Create(CultureInfo.InvariantCulture, $"--w{column + 1}:{Math.Max(Need(width), Least)}fr")));
+		return string.Join(';', most.Select(static (width, column) => string.Create(CultureInfo.InvariantCulture, $"--w{column + 1}:{Math.Max(Need(width), Least)}fr;--m{column + 1}:{Need(width)}px")));
 	}
 
 	private static int Need(double width) => width <= 0.0 ? 0 : (int)Math.Ceiling(width + Slack);

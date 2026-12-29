@@ -160,6 +160,44 @@ public sealed record ScrollTargetDto : ButtonTargetDto
 	public MouseScrollUnit? Unit { get; init; }
 }
 
+/// <summary>Something in <see cref="ProfileDocument.ReadBack"/>. The buttons look like targets.</summary>
+[JsonPolymorphic(TypeDiscriminatorPropertyName = ProfileJson.Discriminator)]
+[JsonDerivedType(typeof(ReadBackKeyDto), "key")]
+[JsonDerivedType(typeof(ReadBackMouseButtonDto), "mouseButton")]
+[JsonDerivedType(typeof(ReadBackMouseAxisDto), "mouseAxis")]
+[JsonDerivedType(typeof(ReadBackOutputButtonDto), "outputButton")]
+[JsonDerivedType(typeof(ReadBackOutputAxisDto), "outputAxis")]
+public abstract record ReadBackDto;
+
+public sealed record ReadBackKeyDto : ReadBackDto
+{
+	public required Key Key { get; init; }
+}
+
+public sealed record ReadBackMouseButtonDto : ReadBackDto
+{
+	public required OutputMouseButton Button { get; init; }
+}
+
+public sealed record ReadBackMouseAxisDto : ReadBackDto
+{
+	public required MouseAxis Axis { get; init; }
+}
+
+public sealed record ReadBackOutputButtonDto : ReadBackDto
+{
+	public required string Output { get; init; }
+
+	/// <summary>Starts at 1.</summary>
+	public required int Button { get; init; }
+}
+
+public sealed record ReadBackOutputAxisDto : ReadBackDto
+{
+	public required string Output { get; init; }
+	public required Axis Axis { get; init; }
+}
+
 /// <summary>An axis source that could not be written when a script was exported. Shown, but never run.</summary>
 public sealed record UnsupportedAxisSourceDto : AxisSourceDto, IUnsupportedDto
 {

@@ -6,18 +6,17 @@
 {
 	var model = _View.Model;
 	var names = new RouteText(Work.Document);
-	<div class="dv-details" id="device-details" data-device="@row.Key" data-about="@row.Name" data-why="@(model.IsShared ? "the devices are in a shared file" : null)">
+	<div class="dv-details" id="device-details" data-device="@row.Key" data-about="@row.Name" data-why="@(model.IsReadOnly ? "the shared device file can’t be read" : null)">
 		@switch (row.Section)
 		{
 			case DevicesSection.Inputs:
-				var isReadOnly = model.IsShared;
+				var isReadOnly = model.IsReadOnly;
 				<label class="dv-name"><span class="d">Name</span><input class="f" id="device-name" data-action="Rename device…" disabled="@isReadOnly" value="@(_Draft ?? row.Name)"
 					title="Your name for this device. It stays when you assign other hardware. (F2)"
 					@oninput="args => Rename(row, args)" @onblur="EndRename" @onkeydown="OnNameKey"/></label>
-				@if (isReadOnly)
+				@if (model.IsShared)
 				{
-					@*TODO: change the shared file from here, once the app can write it. *@
-					<span class="d" id="device-shared">@SharedText Its devices can’t be changed here yet.</span>
+					<span class="d" id="device-shared">@(isReadOnly ? "The shared file can’t be read, so nothing can be changed here." : SharedText)</span>
 				}
 				<div class="dv-buttons">
 					@if (!isReadOnly)
@@ -29,7 +28,14 @@
 					<button class="b" id="device-inputs" title="Every button and axis of this device." @onclick="() => Show(row, false)">Show inputs</button>
 					@if (!isReadOnly && model.Devices.Count > 1 && !HasNames(row) && !model.IsReferred(row.Id!))
 					{
-						<button class="b" id="device-remove" data-action="Remove device from profile" title="Take this device out of the profile. Possible while none of its inputs are used or named." @onclick="() => Remove(row)">Remove from profile</button>
+						@if (model.IsShared)
+						{
+							<button class="b" id="device-remove" data-action="Remove device from the shared file" title="Take this device out of @Work.Document.DeviceFile. Possible while no profile uses it: this one doesn’t, and the others are asked." @onclick="() => RemoveSharedAsync(row)">Remove from the file</button>
+						}
+						else
+						{
+							<button class="b" id="device-remove" data-action="Remove device from profile" title="Take this device out of the profile. Possible while none of its inputs are used or named." @onclick="() => Remove(row)">Remove from profile</button>
+						}
 					}
 				</div>
 				@if (Axes(model, row) is { Length: > 0 } axes)
@@ -59,9 +65,9 @@
 
 			case DevicesSection.OtherInputs:
 				<span class="dv-title">@row.Name</span>
-				@if (model.IsShared)
+				@if (model.IsReadOnly)
 				{
-					<span class="d">The devices of this profile are in a shared file, which can’t be changed here yet.</span>
+					<span class="d">The devices of this profile are in a shared file that can’t be read.</span>
 				}
 				else
 				{
@@ -179,9 +185,51 @@
 	[Parameter] public EventCallback OnShowInputs { get; set; }
 	[Parameter] public EventCallback OnShowOutputs { get; set; }
 
-	private string SharedText => _View.Report.SharedWith is { Length: > 0 } others
-		? $"Shared with {string.Join(" and ", others)}."
+	// As the prototype says it.
+	private string SharedText => SharedDevices.Current.Find(Work.Document.DeviceFile)?.UsedBy
+		.Where(user => !ProfileIds.Comparer.Equals(user.Id, Work.ProfileId)).Select(static user => user.Name).ToList() is { Count: > 0 } others
+		? $"Shared with {string.Join(" and ", others)}. Changes here apply there too."
 		: "In a shared file. No other profile uses it yet.";
+
+	[Parameter] public HostConnection? Host { get; set; }
+	[CascadingParameter] public Notices? Notices { get; set; }
+
+	/// <summary>The other profiles that use the file are asked first: they would lose the device without a word.</summary>
+	private async Task RemoveSharedAsync(DevicesRow row)
+	{
+		if (Host is not { } host || Work.Document.DeviceFile is not { } file)
+		{
+			return;
+		}
+
+		try
+		{
+			var reply = await host.AskAsync("deviceFile.uses", json =>
+			{
+				json.WriteString("name", file);
+				json.WriteString("device", row.Id);
+			});
+			var users = reply.GetProperty("profiles").EnumerateArray()
+				.Where(user => !ProfileIds.Comparer.Equals(user.GetProperty("profile").GetString(), Work.ProfileId))
+				.Select(static user => $"{user.GetProperty("name").GetString()} ({(user.GetProperty("uses").GetInt32() is var uses and not 1 ? $"{uses} inputs" : "1 input")})").ToList();
+			if (users.Count > 0)
+			{
+				Notices?.Show(NoticeKind.Bad, $"{row.Name} stays in {file}: {string.Join(" and ", users)} still {(users.Count == 1 ? "uses" : "use")} it.", "device.remove");
+				return;
+			}
+
+			Notices?.Dismiss("device.remove");
+			Remove(row);
+		}
+		catch (HostException exception)
+		{
+			Notices?.Show(NoticeKind.Bad, $"{row.Name} was not removed: {exception.Message}", "device.remove");
+		}
+		catch (Exception exception) when (exception is System.Net.WebSockets.WebSocketException or OperationCanceledException or ObjectDisposedException)
+		{
+			// The connection is gone, which the page says by itself.
+		}
+	}
 
 	protected override void OnParametersSet()
 	{
@@ -382,7 +430,7 @@
 				: row.Match is null || seen is null ? row.Status
 				: $"{row.Status}, last seen {seen}",
 			Tone = isHere ? row.Tone : "d",
-			CanForget = !isHere && !model.IsShared,
+			CanForget = !isHere && !model.IsReadOnly,
 			Note = !isHere && other is not null && other.ProductGuid != stored.ProductGuid
 				? $"This is different hardware than on {DevicesModel.SystemName(model.System)}. Assigning a device changes only the system you are on."
 				: null,

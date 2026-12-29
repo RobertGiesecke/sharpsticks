@@ -26,9 +26,11 @@ internal sealed unsafe partial class WindowsProcessWatcher
 	private readonly char[] _ImagePath = new char[1024];
 	private Thread? _Thread;
 
-	public IRuntimeCondition Open(ProcessCondition processCondition)
+	/// <param name="processCondition">What to watch for.</param>
+	/// <param name="changed">Set for every change. Without one, the condition has its own.</param>
+	public IRuntimeCondition Open(ProcessCondition processCondition, EventWaitHandle? changed = null)
 	{
-		var condition = new Condition(this, processCondition);
+		var condition = new Condition(this, processCondition, changed);
 		lock (_Lock)
 		{
 			_Conditions.Add(condition);
@@ -204,9 +206,9 @@ internal sealed unsafe partial class WindowsProcessWatcher
 		}
 	}
 
-	private sealed class Condition(WindowsProcessWatcher owner, ProcessCondition source) : IRuntimeCondition
+	private sealed class Condition(WindowsProcessWatcher owner, ProcessCondition source, EventWaitHandle? shared) : IRuntimeCondition
 	{
-		private readonly AutoResetEvent _Changed = new(false);
+		private readonly EventWaitHandle _Changed = shared ?? new AutoResetEvent(false);
 		private volatile bool _IsActive;
 
 		public ProcessCondition Source { get; } = source;
@@ -232,7 +234,10 @@ internal sealed unsafe partial class WindowsProcessWatcher
 		public void Dispose()
 		{
 			owner.Remove(this);
-			_Changed.Dispose();
+			if (shared is null)
+			{
+				_Changed.Dispose();
+			}
 		}
 	}
 

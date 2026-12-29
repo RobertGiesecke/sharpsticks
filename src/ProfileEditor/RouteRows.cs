@@ -46,6 +46,9 @@ public sealed record RouteRowView
 	/// <summary>The mode that <see cref="Note"/> names. Null if it names none.</summary>
 	public string? NoteMode { get; init; }
 
+	/// <summary>Set if a mode blocks the whole input: the note is then a link to the input, where that is set.</summary>
+	public Endpoint? NoteEnd { get; init; }
+
 	/// <summary>The width of what each column shows.</summary>
 	public double[] Widths => field ??=
 	[
@@ -63,7 +66,7 @@ public sealed record RouteRowView
 
 	public bool SameAs(RouteRowView other) =>
 		ReferenceEquals(Route, other.Route) && IsOwn == other.IsOwn && IsBlocked == other.IsBlocked && Input == other.Input && Device == other.Device
-		&& Output == other.Output && Spark == other.Spark && Shape == other.Shape && Modifier == other.Modifier && Note == other.Note && NoteMode == other.NoteMode
+		&& Output == other.Output && Spark == other.Spark && Shape == other.Shape && Modifier == other.Modifier && Note == other.Note && NoteMode == other.NoteMode && IsSame(NoteEnd, other.NoteEnd)
 		&& IsSame(InputEnd, other.InputEnd) && IsSame(OutputEnd, other.OutputEnd)
 		&& Errors == other.Errors && Replaced.SequenceEqual(other.Replaced, static (one, two) => one.RouteId == two.RouteId && one.Text == two.Text && one.Why == two.Why && one.From == two.From && IsSame(one.End, two.End));
 
@@ -128,7 +131,9 @@ public sealed class RouteRowsBuilder
 				? new CardSubject.Modifier((Modifier(route) as CurveReferenceDto)?.Curve, route.Id)
 				: null,
 			//TODO: "no device" for a device that isn't connected, once the host tells the page which ones are.
+			NoteEnd = problems.Length == 0 && row.Block is { Route: null } ? row.Line.Input : null,
 			Note = problems.Length > 0 ? Trouble(problems[0])
+				: row.Block is { Route: null } ? $"input blocked in {ModeName(row.From ?? work.Layer)}"
 				: row.From is { } from ? $"from {ModeName(from)}"
 				: row.Hides.Count > 0 ? "overrides"
 				: string.Empty,
@@ -172,7 +177,8 @@ public sealed class RouteRowsBuilder
 	private static string Shape(ProfileDocument document, RouteDto route) => route switch
 	{
 		ZonesRouteDto { Zones: { IsDefaultOrEmpty: false } zones } => string.Join(", ", zones.Select(Range)),
-		//TODO: the two inputs of merged axes have a modifier each. The prototype has no such route.
+		// Each of the two inputs has its own.
+		MergedAxisRouteDto merged => $"{Shape(document, merged.First.Modifier)} / {Shape(document, merged.Second.Modifier)}",
 		_ => HasShape(route) ? Shape(document, Modifier(route)) : string.Empty,
 	};
 

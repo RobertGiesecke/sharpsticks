@@ -257,6 +257,36 @@ public static class ModeEdits
 	}
 
 	/// <summary>The button no longer switches to this mode. It goes if it switches to nothing else.</summary>
+	/// <summary>
+	/// Lets the other of two held modes win, by the profile's order, where later buttons win: the winner's
+	/// button goes right before the loser's. Only if a mode would then lose to one it inherits from, the
+	/// loser's goes right behind the winner's instead. The buttons between the two keep their order.
+	/// </summary>
+	public static ProfileDocument SwapWinner(ProfileDocument document, string controlId, string otherId)
+	{
+		var controls = document.LayerControls.OrEmpty();
+		var first = controls.FirstOrDefault(control => control.Id == controlId || control.Id == otherId);
+		var last = controls.LastOrDefault(control => control.Id == controlId || control.Id == otherId);
+		if (first is null || last is null || ReferenceEquals(first, last))
+		{
+			return document;
+		}
+
+		var layers = document.Layers.OrEmpty();
+		var between = controls.Skip(controls.IndexOf(first) + 1).TakeWhile(control => !ReferenceEquals(control, last)).OfType<HoldLayerDto>().ToList();
+		bool Inherits(LayerControlDto child, LayerControlDto parent) =>
+			child is HoldLayerDto { Layer: var childId } && parent is HoldLayerDto { Layer: var parentId } && !ProfileIds.Comparer.Equals(childId, parentId)
+			&& ModeTree.Find(layers, childId) is { } mode && ModeTree.IsUnder(layers, mode, parentId);
+
+		if (between.Any(other => Inherits(last, other)) && !between.Any(other => Inherits(other, first)))
+		{
+			var without = controls.Remove(first);
+			return document with { LayerControls = without.Insert(without.IndexOf(last) + 1, first) };
+		}
+
+		return document with { LayerControls = controls.Remove(last).Insert(controls.IndexOf(first), last) };
+	}
+
 	public static ProfileDocument RemoveButton(ProfileDocument document, string id, string controlId) => document with
 	{
 		LayerControls = Keep(document.LayerControls, control =>

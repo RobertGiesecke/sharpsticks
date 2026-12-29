@@ -1,16 +1,10 @@
-@* The start of a row in the Inputs list: the bar of an axis or the dot of a button, from the device itself, so also without a route. *@
-@* Its content is shown for what the device doesn't report, such as a mouse axis. *@
+@* The mark of a row in the Inputs list and in pickers, from the device itself, so also without a route. *@
+@* Its content, if it has any, is shown for what the device doesn't report, such as a mouse axis that the profile doesn't use. *@
+@using System.Diagnostics
 @inherits LivePart
-@if (_IsKnown && Line.Control is AxisSourceDto)
+@if (_IsKnown || ChildContent is null)
 {
-	<span class="live-bar @Class" aria-hidden="true">@if (_Style is not null)
-		{
-			<i style="@_Style"></i>
-		}</span>
-}
-else if (_IsKnown)
-{
-	<span class="live-dot @_Style" aria-hidden="true"></span>
+	<LiveMark Class="@Class" IsButton="LiveMark.Of(Line.Control)" Style="@_Style"/>
 }
 else
 {
@@ -18,9 +12,9 @@ else
 }
 
 @code {
-	private bool _IsKnown;
+	private static readonly TimeSpan MouseRestsAfter = TimeSpan.FromMilliseconds(150);
 
-	// The style of the bar, or the class of the dot.
+	private bool _IsKnown;
 	private string? _Style;
 
 	[Parameter] public string? Class { get; set; }
@@ -37,12 +31,26 @@ else
 	protected override bool Update()
 	{
 		var before = (_IsKnown, _Style);
-		var value = Values?.Controls.Of(Group, Line.Origin)?.Value;
+		var control = Values?.Controls.Of(Group, Line.Origin);
+		var value = control?.Value;
 		_IsKnown = value is not null;
 		_Style = value is not { } now ? null
+			: Line.Control is MouseAxisSourceDto ? LiveBar.OfAxis(IsMoving(control!) ? now : 0.0, 0.0)
 			: Line.Control is AxisSourceDto axis ? OfAxis(axis, now)
-			: ShowsPress(now != 0.0) ? "lit" : null;
+			: ShowsPress(now != 0.0) ? LiveMark.Lit : null;
 		return (_IsKnown, _Style) != before;
+	}
+
+	/// <summary>Nothing is sent when the mouse stops, so its bar goes back to the center by itself.</summary>
+	private bool IsMoving(LiveControl mouse)
+	{
+		if (mouse.MovedAt is not { } at || MouseRestsAfter - Stopwatch.GetElapsedTime(at) is not { Ticks: > 0 } left)
+		{
+			return false;
+		}
+
+		RefreshAfter(left);
+		return true;
 	}
 
 	private string OfAxis(AxisSourceDto axis, double value)

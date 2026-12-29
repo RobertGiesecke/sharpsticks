@@ -1,0 +1,236 @@
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+
+namespace SharpSticks.Profiles;
+
+public enum PictureZoneShape
+{
+	Rectangle,
+	Ellipse,
+}
+
+/// <summary>
+/// A part of a picture that stands for one control of the device. Its place is in shares of the picture,
+/// 0 to 1 from the left and from the top, so it stays right at every size.
+/// </summary>
+public sealed record PictureZone
+{
+	/// <summary>Stays the same when the zone is moved, so that two states of a profile can be compared.</summary>
+	public required string Id { get; init; }
+
+	public PictureZoneShape Shape { get; init; }
+	public double X { get; init; }
+	public double Y { get; init; }
+	public double Width { get; init; }
+	public double Height { get; init; }
+
+	/// <summary>At most one of the three is set. None: the zone stands for nothing yet.</summary>
+	public Axis? Axis { get; init; }
+
+	public int? Button { get; init; }
+
+	/// <summary>The hat as a whole, in every direction.</summary>
+	public int? Hat { get; init; }
+
+	public bool IsAssigned => Axis is not null || Button is not null || Hat is not null;
+
+	public PictureZone Without() => this with { Axis = null, Button = null, Hat = null };
+}
+
+/// <summary>A photo of a device. The bytes are a file in <see cref="DevicePictures.Folder"/>, which the profile only names.</summary>
+public sealed record DevicePicture
+{
+	/// <inheritdoc cref="PictureZone.Id"/>
+	public required string Id { get; init; }
+
+	/// <summary>Named by its content, see <see cref="DevicePictures.IsFileName"/>.</summary>
+	public required string File { get; init; }
+
+	/// <summary>The user's word for the angle, such as "Back".</summary>
+	public string? Name { get; init; }
+
+	/// <summary>In pixels, so that the page knows the shape before the file is there.</summary>
+	public int Width { get; init; }
+
+	public int Height { get; init; }
+
+	public ImmutableArray<PictureZone> Zones { get; init; } = [];
+}
+
+/// <summary>
+/// The pictures of a device and their zones. They are data of the editor in <see cref="DeviceDto.Ui"/>, which the
+/// library keeps and never reads. So a version, a branch or a shared device file carries them along as names.
+/// </summary>
+public static partial class DevicePictures
+{
+	/// <summary>Beside the profiles.</summary>
+	public const string Folder = "pictures";
+
+	/// <summary>In <see cref="DeviceDto.Ui"/>.</summary>
+	public const string Key = "pictures";
+
+	/// <summary>A larger file is refused. The page scales a picture down first, so only a strange one gets near this.</summary>
+	public const int MaxBytes = 2 * 1024 * 1024;
+
+	/// <summary>The longer side that the page scales a picture down to, in pixels.</summary>
+	public const int MaxSide = 1600;
+
+	// The SHA-256 of the content and what it is. Nothing else is ever read from or written to the folder.
+	[GeneratedRegex("(?<![0-9a-f])[0-9a-f]{64}\\.(?:webp|jpg)(?![0-9a-z])")]
+	private static partial Regex FileName();
+
+	public static bool IsFileName(string? name) => name is { Length: 69 or 68 } && FileName().Match(name) is { Success: true, Length: var length } && length == name.Length;
+
+	/// <summary>Every picture that a text names: a profile, a version, a draft or a device file, whatever its format is.</summary>
+	public static IEnumerable<string> FileNamesIn(string text) => FileName().Matches(text).Select(static match => match.Value);
+
+	public static ImmutableArray<DevicePicture> Of(DeviceDto? device) => Read(device?.Ui);
+
+	/// <summary>What isn't a picture is left out, so a file from a newer or a broken editor does no harm.</summary>
+	public static ImmutableArray<DevicePicture> Read(JsonObject? ui)
+	{
+		if (ui?[Key] is not JsonArray list)
+		{
+			return [];
+		}
+
+		var pictures = ImmutableArray.CreateBuilder<DevicePicture>();
+		foreach (var node in list)
+		{
+			if (node is not JsonObject item || Text(item, "file") is not { } file || !IsFileName(file))
+			{
+				continue;
+			}
+
+			var zones = ImmutableArray.CreateBuilder<PictureZone>();
+			foreach (var zone in item["zones"] as JsonArray ?? [])
+			{
+				if (zone is JsonObject part && ReadZone(part, $"z{zones.Count + 1}") is { } read)
+				{
+					zones.Add(read);
+				}
+			}
+
+			pictures.Add(new()
+			{
+				Id = Text(item, "id") ?? $"p{pictures.Count + 1}",
+				File = file,
+				Name = Text(item, "name"),
+				Width = (int)(Number(item, "width") ?? 0),
+				Height = (int)(Number(item, "height") ?? 0),
+				Zones = zones.ToImmutable(),
+			});
+		}
+
+		return pictures.ToImmutable();
+	}
+
+	private static PictureZone? ReadZone(JsonObject zone, string fallbackId)
+	{
+		if (Number(zone, "x") is not { } x || Number(zone, "y") is not { } y || Number(zone, "width") is not { } width || Number(zone, "height") is not { } height)
+		{
+			return null;
+		}
+
+		Axis? axis = Text(zone, "axis") is { } name && ControlNames.TryParseAxis(name, out var parsed) ? parsed : null;
+		var button = axis is null ? (int?)Number(zone, "button") : null;
+		return new()
+		{
+			Id = Text(zone, "id") ?? fallbackId,
+			Shape = Text(zone, "shape") == "ellipse" ? PictureZoneShape.Ellipse : PictureZoneShape.Rectangle,
+			X = x,
+			Y = y,
+			Width = width,
+			Height = height,
+			Axis = axis,
+			Button = button,
+			Hat = axis is null && button is null ? (int?)Number(zone, "hat") : null,
+		};
+	}
+
+	/// <summary>The device with these pictures. Whatever else its <see cref="DeviceDto.Ui"/> has stays.</summary>
+	public static DeviceDto With(DeviceDto device, ImmutableArray<DevicePicture> pictures) => device with { Ui = Write(device.Ui, pictures) };
+
+	/// <returns>Null if nothing is left in it.</returns>
+	public static JsonObject? Write(JsonObject? ui, ImmutableArray<DevicePicture> pictures)
+	{
+		// A node belongs to one tree, and the old one is still that of an earlier state of the profile.
+		var next = (JsonObject?)ui?.DeepClone() ?? [];
+		next.Remove(Key);
+		if (!pictures.IsDefaultOrEmpty)
+		{
+			var list = new JsonArray();
+			foreach (var picture in pictures)
+			{
+				var item = new JsonObject { ["id"] = picture.Id, ["file"] = picture.File };
+				if (picture.Name is { Length: > 0 } name)
+				{
+					item["name"] = name;
+				}
+
+				if (picture is { Width: > 0, Height: > 0 })
+				{
+					item["width"] = picture.Width;
+					item["height"] = picture.Height;
+				}
+
+				if (!picture.Zones.IsDefaultOrEmpty)
+				{
+					var zones = new JsonArray();
+					// As nodes: the Add for any type would need reflection.
+					foreach (var zone in picture.Zones)
+					{
+						zones.Add((JsonNode)WriteZone(zone));
+					}
+
+					item["zones"] = zones;
+				}
+
+				list.Add((JsonNode)item);
+			}
+
+			next[Key] = list;
+		}
+
+		return next.Count == 0 ? null : next;
+	}
+
+	private static JsonObject WriteZone(PictureZone zone)
+	{
+		var item = new JsonObject { ["id"] = zone.Id };
+		if (zone.Shape == PictureZoneShape.Ellipse)
+		{
+			item["shape"] = "ellipse";
+		}
+
+		// Finer than a pixel of the largest picture, and short in the file.
+		item["x"] = Math.Round(zone.X, 4);
+		item["y"] = Math.Round(zone.Y, 4);
+		item["width"] = Math.Round(zone.Width, 4);
+		item["height"] = Math.Round(zone.Height, 4);
+		if (zone.Axis is { } axis)
+		{
+			var name = axis.ToStringFast();
+			item["axis"] = char.ToLowerInvariant(name[0]) + name[1..];
+		}
+		else if (zone.Button is { } button)
+		{
+			item["button"] = button;
+		}
+		else if (zone.Hat is { } hat)
+		{
+			item["hat"] = hat;
+		}
+
+		return item;
+	}
+
+	private static string? Text(JsonObject item, string name) =>
+		item[name] is JsonValue value && value.TryGetValue<string>(out var text) && text.Length > 0 ? text : null;
+
+	// A value that was read from a file gives any kind of number. One that was put there by Write gives only its own kind.
+	private static double? Number(JsonObject item, string name) => item[name] is not JsonValue value ? null
+		: value.TryGetValue<double>(out var number) ? double.IsFinite(number) ? number : null
+		: value.TryGetValue<int>(out var whole) ? whole
+		: null;
+}

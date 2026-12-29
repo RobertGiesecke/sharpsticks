@@ -58,6 +58,12 @@ public sealed class Workspace
 	/// <summary>The <see cref="Notice"/> is about new problems, so it leads to their list.</summary>
 	public bool NoticeAsks { get; private set; }
 
+	/// <summary>
+	/// The part of the selected route's modifier that was asked for with the last selection. A new instance each
+	/// time, so that the details can tell a second request for the same part from the first.
+	/// </summary>
+	public StageRequest? Stage { get; private set; }
+
 	/// <summary>The custom step whose settings are shown. Only that kind of step has some.</summary>
 	public StepPlace? Step { get; private set; }
 
@@ -335,9 +341,12 @@ public sealed class Workspace
 		Changed?.Invoke();
 	}
 
-	public void SelectRoute(string? routeId)
+	/// <param name="routeId">The route, or null for none.</param>
+	/// <param name="stage">The part of its modifier that the details should show, see <see cref="Place.Stage"/>.</param>
+	public void SelectRoute(string? routeId, string? stage = null)
 	{
 		RouteId = routeId;
+		Stage = routeId is null || stage is null ? null : new(routeId, stage);
 		Step = null;
 		_LastKey = null;
 		Changed?.Invoke();
@@ -397,8 +406,7 @@ public sealed class Workspace
 	{
 		try
 		{
-			//TODO: profiles with a shared device file. The page has to get that file from the host first.
-			return WithoutPending(ProfileValidator.Validate(LoadedProfile.FromDocument(document), Kinds));
+			return WithoutPending(ProfileValidator.Validate(SharedDevices.Load(document), Kinds));
 		}
 		catch (ProfileException exception)
 		{

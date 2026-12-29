@@ -93,6 +93,18 @@
 				</div>
 			}
 		}
+		@foreach (var clash in isMain ? [] : ModeTree.Clashes(document, mode.Id))
+		{
+			var other = ModeTree.Name(layers, clash.Other.Layer);
+			var (winner, loser) = clash.OwnWins ? (ModeTree.Name(mode), other) : (other, ModeTree.Name(mode));
+			var swapId = $"mode-wins-{clash.Own.Id}-{clash.Other.Id}";
+			<div class="mode-wins" data-clash="@clash.Other.Layer" data-about="@($"mode {ModeTree.Name(mode)}")">
+				<span>If <CardText Of="new CardSubject.Mode(clash.Other.Layer)">@other</CardText> is held too, <b>@winner</b> wins.</span>
+				<button class="q" id="@swapId" data-action="@($"Let {loser} win over {winner} when both are held")"
+				        title="@($"Only one mode is active at a time. Swap, and {loser} wins when the buttons of both are held.")"
+				        @onclick="() => Work.Edit(document => ModeEdits.SwapWinner(document, clash.Own.Id, clash.Other.Id))">Swap</button>
+			</div>
+		}
 		@* Main has steps only if the profile was written that way: they run once when the profile starts or stops. *@
 		@if (!isMain || !mode.OnActivated.OrEmpty().IsEmpty || !mode.OnDeactivated.OrEmpty().IsEmpty)
 		{

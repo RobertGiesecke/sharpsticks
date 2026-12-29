@@ -1,0 +1,103 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using SharpSticks.Profiles;
+
+namespace SharpSticks.App;
+
+/// <summary>What the user has set for the app itself and not for a profile. It belongs to this PC.</summary>
+internal sealed record HostSettings
+{
+	public static HostSettings Default { get; } = new();
+
+	/// <summary>How many applied versions that the user has neither named nor noted stay on each branch.</summary>
+	public int KeptApplied { get; init; } = 100;
+
+	/// <summary>The same for the ones that the app has kept by itself.</summary>
+	public int KeptAutomatic { get; init; } = 50;
+
+	/// <summary>
+	/// Opens the user's code in a program that the app doesn't know: its whole path in quotes, then its arguments, in which
+	/// {solution}, {file} and {line} are replaced. Without any, it only gets the solution.
+	/// </summary>
+	//TODO: a field for it on the Settings page, and the command of Passenger as soon as it takes a file and a line.
+	public string CodeCommand { get; init; } = string.Empty;
+
+	/// <summary>What a newer SharpSticks has written. It must not get lost here.</summary>
+	[JsonExtensionData]
+	public Dictionary<string, JsonElement>? Others { get; init; }
+
+	/// <summary>With numbers that make sense, whatever is in the file.</summary>
+	public HostSettings Checked() => this with { KeptApplied = Math.Max(1, KeptApplied), KeptAutomatic = Math.Max(1, KeptAutomatic) };
+}
+
+/// <summary>Keeps the settings in a file. All of the app uses the same one.</summary>
+/// <param name="path">Doesn't have to exist.</param>
+internal sealed class HostSettingsFile(string path)
+{
+	private readonly Lock _Gate = new();
+	private (DateTime WrittenAt, HostSettings Settings)? _Known;
+
+	public HostSettingsFile(ProfileCatalog catalog) : this(Path.Combine(catalog.Folder, "versions", "settings.json"))
+	{
+	}
+
+	/// <summary>Raised after a change here, on the thread that made it.</summary>
+	public event Action? Changed;
+
+	/// <summary>What is set now. The defaults if the file can't be read, which nobody has to be bothered with.</summary>
+	public HostSettings Current
+	{
+		get
+		{
+			lock (_Gate)
+			{
+				try
+				{
+					return Read();
+				}
+				catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException)
+				{
+					return HostSettings.Default;
+				}
+			}
+		}
+	}
+
+	/// <exception cref="IOException">The file can't be read or written.</exception>
+	/// <exception cref="UnauthorizedAccessException">The same.</exception>
+	/// <exception cref="JsonException">The file is damaged. It isn't overwritten.</exception>
+	public void Change(Func<HostSettings, HostSettings> change)
+	{
+		lock (_Gate)
+		{
+			var settings = change(Read()).Checked();
+			Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+			SafeWrite.Replace(path, JsonSerializer.Serialize(settings, HostSettingsJsonContext.Default.HostSettings) + "\n");
+			_Known = null;
+		}
+
+		Changed?.Invoke();
+	}
+
+	private HostSettings Read()
+	{
+		if (!File.Exists(path))
+		{
+			return HostSettings.Default;
+		}
+
+		var writtenAt = File.GetLastWriteTimeUtc(path);
+		if (_Known is { } known && known.WrittenAt == writtenAt)
+		{
+			return known.Settings;
+		}
+
+		var settings = (JsonSerializer.Deserialize(SafeRead.Text(path), HostSettingsJsonContext.Default.HostSettings) ?? HostSettings.Default).Checked();
+		_Known = (writtenAt, settings);
+		return settings;
+	}
+}
+
+[JsonSourceGenerationOptions(WriteIndented = true, NewLine = "\n", PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]
+[JsonSerializable(typeof(HostSettings))]
+internal sealed partial class HostSettingsJsonContext : JsonSerializerContext;

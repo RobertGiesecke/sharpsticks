@@ -28,15 +28,12 @@ public static class CustomText
 	public static string Time(CustomBuildVersion? version) =>
 		version is null ? "?" : version.BuiltAt.ToLocalTime().ToString("HH:mm", CultureInfo.InvariantCulture);
 
-	/// <summary>The file is in the solution for all profiles.</summary>
-	public static bool IsGlobal(string file) => file.StartsWith("globals/", StringComparison.Ordinal);
-
 	/// <summary>
 	/// What Apply says while the newest code isn't the one in use. Null if the profile doesn't use any, or there is
 	/// nothing newer.
 	/// </summary>
 	public static string? ApplyNote(Workspace work) =>
-		work.Custom is { Status: CustomBuildStatus.Ok, Newer: { } newer } state && CustomCodeNeed.UsesCustomTypes(LoadedProfile.FromDocument(work.Document))
+		work.Custom is { Status: CustomBuildStatus.Ok, Newer: { } newer } state && CustomCodeNeed.UsesCustomTypes(SharedDevices.Load(work.Document))
 			? $"Uses the extensions loaded at {(state.Loaded?.LoadedAt is { } at ? at.ToLocalTime().ToString("HH:mm", CultureInfo.InvariantCulture) : "?")}. "
 			  + newer switch
 			  {
@@ -52,6 +49,17 @@ public static class CustomText
 	/// <summary>Why the code has to be loaded again.</summary>
 	public static string StaleTitle(CustomBuildState state) =>
 		$"Your code was built at {Time(state.Built)}. The editor still uses the code from {Time(state.Loaded)}.";
+
+	/// <summary>What the user calls one of <see cref="CustomCategories"/>.</summary>
+	public static string Kind(CustomSchema schema) => schema.Category switch
+	{
+		CustomCategories.Modifier => "modifier",
+		CustomCategories.Source => "computed input",
+		_ => "macro action",
+	};
+
+	/// <summary>The title of a list of them, such as "Macro actions".</summary>
+	public static string Kinds(string kind, int count) => $"{char.ToUpperInvariant(kind[0])}{kind[1..]}{(count == 1 ? null : "s")}";
 
 	/// <summary>Where its code is.</summary>
 	public static string Origin(CustomSchema schema) => schema.Package ?? "your own code";

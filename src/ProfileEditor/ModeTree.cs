@@ -23,6 +23,9 @@ public sealed record ModeRow(LayerDto Layer, string Name, int Depth, int[] Hits)
 	}
 }
 
+/// <summary>Two buttons that can be held together, each for another mode, and which of the modes is active then.</summary>
+public sealed record HoldClash(HoldLayerDto Own, HoldLayerDto Other, bool OwnWins);
+
 /// <summary>The modes in the order of the tree, and who inherits from whom.</summary>
 public static class ModeTree
 {
@@ -114,6 +117,47 @@ public static class ModeTree
 			_ => false,
 		}),
 	];
+
+	/// <summary>
+	/// The buttons of other modes that can be held together with one of this mode. Only one mode is active, and of
+	/// several holds the one that is later in the profile wins. A mode and one it inherits from are only listed
+	/// when the parent wins, because the other way round is what everybody expects.
+	/// </summary>
+	public static ImmutableArray<HoldClash> Clashes(ProfileDocument document, string id)
+	{
+		var layers = document.Layers.OrEmpty();
+		var holds = document.LayerControls.OrEmpty().OfType<HoldLayerDto>().ToImmutableArray();
+		var found = ImmutableArray.CreateBuilder<HoldClash>();
+		if (Find(layers, id) is not { } mode)
+		{
+			return [];
+		}
+
+		foreach (var own in holds.Where(hold => ProfileIds.Comparer.Equals(hold.Layer, id)))
+		{
+			foreach (var other in holds)
+			{
+				// One button, held for the one and released for the other, is never both.
+				if (ProfileIds.Comparer.Equals(other.Layer, id) || Find(layers, other.Layer) is not { } otherMode
+				    || Equals(own.Source, other.Source) && (own.Inverted ?? false) != (other.Inverted ?? false))
+				{
+					continue;
+				}
+
+				var ownWins = holds.IndexOf(own) > holds.IndexOf(other);
+				var isChild = IsUnder(layers, mode, otherMode.Id);
+				var isParent = IsUnder(layers, otherMode, mode.Id);
+				if (isChild && ownWins || isParent && !ownWins)
+				{
+					continue;
+				}
+
+				found.Add(new(own, other, ownWins));
+			}
+		}
+
+		return found.ToImmutable();
+	}
 
 	public static string Note(ProfileDocument document, LayerDto layer) =>
 		ProfileIds.IsMain(layer.Id)

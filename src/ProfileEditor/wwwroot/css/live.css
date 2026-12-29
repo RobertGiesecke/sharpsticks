@@ -36,7 +36,10 @@
 .ss aside .settings .missing { color: var(--bad); border-color: var(--bad); }
 .ss aside .settings .missing option { color: var(--tx); }
 .ss .axis-details { padding: 8px 12px; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 6px; flex: none; }
-.ss .axis-title { font-weight: 600; }
+.ss .axis-title { font-weight: 600; flex: 1; min-width: 0; }
+.ss #control-add { flex: 0 1 auto; max-width: 60%; }
+.ss .hold-test { padding: 4px 12px 12px; display: flex; gap: 10px; align-items: center; }
+.ss .hold-test button { touch-action: none; user-select: none; }
 .ss .axis-details > label {display: grid; grid-template-columns: 52px 1fr; gap: 8px; align-items: center; }
 .ss .axis-rest { display: grid; grid-template-columns: 52px minmax(0, 1fr); gap: 8px; align-items: center; }
 .ss .axis-details > .q { text-align: left; padding: 0; }

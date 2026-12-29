@@ -160,7 +160,7 @@ public sealed partial class EditorSession
 
 	/// <summary>The newest version of the branch, or the one it starts from.</summary>
 	private (StoredVersion Version, string Text)? NewestVersion(BranchState state) =>
-		store.Branches(state.ProfileId).Tip(state.Branch, store.Versions(state.ProfileId).Select(static version => version.Version)) is { } newest
+		store.Branches(state.ProfileId).Newest(state.Branch, store.Versions(state.ProfileId).Select(static version => version.Version)) is { } newest
 		&& StoredVersion.Parse(newest) is { } version && store.ReadVersion(state.ProfileId, version) is { } text
 			? (version, text)
 			: null;

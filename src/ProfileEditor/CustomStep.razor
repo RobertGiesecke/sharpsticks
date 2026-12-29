@@ -3,9 +3,8 @@
 @if (Schema is not { } schema)
 {
 	@* Kept as it is. Another step can take its place. *@
-	@*TODO: "Find an extension", once packages can be searched and added here. *@
 	<PickerButton Id="@Id" Action="Change step…" Class="@($"b {Css} {(Work.Custom?.Status is null or CustomBuildStatus.Building ? null : "bad")}")" Disabled="ReadOnly"
-	              Title="The code of this step isn’t there. It is kept as it is. Choose another step to replace it, or remove it." Page="Replace">@CustomText.Needs(Work, Step.Type, Step.Package)</PickerButton>
+	              Title="The code of this step isn’t there. It is kept as it is. Find an extension that has it, choose another step to replace it, or remove it." Page="ReplaceOrFind">@CustomText.Needs(Work, Step.Type, Step.Package)</PickerButton>
 }
 else if (IsInRow(schema))
 {
@@ -24,7 +23,7 @@ else
 {
 	var problems = Work.Problems.Any(problem => problem.Severity == ProblemSeverity.Error && problem.Path.StartsWith(CustomSteps.Path(Work.Document, Place) + ".", StringComparison.Ordinal));
 	<button type="button" class="b @Css @(IsSelected ? "on" : null) @(problems ? "bad" : null)" id="@Id" data-action="@(IsSelected ? "Hide the settings of the step" : "Show the settings of the step")" aria-expanded="@(IsSelected ? "true" : "false")"
-	        title="@($"{schema.Description} Click to show its settings.".TrimStart())" @onclick="() => Work.SelectStep(IsSelected ? null : Place)">@CustomText.Summary(Work, schema, Step.Values)</button>
+	        title="Click to show its settings." @attributes="Cards?.On(Id, new CardSubject.Custom(Step.Type, Step.Package))" @onclick="() => Work.SelectStep(IsSelected ? null : Place)">@CustomText.Summary(Work, schema, Step.Values)</button>
 }
 
 @code {
@@ -38,8 +37,24 @@ else
 	/// <summary>Asks for a step that takes the place of this one.</summary>
 	[Parameter, EditorRequired] public Func<PickerPage> Replace { get; set; } = null!;
 
+	[CascadingParameter] public ControlCards? Cards { get; set; }
+
 	private CustomSchema? Schema => Work.Kinds.Find(Step.Type, Step.Package) is { Schema: { Category: CustomCategories.MacroAction } schema } ? schema : null;
 	private bool IsSelected => Work.Step == Place;
+
+	/// <summary>The row of a step has no room for a button of its own, so the way to an extension is in the list.</summary>
+	private PickerPage ReplaceOrFind()
+	{
+		var page = Replace();
+		return !ExtensionPages.CanFind(Work, Step.Package) ? page : page with
+		{
+			Create = typed =>
+			[
+				new() { Text = "Find an extension", Sub = $"that has {Step.Type}", IsNew = true, Choose = () => ExtensionPages.Find(Work, Step.Type, Step.Package) },
+				..page.Create?.Invoke(typed) ?? [],
+			],
+		};
+	}
 
 	// A list, or a setting with settings of its own, needs more room than a row has.
 	private static bool IsInRow(CustomSchema schema) => schema.Properties is

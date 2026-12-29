@@ -1,0 +1,116 @@
+using System.Runtime.CompilerServices;
+
+namespace SharpSticks.OutputAbstractions;
+
+// States that nothing uses. An editor shows their values too, but no frame should pay for them: their slots are
+// kept apart, and only worked out in a frame whose controls are recorded.
+public sealed partial class Runtime<TInputDevice, TOutputDevice>
+{
+	/// <summary>What only unused states read, and the states themselves.</summary>
+	private sealed class UnusedSlots
+	{
+		public required JoystickAxisSlot[] JoystickAxes { get; init; }
+		public required JoystickButtonSlot[] JoystickButtons { get; init; }
+		public required KeySlot[] Keys { get; init; }
+		public required MouseButtonSlot[] MouseButtons { get; init; }
+		public required ConditionSlot[] Conditions { get; init; }
+		public required ComputedSlot[] Computed { get; init; }
+		public required ImmutableArray<object?> ComputedSources { get; init; }
+	}
+
+	/// <summary>Null without any, which is nearly always.</summary>
+	private readonly UnusedSlots? _Unused;
+
+	private PooledList<IConditionSource>? _ConditionSourceBuilder = new();
+
+	/// <summary>By place in <see cref="AllConditionSlots"/>. Only for live values.</summary>
+	private readonly ImmutableArray<IConditionSource> _ConditionSources;
+
+	private IEnumerable<ConditionSlot> AllConditionSlots => _ConditionSlots.Concat(_Unused?.Conditions ?? []);
+
+	/// <summary>Only after the slots of everything else were taken over.</summary>
+	private UnusedSlots AddUnusedStates(ImmutableArray<IButtonSource> states)
+	{
+		foreach (var state in states)
+		{
+			if (IsWithinReach(state))
+			{
+				AddButtonSource(state);
+			}
+		}
+
+		return new()
+		{
+			JoystickAxes = [.._JoystickAxisSlotBuilder!.Span[_JoystickAxisSlots.Length..]],
+			JoystickButtons = [.._JoystickButtonSlotBuilder!.Span[_JoystickButtonSlots.Length..]],
+			Keys = [.._KeySlotBuilder!.Span[_KeySlots.Length..]],
+			MouseButtons = [.._MouseButtonSlotBuilder!.Span[_MouseButtonSlots.Length..]],
+			Conditions = [.._ConditionSlotBuilder!.Span[_ConditionSlots.Length..]],
+			Computed = [.._ComputedSlotBuilder!.Span[_ComputedSlots.Length..]],
+			ComputedSources = [.._ComputedSourceBuilder!.Span[_ComputedSlots.Length..]],
+		};
+	}
+
+	/// <summary>
+	/// Whether a state needs nothing that would have to be opened for it: another device would wake the loop. A mouse
+	/// axis and the user's own classes also keep a state that a frame has to work out, so only those in use count.
+	/// </summary>
+	private bool IsWithinReach(object source) => source switch
+	{
+		IButtonSource button when _ButtonSourceRegistry!.ContainsKey(button) => true,
+		IAxisSource axis when _AxisSourceRegistry!.ContainsKey(axis) => true,
+		ButtonBinding button => DeviceIndexesById.ContainsKey(button.DeviceId),
+		AxisBinding axis => DeviceIndexesById.ContainsKey(axis.DeviceId),
+		KeyBinding => _Keyboard is not null,
+		MouseButtonBinding => _Mouse is not null,
+		IConditionSource => true,
+		AxisZoneState zone => IsWithinReach(zone.Axis),
+		ToggleState toggle => IsWithinReach(toggle.Button),
+		InvertedButton inverted => IsWithinReach(inverted.Button),
+		_ => false,
+	};
+
+	/// <summary>The same as <see cref="ResolveSources"/>, for these slots.</summary>
+	[MethodImpl(MethodImplOptions.NoInlining)]
+	private void ResolveUnused(UnusedSlots unused)
+	{
+		foreach (ref readonly var slot in unused.JoystickButtons.AsSpan())
+		{
+			ref readonly var state = ref _CurrentStates[slot.DeviceIndex];
+			Set(slot.Slot, state.HasValue, state.HasValue && Nullable.GetValueRefOrDefaultRef(in state).IsButtonPressed(slot.ButtonNumber));
+		}
+
+		foreach (ref readonly var slot in unused.Keys.AsSpan())
+		{
+			Set(slot.Slot, _KeyboardState.HasValue, _KeyboardState is { } keyboard && keyboard.IsKeyDown(slot.Usage));
+		}
+
+		foreach (ref readonly var slot in unused.MouseButtons.AsSpan())
+		{
+			Set(slot.Slot, _MouseState.HasValue, _MouseState is { } mouse && mouse.IsButtonPressed(slot.Button));
+		}
+
+		foreach (ref readonly var slot in unused.Conditions.AsSpan())
+		{
+			Set(slot.Slot, true, slot.Condition.IsActive);
+		}
+
+		foreach (ref readonly var slot in unused.JoystickAxes.AsSpan())
+		{
+			ref readonly var state = ref _CurrentStates[slot.DeviceIndex];
+			_AxisAvailable[slot.Slot] = state.HasValue;
+			_AxisValues[slot.Slot] = state.HasValue
+				? slot.Device.ReadNormalizedAxisValue(in Nullable.GetValueRefOrDefaultRef(in state), slot.Binding)
+				: 0.0;
+		}
+
+		ResolveComputedSources(unused.Computed);
+		return;
+
+		void Set(int slot, bool isAvailable, bool isPressed)
+		{
+			_ButtonsAvailable[slot] = isAvailable;
+			_ButtonsPressed[slot] = isPressed;
+		}
+	}
+}

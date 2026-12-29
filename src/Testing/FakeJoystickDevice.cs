@@ -53,6 +53,9 @@ public sealed class FakeJoystickDevice : JoystickDevice, IFakeDevice
 	
 	public double GetAxisValue(Axis axis) => _NormalizedAxes.GetValueOrDefault(axis);
 
+	/// <summary>When set, the next reads fail with this error, as if the device was unplugged.</summary>
+	public string? FailWith { get; set; }
+
 	public void PressButton(int buttonNumber) => SetButtonState(buttonNumber, pressed: true);
 
 	public void ReleaseButton(int buttonNumber) => SetButtonState(buttonNumber, pressed: false);
@@ -80,6 +83,13 @@ public sealed class FakeJoystickDevice : JoystickDevice, IFakeDevice
 
 	public override bool TryReadState(out JoystickState state, out string? error)
 	{
+		if (FailWith is not null)
+		{
+			state = default;
+			error = FailWith;
+			return false;
+		}
+
 		ulong low = 0;
 		ulong high = 0;
 		for (var i = 0; i < _Buttons.Length; i++)

@@ -23,6 +23,18 @@ public interface ICustomCode
 	/// <exception cref="ProfileException">The id can't be used, or the folder can't be written.</exception>
 	CodeSolution Create(string id);
 
+	/// <summary>Why no class can be added with this name, in words for the user. Null if it can.</summary>
+	/// <param name="folder">Of one of the <see cref="Solutions"/>. Null for one that is still to be created.</param>
+	/// <param name="kind">What the class is.</param>
+	/// <param name="name">Free text: "soft centre" becomes the class SoftCentre.</param>
+	/// <exception cref="ProfileException">The code can't be read.</exception>
+	string? WhyNotClass(string? folder, CustomClassKind kind, string name);
+
+	/// <summary>Adds a class that works as it is, and a test for it.</summary>
+	/// <returns>The file of the class.</returns>
+	/// <exception cref="ProfileException">The name can't be used, or the files can't be written.</exception>
+	CustomCodePlace AddClass(string folder, CustomClassKind kind, string name);
+
 	/// <summary>The user lets this code run on this PC, though the app hasn't created the folder.</summary>
 	/// <exception cref="ProfileException">It can't be stored.</exception>
 	void Trust(string id, string folder);
@@ -49,8 +61,9 @@ public interface ICustomCode
 	/// <param name="folder">Of one of the <see cref="Solutions"/>.</param>
 	/// <param name="program">The id of one of <see cref="Programs"/>.</param>
 	/// <param name="place">A file to show in it. Programs that can't do that open only the solution.</param>
+	/// <returns>The place, if the program couldn't be told the line: the path of the file and the line. Otherwise null.</returns>
 	/// <exception cref="ProfileException">There is no such program or file, or it doesn't start.</exception>
-	void Open(string folder, string program, CustomCodePlace? place = null);
+	string? Open(string folder, string program, CustomCodePlace? place = null);
 }
 
 /// <summary>A folder with the user's code for one package.</summary>
@@ -72,6 +85,19 @@ public sealed record CodeSolution
 
 	/// <summary>The profile that an old one was made for. Null if it was for all.</summary>
 	public string? OldOwner { get; init; }
+}
+
+/// <summary>What a class of the user's code adds to profiles.</summary>
+public enum CustomClassKind
+{
+	Modifier,
+	MacroAction,
+
+	/// <summary>A computed source that is an axis.</summary>
+	AxisSource,
+
+	/// <summary>A computed source that is a button.</summary>
+	ButtonSource,
 }
 
 public sealed record CustomCodePlace
@@ -150,15 +176,10 @@ public sealed partial class EditorSession
 	{
 		var packages = profileId is null ? GlobalPackages() : Current(profileId, BranchShown(profileId)).Document.Packages.OrEmpty();
 		var solutions = custom.Solutions();
-		return packages.Select(package => solutions.FirstOrDefault(solution => !solution.IsOld && package.Is(solution.Id))).FirstOrDefault(static solution => solution is not null)
-		       // Code that waits for its id is still the one to open, and no reason to create another one.
-		       ?? solutions.FirstOrDefault(solution => solution.IsOld && ProfileIds.Comparer.Equals(solution.OldOwner, profileId));
+		return packages.Select(package => solutions.FirstOrDefault(solution => !solution.IsOld && package.Is(solution.Id))).FirstOrDefault(static solution => solution is not null);
 	}
 
-	/// <summary>
-	/// Names the code by its <c>package</c>, or by a <c>file</c> in it. With only a <c>scope</c>, it opens the first
-	/// one there and creates one if there is none.
-	/// </summary>
+	/// <summary>Names the code by its <c>package</c>, or by a <c>file</c> in it.</summary>
 	private string OpenCustom(ICustomCode custom, JsonElement root, long? id)
 	{
 		CustomCodePlace? place = null;
@@ -167,7 +188,6 @@ public sealed partial class EditorSession
 			place = new() { File = file, Line = root.TryGetProperty("line", out var line) && line.ValueKind == JsonValueKind.Number && line.TryGetInt32(out var number) && number > 0 ? number : null };
 		}
 
-		// Checked before anything is created.
 		var program = Program(custom, root);
 		CodeSolution found;
 		if (place is not null)
@@ -176,19 +196,22 @@ public sealed partial class EditorSession
 			found = custom.Solutions().FirstOrDefault(solution => ProfileIds.Comparer.Equals(Path.GetFileName(solution.Folder), folder))
 			        ?? throw Refused("custom.file", $"The file {place.File} was not found in your code.");
 		}
-		else if (Text(root, "package") is { } packageId)
-		{
-			found = SolutionOf(custom, packageId) ?? throw Refused("extension.unknown", $"There is no code for '{packageId}' on this PC.");
-		}
 		else
 		{
-			var profileId = ScopeOf(root);
-			//TODO: refuse this once the page asks for the id with extensions.create.
-			found = FirstSolution(custom, profileId) ?? CreateExtension(custom, custom.Suggest(profileId is null ? null : NameOf(profileId)), profileId);
+			var packageId = PackageId(root);
+			found = SolutionOf(custom, packageId) ?? throw Refused("extension.unknown", $"There is no code for '{packageId}' on this PC.");
 		}
 
-		custom.Open(found.Folder, program, place);
-		return Reply(id, json => json.WriteString("folder", found.Folder));
+		var untold = custom.Open(found.Folder, program, place);
+		return Reply(id, json =>
+		{
+			json.WriteString("folder", found.Folder);
+			if (untold is not null)
+			{
+				// The user has to go there, so the page puts it on the clipboard.
+				json.WriteString("place", untold);
+			}
+		});
 	}
 
 	/// <summary>The program that the request names with <c>with</c>.</summary>

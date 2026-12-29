@@ -1,0 +1,49 @@
+/* Styles of the device pictures only. Shared classes are in app.css. */
+.ss .pic { flex: none; display: flex; flex-direction: column; min-height: 0; max-height: calc(100% - 150px); border-top: 1px solid var(--line); background: var(--pane); }
+.ss .pic.hidden { height: auto; }
+/* A picture is being dragged over the page: this is where it goes. */
+.ss .pic.drop { outline: 2px solid var(--ac); outline-offset: -2px; }
+.ss .pic-split { height: 5px; margin-top: -3px; flex: none; position: relative; z-index: 1; cursor: ns-resize; touch-action: none; }
+.ss .pic-split:focus-visible { outline: none; background: var(--ac); }
+.ss .pic-bar { gap: 4px; }
+.ss .pic-title { font-weight: 400; }
+.ss .pic-devices { display: flex; gap: 4px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.ss .pic-devices .b { flex: none; }
+.ss .pic-details { display: inline-flex; align-items: center; gap: 4px; flex: none; text-decoration: none; }
+.ss .pic-tools { margin-left: auto; display: flex; align-items: center; gap: 4px; flex: none; font-weight: 400; }
+.ss .pic-tools label { display: flex; align-items: center; gap: 6px; }
+.ss .pic-tools .f { width: 112px; }
+.ss .pic-file { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+.ss .pic-views { flex: 1; min-height: 0; display: flex; gap: 1px; background: var(--line); }
+.ss .pic-empty { flex: 1; display: flex; align-items: flex-start; gap: 8px; padding: 12px 10px; background: var(--bg); }
+.ss .pic-empty .d { line-height: 24px; }
+/* Each picture gets as much of its cell as its shape allows, under the line with its name. The zones are placed in shares of the picture itself. */
+.ss .pic-view { flex: 1; min-width: 0; position: relative; overflow: hidden; display: grid; place-items: center; container-type: size; background: var(--bg); user-select: none; }
+.ss .pic-head { position: absolute; left: 10px; right: 10px; top: 6px; z-index: 3; display: flex; align-items: center; gap: 4px; font-size: 12px; pointer-events: none; }
+.ss .pic-head > * { pointer-events: auto; }
+.ss .pic-head .f { width: 112px; }
+.ss .pic-box { position: relative; aspect-ratio: var(--w) / var(--h); width: min(100cqw, (100cqh - 26px) * var(--w) / var(--h)); margin-top: 26px; touch-action: none; }
+.ss .pic-box img { position: absolute; inset: 0; width: 100%; height: 100%; display: block; pointer-events: none; }
+.ss .pic-missing { position: absolute; inset: 0; display: grid; place-items: center; border: 1px dashed var(--line); }
+.ss .pic.editing .pic-box { cursor: crosshair; }
+.ss .pz { position: absolute; display: block; border: 1px solid var(--dim); border-radius: 3px; background: color-mix(in srgb, var(--bg) 50%, transparent); color: var(--tx); text-decoration: none; cursor: pointer; }
+.ss .pz.round { border-radius: 50%; }
+.ss .pz.axis { background: color-mix(in srgb, var(--bg) 5%, transparent); }
+.ss .pz.free { border-style: dashed; }
+.ss .pz.cur, .ss .pz.sel { border: 2px solid var(--ac); background: color-mix(in srgb, var(--ac) 35%, transparent); }
+.ss .pz.lit { border: 2px solid var(--live); }
+.ss .pz.lit:not(.axis) { background: color-mix(in srgb, var(--live) 90%, transparent); }
+.ss .pz:hover, .ss .pz:focus-visible, .ss .pz.sel, .ss .pz.lit { z-index: 2; }
+.ss .pz:focus-visible { outline: 2px solid var(--ac); outline-offset: 2px; }
+.ss .pz-level { position: absolute; inset: 0; border-radius: inherit; background: var(--live); pointer-events: none; }
+.ss .pz-label { position: absolute; left: calc(100% + 6px); top: 50%; transform: translateY(-50%); display: flex; flex-direction: column; padding: 1px 4px; border-radius: 2px; background: color-mix(in srgb, var(--bg) 78%, transparent); font-size: 11px; line-height: 13px; white-space: nowrap; }
+.ss .pz-label.left { left: auto; right: calc(100% + 6px); text-align: right; }
+.ss .pz-out { color: var(--dim); }
+.ss .pz.cur .pz-name { color: var(--ac); }
+.ss .pz.lit .pz-name { color: var(--live); }
+.ss .pic.editing .pz { cursor: move; }
+.ss .pz-grip { position: absolute; right: -5px; bottom: -5px; width: 9px; height: 9px; background: var(--ac); cursor: nwse-resize; }
+.ss .pz-ghost { border: 1px dashed var(--ac); background: color-mix(in srgb, var(--ac) 20%, transparent); pointer-events: none; }
+/* The Inputs list of a device that has zones says which of its controls are on a picture. */
+.ss .row.ctl.with-pic { --room: (100% - 236px); grid-template-columns: 52px minmax(min(var(--m1), var(--room) / 3), var(--w1)) minmax(min(var(--m2), var(--room) / 3), var(--w2)) 14px minmax(min(var(--m3), var(--room) / 3), var(--w3)) 66px 44px; }
+.ss .ctl-pic { justify-self: end; font-size: 12px; white-space: nowrap; }

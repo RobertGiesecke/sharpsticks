@@ -1,0 +1,213 @@
+@* The version selected in the Profile tab, at the right of the page: its name, what can be done with it, and what is different in it. *@
+@using Microsoft.JSInterop
+@inject IJSRuntime Js
+@implements IDisposable
+@if (!View.Range.IsEmpty)
+{
+	<VersionRange Work="Work" Host="Host" OnGo="OnGo"/>
+}
+else if (View.SelectedOther is var (branch, ofBranch))
+{
+	<BranchDetails Work="Work" Host="Host" Branch="branch" Version="ofBranch" IsOpenBranch="branch.Id == Profile?.Open" Here="@NameOf(Work.Branch)" OnTake="OnTake" OnGo="OnGo"/>
+}
+else if (View.Selected is not { } version)
+{
+	<p class="d ver-hint" id="version-none">Select a version to see what has changed since then, or what it changed. A version is kept with each Apply, and by itself while you edit.</p>
+}
+else
+{
+	var differences = View.Differences;
+	<div class="ver-details" id="version-details" data-about="@version.Label(DateTime.Now)">
+		<label class="ver-line"><span class="d">Version</span><input class="f" id="ver-name" data-action="Name this version…" autocomplete="off" spellcheck="false" maxlength="@EditorSession.MaxNameLength"
+			placeholder="@($"{version.Kind}, not named")" title="A version with a name is never deleted automatically. (F2)" value="@(_Draft ?? version.Name)" @oninput="args => { _Draft = (string?)args.Value; }" @onblur="NameAsync" @onkeydown="OnNameKey"/></label>
+		<VersionNote Work="Work" Host="Host" Version="version"/>
+		<div class="ver-line"><span class="d">@(version.IsAutomatic ? "Kept" : "Applied")</span><span id="ver-time">@version.Time(DateTime.Now)@(version.Runs ? ", runs now" : null)</span></div>
+		<label class="ver-line"><span class="d">Compare with</span>
+			<select class="f" id="ver-compare" value="@(View.ComparesWithPrevious ? VersionsView.Previous : View.Other?.Id ?? string.Empty)" @onchange="args => View.Compare(args.Value as string)"
+			        title="What the selected version is compared with. In the list of versions, C switches between now and the previous version.">
+				<option value="" data-action="Compare this version with now">Now</option>
+				@if (View.BeforeSelected is { } previous)
+				{
+					<option value="@VersionsView.Previous" data-action="Compare this version with the previous one">Previous version, @previous.Label(DateTime.Now)</option>
+				}
+				@foreach (var other in View.Versions.Where(other => other.Id != version.Id))
+				{
+					<option value="@other.Id" @key="other.Id">@(other.Name ?? other.Kind), @other.Time(DateTime.Now)</option>
+				}
+			</select>
+		</label>
+		<div class="ver-buttons">
+			<button class="b" id="pf-back" data-action="Go back to this version" data-why="@(IsSame ? "it is the same as now" : "it isn’t known yet")" disabled="@(IsSame || View.Document is null)" @onclick="GoBackAsync"
+			        title="@($"Make the profile look like this version again. What is there now is kept as a version{(IsRunning ? ", and the game gets the change with Apply" : null)}.")">Go back to this version</button>
+			@{ var start = View.Document is { } state ? new BranchStart(version.Id, state, version.Label(DateTime.Now)) : null; }
+			<button class="b" id="ver-branch" data-action="Start a new branch from this version…" data-why="it isn’t known yet" disabled="@(start is null)"
+			        title="Start a new branch as it was here. What you have now stays on its branch." @onclick="() => Commands.Ask.InvokeAsync(start)">Branch from here</button>
+			<button class="b" id="ver-profile" data-action="New profile from it…" data-why="it isn’t known yet" disabled="@(start is null)"
+			        title="Create a new profile from this version." @onclick="() => Commands.AskForProfile.InvokeAsync(start)">New profile from it</button>
+			<VersionDelete Work="Work" Host="Host" Version="version"/>
+		</div>
+		@if (View.Document is { DeviceFile: { } file } then)
+		{
+			// As the prototype says it. A version has the profile, and the file is not in it.
+			<span class="d" id="ver-devices">Names, neutral positions and pictures of input devices are in @file and are not part of versions.</span>
+			@if (string.Equals(Work.Document.DeviceFile, file, StringComparison.OrdinalIgnoreCase) && Work.Document.Devices is not null)
+			{
+				foreach (var (alias, device) in SharedDevices.Current.Lost(then))
+				{
+					<div class="ver-lost" data-lost="@alias" @key="alias">
+						<span>This version used <b>@(device.Name ?? alias)</b>, which @file doesn’t have anymore.</span>
+						<button class="q" data-action="@($"Add {device.Name ?? alias} to {file} again")" title="Add the device to @file again, with its name and hardware as this version knew them. Its other settings were only in the file." @onclick="() => AddAgain(alias, device)">Add again</button>
+					</div>
+				}
+			}
+		}
+	</div>
+	<VersionMerged Work="Work" Host="Host" Version="version"/>
+	@if (View.Failure is { } failure)
+	{
+		<p class="bad ver-hint" id="ver-error" title="@failure.Why">@failure.Text</p>
+	}
+	else if (differences is { IsEmpty: true })
+	{
+		<p class="d ver-hint" id="ver-same">No differences.</p>
+	}
+	else if (differences is { } items)
+	{
+		<ChangedItems Items="items" OnGo="OnGo">
+			<Action Context="line">
+				@if (View.TakesBackFrom(line.Item) is { } then)
+				{
+					<button class="q" id="@($"ver-take-{line.Index}")" @onclick="() => TakeBackAsync(line.Item, then)"
+					        title="@(line.Item.Change switch { ItemChange.Added => "Remove it again.", ItemChange.Removed => "Bring it back.", _ => View.ComparesWithPrevious ? "Use the values from before this version." : "Use the values of the selected version." })">Take back</button>
+				}
+			</Action>
+		</ChangedItems>
+	}
+}
+
+@code {
+	private VersionsView? _View;
+
+	/// <summary>The name while it is being typed.</summary>
+	private string? _Draft;
+
+	[CascadingParameter] public BranchCommands Commands { get; set; } = null!;
+
+	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+
+	/// <summary>The open profile as the app lists it, with its branches.</summary>
+	[Parameter] public StoredProfile? Profile { get; set; }
+
+	[Parameter, EditorRequired] public HostConnection Host { get; set; } = null!;
+	[Parameter] public bool IsRunning { get; set; }
+
+	/// <summary>Sends the last edits to the app, so that it knows what is replaced.</summary>
+	[Parameter, EditorRequired] public Func<Task> Flush { get; set; } = null!;
+
+	/// <summary>Differences to now are taken back.</summary>
+	[Parameter] public EventCallback<ImmutableArray<ProfileChange>> OnTake { get; set; }
+
+	[Parameter] public EventCallback<Place> OnGo { get; set; }
+
+	private VersionsView View => _View!;
+
+	private string NameOf(string branch) => Profile?.Branches.FirstOrDefault(other => other.Id == branch)?.Name ?? "Default";
+
+	/// <summary>It has nothing that isn't there now anyway.</summary>
+	private bool IsSame => View.Other is null
+		? View.Differences is { IsEmpty: true }
+		: View.Document is { } document && (ReferenceEquals(document, Work.Document) || ProfileJson.Write(document) == ProfileJson.Write(Work.Document));
+
+	protected override void OnParametersSet()
+	{
+		if (_View != VersionsView.Of(Work))
+		{
+			Dispose();
+			_View = VersionsView.Of(Work);
+			_View.Changed += OnViewChanged;
+		}
+
+		View.Branches = Profile?.Branches ?? [];
+
+		// Back and forward select versions too.
+		_ = View.LoadSelectedAsync(Host);
+	}
+
+	public void Dispose()
+	{
+		if (_View is not null)
+		{
+			_View.Changed -= OnViewChanged;
+		}
+	}
+
+	private void OnViewChanged()
+	{
+		StateHasChanged();
+		_ = View.LoadSelectedAsync(Host);
+	}
+
+	private void AddAgain(string alias, DeviceDto device)
+	{
+		Work.EndStep();
+		Work.Edit(document => document.Devices is { } devices && !devices.Keys.Contains(alias, ProfileIds.Comparer) ? document with { Devices = devices.Add(alias, device) } : document);
+	}
+
+	private async Task NameAsync()
+	{
+		var name = _Draft?.Trim();
+		if (View.Selected is { } version && name is not null && name != (version.Name ?? string.Empty))
+		{
+			await View.NameAsync(Host, version, name);
+		}
+
+		_Draft = null;
+	}
+
+	// The field gives the name when it loses the focus. The arrows then move in the list again.
+	private void OnNameKey(KeyboardEventArgs args)
+	{
+		if (args.Key is "Enter" or "Escape")
+		{
+			if (args.Key == "Escape")
+			{
+				_Draft = null;
+			}
+
+			ModeDom.Focus(Js, "pf-versions");
+		}
+	}
+
+	/// <param name="then">The state that the item gets again.</param>
+	private async Task TakeBackAsync(ChangedItem item, ProfileDocument then)
+	{
+		await OnTake.InvokeAsync(VersionChanges.TakeBack(Work.Document, then, item));
+		ModeDom.Focus(Js, "pf-versions");
+	}
+
+	private async Task GoBackAsync()
+	{
+		if (View.Document is not { } document)
+		{
+			return;
+		}
+
+		// The app keeps what is replaced here, for which it has to know the last edits.
+		await Flush();
+		Work.Cause = EditorSession.VersionCause;
+		Work.Edit(_ => document);
+
+		// What was selected may not exist in the older profile.
+		if (!Work.Layers.Any(layer => ProfileIds.Comparer.Equals(layer.Id, Work.LayerId)))
+		{
+			Work.SelectLayer(Work.Layers[0].Id);
+		}
+
+		if (Work.RouteId is not null && Work.Route is null)
+		{
+			Work.SelectRoute(null);
+		}
+
+		ModeDom.Focus(Js, "pf-versions");
+	}
+}

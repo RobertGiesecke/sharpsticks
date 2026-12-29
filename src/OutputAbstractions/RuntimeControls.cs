@@ -24,6 +24,9 @@ public enum RuntimeControlKind
 
 	/// <inheritdoc cref="ComputedAxis"/>
 	ComputedButton,
+
+	/// <summary>Whether a program runs or has the focus. The number is the place in <see cref="ITraceableRuntime.Conditions"/>.</summary>
+	Condition,
 }
 
 /// <summary>
@@ -118,7 +121,36 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 
 	ImmutableArray<RuntimeControl> ITraceableRuntime.Controls => Controls;
 
-	ImmutableArray<object?> ITraceableRuntime.ComputedSources => [.._ComputedSlots.Select(static slot => slot.Source)];
+	ImmutableArray<object?> ITraceableRuntime.ComputedSources => ComputedSources;
+
+	ImmutableArray<IConditionSource> ITraceableRuntime.Conditions => _ConditionSources;
+
+	RuntimeControl? ITraceableRuntime.FindControl(object source)
+	{
+		switch (source)
+		{
+			case ButtonBinding button:
+				return new(RuntimeControlKind.Button, button.DeviceId, button.ButtonNumber);
+			case KeyBinding key:
+				return new(RuntimeControlKind.Key, 0, key.Key.Usage);
+			case MouseButtonBinding button:
+				return new(RuntimeControlKind.MouseButton, 0, button.Button.Index);
+			case IConditionSource condition:
+				return _ConditionSources.IndexOf(condition) is >= 0 and var place ? new(RuntimeControlKind.Condition, 0, place) : null;
+			default:
+				return ComputedSources.IndexOf(source, EqualityComparer<object?>.Default) is >= 0 and var number ? ComputedControl(number) : null;
+		}
+	}
+
+	private ImmutableArray<object?> ComputedSources => _Unused is { } unused ? [.._ComputedSources, ..unused.ComputedSources] : _ComputedSources;
+
+	/// <param name="number">The place in <see cref="ComputedSources"/>.</param>
+	private ref readonly ComputedSlot ComputedAt(int number) => ref number < _ComputedSlots.Length
+		? ref _ComputedSlots[number]
+		: ref _Unused!.Computed[number - _ComputedSlots.Length];
+
+	private RuntimeControl ComputedControl(int number) =>
+		new(ComputedAt(number).Kind == ComputedKind.CustomAxis ? RuntimeControlKind.ComputedAxis : RuntimeControlKind.ComputedButton, 0, number);
 
 	private ImmutableArray<RuntimeControl> Controls
 	{
@@ -126,15 +158,17 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		{
 			if (_Controls.IsDefault)
 			{
+				// The keys and buttons in there are those that something names. One that only an unused state names is one too.
+				var sources = ComputedSources;
 				_Controls =
 				[
 					.._Devices.SelectMany(static device => JoystickControls.Of(device)),
 					.._MouseAxisSlots.Select(static slot => new RuntimeControl(RuntimeControlKind.MouseAxis, 0, (int)slot.Axis)).Distinct(),
-					.._MouseButtonSlots.Select(static slot => new RuntimeControl(RuntimeControlKind.MouseButton, 0, slot.Button.Index)),
-					.._KeySlots.Select(static slot => new RuntimeControl(RuntimeControlKind.Key, 0, slot.Usage)),
-					..Enumerable.Range(0, _ComputedSlots.Length).Where(index => _ComputedSlots[index].Source is not null)
-						.Select(index => new RuntimeControl(
-							_ComputedSlots[index].Axis is null ? RuntimeControlKind.ComputedButton : RuntimeControlKind.ComputedAxis, 0, index)),
+					.._MouseButtonSlots.Concat(_Unused?.MouseButtons ?? [])
+						.Select(static slot => new RuntimeControl(RuntimeControlKind.MouseButton, 0, slot.Button.Index)),
+					.._KeySlots.Concat(_Unused?.Keys ?? []).Select(static slot => new RuntimeControl(RuntimeControlKind.Key, 0, slot.Usage)),
+					..Enumerable.Range(0, sources.Length).Where(index => sources[index] is not null).Select(ComputedControl),
+					..Enumerable.Range(0, _ConditionSources.Length).Select(static index => new RuntimeControl(RuntimeControlKind.Condition, 0, index)),
 				];
 			}
 
@@ -145,6 +179,11 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 	[MethodImpl(MethodImplOptions.NoInlining)]
 	private void RecordControls(RuntimeTrace trace)
 	{
+		if (_Unused is { } unused)
+		{
+			ResolveUnused(unused);
+		}
+
 		for (var index = 0; index < _Controls.Length; index++)
 		{
 			var control = _Controls[index];
@@ -175,11 +214,16 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 			case RuntimeControlKind.MouseButton:
 				return _MouseState is { } mouse ? new(true, mouse.IsButtonPressed(new(control.Number)) ? 1 : 0) : default;
 			case RuntimeControlKind.ComputedAxis:
-				var axis = _ComputedSlots[control.Number].Slot;
+				var axis = ComputedAt(control.Number).Slot;
 				return _AxisAvailable[axis] ? new(true, 0, Position: _AxisValues[axis]) : default;
 			case RuntimeControlKind.ComputedButton:
-				var button = _ComputedSlots[control.Number].Slot;
+				var button = ComputedAt(control.Number).Slot;
 				return _ButtonsAvailable[button] ? new(true, _ButtonsPressed[button] ? 1 : 0) : default;
+			case RuntimeControlKind.Condition:
+				ref readonly var condition = ref control.Number < _ConditionSlots.Length
+					? ref _ConditionSlots[control.Number]
+					: ref _Unused!.Conditions[control.Number - _ConditionSlots.Length];
+				return new(true, _ButtonsPressed[condition.Slot] ? 1 : 0);
 			default:
 				return _KeyboardState is { } keyboard ? new(true, keyboard.IsKeyDown(control.Number) ? 1 : 0) : default;
 		}

@@ -147,6 +147,11 @@ public sealed class RealHostTests(ITestOutputHelper log) : IDisposable
 		Assert.NotNull(host.Kinds.Find("globals.mouseAssist", GlobalId));
 		Assert.NotNull(host.Kinds.Find("globals.chord", GlobalId));
 		Assert.Equal("1.0.0-debug.1", builds.Get(loaded).Loaded!.Packages.Single().Version);
+		// The package itself says the same, without running.
+		var reading = Stopwatch.GetTimestamp();
+		var offered = ((IExtensionPackages)builds).OffersOf(GlobalId, "1.0.0-debug.1");
+		log.WriteLine($"What the package offers, read for the first time: {Stopwatch.GetElapsedTime(reading).TotalMilliseconds:0.0} ms");
+		Assert.Equal(host.Kinds.Select(static kind => kind.Schema.Type).Order(StringComparer.Ordinal), offered!.Value.Select(static type => type.Type).Order(StringComparer.Ordinal));
 		// Nothing is written into the user's folder.
 		Assert.Equal(before, Files(folder));
 
@@ -213,6 +218,7 @@ public sealed class RealHostTests(ITestOutputHelper log) : IDisposable
 
 		await FollowsAsync(builds, custom);
 		await ConvertsAsync(builds, custom);
+		await PacksAScriptAsync(builds);
 
 		// The program with the real devices is only compiled, never started.
 		var real = new HostProject(Version, PackageFolder, Packages.DebugFolder);
@@ -336,6 +342,60 @@ public sealed class RealHostTests(ITestOutputHelper log) : IDisposable
 		var profile = Uses("old.chord", new PackageDto { Id = "Old.Extensions", Version = version, Follow = true });
 		var state = await builds.BuildAsync(profile, CancellationToken.None).WaitAsync(_Patience);
 		Assert.NotNull(state.Kinds.Find("old.chord", "Old.Extensions"));
+	}
+
+	/// <summary>A package of a single file, whose classes nobody has made public.</summary>
+	private async Task PacksAScriptAsync(CustomBuilds builds)
+	{
+		var folder = Directory.CreateDirectory(Path.Combine(_Home, "my scripts")).FullName;
+		var path = Path.Combine(folder, "half-way.cs");
+		await File.WriteAllTextAsync(Path.Combine(folder, "NuGet.Config"),
+			$"""<configuration><packageSources><clear /><add key="local" value="{PackageFolder}" /><add key="nuget.org" value="https://api.nuget.org/v3/index.json" /></packageSources></configuration>""");
+		const string Code =
+			$$"""
+			#:package SharpSticks.Generators@{{Version}}
+			#:package SharpSticks.Profiles@{{Version}}
+			#:property LangVersion=preview
+
+			using SharpSticks.InputAbstractions;
+
+			/// <summary>A part of the axis.</summary>
+			[DeriveConfig("script.half")]
+			sealed record Half : IAxisModifier
+			{
+				public void FillDevices(ICollection<int> deviceIds)
+				{
+				}
+
+				public IRuntimeAxisModifier CreateModifierRuntimeContext<TInputDevice>(IRuntimeContext<TInputDevice> context)
+					where TInputDevice : JoystickDevice => new Runtime();
+
+				private sealed class Runtime : IRuntimeAxisModifier
+				{
+					public double Apply(double input, InputFrame frame, ApplyMode applyMode = ApplyMode.Update) => input * 0.5;
+				}
+			}
+
+			""";
+		await File.WriteAllTextAsync(path, Code);
+		var before = Directory.GetFileSystemEntries(folder);
+		var packages = (IExtensionPackages)builds;
+		var since = Stopwatch.GetTimestamp();
+		Assert.Equal("1.0.1", await packages.PackScriptAsync("HalfWay", path, CancellationToken.None).WaitAsync(_Patience));
+		log.WriteLine($"A package of a script: {Stopwatch.GetElapsedTime(since).TotalSeconds:0.0} s");
+		Assert.Equal(before, Directory.GetFileSystemEntries(folder));
+		Assert.Equal("Packed from half-way.cs.", packages.AboutOf("HalfWay", "1.0.1")!.About);
+		Assert.Equal("script.half", Assert.Single(packages.OffersOf("HalfWay", "1.0.1")!.Value).Type);
+		Assert.Equal(0.1, await AtOneFifthAsync(builds, Uses("script.half", new PackageDto { Id = "HalfWay", Version = "1.0.1" })));
+
+		await ReplaceAsync(path, "* 0.5", "* 0.25");
+		Assert.Equal("1.0.2", await packages.PackScriptAsync("HalfWay", null, CancellationToken.None).WaitAsync(_Patience));
+		Assert.Equal(0.05, await AtOneFifthAsync(builds, Uses("script.half", new PackageDto { Id = "HalfWay", Version = "1.0.2" })));
+
+		await File.AppendAllTextAsync(path, "\ninternal class Broken { int X => nope; }\n");
+		Assert.Contains("half-way.cs", (await Assert.ThrowsAsync<ProfileException>(() => packages.PackScriptAsync("HalfWay", null, CancellationToken.None).WaitAsync(_Patience))).Message);
+		await File.WriteAllTextAsync(path, Code.Replace("/// <summary>", "Console.WriteLine();\n/// <summary>"));
+		Assert.Contains("main program", (await Assert.ThrowsAsync<ProfileException>(() => packages.PackScriptAsync("HalfWay", null, CancellationToken.None).WaitAsync(_Patience))).Message);
 	}
 
 	private static async Task ReplaceAsync(string file, string old, string text)

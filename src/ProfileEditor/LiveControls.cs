@@ -7,39 +7,6 @@ using SharpSticks.Profiles;
 
 namespace SharpSticks.ProfileEditor;
 
-/// <summary>One button, axis or key as its device reports it, before any route.</summary>
-/// <param name="Group">The device, as the Inputs list names it.</param>
-/// <param name="Origin">The control, as the Inputs list names it.</param>
-public sealed record LiveControl(string Group, string Origin)
-{
-	/// <summary>Followed by the parts that show this control.</summary>
-	public string Key { get; } = KeyOf(Group, Origin);
-
-	/// <summary>Set for an axis of a joystick.</summary>
-	public Axis? Axis { get; init; }
-
-	/// <summary>Set for a button of a joystick.</summary>
-	public int? Button { get; init; }
-
-	/// <summary>
-	/// An axis from -1 to 1 over its travel, a button 1 or 0. Null while the device can't be read. A computed
-	/// axis can go from 0 to 1 instead, which its type says.
-	/// </summary>
-	public double? Value { get; internal set; }
-
-	/// <summary>How far an axis has been since <see cref="LiveControls.ForgetTravel"/>. Null before the first value.</summary>
-	public (double Min, double Max)? Travel { get; internal set; }
-
-	/// <summary>It is a computed input, and one that it reads can't be read.</summary>
-	public bool IsUnavailable { get; internal set; }
-
-	/// <summary>Where the axis was when the control that moved last was found.</summary>
-	internal double Baseline { get; set; }
-
-	// No route has an id that starts like this.
-	internal static string KeyOf(string group, string origin) => $"\0{group}\n{origin}";
-}
-
 /// <summary>Everything the profile's devices report, from the <c>controls</c> messages, and which control moved last.</summary>
 public sealed class LiveControls
 {
@@ -57,6 +24,10 @@ public sealed class LiveControls
 	private const double Moved = 0.1;
 	private const double StillMoving = 0.02;
 
+	// Counts between two messages, of which there are up to 60 a second, that fill the bar.
+	private const double FastMouse = 40.0;
+	private const double WheelNotch = 120.0;
+
 	// An axis that hasn't moved for this long is at rest.
 	private static readonly TimeSpan RestsAfter = TimeSpan.FromMilliseconds(300);
 
@@ -64,6 +35,7 @@ public sealed class LiveControls
 
 	// By the JSON of its name, because a key without a name is an object there.
 	private readonly Dictionary<string, LiveControl> _MouseButtons = [];
+	private readonly Dictionary<string, LiveControl> _MouseAxes = [];
 	private readonly Dictionary<string, LiveControl> _Keys = [];
 	private readonly Dictionary<string, LiveControl> _Computed = [];
 	private readonly Dictionary<string, LiveControl> _ByKey = [];
@@ -140,7 +112,7 @@ public sealed class LiveControls
 
 		if (message.TryGetProperty("mouse", out var mouse) && mouse.ValueKind == JsonValueKind.Object)
 		{
-			//TODO: the axes of the mouse. They are running counts, which a bar can't show.
+			ReadMouseAxes(mouse, changed);
 			ReadNamed(mouse, "buttons", "button", _MouseButtons, static name => (ControlsModel.MouseGroup, ControlsModel.MouseButtonLabel(ReadMouseButton(name))), changed);
 		}
 
@@ -199,6 +171,7 @@ public sealed class LiveControls
 
 		_Devices.Clear();
 		_MouseButtons.Clear();
+		_MouseAxes.Clear();
 		_Keys.Clear();
 		_Computed.Clear();
 		_ByKey.Clear();
@@ -275,6 +248,50 @@ public sealed class LiveControls
 			}
 
 			Set(control, isPressed ? 1.0 : 0.0, changed);
+		}
+	}
+
+	/// <summary>
+	/// A mouse has no position, only counts that go on and on. So its value is how fast it moves, from what was
+	/// added since the message before. A mouse that rests sends nothing: see <see cref="LiveControl.MovedAt"/>.
+	/// </summary>
+	private void ReadMouseAxes(JsonElement mouse, Action<string> changed)
+	{
+		if (!IsAvailable(mouse))
+		{
+			foreach (var control in _MouseAxes.Values)
+			{
+				Set(control, null, changed);
+			}
+
+			return;
+		}
+
+		foreach (var item in Items(mouse, "axes"))
+		{
+			var name = item.GetProperty("axis").GetString()!;
+			if (!_MouseAxes.TryGetValue(name, out var control))
+			{
+				MouseAxis? axis = name switch { "x" => MouseAxis.X, "y" => MouseAxis.Y, "wheel" => MouseAxis.Wheel, _ => null };
+				if (axis is not { } known)
+				{
+					continue;
+				}
+
+				_MouseAxes[name] = control = Add(new(ControlsModel.MouseGroup, ControlsModel.MouseAxisLabel(known)));
+			}
+
+			var counts = item.GetProperty("raw").GetDouble();
+			var added = control.Value is null ? 0.0 : counts - control.Counts;
+			control.Counts = counts;
+			control.Value = Math.Clamp(added / (name == "wheel" ? WheelNotch : FastMouse), -1.0, 1.0);
+			if (added != 0.0)
+			{
+				control.MovedAt = Stopwatch.GetTimestamp();
+			}
+
+			// Also with the same value as before, because the part that shows it may have gone back to the center.
+			changed(control.Key);
 		}
 	}
 

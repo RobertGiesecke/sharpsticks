@@ -9,7 +9,8 @@
 	var uses = ControlsModel.Uses(Work, ComputedInputs.Group, Line.Origin);
 }
 <div class="axis-details" id="computed-details" data-control="@Line.Origin" data-about="@Line.End.Name">
-	<span class="axis-title"><CardText Of="Line.End">@Line.End.Origin</CardText></span>
+	<div class="axis-head"><span class="axis-title nm"><CardText Of="Line.End">@Line.End.Origin</CardText></span>
+		<AddRouteHere Work="Work" Control="Line.Control" OnAdd="OnAdd"/></div>
 	@if (!IsNamedBelow)
 	{
 		<label><span class="d">Name</span><input class="f" id="computed-name" title="Your name for this input. Empty: the name of its type. (F2)" data-action="Rename input…"
@@ -58,6 +59,7 @@
 
 	[Parameter] public EventCallback<RouteDto> OnShowRoute { get; set; }
 	[Parameter] public EventCallback<Place> OnGo { get; set; }
+	[Parameter] public EventCallback<object> OnAdd { get; set; }
 	[Parameter] public EventCallback OnRemoved { get; set; }
 
 	private ComputedSourceDto? Source => ComputedInputs.Find(Work.Document, Line.Origin);

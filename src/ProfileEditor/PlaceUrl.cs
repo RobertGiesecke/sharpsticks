@@ -25,6 +25,7 @@ public static class PlaceUrl
 		{
 			case EditorTab.Routes:
 				Add("route", place.Route);
+				Add("stage", place.Route is null ? null : place.Stage);
 				break;
 			case EditorTab.Inputs or EditorTab.Outputs:
 				Add("group", place.Group);
@@ -35,6 +36,7 @@ public static class PlaceUrl
 				break;
 			case EditorTab.Profile:
 				Add("version", place.Version);
+				Add("extension", place.Extension);
 				break;
 		}
 
@@ -79,10 +81,12 @@ public static class PlaceUrl
 			Tab = Enum.TryParse<EditorTab>(values.GetValueOrDefault("tab"), ignoreCase: true, out var tab) && Enum.IsDefined(tab) ? tab : EditorTab.Routes,
 			Mode = values.GetValueOrDefault("mode") ?? LayerDto.MainId,
 			Route = values.GetValueOrDefault("route"),
+			Stage = values.GetValueOrDefault("stage"),
 			Group = values.GetValueOrDefault("group"),
 			Origin = values.GetValueOrDefault("origin"),
 			Device = values.GetValueOrDefault("device"),
 			Version = values.GetValueOrDefault("version"),
+			Extension = values.GetValueOrDefault("extension"),
 		}, token);
 	}
 }

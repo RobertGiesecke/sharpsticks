@@ -1,24 +1,40 @@
-@* The zones of an axis and which of them the simulated input is in. *@
-@*TODO: drag the edges of a zone. *@
-@*TODO: range, invert and deadzone of the input. The prototype has no place for them on a zone route. *@
+@* The zones of an axis and which of them the simulated input is in. Their edges can be dragged. *@
 @using Microsoft.JSInterop
 @inject IJSRuntime Js
 <div class="zones">
 	<svg id="zone-strip" viewBox="0 0 388 62" role="img" aria-label="Active zones on the axis"
 	     @onpointerdown="OnDown" @onpointermove="OnMove" @onpointerup="OnUp" @onpointercancel="OnUp">
-		<title>Click or drag to move the input without the device.</title>
 		<rect x="12" y="22" width="364" height="14" fill="var(--up)"/>
-		<LiveZoneStrip Route="Route" Source="Source" Simulated="Value"/>
 		<text x="12" y="54" font-size="11" fill="var(--dim)">@DetailsText.Short(ZoneStrip.Of(Source).Left)</text>
 		<text x="194" y="54" font-size="11" text-anchor="middle" fill="var(--dim)">@DetailsText.Short(ZoneStrip.Of(Source).Middle)</text>
 		<text x="376" y="54" font-size="11" text-anchor="end" fill="var(--dim)">@DetailsText.Short(ZoneStrip.Of(Source).Right)</text>
+		<LiveZoneStrip Route="Route" Source="Source" Simulated="Value"/>
+		@if (!ReadOnly)
+		{
+			@foreach (var (key, x, width, zone, isEnd) in Edges())
+			{
+				<rect @key="key" class="zone-edge" x="@F(x)" y="8" width="@F(width)" height="42" fill="transparent"
+				      @onpointerdown="args => OnEdgeDown(args, zone, isEnd)" @onpointerdown:stopPropagation="true"><title>@(isEnd ? "Drag to change where the zone ends. Hold Shift for finer steps." : "Drag to change where the zone starts. Hold Shift for finer steps.")</title></rect>
+			}
+		}
 	</svg>
 	<PickerZones Work="Work" Route="Route" Text="Text" ReadOnly="ReadOnly" Source="Source" Value="Value"/>
 	<LiveSwitch RouteId="@Route.Id" Preview="LivePreview.For(Work, Route, Values)"/>
 </div>
 
 @code {
+	// How near to an edge the pointer takes it, in units of the drawing.
+	private const double Reach = 9.0;
+
+	private static readonly bool[] Sides = [false, true];
+
 	private DetailsRect? _Place;
+
+	// The edge that is dragged. Null while the pointer moves the input.
+	private (string Zone, bool IsEnd)? _Edge;
+
+	// Where the drag has the edge, without limits and rounding, and where the pointer was last.
+	private double _Value, _ClientX;
 
 	[CascadingParameter] public LiveValues? Values { get; set; }
 	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
@@ -34,23 +50,94 @@
 
 	[Parameter] public EventCallback<double> OnInput { get; set; }
 
+	/// <summary>
+	/// Where the pointer takes an edge, from bottom to top. The parts inside of a zone are above those outside of
+	/// it, so that where two zones touch, each side of the line belongs to its own zone.
+	/// </summary>
+	private IEnumerable<(string Key, double X, double Width, ZoneDto Zone, bool IsEnd)> Edges()
+	{
+		var strip = ZoneStrip.Of(Source);
+		foreach (var isInside in Sides)
+		{
+			foreach (var zone in Route.Zones)
+			{
+				var inside = Math.Min(Reach, Math.Abs(strip.X(zone.Max) - strip.X(zone.Min)) / 2.0);
+				foreach (var isEnd in Sides)
+				{
+					var x = strip.X(isEnd ? zone.Max : zone.Min);
+					var width = isInside ? inside : Reach;
+
+					// The end is on the left if the strip is the other way round.
+					var isLeft = isEnd == strip.Left > strip.Right;
+					yield return ($"{zone.Id}/{isEnd}/{isInside}", isLeft == isInside ? x : x - width, width, zone, isEnd);
+				}
+			}
+		}
+	}
+
+	private void OnEdgeDown(PointerEventArgs args, ZoneDto zone, bool isEnd)
+	{
+		if (args.Button == 0)
+		{
+			// Relative to the edge and not to the pointer, so that touching it changes nothing.
+			_Place = DetailsRect.Capture(Js, "zone-strip", args.PointerId);
+			(_Edge, _Value, _ClientX) = ((zone.Id, isEnd), isEnd ? zone.Max : zone.Min, args.ClientX);
+			Work.EndStep();
+		}
+	}
+
 	private async Task OnDown(PointerEventArgs args)
 	{
 		if (args.Button == 0)
 		{
 			_Place = DetailsRect.Capture(Js, "zone-strip", args.PointerId);
+			_Edge = null;
 			await OnMove(args);
 		}
 	}
 
 	private async Task OnMove(PointerEventArgs args)
 	{
-		if (_Place is { } place)
+		if (_Place is not { } place)
 		{
-			var x = (args.ClientX - place.Left) * 388.0 / Math.Max(place.Width, 1.0);
-			await OnInput.InvokeAsync(Math.Round(ZoneStrip.Of(Source).ValueAt(x), 2));
+			return;
+		}
+
+		var strip = ZoneStrip.Of(Source);
+		var scale = 388.0 / Math.Max(place.Width, 1.0);
+		if (_Edge is var (zoneId, isEnd))
+		{
+			if (args.ClientX != _ClientX)
+			{
+				_Value += strip.Distance((args.ClientX - _ClientX) * scale) * (args.ShiftKey ? 0.1 : 1.0);
+				_ClientX = args.ClientX;
+				Drag(zoneId, isEnd, Math.Round(_Value, args.ShiftKey ? 3 : 2));
+			}
+		}
+		else if (Values?.Of(Route.Id) is not { IsLive: true })
+		{
+			await OnInput.InvokeAsync(Math.Round(strip.ValueAt((args.ClientX - place.Left) * scale), 2));
 		}
 	}
 
-	private void OnUp(PointerEventArgs args) => _Place = null;
+	// Neither edge can go past the other one, or leave the strip.
+	private void Drag(string zoneId, bool isEnd, double value)
+	{
+		var strip = ZoneStrip.Of(Source);
+		PickerZones.Edit(Work, Route.Id, zoneId, zone => isEnd
+			? zone with { Max = Math.Max(zone.Min, Math.Min(strip.Highest, value)) + 0.0 }
+			: zone with { Min = Math.Min(zone.Max, Math.Max(strip.Lowest, value)) + 0.0 }, "drag");
+	}
+
+	private void OnUp(PointerEventArgs args)
+	{
+		if (_Place is not null && _Edge is not null)
+		{
+			Work.EndStep();
+		}
+
+		(_Place, _Edge) = (null, null);
+	}
+
+	private static string F(double value) => value.ToString("0.##", CultureInfo.InvariantCulture);
 }

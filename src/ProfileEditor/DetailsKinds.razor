@@ -1,0 +1,343 @@
+@* The details of the axis routes with more than two ends: merged from two axes, fine axis, absolute from relative. *@
+@{
+	var document = Work.Document;
+	var id = Route.Id;
+	var preview = LivePreview.For(Work, Route, Values);
+}
+@switch (Route)
+{
+	case MergedAxisRouteDto merged:
+	{
+		var text = new RouteText(document);
+		var isSecond = _Second == id;
+		var path = isSecond ? RouteSources.Second : RouteSources.First;
+		var slot = isSecond ? ModifierSlots.Second : string.Empty;
+		var shown = isSecond ? merged.Second : merged.First;
+		var (first, second) = (Stages(merged, RouteSources.First), Stages(merged, RouteSources.Second));
+		var mode = merged.Mode ?? MergeMode.Sum;
+		var result = Math.Clamp(Merge(mode, first.Curved, second.Curved), -1.0, 1.0);
+		var stages = (isSecond ? second : first) with { Output = result };
+		var source = RouteReading.Source(document, merged, path, Work.Kinds);
+		<div class="four settings" id="merge-settings">
+			<label class="wide" title="How the two values become one, after each went through its own curve. Nothing follows the merge."><span class="d small">Combine</span>
+				<select id="merge-mode" class="f" data-action="how the two inputs are combined" disabled="@ReadOnly" @bind:get="mode.ToString()" @bind:set="value => SetMode(merged, value)">
+					@foreach (var choice in Enum.GetValues<MergeMode>())
+					{
+						<option value="@choice.ToString()" title="@MergeTip(choice)" data-action="@($"Combine the two inputs: {choice.ToString().ToLowerInvariant()}")">@choice.ToString()</option>
+					}
+				</select></label>
+			<span class="d small wide merge-tip" id="merge-tip">@MergeTip(mode)</span>
+		</div>
+		<div class="picker" id="merge-inputs">
+			<span class="d small blend-title">Each input has its own settings and curve</span>
+			<button class="b @(isSecond ? null : "on")" id="tab-first" data-action="@(isSecond ? "Show the first input of the merge" : "")" title="The settings and the curve of the first input." @onclick="() => { _Second = null; }">@text.Source(merged.First.Source).Name</button>
+			<button class="b @(isSecond ? "on" : null)" id="tab-second" data-action="@(isSecond ? "" : "Show the second input of the merge")" title="The settings and the curve of the second input." @onclick="() => { _Second = id; }">@text.Source(merged.Second.Source).Name</button>
+		</div>
+		<div class="blend-inside">
+			<DetailsStage @key="path" Work="Work" RouteId="@id" View="View" ReadOnly="ReadOnly" Input="stages.Scaled" IsUnsigned="source is DeviceAxisSourceDto { Mode: AxisMode.Unsigned }"
+			              Modifier="shown.Modifier" Path="@ModifierStages.Path(document, merged, slot)" Key="@(isSecond ? "-second" : string.Empty)" OnView="StateHasChanged"
+			              Label="Curve" Where="@(isSecond ? "of the second input" : "of the first input")" OnInput="change => Simulate(source, change.Value, shown.Scale, shown.Offset, change.Fine)"
+			              Put="(changed, modifier) => RouteModifier.Replace(changed, id, route => ModifierStages.Set(route, slot, modifier))"/>
+			@if (shown.Source is not IUnsupportedDto)
+			{
+				<div class="four settings" id="settings">
+					<SourceSettings Work="Work" Route="merged" Path="@path" Source="shown.Source" ReadOnly="ReadOnly" Name="@(isSecond ? "second input" : "first input")">
+						<DetailsNumber Id="p-scale" Label="Scale" Action="@(isSecond ? "Scale of the second input" : "Scale of the first input")" Tip="Multiplies the value before the curve." Value="@(shown.Scale ?? 1.0)" Step="0.1" ReadOnly="ReadOnly" OnDone="Work.EndStep"
+						               OnChange="value => SetInput(isSecond, input => input with { Scale = Unless(value, 1.0) }, nameof(shown.Scale))"/>
+						<DetailsNumber Id="p-offset" Label="Offset" Action="@(isSecond ? "Offset of the second input" : "Offset of the first input")" Tip="Added after scaling, before the curve." Value="@(shown.Offset ?? 0.0)" Step="0.1" ReadOnly="ReadOnly" OnDone="Work.EndStep"
+						               OnChange="value => SetInput(isSecond, input => input with { Offset = Unless(value, 0.0) }, nameof(shown.Offset))"/>
+					</SourceSettings>
+				</div>
+			}
+		</div>
+		<LiveStages RouteId="@id" Preview="preview" Simulated="stages" OutputText="DetailsText.Live" OutputTip="What the game receives: both inputs combined."/>
+		@if (source is not null)
+		{
+			<LiveSwitch RouteId="@id" Preview="preview"><DetailsSimulate Value="stages.Raw" OnChange="value => OnRaw(source, value)"/></LiveSwitch>
+		}
+		break;
+	}
+	case FineAxisRouteDto fine:
+	{
+		var text = new RouteText(document);
+		var source = RouteReading.Source(document, fine, AxisUse.Main, Work.Kinds);
+		var stages = Stages(fine);
+		var levers = fine.SwitchAxes.OrEmpty();
+		var (coarse, small, isOpen) = Split(fine, stages.Curved);
+		<DetailsStage Work="Work" RouteId="@id" View="View" ReadOnly="ReadOnly" Input="stages.Scaled" IsUnsigned="source is DeviceAxisSourceDto { Mode: AxisMode.Unsigned }"
+		              Modifier="fine.Modifier" Path="@ModifierStages.Path(document, fine, string.Empty)" OnView="StateHasChanged" Label="Curve"
+		              OnInput="change => Simulate(source, change.Value, fine.Scale, fine.Offset, change.Fine)"
+		              Put="(changed, modifier) => RouteModifier.Replace(changed, id, route => ModifierStages.Set(route, string.Empty, modifier))"/>
+		<LiveStages RouteId="@id" Preview="preview" Simulated="stages with { Output = coarse }" OutputText="DetailsText.Live" OutputTip="What the coarse output receives."/>
+		<div class="stages parts" id="fine-parts" title="Where the value goes for the simulated input. The page doesn't keep the lag between the two that the running profile has.">
+			<div><div class="d small">Coarse</div><div class="m" id="fine-coarse">@DetailsText.Live(coarse)</div></div>
+			<div><div class="d small">Fine</div><div class="m" id="fine-fine">@DetailsText.Live(small)</div></div>
+			<div class="wide"><div class="d small">Fine output</div><div class="small" id="fine-state">@(levers.IsEmpty ? "used for small values" : isOpen ? "lever pulled: used for small values" : "lever not pulled far enough")</div></div>
+		</div>
+		@if (source is not null)
+		{
+			<LiveSwitch RouteId="@id" Preview="preview"><DetailsSimulate Value="stages.Raw" OnChange="value => OnRaw(source, value)"/></LiveSwitch>
+		}
+		@if (fine.Source is not IUnsupportedDto)
+		{
+			<div class="four settings" id="settings">
+				<SourceSettings Work="Work" Route="fine" Source="fine.Source" ReadOnly="ReadOnly">
+					<DetailsNumber Id="p-scale" Label="Scale" Tip="Multiplies the value before the curve." Value="@(fine.Scale ?? 1.0)" Step="0.1" ReadOnly="ReadOnly" OnDone="Work.EndStep"
+					               OnChange="value => Set(fine with { Scale = Unless(value, 1.0) }, nameof(fine.Scale))"/>
+					<DetailsNumber Id="p-offset" Label="Offset" Tip="Added after scaling, before the curve." Value="@(fine.Offset ?? 0.0)" Step="0.1" ReadOnly="ReadOnly" OnDone="Work.EndStep"
+					               OnChange="value => Set(fine with { Offset = Unless(value, 0.0) }, nameof(fine.Offset))"/>
+				</SourceSettings>
+			</div>
+		}
+		<div class="four settings" id="fine-settings">
+			<DetailsNumber Id="f-scale" Label="Fine share" Tip="The part of the travel of the coarse output that the whole fine output stands for. Values up to this go to the fine output. The binding of the fine output in the game needs the same scale." Value="fine.FineScale" Step="0.01" Min="0.001" Max="1" ReadOnly="ReadOnly" OnDone="Work.EndStep"
+			               OnChange="value => Set(fine with { FineScale = value ?? RouteKinds.FineScale }, nameof(fine.FineScale))"/>
+			<DetailsNumber Id="f-deadzone" Label="Fine deadzone" Tip="While the fine output is used, values below this part of its range are sent as its exact center, so that a stick at rest sends nothing." Value="@(fine.FineDeadzone ?? 0.0)" Step="0.01" Min="0" Max="0.99" ReadOnly="ReadOnly" OnDone="Work.EndStep"
+			               OnChange="value => Set(fine with { FineDeadzone = Unless(value, 0.0) }, nameof(fine.FineDeadzone))"/>
+			<DetailsNumber Id="f-hysteresis" Label="Hysteresis" Tip="Keeps the value from going back and forth between the two outputs at the border: the fine output is used again only this much below it." Value="fine.Hysteresis" Usual="RouteKinds.Hysteresis" Step="0.05" Min="0" Max="0.99" ReadOnly="ReadOnly" OnDone="Work.EndStep"
+			               OnChange="value => Set(fine with { Hysteresis = Unless(value, RouteKinds.Hysteresis) }, nameof(fine.Hysteresis))"/>
+			@* Without a lever nothing is compared with it. *@
+			@if (!levers.IsEmpty || fine.SwitchThreshold is not null)
+			{
+				<DetailsNumber Id="f-threshold" Label="Lever from" Tip="How far a lever has to be pulled before the fine output is used." Value="fine.SwitchThreshold" Usual="RouteKinds.SwitchThreshold" Step="0.05" Min="0.001" Max="1" ReadOnly="ReadOnly" OnDone="Work.EndStep"
+				               OnChange="value => Set(fine with { SwitchThreshold = Unless(value, RouteKinds.SwitchThreshold) }, nameof(fine.SwitchThreshold))"/>
+			}
+		</div>
+		<div class="picker" id="fine-levers">
+			<span class="d small blend-title">@(levers.IsEmpty ? "The fine output is used whenever the value is small enough" : "The fine output is used only while one of these is pulled")</span>
+			@for (var index = 0; index < levers.Length; index++)
+			{
+				var at = index;
+				var end = levers[at] is AxisValueDto axis ? text.Source(axis.Source) : Endpoint.Plain(ModifierStages.Name(document, levers[at], text));
+				<span class="with-links">
+					<PickerButton Id="@($"fine-lever-{at.ToString(CultureInfo.InvariantCulture)}")" Action="@($"Change the lever {end.Name} of the fine output…")" Class="b pick-what" Title="Click to choose another lever." Of="end" Disabled="ReadOnly"
+					              Page="() => PickerBlend.Lever(Work, lever => SetLevers(lever.Prepare, all => all.SetItem(at, lever.Value)))">@end.Name</PickerButton>
+					<ControlLink End="end" IsIcon="true"/>
+				</span>
+				<button class="q" id="@($"fine-lever-remove-{at.ToString(CultureInfo.InvariantCulture)}")" data-action="@($"No longer {end.Name} for the fine output")" title="This lever no longer switches to the fine output." disabled="@ReadOnly"
+				        @onclick="() => SetLevers(null, all => all.RemoveAt(at))">Remove</button>
+			}
+			<PickerButton Id="fine-lever-add" Action="Add a lever that switches to the fine output…" Class="q" Title="The fine output is then used only while this lever is pulled far enough, such as a zoom lever." Disabled="ReadOnly"
+			              Page="() => PickerBlend.Lever(Work, lever => SetLevers(lever.Prepare, all => all.Add(lever.Value)))">@(levers.IsEmpty ? "Only while a lever is pulled…" : "or…")</PickerButton>
+		</div>
+		//TODO: who takes over a value above the fine share while the lever is pulled is the owner's open decision. The library hands it to the coarse output; the page offers no choice.
+		break;
+	}
+	case AbsoluteRelativeRouteDto relative:
+	{
+		var source = RouteReading.Source(document, relative, AxisUse.Main, Work.Kinds);
+		var raw = source is null ? 0.0 : Raw(source);
+		var normalized = source is null ? double.NaN : AxisMath.Normalize(raw, source);
+		var isOne = relative.Increase == relative.Decrease;
+		var isReset = relative.ResetWhileInputAtMinimum == true;
+		<p class="d note" id="route-note">@(isOne
+			? "The input says where the value of the game should be. Both ways go to one output: it rests in its center and is pushed up or down until the value is there."
+			: "The input says where the value of the game should be. One output is pushed to raise the value and the other to lower it, until the value is there.")</p>
+		<div class="stages parts" id="relative-parts" title="Where the simulated input says the value should be. How the outputs are pushed to get there depends on time, which only the running profile has.">
+			<div><div class="d small">Raw</div><div class="m">@DetailsText.Live(raw)</div></div>
+			<div><div class="d small">Normalized</div><div class="m">@DetailsText.Live(normalized)</div></div>
+			<div class="wide"><div class="d small">Goes to</div><div class="m live" id="relative-target">@DetailsText.Live(Target(relative, normalized))</div></div>
+		</div>
+		@if (source is not null)
+		{
+			<LiveSwitch RouteId="@id" Preview="preview"><DetailsSimulate Value="raw" OnChange="value => OnRaw(source, value)"/></LiveSwitch>
+		}
+		@if (relative.Source is not IUnsupportedDto)
+		{
+			<div class="four settings" id="settings">
+				<SourceSettings Work="Work" Route="relative" Source="relative.Source" ReadOnly="ReadOnly"/>
+			</div>
+		}
+		<div class="relative-checks" id="relative-checks">
+			<label class="check" title="For a game that forgets the value when the input is at its lowest, such as a zoom that ends when its button is released: the count of the route then starts from the lowest again.">
+				<input id="r-reset" type="checkbox" data-action="@(isReset ? "Keep the count while the input is at its lowest" : "Back to lowest while the input is at its lowest")" disabled="@ReadOnly"
+				       @bind:get="isReset" @bind:set="value => Set(relative with { ResetWhileInputAtMinimum = value ? true : null })"/>Back to lowest while the input is at its lowest</label>
+		</div>
+		@foreach (var group in RelativeFields.Groups)
+		{
+			// A setting that can't matter is not shown, unless the file has a value for it: that one can be seen and cleared.
+			var fields = group.Fields.Where(field => field.Get(relative) is not null || (!field.IsForTwoOutputs || !isOne) && (field.Name != "resumeDelayAfterMinimumMs" || isReset)).ToList();
+			if (fields.Count == 0)
+			{
+				continue;
+			}
+
+			var groupId = $"relative-{group.Title.ToLowerInvariant().Replace(' ', '-')}";
+			var set = group.Fields.Count(field => field.Get(relative) is not null) + (group.IsMore && relative.SuppressOpposingPulseUntilSourceReverses is not null ? 1 : 0);
+			var isOpen = !group.IsMore || (_Open.TryGetValue(group.Title, out var chosen) ? chosen : set > 0);
+			<div class="relative-group @(isOpen ? "open" : null)" id="@groupId">
+				@if (group.IsMore)
+				{
+					<button class="q group-head" id="@($"{groupId}-head")" aria-expanded="@(isOpen ? "true" : "false")" data-action="@($"{(isOpen ? "Hide" : "Show")}: {group.Title.ToLowerInvariant()}")" title="@group.Tip"
+					        @onclick="() => { _Open[group.Title] = !isOpen; }">@(isOpen ? "▾" : "▸") @group.Title@(set > 0 ? $" · {set.ToString(CultureInfo.InvariantCulture)} set" : null)</button>
+				}
+				else
+				{
+					<div class="group-head" title="@group.Tip">@group.Title</div>
+				}
+				@* A closed group keeps its fields on the page, so that the search finds them. It opens when one of them gets the focus. *@
+				<div class="four two settings group-body" @onfocusin="() => { if (!isOpen) { _Open[group.Title] = true; } }">
+					@foreach (var field in fields)
+					{
+						<DetailsNumber @key="field.Name" Id="@field.Id" Label="@field.Label" Tip="@field.Tip" Value="field.Get(relative)" Usual="field.Usual" Step="field.Step" Min="field.Min" Max="field.Max" ReadOnly="ReadOnly" OnDone="Work.EndStep"
+						               OnChange="value => Set(RelativeFields.With(relative, field, value), field.Name)"/>
+					}
+					@if (group.IsMore)
+					{
+						var isSuppressed = relative.SuppressOpposingPulseUntilSourceReverses == true;
+						<label class="check wide" title="The route never pushes against the way the input moved last. Only when the input turns around, it pushes the other way.">
+							<input id="r-suppress" type="checkbox" data-action="@(isSuppressed ? "Allow pushes against the way the input moved" : "Never push against the way the input moved")" disabled="@ReadOnly"
+							       @bind:get="isSuppressed" @bind:set="value => Set(relative with { SuppressOpposingPulseUntilSourceReverses = value ? true : null })"/>Never push against the way the input moved</label>
+					}
+				</div>
+			</div>
+		}
+		break;
+	}
+}
+<LiveUnapplied RouteId="@Route.Id" Preview="preview"/>
+
+@code {
+	// The route whose second input is shown.
+	private string? _Second;
+
+	// The groups somebody opened.
+	private readonly Dictionary<string, bool> _Open = [];
+
+	[CascadingParameter] public LiveValues? Values { get; set; }
+
+	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+	[Parameter, EditorRequired] public RouteDto Route { get; set; } = null!;
+	[Parameter, EditorRequired] public StageView View { get; set; } = null!;
+
+	/// <summary>Where the page pretends an input is, from -1 to 1.</summary>
+	[Parameter, EditorRequired] public Func<AxisSourceDto, double> Raw { get; set; } = null!;
+
+	[Parameter, EditorRequired] public Action<AxisSourceDto, double> OnRaw { get; set; } = null!;
+
+	[Parameter] public bool ReadOnly { get; set; }
+
+	protected override void OnParametersSet()
+	{
+		// A link to the curve of the second input opens that one.
+		if (Work.Stage is { } stage && stage.RouteId == Route.Id && !ReferenceEquals(stage, _Stage))
+		{
+			_Second = stage.Has(ModifierSlots.Second) ? Route.Id : null;
+		}
+
+		_Stage = Work.Stage;
+	}
+
+	private StageRequest? _Stage;
+
+	// The library's usual value stays out of the file.
+	private static double? Unless(double? value, double usual) => value == usual ? null : value;
+
+	private static string MergeTip(MergeMode mode) => mode switch
+	{
+		MergeMode.Sum => "The two values added, such as two pedals that push against each other.",
+		MergeMode.Average => "Halfway between the two values.",
+		MergeMode.Min => "The smaller of the two values.",
+		MergeMode.Max => "The larger of the two values.",
+		MergeMode.Multiply => "One value times the other: one of them scales the other.",
+		_ => string.Empty,
+	};
+
+	// As in the library's merge.
+	private static double Merge(MergeMode mode, double first, double second) => mode switch
+	{
+		MergeMode.Average => (first + second) * 0.5,
+		MergeMode.Min => Math.Min(first, second),
+		MergeMode.Max => Math.Max(first, second),
+		MergeMode.Multiply => first * second,
+		_ => first + second,
+	};
+
+	private AxisStages Stages(MergedAxisRouteDto merged, string path)
+	{
+		var input = path == RouteSources.Second ? merged.Second : merged.First;
+		return Stages(RouteReading.Source(Work.Document, merged, path, Work.Kinds), input.Scale, input.Offset, input.Modifier);
+	}
+
+	private AxisStages Stages(FineAxisRouteDto fine) =>
+		Stages(RouteReading.Source(Work.Document, fine, AxisUse.Main, Work.Kinds), fine.Scale, fine.Offset, fine.Modifier);
+
+	private AxisStages Stages(AxisSourceDto? source, double? scale, double? offset, ModifierDto? modifier)
+	{
+		if (source is null or IUnsupportedDto)
+		{
+			return new(double.NaN, double.NaN, double.NaN, double.NaN, double.NaN);
+		}
+
+		var raw = Raw(source);
+		var normalized = AxisMath.Normalize(raw, source);
+		var scaled = normalized * (scale ?? 1.0) + (offset ?? 0.0);
+		var curved = StageMath.Apply(Work.Document, modifier, scaled, View.Inputs);
+		return new(raw, normalized, scaled, curved, Math.Clamp(curved, -1.0, 1.0));
+	}
+
+	/// <summary>Which of the two outputs gets the value, as the library's fine axis decides it, without its hysteresis.</summary>
+	private (double Coarse, double Fine, bool IsOpen) Split(FineAxisRouteDto fine, double value)
+	{
+		var levers = fine.SwitchAxes.OrEmpty();
+		var pulled = levers.IsEmpty ? 1.0 : levers.Max(lever => StageMath.Apply(Work.Document, lever, 0.0, View.Inputs));
+		var isOpen = levers.IsEmpty || pulled >= (fine.SwitchThreshold ?? RouteKinds.SwitchThreshold);
+		if (double.IsNaN(value) || !isOpen || Math.Abs(value) > fine.FineScale || fine.FineScale <= 0.0)
+		{
+			return (Math.Clamp(value, -1.0, 1.0), 0.0, isOpen);
+		}
+
+		var small = value / fine.FineScale;
+		return (0.0, Math.Abs(small) < (fine.FineDeadzone ?? 0.0) ? 0.0 : small, isOpen);
+	}
+
+	/// <summary>Where the input says the value should be.</summary>
+	private static double Target(AbsoluteRelativeRouteDto relative, double input)
+	{
+		var (low, high) = (relative.SourceInputMinimum ?? 0.0, relative.SourceInputMaximum ?? 1.0);
+		var (from, to) = (relative.Minimum ?? 0.0, relative.Maximum ?? 1.0);
+		if (from > to)
+		{
+			(from, to) = (to, from);
+		}
+
+		var share = high == low ? 0.0 : Math.Clamp((input - low) / (high - low), 0.0, 1.0);
+		return from + (to - from) * share;
+	}
+
+	private void Simulate(AxisSourceDto? source, double scaled, double? scale, double? offset, bool fine)
+	{
+		if (source is not null)
+		{
+			OnRaw(source, Math.Round(DetailsInput.Raw(scaled, source, scale ?? 1.0, offset ?? 0.0), fine ? 3 : 2));
+		}
+	}
+
+	private void Set(RouteDto changed, string? field = null) =>
+		Work.Edit(document => RouteModifier.Replace(document, changed.Id, before => RouteReading.WithChoice(document, before, changed)),
+			field is null ? null : $"route.{field}:{changed.Id}");
+
+	private void SetMode(MergedAxisRouteDto merged, string? value)
+	{
+		if (Enum.TryParse<MergeMode>(value, out var mode))
+		{
+			Set(merged with { Mode = mode == MergeMode.Sum ? null : mode });
+		}
+	}
+
+	private void SetInput(bool second, Func<MergedInputDto, MergedInputDto> change, string field)
+	{
+		var id = Route.Id;
+		Work.Edit(document => RouteModifier.Replace(document, id, route => route is not MergedAxisRouteDto merged ? route
+			: RouteReading.WithChoice(document, route, second ? merged with { Second = change(merged.Second) } : merged with { First = change(merged.First) })),
+			$"route.{(second ? "second" : "first")}.{field}:{id}");
+	}
+
+	private PickerPage? SetLevers(Func<ProfileDocument, ProfileDocument>? prepare, Func<ImmutableArray<ModifierDto>, ImmutableArray<ModifierDto>> change)
+	{
+		var id = Route.Id;
+		Work.Edit(document => RouteModifier.Replace(prepare?.Invoke(document) ?? document, id, route => route is not FineAxisRouteDto fine ? route
+			: fine with { SwitchAxes = change(fine.SwitchAxes.OrEmpty()) is { IsEmpty: false } levers ? levers : null }));
+		return null;
+	}
+}

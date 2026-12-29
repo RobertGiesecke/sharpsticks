@@ -317,6 +317,33 @@ public sealed partial class CustomBuildTests
 		Assert.Equal(0.02, Output(Step(session, instance)));
 	}
 
+	/// <summary>Two windows show two branches of a profile that follow the same version.</summary>
+	[Fact]
+	public async Task AReload_LeavesTheOtherBranchAlone()
+	{
+		var folder = _Custom.Create(OwnId).Folder;
+		var profile = With(Follows("1.0.0-debug.1"));
+		await Built(profile);
+		var prepared = ModifierSimulator.Prepare(profile, ((AxisRouteDto)profile.Document.Routes!.Value[0]).Modifier!);
+		var here = await OpenedAsync("here");
+		var other = await OpenedAsync("other");
+		var none = await OpenedAsync(null);
+		Edit(folder);
+		await Newest();
+
+		var state = await _Builds.ReloadAsync(profile, CancellationToken.None, "here").WaitAsync(_Patience);
+
+		Assert.Equal("1.0.0-debug.2", Loaded(state));
+		Assert.Equal((1, 0, 1), (here.Reloads, other.Reloads, none.Reloads));
+		// It still works, with the code that its branch has.
+		await other.StepAsync(new() { Value = 0.2 }, 4, CancellationToken.None).WaitAsync(_Patience);
+		await _Builds.ReloadAsync(profile, CancellationToken.None, "other").WaitAsync(_Patience);
+		Assert.Equal((1, 1, 1), (here.Reloads, other.Reloads, none.Reloads));
+
+		Task<IOpenModifier> OpenedAsync(string? branch) =>
+			_Builds.OpenAsync(prepared, ModifierListener.None with { Branch = branch }, CancellationToken.None).WaitAsync(_Patience);
+	}
+
 	[Fact]
 	public async Task ANewProgramThatDoesNotStart_ChangesNothing()
 	{

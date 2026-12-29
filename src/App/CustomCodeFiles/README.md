@@ -24,7 +24,7 @@ There are no other kinds, see [What you can't write](#what-you-cant-write).
 | `[DeriveConfig]` and the attributes for settings | Work: the build checks them and generates the code that profiles need |
 | The app builds your classes, packs them and offers them in the editor, with a form for their settings | Works |
 | The app runs profiles that use them | Works. `sharpsticks run` on the command line can't do that yet (planned) |
-| Searching nuget.org for extensions, and updating them from there | Planned |
+| Searching nuget.org for extensions, and updating them from there | Works. The app only asks nuget.org when you search or look for an update |
 
 What is planned is marked with that word below. It describes the design, and details can change.
 
@@ -37,7 +37,7 @@ dotnet build
 dotnet test
 ```
 
-To add a modifier:
+The easiest way to a new class is "New custom …" in the lists of the editor, where you choose a curve, a step or an input. It asks for a name and adds a class that works, with a test for it, for you to change. You can also do it by hand. To add a modifier:
 
 1. Copy `Extensions/MouseAssist.cs` to a new file in `Extensions` and rename the class. For a modifier without state, start with `Steps` below.
 2. Give it a new name in `[DeriveConfig]`, and change the settings, `FillDevices`, `CreateModifierRuntimeContext` and `Apply`.
@@ -46,7 +46,7 @@ To add a modifier:
 
 To add a macro step, do the same with `Extensions/Chord.cs` and `Tests/ChordTests.cs`. There you change the settings, `FillOutputs`, `CreateRuntimeAction` and `Step`.
 
-For a computed source, start with `Extensions/ButtonAxis.cs` if it is an axis, or `Extensions/BothPressed.cs` if it is a button. The tests of both are in `Tests/ComputedSourceTests.cs`. You change the settings, `FillDevices`, `CreateRuntimeSource`, and `GetValue` or `IsPressed`.
+For a computed source, start with `Extensions/ButtonAxis.cs` if it is an axis, or `Extensions/BothPressed.cs` if it is a button. Their tests are `Tests/ButtonAxisTests.cs` and `Tests/BothPressedTests.cs`. You change the settings, `FillDevices`, `CreateRuntimeSource`, and `GetValue` or `IsPressed`.
 
 New `.cs` files belong to their project without being listed anywhere.
 
@@ -61,7 +61,7 @@ New `.cs` files belong to their project without being listed anywhere.
 | `Extensions/ButtonAxis.cs`, `Extensions/BothPressed.cs` | Examples of computed sources, an axis and a button. You can delete them, together with their tests | You |
 | `Extensions/Exports.cs` | Makes the build generate the list of your classes, see [The list of your classes](#the-list-of-your-classes). Keep it | You |
 | `Tests/Tests.csproj` | The tests. They never get into a profile, and an error in them doesn't stop one | You |
-| `Tests/MouseAssistTests.cs`, `Tests/ChordTests.cs`, `Tests/ComputedSourceTests.cs` | The tests of the examples | You |
+| `Tests/MouseAssistTests.cs`, `Tests/ChordTests.cs`, `Tests/ButtonAxisTests.cs`, `Tests/BothPressedTests.cs` | The tests of the examples | You |
 | `Directory.Build.props` | Settings of both projects, such as the .NET version and the C# version | You |
 | `Directory.Packages.props` | The versions of all packages, except those of SharpSticks | You |
 | `SharpSticks.Packages.props` | The versions of the SharpSticks packages | **SharpSticks.** Your changes here get lost |
@@ -328,9 +328,10 @@ bool IsPressed(InputFrame frame)
 
 ### What can use it
 
-Routes of axes, buttons and macros can, and so can the controls of modes and the settings of your modifiers. These can't:
+Routes of axes, buttons and macros can, and so can the controls of modes, the states of a profile, the settings of your modifiers and other computed sources. One that reads another gets its value of the same frame. If they lead back to each other, the profile has the problem `computed.cycle`.
 
-- Another computed source. It can only read real inputs.
+These can't use it:
+
 - The button that recenters the mouse.
 - Fine axis routes, absolute-to-relative routes, and a modifier of the kind `axisValue`. They only take the axis of a device.
 
@@ -512,6 +513,8 @@ Two different classes with the same name in `[DeriveConfig]` can't be in one lis
 
 A SharpSticks script in C# can use these classes too, or have classes like them. To export it as a profile, pass the list that the build generates to `BuildAndRunAsConsole`: `CustomTypes = CustomTypes.All`. If the classes are from this solution, it is `{{namespace}}.CustomTypes.All`. Without it, the profile gets placeholders in their place, which don't work.
 
+The app can also make an extension from a single `.cs` file with such classes, if it has no main program: on the **Profile** tab, **Add extension…** and then the path of the file. When the file has changed, **Pack again** makes a new version of it.
+
 ## Building and saving
 
 `dotnet build` builds both projects. `dotnet build Extensions` builds only what goes into profiles. You need these only for yourself and for the tests, because the app does its own builds:
@@ -561,10 +564,16 @@ A macro step is tested in the same way. This is `Tests/ChordTests.cs`:
 - Press the button, process a frame, and look at the output. A macro starts in the frame that sees the button change.
 - For a step that sends keys or mouse input, set `InputSynthesizer = new FakeInputSynthesizer()` next to `Routes`. Nothing is really pressed. `FakeInputSynthesizer.Events` lists what your step has sent.
 
-For computed sources, this is `Tests/ComputedSourceTests.cs`:
+For a computed source that is an axis, this is `Tests/ButtonAxisTests.cs`:
 
 ```csharp
-{{file:ComputedSourceTests.cs}}
+{{file:ButtonAxisTests.cs}}
+```
+
+And for one that is a button, `Tests/BothPressedTests.cs`:
+
+```csharp
+{{file:BothPressedTests.cs}}
 ```
 
 - The source takes the place of the stick's axis or button: `RouteTo` makes the route right from it.
@@ -636,7 +645,7 @@ Click **Pack a release** in the editor. It puts the package, in the version of t
 dotnet pack Extensions -o ../../packages
 ```
 
-You can give that file to somebody, or publish it on nuget.org yourself. The app never publishes anything. For nuget.org, the id has to be one that nobody else has. Set a new version in the project after each release, because NuGet keeps the content of a version it has seen. Remember that whoever installs a package runs your code with their own rights.
+You can give that file to somebody, or publish it on nuget.org yourself. The app never publishes anything. For nuget.org, the id has to be one that nobody else has. Others find your package in the app by the tag `{{tag}}`, which is in the `PackageTags` of `Extensions.csproj` already. Set a new version in the project after each release, because NuGet keeps the content of a version it has seen. Remember that whoever installs a package runs your code with their own rights.
 
 Pack without `--no-build`. The build puts the id and the version into the classes.
 
@@ -666,7 +675,9 @@ Whoever adds your package to a profile is asked once on each PC whether it may r
 | `modifier.custom.unknown`, `action.custom.unknown` or `source.custom.unknown` | The profile names a class that isn't there, or one of another kind, such as a modifier where a macro step belongs |
 | `computed.unknown` | A route names an id that isn't under `computed` |
 | `computed.output` | The computed source is an axis where a button is needed, or the other way round |
-| `computed.nested` or `computed.recenter` | Something uses a computed source that can't, see [What can use it](#what-can-use-it) |
+| `computed.cycle` | Computed sources read each other in a circle. The message names them in order. One of them has to read something else |
+| `computed.recenter` | Something uses a computed source that can't, see [What can use it](#what-can-use-it) |
+| `STICKS037` | The name in `[DeriveConfig]` is one that profiles use for their own states: `axisZone`, `program` or `buttonState`. Put your own prefix before it |
 | A setting is refused with `value.range` | It is outside the range of its attribute |
 | `value.missing` | The setting is `required`, or it is `null` and its type has no `?` |
 | `value.type`, `value.option` or `value.kind` | The stored value has another type than the property, isn't one of the choices, or is a kind of axis or button that doesn't fit |

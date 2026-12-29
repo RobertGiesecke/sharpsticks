@@ -47,6 +47,10 @@ internal sealed class RunnerProcess(Process process, IDisposable? job = null) : 
 	public static RunnerProcess Start(string executable, RunnerCommand command) =>
 		command.Host is { } host ? new(Start(host, command.Arguments)) : new(Start(executable, command.Arguments));
 
+	/// <summary>Starts this program for something else than a profile.</summary>
+	/// <exception cref="System.ComponentModel.Win32Exception">It can't be started.</exception>
+	public static RunnerProcess StartSelf(string executable, string[] arguments) => new(Start(executable, arguments));
+
 	/// <summary>Starts a program for something else than a profile.</summary>
 	/// <param name="host">The program.</param>
 	/// <param name="arguments">What it does.</param>

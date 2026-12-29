@@ -1,0 +1,141 @@
+using SharpSticks.ProfileEditor;
+using SharpSticks.Profiles;
+using static SharpSticks.Tests.ProfileTestData;
+
+namespace SharpSticks.Tests;
+
+/// <summary>Modifiers with others inside: what the page works out for them, and how it makes and opens them.</summary>
+public sealed class ModifierStageTests
+{
+	private static readonly DeviceButtonSourceDto Button = new() { Device = "stick", Button = 3 };
+	private static readonly DeviceAxisSourceDto Lever = new() { Device = "stick", Axis = InputAbstractions.Axis.Z, Mode = InputAbstractions.AxisMode.Unsigned };
+	private static readonly CurveDto Half = new() { Max = 0.5 };
+	private static readonly CurveDto Quarter = new() { Max = 0.25 };
+
+	private static ProfileDocument Document(string curves = "") => ProfileJson.Parse(Json(AxisRoute(), curves: curves));
+
+	private static StageInputs Inputs(double lever = 0.0, bool held = false) => new(_ => lever, _ => held);
+
+	[Fact]
+	public void NoModifier_IsAStraightLine_AndACurveIsItsCurve()
+	{
+		var document = Document();
+		Assert.Equal(0.6, StageMath.Apply(document, null, 0.6, StageInputs.AtRest), 6);
+		Assert.Equal(0.3, StageMath.Apply(document, Half, 0.6, StageInputs.AtRest), 6);
+	}
+
+	[Fact]
+	public void OnlyWhile_UsesOneSideOrTheOther()
+	{
+		var document = Document();
+		var modifier = ModifierStages.WhileHeld(Half, Button) with { Pressed = Quarter };
+		Assert.Equal(0.5, StageMath.Apply(document, modifier, 1.0, Inputs()), 6);
+		Assert.Equal(0.25, StageMath.Apply(document, modifier, 1.0, Inputs(held: true)), 6);
+	}
+
+	[Fact]
+	public void WrappingInOnlyWhile_KeepsWhatWasThere_ForWhenTheButtonIsNotHeld()
+	{
+		var wrapped = ModifierStages.WhileHeld(Half, Button);
+		Assert.Equal([Button], wrapped.Buttons);
+		Assert.Same(Half, wrapped.NotPressed);
+		Assert.Null(wrapped.Pressed);
+		Assert.Same(Half, ModifierStages.WithoutButtons(wrapped));
+	}
+
+	[Fact]
+	public void ValueOf_TakesTheOtherAxis_AndThenItsOwnModifier()
+	{
+		var document = Document();
+		var modifier = ModifierStages.ValueOf(Lever) with { Modifier = Half };
+		Assert.Equal(0.4, StageMath.Apply(document, modifier, -1.0, Inputs(lever: 0.8)), 6);
+	}
+
+	[Fact]
+	public void ABlend_MixesItsSidesByTheLever_WhateverTheSidesAre()
+	{
+		var document = Document();
+		var blend = new BlendedCurveDto
+		{
+			Normal = ModifierStages.WhileHeld(null, Button) with { Pressed = Quarter },
+			Precision = Half,
+			Factors = [ModifierStages.ValueOf(Lever)],
+		};
+		Assert.Equal(1.0, StageMath.Apply(document, blend, 1.0, Inputs()), 6);
+		Assert.Equal(0.5, StageMath.Apply(document, blend, 1.0, Inputs(lever: 1.0)), 6);
+		Assert.Equal(0.75, StageMath.Apply(document, blend, 1.0, Inputs(lever: 0.5)), 6);
+		Assert.Equal(0.375, StageMath.Apply(document, blend, 1.0, Inputs(lever: 0.5, held: true)), 6);
+		Assert.Equal(0.5, StageMath.Share(document, blend, Inputs(lever: 0.5)), 6);
+	}
+
+	[Fact]
+	public void ACustomSide_HasNoValueHere_UnlessItTakesNoPart()
+	{
+		var document = Document();
+		var custom = new CustomModifierDto { Type = "Wobble", Values = [] };
+		var blend = new BlendedCurveDto { Normal = Half, Precision = custom, Factors = [ModifierStages.ValueOf(Lever)] };
+		Assert.Equal(0.5, StageMath.Apply(document, blend, 1.0, Inputs()), 6);
+		Assert.True(double.IsNaN(StageMath.Apply(document, blend, 1.0, Inputs(lever: 0.5))));
+		Assert.True(double.IsNaN(StageMath.Apply(document, custom, 1.0, Inputs())));
+	}
+
+	[Fact]
+	public void ASharedEntry_IsFollowed_AndACircleEnds()
+	{
+		var document = Document(""" "soft": { "kind": "curve", "max": 0.5 }, "a": { "kind": "ref", "curve": "b" }, "b": { "kind": "ref", "curve": "a" } """);
+		Assert.Equal(0.5, StageMath.Apply(document, new CurveReferenceDto { Curve = "soft" }, 1.0, StageInputs.AtRest), 6);
+		Assert.True(double.IsNaN(StageMath.Apply(document, new CurveReferenceDto { Curve = "a" }, 1.0, StageInputs.AtRest)));
+		Assert.True(double.IsNaN(StageMath.Apply(document, new CurveReferenceDto { Curve = "gone" }, 1.0, StageInputs.AtRest)));
+	}
+
+	[Fact]
+	public void Buttons_AreAddedChangedAndRemoved()
+	{
+		var other = Button with { Button = 4 };
+		var one = ModifierStages.WhileHeld(null, Button);
+		var two = ModifierStages.WithButton(one, 1, other);
+		Assert.Equal([Button, other], two.Buttons);
+		Assert.Equal([other, other], ModifierStages.WithButton(two, 0, other).Buttons);
+		Assert.Equal([other], ModifierStages.WithButton(two, 0, null).Buttons);
+	}
+
+	[Fact]
+	public void ASideOfABlend_IsNeverMissing()
+	{
+		var blend = new BlendedCurveDto { Normal = Half, Precision = Quarter, Factors = [] };
+		Assert.Equal(new CurveDto(), ModifierStages.WithSide(blend, precision: true, null).Precision);
+		Assert.Equal(Quarter, ModifierStages.WithSide(blend, precision: false, Quarter).Normal);
+	}
+
+	[Fact]
+	public void ALink_OpensThePartsOnItsWay()
+	{
+		var document = Document(""" "soft": { "kind": "curve", "max": 0.5 } """);
+		var inner = new BlendedCurveDto { Normal = Half, Precision = new CurveReferenceDto { Curve = "soft" }, Factors = [] };
+		var modifier = ModifierStages.WhileHeld(null, Button) with { Pressed = inner };
+		var view = new StageView { Read = static _ => 0.0, Move = static (_, _) => { } };
+		view.Open(document, modifier, ["pressed", "precision"]);
+		Assert.True(view.IsHeld(modifier));
+		Assert.Contains(ModifierStages.HeldKey, view.Precision);
+		Assert.True(view.Inputs.IsHeld(modifier));
+
+		// Another link shows the first sides again.
+		view.Open(document, modifier, []);
+		Assert.False(view.IsHeld(modifier));
+	}
+
+	[Fact]
+	public void TheModifiersOfARoute_AreReadAndSetByTheirPlace()
+	{
+		var first = new MergedInputDto { Source = Lever, Modifier = Half };
+		var merged = new MergedAxisRouteDto { Id = "m", Layer = "main", First = first, Second = new() { Source = Lever }, Target = new() { Output = "vjoy", Axis = InputAbstractions.Axis.X } };
+		Assert.Same(Half, ModifierStages.Get(merged, string.Empty));
+		Assert.Null(ModifierStages.Get(merged, ModifierSlots.Second));
+		var changed = (MergedAxisRouteDto)ModifierStages.Set(merged, ModifierSlots.Second, Quarter);
+		Assert.Same(Quarter, changed.Second.Modifier);
+		Assert.Same(Half, changed.First.Modifier);
+		var document = Document() with { Routes = [merged] };
+		Assert.Equal("routes[0].second.modifier", ModifierStages.Path(document, merged, ModifierSlots.Second));
+		Assert.Equal("routes[0].first.modifier", ModifierStages.Path(document, merged, string.Empty));
+	}
+}

@@ -6,7 +6,7 @@ using SharpSticks.Generators.CustomTypes;
 namespace SharpSticks.Tests;
 
 /// <summary>[assembly: GenerateExtensionExport], with real assemblies that reference each other.</summary>
-public sealed class ExtensionExportTests
+public sealed partial class ExtensionExportTests
 {
 	private const string Export = "[assembly: GenerateExtensionExport]\n";
 

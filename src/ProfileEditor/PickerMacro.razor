@@ -4,11 +4,25 @@
 @{
 	var names = new RouteText(Work.Document);
 }
+@if (MacroRepeat.CanMatter(Route))
+{
+	<label class="macro-again" title="What happens when the input is pressed again before the steps are through.">
+		<span class="d">Pressed again while it runs</span>
+		<select class="f" id="macro-again" disabled="@ReadOnly" @bind:get="(Route.Reentry ?? MacroReentry.QueueUntilDone).ToString()" @bind:set="SetAgain">
+			@foreach (var choice in MacroRepeat.Choices)
+			{
+				<option value="@choice.Value.ToString()" title="@choice.Tip" data-action="@($"Pressed again while it runs: {choice.Text.ToLowerInvariant()}")">@choice.Text</option>
+			}
+		</select>
+	</label>
+}
+<div class="macro-lists" id="macro-steps" @onpointermove="StepMoves" @onpointerup="OnStepUp" @onpointercancel="_Drag.Cancel">
 @foreach (var isRelease in new[] { false, true })
 {
 	var steps = Steps(isRelease);
+	var listNumber = isRelease ? 1 : 0;
 	<div class="steps pick-steps" id="@ListId(isRelease)">
-		<div class="pick-steps-title">
+		<div class="pick-steps-title" style="@_Drag.TitleStyle(listNumber, steps.Length)">
 			<span class="d">@Title(isRelease)</span>
 			@if (!ReadOnly)
 			{
@@ -26,17 +40,17 @@
 			var index = number;
 			var step = steps[index];
 			var isUnsupported = step.Kind == ModeStepKind.Unsupported;
-			<div class="pick-step" data-about="@ModeSteps.About(Title(isRelease), index, step)">
-				@*TODO: drag steps with the mouse, as in the setup of a mode. That code belongs to the mode pane. *@
+			<div class="pick-step" id="@StepId(isRelease, index)" data-about="@ModeSteps.About(Title(isRelease), index, step)" style="@_Drag.Style(listNumber, index, steps.Length)"
+			     @onpointerdown="args => OnStepDown(args, listNumber, index)">
 				@* mode-grip: the page keeps its own Alt+Down away from these. *@
 				<button class="q pick-grip mode-grip" id="@GripId(isRelease, index)" disabled="@ReadOnly" aria-label="Move step" data-action="" @onkeydown="args => OnKey(args, isRelease, index)"
-				        title="Keyboard: Alt+Up or Alt+Down moves the step, also to the other list. Ctrl+D copies it.">
+				        title="Drag to reorder or move to the other list. Hold Ctrl to copy. Keyboard: Alt+Up or Alt+Down moves, Ctrl+D copies.">
 					<svg width="8" height="14" viewBox="0 0 8 14" aria-hidden="true"><path d="M1 2h2M5 2h2M1 7h2M5 7h2M1 12h2M5 12h2" stroke="currentColor" stroke-width="2"></path></svg>
 				</button>
 				@if (step.Kind is ModeStepKind.Tap or ModeStepKind.Press or ModeStepKind.Release)
 				{
 					<select class="f" aria-label="Action" data-action="what the step does" title="Tap: press briefly. Press: hold down until something releases it. Release: let go." disabled="@ReadOnly"
-					        value="@step.Kind.ToString()" @onchange="args => SetAction(isRelease, index, (string)args.Value!)">
+					        value="@step.Kind.ToString()" @onchange="args => SetAction(isRelease, index, (string)args.Value!)" @onpointerdown:stopPropagation="true">
 						<option value="Tap">Tap</option>
 						<option value="Press">Press</option>
 						<option value="Release">Release</option>
@@ -57,27 +71,39 @@
 					<PickerButton Id="@($"{ListId(isRelease)}-{index}-what")" Action="Change step…" Class="@(isUnsupported ? "b pick-what bad" : "b pick-what")" Disabled="ReadOnly"
 					              Title="@ModeSteps.ChangeHint(step)" Of="CardSubject.OfStep(names, step.Actions[0])" Page="() => Change(isRelease, index, step)">@ModeSteps.Label(step)</PickerButton>
 				}
-				<span><ControlLink End="names.Target(step.Actions[0])" IsIcon="true"/></span>
+				<span @onpointerdown:stopPropagation="true"><ControlLink End="names.Target(step.Actions[0])" IsIcon="true"/></span>
 				@if (!ReadOnly)
 				{
-					<button class="q" title="Remove this step." aria-label="Remove step" @onclick="() => Edit(isRelease, list => list.RemoveAt(index))">×</button>
+					<button class="q" title="Remove this step." aria-label="Remove step" @onclick="() => Edit(isRelease, list => list.RemoveAt(index))" @onpointerdown:stopPropagation="true">×</button>
 				}
 			</div>
 		}
 	</div>
 }
+</div>
+@if (_Drag.Shown is { } moved && Steps(moved.List == 1) is var from && moved.Index < from.Length)
+{
+	<div class="mode-ghost" id="macro-ghost" style="@_Drag.GhostStyle">@(moved.IsCopy ? "Copy: " : "Move: ")@from[moved.Index].Text @from[moved.Index].What</div>
+}
 @if (Work.Step is { IsOfMode: false } selected && selected.Owner == Route.Id)
 {
 	<CustomStepForm Work="Work" ReadOnly="ReadOnly"/>
 }
-@*TODO: what happens when the input is pressed again while the steps still run (MacroRouteDto.Reentry). The prototype has no place for it. *@
 
 @code {
 	private string? _FocusNext;
+	private StepDrag _Drag = null!;
+
+	// No handler without a drag. Otherwise the pane would render for every move of the mouse over it.
+	private EventCallback<PointerEventArgs> StepMoves =>
+		_Drag.Press is null ? default : EventCallback.Factory.Create<PointerEventArgs>(this, args => _Drag.Move(Js, args));
 
 	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
 	[Parameter, EditorRequired] public MacroRouteDto Route { get; set; } = null!;
 	[Parameter] public bool ReadOnly { get; set; }
+
+	protected override void OnInitialized() =>
+		_Drag = new("macro-steps", static list => ListId(list == 1), static (list, index) => StepId(list == 1, index), () => [Steps(false).Length, Steps(true).Length]);
 
 	protected override void OnAfterRender(bool firstRender)
 	{
@@ -116,44 +142,90 @@
 	private void SetAction(bool isRelease, int index, string kind) =>
 		Edit(isRelease, list => list.SetItem(index, ModeSteps.WithKind(list[index], Enum.Parse<ModeStepKind>(kind))));
 
+	private void SetAgain(string? value)
+	{
+		if (Enum.TryParse<MacroReentry>(value, out var again))
+		{
+			Edit((_, macro) => MacroRepeat.With(macro, again));
+		}
+	}
+
+	/// <param name="toIndex">The place in the target list before the step is taken out of its own.</param>
+	/// <returns>Where the step is now, or null if it stayed.</returns>
+	private int? MoveStep(bool isRelease, int index, bool toRelease, int toIndex, bool copy)
+	{
+		if (ModeSteps.Landing(isRelease ? 1 : 0, index, toRelease ? 1 : 0, toIndex, copy) is not { } at)
+		{
+			return null;
+		}
+
+		Edit((document, macro) =>
+		{
+			var step = Steps(document, macro, isRelease)[index];
+			if (!copy)
+			{
+				macro = With(macro, isRelease, Steps(document, macro, isRelease).RemoveAt(index));
+			}
+
+			var target = Steps(document, macro, toRelease);
+			return With(macro, toRelease, target.Insert(Math.Min(at, target.Length), step));
+		});
+		return at;
+	}
+
 	private void OnKey(KeyboardEventArgs args, bool isRelease, int index)
 	{
-		var steps = Steps(isRelease);
-		var step = steps[index];
-		var (toRelease, to) = (isRelease, index);
-		switch (args)
+		var last = Steps(isRelease).Length - 1;
+		var (toRelease, toIndex, copy) = args switch
 		{
-			case { CtrlKey: true, Key: "d" or "D" }:
-				to = index + 1;
-				Edit(isRelease, list => list.Insert(to, step));
-				break;
-			case { AltKey: true, Key: "ArrowUp" } when index > 0:
-				to = index - 1;
-				Edit(isRelease, list => list.RemoveAt(index).Insert(to, step));
-				break;
-			case { AltKey: true, Key: "ArrowDown" } when index < steps.Length - 1:
-				to = index + 1;
-				Edit(isRelease, list => list.RemoveAt(index).Insert(to, step));
-				break;
+			{ CtrlKey: true, Key: "d" or "D" } => (isRelease, index + 1, true),
+			{ AltKey: true, Key: "ArrowUp" } when index > 0 => (isRelease, index - 1, false),
 			// At the end of a list the step goes on into the other one.
-			case { AltKey: true, Key: "ArrowUp" } when isRelease:
-			case { AltKey: true, Key: "ArrowDown" } when !isRelease:
-				toRelease = !isRelease;
-				to = toRelease ? 0 : Steps(toRelease).Length;
-				Edit((document, macro) => With(With(macro, isRelease, Steps(document, macro, isRelease).RemoveAt(index)),
-					toRelease, Steps(document, macro, toRelease).Insert(to, step)));
-				break;
-			case { AltKey: true, Key: "ArrowUp" or "ArrowDown" }:
-				break;
-			default:
-				return;
+			{ AltKey: true, Key: "ArrowUp" } when isRelease => (false, Steps(false).Length, false),
+			{ AltKey: true, Key: "ArrowDown" } when index < last => (isRelease, index + 2, false),
+			{ AltKey: true, Key: "ArrowDown" } when !isRelease => (true, 0, false),
+			_ => (isRelease, -1, false),
+		};
+		if (args.Key == "Escape")
+		{
+			_Drag.Cancel();
+		}
+
+		if (toIndex < 0)
+		{
+			if (args is { AltKey: true, Key: "ArrowUp" or "ArrowDown" })
+			{
+				ModeDom.PreventDefault(Js);
+			}
+
+			return;
 		}
 
 		ModeDom.PreventDefault(Js);
-		_FocusNext = GripId(toRelease, to);
+		if (MoveStep(isRelease, index, toRelease, toIndex, copy) is { } at)
+		{
+			_FocusNext = GripId(toRelease, at);
+		}
+	}
+
+	private void OnStepDown(PointerEventArgs args, int list, int index)
+	{
+		if (!ReadOnly)
+		{
+			_Drag.Down(args, list, index);
+		}
+	}
+
+	private void OnStepUp(PointerEventArgs args)
+	{
+		if (_Drag.Up(args) is { Target: { } target } drag)
+		{
+			MoveStep(drag.List == 1, drag.Index, target == 1, drag.TargetIndex, drag.IsCopy);
+		}
 	}
 
 	private static string Title(bool isRelease) => isRelease ? "On release" : "On press";
 	private static string ListId(bool isRelease) => isRelease ? "macro-release" : "macro-press";
+	private static string StepId(bool isRelease, int index) => $"{ListId(isRelease)}-{index}";
 	private static string GripId(bool isRelease, int index) => $"{ListId(isRelease)}-{index}-grip";
 }

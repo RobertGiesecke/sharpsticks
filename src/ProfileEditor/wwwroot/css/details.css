@@ -24,6 +24,21 @@
 .ss aside .curve-graph { width: calc(100% - 24px); height: auto; aspect-ratio: 388 / 268; margin: 4px 12px 0; display: block; background: var(--bg); touch-action: none; user-select: none; cursor: crosshair; flex: none; }
 .ss aside .four { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; padding: 8px 12px; }
 .ss aside .settings { align-items: end; }
+.ss aside .two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.ss aside .route-kind { display: grid; grid-template-columns: 52px 1fr; gap: 6px 8px; padding: 8px 12px 0; align-items: center; }
+.ss aside .names.long { --room: (100% - 98px); grid-template-columns: 62px minmax(min(var(--n1) * 1px, var(--room) * var(--n1) / var(--sum)), 1fr) minmax(min(var(--n2) * 1px, var(--room) * var(--n2) / var(--sum)), max-content) auto; }
+.ss aside .route-kind:has(+ .names.long) { grid-template-columns: 62px 1fr; }
+.ss aside .merge-tip { align-self: center; }
+.ss aside .stages.parts { grid-template-columns: repeat(4, minmax(0, 1fr)); border-top: 0; }
+.ss aside .stages.parts .wide { grid-column: span 2; }
+.ss aside .stage-head .stage-move { flex: 1 1 80px; min-width: 60px; accent-color: var(--live); }
+.ss aside .relative-checks { padding: 0 12px; }
+.ss aside .relative-group > .group-head { display: block; padding: 6px 12px 0; font-weight: 600; text-align: left; }
+.ss aside .relative-group:not(.open) > .group-body { height: 0; padding-top: 0; padding-bottom: 0; overflow: hidden; }
+.ss aside .input-block { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+.ss aside .input-block .with-links { gap: 8px; }
+.ss aside .input-block-output { display: flex; gap: 8px; align-items: center; }
+.ss aside .input-block p { margin: 0; }
 .ss aside .check { display: flex; gap: 6px; align-items: center; height: 24px; }
 .ss aside .check input { margin: 0; }
 .ss aside #lever-links { min-width: 108px; }
@@ -44,7 +59,9 @@
 /* The help of a custom type keeps the empty lines between its paragraphs. */
 .ss aside .note { margin: 0; padding: 8px 12px; white-space: pre-line; }
 .ss aside .zones { padding: 4px 12px 12px; display: flex; flex-direction: column; gap: 8px; }
-.ss aside .zones svg { width: 100%; height: auto; aspect-ratio: 388 / 62; display: block; background: var(--bg); touch-action: none; user-select: none; cursor: ew-resize; }
+.ss aside .zones > svg { width: 100%; height: auto; aspect-ratio: 388 / 62; display: block; background: var(--bg); touch-action: none; user-select: none; }
+.ss aside .zones .zone-edge { cursor: ew-resize; }
+.ss aside .zones .zone-input { cursor: crosshair; }
 .ss aside .zone { display: grid; grid-template-columns: 84px minmax(0, 1fr) auto 56px; gap: 8px; align-items: center; }
 .ss aside .steps { padding: 8px 12px 0; }
 .ss aside .step { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 8px; height: 24px; align-items: center; }

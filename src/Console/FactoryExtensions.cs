@@ -71,6 +71,7 @@ public static class FactoryExtensions
 			Name = options.Name,
 			Routes = options.Routes,
 			Layers = options.Layers,
+			ReadBack = options.ReadBack,
 			CustomTypes = options.CustomTypes,
 			Script = ExportCommand.ScriptName,
 			Library = ExportCommand.LibraryVersion,
@@ -162,6 +163,8 @@ public static class FactoryExtensions
 			ConnectedDevices = o.ConnectedDevices ?? [.. joystickDevices!],
 			Routes = o.Routes,
 			Layers = o.Layers,
+			PossibleCircles = o.PossibleCircles,
+			ReadBack = o.ReadBack,
 		};
 
 

@@ -1,0 +1,14 @@
+@* The button of a selected input or output that adds a route for it. The search has the same as "Add route with this input…". *@
+@if (Control is not (null or HatSourceDto))
+{
+	<button class="b nm" id="control-add" data-action="" title="Add a route for it in the mode you are editing. (Enter, if it has none)" @onclick="() => OnAdd.InvokeAsync(Control)">Add route in @ModeTree.Name(Work.Layer)</button>
+}
+
+@code {
+	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+
+	/// <summary>What a route has as its source or target for the control, see <see cref="ControlLine.Control"/>.</summary>
+	[Parameter, EditorRequired] public object? Control { get; set; }
+
+	[Parameter] public EventCallback<object> OnAdd { get; set; }
+}

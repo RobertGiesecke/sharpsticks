@@ -1,0 +1,352 @@
+@* Where the devices of the profile are kept: in the profile, or in a file that several profiles share. Choosing a file
+   pairs the devices by hardware and shows what that changes, before anything is written (library design, "Sharing
+   devices between profiles"). *@
+@using System.Net.WebSockets
+@using Microsoft.JSInterop
+@inject IJSRuntime Js
+@implements IDisposable
+<label class="dv-file" title="Where names, neutral positions, pictures, zones and IDs of your devices are kept. A shared file can be used by several profiles. Choosing a file adds what only this profile has; where both have a setting, the file wins. Choosing This profile makes a copy of its own.">
+	<span class="d">Device settings saved in</span>
+	<select class="f" id="devices-file" @key="_SelectKey" data-action="where the device settings are saved" data-about="@(Current ?? "This profile")" disabled="@(Host is null)" value="@(Current ?? string.Empty)" @onchange="OnChoose">
+		<option value="">This profile</option>
+		@foreach (var file in Shared.Files)
+		{
+			<option value="@file.Name">@file.Name</option>
+		}
+		@if (Current is { } missing && !Shared.Files.Any(file => IsFile(file, missing)))
+		{
+			<option value="@missing">@missing (missing)</option>
+		}
+		<option value="@New">New shared file…</option>
+	</select>
+</label>
+@if (_Join is { } join)
+{
+	// Where the file says nothing, the profile's setting is added to it, as with everything else.
+	var all = DeviceFileJoin.Differences(join.Own, join.Theirs, join.Pairs);
+	var differences = all.Where(static difference => difference.InFile is not null).ToList();
+	var settings = all.Where(static difference => difference.InFile is null).ToList();
+	var confirm = join.Pairs.Where(pair => GroupOf(pair) == Group.Confirm).ToList();
+	var added = join.Pairs.Where(pair => GroupOf(pair) == Group.Added).ToList();
+	var same = join.Pairs.Where(pair => GroupOf(pair) == Group.Same).ToList();
+	<div class="dv-back" @onpointerdown="Cancel">
+		<div class="dv-picker dv-join" role="dialog" aria-label="Save the device settings in @join.Shown" id="devices-join" tabindex="-1"
+		     @onpointerdown:stopPropagation="true" @onkeydown="OnKey" @onkeydown:stopPropagation="true">
+			<div class="dv-join-head"><b>Save the device settings in @join.Shown</b>
+				<span class="d">@(join.File is null
+					? "The file gets the devices of this profile. Other profiles can use it then."
+					: "Devices are paired by their hardware. Where both have a setting, the file wins. What only this profile has is added to the file.")</span>
+				@if (_Failure is not null)
+				{
+					<span class="bad" id="devices-join-failure">@_Failure</span>
+				}
+			</div>
+			<div class="dv-join-list">
+				@if (differences.Count > 0)
+				{
+					<div class="d small dv-section" data-group="differs">Differs: rests at</div>
+					@foreach (var difference in differences)
+					{
+						<div class="dv-join-row" data-differs="@difference.Alias/@difference.Axis">
+							<span class="nm">@NameOf(join.Own, difference.Alias) · @AxisLabel(join.Own, difference.Alias, difference.Axis)</span>
+							<span class="nm"><span class="d">here</span> @Rest(difference.InProfile) <span class="d">→ in the file</span> <b>@Rest(difference.InFile)</b></span>
+						</div>
+					}
+					<div class="d dv-join-note">The file wins: routes and levers that follow these axes read them as the file says.</div>
+				}
+				@if (confirm.Count > 0)
+				{
+					<div class="d small dv-section" data-group="confirm">Paired, please confirm</div>
+					@foreach (var pair in confirm)
+					{
+						@Row(join, pair)
+					}
+				}
+				@if (added.Count + settings.Count > 0)
+				{
+					<div class="d small dv-section" data-group="added">Added to the file</div>
+					@foreach (var pair in added)
+					{
+						@Row(join, pair)
+					}
+					@foreach (var setting in settings)
+					{
+						<div class="dv-join-row" data-setting="@setting.Alias/@setting.Axis">
+							<span class="nm">@NameOf(join.Own, setting.Alias) · @AxisLabel(join.Own, setting.Alias, setting.Axis)</span>
+							<span class="nm"><span class="d">rests at</span> @Rest(setting.InProfile)<span class="d">, which the file doesn’t say yet</span></span>
+						</div>
+					}
+				}
+				@if (same.Count > 0)
+				{
+					<div class="d small dv-section" data-group="same">Same hardware, already in the file</div>
+					@foreach (var pair in same)
+					{
+						@Row(join, pair)
+					}
+				}
+				@if (join.Pairs.IsEmpty)
+				{
+					<p class="d ctl-empty">This profile has no input devices of its own. It gets those of the file.</p>
+				}
+			</div>
+			<div class="dv-join-foot">
+				<button class="b on" id="devices-join-use" data-action="Use the file" disabled="@_IsBusy" title="Write what is added to @join.Shown, then let this profile use the devices of the file. Undo brings the profile's own devices back." @onclick="UseAsync">Use the file</button>
+				<button class="b" id="devices-join-cancel" data-action="" title="Change nothing. (Esc)" @onclick="Cancel">Cancel</button>
+			</div>
+		</div>
+	</div>
+}
+
+@code {
+	private const string New = "+";
+
+	private enum Group
+	{
+		Confirm,
+		Added,
+		Same,
+	}
+
+	/// <param name="File">Null for a file that doesn't exist yet.</param>
+	/// <param name="Shown">Its name as the window says it.</param>
+	/// <param name="NewName">The user's text for a new file.</param>
+	private sealed record Joining(SharedDeviceFile? File, string Shown, string? NewName, ImmutableSortedDictionary<string, DeviceDto> Own,
+		ImmutableSortedDictionary<string, DeviceDto> Theirs, ImmutableArray<DevicePair> Pairs);
+
+	private Joining? _Join;
+	private int _SelectKey;
+	private bool _IsBusy;
+	private string? _Failure;
+	private bool _Focus;
+
+	[Parameter, EditorRequired] public required Workspace Work { get; set; }
+	[Parameter] public HostConnection? Host { get; set; }
+
+	private static SharedDevices Shared => SharedDevices.Current;
+	private string? Current => Work.Document.DeviceFile;
+
+	protected override void OnInitialized() => Shared.Changed += OnShared;
+
+	public void Dispose() => Shared.Changed -= OnShared;
+
+	private void OnShared() => InvokeAsync(StateHasChanged);
+
+	protected override void OnAfterRender(bool firstRender)
+	{
+		if (_Focus)
+		{
+			_Focus = false;
+			ModeDom.Focus(Js, "devices-join-use");
+		}
+	}
+
+	private static bool IsFile(SharedDeviceFile file, string name) => string.Equals(file.Name, name, StringComparison.OrdinalIgnoreCase);
+
+	private static Group GroupOf(DevicePair pair) =>
+		pair.FileAlias is null ? Group.Added
+		: pair.Kind == DevicePairKind.Certain && pair.Candidates is [var exact, ..] && exact == pair.FileAlias ? Group.Same
+		: Group.Confirm;
+
+	private static string NameOf(ImmutableSortedDictionary<string, DeviceDto> devices, string alias) => devices.GetValueOrDefault(alias)?.Name ?? alias;
+
+	private static string AxisLabel(ImmutableSortedDictionary<string, DeviceDto> devices, string alias, Axis axis) =>
+		devices.GetValueOrDefault(alias)?.Axes?.FirstOrDefault(named => string.Equals(named.Key, axis.ToString(), StringComparison.OrdinalIgnoreCase)).Value?.Name is { Length: > 0 } name
+			? $"{name} ({RouteText.AxisName(axis)})"
+			: RouteText.AxisName(axis);
+
+	private static string Hardware(DeviceDto? device) => device?.Identities?.Values.Select(static identity => identity.ProductName).Distinct().FirstOrDefault() ?? "no hardware assigned";
+
+	private static string Rest(NeutralDto? neutral) => neutral?.Kind switch
+	{
+		NeutralKind.Min => "low end",
+		NeutralKind.Max => "high end",
+		NeutralKind.Value => (neutral.Value ?? 0).ToString("0.###", System.Globalization.CultureInfo.InvariantCulture),
+		NeutralKind.Center => "center",
+		_ => "center (not set)",
+	};
+
+	private RenderFragment Row(Joining join, DevicePair pair) =>
+		@<div class="dv-join-row" data-pair="@pair.Alias">
+			<span class="nm">@NameOf(join.Own, pair.Alias) <span class="d">@Hardware(join.Own.GetValueOrDefault(pair.Alias))</span></span>
+			@if (join.Theirs.IsEmpty)
+			{
+				<span class="d nm">new</span>
+			}
+			else
+			{
+				<select class="f" aria-label="What @NameOf(join.Own, pair.Alias) is in the file" data-action="" value="@(pair.FileAlias ?? string.Empty)"
+				        title="The device of the file that is this hardware. The profile's routes follow it. New adds it to the file."
+				        @onchange="args => Choose(pair.Alias, (string?)args.Value)">
+					<option value="">New device in the file</option>
+					@foreach (var (alias, device) in join.Theirs)
+					{
+						<option value="@alias">@(device.Name ?? alias)@(pair.Candidates.Contains(alias) ? null : " (other hardware)")</option>
+					}
+				</select>
+			}
+		</div>;
+
+	private void Choose(string alias, string? fileAlias) =>
+		_Join = _Join! with { Pairs = DeviceFileJoin.Choose(_Join.Pairs, alias, fileAlias is { Length: > 0 } ? fileAlias : null) };
+
+	private void OnChoose(ChangeEventArgs args)
+	{
+		var chosen = (string?)args.Value ?? string.Empty;
+
+		// The select shows where the settings are, not what was clicked, until that is done.
+		_SelectKey++;
+		if (chosen == (Current ?? string.Empty))
+		{
+			return;
+		}
+
+		if (chosen.Length == 0)
+		{
+			Leave();
+		}
+		else if (chosen == New)
+		{
+			DevicesView.Of(Work).Ask(new("Name of the shared device file", "My devices", [], name => InvokeAsync(() => Start(null, name))));
+		}
+		else if (Shared.Find(chosen) is { Document: not null } file)
+		{
+			_ = Start(file, null);
+		}
+		else
+		{
+			// Named by hand, or gone since. The profile says what is wrong with it.
+			Work.EndStep();
+			Work.Edit(document => Shared.Whole(document with { DeviceFile = chosen, Devices = null }));
+			Shared.Note(Work);
+		}
+	}
+
+	/// <summary>The profile gets its own copy of the devices. The file stays as it is.</summary>
+	private void Leave()
+	{
+		var name = Current;
+		Work.EndStep();
+		Work.Edit(document => DeviceFileJoin.Leave(document, document.Devices), describe: (_, _) => $"This profile has its own copy of the devices now. {name} stays as it is.");
+	}
+
+	private async Task Start(SharedDeviceFile? file, string? newName)
+	{
+		var own = Work.Document.Devices ?? ImmutableSortedDictionary<string, DeviceDto>.Empty;
+		var theirs = file?.Devices ?? ImmutableSortedDictionary<string, DeviceDto>.Empty;
+		var pairs = DeviceFileJoin.Pair(own, theirs);
+		_Failure = null;
+		_Join = new(file, file?.Name ?? $"“{newName}”", newName, own, theirs, pairs);
+
+		// Nothing to decide and nothing that changes how the profile behaves: no question.
+		if (file is not null && pairs.All(pair => GroupOf(pair) == Group.Same) && DeviceFileJoin.Differences(own, theirs, pairs).All(static difference => difference.InFile is null))
+		{
+			await UseAsync();
+			return;
+		}
+
+		_Focus = true;
+		StateHasChanged();
+	}
+
+	private async Task UseAsync()
+	{
+		if (_Join is not { } join || _IsBusy || Host is not { } host)
+		{
+			return;
+		}
+
+		_IsBusy = true;
+		try
+		{
+			var joined = DeviceFileJoin.Join(Work.Document, join.File?.Name ?? "new.devices.json", join.Theirs, join.Pairs, Work.Kinds);
+			var document = (join.File?.Document ?? new DeviceFileDocument { FormatVersion = ProfileDocument.CurrentFormatVersion, FileKind = DeviceFileDocument.DevicesFileKind }) with { Devices = joined.Devices };
+			string name;
+			int revision;
+			if (join.File is { } file)
+			{
+				name = file.Name;
+				revision = file.Revision;
+				if (!SharedDevices.IsSame(joined.Devices, file.Devices))
+				{
+					// The file first: if the profile isn't saved after it, the file has devices that nobody uses, and nothing is lost.
+					var reply = await host.AskAsync("deviceFile.save", json =>
+					{
+						json.WriteString("name", name);
+						json.WriteNumber("baseRevision", file.Revision);
+						json.WritePropertyName("document");
+						json.WriteRawValue(ProfileJson.Write(document));
+					});
+					revision = reply.GetProperty("revision").GetInt32();
+				}
+			}
+			else
+			{
+				var reply = await host.AskAsync("deviceFile.create", json =>
+				{
+					json.WriteString("name", join.NewName);
+					json.WritePropertyName("document");
+					json.WriteRawValue(ProfileJson.Write(document));
+				});
+				(name, revision) = (reply.GetProperty("name").GetString()!, reply.GetProperty("revision").GetInt32());
+			}
+
+			var saved = Shared.Saved(name, revision, document);
+			var renamed = joined.Renamed.Count;
+			Work.EndStep();
+			Work.Edit(_ => joined.Profile with { DeviceFile = name, Devices = saved.Devices },
+				describe: (_, _) => renamed == 0 ? null : $"{(renamed == 1 ? "1 device has" : $"{renamed} devices have")} the id of the file now. The routes follow.");
+			Shared.Note(Work);
+			_Join = null;
+		}
+		catch (HostException exception) when (exception.Code == "deviceFile.stale")
+		{
+			// Somebody else has changed the file while this was open. The pairs may be others now.
+			try
+			{
+				Shared.Load(await host.AskAsync("deviceFiles.get"));
+			}
+			catch (Exception inner) when (inner is HostException or WebSocketException or OperationCanceledException or ObjectDisposedException)
+			{
+			}
+
+			if (Shared.Find(join.File?.Name) is { Document: not null } now)
+			{
+				_Join = join with { File = now, Theirs = now.Devices!, Pairs = DeviceFileJoin.Pair(join.Own, now.Devices) };
+				_Failure = "The file was changed elsewhere just now. Look at the pairs again.";
+			}
+			else
+			{
+				_Join = null;
+			}
+		}
+		catch (Exception exception) when (exception is HostException or ProfileException)
+		{
+			_Failure = exception.Message;
+		}
+		catch (Exception exception) when (exception is WebSocketException or OperationCanceledException or ObjectDisposedException)
+		{
+			// The connection is gone, which the page says by itself.
+			_Join = null;
+		}
+		finally
+		{
+			_IsBusy = false;
+			StateHasChanged();
+		}
+	}
+
+	private void Cancel()
+	{
+		_Join = null;
+		ModeDom.Focus(Js, "devices-file");
+	}
+
+	private void OnKey(KeyboardEventArgs args)
+	{
+		if (args.Key == "Escape")
+		{
+			Cancel();
+		}
+	}
+}

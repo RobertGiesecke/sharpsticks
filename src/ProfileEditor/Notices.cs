@@ -1,0 +1,166 @@
+using System.Collections.Immutable;
+
+namespace SharpSticks.ProfileEditor;
+
+public enum NoticeKind
+{
+	/// <summary>Something has happened and nothing is left to do. Only these go away by themselves.</summary>
+	Done,
+
+	/// <summary>Something doesn't work. It stays until it is closed or replaced.</summary>
+	Bad,
+
+	/// <summary>The user has to decide something. It stays like <see cref="Bad"/>.</summary>
+	Ask,
+}
+
+/// <summary>A button of a notice.</summary>
+/// <param name="Label">What it says.</param>
+/// <param name="Tip">Its tooltip.</param>
+/// <param name="Run">What it does.</param>
+public sealed record NoticeAction(string Label, string Tip, Func<Task> Run)
+{
+	/// <summary>The name of the action in the search. Null: the label.</summary>
+	public string? Name { get; init; }
+
+	/// <summary>Whether the notice goes away when the button is clicked.</summary>
+	public bool Closes { get; init; }
+
+	public NoticeAction(string label, string tip, Action run) : this(label, tip, () =>
+	{
+		run();
+		return Task.CompletedTask;
+	})
+	{
+	}
+}
+
+/// <summary>One message at the bottom right of the page.</summary>
+public sealed class Notice
+{
+	internal Notice(long key, string? about, NoticeKind kind, string text, ImmutableArray<NoticeAction> actions)
+	{
+		(Key, About, Kind, Text, Actions) = (key, about, kind, text, actions);
+	}
+
+	/// <summary>Never used twice, so that a list of them keeps its elements.</summary>
+	public long Key { get; }
+
+	/// <summary>What it is about, such as a device. A newer notice about the same thing takes its place.</summary>
+	public string? About { get; }
+
+	public NoticeKind Kind { get; }
+	public string Text { get; }
+	public ImmutableArray<NoticeAction> Actions { get; }
+
+	internal CancellationTokenSource? Leaving { get; set; }
+}
+
+/// <summary>
+/// The messages about things that happened: a device was lost or is back, something was applied elsewhere, a command
+/// failed, something can be undone. They stack at the bottom right, the newest last. Lasting states are not for here:
+/// they belong into the header, with their action beside them.
+/// </summary>
+public sealed class Notices(TimeProvider? time = null) : IDisposable
+{
+	/// <summary>How long a <see cref="NoticeKind.Done"/> notice stays.</summary>
+	public static readonly TimeSpan Stay = TimeSpan.FromSeconds(8);
+
+	private readonly TimeProvider _Time = time ?? TimeProvider.System;
+	private readonly List<Notice> _Items = [];
+	private long _LastKey;
+
+	public IReadOnlyList<Notice> Items => _Items;
+
+	/// <summary>On the thread that changed them, which is the page's own.</summary>
+	public event Action? Changed;
+
+	/// <param name="kind">What it is. See <see cref="NoticeKind"/>.</param>
+	/// <param name="text">Whole sentences.</param>
+	/// <param name="about">See <see cref="Notice.About"/>.</param>
+	/// <param name="actions">Its buttons, before the one that closes it.</param>
+	public Notice Show(NoticeKind kind, string text, string? about = null, params ReadOnlySpan<NoticeAction> actions)
+	{
+		if (about is not null)
+		{
+			Remove(item => item.About == about);
+		}
+
+		var notice = new Notice(++_LastKey, about, kind, text, [..actions]);
+		_Items.Add(notice);
+		LeaveLater(notice);
+		Changed?.Invoke();
+		return notice;
+	}
+
+	public void Dismiss(Notice notice)
+	{
+		if (Remove(item => item == notice))
+		{
+			Changed?.Invoke();
+		}
+	}
+
+	/// <summary>Closes every notice about this.</summary>
+	public void Dismiss(string about)
+	{
+		if (Remove(item => item.About == about))
+		{
+			Changed?.Invoke();
+		}
+	}
+
+	/// <summary>While the pointer is on a notice, it doesn't go away under it.</summary>
+	public void Hold(Notice notice)
+	{
+		notice.Leaving?.Cancel();
+		notice.Leaving = null;
+	}
+
+	/// <summary>The pointer has left: the time starts again.</summary>
+	public void Release(Notice notice)
+	{
+		if (_Items.Contains(notice) && notice.Leaving is null)
+		{
+			LeaveLater(notice);
+		}
+	}
+
+	private void LeaveLater(Notice notice)
+	{
+		if (notice.Kind != NoticeKind.Done)
+		{
+			return;
+		}
+
+		var leaving = notice.Leaving = new();
+		_ = LeaveAsync();
+
+		async Task LeaveAsync()
+		{
+			try
+			{
+				await Task.Delay(Stay, _Time, leaving.Token);
+			}
+			catch (OperationCanceledException)
+			{
+				return;
+			}
+
+			Dismiss(notice);
+		}
+	}
+
+	private bool Remove(Predicate<Notice> match)
+	{
+		foreach (var item in _Items.FindAll(match))
+		{
+			item.Leaving?.Cancel();
+			item.Leaving = null;
+		}
+
+		return _Items.RemoveAll(match) > 0;
+	}
+
+	public void Dispose() => Remove(static _ => true);
+}

@@ -46,7 +46,8 @@ public sealed record LoadedProfile
 	private static readonly ImmutableSortedDictionary<string, DeviceDto> NoDevices =
 		ImmutableSortedDictionary<string, DeviceDto>.Empty;
 
-	private static bool IsPlainFileName(string name) =>
+	/// <summary>Whether the name can't lead out of the folder it is used in.</summary>
+	public static bool IsPlainFileName(string name) =>
 		name.Length > 0 && name is not ("." or "..") && name.AsSpan().IndexOfAny("/\\:") < 0;
 
 	private static string ReadFile(string path, string problemPath)

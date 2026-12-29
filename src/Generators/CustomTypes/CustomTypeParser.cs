@@ -150,6 +150,12 @@ internal sealed class CustomTypeParser
 			Add(CustomTypeDiagnostics.InvalidName, _Type, name);
 		}
 
+		// Those of BuiltInSources in SharpSticks.Profiles, which are found first.
+		if (name is "axisZone" or "program" or "buttonState")
+		{
+			Add(CustomTypeDiagnostics.ReservedName, _Type, name);
+		}
+
 		var isModifier = Implements(_Type, AxisModifier);
 		_IsMacroAction = Implements(_Type, MacroAction);
 

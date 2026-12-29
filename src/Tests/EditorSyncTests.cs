@@ -218,6 +218,92 @@ public sealed class EditorSyncTests : IDisposable
 	}
 
 	[Fact]
+	public void Branch_FromAVersion_ShowsThatVersion_AndTheListsSayWhereItStarts()
+	{
+		_First.Send("profile.apply", _First.Get(), "A");
+		_First.Send("profile.apply", _First.Get(), "B");
+		var versions = _First.Ask("versions.list").GetProperty("versions");
+		var (newest, old) = (versions[0], versions[1].GetProperty("version").GetString());
+		Assert.Equal(old, newest.GetProperty("parent").GetString());
+
+		var reply = _Second.Ask("branch.create", ("name", "Back"), ("version", old));
+
+		var own = _Second.Get(reply.GetProperty("branch").GetString());
+		Assert.False(own.TryGetProperty("draft", out _));
+		Assert.Equal(versions.GetArrayLength(), _First.Ask("versions.list").GetProperty("versions").GetArrayLength());
+		Assert.Equal(old, reply.GetProperty("profiles")[0].GetProperty("branches")[1].GetProperty("from").GetString());
+		Assert.Equal("reply", Type(_Second.Send("draft.save", own, "Edited")));
+		Assert.Equal("B", NameIn(_First.Get()));
+	}
+
+	[Theory]
+	[InlineData("20200101-000000-000", "version.unknown")]
+	[InlineData("../secret", "request.invalid")]
+	[InlineData(null, "request.invalid")]
+	public void Branch_FromNoVersion_IsRefused(string? version, string code) =>
+		Assert.Equal(code, _First.Ask("branch.create", ("name", "Back"), ("version", version)).GetProperty("code").GetString());
+
+	[Fact]
+	public void Branch_Merged_IsComparedFromThereOn_InBothDirections()
+	{
+		var branch = BranchOff().GetProperty("branch").GetString()!;
+		var before = Compare(branch, "main");
+		Assert.Equal(("Test profile", "Second"), Names(before));
+
+		// Nothing was taken over, so the first branch is still what the other one started from.
+		Assert.Equal("reply", Type(Merged(before)));
+
+		Assert.Equal(("Second", "Second"), Names(Compare(branch, "main")));
+		Assert.Equal(("Second", "Test profile"), Names(Compare("main", branch)));
+		var versions = _First.Ask("versions.list").GetProperty("versions").GetArrayLength();
+		Assert.Equal("reply", Type(Merged(before)));
+		Assert.Equal(versions, _First.Ask("versions.list").GetProperty("versions").GetArrayLength());
+
+		_Second.Send("draft.save", _Second.Get(branch), "Third");
+		Assert.Equal(("Second", "Third"), Names(Compare(branch, "main")));
+		Assert.Equal("branch.changed", Merged(before).GetProperty("code").GetString());
+		Assert.Equal(("Second", "Third"), Names(Compare(branch, "main")));
+
+		JsonElement Compare(string one, string with) => _First.Ask("branch.compare", ("branch", one), ("with", with));
+		JsonElement Merged(JsonElement seen) => _First.Ask("branch.merged", ("branch", "main"), ("from", branch), ("serial", seen.GetProperty("serial").GetInt64()));
+		static (string?, string?) Names(JsonElement states) =>
+			(states.GetProperty("base").GetProperty("name").GetString(), states.GetProperty("theirs").GetProperty("name").GetString());
+	}
+
+	[Fact]
+	public void Version_Deleted_TheOtherPageHearsOfIt()
+	{
+		_First.Send("profile.apply", _First.Get(), "A");
+		_First.Send("profile.apply", _First.Get(), "B");
+		var versions = _First.Ask("versions.list").GetProperty("versions");
+
+		Assert.Equal("version.applied", Delete(0).GetProperty("code").GetString());
+		Assert.Equal("reply", Type(Delete(1)));
+		Assert.Equal(versions.GetArrayLength() - 1, _Second.Ask("versions.list").GetProperty("versions").GetArrayLength());
+		Assert.Equal("request.invalid", _First.Ask("versions.delete", ("version", "../secret")).GetProperty("code").GetString());
+		Assert.Equal("reply", Type(_First.Ask("versions.restore", ("version", versions[1].GetProperty("version").GetString()))));
+		Assert.Equal(versions.ToString(), _Second.Ask("versions.list").GetProperty("versions").ToString());
+
+		JsonElement Delete(int index) => _First.Ask("versions.delete", ("version", versions[index].GetProperty("version").GetString()));
+	}
+
+	[Fact]
+	public void Versions_Squashed_AreListedAsOne()
+	{
+		_First.Send("profile.apply", _First.Get(), "A");
+		_First.Send("profile.apply", _First.Get(), "B");
+		var versions = _First.Ask("versions.list").GetProperty("versions");
+		var (newest, oldest) = (versions[0].GetProperty("version").GetString(), versions[2].GetProperty("version").GetString());
+
+		Assert.Equal(newest, _First.Ask("versions.squash", ("from", oldest), ("to", newest)).GetProperty("version").GetString());
+
+		var left = Assert.Single(_Second.Ask("versions.list").GetProperty("versions").EnumerateArray());
+		Assert.Equal((newest, 3, true), (left.GetProperty("version").GetString(), left.GetProperty("merged").GetInt32(), left.GetProperty("canRestore").GetBoolean()));
+		Assert.True(left.GetProperty("runs").GetBoolean());
+		Assert.False(left.TryGetProperty("parent", out _));
+	}
+
+	[Fact]
 	public void Branch_EditedByOne_IsNoChangeOfTheOther()
 	{
 		var known = _First.Get();

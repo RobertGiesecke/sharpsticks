@@ -13,6 +13,9 @@ public sealed record FolderChanges
 
 	/// <summary>The list of profiles is another one: files appeared or disappeared, or have other names.</summary>
 	public bool IsListChanged { get; init; }
+
+	/// <summary>The names of shared device files that are others than before, new or gone. Each has a new revision.</summary>
+	public ImmutableArray<string> DeviceFiles { get; init; } = [];
 }
 
 /// <summary>
@@ -74,6 +77,11 @@ public sealed class EditorSessions
 			if (changes.IsListChanged || !changes.Removed.IsEmpty)
 			{
 				EditorSession.TellList(this, store, null, changes.Removed);
+			}
+
+			foreach (var name in changes.DeviceFiles)
+			{
+				EditorSession.TellDeviceFile(this, store, name, null);
 			}
 		}
 	}

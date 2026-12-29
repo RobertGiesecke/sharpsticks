@@ -81,12 +81,20 @@
 	});
 
 	private void Edit(string zoneId, Func<ZoneDto, ZoneDto> change, string? field = null) =>
-		Change(zones => [..zones.Select(zone => zone.Id == zoneId ? change(zone) : zone)], field is null ? null : $"zone.{field}:{zoneId}");
+		Edit(Work, Route.Id, zoneId, change, field);
 
-	private void Change(Func<ImmutableArray<ZoneDto>, ImmutableArray<ZoneDto>> change, string? key = null, Func<ProfileDocument, ProfileDocument>? prepare = null)
+	/// <summary>Changes one zone.</summary>
+	/// <param name="field">Changes of the same field in a row are one step for undo.</param>
+	internal static void Edit(Workspace work, string routeId, string zoneId, Func<ZoneDto, ZoneDto> change, string? field) =>
+		Change(work, routeId, zones => [..zones.Select(zone => zone.Id == zoneId ? change(zone) : zone)], field is null ? null : $"zone.{field}:{zoneId}");
+
+	private void Change(Func<ImmutableArray<ZoneDto>, ImmutableArray<ZoneDto>> change, Func<ProfileDocument, ProfileDocument>? prepare = null) =>
+		Change(Work, Route.Id, change, prepare: prepare);
+
+	private static void Change(Workspace work, string routeId, Func<ImmutableArray<ZoneDto>, ImmutableArray<ZoneDto>> change, string? key = null,
+		Func<ProfileDocument, ProfileDocument>? prepare = null)
 	{
-		var id = Route.Id;
-		Work.Edit(document => RouteModifier.Replace(prepare?.Invoke(document) ?? document, id, route =>
+		work.Edit(document => RouteModifier.Replace(prepare?.Invoke(document) ?? document, routeId, route =>
 		{
 			if (route is not ZonesRouteDto zones)
 			{

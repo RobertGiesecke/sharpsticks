@@ -1,0 +1,268 @@
+using System.Text.Json;
+
+namespace SharpSticks.Profiles;
+
+// Shared device files (library design, "Sharing devices between profiles"): deviceFiles.get, deviceFile.save,
+// deviceFile.create and deviceFile.uses, and the event deviceFile.changed. A file has no branches, no drafts and no
+// versions: what a page saves is the file at once, for every profile that uses it.
+public sealed partial class EditorSession
+{
+	private const string DeviceFileChanged = "deviceFile.changed";
+
+	private string? DeviceFiles(string type, JsonElement root, long? id) => type switch
+	{
+		"deviceFiles.get" => GetDeviceFiles(id),
+		"deviceFile.save" => SaveDeviceFile(root, id),
+		"deviceFile.create" => CreateDeviceFile(root, id),
+		"deviceFile.uses" => GetDeviceFileUses(root, id),
+		_ => null,
+	};
+
+	/// <summary>All of them with what is in them. They are small, and a page needs each one that a profile, a draft or a version names.</summary>
+	private string GetDeviceFiles(long? id)
+	{
+		lock (Sessions.Gate)
+		{
+			Sessions.NoticeFiles(store);
+			var users = Users(store);
+			return Reply(id, json =>
+			{
+				json.WriteStartArray("files");
+				foreach (var name in store.DeviceFiles())
+				{
+					json.WriteStartObject();
+					WriteDeviceFile(json, store, name, users);
+					json.WriteEndObject();
+				}
+
+				json.WriteEndArray();
+			});
+		}
+	}
+
+	private string SaveDeviceFile(JsonElement root, long? id)
+	{
+		if (Text(root, "name") is not { } name || !root.TryGetProperty("document", out var element) || element.ValueKind != JsonValueKind.Object
+		    || !root.TryGetProperty("baseRevision", out var baseRevision) || !baseRevision.TryGetInt32(out var based))
+		{
+			return Error(id, "request.invalid", "deviceFile.save needs a name, a document and the revision it is based on.");
+		}
+
+		var text = ProfileJson.Write(ProfileJson.ParseDevices(element.GetRawText())) + "\n";
+		lock (Sessions.Gate)
+		{
+			Sessions.NoticeFiles(store);
+			if (!store.DeviceFiles().Contains(name, StringComparer.OrdinalIgnoreCase))
+			{
+				return Error(id, "deviceFile.unknown", $"There is no device file '{name}'.");
+			}
+
+			if (based != store.DeviceFileRevision(name))
+			{
+				return Error(id, "deviceFile.stale", "The device file was changed elsewhere just now.");
+			}
+
+			if (Normalized(name) != text)
+			{
+				store.WriteDeviceFile(name, text);
+				TellDeviceFile(Sessions, store, name, this);
+			}
+
+			return Reply(id, json =>
+			{
+				json.WriteString("name", name);
+				json.WriteNumber("revision", store.DeviceFileRevision(name));
+			});
+		}
+	}
+
+	private string CreateDeviceFile(JsonElement root, long? id)
+	{
+		if (Text(root, "name") is not { } name || string.IsNullOrWhiteSpace(name)
+		    || !root.TryGetProperty("document", out var element) || element.ValueKind != JsonValueKind.Object)
+		{
+			return Error(id, "request.invalid", "deviceFile.create needs a name and a document.");
+		}
+
+		var text = ProfileJson.Write(ProfileJson.ParseDevices(element.GetRawText())) + "\n";
+		lock (Sessions.Gate)
+		{
+			Sessions.NoticeFiles(store);
+			var file = store.CreateDeviceFile(name.Trim(), text);
+			TellDeviceFile(Sessions, store, file, this);
+			return Reply(id, json =>
+			{
+				json.WriteString("name", file);
+				json.WriteNumber("revision", store.DeviceFileRevision(file));
+			});
+		}
+	}
+
+	/// <summary>The profiles in the folder that name a device of the file, on any branch or in changes that aren't applied.</summary>
+	private string GetDeviceFileUses(JsonElement root, long? id)
+	{
+		if (Text(root, "name") is not { } name || Text(root, "device") is not { } alias)
+		{
+			return Error(id, "request.invalid", "deviceFile.uses needs the name of the file and the id of the device.");
+		}
+
+		lock (Sessions.Gate)
+		{
+			//TODO: devices that only a setting of a custom type names. That needs the types of every profile, which are known only once its code is built.
+			var found = new List<(StoredProfile Profile, int Uses)>();
+			foreach (var profile in store.List())
+			{
+				var uses = Documents(store, profile.Id)
+					.Where(document => string.Equals(document.DeviceFile, name, StringComparison.OrdinalIgnoreCase))
+					.Select(document => DeviceFileJoin.Uses(document, alias))
+					.DefaultIfEmpty(0).Max();
+				if (uses > 0)
+				{
+					found.Add((profile, uses));
+				}
+			}
+
+			return Reply(id, json =>
+			{
+				json.WriteString("name", name);
+				json.WriteString("device", alias);
+				json.WriteStartArray("profiles");
+				foreach (var (profile, uses) in found)
+				{
+					json.WriteStartObject();
+					json.WriteString("profile", profile.Id);
+					json.WriteString("name", profile.Name);
+					json.WriteNumber("uses", uses);
+					json.WriteEndObject();
+				}
+
+				json.WriteEndArray();
+			});
+		}
+	}
+
+	/// <summary>Every editor hears what the file is now, and the values of profiles that don't run follow it. Under the gate.</summary>
+	/// <param name="by">Doesn't get the event. Null for a change by another program.</param>
+	internal static void TellDeviceFile(EditorSessions sessions, IProfileStore store, string name, EditorSession? by)
+	{
+		var users = Users(store);
+		var message = Message(DeviceFileChanged, null, json =>
+		{
+			WriteBy(json, by);
+			WriteDeviceFile(json, store, name, users);
+		});
+		foreach (var session in sessions.Others(by))
+		{
+			session.Push?.Invoke(message);
+		}
+
+		// A profile that runs keeps its devices as they were until it is applied or started again.
+		foreach (var (profile, file) in users)
+		{
+			if (string.Equals(file, name, StringComparison.OrdinalIgnoreCase))
+			{
+				sessions.NoteFile(profile.Id);
+			}
+		}
+	}
+
+	/// <summary><c>name</c>, <c>revision</c>, <c>usedBy</c> and the <c>document</c>, or a <c>message</c> why there is none. A file that is gone has neither.</summary>
+	private static void WriteDeviceFile(Utf8JsonWriter json, IProfileStore store, string name, List<(StoredProfile Profile, string File)> users)
+	{
+		json.WriteString("name", name);
+		json.WriteNumber("revision", store.DeviceFileRevision(name));
+		json.WriteStartArray("usedBy");
+		foreach (var (profile, file) in users)
+		{
+			if (string.Equals(file, name, StringComparison.OrdinalIgnoreCase))
+			{
+				json.WriteStartObject();
+				json.WriteString("profile", profile.Id);
+				json.WriteString("name", profile.Name);
+				json.WriteEndObject();
+			}
+		}
+
+		json.WriteEndArray();
+		if (!store.DeviceFiles().Contains(name, StringComparer.OrdinalIgnoreCase))
+		{
+			json.WriteBoolean("removed", true);
+			return;
+		}
+
+		try
+		{
+			var document = ProfileJson.Write(store.ReadDeviceFile(name));
+			json.WritePropertyName("document");
+			json.WriteRawValue(document);
+		}
+		catch (ProfileException exception)
+		{
+			json.WriteString("message", exception.Problems is [var first, ..] ? first.Message : exception.Message);
+		}
+	}
+
+	/// <summary>The profiles whose file names a device file, with that name.</summary>
+	private static List<(StoredProfile Profile, string File)> Users(IProfileStore store)
+	{
+		var users = new List<(StoredProfile, string)>();
+		foreach (var profile in store.List())
+		{
+			try
+			{
+				if (store.Read(profile.Id) is { } text && ProfileJson.Parse(text).DeviceFile is { } file)
+				{
+					users.Add((profile, file));
+				}
+			}
+			catch (ProfileException)
+			{
+				// Broken by hand. It uses nothing until it can be read again.
+			}
+		}
+
+		return users;
+	}
+
+	/// <summary>Every state of a profile that is stored: each branch, and its changes that aren't applied.</summary>
+	private static IEnumerable<ProfileDocument> Documents(IProfileStore store, string profileId)
+	{
+		foreach (var branch in store.Branches(profileId).Branches)
+		{
+			BranchState? state;
+			ProfileDocument? stored = null;
+			try
+			{
+				state = StateOf(store, profileId, branch.Id);
+				stored = state?.Read();
+			}
+			catch (ProfileException)
+			{
+				continue;
+			}
+
+			if (stored is not null)
+			{
+				yield return stored;
+			}
+
+			if (state is not null && ReadDraft(store, state) is { } draft)
+			{
+				yield return draft.Document;
+			}
+		}
+	}
+
+	private string? Normalized(string deviceFile)
+	{
+		try
+		{
+			return ProfileJson.Write(store.ReadDeviceFile(deviceFile)) + "\n";
+		}
+		catch (ProfileException)
+		{
+			// Broken by hand. What the page has is the last good state.
+			return null;
+		}
+	}
+}

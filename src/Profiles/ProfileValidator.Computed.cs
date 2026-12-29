@@ -2,7 +2,7 @@ using System.Text.Json;
 
 namespace SharpSticks.Profiles;
 
-// Sources that are worked out from other inputs.
+// Sources that are worked out from other inputs, also the states that the library has itself.
 public static partial class ProfileValidator
 {
 	private sealed partial class Walker
@@ -10,18 +10,72 @@ public static partial class ProfileValidator
 		private readonly ImmutableSortedDictionary<string, ComputedSourceDto> _Computed =
 			profile.Document.Computed ?? ImmutableSortedDictionary<string, ComputedSourceDto>.Empty;
 
-		/// <summary>The settings of a computed source are being checked, and it can only read real inputs.</summary>
-		private bool _IsInComputed;
-
 		private void CheckComputedSources()
 		{
-			_IsInComputed = true;
 			foreach (var (id, source) in _Computed)
 			{
-				CheckCustom(source, CustomCategories.Source, $"computed.{id}");
+				var path = $"computed.{id}";
+				CheckCustom(source, CustomCategories.Source, path);
+				if (source.Inverted == true && OutputOf(source) == CustomOutputs.Axis)
+				{
+					Error("computed.inverted.axis", $"{path}.inverted", "Only a button can be inverted here. Invert the axis where it is used.");
+				}
+
+				if (source is { Type: BuiltInSources.AxisZone, Package: null })
+				{
+					CheckZone(CustomValueJson.ToElement(source.Settings), $"{path}.settings");
+				}
+			}
+		}
+
+		private string? OutputOf(ComputedSourceDto source) => customTypes.Find(source, CustomCategories.Source)?.Schema.Output;
+
+		/// <summary>Only what its description doesn't cover. A value of another type is reported already.</summary>
+		private void CheckZone(JsonElement settings, string path)
+		{
+			var (min, max) = (Number(BuiltInSources.Settings.Min), Number(BuiltInSources.Settings.Max));
+			if (min > max)
+			{
+				Error("state.zone.range", $"{path}.{BuiltInSources.Settings.Min}", "The zone starts above its end.");
+			}
+			else if (RangeOf(settings) is var (low, high) && (min < low || max > high))
+			{
+				Error("state.zone.range", $"{path}.{(min < low ? BuiltInSources.Settings.Min : BuiltInSources.Settings.Max)}",
+					$"This axis goes from {Text(low)} to {Text(high)}.");
 			}
 
-			_IsInComputed = false;
+			if (Number(BuiltInSources.Settings.Margin) < 0)
+			{
+				Error("state.zone.margin", $"{path}.{BuiltInSources.Settings.Margin}", "The margin can't be below 0.");
+			}
+
+			double? Number(string name) =>
+				settings.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.Number ? value.GetDouble() : null;
+		}
+
+		/// <summary>The range that the axis of a zone is read in. Null if it has none, or if something is wrong with the axis.</summary>
+		private (double Low, double High)? RangeOf(JsonElement zone)
+		{
+			AxisSourceDto source;
+			try
+			{
+				source = CustomValueJson.Read(zone.GetProperty(BuiltInSources.Settings.Axis), ProfileJsonContext.Default.AxisSourceDto);
+			}
+			catch (Exception exception) when (exception is JsonException or ProfileException or KeyNotFoundException or InvalidOperationException)
+			{
+				return null;
+			}
+
+			return source switch
+			{
+				DeviceAxisSourceDto axis when AxisReading.InModifier(profile.Devices, axis) is { IsChoiceMissing: false } reading =>
+					reading.Mode == AxisMode.Unsigned ? (0, 1) : (-1, 1),
+				MouseAxisSourceDto { Mode: not MouseAxisMode.Delta } => (-1, 1),
+				ComputedAxisSourceDto computed when _Computed.TryGetValue(computed.Source, out var entry)
+				                                    && customTypes.Find(entry, CustomCategories.Source)?.Schema is { Output: CustomOutputs.Axis } schema =>
+					schema.Centered ? (-1, 1) : (0, 1),
+				_ => null,
+			};
 		}
 
 		/// <param name="id">Which one is used.</param>
@@ -29,12 +83,6 @@ public static partial class ProfileValidator
 		/// <param name="path">Where it is used.</param>
 		private void CheckComputed(string id, string output, string path)
 		{
-			if (_IsInComputed)
-			{
-				Error("computed.nested", path, "A computed source can't read another one yet.");
-				return;
-			}
-
 			if (!_Computed.TryGetValue(id, out var source))
 			{
 				Error("computed.unknown", $"{path}.source", $"There is no computed source '{id}'.");
@@ -42,33 +90,13 @@ public static partial class ProfileValidator
 			}
 
 			// An unknown type is reported at the source itself.
-			if (customTypes.Find(source, CustomCategories.Source)?.Schema.Output is { } actual && actual != output)
+			if (OutputOf(source) is { } actual && actual != output)
 			{
 				Error("computed.output", $"{path}.source",
 					$"'{source.Name ?? id}' gives {Article(actual)}, and this needs {Article(output)}.");
 			}
 
 			static string Article(string output) => output == CustomOutputs.Axis ? "an axis" : $"a {output}";
-		}
-
-		/// <summary>A shared curve is checked where it is defined, so only this finds what it leads to.</summary>
-		private bool LeadsToComputed(string curveId, HashSet<string> visited)
-		{
-			return visited.Add(curveId) && _Curves.TryGetValue(curveId, out var curve)
-				&& Contains(JsonSerializer.SerializeToElement(curve, ProfileJsonContext.Default.ModifierDto));
-
-			// Looks at the JSON, because the settings of a custom type can have a source anywhere.
-			bool Contains(JsonElement value) => value.ValueKind switch
-			{
-				JsonValueKind.Array => value.EnumerateArray().Any(Contains),
-				JsonValueKind.Object => HasText(value, ProfileJson.Discriminator) == ComputedSourceDto.Kind
-				                        || HasText(value, "curve") is { } reference && LeadsToComputed(reference, visited)
-				                        || value.EnumerateObject().Any(property => Contains(property.Value)),
-				_ => false,
-			};
-
-			static string? HasText(JsonElement value, string name) =>
-				value.TryGetProperty(name, out var text) && text.ValueKind == JsonValueKind.String ? text.GetString() : null;
 		}
 	}
 }

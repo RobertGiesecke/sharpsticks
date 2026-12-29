@@ -4,7 +4,7 @@
 .ss .dv-state { margin-left: auto; }
 .ss .dv-section { padding: 5px 10px 3px; background: var(--bg); border-bottom: 1px solid var(--line); }
 /* The columns share the width by what they need, as in the list of routes (routes.css). */
-.ss .row.dv { --room: (100% - 30px); grid-template-columns: minmax(min(var(--n1) * 1px, var(--room) * var(--n1) / var(--sum)), var(--w1)) minmax(min(var(--n2) * 1px, var(--room) * var(--n2) / var(--sum)), var(--w2)) minmax(min(var(--n3) * 1px, var(--room) * var(--n3) / var(--sum)), var(--w3)) minmax(min(var(--n4) * 1px, var(--room) * var(--n4) / var(--sum)), var(--w4)); min-height: 28px; }
+.ss .row.dv { --room: (100% - 30px); grid-template-columns: minmax(min(var(--m1), var(--room) / 4), var(--w1)) minmax(min(var(--m2), var(--room) / 4), var(--w2)) minmax(min(var(--m3), var(--room) / 4), var(--w3)) minmax(min(var(--m4), var(--room) / 4), var(--w4)); min-height: 28px; }
 .ss .dv-details { padding: 8px 12px; display: flex; flex-direction: column; gap: 8px; flex: none; }
 .ss .dv-name { display: grid; grid-template-columns: 52px 1fr; gap: 8px; align-items: center; }
 .ss .dv-title { font-weight: 600; }
@@ -31,3 +31,10 @@
 .ss .dv-question .f { height: 30px; font-size: 14px; }
 .ss .dv-choices { height: 392px; overflow-y: auto; border-top: 1px solid var(--line); }
 .ss .row.dv-choice { height: 28px; grid-template-columns: minmax(0, 1fr) minmax(0, auto); }
+.ss label.dv-file { display: flex; align-items: center; gap: 8px; }
+.ss .dv-file select { width: 190px; }
+.ss .dv-join-head { padding: 10px 12px 8px; display: flex; flex-direction: column; gap: 4px; }
+.ss .dv-join-list { max-height: 420px; overflow-y: auto; border-top: 1px solid var(--line); }
+.ss .dv-join-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; align-items: center; min-height: 28px; padding: 2px 10px; border-bottom: 1px solid var(--line); }
+.ss .dv-join-note { padding: 4px 10px 6px; }
+.ss .dv-join-foot { display: flex; gap: 4px; padding: 8px 12px; border-top: 1px solid var(--line); }

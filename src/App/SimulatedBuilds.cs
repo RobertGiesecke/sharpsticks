@@ -12,7 +12,7 @@ namespace SharpSticks.App;
 /// since the code was loaded. With <c>"throws": { "message": "", "file": "", "line": 1 }</c>, a modifier throws in its
 /// first step. The lines in <c>"writes": []</c> go to the console when one is opened.
 /// </summary>
-internal sealed class SimulatedBuilds : ICustomBuilds, IDisposable
+internal sealed partial class SimulatedBuilds : ICustomBuilds, IDisposable
 {
 	private const string Variable = "SHARPSTICKS_KINDS_FILE";
 	private static readonly TimeSpan _Interval = TimeSpan.FromMilliseconds(200);
@@ -20,8 +20,8 @@ internal sealed class SimulatedBuilds : ICustomBuilds, IDisposable
 	private readonly string _Path;
 	private readonly Timer _Timer;
 	private readonly Lock _Gate = new();
-	private readonly HashSet<string> _Profiles = new(StringComparer.OrdinalIgnoreCase);
-	private readonly Dictionary<object, string> _Followers = [];
+	private readonly Dictionary<string, LoadedProfile> _Profiles = new(StringComparer.OrdinalIgnoreCase);
+	private readonly Dictionary<object, LoadedProfile> _Followers = [];
 	private readonly HashSet<string> _Agreed = new(StringComparer.OrdinalIgnoreCase);
 	private CustomBuildState _State;
 	private ProfileProblem? _Refused;
@@ -40,8 +40,11 @@ internal sealed class SimulatedBuilds : ICustomBuilds, IDisposable
 		remove { }
 	}
 
-	private SimulatedBuilds(string path)
+	/// <param name="path">See above.</param>
+	/// <param name="code">Only asked for the programs on this PC.</param>
+	public SimulatedBuilds(string path, ICustomCode code)
 	{
+		_Code = new(this, code);
 		_Path = path;
 		_Text = File.ReadAllText(path);
 		_State = Read(_Text);
@@ -49,8 +52,8 @@ internal sealed class SimulatedBuilds : ICustomBuilds, IDisposable
 	}
 
 	/// <summary>Null unless the environment asks for it.</summary>
-	public static SimulatedBuilds? FromEnvironment() =>
-		Environment.GetEnvironmentVariable(Variable) is { Length: > 0 } path ? new(path) : null;
+	public static SimulatedBuilds? FromEnvironment(ICustomCode code) =>
+		Environment.GetEnvironmentVariable(Variable) is { Length: > 0 } path ? new(path, code) : null;
 
 	/// <summary>The types in the file. Empty without one.</summary>
 	public static CustomKinds KindsFromEnvironment()
@@ -68,8 +71,8 @@ internal sealed class SimulatedBuilds : ICustomBuilds, IDisposable
 	{
 		lock (_Gate)
 		{
-			_Profiles.Add(profile.Document.Id);
-			return _State;
+			_Profiles[profile.Document.Id] = profile;
+			return StateOf(profile);
 		}
 	}
 
@@ -112,10 +115,11 @@ internal sealed class SimulatedBuilds : ICustomBuilds, IDisposable
 		return modifier;
 	}
 
-	public async Task<CustomBuildState> ReloadAsync(LoadedProfile profile, CancellationToken cancellation)
+	public async Task<CustomBuildState> ReloadAsync(LoadedProfile profile, CancellationToken cancellation, string? branch = null)
 	{
 		await BuildAsync(profile, cancellation).ConfigureAwait(false);
 		CustomBuildState state;
+		ImmutableArray<PackageDto> moved;
 		Cube[] open;
 		lock (_Gate)
 		{
@@ -128,7 +132,16 @@ internal sealed class SimulatedBuilds : ICustomBuilds, IDisposable
 			}
 
 			var built = _State.Built ?? _FirstVersion;
-			_State = state = _State with { Newer = null, Loaded = built with { LoadedAt = DateTimeOffset.UtcNow } };
+			_State = _State with { Newer = null, Loaded = built with { LoadedAt = DateTimeOffset.UtcNow } };
+			var after = Reloaded(profile);
+			state = StateOf(after);
+			moved = [..(after.Document.Packages ?? []).Except(profile.Document.Packages ?? [])];
+			_Profiles[after.Document.Id] = after;
+			foreach (var follower in _Followers.Where(follower => ProfileJson.Write(follower.Value.Document) == ProfileJson.Write(profile.Document)).Select(static follower => follower.Key).ToArray())
+			{
+				_Followers[follower] = after;
+			}
+
 			open = [.._Open];
 		}
 
@@ -137,8 +150,8 @@ internal sealed class SimulatedBuilds : ICustomBuilds, IDisposable
 			modifier.Reload();
 		}
 
-		Report(state);
-		return state;
+		Report();
+		return state with { Moved = moved };
 	}
 
 	/// <summary>
@@ -224,7 +237,7 @@ internal sealed class SimulatedBuilds : ICustomBuilds, IDisposable
 	{
 		lock (_Gate)
 		{
-			_Followers[follower] = profile.Document.Id;
+			_Followers[follower] = profile;
 		}
 	}
 
@@ -241,47 +254,62 @@ internal sealed class SimulatedBuilds : ICustomBuilds, IDisposable
 		lock (_Gate)
 		{
 			_Agreed.UnionWith(packages.Select(static package => package.Id));
+			foreach (var source in packages.Where(static package => package.Version == CustomBuildState.SourceVersion).Select(package => SourceOf(package.Id)).OfType<Source>())
+			{
+				_Code.Trust(source.Solution.Id, source.Solution.Folder);
+			}
+
 			_State = Read(_Text);
 		}
+
+		ReportSoon();
 	}
 
 	private void Look()
 	{
-		CustomBuildState state;
 		lock (_Gate)
 		{
+			var hasEnded = EndBuilds();
 			try
 			{
 				var text = File.ReadAllText(_Path);
-				if (text == _Text)
+				if (text != _Text)
+				{
+					var before = _State.Newer;
+					_State = Read(text);
+					_Text = text;
+					if (_State.Newer == CustomBuildStatus.Ok && before != CustomBuildStatus.Ok)
+					{
+						_Sources.Where(static source => source.Newest is not null).ToList().ForEach(AddVersion);
+					}
+				}
+				else if (!hasEnded)
 				{
 					return;
 				}
-
-				_State = Read(text);
-				_Text = text;
 			}
 			catch (Exception exception) when (exception is IOException or JsonException or KeyNotFoundException)
 			{
 				// Still being written.
-				return;
+				if (!hasEnded)
+				{
+					return;
+				}
 			}
-
-			state = _State;
 		}
 
-		Report(state);
+		Report();
 	}
 
-	private void Report(CustomBuildState state)
+	private void Report()
 	{
 		CustomBuildReport[] reports;
 		lock (_Gate)
 		{
 			reports =
 			[
-				.._Followers.Select(follower => new CustomBuildReport { Follower = follower.Key, ProfileId = follower.Value, State = state }),
-				.._Profiles.Select(profile => new CustomBuildReport { ProfileId = profile, State = state }),
+				.._Followers.Select(follower => new CustomBuildReport { Follower = follower.Key, ProfileId = follower.Value.Document.Id, State = StateOf(follower.Value) }),
+				.._Profiles.Select(profile => new CustomBuildReport { ProfileId = profile.Key, State = StateOf(profile.Value) }),
 			];
 		}
 
@@ -295,6 +323,7 @@ internal sealed class SimulatedBuilds : ICustomBuilds, IDisposable
 	{
 		using var document = JsonDocument.Parse(text);
 		var root = document.RootElement;
+		ReadExtensions(root);
 		_Refused = root.TryGetProperty("refused", out var refused)
 			? new()
 			{

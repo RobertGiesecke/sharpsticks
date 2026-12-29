@@ -1,0 +1,373 @@
+@* A modifier of any kind with the modifiers inside it: a curve, a blend, "only while a button is held", "value of another axis" or a custom one. *@
+@{
+	var document = Work.Document;
+	var text = new RouteText(document);
+	var (node, sharedId) = ModifierStages.Resolve(document, Modifier);
+	var isMissing = Modifier is CurveReferenceDto && node is null;
+	var output = StageMath.Apply(document, Modifier, Input, View.Inputs);
+	var basePath = sharedId is null ? Path : $"curves.{sharedId}";
+	var of = Where is null ? string.Empty : $" {Where}";
+}
+@if (HasSelect)
+{
+	var entries = SharedModifiers.Of(document);
+	var schemas = PickerCustom.Schemas(Work, CustomCategories.Modifier).ToList();
+	var selectId = $"stage-select{Key}";
+	<div class="picker stage-pick" id="@($"stage-pick{Key}")">
+		@if (Where is not null)
+		{
+			<label class="d small blend-title" for="@selectId">@Label</label>
+		}
+		<select @key="string.Join('|', entries.Where(static entry => entry.IsUnused).Select(static entry => entry.Id))" class="f" id="@selectId" aria-label="@(Label ?? "Modifier")" data-action="@($"modifier{of}")" disabled="@ReadOnly"
+		        title="What happens to the value here: a curve, or one of the modifiers that have others inside. A shared one changes for everything that uses it."
+		        @attributes="@(Cards?.On(selectId, new CardSubject.Modifier(sharedId, RouteId), CardOn.Field))" @bind:get="Current(node, sharedId, isMissing)" @bind:set="value => Pick(value, text)">
+			<option value="@Line">Linear</option>
+			@if (Current(node, sharedId, isMissing) == Own)
+			{
+				<option value="@Own">@ModifierStages.Name(document, Modifier, text)</option>
+			}
+			@foreach (var entry in entries.Where(static entry => !entry.IsUnused))
+			{
+				<option value="@(Shared + entry.Id)" title="@entry.UsesText">@entry.Name</option>
+			}
+			@if (schemas.Count > 0)
+			{
+				<optgroup label="Custom modifiers">
+					@foreach (var schema in schemas)
+					{
+						<option value="@CustomKey(schema.Type, schema.Package)" title="@schema.Description">@CustomText.Name(schema), @CustomText.Origin(schema)</option>
+					}
+				</optgroup>
+			}
+			<optgroup label="With a modifier inside">
+				<option value="@AddWhile" title="Another modifier applies while a button is held. This one stays for when it isn't.">Only while a button is held…</option>
+				<option value="@AddAxis" title="The value of another axis takes the place of what comes in here.">Value of another axis…</option>
+				@if (node is null or CurveDto)
+				{
+					<option value="@AddBlend" title="A second curve, and a lever that moves between the two.">Blend with a lever…</option>
+				}
+			</optgroup>
+			@if (PickerCustom.CanCreate(Work))
+			{
+				<option value="@NewCustom">@PickerCustom.NewText(CustomCategories.Modifier)</option>
+				<option value="@AddExtension">Add an extension…</option>
+			}
+			@if (entries.Any(static entry => entry.IsUnused))
+			{
+				<optgroup label="Not used">
+					@foreach (var entry in entries.Where(static entry => entry.IsUnused))
+					{
+						<option value="@(Shared + entry.Id)" title="@entry.UsesText">@entry.Name</option>
+					}
+				</optgroup>
+			}
+		</select>
+		@if (sharedId is not null && node is not null)
+		{
+			<button class="b" id="@($"stage-unique{Key}")" data-action="@($"Make the modifier{of} unique")" title="Copy this shared modifier to here. Changes then no longer affect the others that use it." disabled="@ReadOnly"
+			        @onclick="() => Replace(node with { Name = null, AutoName = null })">Make unique</button>
+		}
+	</div>
+}
+@switch (node)
+{
+	case null when isMissing:
+		<p class="d note" id="@(Key.Length == 0 ? "modifier-note" : $"stage-note{Key}")">The curve used here is missing. Choose another one.</p>
+		break;
+	case null or CurveDto:
+		var curve = node as CurveDto ?? new();
+		var values = Curves.ToCurve(curve);
+		<CurveEditor RouteId="@RouteId" Curve="curve" Input="Input" Output="@Math.Clamp(output, -1.0, 1.0)" ReadOnly="ReadOnly" OnStepEnded="Work.EndStep"
+		             OnChange="change => SetCurve(sharedId, change.Curve, change.Key)" OnInput="OnInput"/>
+		<div class="four" id="@($"params{Key}")">
+			<DetailsNumber Id="@($"p-max{Key}")" Label="Max" Action="@($"Max{of}")" Tip="Output at full travel. 0.5 gives at most half." Value="values.Max" Step="0.05" Min="@(values.Max < 0.0 ? -1.0 : 0.0)" Max="1" ReadOnly="ReadOnly" OnDone="Work.EndStep"
+			               OnChange="value => SetCurve(sharedId, CurveEditor.ToDto(curve, values with { Max = value!.Value }), FieldKey(nameof(AxisCurve.Max)))"/>
+			<DetailsNumber Id="@($"p-exponent{Key}")" Label="Exponent" Action="@($"Exponent{of}")" Tip="1 is a straight line. Higher is gentler around the center, lower is more sensitive." Value="values.Exponent" Step="0.1" Min="0.2" Max="6" ReadOnly="ReadOnly" OnDone="Work.EndStep"
+			               OnChange="value => SetCurve(sharedId, CurveEditor.ToDto(curve, values with { Exponent = value!.Value }), FieldKey(nameof(AxisCurve.Exponent)))"/>
+			<DetailsNumber Id="@($"p-linear{Key}")" Label="Linear share" Action="@($"Linear share{of}")" Tip="Mixes in some straight line, so the center still responds with a high exponent." Value="values.LinearShare" Step="0.05" Min="0" Max="1" ReadOnly="ReadOnly" OnDone="Work.EndStep"
+			               OnChange="value => SetCurve(sharedId, CurveEditor.ToDto(curve, values with { LinearShare = value!.Value }), FieldKey(nameof(AxisCurve.LinearShare)))"/>
+			<DetailsNumber Id="@($"p-saturation{Key}")" Label="Saturation" Action="@($"Saturation{of}")" Tip="How much of the travel is needed to reach Max. 0.8 reaches it at 80%." Value="values.Saturation" Step="0.05" Min="0.1" Max="1" ReadOnly="ReadOnly" OnDone="Work.EndStep"
+			               OnChange="value => SetCurve(sharedId, CurveEditor.ToDto(curve, values with { Saturation = value!.Value }), FieldKey(nameof(AxisCurve.Saturation)))"/>
+		</div>
+		break;
+	case BlendedCurveDto blend:
+		var isPrecision = View.Precision.Contains(Key);
+		var share = StageMath.Share(document, blend, View.Inputs);
+		var levers = Endpoint.Join(blend.Factors.OrEmpty().OfType<AxisValueDto>().Select(axis => text.Source(axis.Source)), " / ");
+		<div class="picker stage-head" id="@($"stage-blend{Key}")">
+			<span class="d small blend-title">@(sharedId is null ? "Blend" : $"Inside “{SharedModifiers.Name(document, blend)}”")</span>
+			<button class="b @(isPrecision ? null : "on")" id="@($"stage-tab-normal{Key}")" data-action="@(isPrecision ? $"Show the normal side of the blend{of}" : "")" title="What applies when the lever is released." @onclick="() => Show(View.Precision, false)">Normal</button>
+			<button class="b @(isPrecision ? "on" : null)" id="@($"stage-tab-precision{Key}")" data-action="@(isPrecision ? "" : $"Show the precision side of the blend{of}")" title="What applies when the lever is fully pulled." @onclick="() => Show(View.Precision, true)">Precision</button>
+			<span class="with-links">
+				<PickerButton Id="@($"stage-lever{Key}")" Action="@($"Change the lever of the blend{of}…")" Class="b pick-what" Title="The lever that moves between the two sides. Click to choose another one." Of="levers" Disabled="ReadOnly"
+				              Page="() => PickerBlend.Lever(Work, lever => { Change(lever.Prepare, sharedId, blend with { Factors = [lever.Value] }); return null; })">@(blend.Factors.OrEmpty() is { IsEmpty: false } factors ? string.Join(" / ", factors.Select(factor => factor is AxisValueDto axis ? text.Source(axis.Source).Name : "Lever")) : "Lever")</PickerButton>
+				<ControlLink End="levers" IsIcon="true"/>
+			</span>
+			<span class="m small" id="@($"stage-share{Key}")" title="How much of the precision side applies where the lever is now.">blend @(double.IsNaN(share) ? "–" : $"{Math.Round(share * 100.0).ToString(CultureInfo.InvariantCulture)}%")</span>
+			<button class="b" id="@($"stage-remove{Key}")" data-action="@($"Remove the blend{of}")" title="Only the normal side stays. Others that share the blend keep it." disabled="@ReadOnly" @onclick="() => Replace(blend.Normal == new CurveDto() ? null : blend.Normal)">Remove blend</button>
+		</div>
+		<div class="blend-inside">
+			<DetailsStage @key="isPrecision" Work="Work" RouteId="@RouteId" View="View" ReadOnly="ReadOnly" Input="Input" IsUnsigned="IsUnsigned" OnInput="OnInput" OnView="Changed" Depth="Depth + 1"
+			              Modifier="@(isPrecision ? blend.Precision : blend.Normal)" Path="@($"{basePath}.{(isPrecision ? "precision" : "normal")}")" Key="@(Key + (isPrecision ? ModifierStages.PrecisionKey : ModifierStages.NormalKey))"
+			              Label="@(isPrecision ? "Precision side" : "Normal side")" Where="@($"of the {(isPrecision ? "precision" : "normal")} side{of}")"
+			              Put="(changed, side) => PutNode(changed, sharedId, ModifierStages.WithSide(blend, isPrecision, side))"/>
+		</div>
+		break;
+	case WhenPressedDto pressed:
+		var isHeld = View.IsHeld(pressed);
+		var buttons = pressed.Buttons.OrEmpty();
+		<div class="picker stage-head" id="@($"stage-while{Key}")">
+			<span class="d small blend-title">Only while</span>
+			@for (var index = 0; index < buttons.Length; index++)
+			{
+				var (at, end) = (index, text.Source(buttons[index]));
+				@if (at > 0)
+				{
+					<span class="d small">or</span>
+				}
+				<span class="with-links">
+					<PickerButton Id="@($"stage-button{Key}-{at.ToString(CultureInfo.InvariantCulture)}")" Action="@($"Change the button {end.Name} of “only while”{of}…")" Class="b pick-what" Title="The button that has to be held. Click to choose another one." Of="end" Disabled="ReadOnly"
+					              Page="() => Button(picked => Change(picked.Prepare, sharedId, ModifierStages.WithButton(pressed, at, (ButtonSourceDto)picked.Value)))">@end.Name</PickerButton>
+					<ControlLink End="end" IsIcon="true"/>
+				</span>
+				@if (buttons.Length > 1)
+				{
+					<button class="q" id="@($"stage-button-remove{Key}-{at.ToString(CultureInfo.InvariantCulture)}")" data-action="@($"No longer {end.Name} for “only while”{of}")" title="This button no longer counts." disabled="@ReadOnly"
+					        @onclick="() => Change(null, sharedId, ModifierStages.WithButton(pressed, at, null))">Remove</button>
+				}
+			}
+			<PickerButton Id="@($"stage-button-add{Key}")" Action="@($"Add another button to “only while”{of}…")" Class="q" Title="One more button. Any one of them held is enough." Disabled="ReadOnly"
+			              Page="() => Button(picked => Change(picked.Prepare, sharedId, ModifierStages.WithButton(pressed, buttons.Length, (ButtonSourceDto)picked.Value)))">or…</PickerButton>
+			<span class="d small">is</span>
+			<button class="b @(isHeld ? "on" : null)" id="@($"stage-tab-held{Key}")" data-action="@(isHeld ? "" : $"Show what applies while the button is held{of}")" title="What applies while the button is held. The values the page works out below count it as held. A running profile is not affected." @onclick="() => { View.Hold(pressed, true); Changed(); }">held</button>
+			<button class="b @(isHeld ? null : "on")" id="@($"stage-tab-else{Key}")" data-action="@(isHeld ? $"Show what applies while the button is not held{of}" : "")" title="What applies while the button is not held." @onclick="() => { View.Hold(pressed, false); Changed(); }">not held</button>
+			<button class="b" id="@($"stage-remove{Key}")" data-action="@($"Remove “only while”{of}")" title="What applies while the button is not held stays, all the time." disabled="@ReadOnly" @onclick="() => Replace(ModifierStages.WithoutButtons(pressed))">Remove</button>
+		</div>
+		<div class="blend-inside">
+			<DetailsStage @key="isHeld" Work="Work" RouteId="@RouteId" View="View" ReadOnly="ReadOnly" Input="Input" IsUnsigned="IsUnsigned" OnInput="OnInput" OnView="Changed" Depth="Depth + 1"
+			              Modifier="@(isHeld ? pressed.Pressed : pressed.NotPressed)" Path="@($"{basePath}.{(isHeld ? "pressed" : "notPressed")}")" Key="@(Key + (isHeld ? ModifierStages.HeldKey : ModifierStages.ElseKey))"
+			              Label="@(isHeld ? "While held" : "While not held")" Where="@($"while the button is {(isHeld ? null : "not ")}held{of}")"
+			              Put="(changed, side) => PutNode(changed, sharedId, isHeld ? pressed with { Pressed = side } : pressed with { NotPressed = side })"/>
+		</div>
+		break;
+	case AxisValueDto other when other.Source is not IUnsupportedDto:
+		var from = text.Source(other.Source);
+		var read = View.Read(other.Source);
+		var isHalf = RouteReading.InModifier(document, other.Source) is DeviceAxisSourceDto { Mode: AxisMode.Unsigned };
+		<div class="picker stage-head" id="@($"stage-axis{Key}")">
+			<span class="d small blend-title">Value of</span>
+			<span class="with-links">
+				<PickerButton Id="@($"stage-source{Key}")" Action="@($"Change the axis of “value of”{of}…")" Class="b pick-what" Title="The axis whose value is used from here on. Click to choose another one." Of="from" Disabled="ReadOnly"
+				              Page="() => Axis(picked => Change(picked.Prepare, sharedId, other with { Source = Ranged((AxisSourceDto)picked.Value) }))">@from.Name</PickerButton>
+				<ControlLink End="from" IsIcon="true"/>
+			</span>
+			<input class="stage-move" id="@($"stage-move{Key}")" type="range" data-action="@($"Move {from.Name} to preview")" aria-label="@($"Where {from.Name} is")" title="Drag to preview with another value of this axis."
+			       min="@(isHalf ? "0" : "-100")" max="100" @bind:get="@Math.Round(read * 100.0).ToString(CultureInfo.InvariantCulture)" @bind:set="value => Move(other.Source, value)" @bind:event="oninput"/>
+			<span class="m small" id="@($"stage-read{Key}")">@DetailsText.Live(read)</span>
+			<button class="b" id="@($"stage-remove{Key}")" data-action="@($"Remove “value of another axis”{of}")" title="What comes in here is used again, with the modifier below." disabled="@ReadOnly" @onclick="() => Replace(other.Modifier)">Remove</button>
+		</div>
+		<div class="blend-inside">
+			<DetailsStage Work="Work" RouteId="@RouteId" View="View" ReadOnly="ReadOnly" Input="read" IsUnsigned="isHalf" OnView="Changed" Depth="Depth + 1"
+			              Modifier="other.Modifier" Path="@($"{basePath}.modifier")" Key="@(Key + ModifierStages.AxisKey)"
+			              Label="Then" Where="@($"of the value of {from.Name}{of}")"
+			              Put="(changed, inner) => PutNode(changed, sharedId, other with { Modifier = inner })"/>
+		</div>
+		break;
+	case CustomModifierDto custom:
+		var kind = Work.Kinds.Find(custom.Type, custom.Package);
+		@if (kind is not null)
+		{
+			<CustomCurve Work="Work" Modifier="custom" Path="@basePath" IsUnsigned="IsUnsigned" Input="@Input"/>
+		}
+		@if (kind?.Schema.Description is { Length: > 0 } description)
+		{
+			<p class="d note">@description</p>
+		}
+		<CustomForm @key="@($"{RouteId} {Key} {custom.Type}")" Work="Work" Type="@custom.Type" Package="@custom.Package" Category="@CustomCategories.Modifier" Values="custom.Values" Path="@basePath" ReadOnly="ReadOnly"
+		            OnChange="(changed, edit) => Work.Edit(profile => PutNode(edit.Prepare?.Invoke(profile) ?? profile, sharedId, custom with { Values = changed }), edit.Key)"/>
+		break;
+	default:
+		<p class="d note" id="@(Key.Length == 0 ? "modifier-note" : $"stage-note{Key}")">@(node is IUnsupportedDto unsupported
+			? $"“{unsupported.Description}” comes from the script and was not imported. It is kept as it is."
+			: node is AxisValueDto ? "The axis whose value is used here comes from the script and was not imported. It is kept as it is."
+			: "This modifier can’t be shown here. It is kept as it is.")</p>
+		break;
+}
+<PickerDialog @ref="_Dialog"/>
+
+@code {
+	private const string Line = "line";
+	private const string Own = "own";
+	private const string Shared = "s:";
+	private const string Custom = "x:";
+	private const string AddWhile = "+while";
+	private const string AddAxis = "+axis";
+	private const string AddBlend = "+blend";
+	private const string NewCustom = "new custom";
+	private const string AddExtension = "ext";
+
+	private PickerDialog _Dialog = null!;
+
+	[CascadingParameter] public ControlCards? Cards { get; set; }
+
+	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+	[Parameter, EditorRequired] public string RouteId { get; set; } = null!;
+
+	/// <summary>As it is in its place: a reference for a shared one, null for a straight line.</summary>
+	[Parameter] public ModifierDto? Modifier { get; set; }
+
+	/// <summary>Puts another modifier in the place of this one.</summary>
+	[Parameter, EditorRequired] public Func<ProfileDocument, ModifierDto?, ProfileDocument> Put { get; set; } = null!;
+
+	/// <summary>Where the place is in the file, such as <c>routes[0].modifier</c>.</summary>
+	[Parameter, EditorRequired] public string Path { get; set; } = null!;
+
+	/// <summary>What the ids of the elements end with. Empty for the modifier of the route itself.</summary>
+	[Parameter] public string Key { get; set; } = string.Empty;
+
+	[Parameter, EditorRequired] public StageView View { get; set; } = null!;
+
+	/// <summary>Whether the choice of the modifier is shown here. Not where the pane has its own above this.</summary>
+	[Parameter] public bool HasSelect { get; set; } = true;
+
+	/// <summary>What the choice is called, such as "Precision side".</summary>
+	[Parameter] public string? Label { get; set; }
+
+	/// <summary>For the search: which of the modifiers this is, such as "of the precision side".</summary>
+	[Parameter] public string? Where { get; set; }
+
+	/// <summary>The value that comes in, for the mark in the graph.</summary>
+	[Parameter] public double Input { get; set; }
+
+	[Parameter] public bool IsUnsigned { get; set; }
+	[Parameter] public bool ReadOnly { get; set; }
+	[Parameter] public int Depth { get; set; }
+
+	/// <summary>The graph was used to say where the input is.</summary>
+	[Parameter] public EventCallback<(double Value, bool Fine)> OnInput { get; set; }
+
+	/// <summary>A part shows another side, or an axis was moved: what the pane works out changes.</summary>
+	[Parameter] public EventCallback OnView { get; set; }
+
+	private static string CustomKey(string type, string? package) => $"{Custom}{package}|{type}";
+
+	private string Current(ModifierDto? node, string? sharedId, bool isMissing) =>
+		sharedId is not null && !isMissing ? Shared + sharedId
+		: isMissing ? Own
+		: node is null || node == new CurveDto() ? Line
+		: node is CustomModifierDto custom && Work.Kinds.Find(custom.Type, custom.Package) is not null ? CustomKey(custom.Type, custom.Package)
+		: Own;
+
+	private string FieldKey(string field) => $"curve.field.{field}";
+
+	private void Changed()
+	{
+		// The pane works out the values of the route again, and with it this part.
+		_ = OnView.InvokeAsync();
+		StateHasChanged();
+	}
+
+	private void Show(HashSet<string> sides, bool second)
+	{
+		_ = second ? sides.Add(Key) : sides.Remove(Key);
+		Changed();
+	}
+
+	private void Move(AxisSourceDto source, string? percent)
+	{
+		if (double.TryParse(percent, NumberStyles.Float, CultureInfo.InvariantCulture, out var value))
+		{
+			View.Move(source, value / 100.0);
+			Changed();
+		}
+	}
+
+	/// <summary>The modifier this one stands for with a change: in its place, or in the shared entry for everything that uses it.</summary>
+	private ProfileDocument PutNode(ProfileDocument document, string? sharedId, ModifierDto changed) =>
+		sharedId is null ? Put(document, changed) : DetailsCurves.WithShared(document, sharedId, changed);
+
+	private void Change(Func<ProfileDocument, ProfileDocument>? prepare, string? sharedId, ModifierDto changed) =>
+		Work.Edit(document => PutNode(prepare?.Invoke(document) ?? document, sharedId, changed));
+
+	/// <summary>Another modifier in this place. A shared one that was here stays as it is.</summary>
+	private void Replace(ModifierDto? modifier) => Work.Edit(document => Put(document, modifier));
+
+	private void SetCurve(string? sharedId, CurveDto curve, string key)
+	{
+		if (sharedId is not null)
+		{
+			Work.Edit(document => DetailsCurves.WithShared(document, sharedId, curve), $"{key}:{sharedId}");
+		}
+		else
+		{
+			// A curve that says nothing is a straight line, and that is no modifier.
+			Work.Edit(document => Put(document, curve == new CurveDto() ? null : curve), $"{key}:{RouteId}:{Key}");
+		}
+	}
+
+	private AxisSourceDto Ranged(AxisSourceDto source) =>
+		source is DeviceAxisSourceDto axis && RouteReading.KnownRange(Work.Document, axis) is { } known ? known : source;
+
+	private PickerPage Button(Action<Picked<object>> done) =>
+		PickerControls.Input(Work, "Only while which button is held?", static control => control is ButtonSourceDto, picked =>
+		{
+			done(picked);
+			return null;
+		});
+
+	private PickerPage Axis(Action<Picked<object>> done) =>
+		PickerControls.Input(Work, "The value of which axis?", static control => control is AxisSourceDto, picked =>
+		{
+			done(picked);
+			return null;
+		});
+
+	private void Pick(string? value, RouteText text)
+	{
+		var current = Modifier;
+		switch (value)
+		{
+			case null or Own:
+				break;
+			case Line:
+				Replace(null);
+				break;
+			case AddWhile:
+				_Dialog.Open(Button(picked => Work.Edit(document => Put(picked.Apply(document), ModifierStages.WhileHeld(current, (ButtonSourceDto)picked.Value)))));
+				break;
+			case AddAxis:
+				_Dialog.Open(Axis(picked => Work.Edit(document => Put(picked.Apply(document), ModifierStages.ValueOf(Ranged((AxisSourceDto)picked.Value))))));
+				break;
+			case AddBlend:
+				_Dialog.Open(PickerBlend.Lever(Work, lever =>
+				{
+					var normal = current as CurveDto ?? new CurveDto();
+					Work.Edit(document => Put(lever.Apply(document), new BlendedCurveDto
+					{
+						Normal = current ?? new CurveDto(),
+						Precision = normal with { Name = null, AutoName = null, Max = Math.Round((normal.Max ?? 1.0) * 0.5, 3) },
+						Factors = [lever.Value],
+					}));
+					return null;
+				}));
+				break;
+			case NewCustom:
+				_Dialog.Open(PickerCustom.New(Work, CustomCategories.Modifier));
+				break;
+			case AddExtension:
+				_Dialog.Open(ExtensionPages.Add(Work));
+				break;
+			default:
+				if (value.StartsWith(Shared, StringComparison.Ordinal))
+				{
+					Replace(new CurveReferenceDto { Curve = value[Shared.Length..] });
+				}
+				else if (PickerCustom.Schemas(Work, CustomCategories.Modifier).FirstOrDefault(schema => CustomKey(schema.Type, schema.Package) == value) is { } schema)
+				{
+					Replace(PickerCustom.NewModifier(schema));
+				}
+
+				break;
+		}
+	}
+}

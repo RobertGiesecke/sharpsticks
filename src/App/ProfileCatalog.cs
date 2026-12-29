@@ -11,7 +11,8 @@ internal static class ProfileFileName
 	private const int MaxLength = 80;
 
 	/// <param name="number">2 and up are added to the name, for when the plain one is taken.</param>
-	public static string For(string name, int number = 1)
+	/// <param name="extension">Another one than that of profiles, with its dot.</param>
+	public static string For(string name, int number = 1, string extension = Extension)
 	{
 		// The characters Windows refuses, on every system: the file is meant to be shared. Among them are
 		// both slashes, so the result can't lead to another folder. Half a pair of UTF-16 is no text.
@@ -37,12 +38,22 @@ internal static class ProfileFileName
 			safe = "_" + safe;
 		}
 
-		return safe + (number > 1 ? $" {number}" : string.Empty) + Extension;
+		return safe + (number > 1 ? $" {number}" : string.Empty) + extension;
 	}
 }
 
 /// <summary>A profile file. Unreadable ones are listed too, so that they don't seem lost.</summary>
-internal sealed record ProfileEntry(string Path, string Name, bool IsReadable, string? Id = null);
+internal sealed record ProfileEntry(string Path, string Name, bool IsReadable, string? Id = null)
+{
+	/// <summary>
+	/// Another file has the same id, for example after a copy in Explorer. Neither can be started until one of them has
+	/// another id: which of the two is meant can't be known, and their versions would be mixed.
+	/// </summary>
+	public bool HasTwin { get; init; }
+
+	/// <summary>Null if it can be started.</summary>
+	public string? Obstacle => !IsReadable ? "can't be read" : HasTwin ? "same id as another file" : null;
+}
 
 /// <summary>The profiles in a folder. Read anew each time, so files can be added while the app runs.</summary>
 internal sealed class ProfileCatalog(string folder)
@@ -77,7 +88,9 @@ internal sealed class ProfileCatalog(string folder)
 			string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase) is var byName and not 0
 				? byName
 				: string.CompareOrdinal(a.Path, b.Path));
-		return entries.ToImmutable();
+		var twins = entries.Where(static entry => entry.Id is not null).GroupBy(static entry => entry.Id!, StringComparer.OrdinalIgnoreCase)
+			.Where(static group => group.Skip(1).Any()).Select(static group => group.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
+		return twins.Count == 0 ? entries.ToImmutable() : [..entries.Select(entry => entry with { HasTwin = entry.Id is { } id && twins.Contains(id) })];
 	}
 
 	/// <summary>Null for a file with shared devices, which can't be run.</summary>

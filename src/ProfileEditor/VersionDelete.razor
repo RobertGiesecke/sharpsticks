@@ -1,0 +1,36 @@
+@* Deletes a version at once. A notice offers to bring it back for a moment. *@
+@using Microsoft.JSInterop
+@inject IJSRuntime Js
+<button class="b" id="ver-delete" data-action="Delete this version" data-why="@Needed" disabled="@(Needed is not null)"
+        title="@(Needed is null ? "Delete this version. The profile itself doesn’t change." : $"It can’t be deleted: {Needed}.")" @onclick="DeleteAsync">Delete</button>
+
+@code {
+	[CascadingParameter] public Notices Notices { get; set; } = null!;
+
+	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+	[Parameter, EditorRequired] public HostConnection Host { get; set; } = null!;
+	[Parameter, EditorRequired] public ListedVersion Version { get; set; } = null!;
+
+	/// <summary>Why it has to stay. The app knows more reasons, and says them.</summary>
+	private string? Needed =>
+		VersionsView.Of(Work).Branches.Where(branch => branch.From == Version.Id).Select(static branch => $"“{branch.Name}”").ToArray() is { Length: > 0 } starting
+			? $"{string.Join(", ", starting)} {(starting.Length > 1 ? "start" : "starts")} from this version"
+			: Version.Runs ? "the game runs it now" : null;
+
+	private async Task DeleteAsync()
+	{
+		// This is gone together with the version, so the notice must not need it.
+		var (view, host, version, js) = (VersionsView.Of(Work), Host, Version, Js);
+		if (await view.DeleteAsync(host, version))
+		{
+			Notices.Show(NoticeKind.Done, $"“{version.Label(DateTime.Now)}” was deleted.", $"version {version.Id}",
+				new NoticeAction("Undo", "Bring the version back.", async () =>
+				{
+					await view.UndeleteAsync(host, version);
+					ModeDom.Focus(js, "pf-versions");
+				}) { Name = "Bring the deleted version back", Closes = true });
+		}
+
+		ModeDom.Focus(js, "pf-versions");
+	}
+}

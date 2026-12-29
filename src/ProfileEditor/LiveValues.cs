@@ -151,7 +151,25 @@ public sealed class LiveValues : IDisposable
 			host.On("telemetry", OnTelemetry), host.On("controls", OnControls), host.On("layer.changed", OnLayerChanged),
 			host.On("events.dropped", OnDropped),
 		];
+		host.LostChanged += OnLostChanged;
 	}
+
+	/// <summary>Values that nobody keeps up to date aren't shown. A new connection has no subscription yet.</summary>
+	private void OnLostChanged()
+	{
+		(_SubscribedTo, _Subscribed, _HasControls) = (null, [], false);
+		if (_Host.IsLost)
+		{
+			Forget();
+		}
+		else
+		{
+			SubscribeSoon();
+		}
+	}
+
+	/// <summary>The app that the values come from.</summary>
+	public HostConnection Host => _Host;
 
 	/// <summary>What the devices report, for as long as somebody has asked with <see cref="ShowControls"/>.</summary>
 	public LiveControls Controls { get; } = new();
@@ -608,6 +626,7 @@ public sealed class LiveValues : IDisposable
 	public void Dispose()
 	{
 		_IsOver = true;
+		_Host.LostChanged -= OnLostChanged;
 		foreach (var listener in _Listeners)
 		{
 			listener.Dispose();
@@ -670,7 +689,8 @@ public abstract class LivePart : ComponentBase, IDisposable
 		return false;
 	}
 
-	private async void RefreshAfter(TimeSpan time)
+	/// <summary>Works out once more what to show, for something that ends without a message.</summary>
+	protected async void RefreshAfter(TimeSpan time)
 	{
 		if (_IsWaiting)
 		{

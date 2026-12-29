@@ -1,0 +1,42 @@
+@* Several neighboring versions of one branch, selected with Shift in the Profile tab: what they changed together, and "Merge into one". *@
+@using Microsoft.JSInterop
+@inject IJSRuntime Js
+@if (View.Range is [var newest, .., var oldest] range)
+{
+	var starting = View.StartingInRange;
+	<div class="ver-details" id="version-range" data-about="@($"{range.Length} versions")">
+		<span id="range-text">@range.Length versions, @oldest.Label(DateTime.Now) to @newest.Label(DateTime.Now)</span>
+		<div class="ver-buttons">
+			<button class="b" id="range-merge" data-action="Merge these versions into one" disabled="@(!starting.IsEmpty)" data-why="@Needed(starting)"
+			        title="@(starting.IsEmpty ? "Keeps the newest of them as one version, with the latest name. The states in between are dropped." : $"{Needed(starting)}.")" @onclick="MergeAsync">Merge into one</button>
+		</div>
+	</div>
+	@if (View.RangeChanges is { } items)
+	{
+		@if (items.IsEmpty)
+		{
+			<p class="d ver-hint" id="ver-same">No differences between the first and the last.</p>
+		}
+		else
+		{
+			<ChangedItems Items="items" OnGo="OnGo"/>
+		}
+	}
+}
+
+@code {
+	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+	[Parameter, EditorRequired] public HostConnection Host { get; set; } = null!;
+	[Parameter] public EventCallback<Place> OnGo { get; set; }
+
+	private VersionsView View => VersionsView.Of(Work);
+
+	private static string Needed(ImmutableArray<string> starting) =>
+		$"{string.Join(", ", starting)} {(starting.Length > 1 ? "start" : "starts")} from one of the older ones, so that one has to stay";
+
+	private async Task MergeAsync()
+	{
+		await View.MergeRangeAsync(Host);
+		ModeDom.Focus(Js, "pf-versions");
+	}
+}

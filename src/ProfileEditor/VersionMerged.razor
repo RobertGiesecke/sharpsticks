@@ -1,0 +1,22 @@
+@* Says that a version stands for several that were merged, and brings them back. *@
+@using Microsoft.JSInterop
+@inject IJSRuntime Js
+@if (Version.CanRestore)
+{
+	<div class="br-merge">
+		<span id="merged-text">@Version.Merged versions merged.</span>
+		<button class="q" id="undo-merge" data-action="Undo merging the versions" title="Bring the separate versions back." @onclick="UndoAsync">Undo merge</button>
+	</div>
+}
+
+@code {
+	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+	[Parameter, EditorRequired] public HostConnection Host { get; set; } = null!;
+	[Parameter, EditorRequired] public ListedVersion Version { get; set; } = null!;
+
+	private async Task UndoAsync()
+	{
+		await VersionsView.Of(Work).UndoMergeAsync(Host, Version);
+		ModeDom.Focus(Js, "pf-versions");
+	}
+}

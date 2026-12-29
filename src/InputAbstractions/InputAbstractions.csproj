@@ -9,8 +9,9 @@
         <PackageReference Include="PolySharp" Version="1.17.1" PrivateAssets="all" />
     </ItemGroup>
 
-    <!-- Reads macros and merged axes when a script is exported as a profile. -->
+    <!-- One reads macros and merged axes when a script is exported as a profile, both look for circles. -->
     <ItemGroup>
+        <InternalsVisibleTo Include="$(PackageRootName).OutputAbstractions"/>
         <InternalsVisibleTo Include="$(PackageRootName).Profiles"/>
     </ItemGroup>
 </Project>

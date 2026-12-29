@@ -1,12 +1,20 @@
 @* Asks for a name or for one of several devices, as the prototype's search window does it. *@
 @using Microsoft.JSInterop
 @inject IJSRuntime Js
+@implements IDisposable
 <div class="dv-back" @onpointerdown="Close">
 	<div class="dv-picker" role="dialog" aria-label="@Question.Title" @onpointerdown:stopPropagation="true"
 	     @onkeydown="OnKey" @onkeydown:stopPropagation="true" id="devices-picker">
 		<div class="dv-question">
 			<input class="f" id="devices-picker-text" aria-label="@Question.Title" placeholder="@Question.Title" value="@_Text"
 			       @oninput="OnText" autocomplete="off"/>
+			@if (_Client is { State: ListenState.Listening })
+			{
+				<p class="d small pick-listen" id="devices-listen" role="status">
+					<span class="pick-live">Listening.</span>
+					@(_Moved is { } moved ? $"{moved} moved. Press Enter to use it." : "Press or move something on the device you mean, or choose it below.")
+				</p>
+			}
 		</div>
 		<div class="dv-choices">
 			@if (Question.Name is { } proposed)
@@ -41,9 +49,56 @@
 	[Parameter, EditorRequired] public required DevicesQuestion Question { get; set; }
 	[Parameter] public EventCallback OnClose { get; set; }
 
+	/// <summary>The app, for a question that listens.</summary>
+	[Parameter] public HostConnection? Host { get; set; }
+
+	// An axis that went less than this share of its travel was touched, not moved: a hand on a stick is no choice of that stick.
+	private const double Moved = 0.1;
+
+	private ListenClient? _Client;
+
+	// The name of the device that was used last, and whether somebody has chosen a line by hand since the window opened.
+	private string? _Moved;
+	private bool _IsTouched;
+
 	private string Name => _Text.Trim();
 
-	protected override void OnInitialized() => Filter();
+	protected override void OnInitialized()
+	{
+		Filter();
+		if (Question.Moved is not null && Host is { } host)
+		{
+			_Client = new(host, static () => true);
+			_Client.Changed += Listen;
+			_Client.Start([ListenMessages.NameOf(RuntimeControlKind.Button), ListenMessages.NameOf(RuntimeControlKind.Axis)]);
+		}
+	}
+
+	/// <summary>The device that was used last is highlighted. It is never taken without Enter or a click.</summary>
+	private void Listen()
+	{
+		if (_Client is { Last: { Device: { } device } last } && (last.IsButton ? last.Candidate.Presses > 0 : last.Candidate.Travel >= Moved)
+		    && Question.Moved?.Invoke(device) is { } key)
+		{
+			_Moved = device.ProductName;
+			if (!_IsTouched && _Found.FindIndex(found => found.Choice.Key == key) is >= 0 and var index)
+			{
+				_Index = index;
+				_Reveal = true;
+			}
+		}
+
+		StateHasChanged();
+	}
+
+	public void Dispose()
+	{
+		if (_Client is { } client)
+		{
+			client.Changed -= Listen;
+			client.Dispose();
+		}
+	}
 
 	protected override async Task OnAfterRenderAsync(bool firstRender)
 	{
@@ -63,6 +118,7 @@
 	private void OnText(ChangeEventArgs args)
 	{
 		_Text = (string?)args.Value ?? string.Empty;
+		_IsTouched = true;
 		_Index = 0;
 		Filter();
 	}
@@ -92,6 +148,7 @@
 				break;
 			case "ArrowDown" or "ArrowUp" when _Found.Count > 0:
 				ModeDom.PreventDefault(Js);
+				_IsTouched = true;
 				_Index = (_Index + (args.Key == "ArrowDown" ? 1 : _Found.Count - 1)) % _Found.Count;
 				_Reveal = true;
 				break;

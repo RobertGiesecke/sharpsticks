@@ -82,4 +82,8 @@ pre { margin: 8px 0 0; color: var(--dim); white-space: pre-wrap; }
 .ss .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ss mark { background: none; color: var(--live); font-weight: 600; text-decoration: underline; }
 .ss :focus-visible { outline: 2px solid var(--ac); outline-offset: -2px; }
+/* The focus of a list shows on its selected row, or on the first one while none is selected. Around the list it looks like an error. */
+.ss [tabindex="0"]:focus-visible:has(.row) { outline: none; }
+.ss [tabindex="0"]:focus-visible .row.on { outline: 2px solid var(--ac); outline-offset: -2px; }
+.ss [tabindex="0"]:focus-visible:not(:has(.row.on)) .row:nth-child(1 of .row) { outline: 1px solid var(--ac); outline-offset: -1px; }
 .ss .notice { margin: 0; padding: 24px; }

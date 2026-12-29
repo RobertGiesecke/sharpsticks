@@ -297,7 +297,8 @@ internal sealed partial class CustomBuilds(
 		}
 	}
 
-	private View TryLook(LoadedProfile profile, bool retry, bool startsSources = true)
+	/// <param name="startsSources">Whether changed code is built. Asked under the gate, right before a build would start. Null for yes.</param>
+	private View TryLook(LoadedProfile profile, bool retry, Func<bool>? startsSources = null)
 	{
 		try
 		{
@@ -346,32 +347,24 @@ internal sealed partial class CustomBuilds(
 
 	/// <summary>Compares what the profile wants with what is there, and starts the builds that are missing.</summary>
 	/// <exception cref="ProfileException">The code or the list of extensions can't be read.</exception>
-	private View Look(LoadedProfile profile, bool retry, bool startsSources)
+	private View Look(LoadedProfile profile, bool retry, Func<bool>? startsSources)
 	{
 		var view = LookAt(profile, retry, startsSources);
 		ImmutableArray<PackageDto> replaced = [..(profile.Document.Packages ?? []).Where(package => package.Global && !IsHere(package))];
 		return replaced.IsEmpty ? view : view with { State = view.State with { Replaced = replaced } };
 	}
 
-	private View LookAt(LoadedProfile profile, bool retry, bool startsSources)
+	private View LookAt(LoadedProfile profile, bool retry, Func<bool>? startsSources)
 	{
 		var record = _File.Read();
 		var entries = EntriesOf(profile.Document, record);
-		var solutions = custom.Solutions();
-		var toAgree = ImmutableArray.CreateBuilder<PackageDto>();
 		if (entries.IsEmpty)
 		{
-			// Code from before it was packages was used without an entry. It gets one when the user agrees.
-			toAgree.AddRange(solutions.Where(solution => solution.IsOld && (solution.OldOwner is { } owner
-					? string.Equals(owner, profile.Document.Id, StringComparison.OrdinalIgnoreCase)
-					: Path.GetFileName(solution.Folder) == CustomCode.OldGlobal))
-				.Select(static solution => new PackageDto { Id = solution.Id, Version = CustomBuildState.SourceVersion, Follow = true }));
-			if (toAgree.Count == 0)
-			{
-				return View.None;
-			}
+			return View.None;
 		}
 
+		var solutions = custom.Solutions();
+		var toAgree = ImmutableArray.CreateBuilder<PackageDto>();
 		var sources = new List<SourceState>();
 		var loaded = new PackageDto?[entries.Length];
 		var newest = new PackageDto?[entries.Length];
@@ -740,7 +733,7 @@ internal sealed partial class CustomBuilds(
 			profile = asker.Profile;
 		}
 
-		var view = TryLook(profile, retry: false, startsSources: asker.Follower is not null);
+		var view = TryLook(profile, retry: false, startsSources: () => asker.Follower is not null && _Askers.GetValueOrDefault(key) == asker);
 		lock (_Gate)
 		{
 			if (_Askers.GetValueOrDefault(key) != asker || asker.Profile != profile || asker.Known is { } known && IsSame(known, view.State))
@@ -788,11 +781,15 @@ internal sealed partial class CustomBuilds(
 		Ask(profile, retry: false, follower);
 		lock (_Gate)
 		{
-			if (_Files is null && !_Over.IsCancellationRequested)
+			if (_Files is not null || _Over.IsCancellationRequested)
 			{
-				Watch();
+				return;
 			}
+
+			Watch();
 		}
+
+		WatchScripts();
 	}
 
 	/// <summary>
@@ -856,7 +853,7 @@ internal sealed partial class CustomBuilds(
 	{
 		_FilesChanged?.Dispose();
 		_FilesChanged = null;
-		IDisposable?[] watchers = [_Files, _RecordFile];
+		IDisposable?[] watchers = [_Files, _RecordFile, ..EndWatchingScripts()];
 		(_Files, _RecordFile) = (null, null);
 		return watchers;
 	}
@@ -874,6 +871,7 @@ internal sealed partial class CustomBuilds(
 		}
 
 		Array.ForEach(broken, static watcher => watcher?.Dispose());
+		WatchScripts();
 		Notify();
 	}
 

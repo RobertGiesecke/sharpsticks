@@ -44,6 +44,12 @@ public static class ConsoleExtensions<TInputDevice, TOutputDevice>
 		public ImmutableArray<IConfigurableRoute> Routes { get; init; } = [];
 		public ImmutableArray<Layer> Layers { get; init; } = [];
 
+		/// <inheritdoc cref="RuntimeBuilder.BuildOptions{TInputDevice,TOutputDevice}.PossibleCircles"/>
+		public PossibleCircles PossibleCircles { get; init; } = PossibleCircles.Report;
+
+		/// <inheritdoc cref="RuntimeBuilder.BuildOptions{TInputDevice,TOutputDevice}.ReadBack"/>
+		public ImmutableArray<ReadBackControl> ReadBack { get; init; } = [];
+
 		/// <summary>
 		/// The script's own types with <see cref="DeriveConfigAttribute"/>: <c>CustomTypes.All</c>. Only for
 		/// exporting the script as a profile. Without it they are exported as placeholders.

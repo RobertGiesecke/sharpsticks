@@ -37,6 +37,9 @@ public sealed record ControlLine
 	/// <summary>What an input does, or what feeds an output. Empty if there is nothing in this mode.</summary>
 	public string Use { get; init; } = string.Empty;
 
+	/// <summary>The parts of <see cref="Use"/>, the most important first, for where there is no room for all of them.</summary>
+	public ImmutableArray<string> Uses { get; init; } = [];
+
 	/// <summary>The outputs or inputs named in <see cref="Use"/>, for their links. Null if there are none.</summary>
 	public Endpoint? UseEnd { get; init; }
 
@@ -57,7 +60,11 @@ public sealed record ControlLine
 }
 
 /// <summary>A device, or the mouse or the keyboard, with everything it has.</summary>
-public sealed record ControlGroup(string Id, string Name, string? Hint, ImmutableArray<ControlLine> Lines);
+public sealed record ControlGroup(string Id, string Name, string? Hint, ImmutableArray<ControlLine> Lines)
+{
+	/// <summary>The id of the profile's device that it is, whose place among the tabs the user chooses. Null for everything else.</summary>
+	public string? Device { get; init; }
+}
 
 /// <summary>Something that uses an input or output, and where that is.</summary>
 /// <param name="Id">Of the route, of the mode or of the computed input.</param>
@@ -189,6 +196,27 @@ public sealed class ControlsModel
 		var model = new ControlsModel(work);
 		model.CollectInputs();
 		return model.InputGroups(live);
+	}
+
+	/// <summary>
+	/// The line of an axis or a button of one of the profile's devices, also of one that the list doesn't have because
+	/// neither the profile nor the device has said that it exists. Null without the device.
+	/// </summary>
+	/// <param name="work">The profile.</param>
+	/// <param name="alias">The device.</param>
+	/// <param name="source">A <see cref="DeviceAxisSourceDto"/> or a <see cref="DeviceButtonSourceDto"/> of it.</param>
+	internal static (ControlGroup Group, ControlLine Line)? InputLine(Workspace work, string alias, object source)
+	{
+		var model = new ControlsModel(work);
+		model.CollectInputs();
+		var id = DeviceGroup(alias);
+		if (model.InputGroups(null).FirstOrDefault(group => group.Id == id) is not { } found)
+		{
+			return null;
+		}
+
+		var line = source is DeviceAxisSourceDto axis ? model.Line(id, axis) : model.Line(id, (DeviceButtonSourceDto)source);
+		return (found, found.Lines.FirstOrDefault(known => known.Origin == line.Origin) ?? line);
 	}
 
 	public static ImmutableArray<ControlGroup> Outputs(Workspace work)
@@ -506,12 +534,12 @@ public sealed class ControlsModel
 	{
 		var groups = ImmutableArray.CreateBuilder<ControlGroup>();
 
-		//TODO: devices of a shared device file. The page has to get that file from the host first.
-		// Until then its devices are here only while they report something, without names.
+		// The devices of a shared device file are in the document too (SharedDevices). If that file can't be read, its
+		// devices are here only while they report something, without names.
 		var devices = _Document.Devices ?? ImmutableSortedDictionary<string, DeviceDto>.Empty;
 		var others = (live?.DeviceIds ?? []).Where(id => !devices.Keys.Contains(id, ProfileIds.Comparer))
 			.Order(ProfileIds.Comparer).Select(static id => KeyValuePair.Create(id, new DeviceDto()));
-		foreach (var (alias, device) in devices.Concat(others))
+		foreach (var (alias, device) in DevicesEdits.InOrder(devices).Concat(others))
 		{
 			var identity = device.Identities?.GetValueOrDefault(ThisSystem) ?? device.Identities?.Values.FirstOrDefault();
 			var group = DeviceGroup(alias);
@@ -549,7 +577,7 @@ public sealed class ControlsModel
 			}
 
 			//TODO: color and "not found" in the hint, once the host tells which devices are connected.
-			groups.Add(new(group, device.Name ?? alias, identity?.ProductName ?? "Not assigned to a device", lines.ToImmutable()));
+			groups.Add(new(group, device.Name ?? alias, identity?.ProductName ?? "Not assigned to a device", lines.ToImmutable()) { Device = devices.ContainsKey(alias) ? alias : null });
 		}
 
 		AxisSourceDto[] mouseAxes = [.. Enum.GetValues<MouseAxis>().Select(static axis => new MouseAxisSourceDto { Axis = axis })];
@@ -643,6 +671,7 @@ public sealed class ControlsModel
 			Origin = id.Origin,
 			End = end,
 			Use = string.Join(", ", usage.Texts),
+			Uses = [..usage.Texts],
 			UseEnd = usage.Ends.Count == 0 ? null : Endpoint.Join(usage.Ends, ", "),
 			Route = usage.Route,
 			InProfile = usage.InProfile,
@@ -840,10 +869,12 @@ public sealed class ControlsModel
 	private static ControlId? Id(AxisSourceDto source) => source switch
 	{
 		DeviceAxisSourceDto axis => new(DeviceGroup(axis.Device), Label(axis.Axis)),
-		MouseAxisSourceDto mouse => new(MouseGroup, mouse.Axis == MouseAxis.Wheel ? "Scroll" : $"Move {mouse.Axis}"),
+		MouseAxisSourceDto mouse => new(MouseGroup, MouseAxisLabel(mouse.Axis)),
 		ComputedAxisSourceDto computed => ComputedId(computed.Source),
 		_ => null,
 	};
+
+	internal static string MouseAxisLabel(MouseAxis axis) => axis == MouseAxis.Wheel ? "Scroll" : $"Move {axis}";
 
 	private static ControlId ComputedId(string id) => new(ComputedInputs.Group, ComputedInputs.Origin(id));
 

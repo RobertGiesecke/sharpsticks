@@ -21,7 +21,7 @@ public static class DevicesQuestions
 				view.Select(PlaceText.OutputKey(id));
 			}));
 		}
-		else if (!model.IsShared && row.Current is { } hardware)
+		else if (!model.IsReadOnly && row.Current is { } hardware)
 		{
 			view.Ask(new($"Your name for {row.Name}", row.Name, [], name =>
 			{
@@ -34,7 +34,6 @@ public static class DevicesQuestions
 	}
 
 	/// <summary>Which connected device is this one of the profile?</summary>
-	//TODO: listen, so that moving the device picks it.
 	public static void AssignInput(Workspace work, DevicesRow row)
 	{
 		var view = DevicesView.Of(work);
@@ -46,7 +45,10 @@ public static class DevicesQuestions
 				other.Id is null ? "not in this profile" + Twin(model, other.Current)
 				: other.Id == row.Id ? "assigned now"
 				: $"is {other.Name}{(hasOld ? ", the two swap" : ", which loses it")}")),
-		], key => Assign(work, row.Id!, model.Rows.First(other => other.Key == key))));
+		], key => Assign(work, row.Id!, model.Rows.First(other => other.Key == key)))
+		{
+			Moved = device => model.Rows.FirstOrDefault(other => other.Current is { } current && ListenClient.IsSame(current, device))?.Key,
+		});
 	}
 
 	/// <summary>Which device of the profile is this connected one?</summary>

@@ -65,6 +65,16 @@ public static class ModeSteps
 		return steps.ToImmutable();
 	}
 
+	/// <summary>
+	/// Where a step that is moved to <paramref name="toIndex"/> of a list ends up, counted after it was taken out
+	/// of its own list. Null: it stays where it is.
+	/// </summary>
+	/// <param name="toIndex">The place in the target list before the step is taken out of its own.</param>
+	public static int? Landing(int list, int index, int to, int toIndex, bool copy) =>
+		!copy && list == to && (toIndex == index || toIndex == index + 1) ? null
+		: !copy && list == to && toIndex > index ? toIndex - 1
+		: toIndex;
+
 	/// <summary>Where the first action of a step is in the profile.</summary>
 	public static int ActionOf(ImmutableArray<ModeStep> steps, int index) => steps.Take(index).Sum(static step => step.Actions.Length);
 
@@ -124,6 +134,11 @@ public static class ModeSteps
 	public static string ChangeHint(ModeStep step) => step.Kind switch
 	{
 		ModeStepKind.Unsupported => "This step comes from the script and was not imported. Choose an output to replace it, or remove it.",
+		ModeStepKind.Other when step.Actions[0] is WaitDto => "Type another duration.",
+		ModeStepKind.Other when step.Actions[0] is MoveMouseDto => "Type another distance.",
+		ModeStepKind.Other when step.Actions[0] is MoveMouseToDto => "Type another place on the screen.",
+		ModeStepKind.Other when step.Actions[0] is CycleLayersActionDto { Layers: [_] } => "On if the mode is off, off if it is on. Choose the modes again.",
+		ModeStepKind.Other when step.Actions[0] is CycleLayersActionDto => "Each time the step runs, the next of these modes is on. Choose the modes again.",
 		ModeStepKind.Other => "Choose something else for this step.",
 		_ => $"{step.Hint} Choose a different output for this step.".TrimStart(),
 	};
@@ -147,7 +162,10 @@ public static class ModeSteps
 		{
 			ActivateLayerDto activate => ("Enter mode", ModeTree.Name(layers, activate.Layer)),
 			DeactivateLayerDto deactivate => ("Leave mode", ModeTree.Name(layers, deactivate.Layer)),
-			CycleLayersActionDto cycle => ("Cycle",string.Join(", ", cycle.Layers.OrEmpty().Select(id => ModeTree.Name(layers, id)))),
+			CycleLayersActionDto { Layers: [var only] } => ("Switch mode", ModeTree.Name(layers, only)),
+			CycleLayersActionDto cycle => ("Next mode of", string.Join(", ", cycle.Layers.OrEmpty().Select(id => ModeTree.Name(layers, id)))),
+			MoveMouseDto move => ("Move mouse", StepNumbers.Distance(move.Dx, move.Dy)),
+			MoveMouseToDto move => ("Move mouse to", StepNumbers.Place(move.X, move.Y)),
 			_ => text.Step(action),
 		};
 	}

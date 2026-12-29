@@ -2,7 +2,8 @@
 <div class="band" id="band">
 	@if (Row.Block is not null)
 	{
-		<span class="nm band-from" style="flex: 1">@(Row.From is null ? "Blocked in this mode" : "Blocked in")@FromLink</span>
+		<span class="nm band-from" style="flex: 1">@(Row.Block.Route is null ? Row.From is null ? "Its input is blocked in this mode" : "Its input is blocked in"
+			                                            : Row.From is null ? "Blocked in this mode" : "Blocked in")@FromLink</span>
 	}
 	else
 	{
@@ -19,7 +20,6 @@
 	}
 	@if (Row.Block is null && (Row.From is not null || IsOverride))
 	{
-		@*TODO: block everything an input does (BlockDto.Axis and Button) from here. The prototype has no control for it. *@
 		<button class="b" id="block-route" data-action="Block route in this mode" @onclick="() => OverrideEdits.Block(Work, Id)"
 		        title="@(Row.From is null ? "Remove this mode’s own route and switch the inherited one off here." : "Switch this route off in this mode and its child modes.")">Block here</button>
 	}
@@ -27,7 +27,8 @@
 	{
 		if (Row.Block is not null)
 		{
-			<button class="b" id="unblock-route" data-action="Unblock route in this mode" title="Switch the route on again in this mode." @onclick="() => OverrideEdits.Remove(Work, Id)">Unblock</button>
+			<button class="b" id="unblock-route" data-action="@(Row.Block.Route is null ? "Unblock the input of this route in this mode" : "Unblock route in this mode")"
+			        title="@(Row.Block.Route is null ? "The mode blocks everything this input does. Switch all of it on again in this mode." : "Switch the route on again in this mode.")" @onclick="() => OverrideEdits.Remove(Work, Id)">@(Row.Block.Route is null ? "Unblock input" : "Unblock")</button>
 		}
 		else
 		{
@@ -50,7 +51,7 @@
 		</select>
 		@if (block.Output == BlockedAxisBehavior.Value)
 		{
-			<input class="f m" type="number" id="block-value" aria-label="Custom value" data-action="Edit output value while blocked" min="-1" max="1" step="0.05" disabled="@(Row.From is not null)"
+			<input class="f m" type="number" id="block-value" aria-label="Custom value" title="What the output is set to while the route is blocked, from -1 to 1." data-action="Edit output value while blocked" min="-1" max="1" step="0.05" disabled="@(Row.From is not null)"
 			       @bind:get="DetailsText.Number(block.Value ?? 0.0)" @bind:set="text => SetValue(block, text)" @onblur="Work.EndStep"/>
 		}
 	</div>

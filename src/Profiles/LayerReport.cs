@@ -1,3 +1,8 @@
+using System.Globalization;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+
 namespace SharpSticks.Profiles;
 
 /// <summary>Why an inherited route doesn't work in a layer. In the order in which reasons of one layer are listed.</summary>
@@ -64,10 +69,11 @@ public sealed record LayerReport
 		var layers = document.Layers.OrEmpty();
 		var ancestry = Ancestors(layers, layer);
 		var routes = document.Routes.OrEmpty().ToLookup(static route => route.Layer, ProfileIds.Comparer);
+		var keys = new Keys(document.Computed);
 		ImmutableArray<Level> levels =
 		[
 			..ancestry.Select((current, distance) => new Level(current, distance, [..routes[current.Id]],
-				[..routes[current.Id].SelectMany(route => Parts(route, current, distance))])),
+				[..routes[current.Id].SelectMany(route => Parts(route, current, distance, keys))], keys)),
 		];
 
 		// The base layers first: what a layer takes out depends on what works in its base. Above the first
@@ -83,7 +89,7 @@ public sealed record LayerReport
 	}
 
 	/// <summary>One layer of the ancestry with its own routes.</summary>
-	private sealed record Level(LayerDto Layer, int Distance, ImmutableArray<RouteDto> Routes, ImmutableArray<Part> Parts)
+	private sealed record Level(LayerDto Layer, int Distance, ImmutableArray<RouteDto> Routes, ImmutableArray<Part> Parts, Keys Keys)
 	{
 		public bool TakesOut => Layer.Blocks.OrEmpty().Length > 0 || Routes.Any(static route => route.Replaces is not null);
 	}
@@ -213,7 +219,7 @@ public sealed record LayerReport
 			{
 				_Named.Add(block.Route, new() { Kind = HideKind.RouteBlocked, Layer = level.Layer, Distance = level.Distance, Block = block });
 				_BlockedSources.Add(
-					block.Axis is { } axis ? KeyOf(axis) : block.Button is { } button ? KeyOf(button) : null,
+					block.Axis is { } axis ? level.Keys.KeyOf(axis) : block.Button is { } button ? level.Keys.KeyOf(button) : null,
 					new() { Kind = HideKind.InputBlocked, Layer = level.Layer, Distance = level.Distance, Block = block });
 			}
 		}
@@ -259,24 +265,24 @@ public sealed record LayerReport
 		return ancestry.ToImmutable();
 	}
 
-	private static IEnumerable<Part> Parts(RouteDto route, LayerDto from, int distance)
+	private static IEnumerable<Part> Parts(RouteDto route, LayerDto from, int distance, Keys keys)
 	{
 		return route switch
 		{
-			ButtonRouteDto button => [Of(KeyOf(button.Source), KeyOf(button.Target))],
-			AxisRouteDto axis => [ToAxis(KeyOf(axis.Source), axis.Target)],
-			ZonesRouteDto zones => zones.Zones.OrEmpty().Select(zone => Of(KeyOf(zones.Source), KeyOf(zone.Target), zone)),
-			AxisToMouseRouteDto mouse => [Of(KeyOf(mouse.Source), mouse.Direction)],
-			AxisToScrollRouteDto scroll => [Of(KeyOf(scroll.Source), (scroll.Axis, scroll.Unit ?? MouseScrollUnit.Notch))],
-			MacroRouteDto macro => [Of(KeyOf(macro.Source), null)],
+			ButtonRouteDto button => [Of(keys.KeyOf(button.Source), KeyOf(button.Target))],
+			AxisRouteDto axis => [ToAxis(keys.KeyOf(axis.Source), axis.Target)],
+			ZonesRouteDto zones => zones.Zones.OrEmpty().Select(zone => Of(keys.KeyOf(zones.Source), KeyOf(zone.Target), zone)),
+			AxisToMouseRouteDto mouse => [Of(keys.KeyOf(mouse.Source), mouse.Direction)],
+			AxisToScrollRouteDto scroll => [Of(keys.KeyOf(scroll.Source), (scroll.Axis, scroll.Unit ?? MouseScrollUnit.Notch))],
+			MacroRouteDto macro => [Of(keys.KeyOf(macro.Source), null)],
 			// Only the first input counts as the route's input.
-			MergedAxisRouteDto merged => [ToAxis(KeyOf(merged.First.Source), merged.Target)],
-			FineAxisRouteDto fine => [ToAxis(KeyOf(fine.Source), fine.Coarse), ToAxis(KeyOf(fine.Source), fine.Fine)],
+			MergedAxisRouteDto merged => [ToAxis(keys.KeyOf(merged.First.Source), merged.Target)],
+			FineAxisRouteDto fine => [ToAxis(keys.KeyOf(fine.Source), fine.Coarse), ToAxis(keys.KeyOf(fine.Source), fine.Fine)],
 			// Both directions on one axis are a single route.
 			AbsoluteRelativeRouteDto relative when KeyOf(relative.Increase).Equals(KeyOf(relative.Decrease)) =>
-				[ToAxis(KeyOf(relative.Source), relative.Increase)],
+				[ToAxis(keys.KeyOf(relative.Source), relative.Increase)],
 			AbsoluteRelativeRouteDto relative =>
-				[ToAxis(KeyOf(relative.Source), relative.Increase), ToAxis(KeyOf(relative.Source), relative.Decrease)],
+				[ToAxis(keys.KeyOf(relative.Source), relative.Increase), ToAxis(keys.KeyOf(relative.Source), relative.Decrease)],
 			_ => [Of(null, null)],
 		};
 
@@ -287,25 +293,86 @@ public sealed record LayerReport
 	}
 
 	// What the runtime compares. It fills in the usual values that a profile leaves out, and compares a
-	// joystick axis or a computed one without its settings.
-	//TODO: two computed sources with the same type and settings are one source for the runtime, but two here.
-	private static object KeyOf(AxisSourceDto source) => source switch
+	// joystick axis or a computed one without its settings. Computed sources are records, also those of the user, so two
+	// with the same type and settings are one source.
+	private sealed class Keys(ImmutableSortedDictionary<string, ComputedSourceDto>? computed)
 	{
-		ComputedAxisSourceDto computed => computed with { Invert = null, Deadzone = null },
-		DeviceAxisSourceDto axis => (ProfileIds.Normalize(axis.Device), axis.Axis),
-		MouseAxisSourceDto mouse =>
-			(mouse.Axis, mouse.Mode ?? MouseAxisMode.VirtualStick, mouse.CountsPerUnit ?? MouseAxisBinding.DefaultCountsPerUnit,
-				mouse.Invert ?? false, mouse.Recenter is { } recenter ? KeyOf(recenter) : null),
-		_ => source,
-	};
+		public object KeyOf(AxisSourceDto source) => source switch
+		{
+			ComputedAxisSourceDto axis => ComputedKey(axis.Source, computed?.Count ?? 0),
+			DeviceAxisSourceDto axis => (ProfileIds.Normalize(axis.Device), axis.Axis),
+			MouseAxisSourceDto mouse =>
+				(mouse.Axis, mouse.Mode ?? MouseAxisMode.VirtualStick, mouse.CountsPerUnit ?? MouseAxisBinding.DefaultCountsPerUnit,
+					mouse.Invert ?? false, mouse.Recenter is { } recenter ? KeyOf(recenter) : null),
+			_ => source,
+		};
 
-	private static object KeyOf(ButtonSourceDto source) => source switch
-	{
-		DeviceButtonSourceDto button => button with { Device = ProfileIds.Normalize(button.Device) },
-		HatSourceDto hat => hat with { Device = ProfileIds.Normalize(hat.Device) },
-		ProcessSourceDto process => process with { Program = process.Program.Trim() },
-		_ => source,
-	};
+		public object KeyOf(ButtonSourceDto source) => BuiltInSources.Resolve(source, computed) switch
+		{
+			DeviceButtonSourceDto button => button with { Device = ProfileIds.Normalize(button.Device) },
+			HatSourceDto hat => hat with { Device = ProfileIds.Normalize(hat.Device) },
+			ProcessSourceDto process => process with { Program = process.Program.Trim() },
+			ComputedButtonSourceDto state => ComputedKey(state.Source, computed?.Count ?? 0),
+			var other => other,
+		};
+
+		/// <param name="id">Of the entry.</param>
+		/// <param name="depth">How far to follow sources that read others. One that leads back to itself is an error, but this has to end for it too.</param>
+		private string ComputedKey(string id, int depth)
+		{
+			if (depth <= 0 || computed is null || !computed.TryGetValue(id, out var source))
+			{
+				return $"unknown {id}";
+			}
+
+			var text = new StringBuilder().Append(source.Type).Append('|').Append(source.Package?.ToLowerInvariant()).Append('|').Append(source.Inverted == true);
+			Add(text, source.Settings, depth - 1);
+			return text.ToString();
+		}
+
+		// The settings in one order and way of writing. A setting that has its usual value counts as other than one that is left out.
+		private void Add(StringBuilder text, JsonNode? node, int depth)
+		{
+			switch (node)
+			{
+				case JsonObject other when other["kind"] is JsonValue kind && kind.TryGetValue<string>(out var name) && name == ComputedSourceDto.Kind
+				                           && other["source"] is JsonValue source && source.TryGetValue<string>(out var id):
+					text.Append('(').Append(ComputedKey(id, depth)).Append(')');
+					foreach (var (key, value) in other.Where(static setting => setting.Key is not ("kind" or "source")).OrderBy(static setting => setting.Key, StringComparer.Ordinal))
+					{
+						Add(text.Append(key).Append(':'), value, depth);
+					}
+
+					break;
+				case JsonObject settings:
+					text.Append('{');
+					foreach (var (key, value) in settings.OrderBy(static setting => setting.Key, StringComparer.Ordinal))
+					{
+						Add(text.Append(key).Append(':'), value, depth);
+						text.Append(',');
+					}
+
+					text.Append('}');
+					break;
+				case JsonArray items:
+					text.Append('[');
+					foreach (var item in items)
+					{
+						Add(text, item, depth);
+						text.Append(',');
+					}
+
+					text.Append(']');
+					break;
+				case JsonValue value when value.GetValueKind() == JsonValueKind.Number && value.TryGetValue<double>(out var number):
+					text.Append(number.ToString("R", CultureInfo.InvariantCulture));
+					break;
+				default:
+					text.Append(node?.ToJsonString() ?? "null");
+					break;
+			}
+		}
+	}
 
 	private static object KeyOf(AxisTargetDto target) => target with { Output = ProfileIds.Normalize(target.Output) };
 

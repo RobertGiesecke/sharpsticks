@@ -7,7 +7,7 @@ public sealed partial class EditorSession
 {
 	private const string DevicesChanged = "devices.changed";
 
-	private string? Devices(string type, JsonElement root, long? id) => type == "devices.get" ? GetDevices(root, id) : null;
+	private string? Devices(string type, JsonElement root, long? id) => type == "devices.get" ? GetDevices(root, id) : DeviceFiles(type, root, id);
 
 	/// <summary>
 	/// Answers at once. Finding out what is connected takes a moment, so unless it was just done, the

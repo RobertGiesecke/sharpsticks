@@ -1,0 +1,143 @@
+@* The tooltip of whatever is pointed at or has the focus from the keyboard. There is one for the whole page. An element only needs its title. *@
+@using Microsoft.JSInterop
+@inject IJSRuntime Js
+@implements IDisposable
+@if (_Shown is { } tip)
+{
+	<div class="tip" id="tip" role="tooltip" style="@tip.Style">@tip.Text</div>
+}
+
+@code {
+	private const int PointMs = 400;
+	private const int FocusMs = 600;
+
+	/// <summary>Where the text is while this shows it. With a title, the browser would show its own on top, and only for the pointer.</summary>
+	public const string Taken = "data-tip";
+
+	// A link with a card isn't for this: the card shows what the tooltip says.
+	private const string Card = "[data-card-of], .link[aria-haspopup=dialog]";
+	private const string Any = $"[title], [{Taken}], {Card}";
+
+	private sealed record Tip(string Text, string Style);
+
+	private Tip? _Shown;
+	private IJSInProcessObjectReference? _Element;
+	private int _Turn;
+
+	/// <summary>The pointer is on something else.</summary>
+	public void Point(MouseEventArgs args)
+	{
+		if (args.Buttons != 0)
+		{
+			Hide();
+			return;
+		}
+
+		using var top = Browser?.Invoke<IJSInProcessObjectReference?>("document.elementFromPoint", args.ClientX, args.ClientY);
+		Follow(top, PointMs);
+	}
+
+	/// <summary>Something has the focus. After a click that says nothing, because the pointer is there.</summary>
+	public void Focus()
+	{
+		using var focused = Browser?.Invoke<IJSInProcessObjectReference?>("document.querySelector", ":focus-visible");
+		if (focused is not null)
+		{
+			Follow(focused, FocusMs);
+		}
+	}
+
+	/// <summary>A key or a click: the tooltip is in the way now. It comes again for another element.</summary>
+	public void Hide()
+	{
+		_Turn++;
+		if (_Shown is not null)
+		{
+			_Shown = null;
+			StateHasChanged();
+		}
+	}
+
+	/// <summary>The pointer or the focus has left.</summary>
+	public void Leave()
+	{
+		Hide();
+		GiveBack();
+	}
+
+	private IJSInProcessRuntime? Browser => Js as IJSInProcessRuntime;
+
+	private void Follow(IJSInProcessObjectReference? inner, int wait)
+	{
+		var found = inner?.Invoke<IJSInProcessObjectReference?>("closest", Any);
+		if (found is not null && _Element is not null && found.Invoke<bool>("isSameNode", _Element))
+		{
+			found.Dispose();
+			return;
+		}
+
+		Leave();
+		if (found is null)
+		{
+			return;
+		}
+
+		if (found.Invoke<bool>("matches", Card) || found.Invoke<string?>("getAttribute", "title") is not { Length: > 0 } text)
+		{
+			found.Dispose();
+			return;
+		}
+
+		found.InvokeVoid("setAttribute", Taken, text);
+		found.InvokeVoid("setAttribute", "aria-description", text);
+		found.InvokeVoid("removeAttribute", "title");
+		_Element = found;
+		_ = ShowAsync(text, wait, _Turn);
+	}
+
+	private async Task ShowAsync(string text, int wait, int turn)
+	{
+		await Task.Delay(wait);
+		if (turn != _Turn || _Element is not { } element || Browser is not { } browser || !element.GetValue<bool>("isConnected"))
+		{
+			return;
+		}
+
+		// It can have changed since, for example on a button that has been switched off.
+		text = element.Invoke<string?>("getAttribute", "title") is { Length: > 0 } newer ? newer : text;
+		var box = element.Invoke<System.Text.Json.JsonElement>("getBoundingClientRect");
+		var x = Math.Max(8, Math.Min(Side("left"), browser.GetValue<double>("innerWidth") - 288));
+		var isAbove = Side("bottom") + 6 > browser.GetValue<double>("innerHeight") - 110;
+		_Shown = new(text, FormattableString.Invariant($"left: {x:0.#}px; top: {(isAbove ? Side("top") - 6 : Side("bottom") + 6):0.#}px") + (isAbove ? "; transform: translateY(-100%)" : null));
+		StateHasChanged();
+
+		double Side(string name) => box.GetProperty(name).GetDouble();
+	}
+
+	private void GiveBack()
+	{
+		if (_Element is not { } element)
+		{
+			return;
+		}
+
+		_Element = null;
+
+		// The page sets a title again when it changes. That one is newer.
+		if (element.Invoke<string?>("getAttribute", "title") is null)
+		{
+			element.InvokeVoid("setAttribute", "title", element.Invoke<string?>("getAttribute", Taken) ?? string.Empty);
+		}
+
+		element.InvokeVoid("removeAttribute", Taken);
+		element.InvokeVoid("removeAttribute", "aria-description");
+		element.Dispose();
+	}
+
+	public void Dispose()
+	{
+		_Turn++;
+		_Element?.Dispose();
+		_Element = null;
+	}
+}

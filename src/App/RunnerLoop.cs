@@ -39,6 +39,7 @@ internal static class RunnerLoop
 				{
 					while (RunUntilNext(profile, build, host, stop.Token) is { } next)
 					{
+						next.ContinueFrom(profile);
 						host.OfferTelemetry(next.ReportTo);
 						var old = profile;
 						profile = next;
@@ -114,7 +115,6 @@ internal static class RunnerLoop
 			next = build();
 		}
 
-		//TODO: carry over the mode that a toggle or cycle has chosen. The new state starts in Main, and only held modes are read again.
 		return next;
 	}
 }

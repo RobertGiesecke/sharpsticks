@@ -11,6 +11,9 @@ public sealed record ProfileExportSource
 	public ImmutableArray<IConfigurableRoute> Routes { get; init; } = [];
 	public ImmutableArray<Layer> Layers { get; init; } = [];
 
+	/// <summary>What the setup sends and also reads again on purpose.</summary>
+	public ImmutableArray<ReadBackControl> ReadBack { get; init; } = [];
+
 	/// <summary>File name of the script. A path is cut off, because it can contain the user's name.</summary>
 	public string? Script { get; init; }
 
@@ -104,6 +107,7 @@ public static partial class ProfileExporter
 			ImmutableArray<LayerControlDto> layerControls = [..controls.Select(ToControl)];
 			ImmutableArray<RouteDto> routes = [..units.Select(ToRoute)];
 			ImmutableArray<LayerDto> layers = [new() { Id = LayerDto.MainId }, ..source.Layers.Select(ToLayer)];
+			ImmutableArray<ReadBackDto> readBack = [..source.ReadBack.OrEmpty().Select(ToReadBack)];
 
 			// Last, because everything above adds to them.
 			return new()
@@ -127,8 +131,19 @@ public static partial class ProfileExporter
 				Layers = layers,
 				LayerControls = layerControls.Length > 0 ? layerControls : null,
 				Routes = routes,
+				ReadBack = readBack.Length > 0 ? readBack : null,
 			};
 		}
+
+		private ReadBackDto ToReadBack(ReadBackControl control) => control switch
+		{
+			Key key => new ReadBackKeyDto { Key = key },
+			OutputMouseButton button => new ReadBackMouseButtonDto { Button = button },
+			MouseAxis axis => new ReadBackMouseAxisDto { Axis = axis },
+			OutputButtonBinding button => new ReadBackOutputButtonDto { Output = Output(button), Button = button.ButtonNumber },
+			OutputAxisBinding axis when Target(axis) is var target => new ReadBackOutputAxisDto { Output = target.Output, Axis = target.Axis },
+			_ => throw new InvalidOperationException("An entry of ReadBack is empty."),
+		};
 
 		// Both separators, because a Windows path can be looked at on Linux.
 		private string? ScriptName => source.Script?[(source.Script.LastIndexOfAny(['/', '\\']) + 1)..];
@@ -427,7 +442,7 @@ public static partial class ProfileExporter
 			KeyBinding key => new KeySourceDto { Key = key.Key },
 			MouseButtonBinding mouse => new MouseButtonSourceDto { Button = mouse.Button },
 			ProcessCondition process => new ProcessSourceDto { Program = process.ProcessName, Condition = process.Kind },
-			IComputedButtonSource computed => ComputedButton(computed),
+			IComputedButtonSource or AxisZoneState or ToggleState or InvertedButton => ComputedButton(buttonSource),
 			_ => new UnsupportedButtonSourceDto { Description = Describe(buttonSource), Reason = Unsupported },
 		};
 

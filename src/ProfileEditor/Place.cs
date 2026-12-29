@@ -25,6 +25,12 @@ public sealed record Place
 	public string Mode { get; init; } = LayerDto.MainId;
 	public string? Route { get; init; }
 
+	/// <summary>
+	/// The part of the route's modifier to show, such as "precision" for that side of a blend. Null for what the
+	/// details show first. It is no part of <see cref="IsSame"/>: the route is the place.
+	/// </summary>
+	public string? Stage { get; init; }
+
 	/// <summary>The device of the Inputs or Outputs tab, as <c>ControlGroup.Id</c>.</summary>
 	public string? Group { get; init; }
 
@@ -34,6 +40,9 @@ public sealed record Place
 	public string? Device { get; init; }
 	public string? Version { get; init; }
 
+	/// <summary>The id of a package in the Profile tab, where either this or a version is selected.</summary>
+	public string? Extension { get; init; }
+
 	/// <summary>What is selected in the tab. Null if nothing is.</summary>
 	[JsonIgnore]
 	public string? Selected => Tab switch
@@ -41,7 +50,7 @@ public sealed record Place
 		EditorTab.Routes => Route,
 		EditorTab.Inputs or EditorTab.Outputs => Origin,
 		EditorTab.Devices => Device,
-		_ => Version,
+		_ => Extension ?? Version,
 	};
 
 	private bool IsControls => Tab is EditorTab.Inputs or EditorTab.Outputs;

@@ -1,0 +1,87 @@
+namespace SharpSticks.InputAbstractions;
+
+/// <summary>
+/// A button that is pressed while an axis is between two positions. Make one with
+/// <see cref="StateExtensions.InZone"/>. Entering the zone is the press, leaving it the release.
+/// </summary>
+/// <remarks>While the axis is unavailable, the button is too, inverted or not.</remarks>
+public sealed record AxisZoneState : IButtonSource
+{
+	public const double DefaultMargin = 0.02;
+
+	/// <summary>The edges are positions in the range that this source reads.</summary>
+	public required IAxisSource Axis { get; init; }
+
+	/// <summary>The lower edge, which belongs to the zone.</summary>
+	public required double Min { get; init; }
+
+	/// <summary>The upper edge, which belongs to the zone.</summary>
+	public required double Max { get; init; }
+
+	/// <summary>How far outside the axis has to be before the button lets go, so that it doesn't flicker at an edge.</summary>
+	public double Margin { get; init; } = DefaultMargin;
+
+	/// <summary>Pressed outside of the zone instead.</summary>
+	public bool Inverted { get; init; }
+
+	public void FillDevices(ICollection<int> deviceIds) => Axis.FillDevices(deviceIds);
+}
+
+/// <summary>
+/// A button that each press of another one switches on or off. Make one with <see cref="StateExtensions.Toggled"/>.
+/// </summary>
+/// <remarks>
+/// It starts off. A button that is held already when the profile starts, or when its device comes back, is no
+/// press. It stays as it is while the device is away.
+/// </remarks>
+public sealed record ToggleState : IButtonSource
+{
+	public required IButtonSource Button { get; init; }
+
+	/// <summary>Pressed while it is switched off, so also until the first press.</summary>
+	public bool Inverted { get; init; }
+
+	public void FillDevices(ICollection<int> deviceIds) => Button.FillDevices(deviceIds);
+}
+
+/// <summary>
+/// A button that is pressed while another one isn't. Make one with <see cref="StateExtensions.Inverted"/>.
+/// </summary>
+/// <remarks>While the other one is unavailable, this one is too, and so isn't pressed.</remarks>
+public sealed record InvertedButton : IButtonSource
+{
+	public required IButtonSource Button { get; init; }
+
+	public void FillDevices(ICollection<int> deviceIds) => Button.FillDevices(deviceIds);
+}
+
+/// <summary>
+/// Buttons that are made from other inputs. They work wherever a button does, also in each other:
+/// <code>
+/// throttle.BindAxis(Axis.Z).InZone(0.9, 1).UseLayer(boost);
+/// stick.BindButton(5).Toggled().Inverted().UseLayer(landing);
+/// ProcessEvents.For("Game.exe").Focused.Inverted().RouteTo(...);
+/// </code>
+/// </summary>
+public static class StateExtensions
+{
+	/// <summary>Pressed while the axis is from <paramref name="min"/> to <paramref name="max"/>.</summary>
+	/// <param name="axis">The axis, with the range that it reads.</param>
+	/// <param name="min">The lower edge.</param>
+	/// <param name="max">The upper edge.</param>
+	/// <param name="margin">See <see cref="AxisZoneState.Margin"/>.</param>
+	public static AxisZoneState InZone(this IAxisSource axis, double min, double max, double margin = AxisZoneState.DefaultMargin) =>
+		new() { Axis = axis, Min = min, Max = max, Margin = margin };
+
+	/// <summary>Each press switches it on or off.</summary>
+	public static ToggleState Toggled(this IButtonSource button) => new() { Button = button };
+
+	/// <summary>Pressed while <paramref name="source"/> isn't. Twice gives the source itself again.</summary>
+	public static IButtonSource Inverted(this IButtonSource source) => source switch
+	{
+		AxisZoneState zone => zone with { Inverted = !zone.Inverted },
+		ToggleState toggle => toggle with { Inverted = !toggle.Inverted },
+		InvertedButton inverted => inverted.Button,
+		_ => new InvertedButton { Button = source },
+	};
+}

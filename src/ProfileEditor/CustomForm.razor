@@ -4,8 +4,11 @@
 @using SharpSticks.InputSynthesis.Mouse
 @if (Schema is not { } schema)
 {
-	@*TODO: "Find an extension", once packages can be searched and added here. *@
 	<p class="note custom-needs @(IsBuilding ? "d" : "bad")" data-needs="@Type">@(IsBuilding ? "Building your code…" : $"This {CustomText.Needs(Work, Type, Package)}. Its settings are kept.")</p>
+	@if (ExtensionPages.CanFind(Work, Package))
+	{
+		<div class="custom-find"><PickerButton Id="@($"find-{CustomText.FieldId(Path)}")" Action="@($"Find an extension with {Type}…")" Title="Look for a package that has it." Page="() => ExtensionPages.Find(Work, Type, Package)">Find an extension</PickerButton></div>
+	}
 	return;
 }
 @{
@@ -48,7 +51,7 @@
 					{
 						@if (First(setting) is { } first)
 						{
-							<button class="b custom-add" type="button" data-action="Add entry to @label" id="@CustomText.FieldId(path)" @onclick="() => ChangeEntries(setting, entries, list => list.Add(first), new(null), path)">Add</button>
+							<button class="b custom-add" type="button" title="Add another entry at the end." data-action="Add entry to @label" id="@CustomText.FieldId(path)" @onclick="() => ChangeEntries(setting, entries, list => list.Add(first), new(null), path)">Add</button>
 						}
 						else
 						{

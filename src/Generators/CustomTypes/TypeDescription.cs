@@ -1,0 +1,148 @@
+using System.Globalization;
+using System.Text;
+
+namespace SharpSticks.Generators.CustomTypes;
+
+/// <summary>
+/// A type as JSON, in the form of <c>CustomSchema.Write</c>. It is in the metadata of the assembly, so that the app can
+/// say what a package offers without running its code.
+/// </summary>
+internal static class TypeDescription
+{
+	/// <summary>The key of the <c>AssemblyMetadata</c>. There is one for each type.</summary>
+	public const string MetadataKey = "SharpSticks.CustomType";
+
+	public static string Of(CustomTypeModel type)
+	{
+		var json = new StringBuilder("{");
+		Text(json, "type", type.Name);
+		Text(json, "category", type.Category);
+		Text(json, "label", type.Label);
+		Text(json, "description", type.Description);
+		Text(json, "output", type.Output);
+		Flag(json, "centered", type.IsCentered);
+		Name(json, "properties");
+		json.Append('[');
+		var isFirst = true;
+		foreach (var setting in type.Settings)
+		{
+			json.Append(isFirst ? "{" : ",{");
+			isFirst = false;
+			Write(json, setting);
+			json.Append('}');
+		}
+
+		return json.Append("]}").ToString();
+	}
+
+	private static void Write(StringBuilder json, SettingModel setting)
+	{
+		Text(json, "name", setting.Name);
+		Text(json, "value", setting.Value);
+		Flag(json, "required", setting.Required);
+		Flag(json, "nullable", setting.Nullable);
+		Flag(json, "list", setting.List);
+		Flag(json, "integer", setting.Integer);
+		if (setting.DefaultJson is { } value)
+		{
+			Name(json, "default");
+			json.Append(value);
+		}
+
+		Number(json, "min", setting.Min);
+		Number(json, "minExclusive", setting.MinExclusive);
+		Number(json, "max", setting.Max);
+		Number(json, "step", setting.Step);
+		Texts(json, "options", setting.Options);
+		Texts(json, "accepts", setting.Accepts);
+		// The reader takes the number of an enum value too.
+		Text(json, "mouseMode", setting.MouseMode?.ToString(CultureInfo.InvariantCulture));
+		Text(json, "device", setting.Device);
+		Text(json, "label", setting.Label);
+		Text(json, "description", setting.Description);
+	}
+
+	private static void Name(StringBuilder json, string name)
+	{
+		if (json[json.Length - 1] is not ('{' or '['))
+		{
+			json.Append(',');
+		}
+
+		json.Append('"').Append(name).Append("\":");
+	}
+
+	private static void Text(StringBuilder json, string name, string? value)
+	{
+		if (value is not null)
+		{
+			Name(json, name);
+			Text(json, value);
+		}
+	}
+
+	private static void Flag(StringBuilder json, string name, bool value)
+	{
+		if (value)
+		{
+			Name(json, name);
+			json.Append("true");
+		}
+	}
+
+	private static void Number(StringBuilder json, string name, double? value)
+	{
+		// JSON has no infinity.
+		if (value is { } number && !double.IsNaN(number) && !double.IsInfinity(number))
+		{
+			Name(json, name);
+			json.Append(number.ToString("R", CultureInfo.InvariantCulture));
+		}
+	}
+
+	private static void Texts(StringBuilder json, string name, EquatableArray<string> values)
+	{
+		if (values.Items.IsEmpty)
+		{
+			return;
+		}
+
+		Name(json, name);
+		json.Append('[');
+		var isFirst = true;
+		foreach (var value in values)
+		{
+			if (!isFirst)
+			{
+				json.Append(',');
+			}
+
+			isFirst = false;
+			Text(json, value);
+		}
+
+		json.Append(']');
+	}
+
+	private static void Text(StringBuilder json, string text)
+	{
+		json.Append('"');
+		foreach (var letter in text)
+		{
+			if (letter is '"' or '\\')
+			{
+				json.Append('\\').Append(letter);
+			}
+			else if (letter < ' ' || char.IsSurrogate(letter))
+			{
+				json.Append("\\u").Append(((int)letter).ToString("x4", CultureInfo.InvariantCulture));
+			}
+			else
+			{
+				json.Append(letter);
+			}
+		}
+
+		json.Append('"');
+	}
+}

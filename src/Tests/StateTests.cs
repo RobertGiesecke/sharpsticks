@@ -1,0 +1,347 @@
+namespace SharpSticks.Tests;
+
+/// <summary>Zones, toggles and inverted buttons in the runtime.</summary>
+public sealed class StateTests : IDisposable
+{
+	private static readonly TimeSpan _FrameTime = TimeSpan.FromMilliseconds(1);
+
+	private readonly FakeDeviceManager _Fakes = new();
+	private readonly FakeJoystickDevice _Stick;
+	private readonly FakeOutputDevice _Output;
+	private IOutputRuntimeContext<FakeJoystickDevice, FakeOutputDevice>? _Runtime;
+
+	public StateTests()
+	{
+		_Stick = _Fakes.AddInputDevice("Stick", deviceId: 0).AddAxis(Axis.X).AddAxis(Axis.Y).AddButtons(8).Build();
+		_Output = _Fakes.AddOutputDevice().AddAxis(Axis.X).AddButtons(8).Build();
+	}
+
+	public void Dispose()
+	{
+		_Runtime?.Dispose();
+		_Fakes.Dispose();
+	}
+
+	private AxisBinding X => _Stick.BindAxis(Axis.X);
+	private ButtonBinding Button(int number) => _Stick.BindButton(number);
+
+	private void Build(ImmutableArray<Layer> layers, params IConfigurableRoute[] routes) =>
+		_Runtime = Runtime<FakeJoystickDevice, FakeOutputDevice>.Build(new()
+		{
+			Name = "test", ConnectedDevices = _Fakes.InputDevices, Routes = [..routes], Layers = layers,
+			OutputDeviceFactory = _Fakes.OutputDeviceFactory, TimeSource = _Fakes.TimeSource, HostInput = _Fakes.HostInput,
+		});
+
+	/// <summary>Puts each source on the output button with its number, from 1 on.</summary>
+	private void Show(params IButtonSource[] sources) =>
+		Build([], [..sources.Select((source, index) => source.RouteTo(_Output.BindButton(index + 1)))]);
+
+	private bool Step(int output = 1)
+	{
+		_Fakes.TimeSource.Advance(_FrameTime);
+		_Runtime!.ProcessFrame();
+		return _Output.GetButtonState(output);
+	}
+
+	private bool At(double position)
+	{
+		_Stick.SetAxisValue(Axis.X, position);
+		return Step();
+	}
+
+	private bool Press(int button, bool pressed = true)
+	{
+		_Stick.SetButtonState(button, pressed);
+		return Step();
+	}
+
+	// ---- Zones ------------------------------------------------------------------------------------
+
+	[Fact]
+	public void AZone_LetsGoOnlyBeyondItsMargin()
+	{
+		Show(X.InZone(0.4, 0.6, margin: 0.1));
+		Assert.False(At(0.35));
+		Assert.True(At(0.5));
+		Assert.True(At(0.35));
+		Assert.False(At(0.25));
+		Assert.False(At(0.35));
+		Assert.True(At(0.5));
+		Assert.True(At(0.65));
+		Assert.False(At(0.75));
+		Assert.False(At(0.65));
+	}
+
+	[Fact]
+	public void BothEdges_BelongToTheZone()
+	{
+		Show(X.InZone(-1, 0, margin: 0));
+		Assert.True(At(0));
+		Assert.False(At(0.001));
+		Assert.True(At(-1));
+	}
+
+	[Fact]
+	public void AnInvertedZone_IsPressedOutside()
+	{
+		Show(X.InZone(0.4, 0.6, margin: 0.1).Inverted());
+		Assert.True(At(0));
+		Assert.False(At(0.5));
+		Assert.False(At(0.35));
+		Assert.True(At(0.25));
+	}
+
+	[Fact]
+	public void AZoneWithoutItsDevice_IsNotPressed_AndHasToBeEnteredAgain()
+	{
+		Show(X.InZone(0.4, 0.6, margin: 0.1), X.InZone(0.4, 0.6, margin: 0.1).Inverted());
+		Assert.True(At(0.5));
+		_Stick.FailWith = "gone";
+		Assert.False(Step());
+		Assert.False(Step(2));
+		_Stick.FailWith = null;
+		Assert.False(At(0.35));
+		Assert.True(Step(2));
+		Assert.True(At(0.5));
+	}
+
+	[Theory]
+	[InlineData(0.5, 0.4, 0.02)]
+	[InlineData(0.4, 0.5, -0.1)]
+	[InlineData(double.NaN, 0.5, 0.02)]
+	[InlineData(0.4, 0.5, double.NaN)]
+	public void AZoneThatCantWork_IsRefused(double min, double max, double margin) =>
+		Assert.Throws<InvalidOperationException>(() => Show(X.InZone(min, max, margin)));
+
+	// ---- Toggles ----------------------------------------------------------------------------------
+
+	[Fact]
+	public void EachPress_Switches()
+	{
+		Show(Button(1).Toggled(), Button(1).Toggled().Inverted());
+		Assert.False(Step());
+		Assert.True(Step(2));
+		Assert.True(Press(1));
+		Assert.True(Step());
+		Assert.False(Step(2));
+		Assert.True(Press(1, false));
+		Assert.False(Press(1));
+		Assert.True(Step(2));
+	}
+
+	[Fact]
+	public void AButtonThatIsHeldAtTheStart_IsNoPress()
+	{
+		_Stick.PressButton(1);
+		Show(Button(1).Toggled());
+		Assert.False(Step());
+		Assert.False(Press(1, false));
+		Assert.True(Press(1));
+	}
+
+	[Fact]
+	public void AToggle_KeepsItsValueWhileTheDeviceIsAway()
+	{
+		Show(Button(1).Toggled());
+		Step();
+		Assert.True(Press(1));
+		Press(1, false);
+		_Stick.FailWith = "gone";
+		Assert.True(Step());
+		Assert.True(Press(1));
+		_Stick.FailWith = null;
+		Assert.True(Step());
+		Press(1, false);
+		Assert.False(Press(1));
+	}
+
+	// ---- Inverted ---------------------------------------------------------------------------------
+
+	[Fact]
+	public void AnInvertedButton_IsNotPressedWithoutItsDevice()
+	{
+		Show(Button(1).Inverted());
+		Assert.True(Step());
+		Assert.False(Press(1));
+		Assert.True(Press(1, false));
+		_Stick.FailWith = "gone";
+		Assert.False(Step());
+	}
+
+	[Fact]
+	public void InvertingTwice_GivesTheSourceItself()
+	{
+		IButtonSource[] sources = [Button(1), Button(1).Toggled(), X.InZone(0, 1), Button(1).Inverted()];
+		foreach (var source in sources)
+		{
+			Assert.NotEqual(source, source.Inverted());
+			Assert.Equal(source, source.Inverted().Inverted());
+		}
+	}
+
+	// ---- In each other ----------------------------------------------------------------------------
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public void States_ReadEachOtherInTheSameFrame_WhateverComesFirst(bool isReversed)
+	{
+		var zone = X.InZone(0.5, 1);
+		var toggle = zone.Toggled();
+		IButtonSource[] sources = [zone, toggle, toggle.Inverted().Toggled()];
+		var routes = sources.Select((source, index) => source.RouteTo(_Output.BindButton(index + 1)));
+		Build([], [..isReversed ? routes.Reverse() : routes]);
+
+		Assert.False(At(0));
+		Assert.True(At(1));
+		Assert.True(_Output.GetButtonState(2));
+		Assert.False(_Output.GetButtonState(3));
+		Assert.False(At(0));
+		Assert.True(_Output.GetButtonState(2));
+		Assert.True(At(1));
+		Assert.False(_Output.GetButtonState(2));
+		// The inverted toggle went on now, which is a press for the last one.
+		Assert.True(_Output.GetButtonState(3));
+	}
+
+	[Fact]
+	public void AState_SwitchesALayerInTheSameFrame()
+	{
+		Build([new("boost")],
+			X.InZone(0.5, 1).UseLayer("boost"),
+			Button(1).RouteTo(_Output.BindButton(1)),
+			Button(1).RouteTo(_Output.BindButton(2)).In("boost"));
+		_Stick.PressButton(1);
+		Assert.True(At(0));
+		Assert.False(At(1));
+		Assert.True(_Output.GetButtonState(2));
+	}
+
+	/// <summary>Leads back to itself through a toggle, as only code can.</summary>
+	private sealed record Loop(string Name) : IComputedButtonSource
+	{
+		public void FillDevices(ICollection<int> deviceIds)
+		{
+		}
+
+		public IRuntimeButtonSource CreateRuntimeSource<TInputDevice>(IRuntimeContext<TInputDevice> context)
+			where TInputDevice : JoystickDevice
+		{
+			context.RegisterButtonSource(new Loop(Name).Toggled());
+			throw new InvalidOperationException("Not reached.");
+		}
+
+		public override string ToString() => Name;
+	}
+
+	private sealed record Endless(int Number) : IComputedButtonSource
+	{
+		public void FillDevices(ICollection<int> deviceIds)
+		{
+		}
+
+		public IRuntimeButtonSource CreateRuntimeSource<TInputDevice>(IRuntimeContext<TInputDevice> context)
+			where TInputDevice : JoystickDevice
+		{
+			context.RegisterButtonSource(new Endless(Number + 1));
+			throw new InvalidOperationException("Not reached.");
+		}
+	}
+
+	[Fact]
+	public void ACircle_IsRefusedWithItsPath()
+	{
+		var problem = Assert.Throws<InvalidOperationException>(() => Show(Button(1), new Loop("A")));
+		Assert.StartsWith("These sources read each other in a circle: A -> ", problem.Message);
+		Assert.EndsWith(" -> A.", problem.Message);
+	}
+
+	[Fact]
+	public void EverNewSources_AreRefused()
+	{
+		var problem = Assert.Throws<InvalidOperationException>(() => Show(new Endless(0)));
+		Assert.StartsWith("More than 64 sources", problem.Message);
+	}
+
+	[Fact]
+	public void AState_CantRecenterTheMouse()
+	{
+		foreach (var source in (IButtonSource[])[X.InZone(0, 1), Button(1).Toggled(), Button(1).Inverted()])
+		{
+			Assert.Throws<NotSupportedException>(() =>
+				Build([], new MouseAxisBinding { Axis = MouseAxis.X, Recenter = source }.RouteTo(_Output.BindAxis(Axis.X))));
+		}
+	}
+
+	// ---- The rest ---------------------------------------------------------------------------------
+
+	[Fact]
+	public void TheNextRuntime_KeepsWhatIsOn()
+	{
+		Show(Button(1).Toggled(), X.InZone(0.4, 0.6, margin: 0.1), Button(2).Toggled());
+		At(0.5);
+		Assert.True(Press(1));
+
+		using var next = new StateTests();
+		// Inverting a state in between doesn't switch it.
+		next.Show(next.Button(1).Toggled().Inverted(), next.X.InZone(0.4, 0.6, margin: 0.1), next.Button(2).Toggled());
+		next._Stick.PressButton(1);
+		next._Stick.PressButton(2);
+		next._Stick.SetAxisValue(Axis.X, 0.35);
+		Traceable(next).ContinueFrom(Traceable(this));
+		Assert.False(next.Step());
+		Assert.True(next._Output.GetButtonState(2));
+		Assert.False(next._Output.GetButtonState(3));
+
+		static ITraceableRuntime Traceable(StateTests rig) => (ITraceableRuntime)rig._Runtime!;
+	}
+
+	/// <summary>Windows waits for no more than 64 handles at once, so the programs share one.</summary>
+	[Fact]
+	public void MoreThan64Programs_WakeTheRealLoop()
+	{
+		var programs = Enumerable.Range(0, 70).Select(static number => ProcessEvents.For($"game{number}.exe").Running).ToArray();
+		Build([], [..programs.Select(program => program.RouteTo(_Output.BindButton(1)))]);
+		using var stop = new CancellationTokenSource();
+		Exception? failure = null;
+		var loop = new Thread(() => failure = Record.Exception(() => _Runtime!.Run(stop.Token))) { IsBackground = true };
+		loop.Start();
+		try
+		{
+			// The last one, long after the loop has gone to sleep.
+			Thread.Sleep(50);
+			_Fakes.HostInput.SetProcess("game69.exe", running: true);
+			Assert.True(SpinWait.SpinUntil(() => failure is not null || _Output.GetButtonState(1), TimeSpan.FromSeconds(10)));
+			Assert.Null(failure);
+		}
+		finally
+		{
+			stop.Cancel();
+			Assert.True(loop.Join(TimeSpan.FromSeconds(10)));
+		}
+	}
+
+	[Fact]
+	public void Frames_DontAllocate()
+	{
+		Show(X.InZone(0.5, 1), Button(1).Toggled(), Button(1).Inverted(), X.InZone(0.5, 1).Toggled().Inverted());
+		for (var frame = 0; frame < 50; frame++)
+		{
+			Change(frame);
+		}
+
+		var before = GC.GetAllocatedBytesForCurrentThread();
+		for (var frame = 0; frame < 200; frame++)
+		{
+			Change(frame);
+		}
+
+		Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+
+		void Change(int frame)
+		{
+			_Stick.SetAxisValue(Axis.X, frame % 2);
+			Press(1, frame % 3 == 0);
+		}
+	}
+}

@@ -32,7 +32,7 @@
 				@switch (other.Kind)
 				{
 					case InputKind.Button:
-						<label class="check"><input type="checkbox" data-action="@($"{(_Held.GetValueOrDefault(other.Name) != 0 ? "Release" : "Press")} {other.Label} for the curve")" checked="@(_Held.GetValueOrDefault(other.Name) != 0)" @onchange="args => Move(other.Name, args.Value is true ? 1 : 0)"/> pressed</label>
+						<label class="check" title="Hold this button for the curve above. Only here, not in the profile."><input type="checkbox" data-action="@($"{(_Held.GetValueOrDefault(other.Name) != 0 ? "Release" : "Press")} {other.Label} for the curve")" checked="@(_Held.GetValueOrDefault(other.Name) != 0)" @onchange="args => Move(other.Name, args.Value is true ? 1 : 0)"/> pressed</label>
 						break;
 					case InputKind.Mouse:
 						<span>
@@ -41,7 +41,7 @@
 						</span>
 						break;
 					default:
-						<input type="range" aria-label="@other.Label" data-action="Move @other.Label for the curve" min="@(other.Kind == InputKind.Unsigned ? 0 : -1)" max="1" step="0.01"
+						<input type="range" aria-label="@other.Label" title="Move this input for the curve above. Only here, not in the profile." data-action="Move @other.Label for the curve" min="@(other.Kind == InputKind.Unsigned ? 0 : -1)" max="1" step="0.01"
 						       value="@DetailsText.Number(_Held.GetValueOrDefault(other.Name))"
 						       @oninput="args => { if (double.TryParse(args.Value?.ToString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var value)) { Move(other.Name, value); } }"/>
 						break;

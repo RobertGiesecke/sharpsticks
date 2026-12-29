@@ -700,6 +700,27 @@ public sealed class ProfileWatchTests : IAsyncDisposable
 		AssertNothingStarts();
 	}
 
+	/// <summary>Whoever edits a mode has it active, and wants to see its values right after the edit.</summary>
+	[Fact]
+	public void Edit_LeavesTheModeAsItIs()
+	{
+		var page = new Page(_Hub);
+		page.Subscribe("test", ["roll"]);
+		var watcher = NextChild();
+		page.Next("telemetry");
+		watcher.Stick.PressButton(8);
+		Assert.Equal("cruise", Text(page.Next("layer.changed"), "layer"));
+		watcher.Stick.ReleaseButton(8);
+
+		var revision = Edit(_Halved);
+
+		var next = page.Next("the new state", message => Text(message, "type") == "telemetry" && message.GetProperty("revision").GetInt32() == revision);
+		Assert.Equal("cruise", Text(next, "layer"));
+		watcher.Stick.PressButton(8);
+		var changed = page.Next("layer.changed");
+		Assert.Equal(("main", "cruise"), (Text(changed, "layer"), Text(changed, "previous")));
+	}
+
 	[Fact]
 	public void ManyEdits_EndWithTheLastOne()
 	{
@@ -715,23 +736,17 @@ public sealed class ProfileWatchTests : IAsyncDisposable
 
 		page.Next("the last state", message => message.GetProperty("revision").GetInt32() == revision);
 		Assert.Null(watcher.Failure);
-		// It may read the last state twice, and each time gets new fake devices.
-		var builds = 0;
-		while (builds != watcher.Builds)
-		{
-			builds = watcher.Builds;
-			AssertNothingStarts();
-			Assert.Null(watcher.Failure);
-		}
-
-		watcher.Stick.SetAxisValue(Axis.X, 1);
 		(double?, double?) values;
 		do
 		{
+			// Each time, because it may read the last state twice, which brings new fake devices.
+			watcher.Stick.SetAxisValue(Axis.X, 1);
 			values = Read(page.Route("roll"));
 		} while (values.Item1 != 1);
 
 		Assert.Equal((1, 0.1), values);
+		AssertNothingStarts();
+		Assert.Null(watcher.Failure);
 	}
 
 	/// <summary>The devices and outputs are declared for the whole process, so a change there needs a new one.</summary>

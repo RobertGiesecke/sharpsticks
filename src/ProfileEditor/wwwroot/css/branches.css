@@ -8,7 +8,5 @@
 /* The values are what one has to compare, so they are never cut off. */
 .ss .br-change > .nm { white-space: normal; overflow-wrap: anywhere; }
 .ss .br-head { min-height: 22px; border-bottom: 1px solid var(--line); }
-.ss .br-mark { margin-left: 8px; }
-.ss .br-scroll { max-height: 392px; overflow-y: auto; border-top: 1px solid var(--line); }
-.ss .br-foot { display: flex; justify-content: flex-end; gap: 8px; padding: 8px 12px; border-top: 1px solid var(--line); }
+.ss [data-contested] { outline: 2px solid var(--live); }
 .ss aside .br-contested { flex: none; margin: 0; padding: 6px 12px; background: var(--up); border-left: 2px solid var(--live); }

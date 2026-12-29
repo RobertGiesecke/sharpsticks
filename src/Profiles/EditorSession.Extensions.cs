@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
@@ -26,8 +27,10 @@ public sealed partial class EditorSession
 		return type switch
 		{
 			"extensions.list" => ListExtensions(custom, builds, packages, root, id),
-			"extensions.check" => CheckExtension(custom, root, id),
+			"extensions.check" => CheckExtension(custom, packages, root, id),
 			"extensions.create" => CreateExtension(custom, root, id),
+			"extensions.addClass" => AddClass(custom, root, id),
+			"extensions.packScript" => PackScript(packages, root, id),
 			"extensions.add" => AddExtension(custom, packages, root, id),
 			"extensions.addFile" => AddExtensionFile(packages, root, id),
 			"extensions.scope" => ScopeExtension(packages, root, id),
@@ -36,10 +39,80 @@ public sealed partial class EditorSession
 			"extensions.follow" => FollowExtension(custom, packages, root, id),
 			"extensions.pack" => PackExtension(packages, root, id),
 			"extensions.migrate" => MigrateExtension(custom, builds, packages, root, id),
-			//TODO: search on nuget.org ({ "text" } gives { "found": [{ "package", "version", "about" }] }), and update to the newest release there ({ "package", "profile" } gives { "version" }).
-			"extensions.search" or "extensions.update" => Error(id, "request.unsupported", "SharpSticks can’t look on nuget.org yet."),
+			"extensions.search" => SearchExtensions(packages, root, id),
+			"extensions.update" => UpdateExtension(packages, root, id),
 			_ => null,
 		};
+	}
+
+	// ---- nuget.org ------------------------------------------------------------------------------
+
+	/// <summary>What nuget.org has said about packages, by id. A page asks for one package again when it is added.</summary>
+	private readonly ConcurrentDictionary<string, FoundPackage> _Found = new(ProfileIds.Comparer);
+
+	private IPackageFeed Feed() => Services.Feed ?? throw Refused("feed.unavailable", "Extensions on nuget.org can’t be searched from here.");
+
+	/// <summary>
+	/// With <c>text</c>, the extensions on nuget.org that fit. With <c>package</c>, only that one, and with its
+	/// <c>version</c> also the <c>newer</c> one, if there is one.
+	/// </summary>
+	private string SearchExtensions(IExtensionPackages packages, JsonElement root, long? id)
+	{
+		var feed = Feed();
+		var (packageId, text, version) = (Text(root, "package"), Text(root, "text") ?? string.Empty, Text(root, "version"));
+		return Later(id, async cancellation =>
+		{
+			var found = packageId is null ? await feed.SearchAsync(text, cancellation).ConfigureAwait(false)
+				: await feed.FindAsync(packageId, cancellation).ConfigureAwait(false) is { } one ? [one]
+				: [];
+			foreach (var package in found)
+			{
+				_Found[package.Id] = package;
+			}
+
+			return Reply(id, json =>
+			{
+				json.WriteStartArray("found");
+				foreach (var package in found)
+				{
+					json.WriteStartObject();
+					json.WriteString("package", package.Id);
+					json.WriteString("version", package.Versions[0]);
+					json.WriteString("by", package.By);
+					json.WriteString("about", package.About);
+					json.WriteStartArray("versions");
+					foreach (var known in package.Versions)
+					{
+						json.WriteStringValue(known);
+					}
+
+					json.WriteEndArray();
+					if (version is not null && packages.IsNewer(package.Versions[0], version))
+					{
+						json.WriteString("newer", package.Versions[0]);
+					}
+
+					json.WriteEndObject();
+				}
+
+				json.WriteEndArray();
+			});
+		});
+	}
+
+	/// <summary>Goes over to the newest release on nuget.org. Never to an older one than now.</summary>
+	private string UpdateExtension(IExtensionPackages packages, JsonElement root, long? id)
+	{
+		var feed = Feed();
+		var (package, profileId, branch, isOwn) = Listed(packages, root);
+		return Later(id, async cancellation =>
+		{
+			var found = await feed.FindAsync(package.Id, cancellation).ConfigureAwait(false) ?? throw Refused("package.missing", $"There is no {package.Id} on nuget.org.");
+			_Found[found.Id] = found;
+			return packages.IsNewer(found.Versions[0], package.Version)
+				? Changed(package with { Version = found.Versions[0], Follow = false }, isOwn, profileId, branch, id)
+				: ReplyVersion(id, package);
+		});
 	}
 
 	// ---- The profile's document -----------------------------------------------------------------
@@ -213,6 +286,9 @@ public sealed partial class EditorSession
 	private static ImmutableArray<PackageDto> Without(ImmutableArray<PackageDto> packages, string packageId) =>
 		[..packages.Where(package => !package.Is(packageId))];
 
+	/// <summary>This page has to ask for the list again.</summary>
+	private void PushExtensions() => Push?.Invoke(Message("extensions.changed", null, static _ => { }));
+
 	private void TellExtensions()
 	{
 		var message = Message("extensions.changed", null, static _ => { });
@@ -286,6 +362,7 @@ public sealed partial class EditorSession
 				reply.WriteString("version", loaded == PackageDto.NothingBuilt ? null : loaded);
 				reply.WriteString("newest", source?.Newest ?? versions.FirstOrDefault()?.Version);
 				reply.WriteString("origin", solution is not null ? "source" : versions.Length > 0 ? "file" : "nuget");
+				reply.WriteString("by", solution is not null ? null : versions.Length > 0 ? packages.AboutOf(package.Id, loaded)?.By : _Found.GetValueOrDefault(package.Id)?.By);
 				reply.WriteString("state", state.PackagesToAgree.Any(other => other.Is(package.Id)) ? "agree"
 					: package.Follow && source is not null ? Name(source.Status ?? CustomBuildStatus.None)
 					: "ok");
@@ -296,17 +373,10 @@ public sealed partial class EditorSession
 					reply.WriteString("projectVersion", source?.ProjectVersion ?? solution.Version);
 				}
 
+				WriteScript(reply, solution is null ? packages.ScriptOf(package.Id) : null);
 				WriteVersions(reply, versions);
-				reply.WriteStartArray("offers");
-				foreach (var type in types)
-				{
-					reply.WriteStartObject();
-					reply.WriteString("type", type.Type);
-					reply.WriteString("category", type.Category);
-					reply.WriteEndObject();
-				}
-
-				reply.WriteEndArray();
+				// While its program isn't there, the package itself still says it.
+				WriteOffers(reply, types.IsEmpty ? packages.OffersOf(package.Id, loaded) : types, versions.Length > 0);
 				reply.WriteStartArray("uses");
 				foreach (var path in UsesIn(json, package.Id, types))
 				{
@@ -320,13 +390,24 @@ public sealed partial class EditorSession
 			reply.WriteEndArray();
 			reply.WriteStartArray("available");
 			var others = solutions.Where(static solution => !solution.IsOld).Select(static solution => solution.Id).Concat(local.Select(static package => package.Id))
+				// The library itself can be in the user's folder too, and is in every program anyway.
+				.Where(static name => !name.StartsWith("SharpSticks.", StringComparison.OrdinalIgnoreCase))
 				.Distinct(ProfileIds.Comparer).Where(name => !entries.Any(entry => entry.Package.Is(name))).Order(ProfileIds.Comparer);
 			foreach (var name in others)
 			{
 				reply.WriteStartObject();
 				reply.WriteString("package", name);
-				reply.WriteString("origin", solutions.Any(solution => !solution.IsOld && ProfileIds.Comparer.Equals(solution.Id, name)) ? "source" : "file");
-				WriteVersions(reply, [..local.Where(package => ProfileIds.Comparer.Equals(package.Id, name))]);
+				var solution = solutions.FirstOrDefault(solution => !solution.IsOld && ProfileIds.Comparer.Equals(solution.Id, name));
+				LocalPackage[] versions = [..local.Where(package => ProfileIds.Comparer.Equals(package.Id, name))];
+				var newest = versions.FirstOrDefault()?.Version;
+				reply.WriteString("origin", solution is not null ? "source" : "file");
+				var about = solution is not null || newest is null ? null : packages.AboutOf(name, newest);
+				reply.WriteString("by", about?.By);
+				reply.WriteString("about", about?.About);
+				reply.WriteBoolean("allowed", solution is not null ? solution.IsTrusted : packages.IsAllowed(name, newest!));
+				WriteOffers(reply, newest is null ? null : packages.OffersOf(name, newest), newest is not null);
+				WriteScript(reply, solution is null ? packages.ScriptOf(name) : null);
+				WriteVersions(reply, versions);
 				reply.WriteEndObject();
 			}
 
@@ -346,6 +427,21 @@ public sealed partial class EditorSession
 			reply.WriteString("suggested", custom.Suggest(NameOf(profileId)));
 			WritePrograms(reply, custom.Programs());
 		});
+	}
+
+	/// <summary>The types of a package, each as in <c>kinds.get</c>.</summary>
+	/// <param name="types">Null if nobody can say.</param>
+	/// <param name="hasPackage">Without a package, there was no good build yet.</param>
+	private static void WriteOffers(Utf8JsonWriter json, ImmutableArray<CustomSchema>? types, bool hasPackage)
+	{
+		json.WriteString("offersState", types is not null ? "known" : hasPackage ? "unknown" : "notBuilt");
+		json.WriteStartArray("offers");
+		foreach (var type in types.OrEmpty())
+		{
+			type.Write(json);
+		}
+
+		json.WriteEndArray();
 	}
 
 	private static void WriteVersions(Utf8JsonWriter json, LocalPackage[] versions)
@@ -407,19 +503,56 @@ public sealed partial class EditorSession
 
 	// ---- Changing it ----------------------------------------------------------------------------
 
-	/// <summary>With <c>package</c>, why no new extension can have this id. With <c>name</c>, an id that can be used.</summary>
-	private static string CheckExtension(ICustomCode custom, JsonElement root, long? id) => Reply(id, json =>
+	/// <summary>
+	/// With <c>package</c>, why no new extension can have this id, or with <c>path</c> too, why that script can't be it.
+	/// With <c>name</c>, an id that can be used.
+	/// </summary>
+	private static string CheckExtension(ICustomCode custom, IExtensionPackages packages, JsonElement root, long? id) => Reply(id, json =>
 	{
 		if (Text(root, "package") is { } package)
 		{
-			json.WriteString("problem", custom.WhyNot(package));
+			json.WriteString("problem", Text(root, "path") is { } path ? packages.WhyNotScript(package, path) : custom.WhyNot(package));
 		}
 
 		if (Text(root, "name") is { } name)
 		{
 			json.WriteString("suggested", custom.Suggest(name));
 		}
+
+		// In the code of "in", or in a new extension without it.
+		if (Class(root) is var (kind, className))
+		{
+			json.WriteString("classProblem", custom.WhyNotClass(Text(root, "in") is { } owner ? Source(custom, owner).Folder : null, kind, className));
+		}
 	});
+
+	/// <summary>The class that a request wants to have added: <c>class</c> is its name, and <c>kind</c> what it is.</summary>
+	private static (CustomClassKind Kind, string Name)? Class(JsonElement root) => Text(root, "class") is not { } name ? null : (Text(root, "kind") switch
+	{
+		"modifier" => CustomClassKind.Modifier,
+		"macroAction" => CustomClassKind.MacroAction,
+		"axisSource" => CustomClassKind.AxisSource,
+		"buttonSource" => CustomClassKind.ButtonSource,
+		_ => throw Refused("custom.class", "It isn’t said what the new class is for."),
+	}, name);
+
+	private static CodeSolution Source(ICustomCode custom, string packageId) =>
+		SolutionOf(custom, packageId) ?? throw Refused("extension.unknown", $"There is no code for '{packageId}' on this PC.");
+
+	/// <summary>Adds a class to code that is there, and opens it if the request names a program.</summary>
+	private static string AddClass(ICustomCode custom, JsonElement root, long? id)
+	{
+		var program = Text(root, "with") is null ? null : Program(custom, root);
+		var solution = Source(custom, PackageId(root));
+		var (kind, name) = Class(root) ?? throw Refused("custom.class", "The new class needs a name.");
+		var place = custom.AddClass(solution.Folder, kind, name);
+		if (program is not null)
+		{
+			custom.Open(solution.Folder, program, place);
+		}
+
+		return Reply(id, json => json.WriteString("file", place.File));
+	}
 
 	private string CreateExtension(ICustomCode custom, JsonElement root, long? id)
 	{
@@ -427,10 +560,17 @@ public sealed partial class EditorSession
 		var profileId = ScopeOf(root);
 		// Checked before anything is created.
 		var program = Text(root, "with") is null ? null : Program(custom, root);
+		var added = Class(root);
+		if (added is var (kind, name) && custom.WhyNotClass(null, kind, name) is { } reason)
+		{
+			throw Refused("custom.class", reason);
+		}
+
 		var solution = CreateExtension(custom, packageId, profileId, profileId is null ? null : BranchOf(root, profileId));
+		var place = added is null ? null : custom.AddClass(solution.Folder, added.Value.Kind, added.Value.Name);
 		if (program is not null)
 		{
-			custom.Open(solution.Folder, program);
+			custom.Open(solution.Folder, program, place);
 		}
 
 		return Reply(id, json =>
@@ -486,6 +626,41 @@ public sealed partial class EditorSession
 		var profileId = ScopeOf(root);
 		var file = packages.AddFile(PathOf(root, "path"));
 		return Added(new() { Id = file.Id, Version = file.Version }, profileId, root, id);
+	}
+
+	/// <summary>
+	/// Makes a package of the script <c>path</c> and adds it. Without a path, makes a new version of one that is in the
+	/// list from its script, and goes over to that.
+	/// </summary>
+	private string PackScript(IExtensionPackages packages, JsonElement root, long? id)
+	{
+		var packageId = PackageId(root);
+		if (Text(root, "path") is not { } path)
+		{
+			var (package, shownId, shownBranch, isOwn) = Listed(packages, root);
+			return Later(id, async cancellation => Changed(
+				package with { Version = await packages.PackScriptAsync(package.Id, null, cancellation).ConfigureAwait(false), Follow = false }, isOwn, shownId, shownBranch, id));
+		}
+
+		var profileId = ScopeOf(root);
+		var branch = profileId is null ? null : BranchOf(root, profileId);
+		return Later(id, async cancellation =>
+		{
+			var added = new PackageDto { Id = packageId, Version = await packages.PackScriptAsync(packageId, path, cancellation).ConfigureAwait(false) };
+			Use(added, profileId, branch);
+			return ReplyVersion(id, added);
+		});
+	}
+
+	private static void WriteScript(Utf8JsonWriter json, PackedScript? script)
+	{
+		if (script is not null)
+		{
+			json.WriteStartObject("script");
+			json.WriteString("path", script.Path);
+			json.WriteString("state", script.State switch { ScriptState.Changed => "changed", ScriptState.Missing => "missing", _ => "same" });
+			json.WriteEndObject();
+		}
 	}
 
 	private string Added(PackageDto package, string? profileId, JsonElement root, long? id)
@@ -684,7 +859,9 @@ public sealed partial class EditorSession
 			throw Refused("package.missing", $"There is no version of {package.Id} yet.");
 		}
 
-		if (version != package.Version && !packages.Local().Any(known => package.Is(known.Id) && ProfileIds.Comparer.Equals(known.Version, version)))
+		// One on nuget.org is fetched by the build, once the user has let it run.
+		if (version != package.Version && !packages.Local().Any(known => package.Is(known.Id) && ProfileIds.Comparer.Equals(known.Version, version))
+		    && _Found.GetValueOrDefault(package.Id)?.Versions.Contains(version, ProfileIds.Comparer) != true)
 		{
 			throw Refused("package.missing", $"{package.Id} {version} is not on this PC.");
 		}
@@ -756,42 +933,6 @@ public sealed partial class EditorSession
 		}
 
 		return Later(id, async cancellation => ReplyVersion(id, await MigrateAsync(custom, builds, packages, old, packageId, profileId, cancellation).ConfigureAwait(false)));
-	}
-
-	/// <summary>
-	/// For a page that doesn't know extensions.migrate: it gets old code in <c>packagesToAgree</c>, with the name of its
-	/// assembly as the id, and allowing that is the answer to the question.
-	/// </summary>
-	/// <returns>Null if there is no old code among them.</returns>
-	//TODO: remove it, and the part of CustomBuilds that puts them in, once the page asks for the id.
-	private string? AgreeToOld(ICustomBuilds builds, ImmutableArray<PackageDto> agreed, JsonElement root, long? id)
-	{
-		if (Services.Custom is not { } custom || builds.Packages is not { } packages)
-		{
-			return null;
-		}
-
-		var profileId = KnownProfile(root);
-		ImmutableArray<CodeSolution> old =
-		[
-			..custom.Solutions().Where(solution => solution.IsOld && (solution.OldOwner is not { } owner || ProfileIds.Comparer.Equals(owner, profileId))
-			                                                      && agreed.Any(package => package.Version == CustomBuildState.SourceVersion && package.Is(solution.Id))),
-		];
-		if (old.IsEmpty)
-		{
-			return null;
-		}
-
-		return Later(id, async cancellation =>
-		{
-			builds.Agree([..agreed.Where(package => !old.Any(solution => package.Is(solution.Id)))]);
-			foreach (var solution in old)
-			{
-				await MigrateAsync(custom, builds, packages, solution, solution.Id, profileId, cancellation).ConfigureAwait(false);
-			}
-
-			return Reply(id, static _ => { });
-		});
 	}
 
 	private async Task<PackageDto> MigrateAsync(ICustomCode custom, ICustomBuilds builds, IExtensionPackages packages, CodeSolution old, string packageId, string profileId,

@@ -17,6 +17,9 @@ public sealed record StoredProfile
 
 	public bool IsRunning { get; init; }
 
+	/// <summary>The names of other files with the same id. The profile can't be started until they have another one.</summary>
+	public ImmutableArray<string> Twins { get; init; } = [];
+
 	/// <summary>The branch that runs. A store leaves this and <see cref="Branches"/> out: it has <see cref="IProfileStore.Branches"/>.</summary>
 	public string Open { get; init; } = BranchList.MainId;
 
@@ -26,7 +29,8 @@ public sealed record StoredProfile
 
 /// <summary>A branch as the editor lists it.</summary>
 /// <param name="StartedAt">Null for the first one.</param>
-public sealed record ListedBranch(string Id, string Name, DateTime? StartedAt);
+/// <param name="From">The version it starts from. Null for the first one.</param>
+public sealed record ListedBranch(string Id, string Name, DateTime? StartedAt, string? From = null);
 
 /// <summary>A profile as it was at some moment, by which it is named. What else is known of it is in <see cref="VersionInfo"/>.</summary>
 public sealed record StoredVersion
@@ -60,6 +64,23 @@ public interface IProfileStore
 	/// <exception cref="ProfileException">It can't be read.</exception>
 	DeviceFileDocument ReadDeviceFile(string name);
 
+	/// <summary>The names of the shared device files in the profile folder.</summary>
+	ImmutableArray<string> DeviceFiles() => [];
+
+	/// <summary>Counts the changes of one device file, so that two editors don't overwrite each other.</summary>
+	int DeviceFileRevision(string name) => 1;
+
+	/// <summary>Replaces a device file, or makes one with this name.</summary>
+	/// <param name="name">A plain file name. It comes from the browser.</param>
+	/// <returns>The new revision.</returns>
+	/// <exception cref="ProfileException">The name is no device file's, or the file can't be written.</exception>
+	int WriteDeviceFile(string name, string json) => throw new NotSupportedException();
+
+	/// <summary>Adds a device file that is named after the user's text. No other file is touched.</summary>
+	/// <returns>Its file name.</returns>
+	/// <exception cref="ProfileException">The file can't be written.</exception>
+	string CreateDeviceFile(string name, string json) => throw new NotSupportedException();
+
 	/// <summary>Counts the changes of one profile, so that two editors don't overwrite each other.</summary>
 	int Revision(string profileId);
 
@@ -84,6 +105,12 @@ public interface IProfileStore
 	/// <param name="json">The profile, with an id that no other one has.</param>
 	/// <exception cref="ProfileException">The file can't be written.</exception>
 	void Create(string name, string json);
+
+	/// <summary>Makes one of several files with the same id a profile of its own. Its versions stay with the others.</summary>
+	/// <param name="file">As in <see cref="StoredProfile.File"/> or <see cref="StoredProfile.Twins"/>.</param>
+	/// <param name="newId">An id that no other one has.</param>
+	/// <exception cref="ProfileException">The file can't be written, or no other one has its id.</exception>
+	void GiveNewId(string file, string newId) => throw new NotSupportedException();
 
 	/// <summary>
 	/// Finds out what other programs have done to the files since the last call, or since the first one.
@@ -122,6 +149,10 @@ public interface IProfileStore
 	/// <exception cref="ProfileException">The files can't be written, or there is no such source.</exception>
 	string CreateBranch(string profileId, string source, string name, string start) => throw new NotSupportedException();
 
+	/// <summary>As the other one, but it begins with a kept version, of whatever branch.</summary>
+	/// <exception cref="ProfileException">The file can't be written, or there is no such version.</exception>
+	string CreateBranch(string profileId, StoredVersion from, string name) => throw new NotSupportedException();
+
 	/// <exception cref="ProfileException">The file can't be written, or there is no such branch.</exception>
 	void RenameBranch(string profileId, string branch, string name) => throw new NotSupportedException();
 
@@ -146,6 +177,27 @@ public interface IProfileStore
 	/// <param name="name">Null takes the name away.</param>
 	/// <exception cref="ProfileException">The file can't be written, or there is no such version.</exception>
 	void NameVersion(string profileId, StoredVersion version, string? name) => throw new NotSupportedException();
+
+	/// <param name="note">Null takes the note away.</param>
+	/// <exception cref="ProfileException">The file can't be written, or there is no such version.</exception>
+	void NoteVersion(string profileId, StoredVersion version, string? note) => throw new NotSupportedException();
+
+	/// <summary>Remembers that a version has dealt with all of another one, see <see cref="VersionInfo.MergedFrom"/>.</summary>
+	/// <exception cref="ProfileException">The file can't be written, or one of them is gone.</exception>
+	void NoteMerge(string profileId, StoredVersion into, StoredVersion from) => throw new NotSupportedException();
+
+	/// <summary>It isn't listed anymore, see <see cref="VersionInfo.DroppedAt"/>.</summary>
+	/// <exception cref="ProfileException">A branch needs it, or there is no such version, or the file can't be changed.</exception>
+	void DeleteVersion(string profileId, StoredVersion version) => throw new NotSupportedException();
+
+	/// <summary>Makes one version of the two and all between them, see <see cref="BranchList.Squash"/>.</summary>
+	/// <returns>The one that stays.</returns>
+	/// <exception cref="ProfileException">They can't become one, or one of them is gone, or the file can't be changed.</exception>
+	StoredVersion SquashVersions(string profileId, StoredVersion one, StoredVersion other) => throw new NotSupportedException();
+
+	/// <summary>Brings back a deleted version, or what was merged into this one last.</summary>
+	/// <exception cref="ProfileException">There is nothing to bring back, or the file can't be changed.</exception>
+	void RestoreVersion(string profileId, StoredVersion version) => throw new NotSupportedException();
 
 	/// <summary>The profile runs from now on with what is in its file, which is kept as a version if it isn't one yet.</summary>
 	/// <exception cref="ProfileException">The files can't be written.</exception>
@@ -281,13 +333,16 @@ public sealed partial class EditorSession(IProfileStore store, string token, IPr
 					"profile.apply" => Apply(root, id),
 					"profile.run" => Run(root, id),
 					"profile.open" => OpenProfile(root, id),
-					//TODO: notes, and merging neighbors (library design, section 6c).
 					"versions.list" => GetVersions(root, id),
 					"versions.get" => GetVersion(root, id),
 					"versions.keep" => KeepVersion(root, id),
 					"versions.name" => NameVersion(root, id),
+					"versions.note" => NoteVersion(root, id),
+					"versions.delete" => ChangeVersion(root, id, store.DeleteVersion),
+					"versions.restore" => ChangeVersion(root, id, store.RestoreVersion),
+					"versions.squash" => SquashVersions(root, id),
 					_ => Telemetry(type, root, id) ?? Devices(type, root, id) ?? Profiles(type, root, id) ?? Custom(type, root, id)
-					     ?? Builds(type, root, id) ?? BranchRequest(type, root, id) ?? Places(type, root, id) ?? Error(id, "request.unknown", $"There is no request '{type}'."),
+					     ?? Builds(type, root, id) ?? BranchRequest(type, root, id) ?? Places(type, root, id) ?? Listen(type, root, id) ?? Error(id, "request.unknown", $"There is no request '{type}'."),
 				};
 			}
 			catch (ProfileException exception)
@@ -344,6 +399,17 @@ public sealed partial class EditorSession(IProfileStore store, string token, IPr
 			json.WriteString("file", profile.File);
 			// The other states of the design (waiting, paused, queued, blocked) come with program triggers.
 			json.WriteString("state", profile.IsRunning ? "running" : "stopped");
+			if (!profile.Twins.IsEmpty)
+			{
+				json.WriteStartArray("twins");
+				foreach (var file in profile.Twins)
+				{
+					json.WriteStringValue(file);
+				}
+
+				json.WriteEndArray();
+			}
+
 			WriteBranches(json, store.Branches(profile.Id));
 			json.WriteEndObject();
 		}
@@ -572,6 +638,11 @@ public sealed partial class EditorSession(IProfileStore store, string token, IPr
 					return Error(id, "profile.unknown", $"There is no profile '{profileId}'.");
 				}
 
+				if (store.List().FirstOrDefault(profile => ProfileIds.Comparer.Equals(profile.Id, profileId)) is { Twins: [var twin, ..] } first)
+				{
+					return Error(id, "profile.twins", $"{first.File} and {twin} have the same id. Give one of them a new one first.");
+				}
+
 				// Edits that only wait for their code are what the user wants to run.
 				ProfileDocument? waiting;
 				lock (Sessions.Gate)
@@ -635,12 +706,13 @@ public sealed partial class EditorSession(IProfileStore store, string token, IPr
 
 		var versions = store.Versions(profileId);
 		var branches = store.Branches(profileId);
-		var runs = IsRunning(profileId) ? branches.Find(branches.Open)?.Applied : null;
+		string[] names = [..versions.Select(static version => version.Version)];
+		var runs = IsRunning(profileId) ? branches.Listed(branches.Find(branches.Open)?.Applied, names) : null;
 		return Reply(id, json =>
 		{
 			json.WriteString("profile", profileId);
 			json.WriteStartArray("versions");
-			foreach (var version in versions.OrderByDescending(static version => version.SavedAt))
+			foreach (var version in versions.Where(version => !branches.IsDropped(version.Version)).OrderByDescending(static version => version.SavedAt))
 			{
 				json.WriteStartObject();
 				json.WriteString("version", version.Version);
@@ -652,10 +724,37 @@ public sealed partial class EditorSession(IProfileStore store, string token, IPr
 					json.WriteString("branch", branch.Id);
 				}
 
+				// The version it was made from. It can be one on another branch.
+				if (branches.Listed(branches.InfoOf(version.Version, names).Parent, names) is { } parent)
+				{
+					json.WriteString("parent", parent);
+				}
+
+				if (branches.Listed(info?.MergedFrom, names) is { } mergedFrom)
+				{
+					json.WriteString("mergedFrom", mergedFrom);
+				}
+
+				// For how many it stands, with itself.
+				if (info?.Merged is { } count)
+				{
+					json.WriteNumber("merged", count);
+				}
+
+				if (info?.Merges is { IsEmpty: false })
+				{
+					json.WriteBoolean("canRestore", true);
+				}
+
 				json.WriteString("kind", info?.Kind ?? "applied");
 				if (info?.Name is { } name)
 				{
 					json.WriteString("name", name);
+				}
+
+				if (info?.Note is { } note)
+				{
+					json.WriteString("note", note);
 				}
 
 				if (info?.About is { } about)
@@ -724,6 +823,63 @@ public sealed partial class EditorSession(IProfileStore store, string token, IPr
 		}
 	}
 
+	public const int MaxNoteLength = 1000;
+
+	private string NoteVersion(JsonElement root, long? id)
+	{
+		var profileId = ProfileId(root);
+		if (Text(root, "version") is not { } text || StoredVersion.Parse(text) is not { } version)
+		{
+			return Error(id, "request.invalid", "The request needs the name of a version, as versions.list gives it.");
+		}
+
+		var note = Text(root, "note")?.Trim() switch
+		{
+			null or "" => null,
+			{ Length: <= MaxNoteLength } typed => typed,
+			_ => throw Invalid($"The note of a version has up to {MaxNoteLength} characters."),
+		};
+		lock (Sessions.Gate)
+		{
+			store.NoteVersion(profileId, version, note);
+			TellVersions(profileId, this);
+			return Reply(id, static _ => { });
+		}
+	}
+
+	/// <summary>Neighboring versions become one. <c>from</c> and <c>to</c> are the ends, in any order.</summary>
+	private string SquashVersions(JsonElement root, long? id)
+	{
+		var profileId = ProfileId(root);
+		if (Text(root, "from") is not { } from || StoredVersion.Parse(from) is not { } one || Text(root, "to") is not { } to || StoredVersion.Parse(to) is not { } other)
+		{
+			return Error(id, "request.invalid", "The request needs the names of two versions, as versions.list gives them.");
+		}
+
+		lock (Sessions.Gate)
+		{
+			var stays = store.SquashVersions(profileId, one, other);
+			TellVersions(profileId, this);
+			return Reply(id, json => json.WriteString("version", stays.Version));
+		}
+	}
+
+	private string ChangeVersion(JsonElement root, long? id, Action<string, StoredVersion> change)
+	{
+		var profileId = ProfileId(root);
+		if (Text(root, "version") is not { } text || StoredVersion.Parse(text) is not { } version)
+		{
+			return Error(id, "request.invalid", "The request needs the name of a version, as versions.list gives it.");
+		}
+
+		lock (Sessions.Gate)
+		{
+			change(profileId, version);
+			TellVersions(profileId, this);
+			return Reply(id, static _ => { });
+		}
+	}
+
 	/// <summary>Null if it has none, or only spaces.</summary>
 	private static string? VersionName(JsonElement root) => Text(root, "name")?.Trim() switch
 	{
@@ -754,11 +910,19 @@ public sealed partial class EditorSession(IProfileStore store, string token, IPr
 		}
 
 		var document = ProfileJson.Parse(text);
-		document = Restored(profileId, document, store.Branches(profileId).Versions.GetValueOrDefault(version.Version)?.Globals);
+		var info = store.Branches(profileId).Versions.GetValueOrDefault(version.Version);
+		document = Restored(profileId, document, info?.Globals);
 		return Reply(id, json =>
 		{
 			json.WriteString("profile", profileId);
 			json.WriteString("version", version.Version);
+			if (info?.Devices is { } devices)
+			{
+				// Of a shared device file, which may have lost them since.
+				json.WritePropertyName("usedDevices");
+				json.WriteRawValue(ProfileJson.Write(new DeviceFileDocument { FormatVersion = ProfileDocument.CurrentFormatVersion, FileKind = DeviceFileDocument.DevicesFileKind, Devices = devices }));
+			}
+
 			json.WritePropertyName("document");
 			json.WriteRawValue(ProfileJson.Write(document));
 			WriteProblems(json, Check(document));

@@ -59,12 +59,16 @@ internal static class CustomTypeDiagnostics
 	public static readonly DiagnosticDescriptor OldLanguageVersion = Error(36, "The C# version is too old for [DeriveConfig]",
 		"The code for [DeriveConfig] needs C# 12, but this project is set to {0}. Remove <LangVersion> from the project file, or set it to 12 or later.");
 
+	public static readonly DiagnosticDescriptor ReservedName = Error(37, "This name belongs to SharpSticks",
+		"Profiles use the name '{0}' for a state of their own. Put your own prefix before it, such as 'mine.{0}'.");
+
 	private const string Category ="SharpSticks.Generators";
 
 	private static readonly Dictionary<string, DiagnosticDescriptor> ById = new[]
 	{
 		NotARecord, NotSupported, NotSupportedYet, NotAccessible, InvalidName, DuplicateName, UnsupportedSetting, IgnoredRequired,
 		WrongAttribute, InvalidRange, DefaultOutOfRange, UnknownDevice, DuplicateSetting, LooksLikeDevice, NoProfiles, NotPublic,
+		ReservedName,
 	}.ToDictionary(static descriptor => descriptor.Id);
 
 	public static Diagnostic Create(Problem problem) => Diagnostic.Create(ById[problem.Id],

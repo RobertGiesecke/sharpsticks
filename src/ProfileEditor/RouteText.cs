@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using System.Globalization;
 using SharpSticks.InputAbstractions;
+using SharpSticks.InputSynthesis.Mouse;
 using SharpSticks.Profiles;
 
 namespace SharpSticks.ProfileEditor;
@@ -115,8 +116,7 @@ public sealed class RouteText(ProfileDocument document)
 	private readonly ImmutableSortedDictionary<string, OutputDto> _Outputs =
 		document.Outputs ?? ImmutableSortedDictionary<string, OutputDto>.Empty;
 
-	// With a shared device file the names are not in this document.
-	//TODO: rename controls of a shared device file, once the page can write that file.
+	// A shared device file that can't be read leaves the document without devices, and so without their names.
 	private readonly bool _OwnDevices = document.Devices is not null;
 
 	public RouteLine Line(RouteDto route)
@@ -126,8 +126,7 @@ public sealed class RouteText(ProfileDocument document)
 			ButtonRouteDto button => ("Button", Source(button.Source), Target(button.Target)),
 			AxisRouteDto axis => ("Axis", Source(axis.Source), Target(axis.Target)),
 			ZonesRouteDto zones => ("Zones", Source(zones.Source), Endpoint.Plain(Count(zones.Zones.Length, "zone"))),
-			AxisToMouseRouteDto mouse => ("Axis to mouse", Source(mouse.Source),
-				new Endpoint($"Mouse {mouse.Direction}", "Mouse", $"Mouse, {mouse.Direction}", IsNamed: true) { Control = mouse.Direction }),
+			AxisToMouseRouteDto mouse => ("Axis to mouse", Source(mouse.Source), Mouse(mouse.Direction)),
 			AxisToScrollRouteDto scroll => ("Axis to scroll", Source(scroll.Source),
 				new Endpoint($"Scroll {scroll.Axis}", "Mouse", $"Mouse wheel, {scroll.Axis}", IsNamed: true) { Control = scroll.Axis }),
 			MacroRouteDto macro => ("Macro", Source(macro.Source),
@@ -291,8 +290,7 @@ public sealed class RouteText(ProfileDocument document)
 		_ => (action.GetType().Name, string.Empty),
 	};
 
-	/// <summary>The output that a step presses, releases or scrolls. Null for the others.</summary>
-	//TODO: moving the mouse, which can be two outputs at once. The step shows only distances.
+	/// <summary>The output that a step presses, releases, scrolls or moves. Null for the others.</summary>
 	public Endpoint? Target(MacroActionDto action) => action switch
 	{
 		PressDto press => Target(new OutputButtonTargetDto { Output = press.Output, Button = press.Button }),
@@ -302,14 +300,19 @@ public sealed class RouteText(ProfileDocument document)
 		PressMouseButtonDto mouse => Target(new MouseButtonTargetDto { Button = mouse.Button }),
 		ReleaseMouseButtonDto mouse => Target(new MouseButtonTargetDto { Button = mouse.Button }),
 		ScrollDto scroll => Target(new ScrollTargetDto { Direction = scroll.Direction }),
+		MoveMouseDto or MoveMouseToDto => Both(Mouse(MouseDirection.X), Mouse(MouseDirection.Y), " / "),
 		_ => null,
 	};
+
+	/// <summary>The movement of the mouse along one direction, as an output.</summary>
+	public static Endpoint Mouse(MouseDirection direction) =>
+		new($"Mouse {direction}", "Mouse", $"Mouse, {direction}", IsNamed: true) { Control = direction };
 
 	private static Endpoint Both(Endpoint first, Endpoint second, string between) =>
 		new($"{first.Name}{between}{second.Name}", first.Group == second.Group ? first.Group : string.Empty,
 			$"{first.Origin}{between}{second.Origin}", first.IsNamed && second.IsNamed) { Parts = [first, second] };
 
-	// The devices of a shared file are not in this document, so nobody can say that one is missing.
+	// Without the devices of a shared file, nobody can say that one is missing.
 	private object? Known(string alias, object control) => _OwnDevices && DeviceOf(alias) is null ? null : control;
 
 	private static string Count(int count, string what) => count == 1 ? $"1 {what}" : $"{count} {what}s";

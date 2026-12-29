@@ -26,11 +26,44 @@ public abstract record CardSubject
 	/// <summary>A type of the user's own code or of a package.</summary>
 	public sealed record Custom(string Type, string? Package) : CardSubject;
 
+	/// <summary>A package with such types, also one that the profile doesn't use.</summary>
+	public sealed record PackageOf(string Id) : CardSubject;
+
 	/// <summary>Null for what has no place in the lists, so that it stays plain text.</summary>
 	public static implicit operator CardSubject?(Endpoint? end) => end?.Links.Any() == true ? new Control(end) : null;
 
-	/// <summary>The device of a control that is one. The mouse, the keyboard and computed inputs are none that the user has chosen.</summary>
+	/// <summary>A branch in the list of them.</summary>
+	/// <param name="Runs">It is the one that runs, or would.</param>
+	public sealed record Branch(ListedBranch Listed, bool Runs, bool IsShown) : CardSubject;
+
+	/// <summary>The device that a control belongs to. Computed inputs have none.</summary>
 	public static CardSubject? OfDevice(Endpoint? end) => end is { Control: not null } ? new DeviceOf(end) : null;
+
+	/// <summary>What is at a place: the selected thing, or else the mode. Null for a place in another profile.</summary>
+	public static CardSubject? OfPlace(Workspace work, Place place)
+	{
+		if (!ProfileIds.Comparer.Equals(place.Profile, work.ProfileId))
+		{
+			return null;
+		}
+
+		switch (place.Tab)
+		{
+			case EditorTab.Routes when place.Route is { } id:
+				return work.Document.Routes.OrEmpty().FirstOrDefault(route => ProfileIds.Comparer.Equals(route.Id, id)) is { } route
+					? Endpoint.Join(new RouteText(work.Document).Outputs(route), ", ")
+					: null;
+			case EditorTab.Routes:
+				return new Mode(place.Mode);
+			case EditorTab.Inputs or EditorTab.Outputs:
+				return (place.Tab == EditorTab.Outputs ? ControlsModel.Outputs(work) : ControlsModel.Inputs(work))
+					.FirstOrDefault(group => group.Id == place.Group)?.Lines.FirstOrDefault(line => line.Origin == place.Origin)?.End;
+			case EditorTab.Devices:
+				return place.Device is { } key ? new Device(key) : null;
+			default:
+				return null;
+		}
+	}
 
 	/// <summary>What a step of a macro or of a mode acts on.</summary>
 	public static CardSubject? OfStep(RouteText text, MacroActionDto action) => action switch
@@ -110,7 +143,50 @@ public sealed record CardFacts
 		CardSubject.Modifier modifier => One(OfModifier(work, modifier)),
 		CardSubject.Mode mode => One(OfMode(work, mode.Id)),
 		CardSubject.Custom custom => One(OfCustom(work, custom.Type, custom.Package)),
+		CardSubject.PackageOf package => One(OfPackage(work, package.Id)),
+		CardSubject.Branch branch => One(OfBranch(branch)),
 		_ => [],
+	};
+
+	private static CardFacts? OfPackage(Workspace work, string id)
+	{
+		if (work.Code?.Extensions.Find(id) is not { } row)
+		{
+			return null;
+		}
+
+		var uses = ExtensionUses.Of(work.Document, row);
+		return new()
+		{
+			Name = row.Id,
+			Go = ToExtension(work, row.Id),
+			Lines =
+			[
+				new("Kind", "Extension"),
+				new("Version", row.VersionText),
+				new("From", row.OriginText),
+				..row.StateText.Length > 0 ? [new CardLine("State", row.StateText) { Tone = row.StateTone }] : Array.Empty<CardLine>(),
+			],
+			UsesTitle = uses.IsEmpty ? "Not used in this profile." : $"In this profile, {ExtensionUses.Text(uses)}",
+			Uses = ToUses(work, uses),
+		};
+	}
+
+	private static ImmutableArray<CardUse> ToUses(Workspace work, ImmutableArray<CustomUse> uses) =>
+	[
+		..PlaceText.OfUses(work, uses).Where(static use => use.Place is not null).Select(static use => new CardUse(use.Text, use.Text, new(use.Place!), null)),
+	];
+
+	private static CardFacts OfBranch(CardSubject.Branch branch) => new()
+	{
+		Name = branch.Listed.Name,
+		Lines =
+		[
+			new("Kind", "Branch"),
+			..branch.Listed.StartedAt is { } started ? [new CardLine("Started", ProfileVersions.When(started.ToLocalTime(), DateTime.Now))] : Array.Empty<CardLine>(),
+			new("Runs", branch.Runs ? "Yes, with Start or Apply" : "No"),
+			..branch.IsShown ? [new CardLine("Shown", "In this window")] : Array.Empty<CardLine>(),
+		],
 	};
 
 	/// <summary>Where a card's own link leads, without working out the rest of the card. Null if the page has no place for it.</summary>
@@ -122,6 +198,7 @@ public sealed record CardFacts
 		CardSubject.Modifier { RouteId: { } route } => new() { Profile = work.ProfileId, Mode = work.Layer.Id, Route = route },
 		CardSubject.Modifier { SharedId: { } shared } => PlaceText.OfCurve(work, shared),
 		CardSubject.Mode mode => ToMode(work, mode.Id).Place,
+		CardSubject.PackageOf package => ToExtension(work, package.Id)?.Place,
 		_ => null,
 	};
 
@@ -130,9 +207,14 @@ public sealed record CardFacts
 	/// <summary>The line of a control's device in the Devices tab.</summary>
 	private static string? KeyOf(ControlSpot spot)
 	{
-		if (spot.Group is ControlsModel.MouseGroup or ControlsModel.KeyboardGroup or ComputedInputs.Group)
+		switch (spot.Group)
 		{
-			return null;
+			case ControlsModel.MouseGroup:
+				return DevicesModel.MouseKey;
+			case ControlsModel.KeyboardGroup:
+				return DevicesModel.KeyboardKey;
+			case ComputedInputs.Group:
+				return null;
 		}
 
 		var id = spot.Group[(spot.Group.IndexOf('/') + 1)..];
@@ -293,11 +375,19 @@ public sealed record CardFacts
 
 	private static string Count(int number, string what) => $"{number.ToString(CultureInfo.InvariantCulture)} {what}{(number == 1 ? null : "s")}";
 
+	private static CardStep? ToExtension(Workspace work, string? package) => work.Code?.Extensions.Find(package) is { } row
+		? new(new() { Profile = work.ProfileId, Mode = work.Layer.Id, Tab = EditorTab.Profile, Extension = row.Id })
+		: null;
+
 	private static CardFacts? OfCustom(Workspace work, string type, string? package)
 	{
-		var schema = work.Kinds.Find(type, package)?.Schema;
+		// The list of extensions knows the types of those too that aren't loaded.
+		var schema = work.Kinds.Find(type, package)?.Schema ?? work.Code?.Extensions.FindType(type, package);
+		var uses = work.Code?.Extensions.Find(schema?.Package) is { } row ? ExtensionUses.Of(work.Document, row, type) : [];
 		return new()
 		{
+			UsesTitle = uses.IsEmpty ? "Not used in this profile." : $"In this profile, {ExtensionUses.Text(uses)}",
+			Uses = ToUses(work, uses),
 			Name = schema is null ? CustomText.Name(type) : CustomText.Name(schema),
 			About = schema?.Description,
 			Lines =
@@ -309,7 +399,7 @@ public sealed record CardFacts
 					CustomCategories.MacroAction => "Custom step",
 					_ => "Custom type",
 				}),
-				schema is null ? new("From", CustomText.Needs(work, type, package)) { Tone = "bad" } : new("From", CustomText.Origin(schema)),
+				schema is null ? new("From", CustomText.Needs(work, type, package)) { Tone = "bad" } : new("From", CustomText.Origin(schema)) { Go = ToExtension(work, schema.Package) },
 				..schema?.Properties.OrEmpty() is { IsEmpty: false } settings ? [new CardLine("Settings", string.Join(", ", settings.Select(CustomText.Label)))] : Array.Empty<CardLine>(),
 			],
 		};

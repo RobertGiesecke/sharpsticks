@@ -51,6 +51,31 @@ public static class RuntimeBuilder
 		/// <summary>The layer of all routes without one. It must be named like <see cref="Layer.Main"/>.</summary>
 		public Layer MainLayer { get; init; } = Layer.Main;
 		public ImmutableArray<Layer> Layers { get; init; } = [];
+
+		/// <summary>
+		/// What to do about a setup that may set itself off again and again: F9 switches a layer on, and entering
+		/// that layer presses F9. One that is certain to do so always fails.
+		/// </summary>
+		public PossibleCircles PossibleCircles { get; init; } = PossibleCircles.Report;
+
+		/// <summary>
+		/// What the setup sends and also reads again on purpose, so that it isn't reported:
+		/// <c>ReadBack = [NamedKey.F9]</c>.
+		/// </summary>
+		public ImmutableArray<ReadBackControl> ReadBack { get; init; } = [];
+
+		/// <summary>
+		/// States that nothing in the setup uses, to show their live values. They are only worked out while somebody
+		/// watches the controls (<see cref="RuntimeTrace.Watch"/>), and one that needs a device, a keyboard or a
+		/// mouse that the setup doesn't read is left out.
+		/// </summary>
+		public ImmutableArray<IButtonSource> UnusedStates { get; init; } = [];
+
+		/// <summary>
+		/// Reads <see cref="UnusedStates"/> as if a route used them, with everything they need. For a runtime that only
+		/// exists to be watched.
+		/// </summary>
+		public bool ReadsUnusedStates { get; init; }
 	}
 
 	extension<TInputDevice, TOutputDevice>(Runtime<TInputDevice, TOutputDevice>)
@@ -284,6 +309,16 @@ public static class RuntimeBuilder
 				control.FillDevices(referencedDeviceIds);
 			}
 
+			var unusedStates = options.UnusedStates.IsDefault ? [] : options.UnusedStates;
+			foreach (var state in unusedStates)
+			{
+				ValidateButtonSource(state);
+				if (options.ReadsUnusedStates)
+				{
+					state.FillDevices(referencedDeviceIds);
+				}
+			}
+
 			foreach (var output in auxiliaryOutputButtons)
 			{
 				if (output.OutputDeviceId < 1)
@@ -300,9 +335,21 @@ public static class RuntimeBuilder
 			}
 
 			var devices = new PooledDictionary<int, TInputDevice>();
+			using var circles = new PooledList<string>();
+			var setup = new SetupCircles
+			{
+				Layers = layers, Cycles = [..cycles], Holds = [..holds], Routes = [..usedSourceRoutes],
+				InputDevice = connectedDevicesById.GetValueOrDefault, OutputDeviceIds = [..referencedOutputDeviceIds],
+			};
 
 			try
 			{
+				// Before any output is opened. What goes through classes of the setup's own comes at the end.
+				foreach (var circle in setup.FindModesAndSelfRoutes())
+				{
+					AddCircle(circle);
+				}
+
 				foreach (var device in options.ConnectedDevices)
 				{
 					if (!referencedDeviceIds.Contains(device.DeviceId))
@@ -325,9 +372,10 @@ public static class RuntimeBuilder
 				using var openedOutputs = CreateOutputDeviceList();
 
 				ImmutableArray<TOutputDevice> outputDevices = [..openedOutputs.Span];
+				var hostInput = options.HostInput is { } factory ? new TrackingHostInput(factory) : null;
 				try
 				{
-					return new Runtime<TInputDevice, TOutputDevice>(
+					var runtime = new Runtime<TInputDevice, TOutputDevice>(
 						options.Name,
 						options.DebugLogger,
 						devices,
@@ -344,7 +392,9 @@ public static class RuntimeBuilder
 						options.InitializeInputSynthesizer,
 						options.UpdateInterval,
 						table,
-						options.HostInput)
+						hostInput,
+						unusedStates,
+						options.ReadsUnusedStates)
 					{
 						// In the order in which a trace numbers them.
 						Routes =
@@ -357,9 +407,25 @@ public static class RuntimeBuilder
 							..layeredMacroRoutes.Select(entry => ToRuntimeRoute(RuntimeRouteKind.Macro, entry)),
 						],
 					};
+					var reads = runtime.TakeSourceReads();
+					if (options.PossibleCircles != PossibleCircles.Ignore)
+					{
+						foreach (var circle in setup.FindCascades(reads, options.ReadBack.IsDefault ? [] : options.ReadBack))
+						{
+							AddCircle(circle);
+						}
+					}
+
+					foreach (var circle in circles)
+					{
+						Console.Error.WriteLine(circle);
+					}
+
+					return runtime;
 				}
 				catch
 				{
+					hostInput?.Dispose();
 					foreach (var outputDevice in outputDevices)
 					{
 						outputDevice.Dispose();
@@ -381,6 +447,19 @@ public static class RuntimeBuilder
 
 				devices.Dispose();
 				throw;
+			}
+
+			void AddCircle(FoundCircle circle)
+			{
+				if (circle.IsCertain || options.PossibleCircles == PossibleCircles.Throw)
+				{
+					throw new InvalidOperationException(circle.Text);
+				}
+
+				if (options.PossibleCircles == PossibleCircles.Report)
+				{
+					circles.Add(circle.Text);
+				}
 			}
 
 			RuntimeRoute ToRuntimeRoute<T>(RuntimeRouteKind kind, LayerRoute<T> entry) where T : IRoute =>

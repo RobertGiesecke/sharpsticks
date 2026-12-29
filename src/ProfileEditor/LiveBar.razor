@@ -1,9 +1,6 @@
-@* The bar at the start of a row: where an input or an output is now. An empty track without live values. *@
+@* The mark at the start of a row, from the live values of a route: where its input or its output is now. *@
 @inherits LivePart
-<span class="live-bar @Class" aria-hidden="true">@if (_Style is not null)
-	{
-		<i style="@_Style"></i>
-	}</span>
+<LiveMark Class="@Class" IsButton="IsButton" Style="@_Style"/>
 
 @code {
 	private enum Shape
@@ -22,10 +19,13 @@
 	private double _Rest;
 	private (ZoneDto Zone, AxisSourceDto Source)? _Zone;
 	private string? _Style;
-	private string? _Drawn;
+	private (string? Style, bool IsButton)? _Drawn;
 
-	/// <summary>The class of the track in its pane.</summary>
+	/// <summary>The class of the bar in its pane.</summary>
 	[Parameter] public string? Class { get; set; }
+
+	/// <summary>What the row shows is a button, see <see cref="LiveMark.Of"/>.</summary>
+	[Parameter, EditorRequired] public bool IsButton { get; set; }
 
 	[Parameter] public RouteDto? Route { get; set; }
 
@@ -59,16 +59,16 @@
 	}
 
 	// The lists draw all their rows on every key.
-	protected override bool ShouldRender() => _Style != _Drawn;
+	protected override bool ShouldRender() => (_Style, IsButton) != _Drawn;
 
-	protected override void OnAfterRender(bool firstRender) => _Drawn = _Style;
+	protected override void OnAfterRender(bool firstRender) => _Drawn = (_Style, IsButton);
 
 	protected override bool Update()
 	{
 		var before = _Style;
 		_Style = _Shape == Shape.None || Now() is not { } value ? null : _Shape switch
 		{
-			Shape.Switch => ShowsPress(value != 0.0) ? Style(0.0, 1.0) : null,
+			Shape.Switch => ShowsPress(value != 0.0) ? LiveMark.Lit : null,
 			_ => OfAxis(value, _Rest),
 		};
 		return _Style != before;

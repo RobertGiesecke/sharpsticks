@@ -1,0 +1,11 @@
+/* The notices at the bottom right. Below the pickers and the search, which the user has asked for. */
+.ss .toasts { position: fixed; right: 12px; bottom: 12px; width: 388px; display: flex; flex-direction: column; gap: 6px; z-index: 4; pointer-events: none; }
+/* Buttons with long names go below the text, so that it always has room. */
+.ss .toast { pointer-events: auto; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 10px; background: var(--up); border: 1px solid var(--bad); border-radius: 4px; box-shadow: 0 8px 24px rgba(0, 0, 0, .35); }
+.ss .toast.done { border-color: var(--live); }
+.ss .toast-text { flex: 1 1 180px; min-width: 0; overflow-wrap: anywhere; }
+.ss .toast-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 6px; margin-left: auto; }
+.ss .toast .b, .ss .toast .q { flex: none; }
+
+/* The tooltip, above everything. The pointer goes through it. */
+.ss .tip { position: fixed; z-index: 40; max-width: 280px; padding: 5px 8px; background: var(--tx); color: var(--bg); border-radius: 3px; pointer-events: none; font-size: 13px; font-weight: 400; white-space: pre-line; overflow-wrap: anywhere; }

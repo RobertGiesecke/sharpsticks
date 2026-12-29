@@ -5,7 +5,11 @@ namespace SharpSticks.App;
 // The parts with this app's own folders and programs.
 internal static partial class CustomCommand
 {
-	public static CustomCode Create() => new(CustomCode.DefaultRoot, LibraryVersion.Current, CodePrograms.Find, CodePrograms.Start, CodePrograms.Start);
+	public static CustomCode Create()
+	{
+		var settings = new HostSettingsFile(new ProfileCatalog(ProfileCatalog.DefaultFolder));
+		return new(CustomCode.DefaultRoot, LibraryVersion.Current, () => CodePrograms.Find(settings.Current.CodeCommand), CodePrograms.Start, CodePrograms.Start);
+	}
 
 	/// <summary>Builds the user's code into packages and programs. See <see cref="CustomBuilds"/>.</summary>
 	public static CustomBuilds CreateBuilds(ICustomCode custom)

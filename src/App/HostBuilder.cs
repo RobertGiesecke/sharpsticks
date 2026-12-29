@@ -110,6 +110,80 @@ internal sealed partial class HostBuilder(HostProject project, string cache, str
 			}
 		});
 
+	/// <summary>Packs a .cs file with nothing but classes.</summary>
+	/// <param name="path">The file.</param>
+	/// <param name="id">Of the package.</param>
+	/// <param name="version">Of the package.</param>
+	/// <param name="take">Gets the folder with the package. It is gone afterwards.</param>
+	/// <param name="cancellation">Leaves nothing half-finished behind.</param>
+	public Task<HostBuildResult> PackScriptAsync(string path, string id, string version, Action<string> take, CancellationToken cancellation) =>
+		InAsync($"script-{HostProject.Key([new() { Id = id, Version = string.Empty }])}", cancellation, async work =>
+		{
+			if (processes.FindDotnet() is not { } dotnet)
+			{
+				return NoSdk();
+			}
+
+			var targets = Path.Combine(work, "script.targets");
+			WriteIfDifferent(targets, ScriptTargets(Path.GetFileName(path)));
+			var output = Path.Combine(work, $"package-{Guid.NewGuid():N}");
+			try
+			{
+				var result = await processes.RunAsync(new()
+				{
+					File = dotnet,
+					// Its global.json and NuGet.Config count.
+					Folder = Path.GetDirectoryName(path)!,
+					Timeout = _BuildTimeout,
+					Arguments =
+					[
+						// No switches of MSBuild itself: with one of those, the SDK takes the script for a project file (see ScriptImporter).
+						"pack", path, "-c", "Release", "--nologo", "-p:UseSharedCompilation=false", $"-p:CustomAfterMicrosoftCommonTargets={targets}",
+						$"-p:ArtifactsPath={Path.Combine(work, "artifacts")}",
+						"-p:OutputType=Library", "-p:PackAsTool=false", "-p:PublishAot=false", "-p:IsPackable=true", "-p:DebugType=none",
+						"-p:IncludeSourceRevisionInInformationalVersion=false",
+						$"-p:PackageId={id}", $"-p:AssemblyName={id}", $"-p:Version={version}", $"-p:PackageVersion={version}", "-o", output,
+					],
+				}, cancellation).ConfigureAwait(false);
+				if (Failure(result, Path.GetDirectoryName(path)!) is { } failed)
+				{
+					return failed;
+				}
+
+				take(output);
+				return new();
+			}
+			finally
+			{
+				if (Directory.Exists(output))
+				{
+					Directory.Delete(output, recursive: true);
+				}
+			}
+		});
+
+	/// <summary>Says in the package what the Extensions project of a solution says itself, see <see cref="CustomCodeTemplate"/>.</summary>
+	private static string ScriptTargets(string file) =>
+		$"""
+		 <Project>
+		   <PropertyGroup>
+		     <SharpSticksExtensionPackageId>$(PackageId)</SharpSticksExtensionPackageId>
+		     <SharpSticksExtensionPackageVersion>$(PackageVersion)</SharpSticksExtensionPackageVersion>
+		   </PropertyGroup>
+		   <ItemGroup>
+		     <CompilerVisibleProperty Include="SharpSticksExtensionPackageId" />
+		     <CompilerVisibleProperty Include="SharpSticksExtensionPackageVersion" />
+		   </ItemGroup>
+		   <Target Name="DescribeScriptPackage" BeforeTargets="GenerateNuspec">
+		     <PropertyGroup>
+		       <PackageDescription>Packed from {string.Concat(file.Select(static c => char.IsLetterOrDigit(c) || c is '.' or '-' or '_' or ' ' ? c : '_'))}.</PackageDescription>
+		       <PackageTags>{NuGetFeed.Tag}</PackageTags>
+		     </PropertyGroup>
+		   </Target>
+		 </Project>
+
+		 """;
+
 	private static string WorkOf(CodeSolution solution) => $"source-{HostProject.Key([new() { Id = solution.Id, Version = string.Empty }])}";
 
 	/// <returns>Null if it went well.</returns>
@@ -117,7 +191,7 @@ internal sealed partial class HostBuilder(HostProject project, string cache, str
 	{
 		if (processes.FindDotnet() is not { } dotnet)
 		{
-			return Failed("custom.sdk", "This needs the .NET 11 SDK. Install it from https://dotnet.microsoft.com and try again.");
+			return NoSdk();
 		}
 
 		// Nothing is written into the user's folder.
@@ -134,10 +208,18 @@ internal sealed partial class HostBuilder(HostProject project, string cache, str
 				"-p:UseSharedCompilation=false", $"-p:CustomBeforeDirectoryBuildProps={redirect}", ..more,
 			],
 		}, cancellation).ConfigureAwait(false);
-		return result.End == ScriptProcessEnd.TimedOut ? Failed("custom.timeout", $"The build took longer than {_BuildTimeout.TotalMinutes:0} minutes.")
-			: result.ExitCode != 0 ? new() { Errors = ReadErrors([..result.Output, ..result.Errors], customRoot) }
-			: null;
+		return Failure(result, customRoot);
 	}
+
+	private static HostBuildResult NoSdk() => Failed("custom.sdk", "This needs the .NET 11 SDK. Install it from https://dotnet.microsoft.com and try again.");
+
+	/// <param name="result">What dotnet has said.</param>
+	/// <param name="root">The files in errors are relative to it.</param>
+	/// <returns>Null if it went well.</returns>
+	private static HostBuildResult? Failure(ScriptProcessResult result, string root) =>
+		result.End == ScriptProcessEnd.TimedOut ? Failed("custom.timeout", $"The build took longer than {_BuildTimeout.TotalMinutes:0} minutes.")
+		: result.ExitCode != 0 ? new() { Errors = ReadErrors([..result.Output, ..result.Errors], root) }
+		: null;
 
 	/// <summary>Does something in a folder of the cache while no other process of the app does.</summary>
 	private async Task<HostBuildResult> InAsync(string name, CancellationToken cancellation, Func<string, Task<HostBuildResult>> build)

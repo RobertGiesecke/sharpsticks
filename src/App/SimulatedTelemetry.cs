@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using SharpSticks.InputSynthesis.Mouse;
@@ -253,7 +254,7 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 
 		void Named(string name, string list, string property, Func<SimulatedControl, string?> nameOf)
 		{
-			var entries = moved.Where(entry => nameOf(entry.Control) is not null).ToArray();
+			var entries = moved.Where(entry => nameOf(entry.Control) is not null || name == "mouse" && entry.Control is { Device: null, Axis: not null }).ToArray();
 			if (entries.Length == 0)
 			{
 				return;
@@ -264,11 +265,22 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 			if (name == "mouse")
 			{
 				json.WriteStartArray("axes");
+				foreach (var (control, value) in entries)
+				{
+					if (control.Axis is { } axis)
+					{
+						json.WriteStartObject();
+						json.WriteString("axis", axis == Axis.Z ? "wheel" : axis.ToString().ToLowerInvariant());
+						json.WriteNumber("raw", value);
+						json.WriteEndObject();
+					}
+				}
+
 				json.WriteEndArray();
 			}
 
 			json.WriteStartArray(list);
-			foreach (var (control, value) in entries)
+			foreach (var (control, value) in entries.Where(static entry => entry.Control.Axis is null))
 			{
 				json.WriteStartObject();
 				json.WriteString(property, nameOf(control));
@@ -346,7 +358,8 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 		return Encoding.UTF8.GetString(buffer.WrittenSpan);
 	}
 
-	/// <summary>A control as a <c>controls</c> message names it. One of the four after the device is set, or <paramref name="Computed"/>.</summary>
+	/// <summary>A control as a <c>controls</c> message names it. One of the four after the device is set, or <paramref name="Computed"/>.
+	/// An axis without a device is one of the mouse, with <see cref="InputAbstractions.Axis.Z"/> for the wheel.</summary>
 	private readonly record struct SimulatedControl(string? Device, Axis? Axis = null, int? Button = null, string? MouseButton = null, string? Key = null,
 		string? Computed = null, bool IsButton = false);
 
@@ -431,8 +444,16 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 				{
 					controls.Add(new(null, Computed: axis.Source));
 				}
+				else if (AxisOf(route) is MouseAxisSourceDto { Axis: var moves })
+				{
+					controls.Add(new(null, Axis: moves switch { MouseAxis.X => Axis.X, MouseAxis.Y => Axis.Y, _ => Axis.Z }));
+				}
 			}
 
+			// The states all have a value, used or not.
+			controls.AddRange((document.Computed ?? ImmutableSortedDictionary<string, ComputedSourceDto>.Empty)
+				.Where(static source => BuiltInSources.Find(source.Value.Type, source.Value.Package) is not null)
+				.Select(static source => new SimulatedControl(null, Computed: source.Key, IsButton: true)));
 			Controls = [..controls.Distinct()];
 			_Steps = isOneByOne ? [..steps] : [];
 			_Layers = document.Layers is { IsDefaultOrEmpty: false } layers ? layers : [new() { Id = LayerDto.MainId }];
@@ -590,7 +611,14 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 			: control is { Computed: { } id, IsButton: false } ? (int)Math.Round(Normalized(new ComputedAxisSourceDto { Source = id }, seconds) * ComputedSteps)
 			: control is { Device: { } device, Axis: { } axis }
 			? (int)Raw(new DeviceAxisSourceDto { Device = device, Axis = axis }, seconds)!.Value
+			: control is { Device: null, Axis: { } mouse } ? MouseCounts(mouse, seconds)
 			: IsPressed(control, seconds) ? 1 : 0;
+
+		// The mouse goes there and back in two seconds and then rests for two. The wheel turns by a notch each second.
+		private static int MouseCounts(Axis axis, double seconds) =>
+			axis == Axis.Z ? (int)seconds * 120
+			: seconds % 4.0 is var at && at < 2.0 ? (int)(600.0 * Math.Sin(at * Math.PI))
+			: 0;
 
 		private static AxisSourceDto? AxisOf(RouteDto route) => route switch
 		{
@@ -610,8 +638,14 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 		private bool IsUncentered(string computed) =>
 			_Document.Computed?.GetValueOrDefault(computed) is { } source && _Kinds.Find(source.Type, source.Package)?.Schema.Centered == false;
 
-		private bool IsPressed(SimulatedControl control, double seconds)
+		private bool IsPressed(SimulatedControl control, double seconds, int depth = 0)
 		{
+			if (control.Computed is { } id && depth < 8 && _Document.Computed?.GetValueOrDefault(id) is { } state
+			    && BuiltInSources.Find(state.Type, state.Package) is not null)
+			{
+				return IsOn(state, control, seconds, depth) != (state.Inverted ?? false);
+			}
+
 			if (_Steps.IsEmpty)
 			{
 				return (seconds + Phase(control, control, static control => control.ToString())) % 4.0 < 1.0;
@@ -619,6 +653,26 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 
 			var (step, progress) = StepAt(seconds);
 			return step.Button is { } button && button == control.Button && Same(step.Device!, control.Device ?? string.Empty) && progress is > 0.2 and < 0.7;
+		}
+
+		/// <summary>From the same simulated inputs as everything else, so that a zone is on while its axis is seen in it.</summary>
+		private bool IsOn(ComputedSourceDto state, SimulatedControl control, double seconds, int depth)
+		{
+			switch (state.Type)
+			{
+				case BuiltInSources.AxisZone when BuiltInSources.AxisIn(state) is { } axis:
+					var value = Normalized(axis is DeviceAxisSourceDto known ? As(known, AxisReading.InModifier(_Document.Devices, known)) : axis, seconds);
+					return value >= Number(BuiltInSources.Settings.Min) && value <= Number(BuiltInSources.Settings.Max);
+				case BuiltInSources.ButtonState when BuiltInSources.ButtonIn(state) is { } button:
+					// Every second press of a toggle switches it off. Presses come every four seconds.
+					return BuiltInSources.TextIn(state, BuiltInSources.Settings.How) == BuiltInSources.Settings.Toggle
+						? seconds % 8.0 < 4.0
+						: IsPressed(ControlOf(button), seconds, depth + 1);
+				default:
+					return (seconds + Phase(control, control, static program => program.ToString())) % 6.0 < 3.0;
+			}
+
+			double Number(string setting) => state.Settings[setting] is { } number && double.TryParse(number.ToJsonString(), CultureInfo.InvariantCulture, out var parsed) ? parsed : 0.0;
 		}
 
 		private (SimulatedControl Control, double Progress) StepAt(double seconds)

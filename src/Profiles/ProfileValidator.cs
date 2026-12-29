@@ -47,6 +47,9 @@ public static partial class ProfileValidator
 
 			CheckReplaces();
 			CheckAxisTargets();
+			CheckCircles();
+			CheckModes();
+			CheckCascades();
 			CheckCustomCode();
 			return _Problems.ToImmutable();
 		}
@@ -657,7 +660,7 @@ public static partial class ProfileValidator
 					if (mouse.Recenter is { } recenter)
 					{
 						CheckSource(recenter, $"{path}.recenter");
-						if (recenter is ComputedButtonSourceDto && !_IsInComputed)
+						if (recenter is ComputedButtonSourceDto)
 						{
 							Error("computed.recenter", $"{path}.recenter", "A computed button can't recenter the mouse. Use the button itself.");
 						}
@@ -784,10 +787,6 @@ public static partial class ProfileValidator
 					if (!_Curves.ContainsKey(reference.Curve))
 					{
 						Error("curve.unknown", $"{path}.curve", $"There is no curve '{reference.Curve}'.");
-					}
-					else if (_IsInComputed && LeadsToComputed(reference.Curve, []))
-					{
-						Error("computed.nested", $"{path}.curve", "This curve uses a computed source, and a computed source can't read another one yet.");
 					}
 
 					break;

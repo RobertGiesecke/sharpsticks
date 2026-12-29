@@ -18,6 +18,9 @@ public sealed record EditorServices
 	/// <summary>What is connected to this PC. Without it, the editor shows only what the profile knows.</summary>
 	public IDeviceSource? Devices { get; init; }
 
+	/// <summary>Finds the controls that somebody presses or moves. Without it, the editor can only look at the devices of a profile.</summary>
+	public IInputListener? Listener { get; init; }
+
 	/// <summary>Says when a profile starts or stops.</summary>
 	public IProfileStatus? Status { get; init; }
 
@@ -26,6 +29,9 @@ public sealed record EditorServices
 
 	/// <summary>Builds that code, and knows its types. Without it, they are unknown.</summary>
 	public ICustomBuilds? Builds { get; init; }
+
+	/// <summary>Finds extensions of others. Without it, only those on this PC can be added.</summary>
+	public IPackageFeed? Feed { get; init; }
 
 	/// <summary>For <see cref="ProfileSaver"/>, so that a test doesn't have to wait.</summary>
 	public TimeProvider Clock { get; init; } = TimeProvider.System;

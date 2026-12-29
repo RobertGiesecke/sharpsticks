@@ -1,0 +1,181 @@
+using System.Collections.Immutable;
+using System.Text.Json.Nodes;
+using SharpSticks.Profiles;
+
+namespace SharpSticks.ProfileEditor;
+
+/// <summary>A setting that has another value in one state of a profile than in an earlier one.</summary>
+/// <param name="Before">Null if the two values can't be told apart in a few words.</param>
+public sealed record ChangedSetting(string Name, string? Before, string After);
+
+public enum ItemChange
+{
+	Added,
+	Edited,
+	Removed,
+}
+
+/// <summary>A route, curve, mode or anything else that differs between two states of a profile, with all its settings that do.</summary>
+public sealed record ChangedItem
+{
+	/// <summary>What it is one of, such as "Routes". Items of one kind follow each other.</summary>
+	public required string Kind { get; init; }
+
+	/// <summary>The part of the profile, and its id there. Empty for what the profile has only one of, such as its name.</summary>
+	public required (string Part, string Id) Key { get; init; }
+
+	public required string Name { get; init; }
+	public required ItemChange Change { get; init; }
+
+	/// <summary>Empty for something that was added or removed as a whole.</summary>
+	public ImmutableArray<ChangedSetting> Settings { get; init; } = [];
+
+	/// <summary>What its card is about, if the profile has it now.</summary>
+	public CardSubject? Subject { get; init; }
+
+	/// <summary>Where it is now. Null if it is gone or has no place of its own.</summary>
+	public Place? Place { get; init; }
+
+	/// <summary>It was added, and something else in the profile needs it now.</summary>
+	public bool IsUsed { get; init; }
+}
+
+/// <summary>What was changed from one state of a profile to a later one, by item and in the words of the page.</summary>
+public static class VersionChanges
+{
+	private static readonly (string Part, string Kind)[] Kinds =
+	[
+		("name", "Profile"), ("activation", "Profile"), ("layers", "Modes"), ("layerControls", "Mode switches"), ("routes", "Routes"), ("curves", "Curves"),
+		("computed", "Computed inputs"), ("devices", "Devices"), ("outputs", "Outputs"), ("packages", "Extensions"),
+	];
+
+	/// <param name="work">For the places and cards, which are about the profile as it is now.</param>
+	public static ImmutableArray<ChangedItem> Compare(Workspace work, ProfileDocument before, ProfileDocument after)
+	{
+		var texts = new Lazy<HashSet<string>>(() => References(work.Document));
+		return
+		[
+			..ProfileDiff.Compare(before, after)
+				.GroupBy(static change => KeyOf(change))
+				.Select(group => Item(work, before, after, group.Key, [..group], texts))
+				.OrderBy(static item => Order(item.Key.Part)),
+		];
+	}
+
+	/// <summary>Which items are different, without the words for them.</summary>
+	public static HashSet<(string Part, string Id)> Keys(ProfileDocument before, ProfileDocument after) => [..ProfileDiff.Compare(before, after).Select(KeyOf)];
+
+	/// <summary>What makes an item of a profile look like it was in another state, together with what it needs.</summary>
+	public static ImmutableArray<ProfileChange> TakeBack(ProfileDocument now, ProfileDocument then, ChangedItem item)
+	{
+		var all = ProfileMerge.Compare(now, then, now);
+		return [..all.Where(change => KeyOf(change.Theirs) == item.Key).SelectMany(change => ProfileMerge.WithNeeded(change.Theirs, all)).Distinct()];
+	}
+
+	/// <summary>The item that a change belongs to.</summary>
+	public static (string Part, string Id) KeyOf(ProfileChange change) => (change.Path[0], change.Path.Length > 1 ? change.Path[1] : string.Empty);
+
+	private static int Order(string part)
+	{
+		var at = Array.FindIndex(Kinds, kind => kind.Part == part);
+		return at < 0 ? Kinds.Length : at;
+	}
+
+	private static ChangedItem Item(Workspace work, ProfileDocument before, ProfileDocument after, (string Part, string Id) key, ImmutableArray<ProfileChange> changes, Lazy<HashSet<string>> used)
+	{
+		var (part, id) = key;
+		var whole = changes.FirstOrDefault(static change => change.Path.Length == 2 && !change.IsOrder);
+		var kind = whole switch
+		{
+			{ Before: null } => ItemChange.Added,
+			{ After: null } => ItemChange.Removed,
+			_ => ItemChange.Edited,
+		};
+		var subject = SubjectOf(work, part, id);
+		return new()
+		{
+			Kind = Order(part) is var at && at < Kinds.Length ? Kinds[at].Kind : "Other",
+			Key = key,
+			Name = part switch
+			{
+				"name" => "This profile",
+				"packages" => id,
+				_ => ChangeText.Of(after, before, changes[0]).Item,
+			},
+			Change = kind,
+			Settings = kind == ItemChange.Edited ? [..changes.Select(change => Setting(before, after, change))] : [],
+			Subject = subject,
+			Place = part switch
+			{
+				_ when id.Length == 0 => null,
+				"routes" => work.Document.Routes.OrEmpty().FirstOrDefault(route => ProfileIds.Comparer.Equals(route.Id, id)) is { } route
+					? new() { Profile = work.ProfileId, Mode = route.Layer, Route = route.Id }
+					: null,
+				"packages" => work.Document.Packages.OrEmpty().Any(package => ProfileIds.Comparer.Equals(package.Id, id))
+					? new() { Profile = work.ProfileId, Tab = EditorTab.Profile, Extension = id }
+					: null,
+				_ => subject is null ? null : CardFacts.PlaceOf(work, subject),
+			},
+			IsUsed = kind == ItemChange.Added && used.Value.Contains(id),
+		};
+	}
+
+	private static ChangedSetting Setting(ProfileDocument before, ProfileDocument after, ProfileChange change)
+	{
+		var name = change.Path.Length == 1 ? "Name" : ChangeText.Of(after, before, change).Setting;
+		if (change.IsOrder)
+		{
+			return new("Order", null, "changed");
+		}
+
+		var (was, now) = (ChangeText.Value(before, change.Path, change.Before), ChangeText.Value(after, change.Path, change.After));
+		return was == now ? new(name, null, "changed") : new(name, was, now);
+	}
+
+	private static CardSubject? SubjectOf(Workspace work, string part, string id)
+	{
+		var document = work.Document;
+		return part switch
+		{
+			_ when id.Length == 0 => null,
+			"routes" or "computed" => ChangeText.EndOf(document, part, id),
+			"layers" when ModeTree.Find(work.Layers, id) is not null => new CardSubject.Mode(id),
+			"curves" when document.Curves?.ContainsKey(id) == true => new CardSubject.Modifier(id),
+			"devices" when document.Devices?.ContainsKey(id) == true => new CardSubject.Device(PlaceText.DeviceKey(id)),
+			"outputs" when document.Outputs?.ContainsKey(id) == true => new CardSubject.Device(PlaceText.OutputKey(id)),
+			_ => null,
+		};
+	}
+
+	/// <summary>All texts that can name another item. An item's own id and name don't.</summary>
+	private static HashSet<string> References(ProfileDocument document)
+	{
+		var found = new HashSet<string>(ProfileIds.Comparer);
+		Collect(JsonNode.Parse(ProfileJson.Write(document)), string.Empty);
+		return found;
+
+		void Collect(JsonNode? node, string name)
+		{
+			switch (node)
+			{
+				case JsonObject map:
+					foreach (var (key, value) in map)
+					{
+						Collect(value, key);
+					}
+
+					break;
+				case JsonArray list:
+					foreach (var item in list)
+					{
+						Collect(item, name);
+					}
+
+					break;
+				case JsonValue value when name is not ("id" or "name") && value.TryGetValue<string>(out var text):
+					found.Add(text);
+					break;
+			}
+		}
+	}
+}

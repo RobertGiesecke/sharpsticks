@@ -11,6 +11,10 @@
 }
 <path d="@string.Concat(Route.Zones.Select(zone => $"M{F(strip.X(zone.Min))} 14V44M{F(strip.X(zone.Max))} 14V44"))" stroke="var(--ac)" stroke-width="3" fill="none"/>
 <path d="@($"M{F(strip.X(value))} 10V48")" stroke="var(--live)" stroke-width="2" fill="none"/>
+@if (Sample is not { IsLive: true })
+{
+	<rect class="zone-input" width="388" height="62" fill="transparent"><title>Click or drag to move the input without the device.</title></rect>
+}
 
 @code {
 	[Parameter, EditorRequired] public ZonesRouteDto Route { get; set; } = null!;

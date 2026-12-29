@@ -12,19 +12,45 @@ internal sealed partial class ProfileStore(ProfileCatalog catalog, Func<ProfileE
 	/// </summary>
 	public Func<string, ImmutableArray<PackageDto>?>? GlobalsOf { get; set; }
 
+	/// <summary>The pictures of devices, which the profiles and their versions name. Null where nothing keeps them.</summary>
+	public PictureFiles? Pictures { get; init; }
+
 	public ImmutableArray<StoredProfile> List()
 	{
 		var runningPath = running()?.Path;
 		return
 		[
-			..Readable().Select(entry => new StoredProfile
+			// The first of several files with one id stands for it, as in Find.
+			..Readable().GroupBy(static entry => entry.Id!, StringComparer.OrdinalIgnoreCase).Select(group => new StoredProfile
 			{
-				Id = entry.Id!,
-				Name = entry.Name,
-				File = Path.GetFileName(entry.Path),
-				IsRunning = string.Equals(entry.Path, runningPath, StringComparison.OrdinalIgnoreCase),
+				Id = group.First().Id!,
+				Name = group.First().Name,
+				File = Path.GetFileName(group.First().Path),
+				IsRunning = group.Any(entry => string.Equals(entry.Path, runningPath, StringComparison.OrdinalIgnoreCase)),
+				Twins = [..group.Skip(1).Select(static entry => Path.GetFileName(entry.Path))],
 			}),
 		];
+	}
+
+	public void GiveNewId(string file, string newId)
+	{
+		try
+		{
+			lock (_Gate)
+			{
+				// Only a file that the catalog lists, so never another path.
+				var entry = Readable().FirstOrDefault(entry => entry.HasTwin && string.Equals(Path.GetFileName(entry.Path), file, StringComparison.OrdinalIgnoreCase))
+				            ?? throw new ProfileException(new ProfileProblem
+				            {
+					            Severity = ProblemSeverity.Error, Code = "profile.single", Path = string.Empty, Message = $"No other file has the id of {file} anymore.",
+				            });
+				SafeWrite.Replace(entry.Path, ProfileJson.Write(ProfileJson.Parse(SafeRead.Text(entry.Path)) with { Id = newId }) + "\n");
+			}
+		}
+		catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+		{
+			throw Unreadable(string.Empty, exception);
+		}
 	}
 
 	public string? Read(string profileId)
@@ -65,7 +91,9 @@ internal sealed partial class ProfileStore(ProfileCatalog catalog, Func<ProfileE
 	private sealed record KnownFile(string Path, string Name, string Text, bool IsReadable = true)
 	{
 		/// <summary>Whether both are the same line in the list of profiles.</summary>
-		public bool IsListedAs(KnownFile other) => Path == other.Path && Name == other.Name && IsReadable == other.IsReadable;
+		public bool IsListedAs(KnownFile other) => Path == other.Path && Name == other.Name && IsReadable == other.IsReadable && HasTwin == other.HasTwin;
+
+		public bool HasTwin { get; init; }
 	}
 
 	// Null until the first Refresh. What the files were like before that is not known.
@@ -101,9 +129,10 @@ internal sealed partial class ProfileStore(ProfileCatalog catalog, Func<ProfileE
 		var now = new Dictionary<string, KnownFile>(StringComparer.OrdinalIgnoreCase);
 		foreach (var entry in Readable())
 		{
-			now.TryAdd(entry.Id!, new(entry.Path, entry.Name, SafeRead.Text(entry.Path)));
+			now.TryAdd(entry.Id!, new(entry.Path, entry.Name, SafeRead.Text(entry.Path)) { HasTwin = entry.HasTwin });
 		}
 
+		var deviceFiles = RefreshDeviceFiles();
 		if (_Known is not { } before)
 		{
 			_Known = now;
@@ -147,7 +176,7 @@ internal sealed partial class ProfileStore(ProfileCatalog catalog, Func<ProfileE
 		}
 
 		_Known = now;
-		return new() { Changed = changed.ToImmutable(), Removed = removed.ToImmutable(), IsListChanged = isListChanged };
+		return new() { Changed = changed.ToImmutable(), Removed = removed.ToImmutable(), IsListChanged = isListChanged, DeviceFiles = deviceFiles };
 	}
 
 	/// <summary>The store has written this file itself. Under the gate.</summary>
@@ -155,7 +184,7 @@ internal sealed partial class ProfileStore(ProfileCatalog catalog, Func<ProfileE
 	{
 		if (_Known is not null && ProfileCatalog.ReadEntry(path) is { IsReadable: true, Id: { } id } entry)
 		{
-			_Known[id] = new(path, entry.Name, json);
+			_Known[id] = new(path, entry.Name, json) { HasTwin = _Known.GetValueOrDefault(id)?.HasTwin == true };
 		}
 	}
 
@@ -267,6 +296,34 @@ internal sealed partial class ProfileStore(ProfileCatalog catalog, Func<ProfileE
 		}
 	}
 
+	/// <summary>See <see cref="CustomBuilds.NewestWithoutRecord"/>. Also looks at the versions of profiles that are gone, which can come back.</summary>
+	/// <exception cref="ProfileException">A list of versions can't be read.</exception>
+	public DateTimeOffset? NewestWithoutGlobals()
+	{
+		try
+		{
+			lock (_Gate)
+			{
+				var folder = Path.Combine(catalog.Folder, "versions");
+				DateTimeOffset?[] times =
+				[
+					..(Directory.Exists(folder) ? Directory.EnumerateDirectories(folder) : []).Select(static path => Path.GetFileName(path)).Select(name =>
+					{
+						var known = ReadBranches(name).Versions;
+						return Versions(name).OrderByDescending(static version => version.SavedAt)
+							.FirstOrDefault(version => known.GetValueOrDefault(version.Version)?.Globals is null
+							                           && CustomBuilds.NamesCustomTypes(File.ReadAllText(VersionPath(name, version.Version))))?.SavedAt;
+					}),
+				];
+				return times.Max();
+			}
+		}
+		catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+		{
+			throw Unreadable(string.Empty, exception);
+		}
+	}
+
 	public string? ReadVersion(string profileId, StoredVersion version)
 	{
 		try
@@ -354,7 +411,6 @@ internal sealed partial class ProfileStore(ProfileCatalog catalog, Func<ProfileE
 			? name
 			: "_";
 
-	//TODO: two files with the same id. The design starts neither and offers a new id; here the first one wins.
 	private IEnumerable<ProfileEntry> Readable() =>
 		catalog.Read().Where(static entry => entry is { IsReadable: true, Id: not null });
 

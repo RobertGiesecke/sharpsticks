@@ -17,7 +17,7 @@
 						{
 							<svg width="8" height="8" viewBox="0 0 8 8" role="img" aria-label="You are here"><circle cx="4" cy="4" r="3.5" fill="currentColor"></circle></svg>
 						}</span>
-					<span class="nm">@ControlsFilter.Marked(row.Visit.Title, row.Hits)</span>
+					<span class="nm"><CardText Of="row.Visit.Of">@ControlsFilter.Marked(row.Visit.Title, row.Hits)</CardText></span>
 					<span class="d nm small">@row.Visit.Detail</span>
 				</button>
 			}
@@ -31,7 +31,8 @@
 
 @code {
 	/// <summary>A visited place in the user's words.</summary>
-	public sealed record Visit(PlaceEntry Entry, string Title, string Detail);
+	/// <param name="Of">For its card. Null if it has none.</param>
+	public sealed record Visit(PlaceEntry Entry, string Title, string Detail, CardSubject? Of);
 
 	private sealed record Row(Visit Visit, int[]? Hits);
 

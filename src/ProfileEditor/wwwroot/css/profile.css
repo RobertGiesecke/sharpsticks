@@ -2,15 +2,71 @@
 .ss .pf-settings { padding: 10px; display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 8px; align-items: center; border-bottom: 1px solid var(--line); flex: none; }
 .ss .pf-settings #pf-name { max-width: 320px; }
 .ss .pf-line { display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; min-height: 24px; }
-/* Looks like the prototype's button, but there is nothing to open yet. */
-.ss .pf-package { cursor: default; line-height: 22px; }
-.ss .pf-package:hover { border-color: var(--line); }
+.ss .ext-note { font-weight: 400; }
+/* Both lists have to fit, and the versions take what is left. */
+.ss .ext-list { flex: none; max-height: 40%; display: flex; flex-direction: column; overflow: hidden; border-bottom: 1px solid var(--line); }
+.ss .ext-scroll { flex: 1; min-height: 0; overflow-y: auto; }
+/* The columns share the width by what they need, as in the list of routes (routes.css). */
+.ss .row.ext { --room: (100% - 40px); grid-template-columns: minmax(min(var(--n1) * 1px, var(--room) * var(--n1) / var(--sum)), var(--w1)) minmax(min(var(--n2) * 1px, var(--room) * var(--n2) / var(--sum)), var(--w2)) minmax(min(var(--n3) * 1px, var(--room) * var(--n3) / var(--sum)), var(--w3)) minmax(min(var(--n4) * 1px, var(--room) * var(--n4) / var(--sum)), var(--w4)) minmax(min(var(--n5) * 1px, var(--room) * var(--n5) / var(--sum)), var(--w5)); min-height: 28px; }
+.ss .ext-kind { padding: 5px 10px 3px; background: var(--bg); border-bottom: 1px solid var(--line); }
+.ss .ext-empty { margin: 0; padding: 5px 10px; border-bottom: 1px solid var(--line); }
+/* A button can't be in the button that the row is, so those are laid over its second line. */
+.ss .ext-line { position: relative; }
+.ss .ext-do { position: absolute; right: 10px; bottom: 4px; display: flex; gap: 6px; }
+.ss .ext-types { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 3px 14px; padding-bottom: 5px; white-space: normal; }
+.ss .ext-line:has(.ext-do) .ext-types { padding-right: 230px; min-height: 26px; }
+.ss .ext-kinds { display: inline-flex; flex-wrap: wrap; gap: 3px 6px; }
+.ss .ext-chip { padding: 0 5px; border: 1px solid var(--line); border-radius: 3px; }
+.ss .ext-old { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: center; min-height: 28px; padding: 0 10px; border-bottom: 1px solid var(--line); }
+.ss .ext-details { padding: 10px 12px; display: flex; flex-direction: column; gap: 10px; }
+.ss .ext-details p { margin: 0; }
+.ss .ext-title { font-weight: 600; overflow-wrap: anywhere; }
+.ss .ext-buttons { display: flex; flex-wrap: wrap; gap: 4px; }
+.ss .ext-buttons:empty { display: none; }
+.ss .ext-facts { display: flex; flex-direction: column; gap: 3px; }
+.ss .ext-facts > div { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 8px; overflow-wrap: anywhere; }
+.ss .ext-group { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; border-top: 1px solid var(--line); padding-top: 8px; }
+.ss .ext-group > * { max-width: 100%; }
+.ss .ext-offer { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 8px; align-self: stretch; }
+.ss .ext-about { grid-column: 1 / -1; white-space: pre-line; overflow-wrap: anywhere; padding-bottom: 5px; }
 .ss .pf-error { font-weight: 400; }
 .ss .pf-actions { margin-left: auto; display: flex; gap: 6px; align-items: center; white-space: nowrap; font-weight: 400; }
 .ss .pf-actions .q:disabled { opacity: .5; cursor: default; }
 .ss .pf-actions #pf-version-name { width: 200px; }
-.ss .pf-differences { flex: none; max-height: 45%; overflow-y: auto; border-bottom: 1px solid var(--line); }
 .ss .pf-versions { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
 .ss .pf-scroll { flex: 1; min-height: 0; overflow-y: auto; }
-.ss .pf-version { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); min-height: 28px; }
+.ss .pf-version { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) 150px; min-height: 28px; }
+.ss .pf-counts { text-align: right; }
 .ss .pf-none { margin: 0; padding: 14px 10px; }
+/* The graph of the branches. A line may not end between two rows, so the drawing is as high as the row with its border. */
+.ss .pf-graphed .pf-version { grid-template-columns: var(--graph) minmax(0, 1.4fr) minmax(0, 1fr) 150px; }
+.ss .pf-graph { display: block; margin: -4px 0; overflow: visible; fill: none; stroke-width: 1.6; }
+.ss .pf-graph .lane-0 { stroke: var(--dim); }
+.ss .pf-graph .lane-1 { stroke: #3a9c78; }
+.ss .pf-graph .lane-2 { stroke: #a06fd0; }
+.ss .pf-graph .lane-3 { stroke: #c8618c; }
+.ss .pf-graph .lane-4 { stroke: #5a8fc8; }
+.ss .pf-graph circle.lane-0 { fill: var(--dim); }
+.ss .pf-graph circle.lane-1 { fill: #3a9c78; }
+.ss .pf-graph circle.lane-2 { fill: #a06fd0; }
+.ss .pf-graph circle.lane-3 { fill: #c8618c; }
+.ss .pf-graph circle.lane-4 { fill: #5a8fc8; }
+.ss .pf-graph circle.tip { fill: var(--bg); }
+/* The details of a version, at the right. */
+.ss .br-merge { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 12px; border-bottom: 1px solid var(--line); flex: none; }
+.ss .ver-hint { margin: 0; padding: 12px; }
+.ss .ver-details { padding: 8px 12px; display: flex; flex-direction: column; gap: 8px; border-bottom: 1px solid var(--line); flex: none; }
+.ss .ver-line { display: grid; grid-template-columns: 88px minmax(0, 1fr); gap: 8px; align-items: center; }
+.ss .ver-line .f { width: 100%; min-width: 0; }
+.ss .ver-note textarea { field-sizing: content; resize: none; min-height: 24px; max-height: 30vh; height: auto; line-height: 18px; padding-top: 2px; padding-bottom: 2px; font: inherit; }
+.ss .ver-hinted { color: var(--live); }
+.ss .pf-note { margin-left: 4px; vertical-align: -1px; color: var(--dim); }
+.ss .ver-buttons { display: flex; flex-wrap: wrap; gap: 4px; }
+.ss .ver-kind { padding: 5px 12px 3px; background: var(--bg); border-bottom: 1px solid var(--line); }
+.ss .ver-change { display: grid; grid-template-columns: 12px minmax(0, 1fr) auto; gap: 0 6px; align-items: start; padding: 4px 12px; border-bottom: 1px solid var(--line); line-height: 20px; }
+/* The values are what one has to compare, so they are never cut off. */
+.ss .ver-what { min-width: 0; overflow-wrap: anywhere; }
+.ss .ver-new { color: var(--tx); }
+.ss .ver-added { color: var(--ac); }
+.ss .ver-do { display: flex; align-items: center; }
+.ss .ver-lost { display: flex; gap: 8px; align-items: baseline; }

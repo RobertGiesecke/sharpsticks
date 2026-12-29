@@ -39,8 +39,11 @@ public interface ICustomBuilds
 	/// open modifiers with this code are made again from their last settings, without their state. A profile that
 	/// runs isn't touched. The caller stores <see cref="CustomBuildState.Moved"/> in the profile.
 	/// </summary>
+	/// <param name="profile">The profile.</param>
+	/// <param name="cancellation">Gives up while nothing has changed yet.</param>
+	/// <param name="branch">Its branch. The others keep their versions, and so do the modifiers that were opened for them. Null for all.</param>
 	/// <exception cref="ProfileException">That build failed or doesn't start. What was loaded stays in use then.</exception>
-	Task<CustomBuildState> ReloadAsync(LoadedProfile profile, CancellationToken cancellation);
+	Task<CustomBuildState> ReloadAsync(LoadedProfile profile, CancellationToken cancellation, string? branch = null);
 
 	/// <summary>Checks the profile where its code is, which also finds what only the code refuses. Waits for the first build.</summary>
 	/// <exception cref="ProfileException">The build failed, or the code hangs or crashes.</exception>
@@ -194,8 +197,8 @@ public sealed record CustomBuildError
 public static class CustomCodeNeed
 {
 	/// <summary>
-	/// A route, curve or macro has a modifier or step that is written in C#, or there is a computed source. All other
-	/// profiles run in the app's own program. Also one that only lists a package: its code would do nothing
+	/// A route, curve or macro has a modifier or step that is written in C#, or there is a computed source that is. All
+	/// other profiles run in the app's own program, also those with states from <see cref="BuiltInSources"/>. Also one that only lists a package: its code would do nothing
 	/// there, so it isn't run, and the user doesn't have to agree to it for an Apply.
 	/// </summary>
 	public static bool UsesCustomTypes(LoadedProfile profile) =>

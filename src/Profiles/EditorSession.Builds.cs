@@ -46,13 +46,7 @@ public sealed partial class EditorSession
 
 		if (type == "packages.agree")
 		{
-			var agreed = Packages(root);
-			if (AgreeToOld(builds, agreed, root, id) is { } later)
-			{
-				return later;
-			}
-
-			builds.Agree(agreed);
+			builds.Agree(Packages(root));
 		}
 
 		var profile = NamedProfile(root);
@@ -116,6 +110,12 @@ public sealed partial class EditorSession
 		_WatchesBuilds = true;
 		builds.Changed += PushBuild;
 		builds.Wrote += OnOutput;
+		if (builds.Packages is { } packages)
+		{
+			packages.ScriptsChanged += PushExtensions;
+			OnClose(() => packages.ScriptsChanged -= PushExtensions);
+		}
+
 		OnClose(() =>
 		{
 			builds.Changed -= PushBuild;
@@ -145,7 +145,27 @@ public sealed partial class EditorSession
 		WriteBuild(json, state);
 	}));
 
-	private static void WriteBuild(Utf8JsonWriter json, CustomBuildState state)
+	/// <summary>What the user is asked to let run: with where it comes from, and who says to have made it.</summary>
+	private void WritePackagesToAgree(Utf8JsonWriter json, ImmutableArray<PackageDto> packages)
+	{
+		var local = packages.IsEmpty ? [] : Services.Builds?.Packages?.Local() ?? [];
+		json.WriteStartArray("packagesToAgree");
+		foreach (var package in packages)
+		{
+			var isCode = package.Version == CustomBuildState.SourceVersion;
+			var isHere = local.Any(known => package.Is(known.Id) && ProfileIds.Comparer.Equals(known.Version, package.Version));
+			json.WriteStartObject();
+			json.WriteString("id", package.Id);
+			json.WriteString("version", package.Version);
+			json.WriteString("origin", isCode ? "source" : isHere ? "file" : "nuget");
+			json.WriteString("by", isHere ? Services.Builds!.Packages!.AboutOf(package.Id, package.Version)?.By : isCode ? null : _Found.GetValueOrDefault(package.Id)?.By);
+			json.WriteEndObject();
+		}
+
+		json.WriteEndArray();
+	}
+
+	private void WriteBuild(Utf8JsonWriter json, CustomBuildState state)
 	{
 		json.WriteString("state", Name(state.Status));
 		json.WriteString("newer", state.Newer switch
@@ -158,7 +178,7 @@ public sealed partial class EditorSession
 		WriteVersion("loaded", state.Loaded);
 		WriteVersion("built", state.Built);
 		WriteErrors(json, state.Errors);
-		WritePackages("packagesToAgree", state.PackagesToAgree);
+		WritePackagesToAgree(json, state.PackagesToAgree);
 		if (!state.Replaced.IsEmpty)
 		{
 			WritePackages("replaced", state.Replaced);

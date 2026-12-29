@@ -20,6 +20,31 @@ public static class VirtualOutputProducts
 
 	public static Guid VJoyProductGuid { get; } = ProductGuidEncoder.Encode(VJoyVendorId, VJoyProductId);
 
+	/// <summary>
+	/// Which output device an input is the mirror of. Not found if that isn't certain: with vJoy, all of them look
+	/// the same as an input, so there may only be one.
+	/// </summary>
+	/// <param name="productGuid">The input's identity.</param>
+	/// <param name="outputs">The ids of all output devices of a setup.</param>
+	/// <param name="output">The id of the output device.</param>
+	internal static bool TryGetOutput(Guid productGuid, ImmutableArray<uint> outputs, out uint output)
+	{
+		output = 0;
+		if (!ProductGuidEncoder.TryDecode(productGuid, out var vendor, out var product))
+		{
+			return false;
+		}
+
+		if ((vendor, product) == (VJoyVendorId, VJoyProductId) && outputs is [var single])
+		{
+			output = single;
+			return true;
+		}
+
+		output = (uint)(product & 0xFF);
+		return vendor == UinputVendorId && (product & 0xFF00) == UinputProductBase && outputs.Contains(output);
+	}
+
 	public static bool IsVirtualOutput(Guid productGuid) =>
 		ProductGuidEncoder.TryDecode(productGuid, out var vendor, out var product)
 		&& ((vendor, product) == (VJoyVendorId, VJoyProductId)

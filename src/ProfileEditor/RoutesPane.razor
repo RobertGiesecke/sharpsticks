@@ -24,8 +24,7 @@
 		}
 		@if (_Found.Count == 0)
 		{
-			@*TODO: "or press Listen and move a control", once Listen exists. *@
-			<p class="d rt-none" id="routes-none">@(_Filter.Length > 0 ? $"Nothing contains “{_Filter}”. Esc clears the filter." : "No routes yet. Add one with Add route or the Insert key.")</p>
+			<p class="d rt-none" id="routes-none">@(_Filter.Length > 0 ? $"Nothing contains “{_Filter}”. Esc clears the filter." : "No routes yet. Add one with Add route, or press Listen and move a control.")</p>
 		}
 	</LiveScreen>
 </div>

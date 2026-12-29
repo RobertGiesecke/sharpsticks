@@ -157,9 +157,11 @@ public sealed class CustomKinds : IReadOnlyCollection<CustomKind>
 	/// <param name="key">The name from <see cref="DeriveConfigAttribute"/>, as profiles store it.</param>
 	/// <param name="kind">The type with that name.</param>
 	/// <param name="package">Two packages can use the same name, so it only finds the one of this package.</param>
+	/// <remarks>Also finds those of <see cref="BuiltInSources"/>, which every program knows. They aren't among the entries.</remarks>
 	public bool TryGet(string key, [NotNullWhen(true)] out CustomKind? kind, string? package = null)
 	{
-		if (_ByName.TryGetValue(Key(key, package), out kind))
+		kind = BuiltInSources.Find(key, package);
+		if (kind is not null ||_ByName.TryGetValue(Key(key, package), out kind))
 		{
 			return true;
 		}

@@ -8,8 +8,13 @@
 		@foreach (var group in _Groups)
 		{
 			var id = $"group-{Id(group.Id)}";
-			<button class="b @(group.Id == _Place.Group ? "on" : null)" @key="group.Id" id="@id" data-device="@group.Name" title="@group.Hint" data-action="@(group.Id == _Place.Group ? "" : $"Show {group.Name}’s {(IsOutputs ? "outputs" : "inputs")}")"
-			        @attributes="Cards?.On(id, DeviceOf(group))" @onclick="() => SelectGroup(group)">@group.Name<LiveMoved Group="@(IsOutputs ? null : group.Id)"/></button>
+			var device = group.Device;
+			var card = Cards?.On(id, DeviceOf(group));
+			<button class="b @(group.Id == _Place.Group ? "on" : null) @(_Over == group.Id && _Dragged != device ? "ctl-drop" : null)" @key="group.Id" id="@id" data-device="@group.Name" data-action="@(group.Id == _Place.Group ? "" : $"Show {group.Name}’s {(IsOutputs ? "outputs" : "inputs")}")"
+			        title="@(device is null ? group.Hint : $"{group.Hint}. Drag it, or press Shift+Alt+Left or Shift+Alt+Right, to change the order of the devices.")" draggable="@(device is null ? "false" : "true")"
+			        @ondragstart="() => { _Dragged = device; }" @ondragend="EndDrag" @ondragenter="() => { _Over = _Dragged is null ? null : group.Id; }"
+			        @ondragover:preventDefault="@(_Dragged is not null)" @ondragover="NoOp" @ondrop="() => Drop(group)" @ondrop:preventDefault="true"
+			        @attributes="card" @onkeydown="args => OnTabKeyAsync(args, group, card)" @onclick="() => SelectGroup(group)">@group.Name<LiveMoved Group="@(IsOutputs ? null : group.Id)"/></button>
 		}
 	</span>
 </div>
@@ -42,7 +47,7 @@
 			if (row.Line.Origin == _Editing)
 			{
 				@* A key of its own: turned into this one, the element of the plain row can lose its attributes. *@
-				<div class="row ctl on" @key="(row.Line.Origin, true)" id="control-selected" style="@TextWidth.Needs(row.Widths)" role="row" aria-selected="true" data-control="@row.Line.Origin">
+				<div class="row ctl on @(_HasPictures ? "with-pic" : null)" @key="(row.Line.Origin, true)" id="control-selected" role="row" aria-selected="true" data-control="@row.Line.Origin">
 					@Live(row.Line)
 					<span class="nm small">@row.Line.Label</span>
 					<input class="f" id="control-name" value="@_Draft" @oninput="args => _Draft = (string?)args.Value ?? string.Empty"
@@ -54,9 +59,9 @@
 			else
 			{
 				@* Not a button either, because its links would be inside it. *@
-				<div class="row ctl @(row.Line.Origin == _Place.Origin ? "on" : null)" @key="row.Line.Origin" role="row" aria-selected="@(row.Line.Origin == _Place.Origin ? "true" : "false")"
+				<div class="row ctl @(row.Line.Origin == _Place.Origin ? "on" : null) @(_HasPictures ? "with-pic" : null)" @key="row.Line.Origin" role="row" aria-selected="@(row.Line.Origin == _Place.Origin ? "true" : "false")"
 				     id="@(row.Line.Origin == _Place.Origin ? "control-selected" : null)" data-control="@row.Line.Origin"
-				     style="@TextWidth.Needs(row.Widths)" @onclick="args => Pick(args, row.Line)" @ondblclick="() => Open(row.Line)">
+				     @onclick="args => Pick(args, row.Line)" @ondblclick="() => Open(row.Line)">
 					@Live(row.Line)
 					<span class="nm small" role="gridcell"><CardText Of="row.Line.End">@ControlsFilter.Marked(row.Line.Label, row.OriginHits)</CardText></span>
 					<span class="nm @(IsDim(row.Line) ? "d" : null)" role="gridcell"><CardText Of="row.Line.End">@ControlsFilter.Marked(NameOf(row.Line), row.NameHits)</CardText></span>
@@ -93,6 +98,10 @@
 	private int _LiveVersion;
 	private ProfileDocument? _Document;
 	private string? _LayerId;
+
+	// The zones on the pictures of the device that is shown. Only such a device has the column for them.
+	private ImmutableArray<DevicePicture> _Pictures = [];
+	private bool _HasPictures;
 	private string _Filter = string.Empty;
 	private string? _Editing;
 	private string _Draft = string.Empty;
@@ -121,7 +130,7 @@
 	private string EmptyText => _Filter.Length > 0
 		? $"Nothing here contains “{_Filter}”. Esc clears the filter."
 		: Group is null
-			? "The devices of this profile are in a shared file. Their controls can’t be shown here yet."
+			? "The devices of this profile are in a shared file that is missing or can’t be read. The Devices tab says more."
 			: !IsComputed ? "No control of this device matches. Choose All to see every one."
 			: Lines.IsEmpty ? "No computed input yet."
 			: "No computed input matches. Choose All to see every one.";
@@ -242,11 +251,10 @@
 		_LiveVersion = live?.Version ?? 0;
 		_Groups = IsOutputs ? ControlsModel.Outputs(Work) : ControlsModel.Inputs(Work, live);
 
-		//TODO: read the shared device file, once the host sends it. Until then no device is chosen, and the list says why,
-		// unless the devices report their controls.
+		// Without the shared device file no device is chosen, and the list says why, unless the devices report their controls.
 		if (Group is null)
 		{
-			_Place.Group = !IsOutputs && _Document.DeviceFile is not null && live?.DeviceIds.Any() != true ? null : _Groups[0].Id;
+			_Place.Group = !IsOutputs && _Document is { DeviceFile: not null, Devices: null } && live?.DeviceIds.Any() != true ? null : _Groups[0].Id;
 			_Place.Origin = null;
 		}
 
@@ -295,27 +303,35 @@
 
 	private static string Id(string group) => group.Replace('/', '-');
 
-	// The mouse, the keyboard and the computed inputs are no devices that somebody has chosen.
+	// The computed inputs belong to no device.
 	private CardSubject? DeviceOf(ControlGroup group) => group.Lines.Select(static line => CardSubject.OfDevice(line.End)).FirstOrDefault(static device => device is not null) is { } device
-		&& CardFacts.PlaceOf(Work, device)?.Device is not (null or DevicesModel.MouseKey or DevicesModel.KeyboardKey) ? device : null;
+		&& CardFacts.PlaceOf(Work, device) is not null ? device : null;
 
 	private static bool IsDim(ControlLine line) => !line.End.IsNamed || (line.End.Rename is null && !line.InProfile);
 
 	private RenderFragment Live(ControlLine line)
 	{
-		RenderFragment bar = @<LiveBar Class="ctl-bar" Route="line.Route" Group="@_Place.Group" Control="@line.Origin" IsOutput="IsOutputs"/>;
+		RenderFragment bar = @<LiveBar Class="ctl-bar" Route="line.Route" Group="@_Place.Group" Control="@line.Origin" IsOutput="IsOutputs" IsButton="LiveMark.Of(line.Control)"/>;
 		return IsOutputs || _Place.Group is null ? bar : @<LiveInput Class="ctl-bar" Group="@_Place.Group" Line="line">@bar</LiveInput>;
 	}
 
 	private RenderFragment Use(Row row) => @<text>
 		<span class="d ctl-arrow" aria-hidden="true">@(row.Line.Use.Length == 0 ? null : IsOutputs ? "←" : "→")</span>
 		<span class="nm @(row.Line.Use.Length == 0 ? "d" : null)" role="gridcell" title="@(row.Line.UseEnd?.Links.Any() == true ? null : UseOf(row.Line))"><ControlLink End="row.Line.UseEnd" Text="@UseOf(row.Line)" Hits="row.UseHits" IsInRow="true" IsTabStop="row.Line.Origin == _Place.Origin"/></span>
-		@*TODO: "on picture", once devices have pictures. *@
+		@if (_HasPictures)
+		{
+			<span class="ctl-pic">@if (PictureZones.IsOnPicture(_Pictures, row.Line.Origin))
+				{
+					<button class="q" tabindex="@(row.Line.Origin == _Place.Origin ? "0" : "-1")" title="A zone on a picture of the device stands for this control. Click to see it there." @onclick="ShowPicture" @onclick:stopPropagation="!ControlCards.RowClickSelects">on picture</button>
+				}</span>
+		}
 		<span class="right"><LiveMoved Group="@(IsOutputs ? null : _Place.Group)" Origin="@row.Line.Origin"/></span>
 	</text>;
 
 	private void Filter()
 	{
+		_Pictures = !IsOutputs && PictureZones.AliasOf(Work.Document, _Place.Group) is { } alias ? PictureEdits.Of(Work.Document, alias) : [];
+		_HasPictures = _Pictures.Any(static picture => !picture.Zones.IsEmpty);
 		_Rows = [];
 		foreach (var line in Lines)
 		{
@@ -340,6 +356,72 @@
 	{
 		_Filter = filter;
 		Filter();
+	}
+
+	// The row is selected by the same click, which is what makes the pane mark its zone.
+	private void ShowPicture()
+	{
+		if (PictureZones.AliasOf(Work.Document, _Place.Group) is { } alias)
+		{
+			PicturesView.Of(Work).Reveal(alias);
+		}
+	}
+
+	// ---- The order of the device tabs (vote 25) ---------------------------------------------------
+
+	/// <summary>The device whose tab is being dragged.</summary>
+	private string? _Dragged;
+
+	/// <summary>The tab that it is over.</summary>
+	private string? _Over;
+
+	private static void NoOp()
+	{
+	}
+
+	private void EndDrag() => (_Dragged, _Over) = (null, null);
+
+	/// <summary>The dragged device goes in front of the tab it is dropped on. On a tab that is no device of the profile, it goes to the end.</summary>
+	private void Drop(ControlGroup target)
+	{
+		if (_Dragged is { } alias)
+		{
+			Move(alias, target.Device);
+		}
+
+		EndDrag();
+	}
+
+	private void Move(string alias, string? before)
+	{
+		Work.EndStep();
+		Work.Edit(document => DevicesEdits.MoveInput(document, alias, before));
+	}
+
+	// With Shift, because Alt+Left and Alt+Right alone go back and forward.
+	/// <param name="card">What the card of the tab listens to. Its keys are the tab's too.</param>
+	private async Task OnTabKeyAsync(KeyboardEventArgs args, ControlGroup group, Dictionary<string, object>? card)
+	{
+		if (group.Device is not { } alias || !args.AltKey || !args.ShiftKey || args.Key is not ("ArrowLeft" or "ArrowRight"))
+		{
+			if (card?.GetValueOrDefault("onkeydown") is EventCallback<KeyboardEventArgs> keys)
+			{
+				await keys.InvokeAsync(args);
+			}
+
+			return;
+		}
+
+		string[] order = [.._Groups.Select(static other => other.Device).OfType<string>()];
+		var index = Array.IndexOf(order, alias);
+		if (args.Key == "ArrowLeft" && index > 0)
+		{
+			Move(alias, order[index - 1]);
+		}
+		else if (args.Key == "ArrowRight" && index >= 0 && index < order.Length - 1)
+		{
+			Move(alias, index + 2 < order.Length ? order[index + 2] : null);
+		}
 	}
 
 	private void SelectGroup(ControlGroup group)

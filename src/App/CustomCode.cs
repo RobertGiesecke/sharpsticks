@@ -159,6 +159,49 @@ internal sealed partial class CustomCode(
 		}
 	});
 
+	/// <summary>"soft centre" gives SoftCentre. Empty if there is nothing in it that a name can have.</summary>
+	public static string ClassNameOf(string text) => text.Normalize(NormalizationForm.FormD).Any(char.IsAsciiLetter) ? ExtensionId.StemFor(text) : string.Empty;
+
+	public string? WhyNotClass(string? folder, CustomClassKind kind, string name) => Try(() =>
+	{
+		var project = folder is null ? null : Path.GetDirectoryName(ProjectOf(folder));
+		return CustomCodeTemplate.WhyNotClass(kind, ClassNameOf(name),
+			project is null ? null : Directory.EnumerateFiles(project, "*.cs", SearchOption.AllDirectories)
+				.Where(file => Path.GetRelativePath(project, file).Split('\\', '/')[0] is not ("bin" or "obj")).Select(File.ReadAllText));
+	});
+
+	public CustomCodePlace AddClass(string folder, CustomClassKind kind, string name) => Try(() =>
+	{
+		lock (_Gate)
+		{
+			if (WhyNotClass(folder, kind, name) is { } reason)
+			{
+				throw Failure("custom.class", reason);
+			}
+
+			var solution = Read(folder, _File.Read()) ?? throw Failure("custom.folder", "This folder has no code.");
+			var className = ClassNameOf(name);
+			var file = Path.Combine(Path.GetDirectoryName(ProjectOf(folder))!, $"{className}.cs");
+			var tests = Path.Combine(folder, CustomCodeTemplate.TestsProject);
+			var test = Path.Combine(tests, $"{className}Tests.cs");
+			if (File.Exists(file) || File.Exists(test))
+			{
+				throw Failure("custom.class", $"There is a file {className}.cs or {className}Tests.cs already.");
+			}
+
+			var (code, testCode) = CustomCodeTemplate.NewClass(kind, className, solution.Id);
+			// The user may have removed the tests.
+			if (File.Exists(Path.Combine(tests, $"{CustomCodeTemplate.TestsProject}.csproj")))
+			{
+				File.WriteAllText(test, testCode);
+			}
+
+			// Last, because saving it starts a build.
+			File.WriteAllText(file, code);
+			return new CustomCodePlace { File = Path.GetRelativePath(root, file).Replace('\\', '/') };
+		}
+	});
+
 	public void Trust(string id, string folder) =>
 		_File.Update(record => record.With(id, record.Source(id) with { Folder = Path.GetFileName(folder) }));
 
@@ -250,7 +293,7 @@ internal sealed partial class CustomCode(
 			: path;
 	}
 
-	public void Open(string folder, string program, CustomCodePlace? place = null)
+	public string? Open(string folder, string program, CustomCodePlace? place = null)
 	{
 		var file = place is null ? null : FileIn(folder, place.File);
 		if (programs().FirstOrDefault(known => known.Id == program) is not { } found)
@@ -267,7 +310,7 @@ internal sealed partial class CustomCode(
 		try
 		{
 			var solution = found.OpensSolution ? Solution(folder) ?? folder : folder;
-			if (file is not null && startAt is not null && CodePrograms.ArgumentsFor(found.Id, solution, file, place!.Line ?? 1) is { } arguments)
+			if (file is not null && startAt is not null && CodePrograms.ArgumentsFor(found, solution, file, place!.Line ?? 1) is { } arguments)
 			{
 				startAt(found.Path, arguments);
 			}
@@ -289,6 +332,8 @@ internal sealed partial class CustomCode(
 		{
 			// Only the order of the list depends on it.
 		}
+
+		return file is null || CodePrograms.ShowsLine(found) ? null : $"{file}{(place!.Line is { } line ? $":{line}" : null)}";
 	}
 
 	private string? LastChoice()

@@ -347,11 +347,16 @@ public sealed class ComputedSourceTests : IDisposable
 	[Theory]
 	[InlineData(false)]
 	[InlineData(true)]
-	public void OneThatReadsAnother_IsRefused_WhateverComesFirst(bool isRegistered)
+	public void OneThatReadsAnother_GetsItsValueOfTheSameFrame_WhateverComesFirst(bool isInnerFirst)
 	{
-		var inner = new Distance { Axis = new AxisBinding(0, Axis.X) };
-		var outer = new Distance { Axis = inner }.RouteTo(_Output.BindAxis(Axis.X));
-		Assert.Throws<NotSupportedException>(() => isRegistered ? Build(inner.RouteTo(_Output.BindAxis(Axis.Y)), outer) : Build(outer));
+		var inner = new Distance { Axis = new AxisBinding(0, Axis.X), Factor = 0.5 };
+		var innerRoute = inner.RouteTo(_Output.BindAxis(Axis.Y));
+		var outerRoute = new Distance { Axis = inner, Factor = 0.5 }.RouteTo(_Output.BindAxis(Axis.X));
+		using var runtime = isInnerFirst ? Build(innerRoute, outerRoute) : Build(outerRoute, innerRoute);
+		_Stick.SetAxisValue(Axis.X, -1);
+		runtime.ProcessFrame(_Frame);
+		Assert.Equal(0.5, _Output.GetAxisValue(Axis.Y));
+		Assert.Equal(0.25, _Output.GetAxisValue(Axis.X));
 	}
 
 	[Fact]
@@ -380,11 +385,14 @@ public sealed class ComputedSourceTests : IDisposable
 	}
 
 	/// <summary>The runtime and the editor's report have to agree.</summary>
-	[Fact]
-	public void ALayer_HidesTheSameSource_WhateverTheRouteSettingsAre()
+	[Theory]
+	[InlineData("cs")]
+	// Another entry with the same settings.
+	[InlineData("same")]
+	public void ALayer_HidesTheSameSource_WhateverTheRouteSettingsAre(string source)
 	{
-		var profile = Load(Profile($"\"cs\": {DistanceJson}",
-			FromAxis() + "," + FromAxis(more: """, "invert": true""", id: "other", layer: "landing", target: "y"),
+		var profile = Load(Profile($"\"cs\": {DistanceJson}, \"same\": {DistanceJson.Replace("{ \"type\"", "{ \"name\": \"Same\", \"type\"")}",
+			FromAxis() + "," + FromAxis(source, """, "invert": true""", id: "other", layer: "landing", target: "y"),
 			"""{ "id": "landing" }""",
 			"""{ "kind": "hold", "id": "hold", "layer": "landing", "source": { "kind": "button", "device": "stick", "button": 5 } }"""));
 		var compiled = Compile(profile);
@@ -440,9 +448,8 @@ public sealed class ComputedSourceTests : IDisposable
 	[InlineData("""{ "type": "test.distance", "settings": { "axis": { "kind": "mouseAxis", "axis": "x" }, "what": 1 } }""",
 		"value.unknown @ computed.cs.settings.what")]
 	[InlineData("""{ "type": "test.distance", "settings": { "axis": { "kind": "computed", "source": "ok" } } }""",
-		"computed.nested @ computed.cs.settings.axis")]
-	[InlineData("""{ "type": "test.distance", "settings": { "axis": { "kind": "mouseAxis", "axis": "x" }, "curve": { "kind": "ref", "curve": "c-1" } } }""",
-		"computed.nested @ computed.cs.settings.curve.curve")]
+		"computed.output @ computed.cs.settings.axis.source")]
+	[InlineData("""{ "type": "test.distance", "settings": { "axis": { "kind": "mouseAxis", "axis": "x" }, "curve": { "kind": "ref", "curve": "c-1" } } }""")]
 	[InlineData("""{ "type": "test.distance", "settings": { "axis": { "kind": "mouseAxis", "axis": "x" }, "curve": { "kind": "ref", "curve": "c-2" } } }""")]
 	public void TheSourceItself_IsChecked(string source, params string[] problems)
 	{
@@ -530,11 +537,12 @@ public sealed class ComputedSourceTests : IDisposable
 		});
 
 		var routes = exported.Document.Routes!.Value;
-		Assert.Equal(["test-buttonAxis", "test-buttonAxis-2", "test-distance"], exported.Document.Computed!.Keys);
+		Assert.Equal(["test-buttonAxis", "test-buttonAxis-2", "test-distance", "test-distance-2"], exported.Document.Computed!.Keys);
+		Assert.Contains("\"source\":\"test-distance\"", exported.Document.Computed["test-distance-2"].Settings.ToJsonString());
 		Assert.Equal(new ComputedAxisSourceDto { Source = "test-buttonAxis" }, ((AxisRouteDto)routes[0]).Source);
 		Assert.Equal(new ComputedAxisSourceDto { Source = "test-buttonAxis", Invert = true }, ((AxisRouteDto)routes[1]).Source);
 		Assert.Equal("Unmarked", Assert.IsType<UnsupportedButtonSourceDto>(((ButtonRouteDto)routes[3]).Source).Description);
-		Assert.Equal(2, exported.Problems.Count(static problem => problem.Code == "unsupported"));
+		Assert.Single(exported.Problems, static problem => problem.Code == "unsupported");
 	}
 
 	[Fact]

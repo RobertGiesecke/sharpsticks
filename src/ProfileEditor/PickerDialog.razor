@@ -8,17 +8,36 @@
 		<div class="pick" id="picker" role="dialog" aria-modal="true" aria-label="@question.Title" @onpointerdown:stopPropagation="true"
 		     @onkeydown="OnKey" @onkeydown:stopPropagation="true">
 			<div class="pick-field">
+				@if (question.Start.Length > 0)
+				{
+					@* Otherwise the empty field says it. *@
+					<label class="d small pick-title" for="picker-text">@question.Title</label>
+				}
 				<input class="f" id="picker-text" aria-label="@question.Title" placeholder="@question.Title" autocomplete="off" spellcheck="false"
 				       role="combobox" aria-expanded="true" aria-controls="pick-list" aria-activedescendant="@(_Rows.Count > 0 ? RowId(_Index) : null)"
 				       @bind:get="_Typed" @bind:set="Type" @bind:event="oninput"/>
+				@if (question.Note is { } about)
+				{
+					<p class="d small pick-listen" id="picker-note">@about</p>
+				}
 				@if (_IsListening)
 				{
-					<p class="d small pick-listen" id="picker-listen">Press a button or move an axis to find it. For a key of the keyboard, type its name.</p>
+					<p class="d small pick-listen" id="picker-listen" role="status">
+						<span class="pick-live">Listening.</span> <span id="picker-heard">@HearText(question)</span>
+						@if (_Heard.Entries.Count > 0)
+						{
+							<button type="button" class="b pick-clear" id="picker-clear" title="Forget what was detected and listen again." @onclick="Clear">Clear</button>
+						}
+					</p>
+				}
+				@if (_Client is { State: ListenState.Failed, Failure: var failure })
+				{
+					<p class="d small pick-listen" id="picker-deaf" role="status">The devices can’t be listened to@(failure is null ? "." : $": {failure}")</p>
 				}
 			</div>
 			@* A row must not take the focus from the text field. *@
-			<div class="pick-list" id="pick-list" role="listbox" aria-label="@question.Title" @onmousedown:preventDefault="true" @onmouseover="Over">
-				@if (Note(question) is { } note)
+			<div class="pick-list" id="pick-list" role="listbox" aria-label="@question.Title" @onmousedown:preventDefault="true" @onmouseover="Over" @onmousemove="Move" @onmouseleave="Leave">
+				@if (question.Search is null && Note(question) is { } note)
 				{
 					<p class="d pick-none" id="picker-none">@note</p>
 				}
@@ -30,16 +49,25 @@
 					{
 						<div class="d pick-head">@row.Heading</div>
 					}
-					<button type="button" class="row pick-row @(row.Item.Live is null ? null : "used") @(index == _Index ? "on" : null)" id="@RowId(index)" role="option" tabindex="-1"
+					<button type="button" class="row pick-row @(index < _HeardRows ? "used" : null) @(index == _Index ? "on" : null)" id="@RowId(index)" role="option" tabindex="-1"
 					        aria-selected="@(index == _Index ? "true" : "false")" @onclick="() => Choose(row)">
 						@if (row.Item.Live is var (group, line))
 						{
-							<LiveInput Class="ctl-bar" Group="@group" Line="line"><span></span></LiveInput>
+							<LiveInput Class="ctl-bar" Group="@group" Line="line"/>
+						}
+						else if (index < _HeardRows)
+						{
+							@* A device that the profile doesn't have reports no values. *@
+							<span class="ctl-bar"></span>
 						}
 						<span class="nm @(row.Item.IsNew ? "pick-new" : null)">@ControlsFilter.Marked(row.Item.Text, row.TextHits)</span>
 						<span class="d nm small">@ControlsFilter.Marked(row.Item.Sub, row.SubHits)</span>
-						<span class="d small right">@row.Item.Category</span>
+						<span class="d small right">@(index < _HeardRows ? Reaction(row.Item) : row.Item.Category)</span>
 					</button>
+				}
+				@if (_SearchNote is not null)
+				{
+					<p class="d pick-none" id="picker-search" role="status">@_SearchNote</p>
 				}
 			</div>
 		</div>
@@ -59,20 +87,52 @@
 	private bool _Focus;
 	private bool _Reveal;
 
+	// Why the text can't be the answer of a page that has to ask the app. Null if it can.
+	private string? _Refusal;
+	private int _Checks;
+
+	// Enter came before the app had answered.
+	private bool _ChoosesSoon;
+
+	// What a page with a search has found for the text, and what it says about that.
+	private ImmutableArray<PickerItem> _Found = [];
+	private string? _SearchNote;
+	private int _Searches;
+
+	// The highlight was moved since the last letter.
+	private bool _HasMoved;
+
 	// Somebody has typed or moved the highlight, so it stays on its line from then on.
 	private bool _IsTouched;
 
-	// Where the highlighted line was before lines were added above it. Set until the list is scrolled to have it there again.
-	private double? _TopBefore;
+	// The pointer was moved over the list and is still there: a click must not hit a line that has just come under it.
+	private bool _IsPointed;
 
+	// Nothing that the user looks at or points to may move.
+	private bool IsHeld => _IsTouched || _IsPointed;
+
+	// Which line stays where it is when lines are added above it, and where it was. Set until the list is scrolled to have it there again.
+	private (int Index, double Top)? _Anchor;
+
+	// What the running profile reports of its devices, and what the app hears on all that are connected. Both find controls for one list.
 	private IDisposable? _Watching;
 	private bool _IsListening;
 	private JustUsed? _Used;
-	private readonly Dictionary<LiveControl, PickerItem> _UsedItems = new(ReferenceEqualityComparer.Instance);
+	private ListenClient? _Client;
+	private readonly HeardList<PickerItem> _Heard = new();
+
+	// The line of each control, made once: it stays the same as long as the question is open. Null if the control is no answer.
+	private readonly Dictionary<LiveControl, PickerItem?> _UsedItems = new(ReferenceEqualityComparer.Instance);
+	private readonly Dictionary<RuntimeControl, PickerItem?> _HeardItems = [];
+
+	// How many lines at the start of the list are controls that reacted.
+	private int _HeardRows;
 	private (double X, double Y)? _Pointer;
 
 	[CascadingParameter] public LiveValues? Values { get; set; }
 	[CascadingParameter] public ControlCards? Cards { get; set; }
+
+	public bool IsOpen => _Page is not null;
 
 	/// <param name="page">The first question.</param>
 	/// <param name="then">The id of the element that gets the focus after the last answer. Not set: the one that had it.</param>
@@ -91,17 +151,29 @@
 		StopListening();
 		_Page = page;
 		_Focus = true;
-		_IsTouched = false;
+		(_IsTouched, _IsPointed) = (false, false);
 		_Pointer = null;
-		if (page.Listen is not null && Values is { } values)
+		if (Values is { } values)
 		{
-			_Used = new();
-			_Watching = values.ShowControls();
-			values.ControlsRead += Listen;
+			if (page.Listen is not null)
+			{
+				_Used = new();
+				_Watching = values.ShowControls();
+				values.ControlsRead += Listen;
+				_ = LookAsync(_Used);
+			}
+
+			if (page.Hear is not null && !page.Hears.IsEmpty)
+			{
+				_Client = new(values.Host, () => (Js as IJSInProcessRuntime)?.Invoke<bool>("document.hasFocus") ?? true);
+				_Client.Changed += Listen;
+				_Client.Start(page.Hears);
+			}
+
 			Listen();
 		}
 
-		SetTyped(string.Empty);
+		SetTyped(page.Start);
 	}
 
 	private void Type(string? typed)
@@ -113,16 +185,122 @@
 	private void SetTyped(string? typed)
 	{
 		_Typed = typed ?? string.Empty;
+		StopChecking();
+		if (_Page!.Check is { } check)
+		{
+			var text = _Typed.Trim();
+			_Refusal = text.Length == 0 ? _Page.Hint : "Checking…";
+			if (text.Length > 0)
+			{
+				_ = CheckAsync(check, text, _Checks);
+			}
+		}
+
+		StopSearching();
+		if (_Page.Search is { } search)
+		{
+			_SearchNote = $"Searching {_Page.SearchName}…";
+			_ = SearchAsync(search, _Typed.Trim(), _Searches);
+		}
+
 		Find();
-		_Index = 0;
+		_Index = First();
 		_Reveal = true;
 		Peek();
 	}
 
+	// The control that was probably meant, until somebody types: then the text says which one is.
+	private int First() => _Typed.Trim().Length == 0 && _Heard.Likely is { } likely && _Rows.FindIndex(0, _HeardRows, row => ReferenceEquals(row.Item, likely.Item)) is >= 0 and var at
+		? at
+		: PickerSearch.First(_Rows, _HeardRows, _Typed);
+
+	private void StopSearching()
+	{
+		_Searches++;
+		(_Found, _SearchNote, _HasMoved) = ([], null, false);
+	}
+
+	private async Task SearchAsync(Func<string, Task<PickerFound>> search, string text, int number)
+	{
+		if (text.Length > 0)
+		{
+			// Not for each letter.
+			await Task.Delay(400);
+		}
+
+		if (number != _Searches)
+		{
+			return;
+		}
+
+		var found = await search(text);
+		if (number != _Searches)
+		{
+			return;
+		}
+
+		// The highlighted line stays the same, unless it only stood for "nothing found so far".
+		var chosen = _Index < _Rows.Count ? _Rows[_Index].Item : null;
+		(_Found, _SearchNote) = (found.Items, found.Note);
+		Find();
+		_Index = Math.Max(0, _Rows.FindIndex(row => chosen is null or { IsNew: true } && !_HasMoved && !_Found.IsEmpty
+			? row.Item == _Found[0]
+			: row.Item.Text == chosen?.Text && row.Item.IsNew == chosen.IsNew));
+		StateHasChanged();
+	}
+
+	private void StopChecking()
+	{
+		_Checks++;
+		(_Refusal, _ChoosesSoon) = (null, false);
+	}
+
+	private async Task CheckAsync(Func<string, Task<string?>> check, string text, int number)
+	{
+		// Not for each letter.
+		await Task.Delay(150);
+		if (number != _Checks)
+		{
+			return;
+		}
+
+		string? refusal;
+		try
+		{
+			refusal = await check(text);
+		}
+		catch (HostException exception)
+		{
+			refusal = exception.Message;
+		}
+
+		if (number != _Checks)
+		{
+			return;
+		}
+
+		_Refusal = refusal;
+		Find();
+		if (_ChoosesSoon && _Rows is [var only, ..])
+		{
+			Choose(only);
+		}
+
+		StateHasChanged();
+	}
+
 	private void Find()
 	{
-		_Rows = PickerSearch.Rows(_Page!, _Typed);
-		var used = PickerSearch.Used((_Used?.Found ?? []).Select(control => _UsedItems[control]), _Typed);
+		_Rows = _Refusal is null ? PickerSearch.Rows(_Page!, _Typed) : [];
+		if (!_Found.IsEmpty)
+		{
+			// They fit already, also where the text is only in something that isn't shown.
+			var end = _Rows.FindIndex(static row => row.Item.IsNew) is >= 0 and var first ? first : _Rows.Count;
+			_Rows.InsertRange(end, _Found.Select((item, index) => new PickerRow(item, [], [], index == 0 ? _Page!.SearchName : null)));
+		}
+
+		var used = PickerSearch.Used(_Heard.Entries.Select(static entry => entry.Item), _Typed);
+		_HeardRows = used.Count;
 		if (used.Count > 0)
 		{
 			if (_Rows is [{ Heading: null } first, ..])
@@ -134,49 +312,123 @@
 		}
 	}
 
-	/// <summary>The devices have reported something.</summary>
+	/// <summary>The devices have reported something, or the app has heard something.</summary>
 	private void Listen()
 	{
-		if (_Used is not { } used || Values is not { } values || _Page?.Listen is not { } find)
+		if (_Page is not { } page || Values is not { } values)
 		{
 			return;
 		}
 
-		var hint = _IsListening;
-		_IsListening = values.Controls.DeviceIds.Any();
-		var hasFound = used.Update(values.Controls.All, Stopwatch.GetElapsedTime(0), Accepts, keepsOrder: _IsTouched);
-		if (hasFound)
+		var (hint, rows) = (_IsListening, _Heard.Entries.Count);
+		var hasChanged = false;
+		if (_Used is { } used && page.Listen is { } find)
 		{
-			var chosen = _Index < _Rows.Count ? _Rows[_Index].Item : null;
-			_TopBefore = _IsTouched && chosen is not null ? Top(RowId(_Index)) : null;
-			Find();
-			// By what it says, because the lines that create something are new ones each time.
-			_Index = _IsTouched && chosen is not null
-				? Math.Max(0, _Rows.FindIndex(row => row.Item.Text == chosen.Text && row.Item.Sub == chosen.Sub && row.Item.Live is null == chosen.Live is null))
-				: 0;
-			_Reveal = !_IsTouched;
-			if (!_IsTouched)
+			used.Update(values.Controls.All, Stopwatch.GetElapsedTime(0),
+				(control, presses) => hasChanged |= Line(control) is { } item && _Heard.Press(Key(item), presses, () => item),
+				(control, amount) => hasChanged |= Line(control) is { } item && _Heard.Move(Key(item), amount, () => item));
+
+			PickerItem? Line(LiveControl control) => _UsedItems.TryGetValue(control, out var known) ? known : _UsedItems[control] = find(values.Controls, control);
+		}
+
+		if (_Client is { Devices: { } devices } client && page.Hear is { } hear)
+		{
+			foreach (var heard in client.Heard)
 			{
+				if (!_HeardItems.TryGetValue(heard.Control, out var item))
+				{
+					_HeardItems[heard.Control] = item = hear(devices, heard);
+				}
+
+				if (item is not null)
+				{
+					hasChanged |= heard.IsButton
+						? _Heard.Press(Key(item), heard.Candidate.Presses, () => item)
+						: _Heard.Move(Key(item), heard.Candidate.Travel ?? 0.0, () => item);
+				}
+			}
+		}
+
+		_IsListening = _Used is not null && values.Controls.DeviceIds.Any() || _Client is { State: ListenState.Listening };
+		if (hasChanged)
+		{
+			// A line that is there already changes in place, and a new one stands at the end of the group, so nothing moves away under a click.
+			var pointed = _IsPointed && _Pointer is var (x, y) ? RowAt(x, y) : null;
+			var chosen = _Index < _Rows.Count ? _Rows[_Index].Item : null;
+			var fixedItem = !IsHeld ? null : (pointed ?? _Index) is var at && at < _Rows.Count ? _Rows[at].Item : null;
+			var top = fixedItem is null ? null : Top(RowId(pointed ?? _Index));
+			Find();
+			_Index = IsHeld && chosen is not null ? IndexOf(chosen) : First();
+			_Anchor = fixedItem is not null && top is { } before && _Heard.Entries.Count != rows ? (IndexOf(fixedItem), before) : null;
+			if (!IsHeld && (_Index >= _Rows.Count || !ReferenceEquals(_Rows[_Index].Item, chosen)))
+			{
+				_Reveal = true;
 				Peek();
 			}
 		}
 
-		if (hasFound || hint != _IsListening)
+		if (hasChanged || hint != _IsListening || _Client is { State: ListenState.Failed })
 		{
 			StateHasChanged();
 		}
 
-		// The line is made once. It stays the same as long as the question is open.
-		bool Accepts(LiveControl control)
-		{
-			if (find(values.Controls, control) is not { } item)
-			{
-				return false;
-			}
+		// By what it says, because the lines that create something are new ones each time.
+		int IndexOf(PickerItem item) =>
+			Math.Max(0, _Rows.FindIndex(row => row.Item.Text == item.Text && row.Item.Sub == item.Sub && row.Item.Live is null == item.Live is null));
+	}
 
-			_UsedItems[control] = item;
-			return true;
+	/// <summary>The rules count time: an axis has to stay away from its place for a moment. The devices only report what changes.</summary>
+	private async Task LookAsync(JustUsed used)
+	{
+		while (ReferenceEquals(_Used, used))
+		{
+			await Task.Delay(ListenDetector.UpdatePause);
+			if (ReferenceEquals(_Used, used))
+			{
+				Listen();
+			}
 		}
+	}
+
+	// The same for the same control, whoever has found it.
+	private static string Key(PickerItem item) => item.Live is var (group, line) ? LiveControl.KeyOf(group, line.Origin) : $"\0{item.Outside}\n{item.Text}";
+
+	private string Reaction(PickerItem item) => _Heard.Entries.FirstOrDefault(entry => ReferenceEquals(entry.Item, item)) switch
+	{
+		null => item.Category,
+		{ IsButton: true } => "pressed",
+		var entry => string.Create(CultureInfo.InvariantCulture, $"moved {Math.Round(entry.Amount * 100.0)} %"),
+	};
+
+	private string HearText(PickerPage page) => _Heard.Entries.Count switch
+	{
+		0 when !page.Hears.IsEmpty && !page.Hears.Contains("axis") => "Press a button on your device.",
+		0 when !page.Hears.IsEmpty && !page.Hears.Contains("button") => "Move an axis on your device.",
+		0 => "Press a button or move an axis on your device.",
+		1 => "One control reacted. Press Enter to use it, or keep trying.",
+		var count => $"{count} controls reacted. Pick the one you meant, or keep trying.",
+	};
+
+	/// <summary>Forgets what reacted, and listens anew.</summary>
+	private void Clear()
+	{
+		ForgetHeard();
+		_Used?.Clear(Stopwatch.GetElapsedTime(0));
+		_Client?.Clear();
+		(_IsTouched, _IsPointed) = (false, false);
+		Find();
+		_Index = First();
+		_Reveal = true;
+		_Focus = true;
+		Peek();
+	}
+
+	private void ForgetHeard()
+	{
+		_Heard.Clear();
+		_UsedItems.Clear();
+		_HeardItems.Clear();
+		_HeardRows = 0;
 	}
 
 	private void StopListening()
@@ -185,9 +437,18 @@
 		{
 			Values!.ControlsRead -= Listen;
 			_Watching?.Dispose();
-			(_Used, _Watching, _IsListening) = (null, null, false);
-			_UsedItems.Clear();
+			(_Used, _Watching) = (null, null);
 		}
+
+		if (_Client is { } client)
+		{
+			client.Changed -= Listen;
+			client.Dispose();
+			_Client = null;
+		}
+
+		_IsListening = false;
+		ForgetHeard();
 	}
 
 	public void Dispose() => StopListening();
@@ -198,17 +459,32 @@
 	// One for the whole list, because it can have hundreds of lines. Drawn lines that change under a pointer at rest are no movement.
 	private EventCallback<MouseEventArgs> Over => new(Quiet.Instance, (Action<MouseEventArgs>)(args =>
 	{
-		var before = _Pointer;
-		_Pointer = (args.ClientX, args.ClientY);
-		if (before is not null && before != _Pointer && ModeDom.IdAt(Js, args.ClientX, args.ClientY, ".pick-row") is { } id
-		    && int.TryParse(id.AsSpan(id.LastIndexOf('-') + 1), NumberStyles.None, CultureInfo.InvariantCulture, out var index))
+		if (HasMoved(args) && RowAt(args.ClientX, args.ClientY) is { } index)
 		{
 			Peek(index);
 		}
 	}));
 
+	private EventCallback<MouseEventArgs> Move => new(Quiet.Instance, (Action<MouseEventArgs>)(args => HasMoved(args)));
+
+	private EventCallback<MouseEventArgs> Leave => new(Quiet.Instance, (Action<MouseEventArgs>)(_ => (_IsPointed, _Pointer) = (false, null)));
+
+	private bool HasMoved(MouseEventArgs args)
+	{
+		var before = _Pointer;
+		_Pointer = (args.ClientX, args.ClientY);
+		var hasMoved = before is not null && before != _Pointer;
+		_IsPointed |= hasMoved;
+		return hasMoved;
+	}
+
+	private int? RowAt(double x, double y) => ModeDom.IdAt(Js, x, y, ".pick-row") is { } id
+		&& int.TryParse(id.AsSpan(id.LastIndexOf('-') + 1), NumberStyles.None, CultureInfo.InvariantCulture, out var index) ? index : null;
+
 	private void Close()
 	{
+		StopChecking();
+		StopSearching();
 		StopListening();
 		Cards?.Close();
 		_Page = null;
@@ -218,6 +494,8 @@
 	private void Choose(PickerRow row)
 	{
 		// Closed first, because the answer changes the profile and that renders the whole page.
+		StopChecking();
+		StopSearching();
 		StopListening();
 		Cards?.Close();
 		_Page = null;
@@ -247,6 +525,9 @@
 			case "Enter" when _Rows.Count > 0:
 				Choose(_Rows[_Index]);
 				break;
+			case "Enter" when _Page?.Check is not null:
+				_ChoosesSoon = true;
+				break;
 			case "Enter" or "ArrowDown" or "ArrowUp" or "Tab":
 				break;
 			default:
@@ -259,7 +540,7 @@
 	private void Go(int index)
 	{
 		_Index = index;
-		_IsTouched = true;
+		(_IsTouched, _HasMoved) = (true, true);
 		_Reveal = true;
 		Peek();
 	}
@@ -269,7 +550,7 @@
 		if (_Focus)
 		{
 			_Focus = false;
-			ModeDom.Focus(Js, "picker-text");
+			ModeDom.Focus(Js, "picker-text", select: _Page?.Start.Length > 0);
 		}
 
 		if (_Reveal && _Page is not null && _Rows.Count > 0 && Js is IJSInProcessRuntime browser)
@@ -278,13 +559,21 @@
 			row?.InvokeVoid("scrollIntoView", Nearest);
 		}
 
-		if (_TopBefore is { } before && Top(RowId(_Index)) is { } top && Js is IJSInProcessRuntime page)
+		if (_Anchor is var (index, before) && Top(RowId(index)) is { } top && Js is IJSInProcessRuntime page)
 		{
 			using var list = page.Invoke<IJSInProcessObjectReference>("document.getElementById", "pick-list");
 			list.InvokeVoid("scrollBy", 0, top - before);
+			if (Top(RowId(index)) is { } now && now - before > 0.5)
+			{
+				// A short list has nothing to scroll, so it gets some room at its end.
+				using var style = list.GetValue<IJSInProcessObjectReference>("style");
+				var room = list.GetValue<double>("clientHeight") + list.GetValue<double>("scrollTop") + now - before - Content(list);
+				style.SetValue("paddingBottom", string.Create(CultureInfo.InvariantCulture, $"{Math.Ceiling(room)}px"));
+				list.InvokeVoid("scrollBy", 0, now - before);
+			}
 		}
 
-		_TopBefore = null;
+		_Anchor = null;
 		_Reveal = false;
 		var id = _Return;
 		_Return = null;
@@ -294,6 +583,13 @@
 			Cards?.KeepQuiet(id);
 			ModeDom.Focus(Js, id);
 		}
+	}
+
+	/// <summary>How high all lines are together. <c>scrollHeight</c> is never less than the list itself.</summary>
+	private double Content(IJSInProcessObjectReference list)
+	{
+		using var last = list.GetValue<IJSInProcessObjectReference?>("lastElementChild");
+		return last is null ? 0.0 : last.GetValue<double>("offsetTop") + last.GetValue<double>("offsetHeight");
 	}
 
 	private double? Top(string id)
@@ -307,11 +603,12 @@
 	{
 		if (page.IsText)
 		{
-			return _Rows.Count == 0 ? page.Hint : null;
+			return _Refusal ?? (_Rows.Count == 0 ? page.Hint : null);
 		}
 
 		return _Rows.Any(static row => !row.Item.IsNew) ? null
 			: _Typed.Length > 0 ? $"No match for “{_Typed}” in this list."
+			: page.Hint.Length > 0 ? page.Hint
 			: "Nothing here yet.";
 	}
 

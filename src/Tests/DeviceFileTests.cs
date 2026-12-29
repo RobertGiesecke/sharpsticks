@@ -1,0 +1,275 @@
+using System.Text.Json.Nodes;
+using SharpSticks.App;
+using SharpSticks.Profiles;
+
+namespace SharpSticks.Tests;
+
+/// <summary>Shared device files as two pages on one app see them. All devices here are made up.</summary>
+public sealed class DeviceFileTests : IDisposable
+{
+	private const string FileName = "desk.devices.json";
+
+	private const string Devices =
+		"""
+		{ "formatVersion": 1, "fileKind": "devices", "devices": {
+		    "stick": { "name": "Desk stick", "identities": { "windows": { "productName": "Made up", "productGuid": "0000aaaa-0000-0000-0000-504944564944" } } },
+		    "pedals": { "name": "Desk pedals" } } }
+		""";
+
+	private static string Profile(string id, string name, string device = "stick", string deviceFile = FileName) =>
+		$$"""
+		{ "formatVersion": 1, "id": "{{id}}", "name": "{{name}}", "deviceFile": "{{deviceFile}}",
+		  "outputs": { "vjoy": { "deviceId": 1, "buttonCount": 8 } }, "layers": [ { "id": "main" } ],
+		  "routes": [ { "kind": "button", "id": "fire", "layer": "main", "source": { "kind": "button", "device": "{{device}}", "button": 1 },
+		    "target": { "kind": "outputButton", "output": "vjoy", "button": 1 } } ] }
+		""";
+
+	private readonly string _Folder = Directory.CreateTempSubdirectory("sharpsticks-tests-").FullName;
+	private readonly ProfileStore _Store;
+	private readonly EditorServices _Services = new();
+	private readonly Page _First;
+	private readonly Page _Second;
+	private readonly List<string> _Followed = [];
+
+	public DeviceFileTests()
+	{
+		_Store = new(new(_Folder), static () => null);
+		File.WriteAllText(Path.Combine(_Folder, FileName), Devices);
+		_Store.Create("One", Profile("one", "One"));
+		_Store.Create("Two", Profile("two", "Two", device: "pedals"));
+		_Store.Create("Alone", ProfileTestData.Json(ProfileTestData.ButtonRoute));
+		_Services.Sessions.NoticeFiles(_Store);
+		_Services.Sessions.FileChanged += _Followed.Add;
+		(_First, _Second) = (new(_Store, _Services), new(_Store, _Services));
+	}
+
+	public void Dispose()
+	{
+		_First.Session.Dispose();
+		_Second.Session.Dispose();
+		Directory.Delete(_Folder, recursive: true);
+	}
+
+	private sealed class Page
+	{
+		private readonly List<JsonElement> _Events = [];
+
+		public Page(IProfileStore store, EditorServices services)
+		{
+			Session = new(store, "secret") { Services = services, Push = text => _Events.Add(JsonElement.Parse(text)) };
+			Session.Handle("""{ "type": "hello", "id": 1, "protocol": 1, "token": "secret" }""");
+		}
+
+		public EditorSession Session { get; }
+
+		public List<JsonElement> Events
+		{
+			get
+			{
+				var events = _Events.Where(static message => message.GetProperty("type").GetString() == "deviceFile.changed").ToList();
+				_Events.Clear();
+				return events;
+			}
+		}
+
+		public JsonElement Ask(string type, params (string Name, JsonNode? Value)[] values)
+		{
+			var request = new JsonObject { ["type"] = type, ["id"] = 2 };
+			foreach (var (name, value) in values)
+			{
+				request[name] = value;
+			}
+
+			return JsonElement.Parse(Session.Handle(request.ToJsonString()));
+		}
+
+		public JsonElement Save(string name, int revision, string document) =>
+			Ask("deviceFile.save", ("name", name), ("baseRevision", revision), ("document", JsonNode.Parse(document)));
+	}
+
+	private static string Renamed(string name) => Devices.Replace("Desk stick", name);
+
+	private static string? StickName(JsonElement file) => file.GetProperty("document").GetProperty("devices").GetProperty("stick").GetProperty("name").GetString();
+
+	private string OnDisk => File.ReadAllText(Path.Combine(_Folder, FileName));
+
+	[Fact]
+	public void Get_ListsTheFiles_WithWhoUsesThem()
+	{
+		var file = Assert.Single(_First.Ask("deviceFiles.get").GetProperty("files").EnumerateArray());
+		Assert.Equal((FileName, 1, "Desk stick"), (file.GetProperty("name").GetString(), file.GetProperty("revision").GetInt32(), StickName(file)));
+		Assert.Equal(["One", "Two"], file.GetProperty("usedBy").EnumerateArray().Select(static user => user.GetProperty("name").GetString()));
+	}
+
+	[Fact]
+	public void Save_WritesTheFile_AndTellsTheOtherPageOnly()
+	{
+		var reply = _First.Save(FileName, 1, Renamed("Renamed"));
+
+		Assert.Equal(2, reply.GetProperty("revision").GetInt32());
+		Assert.Contains("Renamed", OnDisk);
+		Assert.Empty(_First.Events);
+		var message = Assert.Single(_Second.Events);
+		Assert.Equal((FileName, 2, "Renamed"), (message.GetProperty("name").GetString(), message.GetProperty("revision").GetInt32(), StickName(message)));
+		Assert.Equal(JsonValueKind.Number, message.GetProperty("by").ValueKind);
+
+		// The values of the profiles that use it follow, as after an edit of their own file.
+		Assert.Equal(["one", "two"], _Followed.Order());
+	}
+
+	[Fact]
+	public void Save_OnAnOlderRevision_IsRefused()
+	{
+		_First.Save(FileName, 1, Renamed("First"));
+
+		var reply = _Second.Save(FileName, 1, Renamed("Second"));
+
+		Assert.Equal("deviceFile.stale", reply.GetProperty("code").GetString());
+		Assert.Contains("First", OnDisk);
+		Assert.Equal("reply", _Second.Save(FileName, 2, Renamed("Second")).GetProperty("type").GetString());
+		Assert.Contains("Second", OnDisk);
+	}
+
+	[Fact]
+	public void Save_OfTheSameContent_ChangesNothing()
+	{
+		var reply = _First.Save(FileName, 1, Devices);
+		Assert.Equal(1, reply.GetProperty("revision").GetInt32());
+		Assert.Empty(_Second.Events);
+		Assert.Empty(_Followed);
+	}
+
+	[Theory]
+	[InlineData("../evil.devices.json")]
+	[InlineData("C:\\evil.devices.json")]
+	[InlineData("missing.devices.json")]
+	[InlineData("One.sharpsticks.json")]
+	public void Save_ReachesNothingButDeviceFiles(string name)
+	{
+		var reply = _First.Save(name, 1, Devices);
+		Assert.Equal("deviceFile.unknown", reply.GetProperty("code").GetString());
+		Assert.Contains("\"id\": \"one\"", File.ReadAllText(Path.Combine(_Folder, "One.sharpsticks.json")));
+	}
+
+	[Fact]
+	public void Save_NeedsADeviceFile()
+	{
+		var reply = _First.Save(FileName, 1, Profile("one", "One"));
+		Assert.Equal("error", reply.GetProperty("type").GetString());
+		Assert.Contains("Desk stick", OnDisk);
+	}
+
+	[Fact]
+	public void Create_NamesTheFileAfterTheText_AndNeverReplacesOne()
+	{
+		var first = _First.Ask("deviceFile.create", ("name", "Desk"), ("document", JsonNode.Parse(Renamed("New"))));
+		var second = _First.Ask("deviceFile.create", ("name", "../Desk"), ("document", JsonNode.Parse(Devices)));
+
+		Assert.Equal("Desk 2.devices.json", first.GetProperty("name").GetString());
+		Assert.Equal("_Desk.devices.json", second.GetProperty("name").GetString());
+		Assert.Contains("Desk stick", OnDisk);
+		Assert.Equal(["Desk 2.devices.json", "_Desk.devices.json"], _Second.Events.Select(static message => message.GetProperty("name").GetString()));
+		Assert.Equal(3, _First.Ask("deviceFiles.get").GetProperty("files").GetArrayLength());
+	}
+
+	[Fact]
+	public void ChangedByAnotherProgram_TellsBoth_WithANewRevision()
+	{
+		File.WriteAllText(Path.Combine(_Folder, FileName), Renamed("By hand"));
+
+		_Services.Sessions.NoticeFiles(_Store);
+		_Services.Sessions.NoticeFiles(_Store);
+
+		foreach (var page in (Page[])[_First, _Second])
+		{
+			var message = Assert.Single(page.Events);
+			Assert.Equal(("By hand", 2, JsonValueKind.Null), (StickName(message), message.GetProperty("revision").GetInt32(), message.GetProperty("by").ValueKind));
+		}
+
+		Assert.Equal(["one", "two"], _Followed.Order());
+		Assert.Equal("deviceFile.stale", _First.Save(FileName, 1, Renamed("Mine")).GetProperty("code").GetString());
+	}
+
+	[Fact]
+	public void DeletedByAnotherProgram_IsToldAsRemoved()
+	{
+		File.Delete(Path.Combine(_Folder, FileName));
+		_Services.Sessions.NoticeFiles(_Store);
+
+		var message = Assert.Single(_First.Events);
+		Assert.True(message.GetProperty("removed").GetBoolean());
+		Assert.False(message.TryGetProperty("document", out _));
+
+		// The profiles still open, with an error.
+		var profile = _First.Ask("profile.get", ("profile", "one"));
+		Assert.Equal(FileName, profile.GetProperty("document").GetProperty("deviceFile").GetString());
+		Assert.Contains(profile.GetProperty("problems").EnumerateArray(), static problem => problem.GetProperty("path").GetString() == "deviceFile");
+	}
+
+	[Fact]
+	public void BrokenByAnotherProgram_IsToldWithTheReason()
+	{
+		File.WriteAllText(Path.Combine(_Folder, FileName), """{ "formatVersion": 1, "fileKind": "devices", "devices": 5 }""");
+		_Services.Sessions.NoticeFiles(_Store);
+
+		var message = Assert.Single(_First.Events);
+		Assert.False(message.TryGetProperty("document", out _));
+		Assert.NotEmpty(message.GetProperty("message").GetString()!);
+	}
+
+	[Fact]
+	public void Uses_ListsTheProfilesThatNameTheDevice_AlsoInEditsThatWait()
+	{
+		Assert.Equal(["One"], Users("stick"));
+		Assert.Equal(["Two"], Users("pedals"));
+		Assert.Empty(Users("other"));
+
+		// A draft with an error stays next to the profile.
+		var known = _First.Ask("profile.get", ("profile", "two"));
+		var draft = JsonNode.Parse(Profile("two", "Two", device: "stick"))!;
+		draft["routes"]!.AsArray().Add(JsonNode.Parse("""{ "kind": "unsupported", "id": "u", "layer": "main", "description": "x" }"""));
+		_First.Ask("draft.save", ("profile", "two"), ("baseRevision", known.GetProperty("revision").GetInt32()), ("serial", known.GetProperty("serial").GetInt64()), ("document", draft));
+		Assert.Equal(["One", "Two"], Users("stick"));
+
+		List<string?> Users(string device) =>
+		[
+			.._First.Ask("deviceFile.uses", ("name", FileName), ("device", device)).GetProperty("profiles").EnumerateArray().Select(static profile => profile.GetProperty("name").GetString()),
+		];
+	}
+
+	[Fact]
+	public void AVersion_RecordsTheDevicesItUsed()
+	{
+		var known = _First.Ask("profile.get", ("profile", "one"));
+		var applied = _First.Ask("profile.apply", ("profile", "one"), ("baseRevision", known.GetProperty("revision").GetInt32()), ("serial", known.GetProperty("serial").GetInt64()),
+			("document", JsonNode.Parse(Profile("one", "One renamed"))));
+		Assert.Equal("reply", applied.GetProperty("type").GetString());
+
+		// The file loses the device afterwards.
+		_First.Save(FileName, 1, """{ "formatVersion": 1, "fileKind": "devices", "devices": { "pedals": { "name": "Desk pedals" } } }""");
+
+		var versions = _First.Ask("versions.list", ("profile", "one")).GetProperty("versions").EnumerateArray().ToList();
+		Assert.NotEmpty(versions);
+		foreach (var listed in versions)
+		{
+			var version = _First.Ask("versions.get", ("profile", "one"), ("version", listed.GetProperty("version").GetString()));
+			var used = Assert.Single(version.GetProperty("usedDevices").GetProperty("devices").EnumerateObject());
+			Assert.Equal(("stick", "Desk stick"), (used.Name, used.Value.GetProperty("name").GetString()));
+			Assert.Equal("Made up", used.Value.GetProperty("identities").GetProperty("windows").GetProperty("productName").GetString());
+		}
+
+		// One with its own devices records none.
+		var alone = _First.Ask("profile.get", ("profile", "test"));
+		_First.Ask("profile.apply", ("profile", "test"), ("baseRevision", alone.GetProperty("revision").GetInt32()), ("serial", alone.GetProperty("serial").GetInt64()),
+			("document", JsonNode.Parse(ProfileTestData.Json(ProfileTestData.ButtonRoute).Replace("Test profile", "Renamed"))));
+		var own = _First.Ask("versions.list", ("profile", "test")).GetProperty("versions").EnumerateArray().First();
+		Assert.False(_First.Ask("versions.get", ("profile", "test"), ("version", own.GetProperty("version").GetString())).TryGetProperty("usedDevices", out _));
+	}
+
+	[Fact]
+	public void TheListOfProfiles_HasNoDeviceFiles()
+	{
+		var names = _First.Ask("profiles.get").GetProperty("profiles").EnumerateArray().Select(static profile => profile.GetProperty("name").GetString());
+		Assert.Equal(["One", "Test profile", "Two"], names.Order());
+	}
+}

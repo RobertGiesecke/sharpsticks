@@ -56,6 +56,7 @@ public sealed partial class EditorSession
 	{
 		"profile.create" => Create(root, id),
 		"profile.import" => Import(root, id),
+		"profile.newId" => GiveNewId(root, id),
 		"draft.save" => SaveDraft(root, id),
 		"draft.discard" => DiscardDraft(root, id),
 		"script.import" => ImportScript(root, id),
@@ -197,7 +198,29 @@ public sealed partial class EditorSession
 		return free;
 	}
 
-	private string Store(ProfileDocument document, string name, long? id)
+	/// <summary><c>file</c> is one of several with the same id. It becomes a profile of its own.</summary>
+	private string GiveNewId(JsonElement root, long? id)
+	{
+		if (Text(root, "file") is not { Length: > 0 } file)
+		{
+			return Error(id, "request.invalid", "profile.newId needs the name of a file, as profiles.get gives it.");
+		}
+
+		lock (Sessions.Gate)
+		{
+			var profileId = FreeId();
+			store.GiveNewId(file, profileId);
+			Sessions.NoticeFiles(store);
+			TellList(Sessions, store, this, []);
+			return Reply(id, json =>
+			{
+				json.WriteString("profile", profileId);
+				WriteProfiles(json);
+			});
+		}
+	}
+
+	private string FreeId()
 	{
 		var known = store.List().Select(static profile => profile.Id).ToHashSet(ProfileIds.Comparer);
 		string profileId;
@@ -205,6 +228,13 @@ public sealed partial class EditorSession
 		{
 			profileId = "p-" + Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(6));
 		} while (known.Contains(profileId));
+
+		return profileId;
+	}
+
+	private string Store(ProfileDocument document, string name, long? id)
+	{
+		var profileId = FreeId();
 
 		// It may have errors: it can be opened and repaired, but neither applied nor started before that.
 		document = document with { Id = profileId, Name = name };

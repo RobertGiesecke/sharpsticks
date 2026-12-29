@@ -15,6 +15,7 @@ public enum SearchGroup
 	Macros,
 	Curves,
 	Devices,
+	Extensions,
 	Profiles,
 	Actions,
 }
@@ -56,6 +57,16 @@ public readonly record struct SearchHit(SearchItem Item, int[] Hits);
 
 public static class SearchItems
 {
+	/// <summary>
+	/// The connected devices that the profile doesn't have, as far as the app has told the page what is connected.
+	/// They are found by their own names, and lead to their lines of the Devices list.
+	/// </summary>
+	/// <param name="work">The profile.</param>
+	/// <param name="devices">The Devices tab of the profile.</param>
+	public static IEnumerable<SearchItem> Connected(Workspace work, Place devices) =>
+		DevicesView.Of(work).Model.Rows.Where(static row => row.Section == DevicesSection.OtherInputs)
+			.Select(row => new SearchItem(SearchGroup.Devices, row.Name, $"connected, {PickerControls.NotInProfile}") { Place = devices with { Device = row.Key } });
+
 	/// <summary>Everything in the open profile that has a place.</summary>
 	public static List<SearchItem> Of(Workspace work)
 	{
@@ -125,10 +136,37 @@ public static class SearchItems
 			});
 		}
 
-		//TODO: connected devices that are not in the profile, once the page keeps the list of the host.
 		items.Add(new(SearchGroup.Devices, "Mouse", "input and output") { Place = here with { Tab = EditorTab.Devices, Device = "mouse" } });
 		items.Add(new(SearchGroup.Devices, "Keyboard", "input and output") { Place = here with { Tab = EditorTab.Devices, Device = "keyboard" } });
+		if (work.Code?.Extensions is { } extensions)
+		{
+			foreach (var row in extensions.Rows.OrEmpty().Concat(extensions.Others))
+			{
+				AddExtension(row);
+			}
+		}
+
 		return items;
+
+		void AddExtension(Extension row)
+		{
+			var place = here with { Tab = EditorTab.Profile, Extension = row.Id };
+			items.Add(new(SearchGroup.Extensions, row.Id, row.IsOther ? "extension, not used here" : $"extension, {row.VersionText}") { Place = place, Of = new CardSubject.PackageOf(row.Id) });
+			foreach (var type in row.Offers)
+			{
+				var about = $"{CustomText.Kind(type)}, from {row.Id}, ";
+				var item = new SearchItem(SearchGroup.Extensions, CustomText.Name(type), about + ExtensionUses.Text(ExtensionUses.Of(document, row, type.Type)))
+				{
+					Also = row.Id,
+					Of = new CardSubject.Custom(type.Type, row.Id),
+				};
+
+				// What isn't in the profile yet has nothing to go to, so it is added.
+				items.Add(row.IsOther
+					? item with { Detail = $"{about}not used here → Add to this profile", Run = () => ExtensionPages.AddAsync(work, row, isGlobal: false) }
+					: item with { Place = place });
+			}
+		}
 
 		void AddControls(ImmutableArray<ControlGroup> groups, EditorTab tab, SearchGroup group)
 		{

@@ -1,0 +1,46 @@
+@* The button that stands in for the input of a button route, as the slider does for an axis. Only without live values, because those show the device itself. *@
+@* It stays in the page: nothing is sent to a game or to a running profile. *@
+@inherits LivePart
+@inject Microsoft.JSInterop.IJSRuntime Js
+@if (!_IsLive)
+{
+	<div class="hold-test">
+		<button class="b @(_IsHeld ? "on" : null)" id="hold-test" data-action="" aria-pressed="@(_IsHeld ? "true" : "false")" title="Presses the input here, without the device. No game gets it."
+		        @onpointerdown="OnDown" @onpointerup="Release" @onpointercancel="Release" @onlostpointercapture="Release"
+		        @onkeydown="OnKeyDown" @onkeyup="OnKeyUp" @onblur="Release">Hold to test</button>
+		<span id="hold-state">@Text <span class="@(_IsHeld ? "live" : null)">@(_IsHeld ? "pressed" : "released")</span></span>
+	</div>
+}
+
+@code {
+	private bool _IsLive;
+	private bool _IsHeld;
+
+	[Parameter] public string Text { get; set; } = "Input and output are";
+
+	protected override bool Update()
+	{
+		var before = _IsLive;
+		_IsLive = Sample is { IsLive: true };
+		_IsHeld &= !_IsLive;
+		return _IsLive != before;
+	}
+
+	private void OnDown(PointerEventArgs args)
+	{
+		if (args.Button == 0)
+		{
+			// So that it is also released when the pointer has left the button.
+			ModeDom.Capture(Js, "hold-test", args.PointerId);
+			_IsHeld = true;
+		}
+	}
+
+	private void OnKeyDown(KeyboardEventArgs args) => _IsHeld |= IsPress(args);
+
+	private void OnKeyUp(KeyboardEventArgs args) => _IsHeld &= !IsPress(args);
+
+	private void Release() => _IsHeld = false;
+
+	private static bool IsPress(KeyboardEventArgs args) => args.Key is " " or "Enter";
+}

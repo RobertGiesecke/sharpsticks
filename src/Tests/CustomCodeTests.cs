@@ -56,7 +56,7 @@ public sealed partial class CustomCodeTests : IDisposable
 				"Directory.Build.props", "Directory.Packages.props", "Extensions/BothPressed.cs", "Extensions/ButtonAxis.cs",
 				"Extensions/Chord.cs", "Extensions/Exports.cs", "Extensions/Extensions.csproj",
 				"Extensions/MouseAssist.cs", "Globals.Extensions.slnx", "NuGet.Config", "README.md", "SharpSticks.Packages.props",
-				"Tests/ChordTests.cs", "Tests/ComputedSourceTests.cs", "Tests/MouseAssistTests.cs", "Tests/Tests.csproj",
+				"Tests/BothPressedTests.cs", "Tests/ButtonAxisTests.cs", "Tests/ChordTests.cs", "Tests/MouseAssistTests.cs", "Tests/Tests.csproj",
 			],
 			Content(folder).Keys.Order(StringComparer.Ordinal));
 		Assert.True(Directory.Exists(Path.Combine(_Home, "packages")));
@@ -263,6 +263,51 @@ public sealed partial class CustomCodeTests : IDisposable
 		Assert.Equal(2, _Started.Count);
 	}
 
+	/// <summary>A program that can't be told the line gets as much as it can take, and the user gets the place.</summary>
+	[Fact]
+	public void APlace_IsShownOrTold()
+	{
+		var tool = Path.Combine(_Home, "my ide.exe");
+		Directory.CreateDirectory(_Home);
+		File.WriteAllText(tool, string.Empty);
+		var own = CodePrograms.FromCommand($"\"{tool}\" --open {{solution}} \"{{file}}:{{line}}\"")!;
+		Assert.Equal(("my ide", tool), (own.Name, own.Path));
+		Assert.Null(CodePrograms.FromCommand(""));
+		Assert.Null(CodePrograms.FromCommand("ide.exe {file}"));
+		Assert.Null(CodePrograms.FromCommand($"\"{tool}x\" {{file}}"));
+
+		List<string> started = [];
+		var custom = new CustomCode(Root, Version, () =>
+			[
+				own, new() { Id = "rider", Name = "Rider", Path = "rider", OpensSolution = true }, new() { Id = "passenger", Name = "Passenger", Path = "passenger", OpensSolution = true },
+				new() { Id = CodePrograms.Files, Name = "Files", Path = "files" }, new() { Id = CodePrograms.Default, Name = "Default", Path = "default", OpensSolution = true },
+			],
+			(program, argument) => started.Add($"{program}|{argument}"), (program, arguments) => started.Add($"{program}|{string.Join('|', arguments)}"));
+		var folder = custom.Create(Id).Folder;
+		var file = Path.Combine(folder, "Extensions", "Chord.cs");
+		var solution = Path.Combine(folder, "Globals.Extensions.slnx");
+		var untold = $"{file}:7";
+
+		Assert.Null(Open("own"));
+		Assert.Null(Open("rider"));
+		Assert.Equal(untold, Open("passenger"));
+		Assert.Equal(untold, Open(CodePrograms.Files));
+		Assert.Equal(untold, Open(CodePrograms.Default));
+		// The system could run such a file.
+		File.WriteAllText(Path.Combine(folder, "Extensions", "x.bat"), string.Empty);
+		custom.Open(folder, CodePrograms.Default, new() { File = "globals.extensions/Extensions/x.bat" });
+		// Without a place there is nothing to tell.
+		Assert.Null(custom.Open(folder, CodePrograms.Files));
+
+		Assert.Equal(
+			[
+				$"{tool}|--open|{solution}|{file}:7", $"rider|{solution}|--line|7|{file}", $"passenger|{solution}", $"files|{Path.GetDirectoryName(file)}", $"default|{file}",
+				$"default|{solution}", $"files|{folder}",
+			], started);
+
+		string? Open(string program) => custom.Open(folder, program, new() { File = "globals.extensions/Extensions/Chord.cs", Line = 7 });
+	}
+
 	[Fact]
 	public void Requests_NameAScopeAndAProgram()
 	{
@@ -279,26 +324,24 @@ public sealed partial class CustomCodeTests : IDisposable
 		Assert.Equal(["vscode", "rider"], get["programs"]!.AsArray().Select(static program => program!["id"]!.GetValue<string>()));
 		Assert.False(Directory.Exists(Root));
 
-		Assert.Equal("custom.program", Code("""{ "type": "custom.open", "scope": "global", "with": "C:\\evil.exe" }"""));
-		Assert.Equal("request.invalid", Code("""{ "type": "custom.open", "scope": "..", "with": "rider" }"""));
-		Assert.Equal("profile.unknown", Code("""{ "type": "custom.open", "scope": "profile", "profile": "../x", "with": "rider" }"""));
+		Assert.Equal("custom.program", Code("""{ "type": "custom.open", "package": "x", "with": "C:\\evil.exe" }"""));
+		Assert.Equal("request.invalid", Code("""{ "type": "custom.open", "with": "rider" }"""));
 		Assert.False(Directory.Exists(Root));
 		Assert.Empty(_Started);
 
-		var open = Ask("""{ "type": "custom.open", "scope": "profile", "profile": "test", "with": "rider" }""");
-		// The name in the test profile, not the one its file was given.
+		custom.Create("TestProfile.Extensions");
+		var open = Ask("""{ "type": "custom.open", "package": "testprofile.extensions", "with": "rider" }""");
 		var folder = Path.Combine(Root, "testprofile.extensions");
 		Assert.Equal(folder, open["folder"]!.GetValue<string>());
 		Assert.Equal([("rider-path", Path.Combine(folder, "TestProfile.Extensions.slnx"))], _Started);
-		// The same one the next time, by its scope, its id or a file in it.
-		Ask("""{ "type": "custom.open", "scope": "profile", "profile": "test", "with": "rider" }""");
-		Ask("""{ "type": "custom.open", "package": "testprofile.extensions", "with": "rider" }""");
+		// By a file in it.
 		Ask("""{ "type": "custom.open", "file": "testprofile.extensions/Extensions/Chord.cs", "line": 3, "with": "rider" }""");
-		Assert.Equal(4, _Started.Count);
+		Assert.Equal(2, _Started.Count);
 		Assert.Single(_Started.Distinct());
 		Assert.Equal("custom.file", Code("""{ "type": "custom.open", "file": "../x.cs", "with": "rider" }"""));
 		Assert.Equal("extension.unknown", Code("""{ "type": "custom.open", "package": "nope", "with": "rider" }"""));
-		Assert.Equal(folder, Ask("""{ "type": "custom.get", "profile": "test" }""")["folders"]!["profile"]!.GetValue<string>());
+		// Nothing uses it yet.
+		Assert.Null(Ask("""{ "type": "custom.get", "profile": "test" }""")["folders"]!["profile"]);
 
 		JsonNode Ask(string request) => JsonNode.Parse(session.Handle(request))!;
 		string Code(string request) => Ask(request)["code"]!.GetValue<string>();
@@ -335,6 +378,70 @@ public sealed partial class CustomCodeTests : IDisposable
 		Assert.Contains(Version, Readme());
 	}
 
+	[Theory]
+	[InlineData(CustomClassKind.Modifier, ": IAxisModifier")]
+	[InlineData(CustomClassKind.MacroAction, ": IMacroAction")]
+	[InlineData(CustomClassKind.AxisSource, ": IComputedAxisSource")]
+	[InlineData(CustomClassKind.ButtonSource, ": IComputedButtonSource")]
+	public void ANewClass_HasItsNameAndATest(CustomClassKind kind, string type)
+	{
+		var custom = Custom();
+		var folder = custom.Create("InTheBlack.Extensions").Folder;
+
+		Assert.Null(custom.WhyNotClass(folder, kind, "soft centre"));
+		var place = custom.AddClass(folder, kind, "soft centre");
+
+		Assert.Equal("intheblack.extensions/Extensions/SoftCentre.cs", place.File);
+		var files = Content(folder);
+		var code = files["Extensions/SoftCentre.cs"];
+		Assert.Contains("namespace InTheBlack.Extensions;", code);
+		Assert.Contains($"[DeriveConfig(\"intheblack.softCentre\")]", code);
+		Assert.Contains($"record SoftCentre {type}", code);
+		Assert.Contains("class SoftCentreTests", files["Tests/SoftCentreTests.cs"]);
+		Assert.Contains("new SoftCentre", files["Tests/SoftCentreTests.cs"]);
+		// Nothing of the example is left that could be a second class of its name.
+		Assert.All([code, files["Tests/SoftCentreTests.cs"]], static text => Assert.DoesNotMatch(@"\b(Smooth|RandomWait|ButtonAxis|BothPressed)(Tests)?\b", text));
+
+		Assert.Equal("custom.class", Assert.Throws<ProfileException>(() => custom.AddClass(folder, kind, "Soft Centre")).Problems[0].Code);
+	}
+
+	[Theory]
+	[InlineData("")]
+	[InlineData("4 axes")]
+	[InlineData("…")]
+	// An example, a setting of the class itself, and what an example calculates with.
+	[InlineData("Chord")]
+	[InlineData("Delay")]
+	[InlineData("Math")]
+	public void ANameThatBreaksTheCode_IsRefused(string name)
+	{
+		var custom = Custom();
+		Assert.NotNull(custom.WhyNotClass(null, CustomClassKind.Modifier, name));
+		Assert.NotNull(custom.WhyNotClass(custom.Create(Id).Folder, CustomClassKind.Modifier, name));
+	}
+
+	[Fact]
+	public void WithoutTests_OnlyTheClassIsAdded()
+	{
+		var custom = Custom();
+		var folder = custom.Create(Id).Folder;
+		Directory.Delete(Path.Combine(folder, "Tests"), recursive: true);
+
+		custom.AddClass(folder, CustomClassKind.MacroAction, "Pause");
+
+		Assert.True(File.Exists(Path.Combine(folder, "Extensions", "Pause.cs")));
+		Assert.False(Directory.Exists(Path.Combine(folder, "Tests")));
+	}
+
+	/// <summary>Whoever publishes a package is found by it, so the project and the README have to say what the search asks for.</summary>
+	[Fact]
+	public void TheTag_IsTheSameEverywhere()
+	{
+		var project = CustomCodeTemplate.Files(Id, Version).Single(static file => file.Name == "Extensions/Extensions.csproj").Text;
+		Assert.Contains($"<PackageTags>{NuGetFeed.Tag}</PackageTags>", project);
+		Assert.Contains($"`{NuGetFeed.Tag}`", Readme());
+	}
+
 	[Fact]
 	public void Readme_NamesEveryFile() =>
 		Assert.All(CustomCodeTemplate.Files(Id, Version), static file => Assert.Contains($"`{file.Name}`", Readme()));
@@ -347,7 +454,7 @@ public sealed partial class CustomCodeTests : IDisposable
 		[
 			"Extensions", "Tests", "Steps", "MouseAssist", "ButtonAxis", "StickCurve", "Delay", "Device", "NaN", "TState", "TValue", "TimeSpan",
 			"ImmutableArray", "KeyNotFoundException", "Assert.Equal", "Globals.Extensions", "NuGet.Config",
-			"SharpSticks.Testing", "System.ComponentModel", "Ms", "All", "Thread.Sleep", "Console.WriteLine", "PackageId", "Version", "IsAotCompatible",
+			"SharpSticks.Testing", "System.ComponentModel", "Ms", "All", "Thread.Sleep", "Console.WriteLine", "PackageId", "PackageTags", "Version", "IsAotCompatible",
 			// Generated, and in SharpSticks.Console, which this project doesn't use.
 			"CustomTypes", "CustomTypes.All", "CustomTypes.TryGet", "CustomTypes.Exports", "BuildAndRunAsConsole",
 		];

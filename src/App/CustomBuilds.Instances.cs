@@ -184,7 +184,7 @@ internal sealed partial class CustomBuilds
 		return modifier;
 	}
 
-	public async Task<CustomBuildState> ReloadAsync(LoadedProfile profile, CancellationToken cancellation)
+	public async Task<CustomBuildState> ReloadAsync(LoadedProfile profile, CancellationToken cancellation, string? branch = null)
 	{
 		// Versions that a restored state came with are given up for the current ones.
 		var now = WithoutRestored(profile);
@@ -247,7 +247,7 @@ internal sealed partial class CustomBuilds
 				.Select(entry => entry with { Package = entry.Package with { Version = VersionIn(next.Packages, entry.Package) } }).ToImmutableArray();
 			MoveGlobal([..followed.Where(static entry => entry.IsGlobal).Select(static entry => entry.Package)]);
 			ImmutableArray<PackageDto> moved = [..followed.Where(static entry => !entry.IsGlobal).Select(static entry => entry.Package)];
-			await RemakeAsync(before, next, proxy, profile.Document.Id, moved).ConfigureAwait(false);
+			await RemakeAsync(before, next, proxy, profile.Document.Id, branch, moved).ConfigureAwait(false);
 			if (isRestart)
 			{
 				_ = old.RetireAsync();
@@ -266,8 +266,8 @@ internal sealed partial class CustomBuilds
 	}
 
 	/// <summary>Makes the modifiers again that get the new program with a reload.</summary>
-	//TODO: two windows can show two branches of one profile that follow the same version. A reload in one of them also moves the open modifiers of the other, until its next change.
-	private async Task RemakeAsync(Build before, Build next, HostProxy proxy, string profileId, ImmutableArray<PackageDto> moved)
+	/// <param name="branch">Only the modifiers of this branch of the profile go over to other versions. Null for all.</param>
+	private async Task RemakeAsync(Build before, Build next, HostProxy proxy, string profileId, string? branch, ImmutableArray<PackageDto> moved)
 	{
 		RemoteModifier[] modifiers;
 		lock (_Gate)
@@ -278,12 +278,12 @@ internal sealed partial class CustomBuilds
 		foreach (var modifier in modifiers)
 		{
 			var prepared = modifier.Prepared;
-			if (string.Equals(prepared.Document.Id, profileId, StringComparison.OrdinalIgnoreCase))
+			if (string.Equals(prepared.Document.Id, profileId, StringComparison.OrdinalIgnoreCase) && (branch is null || modifier.Branch is null || modifier.Branch == branch))
 			{
 				prepared = WithVersions(WithoutRestored(prepared), moved);
 			}
 
-			// Another profile only comes along if it was a package of all profiles.
+			// Another profile or branch only comes along if it was a package of all profiles.
 			if (before == next || TryLook(prepared, retry: false).Build == next)
 			{
 				await modifier.ReloadAsync(before, next, proxy, prepared).ConfigureAwait(false);
@@ -304,6 +304,7 @@ internal sealed partial class CustomBuilds
 		private volatile bool _IsClosed;
 
 		public LoadedProfile Prepared => _Prepared;
+		public string? Branch => listener.Branch;
 
 		public ModifierListener Listener => _IsClosed ? ModifierListener.None : listener;
 		public bool IsContinuous => _Living!.IsContinuous;

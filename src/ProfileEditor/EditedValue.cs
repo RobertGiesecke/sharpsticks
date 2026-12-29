@@ -1,0 +1,135 @@
+using System.Collections.Immutable;
+using System.Globalization;
+using SharpSticks.Profiles;
+
+namespace SharpSticks.ProfileEditor;
+
+/// <summary>Which value of the profile a field of the page is for.</summary>
+public static class EditedValue
+{
+	private const string ValuesPart = "values";
+	private const string ZoneField = "zone-";
+
+	/// <summary>The path as in <see cref="ProfileChange.Path"/>. Empty for a field that isn't known here.</summary>
+	/// <param name="isPrecision">The fields of a blend show its precision curve and not the normal one.</param>
+	public static ImmutableArray<string> PathOf(Workspace work, string? elementId, bool isPrecision = false)
+	{
+		if (elementId is null)
+		{
+			return [];
+		}
+
+		if (elementId == "pf-name")
+		{
+			return ["name"];
+		}
+
+		var document = work.Document;
+		foreach (var id in document.Computed?.Keys ?? [])
+		{
+			if (Setting(ComputedInputs.Path(id)) is { } setting)
+			{
+				return ["computed", id, ValuesPart, setting];
+			}
+		}
+
+		foreach (var id in document.Curves?.Keys ?? [])
+		{
+			if (Setting($"curves.{id}") is { } setting)
+			{
+				return ["curves", id, ValuesPart, setting];
+			}
+		}
+
+		if (work.Step is { } step && elementId.StartsWith(CustomText.FieldId(CustomSteps.Path(document, step)), StringComparison.Ordinal))
+		{
+			return [step.IsOfMode ? "layers" : "routes", step.Owner, CustomSteps.NameOf(step.List)];
+		}
+
+		if (work.Route is not { } route)
+		{
+			return [];
+		}
+
+		var index = document.Routes.OrEmpty().IndexOf(route).ToString(CultureInfo.InvariantCulture);
+		if (Setting($"routes[{index}].modifier") is { } own)
+		{
+			return ["routes", route.Id, "modifier", ValuesPart, own];
+		}
+
+		// Steps have no ids, so a list of them only changes as a whole.
+		foreach (var list in new[] { StepsOf.Press, StepsOf.Release })
+		{
+			if (elementId.StartsWith(CustomText.FieldId($"routes[{index}].{CustomSteps.NameOf(list)}["), StringComparison.Ordinal))
+			{
+				return ["routes", route.Id, CustomSteps.NameOf(list)];
+			}
+		}
+
+		return elementId switch
+		{
+			"p-max" => Curve("max"),
+			"p-exponent" => Curve("exponent"),
+			"p-linear" => Curve("linearShare"),
+			"p-saturation" => Curve("saturation"),
+			"shared-name" => Modifier(route) is ["curves", ..] shared ? [..shared, "name"] : [],
+			"side-name" => Side(route, isPrecision) is ["curves", _] shared ? [..shared, "name"] : [],
+			"p-deadzone" => ["routes", route.Id, "source", "deadzone"],
+			"p-scale" => ["routes", route.Id, "scale"],
+			"p-offset" => ["routes", route.Id, "offset"],
+			"p-sensitivity" => ["routes", route.Id, "sensitivity"],
+			_ => route is ZonesRouteDto zones ? Zone(zones, elementId) : [],
+		};
+
+		ImmutableArray<string> Curve(string setting) => Side(route, isPrecision) is { IsEmpty: false } side ? [..side, setting] : [];
+
+		// The settings inside a setting, such as the exponent of a curve, belong to it.
+		string? Setting(string path)
+		{
+			var start = CustomText.FieldId($"{path}.{ValuesPart}.");
+			if (!elementId.StartsWith(start, StringComparison.Ordinal))
+			{
+				return null;
+			}
+
+			var rest = elementId[start.Length..];
+			return rest.IndexOf('-') is >= 0 and var end ? rest[..end] : rest;
+		}
+
+		// The curve that the fields show: the route's modifier, or one side of it if it is a blend.
+		ImmutableArray<string> Side(RouteDto of, bool precision)
+		{
+			var path = Modifier(of);
+			var modifier = RouteModifier.Get(of);
+			if (modifier is CurveReferenceDto shared)
+			{
+				modifier = document.Curves?.GetValueOrDefault(shared.Curve);
+			}
+
+			return modifier is not BlendedCurveDto blend ? path
+				: (precision ? blend.Precision : blend.Normal) is CurveReferenceDto side ? ["curves", side.Curve]
+				: [..path, precision ? "precision" : "normal"];
+		}
+	}
+
+	private static ImmutableArray<string> Modifier(RouteDto route) => !RouteModifier.Has(route) ? []
+		: RouteModifier.Get(route) is CurveReferenceDto shared ? ["curves", shared.Curve]
+		: ["routes", route.Id, "modifier"];
+
+	/// <param name="elementId">Such as <c>zone-0-from</c>.</param>
+	private static ImmutableArray<string> Zone(ZonesRouteDto route, string elementId)
+	{
+		if (!elementId.StartsWith(ZoneField, StringComparison.Ordinal) || elementId[ZoneField.Length..].Split('-') is not [var number, var field]
+		    || !int.TryParse(number, NumberStyles.None, CultureInfo.InvariantCulture, out var index) || index >= route.Zones.Length)
+		{
+			return [];
+		}
+
+		return field switch
+		{
+			"from" => ["routes", route.Id, "zones", route.Zones[index].Id, "min"],
+			"to" => ["routes", route.Id, "zones", route.Zones[index].Id, "max"],
+			_ => [],
+		};
+	}
+}

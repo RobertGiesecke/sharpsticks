@@ -56,13 +56,18 @@ internal sealed class Scenario : IDisposable
 		foreach (var throttle in _Throttles) throttle.Dispose();
 	}
 
-	public static ImmutableArray<string> Names { get; } = ["comprehensive", "flight-typical", "large-layered"];
+	public static ImmutableArray<string> Names { get; } = 
+		["comprehensive", "flight-typical", "large-layered", "states-1", "states-20", "custom-20"];
 
 	public static Scenario Create(string name) => name switch
 	{
 		"comprehensive" => Comprehensive(),
 		"flight-typical" => FlightTypical(),
 		"large-layered" => LargeLayered(),
+		"states-1" => FlightTypical(name, "flight-typical and one zone", static (_, throttle) => [throttle.BindAxis(Axis.X).InZone(0.3, 0.6)]),
+		"states-20" => FlightTypical(name, "flight-typical and 20 states: zones, toggles, inverted buttons", States),
+		"custom-20" => FlightTypical(name, "flight-typical and 20 zones from a class of the profile's own", static (stick, throttle) =>
+			[..Enumerable.Range(0, 20).Select(number => new CustomZone((number % 2 == 0 ? (JoystickDevice)stick : throttle).BindAxis((Axis)(number % 4)), number * 0.02, 0.6))]),
 		_ => throw new ArgumentException($"Unknown scenario '{name}'. Known: {string.Join(", ", Names)}"),
 	};
 
@@ -188,14 +193,51 @@ internal sealed class Scenario : IDisposable
 			});
 	}
 
+	/// <summary>8 zones, 6 toggles and 6 inverted buttons, some of them in each other.</summary>
+	private static ImmutableArray<IButtonSource> States(BenchStick stick, BenchThrottle throttle)
+	{
+		var zones = Enumerable.Range(0, 8).Select(number => throttle.BindAxis((Axis)(number % 4)).InZone(number * 0.05, 0.6)).ToArray();
+		return
+		[
+			..zones,
+			..Enumerable.Range(1, 4).Select(button => stick.BindButton(button).Toggled()),
+			zones[0].Toggled(), zones[1].Toggled(),
+			..Enumerable.Range(5, 6).Select(button => stick.BindButton(button).Inverted()),
+		];
+	}
+
+	/// <summary>What <see cref="AxisZoneState"/> does, written as a computed source of the user's own.</summary>
+	private sealed record CustomZone(IAxisSource Axis, double Min, double Max) : IComputedButtonSource
+	{
+		public void FillDevices(ICollection<int> deviceIds) => Axis.FillDevices(deviceIds);
+
+		public IRuntimeButtonSource CreateRuntimeSource<TInputDevice>(IRuntimeContext<TInputDevice> context)
+			where TInputDevice : JoystickDevice => new Runtime(context.RegisterAxisSource(Axis), Min, Max);
+
+		private sealed class Runtime(AxisSourceSlot axis, double min, double max) : IRuntimeButtonSource
+		{
+			private bool _IsOn;
+
+			public bool IsPressed(InputFrame frame)
+			{
+				var value = frame.GetAxisValue(axis);
+				var margin = _IsOn ? AxisZoneState.DefaultMargin : 0;
+				return _IsOn = value >= min - margin && value <= max + margin;
+			}
+		}
+	}
+
 	/// <summary>A common HOTAS profile: 8 curved axes and 48 buttons into one vJoy.</summary>
-	private static Scenario FlightTypical()
+	private static Scenario FlightTypical(
+		string name = "flight-typical",
+		string description = "stick + throttle -> 1 output; 8 curved axes, 48 buttons",
+		Func<BenchStick, BenchThrottle, ImmutableArray<IButtonSource>>? more = null)
 	{
 		var stick = Stick(1, 32);
 		var throttle = Throttle(2, 16);
 		return Build(
-			"flight-typical",
-			"stick + throttle -> 1 output; 8 curved axes, 48 buttons",
+			name,
+			description,
 			[stick],
 			[throttle],
 			outputCount: 1,
@@ -215,6 +257,8 @@ internal sealed class Scenario : IDisposable
 					routes.Add(stick.BindButton(button).RouteTo(output.BindButton(button)));
 				for (var button = 1; button <= 16; button++)
 					routes.Add(throttle.BindButton(button).RouteTo(output.BindButton(32 + button)));
+				if (more is not null)
+					routes.AddRange(more(stick, throttle).Select((source, index) => source.RouteTo(output.BindButton(49 + index))));
 				return routes.ToImmutable();
 			});
 	}

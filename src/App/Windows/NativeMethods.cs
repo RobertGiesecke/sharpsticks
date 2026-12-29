@@ -178,5 +178,12 @@ internal static unsafe partial class NativeMethods
 	public static partial bool SetForegroundWindow(nint window);
 
 	[LibraryImport("user32")]
+	[return: MarshalAs(UnmanagedType.Bool)]
+	public static partial bool AllowSetForegroundWindow(uint processId);
+
+	[LibraryImport("user32")]
+	public static partial uint GetWindowThreadProcessId(nint window, out uint processId);
+
+	[LibraryImport("user32")]
 	public static partial int GetSystemMetrics(int index);
 }

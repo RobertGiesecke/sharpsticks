@@ -39,7 +39,7 @@ public sealed class TelemetryReporter : IDisposable
 	private readonly ITimeSource _Time;
 	private readonly TelemetrySink _Sink;
 	private readonly ImmutableArray<RuntimeControl> _RuntimeControls;
-	private readonly ImmutableArray<object?> _RuntimeComputed;
+	private readonly ITraceableRuntime _Runtime;
 	private readonly Dictionary<string, TelemetryRoute> _Routes;
 	private readonly ImmutableArray<JsonEncodedText> _LayerNames;
 	private readonly ArrayBufferWriter<byte> _Buffer = new(4096);
@@ -72,7 +72,7 @@ public sealed class TelemetryReporter : IDisposable
 	internal TelemetryReporter(ITraceableRuntime runtime, ImmutableArray<RouteOrigin> origins, TelemetrySink sink)
 	{
 		_RuntimeControls = runtime.Controls;
-		_RuntimeComputed = runtime.ComputedSources;
+		_Runtime = runtime;
 		_Trace = runtime.EnableTrace();
 		_Frame = _Trace.CreateFrame();
 		_Time = runtime.TimeSource;
@@ -231,7 +231,7 @@ public sealed class TelemetryReporter : IDisposable
 		_HasTaps = false;
 		if (watch.Controls)
 		{
-			_Controls ??= new(_RuntimeControls, Aliases, UnusedDevices, ComputedControls());
+			_Controls ??= new(_RuntimeControls, Aliases, UnusedDevices, ComputedControls(), _Runtime.Conditions);
 			_Controls.Restart();
 		}
 
@@ -242,11 +242,14 @@ public sealed class TelemetryReporter : IDisposable
 		], _WatchesControls);
 	}
 
-	/// <summary>The ids of the computed sources with their numbers in the runtime. Equal ones have the same number.</summary>
-	private ImmutableArray<(string Id, int Number)> ComputedControls() =>
+	/// <summary>
+	/// The ids of the computed sources with the controls that have their values. Equal ones have the same, and a state
+	/// that is just a button or a program has that one.
+	/// </summary>
+	private ImmutableArray<(string Id, RuntimeControl Control)> ComputedControls() =>
 	[
-		..ComputedSources.Select(source => (source.Id, Number: _RuntimeComputed.IndexOf(source.Source, EqualityComparer<object?>.Default)))
-			.Where(static source => source.Number >= 0),
+		..ComputedSources.Select(source => (source.Id, Control: _Runtime.FindControl(source.Source)))
+			.Where(static source => source.Control is not null).Select(static source => (source.Id, source.Control!.Value)),
 	];
 
 	private void SendControls(long now)

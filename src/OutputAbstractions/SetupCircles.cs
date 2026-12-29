@@ -1,0 +1,452 @@
+using SharpSticks.InputSynthesis.Keyboard;
+using SharpSticks.InputSynthesis.Mouse;
+
+namespace SharpSticks.OutputAbstractions;
+
+/// <summary>What Build does about a setup that may set itself off again and again.</summary>
+public enum PossibleCircles
+{
+	/// <summary>Write it to the error output once and go on.</summary>
+	Report,
+
+	/// <summary>Fail, for example in a test.</summary>
+	Throw,
+
+	Ignore,
+}
+
+/// <summary>Something that a setup both sends and reads. See <c>BuildOptions.ReadBack</c>.</summary>
+public union ReadBackControl(Key, OutputMouseButton, MouseAxis, OutputButtonBinding, OutputAxisBinding)
+{
+	// Everybody writes keys by name, and C# doesn't go through Key on its own.
+	public static implicit operator ReadBackControl(NamedKey key) => (Key)key;
+}
+
+/// <summary>What was read while a runtime was made: by a source from other ones, or by the modifier of a route.</summary>
+internal sealed class SourceReads
+{
+	public List<(object Reader, object Read)> All { get; } = [];
+
+	/// <summary>The one that is being made. Null for a route, whose own source is known anyway.</summary>
+	public object? Reader { get; set; }
+
+	public void Add(object read)
+	{
+		if (Reader is { } reader)
+		{
+			All.Add((reader, read));
+		}
+	}
+}
+
+/// <summary>
+/// Finds setups that lead back to themselves. The profiles find the same in what they have stored, see the
+/// validator there.
+/// </summary>
+internal sealed class SetupCircles
+{
+	/// <summary>The main one first.</summary>
+	public required IReadOnlyList<Layer> Layers { get; init; }
+
+	public required ImmutableArray<LayerCycleRoute> Cycles { get; init; }
+	public required ImmutableArray<LayerHoldRoute> Holds { get; init; }
+
+	/// <summary>All routes with the numbers of their layers.</summary>
+	public required ImmutableArray<LayerRoute<IRoute>> Routes { get; init; }
+
+	/// <summary>Null for an id that isn't connected.</summary>
+	public required Func<int, JoystickDevice?> InputDevice { get; init; }
+
+	public required ImmutableArray<uint> OutputDeviceIds { get; init; }
+
+	/// <summary>What can be said before any output is opened: nothing in it depends on classes written by somebody else.</summary>
+	public IEnumerable<FoundCircle> FindModesAndSelfRoutes()
+	{
+		foreach (var entry in Routes)
+		{
+			if (IsRouteToItself(entry, out var control))
+			{
+				yield return new() { Code = FoundCircle.RouteSelf, Text = CircleText.RouteSelf(control.Name), Ids = [control.Id] };
+			}
+		}
+
+		var modes = ModeCircles.Find(
+		[
+			..Layers.Select((layer, index) => new CircleMode
+			{
+				Id = layer.Name, Name = layer.Name, Base = index == 0 ? -1 : LayerId(layer.BaseLayer ?? Layer.Main),
+				OnEnter = [..Steps(layer.OnActivated)], OnLeave = [..Steps(layer.OnDeactivated)],
+			}),
+		]);
+		foreach (var circle in modes)
+		{
+			yield return circle;
+		}
+	}
+
+	private int LayerId(LayerReference reference)
+	{
+		for (var index = 0; index < Layers.Count; index++)
+		{
+			if (LayerReference.LayerNameComparer.Equals(Layers[index], reference))
+			{
+				return index;
+			}
+		}
+
+		throw new InvalidOperationException($"Unknown layer '{reference.LayerName}'.");
+	}
+
+	private IEnumerable<ModeStep> Steps(ImmutableArray<IMacroAction> actions)
+	{
+		foreach (var action in actions.IsDefault ? [] : actions)
+		{
+			switch (action)
+			{
+				case Macros.ActivateLayerAction activate:
+					yield return new(ModeStepKind.Activate, [LayerId(activate.Layer)]);
+					break;
+				case Macros.DeactivateLayerAction deactivate:
+					yield return new(ModeStepKind.Deactivate, [LayerId(deactivate.Layer)]);
+					break;
+				case Macros.CycleLayersAction cycle:
+					yield return new(ModeStepKind.Cycle, [..cycle.Layers.Select(LayerId)]);
+					break;
+				case Macros.PressAction or Macros.ReleaseAction or Macros.KeyAction or Macros.MouseButtonAction
+					or Macros.ScrollAction or Macros.MoveMouseAction or Macros.MoveMouseToAction:
+					break;
+				default:
+					yield return new(ModeStepKind.Wait, []);
+					break;
+			}
+		}
+	}
+
+	private static bool IsRouteToItself(LayerRoute<IRoute> entry, out CircleControl control)
+	{
+		control = null!;
+		if (entry is not { LayerId: 0, Route: ButtonToTargetRoute { Source: KeyBinding or MouseButtonBinding } route })
+		{
+			return false;
+		}
+
+		if (route.Source switch
+		    {
+			    KeyBinding key => CircleControl.Of(key.Key),
+			    MouseButtonBinding button => CircleControl.Of((OutputMouseButton)button.Button.Index),
+			    _ => null,
+		    } is not { } read
+		    || SentBy(route.Target) is not { } sent || sent.Id != read.Id)
+		{
+			return false;
+		}
+
+		control = sent;
+		return true;
+	}
+
+	/// <summary>What goes through something that is sent and read again.</summary>
+	/// <param name="reads">What the runtime saw while it was made.</param>
+	/// <param name="readBack">What is meant to be read again.</param>
+	public List<FoundCircle> FindCascades(SourceReads reads, ImmutableArray<ReadBackControl> readBack)
+	{
+		using var check = new CascadeCheck();
+		var parts = new Dictionary<object, int>();
+		HashSet<object> readers = [..reads.All.Select(static read => read.Reader)];
+
+		// Nearly all setups end here: they read nothing that they could send.
+		var sources = Routes.Select(static entry => SourceOf(entry.Route)).Concat(reads.All.Select(static read => read.Read))
+			.Concat(Cycles.Select(static cycle => cycle.Source)).Concat(Holds.Select(static hold => hold.Source));
+		if (!sources.Any(CanBeSent))
+		{
+			return [];
+		}
+
+		int[] modes = [..Layers.Select(layer => check.AddMode(layer.Name, layer.Name))];
+		// The runtime merges routes that are equal, so they are found by that.
+		var readsOfRoutes = new Dictionary<object, List<object>>();
+		foreach (var (reader, read) in reads.All)
+		{
+			if (reader is IRoute)
+			{
+				(readsOfRoutes.TryGetValue(reader, out var list) ? list : readsOfRoutes[reader] = []).Add(read);
+				continue;
+			}
+
+			foreach (var node in NodesOf(read))
+			{
+				check.Reads(PartOf(reader), node);
+			}
+		}
+
+		foreach (var cycle in Cycles)
+		{
+			foreach (var layer in cycle.Layers)
+			{
+				Switch(cycle.Source, LayerId(layer));
+			}
+		}
+
+		foreach (var hold in Holds)
+		{
+			Switch(hold.Source, LayerId(hold.Layer));
+		}
+
+		// The main one is always on, so its steps run only once.
+		for (var layer = 1; layer < Layers.Count; layer++)
+		{
+			var mode = layer;
+			if (LayerId(Layers[mode].BaseLayer ?? Layer.Main) is > 0 and var parent)
+			{
+				check.Includes(modes[mode], modes[parent]);
+			}
+
+			AddSteps(Layers[mode].OnActivated, isLeaving: false);
+			AddSteps(Layers[mode].OnDeactivated, isLeaving: true);
+
+			void AddSteps(ImmutableArray<IMacroAction> actions, bool isLeaving) =>
+				AddActions(actions, control => check.Sends(modes[mode], control, isLeaving), (other, isOn) =>
+				{
+					if (isOn && other != mode)
+					{
+						check.Enters(modes[mode], modes[other]);
+					}
+				});
+		}
+
+		foreach (var entry in Routes)
+		{
+			if (IsRouteToItself(entry, out _))
+			{
+				continue;
+			}
+
+			int[] from = [..readsOfRoutes.GetValueOrDefault(entry.Route, []).Prepend(SourceOf(entry.Route)).SelectMany(NodesOf)];
+			if (from.Length == 0)
+			{
+				continue;
+			}
+
+			switch (entry.Route)
+			{
+				case ButtonToTargetRoute route when SentBy(route.Target) is { } control:
+					Send(check.AddControl(control));
+					break;
+				case AxisZoneRoute route when SentBy(route.Target) is { } control:
+					Send(check.AddControl(control));
+					break;
+				case AxisRoute route:
+					Send(check.AddControl(CircleControl.OfOutput($"{route.OutputBinding.OutputDeviceId}", $"output {route.OutputBinding.OutputDeviceId}", route.OutputBinding.Axis)));
+					break;
+				case AxisToMouseRoute route:
+					Send(check.AddControl(CircleControl.Of(route.Direction)));
+					break;
+				case AxisToScrollRoute route when CircleControl.Of(route.Axis) is { } control:
+					Send(check.AddControl(control));
+					break;
+				case ButtonMacroRoute route:
+					AddActions(route.OnPress, Send, SwitchFromRoute);
+					AddActions(route.OnRelease, Send, SwitchFromRoute);
+					break;
+			}
+
+			void Send(int control)
+			{
+				foreach (var source in from)
+				{
+					check.Sends(source, control);
+				}
+			}
+
+			void SwitchFromRoute(int layer, bool isOn)
+			{
+				foreach (var source in from)
+				{
+					check.Switches(source, modes[layer], isOn);
+					// It only runs while its own layer is on, so that one ends.
+					if (isOn && entry.LayerId != 0 && entry.LayerId != layer)
+					{
+						check.Switches(source, modes[entry.LayerId], isOn: false);
+					}
+				}
+			}
+		}
+
+		return [..check.Find([..readBack.Select(static control => ControlOf(control).Id)], out _).Select(static found => found.Circle)];
+
+		int PartOf(object source)
+		{
+			if (!parts.TryGetValue(source, out var part))
+			{
+				var name = source.ToString() ?? source.GetType().Name;
+				part = check.AddPart(name, name);
+				parts.Add(source, part);
+			}
+
+			return part;
+		}
+
+		IEnumerable<int> NodesOf(object? source)
+		{
+			switch (source)
+			{
+				case KeyBinding key:
+					return [check.AddControl(CircleControl.Of(key.Key))];
+				case MouseButtonBinding button:
+					return [check.AddControl(CircleControl.Of((OutputMouseButton)button.Button.Index))];
+				case MouseAxisBinding mouse:
+					return [check.AddControl(CircleControl.Of(mouse.Axis)), ..NodesOf(mouse.Recenter)];
+				case ButtonBinding button when OutputOf(button.DeviceId) is { } output:
+					return [check.AddControl(CircleControl.OfOutput($"{output}", $"output {output}", button.ButtonNumber))];
+				case AxisBinding axis when OutputOf(axis.DeviceId) is { } output:
+					return [check.AddControl(CircleControl.OfOutput($"{output}", $"output {output}", axis.Axis))];
+				case ComputedAxisBinding binding:
+					return NodesOf(binding.Source);
+				case IComputedAxisSource or IComputedButtonSource or AxisZoneState or ToggleState or InvertedButton
+					when readers.Contains(source):
+					return [PartOf(source)];
+				default:
+					return [];
+			}
+		}
+
+		void Switch(object source, int layer)
+		{
+			foreach (var node in NodesOf(source))
+			{
+				check.Switches(node, modes[layer]);
+			}
+		}
+
+		void AddActions(ImmutableArray<IMacroAction> actions, Action<int> send, Action<int, bool> switchLayer)
+		{
+			foreach (var action in actions.IsDefault ? [] : actions)
+			{
+				foreach (var control in SentBy(action))
+				{
+					send(check.AddControl(control));
+				}
+
+				switch (action)
+				{
+					case Macros.ActivateLayerAction activate:
+						switchLayer(LayerId(activate.Layer), true);
+						break;
+					case Macros.DeactivateLayerAction deactivate:
+						switchLayer(LayerId(deactivate.Layer), false);
+						break;
+					case Macros.CycleLayersAction cycle:
+						foreach (var layer in cycle.Layers)
+						{
+							switchLayer(LayerId(layer), true);
+						}
+
+						break;
+				}
+			}
+		}
+	}
+
+	private bool CanBeSent(object? source) => source switch
+	{
+		KeyBinding or MouseButtonBinding or MouseAxisBinding => true,
+		InputBinding binding => OutputOf(binding.DeviceId) is not null,
+		_ => false,
+	};
+
+	private uint? OutputOf(int deviceId) =>
+		InputDevice(deviceId) is { } device && VirtualOutputProducts.TryGetOutput(device.ProductGuid, OutputDeviceIds, out var output) ? output : null;
+
+	private static object? SourceOf(IRoute route) => route switch
+	{
+		ButtonToTargetRoute button => button.Source,
+		AxisRoute axis => axis.Source,
+		AxisZoneRoute zone => zone.Source,
+		AxisToMouseRoute mouse => mouse.Source,
+		AxisToScrollRoute scroll => scroll.Source,
+		ButtonMacroRoute macro => macro.Binding,
+		_ => null,
+	};
+
+	private static CircleControl ControlOf(ReadBackControl control) => control switch
+	{
+		Key key => CircleControl.Of(key),
+		OutputMouseButton button => CircleControl.Of(button),
+		MouseAxis axis => CircleControl.Of(axis),
+		OutputButtonBinding button => Of(button),
+		OutputAxisBinding axis => CircleControl.OfOutput($"{axis.OutputDeviceId}", $"output {axis.OutputDeviceId}", axis.Axis),
+	};
+
+	private static CircleControl Of(OutputButtonBinding button) =>
+		CircleControl.OfOutput($"{button.OutputDeviceId}", $"output {button.OutputDeviceId}", button.ButtonNumber);
+
+	private static CircleControl? SentBy(ButtonTarget target) => target switch
+	{
+		KeyTarget key => CircleControl.Of(key.Key),
+		MouseButtonTarget button => CircleControl.Of(button.Button),
+		OutputButtonBinding button => Of(button),
+		ScrollTarget scroll => CircleControl.Of(scroll.Axis),
+		_ => null,
+	};
+
+	/// <summary>What a step presses or moves. One that lets go of something starts nothing.</summary>
+	private static IEnumerable<CircleControl> SentBy(IMacroAction action)
+	{
+		switch (action)
+		{
+			case Macros.PressAction press:
+				return [Of(press.Button)];
+			case Macros.KeyAction { Down: true } key:
+				return [CircleControl.Of(key.Key)];
+			case Macros.MouseButtonAction { Down: true } button:
+				return [CircleControl.Of(button.Button)];
+			case Macros.ScrollAction scroll when CircleControl.Of(scroll.Axis) is { } wheel:
+				return [wheel];
+			case Macros.MoveMouseAction move:
+				return [..move.Dx == 0 ? [] : new[] { CircleControl.Of(MouseAxis.X) }, ..move.Dy == 0 ? [] : new[] { CircleControl.Of(MouseAxis.Y) }];
+			case Macros.MoveMouseToAction:
+				return [CircleControl.Of(MouseAxis.X), CircleControl.Of(MouseAxis.Y)];
+			case Macros.ReleaseAction or Macros.KeyAction or Macros.MouseButtonAction or Macros.ScrollAction:
+				return [];
+			default:
+				// A step written by somebody else at least says which output buttons it uses.
+				var outputs = new List<OutputButtonBinding>();
+				action.FillOutputs(outputs);
+				return outputs.Select(Of);
+		}
+	}
+}
+
+/// <summary>Remembers what was opened, so that a Build that fails can close it.</summary>
+internal sealed class TrackingHostInput(IHostInputFactory hostInput) : IHostInputFactory, IDisposable
+{
+	private readonly List<IDisposable> _Opened = [];
+
+	public MouseDevice? OpenMouse() => Track(hostInput.OpenMouse());
+
+	public KeyboardDevice? OpenKeyboard() => Track(hostInput.OpenKeyboard());
+
+	public IRuntimeCondition? OpenProcessCondition(ProcessCondition condition) => Track(hostInput.OpenProcessCondition(condition));
+
+	public IRuntimeCondition? OpenProcessCondition(ProcessCondition condition, EventWaitHandle changed) =>
+		Track(hostInput.OpenProcessCondition(condition, changed));
+
+	private T? Track<T>(T? opened) where T : class, IDisposable
+	{
+		if (opened is not null)
+		{
+			_Opened.Add(opened);
+		}
+
+		return opened;
+	}
+
+	/// <summary>Only for a Build that fails. After one that doesn't, all of it belongs to the runtime.</summary>
+	public void Dispose()
+	{
+		foreach (var opened in _Opened)
+		{
+			opened.Dispose();
+		}
+	}
+}

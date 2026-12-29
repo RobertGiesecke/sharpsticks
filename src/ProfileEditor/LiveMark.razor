@@ -1,0 +1,31 @@
+@* The live mark of a row, the same in every list and picker: a bar for an axis, a dot for what is pressed or not. Without live values both are empty. *@
+@*TODO: a hat direction gets a ring with a tick at its direction, once hats are shown (DESIGN.md, "The live mark of a row"). *@
+@if (IsButton)
+{
+	<span class="live-dot @(Style is null ? null : "lit")" aria-hidden="true"></span>
+}
+else
+{
+	<span class="live-bar @Class" aria-hidden="true">@if (Style is not null)
+		{
+			<i style="@Style"></i>
+		}</span>
+}
+
+@code {
+	/// <summary>The style of a button that is pressed.</summary>
+	internal const string Lit = "lit";
+
+	/// <summary>The class of the bar in its pane.</summary>
+	[Parameter] public string? Class { get; set; }
+
+	/// <summary>See <see cref="Of"/>.</summary>
+	[Parameter, EditorRequired] public bool IsButton { get; set; }
+
+	/// <summary>What fills the bar, see <see cref="LiveBar.OfAxis"/>, or <see cref="Lit"/>. Null if nothing does.</summary>
+	[Parameter, EditorRequired] public string? Style { get; set; }
+
+	/// <summary>Whether it is shown as a dot.</summary>
+	/// <param name="shown">An input, an output, or a route, which shows its input.</param>
+	internal static bool Of(object? shown) => shown is ButtonSourceDto or ButtonTargetDto or ButtonRouteDto or MacroRouteDto;
+}

@@ -305,7 +305,6 @@ public sealed record MergeChange
 /// Compares what was done on two sides since a common state. What only one side changed goes together.
 /// What both changed to different values is for the user to decide (library design, section 6c).
 /// </summary>
-//TODO: the hint for two new routes to the same output, which don't contradict each other but may not be meant.
 public static class ProfileMerge
 {
 	/// <param name="baseline">The last state that both sides had in common.</param>

@@ -286,6 +286,7 @@ public sealed partial class CustomBuildTests : IDisposable
 		_Builds.Unfollow(this);
 		var builds = _Sdk.Builds;
 		File.AppendAllText(file, "again");
+		// Nothing says that nothing happens. If this is too short on a busy PC, the test only misses a mistake.
 		await Task.Delay(1000, TestContext.Current.CancellationToken);
 		Assert.Equal(builds, _Sdk.Builds);
 	}
@@ -774,10 +775,12 @@ public sealed partial class CustomBuildTests : IDisposable
 				return Task.FromResult(new ScriptProcessResult());
 			}
 
-			var id = System.Xml.Linq.XDocument.Load(project).Descendants("PackageId").Single().Value;
-			var version = command.Arguments.Single(static argument => argument.StartsWith("-p:PackageVersion=", StringComparison.Ordinal)).Split('=')[1];
+			var id = project.EndsWith(".cs", StringComparison.Ordinal) ? Given("PackageId") : System.Xml.Linq.XDocument.Load(project).Descendants("PackageId").Single().Value;
+			var version = Given("PackageVersion");
 			Write(Path.Combine(command.Arguments[^1], $"{id}.{version}.nupkg"), string.Empty);
 			return Task.FromResult(new ScriptProcessResult());
+
+			string Given(string name) => command.Arguments.Single(argument => argument.StartsWith($"-p:{name}=", StringComparison.Ordinal)).Split('=')[1];
 		}
 
 		private static void Write(string path, string text)

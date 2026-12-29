@@ -148,6 +148,15 @@ internal sealed class MacroEngine : IDisposable
 		_ScheduledLayerHooks[_ScheduledLayerHookCount++] = layerId;
 	}
 
+	/// <summary>Buttons that were down in the engine that this one replaces are no new presses.</summary>
+	public void TakeTriggers(MacroEngine previous)
+	{
+		foreach (var route in _Routes)
+		{
+			route.WasPressedLastFrame = previous._Routes.Any(old => old.WasPressedLastFrame && Equals(old.Route!.Binding, route.Route!.Binding));
+		}
+	}
+
 	public void CancelInactive(ImmutableArray<bool> previous, ImmutableArray<bool> next)
 	{
 		for (var index = 0; index < _Routes.Length; index++)

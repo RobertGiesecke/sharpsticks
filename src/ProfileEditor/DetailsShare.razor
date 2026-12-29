@@ -12,8 +12,8 @@ else
 		<label class="d" for="@FieldId">Share as</label>
 		<input class="f" id="@FieldId" title="The name other routes find it by. (Enter to share, Escape to cancel)" value="@_Name" autocomplete="off" spellcheck="false"
 		       aria-invalid="@(problem is null ? null : "true")" @oninput="args => { _Name = (string?)args.Value ?? string.Empty; }" @onkeydown="OnKey"/>
-		<button class="b" id="@(Id)-ok" data-action="Share under this name" disabled="@(problem is not null)" @onclick="Share">Share</button>
-		<button class="b" id="@(Id)-cancel" data-action="Cancel sharing" @onclick="Cancel">Cancel</button>
+		<button class="b" id="@(Id)-ok" data-action="Share under this name" title="Other routes can use it then. (Enter)" disabled="@(problem is not null)" @onclick="Share">Share</button>
+		<button class="b" id="@(Id)-cancel" data-action="Cancel sharing" title="Keep it for this route only. (Esc)" @onclick="Cancel">Cancel</button>
 		@if (problem is not null)
 		{
 			<span class="bad small" id="@(FieldId)-problem" role="alert">@problem</span>

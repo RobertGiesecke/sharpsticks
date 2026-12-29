@@ -20,6 +20,25 @@ internal sealed record ExtensionRecord
 	public SourceRecord Source(string id) => Sources.GetValueOrDefault(id.ToLowerInvariant()) ?? new();
 
 	public ExtensionRecord With(string id, SourceRecord source) => this with { Sources = Sources.SetItem(id.ToLowerInvariant(), source) };
+
+	/// <summary>The packages that were made of a script. By package id in lower case.</summary>
+	public ImmutableSortedDictionary<string, ScriptRecord> Scripts { get; init; } = ImmutableSortedDictionary<string, ScriptRecord>.Empty;
+
+	public ScriptRecord? Script(string id) => Scripts.GetValueOrDefault(id.ToLowerInvariant());
+
+	public ExtensionRecord WithScript(string id, ScriptRecord script) => this with { Scripts = Scripts.SetItem(id.ToLowerInvariant(), script) };
+}
+
+internal sealed record ScriptRecord
+{
+	/// <summary>The whole path of the .cs file.</summary>
+	public required string Path { get; init; }
+
+	/// <summary>The newest version that was made of it.</summary>
+	public required string Version { get; init; }
+
+	/// <summary>The text that <see cref="Version"/> was made of.</summary>
+	public required string Content { get; init; }
 }
 
 internal sealed record SourceRecord

@@ -49,6 +49,13 @@ public sealed class ProfileRuntime<TInputDevice, TOutputDevice> : IDisposable
 		};
 	}
 
+	/// <summary>
+	/// Starts in the mode that an earlier state of the profile was in, if there still is one with this id. Call it
+	/// before <see cref="ReportTo"/>, after the other one has ended and before it is disposed.
+	/// </summary>
+	public void ContinueFrom(ProfileRuntime<TInputDevice, TOutputDevice> previous) =>
+		((ITraceableRuntime)_Runtime).ContinueFrom((ITraceableRuntime)previous._Runtime);
+
 	/// <summary>Runs until cancelled. Releases every key and mouse button that is still held.</summary>
 	public void Run(CancellationToken cancellationToken)
 	{
@@ -150,6 +157,15 @@ public static class ProfileRuntime
 
 		// Kept away from the runtime, which would close them. Its loop shouldn't wake up for them either.
 		var usedIds = compiled.UsedDevices.Select(alias => deviceIds[alias]).ToHashSet();
+		var isWatch = typeof(TOutputDevice) == typeof(WatchOutputDevice);
+		var unusedStates = compiled.UnusedStates;
+		if (isWatch)
+		{
+			// All it does is show values, so it reads everything that is there.
+			unusedStates = [..unusedStates.Where(state => DevicesOf(state).IsSubsetOf(connectedIds))];
+			usedIds.UnionWith(unusedStates.SelectMany(DevicesOf));
+		}
+
 		var aliases = deviceIds.ToImmutableDictionary(static device => device.Value, static device => device.Key);
 		ImmutableArray<JoystickDevice> unused =
 			[..connected.Where(device => aliases.ContainsKey(device.DeviceId) && !usedIds.Contains(device.DeviceId))];
@@ -167,7 +183,18 @@ public static class ProfileRuntime
 			MainLayer = compiled.MainLayer,
 			Layers = compiled.Layers,
 			Routes = compiled.Routes,
+			// They are among the problems of the profile already, with the names that it has for everything.
+			PossibleCircles = PossibleCircles.Ignore,
+			UnusedStates = unusedStates,
+			ReadsUnusedStates = isWatch,
 		});
 		return new(runtime, heldInputs, compiled.Origins, aliases, unused) { ComputedSources = compiled.ComputedSources };
+
+		static HashSet<int> DevicesOf(IButtonSource source)
+		{
+			var devices = new HashSet<int>();
+			source.FillDevices(devices);
+			return devices;
+		}
 	}
 }

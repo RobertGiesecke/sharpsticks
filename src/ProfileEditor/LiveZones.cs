@@ -21,7 +21,11 @@ public readonly record struct ZoneStrip(double Left, double Right)
 	};
 
 	public double Lowest => Math.Min(Left, Right);
+	public double Highest => Math.Max(Left, Right);
 	public double Middle => (Left + Right) / 2.0;
+
+	/// <summary>How much the value changes over a distance in the drawing.</summary>
+	public double Distance(double x) => x / Width * (Right - Left);
 
 	public double X(double value) => Start + Math.Clamp((value - Left) / (Right - Left), 0.0, 1.0) * Width;
 	public double ValueAt(double x) => Left + Math.Clamp((x - Start) / Width, 0.0, 1.0) * (Right - Left);

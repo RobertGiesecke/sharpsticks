@@ -1,0 +1,141 @@
+// What the pictures of devices need from the browser and C# can't do there: scaling a photo down on a canvas, and
+// taking a file that was dropped, pasted or chosen. Zones, and everything else, are in PicturesPane.razor.
+
+// The address of each picture that was loaded, by its file name. A name stands for its content, so it never changes.
+const urls = new Map();
+
+// The app wants the token for the pictures as for everything else. In a header, so that it is in no address.
+const headers = () => ({ Authorization: `Bearer ${localStorage.getItem('sharpsticks.token') ?? ''}` });
+
+/** The address to show a picture with. Null if the app doesn't have it. */
+export async function show(name) {
+    if (!urls.has(name)) {
+        urls.set(name, fetch(`pictures/${name}`, { headers: headers() })
+            .then((reply) => reply.ok ? reply.blob() : null)
+            .then((blob) => blob && URL.createObjectURL(blob))
+            .catch(() => null));
+    }
+
+    const url = await urls.get(name);
+    if (!url) {
+        // The next one who asks tries again.
+        urls.delete(name);
+    }
+
+    return url;
+}
+
+/** Scales a picture down, stores it as WebP in the app, and says what it is called there. */
+async function keep(file, maxSide, maxBytes) {
+    let bitmap;
+    try {
+        bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
+    } catch {
+        return { message: `“${file.name || 'What was pasted'}” isn’t a picture that the browser can read.` };
+    }
+
+    const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
+    const width = Math.max(1, Math.round(bitmap.width * scale));
+    const height = Math.max(1, Math.round(bitmap.height * scale));
+    const canvas = new OffscreenCanvas(width, height);
+    const context = canvas.getContext('2d');
+    context.imageSmoothingQuality = 'high';
+    context.drawImage(bitmap, 0, 0, width, height);
+    bitmap.close();
+    let blob = await canvas.convertToBlob({ type: 'image/webp', quality: 0.85 });
+    if (blob.type !== 'image/webp') {
+        // A browser that can't write WebP gives a PNG instead, which is far too large for a photo.
+        blob = await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.85 });
+    }
+
+    if (blob.size > maxBytes) {
+        return { message: `“${file.name}” is larger than ${Math.round(maxBytes / 1048576)} MB even after it was scaled down, so it isn’t kept.` };
+    }
+
+    try {
+        const reply = await fetch('pictures', { method: 'POST', headers: headers(), body: blob });
+        const answer = await reply.json();
+        if (!reply.ok) {
+            return { message: answer.message };
+        }
+
+        urls.set(answer.file, Promise.resolve(URL.createObjectURL(blob)));
+        return { file: answer.file, width, height, name: (file.name || '').replace(/\.[^.]+$/, '') };
+    } catch {
+        return { message: 'The picture could not be sent to SharpSticks.' };
+    }
+}
+
+/**
+ * Takes the pictures that are dropped on the page, pasted, or chosen with the file field, and tells the pane
+ * about each one. Returns what ends that.
+ */
+export function watch(pane, field, dotnet, maxSide, maxBytes) {
+    const isPictures = (data) => !!data && [...data.items].some((item) => item.kind === 'file')
+        && [...data.items].every((item) => item.kind !== 'file' || item.type.startsWith('image/'));
+    const take = async (files) => {
+        for (const file of files) {
+            const kept = await keep(file, maxSide, maxBytes);
+            if (stopped) {
+                // The pane is gone, and its reference with it.
+                return;
+            }
+
+            await dotnet.invokeMethodAsync('OnPicture', kept);
+        }
+    };
+    let allowed = false;
+    let stopped = false;
+    const over = (event) => {
+        if (allowed && isPictures(event.dataTransfer)) {
+            // Without this the browser would show the file in place of the editor.
+            event.preventDefault();
+            event.dataTransfer.dropEffect = 'copy';
+            pane.classList.add('drop');
+        }
+    };
+    const leave = (event) => {
+        if (!event.relatedTarget) {
+            pane.classList.remove('drop');
+        }
+    };
+    const drop = (event) => {
+        pane.classList.remove('drop');
+        if (allowed && isPictures(event.dataTransfer)) {
+            event.preventDefault();
+            take([...event.dataTransfer.files]);
+        }
+    };
+    const paste = (event) => {
+        const files = [...(event.clipboardData?.files ?? [])].filter((file) => file.type.startsWith('image/'));
+        if (allowed && files.length > 0 && !document.querySelector('[role=dialog]')) {
+            event.preventDefault();
+            take(files);
+        }
+    };
+    const chosen = () => {
+        const files = [...field.files];
+        field.value = '';
+        take(files);
+    };
+    document.addEventListener('dragover', over);
+    document.addEventListener('dragleave', leave);
+    document.addEventListener('drop', drop);
+    document.addEventListener('paste', paste);
+    field.addEventListener('change', chosen);
+    return {
+        // Whether a device is shown that can have pictures. Without one, a dropped file is not for this pane.
+        allow(value) {
+            allowed = value;
+        },
+        stop() {
+            stopped = true;
+            allowed = false;
+            document.removeEventListener('dragover', over);
+            document.removeEventListener('dragleave', leave);
+            document.removeEventListener('drop', drop);
+            document.removeEventListener('paste', paste);
+            field.removeEventListener('change', chosen);
+        },
+    };
+}

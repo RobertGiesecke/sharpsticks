@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Runtime.CompilerServices;
 using SharpSticks.InputAbstractions;
 using SharpSticks.Profiles;
@@ -21,8 +22,14 @@ public sealed class PaneSelection
 	/// </summary>
 	public string? Device { get; private set; }
 
-	/// <summary>The name of a kept version. Null for the line "Now".</summary>
+	/// <summary>The name of a kept version, or another branch as in <see cref="VersionsView.KeyOf"/>. Null for the line "Now".</summary>
 	public string? Version { get; private set; }
+
+	/// <summary>The id of a package in the Profile tab, whose details are shown. Null while a version is selected.</summary>
+	public string? Extension { get; private set; }
+
+	/// <summary>The details of a route with a blend show its precision curve and not the normal one.</summary>
+	public bool ShowsPrecision { get; set; }
 
 	public event Action? Changed;
 
@@ -37,9 +44,18 @@ public sealed class PaneSelection
 
 	public void SelectVersion(string? version)
 	{
-		if (Version != version)
+		if (Version != version || Extension is not null)
 		{
-			Version = version;
+			(Version, Extension) = (version, null);
+			Changed?.Invoke();
+		}
+	}
+
+	public void SelectExtension(string? extension)
+	{
+		if (Extension != extension)
+		{
+			(Version, Extension) = (null, extension);
 			Changed?.Invoke();
 		}
 	}
@@ -70,7 +86,9 @@ public static class PlaceText
 			EditorTab.Routes => Route(work, place, mode),
 			EditorTab.Inputs or EditorTab.Outputs => Control(document, place),
 			EditorTab.Devices => Device(document, place.Device),
-			_ => place.Version is { } name && StoredVersion.Parse(name) is { } version
+			_ => place.Extension is { } extension ? $"Extension {extension}"
+				: VersionsView.Of(work).Branches.FirstOrDefault(branch => VersionsView.KeyOf(branch.Id) == place.Version) is { } branch ? $"Branch {branch.Name}"
+				: place.Version is { } name && StoredVersion.Parse(name) is { } version
 				? $"Version of {ProfileVersions.When(version.SavedAt.LocalDateTime, DateTime.Now)}"
 				: $"Profile {document.Name}",
 		};
@@ -146,15 +164,55 @@ public static class PlaceText
 		}
 	}
 
-	/// <summary>The first route that uses a shared curve: the details show the curve of a route.</summary>
-	//TODO: open the precision side of a blend if the curve is only used there. The details keep that choice to themselves.
+	/// <summary>
+	/// What a path such as "routes[3].modifier" is in, by the user's names, and where the page shows it. Null if the
+	/// profile has nothing there.
+	/// </summary>
+	public static (string Text, Place? Place)? OfPath(Workspace work, string path)
+	{
+		var document = work.Document;
+		var end = path.AsSpan().IndexOfAny('.', '[');
+		if (end < 0)
+		{
+			return null;
+		}
+
+		var rest = path[(end + 1)..];
+		var stop = rest.AsSpan().IndexOfAny('.', ']');
+		var name = stop < 0 ? rest : rest[..stop];
+		var index = int.TryParse(name, NumberStyles.None, CultureInfo.InvariantCulture, out var number) ? number : -1;
+		var problem = new ProfileProblem { Severity = ProblemSeverity.Warning, Code = string.Empty, Path = path, Message = string.Empty };
+		switch (path[..end])
+		{
+			case "routes" when document.Routes.OrEmpty() is var routes && index >= 0 && index < routes.Length:
+				var route = routes[index];
+				return ($"{new RouteText(document).Name(route)}, {ModeTree.Name(work.Layers, route.Layer)}", Of(work, problem with { Ids = [route.Id] }));
+			case "layers" when document.Layers.OrEmpty() is var layers && index >= 0 && index < layers.Length:
+				return ($"Steps of {ModeTree.Name(layers[index])}", Of(work, problem with { Ids = [layers[index].Id] }));
+			case "curves" when document.Curves?.GetValueOrDefault(name) is { } curve:
+				return ($"Shared modifier {SharedModifiers.Name(document, curve)}", OfCurve(work, name));
+			case ComputedInputs.Group when document.Computed?.GetValueOrDefault(name) is { } source:
+				return ($"Input {ComputedInputs.Name(source)}", Of(work, problem with { Ids = [name] }));
+			default:
+				return null;
+		}
+	}
+
+	/// <summary>Where custom types are used. Several settings of one route are one line.</summary>
+	public static IEnumerable<(string Text, Place? Place)> OfUses(Workspace work, IEnumerable<CustomUse> uses) =>
+		uses.Select(use => OfPath(work, use.Path) ?? (use.Path, null)).DistinctBy(static use => use.Text);
+
+	/// <summary>
+	/// The first route that uses a shared curve: the details show the curve of a route. With the part of its
+	/// modifier that has the curve, if that is not what the details show first.
+	/// </summary>
 	public static Place? OfCurve(Workspace work, string id)
 	{
 		foreach (var route in work.Document.Routes.OrEmpty())
 		{
-			if (DetailsCurves.Uses(work.Document with { Routes = [route] }, id) > 0)
+			if (DetailsCurves.IsUsedBy(work.Document, route, id))
 			{
-				return new() { Profile = work.ProfileId, Mode = route.Layer, Route = route.Id };
+				return new() { Profile = work.ProfileId, Mode = route.Layer, Route = route.Id, Stage = DetailsCurves.StageOf(work.Document, route, id) };
 			}
 		}
 

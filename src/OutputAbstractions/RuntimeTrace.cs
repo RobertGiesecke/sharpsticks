@@ -33,6 +33,15 @@ public interface ITraceableRuntime
 	/// </summary>
 	ImmutableArray<object?> ComputedSources { get; }
 
+	/// <summary>The programs that are watched.</summary>
+	ImmutableArray<IConditionSource> Conditions { get; }
+
+	/// <summary>
+	/// The control of a button, a key, a program or a computed source. A button or a key can be one that the runtime
+	/// doesn't read, and then it isn't among the <see cref="Controls"/>. Null for any other source that it doesn't have.
+	/// </summary>
+	RuntimeControl? FindControl(object source);
+
 	ITimeSource TimeSource { get; }
 
 	/// <summary>
@@ -40,6 +49,13 @@ public interface ITraceableRuntime
 	/// Only before the runtime runs, because its loop then also waits for a watcher's requests.
 	/// </summary>
 	RuntimeTrace EnableTrace();
+
+	/// <summary>
+	/// Starts in the layer that another runtime is in, if this one has it too. Only before this runtime runs, and
+	/// after the other one has ended.
+	/// </summary>
+	/// <param name="previous">The runtime that this one replaces. It has the same types of devices.</param>
+	void ContinueFrom(ITraceableRuntime previous);
 }
 
 public enum LayerChangeCause

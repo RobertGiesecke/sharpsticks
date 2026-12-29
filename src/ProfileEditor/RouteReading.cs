@@ -67,7 +67,7 @@ public static class RouteReading
 	private const double LowestThreshold = 0.001;
 
 	public static ImmutableArray<AxisUse> Uses(ProfileDocument document, RouteDto route) =>
-		[..AxisReading.SourcesOf(route).Select(input => Use(document, input, hasRange: RouteModifier.Source(route) is not null))];
+		[..AxisReading.SourcesOf(route).Select(input => Use(document, input, hasRange: RouteSources.HasRange(route)))];
 
 	/// <summary>
 	/// The axes inside the route's modifiers, such as the lever of a blend, also in the shared ones it uses.
@@ -179,6 +179,15 @@ public static class RouteReading
 			: source;
 	}
 
+	/// <summary>The same for one of the inputs of a route that has its axes in other places, see <see cref="RouteSources"/>.</summary>
+	public static AxisSourceDto? Source(ProfileDocument document, RouteDto route, string path, CustomKinds? kinds)
+	{
+		var source = RouteSources.Get(route, path);
+		return source is DeviceAxisSourceDto axis && Uses(document, route).FirstOrDefault(use => use.Input.Path == path) is { } use ? As(axis, use.Reading)
+			: source is ComputedAxisSourceDto ? ComputedInputs.AsDevice(document, source, kinds)
+			: source;
+	}
+
 	/// <summary>The same for an axis inside a modifier, such as the lever of a blend.</summary>
 	public static AxisSourceDto InModifier(ProfileDocument document, AxisSourceDto source) =>
 		source is DeviceAxisSourceDto axis ? As(axis, AxisReading.InModifier(document.Devices, axis)) : source;
@@ -274,12 +283,13 @@ public static class RouteReading
 	/// Gives the route a range of its own. That is a range of the raw travel, so an axis that rests at an end
 	/// is ignored then.
 	/// </summary>
-	public static RouteDto WithRange(ProfileDocument document, RouteDto route, AxisMode? mode) => WithSource(route, AxisUse.Main, source =>
+	/// <param name="path">See <see cref="RouteAxisSource.Path"/>.</param>
+	public static RouteDto WithRange(ProfileDocument document, RouteDto route, AxisMode? mode, string path = AxisUse.Main) => WithSource(route, path, source =>
 		source with { Mode = mode, Base = AxisReading.RestingEnd(document.Devices, source) is null ? null : AxisBase.Raw });
 
 	/// <summary>Takes the range from where the axis rests. A route without other settings then says nothing about it.</summary>
-	public static RouteDto WithRangeOfAxis(ProfileDocument document, RouteDto route) =>
-		WithChoice(document, null, WithSource(route, AxisUse.Main, static source => source with { Mode = null, Base = null }));
+	public static RouteDto WithRangeOfAxis(ProfileDocument document, RouteDto route, string path = AxisUse.Main) =>
+		WithChoice(document, null, WithSource(route, path, static source => source with { Mode = null, Base = null }));
 
 	/// <summary>
 	/// The one axis that moves a blend, as the running profile reads it. Null if the blend has several, or

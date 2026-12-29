@@ -1,0 +1,85 @@
+using System.Net;
+using SharpSticks.App;
+using SharpSticks.Profiles;
+
+namespace SharpSticks.Tests;
+
+/// <summary>What is asked of nuget.org, and what is made of its answers. Nothing here uses the network.</summary>
+public sealed class NuGetFeedTests
+{
+	private const string Index = """{ "resources": [ { "@id": "https://other.example/x", "@type": "Other/1.0" }, { "@id": "https://search.example/query", "@type": "SearchQueryService/3.5.0" } ] }""";
+
+	private static string Package(string id, string versions, string tags = $"\"{NuGetFeed.Tag}\"", string more = "\"owners\": [\"acme\"], \"description\": \"Curves.\"") =>
+		$$"""{ "id": "{{id}}", "version": "1.0.0", "versions": [{{string.Join(", ", versions.Split(' ').Select(static version => $$"""{ "version": "{{version}}" }"""))}}], "tags": [{{tags}}], {{more}} }""";
+
+	[Fact]
+	public async Task OnlyPackagesWithTheTagAreFound()
+	{
+		using var service = new Service($$"""{ "data": [ {{Package("Acme.Curves", "1.0.0 2.0.0 1.10.0")}}, {{Package("Acme.Other", "1.0.0", "\"joystick\"")}} ] }""");
+		using var feed = new NuGetFeed(service);
+
+		var found = Assert.Single(await feed.SearchAsync("soft owner:\"me\"", TestContext.Current.CancellationToken));
+
+		Assert.Equal(("Acme.Curves", "acme", "Curves."), (found.Id, found.By, found.About));
+		Assert.Equal(["2.0.0", "1.10.0", "1.0.0"], found.Versions);
+		// What the user types can't become a command of the search.
+		Assert.Contains($"q={Uri.EscapeDataString($"tags:{NuGetFeed.Tag} soft owner me")}&", service.Asked[^1]);
+		Assert.StartsWith("https://search.example/query?", service.Asked[^1]);
+		Assert.Contains("prerelease=false", service.Asked[^1]);
+	}
+
+	[Fact]
+	public async Task OnePackageIsFoundWithoutTheTag()
+	{
+		using var service = new Service($$"""{ "data": [ {{Package("Acme.Curves", "1.0.0", "")}} ] }""");
+		using var feed = new NuGetFeed(service);
+
+		Assert.Equal("Acme.Curves", (await feed.FindAsync("acme.curves", TestContext.Current.CancellationToken))?.Id);
+		Assert.Null(await feed.FindAsync("Acme.Else", TestContext.Current.CancellationToken));
+		var count = service.Asked.Count;
+		Assert.Null(await feed.FindAsync("no id at all", TestContext.Current.CancellationToken));
+		Assert.Equal(count, service.Asked.Count);
+	}
+
+	[Fact]
+	public async Task IdsAndTextsOfStrangersAreChecked()
+	{
+		using var service = new Service($$"""
+			{ "data": [ {{Package("../../evil", "1.0.0")}}, {{Package("Acme.Curves", "../1 1.0.0", more: """ "owners": "acme", "description": "a\n\u202Eb" """)}} ] }
+			""");
+		using var feed = new NuGetFeed(service);
+
+		var found = Assert.Single(await feed.SearchAsync(string.Empty, TestContext.Current.CancellationToken));
+
+		Assert.Equal(("Acme.Curves", "acme", "a b"), (found.Id, found.By, found.About));
+		Assert.Equal(["1.0.0"], found.Versions);
+	}
+
+	[Theory]
+	[InlineData("not json", HttpStatusCode.OK)]
+	[InlineData("{}", HttpStatusCode.OK)]
+	[InlineData("", HttpStatusCode.ServiceUnavailable)]
+	public async Task NoAnswerIsAProblemThatCanBeShown(string answer, HttpStatusCode status)
+	{
+		using var service = new Service(answer, status);
+		using var feed = new NuGetFeed(service);
+
+		var exception = await Assert.ThrowsAsync<ProfileException>(() => feed.SearchAsync("x", TestContext.Current.CancellationToken));
+
+		Assert.Equal("feed.unavailable", exception.Problems[0].Code);
+	}
+
+	private sealed class Service(string answer, HttpStatusCode status = HttpStatusCode.OK) : HttpMessageHandler
+	{
+		public List<string> Asked { get; } = [];
+
+		protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+		{
+			var address = request.RequestUri!.AbsoluteUri;
+			Asked.Add(address);
+			return Task.FromResult(address.EndsWith("/index.json", StringComparison.Ordinal)
+				? new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(Index) }
+				: new HttpResponseMessage(status) { Content = new StringContent(answer) });
+		}
+	}
+}

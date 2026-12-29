@@ -1,0 +1,115 @@
+using SharpSticks.ProfileEditor;
+using SharpSticks.Profiles;
+
+namespace SharpSticks.Tests;
+
+/// <summary>The words of the Extensions list, and what restoring a version sends to the app.</summary>
+public class EditorExtensionTests
+{
+	private static readonly Extension _Row = new() { Id = "My.Extensions", HasSource = true, Follows = true, Version = "1.0.0-debug.7", Newest = "1.0.0-debug.7", Status = CustomBuildStatus.Ok };
+
+	[Fact]
+	public void The_version_says_whether_it_moves()
+	{
+		Assert.Equal("follows newest (1.0.0-debug.7)", _Row.VersionText);
+		Assert.Equal("pinned 1.0.0-debug.7", (_Row with { Follows = false }).VersionText);
+		Assert.Equal("nothing built yet", (_Row with { Version = null, Newest = null }).VersionText);
+		Assert.Equal("1.0.0-debug.7, from the version you went back to", (_Row with { IsRestored = true }).VersionText);
+	}
+
+	[Fact]
+	public void Only_a_package_that_follows_can_be_behind()
+	{
+		var behind = _Row with { Newest = "1.0.0-debug.8" };
+		Assert.False(_Row.HasNewer);
+		Assert.True(behind.HasNewer);
+		Assert.Equal("1.0.0-debug.8 is built", behind.StateText);
+		Assert.False((behind with { Follows = false }).HasNewer);
+		Assert.Equal("building…", (behind with { Status = CustomBuildStatus.Building }).StateText);
+	}
+
+	[Fact]
+	public void The_missing_permission_comes_before_everything_else()
+	{
+		var row = _Row with { NeedsPermission = true, Status = CustomBuildStatus.Failed, Errors = [new() { Message = "x", Code = "CS0103" }] };
+		Assert.Equal("not allowed yet", row.StateText);
+		Assert.Equal("1 error", (row with { NeedsPermission = false }).StateText);
+	}
+
+	[Fact]
+	public void One_that_is_not_used_here_says_so()
+	{
+		var row = new Extension { Id = "Other.Extensions", IsOther = true, Newest = "2.0.0", NeedsPermission = true };
+		Assert.Equal(("2.0.0", "not used here", "you are asked before it runs", "d"), (row.VersionText, row.ScopeText, row.StateText, row.StateTone));
+		Assert.Equal("nothing built yet", (row with { Newest = null }).VersionText);
+	}
+
+	[Fact]
+	public void The_origin_says_who_vouches_for_the_author()
+	{
+		var remote = new Extension { Id = "Acme.Curves", IsRemote = true, By = "acme", Version = "1.0.0" };
+		Assert.Equal("nuget.org, by acme", remote.OriginDetails);
+		Assert.Equal("file, made by acme as it says", (remote with { IsRemote = false }).OriginDetails);
+		Assert.Equal("nuget.org", (remote with { By = null }).OriginDetails);
+		Assert.Equal(("2.0.0 available", "live"), ((remote with { Available = "2.0.0" }).StateText, (remote with { Available = "2.0.0" }).StateTone));
+	}
+
+	[Fact]
+	public void A_script_says_that_it_has_changed()
+	{
+		var row = new Extension { Id = "MouseAssist", Version = "1.0.1", Script = new(@"C:\Scripts\mouse-assist.cs", ScriptState.Same) };
+		Assert.Equal(("script", "script mouse-assist.cs", ""), (row.OriginText, row.OriginDetails, row.StateText));
+		var changed = row with { Script = row.Script with { State = ScriptState.Changed } };
+		Assert.Equal(("script changed", "live"), (changed.StateText, changed.StateTone));
+	}
+
+	[Theory]
+	[InlineData("mouse-assist.cs", "MouseAssist")]
+	[InlineData("ho3dmam.cs", "Ho3dmam")]
+	[InlineData("My setup (2).cs", "MySetup2")]
+	[InlineData("…….cs", "")]
+	public void A_script_gives_the_id(string file, string id) => Assert.Equal(id, ExtensionScript.IdOf(file));
+
+	[Fact]
+	public void The_uses_of_a_type_are_found_in_the_profile()
+	{
+		const string Ends = """ "source": { "kind": "axis", "device": "stick", "axis": "x" }, "target": { "output": "vjoy", "axis": "x" } """;
+		var document = ProfileJson.Parse($$"""
+			{ "formatVersion": 1, "id": "p-1", "layers": [ { "id": "main" } ],
+			  "curves": { "soft": { "kind": "custom", "type": "my.smooth", "package": "my.extensions", "values": {} } },
+			  "routes": [
+			    { "kind": "axis", "id": "r1", "layer": "main", {{Ends}}, "modifier": { "kind": "custom", "type": "my.smooth", "values": {} } },
+			    { "kind": "axis", "id": "r2", "layer": "main", {{Ends}}, "modifier": { "kind": "custom", "type": "my.smooth", "package": "Else.Extensions", "values": {} } } ] }
+			""");
+		var row = _Row with { Offers = [Type("my.smooth"), Type("my.other")] };
+
+		var uses = ExtensionUses.Of(document, row);
+
+		Assert.Equal(["curves.soft", "routes[0].modifier"], uses.Select(static use => use.Path).Order(StringComparer.Ordinal));
+		Assert.Equal(2, ExtensionUses.Of(document, row, "my.smooth").Length);
+		Assert.Empty(ExtensionUses.Of(document, row, "my.other"));
+
+		static CustomSchema Type(string name) => new() { Type = name, Category = CustomCategories.Modifier, Properties = [] };
+	}
+
+	[Theory]
+	[InlineData("not used")]
+	[InlineData("used by 1 route", "routes[3].modifier", "routes[3].onPress[0]")]
+	[InlineData("used by 2 routes", "routes[3].modifier", "routes[4].modifier")]
+	[InlineData("used in 1 place", "curves.soft.normal", "curves.soft.precision")]
+	[InlineData("used in 2 places", "routes[3].modifier", "computed.c1")]
+	public void The_uses_are_counted_by_what_they_are_in(string text, params string[] paths) =>
+		Assert.Equal(text, ExtensionUses.Text([..paths.Select(static path => new CustomUse(path, "my.smooth", null))]));
+
+	[Fact]
+	public void A_restored_version_keeps_the_packages_of_all_profiles()
+	{
+		var version = ProfileJson.Parse("""{ "formatVersion": 1, "id": "p-1", "packages": [ { "id": "Shared.Extensions", "version": "1.0.0-debug.3", "global": true } ] }""");
+		var work = new Workspace("p-1", 1, version with { Packages = null });
+
+		work.Edit(_ => version);
+
+		var sent = ProfileJson.Parse(ProfileJson.Write(work.Document)).Packages.OrEmpty();
+		Assert.Equal([new() { Id = "Shared.Extensions", Version = "1.0.0-debug.3", Global = true }], sent);
+	}
+}

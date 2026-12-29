@@ -67,6 +67,12 @@ internal sealed class PackageFiles(string folder, string nugetCache)
 
 	public bool HasRelease(string id, string version) => File.Exists(Path.Combine(folder, NameOf(id, version)));
 
+	/// <summary>The file of a package. Null if there is none.</summary>
+	public string? PathOf(string id, string version) =>
+		HasDebug(id, version) ? Path.Combine(DebugFolder, NameOf(id, version))
+		: PackageVersion.IsId(id) && PackageVersion.IsVersion(version) && HasRelease(id, version) ? Path.Combine(folder, NameOf(id, version))
+		: null;
+
 	/// <summary>NuGet has unpacked this version once, and would use that again.</summary>
 	public bool IsCached(string id, string version) => Directory.Exists(CacheOf(id, version));
 
@@ -76,7 +82,17 @@ internal sealed class PackageFiles(string folder, string nugetCache)
 	/// The highest number of a debug version that is anywhere on this PC. The app knows the last number itself;
 	/// this is for the case that somebody has deleted its record.
 	/// </summary>
-	public int HighestNumber(string id)
+	public int HighestNumber(string id) => Seen(id, DebugFolder).Select(static version => PackageVersion.NumberOf(version) ?? 0).DefaultIfEmpty().Max();
+
+	/// <summary>The highest last number of a release that starts like this, such as <c>1.0.</c>, anywhere on this PC. 0 if there is none.</summary>
+	public int HighestPatch(string id, string start) => Seen(id, folder).Select(version => PatchOf(version, start)).DefaultIfEmpty().Max();
+
+	/// <summary>The number after the start. 0 if it is another version.</summary>
+	public static int PatchOf(string version, string start) =>
+		version.StartsWith(start, StringComparison.Ordinal) && int.TryParse(version.AsSpan(start.Length), NumberStyles.None, CultureInfo.InvariantCulture, out var number) ? number : 0;
+
+	/// <summary>The versions of a package in a folder and in NuGet's own.</summary>
+	private IEnumerable<string> Seen(string id, string from)
 	{
 		string[] cached;
 		try
@@ -88,8 +104,7 @@ internal sealed class PackageFiles(string folder, string nugetCache)
 			cached = [];
 		}
 
-		return In(DebugFolder).Where(package => string.Equals(package.Id, id, StringComparison.OrdinalIgnoreCase)).Select(static package => package.Version)
-			.Concat(cached).Select(static version => PackageVersion.NumberOf(version) ?? 0).DefaultIfEmpty().Max();
+		return In(from).Where(package => string.Equals(package.Id, id, StringComparison.OrdinalIgnoreCase)).Select(static package => package.Version).Concat(cached);
 	}
 
 	/// <summary>Moves the package that a build has left in a folder of its own.</summary>
@@ -140,15 +155,42 @@ internal sealed class PackageFiles(string folder, string nugetCache)
 		}
 	}
 
-	/// <summary>From the description in the package, because the file can have any name.</summary>
-	private static (string Id, string Version) ReadName(string path)
+	/// <summary>What the package says about itself. Null if it isn't here or can't be read.</summary>
+	public PackageAbout? AboutOf(string id, string version)
+	{
+		if (PathOf(id, version) is not { } path)
+		{
+			return null;
+		}
+
+		try
+		{
+			var values = Describe(path);
+			return new()
+			{
+				By = PackageText.Short(values?["authors"].FirstOrDefault() ?? string.Empty, 300), About = PackageText.Short(values?["description"].FirstOrDefault() ?? string.Empty, 300),
+			};
+		}
+		catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidDataException or XmlException)
+		{
+			return null;
+		}
+	}
+
+	private static ILookup<string, string>? Describe(string path)
 	{
 		using var zip = ZipFile.OpenRead(path);
 		var description = zip.Entries.FirstOrDefault(static entry => !entry.FullName.Contains('/') && entry.Name.EndsWith(".nuspec", StringComparison.OrdinalIgnoreCase))
 		                  ?? throw new InvalidDataException("It has no description.");
 		using var stream = description.Open();
-		var values = XDocument.Load(stream).Root!.Elements().FirstOrDefault(static element => element.Name.LocalName == "metadata")?.Elements()
+		return XDocument.Load(stream).Root!.Elements().FirstOrDefault(static element => element.Name.LocalName == "metadata")?.Elements()
 			.ToLookup(static element => element.Name.LocalName, static element => element.Value.Trim());
+	}
+
+	/// <summary>From the description in the package, because the file can have any name.</summary>
+	private static (string Id, string Version) ReadName(string path)
+	{
+		var values = Describe(path);
 		var (id, version) = (values?["id"].FirstOrDefault(), values?["version"].FirstOrDefault()?.Split('+')[0]);
 		// Both become part of a path.
 		return id is not null && version is not null && PackageVersion.IsId(id) && PackageVersion.IsVersion(version)

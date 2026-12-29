@@ -75,7 +75,7 @@ public static class PickerRoutes
 		return new() { Id = ModeEdits.NewId(document, "z"), Min = isTaken ? low : 0.5, Max = isTaken ? lowEnd : 1.0, Target = target };
 	}
 
-	//TODO: the ends of merged axes, fine axes and absolute from relative. They have two inputs or outputs each.
+	/// <summary>Not for merged axes, fine axes and absolute from relative: they have two inputs or outputs, each with a question of its own.</summary>
 	public static bool CanChangeInput(RouteDto route) =>
 		route is ButtonRouteDto or MacroRouteDto or ZonesRouteDto or AxisRouteDto or AxisToMouseRouteDto or AxisToScrollRouteDto;
 
@@ -100,6 +100,70 @@ public static class PickerRoutes
 				RouteReading.WithChoice(document, current, WithTarget(document, current, picked.Value))));
 			return null;
 		});
+
+	/// <summary>Another axis for one of the inputs of a merged axis, a fine axis or an absolute from relative.</summary>
+	/// <param name="work">The profile.</param>
+	/// <param name="route">The route.</param>
+	/// <param name="path">Which input, see <see cref="RouteSources"/>.</param>
+	public static PickerPage ChangeInput(Workspace work, RouteDto route, string path) =>
+		PickerControls.Input(work, route is MergedAxisRouteDto ? path == RouteSources.Second ? "Choose the second input" : "Choose the first input" : "Choose an input",
+			// The other two kinds take the axis of a device only.
+			route is MergedAxisRouteDto ? static control => control is AxisSourceDto : PickerControls.IsLever, picked =>
+			{
+				work.Edit(document => RouteModifier.Replace(picked.Apply(document), route.Id, current => RouteSources.Get(current, path) is { } before
+					? RouteReading.WithChoice(document, current, RouteSources.Set(current, path, Moved(document, before, (AxisSourceDto)picked.Value)))
+					: current));
+				return null;
+			});
+
+	/// <summary>Another axis for one of the outputs of such a route.</summary>
+	/// <param name="work">The profile.</param>
+	/// <param name="route">The route.</param>
+	/// <param name="index">Which output, see <see cref="RouteSources.Outputs"/>.</param>
+	public static PickerPage ChangeOutput(Workspace work, RouteDto route, int index)
+	{
+		// The two outputs of a fine axis can't be one.
+		var other = route is FineAxisRouteDto fine ? index == 0 ? fine.Fine : fine.Coarse : null;
+		return PickerControls.Output(work, SecondOutputTitle(route, index), control => control is AxisTargetDto target && target != other, picked =>
+		{
+			work.Edit(document => RouteModifier.Replace(picked.Apply(document), route.Id, current => RouteSources.SetOutput(current, index, (AxisTargetDto)picked.Value)));
+			return null;
+		});
+	}
+
+	private static string SecondOutputTitle(RouteDto route, int index) => (route, index) switch
+	{
+		(FineAxisRouteDto, 0) => "Choose the output for the coarse part",
+		(FineAxisRouteDto, _) => "Choose the output for the fine part",
+		(AbsoluteRelativeRouteDto, 0) => "Choose the output that raises the value",
+		(AbsoluteRelativeRouteDto, _) => "Choose the output that lowers the value. The same one works for both ways",
+		_ => "Choose an output",
+	};
+
+	/// <summary>Makes an axis route one of another kind. Asks for the second input or output if the kind has one more.</summary>
+	/// <returns>Null if nothing had to be asked: the route is changed already.</returns>
+	public static PickerPage? ChangeKind(Workspace work, RouteDto route, RouteKind kind)
+	{
+		switch (RouteKinds.Needs(route, kind))
+		{
+			case RouteKindNeed.SecondInput:
+				return PickerControls.Input(work, "Merge with which axis?", static control => control is AxisSourceDto, picked => Done(picked, WithRange(work.Document, (AxisSourceDto)picked.Value)));
+			case RouteKindNeed.SecondOutput:
+				var first = RouteSources.Outputs(route) is [var (_, target), ..] ? target : (route as AxisRouteDto)?.Target;
+				return PickerControls.Output(work, kind == RouteKind.Fine ? "Which output gets the fine part?" : "Which output lowers the value? The same one works for both ways",
+					control => control is AxisTargetDto chosen && (kind != RouteKind.Fine || chosen != first), picked => Done(picked, picked.Value));
+			default:
+				Done(new(route), null);
+				return null;
+		}
+
+		PickerPage? Done(Picked<object> picked, object? extra)
+		{
+			work.Edit(document => RouteModifier.Replace(picked.Apply(document), route.Id, current =>
+				RouteReading.WithChoice(document, current, RouteKinds.Convert(current, kind, extra))));
+			return null;
+		}
+	}
 
 	private static RouteDto WithSource(ProfileDocument document, RouteDto route, object source) => (route, source) switch
 	{

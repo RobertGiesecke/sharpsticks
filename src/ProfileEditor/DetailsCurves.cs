@@ -118,6 +118,51 @@ public static class DetailsCurves
 	public static bool IsUsedBy(ProfileDocument document, RouteDto route, string id) =>
 		ModifiersOf(route).Any(modifier => Refers(document, modifier, id, 0));
 
+	/// <summary>
+	/// Where in the modifier of a route a shared entry is used, as the parts to open one after the other, such as
+	/// "precision" or "pressed/precision". Null if the details show it without opening anything.
+	/// </summary>
+	public static string? StageOf(ProfileDocument document, RouteDto route, string id)
+	{
+		foreach (var (slot, modifier) in ModifierSlots.Of(route))
+		{
+			if (Find(modifier, 0) is { } path)
+			{
+				var parts = slot.Length > 0 ? path.Prepend(slot) : path;
+				return parts.Any() ? string.Join('/', parts) : null;
+			}
+		}
+
+		return null;
+
+		// What is shown first comes first: the normal side, and what happens while a button is not pressed.
+		ImmutableArray<string>? Find(ModifierDto? modifier, int depth)
+		{
+			if (depth > 8)
+			{
+				return null;
+			}
+
+			switch (modifier)
+			{
+				case CurveReferenceDto reference when ProfileIds.Comparer.Equals(reference.Curve, id):
+					return [];
+				case CurveReferenceDto reference:
+					return Find(document.Curves?.GetValueOrDefault(reference.Curve), depth + 1);
+				case BlendedCurveDto blend:
+					return Find(blend.Normal, depth + 1) ?? In(ModifierSlots.Precision, blend.Precision);
+				case WhenPressedDto pressed:
+					return Find(pressed.NotPressed, depth + 1) ?? In(ModifierSlots.Pressed, pressed.Pressed);
+				case AxisValueDto axis:
+					return Find(axis.Modifier, depth + 1);
+				default:
+					return null;
+			}
+
+			ImmutableArray<string>? In(string part, ModifierDto? inner) => Find(inner, depth + 1) is { } rest ? rest.Insert(0, part) : null;
+		}
+	}
+
 	private static IEnumerable<ModifierDto?> ModifiersOf(RouteDto route) => route switch
 	{
 		MergedAxisRouteDto merged => [merged.First.Modifier, merged.Second.Modifier],

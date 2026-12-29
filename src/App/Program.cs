@@ -37,6 +37,8 @@ internal static class Program
 				return DeviceCommand.Run(withStatus: false);
 			case [DeviceCommand.Verb, DeviceCommand.StatusOption]:
 				return DeviceCommand.Run(withStatus: true);
+			case [ListenCommand.Verb, var accept]:
+				return ListenCommand.Run(accept);
 			case [CustomCommand.Verb, .. var more] when CustomCommand.Run(more) is { } exitCode:
 				return exitCode;
 			case ["help" or "--help" or "-h"]:
@@ -57,6 +59,8 @@ internal static class Program
 		                            With --devices, it also looks for connected devices
 		sharpsticks devices         Print the connected devices as JSON
 		                            With --output-status, it also asks vJoy which devices are in use
+		sharpsticks listen <kinds>  Print a line for each control that is pressed or moved, until its input ends
+		                            The kinds are button, axis, key, mouseButton and mouseAxis, with commas
 		sharpsticks custom --id <id>
 		                            Create the code of an extension with this package id, such as
 		                            YourName.Extensions, and print its folder
@@ -69,23 +73,30 @@ internal static class Program
 		var catalog = new ProfileCatalog(ProfileCatalog.DefaultFolder);
 		// The parts of EditorServices that work without a running profile go here.
 		var run = SimulatedTelemetry.SimulatesRun ? new SimulatedRun(catalog) : null;
-		var store = new ProfileStore(catalog, () => run?.Current);
+		var pictures = new PictureFiles(catalog.Folder);
+		var store = new ProfileStore(catalog, () => run?.Current) { Pictures = pictures };
 		using var simulated = SimulatedTelemetry.FromEnvironment(store);
 		var custom = CustomCommand.Create();
 		using var builds = CustomCommand.CreateBuilds(custom);
-		store.GlobalsOf = builds.GlobalsOf;
-		using var simulatedBuilds = SimulatedBuilds.FromEnvironment();
+		using var simulatedBuilds = SimulatedBuilds.FromEnvironment(custom);
+		using var feed = new NuGetFeed();
+		using var simulatedListener = SimulatedListener.FromEnvironment();
+		using var listener = simulatedListener is null && listDevices ? ListenProcess.Of(Environment.ProcessPath!) : null;
+		store.GlobalsOf = simulatedBuilds is null ? builds.GlobalsOf : simulatedBuilds.GlobalsOf;
+		builds.NewestWithoutRecord = store.NewestWithoutGlobals;
 		var services = new EditorServices
 		{
 			Telemetry = simulated,
 			Status = run,
 			Scripts = ScriptImport.Create(),
-			Custom = custom,
+			Custom = simulatedBuilds is null ? custom : simulatedBuilds.Code,
 			Builds = simulatedBuilds is null ? builds : simulatedBuilds,
+			Feed = simulatedBuilds is null ? feed : simulatedBuilds,
 			// Only when asked for: this is mostly used to work on the page, which must not touch the devices of a running game.
 			Devices = DeviceSources.FromFile() ?? (listDevices ? DeviceSources.FromChild(Environment.ProcessPath!) : null),
+			Listener = (IInputListener?)simulatedListener ?? listener,
 		};
-		using var editor = new EditorServer(EditorServer.DefaultRoot, store, run, services);
+		using var editor = new EditorServer(EditorServer.DefaultRoot, store, run, services, pictures);
 		if (!editor.IsAvailable)
 		{
 			Console.Error.WriteLine($"The editor's files are missing in {EditorServer.DefaultRoot}.");
@@ -116,13 +127,10 @@ internal static class Program
 		{
 			if (OperatingSystem.IsWindows())
 			{
-				TrayIcon.ShowRunningInstance();
-			}
-			else
-			{
-				Console.Error.WriteLine("SharpSticks is already running.");
+				return TrayIcon.ShowRunningInstance() ? Success : Failure;
 			}
 
+			Console.Error.WriteLine("SharpSticks is already running.");
 			return Failure;
 		}
 
@@ -132,14 +140,19 @@ internal static class Program
 		var executable = Environment.ProcessPath ?? throw new InvalidOperationException("The path of this program is unknown.");
 		var custom = CustomCommand.Create();
 		using var builds = CustomCommand.CreateBuilds(custom);
+		using var feed = new NuGetFeed();
 		await using var supervisor = new ProfileSupervisor(
 			command => RunnerProcess.Start(executable, command),
 			// On Linux the keys belong to a virtual device of the profile's process and go up with it.
 			OperatingSystem.IsWindows() ? PlatformDefaultOutputDevice.Factory.InputSynthesizer : null,
 			builds);
 
-		var store = new ProfileStore(catalog, () => supervisor.Running) { GlobalsOf = builds.GlobalsOf };
+		var pictures = new PictureFiles(catalog.Folder);
+		var store = new ProfileStore(catalog, () => supervisor.Running) { GlobalsOf = builds.GlobalsOf, Pictures = pictures };
+		builds.NewestWithoutRecord = store.NewestWithoutGlobals;
 		using var runningOutputs = new RunningOutputs(supervisor);
+		using var simulatedListener = SimulatedListener.FromEnvironment();
+		using var listener = ListenProcess.Of(executable);
 		var telemetry = new TelemetryHub(store.Revision);
 		supervisor.ReportTo(telemetry, store.Find);
 		var services = new EditorServices
@@ -149,13 +162,15 @@ internal static class Program
 			Scripts = ScriptImport.Create(),
 			Custom = custom,
 			Builds = builds,
+			Feed = feed,
 			Devices = DeviceSources.FromFile() ?? DeviceSources.FromChild(Environment.ProcessPath!, runningOutputs),
+			Listener = (IInputListener?)simulatedListener ?? listener,
 		};
 		// A profile that runs keeps running as it was started. The values of one that doesn't run follow its file.
 		services.Sessions.FileChanged += supervisor.RestartWatcher;
 		using var files = new ProfileFolderWatcher(catalog, store, services.Sessions);
 		using var saver = new ProfileSaver(store, services);
-		using var editor = new EditorServer(EditorServer.DefaultRoot, store, new SupervisorControl(store, supervisor), services);
+		using var editor = new EditorServer(EditorServer.DefaultRoot, store, new SupervisorControl(store, supervisor), services, pictures);
 		if (OperatingSystem.IsWindows())
 		{
 			using var tray = new TrayIcon(catalog, supervisor, editor);

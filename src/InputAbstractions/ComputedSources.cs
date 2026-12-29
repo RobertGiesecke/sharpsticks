@@ -12,10 +12,13 @@ namespace SharpSticks.InputAbstractions;
 /// </para>
 /// <para>
 /// While one of the inputs it has registered is unavailable, it is unavailable too, and its runtime object
-/// isn't called. It can't read another computed source.
+/// isn't called.
+/// </para>
+/// <para>
+/// It can read other computed sources, and gets their values of the same frame. If they lead back to it, the
+/// runtime refuses to be built. It can't notice that if the objects themselves contain each other.
 /// </para>
 /// </remarks>
-//TODO: let one computed source read another. That needs an order, and a check for circles.
 public interface IComputedAxisSource : IAxisSource
 {
 	/// <summary>Called once while the runtime is built. Register the inputs here and keep their slots.</summary>

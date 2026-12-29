@@ -1,4 +1,4 @@
-@* What another window or branch did, one line per value, next to what this window shows. *@
+@* What another window did, one line per value, next to what this window shows. *@
 <div class="br-changes" id="@($"{IdPrefix}-list")">
 	<div class="br-change br-head d small"><span>Item</span><span>Setting</span><span>@TheirsTitle</span><span>@OursTitle</span><span></span></div>
 	@for (var number = 0; number < Changes.Length; number++)
@@ -9,7 +9,7 @@
 		var here = ChangeText.Here(change);
 		<div class="br-change" data-about="@($"{text.Item}, {text.Setting}")" @key="@(string.Join('/', change.Theirs.Path) + change.Theirs.IsOrder)">
 			<span class="nm" title="@(text.End is null ? text.Item : null)"><ControlLink End="text.End" Text="@text.Item"/></span>
-			<span class="nm">@text.Setting@if (Marks && change.IsConflict) {<span class="bad small br-mark">Also changed here</span>}</span>
+			<span class="nm">@text.Setting</span>
 			<span class="nm m" title="@theirs">@theirs</span>
 			<span class="nm m" title="@here">@here</span>
 			<button class="b" id="@($"{IdPrefix}-{number}")" title="@UseTip" @onclick="() => OnUse.InvokeAsync(change)">@UseText</button>
@@ -28,9 +28,6 @@
 	[Parameter] public string? UseTip { get; set; }
 	[Parameter] public string TheirsTitle { get; set; } = "Theirs";
 	[Parameter] public string OursTitle { get; set; } = "Yours";
-
-	/// <summary>Not all of them are conflicts, so those are marked.</summary>
-	[Parameter] public bool Marks { get; set; }
 
 	[Parameter] public EventCallback<MergeChange> OnUse { get; set; }
 }

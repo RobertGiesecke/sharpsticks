@@ -537,6 +537,83 @@ public sealed class RuntimeTelemetryTests
 		Assert.True(read > 0);
 	}
 
+	private static IConfigurableRoute Cycle(Rig rig, bool byMacro, params ReadOnlySpan<LayerReference> layers) => byMacro
+		? new ButtonMacroRoute { Binding = rig.Stick.BindButton(5), OnPress = [Macros.CycleLayers(layers)] }
+		: rig.Stick.BindButton(5).CycleLayers(layers);
+
+	/// <summary>Without a route there is nothing to watch, and no frame says its layer.</summary>
+	private static IConfigurableRoute Any(Rig rig) => rig.Stick.BindAxis(Axis.X).RouteTo(rig.Output.BindAxis(Axis.X));
+
+	private static string LayerOf(Rig rig) => rig.Runtime.LayerNames[rig.StepAndRead().Layer];
+
+	/// <summary>The button that has chosen the layer can still be down. That is no second press, but the next one is.</summary>
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public void ContinueFrom_KeepsTheChosenLayer(bool byMacro)
+	{
+		using var old = new Rig();
+		old.Build([new("one"), new("two")], Any(old), Cycle(old, byMacro, "one", "two")).WatchAll();
+		old.Stick.PressButton(5);
+		old.StepAndRead();
+		Assert.Equal("one", LayerOf(old));
+
+		using var next = new Rig();
+		// It has another number here.
+		next.Build([new("two"), new("new"), new("one")], Any(next), Cycle(next, byMacro, "one", "two"));
+		next.Stick.PressButton(5);
+		next.Runtime.ContinueFrom(old.Runtime);
+		next.WatchAll();
+
+		Assert.Equal("one", LayerOf(next));
+		Assert.Equal("one", LayerOf(next));
+		next.Stick.ReleaseButton(5);
+		Assert.Equal("one", LayerOf(next));
+		next.Stick.PressButton(5);
+		next.StepAndRead();
+		Assert.Equal("two", LayerOf(next));
+	}
+
+	[Fact]
+	public void ContinueFrom_LayerThatIsGone_StartsInMain()
+	{
+		using var old = new Rig();
+		old.Build([new("one")], Any(old), Cycle(old, false, "one")).WatchAll();
+		old.Stick.PressButton(5);
+		Assert.Equal("one", LayerOf(old));
+
+		using var next = new Rig();
+		next.Build([new("two")], Any(next), Cycle(next, false, "two"));
+		next.Runtime.ContinueFrom(old.Runtime);
+		next.WatchAll();
+
+		Assert.Equal("main", LayerOf(next));
+	}
+
+	/// <summary>The hold covers the chosen layer, which has to be there when it ends.</summary>
+	[Fact]
+	public void ContinueFrom_WhileALayerIsHeld_KeepsTheOneBelow_AndRunsNoHooks()
+	{
+		var hook = new Layer("held") { OnActivated = [Macros.ActivateLayer("other")] };
+		using var old = new Rig();
+		old.Build([new("one"), new("held"), new("other")], Any(old), Cycle(old, false, "one"), old.Stick.BindButton(6).UseLayer("held")).WatchAll();
+		old.Stick.PressButton(5);
+		old.StepAndRead();
+		old.Stick.PressButton(6);
+		Assert.Equal("held", LayerOf(old));
+
+		using var next = new Rig();
+		next.Build([new("one"), hook, new("other")], Any(next), Cycle(next, false, "one"), next.Stick.BindButton(6).UseLayer("held"));
+		next.Stick.PressButton(6);
+		next.Runtime.ContinueFrom(old.Runtime);
+		next.WatchAll();
+
+		Assert.Equal("held", LayerOf(next));
+		next.StepAndRead();
+		next.Stick.ReleaseButton(6);
+		Assert.Equal("one", LayerOf(next));
+	}
+
 	[Fact]
 	public void EnablingTwice_IsRefused()
 	{

@@ -47,7 +47,11 @@ public sealed class FakeHostInput : IHostInputFactory, IDisposable
 		return Keyboard;
 	}
 
-	public IRuntimeCondition? OpenProcessCondition(ProcessCondition condition)
+	public IRuntimeCondition? OpenProcessCondition(ProcessCondition condition) => Open(condition, null);
+
+	public IRuntimeCondition? OpenProcessCondition(ProcessCondition condition, EventWaitHandle changed) => Open(condition, changed);
+
+	private IRuntimeCondition? Open(ProcessCondition condition, EventWaitHandle? changed)
 	{
 		if (!Supported)
 		{
@@ -55,7 +59,7 @@ public sealed class FakeHostInput : IHostInputFactory, IDisposable
 		}
 
 		ConditionOpenCount++;
-		var fake = new FakeProcessCondition(this, condition);
+		var fake = new FakeProcessCondition(this, condition, changed);
 		_Conditions.Add(fake);
 		return fake;
 	}
@@ -113,12 +117,15 @@ public sealed class FakeHostInput : IHostInputFactory, IDisposable
 	{
 		private readonly FakeHostInput _Owner;
 		private readonly ProcessCondition _Condition;
-		private readonly AutoResetEvent _Changed = new(false);
+		private readonly EventWaitHandle _Changed;
+		private readonly bool _IsShared;
 
-		public FakeProcessCondition(FakeHostInput owner, ProcessCondition condition)
+		public FakeProcessCondition(FakeHostInput owner, ProcessCondition condition, EventWaitHandle? shared)
 		{
 			_Owner = owner;
 			_Condition = condition;
+			_IsShared = shared is not null;
+			_Changed = shared ?? new AutoResetEvent(false);
 			IsActive = owner.Evaluate(condition);
 		}
 
@@ -138,9 +145,20 @@ public sealed class FakeHostInput : IHostInputFactory, IDisposable
 
 		public void Dispose()
 		{
+			// The runtime's event is gone after this. One of its own stays usable, like the other fakes.
+			if (_IsShared)
+			{
+				_Owner._Conditions.Remove(this);
+			}
 		}
 
-		public void Release() => _Changed.Dispose();
+		public void Release()
+		{
+			if (!_IsShared)
+			{
+				_Changed.Dispose();
+			}
+		}
 	}
 }
 

@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using SharpSticks.Profiles;
 
 namespace SharpSticks.ProfileEditor;
 
@@ -28,8 +29,11 @@ public sealed record PickerItem
 	/// <summary>What the line stands for, for its card. Null if that has none.</summary>
 	public CardSubject? Of { get; init; }
 
-	/// <summary>Where the live values have the control. Only in the lines that <see cref="PickerPage.Listen"/> gives.</summary>
+	/// <summary>Where the live values have the control. Only in the lines that <see cref="PickerPage.Listen"/> and <see cref="PickerPage.Hear"/> give.</summary>
 	public (string Group, ControlLine Line)? Live { get; init; }
+
+	/// <summary>The same for the same control of a connected device that the profile doesn't have. Only in the lines that <see cref="PickerPage.Hear"/> gives.</summary>
+	public string? Outside { get; init; }
 
 	/// <summary>Does what the line stands for. Returns the next question, or null if that was the last.</summary>
 	public required Func<PickerPage?> Choose { get; init; }
@@ -54,19 +58,73 @@ public sealed record PickerPage
 	/// </summary>
 	public Func<LiveControls, LiveControl, PickerItem?>? Listen { get; init; }
 
+	/// <summary>
+	/// The line for a control that the app's listening has found on any connected device, also on one that the profile
+	/// doesn't have. It gets everything that is listened to and the control, and returns null if that is no answer.
+	/// A line of a device of the profile says with <see cref="PickerItem.Live"/> where the live values have the control.
+	/// </summary>
+	public Func<DeviceList, HeardControl, PickerItem?>? Hear { get; init; }
+
+	/// <summary>The kinds of controls that are answers, as <c>listen.start</c> names them.</summary>
+	public ImmutableArray<string> Hears { get; init; } = [];
+
 	/// <summary>The answer is what the user types, not a line of a list.</summary>
 	public bool IsText { get; init; }
 
-	/// <summary>What a text page says if the text is no answer.</summary>
+	/// <summary>What a text page says if the text is no answer, and a list if it has only lines that create something.</summary>
 	public string Hint { get; init; } = string.Empty;
+
+	/// <summary>What the text is at first. Typing replaces it.</summary>
+	public string Start { get; init; } = string.Empty;
+
+	/// <summary>Says why the text can't be the answer, or null if it can. For what only the app knows.</summary>
+	public Func<string, Task<string?>>? Check { get; init; }
+
+	/// <summary>What the user should know before the answer.</summary>
+	public string? Note { get; init; }
+
+	/// <summary>
+	/// Finds more lines somewhere else, which takes a moment. They stand after those of the page, in the order they came.
+	/// It is asked when the page opens and after each pause in typing, and never throws.
+	/// </summary>
+	public Func<string, Task<PickerFound>>? Search { get; init; }
+
+	/// <summary>Where <see cref="Search"/> looks, as the heading of its lines.</summary>
+	public string SearchName { get; init; } = string.Empty;
 }
+
+/// <summary>What <see cref="PickerPage.Search"/> has found.</summary>
+/// <param name="Note">Said below the lines, such as why there are none.</param>
+public sealed record PickerFound(ImmutableArray<PickerItem> Items, string? Note = null);
 
 /// <summary>A line as it is shown, with the letters that match what the user typed.</summary>
 public sealed record PickerRow(PickerItem Item, int[] TextHits, int[] SubHits, string? Heading);
 
 public static class PickerSearch
 {
-	/// <summary>The lines of the controls that were just used, as far as they fit what the user typed.</summary>
+	/// <summary>The heading of the controls that reacted while the question was open.</summary>
+	public const string Detected = "Detected";
+
+	/// <summary>
+	/// The line that Enter takes after the user has typed: that of the control just used, unless the text says that
+	/// another one is meant. A button pressed by accident, or a noisy axis, must not take the place of a name typed in full.
+	/// </summary>
+	/// <param name="rows">All lines, those of the controls just used first.</param>
+	/// <param name="used">How many of them there are.</param>
+	/// <param name="typed">What the user typed.</param>
+	public static int First(IReadOnlyList<PickerRow> rows, int used, string typed)
+	{
+		var filter = typed.Trim();
+		return filter.Length > 0 && used > 0 && used < rows.Count && !rows[used].Item.IsNew && Looseness(rows[used].Item) < Looseness(rows[0].Item) ? used : 0;
+
+		// "Button 2" is all of button 2, a part of button 27, and scattered in "Button 12".
+		int Looseness(PickerItem item) =>
+			item.Text.Equals(filter, StringComparison.OrdinalIgnoreCase) || item.Sub.EndsWith(" " + filter, StringComparison.OrdinalIgnoreCase) ? 0
+			: Match(item with { OnlyFiltered = false }, filter) is var (score, _, _) && score is < 3 or 1000 ? 1
+			: 2;
+	}
+
+	/// <summary>The lines of the controls that reacted, as far as they fit what the user typed.</summary>
 	public static List<PickerRow> Used(IEnumerable<PickerItem> items, string typed)
 	{
 		var filter = typed.Trim();
@@ -75,7 +133,7 @@ public static class PickerSearch
 		{
 			if (Match(item with { OnlyFiltered = false }, filter) is var (_, text, sub))
 			{
-				rows.Add(new(item, text, sub, rows.Count == 0 ? "Just used" : null));
+				rows.Add(new(item, text, sub, rows.Count == 0 ? Detected : null));
 			}
 		}
 

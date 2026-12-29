@@ -12,8 +12,9 @@ public static class CustomCategories
 	public const string MacroAction = "macroAction";
 
 	/// <summary>
-	/// An <see cref="IComputedAxisSource"/> or <see cref="IComputedButtonSource"/>, stored as
-	/// <see cref="ComputedSourceDto"/>. <see cref="CustomSchema.Output"/> says which.
+	/// An <see cref="IComputedAxisSource"/> or <see cref="IComputedButtonSource"/>, or one of
+	/// <see cref="BuiltInSources"/>, stored as <see cref="ComputedSourceDto"/>. <see cref="CustomSchema.Output"/>
+	/// says which.
 	/// </summary>
 	public const string Source = "source";
 

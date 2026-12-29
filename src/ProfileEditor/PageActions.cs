@@ -25,7 +25,7 @@ public static class PageActions
 	// From the closest to what is selected to what is always there.
 	private static readonly (string Within, bool IsHere)[] Areas =
 	[
-		("#frame aside", true), ("#frame main", true), ("#frame nav", true), ("#frame > .br-bar, #frame > .br-changes", false), ("#frame > header", false),
+		("#frame aside", true), ("#frame main", true), ("#frame nav", true), ("#frame > .br-bar, #frame > .br-changes", false), ("#frame > .toasts", false), ("#frame > header", false),
 	];
 
 	public static List<SearchItem> Of(IJSRuntime js)
@@ -65,7 +65,7 @@ public static class PageActions
 		var name = Attribute(control, "data-action");
 		var about = Around(control, "data-about") ?? string.Empty;
 		var why = tag != "A" && control.GetValue<bool>("disabled") ? Around(control, "data-why") ?? Unclear : null;
-		var keys = ActionNames.KeysOf(Attribute(control, "title"));
+		var keys = ActionNames.KeysOf(Attribute(control, "title") ?? Attribute(control, TipBox.Taken));
 		switch (tag)
 		{
 			case "A":

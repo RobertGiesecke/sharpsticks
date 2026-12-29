@@ -33,7 +33,7 @@
 		{
 			if (Work.Document.Curves?.GetValueOrDefault(id) is { } curve)
 			{
-				<input class="f" @key="id" data-curve="@id" data-action="Rename imported curve…" data-about="@(curve.Name ?? id)" aria-label="Name of a curve" placeholder="@id" value="@curve.Name"
+				<input class="f" @key="id" data-curve="@id" data-action="Rename imported curve…" data-about="@(curve.Name ?? id)" aria-label="Name of a curve" title="The name of this curve. The script has none for it." placeholder="@id" value="@curve.Name"
 				       @oninput="args => Rename(id, (string?)args.Value)" @onblur="Work.EndStep"/>
 			}
 		}

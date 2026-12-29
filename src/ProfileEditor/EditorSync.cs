@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Net.WebSockets;
 using System.Text.Json;
 using Microsoft.AspNetCore.Components;
@@ -39,7 +40,7 @@ internal sealed record ForeignChange
 			Branch = message.GetProperty("branch").GetString()!,
 			Serial = message.GetProperty("serial").GetInt64(),
 			Cause = message.TryGetProperty("cause", out var cause) ? cause.GetString() : null,
-			Stored = isDraft ? null : (message.GetProperty("revision").GetInt32(), ProfileJson.Parse(document.GetRawText())),
+			Stored = isDraft ? null : (message.GetProperty("revision").GetInt32(), SharedDevices.Parse(document.GetRawText())),
 		};
 		if (isDraft)
 		{
@@ -51,7 +52,7 @@ internal sealed record ForeignChange
 
 	private ForeignChange With(JsonElement draft) => this with
 	{
-		Draft = ProfileJson.Parse(draft.GetProperty("document").GetRawText()),
+		Draft = SharedDevices.Parse(draft.GetProperty("document").GetRawText()),
 		IsOldDraft = draft.GetProperty("baseRevision").ValueKind == JsonValueKind.Null,
 		SavedAt = draft.GetProperty("savedAt").GetDateTime(),
 	};
@@ -94,7 +95,15 @@ public partial class Editor
 		_Cards.Type();
 	}));
 	private EventCallback<ChangeEventArgs> RootChange => new(Quiet.Instance, (Action<ChangeEventArgs>)(_ => { _IsTyping = false; }));
-	private EventCallback<FocusEventArgs> RootFocusOut => new(Quiet.Instance, (Action<FocusEventArgs>)(_ => { _IsTyping = false; }));
+	private EventCallback<FocusEventArgs> RootFocusOut => new(Quiet.Instance, (Action<FocusEventArgs>)(_ =>
+	{
+		_IsTyping = false;
+		_Tips?.Leave();
+	}));
+
+	private TipBox? _Tips;
+	private EventCallback<FocusEventArgs> RootFocusIn => new(Quiet.Instance, (Action<FocusEventArgs>)(_ => _Tips?.Focus()));
+	private EventCallback<MouseEventArgs> RootOver => new(Quiet.Instance, (Action<MouseEventArgs>)(args => _Tips?.Point(args)));
 
 	// A field that was taken away while typing doesn't say that it has lost the focus.
 	private bool IsHolding => _IsPressed || _IsTyping && IsFocused("input, textarea, select");
@@ -291,13 +300,13 @@ public partial class Editor
 	/// <param name="change">Null if none waits.</param>
 	private void ShowContested(ForeignChange? change)
 	{
-		if (change is null || _Work is not { } work || !_Synced.TryGetValue(change.Key, out var synced))
+		// An answer about an older state can wait too, while the edits made here are saved.
+		if (change is null || _Work is not { } work || !_Synced.TryGetValue(change.Key, out var synced) || change.Serial <= synced.Serial)
 		{
 			_ContestedFor = null;
 			if (_Contested is not null)
 			{
-				_Contested = null;
-				StateHasChanged();
+				SetContested(null);
 			}
 
 			return;
@@ -314,7 +323,7 @@ public partial class Editor
 
 		_ContestedFor = (change.Serial, work.Document, id);
 		var theirs = change.Draft ?? change.Stored?.Document ?? work.Applied;
-		var typed = EditedValue.PathOf(work, id);
+		var typed = EditedValue.PathOf(work, id, PaneSelection.Of(work).ShowsPrecision);
 		var next = typed.IsEmpty ? null
 			: ProfileDiff.Compare(synced.Document, theirs).FirstOrDefault(other => other.IsAt(typed.AsSpan()) || typed.AsSpan().StartsWith(other.Path.AsSpan()));
 
@@ -323,9 +332,26 @@ public partial class Editor
 		var contested = next is null ? null : new ContestedValue(typed.IsEmpty ? null : id, ChangeText.Of(work.Document, theirs, next).Label);
 		if (contested != _Contested)
 		{
-			_Contested = contested;
-			StateHasChanged();
+			SetContested(contested);
 		}
+	}
+
+	private void SetContested(ContestedValue? contested)
+	{
+		// The field is deep in one of the panes, which needn't know of other windows for this.
+		const string mark = "data-contested";
+		if (_Contested?.ElementId is { } old)
+		{
+			ModeDom.SetAttribute(Js, old, mark, null);
+		}
+
+		if (contested?.ElementId is { } id)
+		{
+			ModeDom.SetAttribute(Js, id, mark, string.Empty);
+		}
+
+		_Contested = contested;
+		StateHasChanged();
 	}
 
 	/// <summary>Asks for the current state of a branch that this page has missed.</summary>
@@ -342,12 +368,57 @@ public partial class Editor
 		}
 	}
 
-	/// <summary>The app has left out events because this page was too slow.</summary>
+	/// <summary>
+	/// The connection was lost, or is there again. The page stays usable in between: edits are kept here, and
+	/// saved as soon as the app answers.
+	/// </summary>
+	private async Task OnLostChangedAsync()
+	{
+		StateHasChanged();
+		if (_Host!.IsLost)
+		{
+			return;
+		}
+
+		await CatchUpAsync();
+		if (_Work is not { } work)
+		{
+			return;
+		}
+
+		foreach (var other in _Unapplied.Values.ToList())
+		{
+			await SaveDraftAsync(other);
+		}
+
+		SaveDraftSoon();
+		if (work.Code is { } code)
+		{
+			// What was built or stopped meanwhile. The app has nothing open for this page anymore.
+			_ = code.LoadAsync();
+		}
+
+		if (_Tab == EditorTab.Devices)
+		{
+			_ = DevicesView.Of(work).LoadAsync(_Host);
+		}
+	}
+
+	/// <summary>The app was started again and doesn't know this page, or it speaks another protocol now.</summary>
+	private void OnRefused(HostException exception)
+	{
+		_Failure = exception.Code == "hello.token" ? NeedsIcon : exception.Message;
+		StateHasChanged();
+	}
+
+	/// <summary>The app has left out events because this page was too slow, or because it couldn't be reached.</summary>
 	private async Task CatchUpAsync()
 	{
 		try
 		{
 			TakeProfiles(await _Host!.AskAsync("profiles.get"));
+			await LoadDeviceFilesAsync();
+			_ = FollowDevicesAsync();
 			_VersionStamp++;
 			await SayOpenAsync();
 			Workspace[] known = [.._Unapplied.Values, .._Work is { } open ? [open] : (Workspace[])[]];
@@ -386,7 +457,36 @@ public partial class Editor
 			}
 		}
 
+		AskAboutTwins();
 		StateHasChanged();
+	}
+
+	private const string TwinsNotice = "twins";
+
+	/// <summary>The files that were asked about. The list comes again and again, and a closed question stays closed.</summary>
+	private string? _AskedTwins;
+
+	/// <summary>Several files have the id of the open profile. It can't start until one of them has another.</summary>
+	private void AskAboutTwins()
+	{
+		if (OpenProfile is not { Twins.IsEmpty: false } profile)
+		{
+			_AskedTwins = null;
+			_Notices.Dismiss(TwinsNotice);
+			return;
+		}
+
+		ImmutableArray<string> files = [profile.File, ..profile.Twins];
+		var asked = string.Join('/', files);
+		if (asked == _AskedTwins)
+		{
+			return;
+		}
+
+		_AskedTwins = asked;
+		_Notices.Show(NoticeKind.Ask, $"{string.Join(" and ", files)} have the same id, so none of them can start. Which one gets a new id? The versions kept so far stay with the other.", TwinsNotice,
+			[..files.Select(file => new NoticeAction(file, $"Give {file} a new id.", () => Try(async () =>
+				TakeProfiles(await _Host!.AskAsync("profile.newId", json => json.WriteString("file", file))))) { Name = $"Give {file} a new id" })]);
 	}
 
 	private bool IsListed(Workspace work) =>

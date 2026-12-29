@@ -36,7 +36,7 @@ public static class PickerBlend
 
 	private static CurveDto Precision(CurveDto normal) => normal with { Max = Math.Round((normal.Max ?? 1.0) * 0.5, 3) };
 
-	private static PickerPage Lever(Workspace work, Func<Picked<ModifierDto>, PickerPage?> done) =>
+	public static PickerPage Lever(Workspace work, Func<Picked<ModifierDto>, PickerPage?> done) =>
 		PickerControls.Input(work, "Which lever moves between the two curves?", PickerControls.IsLever, picked =>
 		{
 			// The share of the second curve goes from 0 to 1, so the lever is read like that too.

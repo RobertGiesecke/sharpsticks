@@ -1,0 +1,148 @@
+@* The packages with custom types in the Profile tab: those of the profile, those of all profiles, and what else is on this PC. The details of the selected one are in ExtensionDetails. *@
+@using Microsoft.JSInterop
+@inject IJSRuntime Js
+<div class="h">
+	Extensions
+	@if (List?.Doing is { } doing)
+	{
+		<span class="d nm ext-note" id="ext-doing">@doing</span>
+	}
+	else if (List?.Failure is { } failure)
+	{
+		<span class="bad nm ext-note" id="ext-error" title="@failure.Text">@failure.Text</span>
+	}
+	@if (IsKnown)
+	{
+		<span class="pf-actions">
+			<button class="q" id="ext-add" data-action="Add extension…" data-about="" data-why="something else is being done" title="New code of your own, a package on this PC, or a file." disabled="@IsBusy" @onclick="() => OnAsk.InvokeAsync(ExtensionPages.Add(Work))">Add extension…</button>
+		</span>
+	}
+</div>
+@* The focus is on the outer element and the inner one scrolls, as in the list of versions. *@
+<div class="ext-list" id="pf-extensions" tabindex="0" @ref="_List" @onkeydown="OnKey" aria-label="Extensions. Arrows to move.">
+	<div class="ext-scroll" tabindex="-1" style="@TextWidth.Weights(Rows.Select(Widths))">
+		@if (!IsKnown)
+		{
+			<p class="d pf-none" id="ext-none">@(List?.IsUnavailable == true ? "Extensions can’t be changed from here." : "Looking for extensions…")</p>
+		}
+		else
+		{
+			@foreach (var group in Groups)
+			{
+				<div class="d small ext-kind">@group.Title</div>
+				@if (group.Rows.IsEmpty)
+				{
+					<p class="d ext-empty" id="@group.EmptyId">@group.Empty</p>
+				}
+				@foreach (var row in group.Rows)
+				{
+					@Line(row)
+				}
+			}
+		}
+		@foreach (var old in (List?.Old).OrEmpty())
+		{
+			<div class="ext-old" @key="old">
+				<span class="bad nm" title="It can’t be used before it has one.">Your code in “@old.Folder” needs a package id.</span>
+				<button class="q" data-action="Choose the package id of your code…" title="Give your code the id that profiles find it by." data-about="@old.Folder" data-why="something else is being done" disabled="@IsBusy" @onclick="() => OnAsk.InvokeAsync(ExtensionPages.Migrate(Work, old))">Choose id…</button>
+			</div>
+		}
+	</div>
+</div>
+
+@code {
+	private ElementReference _List;
+
+	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+
+	/// <summary>Opens a list to choose from.</summary>
+	[Parameter] public EventCallback<PickerPage> OnAsk { get; set; }
+
+	private ExtensionList? List => Work.Code?.Extensions;
+	private bool IsKnown => List is { Rows: not null, IsUnavailable: false };
+	private bool IsBusy => List?.Doing is not null;
+
+	private (string Title, string EmptyId, string Empty, ImmutableArray<Extension> Rows)[] Groups =>
+	[
+		("In this profile", "ext-none", "None. An extension adds modifiers, macro actions and inputs of your own or from somebody else.", [..(List?.Rows).OrEmpty().Where(static row => !row.IsGlobal)]),
+		("For all profiles", "ext-none-global", "None.", [..(List?.Rows).OrEmpty().Where(static row => row.IsGlobal)]),
+		("On this PC, not used here", "ext-none-other", "Nothing else is on this PC.", (List?.Others).OrEmpty()),
+	];
+
+	/// <summary>In the order they are shown.</summary>
+	private ImmutableArray<Extension> Rows => [..Groups.SelectMany(static group => group.Rows)];
+
+	private bool IsSelected(Extension row) => ProfileIds.Comparer.Equals(row.Id, PaneSelection.Of(Work).Extension);
+
+	private static string RowId(Extension row) => $"ext-{row.Id}";
+
+	private double[] Widths(Extension row) =>
+	[
+		TextWidth.Of(row.Id), TextWidth.Of(row.VersionText), TextWidth.Of(UsesText(row), TextWidth.Small), TextWidth.Of(row.OriginText, TextWidth.Small),
+		TextWidth.Of(row.StateText, TextWidth.Small),
+	];
+
+	// The title of the group says it for the others.
+	private string? UsesText(Extension row) => row.IsOther ? null : ExtensionUses.Text(ExtensionUses.Of(Work.Document, row));
+
+	private RenderFragment Line(Extension row) => @<div class="ext-line" @key="row.Id">
+		<button class="row ext @(IsSelected(row) ? "on" : null)" id="@RowId(row)" tabindex="-1" data-extension="@row.Id" style="@TextWidth.Needs(Widths(row))" @onclick="() => PickAsync(row)">
+			<span class="nm"><CardText Of="new CardSubject.PackageOf(row.Id)">@row.Id</CardText></span>
+			<span class="nm ext-version">@row.VersionText</span>
+			<span class="d small nm ext-used">@UsesText(row)</span>
+			<span class="d small nm">@row.OriginText</span>
+			<span class="small nm right @row.StateTone ext-state">@row.StateText</span>
+			<span class="small ext-types">
+				@foreach (var kind in row.Offers.GroupBy(CustomText.Kind))
+				{
+					<span class="ext-kinds">
+						<span class="d">@CustomText.Kinds(kind.Key, kind.Count())</span>
+						@foreach (var type in kind)
+						{
+							<CardText @key="type.Type" Class="ext-chip" Of="new CardSubject.Custom(type.Type, row.Id)">@CustomText.Name(type)</CardText>
+						}
+					</span>
+				}
+				@if (row.Offers.IsEmpty)
+				{
+					<span class="d">@(row.OffersText ?? "Adds nothing yet.")</span>
+				}
+			</span>
+		</button>
+		@if (row.IsOther)
+		{
+			<span class="ext-do">
+				<button class="q" data-extension-add="@row.Id" data-action="@($"Add {row.Id} to this profile")" data-about="" data-why="something else is being done" title="Its types can be used in this profile then." disabled="@IsBusy" @onclick="() => ExtensionPages.AddAsync(Work, row, isGlobal: false)">Add to this profile</button>
+				<button class="q" data-extension-global="@row.Id" data-action="@($"Make {row.Id} global")" data-about="" data-why="something else is being done" title="All profiles can use it then." disabled="@IsBusy" @onclick="() => ExtensionPages.AddAsync(Work, row, isGlobal: true)">Make global</button>
+			</span>
+		}
+	</div>;
+
+	private async Task PickAsync(Extension row)
+	{
+		await _List.FocusAsync(preventScroll: true);
+		Select(row);
+	}
+
+	private void Select(Extension row)
+	{
+		List?.ForgetFailure();
+		PaneSelection.Of(Work).SelectExtension(row.Id);
+	}
+
+	private async Task OnKey(KeyboardEventArgs args)
+	{
+		var rows = Rows;
+		if (args.Key is not ("ArrowDown" or "ArrowUp") || args.CtrlKey || args.AltKey || rows.IsEmpty)
+		{
+			return;
+		}
+
+		var index = rows.IndexOf(rows.FirstOrDefault(IsSelected)!);
+		var isDown = args.Key == "ArrowDown";
+		var next = rows[index < 0 ? isDown ? 0 : rows.Length - 1 : (index + (isDown ? 1 : -1) + rows.Length) % rows.Length];
+		Select(next);
+		await using var line = await Js.InvokeAsync<IJSObjectReference>("document.getElementById", RowId(next));
+		await line.InvokeVoidAsync("scrollIntoView", new { block = "nearest" });
+	}
+}

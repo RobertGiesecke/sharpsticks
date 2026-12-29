@@ -42,6 +42,7 @@ public partial class Editor
 	private EventCallback<MouseEventArgs> RootDown => new(Quiet.Instance, (Action<MouseEventArgs>)(args =>
 	{
 		_Cards.Press();
+		_Tips?.Hide();
 		_IsShiftAlone = false;
 		_IsPressed |= args.Button == 0;
 	}));
@@ -169,10 +170,12 @@ public partial class Editor
 			Tab = tab,
 			Mode = work.Layer.Id,
 			Route = work.RouteId,
+			Stage = work.RouteId is not null && PaneSelection.Of(work).ShowsPrecision ? ModifierSlots.Precision : null,
 			Group = controls?.Group,
 			Origin = controls?.Origin,
 			Device = tab == EditorTab.Devices ? selection.Device : null,
 			Version = tab == EditorTab.Profile ? selection.Version : null,
+			Extension = tab == EditorTab.Profile ? selection.Extension : null,
 		};
 	}
 
@@ -212,7 +215,7 @@ public partial class Editor
 	{
 		EditorTab.Routes => "routes-list",
 		EditorTab.Devices => "devices-list",
-		EditorTab.Profile => "pf-versions",
+		EditorTab.Profile => _Work is { } work && PaneSelection.Of(work).Extension is not null ? "pf-extensions" : "pf-versions",
 		_ => "controls",
 	});
 
@@ -242,7 +245,7 @@ public partial class Editor
 				place = SelectControl(work, place);
 			}
 
-			work.SelectRoute(place.Route);
+			work.SelectRoute(place.Route, place.Stage);
 			if (place.Tab == EditorTab.Devices)
 			{
 				PaneSelection.Of(work).SelectDevice(place.Device);
@@ -250,6 +253,10 @@ public partial class Editor
 			else if (place.Tab == EditorTab.Profile)
 			{
 				PaneSelection.Of(work).SelectVersion(place.Version);
+				if (place.Extension is { } extension)
+				{
+					PaneSelection.Of(work).SelectExtension(extension);
+				}
 			}
 
 			_Tab = place.Tab;
@@ -305,7 +312,7 @@ public partial class Editor
 			// The route is in the list already, which keeps its filter and where it is scrolled to.
 			_IsExplicit = true;
 			_ShowProblems = false;
-			shown.SelectRoute(place.Route);
+			shown.SelectRoute(place.Route, place.Stage);
 			StateHasChanged();
 			await Task.Yield();
 			ModeDom.Focus(Js, "curve-select");
@@ -390,7 +397,7 @@ public partial class Editor
 
 	private List<HistoryList.Visit> Visits =>
 	[
-		.._History.Entries.Select(entry => TextOf(entry) is var (title, detail) ? new HistoryList.Visit(entry, title, detail) : null)
+		.._History.Entries.Select(entry => TextOf(entry) is var (title, detail) ? new HistoryList.Visit(entry, title, detail, CardSubject.OfPlace(_Work!, entry.Place)) : null)
 			.OfType<HistoryList.Visit>(),
 	];
 
@@ -474,6 +481,12 @@ public partial class Editor
 
 	private void OnRootKey(KeyboardEventArgs args)
 	{
+		_Tips?.Hide();
+		if (IsLeaving(args))
+		{
+			_ = Task.WhenAll(SaveDraftAsync(), KeepPlaceAsync());
+		}
+
 		// The last one to get a key. What a link has said about it doesn't hold for the next one.
 		if (_Cards.TakeKey(args.Key))
 		{
@@ -630,6 +643,37 @@ public partial class Editor
 		}), "routes-list");
 	}
 
+	/// <summary>
+	/// Asks for a control, by pressing it or by its name, and goes to the route of the selected mode that reads it. Without
+	/// one it goes to the control in the Inputs list. Nothing is assigned: one that has no name gets one, and a device
+	/// that the profile doesn't have comes into it, in one step for undo.
+	/// </summary>
+	//TODO: "Assign control" of a zone in a device's picture (the pictures are another stream's) asks with PickerControls.Input and what
+	// the zone takes. That window listens in the same way, so there is nothing more to build for it here.
+	private void Listen()
+	{
+		var work = _Work!;
+		_Cards.Close();
+		_Asker.Open(PickerControls.Find(work, picked =>
+		{
+			work.EndStep();
+			work.Edit(picked.Apply);
+			var found = ControlsModel.Inputs(work).SelectMany(static group => group.Lines.Select(line => (Group: group, Line: line)))
+				.FirstOrDefault(entry => Equals(entry.Line.Control, picked.Value));
+			if (found.Line is { } line)
+			{
+				_ = GoAsync(line is { InMode: true, Route: { } route }
+					? PlaceOf(work, EditorTab.Routes) with { Route = route.Id }
+					: PlaceOf(work, EditorTab.Inputs) with { Route = null, Group = found.Group.Id, Origin = line.Origin });
+			}
+
+			return null;
+		}), "controls");
+	}
+
+	/// <summary>Asks for the rest of a new route with the selected input or output.</summary>
+	private void AddRouteWith(object control) => _Asker.Open(PickerRoutes.AddWith(_Work!, control), "controls");
+
 	/// <summary>The button for this is only where the computed inputs are listed.</summary>
 	private void AddComputed()
 	{
@@ -656,9 +700,65 @@ public partial class Editor
 		var page = PageActions.Of(Js);
 		var known = page.Select(static item => item.Title).ToHashSet();
 		SearchItem[] actions = [..page, ..Actions().Where(item => known.Add(item.Title))];
-		_Search = [..actions.Where(static item => item.IsHere), ..SearchItems.Of(work), ..ProfileItems(), ..actions.Where(static item => !item.IsHere)];
+		_Search = [..actions.Where(static item => item.IsHere), ..SearchItems.Of(work), ..SearchItems.Connected(work, PlaceOf(work, EditorTab.Devices)), ..ProfileItems(), ..actions.Where(static item => !item.IsHere)];
 		_SearchHere = PlaceText.Describe(work, PlaceOf(work, _Tab)) is var (title, mode) ? $"{title}, {mode}" : null;
 		StateHasChanged();
+		_ = AddLaterAsync(work, ++_Searches);
+	}
+
+	// Which search is open. What is found for it later only belongs into that one.
+	private int _Searches;
+
+	/// <summary>What the app has to be asked for: the versions, and the devices that are connected.</summary>
+	private async Task AddLaterAsync(Workspace work, int search)
+	{
+		var devices = DevicesView.Of(work);
+		var isKnown = devices.Report.List is not null;
+		await AddVersionsAsync(work, _Search!);
+		if (isKnown)
+		{
+			return;
+		}
+
+		// The list may follow the answer as an event.
+		await devices.LoadAsync(_Host!);
+		for (var tries = 0; tries < 50 && devices.Report is { List: null, IsReading: true }; tries++)
+		{
+			await Task.Delay(100);
+		}
+
+		if (_Search is { } shown && search == _Searches && ReferenceEquals(work, _Work))
+		{
+			_Search = [..shown, ..SearchItems.Connected(work, PlaceOf(work, EditorTab.Devices))];
+			StateHasChanged();
+		}
+	}
+
+	/// <summary>The list of versions is only there once the Profile tab was shown, or this has asked for it.</summary>
+	private async Task AddVersionsAsync(Workspace work, IReadOnlyCollection<SearchItem> shown)
+	{
+		var view = VersionsView.Of(work);
+		view.Branches = OpenProfile?.Branches ?? [];
+		await view.LoadAsync(_Host!, IsRunning, _VersionStamp);
+
+		// It may have been closed, or opened again, meanwhile.
+		if (ReferenceEquals(_Search, shown))
+		{
+			_Search = [..shown, ..VersionItems(work, view)];
+			StateHasChanged();
+		}
+	}
+
+	private static IEnumerable<SearchItem> VersionItems(Workspace work, VersionsView view)
+	{
+		var place = new Place { Profile = work.ProfileId, Mode = work.Layer.Id, Tab = EditorTab.Profile };
+		foreach (var version in view.All)
+		{
+			if (version.Name is { } name)
+			{
+				yield return new(SearchGroup.Profiles, name, $"version, {version.Time(DateTime.Now)}") { Also = version.Note, Place = place with { Version = version.Id } };
+			}
+		}
 	}
 
 	private void CloseSearch()
@@ -682,21 +782,47 @@ public partial class Editor
 		}
 	}
 
-	//TODO: branches and named versions, once the app has them.
-	private IEnumerable<SearchItem> ProfileItems() => _Profiles!.Value.Select(profile =>
-		new SearchItem(SearchGroup.Profiles, profile.Name, profile.Id == _Work!.ProfileId ? "open" : profile.IsRunning ? "running" : string.Empty)
+	private IEnumerable<SearchItem> ProfileItems()
+	{
+		foreach (var profile in _Profiles!.Value)
 		{
-			Place = profile.Id == _Work.ProfileId ? PlaceOf(_Work, _Tab) : new() { Profile = profile.Id, Tab = _Tab },
-		});
+			yield return new(SearchGroup.Profiles, profile.Name, profile.Id == _Work!.ProfileId ? "open" : profile.IsRunning ? "running" : string.Empty)
+			{
+				Place = profile.Id == _Work.ProfileId ? PlaceOf(_Work, _Tab) : new() { Profile = profile.Id, Tab = _Tab },
+			};
+		}
+
+		if (OpenProfile is { Branches: { Length: > 1 } branches } open)
+		{
+			foreach (var branch in branches)
+			{
+				yield return new(SearchGroup.Profiles, branch.Name, branch.Id == _Work!.Branch ? "branch, open" : "branch")
+				{
+					Of = new CardSubject.Branch(branch, branch.Id == open.Open, branch.Id == _Work.Branch),
+					Run = () => OpenBranchAsync(branch.Id),
+				};
+			}
+		}
+	}
 
 	/// <summary>
 	/// What has no button on this tab but works from here: what can be done with the selected line itself, and what
 	/// another tab has a button for. Everything else comes from the page, see <see cref="PageActions"/>.
 	/// </summary>
-	//TODO: Save a version, New branch, Add an extension, Edit zones and Listen for input, once they exist.
+	//TODO: "Listen for input" from other tabs, once it exists.
 	private IEnumerable<SearchItem> Actions()
 	{
 		var work = _Work!;
+		if (_Tab == EditorTab.Profile && work.Document is { Devices.Count: > 0 } withDevices)
+		{
+			// The pictures are under every other tab, where the pane has these as buttons.
+			yield return Do("Edit zones on device pictures", string.Empty, () =>
+			{
+				Show(EditorTab.Devices);
+				var pictures = PicturesView.Of(work);
+				pictures.Reveal(pictures.Device ?? withDevices.Devices.Keys.First(), edits: true);
+			});
+		}
 		var isList = _Tab is EditorTab.Inputs or EditorTab.Outputs;
 		var line = isList ? SelectedControl(work, _Tab == EditorTab.Outputs) : null;
 		if (line is { End.Rename: not null })
@@ -726,6 +852,46 @@ public partial class Editor
 		if (PickerCustom.CanAddInput(work))
 		{
 			yield return Do("New computed input…", string.Empty, AddComputed);
+		}
+
+		if (_Tab != EditorTab.Profile && PickerCustom.CanCreate(work))
+		{
+			yield return Do("Add extension…", string.Empty, () =>
+			{
+				Show(EditorTab.Profile);
+				_Asker.Open(ExtensionPages.Add(work), "pf-extensions");
+			});
+		}
+
+		if (work.Code?.Extensions is { IsUnavailable: false })
+		{
+			yield return Do("Show extensions", "in this profile, for all profiles, and others on this PC", () =>
+			{
+				Show(EditorTab.Profile);
+				_FocusNext = () => ModeDom.Focus(Js, "pf-extensions");
+			});
+		}
+
+		yield return Do("Save a version…", $"of {work.Document.Name}", AskForVersion);
+		yield return Do("Start a new branch from now…", $"of {work.Document.Name}", () => _Branches?.AskNew());
+		var here = BranchName(OpenProfile, work.Branch);
+		foreach (var branch in (OpenProfile?.Branches).OrEmpty().Where(branch => branch.Id != work.Branch))
+		{
+			yield return Do($"Switch to branch “{branch.Name}”", "shows it in this window", () => OpenBranchAsync(branch.Id));
+			yield return Do($"Merge changes from branch “{branch.Name}”…", $"into “{here}”", () => ShowMerge(branch.Id));
+			if (branch.Id == BranchList.MainId)
+			{
+				yield return Do($"Merge this branch into “{branch.Name}”…", $"from “{here}”", () => MergeIntoAsync(branch.Id));
+			}
+		}
+
+		if (_Tab == EditorTab.Profile && VersionsView.Of(work) is { Selected: { } version } versions)
+		{
+			// The field has too many choices for the search to list them all.
+			if (versions.BeforeSelected is not null)
+			{
+				yield return Do(versions.ComparesWithPrevious ? "Compare this version with now" : "Compare this version with the previous one", version.Label(DateTime.Now), versions.SwitchCompare, "C") with { IsHere = true };
+			}
 		}
 
 		if (!DevicesView.Of(work).Report.IsUnavailable)
@@ -786,10 +952,11 @@ public partial class Editor
 	}
 
 	/// <summary>What the search can make with the text as its name.</summary>
-	//TODO: a new input, output, profile and route from here, as in the prototype.
 	private IEnumerable<SearchItem> NewItems(string name)
 	{
 		var quoted = name.Length > 0 ? $" “{name}”" : string.Empty;
+		yield return NewControl(SearchGroup.Outputs, "output", EditorTab.Outputs);
+		yield return NewControl(SearchGroup.Inputs, "input", EditorTab.Inputs);
 		yield return new(SearchGroup.Modes, $"New mode{quoted}") { IsNew = true, Run = () => AddModeAsync(name) };
 		var work = _Work!;
 		if (work.Route is { } route && ProfileIds.Comparer.Equals(route.Layer, work.Layer.Id) && RouteModifier.Has(route)
@@ -805,6 +972,29 @@ public partial class Editor
 				},
 			};
 		}
+
+		yield return new(SearchGroup.Profiles, $"New profile{quoted}", "empty, with your devices") { IsNew = true, Run = () => _Picker!.NewProfileAsync(name) };
+		yield return new(SearchGroup.Routes, "New route", $"in {ModeTree.Name(work.Layer)}")
+		{
+			IsNew = true,
+			Run = () =>
+			{
+				AddRoute();
+				return Task.CompletedTask;
+			},
+		};
+
+		// Every control of a device is in the lists already, so a new one is one that gets a name.
+		SearchItem NewControl(SearchGroup group, string what, EditorTab tab) => new(group, $"New {what}{quoted}")
+		{
+			IsNew = true,
+			Run = () =>
+			{
+				_Asker.Open(PickerControls.NewControl(_Work!, tab == EditorTab.Outputs, name, (device, origin) =>
+					_ = GoAsync(PlaceOf(_Work!, tab) with { Route = null, Group = device, Origin = origin })), "controls");
+				return Task.CompletedTask;
+			},
+		};
 	}
 
 	private Task AddModeAsync(string name)

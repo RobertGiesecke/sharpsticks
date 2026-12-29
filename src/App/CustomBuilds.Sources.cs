@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Text.RegularExpressions;
 using SharpSticks.Profiles;
 
 namespace SharpSticks.App;
@@ -56,7 +57,8 @@ internal sealed partial class CustomBuilds : IExtensionPackages
 					.Select(static entry => new PackageDto { Id = entry.Package.Id, Version = (entry.Restored ?? entry.Package).Version, Global = true })
 					.Where(static package => package.Version != PackageDto.NothingBuilt),
 			];
-			return used.IsEmpty ? null : used;
+			// That there are none is worth a record too, where it matters: without one, all of them have to be kept.
+			return used.IsEmpty && !NamesCustomTypes(json) ? null : used;
 		}
 		catch (ProfileException)
 		{
@@ -64,7 +66,30 @@ internal sealed partial class CustomBuilds : IExtensionPackages
 		}
 	}
 
+	/// <summary>
+	/// When the newest version of a profile was kept that uses custom types, but has no record of the packages for all
+	/// profiles (<see cref="GlobalsOf"/>). It can need any debug version that was there then. Null if there is no such one.
+	/// </summary>
+	/// <remarks>Without this, the debug versions of packages that all profiles have or had are never deleted.</remarks>
+	public Func<DateTimeOffset?>? NewestWithoutRecord { get; set; }
+
+	/// <summary>Whether the text of a profile has anything written in C#.</summary>
+	internal static bool NamesCustomTypes(string json) => CustomKind().IsMatch(json);
+
+	[GeneratedRegex(@"""kind""\s*:\s*""custom""")]
+	private static partial Regex CustomKind();
+
 	public ImmutableArray<LocalPackage> Local() => files.All();
+
+	private readonly PackageOffers _Offers = new();
+
+	public ImmutableArray<CustomSchema>? OffersOf(string id, string version) => files.PathOf(id, version) is { } path ? _Offers.Of(path, id) : null;
+
+	public PackageAbout? AboutOf(string id, string version) => files.AboutOf(id, version);
+
+	public bool IsNewer(string version, string than) => PackageVersion.Comparer.Compare(version, than) > 0;
+
+	public bool IsAllowed(string id, string version) => files.HasDebug(id, version) || _Agreed.Missing([new() { Id = id, Version = version }]).IsEmpty;
 
 	public LocalPackage AddFile(string path) => files.AddFile(path);
 
@@ -93,13 +118,13 @@ internal sealed partial class CustomBuilds : IExtensionPackages
 	/// <summary>Compares the code with what was packed, and starts a build if it is other code.</summary>
 	/// <param name="solution">One that may run.</param>
 	/// <param name="retry">Also after a failure that wasn't the code's.</param>
-	/// <param name="starts">False to only say what is known, if anything is.</param>
+	/// <param name="starts">Asked under the gate. With false, this only says what is known, if anything is. Null for true.</param>
 	/// <exception cref="ProfileException">The code can't be read.</exception>
-	private SourceState UpdateSource(CodeSolution solution, bool retry, bool starts = true)
+	private SourceState UpdateSource(CodeSolution solution, bool retry, Func<bool>? starts = null)
 	{
 		lock (_Gate)
 		{
-			if (!starts && _Sources.TryGetValue(solution.Folder, out var known) && known.Status != CustomBuildStatus.None)
+			if (starts?.Invoke() == false && _Sources.TryGetValue(solution.Folder, out var known) && known.Status != CustomBuildStatus.None)
 			{
 				return known.State;
 			}
@@ -114,6 +139,12 @@ internal sealed partial class CustomBuilds : IExtensionPackages
 			if (!_Sources.TryGetValue(solution.Folder, out var source))
 			{
 				_Sources.Add(solution.Folder, source = new(solution));
+			}
+
+			// Reading the files takes a while, and the page may be gone since then.
+			if (source.Status != CustomBuildStatus.None && starts?.Invoke() == false)
+			{
+				return source.State;
 			}
 
 			source.Solution = solution;
@@ -305,7 +336,6 @@ internal sealed partial class CustomBuilds : IExtensionPackages
 	/// Deletes the debug versions that nothing names: no profile, branch, draft or kept version, no code of the
 	/// user, and not the newest of each package.
 	/// </summary>
-	//TODO: also those of packages that all profiles have or had, once each kept version of a profile is sure to have a record of them (IExtensionPackages.GlobalsOf). Versions from before that have none.
 	private void CleanUp()
 	{
 		try
@@ -314,9 +344,15 @@ internal sealed partial class CustomBuilds : IExtensionPackages
 			var record = _File.Read();
 			LocalPackage[] old =
 			[
-				..all.Where(package => DateTimeOffset.UtcNow - package.At > _KeepAtLeast && !record.Source(package.Id).WasGlobal
+				..all.Where(package => DateTimeOffset.UtcNow - package.At > _KeepAtLeast
+				                       && !(record.Source(package.Id).WasGlobal && NewestWithoutRecord is null)
 				                       && !string.Equals(record.Source(package.Id).Version, package.Version, StringComparison.OrdinalIgnoreCase)),
 			];
+			if (Array.Exists(old, package => record.Source(package.Id).WasGlobal) && NewestWithoutRecord?.Invoke() is { } unsure)
+			{
+				old = [..old.Where(package => !record.Source(package.Id).WasGlobal || package.At > unsure)];
+			}
+
 			if (old.Length == 0)
 			{
 				return;

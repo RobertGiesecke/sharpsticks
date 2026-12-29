@@ -126,6 +126,9 @@ public sealed class EditorSavingTests : IDisposable
 			return reply;
 		}
 
+		/// <returns>The code of the error.</returns>
+		public string? Refuse(string request) => JsonElement.Parse(_Session.Handle(request)).GetProperty("code").GetString();
+
 		public JsonElement Save(string document, string? cause = null, string? branch = null)
 		{
 			var now = branch is null ? Ask("profile.get") : Ask("profile.get", ("branch", branch));
@@ -486,8 +489,38 @@ public sealed class EditorSavingTests : IDisposable
 		page.Ask("versions.name", ("version", version), ("name", "As it was"));
 		Assert.Equal("As it was", page.Ask("versions.list").GetProperty("versions")[0].GetProperty("name").GetString());
 
+		page.Ask("versions.note", ("version", version), ("note", " Before the new throttle "));
+		Assert.Equal("Before the new throttle", page.Ask("versions.list").GetProperty("versions")[0].GetProperty("note").GetString());
+
 		page.Ask("versions.name", ("version", version), ("name", null));
-		Assert.Null(Kept.Info.Name);
+		Assert.Equal((null, "Before the new throttle"), (Kept.Info.Name, Kept.Info.Note));
+	}
+
+	[Fact]
+	public void TwoFilesWithOneId_StartOnlyAfterOneHasGotAnother()
+	{
+		const string start = """{ "type": "profile.run", "id": 3, "profile": "test", "mode": "manual" }""";
+		var original = Path.GetFileName(_Store.Find("test")!.Path);
+		File.Copy(_Store.Find("test")!.Path, Path.Combine(_Folder, "zz copy.json"));
+		var page = NewPage();
+
+		var listed = Assert.Single(page.Ask("profiles.get").GetProperty("profiles").EnumerateArray());
+		Assert.Equal(original, listed.GetProperty("file").GetString());
+		Assert.Equal("zz copy.json", Assert.Single(listed.GetProperty("twins").EnumerateArray()).GetString());
+		Assert.Equal("profile.twins", page.Refuse(start));
+		Assert.Null(_Runner.Running);
+
+		// Only files that are in question, and never a path.
+		Assert.Equal("profile.single", page.Refuse("""{ "type": "profile.newId", "id": 3, "file": "../zz copy.json" }"""));
+
+		var profiles = page.Ask("profile.newId", ("file", "zz copy.json")).GetProperty("profiles").EnumerateArray().ToList();
+		Assert.Equal(2, profiles.Count);
+		Assert.All(profiles, static profile => Assert.False(profile.TryGetProperty("twins", out _)));
+		Assert.Equal(original, profiles.Single(static profile => profile.GetProperty("profile").GetString() == "test").GetProperty("file").GetString());
+		Assert.Equal("profile.single", page.Refuse("""{ "type": "profile.newId", "id": 3, "file": "zz copy.json" }"""));
+
+		page.Ask("profile.run", ("mode", "manual"));
+		Assert.Equal("test", _Runner.Running);
 	}
 
 	[Fact]

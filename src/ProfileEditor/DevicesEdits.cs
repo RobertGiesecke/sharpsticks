@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using System.Text;
+using System.Text.Json.Nodes;
 using SharpSticks.InputAbstractions;
 using SharpSticks.Profiles;
 
@@ -153,6 +154,55 @@ public static class DevicesEdits
 		identities = identity is null ? identities.Remove(system) : identities.SetItem(system, identity);
 		return device with { Identities = identities.IsEmpty ? null : identities };
 	}
+
+	// ---- The order of the devices ------------------------------------------------------------------
+	// The user's own order is a number in the device's "ui" object, so it goes with the device into a shared file and
+	// out of it. Devices without one come after the others, by name and never by id: new ones are at the end.
+
+	private const string OrderKey = "order";
+
+	/// <summary>The devices as the tabs show them.</summary>
+	public static IEnumerable<KeyValuePair<string, DeviceDto>> InOrder(ImmutableSortedDictionary<string, DeviceDto>? devices) =>
+		(devices ?? ImmutableSortedDictionary<string, DeviceDto>.Empty)
+		.OrderBy(static device => Order(device.Value) ?? double.MaxValue)
+		.ThenBy(static device => device.Value.Name ?? device.Key, StringComparer.CurrentCultureIgnoreCase)
+		.ThenBy(static device => device.Key, StringComparer.Ordinal);
+
+	/// <summary>Puts a device in front of another one, or at the end.</summary>
+	/// <param name="before">Null for the end.</param>
+	public static ProfileDocument MoveInput(ProfileDocument document, string alias, string? before)
+	{
+		if (document.Devices is not { } devices || !devices.ContainsKey(alias) || before == alias)
+		{
+			return document;
+		}
+
+		var now = InOrder(devices).Select(static device => device.Key).ToList();
+		var order = now.Where(other => other != alias).ToList();
+		var index = before is null ? -1 : order.IndexOf(before);
+		order.Insert(index < 0 ? order.Count : index, alias);
+		if (order.SequenceEqual(now))
+		{
+			return document;
+		}
+
+		// All of them get a number: one that had none would otherwise jump behind the moved one.
+		for (var place = 0; place < order.Count; place++)
+		{
+			var device = devices[order[place]];
+			if (Order(device) != place + 1)
+			{
+				var ui = (JsonObject?)device.Ui?.DeepClone() ?? [];
+				ui[OrderKey] = (double)(place + 1);
+				devices = devices.SetItem(order[place], device with { Ui = ui });
+			}
+		}
+
+		return document with { Devices = devices };
+	}
+
+	private static double? Order(DeviceDto device) =>
+		device.Ui is { } ui && ui.TryGetPropertyValue(OrderKey, out var node) && node is JsonValue value && value.TryGetValue<double>(out var order) ? order : null;
 
 	private static ProfileDocument ChangeInput(ProfileDocument document, string alias, Func<DeviceDto, DeviceDto> change)
 	{

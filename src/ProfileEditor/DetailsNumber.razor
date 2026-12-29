@@ -1,11 +1,21 @@
-@* A number with its label above it. *@
+@* A number with its label above it. What is typed counts at once, so that a graph or a bar above the field follows. *@
+@implements IDisposable
 <label title="@Tip">
 	<span class="d small">@Label</span>
 	<input id="@Id" class="f m" type="number" data-action="@Action" step="@N(Step)" min="@N(Min)" max="@N(Max)" placeholder="@N(Usual)" disabled="@ReadOnly"
-	       @bind:get="N(Value)" @bind:set="Set" @onblur="OnDone"/>
+	       @bind:get="_Typed ?? N(Value)" @bind:set="Type" @bind:event="oninput" @onchange="FinishAsync" @onblur="LeaveAsync"/>
 </label>
 
 @code {
+	// The text while somebody types. The field keeps it as it is, because "0.10" on the way to "0.105" is the same
+	// number as "0.1", and putting that in its place would take away what was typed.
+	private string? _Typed;
+
+	private double? _Known;
+	private double? _Sent;
+
+	[CascadingParameter] public TypedNumber? Typing { get; set; }
+
 	[Parameter, EditorRequired] public string Id { get; set; } = null!;
 	[Parameter, EditorRequired] public string Label { get; set; } = null!;
 
@@ -22,25 +32,88 @@
 	[Parameter] public double? Usual { get; set; }
 
 	[Parameter] public bool ReadOnly { get; set; }
+
+	/// <summary>Called for every key that gives a number in the range.</summary>
 	[Parameter] public EventCallback<double?> OnChange { get; set; }
 
 	/// <summary>The field was left. Changes until then are one undo step, such as clicks on its arrows.</summary>
 	[Parameter] public EventCallback OnDone { get; set; }
 
-	private async Task Set(string? text)
+	// The usual value can be stored as none.
+	private double? Current => Value ?? Usual;
+
+	protected override void OnParametersSet()
 	{
+		if (Current != _Known)
+		{
+			_Known = Current;
+			if (_Known != _Sent)
+			{
+				// Changed by something else, such as undo.
+				_Typed = null;
+				Typing?.Finish(this);
+			}
+		}
+	}
+
+	// A field can go away while it has the focus.
+	public void Dispose() => Typing?.Finish(this);
+
+	private async Task Type(string? text)
+	{
+		_Typed = text ?? string.Empty;
+		Typing?.Start(this);
+
+		// "5" on the way to "50" can be outside of the range. It is only put into the range when the field is left.
+		if (Parse(text) is { } value && value == Limit(value))
+		{
+			await SendAsync(value);
+		}
+	}
+
+	// Enter, a click on an arrow, or leaving the field.
+	private async Task FinishAsync()
+	{
+		Typing?.Finish(this);
+		if (_Typed is not { } text)
+		{
+			return;
+		}
+
+		_Typed = null;
 		if (string.IsNullOrWhiteSpace(text))
 		{
-			if (Usual is not null)
+			// The browser also gives no text for what isn't a number.
+			if (Usual is not null && Value is not null)
 			{
 				await OnChange.InvokeAsync(null);
 			}
 		}
-		else if (double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var value))
+		else if (Parse(text) is { } value)
 		{
-			await OnChange.InvokeAsync(Math.Clamp(value, Min ?? double.MinValue, Max ?? double.MaxValue));
+			await SendAsync(Limit(value));
 		}
 	}
+
+	private async Task LeaveAsync()
+	{
+		await FinishAsync();
+		await OnDone.InvokeAsync();
+	}
+
+	private async Task SendAsync(double value)
+	{
+		if (value != Current)
+		{
+			_Sent = value;
+			await OnChange.InvokeAsync(value);
+		}
+	}
+
+	private double Limit(double value) => Math.Max(Min ?? double.MinValue, Math.Min(Max ?? double.MaxValue, value));
+
+	private static double? Parse(string? text) =>
+		double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var value) && double.IsFinite(value) ? value : null;
 
 	private static string? N(double? value) => value is { } number ? DetailsText.Number(number) : null;
 }

@@ -4,9 +4,9 @@ namespace SharpSticks.App;
 
 /// <summary>
 /// Looks at the profile folder a moment after a file in it has changed, so that open editors hear of
-/// changes that other programs make. What the app writes itself is found to be known already.
+/// changes that other programs make, to profiles and to shared device files. What the app writes itself is found to be
+/// known already.
 /// </summary>
-//TODO: shared device files. A change of one is only seen when a profile that uses it is read again.
 internal sealed class ProfileFolderWatcher : IDisposable
 {
 	/// <summary>Programs write a file in several steps.</summary>

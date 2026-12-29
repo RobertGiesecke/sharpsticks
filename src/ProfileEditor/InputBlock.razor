@@ -1,0 +1,87 @@
+@* In the details of an input: switches off everything inherited that the input does, in the mode that is being edited. *@
+@{
+	var layer = Work.Layer;
+	var own = InputBlocks.Own(layer, Control);
+	var inherited = own is null ? InputBlocks.Inherited(Work.Document, layer, Control) : null;
+	var mode = ModeTree.Name(layer);
+	var isAxis = Control is AxisSourceDto;
+}
+@* The main mode inherits nothing that a block could switch off. *@
+@if (own is not null || inherited is not null || !ProfileIds.IsMain(layer.Id))
+{
+	<div class="input-block" id="input-block" data-about="@About">
+		@if (own is not null)
+		{
+			<div class="with-links">
+				<span class="bad" id="input-block-state">Blocked in <CardText Of="new CardSubject.Mode(layer.Id)">@mode</CardText></span>
+				<button class="b" id="input-unblock" data-action="@($"Unblock this input in {mode}")" title="@($"What {mode} inherits for this input works again.")" @onclick="Unblock">Unblock</button>
+			</div>
+			@if (isAxis)
+			{
+				<label class="input-block-output" title="What an output axis of the blocked routes does while no other route writes to it."><span class="d" id="input-block-label">Their outputs</span>
+					<select class="f" id="input-block-select" data-action="outputs of this input while it is blocked" @bind:get="own.Output ?? BlockedAxisBehavior.Center" @bind:set="value => OverrideEdits.SetOutput(Work, own, value)">
+						<option value="@BlockedAxisBehavior.Keep">Keep last value</option>
+						<option value="@BlockedAxisBehavior.Center">Center</option>
+						<option value="@BlockedAxisBehavior.Min">Minimum</option>
+						<option value="@BlockedAxisBehavior.Max">Maximum</option>
+						<option value="@BlockedAxisBehavior.Value">Custom value</option>
+					</select>
+					@if (own.Output == BlockedAxisBehavior.Value)
+					{
+						<input class="f m" type="number" id="input-block-value" aria-label="Custom value" data-action="Edit the value of the outputs while this input is blocked" min="-1" max="1" step="0.05"
+						       @bind:get="DetailsText.Number(own.Value ?? 0.0)" @bind:set="text => SetValue(own, text)" @onblur="Work.EndStep"/>
+					}
+				</label>
+			}
+			<p class="d small" id="input-block-note">Everything @mode inherits for this input is switched off, in @mode and its child modes. @InputBlocks.NotBlocked</p>
+		}
+		else if (inherited is var (from, _))
+		{
+			<span class="bad" id="input-block-state">Blocked in
+				<a class="q" id="input-block-from" href="@Cards?.Href(new Place { Profile = Work.ProfileId, Mode = from.Id, Tab = EditorTab.Inputs, Group = Group, Origin = Origin })" draggable="false"
+				   data-action="@($"Go to {ModeTree.Name(from)}, which blocks this input")" title="@($"{ModeTree.Name(from)} blocks this input, and {mode} inherits that. Go there to change it.")"
+				   @attributes="@(Cards?.On("input-block-from", new CardSubject.Mode(from.Id)))"
+				   @onclick="args => Cards!.FollowAsync(args, () => Cards.GoAsync(new CardStep(new() { Profile = Work.ProfileId, Mode = from.Id, Tab = EditorTab.Inputs, Group = Group, Origin = Origin })))">@ModeTree.Name(from)</a></span>
+			<p class="d small" id="input-block-note">@InputBlocks.NotBlocked</p>
+		}
+		else
+		{
+			<button class="b" id="input-block-add" data-action="@($"Block this input in {mode}")" title="@($"Switch off everything {mode} inherits for this input, in {mode} and its child modes. {InputBlocks.NotBlocked}")" @onclick="Block">Block in @mode</button>
+		}
+	</div>
+}
+
+@code {
+	[CascadingParameter] public ControlCards? Cards { get; set; }
+
+	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+
+	/// <summary>The axis or button, as the list of inputs has it.</summary>
+	[Parameter, EditorRequired] public object Control { get; set; } = null!;
+
+	/// <summary>Where the input is in the Inputs tab.</summary>
+	[Parameter] public string? Group { get; set; }
+
+	[Parameter] public string? Origin { get; set; }
+	[Parameter] public string? About { get; set; }
+
+	private void Block()
+	{
+		var (id, control) = (Work.Layer.Id, Control);
+		Work.Edit(document => InputBlocks.Block(document, id, control));
+	}
+
+	private void Unblock()
+	{
+		var (id, control) = (Work.Layer.Id, Control);
+		Work.Edit(document => InputBlocks.Unblock(document, id, control));
+	}
+
+	private void SetValue(BlockDto block, string? text)
+	{
+		if (double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var value))
+		{
+			OverrideEdits.SetOutput(Work, block, BlockedAxisBehavior.Value, Math.Clamp(value, -1.0, 1.0), $"block-input:{Work.LayerId}:{Origin}");
+		}
+	}
+}

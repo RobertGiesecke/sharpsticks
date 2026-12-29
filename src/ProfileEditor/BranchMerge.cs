@@ -1,0 +1,75 @@
+using System.Collections.Immutable;
+using SharpSticks.Profiles;
+
+namespace SharpSticks.ProfileEditor;
+
+/// <summary>What another branch has done, as far as this one doesn't have it.</summary>
+/// <param name="Start">The last state that both had in common.</param>
+/// <param name="Theirs">The other branch as it is now.</param>
+/// <param name="Serial">Which state of the other branch that is, for the app.</param>
+public sealed record BranchState(ProfileDocument Start, ProfileDocument Theirs, long Serial);
+
+/// <summary>An item that taking over would change here.</summary>
+/// <param name="Item">From what is here to what the other branch has.</param>
+/// <param name="IsConflict">It was also changed here, so the user has to decide.</param>
+public sealed record MergeItem(ChangedItem Item, bool IsConflict)
+{
+	/// <summary>The output that a new route there and a new route here both write. That is no conflict, but may not be meant.</summary>
+	public string? SharedOutput { get; init; }
+}
+
+public static class BranchMerge
+{
+	/// <summary>Everything that the other branch has is here.</summary>
+	public static bool IsDone(ProfileDocument ours, BranchState other) => Changes(ours, other).IsEmpty;
+
+	/// <summary>A profile's name and programs belong to all of its branches, so they aren't compared.</summary>
+	public static ImmutableArray<MergeItem> Compare(Workspace work, BranchState other)
+	{
+		var changes = Changes(work.Document, other);
+		var conflicts = changes.Where(static change => change.IsConflict).Select(static change => VersionChanges.KeyOf(change.Theirs)).ToHashSet();
+		ImmutableArray<ChangedItem> items;
+		try
+		{
+			items = VersionChanges.Compare(work, work.Document, ProfileDiff.Apply(work.Document, changes.Select(static change => change.Theirs)));
+		}
+		catch (ProfileException)
+		{
+			// All together don't fit here. One by one they may, so they are shown as they were done there.
+			var keys = changes.Select(static change => VersionChanges.KeyOf(change.Theirs)).ToHashSet();
+			items = [..VersionChanges.Compare(work, other.Start, other.Theirs).Where(item => keys.Contains(item.Key))];
+		}
+
+		return [..items.Select(item => new MergeItem(item, conflicts.Contains(item.Key)) { SharedOutput = SharedOutput(work.Document, other, item) })];
+	}
+
+	private static string? SharedOutput(ProfileDocument ours, BranchState other, ChangedItem item)
+	{
+		if (item is not { Change: ItemChange.Added, Key.Part: "routes" } || Find(other.Theirs, item.Key.Id) is not { } added)
+		{
+			return null;
+		}
+
+		var outputs = new RouteText(other.Theirs).Outputs(added);
+		var text = new RouteText(ours);
+		return ours.Routes.OrEmpty()
+			.Where(route => ProfileIds.Comparer.Equals(route.Layer, added.Layer) && Find(other.Start, route.Id) is null)
+			.SelectMany(route => text.Outputs(route))
+			.FirstOrDefault(here => outputs.Any(there => there.Control is not null && Equals(there.Control, here.Control)))?.Full;
+
+		static RouteDto? Find(ProfileDocument document, string id) => document.Routes.OrEmpty().FirstOrDefault(route => ProfileIds.Comparer.Equals(route.Id, id));
+	}
+
+	/// <summary>The changes of one item, together with what it needs.</summary>
+	public static ImmutableArray<ProfileChange> Take(ProfileDocument ours, BranchState other, MergeItem item)
+	{
+		var all = Changes(ours, other);
+		return [..all.Where(change => VersionChanges.KeyOf(change.Theirs) == item.Item.Key).SelectMany(change => ProfileMerge.WithNeeded(change.Theirs, all)).Distinct()];
+	}
+
+	/// <summary>Everything but the items that were also changed here.</summary>
+	public static ImmutableArray<ProfileChange> TakeAll(ProfileDocument ours, BranchState other, ImmutableArray<MergeItem> items) =>
+		[..items.Where(static item => !item.IsConflict).SelectMany(item => Take(ours, other, item)).Distinct()];
+
+	private static ImmutableArray<MergeChange> Changes(ProfileDocument ours, BranchState other) => ProfileMerge.Compare(other.Start, other.Theirs, ours, withOwn: false);
+}

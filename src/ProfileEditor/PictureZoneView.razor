@@ -1,0 +1,94 @@
+@* One zone of a device picture: a link to its control that lights up while the control is used. While zones are edited it is what gets dragged. *@
+@inherits LivePart
+<a class="pz @(Zone.Shape == PictureZoneShape.Ellipse ? "round" : null) @(IsAxis ? "axis" : null) @(IsSelected ? "sel" : null) @(IsCurrent ? "cur" : null) @(_Level > 0.0 ? "lit" : null) @(Zone.IsAssigned ? null : "free")"
+   id="@Id" href="@Href" draggable="false" tabindex="0" data-zone="@Zone.Id" data-control="@Origin" data-action="" style="@Style" aria-label="@Label"
+   title="@(IsEditing ? "Drag to move it, or its corner to resize it. Arrow keys move it, with Shift they resize it. (Delete removes it, Enter assigns a control)" : null)"
+   @attributes="_Events" @onclick="args => OnPick.InvokeAsync(args)" @ondblclick="() => OnOpen.InvokeAsync()"
+   @onpointerdown="args => OnDown.InvokeAsync((args, false))" @onpointerdown:stopPropagation="true">
+	@if (IsAxis && _Level > 0.0)
+	{
+		<i class="pz-level" style="@($"opacity:{_Level.ToString("0.##", CultureInfo.InvariantCulture)}")"></i>
+	}
+	<span class="pz-label @(Zone.X + Zone.Width / 2.0 > 0.62 ? "left" : null)"><span class="pz-name">@Name</span>@if (Out.Length > 0)
+		{
+			<span class="pz-out">@Out</span>
+		}</span>
+	@if (IsEditing && IsSelected)
+	{
+		<span class="pz-grip" @onpointerdown="args => OnDown.InvokeAsync((args, true))" @onpointerdown:stopPropagation="true"></span>
+	}
+</a>
+
+@code {
+	private Dictionary<string, object>? _Events;
+	private double _Level;
+
+	[CascadingParameter] public ControlCards? Cards { get; set; }
+
+	[Parameter, EditorRequired] public string Id { get; set; } = null!;
+	[Parameter, EditorRequired] public PictureZone Zone { get; set; } = null!;
+
+	/// <summary>The device, as the lists name it.</summary>
+	[Parameter, EditorRequired] public string Group { get; set; } = null!;
+
+	/// <summary>The control as the lists name it. Null for a zone that stands for nothing, and for a hat, which has a line for each direction.</summary>
+	[Parameter] public string? Origin { get; set; }
+
+	/// <summary>Where the axis of the zone rests, from -1 to 1.</summary>
+	[Parameter] public double Rest { get; set; }
+
+	[Parameter] public string Name { get; set; } = string.Empty;
+
+	/// <summary>What the control does in the mode that is shown.</summary>
+	[Parameter] public string Out { get; set; } = string.Empty;
+
+	[Parameter] public string? Href { get; set; }
+	[Parameter] public CardSubject? Subject { get; set; }
+	[Parameter] public bool IsSelected { get; set; }
+
+	/// <summary>Its control is the one that the list above has selected.</summary>
+	[Parameter] public bool IsCurrent { get; set; }
+
+	[Parameter] public bool IsEditing { get; set; }
+	[Parameter] public EventCallback<MouseEventArgs> OnPick { get; set; }
+	[Parameter] public EventCallback OnOpen { get; set; }
+
+	/// <summary>The pointer went down on the zone, or on the corner that resizes it.</summary>
+	[Parameter] public EventCallback<(PointerEventArgs Args, bool IsGrip)> OnDown { get; set; }
+
+	[Parameter] public EventCallback<KeyboardEventArgs> OnKey { get; set; }
+
+	private bool IsAxis => Zone.Axis is not null;
+	private string Label => Out.Length > 0 ? $"{Name}, {Out}" : Name;
+
+	private string Style => string.Create(CultureInfo.InvariantCulture,
+		$"left:{Zone.X * 100.0:0.##}%;top:{Zone.Y * 100.0:0.##}%;width:{Zone.Width * 100.0:0.##}%;height:{Zone.Height * 100.0:0.##}%");
+
+	//TODO: a hat's zone lights up while any direction is active and shows which one, with the mark of the hats stream (ring with a tick) once that is in.
+	protected override string? Key => Origin is null ? null : LiveControl.KeyOf(Group, Origin);
+
+	protected override void OnParametersSet()
+	{
+		// While zones are edited, the card would be in the way of every drag, and the keys move the zone.
+		_Events = IsEditing
+			? new() { ["onkeydown"] = EventCallback.Factory.Create<KeyboardEventArgs>(this, args => OnKey.InvokeAsync(args)) }
+			: Cards?.On(Id, Subject);
+		base.OnParametersSet();
+	}
+
+	protected override bool Update()
+	{
+		var before = _Level;
+		_Level = Origin is null || Values?.Controls.Of(Group, Origin)?.Value is not { } value ? 0.0
+			: !IsAxis ? ShowsPress(value != 0.0) ? 1.0 : 0.0
+			: Level(value, Rest);
+		return _Level != before;
+	}
+
+	/// <summary>How far an axis is from where it rests, in steps that can be seen. A hand that only lies on it doesn't count.</summary>
+	internal static double Level(double value, double rest)
+	{
+		var share = Math.Abs(value - rest) / (rest == 0.0 ? 1.0 : 2.0);
+		return share < 0.05 ? 0.0 : Math.Round(Math.Clamp(share, 0.0, 1.0) * 20.0) / 20.0;
+	}
+}

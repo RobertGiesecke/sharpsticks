@@ -115,6 +115,66 @@ public sealed class DocCommentTests
 	public void WithoutAUsableText_ThereIsNone(string comment) =>
 		Assert.Empty(Descriptions(Compilation(Type(comment, ""), DocumentationMode.None)));
 
+	[Theory]
+	[MemberData(nameof(Modes))]
+	public void InheritedComments_AreFollowed(DocumentationMode mode) => Assert.Equal(["Of the type.", "Of the interface.", "Its own."],
+		Descriptions(Compilation(Type("/// <inheritdoc/>",
+				"""
+				/// <inheritdoc/>
+				public int Number { get; init; }
+				/// <inheritdoc/>
+				/// <summary>Its own.</summary>
+				public int Other { get; init; }
+				/// <inheritdoc/>
+				public int Nowhere { get; init; }
+				// Says nothing, so it doesn't want the text of the interface.
+				public int Silent { get; init; }
+				""").Replace(": IAxisModifier", ": IAxisModifier, IShared") +
+			"""
+
+			/// <summary>Of the type.</summary>
+			public interface IShared : ISilent
+			{
+				/// <summary>Of the interface.</summary>
+				int Number { get; }
+				/// <summary>Not this.</summary>
+				int Other { get; }
+			}
+			public interface ISilent
+			{
+				/// <summary>Not wanted.</summary>
+				int Silent { get; }
+			}
+			""", mode)));
+
+	[Theory]
+	[MemberData(nameof(Modes))]
+	public void InheritedComments_CanNameTheirSource(DocumentationMode mode) => Assert.Equal(["Of the other.", "Its number.", "Of the list."],
+		Descriptions(Compilation(Type("/// <inheritdoc cref=\"Other\"/>",
+				"""
+				/// <inheritdoc cref="Other.Count"/>
+				public int Number { get; init; }
+				/// <inheritdoc cref="Many{T}"/>
+				public int Many { get; init; }
+				/// <inheritdoc cref="Nobody.Knows"/>
+				public int Nowhere { get; init; }
+				/// <inheritdoc cref="not a name("/>
+				public int Broken { get; init; }
+				/// <inheritdoc cref="Circle"/>
+				public int Circle { get; init; }
+				""") +
+			"""
+
+			/// <summary>Of the other.</summary>
+			public sealed class Other
+			{
+				/// <summary>Its number.</summary>
+				public int Count { get; init; }
+			}
+			/// <summary>Of the list.</summary>
+			public sealed class Many<T>;
+			""", mode)));
+
 	/// <summary>An assembly that has no list of its own has no comments either, only the attributes.</summary>
 	[Fact]
 	public void ATypeOfAnotherAssembly_HasOnlyTheAttribute()

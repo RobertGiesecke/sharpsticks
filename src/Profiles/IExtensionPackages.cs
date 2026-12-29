@@ -19,11 +19,31 @@ public interface IExtensionPackages
 	/// <see cref="PackageDto.Global"/>. For the record of a kept version, whose document doesn't name them.
 	/// </summary>
 	/// <param name="json">The text of the profile.</param>
-	/// <returns>Null if there are none, or if they can't be found out. It never throws, because a version is kept anyway.</returns>
+	/// <returns>
+	/// Null if they can't be found out, or if there are none and the profile has no custom type either. It never throws, because a
+	/// version is kept anyway.
+	/// </returns>
 	ImmutableArray<PackageDto>? GlobalsOf(string json);
 
 	/// <summary>All packages in the user's folder and those that the app has made, the newest version of each first.</summary>
 	ImmutableArray<LocalPackage> Local();
+
+	/// <summary>
+	/// The custom types in a package file on this PC, read without running any of its code. So it works for one that the
+	/// user hasn't allowed too.
+	/// </summary>
+	/// <returns>Null if the file doesn't say, for example because an older SharpSticks has made it.</returns>
+	ImmutableArray<CustomSchema>? OffersOf(string id, string version);
+
+	/// <summary>What a package file on this PC says about itself. Read without running any of its code.</summary>
+	/// <returns>Null if the file isn't here or can't be read.</returns>
+	PackageAbout? AboutOf(string id, string version);
+
+	/// <summary>Whether a version comes after another one, in NuGet's order.</summary>
+	bool IsNewer(string version, string than);
+
+	/// <summary>The user has let this version run on this PC, or it was made here.</summary>
+	bool IsAllowed(string id, string version);
 
 	/// <summary>Copies a package into the user's folder.</summary>
 	/// <param name="path">A .nupkg file on this PC.</param>
@@ -42,6 +62,43 @@ public interface IExtensionPackages
 	/// <returns>That version.</returns>
 	/// <exception cref="ProfileException">It doesn't build, or this version was packed before.</exception>
 	Task<string> PackAsync(string id, CancellationToken cancellation);
+
+	/// <summary>The script that a package was made of. Null if it wasn't made of one here.</summary>
+	PackedScript? ScriptOf(string id);
+
+	/// <summary>A script that a package was made of has changed or is gone, or is back. Raised on any thread, while somebody follows a profile.</summary>
+	event Action? ScriptsChanged;
+
+	/// <summary>Why this script can't be the extension with this id, in words for the user. Null if it can.</summary>
+	string? WhyNotScript(string id, string path);
+
+	/// <summary>
+	/// Makes a package of a .cs file with nothing but classes, in a new version unless it is unchanged. The package may
+	/// run on this PC then: whoever calls this has asked the user, because the build already runs code of the script.
+	/// </summary>
+	/// <param name="id">Of the package.</param>
+	/// <param name="path">The file. Null for the one that the package was made of before.</param>
+	/// <param name="cancellation">Leaves nothing half-finished behind.</param>
+	/// <returns>The version.</returns>
+	/// <exception cref="ProfileException">It can't be packed.</exception>
+	Task<string> PackScriptAsync(string id, string? path, CancellationToken cancellation);
+}
+
+/// <summary>A .cs file that a package was made of.</summary>
+public sealed record PackedScript
+{
+	public required string Path { get; init; }
+	public required ScriptState State { get; init; }
+}
+
+public enum ScriptState
+{
+	/// <summary>As it was packed.</summary>
+	Same,
+	Changed,
+
+	/// <summary>It is gone or can't be read. The package still works.</summary>
+	Missing,
 }
 
 /// <summary>A package file on this PC.</summary>

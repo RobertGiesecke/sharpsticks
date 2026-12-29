@@ -62,7 +62,7 @@ public static partial class ProfileExporter
 		}
 
 		private CustomKind? KindOf(object value, string category) =>
-			source.CustomTypes?.FindFor(value) is { Write: not null } kind && kind.Schema.Category == category ? kind : null;
+			(BuiltInSources.FindFor(value) ?? source.CustomTypes?.FindFor(value)) is { Write: not null } kind && kind.Schema.Category == category ? kind : null;
 
 		private JsonObject? Values(CustomKind kind, object value)
 		{
@@ -79,7 +79,11 @@ public static partial class ProfileExporter
 
 			if (kind.Schema.Package is not { } package)
 			{
-				_OwnCode.Add(kind.Schema.Type);
+				if (BuiltInSources.Find(kind.Schema.Type) is null)
+				{
+					_OwnCode.Add(kind.Schema.Type);
+				}
+
 				return writer.Values;
 			}
 

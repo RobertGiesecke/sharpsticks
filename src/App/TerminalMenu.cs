@@ -19,7 +19,7 @@ internal sealed class TerminalMenu(ProfileCatalog catalog, ProfileSupervisor sup
 				case "o":
 					ProfileFolder.Open(catalog.Folder);
 					break;
-				case { } text when int.TryParse(text, out var number) && number >= 1 && number <= profiles.Length:
+				case { } text when int.TryParse(text, out var number) && number >= 1 && number <= profiles.Length && !profiles[number - 1].HasTwin:
 					await supervisor.SwitchToAsync(profiles[number - 1]);
 					break;
 			}
@@ -39,7 +39,7 @@ internal sealed class TerminalMenu(ProfileCatalog catalog, ProfileSupervisor sup
 		{
 			var profile = profiles[index];
 			var mark = profile.Path == supervisor.Current?.Path ? '*' : ' ';
-			Console.WriteLine($"{mark} {index + 1} {profile.Name}{(profile.IsReadable ? "" : " (can't be read)")}");
+			Console.WriteLine($"{mark} {index + 1} {profile.Name}{(profile.Obstacle is { } obstacle ? $" ({obstacle})" : "")}");
 		}
 
 		Console.WriteLine("  s Stop   o Open profile folder   Enter Refresh   q Quit");

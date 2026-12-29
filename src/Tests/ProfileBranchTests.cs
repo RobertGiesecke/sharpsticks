@@ -84,6 +84,47 @@ public sealed class ProfileBranchTests : IDisposable
 	}
 
 	[Fact]
+	public void Create_FromAVersion_StartsWithThatOneItself()
+	{
+		_Store.Write("test", Named("A"));
+		_Store.Write("test", Named("B"));
+		var before = Versions;
+		var old = before.Single(version => _Store.ReadVersion("test", StoredVersion.Parse(version)!) == Named("A"));
+
+		var branch = _Store.CreateBranch("test", StoredVersion.Parse(old)!, "Other");
+
+		Assert.Equal(before, Versions);
+		Assert.Equal(old, _Store.Branches("test").Find(branch)!.From);
+		Assert.Equal((Named("A"), Named("B")), (_Store.ReadBranch("test", branch), _Store.Read("test")));
+
+		// It is another branch's version, so it stays when the new one goes.
+		_Store.DeleteBranch("test", branch);
+		Assert.Equal(before, Versions);
+	}
+
+	[Fact]
+	public void Create_FromAVersion_KeepsWhatWasOnlySaved()
+	{
+		_Store.Write("test", Named("A"));
+		var old = StoredVersion.Parse(Versions[^1])!;
+		_Store.Save("test", Named("Saved"));
+
+		var branch = _Store.CreateBranch("test", old, "Other");
+		_Store.WriteBranch("test", branch, Named("B"));
+
+		Assert.Equal(Named("Saved"), _Store.ReadBranch("test", Main));
+	}
+
+	[Fact]
+	public void Create_FromAVersionThatIsGone_IsRefused()
+	{
+		var exception = Assert.Throws<ProfileException>(() => _Store.CreateBranch("test", StoredVersion.Parse("20200101-000000-000")!, "Other"));
+
+		Assert.Equal("version.unknown", exception.Problems[0].Code);
+		Assert.True(_Store.Branches("test").HasOnlyMain);
+	}
+
+	[Fact]
 	public void Create_LeavesWhatRunsAlone()
 	{
 		var revision = _Store.Revision("test");
@@ -292,6 +333,24 @@ public sealed class ProfileBranchTests : IDisposable
 		Assert.Equal("3.0.0", GlobalIn(_Store.Branches("test").Find(branch)!.From!));
 	}
 
+	/// <summary>Until then, the app can't know which packages a kept version ran with.</summary>
+	[Fact]
+	public void TheNewestVersion_WithoutARecordOfThePackages_IsFound()
+	{
+		const string custom = """ "modifier": { "kind": "custom", "type": "a" } """;
+		_Store.GlobalsOf = static _ => null;
+		var plain = _Store.KeepVersion("test", Main, Named("Plain"), "Plain");
+		Assert.Null(_Store.NewestWithoutGlobals());
+		var first = _Store.KeepVersion("test", Main, Json(AxisRoute(extra: "," + custom)), "First");
+		Assert.Equal(first.SavedAt, _Store.NewestWithoutGlobals());
+
+		// None is an answer too.
+		_Store.GlobalsOf = static _ => [];
+		var second = _Store.KeepVersion("test", Main, Json(AxisRoute(extra: "," + custom)).Replace("Test profile", "Other"), "Second");
+		Assert.True(plain.SavedAt < first.SavedAt && first.SavedAt < second.SavedAt);
+		Assert.Equal(first.SavedAt, _Store.NewestWithoutGlobals());
+	}
+
 	/// <summary>The same text with newer code is another state.</summary>
 	[Fact]
 	public void Start_WithOtherPackagesForAllProfiles_IsAnotherVersion()
@@ -332,7 +391,7 @@ public sealed class ProfileBranchTests : IDisposable
 	[Fact]
 	public void OldVersions_GoFirst_ButNotThoseThatAreNeeded()
 	{
-		var store = new ProfileStore(new(_Folder), static () => null) { KeptApplied = 2, KeptAutomatic = 2 };
+		var store = Limited(2, 2);
 		var named = store.KeepVersion("test", Main, Named("Named"), "Good one");
 		store.Write("test", Named("Start"));
 		var branch = store.CreateBranch("test", Main, "Other", Named("Start"));
@@ -359,12 +418,75 @@ public sealed class ProfileBranchTests : IDisposable
 			File.WriteAllText(Path.Combine(VersionFolder, $"2026010{number}-000000-000.json"), Named($"Old {number}"));
 		}
 
-		var store = new ProfileStore(new(_Folder), static () => null) { KeptApplied = 2 };
+		var store = Limited(2, 50);
 		store.Write("test", Named("New"));
 
 		var list = store.Branches("test");
 		Assert.Equal(["20260102-000000-000", "20260103-000000-000"], Versions.Take(2));
 		Assert.Equal("New", ProfileJson.Parse(store.ReadVersion("test", StoredVersion.Parse(list.Branches[0].Applied!)!)!).Name);
+	}
+
+	[Fact]
+	public void Common_AfterAMerge_IsWhatWasMerged_InBothDirections()
+	{
+		var branch = _Store.CreateBranch("test", Main, "Other", _Original);
+		var from = _Store.KeepVersion("test", branch, Named("B"), null);
+		var into = _Store.KeepVersion("test", Main, Named("A"), null);
+		Assert.Equal(_Original, Common(Main, branch));
+
+		_Store.NoteMerge("test", into, from);
+		_Store.Write("test", Named("A2"));
+		_Store.KeepVersion("test", branch, Named("B2"), null);
+
+		Assert.Equal((Named("B"), Named("B")), (Common(Main, branch), Common(branch, Main)));
+
+		// And then back.
+		_Store.NoteMerge("test", _Store.KeepVersion("test", branch, Named("B3"), null), StoredVersion.Parse(_Store.Branches("test").Branches[0].Applied!)!);
+		Assert.Equal((Named("A2"), Named("A2")), (Common(Main, branch), Common(branch, Main)));
+	}
+
+	[Fact]
+	public void MergedVersions_StayWhenOldOnesGo_AndAreForgottenWithTheirBranch()
+	{
+		var store = Limited(1, 1);
+		var branch = store.CreateBranch("test", Main, "Other", _Original);
+		var from = store.KeepVersion("test", branch, Named("B"), null);
+		var into = store.KeepVersion("test", Main, Named("A"), null);
+		store.NoteMerge("test", into, from);
+		foreach (var number in Enumerable.Range(1, 3))
+		{
+			store.KeepVersion("test", branch, Named($"B{number}"), null);
+			store.KeepVersion("test", Main, Named($"A{number}"), null);
+		}
+
+		Assert.Equal(Named("B"), Common(Main, branch));
+
+		store.DeleteBranch("test", branch);
+		Assert.Null(store.Branches("test").Versions[into.Version].MergedFrom);
+	}
+
+	private ProfileStore Limited(int applied, int automatic)
+	{
+		var store = new ProfileStore(new(_Folder), static () => null);
+		store.Settings.Change(settings => settings with { KeptApplied = applied, KeptAutomatic = automatic });
+		return store;
+	}
+
+	[Fact]
+	public void Parent_OfOneFromBeforeTheList_StaysWhenTheOneBeforeGetsAName()
+	{
+		var list = BranchList.Default with { Versions = ImmutableSortedDictionary<string, VersionInfo>.Empty.Add("1", new() { Branch = Main, Name = "The first" }) };
+
+		Assert.Equal("1", list.InfoOf("2", ["1", "2", "3"]).Parent);
+		Assert.Equal("2", list.InfoOf("3", ["1", "2", "3"]).Parent);
+	}
+
+	[Fact]
+	public void Thinning_KeepsAVersionWithANote()
+	{
+		var list = BranchList.Default with { Versions = ImmutableSortedDictionary<string, VersionInfo>.Empty.Add("1", new() { Branch = Main, Note = "Worked well" }) };
+
+		Assert.Equal(["2"], list.Superfluous(["1", "2", "3"], 1, 1, DateTimeOffset.UtcNow));
 	}
 
 	[Fact]

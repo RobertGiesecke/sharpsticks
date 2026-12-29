@@ -18,6 +18,23 @@ public sealed class SharedModifiersTests
 
 	private static string Ref(string id) => $$"""{ "kind": "ref", "curve": "{{id}}" }""";
 
+	[Theory]
+	[InlineData("""{ "kind": "ref", "curve": "c" }""", null)]
+	[InlineData("""{ "kind": "blended", "normal": { "kind": "ref", "curve": "c" }, "precision": { "kind": "ref", "curve": "c" }, "factors": [] }""", null)]
+	[InlineData("""{ "kind": "blended", "normal": { "kind": "curve" }, "precision": { "kind": "ref", "curve": "c" }, "factors": [] }""", "precision")]
+	[InlineData("""{ "kind": "ref", "curve": "b" }""", "precision")]
+	[InlineData("""{ "kind": "whenPressed", "buttons": [], "pressed": { "kind": "ref", "curve": "b" } }""", "pressed/precision")]
+	[InlineData("""{ "kind": "whenPressed", "buttons": [], "notPressed": { "kind": "ref", "curve": "c" } }""", null)]
+	public void A_link_to_a_shared_curve_says_which_part_of_the_modifier_has_it(string modifier, string? stage)
+	{
+		const string curves = """
+		                      "c": { "kind": "curve", "name": "C", "exponent": 2 },
+		                      "b": { "kind": "blended", "name": "B", "normal": { "kind": "curve" }, "precision": { "kind": "ref", "curve": "c" }, "factors": [] }
+		                      """;
+		var document = Parse(modifier, curves);
+		Assert.Equal(stage, DetailsCurves.StageOf(document, document.Routes!.Value[0], "c"));
+	}
+
 	private static ModifierDto? ModifierOf(ProfileDocument document, string route) =>
 		RouteModifier.Get(document.Routes!.Value.Single(entry => entry.Id == route));
 

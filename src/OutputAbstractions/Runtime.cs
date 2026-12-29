@@ -93,6 +93,10 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 
 	// Host inputs, opened on the first source that needs them.
 	private readonly IHostInputFactory? _HostInput;
+
+	/// <summary>Set by all processes that the profile watches. Null without any.</summary>
+	private AutoResetEvent? _ConditionChanged;
+
 	private MouseDevice? _Mouse;
 	private KeyboardDevice? _Keyboard;
 	private MouseState? _MouseState;
@@ -332,7 +336,9 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		bool initializeInputSynthesizer = true,
 		TimeSpan? updateInterval = null,
 		LayerRoutingTable? layerTable = null,
-		IHostInputFactory? hostInput = null)
+		IHostInputFactory? hostInput = null,
+		ImmutableArray<IButtonSource> unusedStates = default,
+		bool readsUnusedStates = false)
 	{
 		Name = name;
 		_HostInput = hostInput;
@@ -470,7 +476,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 				Scale = route.Scale,
 				Offset = route.Offset,
 				Modifier = route.Modifier,
-				RuntimeModifier = route.Modifier?.CreateModifierRuntimeContext(this),
+				RuntimeModifier = CreateModifier(route, route.Modifier),
 			})
 		];
 		_AxisInactiveSince = new long[_AxisRoutes.Length];
@@ -516,7 +522,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 					SourceSlot = RegisterAxisSource(route.Source),
 					Direction = route.Direction,
 					Sensitivity = route.Sensitivity,
-					RuntimeModifier = route.Modifier?.CreateModifierRuntimeContext(this),
+					RuntimeModifier = CreateModifier(route, route.Modifier),
 				};
 			})
 		];
@@ -528,7 +534,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 				Axis = route.Axis,
 				Unit = route.Unit,
 				Sensitivity = route.Sensitivity,
-				RuntimeModifier = route.Modifier?.CreateModifierRuntimeContext(this),
+				RuntimeModifier = CreateModifier(route, route.Modifier),
 			})
 		];
 		_MouseInactiveSince = new long[_MouseAxisRoutes.Length];
@@ -554,6 +560,14 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		// The engine has registered these sources already, so this adds none.
 		_MacroSourceSlots = [..mergedMacroRoutes.Select(route => RegisterButtonSource(route.Binding).Index)];
 
+		if (readsUnusedStates)
+		{
+			foreach (var state in unusedStates)
+			{
+				AddButtonSource(state);
+			}
+		}
+
 		// Every route, modifier and macro has registered its sources: close registration
 		// and lay the slots out for the per-frame resolve.
 		_JoystickAxisSlots = [.._JoystickAxisSlotBuilder!.Span];
@@ -563,6 +577,13 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		_ConditionSlots = [.._ConditionSlotBuilder!.Span];
 		_MouseAxisSlots = [.._MouseAxisSlotBuilder!.Span];
 		_ComputedSlots = [.._ComputedSlotBuilder!.Span];
+		_ComputedSources = [.._ComputedSourceBuilder!.Span];
+		if (!readsUnusedStates && !unusedStates.IsDefaultOrEmpty)
+		{
+			_Unused = AddUnusedStates(unusedStates);
+		}
+
+		_ConditionSources = [.._ConditionSourceBuilder!.Span];
 
 		// Relative mouse/scroll movement, time-integrating axis modifiers and computed sources keep
 		// changing between device events, so they need a steady tick to converge smoothly.
@@ -594,9 +615,15 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		_KeySlotBuilder.Dispose();
 		_MouseButtonSlotBuilder.Dispose();
 		_ConditionSlotBuilder.Dispose();
+		_ConditionSourceBuilder.Dispose();
+		_ConditionSourceBuilder = null;
 		_MouseAxisSlotBuilder.Dispose();
 		_ComputedSlotBuilder.Dispose();
+		_ComputedSourceBuilder.Dispose();
+		_ComputedPath?.Dispose();
 		_ComputedSlotBuilder = null;
+		_ComputedSourceBuilder = null;
+		_ComputedPath = null;
 		_AxisSourceRegistry = null;
 		_ButtonSourceRegistry = null;
 		_JoystickAxisSlotBuilder = null;
@@ -607,10 +634,24 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		_MouseAxisSlotBuilder = null;
 	}
 
+	/// <summary>Makes the runtime object of a route's modifier, and remembers what that reads.</summary>
+	private IRuntimeAxisModifier? CreateModifier(IRoute route, IAxisModifier? modifier)
+	{
+		if (modifier is null)
+		{
+			return null;
+		}
+
+		_SourceReads!.Reader = route;
+		var runtime = modifier.CreateModifierRuntimeContext(this);
+		_SourceReads.Reader = null;
+		return runtime;
+	}
+
 	private AxisSourceSlot AddAxisSource(IAxisSource source)
 	{
 		var registry = _AxisSourceRegistry ?? throw RegistrationClosed();
-		ThrowIfNested(source);
+		_SourceReads?.Add(source);
 		if (registry.TryGetValue(source, out var existing))
 		{
 			return new(existing);
@@ -637,9 +678,10 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 						$"{mouseAxis}: CountsPerUnit must be positive.");
 				}
 
-				if (mouseAxis.Recenter is IComputedButtonSource)
+				if (mouseAxis.Recenter is { } button && IsComputed(button))
 				{
 					// It would be worked out after the mouse, and only count in the next frame.
+					//TODO: work out such a mouse axis among the computed sources, in their order.
 					throw new NotSupportedException($"{mouseAxis}: a computed button can't recenter the mouse.");
 				}
 
@@ -677,7 +719,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 	private ButtonSourceSlot AddButtonSource(IButtonSource source)
 	{
 		var registry = _ButtonSourceRegistry ?? throw RegistrationClosed();
-		ThrowIfNested(source);
+		_SourceReads?.Add(source);
 		if (registry.TryGetValue(source, out var existing))
 		{
 			return new(existing);
@@ -688,6 +730,15 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		{
 			case IComputedButtonSource computed:
 				slot = AddComputedButton(computed);
+				break;
+			case AxisZoneState zone:
+				slot = AddZone(zone);
+				break;
+			case ToggleState toggle:
+				slot = AddToggle(toggle);
+				break;
+			case InvertedButton inverted:
+				slot = AddInverted(inverted);
 				break;
 			case ButtonBinding binding:
 				_JoystickButtonSlotBuilder!.Add(new(slot, DeviceIndexesById[binding.DeviceId], binding.ButtonNumber));
@@ -712,7 +763,9 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 				_MouseButtonSlotBuilder!.Add(new(slot, mouseButton.Button));
 				break;
 			case IConditionSource condition:
-				_ConditionSlotBuilder!.Add(new(slot, condition.OpenCondition(_HostInput)));
+				var hostInput = _HostInput is null ? null : new SharedConditionHostInput(_HostInput, _ConditionChanged ??= new(false));
+				_ConditionSlotBuilder!.Add(new(slot, condition.OpenCondition(hostInput)));
+				_ConditionSourceBuilder!.Add(condition);
 				break;
 			default:
 				throw new NotSupportedException($"Button source {source} is not supported by this runtime.");
@@ -906,9 +959,9 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 				handles.Add(_Keyboard.DataAvailable);
 			}
 
-			foreach (var slot in _ConditionSlots)
+			foreach (var slot in AllConditionSlots)
 			{
-				if (slot.Condition.Changed is { } changed)
+				if (slot.Condition.Changed is { } changed && !handles.Contains(changed))
 				{
 					handles.Add(changed);
 				}
@@ -1133,6 +1186,12 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 				_Macros?.ActivateLayer(nextAncestry[index]);
 		}
 
+		SwitchTo(selected);
+	}
+
+	/// <summary>Makes a layer the active one, without its hooks.</summary>
+	private void SwitchTo(int selected)
+	{
 		var now = _Time.GetTimestamp();
 		var previous = _ActiveSelection;
 		var next = _LayerTable.Selections[selected];
@@ -1552,10 +1611,12 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		DisposeDevices(DevicesById.Values);
 		_Mouse?.Dispose();
 		_Keyboard?.Dispose();
-		foreach (var slot in _ConditionSlots)
+		foreach (var slot in AllConditionSlots)
 		{
 			slot.Condition.Dispose();
 		}
+
+		_ConditionChanged?.Dispose();
 
 		foreach (var outputDevice in _OutputDevices)
 		{

@@ -1,8 +1,11 @@
+using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
 using System.Net.WebSockets;
 using System.Runtime.CompilerServices;
+using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using System.Threading.Channels;
 
 namespace SharpSticks.App;
@@ -11,7 +14,7 @@ namespace SharpSticks.App;
 /// Serves the editor page to a browser on this PC and answers it over a WebSocket. HttpListener
 /// instead of Kestrel keeps the exe small.
 /// </summary>
-internal sealed class EditorServer(string root, IProfileStore store, IProfileControl? control = null, EditorServices? services = null)
+internal sealed class EditorServer(string root, IProfileStore store, IProfileControl? control = null, EditorServices? services = null, PictureFiles? pictures = null)
 	: IDisposable
 {
 	/// <summary>Events that wait for a slow browser. Beyond this, new ones are dropped.</summary>
@@ -145,6 +148,12 @@ internal sealed class EditorServer(string root, IProfileStore store, IProfileCon
 				return;
 			}
 
+			if (request.Url.AbsolutePath == PicturesPath || request.Url.AbsolutePath.StartsWith(PicturesPath + "/", StringComparison.Ordinal))
+			{
+				await HandlePictureAsync(context).ConfigureAwait(false);
+				return;
+			}
+
 			if (request.HttpMethod is not ("GET" or "HEAD"))
 			{
 				Refuse(context, HttpStatusCode.MethodNotAllowed);
@@ -158,6 +167,84 @@ internal sealed class EditorServer(string root, IProfileStore store, IProfileCon
 			// The browser went away.
 			context.Response.Abort();
 		}
+	}
+
+	/// <summary>Where the page gets the pictures of devices from, and sends new ones to.</summary>
+	private const string PicturesPath = "/pictures";
+
+	/// <summary>
+	/// The pictures are the user's own photos, so they need the token as everything else does. It comes in a header,
+	/// which only the page itself can set: an address with the token in it would end up in the page's markup.
+	/// </summary>
+	private async Task HandlePictureAsync(HttpListenerContext context)
+	{
+		var request = context.Request;
+		var given = request.Headers["Authorization"] is { } header && header.StartsWith("Bearer ", StringComparison.Ordinal) ? header["Bearer ".Length..] : string.Empty;
+
+		// Compared in constant time, as in hello. A page from elsewhere can't set the header, and is refused by its origin anyway.
+		if (pictures is null || !CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(given), Encoding.UTF8.GetBytes(_Token))
+		    || request.Headers["Origin"] is { } origin && origin != $"http://{Authority}")
+		{
+			Refuse(context, HttpStatusCode.Forbidden);
+			return;
+		}
+
+		var response = context.Response;
+		response.Headers["X-Content-Type-Options"] = "nosniff";
+		var name = request.Url!.AbsolutePath.Length > PicturesPath.Length ? request.Url.AbsolutePath[(PicturesPath.Length + 1)..] : string.Empty;
+		switch (request.HttpMethod)
+		{
+			case "GET" when pictures.Find(name) is { } path:
+				response.ContentType = PictureFiles.ContentType(name);
+				// The name says what is in it, so it never changes.
+				response.Headers["Cache-Control"] = "private, max-age=31536000, immutable";
+				// So that a cache never answers a request that comes without the token.
+				response.Headers["Vary"] = "Authorization";
+				await using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete))
+				{
+					response.ContentLength64 = stream.Length;
+					await stream.CopyToAsync(response.OutputStream).ConfigureAwait(false);
+				}
+
+				response.Close();
+				break;
+			case "GET":
+				Refuse(context, HttpStatusCode.NotFound);
+				break;
+			case "POST" when name.Length == 0:
+				var (stored, refusal) = request.ContentLength64 is > 0 and <= DevicePictures.MaxBytes
+					? pictures.Save(await ReadBodyAsync(request).ConfigureAwait(false))
+					: pictures.Save(new byte[request.ContentLength64 > 0 ? DevicePictures.MaxBytes + 1 : 0]);
+				response.StatusCode = (int)(stored is null ? HttpStatusCode.UnprocessableEntity : HttpStatusCode.OK);
+				response.ContentType = "application/json";
+				response.Headers["Cache-Control"] = "no-store";
+				using (var body = new MemoryStream())
+				{
+					using (var json = new Utf8JsonWriter(body))
+					{
+						json.WriteStartObject();
+						json.WriteString(stored is null ? "message" : "file", stored ?? refusal);
+						json.WriteEndObject();
+					}
+
+					response.ContentLength64 = body.Length;
+					await response.OutputStream.WriteAsync(body.GetBuffer().AsMemory(0, (int)body.Length)).ConfigureAwait(false);
+				}
+
+				response.Close();
+				break;
+			default:
+				Refuse(context, HttpStatusCode.MethodNotAllowed);
+				break;
+		}
+	}
+
+	/// <summary>The whole body. Its length is known and small, see the caller.</summary>
+	private static async Task<byte[]> ReadBodyAsync(HttpListenerRequest request)
+	{
+		var bytes = new byte[request.ContentLength64];
+		await request.InputStream.ReadExactlyAsync(bytes).ConfigureAwait(false);
+		return bytes;
 	}
 
 	private static void Refuse(HttpListenerContext context, HttpStatusCode status)
@@ -187,7 +274,10 @@ internal sealed class EditorServer(string root, IProfileStore store, IProfileCon
 		response.ContentType = ContentType(file);
 		response.Headers["Cache-Control"] = "no-cache";
 		response.Headers["X-Content-Type-Options"] = "nosniff";
-		//TODO: a Content-Security-Policy. The page's import map is an inline script and needs its hash in it.
+		if (response.ContentType.StartsWith("text/html", StringComparison.Ordinal))
+		{
+			response.Headers["Content-Security-Policy"] = ContentPolicy.For(await File.ReadAllTextAsync(file).ConfigureAwait(false), Authority);
+		}
 
 		// The publish step has compressed every file already.
 		if ((context.Request.Headers["Accept-Encoding"] ?? string.Empty).Contains("br", StringComparison.Ordinal)

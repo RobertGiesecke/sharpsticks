@@ -1,0 +1,227 @@
+@* Another branch than the shown one, or a version of it, selected in the Profile tab: what can be done with it, and what it has that isn't here. *@
+@using Microsoft.JSInterop
+@inject IJSRuntime Js
+<div class="ver-details" id="branch-details" data-about="@Branch.Name">
+	<label class="ver-line"><span class="d">Branch</span><input class="f" id="br-name" data-action="Rename this branch…" autocomplete="off" spellcheck="false" maxlength="@EditorSession.MaxNameLength"
+		title="The name of this branch. (F2)" value="@(_Draft ?? Branch.Name)" @oninput="args => { _Draft = (string?)args.Value; }" @onblur="RenameAsync" @onkeydown="OnNameKey"/></label>
+	@if (Version is not null)
+	{
+		<div class="ver-line"><span class="d">Version</span><span id="br-version">@Version.Label(DateTime.Now)</span></div>
+		<VersionNote Work="Work" Host="Host" Version="Version"/>
+	}
+	else if (Branch.StartedAt is { } started)
+	{
+		<div class="ver-line"><span class="d">Started</span><span>@ProfileVersions.When(started.ToLocalTime(), DateTime.Now)</span></div>
+	}
+	@if (IsOpenBranch)
+	{
+		<div class="ver-line"><span class="d">Runs</span><span>Yes, with Start</span></div>
+	}
+	<label class="ver-line"><span class="d">Show</span>
+		<select class="f" id="br-show" data-action="" title="Which changes of this branch are listed below." value="@_Shows" @onchange="@(args => { _Shows = (string?)args.Value ?? string.Empty; })">
+			<option value="">What isn’t in “@Here”</option>
+			<option value="@ShowsAll">All since they were the same</option>
+			@if (Version is not null && View.Before(Version) is { } before)
+			{
+				<option value="@ShowsOwn">What it changed since @before.Label(DateTime.Now)</option>
+			}
+		</select>
+	</label>
+	<div class="ver-buttons">
+		<button class="b" id="br-open" data-action="@($"Switch to branch “{Branch.Name}”")" data-about="" title="Show this branch in this window. What runs stays the same." @onclick="() => Commands.Open.InvokeAsync(Branch.Id)">Switch to it</button>
+		<button class="b" id="ver-branch" data-action="@(Version is null ? "Start a new branch from this branch…" : "Start a new branch from this version…")" data-why="it isn’t known yet" disabled="@(Start is null)"
+		        title="Start a new branch as it was here. What you have now stays on its branch." @onclick="() => Commands.Ask.InvokeAsync(Start)">Branch from here</button>
+		<button class="b" id="ver-profile" data-action="New profile from it…" data-why="it isn’t known yet" title="Create a new profile from this version." disabled="@(Start is null)" @onclick="() => Commands.AskForProfile.InvokeAsync(Start)">New profile from it</button>
+		@if (Version is not null)
+		{
+			<VersionDelete Work="Work" Host="Host" Version="Version"/>
+		}
+		else if (!IsOpenBranch)
+		{
+			@if (_AsksToRemove)
+			{
+				<button class="b" id="br-remove-yes" data-action="" title="You can’t undo this." @onclick="RemoveAsync">Really delete it@(Own switch { 0 => null, 1 => " and its version", var count => $" and its {count} versions" })</button>
+				<button class="q" data-action="" title="Keep the branch." @onclick="() => { _AsksToRemove = false; }">Cancel</button>
+			}
+			else
+			{
+				<button class="b" id="br-remove" data-action="Delete this branch…" title="Its changes are gone then. Only its versions with a name stay." @onclick="() => { _AsksToRemove = true; }">Delete branch</button>
+			}
+		}
+	</div>
+</div>
+@if (Version is not null)
+{
+	<VersionMerged Work="Work" Host="Host" Version="Version"/>
+}
+@if (State is not { } state)
+{
+	@if (View.BranchFailure(Key) is { } failure)
+	{
+		<p class="bad ver-hint" id="ver-error">@failure</p>
+	}
+}
+else if (_Shows.Length > 0)
+{
+	var all = _Shows == ShowsOwn && Version is not null ? View.ChangesOf(Version) ?? [] : VersionChanges.Compare(Work, state.Start, state.Theirs);
+	@if (all.IsEmpty)
+	{
+		<p class="d ver-hint" id="ver-same">Nothing was changed there.</p>
+	}
+	else
+	{
+		<ChangedItems Items="all" OnGo="OnGo"/>
+	}
+}
+else
+{
+	var items = Items(state);
+	var toDecide = items.Count(static item => item.IsConflict);
+	@if (items.IsEmpty)
+	{
+		<p class="d ver-hint" id="ver-same">Nothing left to take over into “@Here”.</p>
+	}
+	else
+	{
+		<div class="br-merge">
+			<span id="br-summary">@(items.Length == 1 ? "1 change" : $"{items.Length} changes") not in “@Here”@(toDecide > 0 ? $", {toDecide} to decide" : null)</span>
+			@if (toDecide < items.Length)
+			{
+				<button class="b on" id="take-all" data-action="@($"Merge all changes from “{Branch.Name}”")" data-about=""
+				        title="@($"Take these changes over into “{Here}”.{(toDecide > 0 ? " Those that were also changed here are for you to decide." : null)}")"
+				        @onclick="() => TakeAsync(BranchMerge.TakeAll(Work.Document, state, items))">Take over @(toDecide > 0 ? items.Length - toDecide : "all")</button>
+			}
+			@if (Version is null)
+			{
+				<button class="q" id="keep-rest" data-action="@($"Keep the rest of “{Branch.Name}” as it is here")" data-about=""
+				        title="@($"Leave these as they are in “{Here}”. They aren’t offered again until they change on “{Branch.Name}”.")"
+				        @onclick="() => Commands.KeepRest.InvokeAsync((Branch.Id, state))">Keep the rest as it is here</button>
+			}
+		</div>
+		<ChangedItems Items="[..items.Select(static item => item.Item)]" Marks="@(changed => Find(items, changed).IsConflict ? "Also changed here" : null)"
+		              Hints="@(changed => Find(items, changed).SharedOutput is { } output ? $"A new route here also goes to {output}" : null)" OnGo="OnGo">
+			<Action Context="line">
+				<button class="q" id="@($"take-{line.Index}")" title="@($"Take this change over into “{Here}”.")" @onclick="() => TakeAsync(BranchMerge.Take(Work.Document, state, Find(items, line.Item)))">Take over</button>
+			</Action>
+		</ChangedItems>
+	}
+}
+
+@code {
+	/// <summary>The name while it is being typed.</summary>
+	private string? _Draft;
+
+	private bool _AsksToRemove;
+
+	/// <summary>All that was done there, also what is here already.</summary>
+	private const string ShowsAll = "all";
+
+	/// <summary>Only what the version changed.</summary>
+	private const string ShowsOwn = "own";
+
+	/// <summary>One of the two above, or empty for what isn't here.</summary>
+	private string _Shows = string.Empty;
+
+	private string? _Key;
+
+	// Comparing writes both documents as text, so the answer is kept until one of them is another.
+	private (ProfileDocument Now, BranchState State, ImmutableArray<MergeItem> Items)? _Compared;
+
+	[CascadingParameter] public BranchCommands Commands { get; set; } = null!;
+
+	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+	[Parameter, EditorRequired] public HostConnection Host { get; set; } = null!;
+	[Parameter, EditorRequired] public ListedBranch Branch { get; set; } = null!;
+
+	/// <summary>Null for the branch as it is now.</summary>
+	[Parameter] public ListedVersion? Version { get; set; }
+
+	/// <summary>It is the one that runs, or would.</summary>
+	[Parameter] public bool IsOpenBranch { get; set; }
+
+	/// <summary>The name of the shown branch, which gets the changes.</summary>
+	[Parameter, EditorRequired] public string Here { get; set; } = string.Empty;
+
+	[Parameter] public EventCallback<ImmutableArray<ProfileChange>> OnTake { get; set; }
+	[Parameter] public EventCallback<Place> OnGo { get; set; }
+
+	private VersionsView View => VersionsView.Of(Work);
+	private string Key => Version?.Id ?? VersionsView.KeyOf(Branch.Id);
+	private BranchState? State => View.StateOf(Branch.Id, Version);
+	private int Own => View.VersionsOf(Branch.Id).Length;
+	private BranchStart? Start => State is { } state ? new(Version?.Id, state.Theirs, Version?.Label(DateTime.Now) ?? Branch.Name) : null;
+
+	protected override void OnParametersSet()
+	{
+		if (_Key != Key)
+		{
+			(_Key, _Draft, _AsksToRemove) = (Key, null, false);
+			if (_Shows == ShowsOwn && (Version is null || View.Before(Version) is null))
+			{
+				_Shows = string.Empty;
+			}
+
+			// Another window can have changed it since it was last shown.
+			_ = View.LoadBranchAsync(Host, Branch.Id, isAgain: true);
+		}
+		else
+		{
+			_ = View.LoadBranchAsync(Host, Branch.Id);
+		}
+	}
+
+	private ImmutableArray<MergeItem> Items(BranchState state)
+	{
+		if (_Compared is not { } known || !ReferenceEquals(known.Now, Work.Document) || known.State != state)
+		{
+			_Compared = known = (Work.Document, state, BranchMerge.Compare(Work, state));
+		}
+
+		return known.Items;
+	}
+
+	private static MergeItem Find(ImmutableArray<MergeItem> items, ChangedItem item) => items.First(other => other.Item.Key == item.Key);
+
+	private async Task TakeAsync(ImmutableArray<ProfileChange> changes)
+	{
+		var state = State;
+		await OnTake.InvokeAsync(changes);
+		if (Version is null && state is not null)
+		{
+			await Commands.Taken.InvokeAsync((Branch.Id, state));
+		}
+
+		ModeDom.Focus(Js, "pf-versions");
+	}
+
+	private async Task RemoveAsync()
+	{
+		_AsksToRemove = false;
+		PaneSelection.Of(Work).SelectVersion(null);
+		await Commands.Remove.InvokeAsync(Branch.Id);
+	}
+
+	private async Task RenameAsync()
+	{
+		var name = _Draft?.Trim();
+		_Draft = null;
+		if (name is { Length: > 0 } && name != Branch.Name)
+		{
+			await Commands.Rename.InvokeAsync((Branch.Id, name));
+		}
+	}
+
+	// The field gives the name when it loses the focus. The arrows then move in the list again.
+	private void OnNameKey(KeyboardEventArgs args)
+	{
+		if (args.Key is "Enter" or "Escape")
+		{
+			if (args.Key == "Escape")
+			{
+				_Draft = null;
+			}
+
+			ModeDom.Focus(Js, "pf-versions");
+		}
+	}
+}
