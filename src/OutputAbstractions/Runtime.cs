@@ -658,6 +658,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		_ButtonsAvailable = new bool[_ButtonsPressed.Length];
 		_AxisLost = new bool[_AxisValues.Length];
 		_ButtonsLost = new bool[_ButtonsPressed.Length];
+		FindLacking();
 		_Frame = new(_CurrentStates, _AxisValues, _AxisAvailable, _ButtonsPressed, _ButtonsAvailable);
 		_AxisSourceRegistry.Dispose();
 		_ButtonSourceRegistry.Dispose();
@@ -1019,9 +1020,9 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 
 			var waitHandles = WaitHandles(cancellationToken);
 			var cancelIndex = waitHandles.Length - 1;
-			if (_LostIsNeutral && Array.IndexOf(_DeviceSlots, null) >= 0)
+			if (_LostIsNeutral && (Array.IndexOf(_DeviceSlots, null) >= 0 || _Lacking is not null))
 			{
-				// A device that is missing from the start counts as let go, and the outputs say so before anything moves.
+				// What is missing from the start counts as let go, and the outputs say so before anything moves.
 				_DevicesChanged.Set();
 			}
 
@@ -1666,7 +1667,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 	private void LogAxisRoute(OutputAxisRoute route, double output, DebugLogger debugLines)
 	{
 		if (route.Source is not AxisBinding joystickAxis || _DeviceSlots[route.SourceDeviceIndex] is not { } sourceDevice
-		    || !_CurrentStates[route.SourceDeviceIndex].HasValue)
+		    || !_CurrentStates[route.SourceDeviceIndex].HasValue || !sourceDevice.HasAxis(joystickAxis.Axis))
 		{
 			debugLines.WriteLine(
 				$"axis {route.Source.ToString()}" +

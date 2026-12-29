@@ -350,6 +350,9 @@ public sealed class EditorSyncTests : IDisposable
 
 		Assert.Equal("Test profile", reply.GetProperty("base").GetProperty("name").GetString());
 		Assert.Equal("Second", reply.GetProperty("theirs").GetProperty("name").GetString());
+		Assert.NotNull(StoredVersion.Parse(reply.GetProperty("common").GetString()!));
+		Assert.NotEqual("Second", reply.GetProperty("applied").GetProperty("name").GetString());
+		Assert.False(_First.Ask("branch.compare", ("branch", "main"), ("with", branch)).TryGetProperty("applied", out _));
 	}
 
 	[Fact]

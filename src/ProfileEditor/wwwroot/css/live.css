@@ -2,15 +2,15 @@
 .ss .live-bar { position: relative; overflow: hidden; }
 /* Moved by a transform, so that the browser doesn't lay out the list again for every value. */
 .ss .live-bar > i { position: absolute; inset: 0; background: var(--live); transform-origin: 0 0; }
-.ss .live-dot { width: 10px; height: 10px; border-radius: 50%; border: 1px solid var(--line); background: var(--up); justify-self: center; }
+.ss .live-dot { width: 10px; height: 10px; border-radius: 50%; border: 1px solid var(--rest-line); background: var(--rest); justify-self: center; }
 .ss .live-dot.lit { background: var(--live); border-color: var(--live); }
-/* The control that moved last, and its device. */
-.ss .row.ctl:has(.live-moved) { box-shadow: inset 3px 0 var(--ac); }
-.ss .row.ctl:has(.live-moved) > .nm:nth-child(2) { color: var(--ac); }
-.ss .ctl-devices .b:has(.live-moved) { box-shadow: inset 0 -2px var(--ac); }
+/* The control that moved last, and its device. In the colour of what is live, because a blue line is the keyboard focus. */
+.ss .row.ctl:has(.live-moved) { box-shadow: inset 3px 0 var(--live); }
+.ss .row.ctl:has(.live-moved) > .nm:nth-child(2) { color: var(--live); }
+.ss .ctl-devices .b:has(.live-moved) { box-shadow: inset 0 -2px var(--live); }
 .ss .ctl-devices .live-moved { display: none; }
 .ss .ctl-follow { margin-left: auto; }
-.ss .row.dv:has(.live-moved) { box-shadow: inset 3px 0 var(--ac); }
+.ss .row.dv:has(.live-moved) { box-shadow: inset 3px 0 var(--live); }
 .ss .row.dv .live-moved { display: none; }
 /* Where an axis is now, below its range: a thin line that is always there, so nothing moves when the values come. */
 /* On the columns of the axis above it: the raw value below the name, the bar up to the end of the range, what is read below "Rests at". */
@@ -18,7 +18,7 @@
 .ss .live-axis > .m { font-size: 11px; }
 .ss .live-axis > .live-track { grid-column: 2 / 4; }
 .ss .live-track { position: relative; height: 8px; }
-.ss .live-track > .live-bar { position: absolute; inset: 1px 0; background: var(--up); border: 1px solid var(--line); }
+.ss .live-track > .live-bar { position: absolute; inset: 1px 0; background: var(--rest); border: 1px solid var(--rest-line); }
 .ss .live-track > b { position: absolute; width: 2px; margin-left: -1px; }
 .ss .live-track > .live-rest { top: 1px; bottom: 1px; background: var(--dim); }
 .ss .live-track > .live-mark { top: -2px; bottom: -2px; background: var(--ac); }
@@ -61,11 +61,20 @@
 @media (max-width: 1240px) {
 	.ss main > .h { gap: 4px; }
 	.ss main > .h > .b { padding: 0 5px; }
-	.ss main > .h > #routes-mode { min-width: 30px; }
 }
 .ss .state-about { margin-left: 8px; }
+/* As a field with its label, and on one line whatever the button is called. */
+.ss .state-line { display: grid; grid-template-columns: 52px minmax(0, 1fr); gap: 8px; align-items: center; }
+.ss .state-line > .state-text { display: flex; align-items: center; min-width: 0; }
+.ss .state-line > .state-text > :first-child { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ss .state-line #state-input { flex: none; }
+/* A state's row says "changed", and "to fix" with a problem, which need more than "moved". */
+.ss .row.ctl.own { --room: (100% - 172px); grid-template-columns: 52px minmax(min(var(--m1), var(--room) / 3), var(--w1)) minmax(min(var(--m2), var(--room) / 3), var(--w2)) 14px minmax(min(var(--m3), var(--room) / 3), var(--w3)) 56px; }
+.ss .row.ctl .ctl-trouble { cursor: help; }
 .ss .state-text .q { padding: 0; }
-.ss .state-text #state-input { margin-left: 8px; }
+.ss .state-line #state-input { margin-left: 8px; }
+/* A space, because one is not there where the line breaks. */
+.ss .state-gap { word-spacing: 4px; }
 .ss aside .state-zone { padding: 0; }
 .ss .state-edges { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 6px; }
 .ss .state-foot { display: flex; align-items: center; gap: 12px; }

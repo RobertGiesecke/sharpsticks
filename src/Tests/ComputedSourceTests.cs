@@ -375,13 +375,13 @@ public sealed class ComputedSourceTests : IDisposable
 			runtime.ProcessFrame(TimeSpan.FromMilliseconds(1));
 		}
 
-		var before = GC.GetAllocatedBytesForCurrentThread();
+		var before = AllocatedBytes.Start();
 		for (var frame = 0; frame < 200; frame++)
 		{
 			runtime.ProcessFrame(TimeSpan.FromMilliseconds(1));
 		}
 
-		Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+		Assert.Equal(0, AllocatedBytes.Since(before));
 	}
 
 	/// <summary>The runtime and the editor's report have to agree.</summary>

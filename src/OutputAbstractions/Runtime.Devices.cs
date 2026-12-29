@@ -19,6 +19,7 @@ public enum LostDevices
 	/// <summary>
 	/// As if everything on it had been let go: buttons are released and axes are at their neutral position
 	/// (<see cref="AxisBinding.Neutral"/>). Routes, zones, levers and layer holds see that like any other position.
+	/// The same goes for a single axis, button or hat that a connected device doesn't have.
 	/// </summary>
 	Neutral,
 
@@ -67,48 +68,75 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 	private readonly bool[] _AxisLost;
 
 	private readonly bool[] _ButtonsLost;
+
+	/// <summary>
+	/// The frame has to go through <see cref="ResolveLost"/>: something was lost in the last one, or a device lacks what
+	/// is read from it. So a setup whose devices have everything looks at nothing more than this.
+	/// </summary>
 	private bool _HadLost;
+
+	/// <summary>By place in the slots of each kind: the device that is there now doesn't have it.</summary>
+	private sealed record LackingControls(bool[] Axes, bool[] Buttons, bool[] Hats);
+
+	/// <summary>Null while the connected devices have all that is read from them. Only found out anew when a device is set.</summary>
+	private LackingControls? _Lacking;
+
+	private void FindLacking()
+	{
+		var lacking = new LackingControls(
+			[.._JoystickAxisSlots.Select(slot => _DeviceSlots[slot.DeviceIndex]?.HasAxis(slot.Binding.Axis) == false)],
+			[.._JoystickButtonSlots.Select(slot => _DeviceSlots[slot.DeviceIndex]?.HasButton(slot.ButtonNumber) == false)],
+			[.._JoystickHatSlots.Select(slot => _DeviceSlots[slot.DeviceIndex]?.HasHat(HatStates.NumberOf(slot.Mask)) == false)]);
+		_Lacking = lacking.Axes.Contains(true) || lacking.Buttons.Contains(true) || lacking.Hats.Contains(true) ? lacking : null;
+		// Once more after the last one has gone, to clear what it left.
+		_HadLost |= _Lacking is not null;
+	}
 
 	/// <summary>In this frame a device is missing or could not be read.</summary>
 	private bool _IsStateMissing;
 
-	/// <summary>What each axis reads while its device is lost, by place in <see cref="_JoystickAxisSlots"/>.</summary>
+	/// <summary>What each axis reads while it isn't there, by place in <see cref="_JoystickAxisSlots"/>.</summary>
 	private double[]? _AxisNeutral;
 
 	/// <summary>The states that are off because of a lost device, or still wait after it. See <c>AfterLoss</c>.</summary>
 	private int _RecoveringStates;
 
-	// Only while a device is lost, and once more when all are back. The frame itself reads a lost device as it always
-	// has, as unavailable, so that it costs nothing while all are there. This puts the neutral values in their place.
+	// Only while a device is lost or lacks something, and once more when all are back. The frame itself reads a lost
+	// device as it always has, as unavailable, so that it costs nothing while all are there. This puts the neutral
+	// values in their place. What a connected device doesn't have counts in the same way.
 	[MethodImpl(MethodImplOptions.NoInlining)]
 	private void ResolveLost()
 	{
-		var anyLost = _IsStateMissing && _LostIsNeutral;
-		_HadLost = anyLost;
+		var isNeutral = _LostIsNeutral;
+		var anyLost = _IsStateMissing && isNeutral;
+		var lacking = _Lacking;
+		_HadLost = anyLost || lacking is not null;
 		// The states that still wait write their own place again in this frame.
 		_ButtonsLost.AsSpan().Clear();
 		_AxisLost.AsSpan().Clear();
-		if (!anyLost)
+		if (!_HadLost)
 		{
 			return;
 		}
 
 		var states = _CurrentStates;
-		foreach (ref readonly var slot in _JoystickButtonSlots.AsSpan())
+		var buttons = _JoystickButtonSlots;
+		for (var index = 0; index < buttons.Length; index++)
 		{
-			if (!states[slot.DeviceIndex].HasValue)
+			ref readonly var slot = ref buttons[index];
+			if (anyLost && !states[slot.DeviceIndex].HasValue || lacking is not null && lacking.Buttons[index])
 			{
-				_ButtonsAvailable[slot.Slot] = true;
-				_ButtonsLost[slot.Slot] = true;
+				LetGo(slot.Slot);
 			}
 		}
 
-		foreach (ref readonly var slot in _JoystickHatSlots.AsSpan())
+		var hats = _JoystickHatSlots;
+		for (var index = 0; index < hats.Length; index++)
 		{
-			if (!states[slot.DeviceIndex].HasValue)
+			ref readonly var slot = ref hats[index];
+			if (anyLost && !states[slot.DeviceIndex].HasValue || lacking is not null && lacking.Hats[index])
 			{
-				_ButtonsAvailable[slot.Slot] = true;
-				_ButtonsLost[slot.Slot] = true;
+				LetGo(slot.Slot);
 			}
 		}
 
@@ -117,14 +145,24 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		for (var index = 0; index < axes.Length; index++)
 		{
 			ref readonly var slot = ref axes[index];
-			if (!states[slot.DeviceIndex].HasValue)
+			if (anyLost && !states[slot.DeviceIndex].HasValue || lacking is not null && lacking.Axes[index])
 			{
-				_AxisValues[slot.Slot] = neutral[index];
-				_AxisAvailable[slot.Slot] = true;
-				_AxisLost[slot.Slot] = true;
+				_AxisValues[slot.Slot] = isNeutral ? neutral[index] : 0.0;
+				_AxisAvailable[slot.Slot] = isNeutral;
+				_AxisLost[slot.Slot] = isNeutral;
 			}
 		}
+
+		return;
+
+		void LetGo(int slot)
+		{
+			_ButtonsPressed[slot] = false;
+			_ButtonsAvailable[slot] = isNeutral;
+			_ButtonsLost[slot] = isNeutral;
+		}
 	}
+
 	private readonly Lock _PendingDevicesGate = new();
 	private List<(int DeviceIndex, TInputDevice? Device)> _PendingDevices = [];
 	private List<(int DeviceIndex, TInputDevice? Device)> _AppliedDevices = [];
@@ -179,6 +217,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 			Volatile.Write(ref _HasPendingDevices, false);
 		}
 
+		var hasChanged = false;
 		foreach (var (index, device) in pending)
 		{
 			var old = _DeviceSlots[index];
@@ -196,6 +235,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 				}
 			}
 
+			hasChanged = true;
 			// Whatever is held on the new device has not been pressed as far as the routes know.
 			_Held[index] = device is null ? default : new() { IsActive = true, IsArmed = true };
 			_LastReportedReadFailure.Remove(_DeviceSlotIds[index]);
@@ -208,6 +248,11 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		}
 
 		pending.Clear();
+		if (hasChanged)
+		{
+			// It may have other controls than the one before.
+			FindLacking();
+		}
 	}
 
 	/// <summary>Takes away the buttons that have been down since the device came back, until each is let go.</summary>

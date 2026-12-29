@@ -28,11 +28,15 @@ public sealed class LivePreview
 	private readonly LiveControls? _Controls;
 	private readonly DeviceAxisSourceDto? _Lever;
 
+	// Where a lever that can't be read counts as being, as in the running profile.
+	private readonly double? _LetGo;
+
 	private LivePreview(Workspace work, ProfileDocument running, RouteDto applied, RouteDto route, DetailsShape? shape, double? share, LiveControls? controls, BlendSimulation? blend)
 	{
 		_Blend = blend;
 		_Controls = controls;
 		_Lever = shape?.Blend is { } blended ? RouteReading.Lever(work.Document, blended) as DeviceAxisSourceDto : null;
+		_LetGo = _Lever is not null && DeviceWaits.IsGone(work, _Lever) ? DetailsInput.Rest(work.Document, _Lever, work.Kinds) : null;
 		_Document = work.Document;
 		_Kinds = work.Kinds;
 		_Route = route;
@@ -116,19 +120,19 @@ public sealed class LivePreview
 		}
 
 		// The lever itself where its device reports it: the applied blend may ignore a part of its way.
-		return LeverRaw is { } raw ? Math.Clamp(AxisMath.Normalize(raw, _Lever!), 0.0, 1.0)
+		return LeverRaw is { } raw ? BlendLever.Read(raw, _Lever!)
 			: AppliedShape is { Blend: not null } applied ? Lever(applied.Blend, LiveLever.LeverAt(applied, Applied, blend))
 			: null;
 	}
 
 	/// <summary>Where the lever of the edited blend is, if its device has reported that. The applied blend may ignore a part of its way.</summary>
-	private double? LeverRaw => _Lever is null ? null : _Controls?.Of(_Lever);
+	private double? LeverRaw => _Lever is null ? null : _LetGo ?? _Controls?.Of(_Lever);
 
 	/// <summary>What the edited blend reads from the lever where the applied one reads this value.</summary>
 	private double Lever(BlendedCurveDto applied, double value) =>
 		_Shape?.Blend is { } blend && RouteReading.Lever(Applied, applied) is { } before && RouteReading.Lever(_Document, blend) is { } now
 		&& before != now && DetailsInput.Key(before) == DetailsInput.Key(now)
-			? Math.Clamp(AxisMath.Normalize(DetailsInput.Raw(value, before), now), 0.0, 1.0)
+			? BlendLever.Read(DetailsInput.Raw(value, before), now)
 			: value;
 
 	public string Note(LiveSample sample) => Stages(sample) is null ? AppliedNote : PreviewNote;

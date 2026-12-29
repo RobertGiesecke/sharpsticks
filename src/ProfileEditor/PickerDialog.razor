@@ -4,7 +4,8 @@
 @implements IDisposable
 @if (_Page is { } question)
 {
-	<div class="pick-back" id="picker-back" @onpointerdown="Close" @onpointerdown:stopPropagation="true" @onclick:stopPropagation="true">
+	@* The menu of the right button would cover the list in which that button then shows. *@
+	<div class="pick-back" id="picker-back" @onpointerdown="CloseByPointer" @onpointerdown:stopPropagation="true" @onpointerup="KeepFocus" @onclick:stopPropagation="true" @oncontextmenu:preventDefault="HearsMouse">
 		<div class="pick" id="picker" role="dialog" aria-modal="true" aria-label="@question.Title" @onpointerdown:stopPropagation="true"
 		     @onkeydown="OnKey" @onkeydown:stopPropagation="true">
 			<div class="pick-field">
@@ -168,7 +169,7 @@
 
 			if (page.Hear is not null && !page.Hears.IsEmpty)
 			{
-				_Client = new(values.Host, () => (Js as IJSInProcessRuntime)?.Invoke<bool>("document.hasFocus") ?? true);
+				_Client = new(values.Host, () => ModeDom.FocusOf(Js, "picker-text"));
 				_Client.Changed += Listen;
 				_Client.Start(page.Hears);
 			}
@@ -406,7 +407,23 @@
 		var entry => string.Create(CultureInfo.InvariantCulture, $"moved {Math.Round(entry.Amount * 100.0)} %"),
 	};
 
-	private const string HearsKeys = "A key or a mouse button is found too, while another window has the focus. What you type or click here doesn’t count.";
+	private const string HearsKeys = "Keys and mouse buttons are found too. Tab, Enter, Escape, the arrows, F2, anything with Ctrl or Alt, and the left, back and forward mouse buttons keep their meaning here: press those while another window has the focus.";
+
+	// The page asks for keys or for mouse buttons, so what the browser would do with some of them is in the way.
+	private bool HearsKey => _Client is not null && _Page?.Hears.Contains(ListenMessages.NameOf(RuntimeControlKind.Key)) == true;
+	private bool HearsMouse => _Client is not null && _Page?.Hears.Contains(ListenMessages.NameOf(RuntimeControlKind.MouseButton)) == true;
+
+	/// <summary>Only the left button closes: the right and the middle one are answers where mouse buttons are asked for.</summary>
+	private void CloseByPointer(PointerEventArgs args)
+	{
+		if (args.Button == 0)
+		{
+			Close();
+		}
+	}
+
+	/// <summary>Another button than the left one is an answer here and no reason for the text field to lose the focus: what is typed next still filters. On release, because the press itself takes the focus away after this ran.</summary>
+	private void KeepFocus(PointerEventArgs args) => _Focus |= args.Button != 0;
 
 	private string HearText(PickerPage page) => _Heard.Entries.Count switch
 	{
@@ -537,6 +554,9 @@
 				_ChoosesSoon = true;
 				break;
 			case "Enter" or "ArrowDown" or "ArrowUp" or "Tab":
+				break;
+			// A function key is an answer here. The browser would reload the page with F5, or search with F3.
+			case ['F', >= '1' and <= '9', ..] when HearsKey && args is { CtrlKey: false, AltKey: false, MetaKey: false }:
 				break;
 			default:
 				return;

@@ -44,6 +44,13 @@ public sealed class LiveControls
 	private readonly Dictionary<string, LiveControl> _ByKey = [];
 	private readonly List<(LiveControl Control, bool IsPress)> _Buttons = [];
 
+	// The devices of the profile that are not connected, by the list of devices.
+	private HashSet<string> _Missing = new(ProfileIds.Comparer);
+
+	// By the key of an axis: where it seemed to rest when it was read first, whether a route or the device itself was asked for.
+	// Null for one that was somewhere in between.
+	private readonly Dictionary<string, NeutralKind?> _SeenAtRest = [];
+
 	private double _LastValue;
 	private long _MovedAt;
 	private bool _IsAtRest = true;
@@ -70,13 +77,75 @@ public sealed class LiveControls
 	/// <summary>The position of an axis from -1 to 1. Null if it isn't known.</summary>
 	public double? Of(DeviceAxisSourceDto axis) => Of(ControlsModel.DeviceGroup(axis.Device), ControlsModel.Label(axis.Axis))?.Value;
 
+	/// <summary>See <see cref="LiveControl.SeenAtRest"/>. Also for an axis that only a route has read so far.</summary>
+	/// <param name="key"><see cref="KeyOf"/></param>
+	public NeutralKind? SeenAtRest(string key) => _SeenAtRest.GetValueOrDefault(key);
+
+	internal static string KeyOf(DeviceAxisSourceDto axis) => LiveControl.KeyOf(ControlsModel.DeviceGroup(axis.Device), ControlsModel.Label(axis.Axis));
+
+	/// <summary>An axis was read. Only the first time counts, before anybody moved it.</summary>
+	/// <param name="value">From -1 to 1.</param>
+	internal NeutralKind? See(string key, double value)
+	{
+		if (!_SeenAtRest.TryGetValue(key, out var seen))
+		{
+			_SeenAtRest[key] = seen = DetailsInput.Detect(value);
+		}
+
+		return seen;
+	}
+
 	public IEnumerable<LiveControl> In(string group) => _ByKey.Values.Where(control => control.Group == group);
 
 	public IEnumerable<LiveControl> All => _ByKey.Values;
 
 	/// <summary>Whether a device can be read now. Null if nothing is known about it.</summary>
 	/// <param name="device">Its id in the profile.</param>
-	public bool? IsAvailable(string device) => _Devices.GetValueOrDefault(device)?.IsAvailable;
+	public bool? IsAvailable(string device) => _Missing.Contains(device) ? false : _Devices.GetValueOrDefault(device)?.IsAvailable;
+
+	/// <summary>Values of a device that is not there are not shown, whoever sends them.</summary>
+	/// <returns>Whether one is back. Only what changes is sent, so all values have to be asked for again.</returns>
+	internal bool SetMissing(HashSet<string> missing, Action<string> changed)
+	{
+		if (missing.SetEquals(_Missing))
+		{
+			return false;
+		}
+
+		var before = _Missing;
+		_Missing = missing;
+		foreach (var id in missing.Where(id => !before.Contains(id)))
+		{
+			if (_Devices.TryGetValue(id, out var device))
+			{
+				device.IsAvailable = false;
+				Clear(device, changed);
+			}
+
+			changed(ControlsModel.DeviceGroup(id));
+		}
+
+		return before.Any(id => !missing.Contains(id));
+	}
+
+	private void Clear(Device device, Action<string> changed)
+	{
+		if (Last is { } last && device.All.Contains(last))
+		{
+			// The mark of what moved last goes too: no hand is on it any more.
+			Last = null;
+			_IsAtRest = true;
+			changed(last.Key);
+			changed(last.Group);
+		}
+
+		foreach (var control in device.All)
+		{
+			control.Pushed = null;
+			control.IsPushedTo = false;
+			Set(control, null, changed);
+		}
+	}
 
 	/// <summary>From now on <see cref="LiveControl.Travel"/> starts at where the axes are.</summary>
 	internal void ForgetTravel(string group, Action<string> changed)
@@ -141,8 +210,13 @@ public sealed class LiveControls
 			changed(before.Group);
 		}
 
-		changed(Last!.Key);
-		changed(Last.Group);
+		if (Last is not { } now)
+		{
+			return false;
+		}
+
+		changed(now.Key);
+		changed(now.Group);
 		return true;
 	}
 
@@ -180,6 +254,7 @@ public sealed class LiveControls
 		_Keys.Clear();
 		_Computed.Clear();
 		_ByKey.Clear();
+		_SeenAtRest.Clear();
 		Last = LastComputed = null;
 		_IsAtRest = true;
 		Version++;
@@ -194,7 +269,7 @@ public sealed class LiveControls
 		}
 
 		var group = ControlsModel.DeviceGroup(id);
-		var isAvailable = IsAvailable(element);
+		var isAvailable = IsAvailable(element) && !_Missing.Contains(id);
 		if (device.IsAvailable != isAvailable)
 		{
 			device.IsAvailable = isAvailable;
@@ -203,13 +278,7 @@ public sealed class LiveControls
 
 		if (!isAvailable)
 		{
-			foreach (var control in device.All)
-			{
-				control.Pushed = null;
-				control.IsPushedTo = false;
-				Set(control, null, changed);
-			}
-
+			Clear(device, changed);
 			return;
 		}
 
@@ -226,12 +295,20 @@ public sealed class LiveControls
 				device.Axes[name] = control = Add(new(group, ControlsModel.Label(axis)) { Axis = axis });
 			}
 
+			if (item.GetProperty("raw").ValueKind == JsonValueKind.Null)
+			{
+				// The device is there, but another one than before, without this axis.
+				Set(control, null, changed);
+				continue;
+			}
+
 			var (raw, min, max) = (item.GetProperty("raw").GetDouble(), item.GetProperty("rawMin").GetDouble(), item.GetProperty("rawMax").GetDouble());
 			var isFirst = control.Value is null;
 			Set(control, max > min ? Math.Clamp((raw - min) / (max - min) * 2.0 - 1.0, -1.0, 1.0) : 0.0, changed);
 			if (isFirst)
 			{
 				control.Baseline = control.Value!.Value;
+				control.SeenAtRest = See(control.Key, control.Value!.Value);
 			}
 		}
 

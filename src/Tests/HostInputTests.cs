@@ -205,6 +205,30 @@ public sealed class HostInputTests : IDisposable
 	}
 
 	[Fact]
+	public void Where_the_system_does_not_say_which_window_is_in_front_a_focused_process_is_one_that_runs()
+	{
+		_Fakes.HostInput.KnowsWindowInFront = false;
+		var flight = new Layer("flight");
+		using var runtime = Build([flight],
+			_Stick.BindButton(1).RouteTo(_Output.BindButton(1)).In(flight),
+			ProcessEvents.For("Game.exe").Focused.UseLayer(flight));
+
+		_Stick.PressButton(1);
+		runtime.ProcessWithDefaultFrameTime();
+		Assert.False(_Output.GetButtonState(1));
+
+		// Another window is in front, which nobody can tell here.
+		_Fakes.HostInput.SetProcess("Game.exe", running: true);
+		_Fakes.HostInput.SetProcess("explorer.exe", running: true, focused: true);
+		runtime.ProcessWithDefaultFrameTime();
+		Assert.True(_Output.GetButtonState(1));
+
+		_Fakes.HostInput.SetProcess("Game.exe", running: false);
+		runtime.ProcessWithDefaultFrameTime();
+		Assert.False(_Output.GetButtonState(1));
+	}
+
+	[Fact]
 	public void Running_condition_fires_press_and_release_macros()
 	{
 		var game = ProcessEvents.For("Game");

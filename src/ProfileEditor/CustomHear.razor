@@ -83,7 +83,8 @@
 		}
 
 		(_Counts, _Note) = (0, null);
-		_Client = new(values.Host, () => (Js as IJSInProcessRuntime)?.Invoke<bool>("document.hasFocus") ?? true);
+		// Neither keys nor mouse buttons are asked for here, so where the focus is changes nothing.
+		_Client = new(values.Host, () => ModeDom.FocusOf(Js));
 		_Client.Changed += Heard;
 		_Client.Start([ListenMessages.NameOf(IsCounts ? RuntimeControlKind.MouseAxis : RuntimeControlKind.Button)]);
 	}

@@ -304,4 +304,123 @@ public sealed class DeviceFileTests : IDisposable
 		_First.Save(FileName, 4, Renamed("Stopped"));
 		Assert.False(HasDevicesPending("one"));
 	}
+
+	// ---- A profile that differs in single things ----
+
+	private const string OwnName = """ "devices": { "stick": { "name": "Mine", "buttons": { "1": { "name": "Fire" }, "2": null } } }, "outputs" """;
+
+	private JsonElement Apply(string profile, string document)
+	{
+		var known = _First.Ask("profile.get", ("profile", profile));
+		return _First.Ask("profile.apply", ("profile", profile), ("baseRevision", known.GetProperty("revision").GetInt32()), ("serial", known.GetProperty("serial").GetInt64()),
+			("document", JsonNode.Parse(document)));
+	}
+
+	[Fact]
+	public void WhatTheProfileSetsItself_IsKept_AndHidesAChangeOfTheFile()
+	{
+		var text = Profile("one", "One").Replace("\"outputs\"", OwnName);
+		Assert.Equal("reply", Apply("one", text).GetProperty("type").GetString());
+
+		// Written as it was sent, and still there for the next page.
+		var read = _Second.Ask("profile.get", ("profile", "one"));
+		Assert.True(JsonNode.DeepEquals(JsonNode.Parse(text), JsonNode.Parse(read.GetProperty("document").GetRawText())));
+		Assert.Contains("Desk stick", OnDisk);
+
+		(_Running, _Starts) = (_Store.Find("one"), 1);
+		Assert.False(HasDevicesPending("one"));
+		_First.Save(FileName, 1, Renamed("Renamed"));
+		Assert.False(HasDevicesPending("one"));
+
+		// Something that it doesn't set.
+		_First.Save(FileName, 2, Renamed("Renamed").Replace("Made up", "Made up again"));
+		Assert.True(HasDevicesPending("one"));
+	}
+
+	private static List<string> Names(JsonElement reply, string list, string? number = null) =>
+		[..reply.GetProperty(list).EnumerateArray().Select(profile => profile.GetProperty("name").GetString() + (number is null ? "" : $" {profile.GetProperty(number).GetInt32()}"))];
+
+	[Fact]
+	public void Uses_SaysWhoFollowsTheFile_InTheDevice_AndInOneThingOfIt()
+	{
+		Apply("one", Profile("one", "One").Replace("\"outputs\"", OwnName));
+		var stick = _First.Ask("deviceFile.uses", ("name", FileName), ("device", "stick"));
+		Assert.Equal(["One 1"], Names(stick, "profiles", "uses"));
+		Assert.Equal(["One", "Two"], Names(stick, "follows"));
+
+		// One sets the name itself, and has removed that of a button. It doesn't have the pedals.
+		Assert.Equal(["Two"], Follows("stick", "name"));
+		Assert.Equal(["Two"], Follows("stick", "buttons.2"));
+		Assert.Equal(["One", "Two"], Follows("stick", "buttons.3"));
+		Assert.Equal(["Two"], Follows("pedals", null));
+		Assert.Equal("request.invalid", _First.Ask("deviceFile.uses", ("name", FileName), ("device", "stick"), ("thing", "colour")).GetProperty("code").GetString());
+
+		List<string> Follows(string device, string? thing) => Names(_First.Ask("deviceFile.uses", ("name", FileName), ("device", device), ("thing", thing)), "follows");
+	}
+
+	[Fact]
+	public void Uses_CountsTheRoutesThatAChangeOfTheFileConcerns()
+	{
+		static string Axis(string id, string name) => Profile(id, name).Replace("\"routes\": [", """ "routes": [ { "kind": "axis", "id": "roll", "layer": "main", "source": { "kind": "axis", "device": "stick", "axis": "x" }, "target": { "output": "vjoy", "axis": "x" } }, """)
+			.Replace("\"buttonCount\": 8", "\"buttonCount\": 8, \"axes\": [\"x\"]");
+		Assert.Equal("reply", Apply("one", Axis("one", "One")).GetProperty("type").GetString());
+		Assert.Equal("reply", Apply("two", Axis("two", "Two").Replace("\"outputs\"", """ "devices": { "stick": { "axes": { "x": { "neutral": { "kind": "min" } } } } }, "outputs" """)).GetProperty("type").GetString());
+
+		var moved = Devices.Replace("\"name\": \"Desk stick\"", "\"name\": \"Desk stick\", \"axes\": { \"x\": { \"neutral\": { \"kind\": \"max\" } } }");
+		Assert.Equal(["One 1"], Names(_First.Ask("deviceFile.uses", ("name", FileName), ("document", JsonNode.Parse(moved))), "profiles", "routes"));
+		Assert.Empty(Names(_First.Ask("deviceFile.uses", ("name", FileName), ("document", JsonNode.Parse(Renamed("Other")))), "profiles", "routes"));
+		Assert.DoesNotContain("max", OnDisk);
+	}
+
+	[Fact]
+	public void TheLibrary_IsMadeOnce()
+	{
+		JsonElement Create(Page page) => page.Ask("deviceFile.create", ("name", "whatever"), ("library", true), ("document", JsonNode.Parse(Devices)));
+		Assert.Equal(DeviceLibrary.FileName, Create(_First).GetProperty("name").GetString());
+		Assert.Equal("deviceFile.exists", Create(_Second).GetProperty("code").GetString());
+		Assert.Equal(DeviceLibrary.FileName, Assert.Single(_Second.Events).GetProperty("name").GetString());
+	}
+
+	private static ImmutableSortedDictionary<string, DeviceDto> DevicesIn(JsonElement file) => ProfileJson.ParseDevices(file.GetProperty("document").GetRawText()).Devices!;
+
+	private static string Written(ImmutableSortedDictionary<string, DeviceDto> devices) =>
+		ProfileJson.Write(new DeviceFileDocument { FormatVersion = 1, FileKind = "devices", Devices = devices });
+
+	private static ImmutableSortedDictionary<string, DeviceDto> WithButton(ImmutableSortedDictionary<string, DeviceDto> devices, string button, string name) =>
+		devices.SetItem("stick", devices["stick"] with { Buttons = (devices["stick"].Buttons ?? ImmutableSortedDictionary<string, NamedControlDto>.Empty).SetItem(button, new() { Name = name }) });
+
+	[Fact]
+	public void TwoPagesChangeTheSameDevice_BothChangesStay_AndUndoTakesBackOnlyItsOwn()
+	{
+		var both = DevicesIn(_First.Ask("deviceFiles.get").GetProperty("files")[0]);
+		_First.Save(FileName, 1, Written(WithButton(both, "1", "First")));
+
+		// The second page was late. It does its change again with what the event has brought.
+		Assert.Equal("deviceFile.stale", _Second.Save(FileName, 1, Written(WithButton(both, "2", "Second"))).GetProperty("code").GetString());
+		var before = DevicesIn(Assert.Single(_Second.Events));
+		var after = WithButton(before, "2", "Second");
+		_Second.Save(FileName, 2, Written(after));
+		var changes = DeviceLibrary.Changes(before, after);
+		Assert.Equal(["1", "2"], DevicesIn(Assert.Single(_First.Events))["stick"].Buttons!.Keys);
+
+		_First.Save(FileName, 3, Written(WithButton(after, "1", "First again")));
+		var (undone, left) = DeviceLibrary.Undo(DevicesIn(Assert.Single(_Second.Events)), changes);
+		Assert.Empty(left);
+		Assert.Equal("First again", Assert.Single(undone["stick"].Buttons!).Value.Name);
+	}
+
+	[Fact]
+	public void AVersion_HasWhatIsOnlyInTheProfile_AndTheFileIsNoPartOfIt()
+	{
+		Apply("one", Profile("one", "One").Replace("\"outputs\"", OwnName));
+		Apply("one", Profile("one", "One"));
+		_First.Save(FileName, 1, Renamed("Renamed"));
+
+		var documents = _First.Ask("versions.list", ("profile", "one")).GetProperty("versions").EnumerateArray()
+			.Select(listed => _First.Ask("versions.get", ("profile", "one"), ("version", listed.GetProperty("version").GetString()))).ToList();
+		var version = Assert.Single(documents, static version => version.GetProperty("document").TryGetProperty("devices", out _));
+		Assert.Equal("stick", Assert.Single(version.GetProperty("document").GetProperty("devices").EnumerateObject()).Name);
+		Assert.Equal("Mine", version.GetProperty("usedDevices").GetProperty("devices").GetProperty("stick").GetProperty("name").GetString());
+		Assert.DoesNotContain("Renamed", version.GetRawText());
+	}
 }

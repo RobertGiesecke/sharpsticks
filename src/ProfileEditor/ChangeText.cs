@@ -24,12 +24,14 @@ public sealed record ChangeText(string Item, string Setting)
 		var item = path[0] switch
 		{
 			"routes" when id.Length > 0 => Find(document => document.Routes?.FirstOrDefault(route => ProfileIds.Comparer.Equals(route.Id, id)) is { } route
-				? new RouteText(document).Name(route)
+				? new RouteText(document).Title(route)
 				: null, "Route"),
 			"curves" when id.Length > 0 => Find(document => document.Curves?.GetValueOrDefault(id)?.Name, "Curve"),
 			"computed" when id.Length > 0 => Find(document => document.Computed?.GetValueOrDefault(id) is { } source ? ComputedInputs.Name(document, source) : null, "Computed input"),
 			"layers" when id.Length > 0 => Find(document => ModeTree.Find(document.Layers ?? [], id) is { } layer ? ModeTree.Name(layer) : null, "Mode"),
-			"layerControls" when id.Length > 0 => "Mode switch",
+			"layerControls" when id.Length > 0 => Find(document => document.LayerControls?.FirstOrDefault(control => ProfileIds.Comparer.Equals(control.Id, id)) is { } control
+				? Switch(document, control)
+				: null, "Mode switch"),
 			"devices" when id.Length > 0 => Find(document => document.Devices?.GetValueOrDefault(id)?.Name, "Device"),
 			"outputs" when id.Length > 0 => Find(document => document.Outputs?.GetValueOrDefault(id) is { } output ? output.Name ?? $"vJoy {output.DeviceId}" : null, "Output"),
 			"name" => "Profile name",
@@ -42,6 +44,40 @@ public sealed record ChangeText(string Item, string Setting)
 		return new(item, setting) { End = id.Length > 0 ? EndOf(ours, path[0], id) : null };
 
 		string Find(Func<ProfileDocument, string?> name, string otherwise) => name(ours) ?? name(theirs) ?? otherwise;
+	}
+
+	/// <summary>The button of a mode, like a route: "Gimbal button → Gimbals".</summary>
+	private static string Switch(ProfileDocument document, LayerControlDto control)
+	{
+		var layers = document.Layers ?? [];
+		var modes = control switch
+		{
+			HoldLayerDto hold => ModeTree.Name(layers, hold.Layer),
+			CycleLayersDto cycle => string.Join(", ", cycle.Layers.Select(layer => ModeTree.Name(layers, layer))),
+			_ => string.Empty,
+		};
+		return $"{new RouteText(document).Source(control.Source).Full} → {modes}";
+	}
+
+	/// <summary>What a mode does when it starts or ends, in the words of its own pane: "release Fire, tap Landing gear".</summary>
+	private static string Steps(ProfileDocument document, ImmutableArray<MacroActionDto>? actions) =>
+		ModeSteps.Read(document, actions) is { IsEmpty: false } steps
+			? string.Join(", ", steps.Select(static step => step.Text.Length == 0 ? step.What : $"{char.ToLowerInvariant(step.Text[0])}{step.Text[1..]} {step.What}".TrimEnd()))
+			: "nothing";
+
+	/// <summary>What a mode blocks: routes by the name of their output, inputs by their own.</summary>
+	private static string Blocks(ProfileDocument document, ImmutableArray<BlockDto>? blocks)
+	{
+		var text = new RouteText(document);
+		return blocks is { IsDefaultOrEmpty: false } list
+			? string.Join(", ", list.Select(block => block switch
+			{
+				{ Route: { } id } => document.Routes.OrEmpty().FirstOrDefault(route => ProfileIds.Comparer.Equals(route.Id, id)) is { } route ? text.Name(route) : "a part of a route",
+				{ Axis: { } axis } => $"all of {text.Source(axis).Full}",
+				{ Button: { } button } => $"all of {text.Source(button).Full}",
+				_ => "nothing",
+			}))
+			: "nothing";
 	}
 
 	/// <summary>What a route or a computed input is called like. Null if the profile doesn't have it.</summary>
@@ -109,12 +145,34 @@ public sealed record ChangeText(string Item, string Setting)
 
 	private static string SettingOf(ImmutableArray<string> path)
 	{
+		switch (path)
+		{
+			// The words of the mode's own pane.
+			case ["layers", _, "onActivated"]:
+				return "On entering";
+			case ["layers", _, "onDeactivated"]:
+				return "On leaving";
+			case ["layers", _, "blocks"]:
+				return "Blocked";
+			// A device has many controls, so the setting says whose it is.
+			case ["devices", _, "axes" or "buttons" or "hats", var control, .. var rest]:
+				var which = path[2] switch
+				{
+					"axes" => Enum.TryParse<Axis>(control, ignoreCase: true, out var axis) ? RouteText.AxisName(axis) : control,
+					"buttons" => $"Button {control}",
+					_ => $"Hat {control}",
+				};
+				return rest.Length == 0 ? which : $"{which}, {Lower(CustomText.Words(rest[^1]))}";
+		}
+
 		var name = CustomText.Words(path[^1]);
 		return path[^2] switch
 		{
-			"target" or "source" => $"{CustomText.Words(path[^2])}, {char.ToLowerInvariant(name[0])}{name[1..]}",
+			"target" or "source" => ChangeWords.OfEnd(path[^2], name),
 			_ => name,
 		};
+
+		static string Lower(string text) => text.Length == 0 ? text : char.ToLowerInvariant(text[0]) + text[1..];
 	}
 
 	/// <summary>The value that a change leads to.</summary>
@@ -126,6 +184,18 @@ public sealed record ChangeText(string Item, string Setting)
 	/// <param name="json">Null if the setting isn't there, which leaves it at its default.</param>
 	public static string Value(ProfileDocument document, ImmutableArray<string> path, string? json)
 	{
+		// A list without ids is one value, which the profile itself can say better than its JSON.
+		if (path is ["layers", var mode, "onActivated" or "onDeactivated" or "blocks"])
+		{
+			var of = json is null ? null : ModeTree.Find(document.Layers ?? [], mode);
+			return path[2] switch
+			{
+				"blocks" => Blocks(document, of?.Blocks),
+				"onActivated" => Steps(document, of?.OnActivated),
+				_ => Steps(document, of?.OnDeactivated),
+			};
+		}
+
 		if (json is null)
 		{
 			return "default";

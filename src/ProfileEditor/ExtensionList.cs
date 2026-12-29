@@ -339,7 +339,7 @@ public sealed class ExtensionList(HostConnection host, Workspace work, Func<Task
 
 		if (ReadFound(reply) is not [var found, ..])
 		{
-			work.Say($"There is no {row.Id} on nuget.org.");
+			work.Say($"There is no {row.Id} on nuget.org.", NoticeKind.Bad);
 			return;
 		}
 

@@ -22,5 +22,7 @@ public sealed class LinuxHostInput : IHostInputFactory
 	public IRuntimeCondition OpenProcessCondition(ProcessCondition condition, EventWaitHandle changed) =>
 		LinuxProcessWatcher.Instance.Open(condition, changed);
 
+	public bool KnowsWindowInFront => LinuxProcessWatcher.Instance.FocusKnown;
+
 	public IReadOnlyList<string> RunningPrograms() => LinuxProcessWatcher.Instance.RunningPrograms();
 }

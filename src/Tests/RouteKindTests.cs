@@ -113,7 +113,7 @@ public sealed class RouteKindTests
 			.Select(static property => JsonNamingPolicy.CamelCase.ConvertName(property.Name));
 		Assert.Equal(names.Order(), RelativeFields.All.Select(static field => field.Name).Order());
 
-		var usual = new InputAbstractions.AbsoluteRelativeAxisOptions { IncreaseAxis = default, DecreaseAxis = default };
+		var usual = new InputAbstractions.AbsoluteRelativeAxisOptions { IncreaseAxis = default!, DecreaseAxis = default! };
 		var expected = new Dictionary<string, double>
 		{
 			["sourceInputMinimum"] = usual.SourceInputMinimum, ["sourceInputMaximum"] = usual.SourceInputMaximum,

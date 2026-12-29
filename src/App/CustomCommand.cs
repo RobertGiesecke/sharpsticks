@@ -21,10 +21,10 @@ internal static partial class CustomCommand
 		var settings = new HostSettingsFile(new ProfileCatalog(ProfileCatalog.DefaultFolder));
 		var packages = new PackageFiles(PackageFiles.DefaultFolder, PackageFiles.DefaultNuGetCache) { Others = () => settings.Current.PackageFolders };
 		return new(new(LibraryVersion.Current, packages.Folder, packages.DebugFolder) { MoreFolders = () => packages.FoundOthers }, CustomBuilds.DefaultCache, CustomCode.DefaultRoot, packages, custom,
-			new ScriptProcessRunner(ScriptJob.Create),
+			new ScriptProcessRunner(static () => OperatingSystem.IsWindows() ? ScriptJob.Create() : null),
 			static program => RunnerProcess.Start(program, [HostRequest.ProxyVerb], static process =>
 			{
-				var job = ScriptJob.Create();
+				var job = OperatingSystem.IsWindows() ? ScriptJob.Create() : null;
 				job?.Add(process);
 				return job;
 			}), ProfileCatalog.DefaultFolder);

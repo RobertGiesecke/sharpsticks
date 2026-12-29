@@ -240,7 +240,7 @@ public sealed class EditorSessionTests
 		Assert.Equal(["First", "Test profile"], ApplyAndList("First", 7));
 		Assert.Equal(["Second", "First", "Test profile"], ApplyAndList("Second", 8));
 
-		string?[] ApplyAndList(string name, int baseRevision)
+		IEnumerable<string?> ApplyAndList(string name, int baseRevision)
 		{
 			var document = Json(ButtonRoute).Replace("Test profile", name);
 			var applied = Ask(session, $$"""{ "type": "profile.apply", "id": 5, "profile": "test", "baseRevision": {{baseRevision}}, "document": {{document}} }""");

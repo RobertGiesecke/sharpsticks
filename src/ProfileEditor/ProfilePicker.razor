@@ -34,7 +34,7 @@
 			}
 			@if (_Error is not null)
 			{
-				<p class="pp-error bad" id="picker-error" role="alert">@_Error</p>
+				<p class="pp-error bad" id="picker-error" role="alert" title="@_ErrorDetail">@_Error</p>
 			}
 			<div class="pp-list" id="picker-list">
 				@{ var rows = Rows(); }
@@ -107,6 +107,9 @@
 	private string _Typed = string.Empty;
 	private int _At;
 	private string? _Error;
+
+	// What the reader of a file said about it, as the tooltip of the error.
+	private string? _ErrorDetail;
 	private bool _Focus;
 	private bool _IsEnter;
 	private bool _IsBusy;
@@ -779,6 +782,7 @@
 		}
 
 		_IsBusy = true;
+		_ErrorDetail = null;
 		try
 		{
 			await action();
@@ -798,6 +802,10 @@
 			else
 			{
 				Fail(before + exception.Message);
+				_ErrorDetail = exception is { Code: "format.json" or "format.version", Details: { } details } && details.TryGetProperty("problems", out var problems) && problems.GetArrayLength() > 0
+				               && problems[0].GetProperty("message").GetString() is { } said && !exception.Message.Contains(said)
+					? said
+					: null;
 			}
 		}
 		finally

@@ -18,10 +18,12 @@
 
 	[Parameter] public string Text { get; set; } = "Input and output are";
 
+	protected override string AlsoKey => LiveValues.ModeKey;
+
 	protected override bool Update()
 	{
 		var before = _IsLive;
-		_IsLive = Sample is { IsLive: true };
+		_IsLive = LiveButton.IsKnown(Values, Sample);
 		_IsHeld &= !_IsLive;
 		return _IsLive != before;
 	}

@@ -38,6 +38,8 @@ internal static class Program
 				return DeviceCommand.Run(withStatus: true);
 			case [ListenCommand.Verb, var accept]:
 				return ListenCommand.Run(accept);
+			case [ListenCommand.Verb, var accept, var without]:
+				return ListenCommand.Run(accept, without);
 			case [CustomCommand.Verb, .. var more] when CustomCommand.Run(more) is { } exitCode:
 				return exitCode;
 			case ["help" or "--help" or "-h"]:
@@ -142,7 +144,8 @@ internal static class Program
 			Builds = simulatedBuilds is null ? builds : simulatedBuilds,
 			Feed = simulatedBuilds is null ? feed : simulatedBuilds,
 			VersionPrograms = simulatedBuilds is null ? new VersionPrograms(builds, store, CodePrograms.Show) : simulatedBuilds.ProgramsOf(store),
-			Settings = new SettingsForEditor(store.Settings, PackageFiles.DefaultFolder, CustomCommand.Programs),
+			// This run is not the one that would start at login. A file can stand in for it, to look at the page.
+			Settings = new SettingsForEditor(store.Settings, PackageFiles.DefaultFolder, CustomCommand.Programs, StartAtLoginFile.FromEnvironment()),
 			// Only when asked for: this is mostly used to work on the page, which must not touch the devices of a running game.
 			Devices = devices,
 			Listener = (IInputListener?)simulatedListener ?? listener,
@@ -254,7 +257,8 @@ internal static class Program
 			Builds = builds,
 			Feed = feed,
 			VersionPrograms = new VersionPrograms(builds, store, CodePrograms.Show),
-			Settings = new SettingsForEditor(store.Settings, PackageFiles.DefaultFolder, CustomCommand.Programs),
+			//TODO: on Linux too, with the AutostartEntry that the terminal menu has. It waits for a Linux desktop to try it on.
+			Settings = new SettingsForEditor(store.Settings, PackageFiles.DefaultFolder, CustomCommand.Programs, OperatingSystem.IsWindows() ? new WindowsStartAtLogin() : null),
 			Devices = DeviceSources.FromFile() ?? DeviceSources.FromChild(Environment.ProcessPath!, runningOutputs),
 			Listener = (IInputListener?)simulatedListener ?? listener,
 		};

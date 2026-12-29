@@ -1,8 +1,11 @@
 @* The value of the axis at each step from the device to the output: live, or of the simulated input. *@
 @inherits LivePart
 @{
+	// A route that is off in the live mode sends nothing, so its output has no value.
+	var idle = LiveIdle.Of(Idle, Sample);
 	var (raw, normalized, scaled, curved, output) = Sample is { IsLive: true } live
 		? Preview?.Stages(live) ?? new(Known(live.Raw), Known(live.Normalized), Known(live.Scaled), Known(live.Modified), Known(live.Output))
+		: idle is { } off ? off with { Output = double.NaN }
 		: Simulated;
 }
 <div class="stages" id="stages">
@@ -10,7 +13,7 @@
 	<div title="After deadzone, invert and range."><div class="d small">Normalized</div><div class="m">@DetailsText.Live(normalized)</div></div>
 	<div title="After scale and offset. This goes into the curve."><div class="d small">Scaled</div><div class="m">@DetailsText.Live(scaled)</div></div>
 	<div title="What comes out of the curve."><div class="d small">Curved</div><div class="m">@DetailsText.Live(curved)</div></div>
-	<div title="@OutputTip"><div class="d small">Output</div><div class="m live">@OutputText(output)</div></div>
+	<div title="@(idle is null ? OutputTip : "Nothing: the live mode doesn’t use this route.")"><div class="d small">Output</div><div class="m live">@OutputText(output)</div></div>
 </div>
 
 @code {
@@ -21,6 +24,9 @@
 
 	/// <summary>Set if the route has changes that are not applied.</summary>
 	[Parameter] public LivePreview? Preview { get; set; }
+
+	/// <summary>Set to follow the input also while the live mode doesn't use the route.</summary>
+	[Parameter] public LiveIdle? Idle { get; set; }
 
 	[Parameter] public string? OutputTip { get; set; }
 

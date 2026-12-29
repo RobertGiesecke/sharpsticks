@@ -73,15 +73,23 @@ internal sealed unsafe partial class WindowsProcessWatcher
 		var anyRunning = false;
 		foreach (var condition in _Conditions)
 		{
-			condition.Found = condition.Source.Kind == ProcessConditionKind.Focused
-			                  && !foreground.IsEmpty
-			                  && condition.Source.Matches(foreground);
+			// A program in front runs, whatever the list of processes says a moment later.
+			condition.Found = !foreground.IsEmpty && condition.Source.Matches(foreground);
 			anyRunning |= condition.Source.Kind == ProcessConditionKind.Running;
 		}
 
 		if (anyRunning)
 		{
 			MarkRunning();
+		}
+
+		// What a program in front implies comes first. So nobody sees one in front that doesn't run.
+		foreach (var condition in _Conditions)
+		{
+			if (condition.Found == (condition.Source.Kind == ProcessConditionKind.Running))
+			{
+				condition.Update(condition.Found);
+			}
 		}
 
 		foreach (var condition in _Conditions)
@@ -100,7 +108,7 @@ internal sealed unsafe partial class WindowsProcessWatcher
 			{
 				if (condition.Source.Kind == ProcessConditionKind.Running)
 				{
-					condition.Found = condition.IsActive;
+					condition.Found |= condition.IsActive;
 				}
 			}
 

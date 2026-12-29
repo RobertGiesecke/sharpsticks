@@ -22,9 +22,18 @@ public sealed record RouteRowView
 	/// <summary>The mode or a parent switches the route off.</summary>
 	public bool IsBlocked { get; init; }
 
+	/// <summary>The device has no such input. What a program reads for it then is not the position of anything.</summary>
+	public bool LacksInput { get; init; }
+
 	public required string Input { get; init; }
 	public required string Device { get; init; }
 	public required string Output { get; init; }
+
+	/// <summary>The end of <see cref="Output"/> that counts the other outputs, such as " +1". Null for a route with one.</summary>
+	public string? OutputMore { get; init; }
+
+	/// <summary>What <see cref="OutputMore"/> stands for, see <see cref="RouteText.Also"/>.</summary>
+	public string? OutputAlso { get; init; }
 
 	/// <summary>For a macro: the name of an output button, for those that it holds down while the profile runs.</summary>
 	public Func<string, int, string>? HeldName { get; init; }
@@ -68,8 +77,8 @@ public sealed record RouteRowView
 	public ImmutableArray<ReplacedRoute> Replaced { get; init; } = [];
 
 	public bool SameAs(RouteRowView other) =>
-		ReferenceEquals(Route, other.Route) && IsOwn == other.IsOwn && IsBlocked == other.IsBlocked && Input == other.Input && Device == other.Device
-		&& Output == other.Output && Spark == other.Spark && Shape == other.Shape && Modifier == other.Modifier && Note == other.Note && NoteMode == other.NoteMode && IsSame(NoteEnd, other.NoteEnd)
+		ReferenceEquals(Route, other.Route) && IsOwn == other.IsOwn && IsBlocked == other.IsBlocked && LacksInput == other.LacksInput && Input == other.Input && Device == other.Device
+		&& Output == other.Output && OutputAlso == other.OutputAlso && Spark == other.Spark && Shape == other.Shape && Modifier == other.Modifier && Note == other.Note && NoteMode == other.NoteMode && IsSame(NoteEnd, other.NoteEnd)
 		&& IsSame(InputEnd, other.InputEnd) && IsSame(OutputEnd, other.OutputEnd)
 		&& Errors == other.Errors && Replaced.SequenceEqual(other.Replaced, static (one, two) => one.RouteId == two.RouteId && one.Text == two.Text && one.Why == two.Why && one.From == two.From && IsSame(one.End, two.End));
 
@@ -119,16 +128,19 @@ public sealed class RouteRowsBuilder
 		var route = row.Line.Route;
 		ProfileProblem[] problems = [..errors[route.Id], ..SharedCurves(Modifier(route)).Concat(ComputedInputs.Of(route)).SelectMany(id => errors[id])];
 		// A lever that is gone doesn't stop the route, so only the device of its input counts here.
-		var wait = DeviceWaits.Of(work, row.Line) is { IsLever: false } gone ? gone : null;
+		var wait = DeviceWaits.OfInput(work, row.Line);
 		return new()
 		{
 			Route = route,
 			HeldName = route is MacroRouteDto ? (output, button) => text.Target(new OutputButtonTargetDto { Output = output, Button = button }).Name : null,
 			IsOwn = row.From is null,
 			IsBlocked = row.Block is not null,
+			LacksInput = wait?.Lacks is not null,
 			Input = row.Line.Input.Name,
 			Device = row.Line.Input.Group,
 			Output = row.Block is null ? Output(text, row.Line) : "Blocked",
+			OutputMore = row.Block is null && text.Outputs(route) is [_, _, ..] several ? More(several) : null,
+			OutputAlso = row.Block is null ? text.Also(route) : null,
 			InputEnd = row.Line.Input,
 			OutputEnd = row.Block is null ? text.Outputs(route).FirstOrDefault() : null,
 			Spark = row.Block is null ? Spark(document, route, work.Kinds) : null,
@@ -137,7 +149,7 @@ public sealed class RouteRowsBuilder
 				? new CardSubject.Modifier((Modifier(route) as CurveReferenceDto)?.Curve, route.Id)
 				: null,
 			NoteEnd = problems.Length == 0 && row.Block is { Route: null } ? row.Line.Input : null,
-			Note = row.Block is null && wait is not null ? "no device"
+			Note = row.Block is null && wait is not null ? wait.Note
 				: problems.Length > 0 ? Trouble(problems[0])
 				: row.Block is { Route: null } ? $"input blocked in {ModeName(row.From ?? work.Layer)}"
 				: row.From is { } from ? $"from {ModeName(from)}"
@@ -155,7 +167,7 @@ public sealed class RouteRowsBuilder
 	{
 		var output = Output(text, hidden.Line);
 		var shape = hidden.Line.Route is ZonesRouteDto ? string.Empty : Shape(document, hidden.Line.Route);
-		return new(hidden.Line.Route.Id, hidden.WasBlocked ? "Blocked" : shape.Length > 0 ? $"{output}, {shape}" : output, hidden.SameOutput ? "hidden, same output" : $"replaced from {ModeName(hidden.From)}",
+		return new(hidden.Line.Route.Id, hidden.WasBlocked ? "Blocked" : shape.Length > 0 ? $"{output}, {shape}" : output, hidden.Why(ModeName(hidden.From)),
 			hidden.WasBlocked ? null : text.Outputs(hidden.Line.Route).FirstOrDefault(), hidden.SameOutput ? null : hidden.From.Id);
 	}
 
@@ -171,10 +183,12 @@ public sealed class RouteRowsBuilder
 	// A macro has its number of steps there.
 	private static string Output(RouteText text, RouteLine line) => text.Outputs(line.Route) switch
 	{
-		[var first, _, ..] outputs => $"{first.Name} +{outputs.Length - 1}",
+		[var first, _, ..] outputs => first.Name + More(outputs),
 		[var only] => only.Name,
 		_ => line.Output.Name,
 	};
+
+	private static string More(ImmutableArray<Endpoint> outputs) => $" +{(outputs.Length - 1).ToString(CultureInfo.InvariantCulture)}";
 
 	private static ModifierDto? Modifier(RouteDto route) => route is FineAxisRouteDto fine ? fine.Modifier : RouteModifier.Get(route);
 

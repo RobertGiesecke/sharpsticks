@@ -193,6 +193,24 @@ public sealed class ImportUpdateTests : IDisposable
 	}
 
 	[Fact]
+	public void WhatTheProfileHasOtherwise_StaysOutOfTheSharedFile()
+	{
+		var now = ProfileJson.Parse(_Store.Read(_Profile)!);
+		var file = _Store.CreateDeviceFile("mine", ProfileJson.Write(new DeviceFileDocument { FileKind = DeviceFileDocument.DevicesFileKind, FormatVersion = ProfileDocument.CurrentFormatVersion, Devices = now.Devices }) + "\n");
+		var own = ImmutableSortedDictionary<string, DeviceDto>.Empty.Add("stick", new() { Name = "Mine" });
+		_Store.Save(_Profile, ProfileJson.Write(now with { DeviceFile = file, Devices = own }) + "\n");
+		var text = _Store.Read(_Profile);
+
+		var branch = Update(Setup([("other", "linux", Throttle, "Other name")], 1, 2, 3), new() { ["other"] = "stick" })["branch"]!.GetValue<string>();
+
+		var shared = Assert.Single(_Store.ReadDeviceFile(file).Devices!).Value;
+		Assert.Equal((null, "linux, windows"), (shared.Name, string.Join(", ", shared.Identities!.Keys)));
+		Assert.Equal(text, _Store.Read(_Profile));
+		var stick = Assert.Single(ProfileJson.Parse(_Store.ReadBranch(_Profile, branch)!).Devices!).Value;
+		Assert.Equal(("Mine", null), (stick.Name, stick.Identities));
+	}
+
+	[Fact]
 	public void Script_ComesWithAFileNameAndNotes()
 	{
 		var reply = Ask("profile.script", ("profile", _Profile), ("document", JsonNode.Parse(_Store.Read(_Profile)!)));

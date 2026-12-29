@@ -126,6 +126,31 @@ public sealed class ProfileTelemetryTests
 			Assert.Single(message.GetProperty("routes").EnumerateArray()).GetRawText());
 	}
 
+	/// <summary>What the lists of the editor show for a device that is pulled out: bars at rest, dots off, and no position that was read.</summary>
+	[Fact]
+	public void ALostDevice_IsReportedAsLetGo()
+	{
+		using var rig = new Rig(Json(string.Join(",", AxisRoute(extra: """, "scale": 0.5 """), ButtonRoute)));
+		var messages = new Messages();
+		using var reporter = rig.Profile.ReportTo(messages.Add);
+		rig.Stick.SetAxisValue(Axis.X, 0.5);
+		rig.Stick.PressButton(1);
+		reporter.Watch(Watch("roll", "fire"));
+		var before = StepUntilNext(rig, messages).GetProperty("routes").EnumerateArray().ToDictionary(static route => route.GetProperty("route").GetString()!);
+		Assert.Equal(0.5, before["roll"].GetProperty("normalized").GetDouble());
+		Assert.Equal(1.0, before["fire"].GetProperty("output").GetDouble());
+
+		rig.Runtime.SetDevice(rig.Stick.DeviceId, null);
+		var after = StepUntilNext(rig, messages).GetProperty("routes").EnumerateArray().ToDictionary(static route => route.GetProperty("route").GetString()!.ToString(), static route => route.GetRawText());
+
+		Assert.Equal(
+			"""{"route":"roll","active":true,"available":true,"raw":null,"rawMin":null,"rawMax":null,"normalized":0,"scaled":0,"modified":0,"output":0,"blend":null}""",
+			after["roll"]);
+		Assert.Equal(
+			"""{"route":"fire","active":true,"available":true,"raw":null,"rawMin":null,"rawMax":null,"normalized":0,"scaled":null,"modified":null,"output":0,"blend":null}""",
+			after["fire"]);
+	}
+
 	/// <summary>The reporter's thread takes the request at some moment, so frames go on until it answers.</summary>
 	private static JsonElement StepUntilNext(Rig rig, Messages messages)
 	{

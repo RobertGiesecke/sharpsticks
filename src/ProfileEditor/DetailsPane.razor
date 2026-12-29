@@ -6,7 +6,7 @@
 }
 @if (row is null)
 {
-	<p class="d" id="no-route" style="margin: 0; padding: 12px">No route selected. Pick one from the list, or press Listen and use a control.</p>
+	<p class="d nothing-selected" id="no-route">No route selected. Pick one from the list, or press Listen and use a control.</p>
 	return;
 }
 @{
@@ -89,7 +89,8 @@ else
 		   @attributes="Cards?.On(linkId, text.Source(new ComputedAxisSourceDto { Source = id }))" title="Show what works this input out." @onclick="args => Cards!.FollowAsync(args, () => OnGo.InvokeAsync(PlaceOfComputed(id)))">Settings of @computedName</a>
 	}
 }
-@if (row.Block is null && DeviceWaits.Of(Work, row.Line) is { } wait)
+@* A state that is selected above it says it itself. *@
+@if (row.Block is null && DeviceWaits.Of(Work, row.Line) is { } wait && !(IsAtInput && !wait.IsLever && ComputedInputs.Of(route).Any(id => States.Find(document, id) is not null)))
 {
 	<div class="wait" id="route-waits" role="status" data-device="@wait.Alias">
 		<span>@wait.Text</span>
@@ -109,14 +110,29 @@ else
 {
 	var shape = DetailsShape.Of(document, RouteModifier.Get(route));
 	var stages = AxisMath.Stages(document, route, Raw(source), Work.Kinds);
-	var lever = shape?.Blend is { } withLever ? Lever(route, withLever) : 0.0;
+	// Nothing comes from an input that the device doesn't have, so there is nothing live: the slider stands in for it.
+	var lacksInput = DeviceWaits.OfInput(Work, row.Line) is { Lacks: not null };
+	var liveId = lacksInput ? null : route.Id;
 	// A blend runs in the library's simulator, once at the simulated input and lever and once at the live ones.
-	var (blended, liveBlended) = shape?.Blend is { } runs ? Blends(document, route.Id, runs) : default;
+	var (blended, liveBlended, letGo) = shape?.Blend is { } runs ? Blends(document, route.Id, runs) : default;
+	if (shape?.Blend is { } mayLoseLever)
+	{
+		LetGoOfLost(row.Line, mayLoseLever);
+	}
+
+	var lever = shape?.Blend is { } withLever ? Lever(route, withLever, letGo) : 0.0;
 	var curved = blended?.Move(stages.Scaled, lever) ?? shape?.Apply(stages.Scaled, shape.Share(document, lever))
 		?? StageMath.Apply(document, RouteModifier.Get(route), stages.Scaled, _View.Inputs, Work.Kinds);
 	var share = blended is null ? shape?.Share(document, lever) : blended.Share;
 	var result = Math.Clamp(curved, -1.0, 1.0);
 	var preview = LivePreview.For(Work, route, Values, shape, share, liveBlended);
+	// While the live mode doesn't use the route, its input still moves. The lever is then where it is simulated.
+	var idle = new LiveIdle(position =>
+	{
+		var at = AxisMath.Stages(document, route, position, Work.Kinds);
+		var made = shape?.Apply(at.Scaled, share) ?? StageMath.Apply(document, RouteModifier.Get(route), at.Scaled, _View.Inputs, Work.Kinds);
+		return at with { Curved = made, Output = Math.Clamp(made, -1.0, 1.0) };
+	});
 	var leverKey = shape?.Blend is { } keyed && RouteReading.Lever(document, keyed) is DeviceAxisSourceDto leverAxis
 		? LiveControl.KeyOf(ControlsModel.DeviceGroup(leverAxis.Device), ControlsModel.Label(leverAxis.Axis))
 		: null;
@@ -135,7 +151,7 @@ else
 			{
 				<PickerButton Id="add-blend" Action="Add blend… (precision curve with a lever)" Title="Add a second curve and use a lever to move between the two." Disabled="isInherited" Page="() => PickerBlend.Add(Work, route.Id, shape.Normal)">Blend</PickerButton>
 			}
-			<select @key="SelectKey(entries)" class="f" id="curve-select" aria-label="Modifier" title="The curve, blend or other modifier this route uses. Routes can share one." disabled="@isInherited"
+			<select @key="SelectKey(entries)" class="f" id="curve-select" aria-invalid="@Fields?.Invalid("curve-select")" aria-label="Modifier" title="The curve, blend or other modifier this route uses. Routes can share one." disabled="@isInherited"
 			        style="@SelectNeeds(whole == Line ? "Linear" : whole == Own ? shape.Blend is { } named ? named.Name ?? "Own blend" : curve.Name ?? "Own curve" : SharedName(wholeId))"
 			        @attributes="@(Cards?.On("curve-select", new CardSubject.Modifier(wholeId, route.Id), CardOn.Field))" @bind:get="whole" @bind:set="value => PickOther(route.Id, value)">
 				<option value="@Line">Linear</option>
@@ -162,7 +178,7 @@ else
 				<button class="b @(isPrecision ? null : "on")" id="tab-normal" data-action="@(isPrecision ? "Show the normal curve" : "")" title="Edit the curve used when the lever is released." @onclick="() => { PaneSelection.Of(Work).ShowsPrecision = false; }">Normal</button>
 				<button class="b @(isPrecision ? "on" : null)" id="tab-precision" data-action="@(isPrecision ? "" : "Show the precision curve")" title="Edit the curve used when the lever is fully pulled." @onclick="() => { PaneSelection.Of(Work).ShowsPrecision = true; }">Precision</button>
 				<button class="b" id="remove-blend" title="This route keeps only the normal curve. Other routes that share the blend keep it." disabled="@isInherited" @onclick="() => RemoveBlend(route.Id, blend)">Remove blend</button>
-				<select @key="SelectKey(entries)" class="f" id="side-select" aria-label="@(isPrecision ? "Precision curve" : "Normal curve")" title="The curve on this side of the blend. It can be a shared one too." disabled="@isInherited"
+				<select @key="SelectKey(entries)" class="f" id="side-select" aria-invalid="@Fields?.Invalid("side-select")" aria-label="@(isPrecision ? "Precision curve" : "Normal curve")" title="The curve on this side of the blend. It can be a shared one too." disabled="@isInherited"
 				        style="@SelectNeeds(curve.Name ?? (curveId is null ? "Own curve" : SharedName(curveId)))"
 				        @attributes="@(Cards?.On("side-select", new CardSubject.Modifier(curveId, route.Id, side), CardOn.Field))" @bind:get="Picked(curve, curveId)" @bind:set="value => PickSide(route.Id, shape, isPrecision, value)">
 					<option value="@Line">Linear</option>
@@ -192,7 +208,7 @@ else
 				<DetailsUses Work="Work" RouteId="@route.Id" Entries="entries" Id="@curveId" ElementId="side-uses" IsInner="true"/>
 			}
 		}
-		<CurveEditor RouteId="@route.Id" Preview="preview" Curve="curve" Other="@(shape.Blend is null ? null : isPrecision ? shape.Normal : shape.Precision)" Share="share" IsPrecision="isPrecision"
+		<CurveEditor RouteId="@liveId" Preview="preview" Idle="idle" Curve="curve" Other="@(shape.Blend is null ? null : isPrecision ? shape.Normal : shape.Precision)" Share="share" IsPrecision="isPrecision"
 		             Input="stages.Scaled" Output="result" ReadOnly="isInherited" OnStepEnded="Work.EndStep"
 		             Blend="blended" LiveBlend="liveBlended" LeverKey="@leverKey"
 		             OnChange="change => SetCurve(route.Id, shape, isPrecision, change.Curve, change.Key)"
@@ -221,7 +237,7 @@ else
 					<PickerButton Id="blend-lever" Action="Change the lever of the blend…" Class="b pick-what" Title="Choose another lever." Of="Levers(text, pulled)" Disabled="isInherited" Page="() => PickerBlend.ChangeLever(Work, route.Id, shape)">@LeverName(text, pulled)</PickerButton>
 					<ControlLink End="Levers(text, pulled)" IsIcon="true"/>
 				</div>
-				<LiveLever RouteId="@route.Id" Shape="preview?.AppliedShape ?? shape" Document="preview?.Applied ?? document" Pull="pull" Preview="preview">
+				<LiveLever RouteId="@liveId" Shape="preview?.AppliedShape ?? shape" Document="preview?.Applied ?? document" Pull="pull" Preview="preview">
 					<LeverWay Pull="pull">
 						<input id="lever" type="range" data-action="Move the lever to preview the blend" title="Pull the lever without touching the device, to see the blend." aria-label="How far the lever is pulled" min="0" max="100" @bind:get="percent" @bind:set="value => SetLever(route, pulled, pull, value)" @bind:event="oninput"/>
 					</LeverWay>
@@ -253,7 +269,7 @@ else
 		var index = document.Routes!.Value.IndexOf(route);
 		var path = customId is null ? $"routes[{index.ToString(CultureInfo.InvariantCulture)}].modifier" : $"curves.{customId}";
 		<div class="picker">
-			<select @key="SelectKey(entries)" class="f" id="curve-select" aria-label="Curve" title="@(kind?.Schema.Description ?? "The modifier this route uses.")" disabled="@isInherited"
+			<select @key="SelectKey(entries)" class="f" id="curve-select" aria-invalid="@Fields?.Invalid("curve-select")" aria-label="Curve" title="@(kind?.Schema.Description ?? "The modifier this route uses.")" disabled="@isInherited"
 			        style="@SelectNeeds(customId is not null ? SharedName(customId) : kind is null ? CustomText.Name(custom.Type) : $"{CustomText.Name(kind.Schema)}, {CustomText.Origin(kind.Schema)}")"
 			        @attributes="@(Cards?.On("curve-select", new CardSubject.Modifier(customId, route.Id), CardOn.Field))" @bind:get="@(customId is null ? CustomKey(custom.Type, custom.Package) : Shared + customId)" @bind:set="value => PickOther(route.Id, value)">
 				<option value="@Line">Linear</option>
@@ -289,7 +305,7 @@ else
 		var index = document.Routes!.Value.IndexOf(route);
 		var keptId = kept is CurveReferenceDto { Curve: var referred } && document.Curves?.ContainsKey(referred) == true ? referred : null;
 		<div class="picker">
-			<select @key="SelectKey(entries)" class="f" id="curve-select" aria-label="Curve" title="The modifier this route uses. Routes can share one." disabled="@isInherited"
+			<select @key="SelectKey(entries)" class="f" id="curve-select" aria-invalid="@Fields?.Invalid("curve-select")" aria-label="Curve" title="The modifier this route uses. Routes can share one." disabled="@isInherited"
 			        style="@SelectNeeds(SharedModifiers.Name(document, kept))"
 			        @attributes="@(Cards?.On("curve-select", new CardSubject.Modifier(keptId, route.Id), CardOn.Field))" @bind:get="@(keptId is null ? Own : Shared + keptId)" @bind:set="value => PickOther(route.Id, value)">
 				<option value="@Line">Linear</option>
@@ -317,9 +333,9 @@ else
 	}
 
 	<PickerDialog @ref="_Dialog"/>
-	<LiveStages RouteId="@route.Id" Preview="preview" Computed="source is ComputedAxisSourceDto ? RouteReading.Source(document, route, Work.Kinds) as DeviceAxisSourceDto : null" Simulated="stages with { Curved = curved, Output = result }" OutputText="value => Result(route, value)"
+	<LiveStages RouteId="@liveId" Preview="preview" Idle="idle" Computed="source is ComputedAxisSourceDto ? RouteReading.Source(document, route, Work.Kinds) as DeviceAxisSourceDto : null" Simulated="lacksInput && !IsMoved(source) ? AxisStages.Unknown : stages with { Curved = curved, Output = result }" OutputText="value => Result(route, value)"
 	            OutputTip="@(route is AxisToScrollRouteDto ? "What the game receives, in notches per second." : "What the game receives.")"/>
-	<LiveSwitch RouteId="@route.Id" Preview="preview"><DetailsSimulate Value="stages.Raw" OnChange="value => { _Raw[DetailsInput.Key(source)] = value; }"/></LiveSwitch>
+	<LiveSwitch RouteId="@liveId" Preview="preview" ShowsIdle="true"><DetailsSimulate Value="stages.Raw" OnChange="value => { _Raw[DetailsInput.Key(source)] = value; }"/></LiveSwitch>
 	<div class="four settings" id="settings">
 		@if (source is DeviceAxisSourceDto device)
 		{
@@ -331,7 +347,7 @@ else
 				<RouteReads Work="Work" RouteId="@route.Id" Use="use" ReadOnly="isInherited"/>
 			}
 			<label class="@(restsAtEnd ? "wide" : null)"><span class="d small">Range</span>
-				<select id="p-range" class="f" data-action="range of this route" disabled="@isInherited"
+				<select id="p-range" class="f" aria-invalid="@Fields?.Invalid("p-range")" data-action="range of this route" disabled="@isInherited"
 				        title="@(restsAtEnd ? "The axis rests at one end and gives 0 to 1 from there. Choose another range to read the raw travel instead, ignoring the axis’ setting." : "−1 to 1 for sticks that rest in the middle, 0 to 1 for levers and pedals that rest at one end.")"
 				        @bind:get="@(isOfAxis ? "a" : device.Mode == AxisMode.Unsigned ? "u" : "s")" @bind:set="value => SetRange(route.Id, value)">
 					@* While the choice is missing, it is made in the field before this one. *@
@@ -414,7 +430,7 @@ else
 			<LiveUnapplied RouteId="@route.Id" Preview="LivePreview.For(Work, route, Values)"/>
 			break;
 		case MergedAxisRouteDto or FineAxisRouteDto or AbsoluteRelativeRouteDto:
-			<DetailsKinds @key="route.Id" Work="Work" Route="route" View="_View" ReadOnly="isInherited" Raw="Raw" OnRaw="(moved, value) => { _Raw[DetailsInput.Key(moved)] = value; StateHasChanged(); }"/>
+			<DetailsKinds @key="route.Id" Work="Work" Route="route" View="_View" ReadOnly="isInherited" LacksInput="DeviceWaits.OfInput(Work, row.Line) is { Lacks: not null }" IsMoved="IsMoved" Raw="Raw" OnRaw="(moved, value) => { _Raw[DetailsInput.Key(moved)] = value; StateHasChanged(); }"/>
 			<PickerDialog @ref="_Dialog"/>
 			break;
 		default:
@@ -459,6 +475,7 @@ else
 
 	[CascadingParameter] public LiveValues? Values { get; set; }
 	[CascadingParameter] public ControlCards? Cards { get; set; }
+	[CascadingParameter] public ProblemFields? Fields { get; set; }
 
 	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
 
@@ -525,23 +542,27 @@ else
 		}
 	}
 
-	private (string RouteId, BlendedCurveDto Blend, object? Curves, object? Devices, CustomKinds Kinds, BlendSimulation? Simulated, BlendSimulation? Live)? _Blends;
+	private (string RouteId, BlendedCurveDto Blend, object? Curves, object? Devices, CustomKinds Kinds, BlendSimulation? Simulated, BlendSimulation? Live, double LetGo)? _Blends;
 
 	// Kept while the blend is the same, because it holds what the blend holds.
-	private (BlendSimulation? Simulated, BlendSimulation? Live) Blends(ProfileDocument document, string routeId, BlendedCurveDto blend)
+	private (BlendSimulation? Simulated, BlendSimulation? Live, double LetGo) Blends(ProfileDocument document, string routeId, BlendedCurveDto blend)
 	{
 		if (_Blends is not { } made || made.RouteId != routeId || !ReferenceEquals(made.Curves, document.Curves) || !ReferenceEquals(made.Devices, document.Devices)
 		    || !ReferenceEquals(made.Kinds, Work.Kinds) || made.Blend != blend)
 		{
 			_Blends = made = (routeId, blend, document.Curves, document.Devices, Work.Kinds,
-				BlendSimulation.For(document, blend, Work.Kinds), BlendSimulation.For(document, blend, Work.Kinds));
+				BlendSimulation.For(document, blend, Work.Kinds), BlendSimulation.For(document, blend, Work.Kinds), BlendLever.AtRest(document, blend, Work.Kinds));
 		}
 
-		return (made.Simulated, made.Live);
+		return (made.Simulated, made.Live, made.LetGo);
 	}
 
+	//TODO: where the axis was read first (LiveControls.SeenAtRest), as the bars and zones do. Only together with RouteSimulation.Open, or a lever is at one place here and at another in its curve.
 	private double Raw(AxisSourceDto source) =>
 		_Raw.TryGetValue(DetailsInput.Key(source), out var value) ? value : DetailsInput.Rest(Work.Document, source, Work.Kinds);
+
+	/// <summary>Whether somebody has moved the slider that stands in for an input.</summary>
+	private bool IsMoved(AxisSourceDto source) => _Raw.ContainsKey(DetailsInput.Key(source));
 
 	private void Simulate(RouteDto route, AxisSourceDto source, double scaled, bool fine)
 	{
@@ -550,9 +571,24 @@ else
 	}
 
 	// The slider moves the lever itself if the blend reads just that. Otherwise it is the blend's factor.
-	private double Lever(RouteDto route, BlendedCurveDto blend) => RouteReading.Lever(Work.Document, blend) is { } source
-		? Math.Clamp(AxisMath.Normalize(Raw(source), source), 0.0, 1.0)
-		: _Raw.GetValueOrDefault($"lever:{route.Id}");
+	private double Lever(RouteDto route, BlendedCurveDto blend, double letGo) => RouteReading.Lever(Work.Document, blend) is { } source
+		? BlendLever.Read(Raw(source), source)
+		: _Raw.GetValueOrDefault($"lever:{route.Id}", letGo);
+
+	private (string RouteId, string Alias)? _Lost;
+
+	// Where the slider was left says nothing about a lever that has gone since: the route works as if it were let go.
+	// From there the slider can be moved as before.
+	private void LetGoOfLost(RouteLine line, BlendedCurveDto blend)
+	{
+		(string, string)? lost = DeviceWaits.OfLever(Work, line) is { } wait ? (line.Route.Id, wait.Alias) : null;
+		if (lost is not null && lost != _Lost)
+		{
+			_Raw.Remove(RouteReading.Lever(Work.Document, blend) is { } source ? DetailsInput.Key(source) : $"lever:{line.Route.Id}");
+		}
+
+		_Lost = lost;
+	}
 
 	private void SetLever(RouteDto route, BlendedCurveDto blend, LeverPull? pull, string? percent)
 	{

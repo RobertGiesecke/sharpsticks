@@ -11,17 +11,24 @@
 			<span class="m @(item.Change switch { ItemChange.Added => "ver-added", ItemChange.Removed => "bad", _ => "live" })" title="@(item.Change switch { ItemChange.Added => "Added", ItemChange.Removed => "Removed", _ => "Changed" })">@(item.Change switch { ItemChange.Added => "+", ItemChange.Removed => "−", _ => "~" })</span>
 			<div class="ver-what">
 				<div><CardText Of="item.Subject">@item.Name</CardText></div>
-				@if (Marks?.Invoke(item) is { } mark)
+				@foreach (var setting in item.Settings)
 				{
-					<div class="bad small">@mark</div>
+					@if (setting.IsAdded is { } isAdded)
+					{
+						<div class="d small ver-line-own"><span class="m @(isAdded ? "ver-added" : "bad")">@(isAdded ? "+" : "−")</span> @setting.Name</div>
+						continue;
+					}
+
+					<div class="d small">@setting.Name: @if (setting.Before is not null) {<s>@setting.Before</s>@(" ")}<span class="ver-new">@setting.After</span>@if (setting.Here is { } here) {@(" ")<span class="ver-here">here @here</span>}</div>
 				}
 				@if (Hints?.Invoke(item) is { } hint)
 				{
 					<div class="small ver-hinted">@hint</div>
 				}
-				@foreach (var setting in item.Settings)
+				@* A choice and not a mistake, so it has the color of what needs a look, and it is the last line as in the prototype. *@
+				@if (Marks?.Invoke(item) is { } mark)
 				{
-					<div class="d small">@setting.Name: @if (setting.Before is not null) {<s>@setting.Before</s>@(" ")}<span class="ver-new">@setting.After</span></div>
+					<div class="small ver-mark">@mark</div>
 				}
 			</div>
 			<div class="ver-do">

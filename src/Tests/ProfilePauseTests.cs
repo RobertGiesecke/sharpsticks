@@ -137,6 +137,48 @@ public sealed class ProfilePauseTests
 		Assert.Empty(inner.Events);
 	}
 
+	/// <summary>The first key and the first mouse button of a profile go down in the middle of a frame.</summary>
+	[Fact]
+	public void HeldBackInputs_AllocateNothing()
+	{
+		// Whatever the first use of these types costs is not what is asked here.
+		PressAndRelease(Profile());
+
+		var held = Profile();
+		var before = AllocatedBytes.Start();
+		PressAndRelease(held);
+		Assert.Equal(0, AllocatedBytes.Since(before));
+		return;
+
+		// As a profile makes it.
+		static IInputSynthesizer Profile() => new SharpSticks.InputSynthesis.HeldInputSynthesizer(new HeldBackInput(new NoInputSynthesizer()));
+
+		static void PressAndRelease(IInputSynthesizer held)
+		{
+			held.KeyDown(NamedKey.A);
+			held.KeyDown(NamedKey.B);
+			held.MouseButtonDown(OutputMouseButton.Left);
+			held.Flush();
+			held.KeyUp(NamedKey.A);
+			held.KeyUp(NamedKey.B);
+			held.MouseButtonUp(OutputMouseButton.Left);
+			held.Flush();
+		}
+	}
+
+	/// <summary>The fake one keeps a list of its events.</summary>
+	private sealed class NoInputSynthesizer : IInputSynthesizer
+	{
+		public void KeyDown(Key key) { }
+		public void KeyUp(Key key) { }
+		public void MouseButtonDown(OutputMouseButton button) { }
+		public void MouseButtonUp(OutputMouseButton button) { }
+		public void MoveMouseRelative(int dx, int dy) { }
+		public void MoveMouseAbsolute(double x, double y) { }
+		public void Scroll(int vertical, int horizontal, MouseScrollUnit unit = MouseScrollUnit.Notch) { }
+		public void Flush() { }
+	}
+
 	private static void WaitFor(Func<bool> condition)
 	{
 		var until = DateTime.UtcNow.AddSeconds(10);

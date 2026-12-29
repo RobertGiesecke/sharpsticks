@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Diagnostics;
 using System.Net.WebSockets;
 using System.Text.Json;
@@ -44,6 +45,9 @@ public sealed class LiveSample
 	/// <summary>False while the running mode hides the route. Its later stages then have no value.</summary>
 	public bool Active { get; private set; } = true;
 
+	/// <summary>Where the axis of the route was first is known, see <see cref="LiveControls.SeenAtRest"/>.</summary>
+	internal bool IsSeen { get; set; }
+
 	/// <summary>False if its device is missing.</summary>
 	public bool Available { get; private set; } = true;
 
@@ -65,6 +69,9 @@ public sealed class LiveSample
 
 	/// <summary>Whether the route works right now, so that its values take the place of the simulated input.</summary>
 	public bool IsLive => Active && Available && Normalized is not null;
+
+	/// <summary>Whether the running mode hides the route while its input is there and reports where it is.</summary>
+	public bool IsIdle => !Active && Available && Raw is not null;
 
 	/// <summary>
 	/// No device reports a computed axis, so the message has only its value after the route's invert and
@@ -201,6 +208,7 @@ public sealed class LiveValues : IDisposable
 	private bool _AwaitsAllControls;
 	private long _LookedAt;
 	private bool _WasRunning;
+	private (ImmutableSortedDictionary<string, DeviceDto> Devices, DevicesReport Report)? _Looked;
 
 	// A message can still be on its way when the page learns that the profile has stopped. Not the
 	// same as "not running": simulated values come without a running profile.
@@ -312,6 +320,7 @@ public sealed class LiveValues : IDisposable
 	/// <summary>Called each time the page is drawn.</summary>
 	public void Show(Workspace work, bool isRunning)
 	{
+		SetMissing(work);
 		var shown = (work.RouteId, work.Revision);
 		var isOther = !ReferenceEquals(work, Work) || shown.Revision != _Shown.Revision;
 		if (!isOther && shown == _Shown && isRunning == _WasRunning)
@@ -364,6 +373,26 @@ public sealed class LiveValues : IDisposable
 		}
 
 		SubscribeSoon();
+	}
+
+	/// <summary>Keeps to the devices that are connected, as the list of devices says.</summary>
+	private void SetMissing(Workspace work)
+	{
+		var view = DevicesView.Of(work);
+		var (devices, report) = (view.Devices, view.Report);
+		if (_Looked is var (known, looked) && ReferenceEquals(known, devices) && ReferenceEquals(looked, report))
+		{
+			return;
+		}
+
+		_Looked = (devices, report);
+		if (Controls.SetMissing(new(devices.Keys.Where(alias => view.StateOf(alias) == DeviceState.Missing), ProfileIds.Comparer), Collect))
+		{
+			_SubscribedTo = null;
+			SubscribeSoon();
+		}
+
+		Draw();
 	}
 
 	private void Forget()
@@ -624,6 +653,16 @@ public sealed class LiveValues : IDisposable
 				}
 
 				sample.Read(route);
+				if (!sample.IsSeen && sample.Raw is { } raw)
+				{
+					sample.IsSeen = true;
+					// The values belong to this state of the profile. In the one on screen, the route may read another axis already.
+					if (Source!.Routes.OrEmpty().FirstOrDefault(known => known.Id == id) is { } read && RouteReading.InputAxis(read) is DeviceAxisSourceDto axis)
+					{
+						Controls.See(LiveControls.KeyOf(axis), raw);
+					}
+				}
+
 				if (ComputedInputs.AxisOf(Source!, id, Work!.Kinds) is { } computed)
 				{
 					sample.ReadPosition(computed);
@@ -782,7 +821,10 @@ public abstract class LivePart : ComponentBase, IDisposable
 		}
 
 		_IsWaiting = true;
-		await Task.Delay(time);
+
+		// The browser can be a little early, and what is left is less than a millisecond then. A delay of that is over at once, so this
+		// would run inside of the update that asked for it, which then takes back what was drawn: the next press or notch looks as if it was shown already.
+		await Task.Delay(TimeSpan.FromMilliseconds(Math.Max(Math.Ceiling(time.TotalMilliseconds), 1.0)));
 		_IsWaiting = false;
 		if (_Followed is not null)
 		{

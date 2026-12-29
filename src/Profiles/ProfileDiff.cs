@@ -52,6 +52,14 @@ public static class ProfileDiff
 				continue;
 			}
 
+			// Beside a device file, no map of devices means all of the file, and an empty one means none.
+			if (name == "devices" && before.DeviceFile is { } file && string.Equals(file, after.DeviceFile, StringComparison.OrdinalIgnoreCase)
+			    && (before.Devices is null) != (after.Devices is null))
+			{
+				changes.Add(new() { Path = [name], Before = old[name]?.ToJsonString(), After = now[name]?.ToJsonString() });
+				continue;
+			}
+
 			// The first curve makes the whole map of curves appear. That is an added curve, not an added map.
 			var (oldPart, nowPart) = (old[name], now[name]);
 			var isMap = nowPart is JsonObject || oldPart is JsonObject;
@@ -102,7 +110,7 @@ public static class ProfileDiff
 		return node is JsonArray list && IndexOf(list, path[^1]) is > 0 and var index ? IdOf(list[index - 1]) : null;
 	}
 
-	private static JsonObject Node(ProfileDocument document) => JsonNode.Parse(ProfileJson.Write(document))!.AsObject();
+	private static JsonObject Node(ProfileDocument document) => ProfileJson.ToNode(document, DeviceThings.Mark);
 
 	private static IEnumerable<string> Names(JsonObject one, JsonObject other) =>
 		one.Select(static property => property.Key).Union(other.Select(static property => property.Key));
@@ -308,7 +316,7 @@ public sealed record MergeChange
 public static class ProfileMerge
 {
 	/// <param name="baseline">The last state that both sides had in common.</param>
-	/// <param name="withOwn">See <see cref="ProfileDiff.Compare"/>.</param>
+	/// <param name="withOwn">See <see cref="ProfileDiff.Compare(ProfileDocument,ProfileDocument,bool)"/>.</param>
 	/// <returns>What the other side did, without what is the same on this side already.</returns>
 	public static ImmutableArray<MergeChange> Compare(ProfileDocument baseline, ProfileDocument theirs, ProfileDocument ours, bool withOwn = true)
 	{

@@ -30,6 +30,9 @@ public sealed record EditorSettings
 	/// <summary>A sound says that two profiles want to run and one has to be chosen.</summary>
 	public bool PlaysSound { get; init; }
 
+	/// <summary>The app starts when the user logs in. Null where the app can't say or set it, as in a run for the editor alone.</summary>
+	public bool? StartsAtLogin { get; init; }
+
 	/// <summary>
 	/// Opens the user's code in a program that the app doesn't know: its whole path, then its arguments with {solution},
 	/// {file} and {line}. Empty if there is none.
@@ -55,6 +58,10 @@ public interface IEditorSettings
 
 	/// <exception cref="ProfileException">It can't be stored.</exception>
 	void PlaySound(bool isOn);
+
+	/// <summary>The same as the entry in the menu of the app's icon.</summary>
+	/// <exception cref="ProfileException">The system doesn't take it, or the app has no such setting here.</exception>
+	void StartAtLogin(bool isOn);
 
 	/// <param name="command">See <see cref="EditorSettings.CodeCommand"/>.</param>
 	/// <exception cref="ProfileException">It doesn't start with a program that is there, or it can't be stored.</exception>
@@ -102,6 +109,11 @@ public sealed partial class EditorSession
 					? isOn.GetBoolean()
 					: throw Refused("request.invalid", "This request needs on, true or false."));
 				break;
+			case "settings.login":
+				settings.StartAtLogin(root.TryGetProperty("on", out var atLogin) && atLogin.ValueKind is JsonValueKind.True or JsonValueKind.False
+					? atLogin.GetBoolean()
+					: throw Refused("request.invalid", "This request needs on, true or false."));
+				break;
 			case "settings.codeCommand":
 				settings.OpenCodeWith(Text(root, "command") ?? throw Refused("request.invalid", "This request needs a command."));
 				break;
@@ -128,6 +140,11 @@ public sealed partial class EditorSession
 			json.WriteNumber("automatic", now.KeptAutomatic);
 			json.WriteString("ownFolder", now.OwnFolder);
 			json.WriteBoolean("sound", now.PlaysSound);
+			if (now.StartsAtLogin is { } startsAtLogin)
+			{
+				json.WriteBoolean("login", startsAtLogin);
+			}
+
 			json.WriteString("codeCommand", now.CodeCommand);
 			if (now.CodeProgram is { } chosen)
 			{

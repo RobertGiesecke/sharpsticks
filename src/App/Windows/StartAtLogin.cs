@@ -34,3 +34,14 @@ internal static class StartAtLogin
 		}
 	}
 }
+
+/// <summary><see cref="StartAtLogin"/> for the settings page of the editor.</summary>
+[SupportedOSPlatform("windows")]
+internal sealed class WindowsStartAtLogin : IStartAtLogin
+{
+	public bool IsEnabled
+	{
+		get => StartAtLogin.IsEnabled;
+		set => StartAtLogin.IsEnabled = value;
+	}
+}

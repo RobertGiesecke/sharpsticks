@@ -1,12 +1,21 @@
 /* Styles of this pane only. Shared classes are in app.css. */
-/* What gives way first is the count, then the name of the mode, never the button. */
-.ss #routes-mode { flex: 0 1 auto; min-width: 40px; }
-.ss .rt-count { font-weight: 400; flex: 0 1000 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-@media (max-width: 1280px) { .ss .rt-count { display: none; } }
-.ss #route-add { white-space: nowrap; flex: none; }
-.ss #route-add .m { font-weight: 400; }
-/* The name of the mode needs the room more. The key is in the tooltip too. */
-@media (max-width: 1400px) { .ss #route-add .m { display: none; } }
+/* What gives way first is the key on the button, which its tooltip has too, then the count, then the name of the mode, never the button's words. */
+/* The name and the count are whole or not there: what doesn't fit goes to a second line, which is cut off. The first line has something that always fits, so
+   that a long name can leave it too. */
+.ss .rt-about { flex: 0 1000 auto; min-width: 0; height: 18px; display: flex; flex-wrap: wrap; column-gap: 8px; overflow: clip; white-space: nowrap; }
+.ss .rt-about::before { content: ""; width: 0; height: 18px; margin-right: -8px; }
+.ss .rt-about > span { flex: none; }
+.ss .rt-count { font-weight: 400; }
+/* The second column can go down to nothing, so the button is never narrower than its words. */
+.ss #route-add { display: inline-grid; grid-template-columns: auto minmax(0, auto); align-items: center; white-space: nowrap; flex: 0 1000000 auto; min-width: min-content; }
+/* The key is there whole or not at all: without room for all of it, it goes to a second line, which is cut off. */
+.ss #route-add .rt-key { display: flex; flex-wrap: wrap; height: 18px; min-width: 0; overflow: hidden; }
+.ss #route-add .rt-key::before { content: ""; width: 0; height: 18px; }
+.ss #route-add .m { font-weight: 400; padding-left: 5px; }
+.ss #routes-filter { flex: 0 1 auto; min-width: 64px; }
+.ss #routes-clear { flex: none; }
+/* What is typed needs the room more than how many routes there are without it. */
+.ss .h:has(> #routes-filter) .rt-count { display: none; }
 .ss .rt-list { flex: 1; min-height: 0; display: flex; position: relative; }
 .ss .rt-scroll { flex: 1; min-width: 0; overflow-y: auto; }
 /* One grid for the whole list, so that the arrows and outputs stand below each other. The list says what each column needs for its
@@ -16,10 +25,17 @@
 /* A long list has only the rows around the visible part in the page and room for the others. So a row is as high as RowWindow.cs says. */
 .ss .rt-even { overflow-anchor: none; }
 .ss .rt-even .rt-row { grid-template-rows: 21px; grid-auto-rows: 17px; content-visibility: visible; }
-.ss .rt-bar { height: 6px; background: var(--up); border: 1px solid var(--line); }
+.ss .rt-bar { height: 6px; background: var(--rest); border: 1px solid var(--rest-line); }
 .ss .rt-shape { display: flex; align-items: center; gap: 6px; font-size: 12px; min-width: 0; }
 .ss .rt-shape svg { flex: none; }
+/* Nothing is cut while there is room behind it: a text goes on into the empty columns, and up to a short note. */
+.ss .rt-row > .rt-shape { grid-row: 1; grid-column: 5; }
+.ss .rt-row > .rt-note { grid-row: 1; grid-column: 6; }
+.ss .rt-row.no-shape > .nm:nth-child(4) { grid-row: 1; grid-column: 4 / 6; }
+.ss .rt-row.short-note > .rt-shape, .ss .rt-row.short-note.no-shape > .nm:nth-child(4) { grid-column-end: -1; margin-right: var(--note); z-index: 1; }
 .ss .rt-struck { text-decoration: line-through; }
 .ss .rt-note { font-size: 12px; text-align: right; }
 .ss .rt-replaced { grid-column: 2 / -1; font-size: 12px; }
+/* The number of the other outputs of a route. Its tooltip names them. */
+.ss .rt-more { cursor: help; }
 .ss .rt-none { margin: 0; padding: 14px 10px; }

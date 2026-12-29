@@ -62,7 +62,7 @@ public static partial class ProfileExporter
 				_OwnNotes.Add(new()
 				{
 					Code = "route.not-inherited",
-					Text = $"a route that the layer '{layer}' replaces or blocks, but does not inherit",
+					Text = $"a route that the mode '{layer}' replaces or blocks, but does not inherit",
 				});
 			}
 

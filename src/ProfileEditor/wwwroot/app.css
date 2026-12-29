@@ -39,11 +39,13 @@ pre { margin: 8px 0 0; color: var(--dim); white-space: pre-wrap; }
 @font-face { font-family: "IBM Plex Mono"; font-style: normal; font-weight: 400; font-display: swap; src: url("fonts/IBMPlexMono-Regular-Latin1.woff2") format("woff2"); unicode-range: U+0000, U+000D, U+0020-007E, U+00A0-00FF, U+0131, U+0152-0153, U+02C6, U+02DA, U+02DC, U+2013-2014, U+2018-201A, U+201C-201E, U+2020-2022, U+2026, U+2030, U+2039-203A, U+2044, U+2074, U+20AC, U+2122, U+2212, U+FB01-FB02; }
 @font-face { font-family: "IBM Plex Mono"; font-style: normal; font-weight: 500; font-display: swap; src: url("fonts/IBMPlexMono-Medium-Latin1.woff2") format("woff2"); unicode-range: U+0000, U+000D, U+0020-007E, U+00A0-00FF, U+0131, U+0152-0153, U+02C6, U+02DA, U+02DC, U+2013-2014, U+2018-201A, U+201C-201E, U+2020-2022, U+2026, U+2030, U+2039-203A, U+2044, U+2074, U+20AC, U+2122, U+2212, U+FB01-FB02; }
 /* Dark is the base. "light" is the user's choice, "auto" takes the light values when the system is light. */
-@media (prefers-color-scheme: light) { .ss.auto { --bg: #f3f5f6; --pane: #fff; --up: #e9edf0; --line: #d0d7dc; --tx: #14181b; --dim: #55606a; --sel: #cfe3f8; --ac: #0a58a6; --live: #9a5200; --bad: #a92c18; color-scheme: light; } }
+/* --rest and --rest-line are a live mark with nothing to show: the track of a bar, the ring of a dot. In the dark theme they are --up and --line. On the light
+   background those two nearly vanish, so there they are darker by as much as gives the same contrast to the background as in the dark theme (1.23 and 1.44). */
+@media (prefers-color-scheme: light) { .ss.auto { --bg: #f3f5f6; --pane: #fff; --up: #e9edf0; --line: #d0d7dc; --tx: #14181b; --dim: #55606a; --sel: #cfe3f8; --ac: #0a58a6; --live: #9a5200; --bad: #a92c18; --rest: #d9dfe3; --rest-line: #c7cfd4; color-scheme: light; } }
 .ss .b.ico { display: inline-flex; align-items: center; justify-content: center; padding-left: 6px; padding-right: 6px; }
 .ss .b.ico svg { display: block; }
-.ss { --bg: #121518; --pane: #191d21; --up: #22282d; --line: #2d343a; --tx: #e4e8eb; --dim: #9ca7b0; --sel: #1d3a57; --ac: #7ab8ff; --live: #ffb547; --bad: #ff9a8a; color-scheme: dark; font: 13px/18px "IBM Plex Sans", system-ui, sans-serif; color: var(--tx); background: var(--bg); min-height: 100%; }
-.ss.light { --bg: #f3f5f6; --pane: #fff; --up: #e9edf0; --line: #d0d7dc; --tx: #14181b; --dim: #55606a; --sel: #cfe3f8; --ac: #0a58a6; --live: #9a5200; --bad: #a92c18; color-scheme: light; }
+.ss { --bg: #121518; --pane: #191d21; --up: #22282d; --line: #2d343a; --tx: #e4e8eb; --dim: #9ca7b0; --sel: #1d3a57; --ac: #7ab8ff; --live: #ffb547; --bad: #ff9a8a; --rest: var(--up); --rest-line: var(--line); color-scheme: dark; font: 13px/18px "IBM Plex Sans", system-ui, sans-serif; color: var(--tx); background: var(--bg); min-height: 100%; }
+.ss.light { --bg: #f3f5f6; --pane: #fff; --up: #e9edf0; --line: #d0d7dc; --tx: #14181b; --dim: #55606a; --sel: #cfe3f8; --ac: #0a58a6; --live: #9a5200; --bad: #a92c18; --rest: #d9dfe3; --rest-line: #c7cfd4; color-scheme: light; }
 .ss * { box-sizing: border-box; }
 .ss.frame { display: flex; flex-direction: column; height: 100vh; min-height: 640px; min-width: 1180px; overflow: hidden; outline: none; }
 .ss button, .ss input, .ss select { font: inherit; color: inherit; }
@@ -76,14 +78,16 @@ pre { margin: 8px 0 0; color: var(--dim); white-space: pre-wrap; }
 .ss .row.drop { outline: 2px solid var(--ac); outline-offset: -2px; background: var(--up); }
 .ss .row.drag { opacity: .5; }
 .ss .row.inh { color: var(--dim); }
-.ss .row.inh .nm { font-style: italic; }
+/* Slanted letters lean over the end of their box, which would cut off the last one. */
+.ss .row.inh .nm { font-style: italic; padding-right: 2px; margin-right: -2px; }
 .ss .row.problem { grid-template-columns: 1fr; padding: 5px 12px; row-gap: 2px; }
 .ss .row.problem span { white-space: normal; overflow-wrap: anywhere; }
 .ss .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ss mark { background: none; color: var(--live); font-weight: 600; text-decoration: underline; }
+/* The letters that were typed, by their weight alone: a color and a line under them as well ran together over the letters between. */
+.ss mark { background: none; color: inherit; font-weight: 700; }
 .ss :focus-visible { outline: 2px solid var(--ac); outline-offset: -2px; }
-/* The focus of a list shows on its selected row, or on the first one while none is selected. Around the list it looks like an error. */
+/* The focus of a list shows on its selected row, or on the first one while none is selected: a line at its left edge. Around the list or the row it looks like an error. */
 .ss [tabindex="0"]:focus-visible:has(.row) { outline: none; }
-.ss [tabindex="0"]:focus-visible .row.on { outline: 2px solid var(--ac); outline-offset: -2px; }
-.ss [tabindex="0"]:focus-visible:not(:has(.row.on)) .row:nth-child(1 of .row) { outline: 1px solid var(--ac); outline-offset: -1px; }
+.ss [tabindex="0"]:focus-visible .row.on { outline: none; box-shadow: inset 2px 0 0 var(--ac); }
+.ss [tabindex="0"]:focus-visible:not(:has(.row.on)) .row:nth-child(1 of .row) { outline: none; box-shadow: inset 2px 0 0 var(--ac); }
 .ss .notice { margin: 0; padding: 24px; }

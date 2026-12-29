@@ -260,7 +260,7 @@ public static class ExtensionPages
 		}
 		else if (work.Code!.Extensions.Failure is { } failure)
 		{
-			work.Say(failure.Text);
+			work.Say(failure.Text, NoticeKind.Bad);
 		}
 
 		return isDone;

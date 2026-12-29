@@ -7,7 +7,7 @@
 .ss .pp-field .f { height: 30px; font-size: 14px; }
 .ss .pp-note { margin: 0; padding: 10px; overflow-wrap: anywhere; }
 .ss .pp-error { margin: 0; padding: 8px 10px; border-top: 1px solid var(--line); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 180px; overflow-y: auto; }
-.ss .pp-list { height: 392px; overflow-y: auto; border-top: 1px solid var(--line); }
+.ss .pp-list { max-height: 392px; overflow-y: auto; border-top: 1px solid var(--line); }
 .ss .pp-list .row { height: 28px; grid-template-columns: minmax(0, 1fr) minmax(0, auto) 84px; }
 .ss .pp-answers { height: auto; }
 .ss .pp-answers .row { grid-template-columns: 120px minmax(0, 1fr); }

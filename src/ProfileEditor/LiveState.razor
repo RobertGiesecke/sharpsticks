@@ -2,8 +2,13 @@
 @inherits LivePart
 @if (Strip is { } strip)
 {
-	var (from, to) = (strip.X(States.Number(State, BuiltInSources.Settings.Min) ?? strip.Lowest), strip.X(States.Number(State, BuiltInSources.Settings.Max) ?? strip.Highest));
-	<rect x="@F(Math.Min(from, to))" y="22" width="@F(Math.Abs(to - from))" height="14" fill="@(_Now == true ? "var(--live)" : "var(--ac)")" fill-opacity="0.55"/>
+	var (min, max) = (States.Number(State, BuiltInSources.Settings.Min) ?? strip.Lowest, States.Number(State, BuiltInSources.Settings.Max) ?? strip.Highest);
+	var (from, to) = (strip.X(min), strip.X(max));
+	@* The part where the state is true is filled, so an inverted one has it outside of its edges. *@
+	@foreach (var part in strip.TrueParts(min, max, State.Inverted == true))
+	{
+		<rect class="state-true" x="@F(part.X)" y="22" width="@F(part.Width)" height="14" fill="@(_Now == true ? "var(--live)" : "var(--ac)")" fill-opacity="0.55"/>
+	}
 	<path d="@($"M{F(from)} 14V44M{F(to)} 14V44")" stroke="var(--ac)" stroke-width="3" fill="none"/>
 	@if (_At is { } at)
 	{
@@ -35,6 +40,9 @@ else if (_Now is { } now)
 	/// <summary>Set to draw the zone.</summary>
 	[Parameter] public ZoneStrip? Strip { get; set; }
 
+	/// <summary>It waits for a device, see <see cref="DeviceWaits.OfState"/>. It is off then, inverted or not.</summary>
+	[Parameter] public bool IsLost { get; set; }
+
 	// The app says what the state is. While that is still the one from before the last changes, only the axis says it.
 	private bool IsKnown => Values?.Source is { } source && States.IsSame(States.Find(source, Origin), State);
 
@@ -45,9 +53,10 @@ else if (_Now is { } now)
 		var before = (_Now, _At);
 		_At = Axis is { } axis && Reading is { } reading && Values?.Controls.Of(axis.Group, axis.Origin)?.Value is { } value ? Position(value, axis, reading) : null;
 		var state = Values?.Controls.Of(States.Group, Origin);
-		_Now = !IsKnown ? _At is { } at ? States.IsInZone(State, at) : null
-			: state is null or { IsUnavailable: true } ? null
-			: state.Value is { } pressed ? pressed != 0.0 : null;
+		// One without a value reads something that isn't there. In the profile that runs it is off.
+		_Now = IsLost && state?.Value is not null || (IsLost || IsKnown) && state?.IsUnavailable == true ? false
+			: !IsKnown ? _At is { } at ? States.IsInZone(State, at) : null
+			: state?.Value is { } pressed ? pressed != 0.0 : null;
 		return (_Now, _At) != before;
 	}
 

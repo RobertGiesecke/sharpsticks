@@ -80,7 +80,7 @@ public static class PickerControls
 		..accepts(new HatSourceDto { Device = device, Hat = 1, Direction = HatDirection.Up }) ? [ListenMessages.NameOf(RuntimeControlKind.Hat)] : Array.Empty<string>(),
 		..accepts(new DeviceAxisSourceDto { Device = device, Axis = Axis.X }) ? [ListenMessages.NameOf(RuntimeControlKind.Axis)] : Array.Empty<string>(),
 
-		// Those that the page gets itself are no answer, and neither is the way back to it (ListenClient).
+		// Also those that the page gets itself, except for what it uses, and never the way to another window (ListenRule).
 		..accepts(new KeySourceDto { Key = (Key)NamedKey.A }) ? [ListenMessages.NameOf(RuntimeControlKind.Key)] : Array.Empty<string>(),
 		..accepts(new MouseButtonSourceDto { Button = new((int)NamedMouseButton.Left) }) ? [ListenMessages.NameOf(RuntimeControlKind.MouseButton)] : Array.Empty<string>(),
 	];
@@ -124,7 +124,7 @@ public static class PickerControls
 			// device file that is a device of the file, which is written before the profile is saved.
 			var (id, name) = (DevicesEdits.NewId(devices.Keys, device.ProductName, "device"), FreeName(devices.Values, device.ProductName));
 			alias = id;
-			outside = DevicesModel.HardwareKey(device);
+			outside = DevicesChoices.HardwareKey(device);
 			prepare = document => document.Devices?.ContainsKey(id) == true ? document : DevicesEdits.AddInput(document, list.System, id, name, device);
 			whole = new(work.ProfileId, work.Revision, prepare(work.Document), work.Branch);
 		}

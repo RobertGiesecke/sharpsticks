@@ -33,10 +33,10 @@
         <Authors>Robert Giesecke</Authors>
         <WarningsAsErrors>CS8509</WarningsAsErrors>
         <!-- Ship the XML doc file next to the assembly so package consumers get IntelliSense.
-             CS1591 (missing doc on a public member) stays off: coverage is partial and the
-             warning would drown the build. -->
+             CS1591 (missing doc on a public member) and CS1573 (a parameter without one beside
+             others that have one) stay off: coverage is partial and the warnings would drown the build. -->
         <GenerateDocumentationFile>true</GenerateDocumentationFile>
-        <NoWarn>$(NoWarn);CS1591</NoWarn>
+        <NoWarn>$(NoWarn);CS1591;CS1573</NoWarn>
     </PropertyGroup>
     <PropertyGroup Condition="'$(TargetFramework)' == 'net11.0'">
         <Features>$(Features);runtime-async=on</Features>

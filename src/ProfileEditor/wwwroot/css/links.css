@@ -20,6 +20,21 @@
 .ss .problem-line { border-bottom: 1px solid var(--line); }
 .ss .problem-line > .row { flex: 1; border-bottom: 0; }
 .ss .problem-line > .link:last-child { margin-right: 8px; }
+/* The place is the link, in the words of the page. Under it, smaller, what is wrong there. */
+.ss .problem-place { color: var(--ac); }
+.ss .row.problem:hover .problem-place { text-decoration: underline; }
+/* What the list is and how it closes stays while it is scrolled, and what gets the focus is never under it. */
+.ss .problems-head { position: sticky; top: 0; z-index: 2; background: var(--pane); }
+.ss aside:has(> .problems-head) { scroll-padding-top: 30px; }
+/* A field with a problem, for as long as it has it, see ProblemField.cs. What can be chosen in it instead is not red. */
+.ss .b[aria-invalid=true], .ss .f[aria-invalid=true] { color: var(--bad); border-color: var(--bad); }
+.ss .f[aria-invalid=true] option { color: var(--tx); }
+.ss .problems-note { margin: 0; padding: 6px 12px; border-bottom: 1px solid var(--line); }
+/* Problems that one fix takes away: the line that opens them, and they themselves, set in under their cause. */
+.ss .problem-more { padding: 0 12px 4px 8px; border-bottom: 1px solid var(--line); margin-top: -1px; background: var(--pane); }
+.ss .problem-line:has(+ .problem-more) { border-bottom-color: transparent; }
+.ss .problem-more .q { font-size: 12px; height: 18px; }
+.ss .problem-follows > .row { padding-left: 28px; }
 .ss .use-line { max-width: 100%; }
 .ss .use-line > .q { text-align: left; padding: 0; overflow: hidden; text-overflow: ellipsis; }
 /* In a list the arrow only shows on the line that somebody is on, so that the list stays calm. */

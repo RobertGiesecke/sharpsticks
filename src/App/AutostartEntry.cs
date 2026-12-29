@@ -1,5 +1,39 @@
 namespace SharpSticks.App;
 
+/// <summary>Whether the app starts when the user logs in. The menu of the icon and the settings page of the editor both read and set it here, so they say the same.</summary>
+internal interface IStartAtLogin
+{
+	/// <exception cref="IOException">The system doesn't take it.</exception>
+	/// <exception cref="UnauthorizedAccessException">The same.</exception>
+	bool IsEnabled { get; set; }
+}
+
+/// <summary>
+/// For looking at the page and checking it: SHARPSTICKS_LOGIN_FILE names a file that is there while "start at login"
+/// is on. Nothing of the system is touched.
+/// </summary>
+internal sealed class StartAtLoginFile(string path) : IStartAtLogin
+{
+	public static StartAtLoginFile? FromEnvironment() =>
+		Environment.GetEnvironmentVariable("SHARPSTICKS_LOGIN_FILE") is { Length: > 0 } path ? new(path) : null;
+
+	public bool IsEnabled
+	{
+		get => File.Exists(path);
+		set
+		{
+			if (value)
+			{
+				File.WriteAllText(path, string.Empty);
+			}
+			else
+			{
+				File.Delete(path);
+			}
+		}
+	}
+}
+
 /// <summary>
 /// Start at login on a Linux desktop: a .desktop file in the user's autostart folder, which GNOME, KDE and the others
 /// read (the XDG autostart specification). Needs no administrator, like the Run key on Windows.
@@ -7,7 +41,7 @@ namespace SharpSticks.App;
 /// <param name="configHome">The user's folder for settings, see <see cref="DefaultConfigHome"/>.</param>
 /// <param name="executable">The program to start.</param>
 //TODO: never tried on a real Linux desktop: log in with the entry there, and see the app run without a terminal.
-internal sealed class AutostartEntry(string configHome, string executable)
+internal sealed class AutostartEntry(string configHome, string executable) : IStartAtLogin
 {
 	public const string FileName = "sharpsticks.desktop";
 

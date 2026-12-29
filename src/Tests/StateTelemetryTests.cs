@@ -33,7 +33,8 @@ public sealed class StateTelemetryTests : IDisposable
 		"f-otherHeld": { "type": "buttonState", "settings": { "button": { "kind": "button", "device": "throttle", "button": 1 }, "how": "held" } },
 		"g-key": { "type": "buttonState", "settings": { "button": { "kind": "key", "key": "G" }, "how": "toggle" } },
 		"h-missing": { "type": "axisZone", "settings": { "axis": { "kind": "axis", "device": "pedals", "axis": "x" }, "min": 0.5, "max": 1 } },
-		"i-mouse": { "type": "axisZone", "settings": { "axis": { "kind": "mouseAxis", "axis": "x" }, "min": 0.5, "max": 1 } }
+		"i-mouse": { "type": "axisZone", "settings": { "axis": { "kind": "mouseAxis", "axis": "x" }, "min": 0.5, "max": 1 } },
+		"outside": { "type": "axisZone", "inverted": true, "settings": { "axis": { "kind": "axis", "device": "stick", "axis": "x" }, "min": -0.3, "max": 0.3 } }
 		""";
 
 	private static readonly string _Profile = Json(
@@ -145,7 +146,7 @@ public sealed class StateTelemetryTests : IDisposable
 		Start(isWatch);
 		Until(() => _States.Count > 0 && _Programs.Count > 0, "first message");
 		// A run opens nothing for a state that nothing uses. The button of the throttle is read for the list of controls anyway.
-		string[] always = ["a-held", "b-toggled", "c-program", "d-nested", "f-otherHeld", "idle"];
+		string[] always = ["a-held", "b-toggled", "c-program", "d-nested", "f-otherHeld", "idle", "outside"];
 		string[] expected = isWatch ? [..always, "e-otherDevice", "g-key", "i-mouse"] : always;
 		Assert.Equal(expected.Order(), _States.Keys.Order());
 		Assert.Equal(["Game.exe focused", "Other.exe running"], _Programs.Keys.Order());
@@ -184,6 +185,40 @@ public sealed class StateTelemetryTests : IDisposable
 		}
 	}
 
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public void AnInvertedZone_IsTrueOutsideOfItsEdges_AndNotAtRest(bool isWatch)
+	{
+		Start(isWatch);
+		Until(() => Is("outside", false), "at rest");
+		foreach (var position in (ReadOnlySpan<double>)[0.75, -0.75])
+		{
+			_Stick.SetAxisValue(Axis.X, position);
+			Until(() => Is("outside", true), "outside");
+			_Stick.SetAxisValue(Axis.X, 0.0);
+			Until(() => Is("outside", false), "back at rest");
+		}
+	}
+
+	[Fact]
+	public void TheStatesOfALostDevice_HaveNoValue_ButAToggleKeepsItsOwn()
+	{
+		Start(isWatch: false);
+		// What is held from the start is no press for the toggle.
+		Until(() => Is("b-toggled", false), "first message");
+		_Stick.PressButton(3);
+		_Stick.SetAxisValue(Axis.X, 0.75);
+		Until(() => Is("idle", true) && Is("outside", true) && Is("d-nested", false) && Is("b-toggled", true), "before");
+
+		// Without a value a state is off: neither the inverted one nor the one on top of another comes on.
+		_Stick.FailWith = "gone";
+		// Wakes the loop, which reads it then.
+		_Stick.SetAxisValue(Axis.X, 0.75);
+		Until(() => _States is { } now && now["idle"] is null && now["outside"] is null && now["d-nested"] is null, "lost");
+		Assert.True(Is("b-toggled", true));
+	}
+
 	[Fact]
 	public void ADeviceThatNoRouteReads_IsStillAsked_WhenSendingTakesLongerThanThePeriod()
 	{
@@ -211,7 +246,7 @@ public sealed class StateTelemetryTests : IDisposable
 			""");
 		// Without the pedals.
 		var compiled = ProfileCompiler.Compile(Load(json), new Dictionary<string, int> { ["stick"] = 0, ["throttle"] = 1 }, CustomTypes.All);
-		Assert.Equal(["a-held", "b-toggled", "c-program", "d-nested", "e-otherDevice", "f-otherHeld", "g-key", "i-mouse", "idle"],
+		Assert.Equal(["a-held", "b-toggled", "c-program", "d-nested", "e-otherDevice", "f-otherHeld", "g-key", "i-mouse", "idle", "outside"],
 			compiled.ComputedSources.Select(static source => source.Id));
 		Assert.Equal(["stick"], compiled.UsedDevices);
 	}

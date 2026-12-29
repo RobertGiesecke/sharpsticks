@@ -2,7 +2,8 @@
 @inherits LiveBlendPart
 @{
 	// A blend that fades is ahead of the values the pane was drawn with.
-	var (input, output) = Sample is not { IsLive: true } live ? (Input, Blend is { IsSettling: true } fading ? Math.Clamp(fading.Output, -1.0, 1.0) : Output)
+	var (input, output) = LiveIdle.Of(Idle, Sample) is { } idle ? (idle.Scaled, Math.Clamp(idle.Curved, -1.0, 1.0))
+		: Sample is not { IsLive: true } live ? (Input, Blend is { IsSettling: true } fading ? Math.Clamp(fading.Output, -1.0, 1.0) : Output)
 		: Preview?.Stages(live) is { } edited ? (edited.Scaled, edited.Output)
 		: (live.Scaled ?? double.NaN, live.Output ?? double.NaN);
 	var x = Text(CurveEditor.X(Math.Clamp(input, -1.0, 1.0)));
@@ -27,6 +28,9 @@ else
 
 	[Parameter] public double Output { get; set; }
 	[Parameter] public bool IsCross { get; set; }
+
+	/// <summary>Set to follow the input also while the live mode doesn't use the route.</summary>
+	[Parameter] public LiveIdle? Idle { get; set; }
 
 	protected override bool Update()
 	{

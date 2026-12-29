@@ -2,9 +2,11 @@ using System.Text.Json;
 
 namespace SharpSticks.Profiles;
 
-// Shared device files (library design, "Sharing devices between profiles"): deviceFiles.get, deviceFile.save,
-// deviceFile.create and deviceFile.uses, and the event deviceFile.changed. A file has no branches, no drafts and no
-// versions: what a page saves is the file at once, for every profile that uses it.
+// The device library, and shared device files, which are the library of the profiles that name them: deviceFiles.get,
+// deviceFile.save, deviceFile.create and deviceFile.uses, and the event deviceFile.changed. A file has no branches, no
+// drafts and no versions: what a page saves is the file at once, for every profile that uses it. What a profile has
+// otherwise is part of the profile and comes with that. What to send for "To the library", "Drop" and the others is
+// worked out by DeviceLibrary, in the page.
 public sealed partial class EditorSession
 {
 	private const string DeviceFileChanged = "deviceFile.changed";
@@ -88,7 +90,14 @@ public sealed partial class EditorSession
 		lock (Sessions.Gate)
 		{
 			Sessions.NoticeFiles(store);
-			var file = store.CreateDeviceFile(name.Trim(), text);
+			var isLibrary = root.TryGetProperty("library", out var library) && library.ValueKind == JsonValueKind.True;
+			if (isLibrary && store.DeviceFiles().Contains(DeviceLibrary.FileName, StringComparer.OrdinalIgnoreCase))
+			{
+				// Another page has made it just now. There is only one.
+				return Error(id, "deviceFile.exists", "There is a device library already.");
+			}
+
+			var file = store.CreateDeviceFile(isLibrary ? DeviceLibrary.FileName[..DeviceLibrary.FileName.IndexOf('.')] : name.Trim(), text);
 			TellDeviceFile(Sessions, store, file, this);
 			return Reply(id, json =>
 			{
@@ -98,26 +107,46 @@ public sealed partial class EditorSession
 		}
 	}
 
-	/// <summary>The profiles in the folder that name a device of the file, on any branch or in changes that aren't applied.</summary>
+	/// <summary>
+	/// The profiles in the folder that name a device of the file, on any branch or in changes that aren't applied, and
+	/// those that follow the file in it. With a <c>document</c>, those that would behave differently with it.
+	/// </summary>
 	private string GetDeviceFileUses(JsonElement root, long? id)
 	{
-		if (Text(root, "name") is not { } name || Text(root, "device") is not { } alias)
+		var name = Text(root, "name");
+		if (name is not null && root.TryGetProperty("document", out var element) && element.ValueKind == JsonValueKind.Object)
 		{
-			return Error(id, "request.invalid", "deviceFile.uses needs the name of the file and the id of the device.");
+			return GetChangedRoutes(name, ProfileJson.ParseDevices(element.GetRawText()), id);
+		}
+
+		if (name is null || Text(root, "device") is not { } alias)
+		{
+			return Error(id, "request.invalid", "deviceFile.uses needs the name of the file, and the id of a device or a document.");
+		}
+
+		var thing = Text(root, "thing");
+		if (thing is not null && !DeviceThings.IsPath(thing))
+		{
+			return Error(id, "request.invalid", $"A device has no '{thing}'.");
 		}
 
 		lock (Sessions.Gate)
 		{
+			var library = LibraryOf(name);
 			var found = new List<(StoredProfile Profile, int Uses)>();
+			var following = new List<StoredProfile>();
 			foreach (var profile in store.List())
 			{
-				var uses = Documents(store, profile.Id)
-					.Where(document => string.Equals(document.DeviceFile, name, StringComparison.OrdinalIgnoreCase))
-					.Select(document => DeviceFileJoin.Uses(document, alias, KindsOf(document), guesses: true))
-					.DefaultIfEmpty(0).Max();
+				var documents = Documents(store, profile.Id).Where(document => string.Equals(document.DeviceFile, name, StringComparison.OrdinalIgnoreCase)).ToList();
+				var uses = documents.Select(document => DeviceFileJoin.Uses(document, alias, KindsOf(document), guesses: true)).DefaultIfEmpty(0).Max();
 				if (uses > 0)
 				{
 					found.Add((profile, uses));
+				}
+
+				if (documents.Any(document => DeviceLibrary.Follows(library, document.Devices, alias, thing)))
+				{
+					following.Add(profile);
 				}
 			}
 
@@ -136,7 +165,59 @@ public sealed partial class EditorSession
 				}
 
 				json.WriteEndArray();
+				json.WriteStartArray("follows");
+				foreach (var profile in following)
+				{
+					json.WriteStartObject();
+					json.WriteString("profile", profile.Id);
+					json.WriteString("name", profile.Name);
+					json.WriteEndObject();
+				}
+
+				json.WriteEndArray();
 			});
+		}
+	}
+
+	/// <summary>The profiles with routes that would read an axis from another resting place, if this were the file.</summary>
+	private string GetChangedRoutes(string name, DeviceFileDocument changed, long? id)
+	{
+		lock (Sessions.Gate)
+		{
+			var (before, after) = (LibraryOf(name), changed.Devices ?? ImmutableSortedDictionary<string, DeviceDto>.Empty);
+			var found = store.List()
+				.Select(profile => (Profile: profile, Routes: Documents(store, profile.Id)
+					.Where(document => string.Equals(document.DeviceFile, name, StringComparison.OrdinalIgnoreCase))
+					.Select(document => DeviceLibrary.RoutesThatBehaveDifferently(document, before, after)).DefaultIfEmpty(0).Max()))
+				.Where(static entry => entry.Routes > 0).ToList();
+			return Reply(id, json =>
+			{
+				json.WriteString("name", name);
+				json.WriteStartArray("profiles");
+				foreach (var (profile, routes) in found)
+				{
+					json.WriteStartObject();
+					json.WriteString("profile", profile.Id);
+					json.WriteString("name", profile.Name);
+					json.WriteNumber("routes", routes);
+					json.WriteEndObject();
+				}
+
+				json.WriteEndArray();
+			});
+		}
+	}
+
+	/// <summary>Empty for a file that is gone or can't be read.</summary>
+	private ImmutableSortedDictionary<string, DeviceDto> LibraryOf(string name)
+	{
+		try
+		{
+			return store.DeviceFiles().Contains(name, StringComparer.OrdinalIgnoreCase) ? store.ReadDeviceFile(name).Devices ?? ImmutableSortedDictionary<string, DeviceDto>.Empty : ImmutableSortedDictionary<string, DeviceDto>.Empty;
+		}
+		catch (ProfileException)
+		{
+			return ImmutableSortedDictionary<string, DeviceDto>.Empty;
 		}
 	}
 

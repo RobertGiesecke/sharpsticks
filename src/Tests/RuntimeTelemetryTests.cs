@@ -446,7 +446,7 @@ public sealed class RuntimeTelemetryTests
 		rig.Build([new Layer("mode")], AllKinds(rig)).WatchAll();
 		Frames(200);
 
-		var before = GC.GetAllocatedBytesForCurrentThread();
+		var before = AllocatedBytes.Start();
 		// The fake synthesizer keeps a list of its events, so nothing here may move the mouse or scroll.
 		rig.Stick.SetAxisValue(Axis.X, 0);
 		rig.Stick.SetAxisValue(Axis.Y, 0);
@@ -457,7 +457,7 @@ public sealed class RuntimeTelemetryTests
 			rig.Step();
 		}
 
-		Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+		Assert.Equal(0, AllocatedBytes.Since(before));
 		return;
 
 		void Frames(int count)
@@ -480,10 +480,10 @@ public sealed class RuntimeTelemetryTests
 		rig.Build([new Layer("mode")], [..AllKinds(rig).Where(static route => route is not (AxisToMouseRoute or AxisToScrollRoute))]).WatchAll();
 		Frames(200);
 
-		var before = GC.GetAllocatedBytesForCurrentThread();
+		var before = AllocatedBytes.Start();
 		Frames(500);
 
-		Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+		Assert.Equal(0, AllocatedBytes.Since(before));
 		return;
 
 		void Frames(int count)
@@ -509,7 +509,7 @@ public sealed class RuntimeTelemetryTests
 			new ButtonMacroRoute { Binding = rig.Stick.BindButton(2), OnPress = [rig.Output.BindButton(3).Release(), rig.Output.BindButton(5).Press()], OnRelease = [rig.Output.BindButton(5).Release()] }).WatchAll();
 
 		// The very first frames, with the first press, are measured too: nothing may wait for a first use.
-		var before = GC.GetAllocatedBytesForCurrentThread();
+		var before = AllocatedBytes.Start();
 		var held = 0UL;
 		for (var frame = 0; frame < 500; frame++)
 		{
@@ -518,7 +518,7 @@ public sealed class RuntimeTelemetryTests
 			held |= rig.StepAndRead().Held[0];
 		}
 
-		Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+		Assert.Equal(0, AllocatedBytes.Since(before));
 		Assert.NotEqual(0UL, held);
 	}
 

@@ -618,7 +618,7 @@ public static partial class ProfileExporter
 				WhenButtonPressedAxisModifier whenPressed => [whenPressed.WhenPressed, whenPressed.WhenNotPressed],
 				AxisBindingWithModifier axisValue => [axisValue.Modifier],
 				null => [],
-				_ => CustomParts(modifier),
+				_ => (IEnumerable<IAxisModifier?>)CustomParts(modifier),
 			};
 			return parts.OfType<IAxisModifier>();
 		}

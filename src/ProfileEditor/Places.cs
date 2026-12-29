@@ -64,8 +64,8 @@ public sealed class PaneSelection
 /// <summary>Places in the words of the user, and what is left of a place after the profile has changed.</summary>
 public static class PlaceText
 {
-	private const string DevicePrefix = "device/";
-	private const string OutputPrefix = "output/";
+	private const string DevicePrefix = ProblemPlace.DevicePrefix;
+	private const string OutputPrefix = ProblemPlace.OutputPrefix;
 	private const string Mouse = "mouse";
 	private const string Keyboard = "keyboard";
 
@@ -125,44 +125,7 @@ public static class PlaceText
 	/// Where a problem can be fixed. Null if no part of the page shows it: a shared curve that no
 	/// route uses.
 	/// </summary>
-	public static Place? Of(Workspace work, ProfileProblem problem)
-	{
-		var document = work.Document;
-		var place = new Place { Profile = work.ProfileId, Mode = work.Layer.Id };
-		var end = problem.Path.AsSpan().IndexOfAny('.', '[');
-		var part = end < 0 ? problem.Path : problem.Path[..end];
-		var id = problem.Ids.IsDefaultOrEmpty ? null : problem.Ids[0];
-		switch (part)
-		{
-			case "routes" when document.Routes.OrEmpty().FirstOrDefault(route => ProfileIds.Comparer.Equals(route.Id, id)) is { } route:
-				return place with { Mode = route.Layer, Route = route.Id };
-			case "layers" when id is not null:
-				return place with { Mode = id };
-			case "layerControls" when document.LayerControls.OrEmpty().FirstOrDefault(control => ProfileIds.Comparer.Equals(control.Id, id)) is { } control:
-				// The button is part of the setup of the mode it switches to.
-				var mode = control switch
-				{
-					HoldLayerDto hold => hold.Layer,
-					CycleLayersDto cycle => cycle.Layers.OrEmpty().FirstOrDefault(),
-					_ => null,
-				};
-				return place with { Mode = mode ?? LayerDto.MainId };
-			case "curves" when id is not null:
-				return OfCurve(work, id);
-			case ComputedInputs.Group when id is not null:
-				return place with { Tab = EditorTab.Inputs, Group = ComputedInputs.GroupOf(document, id), Origin = ComputedInputs.Origin(id) };
-			case "devices" when id is not null:
-				return place with { Tab = EditorTab.Devices, Device = DeviceKey(id) };
-			case "outputs" when id is not null:
-				return place with { Tab = EditorTab.Devices, Device = OutputKey(id) };
-			case "layers" or "routes" or "layerControls":
-				return place;
-			case "curves":
-				return null;
-			default:
-				return place with { Tab = EditorTab.Profile };
-		}
-	}
+	public static Place? Of(Workspace work, ProfileProblem problem) => ProblemPlace.Target(work, problem);
 
 	/// <summary>
 	/// What a path such as "routes[3].modifier" is in, by the user's names, and where the page shows it. Null if the
@@ -206,18 +169,7 @@ public static class PlaceText
 	/// The first route that uses a shared curve: the details show the curve of a route. With the part of its
 	/// modifier that has the curve, if that is not what the details show first.
 	/// </summary>
-	public static Place? OfCurve(Workspace work, string id)
-	{
-		foreach (var route in work.Document.Routes.OrEmpty())
-		{
-			if (DetailsCurves.IsUsedBy(work.Document, route, id))
-			{
-				return new() { Profile = work.ProfileId, Mode = route.Layer, Route = route.Id, Stage = DetailsCurves.StageOf(work.Document, route, id) };
-			}
-		}
-
-		return null;
-	}
+	public static Place? OfCurve(Workspace work, string id) => ProblemPlace.OfCurve(work, id);
 
 	private static bool HasRoute(Workspace work, string routeId, string modeId) =>
 		ModeTree.Find(work.Layers, modeId) is { } mode

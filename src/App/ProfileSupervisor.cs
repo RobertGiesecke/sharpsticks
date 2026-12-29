@@ -267,7 +267,7 @@ internal sealed class ProfileSupervisor(Func<RunnerCommand, IRunnerProcess> laun
 		string.Equals(one.Path, other.Path, StringComparison.OrdinalIgnoreCase);
 
 	/// <summary>
-	/// Whether the profile runs and its process can go on with what the file says now, so that <see cref="SwitchToAsync"/>
+	/// Whether the profile runs and its process can go on with what the file says now, so that <see cref="SwitchToAsync(ProfileEntry,RunSteering)"/>
 	/// lets go of no output. False also while its program is still being built.
 	/// </summary>
 	public bool CanTakeOver(ProfileEntry entry)

@@ -3,15 +3,15 @@
 @inject IJSRuntime Js
 <div class="h">
 	@Tabs
-	<span id="routes-mode" class="nm"><CardText Of="new CardSubject.Mode(Work.Layer.Id)">@RouteRowsBuilder.ModeName(Work.Layer)</CardText></span>
-	<span class="d rt-count" id="routes-count">@_Count</span>
+	<span class="rt-about"><span id="routes-mode"><CardText Of="new CardSubject.Mode(Work.Layer.Id)">@RouteRowsBuilder.ModeName(Work.Layer)</CardText></span>
+		<span class="d rt-count" id="routes-count" title="@_Count">@_Count</span></span>
 	@if (_Filter.Length > 0)
 	{
-		<span class="m live" id="routes-filter">Filter: @_Filter</span>
+		<span class="m nm live" id="routes-filter" title="@($"Filter: {_Filter}")">Filter: @_Filter</span>
 		<button class="q" id="routes-clear" data-action="Clear the filter" title="Show all routes again (Esc)" @onclick="ClearAsync">Clear</button>
 	}
 	<span style="margin-left: auto"></span>
-	<button class="q" id="route-add" data-action="Add route…" data-about="to @ModeTree.Name(Work.Layer)" title="Choose an input and an output. The route belongs to the selected mode. (Insert)" aria-label="Add route" aria-keyshortcuts="Insert" @onclick="OnAdd">Add route <span class="m d">Insert</span></button>
+	<button class="q" id="route-add" data-action="Add route…" data-about="to @ModeTree.Name(Work.Layer)" title="Choose an input and an output. The route belongs to the selected mode. (Insert)" aria-label="Add route" aria-keyshortcuts="Insert" @onclick="OnAdd"><span>Add route</span><span class="rt-key"><span class="m d">Insert</span></span></button>
 </div>
 @* The outer element has the focus and the inner one scrolls. So the browser doesn't scroll on the arrow keys by itself. *@
 @{
@@ -119,7 +119,8 @@
 		var own = _Rows.Count(static row => row.IsOwn);
 		_Count = ProfileIds.IsMain(layerId)
 			? own == 1 ? "1 route" : $"{own} routes"
-			: $"{own} set here, {_Rows.Length - own} inherited";
+			// Short, because beside six tabs and a long name of the mode there is little room for it.
+			: $"{own} own, {_Rows.Length - own} inherited";
 		Find();
 	}
 

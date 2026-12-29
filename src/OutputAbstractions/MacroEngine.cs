@@ -397,6 +397,10 @@ internal sealed class MacroRouteState : IDisposable
 	/// <summary>Trigger button of <see cref="Route"/>; unused by layer hooks.</summary>
 	public ButtonSourceSlot Source { get; }
 	public bool WasPressedLastFrame;
+
+	//TODO: With MacroReentry.QueueUntilDone, the default and the only one for layer hooks, every press and release
+	// that comes while a run waits is queued, also one with no actions. Nothing limits that, so past the rented
+	// size the queue grows inside a frame. The rule for it (drop, merge or a limit) is not decided.
 	public PooledQueue<TriggerKind> Pending { get; } = new(4);
 
 	/// <summary>Those of <see cref="PressedButtons"/> among the first 64 output buttons, one bit each, for who watches.</summary>

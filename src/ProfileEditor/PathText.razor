@@ -1,0 +1,8 @@
+@* A path that is cut in the middle where it doesn't fit: its end says which folder or file it is. The whole path is the tooltip. *@
+@{ var (head, tail) = PathParts.Split(Path); }
+<span class="path-text @Class" title="@Path" style="--tail: @tail.Length"><span class="path-head">@head</span><span class="path-tail">@tail</span></span>
+
+@code {
+	[Parameter, EditorRequired] public string Path { get; set; } = null!;
+	[Parameter] public string? Class { get; set; }
+}

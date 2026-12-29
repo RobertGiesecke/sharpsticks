@@ -72,6 +72,14 @@ public static class PictureEdits
 			? picture
 			: picture with { Zones = left });
 
+	/// <summary>Lets the labels of all zones of the device place themselves again.</summary>
+	public static ProfileDocument ArrangeLabels(ProfileDocument document, string alias) => Change(document, alias, static pictures => HasMovedLabel(pictures)
+		? [..pictures.Select(static picture => picture with { Zones = [..picture.Zones.Select(static zone => zone with { LabelX = null, LabelY = null })] })]
+		: pictures);
+
+	/// <summary>Whether the user has put the label of any zone somewhere.</summary>
+	public static bool HasMovedLabel(ImmutableArray<DevicePicture> pictures) => pictures.Any(static picture => picture.Zones.Any(static zone => zone.LabelX is not null));
+
 	/// <summary>The zone between two corners, wherever the second one is from the first.</summary>
 	public static PictureZone Between(PictureZone zone, (double X, double Y) from, (double X, double Y) to) => Fit(zone with
 	{

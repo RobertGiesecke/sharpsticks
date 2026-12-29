@@ -11,4 +11,6 @@ internal sealed class SharedConditionHostInput(IHostInputFactory hostInput, Even
 	public KeyboardDevice? OpenKeyboard() => hostInput.OpenKeyboard();
 
 	public IRuntimeCondition? OpenProcessCondition(ProcessCondition condition) => hostInput.OpenProcessCondition(condition, changed);
+
+	public bool KnowsWindowInFront => hostInput.KnowsWindowInFront;
 }

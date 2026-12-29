@@ -321,8 +321,8 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice> : ITraceableRun
 		}
 
 		var sample = new RouteSample { Active = active, Available = true, Normalized = _AxisValues[slot] };
-		// An axis of a lost device has its neutral value, and nothing that was read.
-		if (_TraceJoystickAxes[slot] is var joystickAxis and >= 0 && _CurrentStates[_JoystickAxisSlots[joystickAxis].DeviceIndex].HasValue)
+		// An axis that isn't there has its neutral value, and nothing that was read.
+		if (_TraceJoystickAxes[slot] is var joystickAxis and >= 0 && !_AxisLost[slot] && _CurrentStates[_JoystickAxisSlots[joystickAxis].DeviceIndex].HasValue)
 		{
 			ref readonly var source = ref _JoystickAxisSlots[joystickAxis];
 			var raw = source.Device!.ReadAxisDebugSample(

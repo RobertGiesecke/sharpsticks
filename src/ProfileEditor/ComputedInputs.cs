@@ -19,7 +19,7 @@ public static class ComputedInputs
 
 	private const string PathStart = Group + ".";
 
-	/// <summary>What the lists have as <see cref="ControlLine.Origin"/> for it.</summary>
+	/// <summary>What the lists have as <c>ControlLine.Origin</c> for it.</summary>
 	public static string Origin(string id) => ProfileIds.Normalize(id);
 
 	public static ComputedSourceDto? Find(ProfileDocument document, string? id) =>
@@ -56,6 +56,13 @@ public static class ComputedInputs
 		var end = rest.IndexOfAny('.', '[');
 		return (end < 0 ? rest : rest[..end]).ToString();
 	}
+
+	/// <summary>
+	/// The problems of one of them: those about itself, and those about another one that name it too. A circle
+	/// is reported once, at one of its members, and is a problem of each.
+	/// </summary>
+	public static IEnumerable<ProfileProblem> ProblemsOf(ImmutableArray<ProfileProblem> problems, string id) => problems.IsDefaultOrEmpty ? [] : problems.Where(problem =>
+		IdOf(problem) is { } own && (ProfileIds.Comparer.Equals(own, id) || !problem.Ids.IsDefaultOrEmpty && problem.Ids.Contains(id, ProfileIds.Comparer)));
 
 	public static string Path(string id) => PathStart + id;
 

@@ -1,0 +1,74 @@
+/* A window narrower than the 1180 px that everything has room in. The page never scrolls sideways down to 900 px. What gives
+   way, in this order: the modes and the details get narrower, then the rows of the routes say less, then the pictures
+   fold away. Everything here is for the window's width alone, so it is in one place and not in the files of the panes. */
+
+/* 1. The lists in the middle keep 480 px for as long as the panes beside them have something to give. */
+.ss nav { flex: 0 1000000 288px; width: auto; min-width: 224px; }
+.ss aside { flex: 0 1000000 412px; width: auto; min-width: 316px; }
+.ss.frame { min-width: 900px; }
+.ss main { flex: 1 1 480px; }
+
+/* The choice of the file in Devices gets a line of its own when it doesn't fit beside the tabs, at any width. */
+.ss main > .h:has(> .dv-file) { height: auto; min-height: 28px; flex-wrap: wrap; row-gap: 3px; padding-block: 2px; }
+.ss .dv-file > .d { white-space: nowrap; }
+
+@media (max-width: 1179px) {
+	/* The notices are as wide as the details let them be, and stay where they are. */
+	.ss .toasts { width: auto; margin-left: 12px; }
+	/* The search is still found by its first word. */
+	.ss header .search-open { min-width: 68px; }
+	.ss header { gap: 6px; padding: 0 8px; }
+	/* The name of a mode's button or of a step's control gets a line of its own, where it had a third of one. */
+	.ss .mode-active, .ss .mode-active.wide { grid-template-columns: 48px minmax(0, 1fr) 20px 14px; row-gap: 4px; }
+	.ss .mode-step { grid-template-columns: 14px minmax(0, 1fr) 18px 14px; }
+	.ss .mode-active > .mode-text { grid-row: 2; grid-column: 2 / -1; }
+	.ss .mode-step > .mode-text { grid-row: 2; grid-column: 2 / -1; }
+	.ss .mode-field { grid-template-columns: 48px minmax(0, 1fr); }
+	/* An axis of a device: its name beside the axis, and what is set for it below. */
+	.ss .dv-axis { grid-template-columns: 52px minmax(0, 1fr) 88px; }
+	.ss .dv-axis > :nth-child(2) { grid-column: 2 / -1; }
+	.ss .dv-axis > .axis-each { grid-column: 1 / -1; }
+	.ss .dv-axis > .axis-each + .d, .ss .dv-axis > select { grid-column: 1 / 3; }
+	.ss .dv-axis > .live-axis > .live-track { grid-column: 2; }
+	/* The same axis in the Inputs tab, with its labels at the left. */
+	.ss .axis-rest { grid-template-columns: 52px minmax(0, 1fr) 88px; }
+	.ss .axis-rest > select, .ss .axis-rest > .rest-label + * { grid-column: 2 / -1; }
+	.ss .axis-rest > .rest-label { justify-self: start; }
+	.ss .axis-rest > .live-axis > .live-track { grid-column: 2; }
+	/* "Normalized" is the only wide word of the five. */
+	.ss aside .stages:not(.parts) { grid-template-columns: repeat(5, minmax(max-content, 1fr)); }
+	.ss aside .four select { padding-inline: 2px 0; }
+}
+
+/* 2. The middle is below 480 px. A route is known by its input and its output: the device after the input is in the input's
+      card and in the details, and the curve keeps its little picture. The tabs get a line of their own. */
+@media (max-width: 1019px) {
+	.ss .rt-row { grid-template-columns: 36px minmax(0, 1fr) 14px minmax(0, 1fr) 26px 64px; column-gap: 8px; }
+	.ss .rt-row > .nm:nth-child(2) > .small { display: none; }
+	.ss .rt-shape > :not(svg) { display: none; }
+	/* Its column is empty then, where there is no little picture. */
+	.ss .rt-row:not(:has(> .rt-shape > svg)) > .nm:nth-child(4) { grid-row: 1; grid-column: 4 / 6; }
+	.ss .rt-row.short-note:not(:has(> .rt-shape > svg)) > .nm:nth-child(4) { grid-column-end: -1; margin-right: var(--note); z-index: 1; }
+	/* What a device is called and how much of it is used stay whole, before the name of its hardware. */
+	.ss .row.dv { grid-template-columns: minmax(min(var(--m1), var(--room) / 3), var(--w1)) minmax(min(var(--m2), var(--room) / 3), var(--w2)) minmax(0, var(--w3)) minmax(min(var(--m4), var(--room) / 3), var(--w4)); }
+	.ss .row.ctl { --room: (100% - 120px); grid-template-columns: 36px minmax(min(var(--m1), var(--room) / 3), var(--w1)) minmax(min(var(--m2), var(--room) / 3), var(--w2)) 14px minmax(min(var(--m3), var(--room) / 3), var(--w3)) 40px; column-gap: 6px; }
+	/* As in the routes, instead of a letter or two of it. */
+	.ss .ctl-use > .ctl-use-device { display: none; }
+	/* A state has a dot where others have a bar, and longer words at the end. "Button 30" stays whole at 900 px. */
+	.ss .row.ctl.own { --room: (100% - 120px); grid-template-columns: 20px minmax(min(var(--m1), var(--room) / 3), var(--w1)) minmax(min(var(--m2), var(--room) / 3), var(--w2)) 14px minmax(min(var(--m3), var(--room) / 3), var(--w3)) 56px; }
+	.ss main > .h { height: auto; min-height: 28px; flex-wrap: wrap; row-gap: 3px; padding-block: 2px; }
+}
+
+/* The six tabs stay in one row down to 900 px. */
+@media (max-width: 979px) {
+	.ss main > .h { gap: 3px; padding-inline: 6px; }
+	.ss main > .h > .b { padding: 0 4px; }
+}
+
+/* 3. Side by side, the pictures would be too small to hit a zone on. Their line stays and says why they are away. */
+@media (max-width: 959px) {
+	.ss .pic { height: auto !important; }
+	.ss .pic > .pic-split, .ss .pic > .pic-views, .ss .pic > .pic-bar > * { display: none; }
+	.ss .pic > .pic-bar::before { content: "Device pictures"; font-weight: 400; color: var(--dim); }
+	.ss .pic > .pic-bar::after { content: "The window is too narrow for them."; margin-left: auto; font-weight: 400; color: var(--dim); }
+}

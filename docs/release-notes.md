@@ -12,6 +12,7 @@ Scripts that use the packages normally need no changes in their code. A few thin
 - Layers that activate each other forever, and a key that holds itself down, are now errors when the setup is built.
 - A macro step that returned `RunAgainNextFrame` waited for the next input. It now runs in the next frame.
 - When a device is unplugged while the script runs, its buttons are released and its axes go to their neutral position. The script goes on when the device is back. `SuperviseDevices = false` turns off the watching for returning devices.
+- An axis, button or hat that a connected device doesn't have counts as let go too, as on an unplugged device: the axis is at its neutral position. On Windows such an axis used to be read as pushed all the way to one end, so its route held the output there.
 
 ### New for scripts
 
@@ -27,7 +28,9 @@ Scripts that use the packages normally need no changes in their code. A few thin
 ### New: profiles and the tray app
 
 - Profiles are JSON files in `~/sharpsticks/profiles`. The tray app runs one at a time, and also works from a terminal. On Linux its menu is shown in the terminal.
+- The app can start when you log in. Its menu has a switch for that, and on Windows the Settings page has it too.
 - A profile can start with a program and pause while that program isn't in front. If several profiles fit, the order on the Settings page decides. While you still have to choose one, a sound tells you, which you can turn off there. A profile you start yourself runs until you stop it, start another one, or choose Automatic in the tray menu.
+- On a PC that can't tell which window is in front, such as Linux with Wayland, a profile that pauses out of focus or has a state "program in front" runs all the same: "in front" then counts as true while the program runs. The editor says so with a warning on that PC only.
 - The editor opens in the browser from the tray app and edits everything without code: modes, routes, curves and blends, macros, zones, devices and names.
 
 ### New: the editor
@@ -37,6 +40,7 @@ Scripts that use the packages normally need no changes in their code. A few thin
 - When a device is unplugged or comes back, the editor says so and shows which routes wait for it.
 - Live values on routes, inputs, outputs and curves, also without running the profile.
 - Listen: press or move a control and the editor finds it, also on a device the profile doesn't have yet or that you plug in just then. Where a key or a mouse button fits, it finds those too.
+- Listen and the lists for choosing an input also take a key you press in the editor itself, and the right and middle mouse buttons. Tab, Enter, Escape, the arrows, F2, anything with Ctrl or Alt, and the left, back and forward mouse buttons keep what they do in the editor: press those while another window is in front.
 - A new route suggests an output that no other route of the mode uses yet.
 - Routes that merge two axes, make an axis finer, or turn a relative axis into an absolute one. Stages that are active only while a button is held.
 - States: a part of an axis, a running program or another button can be used like a button, in routes, macros and modes.

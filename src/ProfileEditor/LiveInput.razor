@@ -36,7 +36,7 @@ else
 		_IsKnown = value is not null;
 		_Style = value is not { } now ? null
 			: Line.Control is MouseAxisSourceDto ? LiveBar.OfAxis(IsMoving(control!) ? now : 0.0, 0.0)
-			: Line.Control is AxisSourceDto axis ? OfAxis(axis, now)
+			: Line.Control is AxisSourceDto axis ? OfAxis(axis, now, control!.SeenAtRest)
 			: ShowsPress(now != 0.0) ? LiveMark.Lit : null;
 		return (_IsKnown, _Style) != before;
 	}
@@ -53,7 +53,7 @@ else
 		return true;
 	}
 
-	private string OfAxis(AxisSourceDto axis, double value)
+	private string OfAxis(AxisSourceDto axis, double value, NeutralKind? seen)
 	{
 		if (Values?.Work is not { } work)
 		{
@@ -62,6 +62,6 @@ else
 
 		// A device reports its travel, but a computed axis its own value, which can be from 0 to 1.
 		var isUncentered = axis is ComputedAxisSourceDto computed && ComputedInputs.IsUncentered(work.Document, work.Kinds, computed.Source);
-		return LiveBar.OfAxis(isUncentered ? value * 2.0 - 1.0 : value, DetailsInput.Rest(work.Document, axis, work.Kinds));
+		return LiveBar.OfAxis(isUncentered ? value * 2.0 - 1.0 : value, DetailsInput.Rest(work.Document, axis, work.Kinds, seen));
 	}
 }

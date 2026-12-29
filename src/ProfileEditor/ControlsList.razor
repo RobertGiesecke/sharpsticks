@@ -21,7 +21,7 @@
 				var device = group.Device;
 				var card = Cards?.On(id, DeviceOf(group));
 				<button class="b @(group.Id == _Place.Group ? "on" : null) @(_Over == group.Id && _Dragged != device ? "ctl-drop" : null)" @key="group.Id" id="@id" data-device="@group.Name" data-state="@(group.IsBad ? "bad" : null)" style="@(group.IsBad ? "color: var(--bad)" : null)" data-action="@(group.Id == _Place.Group ? "" : $"Show {group.Name}’s {(IsOutputs ? "outputs" : "inputs")}")"
-				        title="@(device is null ? group.Hint : $"{group.Hint}. Drag it, or press Shift+Alt+Left or Shift+Alt+Right, to change the order of the devices.")" draggable="@(device is null ? "false" : "true")"
+				        title="@(device is null ? group.Title : $"{group.Title}. Drag it, or press Shift+Alt+Left or Shift+Alt+Right, to change the order of the devices.")" draggable="@(device is null ? "false" : "true")"
 				        @ondragstart="() => { _Dragged = device; }" @ondragend="EndDrag" @ondragenter="() => { _Over = _Dragged is null ? null : group.Id; }"
 				        @ondragover:preventDefault="@(_Dragged is not null)" @ondragover="NoOp" @ondrop="() => Drop(group)" @ondrop:preventDefault="true"
 				        @attributes="card" @onkeydown="args => OnTabKeyAsync(args, group, card)" @onclick="() => SelectGroup(group)">@group.Name<LiveMoved Group="@(IsOutputs ? null : group.Id)"/></button>
@@ -53,7 +53,7 @@
 @if (Group?.Wait is { } wait)
 {
 	<div class="wait" id="controls-waits" role="status" data-device="@wait.Alias">
-		<span>@wait.Text Its controls are listed as the profile has them.</span>
+		<span>@(Lines.IsEmpty ? $"{wait.Text.TrimEnd('.')}, and this profile uses none of its controls." : $"{wait.Text} Its controls are listed as the profile has them.")</span>
 		@if (OnGo.HasDelegate)
 		{
 			<button class="b" id="controls-show-device" data-action="@($"Show {wait.Name}, which is not connected")" title="@DeviceWait.ShowTip"
@@ -69,7 +69,7 @@
 			if (row.Line.Origin == _Editing)
 			{
 				@* A key of its own: turned into this one, the element of the plain row can lose its attributes. *@
-				<div class="row ctl on @(_HasPictures ? "with-pic" : null)" @key="(row.Line.Origin, true)" id="control-selected" role="row" aria-selected="true" data-control="@row.Line.Origin">
+				<div class="row ctl on @(_HasPictures ? "with-pic" : null) @(IsOwn ? "own" : null)" @key="(row.Line.Origin, true)" id="control-selected" role="row" aria-selected="true" data-control="@row.Line.Origin">
 					@Live(row.Line)
 					<span class="nm small">@row.Line.Label</span>
 					<input class="f" id="control-name" value="@_Draft" @oninput="args => _Draft = (string?)args.Value ?? string.Empty"
@@ -81,7 +81,7 @@
 			else
 			{
 				@* Not a button either, because its links would be inside it. *@
-				<div class="row ctl @(row.Line.Origin == _Place.Origin ? "on" : null) @(_HasPictures ? "with-pic" : null) @(Group?.Wait is null ? null : "gone")" @key="row.Line.Origin" role="row" aria-selected="@(row.Line.Origin == _Place.Origin ? "true" : "false")"
+				<div class="row ctl @(row.Line.Origin == _Place.Origin ? "on" : null) @(_HasPictures ? "with-pic" : null) @(IsOwn ? "own" : null) @(Group?.Wait is null ? null : "gone")" @key="row.Line.Origin" role="row" aria-selected="@(row.Line.Origin == _Place.Origin ? "true" : "false")"
 				     id="@(row.Line.Origin == _Place.Origin ? "control-selected" : null)" data-control="@row.Line.Origin"
 				     @onclick="args => Pick(args, row.Line)" @ondblclick="() => Open(row.Line)">
 					@Live(row.Line)
@@ -94,7 +94,7 @@
 				</div>
 			}
 		}
-		@if (_Rows.Count == 0)
+		@if (_Rows.Count == 0 && (!Lines.IsEmpty || Group?.Wait is null))
 		{
 			<p class="d ctl-empty" id="controls-empty">@EmptyText</p>
 		}
@@ -161,11 +161,29 @@
 			: IsStates ? Lines.IsEmpty
 				? "No states yet. A state is true or false: an axis inside a zone, or a program that runs or is in front. Use one wherever a button fits: to switch a mode, as the input of a route, or in a macro."
 				: "No state matches. Choose All to see every one."
-			: !IsComputed ? "No control of this device matches. Choose All to see every one."
+			: !IsComputed ? Lines.IsEmpty ? NoControls : "No control of this device matches. Choose All to see every one."
 			: Lines.IsEmpty ? "No computed input yet."
 			: "No computed input matches. Choose All to see every one.";
 
+	// The controls of a device are known once it was assigned: the profile keeps what it has.
+	private string NoControls => IsOutputs ? $"The profile has no output of {Group!.Name} yet. Choose one as the output of a route, and it is listed here."
+		: Group!.IsBad ? $"The profile has no control of {Group.Name} yet. Assign it to a connected device in the Devices tab. Then everything that device has is listed here."
+		: $"{Group.Name} has no axis and no button that this PC can read.";
+
 	private bool IsComputed => !IsOutputs && _Place.Group == ComputedInputs.Group;
+
+	/// <summary>States and computed inputs: entries of the profile, which can have problems of their own.</summary>
+	private bool IsOwn => !IsOutputs && ComputedInputs.IsGroup(_Place.Group);
+
+	private (bool IsError, string Why)? Trouble(ControlLine line)
+	{
+		if (!IsOwn || Work.Problems.IsDefaultOrEmpty || ComputedInputs.ProblemsOf(Work.Problems, line.Origin).ToList() is not { Count: > 0 } problems)
+		{
+			return null;
+		}
+
+		return (problems.Exists(static problem => problem.Severity == ProblemSeverity.Error), string.Join('\n', problems.Select(problem => ProblemText.Message(Work, problem))));
+	}
 
 	/// <summary>The list of the States tab.</summary>
 	private bool IsStates => !IsOutputs && _Place.Group == States.Group;
@@ -274,6 +292,12 @@
 		}
 
 		var live = IsOutputs ? null : Values?.Controls;
+		if (!IsOutputs && _View.FilterWanted is { } wanted)
+		{
+			// Somebody led here for several controls at once, such as the directions of a hat.
+			(_View.FilterWanted, _Filter, _Document) = (null, wanted, null);
+		}
+
 		// The buttons of the devices say whether each is connected.
 		var devices = DevicesView.Of(Work).Report;
 		if (ReferenceEquals(_Document, Work.Document) && _LayerId == Work.Layer.Id && _LiveVersion == (live?.Version ?? 0) && ReferenceEquals(_Devices, devices))
@@ -288,10 +312,10 @@
 		_LiveVersion = live?.Version ?? 0;
 		_Groups = IsOutputs ? ControlsModel.Outputs(Work) : ControlsModel.Inputs(Work, live);
 
-		// Without the shared device file no device is chosen, and the list says why, unless the devices report their controls.
+		// Without the shared device file no device is chosen, and the list says why.
 		if (Group is null)
 		{
-			_Place.Group = !IsOutputs && _Document is { DeviceFile: not null, Devices: null } && live?.DeviceIds.Any() != true ? null : _Groups[0].Id;
+			_Place.Group = !IsOutputs && _Document is { DeviceFile: not null, Devices: null } ? null : _Groups[0].Id;
 			_Place.Origin = null;
 		}
 
@@ -342,9 +366,17 @@
 		return [.. scopes.Take(IsMain ? 3 : 4).Select(static (scope, index) => scope with { Tip = $"{scope.Tip} (Alt+{index + 1})" })];
 	}
 
-	// Keys and mouse buttons have fixed names, which can't be missing.
-	private static string NameOf(ControlLine line) => line.End.IsNamed ? line.End.Name : "Not named";
+	/// <summary>A key can't have a name of its own, and its fixed one already stands in the column before.</summary>
+	private static bool HasName(ControlLine line) => line.End.IsNamed && (line.End.Rename is not null || line.End.Name != line.Label);
+
+	private static string NameOf(ControlLine line) => HasName(line) ? line.End.Name : "Not named";
 	private static string UseOf(ControlLine line) => line.Use.Length == 0 ? "No route" : line.Use;
+
+	/// <summary>How much of the use is the device in front of the first name, as in "VJoy1 · Button 4". It is what gives way first.</summary>
+	private static int DeviceIn(ControlLine line) =>
+		line.UseEnd?.Links.FirstOrDefault() is { Group.Length: > 0 } end && line.Use.StartsWith($"{end.Group} · ", StringComparison.Ordinal) ? end.Group.Length + 3 : 0;
+
+	private static int[]? Part(int[]? hits, int from, int to) => hits is not { Length: > 0 } ? null : [..hits.Where(at => at >= from && at < to).Select(at => at - from)];
 
 	private static string Id(string group) => group.Replace('/', '-');
 
@@ -352,7 +384,7 @@
 	private CardSubject? DeviceOf(ControlGroup group) => group.Lines.Select(static line => CardSubject.OfDevice(line.End)).FirstOrDefault(static device => device is not null) is { } device
 		&& CardFacts.PlaceOf(Work, device) is not null ? device : null;
 
-	private static bool IsDim(ControlLine line) => !line.End.IsNamed || (line.End.Rename is null && !line.InProfile);
+	private static bool IsDim(ControlLine line) => !HasName(line) || (line.End.Rename is null && !line.InProfile);
 
 	private RenderFragment Live(ControlLine line)
 	{
@@ -362,7 +394,11 @@
 
 	private RenderFragment Use(Row row) => @<text>
 		<span class="d ctl-arrow" aria-hidden="true">@(row.Line.Use.Length == 0 ? null : IsOutputs ? "←" : "→")</span>
-		<span class="nm @(row.Line.Use.Length == 0 ? "d" : null)" role="gridcell" title="@(row.Line.UseEnd?.Links.Any() == true ? null : UseOf(row.Line))"><ControlLink End="row.Line.UseEnd" Text="@UseOf(row.Line)" Hits="row.UseHits" IsInRow="true" IsTabStop="row.Line.Origin == _Place.Origin"/></span>
+		@{ var (use, at) = (UseOf(row.Line), DeviceIn(row.Line)); }
+		<span class="nm @(at > 0 ? "ctl-use" : null) @(row.Line.Use.Length == 0 ? "d" : null)" role="gridcell" title="@(row.Line.UseEnd?.Links.Any() == true ? null : use)">@if (at > 0)
+			{
+				<span class="ctl-use-device" title="@use">@ControlsFilter.Marked(use[..at], Part(row.UseHits, 0, at))</span>
+			}<span class="ctl-use-name"><ControlLink End="row.Line.UseEnd" Text="@use[at..]" Hits="Part(row.UseHits, at, use.Length)" IsInRow="true" IsTabStop="row.Line.Origin == _Place.Origin"/></span></span>
 		@if (_HasPictures)
 		{
 			<span class="ctl-pic">@if (PictureZones.IsOnPicture(_Pictures, row.Line.Origin))
@@ -370,7 +406,19 @@
 					<button class="q" tabindex="@(row.Line.Origin == _Place.Origin ? "0" : "-1")" title="A zone on a picture of the device stands for this control. Click to see it there." @onclick="ShowPicture" @onclick:stopPropagation="!ControlCards.RowClickSelects">on picture</button>
 				}</span>
 		}
-		<span class="right"><LiveMoved Group="@(IsOutputs ? null : _Place.Group)" Origin="@row.Line.Origin"/></span>
+		<span class="right">@if (IsStates && DeviceWaits.OfState(Work, row.Line.Origin) is { } wait)
+			{
+				<span class="small bad ctl-trouble" title="@(Trouble(row.Line) is var (_, also) ? $"{wait.Text}\n{also}" : wait.Text)">@wait.Note</span>
+			}
+			else if (Trouble(row.Line) is var (isError, why))
+			{
+				@* As a route's row says it: short and red, with all of it in the tip and in the details. *@
+				<span class="small ctl-trouble @(isError ? "bad" : "live")" title="@why">@(isError ? "to fix" : "check")</span>
+			}
+			else
+			{
+				<LiveMoved Group="@(IsOutputs ? null : _Place.Group)" Origin="@row.Line.Origin"/>
+			}</span>
 	</text>;
 
 	private void Filter()
@@ -386,7 +434,7 @@
 			}
 
 			var origin = ControlsFilter.Match(line.Label, _Filter);
-			var name = line.End.IsNamed ? ControlsFilter.Match(line.End.Name, _Filter) : null;
+			var name = HasName(line) ? ControlsFilter.Match(line.End.Name, _Filter) : null;
 			var use = line.Use.Length > 0 ? ControlsFilter.Match(line.Use, _Filter) : null;
 			if (origin is not null || name is not null || use is not null || line.About is { } about && ControlsFilter.Match(about, _Filter) is not null)
 			{
@@ -394,7 +442,9 @@
 			}
 		}
 
-		_Weights = TextWidth.Weights(_Rows.Select(static row => row.Widths));
+		// The column behind the last text is empty in most rows, and the text goes on there (controls.css).
+		var behind = _HasPictures || IsOwn ? 0.0 : 54.0;
+		_Weights = TextWidth.Weights(_Rows.Select(row => (double[])[row.Widths[0], row.Widths[1], Math.Max(row.Widths[2] - behind, 0.0)]));
 	}
 
 	private void SetFilter(string filter)

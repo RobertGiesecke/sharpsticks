@@ -14,6 +14,9 @@
 	var source = input is null ? null : new RouteText(Work.Document).SourceOf(input);
 	var reading = input is AxisSourceDto readAxis ? States.Reading(Work.Document, readAxis, Work.Kinds) : null;
 	var axis = reading is null || source is null ? null : ControlsModel.Find(Work, source);
+	var wait = DeviceWaits.OfState(Work, Line.Origin);
+	// One that is switched on and off keeps its value, and only the app knows it.
+	var isOff = wait is { Lacks: null } && States.DeviceOf(Work.Document, Line.Origin) is not null;
 }
 <div class="axis-details" id="state-details" data-control="@Line.Origin" data-about="@Line.End.Name">
 	<div class="axis-head"><span class="axis-title nm"><CardText Of="Line.End">@Line.End.Origin</CardText></span>
@@ -25,12 +28,20 @@
 			@bind:get="Line.End.Name" @bind:set="Rename"/></label>
 	}
 	<ControlUses Work="Work" Uses="uses" OnShowRoute="OnShowRoute" OnGo="OnGo"/>
+	@if (wait is not null)
+	{
+		<div class="wait" id="state-waits" role="status" data-device="@wait.Alias">
+			<span>@wait.Text</span>
+			<button class="b" id="state-show-device" data-action="@($"Show {wait.Name}, which this state waits for")" title="@DeviceWait.ShowTip"
+			        @onclick="() => OnGo.InvokeAsync(new() { Profile = Work.ProfileId, Mode = Work.Layer.Id, Tab = EditorTab.Devices, Device = PlaceText.DeviceKey(wait.Alias) })">Show device</button>
+		</div>
+	}
 	@switch (state.Type)
 	{
 		case BuiltInSources.AxisZone:
 			var strip = ZoneStrip.Of(reading ?? new DeviceAxisSourceDto { Device = string.Empty, Axis = Axis.X });
 			var (min, max) = (States.Number(state, Setting.Min) ?? strip.Lowest, States.Number(state, Setting.Max) ?? strip.Highest);
-			<div class="d small state-text">True while <ControlLink End="source" Text="@(source?.Control is null ? "Missing axis" : null)" Class="q"/> is @(state.Inverted == true ? "outside" : "inside") the zone. Drag an edge, or type.
+			<div class="d small state-text">True while <ControlLink End="source" Text="@(source?.Control is null ? "Missing axis" : null)" Class="q"/> is @(state.Inverted == true ? "outside" : "inside") the zone. Drag an edge, or type.<span class="state-gap">@(" ")</span>
 				<PickerButton Id="state-input" Action="Change the axis of the state…" Class="q" Title="Choose another axis for this state." Page="() => PickerStates.ChangeInput(Work, id)">Change axis</PickerButton></div>
 			<div class="zones state-zone">
 				<svg id="state-strip" viewBox="0 0 388 62" role="img" aria-label="Zone of the state on its axis" @onpointermove="args => OnMove(args, strip)" @onpointerup="OnUp" @onpointercancel="OnUp">
@@ -38,7 +49,7 @@
 					<text x="12" y="54" font-size="11" fill="var(--dim)">@DetailsText.Short(strip.Left)</text>
 					<text x="194" y="54" font-size="11" text-anchor="middle" fill="var(--dim)">@DetailsText.Short(strip.Middle)</text>
 					<text x="376" y="54" font-size="11" text-anchor="end" fill="var(--dim)">@DetailsText.Short(strip.Right)</text>
-					<LiveState Work="Work" Origin="@Line.Origin" State="state" Axis="axis" Reading="reading" Strip="strip"/>
+					<LiveState Work="Work" Origin="@Line.Origin" State="state" Axis="axis" Reading="reading" Strip="strip" IsLost="isOff"/>
 					@foreach (var isEnd in Sides)
 					{
 						@* Each side takes the pointer up to the middle of the zone, and a little outside of it. *@
@@ -71,7 +82,7 @@
 			}
 			break;
 		default:
-			<div class="axis-rest"><span class="d">Button</span><span class="state-text"><ControlLink End="source" Text="@(source?.Control is null ? "Missing button" : null)" Class="q"/>
+			<div class="state-line"><span class="d">Button</span><span class="state-text"><ControlLink End="source" Text="@(source?.Control is null ? "Missing button" : null)" Class="q"/>
 				<PickerButton Id="state-input" Action="Change the button of the state…" Class="q" Title="Choose another button for this state." Page="() => PickerStates.ChangeInput(Work, id)">Change button</PickerButton></span></div>
 			<label><span class="d">True</span><select class="f" id="@Field(id, Setting.How)" data-action="when the state is true"
 				title="Switched: the first press turns it on, the next one off. Held: true only while the button is down, which is the same as the button itself under another name."
@@ -81,13 +92,13 @@
 			</select></label>
 			break;
 	}
-	@foreach (var problem in Work.Problems.Where(problem => ProfileIds.Comparer.Equals(ComputedInputs.IdOf(problem), id)))
+	@foreach (var problem in ComputedInputs.ProblemsOf(Work.Problems, id))
 	{
 		<p class="small @(problem.Severity == ProblemSeverity.Error ? "bad" : "d") state-problem" role="status">@ProblemText.Message(Work, problem)</p>
 	}
 	<div class="state-foot">
 		<label title="Turns the state around: true where it would be false. A zone is then true outside, a program while it is not in front or not running, a button while it is not held or switched off."><input type="checkbox" id="state-invert" data-action="Invert the state" @bind:get="state.Inverted == true" @bind:set="Invert"/>Invert</label>
-		<LiveState Work="Work" Origin="@Line.Origin" State="state" Axis="axis" Reading="reading"/>
+		<LiveState Work="Work" Origin="@Line.Origin" State="state" Axis="axis" Reading="reading" IsLost="wait is not null"/>
 		<button class="b" id="state-remove" data-action="Remove state" data-why="it is still used" disabled="@(uses.Count > 0)" title="@(uses.Count > 0 ? "It is still used. Remove its routes and mode switches first." : "Remove this state from the profile.")" @onclick="RemoveAsync">Remove state</button>
 	</div>
 	@if (_Refused == (Work.Document, Line.Origin))

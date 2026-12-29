@@ -4,7 +4,7 @@ namespace SharpSticks.Profiles;
 
 /// <summary>
 /// Finds the controls that somebody presses or moves, on every connected device, whether a profile knows it
-/// or not. What it sends are whole protocol messages (<see cref="ListenMessages"/>), so the host passes them
+/// or not, but not on one that it ignores. What it sends are whole protocol messages (<see cref="ListenMessages"/>), so the host passes them
 /// on without reading them.
 /// </summary>
 public interface IInputListener
@@ -17,7 +17,8 @@ public interface IInputListener
 	/// <param name="receiver">Who listens.</param>
 	/// <param name="accept">The kinds of controls that are wanted.</param>
 	/// <param name="send">Called on any thread. It must not block.</param>
-	void Start(object receiver, ImmutableArray<RuntimeControlKind> accept, Action<string> send);
+	/// <param name="ignored">Devices that aren't opened, also when they are plugged in later. Null for none.</param>
+	void Start(object receiver, ImmutableArray<RuntimeControlKind> accept, Action<string> send, IgnoredHardware? ignored = null);
 
 	/// <summary>Forgets what was found and begins a new round, which <c>listen.listening</c> announces.</summary>
 	/// <returns>False if the receiver doesn't listen.</returns>
@@ -66,7 +67,7 @@ public sealed partial class EditorSession
 					OnClose(() => listener.Stop(this));
 				}
 
-				listener.Start(this, accept, push);
+				listener.Start(this, accept, push, IgnoredBy(Text(root, "profile") ?? Shown?.ProfileId));
 				return Reply(id, static _ => { });
 			case "listen.restart":
 				return listener.Restart(this) ? Reply(id, static _ => { }) : Error(id, "listen.stopped", "Nothing is listening.");
@@ -77,6 +78,25 @@ public sealed partial class EditorSession
 				}
 
 				return Reply(id, static _ => { });
+		}
+	}
+
+	private IgnoredHardware? IgnoredBy(string? profileId) =>
+		profileId is not null && Edited(profileId) is { } profile ? IgnoredHardware.Of(profile, DeviceMatching.CurrentPlatform) : null;
+
+	/// <summary>The branch that this page shows, with its edits. Null if it can't be read.</summary>
+	private LoadedProfile? Edited(string profileId)
+	{
+		try
+		{
+			lock (Sessions.Gate)
+			{
+				return LoadedProfile.FromDocument(Current(profileId, BranchShown(profileId)).Document, store.ReadDeviceFile);
+			}
+		}
+		catch (Exception exception) when (exception is ProfileException or IOException or UnauthorizedAccessException)
+		{
+			return null;
 		}
 	}
 }

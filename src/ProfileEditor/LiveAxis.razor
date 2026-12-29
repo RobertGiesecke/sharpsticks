@@ -65,8 +65,8 @@
 			_Raw = _Read = _Style = null;
 		}
 
-		// Stays while the device is away.
-		_Travel = control?.Travel is var (min, max) ? (Percent(min), Percent(max)) : null;
+		// Nothing of a device that is away stays. The marks are there again with its values.
+		_Travel = _Raw is not null && control?.Travel is var (min, max) ? (Percent(min), Percent(max)) : null;
 		return (_Raw, _Read, _Style, _Travel) != before;
 	}
 

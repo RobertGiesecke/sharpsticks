@@ -22,6 +22,13 @@ public interface IHostInputFactory
 	IRuntimeCondition? OpenProcessCondition(ProcessCondition condition, EventWaitHandle changed) => OpenProcessCondition(condition);
 
 	/// <summary>
+	/// False where the system doesn't say which window is in front, as a Linux session with Wayland. A
+	/// <see cref="ProcessConditionKind.Focused"/> condition then holds while its program runs, so a profile with
+	/// one still works there and only can't tell the windows apart.
+	/// </summary>
+	bool KnowsWindowInFront => true;
+
+	/// <summary>
 	/// The file names of the programs that run now, each once, such as "Game.exe": no paths and no window titles.
 	/// Empty where the platform doesn't tell.
 	/// </summary>

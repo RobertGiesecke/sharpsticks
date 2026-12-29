@@ -20,9 +20,6 @@ internal sealed class SimulatedPlugs : IRunningDevices, IDisposable
 	private readonly DeviceChanges _Changes = new();
 	private readonly Dictionary<string, ImmutableHashSet<string>> _Missing = new(StringComparer.OrdinalIgnoreCase);
 
-	/// <summary>The devices that the list has had at some time. Only one of these can be pulled out.</summary>
-	private readonly Dictionary<string, ImmutableHashSet<string>> _Seen = new(StringComparer.OrdinalIgnoreCase);
-
 	/// <param name="source">What is "connected".</param>
 	/// <param name="store">The profiles.</param>
 	/// <param name="running">The id of the profile that "runs", or null.</param>
@@ -52,8 +49,8 @@ internal sealed class SimulatedPlugs : IRunningDevices, IDisposable
 	});
 
 	/// <summary>
-	/// The devices of the profile that were there and are not anymore. Never waits: until the list is read, none is
-	/// missing. One that the made-up list never had goes on moving: such a list need not know every device of a profile.
+	/// The devices of the profile that are not in the list, never were or not anymore. Never waits: until the list is
+	/// read, none is missing.
 	/// </summary>
 	public ImmutableHashSet<string> Missing(string profileId)
 	{
@@ -100,11 +97,8 @@ internal sealed class SimulatedPlugs : IRunningDevices, IDisposable
 			ImmutableArray<DeviceChange> changes;
 			lock (_Gate)
 			{
-				var seen = _Seen.GetValueOrDefault(profileId, []).Union(matches
-					.Where(static match => match is { Alias: not null, Ambiguous: false } and not { Match: DeviceMatchKind.Missing }).Select(static match => match.Alias!));
-				_Seen[profileId] = seen;
 				_Missing[profileId] = [..matches.Where(static match => match is { Alias: not null, Match: DeviceMatchKind.Missing } or { Alias: not null, Ambiguous: true })
-					.Select(static match => match.Alias!).Where(seen.Contains)];
+					.Select(static match => match.Alias!)];
 				changes = IsRunning(profileId) ? _Changes.Next(profileId, matches) : [];
 			}
 

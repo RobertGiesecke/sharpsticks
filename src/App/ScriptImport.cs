@@ -14,7 +14,7 @@ internal static class ScriptImport
 		var updater = new ScriptUpdater(ScriptUpdater.DefaultPackages);
 		return Environment.GetEnvironmentVariable(CannedVariable) is { Length: > 0 } file
 			? new Canned(file, updater)
-			: new ScriptImporter(new ScriptProcessRunner(ScriptJob.Create), updater);
+			: new ScriptImporter(new ScriptProcessRunner(static () => OperatingSystem.IsWindows() ? ScriptJob.Create() : null), updater);
 	}
 
 	/// <summary>Runs nothing, but a script that exists is offered its update and gets it.</summary>

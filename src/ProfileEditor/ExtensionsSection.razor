@@ -3,17 +3,19 @@
 @inject IJSRuntime Js
 <div class="h">
 	Extensions
+	@* A failure about the selected extension is in its details, with the links to what stands in the way. Here only what the details don't show. *@
 	@if (List?.Doing is { } doing)
 	{
 		<span class="d nm ext-note" id="ext-doing">@doing</span>
 	}
-	else if (List?.Failure is { } failure)
+	else if (List?.Failure is { } failure && !ProfileIds.Comparer.Equals(failure.Id, PaneSelection.Of(Work).Extension))
 	{
 		<span class="bad nm ext-note" id="ext-error" title="@failure.Text">@failure.Text</span>
 	}
 	@if (IsKnown)
 	{
 		<span class="pf-actions">
+			<button class="q" id="ext-folders" data-action="Show the folders with packages" title="The folders on this PC where SharpSticks looks for packages, in the settings of SharpSticks." @onclick="@(() => App.Show("settings-folders"))">Package folders</button>
 			<button class="q" id="ext-add" data-action="Add extension…" data-about="" data-why="something else is being done" title="New code of your own, a package on this PC, or a file." disabled="@IsBusy" @onclick="() => OnAsk.InvokeAsync(ExtensionPages.Add(Work))">Add extension…</button>
 		</span>
 	}
@@ -53,6 +55,7 @@
 @code {
 	private ElementReference _List;
 
+	[CascadingParameter] public AppCommands App { get; set; } = null!;
 	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
 
 	/// <summary>Opens a list to choose from.</summary>
@@ -89,8 +92,10 @@
 		<button class="row ext @(IsSelected(row) ? "on" : null)" id="@RowId(row)" tabindex="-1" data-extension="@row.Id" style="@TextWidth.Needs(Widths(row))" @onclick="() => PickAsync(row)">
 			<span class="nm"><CardText Of="new CardSubject.PackageOf(row.Id)">@row.Id</CardText></span>
 			<span class="nm ext-version">@row.VersionText</span>
-			<span class="d small nm ext-used">@UsesText(row)</span>
-			<span class="d small nm">@row.OriginText</span>
+			<span class="ext-more">
+				<span class="d small nm ext-used">@UsesText(row)</span>
+				<span class="d small nm ext-origin">@row.OriginText</span>
+			</span>
 			<span class="small nm right @row.StateTone ext-state">@row.StateText</span>
 			<span class="small ext-types">
 				@foreach (var kind in row.Offers.GroupBy(CustomText.Kind))

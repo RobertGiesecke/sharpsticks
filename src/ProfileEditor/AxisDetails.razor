@@ -2,11 +2,24 @@
 @implements IDisposable
 @if (Selected() is not { } line)
 {
-	@ChildContent
+	@* A route can be shown without its control, after a link from elsewhere. *@
+	if (Work.Route is null)
+	{
+		<p class="d nothing-selected" id="no-control">@(!IsOutputs && _Place.Group == States.Group ? NoState : NoControl)</p>
+	}
+	else
+	{
+		@ChildContent
+	}
+
 	return;
 }
 @{
 	var isNamedBelow = Work.Route is { } route && ControlsModel.Find(Work, route, IsOutputs) == (_Place.Group, _Place.Origin);
+	// What the route below would say about a block of this input is all said here, see InputBlock.
+	var saysAll = isNamedBelow && !IsOutputs && _Place.Group != ComputedInputs.Group && _Place.Group != States.Group && InputBlocks.CanBlock(line.Control)
+		&& ModeRoutes.For(Work).FirstOrDefault(row => row.Line.Route.Id == Work.RouteId) is { Block: { Route: null } };
+	isNamedBelow &= !saysAll;
 }
 @if (!IsOutputs && _Place.Group == ComputedInputs.Group)
 {
@@ -56,12 +69,15 @@ else
 		}
 	</div>
 }
-@if (Work.Route is not null)
+@if (Work.Route is not null && !saysAll)
 {
 	@ChildContent
 }
 
 @code {
+	public const string NoControl = "Nothing selected. Pick a control from the list, or press Listen and use one.";
+	public const string NoState = "No state selected. Pick one from the list, or add an axis zone, a program or a button.";
+
 	private ControlsPlace _Place = null!;
 
 	[CascadingParameter] public LiveValues? Values { get; set; }

@@ -7,14 +7,15 @@ namespace SharpSticks.App;
 /// <param name="settings">Where they are kept.</param>
 /// <param name="ownFolder">The folder for packages that is always there.</param>
 /// <param name="search">Finds the programs for the user's code.</param>
-internal sealed class SettingsForEditor(HostSettingsFile settings, string ownFolder, CodeSearch search) : IEditorSettings
+/// <param name="login">Null where the app can't start at login, or isn't the one that would.</param>
+internal sealed class SettingsForEditor(HostSettingsFile settings, string ownFolder, CodeSearch search, IStartAtLogin? login = null) : IEditorSettings
 {
 	public EditorSettings Read()
 	{
 		var current = settings.Current;
 		return new()
 		{
-			KeptApplied = current.KeptApplied, KeptAutomatic = current.KeptAutomatic, OwnFolder = ownFolder, PlaysSound = current.PlaysSound, CodeCommand = current.CodeCommand,
+			KeptApplied = current.KeptApplied, KeptAutomatic = current.KeptAutomatic, OwnFolder = ownFolder, PlaysSound = current.PlaysSound, StartsAtLogin = login?.IsEnabled, CodeCommand = current.CodeCommand,
 			CodeProgram = current.CodeProgram is { } chosen ? new(chosen.Id, chosen.Name, chosen.Path) : null,
 			CodePrograms = [..search.All(current).Where(static program => program.Id is not (CodePrograms.Files or CodePrograms.Own))
 				// Not the chosen one first: the list must not move under the pointer.
@@ -28,6 +29,23 @@ internal sealed class SettingsForEditor(HostSettingsFile settings, string ownFol
 		Change(current => current with { KeptApplied = applied ?? current.KeptApplied, KeptAutomatic = automatic ?? current.KeptAutomatic });
 
 	public void PlaySound(bool isOn) => Change(current => current with { PlaysSound = isOn });
+
+	public void StartAtLogin(bool isOn)
+	{
+		if (login is null)
+		{
+			throw Refused("settings.login", "SharpSticks doesn’t start at login from here. Use the SharpSticks icon next to the clock.");
+		}
+
+		try
+		{
+			login.IsEnabled = isOn;
+		}
+		catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+		{
+			throw Refused("settings.write", $"The setting can’t be stored: {exception.Message}");
+		}
+	}
 
 	public void OpenCodeWith(string command)
 	{

@@ -17,6 +17,9 @@
 	private (RouteDto? Route, string? Group, string? Control, ImmutableSortedDictionary<string, DeviceDto>? Devices, CustomKinds Kinds)? _Known;
 	private Shape _Shape;
 	private double _Rest;
+
+	// The axis of a device that the bar shows, for where it rests if the profile doesn't say. With its key and what was seen of it.
+	private (DeviceAxisSourceDto Axis, string Key, NeutralKind? Seen)? _Axis;
 	private (ZoneDto Zone, AxisSourceDto Source)? _Zone;
 
 	// The second output of a route with two, by the name the running profile reports it with.
@@ -56,6 +59,7 @@
 				_Zone = null;
 				_Part = null;
 				_Rest = 0.0;
+				_Axis = null;
 				_Shape = Route is null ? Shape.None
 					: IsOutput ? OfOutput(work, Route)
 					: OfInput(work, Route);
@@ -73,6 +77,12 @@
 	protected override bool Update()
 	{
 		var before = _Style;
+		if (_Axis is var (axis, key, known) && Values!.Controls.SeenAtRest(key) is var seen && seen != known)
+		{
+			_Axis = (axis, key, seen);
+			_Rest = DetailsInput.Rest(Values.Work!.Document, axis, Values.Work.Kinds, seen);
+		}
+
 		_Style = _Shape == Shape.None || Now() is not { } value ? null : _Shape switch
 		{
 			Shape.Switch => ShowsPress(value != 0.0) ? LiveMark.Lit : null,
@@ -100,7 +110,8 @@
 		{
 			// The input moves in every mode, also while the route is off. A route row shows the control
 			// itself, as the Inputs list does and as the prototype has it: before invert and deadzone.
-			return sample.Raw ?? sample.Normalized;
+			// An axis of a lost device has no such value, only the one that the route goes on with.
+			return sample.Raw ?? (_Axis is not null ? null : sample.Normalized);
 		}
 
 		if (!sample.Active)
@@ -138,24 +149,20 @@
 			return Shape.None;
 		}
 
-		return route switch
+		if (RouteReading.InputAxis(route) is not { } source)
 		{
-			ButtonRouteDto or MacroRouteDto => Shape.Switch,
-			AxisRouteDto axis => Axis(axis.Source),
-			ZonesRouteDto zones => Axis(zones.Source),
-			AxisToMouseRouteDto mouse => Axis(mouse.Source),
-			AxisToScrollRouteDto scroll => Axis(scroll.Source),
-			MergedAxisRouteDto merged => Axis(merged.First.Source),
-			FineAxisRouteDto fine => Axis(fine.Source),
-			AbsoluteRelativeRouteDto relative => Axis(relative.Source),
-			_ => Shape.None,
-		};
-
-		Shape Axis(AxisSourceDto source)
-		{
-			_Rest = DetailsInput.Rest(work.Document, source, work.Kinds);
-			return Shape.Axis;
+			return route is ButtonRouteDto or MacroRouteDto ? Shape.Switch : Shape.None;
 		}
+
+		var seen = (NeutralKind?)null;
+		if (source is DeviceAxisSourceDto axis)
+		{
+			var key = LiveControls.KeyOf(axis);
+			_Axis = (axis, key, seen = Values!.Controls.SeenAtRest(key));
+		}
+
+		_Rest = DetailsInput.Rest(work.Document, source, work.Kinds, seen);
+		return Shape.Axis;
 	}
 
 	// An axis of a virtual device goes from -1 to 1, wherever its input rests.

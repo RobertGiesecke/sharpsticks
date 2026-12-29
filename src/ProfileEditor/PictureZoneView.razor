@@ -4,7 +4,7 @@
    id="@Id" href="@Href" draggable="false" tabindex="0" data-zone="@Zone.Id" data-control="@Origin" data-hat="@Zone.Hat" data-action="" style="@Style" aria-label="@Label"
    title="@(IsEditing ? "Drag to move it, or its corner to resize it. Arrow keys move it, with Shift they resize it. (Delete removes it, Enter assigns a control)" : null)"
    @attributes="_Events" @onclick="args => OnPick.InvokeAsync(args)" @ondblclick="() => OnOpen.InvokeAsync()"
-   @onpointerdown="args => OnDown.InvokeAsync((args, false))" @onpointerdown:stopPropagation="true">
+   @onpointerdown="args => OnDown.InvokeAsync((args, ZonePart.Zone))" @onpointerdown:stopPropagation="true">
 	@if (IsAxis && _Level > 0.0)
 	{
 		<i class="pz-level" style="@($"opacity:{_Level.ToString("0.##", CultureInfo.InvariantCulture)}")"></i>
@@ -14,13 +14,15 @@
 		@* The ring of the lists, with its tick where the hat is pushed now and none at rest. *@
 		<LiveMark IsButton="true" IsHat="true" Hat="_Pushed" Style="@(_Pushed is null ? null : LiveMark.Lit)"/>
 	}
-	<span class="pz-label @(Zone.X + Zone.Width / 2.0 > 0.62 ? "left" : null)"><span class="pz-name">@Name</span>@if (Out.Length > 0)
+	<svg class="pz-line @(Placed.IsShown ? "shown" : null)" aria-hidden="true"><path class="under" d="@Line"/><path d="@Line"/></svg>
+	<span class="pz-label @(Placed.IsLeft ? "left" : null) @(Placed.IsShown ? "shown" : null)" style="@LabelStyle" title="@(IsEditing ? "Drag it to another place. “Arrange labels” lets it place itself again." : null)"
+	      @onpointerdown="args => OnDown.InvokeAsync((args, ZonePart.Label))" @onpointerdown:stopPropagation="true"><span class="pz-name">@Name</span>@if (Out.Length > 0)
 		{
 			<span class="pz-out">@Out</span>
 		}</span>
 	@if (IsEditing && IsSelected)
 	{
-		<span class="pz-grip" @onpointerdown="args => OnDown.InvokeAsync((args, true))" @onpointerdown:stopPropagation="true"></span>
+		<span class="pz-grip" @onpointerdown="args => OnDown.InvokeAsync((args, ZonePart.Grip))" @onpointerdown:stopPropagation="true"></span>
 	}
 </a>
 
@@ -41,8 +43,10 @@
 	/// <summary>The control as the lists name it. Null for a zone that stands for nothing, and for a hat, which has a line for each direction.</summary>
 	[Parameter] public string? Origin { get; set; }
 
-	/// <summary>Where the axis of the zone rests, from -1 to 1.</summary>
-	[Parameter] public double Rest { get; set; }
+	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+
+	/// <summary>Set for the zone of an axis.</summary>
+	[Parameter] public DeviceAxisSourceDto? Axis { get; set; }
 
 	[Parameter] public string Name { get; set; } = string.Empty;
 
@@ -60,8 +64,11 @@
 	[Parameter] public EventCallback<MouseEventArgs> OnPick { get; set; }
 	[Parameter] public EventCallback OnOpen { get; set; }
 
-	/// <summary>The pointer went down on the zone, or on the corner that resizes it.</summary>
-	[Parameter] public EventCallback<(PointerEventArgs Args, bool IsGrip)> OnDown { get; set; }
+	/// <summary>Where its label is, see <see cref="PictureLabels"/>.</summary>
+	[Parameter] public PlacedLabel Placed { get; set; }
+
+	/// <summary>The pointer went down on the zone, on the corner that resizes it, or on its label.</summary>
+	[Parameter] public EventCallback<(PointerEventArgs Args, ZonePart Part)> OnDown { get; set; }
 
 	[Parameter] public EventCallback<KeyboardEventArgs> OnKey { get; set; }
 
@@ -70,6 +77,13 @@
 
 	private string Style => string.Create(CultureInfo.InvariantCulture,
 		$"left:{Zone.X * 100.0:0.##}%;top:{Zone.Y * 100.0:0.##}%;width:{Zone.Width * 100.0:0.##}%;height:{Zone.Height * 100.0:0.##}%");
+
+	// The label belongs to the zone's element, so that pointing at one is pointing at the other. Its place counts from there.
+	private string LabelStyle => string.Create(CultureInfo.InvariantCulture,
+		$"--x:{Placed.Rect.X - Placed.Zone.X:0.#}px;--y:{Placed.Rect.Y - Placed.Zone.Y:0.#}px;width:{Placed.Rect.Width:0.#}px;height:{Placed.Rect.Height:0.#}px");
+
+	private string Line => string.Create(CultureInfo.InvariantCulture,
+		$"M{Placed.From.X - Placed.Zone.X:0.#} {Placed.From.Y - Placed.Zone.Y:0.#}L{Placed.To.X - Placed.Zone.X:0.#} {Placed.To.Y - Placed.Zone.Y:0.#}");
 
 	// A hat has a line for each direction. Its zone follows the hat as a whole.
 	protected override string? Key => Zone.Hat is { } hat ? LiveControl.KeyOf(Group, LiveControls.HatOrigin(hat))
@@ -99,9 +113,10 @@
 			return (_Level, _Pushed) != before;
 		}
 
-		_Level = Origin is null || Values?.Controls.Of(Group, Origin)?.Value is not { } value ? 0.0
+		var control = Origin is null ? null : Values?.Controls.Of(Group, Origin);
+		_Level = control?.Value is not { } value ? 0.0
 			: !IsAxis ? ShowsPress(value != 0.0) ? 1.0 : 0.0
-			: Level(value, Rest);
+			: Level(value, Axis is null ? 0.0 : DetailsInput.Rest(Work.Document, Axis, Work.Kinds, control.SeenAtRest));
 		return _Level != before.Item1;
 	}
 

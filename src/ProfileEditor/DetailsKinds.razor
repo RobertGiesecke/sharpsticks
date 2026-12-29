@@ -3,6 +3,8 @@
 	var document = Work.Document;
 	var id = Route.Id;
 	var preview = LivePreview.For(Work, Route, Values);
+	// Nothing comes from an input that the device doesn't have. A merged axis goes on with its other one.
+	var liveId = LacksInput ? null : id;
 }
 @switch (Route)
 {
@@ -28,7 +30,7 @@
 				</select></label>
 			<span class="d small wide merge-tip" id="merge-tip">@MergeTip(mode)</span>
 		</div>
-		<div class="picker" id="merge-inputs">
+		<div class="picker merge-inputs" id="merge-inputs">
 			<span class="d small blend-title">Each input has its own settings and curve</span>
 			<button class="b @(isSecond ? null : "on")" id="tab-first" data-action="@(isSecond ? "Show the first input of the merge" : "")" title="The settings and the curve of the first input." @onclick="() => { _Second = null; }">@text.Source(merged.First.Source).Name</button>
 			<button class="b @(isSecond ? "on" : null)" id="tab-second" data-action="@(isSecond ? "" : "Show the second input of the merge")" title="The settings and the curve of the second input." @onclick="() => { _Second = id; }">@text.Source(merged.Second.Source).Name</button>
@@ -66,21 +68,22 @@
 		var pulled = Pulled(fine);
 		var isOpen = pulled is null || pulled >= (fine.SwitchThreshold ?? RouteKinds.SwitchThreshold);
 		var (coarse, small) = StageMath.Split(fine, stages.Curved, pulled);
+		var isUnknown = LacksInput && source is not null && !IsMoved(source);
 		<DetailsStage Work="Work" RouteId="@id" View="View" ReadOnly="ReadOnly" Input="stages.Scaled" IsUnsigned="source is DeviceAxisSourceDto { Mode: AxisMode.Unsigned }"
 		              Modifier="fine.Modifier" Path="@ModifierStages.Path(document, fine, string.Empty)" OnView="StateHasChanged" Label="Curve"
 		              OnInput="change => Simulate(source, change.Value, fine.Scale, fine.Offset, change.Fine)"
 		              Put="(changed, modifier) => RouteModifier.Replace(changed, id, route => ModifierStages.Set(route, string.Empty, modifier))"/>
-		<LiveStages RouteId="@id" Preview="preview" Simulated="stages with { Output = coarse }" OutputText="DetailsText.Live" OutputTip="What the coarse output receives."/>
-		<LiveParts RouteId="@id" OutputText="DetailsText.Live">
+		<LiveStages RouteId="@liveId" Preview="preview" Simulated="isUnknown ? AxisStages.Unknown : stages with { Output = coarse }" OutputText="DetailsText.Live" OutputTip="What the coarse output receives."/>
+		<LiveParts RouteId="@liveId" OutputText="DetailsText.Live">
 		<div class="stages parts" id="fine-parts" title="Where the value goes for the simulated input. The page doesn't keep the lag between the two that the running profile has.">
-			<div><div class="d small">Coarse</div><div class="m" id="fine-coarse">@DetailsText.Live(coarse)</div></div>
-			<div><div class="d small">Fine</div><div class="m" id="fine-fine">@DetailsText.Live(small)</div></div>
+			<div><div class="d small">Coarse</div><div class="m" id="fine-coarse">@DetailsText.Live(isUnknown ? double.NaN : coarse)</div></div>
+			<div><div class="d small">Fine</div><div class="m" id="fine-fine">@DetailsText.Live(isUnknown ? double.NaN : small)</div></div>
 			<div class="wide"><div class="d small">Fine output</div><div class="small" id="fine-state">@(levers.IsEmpty ? "used for small values" : isOpen ? "lever pulled: used for small values" : "lever not pulled far enough")</div></div>
 		</div>
 		</LiveParts>
 		@if (source is not null)
 		{
-			<LiveSwitch RouteId="@id" Preview="preview"><DetailsSimulate Value="stages.Raw" OnChange="value => OnRaw(source, value)"/></LiveSwitch>
+			<LiveSwitch RouteId="@liveId" Preview="preview"><DetailsSimulate Value="stages.Raw" OnChange="value => OnRaw(source, value)"/></LiveSwitch>
 		}
 		@if (fine.Source is not IUnsupportedDto)
 		{
@@ -131,21 +134,22 @@
 	{
 		var source = RouteReading.Source(document, relative, AxisUse.Main, Work.Kinds);
 		var raw = source is null ? 0.0 : Raw(source);
-		var normalized = source is null ? double.NaN : AxisMath.Normalize(raw, source);
+		var isUnknown = LacksInput && source is not null && !IsMoved(source);
+		var normalized = source is null || isUnknown ? double.NaN : AxisMath.Normalize(raw, source);
 		var isOne = relative.Increase == relative.Decrease;
 		var isReset = relative.ResetWhileInputAtMinimum == true;
 		<p class="d note" id="route-note">@(isOne
 			? "The input says where the value of the game should be. Both ways go to one output: it rests in its center and is pushed up or down until the value is there."
 			: "The input says where the value of the game should be. One output is pushed to raise the value and the other to lower it, until the value is there.")</p>
 		<div class="stages parts" id="relative-parts" title="Where the simulated input says the value should be. How the outputs are pushed to get there depends on time, which only the running profile has.">
-			<div><div class="d small">Raw</div><div class="m">@DetailsText.Live(raw)</div></div>
+			<div><div class="d small">Raw</div><div class="m">@DetailsText.Live(isUnknown ? double.NaN : raw)</div></div>
 			<div><div class="d small">Normalized</div><div class="m">@DetailsText.Live(normalized)</div></div>
 			<div class="wide"><div class="d small">Goes to</div><div class="m live" id="relative-target">@DetailsText.Live(Target(relative, normalized))</div></div>
 		</div>
-		<LiveParts RouteId="@id" OutputText="DetailsText.Live"/>
+		<LiveParts RouteId="@liveId" OutputText="DetailsText.Live"/>
 		@if (source is not null)
 		{
-			<LiveSwitch RouteId="@id" Preview="preview"><DetailsSimulate Value="raw" OnChange="value => OnRaw(source, value)"/></LiveSwitch>
+			<LiveSwitch RouteId="@liveId" Preview="preview"><DetailsSimulate Value="raw" OnChange="value => OnRaw(source, value)"/></LiveSwitch>
 		}
 		@if (relative.Source is not IUnsupportedDto)
 		{
@@ -215,6 +219,12 @@
 	[Parameter, EditorRequired] public RouteDto Route { get; set; } = null!;
 	[Parameter, EditorRequired] public StageView View { get; set; } = null!;
 
+	/// <summary>The connected device doesn't have the input of the route, or one of them.</summary>
+	[Parameter] public bool LacksInput { get; set; }
+
+	/// <summary>Whether somebody has moved the slider that stands in for an input.</summary>
+	[Parameter, EditorRequired] public Func<AxisSourceDto, bool> IsMoved { get; set; } = null!;
+
 	/// <summary>Where the page pretends an input is, from -1 to 1.</summary>
 	[Parameter, EditorRequired] public Func<AxisSourceDto, double> Raw { get; set; } = null!;
 
@@ -261,7 +271,7 @@
 	{
 		if (source is null or IUnsupportedDto)
 		{
-			return new(double.NaN, double.NaN, double.NaN, double.NaN, double.NaN);
+			return AxisStages.Unknown;
 		}
 
 		var raw = Raw(source);

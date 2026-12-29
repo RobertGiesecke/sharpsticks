@@ -25,6 +25,11 @@ public static partial class ProfileValidator
 				{
 					CheckZone(CustomValueJson.ToElement(source.Settings), $"{path}.settings");
 				}
+
+				if (!knowsWindowInFront && FocusWarnings.AsksForFront(source))
+				{
+					Warning(FocusWarnings.StateCode, path, FocusWarnings.State(source.Inverted == true));
+				}
 			}
 		}
 

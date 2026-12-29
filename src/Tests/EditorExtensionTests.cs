@@ -102,6 +102,20 @@ public class EditorExtensionTests
 		Assert.Equal(text, ExtensionUses.Text([..paths.Select(static path => new CustomUse(path, "my.smooth", null))]));
 
 	[Fact]
+	public void ARefusedRemoval_CountsWhatIsShown_OrSaysWhereElse()
+	{
+		static ExtensionUse Use(string profile, string branch, params string[] paths) =>
+			new() { ProfileId = profile, Name = profile, Branch = branch, BranchName = branch, Paths = [..paths] };
+		static string Text(params ExtensionUse[] uses) => ExtensionUses.Refusal("My.Package", [..uses], "a", "main");
+
+		Assert.Equal("My.Package is still used by 1 route.", Text(Use("a", "main", "routes[3].modifier", "routes[3].modifiers[1]")));
+		Assert.Equal("My.Package is still used by 2 routes.", Text(Use("b", "main", "routes[0]"), Use("A", "main", "routes[0]", "routes[1]")));
+		Assert.Equal("My.Package is still used by another branch.", Text(Use("a", "try", "routes[0]")));
+		Assert.Equal("My.Package is still used by another profile.", Text(Use("b", "main", "routes[0]"), Use("b", "try", "routes[0]")));
+		Assert.Equal("My.Package is still used by 2 other profiles.", Text(Use("b", "main", "routes[0]"), Use("c", "main", "routes[0]")));
+	}
+
+	[Fact]
 	public void A_restored_version_keeps_the_packages_of_all_profiles()
 	{
 		var version = ProfileJson.Parse("""{ "formatVersion": 1, "id": "p-1", "packages": [ { "id": "Shared.Extensions", "version": "1.0.0-debug.3", "global": true } ] }""");

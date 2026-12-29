@@ -87,7 +87,7 @@ public sealed class ScriptCodeTests : IDisposable
 
 	private ProfileDocument Stored(JsonObject reply) => ProfileJson.Parse(_Store.Read(reply["profile"]!.GetValue<string>())!);
 
-	private static string?[] PackagesOfTypes(ProfileDocument document) =>
+	private static IEnumerable<string?> PackagesOfTypes(ProfileDocument document) =>
 		[..document.Routes!.Value.Select(static route => ((CustomModifierDto)((AxisRouteDto)route).Modifier!).Package)];
 
 	[Fact]

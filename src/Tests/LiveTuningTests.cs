@@ -259,9 +259,9 @@ public sealed class LiveTuningTests : IDisposable
 
 		runtime.TryTune("c", curve with { Max = 0.4 });
 		runtime.TryTune("b", blend with { FactorHigh = 0.8 });
-		var before = GC.GetAllocatedBytesForCurrentThread();
+		var before = AllocatedBytes.Start();
 		_Runtime!.ProcessFrame();
-		var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+		var allocated = AllocatedBytes.Since(before);
 
 		Assert.Equal(0, allocated);
 	}

@@ -91,6 +91,24 @@ public sealed class RunnerSteeringTests
 	}
 
 	[Fact]
+	public void ASystemThatCanNotTellWhichWindowIsInFront_SaysSo_AndStillSaysWhichProgramRuns()
+	{
+		using var system = new FakeHostInput { KnowsWindowInFront = false };
+		using var watch = new HostProgramWatch(system);
+		using var changed = new AutoResetEvent(false);
+		watch.Changed += () => changed.Set();
+		Assert.False(watch.FocusKnown);
+
+		watch.Watch(["Game.exe"]);
+		system.SetProcess("Game.exe", running: true, focused: true);
+		Assert.True(changed.WaitOne(_Patience));
+
+		Assert.True(watch.IsRunning("Game.exe"));
+		// The system's condition for "in front" holds while the program runs. Nothing is in front for the app then.
+		Assert.False(watch.IsFocused("Game.exe"));
+	}
+
+	[Fact]
 	public void WithoutSuchConditions_FocusIsUnknown_AndNothingRuns()
 	{
 		using var system = new FakeHostInput { Supported = false };

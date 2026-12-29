@@ -28,10 +28,13 @@ public sealed class ListenPlugs<T> : IDisposable
 	/// <param name="settle">Not set: <see cref="Settle"/>.</param>
 	public ListenPlugs(IJoystickDeviceFactory<T> factory, TimeSpan? settle = null) => (_Factory, _Settle) = (factory, settle ?? Settle);
 
+	/// <summary>What is never opened. Null for none.</summary>
+	public IgnoredHardware? Ignored { get; init; }
+
 	/// <summary>What is open now.</summary>
 	public IReadOnlyList<T> Devices => _Open;
 
-	/// <summary>Opens everything that is connected, and begins to watch. A system that can't tell when devices change keeps these.</summary>
+	/// <summary>Opens everything that is connected and not ignored, and begins to watch. A system that can't tell when devices change keeps these.</summary>
 	public IReadOnlyList<T> Open()
 	{
 		// First, so that nothing that is plugged in while the devices are opened is missed.
@@ -41,10 +44,32 @@ public sealed class ListenPlugs<T> : IDisposable
 			_Watcher.DevicesMayHaveChanged += Hint;
 		}
 
-		using var devices = _Factory.EnumerateConnectedInputDevices();
-		_Open.AddRange(devices);
+		if (Ignored is null)
+		{
+			using var devices = _Factory.EnumerateConnectedInputDevices();
+			_Open.AddRange(devices);
+		}
+		else
+		{
+			var there = Listed();
+			using var devices = _Factory.OpenInputDevices(identity => IsListed(there, identity));
+			_Open.AddRange(devices);
+		}
+
 		return _Open;
 	}
+
+	private ImmutableArray<AvailableInputDevice> Listed()
+	{
+		var there = _Factory.EnumerateAvailableInputs();
+		return Ignored?.Without(there, static device => new()
+		{
+			ProductName = device.ProductName, ProductGuid = device.ProductGuid, InstanceGuid = device.InstanceGuid, FormerInstanceGuid = device.FormerInstanceGuid,
+		}) ?? there;
+	}
+
+	private static bool IsListed(ImmutableArray<AvailableInputDevice> there, InputDeviceIdentity identity) =>
+		there.Any(listed => (listed.ProductGuid, listed.InstanceGuid) == (identity.ProductGuid, identity.InstanceGuid));
 
 	private void Hint() => Volatile.Write(ref _IsHinted, 1);
 
@@ -65,7 +90,7 @@ public sealed class ListenPlugs<T> : IDisposable
 		}
 
 		_LookAt = null;
-		var there = _Factory.EnumerateAvailableInputs();
+		var there = Listed();
 		var hasChanged = false;
 		for (var index = _Open.Count - 1; index >= 0; index--)
 		{
@@ -81,7 +106,7 @@ public sealed class ListenPlugs<T> : IDisposable
 		var missing = there.Count(listed => !IsOpen(listed.ProductGuid, listed.InstanceGuid));
 		if (missing > 0)
 		{
-			using var opened = _Factory.OpenInputDevices(identity => !IsOpen(identity.ProductGuid, identity.InstanceGuid));
+			using var opened = _Factory.OpenInputDevices(identity => !IsOpen(identity.ProductGuid, identity.InstanceGuid) && (Ignored is null || IsListed(there, identity)));
 			foreach (var device in opened)
 			{
 				_Open.Add(device);

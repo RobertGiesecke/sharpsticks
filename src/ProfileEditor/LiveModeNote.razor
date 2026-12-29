@@ -1,18 +1,24 @@
 @* The right end of a line in the mode tree: "live" for the mode the running profile is in. *@
+@* Without a run no mode is live. Its inputs can be read all the same, and then "hold" is lit while the button of that mode is pressed. *@
 @inherits LivePart
-@if (_IsLive)
+@if (_IsLive && IsRunning)
 {
 	<span class="m live">live</span>
 }
 else
 {
-	<span class="m d">@Note</span>
+	<span class="m @(_IsLive && IsHeld ? "live" : "d")">@Note</span>
 }
 
 @code {
 	private bool _IsLive;
 
 	[Parameter, EditorRequired] public string LayerId { get; set; } = null!;
+
+	[Parameter] public bool IsRunning { get; set; }
+
+	/// <summary>A button holds the mode, which the note says.</summary>
+	[Parameter] public bool IsHeld { get; set; }
 
 	/// <summary>What the line says otherwise.</summary>
 	[Parameter] public string? Note { get; set; }

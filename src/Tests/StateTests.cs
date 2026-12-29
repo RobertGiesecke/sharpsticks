@@ -393,13 +393,13 @@ public sealed class StateTests : IDisposable
 			Change(frame);
 		}
 
-		var before = GC.GetAllocatedBytesForCurrentThread();
+		var before = AllocatedBytes.Start();
 		for (var frame = 0; frame < 200; frame++)
 		{
 			Change(frame);
 		}
 
-		Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+		Assert.Equal(0, AllocatedBytes.Since(before));
 
 		void Change(int frame)
 		{

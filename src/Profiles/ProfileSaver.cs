@@ -15,7 +15,14 @@ public sealed class ProfileSaver : IDisposable
 	/// <summary>Does the work as any editor would. It has no page, so nobody ever greets it.</summary>
 	private readonly EditorSession _Editor;
 
+	/// <summary>How long closing waits for what is being saved. A build that doesn't end must not keep the app open.</summary>
+	private static readonly TimeSpan _LongestClose = TimeSpan.FromSeconds(5);
+
 	private readonly CancellationTokenSource _Closed = new();
+
+	/// <summary>One for each piece of work on another thread, and one until <see cref="Dispose"/>.</summary>
+	private readonly CountdownEvent _Work = new(1);
+
 	private readonly Lock _Gate = new();
 
 	/// <summary>The profiles that are being looked at. True if something has changed again in the meantime.</summary>
@@ -53,7 +60,15 @@ public sealed class ProfileSaver : IDisposable
 	private HashSet<string> Running() => _Store.List().Where(static profile => profile.IsRunning).Select(static profile => profile.Id).ToHashSet(ProfileIds.Comparer);
 
 	// On another thread: whoever starts and stops profiles must not wait for files.
-	private void OnStatus() => _ = Task.Run(() =>
+	private void OnStatus()
+	{
+		if (_Work.TryAddCount())
+		{
+			_ = Task.Run(LookAtStatus);
+		}
+	}
+
+	private void LookAtStatus()
 	{
 		try
 		{
@@ -66,9 +81,14 @@ public sealed class ProfileSaver : IDisposable
 					_Editor.NoteStart(profileId);
 				}
 
-				foreach (var profileId in before.Except(_Running, ProfileIds.Comparer))
+				// All that don't run, and not only those that ran at the last look: a profile that was started and
+				// stopped since then looks as if nothing had happened, and its edits would stay a draft.
+				foreach (var profile in _Store.List())
 				{
-					SettleSoon(profileId);
+					if (!_Running.Contains(profile.Id))
+					{
+						SettleSoon(profile.Id);
+					}
 				}
 			}
 		}
@@ -76,7 +96,11 @@ public sealed class ProfileSaver : IDisposable
 		{
 			Console.Error.WriteLine($"Can't save after a profile has started or stopped: {exception.Message}");
 		}
-	});
+		finally
+		{
+			_Work.Signal();
+		}
+	}
 
 	private void OnBuild(CustomBuildReport report)
 	{
@@ -101,6 +125,9 @@ public sealed class ProfileSaver : IDisposable
 				_Settling[profileId] = true;
 				return;
 			}
+
+			// Can't have ended: closing cancels under this lock first.
+			_Work.AddCount();
 		}
 
 		_ = Task.Run(() => SettleAsync(profileId));
@@ -129,6 +156,7 @@ public sealed class ProfileSaver : IDisposable
 				if (!_Settling[profileId])
 				{
 					_Settling.Remove(profileId);
+					_Work.Signal();
 					return;
 				}
 
@@ -194,6 +222,11 @@ public sealed class ProfileSaver : IDisposable
 
 		lock (_Gate)
 		{
+			if (_Closed.IsCancellationRequested)
+			{
+				return;
+			}
+
 			_Closed.Cancel();
 			foreach (var pause in _Pauses.Values)
 			{
@@ -203,6 +236,9 @@ public sealed class ProfileSaver : IDisposable
 			_Pauses.Clear();
 		}
 
+		// Else the app would end in the middle of writing a file.
+		_Work.Signal();
+		_Work.Wait(_LongestClose);
 		_Editor.Dispose();
 	}
 }

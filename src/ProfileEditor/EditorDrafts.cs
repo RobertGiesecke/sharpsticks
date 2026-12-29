@@ -118,6 +118,7 @@ public partial class Editor
 		}));
 		var (revision, document) = state.Stored!.Value;
 		var work = new Workspace(profileId, revision, document, state.Branch);
+		work.SetKnowsWindowInFront(_Automation?.FocusKnown ?? true);
 		if (state.HasDevicesPending && Runs(work))
 		{
 			// The game goes on with the devices it was started with. Another object of the same profile is what Apply counts.

@@ -6,7 +6,7 @@ using SharpSticks.Profiles;
 namespace SharpSticks.App;
 
 /// <summary>
-/// Listens with a process for each editor that asks: <c>sharpsticks listen</c>, see <see cref="ListenCommand"/>.
+/// Listens with a process for each editor that asks: <c>sharpsticks listen</c>, see <c>ListenCommand</c>.
 /// The process prints whole messages, which go to the page as they are.
 /// </summary>
 /// <param name="start">Starts the process with these arguments.</param>
@@ -28,13 +28,14 @@ internal sealed class ListenProcess(Func<string[], IRunnerProcess> start) : IInp
 
 	public static ListenProcess Of(string executable) => new(arguments => RunnerProcess.StartSelf(executable, arguments));
 
-	public void Start(object receiver, ImmutableArray<RuntimeControlKind> accept, Action<string> send)
+	public void Start(object receiver, ImmutableArray<RuntimeControlKind> accept, Action<string> send, IgnoredHardware? ignored = null)
 	{
 		Stop(receiver);
 		Child child;
 		try
 		{
-			child = new(start([Verb, string.Join(',', accept.Select(ListenMessages.NameOf))]));
+			var kinds = string.Join(',', accept.Select(ListenMessages.NameOf));
+			child = new(start(ignored is null ? [Verb, kinds] : [Verb, kinds, ignored.ToJson()]));
 		}
 		catch (Exception exception) when (exception is System.ComponentModel.Win32Exception or IOException or InvalidOperationException)
 		{

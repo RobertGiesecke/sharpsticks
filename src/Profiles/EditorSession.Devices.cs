@@ -219,17 +219,20 @@ public sealed partial class EditorSession
 			json.WriteString("message", message);
 		}
 
-		var devices = document?.Devices ?? ImmutableSortedDictionary<string, DeviceDto>.Empty;
-		if (document?.DeviceFile is { } name)
+		var devices = document switch
 		{
-			devices = WriteDeviceFile(json, document, name);
-		}
-
+			null => ImmutableSortedDictionary<string, DeviceDto>.Empty,
+			{ DeviceFile: { } name } => WriteDeviceFile(json, document, name),
+			_ => LoadedProfile.FromDocument(document).Devices,
+		};
 		var matches = DeviceMatch.Find(devices, list);
 		if (profileId is not null && list is not null)
 		{
+			// What the page ignores or adds counts at once, also while a profile that runs still has its old devices.
+			var edited = Edited(profileId);
 			// Before the list goes out, so that the page hears what happened and then sees it.
-			TellChanges(profileId, matches);
+			TellChanges(profileId, edited is null ? matches : [..matches.Where(match => match.Alias is not { } alias || !edited.Ignored.ContainsKey(alias))]);
+			matches = edited is null ? matches : DeviceMatch.Tell(matches, edited, list);
 		}
 
 		json.WritePropertyName("devices");
@@ -255,7 +258,8 @@ public sealed partial class EditorSession
 		string? IdOf(uint slot) => outputs.FirstOrDefault(output => output.Value.DeviceId == slot).Key;
 	}
 
-	/// <summary>The shared file with what is in it, because the page has no other way to get it.</summary>
+	/// <summary>The library with what is in it, without what the profile has otherwise.</summary>
+	/// <returns>The devices as they are in effect.</returns>
 	private ImmutableSortedDictionary<string, DeviceDto> WriteDeviceFile(Utf8JsonWriter json, ProfileDocument document, string name)
 	{
 		json.WriteStartObject("deviceFile");
@@ -277,7 +281,7 @@ public sealed partial class EditorSession
 			{
 				FormatVersion = ProfileDocument.CurrentFormatVersion,
 				FileKind = DeviceFileDocument.DevicesFileKind,
-				Devices = devices,
+				Devices = store.ReadDeviceFile(name).Devices,
 			}));
 		}
 		catch (ProfileException exception)

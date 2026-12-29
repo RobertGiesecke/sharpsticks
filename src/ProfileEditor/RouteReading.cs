@@ -287,6 +287,19 @@ public static class RouteReading
 	public static RouteDto WithRange(ProfileDocument document, RouteDto route, AxisMode? mode, string path = AxisUse.Main) => WithSource(route, path, source =>
 		source with { Mode = mode, Base = AxisReading.RestingEnd(document.Devices, source) is null ? null : AxisBase.Raw });
 
+	/// <summary>The axis whose position a running profile reports for the route. Null for a route that reads a button.</summary>
+	public static AxisSourceDto? InputAxis(RouteDto route) => route switch
+	{
+		AxisRouteDto axis => axis.Source,
+		ZonesRouteDto zones => zones.Source,
+		AxisToMouseRouteDto mouse => mouse.Source,
+		AxisToScrollRouteDto scroll => scroll.Source,
+		MergedAxisRouteDto merged => merged.First.Source,
+		FineAxisRouteDto fine => fine.Source,
+		AbsoluteRelativeRouteDto relative => relative.Source,
+		_ => null,
+	};
+
 	/// <summary>Takes the range from where the axis rests. A route without other settings then says nothing about it.</summary>
 	public static RouteDto WithRangeOfAxis(ProfileDocument document, RouteDto route, string path = AxisUse.Main) =>
 		WithChoice(document, null, WithSource(route, path, static source => source with { Mode = null, Base = null }));
@@ -431,8 +444,14 @@ public static class RouteReading
 
 	/// <summary>What another resting position of an axis does to the routes and levers that read it. Null if nothing.</summary>
 	/// <param name="asks">Some need a choice now.</param>
-	public static string? Describe(ProfileDocument before, ProfileDocument after, string device, Axis axis, out bool asks)
+	public static string? Describe(ProfileDocument before, ProfileDocument after, string device, Axis axis, out bool asks) =>
+		Describe(before, after, device, [axis], out asks);
+
+	/// <summary>The same for several axes of a device that are set at once.</summary>
+	public static string? Describe(ProfileDocument before, ProfileDocument after, string device, ImmutableArray<Axis> axes, out bool asks)
 	{
+		var (on, it, end) = axes.Length == 1 ? ("this axis", "it", "its resting end") : ("these axes", "them", "their resting ends");
+
 		// Only the axis differs, so both lists have the same uses in the same order.
 		var uses = UsesOf(before).Zip(UsesOf(after), static (old, now) => (Old: old.Reading, Now: now.Reading, now.IsLever)).ToList();
 		var missing = Count(uses.Where(static use => use.Now.IsChoiceMissing));
@@ -441,10 +460,10 @@ public static class RouteReading
 		asks = missing.Count > 0;
 		string?[] parts =
 		[
-			from.Count > 0 ? $"{from.Text} on this axis now {(from.Count == 1 ? "reads" : "read")} it from its resting end." : null,
-			raw.Count > 0 ? $"{raw.Text} on this axis now {(raw.Count == 1 ? "reads" : "read")} its raw travel." : null,
-			missing.Count == 1 ? $"{missing.Text} on this axis has settings of its own. Choose how it reads it."
-				: missing.Count > 1 ? $"{missing.Text} on this axis have settings of their own. Choose how they read it."
+			from.Count > 0 ? $"{from.Text} on {on} now {(from.Count == 1 ? "reads" : "read")} {it} from {end}." : null,
+			raw.Count > 0 ? $"{raw.Text} on {on} now {(raw.Count == 1 ? "reads" : "read")} {(axes.Length == 1 ? "its" : "their")} raw travel." : null,
+			missing.Count == 1 ? $"{missing.Text} on {on} has settings of its own. Choose how it reads {it}."
+				: missing.Count > 1 ? $"{missing.Text} on {on} have settings of their own. Choose how they read {it}."
 				: null,
 		];
 		return string.Join(' ', parts.OfType<string>()) is { Length: > 0 } text ? text : null;
@@ -458,7 +477,7 @@ public static class RouteReading
 					.Concat((document.Curves?.Keys ?? []).SelectMany(id => SharedInnerUses(document, id)))
 					.Where(IsMeant).Select(static use => (use.Reading, true)));
 
-		bool IsMeant(AxisUse use) => use.Input.Source.Axis == axis && ProfileIds.Comparer.Equals(use.Input.Source.Device, device);
+		bool IsMeant(AxisUse use) => axes.Contains(use.Input.Source.Axis) && ProfileIds.Comparer.Equals(use.Input.Source.Device, device);
 
 		static (int Count, string Text) Count(IEnumerable<(AxisReading Old, AxisReading Now, bool IsLever)> uses)
 		{

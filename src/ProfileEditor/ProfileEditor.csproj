@@ -7,6 +7,9 @@
         <PublishAot>false</PublishAot>
         <IsAotCompatible>false</IsAotCompatible>
         <GenerateDocumentationFile>false</GenerateDocumentationFile>
+        <!-- BL0016: the page's own script is always there, no connection to a server can break in between.
+             BL0012: some of these methods are also called from outside of an event of their component. -->
+        <NoWarn>$(NoWarn);BL0012;BL0016</NoWarn>
         <!-- The browser's runtime doesn't run methods compiled as runtime-async. -->
         <Features>$(Features.Replace('runtime-async=on', ''))</Features>
         <OverrideHtmlAssetPlaceholders>true</OverrideHtmlAssetPlaceholders>

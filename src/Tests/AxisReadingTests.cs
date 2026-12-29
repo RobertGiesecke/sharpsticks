@@ -417,6 +417,19 @@ public sealed class AxisReadingTests
 		Assert.Equal(AxisBase.Axis, Assert.Single(RouteReading.InnerUses(after, after.Routes!.Value[0])).Input.Source.Base);
 	}
 
+	/// <summary>"Set all as detected": one text for all axes, with each route counted once.</summary>
+	[Fact]
+	public void SeveralRestingPositionsAtOnce_SayTogetherWhatAsks()
+	{
+		var before = ProfileJson.Parse(Json(Zones().Replace("\"roll\"", "\"zoom\"").Replace("\"axis\": \"x\"", "\"axis\": \"z\"") + ", " + AxisRoute("own", source: "y", target: "y", extra: ", \"scale\": 0.5")
+			+ ", " + AxisRoute("plain", source: "z", target: "x")));
+		var after = DevicesEdits.SetNeutral(DevicesEdits.SetNeutral(before, "stick", InputAbstractions.Axis.Z, new() { Kind = NeutralKind.Min }), "stick", InputAbstractions.Axis.Y, new() { Kind = NeutralKind.Min });
+
+		Assert.Equal("1 route on these axes now reads them from their resting ends. 2 routes on these axes have settings of their own. Choose how they read them.",
+			RouteReading.Describe(before, after, "stick", [InputAbstractions.Axis.Z, InputAbstractions.Axis.Y], out var asks));
+		Assert.True(asks);
+	}
+
 	[Fact]
 	public void AnotherRestingPosition_SaysWhatFollowsAndWhatAsks()
 	{

@@ -6,7 +6,17 @@ namespace SharpSticks.ProfileEditor;
 
 /// <summary>A setting that has another value in one state of a profile than in an earlier one.</summary>
 /// <param name="Before">Null if the two values can't be told apart in a few words.</param>
-public sealed record ChangedSetting(string Name, string? Before, string After);
+public sealed record ChangedSetting(string Name, string? Before, string After)
+{
+	/// <summary>The setting is a line of its own that the item got (true) or lost (false), such as a block of a mode. <see cref="After"/> is empty then.</summary>
+	public bool? IsAdded { get; init; }
+
+	/// <summary>
+	/// The value here, for a setting of another branch that was also changed here. <see cref="Before"/> is then what both
+	/// started with. Null for all others.
+	/// </summary>
+	public string? Here { get; init; }
+}
 
 public enum ItemChange
 {
@@ -50,14 +60,18 @@ public static class VersionChanges
 	];
 
 	/// <param name="work">For the places and cards, which are about the profile as it is now.</param>
-	public static ImmutableArray<ChangedItem> Compare(Workspace work, ProfileDocument before, ProfileDocument after)
+	/// <param name="origin">
+	/// For what another branch would change here: the state that both started with. A setting that was changed on both
+	/// sides then says all three values.
+	/// </param>
+	public static ImmutableArray<ChangedItem> Compare(Workspace work, ProfileDocument before, ProfileDocument after, ProfileDocument? origin = null)
 	{
 		var texts = new Lazy<HashSet<string>>(() => References(work.Document));
 		return
 		[
 			..ProfileDiff.Compare(before, after)
 				.GroupBy(static change => KeyOf(change))
-				.Select(group => Item(work, before, after, group.Key, [..group], texts))
+				.Select(group => Item(work, before, after, origin, group.Key, [..group], texts))
 				.OrderBy(static item => Order(item.Key.Part)),
 		];
 	}
@@ -81,7 +95,7 @@ public static class VersionChanges
 		return at < 0 ? Kinds.Length : at;
 	}
 
-	private static ChangedItem Item(Workspace work, ProfileDocument before, ProfileDocument after, (string Part, string Id) key, ImmutableArray<ProfileChange> changes, Lazy<HashSet<string>> used)
+	private static ChangedItem Item(Workspace work, ProfileDocument before, ProfileDocument after, ProfileDocument? origin, (string Part, string Id) key, ImmutableArray<ProfileChange> changes, Lazy<HashSet<string>> used)
 	{
 		var (part, id) = key;
 		var whole = changes.FirstOrDefault(static change => change.Path.Length == 2 && !change.IsOrder);
@@ -103,7 +117,7 @@ public static class VersionChanges
 				_ => ChangeText.Of(after, before, changes[0]).Item,
 			},
 			Change = kind,
-			Settings = kind == ItemChange.Edited ? [..changes.Select(change => Setting(before, after, change))] : [],
+			Settings = kind == ItemChange.Edited ? [..changes.SelectMany(change => Settings(before, after, origin, change))] : [],
 			Subject = subject,
 			Place = part switch
 			{
@@ -120,7 +134,14 @@ public static class VersionChanges
 		};
 	}
 
-	private static ChangedSetting Setting(ProfileDocument before, ProfileDocument after, ProfileChange change)
+	private static IEnumerable<ChangedSetting> Settings(ProfileDocument before, ProfileDocument after, ProfileDocument? origin, ProfileChange change) =>
+		change.Path is ["layers", var mode, "blocks"] && ChangeWords.Blocks(before, after, mode) is { IsEmpty: false } blocks
+			? blocks.Select(static block => block.IsAdded is null
+				? new ChangedSetting(block.Text, block.Before, block.After ?? string.Empty)
+				: new ChangedSetting(block.Text, null, string.Empty) { IsAdded = block.IsAdded })
+			: [Setting(before, after, origin, change)];
+
+	private static ChangedSetting Setting(ProfileDocument before, ProfileDocument after, ProfileDocument? origin, ProfileChange change)
 	{
 		var name = change.Path.Length == 1 ? "Name" : ChangeText.Of(after, before, change).Setting;
 		if (change.IsOrder)
@@ -134,6 +155,14 @@ public static class VersionChanges
 		}
 
 		var (was, now) = (ChangeText.Value(before, change.Path, change.Before), ChangeText.Value(after, change.Path, change.After));
+
+		// Changed here too, and to something else. Where the other side only has what both started with, taking it over undoes the change here, which the two values say.
+		if (origin is not null && ProfileDiff.Value(origin, change.Path) is var start && start != change.Before && start != change.After
+		    && ChangeText.Value(origin, change.Path, start) is var first && first != now)
+		{
+			return new(name, first, now) { Here = was };
+		}
+
 		return was == now ? new(name, null, "changed") : new(name, was, now);
 	}
 

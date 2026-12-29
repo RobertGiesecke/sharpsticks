@@ -108,13 +108,13 @@ public partial class Editor
 		var work = _Work!;
 		if (!ProfileIds.Comparer.Equals(asked.Profile, work.ProfileId))
 		{
-			work.Say(ProfileIsGone);
+			work.Say(ProfileIsGone, NoticeKind.Bad);
 		}
 		else if (!PlaceText.Nearest(work, asked).IsSame(asked)
 		         || asked is { Tab: EditorTab.Inputs or EditorTab.Outputs, Group: { } group, Origin: { } origin }
 		         && !(asked.Tab == EditorTab.Inputs ? ControlsModel.Inputs(work) : ControlsModel.Outputs(work)).Any(controls => controls.Id == group && controls.Lines.Any(line => line.Origin == origin)))
 		{
-			work.Say(PlaceIsGone);
+			work.Say(PlaceIsGone, NoticeKind.Bad);
 		}
 	}
 
@@ -237,7 +237,7 @@ public partial class Editor
 		try
 		{
 			// It was about the place before this one.
-			if (_Work!.Notice is ProfileIsGone or PlaceIsGone)
+			if (_Work!.Notice?.Text is ProfileIsGone or PlaceIsGone)
 			{
 				_Work.Say(null);
 			}
@@ -361,7 +361,12 @@ public partial class Editor
 	}
 
 	/// <summary>Goes to a place and puts the cursor into a field there.</summary>
-	private async Task GoToFieldAsync(Place place, string? field, bool isName = false, Action? arrived = null)
+	/// <param name="place">The place.</param>
+	/// <param name="field">The id of the field. Null for none.</param>
+	/// <param name="isName">What is in the field gets selected.</param>
+	/// <param name="marks">Shows for a moment which field it is, for somebody who doesn't know what to look for.</param>
+	/// <param name="arrived">Called when the place is shown, before the field is looked for.</param>
+	private async Task GoToFieldAsync(Place place, string? field, bool isName = false, bool marks = false, Action? arrived = null)
 	{
 		_FieldToFocus = field;
 		try
@@ -374,7 +379,14 @@ public partial class Editor
 				_FocusNext = null;
 				StateHasChanged();
 				await Task.Yield();
-				ModeDom.Focus(Js, field, isName);
+				if (!marks)
+				{
+					ModeDom.Focus(Js, field, isName);
+				}
+				else if (!ModeDom.ArriveAt(Js, field))
+				{
+					FocusList();
+				}
 			}
 		}
 		finally
@@ -540,6 +552,13 @@ public partial class Editor
 		}
 
 		_IsShiftAlone = false;
+		// In a window above the settings, it only closes that window.
+		if (args.Key == "Escape" && _ShowSettings && ModeDom.IsFrom(Js, "#settings, #settings *, #frame, body"))
+		{
+			CloseSettings();
+			return;
+		}
+
 		if (args is { Key: "Insert", AltKey: false, CtrlKey: false, ShiftKey: false, MetaKey: false, Repeat: false })
 		{
 			// With Shift it pastes. The windows of the other pickers let some keys through, and in a field it is a key of the field.
@@ -879,6 +898,11 @@ public partial class Editor
 		yield return Do("Add route…", $"to {ModeTree.Name(work.Layer)}", AddRoute, "Insert");
 		yield return Do(_ShowSettings ? "Close the settings" : "Settings", "of SharpSticks, for all profiles: which profile goes first", _ShowSettings ? CloseSettings : ShowSettings);
 		yield return Do("Settings: sound", "when two profiles want to run and one has to be chosen", () => ShowSettingsAt("settings-order"));
+		if (_App.Settings.Current is { StartsAtLogin: not null })
+		{
+			yield return Do("Settings: start at login", "whether SharpSticks starts with this PC", () => ShowSettingsAt("settings-login"));
+		}
+
 		yield return Do("Settings: versions to keep", "how many stay on each branch", () => ShowSettingsAt("settings-versions"));
 		yield return Do("Settings: folders with packages", "for extensions on this PC", () => ShowSettingsAt("settings-folders"));
 		yield return Do("Settings: open code with", "which program opens your own extensions, such as Rider or VS Code", () => ShowSettingsAt("settings-code"));
@@ -911,7 +935,7 @@ public partial class Editor
 		}
 
 		yield return Do("Save a version…", $"of {work.Document.Name}", AskForVersion);
-		yield return Do("Export as C#…", work.Document.Name, () => ExportScriptAsync(work.Document));
+		yield return Do("Export as C#…", $"{work.Document.Name}", () => ExportScriptAsync(work.Document));
 		yield return Do("Start a new branch from now…", $"of {work.Document.Name}", () => _Branches?.AskNew());
 		var here = BranchName(OpenProfile, work.Branch);
 		foreach (var branch in (OpenProfile?.Branches).OrEmpty().Where(branch => branch.Id != work.Branch))
@@ -1067,7 +1091,14 @@ public partial class Editor
 			return;
 		}
 
-		await GoToFieldAsync(place, AxisUse.FieldOf(problem) ?? CustomText.FieldOf(problem), arrived: () =>
+		var document = _Work!.Document;
+		if (ProblemField.IsPrecision(problem) is { } isPrecision)
+		{
+			PaneSelection.Of(_Work).ShowsPrecision = isPrecision;
+		}
+
+		var route = document.Routes.OrEmpty().FirstOrDefault(route => route.Id == place.Route);
+		await GoToFieldAsync(place, ProblemField.Of(document, problem, place.Mode, route), marks: true, arrived: () =>
 		{
 			if (CustomSteps.Of(_Work!.Document, problem) is { } step)
 			{

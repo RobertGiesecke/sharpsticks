@@ -1,10 +1,11 @@
 @* In the header: the mode the running profile is in, or that only its inputs are read. Its content is what stands there otherwise. *@
+@* Only what runs is in a mode. Values can come without that: made-up ones, or the last ones of a profile that has just stopped. *@
 @inherits LivePart
 @if (Values is { IsWatch: true } && !IsRunning)
 {
 	<text>Not running · <span class="live" id="inputs-live" title="The devices of this profile are read, but nothing goes to the game.">inputs live</span></text>
 }
-else if (Values is { IsWatch: false, Mode: { } mode })
+else if (IsRunning && Values is { IsWatch: false, Mode: { } mode })
 {
 	<text>Live mode: <span class="live" id="live-mode"><CardText Of="new CardSubject.Mode(mode)">@ModeTree.Name(Layers, mode)</CardText></span></text>
 }

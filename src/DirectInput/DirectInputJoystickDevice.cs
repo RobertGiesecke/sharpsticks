@@ -16,6 +16,7 @@ public sealed unsafe class DirectInputJoystickDevice : JoystickDevice,
 
 	/// <summary>How many hats the device has. DirectInput leaves the others at 0, which would read as "up".</summary>
 	private readonly int _Hats;
+	private readonly UInt128 _Buttons;
 	private bool _Disposed;
 
 	public static DirectInputJoystickDeviceFactory Factory => DirectInputJoystickDeviceFactory.Instance;
@@ -32,9 +33,11 @@ public sealed unsafe class DirectInputJoystickDevice : JoystickDevice,
 		ImmutableArray<Axis> physicalAxes,
 		FrozenDictionary<Axis, AxisRange> axisRanges,
 		int hats,
+		UInt128 buttons,
 		WaitHandle dataAvailable)
 	{
 		_Hats = hats;
+		_Buttons = buttons;
 		DeviceId = deviceId;
 		InstanceGuid = info.InstanceGuid;
 		ProductGuid = info.ProductGuid;
@@ -47,6 +50,9 @@ public sealed unsafe class DirectInputJoystickDevice : JoystickDevice,
 		DataAvailable = dataAvailable;
 		_AxisDecoderKinds = new(physicalAxes.Length);
 	}
+
+	/// <summary>The device numbers its buttons itself and can leave numbers out, so their count doesn't say it.</summary>
+	public override bool HasButton(int number) => number is >= 1 and <= 128 && (_Buttons >> (number - 1) & 1) != 0;
 
 	public override void Dispose()
 	{
@@ -233,6 +239,7 @@ public sealed unsafe class DirectInputJoystickDevice : JoystickDevice,
 				],
 				axisRanges.ToFrozenDictionary(),
 				Hats(objectInfos).Count(),
+				Buttons(objectInfos),
 				dataAvailable
 			);
 		}
@@ -325,9 +332,7 @@ public sealed unsafe class DirectInputJoystickDevice : JoystickDevice,
 			);
 		}
 
-		foreach (var button in objects.Where(objectInfo => objectInfo.TypeGuid == DirectInputNative.GuidButton)
-			         .OrderBy(objectInfo => DirectInputNative.GetInstance(objectInfo.Type))
-			         .Take(128))
+		foreach (var button in ButtonObjects(objects))
 		{
 			var index = DirectInputNative.GetInstance(button.Type);
 			objectFormats.Add(
@@ -368,6 +373,18 @@ public sealed unsafe class DirectInputJoystickDevice : JoystickDevice,
 		objects.Where(static objectInfo => objectInfo.TypeGuid == DirectInputNative.GuidPov)
 			.OrderBy(static objectInfo => DirectInputNative.GetInstance(objectInfo.Type))
 			.Take(HatStates.MaxHats);
+
+	private static IEnumerable<DirectInputDeviceObjectInfo> ButtonObjects(IEnumerable<DirectInputDeviceObjectInfo> objects) =>
+		objects.Where(static objectInfo => objectInfo.TypeGuid == DirectInputNative.GuidButton)
+			.OrderBy(static objectInfo => DirectInputNative.GetInstance(objectInfo.Type))
+			.Take(128);
+
+	/// <summary>The numbers of the buttons that the state has a place for: the lowest bit is button 1.</summary>
+	private static UInt128 Buttons(IEnumerable<DirectInputDeviceObjectInfo> objects) =>
+		ButtonObjects(objects)
+			.Select(static button => DirectInputNative.GetInstance(button.Type))
+			.Where(static index => index < 128)
+			.Aggregate(UInt128.Zero, static (buttons, index) => buttons | UInt128.One << index);
 
 	private static bool IsAxisObject(DirectInputDeviceObjectInfo objectInfo)
 	{

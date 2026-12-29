@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using System.Text.Json;
+using SharpSticks.InputSynthesis.Mouse;
 using SharpSticks.Profiles;
 
 namespace SharpSticks.ProfileEditor;
@@ -24,6 +25,79 @@ public enum ListenState
 	Failed,
 }
 
+/// <summary>Where keys and clicks go right now.</summary>
+public enum PageFocus
+{
+	/// <summary>To another window.</summary>
+	Away,
+
+	/// <summary>To this page: to the window that listens and its own text field.</summary>
+	Page,
+
+	/// <summary>To a field of this page that is not the listening window's own, where somebody types or chooses.</summary>
+	OtherField,
+}
+
+/// <summary>The keys that were down when another one was pressed.</summary>
+[Flags]
+public enum ListenHeld
+{
+	None = 0,
+	Alt = 1,
+
+	/// <summary>The Windows key.</summary>
+	System = 2,
+	Ctrl = 4,
+}
+
+/// <summary>
+/// Which presses of keys and mouse buttons are answers while the app listens. The app hears every key of the PC
+/// and can't tell whose it is, so the page decides by where its focus is.
+/// </summary>
+public static class ListenRule
+{
+	/// <summary>
+	/// Whether a press counts. Never: the Windows key and what is pressed with it, and what is pressed with Alt, because
+	/// those change windows. In another window everything else counts. In this page (design, open point 6: "keys and
+	/// mouse actions should be shown") a key counts too, but not while somebody types in a field that is not the
+	/// listening window's own, and not what the page or the browser uses itself: Tab, Enter, Escape, the arrows, F2,
+	/// and everything with Ctrl (Ctrl+K, Ctrl+Z, Ctrl+Y, Ctrl+F and the browser's own). Of the mouse, the right and
+	/// the middle button count in this page: the left one presses what is under it, and the two at the side go
+	/// back and forward.
+	/// </summary>
+	/// <param name="control">A key or a mouse button.</param>
+	/// <param name="focus">Where keys and clicks went when it was pressed.</param>
+	/// <param name="held">What else was down then.</param>
+	public static bool Counts(RuntimeControl control, PageFocus focus, ListenHeld held = ListenHeld.None)
+	{
+		var isKey = control.Kind == RuntimeControlKind.Key;
+		if (IsSystem(control) || isKey && held.HasFlag(ListenHeld.System) || isKey && !IsAlt(control) && held.HasFlag(ListenHeld.Alt))
+		{
+			return false;
+		}
+
+		return focus switch
+		{
+			PageFocus.Away => true,
+			PageFocus.OtherField => false,
+			_ when !isKey => control.Number is (int)NamedMouseButton.Right or (int)NamedMouseButton.Middle,
+			_ => !IsPagesOwn(control.Number) && (IsCtrl(control) || !held.HasFlag(ListenHeld.Ctrl)),
+		};
+	}
+
+	/// <summary>The keys that mean something in every window of the page that listens, by their HID usage: Enter (also of the number pad), Escape, Tab, F2 and the arrows.</summary>
+	public static bool IsPagesOwn(int usage) => usage is 0x28 or 0x29 or 0x2B or 0x3B or 0x58 or (>= 0x4F and <= 0x52);
+
+	// The keys that change windows with another one: Alt with Tab or Escape, and the Windows key with nearly everything.
+	internal static bool IsAlt(RuntimeControl control) => control is { Kind: RuntimeControlKind.Key, Number: 0xE2 or 0xE6 };
+	internal static bool IsSystem(RuntimeControl control) => control is { Kind: RuntimeControlKind.Key, Number: 0xE3 or 0xE7 };
+	internal static bool IsCtrl(RuntimeControl control) => control is { Kind: RuntimeControlKind.Key, Number: 0xE0 or 0xE4 };
+	internal static bool IsShift(RuntimeControl control) => control is { Kind: RuntimeControlKind.Key, Number: 0xE1 or 0xE5 };
+
+	/// <summary>Ctrl, Shift, Alt and the Windows key, left and right.</summary>
+	internal static bool IsModifier(RuntimeControl control) => control is { Kind: RuntimeControlKind.Key, Number: >= 0xE0 and <= 0xE7 };
+}
+
 /// <summary>
 /// Asks the app to listen on every connected device, whether the profile knows it or not, and keeps what
 /// reacted (library design, "Listen rules"). One for each window that listens; disposing it ends the listening.
@@ -31,7 +105,7 @@ public enum ListenState
 public sealed class ListenClient : IDisposable
 {
 	private readonly HostConnection _Host;
-	private readonly Func<bool> _HasFocus;
+	private readonly Func<PageFocus> _Focus;
 	private readonly IDisposable[] _Listeners;
 	private readonly List<HeardControl> _Heard = [];
 
@@ -39,7 +113,7 @@ public sealed class ListenClient : IDisposable
 	private readonly Dictionary<int, (int Presses, int Shown)> _Presses = [];
 
 	// Presses of keys and mouse buttons that may still turn out to be the page's own, or the way to it.
-	private readonly List<(ListenCandidate Candidate, int Count, TimeSpan At)> _Waiting = [];
+	private readonly List<(ListenCandidate Candidate, int Count, TimeSpan At, bool InPage)> _Waiting = [];
 
 	// The keys that are down, by usage, and when the others were let go.
 	private readonly HashSet<int> _Down = [];
@@ -52,9 +126,9 @@ public sealed class ListenClient : IDisposable
 	private bool _IsOver;
 
 	/// <summary>
-	/// A key or a mouse button counts only if the page had no focus for this long before it went down and gets
-	/// none for this long after: a click on another window is heard a moment after the focus is gone, and the click or
-	/// the keys that bring somebody back are heard before the focus is here.
+	/// A key or a mouse button counts only if the focus didn't come to the page or leave it for this long before it
+	/// went down, and doesn't for this long after: a click on another window is heard a moment after the focus is
+	/// gone, and the click or the keys that bring somebody back are heard before the focus is here.
 	/// </summary>
 	public static readonly TimeSpan FocusPause = TimeSpan.FromMilliseconds(300);
 
@@ -62,22 +136,21 @@ public sealed class ListenClient : IDisposable
 	public static readonly TimeSpan SwitchPause = TimeSpan.FromMilliseconds(100);
 
 	/// <param name="host">The app.</param>
-	/// <param name="hasFocus">
-	/// Whether keys and clicks go to this page right now. The app can't tell them from others, so a key or a
-	/// mouse button that goes down then is the page's own and no answer (design, "Listening": "Ignore clicks and
-	/// keys that come from the editor page itself").
+	/// <param name="focus">
+	/// Where keys and clicks go right now. The app can't tell the page's from others, so <see cref="ListenRule"/>
+	/// decides by this which ones are answers.
 	/// </param>
-	/// <param name="clock">Any clock that only goes forward. Then <see cref="Settle"/> has to be called by whoever owns it. Null: the system's, and it looks by itself.</param>
-	// Keys and mouse buttons count while another window has the focus, and not while the page has it. The design says so
-	// twice: "Ignore clicks and keys that come from the editor page itself" ("Listening") and "Keyboard keys don't
-	// count while the filter box has the focus" (input pickers).
+	/// <param name="clock">Any clock that only goes forward. Then <see cref="Settle()"/> has to be called by whoever owns it. Null: the system's, and it looks by itself.</param>
+	// Keys and mouse buttons count in another window and in the page (design, open point 6, and the prototype), except
+	// for what the page uses itself. The older lines of the design that say otherwise ("Ignore clicks and keys that come
+	// from the editor page itself", "Keyboard keys don't count while the filter box has the focus") are replaced by that.
 	//TODO: only tried with simulated keys. Whether Alt and Tab, the Windows key and a click on the taskbar stay out with real ones has to be tried.
-	public ListenClient(HostConnection host, Func<bool> hasFocus, Func<TimeSpan>? clock = null)
+	public ListenClient(HostConnection host, Func<PageFocus> focus, Func<TimeSpan>? clock = null)
 	{
 		_Host = host;
-		_HasFocus = hasFocus;
+		_Focus = focus;
 		_Clock = clock;
-		_HadFocus = hasFocus();
+		_HadFocus = focus() != PageFocus.Away;
 		_Listeners =
 		[
 			host.On(ListenMessages.ListeningType, OnListening), host.On(ListenMessages.CandidateType, OnCandidate), host.On(ListenMessages.EndedType, OnEnded),
@@ -256,17 +329,15 @@ public sealed class ListenClient : IDisposable
 
 	private TimeSpan Now => _Clock?.Invoke() ?? System.Diagnostics.Stopwatch.GetElapsedTime(0);
 
-	// The keys that change windows with another one: Alt with Tab or Escape, and the Windows key with nearly everything.
-	private static bool IsAlt(RuntimeControl control) => control is { Kind: RuntimeControlKind.Key, Number: 0xE2 or 0xE6 };
-	private static bool IsSystem(RuntimeControl control) => control is { Kind: RuntimeControlKind.Key, Number: 0xE3 or 0xE7 };
-
 	private bool IsDown(int usage, TimeSpan now) => _Down.Contains(usage) || _LetGo.TryGetValue(usage, out var at) && now - at < SwitchPause;
+
+	private bool IsDown(int left, int right, TimeSpan now) => IsDown(left, now) || IsDown(right, now);
 
 	/// <summary>A key or a mouse button has done something.</summary>
 	private void Take(ListenCandidate candidate)
 	{
 		var now = Now;
-		var hasFocus = Look(now);
+		var focus = Look(now);
 		var control = candidate.Control;
 		var (presses, shown) = _Presses.GetValueOrDefault(candidate.Number);
 		var fresh = candidate.Presses - presses;
@@ -283,18 +354,28 @@ public sealed class ListenClient : IDisposable
 			}
 		}
 
-		if (fresh > 0 && !hasFocus && !(_FocusChanged is { } changed && now - changed < FocusPause) && !IsSystem(control))
+		if (fresh > 0 && !(_FocusChanged is { } changed && now - changed < FocusPause))
 		{
-			var withAlt = control.Kind == RuntimeControlKind.Key && !IsAlt(control) && (IsDown(0xE2, now) || IsDown(0xE6, now));
-			var withSystem = control.Kind == RuntimeControlKind.Key && (IsDown(0xE3, now) || IsDown(0xE7, now));
-			if (withAlt || withSystem)
+			var isKey = control.Kind == RuntimeControlKind.Key;
+			var inPage = focus != PageFocus.Away;
+			var held = (isKey && !ListenRule.IsAlt(control) && IsDown(0xE2, 0xE6, now) ? ListenHeld.Alt : ListenHeld.None)
+			           | (isKey && IsDown(0xE3, 0xE7, now) ? ListenHeld.System : ListenHeld.None)
+			           | (isKey && !ListenRule.IsCtrl(control) && IsDown(0xE0, 0xE4, now) ? ListenHeld.Ctrl : ListenHeld.None);
+			if ((held & (ListenHeld.Alt | ListenHeld.System)) != 0)
 			{
 				// Both are the way to another window, and Alt was down first.
-				_Waiting.RemoveAll(static waiting => IsAlt(waiting.Candidate.Control));
+				_Waiting.RemoveAll(static waiting => ListenRule.IsAlt(waiting.Candidate.Control));
 			}
-			else
+
+			if (inPage && isKey && !ListenRule.IsModifier(control))
 			{
-				_Waiting.Add((candidate, fresh, now));
+				// In the page, Ctrl and Shift that are held are the way to this key: a shortcut, or a capital letter.
+				_Waiting.RemoveAll(waiting => waiting.InPage && IsHeldForOthers(waiting.Candidate.Control) && IsDown(waiting.Candidate.Control.Number, now));
+			}
+
+			if (ListenRule.Counts(control, focus, held))
+			{
+				_Waiting.Add((candidate, fresh, now, inPage));
 			}
 		}
 
@@ -310,21 +391,24 @@ public sealed class ListenClient : IDisposable
 		Settle(now);
 	}
 
-	/// <summary>Notices when the focus comes or goes. True if the page has it.</summary>
-	private bool Look(TimeSpan now)
+	// In the page these wait until they are let go, as Alt does everywhere: another key may still follow.
+	private static bool IsHeldForOthers(RuntimeControl control) => ListenRule.IsCtrl(control) || ListenRule.IsShift(control);
+
+	/// <summary>Notices when the focus comes to the page or leaves it, and says where it is.</summary>
+	private PageFocus Look(TimeSpan now)
 	{
-		var hasFocus = _HasFocus();
+		var focus = _Focus();
+		var hasFocus = focus != PageFocus.Away;
 		if (hasFocus != _HadFocus)
 		{
 			(_HadFocus, _FocusChanged) = (hasFocus, now);
-			if (hasFocus)
-			{
-				// What was pressed a moment before the page got the focus has brought somebody here.
-				_Waiting.Clear();
-			}
+
+			// What was pressed a moment before the page got the focus has brought somebody here, and what was pressed a
+			// moment before it lost it has taken somebody away.
+			_Waiting.Clear();
 		}
 
-		return hasFocus;
+		return focus;
 	}
 
 	/// <summary>Shows the presses that have waited long enough. Called often while something waits.</summary>
@@ -335,10 +419,10 @@ public sealed class ListenClient : IDisposable
 		Look(now);
 		for (var index = 0; index < _Waiting.Count;)
 		{
-			var (candidate, count, at) = _Waiting[index];
+			var (candidate, count, at, inPage) = _Waiting[index];
 
-			// Alt waits until it is let go: Tab may still follow.
-			if (now - at < FocusPause || IsAlt(candidate.Control) && _Down.Contains(candidate.Control.Number))
+			// Alt waits until it is let go: Tab may still follow. So do Ctrl and Shift in the page, for the key they are held for.
+			if (now - at < FocusPause || (ListenRule.IsAlt(candidate.Control) || inPage && IsHeldForOthers(candidate.Control)) && _Down.Contains(candidate.Control.Number))
 			{
 				index++;
 				continue;

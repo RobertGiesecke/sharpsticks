@@ -54,7 +54,7 @@ public sealed class EditorStatesTests
 
 		// The number of one that is gone is free again.
 		(document, _) = States.AddZone(ComputedInputs.Remove(document, zone), new DeviceAxisSourceDto { Device = "stick", Axis = Axis.X });
-		Assert.Equal("Zone 1: X 0.8 to 1", Rows(document)[0]);
+		Assert.Equal($"Zone 1: {document.Devices!["stick"].Name} · X 0.8 to 1", Rows(document)[0]);
 	}
 
 	[Fact]
@@ -64,7 +64,7 @@ public sealed class EditorStatesTests
 		var (document, id) = States.AddButton(Profile(), up);
 		Assert.Equal(up, States.Input(States.Find(document, id)!));
 		Assert.Equal([id], States.Of(document, up).Select(static entry => entry.Id));
-		Assert.Equal([$"Button 1: {new RouteText(document).Source(up).Name} switched on"], Rows(document));
+		Assert.Equal([$"Button 1: {document.Devices!["stick"].Name} · {new RouteText(document).Source(up).Name} switched on"], Rows(document));
 		Assert.Empty(Problems(document));
 	}
 
@@ -254,4 +254,72 @@ public sealed class EditorStatesTests
 		Assert.False(States.IsSame(state, States.WithEdge(state, isEnd: false, 0.5)));
 		Assert.False(States.IsSame(state, null));
 	}
+
+	[Fact]
+	public void AStateWaitsForTheDeviceItReads_AlsoThroughOthers_ButNotATogglesOne()
+	{
+		var (document, zone) = States.AddZone(Profile(), Twist);
+		(document, var toggle) = States.AddButton(document, Pinkie);
+		(document, var program) = States.AddProgram(document);
+		// A button of its own for each of these, and then what it reads.
+		(document, var held) = States.AddButton(document, new DeviceButtonSourceDto { Device = "stick", Button = 6 });
+		(document, var onZone) = States.AddButton(document, new ComputedButtonSourceDto { Source = zone });
+		(document, var onToggle) = States.AddButton(document, new ComputedButtonSourceDto { Source = toggle });
+		foreach (var id in (string[])[held, onZone, onToggle])
+		{
+			document = Change(document, id, static state => States.With(state with { Inverted = true }, Setting.How, Setting.Held));
+		}
+
+		Assert.Equal(["stick", null, null, "stick", "stick", null],
+			((string[])[zone, toggle, program, held, onZone, onToggle]).Select(id => States.DeviceOf(document, id)));
+
+		// What a toggle reads can be missing on its device all the same.
+		Assert.Equal([Twist, Pinkie, null, Twist, Pinkie],
+			((string[])[zone, toggle, program, onZone, onToggle]).Select(id => States.ControlOf(document, id, withToggles: true)));
+
+		// Two that read each other end nowhere.
+		document = Change(document, onZone, state => States.With(state, Setting.Button, JsonNode.Parse($$"""{ "kind": "computed", "source": "{{onZone}}" }""")!));
+		Assert.Null(States.DeviceOf(document, onZone));
+	}
+
+	[Fact]
+	public void AnInputThatTheDeviceLacks_IsNamed_UnlessNobodyKnows()
+	{
+		ImmutableArray<Axis> axes = [Axis.X, Axis.Slider1];
+		Assert.Equal("Z", RouteText.Lacking(new DeviceAxisSourceDto { Device = "stick", Axis = Axis.Z }, axes, 17, 1));
+		Assert.Equal("Slider 2", RouteText.Lacking(new DeviceAxisSourceDto { Device = "stick", Axis = Axis.Slider2 }, axes, 17, 1));
+		Assert.Null(RouteText.Lacking(new DeviceAxisSourceDto { Device = "stick", Axis = Axis.Slider1 }, axes, 17, 1));
+		Assert.Equal("Button 18", RouteText.Lacking(new DeviceButtonSourceDto { Device = "stick", Button = 18 }, axes, 17, 1));
+		Assert.Null(RouteText.Lacking(new DeviceButtonSourceDto { Device = "stick", Button = 17 }, axes, 17, 1));
+		var hat = new HatSourceDto { Device = "stick", Hat = 2, Direction = HatDirection.Up };
+		Assert.Equal("Hat 2", RouteText.Lacking(hat, axes, 17, 1));
+		Assert.Null(RouteText.Lacking(hat, null, null, null));
+		Assert.Null(RouteText.Lacking(new DeviceAxisSourceDto { Device = "stick", Axis = Axis.Z }, null, null, null));
+		Assert.Null(RouteText.Lacking(null, axes, 17, 1));
+	}
+
+	[Fact]
+	public void TwoStatesThatReadEachOther_BothHaveTheProblem()
+	{
+		var (document, boost) = States.AddButton(Profile(), Pinkie);
+		(document, var latch) = States.AddButton(document, new ComputedButtonSourceDto { Source = boost });
+		(document, var other) = States.AddZone(document, Twist);
+		document = Change(document, boost, state => States.With(state, Setting.Button, JsonNode.Parse($$"""{ "kind": "computed", "source": "{{latch}}" }""")!));
+
+		// The validator says it once, at one of the two.
+		ImmutableArray<ProfileProblem> problems = [..Problems(document)];
+		var circle = Assert.Single(problems);
+		Assert.Equal([circle], ComputedInputs.ProblemsOf(problems, boost));
+		Assert.Equal([circle], ComputedInputs.ProblemsOf(problems, latch));
+		Assert.Empty(ComputedInputs.ProblemsOf(problems, other));
+		Assert.Empty(ComputedInputs.ProblemsOf(default, boost));
+	}
+
+	[Theory]
+	[InlineData(-0.3, 0.3, false, new[] { 139.4, 109.2 })]
+	[InlineData(-0.3, 0.3, true, new[] { 12.0, 127.4, 248.6, 127.4 })]
+	[InlineData(0.5, 1.0, true, new[] { 12.0, 273.0 })]
+	[InlineData(-1.0, 1.0, true, new double[0])]
+	public void TheStripOfAZone_IsFilledWhereTheStateIsTrue(double min, double max, bool isInverted, double[] parts) =>
+		Assert.Equal(parts, ZoneStrip.Of(Twist).TrueParts(min, max, isInverted).SelectMany(static part => new[] { Math.Round(part.X, 1), Math.Round(part.Width, 1) }));
 }

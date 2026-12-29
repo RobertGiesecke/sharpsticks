@@ -2,7 +2,7 @@ namespace SharpSticks.Profiles;
 
 /// <summary>
 /// One route of a profile as the runtime would get it, to run in an <see cref="AxisSimulator"/>: the same
-/// bindings, scale, offset and modifiers that <see cref="ProfileCompiler.Compile"/> makes.
+/// bindings, scale, offset and modifiers that <c>ProfileCompiler.Compile</c> makes.
 /// </summary>
 public sealed record SimulatedRoute
 {

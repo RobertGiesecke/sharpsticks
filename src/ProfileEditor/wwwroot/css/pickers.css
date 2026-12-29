@@ -4,7 +4,8 @@
 .ss .pick { width: 720px; background: var(--pane); border: 1px solid var(--dim); border-radius: 4px; box-shadow: 0 12px 40px rgba(0, 0, 0, .4); overflow: hidden; }
 .ss .pick-field { padding: 8px; }
 .ss .pick-field .f { height: 30px; font-size: 14px; }
-.ss .pick-list { height: 392px; overflow-y: auto; border-top: 1px solid var(--line); position: relative; }
+/* As high as what it lists, up to the height that a long list has. */
+.ss .pick-list { max-height: 392px; overflow-y: auto; border-top: 1px solid var(--line); position: relative; }
 .ss .pick-none { margin: 0; padding: 8px 10px; }
 .ss .pick-head { padding: 5px 10px 3px; font-size: 12px; background: var(--bg); border-bottom: 1px solid var(--line); }
 .ss .row.pick-row { height: 28px; grid-template-columns: minmax(0, 1fr) minmax(0, auto) 84px; }

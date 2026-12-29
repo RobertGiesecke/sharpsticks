@@ -30,6 +30,19 @@ public abstract class JoystickDevice : IDisposable, IJoystickDevice
 	public required JoystickCapabilities Capabilities { get; init; }
 	public required ImmutableArray<Axis> PhysicalAxes { get; init; }
 	public required WaitHandle DataAvailable { get; init; }
+
+	/// <summary>
+	/// Whether the device has the axis. What a state says about one that it doesn't have means nothing: read as a
+	/// position it is the middle on one system and an end of the travel on another.
+	/// </summary>
+	public virtual bool HasAxis(Axis axis) => PhysicalAxes.Contains(axis);
+
+	/// <param name="number">From 1.</param>
+	public virtual bool HasButton(int number) => number >= 1 && number <= Capabilities.NumButtons;
+
+	/// <param name="number">From 1.</param>
+	public virtual bool HasHat(int number) => number >= 1 && number <= Capabilities.NumPovs;
+
 	public abstract bool TryReadState(out JoystickState state, out string? error);
 	public abstract double ReadNormalizedAxisValue(in JoystickState state, AxisBinding binding);
 	public abstract AxisDebugSample ReadAxisDebugSample(in JoystickState state, AxisBinding binding);

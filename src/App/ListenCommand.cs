@@ -12,7 +12,8 @@ internal static class ListenCommand
 	public const string Verb = ListenProcess.Verb;
 
 	/// <param name="accept">The names that <c>listen.start</c> accepts, with commas between them.</param>
-	public static int Run(string accept)
+	/// <param name="without">The devices that aren't opened, see <see cref="IgnoredHardware"/>. Null for none.</param>
+	public static int Run(string accept, string? without = null)
 	{
 		// Only the messages may reach stdout. The library writes some of its own to the console.
 		var output = Console.Out;
@@ -24,7 +25,7 @@ internal static class ListenCommand
 			            ?? throw new ArgumentException($"'{accept}' has a kind of control that is unknown.");
 			var system = DeviceMatching.CurrentPlatform ?? throw new PlatformNotSupportedException("Devices can be read on Windows and Linux only.");
 			var factory = PlatformDefaultInputDevice.Factory;
-			var plugs = new ListenPlugs<PlatformDefaultInputDevice>(factory);
+			var plugs = new ListenPlugs<PlatformDefaultInputDevice>(factory) { Ignored = without is null ? null : IgnoredHardware.Parse(without) };
 			opened.Add(plugs);
 			var devices = plugs.Open();
 			var mouse = kinds.Contains(RuntimeControlKind.MouseButton) || kinds.Contains(RuntimeControlKind.MouseAxis) ? factory.HostInput?.OpenMouse() : null;

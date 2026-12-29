@@ -3,7 +3,7 @@
 @{
 	var end = _IsTyping ? null : AxisReading.RestingEnd(Neutral);
 }
-<select class="f" aria-label="Range of @Name" data-action="axis range" data-about="@Text" data-why="@Why" data-rest="range" disabled="@ReadOnly" title="@Tip"
+<select class="f" id="@RestId" aria-invalid="@Fields?.Invalid(RestId)" aria-label="Range of @Name" data-action="axis range" data-about="@Text" data-why="@Why" data-rest="range" disabled="@ReadOnly" title="@Tip"
         value="@(Neutral is null ? string.Empty : end is null ? Signed : Unsigned)" @onchange="OnRange">
 	<option value="">Not set, −1 to 1</option>
 	<option value="@Signed">Signed, −1 to 1</option>
@@ -22,7 +22,8 @@ else
 	<div class="rest-at" data-about="@Text" data-why="@Why">
 		@if (end is not null)
 		{
-			<select class="f" aria-label="Where @Name rests" data-action="resting end" data-rest="at" disabled="@ReadOnly" title="The end where the axis is when nobody touches it. It reads 0 there. Low end is −1 of the raw travel, high end is 1."
+			@* //TODO: an unsigned axis that rests in the middle of its travel, such as a lever from 0 to 1 with a detent. Only a route can say that today, with a range and a rest of its own. *@
+			<select class="f" aria-label="Where @Name rests" data-action="resting end" data-rest="at" disabled="@ReadOnly" title="The end where the axis is when nobody touches it. It reads 0 there. Low end is −1 of the raw travel, high end is 1. A lever that rests somewhere in between: a route can set its own range and where it rests."
 			        value="@(end == AxisEnd.Low ? NeutralKind.Min : NeutralKind.Max)" @onchange="OnRest">
 				<option value="@NeutralKind.Min">Low end</option>
 				<option value="@NeutralKind.Max">High end</option>
@@ -46,7 +47,7 @@ else
 	</div>
 }
 <LiveAxis Group="@ControlsModel.DeviceGroup(Device)" Axis="Axis" Neutral="@(_IsTyping ? new NeutralDto { Kind = NeutralKind.Value, Value = Neutral?.Value } : Neutral)"/>
-@if (Neutral is null && !ReadOnly)
+@if (Neutral is null && !ReadOnly && Suggests)
 {
 	<LiveRest Group="@ControlsModel.DeviceGroup(Device)" Axis="Axis" OnSet="Set"/>
 }
@@ -66,6 +67,9 @@ else
 	private bool _IsTyping;
 
 	[CascadingParameter] public LiveValues? Values { get; set; }
+	[CascadingParameter] public ProblemFields? Fields { get; set; }
+
+	private string RestId => ProblemField.RestId(Device, Axis.ToString());
 
 	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
 
@@ -78,6 +82,9 @@ else
 	[Parameter, EditorRequired] public NeutralDto? Neutral { get; set; }
 
 	[Parameter] public bool ReadOnly { get; set; }
+
+	/// <summary>Whether an axis without a range says where it seems to rest. Not for one that nothing uses: there it is no fault.</summary>
+	[Parameter] public bool Suggests { get; set; } = true;
 
 	/// <summary>Whether "Rests at" is said here. Not where the columns have a heading.</summary>
 	[Parameter] public bool HasLabels { get; set; }
@@ -111,7 +118,7 @@ else
 				break;
 			case Unsigned:
 				// A lever that sits at its high end now most likely rests there.
-				Set(Values?.Controls.Of(new DeviceAxisSourceDto { Device = Device, Axis = Axis }) >= LiveRest.AtEnd ? NeutralKind.Max : NeutralKind.Min);
+				Set(Values?.Controls.Of(new DeviceAxisSourceDto { Device = Device, Axis = Axis }) >= DetailsInput.AtEnd ? NeutralKind.Max : NeutralKind.Min);
 				break;
 			default:
 				Set(null, null);

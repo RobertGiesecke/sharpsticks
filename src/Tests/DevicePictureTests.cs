@@ -67,6 +67,33 @@ public sealed class DevicePictureTests : IDisposable
 	}
 
 	[Fact]
+	public void TheLabelOfAZone_KeepsItsPlace_AlsoBesideThePicture()
+	{
+		var document = PictureEdits.Add(Profile(), "stick", File1, "Front", 1600, 900);
+		var picture = Pictures(document)[0].Id;
+		document = PictureEdits.AddZone(document, "stick", picture, "z1", new() { Id = "?", Width = 0.1, Height = 0.1, Button = 1, LabelX = -0.25, LabelY = 1.12344 });
+		document = PictureEdits.AddZone(document, "stick", picture, "z2", new() { Id = "?", Width = 0.1, Height = 0.1, Button = 2 });
+
+		var json = ProfileJson.Write(document);
+		var zones = Pictures(ProfileJson.Parse(json))[0].Zones;
+		Assert.Equal((-0.25, 1.1234), (zones[0].LabelX, zones[0].LabelY));
+		Assert.Equal((null, null), (zones[1].LabelX, zones[1].LabelY));
+		// A label that places itself leaves nothing in the file.
+		Assert.Single(System.Text.RegularExpressions.Regex.Matches(json, "labelX"));
+	}
+
+	[Theory]
+	[InlineData("\"labelX\": 0.5")]
+	[InlineData("\"labelY\": 0.5")]
+	[InlineData("\"labelX\": 0.5, \"labelY\": \"top\"")]
+	public void HalfAPlace_OfALabel_IsNone(string label)
+	{
+		var ui = (JsonObject)JsonNode.Parse($$"""{ "pictures": [ { "file": "{{File1}}", "zones": [ { "x": 0, "y": 0, "width": 0.5, "height": 0.5, {{label}} } ] } ] }""")!;
+		var zone = Assert.Single(Assert.Single(DevicePictures.Read(ui)).Zones);
+		Assert.Equal((null, null), (zone.LabelX, zone.LabelY));
+	}
+
+	[Fact]
 	public void TheLastPicture_TakesItsEntryOutOfTheFile()
 	{
 		var document = PictureEdits.Add(Profile(), "stick", File1, "Front", 10, 10);

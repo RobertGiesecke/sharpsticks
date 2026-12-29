@@ -64,6 +64,14 @@ public static class JoystickControls
 			.Select(hat => new RuntimeControl(RuntimeControlKind.Hat, device.DeviceId, hat)),
 	];
 
+	/// <summary>Whether the device has it. The one that a runtime listed it for may have been replaced by another.</summary>
+	internal static bool IsOn(JoystickDevice device, RuntimeControl control) => control.Kind switch
+	{
+		RuntimeControlKind.Axis => device.HasAxis((Axis)control.Number),
+		RuntimeControlKind.Button => device.HasButton(control.Number),
+		_ => device.HasHat(control.Number),
+	};
+
 	/// <summary>What a <see cref="RuntimeControlKind.Hat"/> reports for a direction.</summary>
 	public static long HatValue(HatDirection? direction) => direction is { } pushed ? (int)pushed + 1 : 0;
 
@@ -208,9 +216,8 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 				yield return new(RuntimeControlKind.Button, id, button);
 			}
 
-			// Four bits for each hat, see HatStates.Test.
 			foreach (var hat in _JoystickHatSlots.Where(slot => slot.DeviceIndex == at)
-				         .Select(static slot => System.Numerics.BitOperations.TrailingZeroCount(slot.Mask) / 4 + 1).Distinct().Order())
+				         .Select(static slot => HatStates.NumberOf(slot.Mask)).Distinct().Order())
 			{
 				yield return new(RuntimeControlKind.Hat, id, hat);
 			}
@@ -242,7 +249,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 			case RuntimeControlKind.Axis or RuntimeControlKind.Button or RuntimeControlKind.Hat:
 				var deviceIndex = DeviceIndexesById[control.DeviceId];
 				ref readonly var state = ref _CurrentStates[deviceIndex];
-				return state.HasValue
+				return state.HasValue && JoystickControls.IsOn(_DeviceSlots[deviceIndex]!, control)
 					? JoystickControls.Read(_DeviceSlots[deviceIndex]!, in Nullable.GetValueRefOrDefaultRef(in state), control, binding)
 					: default;
 			case RuntimeControlKind.MouseAxis:

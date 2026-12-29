@@ -2,7 +2,7 @@
 @implements IDisposable
 <label title="@Tip">
 	<span class="d small">@Label</span>
-	<input id="@Id" class="f m" type="number" data-action="@Action" step="@N(Step)" min="@N(Min)" max="@N(Max)" placeholder="@N(Usual)" disabled="@ReadOnly"
+	<input id="@Id" class="f m" type="number" data-action="@Action" step="@N(Step)" min="@N(Min)" max="@N(Max)" placeholder="@N(Usual)" disabled="@ReadOnly" aria-invalid="@Fields?.Invalid(Id)"
 	       @bind:get="_Typed ?? N(Value)" @bind:set="Type" @bind:event="oninput" @onchange="FinishAsync" @onblur="LeaveAsync"/>
 </label>
 
@@ -15,6 +15,7 @@
 	private double? _Sent;
 
 	[CascadingParameter] public TypedNumber? Typing { get; set; }
+	[CascadingParameter] public ProblemFields? Fields { get; set; }
 
 	[Parameter, EditorRequired] public string Id { get; set; } = null!;
 	[Parameter, EditorRequired] public string Label { get; set; } = null!;

@@ -26,10 +26,14 @@ public sealed record ProfileDocument
 	/// <summary>NuGet packages with custom types that the profile uses.</summary>
 	public ImmutableArray<PackageDto>? Packages { get; init; }
 
-	/// <summary>A device file in the same folder. Replaces <see cref="Devices"/>; never both.</summary>
+	/// <summary>A device file in the same folder: the library that the profile's devices follow.</summary>
 	public string? DeviceFile { get; init; }
 
-	/// <summary>Input devices by alias.</summary>
+	/// <summary>
+	/// Input devices by alias. Beside <see cref="DeviceFile"/>, an entry for each device that is in the profile, with only
+	/// what it has otherwise than the library. Null there, as in profiles from before the library: all devices of the file.
+	/// An empty map is no device at all. <see cref="LoadedProfile.Devices"/> are the devices as they are in effect.
+	/// </summary>
 	public ImmutableSortedDictionary<string, DeviceDto>? Devices { get; init; }
 
 	/// <summary>Output devices by the id that targets refer to.</summary>
@@ -201,8 +205,37 @@ public static class ProgramNames
 	}
 }
 
+/// <summary>Where a device of a profile with a library comes from.</summary>
+public enum DeviceOrigin
+{
+	/// <summary>Only from the profile. The library isn't read for it.</summary>
+	Profile,
+}
+
+/// <summary>
+/// An input device. In a profile that follows a library, an entry has only what differs, unless <see cref="From"/> says
+/// that all of it is here.
+/// </summary>
 public sealed record DeviceDto
 {
+	/// <summary>Null: from the library.</summary>
+	public DeviceOrigin? From { get; init; }
+
+	/// <summary>
+	/// The profile has nothing to do with it: it isn't listened to, never offered, and nothing is said when it is plugged
+	/// in. It needs nothing else, except <see cref="Identities"/> if the library doesn't know the hardware.
+	/// </summary>
+	[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+	public bool Ignored { get; init; }
+
+	/// <summary>
+	/// What the library has and the profile has removed, by its place, such as <c>groups.hat2</c>. In the file it is null at
+	/// that place.
+	/// </summary>
+	[JsonIgnore]
+	public ImmutableSortedSet<string>? Removed { get; init; }
+
+
 	public string? Name { get; init; }
 
 	/// <summary>How each operating system presents the device, by <c>windows</c> or <c>linux</c>.</summary>
@@ -212,6 +245,10 @@ public sealed record DeviceDto
 	public ImmutableSortedDictionary<string, NamedControlDto>? Buttons { get; init; }
 	/// <summary>By the number of the hat, from 1.</summary>
 	public ImmutableSortedDictionary<string, HatDto>? Hats { get; init; }
+
+	/// <summary>By id. Inputs that are one physical control. An input is in at most one of them.</summary>
+	public ImmutableSortedDictionary<string, DeviceGroupDto>? Groups { get; init; }
+
 	public JsonObject? Ui { get; init; }
 }
 

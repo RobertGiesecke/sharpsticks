@@ -52,9 +52,10 @@ public sealed record OpenCard(string Anchor, ImmutableArray<CardFacts> Parts, Mo
 /// nothing but its own id until somebody points at it.
 /// </summary>
 /// <param name="js">For the place of an element in the window.</param>
+/// <param name="pointer">Knows whether somebody moved the pointer to an element.</param>
 /// <param name="work">The open profile.</param>
 /// <param name="go">Goes to a place, and puts the cursor into a field there.</param>
-public sealed class ControlCards(IJSRuntime js, Func<Workspace?> work, Func<Place, CardField, Task> go)
+public sealed class ControlCards(IJSRuntime js, PointerMoves pointer, Func<Workspace?> work, Func<Place, CardField, Task> go)
 {
 	private const int OpenMs = 400;
 
@@ -62,6 +63,9 @@ public sealed class ControlCards(IJSRuntime js, Func<Workspace?> work, Func<Plac
 	private const int CloseMs = 250;
 
 	private int _Turn;
+
+	// Counts the elements that the pointer came to or left.
+	private int _Pointed;
 	private bool _HasPointer;
 	private bool _HasFocus;
 	private bool _IsInside;
@@ -191,12 +195,24 @@ public sealed class ControlCards(IJSRuntime js, Func<Workspace?> work, Func<Plac
 	}
 
 	/// <summary>The pointer is on a link.</summary>
-	public Task PointAsync(string anchor, CardSubject subject, string? hint = null)
+	public async Task PointAsync(string anchor, CardSubject subject, string? hint = null)
 	{
+		var pointed = ++_Pointed;
+		if (pointer.Rests)
+		{
+			// The page has moved under the pointer. The card opens once somebody moves it and it is still there.
+			await pointer.MovedAsync();
+			if (pointed != _Pointed)
+			{
+				return;
+			}
+		}
+
 		_HasPointer = true;
-		return _LeftPicker.Anchor == anchor && Environment.TickCount64 < _LeftPicker.Until
-			? Task.CompletedTask
-			: OpenSoonAsync(anchor, subject, hint, byKeyboard: false);
+		if (_LeftPicker.Anchor != anchor || Environment.TickCount64 >= _LeftPicker.Until)
+		{
+			await OpenSoonAsync(anchor, subject, hint, byKeyboard: false);
+		}
 	}
 
 	/// <summary>An element has the focus.</summary>
@@ -225,6 +241,7 @@ public sealed class ControlCards(IJSRuntime js, Func<Workspace?> work, Func<Plac
 
 	public Task UnpointAsync()
 	{
+		_Pointed++;
 		_HasPointer = _IsPointerOnCard = false;
 		return CloseSoonAsync();
 	}
@@ -246,6 +263,7 @@ public sealed class ControlCards(IJSRuntime js, Func<Workspace?> work, Func<Plac
 	{
 		if (!_IsPointerOnCard)
 		{
+			_Pointed++;
 			Close();
 		}
 	}
@@ -337,7 +355,7 @@ public sealed class ControlCards(IJSRuntime js, Func<Workspace?> work, Func<Plac
 		Shown = new(anchor, parts, beside ?? box, browser.GetValue<double>("innerWidth"), browser.GetValue<double>("innerHeight"), byKeyboard)
 		{
 			Subject = subject,
-			Hint = HintOf(_Title, hint, parts),
+			Hint = HintOf(_Title, hint, parts, _Title is null ? null : ModeDom.Text(js, anchor)),
 			IsBeside = beside is not null,
 		};
 
@@ -351,8 +369,9 @@ public sealed class ControlCards(IJSRuntime js, Func<Workspace?> work, Func<Plac
 		Changed?.Invoke();
 	}
 
-	/// <summary>What the tooltip says and the card doesn't.</summary>
-	private static string? HintOf(string? title, string? said, ImmutableArray<CardFacts> parts)
+	/// <summary>What the tooltip says and neither the card nor the element itself.</summary>
+	/// <param name="shown">The text of the element. Its tooltip repeats that where the text can be cut.</param>
+	internal static string? HintOf(string? title, string? said, ImmutableArray<CardFacts> parts, string? shown = null)
 	{
 		var text = title?.Trim() ?? string.Empty;
 		if (said is { Length: > 0 } && text.StartsWith(said, StringComparison.Ordinal))
@@ -360,7 +379,7 @@ public sealed class ControlCards(IJSRuntime js, Func<Workspace?> work, Func<Plac
 			text = text[said.Length..].TrimStart('.', ' ');
 		}
 
-		return text.Length == 0 || parts.Any(part => part.Name == text || part.About == text) ? null : text;
+		return text.Length == 0 || text == shown?.Trim() || parts.Any(part => part.Name == text || part.About == text) ? null : text;
 	}
 
 	/// <summary>Says again what is known, for example after the app has told which devices are connected.</summary>

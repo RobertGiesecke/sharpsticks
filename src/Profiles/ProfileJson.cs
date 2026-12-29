@@ -9,8 +9,33 @@ public static class ProfileJson
 	internal const string Discriminator = "kind";
 
 	/// <exception cref="ProfileException">The text is not a profile this version can read.</exception>
-	public static ProfileDocument Parse(string json) =>
-		Read(json, ProfileJsonContext.Default.ProfileDocument, "profile");
+	public static ProfileDocument Parse(string json)
+	{
+		// Only a profile with a library can have removed something, and only that is written as null.
+		var removed = json.Contains("\"deviceFile\"", StringComparison.Ordinal) ? TakeRemoved(ref json) : null;
+		var document = Read(json, ProfileJsonContext.Default.ProfileDocument, "profile");
+		return removed is null ? document : DeviceThings.WithRemoved(document, removed);
+	}
+
+	private static Dictionary<string, ImmutableSortedSet<string>>? TakeRemoved(ref string json)
+	{
+		try
+		{
+			if (JsonNode.Parse(json, documentOptions: new() { AllowDuplicateProperties = false }) is not JsonObject root
+			    || DeviceThings.TakeRemoved(root) is not { Count: > 0 } removed)
+			{
+				return null;
+			}
+
+			json = root.ToJsonString();
+			return removed;
+		}
+		catch (JsonException)
+		{
+			// Reading it says what is wrong.
+			return null;
+		}
+	}
 
 	/// <exception cref="ProfileException">The text is not a device file this version can read.</exception>
 	public static DeviceFileDocument ParseDevices(string json)
@@ -27,8 +52,22 @@ public static class ProfileJson
 			});
 	}
 
-	public static string Write(ProfileDocument document) =>
-		JsonSerializer.Serialize(document, ProfileJsonContext.Default.ProfileDocument);
+	public static string Write(ProfileDocument document) => DeviceThings.HasRemoved(document)
+		? ToNode(document, null).ToJsonString(ProfileJsonContext.Default.Options)
+		: JsonSerializer.Serialize(document, ProfileJsonContext.Default.ProfileDocument);
+
+	/// <summary>The profile as it is written, for whoever compares or changes parts of it. <see cref="Parse"/> reads its text again.</summary>
+	/// <param name="removed">Stands for what the profile has removed from a device of the library. Null for null.</param>
+	internal static JsonObject ToNode(ProfileDocument document, string? removed)
+	{
+		var root = JsonSerializer.SerializeToNode(document, ProfileJsonContext.Default.ProfileDocument)!.AsObject();
+		if (DeviceThings.HasRemoved(document))
+		{
+			DeviceThings.PutRemoved(root, document.Devices!, removed);
+		}
+
+		return root;
+	}
 
 	/// <exception cref="ProfileException">The text doesn't say how a profile starts.</exception>
 	public static ActivationDto? ParseActivation(string json)
@@ -157,7 +196,8 @@ public static class ProfileJson
 			{
 				Severity = ProblemSeverity.Error,
 				Code = "format.version",
-				Path = "formatVersion",
+				// Without a version there is no such place: it is something else than a profile.
+				Path = version < 1 ? string.Empty : "formatVersion",
 				Message = message,
 			});
 		}
@@ -194,6 +234,9 @@ public static class MacroActionJson
 		typeof(CamelCaseEnumConverter<AxisMode>),
 		typeof(CamelCaseEnumConverter<AxisZoneTriggerMode>),
 		typeof(CamelCaseEnumConverter<BlockedAxisBehavior>),
+		typeof(CamelCaseEnumConverter<DeviceGroupKind>),
+		typeof(CamelCaseEnumConverter<DeviceOrigin>),
+		typeof(CamelCaseEnumConverter<GroupShownAs>),
 		typeof(CamelCaseEnumConverter<HatDirection>),
 		typeof(CamelCaseEnumConverter<MacroReentry>),
 		typeof(CamelCaseEnumConverter<MergeMode>),

@@ -18,16 +18,25 @@ internal sealed partial class ProfileStore
 	public Func<int>? Starts { get; init; }
 
 	// What the running profile's device file had when the profile was started, as far as the store has seen it.
-	private (string Path, int Start, string? Devices)? _Started;
+	private (string Path, int Start, ImmutableSortedDictionary<string, DeviceDto>? Library)? _Started;
 
 	public bool RunsWithOlderDevices(string profileId)
 	{
 		lock (_Gate)
 		{
 			NoteStart();
-			return _Started is var (path, _, devices) && Find(profileId) is { } entry
-			       && string.Equals(entry.Path, path, StringComparison.OrdinalIgnoreCase) && devices != DevicesOf(path);
+			if (_Started is not var (path, _, library) || Find(profileId) is not { } entry || !string.Equals(entry.Path, path, StringComparison.OrdinalIgnoreCase))
+			{
+				return false;
+			}
+
+			// What the profile sets itself hides a change of the library, and that is no change for it then.
+			var (own, now) = DevicesOf(path);
+			return Text(library, own) != Text(now, own);
 		}
+
+		static string? Text(ImmutableSortedDictionary<string, DeviceDto>? library, ImmutableSortedDictionary<string, DeviceDto>? own) => library is null ? null
+			: ProfileJson.Write(new DeviceFileDocument { FormatVersion = ProfileDocument.CurrentFormatVersion, FileKind = DeviceFileDocument.DevicesFileKind, Devices = DeviceLibrary.Whole(library, own) });
 	}
 
 	/// <summary>Looks at the devices of a profile that was started since the last look. Under the gate.</summary>
@@ -40,22 +49,22 @@ internal sealed partial class ProfileStore
 		}
 		else if (_Started is not var (path, known, _) || known != start || !string.Equals(path, entry.Path, StringComparison.OrdinalIgnoreCase))
 		{
-			_Started = (entry.Path, start, DevicesOf(entry.Path));
+			_Started = (entry.Path, start, DevicesOf(entry.Path).Library);
 		}
 	}
 
-	/// <summary>The content of the device file that a profile names, without what is only for the page. Null if there is none to read.</summary>
-	private string? DevicesOf(string profilePath)
+	/// <summary>What a profile has itself beside its device file, and the devices of that file. Null if there is none to read.</summary>
+	private (ImmutableSortedDictionary<string, DeviceDto>? Own, ImmutableSortedDictionary<string, DeviceDto>? Library) DevicesOf(string profilePath)
 	{
 		try
 		{
-			return ProfileJson.Parse(SafeRead.Text(profilePath)).DeviceFile is { } name && LoadedProfile.IsPlainFileName(name)
-				? ProfileJson.Write(ReadDeviceFile(name) with { Ui = null })
-				: null;
+			return ProfileJson.Parse(SafeRead.Text(profilePath)) is { DeviceFile: { } name } document && LoadedProfile.IsPlainFileName(name)
+				? (document.Devices, ReadDeviceFile(name).Devices ?? ImmutableSortedDictionary<string, DeviceDto>.Empty)
+				: (null, null);
 		}
 		catch (Exception exception) when (exception is ProfileException or IOException or UnauthorizedAccessException)
 		{
-			return null;
+			return (null, null);
 		}
 	}
 
@@ -233,7 +242,7 @@ internal sealed partial class ProfileStore
 		Message = $"'{name}' is no device file in the profile folder.",
 	});
 
-	/// <summary>The devices of the shared file that the profile's routes name, for a version of it: the file is not part of a version.</summary>
+	/// <summary>The devices of the library that the profile's routes name, for a version of it: the library is not part of a version.</summary>
 	private ImmutableSortedDictionary<string, DeviceDto>? UsedDevices(string json)
 	{
 		try
@@ -244,8 +253,10 @@ internal sealed partial class ProfileStore
 				return null;
 			}
 
-			var used = ReadDeviceFile(name).Devices?
-				.Where(device => DeviceFileJoin.Uses(document, device.Key) > 0)
+			// Called as they were in effect. What is only in the profile is in the version already.
+			var library = ReadDeviceFile(name).Devices ?? ImmutableSortedDictionary<string, DeviceDto>.Empty;
+			var used = DeviceLibrary.Whole(library, document.Devices)
+				.Where(device => DeviceLibrary.Follows(library, document.Devices, device.Key) && DeviceFileJoin.Uses(document, device.Key) > 0)
 				.ToImmutableSortedDictionary(static device => device.Key, static device => new DeviceDto { Name = device.Value.Name, Identities = device.Value.Identities });
 			return used is { IsEmpty: false } ? used : null;
 		}

@@ -73,11 +73,58 @@ public sealed class RouteNamesTests
 	}
 
 	[Fact]
+	public void TheNumberAfterTheFirstOutput_HasTheOthersForItsTooltip()
+	{
+		RouteText Text(string route, out RouteDto parsed)
+		{
+			var document = ProfileJson.Parse(Named(route));
+			parsed = Assert.Single(document.Routes!.Value);
+			return new(document);
+		}
+
+		var zones = Text($$"""{ "kind": "zones", "id": "a", "layer": "main", {{Source}}, "zones": [ {{Zone(1, 1)}}, {{Zone(2, 2)}}, {{Zone(3, 3)}}, {{Zone(4, 1)}} ] }""", out var three);
+		Assert.Equal("Also to Game · Button 2, Game · Button 3", zones.Also(three));
+		Assert.Equal("Main: Fire +2, also to Game · Button 2, Game · Button 3", zones.WithAll("Main: Fire +2", three));
+
+		var fine = Text($$"""{ "kind": "fineAxis", "id": "a", "layer": "main", {{Source}}, "coarse": { "output": "vjoy", "axis": "x" }, "fine": { "output": "vjoy", "axis": "y" }, "fineScale": 0.5 }""", out var two);
+		Assert.Equal("Also to Game · Y", fine.Also(two));
+
+		var plain = Text(AxisRoute(), out var one);
+		Assert.Null(plain.Also(one));
+		Assert.Equal("Main: Roll", plain.WithAll("Main: Roll", one));
+	}
+
+	[Fact]
 	public void NoSingleOutput_GivesTheInput()
 	{
 		Assert.Equal("Trigger", NameOf(
 			$$"""{ "kind": "macro", "id": "a", "layer": "main", {{Button}}, "onPress": [ { "kind": "press", "output": "vjoy", "button": 1 }, { "kind": "press", "output": "vjoy", "button": 2 } ] }"""));
 		Assert.Equal("Right stick · X", NameOf($$"""{ "kind": "zones", "id": "a", "layer": "main", {{Source}}, "zones": [] }"""));
+	}
+
+	/// <summary>With a mode "Gimbals" beside Main.</summary>
+	private static string TitleOf(string route)
+	{
+		var document = ProfileJson.Parse(Named(route).Replace("{ \"id\": \"main\" }", """{ "id": "main" }, { "id": "gimbals", "name": "Gimbals" }"""));
+		return new RouteText(document).Title(Assert.Single(document.Routes!.Value));
+	}
+
+	[Fact]
+	public void AmongChanges_ARouteIsCalledByInputOutputAndMode()
+	{
+		Assert.Equal("Right stick · X → Roll, Main", TitleOf(AxisRoute()));
+		Assert.Equal("Trigger → Fire, Main", TitleOf(ButtonRoute));
+		Assert.Equal("Right stick · X → Roll, Gimbals", TitleOf(AxisRoute(layer: "gimbals")));
+		Assert.Equal("Right stick · X → Game · Y, Main", TitleOf(AxisRoute(target: "y")));
+	}
+
+	[Fact]
+	public void AmongChanges_SeveralOutputsGiveTheFirstAndANumber_AndAMacroItsSteps()
+	{
+		Assert.Equal("Right stick · X → Fire +2, Main", TitleOf(
+			$$"""{ "kind": "zones", "id": "a", "layer": "main", {{Source}}, "zones": [ {{Zone(1, 1)}}, {{Zone(2, 2)}}, {{Zone(3, 3)}} ] }"""));
+		Assert.Equal("Trigger → 2 steps, Gimbals", TitleOf(
+			$$"""{ "kind": "macro", "id": "a", "layer": "gimbals", {{Button}}, "onPress": [ { "kind": "press", "output": "vjoy", "button": 1 }, { "kind": "press", "output": "vjoy", "button": 2 } ] }"""));
 	}
 
 	private static RouteText NamedText => new(ProfileJson.Parse(Named("")));

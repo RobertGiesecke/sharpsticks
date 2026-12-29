@@ -36,41 +36,7 @@ public static class ImportInfo
 		var why = problem.Code == "unsupported" && problem.Message.LastIndexOf('\'') is > 1 and var end
 			? $"{problem.Message[1..end]} was not imported"
 			: problem.Message;
-		return (Where(work, problem), why);
-	}
-
-	private static string Where(Workspace work, ProfileProblem problem)
-	{
-		var document = work.Document;
-		var id = problem.Ids.IsDefaultOrEmpty ? null : problem.Ids[0];
-		if (id is not null)
-		{
-			if (problem.Path.StartsWith("routes", StringComparison.Ordinal)
-			    && document.Routes.OrEmpty().FirstOrDefault(route => ProfileIds.Comparer.Equals(route.Id, id)) is { } route)
-			{
-				var name = new RouteText(document).Name(route);
-				return ModeTree.Find(work.Layers, route.Layer) is { } mode ? $"{name}, {ModeTree.Name(mode)}" : name;
-			}
-
-			if (problem.Path.StartsWith("layers", StringComparison.Ordinal) && ModeTree.Find(work.Layers, id) is { } layer)
-			{
-				return ModeTree.Name(layer) + (problem.Path.Contains(".onActivated", StringComparison.Ordinal) ? ", on entering"
-					: problem.Path.Contains(".onDeactivated", StringComparison.Ordinal) ? ", on leaving"
-					: string.Empty);
-			}
-
-			if (problem.Path.StartsWith("curves", StringComparison.Ordinal) && document.Curves?.GetValueOrDefault(id) is { } curve)
-			{
-				return $"Curve {curve.Name ?? id}";
-			}
-
-			if (ComputedInputs.IdOf(problem) is not null && ComputedInputs.Find(document, id) is { } computed)
-			{
-				return $"{(States.Is(computed) ? "State" : "Computed input")} {ComputedInputs.Name(document, computed)}";
-			}
-		}
-
-		return problem.Path.Length > 0 ? problem.Path : "Profile";
+		return (ProblemPlace.Words(work, problem.Path), why);
 	}
 
 	private static string Count(int number, string what) => $"{number} {what}{(number == 1 ? string.Empty : "s")}";

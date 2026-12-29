@@ -178,6 +178,20 @@ public sealed class ProfileRequestsTests : IDisposable
 		Assert.Empty(Files());
 	}
 
+	[Theory]
+	[InlineData("""{ "formatVersion": 1, "id": "a", "routes": [ """, "It isn’t a profile, or the file is damaged.", "JSON")]
+	[InlineData("""{ "name": "package", "scripts": {} }""", "It isn’t a profile, or the file is damaged.", "\"formatVersion\" is missing")]
+	[InlineData("""{ "formatVersion": 1, "id": "a", "surprise": 1 }""", "It has something at surprise that this version doesn’t understand.", "surprise")]
+	[InlineData("""{ "formatVersion": 99 }""", "written by a newer SharpSticks", "written by a newer SharpSticks")]
+	public void Import_SaysInPlainWordsWhatIsWrong_WithTheReadersWordsBeside(string text, string message, string detail)
+	{
+		var reply = Ask(Session(), "profile.import", ("text", text));
+
+		Assert.Contains(message, reply.GetProperty("message").GetString());
+		// For the tooltip.
+		Assert.Contains(detail, reply.GetProperty("problems")[0].GetProperty("message").GetString());
+	}
+
 	[Fact]
 	public void Import_WithPlaceholders_IsStoredButNeitherAppliedNorStarted()
 	{

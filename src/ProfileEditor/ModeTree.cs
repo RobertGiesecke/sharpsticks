@@ -168,4 +168,8 @@ public static class ModeTree
 				CycleLayersDto => "cycle",
 				_ => string.Empty,
 			};
+
+	/// <summary>Whether the mode is there while its button is pressed, and not the other way round.</summary>
+	public static bool IsHeld(ProfileDocument document, LayerDto layer) =>
+		!ProfileIds.IsMain(layer.Id) && Controls(document, layer.Id).FirstOrDefault() is HoldLayerDto { Inverted: not true };
 }

@@ -13,7 +13,7 @@ public static class DevicesQuestions
 		var model = view.Model;
 		if (row.Section == DevicesSection.OtherOutputs)
 		{
-			view.Ask(new($"Your name for {row.Name}", $"vJoy {row.Slot}", [], name =>
+			view.Ask(new($"Your name for {row.Name}", $"vJoy {row.Slot}", null, name =>
 			{
 				var id = DevicesEdits.NewId(model.Outputs.Keys, name, "output");
 				work.EndStep();
@@ -23,7 +23,7 @@ public static class DevicesQuestions
 		}
 		else if (!model.IsReadOnly && row.Current is { } hardware)
 		{
-			view.Ask(new($"Your name for {row.Name}", row.Name, [], name =>
+			view.Ask(new($"Your name for {row.Name}", row.Name, null, name =>
 			{
 				var alias = DevicesEdits.NewId(model.Devices.Keys, name, "device");
 				work.EndStep();
@@ -36,48 +36,92 @@ public static class DevicesQuestions
 	/// <summary>Which connected device is this one of the profile?</summary>
 	public static void AssignInput(Workspace work, DevicesRow row)
 	{
+		// The devices of the moment, not those of when the question was asked: one may be plugged in while it is open.
 		var view = DevicesView.Of(work);
-		var model = view.Model;
-		var hasOld = model.Identity(row.Id!, model.System) is not null;
-		view.Ask(new($"Which device is “{row.Name}”?", null,
-		[
-			..model.Rows.Where(static other => other.Current is not null).Select(other => new DevicesChoice(other.Key, other.Current!.ProductName,
-				other.Id is null ? "not in this profile" + Twin(model, other.Current)
-				: other.Id == row.Id ? "assigned now"
-				: $"is {other.Name}{(hasOld ? ", the two swap" : ", which loses it")}")),
-		], key => Assign(work, row.Id!, model.Rows.First(other => other.Key == key)))
+		view.Ask(new($"Which device is “{row.Name}”?", null, Choices, key =>
 		{
-			Moved = device => model.Rows.FirstOrDefault(other => other.Current is { } current && ListenClient.IsSame(current, device))?.Key,
+			if (Connected(view, key) is { } hardware)
+			{
+				Assign(work, row.Id!, hardware);
+			}
+		})
+		{
+			Moved = device => view.Model.Rows.Any(other => other.Current is { } current && ListenClient.IsSame(current, device)) ? DevicesChoices.HardwareKey(device) : null,
 		});
+
+		ImmutableArray<DevicesChoice>? Choices()
+		{
+			if (view.Report.List is null)
+			{
+				return null;
+			}
+
+			var model = view.Model;
+			var hasOld = model.Devices.ContainsKey(row.Id!) && model.Identity(row.Id!, model.System) is not null;
+			return
+			[
+				..model.Rows.Where(static other => other.Current is not null).Select(other => new DevicesChoice(DevicesChoices.HardwareKey(other.Current!), other.Current!.ProductName,
+					other.Id is null ? "not in this profile" + Twin(model, other.Current)
+					: other.Id == row.Id ? "assigned now"
+					: $"is {other.Name}{(hasOld ? ", the two swap" : ", which loses it")}")),
+			];
+		}
 	}
 
 	/// <summary>Which device of the profile is this connected one?</summary>
 	public static void UseAs(Workspace work, DevicesRow hardware)
 	{
 		var view = DevicesView.Of(work);
-		view.Ask(new($"Use {hardware.Name} as", null,
-		[
-			..view.Model.Rows.Where(static row => row.Section == DevicesSection.Inputs)
-				.Select(static row => new DevicesChoice(row.Id!, row.Name, $"{row.Note}{(row.Current is null ? $", {row.Status.ToLowerInvariant()}" : null)}")),
-		], alias => Assign(work, alias, hardware)));
+		var key = DevicesChoices.HardwareKey(hardware.Current!);
+		view.Ask(new($"Use {hardware.Name} as", null, Choices, alias =>
+		{
+			if (Connected(view, key) is { } connected)
+			{
+				Assign(work, alias, connected);
+			}
+		})
+		{
+			// The device that the question is about can be pulled out too. Then there is nothing to choose until it is back.
+			Obstacle = () => view.Report.List is not null && Connected(view, key) is null ? $"{hardware.Name} was unplugged" : null,
+		});
+
+		ImmutableArray<DevicesChoice>? Choices()
+		{
+			if (view.Report.List is null)
+			{
+				return null;
+			}
+
+			return
+			[
+				..view.Model.Rows.Where(static row => row.Section == DevicesSection.Inputs)
+					.Select(static row => new DevicesChoice(row.Id!, row.Name, $"{row.Note}{(row.Current is null ? $", {row.Status.ToLowerInvariant()}" : null)}")),
+			];
+		}
 	}
 
 	public static void AssignOutput(Workspace work, DevicesRow row)
 	{
 		var view = DevicesView.Of(work);
-		var model = view.Model;
-		view.Ask(new($"Which output device is “{row.Name}”?", null,
-		[
-			..model.SlotNumbers(16).Select(number => new DevicesChoice(number.ToString(), model.SlotName(number), Note(number))),
-		], key =>
+		view.Ask(new($"Which output device is “{row.Name}”?", null, Choices, key =>
 		{
 			var number = uint.Parse(key);
+			var slot = view.Model.Slot(number);
 			work.EndStep();
-			work.Edit(document => DevicesEdits.AssignOutput(document, row.Id!, number, model.Slot(number)));
+			work.Edit(document => DevicesEdits.AssignOutput(document, row.Id!, number, slot));
 			view.Select(row.Key);
-		}));
+		})
+		{
+			Gone = "not set up anymore",
+		});
 
-		string Note(uint number)
+		ImmutableArray<DevicesChoice>? Choices()
+		{
+			var model = view.Model;
+			return [..model.SlotNumbers(16).Select(number => new DevicesChoice(number.ToString(), model.SlotName(number), Note(model, number)))];
+		}
+
+		string Note(DevicesModel model, uint number)
 		{
 			var slot = model.Slot(number);
 			var owner = model.Outputs.FirstOrDefault(output => output.Value.DeviceId == number);
@@ -99,6 +143,9 @@ public static class DevicesQuestions
 		// Otherwise that tab opens at the control of the selected route.
 		work.SelectRoute(null);
 	}
+
+	private static DevicesRow? Connected(DevicesView view, string hardwareKey) =>
+		view.Model.Rows.FirstOrDefault(row => row.Current is { } current && DevicesChoices.HardwareKey(current) == hardwareKey);
 
 	private static void Assign(Workspace work, string alias, DevicesRow hardware)
 	{

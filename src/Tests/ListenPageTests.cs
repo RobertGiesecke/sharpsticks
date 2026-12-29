@@ -89,6 +89,90 @@ public sealed class HeardListTests
 	}
 }
 
+/// <summary>Which keys and mouse buttons are answers, by where the focus is.</summary>
+public sealed class ListenRuleTests
+{
+	private static RuntimeControl Key(int usage) => new(RuntimeControlKind.Key, 0, usage);
+	private static RuntimeControl Mouse(int button) => new(RuntimeControlKind.MouseButton, 0, button);
+
+	private const int A = 0x04, F5 = 0x3E, Space = 0x2C, Backspace = 0x2A, Z = 0x1D, K = 0x0E;
+	private const int LeftCtrl = 0xE0, LeftShift = 0xE1, LeftAlt = 0xE2, LeftGui = 0xE3, RightAlt = 0xE6, RightGui = 0xE7;
+
+	[Theory]
+	[InlineData(A)]
+	[InlineData(F5)]
+	[InlineData(Space)]
+	[InlineData(Backspace)]
+	[InlineData(LeftCtrl)]
+	[InlineData(LeftShift)]
+	[InlineData(LeftAlt)]
+	public void AKey_Counts_InThePageAndInAnotherWindow_ButNotWhileAnotherFieldIsTypedIn(int usage)
+	{
+		Assert.True(ListenRule.Counts(Key(usage), PageFocus.Away));
+		Assert.True(ListenRule.Counts(Key(usage), PageFocus.Page));
+		Assert.False(ListenRule.Counts(Key(usage), PageFocus.OtherField));
+	}
+
+	[Theory]
+	[InlineData(0x28)] // Enter
+	[InlineData(0x58)] // Enter of the number pad
+	[InlineData(0x29)] // Escape
+	[InlineData(0x2B)] // Tab
+	[InlineData(0x3B)] // F2
+	[InlineData(0x4F)] // Right
+	[InlineData(0x50)] // Left
+	[InlineData(0x51)] // Down
+	[InlineData(0x52)] // Up
+	public void WhatThePageUsesItself_CountsOnlyInAnotherWindow(int usage)
+	{
+		Assert.True(ListenRule.Counts(Key(usage), PageFocus.Away));
+		Assert.False(ListenRule.Counts(Key(usage), PageFocus.Page));
+		Assert.False(ListenRule.Counts(Key(usage), PageFocus.OtherField));
+	}
+
+	[Theory]
+	[InlineData(K)]
+	[InlineData(Z)]
+	[InlineData(0x1C)] // Y
+	[InlineData(0x09)] // F
+	[InlineData(LeftShift)]
+	public void AShortcutWithCtrl_CountsOnlyInAnotherWindow(int usage)
+	{
+		Assert.True(ListenRule.Counts(Key(usage), PageFocus.Away, ListenHeld.Ctrl));
+		Assert.False(ListenRule.Counts(Key(usage), PageFocus.Page, ListenHeld.Ctrl));
+	}
+
+	[Theory]
+	[InlineData(PageFocus.Away)]
+	[InlineData(PageFocus.Page)]
+	public void WhatIsPressedWithAlt_AndTheWindowsKeyWithAllThatGoesWithIt_NeverCount(PageFocus focus)
+	{
+		// Alt and Tab, Alt and Left, AltGr and Q.
+		Assert.False(ListenRule.Counts(Key(0x2B), focus, ListenHeld.Alt));
+		Assert.False(ListenRule.Counts(Key(0x50), focus, ListenHeld.Alt));
+		Assert.False(ListenRule.Counts(Key(0x14), focus, ListenHeld.Alt));
+		Assert.False(ListenRule.Counts(Key(LeftGui), focus));
+		Assert.False(ListenRule.Counts(Key(RightGui), focus));
+		Assert.False(ListenRule.Counts(Key(0x07), focus, ListenHeld.System));
+
+		// Alt by itself is a key like another, also the second one while the first is down.
+		Assert.True(ListenRule.Counts(Key(RightAlt), focus, ListenHeld.Alt));
+	}
+
+	[Theory]
+	[InlineData(1, false)] // left: presses what is under it
+	[InlineData(2, true)]
+	[InlineData(3, true)]
+	[InlineData(4, false)] // back
+	[InlineData(5, false)] // forward
+	public void OfTheMouse_TheRightAndTheMiddleButtonCountInThePage_AndAllInAnotherWindow(int button, bool inPage)
+	{
+		Assert.True(ListenRule.Counts(Mouse(button), PageFocus.Away));
+		Assert.Equal(inPage, ListenRule.Counts(Mouse(button), PageFocus.Page));
+		Assert.False(ListenRule.Counts(Mouse(button), PageFocus.OtherField));
+	}
+}
+
 public sealed class ListenClientTests
 {
 	private const string Listening =
@@ -98,14 +182,19 @@ public sealed class ListenClientTests
 		  { "productName": "Pedals", "instanceGuid": "c4d7e930-e0b2-11f0-8001-444553540000", "axes": ["z"], "buttonCount": 0, "number": 4 } ] }
 		""";
 
-	private bool _HasFocus;
+	private PageFocus _Focus = PageFocus.Away;
 	private int _Changes;
 	private double _Now;
+
+	private bool _HasFocus
+	{
+		set => _Focus = value ? PageFocus.Page : PageFocus.Away;
+	}
 
 	private ListenClient Client()
 	{
 		// Not connected: what it asks goes nowhere.
-		var client = new ListenClient(new HostConnection(), () => _HasFocus, () => FromMilliseconds(_Now));
+		var client = new ListenClient(new HostConnection(), () => _Focus, () => FromMilliseconds(_Now));
 		client.Changed += () => _Changes++;
 		return client;
 	}
@@ -121,8 +210,8 @@ public sealed class ListenClientTests
 	private static JsonElement Key(int candidate, int presses, string key = "F5", bool held = true) => Json(
 		$$"""{ "type": "listen.candidate", "round": 3, "candidate": {{candidate}}, "control": { "kind": "key", "key": "{{key}}" }, "held": {{(held ? "true" : "false")}}, "presses": {{presses}}, "t": 1 }""");
 
-	private static JsonElement Mouse(int candidate, int presses) => Json(
-		$$"""{ "type": "listen.candidate", "round": 3, "candidate": {{candidate}}, "control": { "kind": "mouseButton", "button": "left" }, "held": true, "presses": {{presses}}, "t": 1 }""");
+	private static JsonElement Mouse(int candidate, int presses, string button = "left") => Json(
+		$$"""{ "type": "listen.candidate", "round": 3, "candidate": {{candidate}}, "control": { "kind": "mouseButton", "button": "{{button}}" }, "held": true, "presses": {{presses}}, "t": 1 }""");
 
 	/// <summary>Time goes by, and the client looks as often as it does in the page.</summary>
 	private void Wait(ListenClient client, double ms)
@@ -201,24 +290,142 @@ public sealed class ListenClientTests
 	}
 
 	[Fact]
-	public void AKeyThatThePageGotItself_IsNoAnswer()
+	public void AKey_IsAnAnswer_InThePageAndInAnotherWindow_AfterAMoment()
 	{
 		using var client = Listening_(hasFocus: true);
 
 		client.OnCandidate(Key(1, 1));
+		Assert.Empty(client.Heard);
+		Wait(client, 300);
+		Assert.Equal((null, 1), (client.Heard[0].Device, client.Heard[0].Candidate.Presses));
+
+		_HasFocus = false;
+		Wait(client, 1000);
+		client.OnCandidate(Key(1, 2));
+		Wait(client, 300);
+		Assert.Equal(2, Assert.Single(client.Heard).Candidate.Presses);
+	}
+
+	[Fact]
+	public void AKeyTypedIntoAnotherField_IsNoAnswer_AndIsNotCountedLater()
+	{
+		using var client = Listening_(hasFocus: true);
+
+		_Focus = PageFocus.OtherField;
+		client.OnCandidate(Key(1, 1, "A"));
+		client.OnCandidate(Key(1, 2, "A"));
+		Wait(client, 1000);
+		Assert.Empty(client.Heard);
+
+		_Focus = PageFocus.Page;
+		client.OnCandidate(Key(1, 3, "A"));
+		Wait(client, 300);
+		Assert.Equal(1, Assert.Single(client.Heard).Candidate.Presses);
+	}
+
+	[Theory]
+	[InlineData("Tab")]
+	[InlineData("Enter")]
+	[InlineData("Escape")]
+	[InlineData("ArrowUp")]
+	[InlineData("KeypadEnter")]
+	[InlineData("F2")]
+	public void WhatThePageUsesItself_IsNoAnswerInThePage_ButInAnotherWindow(string key)
+	{
+		using var client = Listening_(hasFocus: true);
+
+		client.OnCandidate(Key(1, 1, key));
 		Wait(client, 1000);
 		Assert.Empty(client.Heard);
 
 		_HasFocus = false;
 		Wait(client, 1000);
-		client.OnCandidate(Key(1, 2));
+		client.OnCandidate(Key(1, 2, key));
+		Wait(client, 300);
+		Assert.Equal(1, Assert.Single(client.Heard).Candidate.Presses);
+	}
+
+	[Fact]
+	public void AShortcutWithCtrl_IsNoAnswerInThePage_AndCtrlByItselfIs()
+	{
+		using var client = Listening_(hasFocus: true);
+
+		client.OnCandidate(Key(1, 1, "LeftControl"));
+		Wait(client, 500);
+		client.OnCandidate(Key(2, 1, "Z"));
+		Wait(client, 100);
+		client.OnCandidate(Key(2, 1, "Z", held: false));
+		client.OnCandidate(Key(1, 1, "LeftControl", held: false));
+		Wait(client, 1000);
 		Assert.Empty(client.Heard);
+
+		// By itself it shows once it is let go, because until then another key may follow.
+		client.OnCandidate(Key(1, 2, "LeftControl"));
+		Wait(client, 1000);
+		Assert.Empty(client.Heard);
+		client.OnCandidate(Key(1, 2, "LeftControl", held: false));
+		Wait(client, 50);
+		Assert.Equal(0xE0, Assert.Single(client.Heard).Control.Number);
+	}
+
+	[Fact]
+	public void ShiftForACapitalLetter_IsNoAnswerInThePage_AndTheLetterIs()
+	{
+		using var client = Listening_(hasFocus: true);
+
+		client.OnCandidate(Key(1, 1, "LeftShift"));
+		Wait(client, 100);
+		client.OnCandidate(Key(2, 1, "T"));
+		Wait(client, 100);
+		client.OnCandidate(Key(2, 1, "T", held: false));
+		client.OnCandidate(Key(1, 1, "LeftShift", held: false));
+		Wait(client, 1000);
+
+		Assert.Equal(0x17, Assert.Single(client.Heard).Control.Number);
+	}
+
+	[Fact]
+	public void InAnotherWindow_CtrlAndShiftCountWithWhatIsPressedWithThem()
+	{
+		using var client = Listening_(hasFocus: false);
+
+		client.OnCandidate(Key(1, 1, "LeftControl"));
+		client.OnCandidate(Key(2, 1, "LeftShift"));
+		Wait(client, 100);
+		client.OnCandidate(Key(3, 1, "W"));
 		Wait(client, 300);
 
-		Assert.Equal((null, 1), (client.Heard[0].Device, client.Heard[0].Candidate.Presses));
-		client.OnCandidate(Key(1, 3));
+		Assert.Equal([0xE0, 0xE1, 0x1A], client.Heard.Select(static heard => heard.Control.Number));
+	}
+
+	[Fact]
+	public void InThePage_TheRightAndTheMiddleButtonAreAnswers_AndTheOthersPressWhatIsThere()
+	{
+		using var client = Listening_(hasFocus: true);
+
+		client.OnCandidate(Mouse(1, 1));
+		client.OnCandidate(Mouse(2, 1, "x1"));
+		client.OnCandidate(Mouse(3, 1, "x2"));
+		Wait(client, 1000);
+		Assert.Empty(client.Heard);
+
+		client.OnCandidate(Mouse(4, 1, "right"));
+		client.OnCandidate(Mouse(5, 1, "middle"));
 		Wait(client, 300);
-		Assert.Equal(2, Assert.Single(client.Heard).Candidate.Presses);
+		Assert.Equal([2, 3], client.Heard.Select(static heard => heard.Control.Number));
+	}
+
+	[Fact]
+	public void AKeyPressedAMomentBeforeTheFocusLeaves_IsNoAnswer()
+	{
+		using var client = Listening_(hasFocus: true);
+
+		client.OnCandidate(Key(1, 1));
+		Wait(client, 100);
+		_HasFocus = false;
+		Wait(client, 1000);
+
+		Assert.Empty(client.Heard);
 	}
 
 	[Fact]

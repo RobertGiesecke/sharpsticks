@@ -106,14 +106,9 @@ public sealed class AllocationTests : IDisposable
 
 	private static long MeasureAllocations(Action action)
 	{
-		GC.Collect();
-		GC.WaitForPendingFinalizers();
-		GC.Collect();
-
-		var before = GC.GetAllocatedBytesForCurrentThread();
+		var before = AllocatedBytes.Start();
 		action();
-		var after = GC.GetAllocatedBytesForCurrentThread();
-		return after - before;
+		return AllocatedBytes.Since(before);
 	}
 
 	private void PopulateState()

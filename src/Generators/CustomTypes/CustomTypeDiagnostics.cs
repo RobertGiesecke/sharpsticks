@@ -45,11 +45,11 @@ internal static class CustomTypeDiagnostics
 	public static readonly DiagnosticDescriptor DuplicateSetting = Error(32, "Two settings have the same name",
 		"'{0}' is stored as '{1}', and so is another property");
 
-	public static readonly DiagnosticDescriptor LooksLikeDevice = new(Id(33), "This looks like a device",
+	public static readonly DiagnosticDescriptor LooksLikeDevice = new("STICKS033", "This looks like a device",
 		"'{0}' is stored as a plain value, which means another device on another PC. Add [InputDevice] or [OutputDevice].",
 		Category, DiagnosticSeverity.Warning, isEnabledByDefault: true);
 
-	public static readonly DiagnosticDescriptor NoProfiles = new(Id(34), "SharpSticks.Profiles is missing",
+	public static readonly DiagnosticDescriptor NoProfiles = new("STICKS034", "SharpSticks.Profiles is missing",
 		"[DeriveConfig] has no effect, because this project doesn't reference SharpSticks.Profiles",
 		Category, DiagnosticSeverity.Warning, isEnabledByDefault: true);
 

@@ -225,6 +225,12 @@ public sealed class AppSettings(Func<string, Action<Utf8JsonWriter>?, Task<JsonE
 
 	public async Task PlaySoundAsync(bool isOn) => Take(await ask("settings.sound", json => json.WriteBoolean("on", isOn)));
 
+	/// <summary>The same as "Start at login" in the menu of the app's icon.</summary>
+	public async Task StartAtLoginAsync(bool isOn) => Take(await ask("settings.login", json => json.WriteBoolean("on", isOn)));
+
+	/// <summary>Asks again if the settings are known: the menu of the app's icon may have changed one.</summary>
+	public Task ReloadAsync() => Current is null ? Task.CompletedTask : LoadAsync();
+
 	/// <param name="command">See <see cref="EditorSettings.CodeCommand"/>.</param>
 	public async Task OpenCodeWithAsync(string command)
 	{
@@ -255,7 +261,7 @@ public sealed class AppSettings(Func<string, Action<Utf8JsonWriter>?, Task<JsonE
 		Current = new()
 		{
 			KeptApplied = reply.GetProperty("applied").GetInt32(), KeptAutomatic = reply.GetProperty("automatic").GetInt32(), OwnFolder = reply.GetProperty("ownFolder").GetString()!,
-			PlaysSound = reply.GetProperty("sound").GetBoolean(), CodeCommand = reply.GetProperty("codeCommand").GetString()!,
+			PlaysSound = reply.GetProperty("sound").GetBoolean(), StartsAtLogin = reply.TryGetProperty("login", out var login) ? login.GetBoolean() : null, CodeCommand = reply.GetProperty("codeCommand").GetString()!,
 			CodeProgram = reply.TryGetProperty("codeProgram", out var chosen) ? Program(chosen) : null,
 			CodePrograms = [..reply.GetProperty("codePrograms").EnumerateArray().Select(Program)],
 			Folders =

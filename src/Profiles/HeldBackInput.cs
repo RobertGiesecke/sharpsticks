@@ -10,8 +10,9 @@ namespace SharpSticks.Profiles;
 /// </remarks>
 internal sealed class HeldBackInput(IInputSynthesizer inner) : IInputSynthesizer
 {
-	private readonly HashSet<Key> _Keys = [];
-	private readonly HashSet<OutputMouseButton> _MouseButtons = [];
+	// As many as the HeldInputSynthesizer before it has room for, so that pressing doesn't allocate in a frame.
+	private readonly HashSet<Key> _Keys = new(32);
+	private readonly HashSet<OutputMouseButton> _MouseButtons = new(8);
 
 	/// <summary>Set by any thread. The profile's own thread follows it at the end of its next frame.</summary>
 	private volatile bool _ShouldHoldBack;

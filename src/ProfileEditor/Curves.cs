@@ -54,6 +54,34 @@ public static class Curves
 
 	public static double GraphY(double value) => 134.0 - value * 122.0;
 
+	/// <summary>
+	/// Where the names of the handles of a curve go in the graph (design, "Names at a curve's handles"). The name of the
+	/// end stands left of its handle and above it, where a rising curve never is. The others start right of theirs and
+	/// below. A falling curve has them the other way up.
+	/// </summary>
+	/// <param name="end">The handle at the end, in the units of the graph.</param>
+	/// <param name="exponent">The handle of the exponent.</param>
+	/// <param name="linear">The handle of the linear share.</param>
+	/// <returns>The baseline of each name, with the right end of the first one and the left end of the others.</returns>
+	public static ((double X, double Y) End, (double X, double Y) Exponent, (double X, double Y) Linear) HandleNames(
+		(double X, double Y) end, (double X, double Y) exponent, (double X, double Y) linear)
+	{
+		// The letters are 8 high, and 2 of a comma are below the baseline.
+		const double Letters = 8.0;
+		const double LinearWidth = 62.0;
+		const double Line = 12.0;
+		var falls = end.Y > GraphY(0.0);
+		var below = falls ? Letters - 15.0 : 15.0;
+		var second = (X: linear.X + 9.0, Y: linear.Y + below);
+		var first = (X: exponent.X + 9.0, Y: exponent.Y + below);
+		if (Math.Abs(second.Y - first.Y) < Line - 1.0 && second.X + LinearWidth > first.X)
+		{
+			second.Y = first.Y + (falls ? -Line : Line);
+		}
+
+		return ((end.X - 10.0, falls ? Math.Min(end.Y + 4.0 + Letters, 265.0) : Math.Max(end.Y - 4.0, 11.0)), first, second);
+	}
+
 	/// <summary>The path in the graph of the details through outputs for inputs from -1 to 1 in even steps.</summary>
 	public static string GraphPath(ReadOnlySpan<double> outputs)
 	{

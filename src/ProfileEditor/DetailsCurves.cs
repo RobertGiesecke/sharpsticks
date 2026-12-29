@@ -193,6 +193,36 @@ public static class DetailsCurves
 }
 
 /// <summary>Positions of the input that stand in for the device.</summary>
+/// <summary>What a blend reads from its lever, from 0 for the normal curve to 1 for the precision curve.</summary>
+public static class BlendLever
+{
+	/// <param name="raw">Where the lever is, from -1 to 1 over its travel.</param>
+	/// <param name="source">As the profile reads it, see <see cref="RouteReading.Lever(ProfileDocument,BlendedCurveDto)"/>.</param>
+	public static double Read(double raw, AxisSourceDto source) => Math.Clamp(AxisMath.Normalize(raw, source), 0.0, 1.0);
+
+	/// <summary>
+	/// With its levers let go, which is also what a running profile makes of a lever whose device is gone or lacks it.
+	/// That is not always 0: a lever can be engaged where it rests, or be read from the middle of its travel.
+	/// </summary>
+	public static double AtRest(ProfileDocument document, BlendedCurveDto blend, CustomKinds? kinds)
+	{
+		if (RouteReading.Lever(document, blend) is { } source)
+		{
+			return Read(DetailsInput.Rest(document, source, kinds), source);
+		}
+
+		// Several levers, or something between the lever and the blend: what the library makes of them, before the blend shapes it.
+		var plain = blend with { Stateful = null, OffsetDecayMs = null, LeverSmoothingMs = null, FactorCurve = null, FactorLow = null, FactorHigh = null };
+		if (RouteSimulation.For(document, plain, kinds)?.Open() is not { } simulator)
+		{
+			return 0.0;
+		}
+
+		simulator.Step(0.0, TimeSpan.Zero);
+		return simulator.Blend() ?? 0.0;
+	}
+}
+
 public static class DetailsInput
 {
 	public static string Key(AxisSourceDto source) => source switch
@@ -203,9 +233,23 @@ public static class DetailsInput
 		_ => string.Empty,
 	};
 
+	// Values go from -1 to 1, so these are 2 % and 5 % of the travel.
+	internal const double AtEnd = 0.96;
+	private const double AtCenter = 0.1;
+
+	/// <summary>Where an axis seems to rest, from where it is now. Null in between, and without a value.</summary>
+	public static NeutralKind? Detect(double? value) => value switch
+	{
+		<= -AtEnd => NeutralKind.Min,
+		>= AtEnd => NeutralKind.Max,
+		>= -AtCenter and <= AtCenter => NeutralKind.Center,
+		_ => null,
+	};
+
 	/// <summary>Where the axis rests, from -1 to 1. Sliders are assumed to rest at their low end.</summary>
 	/// <param name="kinds">Say whether a computed axis goes from 0 to 1. That one rests at its low end.</param>
-	public static double Rest(ProfileDocument document, AxisSourceDto source, CustomKinds? kinds)
+	/// <param name="seen">For what shows the device itself: <see cref="LiveControl.SeenAtRest"/>. It counts if the profile doesn't say where the axis rests. A slider that was in the middle doesn't rest there: it stays wherever it is put.</param>
+	public static double Rest(ProfileDocument document, AxisSourceDto source, CustomKinds? kinds, NeutralKind? seen = null)
 	{
 		if (source is ComputedAxisSourceDto computed)
 		{
@@ -225,7 +269,12 @@ public static class DetailsInput
 			{ Kind: NeutralKind.Min } => -1.0,
 			{ Kind: NeutralKind.Max } => 1.0,
 			{ Value: { } value } => Math.Clamp(value, -1.0, 1.0),
-			_ => axis.Axis is Axis.Slider1 or Axis.Slider2 ? -1.0 : 0.0,
+			_ => seen switch
+			{
+				NeutralKind.Min => -1.0,
+				NeutralKind.Max => 1.0,
+				_ => axis.Axis is Axis.Slider1 or Axis.Slider2 ? -1.0 : 0.0,
+			},
 		};
 	}
 

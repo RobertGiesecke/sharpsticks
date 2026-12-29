@@ -269,7 +269,7 @@ public sealed class DeviceSupervisorTests : IDisposable
 		stick.Device.ReleaseButton(1);
 		_Runtime!.ProcessWithDefaultFrameTime();
 		stick.Device.PressButton(1);
-		_Runtime.ProcessWithDefaultFrameTime();
+		_Runtime!.ProcessWithDefaultFrameTime();
 		Assert.True(_Output.GetButtonState(1));
 	}
 

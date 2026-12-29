@@ -225,6 +225,35 @@ public sealed class PauseTests : IDisposable
 	}
 
 	[Fact]
+	public void Run_KeepsRunningOutOfFocus_WhereTheSystemDoesNotSayWhichWindowIsInFront()
+	{
+		_Fakes.HostInput.KnowsWindowInFront = false;
+		_Fakes.HostInput.SetProcess("Game.exe", running: true);
+		_Fakes.HostInput.SetProcess("Other.exe", running: true, focused: true);
+		using var runtime = Build(Options(_Stick.BindButton(1).RouteTo(_Output.BindButton(1))) with
+		{
+			PauseUnless = ProcessEvents.For("game").Focused,
+			PauseDelay = TimeSpan.Zero,
+		});
+		using var stop = new CancellationTokenSource();
+		var running = Task.Run(() => runtime.Run(stop.Token));
+		try
+		{
+			_Stick.PressButton(1);
+			WaitFor(() => !runtime.IsPaused && _Output.GetButtonState(1));
+
+			// Only a program that has ended pauses it there.
+			_Fakes.HostInput.SetProcess("Game.exe", running: false);
+			WaitFor(() => runtime.IsPaused && !_Output.GetButtonState(1));
+		}
+		finally
+		{
+			stop.Cancel();
+			running.Wait(TimeSpan.FromSeconds(5));
+		}
+	}
+
+	[Fact]
 	public void Run_StartsPaused_WithASwitchThatIsOn()
 	{
 		using var pause = new PauseSwitch { IsOn = true };

@@ -1,4 +1,5 @@
 @* Asks for a name or for one of several devices, as the prototype's search window does it. *@
+@using System.Collections.Immutable
 @using Microsoft.JSInterop
 @inject IJSRuntime Js
 @implements IDisposable
@@ -15,6 +16,10 @@
 					@(_Moved is { } moved ? $"{moved} moved. Press Enter to use it." : "Press or move something on the device you mean, or choose it below.")
 				</p>
 			}
+			@if (_Obstacle is not null)
+			{
+				<p class="bad small pick-listen" id="devices-obstacle" role="status">@_Obstacle</p>
+			}
 		</div>
 		<div class="dv-choices">
 			@if (Question.Name is { } proposed)
@@ -26,8 +31,8 @@
 			@for (var index = 0; index < _Found.Count; index++)
 			{
 				var (choice, hits) = _Found[index];
-				<button class="row dv-choice @(index == _Index ? "on" : null)" @key="choice.Key" tabindex="-1" data-choice="@choice.Key"
-				        id="@(index == _Index ? "devices-choice" : null)" @onclick="() => ChooseAsync(choice.Key)">
+				<button class="row dv-choice @(index == _Index ? "on" : null) @(IsOut(choice) ? "gone" : null)" @key="choice.Key" tabindex="-1" data-choice="@choice.Key" aria-disabled="@(IsOut(choice) ? "true" : null)"
+				        id="@(index == _Index ? "devices-choice" : null)" @onclick="() => ChooseAsync(choice)">
 					<span class="nm">@ControlsFilter.Marked(choice.Text, hits)</span>
 					<span class="d nm small">@choice.Note</span>
 				</button>
@@ -41,10 +46,12 @@
 </div>
 
 @code {
+	private ImmutableArray<DevicesChoice> _Choices = [];
 	private List<(DevicesChoice Choice, int[] Hits)> _Found = [];
 	private string _Text = string.Empty;
 	private int _Index;
 	private bool _Reveal;
+	private string? _Obstacle;
 
 	[Parameter, EditorRequired] public required DevicesQuestion Question { get; set; }
 	[Parameter] public EventCallback OnClose { get; set; }
@@ -65,30 +72,51 @@
 
 	protected override void OnInitialized()
 	{
-		Filter();
 		if (Question.Moved is not null && Host is { } host)
 		{
-			_Client = new(host, static () => true);
+			_Client = new(host, static () => PageFocus.Page);
 			_Client.Changed += Listen;
 			_Client.Start([ListenMessages.NameOf(RuntimeControlKind.Button), ListenMessages.NameOf(RuntimeControlKind.Axis)]);
 		}
 	}
 
-	/// <summary>The device that was used last is highlighted. It is never taken without Enter or a click.</summary>
+	/// <summary>The tab is drawn again whenever the app has said what is connected.</summary>
+	protected override void OnParametersSet()
+	{
+		_Obstacle = Question.Obstacle?.Invoke();
+		if (Question.Choices?.Invoke() is not { } now)
+		{
+			return;
+		}
+
+		var chosen = _Index < _Found.Count ? _Found[_Index].Choice.Key : null;
+		_Choices = DevicesChoices.Follow(_Choices, now, Question.Gone);
+		Filter();
+		_Index = Math.Max(0, _Found.FindIndex(found => found.Choice.Key == chosen));
+
+		// What was moved on a device that has just been plugged in may have come before its line.
+		Highlight();
+	}
+
 	private void Listen()
+	{
+		Highlight();
+		StateHasChanged();
+	}
+
+	/// <summary>The device that was used last is highlighted. It is never taken without Enter or a click.</summary>
+	private void Highlight()
 	{
 		if (_Client is { Last: { Device: { } device } last } && (last.IsButton ? last.Candidate.Presses > 0 : last.Candidate.Travel >= Moved)
 		    && Question.Moved?.Invoke(device) is { } key)
 		{
 			_Moved = device.ProductName;
-			if (!_IsTouched && _Found.FindIndex(found => found.Choice.Key == key) is >= 0 and var index)
+			if (!_IsTouched && _Found.FindIndex(found => found.Choice.Key == key) is >= 0 and var index && index != _Index)
 			{
 				_Index = index;
 				_Reveal = true;
 			}
 		}
-
-		StateHasChanged();
 	}
 
 	public void Dispose()
@@ -126,7 +154,7 @@
 	private void Filter()
 	{
 		_Found = [];
-		foreach (var choice in Question.Choices)
+		foreach (var choice in _Choices)
 		{
 			if (ControlsFilter.Match(choice.Text, Name) is { } hits)
 			{
@@ -158,12 +186,16 @@
 				break;
 			case "Enter" when _Found.Count > 0:
 				ModeDom.PreventDefault(Js);
-				await ChooseAsync(_Found[_Index].Choice.Key);
+				await ChooseAsync(_Found[_Index].Choice);
 				break;
 		}
 	}
 
 	private Task AcceptAsync() => ChooseAsync(Name.Length > 0 ? Name : Question.Name!);
+
+	private bool IsOut(DevicesChoice choice) => choice.IsGone || _Obstacle is not null;
+
+	private Task ChooseAsync(DevicesChoice choice) => IsOut(choice) ? Task.CompletedTask : ChooseAsync(choice.Key);
 
 	private async Task ChooseAsync(string answer)
 	{

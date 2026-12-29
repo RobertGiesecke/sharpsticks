@@ -37,7 +37,7 @@
 							@text
 						}
 					}</CardText>
-				<LiveModeNote LayerId="@row.Layer.Id" Note="@(isTarget ? "move here" : ModeTree.Note(document, row.Layer))" KeepNote="isTarget"/>
+				<LiveModeNote LayerId="@row.Layer.Id" IsRunning="IsRunning" IsHeld="ModeTree.IsHeld(document, row.Layer)" Note="@(isTarget ? "move here" : ModeTree.Note(document, row.Layer))" KeepNote="isTarget"/>
 			</button>
 		}
 	</div>
@@ -53,7 +53,7 @@
 			var parentId = ModeTree.ParentId(mode)!;
 			var parents = layers.Where(layer => !ModeTree.IsUnder(layers, layer, mode.Id)).ToList();
 			<label class="mode-field"><span class="d">Parent</span>
-				<select class="f" id="mode-parent" data-action="parent of the mode" title="This mode inherits every route of its parent. You can also drag modes in the tree."
+				<select class="f" id="mode-parent" data-action="parent of the mode" aria-invalid="@Fields?.Invalid("mode-parent")" title="This mode inherits every route of its parent. You can also drag modes in the tree."
 				        @attributes="@(Cards?.On("mode-parent", new CardSubject.Mode(parentId), CardOn.Field))" value="@(ModeTree.Find(layers, parentId)?.Id ?? parentId)" @onchange="args => SetParent(mode.Id, (string)args.Value!)">
 					@if (!parents.Any(layer => ProfileIds.Comparer.Equals(layer.Id, parentId)))
 					{
@@ -208,8 +208,10 @@
 	private string? _FocusNext;
 
 	[CascadingParameter] public ControlCards? Cards { get; set; }
+	[CascadingParameter] public ProblemFields? Fields { get; set; }
 
 	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+	[Parameter] public bool IsRunning { get; set; }
 
 	protected override void OnAfterRender(bool firstRender)
 	{

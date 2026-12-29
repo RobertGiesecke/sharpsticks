@@ -21,7 +21,7 @@
 				<div class="dv-buttons">
 					@if (!isReadOnly)
 					{
-						<button class="b" id="device-assign" data-action="@(model.Identity(row.Id!, model.System) is null ? "Choose the connected device…" : "Assign to another connected device…")" data-why="the connected devices are not known here" disabled="@(_View.Report.List is null)"
+						<button class="b" id="device-assign" aria-invalid="@Fields?.Invalid("device-assign")" data-action="@(model.Identity(row.Id!, model.System) is null ? "Choose the connected device…" : "Assign to another connected device…")" data-why="the connected devices are not known here" disabled="@(_View.Report.List is null)"
 						        title="@(_View.Report.List is null ? "The connected devices are not known here." : "Choose which connected device this is on this PC. All routes stay.")"
 						        @onclick="() => DevicesQuestions.AssignInput(Work, row)">@(model.Identity(row.Id!, model.System) is null ? "Choose device" : "Assign to another device")</button>
 					}
@@ -44,6 +44,13 @@
 						<div class="dv-axis"><span class="axis-each"><span class="d">Axes</span>
 							<button class="q" id="travel-reset" data-action="Reset the lowest and highest positions" title="Start the marks on the bars anew, from where the axes are now." @onclick="() => Values?.ForgetTravel(ControlsModel.DeviceGroup(row.Id!))">Reset</button></span>
 							<span class="d">Range</span><span class="d">Rests at</span></div>
+						@if (!isReadOnly && _View.StateOf(row.Id!) is DeviceState.Connected or DeviceState.Unknown && Unset(model, row, axes) is { Length: > 0 } unset)
+						{
+							@* One line for all of them. A hint under every axis read as five things being wrong. *@
+							<div class="dv-detect"><span class="d">@(unset.Length == 1 ? "1 axis that is used has no range yet." : $"{unset.Length} axes that are used have no range yet.")</span>
+								<button class="q" id="rest-all" data-action="Set the range of all used axes as detected" title="Take your hands off the device first. Each of these axes gets the range that fits where it rests now: signed in its center, unsigned at an end."
+								        @onclick="() => SetDetected(row, unset)">Set all as detected</button></div>
+						}
 						@foreach (var axis in axes)
 						{
 							var name = RouteText.AxisName(axis);
@@ -54,8 +61,8 @@
 									var end = control?.End ?? names.Source(new DeviceAxisSourceDto { Device = row.Id!, Axis = axis });
 								}
 								<span class="d"><CardText Of="end">@name</CardText></span>
-								<span class="@(end.IsNamed ? null : "d")"><ControlLink End="end" Text="@(end.IsNamed ? end.Name : "Not named")" IsWhole="true"/></span>
-								<AxisRest Work="Work" Device="@(row.Id!)" Axis="axis" Neutral="neutral" ReadOnly="isReadOnly"/>
+								<span class="@(end.IsNamed ? null : "d")" title="@(end.IsNamed ? end.Name : null)"><ControlLink End="end" Text="@(end.IsNamed ? end.Name : "Not named")" IsWhole="true"/></span>
+								<AxisRest Work="Work" Device="@(row.Id!)" Axis="axis" Neutral="neutral" ReadOnly="isReadOnly" Suggests="@(control?.InProfile == true)"/>
 							</div>
 						}
 					</div>
@@ -113,7 +120,7 @@
 					title="Your name for this output device in this profile. (F2)"
 					@oninput="args => Rename(row, args)" @onblur="EndRename" @onkeydown="OnNameKey"/></label>
 				<div class="dv-buttons">
-					<button class="b" id="device-assign" data-action="Assign to another virtual device…" title="Send everything through a different virtual device. Routes stay as they are." @onclick="() => DevicesQuestions.AssignOutput(Work, row)">Assign to another device</button>
+					<button class="b" id="device-assign" aria-invalid="@Fields?.Invalid("device-assign")" data-action="Assign to another virtual device…" title="Send everything through a different virtual device. Routes stay as they are." @onclick="() => DevicesQuestions.AssignOutput(Work, row)">Assign to another device</button>
 					<button class="b" id="device-outputs" title="Every button and axis of this device, and what uses it." @onclick="() => Show(row, true)">Show outputs</button>
 					@if (model.Outputs.Count > 1 && !HasNames(row) && !model.IsReferred(row.Id!))
 					{
@@ -132,7 +139,7 @@
 							        title="Whether the virtual device has this axis." @attributes="Cards?.On(axisId, names.Target(new AxisTargetDto { Output = row.Id!, Axis = axis }))" @onclick="() => ToggleAxis(row, axis)">@RouteText.AxisName(axis)</button>
 						}
 					</div>
-					<label class="dv-count"><span class="d">Buttons</span><input class="f m" id="device-buttons" data-action="Edit number of buttons" type="number" min="0" max="128" step="1"
+					<label class="dv-count"><span class="d">Buttons</span><input class="f m" id="device-buttons" aria-invalid="@Fields?.Invalid("device-buttons")" data-action="Edit number of buttons" type="number" min="0" max="128" step="1"
 						title="How many buttons the virtual device has." value="@output.ButtonCount" @oninput="args => SetButtons(row, args)" @onblur="Work.EndStep"/></label>
 					@if (model.Slot(output.DeviceId) is { Axes: { } slotAxes } slot && !Agrees(output, slotAxes, slot.ButtonCount))
 					{
@@ -183,6 +190,10 @@
 		</section>
 	}
 }
+else
+{
+	<p class="d nothing-selected" id="no-device">Nothing selected. Pick a device from the list.</p>
+}
 
 @code {
 	/// <summary>What one operating system says about the device.</summary>
@@ -219,6 +230,7 @@
 
 	[Parameter] public HostConnection? Host { get; set; }
 	[CascadingParameter] public Notices? Notices { get; set; }
+	[CascadingParameter] public ProblemFields? Fields { get; set; }
 
 	/// <summary>The other profiles that use the file are asked first: they would lose the device without a word.</summary>
 	private async Task RemoveSharedAsync(DevicesRow row)
@@ -318,9 +330,11 @@
 		}
 	}
 
-	// The hats that the lists have for the device: what it has, and what the profile names or uses.
-	private static int[] Hats(DevicesRow row) =>
-		[..row.Controls.Select(static line => line.Control).OfType<HatSourceDto>().Select(static hat => hat.Hat).Distinct().Order()];
+	// The hats that the lists have for the device: what it has, and what the profile names or uses. One that it lacks is
+	// only among the inputs that it doesn't have, as an axis is.
+	private static int[] Hats(DevicesRow row) => [..HatsOf(row.Controls).Except(HatsOf(row.Lacks)).Order()];
+
+	private static IEnumerable<int> HatsOf(IEnumerable<ControlLine> lines) => lines.Select(static line => line.Control).OfType<HatSourceDto>().Select(static hat => hat.Hat);
 
 	// Its own name, and else only where it points: the hat is named on the same line.
 	private string DirectionText(DevicesRow row, ControlLine line)
@@ -407,7 +421,43 @@
 	private static bool Agrees(OutputDto output, ImmutableArray<Axis> axes, int? buttons) =>
 		output.ButtonCount == buttons && output.Axes.OrEmpty().Order().SequenceEqual(axes.Order());
 
+	/// <summary>The axes that something in the profile uses and that have no range.</summary>
+	private static Axis[] Unset(DevicesModel model, DevicesRow row, ImmutableArray<Axis> axes) =>
+		[..axes.Where(axis => DevicesEdits.Neutral(model.Devices[row.Id!], axis) is null && row.Controls.FirstOrDefault(line => line.Origin == RouteText.AxisName(axis))?.InProfile == true)];
+
+	/// <summary>Gives each of the axes the range that fits where it is now, as one step. An axis that is somewhere in between stays as it is.</summary>
+	private void SetDetected(DevicesRow row, Axis[] axes)
+	{
+		var device = row.Id!;
+		var values = axes.Select(axis => (axis, Values?.Controls.Of(new DeviceAxisSourceDto { Device = device, Axis = axis }))).ToList();
+		var connected = _View.Report.List;
+		var after = DevicesEdits.SetDetected(Work.Document, connected, device, values);
+		if (ReferenceEquals(after, Work.Document))
+		{
+			Notices?.Show(NoticeKind.Bad, _View.StateOf(device) is DeviceState.Missing or DeviceState.Unclear || values.All(static axis => axis.Item2 is null)
+				? $"{row.Name} reports no values now, so nothing was detected."
+				: "No axis rests at its center or at an end right now. Take your hands off the device and try again.", "rest-all");
+			return;
+		}
+
+		Notices?.Dismiss("rest-all");
+		Work.EndStep();
+		var text = RouteReading.Describe(Work.Document, after, device, [..values.Where(static axis => DetailsInput.Detect(axis.Item2) is not null).Select(static axis => axis.axis)], out var asks);
+		Work.Edit(_ => after, asks: asks, describe: (_, _) => text);
+		Work.EndStep();
+	}
+
 	private RenderFragment Lacks(DevicesRow row, bool outputs) => @<text>
+		@* What the list of problems says about this device, so that whoever comes from there finds it again. *@
+		@if (Work.Problems.Where(problem => PlaceText.Of(Work, problem) is { Tab: EditorTab.Devices, Device: { } key } && key == row.Key).ToList() is { Count: > 0 } problems)
+		{
+			<div class="dv-lacks" id="device-problems">
+				@foreach (var problem in problems)
+				{
+					<span class="@(problem.Severity == ProblemSeverity.Error ? "bad" : "live")" data-path="@problem.Path">@ProblemText.Message(Work, problem)</span>
+				}
+			</div>
+		}
 		@if (row.Lacks.Length > 0)
 		{
 			<div class="dv-lacks" id="device-lacks">
@@ -417,6 +467,14 @@
 					<div class="with-links use-line">
 						<ControlLink Class="q nm" End="line.End" Text="@(line.End.IsNamed ? $"{line.End.Name}, {line.Origin}" : line.Origin)" IsWhole="true"/>
 					</div>
+					@if (line.Route is { } route && Cards is { } cards)
+					{
+						// Which route asks for it, to go there and choose another control.
+						var place = new Place { Profile = Work.ProfileId, Mode = route.Layer, Route = route.Id };
+						var title = new RouteText(Work.Document).Title(route);
+						<a class="q nm dv-asks" href="@cards.Href(place)" draggable="false" data-use="@route.Id" title="Go to this route." data-action="@($"Go to route {title}")"
+						   @onclick="args => cards.FollowAsync(args, () => cards.GoAsync(new CardStep(place)))">used by @title</a>
+					}
 				}
 			</div>
 		}

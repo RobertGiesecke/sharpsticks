@@ -10,10 +10,14 @@ public static partial class ProfileValidator
 {
 	/// <param name="profile">The profile and its devices.</param>
 	/// <param name="customTypes">The custom types the calling program contains, or has the descriptions of.</param>
-	public static ImmutableArray<ProfileProblem> Validate(LoadedProfile profile, CustomKinds? customTypes = null) =>
-		new Walker(profile, customTypes ?? CustomKinds.Empty).Run();
+	/// <param name="knowsWindowInFront">
+	/// False where this PC doesn't say which window is in front, as with Wayland. Whatever asks for a program in front
+	/// gets a warning then (<see cref="FocusWarnings"/>): it is about this PC and no fault of the profile.
+	/// </param>
+	public static ImmutableArray<ProfileProblem> Validate(LoadedProfile profile, CustomKinds? customTypes = null, bool knowsWindowInFront = true) =>
+		new Walker(profile, customTypes ?? CustomKinds.Empty, knowsWindowInFront).Run();
 
-	private sealed partial class Walker(LoadedProfile profile, CustomKinds customTypes)
+	private sealed partial class Walker(LoadedProfile profile, CustomKinds customTypes, bool knowsWindowInFront)
 	{
 		private const int MaxIdLength = 64;
 
@@ -198,6 +202,11 @@ public static partial class ProfileValidator
 		private void CheckDevices()
 		{
 			CheckCase(profile.Devices.Keys, "devices", "device");
+			foreach (var (alias, device) in profile.Missing)
+			{
+				Error("device.library.missing", $"devices.{alias}", $"The device library of this PC has no '{device.Name ?? alias}'.");
+			}
+
 			foreach (var (alias, device) in profile.Devices)
 			{
 				var path = $"devices.{alias}";
@@ -228,6 +237,60 @@ public static partial class ProfileValidator
 						if (!HatDto.TryParseDirection(direction, out _))
 						{
 							Error("hat.direction", $"{path}.hats.{number}.directions.{direction}", $"A hat has no direction '{direction}'.");
+						}
+					}
+				}
+
+				CheckGroups(device, $"{path}.groups");
+			}
+		}
+
+		/// <summary>A part that names an input the device doesn't have is no problem: other hardware can stand for the same device.</summary>
+		private void CheckGroups(DeviceDto device, string path)
+		{
+			if (device.Groups is not { IsEmpty: false } groups)
+			{
+				return;
+			}
+
+			CheckCase(groups.Keys, path, "group");
+			var seen = new Dictionary<DeviceInput, string>();
+			foreach (var (id, group) in groups)
+			{
+				foreach (var (key, part) in group.Parts ?? ImmutableSortedDictionary<string, GroupPartDto>.Empty)
+				{
+					var partPath = $"{path}.{id}.parts.{key}";
+					if (GroupParts.Find(group.Kind, key) is not { } kind)
+					{
+						Error("group.part.unknown", partPath, $"{GroupParts.KindName(group.Kind)}: there is no part '{key}'.");
+						continue;
+					}
+
+					var name = $"{InputNames.OfGroup(device, id)} {kind.Word}";
+					if (kind.IsAxis ? part is { Button: not null } or { Hat: not null } or { Direction: not null } : part.Axis is not null)
+					{
+						Error("group.part.kind", partPath, kind.IsAxis ? $"'{name}' is an axis, not a button." : $"'{name}' is a button, not an axis.");
+					}
+					else if (part.Hat is null != part.Direction is null)
+					{
+						Error("group.part.kind", partPath, $"'{name}' needs the number of a hat and a direction.");
+					}
+
+					if (part.Button < 1)
+					{
+						Error("button.number", $"{partPath}.button", "Buttons are numbered from 1.");
+					}
+
+					if (part.Hat is < 1 or > HatStates.MaxHats)
+					{
+						Error("hat.number", $"{partPath}.hat", $"Hats are numbered from 1 to {HatStates.MaxHats}.");
+					}
+
+					foreach (var input in part.Inputs)
+					{
+						if (!seen.TryAdd(input, name))
+						{
+							Error("group.part.duplicate", partPath, $"{InputNames.Word(input)} is already '{seen[input]}'. It can't be '{name}' as well.");
 						}
 					}
 				}
@@ -361,7 +424,7 @@ public static partial class ProfileValidator
 		{
 			if (!_Layers.Any(static layer => ProfileIds.IsMain(layer.Id)))
 			{
-				Error("layer.no-main", "layers", $"The layer '{LayerDto.MainId}' is missing.");
+				Error("layer.no-main", "layers", "The main mode is missing.");
 			}
 
 			for (var index = 0; index < _Layers.Length; index++)
@@ -372,7 +435,7 @@ public static partial class ProfileValidator
 				{
 					if (ProfileIds.IsMain(layer.Id))
 					{
-						Error("layer.main-base", $"{path}.base", "The main layer has no base.");
+						Error("layer.main-base", $"{path}.base", "The main mode can't be the child of another mode.");
 					}
 					else
 					{
@@ -381,7 +444,7 @@ public static partial class ProfileValidator
 
 					if (IsInBaseCycle(layer))
 					{
-						Error("layer.cycle", $"{path}.base", $"The base layers of '{layer.Name ?? layer.Id}' lead back to it.");
+						Error("layer.cycle", $"{path}.base", $"The parents of the mode '{layer.Name ?? layer.Id}' lead back to it.");
 					}
 				}
 
@@ -415,7 +478,7 @@ public static partial class ProfileValidator
 		{
 			if (FindLayer(id) is null)
 			{
-				Error("layer.unknown", path, $"There is no layer '{id}'.");
+				Error("layer.unknown", path, $"There is no mode '{id}'.");
 			}
 		}
 
@@ -423,7 +486,7 @@ public static partial class ProfileValidator
 		{
 			if (layers.IsDefaultOrEmpty)
 			{
-				Error("layer.cycle-empty", path, "Switching through layers needs at least one.");
+				Error("layer.cycle-empty", path, "Switching through modes needs at least one.");
 				return;
 			}
 
@@ -577,10 +640,15 @@ public static partial class ProfileValidator
 		private string InputName(DeviceAxisSourceDto source)
 		{
 			var device = profile.Devices[source.Device];
-			return AxisReading.Entry(device, source.Axis)?.Name is { Length: > 0 } name
-				? name
-				: $"{source.Axis.ToStringFast()} of '{device.Name ?? source.Device}'";
+			var input = DeviceInput.Of(source.Axis);
+			return InputNames.IsNamed(device, input)
+				? InputNames.Name(device, input)
+				: $"{InputNames.Shown(device, input)} of '{device.Name ?? source.Device}'";
 		}
+
+		/// <summary>The device's word for an input that is shown as a part of a group, after a message that counts what the device reports.</summary>
+		private static string AsReported(DeviceDto device, DeviceInput input) =>
+			InputNames.Shown(device, input) is var shown && shown != InputNames.Word(input) ? $" '{shown}' is {InputNames.Word(input)}." : string.Empty;
 
 		private void CheckMergedInput(MergedInputDto input, string path)
 		{
@@ -682,7 +750,7 @@ public static partial class ProfileValidator
 					if (CheckDevice(axis.Device, $"{path}.device") is { } device && !HasAxis(device, axis.Axis))
 					{
 						Warning("axis.missing", $"{path}.axis",
-							$"'{device.Name ?? axis.Device}' has no axis {axis.Axis.ToStringFast()} on this system.");
+							$"'{device.Name ?? axis.Device}' has no axis {axis.Axis.ToStringFast()} on this system.{AsReported(device, DeviceInput.Of(axis.Axis))}");
 					}
 
 					if (axis is { Base: AxisBase.Axis, Mode: not null })
@@ -727,7 +795,7 @@ public static partial class ProfileValidator
 					    && Identity(device)?.ButtonCount is { } count && button.Button > count)
 					{
 						Warning("button.missing", $"{path}.button",
-							$"'{device.Name ?? button.Device}' has only {count} buttons on this system.");
+							$"'{device.Name ?? button.Device}' has {Only(count, "button")} on this system.{AsReported(device, DeviceInput.OfButton(button.Button))}");
 					}
 
 					break;
@@ -747,12 +815,17 @@ public static partial class ProfileValidator
 					{
 						Warning("hat.missing", $"{path}.hat", hats == 0
 							? $"'{hatDevice.Name ?? hat.Device}' has no hat on this system."
-							: $"'{hatDevice.Name ?? hat.Device}' has only {(hats == 1 ? "1 hat" : $"{hats} hats")} on this system.");
+							: $"'{hatDevice.Name ?? hat.Device}' has only {(hats == 1 ? "1 hat" : $"{hats} hats")} on this system.{AsReported(hatDevice, DeviceInput.OfHat(hat.Hat, hat.Direction))}");
 					}
 
 					break;
 				case ProcessSourceDto process:
 					CheckProgram(process.Program, $"{path}.program");
+					if (process.Condition == ProcessConditionKind.Focused && !knowsWindowInFront)
+					{
+						Warning(FocusWarnings.StateCode, $"{path}.condition", FocusWarnings.Source(process.Program));
+					}
+
 					break;
 				case ComputedButtonSourceDto computed:
 					CheckComputed(computed.Source, CustomOutputs.Button, path);
@@ -767,7 +840,10 @@ public static partial class ProfileValidator
 				return device;
 			}
 
-			Error("device.unknown", path, $"There is no device '{alias}'.");
+			var ignored = profile.Ignored.FirstOrDefault(device => ProfileIds.Comparer.Equals(device.Key, alias)).Value;
+			Error("device.unknown", path, ignored is null
+				? profile.Missing.Keys.Contains(alias, ProfileIds.Comparer) ? $"The device library of this PC has no '{alias}'." : $"There is no device '{alias}'."
+				: $"This profile ignores '{ignored.Name ?? alias}'. Stop ignoring it, or use another device.");
 			return null;
 		}
 
@@ -807,9 +883,10 @@ public static partial class ProfileValidator
 				Error("button.number", $"{path}.button", "Buttons are numbered from 1.");
 			}
 
-			if (CheckOutput(id, $"{path}.output") is { ButtonCount: { } count } output && button > count)
+			// A count that is wrong itself is reported at the output device, once.
+			if (CheckOutput(id, $"{path}.output") is { ButtonCount: >= 0 and var count } output && button > count)
 			{
-				Error("output.button", $"{path}.button", $"'{output.Name ?? id}' has only {count} buttons.");
+				Error("output.button", $"{path}.button", $"'{output.Name ?? id}' has {Only(count, "button")}.");
 			}
 		}
 
@@ -970,7 +1047,7 @@ public static partial class ProfileValidator
 						if (!ReferenceEquals(other, _Routes[index]))
 						{
 							Error("axis.claimed", $"routes[{index}].{name}",
-								$"The route '{other.Id}' already drives this output axis in the same layer.");
+								$"The route '{other.Id}' already drives this output axis in the same mode.");
 						}
 					}
 					else
@@ -1006,7 +1083,7 @@ public static partial class ProfileValidator
 				foreach (var pair in halved[index].Except(inherited))
 				{
 					Error("axis.half-override", $"layers[{index}]",
-						$"The layer '{layer.Name ?? layer.Id}' replaces only one of the two output axes of '{pair.Id}'. Replace both or none.");
+						$"The mode '{layer.Name ?? layer.Id}' replaces only one of the two output axes of '{pair.Id}'. Replace both or none.");
 				}
 			}
 		}
@@ -1052,5 +1129,13 @@ public static partial class ProfileValidator
 		}
 
 		private static string Text(double value) => value.ToString(CultureInfo.InvariantCulture);
+
+		/// <summary>"no buttons", "only 1 button", "only 12 buttons".</summary>
+		private static string Only(int count, string what) => count switch
+		{
+			0 => $"no {what}s",
+			1 => $"only 1 {what}",
+			_ => string.Create(CultureInfo.InvariantCulture, $"only {count} {what}s"),
+		};
 	}
 }

@@ -51,6 +51,9 @@ public sealed class Notice
 
 	public NoticeKind Kind { get; }
 	public string Text { get; }
+
+	/// <summary>What else there is to know, as the tooltip of the text. A notice lies over the details, so its text is short.</summary>
+	public string? Tip { get; init; }
 	public ImmutableArray<NoticeAction> Actions { get; }
 
 	internal CancellationTokenSource? Leaving { get; set; }
@@ -79,14 +82,21 @@ public sealed class Notices(TimeProvider? time = null) : IDisposable
 	/// <param name="text">Whole sentences.</param>
 	/// <param name="about">See <see cref="Notice.About"/>.</param>
 	/// <param name="actions">Its buttons, before the one that closes it.</param>
-	public Notice Show(NoticeKind kind, string text, string? about = null, params ReadOnlySpan<NoticeAction> actions)
+	public Notice Show(NoticeKind kind, string text, string? about = null, params ReadOnlySpan<NoticeAction> actions) => Show(kind, text, about, null, [..actions]);
+
+	/// <param name="kind">What it is. See <see cref="NoticeKind"/>.</param>
+	/// <param name="text">Whole sentences, as few as say what happened.</param>
+	/// <param name="about">See <see cref="Notice.About"/>.</param>
+	/// <param name="tip">See <see cref="Notice.Tip"/>.</param>
+	/// <param name="actions">Its buttons, before the one that closes it.</param>
+	public Notice Show(NoticeKind kind, string text, string? about, string? tip, ImmutableArray<NoticeAction> actions)
 	{
 		if (about is not null)
 		{
 			Remove(item => item.About == about);
 		}
 
-		var notice = new Notice(++_LastKey, about, kind, text, [..actions]);
+		var notice = new Notice(++_LastKey, about, kind, text, actions) { Tip = tip };
 		_Items.Add(notice);
 		LeaveLater(notice);
 		Changed?.Invoke();

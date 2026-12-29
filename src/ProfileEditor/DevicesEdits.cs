@@ -40,6 +40,32 @@ public static class DevicesEdits
 			return device with { Axes = axes.IsEmpty ? null : axes };
 		});
 
+	/// <summary>
+	/// Gives axes the range that fits where they are now. One that is somewhere in between stays as it is, and so does
+	/// everything if the device isn't there: then its values are old or made up, and the profile would keep a guess.
+	/// </summary>
+	/// <param name="connected">What is connected now. Null if nobody knows. Then a device with values counts as there.</param>
+	/// <param name="values">Where each axis is, from -1 to 1. Null if it can't be read.</param>
+	/// <returns>The same document if nothing was detected.</returns>
+	public static ProfileDocument SetDetected(ProfileDocument document, DeviceList? connected, string alias, IEnumerable<(Axis Axis, double? Value)> values)
+	{
+		if (connected is not null && DeviceMatch.Find(document.Devices ?? ImmutableSortedDictionary<string, DeviceDto>.Empty, connected)
+			    .FirstOrDefault(match => ProfileIds.Comparer.Equals(match.Alias, alias)) is not { Current: not null, Ambiguous: false })
+		{
+			return document;
+		}
+
+		foreach (var (axis, value) in values)
+		{
+			if (DetailsInput.Detect(value) is { } kind)
+			{
+				document = SetNeutral(document, alias, axis, new() { Kind = kind });
+			}
+		}
+
+		return document;
+	}
+
 	public static NeutralDto? Neutral(DeviceDto device, Axis axis) => device.Axes?
 		.FirstOrDefault(entry => ControlNames.TryParseAxis(entry.Key, out var known) && known == axis).Value?.Neutral;
 
@@ -65,7 +91,7 @@ public static class DevicesEdits
 	/// </summary>
 	/// <param name="document">The profile.</param>
 	/// <param name="system">The system the app runs on.</param>
-	/// <param name="matches">From <see cref="DeviceMatch.Find"/> for the devices of this document.</param>
+	/// <param name="matches">From <c>DeviceMatch.Find</c> for the devices of this document.</param>
 	/// <param name="now">When they were seen.</param>
 	/// <returns>The same document if nothing differs.</returns>
 	public static ProfileDocument Refresh(ProfileDocument document, string system, ImmutableArray<DeviceMatch> matches, DateTimeOffset now)

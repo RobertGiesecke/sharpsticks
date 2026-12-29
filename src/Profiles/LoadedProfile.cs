@@ -1,10 +1,21 @@
 namespace SharpSticks.Profiles;
 
-/// <summary>A profile together with the devices it uses, from its own file or a shared one.</summary>
+/// <summary>A profile together with the devices it uses: its own, or those of the library with what the profile has otherwise.</summary>
 public sealed record LoadedProfile
 {
 	public required ProfileDocument Document { get; init; }
+
+	/// <summary>As they are in effect. <see cref="ProfileDocument.Devices"/> can be only what differs from the library.</summary>
 	public required ImmutableSortedDictionary<string, DeviceDto> Devices { get; init; }
+
+	/// <summary>Devices that this profile has nothing to do with, as far as they can be recognized: they are not in <see cref="Devices"/>.</summary>
+	public ImmutableSortedDictionary<string, DeviceDto> Ignored { get; init; } = NoDevices;
+
+	/// <summary>Devices of the library that are neither in the profile nor ignored. They can be added.</summary>
+	public ImmutableSortedDictionary<string, DeviceDto> Offered { get; init; } = NoDevices;
+
+	/// <summary>See <see cref="DeviceLibrary.Missing"/>.</summary>
+	public ImmutableSortedDictionary<string, DeviceDto> Missing { get; init; } = NoDevices;
 
 	public string Name => string.IsNullOrWhiteSpace(Document.Name) ? Document.Id : Document.Name;
 
@@ -21,7 +32,7 @@ public sealed record LoadedProfile
 	{
 		if (document.DeviceFile is not { } deviceFile)
 		{
-			return new() { Document = document, Devices = document.Devices ?? NoDevices };
+			return new() { Document = document, Devices = DeviceLibrary.WithoutIgnored(document.Devices), Ignored = DeviceLibrary.Ignored(null, document.Devices) };
 		}
 
 		// The name can come from the browser, so it must not lead out of the profile folder.
@@ -30,17 +41,20 @@ public sealed record LoadedProfile
 			throw Problem("device-file.name", "The device file is a file name in the profile folder, without a path.");
 		}
 
-		if (document.Devices is not null)
-		{
-			throw Problem("device-file.both", "A profile has its own devices or a device file, not both.");
-		}
-
 		if (readDeviceFile is null)
 		{
 			throw Problem("device-file.missing", $"The device file '{deviceFile}' is not available.");
 		}
 
-		return new() { Document = document, Devices = readDeviceFile(deviceFile).Devices ?? NoDevices };
+		var library = readDeviceFile(deviceFile).Devices ?? NoDevices;
+		return new()
+		{
+			Document = document,
+			Devices = DeviceLibrary.Whole(library, document.Devices),
+			Ignored = DeviceLibrary.Ignored(library, document.Devices),
+			Offered = DeviceLibrary.Offered(library, document.Devices),
+			Missing = DeviceLibrary.Missing(library, document.Devices),
+		};
 	}
 
 	private static readonly ImmutableSortedDictionary<string, DeviceDto> NoDevices =

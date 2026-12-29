@@ -20,11 +20,12 @@
 {
 	<span class="d pf-top">Program</span>
 	<div class="pf-programs" id="pf-programs">
-		@foreach (var program in Programs)
+		@foreach (var (index, program) in Programs.Index())
 		{
 			var isUp = IsUp(program);
+			var programId = ProblemField.ProgramId(index);
 			<div class="pf-program" data-program="@program">
-				<button class="b m" title="Choose a different program." @onclick="() => PickAsync(program)"><CardText Of="Commands.CardOf(program, isUp)">@program</CardText></button>
+				<button class="b m" id="@programId" aria-invalid="@Fields?.Invalid(programId)" title="Choose a different program." @onclick="() => PickAsync(program)"><CardText Of="Commands.CardOf(program, isUp)">@program</CardText></button>
 				<span class="small @(isUp ? "live" : "d")">@(isUp ? "running" : "not running")</span>
 				<button class="q" aria-label="Remove program" title="Remove this program." @onclick="() => SetAsync(Activation! with { Programs = Programs.Remove(program) })">×</button>
 			</div>
@@ -36,7 +37,7 @@
 		@if (Commands.Automation() is { FocusKnown: false })
 		{
 			@* Wayland, for example, tells no program which window is in front. *@
-			<span id="pf-no-focus" class="d">This system doesn’t say which window is in focus, so the profile can’t pause. It runs as long as its program does.</span>
+			<span id="pf-no-focus" class="d">@FocusWarnings.Pause It runs as long as its program does.</span>
 		}
 		else
 		{
@@ -81,6 +82,7 @@
 	private object? _ListedFor;
 
 	[CascadingParameter] public StartCommands Commands { get; set; } = null!;
+	[CascadingParameter] public ProblemFields? Fields { get; set; }
 	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
 	[Parameter] public bool IsRunning { get; set; }
 	[Parameter] public bool CannotStart { get; set; }

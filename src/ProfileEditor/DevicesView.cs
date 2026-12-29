@@ -74,14 +74,21 @@ public sealed record DevicesReport
 	}
 }
 
-/// <summary>A line of the picker: another device to choose.</summary>
-public sealed record DevicesChoice(string Key, string Text, string Note);
-
 /// <summary>Something the tab has to ask: a name, or which device.</summary>
 /// <param name="Name">The proposed name. Null if one of the choices is wanted.</param>
+/// <param name="Choices">
+/// What there is to choose now. Asked again whenever something has changed while the question is open, such as a device
+/// that was plugged in. Returns null while nobody knows, and then the lines stay as they are.
+/// </param>
 /// <param name="Done">Gets the name, or the key of the choice.</param>
-public sealed record DevicesQuestion(string Title, string? Name, ImmutableArray<DevicesChoice> Choices, Action<string> Done)
+public sealed record DevicesQuestion(string Title, string? Name, Func<ImmutableArray<DevicesChoice>?>? Choices, Action<string> Done)
 {
+	/// <summary>What a line says whose device is not there anymore.</summary>
+	public string Gone { get; init; } = "unplugged";
+
+	/// <summary>Why none of the lines can be chosen right now, said once under the field. Returns null if they can.</summary>
+	public Func<string?>? Obstacle { get; init; }
+
 	/// <summary>
 	/// The choice that a connected device is, for a question that is also answered by pressing or moving something
 	/// on the device that is meant. Null if the device is no answer. Not set: nothing is listened to.
@@ -178,6 +185,13 @@ public sealed class DevicesView
 	/// <summary>The connected device that a device of the profile is.</summary>
 	public ConnectedDevice? Current(string alias) =>
 		Report.List is null ? null : Paired.FirstOrDefault(match => ProfileIds.Comparer.Equals(match.Alias, alias))?.Current;
+
+	/// <summary>The name of an input that the connected device lacks, see <see cref="RouteText.Lacking"/>. Null if it isn't connected.</summary>
+	public string? Lacking(string alias, object? control) =>
+		Current(alias) is not { } device ? null
+		: Devices.GetValueOrDefault(alias)?.Identities?.GetValueOrDefault(Report.System) is var stored && RouteText.Lacking(control, device.Axes ?? stored?.Axes,
+			device.ButtonCount ?? stored?.ButtonCount, device.HatCount ?? stored?.HatCount) is { } name ? name
+		: null;
 
 	public DevicesModel Model => _Model is { } model && model.IsFor(_Work.Document, Report)
 		? model
@@ -340,7 +354,6 @@ public sealed class DevicesModel
 		ReferenceEquals(document, _Document) && ReferenceEquals(report, _Report);
 
 	public static string SlotKey(uint slot) => $"slot/{slot}";
-	public static string HardwareKey(ConnectedDevice device) => $"hw/{device.InstanceGuid?.ToString() ?? "-"}/{device.Number}";
 
 	public static string SystemName(string system) => system == DeviceMatching.Linux ? "Linux" : "Windows";
 	public static string OtherSystem(string system) => system == DeviceMatching.Linux ? DeviceMatching.Windows : DeviceMatching.Linux;
@@ -427,7 +440,7 @@ public sealed class DevicesModel
 	}
 
 	private static DevicesRow OtherInput(ConnectedDevice device) =>
-		new(DevicesSection.OtherInputs, HardwareKey(device), device.ProductName, VendorProduct(device.ProductGuid) ?? string.Empty)
+		new(DevicesSection.OtherInputs, DevicesChoices.HardwareKey(device), device.ProductName, VendorProduct(device.ProductGuid) ?? string.Empty)
 		{
 			Status = "Connected",
 			Tone = "live",

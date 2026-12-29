@@ -17,13 +17,13 @@
 	{
 		<div class="ver-line"><span class="d">Runs</span><span>Yes, with Start</span></div>
 	}
-	<label class="ver-line"><span class="d">Show</span>
-		<select class="f" id="br-show" data-action="" title="Which changes of this branch are listed below." value="@_Shows" @onchange="@(args => { _Shows = (string?)args.Value ?? string.Empty; })">
-			<option value="">What isn’t in “@Here”</option>
-			<option value="@ShowsAll">All since they were the same</option>
-			@if (Version is not null && View.Before(Version) is { } before)
+	@{ var choices = Choices; var with = CompareChoices.Among(choices, _With); }
+	<label class="ver-line"><span class="d">Compare with</span>
+		<select class="f" id="br-compare" data-action="" value="@with" @onchange="@(args => Compare((string?)args.Value ?? string.Empty))"
+		        title="@($"What this {(Version is null ? "branch" : "version")} is compared with. From where it branched off, the list has what isn’t in “{Here}” yet, to take over.")">
+			@foreach (var choice in choices)
 			{
-				<option value="@ShowsOwn">What it changed since @before.Label(DateTime.Now)</option>
+				<option value="@choice.Value" @key="choice.Value">@choice.Text</option>
 			}
 		</select>
 	</label>
@@ -63,12 +63,19 @@
 		<p class="bad ver-hint" id="ver-error">@failure</p>
 	}
 }
-else if (_Shows.Length > 0)
+else if (with.Length > 0)
 {
-	var all = _Shows == ShowsOwn && Version is not null ? View.ChangesOf(Version) ?? [] : VersionChanges.Compare(Work, state.Start, state.Theirs);
-	@if (all.IsEmpty)
+	@if (With(with) is { } other && View.BranchFailure(other.Id) is { } unreadable)
 	{
-		<p class="d ver-hint" id="ver-same">Nothing was changed there.</p>
+		<p class="bad ver-hint" id="ver-error">@unreadable</p>
+	}
+	else if (Differences(state, with) is not { } all)
+	{
+		// It is on its way.
+	}
+	else if (all.IsEmpty)
+	{
+		<p class="d ver-hint" id="ver-same">No differences.</p>
 	}
 	else
 	{
@@ -85,14 +92,12 @@ else
 	}
 	else
 	{
-		<div class="br-merge">
+		<div class="br-merge br-take">
 			<span id="br-summary">@(items.Length == 1 ? "1 change" : $"{items.Length} changes") not in “@Here”@(toDecide > 0 ? $", {toDecide} to decide" : null)</span>
-			@if (toDecide < items.Length)
-			{
-				<button class="b on" id="take-all" data-action="@($"Merge all changes from “{Branch.Name}”")" data-about=""
-				        title="@($"Take these changes over into “{Here}”.{(toDecide > 0 ? " Those that were also changed here are for you to decide." : null)}")"
-				        @onclick="() => TakeAsync(BranchMerge.TakeAll(Work.Document, state, items))">Take over @(toDecide > 0 ? items.Length - toDecide : "all")</button>
-			}
+			@* It stays when nothing is free to take, so that the button beside it doesn't move. *@
+			<button class="b @(toDecide < items.Length ? "on" : null)" id="take-all" data-action="@($"Merge all changes from “{Branch.Name}”")" data-about="" disabled="@(toDecide == items.Length)" data-why="all of them were also changed here"
+			        title="@(toDecide == items.Length ? "All of them were also changed here, so each is for you to decide." : $"Take these changes over into “{Here}”.{(toDecide > 0 ? " Those that were also changed here are for you to decide." : null)}")"
+			        @onclick="() => TakeAsync(BranchMerge.TakeAll(Work.Document, state, items))">Take over @(toDecide > 0 ? items.Length - toDecide : "all")</button>
 			@if (Version is null)
 			{
 				<button class="q" id="keep-rest" data-action="@($"Keep the rest of “{Branch.Name}” as it is here")" data-about=""
@@ -115,14 +120,10 @@ else
 
 	private bool _AsksToRemove;
 
-	/// <summary>All that was done there, also what is here already.</summary>
-	private const string ShowsAll = "all";
+	/// <summary>As <see cref="CompareChoice.Value"/>. Empty for where it branched off, which lists what isn't here.</summary>
+	private string _With = string.Empty;
 
-	/// <summary>Only what the version changed.</summary>
-	private const string ShowsOwn = "own";
-
-	/// <summary>One of the two above, or empty for what isn't here.</summary>
-	private string _Shows = string.Empty;
+	private (ProfileDocument Now, ProfileDocument One, ProfileDocument Other, ImmutableArray<ChangedItem> Items)? _Different;
 
 	private string? _Key;
 
@@ -158,10 +159,6 @@ else
 		if (_Key != Key)
 		{
 			(_Key, _Draft, _AsksToRemove) = (Key, null, false);
-			if (_Shows == ShowsOwn && (Version is null || View.Before(Version) is null))
-			{
-				_Shows = string.Empty;
-			}
 
 			// Another window can have changed it since it was last shown.
 			_ = View.LoadBranchAsync(Host, Branch.Id, isAgain: true);
@@ -170,6 +167,61 @@ else
 		{
 			_ = View.LoadBranchAsync(Host, Branch.Id);
 		}
+
+		// The choice stays from one line to the next, and what it names has to be asked for again.
+		if (With(CompareChoices.Among(Choices, _With)) is { } other)
+		{
+			_ = View.LoadVersionAsync(Host, other);
+		}
+	}
+
+	/// <summary>What the field offers. The first entry names the version where the comparison starts.</summary>
+	private ImmutableArray<CompareChoice> Choices => CompareChoices.ForBranch(Version, View.FindStored(State?.Common) is { } common ? common is { IsStart: true, Name: null } ? common.Time(DateTime.Now) : common.Label(DateTime.Now) : null,
+		Version is null ? null : View.Before(Version), View.All, DateTime.Now);
+
+	/// <summary>The version that a choice names. Null for the others.</summary>
+	private ListedVersion? With(string choice) => choice switch
+	{
+		"" or CompareChoices.Now => null,
+		CompareChoices.Previous => Version is null ? null : View.Before(Version),
+		_ => View.All.FirstOrDefault(version => version.Id == choice),
+	};
+
+	private void Compare(string with)
+	{
+		_With = with;
+		if (With(with) is { } other)
+		{
+			_ = View.LoadVersionAsync(Host, other);
+		}
+	}
+
+	/// <summary>What changed from the older to the newer of the two that are compared. Null while that isn't known.</summary>
+	private ImmutableArray<ChangedItem>? Differences(BranchState state, string with)
+	{
+		// As for a version of this branch: from it to now, and what it changed since the one before.
+		ProfileDocument? one, other;
+		if (with == CompareChoices.Now)
+		{
+			(one, other) = (state.Theirs, Work.Document);
+		}
+		else if (With(with) is not { } version || View.DocumentOf(version) is not { } document)
+		{
+			return null;
+		}
+		else
+		{
+			// The names sort by time, and a branch as it is now is newer than every version.
+			(one, other) = Version is null || string.CompareOrdinal(version.Id, Version.Id) < 0 ? (document, state.Theirs) : (state.Theirs, document);
+		}
+
+		// Comparing writes both documents as text, so the answer is kept until one of them is another.
+		if (_Different is not { } known || !ReferenceEquals(known.Now, Work.Document) || !ReferenceEquals(known.One, one) || !ReferenceEquals(known.Other, other))
+		{
+			_Different = known = (Work.Document, one, other, VersionChanges.Compare(Work, one, other));
+		}
+
+		return known.Items;
 	}
 
 	private ImmutableArray<MergeItem> Items(BranchState state)

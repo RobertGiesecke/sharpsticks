@@ -237,16 +237,68 @@ public sealed class LinuxProcessTests : IDisposable
 	}
 
 	[Fact]
-	public void WhereTheSessionDoesNotTell_FocusedIsRefused_AndRunningStillWorks()
+	public void AProgramThatStartsInFront_RunsWithTheSameLook()
 	{
-		_Files.Processes[5] = _Native;
+		_Files.Processes[1] = _Shell;
+		_Front.Process = 1;
+		var watcher = new LinuxProcessWatcher(_Files, _Front, poll: null);
+		using var game = watcher.Open(Focused("Infinity Battlescape.exe"));
+		using var running = watcher.Open(Running("Infinity Battlescape.exe"));
+		Assert.False(running.IsActive);
+
+		// The window is asked for before the list is read again.
+		_Files.Processes[9] = _UnderWine;
+		_Front.Process = 9;
+		watcher.Refresh(readsList: false);
+		Assert.True(game.IsActive);
+		Assert.True(running.IsActive);
+
+		// It goes on running behind another window, and a list that has it changes nothing.
+		_Front.Process = 1;
+		watcher.Refresh(readsList: false);
+		Assert.False(game.IsActive);
+		Assert.True(running.IsActive);
+		watcher.Refresh();
+		Assert.True(running.IsActive);
+
+		// Gone, and then in front again while there is no list.
+		_Files.Processes.Remove(9);
+		watcher.Refresh();
+		Assert.False(running.IsActive);
+		_Files.Processes[9] = _UnderWine;
+		_Files.IsReadable = false;
+		_Front.Process = 9;
+		watcher.Refresh();
+		Assert.True(game.IsActive);
+		Assert.True(running.IsActive);
+	}
+
+	[Fact]
+	public void WhereTheSessionDoesNotTell_FocusedHoldsWhileTheProgramRuns()
+	{
+		_Files.Processes[1] = _Shell;
 		var watcher = new LinuxProcessWatcher(_Files, focus: null, poll: null);
 		Assert.False(watcher.FocusKnown);
 
-		var refused = Assert.Throws<NotSupportedException>(() => watcher.Open(Focused("Game.exe")));
-		Assert.Contains("doesn't say which window is in front", refused.Message);
+		using var changed = new AutoResetEvent(false);
+		using var game = watcher.Open(Focused("Game.exe"), changed);
 		using var running = watcher.Open(Running("Game.exe"));
+		Assert.False(game.IsActive);
+
+		_Files.Processes[5] = _Native;
+		watcher.Refresh();
+		Assert.True(game.IsActive);
 		Assert.True(running.IsActive);
+		Assert.True(changed.WaitOne(0));
+
+		// Between two readings of the list it stays as it is, like a condition for a program that runs.
+		watcher.Refresh(readsList: false);
+		Assert.True(game.IsActive);
+
+		_Files.Processes.Remove(5);
+		watcher.Refresh();
+		Assert.False(game.IsActive);
+		Assert.True(changed.WaitOne(0));
 	}
 
 	[Fact]

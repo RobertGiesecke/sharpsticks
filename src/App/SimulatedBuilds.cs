@@ -442,5 +442,13 @@ internal sealed partial class SimulatedBuilds : ICustomBuilds, IDisposable
 		};
 	}
 
-	public void Dispose() => _Timer.Dispose();
+	/// <summary>Afterwards nothing reads the file anymore.</summary>
+	public void Dispose()
+	{
+		using var stopped = new ManualResetEvent(false);
+		if (_Timer.Dispose(stopped))
+		{
+			stopped.WaitOne(TimeSpan.FromSeconds(5));
+		}
+	}
 }

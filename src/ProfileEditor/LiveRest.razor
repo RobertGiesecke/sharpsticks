@@ -2,24 +2,20 @@
 @inherits LivePart
 @if (_Now is { } now)
 {
-	<span class="rest-now"><span class="live">This axis seems to rest at its @(now switch { NeutralKind.Min => "low end", NeutralKind.Max => "high end", _ => "center" }).</span>
+	<span class="rest-now"><span class="d">This axis seems to rest at its @(now switch { NeutralKind.Min => "low end", NeutralKind.Max => "high end", _ => "center" }).</span>
 		<button class="q" data-action="@($"Set axis range to {(now == NeutralKind.Center ? "signed" : "unsigned")}, as it rests now")" data-about="@ControlsModel.Label(Axis)" title="Take your hand off the axis first." @onclick="() => OnSet.InvokeAsync(now)">@(now == NeutralKind.Center ? "Set Signed" : "Set Unsigned")</button></span>
 }
-else if (_HasSeen)
+else if (_HasValue)
 {
 	@* Keeps the room, so that nothing below moves while the axis does. *@
 	<span class="rest-room"></span>
 }
 
 @code {
-	// Values go from -1 to 1, so these are 2 % and 5 % of the travel.
-	internal const double AtEnd = 0.96;
-	private const double AtCenter = 0.1;
-
 	private NeutralKind? _Now;
 
-	// There were values already. Without any, there is nothing to say and no room to keep.
-	private bool _HasSeen;
+	// Without a value there is nothing to say and no room to keep.
+	private bool _HasValue;
 
 	/// <summary>The device, as the Inputs list names it.</summary>
 	[Parameter, EditorRequired] public string Group { get; set; } = null!;
@@ -31,16 +27,10 @@ else if (_HasSeen)
 
 	protected override bool Update()
 	{
-		var before = (_Now, _HasSeen);
+		var before = (_Now, _HasValue);
 		var value = Values?.Controls.Of(Group, ControlsModel.Label(Axis))?.Value;
-		_HasSeen |= value is not null;
-		_Now = value switch
-		{
-			<= -AtEnd => NeutralKind.Min,
-			>= AtEnd => NeutralKind.Max,
-			>= -AtCenter and <= AtCenter => NeutralKind.Center,
-			_ => null,
-		};
-		return (_Now, _HasSeen) != before;
+		_HasValue = value is not null;
+		_Now = DetailsInput.Detect(value);
+		return (_Now, _HasValue) != before;
 	}
 }

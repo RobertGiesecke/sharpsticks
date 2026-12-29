@@ -9,7 +9,7 @@
 			@Choice(string.Empty, "The one you used last", string.Empty, current.CodeProgram is null)
 			@foreach (var program in current.CodePrograms)
 			{
-				@Choice(program.Id, program.Name, program.Id == Default ? "What opens C# files and solutions on this PC" : program.Path, program.Id == current.CodeProgram?.Id)
+				@Choice(program.Id, program.Name, program.Id == Default ? "What opens C# files and solutions on this PC" : program.Path, program.Id == current.CodeProgram?.Id, isPath: program.Id != Default && program.Path.Length > 0)
 			}
 			@if (current.CodeProgram is { Path.Length: > 0 } gone && !_IsLooking && current.CodePrograms.All(program => program.Id != gone.Id))
 			{
@@ -78,10 +78,17 @@
 		StateHasChanged();
 	}
 
-	private RenderFragment Choice(string id, string name, string about, bool isChosen) => @<label class="check" title="@(about.Length > 0 ? about : "Whichever program you opened your code with before.")">
+	private RenderFragment Choice(string id, string name, string about, bool isChosen, bool isPath = false) => @<label class="check" title="@(about.Length > 0 ? about : "Whichever program you opened your code with before.")">
 		<input type="radio" name="settings-code-program" value="@id" data-action="@(isChosen ? string.Empty : $"Open code with: {name}")" checked="@isChosen" @onchange="() => Commands.Try(() => Settings.ChooseCodeProgramAsync(id))"/>
 		<span>@name</span>
-		<span class="d m settings-name">@about</span>
+		@if (isPath)
+		{
+			<PathText Class="d m" Path="@about"/>
+		}
+		else
+		{
+			<span class="d settings-name">@about</span>
+		}
 	</label>;
 
 	private async Task LookAsync()

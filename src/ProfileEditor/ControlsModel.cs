@@ -65,6 +65,9 @@ public sealed record ControlLine
 /// <summary>A device, or the mouse or the keyboard, with everything it has.</summary>
 public sealed record ControlGroup(string Id, string Name, string? Hint, ImmutableArray<ControlLine> Lines)
 {
+	/// <summary>For its tooltip: the button may be too narrow for the name.</summary>
+	public string Title => string.IsNullOrEmpty(Hint) ? Name : $"{Name}: {Hint}";
+
 	/// <summary>The id of the profile's device that it is, whose place among the tabs the user chooses. Null for everything else.</summary>
 	public string? Device { get; init; }
 
@@ -137,6 +140,9 @@ public sealed class ControlsView
 			(Inputs.Origin, Inputs.Group) = (null, _DeviceGroup);
 		}
 	}
+
+	/// <summary>What the Inputs list is filtered by when it is shown next, as if it had been typed there. The list takes it once.</summary>
+	public string? FilterWanted { get; set; }
 
 	/// <summary>The list that is shown puts the cursor into the name of the selected control.</summary>
 	public event Action? NameWanted;
@@ -622,10 +628,10 @@ public sealed class ControlsModel
 		var groups = ImmutableArray.CreateBuilder<ControlGroup>();
 		var hatCounts = HatCounts(_Work);
 
-		// The devices of a shared device file are in the document too (SharedDevices). If that file can't be read, its
-		// devices are here only while they report something, without names.
+		// The devices of a shared device file are in the document too (SharedDevices). If that file can't be read, what they
+		// have reported before, or still do, would only be ids without names.
 		var devices = _Document.Devices ?? ImmutableSortedDictionary<string, DeviceDto>.Empty;
-		var others = (live?.DeviceIds ?? []).Where(id => !devices.Keys.Contains(id, ProfileIds.Comparer))
+		var others = (_Document is { DeviceFile: not null, Devices: null } ? [] : live?.DeviceIds ?? []).Where(id => !devices.Keys.Contains(id, ProfileIds.Comparer))
 			.Order(ProfileIds.Comparer).Select(static id => KeyValuePair.Create(id, new DeviceDto()));
 		foreach (var (alias, device) in DevicesEdits.InOrder(devices).Concat(others))
 		{
@@ -672,8 +678,8 @@ public sealed class ControlsModel
 			groups.Add(new(group, device.Name ?? alias, DeviceWaits.Hint(_Work, alias, device) ?? identity?.ProductName ?? "Not assigned to a device", lines.ToImmutable())
 			{
 				Device = devices.ContainsKey(alias) ? alias : null,
-				Wait = DevicesView.Find(_Work)?.StateOf(alias) is var state and (DeviceState.Missing or DeviceState.Unclear)
-					? new(alias, device.Name ?? alias, state.Value, false)
+				Wait = DevicesView.Find(_Work)?.StateOf(alias) is { } state and (DeviceState.Missing or DeviceState.Unclear)
+					? new(alias, device.Name ?? alias, state, false)
 					: null,
 			});
 		}
@@ -1031,9 +1037,7 @@ public sealed class ControlsModel
 		_ => axis.ToString(),
 	};
 
-	// The digits are called D0 to D9 in code only.
-	internal static string Label(Key key) =>
-		key.ToString() is ['D', >= '0' and <= '9' and var digit] ? $"Key {digit}" : $"Key {key}";
+	internal static string Label(Key key) => RouteText.Label(key);
 
 	internal static string MouseButtonLabel(int button) => button switch
 	{

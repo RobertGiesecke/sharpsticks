@@ -28,16 +28,11 @@ internal sealed class LinuxProcessWatcher(IProcessFiles processes, IFocusedWindo
 
 	/// <param name="processCondition">What to watch for.</param>
 	/// <param name="changed">Set for every change. Without one, the condition has its own.</param>
-	/// <exception cref="NotSupportedException">It asks for the window in front, which this session doesn't tell.</exception>
 	public IRuntimeCondition Open(ProcessCondition processCondition, EventWaitHandle? changed = null)
 	{
-		if (processCondition.Kind == ProcessConditionKind.Focused && focus is null)
-		{
-			throw new NotSupportedException(
-				$"This system doesn't say which window is in front, as with Wayland, so \"{processCondition.ProcessName} in front\" can't be used here.");
-		}
-
-		var condition = new Condition(this, processCondition, changed);
+		// Where the session doesn't tell which window is in front, as with Wayland, "in front" holds while the program
+		// runs: the profile works and can't pause. Who shows the profile says so (FocusKnown).
+		var condition = new Condition(this, focus is null ? processCondition with { Kind = ProcessConditionKind.Running } : processCondition, changed);
 		lock (_Lock)
 		{
 			_Conditions.Add(condition);
@@ -115,14 +110,12 @@ internal sealed class LinuxProcessWatcher(IProcessFiles processes, IFocusedWindo
 		var anyRunning = false;
 		foreach (var condition in _Conditions)
 		{
-			if (condition.Source.Kind == ProcessConditionKind.Focused)
+			// A program in front runs, also before the list is read again.
+			condition.Found = hasFront && ProcessNames.Matches(frontFacts, condition.Source);
+			if (condition.Source.Kind == ProcessConditionKind.Running)
 			{
-				condition.Found = hasFront && ProcessNames.Matches(frontFacts, condition.Source);
-			}
-			else
-			{
-				// Until the list is read again, it runs if it did.
-				condition.Found = condition.IsActive;
+				// Until then, it runs if it did.
+				condition.Found |= !readsList && condition.IsActive;
 				anyRunning = true;
 			}
 		}
@@ -130,6 +123,15 @@ internal sealed class LinuxProcessWatcher(IProcessFiles processes, IFocusedWindo
 		if (anyRunning && readsList)
 		{
 			MarkRunning();
+		}
+
+		// What a program in front implies comes first. So nobody sees one in front that doesn't run.
+		foreach (var condition in _Conditions)
+		{
+			if (condition.Found == (condition.Source.Kind == ProcessConditionKind.Running))
+			{
+				condition.Update(condition.Found);
+			}
 		}
 
 		foreach (var condition in _Conditions)
@@ -145,12 +147,12 @@ internal sealed class LinuxProcessWatcher(IProcessFiles processes, IFocusedWindo
 		if (_ProcessIds.Count == 0)
 		{
 			// No list: keep the last known state rather than reporting every process as gone.
-			return;
-		}
+			foreach (var condition in _Conditions)
+			{
+				condition.Found |= condition.Source.Kind == ProcessConditionKind.Running && condition.IsActive;
+			}
 
-		foreach (var condition in _Conditions)
-		{
-			condition.Found = condition.Source.Kind == ProcessConditionKind.Focused && condition.Found;
+			return;
 		}
 
 		foreach (var processId in _ProcessIds)

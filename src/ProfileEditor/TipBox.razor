@@ -20,6 +20,8 @@
 
 	private sealed record Tip(string Text, string Style);
 
+	[Parameter, EditorRequired] public PointerMoves Pointer { get; set; } = null!;
+
 	private Tip? _Shown;
 	private IJSInProcessObjectReference? _Element;
 	private int _Turn;
@@ -34,7 +36,7 @@
 		}
 
 		using var top = Browser?.Invoke<IJSInProcessObjectReference?>("document.elementFromPoint", args.ClientX, args.ClientY);
-		Follow(top, PointMs);
+		Follow(top, PointMs, Pointer.Rests);
 	}
 
 	/// <summary>Something has the focus. After a click that says nothing, because the pointer is there.</summary>
@@ -43,7 +45,7 @@
 		using var focused = Browser?.Invoke<IJSInProcessObjectReference?>("document.querySelector", ":focus-visible");
 		if (focused is not null)
 		{
-			Follow(focused, FocusMs);
+			Follow(focused, FocusMs, isPointerAtRest: false);
 		}
 	}
 
@@ -67,7 +69,7 @@
 
 	private IJSInProcessRuntime? Browser => Js as IJSInProcessRuntime;
 
-	private void Follow(IJSInProcessObjectReference? inner, int wait)
+	private void Follow(IJSInProcessObjectReference? inner, int wait, bool isPointerAtRest)
 	{
 		var found = inner?.Invoke<IJSInProcessObjectReference?>("closest", Any);
 		if (found is not null && _Element is not null && found.Invoke<bool>("isSameNode", _Element))
@@ -92,11 +94,21 @@
 		found.InvokeVoid("setAttribute", "aria-description", text);
 		found.InvokeVoid("removeAttribute", "title");
 		_Element = found;
-		_ = ShowAsync(text, wait, _Turn);
+		_ = ShowAsync(text, wait, _Turn, isPointerAtRest);
 	}
 
-	private async Task ShowAsync(string text, int wait, int turn)
+	private async Task ShowAsync(string text, int wait, int turn, bool isPointerAtRest)
 	{
+		if (isPointerAtRest)
+		{
+			// The page has moved under the pointer. Only somebody who moves it wants to know what is there.
+			await Pointer.MovedAsync();
+			if (turn != _Turn)
+			{
+				return;
+			}
+		}
+
 		await Task.Delay(wait);
 		if (turn != _Turn || _Element is not { } element || Browser is not { } browser || !element.GetValue<bool>("isConnected"))
 		{
@@ -105,14 +117,70 @@
 
 		// It can have changed since, for example on a button that has been switched off.
 		text = element.Invoke<string?>("getAttribute", "title") is { Length: > 0 } newer ? newer : text;
+		if (IsRepeated(element, text))
+		{
+			return;
+		}
+
 		var box = element.Invoke<System.Text.Json.JsonElement>("getBoundingClientRect");
 		var x = Math.Max(8, Math.Min(Side("left"), browser.GetValue<double>("innerWidth") - 288));
 		var isAbove = Side("bottom") + 6 > browser.GetValue<double>("innerHeight") - 110;
+
+		// A notice is small and asks for an answer: the tooltip goes beside it, not over its buttons.
+		using var notice = element.Invoke<IJSInProcessObjectReference?>("closest", ".toasts > *");
+		if (notice?.Invoke<System.Text.Json.JsonElement>("getBoundingClientRect").GetProperty("left").GetDouble() is { } edge and >= 300)
+		{
+			var isLow = Side("top") > browser.GetValue<double>("innerHeight") - 110;
+			_Shown = new(text, FormattableString.Invariant($"left: {edge - 6:0.#}px; top: {(isLow ? Side("bottom") : Side("top")):0.#}px; transform: translate(-100%, {(isLow ? "-100%" : "0")}); width: max-content"));
+			StateHasChanged();
+			return;
+		}
+
 		_Shown = new(text, FormattableString.Invariant($"left: {x:0.#}px; top: {(isAbove ? Side("top") - 6 : Side("bottom") + 6):0.#}px") + (isAbove ? "; transform: translateY(-100%)" : null));
 		StateHasChanged();
 
 		double Side(string name) => box.GetProperty(name).GetDouble();
 	}
+
+	/// <summary>The text only says what can be read there already: in the element, or in the one around it if that says all of it.</summary>
+	private static bool IsRepeated(IJSInProcessObjectReference element, string text)
+	{
+		using var around = element.GetValue<IJSInProcessObjectReference?>("parentElement");
+		if (IsSame(element))
+		{
+			// The box that cuts the end can also be the one around.
+			return !HasCut(element) && (around is null || !IsCut(around));
+		}
+
+		return around is not null && IsSame(around) && !HasCut(around);
+
+		bool IsSame(IJSInProcessObjectReference part) => Words(part.GetValue<string?>("textContent")) == Words(text);
+
+		static string Words(string? value) => string.Join(' ', (value ?? string.Empty).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+	}
+
+	private static bool HasCut(IJSInProcessObjectReference element)
+	{
+		if (IsCut(element))
+		{
+			return true;
+		}
+
+		using var parts = element.Invoke<IJSInProcessObjectReference>("getElementsByTagName", "*");
+		for (var index = 0; index < parts.GetValue<int>("length"); index++)
+		{
+			using var part = parts.Invoke<IJSInProcessObjectReference>("item", index);
+			if (IsCut(part))
+			{
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/// <summary>Not for the parts of a line of text, which have no width of their own.</summary>
+	private static bool IsCut(IJSInProcessObjectReference element) => element.GetValue<double>("scrollWidth") > element.GetValue<double>("clientWidth") && element.GetValue<double>("clientWidth") > 0.0;
 
 	private void GiveBack()
 	{

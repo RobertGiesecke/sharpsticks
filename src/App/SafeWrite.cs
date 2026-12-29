@@ -3,7 +3,8 @@ namespace SharpSticks.App;
 /// <summary>Replaces a file as a whole, so that a crash leaves either the old or the new one.</summary>
 internal static class SafeWrite
 {
-	private const int Tries = 10;
+	/// <summary>For a second: a busy PC can keep the reader that long.</summary>
+	private const int Tries = 50;
 	private static readonly TimeSpan Wait = TimeSpan.FromMilliseconds(20);
 
 	/// <summary>

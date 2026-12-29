@@ -311,11 +311,11 @@ public static class ProfileRuntime
 	}
 
 	/// <summary>
-	/// Like <see cref="Build{TInputDevice,TOutputDevice}(LoadedProfile,CustomKinds)"/>, but only to look
+	/// Like <see cref="Build{TInputDevice,TOutputDevice}(LoadedProfile,CustomKinds,ProfileRunOptions)"/>, but only to look
 	/// at it: the inputs are read and everything is worked out, and nothing reaches an output device, the mouse
 	/// or the keyboard.
 	/// </summary>
-	/// <inheritdoc cref="Build{TInputDevice,TOutputDevice}(LoadedProfile,CustomKinds)" path="/*[not(self::summary)]"/>
+	/// <inheritdoc cref="Build{TInputDevice,TOutputDevice}(LoadedProfile,CustomKinds,ProfileRunOptions)" path="/*[not(self::summary)]"/>
 	public static ProfileRuntime<TInputDevice, WatchOutputDevice> Watch<TInputDevice>(LoadedProfile profile,
 		CustomKinds? customTypes = null)
 		where TInputDevice : JoystickDevice, IJoystickDeviceWithFactory<TInputDevice>
@@ -340,12 +340,12 @@ public static class ProfileRuntime
 	}
 
 	/// <summary>
-	/// Like <see cref="Build{TInputDevice,TOutputDevice}(LoadedProfile,CustomKinds)"/>, for a profile that is replaced
+	/// Like <see cref="Build{TInputDevice,TOutputDevice}(LoadedProfile,CustomKinds,ProfileRunOptions)"/>, for a profile that is replaced
 	/// by its next state while it runs: the output devices stay open in <paramref name="outputs"/>, and the next
 	/// state takes them over with <see cref="ProfileRuntime{TInputDevice,TOutputDevice}.TakeOverFrom"/>.
 	/// </summary>
 	/// <param name="outputs">From <see cref="KeepOutputs{TOutputDevice}"/>, the same for every state.</param>
-	/// <inheritdoc cref="Build{TInputDevice,TOutputDevice}(LoadedProfile,CustomKinds)" path="/*[not(self::summary)]"/>
+	/// <inheritdoc cref="Build{TInputDevice,TOutputDevice}(LoadedProfile,CustomKinds,ProfileRunOptions)" path="/*[not(self::summary)]"/>
 	public static ProfileRuntime<TInputDevice, TOutputDevice> Build<TInputDevice, TOutputDevice>(
 		LoadedProfile profile, ProfileOutputs<TOutputDevice> outputs, CustomKinds? customTypes = null, ProfileBuildSettings? settings = null,
 		ProfileRunOptions? options = null)

@@ -42,6 +42,14 @@ public sealed partial class EditorSession
 
 			var joined = WithDevicesOf(import, now, devices, pairs);
 			var based = WithDevicesOf(before, now, devices, PairDevices(before, before, devices, answers).Pairs).Profile;
+			// What the script knows about the hardware goes to the library, and what the profile has otherwise stays as it is.
+			var changed = now.DeviceFile is { } library ? WithAdditions(LibraryOf(library), now.Devices, joined.Devices) : null;
+			if (changed is not null)
+			{
+				based = based with { Devices = changed.Own };
+				joined = joined with { Profile = joined.Profile with { Devices = changed.Own } };
+			}
+
 			var aligned = ImportPairing.Align(based, joined.Profile) with { Id = profileId };
 			var list = store.Branches(profileId);
 			var branch = list.Branches.LastOrDefault(other => other.Id != list.Open && IsSame(other.Import, script)
@@ -55,10 +63,10 @@ public sealed partial class EditorSession
 				});
 			}
 
-			if (now.DeviceFile is { } file && !joined.Devices.SequenceEqual(devices))
+			if (now.DeviceFile is { } file && changed is not null && !joined.Devices.SequenceEqual(devices))
 			{
 				// It only gets more: a device, or how the other system calls one. So nothing changes for the other profiles that use it.
-				store.WriteDeviceFile(file, ProfileJson.Write(store.ReadDeviceFile(file) with { Devices = joined.Devices }) + "\n");
+				store.WriteDeviceFile(file, ProfileJson.Write(store.ReadDeviceFile(file) with { Devices = changed.Library }) + "\n");
 				TellDeviceFile(Sessions, store, file, this);
 			}
 
@@ -75,6 +83,24 @@ public sealed partial class EditorSession
 				WriteProfiles(json);
 			});
 		}
+	}
+
+	/// <param name="whole">The devices in effect, with what the script adds to them.</param>
+	private static LibraryAndOwn WithAdditions(ImmutableSortedDictionary<string, DeviceDto> library, ImmutableSortedDictionary<string, DeviceDto>? own,
+		ImmutableSortedDictionary<string, DeviceDto> whole)
+	{
+		var known = DeviceLibrary.Whole(library, own);
+		var result = DeviceLibrary.Change(library, own, whole);
+		foreach (var alias in whole.Keys.Where(alias => !known.ContainsKey(alias)))
+		{
+			// The library can have another device of this id that isn't in the profile.
+			result = library.ContainsKey(alias)
+				? result with { Own = DeviceLibrary.OnlyHere(result.Library, result.Own, alias) }
+				: DeviceLibrary.Save(result.Library, result.Own, alias);
+		}
+
+		// One that only names the file has all of its devices, also the new ones. It gets its entries when the user saves it.
+		return own is null ? result with { Own = null } : result;
 	}
 
 	/// <summary>The first import, for the next one to be compared with.</summary>

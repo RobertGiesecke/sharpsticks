@@ -4,55 +4,6 @@ using SharpSticks.Profiles;
 
 namespace SharpSticks.ProfileEditor;
 
-/// <summary>A line in the list of versions.</summary>
-public sealed record ListedVersion
-{
-	public required StoredVersion Stored { get; init; }
-
-	/// <summary>Given by the user. Null for one that is called by its time.</summary>
-	public string? Name { get; init; }
-
-	public string? Note { get; init; }
-
-	/// <summary>What was changed since the one before it.</summary>
-	public string? About { get; init; }
-
-	/// <summary>The app has kept it by itself. All others were applied.</summary>
-	public bool IsAutomatic { get; init; }
-
-	/// <summary>The game runs it now.</summary>
-	public bool Runs { get; init; }
-
-	/// <summary>Null for one whose branch was removed. It then belongs to all.</summary>
-	public string? Branch { get; init; }
-
-	/// <summary>The version it was made from, which can be one of another branch. Null for the first one.</summary>
-	public string? Parent { get; init; }
-
-	/// <summary>The version of another branch that was merged into this one.</summary>
-	public string? MergedFrom { get; init; }
-
-	/// <summary>How many versions it stands for, if neighbors were merged into it. Otherwise 1.</summary>
-	public int Merged { get; init; } = 1;
-
-	/// <summary>The ones that were merged into it can still be brought back.</summary>
-	public bool CanRestore { get; init; }
-
-	/// <summary>Only the state with which a branch was started. The user has not kept it, so it has no line.</summary>
-	public bool IsStart { get; init; }
-
-	public string Id => Stored.Version;
-
-	/// <summary>What it is called if it has no name.</summary>
-	public string Kind => IsStart ? "Start of the branch" : IsAutomatic ? "Automatic" : "Applied";
-
-	/// <summary>"Today, 14:05"</summary>
-	public string Time(DateTime now) => ProfileVersions.When(Stored.SavedAt.LocalDateTime, now);
-
-	/// <summary>"Good one" or "Applied, Today, 14:02".</summary>
-	public string Label(DateTime now) => Name ?? $"{Kind}, {Time(now)}";
-}
-
 /// <summary>The kept versions of a profile, as the app sends them.</summary>
 public static class ProfileVersions
 {
@@ -92,7 +43,11 @@ public static class ProfileVersions
 			json.WriteString("branch", branch);
 			json.WriteString("with", with);
 		});
-		return new(SharedDevices.Parse(reply.GetProperty("base").GetRawText()), SharedDevices.Parse(reply.GetProperty("theirs").GetRawText()), reply.GetProperty("serial").GetInt64());
+		return new(SharedDevices.Parse(reply.GetProperty("base").GetRawText()), SharedDevices.Parse(reply.GetProperty("theirs").GetRawText()), reply.GetProperty("serial").GetInt64())
+		{
+			Common = reply.TryGetProperty("common", out var common) ? common.GetString() : null,
+			Applied = reply.TryGetProperty("applied", out var applied) ? SharedDevices.Parse(applied.GetRawText()) : null,
+		};
 	}
 
 	/// <summary>Keeps the newest of some neighbors, with the latest name, and hides the others.</summary>

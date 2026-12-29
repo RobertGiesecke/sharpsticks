@@ -1,8 +1,8 @@
-@* In the row of the control that moved last, and in the button of its device. The styles of both follow from it, so neither is drawn again. *@
+@* In the row of the control that moved last, and in the button of its device. A state doesn't move, it changes. The styles of both follow from it, so neither is drawn again. *@
 @inherits LivePart
 @if (_IsLast)
 {
-	<span class="d small live-moved">@(Origin is null ? null : "moved")</span>
+	<span class="d small live-moved">@(Origin is null ? null : Group == States.Group ? "changed" : "moved")</span>
 }
 
 @code {

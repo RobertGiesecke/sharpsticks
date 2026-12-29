@@ -302,14 +302,14 @@ public static partial class ProfileValidator
 			var id = device.GetString()!;
 			if (schema.Find(deviceSetting)?.Value == CustomValueKinds.OutputDevice)
 			{
-				if (_Outputs.TryGetValue(id, out var output) && button > output.ButtonCount)
+				if (_Outputs.TryGetValue(id, out var output) && output.ButtonCount is >= 0 and var buttons && button > buttons)
 				{
-					Error("output.button", path, $"'{output.Name ?? id}' has only {output.ButtonCount} buttons.");
+					Error("output.button", path, $"'{output.Name ?? id}' has {Only(buttons, "button")}.");
 				}
 			}
 			else if (profile.Devices.TryGetValue(id, out var input) && Identity(input)?.ButtonCount is { } count && button > count)
 			{
-				Warning("button.missing", path, $"'{input.Name ?? id}' has only {count} buttons on this system.");
+				Warning("button.missing", path, $"'{input.Name ?? id}' has {Only(count, "button")} on this system.");
 			}
 		}
 
@@ -456,7 +456,7 @@ public static partial class ProfileValidator
 					Error("output.unknown", path,
 						$"'{custom.Type}' presses a button of output device {button.OutputDeviceId}, which the profile doesn't have.");
 				}
-				else if (button.ButtonNumber < 1 || button.ButtonNumber > output.ButtonCount)
+				else if (output.ButtonCount is not < 0 && (button.ButtonNumber < 1 || button.ButtonNumber > output.ButtonCount))
 				{
 					Error("output.button", path,
 						$"'{custom.Type}' presses button {button.ButtonNumber}, which '{output.Name ?? $"output device {output.DeviceId}"}' doesn't have.");

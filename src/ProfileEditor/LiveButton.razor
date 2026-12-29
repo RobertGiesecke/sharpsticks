@@ -2,18 +2,28 @@
 @inherits LivePart
 @if (_IsPressed is { } isPressed)
 {
-	<p class="note" id="live-button">@Text <span class="@(isPressed ? "live" : null)">@(isPressed ? "pressed" : "released")</span></p>
+	<p class="note" id="live-button">@(_IsWatch ? "Input is" : Text) <span class="@(isPressed ? "live" : null)">@(isPressed ? "pressed" : "released")</span>@(_IsWatch ? ", the profile isn’t running" : null)</p>
 }
 
 @code {
 	private bool? _IsPressed;
 
+	// Only the input is read then. An output needs a profile that runs.
+	private bool _IsWatch;
+
 	[Parameter] public string Text { get; set; } = "Input and output are";
+
+	protected override string AlsoKey => LiveValues.ModeKey;
+
+	/// <summary>Whether the device says where the input is. While the profile isn't running, no mode is, so it counts in each of them.</summary>
+	internal static bool IsKnown(LiveValues? values, LiveSample? sample) =>
+		sample is { IsLive: true } || values is { IsWatch: true } && sample is { Available: true, Normalized: not null };
 
 	protected override bool Update()
 	{
-		var before = _IsPressed;
-		_IsPressed = Sample is { IsLive: true } sample ? ShowsPress(sample.Normalized != 0.0) : null;
-		return _IsPressed != before;
+		var before = (_IsPressed, _IsWatch);
+		_IsWatch = Values is { IsWatch: true };
+		_IsPressed = IsKnown(Values, Sample) ? ShowsPress(Sample!.Normalized != 0.0) : null;
+		return (_IsPressed, _IsWatch) != before;
 	}
 }

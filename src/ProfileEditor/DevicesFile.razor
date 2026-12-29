@@ -6,7 +6,7 @@
 @inject IJSRuntime Js
 @implements IDisposable
 <label class="dv-file" title="Where names, neutral positions, pictures, zones and IDs of your devices are kept. A shared file can be used by several profiles. Choosing a file adds what only this profile has; where both have a setting, the file wins. Choosing This profile makes a copy of its own.">
-	<span class="d">Device settings saved in</span>
+	<span class="d">Saved in</span>
 	<select class="f" id="devices-file" @key="_SelectKey" data-action="where the device settings are saved" data-about="@(Current ?? "This profile")" disabled="@(Host is null)" value="@(Current ?? string.Empty)" @onchange="OnChoose">
 		<option value="">This profile</option>
 		@foreach (var file in Shared.Files)
@@ -207,7 +207,7 @@
 		}
 		else if (chosen == New)
 		{
-			DevicesView.Of(Work).Ask(new("Name of the shared device file", "My devices", [], name => InvokeAsync(() => Start(null, name))));
+			DevicesView.Of(Work).Ask(new("Name of the shared device file", "My devices", null, name => InvokeAsync(() => Start(null, name))));
 		}
 		else if (Shared.Find(chosen) is { Document: not null } file)
 		{

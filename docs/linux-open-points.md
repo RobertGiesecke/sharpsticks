@@ -12,6 +12,7 @@ Windows comes first. Nothing on this page has run on a Linux machine: the Linux 
 
 - **Programs that start and stop** (`LinuxProcessWatcher`, `LinuxProcesses`): reads `/proc`. Untested against games started through Proton or Flatpak, where the process name differs from the exe's.
 - **Which window is in front** (`LinuxFocus`): X11 only. On Wayland it can't be told; a profile that pauses out of focus keeps running there, with a warning on that PC.
+- **An axis, button or hat that a connected device doesn't have** counts as let go, as on Windows. What the device has comes from evdev (`LinuxInputDeviceInfo`). The rule is tested with fakes that read such an axis as Linux does, never with a device.
 - **Start with the PC** (`AutostartEntry`): a `.desktop` file in `~/.config/autostart`.
 - **Second start opens the running editor** (`RunningEditorFile`).
 - **Opening code** in an editor: finding the installed editors reads Start menu shortcuts and file associations, which is Windows only. What Linux finds is unchecked.

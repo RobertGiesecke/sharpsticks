@@ -66,6 +66,24 @@ public sealed class InputBlockTests
 	}
 
 	[Fact]
+	public void TheListSaysBlocked_NotReplaced_UnderABlockedRoute()
+	{
+		var work = new Workspace("test", 1, InputBlocks.Block(Document() with { Routes = [..Document().Routes!.Value, ProfileJson.Parse(Json(AxisRoute("mine", "a", "y", "y"), Layers)).Routes!.Value[0]] }, "a", X));
+		work.SelectLayer("a");
+
+		var rows = ModeRoutes.For(work);
+
+		// Both routes of the axis are blocked, and nothing took their place.
+		var blocked = rows.Where(static row => row.Block is not null).ToList();
+		Assert.Equal(["roll", "other"], blocked.Select(static row => row.Line.Route.Id));
+		Assert.All(blocked, static row => Assert.Equal("blocked, from Main", Assert.Single(row.Hides).Why("Main")));
+		// The mode's own route for another axis does replace the inherited one.
+		var own = Assert.Single(rows, static row => row.Line.Route.Id == "mine");
+		Assert.Equal("replaced from Main", Assert.Single(own.Hides).Why("Main"));
+		Assert.Equal("hidden, same output", new HiddenRoute(own.Line, work.Layer, SameOutput: true).Why("Main"));
+	}
+
+	[Fact]
 	public void ABlockOfOneRoute_IsNoBlockOfItsInput()
 	{
 		Assert.False(InputBlocks.IsOf(new BlockDto { Route = "roll" }, X));

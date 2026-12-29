@@ -124,13 +124,13 @@ public sealed partial class EditorSession
 		{
 			document = ProfileJson.Parse(text.TrimStart('\uFEFF'));
 		}
-		catch (ProfileException exception) when (exception.Problems is [{ Code: "format.json" } problem])
+		catch (ProfileException exception) when (exception.Problems is [{ Code: "format.json" } or { Code: "format.version", Path: "" }])
 		{
-			// The reader's text ends with positions that only help with the source open. The problem has it whole.
-			var detail = problem.Message.Split([" Path: ", " LineNumber: "], StringSplitOptions.None)[0];
+			// In plain words. What the reader said is in the problem, for a tooltip.
+			var problem = exception.Problems[0];
 			return Error(id, problem.Code, problem.Path.Length > 0
-				? $"It has something at {problem.Path} that this version doesn’t understand: {detail}"
-				: $"It is not a profile, or it is damaged: {detail}", exception.Problems);
+				? $"It has something at {problem.Path} that this version doesn’t understand."
+				: "It isn’t a profile, or the file is damaged.", exception.Problems);
 		}
 
 		var name = string.IsNullOrWhiteSpace(document.Name) ? "Imported profile" : document.Name.Trim();

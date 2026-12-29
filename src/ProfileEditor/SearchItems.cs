@@ -43,6 +43,9 @@ public sealed record SearchItem(SearchGroup Group, string Title, string Detail =
 	/// <summary>Makes something that doesn't exist yet. Such lines come last.</summary>
 	public bool IsNew { get; init; }
 
+	/// <summary>The title with what it leaves out, such as the other outputs behind "+1". Null if it leaves nothing out.</summary>
+	public string? Tip { get; init; }
+
 	/// <summary>It is about what is selected and shown, so it comes before the others.</summary>
 	public bool IsHere { get; init; }
 
@@ -86,6 +89,7 @@ public static class SearchItems
 			items.Add(new(SearchGroup.Routes, text.Name(route), route is MacroRouteDto ? $"macro, {mode}" : $"from {input}, {mode}")
 			{
 				Also = input,
+				Tip = text.Also(route) is null ? null : text.WithAll(text.Name(route), route),
 				AlsoIn = route is MacroRouteDto ? SearchGroup.Macros : null,
 				Place = here with { Mode = route.Layer, Route = route.Id },
 				Of = Endpoint.Join([..text.Line(route).Input.Links, ..text.Outputs(route).SelectMany(static end => end.Links)], ", "),
@@ -215,7 +219,14 @@ public static class SearchItems
 				continue;
 			}
 
-			if (ControlsFilter.Match(item.Title, query) is { } hits)
+			var hits = ControlsFilter.Match(item.Title, query);
+
+			// "remove" finds what is called "Delete zone" too, before what only has its letters somewhere.
+			if (item.Group == SearchGroup.Actions && (hits is null || Score(item.Title, hits) >= Alike) && ActionWords.Find(item.Title, query) is { } alike)
+			{
+				found.Add((new(item, alike), Alike));
+			}
+			else if (hits is not null)
 			{
 				found.Add((new(item, hits), Score(item.Title, hits)));
 			}
@@ -235,6 +246,9 @@ public static class SearchItems
 				.Select(static entry => entry.Hit),
 		];
 	}
+
+	// The score of a word that means the same: after every place that has the typed letters together, before those with gaps.
+	private const int Alike = 3;
 
 	private static int Score(string title, int[] hits)
 	{

@@ -25,13 +25,13 @@
 	@if (Settings.Current is { } known)
 	{
 		<div class="settings-folder">
-			<span class="m settings-name" title="@known.OwnFolder">@known.OwnFolder</span>
+			<PathText Class="m" Path="@known.OwnFolder"/>
 			<span class="d">always used</span>
 		</div>
 		@foreach (var folder in known.Folders)
 		{
 			<div class="settings-folder" data-folder="@folder.Path" data-about="@folder.Path" @key="folder.Path">
-				<span class="m settings-name" title="@folder.Path">@folder.Path</span>
+				<PathText Class="m" Path="@folder.Path"/>
 				<span class="@(folder.Packages is null ? "bad" : "d")" title="@(folder.Packages is null ? "It isn’t there now, for example because its drive is not connected. It is used again when it is back." : null)">@(folder.Packages switch { null => "not found", 1 => "1 package", var count => $"{count} packages" })</span>
 				<button class="q" data-action="Don’t look for packages in this folder" title="Don’t look for packages here anymore. Nothing in the folder is deleted." @onclick="() => Commands.Try(() => Settings.RemoveFolderAsync(folder.Path))">Remove</button>
 			</div>

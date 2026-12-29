@@ -2,9 +2,13 @@
 @inherits LivePart
 @if (_IsLive)
 {
-	<div class="simulate live-note" id="live-note" title="@(_Note is null ? "These values come from the running profile." : "The input comes from the running profile.")">
+	<div class="simulate live-note" id="live-note" title="@(_Off is not null ? $"{_Off} is the live mode and doesn’t use this route, so it sends nothing now. The values say what it would make of its input." : _IsWatch ? "The input comes from the device. The profile isn’t running, so nothing goes to the game." : _Note is null ? "These values come from the running profile." : "The input comes from the running profile.")">
 		<span>Input</span><span class="live">live</span>
-		@if (_Note is not null)
+		@if (_Off is not null)
+		{
+			<span class="d small" id="live-off">Off in @_Off</span>
+		}
+		else if (_Note is not null)
 		{
 			<span class="d small" id="unapplied">@_Note</span>
 		}
@@ -17,19 +21,30 @@ else
 
 @code {
 	private bool _IsLive;
+	private bool _IsWatch;
 	private string? _Note;
+	private string? _Off;
 
 	/// <summary>Set if the route has changes that are not applied.</summary>
 	[Parameter] public LivePreview? Preview { get; set; }
 
+	/// <summary>Whether the values around it follow the input also while the live mode doesn't use the route, see <see cref="LiveIdle"/>.</summary>
+	[Parameter] public bool ShowsIdle { get; set; }
+
 	[Parameter] public RenderFragment? ChildContent { get; set; }
+
+	// The route says nothing when only the mode changes, or the profile starts or stops.
+	protected override string AlsoKey => LiveValues.ModeKey;
 
 	protected override bool Update()
 	{
-		var before = (_IsLive, _Note);
-		_IsLive = Sample is { IsLive: true };
+		var before = (_IsLive, _IsWatch, _Note, _Off);
+		_IsWatch = Values is { IsWatch: true };
+		var isIdle = ShowsIdle && Sample is { IsIdle: true };
+		_IsLive = isIdle || Sample is { IsLive: true };
+		_Off = isIdle ? Values is { Mode: { } mode, Work: { } work } ? ModeTree.Name(work.Layers, mode) : "the live mode" : null;
 		// Without a running profile no game gets anything, and edits are stored at once.
-		_Note = _IsLive && Values is { IsWatch: false } ? Preview?.Note(Sample!) : null;
-		return (_IsLive, _Note) != before;
+		_Note = _IsLive && !isIdle && Values is { IsWatch: false } ? Preview?.Note(Sample!) : null;
+		return (_IsLive, _IsWatch, _Note, _Off) != before;
 	}
 }

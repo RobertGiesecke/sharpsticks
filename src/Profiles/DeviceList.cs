@@ -186,6 +186,59 @@ public sealed record DeviceMatch
 
 	public ConnectedDevice? Current { get; init; }
 
+	/// <summary>Only without an alias: the profile ignores this device, and calls it this.</summary>
+	public string? Ignored { get; init; }
+
+	/// <summary>Only without an alias: the id of the device in the library, from which it can be added to the profile.</summary>
+	public string? Library { get; init; }
+
+	/// <summary>What the library, or the entry of an ignored device, calls it.</summary>
+	public string? Name { get; init; }
+
+	/// <summary>
+	/// The same, and says of the connected devices that the profile doesn't use which ones it ignores and which ones the
+	/// library knows. The profile's own devices come first, as at a start: the runtime knows nothing of the others.
+	/// </summary>
+	public static ImmutableArray<DeviceMatch> Find(LoadedProfile profile, DeviceList? list) => Tell(Find(profile.Devices, list), profile, list);
+
+	/// <param name="matches">From <see cref="Find(IReadOnlyDictionary{string, DeviceDto}, DeviceList?)"/>.</param>
+	/// <param name="profile">Says what is ignored, and what the library has.</param>
+	internal static ImmutableArray<DeviceMatch> Tell(ImmutableArray<DeviceMatch> matches, LoadedProfile profile, DeviceList? list)
+	{
+		if (list is null || profile is { Ignored.IsEmpty: true, Offered.IsEmpty: true })
+		{
+			return matches;
+		}
+
+		matches = Tell(matches, profile.Ignored, list.System, static (match, alias, name) => match with { Ignored = alias, Name = name });
+		return Tell(matches, profile.Offered, list.System, static (match, alias, name) => match with { Library = alias, Name = name });
+	}
+
+	private static ImmutableArray<DeviceMatch> Tell(ImmutableArray<DeviceMatch> matches, ImmutableSortedDictionary<string, DeviceDto> devices, string system,
+		Func<DeviceMatch, string, string?, DeviceMatch> tell)
+	{
+		int[] free = [..Enumerable.Range(0, matches.Length).Where(index => matches[index] is { Alias: null, Ignored: null, Current: not null })];
+		var ids = DeviceMatching.AssignIds(devices, system);
+		if (free.Length == 0 || ids.IsEmpty)
+		{
+			return matches;
+		}
+
+		InputDeviceIdentity[] found = [..free.Select(index => IdentityOf(matches[index].Current!))];
+		var foundIds = new int[found.Length];
+		DeclaredInputDevices.AssignDeviceIds(DeviceMatching.Declare(devices, ids, system).AsSpan(), found, foundIds);
+		var result = matches.ToBuilder();
+		foreach (var (alias, id) in ids)
+		{
+			if (Array.IndexOf(foundIds, id) is >= 0 and var index)
+			{
+				result[free[index]] = tell(matches[free[index]], alias, devices[alias].Name);
+			}
+		}
+
+		return result.ToImmutable();
+	}
+
 	/// <summary>
 	/// Every device of the profile, then every connected device that none of them is. Pairs them
 	/// as the runtime does when a profile starts.
@@ -385,5 +438,6 @@ public sealed class CachedDeviceSource(Func<Task<DeviceList>> read, TimeSpan kee
 [JsonSerializable(typeof(ImmutableArray<DeviceMatch>))]
 [JsonSerializable(typeof(ImmutableArray<OutputSlot>))]
 [JsonSerializable(typeof(ImmutableArray<ConnectedDevice>))]
+[JsonSerializable(typeof(IgnoredHardware))]
 [JsonSerializable(typeof(string))]
 internal sealed partial class DeviceListJsonContext : JsonSerializerContext;

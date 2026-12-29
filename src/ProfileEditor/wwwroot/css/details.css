@@ -12,7 +12,12 @@
 .ss aside .blend-inside { flex: none; margin: 8px 0 8px 12px; border-left: 2px solid var(--line); }
 .ss aside .blend-inside > .picker { padding-top: 0; }
 .ss aside .blend-inside .blend-title { flex: 1 1 100%; }
+/* The two inputs of a merge: the sentence has a line of its own, so that the tabs stay together. A long name is cut before they part. */
+.ss aside .merge-inputs { display: grid; grid-template-columns: repeat(2, fit-content(calc(50% - 2px))); }
+.ss aside .merge-inputs .blend-title { grid-column: 1 / -1; }
+.ss aside .merge-inputs .b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ss aside .uses { padding: 3px 12px 0; display: flex; gap: 8px; justify-content: space-between; align-items: baseline; }
+.ss .nothing-selected { margin: 0; padding: 12px; }
 .ss aside .uses .q { padding: 0; height: auto; font-size: inherit; }
 .ss aside .uses-list { padding: 2px 12px 4px 24px; display: flex; flex-direction: column; align-items: flex-start; }
 .ss aside .uses-list .nm { max-width: 100%; padding: 0; }
@@ -22,7 +27,8 @@
 .ss aside .share-name .f { flex: 1 1 140px; width: auto; }
 .ss aside .share-name .bad { flex: 1 1 100%; padding-left: 72px; }
 .ss aside .curve-graph { width: calc(100% - 24px); height: auto; aspect-ratio: 388 / 268; margin: 4px 12px 0; display: block; background: var(--bg); touch-action: none; user-select: none; cursor: crosshair; flex: none; }
-.ss aside .four { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; padding: 8px 12px; }
+/* A label can need two lines. The fields of a row line up all the same. */
+.ss aside .four { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; padding: 8px 12px; align-items: end; }
 .ss aside .settings { align-items: end; }
 .ss aside .two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .ss aside .route-kind { display: grid; grid-template-columns: 52px 1fr; gap: 6px 8px; padding: 8px 12px 0; align-items: center; }

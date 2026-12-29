@@ -120,7 +120,7 @@ else if (Newest == CustomBuildStatus.Failed)
 	{
 		try
 		{
-			await Js.InvokeAsync<object?>("navigator.clipboard.writeText", [text]);
+			await Microsoft.JSInterop.JSRuntimeExtensions.InvokeVoidAsync(Js, "navigator.clipboard.writeText", text);
 			return true;
 		}
 		catch (Microsoft.JSInterop.JSException)
@@ -138,7 +138,7 @@ else if (Newest == CustomBuildStatus.Failed)
 		await AskAsync(static code => code.ReloadAsync());
 		if (_Failure is { } failure)
 		{
-			Work.Say(failure);
+			Work.Say(failure, NoticeKind.Bad);
 		}
 	}
 

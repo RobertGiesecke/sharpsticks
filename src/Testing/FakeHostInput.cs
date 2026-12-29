@@ -21,6 +21,9 @@ public sealed class FakeHostInput : IHostInputFactory, IDisposable
 	/// <summary>False makes every <c>Open*</c> return null, as on a platform without host input.</summary>
 	public bool Supported { get; set; } = true;
 
+	/// <summary>False for a system that doesn't say which window is in front: a focused condition then holds while its program runs.</summary>
+	public bool KnowsWindowInFront { get; set; } = true;
+
 	public int MouseOpenCount { get; private set; }
 	public int KeyboardOpenCount { get; private set; }
 	public int ConditionOpenCount { get; private set; }
@@ -91,7 +94,7 @@ public sealed class FakeHostInput : IHostInputFactory, IDisposable
 		foreach (var (name, state) in _Processes)
 		{
 			if (condition.Matches(name) &&
-			    (condition.Kind == ProcessConditionKind.Running ? state.Running : state.Focused))
+			    (condition.Kind == ProcessConditionKind.Running || !KnowsWindowInFront ? state.Running : state.Focused))
 			{
 				return true;
 			}

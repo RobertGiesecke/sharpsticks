@@ -6,7 +6,7 @@ namespace SharpSticks.ProfileEditor;
 /// <summary>Says which properties of a device of the profile led to a connected device, or why none did.</summary>
 public static class FoundBy
 {
-	/// <param name="match">From <see cref="DeviceMatch.Find"/>.</param>
+	/// <param name="match">From <c>DeviceMatch.Find</c>.</param>
 	/// <param name="stored">What the profile has of the device on this system. Null if it is only known from the other one.</param>
 	/// <param name="otherSystem">What the other system is called.</param>
 	/// <param name="isStoredAnew">Whether the next save stores the id of today. Not for the devices of a shared file.</param>

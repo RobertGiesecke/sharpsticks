@@ -32,7 +32,7 @@ public sealed class DeviceChanges
 	private Dictionary<string, State> _Last = [];
 
 	/// <param name="profileId">The profile that the matches are for.</param>
-	/// <param name="matches">From <see cref="DeviceMatch.Find"/>, with a list of what is connected.</param>
+	/// <param name="matches">From <c>DeviceMatch.Find</c>, with a list of what is connected.</param>
 	public ImmutableArray<DeviceChange> Next(string profileId, ImmutableArray<DeviceMatch> matches)
 	{
 		var now = new Dictionary<string, State>();

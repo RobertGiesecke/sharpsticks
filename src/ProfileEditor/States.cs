@@ -131,7 +131,14 @@ public static class States
 					: ComputedInputs.Name(document, inner);
 			}
 
-			return source is null ? missing : new RouteText(document).SourceOf(source).Name;
+			if (source is null)
+			{
+				return missing;
+			}
+
+			// "Button 3" alone could be one of any device.
+			var end = new RouteText(document).SourceOf(source);
+			return end.IsNamed || AliasOf(source) is null ? end.Name : $"{end.Group} · {end.Name}";
 		}
 	}
 
@@ -151,6 +158,9 @@ public static class States
 	public static bool IsRunning(ComputedSourceDto program) => BuiltInSources.TextIn(program, Setting.When) == Setting.Running;
 	public static bool IsHeld(ComputedSourceDto button) => BuiltInSources.TextIn(button, Setting.How) == Setting.Held;
 
+	/// <summary>A button that each press switches on or off.</summary>
+	public static bool IsToggle(ComputedSourceDto state) => state.Type == BuiltInSources.ButtonState && !IsHeld(state);
+
 	/// <summary>A setting that is a number. Null if it is none.</summary>
 	public static double? Number(ComputedSourceDto state, string setting) =>
 		// Not with TryGetValue: a value that was made of an int is none of a double.
@@ -162,6 +172,44 @@ public static class States
 	{
 		BuiltInSources.AxisZone => BuiltInSources.AxisIn(state),
 		BuiltInSources.ButtonState => BuiltInSources.ButtonIn(state),
+		_ => null,
+	};
+
+	/// <summary>
+	/// The device that it can't do without, also through other states. Null for a button that is switched on and off: it
+	/// keeps its value without the device.
+	/// </summary>
+	public static string? DeviceOf(ProfileDocument document, string id) => AliasOf(ControlOf(document, id, withToggles: false));
+
+	/// <summary>The axis, the button or the hat that a state reads in the end, also through other states. Null for a program.</summary>
+	/// <param name="withToggles">Whether to look through a button that is switched on and off.</param>
+	public static object? ControlOf(ProfileDocument document, string id, bool withToggles)
+	{
+		for (var depth = 0; depth < MostNested; depth++)
+		{
+			if (Find(document, id) is not { } state || !withToggles && IsToggle(state))
+			{
+				return null;
+			}
+
+			var input = Input(state);
+			if (input is not ComputedButtonSourceDto inner)
+			{
+				return input;
+			}
+
+			id = inner.Source;
+		}
+
+		return null;
+	}
+
+	/// <summary>The device of an axis, a button or a hat in the profile.</summary>
+	internal static string? AliasOf(object? control) => control switch
+	{
+		DeviceAxisSourceDto axis => axis.Device,
+		DeviceButtonSourceDto button => button.Device,
+		HatSourceDto hat => hat.Device,
 		_ => null,
 	};
 

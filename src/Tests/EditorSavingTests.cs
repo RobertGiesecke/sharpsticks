@@ -65,6 +65,9 @@ public sealed class EditorSavingTests : IDisposable
 		public void Run(string profileId) => Set(profileId);
 		public void Stop() => Set(null);
 
+		/// <summary>As if the app came to look only after the profile was stopped again.</summary>
+		public void RunUnseen(string? profileId) => Running = profileId;
+
 		private void Set(string? running)
 		{
 			Running = running;
@@ -370,6 +373,41 @@ public sealed class EditorSavingTests : IDisposable
 	}
 
 	[Fact]
+	public async Task StoppedBeforeTheStartWasSeen_WhatWasHeld_IsTheProfile()
+	{
+		NewSaver();
+		_Runner.RunUnseen("test");
+		NewPage().Save(Named("Held"));
+		Assert.True(HasDraft);
+
+		_Runner.Stop();
+
+		await Until(() => InFile.Name == "Held" && !HasDraft);
+	}
+
+	[Fact]
+	public void Closing_WaitsForWhatIsBeingStored()
+	{
+		var saver = NewSaver();
+		_Runner.RunUnseen("test");
+		NewPage().Save(Named("Held"));
+		_Runner.RunUnseen(null);
+		var closing = new Thread(saver.Dispose);
+
+		// Nothing can be stored while this is held.
+		lock (_Services.Sessions.Gate)
+		{
+			saver.SettleSoon("test");
+			closing.Start();
+			Assert.False(closing.Join(200));
+		}
+
+		closing.Join();
+		Assert.Equal("Held", InFile.Name);
+		Assert.False(HasDraft);
+	}
+
+	[Fact]
 	public async Task Stopped_WithErrors_NothingIsStored()
 	{
 		NewSaver();
@@ -460,7 +498,7 @@ public sealed class EditorSavingTests : IDisposable
 		_Services.Sessions.NoticeFiles(_Store);
 
 		Assert.Equal(revision, _Store.Revision("test"));
-		Assert.Empty(page.Events.Where(static message => message.GetProperty("type").GetString() == "profile.changed"));
+		Assert.DoesNotContain(page.Events, static message => message.GetProperty("type").GetString() == "profile.changed");
 	}
 
 	// ---- Automatic versions ----------------------------------------------------------------------

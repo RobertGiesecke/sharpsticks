@@ -18,6 +18,7 @@
 		@if (Row.HasSource)
 		{
 			<button class="b" id="ext-open" data-action="Open the source of this extension…" data-why="no program for code was found" title="Open the code of this extension in a program for code." disabled="@(IsBusy || Programs.IsEmpty)" @onclick="Open">Open source</button>
+			<button class="q" id="ext-open-with" data-action="Show which program opens code" title="Which program is offered first for your code, in the settings of SharpSticks." @onclick="@(() => App.Show("settings-code"))">Program for code</button>
 		}
 		@if (Row.HasNewer || Row.IsRestored)
 		{
@@ -105,18 +106,11 @@
 	@if (List.Failure is { } failure && ProfileIds.Comparer.Equals(failure.Id, Row.Id))
 	{
 		<div class="ext-group" id="ext-failure">
-			<span class="bad">@failure.Text</span>
-			@foreach (var use in List.StillUsed)
+			<span class="bad">@(List.StillUsed.IsEmpty ? failure.Text : ExtensionUses.Refusal(Row.Id, List.StillUsed, Work.ProfileId, Work.Branch))</span>
+			@* Those of this profile are below, under "Used by". *@
+			@foreach (var use in List.StillUsed.Where(use => !ExtensionUses.IsShown(use, Work.ProfileId, Work.Branch)))
 			{
-				var isHere = ProfileIds.Comparer.Equals(use.ProfileId, Work.ProfileId) && ProfileIds.Comparer.Equals(use.Branch, Work.Branch);
-				if (isHere)
-				{
-					@Uses(use.Paths.Select(static path => new CustomUse(path, string.Empty, null)))
-				}
-				else
-				{
-					@Go($"{use.Name}, {use.BranchName}", new() { Profile = use.ProfileId, Branch = use.Branch, Tab = EditorTab.Routes })
-				}
+				@Go(IsOpenThere(use) ? use.Name : $"{use.Name}, {use.BranchName}", new() { Profile = use.ProfileId, Branch = use.Branch, Tab = EditorTab.Routes })
 			}
 		</div>
 	}
@@ -153,6 +147,7 @@
 </div>
 
 @code {
+	[CascadingParameter] public AppCommands App { get; set; } = null!;
 	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
 	[Parameter, EditorRequired] public Extension Row { get; set; } = null!;
 	[Parameter] public ImmutableArray<StoredProfile> Profiles { get; set; } = [];
@@ -168,6 +163,10 @@
 	private bool IsBusy => List.Doing is not null;
 	private ImmutableArray<StoredProfile> Others => [..Profiles.Where(profile => !ProfileIds.Comparer.Equals(profile.Id, Work.ProfileId))];
 
+	/// <summary>Whether that profile opens with the branch that uses it, so that its name says enough.</summary>
+	private bool IsOpenThere(ExtensionUse use) =>
+		Others.FirstOrDefault(profile => ProfileIds.Comparer.Equals(profile.Id, use.ProfileId)) is { } other && ProfileIds.Comparer.Equals(other.Open, use.Branch);
+
 	private string? When(string version) =>
 		Row.Versions.FirstOrDefault(known => known.Version == version) is { } known ? ProfileVersions.When(known.At.LocalDateTime, DateTime.Now) : null;
 
@@ -180,7 +179,7 @@
 
 	private RenderFragment Go(string text, Place? place) => place is null || Cards is null
 		? @<span class="nm">@text</span>
-		: @<a class="link nm ext-use" href="@Cards.Href(place)" draggable="false" data-action="@($"Go to {text}")" data-about="" @onclick="args => Cards.FollowAsync(args, () => OnGo.InvokeAsync(place))">@text</a>;
+		: @<a class="q nm ext-use" href="@Cards.Href(place)" draggable="false" data-action="@($"Go to {text}")" data-about="" @onclick="args => Cards.FollowAsync(args, () => OnGo.InvokeAsync(place))">@text</a>;
 
 	private void Open() => Ask(ExtensionPages.OpenWith(Work, Row));
 
@@ -201,7 +200,7 @@
 		}
 		catch (HostException exception)
 		{
-			Work.Say(CustomErrors.Message(exception, Work));
+			Work.Say(CustomErrors.Message(exception, Work), NoticeKind.Bad);
 		}
 	}
 

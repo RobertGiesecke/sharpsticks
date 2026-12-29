@@ -89,6 +89,9 @@ public readonly record struct HatStates(ushort Bits)
 		return ((ushort)(mask << shift), (ushort)(bits << shift));
 	}
 
+	/// <summary>The hat, from 1, that a mask from <see cref="Test"/> is for.</summary>
+	public static int NumberOf(ushort mask) => System.Numerics.BitOperations.TrailingZeroCount(mask) / 4 + 1;
+
 	/// <summary>
 	/// The same hats with one of the two axes of a hat moved, as Linux reports them one at a time: below zero, zero or
 	/// above. Up and left are below zero. The other axis stays where it is.

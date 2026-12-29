@@ -7,7 +7,17 @@ namespace SharpSticks.ProfileEditor;
 /// <param name="Start">The last state that both had in common.</param>
 /// <param name="Theirs">The other branch as it is now.</param>
 /// <param name="Serial">Which state of the other branch that is, for the app.</param>
-public sealed record BranchState(ProfileDocument Start, ProfileDocument Theirs, long Serial);
+public sealed record BranchState(ProfileDocument Start, ProfileDocument Theirs, long Serial)
+{
+	/// <summary>The version that <see cref="Start"/> is. Null if the app doesn't say.</summary>
+	public string? Common { get; init; }
+
+	/// <summary>The other branch without its edits that aren't applied. Null if it has none.</summary>
+	public ProfileDocument? Applied { get; init; }
+
+	/// <summary>How many items of the other branch have edits that aren't applied.</summary>
+	public int NotApplied => Applied is null ? 0 : ProfileDiff.Compare(Applied, Theirs, withOwn: false).Select(VersionChanges.KeyOf).Distinct().Count();
+}
 
 /// <summary>An item that taking over would change here.</summary>
 /// <param name="Item">From what is here to what the other branch has.</param>
@@ -31,7 +41,7 @@ public static class BranchMerge
 		ImmutableArray<ChangedItem> items;
 		try
 		{
-			items = VersionChanges.Compare(work, work.Document, ProfileDiff.Apply(work.Document, changes.Select(static change => change.Theirs)));
+			items = VersionChanges.Compare(work, work.Document, ProfileDiff.Apply(work.Document, changes.Select(static change => change.Theirs)), other.Start);
 		}
 		catch (ProfileException)
 		{

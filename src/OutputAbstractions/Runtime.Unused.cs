@@ -77,7 +77,8 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		foreach (ref readonly var slot in unused.JoystickButtons.AsSpan())
 		{
 			ref readonly var state = ref _CurrentStates[slot.DeviceIndex];
-			Set(slot.Slot, state.HasValue, state.HasValue && Nullable.GetValueRefOrDefaultRef(in state).IsButtonPressed(slot.ButtonNumber));
+			var isThere = state.HasValue && _DeviceSlots[slot.DeviceIndex]!.HasButton(slot.ButtonNumber);
+			Set(slot.Slot, isThere, isThere && Nullable.GetValueRefOrDefaultRef(in state).IsButtonPressed(slot.ButtonNumber));
 		}
 
 		foreach (ref readonly var slot in unused.Keys.AsSpan())
@@ -98,9 +99,10 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		foreach (ref readonly var slot in unused.JoystickAxes.AsSpan())
 		{
 			ref readonly var state = ref _CurrentStates[slot.DeviceIndex];
-			_AxisAvailable[slot.Slot] = state.HasValue;
-			_AxisValues[slot.Slot] = state.HasValue
-				// The device of now: it may be another one than when the slot was made. There is a state only for one that is there.
+			// The device of now: it may be another one than when the slot was made. There is a state only for one that is there.
+			var isThere = state.HasValue && _DeviceSlots[slot.DeviceIndex]!.HasAxis(slot.Binding.Axis);
+			_AxisAvailable[slot.Slot] = isThere;
+			_AxisValues[slot.Slot] = isThere
 				? _DeviceSlots[slot.DeviceIndex]!.ReadNormalizedAxisValue(in Nullable.GetValueRefOrDefaultRef(in state), slot.Binding)
 				: 0.0;
 		}

@@ -431,6 +431,8 @@ internal sealed class TrackingHostInput(IHostInputFactory hostInput) : IHostInpu
 	public IRuntimeCondition? OpenProcessCondition(ProcessCondition condition, EventWaitHandle changed) =>
 		Track(hostInput.OpenProcessCondition(condition, changed));
 
+	public bool KnowsWindowInFront => hostInput.KnowsWindowInFront;
+
 	private T? Track<T>(T? opened) where T : class, IDisposable
 	{
 		if (opened is not null)

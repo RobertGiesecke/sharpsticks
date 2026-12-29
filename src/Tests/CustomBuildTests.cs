@@ -235,7 +235,7 @@ public sealed partial class CustomBuildTests : IDisposable
 
 		var reloaded = await _Builds.ReloadAsync(_Profile, CancellationToken.None).WaitAsync(_Patience);
 		Assert.Equal(stale.Built.Id, reloaded.Loaded!.Id);
-		Assert.Equal(1, _Builds.Get(_Profile).Loaded!.Packages.Length);
+		Assert.Single(_Builds.Get(_Profile).Loaded!.Packages);
 		Assert.Equal("1.0.0-debug.2", _Builds.Get(_Profile).Loaded!.Packages[0].Version);
 		Assert.NotEqual(host.Program, (await ((IProfileHosts)_Builds).GetAsync(_Profile)).Program);
 
@@ -329,7 +329,7 @@ public sealed partial class CustomBuildTests : IDisposable
 		{
 			if (other == folder)
 			{
-				Assert.True(SpinWait.SpinUntil(() => ((ICustomBuilds)builds).Packages.Source(first)!.Status == CustomBuildStatus.Failed, _Patience));
+				Assert.True(SpinWait.SpinUntil(() => ((ICustomBuilds)builds).Packages!.Source(first)!.Status == CustomBuildStatus.Failed, _Patience));
 			}
 		};
 

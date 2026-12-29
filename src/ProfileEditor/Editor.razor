@@ -17,7 +17,9 @@ else if (_Work is not { } work)
 {
 	<div class="ss @Theme" @ondragenter="_OnDrag">
 		<header><ProfilePicker @ref="_Picker" Host="_Host!" Profiles="_Profiles.Value" OnOpen="OpenProfileAsync"/></header>
-		<p class="notice" id="empty">@(CommandFailure ?? "There is no profile yet. Click “Open a profile” to create or import one.")</p>
+		@* What went wrong is a notice here too, as everywhere. The page itself says what there is to do. *@
+		<p class="notice" id="empty">@(CommandFailure is null ? "There is no profile yet. Click “Open a profile” to create or import one." : "No profile is open. Click “Open a profile” to choose one.")</p>
+		<div class="toasts-alone"><NoticeStack Notices="_Notices"/></div>
 	</div>
 }
 else
@@ -29,6 +31,7 @@ else
 	<CascadingValue Value="_App" IsFixed="true">
 	<CascadingValue Value="_TypedNumber" IsFixed="true">
 	<CascadingValue Value="_Notices" IsFixed="true">
+<CascadingValue Value="_ProblemFields" IsFixed="true">
 	<div class="ss frame @Theme" id="frame" tabindex="-1" @onkeydown="RootKey" @onmousedown="RootDown" @onmouseup="RootUp" @onmouseleave="RootLeave" @onmouseenter="RootEnter"
 	     @oninput="RootInput" @onchange="RootChange" @onfocusin="RootFocusIn" @onfocusout="RootFocusOut" @onmouseover="RootOver" @ondragenter="_OnDrag">
 		<header>
@@ -75,15 +78,7 @@ else
 			{
 				<span class="d nm" id="others" title="What is changed there shows here at once, and the other way round.">Also open in another window</span>
 			}
-			<button class="b search-open" id="search-open" data-action="" title="Find any input, output, route, mode, curve or action. Tab switches the category. (Shift twice or @(SearchesForBrowser ? "Ctrl+K or Ctrl+F" : "Ctrl+K"))" @onclick="OpenSearch">Search everything <span class="m">Shift Shift</span></button>
-			@if (work is { Notice: not null, NoticeAsks: true })
-			{
-				<button class="q nm" id="notice" data-action="" title="@work.Notice Click for the list." @onclick="() => { _ShowProblems = true; }">@work.Notice</button>
-			}
-			else if (work.Notice is not null)
-			{
-				<span class="nm" id="notice" title="@work.Notice">@work.Notice</span>
-			}
+			<button class="b search-open" id="search-open" data-action="" title="Find any input, output, route, mode, curve or action. Tab switches the category. (Shift twice or @(SearchesForBrowser ? "Ctrl+K or Ctrl+F" : "Ctrl+K"))" @onclick="OpenSearch">Search<span class="search-rest"> everything</span> <span class="m">Shift Shift</span></button>
 			<button class="b" id="listen" data-action="Listen for input" title="Press or move something on your device to find its route." @onclick="Listen">Listen</button>
 			<button class="b" id="undo" data-action="@work.UndoText" data-why="there is nothing to undo" title="@($"{work.UndoText} (Ctrl+Z)")" disabled="@(!work.CanUndo)" @onclick="work.Undo">Undo</button>
 			<button class="b" id="redo" data-action="@(work.RedoText == "Redo" ? "Redo the last undone change" : work.RedoText)" data-why="there is nothing to redo" title="@($"{work.RedoText} (Ctrl+Y or Ctrl+Shift+Z)")" disabled="@(!work.CanRedo)" @onclick="work.Redo">Redo</button>
@@ -108,10 +103,11 @@ else
 			<CustomState Work="work" OnOpen="() => { _ShowProblems = !_ShowProblems; }"/>
 			@if (work.Problems.Length > 0)
 			{
-				<button class="q @(work.Errors > 0 ? "bad" : null)" id="to-fix" data-action="@(_ShowProblems ? "Hide problems" : "Show problems")" data-about="@ToFixText" title="@(work.Errors > 0 ? "The profile can’t run before these are fixed. Click for the list." : "Things that may not work as expected. Click for the list.")"
+				<button class="q @(work.Errors > 0 ? "bad" : null)" id="to-fix" data-action="@(_ShowProblems ? "Hide problems" : "Show problems")" data-about="@ToFixText" title="@ToFixTip"
 				        @onclick="() => { _ShowProblems = !_ShowProblems; }">@ToFixText</button>
 			}
-			@if (Unsaved is { } unsaved)
+			@* With problems the sentence is the tooltip of their count and the first line of their list: the header has no room for it. *@
+			@if (work.Problems.Length == 0 && Unsaved is { } unsaved)
 			{
 				<span class="d nm" id="unsaved" title="@unsaved">@unsaved</span>
 			}
@@ -130,7 +126,7 @@ else
 			<SettingsPage OnClose="CloseSettings">@NoticesNow</SettingsPage>
 		}
 		<div class="body @(_ShowSettings ? "off" : null)">
-			<ModePane Work="work"/>
+			<ModePane Work="work" IsRunning="IsRunning"/>
 			<main>
 				@switch (_Tab)
 				{
@@ -151,8 +147,8 @@ else
 						<RoutesPane @key="_ListKey" Work="work" Tabs="Tabs" TakesFocus="_FieldToFocus is null" OnAdd="AddRoute"/>
 						break;
 				}
-				@* The Profile tab is about the profile as a whole, which has no device to show. *@
-				@if (_Tab != Tab.Profile)
+				@* The Profile tab is about the profile as a whole, which has no device to show. A state belongs to none either. *@
+				@if (_Tab != Tab.Profile && !ShowsStates)
 				{
 					<PicturesPane Work="work" Tab="_Tab" OnGo="GoAsync"/>
 				}
@@ -164,30 +160,7 @@ else
 				}
 				@if (_ShowProblems)
 				{
-					<div class="h">Problems<button class="q" data-action="" title="Hide the list." style="margin-left: auto" @onclick="() => { _ShowProblems = false; }">Close</button></div>
-					<CustomState Work="work" IsList="true"/>
-					@foreach (var problem in work.Problems)
-					{
-						<div class="with-links problem-line">
-							@* No place, no address: then it can't be clicked. The search has these as actions of its own. *@
-							<a class="row problem" href="@_Cards.Href(PlaceText.Of(work, problem))" draggable="false" data-action="" @onclick="args => _Cards.FollowAsync(args, () => GoToAsync(problem))">
-								<span class="@(problem.Severity == ProblemSeverity.Error ? "bad" : "d")">@ProblemText.Message(work, problem)</span>
-								<span class="m d small">@problem.Path</span>
-							</a>
-							@if (ReadBackMarks.Of(work.Document, problem) is { } mark)
-							{
-								<button class="q problem-mark" data-action="This is intended" data-about="@ProblemText.Message(work, problem)" title="Take the warning away. The control is then marked as read back on purpose, which its details show."
-								        @onclick="() => { work.EndStep(); work.Edit(document => ReadBackMarks.Add(document, mark)); }">This is intended</button>
-							}
-							else if (ReadBackMarks.Unused(work.Document, problem) is { } unused)
-							{
-								<button class="q problem-mark" data-action="Remove the mark for reading back" title="Nothing leads back through this control anymore, so the mark does nothing."
-								        @onclick="() => { work.EndStep(); work.Edit(document => ReadBackMarks.Remove(document, unused)); }">Remove mark</button>
-							}
-							<ControlLink End="ProblemText.Controls(work, problem)" IsIcon="true"/>
-						</div>
-					}
-					<CustomOutput Work="work"/>
+					<ProblemsList Work="work" Note="@(IsStartBlocked ? "Start is not possible until these are fixed." : Unsaved)" OnGo="GoToAsync" OnClose="() => { _ShowProblems = false; }"/>
 				}
 				else if (work.Step is { IsOfMode: true })
 				{
@@ -247,9 +220,10 @@ else
 		}
 		<PickerDialog @ref="_Asker"/>
 		<ControlCard Cards="_Cards" Work="work" Host="_Host"/>
-		<TipBox @ref="_Tips"/>
+		<TipBox @ref="_Tips" Pointer="_Pointer"/>
 	</div>
 	</CascadingValue>
+</CascadingValue>
 	</CascadingValue>
 	</CascadingValue>
 	</CascadingValue>
@@ -263,9 +237,11 @@ else
 	private BranchPicker? _Branches;
 	private BranchCommands _BranchCommands = null!;
 	private ControlCards _Cards = null!;
+	private PointerMoves _Pointer = null!;
 
 	/// <summary>What happened, at the bottom right. Every pane can add to it.</summary>
 	private readonly Notices _Notices = new();
+	private ProblemFields _ProblemFields = null!;
 	private DeviceNotices? _DeviceNotices;
 
 	private DeviceNotices DeviceNotices => _DeviceNotices ??= new(_Notices,
@@ -376,6 +352,9 @@ else
 
 	private bool CanApply => _Work is { Errors: 0 } work && (work.Pending > 0 || !ShowsRunning) && !_Applying && !IsLost;
 	private string ToFixText => _Work!.Errors > 0 ? $"{_Work.Errors} to fix" : $"{_Work.Problems.Length} to check";
+
+	/// <summary>What the problems mean for the profile, which the header has no room to say.</summary>
+	private string ToFixTip => $"{Unsaved ?? (IsStartBlocked ? "Start is not possible until these are fixed." : _Work!.Errors > 0 ? "The game runs the state before these." : "Things that may not work as expected.")} Click for the list.";
 	private string Theme => _Theme;
 	private string ThemeTitle => _Theme switch
 	{
@@ -419,14 +398,18 @@ else
 
 	protected override async Task OnInitializedAsync()
 	{
-		_Cards = new(Js, () => _Work, GoToCardAsync) { Branch = () => ShowsRunning ? null : _Work!.Branch };
+		_ProblemFields = new(() => _Work, static work => PaneSelection.Of(work).Device, static work => PaneSelection.Of(work).ShowsPrecision);
+		_Pointer = new(Js);
+		_Cards = new(Js, _Pointer, () => _Work, GoToCardAsync) { Branch = () => ShowsRunning ? null : _Work!.Branch };
 		_OnDrag = ProfilePicker.WhenDragged(() => _Picker);
 		_BranchCommands = NewBranchCommands();
 		_Start = NewStartCommands();
 		_App = new(new((type, write) => _Host!.AskAsync(type, write)), TryAndSayAsync, ShowSettingsAt);
+		_App.Settings.Changed += OnSettingsChanged;
 		_App.Settings.CodeProgramsChanged += () => { _ = _Work?.Code?.LoadProgramsAsync(); };
 		try
 		{
+			await _Pointer.LoadAsync();
 			_Theme = await Js.InvokeAsync<string?>("localStorage.getItem", "sharpsticks.theme") is { } chosen and ("light" or "dark") ? chosen : "auto";
 			var uri = new Uri(Navigation.Uri);
 			var (asked, token) = TakeAddress(uri);
@@ -472,6 +455,8 @@ else
 			});
 			var hello = await _Host.ConnectAsync(new($"ws://{uri.Authority}/ws"), token);
 			_Profiles = ReadProfiles(hello);
+			// The search names the settings that there are here.
+			_ = _App.Settings.LoadAsync();
 
 			// Before any profile: one that uses a shared device file is shown with the devices of that file.
 			await LoadDeviceFilesAsync();
@@ -520,6 +505,11 @@ else
 	{
 		// It always comes with the list.
 		_Automation = AutomationInfo.Read(reply);
+		foreach (var work in _Unapplied.Values.Append(_Work).OfType<Workspace>().Distinct())
+		{
+			work.SetKnowsWindowInFront(_Automation?.FocusKnown ?? true);
+		}
+
 		return ReadList(reply);
 	}
 
@@ -626,6 +616,7 @@ else
 		_ShowProblems = false;
 		CommandFailure = null;
 		AskAboutTwins();
+		ShowNotice(_Work);
 		WatchDevices(_Work);
 
 		// Nobody waits for the code: everything else can be edited without it.
@@ -669,8 +660,46 @@ else
 		PaneSelection.Of(work).Changed -= OnWorkChanged;
 	}
 
+	private const string ChangeNotice = "change";
+	private const string ChoicesNotice = "choices";
+	private WorkNotice? _ShownNotice;
+
+	/// <summary>
+	/// The sentence about the last change or command. It is one of the notices at the lower right, because the header has
+	/// no room for it. It goes with the next change, undo, or another profile, if it hasn't left by itself before.
+	/// </summary>
+	private void ShowNotice(Workspace work)
+	{
+		// The same instance is the same change, whose notice may have been closed already.
+		if (work.Notice == _ShownNotice)
+		{
+			return;
+		}
+
+		_ShownNotice = work.Notice;
+		_Notices.Dismiss(ChangeNotice);
+		_Notices.Dismiss(ChoicesNotice);
+		if (_ShownNotice is not { } notice)
+		{
+			return;
+		}
+
+		if (notice.Kind != NoticeKind.Ask)
+		{
+			_Notices.Show(notice.Kind, notice.Text, ChangeNotice);
+			return;
+		}
+
+		_Notices.Show(NoticeKind.Ask, notice.Text, ChoicesNotice, new NoticeAction("Show them", "Open the list of problems, where each of them leads to its place.", () =>
+		{
+			(_ShowSettings, _ShowProblems) = (false, true);
+			StateHasChanged();
+		}) { Name = "Show what there is to choose", Closes = true });
+	}
+
 	private void OnWorkChanged()
 	{
+		ShowNotice(_Work!);
 		if (_Work!.Step is { } step && step != _Step)
 		{
 			// Its settings take the place of the list.
@@ -842,12 +871,15 @@ else
 	// Another branch than the one that is shown would start, and its problems aren't known here.
 	private bool CannotStart => IsLost || !IsRunning && (HasTwins || _Work is { CanStart: false } && ShowsRunning);
 
+	/// <summary>Only the problems keep the profile from starting.</summary>
+	private bool IsStartBlocked => CannotStart && !IsLost && !HasTwins && _Work!.Errors > 0;
+
 	private string WhyNotStart => IsLost ? LostText : HasTwins ? "another file has the same id" : "its problems have to be fixed first";
 
 	private string RunTip => IsLost ? LostTip
 		: IsRunning ? "Stop this profile. The game then gets nothing from it."
 		: HasTwins ? "Another file has the same id. Give one of them a new one first."
-		: CannotStart ? "The profile can’t run before its problems are fixed."
+		: CannotStart ? "Start is not possible until the problems are fixed."
 		: ShowsRunning && _Work!.Errors > 0 ? "Start the last valid state of this profile. What you see has problems."
 		: "Start this profile. A profile that is running is stopped.";
 

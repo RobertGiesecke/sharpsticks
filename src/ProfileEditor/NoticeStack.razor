@@ -6,7 +6,7 @@
 	{
 		<div class="toast @(notice.Kind switch { NoticeKind.Done => "done", NoticeKind.Ask => "ask", _ => "bad" })" @key="notice.Key" data-about="@notice.About"
 		     @onmouseenter="() => Notices.Hold(notice)" @onmouseleave="() => Notices.Release(notice)">
-			<span class="toast-text">@notice.Text</span>
+			<span class="toast-text" title="@notice.Tip">@notice.Text</span>
 			<span class="toast-actions">
 				@foreach (var action in notice.Actions)
 				{

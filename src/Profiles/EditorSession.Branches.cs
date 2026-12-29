@@ -202,14 +202,23 @@ public sealed partial class EditorSession
 				return Error(id, "branch.unrelated", "The two branches have no state in common.");
 			}
 
-			var theirs = ReadDraft(store, state)?.Document ?? state.Read();
+			var draft = ReadDraft(store, state)?.Document;
+			var theirs = draft ?? state.Read();
 			var start = ProfileJson.Parse(text) with { Id = profileId };
 			return Reply(id, json =>
 			{
 				json.WritePropertyName("base");
 				json.WriteRawValue(ProfileJson.Write(start));
+				json.WriteString("common", common);
 				json.WritePropertyName("theirs");
 				json.WriteRawValue(ProfileJson.Write(theirs));
+				if (draft is not null)
+				{
+					// What the branch has without its edits, so that the page can say how much of it isn't applied.
+					json.WritePropertyName("applied");
+					json.WriteRawValue(ProfileJson.Write(state.Read()));
+				}
+
 				json.WriteNumber("serial", Sessions.Serial(state.Key));
 			});
 		}

@@ -24,7 +24,7 @@ public sealed record PictureZone
 	public double Width { get; init; }
 	public double Height { get; init; }
 
-	/// <summary>At most one of the three is set. None: the zone stands for nothing yet.</summary>
+	/// <summary>At most one of the four is set. None: the zone stands for nothing yet.</summary>
 	public Axis? Axis { get; init; }
 
 	public int? Button { get; init; }
@@ -32,9 +32,21 @@ public sealed record PictureZone
 	/// <summary>The hat as a whole, in every direction.</summary>
 	public int? Hat { get; init; }
 
-	public bool IsAssigned => Axis is not null || Button is not null || Hat is not null;
+	/// <summary>A key of <see cref="DeviceDto.Groups"/>: the control as a whole, with all its parts.</summary>
+	public string? Group { get; init; }
 
-	public PictureZone Without() => this with { Axis = null, Button = null, Hat = null };
+	/// <summary>
+	/// The upper left corner of its label, if the user put it somewhere. In shares of the picture like the zone, but below 0 or above 1 beside
+	/// the picture. Set together with <see cref="LabelY"/>; without both of them the label places itself.
+	/// </summary>
+	public double? LabelX { get; init; }
+
+	/// <inheritdoc cref="LabelX"/>
+	public double? LabelY { get; init; }
+
+	public bool IsAssigned => Axis is not null || Button is not null || Hat is not null || Group is not null;
+
+	public PictureZone Without() => this with { Axis = null, Button = null, Hat = null, Group = null };
 }
 
 /// <summary>A photo of a device. The bytes are a file in <see cref="DevicePictures.Folder"/>, which the profile only names.</summary>
@@ -134,6 +146,9 @@ public static partial class DevicePictures
 
 		Axis? axis = Text(zone, "axis") is { } name && ControlNames.TryParseAxis(name, out var parsed) ? parsed : null;
 		var button = axis is null ? (int?)Number(zone, "button") : null;
+		var hat = axis is null && button is null ? (int?)Number(zone, "hat") : null;
+		// Half a place is none.
+		var (labelX, labelY) = Number(zone, "labelX") is { } left && Number(zone, "labelY") is { } top ? (left, top) : ((double?)null, (double?)null);
 		return new()
 		{
 			Id = Text(zone, "id") ?? fallbackId,
@@ -144,7 +159,10 @@ public static partial class DevicePictures
 			Height = height,
 			Axis = axis,
 			Button = button,
-			Hat = axis is null && button is null ? (int?)Number(zone, "hat") : null,
+			Hat = hat,
+			Group = axis is null && button is null && hat is null ? Text(zone, "group") : null,
+			LabelX = labelX,
+			LabelY = labelY,
 		};
 	}
 
@@ -220,6 +238,16 @@ public static partial class DevicePictures
 		else if (zone.Hat is { } hat)
 		{
 			item["hat"] = hat;
+		}
+		else if (zone.Group is { } group)
+		{
+			item["group"] = group;
+		}
+
+		if (zone is { LabelX: { } labelX, LabelY: { } labelY })
+		{
+			item["labelX"] = Math.Round(labelX, 4);
+			item["labelY"] = Math.Round(labelY, 4);
 		}
 
 		return item;

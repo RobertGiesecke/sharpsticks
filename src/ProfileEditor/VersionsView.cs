@@ -11,7 +11,7 @@ namespace SharpSticks.ProfileEditor;
 public sealed class VersionsView
 {
 	/// <summary>For <see cref="CompareWith"/>: the version before the selected one, so that the differences are what that one changed.</summary>
-	public const string Previous = "previous";
+	public const string Previous = CompareChoices.Previous;
 
 	/// <summary>A drag changes the profile all the time. The numbers in the list follow when it rests.</summary>
 	private static readonly TimeSpan _CountDelay = TimeSpan.FromMilliseconds(300);
@@ -77,6 +77,7 @@ public sealed class VersionsView
 	private readonly Dictionary<string, Task<BranchState?>> _States = [];
 	private readonly Dictionary<string, string> _BranchFailures = [];
 	private readonly Dictionary<string, int> _NotHere = [];
+	private readonly Dictionary<string, int> _NotApplied = [];
 
 	/// <summary>Those whose number in <see cref="_NotHere"/> is about what is known now.</summary>
 	private readonly HashSet<string> _CountedBranches = [];
@@ -122,6 +123,30 @@ public sealed class VersionsView
 
 	/// <summary>How many items of a branch aren't here. Null while that isn't known.</summary>
 	public int? NotHere(string branch) => _NotHere.TryGetValue(branch, out var count) ? count : null;
+
+	/// <summary>How many items of a branch have edits that aren't applied. 0 while that isn't known.</summary>
+	public int NotApplied(string branch) => _NotApplied.GetValueOrDefault(branch);
+
+	/// <summary>Asks for the state in a version that a branch is compared with.</summary>
+	public async Task LoadVersionAsync(HostConnection host, ListedVersion version)
+	{
+		if (_Documents.ContainsKey(version.Id))
+		{
+			return;
+		}
+
+		try
+		{
+			await AskAsync(host, version);
+		}
+		catch (Exception exception) when (exception is System.Net.WebSockets.WebSocketException or OperationCanceledException or ObjectDisposedException)
+		{
+			// The connection is gone, which the page says by itself.
+			return;
+		}
+
+		Changed?.Invoke();
+	}
 
 	/// <param name="isAgain">Also if it is known, because it can have changed.</param>
 	public async Task LoadBranchAsync(HostConnection host, string branch, bool isAgain = false)
@@ -271,7 +296,8 @@ public sealed class VersionsView
 
 	public ListedVersion? Find(string? id) => id is null ? null : Versions.FirstOrDefault(version => version.Id == id);
 
-	private ListedVersion? FindStored(string? id) => id is null ? null : _Stored.FirstOrDefault(version => version.Id == id);
+	/// <summary>Any version that the app has, also the state that a branch was started with.</summary>
+	public ListedVersion? FindStored(string? id) => id is null ? null : _Stored.FirstOrDefault(version => version.Id == id);
 
 	/// <summary>The one it was made from. For the first version of a branch, that is where the branch starts.</summary>
 	public ListedVersion? Before(ListedVersion version) => FindStored(version.Parent);
@@ -305,7 +331,8 @@ public sealed class VersionsView
 		}
 	}
 
-	private ProfileDocument? DocumentOf(ListedVersion? version) =>
+	/// <summary>The state in a version. Null while it isn't known.</summary>
+	public ProfileDocument? DocumentOf(ListedVersion? version) =>
 		version is not null && _Documents.TryGetValue(version.Id, out var asked) && asked.IsCompletedSuccessfully ? WithDevicesOfNow(version.Id, asked.Result) : null;
 
 	/// <summary>
@@ -382,7 +409,7 @@ public sealed class VersionsView
 	/// <summary>Asks for the states that the details need and that aren't known yet.</summary>
 	public async Task LoadSelectedAsync(HostConnection host)
 	{
-		foreach (var version in Range is [var newest, .., var oldest] ? new[] { oldest, newest } : [Selected, Other])
+		foreach (var version in Range is [var newest, .., var oldest] ? new ListedVersion?[] { oldest, newest } : [Selected, Other])
 		{
 			if (version is not null && !_Documents.ContainsKey(version.Id))
 			{
@@ -483,6 +510,7 @@ public sealed class VersionsView
 				if (state is not null)
 				{
 					_NotHere[branch.Id] = BranchMerge.Compare(_Work, state).Length;
+					_NotApplied[branch.Id] = state.NotApplied;
 				}
 
 				_CountedBranches.Add(branch.Id);

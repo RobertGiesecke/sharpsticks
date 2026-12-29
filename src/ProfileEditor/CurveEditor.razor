@@ -8,9 +8,10 @@
 	<path id="other-path" d="@_OtherPath" stroke="var(--dim)" stroke-width="1.2" stroke-dasharray="4 3" fill="none"/>
 	<path id="curve-path" d="@_Path" stroke="var(--ac)" stroke-width="1.8" fill="none"/>
 	<LiveMix RouteId="@RouteId" Preview="Preview" Path="@_MixPath" PathAt="MixPath" Blend="Blend" LiveBlend="LiveBlend" LeverKey="@LeverKey"/>
-	<LiveDot RouteId="@RouteId" Preview="Preview" Input="Input" Output="Output" IsCross="true" Blend="Blend" LiveBlend="LiveBlend" LeverKey="@LeverKey"/>
+	<LiveDot RouteId="@RouteId" Preview="Preview" Idle="Idle" Input="Input" Output="Output" IsCross="true" Blend="Blend" LiveBlend="LiveBlend" LeverKey="@LeverKey"/>
 	@if (!ReadOnly)
 	{
+		var names = Names();
 		@foreach (var (handle, id, label, tip) in Handles)
 		{
 			if (handle == Handle.Linear && Math.Abs(Shown.Exponent - 1.0) <= 0.05)
@@ -20,15 +21,16 @@
 
 			var (x, y) = At(handle);
 			var isEnd = handle == Handle.End;
+			var (labelX, labelY) = isEnd ? names.End : handle == Handle.Exponent ? names.Exponent : names.Linear;
 			<g @key="id">
 				<circle id="@id" cx="@F(X(x))" cy="@F(Y(y))" r="6" fill="var(--bg)" stroke="var(--ac)" stroke-width="2" style="cursor: move"
 				        @onpointerdown="e => OnDown(e, handle)" @onpointerdown:stopPropagation="true"><title>@tip</title></circle>
-				<text x="@F(X(x) + (isEnd ? -10 : 9))" y="@F(isEnd ? Math.Max(24.0, Y(y) - 8.0) : Y(y) + 15.0)" font-size="11"
+				<text x="@F(labelX)" y="@F(labelY)" font-size="11" data-label="@id"
 				      text-anchor="@(isEnd ? "end" : "start")" fill="var(--ac)">@label</text>
 			</g>
 		}
 	}
-	<LiveDot RouteId="@RouteId" Preview="Preview" Input="Input" Output="Output" Blend="Blend" LiveBlend="LiveBlend" LeverKey="@LeverKey"/>
+	<LiveDot RouteId="@RouteId" Preview="Preview" Idle="Idle" Input="Input" Output="Output" Blend="Blend" LiveBlend="LiveBlend" LeverKey="@LeverKey"/>
 </svg>
 
 @code {
@@ -71,6 +73,8 @@
 
 	/// <summary>Set if the route has changes that are not applied.</summary>
 	[Parameter] public LivePreview? Preview { get; set; }
+
+	[Parameter] public LiveIdle? Idle { get; set; }
 
 	/// <summary>The curve being edited.</summary>
 	[Parameter, EditorRequired] public CurveDto Curve { get; set; } = null!;
@@ -157,6 +161,17 @@
 		}
 
 		return text.ToString();
+	}
+
+	private ((double X, double Y) End, (double X, double Y) Exponent, (double X, double Y) Linear) Names()
+	{
+		return Curves.HandleNames(Place(Handle.End), Place(Handle.Exponent), Place(Handle.Linear));
+
+		(double X, double Y) Place(Handle handle)
+		{
+			var (x, y) = At(handle);
+			return (X(x), Y(y));
+		}
 	}
 
 	private (double X, double Y) At(Handle handle)

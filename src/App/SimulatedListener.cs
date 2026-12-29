@@ -49,14 +49,14 @@ internal sealed class SimulatedListener : IInputListener, IDisposable
 	{
 		_System = devices.System;
 		_Sticks = [..(devices.Devices ?? []).OrderBy(static device => device.Number).Select(static device => new Stick(device))];
-		_Listener = new(accept =>
+		_Listener = new((accept, ignored) =>
 		{
-			var there = Present();
+			var there = Present(ignored);
 			var loop = new ListenLoop(_System, there, _Mouse, _Keyboard, accept);
 			loop.Plugs = _ =>
 			{
 				// The loop keeps the order in which they came, as with real ones.
-				var now = Present();
+				var now = Present(ignored);
 				var hasChanged = false;
 				foreach (var stick in there.Except(now))
 				{
@@ -83,12 +83,15 @@ internal sealed class SimulatedListener : IInputListener, IDisposable
 		}
 	}
 
-	private List<Stick> Present()
+	private ImmutableArray<Stick> Present(IgnoredHardware? ignored)
 	{
+		ImmutableArray<Stick> present;
 		lock (_Gate)
 		{
-			return [.._Sticks.Where(stick => !_Gone.Contains(stick.DeviceId))];
+			present = [.._Sticks.Where(stick => !_Gone.Contains(stick.DeviceId))];
 		}
+
+		return ignored?.Without(present, static stick => new() { ProductName = stick.Name, ProductGuid = stick.ProductGuid, InstanceGuid = stick.InstanceGuid }) ?? present;
 	}
 
 	/// <summary>Null unless the environment asks for it.</summary>
@@ -105,7 +108,8 @@ internal sealed class SimulatedListener : IInputListener, IDisposable
 		return new(list is null ? new() { System = DeviceMatching.CurrentPlatform ?? DeviceMatching.Windows } : DeviceList.Parse(File.ReadAllText(list)), path);
 	}
 
-	public void Start(object receiver, ImmutableArray<RuntimeControlKind> accept, Action<string> send) => _Listener.Start(receiver, accept, send);
+	public void Start(object receiver, ImmutableArray<RuntimeControlKind> accept, Action<string> send, IgnoredHardware? ignored = null) =>
+		_Listener.Start(receiver, accept, send, ignored);
 	public bool Restart(object receiver) => _Listener.Restart(receiver);
 	public bool Stop(object receiver) => _Listener.Stop(receiver);
 

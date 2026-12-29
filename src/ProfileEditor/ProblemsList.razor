@@ -1,0 +1,76 @@
+@* The list of problems in the details pane. Each line names its place in the words of the page, and the place is the link. *@
+@* Problems with one cause are one line, with the others behind "12 more follow from this". *@
+<div class="h problems-head">Problems<button class="q" data-action="" title="Hide the list." style="margin-left: auto" @onclick="OnClose">Close</button></div>
+@if (Note is not null)
+{
+	<p class="small d problems-note" id="problems-note" role="status">@Note</p>
+}
+<CustomState Work="Work" IsList="true"/>
+@foreach (var group in ProblemGroups.Of(Work.Problems))
+{
+	var key = KeyOf(group.Head);
+	var isOpen = _Open.Contains(key);
+	@Line(group.Head, null)
+	@if (!group.More.IsEmpty)
+	{
+		<div class="problem-more">
+			<button class="q" data-more="@group.More.Length" aria-expanded="@(isOpen ? "true" : "false")" data-action="@(isOpen ? "Hide" : "Show") the problems with the same cause" data-about="@ProblemText.Message(Work, group.Head)"
+			        title="@(group.Follows ? "They are gone when this one is fixed. Click to see them." : "The same problem at other places. Fixing the cause takes them all away. Click to see them.")"
+			        @onclick="() => { if (!_Open.Remove(key)) { _Open.Add(key); } }">@group.MoreText</button>
+		</div>
+		@if (isOpen)
+		{
+			@foreach (var problem in group.More)
+			{
+				@Line(problem, group.Head)
+			}
+		}
+	}
+}
+<CustomOutput Work="Work"/>
+
+@code {
+	private readonly HashSet<string> _Open = [];
+
+	[CascadingParameter] public ControlCards Cards { get; set; } = null!;
+
+	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+
+	/// <summary>What the problems mean for Start. The first line of the list.</summary>
+	[Parameter] public string? Note { get; set; }
+
+	[Parameter] public EventCallback<ProfileProblem> OnGo { get; set; }
+	[Parameter] public EventCallback OnClose { get; set; }
+
+	private static string KeyOf(ProfileProblem problem) => $"{problem.Code} {problem.Path}";
+
+	/// <param name="head">The problem that this one comes from. Null for one that stands for itself.</param>
+	private RenderFragment Line(ProfileProblem problem, ProfileProblem? head) =>
+		@<div class="with-links problem-line @(head is null ? null : "problem-follows")">
+			@{
+				var found = ProblemPlace.Of(Work, problem);
+				var message = ProblemText.Message(Work, problem);
+			}
+			@* No place, no address: then it can't be clicked. The search has these as actions of its own. The file's own name for the place is the tooltip. *@
+			<a class="row problem" href="@Cards.Href(found.Place)" draggable="false" data-action="" data-path="@problem.Path" title="@(problem.Path.Length > 0 ? $"In the profile’s file: {problem.Path}" : null)"
+			   @onclick="args => Cards.FollowAsync(args, () => OnGo.InvokeAsync(problem))">
+				<span class="problem-place">@found.Words</span>
+				@* The same words under every line of a group would be the list it is there to spare. *@
+				@if (head is null || head.Message != problem.Message)
+				{
+					<span class="small @(problem.Severity == ProblemSeverity.Error ? "bad" : "d") problem-why">@message</span>
+				}
+			</a>
+			@if (ReadBackMarks.Of(Work.Document, problem) is { } mark)
+			{
+				<button class="q problem-mark" data-action="This is intended" data-about="@message" title="Take the warning away. The control is then marked as read back on purpose, which its details show."
+				        @onclick="() => { Work.EndStep(); Work.Edit(document => ReadBackMarks.Add(document, mark)); }">This is intended</button>
+			}
+			else if (ReadBackMarks.Unused(Work.Document, problem) is { } unused)
+			{
+				<button class="q problem-mark" data-action="Remove the mark for reading back" title="Nothing leads back through this control anymore, so the mark does nothing."
+				        @onclick="() => { Work.EndStep(); Work.Edit(document => ReadBackMarks.Remove(document, unused)); }">Remove mark</button>
+			}
+			<ControlLink End="ProblemText.Controls(Work, problem)" IsIcon="true"/>
+		</div>;
+}

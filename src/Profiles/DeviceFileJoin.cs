@@ -150,6 +150,7 @@ public static class DeviceFileJoin
 		return result.ToImmutable();
 	}
 
+	//TODO: only the editor page of before the device library and the import of a script still use this. The page's new half calls DeviceLibrary.Join.
 	/// <param name="profile">With its own devices.</param>
 	/// <param name="fileName">A plain file name in the profile folder.</param>
 	/// <param name="file">What the file has now. Empty for a new one.</param>
@@ -188,7 +189,7 @@ public static class DeviceFileJoin
 		// After all pairs, so that an added device never takes the id of one that is paired.
 		foreach (var pair in added)
 		{
-			var id = FreeId(devices, pair.Alias);
+			var id = FreeId([..devices.Keys], pair.Alias);
 			devices = devices.Add(id, own[pair.Alias]);
 			Rename(pair.Alias, id);
 		}
@@ -239,6 +240,48 @@ public static class DeviceFileJoin
 			return null;
 		}, guesses);
 		return count;
+	}
+
+	/// <summary>Every input of a device that something in the profile reads: routes, mode buttons, modifiers, macros, states and custom types.</summary>
+	/// <param name="visit">Gets the id of the device and the input, once for each place that names it.</param>
+	internal static void VisitSources(ProfileDocument profile, Action<string, DeviceInput> visit)
+	{
+		Visit(ProfileJson.ToNode(profile with { Devices = null, Ui = null }, null));
+
+		void Visit(JsonNode? node)
+		{
+			switch (node)
+			{
+				case JsonObject items:
+					if (IsSource(items) && Text(items, "device") is { } alias && InputOf(items) is { } input)
+					{
+						visit(alias, input);
+					}
+
+					foreach (var (_, value) in items)
+					{
+						Visit(value);
+					}
+
+					break;
+				case JsonArray list:
+					foreach (var item in list)
+					{
+						Visit(item);
+					}
+
+					break;
+			}
+		}
+
+		static string? Text(JsonObject items, string name) => items[name] is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
+		static int? Number(JsonObject items, string name) => items[name] is JsonValue value && value.TryGetValue<int>(out var number) ? number : null;
+
+		static DeviceInput? InputOf(JsonObject items) =>
+			Text(items, "axis") is { } name && ControlNames.TryParseAxis(name, out var axis) ? DeviceInput.Of(axis)
+			: Number(items, "button") is { } button ? DeviceInput.OfButton(button)
+			: Number(items, "hat") is { } hat && Text(items, "direction") is { } pushed && HatDto.TryParseDirection(pushed, out var direction) ? DeviceInput.OfHat(hat, direction)
+			: null;
 	}
 
 	/// <param name="replace">Gets each id of a device, and gives another one or null to leave it.</param>
@@ -347,7 +390,7 @@ public static class DeviceFileJoin
 	}
 
 	// Not set is the middle.
-	private static bool IsSame(NeutralDto? one, NeutralDto? other)
+	internal static bool IsSame(NeutralDto? one, NeutralDto? other)
 	{
 		one ??= new() { Kind = NeutralKind.Center };
 		other ??= new() { Kind = NeutralKind.Center };
@@ -362,8 +405,25 @@ public static class DeviceFileJoin
 		Axes = Fill(file.Axes, profile.Axes, static (kept, added) => kept with { Name = kept.Name ?? added.Name, Neutral = kept.Neutral ?? added.Neutral }, AxisKey),
 		Buttons = Fill(file.Buttons, profile.Buttons, static (kept, added) => kept with { Name = kept.Name ?? added.Name }),
 		Hats = Fill(file.Hats, profile.Hats, static (kept, added) => kept with { Name = kept.Name ?? added.Name }),
+		Groups = Fill(file.Groups, profile.Groups),
 		Ui = Fill(file.Ui, profile.Ui),
 	};
+
+	// An input is in one group at most, so one of the file's groups keeps out all that share an input with it.
+	private static ImmutableSortedDictionary<string, DeviceGroupDto>? Fill(
+		ImmutableSortedDictionary<string, DeviceGroupDto>? file,
+		ImmutableSortedDictionary<string, DeviceGroupDto>? profile)
+	{
+		if (file is null || profile is null)
+		{
+			return file ?? profile;
+		}
+
+		var taken = file.Values.SelectMany(InputsOf).ToHashSet();
+		return file.AddRange(profile.Where(group => !file.Keys.Contains(group.Key, ProfileIds.Comparer) && !InputsOf(group.Value).Any(taken.Contains)));
+
+		static IEnumerable<DeviceInput> InputsOf(DeviceGroupDto group) => group.Parts?.Values.SelectMany(static part => part.Inputs) ?? [];
+	}
 
 	// "X" and "x" are the same axis.
 	private static string AxisKey(string key) => ControlNames.TryParseAxis(key, out var axis) ? axis.ToString() : key;
@@ -408,17 +468,13 @@ public static class DeviceFileJoin
 		return result;
 	}
 
-	private static string FreeId(ImmutableSortedDictionary<string, DeviceDto> devices, string wanted)
+	/// <summary>The wanted id, or one with a number behind it that none of these is.</summary>
+	internal static string FreeId(ImmutableArray<string> taken, string wanted)
 	{
-		if (!devices.Keys.Any(key => ProfileIds.Comparer.Equals(key, wanted)))
+		for (var number = 1;; number++)
 		{
-			return wanted;
-		}
-
-		for (var number = 2;; number++)
-		{
-			var id = $"{wanted}{number}";
-			if (!devices.Keys.Any(key => ProfileIds.Comparer.Equals(key, id)))
+			var id = number == 1 ? wanted : $"{wanted}{number}";
+			if (!taken.Contains(id, ProfileIds.Comparer))
 			{
 				return id;
 			}

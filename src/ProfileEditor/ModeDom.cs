@@ -27,6 +27,42 @@ public static class ModeDom
 		current?.InvokeVoid("preventDefault");
 	}
 
+	/// <summary>
+	/// Whether the event that is handled right now came from such an element. The handlers before this one may have
+	/// taken the element out of the page already, together with the focus.
+	/// </summary>
+	public static bool IsFrom(IJSRuntime js, string selector)
+	{
+		if (js is not IJSInProcessRuntime browser)
+		{
+			return false;
+		}
+
+		using var target = browser.GetValue<IJSInProcessObjectReference?>("window.event.target");
+		return target?.Invoke<bool>("matches", selector) == true;
+	}
+
+	/// <summary>Where keys and clicks go right now, for a window that listens for keys (<see cref="ListenRule"/>).</summary>
+	/// <param name="js">The browser.</param>
+	/// <param name="ownField">The id of the window's own text field. What is typed there is heard too.</param>
+	public static PageFocus FocusOf(IJSRuntime js, string? ownField = null)
+	{
+		if (js is not IJSInProcessRuntime browser)
+		{
+			return PageFocus.Page;
+		}
+
+		if (!browser.Invoke<bool>("document.hasFocus"))
+		{
+			return PageFocus.Away;
+		}
+
+		using var active = browser.GetValue<IJSInProcessObjectReference?>("document.activeElement");
+		return active?.Invoke<bool>("matches", "input, textarea, select, [contenteditable]") == true && active.GetValue<string?>("id") != ownField
+			? PageFocus.OtherField
+			: PageFocus.Page;
+	}
+
 	/// <summary>The element gets all further events of the pointer, also outside of it.</summary>
 	public static void Capture(IJSRuntime js, string elementId, long pointerId)
 	{
@@ -80,6 +116,56 @@ public static class ModeDom
 		element?.InvokeVoid("scrollIntoView", new Dictionary<string, string> { ["block"] = "start" });
 	}
 
+	/// <summary>
+	/// Shows where a link to a section of a page has led, also if nothing had to scroll: its first field gets the focus,
+	/// and its heading, whose id ends with "-title", is marked for a moment by the CSS of [data-arrived].
+	/// </summary>
+	/// <returns>False if the section has no field yet.</returns>
+	public static bool Arrive(IJSRuntime js, string sectionId)
+	{
+		using var section = Find(js, sectionId);
+		if (section is null)
+		{
+			return false;
+		}
+
+		// Of a choice, the one that is chosen: Tab and the arrows go on from there.
+		using var chosen = section.Invoke<IJSInProcessObjectReference?>("querySelector", "input[type=radio]:checked");
+		using var first = section.Invoke<IJSInProcessObjectReference?>("querySelector", "input:not(:disabled), select:not(:disabled)");
+		(chosen ?? first)?.InvokeVoid("focus");
+		Top(js, sectionId);
+		Mark(js, $"{sectionId}-title");
+		return first is not null;
+	}
+
+	/// <summary>Focuses the field a link has led to and marks it for a moment.</summary>
+	/// <returns>False if it isn't there.</returns>
+	public static bool ArriveAt(IJSRuntime js, string fieldId)
+	{
+		using var field = Find(js, fieldId);
+		if (field is null)
+		{
+			return false;
+		}
+
+		field.InvokeVoid("focus");
+		Mark(js, fieldId);
+		return true;
+	}
+
+	/// <summary>Marks an element for a moment, by the CSS of [data-arrived].</summary>
+	private static void Mark(IJSRuntime js, string elementId)
+	{
+		using (var before = js is IJSInProcessRuntime browser ? browser.Invoke<IJSInProcessObjectReference?>("document.querySelector", "[data-arrived]") : null)
+		{
+			before?.InvokeVoid("removeAttribute", "data-arrived");
+		}
+
+		// The browser has to see it without the mark, or the mark of a second link to the same place does not start again.
+		_ = Box(js, elementId);
+		SetAttribute(js, elementId, "data-arrived", string.Empty);
+	}
+
 	/// <summary>How far a list is scrolled.</summary>
 	public static double ScrollTop(IJSRuntime js, string elementId)
 	{
@@ -109,6 +195,13 @@ public static class ModeDom
 	{
 		using var element = Find(js, elementId);
 		return element?.Invoke<string?>("getAttribute", name);
+	}
+
+	/// <summary>The text of the element and of everything in it. Null if there is no such element.</summary>
+	public static string? Text(IJSRuntime js, string elementId)
+	{
+		using var element = Find(js, elementId);
+		return element?.GetValue<string?>("textContent");
 	}
 
 	/// <summary>Whether a CSS selector fits the element.</summary>

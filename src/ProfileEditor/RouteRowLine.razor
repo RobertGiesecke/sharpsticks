@@ -2,12 +2,16 @@
 @using Microsoft.JSInterop
 @inject IJSRuntime Js
 @* Not a button, because its links would be inside it. The list around it takes the keys. *@
-<div class="row rt-row @(View.IsOwn ? null : "inh") @(Selected ? "on" : null)" role="row" aria-rowindex="@Number" aria-selected="@(Selected ? "true" : "false")" data-route="@View.Route.Id"
+<div class="row rt-row @(View.IsOwn ? null : "inh") @(Selected ? "on" : null) @(View.Spark is null && View.Shape.Length == 0 ? "no-shape" : null) @(HasShortNote ? "short-note" : null)" style="@(HasShortNote ? $"--note:{NoteRoom}px" : null)" role="row" aria-rowindex="@Number" aria-selected="@(Selected ? "true" : "false")" data-route="@View.Route.Id"
      @onclick="args => ControlCards.IsForBrowser(args) ? Task.CompletedTask : OnPick.InvokeAsync(View)" @ondblclick="() => OnOpen.InvokeAsync(View)">
-	<LiveBar Class="rt-bar" Route="View.Route" IsButton="LiveMark.Of(View.Route)" Hat="LiveMark.HatOf(View.Route)"/>
+	<LiveBar Class="rt-bar" Route="@(View.LacksInput ? null : View.Route)" IsButton="LiveMark.Of(View.Route)" Hat="LiveMark.HatOf(View.Route)"/>
 	<span class="nm @(View.NoteEnd is null ? null : "rt-struck")" role="gridcell"><ControlLink End="View.InputEnd" Text="@View.Input" Hits="InputHits" IsTabStop="Selected" IsInRow="true"/> <CardText Class="d small" Of="@(View.Device.Length == 0 ? null : CardSubject.OfDevice(View.InputEnd))">@View.Device</CardText></span>
 	<span class="d" aria-hidden="true">→</span>
-	<span class="nm @(View.IsBlocked ? "bad" : null)" role="gridcell" title="@(View.OutputEnd?.Links.Any() == true ? null : View.Output)"><ControlLink End="View.OutputEnd" Text="@View.Output" Hits="OutputHits" IsTabStop="Selected" IsInRow="true"/>@if (View.HeldName is { } heldName)
+	<span class="nm @(View.IsBlocked ? "bad" : null)" role="gridcell" title="@(View.OutputEnd?.Links.Any() == true ? null : View.Output)"><ControlLink End="View.OutputEnd" Text="@(View.OutputMore is { } counted ? View.Output[..^counted.Length] : View.Output)" Hits="OutputHits" IsTabStop="Selected" IsInRow="true"/>@if (View.OutputMore is { } more)
+		{
+			<span class="rt-more" title="@View.OutputAlso">@more</span>
+		}
+		@if (View.HeldName is { } heldName)
 		{
 			<LiveHeld RouteId="@View.Route.Id" Name="heldName" Class="small"/>
 		}</span>
@@ -42,6 +46,12 @@
 	private int? _Number;
 	private bool _Changed;
 	private bool _Reveal;
+
+	// The texts before a note go on into its column, up to the note. A longer note may be cut itself, and keeps its column.
+	private const int LongestShortNote = 88;
+
+	private int NoteRoom => View.Note.Length == 0 ? 0 : (int)Math.Ceiling(View.Widths[3]) + 12;
+	private bool HasShortNote => NoteRoom <= LongestShortNote;
 
 	[Parameter, EditorRequired] public RouteRowView View { get; set; } = null!;
 	[Parameter] public int[] InputHits { get; set; } = [];

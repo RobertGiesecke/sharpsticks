@@ -12,11 +12,14 @@
 .ss .dv-buttons { display: flex; gap: 4px; flex-wrap: wrap; align-items: center; }
 .ss .dv-axes { display: grid; grid-template-columns: 1fr; gap: 3px; }
 .ss .dv-axis { display: grid; grid-template-columns: 52px minmax(0, 1fr) 132px 88px; gap: 4px 8px; align-items: center; }
-/* There is no room for a long name beside its fields, so it breaks. */
-.ss .dv-axis > :nth-child(2) { overflow-wrap: anywhere; }
+/* A long name is cut at its end and whole in its tooltip. Broken, it ended in the middle of a word. */
+.ss .dv-axis > :nth-child(2) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ss .dv-detect { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ss .dv-detect .q { padding: 0; }
 .ss .dv-count { display: grid; grid-template-columns: 52px 72px; gap: 8px; align-items: center; margin-top: 3px; }
 .ss .dv-lacks { display: flex; flex-direction: column; gap: 2px; }
 .ss .dv-lacks .q { text-align: left; padding: 0; }
+.ss .dv-lacks .dv-asks { padding-left: 12px; height: auto; white-space: normal; overflow-wrap: anywhere; }
 .ss .dv-system { flex: none; }
 .ss .dv-system .h { border-top: 1px solid var(--line); padding: 0 12px; }
 .ss .dv-when { margin-left: auto; font-weight: 400; }
@@ -29,8 +32,11 @@
 .ss .dv-picker { width: 720px; background: var(--pane); border: 1px solid var(--dim); border-radius: 4px; box-shadow: 0 12px 40px rgba(0, 0, 0, .4); overflow: hidden; }
 .ss .dv-question { padding: 8px; }
 .ss .dv-question .f { height: 30px; font-size: 14px; }
-.ss .dv-choices { height: 392px; overflow-y: auto; border-top: 1px solid var(--line); }
+.ss .dv-choices { max-height: 392px; overflow-y: auto; border-top: 1px solid var(--line); }
 .ss .row.dv-choice { height: 28px; grid-template-columns: minmax(0, 1fr) minmax(0, auto); }
+/* It was unplugged while the window is open. The line stays, so that the others don't move under the pointer. */
+.ss .row.dv-choice.gone { cursor: default; }
+.ss .row.dv-choice.gone > .nm:first-child { opacity: .55; }
 .ss label.dv-file { display: flex; align-items: center; gap: 8px; }
 .ss .dv-file select { width: 190px; }
 .ss .dv-join-head { padding: 10px 12px 8px; display: flex; flex-direction: column; gap: 4px; }

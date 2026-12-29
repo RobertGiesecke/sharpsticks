@@ -55,6 +55,29 @@ public sealed class DeviceListTests
 	private static string? FoundBy(ImmutableSortedDictionary<string, DeviceDto> devices, DeviceList? list, string alias = "a", bool isStoredAnew = true) =>
 		ProfileEditor.FoundBy.Text(Of(DeviceMatch.Find(devices, list), alias), devices[alias].Identities?.GetValueOrDefault(DeviceMatching.Windows), "Linux", isStoredAnew);
 
+	private static ProfileDocument Detected(ProfileDocument document, DeviceList? connected, params (Axis, double?)[] values) =>
+		ProfileEditor.DevicesEdits.SetDetected(document, connected, "a", values);
+
+	[Fact]
+	public void SetDetected_GivesEachAxisTheRangeThatFitsWhereItIs()
+	{
+		var document = new ProfileDocument { FormatVersion = 1, Id = "p", Name = "P", Devices = Devices(("a", Device(StickProduct, First))) };
+		var axes = Detected(document, Connected((StickProduct, First)), (Axis.X, 0.02), (Axis.Y, 0.5), (Axis.Z, null), (Axis.Slider1, -1.0), (Axis.Slider2, 1.0)).Devices!["a"];
+		Assert.Equal([NeutralKind.Center, null, null, NeutralKind.Min, NeutralKind.Max],
+			new[] { Axis.X, Axis.Y, Axis.Z, Axis.Slider1, Axis.Slider2 }.Select(axis => ProfileEditor.DevicesEdits.Neutral(axes, axis)?.Kind));
+	}
+
+	[Fact]
+	public void SetDetected_SavesNoGuess_ForADeviceThatIsNotThere()
+	{
+		var document = new ProfileDocument { FormatVersion = 1, Id = "p", Name = "P", Devices = Devices(("a", Device(StickProduct, First))) };
+		Assert.Same(document, Detected(document, Connected((PedalsProduct, First)), (Axis.X, 0.0)));
+		// Two connected devices could be it, so nobody knows whose values these are.
+		Assert.Same(document, Detected(document, Connected((StickProduct, First), (StickProduct, First)), (Axis.X, 0.0)));
+		// It is there, but was read never, or has just been unplugged.
+		Assert.Same(document, Detected(document, Connected((StickProduct, First)), (Axis.X, null)));
+	}
+
 	[Fact]
 	public void FoundBy_TheInstance_NamesWhatWasCompared()
 	{
@@ -387,5 +410,91 @@ public sealed class DeviceRequestTests
 
 		store.DeviceFiles.Clear();
 		Assert.Equal("No such file.", Ask(Session(null, store)).GetProperty("deviceFile").GetProperty("message").GetString());
+	}
+
+	private static Store WithLibrary(string own)
+	{
+		var store = new Store();
+		store.Files["test"] = $$"""{ "formatVersion": 1, "id": "test", "deviceFile": "library.devices.json", "devices": { {{own}} } }""";
+		store.DeviceFiles["library.devices.json"] = ProfileJson.ParseDevices(
+			"""
+			{ "formatVersion": 1, "fileKind": "devices", "devices": {
+			    "pad": { "name": "Pad", "identities": { "windows": { "productName": "Gamepad", "productGuid": "00000002-0000-0000-0000-504944564944" } } },
+			    "stick": { "name": "Stick", "identities": { "windows": { "productName": "Stick", "productGuid": "00000001-0000-0000-0000-504944564944" } } } } }
+			""");
+		return store;
+	}
+
+	[Fact]
+	public void AConnectedDeviceOutsideOfTheProfile_SaysWhetherItIsIgnoredOrInTheLibrary()
+	{
+		var reply = Ask(Session(Task.FromResult(DeviceList.Parse(Child)), WithLibrary(""" "pad": { "ignored": true } """)));
+
+		var devices = reply.GetProperty("devices").EnumerateArray().ToList();
+		Assert.Equal(2, devices.Count);
+		Assert.All(devices, static device => Assert.False(device.TryGetProperty("alias", out _)));
+		Assert.Equal(("stick", "Stick"), (devices[0].GetProperty("library").GetString(), devices[0].GetProperty("name").GetString()));
+		Assert.Equal(("pad", "Pad"), (devices[1].GetProperty("ignored").GetString(), devices[1].GetProperty("name").GetString()));
+
+		// The file as it is, not with what the profile has otherwise.
+		Assert.Equal(["pad", "stick"], reply.GetProperty("deviceFile").GetProperty("document").GetProperty("devices").EnumerateObject().Select(static device => device.Name));
+	}
+
+	[Fact]
+	public void AnUnusedDevice_IsIgnoredWithoutALibraryToo()
+	{
+		var store = new Store();
+		store.Files["test"] = """{ "formatVersion": 1, "id": "test", "devices": { "x": { "ignored": true, "identities": { "windows": { "productName": "Gamepad", "productGuid": "00000002-0000-0000-0000-504944564944" } } } } }""";
+		var devices = Ask(Session(Task.FromResult(DeviceList.Parse(Child)), store)).GetProperty("devices");
+		Assert.Equal((2, "x"), (devices.GetArrayLength(), devices[1].GetProperty("ignored").GetString()));
+		Assert.False(devices[0].TryGetProperty("ignored", out _));
+	}
+
+	private sealed class Plugs : IDeviceSource
+	{
+		public DeviceList List { get; set; } = DeviceList.Parse(Child);
+		public Task<DeviceList> ReadAsync() => Task.FromResult(List);
+		public event Action? Changed;
+		public void Raise() => Changed?.Invoke();
+	}
+
+	[Theory]
+	[InlineData(""" "pad": { "ignored": true }, "stick": {} """, "stick")]
+	[InlineData(""" "pad": { "name": "Mine" }, "stick": {} """, "pad,stick")]
+	[InlineData(""" "pad": { "name": "Mine" } """, "pad")]
+	public void PullingOutAnIgnoredDevice_TellsNothing(string own, string lost)
+	{
+		var (plugs, pushed) = (new Plugs(), new List<JsonElement>());
+		var session = new EditorSession(WithLibrary(own), "secret") { Services = new() { Devices = plugs }, Push = text => pushed.Add(Parse(text)) };
+		Ask(session);
+
+		plugs.List = plugs.List with { Devices = [] };
+		plugs.Raise();
+
+		Assert.Equal(lost, string.Join(',', pushed.Where(static message => message.GetProperty("type").GetString() == "device.disconnected").Select(static message => message.GetProperty("alias").GetString()).Order()));
+	}
+
+	private sealed class Listener : IInputListener
+	{
+		public List<IgnoredHardware?> Ignored { get; } = [];
+		public void Start(object receiver, ImmutableArray<RuntimeControlKind> accept, Action<string> send, IgnoredHardware? ignored = null) => Ignored.Add(ignored);
+		public bool Restart(object receiver) => true;
+		public bool Stop(object receiver) => true;
+	}
+
+	[Fact]
+	public void Listening_LeavesOutWhatTheProfileIgnores()
+	{
+		var listener = new Listener();
+		var session = new EditorSession(WithLibrary(""" "pad": { "ignored": true }, "stick": {} """), "secret") { Services = new() { Listener = listener }, Push = static _ => { } };
+		Ask(session, """{ "type": "listen.start", "id": 2, "profile": "test" }""");
+
+		// The profile that the page shows, and none before it shows one.
+		session.Handle("""{ "type": "listen.start", "id": 3 }""");
+		session.Handle("""{ "type": "profile.open", "id": 4, "profile": "test" }""");
+		session.Handle("""{ "type": "listen.start", "id": 5 }""");
+
+		Assert.Equal(["Gamepad", null, "Gamepad"], listener.Ignored.Select(static ignored => ignored?.Ignored.Single().ProductName));
+		Assert.Equal("Stick", listener.Ignored[0]!.Used.Single().ProductName);
 	}
 }

@@ -1,4 +1,5 @@
 using SharpSticks.InputAbstractions;
+using SharpSticks.Profiles;
 
 namespace SharpSticks.ProfileEditor;
 
@@ -37,8 +38,14 @@ public sealed record LiveControl(string Group, string Origin)
 	/// </summary>
 	public double? Value { get; internal set; }
 
-	/// <summary>How far an axis has been since <see cref="LiveControls.ForgetTravel"/>. Null before the first value.</summary>
+	/// <summary>How far an axis has been since <c>LiveControls.ForgetTravel</c>. Null before the first value.</summary>
 	public (double Min, double Max)? Travel { get; internal set; }
+
+	/// <summary>
+	/// Where an axis seemed to rest when it was read first, before anybody moved it. Null if it was somewhere in between.
+	/// For one whose range the profile doesn't say: a toe brake that rests at its end isn't in use all the time.
+	/// </summary>
+	public NeutralKind? SeenAtRest { get; internal set; }
 
 	/// <summary>It is a computed input, and one that it reads can't be read.</summary>
 	public bool IsUnavailable { get; internal set; }

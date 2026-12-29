@@ -10,6 +10,7 @@
 	@if (AsksToRemember)
 	{
 		<label class="order-remember" title="You can change the order later under Profile."><input type="checkbox" @bind="_Remember"/>Remember this order</label>
+		<button class="q" id="order-settings" data-action="" title="The orders that are remembered, and whether a sound says that you have to choose, in the settings of SharpSticks." @onclick="Commands.ShowSettings">Orders and sound</button>
 	}
 </div>
 

@@ -1,0 +1,200 @@
+using System.Collections.Immutable;
+using System.Globalization;
+using SharpSticks.Profiles;
+
+namespace SharpSticks.ProfileEditor;
+
+/// <summary>
+/// The field where a problem is fixed, by the id of its element. The list of problems leads there, and the field is red
+/// for as long as it has the problem. <see cref="ProblemPlace"/> says on which part of the page it is.
+/// </summary>
+public static class ProblemField
+{
+	/// <summary>Where the details of a route choose its whole modifier.</summary>
+	private const string Modifier = "curve-select";
+
+	/// <summary>Null if the place has no field of its own for it.</summary>
+	/// <param name="document">The profile.</param>
+	/// <param name="problem">The problem.</param>
+	/// <param name="modeId">The mode that is shown. A button that cycles through modes is in the setup of each of them.</param>
+	/// <param name="route">The route that is shown, for the problems of a shared curve.</param>
+	public static string? Of(ProfileDocument document, ProfileProblem problem, string modeId, RouteDto? route = null)
+	{
+		var parts = ProblemPlace.Split(problem.Path);
+		if (parts is [{ Name: ComputedInputs.Group }, { Name: var state }, { Name: "settings" }, { Name: BuiltInSources.Settings.Axis or BuiltInSources.Settings.Button }, ..] && States.Find(document, state) is not null)
+		{
+			// The details of a state have one button for what it reads. A custom type has a field for each of its settings.
+			return "state-input";
+		}
+
+		if ((AxisUse.FieldOf(problem) ?? CustomText.FieldOf(problem)) is { } known)
+		{
+			return known;
+		}
+
+		return parts switch
+		{
+			[{ Name: "routes", Index: { } index }, .. var rest] when document.Routes.OrEmpty() is var routes && index < routes.Length => OfRoute(document, routes[index], rest),
+			[{ Name: "layers", Index: { } index }, .. var rest] when document.Layers.OrEmpty() is var layers && index < layers.Length => OfMode(document, layers[index], rest),
+			[{ Name: "layerControls", Index: { } index }, { Name: not ("layer" or "layers") }, ..] when document.LayerControls.OrEmpty() is var controls && index < controls.Length =>
+				ModeTree.Controls(document, modeId).IndexOf(controls[index]) is >= 0 and var at ? $"mode-button-{Text(at)}" : null,
+			[{ Name: "curves" }, { Name: var id }, .. var rest] => OfCurve(document, id, rest, route),
+			[{ Name: "devices" }, _] => "device-assign",
+			[{ Name: "devices" }, { Name: var device }, { Name: "axes" }, { Name: var axis }, { Name: "neutral" }, ..] => RestId(device, axis),
+			[{ Name: "outputs" }, _, { Name: "deviceId" }] => "device-assign",
+			[{ Name: "outputs" }, _, { Name: "buttonCount" }] => "device-buttons",
+			[{ Name: "activation" }, { Name: "programs", Index: { } program }] => ProgramId(program),
+			_ => null,
+		};
+	}
+
+	/// <summary>The range of an axis of a device.</summary>
+	/// <param name="device">Its id in the profile.</param>
+	/// <param name="axis">As the profile has it.</param>
+	public static string RestId(string device, string axis) => $"rest-{device}-{axis}".ToLowerInvariant();
+
+	/// <summary>A program that the profile starts with.</summary>
+	public static string ProgramId(int index) => $"pf-program-{Text(index)}";
+
+	/// <summary>Which side of a route's blend has the problem, because the details show one of them: true for the precision curve. Null if it isn't in one.</summary>
+	public static bool? IsPrecision(ProfileProblem problem) => ProblemPlace.Split(problem.Path) switch
+	{
+		[{ Name: "routes" }, { Name: "modifier" }, { Name: "normal" }, ..] => false,
+		[{ Name: "routes" }, { Name: "modifier" }, { Name: "precision" }, ..] => true,
+		_ => null,
+	};
+
+	private static string? OfRoute(ProfileDocument document, RouteDto route, List<ProblemPlace.Part> rest)
+	{
+		if (rest.Count == 0)
+		{
+			return null;
+		}
+
+		var (name, index) = rest[0];
+		switch (name)
+		{
+			case "source":
+				return rest.Count > 1 ? OfSource(rest[1].Name, "origin-in") : "origin-in";
+			case "first" or "second":
+				// The settings of both inputs share their fields, so only the input itself can be told apart.
+				return rest.Count > 1 && rest[1].Name == "source" ? name == "first" ? "origin-in" : "origin-in2" : null;
+			case "target" or "coarse" or "increase":
+				return "origin-out";
+			case "fine" or "decrease":
+				return "origin-out2";
+			case "scale" or "offset" or "sensitivity":
+				return $"p-{name}";
+			case "fineScale":
+				return "f-scale";
+			case "fineDeadzone":
+				return "f-deadzone";
+			case "hysteresis":
+				return "f-hysteresis";
+			case "switchThreshold":
+				return "f-threshold";
+			case "switchAxes" when index is { } lever:
+				return $"fine-lever-{Text(lever)}";
+			case "onPress" or "onRelease" when index is { } action:
+				return $"{(name == "onPress" ? "macro-press" : "macro-release")}-{Text(ProblemPlace.StepOf(ProblemPlace.StepsOf(document, route), name, action))}-what";
+			case "zones" when index is { } zone:
+				return $"zone-{Text(zone)}-{(rest.Count < 2 ? "to" : rest[1].Name switch { "min" => "from", "target" => "output", "pulseMs" => "how", _ => "to" })}";
+			case "modifier":
+				return OfModifier(rest.GetRange(1, rest.Count - 1));
+			default:
+				return route is AbsoluteRelativeRouteDto && name is not ("id" or "layer" or "replaces") ? $"r-{name}" : null;
+		}
+	}
+
+	/// <summary>The settings that belong to the input in the file have fields of their own on the page.</summary>
+	private static string OfSource(string name, string origin) => name switch
+	{
+		"mode" => "p-range",
+		"deadzone" => "p-deadzone",
+		_ => origin,
+	};
+
+	private static string? OfMode(ProfileDocument document, LayerDto mode, List<ProblemPlace.Part> rest) => rest switch
+	{
+		[{ Name: "base" }] => "mode-parent",
+		[{ Name: "onActivated" or "onDeactivated", Index: { } action } list, ..] =>
+			$"{(list.Name == "onActivated" ? "mode-enter" : "mode-leave")}-{Text(ProblemPlace.StepOf(ProblemPlace.StepsOf(document, mode), list.Name, action))}-what",
+		_ => null,
+	};
+
+	/// <summary>A shared curve has its fields in the details of a route, if that route uses it for its whole modifier.</summary>
+	private static string? OfCurve(ProfileDocument document, string id, List<ProblemPlace.Part> rest, RouteDto? route) =>
+		route is not null && RouteModifier.Get(route) is CurveReferenceDto { Curve: var used } && ProfileIds.Comparer.Equals(used, id) ? OfModifier(rest)
+		: route is not null && DetailsCurves.IsUsedBy(document, route, id) ? Modifier
+		: null;
+
+	private static string OfModifier(List<ProblemPlace.Part> rest) => rest switch
+	{
+		// The details show one side of a blend at a time, see IsPrecision.
+		[{ Name: "normal" or "precision" }, { Name: "max" or "exponent" or "linearShare" or "saturation" } setting] => OfSetting(setting.Name),
+		[{ Name: "normal" or "precision" }, ..] => "side-select",
+		[{ Name: "factors" }, ..] => "blend-lever",
+		[{ Name: "max" or "exponent" or "linearShare" or "saturation" } setting] => OfSetting(setting.Name),
+		_ => Modifier,
+	};
+
+	private static string OfSetting(string name) => name == "linearShare" ? "p-linear" : $"p-{name}";
+
+	private static string Text(int number) => number.ToString(CultureInfo.InvariantCulture);
+}
+
+/// <summary>
+/// The fields on the page that have a problem now. A field asks for its own id while it is drawn, so the answer is kept
+/// until something it depends on has changed.
+/// </summary>
+public sealed class ProblemFields(Func<Workspace?> work, Func<Workspace, string?> device, Func<Workspace, bool> showsPrecision)
+{
+	private readonly record struct State(ProfileDocument Document, ImmutableArray<ProfileProblem> Problems, string Mode, string? Route, string? Device, bool ShowsPrecision);
+
+	private State _State;
+	private HashSet<string> _Ids = [];
+
+	/// <summary>For the attribute aria-invalid. Null leaves it out.</summary>
+	public string? Invalid(string id)
+	{
+		if (work() is not { } shown || shown.Problems.IsEmpty)
+		{
+			return null;
+		}
+
+		var state = new State(shown.Document, shown.Problems, shown.LayerId, shown.RouteId, device(shown), showsPrecision(shown));
+		if (state != _State)
+		{
+			(_State, _Ids) = (state, Find(shown, state));
+		}
+
+		return _Ids.Contains(id) ? "true" : null;
+	}
+
+	/// <summary>Most ids are those of the pane and not of what it shows, so a problem only counts while its place is shown.</summary>
+	private static HashSet<string> Find(Workspace work, State state)
+	{
+		var ids = new HashSet<string>();
+		foreach (var problem in state.Problems)
+		{
+			if (problem.Severity != ProblemSeverity.Error || ProblemField.IsPrecision(problem) is { } side && side != state.ShowsPrecision)
+			{
+				continue;
+			}
+
+			var isShown = ProblemPlace.Split(problem.Path) switch
+			{
+				[{ Name: "routes" }, ..] => problem.Ids is { IsDefaultOrEmpty: false } own && own[0] == state.Route,
+				[{ Name: "layers" }, ..] => problem.Ids is { IsDefaultOrEmpty: false } own && ProfileIds.Comparer.Equals(own[0], state.Mode),
+				[{ Name: "devices" or "outputs" }, ..] => ProblemPlace.Target(work, problem)?.Device == state.Device,
+				_ => true,
+			};
+			if (isShown && ProblemField.Of(state.Document, problem, state.Mode, work.Route) is { } id)
+			{
+				ids.Add(id);
+			}
+		}
+
+		return ids;
+	}
+}

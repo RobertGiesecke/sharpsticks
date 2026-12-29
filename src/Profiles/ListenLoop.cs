@@ -620,13 +620,13 @@ public sealed class ListenPump(Action<string> send, TimeSpan? pause = null)
 /// Listens in this process, on a thread for each receiver. For devices that only this listener reads: simulated
 /// ones, and the real ones in a process that does nothing else.
 /// </summary>
-/// <param name="open">Opens everything anew for the kinds that are wanted. The second part closes it again.</param>
-public sealed class LocalListener(Func<ImmutableArray<RuntimeControlKind>, (ListenLoop Loop, Action Close)> open) : IInputListener, IDisposable
+/// <param name="open">Opens everything anew for the kinds that are wanted, but no ignored device. The second part closes it again.</param>
+public sealed class LocalListener(Func<ImmutableArray<RuntimeControlKind>, IgnoredHardware?, (ListenLoop Loop, Action Close)> open) : IInputListener, IDisposable
 {
 	private readonly Lock _Gate = new();
 	private readonly Dictionary<object, ListenPump> _Pumps = new(ReferenceEqualityComparer.Instance);
 
-	public void Start(object receiver, ImmutableArray<RuntimeControlKind> accept, Action<string> send)
+	public void Start(object receiver, ImmutableArray<RuntimeControlKind> accept, Action<string> send, IgnoredHardware? ignored = null)
 	{
 		Stop(receiver);
 		ListenPump? pump = null;
@@ -635,7 +635,7 @@ public sealed class LocalListener(Func<ImmutableArray<RuntimeControlKind>, (List
 			Action? close = null;
 			try
 			{
-				(var loop, close) = open(accept);
+				(var loop, close) = open(accept, ignored);
 				lock (_Gate)
 				{
 					// Stopped before the devices were open.

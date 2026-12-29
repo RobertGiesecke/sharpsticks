@@ -63,9 +63,17 @@ internal sealed class HostProgramWatch(IHostInputFactory? host) : IProgramWatch
 		}
 	}
 
-	/// <summary>Opening a condition for a name that no program has is how the system is asked whether it can tell at all.</summary>
+	/// <summary>
+	/// The system says whether it can tell. Opening a condition for a name that no program has shows whether it has such
+	/// conditions at all.
+	/// </summary>
 	private bool Probe()
 	{
+		if (host is not { KnowsWindowInFront: true })
+		{
+			return false;
+		}
+
 		using var condition = Open(new() { ProcessName = "sharpsticks-focus-probe", Kind = ProcessConditionKind.Focused });
 		return condition is not null;
 	}
@@ -100,13 +108,15 @@ internal sealed class HostProgramWatch(IHostInputFactory? host) : IProgramWatch
 				followed.Focused?.Dispose();
 			}
 
+			// Where the system can't tell, its condition for "in front" holds while the program runs. Here nothing is in front then.
+			var focusKnown = _FocusKnown ??= Probe();
 			foreach (var name in wanted)
 			{
 				if (!_Followed.ContainsKey(name))
 				{
 					_Followed.Add(name, new(
 						Open(new() { ProcessName = name, Kind = ProcessConditionKind.Running }),
-						Open(new() { ProcessName = name, Kind = ProcessConditionKind.Focused })));
+						focusKnown ? Open(new() { ProcessName = name, Kind = ProcessConditionKind.Focused }) : null));
 				}
 			}
 
@@ -239,7 +249,8 @@ internal sealed class SimulatedPrograms : IProgramWatch
 	{
 		lock (_Gate)
 		{
-			return _Running.Any(running => ProgramNames.AreEqual(running, program));
+			// One in front runs, also if the file forgets to say so.
+			return _Focused is { } focused && ProgramNames.AreEqual(focused, program) || _Running.Any(running => ProgramNames.AreEqual(running, program));
 		}
 	}
 

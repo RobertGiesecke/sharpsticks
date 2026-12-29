@@ -26,6 +26,7 @@
 		}
 		else
 		{
+			<button class="q" id="pf-versions-kept" data-action="Show how many versions are kept" title="How many versions stay on each branch, in the settings of SharpSticks." @onclick="@(() => App.Show("settings-versions"))">Versions to keep</button>
 			<button class="q" id="pf-branch" data-action="Start a new branch from now…" title="Try something without touching what you have. The new branch starts as the profile is now." @onclick="() => Commands.Ask.InvokeAsync(null)">New branch</button>
 			<button class="q" id="pf-keep" data-action="Save a version…" title="Keep the profile as it is now under a name, to compare with or go back to." @onclick="() => { _Naming = string.Empty; _FocusName = true; }">Save version</button>
 		}
@@ -49,7 +50,7 @@
 			        title="@($"Another branch. Select it to see what it has that isn’t in “{HereName}”, and to merge. Double-click to show it.")" @onclick="() => PickAsync(key)" @ondblclick="() => Commands.Open.InvokeAsync(branch.Id)">
 				@GraphOf(line++, true)
 				<span class="nm"><CardText Of="new CardSubject.Branch(branch, branch.Id == RunningBranch, false)">@branch.Name</CardText> <span class="d small">branch</span></span>
-				<span class="nm d">@(branch.Id == RunningBranch ? IsRunning ? "runs now" : "the one that runs" : branch.StartedAt is { } started ? $"started {ProfileVersions.When(started.ToLocalTime(), DateTime.Now)}" : null)</span>
+				<span class="nm d">@(branch.Id == RunningBranch ? IsRunning ? "runs now" : "the one that runs" : branch.StartedAt is { } started ? $"started {ProfileVersions.When(started.ToLocalTime(), DateTime.Now)}" : null)@if (View.NotApplied(branch.Id) is > 0 and var waiting) {<span class="pf-waiting">@(branch.Id == RunningBranch || branch.StartedAt is not null ? ", " : null)@waiting not applied</span>}</span>
 				<span class="nm d small pf-counts">@(View.NotHere(branch.Id) switch { null => null, 0 => $"nothing new for {HereName}", var count => $"{count} not in {HereName}" })</span>
 			</button>
 		}
@@ -100,6 +101,7 @@
 	/// <summary>Opens a list to choose from.</summary>
 	[Parameter] public EventCallback<PickerPage> OnAsk { get; set; }
 
+	[CascadingParameter] public AppCommands App { get; set; } = null!;
 	[CascadingParameter] public BranchCommands Commands { get; set; } = null!;
 
 	/// <summary>All branches of the profile, as the app lists them.</summary>

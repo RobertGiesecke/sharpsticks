@@ -24,6 +24,16 @@ public static class HatRows
 			.Union(reported)
 			.Order();
 
+	/// <summary>
+	/// The row that a click on the zone of a whole hat means: that of the direction it is pushed to now. Null at rest and
+	/// for a diagonal without a row, where the click means the hat as a whole.
+	/// </summary>
+	/// <param name="hat">The number of the hat.</param>
+	/// <param name="pushed">Where it is now. Null at rest.</param>
+	/// <param name="origins">The rows of the device, as the lists name them.</param>
+	public static string? LineOf(int hat, HatDirection? pushed, IEnumerable<string> origins) =>
+		pushed is { } direction && RouteText.HatName(hat, direction) is var name && origins.Contains(name) ? name : null;
+
 	/// <summary>Whether a direction has a row: a diagonal only once something uses it or it has a name of its own.</summary>
 	/// <param name="direction">The direction.</param>
 	/// <param name="hat">The names of the hat. Null if it has none.</param>

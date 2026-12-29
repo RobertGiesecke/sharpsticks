@@ -83,6 +83,7 @@ public sealed class RouteSimulation
 
 	public int PartCount => _Route.Parts.Length;
 
+	//TODO: an axis without a set rest is taken to be at its usual place, even if it was first read at an end (LiveControls.SeenAtRest). This is kept per document, and the curves of the rows come from it: they must not change shape because an axis was read.
 	/// <summary>A simulator of its own, with every input where it rests. For whoever wants to keep state.</summary>
 	public AxisSimulator Open() => Open(source => DetailsInput.Rest(_Document, source, _Kinds));
 
@@ -103,7 +104,7 @@ public sealed class RouteSimulation
 	}
 
 	/// <summary>Moves an axis of a device for every modifier that reads it, such as a lever.</summary>
-	/// <param name="simulator">From <see cref="Open"/>.</param>
+	/// <param name="simulator">From <see cref="Open()"/>.</param>
 	/// <param name="source">The axis. How it is read is in the route.</param>
 	/// <param name="raw">-1 to 1 over its travel.</param>
 	public bool SetAxis(AxisSimulator simulator, DeviceAxisSourceDto source, double raw) =>

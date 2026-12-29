@@ -61,7 +61,7 @@
 							@foreach (var use in part.Uses.Take(CardFacts.ShownUses))
 							{
 								var at = number++;
-								<a class="q nm" id="@ItemId(at)" href="@Cards.Href(use.Go.Place)" data-use="@use.Id" title="@use.Text" @onclick="args => Follow(args, use.Go)"
+								<a class="q nm" id="@ItemId(at)" href="@Cards.Href(use.Go.Place)" data-use="@use.Id" title="@(use.Tip ?? use.Text)" @onclick="args => Follow(args, use.Go)"
 								   @onmouseenter="() => ShowSide(use.More, SideMs)" @onmouseleave="HideSide" @onfocus="() => OnItemFocus(at, use.More)" @onblur="HideSide">@use.Text</a>
 							}
 							@if (part.Uses.Length > CardFacts.ShownUses)

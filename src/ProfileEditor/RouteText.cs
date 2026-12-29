@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using System.Globalization;
 using SharpSticks.InputAbstractions;
+using SharpSticks.InputSynthesis.Keyboard;
 using SharpSticks.InputSynthesis.Mouse;
 using SharpSticks.Profiles;
 
@@ -133,9 +134,9 @@ public sealed class RouteText(ProfileDocument document)
 				Endpoint.Plain(Count((macro.OnPress?.Length ?? 0) + (macro.OnRelease?.Length ?? 0), "step"))),
 			MergedAxisRouteDto merged => ("Merged axes", Both(Source(merged.First.Source), Source(merged.Second.Source), " + "),
 				Target(merged.Target)),
-			FineAxisRouteDto fine => ("Fine axis", Source(fine.Source), Both(Target(fine.Coarse), Target(fine.Fine), " + ")),
+			FineAxisRouteDto fine => ("Fine axis", Source(fine.Source), Both(Target(fine.Coarse), Target(fine.Fine), ", ")),
 			AbsoluteRelativeRouteDto relative => ("Absolute from relative", Source(relative.Source),
-				Both(Target(relative.Increase), Target(relative.Decrease), " / ")),
+				Both(Target(relative.Increase), Target(relative.Decrease), ", ")),
 			IUnsupportedDto unsupported => ("Not supported", Endpoint.Plain(unsupported.Description), Endpoint.Plain(string.Empty)),
 			_ => (route.GetType().Name, Endpoint.Plain(string.Empty), Endpoint.Plain(string.Empty)),
 		};
@@ -156,6 +157,32 @@ public sealed class RouteText(ProfileDocument document)
 			_ => line.Input.Full,
 		};
 	}
+
+	/// <summary>
+	/// What a route is called among changes, where routes of all modes stand together: "Twist → Yaw, Main". The output
+	/// alone would name two routes alike that write it in two modes.
+	/// </summary>
+	public string Title(RouteDto route)
+	{
+		var line = Line(route);
+		var output = Outputs(route) switch
+		{
+			[var only] => only.Full,
+			[var first, .. var more] => $"{first.Full} +{more.Length}",
+			_ => line.Output.Full,
+		};
+		return output.Length > 0 ? $"{line.Input.Full} → {output}, {Mode(route.Layer)}" : $"{line.Input.Full}, {Mode(route.Layer)}";
+	}
+
+	/// <summary>
+	/// What the "+1" after the first output of a route stands for, for a tooltip: "Also to Trim". Null for a route
+	/// whose name has no such number.
+	/// </summary>
+	public string? Also(RouteDto route) =>
+		Outputs(route) is [_, _, ..] outputs ? $"Also to {string.Join(", ", outputs.Skip(1).Select(static end => end.Full))}" : null;
+
+	/// <summary>A text that has the name of the route in it, and after it what the "+1" in there stands for.</summary>
+	public string WithAll(string text, RouteDto route) => Also(route) is { } also ? $"{text}, a{also[1..]}" : text;
 
 	/// <summary>Where a route sends its input, each output once. Empty for a macro and for what the script can't tell.</summary>
 	public ImmutableArray<Endpoint> Outputs(RouteDto route)
@@ -227,7 +254,7 @@ public sealed class RouteText(ProfileDocument document)
 						}, static whole => whole.Directions is null),
 					})) { Control = Known(hat.Device, hat) };
 			case KeySourceDto pressed:
-				return new($"{pressed.Key} key", "Keyboard", $"Keyboard, {pressed.Key}", IsNamed: true) { Control = pressed };
+				return new(Label(pressed.Key), "Keyboard", $"Keyboard, {pressed.Key}", IsNamed: true) { Control = pressed };
 			case MouseButtonSourceDto mouse:
 				return new($"{mouse.Button} mouse button", "Mouse", $"Mouse, {mouse.Button} button", IsNamed: true) { Control = mouse };
 			case ProcessSourceDto process:
@@ -302,7 +329,7 @@ public sealed class RouteText(ProfileDocument document)
 					Control = OutputOf(button.Output) is null ? null : button,
 				};
 			case KeyTargetDto sent:
-				return new($"{sent.Key} key", "Keyboard", $"Keyboard, {sent.Key}", IsNamed: true) { Control = sent };
+				return new(Label(sent.Key), "Keyboard", $"Keyboard, {sent.Key}", IsNamed: true) { Control = sent };
 			case MouseButtonTargetDto mouse:
 				return new($"{mouse.Button} mouse button", "Mouse", $"Mouse, {mouse.Button} button", IsNamed: true) { Control = mouse };
 			case ScrollTargetDto scroll:
@@ -314,14 +341,18 @@ public sealed class RouteText(ProfileDocument document)
 		}
 	}
 
+	/// <summary>The name of a key, the same everywhere: "F9 key". The digits are called D0 to D9 in code only.</summary>
+	public static string Label(Key key) =>
+		key.ToString() is ['D', >= '0' and <= '9' and var digit] ? $"{digit} key" : $"{key} key";
+
 	/// <summary>A step of a macro or of entering and leaving a mode, as two words and a name.</summary>
 	public (string Action, string What) Step(MacroActionDto action) => action switch
 	{
 		PressDto press => ("Press", Target(new OutputButtonTargetDto { Output = press.Output, Button = press.Button }).Name),
 		ReleaseDto release => ("Release", Target(new OutputButtonTargetDto { Output = release.Output, Button = release.Button }).Name),
 		WaitDto wait => ("Wait", $"{wait.DurationMs.ToString("0.##", CultureInfo.InvariantCulture)} ms"),
-		PressKeyDto key => ("Press", $"{key.Key} key"),
-		ReleaseKeyDto key => ("Release", $"{key.Key} key"),
+		PressKeyDto key => ("Press", Label(key.Key)),
+		ReleaseKeyDto key => ("Release", Label(key.Key)),
 		PressMouseButtonDto mouse => ("Press", $"{mouse.Button} mouse button"),
 		ReleaseMouseButtonDto mouse => ("Release", $"{mouse.Button} mouse button"),
 		MoveMouseDto move => ("Move mouse", $"{move.Dx}, {move.Dy}"),
@@ -414,6 +445,20 @@ public sealed class RouteText(ProfileDocument document)
 
 	private string Device(string alias) => DeviceOf(alias)?.Name ?? "Unknown device";
 	private string Output(string id) => OutputOf(id)?.Name ?? "Unknown output";
+
+	/// <summary>The name of an input that a device doesn't have, such as "Button 18". Null if it has it, or if nobody knows.</summary>
+	/// <param name="control">What a route or a state reads.</param>
+	/// <param name="axes">The axes of the device. Null if nobody knows.</param>
+	/// <param name="buttons">How many buttons it has. Null if nobody knows.</param>
+	/// <param name="hats">How many hats it has. Null if nobody knows.</param>
+	public static string? Lacking(object? control, ImmutableArray<Axis>? axes, int? buttons, int? hats) => control switch
+	{
+		DeviceAxisSourceDto { Axis: var axis } when axes?.Contains(axis) == false => AxisName(axis),
+		DeviceButtonSourceDto { Button: var button } when button > buttons => $"Button {button}",
+		// Not the direction: a device lacks the whole hat.
+		HatSourceDto { Hat: var hat } when hat > hats => $"Hat {hat}",
+		_ => null,
+	};
 
 	/// <summary>An axis as the user reads it: "Slider 1", not the code name "Slider1".</summary>
 	public static string AxisName(Axis axis)

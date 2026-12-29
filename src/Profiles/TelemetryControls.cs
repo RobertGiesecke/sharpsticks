@@ -46,8 +46,25 @@ internal sealed class TelemetryControls
 		/// <summary>So that a device without one sends what it always did.</summary>
 		public bool HasHats { get; init; }
 
-		/// <summary>One device can be read or not, so all its controls agree.</summary>
-		public bool IsAvailable => Now[0].IsAvailable;
+		/// <summary>
+		/// If it can be read. Its controls don't all have to agree: the one that is there now can lack some of those that
+		/// the one before it had.
+		/// </summary>
+		public bool IsAvailable
+		{
+			get
+			{
+				foreach (ref readonly var sample in Now.AsSpan())
+				{
+					if (sample.IsAvailable)
+					{
+						return true;
+					}
+				}
+
+				return false;
+			}
+		}
 	}
 
 	private readonly ImmutableArray<Device> _Joysticks;
@@ -116,7 +133,7 @@ internal sealed class TelemetryControls
 	public bool HasReaders { get; }
 
 	/// <summary>
-	/// The last <see cref="Read"/> gave a button as pressed that is up again, because it was down in
+	/// The last <see cref="Read(RuntimeTraceFrame)"/> gave a button as pressed that is up again, because it was down in
 	/// between. Reading once more, even the same frame, takes it back.
 	/// </summary>
 	public bool HasTaps { get; private set; }
@@ -327,10 +344,12 @@ internal sealed class TelemetryControls
 	private void WriteList(Utf8JsonWriter json, ReadOnlySpan<byte> name, Device device, RuntimeControlKind kind)
 	{
 		json.WriteStartArray(name);
-		for (var index = 0; index < device.Controls.Length && device.IsAvailable; index++)
+		var count = device.IsAvailable ? device.Controls.Length : 0;
+		for (var index = 0; index < count; index++)
 		{
 			var sample = device.Now[index];
-			if (device.Controls[index].Kind != kind || !_IsFull && sample == device.Sent[index])
+			// One that isn't there is only named once, to take its value back.
+			if (device.Controls[index].Kind != kind || (_IsFull ? !sample.IsAvailable : sample == device.Sent[index]))
 			{
 				continue;
 			}
@@ -346,6 +365,9 @@ internal sealed class TelemetryControls
 			json.WriteRawValue(device.Names[index], skipInputValidation: true);
 			switch (kind)
 			{
+				case RuntimeControlKind.Axis when !sample.IsAvailable:
+					json.WriteNull("raw"u8);
+					break;
 				case RuntimeControlKind.Axis:
 					json.WriteNumber("raw"u8, sample.Value);
 					json.WriteNumber("rawMin"u8, sample.Min);

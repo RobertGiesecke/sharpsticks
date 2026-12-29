@@ -28,7 +28,7 @@ public partial class Editor
 		Order = (first, second, remember) => PrecedenceAsync(first, second, json => json.WriteBoolean("remember", remember)),
 		Forget = (first, second) => PrecedenceAsync(first, second, static json => json.WriteBoolean("forget", true)),
 		Automatic = AutomaticAsync,
-		ShowSettings = ShowSettings,
+		ShowSettings = () => ShowSettingsAt("settings-order"),
 	};
 
 	/// <summary>What the header says in place of "Running" and "Not running". Null if one of those is right.</summary>
@@ -68,7 +68,25 @@ public partial class Editor
 	private void ShowSettingsAt(string section)
 	{
 		ShowSettings();
-		_FocusNext = () => ModeDom.Top(Js, section);
+		_FocusNext = () => { _Arriving = ModeDom.Arrive(Js, section) ? null : section; };
+	}
+
+	/// <summary>A section of the settings that a link led to before the app had answered what is in it.</summary>
+	private string? _Arriving;
+
+	private async void OnSettingsChanged()
+	{
+		if (_Arriving is not { } section)
+		{
+			return;
+		}
+
+		// The section draws itself for the same event.
+		await Task.Yield();
+		if (_Arriving == section && _ShowSettings && IsFocused("body, #frame"))
+		{
+			_Arriving = ModeDom.Arrive(Js, section) ? null : section;
+		}
 	}
 
 	private void ShowSettings()
@@ -80,6 +98,7 @@ public partial class Editor
 
 	private void CloseSettings()
 	{
+		_Arriving = null;
 		_ShowSettings = false;
 		StateHasChanged();
 	}
@@ -180,6 +199,12 @@ public partial class Editor
 				if (now == _FocusTold)
 				{
 					continue;
+				}
+
+				if (now.Item1 && _FocusTold is not { IsFocused: true } && _ShowSettings)
+				{
+					// The menu of the icon next to the clock has some of the settings too, and was perhaps just used.
+					_ = _App.Settings.ReloadAsync();
 				}
 
 				_FocusTold = now;

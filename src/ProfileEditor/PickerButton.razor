@@ -1,11 +1,12 @@
 @* A button that opens a picker. The question is put together when it is clicked, from the profile as it is then. *@
-<button type="button" class="@Class" id="@Id" title="@Title" aria-label="@Label" disabled="@Disabled" data-action="@Action" data-about="@About" @attributes="Cards?.On(Id, Of, CardOn.Button, Origin)" @onclick="() => _Dialog.Open(Page(), Then)">@ChildContent</button>
+<button type="button" class="@Class" id="@Id" title="@Title" aria-label="@Label" disabled="@Disabled" data-action="@Action" data-about="@About" aria-invalid="@Fields?.Invalid(Id)" @attributes="Cards?.On(Id, Of, CardOn.Button, Origin)" @onclick="() => _Dialog.Open(Page(), Then)">@ChildContent</button>
 <PickerDialog @ref="_Dialog"/>
 
 @code {
 	private PickerDialog _Dialog = null!;
 
 	[CascadingParameter] public ControlCards? Cards { get; set; }
+	[CascadingParameter] public ProblemFields? Fields { get; set; }
 
 	/// <summary>Also where the focus goes back to, so it stays the same when the choice changes the button.</summary>
 	[Parameter, EditorRequired] public string Id { get; set; } = null!;

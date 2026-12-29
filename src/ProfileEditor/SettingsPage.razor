@@ -6,7 +6,8 @@
 		<span class="pf-actions"><button class="q" id="settings-close" data-action="Close the settings" title="Back to the profile. (Esc)" @onclick="OnClose">Close</button></span>
 	</div>
 	<div class="settings-body">
-		@* Each section is one setting, or one group of them, with a heading that the search finds. Add new ones here. *@
+		@* Each section is one setting, or one group of them, with a heading that the search finds. Add new ones here. Two columns side by side where the window has the room, the second below the first where it doesn't. *@
+		<div class="settings-column">
 		<section class="settings-section" id="settings-order" aria-labelledby="settings-order-title">
 			<h2 id="settings-order-title">Which profile goes first</h2>
 			<p class="d">Two profiles that start with the same program want to run at the same moment. You are asked once which one goes first, and the answer is kept here.</p>
@@ -35,9 +36,13 @@
 				<p id="settings-manual">A profile was started by hand, so programs start none until it is stopped. <button class="q" id="settings-automatic" title="Programs start and stop the profiles again." @onclick="Commands.Automatic">Automatic</button></p>
 			}
 		</section>
+		<SettingsLogin/>
 		<SettingsVersions/>
+		</div>
+		<div class="settings-column">
 		<SettingsCode/>
 		<SettingsPrograms/>
+		</div>
 	</div>
 	@ChildContent
 </div>

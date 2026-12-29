@@ -68,7 +68,7 @@ async function keep(file, maxSide, maxBytes) {
 
 /**
  * Takes the pictures that are dropped on the page, pasted, or chosen with the file field, and tells the pane
- * about each one. Returns what ends that.
+ * about each one, and how much room there is for pictures. Returns what ends that.
  */
 export function watch(pane, field, dotnet, maxSide, maxBytes) {
     const isPictures = (data) => !!data && [...data.items].some((item) => item.kind === 'file')
@@ -118,6 +118,12 @@ export function watch(pane, field, dotnet, maxSide, maxBytes) {
         field.value = '';
         take(files);
     };
+    const sizes = new ResizeObserver((entries) => {
+        const { width, height } = entries[entries.length - 1].contentRect;
+        if (!stopped && width > 0 && height > 0) {
+            dotnet.invokeMethodAsync('OnSize', width, height);
+        }
+    });
     document.addEventListener('dragover', over);
     document.addEventListener('dragleave', leave);
     document.addEventListener('drop', drop);
@@ -128,9 +134,18 @@ export function watch(pane, field, dotnet, maxSide, maxBytes) {
         allow(value) {
             allowed = value;
         },
+        // The part with the pictures is a new element each time the pane is unfolded.
+        measure(id) {
+            sizes.disconnect();
+            const part = document.getElementById(id);
+            if (part) {
+                sizes.observe(part);
+            }
+        },
         stop() {
             stopped = true;
             allowed = false;
+            sizes.disconnect();
             document.removeEventListener('dragover', over);
             document.removeEventListener('dragleave', leave);
             document.removeEventListener('drop', drop);

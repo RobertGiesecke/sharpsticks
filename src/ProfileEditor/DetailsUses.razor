@@ -32,12 +32,12 @@
 			var id = $"{ElementId}-{route.Id}";
 			@if (route.Id == RouteId)
 			{
-				<span class="d nm" data-use="@route.Id" title="@line"><UseText Work="Work" Text="@line" ModeId="@route.Layer" End="ends"/> (this route)</span>
+				<span class="d nm" data-use="@route.Id" title="@text.WithAll(line, route)"><UseText Work="Work" Text="@line" ModeId="@route.Layer" End="ends"/> (this route)</span>
 			}
 			else
 			{
 				<div class="with-links use-line">
-					<a class="q nm" data-use="@route.Id" id="@id" href="@Cards?.Href(new Place { Profile = Work.ProfileId, Mode = route.Layer, Route = route.Id })" draggable="false" title="Go to this route." data-action="@($"Go to route {line}")"
+					<a class="q nm" data-use="@route.Id" id="@id" href="@Cards?.Href(new Place { Profile = Work.ProfileId, Mode = route.Layer, Route = route.Id })" draggable="false" title="@(text.Also(route) is { } also ? $"Go to this route. {also}." : "Go to this route.")" data-action="@($"Go to route {line}")"
 					   @attributes="Cards?.On(id, ends, CardOn.Focus | CardOn.Keys)" @onclick="args => Cards!.FollowAsync(args, () => Go(route))"><UseText Work="Work" Text="@line" ModeId="@route.Layer" End="ends"/></a>
 					<ControlLink End="ends" IsIcon="true"/>
 				</div>

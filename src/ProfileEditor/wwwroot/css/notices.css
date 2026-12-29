@@ -2,6 +2,8 @@
 /* A route that waits for a device: the line in its details. */
 .ss .wait { display: flex; align-items: center; gap: 6px; padding: 6px 12px; color: var(--bad); }
 .ss .wait > span { flex: 1; }
+/* In the details of a state, which have their own edge. */
+.ss .axis-details > .wait { padding: 0; }
 .ss .wait > .b { flex: none; color: var(--tx); }
 
 /* At the lower right, over the details. It is the last thing in that pane and stays at its lower edge, so the pane has
@@ -12,6 +14,10 @@
 /* Buttons with long names go below the text, so that it always has room. */
 .ss .toast { pointer-events: auto; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 10px; background: var(--up); border: 1px solid var(--bad); border-radius: 4px; box-shadow: 0 8px 24px rgba(0, 0, 0, .35); }
 .ss .toast.done { border-color: var(--live); }
+/* A question is no failure. */
+.ss .toast.ask { border-color: var(--dim); }
+/* Without a profile there is no details pane to carry them. Above the window that asks for a profile, which opens by itself then. */
+.ss .toasts-alone { position: fixed; right: 0; bottom: 0; z-index: 9; }
 .ss .toast-text { flex: 1 1 180px; min-width: 0; overflow-wrap: anywhere; }
 .ss .toast-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 6px; margin-left: auto; }
 .ss .toast .b, .ss .toast .q { flex: none; }

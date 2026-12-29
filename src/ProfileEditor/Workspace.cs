@@ -4,6 +4,16 @@ using SharpSticks.Profiles;
 
 namespace SharpSticks.ProfileEditor;
 
+/// <summary>A sentence about the last change or command. Each one is a new instance, also with the same text.</summary>
+public sealed class WorkNotice
+{
+	public required string Text { get; init; }
+	public required NoticeKind Kind { get; init; }
+
+	/// <summary>Null for no text.</summary>
+	public static WorkNotice? Of(string? text, NoticeKind kind = NoticeKind.Done) => text is null ? null : new() { Text = text, Kind = kind };
+}
+
 /// <summary>
 /// The profile being edited. Every change goes through <see cref="Edit"/>, so that undo, the
 /// problems and the number of changes to apply stay right.
@@ -61,7 +71,30 @@ public sealed class Workspace
 	{
 		Activation = activation;
 		Revision = revision ?? Revision;
+		if (!KnowsWindowInFront)
+		{
+			// Whether it pauses is what one of the warnings is about.
+			Problems = Find(Document);
+		}
+
 		Changed?.Invoke();
+	}
+
+	/// <summary>
+	/// False where the app says that this PC doesn't tell which window is in front, as with Wayland. What asks for a
+	/// program in front then has a warning among the <see cref="Problems"/>, which is not in the profile.
+	/// </summary>
+	public bool KnowsWindowInFront { get; private set; } = true;
+
+	public void SetKnowsWindowInFront(bool knows)
+	{
+		if (knows != KnowsWindowInFront)
+		{
+			KnowsWindowInFront = knows;
+			_CheckedApplied = null;
+			Problems = Find(Document);
+			Changed?.Invoke();
+		}
 	}
 	public ProfileDocument Document { get; private set; }
 	public ImmutableArray<ProfileProblem> Problems { get; private set; } = [];
@@ -69,10 +102,7 @@ public sealed class Workspace
 	public string? RouteId { get; private set; }
 
 	/// <summary>What the last change did besides what was asked for. Gone with the next change, undo or Apply.</summary>
-	public string? Notice { get; private set; }
-
-	/// <summary>The <see cref="Notice"/> is about new problems, so it leads to their list.</summary>
-	public bool NoticeAsks { get; private set; }
+	public WorkNotice? Notice { get; private set; }
 
 	/// <summary>
 	/// The part of the selected route's modifier that was asked for with the last selection. A new instance each
@@ -162,7 +192,7 @@ public sealed class Workspace
 	/// <param name="change">Returns the changed document, or the same one to change nothing.</param>
 	/// <param name="key">Changes in a row with the same key are one step for undo, such as one drag.</param>
 	/// <param name="describe">Gets the profile before and after, and returns the <see cref="Notice"/>.</param>
-	/// <param name="asks">See <see cref="NoticeAsks"/>.</param>
+	/// <param name="asks">The notice is about new problems, so it is shown with a button that leads to their list.</param>
 	public void Edit(Func<ProfileDocument, ProfileDocument> change, string? key = null, Func<ProfileDocument, ProfileDocument, string?>? describe = null,
 		bool asks = false)
 	{
@@ -172,8 +202,7 @@ public sealed class Workspace
 			return;
 		}
 
-		Notice = describe?.Invoke(Document, next);
-		NoticeAsks = asks;
+		Notice = WorkNotice.Of(describe?.Invoke(Document, next), asks ? NoticeKind.Ask : NoticeKind.Done);
 		if (key is null || key != _LastKey)
 		{
 			_Undo.Add(new(Document, IsForeign: false));
@@ -350,7 +379,7 @@ public sealed class Workspace
 		SetApplied(revision, stored);
 		if (notice is not null)
 		{
-			(Notice, NoticeAsks) = (notice, false);
+			Notice = WorkNotice.Of(notice);
 		}
 
 		Changed?.Invoke();
@@ -412,10 +441,12 @@ public sealed class Workspace
 		}
 	}
 
-	/// <summary>Shows a message in the header, or none.</summary>
-	public void Say(string? message)
+	/// <summary>Shows a message as a notice, or none.</summary>
+	/// <param name="message">Whole sentences.</param>
+	/// <param name="kind">A failure stays until it is closed, and what was done leaves by itself.</param>
+	public void Say(string? message, NoticeKind kind = NoticeKind.Done)
 	{
-		(Notice, NoticeAsks) = (message, false);
+		Notice = WorkNotice.Of(message, kind);
 		Changed?.Invoke();
 	}
 
@@ -439,7 +470,10 @@ public sealed class Workspace
 	{
 		try
 		{
-			return WithoutPending(ProfileValidator.Validate(SharedDevices.Load(document), Kinds));
+			var problems = WithoutPending(ProfileValidator.Validate(SharedDevices.Load(document), Kinds, KnowsWindowInFront));
+
+			// How the profile starts is not in the document here (Activation).
+			return FocusWarnings.OfStart(Activation, KnowsWindowInFront) is { } pause ? problems.Insert(0, pause) : problems;
 		}
 		catch (ProfileException exception)
 		{
@@ -465,7 +499,15 @@ public sealed class Workspace
 /// <summary>An inherited route that doesn't work in this mode, because of a nearer route or a block.</summary>
 /// <param name="SameOutput">It is replaced because of its output; otherwise by name or because of its input.</param>
 /// <param name="WasBlocked">A mode in between had already blocked it.</param>
-public sealed record HiddenRoute(RouteLine Line, LayerDto From, bool SameOutput = false, bool WasBlocked = false);
+public sealed record HiddenRoute(RouteLine Line, LayerDto From, bool SameOutput = false, bool WasBlocked = false)
+{
+	/// <summary>The row is a block of this very route. Nothing took its place then.</summary>
+	public bool IsBlock { get; init; }
+
+	/// <summary>What the list says after the struck-out route.</summary>
+	/// <param name="mode">The name of <see cref="From"/>.</param>
+	public string Why(string mode) => SameOutput ? "hidden, same output" : IsBlock ? $"blocked, from {mode}" : $"replaced from {mode}";
+}
 
 /// <summary>One line of the route list of a mode.</summary>
 /// <param name="From">The mode an inherited route or block comes from. Null for the mode's own.</param>
@@ -526,7 +568,7 @@ public static class ModeRoutes
 			if (reason.Block is { } block)
 			{
 				var row = new ModeRoute(line, reason.Distance == 0 ? null : reason.Layer) { Block = block };
-				row.Hides.Add(new(line, status.From));
+				row.Hides.Add(new(line, status.From) { IsBlock = true });
 				Add(row);
 			}
 			else if (reason.By is { } by && rows.TryGetValue(by, out var owner))
@@ -561,7 +603,11 @@ public static class ModeRoutes
 /// <param name="Scaled">After scale and offset. This goes into the curve.</param>
 /// <param name="Curved">What comes out of the curve. NaN if the modifier can't be worked out in the page.</param>
 /// <param name="Output">What the game receives.</param>
-public readonly record struct AxisStages(double Raw, double Normalized, double Scaled, double Curved, double Output);
+public readonly record struct AxisStages(double Raw, double Normalized, double Scaled, double Curved, double Output)
+{
+	/// <summary>Of an input that nobody knows the position of.</summary>
+	public static AxisStages Unknown => new(double.NaN, double.NaN, double.NaN, double.NaN, double.NaN);
+}
 
 public static class AxisMath
 {

@@ -69,6 +69,42 @@ public sealed class EditorSettingsTests : IDisposable
 	}
 
 	[Fact]
+	public void StartAtLogin_IsWhatTheSystemSays_AndIsSetThere()
+	{
+		// As the menu of the icon does it: both read the same place, so neither can say something else.
+		var login = new StartAtLoginFile(Path.Combine(_Home, "login"));
+		using var session = new EditorSession(_Store, "secret") { Services = new() { Settings = new SettingsForEditor(_Store.Settings, OwnFolder, new(_Programs, static () => []), login) } };
+		session.Handle("""{ "type": "hello", "id": 1, "protocol": 1, "token": "secret" }""");
+		JsonNode Ask(string type, JsonNode? on = null) => JsonNode.Parse(session.Handle(new JsonObject { ["type"] = type, ["id"] = 2, ["on"] = on }.ToJsonString()))!;
+
+		Assert.False(Ask("settings.get")["login"]!.GetValue<bool>());
+		Assert.True(Ask("settings.login", true)["login"]!.GetValue<bool>());
+		Assert.True(login.IsEnabled);
+		Assert.Equal("request.invalid", Ask("settings.login", "yes")["code"]!.GetValue<string>());
+
+		// Changed by the menu meanwhile.
+		login.IsEnabled = false;
+		Assert.False(Ask("settings.get")["login"]!.GetValue<bool>());
+	}
+
+	[Fact]
+	public void WhereTheAppDoesNotStartAtLogin_ThePageIsNotToldAndCanNotSetIt()
+	{
+		Assert.Null(Ask("settings.get")["login"]);
+		Assert.Equal("settings.login", Ask("settings.login", "on", true)["code"]!.GetValue<string>());
+	}
+
+	[Theory]
+	[InlineData(@"C:\Users\me\sharpsticks\packages", @"C:\Users\me\sharpsticks", @"\packages")]
+	[InlineData("/home/me/.local/share/sharpsticks/packages", "/home/me/.local/share/sharpsticks", "/packages")]
+	[InlineData(@"D:\feed\", @"D:", @"\feed\")]
+	[InlineData("packages", "", "packages")]
+	[InlineData(@"C:\", "", @"C:\")]
+	[InlineData(@"C:\tools\A program with a very long name for its file.exe", @"C:\tools\A program with a ver", "y long name for its file.exe")]
+	public void APath_IsCutBeforeItsLastName_SoThatTheMiddleGivesWay(string path, string head, string tail) =>
+		Assert.Equal((head, tail), PathParts.Split(path));
+
+	[Fact]
 	public void TheCommandForCode_StartsWithAProgramThatIsThere()
 	{
 		var program = Path.Combine(Folder("an editor", "editor.exe"), "editor.exe");

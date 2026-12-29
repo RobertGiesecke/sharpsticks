@@ -461,7 +461,7 @@ public sealed class EditorSessionListenTests
 		public readonly List<string> Calls = [];
 		public Action<string>? Send;
 
-		public void Start(object receiver, ImmutableArray<RuntimeControlKind> accept, Action<string> send)
+		public void Start(object receiver, ImmutableArray<RuntimeControlKind> accept, Action<string> send, IgnoredHardware? ignored = null)
 		{
 			Calls.Add($"start {string.Join(',', accept)}");
 			Send = send;
@@ -595,7 +595,7 @@ public sealed class EditorSessionListenTests
 	{
 		var stick = new FakeJoystickDevice(1, "Stick", [Axis.X]);
 		var closed = new ManualResetEventSlim();
-		using var listener = new LocalListener(accept => (new ListenLoop("windows", [stick], null, null, accept), closed.Set));
+		using var listener = new LocalListener((accept, _) => (new ListenLoop("windows", [stick], null, null, accept), closed.Set));
 		var sent = new System.Collections.Concurrent.BlockingCollection<JsonElement>();
 		var receiver = new object();
 
@@ -610,7 +610,7 @@ public sealed class EditorSessionListenTests
 		Assert.False(listener.Stop(receiver));
 		Assert.False(listener.Restart(receiver));
 
-		using var broken = new LocalListener(static _ => throw new IOException("No device can be opened."));
+		using var broken = new LocalListener(static (_, _) => throw new IOException("No device can be opened."));
 		broken.Start(receiver, [RuntimeControlKind.Button], message => sent.Add(Json(message)));
 		var ended = Take();
 		Assert.Equal(("listen.ended", "failed", "No device can be opened."),

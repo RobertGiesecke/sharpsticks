@@ -98,7 +98,7 @@ public sealed class CustomCode(HostConnection host, Workspace work, Func<Task> f
 		var packages = string.Join(" and ", _Replaced.Select(static package => $"{package.Id} {package.Version}"));
 		work.Say(_Replaced.Length == 1
 			? $"This version ran with {packages}, which isn’t on this PC anymore. The current one is used."
-			: $"This version ran with {packages}, which aren’t on this PC anymore. The current ones are used.");
+			: $"This version ran with {packages}, which aren’t on this PC anymore. The current ones are used.", NoticeKind.Bad);
 	}
 
 	/// <summary>Which programs can open the code. Not needed for anything else, so nobody waits for it.</summary>
@@ -637,13 +637,13 @@ public sealed class CustomCode(HostConnection host, Workspace work, Func<Task> f
 				}
 			});
 			work.Say(Text(reply, "place") is { } place && await copyAsync(place)
-				// First what the user has to do something with: the header cuts long texts off.
+				// First what the user has to do something with.
 				? $"Path and line copied. {file} opens in {program.Name}."
 				: $"{file} opens in {program.Name}.");
 		}
 		catch (HostException exception)
 		{
-			work.Say(exception.Message);
+			work.Say(exception.Message, NoticeKind.Bad);
 		}
 		catch (Exception exception) when (IsClosed(exception))
 		{

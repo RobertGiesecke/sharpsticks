@@ -1,6 +1,14 @@
 /* Styles of this pane only. Shared classes are in app.css. */
-.ss .ctl-devices { display: flex; gap: 4px; margin-left: 8px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
-.ss .ctl-devices .b { flex: none; }
+/* Every device keeps its button. When they don't fit beside the tabs, they get a line of their own, or two. Only a name that is very long by itself
+   ends early. */
+.ss main > .h:has(> .ctl-devices) { height: auto; min-height: 28px; flex-wrap: wrap; row-gap: 3px; padding-block: 1px; }
+@media (min-width: 1441px) { .ss .ctl-devices { margin-left: 8px; } }
+.ss .ctl-devices { display: flex; flex-wrap: wrap; gap: 3px 4px; min-width: 0; flex: 0 1 auto; }
+.ss .ctl-devices .b { flex: none; max-width: min(200px, 100%); overflow: hidden; text-overflow: ellipsis; }
+/* A very long name counts as 200 pixels for where the line ends, and takes what is left of it. */
+@supports (flex-basis: calc-size(max-content, size)) {
+	.ss .ctl-devices .b { flex: 1 1 calc-size(max-content, min(size, 200px)); max-width: max-content; }
+}
 .ss .ctl-devices .b.ctl-drop { box-shadow: inset 2px 0 var(--ac); }
 .ss .ctl-scopes { gap: 4px; font-weight: 400; }
 .ss .ctl-scopes > .d { margin-right: 4px; }
@@ -10,7 +18,19 @@
 /* The columns with text share the width by what they need, as in the list of routes (routes.css). */
 .ss .row.ctl { --room: (100% - 160px); grid-template-columns: 52px minmax(min(var(--m1), var(--room) / 3), var(--w1)) minmax(min(var(--m2), var(--room) / 3), var(--w2)) 14px minmax(min(var(--m3), var(--room) / 3), var(--w3)) 44px; min-height: 28px; }
 .ss .row.ctl .f { height: 22px; margin: 2px 0 2px -7px; width: calc(100% + 7px); }
-.ss .ctl-bar { height: 6px; background: var(--up); border: 1px solid var(--line); }
+/* The device in front of the name of what a control does gives way first: often it is the same in all rows. */
+.ss .ctl-use { display: flex; }
+.ss .ctl-use > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
+.ss .ctl-use > .ctl-use-device { flex: 0 9999 auto; }
+/* The columns behind it are empty in most rows, and nothing is cut while there is room in them. */
+.ss .row.ctl > .right { grid-row: 1; grid-column: -2; }
+.ss .row.ctl:not(:has(> .right > *, > .ctl-pic > *)) > .ctl-arrow + .nm { grid-row: 1; grid-column: 5 / -1; }
+/* Its empty cell would begin a second line and push the text up. */
+.ss .row.ctl:not(:has(> .right > *, > .ctl-pic > *)) > .ctl-pic { display: none; }
+/* Without a use there is no arrow either. */
+.ss .row.ctl > .ctl-arrow { grid-row: 1; grid-column: 4; }
+.ss .row.ctl:has(> .ctl-arrow:empty) > .nm:nth-child(3) { grid-row: 1; grid-column: 3 / 5; }
+.ss .ctl-bar { height: 6px; background: var(--rest); border: 1px solid var(--rest-line); }
 /* The controls of a device that is not connected: there, as the profile has them, and they report nothing. */
 .ss .row.ctl.gone > :not(.right) { opacity: .55; }
 .ss .ctl-empty { margin: 0; padding: 14px 10px; }

@@ -4,10 +4,17 @@
 .ss header .places .b:last-child { padding: 0 3px; }
 .ss header .places svg { display: block; }
 .ss header .b, .ss header .q { flex: none; }
-/* Of the texts in the header, the notice gives way first: all of it is in its tooltip, and it goes away. */
-.ss header #notice { flex: 0 100 auto; min-width: 100px; }
-/* When the header is full, the search gives its room to the names first, and only then are they cut off. */
-.ss header .search-open { flex: 0 1000 340px; min-width: 172px; margin: 0 auto; text-align: left; color: var(--dim); }
+/* When the header is full, one thing after the other gives way, and the names of the profile and the branch last: the
+   search down to its two words, then what is said in a sentence, then the state of the run. Only
+   when all of them are as small as they get is a name cut off. The numbers are that far apart so that an earlier one
+   is at its end before a later one has lost a hundredth of a pixel: text is cut as soon as it is any wider than its box. */
+.ss header .pp-name { flex-shrink: 1; }
+.ss header #run-state { flex: 0 30000 auto; min-width: 0; }
+.ss header #others, .ss header #unsaved, .ss header #custom-state.nm { flex: 0 1000000000 auto; min-width: 0; }
+.ss header .search-open { flex: 0 100000000000000 340px; min-width: 172px; margin: 0 auto; text-align: left; color: var(--dim); container-type: inline-size; overflow: hidden; }
+/* The keys are in its tooltip too. Without room for them they would go below the words. */
+@container (max-width: 204px) { .ss header .search-open .m { display: none; } }
+@container (max-width: 112px) { .ss header .search-open .search-rest { display: none; } }
 .ss header .search-open .m { float: right; }
 
 /* Above everything that a pane puts on top of itself. */

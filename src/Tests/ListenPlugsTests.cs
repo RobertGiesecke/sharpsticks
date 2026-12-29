@@ -86,6 +86,35 @@ public sealed class ListenPlugsTests : IDisposable
 	}
 
 	[Fact]
+	public void AnIgnoredDevice_IsNeverOpened_AlsoWhenItComesLater()
+	{
+		using var board = new FakePlugBoard();
+		board.Add("Left stick", Stick);
+		board.Add("Pedals", Pedals);
+		using var plugs = new ListenPlugs<FakeJoystickDevice>(board, Settle) { Ignored = new() { Ignored = [new() { ProductName = "Pedals", ProductGuid = Pedals }] } };
+		var loop = new ListenLoop("windows", [..plugs.Open()], null, null, [RuntimeControlKind.Button]);
+		Assert.Equal("Left stick", Assert.Single(plugs.Devices).Name);
+
+		// Another one arrives, and the look at what is there leaves the ignored one alone.
+		board.Add("Box", ProductGuidEncoder.Encode(0x1111, 0x2222));
+		plugs.Update(loop, Zero);
+		Assert.True(plugs.Update(loop, Settle));
+		Assert.Equal(["Box", "Left stick"], plugs.Devices.Select(static device => device.Name).Order());
+	}
+
+	[Fact]
+	public void OfTwoOfOneProduct_OnlyTheIgnoredOneIsLeftOut()
+	{
+		InputDeviceIdentity One(int number) => new() { ProductName = "Stick", ProductGuid = Stick, InstanceGuid = new(number, 0, 0, new byte[8]) };
+		var ignored = IgnoredHardware.Parse(new IgnoredHardware { Used = [One(1)], Ignored = [One(2)] }.ToJson())!;
+		Assert.Equal([One(1)], ignored.Without([One(2), One(1)], static device => device));
+
+		// The used one was plugged in elsewhere and has another instance now. A start would take it, so it isn't the ignored one.
+		Assert.Equal([One(3)], ignored.Without([One(3)], static device => device));
+		Assert.Equal([One(3)], ignored.Without([One(3), One(2)], static device => device));
+	}
+
+	[Fact]
 	public void APressAtTheMomentTheNewDeviceIsSaid_Counts()
 	{
 		Run(200);
@@ -184,7 +213,7 @@ public sealed class ListenPlugsTests : IDisposable
 	[Fact]
 	public void ThePage_KeepsWhatItHeard_WhenTheDevicesChange()
 	{
-		using var client = new ListenClient(new HostConnection(), static () => false);
+		using var client = new ListenClient(new HostConnection(), static () => PageFocus.Away);
 		Run(200);
 		_Left.Device.PressButton(1);
 		Run(100);

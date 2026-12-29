@@ -1,7 +1,9 @@
 using System.Buffers;
+using System.Diagnostics;
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using SharpSticks.InputSynthesis.Mouse;
 
 namespace SharpSticks.App;
@@ -22,7 +24,7 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 	private readonly Dictionary<object, CancellationTokenSource> _Running = new(ReferenceEqualityComparer.Instance);
 	private readonly Stopwatch _Clock = Stopwatch.StartNew();
 
-	/// <summary>Whether the values are those of a profile that runs, see <see cref="SimulatedRun"/>.</summary>
+	/// <summary>Whether the values are those of a profile that runs, see <c>SimulatedRun</c>.</summary>
 	public static bool SimulatesRun => Environment.GetEnvironmentVariable(Variable) is "1" or "blend";
 
 	/// <summary>Null unless the environment asks for it.</summary>
@@ -37,7 +39,14 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 	private bool IsWatch { get; init; }
 
 	/// <summary>Says which devices are pulled out. Null: none ever is.</summary>
-	public SimulatedPlugs? Plugs { get; set; }
+	public SimulatedPlugs? Plugs
+	{
+		get;
+		set => (field, MissingOf) = (value, value is null ? null : value.Missing);
+	}
+
+	/// <summary>The devices of a profile that are pulled out right now. Comes with <see cref="Plugs"/>; set alone by a test.</summary>
+	internal Func<string, ImmutableHashSet<string>>? MissingOf { get; set; }
 
 	/// <summary>The real source doesn't send the position of a blended curve yet, so this one only does when asked with "blend".</summary>
 	private bool SendsBlend { get; init; }
@@ -121,6 +130,8 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 				}
 
 				layer = now;
+				var missing = MissingOf?.Invoke(profileId);
+				simulation.Lose(missing ?? [], time.TotalSeconds);
 				var changed = new List<(string Id, Sample Sample)>();
 				foreach (var id in routes)
 				{
@@ -146,7 +157,6 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 				{
 					var isFull = sentControls.Count == 0;
 					var moved = new List<(SimulatedControl Control, int Value)>();
-					var missing = Plugs?.Missing(profileId);
 					foreach (var control in simulation.Controls)
 					{
 						var value = control.Device is { } device && missing?.Contains(device) == true ? Unavailable : simulation.At(control, time.TotalSeconds);
@@ -178,7 +188,14 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 	{
 		try
 		{
-			return store.Read(profileId) is { } text ? new(ProfileJson.Parse(text), IsWatch, SimulatedBuilds.KindsFromEnvironment()) : null;
+			if (store.Read(profileId) is not { } text)
+			{
+				return null;
+			}
+
+			// The routes read the devices as they are in effect, not what the profile has otherwise than the library.
+			var profile = LoadedProfile.FromDocument(ProfileJson.Parse(text), store.ReadDeviceFile);
+			return new(profile.Document with { DeviceFile = null, Devices = profile.Devices }, IsWatch, SimulatedBuilds.KindsFromEnvironment());
 		}
 		catch (ProfileException)
 		{
@@ -485,6 +502,7 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 
 		private const int MinButtons = 32;
 		private const double SecondsPerControl = 2.0;
+		private const int MostNested = 8;
 
 		// Not empty if the controls move one after the other: the control of each step.
 		private readonly ImmutableArray<SimulatedControl> _Steps = [];
@@ -496,6 +514,130 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 		public ImmutableArray<SimulatedControl> Controls { get; }
 
 		private readonly CustomKinds _Kinds;
+
+		/// <summary>
+		/// The devices that are pulled out right now. As in a real profile, such a device counts as let go: its buttons
+		/// are released and its axes are in neutral. Nothing is read from it, so its routes have no raw value.
+		/// </summary>
+		private ImmutableHashSet<string> _Lost = [];
+
+		// Since when. A toggle stays as it was then.
+		private readonly Dictionary<string, double> _LostAt = new(StringComparer.OrdinalIgnoreCase);
+
+		/// <param name="devices">Those that are pulled out now.</param>
+		/// <param name="seconds">The time of this look.</param>
+		public void Lose(ImmutableHashSet<string> devices, double seconds)
+		{
+			if (ReferenceEquals(devices, _Lost))
+			{
+				return;
+			}
+
+			_Lost = devices;
+			foreach (var back in _LostAt.Keys.Where(device => !devices.Contains(device)).ToArray())
+			{
+				_LostAt.Remove(back);
+			}
+
+			foreach (var device in devices)
+			{
+				_LostAt.TryAdd(device, seconds);
+			}
+		}
+
+		private bool IsLost(string? device) => device is not null && _LostAt.ContainsKey(device);
+
+		/// <summary>
+		/// What the profile reads and the device is known not to have. It counts as let go, as on a lost device. Whatever
+		/// else the device isn't known to have moves all the same, see <see cref="Controls"/>.
+		/// </summary>
+		private readonly HashSet<SimulatedControl> _Lacking = [];
+
+		private bool IsLacking(SimulatedControl control) =>
+			_Lacking.Count > 0 && control.Device is { } device && _Lacking.Contains(control with { Device = device.ToLowerInvariant() });
+
+		private void FindLacking(JsonNode? node)
+		{
+			if (node is JsonArray array)
+			{
+				foreach (var item in array)
+				{
+					FindLacking(item);
+				}
+			}
+
+			if (node is not JsonObject found)
+			{
+				return;
+			}
+
+			if (found["device"] is JsonValue name && name.TryGetValue(out string? alias) && _Document.Devices?.GetValueOrDefault(alias)?.Identities?.Values.FirstOrDefault() is { } identity)
+			{
+				var key = alias.ToLowerInvariant();
+				if (found["axis"] is JsonValue axisName && axisName.TryGetValue(out string? text) && Enum.TryParse<Axis>(text, ignoreCase: true, out var axis)
+				    && identity.Axes is { IsDefaultOrEmpty: false } axes && !axes.Contains(axis))
+				{
+					_Lacking.Add(new(key, Axis: axis));
+				}
+
+				if (found["button"] is JsonValue buttonNumber && buttonNumber.TryGetValue(out int button) && button > identity.ButtonCount)
+				{
+					_Lacking.Add(new(key, Button: button));
+				}
+
+				if (found["hat"] is JsonValue hatNumber && hatNumber.TryGetValue(out int hat) && hat > identity.HatCount)
+				{
+					_Lacking.Add(new(key, Hat: hat));
+				}
+			}
+
+			foreach (var (_, value) in found)
+			{
+				FindLacking(value);
+			}
+		}
+
+		/// <summary>The lost device that something reads, also through states. Not through a toggle, which keeps its value.</summary>
+		private string? LostDeviceOf(object? source, int depth = 0)
+		{
+			if (_LostAt.Count == 0 && _Lacking.Count == 0 || depth >= MostNested)
+			{
+				return null;
+			}
+
+			SimulatedControl? control = source switch
+			{
+				DeviceAxisSourceDto axis => new(axis.Device, Axis: axis.Axis),
+				DeviceButtonSourceDto button => new(button.Device, Button: button.Button),
+				HatSourceDto hat => new(hat.Device, Hat: hat.Hat),
+				_ => null,
+			};
+			return control is { Device: { } device } read ? IsLost(device) || IsLacking(read) ? device : null
+				: source is ComputedButtonSourceDto { Source: var id } ? LostDeviceOf(id, depth + 1)
+				: null;
+		}
+
+		private string? LostDeviceOf(string state, int depth) => _LostAt.Count == 0 && _Lacking.Count == 0 || _Document.Computed?.GetValueOrDefault(state) is not { Package: null } found ? null
+			: found.Type == BuiltInSources.AxisZone ? LostDeviceOf(BuiltInSources.AxisIn(found), depth)
+			: found.Type == BuiltInSources.ButtonState && !IsToggle(found) ? LostDeviceOf(BuiltInSources.ButtonIn(found), depth)
+			: null;
+
+		private static bool IsToggle(ComputedSourceDto state) => BuiltInSources.TextIn(state, BuiltInSources.Settings.How) == BuiltInSources.Settings.Toggle;
+
+		/// <summary>Where the profile says that the axis rests, -1 to 1. If it doesn't say, as <see cref="AxisBinding.Neutral"/>.</summary>
+		private double Rest(string device, Axis axis)
+		{
+			var neutral = _Document.Devices?.GetValueOrDefault(device)?.Axes?
+				.FirstOrDefault(entry => Enum.TryParse<Axis>(entry.Key, ignoreCase: true, out var known) && known == axis).Value?.Neutral;
+			return neutral switch
+			{
+				{ Kind: NeutralKind.Min } => -1.0,
+				{ Kind: NeutralKind.Max } => 1.0,
+				{ Kind: NeutralKind.Value, Value: { } value } => Math.Clamp(value, -1.0, 1.0),
+				null when axis is Axis.Slider1 or Axis.Slider2 => -1.0,
+				_ => 0.0,
+			};
+		}
 
 		public Simulation(ProfileDocument document, bool isOneByOne, CustomKinds kinds)
 		{
@@ -555,7 +697,8 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 			controls.AddRange((document.Computed ?? ImmutableSortedDictionary<string, ComputedSourceDto>.Empty)
 				.Where(static source => BuiltInSources.Find(source.Value.Type, source.Value.Package) is not null)
 				.Select(static source => new SimulatedControl(null, Computed: source.Key, IsButton: true)));
-			Controls = [..controls.Distinct()];
+			FindLacking(JsonNode.Parse(ProfileJson.Write(document)));
+			Controls = [..controls.Distinct().Where(control => !IsLacking(control))];
 			_Steps = isOneByOne ? [..steps] : [];
 			_Layers = document.Layers is { IsDefaultOrEmpty: false } layers ? layers : [new() { Id = LayerDto.MainId }];
 			foreach (var route in document.Routes ?? [])
@@ -678,7 +821,7 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 
 			Sample Button(ButtonSourceDto source)
 			{
-				var pressed = (source is HatSourceDto hat ? IsPressed(hat, seconds) : IsPressed(ControlOf(source), seconds)) ? 1.0 : 0.0;
+				var pressed = IsPressed(source, seconds) ? 1.0 : 0.0;
 				return new() { Active = isActive, Available = true, Normalized = pressed, Output = isActive ? pressed : null };
 			}
 
@@ -754,6 +897,11 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 		// -1 to 1. Routes of the same input get the same position.
 		private double Position(AxisSourceDto source, double seconds)
 		{
+			if (source is DeviceAxisSourceDto { Device: var alias, Axis: var held } && (IsLost(alias) || IsLacking(new(alias, Axis: held))))
+			{
+				return Rest(alias, held);
+			}
+
 			if (!_Steps.IsEmpty && source is DeviceAxisSourceDto { Axis: var axis } device)
 			{
 				var (step, progress) = StepAt(seconds);
@@ -769,7 +917,7 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 		public int At(SimulatedControl control, double seconds) => control.Computed is { } computed && IsMissing(computed) ? Unavailable
 			: control is { Computed: { } id, IsButton: false } ? (int)Math.Round(Normalized(new ComputedAxisSourceDto { Source = id }, seconds) * ComputedSteps)
 			: control is { Device: { } device, Axis: { } axis }
-			? (int)Raw(new DeviceAxisSourceDto { Device = device, Axis = axis }, seconds)!.Value
+			? Raw(new DeviceAxisSourceDto { Device = device, Axis = axis }, seconds) is { } raw ? (int)raw : Unavailable
 			: control is { Device: null, Axis: { } mouse } ? MouseCounts(mouse, seconds)
 			: control.Hat is not null ? (int)JoystickControls.HatValue(HatAt(control, seconds))
 			: IsPressed(control, seconds) ? 1 : 0;
@@ -792,21 +940,42 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 			_ => null,
 		};
 
-		// A device without anything to recognize it by stands for one that isn't connected.
-		private bool IsMissing(string computed) =>
-			_Document.Computed?.GetValueOrDefault(computed) is { } source && source.Settings.ToJsonString() is var text
+		// A device without anything to recognize it by stands for one that isn't connected. A state that reads a lost one is off and has no value.
+		private bool IsMissing(string computed) => LostDeviceOf(computed, 0) is not null
+			|| _Document.Computed?.GetValueOrDefault(computed) is { } source && source.Settings.ToJsonString() is var text
 			&& (_Document.Devices ?? ImmutableSortedDictionary<string, DeviceDto>.Empty)
 			.Any(device => device.Value.Identities is null or { IsEmpty: true } && text.Contains($"\"{device.Key}\"", StringComparison.OrdinalIgnoreCase));
 
 		private bool IsUncentered(string computed) =>
 			_Document.Computed?.GetValueOrDefault(computed) is { } source && _Kinds.Find(source.Type, source.Package)?.Schema.Centered == false;
 
+		private bool IsPressed(ButtonSourceDto source, double seconds, int depth = 0) => source switch
+		{
+			HatSourceDto hat => IsPressed(hat, seconds),
+			ProcessSourceDto program when _Steps.IsEmpty => IsProgram(program.Program, program.Condition == ProcessConditionKind.Running, seconds),
+			_ => IsPressed(ControlOf(source), seconds, depth),
+		};
+
+		/// <summary>A program runs for four of six seconds, and in the middle of that it is in front for two. So one in front always runs.</summary>
+		private bool IsProgram(string name, bool isRunning, double seconds)
+		{
+			var program = ProgramNames.Key(name).ToLowerInvariant();
+			var time = (seconds + Phase(program, program, static program => program)) % 6.0;
+			return isRunning ? time < 4.0 : time is >= 1.0 and < 3.0;
+		}
+
 		private bool IsPressed(SimulatedControl control, double seconds, int depth = 0)
 		{
-			if (control.Computed is { } id && depth < 8 && _Document.Computed?.GetValueOrDefault(id) is { } state
+			if (IsLost(control.Device) || IsLacking(control))
+			{
+				return false;
+			}
+
+			if (control.Computed is { } id && depth < MostNested && _Document.Computed?.GetValueOrDefault(id) is { } state
 			    && BuiltInSources.Find(state.Type, state.Package) is not null)
 			{
-				return IsOn(state, control, seconds, depth) != (state.Inverted ?? false);
+				// As in a real profile: pulling a cable presses nothing, so what reads a lost device is off, inverted or not.
+				return LostDeviceOf(id, depth) is null && IsOn(state, control, seconds, depth) != (state.Inverted ?? false);
 			}
 
 			if (_Steps.IsEmpty)
@@ -827,11 +996,12 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 					var value = Normalized(axis is DeviceAxisSourceDto known ? As(known, AxisReading.InModifier(_Document.Devices, known)) : axis, seconds);
 					return value >= Number(BuiltInSources.Settings.Min) && value <= Number(BuiltInSources.Settings.Max);
 				case BuiltInSources.ButtonState when BuiltInSources.ButtonIn(state) is { } button:
-					// Every second press of a toggle switches it off. Presses come every four seconds.
-					return BuiltInSources.TextIn(state, BuiltInSources.Settings.How) == BuiltInSources.Settings.Toggle
-						? seconds % 8.0 < 4.0
-						: button is HatSourceDto hat ? IsPressed(hat, seconds)
-						: IsPressed(ControlOf(button), seconds, depth + 1);
+					// Every second press of a toggle switches it off. Presses come every four seconds, as long as there is a button.
+					return IsToggle(state)
+						? (LostDeviceOf(button, depth) is { } lost ? _LostAt.GetValueOrDefault(lost) : seconds) % 8.0 < 4.0
+						: IsPressed(button, seconds, depth + 1);
+				case BuiltInSources.Program when BuiltInSources.TextIn(state, BuiltInSources.Settings.Program) is { } program:
+					return IsProgram(program, BuiltInSources.TextIn(state, BuiltInSources.Settings.When) == BuiltInSources.Settings.Running, seconds);
 				default:
 					return (seconds + Phase(control, control, static program => program.ToString())) % 6.0 < 3.0;
 			}
@@ -845,6 +1015,11 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 		/// </summary>
 		private HatDirection? HatAt(SimulatedControl hat, double seconds)
 		{
+			if (IsLost(hat.Device) || IsLacking(hat))
+			{
+				return null;
+			}
+
 			if (_Steps.IsEmpty)
 			{
 				var turn = (seconds + Phase(hat, hat, static control => control.ToString())) / 1.5;
@@ -879,7 +1054,7 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 		};
 
 		private double? Raw(AxisSourceDto source, double seconds) =>
-			source is DeviceAxisSourceDto ? Math.Round((Position(source, seconds) + 1.0) / 2.0 * RawMax) : null;
+			source is DeviceAxisSourceDto { Device: var device, Axis: var axis } && !IsLost(device) && !IsLacking(new(device, Axis: axis)) ? Math.Round((Position(source, seconds) + 1.0) / 2.0 * RawMax) : null;
 
 		private static DeviceAxisSourceDto As(DeviceAxisSourceDto source, AxisReading reading) =>
 			source with { Mode = reading.Mode, Invert = reading.Invert };

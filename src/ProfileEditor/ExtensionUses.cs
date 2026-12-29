@@ -29,9 +29,30 @@ public static class ExtensionUses
 	public static ImmutableArray<CustomUse> Of(ProfileDocument document, Extension row, string type) => [..Of(document, row).Where(use => use.Type == type)];
 
 	/// <summary>"used by 3 routes". Several settings of one route count once.</summary>
-	public static string Text(ImmutableArray<CustomUse> uses)
+	public static string Text(ImmutableArray<CustomUse> uses) => Text(uses.Select(static use => use.Path));
+
+	/// <summary>Why a package can't be removed: the uses that the page shows, or else where the others are.</summary>
+	/// <param name="uses">All that the app has found.</param>
+	/// <param name="profile">The shown profile.</param>
+	/// <param name="branch">Its shown branch.</param>
+	public static string Refusal(string packageId, ImmutableArray<ExtensionUse> uses, string profile, string branch)
 	{
-		string[] items = [..uses.Select(static use => ItemOf(use.Path)).Distinct()];
+		if (uses.FirstOrDefault(use => IsShown(use, profile, branch)) is { } here)
+		{
+			return $"{packageId} is still {Text(here.Paths)}.";
+		}
+
+		var profiles = uses.Select(static use => use.ProfileId).Distinct(ProfileIds.Comparer).ToArray();
+		var where = profiles.Length > 1 ? $"{profiles.Length} other profiles" : ProfileIds.Comparer.Equals(profiles[0], profile) ? "another branch" : "another profile";
+		return $"{packageId} is still used by {where}.";
+	}
+
+	public static bool IsShown(ExtensionUse use, string profile, string branch) =>
+		ProfileIds.Comparer.Equals(use.ProfileId, profile) && ProfileIds.Comparer.Equals(use.Branch, branch);
+
+	private static string Text(IEnumerable<string> paths)
+	{
+		string[] items = [..paths.Select(ItemOf).Distinct()];
 		var isRoutes = items.All(static item => item.StartsWith("routes", StringComparison.Ordinal));
 		return items.Length switch
 		{

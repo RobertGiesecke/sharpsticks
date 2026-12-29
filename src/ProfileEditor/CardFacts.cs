@@ -116,7 +116,11 @@ public sealed record CardLine(string Label, string Text)
 }
 
 /// <summary>A place where the thing is used.</summary>
-public sealed record CardUse(string Id, string Text, CardStep Go, CardSubject? More);
+public sealed record CardUse(string Id, string Text, CardStep Go, CardSubject? More)
+{
+	/// <summary>The text with what it leaves out, such as the other outputs behind "+1". Null if it leaves nothing out.</summary>
+	public string? Tip { get; init; }
+}
 
 /// <summary>What a card says about one thing, whatever kind it is.</summary>
 public sealed record CardFacts
@@ -295,6 +299,7 @@ public sealed record CardFacts
 
 		var place = spot.In(work);
 		var uses = spot.IsOutput ? ControlsModel.OutputUses(work, spot.Group, spot.Origin) : ControlsModel.Uses(work, spot.Group, spot.Origin);
+		var routes = new RouteText(work.Document);
 		return new()
 		{
 			Name = end.Name,
@@ -304,12 +309,13 @@ public sealed record CardFacts
 				..spot.Group == States.Group ? [new CardLine("State", hardware)] : new CardLine[]
 				{
 					new("Device", device) { Go = key is null ? null : ToDevice(work, key), More = key is null ? null : new CardSubject.Device(key) },
-					new(spot.IsOutput ? "Output" : "Input", hardware),
 				},
+				// Without a name of its own, the title is the control already.
+				..spot.Group == States.Group || hardware == end.Name ? [] : new CardLine[] { new(spot.IsOutput ? "Output" : "Input", hardware) },
 			],
 			About = about,
 			UsesTitle = uses.Count == 0 ? "Not used in any mode." : "Used by",
-			Uses = [..uses.Select(static use => new CardUse(use.Id, use.Text, new(use.Place), use.Place.Tab == EditorTab.Routes ? new CardSubject.Mode(use.Place.Mode) : null))],
+			Uses = [..uses.Select(use => new CardUse(use.Id, use.Text, new(use.Place), use.Place.Tab == EditorTab.Routes ? new CardSubject.Mode(use.Place.Mode) : null) { Tip = use.Route is null ? null : routes.WithAll(use.Text, use.Route) })],
 			AllUses = new(place) { ShowsUsed = true },
 			Rename = end.Rename is null ? null : new(place, CardField.ControlName),
 		};
@@ -483,7 +489,11 @@ public sealed record CardFacts
 				: users.Length switch { 0 => "Shared, not used by any route.", 1 => "Shared, used by 1 route", var count => $"Shared, used by {count.ToString(CultureInfo.InvariantCulture)} routes" },
 			Uses =
 			[
-				..users.Select(user => new CardUse(user.Id, $"{ModeTree.Name(work.Layers, user.Layer)}: {text.Name(user)}", new(RoutePlace(user)), new CardSubject.Mode(user.Layer))),
+				..users.Select(user =>
+				{
+					var line = $"{ModeTree.Name(work.Layers, user.Layer)}: {text.Name(user)}";
+					return new CardUse(user.Id, line, new(RoutePlace(user)), new CardSubject.Mode(user.Layer)) { Tip = text.WithAll(line, user) };
+				}),
 			],
 			Rename = subject.SharedId is null || namedAt is null ? null
 				: new(RoutePlace(namedAt), subject.Part == ModifierPart.Whole ? CardField.SharedName : CardField.SideName),
