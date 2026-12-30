@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json.Nodes;
 using SharpSticks.App;
 using SharpSticks.Profiles;
+using Words = SharpSticks.ProfileEditor.LibraryText;
 
 namespace SharpSticks.Tests;
 
@@ -238,6 +239,73 @@ public sealed class ProfileExportTests : IDisposable
 			DeviceLibrary.Differences(known, own, "rightHand").Select(static difference => difference.Thing));
 	}
 
+	/// <summary>The library of the other PC knows more of the stick, and where two of its axes rest that the profile says nothing about.</summary>
+	private ImmutableSortedDictionary<string, DeviceDto> ImportWhereMoreIsKnown(string profile, out LoadedProfile before, out LoadedProfile after)
+	{
+		var library = Library.Replace(""" "z": { "neutral": { "kind": "center" } }""", """ "z": {}""");
+		Assert.NotEqual(Library, library);
+		_Here.SetLibrary(library);
+		before = _Here.Load(profile.Replace(Lost, string.Empty));
+		_There.SetLibrary(Library
+			.Replace(""" "z": { "neutral": { "kind": "center" } }""", """ "y": { "name": "Pitch", "neutral": { "kind": "min" } }, "z": { "neutral": { "kind": "min" } }""")
+			.Replace(""" "1": { "name": "Trigger" }""", """ "1": { "name": "Trigger" }, "5": { "name": "Pinky" }""")
+			.Replace(""" "groups": {""", """ "groups": { "wheel": { "kind": "wheel", "name": "Wheel", "parts": { "up": { "button": 6 }, "down": { "button": 7 } } },"""));
+		var known = _There.Library();
+		_Here.Pictures.Save(Photo);
+		_There.Pictures.Save(Photo);
+		var text = _Here.Export(profile).GetProperty("text").GetString()!;
+		var document = ProfileJson.Parse(text);
+		var stick = document.Devices!["stick"];
+		// The profile was exported before anybody had added a picture.
+		text = ProfileJson.Write(document with { Devices = document.Devices.SetItem("stick", DevicePictures.With(stick, [])) });
+		after = _There.Load(_There.Import(ProfileExport.Write(text, new Dictionary<string, byte[]>())));
+		Assert.Equal(known, _There.Library());
+		return _There.Store.ReadDeviceFile(DeviceLibrary.FileName).Devices!;
+	}
+
+	[Fact]
+	public void WhatTheProfileLacks_ComesFromTheLibrary_WithoutALine()
+	{
+		var library = ImportWhereMoreIsKnown(Profile, out var before, out var after);
+
+		var stick = after.Devices["stick"];
+		Assert.Equal(("Pitch", "Pinky", "Fire"), (stick.Axes!["y"].Name, stick.Buttons!["5"].Name, stick.Buttons["1"].Name));
+		Assert.Equal(["hat2", "wheel"], stick.Groups!.Keys);
+		Assert.Single(Assert.Single(DevicePictures.Of(stick)).Zones);
+		Assert.DoesNotContain(DeviceLibrary.Differences(library, after.Document.Devices, "stick"), static difference => difference.Thing is not ("buttons.1" or "axes.z.neutral"));
+		Assert.Equal(Played(before), Played(WithoutLost(after)));
+	}
+
+	[Fact]
+	public void ARestingPositionThatNothingReads_ComesFromTheLibrary()
+	{
+		var library = ImportWhereMoreIsKnown(Profile, out _, out var after);
+
+		Assert.Equal(NeutralKind.Min, after.Devices["stick"].Axes!["y"].Neutral!.Kind);
+		Assert.DoesNotContain(DeviceLibrary.Differences(library, after.Document.Devices, "stick"), static difference => difference.Thing == "axes.y.neutral");
+	}
+
+	/// <summary>A route reads one axis, and a lever in a shared modifier the other one.</summary>
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public void ARestingPositionThatChangesARoute_StaysNotSet_AndIsListed(bool isShared)
+	{
+		var profile = !isShared ? Profile : Profile.Replace(""" "soft": { "kind": "curve", "exponent": 1.8 }""",
+			""" "soft": { "kind": "blended", "normal": { "kind": "curve", "exponent": 1.8 }, "precision": { "kind": "curve", "max": 0.3 }, "factors": [ { "kind": "axisValue", "source": { "kind": "axis", "device": "stick", "axis": "y" } } ] }""");
+		var library = ImportWhereMoreIsKnown(profile, out var before, out var after);
+
+		Assert.Equal(Played(before), Played(WithoutLost(after)));
+		var own = after.Document.Devices!;
+		var differences = DeviceLibrary.Differences(library, own, "stick");
+		Assert.Equal(isShared ? ["axes.y.neutral", "axes.z.neutral", "buttons.1"] : ["axes.z.neutral", "buttons.1"], differences.Select(static difference => difference.Thing));
+		var rest = differences.Single(static difference => difference.Thing == "axes.z.neutral");
+		Assert.Equal(("Z rests at", ("low end", "not set")), (Words.Title(after.Document with { Devices = after.Devices }, rest), Words.Values(after.Document with { Devices = after.Devices }, rest)));
+
+		// "Drop"
+		Assert.Equal(NeutralKind.Min, DeviceLibrary.Whole(library, DeviceLibrary.Drop(library, own, "stick", rest.Thing))["stick"].Axes!["z"].Neutral!.Kind);
+	}
+
 	[Fact]
 	public void WhereTheDevicesAreTheSame_NothingIsItsOwn()
 	{
@@ -248,6 +316,19 @@ public sealed class ProfileExportTests : IDisposable
 		var own = _There.Load(reply).Document.Devices!;
 		Assert.Equal((2, 2), (reply.GetProperty("joined").GetProperty("following").GetInt32(), reply.GetProperty("joined").GetProperty("own").GetInt32()));
 		Assert.Equal(["buttons.1"], DeviceLibrary.Differences(_There.Store.ReadDeviceFile(DeviceLibrary.FileName).Devices, own).Select(static difference => difference.Thing));
+	}
+
+	/// <summary>The device file that the profiles of that PC follow has a name of its own.</summary>
+	[Fact]
+	public void TheLibraryOfTheOtherPc_IsFoundUnderAnyName()
+	{
+		File.WriteAllText(Path.Combine(_There.Folder, "My devices.devices.json"), LibraryText(Library));
+
+		var reply = _There.Import(FileOf(ExportHere(), Photo));
+
+		Assert.Equal((2, 2), (reply.GetProperty("joined").GetProperty("following").GetInt32(), reply.GetProperty("joined").GetProperty("own").GetInt32()));
+		Assert.Equal("My devices.devices.json", _There.Load(reply).Document.DeviceFile);
+		Assert.False(File.Exists(Path.Combine(_There.Folder, DeviceLibrary.FileName)));
 	}
 
 	[Fact]

@@ -8,10 +8,13 @@ blend @(double.IsNaN(_Shown) ? "–" : $"{Math.Round(_Shown * 100.0).ToString(Cu
 	/// <summary>For the simulated lever. NaN if it isn't known.</summary>
 	[Parameter] public double Simulated { get; set; }
 
+	/// <summary>Set if the blend is one of several steps, or inside of one.</summary>
+	[Parameter] public LiveFlow? Flow { get; set; }
+
 	protected override bool Update()
 	{
 		var before = _Shown;
-		_Shown = Sample is { IsLive: true } live ? Math.Round(live.Blend ?? double.NaN, 2) : Simulated;
+		_Shown = Flow is not { IsOff: true } && Sample is { IsLive: true } live ? Math.Round((Flow is null ? live.Blend : Flow.Share(live)) ?? double.NaN, 2) : Simulated;
 		return !_Shown.Equals(before);
 	}
 }

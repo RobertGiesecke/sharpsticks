@@ -16,12 +16,18 @@
 .ss .ex-failure { margin: 0; overflow-wrap: anywhere; }
 .ss .ex-buttons { display: flex; gap: 4px; padding: 8px 10px; border-top: 1px solid var(--line); }
 .ss .pp-list { max-height: 392px; overflow-y: auto; border-top: 1px solid var(--line); }
-.ss .pp-list .row { height: 28px; grid-template-columns: minmax(0, 1fr) minmax(0, auto) 84px; }
+.ss .pp-list .row { height: 28px; grid-template-columns: minmax(0, 1fr) minmax(0, auto); }
 .ss .pp-answers { height: auto; }
 .ss .pp-answers .row { grid-template-columns: 120px minmax(0, 1fr); }
 .ss .pp-answers .row:focus { background: var(--sel); }
 .ss .pp-list .new .nm:first-child { color: var(--ac); }
 .ss .pp-none { margin: 0; padding: 8px 10px; }
+/* In place of a profile whose file can't be opened. */
+.ss.alone { outline: none; }
+.ss .notice.unread { max-width: 760px; outline: none; }
+.ss .notice.unread p { margin: 0 0 8px; overflow-wrap: anywhere; }
+.ss .unread-title { font-weight: 600; }
+.ss .unread-buttons { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 14px; }
 .ss .pp-line { white-space: pre-wrap; overflow-wrap: anywhere; }
 .ss .pp-none .pp-line:first-of-type { margin-top: 6px; }
 .ss .pp-file { display: none; }
@@ -39,3 +45,6 @@
 .ss .im-curves { display: flex; flex-direction: column; gap: 4px; border-bottom: 0; }
 
 .ss .pp-detail { padding-top: 0; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+/* Which device library stays, and what that does. */
+.ss .join-keep { display: grid; grid-template-columns: 52px minmax(0, 1fr); gap: 8px; align-items: center; margin-bottom: 4px; }
+.ss .join-line { overflow-wrap: anywhere; }

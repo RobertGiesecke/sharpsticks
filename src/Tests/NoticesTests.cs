@@ -40,6 +40,23 @@ public sealed class NoticesTests
 	}
 
 	[Fact]
+	public void What_is_not_so_anymore_goes_and_what_has_happened_stays()
+	{
+		using var notices = new Notices(_Time);
+		var (isSo, changes) = (true, 0);
+		notices.Show(NoticeKind.Bad, "Something has happened");
+		notices.Show(NoticeKind.Ask, "It is so").IsStillTrue = () => isSo;
+		notices.Changed += () => changes++;
+		notices.DropOutdated();
+		Assert.Equal((2, 0), (notices.Items.Count, changes));
+
+		isSo = false;
+		notices.DropOutdated();
+		Assert.Equal(["Something has happened"], Texts(notices));
+		Assert.Equal(1, changes);
+	}
+
+	[Fact]
 	public void The_time_starts_again_when_both_the_pointer_and_the_focus_have_left()
 	{
 		using var notices = new Notices(_Time);

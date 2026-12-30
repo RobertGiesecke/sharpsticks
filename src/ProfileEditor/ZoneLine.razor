@@ -1,0 +1,12 @@
+@* The line from a zone of a picture to its label. It counts from the zone, whose element it is in. *@
+<svg class="pz-line @Class @(Placed.IsLineOfSeveral ? "several" : null)" aria-hidden="true"><path class="out" d="@Line(Placed.From, Placed.Edge)"/><path class="under" d="@OnPicture"/><path d="@OnPicture"/></svg>
+
+@code {
+	[Parameter, EditorRequired] public PlacedLabel Placed { get; set; }
+	[Parameter] public string? Class { get; set; }
+
+	private string OnPicture => string.Concat(Placed.Pieces.Select(piece => Line(piece.From, piece.To)));
+
+	private string Line((double X, double Y) from, (double X, double Y) to) => string.Create(CultureInfo.InvariantCulture,
+		$"M{from.X - Placed.Zone.X:0.#} {from.Y - Placed.Zone.Y:0.#}L{to.X - Placed.Zone.X:0.#} {to.Y - Placed.Zone.Y:0.#}");
+}

@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using SharpSticks.Profiles;
 using static SharpSticks.Tests.EditorPages.EditorProfiles;
 
@@ -223,6 +224,132 @@ public sealed class BranchesPageTests
 		Assert.Equal("Where it branched off", page.Text("#ver-with"));
 		Assert.Equal("Now", Compare(page)[1]);
 		Assert.Equal(2 + page.All(".pf-version:not(.pf-branch):not(#pf-version-now)").Count, Compare(page).Length);
+	}
+
+	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public async Task DevicesFromAnotherPlace_AreTakenOverInOneStep(bool isFollowing)
+	{
+		var alone = Change("Branchy") with { Devices = LibraryPages.Library };
+		var following = LibraryPages.Following("""{ "left": {}, "right": {}, "pedals": {} }""", "Branchy");
+		var (ours, theirs) = isFollowing ? (following, alone) : (alone, following);
+		var host = new EditorHost(ours).WithLibrary(LibraryPages.Library.SetItem("left", LibraryPages.Library["left"] with { Name = "Desk stick" }));
+		host.Store.WriteBranch(Id, host.Store.CreateBranch(Id, BranchList.MainId, Try, ProfileJson.Write(ours)), ProfileJson.Write(theirs));
+		// The one that is written last is the one that runs.
+		host.Store.WriteBranch(Id, BranchList.MainId, ProfileJson.Write(ours));
+		await using var page = await EditorPage.OpenAsync(host);
+		await ChooseAsync(page, "Merge from");
+		await page.UntilAsync(() => Changes(page).Length == 3);
+		Assert.All(Changes(page), change => Assert.Contains(isFollowing ? "Settings: | from the library | only in this profile" : "Settings: | only in this profile | from the library", change, StringComparison.Ordinal));
+		Assert.Equal("Take over all", page.Text("#take-all"));
+
+		await page.ClickAsync("#take-all");
+		await page.UntilAsync(() => page.Has("#ver-same"));
+		await page.UntilAsync(() => FollowedDevices.Stored(host.Edited(Id)).Devices!["left"].From == (isFollowing ? DeviceOrigin.Profile : null) && host.Edited(Id).DeviceFile is not null);
+		Assert.Equal(DeviceLibrary.FileName, host.Edited(Id).DeviceFile);
+		// The library itself is as it was.
+		Assert.Equal("Desk stick", host.Library["left"].Name);
+		// No route reads anything else.
+		Assert.False(page.Has(".toast[data-about=change]"));
+
+		await page.PressAsync("Ctrl+z");
+		await page.UntilAsync(() => Changes(page).Length == 3);
+		await page.UntilAsync(() => ProfileDiff.Compare(ours, host.Edited(Id)).IsEmpty);
+	}
+
+	[Theory]
+	[InlineData("#take-all", 0, false)]
+	[InlineData("right", 2, false)]
+	[InlineData("#take-all", 0, true)]
+	[InlineData("right", 2, true)]
+	public async Task RoutesThatReadOtherwise_AreSaid_WhenADeviceComesFromElsewhere(string taken, int left, bool isFollowing)
+	{
+		var alone = Change("Branchy") with { Devices = LibraryPages.Library };
+		var following = LibraryPages.Following("""{ "left": {}, "right": {}, "pedals": {} }""", "Branchy");
+		var (ours, other) = isFollowing ? (following, alone) : (alone, following);
+		// A route that is new here has never read anything else.
+		var theirs = other with { Routes = other.Routes!.Value.AddRange(Change("New", more: AxisRoute("extra", "right", "z", "x", "gimbals")).Routes!.Value.Where(static route => route.Id == "extra")) };
+		var host = new EditorHost(ours).WithLibrary(LibraryPages.LibraryWithRest);
+		host.Store.WriteBranch(Id, host.Store.CreateBranch(Id, BranchList.MainId, Try, ProfileJson.Write(ours)), ProfileJson.Write(theirs));
+		host.Store.WriteBranch(Id, BranchList.MainId, ProfileJson.Write(ours));
+		await using var page = await EditorPage.OpenAsync(host);
+		await ChooseAsync(page, "Merge from");
+		await page.UntilAsync(() => Changes(page).Length == 4);
+
+		await page.ClickAsync(taken == "#take-all" ? page.One(taken) : page.All(".ver-change").Single(static change => change.Text.Contains("Right stick", StringComparison.Ordinal) && change.Text.Contains("Settings: ", StringComparison.Ordinal)).One("[id^=take-]"));
+		await page.UntilAsync(() => page.Has(".toast[data-about=change]"));
+		Assert.Equal(LibraryPages.BehaveDifferently, page.Text(".toast[data-about=change] .toast-text"));
+		await page.UntilAsync(() => Changes(page).Length == (left == 0 ? 0 : 3));
+
+		await page.ClickAsync(".toast[data-about=change] .b");
+		await page.UntilAsync(() => Changes(page).Length == 4);
+		Assert.False(page.Has(".toast[data-about=change]"));
+		await page.UntilAsync(() => ProfileDiff.Compare(ours, host.Edited(Id)).IsEmpty);
+	}
+
+	private static async Task<EditorPage> OpenMergeAsync(EditorHost host, ProfileDocument ours, ProfileDocument theirs)
+	{
+		host.Store.WriteBranch(Id, host.Store.CreateBranch(Id, BranchList.MainId, Try, ProfileJson.Write(ours)), ProfileJson.Write(theirs));
+		// The one that is written last is the one that runs.
+		host.Store.WriteBranch(Id, BranchList.MainId, ProfileJson.Write(ours));
+		var page = await EditorPage.OpenAsync(host);
+		await ChooseAsync(page, "Merge from");
+		await page.UntilAsync(() => page.Has("#take-all"));
+		return page;
+	}
+
+	[Theory]
+	[InlineData(false, "z", true)]
+	[InlineData(true, "z", true)]
+	// No route reads this one.
+	[InlineData(false, "slider2", false)]
+	public async Task RoutesThatReadOtherwise_AreSaid_WhenADeviceRestsElsewhere(bool isLost, string axis, bool isSaid)
+	{
+		var without = Change("Branchy") with { Devices = LibraryPages.Library };
+		var with = without with
+		{
+			Devices = LibraryPages.Library.SetItem("right", LibraryPages.Library["right"] with
+			{
+				Axes = (LibraryPages.Library["right"].Axes ?? ImmutableSortedDictionary<string, DeviceAxisDto>.Empty).SetItem(axis, new() { Name = "Lever", Neutral = new() { Kind = NeutralKind.Min } }),
+			}),
+		};
+		var (ours, theirs) = isLost ? (with, without) : (without, with);
+		var host = new EditorHost(ours);
+		await using var page = await OpenMergeAsync(host, ours, theirs);
+
+		await page.ClickAsync("#take-all");
+		await page.UntilAsync(() => page.Has("#ver-same"));
+		Assert.Equal(isSaid, page.Has(".toast[data-about=change]"));
+		if (!isSaid)
+		{
+			return;
+		}
+
+		Assert.Equal(LibraryPages.BehaveDifferently, page.Text(".toast[data-about=change] .toast-text"));
+		await page.ClickAsync(".toast[data-about=change] .b");
+		await page.UntilAsync(() => ProfileDiff.Compare(ours, host.Edited(Id)).IsEmpty);
+	}
+
+	[Fact]
+	public async Task ARouteThatNeedsAChoice_IsShown_WhenItsDeviceIsTakenOver()
+	{
+		var more = AxisRoute("scaled", "right", "z", "x", "gimbals", """, "scale": 0.5""");
+		var ours = Change("Branchy", more: more) with { Devices = LibraryPages.Library };
+		var theirs = LibraryPages.Following("""{ "left": {}, "right": {}, "pedals": {} }""", "Branchy") with { Routes = ours.Routes };
+		var host = new EditorHost(ours).WithLibrary(LibraryPages.LibraryWithRest);
+		await using var page = await OpenMergeAsync(host, ours, theirs);
+
+		await page.ClickAsync("#take-all");
+		await page.UntilAsync(() => page.Has(".toast[data-about=choices]"));
+		Assert.False(page.Has(".toast[data-about=change]"));
+		Assert.Contains("1 route on these axes has settings of its own.", page.Text(".toast[data-about=choices] .toast-text"), StringComparison.Ordinal);
+		Assert.Equal(["Show them", "Undo"], page.All(".toast[data-about=choices] .b").Select(static button => button.Text));
+
+		await page.ClickAsync(page.All(".toast[data-about=choices] .b")[1]);
+		await page.UntilAsync(() => Changes(page).Length == 3);
+		Assert.False(page.Has(".toast[data-about=choices]"));
+		await page.UntilAsync(() => ProfileDiff.Compare(ours, host.Edited(Id)).IsEmpty);
 	}
 
 	[Fact]

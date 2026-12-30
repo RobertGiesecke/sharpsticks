@@ -112,10 +112,10 @@ public sealed class LiveSample
 		var route = layout.Routes[message.Index];
 		if (route.IsMacro)
 		{
-			var held = ImmutableArray.CreateBuilder<ButtonTargetDto>(message.HeldCount);
-			for (var index = 0; index < message.HeldCount; index++)
+			var held = ImmutableArray.CreateBuilder<ButtonTargetDto>(message.Held.Count);
+			foreach (var control in message.Held)
 			{
-				if (TargetOf(layout, message.Held(index)) is { } target)
+				if (TargetOf(layout, control) is { } target)
 				{
 					held.Add(target);
 				}
@@ -126,23 +126,23 @@ public sealed class LiveSample
 
 		// Another state of the profile can have fewer of them.
 		_Steps.Clear();
-		for (var index = 0; index < route.Parts.Length; index++)
+		foreach (var values in message.Parts)
 		{
-			if (LiveSteps.NumberOf(route.Parts[index]) is not null)
+			var target = route.Parts[values.Index];
+			if (LiveSteps.NumberOf(target) is not null)
 			{
-				var (input, output, blend) = LiveSteps.Read(message.Part(index));
+				var (input, output, blend) = LiveSteps.Read(values);
 				_Steps.Add(new(input, output, blend));
 				continue;
 			}
 
-			var part = Part(route.Parts[index]);
+			var part = Part(target);
 			if (part is null)
 			{
-				part = new() { Target = route.Parts[index] };
+				part = new() { Target = target };
 				_Parts.Add(part);
 			}
 
-			var values = message.Part(index);
 			(part.Active, part.Scaled, part.Modified, part.Output) = (values.Active, values.Scaled, values.Modified, values.Output);
 		}
 	}

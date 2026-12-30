@@ -35,6 +35,12 @@ public sealed class LiveGarbageTests
 	[InlineData(2)]
 	public Task LiveValues_LeaveNothingToCollect(int pages) => CountAsync($"{typeof(LiveGarbageTests).FullName}.{nameof(Run)}", pages);
 
+	/// <summary>The same with a real connection, which has its own way to send.</summary>
+	[Theory]
+	[InlineData(1)]
+	[InlineData(2)]
+	public Task LiveValues_LeaveNothingToCollect_OverARealConnection(int pages) => CountAsync($"{typeof(LiveGarbageTests).FullName}.{nameof(RunOverSockets)}", pages);
+
 	/// <summary>In the process of the profile a collection would even stop the frames.</summary>
 	[Fact]
 	public Task AProfileThatIsWatched_LeavesNothingToCollect() => CountAsync($"{typeof(LiveGarbageTests).FullName}.{nameof(RunProfile)}", 0);
@@ -71,7 +77,49 @@ public sealed class LiveGarbageTests
 
 	/// <summary>The whole way through the app, with a made-up process at one end and made-up browsers at the other.</summary>
 	[Fact(Explicit = true)]
-	public async Task Run()
+	public Task Run() => RunAsync(async (server, key, pages, child) =>
+	{
+		Browser[] browsers = [..Enumerable.Range(0, pages).Select(_ => new Browser(key))];
+		var talks = browsers.Select(browser => server.TalkAsync(browser)).ToArray();
+		foreach (var browser in browsers)
+		{
+			browser.Subscribed.Wait(Patience.Limit);
+		}
+
+		SemaphoreSlim[] received = [..browsers.Select(static browser => browser.Received)];
+		await MeasureAsync(count => SendAll(child, received, count));
+		foreach (var browser in browsers)
+		{
+			browser.Close();
+		}
+
+		await Task.WhenAll(talks).WaitAsync(Patience.Limit, TestContext.Current.CancellationToken);
+	});
+
+	/// <summary>The same with the pages at the other end of real connections.</summary>
+	[Fact(Explicit = true)]
+	public Task RunOverSockets() => RunAsync(async (server, key, pages, child) =>
+	{
+		server.Start();
+		SocketPage[] browsers = [..Enumerable.Range(0, pages).Select(_ => new SocketPage(server, static message => message.SequenceEqual(_Values)))];
+		foreach (var browser in browsers)
+		{
+			foreach (var request in Requests(key))
+			{
+				browser.Send(request);
+				Assert.True(browser.Replies.Wait(Patience.Limit));
+			}
+		}
+
+		SemaphoreSlim[] received = [..browsers.Select(static browser => browser.Received)];
+		await MeasureAsync(count => SendAll(child, received, count));
+		foreach (var browser in browsers)
+		{
+			browser.Dispose();
+		}
+	});
+
+	private static async Task RunAsync(Func<EditorServer, string, int, Child, Task> measure)
 	{
 		var folder = Directory.CreateTempSubdirectory("sharpsticks-tests-");
 		try
@@ -86,20 +134,7 @@ public sealed class LiveGarbageTests
 			var address = new EditorAddress();
 			using var server = new EditorServer(folder.FullName, store, services: new() { Telemetry = hub }, address: address);
 			var pages = int.TryParse(Environment.GetEnvironmentVariable(PagesVariable), CultureInfo.InvariantCulture, out var asked) ? asked : 1;
-			Browser[] browsers = [..Enumerable.Range(0, pages).Select(_ => new Browser(address.Current))];
-			var talks = browsers.Select(server.TalkAsync).ToArray();
-			foreach (var browser in browsers)
-			{
-				browser.Subscribed.Wait(Patience.Limit);
-			}
-
-			await MeasureAsync(count => SendAll(child, browsers, count));
-			foreach (var browser in browsers)
-			{
-				browser.Close();
-			}
-
-			await Task.WhenAll(talks).WaitAsync(Patience.Limit, TestContext.Current.CancellationToken);
+			await measure(server, address.Current, pages, child);
 			child.Kill();
 		}
 		finally
@@ -207,14 +242,14 @@ public sealed class LiveGarbageTests
 	}
 
 	/// <summary>One after the other, so that every thread on the way waits for each of them.</summary>
-	private static void SendAll(Child child, Browser[] browsers, int count)
+	private static void SendAll(Child child, SemaphoreSlim[] pages, int count)
 	{
 		for (var number = 0; number < count; number++)
 		{
 			child.Send();
-			foreach (var browser in browsers)
+			foreach (var received in pages)
 			{
-				Assert.True(browser.Received.Wait(Patience.Limit));
+				Assert.True(received.Wait(Patience.Limit));
 			}
 		}
 	}
@@ -292,14 +327,17 @@ public sealed class LiveGarbageTests
 		return writer.Written.ToArray();
 	}
 
+	/// <summary>What a page asks before it gets values.</summary>
+	private static string[] Requests(string key) =>
+	[
+		$$"""{ "type": "hello", "id": 1, "protocol": {{EditorSession.ProtocolVersion}}, "token": "{{key}}" }""",
+		"""{ "type": "telemetry.subscribe", "id": 2, "profile": "test", "routes": ["roll"], "maxHz": 60 }""",
+	];
+
 	/// <summary>Asks for the values and takes them.</summary>
 	private sealed class Browser(string key) : WebSocket
 	{
-		private readonly ConcurrentQueue<string> _Requests = new(
-		[
-			$$"""{ "type": "hello", "id": 1, "protocol": {{EditorSession.ProtocolVersion}}, "token": "{{key}}" }""",
-			"""{ "type": "telemetry.subscribe", "id": 2, "profile": "test", "routes": ["roll"], "maxHz": 60 }""",
-		]);
+		private readonly ConcurrentQueue<string> _Requests = new(Requests(key));
 
 		private readonly TaskCompletionSource<WebSocketReceiveResult> _Closed = new(TaskCreationOptions.RunContinuationsAsynchronously);
 		private int _Replies;

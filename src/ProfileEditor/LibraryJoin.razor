@@ -1,0 +1,114 @@
+@* The question before all profiles of this PC follow one device library: which one stays, and what becomes of the profiles then. *@
+@using System.Net.WebSockets
+@using System.Text.Json
+@using Microsoft.JSInterop
+@inject IJSRuntime Js
+<div class="pp-back" id="join-dialog">
+	<span tabindex="0" @onfocus="@(() => ModeDom.Focus(Js, "join-no"))"></span>
+	<div class="pp-dialog" role="dialog" aria-modal="true" aria-labelledby="join-title" @onkeydown="OnKey" @onkeydown:stopPropagation="true">
+		<p class="pp-note ex-title" id="join-title">One device library for all profiles</p>
+		<div class="ex-parts">
+			<div class="join-keep"><label class="d" for="join-keep">Keep</label>
+				<select class="f" id="join-keep" value="@_Plan?.Keep" disabled="@(_Plan is null || _IsJoining)" @onchange="args => LoadAsync((string?)args.Value)" title="Every profile on this PC then follows this library.">
+					@foreach (var file in _Plan?.Files ?? [])
+					{
+						<option value="@file.Name" @key="file.Name">@LibraryText.FileLabel(file.Name), followed by @(file.Profiles switch { 0 => "no profile", 1 => "1 profile", var count => $"{count} profiles" })</option>
+					}
+				</select></div>
+			@foreach (var line in _Plan?.Lines ?? [])
+			{
+				<span class="join-line" @key="line">@line</span>
+			}
+			@if (_Failure is not null)
+			{
+				<p class="bad ex-failure" id="join-failure" role="alert">@_Failure</p>
+			}
+		</div>
+		<div class="ex-buttons">
+			<button class="b on" id="join-yes" disabled="@(_Plan is null || _IsJoining)" title="You can undo this." @onclick="JoinAsync">Use it for all</button>
+			<button class="b" id="join-no" title="Change nothing." @onclick="OnClose">Cancel</button>
+		</div>
+	</div>
+	<span tabindex="0" @onfocus="@(() => ModeDom.Focus(Js, "join-keep"))"></span>
+</div>
+
+@code {
+	private LibraryJoinPlan? _Plan;
+	private string? _Failure;
+	private bool _IsJoining;
+	private bool _HasFocus;
+
+	[Parameter, EditorRequired] public required HostConnection Host { get; set; }
+
+	[Parameter] public EventCallback OnClose { get; set; }
+
+	/// <summary>It is done.</summary>
+	[Parameter] public EventCallback<JoinedLibraries> OnJoined { get; set; }
+
+	protected override Task OnInitializedAsync() => LoadAsync(null);
+
+	/// <param name="keep">Null for the library of this PC.</param>
+	private async Task LoadAsync(string? keep)
+	{
+		try
+		{
+			_Failure = null;
+			_Plan = LibraryJoinPlan.Read(await Host.AskAsync("library.join", json =>
+			{
+				Write(json, keep);
+				json.WriteBoolean("preview", true);
+			}));
+		}
+		catch (Exception exception) when (IsRefusal(exception))
+		{
+			_Failure = TextOf(exception);
+		}
+	}
+
+	private async Task JoinAsync()
+	{
+		_IsJoining = true;
+		try
+		{
+			_Failure = null;
+			var keep = _Plan!.Keep;
+			var reply = await Host.AskAsync("library.join", json => Write(json, keep));
+			await OnJoined.InvokeAsync(JoinedLibraries.Read(keep, reply));
+		}
+		catch (Exception exception) when (IsRefusal(exception))
+		{
+			_Failure = TextOf(exception);
+		}
+		finally
+		{
+			_IsJoining = false;
+		}
+	}
+
+	private static void Write(Utf8JsonWriter json, string? keep)
+	{
+		if (keep is not null)
+		{
+			json.WriteString("keep", keep);
+		}
+	}
+
+	private static bool IsRefusal(Exception exception) => exception is HostException or WebSocketException or OperationCanceledException or ObjectDisposedException;
+	private static string TextOf(Exception exception) => exception is HostException { Code: not HostConnection.ClosedCode } ? exception.Message : LibraryEdits.NotReached;
+
+	protected override void OnAfterRender(bool firstRender)
+	{
+		// Not before the answer: a disabled button can't have the focus.
+		if (!_HasFocus && _Plan is not null)
+		{
+			_HasFocus = true;
+			ModeDom.Focus(Js, "join-yes");
+		}
+		else if (firstRender)
+		{
+			ModeDom.Focus(Js, "join-no");
+		}
+	}
+
+	private Task OnKey(KeyboardEventArgs args) => args.Key == "Escape" ? OnClose.InvokeAsync() : Task.CompletedTask;
+}

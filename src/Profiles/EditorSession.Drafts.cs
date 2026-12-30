@@ -30,7 +30,7 @@ public sealed partial class EditorSession
 		lock (Sessions.Gate)
 		{
 			Sessions.NoticeFiles(store);
-			if (StateOf(store, profileId, Text(root, "branch")) is not { } state)
+			if (StateOf(store, profileId, Text(root, "branch"), orLast: true) is not { } state)
 			{
 				return Error(id, "profile.unknown", $"There is no profile '{profileId}'.");
 			}
@@ -51,7 +51,8 @@ public sealed partial class EditorSession
 			var json = ProfileJson.Write(document);
 			var cause = Text(root, "cause");
 			StoredVersion? kept = null;
-			if (!EditorMemory.IsAllThatChanged(ReadDraft(store, state)?.Document ?? state.Read(), document))
+			// While the file is broken, the store keeps the last good state by itself.
+			if (!state.IsLost && !EditorMemory.IsAllThatChanged(ReadDraft(store, state)?.Document ?? state.Read(), document))
 			{
 				kept = KeepBefore(state, always: cause is VersionCause or TakeOverCause);
 				if (kept is not null)
@@ -147,7 +148,7 @@ public sealed partial class EditorSession
 		var profileId = ProfileId(root);
 		lock (Sessions.Gate)
 		{
-			if (StateOf(store, profileId, Text(root, "branch")) is not { } state)
+			if (StateOf(store, profileId, Text(root, "branch"), orLast: true) is not { } state)
 			{
 				return Error(id, "profile.unknown", $"There is no profile '{profileId}'.");
 			}
@@ -223,16 +224,24 @@ public sealed partial class EditorSession
 		json.WriteEndObject();
 	}
 
-	// A draft that can't be read must not keep the profile from opening. Its file stays until the next one is saved.
+	// A draft that can't be read must not keep the profile from opening. The store keeps it aside when the next one is saved.
 	private static (DateTime SavedAt, string Base, ProfileDocument Document)? ReadDraft(IProfileStore store, BranchState state)
 	{
 		try
 		{
-			if (store.ReadDraft(state.ProfileId, state.Branch) is not { } text)
-			{
-				return null;
-			}
+			return store.ReadDraft(state.ProfileId, state.Branch) is { } text && ParseDraft(text, state.ProfileId) is { } draft ? draft with { Document = state.WithOwn(draft.Document) } : null;
+		}
+		catch (ProfileException)
+		{
+			return null;
+		}
+	}
 
+	/// <returns>Null if it is damaged, or not one of this profile.</returns>
+	internal static (DateTime SavedAt, string Base, ProfileDocument Document)? ParseDraft(string text, string profileId)
+	{
+		try
+		{
 			using var draft = JsonDocument.Parse(text);
 			var root = draft.RootElement;
 			if (root.ValueKind != JsonValueKind.Object
@@ -243,7 +252,7 @@ public sealed partial class EditorSession
 			}
 
 			var document = ProfileJson.Parse(element.GetRawText());
-			return ProfileIds.Comparer.Equals(document.Id, state.ProfileId) ? (time, Text(root, "base") ?? string.Empty, state.WithOwn(document)) : null;
+			return ProfileIds.Comparer.Equals(document.Id, profileId) ? (time, Text(root, "base") ?? string.Empty, document) : null;
 		}
 		catch (Exception exception) when (exception is ProfileException or JsonException)
 		{

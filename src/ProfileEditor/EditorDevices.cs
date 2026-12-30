@@ -59,6 +59,33 @@ public partial class Editor
 		host.On("profiles.changed", message => { _ = LoadUsersSoonAsync(); });
 	}
 
+	private static bool IsFile(string? one, string other) => string.Equals(one, other, StringComparison.OrdinalIgnoreCase);
+
+	private const string OwnDevices = "ownDevices";
+
+	/// <summary>
+	/// Another branch, or an older version, can have its devices itself although the profile followed the library until now. That
+	/// is said once, because names, groups and pictures of the library are missing then.
+	/// </summary>
+	/// <param name="before">What this window showed until now. Null if that was another profile.</param>
+	private void SayOwnDevices(ProfileDocument? before)
+	{
+		// What it said may have been about the branch before.
+		_Notices.Dismiss(OwnDevices);
+		if (before is null || !LibraryEdits.Follows(before) || !LibraryEdits.HasOnlyOwn(_Work!.Document))
+		{
+			return;
+		}
+
+		var work = _Work;
+		_Notices.Show(NoticeKind.Done, $"“{BranchName(OpenProfile, work.Branch)}” has its own devices and doesn’t follow the library.", OwnDevices,
+			new NoticeAction("Show", "Open the Devices tab.", () =>
+			{
+				Show(EditorTab.Devices);
+				StateHasChanged();
+			}) { Name = "Show the devices of this branch", Closes = true }).IsStillTrue = () => work == _Work && LibraryEdits.HasOnlyOwn(work.Document);
+	}
+
 	private bool _IsLoadingUsers;
 
 	private async Task LoadUsersSoonAsync()
@@ -163,32 +190,40 @@ public partial class Editor
 		}
 	}
 
-	/// <summary>"2 routes in Training now behave differently": what a change of the library does to other profiles. The open one shows it itself.</summary>
-	/// <returns>Null if it does nothing to them, or if nobody knows.</returns>
+	/// <summary>See <see cref="LibraryEdits.ChangedRoutesAsync"/>. Also null if nobody knows.</summary>
 	private async Task<string?> ChangedRoutesAsync(Workspace work, SharedDeviceFile file, DeviceFileDocument document)
 	{
-		if (DeviceLibrary.AxesThatRestElsewhere(file.Devices!, document.Devices!).Count == 0)
-		{
-			return null;
-		}
-
 		try
 		{
-			var reply = await AskInTimeAsync("deviceFile.uses", json =>
-			{
-				json.WriteString("name", file.Name);
-				json.WritePropertyName("document");
-				json.WriteRawValue(ProfileJson.Write(document));
-			});
-			var others = reply.GetProperty("profiles").EnumerateArray()
-				.Where(profile => !ProfileIds.Comparer.Equals(profile.GetProperty("profile").GetString(), work.ProfileId))
-				.Select(static profile => (Name: profile.GetProperty("name").GetString()!, Routes: profile.GetProperty("routes").GetInt32())).ToList();
-			return others.Count == 0 ? null : LibraryText.ChangedRoutes(others);
+			return await LibraryEdits.ChangedRoutesAsync(AskInTimeAsync, work, file.Name, file.Devices!, document);
 		}
 		catch (HostException)
 		{
 			return null;
 		}
+	}
+
+	/// <summary>Where the axes of the library rested, up to now, as long as only this page has changed it.</summary>
+	private readonly List<string> _RestsBefore = [];
+
+	/// <summary>Whether other profiles become what they were before, as after Undo. Then nothing of them is different.</summary>
+	private bool IsWayBack(string before, string after)
+	{
+		if (_RestsBefore is not [.., var last] || last != before)
+		{
+			_RestsBefore.Clear();
+			_RestsBefore.Add(before);
+		}
+
+		var at = _RestsBefore.IndexOf(after);
+		if (at < 0)
+		{
+			_RestsBefore.Add(after);
+			return false;
+		}
+
+		_RestsBefore.RemoveRange(at + 1, _RestsBefore.Count - at - 1);
+		return true;
 	}
 
 	/// <summary>Writes the devices to their file if they were changed here. The file is saved before the profile.</summary>
@@ -237,9 +272,12 @@ public partial class Editor
 				NoteSaved(work);
 			}
 
-			if (routes is not null)
+			// The notice about the change itself may say it already.
+			var rests = LibraryEdits.Rests(document.Devices);
+			if (routes is not null && !IsWayBack($"{file.Name}\n{LibraryEdits.Rests(file.Devices)}", $"{file.Name}\n{rests}") && work.Notice?.Text.Contains(routes, StringComparison.Ordinal) != true)
 			{
-				_Notices.Show(NoticeKind.Done, routes, "deviceFile.routes");
+				_Notices.Show(NoticeKind.Done, routes, "deviceFile.routes").IsStillTrue = () =>
+					LibraryEdits.Rests((IsFile(work.Document.DeviceFile, file.Name) ? work.Document.Followed?.Library : null) ?? Shared.Find(file.Name)?.Devices) == rests;
 			}
 
 			// Other profiles that were open here use the file too.

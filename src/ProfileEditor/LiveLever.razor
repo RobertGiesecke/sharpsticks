@@ -1,30 +1,16 @@
-@* The lever of a blended curve where it is now. Its content is the slider that stands in for it. *@
+@* How much of the precision curve of a blend applies now. Its content is what the simulated lever makes of it. *@
 @inherits LivePart
-@if (_Now is not var (percent, share))
+@if (_Share is { } share)
 {
-	@ChildContent
-}
-else if (Pull is null)
-{
-	<span class="lever-way"><input id="lever-live" type="range" min="0" max="100" value="@percent" disabled aria-label="Lever, live"/></span>
-	<span class="m small lever-text" id="lever-text"><span>blend @share%</span></span>
+	@($"blend {share.ToString(CultureInfo.InvariantCulture)}%")
 }
 else
 {
-	<LeverWay Pull="Pull"><LiveLeverPull Pull="Pull" Factor="percent / 100.0"/></LeverWay>
-	<span class="m small lever-text" id="lever-text"><LiveLeverPull Pull="Pull" Factor="percent / 100.0" IsText="true"/><span>blend @share%</span></span>
+	@ChildContent
 }
 
 @code {
-	private (int Percent, int Share)? _Now;
-
-	/// <summary>The curves of the route as it runs, and the profile they are from.</summary>
-	[Parameter, EditorRequired] public DetailsShape Shape { get; set; } = null!;
-
-	[Parameter, EditorRequired] public ProfileDocument Document { get; set; } = null!;
-
-	/// <summary>The travel of the lever, if the profile says where it rests.</summary>
-	[Parameter] public LeverPull? Pull { get; set; }
+	private int? _Share;
 
 	/// <summary>Set if the route has changes that are not applied. The share is that of the edited blend then, as in the graph.</summary>
 	[Parameter] public LivePreview? Preview { get; set; }
@@ -33,13 +19,9 @@ else
 
 	protected override bool Update()
 	{
-		var before = _Now;
-		_Now = Sample is { IsLive: true, Blend: { } blend } sample
-			? (Percent(LeverAt(Shape, Document, blend)), Percent(Preview?.Share(sample) ?? blend))
-			: null;
-		return _Now != before;
-
-		static int Percent(double value) => (int)Math.Round(value * 100.0);
+		var before = _Share;
+		_Share = Sample is { IsLive: true, Blend: { } blend } sample ? (int)Math.Round((Preview?.Share(sample) ?? blend) * 100.0) : null;
+		return _Share != before;
 	}
 
 	// The host sends the share of the precision curve. A curve and limits can lie between the lever and that.

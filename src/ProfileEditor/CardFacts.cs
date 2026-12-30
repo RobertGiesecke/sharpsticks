@@ -673,14 +673,17 @@ public sealed record CardFacts
 	}
 
 	/// <summary>Only what differs from a straight line.</summary>
-	internal static string Numbers(CurveDto curve)
+	internal static string Numbers(CurveDto curve) => Differences(curve) is { Count: > 0 } values ? string.Join(", ", values) : "Linear";
+
+	/// <summary>What differs from a straight line, such as "exponent 1.8".</summary>
+	internal static List<string> Differences(CurveDto curve)
 	{
 		var values = new List<string>();
 		Add("max", curve.Max, 1.0);
 		Add("exponent", curve.Exponent, 1.0);
 		Add("linear share", curve.LinearShare, 0.0);
 		Add("saturation", curve.Saturation, 1.0);
-		return values.Count == 0 ? "Linear" : string.Join(", ", values);
+		return values;
 
 		void Add(string name, double? value, double usual)
 		{

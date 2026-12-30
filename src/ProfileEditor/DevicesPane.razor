@@ -43,6 +43,19 @@
 		}
 	</div>
 }
+@if (FollowsAnotherLibrary)
+{
+	<div class="dv-missing" id="library-another">
+		<span>This profile follows another device library than your other profiles.</span>
+		<div class="dv-buttons">
+			<button class="b" id="library-join" data-action="Use one device library for all profiles…" disabled="@_IsPreparing" title="See what changes, and choose which library stays." @onclick="AskToJoinAsync">Use one library…</button>
+		</div>
+	</div>
+}
+@if (_IsJoining && Host is { } joinHost)
+{
+	<LibraryJoin Host="joinHost" OnClose="CloseJoin" OnJoined="ShowJoinedAsync"/>
+}
 @* The keys go to the outer element, which doesn't scroll. So the browser doesn't scroll on the arrow keys as well. *@
 <div class="ctl-keys" id="devices-list" tabindex="0" @ref="_List" @onkeydown="OnKey" aria-label="Devices. Type to filter, F2 to rename.">
 	@* So that each device shows when something on it moves. *@
@@ -121,19 +134,25 @@
 	/// <summary>There is a device library again.</summary>
 	[Parameter] public EventCallback OnLibraryMade { get; set; }
 
+	/// <summary>Gives the app every edit of this page. False if it doesn't have them all then.</summary>
+	[Parameter] public Func<Task<bool>>? SaveAll { get; set; }
+
+	/// <summary>All profiles follow one library now.</summary>
+	[Parameter] public EventCallback<JoinedLibraries> OnJoined { get; set; }
+
 	private bool _IsMaking;
 	private string? _WhyNoLibrary;
 
 	/// <summary>
-	/// The library is gone or can't be read, and something can be done here. Not for a shared file of before: neither a copy nor
-	/// a new library takes its place.
+	/// The library is gone or can't be read, and something can be done here. Not for another file that is not the library:
+	/// neither a copy nor a new library takes its place.
 	/// </summary>
 	private bool IsLibraryMissing => Host is not null && Work.Document is { DeviceFile: { } name, Devices: null }
-		&& string.Equals(name, DeviceLibrary.FileName, StringComparison.OrdinalIgnoreCase)
+		&& SharedDevices.Current.IsLibrary(name)
 		&& SharedDevices.Current.Find(name) is not { Document: not null } && (Copy is not null || CanMakeLibrary);
 
 	private static StoredVersion? Copy => SharedDevices.Current.LibraryCopy;
-	private static string? WhyUnreadable => SharedDevices.Current.Find(DeviceLibrary.FileName)?.Failure;
+	private static string? WhyUnreadable => SharedDevices.Current.Library?.Failure;
 
 	/// <summary>
 	/// A profile that says nothing about its devices has all of the file, and an empty one would be worse than none. One that
@@ -147,7 +166,7 @@
 		const string Line = "LineNumber: ";
 		return why.IndexOf(Line, StringComparison.Ordinal) is >= 0 and var at
 			&& int.TryParse(why[(at + Line.Length)..].Split(' ')[0], CultureInfo.InvariantCulture, out var line)
-				? $"something is wrong in line {line + 1} of {DeviceLibrary.FileName}"
+				? $"something is wrong in line {line + 1} of {SharedDevices.Current.LibraryFile}"
 				: why.TrimEnd('.');
 	}
 
@@ -159,9 +178,9 @@
 			var start = why is null
 				? "The device library of this PC is missing, and with it the devices of this profile."
 				: $"The device library of this PC can’t be read, and with it the devices of this profile: {ShortReason(why)}.";
-			var wayOut = Copy is null ? $"Put {DeviceLibrary.FileName} back into the folder of the profiles, or make a new library and say which device is which."
+			var wayOut = Copy is null ? $"Put {SharedDevices.Current.LibraryFile} back into the folder of the profiles, or make a new library and say which device is which."
 				: CanMakeLibrary ? "Use the last copy of it, or make a new library and say which device is which."
-				: $"Use the last copy of it, or {(why is null ? "put" : "repair")} {DeviceLibrary.FileName} {(why is null ? "back into" : "in")} the folder of the profiles.";
+				: $"Use the last copy of it, or {(why is null ? "put" : "repair")} {SharedDevices.Current.LibraryFile} {(why is null ? "back into" : "in")} the folder of the profiles.";
 			return why is null ? $"{start} {wayOut}" : $"{start} {wayOut} The damaged file is kept in the folder library-copies.";
 		}
 	}
@@ -213,10 +232,44 @@
 
 				notices.Dismiss(RenewedNotice);
 				await follow.InvokeAsync();
-			}) { Name = copy is null ? "Undo the new device library" : "Undo the copy of the device library" });
+			}) { Name = copy is null ? "Undo the new device library" : "Undo the copy of the device library" })
+			.IsStillTrue = () => SharedDevices.Current.Library?.Devices is { } devices && (copy is not null || devices.IsEmpty);
 	}
 
 	private const string RenewedNotice = "libraryRenewed";
+
+	/// <summary>Also if that file is gone. Not if it can't be read: then nobody knows what the profile has from it.</summary>
+	private bool FollowsAnotherLibrary => Host is not null && Work.Document.DeviceFile is { } name && !SharedDevices.Current.IsLibrary(name)
+		&& SharedDevices.Current.Library is { Document: not null } && SharedDevices.Current.Find(name) is null or { Failure: null };
+
+	private bool _IsPreparing;
+	private bool _IsJoining;
+
+	private async Task AskToJoinAsync()
+	{
+		_IsPreparing = true;
+		try
+		{
+			_IsJoining = SaveAll is null || await SaveAll();
+		}
+		finally
+		{
+			_IsPreparing = false;
+		}
+
+		if (!_IsJoining)
+		{
+			Notices.Show(NoticeKind.Bad, "Your last changes aren’t saved yet, so the libraries stay as they are.", Editor.JoinedNotice);
+		}
+	}
+
+	private void CloseJoin() => (_IsJoining, _FocusNext) = (false, "library-join");
+
+	private async Task ShowJoinedAsync(JoinedLibraries joined)
+	{
+		(_IsJoining, _FocusNext) = (false, "devices-list");
+		await OnJoined.InvokeAsync(joined);
+	}
 
 	[CascadingParameter] public Notices Notices { get; set; } = null!;
 
@@ -259,6 +312,7 @@
 			_Filter = string.Empty;
 			_Revealed = null;
 			_Asks = null;
+			_IsJoining = false;
 		}
 
 		Filter();

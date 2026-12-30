@@ -26,6 +26,9 @@
 /* The hint behind the count wraps into a line that is not seen, if there is no room for it. */
 .ss .pic-hidden { flex: 1 1 116px; min-width: 0; display: flex; flex-wrap: wrap; height: 18px; line-height: 18px; overflow: hidden; padding-left: 8px; font-size: 12px; font-weight: 400; }
 .ss .pic-hidden > span { flex: none; white-space: pre; }
+/* Only the last line is seen: without room for both, the first word is on one of its own above it. */
+.ss #pic-used { align-content: flex-end; color: var(--live); }
+.ss #pic-used > :last-child { flex: 0 1 auto; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .ss .pic-tools { margin-left: auto; display: flex; align-items: center; gap: 4px; flex: none; font-weight: 400; }
 .ss .pic-tools label { display: flex; align-items: center; gap: 6px; }
 .ss .pic-tools .f { width: 112px; }
@@ -74,8 +77,8 @@
 .ss .pz > .live-hat { position: absolute; left: 50%; top: 50%; width: min(100%, 28px); height: min(100%, 28px); transform: translate(-50%, -50%); pointer-events: none; }
 .ss .pz.hat.lit:not(.hollow) { background: color-mix(in srgb, var(--live) 18%, var(--bg)); }
 /* To the front with its label, but never in front of a smaller zone that lies on it (ZoneStack.cs). */
-.ss .pz:not(.under):is(:hover, :focus-visible, .sel, .lit) { z-index: 1002; }
-.ss .pz.under:is(:hover, :focus-visible, .cur, .sel, .lit) > .pz-label { z-index: 1002; }
+.ss .pz:not(.under):is(:hover, :focus-visible, .sel, .lit, :has(> .pz-now)) { z-index: 1002; }
+.ss .pz.under:is(:hover, :focus-visible, .cur, .sel, .lit, :has(> .pz-now)) > .pz-label { z-index: 1002; }
 /* Zones that share a label: the pointer is on this one or on its line of text. */
 .ss .pz-at { position: absolute; inset: calc(-2px - var(--edge)); border: 2px solid var(--ac); border-radius: inherit; pointer-events: none; }
 .ss .pz:focus-visible { outline: 2px solid var(--ac); outline-offset: 2px; }
@@ -94,8 +97,12 @@
 .ss .pz-label.shown { display: flex; }
 .ss .pz-line.shown { display: block; }
 /* A label that has no room, or that nobody wants to see all the time, is there under the pointer, when its control is selected and while it is used. */
-.ss .pz:is(:hover, :focus-visible, .cur, .sel, .lit) > .pz-label { display: flex; }
-.ss .pz:is(:hover, :focus-visible, .cur, .sel, .lit) > .pz-line { display: block; }
+.ss .pz:is(:hover, :focus-visible, .cur, .sel, .lit) > .pz-label:not(.loose) { display: flex; }
+.ss .pz:is(:hover, :focus-visible, .cur, .sel, .lit) > .pz-line:not(.loose) { display: block; }
+/* Without a place of their own they would cover each other: LooseLabels.cs says which one is there. */
+.ss .pz:has(> .pz-now) > .pz-label { display: flex; }
+.ss .pz:has(> .pz-now) > .pz-line { display: block; }
+.ss .pz-now, .ss .pz-instead { display: none; }
 .ss .pz:not(.under):is(:hover, .sel) { z-index: 1003; }
 .ss .pz-out { display: flex; color: var(--dim); }
 .ss .pz-label.left .pz-out { justify-content: flex-end; }
@@ -136,8 +143,15 @@
 .ss .pz-row.lit, .ss .pz-row.lit > .part-sign { color: var(--live); }
 .ss .pz-row:hover > .pz-use { text-decoration: underline; }
 .ss .pz-row:focus-visible { outline: 2px solid var(--ac); outline-offset: -1px; }
-.ss .pz-block:is(:hover, :focus-within, :has(> .pz:is(.cur, .sel, .lit)), :has(.gr-sign.live)) > .pz-label { display: flex; z-index: 1003; }
-.ss .pz-block:is(:hover, :focus-within, :has(> .pz:is(.cur, .sel, .lit)), :has(.gr-sign.live)) > .pz > .pz-line { display: block; }
+.ss .pz-block:is(:hover, :focus-within, :has(> .pz:is(.cur, .sel, .lit)), :has(.gr-sign.live)) > .pz-label:not(.loose) { display: flex; z-index: 1003; }
+.ss .pz-block:is(:hover, :focus-within, :has(> .pz:is(.cur, .sel, .lit)), :has(.gr-sign.live)) > .pz > .pz-line:not(.loose) { display: block; }
+.ss .pz-block:has(> .pz-now) > .pz-label { display: flex; z-index: 1003; }
+.ss .pz-block:has(> .pz-now) > .pz > .pz-line { display: block; }
+/* The same label with more lines. The short one keeps its place and the pointer, which would leave it otherwise. */
+.ss .pz-block > .pz-instead + .pz-label { display: flex; z-index: 1004; }
+.ss .pz > .pz-line.instead { display: block; }
+.ss .pz-block:has(> .pz-instead) > .pz-label.shown { opacity: 0; }
+.ss .pz-block:has(> .pz-instead) > .pz > .pz-line:not(.instead) { visibility: hidden; }
 .ss .pic.editing .pz-rows, .ss .pic.editing .pz-row { cursor: move; }
 .ss .pic.editing .pz-row:hover > .pz-use { text-decoration: none; }
 /* What can be done with them, for the selected zone. In a narrow pane the symbols are enough. */

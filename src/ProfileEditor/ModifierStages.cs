@@ -1,4 +1,6 @@
 using System.Collections.Immutable;
+using System.Globalization;
+using System.Runtime.CompilerServices;
 using SharpSticks.InputAbstractions;
 using SharpSticks.Profiles;
 
@@ -51,12 +53,109 @@ public sealed class StageView
 		}
 	}
 
+	// Which step of a list is selected, by the key of the list. The first one if there is nothing here.
+	private readonly Dictionary<string, int> _Steps = [];
+
+	/// <summary>The lists whose graph shows the result of all steps, by the key of the list.</summary>
+	public HashSet<string> AllSteps { get; } = [];
+
+	/// <summary>The key of the list that the menu of a step is for. Several can be shown at the same time, one inside a step of another.</summary>
+	public string? MenuSteps { get; set; }
+
+	/// <summary>The step that the menu is about if it isn't the selected one. That stays selected, so that the list inside it is still there to move to.</summary>
+	public int? MenuIndex { get; set; }
+
+	/// <summary>Which step of a list is selected. -1 if it has none.</summary>
+	public int StepOf(string key, int count) => Math.Min(_Steps.GetValueOrDefault(key), count - 1);
+
+	public void SelectStep(string key, int step) => _Steps[key] = step;
+
+	/// <summary>The lists that are shown.</summary>
+	public ShownStepLists Lists { get; } = new();
+
+	/// <summary>A list has other steps.</summary>
+	/// <param name="key">The key of the list.</param>
+	/// <param name="edit">What was done.</param>
+	/// <param name="count">How many steps are left. A single one takes the place of the list.</param>
+	public void StepsChanged(string key, StepEdits.Edit edit, int count)
+	{
+		MenuIndex = null;
+		MoveSteps(key, edit.Place);
+		SelectStep(key, edit.Selected);
+		if (count == 1)
+		{
+			_Steps.Remove(key);
+			AllSteps.Remove(key);
+			var only = ModifierStages.KeyOfStep(key, 0);
+			Rename(other => other == only || other.StartsWith(only + "-", StringComparison.Ordinal) ? key + other[only.Length..] : other);
+		}
+	}
+
+	/// <summary>The steps of a list have other places now. What is shown inside each of them goes along.</summary>
+	/// <param name="key">The key of the list.</param>
+	/// <param name="place">Where the step of a place is now. -1 if it is gone.</param>
+	private void MoveSteps(string key, Func<int, int> place)
+	{
+		var start = key + ModifierStages.StepKey;
+		Rename(Moved);
+
+		string? Moved(string other)
+		{
+			if (!other.StartsWith(start, StringComparison.Ordinal))
+			{
+				return other;
+			}
+
+			var rest = other[start.Length..];
+			var end = rest.IndexOf('-') is >= 0 and var dash ? dash : rest.Length;
+			return !int.TryParse(rest.AsSpan(0, end), NumberStyles.None, CultureInfo.InvariantCulture, out var step) ? other
+				: place(step) is >= 0 and var at ? $"{ModifierStages.KeyOfStep(key, at)}{rest[end..]}"
+				: null;
+		}
+	}
+
+	/// <param name="renamed">The new key of a part. Null if it is gone.</param>
+	private void Rename(Func<string, string?> renamed)
+	{
+		In(Precision);
+		In(AllSteps);
+		var steps = _Steps.ToList();
+		_Steps.Clear();
+		foreach (var (list, step) in steps)
+		{
+			if (renamed(list) is { } moved)
+			{
+				_Steps[moved] = step;
+			}
+		}
+
+		void In(HashSet<string> keys)
+		{
+			List<string> moved = [..keys.Select(renamed).OfType<string>()];
+			keys.Clear();
+			keys.UnionWith(moved);
+		}
+	}
+
 	/// <summary>Shows the parts on the way to one that a link names, see <see cref="StageRequest"/>.</summary>
 	public void Open(ProfileDocument document, ModifierDto? modifier, ReadOnlySpan<string> path, string key = "")
 	{
 		var (node, _) = ModifierStages.Resolve(document, modifier);
 		switch (node)
 		{
+			case ModifierChainDto chain:
+				for (var step = 0; path is [var part, ..] && step < chain.Steps.OrEmpty().Length; step++)
+				{
+					if (part == ModifierSlots.Step(step))
+					{
+						SelectStep(key, step);
+						AllSteps.Remove(key);
+						Open(document, chain.Steps[step], path[1..], ModifierStages.KeyOfStep(key, step));
+						break;
+					}
+				}
+
+				break;
 			case BlendedCurveDto blend:
 				var precision = path is [ModifierSlots.Precision, ..];
 				_ = precision ? Precision.Add(key) : Precision.Remove(key);
@@ -82,7 +181,79 @@ public static class StageMath
 
 	/// <returns>NaN if it depends on a part that the page can't run, such as a custom modifier.</returns>
 	public static double Apply(ProfileDocument document, ModifierDto? modifier, double value, StageInputs inputs, CustomKinds? kinds = null) =>
-		modifier is null ? value : Run(document, modifier, value, inputs, kinds, simulator => simulator.Stages(value).Modified);
+		modifier is null || double.IsNaN(value) ? value : Run(document, modifier, value, inputs, kinds, simulator => simulator.Stages(value).Modified);
+
+	/// <summary>What comes out of each step of a list.</summary>
+	/// <returns>NaN from the first one on that isn't known. One that doesn't care for its input can be known again.</returns>
+	public static ImmutableArray<double> Steps(ProfileDocument document, ModifierChainDto list, double value, StageInputs inputs, CustomKinds? kinds)
+	{
+		var steps = list.Steps.OrEmpty();
+		var outputs = ImmutableArray.CreateBuilder<double>(steps.Length);
+		for (var count = 1; count <= steps.Length; count++)
+		{
+			outputs.Add(Apply(document, First(document, list, steps, count, areFlat: false), value, inputs, kinds));
+		}
+
+		return outputs.MoveToImmutable();
+	}
+
+	private static readonly ConditionalWeakTable<ProfileDocument, Dictionary<(ModifierDto List, bool AreFlat), ModifierDto?[]>> _First = new();
+
+	/// <summary>The first steps of a list as a list of their own. Always the same one for a document, because the simulations are kept by their modifier.</summary>
+	/// <param name="document">The profile.</param>
+	/// <param name="list">What the steps are those of.</param>
+	/// <param name="steps">All of them.</param>
+	/// <param name="count">How many.</param>
+	/// <param name="areFlat">The steps are those that run, see <see cref="ModifierChains.StepsThatRun"/>.</param>
+	public static ModifierDto First(ProfileDocument document, ModifierDto list, ImmutableArray<ModifierDto> steps, int count, bool areFlat)
+	{
+		if (count == steps.Length)
+		{
+			return list;
+		}
+
+		var known = _First.GetValue(document, static _ => []);
+		if (!known.TryGetValue((list, areFlat), out var found) || found.Length != steps.Length)
+		{
+			known[(list, areFlat)] = found = new ModifierDto?[steps.Length];
+		}
+
+		return found[count] ??= new ModifierChainDto { Steps = steps[..count] };
+	}
+
+	/// <summary>What a modifier gives for inputs from -1 to 1 in even steps. NaN where that depends on a part that the page can't run.</summary>
+	/// <param name="document">The profile.</param>
+	/// <param name="modifier">Null is a straight line.</param>
+	/// <param name="value">Where the input is now, for what a stateful part holds.</param>
+	/// <param name="inputs">Where the other controls are.</param>
+	/// <param name="kinds">The custom types.</param>
+	/// <param name="outputs">One for each input.</param>
+	public static void Sweep(ProfileDocument document, ModifierDto? modifier, double value, StageInputs inputs, CustomKinds? kinds, Span<double> outputs)
+	{
+		outputs.Fill(double.NaN);
+		if (RouteSimulation.WithStandIns(document, modifier, kinds) is not { } simulation || !Sweep(-1.0, outputs))
+		{
+			return;
+		}
+
+		Span<double> others = stackalloc double[outputs.Length];
+		Sweep(1.0, others);
+		for (var index = 0; index < outputs.Length; index++)
+		{
+			outputs[index] = outputs[index] == others[index] ? outputs[index] : double.NaN;
+		}
+
+		bool Sweep(double unknown, Span<double> into)
+		{
+			var simulator = simulation.Open(inputs.Raw);
+			inputs.Hold(simulator);
+			var hasUnknown = simulator.SetAxis(SimulatedUnknown.Instance, unknown);
+			simulator.Step(0.0, Settle);
+			simulator.Step(double.IsNaN(value) ? 0.0 : value, TimeSpan.Zero);
+			simulation.Sweep(simulator, into);
+			return hasUnknown;
+		}
+	}
 
 	/// <summary>The share of the precision side of a blend, from 0 to 1.</summary>
 	public static double Share(ProfileDocument document, BlendedCurveDto blend, StageInputs inputs, CustomKinds? kinds = null) =>
@@ -195,6 +366,11 @@ public static class ModifierStages
 	public const string HeldKey = "-held";
 	public const string ElseKey = "-else";
 	public const string AxisKey = "-axis";
+	public const string StepKey = "-step";
+
+	/// <param name="key">That of the list.</param>
+	/// <param name="step">From 0.</param>
+	public static string KeyOfStep(string key, int step) => string.Create(CultureInfo.InvariantCulture, $"{key}{StepKey}{step}");
 
 	/// <summary>The entry of the shared modifiers a modifier stands for, and its id. The modifier itself if it is no reference.</summary>
 	public static (ModifierDto? Modifier, string? SharedId) Resolve(ProfileDocument document, ModifierDto? modifier) =>
@@ -293,7 +469,7 @@ public static class ModifierStages
 	/// <summary>The path of the place in the file, for the problems that the profile has there.</summary>
 	public static string Path(ProfileDocument document, RouteDto route, string slot)
 	{
-		var index = document.Routes.OrEmpty().IndexOf(route).ToString(System.Globalization.CultureInfo.InvariantCulture);
+		var index = document.Routes.OrEmpty().IndexOf(route).ToString(CultureInfo.InvariantCulture);
 		return route is MergedAxisRouteDto ? $"routes[{index}].{(slot == ModifierSlots.Second ? "second" : "first")}.modifier" : $"routes[{index}].modifier";
 	}
 }

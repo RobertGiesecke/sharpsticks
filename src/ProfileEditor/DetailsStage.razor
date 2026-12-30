@@ -14,12 +14,13 @@
 	var schemas = PickerCustom.Schemas(Work, CustomCategories.Modifier).ToList();
 	var selectId = $"stage-select{Key}";
 	<div class="picker stage-pick" id="@($"stage-pick{Key}")">
+		<div class="pick-main">
 		@if (Where is not null && !IsTab)
 		{
-			<label class="d small blend-title" for="@selectId">@Label</label>
+			<label class="d small @(IsStep ? null : "blend-title")" for="@selectId">@Label</label>
 		}
 		<select @key="string.Join('|', entries.Where(static entry => entry.IsUnused).Select(static entry => entry.Id))" class="f" id="@selectId" aria-label="@(Label ?? "Modifier")" data-action="@($"modifier{of}")" disabled="@ReadOnly"
-		        title="What happens to the value here: a curve, or one of the modifiers that have others inside. A shared one changes for everything that uses it."
+		        title="@($"{ModifierStages.Name(document, Modifier, text)}. What happens to the value here: a curve, or one of the modifiers that have others inside. A shared one changes for everything that uses it.")"
 		        @attributes="@(Cards?.On(selectId, new CardSubject.Modifier(sharedId, RouteId), CardOn.Field))" @bind:get="Current(node, sharedId, isMissing)" @bind:set="value => Pick(value, text)">
 			<option value="@Line">Linear</option>
 			@if (Current(node, sharedId, isMissing) == Own)
@@ -67,7 +68,21 @@
 			<button class="b" id="@($"stage-unique{Key}")" data-action="@($"Make the modifier{of} unique")" title="Copy this shared modifier to here. Changes then no longer affect the others that use it." disabled="@ReadOnly"
 			        @onclick="() => Replace(node with { Name = null, AutoName = null })">Make unique</button>
 		}
+		else if (sharedId is null && !isMissing && node is not IUnsupportedDto)
+		{
+			<DetailsShare @key="(Work, RouteId, Key)" Id="@($"stage-make-shared{Key}")" Work="Work" RouteId="@RouteId" Own="@(node ?? new CurveDto())" FocusAfter="@selectId" Disabled="ReadOnly" Action="@($"Share the modifier{of}…")"
+			              Input="@(document.Routes.OrEmpty().FirstOrDefault(route => route.Id == RouteId) is { } named ? text.Line(named).Input.Name : "Modifier")" OnShare="Put"/>
+		}
+		</div>
+		@if (!IsStep && node is not (ModifierChainDto or IUnsupportedDto))
+		{
+			<button class="b" id="@($"stage-add-step{Key}")" data-action="@($"Add step{of}")" title="@StepEdits.AddTip" disabled="@ReadOnly" @onclick="AddStep">Add step</button>
+		}
 	</div>
+	@if (sharedId is not null && node is not null)
+	{
+		<DetailsUses Work="Work" RouteId="@RouteId" Entries="entries" Id="@sharedId" ElementId="@($"stage-uses{Key}")" IsPart="true"/>
+	}
 }
 @switch (node)
 {
@@ -77,8 +92,11 @@
 	case null or CurveDto:
 		var curve = node as CurveDto ?? new();
 		var values = Curves.ToCurve(curve);
-		<CurveEditor RouteId="@RouteId" Curve="curve" Input="Input" Output="@Math.Clamp(output, -1.0, 1.0)" ReadOnly="ReadOnly" OnStepEnded="Work.EndStep"
-		             OnChange="change => SetCurve(sharedId, change.Curve, change.Key)" OnInput="OnInput"/>
+		@if (!HidesGraph)
+		{
+			<CurveEditor RouteId="@RouteId" Flow="FlowOfStep" Curve="curve" Input="Input" Output="@Math.Clamp(output, -1.0, 1.0)" ReadOnly="ReadOnly" OnStepEnded="Work.EndStep"
+			             OnChange="change => SetCurve(sharedId, change.Curve, change.Key)" OnInput="OnInput"/>
+		}
 		<div class="four" id="@($"params{Key}")">
 			<DetailsNumber Id="@($"p-max{Key}")" Label="Max" Action="@($"Max{of}")" Tip="Output at full travel. 0.5 gives at most half." Value="values.Max" Step="0.05" Min="@(values.Max < 0.0 ? -1.0 : 0.0)" Max="1" ReadOnly="ReadOnly" OnDone="Work.EndStep"
 			               OnChange="value => SetCurve(sharedId, CurveEditor.ToDto(curve, values with { Max = value!.Value }), FieldKey(nameof(AxisCurve.Max)))"/>
@@ -95,22 +113,27 @@
 		var share = StageMath.Share(document, blend, View.Inputs, Work.Kinds);
 		var levers = Endpoint.Join(blend.Factors.OrEmpty().OfType<AxisValueDto>().Select(axis => text.Source(axis.Source)), " / ");
 		<div class="picker stage-head" id="@($"stage-blend{Key}")">
-			<span class="d small blend-title">@(sharedId is null ? "Blend" : $"Inside “{SharedModifiers.Name(document, blend)}”")</span>
+			<span class="d small">Blend</span>
+			<span class="joined">
 			<button class="b @(isPrecision ? null : "on")" id="@($"stage-tab-normal{Key}")" data-action="@(isPrecision ? $"Show the normal side of the blend{of}" : "")" title="What applies when the lever is released." @onclick="() => Show(View.Precision, false)">Normal</button>
 			<button class="b @(isPrecision ? "on" : null)" id="@($"stage-tab-precision{Key}")" data-action="@(isPrecision ? "" : $"Show the precision side of the blend{of}")" title="What applies when the lever is fully pulled." @onclick="() => Show(View.Precision, true)">Precision</button>
+			</span>
+			<button class="b at-end" id="@($"stage-remove{Key}")" data-action="@($"Remove the blend{of}")" title="Only the normal side stays. Others that share the blend keep it." disabled="@ReadOnly" @onclick="() => Replace(blend.Normal == new CurveDto() ? null : blend.Normal)">Remove blend</button>
+		</div>
+		<div class="picker stage-lever" id="@($"stage-lever-line{Key}")">
+			<span class="d small">Lever</span>
 			<span class="with-links">
 				<PickerButton Id="@($"stage-lever{Key}")" Action="@($"Change the lever of the blend{of}…")" Class="b pick-what" Title="The lever that moves between the two sides. Click to choose another one." Of="levers" Disabled="ReadOnly"
 				              Page="() => PickerBlend.Lever(Work, lever => { Change(lever.Prepare, sharedId, blend with { Factors = [lever.Value] }); return null; })">@ModifierStages.LeverNames(blend.Factors.OrEmpty(), text)</PickerButton>
 				<ControlLink End="levers" IsIcon="true"/>
 			</span>
-			<span class="m small" id="@($"stage-share{Key}")" title="How much of the precision side applies where the lever is now.">@* The running profile tells the share of the outermost blend only. *@<LiveShare RouteId="@(Key.Length == 0 ? RouteId : null)" Simulated="share"/></span>
-			<button class="b" id="@($"stage-remove{Key}")" data-action="@($"Remove the blend{of}")" title="Only the normal side stays. Others that share the blend keep it." disabled="@ReadOnly" @onclick="() => Replace(blend.Normal == new CurveDto() ? null : blend.Normal)">Remove blend</button>
+			<span class="m small at-end" id="@($"stage-share{Key}")" title="How much of the precision side applies where the lever is now.">@* The running profile tells the share of a blend only if it is no part of another modifier. *@<LiveShare RouteId="@(Key.Length == 0 || IsInList ? RouteId : null)" Flow="FlowOfStep" Simulated="share"/></span>
 		</div>
 		<div class="blend-inside">
-			<DetailsStage @key="isPrecision" Work="Work" RouteId="@RouteId" View="View" ReadOnly="ReadOnly" Input="Input" IsUnsigned="IsUnsigned" OnInput="OnInput" OnView="Changed" Depth="Depth + 1"
+			<DetailsStage @key="isPrecision" Work="Work" RouteId="@RouteId" View="View" Flow="Flow?.Inside(isPrecision ? blend.Precision : blend.Normal)" IsInList="IsInList" HidesGraph="HidesGraph" ReadOnly="ReadOnly" Input="Input" IsUnsigned="IsUnsigned" OnInput="OnInput" OnView="Changed" Depth="Depth + 1"
 			              Modifier="@(isPrecision ? blend.Precision : blend.Normal)" Path="@($"{basePath}.{(isPrecision ? "precision" : "normal")}")" Key="@(Key + (isPrecision ? ModifierStages.PrecisionKey : ModifierStages.NormalKey))"
 			              Label="@(isPrecision ? "Precision side" : "Normal side")" IsTab="true" Where="@($"of the {(isPrecision ? "precision" : "normal")} side{of}")"
-			              Put="(changed, side) => PutNode(changed, sharedId, ModifierStages.WithSide(blend, isPrecision, side))"/>
+			              Get="Inside<BlendedCurveDto>(now => isPrecision ? now.Precision : now.Normal)" Put="(changed, side) => PutNode(changed, sharedId, ModifierStages.WithSide(blend, isPrecision, side))"/>
 		</div>
 		break;
 	case WhenPressedDto pressed:
@@ -147,10 +170,10 @@
 				<button class="b @(isHeld ? "on" : null)" id="@($"stage-tab-held{Key}")" data-action="@(isHeld ? "" : $"Show what applies while the button is held{of}")" title="What applies while the button is held. The values the page works out below count it as held. A running profile is not affected." @onclick="() => { View.Hold(pressed, true); Changed(); }">While held</button>
 				<button class="b @(isHeld ? null : "on")" id="@($"stage-tab-else{Key}")" data-action="@(isHeld ? $"Show what applies while the button is not held{of}" : "")" title="What applies while the button is not held." @onclick="() => { View.Hold(pressed, false); Changed(); }">While not held</button>
 			</div>
-			<DetailsStage @key="isHeld" Work="Work" RouteId="@RouteId" View="View" ReadOnly="ReadOnly" Input="Input" IsUnsigned="IsUnsigned" OnInput="OnInput" OnView="Changed" Depth="Depth + 1"
+			<DetailsStage @key="isHeld" Work="Work" RouteId="@RouteId" View="View" Flow="Flow?.Inside(isHeld ? ModifierStages.WhenHeld(pressed) : pressed.NotPressed)" IsInList="IsInList" HidesGraph="HidesGraph" ReadOnly="ReadOnly" Input="Input" IsUnsigned="IsUnsigned" OnInput="OnInput" OnView="Changed" Depth="Depth + 1"
 			              Modifier="@(isHeld ? ModifierStages.WhenHeld(pressed) : pressed.NotPressed)" Path="@($"{basePath}.{(isHeld && pressed.Pressed is not null ? "pressed" : "notPressed")}")" Key="@(Key + (isHeld ? ModifierStages.HeldKey : ModifierStages.ElseKey))"
 			              Label="@(isHeld ? "While held" : "While not held")" IsTab="true" Where="@($"while the button is {(isHeld ? null : "not ")}held{of}")"
-			              Put="(changed, side) => PutNode(changed, sharedId, ModifierStages.WithSide(pressed, isHeld, side))"/>
+			              Get="Inside<WhenPressedDto>(now => isHeld ? ModifierStages.WhenHeld(now) : now.NotPressed)" Put="(changed, side) => PutNode(changed, sharedId, ModifierStages.WithSide(pressed, isHeld, side))"/>
 		</div>
 		break;
 	case AxisValueDto other when other.Source is not IUnsupportedDto:
@@ -170,17 +193,49 @@
 			<button class="b" id="@($"stage-remove{Key}")" data-action="@($"Remove “value of another axis”{of}")" title="What comes in here is used again, with the modifier below." disabled="@ReadOnly" @onclick="() => Replace(other.Modifier)">Remove</button>
 		</div>
 		<div class="blend-inside">
-			<DetailsStage Work="Work" RouteId="@RouteId" View="View" ReadOnly="ReadOnly" Input="read" IsUnsigned="isHalf" OnView="Changed" Depth="Depth + 1"
+			<DetailsStage Work="Work" RouteId="@RouteId" View="View" Flow="Flow?.Apart(other.Modifier)" IsInList="IsInList" HidesGraph="HidesGraph" ReadOnly="ReadOnly" Input="read" IsUnsigned="isHalf" OnView="Changed" Depth="Depth + 1"
 			              Modifier="other.Modifier" Path="@($"{basePath}.modifier")" Key="@(Key + ModifierStages.AxisKey)"
 			              Label="Then" Where="@($"of the value of {from.Name}{of}")"
-			              Put="(changed, inner) => PutNode(changed, sharedId, other with { Modifier = inner })"/>
+			              Get="Inside<AxisValueDto>(static now => now.Modifier)" Put="(changed, inner) => PutNode(changed, sharedId, other with { Modifier = inner })"/>
+		</div>
+		break;
+	case ModifierChainDto chain:
+		var steps = chain.Steps.OrEmpty();
+		var chosen = View.StepOf(Key, steps.Length);
+		var outputs = StageMath.Steps(document, chain, Input, View.Inputs, Work.Kinds);
+		var isAll = View.AllSteps.Contains(Key);
+		@* A side of a blend is set off already. *@
+		<div class="@(IsStep ? "blend-inside" : null)">
+			<DetailsSteps @key="Key" Work="Work" RouteId="@RouteId" Steps="steps" Outputs="outputs" Flow="Flow!" View="View" Key="@Key" Path="@basePath" Where="@of" ReadOnly="ReadOnly" OnView="Changed"
+			              Title="@(sharedId is null ? "Steps, one after the other" : $"Steps of “{SharedModifiers.Name(document, chain)}”")"
+			              Edit="EditSteps"/>
+			@if (chosen >= 0)
+			{
+				var stepNumber = (chosen + 1).ToString(CultureInfo.InvariantCulture);
+				@if (!HidesGraph)
+				{
+					<div class="picker" id="@($"steps-tabs{Key}")">
+						<button class="b @(isAll ? null : "on")" id="@($"steps-tab-one{Key}")" data-action="@(isAll ? $"Show the graph of the selected step{of}" : "")" title="The graph of the selected step alone, with handles." @onclick="() => Show(View.AllSteps, false)">This step</button>
+						<button class="b @(isAll ? "on" : null)" id="@($"steps-tab-all{Key}")" data-action="@(isAll ? "" : $"Show the graph of all steps{of}")" title="What all steps make of the input together." @onclick="() => Show(View.AllSteps, true)">All steps</button>
+					</div>
+					@if (isAll)
+					{
+						<StepsGraph Work="Work" RouteId="@RouteId" Modifier="chain" Flow="Flow" Inputs="View.Inputs" Input="Input" Output="outputs[^1]" OnInput="OnInput"/>
+					}
+				}
+				<DetailsStage @key="chosen" Work="Work" RouteId="@RouteId" View="View" Flow="Flow!.Step(steps, chosen)" IsInList="true" IsStep="true" HidesGraph="HidesGraph || isAll" ReadOnly="ReadOnly"
+				              Input="@(chosen == 0 ? Input : outputs[chosen - 1])" IsUnsigned="IsUnsigned && chosen == 0" OnInput="@(chosen == 0 ? OnInput : default)" OnView="Changed" Depth="Depth + 1"
+				              Modifier="steps[chosen]" Path="@($"{basePath}.steps[{chosen.ToString(CultureInfo.InvariantCulture)}]")" Key="@ModifierStages.KeyOfStep(Key, chosen)"
+				              Label="@($"Step {stepNumber}")" Where="@($"of step {stepNumber}{of}")"
+				              Get="Inside<ModifierChainDto>(list => list.Steps.OrEmpty().ElementAtOrDefault(chosen))" Put="(changed, step) => PutNode(changed, sharedId, chain with { Steps = steps.SetItem(chosen, step ?? new CurveDto()) })"/>
+			}
 		</div>
 		break;
 	case CustomModifierDto custom:
 		var kind = Work.Kinds.Find(custom.Type, custom.Package);
-		@if (kind is not null)
+		@if (kind is not null && !HidesGraph)
 		{
-			<CustomCurve Work="Work" Modifier="custom" Path="@basePath" IsUnsigned="IsUnsigned" Input="@Input"/>
+			<CustomCurve Work="Work" Modifier="custom" Path="@basePath" IsUnsigned="IsUnsigned" Input="@(double.IsNaN(Input) ? null : Input)" Flow="FlowOfStep"/>
 		}
 		@if (kind?.Schema.Description is { Length: > 0 } description)
 		{
@@ -224,6 +279,9 @@
 	/// <summary>Puts another modifier in the place of this one.</summary>
 	[Parameter, EditorRequired] public Func<ProfileDocument, ModifierDto?, ProfileDocument> Put { get; set; } = null!;
 
+	/// <summary>What is in that place in a profile, as it is there: a reference for a shared one.</summary>
+	[Parameter, EditorRequired] public Func<ProfileDocument, ModifierDto?> Get { get; set; } = null!;
+
 	/// <summary>Where the place is in the file, such as <c>routes[0].modifier</c>.</summary>
 	[Parameter, EditorRequired] public string Path { get; set; } = null!;
 
@@ -231,6 +289,18 @@
 	[Parameter] public string Key { get; set; } = string.Empty;
 
 	[Parameter, EditorRequired] public StageView View { get; set; } = null!;
+
+	/// <summary>The live values of this modifier.</summary>
+	[Parameter] public LiveFlow? Flow { get; set; }
+
+	/// <summary>It is one of several steps, or inside of one. Its values are not those of the route then.</summary>
+	[Parameter] public bool IsInList { get; set; }
+
+	/// <summary>It is one of several steps itself.</summary>
+	[Parameter] public bool IsStep { get; set; }
+
+	/// <summary>The graph above shows the result of all steps.</summary>
+	[Parameter] public bool HidesGraph { get; set; }
 
 	/// <summary>Whether the choice of the modifier is shown here. Not where the pane has its own above this.</summary>
 	[Parameter] public bool HasSelect { get; set; } = true;
@@ -266,6 +336,8 @@
 		: node is CustomModifierDto custom && Work.Kinds.Find(custom.Type, custom.Package) is not null ? CustomKey(custom.Type, custom.Package)
 		: Own;
 
+	private LiveFlow? FlowOfStep => IsInList ? Flow : null;
+
 	private string FieldKey(string field) => $"curve.field.{field}";
 
 	private void Changed()
@@ -299,6 +371,29 @@
 
 	/// <summary>Another modifier in this place. A shared one that was here stays as it is.</summary>
 	private void Replace(ModifierDto? modifier) => Work.Edit(document => Put(document, modifier));
+
+	private void AddStep()
+	{
+		View.SelectStep(Key, 1);
+		View.AllSteps.Remove(Key);
+		Replace(StepEdits.Start(Modifier));
+	}
+
+	private ProfileDocument PutSteps(ProfileDocument document, string? sharedId, ModifierChainDto list, ImmutableArray<ModifierDto> steps)
+	{
+		var left = StepEdits.With(document, list, steps);
+		return sharedId is null ? Put(document, left) : DetailsCurves.WithShared(document, sharedId, left ?? new CurveDto());
+	}
+
+	private ProfileDocument EditSteps(ProfileDocument document, Func<ImmutableArray<ModifierDto>, ImmutableArray<ModifierDto>> change)
+	{
+		var (node, sharedId) = ModifierStages.Resolve(document, Get(document));
+		return node is ModifierChainDto list ? PutSteps(document, sharedId, list, change(list.Steps.OrEmpty())) : document;
+	}
+
+	/// <summary>Where a modifier inside this one is in a profile.</summary>
+	private Func<ProfileDocument, ModifierDto?> Inside<T>(Func<T, ModifierDto?> part) where T : ModifierDto =>
+		document => ModifierStages.Resolve(document, Get(document)).Modifier is T node ? part(node) : null;
 
 	private void SetCurve(string? sharedId, CurveDto curve, string key)
 	{

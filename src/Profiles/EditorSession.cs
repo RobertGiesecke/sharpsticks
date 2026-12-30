@@ -63,6 +63,45 @@ public interface IProfileStore
 {
 	ImmutableArray<StoredProfile> List();
 
+	/// <summary>
+	/// The files beside those of <see cref="List"/> that seem to be profiles and can't be opened. Each <see cref="UnreadableProfile.Id"/>
+	/// is there only once, also among the profiles. Nothing else here knows them, so nobody can write to one.
+	/// </summary>
+	ImmutableArray<UnreadableProfile> Unreadable() => [];
+
+	/// <summary>
+	/// Another <see cref="Refresh"/> is needed soon, although nothing says that a file has changed: somebody else had one of them or the
+	/// user had no access, or one was broken just now and nobody knows yet whether it stays like that.
+	/// </summary>
+	bool HasToLookAgain => false;
+
+	/// <summary>
+	/// What a profile was before its file couldn't be read. It is kept as a version too, once it is clear that the file wasn't only
+	/// half written. Null if the profile can be read, or if nothing is known of it.
+	/// </summary>
+	string? ReadLast(string profileId) => null;
+
+	/// <summary>What can take the place of a damaged file: the newest version on the branch that runs. Null if there is none that can be read.</summary>
+	/// <param name="profileId">The <see cref="UnreadableProfile.ProfileId"/> of one of <see cref="Unreadable"/>.</param>
+	StoredVersion? VersionFor(string profileId) => null;
+
+	/// <summary>Where <see cref="Renew"/> keeps the damaged file, seen from the profile folder.</summary>
+	string AsideFolder(string profileId) => string.Empty;
+
+	/// <summary>
+	/// A damaged file becomes this version again. The file as it was is kept beside the versions first, and nothing deletes it there. For
+	/// the next <see cref="Refresh"/> it is as if somebody had repaired the file by hand.
+	/// </summary>
+	/// <returns>
+	/// Names the damaged file for <see cref="AsideFile"/>. Null if there is no such file anymore, or <see cref="VersionFor"/> is another
+	/// version. Nothing is changed then.
+	/// </returns>
+	/// <exception cref="ProfileException">A file can't be written.</exception>
+	StoredVersion? Renew(string profileId, StoredVersion version) => null;
+
+	/// <summary>Where a damaged file is kept that <see cref="Renew"/> has replaced. Null if it isn't there.</summary>
+	string? AsideFile(string profileId, StoredVersion kept) => null;
+
 	/// <summary>The text of the profile's file, or null if there is no such profile.</summary>
 	string? Read(string profileId);
 
@@ -86,6 +125,22 @@ public interface IProfileStore
 	/// <returns>Its file name.</returns>
 	/// <exception cref="ProfileException">The file can't be written.</exception>
 	string CreateDeviceFile(string name, string json) => throw new NotSupportedException();
+
+	/// <summary>
+	/// The device file that is the library of this PC. There is one for all profiles, and it is <see cref="DeviceLibrary.FileName"/>
+	/// unless the profiles follow another one from before. It doesn't have to exist.
+	/// </summary>
+	string LibraryFile() => DeviceLibrary.FileName;
+
+	/// <summary>
+	/// Device files that were joined to the library. They are still in the folder, because versions name them, but nothing offers or
+	/// follows them anymore: whatever names one follows the library, see <see cref="LibraryMove"/>.
+	/// </summary>
+	ImmutableArray<string> JoinedLibraries() => [];
+
+	/// <summary>From now on this device file is the library, and these were joined to it.</summary>
+	/// <exception cref="ProfileException">That can't be kept.</exception>
+	void SetLibrary(string file, ImmutableArray<string> joined) => throw new NotSupportedException();
 
 	/// <summary>The newest copy of the device library that can be read. The store makes them by itself. Null if there is none.</summary>
 	StoredVersion? LibraryCopy() => null;
@@ -318,6 +373,12 @@ public sealed partial class EditorSession(IProfileStore store, Func<string> toke
 	/// <summary>Longer requests are refused before they are read.</summary>
 	public const int MaxRequestBytes = 4 * 1024 * 1024;
 
+	/// <summary>
+	/// The same for whatever comes before a valid hello, which has less than 200. Everybody on this PC can send that, and
+	/// must not be able to fill the memory with it.
+	/// </summary>
+	public const int MaxHelloBytes = 4 * 1024;
+
 	private readonly List<Action> _OnClose = [];
 	private bool _SaidHello;
 
@@ -347,6 +408,9 @@ public sealed partial class EditorSession(IProfileStore store, Func<string> toke
 		_OnClose.Clear();
 	}
 
+	/// <summary>The page has said a valid hello.</summary>
+	public bool IsOpen => _SaidHello;
+
 	/// <summary>Set after a wrong token, or when there is a new one: the connection has to be closed.</summary>
 	public bool IsRefused { get; private set; }
 
@@ -375,20 +439,18 @@ public sealed partial class EditorSession(IProfileStore store, Func<string> toke
 		}
 		catch (JsonException exception)
 		{
-			return Error(null, "request.invalid", exception.Message);
+			return NoRequest(exception.Message);
 		}
 
 		using (document)
 		{
 			var root = document.RootElement;
-			if (root.ValueKind != JsonValueKind.Object
-			    || !root.TryGetProperty("type", out var typeElement) || typeElement.ValueKind != JsonValueKind.String)
+			if (root.ValueKind != JsonValueKind.Object || TextOf(root, "type") is not { } type)
 			{
-				return Error(null, "request.invalid", "A request is an object with a type.");
+				return NoRequest("A request is an object with a type.");
 			}
 
-			long? id = root.TryGetProperty("id", out var idElement) && idElement.TryGetInt64(out var number) ? number : null;
-			var type = typeElement.GetString()!;
+			var id = NumberOf(root, "id");
 			if (_SaidHello && IsRefused)
 			{
 				return Error(id, "hello.token", LinkIsOld);
@@ -409,11 +471,7 @@ public sealed partial class EditorSession(IProfileStore store, Func<string> toke
 			{
 				return type switch
 				{
-					"profiles.get" => Reply(id, json =>
-					{
-						WriteProfiles(json);
-						WriteLastPlaces(json, store, store.List());
-					}),
+					"profiles.get" => GetProfiles(id),
 					"profile.get" => GetProfile(root, id),
 					"profile.validate" => Validate(root, id),
 					"profile.apply" => Apply(root, id),
@@ -444,21 +502,53 @@ public sealed partial class EditorSession(IProfileStore store, Func<string> toke
 		}
 	}
 
+	/// <summary>An open page may go on after that. Whoever has not said hello yet may not: answers that nobody reads take memory.</summary>
+	private string NoRequest(string message)
+	{
+		IsRefused |= !_SaidHello;
+		return Error(null, "request.invalid", message);
+	}
+
+	// Everybody can send what these two read, before any token. JsonElement throws at a value of another kind, and at half of a
+	// pair of characters, also in the name of a property.
+
+	/// <returns>Null if there is no such text.</returns>
+	private static string? TextOf(JsonElement root, string name)
+	{
+		try
+		{
+			return root.TryGetProperty(name, out var element) && element.ValueKind == JsonValueKind.String ? element.GetString() : null;
+		}
+		catch (InvalidOperationException)
+		{
+			return null;
+		}
+	}
+
+	/// <returns>Null if there is no such whole number.</returns>
+	private static long? NumberOf(JsonElement root, string name)
+	{
+		try
+		{
+			return root.TryGetProperty(name, out var element) && element.ValueKind == JsonValueKind.Number && element.TryGetInt64(out var number) ? number : null;
+		}
+		catch (InvalidOperationException)
+		{
+			return null;
+		}
+	}
+
 	private string Hello(JsonElement root, long? id)
 	{
-		var given = root.TryGetProperty("token", out var element) && element.ValueKind == JsonValueKind.String
-			? element.GetString()!
-			: string.Empty;
+		var given = TextOf(root, "token") ?? string.Empty;
 
-		// Compared in constant time: another local program could measure answers.
-		if (!CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(given), Encoding.UTF8.GetBytes(token())))
+		if (!IsKey(given))
 		{
 			IsRefused = true;
 			return Error(id, "hello.token", LinkIsOld);
 		}
 
-		if (!root.TryGetProperty("protocol", out var protocol) || !protocol.TryGetInt32(out var version)
-		    || version is < OldestProtocol or > ProtocolVersion)
+		if (NumberOf(root, "protocol") is not { } version || version is < OldestProtocol or > ProtocolVersion)
 		{
 			IsRefused = true;
 			// Such a page was left open while the app was replaced. It shows this text, whatever its version.
@@ -466,10 +556,17 @@ public sealed partial class EditorSession(IProfileStore store, Func<string> toke
 		}
 
 		_IsOldPage = version < ProtocolVersion;
-		_SaidHello = true;
 		WatchStatus();
 		WatchBuilds();
 		JoinSessions();
+		// A new key ends the pages that have joined. If it was made just before that, this page still has the old one.
+		if (!IsKey(given))
+		{
+			IsRefused = true;
+			return Error(id, "hello.token", LinkIsOld);
+		}
+
+		_SaidHello = true;
 		return Reply(id, json =>
 		{
 			json.WriteNumber("protocol", ProtocolVersion);
@@ -478,6 +575,9 @@ public sealed partial class EditorSession(IProfileStore store, Func<string> toke
 			WriteLastPlaces(json, store, store.List());
 		});
 	}
+
+	/// <summary>Compared in constant time: another local program could measure answers.</summary>
+	private bool IsKey(string given) => CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(given), Encoding.UTF8.GetBytes(token()));
 
 	private void WriteProfiles(Utf8JsonWriter json) => WriteProfiles(json, store, Services.Programs);
 
@@ -507,6 +607,7 @@ public sealed partial class EditorSession(IProfileStore store, Func<string> toke
 		}
 
 		json.WriteEndArray();
+		WriteUnreadable(json, store);
 		WriteAutomation(json, programs);
 	}
 
@@ -539,6 +640,12 @@ public sealed partial class EditorSession(IProfileStore store, Func<string> toke
 				json.WriteRawValue(ProfileJson.Write(document));
 				WriteProblems(json, Check(document));
 				WriteDraft(json, store, state);
+				if (Sessions.Joined is { } joined && joined.Branches.Any(branch => IsAsJoined(branch, state)))
+				{
+					// For a page that has missed the event.
+					json.WriteNumber("join", joined.Number);
+				}
+
 				if (document.DeviceFile is not null && store.RunsWithOlderDevices(profileId))
 				{
 					// Nothing of the profile is different, so the page could not know that Apply has something to do.
@@ -1039,21 +1146,23 @@ public sealed partial class EditorSession(IProfileStore store, Func<string> toke
 			return Error(id, "version.unknown", $"There is no version '{version.Version}' of this profile.");
 		}
 
-		var document = ProfileJson.Parse(text);
+		var kept = ProfileJson.Parse(text);
 		var info = store.Branches(profileId).Versions.GetValueOrDefault(version.Version);
-		document = Restored(profileId, document, info?.Globals);
+		var (now, used) = LibraryMove.Now(store, kept, info?.Devices, KindsOf);
+		var document = Restored(profileId, now, info?.Globals);
 		return Reply(id, json =>
 		{
 			json.WriteString("profile", profileId);
 			json.WriteString("version", version.Version);
-			if (info?.Devices is { } devices)
+			if (used is { } devices)
 			{
 				// Of a shared device file, which may have lost them since.
 				json.WritePropertyName("usedDevices");
 				json.WriteRawValue(ProfileJson.Write(new DeviceFileDocument { FormatVersion = ProfileDocument.CurrentFormatVersion, FileKind = DeviceFileDocument.DevicesFileKind, Devices = devices }));
 			}
 
-			if (info?.Library is { } library)
+			// What it had then is about the file that it named.
+			if (ReferenceEquals(now, kept) && info?.Library is { } library)
 			{
 				json.WriteString("library", library);
 			}

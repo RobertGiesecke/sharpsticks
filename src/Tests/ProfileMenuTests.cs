@@ -58,6 +58,27 @@ public sealed class ProfileMenuTests : IDisposable
 	private ProfileMenu Menu() => ProfileMenu.Of(_Catalog.Read(), _Runs, _Automation, _Area.Ran);
 	private string Lines() => string.Join(" | ", Menu().Lines.Select(static line => (line.IsMarked ? "* " : string.Empty) + line.Text));
 
+	/// <summary>As in the editor: those that can’t be read come last. One that only can’t start right now keeps its place.</summary>
+	[Fact]
+	public void ThoseThatCannotBeRead_AreAfterTheOthers()
+	{
+		Write("zulu", "Zulu", string.Empty);
+		File.WriteAllText(Path.Combine(_Folder, "beta.json"), """{ "formatVersion": 1, "id": "beta", "name": "Beta" """);
+		File.WriteAllText(Path.Combine(_Folder, "alpha.json"), """{ "formatVersion": 99, "id": "alpha", "name": "Alpha" }""");
+		string[] names = ["Black", "Landing", "Zulu", "Alpha", "Beta"];
+		Assert.Equal(names, Menu().Lines.Select(static line => line.Profile.Name));
+
+		_Runs.RefusedFor = "landing";
+		_Programs.Start("Landing.exe");
+		Front(Game, "Landing.exe");
+		var lines = Menu().Lines;
+
+		Assert.StartsWith("Landing (can’t run", lines[1].Text, StringComparison.Ordinal);
+		Assert.Equal(names, lines.Select(static line => line.Profile.Name));
+		var store = new ProfileStore(_Catalog, static () => null);
+		Assert.Equal(names, store.List().Select(static profile => profile.Name).Concat(store.Unreadable().Select(static file => file.Name)));
+	}
+
 	[Fact]
 	public void DirectlyFromTheGame_ItRuns()
 	{

@@ -112,6 +112,24 @@ internal static partial class CodePrograms
 	public static void Show(string folder) =>
 		Start(Find().FirstOrDefault(static program => program.Id == Files)?.Path ?? throw new InvalidOperationException("No file manager was found."), folder);
 
+	/// <summary>Shows a file in the file manager. Nothing opens it.</summary>
+	/// <exception cref="InvalidOperationException">There is none.</exception>
+	public static void ShowFile(string file)
+	{
+		if (!OperatingSystem.IsWindows())
+		{
+			// Not every file manager can select one.
+			Show(Path.GetDirectoryName(file)!);
+			return;
+		}
+
+		var program = Find().FirstOrDefault(static program => program.Id == Files)?.Path ?? throw new InvalidOperationException("No file manager was found.");
+		// The Explorer reads its command line itself: a comma ends the path if there are no quotes around it. A path has no quotes.
+		using var _ = Process.Start(new ProcessStartInfo(program, SelectArguments(file)) { UseShellExecute = false });
+	}
+
+	internal static string SelectArguments(string file) => $"/select,\"{file}\"";
+
 	public static void Start(string program, string argument) => Start(program, [argument]);
 
 	/// <param name="program">Its path.</param>

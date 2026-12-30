@@ -143,7 +143,10 @@ public static class ProblemField
 	{
 		// The details show one side of a blend at a time, see IsPrecision.
 		[{ Name: "normal" or "precision" }, { Name: "max" or "exponent" or "linearShare" or "saturation" } setting] => OfSetting(setting.Name),
+		[{ Name: "normal" or "precision" } side, { Name: "steps", Index: { } step }, ..] => $"stage-step-{side.Name}-{Text(step)}-name",
 		[{ Name: "normal" or "precision" }, ..] => "side-select",
+		// The rows of the steps are always shown, whichever is selected.
+		[{ Name: "steps", Index: { } step }, ..] => $"stage-step-{Text(step)}-name",
 		[{ Name: "factors" }, ..] => "blend-lever",
 		[{ Name: "max" or "exponent" or "linearShare" or "saturation" } setting] => OfSetting(setting.Name),
 		_ => Modifier,

@@ -12,6 +12,9 @@ internal sealed class ProfileFolderWatcher : IDisposable
 	/// <summary>Programs write a file in several steps.</summary>
 	private static readonly TimeSpan _Delay = TimeSpan.FromMilliseconds(300);
 
+	/// <summary>Nothing says when somebody lets go of a file, or that nobody goes on writing it.</summary>
+	private static readonly TimeSpan _NextLook = TimeSpan.FromSeconds(2);
+
 	private readonly FileSystemWatcher _Files;
 	private readonly Timer _Changed;
 
@@ -21,7 +24,11 @@ internal sealed class ProfileFolderWatcher : IDisposable
 
 		// What is there now is what later changes are compared with.
 		sessions.NoticeFiles(store);
-		_Changed = new(_ => Look(store, sessions));
+		_Changed = new(_ =>
+		{
+			Look(store, sessions);
+			LookAgain(store);
+		});
 		_Files = new(catalog.Folder, "*.json") { NotifyFilter = NotifyFilters.FileName | NotifyFilters.LastWrite | NotifyFilters.Size };
 		_Files.Changed += (_, _) => Wait();
 		_Files.Created += (_, _) => Wait();
@@ -30,13 +37,24 @@ internal sealed class ProfileFolderWatcher : IDisposable
 		// Too much at once, as when a whole folder is replaced.
 		_Files.Error += (_, _) => Wait();
 		_Files.EnableRaisingEvents = true;
+		LookAgain(store);
 	}
 
-	private void Wait()
+	private void LookAgain(IProfileStore store)
+	{
+		if (store.HasToLookAgain)
+		{
+			Wait(_NextLook);
+		}
+	}
+
+	private void Wait() => Wait(_Delay);
+
+	private void Wait(TimeSpan delay)
 	{
 		try
 		{
-			_Changed.Change(_Delay, Timeout.InfiniteTimeSpan);
+			_Changed.Change(delay, Timeout.InfiniteTimeSpan);
 		}
 		catch (ObjectDisposedException)
 		{

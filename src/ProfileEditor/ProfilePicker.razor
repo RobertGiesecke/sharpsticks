@@ -6,11 +6,12 @@
 @using Microsoft.JSInterop
 @inject IJSRuntime Js
 @implements IDisposable
-<button class="b pp-name" id="profile" data-action="Switch, create, copy or import a profile…" data-profile="@Work?.ProfileId" aria-haspopup="dialog"
+<button class="b pp-name" id="profile" data-action="Switch, create, copy or import a profile…" data-profile="@(Work?.ProfileId ?? Shown?.Id)" aria-haspopup="dialog"
         title="Switch to another profile, create one or copy this one." @onclick="() => Show(Step.Profiles)">
-	<span class="nm">@(Work is null ? "Open a profile" : NameOf(Work))</span>
+	<span class="nm">@(Work is not null ? NameOf(Work) : Shown?.Name ?? "Open a profile")</span>
 	<svg width="10" height="10" viewBox="0 0 14 14" aria-hidden="true"><path d="M3 5L7 9L11 5" stroke="currentColor" stroke-width="1.6" fill="none"></path></svg>
 </button>
+@{ _IsDrawn = _Step != Step.Closed; }
 @if (_Step != Step.Closed)
 {
 	<div class="pp-back" id="profile-picker" @onclick="CloseAsync">
@@ -41,14 +42,13 @@
 				@for (var index = 0; index < rows.Count; index++)
 				{
 					var row = rows[index];
-					<button class="row @(row.IsNew ? "new" : null) @(index == Math.Min(_At, rows.Count - 1) ? "on" : null)" id="@($"picker-row-{index}")"
-					        tabindex="-1" @onclick="row.Run">
+					<button class="row @(row.IsNew ? "new" : row.IsBad ? "unread" : null) @(index == Math.Min(_At, rows.Count - 1) ? "on" : null)" id="@($"picker-row-{index}")"
+					        tabindex="-1" title="@row.Tip" @onclick="row.Run">
 						<span class="nm">@ControlsFilter.Marked(row.Text, row.Hits)</span>
-						<span class="d nm small">@if (row.Word is { } word)
+						<span class="d nm small right">@foreach (var (word, color, isFirst) in row.Notes)
 							{
-								<span class="@(word == "running" ? "live" : null)">@word</span>@(row.Sub.Length > 0 ? ", " : null)
-							}@row.Sub</span>
-						<span class="small right @(row.Mark == "open" ? "live" : "d")">@row.Mark</span>
+								@(isFirst ? null : ", ")<span class="@color">@word</span>
+							}</span>
 					</button>
 				}
 				@if (_Step == Step.Import && _Update is not null)
@@ -100,11 +100,21 @@
 		PackageScope,
 	}
 
-	/// <param name="Mark">The word at the right end.</param>
+	/// <param name="Sub">What else there is to know, such as the file. It is in front of the words.</param>
+	/// <param name="Mark">The last word at the right end.</param>
 	private sealed record Row(string Text, string Sub, Func<Task> Run, bool IsNew = false, string Mark = "", int[]? Hits = null)
 	{
-		/// <summary>"running" or "paused", in front of <see cref="Sub"/>.</summary>
+		/// <summary>"running" or "paused", in front of <see cref="Mark"/>.</summary>
 		public string? Word { get; init; }
+
+		/// <summary>All that is said at the right end, each with its color.</summary>
+		public IEnumerable<(string Text, string? Color, bool IsFirst)> Notes => ((string? Text, string? Color)[])
+			[(Sub, null), (Word, Word == "running" ? "live" : null), (Mark, IsBad ? "bad" : "live")] is var all
+			? all.Where(static note => !string.IsNullOrEmpty(note.Text)).Select(static (note, index) => (note.Text!, note.Color, index == 0)) : [];
+
+		/// <summary><see cref="Mark"/> says that something is wrong.</summary>
+		public bool IsBad { get; init; }
+		public string? Tip { get; init; }
 	}
 
 	// Escaped as JSON text, a file may take twice its size, and the app refuses requests above EditorSession.MaxRequestBytes.
@@ -118,6 +128,9 @@
 	// What the reader of a file said about it, as the tooltip of the error.
 	private string? _ErrorDetail;
 	private bool _Focus;
+
+	// The page can open the popup after it was drawn without it. There is nothing to focus until the next time.
+	private bool _IsDrawn;
 	private bool _IsEnter;
 	private bool _IsBusy;
 	private bool _IsDropping;
@@ -180,6 +193,12 @@
 
 	[Parameter, EditorRequired] public HostConnection Host { get; set; } = null!;
 	[Parameter, EditorRequired] public ImmutableArray<StoredProfile> Profiles { get; set; }
+
+	/// <summary>The files that can't be opened. A page says why.</summary>
+	[Parameter] public ImmutableArray<UnreadableProfile> Unreadable { get; set; } = [];
+
+	/// <summary>The one of them that is shown in place of a profile.</summary>
+	[Parameter] public UnreadableProfile? Shown { get; set; }
 
 	/// <summary>The open profile. Null if there is none.</summary>
 	[Parameter] public Workspace? Work { get; set; }
@@ -297,6 +316,7 @@
 
 	private Task Show(Step step)
 	{
+		_IsDrawn &= _Step != Step.Closed;
 		_Step = step;
 		_Typed = string.Empty;
 		_At = 0;
@@ -350,7 +370,7 @@
 
 	protected override async Task OnAfterRenderAsync(bool firstRender)
 	{
-		if (_Focus)
+		if (_Focus && _IsDrawn)
 		{
 			_Focus = false;
 			await FocusAsync();
@@ -395,13 +415,13 @@
 		switch (_Step)
 		{
 			case Step.Profiles:
-				var rows = Profiles.Select(profile => (Profile: profile, Hits: ControlsFilter.Match(NameIn(profile), typed)))
-					.Where(static found => found.Hits is not null)
-					// The letters next to each other first. OrderBy keeps the order of equal ones.
-					.OrderBy(static found => found.Hits is { Length: > 0 } hits ? hits[^1] - hits[0] + 1 - hits.Length : 0)
-					.Select(found => new Row(NameIn(found.Profile), Sub(found.Profile), () => OpenAsync(found.Profile.Id),
-						Mark: found.Profile.Id == Work?.ProfileId ? "open" : string.Empty, Hits: found.Hits) { Word = StartText.Word(found.Profile) })
-					.ToList();
+				List<Row> rows =
+				[
+					..Matches(Profiles, NameIn, typed).Select(found => new Row(NameIn(found.Item), Sub(found.Item.Id, found.Item.Name, found.Item.File), () => OpenAsync(found.Item.Id),
+						Mark: found.Item.Id == Work?.ProfileId ? "open" : string.Empty, Hits: found.Hits) { Word = StartText.Word(found.Item) }),
+					..Matches(Unreadable, static file => file.Name, typed).Select(found => new Row(found.Item.Name, Sub(found.Item.Id, found.Item.Name, found.Item.File), () => OpenAsync(found.Item.Id),
+						Mark: UnreadableText.Word(found.Item), Hits: found.Hits) { IsBad = true, Tip = found.Item.Path }),
+				];
 				var named = typed.Length > 0 ? $" “{typed}”" : string.Empty;
 				rows.Add(new("New profile" + named, Work is null ? "empty" : "empty, with your devices",
 					() => typed.Length > 0 ? CreateAsync(typed) : Show(Step.NewName), IsNew: true));
@@ -513,10 +533,21 @@
 	// The list has the names as they are stored; the open profile may have a new one that isn't applied.
 	private string NameIn(StoredProfile profile) => Work is not null && profile.Id == Work.ProfileId ? NameOf(Work) : profile.Name;
 
-	private string Sub(StoredProfile profile)
+	/// <summary>Those whose name has the typed letters.</summary>
+	private static IEnumerable<(T Item, int[] Hits)> Matches<T>(ImmutableArray<T> items, Func<T, string> name, string typed) =>
+		items.Select(item => (Item: item, Hits: ControlsFilter.Match(name(item), typed)))
+			.Where(static found => found.Hits is not null)
+			// The letters next to each other first. OrderBy keeps the order of equal ones.
+			.OrderBy(static found => found.Hits is { Length: > 0 } hits ? hits[^1] - hits[0] + 1 - hits.Length : 0)
+			.Select(static found => (found.Item, found.Hits!));
+
+	/// <summary>The file, if another profile has the same name.</summary>
+	private string Sub(string id, string name, string file)
 	{
-		var isTwice = Profiles.Any(other => other.Id != profile.Id && string.Equals(other.Name, profile.Name, StringComparison.OrdinalIgnoreCase));
-		return isTwice ? profile.File : string.Empty;
+		var isTwice = Profiles.Any(other => other.Id != id && IsSame(other.Name)) || Unreadable.Any(other => other.Id != id && IsSame(other.Name));
+		return isTwice ? file : string.Empty;
+
+		bool IsSame(string other) => string.Equals(other, name, StringComparison.OrdinalIgnoreCase);
 	}
 
 	private void OnType(ChangeEventArgs args)

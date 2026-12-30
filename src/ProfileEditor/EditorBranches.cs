@@ -351,7 +351,9 @@ public partial class Editor
 	{
 		try
 		{
-			_Work!.Edit(document => ProfileDiff.Apply(document, changes));
+			var next = SharedDevices.Current.Settle(_Work!.Document, ProfileDiff.Apply(_Work.Document, changes));
+			var text = RouteReading.DescribeDevices(_Work.Document, next, out var asks);
+			_Work.Edit(_ => next, null, (_, _) => text, asks, canUndo: true);
 		}
 		catch (ProfileException exception)
 		{

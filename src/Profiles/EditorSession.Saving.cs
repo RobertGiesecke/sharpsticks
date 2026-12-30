@@ -21,13 +21,14 @@ public sealed partial class EditorSession
 	/// Whether edits of this branch go to the profile's file. Those of another branch stay a draft until the
 	/// user makes it the one that runs.
 	/// </summary>
-	private bool IsSavedAtOnce(BranchState state) => state.Running is null && !IsRunning(state.ProfileId);
+	private bool IsSavedAtOnce(BranchState state) => state is { Running: null, IsLost: false } && !IsRunning(state.ProfileId);
 
 	/// <summary>The profile's own file gets these edits, and the draft is gone. Under the gate.</summary>
 	/// <param name="by">Doesn't get the event.</param>
 	/// <param name="later">Edits made since then, which stay a draft.</param>
+	/// <param name="madeOn">What <paramref name="later"/> was made on, see <see cref="HashOf"/>. Null for what is stored now.</param>
 	/// <returns>What is stored now, and its serial.</returns>
-	private (BranchState State, long Serial) Store(BranchState state, ProfileDocument document, string cause, EditorSession? by, (DateTime SavedAt, ProfileDocument Document)? later = null)
+	private (BranchState State, long Serial) Store(BranchState state, ProfileDocument document, string cause, EditorSession? by, (DateTime SavedAt, ProfileDocument Document)? later = null, string? madeOn = null)
 	{
 		var name = NameOf(state.ProfileId);
 		var text = ProfileJson.Write(document) + "\n";
@@ -35,7 +36,7 @@ public sealed partial class EditorSession
 		RememberGiven(saved);
 		if (later is { } draft)
 		{
-			KeepDraft(saved, draft.Document, draft.SavedAt, HashOf(text));
+			KeepDraft(saved, draft.Document, draft.SavedAt, madeOn ?? HashOf(text));
 		}
 		else
 		{

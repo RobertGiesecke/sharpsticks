@@ -1,0 +1,56 @@
+@* The result of several modifiers one after the other, without handles: each step has its own graph for those. *@
+@using Microsoft.JSInterop
+@inject IJSRuntime Js
+<svg id="steps-graph" class="curve-graph" viewBox="0 0 388 268" role="img" aria-label="Curve of all steps: input left to right, output bottom to top"
+     @onpointerdown="OnDown" @onpointermove="OnMove" @onpointerup="OnUp" @onpointercancel="OnUp">
+	<path d="M12 134H376M194 12V256" stroke="var(--dim)" stroke-width="1" fill="none"/>
+	<path d="M103 12V256M285 12V256M12 73H376M12 195H376M12 12H376V256H12Z" stroke="var(--line)" stroke-width="1" fill="none"/>
+	<LiveStepsPath RouteId="@RouteId" Work="Work" Modifier="Modifier" Flow="Flow" Inputs="Inputs" Input="Input"/>
+	<LiveDot RouteId="@RouteId" Flow="Flow" Input="Input" Output="Output" IsCross="true"/>
+	<LiveDot RouteId="@RouteId" Flow="Flow" Input="Input" Output="Output"/>
+</svg>
+@* The levers are not among the values of the route. *@
+<LiveWatch @key="Work"/>
+
+@code {
+	private DetailsRect? _Rect;
+
+	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+	[Parameter, EditorRequired] public string RouteId { get; set; } = null!;
+
+	/// <summary>The list.</summary>
+	[Parameter, EditorRequired] public ModifierDto Modifier { get; set; } = null!;
+
+	[Parameter] public LiveFlow? Flow { get; set; }
+
+	/// <summary>Where the page pretends the other controls are that the modifiers read.</summary>
+	[Parameter, EditorRequired] public StageInputs Inputs { get; set; } = null!;
+
+	/// <summary>The value that goes into the first step.</summary>
+	[Parameter] public double Input { get; set; }
+
+	/// <summary>The value that comes out of the last one. NaN if it isn't known.</summary>
+	[Parameter] public double Output { get; set; }
+
+	/// <summary>The input was moved in the graph: the value that goes into the first step, and whether in fine steps.</summary>
+	[Parameter] public EventCallback<(double Value, bool Fine)> OnInput { get; set; }
+
+	private async Task OnDown(PointerEventArgs args)
+	{
+		if (args.Button == 0)
+		{
+			_Rect = DetailsRect.Capture(Js, "steps-graph", args.PointerId);
+			await OnMove(args);
+		}
+	}
+
+	private async Task OnMove(PointerEventArgs args)
+	{
+		if (_Rect is { Width: > 0.0 } rect)
+		{
+			await OnInput.InvokeAsync((Math.Clamp(((args.ClientX - rect.Left) / rect.Width * 388.0 - 194.0) / 182.0, -1.0, 1.0), args.ShiftKey));
+		}
+	}
+
+	private void OnUp(PointerEventArgs args) => _Rect = null;
+}

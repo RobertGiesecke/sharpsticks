@@ -122,6 +122,30 @@ public sealed class LiveMessageTests
 		return writer.Written.ToArray();
 	}
 
+	private static List<(int Index, bool Active, double? Scaled, double? Modified, double? Output)> PartsOf(LiveRoutesReader routes)
+	{
+		List<(int, bool, double?, double?, double?)> parts = [];
+		foreach (var part in routes.Parts)
+		{
+			parts.Add((part.Index, part.Active, part.Scaled, part.Modified, part.Output));
+		}
+
+		Assert.Equal(parts.Count, routes.Parts.Count);
+		return parts;
+	}
+
+	private static List<LiveHeldControl> HeldBy(LiveRoutesReader routes)
+	{
+		List<LiveHeldControl> all = [];
+		foreach (var held in routes.Held)
+		{
+			all.Add(held);
+		}
+
+		Assert.Equal(all.Count, routes.Held.Count);
+		return all;
+	}
+
 	[Theory]
 	[InlineData(false)]
 	[InlineData(true)]
@@ -134,15 +158,14 @@ public sealed class LiveMessageTests
 		Assert.True(LiveRoutesReader.TryRead(_Layout, message, out var routes));
 		Assert.Equal((isFull, 1234.5678, 1), (routes.IsFull, routes.Milliseconds, routes.Mode));
 		Assert.True(routes.MoveNext());
-		Assert.Equal((0, _Everything, 0), (routes.Index, routes.Sample, routes.HeldCount));
+		Assert.Equal((0, _Everything, 0), (routes.Index, routes.Sample, routes.Held.Count));
 		Assert.True(routes.MoveNext());
 		Assert.Equal((1, new() { Available = true, Raw = 0 }), (routes.Index, routes.Sample));
-		Assert.Equal(new() { Active = true, Scaled = 0.25, Output = 0.0 }, routes.Part(0));
-		Assert.Equal(new() { Modified = -0.5 }, routes.Part(1));
+		Assert.Equal([(0, true, 0.25, null, 0.0), (1, false, null, -0.5, null)], PartsOf(routes));
 		Assert.True(routes.MoveNext());
-		Assert.Equal((2, new() { Active = true, Normalized = 0.0 }, 2), (routes.Index, routes.Sample, routes.HeldCount));
-		Assert.Equal(new(HeldControlKind.OutputButton, 1, 128), routes.Held(0));
-		Assert.Equal(new(HeldControlKind.Key, 0, Key.FromConsumer(0xE9).Code), routes.Held(1));
+		Assert.Equal((2, new() { Active = true, Normalized = 0.0 }, 2), (routes.Index, routes.Sample, routes.Held.Count));
+		Assert.Empty(PartsOf(routes));
+		Assert.Equal([new(HeldControlKind.OutputButton, 1, 128), new(HeldControlKind.Key, 0, Key.FromConsumer(0xE9).Code)], HeldBy(routes));
 		Assert.True(routes.MoveNext());
 		Assert.Equal((10, default), (routes.Index, routes.Sample));
 		Assert.False(routes.MoveNext());
@@ -287,14 +310,10 @@ public sealed class LiveMessageTests
 				while (reader.MoveNext())
 				{
 					_ = reader.Sample;
-					for (var index = 0; index < _Layout.Routes[reader.Index].Parts.Length; index++)
+					Assert.Equal(_Layout.Routes[reader.Index].Parts.Length, PartsOf(reader).Count);
+					foreach (var held in HeldBy(reader))
 					{
-						_ = reader.Part(index);
-					}
-
-					for (var index = 0; index < reader.HeldCount; index++)
-					{
-						Assert.True(reader.Held(index).Output < _Layout.Outputs.Length || reader.Held(index).Kind != HeldControlKind.OutputButton);
+						Assert.True(held.Output < _Layout.Outputs.Length || held.Kind != HeldControlKind.OutputButton);
 					}
 				}
 			}
@@ -334,7 +353,6 @@ public sealed class LiveMessageTests
 
 		Assert.True(LiveRoutesReader.TryRead(_Layout, writer.Written, out var routes));
 		Assert.True(routes.MoveNext());
-		Assert.Equal(255, routes.HeldCount);
-		Assert.Equal(254, routes.Held(254).Number);
+		Assert.Equal(Enumerable.Range(0, 255), HeldBy(routes).Select(static held => held.Number));
 	}
 }

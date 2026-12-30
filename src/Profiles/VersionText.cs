@@ -10,7 +10,7 @@ public static class VersionText
 	public static string? About(ProfileDocument before, ProfileDocument after)
 	{
 		// Ten changed settings of one route are still one route.
-		var groups = ProfileDiff.Compare(before, after)
+		var groups = ShownChanges.Compare(before, after)
 			.Select(static change => (Part: change.Path[0], Id: change.Path.Length > 1 ? change.Path[1] : string.Empty))
 			.Distinct()
 			.GroupBy(item => (item.Part, Mode: item.Part == "routes" ? ModeOf(item.Id) : null))

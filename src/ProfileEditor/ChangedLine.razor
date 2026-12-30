@@ -9,7 +9,7 @@ else if (Setting is { Before: null, After: "" })
 }
 else
 {
-	<div class="d small">@Setting.Name: @(Setting.Same.Start ? "… " : null)@if (Setting.Before is not null) {<s>@Setting.Before</s>@(" ")}<span class="ver-new">@Setting.After</span>@(Setting.Same.End ? " …" : null)@if (Setting.Here is { } here) {@(" ")<span class="ver-here">here @here</span>}</div>
+	<div class="d small">@(Setting.Name.Length > 0 ? $"{Setting.Name}: " : null)@(Setting.Same.Start ? "… " : null)@if (Setting.Before is not null) {<s>@Setting.Before</s>@(" ")}<span class="ver-new">@Setting.After</span>@(Setting.Same.End ? " …" : null)@if (Setting.Here is { } here) {@(" ")<span class="ver-here">here @here</span>}</div>
 }
 
 @code {

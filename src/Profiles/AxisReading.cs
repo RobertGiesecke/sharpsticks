@@ -43,6 +43,12 @@ public readonly record struct AxisReading
 	/// <summary>Whether the travel is really reversed, by the axis or by the route, but not by both.</summary>
 	public bool Invert { get; private init; }
 
+	/// <summary>
+	/// Whether both give the same value wherever the axis is, or neither can be built. Where it rests is no difference by
+	/// itself: the raw travel stays the same, and so does an axis that rests at no end before and after.
+	/// </summary>
+	public bool GivesTheSameAs(AxisReading other) => (Mode, Invert, IsChoiceMissing) == (other.Mode, other.Invert, other.IsChoiceMissing);
+
 	/// <summary>The reading of an axis that a route reads directly.</summary>
 	/// <param name="devices">The devices of the profile, from its own file or a shared one.</param>
 	/// <param name="source">The source.</param>

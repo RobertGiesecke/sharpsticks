@@ -5,8 +5,6 @@ namespace SharpSticks.Profiles;
 /// <summary>What there is to know about several modifiers one after the other in a profile.</summary>
 internal static class ModifierChains
 {
-	/// <summary>As in the validator: more than that is a shared modifier that uses itself.</summary>
-	private const int MostNested = 32;
 
 	/// <summary>
 	/// The steps as they run, and as <see cref="LiveSteps"/> counts them: those of a list inside of the list are among the
@@ -15,29 +13,34 @@ internal static class ModifierChains
 	public static ImmutableArray<ModifierDto> StepsThatRun(ProfileDocument document, ModifierDto? modifier)
 	{
 		var steps = ImmutableArray.CreateBuilder<ModifierDto>();
-		Add(modifier, 0);
+		// The shared ones around the step, because one that uses itself can be in a profile that is being edited.
+		var around = new List<string>();
+		Add(modifier);
 		return steps.DrainToImmutable();
 
-		void Add(ModifierDto? next, int depth)
+		void Add(ModifierDto? next)
 		{
 			// What a shared one is matters only if it is a list.
-			var resolved = next;
-			for (; resolved is CurveReferenceDto reference && depth < MostNested; depth++)
+			var (resolved, count) = (next, around.Count);
+			while (resolved is CurveReferenceDto reference && !around.Contains(reference.Curve, ProfileIds.Comparer))
 			{
+				around.Add(reference.Curve);
 				resolved = document.Curves?.GetValueOrDefault(reference.Curve);
 			}
 
-			if (resolved is ModifierChainDto chain && depth < MostNested)
+			if (resolved is ModifierChainDto chain)
 			{
 				foreach (var step in chain.Steps.OrEmpty())
 				{
-					Add(step, depth + 1);
+					Add(step);
 				}
 			}
 			else if (next is not null)
 			{
 				steps.Add(next);
 			}
+
+			around.RemoveRange(count, around.Count - count);
 		}
 	}
 

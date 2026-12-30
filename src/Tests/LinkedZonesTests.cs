@@ -221,6 +221,38 @@ public sealed class LinkedZonesTests
 		Assert.True(parts[0].Y + parts[0].Height <= parts[1].Y);
 	}
 
+	[Theory]
+	[InlineData(DeviceGroupKind.Hat, 0.02)]
+	[InlineData(DeviceGroupKind.Hat, 0.3)]
+	[InlineData(DeviceGroupKind.Thumbstick, 0.02)]
+	[InlineData(DeviceGroupKind.Thumbstick, 0.3)]
+	[InlineData(DeviceGroupKind.Stages, 0.02)]
+	[InlineData(DeviceGroupKind.Stages, 0.3)]
+	public void AZoneThatIsAssigned_LooksAsAfterSplittingAndJoiningIt(DeviceGroupKind kind, double size)
+	{
+		var group = kind switch { DeviceGroupKind.Hat => Castle, DeviceGroupKind.Thumbstick => Stick, _ => Trigger };
+		var drawn = Zone("z1", size: size) with { Height = 2.0 * size, LabelX = 1.1, LabelY = 0.2 };
+
+		var assigned = LinkedZones.Assign(Document(group, drawn, Zone("z2", 5)), "stick", "p1", "z1", "g");
+
+		Assert.Equal("z1:g z2:5", Buttons(assigned));
+		var joined = LinkedZones.Join(LinkedZones.Split(assigned, "stick", "p1", "z1"), "stick", "p1", "z1");
+		Assert.Equal(Look(Zones(assigned)[0]), Look(Zones(joined)[0]));
+		Assert.Equal(kind == DeviceGroupKind.Stages ? PictureZoneShape.Rectangle : PictureZoneShape.Ellipse, Zones(assigned)[0].Shape);
+		Assert.Equal(Math.Max(size, 0.065), Zones(assigned)[0].Width, 9);
+
+		// A little is lost to the gaps between the parts.
+		static object Look(PictureZone zone) => (zone.Shape, Math.Round(zone.X, 1), Math.Round(zone.Y, 1), Math.Round(zone.Width, 1), Math.Round(zone.Height, 1), zone.LabelX, zone.LabelY);
+	}
+
+	[Fact]
+	public void AGroupThatIsNotThere_ChangesNoZone()
+	{
+		var document = Document(Castle, Zone("z1", 5));
+
+		Assert.Same(document, LinkedZones.Assign(document, "stick", "p1", "z1", "gone"));
+	}
+
 	[Fact]
 	public void ADirectionOfAReportedHat_HasAZoneOfItsOwn_AndStaysOneInTheFile()
 	{

@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Globalization;
 using System.Text.Json.Nodes;
 using SharpSticks.Profiles;
 
@@ -72,7 +73,7 @@ public static class VersionChanges
 		var texts = new Lazy<HashSet<string>>(() => References(work.Document));
 		return
 		[
-			..ProfileDiff.Compare(before, after)
+			..ShownChanges.Compare(before, after)
 				.GroupBy(static change => KeyOf(change))
 				.Select(group => Item(work, before, after, origin, group.Key, [..group], texts))
 				.OrderBy(static item => Order(item.Key.Part)),
@@ -83,19 +84,31 @@ public static class VersionChanges
 	public static bool IsSame(ProfileDocument one, ProfileDocument other) => ProfileDiff.Compare(one, other).IsEmpty;
 
 	/// <summary>Which items are different, without the words for them.</summary>
-	public static HashSet<(string Part, string Id)> Keys(ProfileDocument before, ProfileDocument after) => [..ProfileDiff.Compare(before, after).Select(KeyOf)];
+	public static HashSet<(string Part, string Id)> Keys(ProfileDocument before, ProfileDocument after) => [..ShownChanges.Compare(before, after).Select(KeyOf)];
 
 	/// <summary>What makes an item of a profile look like it was in another state, together with what it needs.</summary>
 	public static ImmutableArray<ProfileChange> TakeBack(ProfileDocument now, ProfileDocument then, ChangedItem item)
 	{
 		var all = ProfileMerge.Compare(now, then, now);
+		var whole = all.Select(static change => change.Theirs).Where(static change => change.Path is ["devices", _, ..]).Select(static change => change.Path[1])
+			.Distinct(ProfileIds.Comparer).Where(alias => ShownChanges.IsWhole(now, then, alias)).ToHashSet(ProfileIds.Comparer);
+		if (whole.Count > 0)
+		{
+			all =
+			[
+				..all.Where(change => change.Theirs.Path is not ["devices", var alias, ..] || !whole.Contains(alias)),
+				..whole.Select(alias => ShownChanges.Restore(now, then, alias)).OfType<ProfileChange>().Select(static change => new MergeChange { Theirs = change }),
+			];
+		}
+
 		return [..all.Where(change => KeyOf(change.Theirs) == item.Key).SelectMany(change => ProfileMerge.WithNeeded(change.Theirs, all)).Distinct()];
 	}
 
 	/// <summary>The item that a change belongs to.</summary>
 	public static (string Part, string Id) KeyOf(ProfileChange change) => (change.Path[0], change.Path.Length > 1 ? change.Path[1] : string.Empty);
 
-	private static int Order(string part)
+	/// <summary>The place of a part of the profile in the list.</summary>
+	internal static int Order(string part)
 	{
 		var at = Array.FindIndex(Kinds, kind => kind.Part == part);
 		return at < 0 ? Kinds.Length : at;
@@ -123,7 +136,7 @@ public static class VersionChanges
 				_ => ChangeText.Of(after, before, changes[0]).Item,
 			},
 			Change = kind,
-			Settings = kind == ItemChange.Edited ? [..changes.SelectMany(change => Settings(before, after, origin, change)).Distinct()] : [],
+			Settings = kind == ItemChange.Edited ? [..WithGroups(before, after, changes, change => Settings(before, after, origin, change)).Distinct()] : [],
 			Subject = subject,
 			Place = part switch
 			{
@@ -138,6 +151,30 @@ public static class VersionChanges
 			},
 			IsUsed = kind == ItemChange.Added && used.Value.Contains(id),
 		};
+	}
+
+	/// <summary>A device that comes from somewhere else now can have many groups more or less. One line says that.</summary>
+	private static IEnumerable<ChangedSetting> WithGroups(ProfileDocument before, ProfileDocument after, ImmutableArray<ProfileChange> changes, Func<ProfileChange, IEnumerable<ChangedSetting>> settings)
+	{
+		if (!changes.Any(static change => change.Path is ["devices", _, "from"]))
+		{
+			return changes.SelectMany(settings);
+		}
+
+		var groups = changes.Where(static change => change.Path is [_, _, "groups", _] && (change.Before is null || change.After is null)).ToList();
+		return
+		[
+			..changes.Except(groups).SelectMany(settings),
+			..Line(after, groups.Where(static change => change.Before is null), "added"),
+			..Line(before, groups.Where(static change => change.After is null), "removed"),
+		];
+
+		static IEnumerable<ChangedSetting> Line(ProfileDocument document, IEnumerable<ProfileChange> changes, string what)
+		{
+			var names = changes.Select(change => ChangeText.GroupName(document, change.Path[1], change.Path[3]) ?? change.Path[3]).ToList();
+			var text = names.Count > 3 ? string.Create(CultureInfo.InvariantCulture, $"{names[0]}, {names[1]} and {names.Count - 2} more") : string.Join(", ", names);
+			return names.Count == 0 ? [] : [new(ChangeText.GroupedInputs, null, $"{text} {what}")];
+		}
 	}
 
 	private static IEnumerable<ChangedSetting> Settings(ProfileDocument before, ProfileDocument after, ProfileDocument? origin, ProfileChange change)
@@ -161,6 +198,17 @@ public static class VersionChanges
 			return [];
 		}
 
+		if (ChangeWords.IsLevers(change.Path) && ShownChanges.Inside(change) is { } levers)
+		{
+			// What a lever reads has words. Anything else in the list has none yet.
+			var reads = levers.Where(static inner => inner.Path is [.., "source", "base"]).ToList();
+			return
+			[
+				..reads.Where(inner => !ShownChanges.IsHidden(before, after, inner)).Select(inner => Setting(before, after, null, inner)),
+				..levers.Except(reads).Any(inner => !ShownChanges.IsHidden(before, after, inner)) ? [Setting(before, after, origin, change)] : Array.Empty<ChangedSetting>(),
+			];
+		}
+
 		// The editor's own data of a device came or went as a whole. The first picture and the first move of a tab do that.
 		if (change.Path is ["devices", _, "ui"] && !ChangeText.IsTabOrder(change))
 		{
@@ -182,7 +230,8 @@ public static class VersionChanges
 
 	private static ChangedSetting Setting(ProfileDocument before, ProfileDocument after, ProfileDocument? origin, ProfileChange change)
 	{
-		var name = change.Path.Length == 1 ? "Name" : ChangeText.Of(after, before, change).Setting;
+		// The library is the item itself, and has nothing but its name.
+		var name = change.Path is ["deviceFile"] ? string.Empty : change.Path.Length == 1 ? "Name" : ChangeText.Of(after, before, change).Setting;
 		if (change.IsOrder)
 		{
 			return new("Order", null, "changed");
@@ -196,7 +245,7 @@ public static class VersionChanges
 		var (was, now) = (ChangeText.Value(before, change.Path, change.Before, change.After), ChangeText.Value(after, change.Path, change.After, change.Before));
 
 		// Changed here too, and to something else. Where the other side only has what both started with, taking it over undoes the change here, which the two values say.
-		if (origin is not null && ProfileDiff.Value(origin, change.Path) is var start && start != change.Before && start != change.After
+		if (origin is not null && ShownChanges.Value(origin, before, after, change) is var start && start != change.Before && start != change.After
 		    && ChangeText.Value(origin, change.Path, start) is var first && first != now)
 		{
 			return new(name, first, now) { Here = was };

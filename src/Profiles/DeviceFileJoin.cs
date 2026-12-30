@@ -1,4 +1,6 @@
+using System.Text.Json;
 using System.Text.Json.Nodes;
+using Collections.Pooled;
 
 namespace SharpSticks.Profiles;
 
@@ -198,9 +200,101 @@ public static class DeviceFileJoin
 
 	/// <summary>Every input of a device that something in the profile reads: routes, mode buttons, modifiers, macros, states and custom types.</summary>
 	/// <param name="visit">Gets the id of the device and the input, once for each place that names it.</param>
-	internal static void VisitSources(ProfileDocument profile, Action<string, DeviceInput> visit)
+	internal static void VisitSources(ProfileDocument profile, Action<string, DeviceInput> visit) =>
+		VisitSources(ProfileJson.ToNode(profile with { Devices = null, Ui = null }, null), (device, input, _) => visit(device, input), null);
+
+	/// <summary>
+	/// How many routes read one of these axes in a certain way: themselves, or in a shared modifier or a computed input that
+	/// they use, at any depth. The mode of a route doesn't count.
+	/// </summary>
+	/// <param name="axes">With normalized ids.</param>
+	/// <param name="isMeant">Gets each source of these axes, and <see cref="RouteAxisSource.HasRouteSettings"/>.</param>
+	/// <param name="curves">Shared modifiers that count as well, whatever they read.</param>
+	internal static int RoutesThatRead(ProfileDocument profile, HashSet<(string Device, Axis Axis)> axes, Func<DeviceAxisSourceDto, bool, bool> isMeant,
+		params IEnumerable<string> curves)
 	{
-		Visit(ProfileJson.ToNode(profile with { Devices = null, Ui = null }, null));
+		var root = ProfileJson.ToNode(profile with { Devices = null, Ui = null, Layers = null, LayerControls = null }, null);
+		using var reading = new PooledSet<(bool IsCurve, string Id)>();
+		using var uses = new PooledList<((bool IsCurve, string Id) User, (bool IsCurve, string Id) Used)>();
+		foreach (var id in curves)
+		{
+			reading.Add((true, ProfileIds.Normalize(id)));
+		}
+
+		Collect(root["curves"], isCurve: true);
+		Collect(root["computed"], isCurve: false);
+
+		// What uses one that reads it does so too. This ends when nothing is added, so a circle does no harm.
+		bool hasMore;
+		do
+		{
+			hasMore = false;
+			foreach (var (user, used) in uses)
+			{
+				hasMore |= reading.Contains(used) && reading.Add(user);
+			}
+		}
+		while (hasMore);
+
+		var (count, index) = (0, 0);
+		foreach (var route in profile.Routes.OrEmpty())
+		{
+			var node = root["routes"]![index++]!;
+			var reads = false;
+			VisitSources(node, (device, input, source) => reads |= IsMeant(device, input, source, own => HasSettings(route, node, own)),
+				(isCurve, id) => reads |= reading.Contains((isCurve, id)));
+			count += reads ? 1 : 0;
+		}
+
+		return count;
+
+		bool IsMeant(string device, DeviceInput input, JsonObject source, Func<JsonObject, bool> hasRouteSettings) =>
+			input.Axis is { } axis && axes.Contains((ProfileIds.Normalize(device), axis)) && Read(source) is { } read && isMeant(read, hasRouteSettings(source));
+
+		// Those of the route itself. Everything further in is read as in a modifier.
+		static bool HasSettings(RouteDto route, JsonNode node, JsonObject source)
+		{
+			var place = source.GetPath()[(node.GetPath().Length + 1)..];
+			return AxisReading.SourcesOf(route).Concat(route is FineAxisRouteDto fine ? AxisReading.SwitchAxesOf(fine) : [])
+				.Any(own => own.Path == place && own.HasRouteSettings);
+		}
+
+		// The settings of a custom type can have anything in them. What can't be read can't be built either.
+		static DeviceAxisSourceDto? Read(JsonObject source)
+		{
+			try
+			{
+				return source.Deserialize(ProfileJsonContext.Default.AxisSourceDto) as DeviceAxisSourceDto;
+			}
+			catch (JsonException)
+			{
+				return null;
+			}
+		}
+
+		void Collect(JsonNode? shared, bool isCurve)
+		{
+			foreach (var (id, part) in shared as JsonObject ?? [])
+			{
+				var user = (isCurve, ProfileIds.Normalize(id));
+				VisitSources(part,
+					(device, input, source) =>
+					{
+						if (IsMeant(device, input, source, static _ => false))
+						{
+							reading.Add(user);
+						}
+					},
+					(usesCurve, used) => uses.Add((user, (usesCurve, used))));
+			}
+		}
+	}
+
+	/// <param name="visit">Gets the id of the device, the input, and the source that names them.</param>
+	/// <param name="refer">Gets each shared modifier (true) or computed input (false) that is used, by its normalized id.</param>
+	private static void VisitSources(JsonNode? part, Action<string, DeviceInput, JsonObject> visit, Action<bool, string>? refer)
+	{
+		Visit(part);
 
 		void Visit(JsonNode? node)
 		{
@@ -209,7 +303,20 @@ public static class DeviceFileJoin
 				case JsonObject items:
 					if (IsSource(items) && Text(items, "device") is { } alias && InputOf(items) is { } input)
 					{
-						visit(alias, input);
+						visit(alias, input, items);
+					}
+
+					if (refer is not null)
+					{
+						var kind = Text(items, ProfileJson.Discriminator);
+						if (kind == "ref" && Text(items, "curve") is { } curve)
+						{
+							refer(true, ProfileIds.Normalize(curve));
+						}
+						else if (kind == ComputedSourceDto.Kind && Text(items, "source") is { } computed)
+						{
+							refer(false, ProfileIds.Normalize(computed));
+						}
 					}
 
 					foreach (var (_, value) in items)

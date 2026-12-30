@@ -4,12 +4,18 @@
 @{
 	var lines = LibraryEdits.Differences(Work.Document, Device);
 	_Count = lines.Length;
+	var removed = lines.Where(static line => line.Own is null).ToList();
 }
 @if (lines.Length > 0)
 {
 	<section class="lib-own" id="device-own" aria-label="Only in this profile">
 		<div class="lib-own-head"><b>@LibraryText.Count(lines.Length)</b>
-			<span class="lib-own-all"><button class="q" id="own-save-all" data-menu="device-save-all" data-action="@($"Save all of {Name} to the library")" title="Every profile that follows the library gets them." @onclick="() => Save(null)">All to the library</button>
+			<span class="lib-own-all"><button class="q" id="own-save-all" data-menu="device-save-all" data-action="@($"Save all of {Name} to the library")" title="Every profile that follows the library gets them." @onclick="() => SaveAsync(null)">All to the library</button>
+			@if (removed.Count > 3)
+			{
+				<button class="q" id="own-drop-removed" data-action="@($"Drop everything of {Name} that is removed in this profile")" title="What this profile has removed comes from the library again. What it has itself stays. You can undo it."
+				        @onclick="() => Drop(null, onlyRemoved: true)">Drop all removed</button>
+			}
 			<button class="q" id="own-drop-all" data-action="@($"Drop what only this profile has of {Name}")" data-why="@LibraryText.Needed" disabled="@(lines.All(IsNeeded))" title="Drop them and follow the library again. You can undo it."
 			        @onclick="() => Drop(null)">Drop all</button></span></div>
 		@* No keys: the button under the pointer or with the focus is then the one of the next line, once its own line is gone. *@
@@ -29,7 +35,7 @@
 					}@own</span></span></span>
 				@if (!line.IsSame)
 				{
-					<button class="q" id="@saveId" data-action="@($"{title}: save to the library")" title="Save this one to the library." @onclick="() => Save(at, line.Thing)">To the library</button>
+					<button class="q" id="@saveId" data-action="@($"{title}: save to the library")" title="@(line.Own is null ? "Remove it from the library, for all profiles." : "Save this one to the library.")" @onclick="() => SaveAsync(at, line.Thing)">To the library</button>
 				}
 				<button class="q lib-own-drop" id="@dropId" data-action="@($"{title}: follow the library again")" data-why="@LibraryText.Needed" disabled="@isNeeded" title="@(isNeeded ? "The library does not have it, and this profile uses it." : "Follow the library again.")"
 				        @onclick="() => Drop(at, line.Thing)">Drop</button>
@@ -49,20 +55,39 @@
 	/// <summary>The id of the device in the profile.</summary>
 	[Parameter, EditorRequired] public required string Device { get; set; }
 
+	/// <summary>Knows who else follows the library.</summary>
+	[Parameter] public HostConnection? Host { get; set; }
+
 	private string Name => Work.Document.Devices?.GetValueOrDefault(Device)?.Name ?? Device;
 
 	private bool IsNeeded(DeviceDifference line) => LibraryEdits.IsNeeded(Work.Document, line);
 
-	private void Save(int? line, string? thing = null)
+	private bool _IsSaving;
+
+	private async Task SaveAsync(int? line, string? thing = null)
 	{
-		_Used = line ?? 0;
-		LibraryEdits.SaveOwn(Work, Device, thing);
+		// A second click while the app is asked would be about another line.
+		if (_IsSaving)
+		{
+			return;
+		}
+
+		_IsSaving = true;
+		try
+		{
+			await LibraryEdits.SaveOwnAsync(Work, Host, Device, thing, () => _Used = line ?? 0);
+		}
+		finally
+		{
+			_IsSaving = false;
+		}
 	}
 
-	private void Drop(int? line, string? thing = null)
+	private void Drop(int? line, string? thing = null, bool onlyRemoved = false)
 	{
-		_Used = line ?? 0;
-		LibraryEdits.Drop(Work, Device, thing);
+		// The buttons for all are gone or do something else after that.
+		_Used = line ?? (onlyRemoved ? int.MaxValue : 0);
+		LibraryEdits.Drop(Work, Device, thing, onlyRemoved);
 	}
 
 	protected override void OnAfterRender(bool firstRender)

@@ -76,7 +76,7 @@ public partial class Editor
 			_Tips?.Hide();
 			// The browser reports the click that selects the row only once this has returned.
 			await Task.Yield();
-			if (row.Invoke<bool>("matches", ".row:not(.on)"))
+			if (row.Invoke<bool>("matches", ".row:not(.on)") && !row.Invoke<bool>("matches", "[data-menu-keeps]"))
 			{
 				row.InvokeVoid("click");
 				// Some lists select only after a moment. The menu is about what is selected, so without that there is none.

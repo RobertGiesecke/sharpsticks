@@ -27,7 +27,16 @@ else
 
 	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
 	[Parameter, EditorRequired] public string RouteId { get; set; } = null!;
-	[Parameter, EditorRequired] public ModifierPart Part { get; set; }
+	/// <summary>Which modifier of the route, if it isn't <see cref="Own"/>.</summary>
+	[Parameter] public ModifierPart Part { get; set; }
+
+	/// <summary>A modifier at any depth. <see cref="OnShare"/> puts the reference in its place then.</summary>
+	[Parameter] public ModifierDto? Own { get; set; }
+
+	[Parameter] public Func<ProfileDocument, ModifierDto?, ProfileDocument>? OnShare { get; set; }
+
+	/// <summary>The select beside it. Without one, that of the part.</summary>
+	[Parameter] public string? FocusAfter { get; set; }
 	[Parameter, EditorRequired] public string Id { get; set; } = null!;
 
 	/// <summary>The name to start with, if the modifier has none.</summary>
@@ -45,7 +54,7 @@ else
 
 	private void Open()
 	{
-		var own = Work.Document.Routes.OrEmpty().FirstOrDefault(route => route.Id == RouteId) is { } route ? SharedModifiers.Own(Work.Document, route, Part) : null;
+		var own = Own ?? (Work.Document.Routes.OrEmpty().FirstOrDefault(route => route.Id == RouteId) is { } route ? SharedModifiers.Own(Work.Document, route, Part) : null);
 		_Name = SharedModifiers.FreeName(Work.Document, own?.Name ?? Input);
 		_Focus = FieldId;
 	}
@@ -76,9 +85,12 @@ else
 		_Name = null;
 
 		// This element goes away with the edit. The select stays, and shows the new name.
-		ModeDom.Focus(Js, Part == ModifierPart.Whole ? "curve-select" : "side-select");
+		ModeDom.Focus(Js, FocusAfter ?? (Part == ModifierPart.Whole ? "curve-select" : "side-select"));
 		var id = ModeEdits.NewId(Work.Document, "c");
-		Work.Edit(document => SharedModifiers.Share(document, RouteId, Part, id, name));
+		var (own, put) = (Own, OnShare);
+		Work.Edit(document => own is not null && put is not null
+			? put(SharedModifiers.With(document, id, own, name), new CurveReferenceDto { Curve = id })
+			: SharedModifiers.Share(document, RouteId, Part, id, name));
 	}
 
 	protected override void OnAfterRender(bool firstRender)

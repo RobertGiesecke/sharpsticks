@@ -29,6 +29,9 @@ internal sealed record ForeignChange
 	public DateTime SavedAt { get; init; }
 	public string? Cause { get; init; }
 
+	/// <summary>Null if only this profile was changed.</summary>
+	public JoinStep? Join { get; init; }
+
 	public string Key => Editor.KeyOf(ProfileId, Branch);
 
 	/// <param name="message">The event profile.changed or draft.changed, or the reply to profile.get.</param>
@@ -43,6 +46,7 @@ internal sealed record ForeignChange
 			Branch = message.GetProperty("branch").GetString()!,
 			Serial = message.GetProperty("serial").GetInt64(),
 			Cause = message.TryGetProperty("cause", out var cause) ? cause.GetString() : null,
+			Join = message.TryGetProperty("join", out var join) ? new(join.GetInt32(), false) : message.TryGetProperty("unjoin", out var unjoin) ? new(unjoin.GetInt32(), true) : null,
 			Stored = isDraft ? null : (message.GetProperty("revision").GetInt32(), SharedDevices.Parse(document.GetRawText())),
 			HasDevicesPending = message.TryGetProperty("devicesPending", out var pending) && pending.GetBoolean(),
 		};
@@ -205,7 +209,7 @@ public partial class Editor
 				_Foreign.Dequeue();
 
 				// Of several drafts that have waited, only the last one counts, so that they are one step for undo.
-				if (change.Stored is not null || !_Foreign.Any(later => later.Key == change.Key))
+				if (change.Stored is not null || change.Join is not null || !_Foreign.Any(later => later.Key == change.Key))
 				{
 					await FollowAsync(change);
 				}
@@ -331,7 +335,7 @@ public partial class Editor
 			EditorSession.VersionCause => $"{Elsewhere}: back to an older version",
 			_ => theirs.Name == synced.Document.Name ? null : $"{Elsewhere}: renamed",
 		};
-		await CombineAsync(work, theirs, change.Stored, change.Serial, notice);
+		await CombineAsync(work, theirs, change.Stored, change.Serial, notice, change.Join);
 	}
 
 	/// <summary>
@@ -339,7 +343,7 @@ public partial class Editor
 	/// they are of the same values.
 	/// </summary>
 	/// <param name="theirs">What the app has now, with its draft.</param>
-	private async Task CombineAsync(Workspace work, ProfileDocument theirs, (int Revision, ProfileDocument Document)? stored, long serial, string? notice)
+	private async Task CombineAsync(Workspace work, ProfileDocument theirs, (int Revision, ProfileDocument Document)? stored, long serial, string? notice, JoinStep? join)
 	{
 		var next = theirs;
 		if (HasUnsavedDraft(work))
@@ -355,7 +359,7 @@ public partial class Editor
 			next = EditorMemory.Keep(ZoneLinks.Follow(work.Document, ProfileMerge.Combine(work.Document, changes), work.Kinds), theirs);
 		}
 
-		work.Adopt(next, stored, notice);
+		work.Adopt(next, stored, notice, join);
 		_Synced[work.Key] = new(SharedDevices.IsSame(work.Document, theirs) ? work.Document : theirs, serial);
 		if (work == _Work)
 		{
@@ -519,7 +523,7 @@ public partial class Editor
 			_VersionStamp++;
 			await SayOpenAsync();
 			Workspace[] known = [.._Unapplied.Values, .._Work is { } open ? [open] : (Workspace[])[]];
-			foreach (var work in known)
+			foreach (var work in known.Where(IsListed))
 			{
 				await RefetchAsync(work);
 			}
@@ -539,7 +543,7 @@ public partial class Editor
 		_Profiles = ReadProfiles(message);
 		foreach (var (key, work) in _Unapplied.ToList())
 		{
-			if (!IsListed(work))
+			if (!IsStillThere(work))
 			{
 				_Unapplied.Remove(key);
 				_Synced.Remove(key);
@@ -552,12 +556,17 @@ public partial class Editor
 			{
 				_ = LeaveBranchAsync(open);
 			}
+			else if (_Held is { } held && held.Work == open && UnreadOf(held) is not null)
+			{
+				_ = GoUnreadAsync(held);
+			}
 			else
 			{
 				Leave(open);
 			}
 		}
 
+		FollowUnread();
 		AskAboutTwins();
 		StateHasChanged();
 	}

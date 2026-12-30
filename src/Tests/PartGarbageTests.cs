@@ -11,6 +11,42 @@ public sealed class PartGarbageTests : CustomBuildTestBase
 	[Fact]
 	public Task Steps_LeaveNothingToCollect() => LiveGarbageTests.CountAsync($"{typeof(PartGarbageTests).FullName}.{nameof(Run)}", 1);
 
+	/// <summary>The same with a real connection, which has its own way to send and to receive.</summary>
+	[Fact]
+	public Task Steps_LeaveNothingToCollect_OverARealConnection() => LiveGarbageTests.CountAsync($"{typeof(PartGarbageTests).FullName}.{nameof(RunOverSocket)}", 1);
+
+	/// <inheritdoc cref="Run"/>
+	[Fact(Explicit = true)]
+	public async Task RunOverSocket()
+	{
+		CreateGlobal();
+		var question = new PartHeader(PartMessageKind.Step, SimulatedKind.Modifier, 1, 21);
+		var writer = new PartAnswerWriter();
+		writer.Answer(PartMessage.Step(question, new(), 4, []), [], static (_, _) => new(0.25, null), null);
+		_StartProxy = () => new FakeProxy { Stepped = writer.Written.ToArray() };
+		var store = new ProfileStore(new(ProfileFolder), static () => null);
+		store.Create("Test", ProfileTestData.Json(ProfileTestData.AxisRoute()));
+		var address = new EditorAddress();
+		using var server = new EditorServer(ProfileFolder, store, services: new() { Custom = _Custom, Builds = _Builds }, address: address);
+		server.Start();
+		using var page = new SocketPage(server, static _ => true);
+		page.Send($$"""{ "type": "hello", "id": 1, "protocol": {{EditorSession.ProtocolVersion}}, "token": "{{address.Current}}" }""");
+		page.Send("""{ "type": "modifier.open", "id": 20, "profile": "test", "modifier": { "kind": "custom", "type": "test.moody", "values": { } } }""");
+		await Until(() => page.Text.Contains("\"inputs\""));
+		var step = PartMessage.Step(question, new() { Value = 0.5 }, 4, []);
+
+		await LiveGarbageTests.MeasureAsync(count =>
+		{
+			for (var number = 0; number < count; number++)
+			{
+				page.Send(step);
+				Assert.True(page.Received.Wait(_Patience), page.Text);
+			}
+		});
+
+		Assert.Equal(writer.Written.ToArray(), page.Last[..PartMessage.SteppedSize]);
+	}
+
 	/// <summary>From the message of a page through the session and the pipe to the program, and back to the socket of the page.</summary>
 	[Fact(Explicit = true)]
 	public async Task Run()

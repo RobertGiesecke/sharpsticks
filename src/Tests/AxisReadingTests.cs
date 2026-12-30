@@ -430,6 +430,24 @@ public sealed class AxisReadingTests
 		Assert.True(asks);
 	}
 
+	/// <summary>A route that has lacked a choice all along, and what came along with the change, are not about it.</summary>
+	[Fact]
+	public void DevicesThatRestAsBefore_AreNotSaid()
+	{
+		const string more = """, "scale": 0.5""";
+		var before = DevicesEdits.SetNeutral(ProfileJson.Parse(Json(AxisRoute("own", source: "z", target: "y", extra: more))), "stick", InputAbstractions.Axis.Z, new() { Kind = NeutralKind.Min });
+		var arrived = ProfileJson.Parse(Json(AxisRoute("own", source: "z", target: "y", extra: more) + ", " + AxisRoute("new", source: "y", target: "x", extra: more)));
+		var after = DevicesEdits.SetNeutral(before with { Routes = arrived.Routes }, "stick", InputAbstractions.Axis.Y, new() { Kind = NeutralKind.Min });
+
+		Assert.Null(RouteReading.DescribeDevices(before, after, out var asks));
+		Assert.False(asks);
+		Assert.Null(RouteReading.DescribeDevices(after with { Devices = null }, after, out asks));
+		Assert.False(asks);
+
+		Assert.NotNull(RouteReading.DescribeDevices(before with { Routes = arrived.Routes }, after, out asks));
+		Assert.True(asks);
+	}
+
 	[Fact]
 	public void AnotherRestingPosition_SaysWhatFollowsAndWhatAsks()
 	{

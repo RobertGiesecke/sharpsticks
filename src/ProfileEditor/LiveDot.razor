@@ -2,7 +2,8 @@
 @inherits LiveBlendPart
 @{
 	// A blend that fades is ahead of the values the pane was drawn with.
-	var (input, output) = LiveIdle.Of(Idle, Sample) is { } idle ? (idle.Scaled, Math.Clamp(idle.Curved, -1.0, 1.0))
+	var (input, output) = Flow is not null ? Flow.At(Sample) is var (into, from) ? (into, Math.Clamp(from, -1.0, 1.0)) : (Input, Math.Clamp(Output, -1.0, 1.0))
+		: LiveIdle.Of(Idle, Sample) is { } idle ? (idle.Scaled, Math.Clamp(idle.Curved, -1.0, 1.0))
 		: Sample is not { IsLive: true } live ? (Input, Blend is { IsSettling: true } fading ? Math.Clamp(fading.Output, -1.0, 1.0) : Output)
 		: Preview?.Stages(live) is { } edited ? (edited.Scaled, Math.Clamp(edited.Curved, -1.0, 1.0))
 		// Not the output: a fine axis sends the value to one of two, and the other one rests.
@@ -32,6 +33,9 @@ else
 
 	/// <summary>Set to follow the input also while the live mode doesn't use the route.</summary>
 	[Parameter] public LiveIdle? Idle { get; set; }
+
+	/// <summary>Set if the curve is one of several steps, or inside of one. The values are then those of the step, and not those of the route.</summary>
+	[Parameter] public LiveFlow? Flow { get; set; }
 
 	protected override bool Update()
 	{

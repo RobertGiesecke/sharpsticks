@@ -56,9 +56,16 @@ internal static class SafeWrite
 	{
 		if (!File.Exists(path) && File.Exists(temporary) && !FileReplacements.IsUnderway(path) && !FileReplacements.IsUnderwayElsewhere(path))
 		{
-			File.Move(temporary, $"{path}.left-{DateTime.UtcNow:yyyyMMdd-HHmmssfff}");
+			KeepAside(temporary, path);
 		}
 	}
+
+	/// <summary>Gives a file that nobody could read a name under which nothing writes over it.</summary>
+	/// <param name="path">The file.</param>
+	/// <param name="of">What it is, or was to be.</param>
+	/// <exception cref="IOException">Somebody has it open.</exception>
+	/// <exception cref="UnauthorizedAccessException">As above.</exception>
+	public static void KeepAside(string path, string of) => File.Move(path, $"{of}.left-{DateTime.UtcNow:yyyyMMdd-HHmmssfff}");
 
 	/// <summary>Writes a new file that only the user can read, from its first moment on.</summary>
 	/// <exception cref="IOException">It can't be written.</exception>

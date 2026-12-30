@@ -32,7 +32,8 @@ public static class StepChanges
 			else if (!JsonNode.DeepEquals(was[place], now[index]))
 			{
 				var path = change.Path.Add(index.ToString(CultureInfo.InvariantCulture));
-				lines.AddRange(ProfileDiff.Compare(path, was[place], now[index]).SelectMany(inner => Inside(before, after, inner, path.Length)).Select(line => line with { Name = Step(index) + line.Name }));
+				var from = path.SetItem(path.Length - 1, place.ToString(CultureInfo.InvariantCulture));
+				lines.AddRange(ProfileDiff.Compare(path, was[place], now[index]).SelectMany(inner => Inside(before, after, inner, path.Length, [..from, ..inner.Path[path.Length..]])).Select(line => line with { Name = Step(index) + line.Name }));
 			}
 		}
 
@@ -53,8 +54,14 @@ public static class StepChanges
 	}
 
 	/// <summary>The words that the same change has in a modifier that is no step. Another modifier as a whole has none of its own.</summary>
-	private static ImmutableArray<ChangedSetting> Inside(ProfileDocument before, ProfileDocument after, ProfileChange change, int depth)
+	/// <param name="old">Where it was before. The step can have another number now.</param>
+	private static ImmutableArray<ChangedSetting> Inside(ProfileDocument before, ProfileDocument after, ProfileChange change, int depth, ImmutableArray<string> old)
 	{
+		if (ShownChanges.IsHidden(before, after, change, old))
+		{
+			return [];
+		}
+
 		if (Of(before, after, change) is { IsEmpty: false } steps)
 		{
 			return [..steps.Select(static line => line with { Name = $": {Lower(line.Name)}" })];
@@ -63,7 +70,7 @@ public static class StepChanges
 		var isWhole = change.Path.Length == depth;
 		var (was, now) = isWhole
 			? (Name(before, JsonNode.Parse(change.Before!)), Name(after, JsonNode.Parse(change.After!)))
-			: (ChangeText.Value(before, change.Path, change.Before, change.After), ChangeText.Value(after, change.Path, change.After, change.Before));
+			: (ChangeText.Value(before, old, change.Before, change.After), ChangeText.Value(after, change.Path, change.After, change.Before));
 		var name = isWhole ? string.Empty : $": {Lower(ChangeText.Of(after, before, change).Setting)}";
 		return [was == now ? new(name, null, "changed") : new(name, was, now)];
 	}

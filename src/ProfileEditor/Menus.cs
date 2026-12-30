@@ -55,7 +55,7 @@ public sealed record MenuEntry(string Title, MenuControl Control, bool StartsGro
 /// controls, see <c>PageActions</c>, so that the three can't differ.
 /// <list type="bullet">
 /// <item>What a menu is for has <c>data-menu-of</c> with its kind. A click on it selects it if it is a row. Anything else
-/// selects itself when it is asked for its menu.</item>
+/// selects itself when it is asked for its menu, and so does a row with <c>data-menu-keeps</c>.</item>
 /// <item>A control that an entry stands for has <c>data-menu</c> with the name from here. One that isn't on the page has no
 /// entry, and a disabled one is dimmed. It can be hidden, if what it does is on the page as something else than a button.</item>
 /// <item>If several have the same name, <c>data-menu-part</c> tells them apart.</item>
@@ -153,6 +153,7 @@ public static class Menus
 			],
 			[
 				new("device-save"),
+				new("device-use-library"),
 				new("device-save-all", "All to the library"),
 				new("device-ignore"),
 				new("device-remove"),
@@ -196,6 +197,14 @@ public static class Menus
 		[
 			[new("label-free", "Let it place itself"), new("labels-arrange")],
 			[new("labels-shown") { Mark = MenuMark.Radio }],
+		],
+		// One of several modifiers after each other.
+		["step"] =
+		[
+			[new("step-add-before", "Add step before"), new("step-add-after", "Add step after")],
+			[new("step-copy", "Copy"), new("step-up", "Move up"), new("step-down", "Move down"),
+				new("step-above", "Move to the list above"), new("step-below", "Move to the list below")],
+			[new("step-remove", "Remove step")],
 		],
 	}.ToFrozenDictionary();
 

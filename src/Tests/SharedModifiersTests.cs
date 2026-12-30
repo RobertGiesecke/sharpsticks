@@ -93,7 +93,7 @@ public sealed class SharedModifiersTests
 		Assert.Equal("Enter a name.", SharedModifiers.NameProblem(document, "  "));
 		Assert.Equal("Another shared modifier is named “stick”.", SharedModifiers.NameProblem(document, " stick "));
 		// One without a name is listed by what it is.
-		Assert.NotNull(SharedModifiers.NameProblem(document, "Curve 1.5", "a"));
+		Assert.NotNull(SharedModifiers.NameProblem(document, "exponent 1.5", "a"));
 		Assert.Null(SharedModifiers.NameProblem(document, "STICK", "a"));
 		Assert.Equal(("Stick 2", "Pedals"), (SharedModifiers.FreeName(document, "Stick"), SharedModifiers.FreeName(document, "Pedals")));
 	}

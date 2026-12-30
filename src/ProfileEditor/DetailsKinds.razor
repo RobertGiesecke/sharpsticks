@@ -38,10 +38,10 @@
 			<button class="b @(isSecond ? "on" : null)" id="tab-second" data-action="@(isSecond ? "" : "Show the second input of the merge")" title="The settings and the curve of the second input." @onclick="() => { _Second = id; }">@text.Source(merged.Second.Source).Name</button>
 		</div>
 		<div class="blend-inside">
-			<DetailsStage @key="path" Work="Work" RouteId="@id" View="View" ReadOnly="ReadOnly" Input="stages.Scaled" IsUnsigned="source is DeviceAxisSourceDto { Mode: AxisMode.Unsigned }"
+			<DetailsStage @key="path" Work="Work" RouteId="@id" View="View" Flow="LiveFlow.For(Work, merged, slot, Values)" ReadOnly="ReadOnly" Input="stages.Scaled" IsUnsigned="source is DeviceAxisSourceDto { Mode: AxisMode.Unsigned }"
 			              Modifier="shown.Modifier" Path="@ModifierStages.Path(document, merged, slot)" Key="@(isSecond ? "-second" : string.Empty)" OnView="StateHasChanged"
 			              Label="Curve" Where="@(isSecond ? "of the second input" : "of the first input")" OnInput="change => Simulate(source, change.Value, shown.Scale, shown.Offset, change.Fine)"
-			              Put="(changed, modifier) => RouteModifier.Replace(changed, id, route => ModifierStages.Set(route, slot, modifier))"/>
+			              Get="now => ModifierIn(now, id, slot)" Put="(changed, modifier) => RouteModifier.Replace(changed, id, route => ModifierStages.Set(route, slot, modifier))"/>
 			@if (shown.Source is not IUnsupportedDto)
 			{
 				<div class="four settings" id="settings">
@@ -57,7 +57,7 @@
 		<LiveStages RouteId="@id" Preview="preview" Simulated="stages" OutputText="DetailsText.Live" OutputTip="What the game receives: both inputs combined."/>
 		@if (source is not null)
 		{
-			<LiveSwitch RouteId="@id" Preview="preview"><DetailsSimulate Value="stages.Raw" OnChange="value => OnRaw(source, value)"/></LiveSwitch>
+			<BlendSliders Work="Work" RouteId="@id" Preview="preview" Modifier="shown.Modifier" Value="stages.Raw" OnValue="value => OnRaw(source, value)" Raw="Raw" OnRaw="OnRaw"/>
 		}
 		break;
 	}
@@ -74,14 +74,14 @@
 		// The lever of a blend is often the one that switches too. One slider moves both then.
 		var switching = LeverAxes.Of(document, levers, Work.Kinds);
 		var blends = ModifierStages.Blends(document, fine.Modifier).ToList();
-		var blending = blends.Select(blend => (Levers: blend.Factors.OrEmpty(), Axes: LeverAxes.Of(document, blend.Factors.OrEmpty(), Work.Kinds)!)).Where(static entry => entry.Axes is not null).DistinctBy(static entry => entry.Axes.Key).ToList();
+		var blending = BlendLevers.Of(document, fine.Modifier, Work.Kinds).ToList();
 		var isShared = switching is not null && blending.RemoveAll(entry => entry.Axes.Key == switching.Key) > 0;
 		var hasSeveral = blending.Count + (pulled is null ? 0 : 1) > 1;
-		var notHeld = running is null && blends.Exists(static blend => blend.Stateful == true) ? " The page doesn’t hold the value that the blend holds in the running profile." : null;
-		<DetailsStage Work="Work" RouteId="@id" View="View" ReadOnly="ReadOnly" Input="stages.Scaled" IsUnsigned="source is DeviceAxisSourceDto { Mode: AxisMode.Unsigned }"
+		var notHeld = running is null && blends.Exists(static blend => blend.Stateful == true) ? BlendSliders.NotHeld : null;
+		<DetailsStage Work="Work" RouteId="@id" View="View" Flow="LiveFlow.For(Work, fine, string.Empty, Values, isOff: LacksInput)" ReadOnly="ReadOnly" Input="stages.Scaled" IsUnsigned="source is DeviceAxisSourceDto { Mode: AxisMode.Unsigned }"
 		              Modifier="fine.Modifier" Path="@ModifierStages.Path(document, fine, string.Empty)" OnView="StateHasChanged" Label="Curve"
 		              OnInput="change => Simulate(source, change.Value, fine.Scale, fine.Offset, change.Fine)"
-		              Put="(changed, modifier) => RouteModifier.Replace(changed, id, route => ModifierStages.Set(route, string.Empty, modifier))"/>
+		              Get="now => ModifierIn(now, id, string.Empty)" Put="(changed, modifier) => RouteModifier.Replace(changed, id, route => ModifierStages.Set(route, string.Empty, modifier))"/>
 		<FineStages RouteId="@liveId" Preview="preview" Work="Work" Fine="fine" Stages="stages" Inputs="View.Inputs" Running="running" Pulled="pulled" IsUnknown="isUnknown"/>
 		@if (source is not null)
 		{
@@ -90,15 +90,16 @@
 					<DetailsSimulate Value="stages.Raw" OnChange="value => OnRaw(source, value)"/>
 					@if (pulled is { } reads)
 					{
-						@LeverSlider("fine-lever", "lever", hasSeveral ? $"Simulate {ModifierStages.LeverNames(levers, text)}" : "Simulate lever", "Move the lever of the fine output",
-							$"Pull the lever without touching the device, to see {(isShared ? "the blend and " : null)}which output moves.{notHeld}",
-							switching?.At(Raw) ?? reads, RouteReading.Pull(document, levers), value => Pull(switching, value))
+						<LeverSlider Id="fine-lever" SliderId="lever" Label="@(hasSeveral ? $"Simulate {ModifierStages.LeverNames(levers, text)}" : "Simulate lever")" Action="Move the lever of the fine output"
+						             Tip="@($"Pull the lever without touching the device, to see {(isShared ? "the blend and " : null)}which output moves.{notHeld}")"
+						             Pulled="switching?.At(Raw) ?? reads" Pull="RouteReading.Pull(document, levers)" OnMove="value => Pull(switching, value)"/>
 					}
 					@foreach (var (index, (factors, axes)) in blending.Index())
 					{
 						var name = ModifierStages.LeverNames(factors, text);
-						@LeverSlider($"fine-blend-lever-{index.ToString(CultureInfo.InvariantCulture)}", $"blend-lever-{index.ToString(CultureInfo.InvariantCulture)}", hasSeveral ? $"Simulate {name}" : "Simulate lever",
-							$"Move the lever {name} to preview the blend", $"Pull the lever without touching the device, to see the blend.{notHeld}", axes.At(Raw), RouteReading.Pull(document, factors), value => axes.Pull(value, OnRaw))
+						<LeverSlider Id="@($"fine-blend-lever-{index.ToString(CultureInfo.InvariantCulture)}")" SliderId="@($"blend-lever-{index.ToString(CultureInfo.InvariantCulture)}")" Label="@(hasSeveral ? $"Simulate {name}" : "Simulate lever")"
+						             Action="@($"Move the lever {name} to preview the blend")" Tip="@($"Pull the lever without touching the device, to see the blend.{notHeld}")"
+						             Pulled="axes.At(Raw)" Pull="RouteReading.Pull(document, factors)" OnMove="value => axes.Pull(value, OnRaw)"/>
 					}
 				</div>
 			</LiveSwitch>
@@ -387,27 +388,8 @@
 		}
 	}
 
-	private RenderFragment LeverSlider(string id, string sliderId, string label, string action, string tip, double pulled, LeverPull? pull, Action<double> move)
-	{
-		// The page can't run every custom type that can stand between a lever and the route.
-		var percent = double.IsNaN(pulled) ? null : Math.Round(pulled * 100.0).ToString(CultureInfo.InvariantCulture);
-		return
-			@<label class="lever" id="@id" title="@tip">
-				<span>@label</span>
-				<LeverWay Pull="pull">
-					<input id="@sliderId" type="range" data-action="@action" min="0" max="100" value="@(percent ?? "0")" aria-valuetext="@(percent is null ? "Not known" : $"{percent}% pulled")" @oninput="Moved"/>
-				</LeverWay>
-				<span class="m small lever-text" id="@($"{sliderId}-text")" aria-hidden="true">@(percent is null ? "–" : $"{percent}%")</span>
-			</label>;
-
-		void Moved(ChangeEventArgs args)
-		{
-			if (double.TryParse(args.Value as string, NumberStyles.Float, CultureInfo.InvariantCulture, out var value))
-			{
-				move(value / 100.0);
-			}
-		}
-	}
+	private static ModifierDto? ModifierIn(ProfileDocument document, string id, string slot) =>
+		document.Routes.OrEmpty().FirstOrDefault(route => route.Id == id) is { } route ? ModifierStages.Get(route, slot) : null;
 
 	/// <summary>Where the input says the value should be.</summary>
 	private static double Target(AbsoluteRelativeRouteDto relative, double input)

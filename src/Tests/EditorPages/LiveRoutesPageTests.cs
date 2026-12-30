@@ -140,11 +140,11 @@ public sealed class LiveRoutesPageTests
 		await page.ClickAsync("main [data-route=blend]");
 
 		run.Set("blend", LiveRun.Axis(0.5) with { Blend = 0.25 });
-		await page.UntilAsync(() => page.Has("#lever-live") && page.One("#lever-live").Value == "25");
+		await page.UntilAsync(() => page.Text("#blend-share") == "blend 25%");
 		var mix = page.One("#mix-path")["d"];
 		run.Set("blend", LiveRun.Axis(0.5) with { Blend = 0.75 });
 
-		await page.UntilAsync(() => page.One("#lever-live").Value == "75" && page.One("#mix-path")["d"] != mix);
+		await page.UntilAsync(() => page.Text("#blend-share") == "blend 75%" && page.One("#mix-path")["d"] != mix);
 	}
 
 	[Fact]

@@ -110,7 +110,7 @@ internal sealed class EditorOutbox(WebSocket socket) : IPartAsker
 				}
 			}
 		}
-		catch (Exception exception) when (exception is WebSocketException or ObjectDisposedException or InvalidOperationException)
+		catch (Exception exception) when (exception is WebSocketException or ObjectDisposedException or InvalidOperationException or OperationCanceledException)
 		{
 			// The browser went away. Receiving notices it too and ends the connection.
 		}

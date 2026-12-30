@@ -29,6 +29,9 @@ public sealed partial class KeysPageTests
 		("PickerMacro.razor", "Alt+ArrowUp", "macro", ".pick-grip", Step),
 		("PickerMacro.razor", "Alt+ArrowDown", "macro", ".pick-grip", Step),
 		("PickerMacro.razor", "Ctrl+d", "macro", ".pick-grip", Step),
+		("DetailsSteps.razor", "Alt+ArrowUp", "modifiers", ".mod-grip", Step),
+		("DetailsSteps.razor", "Alt+ArrowDown", "modifiers", ".mod-grip", Step),
+		("DetailsSteps.razor", "Ctrl+d", "modifiers", ".mod-grip", Step),
 		("ControlsList.razor", "F2", "inputs", "aside input[data-action^='Rename input']", "(F2)"),
 		("ControlsList.razor", "Alt+1", "inputs", "[data-scope]", "(Alt+1)"),
 		("ControlsList.razor", "Shift+Alt+ArrowLeft", "inputs", "#frame main [draggable=true]", "Shift+Alt+Left"),
@@ -67,6 +70,10 @@ public sealed partial class KeysPageTests
 				break;
 			case "macro":
 				await page.ClickAsync("main [data-route=weapon-group]");
+				break;
+			case "modifiers":
+				await page.ClickAsync("main [data-route=roll]");
+				await page.ClickAsync("#add-step");
 				break;
 			case "mode":
 				await page.ClickAsync("[data-mode=landing]");

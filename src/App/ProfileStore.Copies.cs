@@ -2,7 +2,7 @@ using SharpSticks.Profiles;
 
 namespace SharpSticks.App;
 
-// Copies of the device library. Every profile depends on that one file, and no version of a profile has it.
+// Copies of the device files, for the library of this PC. Every profile depends on that one file, and no version of a profile has it.
 internal sealed partial class ProfileStore
 {
 	/// <summary>
@@ -16,21 +16,24 @@ internal sealed partial class ProfileStore
 	/// <summary>For the days of the copies.</summary>
 	public TimeProvider Clock { get; init; } = TimeProvider.System;
 
-	private string CopiesFolder => Path.Combine(catalog.Folder, CopiesFolderName);
-	private string CopyPath(StoredVersion copy) => Path.Combine(CopiesFolder, copy.Version + ".json");
-	private static bool IsLibrary(string name) => string.Equals(name, DeviceLibrary.FileName, StringComparison.OrdinalIgnoreCase);
+	/// <summary>Another device file than the usual one has a folder in it, so that nothing takes the copy of one for that of another.</summary>
+	private string CopiesFolder(string name) => string.Equals(name, DeviceLibrary.FileName, StringComparison.OrdinalIgnoreCase)
+		? Path.Combine(catalog.Folder, CopiesFolderName)
+		: Path.Combine(catalog.Folder, CopiesFolderName, name);
+
+	private string CopyPath(string name, StoredVersion copy) => Path.Combine(CopiesFolder(name), copy.Version + ".json");
 
 	/// <summary>The newest first. A file with another name is no copy, such as one that couldn't be read.</summary>
-	private List<StoredVersion> Copies() => !Directory.Exists(CopiesFolder) ? []
-		: [..Directory.EnumerateFiles(CopiesFolder, "*.json").Select(static path => StoredVersion.Parse(Path.GetFileNameWithoutExtension(path))).OfType<StoredVersion>().OrderByDescending(static copy => copy.SavedAt)];
+	private List<StoredVersion> Copies(string name) => !Directory.Exists(CopiesFolder(name)) ? []
+		: [..Directory.EnumerateFiles(CopiesFolder(name), "*.json").Select(static path => StoredVersion.Parse(Path.GetFileNameWithoutExtension(path))).OfType<StoredVersion>().OrderByDescending(static copy => copy.SavedAt)];
 
 	/// <summary>
-	/// The library becomes another one. What it was is kept before the first change of a day, and whenever it is lost. Under the
+	/// A device file becomes another one. What it was is kept before the first change of a day, and whenever it is lost. Under the
 	/// gate.
 	/// </summary>
 	/// <param name="was">Null if there was none.</param>
 	/// <param name="isLost">The file is gone or can't be read anymore, so this is the last that is known of it.</param>
-	private void KeepLibrary(string? was, bool isLost)
+	private void KeepCopy(string name, string? was, bool isLost)
 	{
 		if (was is null || !IsReadableLibrary(was))
 		{
@@ -40,24 +43,24 @@ internal sealed partial class ProfileStore
 		try
 		{
 			var now = Clock.GetUtcNow();
-			var copies = Copies();
+			var copies = Copies(name);
 			var today = copies.Where(copy => DayOf(copy.SavedAt) == DayOf(now)).ToList();
-			if (today.Count > 0 && !isLost || copies is [var newest, ..] && ReadCopy(newest) == was)
+			if (today.Count > 0 && !isLost || copies is [var newest, ..] && ReadCopy(name, newest) == was)
 			{
 				return;
 			}
 
-			Directory.CreateDirectory(CopiesFolder);
-			SafeWrite.Replace(CopyPath(new() { Version = StoredVersion.NameFor(now), SavedAt = now }), was);
+			Directory.CreateDirectory(CopiesFolder(name));
+			SafeWrite.Replace(CopyPath(name, new() { Version = StoredVersion.NameFor(now), SavedAt = now }), was);
 
 			// Of a day, the first and the last stay. A file that is broken again and again while somebody edits it by hand would
 			// push out the other days otherwise.
 			foreach (var copy in today.SkipLast(1).Concat(copies.Except(today).Skip(KeptCopies - 1 - Math.Min(today.Count, 1))))
 			{
-				File.Delete(CopyPath(copy));
+				File.Delete(CopyPath(name, copy));
 			}
 
-			foreach (var half in Directory.EnumerateFiles(CopiesFolder, "*.new"))
+			foreach (var half in Directory.EnumerateFiles(CopiesFolder(name), "*.new"))
 			{
 				// Left by a crash.
 				File.Delete(half);
@@ -85,11 +88,11 @@ internal sealed partial class ProfileStore
 	}
 
 	/// <summary>Null if it is gone or can't be read.</summary>
-	private string? ReadCopy(StoredVersion copy)
+	private string? ReadCopy(string name, StoredVersion copy)
 	{
 		try
 		{
-			return SafeRead.Text(CopyPath(copy)) is var text && IsReadableLibrary(text) ? text : null;
+			return SafeRead.Text(CopyPath(name, copy)) is var text && IsReadableLibrary(text) ? text : null;
 		}
 		catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
 		{
@@ -103,7 +106,8 @@ internal sealed partial class ProfileStore
 		{
 			lock (_Gate)
 			{
-				return Copies().FirstOrDefault(copy => ReadCopy(copy) is not null);
+				var name = FindLibrary();
+				return Copies(name).FirstOrDefault(copy => ReadCopy(name, copy) is not null);
 			}
 		}
 		catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
@@ -116,20 +120,19 @@ internal sealed partial class ProfileStore
 	{
 		lock (_Gate)
 		{
-			return ReadCopy(copy);
+			return ReadCopy(LibraryFile(), copy);
 		}
 	}
 
-	private string LibraryPath => Path.Combine(catalog.Folder, DeviceLibrary.FileName);
-
 	public bool RenewLibrary(string json, out StoredVersion? kept)
 	{
-		var path = LibraryPath;
 		kept = null;
 		try
 		{
 			lock (_Gate)
 			{
+				var name = FindLibrary();
+				var path = DeviceFilePath(name);
 				if (SafeRead.TextOrNull(path) is { } text)
 				{
 					if (IsReadableLibrary(text))
@@ -137,12 +140,12 @@ internal sealed partial class ProfileStore
 						return false;
 					}
 
-					kept = PutAside(path);
+					kept = PutAside(name);
 				}
 
 				catalog.EnsureFolder();
 				SafeWrite.Replace(path, json);
-				NoteLibrary(json);
+				NoteDeviceFile(name, json);
 				return true;
 			}
 		}
@@ -158,21 +161,23 @@ internal sealed partial class ProfileStore
 		{
 			lock (_Gate)
 			{
-				if (SafeRead.TextOrNull(LibraryPath) != json || kept is not null && !File.Exists(AsidePath(kept)))
+				var name = FindLibrary();
+				var path = DeviceFilePath(name);
+				if (SafeRead.TextOrNull(path) != json || kept is not null && !File.Exists(AsidePath(name, kept)))
 				{
 					return false;
 				}
 
 				if (kept is null)
 				{
-					File.Delete(LibraryPath);
-					NoteLibrary(null);
+					File.Delete(path);
+					NoteDeviceFile(name, null);
 				}
 				else
 				{
-					var text = SafeRead.Text(AsidePath(kept));
-					FileReplacements.Move(AsidePath(kept), LibraryPath);
-					NoteLibrary(IsDeviceText(text) ? text : null);
+					var text = SafeRead.Text(AsidePath(name, kept));
+					FileReplacements.Move(AsidePath(name, kept), path);
+					NoteDeviceFile(name, IsDeviceFile(name, text) ? text : null);
 				}
 
 				return true;
@@ -184,31 +189,31 @@ internal sealed partial class ProfileStore
 		}
 	}
 
-	/// <summary>The store has changed the library itself. Under the gate.</summary>
+	/// <summary>The store has made or removed the file itself. Under the gate.</summary>
 	/// <param name="json">Null if there is none now.</param>
-	private void NoteLibrary(string? json)
+	private void NoteDeviceFile(string name, string? json)
 	{
 		if (json is null)
 		{
-			_KnownDevices?.Remove(DeviceLibrary.FileName);
+			_KnownDevices?.Remove(name);
 		}
 		else
 		{
-			_KnownDevices?[DeviceLibrary.FileName] = json;
+			_KnownDevices?[name] = json;
 		}
 
-		_DeviceRevisions[DeviceLibrary.FileName] = _DeviceRevisions.GetValueOrDefault(DeviceLibrary.FileName, 1) + 1;
+		_DeviceRevisions[name] = _DeviceRevisions.GetValueOrDefault(name, 1) + 1;
 	}
 
-	private string AsidePath(StoredVersion kept) => Path.Combine(CopiesFolder, $"unreadable-{kept.Version}.json");
+	private string AsidePath(string name, StoredVersion kept) => Path.Combine(CopiesFolder(name), $"unreadable-{kept.Version}.json");
 
-	/// <summary>A library that can't be read goes to the copies, where nothing deletes it. It may be all that somebody has. Under the gate.</summary>
-	private StoredVersion PutAside(string path)
+	/// <summary>A device file that can't be read goes to the copies, where nothing deletes it. It may be all that somebody has. Under the gate.</summary>
+	private StoredVersion PutAside(string name)
 	{
 		var now = Clock.GetUtcNow();
 		var kept = new StoredVersion { Version = StoredVersion.NameFor(now), SavedAt = now };
-		Directory.CreateDirectory(CopiesFolder);
-		File.Move(path, AsidePath(kept));
+		Directory.CreateDirectory(CopiesFolder(name));
+		File.Move(DeviceFilePath(name), AsidePath(name, kept));
 		return kept;
 	}
 }

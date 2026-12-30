@@ -138,7 +138,7 @@ public sealed class PreviewPageTests
 		var (page, run) = await OpenAsync(_Profile, "blend");
 		await using var _ = page;
 		run.Set("blend", LiveRun.Axis(0.5, 0.3) with { Blend = 0.5 });
-		await page.UntilAsync(() => page.Has("#lever-live") && page.One("#lever-live").Value == "50");
+		await page.UntilAsync(() => page.Text("#blend-share") == "blend 50%");
 		var mix = page.One("#mix-path")["d"];
 
 		await page.EnterAsync("#p-exponent", "4");

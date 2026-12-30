@@ -1,0 +1,78 @@
+@* How many labels have no room, once for all pictures. It also watches their inputs, for the label of the one that was used last. *@
+@inherits LivePart
+@if (_Used is { } used)
+{
+	@* There is no place where its label would cover nothing, so it is said here. The first word goes if there is no room for it. *@
+	<span class="pic-hidden" id="pic-used" title="@(Pressed + used)"><span>@Pressed</span><span>@used</span></span>
+}
+else if (Text is not null)
+{
+	@* The hint is there if the line has room for it. *@
+	<span class="d pic-hidden" title="Point at a zone to see its label."><span>@Text</span><span>, point at a zone to see its label</span></span>
+}
+
+@code {
+	private const string Pressed = "Pressed: ";
+
+	private LastUsed? _Last;
+	private ImmutableArray<string> _Keys = [];
+	private string? _Used;
+	private (string? Key, ImmutableArray<LooseLabel> Labels) _SaidOf;
+
+	/// <summary>Null if none is hidden.</summary>
+	[Parameter] public string? Text { get; set; }
+
+	/// <summary>Those of all pictures.</summary>
+	[Parameter, EditorRequired] public ImmutableArray<LooseLabel> Labels { get; set; }
+
+	[Parameter, EditorRequired] public LooseLabels Loose { get; set; } = null!;
+
+	protected override string? Key => _Keys.FirstOrDefault();
+	protected override ImmutableArray<string> MoreKeys => _Keys.Length > 1 ? _Keys[1..] : [];
+
+	protected override void OnParametersSet()
+	{
+		_Keys = [..Labels.SelectMany(static label => label.Inputs).Select(static input => input.Key).Distinct()];
+		base.OnParametersSet();
+	}
+
+	protected override bool Update()
+	{
+		var last = _Last ??= new(Clock);
+		last.Begin(_Keys);
+		foreach (var key in _Keys)
+		{
+			// A whole hat is pushed or not. Where to is said by its zone.
+			var control = Values?.Controls.Of(key);
+			last.Read(key, control?.Axis is not null, control is { Pushed: not null } ? 1.0 : control?.Value ?? (control is { Hat: not null, Direction: null } ? 0.0 : null));
+		}
+
+		if (last.Left is { } left)
+		{
+			RefreshAfter(left);
+		}
+
+		Loose.Use(last.Key);
+		if (_SaidOf == (last.Key, Labels))
+		{
+			return false;
+		}
+
+		_SaidOf = (last.Key, Labels);
+		var before = _Used;
+		_Used = last.Key is { } used ? TextFor(used) : null;
+		return _Used != before;
+	}
+
+	private string? TextFor(string key)
+	{
+		var labels = Labels.Where(label => label.Inputs.Any(input => input.Key == key)).ToArray();
+		if (labels.Length == 0 || Array.Exists(labels, static label => label.Placed.HasPlace))
+		{
+			return null;
+		}
+
+		var (_, name, use) = labels[0].Inputs.First(input => input.Key == key);
+		return use is null ? $"{name}, no route" : $"{name} → {use}";
+	}
+}

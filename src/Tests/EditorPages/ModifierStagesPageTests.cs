@@ -71,8 +71,8 @@ public sealed class ModifierStagesPageTests
 		await using var page = await EditorPage.OpenAsync(Change("Stages", more: AxisRoute("chain", "left", "x", "slider2", more:
 			""", "modifier": { "kind": "chain", "steps": [{ "kind": "curve", "max": 0.5 }, { "kind": "ref", "curve": "stick" }] }""")));
 		await page.ClickAsync("main [data-route=chain]");
-		Assert.Equal("Curve 1, then Stick", Chosen(page, "#curve-select"));
-		Assert.Contains("Curve 1, then Stick", page.One("main [data-route=chain]").Text, StringComparison.Ordinal);
+		Assert.Equal("max 0.5, then Stick", Chosen(page, "#curve-select"));
+		Assert.Contains("max 0.5, then Stick", page.One("main [data-route=chain]").Text, StringComparison.Ordinal);
 		await page.FillAsync("#sim", "100");
 		Assert.Equal(Math.Pow(0.5, 1.8).ToString("0.000", System.Globalization.CultureInfo.InvariantCulture), Stages(page)[3]);
 

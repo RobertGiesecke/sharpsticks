@@ -99,9 +99,8 @@ internal sealed class LiveText(Action<string> add)
 			if (route.IsMacro)
 			{
 				json.WriteStartArray("held");
-				for (var index = 0; index < routes.HeldCount; index++)
+				foreach (var held in routes.Held)
 				{
-					var held = routes.Held(index);
 					json.WriteStartObject();
 					switch (held.Kind)
 					{
@@ -128,11 +127,10 @@ internal sealed class LiveText(Action<string> add)
 			if (!route.Parts.IsEmpty)
 			{
 				json.WriteStartArray("parts");
-				for (var index = 0; index < route.Parts.Length; index++)
+				foreach (var part in routes.Parts)
 				{
-					var part = routes.Part(index);
 					json.WriteStartObject();
-					json.WriteString("target", route.Parts[index]);
+					json.WriteString("target", route.Parts[part.Index]);
 					json.WriteBoolean("active", part.Active);
 					Number("scaled", part.Scaled);
 					Number("modified", part.Modified);

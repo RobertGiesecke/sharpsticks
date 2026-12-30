@@ -62,14 +62,26 @@ public partial class Editor
 	private async Task OpenFirstAsync(Place? asked, ImmutableArray<LastPlace> last)
 	{
 		var isReload = _History.Current is not null;
-		if (_History.Current is { } entry && IsListed(entry.Place.Profile))
+		if (_History.Current is { } entry && IsKnown(entry.Place.Profile))
 		{
 			asked = entry.Place;
 		}
 
-		var place = asked is not null && IsListed(asked.Profile) ? asked
-			: last.Select(static known => PlaceUrl.Read(known.Place).Place).FirstOrDefault(known => known is not null && IsListed(known.Profile));
+		var place = asked is not null && IsKnown(asked.Profile) ? asked
+			: last.Select(static known => PlaceUrl.Read(known.Place).Place).FirstOrDefault(known => known is not null && IsKnown(known.Profile));
 		var profiles = _Profiles!.Value;
+		if (place is null ? profiles.IsEmpty : !IsListed(place.Profile))
+		{
+			_IsArriving = isReload;
+			await ShowUnreadAsync(place is null ? _Unreadable[0] : FindUnread(place.Profile)!, place);
+			if (asked is not null && !isReload)
+			{
+				SayIfGone(asked);
+			}
+
+			return;
+		}
+
 		// The page is drawn while the profile loads. What it shows then is no place yet: after a reload it would
 		// become a visit of its own and take away those that Forward leads to.
 		_IsMoving = true;
@@ -106,7 +118,16 @@ public partial class Editor
 	/// <summary>An address can be older than the profile.</summary>
 	private void SayIfGone(Place asked)
 	{
-		var work = _Work!;
+		if (_Work is not { } work)
+		{
+			if (_Unread is { } file && !ProfileIds.Comparer.Equals(asked.Profile, file.Id))
+			{
+				CommandFailure = ProfileIsGone;
+			}
+
+			return;
+		}
+
 		if (!ProfileIds.Comparer.Equals(asked.Profile, work.ProfileId))
 		{
 			work.Say(ProfileIsGone, NoticeKind.Bad);
@@ -193,6 +214,9 @@ public partial class Editor
 
 	protected override void OnAfterRender(bool firstRender)
 	{
+		// Whatever has changed, the page was drawn after it.
+		_Notices.DropOutdated();
+
 		// The profile that is shown can be another one, or the app has just said that it wants to know.
 		_ = TellFocusAsync();
 		if (_Work is { } work && !_IsMoving)
@@ -212,6 +236,15 @@ public partial class Editor
 
 			_IsExplicit = _IsArriving = false;
 			SayStep(work, place);
+		}
+		else if (_Unread is { } file && _Work is null && !_IsMoving)
+		{
+			if (_History.Track(_UnreadPlace, file.Name, _IsExplicit, _IsArriving))
+			{
+				StateHasChanged();
+			}
+
+			_IsExplicit = _IsArriving = false;
 		}
 
 		var focus = _FocusNext;
@@ -240,19 +273,25 @@ public partial class Editor
 		_IsMoving = true;
 		try
 		{
+			if (!IsListed(place.Profile) && FindUnread(place.Profile) is { } file)
+			{
+				await ShowUnreadAsync(file, place);
+				return;
+			}
+
 			// It was about the place before this one.
-			if (_Work!.Notice?.Text is ProfileIsGone or PlaceIsGone)
+			if (_Work?.Notice?.Text is ProfileIsGone or PlaceIsGone)
 			{
 				_Work.Say(null);
 			}
 
 			var branch = Listed(place);
-			if (!ProfileIds.Comparer.Equals(place.Profile, _Work!.ProfileId) || branch is not null && branch != _Work.Branch)
+			if (_Work is null || !ProfileIds.Comparer.Equals(place.Profile, _Work.ProfileId) || branch is not null && branch != _Work.Branch)
 			{
 				await LoadAsync(place.Profile, branch);
 			}
 
-			var work = _Work;
+			var work = _Work!;
 			place = PlaceText.Nearest(work, place);
 			work.SelectLayer(place.Mode);
 			if (place.Tab is EditorTab.Inputs or EditorTab.Outputs)
@@ -402,15 +441,15 @@ public partial class Editor
 	/// <summary>What a visited place is called now. Null if it doesn't exist anymore.</summary>
 	private (string Title, string Detail)? TextOf(PlaceEntry entry)
 	{
-		if (ProfileIds.Comparer.Equals(entry.Place.Profile, _Work!.ProfileId))
+		if (_Work is { } work && ProfileIds.Comparer.Equals(entry.Place.Profile, work.ProfileId))
 		{
-			return PlaceText.Describe(_Work, entry.Place);
+			return PlaceText.Describe(work, entry.Place);
 		}
 
 		// The names in it are not known without its document, so the title is the one it had.
 		return _Profiles?.FirstOrDefault(profile => ProfileIds.Comparer.Equals(profile.Id, entry.Place.Profile)) is { } other
 			? (entry.Title, other.Name)
-			: null;
+			: FindUnread(entry.Place.Profile) is { } file ? (file.Name, UnreadableText.Word(file)) : null;
 	}
 
 	/// <summary>The nearest visited place in one direction that still exists.</summary>
@@ -446,7 +485,7 @@ public partial class Editor
 	/// <summary>The browser is at another entry, by our buttons or its own.</summary>
 	private async Task ArriveAsync(int from)
 	{
-		if (_Work is null || _IsMoving)
+		if (_Work is null && _Unread is null || _IsMoving)
 		{
 			// Another profile is loading. The loop below goes on to wherever the browser is by then.
 			return;
@@ -466,13 +505,14 @@ public partial class Editor
 				return;
 			}
 
-			if (entry.Place.IsSame(PlaceOf(_Work, _Tab)))
+			var here = _Work is { } work ? PlaceOf(work, _Tab) : _UnreadPlace;
+			if (entry.Place.IsSame(here))
 			{
 				break;
 			}
 
 			_IsArriving = true;
-			await Try(() => ShowAsync(TextOf(entry) is null ? entry.Place with { Profile = _Work.ProfileId } : entry.Place));
+			await Try(() => ShowAsync(TextOf(entry) is null ? entry.Place with { Profile = here.Profile } : entry.Place));
 			from = number;
 		} while (_History.Current!.Number != number);
 
@@ -512,7 +552,7 @@ public partial class Editor
 		}
 
 		_History.Adopt();
-		if (place is null || _Work is null)
+		if (place is null || _Work is null && _Unread is null)
 		{
 			// The settings, perhaps.
 			StateHasChanged();
@@ -522,7 +562,7 @@ public partial class Editor
 		_Search = null;
 		_ShowHistory = false;
 		_IsArriving = true;
-		if (IsListed(place.Profile))
+		if (IsKnown(place.Profile))
 		{
 			await Try(() => ShowAsync(place));
 		}
@@ -545,7 +585,7 @@ public partial class Editor
 			return;
 		}
 
-		if (_Work is null || _Search is not null || _ShowHistory || _OldDraft is not null || _AsksToRun)
+		if (_Work is null && _Unread is null || _Search is not null || _ShowHistory || _OldDraft is not null || _AsksToRun)
 		{
 			return;
 		}
@@ -572,6 +612,19 @@ public partial class Editor
 		}
 
 		_IsShiftAlone = false;
+		if (args is { Key: "k" or "K", CtrlKey: true } or { Key: "k" or "K", MetaKey: true })
+		{
+			ModeDom.PreventDefault(Js);
+			OpenSearch();
+			return;
+		}
+
+		// Only the search is of use beside a profile that can't be opened.
+		if (_Work is null)
+		{
+			return;
+		}
+
 		// In a window above the settings, it only closes that window.
 		if (args.Key == "Escape" && _ShowSettings && ModeDom.IsFrom(Js, "#settings, #settings *, #frame, body"))
 		{
@@ -618,10 +671,6 @@ public partial class Editor
 
 		switch (args.Key.ToLowerInvariant())
 		{
-			case "k":
-				ModeDom.PreventDefault(Js);
-				OpenSearch();
-				break;
 			// The browser would miss the rows that aren't in the page. Pressed again in the search, it is the browser's key.
 			case "f" when SearchesForBrowser:
 				ModeDom.PreventDefault(Js);
@@ -676,9 +725,13 @@ public partial class Editor
 			_FocusBefore = null;
 
 			// Without an element in focus, the page wouldn't get the next key.
-			if (element?.Invoke<bool>("matches", "nav *, main *, aside *") == true)
+			if (element?.Invoke<bool>("matches", "nav *, main *, aside *, #unread *") == true)
 			{
 				element.InvokeVoid("focus", new Dictionary<string, bool> { ["preventScroll"] = true });
+			}
+			else if (_Work is null)
+			{
+				FocusUnread();
 			}
 			else
 			{
@@ -774,7 +827,12 @@ public partial class Editor
 	{
 		KeepFocus();
 		_Cards.Close();
-		var work = _Work!;
+		if (_Work is not { } work)
+		{
+			(_Search, _SearchHere) = ([..ProfileItems()], null);
+			StateHasChanged();
+			return;
+		}
 
 		// What the page has a button for goes by that.
 		var page = PageActions.Of(Js);
@@ -866,10 +924,16 @@ public partial class Editor
 	{
 		foreach (var profile in _Profiles!.Value)
 		{
-			yield return new(SearchGroup.Profiles, profile.Name, profile.Id == _Work!.ProfileId ? "open" : StartText.Word(profile) ?? string.Empty)
+			var shown = profile.Id == _Work?.ProfileId ? _Work : null;
+			yield return new(SearchGroup.Profiles, profile.Name, shown is not null ? "open" : StartText.Word(profile) ?? string.Empty)
 			{
-				Place = profile.Id == _Work.ProfileId ? PlaceOf(_Work, _Tab) : new() { Profile = profile.Id, Tab = _Tab },
+				Place = shown is not null ? PlaceOf(shown, _Tab) : new() { Profile = profile.Id, Tab = _Tab },
 			};
+		}
+
+		foreach (var file in _Unreadable)
+		{
+			yield return new(SearchGroup.Profiles, file.Name, UnreadableText.Word(file)) { Also = file.File, Place = new() { Profile = file.Id } };
 		}
 
 		if (OpenProfile is { Branches: { Length: > 1 } branches } open)
@@ -1069,10 +1133,16 @@ public partial class Editor
 	private IEnumerable<SearchItem> NewItems(string name)
 	{
 		var quoted = name.Length > 0 ? $" “{name}”" : string.Empty;
+		var profile = new SearchItem(SearchGroup.Profiles, $"New profile{quoted}", _Work is null ? "empty" : "empty, with your devices") { IsNew = true, Run = () => _Picker!.NewProfileAsync(name) };
+		if (_Work is not { } work)
+		{
+			yield return profile;
+			yield break;
+		}
+
 		yield return NewControl(SearchGroup.Outputs, "output", EditorTab.Outputs);
 		yield return NewControl(SearchGroup.Inputs, "input", EditorTab.Inputs);
 		yield return new(SearchGroup.Modes, $"New mode{quoted}") { IsNew = true, Run = () => AddModeAsync(name) };
-		var work = _Work!;
 		if (work.Route is { } route && ProfileIds.Comparer.Equals(route.Layer, work.Layer.Id) && RouteModifier.Has(route)
 		    && RouteModifier.Curve(work.Document, RouteModifier.Get(route)) is not null)
 		{
@@ -1087,7 +1157,7 @@ public partial class Editor
 			};
 		}
 
-		yield return new(SearchGroup.Profiles, $"New profile{quoted}", "empty, with your devices") { IsNew = true, Run = () => _Picker!.NewProfileAsync(name) };
+		yield return profile;
 		yield return new(SearchGroup.Routes, "New route", $"in {ModeTree.Name(work.Layer)}")
 		{
 			IsNew = true,

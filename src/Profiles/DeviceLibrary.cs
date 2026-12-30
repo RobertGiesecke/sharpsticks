@@ -67,7 +67,7 @@ public sealed record LibraryChange
 /// </remarks>
 public static class DeviceLibrary
 {
-	/// <summary>The library of new profiles. One that names another device file has that as its library.</summary>
+	/// <summary>How the app calls the library that it makes. On a PC with a device file from before, that is the library: <see cref="IProfileStore.LibraryFile"/>.</summary>
 	public const string FileName = "library.devices.json";
 
 	private static readonly ImmutableSortedDictionary<string, DeviceDto> None = ImmutableSortedDictionary<string, DeviceDto>.Empty;
@@ -380,11 +380,15 @@ public static class DeviceLibrary
 		return Key(whole, alias) is { } key ? Without(library, own, alias).SetItem(key, whole[key] with { From = DeviceOrigin.Profile }) : own;
 	}
 
-	/// <summary>"From the library": what differs becomes the profile's own. A device that the library doesn't have needs <see cref="Save"/> for that.</summary>
+	/// <summary>
+	/// "From the library": what both have and differs becomes the profile's own, and what the profile lacks comes from the library.
+	/// It hasn't removed that: nobody can say so of a library that they didn't follow. A device that the library doesn't have needs
+	/// <see cref="Save"/>.
+	/// </summary>
 	public static ImmutableSortedDictionary<string, DeviceDto>? Follow(
 		ImmutableSortedDictionary<string, DeviceDto> library, ImmutableSortedDictionary<string, DeviceDto>? own, string alias) =>
 		Entry(own, alias) is { From: DeviceOrigin.Profile } entry && Key(library, alias) is { } key
-			? Without(library, own, alias).SetItem(key, DeviceThings.Difference(library[key], Plain(entry)))
+			? Without(library, own, alias).SetItem(key, DeviceThings.Difference(library[key], Plain(entry)) with { Removed = null })
 			: own;
 
 	/// <summary>"Add to profile", for a device of the library that isn't in the profile. It brings everything the library has.</summary>
@@ -472,6 +476,26 @@ public static class DeviceLibrary
 	}
 
 	/// <summary>
+	/// What a profile from another PC lacks comes from the library, as after <see cref="Follow"/>. It has to do the same as there, so
+	/// an axis that something in it reads stays without a resting position, which is listed as a difference like any other.
+	/// </summary>
+	/// <param name="profile">From <see cref="Join"/>, where everything that it lacks is removed.</param>
+	internal static ProfileDocument WithWhatItLacks(ProfileDocument profile, ImmutableSortedDictionary<string, DeviceDto> library)
+	{
+		var own = profile.Devices ?? None;
+		foreach (var (alias, entry) in own.Where(entry => entry.Value.Removed is not null && Follows(library, own, entry.Key)).ToList())
+		{
+			var removed = entry.Removed!;
+			var stays = removed.Where(thing => thing.EndsWith($".{DeviceThings.Neutral}", StringComparison.Ordinal)
+				&& AxesThatRestElsewhere(Whole(library, own), Whole(library, own.SetItem(alias, entry with { Removed = removed.Remove(thing) }))) is { Count: > 0 } moved
+				&& Reads(profile, moved)).ToImmutableSortedSet(removed.KeyComparer);
+			own = own.SetItem(alias, entry with { Removed = stays.IsEmpty ? null : stays });
+		}
+
+		return profile with { Devices = own };
+	}
+
+	/// <summary>
 	/// The same, but no device takes anything from the library yet: each is only in this profile until the user says otherwise.
 	/// Only devices that are certainly the same get the library's ids.
 	/// </summary>
@@ -508,7 +532,7 @@ public static class DeviceLibrary
 
 	/// <summary>
 	/// "From the library" for a device that is only in the profile, and "Save to the library" for one that the library doesn't
-	/// have. Its behavior stays: what differs is the profile's own.
+	/// have. What the profile lacks comes from there, see <see cref="Follow"/>.
 	/// </summary>
 	/// <param name="profile">As it is stored, with its library's name.</param>
 	/// <param name="twin">What it is in the library, see <see cref="Twin"/>. Null: it is added there.</param>
@@ -834,22 +858,40 @@ public static class DeviceLibrary
 	/// </summary>
 	public static int RoutesThatBehaveDifferently(ProfileDocument profile, ImmutableSortedDictionary<string, DeviceDto> before, ImmutableSortedDictionary<string, DeviceDto> after)
 	{
+		return RoutesWithOtherDevices(profile, Whole(before, profile.Devices), Whole(after, profile.Devices));
+	}
+
+	/// <summary>
+	/// The same for two states of the devices in effect. A route also reads what a shared modifier or a computed input reads
+	/// that it uses, such as the lever of a shared blend. What reads the raw travel of the axis doesn't change.
+	/// </summary>
+	/// <param name="profile">Its own devices don't matter.</param>
+	public static int RoutesWithOtherDevices(ProfileDocument profile, ImmutableSortedDictionary<string, DeviceDto> before, ImmutableSortedDictionary<string, DeviceDto> after)
+	{
+		var moved = AxesThatRestElsewhere(before, after);
+		return moved.Count == 0 ? 0
+			: DeviceFileJoin.RoutesThatRead(profile, moved, (source, hasRouteSettings) => !Reading(before, source, hasRouteSettings).GivesTheSameAs(Reading(after, source, hasRouteSettings)));
+
+		static AxisReading Reading(ImmutableSortedDictionary<string, DeviceDto> devices, DeviceAxisSourceDto source, bool hasRouteSettings) =>
+			AxisReading.Of(devices, source with { Device = Key(devices, source.Device) ?? source.Device }, hasRouteSettings);
+	}
+
+	/// <summary>
+	/// Whether anything in a profile reads an axis that rests elsewhere after a change of the library, also where no route uses it, such
+	/// as a button that changes the mode. A source of the raw travel counts too: it reads the resting position while its device isn't
+	/// connected.
+	/// </summary>
+	internal static bool BehavesDifferently(ProfileDocument profile, ImmutableSortedDictionary<string, DeviceDto> before, ImmutableSortedDictionary<string, DeviceDto> after)
+	{
 		var moved = AxesThatRestElsewhere(Whole(before, profile.Devices), Whole(after, profile.Devices));
-		if (moved.Count == 0)
-		{
-			return 0;
-		}
+		return moved.Count > 0 && Reads(profile, moved);
+	}
 
-		var count = 0;
-		foreach (var route in profile.Routes.OrEmpty())
-		{
-			var reads = false;
-			DeviceFileJoin.VisitSources(profile with { Routes = [route], LayerControls = null, Computed = null, Curves = null, Layers = null },
-				(device, input) => reads |= input.Axis is { } axis && moved.Contains((ProfileIds.Normalize(device), axis)));
-			count += reads ? 1 : 0;
-		}
-
-		return count;
+	private static bool Reads(ProfileDocument profile, HashSet<(string Device, Axis Axis)> axes)
+	{
+		var reads = false;
+		DeviceFileJoin.VisitSources(profile, (device, input) => reads |= input.Axis is { } axis && axes.Contains((ProfileIds.Normalize(device), axis)));
+		return reads;
 	}
 
 	// ----------------------------------------------------------------------------------------------

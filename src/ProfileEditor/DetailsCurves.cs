@@ -118,6 +118,8 @@ public static class DetailsCurves
 	public static bool IsUsedBy(ProfileDocument document, RouteDto route, string id) =>
 		ModifiersOf(route).Any(modifier => Refers(document, modifier, id, 0));
 
+	public static bool IsUsedBy(ProfileDocument document, ModifierDto modifier, string id) => Refers(document, modifier, id, 0);
+
 	/// <summary>
 	/// Where in the modifier of a route a shared entry is used, as the parts to open one after the other, such as
 	/// "precision" or "pressed/precision". Null if the details show it without opening anything.

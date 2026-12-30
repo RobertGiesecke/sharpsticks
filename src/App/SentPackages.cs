@@ -75,12 +75,19 @@ internal sealed class SentPackages(string folder, TimeProvider? clock = null) : 
 		}
 
 		var before = _Clock.GetUtcNow() - _Patience;
-		foreach (var file in Directory.EnumerateFiles(folder, "*.nupkg"))
+		try
 		{
-			if (File.GetLastWriteTimeUtc(file) < before.UtcDateTime)
+			foreach (var file in Directory.EnumerateFiles(folder, "*.nupkg"))
 			{
-				TryDelete(file);
+				if (File.GetLastWriteTimeUtc(file) < before.UtcDateTime)
+				{
+					TryDelete(file);
+				}
 			}
+		}
+		catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+		{
+			// Next time. Nothing else depends on it.
 		}
 	}
 

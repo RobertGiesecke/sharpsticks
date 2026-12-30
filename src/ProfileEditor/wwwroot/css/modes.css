@@ -19,3 +19,4 @@
 .ss .mode-hide { display: flex; gap: 6px; align-items: flex-start; }
 .ss .mode-hide input { margin: 3px 0 0; }
 .ss .mode-ghost { position: fixed; padding: 3px 8px; background: var(--sel); border: 1px solid var(--ac); border-radius: 3px; pointer-events: none; z-index: 6; white-space: nowrap; }
+.ss .mode-ghost.refused { background: var(--bg); border-color: var(--line); color: var(--dim); }

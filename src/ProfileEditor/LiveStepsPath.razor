@@ -1,0 +1,94 @@
+@* The curve of several modifiers one after the other: with the levers where they are now while the route is live, and where they are simulated otherwise. *@
+@inherits LivePart
+<path id="steps-path" d="@_Path" stroke="var(--ac)" stroke-width="1.8" fill="none"/>
+
+@code {
+	private string _Path = "M0 0";
+
+	/// <summary>What the drawn curve was made of: the list, the input, and where each axis was.</summary>
+	private (ProfileDocument Document, ModifierDto Modifier, double Input, ImmutableArray<double> Axes)? _Drawn;
+
+	private readonly List<DeviceAxisSourceDto> _Axes = [];
+	private bool _IsStateful;
+
+	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+
+	/// <summary>The list.</summary>
+	[Parameter, EditorRequired] public ModifierDto Modifier { get; set; } = null!;
+
+	[Parameter] public LiveFlow? Flow { get; set; }
+
+	/// <summary>Where the page pretends the other controls are that the modifiers read.</summary>
+	[Parameter, EditorRequired] public StageInputs Inputs { get; set; } = null!;
+
+	/// <summary>The simulated value that goes into the first step.</summary>
+	[Parameter] public double Input { get; set; }
+
+	// The running profile reports a route when its values change. A lever can move without that.
+	protected override ImmutableArray<string> MoreKeys => [.._Axes.Select(LiveControls.KeyOf).Distinct()];
+
+	protected override void OnParametersSet()
+	{
+		// Drawing it says which axes it reads. Buttons that count as held can be others, so it is always drawn here.
+		_Drawn = null;
+		_IsStateful = ModifierStages.Blends(Work.Document, Modifier).Any(static blend => blend.Stateful == true);
+		Draw(isLive: false);
+		base.OnParametersSet();
+	}
+
+	protected override bool Update() => Draw(Flow is not { IsOff: true } && Sample is { IsLive: true });
+
+	private bool Draw(bool isLive)
+	{
+		// Only where a blend holds something does the curve depend on where the input is.
+		var input = !_IsStateful ? 0.0 : isLive && Flow?.At(Sample) is var (into, _) && !double.IsNaN(into) ? into : Input;
+		var made = (Work.Document, Modifier, input, ImmutableArray.CreateRange(_Axes.Select(Raw)));
+		if (_Drawn is { } drawn && ReferenceEquals(drawn.Document, made.Document) && ReferenceEquals(drawn.Modifier, made.Modifier)
+		    && drawn.Input.Equals(input) && drawn.Axes.SequenceEqual(made.Item4))
+		{
+			return false;
+		}
+
+		_Axes.Clear();
+		Span<double> outputs = stackalloc double[Curves.Points];
+		StageMath.Sweep(Work.Document, Modifier, input, Inputs with { Raw = Asked }, Work.Kinds, outputs);
+		_Drawn = made with { Item4 = [.._Axes.Select(Raw)] };
+		var path = Path(outputs);
+		var isOther = path != _Path;
+		_Path = path;
+		return isOther;
+
+		double Asked(AxisSourceDto source)
+		{
+			if (source is DeviceAxisSourceDto axis && !_Axes.Contains(axis))
+			{
+				_Axes.Add(axis);
+			}
+
+			return Raw(source);
+		}
+
+		double Raw(AxisSourceDto source) => isLive && source is DeviceAxisSourceDto axis && Values!.Controls.Of(axis) is { } now ? now : Inputs.Raw(source);
+	}
+
+	private static string Path(ReadOnlySpan<double> outputs)
+	{
+		var path = new System.Text.StringBuilder(Curves.Points * 12);
+		var isOpen = false;
+		for (var index = 0; index < outputs.Length; index++)
+		{
+			if (double.IsNaN(outputs[index]))
+			{
+				isOpen = false;
+				continue;
+			}
+
+			path.Append(isOpen ? 'L' : 'M').Append(Text(Curves.GraphX(-1.0 + 2.0 * index / (outputs.Length - 1)))).Append(' ').Append(Text(Curves.GraphY(Math.Clamp(outputs[index], -1.0, 1.0))));
+			isOpen = true;
+		}
+
+		return path.Length == 0 ? "M0 0" : path.ToString();
+	}
+
+	private static string Text(double value) => value.ToString("0.##", CultureInfo.InvariantCulture);
+}

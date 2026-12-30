@@ -173,8 +173,9 @@ public sealed class SharedModifiersPageTests
 	{
 		await using var page = await OpenAsync(Profile($$""" "auto": { {{Blend}}, "name": "X, Y, Twist", "autoName": true } """, Ref("auto"), Ref("auto"), Ref("auto")));
 		Assert.Equal(("X, Y, Twist", "X, Y, Twist", "Linear"), (Chosen(page), page.One("#shared-name").Value, Chosen(page, "#side-select")));
-		Assert.Equal(("Shared, used by 3 routes. Changes here apply to all of them.", "Make blend unique", "Inside “X, Y, Twist”"), (page.One("#uses").Text, page.Text("#make-unique"), page.Text(".blend-title")));
-		Assert.All(["#side-select", "#tab-normal", "#graph", "#lever"], part => Assert.True(page.Has($".blend-inside {part}")));
+		Assert.Equal(("Shared, used by 3 routes. Changes here apply to all of them.", "Make blend unique", "Blend | Normal | Precision | Remove blend"), (page.One("#uses").Text, page.Text("#make-unique"), page.One("#blend-curves").Parts));
+		Assert.All(["#side-select", "#graph"], part => Assert.True(page.Has($".blend-inside {part}")));
+		Assert.False(page.Has(".blend-inside .lever"));
 
 		await page.EnterAsync("#p-exponent", "2");
 		Assert.Equal("X, Y, Twist", Chosen(page));
@@ -187,7 +188,7 @@ public sealed class SharedModifiersPageTests
 		await page.UntilAsync(() => page.Host.Stored("shared").Curves!["auto"] is { Name: "Aim blend", AutoName: not true });
 
 		await ShareAsync(page, "Middle", "share-side");
-		Assert.Equal(("Middle", "Aim blend", "Middle", "side-select", "Make curve unique"), (Chosen(page, "#side-select"), Chosen(page), page.One("#side-name").Value, page.FocusedId, page.Text("#make-side-unique")));
+		Assert.Equal(("Middle", "Aim blend", "Middle", "side-select", "Make unique"), (Chosen(page, "#side-select"), Chosen(page), page.One("#side-name").Value, page.FocusedId, page.Text("#make-side-unique")));
 		Assert.StartsWith("This curve is shared", page.Text("#side-uses"), StringComparison.Ordinal);
 		await page.ClickAsync("#make-side-unique");
 		Assert.True(page.Has("#share-side"));
@@ -224,7 +225,7 @@ public sealed class SharedModifiersPageTests
 
 		await ShowAsync(page, "d");
 		await page.ChooseAsync(Select, "Aim");
-		Assert.True(page.Has("#lever"));
+		Assert.True(page.Has("#blend-lever-0"));
 		await page.ClickAsync("#undo");
 		Assert.Equal("Linear", Chosen(page));
 

@@ -89,13 +89,32 @@ public sealed class SharedDevices
 	/// <summary>The copy that can take the place of the device library. Null while that can be read, and without a copy.</summary>
 	public StoredVersion? LibraryCopy { get; private set; }
 
-	private void ReadCopy(JsonElement message) =>
+	/// <summary>The file that is the device library of this PC, as the app says. It doesn't have to exist.</summary>
+	public string LibraryFile { get; private set; } = DeviceLibrary.FileName;
+
+	/// <summary>See <see cref="JoinedLibraries.Number"/>. Null if no joining of libraries can be taken back anymore.</summary>
+	public int? Joined { get; private set; }
+
+	/// <summary>Null if there is none.</summary>
+	public SharedDeviceFile? Library => Find(LibraryFile);
+
+	public bool IsLibrary(string? name) => string.Equals(name, LibraryFile, StringComparison.OrdinalIgnoreCase);
+
+	/// <summary>Profiles follow two device files, or this one follows another than the library, so the user has to see which is which.</summary>
+	/// <param name="followed">What the open profile follows. Null for none.</param>
+	public bool HasSeveral(string? followed) => followed is not null && !IsLibrary(followed) || Files.Any(file => !IsLibrary(file.Name) && !file.UsedBy.IsEmpty);
+
+	private void ReadLibrary(JsonElement message)
+	{
 		LibraryCopy = message.TryGetProperty("libraryCopy", out var copy) ? StoredVersion.Parse(copy.GetString()!) : null;
+		LibraryFile = message.TryGetProperty("library", out var name) ? name.GetString()! : LibraryFile;
+		Joined = message.TryGetProperty("joined", out var joined) ? joined.GetInt32() : null;
+	}
 
 	/// <param name="reply">The answer to deviceFiles.get.</param>
 	public void Load(JsonElement reply)
 	{
-		ReadCopy(reply);
+		ReadLibrary(reply);
 		var listed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 		foreach (var file in reply.GetProperty("files").EnumerateArray())
 		{
@@ -113,7 +132,7 @@ public sealed class SharedDevices
 	/// <param name="message">The event deviceFile.changed, or the answer to library.renew or library.takeBack.</param>
 	public SharedDeviceFile Take(JsonElement message)
 	{
-		ReadCopy(message);
+		ReadLibrary(message);
 		var file = Read(message);
 		Changed?.Invoke();
 		return file;
@@ -126,6 +145,13 @@ public sealed class SharedDevices
 		Keep(file);
 		Changed?.Invoke();
 		return file;
+	}
+
+	/// <summary>This page has made the device library.</summary>
+	public void Made(string name, int revision, DeviceFileDocument document)
+	{
+		LibraryFile = name;
+		Saved(name, revision, document);
 	}
 
 	private SharedDeviceFile Read(JsonElement json)
@@ -283,6 +309,32 @@ public sealed class SharedDevices
 		}
 
 		return result;
+	}
+
+	/// <summary>
+	/// A state of another branch as it is with the libraries of now, to take something over from it. If its file is gone while
+	/// there is a library, it follows that: nothing may get the name of a file that nobody has.
+	/// </summary>
+	/// <param name="ours">What gets it. What both follow is the same, whatever has become of the file.</param>
+	public ProfileDocument OfNow(ProfileDocument state, ProfileDocument ours)
+	{
+		if (state.DeviceFile is null)
+		{
+			return state;
+		}
+
+		if (FollowedDevices.IsSameFile(state, ours))
+		{
+			return ReferenceEquals(state.Followed?.Library, ours.Followed?.Library) ? state : WithLibraryOf(state, ours);
+		}
+
+		var file = Find(state.DeviceFile);
+		if (file is null or { IsGone: true } && Library is { Document: not null })
+		{
+			return Whole(FollowedDevices.Stored(state) with { DeviceFile = LibraryFile });
+		}
+
+		return ReferenceEquals(state.Followed?.Library, file?.Devices) ? state : Whole(state);
 	}
 
 	/// <summary>The devices that a version used and that its file doesn't have anymore, so that they can be added again.</summary>

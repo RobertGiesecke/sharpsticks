@@ -41,7 +41,7 @@ internal sealed class EditorHost : IDisposable
 
 		Folder = Path.Combine(_Home, "profiles");
 		Directory.CreateDirectory(Folder);
-		Store = new(new(Folder), () => (Control is RunningProfile running ? running.Id : RunningId?.Invoke()) is { } id ? Store!.Find(id) : null) { GlobalsOf = _Builds is null ? null : _Builds.GlobalsOf, Paused = () => [..Open.Select(id => Store!.Find(id)!)] };
+		Store = new(new(Folder), () => (Control is RunningProfile running ? running.Id : RunningId?.Invoke()) is { } id ? Store!.Find(id) : null) { GlobalsOf = _Builds is null ? null : _Builds.GlobalsOf, Paused = () => [..Open.Select(id => Store!.Find(id)!)], Clock = Clock };
 		foreach (var profile in profiles)
 		{
 			Store.Create(profile.Name!, ProfileJson.Write(profile));
@@ -52,7 +52,7 @@ internal sealed class EditorHost : IDisposable
 		Store.KeepPlace(new(profiles[0].Id, $"profile={profiles[0].Id}"));
 		Pictures = new(Folder);
 		Packages = new(Path.Combine(_Home, "sent"));
-		Services = new() { Custom = _Builds?.Code, Builds = _Builds, Feed = _Builds, PackageFolder = _Builds is null ? null : _Builds.FolderOf, ShowFolder = ShownFolders.Add, PictureSize = Pictures.SizeOf, SentPackages = Packages };
+		Services = new() { Custom = _Builds?.Code, Builds = _Builds, Feed = _Builds, PackageFolder = _Builds is null ? null : _Builds.FolderOf, ShowFolder = ShownFolders.Add, ShowFile = ShownFiles.Add, PictureSize = Pictures.SizeOf, SentPackages = Packages };
 	}
 
 	/// <summary>The pictures of the devices, as the app keeps them.</summary>
@@ -63,6 +63,9 @@ internal sealed class EditorHost : IDisposable
 
 	/// <summary>The folders that the page has opened for the user.</summary>
 	public List<string> ShownFolders { get; } = [];
+
+	/// <summary>The files that the page has shown in their folder.</summary>
+	public List<string> ShownFiles { get; } = [];
 
 	private readonly string? _Kinds;
 	private readonly string? _Extensions;
@@ -91,6 +94,17 @@ internal sealed class EditorHost : IDisposable
 
 	/// <summary>Where the profiles are.</summary>
 	public string Folder { get; }
+
+	/// <summary>The clock of the store. The page has another one, see <see cref="EditorPage.PassAsync"/>.</summary>
+	public LaterClock Clock { get; } = new();
+
+	/// <summary>Goes as the real one does, but a test can make it later.</summary>
+	public sealed class LaterClock : TimeProvider
+	{
+		public TimeSpan Later { get; set; }
+		public override long GetTimestamp() => base.GetTimestamp() + (long)(Later.TotalSeconds * TimestampFrequency);
+		public override DateTimeOffset GetUtcNow() => base.GetUtcNow() + Later;
+	}
 
 	public ProfileStore Store { get; }
 

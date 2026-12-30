@@ -358,7 +358,7 @@ public abstract class CustomBuildTestBase : IDisposable
 	}
 
 	/// <summary>Runs until it is told to stop.</summary>
-	private protected sealed class Runner : IRunnerProcess
+	internal sealed class Runner : IRunnerProcess
 	{
 		private readonly AnonymousPipeServerStream _ToProfile = new(PipeDirection.Out);
 		private readonly AnonymousPipeServerStream _FromProfile = new(PipeDirection.In);

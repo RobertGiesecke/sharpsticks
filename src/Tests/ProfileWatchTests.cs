@@ -537,6 +537,58 @@ public sealed class ProfileWatchTests : ProfileWatchTestBase
 		}
 	}
 
+	/// <summary>
+	/// A page ignores what is still on its way for its last question. So the answer to the next one has everything, also a
+	/// button that was sent as pressed already and is only held.
+	/// </summary>
+	[Theory]
+	[InlineData("run")]
+	[InlineData("watched")]
+	[InlineData("paused")]
+	public void EachQuestion_IsAnsweredWithWhatIsHeld(string sender)
+	{
+		var page = new Page(_Hub);
+		var run = sender == "watched" ? null : Run();
+		Until(() => run is null || run.Builds == 1 && _Supervisor.Current is not null, "The profile does not run.");
+		page.Subscribe("test", ["fire"], controls: true);
+		if (sender == "paused")
+		{
+			page.Next("controls");
+			_Supervisor.Steer(new(IsPaused: true, HoldsInputBack: false));
+		}
+
+		var child = sender == "run" ? run! : NextChild();
+		Assert.Equal(sender != "run", child.Command.IsWatch);
+		Assert.Empty(Held());
+		child.Stick.PressButton(1);
+		Assert.True(page.Button(1));
+
+		page.Subscribe("test", ["roll", "fire"], controls: true);
+		Assert.Equal([1], Held());
+
+		// Pressed for the old question or for the new one: nobody can say which.
+		child.Stick.PressButton(4);
+		page.Subscribe("test", ["fire"], controls: true);
+		Assert.Equal([1, 4], Held());
+
+		// For a while nobody asks for the controls.
+		page.Subscribe("test", ["fire"]);
+		Assert.Equal((1, 1), Read(page.Route("fire")));
+		child.Stick.PressButton(6);
+		child.Stick.ReleaseButton(4);
+		page.Subscribe("test", [], controls: true);
+		Assert.Equal([1, 6], Held());
+		return;
+
+		int[] Held()
+		{
+			var all = page.Next("all controls", message => Text(message, "type") == "controls" && message.GetProperty("full").GetBoolean()
+			                                               && Text(message, "source") == (sender == "run" ? null : "watch"));
+			var stick = all.GetProperty("devices").EnumerateArray().Single(static device => Text(device, "device") == "stick");
+			return [..stick.GetProperty("buttons").EnumerateArray().Where(static button => button.GetProperty("pressed").GetBoolean()).Select(static button => button.GetProperty("button").GetInt32())];
+		}
+	}
+
 	[Fact]
 	public void Watcher_SendsWhatARunSends_AndNothingReachesAnOutput()
 	{

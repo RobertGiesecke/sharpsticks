@@ -91,6 +91,24 @@ public sealed class PicturesPageTests
 	}
 
 	[Fact]
+	public async Task AZoneThatGetsAWholeControl_LooksAtOnceAsAfterSplittingAndJoiningIt()
+	{
+		await using var page = await OpenAsync(Profile(Castle, Zone("z1", 3, 0.5, 0.5)));
+		await page.ClickAsync("#pic-edit");
+		await page.ClickAsync("[data-zone=z1]");
+		await page.ClickAsync("#zone-assign");
+		await page.ClickAsync(page.All("#pick-list .pick-row").Single(static row => row.Text.Contains("one zone for up, right, down, left", StringComparison.Ordinal)));
+
+		var assigned = page.One("[data-zone=z1]");
+		Assert.True(assigned.HasClass("round"));
+		Assert.Equal(5, page.All("[data-zone=z1] .pz-sign").Count());
+		Assert.Equal(["One zone each"], Offered(page));
+
+		await page.ClickAsync("#undo");
+		Assert.False(page.Has("[data-zone=z1] .pz-sign") || page.One("[data-zone=z1]").HasClass("round"));
+	}
+
+	[Fact]
 	public async Task ZonesThatLieTogether_HaveOneLine_AndEachMarksItsText()
 	{
 		await using var page = await OpenAsync(Profile(Castle, Zone("z1", 18, 0.26, 0.5), Zone("z2", 16, 0.2, 0.44), Zone("z3", 17, 0.7, 0.9)));

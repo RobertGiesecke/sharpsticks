@@ -21,7 +21,7 @@
 
     <!-- The parts of the tray app that need neither a window nor native calls. The app itself is a program and can't be referenced. -->
     <ItemGroup>
-        <Compile Include="..\App\ProfileCatalog.cs;..\App\ProfileStore.cs;..\App\ProfileStore.Branches.cs;..\App\ProfileStore.Places.cs;..\App\ProfileStore.DeviceFiles.cs;..\App\ProfileStore.Copies.cs;..\App\SafeWrite.cs;..\App\ScriptImporter.cs;..\App\ScriptImportProcess.cs;..\App\ScriptUpdate.cs" LinkBase="App" />
+        <Compile Include="..\App\ProfileCatalog.cs;..\App\ProfileFolderWatcher.cs;..\App\ProfileStore.cs;..\App\ProfileStore.Branches.cs;..\App\ProfileStore.Places.cs;..\App\ProfileStore.DeviceFiles.cs;..\App\ProfileStore.Copies.cs;..\App\ProfileStore.Renew.cs;..\App\ProfileStore.Library.cs;..\App\SafeWrite.cs;..\App\ScriptImporter.cs;..\App\ScriptImportProcess.cs;..\App\ScriptUpdate.cs" LinkBase="App" />
     </ItemGroup>
 
     <ItemGroup>
@@ -52,7 +52,7 @@
         <Compile Include="..\App\RunnerMessage.cs" Link="App\RunnerMessage.cs" />
         <Compile Include="..\App\RunnerTelemetry.cs" Link="App\RunnerTelemetry.cs" />
         <Compile Include="..\App\FrameSender.cs;..\App\RunnerFrames.cs" LinkBase="App" />
-        <Compile Include="..\App\RunnerLoop.cs;..\App\RunnerProcess.cs;..\App\ProfileSupervisor.cs;..\App\ProfileSupervisor.Paused.cs;..\App\ProfileSupervisor.Ending.cs;..\App\ProfileSupervisor.Resting.cs;..\App\ButtonRelease.cs;..\App\ProfileWatcher.cs;..\App\RunningOutputs.cs" LinkBase="App" />
+        <Compile Include="..\App\RunnerLoop.cs;..\App\RunnerProcess.cs;..\App\ProfileSupervisor.cs;..\App\ProfileSupervisor.Paused.cs;..\App\ProfileSupervisor.Ending.cs;..\App\ProfileSupervisor.Resting.cs;..\App\SupervisorControl.cs;..\App\ButtonRelease.cs;..\App\ProfileWatcher.cs;..\App\RunningOutputs.cs" LinkBase="App" />
         <Compile Include="..\App\ListenProcess.cs;..\App\SimulatedListener.cs;..\App\SimulatedTelemetry.cs;..\App\SimulatedPlugs.cs" LinkBase="App" />
         <Compile Include="..\App\AppEnd.cs;..\App\IProfileRuns.cs;..\App\ProfileAutomation.cs;..\App\ProgramWatch.cs;..\App\AppSettings.cs;..\App\ProfileMenu.cs;..\App\MenuArea.cs;..\App\TerminalMenu.cs;..\App\ProfileFolder.cs;..\App\AutostartEntry.cs;..\App\RunningEditorFile.cs" LinkBase="App" />
     </ItemGroup>
@@ -79,7 +79,7 @@
     </ItemGroup>
 
     <ItemGroup>
-        <Compile Include="..\App\PictureFiles.cs;..\App\SentPackages.cs;..\App\EditorServer.cs;..\App\EditorOutbox.cs;..\App\TrayEditor.cs;..\App\StartLink.cs" LinkBase="App" />
+        <Compile Include="..\App\PictureFiles.cs;..\App\SentPackages.cs;..\App\EditorServer.cs;..\App\EditorOutbox.cs;..\App\PageConnection.cs;..\App\PageListener.cs;..\App\TrayEditor.cs;..\App\StartLink.cs" LinkBase="App" />
     </ItemGroup>
 
 </Project>

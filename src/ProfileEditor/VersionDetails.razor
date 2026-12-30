@@ -60,7 +60,7 @@ else
 		@if (View.Document is { DeviceFile: { } file } then)
 		{
 			// A version has the profile, and the library is not in it. One from before the app noted its library doesn't know more.
-			var library = string.Equals(file, DeviceLibrary.FileName, StringComparison.OrdinalIgnoreCase) ? "The device library" : file;
+			var library = SharedDevices.Current.IsLibrary(file) ? "The device library" : file;
 			@switch (SharedDevices.Current.HasLibraryChanged(then))
 			{
 				case true:
@@ -133,6 +133,9 @@ else
 	[Parameter] public EventCallback<ImmutableArray<ProfileChange>> OnTake { get; set; }
 
 	[Parameter] public EventCallback<Place> OnGo { get; set; }
+
+	/// <summary>The profile is as it was in a version again. Gets the one before that.</summary>
+	[Parameter] public EventCallback<ProfileDocument> OnWentBack { get; set; }
 
 	private VersionsView View => _View!;
 
@@ -224,6 +227,7 @@ else
 
 		// The app keeps what is replaced here, for which it has to know the last edits.
 		await Flush();
+		var before = Work.Document;
 		Work.Cause = EditorSession.VersionCause;
 		Work.Edit(now => EditorMemory.Keep(document, now));
 
@@ -239,5 +243,6 @@ else
 		}
 
 		ModeDom.Focus(Js, "pf-versions");
+		await OnWentBack.InvokeAsync(before);
 	}
 }

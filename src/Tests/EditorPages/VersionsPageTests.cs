@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using SharpSticks.Profiles;
 using static SharpSticks.Tests.EditorPages.EditorProfiles;
 
@@ -40,6 +41,61 @@ public sealed class VersionsPageTests
 	{
 		await page.ClickAsync($"#pf-version-{version}");
 		await page.UntilAsync(() => page.Has(".ver-change") || page.Has("#ver-same"));
+	}
+
+	[Fact]
+	public async Task DevicesThatFollowTheLibrarySince_SayOnlyThat_AndOneCanBeTakenBack()
+	{
+		var before = _Before with { Devices = _Before.Devices!.SetItem("left", _Before.Devices!["left"] with { Name = "Old stick" }) };
+		var now = _Before with { DeviceFile = DeviceLibrary.FileName, Devices = _Before.Devices!.ToImmutableSortedDictionary(static device => device.Key, static _ => new DeviceDto()) };
+		await using var page = await EditorPage.OpenAsync(new EditorHost(now).WithLibrary(LibraryPages.Library).WithVersion(First, before).With(Connected));
+		await page.ClickAsync("#tab-profile");
+		await page.UntilAsync(() => page.Has($"#pf-version-{First}"));
+		await SelectAsync(page, First);
+
+		Assert.Equal(["Devices"], page.All(".ver-kind").Select(static kind => kind.Text));
+		Assert.Equal(3, Changes(page).Length);
+		Assert.All(Changes(page), static change => Assert.Contains("Settings: only in this profile from the library", change, StringComparison.Ordinal));
+		Assert.Contains("Name: Old stick Left stick", Change(page, "Name: "), StringComparison.Ordinal);
+
+		await TakeBackAsync(page, "Old stick");
+		await page.UntilAsync(() => page.Host.Stored(Id).Devices!["left"] is { From: DeviceOrigin.Profile, Name: "Old stick", Buttons.Count: 4 });
+		await page.UntilAsync(() => Changes(page).Length == 2);
+		Assert.Equal(DeviceLibrary.FileName, page.Host.Stored(Id).DeviceFile);
+		Assert.Equal("Left stick", page.Host.Library["left"].Name);
+
+		await page.ClickAsync("#undo");
+		await page.UntilAsync(() => Changes(page).Length == 3);
+	}
+
+	[Theory]
+	[InlineData(true, true)]
+	[InlineData(true, false)]
+	[InlineData(false, true)]
+	[InlineData(false, false)]
+	public async Task RoutesThatReadOtherwise_AreSaid_WhenADeviceIsTakenBack(bool toLibrary, bool restsElsewhere)
+	{
+		static ImmutableSortedDictionary<string, DeviceDto> Devices(DeviceDto right) => _Before.Devices!.ToImmutableSortedDictionary(static device => device.Key, static _ => new DeviceDto()).SetItem("right", right);
+		var following = _Before with { DeviceFile = DeviceLibrary.FileName, Devices = Devices(new()) };
+		var alone = following with { Devices = Devices(LibraryPages.Library["right"] with { From = DeviceOrigin.Profile }) };
+		var (then, now) = toLibrary ? (following, alone) : (alone, following);
+		await using var page = await EditorPage.OpenAsync(new EditorHost(now).WithLibrary(restsElsewhere ? LibraryPages.LibraryWithRest : LibraryPages.Library).WithVersion(First, then).With(Connected));
+		await page.ClickAsync("#tab-profile");
+		await page.UntilAsync(() => page.Has($"#pf-version-{First}"));
+		await SelectAsync(page, First);
+
+		await TakeBackAsync(page, toLibrary ? "Settings: from the library only in this profile" : "Settings: only in this profile from the library");
+		await page.UntilAsync(() => page.Has("#ver-same"));
+		Assert.Equal(restsElsewhere, page.Has(".toast[data-about=change]"));
+		if (!restsElsewhere)
+		{
+			return;
+		}
+
+		Assert.Equal(LibraryPages.BehaveDifferently, page.Text(".toast[data-about=change] .toast-text"));
+		await page.ClickAsync(".toast[data-about=change] .b");
+		await page.UntilAsync(() => Changes(page).Length == 1);
+		await page.UntilAsync(() => page.Host.Stored(Id).Devices!["right"].From == (toLibrary ? DeviceOrigin.Profile : null));
 	}
 
 	private static string[] Changes(EditorPage page) => [..page.All(".ver-change").Select(static change => change.Text)];

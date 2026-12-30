@@ -1,0 +1,51 @@
+@* What is there only while a label without a place of its own is. By itself it is a mark, by which pictures.css shows the label of the zone or group that it is in. *@
+@implements IDisposable
+@if (_IsOn)
+{
+	if (ChildContent is null)
+	{
+		<i class="pz-now"></i>
+	}
+	else
+	{
+		@ChildContent
+	}
+}
+
+@code {
+	private LooseLabels? _Followed;
+	private bool _IsOn;
+
+	[Parameter, EditorRequired] public LooseLabels Loose { get; set; } = null!;
+
+	/// <inheritdoc cref="LooseLabel.Id"/>
+	[Parameter, EditorRequired] public string Id { get; set; } = null!;
+
+	/// <summary>Those of the same picture.</summary>
+	[Parameter, EditorRequired] public ImmutableArray<LooseLabel> All { get; set; }
+
+	[Parameter] public RenderFragment? ChildContent { get; set; }
+
+	protected override void OnParametersSet()
+	{
+		if (Loose != _Followed)
+		{
+			Dispose();
+			_Followed = Loose;
+			_Followed.Changed += Follow;
+		}
+
+		_IsOn = Loose.IsThere(Id, All);
+	}
+
+	private void Follow()
+	{
+		if (_IsOn != Loose.IsThere(Id, All))
+		{
+			_IsOn = !_IsOn;
+			StateHasChanged();
+		}
+	}
+
+	public void Dispose() => _Followed?.Changed -= Follow;
+}

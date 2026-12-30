@@ -384,6 +384,12 @@ public sealed class ControlCards(IJSRuntime js, PointerMoves pointer, TimeProvid
 			text = text[said.Length..].TrimStart('.', ' ');
 		}
 
+		// Of a select, whose name can be cut too. The card begins with it.
+		if (parts.FirstOrDefault(part => text.StartsWith($"{part.Name}. ", StringComparison.Ordinal)) is { } named)
+		{
+			text = text[(named.Name.Length + 2)..];
+		}
+
 		return text.Length == 0 || text == shown?.Trim() || parts.Any(part => part.Name == text || part.About == text) ? null : text;
 	}
 

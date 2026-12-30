@@ -209,14 +209,10 @@ public sealed class RouteRowsBuilder
 		_ => HasShape(route) ? Shape(document, Modifier(route)) : string.Empty,
 	};
 
-	private static string Shape(ProfileDocument document, ModifierDto? modifier) => modifier switch
+	/// <summary>A modifier in a few words.</summary>
+	internal static string Shape(ProfileDocument document, ModifierDto? modifier) => modifier switch
 	{
-		BlendedCurveDto blended => $"{Shape(document, blended.Normal)} + {Shape(document, blended.Precision)}",
-		// Without a name of its own a shared curve is described like any other, not by its id.
-		CurveReferenceDto reference => document.Curves?.GetValueOrDefault(reference.Curve) is { } shared
-			? shared.Name ?? (shared is CurveReferenceDto ? "Shared curve" : RouteModifier.Shape(document, shared))
-			: "Missing curve",
-		ModifierChainDto { Name: null } chain => RouteModifier.Steps(chain, step => Shape(document, step)),
+		BlendedCurveDto blended => RouteModifier.Sides(document, blended),
 		_ => RouteModifier.Shape(document, modifier),
 	};
 
@@ -235,15 +231,21 @@ public sealed class RouteRowsBuilder
 		_ => [],
 	};
 
-	private string? Spark(ProfileDocument document, RouteDto route, CustomKinds? kinds)
+	private string? Spark(ProfileDocument document, RouteDto route, CustomKinds? kinds) => HasShape(route) ? Spark(document, Modifier(route), kinds, _Sparks) : null;
+
+	/// <summary>The small curve of a modifier. Null if the page can't draw it.</summary>
+	/// <param name="document">The profile.</param>
+	/// <param name="modifier">Null is a straight line.</param>
+	/// <param name="kinds">The custom types.</param>
+	/// <param name="known">The small curves that were made already.</param>
+	internal static string? Spark(ProfileDocument document, ModifierDto? modifier, CustomKinds? kinds, Dictionary<CurveDto, string>? known = null)
 	{
-		if (!HasShape(route))
+		// A blended curve is drawn as it is with the lever at rest.
+		if (SharedModifiers.Resolve(document, modifier) is BlendedCurveDto blended)
 		{
-			return null;
+			modifier = blended.Normal;
 		}
 
-		// A blended curve is drawn as it is with the lever at rest.
-		var modifier = SharedModifiers.Resolve(document, Modifier(route)) is BlendedCurveDto blended ? blended.Normal : Modifier(route);
 		if (RouteModifier.Curve(document, modifier) is not { } curve)
 		{
 			// Any other modifier the page can run, with its levers at rest and its buttons released.
@@ -251,11 +253,13 @@ public sealed class RouteRowsBuilder
 		}
 
 		var dto = curve.Dto ?? new CurveDto();
-		if (!_Sparks.TryGetValue(dto, out var path))
+		if (known?.TryGetValue(dto, out var path) == true)
 		{
-			_Sparks[dto] = path = Path(Curves.Runtime(Curves.ToCurve(dto)));
+			return path;
 		}
 
+		path = Path(Curves.Runtime(Curves.ToCurve(dto)));
+		known?.Add(dto, path);
 		return path;
 	}
 

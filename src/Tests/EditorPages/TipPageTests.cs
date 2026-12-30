@@ -10,9 +10,9 @@ public sealed class TipPageTests
 		var page = await EditorPage.OpenAsync(Change("Blend", more: AxisRoute("blend", "pedals", "slider1", "ry", more:
 			""", "modifier": { "kind": "blended", "normal": { "kind": "curve" }, "precision": { "kind": "curve", "max": 0.5 }, "factors": [{ "kind": "axisValue", "source": { "kind": "axis", "device": "left", "axis": "slider1", "mode": "unsigned" } }] }""")));
 		await page.ClickAsync("main [data-route=blend]");
-		await page.HoverAsync("#lever-text");
+		await page.HoverAsync(".lever");
 		await page.PassAsync(500);
-		Assert.EndsWith("Drag to preview the blend.", page.Text("#tip"), StringComparison.Ordinal);
+		Assert.EndsWith("to see the blend.", page.Text("#tip"), StringComparison.Ordinal);
 		return page;
 	}
 
@@ -25,8 +25,7 @@ public sealed class TipPageTests
 		Assert.True(page.Has("#picker"));
 		Assert.False(page.Has("#tip"));
 
-		// The list is inside the element with the tooltip, as far as the page's tree goes.
-		Assert.NotNull(page.One("#picker-back").Closest(".lever"));
+
 		foreach (var under in (string[])["#picker-back", "#picker-text"])
 		{
 			await page.HoverAsync(under);

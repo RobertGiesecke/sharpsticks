@@ -62,6 +62,8 @@ public sealed partial class EditorSession
 		"profile.script" => ExportScript(root, id),
 		"profile.export" => ExportProfile(root, id),
 		"profile.showPackage" => ShowPackage(root, id),
+		"profile.showFile" => ShowFile(root, id),
+		"profile.renew" => RenewProfile(root, id),
 		"profile.newId" => GiveNewId(root, id),
 		"draft.save" => SaveDraft(root, id),
 		"draft.discard" => DiscardDraft(root, id),
@@ -239,7 +241,7 @@ public sealed partial class EditorSession
 
 	private string FreeName(string name)
 	{
-		var taken = store.List().Select(static profile => profile.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+		var taken = store.List().Select(static profile => profile.Name).Concat(store.Unreadable().Select(static file => file.Name)).ToHashSet(StringComparer.OrdinalIgnoreCase);
 		var free = name;
 		for (var number = 2; taken.Contains(free); number++)
 		{
@@ -273,7 +275,7 @@ public sealed partial class EditorSession
 
 	private string FreeId()
 	{
-		var known = store.List().Select(static profile => profile.Id).ToHashSet(ProfileIds.Comparer);
+		var known = store.List().Select(static profile => profile.Id).Concat(store.Unreadable().Select(static file => file.Id)).ToHashSet(ProfileIds.Comparer);
 		string profileId;
 		do
 		{

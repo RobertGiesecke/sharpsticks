@@ -106,17 +106,17 @@ internal sealed partial class ProfileStore
 			{
 				// Never over a profile, or over anything else that happens to be in the folder.
 				var was = SafeRead.TextOrNull(path);
-				if (was is not null && !IsDeviceText(was))
+				if (was is not null && !IsDeviceFile(name, was))
 				{
 					throw NoDeviceFile(name);
 				}
 
-				if (was is not null && IsLibrary(name))
+				if (was is not null)
 				{
-					KeepLibrary(was, isLost: false);
+					KeepCopy(name, was, isLost: false);
 					if (!IsReadableLibrary(was))
 					{
-						PutAside(path);
+						PutAside(name);
 					}
 				}
 
@@ -191,10 +191,7 @@ internal sealed partial class ProfileStore
 			{
 				_DeviceRevisions[name] = _DeviceRevisions.GetValueOrDefault(name, 1) + 1;
 				changed.Add(name);
-				if (IsLibrary(name))
-				{
-					KeepLibrary(before.GetValueOrDefault(name), isLost: now.GetValueOrDefault(name) is not { } text || !IsReadableLibrary(text));
-				}
+				KeepCopy(name, before.GetValueOrDefault(name), isLost: now.GetValueOrDefault(name) is not { } text || !IsReadableLibrary(text));
 			}
 		}
 
@@ -210,7 +207,7 @@ internal sealed partial class ProfileStore
 			try
 			{
 				var text = SafeRead.Text(path);
-				if (IsDeviceText(text))
+				if (IsDeviceFile(path, text))
 				{
 					files[Path.GetFileName(path)] = text;
 				}
@@ -218,9 +215,14 @@ internal sealed partial class ProfileStore
 			catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
 			{
 				// Being written just now, or held by a virus scanner. The next look has it, and until then it is what it was.
+				// One that was never read is there all the same, so that nobody makes another one beside it.
 				if (_KnownDevices?.GetValueOrDefault(Path.GetFileName(path)) is { } before)
 				{
 					files[Path.GetFileName(path)] = before;
+				}
+				else if (IsNamedAsDeviceFile(path))
+				{
+					files[Path.GetFileName(path)] = string.Empty;
 				}
 			}
 		}
@@ -228,7 +230,10 @@ internal sealed partial class ProfileStore
 		return files;
 	}
 
-	private static bool IsDeviceText(string text)
+	private static bool IsNamedAsDeviceFile(string path) => path.EndsWith(DeviceFileExtension, StringComparison.OrdinalIgnoreCase);
+
+	/// <summary>Whether the file has devices and no profile. Where nobody can tell, because it is half written or broken, its name says it.</summary>
+	private static bool IsDeviceFile(string path, string text)
 	{
 		try
 		{
@@ -239,7 +244,7 @@ internal sealed partial class ProfileStore
 		}
 		catch (JsonException)
 		{
-			return false;
+			return IsNamedAsDeviceFile(path);
 		}
 	}
 

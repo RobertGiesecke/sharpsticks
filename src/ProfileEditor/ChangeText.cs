@@ -38,6 +38,7 @@ public sealed record ChangeText(string Item, string Setting)
 			"outputs" when id.Length > 0 => Find(document => document.Outputs?.GetValueOrDefault(id) is { } output ? output.Name ?? $"vJoy {output.DeviceId}" : null, "Output"),
 			"name" => "Profile name",
 			"layers" => "Modes",
+			"deviceFile" => "Device library",
 			"ui" => id == EditorSession.ImportDoneKey ? "Summary of the import" : "Settings of the editor",
 			var other => CustomText.Words(other),
 		};
@@ -176,6 +177,20 @@ public sealed record ChangeText(string Item, string Setting)
 	{
 		switch (path)
 		{
+			case ["layers", _, "base"]:
+				return "Parent";
+			// The words of the select, see RouteReads.
+			case ["routes", _, "first", "source", "base"]:
+				return "First axis reads";
+			case ["routes", _, "second", "source", "base"]:
+				return "Second axis reads";
+			case ["routes", _, "source", "base"]:
+				return "Reads";
+			case [_, _, .., "source", "base"] when ChangeWords.IsInModifiers(path):
+				return (ShownChanges.AxisAt(ours, path[..^1]) ?? ShownChanges.AxisAt(theirs, path[..^1])) is { } lever ? $"Reads, {new RouteText(ours).Source(lever).Name}" : "Reads";
+			// Another shared curve for one side of a blend, or for a button.
+			case [_, _, .., "normal" or "precision" or "pressed" or "notPressed" or "factorCurve", "curve"] when ChangeWords.IsInModifiers(path):
+				return CustomText.Words(path[^2]);
 			// The words of the mode's own pane.
 			case ["layers", _, "onActivated"]:
 				return "On entering";
@@ -232,7 +247,7 @@ public sealed record ChangeText(string Item, string Setting)
 		static string Lower(string text) => text.Length == 0 ? text : char.ToLowerInvariant(text[0]) + text[1..];
 	}
 
-	private const string GroupedInputs = "Grouped inputs";
+	internal const string GroupedInputs = "Grouped inputs";
 
 	/// <summary>
 	/// What has words of its own, also where the file says nothing. That is what only a profile says about a device of the
@@ -249,6 +264,29 @@ public sealed record ChangeText(string Item, string Setting)
 		_ => null,
 	};
 
+	/// <summary>
+	/// What has words that only the profile knows, also where the file says nothing: what is read of an axis, the parent of a
+	/// mode, and the library without the ending of its file.
+	/// </summary>
+	/// <returns>Null for everything else.</returns>
+	private static string? InEffect(ProfileDocument document, ImmutableArray<string> path, string? json)
+	{
+		switch (path)
+		{
+			case ["deviceFile"]:
+				return json is null ? "none" : Value(JsonNode.Parse(json)) is var file && file.EndsWith(FileEnding, StringComparison.OrdinalIgnoreCase) ? file[..^FileEnding.Length] : file;
+			case ["layers", _, "base"]:
+				return ModeTree.Name(document.Layers ?? [], json is null ? LayerDto.MainId : JsonNode.Parse(json)!.ToString());
+			case [_, _, .., "source", "base"] when ChangeWords.IsInModifiers(path):
+				bool? isRelative = json is null ? ShownChanges.ReadingAt(document, path[..^1])?.FollowsAxis : JsonNode.Parse(json)!.ToString() == "axis";
+				return isRelative switch { true => "relative to the axis", false => "ignoring the axis’ setting", null => null };
+			default:
+				return null;
+		}
+	}
+
+	private const string FileEnding = ".devices.json";
+
 	/// <summary>An input's name, a picture or anything else of the library that the profile doesn't want.</summary>
 	private static bool IsRemoved(JsonNode? node) => node switch
 	{
@@ -257,7 +295,7 @@ public sealed record ChangeText(string Item, string Setting)
 		_ => false,
 	};
 
-	private static string? GroupName(ProfileDocument document, string alias, string id) =>
+	internal static string? GroupName(ProfileDocument document, string alias, string id) =>
 		document.Devices?.GetValueOrDefault(alias) is { } device && device.Groups?.ContainsKey(id) == true ? InputNames.OfGroup(device, id) : null;
 
 	private static string? PartWord(ProfileDocument document, string alias, string id, string part) =>
@@ -287,7 +325,7 @@ public sealed record ChangeText(string Item, string Setting)
 	/// <summary>The value that a change leads to.</summary>
 	/// <param name="document">The state that has it, for the names in it.</param>
 	public static string Value(ProfileChange change, ProfileDocument document) =>
-		change.IsOrder ? "another order" : OwnValue(change.Path, change.After) is { } own ? own : change.After is null ? change.Path.Length == 2 ? "removed" : "default"
+		change.IsOrder ? "another order" : (OwnValue(change.Path, change.After) ?? InEffect(document, change.Path, change.After)) is { } own ? own : change.After is null ? change.Path.Length == 2 ? "removed" : "default"
 		: ChangeWords.Modifiers(document, change.Path, change.After) ?? Value(JsonNode.Parse(change.After));
 
 	/// <summary>Whether the other state only gives a name to an input or output that has none in this one, not even from the library.</summary>
@@ -317,7 +355,7 @@ public sealed record ChangeText(string Item, string Setting)
 			return json is null ? Join([]) : Join(steps);
 		}
 
-		if ((OwnValue(path, json) ?? Grouped(document, path)) is { } said)
+		if ((OwnValue(path, json) ?? InEffect(document, path, json) ?? Grouped(document, path)) is { } said)
 		{
 			return said;
 		}
@@ -352,6 +390,7 @@ public sealed record ChangeText(string Item, string Setting)
 	{
 		[] => change.Theirs.IsOrder ? string.Empty
 			: change.Theirs.Path is ["routes", _, "overflow"] ? OwnValue(change.Theirs.Path, change.Theirs.Before)!
+			: InEffect(document, change.Theirs.Path, change.Theirs.Before) is { } here ? here
 			: change.Theirs.Before is { } before ? ChangeWords.Modifiers(document, change.Theirs.Path, before) ?? Value(JsonNode.Parse(before)) : change.Theirs.Path.Length == 2 ? "not there" : "default",
 		[var ours] when ours.Path.Length <= change.Theirs.Path.Length => Value(ours, document),
 		_ => "edited",

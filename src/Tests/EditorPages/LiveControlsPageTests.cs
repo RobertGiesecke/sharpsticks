@@ -64,6 +64,28 @@ public sealed class LiveControlsPageTests
 		Assert.Empty(Moved(page));
 	}
 
+	/// <summary>What comes for an old question is ignored, and what is held comes with the answer to the new one.</summary>
+	[Fact]
+	public async Task AButtonThatIsHeld_IsLit_AfterEachNewQuestion()
+	{
+		var (page, run) = await OpenAsync();
+		await using var _ = page;
+		run.Press("left", 30);
+		await page.UntilAsync(() => IsLit(page, "Button 30"));
+
+		await page.ClickAsync("#tab-routes");
+		await page.UntilAsync(() => run.Asked is [.., { Controls: false }]);
+		run.Press("left", 11);
+		run.PressLate("left", 12);
+		await page.ClickAsync("#tab-inputs");
+		await page.UntilAsync(() => run.Asked is [.., { Controls: true }] && IsLit(page, "Button 30") && IsLit(page, "Button 11"));
+
+		run.PressLate("left", 30, false);
+		await page.PassAsync(1000);
+		Assert.True(IsLit(page, "Button 30"));
+		Assert.False(IsLit(page, "Button 12"));
+	}
+
 	/// <summary>A mouse has no position: its line shows how fast it moves, and each notch of the wheel for a moment.</summary>
 	[Fact]
 	public async Task TheMouse_IsShownWhileItMoves_AndEachNotchOfTheWheel()

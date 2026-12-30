@@ -121,6 +121,32 @@ public sealed class EditorSavingTests : IDisposable
 		}
 	}
 
+	/// <summary>What was edited while the file was broken is stored once somebody has repaired it, whether or not a page is there.</summary>
+	[Fact]
+	public async Task EditsOfABrokenFile_AreStored_WhenItIsRepaired()
+	{
+		var page = new Page(this);
+		using var saver = new ProfileSaver(_Store, _Services);
+		var path = _Store.Find("test")!.Path;
+		var open = page.Ask("profile.get");
+		File.WriteAllText(path, "{ broken");
+		page.Ask("draft.save", ("branch", BranchList.MainId), ("baseRevision", open.GetProperty("revision").GetInt32()),
+			("serial", open.GetProperty("serial").GetInt64()), ("document", JsonNode.Parse(_Original.Replace("Test profile", "Edited"))));
+		Assert.Equal("{ broken", await File.ReadAllTextAsync(path, TestContext.Current.CancellationToken));
+
+		File.WriteAllText(path, _Original);
+		_Services.Sessions.NoticeFiles(_Store);
+
+		using var limit = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+		limit.CancelAfter(Patience.Limit);
+		while (_Store.Read("test")?.Contains("Edited", StringComparison.Ordinal) != true)
+		{
+			await Task.Delay(20, limit.Token);
+		}
+
+		Assert.Null(_Store.ReadDraft("test", BranchList.MainId));
+	}
+
 	/// <summary>One window. It always knows the newest state, as the real page does after an event.</summary>
 	private sealed class Page
 	{

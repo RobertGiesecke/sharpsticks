@@ -278,5 +278,63 @@ public sealed class ProfileDraftTests : IDisposable
 
 		Assert.Equal("reply", reply.GetProperty("type").GetString());
 		Assert.False(reply.TryGetProperty("draft", out _));
+
+		// It may be all that is left of the edits. The one after it can be read, so there is only one copy.
+		SavedDraft("First");
+		Assert.Equal(text, File.ReadAllText(Assert.Single(KeptAside())));
+		SavedDraft("Second");
+		Assert.Single(KeptAside());
+		AssertDraft("Second", isCurrent: true, Draft());
+	}
+
+	private string[] KeptAside() => Directory.GetFiles(VersionFolder, "draft.json.left-*");
+
+	/// <summary>A backup reads the draft for so long that the page opens without it, and is done before the next edit.</summary>
+	/// <param name="next">The name in the next edit.</param>
+	/// <param name="isKept">Not if the edit is what the draft had.</param>
+	[Theory]
+	[InlineData("Other", true)]
+	[InlineData("Changed", false)]
+	[InlineData("Test profile", true)]
+	public void ADraftThatThePageCouldNotRead_IsKeptBesideTheNext(string next, bool isKept)
+	{
+		Assert.SkipUnless(OperatingSystem.IsWindows(), "Only Windows keeps others off an open file.");
+		SavedDraft();
+		var path = Path.Combine(VersionFolder, "draft.json");
+		var before = File.ReadAllText(path);
+		var page = Page();
+		int revision;
+		using (new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None))
+		{
+			var reply = Ask(page, "profile.get");
+			Assert.False(reply.TryGetProperty("draft", out _));
+			revision = reply.GetProperty("revision").GetInt32();
+		}
+
+		Assert.Equal("reply", Ask(page, "draft.save", revision, Named(next)).GetProperty("type").GetString());
+
+		Assert.Equal(isKept ? [before] : [], KeptAside().Select(File.ReadAllText));
+
+		// Edited back to what is applied, there is no draft.
+		Assert.Equal(next == "Test profile" ? null : next, Draft()?.GetProperty("document").GetProperty("name").GetString());
+		SavedDraft("Third");
+		Assert.Equal(isKept ? 1 : 0, KeptAside().Length);
+	}
+
+	/// <summary>Nothing is lost then either: the edit is refused, and the page keeps it.</summary>
+	[Fact]
+	public void ADraftThatSomebodyKeeps_IsNotReplaced()
+	{
+		Assert.SkipUnless(OperatingSystem.IsWindows(), "Only Windows keeps others off an open file.");
+		var page = SavedDraft();
+		var path = Path.Combine(VersionFolder, "draft.json");
+		var before = File.ReadAllText(path);
+		using (new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None))
+		{
+			Assert.Equal("error", Ask(page, "draft.save", 1, Named("Other")).GetProperty("type").GetString());
+		}
+
+		Assert.Equal(before, File.ReadAllText(path));
+		Assert.Empty(KeptAside());
 	}
 }

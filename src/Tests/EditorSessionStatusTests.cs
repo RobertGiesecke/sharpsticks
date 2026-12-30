@@ -101,6 +101,27 @@ public sealed class EditorSessionStatusTests
 		Assert.False(_Status.IsWatched);
 	}
 
+	/// <summary>Another page makes the new key between the look at this one's and its joining, so nobody ends it.</summary>
+	[Fact]
+	public void ANewKeyDuringHello_RefusesThePage_AndNothingOfItStays()
+	{
+		var looks = 0;
+		var session = new EditorSession(_Store, () => looks++ == 0 ? Token : "new") { Services = new() { Status = _Status }, Push = _Pushed.Add };
+
+		using var reply = JsonDocument.Parse(session.Handle(Hello));
+
+		Assert.Equal("hello.token", reply.RootElement.GetProperty("code").GetString());
+		Assert.True(session.IsRefused);
+		Assert.False(session.IsOpen);
+		Assert.True(_Status.IsWatched);
+		Assert.Single(session.Services.Sessions.Others(null));
+
+		session.Dispose();
+
+		Assert.False(_Status.IsWatched);
+		Assert.Empty(session.Services.Sessions.Others(null));
+	}
+
 	[Fact]
 	public void AnUnreadableFolder_DoesNotReachTheSender()
 	{

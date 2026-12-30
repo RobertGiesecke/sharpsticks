@@ -92,7 +92,7 @@ public sealed class FirstReadPageTests
 		var before = Shape();
 		await page.ClickAsync("main [data-route=two]");
 		// Two levers in the middle of their travel, read from 0 to 1.
-		Assert.Equal("50", page.One("#lever").Value);
+		Assert.Equal("50", page.One("#blend-lever-0").Value);
 
 		await page.ClickAsync("main [data-route=one]");
 		await page.UntilAsync(() => live.GivesControls);
@@ -100,7 +100,7 @@ public sealed class FirstReadPageTests
 		await page.UntilAsync(() => Simulated(page) == "100");
 		await page.ClickAsync("main [data-route=two]");
 
-		Assert.Equal("100", page.One("#lever").Value);
+		Assert.Equal("100", page.One("#blend-lever-0").Value);
 		Assert.Equal(before, Shape());
 	}
 }

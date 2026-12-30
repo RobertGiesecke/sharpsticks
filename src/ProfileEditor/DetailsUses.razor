@@ -1,26 +1,29 @@
 @* Below a modifier: which routes share it, as links, and the shared modifiers that nothing uses. *@
 @{
 	var modifierUses = Id is null ? 0 : DetailsCurves.Uses(Work.Document, Id);
-	var unused = IsInner ? 0 : Entries.Count(static entry => entry.IsUnused);
+	var unused = IsInner || IsPart ? 0 : Entries.Count(static entry => entry.IsUnused);
 	var start = IsInner ? "This curve is shared, used" : "Shared, used";
 }
-<div class="d small uses">
-	<span id="@ElementId">
-		@if (modifierUses > 1)
+@if (!IsPart || modifierUses > 1)
+{
+	<div class="d small uses">
+		<span id="@ElementId">
+			@if (modifierUses > 1)
+			{
+				<button class="q" id="@(ElementId)-show" aria-expanded="@(_Shown == Id ? "true" : "false")" title="Show these routes." data-action="@($"{(_Shown == Id ? "Hide" : "List")} the routes that share {(IsInner ? "this curve" : "this modifier")}")" @onclick="() => { _Shown = _Shown == Id ? null : Id; }">@($"{start} by {modifierUses} routes")</button>@(". Changes here apply to all of them.")
+			}
+			else
+			{
+				@(Id is null ? "Used only by this route." : $"{start} only by this route.")
+			}
+			@(Origin is null ? null : $" {Origin}")
+		</span>
+		@if (unused > 0)
 		{
-			<button class="q" id="@(ElementId)-show" aria-expanded="@(_Shown == Id ? "true" : "false")" title="Show these routes." data-action="@($"{(_Shown == Id ? "Hide" : "List")} the routes that share {(IsInner ? "this curve" : "this modifier")}")" @onclick="() => { _Shown = _Shown == Id ? null : Id; }">@($"{start} by {modifierUses} routes")</button>@(". Changes here apply to all of them.")
+			<PickerButton Id="unused-shared" Class="q" Action="Remove an unused shared modifier…" Title="Shared modifiers that nothing uses. Choose one to remove it. To use one again, pick it in the list above." Page="Unused">@($"{unused} not used…")</PickerButton>
 		}
-		else
-		{
-			@(Id is null ? "Used only by this route." : $"{start} only by this route.")
-		}
-		@(Origin is null ? null : $" {Origin}")
-	</span>
-	@if (unused > 0)
-	{
-		<PickerButton Id="unused-shared" Class="q" Action="Remove an unused shared modifier…" Title="Shared modifiers that nothing uses. Choose one to remove it. To use one again, pick it in the list above." Page="Unused">@($"{unused} not used…")</PickerButton>
-	}
-</div>
+	</div>
+}
 @if (_Shown is { } shown && shown == Id)
 {
 	var text = new RouteText(Work.Document);
@@ -64,6 +67,9 @@
 
 	/// <summary>Set for a curve inside a blend.</summary>
 	[Parameter] public bool IsInner { get; set; }
+
+	/// <summary>Set for a modifier inside another, at any depth. It only says something if other routes share it.</summary>
+	[Parameter] public bool IsPart { get; set; }
 
 	/// <summary>A sentence about where a custom modifier is from.</summary>
 	[Parameter] public string? Origin { get; set; }

@@ -178,7 +178,19 @@ public partial class Editor
 				if (ProfileJson.Write(draft) != ProfileJson.Write(work.Document))
 				{
 					// One step, because the single changes are not kept. A branch that has just started has none.
-					work.Edit(_ => draft);
+					if (state.Join is { } join)
+					{
+						work.Adopt(draft, join: join);
+					}
+					else if (Shared.IsLibrary(draft.DeviceFile) && document.DeviceFile is { } former && !Shared.IsLibrary(former))
+					{
+						// Two libraries became one, and it was edited since. A step would lead back to the other library, for this profile alone.
+						work.Restate(_ => draft, goesToLibrary: false);
+					}
+					else
+					{
+						work.Edit(_ => draft);
+					}
 				}
 			}
 		}
@@ -231,6 +243,19 @@ public partial class Editor
 	{
 		_DraftWait?.Cancel();
 		return SaveDraftAsync(_Work);
+	}
+
+	/// <summary>Whatever was edited in this page, also in profiles that aren't open anymore.</summary>
+	/// <returns>False if the app doesn't have it all.</returns>
+	private async Task<bool> SaveAllAsync()
+	{
+		_DraftWait?.Cancel();
+		foreach (var work in Workspaces.ToList())
+		{
+			await SaveDraftAsync(work);
+		}
+
+		return !IsLost && !Workspaces.Any(HasUnsavedDraft);
 	}
 
 	private async Task SaveDraftAsync(Workspace? work)

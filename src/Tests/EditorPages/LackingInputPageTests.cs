@@ -148,7 +148,7 @@ public sealed class LackingInputPageTests
 		// Its lever can still be simulated.
 		await page.FillAsync("#sim", "62");
 		var before = Stages(page)[3];
-		await page.FillAsync("#lever", "100");
+		await page.FillAsync("#blend-lever-0", "100");
 		Assert.NotEqual(before, Stages(page)[3]);
 	}
 }

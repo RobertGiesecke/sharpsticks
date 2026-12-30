@@ -119,6 +119,7 @@ public sealed partial class EditorSession
 			json.WriteString("profile", state.ProfileId);
 			json.WriteString("branch", state.Branch);
 			json.WriteString("cause", cause);
+			WriteJoining(json, sessions);
 			json.WriteNumber("revision", state.Revision);
 			json.WriteNumber("serial", serial);
 			json.WritePropertyName("document");
@@ -136,17 +137,20 @@ public sealed partial class EditorSession
 	}
 
 	/// <param name="document">Null if there is no draft anymore.</param>
+	/// <param name="tellsAll">This page as well: it has asked for something else, and doesn't have the edits.</param>
 	/// <returns>The new serial.</returns>
-	private long TellDraft(BranchState state, string? document, DateTime savedAt, string? cause)
+	private long TellDraft(BranchState state, string? document, DateTime savedAt, string? cause, bool tellsAll = false)
 	{
 		var serial = Sessions.Count(state.Key);
+		var by = tellsAll ? null : this;
 		var message = Message("draft.changed", null, json =>
 		{
-			WriteBy(json, this);
+			WriteBy(json, by);
 			json.WriteString("profile", state.ProfileId);
 			json.WriteString("branch", state.Branch);
 			json.WriteNumber("serial", serial);
 			json.WriteNumber("baseRevision", state.Revision);
+			WriteJoining(json, Sessions);
 			if (cause is not null)
 			{
 				json.WriteString("cause", cause);
@@ -164,12 +168,20 @@ public sealed partial class EditorSession
 				json.WriteRawValue(document);
 			}
 		});
-		foreach (var session in Sessions.Others(this))
+		foreach (var session in Sessions.Others(by))
 		{
 			session.Push?.Invoke(message);
 		}
 
 		return serial;
+	}
+
+	private static void WriteJoining(Utf8JsonWriter json, EditorSessions sessions)
+	{
+		if (sessions.Joining is var (number, isUndone))
+		{
+			json.WriteNumber(isUndone ? "unjoin" : "join", number);
+		}
 	}
 
 	private static void WriteBy(Utf8JsonWriter json, EditorSession? by)

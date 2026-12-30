@@ -11,6 +11,9 @@ public sealed partial class EditorSession
 	/// <param name="Running">The profile as it runs, if that is another branch.</param>
 	private sealed record BranchState(string ProfileId, string Branch, string Text, int Revision, ProfileDocument? Running)
 	{
+		/// <summary>The file of the profile can't be read right now. This is what it was before, and nothing but a draft can be stored.</summary>
+		public bool IsLost { get; init; }
+
 		/// <summary>Names the branch among those of all profiles.</summary>
 		public string Key => KeyOf(ProfileId, Branch);
 
@@ -34,24 +37,31 @@ public sealed partial class EditorSession
 	private static string KeyOf(string profileId, string branch) => $"{profileId}/{branch}";
 
 	/// <param name="branch">Null for the branch that runs.</param>
+	/// <param name="orLast">What it was before its file was broken will do, see <see cref="BranchState.IsLost"/>.</param>
 	/// <returns>Null if there is no such profile.</returns>
 	/// <exception cref="ProfileException">There is no such branch, or it can't be read.</exception>
-	private static BranchState? StateOf(IProfileStore store, string profileId, string? branch)
+	private static BranchState? StateOf(IProfileStore store, string profileId, string? branch, bool orLast = false)
 	{
+		var isLost = false;
 		if (store.Read(profileId) is not { } running)
 		{
-			return null;
+			if (!orLast || store.ReadLast(profileId) is not { } last)
+			{
+				return null;
+			}
+
+			(running, isLost) = (last, true);
 		}
 
 		var list = store.Branches(profileId);
 		if (branch is null || branch == list.Open)
 		{
-			return new(profileId, list.Open, running, store.Revision(profileId), null);
+			return new(profileId, list.Open, running, store.Revision(profileId), null) { IsLost = isLost };
 		}
 
 		// Nothing can be applied on it without making it the one that runs, so its revision never changes.
 		return store.ReadBranch(profileId, branch) is { } text
-			? new(profileId, branch, text, 0, ProfileJson.Parse(running))
+			? new(profileId, branch, text, 0, ProfileJson.Parse(running)) { IsLost = isLost }
 			: throw BranchList.Error("branch.unknown", "This branch was removed.");
 	}
 
@@ -146,9 +156,11 @@ public sealed partial class EditorSession
 			return Error(id, "version.unknown", $"There is no version '{version.Version}' of this profile.");
 		}
 
-		// It may have been used with other packages for all profiles. Naming them is an edit, the first one on the branch.
+		// It may have been used with other packages for all profiles, or with a device file that isn't used anymore. Naming the ones of
+		// now is an edit, the first one on the branch.
 		var before = ProfileJson.Parse(kept);
-		var restored = Restored(profileId, before, store.Branches(profileId).Versions.GetValueOrDefault(version.Version)?.Globals);
+		var info = store.Branches(profileId).Versions.GetValueOrDefault(version.Version);
+		var restored = Restored(profileId, LibraryMove.Now(store, before, info?.Devices, KindsOf).Document, info?.Globals);
 		lock (Sessions.Gate)
 		{
 			Sessions.NoticeFiles(store);
@@ -234,9 +246,11 @@ public sealed partial class EditorSession
 				return Error(id, "branch.unrelated", "The two branches have no state in common.");
 			}
 
-			var draft = ReadDraft(store, state)?.Document;
-			var theirs = draft ?? state.Read();
-			var start = ProfileJson.Parse(text) with { Id = profileId };
+			// With the same library, or every device would be another one.
+			var draft = ReadDraft(store, state)?.Document is { } edits ? Now(edits) : null;
+			var applied = Now(state.Read());
+			var theirs = draft ?? applied;
+			var start = LibraryMove.Now(store, ProfileJson.Parse(text), store.Branches(profileId).Versions.GetValueOrDefault(common)?.Devices, KindsOf).Document with { Id = profileId };
 			return Reply(id, json =>
 			{
 				json.WritePropertyName("base");
@@ -248,11 +262,13 @@ public sealed partial class EditorSession
 				{
 					// What the branch has without its edits, so that the page can say how much of it isn't applied.
 					json.WritePropertyName("applied");
-					json.WriteRawValue(ProfileJson.Write(state.Read()));
+					json.WriteRawValue(ProfileJson.Write(applied));
 				}
 
 				json.WriteNumber("serial", Sessions.Serial(state.Key));
 			});
+
+			ProfileDocument Now(ProfileDocument document) => LibraryMove.Now(store, document, UsedDevices(state), KindsOf).Document;
 		}
 	}
 

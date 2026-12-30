@@ -1,0 +1,64 @@
+@* The sliders that stand in for the input and for the levers of the blends inside its modifier. While the route is live, how far those are pulled. *@
+@{
+	var levers = BlendLevers.Of(Work.Document, Modifier, Work.Kinds);
+	var text = new RouteText(Work.Document);
+	var hasSeveral = levers.Length > 1;
+	var hasFactor = levers.IsEmpty && OnFactor is not null;
+	var tip = $"Pull the lever without touching the device, to see the blend.{(!Holds && ModifierStages.Blends(Work.Document, Modifier).Any(static blend => blend.Stateful == true) ? NotHeld : null)}";
+}
+<div class="@(levers.IsEmpty && !hasFactor ? null : "sliders")">
+	<LiveSwitch RouteId="@RouteId" Preview="Preview" ShowsIdle="ShowsIdle"><DetailsSimulate Value="Value" OnChange="OnValue"/></LiveSwitch>
+	@for (var number = 0; number < levers.Length; number++)
+	{
+		var (at, entry) = (Number(number), levers[number]);
+		var name = ModifierStages.LeverNames(entry.Levers, text);
+		<LiveLeverRow RouteId="@RouteId" Id="@($"blend-lever-live-{at}")" Label="@(hasSeveral ? name : "Lever")" Tip="How far the lever is pulled now. It moves the blend." Axes="entry.Axes">
+			<LeverSlider Id="@($"blend-lever-row-{at}")" SliderId="@($"blend-lever-{at}")" Label="@(hasSeveral ? $"Simulate {name}" : "Simulate lever")" Action="@($"Move the lever {name} to preview the blend")" Tip="@tip"
+			             Pulled="entry.Axes.At(Raw)" Pull="RouteReading.Pull(Work.Document, entry.Levers)" OnMove="value => entry.Axes.Pull(value, OnRaw)"/>
+		</LiveLeverRow>
+	}
+	@if (hasFactor)
+	{
+		<LiveLeverRow RouteId="@RouteId" Id="blend-lever-live-0" Label="Lever" Axes="null">
+			<LeverSlider Id="blend-lever-row-0" SliderId="blend-lever-0" Label="Simulate lever" Action="Move the lever to preview the blend" Tip="@tip" Pulled="Factor" OnMove="OnFactor!"/>
+		</LiveLeverRow>
+	}
+</div>
+@if (!levers.IsEmpty)
+{
+	<LiveWatch @key="Work"/>
+}
+
+@code {
+	internal const string NotHeld = " The page doesn’t hold the value that the blend holds in the running profile.";
+
+	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+	[Parameter] public string? RouteId { get; set; }
+	[Parameter] public LivePreview? Preview { get; set; }
+	[Parameter] public bool ShowsIdle { get; set; }
+
+	/// <summary>What the input goes through.</summary>
+	[Parameter] public ModifierDto? Modifier { get; set; }
+
+	/// <summary>Where the input is, from -1 to 1 over its travel.</summary>
+	[Parameter, EditorRequired] public double Value { get; set; }
+
+	[Parameter] public EventCallback<double> OnValue { get; set; }
+
+	/// <summary>Where an axis is, from -1 to 1 over its travel.</summary>
+	[Parameter, EditorRequired] public Func<AxisSourceDto, double> Raw { get; set; } = null!;
+
+	/// <summary>A lever was moved there.</summary>
+	[Parameter, EditorRequired] public Action<AxisSourceDto, double> OnRaw { get; set; } = null!;
+
+	/// <summary>Whether the page holds what a stateful blend holds.</summary>
+	[Parameter] public bool Holds { get; set; }
+
+	/// <summary>How far the lever is pulled if it isn't the value of an axis, as the blend reads it.</summary>
+	[Parameter] public double Factor { get; set; }
+
+	/// <summary>Such a lever was moved there. Without it, it has no slider.</summary>
+	[Parameter] public Action<double>? OnFactor { get; set; }
+
+	private static string Number(int number) => number.ToString(CultureInfo.InvariantCulture);
+}

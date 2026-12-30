@@ -32,5 +32,5 @@ internal static class LiveSteps
 		isActive ? new() { Active = true, Scaled = step.Input, Modified = step.Output, Output = step.Blend } : default;
 
 	/// <returns>Null for what isn't known.</returns>
-	public static (double? Input, double? Output, double? Blend) Read(in RouteSample part) => part.Active ? (part.Scaled, part.Modified, part.Output) : default;
+	public static (double? Input, double? Output, double? Blend) Read(LivePartInfo part) => part.Active ? (part.Scaled, part.Modified, part.Output) : default;
 }

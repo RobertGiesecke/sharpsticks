@@ -118,10 +118,7 @@ public static class SharedModifiers
 			return document;
 		}
 
-		document = document with
-		{
-			Curves = (document.Curves ?? ImmutableSortedDictionary<string, ModifierDto>.Empty).Add(id, own with { Name = name.Trim(), AutoName = null }),
-		};
+		document = With(document, id, own, name);
 		var reference = new CurveReferenceDto { Curve = id };
 		if (part == ModifierPart.Whole)
 		{
@@ -131,6 +128,12 @@ public static class SharedModifiers
 		var modifier = RouteModifier.Get(route);
 		return WithBlend(document, routeId, modifier, DetailsCurves.WithSide((BlendedCurveDto)Resolve(document, modifier)!, part == ModifierPart.Precision, reference));
 	}
+
+	/// <summary>One more shared modifier, which nothing uses yet.</summary>
+	public static ProfileDocument With(ProfileDocument document, string id, ModifierDto modifier, string name) => document with
+	{
+		Curves = (document.Curves ?? ImmutableSortedDictionary<string, ModifierDto>.Empty).Add(id, modifier with { Name = name.Trim(), AutoName = null }),
+	};
 
 	// The blend can be a shared one itself. Then it changes for all of its routes.
 	private static ProfileDocument WithBlend(ProfileDocument document, string routeId, ModifierDto? before, BlendedCurveDto changed) =>

@@ -252,7 +252,7 @@ public sealed class LibraryDevicesPageTests
 
 	private const string Notice = "[data-about=libraryRenewed] .toast-text";
 	private const string Undo = "[data-about=libraryRenewed] .toast-actions .b";
-	private const string TooLate = "This can’t be undone: The device library was changed since, so it stays as it is.";
+	private const string TooLate = "Can’t be undone, because the device library was changed since.";
 
 	private static string? OnDisk(EditorPage page) =>
 		Path.Combine(page.Host.Folder, DeviceLibrary.FileName) is var path && File.Exists(path) ? File.ReadAllText(path) : null;
@@ -293,11 +293,10 @@ public sealed class LibraryDevicesPageTests
 		await UseAsync(page);
 		await UndoAsync(page, isGone);
 
-		// Not once the library was changed.
+		// It isn't empty anymore then, so nothing says that or offers to take it back.
 		await MakeAsync();
 		page.Host.EditElsewhere(static _ => Library);
-		await page.ClickAsync(Undo);
-		Assert.Equal(TooLate, page.Text(Notice));
+		await page.UntilAsync(() => !page.Has(Notice));
 		Assert.Equal(Library.Count, page.Host.Library.Count);
 
 		async Task MakeAsync()

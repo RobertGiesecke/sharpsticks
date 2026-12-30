@@ -20,11 +20,16 @@ internal sealed class LiveRun : IProfileTelemetry
 	private readonly LiveMessageWriter _Writer = new();
 	private readonly Dictionary<string, RouteSample> _Routes = [];
 	private readonly Dictionary<string, double?[]> _Parts = [];
+	private readonly Dictionary<string, StepSample[]> _Steps = [];
 	private readonly Dictionary<LiveEntry, ControlSample> _Controls = [];
 	private readonly HashSet<string> _Unplugged = [];
 	private Action<string>? _Tell;
 	private TelemetrySink? _Send;
 	private LiveLayout? _Layout;
+
+	/// <summary>The last one with controls that another one has replaced.</summary>
+	private LiveLayout? _Before;
+
 	private uint _Number;
 
 	/// <summary>The app sends the values of this from now on.</summary>
@@ -39,6 +44,9 @@ internal sealed class LiveRun : IProfileTelemetry
 
 	/// <summary>It can't be read, for example because a device isn't connected. Who asks then gets nothing.</summary>
 	public bool IsStuck { get; set; }
+
+	/// <summary>Its library knows nothing of the steps of a modifier.</summary>
+	public bool IsOldLibrary { get; init; }
 
 	/// <summary>All questions, the last one at the end.</summary>
 	public List<Question> Asked { get; } = [];
@@ -66,6 +74,13 @@ internal sealed class LiveRun : IProfileTelemetry
 		_Routes[route] = sample;
 		_Parts[route] = parts;
 		SendRoutes(false, route);
+	}
+
+	/// <summary>The same with what each step of its modifier does.</summary>
+	public void SetSteps(string route, RouteSample sample, params StepSample[] steps)
+	{
+		_Steps[route] = steps;
+		Set(route, sample);
 	}
 
 	/// <summary>Another mode is on.</summary>
@@ -101,6 +116,21 @@ internal sealed class LiveRun : IProfileTelemetry
 	}
 
 	public void Press(string device, int button, bool isPressed = true) => Set(device, RuntimeControlKind.Button, button, new(true, isPressed ? 1 : 0));
+
+	/// <summary>A message for the question before that is only sent now.</summary>
+	public void PressLate(string device, int button, bool isPressed = true)
+	{
+		var layout = _Before!;
+		var place = layout.Entries.Index().Single(entry => entry.Item.Kind == RuntimeControlKind.Button && entry.Item.Number == button && layout.Devices[entry.Item.Group].Id == device).Index;
+		_Writer.BeginControls(layout, false, 1.0);
+		foreach (var group in Enumerable.Range(0, layout.GroupCount))
+		{
+			_Writer.AddGroup(group);
+		}
+
+		_Writer.AddControl(layout, place, new(true, isPressed ? 1 : 0));
+		_Send!(_Writer.Written);
+	}
 
 	/// <param name="hat">From 1.</param>
 	/// <param name="direction">Null when it is let go.</param>
@@ -168,10 +198,11 @@ internal sealed class LiveRun : IProfileTelemetry
 
 		var (id, routes, controls) = Asked[^1];
 		var profile = _Host.Stored(id);
+		_Before = _Layout is { Devices.IsEmpty: false } ? _Layout : _Before;
 		var layout = _Layout = new()
 		{
 			Number = ++_Number, Profile = id, Revision = _Host.Store.Revision(id), IsWatch = IsWatch, Modes = [..profile.Layers!.Value.Select(static mode => mode.Id)],
-			Routes = [..routes.Select(id => new LiveRoute(id, false, PartsOf(profile.Routes!.Value.Single(route => route.Id == id))))],
+			Routes = [..routes.Select(id => profile.Routes!.Value.Single(route => route.Id == id)).Select(route => new LiveRoute(route.Id, false, [..PartsOf(route), ..StepsOf(profile, route)]))],
 			MouseAxes = controls ? MouseAxes : [],
 			Computed = !controls ? [] : [..(profile.Computed ?? ImmutableSortedDictionary<string, ComputedSourceDto>.Empty).Keys.Select(source => new LiveComputed(source, ComputedAxes.Contains(source)))],
 			Devices = !controls ? [] :
@@ -202,6 +233,12 @@ internal sealed class LiveRun : IProfileTelemetry
 		_ => [],
 	};
 
+	private IEnumerable<string> StepsOf(ProfileDocument profile, RouteDto route)
+	{
+		var count = IsOldLibrary || route is MergedAxisRouteDto ? 0 : ModifierChains.StepsThatRun(profile, ProfileEditor.ModifierStages.Get(route, string.Empty)).Length;
+		return Enumerable.Range(0, count > 1 ? count : 0).Select(LiveSteps.Name);
+	}
+
 	public void Unsubscribe(object receiver) => (_Tell, _Send, _Layout) = (null, null, null);
 
 	private void SendRoutes(bool isFull, params string[] changed)
@@ -218,8 +255,15 @@ internal sealed class LiveRun : IProfileTelemetry
 			{
 				_Writer.AddRoute(place, _Routes.GetValueOrDefault(route.Id, Axis(0.0)));
 				var parts = _Parts.GetValueOrDefault(route.Id, []);
+				var steps = _Steps.GetValueOrDefault(route.Id, []);
 				for (var part = 0; part < route.Parts.Length; part++)
 				{
+					if (LiveSteps.NumberOf(route.Parts[part]) is { } step)
+					{
+						_Writer.AddPart(step < steps.Length ? LiveSteps.ToPart(steps[step], isActive: true) : default);
+						continue;
+					}
+
 					var output = part < parts.Length ? parts[part] : null;
 					_Writer.AddPart(new() { Active = output is not null, Scaled = output, Modified = output, Output = output });
 				}

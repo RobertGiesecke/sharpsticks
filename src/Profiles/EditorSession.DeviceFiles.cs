@@ -20,6 +20,8 @@ public sealed partial class EditorSession
 		"deviceFile.uses" => GetDeviceFileUses(root, id),
 		"library.renew" => RenewLibrary(root, id),
 		"library.takeBack" => TakeBackLibrary(root, id),
+		"library.join" => JoinLibraries(root, id),
+		"library.unjoin" => UnjoinLibraries(root, id),
 		_ => null,
 	};
 
@@ -41,7 +43,7 @@ public sealed partial class EditorSession
 				}
 
 				json.WriteEndArray();
-				WriteLibraryCopy(json, store);
+				WriteLibrary(json, Sessions, store);
 			});
 		}
 	}
@@ -95,12 +97,14 @@ public sealed partial class EditorSession
 		{
 			Sessions.NoticeFiles(store);
 			var isLibrary = root.TryGetProperty("library", out var library) && library.ValueKind == JsonValueKind.True;
-			if (isLibrary && !store.RenewLibrary(text, out _))
+			var known = store.LibraryFile();
+			// One that can't be read is there too. Only library.renew puts another one in its place, when the user says so.
+			if (isLibrary && (store.DeviceFiles().Contains(known, StringComparer.OrdinalIgnoreCase) || !store.RenewLibrary(text, out _)))
 			{
 				return LibraryExists(id);
 			}
 
-			var file = isLibrary ? DeviceLibrary.FileName : store.CreateDeviceFile(name.Trim(), text);
+			var file = isLibrary ? known : store.CreateDeviceFile(name.Trim(), text);
 			TellDeviceFile(Sessions, store, file, this);
 			return Reply(id, json =>
 			{
@@ -141,6 +145,8 @@ public sealed partial class EditorSession
 		}
 	}
 
+	private const string LibraryChangedSince = "Can’t be undone, because the device library was changed since.";
+
 	/// <summary>The library is what it was before library.renew: gone or not readable. It needs what that was asked for, and what it has answered.</summary>
 	private string TakeBackLibrary(JsonElement root, long? id)
 	{
@@ -154,7 +160,7 @@ public sealed partial class EditorSession
 			Sessions.NoticeFiles(store);
 			return LibraryFrom(copy) is { } text && store.TakeBackLibrary(text, kept)
 				? LibraryChanged(id)
-				: Error(id, "library.changed", "The device library was changed since, so it stays as it is.");
+				: Error(id, "library.changed", LibraryChangedSince);
 		}
 	}
 
@@ -171,12 +177,13 @@ public sealed partial class EditorSession
 	/// <summary>Tells the other pages what the library is now, and this one in the answer. Under the gate.</summary>
 	private string LibraryChanged(long? id, StoredVersion? kept = null)
 	{
-		TellDeviceFile(Sessions, store, DeviceLibrary.FileName, this);
+		var name = store.LibraryFile();
+		TellDeviceFile(Sessions, store, name, this);
 		var users = Users(store);
 		return Reply(id, json =>
 		{
-			WriteDeviceFile(json, store, DeviceLibrary.FileName, users);
-			WriteLibraryCopy(json, store);
+			WriteDeviceFile(json, store, name, users);
+			WriteLibrary(json, Sessions, store);
 			if (kept is not null)
 			{
 				json.WriteString("kept", kept.Version);
@@ -184,14 +191,25 @@ public sealed partial class EditorSession
 		});
 	}
 
-	/// <summary><c>libraryCopy</c>: which copy can take the place of the library. Only while that is gone or can't be read, and if there is one.</summary>
-	private static void WriteLibraryCopy(Utf8JsonWriter json, IProfileStore store)
+	/// <summary>
+	/// <c>library</c>: which file is the library. <c>libraryCopy</c>: which copy can take its place. Only while it is gone or can't be
+	/// read, and if there is one. <c>joined</c>: the number of the library.join that has made it the one of all profiles, until that is
+	/// taken back.
+	/// </summary>
+	private static void WriteLibrary(Utf8JsonWriter json, EditorSessions sessions, IProfileStore store)
 	{
+		var name = store.LibraryFile();
+		json.WriteString("library", name);
+		if (sessions.Joined is { } joined && IsFile(joined.File, name))
+		{
+			json.WriteNumber("joined", joined.Number);
+		}
+
 		try
 		{
-			if (store.DeviceFiles().Contains(DeviceLibrary.FileName, StringComparer.OrdinalIgnoreCase))
+			if (store.DeviceFiles().Contains(name, StringComparer.OrdinalIgnoreCase))
 			{
-				store.ReadDeviceFile(DeviceLibrary.FileName);
+				store.ReadDeviceFile(name);
 				return;
 			}
 		}
@@ -322,16 +340,17 @@ public sealed partial class EditorSession
 
 	/// <summary>Every editor hears what the file is now, and the values of profiles that don't run follow it. Under the gate.</summary>
 	/// <param name="by">Doesn't get the event. Null for a change by another program.</param>
-	internal static void TellDeviceFile(EditorSessions sessions, IProfileStore store, string name, EditorSession? by)
+	/// <param name="tellsAll">It does get the event, which names it all the same.</param>
+	internal static void TellDeviceFile(EditorSessions sessions, IProfileStore store, string name, EditorSession? by, bool tellsAll = false)
 	{
 		var users = Users(store);
 		var message = Message(DeviceFileChanged, null, json =>
 		{
 			WriteBy(json, by);
 			WriteDeviceFile(json, store, name, users);
-			WriteLibraryCopy(json, store);
+			WriteLibrary(json, sessions, store);
 		});
-		foreach (var session in sessions.Others(by))
+		foreach (var session in sessions.Others(tellsAll ? null : by))
 		{
 			session.Push?.Invoke(message);
 		}

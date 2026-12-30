@@ -394,6 +394,12 @@ public sealed class DeviceFileTests : IDisposable
 	[Fact]
 	public void TheLibrary_IsMadeOnce()
 	{
+		// The device file that is there is the library already.
+		Assert.Equal("deviceFile.exists", Create(_First).GetProperty("code").GetString());
+		Array.ForEach(Directory.GetFiles(_Folder), File.Delete);
+		_Services.Sessions.NoticeFiles(_Store);
+		_ = _Second.Events;
+
 		JsonElement Create(Page page) => page.Ask("deviceFile.create", ("name", "whatever"), ("library", true), ("document", JsonNode.Parse(Devices)));
 		Assert.Equal(DeviceLibrary.FileName, Create(_First).GetProperty("name").GetString());
 		Assert.Equal("deviceFile.exists", Create(_Second).GetProperty("code").GetString());

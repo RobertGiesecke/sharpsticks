@@ -1,5 +1,7 @@
 @* The details of an input device: whether its settings come from the device library, and where a change of them goes. *@
 @using System.Net.WebSockets
+@using Microsoft.JSInterop
+@inject IJSRuntime Js
 @implements IDisposable
 @{
 	var follows = LibraryEdits.Follows(Work.Document, Device);
@@ -9,7 +11,7 @@
 	<label class="d" for="device-source">Settings</label>
 	<select class="f" id="device-source" @key="_SelectKey" data-action="where the settings of this device come from" value="@(follows ? "library" : "profile")" disabled="@(Host is null)" @onchange="ChooseAsync"
 	        title="Names, resting positions, grouped inputs, pictures and zones of this device. The library is shared by all profiles on this PC.">
-		<option value="library">From the library</option>
+		<option value="library">From the library@(SharedDevices.Current.HasSeveral(Work.Document.DeviceFile) ? $" ({LibraryText.FileLabel(Work.Document.DeviceFile ?? SharedDevices.Current.LibraryFile)})" : null)</option>
 		<option value="profile">Only in this profile</option>
 	</select>
 	@if (follows)
@@ -20,11 +22,16 @@
 </div>
 <span class="d" id="device-shared">@(follows ? FollowsText
 	: twin is null ? "The library does not have this device yet."
-	: "The library has this device too. This profile does not follow it.")</span>
-@if (!follows && twin is null)
+	: LibraryText.AlsoThere(Work, Device, twin))</span>
+@if (!follows && twin is not null)
 {
-	<button class="b dv-start" id="device-save" data-menu="device-save" disabled="@(Host is null)" @onclick="FollowAsync"
-	        title="Put its names, resting positions, grouped inputs and pictures into the library, for all profiles. This profile then follows the library. Nothing changes in how it behaves.">Save to the library</button>
+	<button class="q at-start" id="device-use-library" data-menu="device-use-library" disabled="@(Host is null)" @onclick="UseAsync"
+	        title="This profile then follows the library for this device. What is missing here comes from there, and what this profile has otherwise stays. You can undo it.">Use the library</button>
+}
+else if (!follows)
+{
+	<button class="b at-start" id="device-save" data-menu="device-save" disabled="@(Host is null)" @onclick="FollowAsync"
+	        title="Put its names, resting positions, grouped inputs and pictures into the library, for all profiles. This profile then follows the library.">Save to the library</button>
 }
 
 @code {
@@ -88,8 +95,7 @@
 			});
 			if (_Asked == wanted)
 			{
-				_Others = [..reply.GetProperty("follows").EnumerateArray()
-					.Where(profile => !ProfileIds.Comparer.Equals(profile.GetProperty("profile").GetString()!, Work.ProfileId)).Select(static profile => profile.GetProperty("name").GetString()!)];
+				_Others = LibraryEdits.OthersIn(reply, Work);
 				StateHasChanged();
 			}
 		}
@@ -111,6 +117,13 @@
 		{
 			LibraryEdits.OnlyHere(Work, Device);
 		}
+	}
+
+	private Task UseAsync()
+	{
+		// The button is gone after that.
+		ModeDom.Focus(Js, "device-source");
+		return FollowAsync();
 	}
 
 	private async Task FollowAsync()

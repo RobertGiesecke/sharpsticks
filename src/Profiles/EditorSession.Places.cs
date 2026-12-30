@@ -103,7 +103,10 @@ public sealed partial class EditorSession
 		return Reply(id, static _ => { });
 	}
 
-	/// <summary>Only of profiles that still exist, so the first one is where to go on.</summary>
-	private static void WriteLastPlaces(Utf8JsonWriter json, IProfileStore store, ImmutableArray<StoredProfile> profiles) =>
-		LastPlace.Write(json, store.LastPlaces().Where(place => profiles.Any(profile => ProfileIds.Comparer.Equals(profile.Id, place.ProfileId))));
+	/// <summary>Only of profiles that still exist, so the first one is where to go on. One that can't be opened exists too.</summary>
+	private static void WriteLastPlaces(Utf8JsonWriter json, IProfileStore store, ImmutableArray<StoredProfile> profiles)
+	{
+		var known = profiles.Select(static profile => profile.Id).Concat(store.Unreadable().Select(static file => file.Id)).ToHashSet(ProfileIds.Comparer);
+		LastPlace.Write(json, store.LastPlaces().Where(place => known.Contains(place.ProfileId)));
+	}
 }

@@ -84,6 +84,16 @@ public static class SafeRead
 		}
 	}
 
+	/// <summary>The same without waiting for whoever has the file, for one that somebody keeps.</summary>
+	/// <exception cref="IOException">It can't be read.</exception>
+	/// <exception cref="UnauthorizedAccessException">As above.</exception>
+	public static string TextAtOnce(string path)
+	{
+		using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete, bufferSize: 1);
+		using var reader = new StreamReader(stream);
+		return reader.ReadToEnd();
+	}
+
 	private static string ReadNow(string path, Action<TimeSpan> wait)
 	{
 		var start = Stopwatch.GetTimestamp();
@@ -91,9 +101,7 @@ public static class SafeRead
 		{
 			try
 			{
-				using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete, bufferSize: 1);
-				using var reader = new StreamReader(stream);
-				return reader.ReadToEnd();
+				return TextAtOnce(path);
 			}
 			catch (IOException exception) when (IsInUse(exception) && Stopwatch.GetElapsedTime(start) < _Limit)
 			{

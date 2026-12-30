@@ -118,6 +118,9 @@
 	/// <summary>The simulated input, after deadzone and scale. A drag in the graph also moves it. The values of a profile that runs come first.</summary>
 	[Parameter] public double? Input { get; set; }
 
+	/// <summary>Set if the modifier is one of several steps, or inside of one: what goes into it is not what goes into the route's.</summary>
+	[Parameter] public LiveFlow? Flow { get; set; }
+
 	[CascadingParameter] public LiveValues? Values { get; set; }
 
 	private double? _LastInput;
@@ -223,7 +226,9 @@
 			return false;
 		}
 
-		var live = Values?.Of(wish.RouteId) is { IsLive: true, Scaled: { } scaled } ? scaled : (double?)null;
+		var sample = Values?.Of(wish.RouteId);
+		var live = Flow is not null ? Flow.At(sample) is var (into, _) && !double.IsNaN(into) ? into : (double?)null
+			: sample is { IsLive: true, Scaled: { } scaled } ? scaled : null;
 		var input = Math.Clamp(live ?? _Dragged, wish.From, 1.0);
 		var isSettled = !_IsContinuous || Clock.GetElapsedTime(_MovedAt) > _SettleTime;
 		if (input == _Stepped && _Moves.Count == 0 && isSettled)

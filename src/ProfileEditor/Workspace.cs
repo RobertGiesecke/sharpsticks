@@ -11,8 +11,11 @@ public sealed class WorkNotice
 	public required string Text { get; init; }
 	public required NoticeKind Kind { get; init; }
 
+	/// <summary>The change did more than the user may expect, so its notice has a button that takes it back.</summary>
+	public bool CanUndo { get; init; }
+
 	/// <summary>Null for no text.</summary>
-	public static WorkNotice? Of(string? text, NoticeKind kind = NoticeKind.Done) => text is null ? null : new() { Text = text, Kind = kind };
+	public static WorkNotice? Of(string? text, NoticeKind kind = NoticeKind.Done, bool canUndo = false) => text is null ? null : new() { Text = text, Kind = kind, CanUndo = canUndo };
 }
 
 /// <summary>
@@ -32,6 +35,9 @@ public sealed class Workspace
 		/// change it too, and that stays.
 		/// </summary>
 		public ImmutableSortedDictionary<string, DeviceDto>? Library { get; init; }
+
+		/// <summary>The step was one of all profiles, which only the app can take back: two device libraries became one. See <see cref="JoinStep.Number"/>.</summary>
+		public int? Join { get; init; }
 	}
 
 	private readonly List<UndoStep> _Undo = [];
@@ -66,6 +72,9 @@ public sealed class Workspace
 
 	/// <summary>Undo has reached the step that made the branch of the <see cref="Conflict"/>. Only the app can take it back.</summary>
 	public event Action? ConflictUndone;
+
+	/// <summary>Undo has reached the step that joined two device libraries, with its number. Only the app can take it back, for all profiles.</summary>
+	public event Action<int>? JoinUndone;
 
 	/// <summary>Of a branch that doesn't run it is always 0.</summary>
 	public int Revision { get; private set; }
@@ -144,13 +153,14 @@ public sealed class Workspace
 	public string UndoText => _Undo switch
 	{
 		[.., { IsBranch: true }] => "Undo the new branch, and take the values from the other window",
+		[.., { Join: not null }] => "Undo the one device library, for all profiles",
 		[.., { IsForeign: true }] => "Undo the last change, made in another window",
 		_ => "Undo the last change",
 	};
 	public string RedoText => _Redo is [.., { IsForeign: true }] ? "Redo the change made in another window" : "Redo";
 
 	/// <summary>What the button would do now. Null if there is nothing to do, or only the app can do it. It is worked out each time.</summary>
-	public UndoneStep? Next(bool isRedo) => (isRedo ? _Redo : _Undo) is [.., { IsBranch: false } step]
+	public UndoneStep? Next(bool isRedo) => (isRedo ? _Redo : _Undo) is [.., { IsBranch: false, Join: null } step]
 		? new() { Before = Document, After = Reach(step, out _), IsRedo = isRedo, IsForeign = step.IsForeign }
 		: null;
 
@@ -218,13 +228,14 @@ public sealed class Workspace
 	/// <param name="key">Changes in a row with the same key are one step for undo, such as one drag.</param>
 	/// <param name="describe">Gets the profile before and after, and returns the <see cref="Notice"/>.</param>
 	/// <param name="asks">The notice is about new problems, so it is shown with a button that leads to their list.</param>
+	/// <param name="canUndo">See <see cref="WorkNotice.CanUndo"/>.</param>
 	public void Edit(Func<ProfileDocument, ProfileDocument> change, string? key = null, Func<ProfileDocument, ProfileDocument, string?>? describe = null,
-		bool asks = false)
+		bool asks = false, bool canUndo = false)
 	{
 		var next = change(Document);
 		if (!ReferenceEquals(next, Document))
 		{
-			Edit(SharedDevices.Current.Settle(Document, next), key, describe, asks);
+			Edit(SharedDevices.Current.Settle(Document, next), key, describe, asks, canUndo);
 		}
 	}
 
@@ -233,20 +244,23 @@ public sealed class Workspace
 	/// Nothing happens in a profile that follows no library.
 	/// </summary>
 	/// <param name="change">Gets the devices of the library and what the profile has itself. See <see cref="DeviceLibrary"/>.</param>
+	/// <param name="canUndo">See <see cref="WorkNotice.CanUndo"/>.</param>
 	public void EditLibrary(Func<ImmutableSortedDictionary<string, DeviceDto>, ImmutableSortedDictionary<string, DeviceDto>, LibraryAndOwn> change,
-		Func<ProfileDocument, ProfileDocument, string?>? describe = null, bool asks = false) =>
+		Func<ProfileDocument, ProfileDocument, string?>? describe = null, bool asks = false, bool canUndo = false) =>
 		EditStored((profile, library) =>
 		{
 			var now = change(library, profile.Devices!);
 			return (ReferenceEquals(now.Own, profile.Devices) ? profile : profile with { Devices = now.Own }, now.Library);
-		}, describe, asks);
+		}, describe, asks, canUndo: canUndo);
 
 	/// <summary>The same for a change that is also one of the rest of the profile, such as a device that gets the id that the library has for it.</summary>
 	/// <param name="change">Gets the profile as it is stored, so its devices are only what it has itself, and the library. It returns both.</param>
 	/// <param name="library">For a profile that follows none yet, and does after this.</param>
+	/// <param name="canUndo">See <see cref="WorkNotice.CanUndo"/>.</param>
 	public void EditStored(
 		Func<ProfileDocument, ImmutableSortedDictionary<string, DeviceDto>, (ProfileDocument Profile, ImmutableSortedDictionary<string, DeviceDto> Library)> change,
-		Func<ProfileDocument, ProfileDocument, string?>? describe = null, bool asks = false, ImmutableSortedDictionary<string, DeviceDto>? library = null)
+		Func<ProfileDocument, ProfileDocument, string?>? describe = null, bool asks = false, ImmutableSortedDictionary<string, DeviceDto>? library = null,
+		bool canUndo = false)
 	{
 		if ((Document.DeviceFile is null ? library : Document.Followed?.Library) is not { } known)
 		{
@@ -257,19 +271,19 @@ public sealed class Workspace
 		var (next, now) = change(stored, known);
 		if (!ReferenceEquals(next, stored) || !ReferenceEquals(now, known))
 		{
-			Edit(FollowedDevices.Of(next, now), null, describe, asks);
+			Edit(FollowedDevices.Of(next, now), null, describe, asks, canUndo);
 		}
 	}
 
 	/// <summary>Counts what the user has changed here. Undo, and what comes from elsewhere, doesn't count.</summary>
 	public int Edits { get; private set; }
 
-	private void Edit(ProfileDocument next, string? key, Func<ProfileDocument, ProfileDocument, string?>? describe, bool asks)
+	private void Edit(ProfileDocument next, string? key, Func<ProfileDocument, ProfileDocument, string?>? describe, bool asks, bool canUndo = false)
 	{
 		Edits++;
 		Undone = null;
 		next = ZoneLinks.Follow(Document, next, Kinds);
-		Notice = WorkNotice.Of(describe?.Invoke(Document, next), asks ? NoticeKind.Ask : NoticeKind.Done);
+		Notice = WorkNotice.Of(describe?.Invoke(Document, next), asks ? NoticeKind.Ask : NoticeKind.Done, canUndo);
 		if (key is null || key != _LastKey)
 		{
 			_Undo.Add(new(Document, IsForeign: false));
@@ -310,6 +324,12 @@ public sealed class Workspace
 	{
 		var before = Document;
 		Document = FollowedDevices.Of(before, library);
+		if (!SharedDevices.IsSame(before.Followed?.Library, library))
+		{
+			// What it said was about the library before.
+			Notice = null;
+		}
+
 		if (!keepsApplied && FollowedDevices.IsSameFile(_Applied, before))
 		{
 			var isStored = ReferenceEquals(_Stored, _Applied);
@@ -372,6 +392,13 @@ public sealed class Workspace
 		if (step.IsBranch)
 		{
 			ConflictUndone?.Invoke();
+			return;
+		}
+
+		if (step.Join is { } join)
+		{
+			// Without the others, this profile would follow another library than they do.
+			JoinUndone?.Invoke(join);
 			return;
 		}
 
@@ -526,7 +553,8 @@ public sealed class Workspace
 	/// <param name="next">The profile with its changes that aren't applied.</param>
 	/// <param name="applied">The profile without them and its revision, if that is new.</param>
 	/// <param name="notice">What the user couldn't see happen. Edits come in all the time and need none.</param>
-	public void Adopt(ProfileDocument next, (int Revision, ProfileDocument Document)? applied = null, string? notice = null)
+	/// <param name="join">It is a part of a step of all profiles.</param>
+	public void Adopt(ProfileDocument next, (int Revision, ProfileDocument Document)? applied = null, string? notice = null, JoinStep? join = null)
 	{
 		next = SharedDevices.Current.Settle(Document, next);
 		KeepMemory(next);
@@ -539,7 +567,17 @@ public sealed class Workspace
 		{
 			var selected = RouteId;
 			var rows = selected is null ? [] : ModeRoutes.For(this);
-			_Undo.Add(new(Document, IsForeign: true) { Library = next.Followed?.Library });
+			// A page that has missed the event finds the state before the joining.
+			var joined = join is { IsUndone: true } ? _Undo.FindIndex(step => step.Join == join.Number) : _Undo.FindLastIndex(step => step.Join is not null && IsNext(step.Document));
+			if (join is { IsUndone: true } || joined >= 0)
+			{
+				ForgetJoin(joined, next, text);
+			}
+			else
+			{
+				_Undo.Add(new(Document, IsForeign: true) { Library = next.Followed?.Library, Join = join?.Number });
+			}
+
 			_Redo.Clear();
 			Step = Step is null ? null : CustomSteps.Follow(Document, next, Step);
 			Document = next;
@@ -576,6 +614,44 @@ public sealed class Workspace
 		Changed?.Invoke();
 
 		bool IsNext(ProfileDocument other) => ReferenceEquals(other, next) || ProfileJson.Write(other) == text;
+	}
+
+	/// <summary>
+	/// The app has taken the joining back. Undo goes on with what was done before it. No step may lead to a state with the one library
+	/// again: then only this profile would follow it.
+	/// </summary>
+	/// <param name="at">The step of the joining. Negative if this profile was opened after it.</param>
+	/// <param name="text">The one of <paramref name="next"/>.</param>
+	private void ForgetJoin(int at, ProfileDocument next, string text)
+	{
+		var before = at < 0 ? next : _Undo[at].Document;
+		_Undo.RemoveRange(Math.Max(at, 0), _Undo.Count - Math.Max(at, 0));
+		if (ProfileJson.Write(before) != text)
+		{
+			// What was edited here since then, and the app didn't have yet.
+			_Undo.Add(new(before, IsForeign: false) { Library = next.Followed?.Library });
+		}
+	}
+
+	/// <summary>
+	/// The app doesn't take the joining back. Undo must get past it, but a step from before it holds the whole profile with the devices
+	/// of the other library, so those can't be undone either. Nothing happens if something was edited since: Undo comes to that first.
+	/// </summary>
+	/// <param name="number">See <see cref="JoinedLibraries.Number"/>.</param>
+	/// <returns>Whether there were changes before it.</returns>
+	public bool GiveUpJoin(int number)
+	{
+		if (_Undo is not [.., { Join: { } join }] || join != number)
+		{
+			return false;
+		}
+
+		var hasEarlier = _Undo.Count > 1;
+		_Undo.Clear();
+		_LastKey = null;
+		FindApplied();
+		Changed?.Invoke();
+		return hasEarlier;
 	}
 
 	/// <summary>The route that comes after one that is gone, or else the one before it.</summary>
@@ -957,14 +1033,30 @@ public static class RouteModifier
 	{
 		null => "Linear",
 		CurveDto curve => curve.Name ?? Shape(curve),
-		CurveReferenceDto reference => document.Curves?.GetValueOrDefault(reference.Curve)?.Name ?? reference.Curve,
+		// Without a name of its own a shared modifier is described like any other, not by its id. One that only leads to
+		// another could lead back to itself.
+		CurveReferenceDto reference => document.Curves?.GetValueOrDefault(reference.Curve) switch
+		{
+			null => "Missing curve",
+			{ Name: { } name } => name,
+			CurveReferenceDto => "Shared curve",
+			ModifierChainDto chain when chain.Steps.OrEmpty().Length == 1 => "Shared curve",
+			var shared => Shape(document, shared),
+		},
 		BlendedCurveDto => "Blended",
 		WhenPressedDto or AxisValueDto => ModifierStages.Name(document, modifier, new(document)),
-		ModifierChainDto chain => chain.Name ?? Steps(chain, step => Shape(document, step)),
+		ModifierChainDto chain => chain.Name ?? Steps(chain, step => Part(document, step)),
 		CustomModifierDto custom => custom.Name ?? CustomText.Name(custom.Type),
 		IUnsupportedDto => "Not supported",
 		_ => string.Empty,
 	};
+
+	/// <summary>The two sides of a blend, such as "Stick + Precision".</summary>
+	internal static string Sides(ProfileDocument document, BlendedCurveDto blend) => $"{Part(document, blend.Normal)} + {Part(document, blend.Precision)}";
+
+	/// <summary>One of the modifiers inside another.</summary>
+	private static string Part(ProfileDocument document, ModifierDto? modifier) =>
+		Count(document, modifier) ?? (modifier is BlendedCurveDto blend ? Sides(document, blend) : Shape(document, modifier));
 
 	/// <summary>Several modifiers in a few words: "Stick, then Soft center", and from three steps on "Stick, then 2 more".</summary>
 	internal static string Steps(ModifierChainDto chain, Func<ModifierDto, string> name) => chain.Steps.OrEmpty() switch
@@ -975,8 +1067,21 @@ public static class RouteModifier
 		[var first, .. var others] => string.Create(CultureInfo.InvariantCulture, $"{name(first)}, then {others.Length} more"),
 	};
 
-	private static string Shape(CurveDto curve) =>
-		(curve.Exponent ?? 1.0) == 1.0 && (curve.Saturation ?? 1.0) == 1.0 && (curve.Max ?? 1.0) == 1.0
-			? "Linear"
-			: $"Curve {curve.Exponent ?? 1.0:0.##}";
+	/// <summary>
+	/// "2 steps" for a list without a name inside another modifier. With the steps themselves, nobody could tell which of them
+	/// are still inside.
+	/// </summary>
+	/// <returns>Null if it is something else.</returns>
+	internal static string? Count(ProfileDocument document, ModifierDto? modifier) =>
+		SharedModifiers.Resolve(document, modifier) is ModifierChainDto { Name: null } chain && chain.Steps.OrEmpty().Length is > 1 and var count
+			? string.Create(CultureInfo.InvariantCulture, $"{count} steps")
+			: null;
+
+	/// <summary>What differs from a straight line, the first two of it.</summary>
+	private static string Shape(CurveDto curve) => CardFacts.Differences(curve) switch
+	{
+		[] => "Linear",
+		[var first, var second, _, ..] => $"{first}, {second} and more",
+		var all => string.Join(", ", all),
+	};
 }

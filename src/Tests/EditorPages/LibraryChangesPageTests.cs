@@ -23,6 +23,67 @@ public sealed class LibraryChangesPageTests
 		await page.UntilAsync(() => page.Has("[data-about='deviceFile.routes']"));
 		Assert.Equal("1 route in Training now behaves differently, because an axis rests elsewhere in the library.", page.Text("[data-about='deviceFile.routes'] .toast-text"));
 		Assert.Equal(NeutralKind.Min, page.Host.Library["pedals"].Axes!["z"].Neutral!.Kind);
+
+		// Another name changes nothing of that. Undo does.
+		await page.EnterAsync("#device-name", "Feet");
+		await page.UntilAsync(() => page.Host.Library["pedals"].Name == "Feet");
+		Assert.True(page.Has("[data-about='deviceFile.routes']"));
+		await page.PressAsync("Ctrl+z");
+		await page.PressAsync("Ctrl+z");
+		await page.UntilAsync(() => page.Host.Library["pedals"].Axes!["z"].Neutral?.Kind != NeutralKind.Min);
+		await page.PassAsync(1000);
+		Assert.False(page.Has("[data-about='deviceFile.routes']"));
+
+		// It is so again.
+		await page.PressAsync("Ctrl+y");
+		await page.UntilAsync(() => page.Has("[data-about='deviceFile.routes']"));
+	}
+
+	[Fact]
+	public async Task ALeverThatRestsElsewhere_ChangesTheRoutesThatShareItsBlend()
+	{
+		const string all = """{ "left": {}, "right": {}, "pedals": {} }""";
+		await using var page = await OpenAsync(Following(all), WithSharedBlend(Following(all, "Racing")));
+		await page.OpenProfileAsync("Flight");
+		await page.ClickAsync("#tab-devices");
+		await SelectAsync(page, "Left stick");
+
+		await page.ChooseAsync($"#{ProblemField.RestId("left", "Slider1")}", "Unsigned, 0 to 1");
+		await page.UntilAsync(() => page.Has("[data-about='deviceFile.routes']"));
+		Assert.Equal("3 routes in Racing now behave differently, because an axis rests elsewhere in the library.", page.Text("[data-about='deviceFile.routes'] .toast-text"));
+	}
+
+	[Fact]
+	public async Task UseTheLibrary_SaysWhatALeverInASharedBlendDoes()
+	{
+		var mine = WithSharedBlend(EditorProfiles.Change("Mine") with { Devices = Library });
+		await using var page = await EditorPage.OpenAsync(new EditorHost(mine).WithLibrary(LibraryWithLever));
+		await page.ClickAsync("#tab-devices");
+		await SelectAsync(page, "Left stick");
+
+		await page.ClickAsync("#device-use-library");
+		await page.UntilAsync(() => page.Has(".toast[data-about=change]"));
+		Assert.Equal("3 routes now behave differently.", Assert.Single(page.All(".toast .toast-text")).Text);
+
+		await page.ClickAsync(".toast[data-about=change] .b");
+		await page.UntilAsync(() => Source(page) == "Only in this profile");
+		Assert.False(page.Has(".toast[data-about=change]"));
+	}
+
+	/// <summary>The notice has an Undo of its own, but that isn't the only way back.</summary>
+	[Fact]
+	public async Task UseTheLibrary_IsNotSaidAnymore_AfterCtrlZ()
+	{
+		var mine = WithSharedBlend(EditorProfiles.Change("Mine") with { Devices = Library });
+		await using var page = await EditorPage.OpenAsync(new EditorHost(mine).WithLibrary(LibraryWithLever));
+		await page.ClickAsync("#tab-devices");
+		await SelectAsync(page, "Left stick");
+		await page.ClickAsync("#device-use-library");
+		await page.UntilAsync(() => page.Has(".toast[data-about=change]"));
+
+		await page.PressAsync("Ctrl+z");
+		await page.UntilAsync(() => Source(page) == "Only in this profile");
+		Assert.False(page.Has(".toast[data-about=change]"));
 	}
 
 	[Fact]

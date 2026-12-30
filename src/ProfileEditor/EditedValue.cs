@@ -81,6 +81,8 @@ public static class EditedValue
 			"p-scale" => ["routes", route.Id, "scale"],
 			"p-offset" => ["routes", route.Id, "offset"],
 			"p-sensitivity" => ["routes", route.Id, "sensitivity"],
+			// The steps of a list have no ids either.
+			_ when elementId.Contains(ModifierStages.StepKey, StringComparison.Ordinal) && ModifierStages.Resolve(document, RouteModifier.Get(route)).Modifier is ModifierChainDto => [..Modifier(route), "steps"],
 			_ => route is ZonesRouteDto zones ? Zone(zones, elementId) : [],
 		};
 

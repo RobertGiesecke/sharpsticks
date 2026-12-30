@@ -1,6 +1,6 @@
 @* The label of a group of inputs on a device picture: its name, then a line for each part with its symbol and what it does. *@
 @implements IDisposable
-<div class="pz-label pz-rows @(Placed.IsLeft ? "left" : null) @(Placed.IsShown ? "shown" : null)" data-menu-of="label" data-group="@GroupId" style="@Style" title="@(IsEditing ? PictureLabels.DragTip(Placed.Rect.Width, Name) : null)"
+<div class="pz-label pz-rows @(Placed.IsLeft ? "left" : null) @(Placed.IsShown ? "shown" : Placed.HasOwn ? null : "loose")" data-menu-of="label" data-group="@GroupId" style="@Style" title="@(IsEditing ? PictureLabels.DragTip(Placed.Rect.Width, Name) : null)"
      @oncontextmenu="() => OnMenu.InvokeAsync()" @onpointerdown="args => OnDown.InvokeAsync((args, null))" @onpointerdown:stopPropagation="true">
 	<CardText Of="@(IsEditing ? null : Subject)" Class="pz-name">@Name</CardText>
 	@for (var number = 0; number < Rows.Length; number++)

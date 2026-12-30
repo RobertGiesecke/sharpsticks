@@ -60,6 +60,9 @@ public sealed record EditorServices
 	/// <summary>Shows a folder of this PC in its file manager. Throws if that doesn't work.</summary>
 	public Action<string>? ShowFolder { get; init; }
 
+	/// <summary>Shows a file of this PC in its file manager, and selects it there if that is possible. It is never opened. Throws if that doesn't work.</summary>
+	public Action<string>? ShowFile { get; init; }
+
 	/// <summary>How many bytes a picture of a device has, by the name of its file. Null for one that isn't here.</summary>
 	public Func<string, long?>? PictureSize { get; init; }
 

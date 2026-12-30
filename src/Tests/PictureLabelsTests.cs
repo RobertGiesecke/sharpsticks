@@ -30,6 +30,28 @@ public sealed class PictureLabelsTests
 		}
 	}
 
+	/// <summary>One after the other, as when each input is pressed.</summary>
+	/// <returns>How many there are.</returns>
+	private static int AssertThoseThatComeUpCoverNothing(PictureLabels placed, (double Width, double Height) view)
+	{
+		var count = 0;
+		for (var index = 0; index < placed.Labels.Length; index++)
+		{
+			var label = placed.Labels[index];
+			if (label is { IsShown: true } or { HasPlace: false })
+			{
+				continue;
+			}
+
+			count++;
+			Assert.True(label.Rect is { X: >= 0.0, Y: >= PictureLabels.Top - 0.01 } && label.Rect.Right <= view.Width && label.Rect.Bottom <= view.Height, $"{label.Rect} is outside of {view}");
+			Assert.DoesNotContain(placed.Labels, other => other.Zone.Overlaps(label.Rect));
+			Assert.DoesNotContain(placed.Labels.Where((_, other) => other != index), other => other.HasOwn && other.Rect.Overlaps(label.Rect));
+		}
+
+		return count;
+	}
+
 	[Theory]
 	[InlineData(740.0, 250.0)]
 	[InlineData(460.0, 250.0)]
@@ -47,6 +69,7 @@ public sealed class PictureLabelsTests
 				var labels = Enumerable.Range(0, 40).Select(index => Label($"z{index}", random.NextDouble() * 0.95, random.NextDouble() * 0.95, 30.0 + random.NextDouble() * 200.0, index % 3 == 0)).ToArray();
 				var placed = PictureLabels.Place((width, height), ratio, labels, LabelsShown.All);
 				AssertNothingIsCovered(placed, (width, height));
+				AssertThoseThatComeUpCoverNothing(placed, (width, height));
 				Assert.DoesNotContain(placed.Labels, label => label.IsShown && label.Rect.Overlaps(placed.Picture));
 				Assert.Equal(40, placed.Labels.Count(static label => label.IsShown) + placed.Hidden);
 
@@ -365,6 +388,74 @@ public sealed class PictureLabelsTests
 
 		// Each one still has a place, for when its zone is pointed at.
 		Assert.All(placed.Labels, static label => Assert.True(label.Rect is { Width: > 0.0, Y: >= PictureLabels.Top - 0.01 } && label.Rect.Bottom <= 250.0));
+	}
+
+	/// <summary>A label without room comes up when its zone is pointed at, selected or pressed. It must not cover one that can be read all the time.</summary>
+	[Theory]
+	[InlineData(740.0, 248.0)]
+	[InlineData(640.0, 248.0)]
+	[InlineData(490.0, 420.0)]
+	[InlineData(740.0, 120.0)]
+	public void ALabelThatComesUp_CoversNoOther(double width, double height)
+	{
+		var random = new Random(7);
+		var hidden = 0;
+		foreach (var shown in (LabelsShown[])[LabelsShown.All, LabelsShown.Routed])
+		{
+			for (var round = 0; round < 60; round++)
+			{
+				// Hats with a line for each direction, which fill the columns, and buttons between them.
+				var labels = Enumerable.Range(0, 14).Select(index => Label($"z{index}", random.NextDouble() * 0.9, random.NextDouble() * 0.9, 60.0 + random.NextDouble() * 60.0, index % 3 == 0) with
+				{
+					Height = index % 4 == 0 ? 80.0 : 28.0, HasSigns = index % 4 == 0,
+				}).ToArray();
+				var placed = PictureLabels.Place((width, height), 1.1, labels, shown);
+				AssertNothingIsCovered(placed, (width, height));
+				hidden += AssertThoseThatComeUpCoverNothing(placed, (width, height));
+			}
+		}
+
+		Assert.True(hidden > 100);
+	}
+
+	/// <summary>Groups with one of five lines shown: all of them and one more come up at the same place if that covers nothing, and nothing else is moved.</summary>
+	[Theory]
+	[InlineData(740.0, 248.0)]
+	[InlineData(490.0, 420.0)]
+	[InlineData(740.0, 120.0)]
+	[InlineData(300.0, 420.0)]
+	public void ALabelWithMoreLines_CoversNoOther_AndMovesNone(double width, double height)
+	{
+		var random = new Random(9);
+		var (atPlace, count) = (0, 0);
+		for (var round = 0; round < 60; round++)
+		{
+			var labels = Enumerable.Range(0, 12).Select(index => Label($"z{index}", random.NextDouble() * 0.9, random.NextDouble() * 0.9, 60.0 + random.NextDouble() * 40.0, index < 4) with { HasSigns = index < 4 }).ToArray();
+			var withMore = labels.Select(static label => !label.IsRouted ? label : label with { Variants = [label with { Height = 80.0, Width = label.Width + 20.0 }, label with { Height = 41.0 }] }).ToArray();
+			var placed = PictureLabels.Place((width, height), 1.1, withMore, LabelsShown.Routed);
+			AssertNothingIsCovered(placed, (width, height));
+			if (width > 400.0)
+			{
+				Assert.Equal(PictureLabels.Place((width, height), 1.1, labels, LabelsShown.Routed).Labels.Where(static label => label.IsShown).Select(static label => label.Rect),
+					placed.Labels.Where(static label => label.IsShown).Select(static label => label.Rect));
+			}
+
+			for (var index = 0; index < placed.Labels.Length; index++)
+			{
+				foreach (var more in placed.Labels[index].Variants.Where(static more => more.HasPlace))
+				{
+					count++;
+					atPlace += placed.Labels[index].IsShown && more.Rect.Overlaps(placed.Labels[index].Rect) ? 1 : 0;
+					Assert.False(more.IsShown);
+					Assert.True(more.Rect is { X: >= 0.0, Y: >= PictureLabels.Top - 0.01 } && more.Rect.Right <= width && more.Rect.Bottom <= height);
+					Assert.DoesNotContain(placed.Labels, other => other.Zone.Overlaps(more.Rect));
+					Assert.DoesNotContain(placed.Labels.Where((_, other) => other != index), other => other.HasOwn && other.Rect.Overlaps(more.Rect));
+				}
+			}
+		}
+
+		Assert.True(count > 100);
+		Assert.True(width < 400.0 || height < 200.0 || atPlace > 300, $"{atPlace} of {count}");
 	}
 
 	[Fact]

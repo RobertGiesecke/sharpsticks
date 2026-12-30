@@ -11,8 +11,8 @@ using System.Text.Json;
 namespace SharpSticks.App;
 
 /// <summary>
-/// Serves the editor page to a browser on this PC and answers it over a WebSocket. HttpListener
-/// instead of Kestrel keeps the exe small. Without an address, there are a new port and a new key for this run.
+/// Serves the editor page to a browser on this PC and answers it over a WebSocket. A small server of our own
+/// (<see cref="PageConnection"/>) instead of Kestrel keeps the exe small. Without an address, there are a new port and a new key for this run.
 /// </summary>
 internal sealed class EditorServer(string root, IProfileStore store, IProfileControl? control = null, EditorServices? services = null, PictureFiles? pictures = null, EditorAddress? address = null)
 	: IDisposable
@@ -23,7 +23,7 @@ internal sealed class EditorServer(string root, IProfileStore store, IProfileCon
 	// One for all connections: the open editors find each other through it.
 	private readonly EditorServices _Services = services ?? new();
 	private readonly Lock _Gate = new();
-	private HttpListener? _Listener;
+	private PageListener? _Listener;
 	private int _Port;
 
 	/// <summary>Next to the exe; another folder helps while working on the page.</summary>
@@ -34,6 +34,12 @@ internal sealed class EditorServer(string root, IProfileStore store, IProfileCon
 
 	/// <summary>False when the exe was published without the page.</summary>
 	public bool IsAvailable => File.Exists(Path.Combine(_Root, "index.html"));
+
+	/// <summary>How long a browser may take.</summary>
+	internal PageTimes Times { get; init; } = new();
+
+	/// <summary>See <see cref="PageListener.MaxConnections"/>.</summary>
+	internal int MaxConnections { get; init; } = PageListener.MaxConnections;
 
 	private string Authority => $"localhost:{_Port}";
 
@@ -57,8 +63,8 @@ internal sealed class EditorServer(string root, IProfileStore store, IProfileCon
 			}
 
 			(_Listener, _Port) = Listen();
+			_ = _Listener.Serve(ServeAsync);
 			Packages?.RemoveOld();
-			_ = AcceptAsync(_Listener);
 		}
 
 		Started?.Invoke();
@@ -77,7 +83,7 @@ internal sealed class EditorServer(string root, IProfileStore store, IProfileCon
 	{
 		lock (_Gate)
 		{
-			_Listener?.Close();
+			_Listener?.Dispose();
 			_Listener = null;
 		}
 	}
@@ -97,7 +103,7 @@ internal sealed class EditorServer(string root, IProfileStore store, IProfileCon
 		{
 			Start();
 		}
-		catch (HttpListenerException)
+		catch (SocketException)
 		{
 			// Opening it from the icon tries again.
 		}
@@ -107,7 +113,7 @@ internal sealed class EditorServer(string root, IProfileStore store, IProfileCon
 	private const int FirstPort = 20000;
 	private const int LastPort = 32767;
 
-	private (HttpListener Listener, int Port) Listen()
+	private (PageListener Listener, int Port) Listen()
 	{
 		if (_Address.Port is > 0 and var kept)
 		{
@@ -142,19 +148,14 @@ internal sealed class EditorServer(string root, IProfileStore store, IProfileCon
 	}
 
 	/// <returns>Null if the port can't be used.</returns>
-	private static HttpListener? TryListen(int port, bool isLast = false)
+	private PageListener? TryListen(int port, bool isLast = false)
 	{
-		var listener = new HttpListener();
-		// "localhost" needs neither administrator rights nor a URL reservation on Windows.
-		listener.Prefixes.Add($"http://localhost:{port}/");
 		try
 		{
-			listener.Start();
-			return listener;
+			return PageListener.Start(port, MaxConnections);
 		}
-		catch (HttpListenerException) when (!isLast)
+		catch (SocketException) when (!isLast)
 		{
-			listener.Close();
 			return null;
 		}
 	}
@@ -179,80 +180,66 @@ internal sealed class EditorServer(string root, IProfileStore store, IProfileCon
 		return ((IPEndPoint)probe.LocalEndpoint).Port;
 	}
 
-	private async Task AcceptAsync(HttpListener listener)
-	{
-		while (listener.IsListening)
-		{
-			HttpListenerContext context;
-			try
-			{
-				context = await listener.GetContextAsync().ConfigureAwait(false);
-			}
-			catch (Exception exception) when (exception is HttpListenerException or ObjectDisposedException or InvalidOperationException)
-			{
-				return;
-			}
-
-			_ = Task.Run(() => HandleAsync(context));
-		}
-	}
-
-	private async Task HandleAsync(HttpListenerContext context)
+	/// <summary>Answers one browser until it closes the connection.</summary>
+	private async Task ServeAsync(PageGuest guest)
 	{
 		try
 		{
-			var request = context.Request;
-
-			// A page from elsewhere can make the browser call this port under another name (DNS rebinding).
-			if (!string.Equals(request.Headers["Host"], Authority, StringComparison.OrdinalIgnoreCase))
+			guest.Socket.NoDelay = true;
+			using var connection = new PageConnection(guest, Times);
+			while (await connection.NextAsync().ConfigureAwait(false))
 			{
-				Refuse(context, HttpStatusCode.Forbidden);
-				return;
+				await HandleAsync(connection, guest).ConfigureAwait(false);
 			}
-
-			if (request.Url!.AbsolutePath == "/ws")
-			{
-				// Browsers always send Origin with a WebSocket, so a missing one is not a browser.
-				if (!request.IsWebSocketRequest || request.Headers["Origin"] != $"http://{Authority}")
-				{
-					Refuse(context, HttpStatusCode.Forbidden);
-					return;
-				}
-
-				var socket = (await context.AcceptWebSocketAsync(null).ConfigureAwait(false)).WebSocket;
-				using (socket)
-				{
-					await TalkAsync(socket).ConfigureAwait(false);
-				}
-
-				return;
-			}
-
-			if (request.Url.AbsolutePath == PicturesPath || request.Url.AbsolutePath.StartsWith(PicturesPath + "/", StringComparison.Ordinal))
-			{
-				await HandlePictureAsync(context).ConfigureAwait(false);
-				return;
-			}
-
-			if (request.Url.AbsolutePath == PackagesPath)
-			{
-				await HandlePackageAsync(context).ConfigureAwait(false);
-				return;
-			}
-
-			if (request.HttpMethod is not ("GET" or "HEAD"))
-			{
-				Refuse(context, HttpStatusCode.MethodNotAllowed);
-				return;
-			}
-
-			await SendFileAsync(context).ConfigureAwait(false);
 		}
-		catch (Exception exception) when (exception is HttpListenerException or WebSocketException or IOException or ObjectDisposedException)
+		catch (Exception exception) when (exception is SocketException or WebSocketException or IOException or ObjectDisposedException or OperationCanceledException)
 		{
-			// The browser went away.
-			context.Response.Abort();
+			// The browser went away, or takes too long.
 		}
+	}
+
+	private async Task HandleAsync(PageConnection request, PageGuest guest)
+	{
+		// A page from elsewhere can make the browser call this port under another name (DNS rebinding).
+		if (!string.Equals(request["Host"], Authority, StringComparison.OrdinalIgnoreCase))
+		{
+			await request.RefuseAsync().ConfigureAwait(false);
+			return;
+		}
+
+		if (request.Path == "/ws")
+		{
+			// Browsers always send Origin with a WebSocket, so a missing one is not a browser.
+			if (!request.IsWebSocketRequest || request["Origin"] != $"http://{Authority}")
+			{
+				await request.RefuseAsync().ConfigureAwait(false);
+				return;
+			}
+
+			using var socket = await request.AcceptWebSocketAsync().ConfigureAwait(false);
+			await TalkAsync(socket, () => guest.IsKnown = true).ConfigureAwait(false);
+			return;
+		}
+
+		if (request.Path == PicturesPath || request.Path.StartsWith(PicturesPath + "/", StringComparison.Ordinal))
+		{
+			await HandlePictureAsync(request).ConfigureAwait(false);
+			return;
+		}
+
+		if (request.Path == PackagesPath)
+		{
+			await HandlePackageAsync(request).ConfigureAwait(false);
+			return;
+		}
+
+		if (request.Method is not ("GET" or "HEAD"))
+		{
+			await request.AnswerAsync(HttpStatusCode.MethodNotAllowed).ConfigureAwait(false);
+			return;
+		}
+
+		await SendFileAsync(request).ConfigureAwait(false);
 	}
 
 	/// <summary>Where the page gets the pictures of devices from, and sends new ones to.</summary>
@@ -262,55 +249,51 @@ internal sealed class EditorServer(string root, IProfileStore store, IProfileCon
 	/// The pictures are the user's own photos, so they need the token as everything else does. It comes in a header,
 	/// which only the page itself can set: an address with the token in it would end up in the page's markup.
 	/// </summary>
-	private async Task HandlePictureAsync(HttpListenerContext context)
+	private async Task HandlePictureAsync(PageConnection request)
 	{
-		var request = context.Request;
 		if (pictures is null || !IsFromPage(request))
 		{
-			Refuse(context, HttpStatusCode.Forbidden);
+			await request.RefuseAsync().ConfigureAwait(false);
 			return;
 		}
 
-		var response = context.Response;
-		response.Headers["X-Content-Type-Options"] = "nosniff";
-		var name = request.Url!.AbsolutePath.Length > PicturesPath.Length ? request.Url.AbsolutePath[(PicturesPath.Length + 1)..] : string.Empty;
-		switch (request.HttpMethod)
+		request.Answer["X-Content-Type-Options"] = "nosniff";
+		var name = request.Path.Length > PicturesPath.Length ? request.Path[(PicturesPath.Length + 1)..] : string.Empty;
+		switch (request.Method)
 		{
 			case "GET" when pictures.Find(name) is { } path:
-				response.ContentType = PictureFiles.ContentType(name);
+				request.Answer["Content-Type"] = PictureFiles.ContentType(name);
 				// The name says what is in it, so it never changes.
-				response.Headers["Cache-Control"] = "private, max-age=31536000, immutable";
+				request.Answer["Cache-Control"] = "private, max-age=31536000, immutable";
 				// So that a cache never answers a request that comes without the token.
-				response.Headers["Vary"] = "Authorization";
+				request.Answer["Vary"] = "Authorization";
 				await using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete))
 				{
-					response.ContentLength64 = stream.Length;
-					await stream.CopyToAsync(response.OutputStream).ConfigureAwait(false);
+					await request.AnswerAsync(HttpStatusCode.OK, stream).ConfigureAwait(false);
 				}
 
-				response.Close();
 				break;
 			case "GET":
-				Refuse(context, HttpStatusCode.NotFound);
+				await request.AnswerAsync(HttpStatusCode.NotFound).ConfigureAwait(false);
 				break;
 			case "POST" when name.Length == 0:
-				var (stored, refusal) = request.ContentLength64 is > 0 and <= DevicePictures.MaxBytes
+				var (stored, refusal) = request.ContentLength is > 0 and <= DevicePictures.MaxBytes
 					? pictures.Save(await ReadBodyAsync(request).ConfigureAwait(false))
-					: pictures.Save(new byte[request.ContentLength64 > 0 ? DevicePictures.MaxBytes + 1 : 0]);
-				await AnswerAsync(response, stored, refusal).ConfigureAwait(false);
+					: pictures.Save(new byte[request.ContentLength > 0 ? DevicePictures.MaxBytes + 1 : 0]);
+				await AnswerAsync(request, stored, refusal).ConfigureAwait(false);
 				break;
 			default:
-				Refuse(context, HttpStatusCode.MethodNotAllowed);
+				await request.AnswerAsync(HttpStatusCode.MethodNotAllowed).ConfigureAwait(false);
 				break;
 		}
 	}
 
 	/// <summary>The request has the token. Compared in constant time, as in hello. A page from elsewhere can't set the header, and is refused by its origin anyway.</summary>
-	private bool IsFromPage(HttpListenerRequest request)
+	private bool IsFromPage(PageConnection request)
 	{
-		var given = request.Headers["Authorization"] is { } header && header.StartsWith("Bearer ", StringComparison.Ordinal) ? header["Bearer ".Length..] : string.Empty;
+		var given = request["Authorization"] is { } header && header.StartsWith("Bearer ", StringComparison.Ordinal) ? header["Bearer ".Length..] : string.Empty;
 		return CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(given), Encoding.UTF8.GetBytes(_Address.Current))
-		       && (request.Headers["Origin"] is not { } origin || origin == $"http://{Authority}");
+		       && (request["Origin"] is not { } origin || origin == $"http://{Authority}");
 	}
 
 	/// <summary>Where the page sends the package files to that the user has chosen in it.</summary>
@@ -320,31 +303,30 @@ internal sealed class EditorServer(string root, IProfileStore store, IProfileCon
 	/// Keeps a package file until the page says what to do with it, see <see cref="ISentPackages"/>. Its code would run with all
 	/// that the user may do, so this needs the token as everything else does, and nothing is read from it here.
 	/// </summary>
-	private async Task HandlePackageAsync(HttpListenerContext context)
+	private async Task HandlePackageAsync(PageConnection request)
 	{
-		var request = context.Request;
 		if (Packages is null || !IsFromPage(request))
 		{
-			Refuse(context, HttpStatusCode.Forbidden);
+			await request.RefuseAsync().ConfigureAwait(false);
 			return;
 		}
 
-		if (request.HttpMethod != "POST")
+		if (request.Method != "POST")
 		{
-			Refuse(context, HttpStatusCode.MethodNotAllowed);
+			await request.AnswerAsync(HttpStatusCode.MethodNotAllowed).ConfigureAwait(false);
 			return;
 		}
 
 		var (name, refusal) = ((string?)null, "The file is empty.");
-		if (request.ContentLength64 > ISentPackages.MaxBytes)
+		if (request.ContentLength > ISentPackages.MaxBytes)
 		{
 			refusal = "The file is too large to send. Type or paste its path instead.";
 		}
-		else if (request.ContentLength64 > 0)
+		else if (request.ContentLength > 0)
 		{
 			try
 			{
-				name = await Packages.SaveAsync(request.InputStream, request.ContentLength64).ConfigureAwait(false);
+				name = await Packages.SaveAsync(request.Body, request.ContentLength).ConfigureAwait(false);
 			}
 			catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
 			{
@@ -352,16 +334,15 @@ internal sealed class EditorServer(string root, IProfileStore store, IProfileCon
 			}
 		}
 
-		context.Response.Headers["X-Content-Type-Options"] = "nosniff";
-		await AnswerAsync(context.Response, name, refusal).ConfigureAwait(false);
+		request.Answer["X-Content-Type-Options"] = "nosniff";
+		await AnswerAsync(request, name, refusal).ConfigureAwait(false);
 	}
 
 	/// <param name="file">What the app calls the file that it has taken. Null if it hasn't, and then the message says why.</param>
-	private static async Task AnswerAsync(HttpListenerResponse response, string? file, string? message)
+	private static async Task AnswerAsync(PageConnection request, string? file, string? message)
 	{
-		response.StatusCode = (int)(file is null ? HttpStatusCode.UnprocessableEntity : HttpStatusCode.OK);
-		response.ContentType = "application/json";
-		response.Headers["Cache-Control"] = "no-store";
+		request.Answer["Content-Type"] = "application/json";
+		request.Answer["Cache-Control"] = "no-store";
 		using var body = new MemoryStream();
 		using (var json = new Utf8JsonWriter(body))
 		{
@@ -370,34 +351,27 @@ internal sealed class EditorServer(string root, IProfileStore store, IProfileCon
 			json.WriteEndObject();
 		}
 
-		response.ContentLength64 = body.Length;
-		await response.OutputStream.WriteAsync(body.GetBuffer().AsMemory(0, (int)body.Length)).ConfigureAwait(false);
-		response.Close();
+		body.Position = 0;
+		await request.AnswerAsync(file is null ? HttpStatusCode.UnprocessableEntity : HttpStatusCode.OK, body).ConfigureAwait(false);
 	}
 
 	/// <summary>The whole body. Its length is known and small, see the caller.</summary>
-	private static async Task<byte[]> ReadBodyAsync(HttpListenerRequest request)
+	private static async Task<byte[]> ReadBodyAsync(PageConnection request)
 	{
-		var bytes = new byte[request.ContentLength64];
-		await request.InputStream.ReadExactlyAsync(bytes).ConfigureAwait(false);
+		var bytes = new byte[request.ContentLength];
+		await request.Body.ReadExactlyAsync(bytes).ConfigureAwait(false);
 		return bytes;
 	}
 
-	private static void Refuse(HttpListenerContext context, HttpStatusCode status)
+	private async Task SendFileAsync(PageConnection request)
 	{
-		context.Response.StatusCode = (int)status;
-		context.Response.Close();
-	}
-
-	private async Task SendFileAsync(HttpListenerContext context)
-	{
-		var relative = Uri.UnescapeDataString(context.Request.Url!.AbsolutePath).TrimStart('/');
+		var relative = Uri.UnescapeDataString(request.Path).TrimStart('/');
 		var file = Path.GetFullPath(Path.Combine(_Root, relative));
 		var inside = file.StartsWith(_Root + Path.DirectorySeparatorChar, StringComparison.Ordinal);
 		// The browser keeps it for this port. Nobody would come back to a port that is only for this run.
 		if (inside && relative == "worker.js" && _Port != _Address.Port)
 		{
-			Refuse(context, HttpStatusCode.NotFound);
+			await request.AnswerAsync(HttpStatusCode.NotFound).ConfigureAwait(false);
 			return;
 		}
 
@@ -406,38 +380,32 @@ internal sealed class EditorServer(string root, IProfileStore store, IProfileCon
 			// The page handles its own addresses, so those without a file name get the page.
 			if (inside && Path.HasExtension(file))
 			{
-				Refuse(context, HttpStatusCode.NotFound);
+				await request.AnswerAsync(HttpStatusCode.NotFound).ConfigureAwait(false);
 				return;
 			}
 
 			file = Path.Combine(_Root, "index.html");
 		}
 
-		var response = context.Response;
-		response.ContentType = ContentType(file);
-		response.Headers["Cache-Control"] = "no-cache";
-		response.Headers["X-Content-Type-Options"] = "nosniff";
-		if (response.ContentType.StartsWith("text/html", StringComparison.Ordinal))
+		var type = ContentType(file);
+		request.Answer["Content-Type"] = type;
+		request.Answer["Cache-Control"] = "no-cache";
+		request.Answer["X-Content-Type-Options"] = "nosniff";
+		if (type.StartsWith("text/html", StringComparison.Ordinal))
 		{
-			response.Headers["Content-Security-Policy"] = ContentPolicy.For(await File.ReadAllTextAsync(file).ConfigureAwait(false), Authority);
+			request.Answer["Content-Security-Policy"] = ContentPolicy.For(await File.ReadAllTextAsync(file).ConfigureAwait(false), Authority);
 		}
 
 		// The publish step has compressed every file already.
-		if ((context.Request.Headers["Accept-Encoding"] ?? string.Empty).Contains("br", StringComparison.Ordinal)
+		if ((request["Accept-Encoding"] ?? string.Empty).Contains("br", StringComparison.Ordinal)
 		    && File.Exists(file + ".br"))
 		{
 			file += ".br";
-			response.Headers["Content-Encoding"] = "br";
+			request.Answer["Content-Encoding"] = "br";
 		}
 
 		await using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read);
-		response.ContentLength64 = stream.Length;
-		if (context.Request.HttpMethod == "GET")
-		{
-			await stream.CopyToAsync(response.OutputStream).ConfigureAwait(false);
-		}
-
-		response.Close();
+		await request.AnswerAsync(HttpStatusCode.OK, stream).ConfigureAwait(false);
 	}
 
 	// application/wasm lets the browser compile while it downloads.
@@ -458,7 +426,9 @@ internal sealed class EditorServer(string root, IProfileStore store, IProfileCon
 	};
 
 	/// <summary>Talks to one page until it is gone.</summary>
-	internal async Task TalkAsync(WebSocket socket)
+	/// <param name="socket">The page.</param>
+	/// <param name="opened">Called once, when it has said a valid hello.</param>
+	internal async Task TalkAsync(WebSocket socket, Action? opened = null)
 	{
 		var outbox = new EditorOutbox(socket);
 		using var session = new EditorSession(store, () => _Address.Current, control)
@@ -469,19 +439,22 @@ internal sealed class EditorServer(string root, IProfileStore store, IProfileCon
 			PushLive = outbox.PushLive,
 			Parts = outbox,
 		};
+		// How long this waits for the page. Without a limit from its hello until the end. It isn't disposed, as a new key can still reach it then.
+		var patience = new CancellationTokenSource(Times.Hello, Times.Clock);
 		// A new key ends this connection. What waits still goes out, and nothing after that.
 		var hasExpired = new StrongBox<bool>();
 		session.Expired += () =>
 		{
 			Volatile.Write(ref hasExpired.Value, true);
 			outbox.Complete();
+			patience.CancelAfter(Times.Leave);
 		};
 		var sending = outbox.SendAllAsync();
 		var closing = CloseExpiredAsync();
 		WebSocketCloseStatus status;
 		try
 		{
-			status = await ReceiveAllAsync(socket, session, outbox).ConfigureAwait(false);
+			status = await ReceiveAllAsync(socket, session, outbox, OnOpen, patience.Token).ConfigureAwait(false);
 		}
 		finally
 		{
@@ -489,15 +462,37 @@ internal sealed class EditorServer(string root, IProfileStore store, IProfileCon
 		}
 
 		// What is still waiting goes out first, so the page gets the reply that explains the close.
-		await sending.ConfigureAwait(false);
-		await closing.ConfigureAwait(false);
-		if (socket.State == WebSocketState.CloseReceived)
+		patience.CancelAfter(Times.Leave);
+		try
 		{
-			await socket.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, null, CancellationToken.None).ConfigureAwait(false);
+			await sending.WaitAsync(patience.Token).ConfigureAwait(false);
+			await closing.WaitAsync(patience.Token).ConfigureAwait(false);
+			if (socket.State == WebSocketState.CloseReceived)
+			{
+				await socket.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, null, patience.Token).ConfigureAwait(false);
+			}
+			else if (socket.State == WebSocketState.Open)
+			{
+				await socket.CloseAsync(status, null, patience.Token).ConfigureAwait(false);
+			}
 		}
-		else if (socket.State == WebSocketState.Open)
+		catch (OperationCanceledException)
 		{
-			await socket.CloseAsync(status, null, CancellationToken.None).ConfigureAwait(false);
+			// It doesn't read, or doesn't close its end.
+			socket.Abort();
+		}
+
+		return;
+
+		void OnOpen()
+		{
+			opened?.Invoke();
+			patience.CancelAfter(Timeout.InfiniteTimeSpan);
+			// The key can have changed at the same moment.
+			if (Volatile.Read(ref hasExpired.Value))
+			{
+				patience.CancelAfter(Times.Leave);
+			}
 		}
 
 		// The page may ask nothing for a long time, so it is told at once. Its answer to that ends the receiving.
@@ -513,32 +508,38 @@ internal sealed class EditorServer(string root, IProfileStore store, IProfileCon
 			{
 				await socket.CloseOutputAsync(WebSocketCloseStatus.PolicyViolation, null, CancellationToken.None).ConfigureAwait(false);
 			}
-			catch (Exception exception) when (exception is WebSocketException or ObjectDisposedException or InvalidOperationException)
+			catch (Exception exception) when (exception is WebSocketException or ObjectDisposedException or InvalidOperationException or OperationCanceledException)
 			{
 				// The browser went away.
 			}
 		}
 	}
 
+	/// <param name="socket">The page.</param>
+	/// <param name="session">Gets what comes.</param>
+	/// <param name="outbox">Gets the answers.</param>
+	/// <param name="opened">Called once, when the page has said a valid hello.</param>
+	/// <param name="limit">Ends it.</param>
 	/// <returns>Why the connection ends.</returns>
-	private static async Task<WebSocketCloseStatus> ReceiveAllAsync(WebSocket socket, EditorSession session, EditorOutbox outbox)
+	/// <exception cref="OperationCanceledException">It took too long.</exception>
+	private static async Task<WebSocketCloseStatus> ReceiveAllAsync(WebSocket socket, EditorSession session, EditorOutbox outbox, Action opened, CancellationToken limit)
 	{
-		var buffer = new byte[64 * 1024];
+		var buffer = new byte[EditorSession.MaxHelloBytes];
 		using var message = new MemoryStream();
 		while (socket.State == WebSocketState.Open)
 		{
 			message.SetLength(0);
-			WebSocketReceiveResult result;
+			ValueWebSocketReceiveResult result;
 			do
 			{
-				result = await socket.ReceiveAsync(buffer, CancellationToken.None).ConfigureAwait(false);
+				result = await socket.ReceiveAsync(buffer.AsMemory(), limit).ConfigureAwait(false);
 				if (result.MessageType == WebSocketMessageType.Close)
 				{
 					return WebSocketCloseStatus.NormalClosure;
 				}
 
 				message.Write(buffer, 0, result.Count);
-				if (message.Length > EditorSession.MaxRequestBytes)
+				if (message.Length > (session.IsOpen ? EditorSession.MaxRequestBytes : EditorSession.MaxHelloBytes))
 				{
 					return WebSocketCloseStatus.MessageTooBig;
 				}
@@ -554,8 +555,17 @@ internal sealed class EditorServer(string root, IProfileStore store, IProfileCon
 				continue;
 			}
 
+			var wasOpen = session.IsOpen;
+			var reply = session.Handle(Encoding.UTF8.GetString(message.GetBuffer(), 0, (int)message.Length));
+			// A page that has the answer to its hello is safe from others.
+			if (!wasOpen && session.IsOpen)
+			{
+				opened();
+				buffer = new byte[64 * 1024];
+			}
+
 			// Empty if the answer comes later.
-			if (session.Handle(Encoding.UTF8.GetString(message.GetBuffer(), 0, (int)message.Length)) is { Length: > 0 } reply)
+			if (reply.Length > 0)
 			{
 				outbox.Answer(reply);
 			}

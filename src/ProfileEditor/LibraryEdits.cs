@@ -9,15 +9,22 @@ namespace SharpSticks.ProfileEditor;
 /// <summary>Where the settings of an input device come from, and what the user can do about it: the device library, or only this profile.</summary>
 public static class LibraryEdits
 {
-	private const string NotReached = "SharpSticks can’t be reached, so nothing was changed.";
+	public const string NotReached = "SharpSticks can’t be reached, so nothing was changed.";
 
 	/// <summary>The devices of the library that the profile follows, or could follow. Null if there is none, or if it can't be read.</summary>
 	public static ImmutableSortedDictionary<string, DeviceDto>? Library(Workspace work) =>
-		work.Document.DeviceFile is null ? SharedDevices.Current.Find(DeviceLibrary.FileName)?.Devices : work.Document.Followed?.Library;
+		work.Document.DeviceFile is null ? SharedDevices.Current.Library?.Devices : work.Document.Followed?.Library;
 
 	/// <summary>Whether whatever the profile doesn't set itself for the device comes from the library.</summary>
 	public static bool Follows(ProfileDocument document, string alias) =>
 		document.Followed is { } followed && DeviceLibrary.Follows(followed.Library, followed.Own, alias);
+
+	/// <summary>Whether any device of the profile comes from the library.</summary>
+	public static bool Follows(ProfileDocument document) => document.Devices?.Keys.Any(alias => Follows(document, alias)) == true;
+
+	/// <summary>Whether the profile has devices, and all of them itself. Not if its library is gone or can't be read: nobody knows then what it follows.</summary>
+	public static bool HasOnlyOwn(ProfileDocument document) =>
+		document is { Devices.IsEmpty: false } && (document.DeviceFile is null || document.Followed?.Library is not null) && !Follows(document);
 
 	/// <summary>What a device that is only in the profile is in the library. Null if that doesn't have it.</summary>
 	public static DevicePair? Twin(Workspace work, string alias) =>
@@ -87,13 +94,15 @@ public static class LibraryEdits
 			SharedDevices.Current.Note(work);
 		}
 
-		work.EditStored((profile, known) =>
-		{
-			var stored = profile.DeviceFile is null ? Join(profile, known) : profile;
-			var done = DeviceLibrary.Attach(stored, known, alias, twin, work.Kinds);
-			alias = done.Alias;
-			return (done.Profile, done.Library);
-		}, library: library);
+		var (stored, before) = (FollowedDevices.Stored(work.Document), work.Document.Devices![alias]);
+		var (next, changed, id) = DeviceLibrary.Attach(stored.DeviceFile is null ? Join(stored, library) : stored, library, alias, twin, work.Kinds);
+
+		// Where an axis rests can have come from the library, and that changes what routes do. The device may have another id now.
+		alias = id;
+		var after = FollowedDevices.Of(next, changed);
+		var text = RouteReading.DescribeFollowing(after, DeviceLibrary.NoDevices.SetItem(id, before), out var asks);
+
+		work.EditStored((_, _) => (next, changed), (_, _) => text, asks, library, canUndo: true);
 		if (joins && twin is not null)
 		{
 			SharedDevices.Current.Note(work);
@@ -103,7 +112,7 @@ public static class LibraryEdits
 
 		ProfileDocument Join(ProfileDocument profile, ImmutableSortedDictionary<string, DeviceDto> known)
 		{
-			var (joined, renamed) = DeviceLibrary.JoinApart(profile, DeviceLibrary.FileName, known, work.Kinds);
+			var (joined, renamed) = DeviceLibrary.JoinApart(profile, SharedDevices.Current.LibraryFile, known, work.Kinds);
 			alias = renamed.GetValueOrDefault(alias, alias);
 			return joined;
 		}
@@ -128,17 +137,94 @@ public static class LibraryEdits
 	public static bool IsNeeded(ProfileDocument document, DeviceDifference difference) =>
 		DeviceLibrary.IsNameNeeded(document, document.Followed?.Library, difference.Device, difference.Thing);
 
-	/// <summary>"To the library" and "All to the library".</summary>
+	/// <summary>
+	/// "To the library" and "All to the library". What this profile has removed is then removed from the library, and other profiles
+	/// lose it too, so a notice says that, with whom it reaches.
+	/// </summary>
+	/// <param name="host">Knows the other profiles. Null: the notice doesn't name them.</param>
 	/// <param name="thing">Null for all of the device.</param>
-	public static void SaveOwn(Workspace work, string alias, string? thing = null)
+	/// <param name="beforeEdit">Called right before the change. The app may have to be asked first.</param>
+	public static async Task SaveOwnAsync(Workspace work, HostConnection? host, string alias, string? thing = null, Action? beforeEdit = null)
 	{
+		var text = LibraryText.RemovedFromLibrary(work.Document, Removed());
+		if (text is not null && host is not null && work.Document is { DeviceFile: { } file, Followed: { Library: { } library, Own: var own } })
+		{
+			var (others, routes) = await ReachedAsync(host, work, file, alias, DeviceLibrary.Save(library, own, alias, thing).Library);
+
+			// It may be another state by now.
+			text = LibraryText.RemovedFromLibrary(work.Document, Removed(), others);
+			text = text is null || routes is null ? text : $"{text} {routes}";
+		}
+
+		beforeEdit?.Invoke();
 		work.EndStep();
-		work.EditLibrary((library, own) => DeviceLibrary.Save(library, own, alias, thing));
+		work.EditLibrary((library, own) => DeviceLibrary.Save(library, own, alias, thing), (_, _) => text, canUndo: true);
+
+		List<DeviceDifference> Removed() =>
+			[..Differences(work.Document, alias).Where(difference => (thing is null || difference.Thing == thing) && difference is { Own: null, Library: not null })];
+	}
+
+	/// <summary>The other profiles that follow the library for a device, and what becomes of routes in others if this is the library. Nothing if the app doesn't say it soon.</summary>
+	private static async Task<(ImmutableArray<string> Others, string? Routes)> ReachedAsync(HostConnection host, Workspace work, string file, string alias,
+		ImmutableSortedDictionary<string, DeviceDto> library)
+	{
+		var others = ImmutableArray<string>.Empty;
+		try
+		{
+			var reply = await AskAsync("deviceFile.uses", json =>
+			{
+				json.WriteString("name", file);
+				json.WriteString("device", alias);
+			});
+			others = OthersIn(reply, work);
+			return (others, SharedDevices.Current.Find(file) is { Document: { } document, Devices: { } before }
+				? await ChangedRoutesAsync(AskAsync, work, file, before, document with { Devices = library })
+				: null);
+		}
+		catch (Exception exception) when (exception is HostException or TimeoutException or WebSocketException or OperationCanceledException or ObjectDisposedException)
+		{
+			return (others, null);
+		}
+
+		Task<JsonElement> AskAsync(string type, Action<Utf8JsonWriter> write) => host.AskAsync(type, write).WaitAsync(TimeSpan.FromSeconds(2));
+	}
+
+	/// <summary>The names in an answer to deviceFile.uses, without the profile that is open here.</summary>
+	public static ImmutableArray<string> OthersIn(JsonElement reply, Workspace work) =>
+	[
+		..reply.GetProperty("follows").EnumerateArray()
+			.Where(profile => !ProfileIds.Comparer.Equals(profile.GetProperty("profile").GetString()!, work.ProfileId)).Select(static profile => profile.GetProperty("name").GetString()!),
+	];
+
+	/// <summary>"2 routes in Training now behave differently": what a change of the library does to other profiles. The open one shows it itself.</summary>
+	/// <param name="before">The library as its file has it.</param>
+	/// <param name="document">What the file becomes.</param>
+	/// <returns>Null if it does nothing to them.</returns>
+	/// <exception cref="HostException">The app doesn't say it.</exception>
+	public static async Task<string?> ChangedRoutesAsync(Func<string, Action<Utf8JsonWriter>, Task<JsonElement>> ask, Workspace work, string file,
+		ImmutableSortedDictionary<string, DeviceDto> before, DeviceFileDocument document)
+	{
+		if (DeviceLibrary.AxesThatRestElsewhere(before, document.Devices!).Count == 0)
+		{
+			return null;
+		}
+
+		var reply = await ask("deviceFile.uses", json =>
+		{
+			json.WriteString("name", file);
+			json.WritePropertyName("document");
+			json.WriteRawValue(ProfileJson.Write(document));
+		});
+		var others = reply.GetProperty("profiles").EnumerateArray()
+			.Where(profile => !ProfileIds.Comparer.Equals(profile.GetProperty("profile").GetString(), work.ProfileId))
+			.Select(static profile => (Name: profile.GetProperty("name").GetString()!, Routes: profile.GetProperty("routes").GetInt32())).ToList();
+		return others.Count == 0 ? null : LibraryText.ChangedRoutes(others);
 	}
 
 	/// <summary>"Drop" and "Drop all". What the profile needs stays.</summary>
 	/// <param name="thing">Null for all of the device.</param>
-	public static void Drop(Workspace work, string alias, string? thing = null)
+	/// <param name="onlyRemoved">"Drop all removed": what the profile has itself stays.</param>
+	public static void Drop(Workspace work, string alias, string? thing = null, bool onlyRemoved = false)
 	{
 		if (work.Document.Followed is not { Library: { } library, Own: { } own })
 		{
@@ -146,7 +232,7 @@ public static class LibraryEdits
 		}
 
 		ImmutableArray<DeviceDifference> dropped =
-			[..Differences(work.Document, alias).Where(difference => (thing is null || difference.Thing == thing) && !IsNeeded(work.Document, difference))];
+			[..Differences(work.Document, alias).Where(difference => (thing is null || difference.Thing == thing) && (!onlyRemoved || difference.Own is null) && !IsNeeded(work.Document, difference))];
 		var left = dropped.Aggregate(own, (now, difference) => DeviceLibrary.Drop(library, now, alias, difference.Thing)!);
 
 		// An axis that rests elsewhere then changes what routes do.
@@ -197,8 +283,15 @@ public static class LibraryEdits
 	/// </summary>
 	public static ProfileDocument WithDevicesForNew(Workspace work, ProfileDocument profile)
 	{
-		if (work.Document is { DeviceFile: not null, Followed: { } followed })
+		if (work.Document is { DeviceFile: { } file, Followed: { } followed })
 		{
+			// There is only one for new profiles, whatever the open one follows.
+			if (!SharedDevices.Current.IsLibrary(file) && SharedDevices.Current.Library is { Devices: { } one })
+			{
+				return LibraryMove.To(SharedDevices.Current.LibraryFile, one, followed.Library)
+					.Apply(profile with { DeviceFile = file, Devices = DeviceLibrary.ForNewProfile(followed.Own) }, work.Kinds).Document;
+			}
+
 			return profile with { DeviceFile = work.Document.DeviceFile, Devices = DeviceLibrary.ForNewProfile(followed.Own) };
 		}
 
@@ -209,7 +302,7 @@ public static class LibraryEdits
 		}
 
 		var pairs = DeviceFileJoin.Pair(DeviceLibrary.WithoutIgnored(profile.Devices), library).Select(static pair => pair.Kind == DevicePairKind.Certain ? pair : pair with { FileAlias = null });
-		var joined = DeviceLibrary.Join(profile, DeviceLibrary.FileName, library, [..pairs]).Profile;
+		var joined = DeviceLibrary.Join(profile, SharedDevices.Current.LibraryFile, library, [..pairs]).Profile;
 		return joined with { Devices = DeviceLibrary.ForNewProfile(joined.Devices) };
 	}
 
@@ -264,7 +357,7 @@ public static class LibraryEdits
 		}
 		catch (HostException exception)
 		{
-			return $"This can’t be undone: {exception.Message}";
+			return NotUndone(exception);
 		}
 		catch (Exception exception) when (exception is WebSocketException or OperationCanceledException or ObjectDisposedException)
 		{
@@ -272,14 +365,24 @@ public static class LibraryEdits
 		}
 	}
 
+	/// <summary>Where the axes of a library rest, to tell whether that has changed.</summary>
+	internal static string Rests(ImmutableSortedDictionary<string, DeviceDto>? devices) => string.Join('\n', (devices ?? ImmutableSortedDictionary<string, DeviceDto>.Empty)
+		.SelectMany(static device => (device.Value.Axes ?? ImmutableSortedDictionary<string, DeviceAxisDto>.Empty).Where(static axis => axis.Value.Neutral is not null).Select(axis => $"{device.Key} {axis.Key} {axis.Value.Neutral}")));
+
+	/// <summary>Why the app doesn't take something back. If it was changed since, the app says all of it.</summary>
+	internal static string NotUndone(HostException exception) => IsChangedSince(exception) ? exception.Message : $"This can’t be undone: {exception.Message}";
+
+	/// <summary>Whether the app won't take it back later either.</summary>
+	internal static bool IsChangedSince(HostException exception) => exception.Code is "library.changed" or "profile.changed";
+
 	/// <summary>Makes the library of this PC if there is none.</summary>
 	/// <returns>Why there is none now.</returns>
 	private static async Task<string?> MakeLibraryAsync(HostConnection host)
 	{
 		var shared = SharedDevices.Current;
-		if (shared.Find(DeviceLibrary.FileName) is { IsGone: false } there)
+		if (shared.Library is { IsGone: false })
 		{
-			return there.Failure is { } text ? $"The device library can’t be read: {text}" : null;
+			return WhyUnreadable();
 		}
 
 		var document = new DeviceFileDocument
@@ -295,7 +398,7 @@ public static class LibraryEdits
 				json.WritePropertyName("document");
 				json.WriteRawValue(ProfileJson.Write(document));
 			});
-			shared.Saved(reply.GetProperty("name").GetString()!, reply.GetProperty("revision").GetInt32(), document);
+			shared.Made(reply.GetProperty("name").GetString()!, reply.GetProperty("revision").GetInt32(), document);
 			return null;
 		}
 		catch (HostException exception) when (exception.Code != "deviceFile.exists")
@@ -311,7 +414,9 @@ public static class LibraryEdits
 			return NotReached;
 		}
 
-		return await LoadAsync(host);
+		return await LoadAsync(host) ?? WhyUnreadable();
+
+		string? WhyUnreadable() => shared.Library?.Failure is { } text ? $"The device library can’t be read: {text}" : null;
 	}
 
 	private static async Task<string?> LoadAsync(HostConnection host)

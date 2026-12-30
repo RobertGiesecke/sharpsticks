@@ -31,7 +31,7 @@
 					title="@($"Your name for this device. It stays when you assign other hardware. {LibraryText.Where(Work.Document, row.Id!)} (F2)")"
 					@oninput="args => Rename(row, args)" @onblur="EndRename" @onkeydown="OnNameKey"/></label>
 				<DeviceSource @key="@($"source/{row.Id}")" Work="Work" Device="@(row.Id!)" Host="Host"/>
-				<OnlyHere Work="Work" Device="@(row.Id!)"/>
+				<OnlyHere Work="Work" Device="@(row.Id!)" Host="Host"/>
 				<div class="dv-buttons">
 					@if (!isReadOnly)
 					{
@@ -185,7 +185,7 @@
 
 			case DevicesSection.OtherOutputs:
 				<span class="dv-title">@row.Name</span>
-				<button class="b dv-start" id="device-add" data-menu="device-add" title="Give it a name and use it as an additional output device. (Enter)" @onclick="() => DevicesQuestions.Add(Work, row)">Add to profile…</button>
+				<button class="b at-start" id="device-add" data-menu="device-add" title="Give it a name and use it as an additional output device. (Enter)" @onclick="() => DevicesQuestions.Add(Work, row)">Add to profile…</button>
 				break;
 
 			default:

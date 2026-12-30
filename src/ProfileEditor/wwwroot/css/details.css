@@ -12,11 +12,25 @@
 .ss aside .band .nm { white-space: normal; overflow-wrap: anywhere; }
 .ss aside .picker { display: flex; gap: 4px; padding: 8px 12px 0; align-items: center; flex-wrap: wrap; }
 .ss aside .picker select { flex: 1 1 200px; width: auto; }
+/* A select and the button that belongs to it stay in one line, and the select gives way. The other buttons have the next one if the select had less than 150 pixels. */
+.ss aside .pick-main { display: flex; flex: 1 1 auto; gap: 4px; align-items: center; min-width: 0; }
+.ss aside .pick-main select { flex: 1 1 auto; width: 150px; min-width: 0; }
+.ss aside .pick-main .b, .ss aside .pick-main label { flex: none; }
+.ss aside .pick-main:has(.share-name) { flex-wrap: wrap; flex-basis: 100%; }
+.ss aside .pick-more { display: flex; flex: none; gap: 4px; }
+.ss aside .pick-more:empty { display: none; }
+.ss aside .picker .at-end { margin-left: auto; }
+/* Two buttons that are one switch. */
+.ss aside .joined { display: flex; }
+.ss aside .joined > .b:first-child { border-radius: 3px 0 0 3px; }
+.ss aside .joined > .b:last-child { border-radius: 0 3px 3px 0; margin-left: -1px; }
+.ss aside .joined > .b.on { position: relative; }
 /* The parts of a blend, set off from the line that says which blend it is. */
 .ss aside .blend-inside { flex: none; margin: 8px 0 8px 12px; border-left: 2px solid var(--line); }
 .ss aside .blend-inside > .picker { padding-top: 0; }
-.ss aside .blend-inside > .picker + .picker { padding-top: 4px; }
+.ss aside .blend-inside > .picker + .picker, .ss aside .stage-head + .stage-lever { padding-top: 4px; }
 .ss aside .blend-inside .blend-title { flex: 1 1 100%; }
+.ss aside .blend-inside .pick-main > .blend-title { flex: none; }
 /* The two inputs of a merge: the sentence has a line of its own, so that the tabs stay together. A long name is cut before they part. */
 .ss aside .merge-inputs { display: grid; grid-template-columns: repeat(2, fit-content(calc(50% - 2px))); }
 .ss aside .merge-inputs .blend-title { grid-column: 1 / -1; }
@@ -47,6 +61,20 @@
 .ss aside .stage-while { flex-wrap: nowrap; align-items: flex-start; }
 .ss aside .stage-buttons { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
 .ss aside .stage-head .stage-move { flex: 1 1 80px; min-width: 60px; accent-color: var(--live); }
+/* Several modifiers one after the other. The rows are those of a list and those of a macro at once: they can be selected and dragged. */
+.ss aside .mod-steps { display: flex; flex-direction: column; padding: 8px 12px 0; flex: none; }
+/* The step that the open menu is about, if another one is selected. */
+.ss:has(#menu) aside .mod-step.asked { box-shadow: inset 0 0 0 1px var(--ac); }
+.ss aside .mod-steps-title { display: flex; align-items: center; justify-content: space-between; min-height: 22px; }
+.ss aside .mod-step { grid-template-columns: 14px 14px minmax(0, 1fr) 26px 48px 16px; column-gap: 6px; padding: 0 4px; min-height: 26px; user-select: none; }
+.ss aside .mod-step > .q { padding: 0; }
+.ss aside .mod-step > .mod-grip { display: flex; align-items: center; color: var(--dim); cursor: grab; touch-action: none; }
+.ss aside .mod-step > .mod-grip:disabled { cursor: default; }
+.ss aside .mod-step > .mod-number, .ss aside .mod-step > .step-out { text-align: right; }
+.ss aside .mod-step > .mod-name { color: inherit; text-align: left; }
+.ss aside .mod-step > .mod-name[aria-invalid=true] { color: var(--bad); }
+.ss aside .mod-steps > .field-problem { padding: 2px 4px 4px 44px; }
+.ss aside .blend-inside > .mod-steps + .picker { padding-top: 8px; }
 .ss aside .relative-checks { padding: 0 12px; }
 .ss aside .relative-group > .group-head { display: block; padding: 6px 12px 0; font-weight: 600; text-align: left; }
 .ss aside .relative-group:not(.open) > .group-body { height: 0; padding-top: 0; padding-bottom: 0; overflow: hidden; }
@@ -56,13 +84,13 @@
 .ss aside .input-block p { margin: 0; }
 .ss aside .check { display: flex; gap: 6px; align-items: center; height: 24px; }
 .ss aside .check input { margin: 0; }
-.ss aside #lever-links { min-width: 108px; }
 .ss aside .lever { display: grid; grid-template-columns: fit-content(180px) minmax(0, 1fr) 76px; gap: 8px; align-items: center; padding: 0 12px 8px; }
 /* The input and its levers one below the other: their sliders begin and end at the same places. */
 .ss aside .sliders { display: grid; grid-template-columns: fit-content(180px) minmax(0, 1fr) 32px; gap: 8px; padding: 8px 12px 0; }
 .ss aside .sliders > label { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: center; padding: 0; }
 .ss aside .sliders > label > span:first-child { min-width: 108px; overflow-wrap: anywhere; }
 .ss aside .sliders input { margin: 0; }
+.ss aside .sliders > .live-note { grid-column: 1 / -1; padding: 0; }
 .ss aside .lever-text { display: flex; flex-direction: column; align-items: flex-end; line-height: 14px; white-space: nowrap; }
 .ss aside .lever-way { display: block; }
 .ss aside .lever-way input { display: block; margin: 0; }

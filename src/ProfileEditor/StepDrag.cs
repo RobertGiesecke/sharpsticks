@@ -14,6 +14,9 @@ public sealed record StepPress(int List, int Index, double X, double Y)
 	public int? Target { get; init; }
 	public int TargetIndex { get; init; }
 	public bool IsCopy { get; init; }
+
+	/// <summary>Why it can't go where the pointer is. Null if it can, or if there is no list.</summary>
+	public string? Refusal { get; init; }
 	public double PointerX { get; init; }
 	public double PointerY { get; init; }
 }
@@ -22,13 +25,16 @@ public sealed record StepPress(int List, int Index, double X, double Y)
 /// Dragging steps with the mouse within a list and between the lists of one container, with Ctrl to copy. The
 /// lists are numbered from the top.
 /// </summary>
-/// <param name="containerId">The element around all lists. It gets the pointer while a step is dragged.</param>
+/// <param name="containerId">The element around all lists. It gets the pointer while a step is dragged. Null if the lists stand apart, with other things between them.</param>
 /// <param name="listId">The element of a list.</param>
 /// <param name="stepId">The element of a step of a list.</param>
 /// <param name="lengths">How many steps each list has now.</param>
-public sealed class StepDrag(string containerId, Func<int, string> listId, Func<int, int, string> stepId, Func<ImmutableArray<int>> lengths)
+public sealed class StepDrag(string? containerId, Func<int, string> listId, Func<int, int, string> stepId, Func<ImmutableArray<int>> lengths)
 {
 	private const double DragDistance = 5;
+
+	/// <summary>Why a step can't go to a list. Null if it can, as every one if this isn't set.</summary>
+	public Func<StepPress, int, string?>? WhyNot { get; init; }
 
 	public StepPress? Press { get; private set; }
 
@@ -60,40 +66,65 @@ public sealed class StepDrag(string containerId, Func<int, string> listId, Func<
 				return;
 			}
 
-			ModeDom.Capture(js, containerId, args.PointerId);
+			ModeDom.Capture(js, containerId ?? listId(press.List), args.PointerId);
 		}
 
-		int? target = null;
-		var targetIndex = 0;
 		var counts = lengths();
-		if (ModeDom.Box(js, containerId) is { } box
-		    && args.ClientX > box.Left - 20 && args.ClientX < box.Right + 20
-		    && args.ClientY > box.Top - 24 && args.ClientY < box.Bottom + 24)
+		var target = containerId is null ? Nearest(js, args, counts.Length) : InContainer(js, args, counts.Length);
+		var refusal = target is { } wanted ? WhyNot?.Invoke(press, wanted) : null;
+		if (refusal is not null)
 		{
-			var list = counts.Length - 1;
-			for (var number = 0; number < counts.Length - 1; number++)
-			{
-				if (ModeDom.Box(js, listId(number)) is { } bounds && args.ClientY < bounds.Bottom + 4)
-				{
-					list = number;
-					break;
-				}
-			}
-
-			target = list;
-			targetIndex = Enumerable.Range(0, counts[list])
-				.Count(index => ModeDom.Box(js, stepId(list, index)) is { } row && args.ClientY > (row.Top + row.Bottom) / 2);
+			target = null;
 		}
 
+		var targetIndex = target is { } list
+			? Enumerable.Range(0, counts[list]).Count(index => ModeDom.Box(js, stepId(list, index)) is { } row && args.ClientY > (row.Top + row.Bottom) / 2)
+			: 0;
 		Press = press with
 		{
 			IsDragging = true,
 			Target = target,
 			TargetIndex = targetIndex,
+			Refusal = refusal,
 			IsCopy = args.CtrlKey || args.MetaKey,
 			PointerX = args.ClientX,
 			PointerY = args.ClientY,
 		};
+	}
+
+	private int? InContainer(IJSRuntime js, PointerEventArgs args, int count)
+	{
+		if (ModeDom.Box(js, containerId!) is not { } box
+		    || args.ClientX <= box.Left - 20 || args.ClientX >= box.Right + 20
+		    || args.ClientY <= box.Top - 24 || args.ClientY >= box.Bottom + 24)
+		{
+			return null;
+		}
+
+		for (var number = 0; number < count - 1; number++)
+		{
+			if (ModeDom.Box(js, listId(number)) is { } bounds && args.ClientY < bounds.Bottom + 4)
+			{
+				return number;
+			}
+		}
+
+		return count - 1;
+	}
+
+	private int? Nearest(IJSRuntime js, PointerEventArgs args, int count)
+	{
+		var (nearest, distance) = ((int?)null, 24.0);
+		for (var number = 0; number < count; number++)
+		{
+			if (ModeDom.Box(js, listId(number)) is { } box && args.ClientX > box.Left - 20 && args.ClientX < box.Right + 20
+			    && Math.Max(box.Top - args.ClientY, args.ClientY - box.Bottom) is var away && away < distance)
+			{
+				(nearest, distance) = (number, Math.Max(away, 0.0));
+			}
+		}
+
+		return nearest;
 	}
 
 	/// <summary>Ends the drag. The result is the drag to carry out, with whether it copies, or null.</summary>

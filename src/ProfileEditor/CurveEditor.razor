@@ -8,7 +8,7 @@
 	<path id="other-path" d="@_OtherPath" stroke="var(--dim)" stroke-width="1.2" stroke-dasharray="4 3" fill="none"/>
 	<path id="curve-path" d="@_Path" stroke="var(--ac)" stroke-width="1.8" fill="none"/>
 	<LiveMix RouteId="@RouteId" Preview="Preview" Path="@_MixPath" PathAt="MixPath" Blend="Blend" LiveBlend="LiveBlend" LeverKey="@LeverKey"/>
-	<LiveDot RouteId="@RouteId" Preview="Preview" Idle="Idle" Input="Input" Output="Output" IsCross="true" Blend="Blend" LiveBlend="LiveBlend" LeverKey="@LeverKey"/>
+	<LiveDot RouteId="@RouteId" Preview="Preview" Idle="Idle" Flow="Flow" Input="Input" Output="Output" IsCross="true" Blend="Blend" LiveBlend="LiveBlend" LeverKey="@LeverKey"/>
 	@if (!ReadOnly)
 	{
 		var names = Names();
@@ -30,7 +30,7 @@
 			</g>
 		}
 	}
-	<LiveDot RouteId="@RouteId" Preview="Preview" Idle="Idle" Input="Input" Output="Output" Blend="Blend" LiveBlend="LiveBlend" LeverKey="@LeverKey"/>
+	<LiveDot RouteId="@RouteId" Preview="Preview" Idle="Idle" Flow="Flow" Input="Input" Output="Output" Blend="Blend" LiveBlend="LiveBlend" LeverKey="@LeverKey"/>
 </svg>
 
 @code {
@@ -75,6 +75,9 @@
 	[Parameter] public LivePreview? Preview { get; set; }
 
 	[Parameter] public LiveIdle? Idle { get; set; }
+
+	/// <summary>Set if the curve is one of several steps, or inside of one.</summary>
+	[Parameter] public LiveFlow? Flow { get; set; }
 
 	/// <summary>The curve being edited.</summary>
 	[Parameter, EditorRequired] public CurveDto Curve { get; set; } = null!;

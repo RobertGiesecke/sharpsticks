@@ -59,6 +59,12 @@ public sealed class Notice
 	/// <summary>What is another now in the one thing that the text is about, in lines of their own below it.</summary>
 	public ImmutableArray<ChangedSetting> Changes { get; init; } = [];
 
+	/// <summary>
+	/// For a text that says how something is now: whether it still is. The page asks after everything that happens, see
+	/// <see cref="Notices.DropOutdated"/>. Null for a text about something that has happened, which stays true.
+	/// </summary>
+	public Func<bool>? IsStillTrue { get; set; }
+
 	internal CancellationTokenSource? Leaving { get; set; }
 
 	/// <summary>What keeps it from leaving now.</summary>
@@ -128,6 +134,15 @@ public sealed class Notices(TimeProvider? time = null) : IDisposable
 	public void Dismiss(Notice notice)
 	{
 		if (Remove(item => item == notice))
+		{
+			Changed?.Invoke();
+		}
+	}
+
+	/// <summary>Closes every notice that says what isn't so anymore, whichever way that has changed.</summary>
+	public void DropOutdated()
+	{
+		if (Remove(static item => item.IsStillTrue?.Invoke() == false))
 		{
 			Changed?.Invoke();
 		}

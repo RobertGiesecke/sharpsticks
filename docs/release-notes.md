@@ -16,6 +16,7 @@ Scripts that use the packages normally need no changes in their code. A few thin
 - `FineAxisRoute.Binding`, `AbsoluteRelativeAxisRoute.Binding` and `AxisBindingWithModifier.SourceAxis` are now an `IAxisSource`, so calculated axes work there too. Making them is as before. Only code that reads one of them and needs the device or the axis has to ask first: `route.Binding is AxisBinding axis`. Packages that use them have to be built again.
 - An axis, button or hat that a connected device doesn't have counts as let go too, as on an unplugged device: the axis is at its neutral position. On Windows such an axis used to be read as pushed all the way to one end, so its route held the output there.
 - While the lever of a fine axis (`FineAxisOptions.SwitchAxes`) is pulled, only the fine output moves now, and stops at its end. When the lever is let go, the coarse output takes over at once. Before, the coarse output also took over while the lever was pulled, for values above `FineAxisScale`. `Overflow = FineAxisOverflow.CoarseTakesOver` brings that back. Profiles change in the same way, and the editor has the choice as "Larger values while pulled". Without a lever nothing changes.
+- A modifier that moves by itself, such as one that fades or smooths, goes on when no input moves, also inside another modifier. Inside a blend, merged axes or the value of another axis it used to stop halfway.
 
 ### New for scripts
 
@@ -38,6 +39,9 @@ Scripts that use the packages normally need no changes in their code. A few thin
 - On a PC that can't tell which window is in front, such as Linux with Wayland, a profile that pauses out of focus or has a state "program in front" runs all the same: "in front" then counts as true while the program runs. The editor says so with a warning on that PC only.
 - The editor opens in the browser from the tray app and edits everything without code: modes, routes, curves and blends, macros, zones, devices and names.
 - "Export profile…" saves a profile with its devices as one file for another PC, also with the pictures of the devices. A file with pictures needs this version there. For an older one, export without pictures.
+- One device library for all profiles: names, resting positions, grouped inputs and pictures of a device are set once. A profile can have some of it for itself, and the editor lists what differs. If a profile follows another library than the others, "Use one library…" on the Devices tab makes one of them.
+- A profile whose file can't be read is still in the list. A page says what is wrong and in which line, and offers its last good version. The damaged file is kept.
+- A profile with several modifiers one after the other needs this version. An older one leaves its file alone, but doesn't show the profile in the editor.
 - The editor has the same address each time the app starts, so a bookmark works, and the browser can install it as an app of its own. The address contains a key, which each installation makes for itself. On the Settings page you can make a new one, or have a new one at every start.
 - If you open the installed editor or a bookmark while SharpSticks isn't running, a page says so. On Windows it has a button that starts SharpSticks, and then goes on to the editor. For this button, SharpSticks registers the link `sharpsticks:` for your user when it serves the editor. `sharpsticks remove-link` removes it again, for example before you delete SharpSticks.
 - `sharpsticks --no-editor` starts the tray app without the editor, so nothing listens on a port. Profiles still start, pause and stop with their programs, and from the menu.
@@ -52,6 +56,7 @@ Scripts that use the packages normally need no changes in their code. A few thin
 - Listen and the lists for choosing an input also take a key you press in the editor itself, and the right and middle mouse buttons. Tab, Enter, Escape, the arrows, F2, anything with Ctrl or Alt, and the left, back and forward mouse buttons keep what they do in the editor: press those while another window is in front.
 - A new route suggests an output that no other route of the mode uses yet.
 - Routes that merge two axes, make an axis finer, or turn a relative axis into an absolute one. Stages that are active only while a button is held.
+- Several modifiers one after the other, as a list of steps that you drag, also from one list to another. Hold Ctrl to copy. The graph shows one step or all of them.
 - States: a part of an axis, a running program or another button can be used like a button, in routes, macros and modes.
 - Macros that can be pressed again while they run, that move the mouse, and whose steps can be dragged.
 - Versions of a profile with their changes, branches, and taking changes over from one branch into another. Several editor windows stay in step.

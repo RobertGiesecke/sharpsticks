@@ -99,10 +99,13 @@
 .ss .ver-kind { padding: 5px 12px 3px; background: var(--bg); border-bottom: 1px solid var(--line); }
 .ss .ver-change { display: grid; grid-template-columns: 12px minmax(0, 1fr) auto; gap: 0 6px; align-items: start; padding: 4px 12px; border-bottom: 1px solid var(--line); line-height: 20px; }
 /* The values are what one has to compare, so they are never cut off. */
-.ss .ver-what { min-width: 0; overflow-wrap: anywhere; }
+.ss .ver-what { display: contents; overflow-wrap: anywhere; }
+/* Only the name leaves room for the buttons. The lines below it have the whole width. */
+.ss .ver-what > * { grid-column: 2 / -1; min-width: 0; }
+.ss .ver-what > :first-child { grid-area: 1 / 2; }
 .ss .ver-new { color: var(--tx); }
 .ss .ver-added { color: var(--ac); }
-.ss .ver-do { display: flex; align-items: center; }
+.ss .ver-do { grid-area: 1 / 3; display: flex; align-items: center; height: 20px; }
 .ss .ver-lost { display: flex; gap: 8px; align-items: baseline; }
 
 /* How the profile starts: its programs, what happens out of focus, and which profile goes first. */

@@ -17,6 +17,78 @@ public static class LibraryText
 
 	public static string Count(int count) => $"{count} only in this profile";
 
+	/// <summary>After an axis rests elsewhere in the open profile, whether a route reads it itself or a lever does. Null for no route.</summary>
+	public static string? BehaveDifferently(int routes) => routes switch
+	{
+		0 => null,
+		1 => "1 route now behaves differently.",
+		_ => $"{routes} routes now behave differently.",
+	};
+
+	/// <summary>What the library has for a device whose settings are only in the profile.</summary>
+	public static string AlsoThere(Workspace work, string alias, DevicePair twin)
+	{
+		// Which one it is isn't known before the user has said it.
+		if (twin.Kind == DevicePairKind.ToConfirm || twin.FileAlias is not { } id || LibraryEdits.Library(work)?.GetValueOrDefault(id) is not { } theirs
+		    || work.Document.Devices?.GetValueOrDefault(alias) is not { } mine)
+		{
+			return "The library has this device too.";
+		}
+
+		var difference = DeviceThings.Difference(theirs, mine with { From = null });
+		var missing = difference.Removed ?? [];
+		if (Amounts(missing) is { } amounts)
+		{
+			return $"The library has this device too, with {amounts.Text} that {(amounts.Count == 1 ? "is" : "are")} missing here.";
+		}
+
+		return $"The library has this device too, with {(missing.Concat(DeviceThings.Of(difference).Values.Keys).Any(IsSetting) ? "other" : "the same")} settings.";
+
+		// Not when it was seen last, or its place in the list.
+		static bool IsSetting(string thing) =>
+			!thing.StartsWith("identities.", StringComparison.Ordinal) && (!thing.StartsWith("ui.", StringComparison.Ordinal) || thing.StartsWith(DeviceThings.PicturesPrefix, StringComparison.Ordinal));
+	}
+
+	/// <summary>"2 groups, 1 resting position and 3 pictures". Null if none of them is something to count.</summary>
+	/// <param name="things">See <see cref="DeviceDifference.Thing"/>.</param>
+	public static (string Text, int Count)? Amounts(IEnumerable<string> things)
+	{
+		var counts = things.CountBy(static thing => thing.StartsWith("groups.", StringComparison.Ordinal) ? "group"
+			: thing.StartsWith(DeviceThings.PicturesPrefix, StringComparison.Ordinal) ? "picture"
+			: DeviceThings.IsInputName(thing) ? "name"
+			: DeviceThings.InputOf(thing) is not null ? "resting position"
+			: string.Empty).ToDictionary();
+		string[] parts = [..((string[])["group", "resting position", "name", "picture"]).Where(counts.ContainsKey).Select(what => $"{counts[what]} {what}{(counts[what] == 1 ? null : "s")}")];
+		return parts.Length == 0 ? null : (parts.Length == 1 ? parts[0] : $"{string.Join(", ", parts[..^1])} and {parts[^1]}", counts.Where(static count => count.Key.Length > 0).Sum(static count => count.Value));
+	}
+
+	/// <summary>"2 names and 2 groups were removed from the library, also for Combat and Racing." Null if nothing is.</summary>
+	/// <param name="removed">What the open profile has removed until now, and the library is about to.</param>
+	/// <param name="others">The other profiles that follow the library for the device.</param>
+	public static string? RemovedFromLibrary(ProfileDocument document, IReadOnlyList<DeviceDifference> removed, ImmutableArray<string> others = default)
+	{
+		if (removed.Count == 0)
+		{
+			return null;
+		}
+
+		var (what, count) = Amounts(removed.Select(static difference => difference.Thing)) is { } amounts
+			? amounts.Count == removed.Count ? amounts : ($"{amounts.Text}, and {(removed.Count - amounts.Count == 1 ? "1 other setting" : $"{removed.Count - amounts.Count} other settings")},", removed.Count)
+			: (removed.Count == 1 ? Title(document, removed[0]) : $"{removed.Count} settings", removed.Count);
+		return $"{what} {(count == 1 ? "was" : "were")} removed from the library{(others.IsDefaultOrEmpty ? null : $", also for {Names(others)}")}.";
+	}
+
+	/// <summary>"Combat, Racing and 2 other profiles". More than three would make a notice that nobody reads.</summary>
+	public static string Names(ImmutableArray<string> profiles)
+	{
+		string[] parts = profiles.Length > 4 ? [..profiles[..3], $"{profiles.Length - 3} other profiles"] : [..profiles];
+		return parts.Length == 1 ? parts[0] : $"{string.Join(", ", parts[..^1])} and {parts[^1]}";
+	}
+
+	/// <summary>A device file without its endings: "My devices".</summary>
+	public static string FileLabel(string file) =>
+		((string[])[".devices.json", ".json"]).FirstOrDefault(ending => file.Length > ending.Length && file.EndsWith(ending, StringComparison.OrdinalIgnoreCase)) is { } end ? file[..^end.Length] : file;
+
 	/// <summary>What is wrong with the shared file that a profile has no devices from: it "is missing" or "can’t be read".</summary>
 	public static string Unavailable(string file) => SharedDevices.Current.Find(file) is { Failure: not null } ? "can’t be read" : "is missing";
 
@@ -118,9 +190,10 @@ public static class LibraryText
 			return Said(null, own is null ? "removed" : library is null ? "new" : thing.StartsWith(DeviceThings.PicturesPrefix, StringComparison.Ordinal) ? "other zones or labels" : "another one");
 		}
 
-		return Said(Value(library), Value(own) ?? "removed");
+		// Nobody has to have removed a resting position: a profile from another PC can be without it.
+		return Said(Value(library), Value(own) ?? (DeviceThings.InputOf(thing) is not null && !DeviceThings.IsInputName(thing) ? "not set" : "removed"));
 
-		(string?, string) Said(string? theirs, string mine) => difference.IsSame ? (null, $"{(own is null ? "removed" : mine is "other details" or "other zones or labels" or "another one" ? null : mine)}, same as the library".TrimStart(',', ' ')) : (theirs, mine);
+		(string?, string) Said(string? theirs, string mine) => difference.IsSame ? (null, $"{(mine is "other details" or "other zones or labels" or "another one" ? null : mine)}, same as the library".TrimStart(',', ' ')) : (theirs, mine);
 	}
 
 	private static DeviceDto? Device(ProfileDocument document, DeviceDifference difference) => document.Devices?.GetValueOrDefault(difference.Device);

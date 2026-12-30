@@ -16,10 +16,27 @@ else if (_Profiles is null)
 }
 else if (_Work is not { } work)
 {
-	<div class="ss @Theme" @ondragenter="_OnDrag">
-		<header><ProfilePicker @ref="_Picker" Host="_Host!" Profiles="_Profiles.Value" OnOpen="OpenProfileAsync"/></header>
+	<div class="ss alone @Theme" tabindex="-1" @onkeydown="RootKey" @onmousedown="RootDown" @onmouseup="RootUp" @ondragenter="_OnDrag">
+		<header>
+			@if (_Unread is not null)
+			{
+				<div class="places">@StepButtons</div>
+			}
+			<ProfilePicker @ref="_Picker" Host="_Host!" Profiles="_Profiles.Value" Unreadable="_Unreadable" Shown="_Unread" OnOpen="OpenProfileAsync"/>
+		</header>
 		@* What went wrong is a notice here too, as everywhere. The page itself says what there is to do. *@
-		<p class="notice" id="empty">@(CommandFailure is null ? "There is no profile yet. Click “Open a profile” to create or import one." : "No profile is open. Click “Open a profile” to choose one.")</p>
+		@if (_Unread is { } unread)
+		{
+			<UnreadablePage File="unread" OnUse="UseVersionAsync" OnShow="ShowUnreadFileAsync" OnOther="() => _Picker?.ShowProfiles()"/>
+		}
+		else
+		{
+			<p class="notice" id="empty">@(CommandFailure is null ? "There is no profile yet. Click “Open a profile” to create or import one." : "No profile is open. Click “Open a profile” to choose one.")</p>
+		}
+		@if (_Search is not null)
+		{
+			<SearchPopup Items="_Search" New="NewItems" OnRun="RunAsync" OnClose="CloseSearch"/>
+		}
 		<div class="toasts-alone"><NoticeStack Notices="_Notices"/></div>
 	</div>
 }
@@ -37,11 +54,10 @@ else
 	     @oninput="RootInput" @onchange="RootChange" @onfocusin="RootFocusIn" @onfocusout="RootFocusOut" @onmouseover="RootOver" @oncontextmenu="RootMenu" @ondragenter="_OnDrag">
 		<header>
 			<div class="places">
-				<button class="b" id="back" aria-label="Back" data-action="Go back" data-about="@(BackEntry is { } former ? $"to {TextOf(former)?.Title}" : null)" data-why="there is nothing to go back to" title="@BackTip" disabled="@(BackEntry is null)" @onclick="() => Step(back: true)"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M9 2L4 7L9 12" stroke="currentColor" stroke-width="1.6" fill="none"></path></svg></button>
-				<button class="b" id="forward" aria-label="Forward" data-action="Go forward" data-about="@(ForwardEntry is { } later ? $"to {TextOf(later)?.Title}" : null)" data-why="there is nothing to go forward to" title="@ForwardTip" disabled="@(ForwardEntry is null)" @onclick="() => Step(back: false)"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M5 2L10 7L5 12" stroke="currentColor" stroke-width="1.6" fill="none"></path></svg></button>
+				@StepButtons
 				<button class="b @(_ShowHistory ? "on" : null)" id="history-open" aria-label="History" data-action="Show the history of places…" aria-expanded="@(_ShowHistory ? "true" : "false")" title="Choose a place to go back or forward to (Alt+Down)" @onclick="OpenHistory"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M3 5L7 9L11 5" stroke="currentColor" stroke-width="1.6" fill="none"></path></svg></button>
 			</div>
-			<ProfilePicker @ref="_Picker" Host="_Host!" Profiles="_Profiles.Value" Work="work" OnOpen="OpenProfileAsync" OnShowProfile="() => Show(Tab.Profile)" OnShowSettings="ShowSettings" OnSaveVersion="AskForVersion" OnExportProfile="() => ExportProfileAsync(work.Document)" OnExport="() => ExportScriptAsync(work.Document)" OnPackage="package => OfferPackageAsync(work, package)"/>
+			<ProfilePicker @ref="_Picker" Host="_Host!" Profiles="_Profiles.Value" Unreadable="_Unreadable" Work="work" OnOpen="OpenProfileAsync" OnShowProfile="() => Show(Tab.Profile)" OnShowSettings="ShowSettings" OnSaveVersion="AskForVersion" OnExportProfile="() => ExportProfileAsync(work.Document)" OnExport="() => ExportScriptAsync(work.Document)" OnPackage="package => OfferPackageAsync(work, package)"/>
 			@if (OpenProfile is { } listed)
 			{
 				<BranchPicker @ref="_Branches" Work="work" Profile="listed"/>
@@ -140,7 +156,7 @@ else
 						<OutputsPane @key="_ListKey" Work="work" Tabs="Tabs" OnShowRoute="ShowRouteHere"/>
 						break;
 					case Tab.Devices:
-						<DevicesPane Work="work" Tabs="Tabs" Host="_Host" OnShowInputs="() => Show(Tab.Inputs)" OnShowOutputs="() => Show(Tab.Outputs)" OnLibraryMade="() => FollowDevicesAsync()"/>
+						<DevicesPane Work="work" Tabs="Tabs" Host="_Host" OnShowInputs="() => Show(Tab.Inputs)" OnShowOutputs="() => Show(Tab.Outputs)" OnLibraryMade="() => FollowDevicesAsync()" OnJoined="ShowJoinedAsync" SaveAll="SaveAllAsync"/>
 						break;
 					case Tab.Profile:
 						<ProfilePane Work="work" Tabs="Tabs" Host="_Host" IsRunning="IsRunning" IsPaused="@(Word == "paused")" CannotStart="CannotStart" WhyNotStart="@WhyNotStart" RunTip="@RunTip" OnToggleRun="ToggleRun"
@@ -179,7 +195,7 @@ else
 				}
 				else if (_Tab == Tab.Profile)
 				{
-					<VersionDetails Work="work" Host="_Host!" Profile="OpenProfile" IsRunning="IsRunning && ShowsRunning" IsPaused="@(Word == "paused")" Flush="SaveDraftAsync" OnTake="TakeOverAsync" OnGo="GoAsync"/>
+					<VersionDetails Work="work" Host="_Host!" Profile="OpenProfile" IsRunning="IsRunning && ShowsRunning" IsPaused="@(Word == "paused")" Flush="SaveDraftAsync" OnTake="TakeOverAsync" OnGo="GoAsync" OnWentBack="SayOwnDevices"/>
 				}
 				else if (_Tab == Tab.Devices)
 				{
@@ -401,6 +417,11 @@ else
 	/// </summary>
 	private string? Word => StartText.Word(OpenProfile);
 
+	private RenderFragment StepButtons => @<text>
+		<button class="b" id="back" aria-label="Back" data-action="Go back" data-about="@(BackEntry is { } former ? $"to {TextOf(former)?.Title}" : null)" data-why="there is nothing to go back to" title="@BackTip" disabled="@(BackEntry is null)" @onclick="() => Step(back: true)"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M9 2L4 7L9 12" stroke="currentColor" stroke-width="1.6" fill="none"></path></svg></button>
+		<button class="b" id="forward" aria-label="Forward" data-action="Go forward" data-about="@(ForwardEntry is { } later ? $"to {TextOf(later)?.Title}" : null)" data-why="there is nothing to go forward to" title="@ForwardTip" disabled="@(ForwardEntry is null)" @onclick="() => Step(back: false)"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M5 2L10 7L5 12" stroke="currentColor" stroke-width="1.6" fill="none"></path></svg></button>
+	</text>;
+
 	// The buttons that switch the middle of the page. Each pane puts them at the start of its header line.
 	private RenderFragment Tabs => @<text>
 		@TabButton(Tab.Routes, "What this mode does, one line per route.")
@@ -470,6 +491,7 @@ else
 			_Host.On("profiles.status", message =>
 			{
 				_Profiles = ReadProfiles(message);
+				FollowUnread();
 				StateHasChanged();
 			});
 			ListenToOthers(_Host);
@@ -505,7 +527,7 @@ else
 
 			// Before any profile: one that uses a shared device file is shown with the devices of that file.
 			Shared.Load(await _Host.AskAsync("deviceFiles.get"));
-			if (!_Profiles.Value.IsEmpty)
+			if (!_Profiles.Value.IsEmpty || !_Unreadable.IsEmpty)
 			{
 				var showSettings = _ShowSettings;
 				await OpenFirstAsync(asked, LastPlace.Read(hello));
@@ -579,12 +601,13 @@ else
 	{
 		// It always comes with the list.
 		_Automation = AutomationInfo.Read(reply);
+		_Unreadable = ReadUnreadable(reply);
 		foreach (var work in _Unapplied.Values.Append(_Work).OfType<Workspace>().Distinct())
 		{
 			work.SetKnowsWindowInFront(_Automation?.FocusKnown ?? true);
 		}
 
-		return ReadList(reply);
+		return HoldOpenProfile(ReadList(reply));
 	}
 
 	private static ImmutableArray<StoredProfile> ReadList(JsonElement reply) =>
@@ -614,6 +637,13 @@ else
 		if (choice.IsNew || choice.Branch is not null || choice.Id != _Work?.ProfileId)
 		{
 			_Profiles = ReadProfiles(await _Host!.AskAsync("profiles.get"));
+			if (!IsListed(choice.Id) && FindUnread(choice.Id) is { } unread)
+			{
+				_IsExplicit = true;
+				await ShowUnreadAsync(unread, null);
+				return;
+			}
+
 			await LoadAsync(choice.Id);
 			if (choice.IsNew)
 			{
@@ -647,11 +677,13 @@ else
 		await SaveDraftAsync();
 		await NoteMergeAsync();
 		_IsLoading = true;
+		var before = _Work;
 		try
 		{
 			branch ??= RememberedBranch(profileId)
 				?? _Profiles?.FirstOrDefault(profile => ProfileIds.Comparer.Equals(profile.Id, profileId))?.Open;
 			await ShowBranchAsync(profileId, branch);
+			SayOwnDevices(before is not null && ProfileIds.Comparer.Equals(before.ProfileId, profileId) ? before.Document : null);
 		}
 		finally
 		{
@@ -682,6 +714,7 @@ else
 		RememberBranch(profileId, next.Branch);
 		(_AsksToRun, _Others) = (false, 0);
 		_Work = next;
+		_Unread = null;
 		_OldDraft = old;
 		if (old is not null)
 		{
@@ -690,6 +723,7 @@ else
 
 		_Work.Changed += OnWorkChanged;
 		_Work.ConflictUndone += OnConflictUndone;
+		_Work.JoinUndone += OnJoinUndone;
 		PaneSelection.Of(_Work).Changed -= OnWorkChanged;
 		PaneSelection.Of(_Work).Changed += OnWorkChanged;
 		_ShowProblems = false;
@@ -757,6 +791,7 @@ else
 	{
 		work.Changed -= OnWorkChanged;
 		work.ConflictUndone -= OnConflictUndone;
+		work.JoinUndone -= OnJoinUndone;
 		PaneSelection.Of(work).Changed -= OnWorkChanged;
 	}
 
@@ -784,17 +819,19 @@ else
 			return;
 		}
 
+		// The notice goes with the next change, so it is always this one that is taken back.
+		NoticeAction[] undo = notice.CanUndo ? [new("Undo", "Take this change back.", work.Undo) { Name = "Undo this change" }] : [];
 		if (notice.Kind != NoticeKind.Ask)
 		{
-			_Notices.Show(notice.Kind, notice.Text, ChangeNotice);
+			_Notices.Show(notice.Kind, notice.Text, ChangeNotice, undo);
 			return;
 		}
 
-		_Notices.Show(NoticeKind.Ask, notice.Text, ChoicesNotice, new NoticeAction("Show them", "Open the list of problems, where each of them leads to its place.", () =>
+		_Notices.Show(NoticeKind.Ask, notice.Text, ChoicesNotice, [new NoticeAction("Show them", "Open the list of problems, where each of them leads to its place.", () =>
 		{
 			(_ShowSettings, _ShowProblems) = (false, true);
 			StateHasChanged();
-		}) { Name = "Show what there is to choose", Closes = true });
+		}) { Name = "Show what there is to choose", Closes = true }, ..undo]);
 	}
 
 	private void OnWorkChanged()

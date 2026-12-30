@@ -91,6 +91,7 @@ else
 {
 	var items = Items(state);
 	var toDecide = items.Count(static item => item.IsConflict);
+	var toTake = items.Count(static item => item is { IsConflict: false, CanTake: true });
 	@if (items.IsEmpty)
 	{
 		<p class="d ver-hint" id="ver-same">Nothing left to take over into “@Here”.</p>
@@ -99,22 +100,25 @@ else
 	{
 		<div class="br-merge br-take">
 			<span id="br-summary">@(items.Length == 1 ? "1 change" : $"{items.Length} changes") not in “@Here”@(toDecide > 0 ? $", {toDecide} to decide" : null)</span>
-			@if (toDecide < items.Length)
+			@if (toTake > 0)
 			{
 				<button class="b on" id="take-all" data-action="@($"Merge all changes from “{Branch.Name}”")" data-about="" title="@($"Take these changes over into “{Here}”.{(toDecide > 0 ? " Those that were also changed here are for you to decide." : null)}")"
-				        @onclick="() => TakeAsync(BranchMerge.TakeAll(Work.Document, state, items))">Take over @(toDecide > 0 ? items.Length - toDecide : "all")</button>
+				        @onclick="() => TakeAsync(BranchMerge.TakeAll(Work.Document, state, items))">Take over @(toTake < items.Length ? toTake : "all")</button>
 			}
 			@if (Version is null)
 			{
-				<button class="q" id="keep-rest" data-action="@($"Keep the rest of “{Branch.Name}” as it is here")" data-about=""
+				<button class="q @(toTake > 0 ? null : "at-start")" id="keep-rest" data-action="@($"Keep the rest of “{Branch.Name}” as it is here")" data-about=""
 				        title="@($"Leave these as they are in “{Here}”. They aren’t offered again until they change on “{Branch.Name}”.")"
 				        @onclick="() => Commands.KeepRest.InvokeAsync((Branch.Id, state))">Keep the rest as it is here</button>
 			}
 		</div>
 		<ChangedItems Items="[..items.Select(static item => item.Item)]" Marks="@(changed => Find(items, changed) switch { { IsRemovedHere: true } => "Removed here", { IsConflict: true } => "Also changed here", _ => null })"
-		              Hints="@(changed => Find(items, changed).SharedOutput is { } output ? $"A new route here also goes to {output}" : null)" OnGo="OnGo">
+		              Hints="@(changed => Find(items, changed) switch { { CanTake: false } => "Its device library can’t be read", { SharedOutput: { } output } => $"A new route here also goes to {output}", _ => null })" OnGo="OnGo">
 			<Action Context="line">
-				<button class="q" id="@($"take-{line.Index}")" title="@(Find(items, line.Item).IsRemovedHere ? $"Bring it back into “{Here}”, as it is on “{Branch.Name}”." : $"Take this change over into “{Here}”.")" @onclick="() => TakeAsync(BranchMerge.Take(Work.Document, state, Find(items, line.Item)))">Take over</button>
+				@if (Find(items, line.Item).CanTake)
+				{
+					<button class="q" id="@($"take-{line.Index}")" title="@(Find(items, line.Item).IsRemovedHere ? $"Bring it back into “{Here}”, as it is on “{Branch.Name}”." : $"Take this change over into “{Here}”.")" @onclick="() => TakeAsync(BranchMerge.Take(Work.Document, state, Find(items, line.Item)))">Take over</button>
+				}
 			</Action>
 		</ChangedItems>
 	}

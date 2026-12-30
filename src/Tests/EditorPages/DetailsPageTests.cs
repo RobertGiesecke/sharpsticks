@@ -185,7 +185,7 @@ public sealed class DetailsPageTests
 	{
 		await using var page = await OpenAsync("blend", "gimbals-fine");
 
-		await page.FillAsync("#lever", "30");
+		await page.FillAsync("#blend-lever-0", "30");
 		await page.FillAsync("#sim", "62");
 		Assert.Equal(0.7 * Math.Pow(0.62, 1.8) + 0.3 * 0.5 * Math.Pow(0.62, 2.6), Stages(page)[3], 0.002);
 
@@ -209,7 +209,7 @@ public sealed class DetailsPageTests
 		await UndoAllAsync(page);
 
 		await page.ClickAsync("#remove-blend");
-		Assert.False(page.Has("#lever"));
+		Assert.False(page.Has("#blend-lever-0"));
 		Assert.Equal(("1.8", "Stick"), (Value(page, "p-exponent"), Chosen(page, "curve-select")));
 		Assert.False(page.Has("#to-fix"));
 	}
@@ -218,7 +218,7 @@ public sealed class DetailsPageTests
 	public async Task ASharedBlend_CountsWithTheShapeOfItsLever_AndStaysWhenOneRouteGetsItsOwn()
 	{
 		await using var page = await OpenAsync("both-x", "gimbals-fine");
-		await page.FillAsync("#lever", "25");
+		await page.FillAsync("#blend-lever-0", "25");
 		await page.FillAsync("#sim", "50");
 		// A quarter of the pull is half of the blend.
 		Assert.Equal(0.5 * Math.Pow(0.5, 1.8) + 0.5 * 0.3 * 0.5, Stages(page)[3], 0.002);

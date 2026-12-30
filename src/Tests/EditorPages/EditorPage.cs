@@ -110,7 +110,7 @@ internal sealed class EditorPage : IAsyncDisposable
 			_ = _Renderer.ShowAsync<Editor>(new() { [nameof(Editor.NewHost)] = (TimeProvider clock) => new HostConnection((_, _) => Task.FromResult(Host.Connect()), clock) });
 			return Task.CompletedTask;
 		});
-		await UntilAsync(() => Has("#frame"));
+		await UntilAsync(() => Has("#frame") || Has("#unread"));
 	}
 
 	private PageElement? _Seen;
@@ -157,16 +157,30 @@ internal sealed class EditorPage : IAsyncDisposable
 	public string Address => _Browser.Navigation.Uri;
 
 	/// <summary>Says how far below the top of the window an element is, as if the pane around it had been scrolled. All others are at 0.</summary>
-	public Task PlaceAsync(string selector, double top) => DoAsync(() =>
+	public Task PlaceAsync(string selector, double top, double height = 0.0) => DoAsync(() =>
 	{
-		_Browser.Tops[_Renderer.Page.One(selector).Path] = top;
+		var path = _Renderer.Page.One(selector).Path;
+		(_Browser.Tops[path], _Browser.Heights[path]) = (top, height);
 		return Task.CompletedTask;
 	});
+
+	/// <summary>One event of a drag with the left button.</summary>
+	/// <param name="name">"down", "move" or "up".</param>
+	/// <param name="y">How far below the top of the window the pointer is.</param>
+	public Task PointerAsync(string selector, string name, double y, bool isCtrl = false) => DoAsync(() =>
+		RaiseAsync(_Renderer.Page.One(selector).Path, $"onpointer{name}", new PointerEventArgs { Type = $"pointer{name}", ClientY = y, Buttons = name == "up" ? 0 : 1, CtrlKey = isCtrl }));
 
 	/// <inheritdoc cref="PageNavigation.Open"/>
 	public Task FollowAsync(string link) => DoAsync(() =>
 	{
 		_Browser.Navigation.Open(link);
+		return Task.CompletedTask;
+	});
+
+	/// <inheritdoc cref="FakeBrowser.ResizePictures"/>
+	public Task ResizePicturesAsync(double width, double height) => DoAsync(() =>
+	{
+		_Browser.ResizePictures(width, height);
 		return Task.CompletedTask;
 	});
 

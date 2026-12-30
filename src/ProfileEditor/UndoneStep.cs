@@ -76,7 +76,7 @@ public sealed record UndoneText(string Text, ImmutableArray<ChangedSetting> Chan
 			{ Change: ItemChange.Edited } => [..item.Settings.OrderBy(setting => (uint)order.IndexOf(setting.Name)).Take(Named(item.Settings.Length)).Select(setting => Lower(setting.Name, item.Key.Part)), ..Rest(item.Settings.Length) is { } rest ? [rest] : Array.Empty<string>()],
 			_ => new[] { item.Change == ItemChange.Added ? "added" : "removed" },
 		};
-		return $"{(step.IsRedo ? "Redo" : "Undo")}{Where(step, isOfLibrary)}: {string.Join(", ", changes.Prepend(what))}";
+		return $"{(step.IsRedo ? "Redo" : "Undo")}{Where(step, isOfLibrary)}: {string.Join(", ", changes.Where(static change => change.Length > 0).Prepend(what))}";
 	}
 
 	private static string Where(UndoneStep step, bool isOfLibrary) => $"{(isOfLibrary ? " in the device library" : null)}{(step.IsForeign ? ", from another window" : null)}";

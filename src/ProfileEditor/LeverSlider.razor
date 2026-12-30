@@ -1,0 +1,39 @@
+@* Stands in for one or several levers, below the slider that stands in for the input. *@
+@{
+	// The page can't run every custom type that can stand between a lever and the route.
+	var percent = double.IsNaN(Pulled) ? null : Math.Round(Pulled * 100.0).ToString(CultureInfo.InvariantCulture);
+}
+<label class="lever" id="@Id" title="@Tip">
+	<span>@Label</span>
+	<LeverWay Pull="Pull">
+		<input id="@SliderId" type="range" data-action="@Action" min="0" max="100" value="@(percent ?? "0")" aria-valuetext="@(percent is null ? "Not known" : $"{percent}% pulled")" @oninput="Moved"/>
+	</LeverWay>
+	<span class="m small lever-text" id="@($"{SliderId}-text")" aria-hidden="true">@(percent is null ? "–" : $"{percent}%")</span>
+</label>
+
+@code {
+	[Parameter, EditorRequired] public string Id { get; set; } = null!;
+	[Parameter, EditorRequired] public string SliderId { get; set; } = null!;
+	[Parameter, EditorRequired] public string Label { get; set; } = null!;
+
+	/// <summary>What the search calls it.</summary>
+	[Parameter, EditorRequired] public string Action { get; set; } = null!;
+
+	[Parameter] public string? Tip { get; set; }
+
+	/// <summary>From 0 to 1. NaN if it isn't known.</summary>
+	[Parameter, EditorRequired] public double Pulled { get; set; }
+
+	/// <summary>The travel of the lever, if the profile says where it rests.</summary>
+	[Parameter] public LeverPull? Pull { get; set; }
+
+	[Parameter, EditorRequired] public Action<double> OnMove { get; set; } = null!;
+
+	private void Moved(ChangeEventArgs args)
+	{
+		if (double.TryParse(args.Value as string, NumberStyles.Float, CultureInfo.InvariantCulture, out var value))
+		{
+			OnMove(value / 100.0);
+		}
+	}
+}

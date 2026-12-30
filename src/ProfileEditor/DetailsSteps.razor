@@ -1,0 +1,279 @@
+@* Several modifiers one after the other, as a list: which one the details show, and their order. The rows work as those of a macro. *@
+@implements IDisposable
+@inject Microsoft.JSInterop.IJSRuntime Js
+@{
+	var selected = View.StepOf(Key, Steps.Length);
+}
+<div class="mod-steps" id="@ListId" @onpointermove="Moves" @onpointerup="OnUp" @onpointercancel="Cancel">
+	<div class="mod-steps-title">
+		<span class="d small">@Title</span>
+		<button class="q" id="@($"stage-step-add{Key}")" data-action="@($"Add step{Where}")" title="@StepEdits.AddTip" disabled="@ReadOnly" @onclick="() => Change(StepEdits.Add(Steps, Steps.Length))">Add step</button>
+	</div>
+	@for (var number = 0; number < Steps.Length; number++)
+	{
+		var index = number;
+		var step = Steps[index];
+		var name = RouteRowsBuilder.Shape(Work.Document, step);
+		var isSelected = index == selected;
+		<div class="row mod-step @(isSelected ? "on" : null) @(View.MenuSteps == Key && View.MenuIndex == index ? "asked" : null)" id="@RowId(index)" data-menu-of="@(!ReadOnly ? "step" : null)" data-menu-keeps="@(KeepsOther(index) ? "true" : null)" data-about="@($"Step {Text(index + 1)}: {name}")" style="@Drag.Style(Number, index, Steps.Length)"
+		     @onclick="args => OnClick(args, index)" @onpointerdown="args => OnDown(args, index)" @onkeydown="args => OnKey(args, index)" @oncontextmenu="() => OnMenu(index)">
+			@* mode-grip: the page keeps its own Alt+Down away from these. *@
+			<button class="q mod-grip mode-grip" id="@GripId(index)" disabled="@ReadOnly" aria-label="Move step" data-action="" title="@(View.Lists.Count > 1 ? "Drag to reorder, or to the other list." : "Drag to reorder.") Hold Ctrl to copy. Keyboard: Alt+Up or Alt+Down moves, Ctrl+D copies.">
+				<svg width="8" height="14" viewBox="0 0 8 14" aria-hidden="true"><path d="M1 2h2M5 2h2M1 7h2M5 7h2M1 12h2M5 12h2" stroke="currentColor" stroke-width="2"></path></svg>
+			</button>
+			<span class="d small mod-number">@Text(index + 1)</span>
+			<button class="q nm mod-name mode-grip" id="@($"{RowId(index)}-name")" aria-current="@(isSelected ? "true" : null)" aria-invalid="@Fields?.Invalid($"{RowId(index)}-name")" title="@name" data-action="@(isSelected ? "" : $"Show step {Text(index + 1)}{Where}")">@name</button>
+			@if (RouteRowsBuilder.Spark(Work.Document, step, Work.Kinds) is { } spark)
+			{
+				<svg class="d" width="26" height="18" viewBox="0 0 26 18" aria-hidden="true"><path d="@spark" fill="none" stroke="currentColor" stroke-width="1.3"></path></svg>
+			}
+			else
+			{
+				<span></span>
+			}
+			<LiveStepValue RouteId="@RouteId" Id="@($"{RowId(index)}-out")" Flow="Flow.Step(Steps, index)" Simulated="Outputs[index]"/>
+			<button class="q" id="@($"{RowId(index)}-remove")" title="Remove this step." aria-label="Remove step" disabled="@ReadOnly" @onclick="() => Change(StepEdits.Remove(Steps, index, selected))" @onclick:stopPropagation="true" @onpointerdown:stopPropagation="true">×</button>
+		</div>
+		@Problems($"{Path}.steps[{Text(index)}]", $"{RowId(index)}-problem")
+	}
+	@Problems($"{Path}.steps", $"{ListId}-problem")
+	@if (!ReadOnly && View.MenuSteps == Key && (View.MenuIndex ?? selected) is >= 0 and var asked && asked < Steps.Length)
+	{
+		@* What the menu of a step has. The page has it as the grip, its keys and the ×. *@
+		<div hidden>
+			<button hidden data-menu="step-add-before" @onclick="() => Change(StepEdits.Add(Steps, asked))">Add step before</button>
+			<button hidden data-menu="step-add-after" @onclick="() => Change(StepEdits.Add(Steps, asked + 1))">Add step after</button>
+			<button hidden data-menu="step-copy" title="A copy after this step. (Ctrl+D)" @onclick="() => Move(asked, asked + 1, copy: true)">Copy</button>
+			<button hidden data-menu="step-up" title="In front of the step before. (Alt+Up)" disabled="@(asked == 0)" data-why="it is the first step" @onclick="() => Move(asked, asked - 1, copy: false)">Move up</button>
+			<button hidden data-menu="step-down" title="After the next step. (Alt+Down)" disabled="@(asked == Steps.Length - 1)" data-why="it is the last step" @onclick="() => Move(asked, asked + 2, copy: false)">Move down</button>
+			@if (View.Lists.HasNext(this, -1))
+			{
+				var why = View.Lists.WhyNot(this, asked, -1);
+				<button hidden data-menu="step-above" title="After the step that is selected there." disabled="@(why is not null)" data-why="@why" @onclick="() => View.Lists.Move(this, asked, -1)">Move to the list above</button>
+			}
+			@if (View.Lists.HasNext(this, 1))
+			{
+				var why = View.Lists.WhyNot(this, asked, 1);
+				<button hidden data-menu="step-below" title="After the step that is selected there." disabled="@(why is not null)" data-why="@why" @onclick="() => View.Lists.Move(this, asked, 1)">Move to the list below</button>
+			}
+			<button hidden data-menu="step-remove" @onclick="() => Change(StepEdits.Remove(Steps, asked, selected))">Remove step</button>
+		</div>
+	}
+</div>
+@if (Drag.Shown is { } moved && moved.List == Number && moved.Index < Steps.Length)
+{
+	<div class="mode-ghost @(moved.Refusal is null ? null : "refused")" id="step-ghost" style="@Drag.GhostStyle">@(moved.Refusal ?? $"{(moved.IsCopy ? "Copy" : "Move")}: {RouteRowsBuilder.Shape(Work.Document, Steps[moved.Index])}")</div>
+}
+
+@code {
+	private ShownStepLists? _Lists;
+	private bool _WasDragged;
+	private string? _FocusNext;
+
+	[CascadingParameter] public ProblemFields? Fields { get; set; }
+
+	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+	[Parameter, EditorRequired] public string RouteId { get; set; } = null!;
+	[Parameter, EditorRequired] public ImmutableArray<ModifierDto> Steps { get; set; }
+
+	/// <summary>What comes out of each step for the simulated input.</summary>
+	[Parameter, EditorRequired] public ImmutableArray<double> Outputs { get; set; }
+
+	[Parameter, EditorRequired] public LiveFlow Flow { get; set; } = null!;
+	[Parameter, EditorRequired] public StageView View { get; set; } = null!;
+
+	/// <summary>What the ids of the elements end with. It is the same for as long as this is shown.</summary>
+	[Parameter, EditorRequired] public string Key { get; set; } = null!;
+
+	/// <summary>Where the list is in the file.</summary>
+	[Parameter, EditorRequired] public string Path { get; set; } = null!;
+
+	[Parameter, EditorRequired] public string Title { get; set; } = null!;
+
+	/// <summary>For the search: which list this is, such as " of the precision side".</summary>
+	[Parameter] public string? Where { get; set; }
+
+	[Parameter] public bool ReadOnly { get; set; }
+
+	/// <summary>Gives the list other steps, made of those that it has in the profile given.</summary>
+	[Parameter, EditorRequired] public Func<ProfileDocument, Func<ImmutableArray<ModifierDto>, ImmutableArray<ModifierDto>>, ProfileDocument> Edit { get; set; } = null!;
+
+	/// <summary>Another step is selected.</summary>
+	[Parameter] public EventCallback OnView { get; set; }
+
+	internal int Selected => View.StepOf(Key, Steps.Length);
+	private StepDrag Drag => View.Lists.Drag;
+	private int Number => View.Lists.NumberOf(this);
+
+	internal string ListId => $"stage-steps{Key}";
+	internal string RowId(int index) => $"stage-step{Key}-{Text(index)}";
+	private string GripId(int index) => $"{RowId(index)}-grip";
+
+	private static string Text(int number) => number.ToString(CultureInfo.InvariantCulture);
+
+	private EventCallback<PointerEventArgs> Moves => Drag.Press is not { } press || press.List != Number ? default : EventCallback.Factory.Create<PointerEventArgs>(this, OnMove);
+
+	protected override void OnParametersSet()
+	{
+		// The details of another route have a view of their own.
+		if (_Lists != View.Lists)
+		{
+			_Lists?.Remove(this);
+			_Lists = View.Lists;
+			_Lists.Add(this);
+		}
+	}
+
+	public void Dispose() => _Lists?.Remove(this);
+
+	internal void Refresh() => _ = InvokeAsync(StateHasChanged);
+
+	protected override void OnAfterRender(bool firstRender)
+	{
+		if (View.Lists.TakesFocus(this))
+		{
+			_FocusNext = GripId(Selected);
+		}
+
+		if (_FocusNext is { } id)
+		{
+			_FocusNext = null;
+			ModeDom.Focus(Js, id);
+		}
+	}
+
+	private RenderFragment Problems(string path, string id) => @<text>
+		@foreach (var problem in Work.Problems.Where(problem => IsAt(problem.Path, path)))
+		{
+			<p class="small @(problem.Severity == ProblemSeverity.Error ? "bad" : "d") field-problem" id="@id" role="status">@ProblemText.Message(Work, problem)</p>
+		}
+	</text>;
+
+	/// <summary>Whether a problem is in a step, but not in a list inside of it, which has its own rows.</summary>
+	private static bool IsAt(string problem, string path) =>
+		problem.StartsWith(path, StringComparison.Ordinal) && (problem.Length == path.Length || problem[path.Length] == '.' && !problem.AsSpan(path.Length).Contains(".steps", StringComparison.Ordinal));
+
+	private void Select(int index)
+	{
+		View.SelectStep(Key, index);
+		View.MenuIndex = null;
+		_ = OnView.InvokeAsync();
+	}
+
+	private void Change(StepEdits.Edit edit)
+	{
+		View.StepsChanged(Key, edit, edit.Steps.Length);
+		Work.Edit(document => Edit(document, _ => edit.Steps));
+	}
+
+	private bool Move(int index, int to, bool copy)
+	{
+		if (StepEdits.Move(Steps, index, to, copy) is not { } edit)
+		{
+			return false;
+		}
+
+		Change(edit);
+		return true;
+	}
+
+	private void OnClick(MouseEventArgs args, int index)
+	{
+		// The browser may still send a click after a drag. One from the keyboard has no count.
+		var isOfDrag = _WasDragged && args.Detail > 0;
+		_WasDragged = false;
+		if (!isOfDrag)
+		{
+			Select(index);
+		}
+	}
+
+	/// <summary>Whether the menu of a step leaves the selected one selected: a list is shown inside that, where this one could go.</summary>
+	private bool KeepsOther(int index) => index != Selected && View.Lists.HasNext(this, 1);
+
+	// Before the page reads which entries the menu has.
+	private void OnMenu(int index)
+	{
+		int? asked = KeepsOther(index) ? index : null;
+		if (!ReadOnly && (View.MenuSteps, View.MenuIndex) != (Key, asked))
+		{
+			(View.MenuSteps, View.MenuIndex) = (Key, asked);
+			_ = OnView.InvokeAsync();
+		}
+	}
+
+	private void OnKey(KeyboardEventArgs args, int index)
+	{
+		if (args.Key == "Escape")
+		{
+			Cancel();
+			return;
+		}
+
+		var (to, copy) = args switch
+		{
+			_ when ReadOnly => (-1, false),
+			{ CtrlKey: true, Key: "d" or "D" } => (index + 1, true),
+			{ AltKey: true, Key: "ArrowUp" } => (index - 1, false),
+			{ AltKey: true, Key: "ArrowDown" } when index < Steps.Length - 1 => (index + 2, false),
+			_ => (-1, false),
+		};
+		if (to < 0)
+		{
+			return;
+		}
+
+		ModeDom.PreventDefault(Js);
+		if (Move(index, to, copy))
+		{
+			_FocusNext = GripId(View.StepOf(Key, int.MaxValue));
+		}
+	}
+
+	private void OnDown(PointerEventArgs args, int index)
+	{
+		_WasDragged = false;
+		if (!ReadOnly)
+		{
+			Drag.Down(args, Number, index);
+		}
+	}
+
+	private void OnMove(PointerEventArgs args)
+	{
+		var before = Drag.Shown;
+		Drag.Move(Js, args);
+		var now = Drag.Shown;
+		// Only what the other lists show of it.
+		if ((before?.Target, before?.TargetIndex) != (now?.Target, now?.TargetIndex))
+		{
+			View.Lists.Refresh(this);
+		}
+	}
+
+	private void OnUp(PointerEventArgs args)
+	{
+		_WasDragged = Drag.Shown is not null;
+		var number = Number;
+		if (Drag.Up(args) is { } drag)
+		{
+			if (drag.Target == number)
+			{
+				Move(drag.Index, drag.TargetIndex, drag.IsCopy);
+			}
+			else
+			{
+				View.Lists.Drop(drag);
+			}
+		}
+
+		View.Lists.Refresh(this);
+	}
+
+	private void Cancel()
+	{
+		_WasDragged = Drag.Shown is not null;
+		Drag.Cancel();
+		View.Lists.Refresh(this);
+	}
+}

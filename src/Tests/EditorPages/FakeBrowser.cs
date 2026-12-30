@@ -26,6 +26,9 @@ internal sealed class FakeBrowser : BrowserObject, IJSInProcessRuntime
 	/// <summary>Where a test says that an element is in the window. All others are at 0.</summary>
 	public Dictionary<ElementPath, double> Tops { get; } = [];
 
+	/// <summary>How high those elements are that aren't flat.</summary>
+	public Dictionary<ElementPath, double> Heights { get; } = [];
+
 	// What a field shows, and what the page had given it then.
 	private readonly Dictionary<ElementPath, (string? Given, string Shown)> _Typed = [];
 	private readonly Dictionary<string, string> _Local = [];
@@ -61,6 +64,7 @@ internal sealed class FakeBrowser : BrowserObject, IJSInProcessRuntime
 		_Set.Clear();
 		Scrolled.Clear();
 		Tops.Clear();
+		Heights.Clear();
 		_Typed.Clear();
 		Caused.Clear();
 		(_Focus, Hovered, Selected, EventTarget, IsPrevented) = (null, null, null, null, false);
@@ -317,6 +321,9 @@ internal sealed class FakeBrowser : BrowserObject, IJSInProcessRuntime
 	/// <summary>The script has uploaded a picture that was chosen, dropped or pasted.</summary>
 	public void GivePicture(string file, bool isChosen) => _Pictures.Give(file, isChosen);
 
+	/// <summary>Somebody has dragged the border of the pictures or of the window.</summary>
+	public void ResizePictures(double width, double height) => _Pictures.Resize(width, height);
+
 	/// <summary>The script of the pictures. It says how much room they have, and asks the app for their files.</summary>
 	private sealed class PicturesScript : BrowserObject
 	{
@@ -331,6 +338,8 @@ internal sealed class FakeBrowser : BrowserObject, IJSInProcessRuntime
 			using var result = JsonDocument.Parse($$"""{ "file": "{{file}}", "width": 800, "height": 600, "chosen": {{(isChosen ? "true" : "false")}} }""");
 			_Pane!.Value.OnPicture(result.RootElement.Clone());
 		}
+
+		public void Resize(double width, double height) => _Pane!.Value.OnSize(width, height);
 
 		protected override object? Call(string name, object?[] args)
 		{
@@ -431,7 +440,8 @@ internal sealed class FakeBrowser : BrowserObject, IJSInProcessRuntime
 					return true;
 				case "getBoundingClientRect":
 					var top = browser.Tops.GetValueOrDefault(element.Path);
-					return new { left = 0.0, top, right = 0.0, bottom = top, width = 0.0, height = 0.0, x = 0.0, y = top };
+					var height = browser.Heights.GetValueOrDefault(element.Path);
+					return new { left = 0.0, top, right = 0.0, bottom = top + height, width = 0.0, height, x = 0.0, y = top };
 				case "scrollIntoView" or "scrollBy" or "setPointerCapture":
 					return null;
 				default:

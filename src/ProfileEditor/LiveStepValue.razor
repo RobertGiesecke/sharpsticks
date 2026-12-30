@@ -1,0 +1,29 @@
+@* What comes out of one of several modifiers: live, or for the simulated input. *@
+@inherits LivePart
+<span class="@($"m small step-out {(double.IsNaN(_Output) ? "d" : _IsLive ? "live" : null)}")" id="@Id" title="@_Tip">@DetailsText.Live(_Output)</span>
+
+@code {
+	private double _Output = double.NaN;
+	private bool _IsLive;
+	private string? _Tip;
+
+	[Parameter, EditorRequired] public string Id { get; set; } = null!;
+	[Parameter, EditorRequired] public LiveFlow Flow { get; set; } = null!;
+
+	/// <summary>For the simulated input. NaN if it isn't known.</summary>
+	[Parameter] public double Simulated { get; set; }
+
+	protected override bool Update()
+	{
+		var before = (_Output, _IsLive, _Tip);
+		var sample = Flow.IsOff ? null : Sample;
+		var known = Flow.At(sample);
+		_IsLive = sample is { IsLive: true };
+		_Output = known?.Output ?? Simulated;
+		_Tip = double.IsNaN(_Output) ? Flow.WhyNot(sample, Values is { IsRunning: true })
+			: _IsLive ? "What comes out of this step now."
+			: known is not null ? "What would come out of this step now. The live mode doesn’t use this route."
+			: "What comes out of this step for the simulated input.";
+		return before != (_Output, _IsLive, _Tip);
+	}
+}

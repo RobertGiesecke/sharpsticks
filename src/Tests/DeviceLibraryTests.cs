@@ -459,10 +459,12 @@ public sealed class DeviceLibraryTests
 	// ---- Where a device comes from ----
 
 	[Fact]
-	public void Follow_Differ_OnlyHere_FollowAgain_TheDevicesAreTheSameAtEveryStep()
+	public void Follow_Differ_OnlyHere_FollowAgain_WhatDiffersStays_AndWhatIsMissingComes()
 	{
 		var own = DeviceLibrary.Own(Library, null, Edited(Library, EditOfEverything));
-		var (expected, stored) = (Text(DeviceLibrary.Whole(Library, own)), Stored(own));
+		var expected = Text(DeviceLibrary.Whole(Library, own));
+		var differs = own!["rightStick"];
+		Assert.NotNull(differs.Removed);
 
 		own = DeviceLibrary.OnlyHere(Library, own, "rightStick");
 		Assert.Equal(expected, Text(DeviceLibrary.Whole(Library, own)));
@@ -472,9 +474,9 @@ public sealed class DeviceLibraryTests
 		// The library isn't read for it now.
 		Assert.Equal("Stick", DeviceLibrary.Whole(Edited(Library, static device => device with { Name = "Other" }), own)["rightStick"].Name);
 
+		// A copy doesn't say what was removed before. The library has it, so it is there again.
 		own = DeviceLibrary.Follow(Library, own, "rightStick");
-		Assert.Equal(expected, Text(DeviceLibrary.Whole(Library, own)));
-		Assert.Equal(stored, Stored(own));
+		Assert.Equal(Stored(own!.SetItem("rightStick", differs with { Removed = null })), Stored(own));
 
 		// With a library that has changed in between, what is in effect stays and is listed.
 		var renamed = Edited(Library, static device => Named(device, 12, "Look"));
@@ -558,7 +560,7 @@ public sealed class DeviceLibraryTests
 	}
 
 	[Fact]
-	public void JoiningApart_TakesNothingFromTheLibrary_AndAttachingADeviceChangesNothing()
+	public void JoiningApart_TakesNothingFromTheLibrary_AndAttachingADevice_BringsWhatItLacks()
 	{
 		var hardware = $$"""{ "windows": { "productName": "Made up", "productGuid": "{{Product}}", "instanceGuid": "0000000a-0000-0000-0000-000000000001" } }""";
 		var library = Devices($$"""
@@ -574,13 +576,12 @@ public sealed class DeviceLibraryTests
 		var (joined, renamed) = DeviceLibrary.JoinApart(alone, "library.devices.json", library);
 		Assert.Equal([("left", "rightStick"), ("pedals", "pedals2")], renamed.Select(static entry => (entry.Key, entry.Value)));
 		Assert.All(joined.Devices!.Values, static entry => Assert.Equal(DeviceOrigin.Profile, entry.From));
-		var whole = Text(DeviceLibrary.Whole(library, joined.Devices));
 
 		Assert.Equal(("rightStick", DevicePairKind.Certain), (DeviceLibrary.Twin(library, joined.Devices, "rightStick")!.FileAlias, DeviceLibrary.Twin(library, joined.Devices, "rightStick")!.Kind));
 		var followed = DeviceLibrary.Attach(joined, library, "rightStick", "rightStick");
 		Assert.Same(library, followed.Library);
-		Assert.Equal(whole, Text(DeviceLibrary.Whole(library, followed.Profile.Devices)));
-		Assert.Equal(["buttons.1", "buttons.2", "name"], DeviceLibrary.Differences(library, followed.Profile.Devices).Select(static difference => difference.Thing));
+		Assert.Equal(("My stick", "Fire", "Pinky"), DeviceLibrary.Whole(library, followed.Profile.Devices)["rightStick"] is var stick ? (stick.Name, stick.Buttons!["1"].Name, stick.Buttons["2"].Name) : default);
+		Assert.Equal(["buttons.1", "name"], DeviceLibrary.Differences(library, followed.Profile.Devices).Select(static difference => difference.Thing));
 
 		// Another one under an id that the library has by now for other hardware is not that one.
 		Assert.Null(DeviceLibrary.Twin(library, joined.Devices, "pedals2"));
@@ -626,6 +627,126 @@ public sealed class DeviceLibraryTests
 		Assert.Equal(0, DeviceLibrary.RoutesThatBehaveDifferently(Profile(""" "pedals": { "axes": { "z": { "neutral": { "kind": "min" } } } } """, routes), Library, moved));
 		Assert.Equal(0, DeviceLibrary.RoutesThatBehaveDifferently(Profile(null, routes), Library, Edited(Library, static device => device with { Name = "Other" }, "pedals")));
 	}
+
+	private const string Lever = """{ "kind": "axisValue", "source": { "kind": "axis", "device": "pedals", "axis": "z" } }""";
+	private const string Plain = """{ "kind": "curve", "exponent": 2 }""";
+	private const string Shared = """{ "kind": "ref", "curve": "S" }""";
+	private const string Other = """{ "kind": "ref", "curve": "t" }""";
+	private const string Computed = """ "source": { "kind": "computed", "source": "C" } """;
+	private const string OnStick = """ "source": { "kind": "axis", "device": "rightStick", "axis": "x" } """;
+
+	private const string OnRaw = """ "source": { "kind": "axis", "device": "pedals", "axis": "z", "base": "raw", "mode": "unsigned" } """;
+	private const string RawLever = """{ "kind": "axisValue", "source": { "kind": "axis", "device": "pedals", "axis": "z", "base": "raw" } }""";
+
+	private static string Blend(string normal = Plain, string factor = Plain, string precision = Plain) =>
+		$$"""{ "kind": "blended", "normal": {{normal}}, "precision": {{precision}}, "factors": [ {{factor}} ] }""";
+
+	private static string Chain(string step) => $$"""{ "kind": "chain", "steps": [ {{Plain}}, {{step}} ] }""";
+	private static string Pressed(string side) => $$"""{ "kind": "whenPressed", "buttons": [ { "kind": "button", "device": "rightStick", "button": 1 } ], "notPressed": {{side}} }""";
+	private static string Curves(string s, string t = Plain) => $$""" "curves": { "s": {{s}}, "t": {{t}} }, """;
+	private static string WithComputed(string axis, string curves = "") => curves + $$""" "computed": { "c": { "type": "Mine", "settings": { "any": [ { "kind": "axis", "device": "pedals", "axis": "{{axis}}" } ] } } }, """;
+	private static string Modified(string modifier, string source = OnStick) => $$"""{{source}}, "modifier": {{modifier}}""";
+
+	public static TheoryData<string, string, bool> PlacesOfAnAxis => new()
+	{
+		// Shared: the lever of a blend, its sides, a step, and what applies while a button is pressed.
+		{ Curves(Blend(factor: Lever)), Modified(Shared), true },
+		{ Curves(Blend(normal: Lever)), Modified(Shared), true },
+		{ Curves(Blend(precision: Chain(Lever))), Modified(Shared), true },
+		{ Curves(Chain(Lever)), Modified(Shared), true },
+		{ Curves(Pressed(Lever)), Modified(Shared), true },
+		// Where the route uses it.
+		{ Curves(Lever), Modified(Chain(Shared)), true },
+		{ Curves(Lever), Modified(Blend(normal: Shared)), true },
+		{ Curves(Lever), Modified(Blend(factor: Shared)), true },
+		{ Curves(Lever), Modified(Pressed(Shared)), true },
+		// One in another one, whichever of them comes first.
+		{ Curves(Chain(Other), Blend(factor: Lever)), Modified(Shared), true },
+		{ Curves(Blend(factor: Lever), Chain(Shared)), Modified(Other), true },
+		// They lead to themselves.
+		{ Curves(Chain(Other), Blend(normal: Shared, factor: Lever)), Modified(Shared), true },
+		{ Curves(Chain(Other), Chain(Shared)), Modified(Shared), false },
+		{ Curves(Chain(Shared)), Modified(Shared), false },
+		// The route reads the axis in several places.
+		{ Curves(Blend(normal: Lever, factor: Lever)), Modified(Blend(normal: Shared, factor: Lever), """ "source": { "kind": "axis", "device": "pedals", "axis": "z" } """), true },
+		// In the route itself.
+		{ "", Modified(Blend(factor: Lever)), true },
+		// The raw travel is the same wherever the axis rests: read by the route, by a lever, and by the lever of a shared blend.
+		{ "", OnRaw, false },
+		{ "", Modified(Blend(factor: RawLever)), false },
+		{ Curves(Blend(factor: RawLever)), Modified(Shared), false },
+		{ Curves(Blend(factor: RawLever)), Modified(Shared, OnRaw), false },
+		// One of the places that read it doesn't read the raw travel.
+		{ Curves(Blend(factor: Lever)), Modified(Shared, OnRaw), true },
+		{ Curves(Blend(normal: RawLever, factor: Lever)), Modified(Shared), true },
+		{ Curves(Blend(factor: RawLever)), Modified(Blend(normal: Shared, factor: Lever)), true },
+		// Computed inputs, also in a shared modifier.
+		{ WithComputed("z"), Computed, true },
+		{ WithComputed("z", Curves($$"""{ "kind": "axisValue", {{Computed}} }""")), Modified(Shared), true },
+		{ WithComputed("x"), Computed, false },
+		// It is there, but the route doesn't use it.
+		{ WithComputed("z", Curves(Blend(factor: Lever))), OnStick, false },
+		{ Curves(Blend(factor: Lever)), Modified(Other), false },
+	};
+
+	[Theory]
+	[MemberData(nameof(PlacesOfAnAxis))]
+	public void RoutesThatBehaveDifferently_AlsoReadTheAxisInWhatTheyShare(string shared, string route, bool isRead)
+	{
+		// Two such routes, and one that has nothing to do with it.
+		var routes = string.Join(", ", ((string[])[route, route, OnStick]).Select(static (inside, index) =>
+			$$"""{ "kind": "axis", "id": "r{{index}}", "layer": "main", "target": { "output": "vjoy", "axis": "x" }, {{inside}} }"""));
+
+		Assert.Equal(isRead ? 2 : 0, Different(shared, routes));
+	}
+
+	[Theory]
+	[InlineData(Lever, true)]
+	[InlineData(Shared, true)]
+	[InlineData(Other, false)]
+	public void RoutesThatBehaveDifferently_AlsoHaveTheAxisAsLeverOfAFineAxis(string lever, bool isRead) =>
+		Assert.Equal(isRead ? 1 : 0, Different(Curves(Lever), $$"""
+			{ "kind": "fineAxis", "id": "fine", "layer": "main", {{OnStick}}, "coarse": { "output": "vjoy", "axis": "x" }, "fine": { "output": "vjoy", "axis": "y" }, "fineScale": 0.2,
+			  "switchAxes": [ {{lever}} ] }
+			"""));
+
+	/// <summary>The count follows what the profile reads when it is built, not the stored position.</summary>
+	[Theory]
+	[InlineData("center", "min", "", "", true)]
+	[InlineData("min", "center", "", "", true)]
+	[InlineData("min", "max", "", "", true)]
+	// It rests at no end before and after, or at the same one.
+	[InlineData("center", "0.3", "", "", false)]
+	[InlineData("0.3", "-0.5", "", "", false)]
+	[InlineData("min", "-1", "", "", false)]
+	// The route has settings of its own: it has to say what they start from as soon as the axis rests at an end.
+	[InlineData("center", "min", "", """, "scale": 0.5""", true)]
+	[InlineData("min", "max", "", """, "scale": 0.5""", false)]
+	[InlineData("min", "max", """, "base": "axis" """, """, "scale": 0.5""", true)]
+	[InlineData("center", "min", """, "base": "raw" """, """, "scale": 0.5""", false)]
+	[InlineData("center", "max", """, "base": "raw", "mode": "unsigned", "invert": true""", "", false)]
+	public void RoutesThatBehaveDifferently_AreThoseThatReadOtherwise(string before, string after, string source, string route, bool isOther)
+	{
+		var routes = $$"""{ "kind": "axis", "id": "r", "layer": "main", "source": { "kind": "axis", "device": "Pedals", "axis": "z"{{source}} }, "target": { "output": "vjoy", "axis": "x" }{{route}} }""";
+
+		Assert.Equal(isOther ? 1 : 0, DeviceLibrary.RoutesThatBehaveDifferently(ProfileJson.Parse(Json(null, routes)), Resting(before), Resting(after)));
+
+		static ImmutableSortedDictionary<string, DeviceDto> Resting(string at) => Edited(Library, device => device with
+		{
+			Axes = device.Axes!.SetItem("z", new()
+			{
+				Neutral = double.TryParse(at, System.Globalization.CultureInfo.InvariantCulture, out var value) ? new() { Kind = NeutralKind.Value, Value = value } : new() { Kind = Enum.Parse<NeutralKind>(at, ignoreCase: true) },
+			}),
+		}, "pedals");
+	}
+
+	[Fact]
+	public void RoutesThatBehaveDifferently_LeaveOutASettingThatCannotBeRead() =>
+		Assert.Equal(0, Different(WithComputed("z\", \"mode\": \"sideways"), $$"""{ "kind": "axis", "id": "r", "layer": "main", {{Computed}}, "target": { "output": "vjoy", "axis": "x" } }"""));
+
+	private static int Different(string shared, string routes) => DeviceLibrary.RoutesThatBehaveDifferently(
+		ProfileJson.Parse(Json(null, routes, "\"deviceFile\": \"library.devices.json\"," + shared)), Library,
+		Edited(Library, static device => device with { Axes = device.Axes!.SetItem("z", new() { Neutral = new() { Kind = NeutralKind.Max } }) }, "pedals"));
 
 	// ---- Versions and branches ----
 

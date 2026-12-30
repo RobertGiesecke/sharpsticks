@@ -106,6 +106,9 @@ public sealed class EditorSessionTests
 	[InlineData("""{ "type": "hello", "id": 1, "protocol": 99, "token": "secret" }""", "hello.protocol")]
 	[InlineData("""{ "type": "hello", "id": 1, "token": "secret" }""", "hello.protocol")]
 	[InlineData("""{ "type": "profiles.get", "id": 1 }""", "hello.missing")]
+	[InlineData("no request", "request.invalid")]
+	[InlineData("""[ "hello" ]""", "request.invalid")]
+	[InlineData("""{ "id": 1 }""", "request.invalid")]
 	public void WithoutAValidHello_TheConnectionIsRefused(string request, string code)
 	{
 		var session = new EditorSession(new Store(), Token);
@@ -115,6 +118,14 @@ public sealed class EditorSessionTests
 		Assert.Equal("error", reply.GetProperty("type").GetString());
 		Assert.Equal(code, reply.GetProperty("code").GetString());
 		Assert.True(session.IsRefused);
+	}
+
+	[Fact]
+	public void AnOpenPage_GoesOnAfterWhatIsNoRequest()
+	{
+		var session = Greeted();
+		Assert.Equal("request.invalid", Ask(session, "no request").GetProperty("code").GetString());
+		Assert.False(session.IsRefused);
 	}
 
 	[Fact]

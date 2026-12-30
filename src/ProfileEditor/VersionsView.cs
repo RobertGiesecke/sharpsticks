@@ -281,7 +281,7 @@ public sealed class VersionsView
 
 		if (Other is not { } other)
 		{
-			return document;
+			return CanRestore(document) ? document : null;
 		}
 
 		if (!ComparesWithPrevious)
@@ -294,7 +294,11 @@ public sealed class VersionsView
 			_Since = since = (_Work.Document, document, VersionChanges.Keys(document, _Work.Document));
 		}
 
-		return since.Keys.Contains(item.Key) ? null : DocumentOf(other);
+		return since.Keys.Contains(item.Key) || DocumentOf(other) is not { } then || !CanRestore(then) ? null : then;
+
+		// Without a library here, a device that came from one can only get the settings it had, and may have them already.
+		bool CanRestore(ProfileDocument state) => item.Key is not ("devices", { Length: > 0 } alias) || !ShownChanges.IsWhole(_Work.Document, state, alias)
+			|| ShownChanges.Restore(_Work.Document, state, alias) is not null;
 	}
 
 	public ListedVersion? Find(string? id) => id is null ? null : Versions.FirstOrDefault(version => version.Id == id);

@@ -50,9 +50,17 @@ public sealed class LeverPageTests
 
 	private static async Task<string> PullAsync(EditorPage page, int percent)
 	{
-		await page.FillAsync("#lever", $"{percent}");
-		return page.One("#lever-text").Parts;
+		await page.FillAsync("#blend-lever-0", $"{percent}");
+		return Said(page);
 	}
+
+	/// <summary>How far the lever is pulled, if that is known, and how much of the precision curve applies, if it is that of a blend.</summary>
+	private static string Said(EditorPage page) =>
+		string.Join(" | ", new[]
+		{
+			page.Has("#blend-lever-0") ? page.One("#blend-lever-0")["aria-valuetext"] : page.Has("#blend-lever-live-0") ? page.Text("#blend-lever-live-0 .live") : null,
+			page.Has("#blend-share") ? page.Text("#blend-share") : null,
+		}.Where(static text => !string.IsNullOrEmpty(text)));
 
 	private static Task StoredAsync(EditorPage page, Func<RouteDto[], bool> isRight) => page.UntilAsync(() => isRight([..page.Host.Stored("lever").Routes!.Value]));
 	private static DeviceAxisSourceDto? Lever(RouteDto route) => route is AxisRouteDto { Modifier: BlendedCurveDto { Factors: [AxisValueDto { Source: DeviceAxisSourceDto source }] } } ? source : null;
@@ -123,10 +131,10 @@ public sealed class LeverPageTests
 	}
 
 	[Fact]
-	public async Task WhereNothingSaysWhereItRests_OnlyTheShareIsShown_AndSayingItCountsTheLevers()
+	public async Task WhereNothingSaysWhereItRests_WhatIsReadIsShown_AndSayingItCountsTheLevers()
 	{
 		await using var page = await OpenAsync(Rests(null, OnLever("blend", "x", "x")));
-		Assert.Equal("blend 50%", await PullAsync(page, 50));
+		Assert.Equal("50% pulled | blend 50%", await PullAsync(page, 50));
 		Assert.False(page.Has("#lever-dead"));
 		Assert.False(page.Has("#lever-reads"));
 
@@ -136,6 +144,17 @@ public sealed class LeverPageTests
 		await page.ChooseAsync("#axis-details [data-rest=range]", "Unsigned, 0 to 1");
 
 		Assert.Equal("1 lever on this axis now reads it from its resting end.", page.Text(".toast[data-about=change] .toast-text"));
+	}
+
+	/// <summary>A custom modifier has no axis that the page could move. The slider is what the blend reads then.</summary>
+	[Fact]
+	public async Task ALeverThatIsNoAxis_HasASliderToo()
+	{
+		await using var page = await OpenAsync(Rests(AtLowEnd, AxisRoute("blend", "left", "x", "x", more:
+			""", "modifier": { "kind": "blended", "normal": { "kind": "curve" }, "precision": { "kind": "curve", "max": 0.2 }, "factors": [{ "kind": "custom", "type": "Mine.Unknown", "values": {} }] }""")));
+		await page.FillAsync("#sim", "100");
+		Assert.Equal("50% pulled | blend 50%", await PullAsync(page, 50));
+		Assert.Equal("0.600", page.All("#stages .m")[3].Text);
 	}
 
 	[Fact]
@@ -171,8 +190,8 @@ public sealed class LeverPageTests
 			"""), "fine", isRunning: true, prepare: host => run = new(host));
 
 		Assert.Equal(("0", "The lever isn’t pulled far enough for the fine output."), (page.One("#lever").Value, page.Text("#fine-state")));
-		Assert.Equal("95%", await PullAsync(page, 95));
-		Assert.Equal("95% pulled", page.One("#lever")["aria-valuetext"]);
+		await page.FillAsync("#lever", "95");
+		Assert.Equal(("95%", "95% pulled"), (page.Text("#lever-text"), page.One("#lever")["aria-valuetext"]));
 		Assert.Equal("The lever is pulled: only the fine output is used.", page.Text("#fine-state"));
 
 		await page.UntilAsync(() => run.Asked.Count > 0);
@@ -264,10 +283,10 @@ public sealed class LeverPageTests
 		await page.ClickAsync("main [data-route=plain]");
 		await page.ClickAsync("#add-blend");
 		await page.AnswerAsync("Brake lever", "");
-		Assert.Equal("0", page.One("#lever").Value);
+		Assert.Equal("0", page.One("#blend-lever-0").Value);
 		await StoredAsync(page, static routes => Lever(routes[1]) is { } lever && IsBare(lever));
 		// It is the input too.
-		await page.FillAsync("#lever", "30");
+		await page.FillAsync("#blend-lever-0", "30");
 		Assert.Equal(["0.400", "0.300"], page.All("#stages .m").Take(2).Select(static stage => stage.Text));
 
 		static bool IsBare(DeviceAxisSourceDto source) => source is { Base: null, Mode: null, Invert: not true };
@@ -281,7 +300,6 @@ public sealed class LeverPageTests
 		await page.UntilAsync(() => run.Asked.Count > 0 && run.Asked[^1].Controls);
 
 		await PullLiveAsync(25, 0.0, "25% pulled | blend 0%");
-		Assert.True(page.Has(".lever-way.dead #lever-live"));
 		await PullLiveAsync(75, 0.5, "75% pulled | blend 50%");
 
 		// Not applied yet, so the share that comes is still the old one. Shown is what the edited blend makes of the pull.
@@ -295,7 +313,7 @@ public sealed class LeverPageTests
 		{
 			run.Move("left", Axis.Slider1, percent / 50.0 - 1.0);
 			run.Set("blend", LiveRun.Axis(0.5) with { Blend = share });
-			await page.UntilAsync(() => page.Has("#lever-live") && page.One("#lever-text").Parts == text && page.One("#lever-live").Value == $"{percent}");
+			await page.UntilAsync(() => !page.Has("#blend-lever-0") && Said(page) == text);
 		}
 	}
 }

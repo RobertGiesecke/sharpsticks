@@ -149,6 +149,7 @@ public sealed record UndoneSpot
 		private static UndoneSpot OfModifier(Place place, ImmutableArray<string> inside) => inside switch
 		{
 			["normal" or "precision", .. var side] => new() { Place = place, IsPrecision = inside[0] == "precision", Field = side is [var setting] && SettingField(setting) is { } field ? field : "side-select" },
+			["steps", ..] => new() { Place = place, Field = "stage-steps" },
 			["factors", ..] => new() { Place = place, Field = "blend-lever" },
 			[var setting] => new() { Place = place, Field = SettingField(setting) },
 			_ => new() { Place = place },

@@ -130,36 +130,36 @@ internal sealed class LiveMessageWriter
 	public void AddRoute(int route, in RouteSample sample)
 	{
 		Set(_Bits, route);
-		var target = Take(LiveRoutesReader.RouteSize);
-		target[0] = (byte)((sample.Active ? 1 : 0) | (sample.Available ? 2 : 0));
-		target[1] = (byte)((sample.Raw is null ? 0 : 1) | (sample.RawMin is null ? 0 : 1 << 1) | (sample.RawMax is null ? 0 : 1 << 2)
+		var target = Take(LiveRouteBytes.Size);
+		target[LiveRouteBytes.Flags] = (byte)((sample.Active ? 1 : 0) | (sample.Available ? 2 : 0));
+		target[LiveRouteBytes.Known] = (byte)((sample.Raw is null ? 0 : 1) | (sample.RawMin is null ? 0 : 1 << 1) | (sample.RawMax is null ? 0 : 1 << 2)
 		                   | (sample.Normalized is null ? 0 : 1 << 3) | (sample.Scaled is null ? 0 : 1 << 4) | (sample.Modified is null ? 0 : 1 << 5)
 		                   | (sample.Output is null ? 0 : 1 << 6) | (sample.Blend is null ? 0 : 1 << 7));
-		BinaryPrimitives.WriteInt32LittleEndian(target[2..], sample.Raw ?? 0);
-		BinaryPrimitives.WriteInt32LittleEndian(target[6..], sample.RawMin ?? 0);
-		BinaryPrimitives.WriteInt32LittleEndian(target[10..], sample.RawMax ?? 0);
-		BinaryPrimitives.WriteDoubleLittleEndian(target[14..], sample.Normalized ?? 0.0);
-		BinaryPrimitives.WriteDoubleLittleEndian(target[22..], sample.Scaled ?? 0.0);
-		BinaryPrimitives.WriteDoubleLittleEndian(target[30..], sample.Modified ?? 0.0);
-		BinaryPrimitives.WriteDoubleLittleEndian(target[38..], sample.Output ?? 0.0);
-		BinaryPrimitives.WriteDoubleLittleEndian(target[46..], sample.Blend ?? 0.0);
+		BinaryPrimitives.WriteInt32LittleEndian(target[LiveRouteBytes.Raw..], sample.Raw ?? 0);
+		BinaryPrimitives.WriteInt32LittleEndian(target[LiveRouteBytes.RawMin..], sample.RawMin ?? 0);
+		BinaryPrimitives.WriteInt32LittleEndian(target[LiveRouteBytes.RawMax..], sample.RawMax ?? 0);
+		BinaryPrimitives.WriteDoubleLittleEndian(target[LiveRouteBytes.Normalized..], sample.Normalized ?? 0.0);
+		BinaryPrimitives.WriteDoubleLittleEndian(target[LiveRouteBytes.Scaled..], sample.Scaled ?? 0.0);
+		BinaryPrimitives.WriteDoubleLittleEndian(target[LiveRouteBytes.Modified..], sample.Modified ?? 0.0);
+		BinaryPrimitives.WriteDoubleLittleEndian(target[LiveRouteBytes.Output..], sample.Output ?? 0.0);
+		BinaryPrimitives.WriteDoubleLittleEndian(target[LiveRouteBytes.Blend..], sample.Blend ?? 0.0);
 	}
 
 	/// <summary>For each of <see cref="LiveRoute.Parts"/>. They share the input, so its values are only in the route.</summary>
 	public void AddPart(in RouteSample sample)
 	{
-		var target = Take(LiveRoutesReader.PartSize);
-		target[0] = (byte)((sample.Active ? 1 : 0) | (sample.Scaled is null ? 0 : 1 << 1) | (sample.Modified is null ? 0 : 1 << 2) | (sample.Output is null ? 0 : 1 << 3));
-		BinaryPrimitives.WriteDoubleLittleEndian(target[1..], sample.Scaled ?? 0.0);
-		BinaryPrimitives.WriteDoubleLittleEndian(target[9..], sample.Modified ?? 0.0);
-		BinaryPrimitives.WriteDoubleLittleEndian(target[17..], sample.Output ?? 0.0);
+		var target = Take(LivePartBytes.Size);
+		target[LivePartBytes.Flags] = (byte)((sample.Active ? 1 : 0) | (sample.Scaled is null ? 0 : 1 << 1) | (sample.Modified is null ? 0 : 1 << 2) | (sample.Output is null ? 0 : 1 << 3));
+		BinaryPrimitives.WriteDoubleLittleEndian(target[LivePartBytes.Scaled..], sample.Scaled ?? 0.0);
+		BinaryPrimitives.WriteDoubleLittleEndian(target[LivePartBytes.Modified..], sample.Modified ?? 0.0);
+		BinaryPrimitives.WriteDoubleLittleEndian(target[LivePartBytes.Output..], sample.Output ?? 0.0);
 	}
 
 	/// <summary>For each macro, also if it holds nothing.</summary>
 	public void BeginHeld()
 	{
 		_HeldCount = _Length;
-		Take(1)[0] = 0;
+		Take(LiveHeldBytes.CountSize)[0] = 0;
 	}
 
 	public void AddHeld(LiveHeldControl held)
@@ -170,9 +170,9 @@ internal sealed class LiveMessageWriter
 		}
 
 		_Buffer[_HeldCount]++;
-		var target = Take(LiveRoutesReader.HeldSize);
-		(target[0], target[1]) = ((byte)held.Kind, (byte)held.Output);
-		BinaryPrimitives.WriteInt32LittleEndian(target[2..], held.Number);
+		var target = Take(LiveHeldBytes.Size);
+		(target[LiveHeldBytes.Kind], target[LiveHeldBytes.Output]) = ((byte)held.Kind, (byte)held.Output);
+		BinaryPrimitives.WriteInt32LittleEndian(target[LiveHeldBytes.Number..], held.Number);
 	}
 
 	/// <summary>Then come <see cref="AddGroup"/> for the devices that can be read and <see cref="AddControl"/> in the order of the layout.</summary>
@@ -198,22 +198,22 @@ internal sealed class LiveMessageWriter
 		switch (control.Kind)
 		{
 			case RuntimeControlKind.Axis:
-				target[0] = sample.IsAvailable ? (byte)1 : (byte)0;
-				BinaryPrimitives.WriteInt32LittleEndian(target[1..], (int)sample.Value);
-				BinaryPrimitives.WriteInt32LittleEndian(target[5..], sample.Min);
-				BinaryPrimitives.WriteInt32LittleEndian(target[9..], sample.Max);
+				target[LiveControlBytes.State] = sample.IsAvailable ? (byte)1 : (byte)0;
+				BinaryPrimitives.WriteInt32LittleEndian(target[LiveControlBytes.Value..], (int)sample.Value);
+				BinaryPrimitives.WriteInt32LittleEndian(target[LiveControlBytes.Min..], sample.Min);
+				BinaryPrimitives.WriteInt32LittleEndian(target[LiveControlBytes.Max..], sample.Max);
 				break;
 			case RuntimeControlKind.MouseAxis:
-				target[0] = sample.IsAvailable ? (byte)1 : (byte)0;
-				BinaryPrimitives.WriteInt64LittleEndian(target[1..], sample.Value);
+				target[LiveControlBytes.State] = sample.IsAvailable ? (byte)1 : (byte)0;
+				BinaryPrimitives.WriteInt64LittleEndian(target[LiveControlBytes.Value..], sample.Value);
 				break;
 			case RuntimeControlKind.ComputedAxis:
-				target[0] = sample.IsAvailable ? (byte)1 : (byte)0;
-				BinaryPrimitives.WriteDoubleLittleEndian(target[1..], sample.Position);
+				target[LiveControlBytes.State] = sample.IsAvailable ? (byte)1 : (byte)0;
+				BinaryPrimitives.WriteDoubleLittleEndian(target[LiveControlBytes.Value..], sample.Position);
 				break;
 			default:
 				// A hat has its direction in there, everything else is up or down.
-				target[0] = sample.IsAvailable ? (byte)(1 + sample.Value) : (byte)0;
+				target[LiveControlBytes.State] = sample.IsAvailable ? (byte)(1 + sample.Value) : (byte)0;
 				break;
 		}
 	}
@@ -251,14 +251,12 @@ internal sealed class LiveMessageWriter
 /// <summary>The values of routes: of all of them, or of those that have changed.</summary>
 internal ref struct LiveRoutesReader
 {
-	internal const int RouteSize = 2 + 3 * sizeof(int) + 5 * sizeof(double);
-	internal const int PartSize = 1 + 3 * sizeof(double);
-	internal const int HeldSize = 2 + sizeof(int);
-
 	private readonly LiveLayout _Layout;
 	private readonly ReadOnlySpan<byte> _Bits;
 	private ReadOnlySpan<byte> _Left;
 	private ReadOnlySpan<byte> _Route;
+	private ReadOnlySpan<byte> _Parts;
+	private ReadOnlySpan<byte> _Held;
 
 	private LiveRoutesReader(LiveLayout layout, ReadOnlySpan<byte> message, int bits)
 	{
@@ -329,33 +327,40 @@ internal ref struct LiveRoutesReader
 		}
 
 		var route = _Layout.Routes[Index];
-		var size = RouteSize + route.Parts.Length * PartSize;
-		if (_Left.Length < size + (route.IsMacro ? 1 : 0))
+		var parts = route.Parts.Length * LivePartBytes.Size;
+		if (_Left.Length < LiveRouteBytes.Size + parts + (route.IsMacro ? LiveHeldBytes.CountSize : 0))
 		{
 			return true;
 		}
 
-		if (route.IsMacro)
+		_Route = _Left[..LiveRouteBytes.Size];
+		_Parts = _Left.Slice(LiveRouteBytes.Size, parts);
+		_Left = _Left[(LiveRouteBytes.Size + parts)..];
+		_Held = default;
+		fits = !route.IsMacro || TryTakeHeld();
+		return true;
+	}
+
+	private bool TryTakeHeld()
+	{
+		var size = _Left[0] * LiveHeldBytes.Size;
+		_Left = _Left[LiveHeldBytes.CountSize..];
+		if (_Left.Length < size)
 		{
-			size += 1 + _Left[size] * HeldSize;
-			if (_Left.Length < size)
-			{
-				return true;
-			}
+			return false;
 		}
 
-		_Route = _Left[..size];
+		_Held = _Left[..size];
 		_Left = _Left[size..];
-		for (var index = 0; index < HeldCount; index++)
+		foreach (var held in Held)
 		{
-			if (Held(index) is not { Kind: >= HeldControlKind.OutputButton and <= HeldControlKind.MouseButton } held
+			if (held.Kind is < HeldControlKind.OutputButton or > HeldControlKind.MouseButton
 			    || held.Kind == HeldControlKind.OutputButton && held.Output >= _Layout.Outputs.Length)
 			{
-				return true;
+				return false;
 			}
 		}
 
-		fits = true;
 		return true;
 	}
 
@@ -363,47 +368,28 @@ internal ref struct LiveRoutesReader
 	{
 		get
 		{
-			var there = _Route[1];
+			var there = _Route[LiveRouteBytes.Known];
 			return new()
 			{
-				Active = (_Route[0] & 1) != 0,
-				Available = (_Route[0] & 2) != 0,
-				Raw = (there & 1) != 0 ? BinaryPrimitives.ReadInt32LittleEndian(_Route[2..]) : null,
-				RawMin = (there & 1 << 1) != 0 ? BinaryPrimitives.ReadInt32LittleEndian(_Route[6..]) : null,
-				RawMax = (there & 1 << 2) != 0 ? BinaryPrimitives.ReadInt32LittleEndian(_Route[10..]) : null,
-				Normalized = (there & 1 << 3) != 0 ? BinaryPrimitives.ReadDoubleLittleEndian(_Route[14..]) : null,
-				Scaled = (there & 1 << 4) != 0 ? BinaryPrimitives.ReadDoubleLittleEndian(_Route[22..]) : null,
-				Modified = (there & 1 << 5) != 0 ? BinaryPrimitives.ReadDoubleLittleEndian(_Route[30..]) : null,
-				Output = (there & 1 << 6) != 0 ? BinaryPrimitives.ReadDoubleLittleEndian(_Route[38..]) : null,
-				Blend = (there & 1 << 7) != 0 ? BinaryPrimitives.ReadDoubleLittleEndian(_Route[46..]) : null,
+				Active = (_Route[LiveRouteBytes.Flags] & 1) != 0,
+				Available = (_Route[LiveRouteBytes.Flags] & 2) != 0,
+				Raw = (there & 1) != 0 ? BinaryPrimitives.ReadInt32LittleEndian(_Route[LiveRouteBytes.Raw..]) : null,
+				RawMin = (there & 1 << 1) != 0 ? BinaryPrimitives.ReadInt32LittleEndian(_Route[LiveRouteBytes.RawMin..]) : null,
+				RawMax = (there & 1 << 2) != 0 ? BinaryPrimitives.ReadInt32LittleEndian(_Route[LiveRouteBytes.RawMax..]) : null,
+				Normalized = (there & 1 << 3) != 0 ? BinaryPrimitives.ReadDoubleLittleEndian(_Route[LiveRouteBytes.Normalized..]) : null,
+				Scaled = (there & 1 << 4) != 0 ? BinaryPrimitives.ReadDoubleLittleEndian(_Route[LiveRouteBytes.Scaled..]) : null,
+				Modified = (there & 1 << 5) != 0 ? BinaryPrimitives.ReadDoubleLittleEndian(_Route[LiveRouteBytes.Modified..]) : null,
+				Output = (there & 1 << 6) != 0 ? BinaryPrimitives.ReadDoubleLittleEndian(_Route[LiveRouteBytes.Output..]) : null,
+				Blend = (there & 1 << 7) != 0 ? BinaryPrimitives.ReadDoubleLittleEndian(_Route[LiveRouteBytes.Blend..]) : null,
 			};
 		}
 	}
 
-	/// <param name="index">The place in <see cref="LiveRoute.Parts"/>.</param>
-	/// <returns>Only whether it is active, and its values from <see cref="RouteSample.Scaled"/> on.</returns>
-	public readonly RouteSample Part(int index)
-	{
-		var part = _Route.Slice(RouteSize + index * PartSize, PartSize);
-		return new()
-		{
-			Active = (part[0] & 1) != 0,
-			Scaled = (part[0] & 1 << 1) != 0 ? BinaryPrimitives.ReadDoubleLittleEndian(part[1..]) : null,
-			Modified = (part[0] & 1 << 2) != 0 ? BinaryPrimitives.ReadDoubleLittleEndian(part[9..]) : null,
-			Output = (part[0] & 1 << 3) != 0 ? BinaryPrimitives.ReadDoubleLittleEndian(part[17..]) : null,
-		};
-	}
+	/// <summary>Its outputs, if it has two, and its steps, see <see cref="LiveSteps"/>.</summary>
+	public readonly LivePartEnumerable Parts => new(_Parts);
 
-	private readonly int HeldStart => RouteSize + _Layout.Routes[Index].Parts.Length * PartSize;
-
-	/// <summary>How much a macro holds down. 0 for every other route.</summary>
-	public readonly int HeldCount => _Layout.Routes[Index].IsMacro ? _Route[HeldStart] : 0;
-
-	public readonly LiveHeldControl Held(int index)
-	{
-		var held = _Route.Slice(HeldStart + 1 + index * HeldSize, HeldSize);
-		return new((HeldControlKind)held[0], held[1], BinaryPrimitives.ReadInt32LittleEndian(held[2..]));
-	}
+	/// <summary>What a macro holds down. Nothing for every other route.</summary>
+	public readonly LiveHeldEnumerable Held => new(_Held);
 }
 
 /// <summary>The values of controls: of all of them, or of those that have changed.</summary>
@@ -488,7 +474,7 @@ internal ref struct LiveControlsReader
 
 		_Entry = _Left[..entry.Size];
 		_Left = _Left[entry.Size..];
-		fits = _Entry[0] <= entry.Kind switch
+		fits = _Entry[LiveControlBytes.State] <= entry.Kind switch
 		{
 			RuntimeControlKind.Axis or RuntimeControlKind.MouseAxis or RuntimeControlKind.ComputedAxis => 1,
 			RuntimeControlKind.Hat => MaxHat,
@@ -498,14 +484,14 @@ internal ref struct LiveControlsReader
 	}
 
 	/// <summary>As the runtime reads it.</summary>
-	public readonly ControlSample Sample => _Entry[0] == 0
+	public readonly ControlSample Sample => _Entry[LiveControlBytes.State] == 0
 		? default
 		: _Layout.Entries[Index].Kind switch
 		{
-			RuntimeControlKind.Axis => new(true, BinaryPrimitives.ReadInt32LittleEndian(_Entry[1..]), BinaryPrimitives.ReadInt32LittleEndian(_Entry[5..]),
-				BinaryPrimitives.ReadInt32LittleEndian(_Entry[9..])),
-			RuntimeControlKind.MouseAxis => new(true, BinaryPrimitives.ReadInt64LittleEndian(_Entry[1..])),
-			RuntimeControlKind.ComputedAxis => new(true, 0, Position: BinaryPrimitives.ReadDoubleLittleEndian(_Entry[1..])),
-			_ => new(true, _Entry[0] - 1),
+			RuntimeControlKind.Axis => new(true, BinaryPrimitives.ReadInt32LittleEndian(_Entry[LiveControlBytes.Value..]),
+				BinaryPrimitives.ReadInt32LittleEndian(_Entry[LiveControlBytes.Min..]), BinaryPrimitives.ReadInt32LittleEndian(_Entry[LiveControlBytes.Max..])),
+			RuntimeControlKind.MouseAxis => new(true, BinaryPrimitives.ReadInt64LittleEndian(_Entry[LiveControlBytes.Value..])),
+			RuntimeControlKind.ComputedAxis => new(true, 0, Position: BinaryPrimitives.ReadDoubleLittleEndian(_Entry[LiveControlBytes.Value..])),
+			_ => new(true, _Entry[LiveControlBytes.State] - 1),
 		};
 }

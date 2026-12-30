@@ -11,6 +11,9 @@ public sealed record FolderChanges
 	/// <summary>Profiles whose file is gone. One that can't be read right now is not among them.</summary>
 	public ImmutableArray<string> Removed { get; init; } = [];
 
+	/// <summary>Profiles whose file was broken and can be read again, with the same text as before or another one.</summary>
+	public ImmutableArray<string> Repaired { get; init; } = [];
+
 	/// <summary>The list of profiles is another one: files appeared or disappeared, or have other names.</summary>
 	public bool IsListChanged { get; init; }
 
@@ -66,6 +69,18 @@ public sealed class EditorSessions
 	/// <summary>Whether the state of the branch comes from somewhere else. Asked before an edit, so it doesn't anymore after that. Under the gate.</summary>
 	internal bool TakeNews(string key) => _Edited.Add(key);
 
+	/// <summary>What the last library.join has done, so that it can be taken back. Under the gate.</summary>
+	internal EditorSession.JoinedLibrary? Joined { get; set; }
+
+	/// <summary>The number of the first library.join. Another one each time the app starts, because a page that stays open still has the old ones.</summary>
+	internal int FirstJoin { get; } = Random.Shared.Next(1, 1_000_000_000);
+
+	/// <summary>
+	/// While library.join or library.unjoin changes the profiles: its number, which every event about them has. For a page this is one step
+	/// of all profiles, and not one of each. Under the gate.
+	/// </summary>
+	internal (int Number, bool IsUndone)? Joining { get; set; }
+
 	/// <summary>Edits were written to the profile's file.</summary>
 	internal void NoteFile(string profileId) => FileChanged?.Invoke(profileId);
 
@@ -94,6 +109,12 @@ public sealed class EditorSessions
 			{
 				EditorSession.TellList(this, store, null, changes.Removed);
 				ListChanged?.Invoke();
+			}
+
+			foreach (var profileId in changes.Repaired)
+			{
+				// What was edited while nothing could be stored in the file.
+				Saver?.SettleSoon(profileId);
 			}
 
 			foreach (var name in changes.DeviceFiles)

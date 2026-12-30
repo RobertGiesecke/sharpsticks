@@ -187,15 +187,27 @@ public static class LinkedZones
 				(left, top, width, height) = (middleX - halfWidth, middleY - halfHeight, 2.0 * halfWidth, 2.0 * halfHeight);
 			}
 
-			// Large enough for all symbols. It grows to all sides.
-			var (wide, high) = (Math.Max(width, LeastWhole), Math.Max(height, LeastWhole * RatioOf(picture)));
-			var whole = PictureEdits.Fit(selected.Without() with
+			var whole = Whole(picture, part.Id, selected with
 			{
-				Group = part.Id, X = left - (wide - width) / 2.0, Y = top - (high - height) / 2.0, Width = wide, Height = high, LabelX = pin.LabelX, LabelY = pin.LabelY,
+				X = left, Y = top, Width = width, Height = height, LabelX = pin.LabelX, LabelY = pin.LabelY,
 				Shape = part.Group.Kind == DeviceGroupKind.Hat ? PictureZoneShape.Ellipse : selected.Shape,
 			});
 			return picture with { Zones = [..picture.Zones.Where(zone => zone.Id == zoneId || !own.Contains(zone)).Select(zone => zone.Id == zoneId ? whole : zone)] };
 		});
+
+	/// <summary>Lets a zone stand for a whole control. It looks as after <see cref="Split"/> and <see cref="Join"/> then: round for a hat and a stick, and large enough for all symbols.</summary>
+	public static ProfileDocument Assign(ProfileDocument document, string alias, string pictureId, string zoneId, string group) =>
+		Change(document, alias, pictureId, zoneId, (device, picture, zone) => device.Groups?.GetValueOrDefault(group) is not { } of ? picture : picture with
+		{
+			Zones = picture.Zones.Replace(zone, Whole(picture, group, of.Kind is DeviceGroupKind.Hat or DeviceGroupKind.Thumbstick ? zone with { Shape = PictureZoneShape.Ellipse } : zone)),
+		});
+
+	/// <summary>The zone for a whole control at the place of this one. If it is too small for all symbols, it grows to all sides.</summary>
+	private static PictureZone Whole(DevicePicture picture, string group, PictureZone zone)
+	{
+		var (wide, high) = (Math.Max(zone.Width, LeastWhole), Math.Max(zone.Height, LeastWhole * RatioOf(picture)));
+		return PictureEdits.Fit(zone.Without() with { Group = group, X = zone.X - (wide - zone.Width) / 2.0, Y = zone.Y - (high - zone.Height) / 2.0, Width = wide, Height = high });
+	}
 
 	/// <summary>Makes a zone for each part of the one that stands for the whole control: a cross for a hat, round ones where the symbols of a stick are, a stack for all others. The first one keeps its id and the place of its label.</summary>
 	/// <param name="least">The least width of a zone of a stick, in shares of the picture.</param>

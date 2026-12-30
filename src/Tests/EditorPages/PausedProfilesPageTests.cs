@@ -136,7 +136,7 @@ public sealed class PausedProfilesPageTests
 		await page.UntilAsync(() => Header(page) == ("Can’t run: vJoy is not installed.", "Can’t run: vJoy is not installed.", "Stop"));
 
 		await page.ClickAsync("#profile");
-		Assert.Equal("paused", Listed(page, "Combat"));
+		Assert.Equal("paused, open", Listed(page, "Combat"));
 	}
 
 	/// <summary>The one before it hangs and still has its output. Where that doesn't fit, only the tooltip says all of it.</summary>
@@ -255,13 +255,13 @@ public sealed class PausedProfilesPageTests
 		await using var page = await EditorPage.OpenAsync(Host(_Paused));
 
 		await page.ClickAsync("#profile");
-		Assert.Equal(["paused", "running", ""], [Listed(page, "Combat"), Listed(page, "Landing"), Listed(page, "Docking")]);
-		Assert.Equal("running", string.Join(", ", page.All("#picker-list .small .live").Select(static word => word.Text)));
+		Assert.Equal(["paused, open", "running", ""], [Listed(page, "Combat"), Listed(page, "Landing"), Listed(page, "Docking")]);
+		Assert.Equal("open, running", string.Join(", ", page.All("#picker-list .small .live").Select(static word => word.Text)));
 
 		// While the list is open.
 		_All.Set("landing", _Paused);
 		_All.Set("combat", _Runs);
-		await page.UntilAsync(() => Listed(page, "Combat") == "running");
+		await page.UntilAsync(() => Listed(page, "Combat") == "running, open");
 		Assert.Equal("paused", Listed(page, "Landing"));
 	}
 

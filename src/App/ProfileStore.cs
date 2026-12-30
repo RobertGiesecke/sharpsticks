@@ -63,6 +63,21 @@ internal sealed partial class ProfileStore(ProfileCatalog catalog, Func<ProfileE
 		];
 	}
 
+	public ImmutableArray<UnreadableProfile> Unreadable() => Unreadable(catalog.Read());
+
+	private static ImmutableArray<UnreadableProfile> Unreadable(ImmutableArray<ProfileEntry> entries)
+	{
+		// A copy of a file that was damaged has the id of the good one. Its own name is left then.
+		var taken = entries.Select(static entry => entry.Id ?? entry.Unreadable?.ProfileId).OfType<string>().CountBy(static id => id, StringComparer.OrdinalIgnoreCase)
+			.Where(static found => found.Value > 1).Select(static found => found.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
+		return
+		[
+			// The name of a device file says what it is, also while nobody can read it. The Devices tab tells of that one.
+			..entries.Select(static entry => entry.Unreadable).OfType<UnreadableProfile>().Where(static file => !IsNamedAsDeviceFile(file.File))
+				.Select(file => file.ProfileId is { } id && taken.Contains(id) ? file with { ProfileId = null } : file),
+		];
+	}
+
 	public void GiveNewId(string file, string newId)
 	{
 		try
@@ -125,10 +140,30 @@ internal sealed partial class ProfileStore(ProfileCatalog catalog, Func<ProfileE
 		public bool IsListedAs(KnownFile other) => Path == other.Path && Name == other.Name && IsReadable == other.IsReadable && HasTwin == other.HasTwin;
 
 		public bool HasTwin { get; init; }
+
+		/// <summary>When it was found to be broken, as a timestamp of the clock.</summary>
+		public long? BrokenSince { get; init; }
+
+		/// <summary>While it is broken: there is a version with <see cref="Text"/>, or there can be none.</summary>
+		public bool IsKept { get; init; }
 	}
 
 	// Null until the first Refresh. What the files were like before that is not known.
 	private Dictionary<string, KnownFile>? _Known;
+
+	/// <summary>As they were at the last <see cref="Refresh"/>.</summary>
+	private ImmutableArray<UnreadableProfile> _Unreadable = [];
+
+	public bool HasToLookAgain
+	{
+		get
+		{
+			lock (_Gate)
+			{
+				return _Unreadable.Any(static file => file.Kind == UnreadableKind.NoAccess) || _Known?.Values.Any(static file => file is { IsReadable: false, IsKept: false }) == true;
+			}
+		}
+	}
 
 	// Counted from the start of the app.
 	public int Revision(string profileId)
@@ -158,12 +193,16 @@ internal sealed partial class ProfileStore(ProfileCatalog catalog, Func<ProfileE
 	private FolderChanges RefreshNow()
 	{
 		var now = new Dictionary<string, KnownFile>(StringComparer.OrdinalIgnoreCase);
-		foreach (var entry in Readable())
+		var entries = catalog.Read();
+		foreach (var entry in Readable(entries))
 		{
 			now.TryAdd(entry.Id!, new(entry.Path, entry.Name, SafeRead.Text(entry.Path)) { HasTwin = entry.HasTwin });
 		}
 
 		var deviceFiles = RefreshDeviceFiles();
+		var unreadable = Unreadable(entries);
+		var isListChanged = !unreadable.SequenceEqual(_Unreadable);
+		_Unreadable = unreadable;
 		if (_Known is not { } before)
 		{
 			_Known = now;
@@ -181,7 +220,9 @@ internal sealed partial class ProfileStore(ProfileCatalog catalog, Func<ProfileE
 			// Half written, or broken by hand: it is still that profile. Another profile in the file is not.
 			if (File.Exists(file.Path) && !now.Values.Any(other => string.Equals(other.Path, file.Path, StringComparison.OrdinalIgnoreCase)))
 			{
-				now[id] = file with { IsReadable = false };
+				var broken = KeepLast(id, file);
+				isListChanged |= broken.IsKept && !file.IsKept;
+				now[id] = broken;
 			}
 			else
 			{
@@ -190,11 +231,17 @@ internal sealed partial class ProfileStore(ProfileCatalog catalog, Func<ProfileE
 		}
 
 		var changed = ImmutableArray.CreateBuilder<string>();
-		var isListChanged = removed.Count > 0;
+		var repaired = ImmutableArray.CreateBuilder<string>();
+		isListChanged |= removed.Count > 0;
 		foreach (var (id, file) in now)
 		{
 			var old = before.GetValueOrDefault(id);
 			isListChanged |= old?.IsListedAs(file) != true;
+			if (old is { IsReadable: false } && file.IsReadable)
+			{
+				repaired.Add(id);
+			}
+
 			if (old?.Text != file.Text)
 			{
 				// Also for a new file: the same id may have been here before, with another text.
@@ -207,7 +254,7 @@ internal sealed partial class ProfileStore(ProfileCatalog catalog, Func<ProfileE
 		}
 
 		_Known = now;
-		return new() { Changed = changed.ToImmutable(), Removed = removed.ToImmutable(), IsListChanged = isListChanged, DeviceFiles = deviceFiles };
+		return new() { Changed = changed.ToImmutable(), Removed = removed.ToImmutable(), Repaired = repaired.ToImmutable(), IsListChanged = isListChanged, DeviceFiles = deviceFiles };
 	}
 
 	/// <summary>The store has written this file itself. Under the gate.</summary>
@@ -373,6 +420,9 @@ internal sealed partial class ProfileStore(ProfileCatalog catalog, Func<ProfileE
 		}
 	}
 
+	/// <summary>The files of drafts that couldn't be read, so that a page was opened without what is in them. Under the gate.</summary>
+	private readonly HashSet<string> _UnseenDrafts = new(StringComparer.Ordinal);
+
 	// The lock is for two pages that save the same draft. It also keeps a reader off a file that is being replaced.
 	public string? ReadDraft(string profileId, string branch)
 	{
@@ -380,7 +430,16 @@ internal sealed partial class ProfileStore(ProfileCatalog catalog, Func<ProfileE
 		{
 			lock (_Gate)
 			{
-				return SafeRead.TextOrNull(DraftPath(profileId, branch));
+				var path = DraftPath(profileId, branch);
+				try
+				{
+					return SafeRead.TextOrNull(path);
+				}
+				catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+				{
+					_UnseenDrafts.Add(path);
+					throw;
+				}
 			}
 		}
 		catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
@@ -396,7 +455,9 @@ internal sealed partial class ProfileStore(ProfileCatalog catalog, Func<ProfileE
 			lock (_Gate)
 			{
 				Directory.CreateDirectory(VersionFolder(profileId));
-				SafeWrite.Replace(DraftPath(profileId, branch), text);
+				var path = DraftPath(profileId, branch);
+				KeepUnseenDraft(profileId, path, text);
+				SafeWrite.Replace(path, text);
 			}
 		}
 		catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
@@ -412,6 +473,7 @@ internal sealed partial class ProfileStore(ProfileCatalog catalog, Func<ProfileE
 			lock (_Gate)
 			{
 				var path = DraftPath(profileId, branch);
+				KeepUnseenDraft(profileId, path, null);
 				if (File.Exists(path))
 				{
 					File.Delete(path);
@@ -422,6 +484,34 @@ internal sealed partial class ProfileStore(ProfileCatalog catalog, Func<ProfileE
 		{
 			throw Unreadable(string.Empty, exception);
 		}
+	}
+
+	/// <summary>
+	/// The edits in a draft that can't be read, or couldn't when a page asked for it, may be all that is left of them, so the file is
+	/// kept beside the new one. Under the gate.
+	/// </summary>
+	/// <param name="next">What takes its place. If that is the same, no copy is needed. Null for nothing.</param>
+	private void KeepUnseenDraft(string profileId, string path, string? next)
+	{
+		string? text;
+		try
+		{
+			text = SafeRead.TextOrNull(path);
+		}
+		catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+		{
+			// It may be possible to rename it all the same. If not, the edit isn't saved, and the page says so.
+			text = string.Empty;
+		}
+
+		if (text is not null && (EditorSession.ParseDraft(text, profileId) is not { } draft || _UnseenDrafts.Contains(path) && !IsSame(draft.Document)))
+		{
+			SafeWrite.KeepAside(path, path);
+		}
+
+		_UnseenDrafts.Remove(path);
+
+		bool IsSame(ProfileDocument document) => next is not null && EditorSession.ParseDraft(next, profileId) is { } other && ProfileJson.Write(other.Document) == ProfileJson.Write(document);
 	}
 
 	/// <summary>The profile's file, for starting it.</summary>
@@ -460,8 +550,8 @@ internal sealed partial class ProfileStore(ProfileCatalog catalog, Func<ProfileE
 			? name
 			: "_";
 
-	private IEnumerable<ProfileEntry> Readable() =>
-		catalog.Read().Where(static entry => entry is { IsReadable: true, Id: not null });
+	private IEnumerable<ProfileEntry> Readable() => Readable(catalog.Read());
+	private static IEnumerable<ProfileEntry> Readable(ImmutableArray<ProfileEntry> entries) => entries.Where(static entry => entry is { IsReadable: true, Id: not null });
 
 	private static ProfileException Unreadable(string path, Exception exception) => new(new ProfileProblem
 	{

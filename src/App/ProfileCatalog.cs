@@ -19,8 +19,18 @@ internal sealed record ProfileEntry(string Path, string Name, bool IsReadable, s
 		other is not null && (string.Equals(Path, other.Path, StringComparison.OrdinalIgnoreCase)
 		                      || (Id is not null && string.Equals(Id, other.Id, StringComparison.OrdinalIgnoreCase)));
 
+	/// <summary>Why it can't be read, if that is so. The id in there may not be its own, so <see cref="Id"/> is null then.</summary>
+	public UnreadableProfile? Unreadable { get; init; }
+
 	/// <summary>Null if it can be started.</summary>
-	public string? Obstacle => !IsReadable ? "can't be read" : HasTwin ? "same id as another file" : null;
+	public string? Obstacle => !IsReadable
+		? $"can’t run, {Unreadable?.Kind switch
+		{
+			UnreadableKind.Newer => "needs a newer SharpSticks",
+			UnreadableKind.NoAccess => "can’t be read right now",
+			_ => "can’t be read",
+		}}"
+		: HasTwin ? "same id as another file" : null;
 
 	/// <summary>Where the profile's device file is, for a branch that doesn't run: its state is kept in another folder. Null if it is beside the file.</summary>
 	public string? DeviceFolder { get; init; }
@@ -41,6 +51,9 @@ internal sealed class ProfileCatalog(string folder)
 	/// <summary>By path, as each file was read last. Every request looks a profile up more than once, and to parse them all each time takes longer than the rest of it.</summary>
 	private readonly ConcurrentDictionary<string, (string Text, ProfileEntry? Entry)> _Known = new(StringComparer.OrdinalIgnoreCase);
 
+	/// <summary>The files that couldn't be read the last time. Nobody waits for them again: each request would take a second then.</summary>
+	private readonly ConcurrentDictionary<string, bool> _WithoutAccess = new(StringComparer.OrdinalIgnoreCase);
+
 	public string Folder => folder;
 
 	/// <summary>A test lets it leave a file out.</summary>
@@ -48,6 +61,10 @@ internal sealed class ProfileCatalog(string folder)
 
 	public void EnsureFolder() => Directory.CreateDirectory(folder);
 
+	/// <summary>
+	/// In the order of every list and menu: those that can be read by name, then the others by name. Whether one can start just now
+	/// makes no difference, because that changes by itself and the lines would jump.
+	/// </summary>
 	public ImmutableArray<ProfileEntry> Read()
 	{
 		var entries = ImmutableArray.CreateBuilder<ProfileEntry>();
@@ -60,9 +77,9 @@ internal sealed class ProfileCatalog(string folder)
 		}
 
 		entries.Sort(static (a, b) =>
-			string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase) is var byName and not 0
-				? byName
-				: string.CompareOrdinal(a.Path, b.Path));
+			a.IsReadable != b.IsReadable ? a.IsReadable ? -1 : 1
+			: string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase) is var byName and not 0 ? byName
+			: string.CompareOrdinal(a.Path, b.Path));
 		var twins = entries.Where(static entry => entry.Id is not null).GroupBy(static entry => entry.Id!, StringComparer.OrdinalIgnoreCase)
 			.Where(static group => group.Skip(1).Any()).Select(static group => group.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
 		return twins.Count == 0 ? entries.ToImmutable() : [..entries.Select(entry => entry with { HasTwin = entry.Id is { } id && twins.Contains(id) })];
@@ -106,13 +123,20 @@ internal sealed class ProfileCatalog(string folder)
 	{
 		try
 		{
-			var text = SafeRead.Text(path);
+			var text = _WithoutAccess.ContainsKey(path) ? SafeRead.TextAtOnce(path) : SafeRead.Text(path);
+			_WithoutAccess.TryRemove(path, out _);
 			if (_Known.TryGetValue(path, out var last) && last.Text == text && (last.Entry is null || last.Entry.Path == path))
 			{
 				return last.Entry;
 			}
 
 			var entry = Entry(path, text);
+			if (entry?.Unreadable is { ProfileId: null } file && (last.Entry?.Id ?? last.Entry?.Unreadable?.ProfileId) is { } id)
+			{
+				// Too broken to say it, but it was still that profile when it was read before.
+				entry = Entry(file with { ProfileId = id });
+			}
+
 			_Known[path] = (text, entry);
 			return entry;
 		}
@@ -122,11 +146,21 @@ internal sealed class ProfileCatalog(string folder)
 			// would be stopped, or lose its live values.
 			return known.Entry;
 		}
+		catch (FileNotFoundException)
+		{
+			// Deleted just now.
+			_WithoutAccess.TryRemove(path, out _);
+			return null;
+		}
 		catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
 		{
-			return new(path, FileName(path), IsReadable: false);
+			_WithoutAccess[path] = true;
+			var before = _Known.TryGetValue(path, out var known) ? known.Entry : null;
+			return Entry(UnreadableProfile.WithoutAccess(path, before?.Id ?? before?.Unreadable?.ProfileId, before?.Name));
 		}
 	}
+
+	private static ProfileEntry Entry(UnreadableProfile file) => new(file.Path, file.Name, IsReadable: false) { Unreadable = file };
 
 	/// <summary>As the file is listed when this is its text. Null for a file with shared devices, which can't be run.</summary>
 	public static ProfileEntry? Entry(string path, string json)
@@ -141,13 +175,20 @@ internal sealed class ProfileCatalog(string folder)
 					return null;
 				}
 			}
+		}
+		catch (JsonException)
+		{
+			// The next one finds that too, and says why.
+		}
 
+		try
+		{
 			var profile = ProfileJson.Parse(json);
 			return new(path, string.IsNullOrWhiteSpace(profile.Name) ? FileName(path) : profile.Name, IsReadable: true, profile.Id) { Activation = profile.Activation };
 		}
-		catch (Exception exception) when (exception is ProfileException or JsonException)
+		catch (ProfileException exception)
 		{
-			return new(path, FileName(path), IsReadable: false);
+			return Entry(UnreadableProfile.Of(path, json, exception.Problems[0]));
 		}
 	}
 

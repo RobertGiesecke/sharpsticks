@@ -55,7 +55,7 @@ public sealed class LibraryPageTests
 		await using var page = await EditorPage.OpenAsync(new EditorHost(mine, Following("""{ "left": {}, "right": {}, "pedals": {} }""", "Other")).WithLibrary(Library));
 		await page.ClickAsync("#tab-devices");
 		await SelectAsync(page, "My stick");
-		Assert.Equal("The library has this device too. This profile does not follow it.", page.Text("#device-shared"));
+		Assert.Equal("The library has this device too, with other settings.", page.Text("#device-shared"));
 
 		await page.ChooseAsync("#device-source", "From the library");
 		await page.UntilAsync(() => page.Host.Stored("mine").DeviceFile is not null);
@@ -105,7 +105,7 @@ public sealed class LibraryPageTests
 		foreach (var name in (string[])["Left stick", "Right VPC", "Pedals"])
 		{
 			await SelectAsync(page, name);
-			Assert.Equal("The library has this device too. This profile does not follow it.", page.Text("#device-shared"));
+			Assert.Equal($"The library has this device too, with {(name == "Left stick" ? "the same" : "other")} settings.", page.Text("#device-shared"));
 			await page.ChooseAsync("#device-source", "From the library");
 			Assert.Equal(("From the library", "Changes also apply to Flight."), (Source(page), page.Text("#device-shared")));
 		}
@@ -184,6 +184,94 @@ public sealed class LibraryPageTests
 		Assert.False(page.Has("#device-own"));
 		Assert.Equal((false, "Extra", NeutralKind.Min), (page.Host.Library["right"].Buttons!.ContainsKey("6"), page.Host.Library["right"].Buttons!["7"].Name, page.Host.Library["right"].Axes!["z"].Neutral!.Kind));
 		await page.UntilAsync(() => page.Host.Stored("flight").Devices!["right"] is { Name: null, Buttons: null, Groups: null });
+	}
+
+	private const string ChangeNotice = ".toast[data-about=change]";
+
+	/// <summary>The library with two groups and a resting position at the right stick.</summary>
+	private static ImmutableSortedDictionary<string, DeviceDto> WithMore()
+	{
+		var axes = Library["right"].Axes!;
+		return Library.SetItem("right", Library["right"] with
+		{
+			Axes = axes.SetItem("z", axes["z"] with { Neutral = new() { Kind = NeutralKind.Min } }),
+			Groups = ProfileJson.Parse(
+				"""
+				{ "formatVersion": 1, "id": "groups", "devices": { "right": { "groups": {
+				  "wheel": { "kind": "wheel", "name": "Wheel", "parts": { "up": { "button": 13 }, "down": { "button": 14 } } },
+				  "other": { "kind": "wheel", "name": "Other wheel", "parts": { "up": { "button": 15 }, "down": { "button": 16 } } } } } } }
+				""").Devices!["right"].Groups,
+		});
+	}
+
+	private static string LibraryOf(EditorPage page) => ProfileJson.Write(new DeviceFileDocument
+	{
+		FormatVersion = ProfileDocument.CurrentFormatVersion, FileKind = DeviceFileDocument.DevicesFileKind, Devices = page.Host.Library,
+	});
+
+	private const string Follows = """{ "left": {}, "pedals": {}, "right": {} }""";
+
+	/// <summary>Only those that follow the library for this device are named.</summary>
+	[Theory]
+	[InlineData(true, "1 name was removed from the library, also for Combat and Racing.")]
+	[InlineData(false, "1 name was removed from the library.")]
+	public async Task WhatIsRemovedHere_IsRemovedForAll_AndANoticeSaysForWhom(bool hasOthers, string text)
+	{
+		var flight = Following("""{ "left": {}, "pedals": {}, "right": { "buttons": { "1": { "name": "Fire" }, "6": null } } }""");
+		var apart = Following("""{ "left": {}, "pedals": {}, "right": { "from": "profile", "name": "Its own" } }""", "Apart");
+		await using var page = await EditorPage.OpenAsync(new EditorHost(hasOthers ? [flight, apart, Following(Follows, "Combat"), Following(Follows, "Racing")] : [flight, apart]).WithLibrary(Library));
+		await page.OpenProfileAsync("Flight");
+		await page.ClickAsync("#tab-devices");
+		await SelectAsync(page, "Right stick");
+		var before = LibraryOf(page);
+		Assert.Equal("Remove it from the library, for all profiles.", page.One("[data-thing='buttons.6'] button")["title"]);
+		Assert.Equal("Save this one to the library.", page.One("[data-thing='buttons.1'] button")["title"]);
+
+		await page.ClickAsync("[data-thing='buttons.6'] button");
+		await page.UntilAsync(() => page.Has(ChangeNotice));
+		Assert.Equal(text, page.Text($"{ChangeNotice} .toast-text"));
+		await page.UntilAsync(() => !page.Host.Library["right"].Buttons!.ContainsKey("6"));
+
+		await page.ClickAsync($"{ChangeNotice} .b");
+		Assert.False(page.Has(ChangeNotice));
+		Assert.Equal(["Name of Button 1: Trigger → Fire", "Name of Button 6: Thumb → removed"], Own(page));
+		await page.UntilAsync(() => LibraryOf(page) == before);
+
+		// Nobody loses anything by a changed name.
+		await page.ClickAsync("[data-thing='buttons.1'] button");
+		await page.UntilAsync(() => page.Host.Library["right"].Buttons!["1"].Name == "Fire");
+		Assert.False(page.Has(ChangeNotice));
+	}
+
+	[Fact]
+	public async Task AllToTheLibrary_SaysOnlyWhatIsRemoved_AndWhatRoutesOfOthersDoThen()
+	{
+		var flight = Following("""
+			{ "left": {}, "pedals": {}, "right": { "name": "Mine", "buttons": { "1": null, "6": null, "7": { "name": "Extra" } },
+			  "axes": { "z": { "neutral": null } }, "groups": { "wheel": null, "other": null } } }
+			""");
+		await using var page = await EditorPage.OpenAsync(new EditorHost(flight, Following(Follows, "Combat"), Following(Follows, "Racing")).WithLibrary(WithMore()));
+		await page.OpenProfileAsync("Flight");
+		await page.ClickAsync("#tab-devices");
+		await SelectAsync(page, "Mine");
+		Assert.Equal(7, page.All(".lib-own-line").Count);
+		var before = LibraryOf(page);
+		var (combat, racing) = (page.Host.Store.Read("combat"), page.Host.Store.Read("racing"));
+
+		await page.ClickAsync("#own-save-all");
+		await page.UntilAsync(() => page.Has(ChangeNotice));
+		Assert.Equal("2 groups, 1 resting position and 2 names were removed from the library, also for Combat and Racing. "
+			+ "2 routes in Combat and 2 routes in Racing now behave differently, because an axis rests elsewhere in the library.", page.Text($"{ChangeNotice} .toast-text"));
+		await page.UntilAsync(() => page.Host.Library["right"] is { Name: "Mine", Groups: null });
+		Assert.Equal((false, false, "Extra", null), (page.Host.Library["right"].Buttons!.ContainsKey("1"), page.Host.Library["right"].Buttons!.ContainsKey("6"), page.Host.Library["right"].Buttons!["7"].Name, page.Host.Library["right"].Axes!["z"].Neutral));
+		await page.UntilAsync(() => page.Host.Stored("flight").Devices!["right"] is { Name: null, Buttons: null });
+		Assert.False(page.Has("[data-about='deviceFile.routes']"));
+
+		await page.ClickAsync($"{ChangeNotice} .b");
+		Assert.Equal(7, page.All(".lib-own-line").Count);
+		await page.UntilAsync(() => LibraryOf(page) == before);
+		await page.UntilAsync(() => page.Host.Stored("flight").Devices!["right"] is { Name: "Mine" });
+		Assert.Equal((combat, racing), (page.Host.Store.Read("combat"), page.Host.Store.Read("racing")));
 	}
 
 	[Fact]

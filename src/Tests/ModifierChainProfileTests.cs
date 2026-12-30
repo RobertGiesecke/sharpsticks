@@ -153,13 +153,37 @@ public sealed class ModifierChainProfileTests
 	}
 
 	[Theory]
-	[InlineData("Curve 2", Soft)]
-	[InlineData("Stick, then Curve 2", """{ "kind": "ref", "curve": "c" }""", Soft)]
-	[InlineData("Curve 2, then 2 more", Soft, Half, """{ "kind": "ref", "curve": "c" }""")]
+	[InlineData("exponent 2", Soft)]
+	[InlineData("Stick, then exponent 2", """{ "kind": "ref", "curve": "c" }""", Soft)]
+	[InlineData("exponent 2, then 2 more", Soft, Half, """{ "kind": "ref", "curve": "c" }""")]
 	public void ItIsCalledByItsSteps(string expected, params string[] steps)
 	{
 		var document = Parse(Chain(steps), """ "c": { "kind": "curve", "name": "Stick", "max": 0.5 } """);
 		Assert.Equal(expected, RouteModifier.Shape(document, RouteModifier.Get(document.Routes!.Value[0])));
+	}
+
+	[Theory]
+	[InlineData("Linear", """{ "kind": "curve", "max": 1, "exponent": 1 }""")]
+	[InlineData("max 0.8, exponent 2", """{ "kind": "curve", "exponent": 2, "max": 0.8 }""")]
+	[InlineData("max 0.8, exponent 2 and more", """{ "kind": "curve", "exponent": 2, "max": 0.8, "saturation": 0.9 }""")]
+	[InlineData("Fine", """{ "kind": "curve", "name": "Fine", "exponent": 2 }""")]
+	// By what it is, not by its id.
+	[InlineData("exponent 3", """{ "kind": "ref", "curve": "plain" }""")]
+	[InlineData("Missing curve", """{ "kind": "ref", "curve": "none" }""")]
+	// Those that lead back to themselves are a problem of the profile, but the page has to show it.
+	[InlineData("exponent 3, then 2 steps", """{ "kind": "ref", "curve": "circle" }""")]
+	[InlineData("Shared curve", """{ "kind": "ref", "curve": "single" }""")]
+	[InlineData("Shared curve", """{ "kind": "ref", "curve": "self" }""")]
+	// Which steps are inside another modifier, and which come after it.
+	[InlineData("max 0.5 + 2 steps", """{ "kind": "blended", "normal": { "kind": "curve", "max": 0.5 }, "precision": { "kind": "chain", "steps": [{ "kind": "curve" }, { "kind": "curve", "max": 0.5 }] }, "factors": [] }""")]
+	[InlineData("2 steps, then Linear", """{ "kind": "chain", "steps": [{ "kind": "chain", "steps": [{ "kind": "curve", "max": 0.5 }, { "kind": "curve" }] }, { "kind": "curve" }] }""")]
+	public void ARow_SaysWhatDiffersFromAStraightLine(string expected, string modifier)
+	{
+		var document = Parse(modifier, """
+			"plain": { "kind": "curve", "exponent": 3 }, "self": { "kind": "ref", "curve": "self" }, "single": { "kind": "chain", "steps": [{ "kind": "ref", "curve": "single" }] },
+			"circle": { "kind": "chain", "steps": [{ "kind": "ref", "curve": "plain" }, { "kind": "ref", "curve": "circle" }] }
+			""");
+		Assert.Equal(expected, RouteRowsBuilder.Shape(document, RouteModifier.Get(document.Routes!.Value[0])));
 	}
 
 	private static string Line(ChangedSetting setting) =>
@@ -185,7 +209,7 @@ public sealed class ModifierChainProfileTests
 		// Another modifier has no words of its own there.
 		Assert.Equal(["Step 2: exponent 2 → Stick"], Changed(Chain(Half, Soft), Chain(Half, stick)));
 		Assert.Equal(["Step 1: step 2: max: 0.1 → 0.2"], Changed(Chain(Chain(Half, Max(0.1)), Soft), Chain(Chain(Half, Max(0.2)), Soft)));
-		Assert.Equal(["Modifier: Curve → Curve 2, then Stick"], Changed(Soft, Chain(Soft, stick)));
+		Assert.Equal(["Modifier: exponent 2 → exponent 2, then Stick"], Changed(Soft, Chain(Soft, stick)));
 	}
 
 	[Fact]

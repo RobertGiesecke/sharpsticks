@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using System.Globalization;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization.Metadata;
 using SharpSticks.Profiles;
 
@@ -55,17 +56,45 @@ public static class ChangeWords
 			return string.Join(", then ", Read(json, ProfileJsonContext.Default.ImmutableArrayModifierDto).OrEmpty().Select(step => Modifier(document, step)));
 		}
 
-		return IsInModifiers(path) && Read(json, ProfileJsonContext.Default.ModifierDto) is ModifierChainDto chain ? RouteModifier.Shape(document, chain) : null;
+		if (!IsInModifiers(path) || JsonNode.Parse(json) is not JsonObject)
+		{
+			return null;
+		}
+
+		var isModifier = path[^1] is "modifier" or "normal" or "precision" or "pressed" or "notPressed" or "factorCurve";
+		return Read(json, ProfileJsonContext.Default.ModifierDto) switch
+		{
+			ModifierChainDto chain => Modifier(document, chain),
+			{ } modifier when isModifier => Modifier(document, modifier),
+			_ => null,
+		};
 	}
 
 	/// <summary>A modifier by its name, or an own curve by its numbers.</summary>
-	internal static string Modifier(ProfileDocument document, ModifierDto modifier) => modifier is CurveDto { Name: null } curve ? CardFacts.Numbers(curve) : RouteModifier.Shape(document, modifier);
+	/// <param name="isShared">It is in a shared one. That can lead to itself, so another one without a name isn't looked into.</param>
+	internal static string Modifier(ProfileDocument document, ModifierDto modifier, bool isShared = false) => modifier switch
+	{
+		CurveDto { Name: null } curve => CardFacts.Numbers(curve),
+		ModifierChainDto { Name: null } chain => RouteModifier.Steps(chain, step => Modifier(document, step, isShared)),
+		// Its id says nothing to anybody.
+		CurveReferenceDto reference when document.Curves?.GetValueOrDefault(reference.Curve) is not { Name: not null } => document.Curves?.GetValueOrDefault(reference.Curve) switch
+		{
+			null => "Missing curve",
+			CurveReferenceDto => "Shared curve",
+			_ when isShared => "Shared curve",
+			var shared => Modifier(document, shared, isShared: true),
+		},
+		_ => RouteModifier.Shape(document, modifier),
+	};
+
+	/// <summary>Whether a change is about the levers of a blend or a fine axis. They have no ids either.</summary>
+	internal static bool IsLevers(ImmutableArray<string> path) => path[^1] is "factors" or "switchAxes" && IsInModifiers(path);
 
 	/// <summary>Whether a change is about the steps of a list of modifiers. They have no ids, so they are one value.</summary>
 	internal static bool IsSteps(ImmutableArray<string> path) => path[^1] == "steps" && IsInModifiers(path);
 
 	// The settings of a custom type have names of their own.
-	private static bool IsInModifiers(ImmutableArray<string> path) => path[0] is "routes" or "curves" && !path.Contains("values");
+	internal static bool IsInModifiers(ImmutableArray<string> path) => path[0] is "routes" or "curves" && !path.Contains("values");
 
 	private static T? Read<T>(string text, JsonTypeInfo<T> type)
 	{
@@ -89,7 +118,7 @@ public static class ChangeWords
 		var lower = name.Length == 0 ? name : char.ToLowerInvariant(name[0]) + name[1..];
 		return (end, lower) switch
 		{
-			("source", "deadzone" or "invert" or "base" or "counts per unit" or "recenter") => name,
+			("source", "deadzone" or "invert" or "counts per unit" or "recenter") => name,
 			("source", _) => $"Input, {lower}",
 			_ => $"Output, {lower}",
 		};

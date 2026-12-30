@@ -460,14 +460,47 @@ public static class RouteReading
 	public static string? Describe(ProfileDocument before, ProfileDocument after, string device, Axis axis, out bool asks) =>
 		Describe(before, after, device, [axis], out asks);
 
+	/// <summary>What it does to the routes that devices are others now, such as when they begin to follow the library. Null if nothing.</summary>
+	/// <param name="after">With the devices in effect.</param>
+	/// <param name="was">What those devices were before, by the ids that they have now.</param>
+	/// <param name="asks">Some routes need a choice now.</param>
+	public static string? DescribeFollowing(ProfileDocument after, ImmutableSortedDictionary<string, DeviceDto> was, out bool asks)
+	{
+		var devices = after.Devices!.SetItems(was);
+		var text = Describe(after with { Devices = devices }, after, [..was.Keys], [..Enum.GetValues<Axis>()], out asks);
+		return asks ? text : LibraryText.BehaveDifferently(DeviceLibrary.RoutesWithOtherDevices(after, devices, after.Devices!));
+	}
+
+	/// <summary>
+	/// The same for a change that can be about anything, such as one from another branch. Every device that is in both counts,
+	/// from the library or not. Routes, shared modifiers and computed inputs that are new here never read anything else.
+	/// </summary>
+	public static string? DescribeDevices(ProfileDocument before, ProfileDocument after, out bool asks)
+	{
+		var was = (after.Devices?.Keys ?? [])
+			.Select(alias => (Id: alias, Device: before.Devices?.FirstOrDefault(device => ProfileIds.Comparer.Equals(device.Key, alias)).Value))
+			.Where(static device => device.Device is not null).ToImmutableSortedDictionary(static device => device.Id, static device => device.Device!);
+		asks = false;
+		return was.IsEmpty ? null : DescribeFollowing(after with
+		{
+			Routes = [..after.Routes.OrEmpty().Where(route => before.Routes.OrEmpty().Any(old => ProfileIds.Comparer.Equals(old.Id, route.Id)))],
+			Curves = after.Curves?.RemoveRange(after.Curves.Keys.Where(id => before.Curves?.Keys.Contains(id, ProfileIds.Comparer) != true)),
+			Computed = after.Computed?.RemoveRange(after.Computed.Keys.Where(id => before.Computed?.Keys.Contains(id, ProfileIds.Comparer) != true)),
+		}, was, out asks);
+	}
+
 	/// <summary>The same for several axes of a device that are set at once.</summary>
-	public static string? Describe(ProfileDocument before, ProfileDocument after, string device, ImmutableArray<Axis> axes, out bool asks)
+	public static string? Describe(ProfileDocument before, ProfileDocument after, string device, ImmutableArray<Axis> axes, out bool asks) =>
+		Describe(before, after, [device], axes, out asks);
+
+	private static string? Describe(ProfileDocument before, ProfileDocument after, ImmutableArray<string> devices, ImmutableArray<Axis> axes, out bool asks)
 	{
 		var (on, it, end) = axes.Length == 1 ? ("this axis", "it", "its resting end") : ("these axes", "them", "their resting ends");
 
 		// Only the axis differs, so both lists have the same uses in the same order.
 		var uses = UsesOf(before).Zip(UsesOf(after), static (old, now) => (Old: old.Reading, Now: now.Reading, now.IsLever)).ToList();
-		var missing = Count(uses.Where(static use => use.Now.IsChoiceMissing));
+		// One that has lacked a choice before is meant only if its axis rests elsewhere now.
+		var missing = Count(uses.Where(static use => use.Now.IsChoiceMissing && use.Old != use.Now));
 		var from = Count(uses.Where(static use => IsFromEnd(use.Now) && (use.Old.Mode, use.Old.Invert) != (use.Now.Mode, use.Now.Invert)));
 		var raw = Count(uses.Where(static use => IsFromEnd(use.Old) && !IsFromEnd(use.Now) && !use.Now.IsChoiceMissing));
 		asks = missing.Count > 0;
@@ -490,7 +523,7 @@ public static class RouteReading
 					.Concat((document.Curves?.Keys ?? []).SelectMany(id => SharedInnerUses(document, id)))
 					.Where(IsMeant).Select(static use => (use.Reading, true)));
 
-		bool IsMeant(AxisUse use) => axes.Contains(use.Input.Source.Axis) && ProfileIds.Comparer.Equals(use.Input.Source.Device, device);
+		bool IsMeant(AxisUse use) => axes.Contains(use.Input.Source.Axis) && devices.Contains(use.Input.Source.Device, ProfileIds.Comparer);
 
 		static (int Count, string Text) Count(IEnumerable<(AxisReading Old, AxisReading Now, bool IsLever)> uses)
 		{

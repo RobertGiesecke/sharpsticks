@@ -35,7 +35,7 @@ public sealed partial class EditorSession
 			catch (ProfileException exception)
 			{
 				// Nobody knows then what the devices are, and the profile would do something else there.
-				var name = string.Equals(file, DeviceLibrary.FileName, StringComparison.OrdinalIgnoreCase) ? "The device library" : file;
+				var name = string.Equals(file, store.LibraryFile(), StringComparison.OrdinalIgnoreCase) ? "The device library" : file;
 				return Error(id, "devices.unreadable", $"{name} can’t be read, so devices would be missing in the file.", exception.Problems);
 			}
 		}
@@ -145,12 +145,13 @@ public sealed partial class EditorSession
 
 	/// <summary>
 	/// An imported profile follows the library of this PC with each device that is certainly the same, and does what it did before:
-	/// what differs is its own. All others are only in the profile. The library stays as it is.
+	/// what differs is its own, and what it lacks comes from there, see <see cref="DeviceLibrary.WithWhatItLacks"/>. All others are only in the profile. The library stays as it is.
 	/// </summary>
 	/// <returns>Also how many devices follow the library, and how many don't.</returns>
 	private (ProfileDocument Profile, int Following, int Own) WithLibrary(ProfileDocument document)
 	{
 		var devices = DeviceLibrary.WithoutIgnored(document.Devices);
+		var file = store.LibraryFile();
 		if (TryReadLibrary() is { } library)
 		{
 			var kinds = KindsOf(document);
@@ -160,11 +161,11 @@ public sealed partial class EditorSession
 				pair.Kind == DevicePairKind.Certain && (pair.FileAlias == pair.Alias || !guessed.Contains(pair.Alias)) ? pair : pair with { FileAlias = null }).ToImmutableArray();
 			var sameHardware = pairs.Where(static pair => pair.FileAlias is not null)
 				.Aggregate(document.Devices!, (left, pair) => left.SetItem(pair.Alias, WithHardwareOf(left[pair.Alias], library[pair.FileAlias!])));
-			var (joined, renamed) = DeviceLibrary.Join(document with { Devices = sameHardware }, DeviceLibrary.FileName, library, pairs, kinds);
+			var (joined, renamed) = DeviceLibrary.Join(document with { Devices = sameHardware }, file, library, pairs, kinds);
 			if (!renamed.Keys.Any(guessed.Contains))
 			{
 				var following = joined.Devices!.Keys.Count(alias => DeviceLibrary.Follows(library, joined.Devices, alias));
-				return (joined, following, devices.Count - following);
+				return (DeviceLibrary.WithWhatItLacks(joined, library), following, devices.Count - following);
 			}
 		}
 
@@ -181,7 +182,7 @@ public sealed partial class EditorSession
 		{
 			try
 			{
-				return store.DeviceFiles().Contains(DeviceLibrary.FileName) ? store.ReadDeviceFile(DeviceLibrary.FileName).Devices ?? DeviceLibrary.NoDevices : null;
+				return store.DeviceFiles().Contains(file, StringComparer.OrdinalIgnoreCase) ? store.ReadDeviceFile(file).Devices ?? DeviceLibrary.NoDevices : null;
 			}
 			catch (ProfileException)
 			{

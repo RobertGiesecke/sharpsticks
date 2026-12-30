@@ -1,0 +1,51 @@
+@* In the place of a profile whose file can't be opened. *@
+<div class="notice unread" id="unread" tabindex="-1" data-why="@File.Kind">
+	<p class="unread-title" id="unread-title">@UnreadableText.Title(File)</p>
+	@if (UnreadableText.Reason(File) is { } reason)
+	{
+		<p id="unread-reason" title="@File.Detail">@reason</p>
+	}
+	<p id="unread-about">@UnreadableText.About(File)</p>
+	<p class="m d" id="unread-path">@File.Path</p>
+	<div class="unread-buttons">
+		@if (File.Version is { } version)
+		{
+			<button class="b" id="unread-use" disabled="@_IsBusy" title="@($"The damaged file is kept in the folder {File.AsideFolder}.")" @onclick="() => UseAsync(version)">Use the version from @TimeText.WithinText(version.SavedAt.LocalDateTime, DateTime.Now)</button>
+		}
+		<button class="b" id="unread-show" title="Shows the file in its folder. It isn’t opened." @onclick="OnShow">Show in folder</button>
+		<button class="b" id="unread-other" @onclick="OnOther">Open another profile</button>
+	</div>
+</div>
+
+@code {
+	[Parameter, EditorRequired] public UnreadableProfile File { get; set; } = null!;
+
+	private bool _IsBusy;
+
+	/// <summary>The user wants this version in place of the damaged file.</summary>
+	[Parameter] public EventCallback<StoredVersion> OnUse { get; set; }
+
+	private async Task UseAsync(StoredVersion version)
+	{
+		if (_IsBusy)
+		{
+			return;
+		}
+
+		_IsBusy = true;
+		try
+		{
+			await OnUse.InvokeAsync(version);
+		}
+		finally
+		{
+			_IsBusy = false;
+		}
+	}
+
+	/// <summary>The user wants to see the file in its folder.</summary>
+	[Parameter] public EventCallback OnShow { get; set; }
+
+	/// <summary>The user wants the list of profiles.</summary>
+	[Parameter] public EventCallback OnOther { get; set; }
+}
