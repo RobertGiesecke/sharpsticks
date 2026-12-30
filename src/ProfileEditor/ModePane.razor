@@ -118,7 +118,7 @@
 							<span class="d">@(list == StepList.Enter ? "On entering" : "On leaving")</span>
 							<PickerButton Id="@($"{ListId(list)}-add")" Class="q" Action="@(list == StepList.Enter ? "Add step on entering…" : "Add step on leaving…")" Label="@(list == StepList.Enter ? "Add step on entering" : "Add step on leaving")"
 							              Title="@(list == StepList.Enter ? "Press or release an output when this mode starts." : "Press or release an output when this mode ends.")"
-							              Page="@(() => PickerSteps.Ask(Work, list == StepList.Enter ? "On entering: tap which output?" : "On leaving: tap which output?", null, step => EditSteps(list, steps => steps.Add(step.Value), step.Prepare)))">Add step</PickerButton>
+							              Page="@(() => PickerSteps.Ask(Work, list == StepList.Enter ? "On entering: tap which output?" : "On leaving: tap which output?", null, step => { EditSteps(list, steps => steps.Add(step.Value), step.Prepare); ShowNew(list, null); }))">Add step</PickerButton>
 						</div>
 						@for (var number = 0; number < steps.Length; number++)
 						{
@@ -155,6 +155,7 @@
 								}
 								<span @onpointerdown:stopPropagation="true"><ControlLink End="names.Target(step.Actions[0])" IsIcon="true"/></span>
 								<button class="q" style="padding: 0 4px" title="Remove this step." aria-label="Remove step" @onclick="() => RemoveStep(list, index)" @onpointerdown:stopPropagation="true">×</button>
+								<StepSettings Work="Work" Step="step" Id="@($"{StepId(list, index)}-settings")" Place="new(mode.Id, list == StepList.Enter ? StepsOf.Activated : StepsOf.Deactivated, ModeSteps.ActionOf(steps, index))"/>
 								@if (step.Actions[0] is ScrollDto scroll)
 								{
 									<div class="step-notches" @onpointerdown:stopPropagation="true"><ScrollNotches Id="@($"{StepId(list, index)}-notches")" Label="@SettingFields.NotchesOfStep" Amount="scroll.Amount" Unit="scroll.Unit" OnDone="Work.EndStep"
@@ -478,7 +479,15 @@
 		EditSteps(list, steps => steps.SetItem(index, ModeSteps.WithKind(steps[index], Enum.Parse<ModeStepKind>(kind))));
 
 	private PickerPage ReplaceStep(StepList list, int index, ModeStep step) =>
-		PickerSteps.Change(Work, step, changed => EditSteps(list, steps => steps.SetItem(index, changed.Value), changed.Prepare));
+		PickerSteps.Change(Work, step, changed =>
+		{
+			EditSteps(list, steps => steps.SetItem(index, changed.Value), changed.Prepare);
+			ShowNew(list, index);
+		});
+
+	/// <param name="index">Null for the last one.</param>
+	private void ShowNew(StepList list, int? index) => CustomSteps.ShowNewOutput(Work, Work.Layer.Id, list == StepList.Enter ? StepsOf.Activated : StepsOf.Deactivated,
+		index ?? Steps(Work.Document, Work.Layer, list).Length - 1);
 
 	private void RemoveStep(StepList list, int index) => EditSteps(list, steps => steps.RemoveAt(index));
 

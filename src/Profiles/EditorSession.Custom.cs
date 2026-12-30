@@ -110,6 +110,9 @@ public enum CustomClassKind
 
 	/// <summary>A computed source that is a button.</summary>
 	ButtonSource,
+
+	/// <summary>Something that can be pressed.</summary>
+	Output,
 }
 
 public sealed record CustomCodePlace

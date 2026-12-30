@@ -289,6 +289,7 @@ public static partial class ProfileScript
 			KeyTargetDto key => $"new KeyTarget({Key(key.Key)})",
 			MouseButtonTargetDto mouse => $"new MouseButtonTarget {{ Button = OutputMouseButton.{mouse.Button} }}",
 			ScrollTargetDto scroll => "ScrollTarget.Towards" + Scroll(scroll.Direction, scroll.Amount, scroll.Unit),
+			CustomButtonTargetDto custom => Custom(custom),
 			_ => throw Unknown(target),
 		};
 
@@ -435,12 +436,14 @@ public static partial class ProfileScript
 			DeactivateLayerDto deactivate => $"DeactivateLayer({LayerTitle(deactivate.Layer)})",
 			CycleLayersActionDto cycle => $"CycleLayers({string.Join(", ", cycle.Layers.OrEmpty().Select(LayerTitle))})",
 			CustomActionDto custom => Custom(custom),
+			PressCustomDto press => Custom(press) + ".Press()",
+			ReleaseCustomDto release => Custom(release) + ".Release()",
 			_ => throw Unknown(action),
 		};
 
 		// ---- Custom types -----------------------------------------------------------------------
 
-		/// <summary>Only the name for profiles is known here, not what the class and its enums are called in the code.</summary>
+		/// <summary>A package from before the names of the code were in its description only has those for profiles.</summary>
 		private string Custom(ICustomDto custom)
 		{
 			if (customTypes.Find(custom.Type, custom.Package)?.Schema is not { } schema)
@@ -448,16 +451,22 @@ public static partial class ProfileScript
 				throw new NotWrittenException($"The code of “{custom.Type}” is not known here.");
 			}
 
-			var type = ScriptNames.Pascal(custom.Type[(custom.Type.LastIndexOf('.') + 1)..], "CustomType");
-			_Notes.Add(custom.Package is { } package
-				? $"“{custom.Type}” is taken as the class {type} of the package {package}, and its properties as called like its settings. Where they aren't, change it here."
-				: $"Add the class with [DeriveConfig({ScriptNames.Literal(custom.Type)})] to this script. It is called {type} here, and its properties like its settings.");
+			var type = schema.Code ?? ScriptNames.Pascal(custom.Type[(custom.Type.LastIndexOf('.') + 1)..], "CustomType");
+			if (custom.Package is null)
+			{
+				_Notes.Add($"Add the class with [DeriveConfig({ScriptNames.Literal(custom.Type)})] to this script. It is called {type} here{(schema.Code is null ? ", and its properties like its settings" : null)}.");
+			}
+			else if (schema.Code is null)
+			{
+				_Notes.Add($"“{custom.Type}” is taken as the class {type} of the package {custom.Package}, and its properties as called like its settings. Where they aren't, change it here.");
+			}
+
 			return Create(type, custom.Values.Select(value =>
 			{
 				var setting = schema.Find(value.Key) ?? throw new NotWrittenException($"“{custom.Type}” has no setting “{value.Key}”.");
 				try
 				{
-					return Setting(ScriptNames.Pascal(setting.Name, "Setting"), Value(setting, value.Value is { } json ? CustomValueJson.ToElement(json) : default));
+					return Setting(setting.PropertyCode ?? ScriptNames.Pascal(setting.Name, "Setting"), Value(setting, value.Value is { } json ? CustomValueJson.ToElement(json) : default));
 				}
 				catch (Exception exception) when (IsWrongValue(exception))
 				{
@@ -503,15 +512,22 @@ public static partial class ProfileScript
 
 		private string EnumValue(CustomSettingSchema setting, string value)
 		{
-			if (!setting.Options.Contains(value))
+			var index = setting.Options.OrEmpty().IndexOf(value);
+			if (index < 0)
 			{
 				throw new FormatException();
+			}
+
+			var option = index < setting.OptionCodes.OrEmpty().Length ? setting.OptionCodes[index] : ScriptNames.Pascal(value, "None");
+			if (setting.Code is { } code)
+			{
+				return $"{code}.{option}";
 			}
 
 			// Most are called like their property. The code has to say it if not.
 			var type = ScriptNames.Pascal(setting.Name, "Option");
 			_Notes.Add($"“{value}” is taken as a value of an enum {type}. If the enum has another name, change it here.");
-			return $"{type}.{ScriptNames.Pascal(value, "None")}";
+			return $"{type}.{option}";
 		}
 	}
 }

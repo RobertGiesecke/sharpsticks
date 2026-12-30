@@ -8,9 +8,12 @@
 .ss .pick-list { max-height: 392px; overflow-y: auto; border-top: 1px solid var(--line); position: relative; }
 .ss .pick-none { margin: 0; padding: 8px 10px; }
 .ss .pick-head { height: 27px; padding: 5px 10px 3px; font-size: 12px; background: var(--bg); border-bottom: 1px solid var(--line); }
-.ss .row.pick-row { height: 28px; grid-template-columns: minmax(0, 1fr) minmax(0, auto) 84px; }
+/* Without room for both, the name and what is beside it get half each, or less if one needs less. */
+.ss .row.pick-row { height: 28px; grid-template-columns: minmax(0, auto) minmax(0, auto) 84px; }
+.ss .pick-row > .d.nm.small { text-align: right; }
+.ss .row.pick-row.refused { color: var(--dim); cursor: default; }
 /* With room for the mark of an input or an output before its name. */
-.ss .with-marks > .row.pick-row { grid-template-columns: 52px minmax(0, 1fr) minmax(0, auto) 84px; }
+.ss .with-marks > .row.pick-row { grid-template-columns: 52px minmax(0, auto) minmax(0, auto) 84px; }
 .ss .with-marks > .row.pick-row > :first-child, .ss .search-list .row > :first-child { grid-column: 2; }
 .ss .pick-title { display: block; margin-bottom: 6px; }
 .ss .pick-asks { margin: 0; padding: 4px 2px; font-size: 14px; overflow-wrap: anywhere; }
@@ -48,7 +51,12 @@
 /* How far a step or a zone scrolls, in a line of its own below what it does. */
 .ss .step-notches { grid-column: 3 / -1; }
 .ss .mode-step > .step-notches { grid-column: 2 / -1; }
-.ss aside .zone-notches { grid-column: 1 / -1; }
+.ss aside .zone-notches, .ss aside .zone .output-settings { grid-column: 1 / -1; }
+.ss .pick-step > .step-settings { grid-column: 3 / -1; }
+.ss .mode-step > .step-settings { grid-column: 2 / -1; padding: 0; }
+.ss .step-settings { justify-self: start; }
+.ss .step-settings.bad { color: var(--bad); }
+.ss aside .zone .output-settings > .custom-form, .ss aside .zone .output-settings > .note { padding: 4px 0; }
 .ss .step-notches label { display: flex; gap: 8px; align-items: center; }
 .ss .step-notches .f { width: 72px; flex: none; }
 .ss .pick-live { color: var(--live); font-weight: 600; }

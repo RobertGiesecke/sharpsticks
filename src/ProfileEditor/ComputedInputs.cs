@@ -40,6 +40,9 @@ public static class ComputedInputs
 		source is not null && kinds?.Find(source.Type, source.Package) is { Schema: { Category: CustomCategories.Source } schema } ? schema : null;
 
 	/// <summary>Whether it goes from 0 to 1 and rests at 0. Assumed not to while its type isn't known.</summary>
+	/// <summary>Whether it is on or off, as a state is.</summary>
+	public static bool IsButton(CustomKinds? kinds, ComputedSourceDto? source) => Schema(kinds, source)?.Output == CustomOutputs.Button;
+
 	public static bool IsUncentered(ProfileDocument document, CustomKinds? kinds, string id) =>
 		Schema(kinds, Find(document, id)) is { Output: CustomOutputs.Axis, Centered: false };
 

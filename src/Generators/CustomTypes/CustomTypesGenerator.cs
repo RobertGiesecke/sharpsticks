@@ -289,6 +289,12 @@ public sealed class CustomTypesGenerator : IIncrementalGenerator
 			code.AppendLine("\t\t\t\tCentered = true,");
 		}
 
+		code.AppendLine($"\t\t\t\tCode = {Literal(type.Code)},");
+		if (type.ChoosesOnly)
+		{
+			code.AppendLine("\t\t\t\tChoosesOnly = true,");
+		}
+
 		if (type.Settings.Items.IsEmpty)
 		{
 			code.AppendLine("\t\t\t\tProperties = [],");
@@ -323,6 +329,9 @@ public sealed class CustomTypesGenerator : IIncrementalGenerator
 		Number("Max", setting.Max);
 		Number("Step", setting.Step);
 		Texts("Options", setting.Options);
+		Text("Code", setting.Code);
+		Texts("OptionCodes", setting.OptionCodes);
+		Text("PropertyCode", setting.PropertyCode);
 		Texts("Accepts", setting.Accepts);
 		if (setting.MouseMode is { } mode)
 		{

@@ -33,6 +33,9 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice> : IHandoverRunt
 			old._HeldInputs?.ReleaseAll();
 		}
 
+		// Two outputs of an extension can be the same thing with other settings, such as a light with a new color: the old
+		// one has to let go before the new one presses.
+		_ExtensionOutputs?.HoldBack();
 		ProcessFrame();
 
 		// A new runtime only writes a button when it changes, and all of its buttons start as released. So what the
@@ -46,6 +49,9 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice> : IHandoverRunt
 			}
 		}
 
+		old._ExtensionOutputs?.HandOver();
+		_ExtensionOutputs?.Write();
+
 		if (sharesHeldInputs)
 		{
 			_HeldInputs!.EndHandover();
@@ -54,11 +60,15 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice> : IHandoverRunt
 		_InputSynthesizer?.Flush();
 	}
 
-	public void ReleaseHeldInputs() => _HeldInputs?.ReleaseAll();
+	public void ReleaseHeldInputs()
+	{
+		_ExtensionOutputs?.ReleaseAll();
+		_HeldInputs?.ReleaseAll();
+	}
 
 	public void ReleaseOutputs()
 	{
-		_HeldInputs?.ReleaseAll();
+		ReleaseHeldInputs();
 		foreach (var device in _OutputDevices)
 		{
 			device.Release();

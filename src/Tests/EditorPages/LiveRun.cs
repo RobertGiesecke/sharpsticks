@@ -48,6 +48,37 @@ internal sealed class LiveRun : IProfileTelemetry
 	/// <summary>Its library knows nothing of the steps of a modifier.</summary>
 	public bool IsOldLibrary { get; init; }
 
+	/// <summary>What keeps parts of the profile from working. Null: no part of it can say that.</summary>
+	public ImmutableArray<(SetupPartKind Kind, string Key, string Text)>? Problems { get; private set; }
+
+	/// <summary>They are others now.</summary>
+	public void Say(params (SetupPartKind Kind, string Key, string Text)[] problems)
+	{
+		Problems = [..problems];
+		SendProblems();
+	}
+
+	/// <summary>The profile that runs now has nothing that could say something.</summary>
+	public void Forget()
+	{
+		Problems = null;
+		SendAll();
+	}
+
+	private void SendProblems()
+	{
+		if (_Layout is { HasProblems: true } layout && Problems is { } problems)
+		{
+			_Writer.BeginProblems(layout);
+			foreach (var (kind, key, text) in problems)
+			{
+				_Writer.AddProblem(kind, key, text);
+			}
+
+			_Send!(_Writer.Written);
+		}
+	}
+
 	/// <summary>All questions, the last one at the end.</summary>
 	public List<Question> Asked { get; } = [];
 
@@ -201,7 +232,7 @@ internal sealed class LiveRun : IProfileTelemetry
 		_Before = _Layout is { Devices.IsEmpty: false } ? _Layout : _Before;
 		var layout = _Layout = new()
 		{
-			Number = ++_Number, Profile = id, Revision = _Host.Store.Revision(id), IsWatch = IsWatch, Modes = [..profile.Layers!.Value.Select(static mode => mode.Id)],
+			Number = ++_Number, Profile = id, Revision = _Host.Store.Revision(id), IsWatch = IsWatch, HasProblems = Problems is not null, Modes = [..profile.Layers!.Value.Select(static mode => mode.Id)],
 			Routes = [..routes.Select(id => profile.Routes!.Value.Single(route => route.Id == id)).Select(route => new LiveRoute(route.Id, false, [..PartsOf(route), ..StepsOf(profile, route)]))],
 			MouseAxes = controls ? MouseAxes : [],
 			Computed = !controls ? [] : [..(profile.Computed ?? ImmutableSortedDictionary<string, ComputedSourceDto>.Empty).Keys.Select(source => new LiveComputed(source, ComputedAxes.Contains(source)))],
@@ -214,6 +245,7 @@ internal sealed class LiveRun : IProfileTelemetry
 		};
 		_Writer.WriteLayout(layout);
 		_Send!(_Writer.Written);
+		SendProblems();
 		SendRoutes(true, [..routes]);
 		if (controls)
 		{

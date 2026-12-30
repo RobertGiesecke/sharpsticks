@@ -39,12 +39,25 @@ internal sealed record SourceLocation(string Path, TextSpan Span, LinePositionSp
 /// <param name="Arguments">What goes into its message.</param>
 internal sealed record Problem(string Id, SourceLocation? Location, EquatableArray<string> Arguments);
 
+/// <summary>What the export to C# has to know about the names in the code.</summary>
+internal static class CodeNames
+{
+	private const string Global = "global::";
+
+	/// <summary>What a script calls the type.</summary>
+	public static string Of(string typeName) => (typeName.StartsWith(Global, StringComparison.Ordinal) ? typeName.Substring(Global.Length) : typeName).TrimEnd('?');
+
+	/// <summary>The name in the code is that in the profile with a capital letter, so the description needs no word about it.</summary>
+	public static bool IsUsual(string name, string code) => name.Length > 0 && char.ToUpperInvariant(name[0]) + name.Substring(1) == code;
+}
+
 /// <summary>A type with [DeriveConfig].</summary>
 internal sealed record CustomTypeModel
 {
 	/// <summary>With <c>global::</c>.</summary>
 	public required string TypeName { get; init; }
 
+	public string Code => CodeNames.Of(TypeName);
 	public required string AssemblyName { get; init; }
 
 	/// <summary>What profiles call it.</summary>
@@ -57,6 +70,9 @@ internal sealed record CustomTypeModel
 	public string? Output { get; init; }
 
 	public bool IsCentered { get; init; }
+
+	/// <summary>It has [ChoosesOnly].</summary>
+	public bool ChoosesOnly { get; init; }
 
 	public string? Label { get; init; }
 	public string? Description { get; init; }
@@ -80,6 +96,12 @@ internal sealed record SettingModel
 
 	/// <summary>The type of the value, or of an entry of the list.</summary>
 	public required string ValueTypeName { get; init; }
+
+	/// <summary>What the code calls an enum.</summary>
+	public string? Code => Value == "enum" ? CodeNames.Of(ValueTypeName) : null;
+
+	/// <summary>What the code calls the property, if that isn't the usual.</summary>
+	public string? PropertyCode => CodeNames.IsUsual(Name, PropertyName) ? null : PropertyName;
 
 	/// <summary>One of <c>SharpSticks.Profiles.CustomValueKinds</c>.</summary>
 	public required string Value { get; init; }
@@ -105,6 +127,10 @@ internal sealed record SettingModel
 	public double? Max { get; init; }
 	public double? Step { get; init; }
 	public EquatableArray<string> Options { get; init; }
+
+	/// <summary>What the code calls them. Empty if that is only their name with a capital letter.</summary>
+	public EquatableArray<string> OptionCodes { get; init; }
+
 	public EquatableArray<string> Accepts { get; init; }
 
 	/// <summary>The number of a <c>MouseAxisMode</c>.</summary>

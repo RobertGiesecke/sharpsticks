@@ -14,6 +14,15 @@ internal sealed partial class ProfileSupervisor
 	/// </summary>
 	internal Func<ImmutableHashSet<uint>, Task<ButtonsReleased>>? ReleaseButtons { get; init; }
 
+	/// <summary>
+	/// Lets go of the outputs of extensions that a profile may have left on, with the program that it ran in. It takes no longer than a
+	/// few seconds and never throws. Null: nobody does.
+	/// </summary>
+	internal Func<HostProgram, ImmutableArray<ProfileDocument>, Task>? ReleaseExtensions { get; init; }
+
+	/// <summary>Those that are at it right now. No profile starts before that: it would be let go of what it has just pressed.</summary>
+	private ImmutableArray<Task> _ReleasingExtensions = [];
+
 	/// <summary>If that has failed, it is tried once more after this time. Then only when something else happens.</summary>
 	internal TimeSpan ReleaseAgainAfter { get; init; } = TimeSpan.FromSeconds(3);
 
@@ -283,13 +292,13 @@ internal sealed partial class ProfileSupervisor
 		}
 	}
 
-	/// <summary>Completes when nobody releases buttons on any of these output devices anymore.</summary>
+	/// <summary>Completes when nobody releases buttons on any of these output devices anymore, nor outputs of extensions.</summary>
 	/// <param name="ids">Null: on any at all.</param>
 	private Task CleaningOf(ImmutableHashSet<uint>? ids)
 	{
 		lock (_KeptGate)
 		{
-			return Task.WhenAll(_Cleaning.Where(cleaning => ids is null || cleaning.Ids.Overlaps(ids)).Select(static cleaning => cleaning.Done));
+			return Task.WhenAll([.._Cleaning.Where(cleaning => ids is null || cleaning.Ids.Overlaps(ids)).Select(static cleaning => cleaning.Done), .._ReleasingExtensions]);
 		}
 	}
 }

@@ -1,5 +1,5 @@
 @* Below an axis or a button in Inputs: makes a state of it, and leads to those it has. *@
-@if (!PickerStates.CanHave(Control))
+@if (!PickerStates.CanHave(Control) || !CanAdd && !States.Of(Work.Document, Control!).Any())
 {
 	return;
 }
@@ -8,9 +8,12 @@
 	var number = 0;
 }
 <div class="states-of" id="states-of">
+	@if (CanAdd)
+	{
 	<button class="b" id="state-of-this" data-menu="control-state" data-action="@(isAxis ? "Make a state of a zone of this axis" : "Make a state of this button")"
 	        title="@(isAxis ? "Make a state that is true while this axis is inside a zone. It is used like a button: to switch a mode, as the input of a route, or in a macro." : "Make a state that this button switches on and off with each press. It is used like a button: to switch a mode, as the input of a route, or in a macro.")"
 	        @onclick="() => OnGo.InvokeAsync(PickerStates.PlaceOf(Work, PickerStates.AddFor(Work, Control!)))">@(isAxis ? "Zone as state" : "Button as state")</button>
+	}
 	@foreach (var entry in States.Of(Work.Document, Control!))
 	{
 		var linkId = $"state-link-{number++}";
@@ -28,6 +31,9 @@
 
 	/// <summary>See <see cref="ControlLine.Control"/>.</summary>
 	[Parameter, EditorRequired] public object? Control { get; set; }
+
+	/// <summary>Whether it offers to make one. The links to those that are there stay.</summary>
+	[Parameter] public bool CanAdd { get; set; } = true;
 
 	[Parameter] public EventCallback<Place> OnGo { get; set; }
 }

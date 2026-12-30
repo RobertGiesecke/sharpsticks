@@ -15,7 +15,7 @@
 	{
 		<div class="problem-more">
 			<button class="q" data-more="@group.More.Length" aria-expanded="@(isOpen ? "true" : "false")" data-action="@(isOpen ? "Hide" : "Show") the problems with the same cause" data-about="@ProblemText.Message(Work, group.Head)"
-			        title="@(group.Follows ? "They are gone when this one is fixed. Click to see them." : "The same problem at other places. Fixing the cause takes them all away. Click to see them.")"
+			        title="The same problem at other places. Fixing the cause takes them all away. Click to see them."
 			        @onclick="() => { if (!_Open.Remove(key)) { _Open.Add(key); } }">@group.MoreText</button>
 		</div>
 		@if (isOpen)

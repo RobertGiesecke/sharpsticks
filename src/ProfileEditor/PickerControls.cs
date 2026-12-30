@@ -43,6 +43,14 @@ public static class PickerControls
 	public static PickerPage Input(Workspace work, string title, Func<object, bool> accepts, Func<Picked<object>, PickerPage?> done) =>
 		Input(work, title, accepts, done, asksName: false);
 
+	/// <summary>Asks for the input of a route or a macro. Those that may only choose something are listed, but can't be the answer.</summary>
+	/// <param name="work">The profile.</param>
+	/// <param name="title">The question.</param>
+	/// <param name="accepts">Whether a control is a possible answer.</param>
+	/// <param name="done">Gets the answer. Returns the next question or null.</param>
+	public static PickerPage InputOfRoute(Workspace work, string title, Func<object, bool> accepts, Func<Picked<object>, PickerPage?> done) =>
+		Input(work, title, accepts, done, asksName: false, isOfRoute: true);
+
 	/// <summary>Asks for a control of one device, as a picture of it does.</summary>
 	/// <param name="work">The profile.</param>
 	/// <param name="title">The question.</param>
@@ -63,11 +71,12 @@ public static class PickerControls
 		};
 
 	// With every direction of a hat: the diagonals have no row in the Inputs list until something uses them, and this is where they are chosen.
-	private static PickerPage Input(Workspace work, string title, Func<object, bool> accepts, Func<Picked<object>, PickerPage?> done, bool asksName, string device = "")
+	private static PickerPage Input(Workspace work, string title, Func<object, bool> accepts, Func<Picked<object>, PickerPage?> done, bool asksName, string device = "", bool isOfRoute = false)
 	{
 		var inputs = new KnownInputs(work, allDirections: true);
-		return Controls("input", title, Lines(inputs.Groups, accepts), done, [], typed => PickerCustom.NewInputs(work, typed, accepts, done),
-			(live, control) => inputs.Find(live, control, accepts), (list, heard) => Heard(work, list, heard, accepts, inputs), Hears(accepts, device), asksName);
+		return Controls("input", title, Lines(inputs.Groups, accepts), done, [], typed => PickerCustom.NewInputs(work, typed, accepts, done, isOfRoute),
+			(live, control) => inputs.Find(live, control, accepts), (list, heard) => Heard(work, list, heard, accepts, inputs), Hears(accepts, device), asksName,
+			refuse: isOfRoute ? control => OutsideInputs.WhyNotInput(work, control) : null);
 	}
 
 	/// <summary>
@@ -216,13 +225,22 @@ public static class PickerControls
 	/// <param name="others">Answers that are no output.</param>
 	public static PickerPage Output(Workspace work, string title, Func<object, bool> accepts, Func<Picked<object>, PickerPage?> done,
 		params ImmutableArray<PickerItem> others) =>
-		Controls("output", title, Lines(ControlsModel.Outputs(work), accepts), done, others);
+		Outputs(work, title, accepts, done, others, null);
 
 	/// <inheritdoc cref="Output"/>
 	/// <param name="warn">What choosing an output would break, to say so in its row before it is chosen. Null if nothing.</param>
 	public static PickerPage OutputWarned(Workspace work, string title, Func<object, bool> accepts, Func<Picked<object>, PickerPage?> done, Func<object, string?> warn,
 		params ImmutableArray<PickerItem> others) =>
-		Controls("output", title, Lines(ControlsModel.Outputs(work), accepts), done, others, warn: warn);
+		Outputs(work, title, accepts, done, others, warn);
+
+	private static PickerPage Outputs(Workspace work, string title, Func<object, bool> accepts, Func<Picked<object>, PickerPage?> done, ImmutableArray<PickerItem> others, Func<object, string?>? warn)
+	{
+		// Those of extensions that nothing uses yet are few, and nobody would think of searching for them. So they always have their lines.
+		var ofExtensions = accepts(new CustomButtonTargetDto { Type = string.Empty, Values = [] })
+			? PickerCustom.Items(work, CustomCategories.Output, schema => done(new(PickerCustom.NewOutput(schema))))
+			: [];
+		return Controls("output", title, [..Lines(ControlsModel.Outputs(work), accepts).Where(static entry => !entry.Line.IsNewOfType)], done, [..others, ..ofExtensions], warn: warn);
+	}
 
 	/// <summary>Asks for a mode. A new one is a child of the mode being edited.</summary>
 	public static PickerPage Mode(Workspace work, string title, Func<Picked<string>, PickerPage?> done)
@@ -340,7 +358,7 @@ public static class PickerControls
 
 	private static PickerPage Controls(string what, string title, ImmutableArray<(ControlGroup Group, ControlLine Line)> lines,
 		Func<Picked<object>, PickerPage?> done, ImmutableArray<PickerItem> others, Func<string, ImmutableArray<PickerItem>>? create = null, Finder? find = null, Hearer? hear = null, ImmutableArray<string> hears = default, bool asksName = false,
-		Func<object, string?>? warn = null)
+		Func<object, string?>? warn = null, Func<object, string?>? refuse = null)
 	{
 		var free = lines.Where(static entry => !IsKnown(entry.Line)).ToImmutableArray();
 		return new()
@@ -376,6 +394,7 @@ public static class PickerControls
 			Category = Category(entry.Line),
 			IsTaken = IsTaken(entry.Line),
 			Warning = warn?.Invoke(entry.Line.Control!),
+			Refusal = refuse?.Invoke(entry.Line.Control!),
 			Group = ComputedInputs.IsGroup(entry.Group.Id) ? entry.Group.Name : what == "input" ? "Inputs" : "Outputs",
 			Mark = MarkOf(entry),
 			Of = entry.Line.End,
@@ -391,6 +410,7 @@ public static class PickerControls
 			Category = Category(entry.Line),
 			IsTaken = IsTaken(entry.Line),
 			Warning = warn?.Invoke(entry.Line.Control!),
+			Refusal = refuse?.Invoke(entry.Line.Control!),
 			Group = Free,
 			OnlyFiltered = true,
 			Mark = MarkOf(entry),

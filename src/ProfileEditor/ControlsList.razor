@@ -10,6 +10,10 @@
 			<button class="b" id="state-add-zone" data-action="Add axis zone…" title="A state that is true while an axis is inside a zone you choose." @onclick="@(() => _Picker.Open(PickerStates.AddZone(Work, Reveal), "controls"))">Add axis zone</button>
 			<button class="b" id="state-add-program" title="A state that is true while a program runs, or while it is in front." @onclick="() => Reveal(PickerStates.AddProgram(Work))">Add program</button>
 			<button class="b" id="state-add-button" data-action="Add button…" title="A state that a button switches on and off with each press, or that is true while it is held." @onclick="@(() => _Picker.Open(PickerStates.AddButton(Work, Reveal), "controls"))">Add button</button>
+			@if (PickerCustom.CanAddState(Work))
+			{
+				<button class="b" id="state-add-custom" data-action="Add state from extension…" title="A state that an extension works out, for example from what a game reports." @onclick="@(() => _Picker.Open(PickerCustom.AddState(Work, Reveal), "controls"))">Add from extension</button>
+			}
 		</span>
 	}
 	else
@@ -39,7 +43,7 @@
 	@foreach (var scope in Scopes())
 	{
 		<button class="b @(scope.Value == Scope ? "on" : null)" data-scope="@scope.Value" title="@scope.Tip" data-action="@(scope.Value == Scope ? "" : scope.Value == ControlScope.All ? $"Show all {(IsOutputs ? "outputs" : IsStates ? "states" : "inputs")}" : $"Show only {scope.Name[..1].ToLowerInvariant()}{scope.Name[1..]}")" data-about="@Group?.Name" aria-pressed="@(scope.Value == Scope ? "true" : "false")"
-		        @onclick="() => SelectScope(scope.Value)">@scope.Name <span class="m">@Lines.Count(line => line.IsIn(scope.Value))</span></button>
+		        @onclick="() => SelectScope(scope.Value)">@scope.Name <span class="m">@Lines.Count(line => !line.IsNewOfType && line.IsIn(scope.Value))</span></button>
 	}
 	@if (_Filter.Length > 0)
 	{
@@ -166,7 +170,7 @@ else if (!IsOutputs && !IsStates)
 		OnGo.InvokeAsync(new() { Profile = Work.ProfileId, Mode = Work.Layer.Id, Tab = EditorTab.Devices, Device = PlaceText.DeviceKey(alias) });
 
 	private ControlGroup? Group => _Groups.FirstOrDefault(group => group.Id == _Place.Group);
-	private ImmutableArray<ControlLine> Lines => Group?.Lines ?? [];
+	private ImmutableArray<ControlLine> Lines => Group?.Listed ?? [];
 	private bool IsMain => ProfileIds.IsMain(Work.Layer.Id);
 
 	// Main inherits nothing, so "set in Main" would be the same as "used in Main".
@@ -395,8 +399,8 @@ else if (!IsOutputs && !IsStates)
 	/// <summary>A key can't have a name of its own, and its fixed one already stands in the column before.</summary>
 	private static bool HasName(ControlLine line) => line.End.IsNamed && (line.End.Rename is not null || line.End.Name != line.Label);
 
-	private static string NameOf(ControlLine line) => HasName(line) ? line.End.Name : "Not named";
-	private static string UseOf(ControlLine line) => line.Use.Length == 0 ? "No route" : line.Use;
+	private static string NameOf(ControlLine line) => line.ListName ?? (HasName(line) ? line.End.Name : "Not named");
+	private static string UseOf(ControlLine line) => line.IsNewOfType ? string.Empty : line.Use.Length == 0 ? "No route" : line.Use;
 
 	private static int[]? Part(int[]? hits, int from, int to) => ControlsFilter.Part(hits, from, to);
 
@@ -408,7 +412,7 @@ else if (!IsOutputs && !IsStates)
 
 	private static bool IsDim(ControlLine line) => !HasName(line) || (line.End.Rename is null && !line.InProfile);
 
-	private RenderFragment Live(ControlLine line) => ListMark.Of(_Place.Group, line, IsOutputs);
+	private RenderFragment Live(ControlLine line) => line.IsNewOfType ? @<span></span> : ListMark.Of(_Place.Group, line, IsOutputs);
 
 	// The whole name is in its card.
 	private static RenderFragment Cut(NameCuts cuts, string name, int[]? hits) => cuts[name]?.Marked(name, hits) ?? ControlsFilter.Marked(name, hits);
@@ -438,7 +442,7 @@ else if (!IsOutputs && !IsStates)
 			}
 			else
 			{
-				<LiveMoved Group="@(IsOutputs ? null : _Place.Group)" Origin="@row.Line.Origin" Twin="@row.Line.TwinOrigin"/>
+				<LiveNoData Id="@(IsOutputs ? null : OutsideInputs.Of(Work, row.Line.Control))"><LiveMoved Group="@(IsOutputs ? null : _Place.Group)" Origin="@row.Line.Origin" Twin="@row.Line.TwinOrigin"/></LiveNoData>
 			}</span>
 	</text>;
 
@@ -456,7 +460,7 @@ else if (!IsOutputs && !IsStates)
 			}
 
 			var origin = ControlsFilter.Match(line.Label, _Filter);
-			var name = HasName(line) ? ControlsFilter.Match(line.End.Name, _Filter) : null;
+			var name = HasName(line) || line.ListName is not null ? ControlsFilter.Match(NameOf(line), _Filter) : null;
 			var use = line.Use.Length > 0 ? ControlsFilter.Match(line.Use, _Filter) : null;
 			if (origin is not null || name is not null || use is not null || line.About is { } about && ControlsFilter.Match(about, _Filter) is not null
 			    || line.Words.Any(word => ControlsFilter.Match(word, _Filter) is not null))
@@ -476,7 +480,7 @@ else if (!IsOutputs && !IsStates)
 	}
 
 	// How wide the empty column behind the last text of a row is.
-	private double Behind(Row row) => IsOwn ? (IsStates && DeviceWaits.OfState(Work, row.Line.Origin) is not null) || Trouble(row.Line) is not null ? 0.0 : 66.0 : !_HasPictures ? 54.0 : IsOnPicture(row.Line) ? 0.0 : 76.0;
+	private double Behind(Row row) => IsOwn ? (IsStates && DeviceWaits.OfState(Work, row.Line.Origin) is not null) || Trouble(row.Line) is not null || OutsideInputs.Of(Work, row.Line.Control) is not null ? 0.0 : 66.0 : !_HasPictures ? 54.0 : IsOnPicture(row.Line) ? 0.0 : 76.0;
 
 	private bool IsOnPicture(ControlLine line) => PictureZones.IsFor(_OnPictures, line);
 

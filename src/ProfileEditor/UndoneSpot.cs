@@ -127,7 +127,8 @@ public sealed record UndoneSpot
 				["source", "invert"] => new() { Place = place, Field = "p-invert" },
 				["source", "base"] => new() { Place = place, Field = "reads-source" },
 				["source", ..] => new() { Place = place },
-				["target", "amount" or "unit"] => new() { Place = place, Field = "p-notches" },
+				["target", "values", var setting, ..] when OfValue($"routes[{index}].target.values.{setting}", rest) is var field => new() { Place = place, Elsewhere = [ById(field)], Field = field },
+			["target", "amount" or "unit"] => new() { Place = place, Field = "p-notches" },
 				["target", ..] => new() { Place = place, Field = "origin-out", Elsewhere = row },
 				["unit"] => new() { Place = place, Field = "p-fine-steps" },
 				["first" or "second", "source"] or ["first" or "second", "source", "device" or "axis"] => new() { Place = place, Field = rest[0] == "first" ? "origin-in" : "origin-in2" },
@@ -138,7 +139,9 @@ public sealed record UndoneSpot
 				_ when StagePlace.Of(_Now, route, rest) is { } found => new() { Place = place with { Stage = found.Stage }, Field = found.Field },
 				["modifier", .. var inside] => OfModifier(place, inside),
 				["zones", _] => new() { Place = place, Field = "zone-strip" },
-				["zones", var zone, var setting, ..] => new() { Place = place, Field = ZoneField(route, zone, setting, rest.ElementAtOrDefault(3)) },
+				["zones", var zone, "target", "values", var setting, ..] when route is ZonesRouteDto zoned && zoned.Zones.ToList().FindIndex(other => ProfileIds.Comparer.Equals(other.Id, zone)) is >= 0 and var at
+				&& OfValue(string.Create(CultureInfo.InvariantCulture, $"routes[{index}].zones[{at}].target.values.{setting}"), rest) is var field => new() { Place = place, Elsewhere = [ById(field)], Field = field },
+			["zones", var zone, var setting, ..] => new() { Place = place, Field = ZoneField(route, zone, setting, rest.ElementAtOrDefault(3)) },
 				["switchAxes", ..] => new() { Place = place, Field = "fine-levers" },
 				["coarse" or "increase", ..] => new() { Place = place, Field = "origin-out" },
 				["fine" or "decrease", ..] => new() { Place = place, Field = "origin-out2" },
@@ -163,7 +166,7 @@ public sealed record UndoneSpot
 		/// <param name="rest">Up to the change, with "values" or "settings" before the name of the setting.</param>
 		private static string OfValue(string path, ImmutableArray<string> rest)
 		{
-			var inner = rest.ElementAtOrDefault(rest.IndexOf(rest[0] == "modifier" ? "values" : rest[0]) + 2);
+			var inner = rest.ElementAtOrDefault(rest.IndexOf(rest[0] is "modifier" or "target" or "zones" ? "values" : rest[0]) + 2);
 			return CustomText.FieldId(path) + CustomText.PartOf(inner);
 		}
 

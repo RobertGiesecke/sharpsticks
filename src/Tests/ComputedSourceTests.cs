@@ -322,18 +322,22 @@ public sealed class ComputedSourceTests : IDisposable
 		var script = ProfileScript.Export(Load(Profile($"\"cs\": {ButtonAxisJson}, \"lever\": {LeverJson}", route)), CustomTypes.All, "1.2.3");
 		var routes = CompiledScript.Run(script.Text,
 			"""
-			public sealed record ButtonAxis : IComputedAxisSource
+			namespace SharpSticks.Tests;
+			public static class ComputedSourceTests
 			{
-				public required IButtonSource Left { get; init; }
-				public required IButtonSource Right { get; init; }
-				public void FillDevices(ICollection<int> deviceIds) { }
-				public IRuntimeAxisSource CreateRuntimeSource<T>(IRuntimeContext<T> context) where T : JoystickDevice => null!;
-			}
-			public sealed record Distance : IUncenteredComputedAxisSource
-			{
-				public required IAxisSource Axis { get; init; }
-				public void FillDevices(ICollection<int> deviceIds) { }
-				public IRuntimeAxisSource CreateRuntimeSource<T>(IRuntimeContext<T> context) where T : JoystickDevice => null!;
+				public sealed record ButtonAxis : IComputedAxisSource
+				{
+					public required IButtonSource Left { get; init; }
+					public required IButtonSource Right { get; init; }
+					public void FillDevices(ICollection<int> deviceIds) { }
+					public IRuntimeAxisSource CreateRuntimeSource<T>(IRuntimeContext<T> context) where T : JoystickDevice => null!;
+				}
+				public sealed record Distance : IUncenteredComputedAxisSource
+				{
+					public required IAxisSource Axis { get; init; }
+					public void FillDevices(ICollection<int> deviceIds) { }
+					public IRuntimeAxisSource CreateRuntimeSource<T>(IRuntimeContext<T> context) where T : JoystickDevice => null!;
+				}
 			}
 			""").Routes;
 

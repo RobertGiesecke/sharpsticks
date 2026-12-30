@@ -52,6 +52,12 @@ public sealed record ControlLine
 	/// <summary>What a state is, if its name is the user's and doesn't say that.</summary>
 	public string? About { get; init; }
 
+	/// <summary>Not an output that exists, but a type of an extension. A route to it gets a new one, with its own settings.</summary>
+	public bool IsNewOfType { get; init; }
+
+	/// <summary>What the list says in place of its name, where the label already has a part of that.</summary>
+	public string? ListName { get; init; }
+
 	/// <summary>What a route has as its source or target for this control, for the pickers.</summary>
 	public object? Control { get; init; }
 
@@ -92,6 +98,15 @@ public sealed record ControlGroup(string Id, string Name, string? Hint, Immutabl
 
 	/// <summary>The id of the profile's device that it is, whose place among the tabs the user chooses. Null for everything else.</summary>
 	public string? Device { get; init; }
+
+	/// <summary>
+	/// What the list shows too, although its own place is another group: buttons that code works out are as good as a state. Not in
+	/// the pickers and the search, which would have them twice.
+	/// </summary>
+	public ImmutableArray<ControlLine> Guests { get; init; } = [];
+
+	/// <summary>Everything in the list.</summary>
+	public ImmutableArray<ControlLine> Listed => Guests.IsEmpty ? Lines : [..Lines, ..Guests];
 
 	/// <summary>Its device is not connected, nobody can tell which one it is, or it can't be read.</summary>
 	public bool IsBad => Wait is not null || IsUnreadable;
@@ -213,6 +228,10 @@ public sealed class ControlsModel
 {
 	internal const string MouseGroup = "mouse";
 	internal const string KeyboardGroup = "keyboard";
+
+	/// <summary>The outputs that the user's own code and packages bring.</summary>
+	internal const string ExtensionsGroup = "extensions";
+	internal const string ExtensionsName = "Extensions";
 
 
 	private readonly record struct ControlId(string Group, string Origin);
@@ -618,6 +637,16 @@ public sealed class ControlsModel
 			SayAll(Steps(layer.OnDeactivated), $"{ModeName(layer)} on leaving");
 		}
 
+		// Where nothing in this mode feeds an output, another mode that does it by itself is still not "No route".
+		var unsaid = _Usages.Where(static entry => entry.Value.Texts.Count == 0).Select(static entry => entry.Key).ToHashSet();
+		foreach (var layer in _Work.Layers)
+		{
+			foreach (var id in Steps(layer.OnActivated).Concat(Steps(layer.OnDeactivated)).Where(unsaid.Contains))
+			{
+				Use(id).Say(ModeName(layer));
+			}
+		}
+
 		void SayAll(IEnumerable<ControlId> steps, string text)
 		{
 			foreach (var id in steps)
@@ -749,7 +778,10 @@ public sealed class ControlsModel
 		}
 
 		// Always there, because the States tab shows it. The Inputs tab has no button for it.
-		groups.Add(new(States.Group, States.GroupName, null, [..States.All(_Document).Select(State)]));
+		groups.Add(new(States.Group, States.GroupName, null, [..States.All(_Document).Select(State)])
+		{
+			Guests = [..ofCode.Where(entry => ComputedInputs.IsButton(_Work.Kinds, entry.Value)).Select(entry => Computed(entry) with { Label = "Extension", About = TypeOf(entry.Value) })],
+		});
 		return groups.ToImmutable();
 	}
 
@@ -800,6 +832,10 @@ public sealed class ControlsModel
 
 		return [..order.SelectMany(static entry => entry is ControlLine line ? [line] : (IEnumerable<ControlLine>)entry)];
 	}
+
+	/// <summary>Null if it is called like that anyway.</summary>
+	private string? TypeOf(ComputedSourceDto source) =>
+		ComputedInputs.Schema(_Work.Kinds, source) is { } schema && CustomText.Name(schema) is var name && ComputedInputs.Name(_Document, source) != name ? name : null;
 
 	private ControlLine State(StateEntry entry) => Line(States.Group, new ComputedButtonSourceDto { Source = entry.Id }) with
 	{
@@ -852,6 +888,19 @@ public sealed class ControlsModel
 			..Enum.GetValues<OutputMouseButton>().Select(button => LineOf(new MouseButtonTargetDto { Button = button })),
 		])));
 		groups.Add(new(KeyboardGroup, "Keyboard", null, UsedFirst(Keys(static key => new KeyTargetDto { Key = key }, target => _Text.Target(target)))));
+
+		// One with other settings is another output, so each used one has a line, and one more for a new one of its type.
+		CustomButtonTargetDto[] used = [..CustomOutputUses.Of(_Document, _Work.Kinds).DistinctBy(CustomNames.KeyOf)];
+		CustomButtonTargetDto[] unused = [..PickerCustom.Schemas(_Work, CustomCategories.Output).Select(PickerCustom.NewOutput).ExceptBy(used.Select(CustomNames.KeyOf), CustomNames.KeyOf)];
+		if (used.Length + unused.Length > 0)
+		{
+			groups.Add(new(ExtensionsGroup, ExtensionsName, null,
+			[
+				..used.Select(target => LineOf(target) with { Label = CustomNames.OfType(target), ListName = CustomNames.Which(_Document, target) is { Length: > 0 } which ? which : "Without settings" }).OrderBy(static line => line.End.Name, StringComparer.CurrentCultureIgnoreCase),
+				..unused.Select(target => LineOf(target) with { Label = CustomNames.OfType(target), ListName = "New, with its own settings", IsNewOfType = true }),
+			]));
+		}
+
 		return groups.ToImmutable();
 
 		ControlLine LineOf(ButtonTargetDto target) => Line(Id(target)!.Value, _Text.Target(target)) with { Control = target };
@@ -1066,6 +1115,8 @@ public sealed class ControlsModel
 			ReleaseKeyDto key => [Id(new KeyTargetDto { Key = key.Key })],
 			PressMouseButtonDto mouse => [Id(new MouseButtonTargetDto { Button = mouse.Button })],
 			ReleaseMouseButtonDto mouse => [Id(new MouseButtonTargetDto { Button = mouse.Button })],
+			PressCustomDto press => [Id(press.Target)],
+			ReleaseCustomDto release => [Id(release.Target)],
 			ScrollDto scroll => [Id(new ScrollTargetDto { Direction = scroll.Direction })],
 			MoveMouseDto move =>
 			[
@@ -1114,6 +1165,7 @@ public sealed class ControlsModel
 		KeyTargetDto key => Id(key.Key),
 		MouseButtonTargetDto mouse => new(MouseGroup, MouseButtonLabel((int)mouse.Button)),
 		ScrollTargetDto scroll => new(MouseGroup, $"Wheel {scroll.Direction.ToString().ToLowerInvariant()}"),
+		CustomButtonTargetDto custom => new(ExtensionsGroup, CustomNames.KeyOf(custom)),
 		_ => null,
 	};
 

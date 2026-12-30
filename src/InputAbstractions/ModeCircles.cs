@@ -14,6 +14,12 @@ internal sealed record FoundCircle
 	/// <summary>It depends on what is pressed and when, so it can be what somebody wants.</summary>
 	public const string Possible = "cascade.possible";
 
+	/// <summary>A state outside that keeps itself going, see <see cref="INamesOutsideState"/>.</summary>
+	public const string OutsideLoop = "outside.loop";
+
+	/// <summary>The same through a mode, so it depends on which one is on.</summary>
+	public const string OutsidePossible = "outside.possible";
+
 	/// <summary>One of the constants above.</summary>
 	public required string Code { get; init; }
 
@@ -22,7 +28,8 @@ internal sealed record FoundCircle
 	/// <summary>The parts in order, starting with the smallest id. The first isn't repeated at the end.</summary>
 	public required ImmutableArray<string> Ids { get; init; }
 
-	public bool IsCertain => Code != Possible;
+	public bool IsCertain => Code is not (Possible or OutsidePossible);
+	public bool IsOutside => Code is OutsideLoop or OutsidePossible;
 }
 
 internal enum ModeStepKind

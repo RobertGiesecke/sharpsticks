@@ -47,8 +47,12 @@ public sealed class SettingWordsTests
 		["UnsupportedActionDto.reason"] = Imported,
 		["DeviceDto.ui"] = "The editor's own data. The pictures and the place of the tab in it have lines of their own.",
 		["CustomActionDto.package"] = "The step is called by its type. Only its details say where that is from.",
+		["PressCustomDto.package"] = OfOutput,
+		["ReleaseCustomDto.package"] = OfOutput,
+		["CustomButtonTargetDto.package"] = OfOutput,
 	};
 
+	private const string OfOutput = "The output is called by its type and its settings. Only its details say where that is from.";
 	private const string Imported = "Only an import writes it, and nobody can change it in the editor.";
 
 	/// <summary>Those that the page calls by the same word as the file, in a place of their own.</summary>

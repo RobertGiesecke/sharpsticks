@@ -97,6 +97,8 @@ public sealed class SimulatedAction : SimulatedPart
 
 		public void FillOutputs(ICollection<OutputButtonBinding> outputs) => action.FillOutputs(outputs);
 
+		public void FillTargets(ICollection<ButtonTarget> targets) => action.FillTargets(targets);
+
 		public IRuntimeMacroAction CreateRuntimeAction(IRuntimeContext runtimeContext)
 		{
 			_Inner = action.CreateRuntimeAction(new LayerListener(runtimeContext, sink));
@@ -124,6 +126,7 @@ public sealed class SimulatedAction : SimulatedPart
 		public CurveTuning? LiveTuning => inner.LiveTuning;
 		public FrameRequest? FrameRequest => inner.FrameRequest;
 		public OutputButtonStateIndex? TryGetOutputStateIndex(OutputButtonBinding binding) => inner.TryGetOutputStateIndex(binding);
+		public OutputButtonStateIndex? TryGetTargetStateIndex(ButtonTarget target) => inner.TryGetTargetStateIndex(target);
 		public AxisSourceSlot RegisterAxisSource(IAxisSource source) => inner.RegisterAxisSource(source);
 		public ButtonSourceSlot RegisterButtonSource(IButtonSource source) => inner.RegisterButtonSource(source);
 

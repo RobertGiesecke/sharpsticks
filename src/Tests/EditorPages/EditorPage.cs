@@ -53,6 +53,7 @@ internal sealed class EditorPage : IAsyncDisposable
 	private readonly ManualTimers _Clock = new();
 	private readonly CountingActivator _Made = new();
 	private SharedDevices _Devices = new();
+	private readonly CustomNames.OfPage _Names = new();
 	private readonly ServiceProvider _Services;
 	private PageRenderer _Renderer = null!;
 
@@ -606,6 +607,7 @@ internal sealed class EditorPage : IAsyncDisposable
 	{
 		// Other tests have pages of their own at the same time. This doesn't get out of here again.
 		SharedDevices.Use(_Devices);
+		CustomNames.UseFor(_Names);
 		await _Renderer.Dispatcher.InvokeAsync(async () =>
 		{
 			await action();

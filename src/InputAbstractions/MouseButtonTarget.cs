@@ -1,4 +1,4 @@
-﻿using SharpSticks.InputSynthesis.Mouse;
+using SharpSticks.InputSynthesis.Mouse;
 
 namespace SharpSticks.InputAbstractions;
 
@@ -6,6 +6,8 @@ namespace SharpSticks.InputAbstractions;
 public sealed record MouseButtonTarget : ButtonTarget<MouseButtonTarget>
 {
 	public required OutputMouseButton Button { get; init; }
+
+	internal override bool IsOfExtension => false;
 
 	public override IButtonStateSink CreateRuntimeSink(IButtonSinkContext context) =>
 		new MouseButtonSink(RequireSynthesizer(context), Button);

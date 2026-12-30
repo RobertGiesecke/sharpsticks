@@ -223,6 +223,62 @@ public sealed class RealExtensionTests(ITestOutputHelper log, RealHostPackages s
 		}
 	}
 
+	/// <summary>Somebody packs an extension into a folder of their own. The user adds that folder in the settings, and then the extension.</summary>
+	[Fact]
+	public async Task AnExtensionInAnAddedFolder_IsOfferedAndBuilt()
+	{
+		Assert.SkipUnless(Environment.GetEnvironmentVariable("SHARPSTICKS_TEST_HOST") == "1", "Set SHARPSTICKS_TEST_HOST to 1 to build real programs.");
+		await shared.PackAsync();
+		var library = Directory.GetFiles(shared.Folder, "*.nupkg");
+		Directory.CreateDirectory(PackageFolder);
+		foreach (var file in library)
+		{
+			File.Copy(file, Path.Combine(PackageFolder, Path.GetFileName(file)));
+		}
+
+		Environment.SetEnvironmentVariable("NUGET_PACKAGES", NuGetCache);
+		var processes = new ScriptProcessRunner();
+		var id = $"Nowhere.X{Guid.NewGuid():N}"[..20];
+		var added = Directory.CreateDirectory(Path.Combine(_Home, "a repository", "packages")).FullName;
+		File.Copy((await MakeAsync(processes, id)).Half, Path.Combine(added, $"{id}.1.0.2.nupkg"));
+
+		var home = Path.Combine(_Home, "user");
+		var store = new ProfileStore(new(Path.Combine(home, "profiles")), static () => null);
+		var files = new PackageFiles(Path.Combine(home, "packages"), NuGetCache) { Others = () => store.Settings.Current.PackageFolders };
+		files.EnsureFolders();
+		foreach (var file in library)
+		{
+			File.Copy(file, Path.Combine(files.Folder, Path.GetFileName(file)));
+		}
+
+		var custom = new CustomCode(Path.Combine(home, "custom"), Version, static () => [], static (_, _) => { });
+		var project = new HostProject(Version, files.Folder, files.DebugFolder) { DevicePackages = ["SharpSticks.OutputAbstractions"], Program = Program, MoreFolders = () => files.FoundOthers };
+		using var builds = new CustomBuilds(project, Path.Combine(home, "cache"), Path.Combine(home, "custom"), files, custom, processes,
+			static program => RunnerProcess.Start(program, [HostRequest.ProxyVerb], static _ => null), Path.Combine(home, "profiles"));
+		store.Create("Mine", Json(AxisRoute()));
+		using var session = new EditorSession(store, "secret")
+		{
+			Services = new() { Custom = custom, Builds = builds, Settings = new SettingsForEditor(store.Settings, files.Folder, new(null, static () => [])) }, Parts = new PartText(),
+		};
+		session.Handle(EditorHello.Text);
+		Assert.Empty(Offered());
+
+		Ask($$"""{ "type": "settings.addFolder", "id": 1, "path": {{JsonSerializer.Serialize(added)}} }""");
+		Assert.Equal([id], Offered());
+		Ask($$"""{ "type": "extensions.add", "id": 2, "profile": "test", "scope": "profile", "package": "{{id}}", "version": "1.0.2" }""");
+		Ask($$"""{ "type": "packages.agree", "id": 3, "profile": "test", "packages": [ { "id": "{{id}}", "version": "1.0.2" } ] }""");
+		Assert.Equal(0.1, await AtOneFifthAsync(builds, Uses("nowhere.part", new PackageDto { Id = id, Version = "1.0.2" })));
+
+		string[] Offered() => [..Ask("""{ "type": "extensions.list", "id": 4, "profile": "test" }""").GetProperty("available").EnumerateArray().Select(static row => row.GetProperty("package").GetString()!)];
+
+		JsonElement Ask(string request)
+		{
+			using var document = JsonDocument.Parse(PartText.Handle(session, request));
+			Assert.True(document.RootElement.GetProperty("type").GetString() == "reply", document.RootElement.GetRawText());
+			return document.RootElement.Clone();
+		}
+	}
+
 	/// <summary>Packs an extension on the PC of somebody else, in the versions 1.0.2 and 1.0.3.</summary>
 	/// <returns>The files, with names that say nothing. The first one has half of an axis, and the second one a quarter.</returns>
 	private async Task<(string Half, string Quarter)> MakeAsync(ScriptProcessRunner processes, string id)

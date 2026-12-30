@@ -22,6 +22,10 @@ Scripts that use the packages normally need no changes in their code. A few thin
 ### New for scripts
 
 - Your own modifiers, macro steps and calculated inputs, in classes marked with `DeriveConfig`. The editor shows a form for their settings. A calculated axis can go wherever an axis of a device can be a position: into fine axis routes, absolute-to-relative routes, and as the lever of a blend.
+- Your own outputs: a class derived from `ButtonTarget` with `DeriveConfig` can be pressed and let go like a button of a virtual device or a key, by routes, zones and macros. `SharedConnections` opens a device once for all outputs that need it.
+- Your own calculated inputs can also bring in data from outside, such as what a game or another program reports: their runtime object implements `IOutsideRuntimeSource`. The setup closes it at the end, wakes up when it calls `Set` of `IRuntimeContext.OutsideSignal`, and lets go of everything it works while there is no data.
+- If an output and a calculated input of yours are about the same thing outside, such as a shift state of a stick, `INamesOutsideState` lets both name it. A setup that sets what it reads is then refused.
+- `[ChoosesOnly]` on such a class means that it may choose modes and curves, but not press anything. Profiles that use it as the input of a route or a macro are refused.
 - `[AdvancedSetting]` on a setting of your own class is for what most people never need to change: the editor shows it only after a click on "Advanced".
 - Several modifiers one after the other: in `curve.Then(blend)`, the blend gets what the curve gives. It can stand wherever a modifier can, also inside another one.
 - Zones, toggles and inverted buttons as inputs.
@@ -61,12 +65,13 @@ Scripts that use the packages normally need no changes in their code. A few thin
 - Routes that merge two axes, make an axis finer, or turn a relative axis into an absolute one. Stages that are active only while a button is held.
 - All settings of a blend have a field. Those that most people never need, such as a curve for the lever, are below "Advanced".
 - Several modifiers one after the other, as a list of steps that you drag, also from one list to another. Hold Ctrl to copy. The graph shows one step or all of them.
-- States: a part of an axis, a running program or another button can be used like a button, in routes, macros and modes.
+- States: a part of an axis, a running program or another button can be used like a button, in routes, macros and modes. An extension can add states of its own, such as what a game reports, and says there why it has no data.
 - Macros that can be pressed again while they run, that move the mouse, and whose steps can be dragged.
 - A macro can have a name that says what it is for, and is then called that everywhere. An older version loads such a profile too, but leaves the name out when it saves.
 - Versions of a profile with their changes, branches, and taking changes over from one branch into another. Several editor windows stay in step.
 - Device files that several profiles share.
 - Pictures of your devices with zones that light up.
+- An extension can bring outputs, such as a function of a device. They are listed with the keys and the mouse, and their settings are shown where they are used. A profile that uses one needs this version.
 - Extensions: packages with your own code, for one profile or for all. Your code opens in Rider, VS Code, Passenger, Zed or another program that you choose on the Settings page.
 - A profile with your own code gets a program of its own for each applied version, so it starts faster. For other profiles you can have one made. The Settings page lists these programs with their size, and you choose there how many programs and versions are kept.
 - Scripts can be imported as profiles, also ones for an older version. The app builds them with its package `SharpSticks.ScriptExport`, which writes the setup instead of running it. Nothing of this is in the programs that you publish yourself.

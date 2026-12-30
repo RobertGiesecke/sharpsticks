@@ -14,6 +14,17 @@ public static class Macros
 	];
 
 	/// <summary>
+	/// Press any <see cref="ButtonTarget"/>, such as the output of an extension. It counts together with the routes to the
+	/// same target, as for an output button.
+	/// </summary>
+	public static IMacroAction Press(this ButtonTarget target) =>
+		target is OutputButtonBinding button ? button.Press() : new TargetAction(target, Down: true);
+
+	/// <summary>Release what <see cref="Press(ButtonTarget)"/> has pressed.</summary>
+	public static IMacroAction Release(this ButtonTarget target) =>
+		target is OutputButtonBinding button ? button.Release() : new TargetAction(target, Down: false);
+
+	/// <summary>
 	/// press for 15ms
 	/// </summary>
 	/// <returns>a list of <see cref="IMacroAction"/></returns>
@@ -134,6 +145,37 @@ public static class Macros
 			return !hasChanges
 				? this
 				: new(x1);
+		}
+	}
+
+	internal sealed record TargetAction(ButtonTarget Target, bool Down) : IMacroAction, IMergeableObject<TargetAction>
+	{
+		public void FillOutputs(ICollection<OutputButtonBinding> outputs)
+		{
+		}
+
+		public void FillTargets(ICollection<ButtonTarget> targets) => targets.Add(Target);
+
+		IRuntimeMacroAction IMacroAction.CreateRuntimeAction(IRuntimeContext runtimeContext) => new RuntimeAction(
+			runtimeContext.TryGetTargetStateIndex(Target) ?? throw new InvalidOperationException($"Could not find output state for {Target}"), Down);
+
+		public TargetAction Merge(MergeObjectContext context) => this;
+
+		private sealed class RuntimeAction(OutputButtonStateIndex target, bool down) : IRuntimeMacroAction
+		{
+			public MacroStatus Step(MacroContext ctx)
+			{
+				if (down)
+				{
+					ctx.Press(target);
+				}
+				else
+				{
+					ctx.Release(target);
+				}
+
+				return MacroStatus.Done;
+			}
 		}
 	}
 

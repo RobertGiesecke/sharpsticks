@@ -18,12 +18,12 @@ public static class PickerRoutes
 	/// <param name="work">The profile.</param>
 	/// <param name="added">Called when the new route is there and selected.</param>
 	public static PickerPage Add(Workspace work, Action? added = null) =>
-		PickerControls.Input(work, "New route: choose an input", static _ => true, source => AddFrom(work, source, added));
+		PickerControls.InputOfRoute(work, "New route: choose an input", static _ => true, source => AddFrom(work, source, added));
 
 	/// <summary>The input or the output is known already, as in the lists of controls.</summary>
 	public static PickerPage AddWith(Workspace work, object control, Action? added = null) => control is AxisSourceDto or ButtonSourceDto
 		? AddFrom(work, new Picked<object>(control), added)
-		: PickerControls.Input(work, "New route: choose the input", PickerControls.IsAxis(control) ? PickerControls.IsAxis : static _ => true,
+		: PickerControls.InputOfRoute(work, "New route: choose the input", PickerControls.IsAxis(control) ? PickerControls.IsAxis : static _ => true,
 			source => Make(work, source, new(control), added));
 
 	private static PickerPage AddFrom(Workspace work, Picked<object> source, Action? added)
@@ -109,7 +109,7 @@ public static class PickerRoutes
 		route is ButtonRouteDto or AxisRouteDto or AxisToMouseRouteDto or AxisToScrollRouteDto or ZonesRouteDto { Zones.Length: 1 };
 
 	public static PickerPage ChangeInput(Workspace work, RouteDto route) =>
-		PickerControls.Input(work, "Choose an input",
+		PickerControls.InputOfRoute(work, "Choose an input",
 			route is ButtonRouteDto or MacroRouteDto ? PickerControls.IsButton : PickerControls.IsAxis, picked =>
 			{
 				work.Edit(document => RouteModifier.Replace(picked.Apply(document), route.Id, current =>
@@ -135,7 +135,7 @@ public static class PickerRoutes
 	/// <param name="route">The route.</param>
 	/// <param name="path">Which input, see <see cref="RouteSources"/>.</param>
 	public static PickerPage ChangeInput(Workspace work, RouteDto route, string path) =>
-		PickerControls.Input(work, route is MergedAxisRouteDto ? path == RouteSources.Second ? "Choose the second input" : "Choose the first input" : "Choose an input",
+		PickerControls.InputOfRoute(work, route is MergedAxisRouteDto ? path == RouteSources.Second ? "Choose the second input" : "Choose the first input" : "Choose an input",
 			// The other two kinds need a position.
 			route is MergedAxisRouteDto ? static control => control is AxisSourceDto : PickerControls.IsPosition, picked =>
 			{
@@ -176,7 +176,7 @@ public static class PickerRoutes
 		switch (RouteKinds.Needs(route, kind))
 		{
 			case RouteKindNeed.SecondInput:
-				return PickerControls.Input(work, "Merge with which axis?", static control => control is AxisSourceDto, picked => Done(picked, WithRange(work.Document, (AxisSourceDto)picked.Value)));
+				return PickerControls.InputOfRoute(work, "Merge with which axis?", static control => control is AxisSourceDto, picked => Done(picked, WithRange(work.Document, (AxisSourceDto)picked.Value)));
 			case RouteKindNeed.SecondOutput:
 				var first = RouteSources.Outputs(route) is [var (_, target), ..] ? target : (route as AxisRouteDto)?.Target;
 				return PickerControls.OutputWarned(work, kind == RouteKind.Fine ? "Which output gets the fine part?" : "Which output lowers the value? The same one works for both ways",

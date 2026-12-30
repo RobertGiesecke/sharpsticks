@@ -23,7 +23,7 @@
 						<label class="d small pick-title" for="picker-text">@question.Title</label>
 					}
 					<input class="f" id="picker-text" aria-label="@question.Title" placeholder="@question.Title" autocomplete="off" spellcheck="false"
-					       role="combobox" aria-expanded="true" aria-controls="pick-list" aria-activedescendant="@(_Rows.Count > 0 ? RowId(_Index) : null)"
+					       role="combobox" aria-expanded="true" aria-controls="pick-list" aria-activedescendant="@(Selected is null ? null : RowId(_Index))"
 					       @bind:get="_Typed" @bind:set="Type" @bind:event="oninput"/>
 				}
 				@if (question.Note is { } about)
@@ -65,7 +65,7 @@
 						{
 							<div class="d pick-head">@row.Heading</div>
 						}
-						<button type="button" class="row pick-row @(index == _Index ? "on" : null)" id="@RowId(index)" role="option" tabindex="-1"
+						<button type="button" class="row pick-row @(index == _Index ? "on" : null) @(row.Item.Refusal is null ? null : "refused")" id="@RowId(index)" role="option" tabindex="-1" aria-disabled="@(row.Item.Refusal is null ? null : "true")"
 						        aria-selected="@(index == _Index ? "true" : "false")" @onclick="() => Choose(row)">
 							@if (row.Item is { Hardware: { } hardware, IsPartInSub: false })
 							{
@@ -75,12 +75,15 @@
 							{
 								<span class="nm @(row.Item.IsNew ? "pick-new" : null)">@ControlsFilter.Marked(row.Item.Text, row.TextHits)</span>
 							}
-							<span class="d nm small" title="@row.Item.Warning">@ControlsFilter.Marked(row.Item.Sub, row.SubHits)@if (row.Item is { Hardware: { } behind, IsPartInSub: true })
+							<span class="d nm small" title="@(row.Item.Refusal ?? row.Item.Warning)">@ControlsFilter.Marked(row.Item.Sub, row.SubHits)@if (row.Item is { Hardware: { } behind, IsPartInSub: true })
 								{
 									<span class="hw">@ControlsFilter.Marked(behind, row.HardwareHits)</span>
 								}@if (row.Item.Warning is { } warning)
 								{
 									<span class="bad pick-warn"> · @warning</span>
+								}@if (row.Item.Refusal is { } refusal)
+								{
+									<span class="pick-warn"> · @refusal</span>
 								}</span>
 							<span class="d small right">@(index < _HeardRows ? Reaction(row.Item) : row.Item.Category)</span>
 						</button>
@@ -110,7 +113,10 @@
 	private PickerPage? _Page;
 	private List<PickerRow> _Rows = [];
 	private string _Typed = string.Empty;
+	/// <summary>-1 if none is selected, see <see cref="First"/>.</summary>
 	private int _Index;
+
+	private PickerItem? Selected => _Index >= 0 && _Index < _Rows.Count ? _Rows[_Index].Item : null;
 	private string? _Opener;
 	private string? _Then;
 	private string? _Return;
@@ -255,8 +261,11 @@
 	// The control that was probably meant, until somebody types: then the text says which one is.
 	private int First() => _Typed.Trim().Length == 0 && _Heard.Likely is { } likely && _Rows.FindIndex(0, _HeardRows, row => ReferenceEquals(row.Item, likely.Item)) is >= 0 and var at
 		? at
-		: PickerSearch.First(_Rows, _HeardRows, _Typed) is var first && _Typed.Trim().Length == 0 && first < _Rows.Count && _Rows[first].Item.IsTaken
-		  && _Rows.FindIndex(static row => row.Item is { IsTaken: false, IsNew: false }) is >= 0 and var free
+		: PickerSearch.First(_Rows, _HeardRows, _Typed) is var first && first < _Rows.Count && _Rows[first].Item.Refusal is not null
+			// Not one that makes something new either: a quick Enter would do that by accident. Then none is selected.
+			? _Rows.FindIndex(static row => row.Item is { IsTaken: false, Refusal: null, IsNew: false })
+		: _Typed.Trim().Length == 0 && first < _Rows.Count && _Rows[first].Item.IsTaken
+		  && _Rows.FindIndex(static row => row.Item is { IsTaken: false, Refusal: null, IsNew: false }) is >= 0 and var free
 			? free
 			: first;
 
@@ -286,7 +295,7 @@
 		}
 
 		// The highlighted line stays the same, unless it only stood for "nothing found so far".
-		var chosen = _Index < _Rows.Count ? _Rows[_Index].Item : null;
+		var chosen = Selected;
 		(_Found, _SearchNote) = (found.Items, found.Note);
 		Find();
 		_Index = Math.Max(0, _Rows.FindIndex(row => chosen is null or { IsNew: true } && !_HasMoved && !_Found.IsEmpty
@@ -473,13 +482,13 @@
 		{
 			// A line that is there already changes in place, and a new one stands at the end of the group, so nothing moves away under a click.
 			var pointed = _IsPointed && _Pointer is var (x, y) ? RowAt(x, y) : null;
-			var chosen = _Index < _Rows.Count ? _Rows[_Index].Item : null;
-			var fixedItem = !IsHeld ? null : (pointed ?? _Index) is var at && at < _Rows.Count ? _Rows[at].Item : null;
+			var chosen = Selected;
+			var fixedItem = !IsHeld ? null : (pointed ?? _Index) is >= 0 and var at && at < _Rows.Count ? _Rows[at].Item : null;
 			var top = fixedItem is null ? null : Top(RowId(pointed ?? _Index));
 			Find();
 			_Index = IsHeld && chosen is not null ? IndexOf(chosen) : First();
 			_Anchor = fixedItem is not null && top is { } before && _Heard.Entries.Count != rows ? (IndexOf(fixedItem), before) : null;
-			if (!IsHeld && (_Index >= _Rows.Count || !ReferenceEquals(_Rows[_Index].Item, chosen)))
+			if (!IsHeld && (Selected is not { } selected || !ReferenceEquals(selected, chosen)))
 			{
 				_Reveal = true;
 				Peek();
@@ -632,6 +641,12 @@
 
 	private void Choose(PickerRow row)
 	{
+		if (row.Item.Refusal is not null)
+		{
+			// The row says why, and the question stays.
+			return;
+		}
+
 		if (ReferenceEquals(row.Item, _ChooseFile))
 		{
 			// The question stays until there is a file.
@@ -678,10 +693,14 @@
 				Go((_Index + 1) % _Rows.Count);
 				break;
 			case "ArrowUp" when _Rows.Count > 0:
-				Go((_Index + _Rows.Count - 1) % _Rows.Count);
+				Go((Math.Max(_Index, 0) + _Rows.Count - 1) % _Rows.Count);
 				break;
 			case "Enter" when _Rows.Count > 0:
-				Choose(_Rows[_Index]);
+				if (_Index >= 0)
+				{
+					Choose(_Rows[_Index]);
+				}
+
 				break;
 			case "Enter" when _Page?.Check is not null:
 				_ChoosesSoon = true;

@@ -18,14 +18,14 @@ public static class PickerCustom
 	/// <param name="done">Gets the type. Returns the next question or null.</param>
 	public static IEnumerable<PickerItem> Items(Workspace work, string category, Func<CustomSchema, PickerPage?> done)
 	{
-		var group = category == CustomCategories.Modifier ? "Custom modifiers" : "Custom actions";
+		var group = category switch { CustomCategories.Modifier => "Custom modifiers", CustomCategories.Output => OutputsGroup, _ => "Custom actions" };
 		foreach (var schema in Schemas(work, category))
 		{
 			yield return new()
 			{
 				Text = CustomText.Name(schema),
 				Sub = About(schema),
-				Category = "Custom",
+				Category = category == CustomCategories.Output ? "Button" : "Custom",
 				Group = group,
 				Of = new CardSubject.Custom(schema.Type, schema.Package),
 				Choose = () => done(schema),
@@ -44,8 +44,11 @@ public static class PickerCustom
 	{
 		CustomCategories.Modifier => "modifier",
 		CustomCategories.Source => "source",
+		CustomCategories.Output => "output",
 		_ => "action",
 	};
+
+	private const string OutputsGroup = "New, from extensions";
 
 	public static string NewText(string category) => $"New custom {What(category)}…";
 
@@ -54,7 +57,8 @@ public static class PickerCustom
 	/// <param name="typed">The name for it, or empty.</param>
 	/// <param name="accepts">Whether a control is a possible answer.</param>
 	/// <param name="done">Gets the answer. Returns the next question or null.</param>
-	public static ImmutableArray<PickerItem> NewInputs(Workspace work, string typed, Func<object, bool> accepts, Func<Picked<object>, PickerPage?> done)
+	/// <param name="isOfRoute">It is for a route or a macro, see <see cref="CustomSchema.ChoosesOnly"/>.</param>
+	public static ImmutableArray<PickerItem> NewInputs(Workspace work, string typed, Func<object, bool> accepts, Func<Picked<object>, PickerPage?> done, bool isOfRoute = false)
 	{
 		// Some places can only read a real device.
 		var takesAxis = accepts(new ComputedAxisSourceDto { Source = string.Empty });
@@ -74,14 +78,14 @@ public static class PickerCustom
 				new PickerItem
 				{
 					Text = $"New computed input{(typed.Length > 0 ? PickerControls.Quoted(typed) : "…")}", Sub = "worked out from other inputs", IsNew = true,
-					Choose = () => NewInput(work, typed, schemas, done),
+					Choose = () => NewInput(work, typed, schemas, done, isOfRoute),
 				},
 			},
 			..CanCreate(work) ? new[] { new PickerItem { Text = NewText(CustomCategories.Source), IsNew = true, Choose = () => New(work, CustomCategories.Source) } } : [],
 		];
 	}
 
-	private static PickerPage NewInput(Workspace work, string name, ImmutableArray<CustomSchema> schemas, Func<Picked<object>, PickerPage?> done) => new()
+	private static PickerPage NewInput(Workspace work, string name, ImmutableArray<CustomSchema> schemas, Func<Picked<object>, PickerPage?> done, bool isOfRoute = false) => new()
 	{
 		Title = name.Length > 0 ? $"What works out “{name}”?" : "What works out the new input?",
 		Items =
@@ -91,6 +95,7 @@ public static class PickerCustom
 				Text = CustomText.Name(schema),
 				Sub = About(schema),
 				Category = schema.Output == CustomOutputs.Button ? "Button" : "Axis",
+				Refusal = isOfRoute && schema.ChoosesOnly ? OutsideInputs.MayOnlyChoose : null,
 				Of = new CardSubject.Custom(schema.Type, schema.Package),
 				Choose = () => done(ComputedInputs.New(work.Document, schema, name)),
 			}),
@@ -112,6 +117,19 @@ public static class PickerCustom
 		});
 		return page with { Items = [..page.Items, ..CanCreate(work) ? new[] { new PickerItem { Text = NewText(CustomCategories.Source), IsNew = true, Choose = () => New(work, CustomCategories.Source) } } : []] };
 	}
+
+	private static ImmutableArray<CustomSchema> StateSchemas(Workspace work) => [..Schemas(work, CustomCategories.Source).Where(static schema => schema.Output == CustomOutputs.Button)];
+
+	public static bool CanAddState(Workspace work) => !StateSchemas(work).IsEmpty;
+
+	/// <summary>A new button of an extension, from the States tab.</summary>
+	/// <inheritdoc cref="AddInput"/>
+	public static PickerPage AddState(Workspace work, Action<string> added) => NewInput(work, string.Empty, StateSchemas(work), picked =>
+	{
+		work.Edit(picked.Apply);
+		added(ComputedInputs.IdIn(picked.Value)!);
+		return null;
+	}) with { Title = "Which state?" };
 
 	private static string About(CustomSchema schema) =>
 		schema.Description is { Length: > 0 } description ? $"{CustomText.Origin(schema)}. {description}" : CustomText.Origin(schema);
@@ -153,6 +171,8 @@ public static class PickerCustom
 
 	/// <summary>With nothing set. The form then says what it needs.</summary>
 	public static CustomModifierDto NewModifier(CustomSchema schema) => new() { Type = schema.Type, Package = schema.Package, Values = new JsonObject() };
+
+	public static CustomButtonTargetDto NewOutput(CustomSchema schema) => new() { Type = schema.Type, Package = schema.Package, Values = new JsonObject() };
 
 	public static CustomActionDto NewAction(CustomSchema schema) => new() { Type = schema.Type, Package = schema.Package, Values = new JsonObject() };
 }

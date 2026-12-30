@@ -33,11 +33,11 @@ public interface IHandoverRuntime
 	/// <param name="previous">Built with <see cref="DeviceOwnership.Caller"/> on the same devices and synthesizer.</param>
 	void TakeOverFrom(IHandoverRuntime previous);
 
-	/// <summary>Releases every key and mouse button that the runtime holds down. Only while it doesn't run.</summary>
+	/// <summary>Releases every key and mouse button that the runtime holds down, and every output of an extension. Only while it doesn't run.</summary>
 	void ReleaseHeldInputs();
 
 	/// <summary>
-	/// Gives the output devices up, for another process that needs them, and releases held keys and mouse buttons.
+	/// Gives the output devices up, for another process that needs them, and releases held keys, mouse buttons and outputs of extensions.
 	/// The runtime stays as it is. Only while it doesn't run.
 	/// </summary>
 	void ReleaseOutputs();

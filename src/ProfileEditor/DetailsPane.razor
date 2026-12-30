@@ -49,6 +49,7 @@
 			       @attributes="@(Cards?.On(nameId, end, CardOn.Text))" @bind:get="end.Name" @bind:set="name => Rename(end, name)"/>
 			<PickerOrigin Id="@originId" Menu="route-change-input" Action="@(sources.Length > 1 ? at == 0 ? "Change the first input…" : "Change the second input…" : "Change input…")" End="end" ReadOnly="isInherited" Title="The physical control. Click to use a different one." Page="@(() => PickerRoutes.ChangeInput(Work, route, path))"/>
 			<span id="@linkId"><ControlLink End="end" IsIcon="true" Menu="route-go-input"/></span>
+			@InputRefused(route, at)
 		}
 		@for (var index = 0; index < targets.Length; index++)
 		{
@@ -68,19 +69,28 @@ else
 	// The "output" of a macro or of several zones is only a count; their list is below. A macro can have a name instead.
 	var isMacro = route is MacroRouteDto;
 	var hasOutput = !isMacro && row.Block is null && (PickerRoutes.CanChangeOutput(route) || output.Rename is not null || output.Origin != output.Name);
-<div class="names" style="@NameNeeds(hasOutput ? [input, output] : [input])">
+	// Without a name of the user's, the name is only what the button chooses.
+	var isFixed = hasOutput && output is { Rename: null, Control: not null } && PickerRoutes.CanChangeOutput(route);
+<div class="names" style="@NameNeeds(hasOutput && !isFixed ? [input, output] : [input])">
 	<label for="nmIn" class="d">Input</label>
 	<input data-r="input" id="nmIn" class="f" title="@($"Your name for this input. {LibraryText.WhereOf(Work.Document, input.Control)}{(isMacro ? null : " (F2)")}")" disabled="@(input.Rename is null)" data-action="Rename input…" data-about="@input.Full" data-why="@FixedName"
 	       @attributes="@(Cards?.On("nmIn", input, CardOn.Text))" @bind:get="input.Name" @bind:set="name => Rename(input, name)"/>
 	<PickerOrigin Id="origin-in" Menu="route-change-input" Action="Change input…" End="input" ReadOnly="isInherited" Title="The physical control. Click to use a different one." Page="@(PickerRoutes.CanChangeInput(route) ? () => PickerRoutes.ChangeInput(Work, route) : null)"/>
 	<span id="link-in"><ControlLink End="input" IsIcon="true" Menu="route-go-input"/></span>
+	@InputRefused(route, 0)
 	@if (route is MacroRouteDto macro)
 	{
 		<label for="route-name" class="d">Name</label>
 		<input data-r="name" id="route-name" class="f" placeholder="@row.Line.Output.Origin" title="@(isInherited ? $"What this route is for. It is set in {ModeTree.Name(Work.Layers, macro.Layer)} and can be renamed there. (F2)" : "What this route is for. Empty: it is called by its steps. (F2)")" disabled="@isInherited"
 		       data-action="@(isInherited ? string.Empty : ActionNames.Rename(macro))" data-menu="route-rename" @bind:get="macro.Name" @bind:set="name => NameRoute(macro, row.Line.Output, name)"/>
 	}
-	@if (hasOutput)
+	@if (isFixed)
+	{
+		<label for="origin-out" class="d">Output</label>
+		<PickerButton Id="origin-out" Class="b pick-what whole" Menu="route-change-output" MenuPart="@output.Name" Action="Change output…" Of="output" Disabled="isInherited" Title="Where the value goes. Click to choose another output." Page="@(() => PickerRoutes.ChangeOutput(Work, route))">@output.Name</PickerButton>
+		<span id="link-out"><ControlLink End="output" IsIcon="true" Menu="route-go-output"/></span>
+	}
+	else if (hasOutput)
 	{
 		<label for="nmOut" class="d">Output</label>
 		<input id="nmOut" class="f" title="Your name for this output in this profile." disabled="@(output.Rename is null)" data-action="Rename output…" data-about="@output.Full" data-why="@FixedName"
@@ -469,6 +479,11 @@ else
 					                                 OnChange="now => SetRoute(button with { Target = wheel with { Amount = now.Amount, Unit = now.Unit } }, nameof(wheel.Amount))"/></div>
 				</div>
 			}
+			@if (button.Target is CustomButtonTargetDto own)
+			{
+				<OutputSettings @key="@($"{route.Id} {own.Type}")" Work="Work" Target="own" Path="@(string.Create(CultureInfo.InvariantCulture, $"routes[{document.Routes!.Value.IndexOf(route)}].target"))" ReadOnly="isInherited"
+				                OnChange="(changed, edit) => Work.Edit(now => RouteModifier.Replace(edit.Prepare?.Invoke(now) ?? now, route.Id, current => current is ButtonRouteDto of ? of with { Target = changed } : current), edit.Key)"/>
+			}
 			<HoldTest @key="@($"hold {route.Id}")" RouteId="@route.Id" Text="@state"/>
 			<LiveButton RouteId="@route.Id" Text="@state"/>
 			<LiveUnapplied RouteId="@route.Id" Preview="LivePreview.For(Work, route, Values)"/>
@@ -486,6 +501,15 @@ else
 }
 
 @code {
+	/// <summary>Below the row of an input: why it can't be one, as below a setting that needs a value.</summary>
+	/// <param name="route">The route.</param>
+	/// <param name="index">Which of its inputs.</param>
+	private RenderFragment InputRefused(RouteDto route, int index) => @<text>@foreach (var problem in Work.Problems.OrEmpty().Where(problem => problem.Code == "choosing-only.route" && problem.Ids.OrEmpty().Contains(route.Id, ProfileIds.Comparer)
+			&& (route is not MergedAxisRouteDto || problem.Path.EndsWith(index == 0 ? ".first.source" : ".second.source", StringComparison.Ordinal))))
+		{
+			<span class="small bad custom-problem input-refused">@ProblemText.Message(Work, problem)</span>
+		}</text>;
+
 	private const string Line = "line";
 	private const string Own = "own";
 	private const string Shared = "shared:";

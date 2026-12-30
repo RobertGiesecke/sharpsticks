@@ -170,7 +170,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		: ref _Unused!.Computed[number - _ComputedSlots.Length];
 
 	private RuntimeControl ComputedControl(int number) =>
-		new(ComputedAt(number).Kind == ComputedKind.CustomAxis ? RuntimeControlKind.ComputedAxis : RuntimeControlKind.ComputedButton, 0, number);
+		new(ComputedAt(number).Axis is not null ? RuntimeControlKind.ComputedAxis : RuntimeControlKind.ComputedButton, 0, number);
 
 	private ImmutableArray<RuntimeControl> Controls
 	{
@@ -274,10 +274,10 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 				return _MouseState is { } mouse ? new(true, mouse.IsButtonPressed(new(control.Number)) ? 1 : 0) : default;
 			case RuntimeControlKind.ComputedAxis:
 				var axis = ComputedAt(control.Number).Slot;
-				return _AxisAvailable[axis] ? new(true, 0, Position: _AxisValues[axis]) : default;
+				return _AxisAvailable[axis] && !IsLetGo(_AxisLost[axis]) ? new(true, 0, Position: _AxisValues[axis]) : default;
 			case RuntimeControlKind.ComputedButton:
 				var button = ComputedAt(control.Number).Slot;
-				return _ButtonsAvailable[button] ? new(true, _ButtonsPressed[button] ? 1 : 0) : default;
+				return _ButtonsAvailable[button] && !IsLetGo(_ButtonsLost[button]) ? new(true, _ButtonsPressed[button] ? 1 : 0) : default;
 			case RuntimeControlKind.Condition:
 				ref readonly var condition = ref control.Number < _ConditionSlots.Length
 					? ref _ConditionSlots[control.Number]

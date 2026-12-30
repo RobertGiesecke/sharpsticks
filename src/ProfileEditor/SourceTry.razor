@@ -4,6 +4,11 @@
 @using System.Text.Json.Nodes
 @implements IAsyncDisposable
 @inject TimeProvider Clock
+@* Nothing here could change what it gives: it needs what only a game or a device can say. *@
+@if (!_IsContinuous && (_Note is null ? Inputs.Count == 0 : _Wish is { IsReady: false } && !CanRead))
+{
+	return;
+}
 <div class="custom-try source-try" id="source-try" title="What this input would give. The inputs it reads are moved only here, not on your devices and not in the profile.">
 	@if (_Note is null && Inputs is { Count: > 0 } inputs)
 	{
@@ -63,10 +68,14 @@
 	/// <summary>It gives the value of an axis. Otherwise it is a button.</summary>
 	[Parameter] public bool IsAxis { get; set; }
 
+	/// <summary>Whether a setting of its class can be an input. Before the settings are right, nothing else is known.</summary>
+	private bool CanRead => Work.Kinds.Find(Source.Type, Source.Package)?.Schema.Properties
+		.Any(static property => property.Value is CustomValueKinds.AxisSource or CustomValueKinds.ButtonSource or CustomValueKinds.Modifier) == true;
+
 	private string OutputText => _Output is not { } output ? "…"
 		: !double.IsFinite(output) ? "no number"
 		: IsAxis ? DetailsText.Live(output)
-		: output != 0.0 ? "pressed" : "not pressed";
+		: output != 0.0 ? "pressed" : "released";
 
 	protected override void OnParametersSet()
 	{

@@ -306,6 +306,15 @@ public static class LibraryEdits
 		return joined with { Devices = DeviceLibrary.ForNewProfile(joined.Devices) };
 	}
 
+	/// <summary>
+	/// The output devices without what a profile says about them: what an axis or a button is called there is what this one game does with it,
+	/// and so is where an axis stays during a pause.
+	/// </summary>
+	public static ImmutableSortedDictionary<string, OutputDto>? OutputsForNew(ImmutableSortedDictionary<string, OutputDto>? outputs) =>
+		outputs?.ToImmutableSortedDictionary(static output => output.Key,
+			static output => new OutputDto { DeviceId = output.Value.DeviceId, Name = output.Value.Name, Axes = output.Value.Axes, ButtonCount = output.Value.ButtonCount },
+			outputs.KeyComparer);
+
 	/// <summary>Makes the library of this PC anew where it is gone or can't be read. The app keeps the file that can't be read.</summary>
 	/// <param name="copy">What it becomes. Null for an empty one.</param>
 	/// <returns>Why that didn't work, or what takes it back, which says itself why it doesn't work. Neither if another window was faster.</returns>

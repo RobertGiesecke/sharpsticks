@@ -13,6 +13,7 @@ public sealed class EditorSettingsTests : IDisposable
 	private readonly ProfileStore _Store;
 	private readonly EditorSession _Session;
 	private readonly FakePrograms _Programs = new();
+	private readonly List<string> _Pushed = [];
 
 	public EditorSettingsTests()
 	{
@@ -20,7 +21,7 @@ public sealed class EditorSettingsTests : IDisposable
 		Directory.CreateDirectory(profiles);
 		Directory.CreateDirectory(OwnFolder);
 		_Store = new(new(profiles), static () => null);
-		_Session = new(_Store, "secret") { Services = new() { Settings = new SettingsForEditor(_Store.Settings, OwnFolder, new(_Programs, static () => [])) } };
+		_Session = new(_Store, "secret") { Services = new() { Settings = new SettingsForEditor(_Store.Settings, OwnFolder, new(_Programs, static () => [])) }, Push = _Pushed.Add };
 		_Session.Handle(EditorHello.Text);
 	}
 
@@ -154,6 +155,8 @@ public sealed class EditorSettingsTests : IDisposable
 		// As the file manager copies it.
 		var added = Assert.Single(Ask("settings.addFolder", "path", $"\"{folder}{Path.DirectorySeparatorChar}\"")["folders"]!.AsArray())!;
 		Assert.Equal((folder, 1), (added["path"]!.GetValue<string>(), added["packages"]!.GetValue<int>()));
+		// Now there are other extensions to add.
+		Assert.Single(_Pushed, static text => text.Contains("\"extensions.changed\"", StringComparison.Ordinal));
 		Assert.Equal("folder.known", Ask("settings.addFolder", "path", folder)["code"]!.GetValue<string>());
 		Assert.Equal("folder.known", Ask("settings.addFolder", "path", OwnFolder)["code"]!.GetValue<string>());
 		Assert.Equal("folder.missing", Ask("settings.addFolder", "path", Path.Combine(_Home, "nowhere"))["code"]!.GetValue<string>());

@@ -302,9 +302,12 @@ internal sealed class SetupCircles
 					return [check.AddControl(CircleControl.OfOutput($"{output}", $"output {output}", axis.Axis))];
 				case ComputedAxisBinding binding:
 					return NodesOf(binding.Source);
-				case IComputedAxisSource or IComputedButtonSource or AxisZoneState or ToggleState or InvertedButton
-					when readers.Contains(source):
-					return [PartOf(source)];
+				case IComputedAxisSource or IComputedButtonSource or AxisZoneState or ToggleState or InvertedButton:
+					return
+					[
+						..readers.Contains(source) ? [PartOf(source)] : Array.Empty<int>(),
+						..CircleControl.OfOutside(source) is { } state ? [check.AddControl(state)] : Array.Empty<int>(),
+					];
 				default:
 					return [];
 			}
@@ -349,7 +352,8 @@ internal sealed class SetupCircles
 
 	private bool CanBeSent(object? source) => source switch
 	{
-		KeyBinding or MouseButtonBinding or MouseAxisBinding => true,
+		KeyBinding or MouseButtonBinding or MouseAxisBinding or INamesOutsideState => true,
+		ComputedAxisBinding binding => CanBeSent(binding.Source),
 		InputBinding binding => OutputOf(binding.DeviceId) is not null,
 		_ => false,
 	};
@@ -386,7 +390,7 @@ internal sealed class SetupCircles
 		MouseButtonTarget button => CircleControl.Of(button.Button),
 		OutputButtonBinding button => Of(button),
 		ScrollTarget scroll => CircleControl.Of(scroll.Axis),
-		_ => null,
+		_ => CircleControl.OfOutside(target),
 	};
 
 	/// <summary>What a step presses or moves. One that lets go of something starts nothing.</summary>
@@ -406,13 +410,17 @@ internal sealed class SetupCircles
 				return [..move.Dx == 0 ? [] : new[] { CircleControl.Of(MouseAxis.X) }, ..move.Dy == 0 ? [] : new[] { CircleControl.Of(MouseAxis.Y) }];
 			case Macros.MoveMouseToAction:
 				return [CircleControl.Of(MouseAxis.X), CircleControl.Of(MouseAxis.Y)];
-			case Macros.ReleaseAction or Macros.KeyAction or Macros.MouseButtonAction or Macros.ScrollAction:
+			case Macros.TargetAction { Down: true } press:
+				return SentBy(press.Target) is { } sent ? [sent] : [];
+			case Macros.TargetAction or Macros.ReleaseAction or Macros.KeyAction or Macros.MouseButtonAction or Macros.ScrollAction:
 				return [];
 			default:
 				// A step written by somebody else at least says which output buttons it uses.
 				var outputs = new List<OutputButtonBinding>();
 				action.FillOutputs(outputs);
-				return outputs.Select(Of);
+				var targets = new List<ButtonTarget>();
+				action.FillTargets(targets);
+				return outputs.Select(Of).Concat(targets.Select(SentBy).OfType<CircleControl>());
 		}
 	}
 }

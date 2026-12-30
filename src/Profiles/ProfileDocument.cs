@@ -17,11 +17,14 @@ public sealed record ProfileDocument
 	/// <summary>The version of a profile with several modifiers one after the other, see <see cref="ModifierChainDto"/>.</summary>
 	public const int ChainFormatVersion = 3;
 
+	/// <summary>The version of a profile with an output that was written outside the library, see <see cref="CustomButtonTargetDto"/>.</summary>
+	public const int OutputFormatVersion = 4;
+
 	/// <summary>
 	/// A file with a higher version is refused. A profile is written with the lowest version that has everything in it,
 	/// so an app from before can still open all the others.
 	/// </summary>
-	public const int NewestFormatVersion = ChainFormatVersion;
+	public const int NewestFormatVersion = OutputFormatVersion;
 
 	public required int FormatVersion { get; init; }
 

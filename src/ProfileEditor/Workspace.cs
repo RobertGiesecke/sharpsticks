@@ -691,6 +691,9 @@ public sealed class Workspace
 	public void SetCustom(CustomBuildState state)
 	{
 		Custom = state;
+		CustomNames.Use(Kinds);
+		// They have the names of outputs in them.
+		KnownRoutes = null;
 		Check();
 		Changed?.Invoke();
 	}
@@ -755,12 +758,10 @@ public sealed class Workspace
 	/// </summary>
 	private ImmutableArray<ProfileProblem> WithoutPending(ImmutableArray<ProfileProblem> problems) => Custom?.Status switch
 	{
-		null or CustomBuildStatus.Building => problems.RemoveAll(IsUnknownType),
-		CustomBuildStatus.Failed => [..problems.Select(static problem => IsUnknownType(problem) ? problem with { Severity = ProblemSeverity.Warning } : problem)],
+		null or CustomBuildStatus.Building => problems.RemoveAll(ProfileValidator.IsUnknownType),
+		CustomBuildStatus.Failed => [..problems.Select(static problem => ProfileValidator.IsUnknownType(problem) ? problem with { Severity = ProblemSeverity.Warning } : problem)],
 		_ => problems,
 	};
-
-	private static bool IsUnknownType(ProfileProblem problem) => problem.Code is "modifier.custom.unknown" or "action.custom.unknown" or "source.custom.unknown";
 }
 
 /// <summary>An inherited route that doesn't work in this mode, because of a nearer route or a block.</summary>

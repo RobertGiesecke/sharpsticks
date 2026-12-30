@@ -525,9 +525,12 @@ public sealed class CustomBuildPackageTests : CustomBuildTestBase
 		_Custom.Create(OwnId);
 		Directory.CreateDirectory(Path.GetDirectoryName(DebugFolder)!);
 		File.WriteAllText(Path.Combine(Path.GetDirectoryName(DebugFolder)!, "Contoso.Smooth.1.0.0.nupkg"), string.Empty);
+		// One of the library is no extension, but one can have such a name.
+		File.WriteAllText(Path.Combine(Path.GetDirectoryName(DebugFolder)!, "SharpSticks.Profiles.0.1.0.nupkg"), string.Empty);
+		File.WriteAllText(Path.Combine(Path.GetDirectoryName(DebugFolder)!, "SharpSticks.Virpil.0.1.0-alpha.1.nupkg"), string.Empty);
 		using var session = Session();
 
-		Assert.Equal(["Contoso.Smooth file False unknown", $"{OwnId} source True notBuilt"], Available());
+		Assert.Equal(["Contoso.Smooth file False unknown", $"{OwnId} source True notBuilt", "SharpSticks.Virpil file False unknown"], Available());
 		_Builds.Agree([Pinned("1.0.0", "Contoso.Smooth")]);
 		Assert.Equal("Contoso.Smooth file True unknown", Available()[0]);
 		Assert.Empty(_Sdk.Commands);

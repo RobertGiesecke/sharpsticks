@@ -38,6 +38,16 @@ internal sealed record CircleControl(string Id, string Name, string Sending)
 		_ => new("mouse:wheel", "the mouse wheel", "turns the mouse wheel"),
 	};
 
+	/// <summary>Something that only extensions know, or null if this one names nothing.</summary>
+	public static CircleControl? OfOutside(object? part) =>
+		(part as INamesOutsideState)?.OutsideState is { } state && !string.IsNullOrWhiteSpace(state) ? OfOutside(state.Trim()) : null;
+
+	/// <param name="state">What the extension calls it.</param>
+	public static CircleControl OfOutside(string state) => new($"outside:{state}", $"the state '{state}'", $"sets the state '{state}'") { IsOutside = true };
+
+	/// <summary>Whether it is a state of an extension. Nobody can mark one as read back.</summary>
+	public bool IsOutside { get; private init; }
+
 	public static CircleControl Of(MouseDirection direction) => Of(direction == MouseDirection.X ? MouseAxis.X : MouseAxis.Y);
 
 	/// <summary>Null for the wheel that no source reads.</summary>
@@ -76,7 +86,7 @@ internal sealed class CascadeCheck : IDisposable
 		SendsOnLeaving,
 	}
 
-	private readonly record struct Node(string Id, string Name, string? Sending, bool IsMode);
+	private readonly record struct Node(string Id, string Name, string? Sending, bool IsMode, bool IsOutside = false);
 
 	private readonly record struct Link(int From, int To, LinkKind Kind, string At);
 
@@ -94,7 +104,7 @@ internal sealed class CascadeCheck : IDisposable
 	{
 		if (!_Controls.TryGetValue(control.Id, out var node))
 		{
-			node = Add(new(control.Id, control.Name, control.Sending, IsMode: false));
+			node = Add(new(control.Id, control.Name, control.Sending, IsMode: false, control.IsOutside));
 			_Controls.Add(control.Id, node);
 		}
 
@@ -126,7 +136,7 @@ internal sealed class CascadeCheck : IDisposable
 
 	/// <param name="readBack">The ids of the controls that are read back on purpose.</param>
 	/// <param name="unused">Those of them that no circle goes through.</param>
-	/// <returns>The circles, and where the first link of each one is set.</returns>
+	/// <returns>The circles, and where the first link of each one is set. With a state of an extension, where that is set.</returns>
 	public List<(FoundCircle Circle, string At)> Find(IReadOnlyCollection<string> readBack, out ImmutableArray<string> unused)
 	{
 		unused = [];
@@ -148,21 +158,55 @@ internal sealed class CascadeCheck : IDisposable
 		var found = new List<(FoundCircle, string)>();
 		using var graph = GraphWithout(intended);
 		// Modes that only go round among themselves are found by ModeCircles, and it knows more about them.
-		foreach (var circle in graph.Find(node => _Nodes[node].Sending is not null))
+		foreach (var circle in graph.Find(node => _Nodes[node] is { Sending: not null, IsOutside: false }))
 		{
-			Link[] links = [..circle.Select((from, index) => LinkBetween(from, circle[(index + 1) % circle.Length]))];
+			// Those are found below.
+			if (circle.Any(node => _Nodes[node].IsOutside))
+			{
+				continue;
+			}
+
+			var links = LinksOf(circle);
 			found.Add((new()
 			{
 				Code = FoundCircle.Possible, Text = TextOf(links), Ids = [..circle.Select(node => _Nodes[node].Id)],
 			}, links[0].At));
 		}
 
+		if (!_Nodes.Exists(static node => node.IsOutside))
+		{
+			return found;
+		}
+
+		foreach (var circle in graph.Find(node => _Nodes[node].IsOutside))
+		{
+			var links = LinksOf(circle);
+			var isCertain = !circle.Any(node => _Nodes[node].IsMode);
+			found.Add((new()
+			{
+				Code = isCertain ? FoundCircle.OutsideLoop : FoundCircle.OutsidePossible, Text = TextOfOutside(links, isCertain),
+				Ids = [..circle.Where(node => _Nodes[node].Sending is null).Select(node => _Nodes[node].Id)],
+			}, links[^1].At));
+		}
+
 		return found;
 	}
 
+	private Link[] LinksOf(ImmutableArray<int> circle) =>
+		[..circle.Select((from, index) => LinkBetween(from, circle[(index + 1) % circle.Length]))];
+
+	/// <summary>It starts with the state, so the last link is the one that sets it.</summary>
+	private string TextOfOutside(Link[] links, bool isCertain) =>
+		links.Length == 1
+			? $"This sets {_Nodes[links[0].From].Name} while it reads it, so it keeps itself going."
+			: $"{StepsOf(links)}. {(isCertain ? "So it keeps itself going." : "This can go round by itself.")} Read or set another state in one of the two places.";
+
 	private Link LinkBetween(int from, int to) => _Links.First(link => link.From == from && link.To == to);
 
-	private string TextOf(Link[] links)
+	private string TextOf(Link[] links) =>
+		$"{StepsOf(links)}. This can go round by itself. If that is intended, mark {_Nodes[links[0].From].Name} as read back.";
+
+	private string StepsOf(Link[] links)
 	{
 		string[] parts =
 		[
@@ -182,8 +226,7 @@ internal sealed class CascadeCheck : IDisposable
 			}),
 		];
 		var text = parts.Length == 1 ? parts[0] : $"{string.Join(", ", parts[..^1])}, and {parts[^1]}";
-		return $"{char.ToUpperInvariant(text[0])}{text[1..]}. This can go round by itself. "
-		       + $"If that is intended, mark {_Nodes[links[0].From].Name} as read back.";
+		return $"{char.ToUpperInvariant(text[0])}{text[1..]}";
 	}
 
 	/// <summary>Sending a control that is read back on purpose leads nowhere.</summary>

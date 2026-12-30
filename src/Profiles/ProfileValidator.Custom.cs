@@ -6,6 +6,14 @@ namespace SharpSticks.Profiles;
 // The settings of types written in C# outside the library, checked against their description.
 public static partial class ProfileValidator
 {
+	internal const string UnknownPackage = "package.unknown";
+
+	/// <summary>What the message about a package says before what needs it. Up to here it is the same at every place.</summary>
+	internal const string IsMissing = " is missing.";
+
+	/// <summary>Its package is there, or it is in none, but not the type.</summary>
+	internal static bool IsUnknownType(ProfileProblem problem) => problem.Code is "modifier.custom.unknown" or "action.custom.unknown" or "source.custom.unknown" or "target.custom.unknown";
+
 	private sealed partial class Walker
 	{
 		/// <summary>Those whose code is here too.</summary>
@@ -16,26 +24,26 @@ public static partial class ProfileValidator
 			var kind = customTypes.Find(custom, category);
 			if (kind is null)
 			{
-				var (code, what) = category switch
+				var (code, what, name) = category switch
 				{
-					CustomCategories.Modifier => ("modifier.custom.unknown", "custom modifier"),
-					CustomCategories.Source => ("source.custom.unknown", "computed source"),
-					_ => ("action.custom.unknown", "custom macro step"),
+					CustomCategories.Modifier => ("modifier.custom.unknown", "custom modifier", "modifier"),
+					CustomCategories.Source => ("source.custom.unknown", "computed source", "input"),
+					CustomCategories.Output => ("target.custom.unknown", "custom output", "output"),
+					_ => ("action.custom.unknown", "custom macro step", "step"),
 				};
-				Error(code, path, custom.Package is null
-					? $"This needs the {what} '{custom.Type}'."
-					: $"This needs the {what} '{custom.Type}' from the package '{custom.Package}'.");
-			}
 
-			// If the type is there, its package is one that the app gives to all profiles.
-			if (kind is null && custom.Package is { } id
-			    && !_Document.Packages.OrEmpty().Any(package => ProfileIds.Comparer.Equals(package.Id, id)))
-			{
-				Error("package.unknown", $"{path}.package", $"The package '{id}' is not in the profile's list.");
-			}
+				// Without its package nothing of it can be there, so that is all there is to say.
+				if (custom.Package is { } id && !_Document.Packages.OrEmpty().Any(package => ProfileIds.Comparer.Equals(package.Id, id)))
+				{
+					Error(UnknownPackage, $"{path}.package", $"The package '{id}'{IsMissing} This {name} needs it.");
+				}
+				else
+				{
+					Error(code, path, custom.Package is null
+						? $"This needs the {what} '{custom.Type}'."
+						: $"This needs the {what} '{custom.Type}' from the package '{custom.Package}'.");
+				}
 
-			if (kind is null)
-			{
 				return;
 			}
 
@@ -424,10 +432,13 @@ public static partial class ProfileValidator
 			{
 				try
 				{
-					if (trial.Create(custom) is IMacroAction action)
+					var made = trial.Create(custom);
+					if (made is IMacroAction action)
 					{
 						CheckPressedOutputs(custom, action, path);
 					}
+
+					AddOutside(custom, made);
 				}
 				catch (CustomTypeException exception)
 				{
@@ -443,6 +454,8 @@ public static partial class ProfileValidator
 					// A device that isn't assigned. The profile can still be edited, and running it reports this.
 				}
 			}
+
+			CheckOutside();
 		}
 
 		/// <summary>A macro step can press buttons that none of its settings names.</summary>
@@ -450,6 +463,9 @@ public static partial class ProfileValidator
 		{
 			var buttons = new HashSet<OutputButtonBinding>();
 			action.FillOutputs(buttons);
+			var targets = new HashSet<ButtonTarget>();
+			action.FillTargets(targets);
+			buttons.UnionWith(targets.OfType<OutputButtonBinding>());
 			foreach (var button in buttons)
 			{
 				if (_Outputs.Values.FirstOrDefault(output => output.DeviceId == button.OutputDeviceId) is not { } output)

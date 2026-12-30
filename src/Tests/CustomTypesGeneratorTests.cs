@@ -233,7 +233,7 @@ public sealed class CustomTypesGeneratorTests
 			}).ToArray();
 		// What the project file of such a solution adds to every file.
 		const string globalUsings =
-			"global using System; global using System.Collections.Generic; global using System.Linq; global using SharpSticks.InputAbstractions; "
+			"global using System; global using System.Collections.Generic; global using System.IO; global using System.Linq; global using System.Threading; global using SharpSticks.InputAbstractions; "
 			+ "global using SharpSticks.OutputAbstractions; global using SharpSticks.InputSynthesis; global using SharpSticks.Shared; global using SharpSticks.Config;";
 		var compilation = CSharpCompilation.Create("Globals.Extensions",
 			[..trees, CSharpSyntaxTree.ParseText(globalUsings, new(LanguageVersion.Preview), cancellationToken: TestContext.Current.CancellationToken)],
@@ -243,7 +243,7 @@ public sealed class CustomTypesGeneratorTests
 
 		Assert.Empty(ids);
 		Assert.Empty(errors);
-		foreach (var name in (string[])["globals.mouseAssist", "globals.smooth", "globals.steps", "globals.chord", "globals.randomWait", "globals.buttonAxis", "globals.bothPressed"])
+		foreach (var name in (string[])["globals.mouseAssist", "globals.smooth", "globals.steps", "globals.chord", "globals.randomWait", "globals.buttonAxis", "globals.bothPressed", "globals.statusFile", "globals.wordInFile"])
 		{
 			Assert.Contains($"\"{name}\"", code);
 		}
@@ -301,10 +301,11 @@ public sealed class CustomTypesGeneratorTests
 						{
 							Type = "test.a",
 							Category = "modifier",
+							Code = "A",
 							Properties =
 							[
 								new() { Name = "first", Value = "ratio", DefaultJson = "0.5", Min = 0D, Max = 1D, Description = "How \"far\"." },
-								new() { Name = "day", Value = "enum", Nullable = true, DefaultJson = "null", Options = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"] },
+								new() { Name = "day", Value = "enum", Nullable = true, DefaultJson = "null", Options = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"], Code = "System.DayOfWeek" },
 							],
 						},
 					},
@@ -316,6 +317,7 @@ public sealed class CustomTypesGeneratorTests
 						{
 							Type = "test.b",
 							Category = "modifier",
+							Code = "B",
 							Properties = [],
 						},
 					},

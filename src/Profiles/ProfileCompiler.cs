@@ -20,6 +20,9 @@ public sealed record CompiledProfile
 	/// <summary>The computed sources that something uses, and <see cref="UnusedStates"/>.</summary>
 	public ImmutableArray<ComputedOrigin> ComputedSources { get; init; } = [];
 
+	/// <summary>The outputs of extensions, as the profile names them. For live values.</summary>
+	public ImmutableDictionary<ButtonTarget, CustomButtonTargetDto> ExtensionTargets { get; init; } = ImmutableDictionary<ButtonTarget, CustomButtonTargetDto>.Empty;
+
 	/// <summary>
 	/// The names under which toggles and virtual sticks of the mouse go along to the profile's next process: a toggle
 	/// by the id of its state, a stick by the id of the route or computed source that reads it and its axis.
@@ -62,14 +65,21 @@ public static partial class ProfileCompiler
 	/// </param>
 	/// <exception cref="ProfileException">The profile has errors, or uses a device that has no id.</exception>
 	public static CompiledProfile Compile(LoadedProfile profile, IReadOnlyDictionary<string, int> deviceIds,
-		CustomKinds? customTypes, bool isTunable)
+		CustomKinds? customTypes, bool isTunable) => Compile(profile, deviceIds, customTypes, isTunable, isWatch: false);
+
+	/// <param name="isWatch">
+	/// The profile is only read, to show values. So <see cref="CompiledProfile.UnusedStates"/> has those of the user's own classes
+	/// too: somebody who has just added one wants to see whether it works, before anything uses it.
+	/// </param>
+	internal static CompiledProfile Compile(LoadedProfile profile, IReadOnlyDictionary<string, int> deviceIds,
+		CustomKinds? customTypes, bool isTunable, bool isWatch)
 	{
 		// A description alone is enough for an editor, but not to run anything.
 		var runnable = (customTypes ?? CustomKinds.Empty).Runnable;
 		var problems = ProfileValidator.Validate(profile, runnable);
 		return problems.Any(static problem => problem.Severity == ProblemSeverity.Error)
 			? throw new ProfileException([..problems.Where(static problem => problem.Severity == ProblemSeverity.Error)])
-			: new Compiler(profile, deviceIds, runnable) { IsTunable = isTunable }.Run();
+			: new Compiler(profile, deviceIds, runnable) { IsTunable = isTunable, IsWatch = isWatch }.Run();
 	}
 
 	/// <summary>
@@ -100,6 +110,7 @@ public static partial class ProfileCompiler
 
 		private readonly HashSet<string> _UsedDevices = [];
 		private readonly List<RouteOrigin> _Origins = [];
+		private readonly Dictionary<ButtonTarget, CustomButtonTargetDto> _ExtensionTargets = [];
 		private readonly Dictionary<string, MouseAxisBinding> _MouseSticks = new(StringComparer.Ordinal);
 
 		/// <summary>The route that is being made.</summary>
@@ -134,6 +145,7 @@ public static partial class ProfileCompiler
 				Layers = [..layers.Where(static layer => !ProfileIds.IsMain(layer.Id)).Select(ToLayer)],
 				UsedDevices = usedDevices,
 				Origins = [.._Origins],
+				ExtensionTargets = _ExtensionTargets.ToImmutableDictionary(),
 				UnusedStates = unusedStates,
 				WhilePaused = [..WhilePaused()],
 				ComputedSources =
@@ -173,14 +185,15 @@ public static partial class ProfileCompiler
 			|| _Document.Routes.OrEmpty().Any(static route => route switch
 			{
 				AxisToMouseRouteDto or AxisToScrollRouteDto => true,
-				ButtonRouteDto button => button.Target is not OutputButtonTargetDto,
-				ZonesRouteDto zones => zones.Bound.Any(static zone => zone.Target is not OutputButtonTargetDto),
+				// An output of an extension can press keys, but if it only sets a light, nobody should be asked for permissions.
+				ButtonRouteDto button => button.Target is not (OutputButtonTargetDto or CustomButtonTargetDto),
+				ZonesRouteDto zones => zones.Bound.Any(static zone => zone.Target is not (OutputButtonTargetDto or CustomButtonTargetDto)),
 				MacroRouteDto macro => macro.OnPress.OrEmpty().Any(IsInput) || macro.OnRelease.OrEmpty().Any(IsInput),
 				_ => false,
 			});
 
 		private static bool IsInput(MacroActionDto action) =>
-			action is not (PressDto or ReleaseDto or WaitDto or ActivateLayerDto or DeactivateLayerDto or CycleLayersActionDto);
+			action is not (PressDto or ReleaseDto or WaitDto or ActivateLayerDto or DeactivateLayerDto or CycleLayersActionDto or PressCustomDto or ReleaseCustomDto);
 
 		// The id is the layer's name at runtime. The display name can change or repeat.
 		private Layer ToLayer(LayerDto layer) => new(layer.Id, layer.Base ?? LayerDto.MainId)
@@ -481,6 +494,13 @@ public static partial class ProfileCompiler
 			return (uint)place + 1;
 		}
 
+		private ButtonTarget ExtensionTarget(CustomButtonTargetDto custom)
+		{
+			var target = (ButtonTarget)ToCustom(custom);
+			_ExtensionTargets.TryAdd(target, custom);
+			return target;
+		}
+
 		private OutputAxisBinding Target(AxisTargetDto target) => new(OutputId(target.Output), target.Axis);
 
 		private ButtonTarget Target(ButtonTargetDto target) => target switch
@@ -490,6 +510,7 @@ public static partial class ProfileCompiler
 			MouseButtonTargetDto mouse => new MouseButtonTarget { Button = mouse.Button },
 			ScrollTargetDto scroll => ScrollTarget.Towards(scroll.Direction, scroll.Amount ?? 1,
 				scroll.Unit ?? MouseScrollUnit.Notch),
+			CustomButtonTargetDto custom => ExtensionTarget(custom),
 			_ => throw Unknown(target),
 		};
 
@@ -605,6 +626,8 @@ public static partial class ProfileCompiler
 			DeactivateLayerDto deactivate => Macros.DeactivateLayer(deactivate.Layer),
 			CycleLayersActionDto cycle => Macros.CycleLayers(LayerList(cycle.Layers).AsSpan()),
 			CustomActionDto custom => (IMacroAction)ToCustom(custom),
+			PressCustomDto press => ExtensionTarget(press.Target).Press(),
+			ReleaseCustomDto release => ExtensionTarget(release.Target).Release(),
 			_ => throw Unknown(action),
 		};
 

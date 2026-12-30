@@ -4,7 +4,7 @@
 {
 	<div class="h custom-log-head">
 		<button class="q" id="custom-output" data-action="@(code.ShowsOutput ? "Hide the extension output" : "Show the extension output")" aria-expanded="@(code.ShowsOutput ? "true" : "false")" title="What your code writes with Console.WriteLine"
-		        @onclick="() => code.ShowOutput(!code.ShowsOutput)">@(code.ShowsOutput ? "▾" : "▸") Extension output@(code.NewOutput > 0 ? $" ({code.NewOutput} new)" : null)</button>
+		        @onclick="() => code.ShowOutput(!code.ShowsOutput)">@(code.ShowsOutput ? "▾" : "▸") Messages of extensions@(code.NewOutput > 0 ? $" ({code.NewOutput} new)" : null)</button>
 		@if (code.ShowsOutput && code.Output.Count > 0)
 		{
 			<button class="q" id="custom-output-clear" data-action="Clear the extension output" title="Forget the lines so far. New ones still come." style="margin-left: auto" @onclick="code.ClearOutput">Clear</button>
@@ -12,7 +12,7 @@
 	</div>
 	@if (code.ShowsOutput)
 	{
-		<div class="custom-log" id="custom-log" role="log" aria-label="Extension output">
+		<div class="custom-log" id="custom-log" role="log" aria-label="Messages of extensions">
 			@if (code.Output.Count == 0)
 			{
 				<p class="d small note">Nothing yet. Lines that your code writes with Console.WriteLine come here.</p>

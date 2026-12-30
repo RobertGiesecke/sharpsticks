@@ -1,0 +1,29 @@
+@* In the row of an input whose data comes from outside, or of a route that reads one: says dim that there is none. Its content otherwise. *@
+@inherits LivePart
+@if (_HasNone)
+{
+	<span class="d small no-data" title="It has no data right now. Its details say why.">@OutsideInputs.NoData</span>
+}
+else
+{
+	@ChildContent
+}
+
+@code {
+	private bool _HasNone;
+
+	/// <summary>See <see cref="OutsideInputs.Of"/>. Null for every other input.</summary>
+	[Parameter, EditorRequired] public string? Id { get; set; }
+
+	[Parameter] public RenderFragment? ChildContent { get; set; }
+
+	// The list of routes doesn't ask for the values of inputs, but those of a route say whether its input has any.
+	protected override string? Key => Id is null ? null : RouteId ?? LiveControl.KeyOf(ComputedInputs.Group, ComputedInputs.Origin(Id));
+
+	protected override bool Update()
+	{
+		var before = _HasNone;
+		_HasNone = Id is not null && (RouteId is null ? Values?.Controls.Of(FollowedKey)?.IsUnavailable == true : Sample is { Available: false });
+		return _HasNone != before;
+	}
+}

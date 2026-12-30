@@ -99,7 +99,7 @@ public sealed partial class SeveralProfilesTests
 	}
 
 	private ProfileSupervisor Create(IProfileHosts? hosts = null, Func<Played, IRunnerProcess>? shield = null, TimeSpan? patience = null,
-		TimeSpan? startPatience = null)
+		TimeSpan? startPatience = null, Func<HostProgram, System.Collections.Immutable.ImmutableArray<ProfileDocument>, Task>? releaseExtensions = null)
 	{
 		var supervisor = new ProfileSupervisor(command => Launch(command) is Played played ? shield?.Invoke(played) ?? played : throw new InvalidOperationException(), _Keys, hosts)
 		{
@@ -109,6 +109,7 @@ public sealed partial class SeveralProfilesTests
 			StopTimeout = patience ?? 3.Seconds,
 			StartTimeout = startPatience ?? Patience.Short,
 			ReleaseButtons = CleanAsync,
+			ReleaseExtensions = releaseExtensions,
 			Clock = _Clock,
 		};
 		supervisor.Failed += (entry, message) => _Failures.Enqueue($"{entry.Name}: {message}");

@@ -227,6 +227,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 	/// <summary>For a runtime that was built and can't be used: everything it has opened itself.</summary>
 	internal void DisposeWithoutDevices()
 	{
+		CloseOutsideSources();
 		_Macros?.Dispose();
 		_Mouse?.Dispose();
 		_Keyboard?.Dispose();
@@ -237,6 +238,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 
 		_PauseWhen?.Dispose();
 		_PauseUnless?.Dispose();
+		_ExtensionOutputs?.Dispose();
 	}
 
 	/// <summary>The loop of <see cref="Run"/> for a runtime with something that pauses it.</summary>

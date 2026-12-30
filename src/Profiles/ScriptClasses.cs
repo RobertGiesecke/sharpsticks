@@ -50,7 +50,7 @@ public sealed partial record ScriptClasses
 			Packages =
 			[
 				..PackageLine().Matches(text[..begin]).Select(static match => new ScriptPackage(match.Groups[1].Value, match.Groups[2] is { Success: true, Value: var version } ? ScriptPackages.VersionIn(version) : null))
-					.Where(static package => !package.Id.StartsWith("SharpSticks.", StringComparison.OrdinalIgnoreCase)),
+					.Where(static package => !LibraryPackages.Has(package.Id)),
 			],
 			AllowsUnsafe = UnsafeLine().IsMatch(text[..begin]),
 		};

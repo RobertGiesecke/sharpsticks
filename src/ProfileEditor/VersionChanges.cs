@@ -314,7 +314,9 @@ public static class VersionChanges
 				continue;
 			}
 
-			if (old[index].Actions is not [CustomActionDto was] || steps[index].Actions is not [CustomActionDto now] || was.Type != now.Type || was.Package != now.Package)
+			// A press, a release or a tap of an output has the settings of that output. How long a tap is isn't one of them.
+			if (old[index].Actions[0] is not ICustomDto was || steps[index].Actions[0] is not ICustomDto now || old[index].Kind != steps[index].Kind || was.Type != now.Type || was.Package != now.Package
+			    || !old[index].Actions.Skip(1).OfType<WaitDto>().SequenceEqual(steps[index].Actions.Skip(1).OfType<WaitDto>()))
 			{
 				return [];
 			}
@@ -332,7 +334,7 @@ public static class VersionChanges
 
 		return lines.ToImmutable();
 
-		string Say(ProfileDocument document, CustomActionDto step, string setting) =>
+		string Say(ProfileDocument document, ICustomDto step, string setting) =>
 			CustomSetting.Of(step, setting, kinds)?.Say(document) ?? (step.Values.TryGetPropertyValue(setting, out var value) ? value?.ToJsonString() ?? "none" : "not set");
 	}
 

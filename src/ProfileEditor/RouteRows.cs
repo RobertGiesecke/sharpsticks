@@ -70,6 +70,9 @@ public sealed record RouteRowView
 	/// <summary>Set if a mode blocks the whole input: the note is then a link to the input, where that is set.</summary>
 	public Endpoint? NoteEnd { get; init; }
 
+	/// <summary>The input from outside that the route reads, see <see cref="OutsideInputs.Of"/>. While that has no data, the right column says so instead.</summary>
+	public string? Outside { get; init; }
+
 	/// <summary>The width of what each column shows.</summary>
 	public double[] Widths => field ??=
 	[
@@ -77,7 +80,7 @@ public sealed record RouteRowView
 		TextWidth.Of(Output) + (Steps is null ? 0.0 : TextWidth.Of(" ") + TextWidth.Of(Steps, TextWidth.Small)),
 		// The little curve and the space after it.
 		TextWidth.Of(Shape, TextWidth.Small) + (Spark is null ? 0.0 : 32.0),
-		TextWidth.Of(Note, TextWidth.Small),
+		Math.Max(TextWidth.Of(Note, TextWidth.Small), Outside is null ? 0.0 : TextWidth.Of(OutsideInputs.NoData, TextWidth.Small)),
 	];
 
 	/// <summary>The messages of the problems. Null if the route has none.</summary>
@@ -87,7 +90,7 @@ public sealed record RouteRowView
 
 	public bool SameAs(RouteRowView other) =>
 		ReferenceEquals(Route, other.Route) && IsOwn == other.IsOwn && IsBlocked == other.IsBlocked && LacksInput == other.LacksInput && Input == other.Input && Device == other.Device
-		&& Output == other.Output && OutputAlso == other.OutputAlso && Spark == other.Spark && Shape == other.Shape && Modifier == other.Modifier && Note == other.Note && NoteMode == other.NoteMode && IsSame(NoteEnd, other.NoteEnd)
+		&& Output == other.Output && OutputAlso == other.OutputAlso && Spark == other.Spark && Shape == other.Shape && Modifier == other.Modifier && Note == other.Note && NoteMode == other.NoteMode && Outside == other.Outside && IsSame(NoteEnd, other.NoteEnd)
 		&& IsSame(InputEnd, other.InputEnd) && IsSame(OutputEnd, other.OutputEnd)
 		&& Errors == other.Errors && Replaced.SequenceEqual(other.Replaced, static (one, two) => one.RouteId == two.RouteId && one.Text == two.Text && one.Why == two.Why && one.From == two.From && IsSame(one.End, two.End));
 
@@ -167,6 +170,8 @@ public sealed class RouteRowsBuilder
 				: row.Hides.Count > 0 ? "overrides"
 				: string.Empty,
 			NoteMode = problems.Length == 0 && wait is null ? row.From?.Id : null,
+			// As with a device that is gone, a lever doesn't count: the route works without it.
+			Outside = row.Block is null && wait is null && problems.Length == 0 ? row.Line.Input.Links.Select(end => OutsideInputs.Of(work, end.Control)).FirstOrDefault(static id => id is not null) : null,
 			Errors = string.Join('\n', problems.Select(problem => ProblemText.Message(work, problem)).Prepend(row.Block is null ? wait?.Text : null).OfType<string>()) is { Length: > 0 } trouble ? trouble : null,
 			Replaced = row.From is null
 				? [..row.Hides.Select(hidden => Replaced(document, text, hidden))]
@@ -187,7 +192,8 @@ public sealed class RouteRowsBuilder
 	{
 		"device.unknown" => "no device",
 		"computed.unknown" => "no input",
-		"unsupported" or "modifier.custom.unknown" or "source.custom.unknown" or "package.unknown" => "not available",
+		"unsupported" => "not available",
+		"modifier.custom.unknown" or "source.custom.unknown" or "target.custom.unknown" or "action.custom.unknown" or "package.unknown" => "missing",
 		_ => "to fix",
 	};
 

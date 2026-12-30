@@ -55,8 +55,9 @@ public sealed partial class CustomCodeTests : IDisposable
 			[
 				"Directory.Build.props", "Directory.Packages.props", "Extensions/BothPressed.cs", "Extensions/ButtonAxis.cs",
 				"Extensions/Chord.cs", "Extensions/Exports.cs", "Extensions/Extensions.csproj",
-				"Extensions/MouseAssist.cs", "Globals.Extensions.slnx", "NuGet.Config", "README.md", "SharpSticks.Packages.props",
+				"Extensions/MouseAssist.cs", "Extensions/WordInFile.cs", "Globals.Extensions.slnx", "NuGet.Config", "README.md", "SharpSticks.Packages.props",
 				"Tests/BothPressedTests.cs", "Tests/ButtonAxisTests.cs", "Tests/ChordTests.cs", "Tests/MouseAssistTests.cs", "Tests/Tests.csproj",
+				"Tests/WordInFileTests.cs",
 			],
 			Content(folder).Keys.Order(StringComparer.Ordinal));
 		Assert.True(Directory.Exists(Path.Combine(_Home, "packages")));
@@ -561,7 +562,7 @@ public sealed partial class CustomCodeTests : IDisposable
 		string[] others =
 		[
 			"Extensions", "Tests", "Steps", "MouseAssist", "ButtonAxis", "StickCurve", "Delay", "Device", "NaN", "TState", "TValue", "TimeSpan",
-			"ImmutableArray", "KeyNotFoundException", "Assert.Equal", "Globals.Extensions", "NuGet.Config",
+			"ImmutableArray", "KeyNotFoundException", "IDisposable", "Assert.Equal", "Globals.Extensions", "NuGet.Config",
 			"SharpSticks.Testing", "System.ComponentModel", "Ms", "All", "Thread.Sleep", "Console.WriteLine", "PackageId", "PackageTags", "Version", "IsAotCompatible",
 			// Generated, and in SharpSticks.Console, which this project doesn't use.
 			"CustomTypes", "CustomTypes.All", "CustomTypes.TryGet", "CustomTypes.Exports", "BuildAndRunAsConsole",
@@ -585,7 +586,7 @@ public sealed partial class CustomCodeTests : IDisposable
 		var existing = typeof(DeriveConfigAttribute).Assembly.GetExportedTypes()
 			.Where(static type => type is { IsAbstract: false } && typeof(Attribute).IsAssignableFrom(type)
 			                                                   && (typeof(SettingAttribute).IsAssignableFrom(type)
-			                                                       || type.Name.StartsWith("Config", StringComparison.Ordinal) || type == typeof(DeriveConfigAttribute) || type == typeof(AdvancedSettingAttribute)))
+			                                                       || type.Name.StartsWith("Config", StringComparison.Ordinal) || type == typeof(DeriveConfigAttribute) || type == typeof(AdvancedSettingAttribute) || type == typeof(ChoosesOnlyAttribute)))
 			.Select(static type => type.Name[..^"Attribute".Length]);
 		Assert.Equal(existing.Order(), named.Order());
 
@@ -630,13 +631,19 @@ public sealed partial class CustomCodeTests : IDisposable
 		Assert.Equal("SharpSticks.InputAbstractions.MacroStatus Step(SharpSticks.InputAbstractions.MacroContext)",
 			Assert.Single(typeof(IRuntimeMacroAction).GetMethods()).ToString());
 		Assert.Contains("MacroStatus Step(MacroContext ctx)", Readme());
-		Assert.Equal(["FillOutputs", "CreateRuntimeAction"], typeof(IMacroAction).GetMethods().Select(static method => method.Name));
+		Assert.Equal(["FillOutputs", "FillTargets", "CreateRuntimeAction"], typeof(IMacroAction).GetMethods().Select(static method => method.Name));
+		Assert.Equal(typeof(ICollection<ButtonTarget>), typeof(IMacroAction).GetMethod("FillTargets")!.GetParameters()[0].ParameterType);
+		Assert.Contains("`void FillTargets(ICollection<ButtonTarget> targets)`", Readme());
 		Assert.Equal(typeof(ICollection<OutputButtonBinding>), typeof(IMacroAction).GetMethod("FillOutputs")!.GetParameters()[0].ParameterType);
 		Assert.Contains("`void FillOutputs(ICollection<OutputButtonBinding> outputs)`", Readme());
 		Assert.Contains("`IRuntimeMacroAction CreateRuntimeAction(IRuntimeContext runtimeContext)`", Readme());
 
 		Assert.Equal("Double GetValue(SharpSticks.InputAbstractions.InputFrame)", Assert.Single(typeof(IRuntimeAxisSource).GetMethods()).ToString());
 		Assert.Contains("double GetValue(InputFrame frame)", Readme());
+		Assert.Equal("SharpSticks.InputAbstractions.IButtonStateSink CreateRuntimeSink(SharpSticks.InputAbstractions.IButtonSinkContext)", typeof(ButtonTarget).GetMethod("CreateRuntimeSink")!.ToString());
+		Assert.Contains("`IButtonStateSink CreateRuntimeSink(IButtonSinkContext context)`", Readme());
+		Assert.Equal("Void SetButtonState(Boolean)", Assert.Single(typeof(IButtonStateSink).GetMethods()).ToString());
+		Assert.Contains("`void SetButtonState(bool pressed)`", Readme());
 		Assert.Equal("Boolean IsPressed(SharpSticks.InputAbstractions.InputFrame)", Assert.Single(typeof(IRuntimeButtonSource).GetMethods()).ToString());
 		Assert.Contains("bool IsPressed(InputFrame frame)", Readme());
 		Assert.Equal(typeof(IRuntimeAxisSource), Assert.Single(typeof(IComputedAxisSource).GetMethods()).ReturnType);
@@ -648,30 +655,34 @@ public sealed partial class CustomCodeTests : IDisposable
 	public void Readme_HasEntriesThatAProfileCanHold()
 	{
 		var entries = Blocks("json");
-		Assert.Equal(3, entries.Length);
+		Assert.Equal(4, entries.Length);
 		var macro = $$"""
 		              { "kind": "macro", "id": "m", "layer": "main", "source": { "kind": "button", "device": "stick", "button": 1 },
 		                "onPress": [ {{entries[1]}} ] }
 		              """;
 
 		// Checked against the settings that the generator found in the examples.
-		var profile = ProfileTestData.Load(ProfileTestData.Json($"{ProfileTestData.AxisRoute(extra: $", \"modifier\": {entries[0]}")}, {macro}"));
+		var output = $$"""
+		               { "kind": "button", "id": "o", "layer": "main", "source": { "kind": "button", "device": "stick", "button": 2 }, "target": {{entries[2]}} }
+		               """;
+
+		var profile = ProfileTestData.Load(ProfileTestData.Json($"{ProfileTestData.AxisRoute(extra: $", \"modifier\": {entries[0]}")}, {macro}, {output}"));
 		var kinds = CustomTypes.All.InPackage(Id);
 
 		Assert.Empty(ProfileValidator.Validate(profile, kinds));
-		Assert.Equal(["modifier.custom.unknown", "package.unknown", "action.custom.unknown", "package.unknown"],
-			ProfileValidator.Validate(profile, CustomKinds.Empty).Select(static problem => problem.Code));
+		Assert.Equal(["The package 'Contoso.Extensions' is missing. This modifier needs it.", "The package 'Contoso.Extensions' is missing. This step needs it.", "The package 'Contoso.Extensions' is missing. This output needs it."],
+			ProfileValidator.Validate(profile, CustomKinds.Empty).Select(static problem => problem.Message.Replace(Id, "Contoso.Extensions", StringComparison.Ordinal)));
 
 		// This one is two parts of a profile.
 		var json = JsonNode.Parse(ProfileTestData.Json())!.AsObject();
-		foreach (var (name, part) in JsonNode.Parse(entries[2])!.AsObject())
+		foreach (var (name, part) in JsonNode.Parse(entries[3])!.AsObject())
 		{
 			json[name] = part!.DeepClone();
 		}
 
 		profile = ProfileTestData.Load(json.ToJsonString());
 		Assert.Empty(ProfileValidator.Validate(profile, kinds));
-		Assert.Contains(ProfileValidator.Validate(profile, CustomKinds.Empty), static problem => problem.Code == "source.custom.unknown");
+		Assert.Contains(ProfileValidator.Validate(profile, CustomKinds.Empty), static problem => problem.Message.EndsWith("This input needs it.", StringComparison.Ordinal));
 	}
 
 	private static string[] Blocks(string language) =>

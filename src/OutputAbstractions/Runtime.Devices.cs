@@ -58,16 +58,27 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		public ushort Hats;
 	}
 
+	/// <summary>Why a source has no value of its own.</summary>
+	[Flags]
+	private enum LossCause : byte
+	{
+		None = 0,
+		Device = 1,
+
+		/// <summary>An <see cref="IOutsideRuntimeSource"/> has no data.</summary>
+		Outside = 2,
+	}
+
 	private readonly HeldButtons[] _Held;
 	private readonly bool _LostIsNeutral;
 
 	/// <summary>
-	/// By source, as the values: whether it reads neutral only because its device is lost. A zone, an inverted button
-	/// and every other state that is made from such a source is not pressed, because nobody put the device there.
+	/// By source, as the values: whether it reads neutral only because its device or its data from outside is lost. A zone,
+	/// an inverted button and every other state that is made from such a source is not pressed, because nobody put the device there.
 	/// </summary>
-	private readonly bool[] _AxisLost;
+	private readonly LossCause[] _AxisLost;
 
-	private readonly bool[] _ButtonsLost;
+	private readonly LossCause[] _ButtonsLost;
 
 	/// <summary>
 	/// The frame has to go through <see cref="ResolveLost"/>: something was lost in the last one, or a device lacks what
@@ -114,6 +125,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 	private void ResolveLost()
 	{
 		var isNeutral = _LostIsNeutral;
+		var cause = isNeutral ? LossCause.Device : LossCause.None;
 		var anyLost = _IsStateMissing && isNeutral;
 		var lacking = _Lacking;
 		_HadLost = anyLost || lacking is not null;
@@ -155,7 +167,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 			{
 				_AxisValues[slot.Slot] = isNeutral ? neutral[index] : 0.0;
 				_AxisAvailable[slot.Slot] = isNeutral;
-				_AxisLost[slot.Slot] = isNeutral;
+				_AxisLost[slot.Slot] = cause;
 			}
 		}
 
@@ -165,7 +177,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		{
 			_ButtonsPressed[slot] = false;
 			_ButtonsAvailable[slot] = isNeutral;
-			_ButtonsLost[slot] = isNeutral;
+			_ButtonsLost[slot] = cause;
 		}
 	}
 
@@ -424,6 +436,12 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 			{
 				handles.Add(changed);
 			}
+		}
+
+		// Shared with the conditions, so it may be there already.
+		if (_OutsideSignal is not null && !handles.Contains(_ConditionChanged!))
+		{
+			handles.Add(_ConditionChanged!);
 		}
 
 		handles.Add(_DevicesChanged);

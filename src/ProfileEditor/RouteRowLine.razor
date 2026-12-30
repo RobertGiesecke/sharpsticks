@@ -24,7 +24,7 @@
 	</span>
 	<span class="nm rt-note @(View.Errors is null ? null : "bad")" role="gridcell" title="@(View.Errors ?? (View.NoteEnd is null ? View.Note : BlockedInput))">@if (View.NoteEnd is null)
 		{
-			<CardText Of="@Mode(View.NoteMode)">@View.Note</CardText>
+			<LiveNoData Id="@View.Outside" RouteId="@View.Route.Id"><CardText Of="@Mode(View.NoteMode)">@View.Note</CardText></LiveNoData>
 		}
 		else
 		{
@@ -53,7 +53,7 @@
 	// The texts before a note go on into its column, up to the note. A longer note may be cut itself, and keeps its column.
 	private const int LongestShortNote = 88;
 
-	private int NoteRoom => View.Note.Length == 0 ? 0 : (int)Math.Ceiling(View.Widths[3]) + 12;
+	private int NoteRoom => View.Note.Length == 0 && View.Outside is null ? 0 : (int)Math.Ceiling(View.Widths[3]) + 12;
 	private bool HasShortNote => NoteRoom <= LongestShortNote;
 
 	// The row says "Blocked" already, so the note says only where.

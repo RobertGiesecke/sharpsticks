@@ -65,6 +65,12 @@ public static class RuntimeBuilder
 		public bool KeepOutputValues { get; init; }
 
 		/// <summary>
+		/// False for a runtime that only shows or tries something. The targets that were written outside of the library
+		/// then do nothing, and <see cref="ButtonTarget.CreateRuntimeSink"/> isn't called for them.
+		/// </summary>
+		public bool OpensExtensionOutputs { get; init; } = true;
+
+		/// <summary>
 		/// Pauses the profile while this holds, for example while another program is in front:
 		/// <c>PauseWhen = ProcessEvents.For("Editor.exe").Focused</c>. See
 		/// <see cref="IOutputRuntimeContext{TInputDevice,TOutputDevice}.Pause"/> for what a pause does.
@@ -122,6 +128,32 @@ public static class RuntimeBuilder
 		/// exists to be watched.
 		/// </summary>
 		public bool ReadsUnusedStates { get; init; }
+
+		/// <summary>
+		/// Whether computed sources may open their connections to a game or to anything else outside. Without it,
+		/// <see cref="IRuntimeContext.OutsideSignal"/> is null and they have no data: for a runtime that only shows what a setup would do.
+		/// </summary>
+		public bool OpensOutsideSources { get; init; } = true;
+	}
+
+	/// <summary>Closes each of them, also if another one can't be closed, and empties the list.</summary>
+	internal static void CloseAll(List<IOutsideRuntimeSource> sources)
+	{
+		// The last one first: it may have been made from an earlier one.
+		for (var index = sources.Count - 1; index >= 0; index--)
+		{
+			try
+			{
+				sources[index].Dispose();
+			}
+			// It is somebody else's code. The others and the devices still have to be closed.
+			catch (Exception exception)
+			{
+				Console.Error.WriteLine($"{sources[index].GetType().Name} could not be closed: {exception.Message}");
+			}
+		}
+
+		sources.Clear();
 	}
 
 	extension<TInputDevice, TOutputDevice>(Runtime<TInputDevice, TOutputDevice>)
@@ -235,6 +267,7 @@ public static class RuntimeBuilder
 			using var claimedAxes = new PooledSet<(int LayerId, uint OutputDeviceId, Axis Axis)>();
 			using var referencedOutputDeviceIds = new PooledSet<uint>();
 			using var auxiliaryOutputButtons = new PooledSet<OutputButtonBinding>();
+			using var auxiliaryTargets = new PooledSet<ButtonTarget>();
 
 			foreach (var route in buttonToTargetRoutes)
 			{
@@ -288,20 +321,26 @@ public static class RuntimeBuilder
 
 				foreach (var action in route.OnPress)
 				{
-					action.FillOutputs(auxiliaryOutputButtons);
+					AddOutputs(action);
 				}
 
 				foreach (var action in route.OnRelease)
 				{
-					action.FillOutputs(auxiliaryOutputButtons);
+					AddOutputs(action);
 				}
 			}
 			foreach (var layer in layers)
 			{
 				foreach (var action in layer.OnActivated)
-					action.FillOutputs(auxiliaryOutputButtons);
+					AddOutputs(action);
 				foreach (var action in layer.OnDeactivated)
-					action.FillOutputs(auxiliaryOutputButtons);
+					AddOutputs(action);
+			}
+
+			// The device of an output button has to be opened too, whichever way it was reported.
+			foreach (var button in auxiliaryTargets.OfType<OutputButtonBinding>())
+			{
+				auxiliaryOutputButtons.Add(button);
 			}
 
 			foreach (var route in axisZoneRoutes)
@@ -429,6 +468,8 @@ public static class RuntimeBuilder
 
 				ImmutableArray<TOutputDevice> outputDevices = [..openedOutputs.Span];
 				var hostInput = options.HostInput is { } factory ? new TrackingHostInput(factory) : null;
+				using var opened = new PooledList<IDisposable>();
+				var outsideSources = new List<IOutsideRuntimeSource>();
 				try
 				{
 					var runtime = new Runtime<TInputDevice, TOutputDevice>(
@@ -454,7 +495,12 @@ public static class RuntimeBuilder
 						options.EnableLiveTuning,
 						options.DeviceOwnership,
 						[..missingDeviceIds.Span],
-						options.LostDevices)
+						options.LostDevices,
+						[..auxiliaryTargets],
+						options.OpensExtensionOutputs,
+						opened,
+						options.OpensOutsideSources,
+						outsideSources)
 					{
 						// In the order in which a trace numbers them.
 						Routes =
@@ -499,7 +545,13 @@ public static class RuntimeBuilder
 				}
 				catch
 				{
+					foreach (var item in opened)
+					{
+						item.Dispose();
+					}
+
 					hostInput?.Dispose();
+					CloseAll(outsideSources);
 					if (ownsDevices)
 					{
 						foreach (var outputDevice in outputDevices)
@@ -529,6 +581,12 @@ public static class RuntimeBuilder
 
 				devices.Dispose();
 				throw;
+			}
+
+			void AddOutputs(IMacroAction action)
+			{
+				action.FillOutputs(auxiliaryOutputButtons);
+				action.FillTargets(auxiliaryTargets);
 			}
 
 			void AddCircle(FoundCircle circle)

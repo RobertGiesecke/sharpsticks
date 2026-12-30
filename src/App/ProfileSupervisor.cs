@@ -689,7 +689,7 @@ internal sealed partial class ProfileSupervisor(Func<RunnerCommand, IRunnerProce
 	{
 		if (current.FixedPart == FixedPart(entry, file.Profile, file.Host))
 		{
-			current.Take(file.Profile.Document, file.Host.Kinds, FileState(file.Profile));
+			current.Take(file.Profile, file.Host.Kinds, FileState(file.Profile));
 			if (current.Steering != steering)
 			{
 				current.Steer(steering);
@@ -1081,6 +1081,8 @@ internal sealed partial class ProfileSupervisor(Func<RunnerCommand, IRunnerProce
 			Steering = steering,
 			KillTimeout = KillTimeout,
 			Document = profile.Document,
+			Program = isWatch ? null : host.Program,
+			ToRelease = ExtensionOutputRelease.NeededFor(profile),
 			FileState = isWatch ? null : FileState(profile),
 			HasWritten = isWatch ? null : HasWritten,
 			ClaimAgain = !isWatch && _Watcher is { } watcher ? () => watcher.ClaimAsync(profile.Document.Id) : null,
@@ -1365,6 +1367,18 @@ internal sealed partial class ProfileSupervisor(Func<RunnerCommand, IRunnerProce
 		/// <summary>What its process has read last.</summary>
 		public required ProfileDocument Document { get; set; }
 
+		/// <summary>The program with the user's code that it runs in. Null for the app itself and for a watcher.</summary>
+		public HostProgram? Program { get; init; }
+
+		/// <summary>For the outputs of extensions that <see cref="Document"/> has.</summary>
+		public ProfileDocument? ToRelease { get; set; }
+
+		/// <summary>The same of the state before that, which it goes on with if it can't take the new one.</summary>
+		private ProfileDocument? _ToReleaseBefore;
+
+		/// <summary>The states of the profile whose outputs of extensions it may have left on.</summary>
+		public ImmutableArray<ProfileDocument> WithExtensionOutputs => [..new[] { _ToReleaseBefore, ToRelease }.OfType<ProfileDocument>()];
+
 		/// <summary>See <see cref="ProfileSupervisor.FileState"/>. Null for a watcher.</summary>
 		public string? FileState { get; set; }
 
@@ -1404,13 +1418,19 @@ internal sealed partial class ProfileSupervisor(Func<RunnerCommand, IRunnerProce
 		private volatile bool _WasRefused;
 
 		/// <summary>The file has changed, and the process can go on with it.</summary>
-		public void Take(ProfileDocument document, CustomKinds kinds, string state)
+		public void Take(LoadedProfile profile, CustomKinds kinds, string state)
 		{
 			FileState = state;
-			Document = document;
+			if (Refusal is null)
+			{
+				_ToReleaseBefore = ToRelease;
+			}
+
+			ToRelease = ExtensionOutputRelease.NeededFor(profile);
+			Document = profile.Document;
 			Refusal = null;
 			_Revision = null;
-			Inputs = Inputs.With(PressableInputs.Of(document, kinds));
+			Inputs = Inputs.With(PressableInputs.Of(Document, kinds));
 			Reload();
 		}
 

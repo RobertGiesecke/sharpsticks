@@ -243,12 +243,15 @@ public abstract class SimulatedPart : IDisposable
 			Name = compiled.Name,
 			OutputDeviceFactory = new SimulatedOutput.Factory(sink),
 			InitializeInputSynthesizer = false,
+			OpensExtensionOutputs = false,
 			HostInput = new SimulatedHostInput(Controls),
 			TimeSource = Controls,
 			ConnectedDevices = [..deviceIds.Select(device => new SimulatedInput(device.Value, device.Key, prepared.Devices[device.Key], Controls))],
 			MainLayer = compiled.MainLayer,
 			Layers = compiled.Layers,
 			Routes = [route],
+			// Trying something out must not connect to a game a second time.
+			OpensOutsideSources = false,
 		}), out var stateful);
 		try
 		{

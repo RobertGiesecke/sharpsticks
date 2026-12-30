@@ -25,7 +25,14 @@ public abstract record ButtonTarget
 	/// Build the runtime sink that applies a pressed/released state to this target.
 	/// Called once at build time, so the sink can cache its device/synthesizer.
 	/// </summary>
+	/// <remarks>
+	/// For a target of your own: this is where it may open its device, and only a runtime that really runs calls it, no
+	/// preview and nothing that only shows values. See <see cref="IButtonStateSink"/> for what the sink has to do.
+	/// </remarks>
 	public abstract IButtonStateSink CreateRuntimeSink(IButtonSinkContext context);
+
+	/// <summary>Written outside of the library, so the runtime knows nothing about what it does.</summary>
+	internal virtual bool IsOfExtension => true;
 
 	private protected static IInputSynthesizer RequireSynthesizer(IButtonSinkContext context) =>
 		context.Synthesizer ?? throw new InvalidOperationException(

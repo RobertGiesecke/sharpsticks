@@ -60,6 +60,19 @@ public static class EditedValue
 			return ["routes", route.Id, "modifier", ValuesPart, own];
 		}
 
+		if (Setting($"routes[{index}].target") is { } ofOutput)
+		{
+			return ["routes", route.Id, "target", ValuesPart, ofOutput];
+		}
+
+		for (var at = 0; route is ZonesRouteDto zoned && at < zoned.Zones.Length; at++)
+		{
+			if (Setting(string.Create(CultureInfo.InvariantCulture, $"routes[{index}].zones[{at}].target")) is { } ofZone)
+			{
+				return ["routes", route.Id, "zones", zoned.Zones[at].Id, "target", ValuesPart, ofZone];
+			}
+		}
+
 		// Steps have no ids, so a list of them only changes as a whole.
 		foreach (var list in new[] { StepsOf.Press, StepsOf.Release })
 		{

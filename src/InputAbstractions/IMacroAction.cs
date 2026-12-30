@@ -14,5 +14,14 @@ public interface IMacroAction
 	/// recurse into their children.
 	/// </summary>
 	void FillOutputs(ICollection<OutputButtonBinding> outputs);
+
+	/// <summary>
+	/// The same for targets of any kind, such as the output of an extension. Whoever reports one here finds it again with
+	/// <see cref="IRuntimeContext.TryGetTargetStateIndex"/>.
+	/// </summary>
+	void FillTargets(ICollection<ButtonTarget> targets)
+	{
+	}
+
 	IRuntimeMacroAction CreateRuntimeAction(IRuntimeContext runtimeContext);
 }

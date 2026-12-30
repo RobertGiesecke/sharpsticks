@@ -41,6 +41,8 @@ internal static class HostMain
 					Console.SetOut(log);
 					Console.SetError(log);
 				});
+			case [HostRequest.ReleaseOutputsVerb]:
+				return ReleaseOutputs(LoadKinds(), TOutputDevice.Factory.InputSynthesizer);
 			case [] when OwnProfile() is { } profile:
 				var exitCode = RunnerLoop.Run(() => ProfileRuntime.Build<TInputDevice, TOutputDevice>(profile, LoadKinds()), new ConsoleRunnerHost());
 				if (exitCode != 0 && !Console.IsInputRedirected)
@@ -77,6 +79,23 @@ internal static class HostMain
 				Console.Error.WriteLine("SharpSticks starts this program by itself.");
 				return WrongUsage;
 		}
+	}
+
+	private static int ReleaseOutputs(CustomKinds customTypes, IInputSynthesizer? synthesizer)
+	{
+		var exitCode = 0;
+		// Not Console.In, which has the encoding of a terminal.
+		using var reader = new StreamReader(Console.OpenStandardInput());
+		foreach (var profile in reader.ReadToEnd().Split(HostRequest.ProfileSeparator))
+		{
+			ExtensionOutputRelease.Run(ProfileJson.Parse(profile), customTypes, synthesizer, exception =>
+			{
+				Console.Error.WriteLine(exception.Message);
+				exitCode = 1;
+			});
+		}
+
+		return exitCode;
 	}
 
 	/// <summary>Null in a program that runs the profiles that it is given.</summary>

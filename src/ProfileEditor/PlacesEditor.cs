@@ -134,7 +134,7 @@ public partial class Editor
 		}
 		else if (!PlaceText.Nearest(work, asked).IsSame(asked)
 		         || asked is { Tab: EditorTab.Inputs or EditorTab.Outputs, Group: { } group, Origin: { } origin }
-		         && !(asked.Tab == EditorTab.Inputs ? ControlsModel.Inputs(work) : ControlsModel.Outputs(work)).Any(controls => controls.Id == group && controls.Lines.Any(line => line.Is(origin))))
+		         && !(asked.Tab == EditorTab.Inputs ? ControlsModel.Inputs(work) : ControlsModel.Outputs(work)).Any(controls => controls.Id == group && controls.Listed.Any(line => line.Is(origin))))
 		{
 			work.Say(PlaceIsGone, NoticeKind.Bad);
 		}
@@ -346,7 +346,7 @@ public partial class Editor
 		}
 
 		var line = (isInput ? ControlsModel.Inputs(work) : ControlsModel.Outputs(work))
-			.FirstOrDefault(group => group.Id == place.Group)?.Lines.FirstOrDefault(line => line.Is(place.Origin));
+			.FirstOrDefault(group => group.Id == place.Group)?.Listed.FirstOrDefault(line => line.Is(place.Origin));
 		if (line?.IsIn(view.Scope) == false)
 		{
 			view.Scope = ControlScope.All;
@@ -1068,6 +1068,11 @@ public partial class Editor
 		yield return Do("Add program", "a state that is true while a program runs, or while it is in front", () => GoAsync(PickerStates.PlaceOf(work, PickerStates.AddProgram(work))));
 		yield return Do("Add button…", "a state that a button switches, or that is true while it is held", () => _Asker.Open(PickerStates.AddButton(work, GoToState), "controls"));
 
+		if (PickerCustom.CanAddState(work))
+		{
+			yield return Do("Add state from extension…", "a state that an extension works out", () => _Asker.Open(PickerCustom.AddState(work, GoToState), "controls"));
+		}
+
 		if (_Tab != EditorTab.Profile && PickerCustom.CanCreate(work))
 		{
 			yield return Do("Add extension…", string.Empty, () =>
@@ -1133,7 +1138,7 @@ public partial class Editor
 		var view = ControlsView.Of(work);
 		var place = isOutput ? view.Outputs : view.Inputs;
 		return place.Origin is null ? null : (isOutput ? ControlsModel.Outputs(work) : ControlsModel.Inputs(work, _Live?.Controls))
-			.FirstOrDefault(group => group.Id == place.Group)?.Lines.FirstOrDefault(line => line.Is(place.Origin));
+			.FirstOrDefault(group => group.Id == place.Group)?.Listed.FirstOrDefault(line => line.Is(place.Origin));
 	}
 
 	/// <summary>The selected control, and what the selected route reads and sends.</summary>

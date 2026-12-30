@@ -49,6 +49,7 @@
 .ss aside .settings .missing option { color: var(--tx); }
 .ss .axis-details { padding: 8px 12px; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 6px; flex: none; }
 .ss .axis-title { font-weight: 600; flex: 1; min-width: 0; }
+.ss .axis-title.breaks { overflow-wrap: anywhere; }
 .ss #control-add { flex: 0 1 auto; max-width: 60%; }
 .ss .hold-test { padding: 4px 12px 12px; display: flex; gap: 10px; align-items: center; }
 .ss .hold-test button { touch-action: none; user-select: none; }
@@ -57,7 +58,8 @@
 .ss .axis-details > .q { text-align: left; padding: 0; }
 .ss .axis-details .computed-type { grid-column: 2 / -1; }
 .ss .axis-details > .custom-form, .ss .axis-details > .custom-needs, .ss .axis-details > .note { padding: 0; margin: 0; }
-.ss .computed-refused { margin: 0; }
+.ss .computed-refused, .ss .live-problem { margin: 0; }
+.ss .axis-details > .computed-invert { display: flex; gap: 6px; }
 .ss .computed-remove { align-self: flex-start; }
 /* The States tab. */
 .ss .state-adds { margin-left: auto; display: flex; gap: 4px; }

@@ -55,10 +55,19 @@ internal sealed class LiveLayout
 	/// <summary>The profile doesn't run, and only its inputs are read.</summary>
 	public bool IsWatch { get; init; }
 
+	/// <summary>
+	/// A message says what keeps parts of the profile from working, now and each time that something changes. Without this,
+	/// nothing in it can say so.
+	/// </summary>
+	public bool HasProblems { get; init; }
+
 	public ImmutableArray<string> Modes { get; init; } = [];
 
 	/// <summary>The outputs whose buttons a macro can hold down.</summary>
 	public ImmutableArray<string> Outputs { get; init; } = [];
+
+	/// <summary>The outputs of extensions that a macro can hold down.</summary>
+	public ImmutableArray<CustomButtonTargetDto> Targets { get; init; } = [];
 
 	public ImmutableArray<LiveRoute> Routes { get; init; } = [];
 	public ImmutableArray<LiveDevice> Devices { get; init; } = [];
@@ -116,8 +125,14 @@ internal sealed class LiveLayout
 			json.WriteBoolean("watch", true);
 		}
 
+		if (HasProblems)
+		{
+			json.WriteBoolean("problems", true);
+		}
+
 		List("modes", Modes, json.WriteStringValue);
 		List("outputs", Outputs, json.WriteStringValue);
+		List("targets", Targets, target => JsonSerializer.Serialize(json, target, ProfileJsonContext.Default.ButtonTargetDto));
 		List("routes", Routes, route =>
 		{
 			json.WriteStartObject();
@@ -208,8 +223,10 @@ internal sealed class LiveLayout
 				Branch = root.TryGetProperty("branch", out var branch) ? branch.GetString() : null,
 				Revision = root.GetProperty("revision").GetInt32(),
 				IsWatch = Is(root, "watch"),
+				HasProblems = Is(root, "problems"),
 				Modes = List(root, "modes", static mode => mode.GetString()!),
 				Outputs = List(root, "outputs", static output => output.GetString()!),
+				Targets = List(root, "targets", static target => target.Deserialize(ProfileJsonContext.Default.ButtonTargetDto) as CustomButtonTargetDto ?? throw new JsonException()),
 				Routes = List(root, "routes", static route => new LiveRoute(Text(route, "id"), Is(route, "macro"), List(route, "parts", static part => part.GetString()!))),
 				Devices = List(root, "devices", static device => new LiveDevice(Text(device, "device"),
 					List(device, "axes", static axis => ControlNames.TryParseAxis(axis.GetString()!, out var known) ? known : throw new JsonException()),

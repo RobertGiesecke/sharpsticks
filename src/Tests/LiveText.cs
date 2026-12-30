@@ -41,7 +41,10 @@ internal sealed class LiveText(Action<string> add)
 		using (var json = new Utf8JsonWriter(buffer))
 		{
 			json.WriteStartObject();
-			json.WriteString("type", kind switch { LiveMessageKind.Routes => "telemetry", LiveMessageKind.Controls => "controls", _ => "layer.changed" });
+			json.WriteString("type", kind switch
+			{
+				LiveMessageKind.Routes => "telemetry", LiveMessageKind.Controls => "controls", LiveMessageKind.Problems => "problems", _ => "layer.changed",
+			});
 			if (layout.IsWatch)
 			{
 				json.WriteString("source", "watch");
@@ -56,6 +59,16 @@ internal sealed class LiveText(Action<string> add)
 				case LiveMessageKind.Controls:
 					Assert.True(LiveControlsReader.TryRead(layout, message, out var controls));
 					Write(json, layout, controls);
+					break;
+				case LiveMessageKind.Problems:
+					Assert.True(LiveProblemsReader.TryRead(message, out var problems));
+					json.WriteStartObject("parts");
+					while (problems.MoveNext())
+					{
+						json.WriteString($"{problems.Kind} {problems.Key}", problems.Text);
+					}
+
+					json.WriteEndObject();
 					break;
 				default:
 					Assert.True(LiveMessage.TryReadMode(layout, message, out var change));

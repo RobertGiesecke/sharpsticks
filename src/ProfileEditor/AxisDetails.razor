@@ -5,7 +5,7 @@
 	@* A route can be shown without its control, after a link from elsewhere. *@
 	if (Work.Route is null)
 	{
-		<p class="d nothing-selected" id="no-control">@(!IsOutputs && _Place.Group == States.Group ? NoState : NoControl)</p>
+		<p class="d nothing-selected" id="no-control">@(!IsOutputs && _Place.Group == States.Group ? PickerCustom.CanAddState(Work) ? NoStateYet : NoState : NoControl)</p>
 	}
 	else
 	{
@@ -15,13 +15,15 @@
 	return;
 }
 @{
-	var isNamedBelow = Work.Route is { } route && ControlsModel.Find(Work, route, IsOutputs) == (_Place.Group, _Place.Origin);
+	// The States tab also lists buttons that code works out.
+	var isOfCode = !IsOutputs && (_Place.Group == ComputedInputs.Group || _Place.Group == States.Group && States.Find(Work.Document, _Place.Origin) is null);
+	var isNamedBelow = Work.Route is { } route && ControlsModel.Find(Work, route, IsOutputs) == (isOfCode ? ComputedInputs.Group : _Place.Group, _Place.Origin);
 	// What the route below would say about a block of this input is all said here, see InputBlock.
 	var saysAll = isNamedBelow && !IsOutputs && _Place.Group != ComputedInputs.Group && _Place.Group != States.Group && InputBlocks.CanBlock(line.Control)
 		&& ModeRoutes.For(Work).FirstOrDefault(row => row.Line.Route.Id == Work.RouteId) is { Block: { Route: null } };
 	isNamedBelow &= !saysAll;
 }
-@if (!IsOutputs && _Place.Group == ComputedInputs.Group)
+@if (isOfCode)
 {
 	<ComputedDetails @key="line.Origin" Work="Work" Line="line" IsNamedBelow="isNamedBelow" OnShowRoute="OnShowRoute" OnGo="OnGo" OnAdd="OnAdd" OnRemoved="() => { _Place.Origin = null; }"/>
 }
@@ -33,12 +35,16 @@ else
 {
 	var axis = IsOutputs ? null : line.Control as DeviceAxisSourceDto;
 	<div class="axis-details" id="@(axis is null ? "control-uses" : "axis-details")" data-control="@line.Origin" data-about="@line.End.Full">
-		<div class="axis-head"><span class="axis-title nm"><CardText Of="line.End">@line.End.Origin</CardText></span>
+		<div class="axis-head"><span class="axis-title @(line.Control is CustomButtonTargetDto ? "breaks" : "nm")"><CardText Of="line.End">@line.End.Origin</CardText></span>
 			@if (axis is not null)
 			{
 				<button class="q" id="travel-reset" data-action="Reset the lowest and highest position" title="Start the marks on the bar anew, from where the axis is now." @onclick="() => Values?.ForgetTravel(_Place.Group!)">Reset</button>
 			}
 			<AddRouteHere Work="Work" Control="line.Control" HasRoute="line.Route is not null" OnAdd="OnAdd"/></div>
+		@if (line.Control is CustomButtonTargetDto ofExtension)
+		{
+			<LiveProblem Kind="SetupPartKind.Output" Part="@CustomNames.KeyOf(ofExtension)"/>
+		}
 		@if (!isNamedBelow)
 		{
 			<label><span class="d">Name</span><input class="f" id="axis-name" placeholder="Not named" disabled="@(line.End.Rename is null)" title="@(IsOutputs ? "Your name for this output in this profile. (F2)" : $"Your name for this control. {LibraryText.WhereOf(Work.Document, line.Control)} (F2)")" data-action="@(IsOutputs ? "Rename output…" : "Rename input…")" data-why="it has a fixed name"
@@ -86,6 +92,9 @@ else
 	public const string NoControl = "Nothing selected. Pick a control from the list, or press Listen and use one.";
 	public const string NoState = "No state selected. Pick one from the list, or add an axis zone, a program or a button.";
 
+	/// <summary>With an extension that has states.</summary>
+	private const string NoStateYet = "No state selected. Pick one from the list, or add an axis zone, a program, a button or one from an extension.";
+
 	private ControlsPlace _Place = null!;
 
 	[CascadingParameter] public LiveValues? Values { get; set; }
@@ -114,7 +123,7 @@ else
 	}
 
 	private ControlLine? Selected() => _Place.Origin is null ? null
-		: (IsOutputs ? ControlsModel.Outputs(Work) : ControlsModel.Inputs(Work, Values?.Controls)).FirstOrDefault(group => group.Id == _Place.Group)?.Lines
+		: (IsOutputs ? ControlsModel.Outputs(Work) : ControlsModel.Inputs(Work, Values?.Controls)).FirstOrDefault(group => group.Id == _Place.Group)?.Listed
 			.FirstOrDefault(line => line.Is(_Place.Origin));
 
 	private void Rename(Endpoint end, string? name)

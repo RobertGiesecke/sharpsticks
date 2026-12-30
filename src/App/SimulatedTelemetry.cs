@@ -160,6 +160,16 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 					(sent, sentControls, isFull, layer) = (new Sample[layout.Routes.Length], new int[layout.Entries.Length], true, null);
 					writer.WriteLayout(layout);
 					send(writer.Written);
+					if (layout.HasProblems)
+					{
+						writer.BeginProblems(layout);
+						foreach (var (id, text) in simulation.NoData)
+						{
+							writer.AddProblem(SetupPartKind.Source, id, text);
+						}
+
+						send(writer.Written);
+					}
 				}
 
 				var time = _Clock.Elapsed;
@@ -261,6 +271,7 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 			{
 				OutputButtonTargetDto button => new(HeldControlKind.OutputButton, layout.Outputs.IndexOf(button.Output), button.Button),
 				KeyTargetDto key => new(HeldControlKind.Key, 0, key.Key.Code),
+				CustomButtonTargetDto custom => new(HeldControlKind.ExtensionOutput, 0, layout.Targets.IndexOf(custom)),
 				_ => new(HeldControlKind.MouseButton, 0, (int)((MouseButtonTargetDto)target).Button),
 			});
 		}
@@ -321,7 +332,7 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 
 			// The routes read the devices as they are in effect, not what the profile has otherwise than the library.
 			var profile = LoadedProfile.FromDocument(ProfileJson.Parse(text), store.ReadDeviceFile);
-			return new(profile.Document with { DeviceFile = null, Devices = profile.Devices }, IsWatch, SimulatedBuilds.KindsFromEnvironment());
+			return new(profile.Document with { DeviceFile = null, Devices = profile.Devices }, IsWatch, SimulatedBuilds.KindsFromEnvironment(), SimulatedBuilds.NoDataFromEnvironment());
 		}
 		catch (ProfileException)
 		{
@@ -387,6 +398,7 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 				PressDto press => new OutputButtonTargetDto { Output = press.Output, Button = press.Button },
 				PressKeyDto press => new KeyTargetDto { Key = press.Key },
 				PressMouseButtonDto press => new MouseButtonTargetDto { Button = press.Button },
+				PressCustomDto press => press.Target,
 				_ => null,
 			};
 			ButtonTargetDto? released = step switch
@@ -394,6 +406,7 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 				ReleaseDto release => new OutputButtonTargetDto { Output = release.Output, Button = release.Button },
 				ReleaseKeyDto release => new KeyTargetDto { Key = release.Key },
 				ReleaseMouseButtonDto release => new MouseButtonTargetDto { Button = release.Button },
+				ReleaseCustomDto release => release.Target,
 				_ => null,
 			};
 			if (pressed is not null && !held.Contains(pressed))
@@ -452,8 +465,10 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 				Branch = branch,
 				Revision = revision,
 				IsWatch = _IsWatch,
+				HasProblems = !NoData.IsEmpty,
 				Modes = [.._Layers.Select(static layer => layer.Id)],
 				Outputs = [..macros.SelectMany(static macro => HeldBy(macro.OnPress)).OfType<OutputButtonTargetDto>().Select(static button => button.Output).Distinct()],
+				Targets = [..macros.SelectMany(static macro => HeldBy(macro.OnPress)).OfType<CustomButtonTargetDto>().Distinct()],
 				Routes = [..routes.Where(HasValues).Select(id => new LiveRoute(id, _Routes[id] is MacroRouteDto, [..PartsOf(_Routes[id]), ..StepsOf(_Routes[id])]))],
 				Devices =
 				[
@@ -632,10 +647,14 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 			};
 		}
 
-		public Simulation(ProfileDocument document, bool isOneByOne, CustomKinds kinds)
+		/// <summary>See <see cref="SimulatedBuilds.NoDataFromEnvironment"/>.</summary>
+		public ImmutableDictionary<string, string> NoData { get; }
+
+		public Simulation(ProfileDocument document, bool isOneByOne, CustomKinds kinds, ImmutableDictionary<string, string> noData)
 		{
 			_Document = document;
 			_Kinds = kinds;
+			NoData = noData;
 			_IsWatch = isOneByOne;
 			var controls = new List<SimulatedControl>();
 			var steps = new List<SimulatedControl>();
@@ -687,9 +706,10 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 				}
 			}
 
-			// The states all have a value, used or not.
+			// The states all have a value, used or not, also those of extensions.
 			controls.AddRange((document.Computed ?? ImmutableSortedDictionary<string, ComputedSourceDto>.Empty)
-				.Where(static source => BuiltInSources.Find(source.Value.Type, source.Value.Package) is not null)
+				.Where(source => BuiltInSources.Find(source.Value.Type, source.Value.Package) is not null
+					|| kinds.Find(source.Value.Type, source.Value.Package)?.Schema.Output == CustomOutputs.Button)
 				.Select(static source => new SimulatedControl(null, Computed: source.Key, IsButton: true)));
 			FindLacking(JsonNode.Parse(ProfileJson.Write(document)));
 			var devices = controls.Select(static control => control.Device).OfType<string>().Distinct().ToList();
@@ -989,7 +1009,7 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 		};
 
 		// A device without anything to recognize it by stands for one that isn't connected. A state that reads a lost one is off and has no value.
-		private bool IsMissing(string computed) => LostDeviceOf(computed, 0) is not null
+		private bool IsMissing(string computed) => NoData.ContainsKey(computed) || LostDeviceOf(computed, 0) is not null
 			|| _Document.Computed?.GetValueOrDefault(computed) is { } source && source.Settings.ToJsonString() is var text
 			&& (_Document.Devices ?? ImmutableSortedDictionary<string, DeviceDto>.Empty)
 			.Any(device => device.Value.Identities is null or { IsEmpty: true } && text.Contains($"\"{device.Key}\"", StringComparison.OrdinalIgnoreCase));
@@ -1014,7 +1034,7 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 
 		private bool IsPressed(SimulatedControl control, double seconds, int depth = 0)
 		{
-			if (IsLost(control.Device) || IsLacking(control))
+			if (IsLost(control.Device) || IsLacking(control) || control.Computed is { } silent && NoData.ContainsKey(silent))
 			{
 				return false;
 			}

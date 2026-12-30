@@ -141,17 +141,7 @@ public static partial class ProfileValidator
 				return;
 			}
 
-			using var check = new CascadeCheck();
-			var walker = new CascadeWalker(this, check);
-			walker.AddParts();
-			for (var index = 0; index < _Routes.Length; index++)
-			{
-				if (!IsRouteToItself(_Routes[index], out _))
-				{
-					walker.Add(_Routes[index], $"routes[{index}]");
-				}
-			}
-
+			using var check = Cascades();
 			var found = check.Find([..readBack.Select(static entry => entry.Id)], out var unused);
 			foreach (var (circle, at) in found)
 			{
@@ -169,13 +159,29 @@ public static partial class ProfileValidator
 			static bool SendsInput(RouteDto route) => route switch
 			{
 				AxisToMouseRouteDto or AxisToScrollRouteDto => true,
-				ButtonRouteDto button => button.Target is not OutputButtonTargetDto,
-				ZonesRouteDto zones => zones.Bound.Any(static zone => zone.Target is not OutputButtonTargetDto),
+				ButtonRouteDto button => button.Target is not (OutputButtonTargetDto or CustomButtonTargetDto),
+				ZonesRouteDto zones => zones.Bound.Any(static zone => zone.Target is not (OutputButtonTargetDto or CustomButtonTargetDto)),
 				MacroRouteDto macro => macro.OnPress.OrEmpty().Any(IsInput) || macro.OnRelease.OrEmpty().Any(IsInput),
 				_ => false,
 			};
 
 			static bool IsInput(MacroActionDto action) => action is PressKeyDto or PressMouseButtonDto or MoveMouseDto or MoveMouseToDto or ScrollDto;
+		}
+
+		private CascadeCheck Cascades()
+		{
+			var check = new CascadeCheck();
+			var walker = new CascadeWalker(this, check);
+			walker.AddParts();
+			for (var index = 0; index < _Routes.Length; index++)
+			{
+				if (!IsRouteToItself(_Routes[index], out _))
+				{
+					walker.Add(_Routes[index], $"routes[{index}]");
+				}
+			}
+
+			return check;
 		}
 
 		/// <summary>
@@ -221,6 +227,7 @@ public static partial class ProfileValidator
 			MouseButtonTargetDto button => CircleControl.Of(button.Button),
 			OutputButtonTargetDto button => OutputControl(button.Output, button.Button),
 			ScrollTargetDto scroll => CircleControl.Of(ScrollDirectionMap.Resolve(scroll.Direction, 1).Axis),
+			CustomButtonTargetDto custom => _OutsideSet.GetValueOrDefault(custom),
 			_ => null,
 		};
 
@@ -244,6 +251,16 @@ public static partial class ProfileValidator
 				case MoveMouseToDto:
 					yield return CircleControl.Of(MouseAxis.X);
 					yield return CircleControl.Of(MouseAxis.Y);
+					break;
+				case PressCustomDto press when _OutsideSet.TryGetValue(press.Target, out var state):
+					yield return state;
+					break;
+				case CustomActionDto custom when _OutsideSetBySteps.TryGetValue(custom, out var states):
+					foreach (var state in states)
+					{
+						yield return state;
+					}
+
 					break;
 				case MoveMouseDto move:
 					if (move.Dx != 0)
@@ -307,6 +324,11 @@ public static partial class ProfileValidator
 					foreach (var read in ReadsOf(CustomValueJson.ToElement(source.Settings)))
 					{
 						check.Reads(_Computed[id], read, $"computed.{id}");
+					}
+
+					if (walker._OutsideRead.TryGetValue(id, out var state))
+					{
+						check.Reads(_Computed[id], check.AddControl(state), $"computed.{id}");
 					}
 				}
 

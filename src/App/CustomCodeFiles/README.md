@@ -12,7 +12,8 @@ Created with SharpSticks {{version}}.
 | --- | --- | --- |
 | Axis modifier | Changes the value of an axis, as a curve does | [Axis modifiers](#axis-modifiers) |
 | Macro step | Does something when a macro reaches it, as "press a button" or "wait" do | [Macro steps](#macro-steps) |
-| Computed source | An axis or a button worked out from other inputs, such as an axis from two buttons | [Computed sources](#computed-sources) |
+| Computed source | An axis or a button worked out from other inputs, such as an axis from two buttons, or from what a game or another program reports | [Computed sources](#computed-sources) |
+| Output | Something that can be pressed and let go, such as a function of a device or a text in a file | [Outputs](#outputs) |
 
 There are no other kinds, see [What you can't write](#what-you-cant-write).
 
@@ -20,7 +21,7 @@ There are no other kinds, see [What you can't write](#what-you-cant-write).
 
 | | State |
 | --- | --- |
-| Writing modifiers, macro steps and computed sources, building them, testing them with fake devices | Works |
+| Writing modifiers, macro steps, computed sources and outputs, building them, testing them with fake devices | Works |
 | `[DeriveConfig]` and the attributes for settings | Work: the build checks them and generates the code that profiles need |
 | The app builds your classes, packs them and offers them in the editor, with a form for their settings | Works |
 | The app runs profiles that use them | Works, also with `sharpsticks run` on the command line |
@@ -45,7 +46,7 @@ The easiest way to a new class is "New custom …" in the lists of the editor, w
 
 To add a macro step, do the same with `Extensions/Chord.cs` and `Tests/ChordTests.cs`. There you change the settings, `FillOutputs`, `CreateRuntimeAction` and `Step`.
 
-For a computed source, start with `Extensions/ButtonAxis.cs` if it is an axis, or `Extensions/BothPressed.cs` if it is a button. Their tests are `Tests/ButtonAxisTests.cs` and `Tests/BothPressedTests.cs`. You change the settings, `FillDevices`, `CreateRuntimeSource`, and `GetValue` or `IsPressed`.
+For a computed source, start with `Extensions/ButtonAxis.cs` if it is an axis, or `Extensions/BothPressed.cs` if it is a button. Their tests are `Tests/ButtonAxisTests.cs` and `Tests/BothPressedTests.cs`. You change the settings, `FillDevices`, `CreateRuntimeSource`, and `GetValue` or `IsPressed`. If its data comes from a game or another program, start with `Extensions/WordInFile.cs`, see [Data from outside](#data-from-outside).
 
 New `.cs` files belong to their project without being listed anywhere.
 
@@ -58,9 +59,10 @@ New `.cs` files belong to their project without being listed anywhere.
 | `Extensions/MouseAssist.cs` | An example of an axis modifier. You can delete it, together with its test | You |
 | `Extensions/Chord.cs` | An example of a macro step. You can delete it, together with its test | You |
 | `Extensions/ButtonAxis.cs`, `Extensions/BothPressed.cs` | Examples of computed sources, an axis and a button. You can delete them, together with their tests | You |
+| `Extensions/WordInFile.cs` | An example of a computed source whose data comes from outside. You can delete it, together with its test | You |
 | `Extensions/Exports.cs` | Makes the build generate the list of your classes, see [The list of your classes](#the-list-of-your-classes). Keep it | You |
 | `Tests/Tests.csproj` | The tests. They never get into a profile, and an error in them doesn't stop one | You |
-| `Tests/MouseAssistTests.cs`, `Tests/ChordTests.cs`, `Tests/ButtonAxisTests.cs`, `Tests/BothPressedTests.cs` | The tests of the examples | You |
+| `Tests/MouseAssistTests.cs`, `Tests/ChordTests.cs`, `Tests/ButtonAxisTests.cs`, `Tests/BothPressedTests.cs`, `Tests/WordInFileTests.cs` | The tests of the examples | You |
 | `Directory.Build.props` | Settings of both projects, such as the .NET version and the C# version | You |
 | `Directory.Packages.props` | The versions of all packages, except those of SharpSticks | You |
 | `SharpSticks.Packages.props` | The versions of the SharpSticks packages | **SharpSticks.** Your changes here get lost |
@@ -210,6 +212,7 @@ What [the settings record](#the-settings-record) of a modifier needs, this one n
 | Member | When it is called | What it has to do |
 | --- | --- | --- |
 | `void FillOutputs(ICollection<OutputButtonBinding> outputs)` | Before the start | Add every output button that the step can press or release. If you have a step as a setting, call its `FillOutputs` too. Leave it empty if there are none |
+| `void FillTargets(ICollection<ButtonTarget> targets)` | Before the start | Only needed for a setting of the type `ButtonTarget`, which can also be a key or an [output](#outputs) of an extension: add it here. Otherwise leave the method out |
 | `IRuntimeMacroAction CreateRuntimeAction(IRuntimeContext runtimeContext)` | Once per place, at the start | Look up what the step needs, and create the runtime object. Throw an exception if something is missing |
 
 What `runtimeContext` offers there:
@@ -217,6 +220,7 @@ What `runtimeContext` offers there:
 | Member | What for |
 | --- | --- |
 | `runtimeContext.TryGetOutputStateIndex(button)` | The index of an output button, which pressing it needs. `null` if `FillOutputs` didn't name it |
+| `runtimeContext.TryGetTargetStateIndex(target)` | The same for what `FillTargets` named |
 | `runtimeContext.InputSynthesizer` | Presses keys and mouse buttons, moves the mouse and scrolls. It can be `null`, for example in a test that doesn't set it |
 | `runtimeContext.ResolveLayer(mode)` | The number of a mode, for `ActivateLayer` and `DeactivateLayer`, which you can call while the step runs |
 
@@ -334,6 +338,77 @@ Fine axis routes, absolute-to-relative routes, the levers of a blend and modifie
 
 Inversion and deadzone belong to the route and not to the source. In code, a route gets its own with `new ComputedAxisBinding { Source = …, Invert = true, Deadzone = 0.1 }`.
 
+### Data from outside
+
+A computed source can also bring in something that no input has: what a game reports, a file, a message from the network. In the editor, a button of that kind is a state like all others. "Add from extension" in the tab "States" makes one.
+
+Its settings are as above, but `FillDevices` has nothing to do. The runtime object also implements `IOutsideRuntimeSource`, which has three members:
+
+| Member | What it is |
+| --- | --- |
+| `bool IsAvailable` | Whether there is data now. Asked in every frame, before `GetValue` or `IsPressed`, which aren't called without data |
+| `string? Problem` | Why there is none, as a sentence for the user, such as "The game isn't running." The editor shows it with the source. `null` if nothing is wrong. You can leave it out |
+| `void Dispose()` | Called once, when the profile ends or goes on with changed settings. A pause doesn't end it |
+
+This is `Extensions/WordInFile.cs`, a button that follows a text file:
+
+```csharp
+{{file:WordInFile.cs}}
+```
+
+- **Never wait in a frame.** Read on a thread of your own, keep the last value in a field, and let `IsAvailable`, `GetValue` and `IsPressed` only return what is there. `Problem` is asked for from another thread, about once a second.
+- **Call `Set` of `context.OutsideSignal` after each change.** Without it, the change is only seen with the next movement of an input. You can call it from any thread and as often as you like, also after the end.
+- **If `context.OutsideSignal` is `null`, open nothing.** The editor is only trying out your class then, and it counts as without data. While the editor watches a profile that doesn't run, the signal is there, so that you see the real values.
+- **Without data, everything is let go**, as when a stick is unplugged: the button is released, the axis is at rest, and a macro runs the steps for the release. States made from it are off, also inverted ones. When the data is back, it counts at once.
+- **The new one opens before the old one closes.** When a changed profile is applied, both are there for a moment. If only one connection is possible, open it through `SharedConnections`, as described under [Outputs](#rules). Sources with equal settings already share one runtime object.
+
+If a source is only meant to choose something, add `[ChoosesOnly]` to its record. It can then switch modes and curves, but the profile check refuses it as the input of a route or a macro, also through a state, and for modes with steps for entering or leaving. That keeps a game from pressing buttons in itself, which some games don't allow.
+
+## Outputs
+
+An output is something that a profile can press and let go, as it does with a button of a virtual device or a key. Routes of buttons, zones of an axis and macros can use it. Think of a function of a device that a program can switch, or of a text that another program shows.
+
+In the editor, yours are in the list where you choose the output of a route, under "New, from extensions", with the buttons, the keys and the mouse. The settings appear below it. In a macro, a step can press it, release it, or do both, and **Settings** in its line shows the settings. Two places with the same settings are the same output.
+
+### Its two parts
+
+- **The settings**: a public `record` that derives from `ButtonTarget`. It is what a profile stores. It never changes.
+- **The runtime object**: implements `IButtonStateSink`. It is created when the profile starts, once for all places with the same settings, and does the work.
+
+This one writes into a file:
+
+```csharp
+{{file:StatusFile.cs}}
+```
+
+### The two methods
+
+| Member | When it is called | What it has to do |
+| --- | --- | --- |
+| `IButtonStateSink CreateRuntimeSink(IButtonSinkContext context)` of the settings | At the start of the profile, only if it really runs. For live values and previews in the editor it is never called | Create the runtime object. Open what it needs here, or later on your own thread |
+| `void SetButtonState(bool pressed)` of the runtime object | Only when the state changes | Pass the state on. `true` is pressed |
+
+If the runtime object has something to close, it also implements `IDisposable`.
+
+### Rules
+
+- **Don't wait in `SetButtonState`.** All routes would stand still. If a device or a file can be slow, let a thread of your own write the newest state, as above. Create no objects there and don't throw.
+- **Letting go and closing are two things.** At the end of a profile, and when it is paused, SharpSticks calls `SetButtonState(false)` for everything that is held. `Dispose` comes after that. It changes nothing, but it waits until the last state has arrived.
+- **Expect `SetButtonState(false)` without a `true` before it.** If a profile crashed, SharpSticks creates your object once more, lets go of the output and closes it again. It waits 2 seconds at most.
+- **While a profile is paused, write nothing**, also not when a device is plugged in again. Another profile may use the device then.
+- **With each Apply, the new version is created before the old one is closed.** What both hold with the same settings stays pressed. Everything else is let go first.
+- **Open a device once.** Several outputs can belong to the same one, and so can those of the old and the new version. `SharedConnections` does the counting: keep one in a `static readonly` field, call `Open(key)`, use its `Value`, and dispose what you got in your own `Dispose`. The device is closed when the last one is done.
+
+- **If it can't work, say why.** When the runtime object also implements `IReportsProblem`, the editor shows its `Problem` with the output while the profile runs, such as "The stick isn't connected."
+
+### The same thing as an input and an output
+
+A device can have a state that a program can both set and read, such as a shift of a stick. Then write an output that sets it and a computed source that reads it, and let both open the device through the same `SharedConnections`.
+
+A route that sets what it reads would keep itself going. So that SharpSticks can find that, both records implement `INamesOutsideState`, and their `OutsideState` gives the state the same name, with the device in it, such as `$"Shift {Number} of {Stick}"`. Put `[ConfigIgnore]` on that property, because it is no setting. The profile check then refuses such a route, also if the way back leads through other states or a macro. If it leads through a mode, it is only a warning.
+
+A macro step of your own can press such an output too, with a setting of the type `ButtonTarget`. See `FillTargets` in [Macro steps](#macro-steps).
+
 ## Settings
 
 These chapters are about the settings of anything you write here.
@@ -444,6 +519,12 @@ And a macro step:
 }
 ```
 
+An output is the `target` of a route or of a zone, with the kind `custom` too. In a macro, the kinds are `pressCustom` and `releaseCustom`:
+
+```json
+{ "kind": "custom", "type": "{{prefix}}.statusFile", "package": "{{id}}", "values": { "filePath": "C:\\Stream\\weapons.txt", "whenOn": "armed" } }
+```
+
 A computed source has its own entry under `computed`, with an id that you choose. Its settings are under `settings` instead of `values`. Routes name the id as their source, here with the axis inverted. These are the two parts of a profile that belong to it:
 
 ```json
@@ -475,7 +556,7 @@ A computed source has its own entry under `computed`, with an id that you choose
 - The names are those of the properties, with a small first letter. A `TimeSpan` is a number of milliseconds, and its name ends in `Ms`: `Delay` becomes `delayMs`.
 - Settings that are left out keep their default. A name that the class doesn't have is an error.
 - Devices are stored by the name they have in the profile, never by number.
-- If the class isn't there, the app keeps the entry, reports `modifier.custom.unknown`, `action.custom.unknown` or `source.custom.unknown`, and doesn't apply the profile.
+- If the class isn't there, the app keeps the entry, reports `modifier.custom.unknown`, `action.custom.unknown`, `source.custom.unknown` or `target.custom.unknown`, and doesn't apply the profile.
 - `sharpsticks check <file>` lists the problems of a profile without running it. It builds your classes for that if the profile uses them.
 
 ## The list of your classes
@@ -524,7 +605,7 @@ The app can also make an extension from a single `.cs` file with such classes, i
 - While the editor is open, saving a file builds again, and errors show up at the top. The new code isn't used yet: click **Reload extensions** for that. The editor then has the new classes and settings, and its graphs start over.
 - A profile gets the new code with the next **Apply** or start after that. One that runs isn't touched before.
 - The graph of a modifier in the editor uses one object of your class for as long as it is shown. So you can see what the modifier remembers: move the input in the graph, and its other inputs below it.
-- What your code writes with `Console.WriteLine` while the editor uses it is in **Extension output**, below the list of problems. An exception is in that list, with the line in your code.
+- What your code writes with `Console.WriteLine` while the editor uses it is in **Messages of extensions**, below the list of problems. An exception is in that list, with the line in your code.
 - To draw the curve, the editor calls `Apply` with `ApplyMode.Peek`, which must not change anything the modifier remembers. The base class `StatefulRuntimeInputModifier` takes care of that. Pass the mode on to modifiers inside yours.
 - Compiler errors appear in the editor, with file and line. They never stop a profile that is running.
 
@@ -580,6 +661,12 @@ And for one that is a button, `Tests/BothPressedTests.cs`:
 - The source takes the place of the stick's axis or button: `RouteTo` makes the route right from it.
 - Its inputs are those of the fake stick. Process a first frame before you press a button, so that the time of the ramp starts at a known moment.
 
+A source with data from outside is tested with something the test can write itself. This is `Tests/WordInFileTests.cs`:
+
+```csharp
+{{file:WordInFileTests.cs}}
+```
+
 What the fakes offer:
 
 | Member | What it does |
@@ -607,6 +694,12 @@ And for a macro that waits:
 {{file:RandomWaitTests.cs}}
 ```
 
+And for an output:
+
+```csharp
+{{file:StatusFileTests.cs}}
+```
+
 More examples are in the [tests of SharpSticks](https://github.com/RobertGiesecke/sharpsticks/tree/main/src/Tests).
 
 ## What you can't write
@@ -615,7 +708,8 @@ More examples are in the [tests of SharpSticks](https://github.com/RobertGieseck
 | --- | --- |
 | Button modifiers, such as a long press | Not yet. With `[DeriveConfig]`, they are the compiler error `STICKS022` |
 | Conditions | Not planned |
-| Support for other devices, and other sources with data from outside, such as a head tracker or a game | Not planned. A source that isn't a computed one is the compiler error `STICKS022` too |
+| Outputs for a value that isn't just on or off, such as a colour or an axis | Not yet |
+| Support for other devices | Not planned. What another device or a game reports can come in through a computed source, see [Data from outside](#data-from-outside). A source that isn't a computed one is the compiler error `STICKS022` too |
 
 ## Other packages
 
@@ -673,9 +767,11 @@ Whoever adds your package to a profile is asked once on each PC whether it may r
 | "Packages to allow" in the editor | The profile uses a package that you haven't allowed on this PC. Click it for the list |
 | "Ambiguous project name" while packing | The `PackageId` was given on the command line. It belongs into `Extensions/Extensions.csproj` |
 | "This version was packed before" | Set a new `Version` in `Extensions/Extensions.csproj` |
-| `modifier.custom.unknown`, `action.custom.unknown` or `source.custom.unknown` | The profile names a class that isn't there, or one of another kind, such as a modifier where a macro step belongs |
+| `modifier.custom.unknown`, `action.custom.unknown`, `source.custom.unknown` or `target.custom.unknown` | The profile names a class that isn't there, or one of another kind, such as a modifier where a macro step belongs |
 | `computed.unknown` | A route names an id that isn't under `computed` |
 | `computed.output` | The computed source is an axis where a button is needed, or the other way round |
+| `choosing-only.route` or `choosing-only.mode` | A source with `[ChoosesOnly]` is the input of a route or a macro, or it switches a mode that has steps. Choose another input, or a mode without steps |
+| `outside.loop` | A route or macro sets a state of an extension that it also reads. Read or set another state in one of the two places |
 | `computed.cycle` | Computed sources read each other in a circle. The message names them in order. One of them has to read something else |
 | `STICKS037` | The name in `[DeriveConfig]` is one that profiles use for their own states: `axisZone`, `program` or `buttonState`. Put your own prefix before it |
 | A setting is refused with `value.range` | It is outside the range of its attribute |

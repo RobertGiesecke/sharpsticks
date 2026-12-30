@@ -267,6 +267,7 @@ internal static class Program
 		{
 			// A uinput device is gone with the process that had it.
 			ReleaseButtons = OperatingSystem.IsWindows() ? ids => ButtonRelease.InChildAsync(executable, ids) : null,
+			ReleaseExtensions = OutputRelease.RunAsync,
 		};
 
 		using var address = options.HasEditor ? new EditorAddress(EditorAddress.PathOf(EditorAddress.App)) : null;

@@ -179,7 +179,7 @@ public sealed record ExtensionFileCheck(string? Problem, string Version, bool Is
 }
 
 /// <summary>A class that the app adds to the user's code.</summary>
-/// <param name="Kind">"modifier", "macroAction", "axisSource" or "buttonSource".</param>
+/// <param name="Kind">"modifier", "macroAction", "axisSource", "buttonSource" or "output".</param>
 /// <param name="Name">As typed. The app makes the name of a class from it.</param>
 public sealed record NewClass(string Kind, string Name);
 

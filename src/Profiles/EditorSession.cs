@@ -368,7 +368,8 @@ public sealed partial class EditorSession(IProfileStore store, Func<string> toke
 	{
 	}
 
-	public const int ProtocolVersion = 2;
+	/// <summary>3: a message with live values can say what keeps a part of the profile from working, see <see cref="LiveProblemsReader"/>.</summary>
+	public const int ProtocolVersion = 3;
 
 	/// <summary>Longer requests are refused before they are read.</summary>
 	public const int MaxRequestBytes = 4 * 1024 * 1024;

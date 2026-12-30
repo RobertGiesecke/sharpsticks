@@ -121,10 +121,18 @@ internal sealed partial class ProfileSupervisor
 		lock (_KeptGate)
 		{
 			process.IsGone = true;
-			if (process.HasRun && !process.ReleasedEverything && ReleaseButtons is not null)
+			if (process.HasRun && !process.ReleasedEverything)
 			{
 				// It has ended without a word.
-				_Left = _Left.Union(process.Held);
+				if (ReleaseButtons is not null)
+				{
+					_Left = _Left.Union(process.Held);
+				}
+
+				if (ReleaseExtensions is { } release && process is { Program: { } program, WithExtensionOutputs: { IsEmpty: false } documents })
+				{
+					_ReleasingExtensions = [.._ReleasingExtensions.Where(static task => !task.IsCompleted), Task.Run(() => release(program, documents))];
+				}
 			}
 
 			_Kept = _Kept.RemoveAll(kept => kept.Process == process);
@@ -452,7 +460,7 @@ internal sealed partial class ProfileSupervisor
 		var state = FileState(file.Profile);
 		if (process.FileState != state)
 		{
-			process.Take(file.Profile.Document, file.Host.Kinds, state);
+			process.Take(file.Profile, file.Host.Kinds, state);
 		}
 	}
 

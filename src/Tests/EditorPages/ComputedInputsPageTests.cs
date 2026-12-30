@@ -261,7 +261,7 @@ public sealed class ComputedInputsPageTests
 	{
 		await using var page = await OpenAsync(_Ready);
 		await page.UntilAsync(() => ToFix(page) == "1 to fix");
-		Assert.Contains("not available", page.Text("main [data-route=lost]"), StringComparison.Ordinal);
+		Assert.Contains("missing", page.Text("main [data-route=lost]"), StringComparison.Ordinal);
 
 		await page.ClickAsync("#to-fix");
 		await page.ClickAsync(".row.problem");

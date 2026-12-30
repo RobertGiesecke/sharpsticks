@@ -144,9 +144,9 @@ internal sealed class RandomDocument(int seed)
 			_Kinds.Add($"{type.Name}.{chosen.TypeDiscriminator}");
 			result[ProfileJson.Discriminator] = (string)chosen.TypeDiscriminator!;
 			info = ProfileJsonContext.Default.Options.GetTypeInfo(chosen.DerivedType);
-			if (chosen.DerivedType == typeof(CustomModifierDto) || chosen.DerivedType == typeof(CustomActionDto))
+			if (chosen.DerivedType.IsAssignableTo(typeof(ICustomDto)))
 			{
-				var category = type == typeof(ModifierDto) ? CustomCategories.Modifier : CustomCategories.MacroAction;
+				var category = type == typeof(ModifierDto) ? CustomCategories.Modifier : chosen.DerivedType == typeof(CustomActionDto) ? CustomCategories.MacroAction : CustomCategories.Output;
 				var schema = One([.._Custom.Where(schema => schema.Category == category)]);
 				_Kinds.Add($"custom.{schema.Type}");
 				(result["type"], result["values"]) = (schema.Type, Values(schema, level, often));

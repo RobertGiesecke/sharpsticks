@@ -72,7 +72,7 @@ public abstract record CardSubject
 				return new Mode(place.Mode);
 			case EditorTab.Inputs or EditorTab.Outputs:
 				return (place.Tab == EditorTab.Outputs ? ControlsModel.Outputs(work) : ControlsModel.Inputs(work))
-					.FirstOrDefault(group => group.Id == place.Group)?.Lines.FirstOrDefault(line => line.Is(place.Origin))?.End;
+					.FirstOrDefault(group => group.Id == place.Group)?.Listed.FirstOrDefault(line => line.Is(place.Origin))?.End;
 			case EditorTab.Devices:
 				return place.Device is { } key ? new Device(key) : null;
 			default:
@@ -281,7 +281,7 @@ public sealed record CardFacts
 				return DevicesModel.MouseKey;
 			case ControlsModel.KeyboardGroup:
 				return DevicesModel.KeyboardKey;
-			case ComputedInputs.Group or States.Group:
+			case ComputedInputs.Group or States.Group or ControlsModel.ExtensionsGroup:
 				return null;
 		}
 
@@ -331,6 +331,9 @@ public sealed record CardFacts
 		}),
 	];
 
+	private static CardLine From(Workspace work, string type, string? package, CustomSchema? schema) =>
+		schema is null ? new("From", CustomText.Needs(work, type, package)) { Tone = "bad" } : new("From", CustomText.Origin(schema)) { Go = ToExtension(work, schema.Package) };
+
 	private static CardFacts? OfControl(Workspace work, Endpoint end)
 	{
 		if (ControlsModel.Find(work, end) is not { } spot)
@@ -344,6 +347,14 @@ public sealed record CardFacts
 		var hardware = spot.Origin;
 		var device = end.Group;
 		string? about = null;
+		CardLine? from = null;
+		if (end.Control is CustomButtonTargetDto custom)
+		{
+			var schema = work.Kinds.Find(custom.Type, custom.Package)?.Schema;
+			from = From(work, custom.Type, custom.Package, schema);
+			about = schema?.Description;
+			hardware = string.Empty;
+		}
 		if (spot.Group == ComputedInputs.Group)
 		{
 			var source = ComputedInputs.Find(document, spot.Origin);
@@ -398,7 +409,7 @@ public sealed record CardFacts
 			Go = new(place),
 			Lines =
 			[
-				..spot.Group == States.Group ? [new CardLine("State", hardware)] : new CardLine[]
+				..from is not null ? [from] : spot.Group == States.Group ? [new CardLine("State", hardware)] : new CardLine[]
 				{
 					new("Device", device) { Go = key is null ? null : ToDevice(work, key), More = key is null ? null : new CardSubject.Device(key) },
 				},
@@ -590,9 +601,10 @@ public sealed record CardFacts
 					CustomCategories.Source => "Custom input",
 					CustomCategories.Modifier => "Custom modifier",
 					CustomCategories.MacroAction => "Custom step",
+					CustomCategories.Output => "Custom output",
 					_ => "Custom type",
 				}),
-				schema is null ? new("From", CustomText.Needs(work, type, package)) { Tone = "bad" } : new("From", CustomText.Origin(schema)) { Go = ToExtension(work, schema.Package) },
+				From(work, type, package, schema),
 				..schema?.Properties.OrEmpty() is { IsEmpty: false } settings ? [new CardLine("Settings", string.Join(", ", settings.Select(CustomText.Label)))] : Array.Empty<CardLine>(),
 			],
 		};

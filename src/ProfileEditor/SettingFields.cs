@@ -192,7 +192,7 @@ public static class SettingFields
 		Key<AxisTargetDto>(nameof(AxisTargetDto.Output)), Key<AxisTargetDto>(nameof(AxisTargetDto.Axis)),
 		Key<OutputButtonTargetDto>(nameof(OutputButtonTargetDto.Output)), Key<OutputButtonTargetDto>(nameof(OutputButtonTargetDto.Button)),
 		Key<KeyTargetDto>(nameof(KeyTargetDto.Key)), Key<MouseButtonTargetDto>(nameof(MouseButtonTargetDto.Button)),
-		Key<ScrollTargetDto>(nameof(ScrollTargetDto.Direction)), Key<UnsupportedButtonTargetDto>(nameof(UnsupportedButtonTargetDto.Description)),
+		Key<ScrollTargetDto>(nameof(ScrollTargetDto.Direction)), Key<CustomButtonTargetDto>(nameof(CustomButtonTargetDto.Type)), Key<CustomButtonTargetDto>(nameof(CustomButtonTargetDto.Package)), Key<UnsupportedButtonTargetDto>(nameof(UnsupportedButtonTargetDto.Description)),
 		Key<CurveReferenceDto>(nameof(CurveReferenceDto.Curve)),
 	];
 

@@ -40,9 +40,13 @@ public sealed class ProfileListPageTests
 	}
 
 	[Fact]
-	public async Task ANewProfile_HasTheDevices_AndNoRoutes()
+	public async Task ANewProfile_HasTheDevices_AndNeitherRoutesNorNamesOfOutputs()
 	{
-		await using var page = await EditorPage.OpenAsync(Flight);
+		var paused = ImmutableSortedDictionary<string, PausedAxisDto>.Empty.Add("z", new() { Output = BlockedAxisBehavior.Keep });
+		await using var page = await EditorPage.OpenAsync(Flight with
+		{
+			Outputs = Flight.Outputs!.ToImmutableSortedDictionary(static output => output.Key, output => output.Value with { WhilePaused = paused }),
+		});
 
 		var id = await MakeAsync(page, "../../CON");
 
@@ -50,7 +54,12 @@ public sealed class ProfileListPageTests
 		Assert.NotEqual("flight", id);
 		Assert.Equal(("../../CON", true), (made.Name, made.Routes is null or { IsEmpty: true }));
 		Assert.Equal(Flight.Devices!.Keys, made.Devices!.Keys);
-		Assert.Equal(Flight.Outputs!.Keys, made.Outputs!.Keys);
+		Assert.Equal(Flight.Devices!["left"].Buttons?.Count, made.Devices["left"].Buttons?.Count);
+		// What the outputs are called is about the other game.
+		Assert.Equal(Flight.Outputs!.Select(static output => (output.Key, output.Value.DeviceId, output.Value.Name, output.Value.ButtonCount)),
+			made.Outputs!.Select(static output => (output.Key, output.Value.DeviceId, output.Value.Name, output.Value.ButtonCount)));
+		Assert.All(made.Outputs!.Values, static output => Assert.Equal((null, null, null), (output.AxisNames, output.ButtonNames, output.WhilePaused)));
+		Assert.NotNull(page.Host.Stored("flight").Outputs!["vjoy"].AxisNames);
 		Assert.True(page.One("#tab-routes").HasClass("on"));
 	}
 

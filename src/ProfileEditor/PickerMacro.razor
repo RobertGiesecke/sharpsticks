@@ -45,6 +45,8 @@
 			var step = steps[index];
 			var isUnsupported = step.Kind == ModeStepKind.Unsupported;
 			var isPress = step.Kind is ModeStepKind.Tap or ModeStepKind.Press or ModeStepKind.Release;
+			// What tells it from the others is at the end of its name, so nothing of that is cut off.
+			var isOfExtension = step.Actions[0] is PressCustomDto or ReleaseCustomDto;
 			<div class="pick-step" id="@StepId(isRelease, index)" data-about="@ModeSteps.About(Title(isRelease), index, step)" style="@(_Drag.Style(listNumber, index, steps.Length) is { Length: > 0 } own ? own : StepDrop.Style(StepDrop.Macro, listNumber, index, steps.Length))"
 			     @onpointerdown="args => OnStepDown(args, listNumber, index)">
 				@* mode-grip: the page keeps its own Alt+Down away from these. *@
@@ -73,14 +75,15 @@
 				}
 				else
 				{
-					<PickerButton Id="@($"{ListId(isRelease)}-{index}-what")" Action="Change step…" Class="@(isUnsupported ? "b pick-what bad" : isPress ? "b pick-what nm" : "b pick-what")" Disabled="ReadOnly"
-					              Title="@ModeSteps.ChangeHint(step)" Of="CardSubject.OfStep(names, step.Actions[0])" Page="() => Change(isRelease, index, step)">@(ModeSteps.Label(step) is var label && isPress && cuts[label] is { } cut ? cut.Marked(label, null) : @<text>@label</text>)</PickerButton>
+					<PickerButton Id="@($"{ListId(isRelease)}-{index}-what")" Action="Change step…" Class="@(isUnsupported ? "b pick-what bad" : isPress && !isOfExtension ? "b pick-what nm" : "b pick-what")" Disabled="ReadOnly"
+					              Title="@ModeSteps.ChangeHint(step)" Of="CardSubject.OfStep(names, step.Actions[0])" Page="() => Change(isRelease, index, step)">@(ModeSteps.Label(step) is var label && isPress && !isOfExtension && cuts[label] is { } cut ? cut.Marked(label, null) : @<text>@label</text>)</PickerButton>
 				}
 				<span @onpointerdown:stopPropagation="true"><ControlLink End="names.Target(step.Actions[0])" IsIcon="true"/></span>
 				@if (!ReadOnly)
 				{
 					<button class="q" title="Remove this step." aria-label="Remove step" @onclick="() => Edit(isRelease, list => list.RemoveAt(index))" @onpointerdown:stopPropagation="true">×</button>
 				}
+				<StepSettings Work="Work" Step="step" Id="@($"{ListId(isRelease)}-{index}-settings")" Place="new(Route.Id, isRelease ? StepsOf.Release : StepsOf.Press, ModeSteps.ActionOf(steps, index))"/>
 				@if (step.Actions[0] is ScrollDto scroll)
 				{
 					<div class="step-notches" @onpointerdown:stopPropagation="true"><ScrollNotches Id="@($"{StepId(isRelease, index)}-notches")" Label="@SettingFields.NotchesOfStep" Amount="scroll.Amount" Unit="scroll.Unit" ReadOnly="ReadOnly" OnDone="Work.EndStep"
@@ -166,10 +169,27 @@
 		Edit((document, macro) => With(macro, isRelease, change(Steps(document, macro, isRelease))), prepare, key);
 
 	private PickerPage Ask(bool isRelease) => PickerSteps.Ask(Work, $"{Title(isRelease)}: tap which output?", null,
-		picked => Edit(isRelease, list => list.Add(picked.Value), picked.Prepare));
+		picked =>
+		{
+			Edit(isRelease, list => list.Add(picked.Value), picked.Prepare);
+			ShowNew(isRelease, null);
+		});
+
+	/// <param name="index">Null for the last one.</param>
+	private void ShowNew(bool isRelease, int? index)
+	{
+		if (Work.Document.Routes.OrEmpty().FirstOrDefault(route => route.Id == Route.Id) is MacroRouteDto route)
+		{
+			CustomSteps.ShowNewOutput(Work, route.Id, isRelease ? StepsOf.Release : StepsOf.Press, index ?? Steps(Work.Document, route, isRelease).Length - 1);
+		}
+	}
 
 	private PickerPage Change(bool isRelease, int index, ModeStep step) => PickerSteps.Change(Work, step,
-		picked => Edit(isRelease, list => list.SetItem(index, picked.Value), picked.Prepare));
+		picked =>
+		{
+			Edit(isRelease, list => list.SetItem(index, picked.Value), picked.Prepare);
+			ShowNew(isRelease, index);
+		});
 
 	private void SetAction(bool isRelease, int index, string kind) =>
 		Edit(isRelease, list => list.SetItem(index, ModeSteps.WithKind(list[index], Enum.Parse<ModeStepKind>(kind))));

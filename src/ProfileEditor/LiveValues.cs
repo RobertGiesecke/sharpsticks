@@ -151,6 +151,7 @@ public sealed class LiveSample
 	{
 		HeldControlKind.OutputButton => new OutputButtonTargetDto { Output = layout.Outputs[held.Output], Button = held.Number },
 		HeldControlKind.Key => new KeyTargetDto { Key = new(held.Number) },
+		HeldControlKind.ExtensionOutput => layout.Targets[held.Number],
 		_ when (InputSynthesis.Mouse.OutputMouseButton)held.Number is var button && Enum.IsDefined(button) => new MouseButtonTargetDto { Button = button },
 		_ => null,
 	};
@@ -468,6 +469,9 @@ public sealed class LiveValues : IDisposable
 	/// <summary>What the devices report, for as long as somebody has asked with <see cref="ShowControls"/>.</summary>
 	public LiveControls Controls { get; }
 
+	/// <summary>What keeps parts of the profile from working, for as long as anything is asked for.</summary>
+	public LiveProblems Problems { get; } = new();
+
 	/// <summary>There are controls that weren't reported before, or another one moved last (then it is true).</summary>
 	public event Action<bool>? ControlsChanged;
 
@@ -644,6 +648,7 @@ public sealed class LiveValues : IDisposable
 	{
 		_Samples.Clear();
 		Controls.Reset(Collect);
+		Problems.Clear(Collect);
 		LookForUnreadable();
 		IsWatch = false;
 		SetMode(null);
@@ -839,6 +844,15 @@ public sealed class LiveValues : IDisposable
 				case LiveMessageKind.Controls when LiveControlsReader.TryRead(layout, message, out var controls):
 					OnControls(layout, controls);
 					return;
+				case LiveMessageKind.Problems when LiveProblemsReader.TryRead(message, out var problems):
+					// Not IsCurrent, which forgets what is old: that waits for the values, so that nothing is drawn without any.
+					if ((!_IsStopped || layout.IsWatch) && (layout.Revision == _Shown.Revision || layout.Revision == _Old?.Revision))
+					{
+						Problems.Read(problems, _Collect);
+						Draw();
+					}
+
+					return;
 				case LiveMessageKind.Mode when LiveMessage.TryReadMode(layout, message, out var change):
 					if (!_IsStopped || layout.IsWatch)
 					{
@@ -860,6 +874,11 @@ public sealed class LiveValues : IDisposable
 		if (Work is { } work && ProfileIds.Comparer.Equals(layout.Profile, work.ProfileId) && layout.Branch == Branch && !(layout.Number < _Layout?.Number))
 		{
 			_Layout = layout;
+			if (!layout.HasProblems)
+			{
+				Problems.Clear(_Collect);
+				Draw();
+			}
 		}
 	}
 

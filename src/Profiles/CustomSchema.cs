@@ -18,8 +18,14 @@ public static class CustomCategories
 	/// </summary>
 	public const string Source = "source";
 
+	/// <summary>
+	/// A <see cref="ButtonTarget"/>, stored as <see cref="CustomButtonTargetDto"/>, and in a macro as
+	/// <see cref="PressCustomDto"/> and <see cref="ReleaseCustomDto"/>.
+	/// </summary>
+	public const string Output = "output";
+
 	//TODO: IButtonModifier, once button routes have a modifier and it can ask the runtime to be called again
-	// without a change of input. Sources that bring data from outside, once there are device types for them.
+	// without a change of input.
 }
 
 /// <summary>What a custom source gives.</summary>
@@ -127,6 +133,12 @@ public sealed record CustomSchema
 	/// <summary>Only for an axis: it goes from -1 to 1 and rests in the middle. Otherwise from 0 to 1.</summary>
 	public bool Centered { get; init; }
 
+	/// <summary>What the code calls the class, with its namespace. Null from an older package.</summary>
+	public string? Code { get; init; }
+
+	/// <summary>From <see cref="ChoosesOnlyAttribute"/>. Not written if it isn't, so an older package has none.</summary>
+	public bool ChoosesOnly { get; init; }
+
 	public required ImmutableArray<CustomSettingSchema> Properties { get; init; }
 
 	public CustomSettingSchema? Find(string name)
@@ -156,6 +168,13 @@ public sealed record CustomSchema
 			writer.WriteBoolean("centered", Centered);
 		}
 
+		WriteOptional(writer, "code", Code);
+
+		if (ChoosesOnly)
+		{
+			writer.WriteBoolean("choosesOnly", true);
+		}
+
 		writer.WriteStartArray("properties");
 		foreach (var property in Properties.OrEmpty())
 		{
@@ -181,6 +200,8 @@ public sealed record CustomSchema
 				Description = Text(json, "description"),
 				Output = Text(json, "output"),
 				Centered = json.TryGetProperty("centered", out var centered) && centered.GetBoolean(),
+				Code = Text(json, "code"),
+				ChoosesOnly = json.TryGetProperty("choosesOnly", out var choosesOnly) && choosesOnly.GetBoolean(),
 				Properties = [..json.GetProperty("properties").EnumerateArray().Select(CustomSettingSchema.Read)],
 			};
 		}
@@ -239,6 +260,15 @@ public sealed record CustomSettingSchema
 	/// <summary>The names an enum has.</summary>
 	public ImmutableArray<string> Options { get; init; } = [];
 
+	/// <summary>What the code calls the enum, with its namespace. Null from an older package.</summary>
+	public string? Code { get; init; }
+
+	/// <summary>What the code calls <see cref="Options"/>, in their order. Empty if they only begin with a capital letter there.</summary>
+	public ImmutableArray<string> OptionCodes { get; init; } = [];
+
+	/// <summary>What the code calls the property. Null if it only begins with a capital letter there.</summary>
+	public string? PropertyCode { get; init; }
+
 	/// <summary>The only values of <c>kind</c> that an object can have here. Empty: all.</summary>
 	public ImmutableArray<string> Accepts { get; init; } = [];
 
@@ -281,6 +311,9 @@ public sealed record CustomSettingSchema
 		WriteNumber("max", Max);
 		WriteNumber("step", Step);
 		WriteList("options", Options);
+		CustomSchema.WriteOptional(writer, "code", Code);
+		WriteList("optionCodes", OptionCodes);
+		CustomSchema.WriteOptional(writer, "propertyCode", PropertyCode);
 		WriteList("accepts", Accepts);
 		if (MouseMode is { } mode)
 		{
@@ -344,6 +377,9 @@ public sealed record CustomSettingSchema
 			Max = Number("max"),
 			Step = Number("step"),
 			Options = Texts("options"),
+			Code = CustomSchema.Text(json, "code"),
+			OptionCodes = Texts("optionCodes"),
+			PropertyCode = CustomSchema.Text(json, "propertyCode"),
 			Accepts = Texts("accepts"),
 			MouseMode = Enum.TryParse<MouseAxisMode>(CustomSchema.Text(json, "mouseMode"), ignoreCase: true, out var mode) ? mode : null,
 			Device = CustomSchema.Text(json, "device"),

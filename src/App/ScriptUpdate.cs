@@ -14,7 +14,6 @@ namespace SharpSticks.App;
 /// <param name="own">The version of this app's own packages. A script gets no other, so that the script and the app agree.</param>
 internal sealed partial class ScriptUpdater(string packages, string own)
 {
-	private const string Prefix = "SharpSticks.";
 	private const string UpdateCode = "script.update";
 
 	/// <summary>Where NuGet keeps the packages of this user.</summary>
@@ -143,9 +142,13 @@ internal sealed partial class ScriptUpdater(string packages, string own)
 		{
 			if (Package().Match(line.Text) is { Success: true } package)
 			{
-				names.Add(package.Groups["id"].Value);
+				// An extension with such a name has versions of its own.
+				if (LibraryPackages.Has(package.Groups["id"].Value))
+				{
+					names.Add(package.Groups["id"].Value);
+				}
 			}
-			else if (AnyPackage().IsMatch(line.Text))
+			else if (AnyPackage().Match(line.Text) is { Success: true } any && LibraryPackages.Has(any.Groups["id"].Value))
 			{
 				// Without a version here, such as with a Directory.Packages.props. That file isn't ours to change.
 				return null;
@@ -231,10 +234,10 @@ internal sealed partial class ScriptUpdater(string packages, string own)
 	{
 		if (Package().Match(line) is { Success: true } package)
 		{
-			return IsVersion(package, version) ? null : package.Groups["id"].Value;
+			return package.Groups["id"].Value is var id && LibraryPackages.Has(id) && !IsVersion(package, version) ? id : null;
 		}
 
-		return ProjectPackage(script, line) is { Id: var id } && has(id, version) ? id : null;
+		return ProjectPackage(script, line) is { Id: var name } && has(name, version) ? name : null;
 	}
 
 	/// <summary>What a project of the library would be called as a package. Null for any other line.</summary>
@@ -255,7 +258,7 @@ internal sealed partial class ScriptUpdater(string packages, string own)
 		// A project of the user can have the same name, such as Shared. The library's projects are next to its Console.
 		return File.Exists(path)
 		       && Path.GetDirectoryName(Path.GetDirectoryName(path)) is { } source && File.Exists(Path.Combine(source, "Console", "Console.csproj"))
-			? new(Prefix + Path.GetFileNameWithoutExtension(path), path)
+			? new(LibraryPackages.Prefix + Path.GetFileNameWithoutExtension(path), path)
 			: null;
 	}
 
@@ -287,7 +290,7 @@ internal sealed partial class ScriptUpdater(string packages, string own)
 	[GeneratedRegex(@"^\s*#:package\s+(?<id>SharpSticks\.[\w.-]+)\s*@\s*(?<version>\S+)\s*$", RegexOptions.IgnoreCase)]
 	private static partial Regex Package();
 
-	[GeneratedRegex(@"^\s*#:package\s+SharpSticks\.", RegexOptions.IgnoreCase)]
+	[GeneratedRegex(@"^\s*#:package\s+(?<id>SharpSticks\.[\w.-]+)", RegexOptions.IgnoreCase)]
 	private static partial Regex AnyPackage();
 
 	[GeneratedRegex(@"^\s*#:property\s+" + ScriptPackages.SourcesProperty + @"\s*=\s*(?<value>.*?)\s*$", RegexOptions.IgnoreCase)]

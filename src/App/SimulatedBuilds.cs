@@ -11,6 +11,7 @@ namespace SharpSticks.App;
 /// the setting at that path. With <c>"newer": "building"</c>, <c>"ready"</c> or <c>"failed"</c>, files were saved
 /// since the code was loaded. With <c>"throws": { "message": "", "file": "", "line": 1 }</c>, a modifier throws in its
 /// first step, and so do a computed input and a macro step. The lines in <c>"writes": []</c> go to the console when one is opened.
+/// With <c>"noData": { "gear": "The game isn't running." }</c>, the computed input <c>gear</c> has no data and says why.
 /// </summary>
 internal sealed partial class SimulatedBuilds : ICustomBuilds, IDisposable
 {
@@ -65,6 +66,20 @@ internal sealed partial class SimulatedBuilds : ICustomBuilds, IDisposable
 
 		using var document = JsonDocument.Parse(File.ReadAllText(path));
 		return CustomKinds.ReadSchemas(document.RootElement.GetProperty("kinds"));
+	}
+
+	/// <summary>The computed inputs without data, by their ids, and what they say about it. Read anew each time.</summary>
+	public static ImmutableDictionary<string, string> NoDataFromEnvironment()
+	{
+		if (Environment.GetEnvironmentVariable(Variable) is not { Length: > 0 } path)
+		{
+			return [];
+		}
+
+		using var document = JsonDocument.Parse(File.ReadAllText(path));
+		return document.RootElement.TryGetProperty("noData", out var all)
+			? all.EnumerateObject().ToImmutableDictionary(static entry => entry.Name, static entry => entry.Value.GetString()!)
+			: [];
 	}
 
 	public CustomBuildState Get(LoadedProfile profile, bool retry = false)

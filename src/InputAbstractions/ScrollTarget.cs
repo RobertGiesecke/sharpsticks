@@ -1,4 +1,4 @@
-﻿using SharpSticks.InputSynthesis.Mouse;
+using SharpSticks.InputSynthesis.Mouse;
 
 namespace SharpSticks.InputAbstractions;
 
@@ -20,6 +20,8 @@ public sealed record ScrollTarget : ButtonTarget
 		var (axis, amount) = ScrollDirectionMap.Resolve(direction, magnitude);
 		return new() { Axis = axis, Amount = amount, Unit = unit };
 	}
+
+	internal override bool IsOfExtension => false;
 
 	public override IButtonStateSink CreateRuntimeSink(IButtonSinkContext context) =>
 		new ScrollSink(RequireSynthesizer(context), Axis, Amount, Unit);

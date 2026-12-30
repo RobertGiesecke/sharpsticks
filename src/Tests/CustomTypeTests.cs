@@ -677,6 +677,8 @@ public sealed class CustomTypeTests
 		Assert.NotNull(schema.Find("oldName"));
 		Assert.Equal(["off", "veryStrong"], schema.Find("strength")!.Options);
 		Assert.Equal("\"veryStrong\"", schema.Find("strength")!.DefaultJson);
+		// For the export, which has to write the names of the code.
+		Assert.Equal(("SharpSticks.Tests.CustomTypeTests.Everything", "SharpSticks.Tests.CustomTypeTests.Strength", "Renamed", null), (schema.Code, schema.Find("strength")!.Code, schema.Find("oldName")!.PropertyCode, schema.Find("ratio")!.PropertyCode));
 		Assert.Equal("250", schema.Find("delayMs")!.DefaultJson);
 		Assert.Equal("output", schema.Find("outputButton")!.Device);
 		Assert.Equal(MouseAxisMode.Delta, schema.Find("movement")!.MouseMode);

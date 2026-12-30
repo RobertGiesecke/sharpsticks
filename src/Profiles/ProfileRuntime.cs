@@ -144,6 +144,9 @@ public sealed class ProfileRuntime<TInputDevice, TOutputDevice> : IDisposable
 	/// <summary>The ids of the profile's outputs by the number of their device. Only live values need them.</summary>
 	internal ImmutableDictionary<uint, string> OutputIds { get; init; } = ImmutableDictionary<uint, string>.Empty;
 
+	/// <inheritdoc cref="CompiledProfile.ExtensionTargets"/>
+	internal ImmutableDictionary<ButtonTarget, CustomButtonTargetDto> ExtensionTargets { get; init; } = ImmutableDictionary<ButtonTarget, CustomButtonTargetDto>.Empty;
+
 	/// <inheritdoc cref="CompiledProfile.HandoverNames"/>
 	internal HandoverNames? HandoverNames { get; init; }
 
@@ -229,6 +232,7 @@ public sealed class ProfileRuntime<TInputDevice, TOutputDevice> : IDisposable
 			Unused = _Unused,
 			ComputedSources = ComputedSources,
 			Outputs = OutputIds,
+			ExtensionTargets = ExtensionTargets,
 		};
 	}
 
@@ -435,7 +439,8 @@ public static class ProfileRuntime
 	{
 		var deviceIds = DeviceMatching.AssignIds(profile.Devices, DeviceMatching.CurrentPlatform);
 		var isTunable = settings?.EnableLiveTuning ?? false;
-		var compiled = ProfileCompiler.Compile(profile, deviceIds, customTypes, isTunable);
+		var isWatch = typeof(TOutputDevice) == typeof(WatchOutputDevice);
+		var compiled = ProfileCompiler.Compile(profile, deviceIds, customTypes, isTunable, isWatch);
 
 		using var connected = inputs.EnumerateConnectedInputDevices();
 		var connectedIds = connected.Select(static device => device.DeviceId).ToHashSet();
@@ -444,7 +449,6 @@ public static class ProfileRuntime
 
 		// Kept away from the runtime, which would close them. Its loop shouldn't wake up for them either.
 		var usedIds = compiled.UsedDevices.Select(alias => deviceIds[alias]).ToHashSet();
-		var isWatch = typeof(TOutputDevice) == typeof(WatchOutputDevice);
 		var unusedStates = compiled.UnusedStates;
 		if (isWatch)
 		{
@@ -491,6 +495,7 @@ public static class ProfileRuntime
 		})
 		{
 			ComputedSources = compiled.ComputedSources,
+			ExtensionTargets = compiled.ExtensionTargets,
 			// Two outputs can't have the same device.
 			OutputIds = (profile.Document.Outputs ?? ImmutableSortedDictionary<string, OutputDto>.Empty)
 				.DistinctBy(static output => output.Value.DeviceId).ToImmutableDictionary(static output => output.Value.DeviceId, static output => output.Key),
@@ -517,6 +522,8 @@ public static class ProfileRuntime
 			OutputDeviceFactory = kept?.Devices ?? outputs,
 			DeviceOwnership = kept is not null ? DeviceOwnership.Caller : DeviceOwnership.Runtime,
 			KeepOutputValues = settings?.KeepOutputValues ?? false,
+			// Whoever only watches must not touch their devices.
+			OpensExtensionOutputs = !isWatch,
 			EnableLiveTuning = isTunable,
 			InputSynthesizer = heldInputs,
 			// Linux needs permissions for it, which not every profile should ask for.

@@ -77,7 +77,7 @@ public static class ModeSteps
 	}
 
 	/// <summary>Press, a short wait, and release of the same output are one step.</summary>
-	private static bool IsTap(ImmutableArray<MacroActionDto> list, int index) => index + 2 < list.Length
+	internal static bool IsTap(ImmutableArray<MacroActionDto> list, int index) => index + 2 < list.Length
 		&& list[index + 1] is WaitDto { DurationMs: <= LongestTapMs }
 		&& Pair(list[index]) is var (press, release)
 		&& Equals(list[index], press)
@@ -135,6 +135,7 @@ public static class ModeSteps
 			KeyTargetDto key => new PressKeyDto { Key = key.Key },
 			MouseButtonTargetDto mouse => new PressMouseButtonDto { Button = mouse.Button },
 			ScrollTargetDto scroll => new ScrollDto { Direction = scroll.Direction, Amount = scroll.Amount, Unit = scroll.Unit },
+			CustomButtonTargetDto custom => new PressCustomDto { Type = custom.Type, Package = custom.Package, Values = custom.Values },
 			UnsupportedButtonTargetDto unsupported => new UnsupportedActionDto { Description = unsupported.Description, Reason = unsupported.Reason },
 			_ => throw new ArgumentException("Not an output.", nameof(target)),
 		};
@@ -202,6 +203,8 @@ public static class ModeSteps
 		ReleaseKeyDto release => (new PressKeyDto { Key = release.Key }, release),
 		PressMouseButtonDto press => (press, new ReleaseMouseButtonDto { Button = press.Button }),
 		ReleaseMouseButtonDto release => (new PressMouseButtonDto { Button = release.Button }, release),
+		PressCustomDto press => (press, new ReleaseCustomDto { Type = press.Type, Package = press.Package, Values = press.Values }),
+		ReleaseCustomDto release => (new PressCustomDto { Type = release.Type, Package = release.Package, Values = release.Values }, release),
 		_ => null,
 	};
 

@@ -1,0 +1,157 @@
+using System.Runtime.CompilerServices;
+
+namespace SharpSticks.OutputAbstractions;
+
+// Computed sources whose data comes from outside. They have a kind of their own among the computed slots, so a setup
+// without any pays nothing for them in a frame.
+public sealed partial class Runtime<TInputDevice, TOutputDevice>
+{
+	/// <summary>False in a preview: such a source gets no signal, and counts as one without data.</summary>
+	private readonly bool _OpensOutsideSources;
+
+	/// <summary>In the order in which they were made. Whoever builds the runtime has the same list, to close them if that fails.</summary>
+	private readonly List<IOutsideRuntimeSource> _OutsideSources;
+
+	/// <summary>Not null once a source has asked for it.</summary>
+	private OutsideSignal? _OutsideSignal;
+
+	/// <summary>Held while texts are asked for and while the sources are closed. The frame never takes it.</summary>
+	private readonly Lock _ProblemGate = new();
+
+	/// <summary>What can say why it doesn't work, with what it is in the setup.</summary>
+	private readonly ImmutableArray<(object Part, IReportsProblem Reporter)> _ProblemReporters;
+
+	private bool _AreReportersClosed;
+
+	/// <summary>Only for what is closed at the end, so nothing but a computed source gets it.</summary>
+	public OutsideSignal? OutsideSignal => _OpensOutsideSources && _ComputedInputs is not null
+		? _OutsideSignal ??= new(_ConditionChanged ??= new(false))
+		: null;
+
+	/// <summary>Remembers it for the end at once, before anything else can fail.</summary>
+	private IOutsideRuntimeSource? TakeOutside(object runtimeSource)
+	{
+		if (runtimeSource is not IOutsideRuntimeSource outside)
+		{
+			return null;
+		}
+
+		if (!_OutsideSources.Exists(known => ReferenceEquals(known, outside)))
+		{
+			_OutsideSources.Add(outside);
+		}
+
+		return outside;
+	}
+
+	/// <returns>False if it has lost its data. What reads it has to know that.</returns>
+	[MethodImpl(MethodImplOptions.NoInlining)]
+	private bool ResolveOutside(ref ComputedSlot slot, bool afterLoss)
+	{
+		if (_OpensOutsideSources && slot.Outside!.IsAvailable)
+		{
+			if (slot.Axis is not null && slot.Loss != 0)
+			{
+				slot.Loss = 0;
+				_RecoveringStates--;
+			}
+
+			ResolveCustom(ref slot, afterLoss);
+			return true;
+		}
+
+		// As with a lost device: released and at rest, unless the setup wants it to be unavailable.
+		var isNeutral = _LostIsNeutral;
+		if (slot.Axis is not null)
+		{
+			if (isNeutral && slot.Loss == 0)
+			{
+				slot.Loss = WasLost;
+				_RecoveringStates++;
+			}
+
+			_AxisValues[slot.Slot] = 0.0;
+			_AxisAvailable[slot.Slot] = isNeutral;
+			_AxisLost[slot.Slot] = isNeutral ? LossCause.Outside : LossCause.None;
+		}
+		else
+		{
+			if (isNeutral)
+			{
+				AfterLoss(ref slot, LossCause.Outside, false);
+			}
+
+			_ButtonsPressed[slot.Slot] = false;
+			_ButtonsAvailable[slot.Slot] = isNeutral;
+		}
+
+		return !isNeutral;
+	}
+
+	/// <summary>Everything that can say what keeps it from working. A further kind of parts only has to be added here.</summary>
+	private ImmutableArray<(object, IReportsProblem)> FindProblemReporters()
+	{
+		var reporters = ImmutableArray.CreateBuilder<(object, IReportsProblem)>();
+		for (var number = 0; number < _ComputedSlotBuilder!.Count; number++)
+		{
+			var slot = _ComputedSlotBuilder[number];
+			if (_ComputedSourceBuilder![number] is { } source && (slot.Axis as object ?? slot.Button) is IReportsProblem reporter)
+			{
+				reporters.Add((source, reporter));
+			}
+		}
+
+		if (_ExtensionOutputs is { } outputs)
+		{
+			reporters.AddRange(outputs.Reporters);
+		}
+
+		return reporters.ToImmutable();
+	}
+
+	bool ITraceableRuntime.HasProblemReporters => !_ProblemReporters.IsEmpty;
+
+	void ITraceableRuntime.ReadProblems(ICollection<PartProblem> problems)
+	{
+		if (_ProblemReporters.IsEmpty)
+		{
+			return;
+		}
+
+		lock (_ProblemGate)
+		{
+			if (_AreReportersClosed)
+			{
+				return;
+			}
+
+			foreach (var (part, reporter) in _ProblemReporters)
+			{
+				string? text;
+				try
+				{
+					text = reporter.Problem;
+				}
+				// It is somebody else's code, and what is wrong with it is just what the user wants to know.
+				catch (Exception exception)
+				{
+					text = exception.Message;
+				}
+
+				if (!string.IsNullOrWhiteSpace(text))
+				{
+					problems.Add(new(part, text));
+				}
+			}
+		}
+	}
+
+	private void CloseOutsideSources()
+	{
+		lock (_ProblemGate)
+		{
+			_AreReportersClosed = true;
+			RuntimeBuilder.CloseAll(_OutsideSources);
+		}
+	}
+}

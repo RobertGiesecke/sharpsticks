@@ -75,6 +75,19 @@ public sealed class TelemetryReporter : IDisposable
 
 	private bool _HasFrame;
 
+	/// <summary>Something in the runtime can say what keeps it from working.</summary>
+	private readonly bool _HasProblems;
+
+	/// <summary>When to ask for that again.</summary>
+	private long _ProblemsDue;
+
+	/// <summary>The next message with problems is sent even if there are none.</summary>
+	private bool _IsProblemsMessageDue;
+
+	// What was sent last, and the list for the next question. They change places, so asking makes no garbage.
+	private List<PartProblem> _Problems = [];
+	private List<PartProblem> _ProblemsNow = [];
+
 	/// <summary>
 	/// The last message showed a button as pressed that was already up again, because the press fell between
 	/// two messages. The next one takes it back, whether or not there is a new frame.
@@ -84,8 +97,10 @@ public sealed class TelemetryReporter : IDisposable
 	// The ids of the outputs that a macro can press buttons of.
 	private ImmutableArray<string> _HeldOutputs = [];
 
-	// By the number of a held button: the place of its output and its number there. -1 for one that the profile doesn't have.
-	private (int Output, int Button)[]? _HeldButtons;
+	private ImmutableArray<CustomButtonTargetDto> _HeldTargets = [];
+
+	// By the number of a held button. Null for one that the profile doesn't have.
+	private LiveHeldControl?[]? _HeldButtons;
 
 	// Filled for each macro, and then changes places with the list of the route.
 	private List<HeldControl> _HeldNow = [];
@@ -99,6 +114,7 @@ public sealed class TelemetryReporter : IDisposable
 	internal TelemetryReporter(ITraceableRuntime runtime, ImmutableArray<RouteOrigin> origins, TelemetrySink sink)
 	{
 		_RuntimeControls = runtime.Controls;
+		_HasProblems = runtime.HasProblemReporters;
 		_Runtime = runtime;
 		_Trace = runtime.EnableTrace();
 		_Frame = _Trace.CreateFrame();
@@ -129,6 +145,9 @@ public sealed class TelemetryReporter : IDisposable
 
 	/// <summary>The ids of the profile's outputs by the number of their device.</summary>
 	internal ImmutableDictionary<uint, string> Outputs { get; init; } = ImmutableDictionary<uint, string>.Empty;
+
+	/// <inheritdoc cref="CompiledProfile.ExtensionTargets"/>
+	internal ImmutableDictionary<ButtonTarget, CustomButtonTargetDto> ExtensionTargets { get; init; } = ImmutableDictionary<ButtonTarget, CustomButtonTargetDto>.Empty;
 
 	/// <summary>The profile's computed sources. Those that the runtime doesn't have are left out.</summary>
 	internal ImmutableArray<ComputedOrigin> ComputedSources { get; init; } = [];
@@ -227,9 +246,16 @@ public sealed class TelemetryReporter : IDisposable
 					}
 				}
 
+				var asksForProblems = _HasProblems && _Layout is not null;
+				if (asksForProblems && now >= _ProblemsDue)
+				{
+					_ProblemsDue = now + _Time.Frequency;
+					SendProblems();
+				}
+
 				// The next message can be due before this one is sent, and those two don't come with a frame.
 				var isPolling = _HasFrame && (_HasTaps || isLooking || _WatchesControls && _Controls!.HasReaders);
-				_Trace.Wait(_Frame, _NotBefore, needsFrame: !isPolling);
+				_Trace.Wait(_Frame, _NotBefore, needsFrame: !isPolling, until: asksForProblems ? _ProblemsDue : long.MaxValue);
 			}
 		}
 		catch (Exception exception)
@@ -270,13 +296,8 @@ public sealed class TelemetryReporter : IDisposable
 		if (_HeldButtons is null)
 		{
 			_HeldOutputs = [..Outputs.Values.Distinct().Order(StringComparer.Ordinal)];
-			_HeldButtons =
-			[
-				.._Runtime.OutputButtons.Select(button =>
-					button is OutputButtonBinding binding && Outputs.TryGetValue(binding.OutputDeviceId, out var output)
-						? (_HeldOutputs.IndexOf(output), binding.ButtonNumber)
-						: (-1, 0)),
-			];
+			_HeldTargets = [.._Runtime.OutputButtons.Select(ExtensionTargets.GetValueOrDefault).OfType<CustomButtonTargetDto>()];
+			_HeldButtons = [.._Runtime.OutputButtons.Select(HeldAs)];
 		}
 
 		_IsFull = true;
@@ -293,11 +314,18 @@ public sealed class TelemetryReporter : IDisposable
 		_WantsControls = watch.Controls;
 		_WatchesControls = watch.Controls && !_Controls!.IsEmpty;
 		SendLayout();
+		// At once, so that a page that asks again doesn't lose them for a moment.
+		(_ProblemsDue, _IsProblemsMessageDue) = (long.MinValue, true);
 		_WatchNumber = _Trace.Watch(
 		[
 			.._Watched.SelectMany(static route => route.Numbers.Concat(route.Parts.Select(static part => part.Number))),
 		], _WatchesControls);
 	}
+
+	private LiveHeldControl? HeldAs(ButtonTarget target) =>
+		target is OutputButtonBinding binding && Outputs.TryGetValue(binding.OutputDeviceId, out var output) ? new(HeldControlKind.OutputButton, _HeldOutputs.IndexOf(output), binding.ButtonNumber)
+		: ExtensionTargets.TryGetValue(target, out var custom) ? new(HeldControlKind.ExtensionOutput, 0, _HeldTargets.IndexOf(custom))
+		: null;
 
 	/// <summary>How many modifiers it has that apply one after the other. 0 for a single one.</summary>
 	private int StepsOf(string route) => _Frame.StepsOf(_Routes[route].Numbers[0]).Length;
@@ -321,8 +349,10 @@ public sealed class TelemetryReporter : IDisposable
 			Branch = _Watch.Branch,
 			Revision = _Watch.Revision,
 			IsWatch = IsWatch,
+			HasProblems = _HasProblems,
 			Modes = _Runtime.LayerNames,
 			Outputs = _HeldOutputs,
+			Targets = _HeldTargets,
 			Routes = [.._Watched.Select(static route => route.Live)],
 			Devices = controls?.Joysticks ?? [],
 			MouseAxes = controls?.MouseAxes ?? [],
@@ -346,6 +376,56 @@ public sealed class TelemetryReporter : IDisposable
 		..ComputedSources.Select(source => (source.Id, Control: _Runtime.FindControl(source.Source)))
 			.Where(static source => source.Control is not null).Select(static source => (source.Id, source.Control!.Value)),
 	];
+
+	/// <summary>Asks what keeps the parts of the profile from working. Only sent if something is new.</summary>
+	private void SendProblems()
+	{
+		_ProblemsNow.Clear();
+		_Runtime.ReadProblems(_ProblemsNow);
+		if (!_IsProblemsMessageDue && CollectionsMarshal.AsSpan(_ProblemsNow).SequenceEqual(CollectionsMarshal.AsSpan(_Problems)))
+		{
+			return;
+		}
+
+		_IsProblemsMessageDue = false;
+		(_Problems, _ProblemsNow) = (_ProblemsNow, _Problems);
+		_Writer.BeginProblems(_Layout!);
+		foreach (var (part, text) in _Problems)
+		{
+			foreach (var (kind, key) in KeysOf(part))
+			{
+				_Writer.AddProblem(kind, key, text);
+			}
+		}
+
+		_Sink(_Writer.Written);
+	}
+
+	/// <summary>
+	/// Where the profile has a part of the runtime. Equal parts are one there, so there can be several places. Only asked
+	/// when a text has changed. A further kind of parts only has to be added here.
+	/// </summary>
+	private IEnumerable<(SetupPartKind Kind, string Key)> KeysOf(object part)
+	{
+		foreach (var origin in ComputedSources)
+		{
+			var source = origin.Source;
+			while (source is InvertedButton inverted)
+			{
+				source = inverted.Button;
+			}
+
+			if (part.Equals(source))
+			{
+				yield return (SetupPartKind.Source, origin.Id);
+			}
+		}
+
+		if (part is ButtonTarget target && ExtensionTargets.TryGetValue(target, out var output))
+		{
+			yield return (SetupPartKind.Output, CustomOutputUses.KeyOf(output));
+		}
+	}
 
 	/// <returns>False if nothing has changed.</returns>
 	private bool WriteControls(long now, bool followsRoutes)
@@ -443,9 +523,9 @@ public sealed class TelemetryReporter : IDisposable
 			{
 				_Writer.AddHeld(new(held.Kind, 0, held.Number));
 			}
-			else if (_HeldButtons![held.Number] is var (output, button) && output >= 0)
+			else if (_HeldButtons![held.Number] is { } button)
 			{
-				_Writer.AddHeld(new(held.Kind, output, button));
+				_Writer.AddHeld(button);
 			}
 		}
 	}

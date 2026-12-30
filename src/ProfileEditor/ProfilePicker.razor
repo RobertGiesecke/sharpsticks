@@ -607,7 +607,7 @@
 	{
 		FormatVersion = ProfileDocument.CurrentFormatVersion,
 		Id = Work.ProfileId,
-		Outputs = Work.Document.Outputs,
+		Outputs = LibraryEdits.OutputsForNew(Work.Document.Outputs),
 		Layers = [new() { Id = LayerDto.MainId }],
 	}));
 

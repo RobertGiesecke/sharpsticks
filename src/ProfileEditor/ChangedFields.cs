@@ -25,6 +25,8 @@ internal static class ChangedFields
 		IEnumerable<string> Fields(ImmutableArray<string> path) => path switch
 		{
 			["computed", var id, "settings", var setting, ..] => [CustomText.FieldId($"{ComputedInputs.Path(id)}.settings.{setting}")],
+			["routes", _, "zones", var zone, "target", "values", var setting, ..] when shown is ZonesRouteDto zones =>
+				[CustomText.FieldId(string.Create(CultureInfo.InvariantCulture, $"routes[{index}].zones[{zones.Zones.ToList().FindIndex(other => other.Id == zone)}].target.values.{setting}"))],
 			["routes", _, .. var rest] when shown is not null =>
 			[
 				..Own(string.Create(CultureInfo.InvariantCulture, $"routes[{index}]"), rest),

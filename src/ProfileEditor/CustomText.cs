@@ -55,6 +55,7 @@ public static class CustomText
 	{
 		CustomCategories.Modifier => "modifier",
 		CustomCategories.Source => "computed input",
+		CustomCategories.Output => "output",
 		_ => "macro action",
 	};
 
@@ -87,7 +88,7 @@ public static class CustomText
 		_ => null,
 	};
 
-	/// <summary>"mouseDelta" is "Mouse delta".</summary>
+	/// <summary>"mouseDelta" is "Mouse delta", and "shift3" is "Shift 3".</summary>
 	public static string Words(string name)
 	{
 		var text = new StringBuilder(name.Length + 4);
@@ -104,6 +105,10 @@ public static class CustomText
 			else if (char.IsUpper(letter) && !char.IsUpper(text[^1]))
 			{
 				text.Append(' ').Append(char.ToLowerInvariant(letter));
+			}
+			else if (char.IsAsciiDigit(letter) && text.Length > 2 && char.IsLower(text[^1]) && char.IsLower(text[^2]))
+			{
+				text.Append(' ').Append(letter);
 			}
 			else
 			{
@@ -240,7 +245,7 @@ public static class CustomText
 	/// its own. A type that isn't there is said in place of its form.
 	/// </summary>
 	public static bool IsAbout(ProfileProblem problem, string path) =>
-		problem.Code is not ("modifier.custom.unknown" or "action.custom.unknown" or "source.custom.unknown")
+		!ProfileValidator.IsUnknownType(problem)
 		&& problem.Path.StartsWith(path, StringComparison.Ordinal)
 		&& (problem.Path.Length == path.Length || problem.Path[path.Length] is '.' or '[')
 		&& problem.Path.IndexOf(ValuesPart, path.Length, StringComparison.Ordinal) < 0;

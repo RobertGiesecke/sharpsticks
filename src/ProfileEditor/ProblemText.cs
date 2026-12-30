@@ -59,9 +59,23 @@ public static partial class ProblemText
 
 		var document = work.Document;
 		RouteText? text = null;
+		CustomSchema? type = null;
 		return Quoted().Replace(problem.Message, match =>
 		{
 			var id = match.Groups[1].Value;
+
+			// The name of a type comes first in its messages, and after it can be one of its settings. Those can be called like a device.
+			if (type?.Find(id) is { } setting)
+			{
+				return CustomText.Label(setting);
+			}
+
+			if (type is null && match.Index == 0 && work.Kinds.Select(static kind => kind.Schema).FirstOrDefault(schema => schema.Type == id) is { } schema)
+			{
+				type = schema;
+				return CustomText.Name(schema);
+			}
+
 			if ((document.Routes ?? []).FirstOrDefault(route => ProfileIds.Comparer.Equals(route.Id, id)) is { } route)
 			{
 				text ??= new(document);

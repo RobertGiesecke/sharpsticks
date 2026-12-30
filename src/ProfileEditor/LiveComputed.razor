@@ -1,30 +1,33 @@
-@* What a computed input gives now. Nothing without live values, and nothing while no route uses it, because it doesn't run then. *@
+@* What a computed input gives now. Nothing without live values, and nothing while nothing uses it in the profile that runs, because it doesn't run then. *@
 @inherits LivePart
 @if (_Text is not null)
 {
-	<div class="axis-rest" id="computed-now"><span class="d">Now</span><span class="@(_IsUnavailable ? "bad" : "m live") computed-type">@_Text</span></div>
+	<div class="axis-rest" id="computed-now"><span class="d">Now</span><span class="@_Css computed-type">@_Text</span></div>
 }
 
 @code {
 	private string? _Text;
-	private bool _IsUnavailable;
+	private string? _Css;
 
 	/// <summary>See <see cref="ControlLine.Origin"/>.</summary>
 	[Parameter, EditorRequired] public string Origin { get; set; } = null!;
 
 	[Parameter] public bool IsAxis { get; set; }
 
+	/// <summary>It reads other inputs. One that doesn't has its data from somewhere else.</summary>
+	[Parameter] public bool ReadsInputs { get; set; } = true;
+
 	protected override string Key => LiveControl.KeyOf(ComputedInputs.Group, Origin);
 
 	protected override bool Update()
 	{
-		var before = (_Text, _IsUnavailable);
+		var before = (_Text, _Css);
 		var control = Values?.Controls.Of(FollowedKey);
-		_IsUnavailable = control?.IsUnavailable == true;
-		_Text = _IsUnavailable ? "Not available, because an input it reads isn’t."
-			: control?.Value is not { } value ? null
-			: IsAxis ? DetailsText.Live(value)
-			: ShowsPress(value != 0.0) ? "pressed" : "not pressed";
-		return (_Text, _IsUnavailable) != before;
+		// Without data from outside, nothing is broken: most of the time, the game just isn't running.
+		(_Text, _Css) = control?.IsUnavailable == true ? ReadsInputs ? ("Not available, because an input it reads isn’t.", "bad") : ("No data", null)
+			: control?.Value is not { } value ? (null, null)
+			: IsAxis ? (DetailsText.Live(value), "m live")
+			: ShowsPress(value != 0.0) ? ("pressed", "live") : ("released", null);
+		return (_Text, _Css) != before;
 	}
 }

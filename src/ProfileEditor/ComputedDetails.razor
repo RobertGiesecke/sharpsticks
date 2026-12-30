@@ -7,10 +7,14 @@
 	var schema = ComputedInputs.Schema(Work.Kinds, source);
 	var reads = ControlsModel.HiddenReads(Work, source);
 	var uses = ControlsModel.Uses(Work, ComputedInputs.Group, Line.Origin);
+	var isAxis = schema?.Output == CustomOutputs.Axis;
 }
 <div class="axis-details" id="computed-details" data-control="@Line.Origin" data-about="@Line.End.Name">
 	<div class="axis-head"><span class="axis-title nm"><CardText Of="Line.End">@Line.End.Origin</CardText></span>
-		<AddRouteHere Work="Work" Control="Line.Control" HasRoute="Line.Route is not null" OnAdd="OnAdd"/></div>
+		@if (schema?.ChoosesOnly != true)
+		{
+			<AddRouteHere Work="Work" Control="Line.Control" HasRoute="Line.Route is not null" OnAdd="OnAdd"/>
+		}</div>
 	@if (!IsNamedBelow)
 	{
 		<label><span class="d">Name</span><input class="f" id="computed-name" title="Your name for this input. Empty: the name of its type. (F2)" data-action="Rename input…"
@@ -19,21 +23,31 @@
 	}
 	<span class="d small">Used by</span>
 	<ControlUses Work="Work" Uses="uses" OnShowRoute="OnShowRoute" OnGo="OnGo"/>
-	<StatesOf Work="Work" Control="Line.Control" OnGo="OnGo"/>
+	@* One that is on or off is among the states already. *@
+	<StatesOf Work="Work" Control="Line.Control" CanAdd="isAxis" OnGo="OnGo"/>
 	<div class="axis-rest"><span class="d">Type</span><span class="nm computed-type" id="computed-type" title="@schema?.Description"><CardText Of="new CardSubject.Custom(source.Type, source.Package)">@(schema is null ? source.Type : $"{CustomText.Name(schema)}, {CustomText.Origin(schema)}")</CardText></span></div>
 	@if (schema is not null)
 	{
-		<LiveComputed Origin="@Line.Origin" IsAxis="schema.Output == CustomOutputs.Axis"/>
+		<LiveComputed Origin="@Line.Origin" IsAxis="isAxis" ReadsInputs="ComputedInputs.Read(Work.Kinds, source.Type, source.Package, source.Settings).Any()"/>
 	}
+	<LiveProblem Kind="SetupPartKind.Source" Part="@Id"/>
 	@if (schema?.Description is { Length: > 0 } description)
 	{
-		<p class="d note">@description</p>
+		<p class="d note" id="computed-about">@description</p>
+	}
+	@if (schema?.ChoosesOnly == true)
+	{
+		<p class="d note" id="computed-chooses">It may choose modes and curves. It can’t be the input of a route or a macro, or switch a mode with steps.</p>
 	}
 	<CustomForm @key="@($"{Line.Origin} {source.Type}")" Work="Work" Type="@source.Type" Package="@source.Package" Category="@CustomCategories.Source" Values="source.Settings"
 	            Path="@ComputedInputs.Path(Id)" OnChange="Change"/>
 	@if (schema is not null)
 	{
-		<SourceTry @key="@($"try {Line.Origin}")" Work="Work" Id="@Id" Source="source" IsAxis="schema.Output == CustomOutputs.Axis"/>
+		<SourceTry @key="@($"try {Line.Origin}")" Work="Work" Id="@Id" Source="source" IsAxis="isAxis"/>
+	}
+	@if (schema is not null && !isAxis)
+	{
+		<label class="computed-invert" title="Turns it around: true where it would be false."><input type="checkbox" id="computed-invert" data-action="Invert the input" @bind:get="source.Inverted == true" @bind:set="Invert"/>@SettingFields.Invert.Label</label>
 	}
 	@if (reads.Count > 0)
 	{
@@ -85,6 +99,12 @@
 	{
 		var id = Id;
 		Work.Edit(document => ComputedInputs.Change(edit.Prepare?.Invoke(document) ?? document, id, source => source with { Settings = settings }), edit.Key);
+	}
+
+	private void Invert(bool isInverted)
+	{
+		var id = Id;
+		Work.Edit(document => ComputedInputs.Change(document, id, source => source with { Inverted = isInverted ? true : null }));
 	}
 
 	private async Task Remove(bool isUsed)

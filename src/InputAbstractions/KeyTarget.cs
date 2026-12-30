@@ -8,6 +8,8 @@ namespace SharpSticks.InputAbstractions;
 /// </summary>
 public sealed record KeyTarget(Key Key) : ButtonTarget<KeyTarget>
 {
+	internal override bool IsOfExtension => false;
+
 	public override IButtonStateSink CreateRuntimeSink(IButtonSinkContext context) =>
 		new KeySink(RequireSynthesizer(context), Key);
 

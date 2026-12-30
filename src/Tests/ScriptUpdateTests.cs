@@ -190,10 +190,19 @@ public sealed class ScriptUpdateTests : IDisposable
 		Assert.Equal($"#:property RestoreAdditionalProjectSources={folder}\n//#:package SharpSticks.Editor@1\n#:package SharpSticks.Editor@[{New}]\n", File.ReadAllText(_Script));
 	}
 
+	/// <summary>It has versions of its own, whatever its name begins with.</summary>
+	[Fact]
+	public async Task AnExtension_KeepsItsVersion()
+	{
+		Assert.Equal("//#:package SharpSticks.Editor@1\n#:package SharpSticks.Editor@[0.1.0-debug20]\n#:package SharpSticks.Virpil@0.1.0-alpha.1\n#:package SharpSticks.Other\n" + Code,
+			await Updated("#:package SharpSticks.Editor@1\n#:package SharpSticks.Virpil@0.1.0-alpha.1\n#:package SharpSticks.Other\n" + Code));
+		Assert.Equal(["SharpSticks.Editor"], (await _Updater.LibraryAsync(_Script, Stop)).Packages);
+	}
+
 	[Fact]
 	public async Task APackageThatThisVersionDoesNotHave_ThereIsNoOffer()
 	{
-		File.WriteAllText(_Script, "#:package SharpSticks.Editor@1\n#:package SharpSticks.Unknown@0.1.0-preview.3\n");
+		File.WriteAllText(_Script, "#:package SharpSticks.Editor@1\n#:package SharpSticks.Testing@0.1.0-preview.3\n");
 
 		Assert.Null(await FindAsync());
 		// An import takes what there is, and the build says what doesn't fit.

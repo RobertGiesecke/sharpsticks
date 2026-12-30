@@ -24,6 +24,9 @@ public enum HeldControlKind
 	OutputButton,
 	Key,
 	MouseButton,
+
+	/// <summary>An output that was written outside of the library. In a trace, it is an <see cref="OutputButton"/> like all targets that a macro names.</summary>
+	ExtensionOutput,
 }
 
 /// <summary>Something that a macro holds down.</summary>
@@ -70,6 +73,15 @@ public interface ITraceableRuntime
 	/// </summary>
 	RuntimeControl? FindControl(object source);
 
+	/// <summary>
+	/// Adds what the parts of the setup say at the moment. From any thread, also while a frame runs. After the end nothing says
+	/// anything.
+	/// </summary>
+	void ReadProblems(ICollection<PartProblem> problems);
+
+	/// <summary>Whether there is any part that can say something.</summary>
+	bool HasProblemReporters { get; }
+
 	ITimeSource TimeSource { get; }
 
 	/// <summary>Whether it has a modifier that asks for frames for as long as it is on its way. See <see cref="FrameRequest"/>.</summary>
@@ -88,6 +100,11 @@ public interface ITraceableRuntime
 	/// <param name="previous">The runtime that this one replaces. It has the same types of devices.</param>
 	void ContinueFrom(ITraceableRuntime previous);
 }
+
+/// <summary>What a part of a setup says keeps it from working, see <see cref="IReportsProblem"/>.</summary>
+/// <param name="Part">The part as it was given to the runtime, such as a computed source.</param>
+/// <param name="Text">For the user.</param>
+public readonly record struct PartProblem(object Part, string Text);
 
 public enum LayerChangeCause
 {
@@ -312,7 +329,8 @@ public sealed class RuntimeTrace
 	/// False if the watcher has something to do at <paramref name="notBefore"/> without a new frame. Then this
 	/// doesn't wait any longer than that, also if the time is over already.
 	/// </param>
-	public void Wait(RuntimeTraceFrame last, long notBefore, bool needsFrame = true)
+	/// <param name="until">The watcher has something else to do then, whatever happens. In ticks as well.</param>
+	public void Wait(RuntimeTraceFrame last, long notBefore, bool needsFrame = true, long until = long.MaxValue)
 	{
 		var now = _Time.GetTimestamp();
 		// Compared first: "at once" is long.MinValue, and subtracting from that wraps around.
@@ -325,7 +343,12 @@ public sealed class RuntimeTrace
 			return;
 		}
 
-		if (remaining <= 0)
+		if (until != long.MaxValue)
+		{
+			var left = until > now ? until - now : 0;
+			remaining = remaining <= 0 ? left : Math.Min(remaining, left);
+		}
+		else if (remaining <= 0)
 		{
 			_News.WaitOne();
 			return;

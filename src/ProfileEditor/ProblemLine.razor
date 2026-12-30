@@ -1,0 +1,12 @@
+@* What a part of the profile says about itself, for example that its game isn't running. Nothing if all is well. *@
+@if (Text is { Length: > 0 })
+{
+	<p class="small @(IsQuiet ? "d" : "bad") live-problem" role="status">@Text</p>
+}
+
+@code {
+	[Parameter, EditorRequired] public string? Text { get; set; }
+
+	/// <summary>It is no fault, such as a game that isn't running.</summary>
+	[Parameter] public bool IsQuiet { get; set; }
+}

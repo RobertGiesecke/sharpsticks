@@ -37,9 +37,24 @@ public static class CustomSteps
 		_ => ModeTree.Find(document.Layers.OrEmpty(), owner)?.OnDeactivated,
 	}).OrEmpty();
 
-	/// <summary>Null if there is no such step there.</summary>
-	public static CustomActionDto? Find(ProfileDocument document, StepPlace place) =>
-		Actions(document, place.Owner, place.List) is var actions && place.Action < actions.Length ? actions[place.Action] as CustomActionDto : null;
+	/// <summary>A step from custom code, or one that presses or releases an output from there. Null if there is no such step there.</summary>
+	internal static ICustomDto? Find(ProfileDocument document, StepPlace place) =>
+		Actions(document, place.Owner, place.List) is var actions && place.Action < actions.Length ? actions[place.Action] as ICustomDto : null;
+
+	/// <summary>What has the settings of the step: the step itself or its output.</summary>
+	internal static string CategoryOf(ICustomDto step) => step is CustomActionDto ? CustomCategories.MacroAction : CustomCategories.Output;
+
+	/// <summary>Shows the settings of a step whose output has just been chosen, if it has some to set.</summary>
+	/// <param name="step">The place of the step in its list, as the user sees it.</param>
+	public static void ShowNewOutput(Workspace work, string owner, StepsOf list, int step)
+	{
+		var actions = Actions(work.Document, owner, list);
+		var place = new StepPlace(owner, list, ModeSteps.ActionOf(ModeSteps.Read(work.Document, actions), step));
+		if (Find(work.Document, place) is { Values.Count: 0 } and not CustomActionDto and var chosen && work.Kinds.Find(chosen.Type, chosen.Package)?.Schema.Properties.OrEmpty().IsEmpty == false)
+		{
+			work.SelectStep(place);
+		}
+	}
 
 	/// <summary>Where the problems of the step are.</summary>
 	public static string Path(ProfileDocument document, StepPlace place)
@@ -79,12 +94,22 @@ public static class CustomSteps
 
 	public static ProfileDocument WithValues(ProfileDocument document, StepPlace place, JsonObject values)
 	{
+		var before = Actions(document, place.Owner, place.List);
 		if (Find(document, place) is not { } step)
 		{
 			return document;
 		}
 
-		ImmutableArray<MacroActionDto>? actions = Actions(document, place.Owner, place.List).SetItem(place.Action, step with { Values = values });
+		ImmutableArray<MacroActionDto>? actions = step switch
+		{
+			CustomActionDto custom => before.SetItem(place.Action, custom with { Values = values }),
+			ReleaseCustomDto release => before.SetItem(place.Action, release with { Values = values }),
+			// A tap lets go of the same output again.
+			PressCustomDto press when ModeSteps.IsTap(before, place.Action) =>
+				before.SetItem(place.Action, press with { Values = values }).SetItem(place.Action + 2, ((ReleaseCustomDto)before[place.Action + 2]) with { Values = values }),
+			PressCustomDto press => before.SetItem(place.Action, press with { Values = values }),
+			_ => before,
+		};
 		return place.List switch
 		{
 			StepsOf.Press => RouteModifier.Replace(document, place.Owner, route => ((MacroRouteDto)route) with { OnPress = actions }),

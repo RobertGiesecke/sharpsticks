@@ -125,9 +125,12 @@ public sealed partial class EditorSession
 				break;
 			case "settings.addFolder":
 				settings.AddFolder(Text(root, "path") ?? throw Refused("request.invalid", "This request needs a path."));
+				// All pages have other packages to offer now.
+				TellExtensions();
 				break;
 			case "settings.removeFolder":
 				settings.RemoveFolder(Text(root, "path") ?? throw Refused("request.invalid", "This request needs a path."));
+				TellExtensions();
 				break;
 			default:
 				return null;

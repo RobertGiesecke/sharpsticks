@@ -17,6 +17,8 @@ namespace SharpSticks.Profiles;
 [JsonDerivedType(typeof(DeactivateLayerDto), "deactivateLayer")]
 [JsonDerivedType(typeof(CycleLayersActionDto), "cycleLayers")]
 [JsonDerivedType(typeof(CustomActionDto), "custom")]
+[JsonDerivedType(typeof(PressCustomDto), PressCustomDto.Kind)]
+[JsonDerivedType(typeof(ReleaseCustomDto), ReleaseCustomDto.Kind)]
 [JsonDerivedType(typeof(UnsupportedActionDto), UnsupportedKind.Discriminator)]
 public abstract record MacroActionDto;
 
@@ -31,6 +33,42 @@ public sealed record CustomActionDto : MacroActionDto, ICustomDto
 	/// <inheritdoc cref="CustomModifierDto.Package"/>
 	public string? Package { get; init; }
 	public required JsonObject Values { get; init; }
+}
+
+/// <summary>Presses an output that was written in C# outside the library, see <see cref="CustomButtonTargetDto"/>.</summary>
+public sealed record PressCustomDto : MacroActionDto, ICustomDto
+{
+	internal const string Kind = "pressCustom";
+
+	public required string Type { get; init; }
+
+	/// <inheritdoc cref="CustomModifierDto.Package"/>
+	public string? Package { get; init; }
+	public required JsonObject Values { get; init; }
+
+	[JsonIgnore]
+	public CustomButtonTargetDto Target => new() { Type = Type, Package = Package, Values = Values };
+
+	public bool Equals(PressCustomDto? other) => other is not null && Target.Equals(other.Target);
+	public override int GetHashCode() => Target.GetHashCode();
+}
+
+/// <summary>Releases what <see cref="PressCustomDto"/> has pressed. Its settings have to be the same.</summary>
+public sealed record ReleaseCustomDto : MacroActionDto, ICustomDto
+{
+	internal const string Kind = "releaseCustom";
+
+	public required string Type { get; init; }
+
+	/// <inheritdoc cref="CustomModifierDto.Package"/>
+	public string? Package { get; init; }
+	public required JsonObject Values { get; init; }
+
+	[JsonIgnore]
+	public CustomButtonTargetDto Target => new() { Type = Type, Package = Package, Values = Values };
+
+	public bool Equals(ReleaseCustomDto? other) => other is not null && Target.Equals(other.Target);
+	public override int GetHashCode() => Target.GetHashCode();
 }
 
 public sealed record PressDto : MacroActionDto

@@ -62,15 +62,15 @@ public static partial class ProfileCompiler
 		{
 			var states = ImmutableArray.CreateBuilder<IButtonSource>();
 			string[] unused = [..(_Document.Computed?.Keys ?? []).Where(id => !_Computed.ContainsKey(id))];
-			foreach (var id in unused.Where(NeedsNoOtherClass))
+			foreach (var id in unused.Where(id => NeedsNoOtherClass(id) || IsWatch && IsButton(id)))
 			{
 				try
 				{
 					states.Add((IButtonSource)Computed(id));
 				}
-				catch (ProfileException)
+				catch (Exception exception) when (exception is ProfileException or CustomTypeException)
 				{
-					// One of its devices isn't assigned. It has no value then, and nothing else misses it.
+					// One of its devices isn't assigned, or its class can't be made. It has no value then, and nothing else misses it.
 					_ComputedPath.Clear();
 				}
 			}
@@ -80,6 +80,12 @@ public static partial class ProfileCompiler
 
 		private bool HasNoClass(string id) =>
 			_Document.Computed?.TryGetValue(id, out var source) == true && customTypes.Find(source.Type, source.Package)?.Create is null;
+
+		/// <summary>See <see cref="ProfileCompiler.Compile(LoadedProfile,IReadOnlyDictionary{string,int},CustomKinds,bool,bool)"/>.</summary>
+		public bool IsWatch { get; init; }
+
+		private bool IsButton(string id) => _Document.Computed!.TryGetValue(id, out var source)
+			&& customTypes.Find(source, CustomCategories.Source)?.Schema.Output == CustomOutputs.Button;
 
 		private bool NeedsNoOtherClass(string id)
 		{

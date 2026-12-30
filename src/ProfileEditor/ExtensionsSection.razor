@@ -62,6 +62,16 @@
 	[Parameter] public EventCallback<PickerPage> OnAsk { get; set; }
 
 	private ExtensionList? List => Work.Code?.Extensions;
+
+	// Nobody says when a package comes into a folder, so the list is asked for again whenever somebody comes to look.
+	protected override void OnInitialized()
+	{
+		if (IsKnown)
+		{
+			_ = List!.LoadAsync();
+		}
+	}
+
 	private bool IsKnown => List is { Rows: not null, IsUnavailable: false };
 	private bool IsBusy => List?.Doing is not null;
 

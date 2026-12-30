@@ -62,6 +62,34 @@ public static partial class ProfileExporter
 			return new CustomActionDto { Type = kind.Schema.Type, Package = kind.Schema.Package, Values = values };
 		}
 
+		private ButtonTargetDto CustomOutput(ButtonTarget target)
+		{
+			if (KindOf(target, CustomCategories.Output) is not { } kind)
+			{
+				return new UnsupportedButtonTargetDto { Description = Describe(target), Reason = Unsupported };
+			}
+
+			return Values(kind, target) is { } values
+				? new CustomButtonTargetDto { Type = kind.Schema.Type, Package = kind.Schema.Package, Values = values }
+				: new UnsupportedButtonTargetDto { Description = Describe(target), Reason = NotWritten };
+		}
+
+		/// <summary>A step that presses or releases a target of any kind. Those of the library have steps of their own.</summary>
+		private MacroActionDto OutputStep(Macros.TargetAction step) => Target(step.Target) switch
+		{
+			CustomButtonTargetDto own when step.Down => new PressCustomDto { Type = own.Type, Package = own.Package, Values = own.Values },
+			CustomButtonTargetDto own => new ReleaseCustomDto { Type = own.Type, Package = own.Package, Values = own.Values },
+			OutputButtonTargetDto button when step.Down => new PressDto { Output = button.Output, Button = button.Button },
+			OutputButtonTargetDto button => new ReleaseDto { Output = button.Output, Button = button.Button },
+			KeyTargetDto key when step.Down => new PressKeyDto { Key = key.Key },
+			KeyTargetDto key => new ReleaseKeyDto { Key = key.Key },
+			MouseButtonTargetDto mouse when step.Down => new PressMouseButtonDto { Button = mouse.Button },
+			MouseButtonTargetDto mouse => new ReleaseMouseButtonDto { Button = mouse.Button },
+			ScrollTargetDto scroll when step.Down => new ScrollDto { Direction = scroll.Direction, Amount = scroll.Amount, Unit = scroll.Unit },
+			UnsupportedButtonTargetDto unsupported => new UnsupportedActionDto { Description = unsupported.Description, Reason = unsupported.Reason },
+			_ => new UnsupportedActionDto { Description = Describe(step), Reason = Unsupported },
+		};
+
 		private CustomKind? KindOf(object value, string category) =>
 			(BuiltInSources.FindFor(value) ?? source.CustomTypes?.FindFor(value)) is { Write: not null } kind && kind.Schema.Category == category ? kind : null;
 

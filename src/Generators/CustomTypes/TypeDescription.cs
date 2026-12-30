@@ -21,6 +21,8 @@ internal static class TypeDescription
 		Text(json, "description", type.Description);
 		Text(json, "output", type.Output);
 		Flag(json, "centered", type.IsCentered);
+		Text(json, "code", type.Code);
+		Flag(json, "choosesOnly", type.ChoosesOnly);
 		Name(json, "properties");
 		json.Append('[');
 		var isFirst = true;
@@ -55,6 +57,9 @@ internal static class TypeDescription
 		Number(json, "max", setting.Max);
 		Number(json, "step", setting.Step);
 		Texts(json, "options", setting.Options);
+		Text(json, "code", setting.Code);
+		Texts(json, "optionCodes", setting.OptionCodes);
+		Text(json, "propertyCode", setting.PropertyCode);
 		Texts(json, "accepts", setting.Accepts);
 		// The reader takes the number of an enum value too.
 		Text(json, "mouseMode", setting.MouseMode?.ToString(CultureInfo.InvariantCulture));

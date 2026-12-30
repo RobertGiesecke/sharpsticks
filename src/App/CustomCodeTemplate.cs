@@ -53,12 +53,14 @@ internal static partial class CustomCodeTemplate
 		($"{ExtensionsProject}/Chord.cs", Code("Chord.cs", id)),
 		($"{ExtensionsProject}/ButtonAxis.cs", Code("ButtonAxis.cs", id)),
 		($"{ExtensionsProject}/BothPressed.cs", Code("BothPressed.cs", id)),
+		($"{ExtensionsProject}/WordInFile.cs", Code("WordInFile.cs", id)),
 		($"{ExtensionsProject}/Exports.cs", Code("Exports.cs", id)),
 		($"{TestsProject}/{TestsProject}.csproj", Lines(Tests(id))),
 		($"{TestsProject}/MouseAssistTests.cs", Code("MouseAssistTests.cs", id)),
 		($"{TestsProject}/ChordTests.cs", Code("ChordTests.cs", id)),
 		($"{TestsProject}/ButtonAxisTests.cs", Code("ButtonAxisTests.cs", id)),
 		($"{TestsProject}/BothPressedTests.cs", Code("BothPressedTests.cs", id)),
+		($"{TestsProject}/WordInFileTests.cs", Code("WordInFileTests.cs", id)),
 	];
 
 	/// <summary>The example that a new class of the user starts as, without what it isn't about.</summary>
@@ -68,6 +70,7 @@ internal static partial class CustomCodeTemplate
 		CustomClassKind.MacroAction => "RandomWait",
 		CustomClassKind.AxisSource => "ButtonAxis",
 		CustomClassKind.ButtonSource => "BothPressed",
+		CustomClassKind.Output => "StatusFile",
 		_ => throw new ArgumentOutOfRangeException(nameof(kind)),
 	};
 

@@ -16,6 +16,12 @@ internal sealed record HostRequest
 	/// <summary>Starts the program for questions instead of a profile. It opens no device then.</summary>
 	public const string ProxyVerb = "proxy";
 
+	/// <summary>Lets go of the outputs of extensions that the profiles on stdin may have left on, and ends. See <see cref="ExtensionOutputRelease"/>.</summary>
+	public const string ReleaseOutputsVerb = "release-outputs";
+
+	/// <summary>Between two profiles on stdin.</summary>
+	public const char ProfileSeparator = '\0';
+
 	/// <summary>The descriptions of its custom types.</summary>
 	public const string Kinds = "kinds";
 

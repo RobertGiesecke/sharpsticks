@@ -116,11 +116,11 @@ public sealed class TryPageTests
 		await page.UntilAsync(() => page.Has("main [data-route=computed] .link"));
 		await page.ClickAsync("main [data-route=computed]");
 		await page.ClickAsync(page.All("aside .q, aside .b").First(static link => link.Text == "Settings of Either"));
-		await page.UntilAsync(() => page.Has("#source-out") && page.Text("#source-out") == "not pressed");
+		await page.UntilAsync(() => page.Has("#source-out") && page.Text("#source-out") == "released");
 
 		await page.ClickAsync("#source-try [data-try=second] input");
 		await page.UntilAsync(() => page.Text("#source-out") == "pressed");
 		await page.ClickAsync("#source-try [data-try=second] input");
-		await page.UntilAsync(() => page.Text("#source-out") == "not pressed");
+		await page.UntilAsync(() => page.Text("#source-out") == "released");
 	}
 }

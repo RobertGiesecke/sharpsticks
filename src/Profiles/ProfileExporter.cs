@@ -448,6 +448,7 @@ public static partial class ProfileExporter
 			Macros.ActivateLayerAction activate => new ActivateLayerDto { Layer = LayerId(activate.Layer) },
 			Macros.DeactivateLayerAction deactivate => new DeactivateLayerDto { Layer = LayerId(deactivate.Layer) },
 			Macros.CycleLayersAction cycle => new CycleLayersActionDto { Layers = [..cycle.Layers.OrEmpty().Select(LayerId)] },
+			Macros.TargetAction press => OutputStep(press),
 			_ => CustomAction(action),
 		};
 
@@ -501,7 +502,7 @@ public static partial class ProfileExporter
 				Direction = Direction(scroll.Axis, scroll.Amount), Amount = Unless(Math.Abs(scroll.Amount), 1),
 				Unit = Unless(scroll.Unit, MouseScrollUnit.Notch),
 			},
-			_ => new UnsupportedButtonTargetDto { Description = Describe(target), Reason = Unsupported },
+			_ => CustomOutput(target),
 		};
 
 		// ---- Modifiers --------------------------------------------------------------------------

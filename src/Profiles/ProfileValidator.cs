@@ -54,6 +54,7 @@ public static partial class ProfileValidator
 			CheckCircles();
 			CheckModes();
 			CheckCascades();
+			CheckChoosingOnly();
 			CheckCustomCode();
 			return _Problems.ToImmutable();
 		}
@@ -880,6 +881,9 @@ public static partial class ProfileValidator
 				case ScrollTargetDto { Amount: < 1 }:
 					Error("value.range", $"{path}.amount", "Scrolling needs an amount of at least 1.");
 					break;
+				case CustomButtonTargetDto custom:
+					CheckCustom(custom, CustomCategories.Output, path);
+					break;
 			}
 		}
 
@@ -1028,6 +1032,12 @@ public static partial class ProfileValidator
 		{
 			for (var index = 0; index < actions.OrEmpty().Length; index++)
 			{
+				// What is wrong with an output that was pressed before is said there. A tap is one thing for the user.
+				if (actions.OrEmpty()[index] is ReleaseCustomDto release && actions.OrEmpty().Take(index).OfType<PressCustomDto>().Any(press => press.Target.Equals(release.Target)))
+				{
+					continue;
+				}
+
 				CheckAction(actions.OrEmpty()[index], $"{path}[{index}]");
 			}
 		}
@@ -1064,6 +1074,9 @@ public static partial class ProfileValidator
 					break;
 				case CustomActionDto custom:
 					CheckCustom(custom, CustomCategories.MacroAction, path);
+					break;
+				case PressCustomDto or ReleaseCustomDto:
+					CheckCustom((ICustomDto)action, CustomCategories.Output, path);
 					break;
 			}
 		}

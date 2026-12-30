@@ -17,6 +17,7 @@ internal sealed class CustomTypeParser
 	private const string Library = "global::SharpSticks.InputAbstractions.";
 	private const string AxisModifier = Library + "IAxisModifier";
 	private const string MacroAction = Library + "IMacroAction";
+	private const string ButtonTarget = Library + "ButtonTarget";
 
 	/// <summary>These also say what they are, and there is at most one on a property.</summary>
 	private static readonly ImmutableHashSet<string> NumberAttributes =
@@ -64,6 +65,7 @@ internal sealed class CustomTypeParser
 	private readonly bool _HasConstructorCode;
 
 	private bool _IsMacroAction;
+	private bool _IsOutput;
 	private bool _IsAxisSource;
 	private bool _IsButtonSource;
 
@@ -105,6 +107,7 @@ internal sealed class CustomTypeParser
 			Category = category ?? string.Empty,
 			Output = category != "source" ? null : _IsAxisSource ? "axis" : "button",
 			IsCentered = _IsAxisSource && !Implements(_Type, Library + "IUncenteredComputedAxisSource"),
+			ChoosesOnly = category == "source" && HasAttribute(_Type, "ChoosesOnlyAttribute"),
 			Label = TextOf(_Type, "DisplayNameAttribute"),
 			Description = DescriptionOf(_Type),
 			Location = LocationOf(_Type),
@@ -159,12 +162,13 @@ internal sealed class CustomTypeParser
 
 		var isModifier = Implements(_Type, AxisModifier);
 		_IsMacroAction = Implements(_Type, MacroAction);
+		_IsOutput = BaseTypes(_Type).Any(static part => Text(part) == ButtonTarget);
 
 		_IsAxisSource = Implements(_Type, Library + "IComputedAxisSource");
 		_IsButtonSource = Implements(_Type, Library + "IComputedButtonSource");
 
-		//TODO: button modifiers, and sources that bring data from outside. The runtime never calls a button
-		// modifier, and of all sources outside the library it only takes computed ones.
+		//TODO: button modifiers. The runtime never calls one.
+		// Of all sources outside the library, the runtime only takes computed ones, also for data from outside.
 		if (Implements(_Type, Library + "IButtonModifier"))
 		{
 			Add(CustomTypeDiagnostics.NotSupportedYet, _Type, _Type.Name, "IButtonModifier", "remove [DeriveConfig]");
@@ -172,19 +176,19 @@ internal sealed class CustomTypeParser
 		else if (!_IsAxisSource && Implements(_Type, Library + "IAxisSource"))
 		{
 			Add(CustomTypeDiagnostics.NotSupportedYet, _Type, _Type.Name, "IAxisSource",
-				"implement IComputedAxisSource if it reads other inputs, or remove [DeriveConfig]");
+				"implement IComputedAxisSource, which is also for data from outside, or remove [DeriveConfig]");
 		}
 		else if (!_IsButtonSource && Implements(_Type, Library + "IButtonSource"))
 		{
 			Add(CustomTypeDiagnostics.NotSupportedYet, _Type, _Type.Name, "IButtonSource",
-				"implement IComputedButtonSource if it reads other inputs, or remove [DeriveConfig]");
+				"implement IComputedButtonSource, which is also for data from outside, or remove [DeriveConfig]");
 		}
-		else if (new[] { isModifier, _IsMacroAction, _IsAxisSource, _IsButtonSource }.Count(static implements => implements) != 1)
+		else if (new[] { isModifier, _IsMacroAction, _IsOutput, _IsAxisSource, _IsButtonSource }.Count(static implements => implements) != 1)
 		{
 			Add(CustomTypeDiagnostics.NotSupported, _Type, _Type.Name);
 		}
 
-		return _Problems.Count > before ? null : isModifier ? "modifier" : _IsMacroAction ? "macroAction" : "source";
+		return _Problems.Count > before ? null : isModifier ? "modifier" : _IsMacroAction ? "macroAction" : _IsOutput ? "output" : "source";
 	}
 
 	private bool BaseOrContainingIsGeneric()
@@ -526,6 +530,7 @@ internal sealed class CustomTypeParser
 		return Create("enum", $"({read}_ => throw {{0}}.UnknownOption() }}}})", $"{write}_ => null }}}})") with
 		{
 			Options = new([..options.Select(static option => option.Name)]),
+			OptionCodes = new(options.All(static option => CodeNames.IsUsual(option.Name, option.Field.Name)) ? [] : [..options.Select(static option => option.Field.Name)]),
 		};
 	}
 

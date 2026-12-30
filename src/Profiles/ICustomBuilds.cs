@@ -206,12 +206,12 @@ public sealed record CustomBuildError
 public static class CustomCodeNeed
 {
 	/// <summary>
-	/// A route, curve or macro has a modifier or step that is written in C#, or there is a computed source that is. All
+	/// A route, curve or macro has a modifier, step or output that is written in C#, or there is a computed source that is. All
 	/// other profiles run in the app's own program, also those with states from <see cref="BuiltInSources"/>. Also one that only lists a package: its code would do nothing
 	/// there, so it isn't run, and the user doesn't have to agree to it for an Apply.
 	/// </summary>
 	public static bool UsesCustomTypes(LoadedProfile profile) =>
 		// The validator visits every place that can have one, also inside curves and macros.
 		ProfileValidator.Validate(profile).Any(static problem =>
-			problem.Code is "modifier.custom.unknown" or "action.custom.unknown" or "source.custom.unknown");
+			ProfileValidator.IsUnknownType(problem) || problem.Code == ProfileValidator.UnknownPackage);
 }

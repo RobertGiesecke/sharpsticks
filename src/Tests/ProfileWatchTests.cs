@@ -62,10 +62,11 @@ public abstract class ProfileWatchTestBase : IAsyncDisposable
 	private protected readonly ProfileSupervisor _Supervisor;
 	private protected readonly List<string> _Order = [];
 
-	private protected ProfileWatchTestBase()
+	/// <param name="hosts">Knows the programs of profiles with custom code.</param>
+	private protected ProfileWatchTestBase(IProfileHosts? hosts = null)
 	{
 		Save("test", _Routes);
-		_Supervisor = new(Launch, null) { WatchLinger = 300.Milliseconds, WatchPausedAfter = 50.Milliseconds };
+		_Supervisor = new(Launch, null, hosts) { WatchLinger = 300.Milliseconds, WatchPausedAfter = 50.Milliseconds };
 		_Store = new(new ProfileCatalog(_Folder), () => _Supervisor!.Current);
 		_Hub = new(_Store.Revision);
 		_Supervisor.ReportTo(_Hub, _Store.FindWatched);
@@ -165,7 +166,7 @@ public abstract class ProfileWatchTestBase : IAsyncDisposable
 
 						try
 						{
-							return ProfileRuntime.Build(LoadedProfile.Load(command.Path, command.DeviceFolder), Fakes.InputDeviceFactory, WatchOutputDeviceFactory.Instance);
+							return ProfileRuntime.Build(LoadedProfile.Load(command.Path, command.DeviceFolder), Fakes.InputDeviceFactory, WatchOutputDeviceFactory.Instance, CustomTypes.All);
 						}
 						catch (Exception exception)
 						{
@@ -189,7 +190,7 @@ public abstract class ProfileWatchTestBase : IAsyncDisposable
 
 						try
 						{
-							return ProfileRuntime.Build(LoadedProfile.Load(command.Path), Fakes.InputDeviceFactory, _Outputs, kept: kept,
+							return ProfileRuntime.Build(LoadedProfile.Load(command.Path), Fakes.InputDeviceFactory, _Outputs, CustomTypes.All, kept: kept,
 								settings: new() { EnableLiveTuning = host.WantsTuning, KeepOutputValues = host.Handover is not null }, options: host.Options);
 						}
 						catch (Exception exception)

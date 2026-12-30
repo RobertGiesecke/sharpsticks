@@ -17,6 +17,8 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 	// Final-apply sink per output-button state index (vJoy button / key / mouse / scroll),
 	// built once from each target so the apply loop never does a lookup.
 	private readonly ImmutableArray<IButtonStateSink> _Sinks;
+	// Those among them that are not of the library. Null without any.
+	private readonly ExtensionOutputs? _ExtensionOutputs;
 	private readonly ImmutableArray<OutputButtonWithBindings> _ButtonRoutes;
 	private readonly ImmutableArray<OutputAxisToButtonRoute> _AxisToButtonRoutes;
 	private long? _AxisZoneNextDeadlineTicks;
@@ -111,7 +113,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 	// Host inputs, opened on the first source that needs them.
 	private readonly IHostInputFactory? _HostInput;
 
-	/// <summary>Set by all processes that the profile watches. Null without any.</summary>
+	/// <summary>Set by all processes that the profile watches, and by sources with data from outside. Null without any.</summary>
 	private AutoResetEvent? _ConditionChanged;
 
 	private MouseDevice? _Mouse;
@@ -189,8 +191,10 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		}
 	}
 
-	public OutputButtonStateIndex? TryGetOutputStateIndex(OutputButtonBinding binding) =>
-		_OutputStateIndexByTarget.TryGetValue(binding, out var index) ? index : null;
+	public OutputButtonStateIndex? TryGetOutputStateIndex(OutputButtonBinding binding) => TryGetTargetStateIndex(binding);
+
+	public OutputButtonStateIndex? TryGetTargetStateIndex(ButtonTarget target) =>
+		_OutputStateIndexByTarget.TryGetValue(target, out var index) ? index : null;
 
 	IInputSynthesizer? IButtonSinkContext.Synthesizer => _MacroInputs;
 
@@ -379,8 +383,15 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		bool enableLiveTuning = false,
 		DeviceOwnership deviceOwnership = DeviceOwnership.Runtime,
 		ImmutableArray<int> missingDeviceIds = default,
-		LostDevices lostDevices = LostDevices.Neutral)
+		LostDevices lostDevices = LostDevices.Neutral,
+		ImmutableArray<ButtonTarget> auxiliaryTargets = default,
+		bool opensExtensionOutputs = true,
+		ICollection<IDisposable>? opened = null,
+		bool opensOutsideSources = true,
+		List<IOutsideRuntimeSource>? outsideSources = null)
 	{
+		_OpensOutsideSources = opensOutsideSources;
+		_OutsideSources = outsideSources ?? [];
 		_OwnsDevices = deviceOwnership == DeviceOwnership.Runtime;
 		Name = name;
 		// Before the first modifier is made: a curve asks for it.
@@ -469,6 +480,11 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 			allOutputButtons.Add(binding);
 		}
 
+		foreach (var target in auxiliaryTargets.IsDefault ? [] : auxiliaryTargets)
+		{
+			allOutputButtons.Add(target);
+		}
+
 		foreach (var route in mergedAxisZoneRoutes)
 		{
 			allOutputButtons.Add(route.Target);
@@ -555,7 +571,20 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		var sinks = new IButtonStateSink[_OutputButtonStates.Length];
 		foreach (var (target, index) in _OutputStateIndexByTarget)
 		{
-			sinks[index.Value] = target.CreateRuntimeSink(this);
+			if (!target.IsOfExtension)
+			{
+				sinks[index.Value] = target.CreateRuntimeSink(this);
+				continue;
+			}
+
+			if (_ExtensionOutputs is null)
+			{
+				_ExtensionOutputs = new(opensExtensionOutputs);
+				// If something after this fails, nobody has this runtime, and whoever builds it closes them.
+				opened?.Add(_ExtensionOutputs);
+			}
+
+			sinks[index.Value] = _ExtensionOutputs.Open(target, this);
 		}
 
 		_Sinks = [..sinks];
@@ -637,7 +666,15 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		{
 			foreach (var state in unusedStates)
 			{
-				AddButtonSource(state);
+				try
+				{
+					AddButtonSource(state);
+				}
+				catch (Exception exception)
+				{
+					// Nothing uses it, so the rest is still worth reading. It just has no value.
+					Console.Error.WriteLine($"{state} can't be read: {exception.Message}");
+				}
 			}
 		}
 
@@ -685,8 +722,9 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		_AxisAvailable = new bool[_AxisValues.Length];
 		_ButtonsPressed = new bool[_ButtonSourceRegistry!.Count];
 		_ButtonsAvailable = new bool[_ButtonsPressed.Length];
-		_AxisLost = new bool[_AxisValues.Length];
-		_ButtonsLost = new bool[_ButtonsPressed.Length];
+		_AxisLost = new LossCause[_AxisValues.Length];
+		_ButtonsLost = new LossCause[_ButtonsPressed.Length];
+		_ProblemReporters = FindProblemReporters();
 		_NextDevices = [.._DeviceSlots];
 		_AxisNeutral = [.._JoystickAxisSlots.Select(static slot => slot.Binding.NeutralValue)];
 		UseLacking(FindLacking(_DeviceSlots));
@@ -1064,6 +1102,12 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 				_DevicesChanged.Set();
 			}
 
+			if (_OutsideSources.Count > 0)
+			{
+				// Data that is there already counts at once, and what waits for its data is at rest.
+				_DevicesChanged.Set();
+			}
+
 			if (_PauseWhen is not null || _PauseUnless is not null)
 			{
 				RunPausing(waitHandles, cancellationToken, debugLogger);
@@ -1092,10 +1136,18 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 			// Otherwise a key that a macro or a held button has down stays down in the system when the script ends.
 			if (_OwnsDevices)
 			{
-				_HeldInputs?.ReleaseAll();
-				foreach (var outputDevice in _OutputDevices)
+				try
 				{
-					outputDevice.Dispose();
+					// First, because one of them may press keys itself.
+					_ExtensionOutputs?.ReleaseAll();
+				}
+				finally
+				{
+					_HeldInputs?.ReleaseAll();
+					foreach (var outputDevice in _OutputDevices)
+					{
+						outputDevice.Dispose();
+					}
 				}
 			}
 
@@ -1323,8 +1375,9 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		var selected = _CycledLayerId;
 		foreach (var hold in _LayerHolds)
 		{
-			// An unavailable hold button selects nothing, inverted or not.
-			if (frame.IsButtonAvailable(hold.Source) && frame.IsButtonPressed(hold.Source) != hold.Inverted)
+			// An unavailable hold button selects nothing, inverted or not. Neither does one without its data from outside.
+			if (frame.IsButtonAvailable(hold.Source) && frame.IsButtonPressed(hold.Source) != hold.Inverted
+				&& !(hold.Inverted && IsLetGo(_ButtonsLost[hold.Source.Index])))
 				selected = hold.LayerId;
 		}
 		var isInitialActivation = !_HasActivatedInitialLayer;
@@ -1811,6 +1864,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 	public void Dispose()
 	{
 		_Tuning?.Dispose();
+		CloseOutsideSources();
 		_Macros?.Dispose();
 		DisposeDevices();
 		_Mouse?.Dispose();
@@ -1823,6 +1877,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		_PauseWhen?.Dispose();
 		_PauseUnless?.Dispose();
 		_ConditionChanged?.Dispose();
+		_ExtensionOutputs?.Dispose();
 
 		if (_OwnsDevices)
 		{

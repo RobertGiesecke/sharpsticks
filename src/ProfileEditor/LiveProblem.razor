@@ -1,0 +1,21 @@
+@* The same as ProblemLine for a part of the profile whose text comes with the live values. *@
+@inherits LivePart
+<ProblemLine Text="@_Text" IsQuiet="Kind == SetupPartKind.Source"/>
+
+@code {
+	private string? _Text;
+
+	[Parameter, EditorRequired] public SetupPartKind Kind { get; set; }
+
+	/// <summary>Which one of its kind, see <see cref="SetupPartKind"/>.</summary>
+	[Parameter, EditorRequired] public string Part { get; set; } = null!;
+
+	protected override string Key => LiveProblems.KeyOf(Kind, Part);
+
+	protected override bool Update()
+	{
+		var before = _Text;
+		_Text = Values?.Problems.Of(Kind, Part);
+		return _Text != before;
+	}
+}

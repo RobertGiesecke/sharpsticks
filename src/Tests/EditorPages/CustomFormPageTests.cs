@@ -246,7 +246,7 @@ public sealed class CustomFormPageTests
 		await using var page = await OpenAsync("macro");
 
 		await page.ClickAsync("#macro-press-add");
-		Assert.Equal("Custom actions", page.All("#pick-list .pick-head").Last().Text);
+		Assert.Equal(["Custom actions", "New, from extensions"], page.All("#pick-list .pick-head").Select(static head => head.Text).Where(static head => head.Contains("ustom", StringComparison.Ordinal) || head.Contains("extensions", StringComparison.Ordinal)));
 		Assert.DoesNotContain("Mouse assist", Offered(page));
 		await page.AnswerAsync("Say key");
 		var last = page.All("#macro-press .pick-step").Last();
@@ -284,7 +284,7 @@ public sealed class CustomFormPageTests
 			""")) { IsRunning = true }.With(Connected));
 		await page.UntilAsync(() => ToFix(page) == "2 to fix");
 
-		Assert.Contains("not available", page.Text("main [data-route=gone]"), StringComparison.Ordinal);
+		Assert.Contains("missing", page.Text("main [data-route=gone]"), StringComparison.Ordinal);
 		Assert.True(page.Has("main [data-route=macro] .rt-note.bad"));
 		await page.ClickAsync("main [data-route=gone]");
 		Assert.Equal("This needs other.gone. Its settings are kept.", page.Text("[data-needs='other.gone']"));

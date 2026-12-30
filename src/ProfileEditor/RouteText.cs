@@ -368,6 +368,9 @@ public sealed class RouteText(ProfileDocument document)
 
 	public const string NoOutput = "No output";
 
+	/// <summary>Where an output comes from that is in no package.</summary>
+	public const string OwnCode = "Your own code";
+
 	public Endpoint Target(ButtonTargetDto target)
 	{
 		switch (target)
@@ -387,6 +390,8 @@ public sealed class RouteText(ProfileDocument document)
 				return new($"{mouse.Button} mouse button", "Mouse", $"Mouse, {mouse.Button} button", IsNamed: true) { Control = mouse };
 			case ScrollTargetDto scroll:
 				return new($"Scroll {scroll.Direction}", "Mouse", $"Mouse wheel, {scroll.Direction}", IsNamed: true) { Control = scroll };
+			case CustomButtonTargetDto custom:
+				return new(CustomNames.OfOutput(document, custom), custom.Package ?? OwnCode, CustomNames.OfOutput(document, custom), IsNamed: true) { Control = custom };
 			case IUnsupportedDto unsupported:
 				return Endpoint.Plain(unsupported.Description);
 			default:
@@ -415,6 +420,8 @@ public sealed class RouteText(ProfileDocument document)
 		DeactivateLayerDto layer => ("Leave mode", Mode(layer.Layer)),
 		CycleLayersActionDto cycle => ("Next mode of", string.Join(", ", cycle.Layers.Select(Mode))),
 		IUnsupportedDto unsupported => ("Script", unsupported.Description),
+		PressCustomDto press => ("Press", Target(press.Target).Name),
+		ReleaseCustomDto release => ("Release", Target(release.Target).Name),
 		CustomActionDto custom => (CustomText.Name(custom.Type), string.Empty),
 		_ => (action.GetType().Name, string.Empty),
 	};
@@ -435,6 +442,8 @@ public sealed class RouteText(ProfileDocument document)
 		ReleaseKeyDto key => Target(new KeyTargetDto { Key = key.Key }),
 		PressMouseButtonDto mouse => Target(new MouseButtonTargetDto { Button = mouse.Button }),
 		ReleaseMouseButtonDto mouse => Target(new MouseButtonTargetDto { Button = mouse.Button }),
+		PressCustomDto press => Target(press.Target),
+		ReleaseCustomDto release => Target(release.Target),
 		ScrollDto scroll => Target(new ScrollTargetDto { Direction = scroll.Direction }),
 		MoveMouseDto or MoveMouseToDto => Both(Mouse(MouseDirection.X), Mouse(MouseDirection.Y), " / "),
 		_ => null,

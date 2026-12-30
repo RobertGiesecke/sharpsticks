@@ -405,7 +405,7 @@ public sealed partial class EditorSession
 			reply.WriteStartArray("available");
 			var others = solutions.Where(static solution => !solution.IsOld).Select(static solution => solution.Id).Concat(local.Select(static package => package.Id))
 				// The library itself can be in the user's folder too, and is in every program anyway.
-				.Where(static name => !name.StartsWith("SharpSticks.", StringComparison.OrdinalIgnoreCase))
+				.Where(static name => !LibraryPackages.Has(name))
 				.Distinct(ProfileIds.Comparer).Where(name => !entries.Any(entry => entry.Package.Is(name))).Order(ProfileIds.Comparer);
 			foreach (var name in others)
 			{
@@ -545,6 +545,7 @@ public sealed partial class EditorSession
 	{
 		"modifier" => CustomClassKind.Modifier,
 		"macroAction" => CustomClassKind.MacroAction,
+		"output" => CustomClassKind.Output,
 		"axisSource" => CustomClassKind.AxisSource,
 		"buttonSource" => CustomClassKind.ButtonSource,
 		_ => throw Refused("custom.class", "It isn’t said what the new class is for."),

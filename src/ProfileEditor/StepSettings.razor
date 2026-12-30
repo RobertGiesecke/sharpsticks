@@ -1,0 +1,16 @@
+@* Shows and hides the settings of the output that a step presses or releases. Nothing for the other steps. *@
+@if (Step.Actions[0] is PressCustomDto or ReleaseCustomDto)
+{
+	var path = CustomSteps.Path(Work.Document, Place);
+	var isBad = Work.Problems.Any(problem => problem.Severity == ProblemSeverity.Error && problem.Path.StartsWith(path + ".", StringComparison.Ordinal));
+	var isShown = Work.Step == Place;
+	<button type="button" class="q step-settings @(isShown ? "on" : null) @(isBad ? "bad" : null)" id="@Id" data-action="@(isShown ? "Hide the settings of the output" : "Show the settings of the output")" aria-expanded="@(isShown ? "true" : "false")"
+	        title="@(isBad ? "Something is missing in the settings of this output. Click to show them." : "Click to show the settings of this output.")" @onpointerdown:stopPropagation="true" @onclick="() => Work.SelectStep(isShown ? null : Place)">Settings</button>
+}
+
+@code {
+	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+	[Parameter, EditorRequired] public ModeStep Step { get; set; } = null!;
+	[Parameter, EditorRequired] public StepPlace Place { get; set; } = null!;
+	[Parameter, EditorRequired] public string Id { get; set; } = null!;
+}

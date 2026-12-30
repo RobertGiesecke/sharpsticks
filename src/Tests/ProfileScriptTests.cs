@@ -394,6 +394,34 @@ public sealed class ProfileScriptTests
 		Assert.Equal(new InputDeviceRef(0), modifier.GetType().GetProperty("Stick")!.GetValue(modifier));
 	}
 
+	/// <summary>The description of a package has the names of its code, so nobody has to change the script.</summary>
+	[Fact]
+	public void CustomTypes_AreWrittenWithTheNamesOfTheirCode()
+	{
+		var schema = new CustomSchema
+		{
+			Type = "contoso.shift", Package = "Contoso.Stick", Category = CustomCategories.Output, Code = "Contoso.Stick.StickShift",
+			Properties =
+			[
+				new() { Name = "state", Value = CustomValueKinds.Enum, Options = ["shift1", "ext"], Code = "Contoso.Stick.ShiftState", OptionCodes = ["Shift1", "EXT"] },
+				new() { Name = "id", Value = CustomValueKinds.Text, PropertyCode = "ID" },
+			],
+		};
+		var script = Export(Profile(
+			"""
+			"packages": [{ "id": "Contoso.Stick", "version": "1.0.0" }],
+			"devices": { "stick": {} },
+			"layers": [{ "id": "main" }],
+			"routes": [{ "id": "r", "kind": "button", "layer": "main", "source": { "kind": "button", "device": "stick", "button": 1 },
+				"target": { "kind": "custom", "type": "contoso.shift", "package": "Contoso.Stick", "values": { "state": "ext", "id": "a" } } }]
+			"""), CustomKinds.FromSchemas([schema]));
+
+		Assert.Contains("new Contoso.Stick.StickShift", script.Text, StringComparison.Ordinal);
+		Assert.Contains("State = Contoso.Stick.ShiftState.EXT", script.Text, StringComparison.Ordinal);
+		Assert.Contains("ID = \"a\"", script.Text, StringComparison.Ordinal);
+		Assert.DoesNotContain(script.Notes, static note => note.Contains("contoso.shift", StringComparison.Ordinal) || note.Contains("enum", StringComparison.Ordinal));
+	}
+
 	/// <summary>An attribute gives a device to a property that is a number or a text.</summary>
 	[Fact]
 	public void DevicesOfCustomTypes_AreWrittenAsWhatThePropertyHas()

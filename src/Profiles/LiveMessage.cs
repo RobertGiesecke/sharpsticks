@@ -1,6 +1,7 @@
 using System.Buffers;
 using System.Buffers.Binary;
 using System.Numerics;
+using System.Text;
 
 namespace SharpSticks.Profiles;
 
@@ -21,12 +22,18 @@ internal enum LiveMessageKind : byte
 
 	/// <summary>See <see cref="LiveMessage.TryReadMode"/>.</summary>
 	Mode = 4,
+
+	/// <summary>See <see cref="LiveProblemsReader"/>.</summary>
+	Problems = 5,
 }
 
 /// <summary>Something that a macro holds down.</summary>
 /// <param name="Kind">What it is.</param>
 /// <param name="Output">For a button of an output, the place of that in <see cref="LiveLayout.Outputs"/>.</param>
-/// <param name="Number">The button of the output, the <see cref="Key.Code"/> of a key, or the number of a mouse button.</param>
+/// <param name="Number">
+/// The button of the output, the <see cref="Key.Code"/> of a key, the number of a mouse button, or the place of an output of an
+/// extension in <see cref="LiveLayout.Targets"/>.
+/// </param>
 internal readonly record struct LiveHeldControl(HeldControlKind Kind, int Output, int Number);
 
 /// <summary>What all messages with live values have in common.</summary>
@@ -68,7 +75,7 @@ internal static class LiveMessage
 		}
 
 		(kind, layout) = ((LiveMessageKind)message[0], BinaryPrimitives.ReadUInt32LittleEndian(message[1..]));
-		return kind is >= LiveMessageKind.Layout and <= LiveMessageKind.Mode;
+		return kind is >= LiveMessageKind.Layout and <= LiveMessageKind.Problems;
 	}
 
 	/// <summary>Another mode is on. Whatever else changes with it comes in a message with routes.</summary>
@@ -112,6 +119,39 @@ internal sealed class LiveMessageWriter
 		BinaryPrimitives.WriteUInt16LittleEndian(Take(sizeof(ushort)), (ushort)change.Layer);
 		BinaryPrimitives.WriteUInt16LittleEndian(Take(sizeof(ushort)), (ushort)change.Previous);
 		Take(1)[0] = (byte)change.Cause;
+	}
+
+	/// <summary>Then comes <see cref="AddProblem"/> for everything that says something.</summary>
+	public void BeginProblems(LiveLayout layout)
+	{
+		Begin(LiveMessageKind.Problems, layout);
+		Take(sizeof(ushort)).Clear();
+	}
+
+	/// <param name="kind">What it is.</param>
+	/// <param name="key">Which one of that kind.</param>
+	/// <param name="text">For the user. A very long one is cut.</param>
+	public void AddProblem(SetupPartKind kind, string key, string text)
+	{
+		var count = BinaryPrimitives.ReadUInt16LittleEndian(_Buffer.AsSpan(LiveMessage.HeaderSize));
+		if (count == ushort.MaxValue)
+		{
+			return;
+		}
+
+		Take(1)[0] = (byte)kind;
+		AddText(key, ushort.MaxValue / 3);
+		AddText(text, LiveProblemsReader.MaxTextLength);
+		// Last, because the buffer can be another one now.
+		BinaryPrimitives.WriteUInt16LittleEndian(_Buffer.AsSpan(LiveMessage.HeaderSize), (ushort)(count + 1));
+	}
+
+	private void AddText(string text, int maxLength)
+	{
+		var shown = text.AsSpan(0, Math.Min(text.Length, maxLength));
+		var size = Encoding.UTF8.GetByteCount(shown);
+		BinaryPrimitives.WriteUInt16LittleEndian(Take(sizeof(ushort)), (ushort)size);
+		Encoding.UTF8.GetBytes(shown, Take(size));
 	}
 
 	/// <summary>Then come <see cref="AddRoute"/> and its parts and held controls, in the order of the layout.</summary>
@@ -354,8 +394,9 @@ internal ref struct LiveRoutesReader
 		_Left = _Left[size..];
 		foreach (var held in Held)
 		{
-			if (held.Kind is < HeldControlKind.OutputButton or > HeldControlKind.MouseButton
-			    || held.Kind == HeldControlKind.OutputButton && held.Output >= _Layout.Outputs.Length)
+			if (held.Kind is < HeldControlKind.OutputButton or > HeldControlKind.ExtensionOutput
+			    || held.Kind == HeldControlKind.OutputButton && held.Output >= _Layout.Outputs.Length
+			    || held.Kind == HeldControlKind.ExtensionOutput && (held.Number < 0 || held.Number >= _Layout.Targets.Length))
 			{
 				return false;
 			}

@@ -49,6 +49,11 @@
 			<div class="step-notches zone-notches"><ScrollNotches Id="@($"zone-{index}-notches")" Amount="wheel.Amount" Unit="wheel.Unit" ReadOnly="ReadOnly" OnDone="Work.EndStep"
 			     OnChange="now => Edit(zone.Id, current => current.Target is ScrollTargetDto scroll ? current with { Target = scroll with { Amount = now.Amount, Unit = now.Unit } } : current, nameof(wheel.Amount))"/></div>
 		}
+		@if (zone.Target is CustomButtonTargetDto custom)
+		{
+			<OutputSettings @key="@($"{zone.Id} {custom.Type}")" Work="Work" Target="custom" Path="@(string.Create(CultureInfo.InvariantCulture, $"routes[{Work.Document.Routes.OrEmpty().IndexOf(Route)}].zones[{index}].target"))" ReadOnly="ReadOnly"
+			                OnChange="(changed, edit) => Change(zones => [..zones.Select(other => other.Id == zone.Id ? other with { Target = changed } : other)], edit.Prepare, edit.Key)"/>
+		}
 		@if (Cards is not null && States.OfRoute(Work.Document, Route, zone, Work.Kinds) is { } copy && PickerStates.IsAxis(copy.Axis))
 		{
 			<div class="zone-state">
@@ -255,8 +260,8 @@
 	internal static void Edit(Workspace work, string routeId, string zoneId, Func<ZoneDto, ZoneDto> change, string? field) =>
 		Change(work, routeId, zones => [..zones.Select(zone => zone.Id == zoneId ? change(zone) : zone)], field is null ? null : $"zone.{field}:{zoneId}");
 
-	private void Change(Func<ImmutableArray<ZoneDto>, ImmutableArray<ZoneDto>> change, Func<ProfileDocument, ProfileDocument>? prepare = null) =>
-		Change(Work, Route.Id, change, prepare: prepare);
+	private void Change(Func<ImmutableArray<ZoneDto>, ImmutableArray<ZoneDto>> change, Func<ProfileDocument, ProfileDocument>? prepare = null, string? key = null) =>
+		Change(Work, Route.Id, change, key, prepare);
 
 	private static void Change(Workspace work, string routeId, Func<ImmutableArray<ZoneDto>, ImmutableArray<ZoneDto>> change, string? key = null,
 		Func<ProfileDocument, ProfileDocument>? prepare = null, Func<ProfileDocument, ProfileDocument, string?>? describe = null)

@@ -63,25 +63,14 @@ public sealed class ProblemGroupsTests
 	}
 
 	[Fact]
-	public void WhatAMissingPackageMakesUnknown_FollowsFromIt()
+	public void AMissingPackage_IsOneProblem_WhateverNeedsIt()
 	{
-		var groups = ProblemGroups.Of(
-		[
-			Problem("modifier.custom.unknown", "routes[0].modifier", "There is no curve type 'Soft' in 'Some.Package'."),
-			Problem("package.unknown", "routes[0].modifier.package", "The profile doesn't list the package 'Some.Package'."),
-			Problem("action.custom.unknown", "routes[1].onPress[0]", "There is no step type 'Fire' in 'Some.Package'."),
-			Problem("package.unknown", "routes[1].onPress[0].package", "The profile doesn't list the package 'Some.Package'."),
-			Problem("package.unknown", "computed.pull.package", "The profile doesn't list the package 'Other.Package'."),
-			Problem("source.custom.unknown", "computed.pull", "There is no input type 'Pull' in 'Other.Package'."),
-			Problem("modifier.custom.unknown", "curves.own", "There is no curve type 'Mine'."),
-		]);
-		Assert.Equal(["routes[0].modifier.package", "computed.pull.package", "curves.own"], groups.Select(static group => group.Head.Path));
-		Assert.Equal(["routes[0].modifier", "routes[1].onPress[0]", "routes[1].onPress[0].package"], groups[0].More.Select(static more => more.Path));
-		Assert.True(groups[0].Follows);
-		Assert.Equal("3 more follow from this", groups[0].MoreText);
-		Assert.Equal(["computed.pull"], groups[1].More.Select(static more => more.Path));
-		Assert.Equal("1 more follows from this", groups[1].MoreText);
-		Assert.True(groups[2].More.IsEmpty);
+		var lines = Lines(
+			Problem("package.unknown", "routes[0].modifier.package", "The package 'Some.Package' is missing. This modifier needs it."),
+			Problem("package.unknown", "routes[1].onPress[0].package", "The package 'Some.Package' is missing. This step needs it."),
+			Problem("package.unknown", "computed.pull.package", "The package 'Other.Package' is missing. This input needs it."),
+			Problem("modifier.custom.unknown", "curves.own", "There is no curve type 'Mine'."));
+		Assert.Equal(["routes[0].modifier.package + routes[1].onPress[0].package (1 more like this)", "computed.pull.package", "curves.own"], lines);
 	}
 
 	[Fact]
@@ -110,7 +99,6 @@ public sealed class ProblemGroupsTests
 		Assert.Equal(5, problems.Count(static problem => problem.Code == "device.unknown"));
 		var group = Assert.Single(ProblemGroups.Of(problems), static group => group.Head.Code == "device.unknown");
 		Assert.Equal(4, group.More.Length);
-		Assert.False(group.Follows);
 		Assert.Equal("4 more like this", group.MoreText);
 	}
 }

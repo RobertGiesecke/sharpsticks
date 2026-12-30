@@ -1,10 +1,17 @@
-﻿namespace SharpSticks.InputAbstractions;
+namespace SharpSticks.InputAbstractions;
 
 public interface IRuntimeContext
 {
 	public FrozenDictionary<int, int> DeviceIndexesById { get; }
 
 	public OutputButtonStateIndex? TryGetOutputStateIndex(OutputButtonBinding binding);
+
+	/// <summary>
+	/// The same for a target of any kind. Null for one that no route uses and that no macro action has reported in
+	/// <see cref="IMacroAction.FillTargets"/>.
+	/// </summary>
+	public OutputButtonStateIndex? TryGetTargetStateIndex(ButtonTarget target) =>
+		target is OutputButtonBinding binding ? TryGetOutputStateIndex(binding) : null;
 
 	/// <summary>
 	/// Registers an axis input that a route or modifier reads each frame and returns its
@@ -43,6 +50,13 @@ public interface IRuntimeContext
 	/// runtime is being built, and only by a modifier that will use it. Null if nothing here makes frames by itself.
 	/// </summary>
 	public FrameRequest? FrameRequest => null;
+
+	/// <summary>
+	/// For a computed source whose data comes from outside: wakes the frame loop when something has changed. Null if it must
+	/// not open anything, as in a preview, and then it has no data. Only read in <c>CreateRuntimeSource</c>, and only by a
+	/// source whose runtime object is an <see cref="IOutsideRuntimeSource"/>, because nothing else is closed at the end.
+	/// </summary>
+	public OutsideSignal? OutsideSignal => null;
 
 	/// <summary>Resolve a layer reference once while a macro is prepared.</summary>
 	public int ResolveLayer(LayerReference layer);

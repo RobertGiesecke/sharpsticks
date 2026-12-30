@@ -68,6 +68,7 @@ public static class PlaceText
 	private const string OutputPrefix = ProblemPlace.OutputPrefix;
 	private const string Mouse = "mouse";
 	private const string Keyboard = "keyboard";
+	private const string Extensions = ControlsModel.ExtensionsGroup;
 
 	public static string DeviceKey(string alias) => DevicePrefix + alias;
 	public static string OutputKey(string id) => OutputPrefix + id;
@@ -206,6 +207,7 @@ public static class PlaceText
 		{
 			return place.Origin is null ? States.GroupName
 				: States.Find(document, place.Origin) is { } state ? $"State {States.Name(document, state)}"
+				: ComputedInputs.Find(document, place.Origin) is { } made ? $"State {ComputedInputs.Name(document, made)}"
 				: null;
 		}
 
@@ -223,6 +225,7 @@ public static class PlaceText
 		_ when IsState(place) => States.GroupName,
 		Mouse => "Mouse",
 		Keyboard => "Keyboard",
+		Extensions when place.Tab == EditorTab.Outputs => ControlsModel.ExtensionsName,
 		{ } group when place.Tab == EditorTab.Outputs => document.Outputs is { } outputs && Find(outputs.Keys, group) is { } id
 			? outputs[id].Name ?? id
 			: null,
@@ -239,6 +242,11 @@ public static class PlaceText
 	/// <summary>The user's name for a control, or the device and what it is there. Null if it can't be found.</summary>
 	private static string? ControlName(ProfileDocument document, Place place)
 	{
+		if (place is { Group: Extensions, Origin: { } key })
+		{
+			return CustomNames.OfKey(document, key);
+		}
+
 		var text = new RouteText(document);
 		var isInput = place.Tab == EditorTab.Inputs;
 		var id = Find((isInput ? document.Devices?.Keys : document.Outputs?.Keys) ?? [], place.Group!);

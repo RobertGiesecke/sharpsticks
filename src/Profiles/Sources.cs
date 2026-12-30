@@ -1,3 +1,5 @@
+using System.Text.Json.Nodes;
+
 namespace SharpSticks.Profiles;
 
 [JsonPolymorphic(TypeDiscriminatorPropertyName = ProfileJson.Discriminator)]
@@ -128,6 +130,7 @@ public sealed record AxisTargetDto
 [JsonDerivedType(typeof(KeyTargetDto), "key")]
 [JsonDerivedType(typeof(MouseButtonTargetDto), "mouseButton")]
 [JsonDerivedType(typeof(ScrollTargetDto), "scroll")]
+[JsonDerivedType(typeof(CustomButtonTargetDto), CustomButtonTargetDto.Kind)]
 [JsonDerivedType(typeof(UnsupportedButtonTargetDto), UnsupportedKind.Discriminator)]
 public abstract record ButtonTargetDto;
 
@@ -154,6 +157,27 @@ public sealed record ScrollTargetDto : ButtonTargetDto
 	public required ScrollDirection Direction { get; init; }
 	public int? Amount { get; init; }
 	public MouseScrollUnit? Unit { get; init; }
+}
+
+/// <summary>
+/// An output written in C# outside the library, such as a light of a device. Kept when saving, but only a program that
+/// contains the type can run it. A profile with one has the version <see cref="ProfileDocument.OutputFormatVersion"/>.
+/// </summary>
+public sealed record CustomButtonTargetDto : ButtonTargetDto, ICustomDto
+{
+	internal const string Kind = "custom";
+
+	public required string Type { get; init; }
+
+	/// <inheritdoc cref="CustomModifierDto.Package"/>
+	public string? Package { get; init; }
+	public required JsonObject Values { get; init; }
+
+	// Two of them with the same settings are one output. JSON objects would only be equal to themselves.
+	public bool Equals(CustomButtonTargetDto? other) => ReferenceEquals(this, other)
+		|| other is not null && Type == other.Type && ProfileIds.Comparer.Equals(Package ?? string.Empty, other.Package ?? string.Empty) && JsonNode.DeepEquals(Values, other.Values);
+
+	public override int GetHashCode() => HashCode.Combine(Type, Values.Count);
 }
 
 /// <summary>Something in <see cref="ProfileDocument.ReadBack"/>. The buttons look like targets.</summary>

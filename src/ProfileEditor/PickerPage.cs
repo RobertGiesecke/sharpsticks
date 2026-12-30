@@ -29,6 +29,12 @@ public sealed record PickerItem
 	/// <summary>What choosing it would break, said in the row before it is chosen. Null if nothing.</summary>
 	public string? Warning { get; init; }
 
+	/// <summary>
+	/// Why it can't be chosen here, said in the row. It is listed all the same, because somebody who looks for it would otherwise
+	/// not know what became of it. Null if it can.
+	/// </summary>
+	public string? Refusal { get; init; }
+
 	/// <summary>Heading above the first line of the group. Headings only show if there is more than one.</summary>
 	public string Group { get; init; } = string.Empty;
 

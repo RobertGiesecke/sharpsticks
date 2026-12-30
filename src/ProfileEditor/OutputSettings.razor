@@ -1,0 +1,26 @@
+@* What an output from the user's own code or a package needs to know, below the place that chooses it. *@
+@{
+	var schema = Work.Kinds.Find(Target.Type, Target.Package)?.Schema;
+}
+<div class="output-settings" data-about="@($"settings of {CustomNames.OfType(Target)}")">
+	@if (schema?.Description is { Length: > 0 } description)
+	{
+		<p class="d note">@description</p>
+	}
+	<LiveProblem Kind="SetupPartKind.Output" Part="@CustomNames.KeyOf(Target)"/>
+	<CustomForm Work="Work" Type="@Target.Type" Package="@Target.Package" Category="@CustomCategories.Output" Values="Target.Values" Path="@Path" ReadOnly="ReadOnly"
+	            OnChange="(values, edit) => OnChange(Target with { Values = values }, edit)"/>
+</div>
+
+@code {
+	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+	[Parameter, EditorRequired] public CustomButtonTargetDto Target { get; set; } = null!;
+
+	/// <summary>Where the output is in the profile, such as <c>routes[0].target</c>.</summary>
+	[Parameter, EditorRequired] public string Path { get; set; } = null!;
+
+	[Parameter] public bool ReadOnly { get; set; }
+
+	/// <summary>Gets the output with the changed settings, and what else the change needs.</summary>
+	[Parameter, EditorRequired] public Action<CustomButtonTargetDto, CustomEdit> OnChange { get; set; } = null!;
+}

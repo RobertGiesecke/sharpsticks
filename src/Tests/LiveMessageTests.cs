@@ -264,6 +264,52 @@ public sealed class LiveMessageTests
 		Assert.False(LiveMessage.TryReadMode(_Layout, writer.Written, out _));
 	}
 
+	[Fact]
+	public void Problems_AreReadAsTheyWereWritten()
+	{
+		(SetupPartKind Kind, string Key, string Text)[] all =
+		[
+			(SetupPartKind.Source, "gear", "The game isn’t running."), (SetupPartKind.Output, """{"type":"light"}""", "No device."), (SetupPartKind.Source, "x", new string('ä', 400)),
+		];
+		var writer = new LiveMessageWriter();
+		writer.BeginProblems(_Layout);
+		Assert.Empty(ProblemsIn(writer.Written));
+		foreach (var (kind, key, text) in all)
+		{
+			writer.AddProblem(kind, key, text);
+		}
+
+		var message = writer.Written.ToArray();
+		Assert.Equal(all, ProblemsIn(message));
+		for (var length = 0; length < message.Length; length++)
+		{
+			Assert.False(LiveProblemsReader.TryRead(message.AsSpan(0, length), out _), $"{length} of {message.Length}");
+		}
+
+		Assert.False(LiveProblemsReader.TryRead([..message, 0], out _));
+		// Another kind of part, from a newer app.
+		message[LiveMessage.HeaderSize + sizeof(ushort)] = 3;
+		Assert.False(LiveProblemsReader.TryRead(message, out _));
+
+		writer.BeginProblems(_Layout);
+		writer.AddProblem(SetupPartKind.Source, "gear", new string('x', 100_000));
+		Assert.Equal(LiveProblemsReader.MaxTextLength, Assert.Single(ProblemsIn(writer.Written)).Text.Length);
+
+		static List<(SetupPartKind, string, string Text)> ProblemsIn(ReadOnlySpan<byte> message)
+		{
+			Assert.True(LiveMessage.TryReadHeader(message, out var kind, out var number));
+			Assert.Equal((LiveMessageKind.Problems, _Layout.Number), (kind, number));
+			Assert.True(LiveProblemsReader.TryRead(message, out var reader));
+			var found = new List<(SetupPartKind, string, string)>();
+			while (reader.MoveNext())
+			{
+				found.Add((reader.Kind, reader.Key, reader.Text));
+			}
+
+			return found;
+		}
+	}
+
 	/// <summary>A page must not take over half a message, and must not read beyond one.</summary>
 	[Fact]
 	public void ValuesOfAnotherLength_AreRefused()
@@ -330,7 +376,7 @@ public sealed class LiveMessageTests
 
 	[Theory]
 	[InlineData(0)]
-	[InlineData(5)]
+	[InlineData(6)]
 	[InlineData(200)]
 	public void AnotherKind_IsNone(int kind)
 	{

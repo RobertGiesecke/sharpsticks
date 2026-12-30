@@ -80,6 +80,12 @@ public static partial class ProfileScript
 				_Names.Reserve(ScriptNames.Pascal(setting.Name, "Option"));
 			}
 
+			// A variable with the name of a namespace or a type would hide it.
+			foreach (var code in customTypes.SelectMany(static kind => kind.Schema.Properties.OrEmpty().Select(static setting => setting.Code).Prepend(kind.Schema.Code)).OfType<string>())
+			{
+				_Names.Reserve(code.Split('.')[0]);
+			}
+
 			foreach (var (alias, _) in profile.Devices)
 			{
 				_Devices.Add(alias, new() { Variable = _Names.Device(alias, "Device") });
