@@ -78,7 +78,7 @@ public sealed class UnusedDeviceTests : IDisposable
 
 		void Run<TOutputDevice>(ProfileRuntime<FakeJoystickDevice, TOutputDevice> runtime) where TOutputDevice : OutputDevice
 		{
-			var reporter = _Reporter = runtime.ReportTo(line => _Messages.Add(Encoding.UTF8.GetString(line)));
+			var reporter = _Reporter = runtime.ReportAsText(_Messages.Add);
 			_Loop = Task.Factory.StartNew(() =>
 			{
 				using (runtime)
@@ -154,7 +154,7 @@ public sealed class UnusedDeviceTests : IDisposable
 		var first = throttle.Device;
 		_Board.PlugIn(throttle);
 		Until(() => IsDown("throttle", 3), "plugged in again");
-		Assert.True(first.IsDisposed);
+		Until(() => first.IsDisposed, "closed");
 		throttle.Device.PressButton(4);
 		Until(() => IsDown("throttle", 4), "pressed again");
 	}

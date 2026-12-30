@@ -12,7 +12,8 @@ internal sealed class MacroInputs(HeldInputSynthesizer inner) : IInputSynthesize
 	private const int KeyCapacity = 32;
 	private const int MouseButtonCapacity = 8;
 
-	// More than macros hold at once, so that pressing doesn't allocate.
+	// More than macros hold at once, so that pressing doesn't allocate. Steps of the user's own that hold still more
+	// make them grow, which allocates once.
 	private readonly Dictionary<Key, MacroRouteState> _Keys = new(KeyCapacity);
 	private readonly Dictionary<OutputMouseButton, MacroRouteState> _MouseButtons = new(MouseButtonCapacity);
 

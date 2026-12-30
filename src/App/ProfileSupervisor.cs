@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Text;
 using SharpSticks.InputSynthesis;
 // Also global usings of the app, but the test project compiles this file too.
 using SharpSticks.Profiles;
@@ -639,64 +640,74 @@ internal sealed class ProfileSupervisor(Func<RunnerCommand, IRunnerProcess> laun
 		public async Task ReadToEndAsync()
 		{
 			var errors = ReadErrorsAsync();
-			while (await process.Output.ReadLineAsync().ConfigureAwait(false) is { } line)
-			{
-				if (RunnerMessage.IsAboutDevice(line))
-				{
-					// Not with the live values: every page is told, whether it shows values or not.
-					ReportDevice?.Invoke(line);
-					continue;
-				}
-
-				if (TelemetryWatch.IsForEditor(line))
-				{
-					_Telemetry?.Publish(line);
-					continue;
-				}
-
-				var message = RunnerMessage.FromLine(line);
-				HasSpoken |= message is not null;
-				switch (message)
-				{
-					case { Status: RunnerStatus.Released }:
-						ReleasedEverything = true;
-						lock (_TelemetryGate)
-						{
-							// Until it runs again, if it ever does: the process that replaces it reports under the same name.
-							_Telemetry?.Dispose();
-							_Telemetry = null;
-						}
-
-						_Released?.TrySetResult(message.Text ?? "{}");
-						break;
-					case { Status: RunnerStatus.Running }:
-						ReleasedEverything = false;
-						OnRunning?.Invoke();
-						_HasRun = true;
-						_Started.TrySetResult();
-						lock (_TelemetryGate)
-						{
-							_Telemetry = startTelemetry(_Input.Watch);
-						}
-
-						break;
-					case { Status: RunnerStatus.ReloadFailed, Text: var text }:
-						ReloadFailed?.Invoke(text ?? "The profile could not take its new state.");
-						break;
-					case { Status: RunnerStatus.Failed, Text: var text }:
-						ReleasedEverything = true;
-						FailureText ??= text;
-						break;
-					case { Status: RunnerStatus.Stopped }:
-						ReleasedEverything = true;
-						break;
-				}
-			}
-
+			// A thread of its own that waits in the read: many live values a second come this way, and waiting for them
+			// with await makes garbage each time.
+			await Task.Factory.StartNew(ReadFrames, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default).ConfigureAwait(false);
 			_Telemetry?.Dispose();
 			var errorText = await errors.ConfigureAwait(false);
 			await process.WaitForExitAsync().ConfigureAwait(false);
 			FailureText ??= errorText.Length > 0 ? errorText : null;
+		}
+
+		private void ReadFrames()
+		{
+			var frames = new RunnerFrameReader(process.Frames);
+			while (frames.TryRead(out var kind, out var content))
+			{
+				switch (kind)
+				{
+					case RunnerFrameKind.Live:
+						_Telemetry?.Publish(content);
+						break;
+					case RunnerFrameKind.Event:
+						// Not with the live values: every page is told, whether it shows values or not.
+						ReportDevice?.Invoke(Encoding.UTF8.GetString(content));
+						break;
+					case RunnerFrameKind.Status when RunnerMessage.FromContent(content) is { } message:
+						HasSpoken = true;
+						Follow(message);
+						break;
+				}
+			}
+		}
+
+		private void Follow(RunnerMessage message)
+		{
+			switch (message)
+			{
+				case { Status: RunnerStatus.Released }:
+					ReleasedEverything = true;
+					lock (_TelemetryGate)
+					{
+						// Until it runs again, if it ever does: the process that replaces it reports under the same name.
+						_Telemetry?.Dispose();
+						_Telemetry = null;
+					}
+
+					_Released?.TrySetResult(message.Text ?? "{}");
+					break;
+				case { Status: RunnerStatus.Running }:
+					ReleasedEverything = false;
+					OnRunning?.Invoke();
+					_HasRun = true;
+					_Started.TrySetResult();
+					lock (_TelemetryGate)
+					{
+						_Telemetry = startTelemetry(_Input.Watch);
+					}
+
+					break;
+				case { Status: RunnerStatus.ReloadFailed, Text: var text }:
+					ReloadFailed?.Invoke(text ?? "The profile could not take its new state.");
+					break;
+				case { Status: RunnerStatus.Failed, Text: var text }:
+					ReleasedEverything = true;
+					FailureText ??= text;
+					break;
+				case { Status: RunnerStatus.Stopped }:
+					ReleasedEverything = true;
+					break;
+			}
 		}
 
 		private async Task<string> ReadErrorsAsync()

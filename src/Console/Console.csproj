@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
     <PropertyGroup>
         <UseGeneratorPackageReference Condition="'$(UseGeneratorPackageReference)' == ''">true</UseGeneratorPackageReference>
@@ -39,6 +39,5 @@
     <ItemGroup>
         <ProjectReference Include="..\Config\Config.csproj"/>
         <ProjectReference Include="..\PlatformDefaults\PlatformDefaults.csproj" />
-        <ProjectReference Include="..\Profiles\Profiles.csproj"/>
     </ItemGroup>
 </Project>

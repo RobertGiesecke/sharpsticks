@@ -6,14 +6,15 @@ using SharpSticks.Profiles;
 namespace SharpSticks.App;
 
 /// <summary>
-/// Changes the #: lines of a script to a version of the library that can export. The old lines stay as
-/// comments, and nothing else in the file changes, not even its encoding or line endings.
+/// Knows the #: lines of a script. For an import, it says what the build has to replace so that the script gets the
+/// library of this app, which leaves the script alone. It can also write that version into the script. The old lines
+/// stay as comments then, and nothing else in the file changes, not even its encoding or line endings.
 /// </summary>
 /// <param name="packages">NuGet's global packages folder.</param>
-internal sealed partial class ScriptUpdater(string packages)
+/// <param name="own">The version of this app's own packages. A script gets no other, so that the script and the app agree.</param>
+internal sealed partial class ScriptUpdater(string packages, string own)
 {
 	private const string Prefix = "SharpSticks.";
-	private const string Library = "SharpSticks.Console";
 	private const string UpdateCode = "script.update";
 
 	/// <summary>Where NuGet keeps the packages of this user.</summary>
@@ -22,52 +23,51 @@ internal sealed partial class ScriptUpdater(string packages)
 			? folder
 			: Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".nuget", "packages");
 
-	/// <summary>The version of this app's own packages, which can export. It is preferred, so that a script and the app agree.</summary>
-	public string? Own { get; init; }
+	public string Version => own;
 
-	/// <summary>Whether a build could download a version of a package. Only asked if no version is installed that would do.</summary>
+	/// <summary>Whether a build could download a version of a package. Only asked if it isn't on this PC.</summary>
 	/// <remarks>It throws a <see cref="ProfileException"/> if that can't be found out.</remarks>
 	public Func<string, string, CancellationToken, Task<bool>>? IsOnline { get; init; }
 
 	/// <summary>See <see cref="EditorServices.PackageFolder"/>.</summary>
 	public Func<string, string, string?>? FolderOf { get; init; }
 
-	/// <summary>What would be changed. Nothing if this can't be done.</summary>
+	/// <summary>What a build has to replace so that all of the library is of this app's version.</summary>
+	/// <remarks>What this version doesn't have stays as the script says it. If that doesn't fit, the build says so.</remarks>
 	/// <exception cref="IOException">The script can't be read.</exception>
 	/// <exception cref="UnauthorizedAccessException">The script can't be read.</exception>
-	public async Task<FoundScriptUpdate> FindAsync(string script, CancellationToken cancellation)
+	public async Task<ScriptLibrary> LibraryAsync(string script, CancellationToken cancellation)
 	{
 		var text = ScriptText.Read(script);
-		if (Names(text) is not { } names)
-		{
-			return new();
-		}
-
-		if (Versions(names).FirstOrDefault() is { } installed)
-		{
-			return Found(installed, HasPackage);
-		}
-
-		const string missing = "No version that can export a setup is installed on this PC";
-		if (Own is not { } own || IsOnline is null)
-		{
-			return new() { Missing = $"{missing}." };
-		}
-
+		var projects = Projects(script, text);
+		string[] ids = [..Names(text) ?? [], ..projects.Select(static project => project.Id)];
+		HashSet<string> found;
 		try
 		{
-			return await OnlineAsync(script, text, names, own, cancellation).ConfigureAwait(false) is { } online
-				? Found(own, (id, _) => online.Contains(id))
-				: new() { Missing = $"{missing}, and nuget.org doesn’t have the one of this app, {own}." };
+			found = await AvailableAsync(ids, cancellation).ConfigureAwait(false);
 		}
-		catch (ProfileException exception)
+		catch (ProfileException)
 		{
-			return new() { Missing = $"{missing}. {exception.Message}" };
+			// Without the internet. What is on this PC may still be enough.
+			found = new(ids.Where(IsHere), StringComparer.OrdinalIgnoreCase);
 		}
 
-		FoundScriptUpdate Found(string version, Func<string, string, bool> has) => Change(script, text, version, has) is { Changes.IsEmpty: false } change
-			? new() { Update = new() { Version = version, Lines = change.Changes } }
-			: new();
+		return new()
+		{
+			Version = own,
+			Packages = [..found.Order(StringComparer.OrdinalIgnoreCase)],
+			Projects = [..projects.Where(project => found.Contains(project.Id))],
+		};
+	}
+
+	/// <summary>What would be changed. Null if there is nothing to change, or nothing to change it to.</summary>
+	/// <exception cref="IOException">The script can't be read.</exception>
+	/// <exception cref="UnauthorizedAccessException">The script can't be read.</exception>
+	/// <exception cref="ProfileException">It can't be found out.</exception>
+	public async Task<ScriptUpdate?> FindAsync(string script, CancellationToken cancellation)
+	{
+		var text = ScriptText.Read(script);
+		return await ChangeAsync(script, text, cancellation).ConfigureAwait(false) is { } change ? new() { Version = own, Lines = change.Changes } : null;
 	}
 
 	/// <summary>Writes the script with this version.</summary>
@@ -81,21 +81,8 @@ internal sealed partial class ScriptUpdater(string packages)
 		{
 			// Looked up again: the version comes from the page, and time has passed.
 			var text = ScriptText.Read(script);
-			Func<string, string, bool>? has = null;
-			if (Names(text) is { } names)
-			{
-				if (Versions(names).Contains(version, StringComparer.OrdinalIgnoreCase))
-				{
-					has = HasPackage;
-				}
-				else if (version.Equals(Own, StringComparison.OrdinalIgnoreCase)
-				         && await OnlineAsync(script, text, names, version, cancellation).ConfigureAwait(false) is { } online)
-				{
-					has = (id, _) => online.Contains(id);
-				}
-			}
-
-			if (has is null || Change(script, text, version, has) is not { Changes.IsEmpty: false } change)
+			if (!version.Equals(own, StringComparison.OrdinalIgnoreCase)
+			    || await ChangeAsync(script, text, cancellation).ConfigureAwait(false) is not { } change)
 			{
 				throw Failure($"The script can’t be updated to {version} anymore. It was not changed. Import it again.");
 			}
@@ -104,7 +91,7 @@ internal sealed partial class ScriptUpdater(string packages)
 		}
 		catch (ProfileException exception) when (exception.Problems[0].Code != UpdateCode)
 		{
-			throw Failure($"The script can’t be updated to {version} right now, so it was not changed: {exception.Message}");
+			throw Failure($"The script can’t be updated to {version} right now, so it was not changed: {exception.Reason}");
 		}
 		catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
 		{
@@ -112,34 +99,25 @@ internal sealed partial class ScriptUpdater(string packages)
 		}
 	}
 
-	/// <summary>
-	/// The packages that the script would need and that nuget.org has in the version of this app. No other version is looked
-	/// for: whether it can export, nobody could say without downloading it.
-	/// </summary>
-	/// <returns>Null if one is missing that the script can't do without, or if it names nothing of the library.</returns>
-	private async Task<HashSet<string>?> OnlineAsync(string script, ScriptText text, List<string> names, string own, CancellationToken cancellation)
+	/// <returns>Null if nothing changes, or if a package that the script names isn't there in this version.</returns>
+	private async Task<(string Text, ImmutableArray<ScriptLineChange> Changes)?> ChangeAsync(string script, ScriptText text, CancellationToken cancellation)
 	{
-		string[] projects = [..Directives(text.Lines).Select(line => ProjectPackage(script, line.Text)).OfType<string>()];
-		if (IsOnline is not { } isOnline || names.Count + projects.Length == 0)
+		if (Names(text) is not { } names)
 		{
 			return null;
 		}
 
+		var found = await AvailableAsync([..names, ..Projects(script, text).Select(static project => project.Id)], cancellation).ConfigureAwait(false);
+		return names.TrueForAll(found.Contains) && Change(script, text, own, (id, _) => found.Contains(id)) is { Changes.IsEmpty: false } change ? change : null;
+	}
+
+	/// <summary>Those that a build can get in this app's version. Not each project of the library is a package.</summary>
+	private async Task<HashSet<string>> AvailableAsync(IEnumerable<string> ids, CancellationToken cancellation)
+	{
 		var found = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-		foreach (var id in names.Append(Library).Distinct(StringComparer.OrdinalIgnoreCase))
+		foreach (var id in ids.Distinct(StringComparer.OrdinalIgnoreCase))
 		{
-			if (!await isOnline(id, own, cancellation).ConfigureAwait(false))
-			{
-				return null;
-			}
-
-			found.Add(id);
-		}
-
-		// Not each project of the library is a package.
-		foreach (var id in projects.Except(found, StringComparer.OrdinalIgnoreCase).ToArray())
-		{
-			if (await isOnline(id, own, cancellation).ConfigureAwait(false))
+			if (IsHere(id) || IsOnline is not null && await IsOnline(id, own, cancellation).ConfigureAwait(false))
 			{
 				found.Add(id);
 			}
@@ -147,6 +125,15 @@ internal sealed partial class ScriptUpdater(string packages)
 
 		return found;
 	}
+
+	/// <summary>In a folder of the app, or NuGet has unpacked it before.</summary>
+	// NuGet writes both in small letters.
+	private bool IsHere(string id) =>
+		FolderOf?.Invoke(id, own) is not null || Directory.Exists(Path.Combine(packages, id.ToLowerInvariant(), own.ToLowerInvariant()));
+
+	/// <summary>The projects of the library that the script names, with what they are called as packages.</summary>
+	private static ImmutableArray<ScriptProject> Projects(string script, ScriptText text) =>
+		[..text.Lines.Where(Directives(text.Lines).Contains).Select(line => ProjectPackage(script, line.Text)).OfType<ScriptProject>()];
 
 	/// <summary>The packages of the library that the script names, or null if one has its version somewhere else.</summary>
 	private static List<string>? Names(ScriptText text)
@@ -167,33 +154,6 @@ internal sealed partial class ScriptUpdater(string packages)
 
 		return names;
 	}
-
-	/// <summary>The installed versions that can export and have all these packages: the one of this app, then the newest first.</summary>
-	// By the folder's time, because the versions of test builds ("debug19", "preview.3") don't sort by age.
-	private IEnumerable<string> Versions(List<string> names)
-	{
-		var folder = new DirectoryInfo(PackageFolder(Library));
-		return !folder.Exists
-			? []
-			: folder.EnumerateDirectories()
-				.Where(static version => VersionName().IsMatch(version.Name))
-				.OrderByDescending(version => version.Name.Equals(Own, StringComparison.OrdinalIgnoreCase))
-				.ThenByDescending(static version => version.LastWriteTimeUtc)
-				.Where(version => names.TrueForAll(name => HasPackage(name, version.Name)) && CanExport(version))
-				.Select(static version => version.Name);
-	}
-
-	private static bool CanExport(DirectoryInfo version)
-	{
-		var lib = Path.Combine(version.FullName, "lib");
-		return Directory.Exists(lib)
-		       && Directory.EnumerateFiles(lib, Library + ".dll", SearchOption.AllDirectories).Any(ScriptImporter.KnowsExport);
-	}
-
-	// NuGet writes both in small letters.
-	private string PackageFolder(string id) => Path.Combine(packages, id.ToLowerInvariant());
-
-	private bool HasPackage(string id, string version) => Directory.Exists(Path.Combine(PackageFolder(id), version.ToLowerInvariant()));
 
 	private (string Text, ImmutableArray<ScriptLineChange> Changes) Change(string script, ScriptText text, string version, Func<string, string, bool> has)
 	{
@@ -274,11 +234,11 @@ internal sealed partial class ScriptUpdater(string packages)
 			return IsVersion(package, version) ? null : package.Groups["id"].Value;
 		}
 
-		return ProjectPackage(script, line) is { } id && has(id, version) ? id : null;
+		return ProjectPackage(script, line) is { Id: var id } && has(id, version) ? id : null;
 	}
 
 	/// <summary>What a project of the library would be called as a package. Null for any other line.</summary>
-	private static string? ProjectPackage(string script, string line)
+	private static ScriptProject? ProjectPackage(string script, string line)
 	{
 		if (Project().Match(line) is not { Success: true } project)
 		{
@@ -295,7 +255,7 @@ internal sealed partial class ScriptUpdater(string packages)
 		// A project of the user can have the same name, such as Shared. The library's projects are next to its Console.
 		return File.Exists(path)
 		       && Path.GetDirectoryName(Path.GetDirectoryName(path)) is { } source && File.Exists(Path.Combine(source, "Console", "Console.csproj"))
-			? Prefix + Path.GetFileNameWithoutExtension(path)
+			? new(Prefix + Path.GetFileNameWithoutExtension(path), path)
 			: null;
 	}
 
@@ -336,9 +296,6 @@ internal sealed partial class ScriptUpdater(string packages)
 	[GeneratedRegex(@"^\s*#:project\s+(?<path>.+?)\s*$", RegexOptions.IgnoreCase)]
 	private static partial Regex Project();
 
-	[GeneratedRegex(@"^[0-9][0-9A-Za-z.+-]*$")]
-	private static partial Regex VersionName();
-
 	private static ProfileException Failure(string message) => new(new ProfileProblem
 	{
 		Severity = ProblemSeverity.Error,
@@ -348,15 +305,21 @@ internal sealed partial class ScriptUpdater(string packages)
 	});
 }
 
-/// <summary>What <see cref="ScriptUpdater.FindAsync"/> has found.</summary>
-internal sealed record FoundScriptUpdate
+/// <summary>What <see cref="ScriptUpdater.LibraryAsync"/> has found.</summary>
+internal sealed record ScriptLibrary
 {
-	/// <summary>Null if there is nothing to change, or nothing to change it to.</summary>
-	public ScriptUpdate? Update { get; init; }
+	public required string Version { get; init; }
 
-	/// <summary>That there is no version to change to, as a sentence for the user. Null if that isn't the reason.</summary>
-	public string? Missing { get; init; }
+	/// <summary>The packages of the library that the script needs and that this version has.</summary>
+	public required ImmutableArray<string> Packages { get; init; }
+
+	/// <summary>Those of <see cref="Packages"/> that the script names as a project.</summary>
+	public required ImmutableArray<ScriptProject> Projects { get; init; }
 }
+
+/// <param name="Id">What it is called as a package.</param>
+/// <param name="Path">Of the project file.</param>
+internal sealed record ScriptProject(string Id, string Path);
 
 /// <param name="End">The line ending, empty for the last line if it has none.</param>
 internal sealed record ScriptLine(string Text, string End);

@@ -21,7 +21,7 @@ public sealed class EditorSettingsTests : IDisposable
 		Directory.CreateDirectory(OwnFolder);
 		_Store = new(new(profiles), static () => null);
 		_Session = new(_Store, "secret") { Services = new() { Settings = new SettingsForEditor(_Store.Settings, OwnFolder, new(_Programs, static () => [])) } };
-		_Session.Handle("""{ "type": "hello", "id": 1, "protocol": 1, "token": "secret" }""");
+		_Session.Handle(EditorHello.Text);
 	}
 
 	private string OwnFolder => Path.Combine(_Home, "packages");
@@ -74,7 +74,7 @@ public sealed class EditorSettingsTests : IDisposable
 		// As the menu of the icon does it: both read the same place, so neither can say something else.
 		var login = new StartAtLoginFile(Path.Combine(_Home, "login"));
 		using var session = new EditorSession(_Store, "secret") { Services = new() { Settings = new SettingsForEditor(_Store.Settings, OwnFolder, new(_Programs, static () => []), login) } };
-		session.Handle("""{ "type": "hello", "id": 1, "protocol": 1, "token": "secret" }""");
+		session.Handle(EditorHello.Text);
 		JsonNode Ask(string type, JsonNode? on = null) => JsonNode.Parse(session.Handle(new JsonObject { ["type"] = type, ["id"] = 2, ["on"] = on }.ToJsonString()))!;
 
 		Assert.False(Ask("settings.get")["login"]!.GetValue<bool>());

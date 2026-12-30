@@ -212,12 +212,63 @@ public static class LibraryEdits
 		return joined with { Devices = DeviceLibrary.ForNewProfile(joined.Devices) };
 	}
 
-	/// <summary>Makes the library of this PC if there is none.</summary>
+	/// <summary>Makes the library of this PC from a copy of it.</summary>
+	/// <returns>Why that didn't work, or what takes it back, which says itself why it doesn't work. Neither if another window was faster.</returns>
+	public static async Task<(string? Failure, Func<Task<string?>>? TakeBack)> UseCopyAsync(HostConnection host, StoredVersion copy)
+	{
+		try
+		{
+			var reply = await host.AskAsync("library.restore", json => json.WriteString("copy", copy.Version));
+			SharedDevices.Current.Take(reply);
+			var kept = reply.TryGetProperty("kept", out var name) ? name.GetString() : null;
+			return (null, () => TakeBackAsync(host, copy, kept));
+		}
+		catch (HostException exception) when (exception.Code != "deviceFile.exists")
+		{
+			return ($"The copy can’t be used: {exception.Message}", null);
+		}
+		catch (HostException)
+		{
+			// Another window was faster.
+			return (await LoadAsync(host), null);
+		}
+		catch (Exception exception) when (exception is WebSocketException or OperationCanceledException or ObjectDisposedException)
+		{
+			return (NotReached, null);
+		}
+	}
+
+	private static async Task<string?> TakeBackAsync(HostConnection host, StoredVersion copy, string? kept)
+	{
+		try
+		{
+			SharedDevices.Current.Take(await host.AskAsync("library.takeBack", json =>
+			{
+				json.WriteString("copy", copy.Version);
+				if (kept is not null)
+				{
+					json.WriteString("kept", kept);
+				}
+			}));
+			return null;
+		}
+		catch (HostException exception)
+		{
+			return $"This can’t be undone: {exception.Message}";
+		}
+		catch (Exception exception) when (exception is WebSocketException or OperationCanceledException or ObjectDisposedException)
+		{
+			return NotReached;
+		}
+	}
+
+	/// <summary>Makes the library of this PC if there is none, or none that can be read.</summary>
+	/// <param name="replacesBroken">Also where there is one that can't be read, which the app keeps under another name.</param>
 	/// <returns>Why there is none now.</returns>
-	public static async Task<string?> MakeLibraryAsync(HostConnection host)
+	public static async Task<string?> MakeLibraryAsync(HostConnection host, bool replacesBroken = false)
 	{
 		var shared = SharedDevices.Current;
-		if (shared.Find(DeviceLibrary.FileName) is { IsGone: false } there)
+		if (shared.Find(DeviceLibrary.FileName) is { IsGone: false } there && (there.Failure is null || !replacesBroken))
 		{
 			return there.Failure is { } text ? $"The device library can’t be read: {text}" : null;
 		}
@@ -251,9 +302,14 @@ public static class LibraryEdits
 			return NotReached;
 		}
 
+		return await LoadAsync(host);
+	}
+
+	private static async Task<string?> LoadAsync(HostConnection host)
+	{
 		try
 		{
-			shared.Load(await host.AskAsync("deviceFiles.get"));
+			SharedDevices.Current.Load(await host.AskAsync("deviceFiles.get"));
 			return null;
 		}
 		catch (Exception exception) when (exception is HostException or WebSocketException or OperationCanceledException or ObjectDisposedException)

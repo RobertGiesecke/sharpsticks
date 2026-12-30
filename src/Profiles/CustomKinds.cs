@@ -76,7 +76,7 @@ public sealed record CustomKind<T> : CustomKind where T : class
 /// assembly. It can include those of other assemblies, see <see cref="GenerateExtensionExportAttribute"/>.
 /// </summary>
 [CollectionBuilder(typeof(CustomKinds), nameof(Create))]
-public sealed class CustomKinds : IReadOnlyCollection<CustomKind>
+public sealed class CustomKinds : IReadOnlyCollection<CustomKind>, ICustomTypes
 {
 	private readonly ImmutableArray<CustomKind> _Own;
 	private readonly Dictionary<(string Type, string? Package), CustomKind> _ByName = [];

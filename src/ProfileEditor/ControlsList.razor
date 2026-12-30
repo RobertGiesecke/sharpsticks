@@ -397,7 +397,7 @@ else if (!IsOutputs && !IsStates)
 	private static string NameOf(ControlLine line) => HasName(line) ? line.End.Name : "Not named";
 	private static string UseOf(ControlLine line) => line.Use.Length == 0 ? "No route" : line.Use;
 
-	private static int[]? Part(int[]? hits, int from, int to) => hits is not { Length: > 0 } ? null : [..hits.Where(at => at >= from && at < to).Select(at => at - from)];
+	private static int[]? Part(int[]? hits, int from, int to) => ControlsFilter.Part(hits, from, to);
 
 	private static string Id(string group) => group.Replace('/', '-');
 
@@ -414,8 +414,7 @@ else if (!IsOutputs && !IsStates)
 	}
 
 	// A name that differs from another one only in its last word is cut before that word. The whole name is in its card.
-	private RenderFragment Cut(string name, int[]? hits, double size) => TextWidth.KeptEnd(name, _Same) is not { } at ? ControlsFilter.Marked(name, hits)
-		: @<text><span class="ctl-begin" style="@(FormattableString.Invariant($"--end:{TextWidth.Of(name[at..], size):0.#}px"))">@ControlsFilter.Marked(name[..at], Part(hits, 0, at))</span>@ControlsFilter.Marked(name[at..], Part(hits, at, name.Length))</text>;
+	private RenderFragment Cut(string name, int[]? hits, double size) => ControlsFilter.Marked(name, hits, TextWidth.KeptEnd(name, _Same), size);
 
 	private RenderFragment Use(Row row) => @<text>
 		<span class="d ctl-arrow" aria-hidden="true">@(row.Line.Use.Length == 0 ? null : IsOutputs ? "←" : "→")</span>

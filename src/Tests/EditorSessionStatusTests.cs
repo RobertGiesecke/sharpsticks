@@ -7,7 +7,7 @@ namespace SharpSticks.Tests;
 public sealed class EditorSessionStatusTests
 {
 	private const string Token = "secret";
-	private const string Hello = """{ "type": "hello", "id": 1, "protocol": 1, "token": "secret" }""";
+	private static readonly string Hello = EditorHello.Text;
 
 	private sealed class Status : IProfileStatus
 	{

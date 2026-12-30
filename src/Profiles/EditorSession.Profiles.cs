@@ -11,7 +11,7 @@ public interface IScriptImporter
 	/// <param name="update">The version of a <see cref="ScriptUpdate"/> that the user has agreed to: the script is changed to it first. Null changes nothing.</param>
 	/// <param name="progress">Called with <see cref="Building"/> or <see cref="Exporting"/> and, if there is one, a line that the step has just printed. On any thread.</param>
 	/// <returns>The profile as JSON text.</returns>
-	/// <exception cref="OldScriptException">The script's library can't export, but the script can be updated.</exception>
+	/// <exception cref="OldScriptException">The script doesn't compile with the library of this app, and names another version.</exception>
 	/// <exception cref="ProfileException">It didn't work. The message is for the user.</exception>
 	Task<string> ExportAsync(string path, string? update, Action<string, string?> progress, CancellationToken cancellation);
 
@@ -22,7 +22,7 @@ public interface IScriptImporter
 	const string Exporting = "exporting";
 }
 
-/// <summary>How a script gets a library that can export.</summary>
+/// <summary>How a script gets the version of the library that this app has, so that its author can correct it for that one.</summary>
 public sealed record ScriptUpdate
 {
 	public required string Version { get; init; }
@@ -297,7 +297,7 @@ public sealed partial class EditorSession
 	/// <summary>
 	/// Answers at once, because a build takes a while. The result arrives as the event
 	/// <c>script.exported</c> with the text, which the page then sends with profile.import, or as
-	/// <c>script.failed</c>. That one has an <c>update</c> if the script only needs a newer library: the
+	/// <c>script.failed</c>. That one has an <c>update</c> if the script doesn't compile with the app's library: the
 	/// request with its version as <c>update</c> changes the script and imports it.
 	/// </summary>
 	private string ImportScript(JsonElement root, long? id)

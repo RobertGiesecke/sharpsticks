@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using SharpSticks.InputAbstractions;
 using SharpSticks.Profiles;
 
@@ -20,6 +19,7 @@ public sealed class BlendSimulation
 	private const double Visible = 0.0005;
 
 	private readonly AxisSimulator _Simulator;
+	private readonly TimeProvider _Clock;
 
 	// The two curves mixed by a share, with nothing held and nothing between the lever and the share.
 	private readonly AxisSimulator? _Mix;
@@ -33,9 +33,10 @@ public sealed class BlendSimulation
 	private long? _ChangedAt;
 	private string? _Path;
 
-	private BlendSimulation(AxisSimulator simulator, AxisSimulator? mix)
+	private BlendSimulation(AxisSimulator simulator, AxisSimulator? mix, TimeProvider clock)
 	{
 		_Simulator = simulator;
+		_Clock = clock;
 		_Mix = mix;
 		for (var index = 0; index < _Positions.Length; index++)
 		{
@@ -44,12 +45,12 @@ public sealed class BlendSimulation
 	}
 
 	/// <summary>Null if the page can't run the blend, for example with a custom modifier inside.</summary>
-	public static BlendSimulation? For(ProfileDocument document, BlendedCurveDto blend, CustomKinds? kinds)
+	public static BlendSimulation? For(ProfileDocument document, BlendedCurveDto blend, CustomKinds? kinds, TimeProvider? clock = null)
 	{
 		var profile = new LoadedProfile { Document = document, Devices = document.Devices ?? System.Collections.Immutable.ImmutableSortedDictionary<string, DeviceDto>.Empty };
 		var mix = blend with { Stateful = null, OffsetDecayMs = null, LeverSmoothingMs = null, FactorCurve = null, FactorLow = null, FactorHigh = null };
 		return ProfileCompiler.Simulate(profile, blend, kinds, hasOneLever: true) is { } made
-			? new(made.Open(), ProfileCompiler.Simulate(profile, mix, kinds, hasOneLever: true)?.Open())
+			? new(made.Open(), ProfileCompiler.Simulate(profile, mix, kinds, hasOneLever: true)?.Open(), clock ?? TimeProvider.System)
 			: null;
 	}
 
@@ -63,7 +64,7 @@ public sealed class BlendSimulation
 	public double? Share => _Simulator.Blend();
 
 	/// <summary>The curve still changed a moment ago without anything moving: it is fading and has to be drawn again soon.</summary>
-	public bool IsSettling => _Simulator.IsContinuous && _ChangedAt is { } at && Stopwatch.GetElapsedTime(at) < SettlingFor;
+	public bool IsSettling => _Simulator.IsContinuous && _ChangedAt is { } at && _Clock.GetElapsedTime(at) < SettlingFor;
 
 	/// <summary>One frame at this place, after the time that has passed since the last one.</summary>
 	/// <param name="input">What goes into the curves.</param>
@@ -72,7 +73,7 @@ public sealed class BlendSimulation
 	public double Move(double input, double lever)
 	{
 		_Simulator.SetAxis(SimulatedLever.Instance, lever);
-		var now = Stopwatch.GetTimestamp();
+		var now = _Clock.GetTimestamp();
 		if (_At is null)
 		{
 			// Begins as a profile that has run with the lever there for long: nothing is held.
@@ -81,7 +82,7 @@ public sealed class BlendSimulation
 		}
 		else
 		{
-			var elapsed = Stopwatch.GetElapsedTime(_SteppedAt, now);
+			var elapsed = _Clock.GetElapsedTime(_SteppedAt, now);
 			_Simulator.Step(input, elapsed < Longest ? elapsed : Longest);
 		}
 

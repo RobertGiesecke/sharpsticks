@@ -47,7 +47,7 @@ public sealed class EditorAddressTests : IDisposable
 		var socket = new ClientWebSocket();
 		socket.Options.SetRequestHeader("Origin", address.GetLeftPart(UriPartial.Authority));
 		await socket.ConnectAsync(new($"ws://{address.Authority}/ws"), TestContext.Current.CancellationToken);
-		return (socket, await AskAsync(socket, new() { ["type"] = "hello", ["id"] = 1, ["protocol"] = 1, ["token"] = key }));
+		return (socket, await AskAsync(socket, new() { ["type"] = "hello", ["id"] = 1, ["protocol"] = EditorSession.ProtocolVersion, ["token"] = key }));
 	}
 
 	private static async Task<JsonNode> AskAsync(ClientWebSocket socket, JsonObject request)
@@ -291,7 +291,7 @@ public sealed class EditorAddressTests : IDisposable
 			return reply;
 		}
 
-		Ask(new() { ["type"] = "hello", ["id"] = 1, ["protocol"] = 1, ["token"] = address.Current });
+		Ask(new() { ["type"] = "hello", ["id"] = 1, ["protocol"] = EditorSession.ProtocolVersion, ["token"] = address.Current });
 		var keys = new List<string> { address.Current };
 		keys.Add(JsonNode.Parse(session.Handle("""{ "type": "key.new", "id": 2 }"""))!["key"]!.GetValue<string>());
 		var profile = JsonNode.Parse(Ask(new() { ["type"] = "profile.get", ["id"] = 3, ["profile"] = "test" }))!;
@@ -315,7 +315,7 @@ public sealed class EditorAddressTests : IDisposable
 	public void WhereNoKeyIsKept_ItCanNotBeChanged()
 	{
 		using var session = new EditorSession(new ProfileStore(new(Profiles), static () => null), "secret");
-		session.Handle("""{ "type": "hello", "id": 1, "protocol": 1, "token": "secret" }""");
+		session.Handle(EditorHello.Text);
 		Assert.All(["key.get", "key.new", "key.atStart"], type =>
 			Assert.Equal("key.unavailable", JsonNode.Parse(session.Handle(new JsonObject { ["type"] = type, ["id"] = 2, ["on"] = true }.ToJsonString()))!["code"]!.GetValue<string>()));
 	}

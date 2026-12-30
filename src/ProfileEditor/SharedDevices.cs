@@ -86,9 +86,16 @@ public sealed class SharedDevices
 
 	public SharedDeviceFile? Find(string? name) => name is null ? null : _Files.GetValueOrDefault(name);
 
+	/// <summary>The copy that can take the place of the device library. Null while that can be read, and without a copy.</summary>
+	public StoredVersion? LibraryCopy { get; private set; }
+
+	private void ReadCopy(JsonElement message) =>
+		LibraryCopy = message.TryGetProperty("libraryCopy", out var copy) ? StoredVersion.Parse(copy.GetString()!) : null;
+
 	/// <param name="reply">The answer to deviceFiles.get.</param>
 	public void Load(JsonElement reply)
 	{
+		ReadCopy(reply);
 		var listed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 		foreach (var file in reply.GetProperty("files").EnumerateArray())
 		{
@@ -103,9 +110,10 @@ public sealed class SharedDevices
 		Changed?.Invoke();
 	}
 
-	/// <param name="message">The event deviceFile.changed.</param>
+	/// <param name="message">The event deviceFile.changed, or the answer to library.restore or library.takeBack.</param>
 	public SharedDeviceFile Take(JsonElement message)
 	{
+		ReadCopy(message);
 		var file = Read(message);
 		Changed?.Invoke();
 		return file;

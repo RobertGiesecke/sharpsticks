@@ -2,33 +2,35 @@ using System.Collections.Immutable;
 using System.Globalization;
 using System.Reflection.Metadata;
 using System.Reflection.PortableExecutable;
-using System.Text.Json;
+using System.Security;
+using System.Text;
 using System.Text.RegularExpressions;
 using SharpSticks.Profiles;
 
 namespace SharpSticks.App;
 
-/// <summary>What a build has made of a script.</summary>
-/// <param name="AssetsFile">NuGet's list of the packages it was built with (project.assets.json).</param>
-/// <param name="Program">The program's .dll.</param>
-internal sealed record BuiltScript(string AssetsFile, string Program);
-
 /// <summary>
-/// Gets the setup of a C# script: finds the .NET SDK, builds the script, checks that its library knows
-/// the export, and runs the export.
+/// Gets the setup of a C# script: finds the .NET SDK, builds the script with SharpSticks.ScriptExport in place of
+/// SharpSticks.Editor and SharpSticks.Console, checks that this has worked, and runs the program, which writes the setup.
 /// </summary>
 /// <remarks>
 /// The danger is a script that starts instead of exporting: it would take the output devices of a running
 /// game. Three things prevent that. The text has to call BuildAndRunAsConsole and must not start a runtime
-/// itself. The library that was built in has to have the export; this is read from the .dll without running
-/// it. And the process is killed as soon as it says that it runs.
+/// itself. The program has to use the library that can't start one, and the one that can must not be there; this is read
+/// from the files without running them. And the process is killed as soon as it says that it runs.
+/// The build has folders of its own, so the script's own next build finds everything as it was.
 /// </remarks>
 internal sealed partial class ScriptImporter(IScriptProcessRunner processes, ScriptUpdater updater) : IScriptImporter
 {
 	/// <summary>The first SDK that builds a single .cs file.</summary>
 	private const int FirstSdk = 10;
 
+	/// <summary>Starts profiles.</summary>
 	private const string Library = "SharpSticks.Console";
+
+	/// <summary>Has the same surface, but only writes them.</summary>
+	private const string ExportLibrary = "SharpSticks.ScriptExport";
+
 	private const int ExportComplete = 0;
 
 	/// <summary>Written, but with placeholders that the user has to replace.</summary>
@@ -62,15 +64,31 @@ internal sealed partial class ScriptImporter(IScriptProcessRunner processes, Scr
 		{
 			// It stays updated: the next try may only need a package that can't be downloaded right now.
 			throw Failure(exception.Problems is [var first, ..] ? first.Code : "script.export",
-				$"{exception.Message}\n\n{Path.GetFileName(path)} was changed to SharpSticks {update} before this. To undo that, delete its new #: lines and remove the // in front of the old lines.");
+				$"{exception.Reason}\n\n{Path.GetFileName(path)} was changed to SharpSticks {update} before this. To undo that, delete its new #: lines and remove the // in front of the old lines.");
 		}
 
 		async Task<string> BuildAndExportAsync()
 		{
-			var built = await BuildAsync(dotnet, path, update is not null, BuildLines(progress), cancellation).ConfigureAwait(false);
-			await CheckLibraryAsync(built, path, cancellation).ConfigureAwait(false);
-			progress(IScriptImporter.Exporting, null);
-			return await RunExportAsync(dotnet, path, built, cancellation).ConfigureAwait(false);
+			// A short name: the SDK makes long paths of it.
+			var folder = Directory.CreateTempSubdirectory("ss-").FullName;
+			try
+			{
+				var program = await BuildAsync(dotnet, path, folder, update is null, BuildLines(progress), cancellation).ConfigureAwait(false);
+				CheckProgram(program);
+				progress(IScriptImporter.Exporting, null);
+				return await RunExportAsync(dotnet, path, program, cancellation).ConfigureAwait(false);
+			}
+			finally
+			{
+				try
+				{
+					Directory.Delete(folder, recursive: true);
+				}
+				catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+				{
+					// Only files in the temporary folder.
+				}
+			}
 		}
 	}
 
@@ -153,7 +171,7 @@ internal sealed partial class ScriptImporter(IScriptProcessRunner processes, Scr
 			: throw Failure("sdk.old", $"Scripts need the .NET SDK {FirstSdk} or newer. For this folder it is {version}.");
 
 		static ProfileException NoSdk() => Failure("sdk.missing",
-			$"Importing a script needs the .NET SDK {FirstSdk} or newer. Install it from https://dotnet.microsoft.com, or export the script on another PC and import the JSON file.");
+			$"Importing a script needs the .NET SDK {FirstSdk} or newer. Install it from https://dotnet.microsoft.com.");
 	}
 
 	/// <summary>Passes on what the build prints, but not more often than a person can read.</summary>
@@ -174,75 +192,165 @@ internal sealed partial class ScriptImporter(IScriptProcessRunner processes, Scr
 		};
 	}
 
-	/// <param name="restoreAgain">After an update. NuGet can otherwise keep some of the old versions.</param>
-	internal async Task<BuiltScript> BuildAsync(string dotnet, string path, bool restoreAgain, Action<string>? onLine, CancellationToken cancellation)
+	/// <param name="folder">For everything that the build writes.</param>
+	/// <param name="offers">Whether a script that doesn't compile is offered the version of this app.</param>
+	/// <returns>The program's .dll.</returns>
+	private async Task<string> BuildAsync(string dotnet, string path, string folder, bool offers, Action<string>? onLine, CancellationToken cancellation)
 	{
-		var folder = Directory.CreateTempSubdirectory("sharpsticks-import-").FullName;
+		ScriptLibrary library;
 		try
 		{
-			// The SDK chooses the folder it builds a script in. This target makes the build tell where that is.
-			var targets = Path.Combine(folder, "report.targets");
-			var report = Path.Combine(folder, "report.txt");
-			await File.WriteAllTextAsync(targets,
-				"""
-				<Project>
-				  <Target Name="SharpSticksImportReport" AfterTargets="Build">
-				    <WriteLinesToFile File="$(SharpSticksImportReport)" Lines="$(ProjectAssetsFile);$(TargetPath)" Overwrite="true"/>
-				  </Target>
-				</Project>
-				""", cancellation).ConfigureAwait(false);
-
-			var result = await processes.RunAsync(new()
-			{
-				File = dotnet,
-				Arguments =
-				[
-					"build", path, "--nologo",
-					// Without this, the build leaves a compiler process behind that waits for the next one.
-					// Nothing for MSBuild's own switches here, such as -nodeReuse: with one of those the SDK
-					// takes the script for a project file (MSB4025). The runner's environment turns node reuse off.
-					"-p:UseSharedCompilation=false",
-					$"-p:CustomAfterMicrosoftCommonTargets={targets}", $"-p:SharpSticksImportReport={report}",
-					..restoreAgain ? ["-p:RestoreForce=true"] : (ReadOnlySpan<string>)[],
-				],
-				Folder = Path.GetDirectoryName(path)!,
-				Timeout = _BuildTimeout,
-				OnLine = onLine,
-			}, cancellation).ConfigureAwait(false);
-
-			if (result.End == ScriptProcessEnd.TimedOut)
-			{
-				throw Failure("script.build-timeout", $"The script was not built within {_BuildTimeout.TotalMinutes:0} minutes.");
-			}
-
-			if (result.ExitCode != 0)
-			{
-				// Only a warning, but the compiler errors that follow from it say nothing about the reason.
-				if (MixedVersions(result) is { Length: > 0 } mixed)
-				{
-					throw Failure("script.versions", "The script’s SharpSticks packages resolve to different versions:\n" + mixed);
-				}
-
-				throw Failure("script.build", "The script can’t be built.\n" + BuildErrors(result));
-			}
-
-			var lines = File.Exists(report) ? await File.ReadAllLinesAsync(report, cancellation).ConfigureAwait(false) : [];
-			return lines is [{ Length: > 0 } assets, { Length: > 0 } program, ..]
-				? new(assets, program)
-				: throw Failure("script.build", "The script was built, but the SDK didn’t say where. Export it by hand and import the JSON file.");
+			library = await updater.LibraryAsync(path, cancellation).ConfigureAwait(false);
 		}
-		finally
+		catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
 		{
-			try
-			{
-				Directory.Delete(folder, recursive: true);
-			}
-			catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-			{
-				// Only a small file in the temporary folder.
-			}
+			throw Failure("script.missing", exception.Message);
+		}
+
+		var targets = Path.Combine(folder, "import.targets");
+		var report = Path.Combine(folder, "report.txt");
+		await File.WriteAllTextAsync(targets, Targets(library, updater.FolderOf), cancellation).ConfigureAwait(false);
+		var result = await processes.RunAsync(new()
+		{
+			File = dotnet,
+			Arguments =
+			[
+				"build", path, "--nologo",
+				// Without this, the build leaves a compiler process behind that waits for the next one.
+				// Nothing for MSBuild's own switches here, such as -nodeReuse: with one of those the SDK
+				// takes the script for a project file (MSB4025). The runner's environment turns node reuse off.
+				"-p:UseSharedCompilation=false",
+				$"-p:CustomAfterMicrosoftCommonTargets={targets}", $"-p:SharpSticksImportReport={report}",
+				// Also for the projects that the script names.
+				"-p:UseArtifactsOutput=true", $"-p:ArtifactsPath={Path.Combine(folder, "a")}",
+			],
+			Environment = OwnFolders(folder),
+			Folder = Path.GetDirectoryName(path)!,
+			Timeout = _BuildTimeout,
+			OnLine = onLine,
+		}, cancellation).ConfigureAwait(false);
+
+		if (result.End == ScriptProcessEnd.TimedOut)
+		{
+			throw Failure("script.build-timeout", $"The script was not built within {_BuildTimeout.TotalMinutes:0} minutes.");
+		}
+
+		if (result.ExitCode != 0)
+		{
+			throw await NotBuiltAsync(path, result, offers, cancellation).ConfigureAwait(false);
+		}
+
+		return File.Exists(report) && (await File.ReadAllLinesAsync(report, cancellation).ConfigureAwait(false)) is [{ Length: > 0 } program, ..]
+			? program
+			: throw Failure("script.build", "The script was built, but the SDK didn’t say where, so it was not run.");
+	}
+
+	private async Task<ProfileException> NotBuiltAsync(string path, ScriptProcessResult result, bool offers, CancellationToken cancellation)
+	{
+		// Only a warning, but the compiler errors that follow from it say nothing about the reason.
+		if (MixedVersions(result) is { Length: > 0 } mixed)
+		{
+			return Failure("script.versions", "The script’s SharpSticks packages resolve to different versions:\n" + mixed);
+		}
+
+		var errors = BuildErrors(result);
+		if (errors.Contains(ExportLibrary, StringComparison.OrdinalIgnoreCase))
+		{
+			return Failure("script.library",
+				$"To read a script, this app needs its package {ExportLibrary} {updater.Version}. It is neither in the app’s folder for packages nor on nuget.org.\n{errors}");
+		}
+
+		if (!errors.Contains("error CS", StringComparison.Ordinal))
+		{
+			return Failure("script.build", "The script can’t be built.\n" + errors);
+		}
+
+		// The script may still compile with the version it names, so the errors need an explanation.
+		var problem = Failure("script.build", $"The script can’t be built with SharpSticks {updater.Version}, the version of this app.\n{errors}");
+		try
+		{
+			return offers && await updater.FindAsync(path, cancellation).ConfigureAwait(false) is { } update ? new OldScriptException(problem.Problems[0], update) : problem;
+		}
+		catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ProfileException)
+		{
+			// The errors are what matters. They only come without the offer.
+			return problem;
 		}
 	}
+
+	/// <summary>
+	/// The SDK keeps what it needs to skip a build of a script next to the user's temporary files, and would mix up this
+	/// build with the script's own. NuGet's folders stay where they are.
+	/// </summary>
+	private static ImmutableArray<(string Name, string Value)> OwnFolders(string folder) => OperatingSystem.IsWindows()
+		? [("TEMP", folder), ("TMP", folder), Kept("NUGET_SCRATCH", Path.Combine(Path.GetTempPath(), "NuGetScratch"))]
+		:
+		[
+			("XDG_DATA_HOME", folder),
+			Kept("NUGET_HTTP_CACHE_PATH", Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "NuGet", "http-cache")),
+		];
+
+	private static (string Name, string Value) Kept(string name, string value) =>
+		(name, Environment.GetEnvironmentVariable(name) is { Length: > 0 } other ? other : value);
+
+	/// <summary>Read by MSBuild after everything that the script says, and by the projects that it names.</summary>
+	/// <remarks>Whatever the script gets the other library from in spite of this, <see cref="CheckProgram"/> finds it.</remarks>
+	internal static string Targets(ScriptLibrary library, Func<string, string, string?>? folderOf)
+	{
+		var version = $"[{library.Version}]";
+		var items = new StringBuilder();
+		foreach (var project in library.Projects)
+		{
+			items.Append($"\n    <ProjectReference Remove=\"{Escape(project.Path)}\"/>");
+		}
+
+		foreach (var id in library.Packages.Where(static id => !IsReplaced(id)))
+		{
+			items.Append(library.Projects.Any(project => project.Id.Equals(id, StringComparison.OrdinalIgnoreCase))
+				? $"\n    <PackageReference Include=\"{id}\" {Exactly}/>"
+				: $"\n    <PackageReference Update=\"{id}\" {Exactly}/>");
+		}
+
+		string[] folders = [..library.Packages.Append(ExportLibrary).Select(id => folderOf?.Invoke(id, library.Version)).OfType<string>().Distinct()];
+		var isMissing = library.Projects.Any(static project => IsReplaced(project.Id)) ? "true" : "false";
+		return
+			$"""
+			<Project>
+			  <PropertyGroup>
+			    <RestoreAdditionalProjectSources>$(RestoreAdditionalProjectSources){string.Concat(folders.Select(static folder => ";" + Escape(folder)))}</RestoreAdditionalProjectSources>
+			    <RestorePackagesWithLockFile>false</RestorePackagesWithLockFile>
+			    <NoAutoProps>true</NoAutoProps>
+			    <_SharpSticksVersion>{version}</_SharpSticksVersion>
+			    <_SharpSticksOverride Condition="'$(ManagePackageVersionsCentrally)' == 'true'">$(_SharpSticksVersion)</_SharpSticksOverride>
+			    <_SharpSticksVersion Condition="'$(ManagePackageVersionsCentrally)' == 'true'"></_SharpSticksVersion>
+			    <_SharpSticksIsMissing Condition="'$(FileBasedProgram)' == 'true'">{isMissing}</_SharpSticksIsMissing>
+			  </PropertyGroup>
+			  <ItemGroup>
+			    <_SharpSticksReplaced Include="@(PackageReference->WithMetadataValue('Identity', 'SharpSticks.Editor'));@(PackageReference->WithMetadataValue('Identity', '{Library}'))"/>
+			    <PackageReference Remove="SharpSticks.Editor;{Library};{ExportLibrary}"/>{items}
+			    <PackageReference Include="{ExportLibrary}" {Exactly} Condition="'@(_SharpSticksReplaced)' != '' or '$(_SharpSticksIsMissing)' == 'true'"/>
+			  </ItemGroup>
+			  <Target Name="SharpSticksImportReport" AfterTargets="Build" Condition="'$(FileBasedProgram)' == 'true'">
+			    <WriteLinesToFile File="$(SharpSticksImportReport)" Lines="$(TargetPath)" Overwrite="true"/>
+			  </Target>
+			</Project>
+			""";
+
+		static bool IsReplaced(string id) => id.ToLowerInvariant() is "sharpsticks.editor" or "sharpsticks.console" or "sharpsticks.scriptexport";
+
+		static string Escape(string text)
+		{
+			var escaped = new StringBuilder();
+			foreach (var character in text)
+			{
+				escaped.Append("%$@'();?*".Contains(character) ? $"%{(int)character:X2}" : character);
+			}
+
+			return SecurityElement.Escape(escaped.ToString());
+		}
+	}
+
+	private const string Exactly = "Version=\"$(_SharpSticksVersion)\" VersionOverride=\"$(_SharpSticksOverride)\"";
 
 	/// <summary>NuGet's words about each SharpSticks package that it took in another version than asked for.</summary>
 	private static string MixedVersions(ScriptProcessResult result) => string.Join('\n',
@@ -278,134 +386,58 @@ internal sealed partial class ScriptImporter(IScriptProcessRunner processes, Scr
 	[GeneratedRegex(@"\s*\[[^\[\]]*proj\]\s*$")]
 	private static partial Regex ProjectSuffix();
 
-	/// <summary>Refuses a library without the export: it would ignore the word and start the profile.</summary>
-	/// <exception cref="OldScriptException">As above, and there is a version that has it.</exception>
-	private async Task CheckLibraryAsync(BuiltScript built, string path, CancellationToken cancellation)
-	{
-		string? version;
-		try
-		{
-			version = LibraryVersion(File.ReadAllText(built.AssetsFile));
-		}
-		catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException)
-		{
-			throw Failure("script.library", $"The packages of the script can’t be read: {exception.Message}");
-		}
-
-		if (version is null)
-		{
-			throw Failure("script.library", $"The script doesn’t use the package {Library}, so it can’t export its setup.");
-		}
-
-		// Not decided by the version: no release has the export yet, and the versions of test builds
-		// ("debug19", "preview.3") don't sort by age. The .dll is exactly what is going to run.
-		if (!KnowsExport(Path.Combine(Path.GetDirectoryName(built.Program)!, Library + ".dll")))
-		{
-			var message = IsProject(built.AssetsFile)
-				? $"The script uses the library’s source through a #:project line, and that source can’t export a setup yet. It would start the profile instead, so it was not run. Replace the #:project line by a #:package line with a version that can export, or update that source."
-				: $"The script uses {Library} {version}, which can’t export a setup yet. It would start the profile instead, so it was not run. Use a newer version in the script.";
-			throw await OldLibraryAsync(path, message, cancellation).ConfigureAwait(false);
-		}
-	}
-
-	private async Task<ProfileException> OldLibraryAsync(string path, string message, CancellationToken cancellation)
-	{
-		const string code = "script.library-old";
-		try
-		{
-			var found = await updater.FindAsync(path, cancellation).ConfigureAwait(false);
-			return found.Update is { } update
-				? new OldScriptException(Failure(code, message).Problems[0], update)
-				: Failure(code, found.Missing is { } missing ? $"{message} {missing}" : message);
-		}
-		catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-		{
-			// The refusal is what matters. It only comes without the offer.
-			return Failure(code, message);
-		}
-	}
-
-	/// <summary>Whether the library comes from a project next to the script and not from a package.</summary>
-	private static bool IsProject(string assetsFile)
+	/// <summary>Refuses a program that has the library with which it could start its profile, or not the one that writes it.</summary>
+	/// <param name="program">Its .dll. Only read.</param>
+	internal static void CheckProgram(string program)
 	{
 		try
 		{
-			using var document = JsonDocument.Parse(File.ReadAllText(assetsFile));
-			return document.RootElement.GetProperty("libraries").EnumerateObject().Any(static library =>
-				library.Name.StartsWith(Library + "/", StringComparison.OrdinalIgnoreCase)
-				&& library.Value.TryGetProperty("type", out var type) && type.ValueEquals("project"));
-		}
-		catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException or KeyNotFoundException or InvalidOperationException)
-		{
-			return false;
-		}
-	}
-
-	/// <summary>The version of the library in a project.assets.json, or null if it isn't there.</summary>
-	internal static string? LibraryVersion(string assets)
-	{
-		using var document = JsonDocument.Parse(assets);
-		if (document.RootElement.ValueKind != JsonValueKind.Object
-		    || !document.RootElement.TryGetProperty("libraries", out var libraries) || libraries.ValueKind != JsonValueKind.Object)
-		{
-			return null;
-		}
-
-		foreach (var library in libraries.EnumerateObject())
-		{
-			if (library.Name.Split('/') is [var name, var version] && name.Equals(Library, StringComparison.OrdinalIgnoreCase))
+			var folder = Path.GetDirectoryName(program)!;
+			var settings = Path.ChangeExtension(program, ".deps.json");
+			var (_, used) = Read(program);
+			if (Directory.EnumerateFiles(folder, "*.dll", SearchOption.AllDirectories).Any(static file => Is(Path.GetFileNameWithoutExtension(file), Library))
+			    || used.Any(static name => Is(name, Library))
+			    || File.Exists(settings) && File.ReadAllText(settings).Contains($"\"{Library}/", StringComparison.OrdinalIgnoreCase))
 			{
-				return version;
-			}
-		}
-
-		return null;
-	}
-
-	/// <summary>Whether the .dll calls ExportCommand.Run, as BuildAndRunAsConsole does since it knows the export. Only reads the file.</summary>
-	internal static bool KnowsExport(string library)
-	{
-		try
-		{
-			using var stream = File.OpenRead(library);
-			using var file = new PEReader(stream);
-			if (!file.HasMetadata)
-			{
-				return false;
+				throw Failure("script.library",
+					$"The build of the script still has {Library}, with which it could start its profile, so it was not run. Another package or a file such as Directory.Build.targets brings it in.");
 			}
 
-			var metadata = file.GetMetadataReader();
-			foreach (var handle in metadata.MemberReferences)
+			if (!used.Any(static name => Is(name, ExportLibrary)))
 			{
-				var member = metadata.GetMemberReference(handle);
-				if (member.Parent.Kind != HandleKind.TypeReference || !metadata.StringComparer.Equals(member.Name, "Run"))
-				{
-					continue;
-				}
-
-				var type = metadata.GetTypeReference((TypeReferenceHandle)member.Parent);
-				if (metadata.StringComparer.Equals(type.Name, "ExportCommand")
-				    && metadata.StringComparer.Equals(type.Namespace, "SharpSticks.Profiles"))
-				{
-					return true;
-				}
+				throw Failure("script.library", "The script doesn’t call BuildAndRunAsConsole of the SharpSticks library, so it can’t export its setup. It was not run.");
 			}
 
-			return false;
+			if (!Is(Read(Path.Combine(folder, ExportLibrary + ".dll")).Name, ExportLibrary))
+			{
+				throw Failure("script.library", $"The build of the script has another file in place of {ExportLibrary}, so it was not run.");
+			}
 		}
 		catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or BadImageFormatException)
 		{
-			return false;
+			throw Failure("script.library", $"The built script can’t be checked, so it was not run: {exception.Message}");
+		}
+
+		static bool Is(string name, string other) => name.Equals(other, StringComparison.OrdinalIgnoreCase);
+
+		static (string Name, ImmutableArray<string> Used) Read(string file)
+		{
+			using var stream = File.OpenRead(file);
+			using var image = new PEReader(stream);
+			var metadata = image.GetMetadataReader();
+			return (metadata.GetString(metadata.GetAssemblyDefinition().Name),
+				[..metadata.AssemblyReferences.Select(handle => metadata.GetString(metadata.GetAssemblyReference(handle).Name))]);
 		}
 	}
 
-	internal async Task<string> RunExportAsync(string dotnet, string path, BuiltScript built, CancellationToken cancellation)
+	private async Task<string> RunExportAsync(string dotnet, string path, string program, CancellationToken cancellation)
 	{
 		// The program itself and not "dotnet run", which could build again: only what was checked may run.
 		var result = await processes.RunAsync(new()
 		{
 			File = dotnet,
-			Arguments = [built.Program, "export", "-"],
+			// The words change nothing here. Should the other library run in spite of the check, it refuses to start with them.
+			Arguments = [program, "export", "-"],
 			Folder = Path.GetDirectoryName(path)!,
 			Timeout = _ExportTimeout,
 			StopWhen = IsRunningMessage,

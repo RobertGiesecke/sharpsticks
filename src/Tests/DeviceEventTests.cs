@@ -10,7 +10,7 @@ namespace SharpSticks.Tests;
 /// <summary>What the app and a running profile say when a device is pulled out or plugged in (library design, section 6b).</summary>
 public sealed class DeviceEventTests
 {
-	private const string Hello = """{ "type": "hello", "id": 1, "protocol": 1, "token": "secret" }""";
+	private static readonly string Hello = EditorHello.Text;
 	private const string Get = """{ "type": "devices.get", "id": 2, "profile": "test" }""";
 	private const string StickProduct = "00000001-0000-0000-0000-504944564944";
 	private const string First = "11111111-0000-0000-0000-000000000000";
@@ -266,7 +266,7 @@ public sealed class DeviceEventTests
 		page.Source.Plug(First);
 		Assert.Equal("devices.changed", page.Take());
 
-		page.Running.Report(RunnerMessage.DeviceLine(new() { Kind = DeviceEventKind.Reconnected, Aliases = ["stick"], Match = DeviceRebind.Exact }));
+		page.Running.Report(RunnerMessage.DeviceEvent(new() { Kind = DeviceEventKind.Reconnected, Aliases = ["stick"], Match = DeviceRebind.Exact }));
 		Assert.Equal("device.reconnected:stick:exact", page.Take());
 	}
 
@@ -274,7 +274,7 @@ public sealed class DeviceEventTests
 	public void A_message_of_the_running_profile_gets_the_id_of_its_profile()
 	{
 		var page = new Page();
-		page.Running.Report(RunnerMessage.DeviceLine(new() { Kind = DeviceEventKind.Lost, Aliases = ["stick"] }));
+		page.Running.Report(RunnerMessage.DeviceEvent(new() { Kind = DeviceEventKind.Lost, Aliases = ["stick"] }));
 
 		JsonElement message;
 		lock (page.Pushed)
@@ -358,20 +358,17 @@ public sealed class DeviceEventTests
 	[Fact]
 	public void What_a_profile_says_about_a_device_is_a_message_for_the_editor()
 	{
-		var line = RunnerMessage.DeviceLine(new()
+		var text = RunnerMessage.DeviceEvent(new()
 		{
 			Kind = DeviceEventKind.NeedsChoice,
 			Aliases = ["left", "right"],
 			Candidates = [new() { ProductName = "Stick", ProductGuid = new(StickProduct), InstanceGuid = new(First) }],
 		});
 
-		Assert.True(TelemetryWatch.IsForEditor(line));
-		Assert.True(RunnerMessage.IsAboutDevice(line));
-		using var message = JsonDocument.Parse(line);
+		using var message = JsonDocument.Parse(text);
 		Assert.Equal("device.needsChoice", message.RootElement.GetProperty("type").GetString());
 		Assert.Equal(2, message.RootElement.GetProperty("aliases").GetArrayLength());
 		Assert.Equal(First, message.RootElement.GetProperty("candidates")[0].GetProperty("instanceGuid").GetString());
-		Assert.False(RunnerMessage.IsAboutDevice(new RunnerMessage(RunnerStatus.Running).ToLine()));
 	}
 
 	[Fact]

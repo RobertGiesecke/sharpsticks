@@ -34,6 +34,11 @@
 .ss .row.ctl:has(> .ctl-arrow:empty) > .nm:nth-child(3) { grid-row: 1; grid-column: 3 / 5; }
 /* The beginning of a name whose last word tells it from another one: it gives way first, down to a letter or two. */
 .ss .ctl-begin { display: inline-block; vertical-align: top; max-width: max(2.5ch, 100% - var(--end)); overflow: hidden; text-overflow: ellipsis; white-space: pre; }
+/* The line of a link or of a blocked input doesn't go into it by itself. */
+.ss .link:is(:hover, :focus-visible) .ctl-begin { text-decoration: underline; text-underline-offset: 2px; }
+.ss .rt-struck .ctl-begin { text-decoration: line-through; }
+/* Room for the edge of a slanted letter. */
+.ss .rt-row.inh .ctl-begin { padding-right: 2px; margin-right: -2px; }
 .ss .ctl-bar { height: 6px; background: var(--rest); border: 1px solid var(--rest-line); }
 /* The controls of a device that is not connected: there, as the profile has them, and they report nothing. */
 .ss .row.ctl.gone > :not(.right) { opacity: .55; }

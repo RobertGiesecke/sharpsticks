@@ -1,18 +1,15 @@
-using System.Diagnostics;
-using System.Text;
-using System.Text.Json;
 using SharpSticks.InputAbstractions;
 using SharpSticks.InputSynthesis.Keyboard;
 using SharpSticks.Profiles;
 
 namespace SharpSticks.ProfileEditor;
 
-/// <summary>Everything the profile's devices report, from the <c>controls</c> messages, and which control moved last.</summary>
-public sealed class LiveControls
+/// <summary>Everything the profile's devices report, and which control moved last.</summary>
+public sealed class LiveControls(TimeProvider clock)
 {
 	private sealed class Device
 	{
-		public Dictionary<string, LiveControl> Axes { get; } = [];
+		public Dictionary<Axis, LiveControl> Axes { get; } = [];
 		public Dictionary<int, LiveControl> Buttons { get; } = [];
 
 		/// <summary>By hat: the hat as a whole, then its eight directions in their order.</summary>
@@ -36,13 +33,18 @@ public sealed class LiveControls
 
 	private readonly Dictionary<string, Device> _Devices = new(ProfileIds.Comparer);
 
-	// By the JSON of its name, because a key without a name is an object there.
 	private readonly Dictionary<string, LiveControl> _MouseButtons = [];
-	private readonly Dictionary<string, LiveControl> _MouseAxes = [];
+	private readonly Dictionary<MouseAxis, LiveControl> _MouseAxes = [];
 	private readonly Dictionary<string, LiveControl> _Keys = [];
 	private readonly Dictionary<string, LiveControl> _Computed = [];
 	private readonly Dictionary<string, LiveControl> _ByKey = [];
 	private readonly List<(LiveControl Control, bool IsPress)> _Buttons = [];
+
+	/// <summary>What <see cref="_Found"/> is about.</summary>
+	private LiveLayout? _Layout;
+
+	/// <summary>By the place in the layout: the control that has the values, once it was reported. A hat has several, so it isn't here.</summary>
+	private LiveControl?[] _Found = [];
 
 	// The devices of the profile that are not connected, by the list of devices.
 	private HashSet<string> _Missing = new(ProfileIds.Comparer);
@@ -167,10 +169,127 @@ public sealed class LiveControls
 	/// <summary>Takes over a message.</summary>
 	/// <param name="changed">Gets the keys of the controls to draw again.</param>
 	/// <returns>Whether another control is now <see cref="Last"/>.</returns>
-	internal bool Read(JsonElement message, Action<string> changed)
+	internal bool Read(LiveLayout layout, LiveControlsReader message, Action<string> changed)
 	{
-		var before = Last;
-		if (!_IsAtRest && Stopwatch.GetElapsedTime(_MovedAt) > RestsAfter)
+		var before = Begin();
+		if (!ReferenceEquals(layout, _Layout))
+		{
+			(_Layout, _Found) = (layout, new LiveControl?[layout.Entries.Length]);
+		}
+
+		for (var group = 0; group < layout.Devices.Length; group++)
+		{
+			ReadDevice(layout.Devices[group].Id, message.IsAvailable(group), changed);
+		}
+
+		if (layout.MouseGroup >= 0 && !message.IsAvailable(layout.MouseGroup))
+		{
+			SetAll(_MouseAxes.Values, null, changed);
+			SetAll(_MouseButtons.Values, null, changed);
+		}
+
+		if (layout.KeyboardGroup >= 0 && !message.IsAvailable(layout.KeyboardGroup))
+		{
+			SetAll(_Keys.Values, null, changed);
+		}
+
+		while (message.MoveNext())
+		{
+			Read(layout, message.Index, message.Sample, changed);
+		}
+
+		return End(before, changed);
+	}
+
+	private void Read(LiveLayout layout, int place, in ControlSample sample, Action<string> changed)
+	{
+		var entry = layout.Entries[place];
+		var device = entry.Group >= 0 && entry.Group < layout.Devices.Length ? _Devices[layout.Devices[entry.Group].Id] : null;
+		if (device is { IsAvailable: not true })
+		{
+			return;
+		}
+
+		if (entry.Kind == RuntimeControlKind.Hat)
+		{
+			ReadHat(device!, ControlsModel.DeviceGroup(layout.Devices[entry.Group].Id), entry.Number, JoystickControls.HatDirectionOf(sample.Value), changed);
+			return;
+		}
+
+		if (entry.Kind == RuntimeControlKind.Condition)
+		{
+			// No page shows the programs.
+			return;
+		}
+
+		var control = _Found[place] ??= Find(layout, entry, device);
+		switch (entry.Kind)
+		{
+			case RuntimeControlKind.Axis:
+				ReadAxis(control, sample, changed);
+				break;
+			case RuntimeControlKind.Button:
+				ReadButton(control, sample.Value != 0, changed);
+				break;
+			case RuntimeControlKind.MouseAxis:
+				ReadMouseAxis(control, sample.Value, (MouseAxis)entry.Number == MouseAxis.Wheel, changed);
+				break;
+			case RuntimeControlKind.ComputedAxis or RuntimeControlKind.ComputedButton:
+				ReadComputed(control, !sample.IsAvailable ? null : entry.Kind == RuntimeControlKind.ComputedAxis ? sample.Position : sample.Value, changed);
+				break;
+			default:
+				Set(control, sample.Value != 0 ? 1.0 : 0.0, changed);
+				break;
+		}
+	}
+
+	/// <summary>The control that the page has for one of the layout. It is a new one if it is reported for the first time.</summary>
+	private LiveControl Find(LiveLayout layout, LiveEntry entry, Device? device)
+	{
+		switch (entry.Kind)
+		{
+			case RuntimeControlKind.Axis:
+				var axis = (Axis)entry.Number;
+				return Of(device!.Axes, axis, () => new(ControlsModel.DeviceGroup(layout.Devices[entry.Group].Id), ControlsModel.Label(axis)) { Axis = axis });
+			case RuntimeControlKind.Button:
+				return Of(device!.Buttons, entry.Number, () => new(ControlsModel.DeviceGroup(layout.Devices[entry.Group].Id), ControlsModel.ButtonLabel(entry.Number)) { Button = entry.Number });
+			case RuntimeControlKind.MouseAxis:
+				var mouseAxis = (MouseAxis)entry.Number;
+				return Of(_MouseAxes, mouseAxis, () => new(ControlsModel.MouseGroup, ControlsModel.MouseAxisLabel(mouseAxis)));
+			case RuntimeControlKind.MouseButton:
+				var button = ControlsModel.MouseButtonLabel(entry.Number);
+				return Of(_MouseButtons, button, () => new(ControlsModel.MouseGroup, button));
+			case RuntimeControlKind.Key:
+				var key = ControlsModel.Label(layout.Keys[entry.Number]);
+				return Of(_Keys, key, () => new(ControlsModel.KeyboardGroup, key));
+			default:
+				var id = layout.Computed[entry.Number].Source;
+				return Of(_Computed, id, () => new(ComputedInputs.Group, ComputedInputs.Origin(id)));
+		}
+
+		LiveControl Of<T>(Dictionary<T, LiveControl> known, T name, Func<LiveControl> create) where T : notnull
+		{
+			if (!known.TryGetValue(name, out var control))
+			{
+				known[name] = control = Add(create());
+			}
+
+			return control;
+		}
+	}
+
+	private static void SetAll(IEnumerable<LiveControl> controls, double? value, Action<string> changed)
+	{
+		foreach (var control in controls)
+		{
+			Set(control, value, changed);
+		}
+	}
+
+	/// <returns>What was <see cref="Last"/> up to now.</returns>
+	private LiveControl? Begin()
+	{
+		if (!_IsAtRest && clock.GetElapsedTime(_MovedAt) > RestsAfter)
 		{
 			// Whatever a hand on one axis moved a little on others doesn't count.
 			_IsAtRest = true;
@@ -178,33 +297,12 @@ public sealed class LiveControls
 		}
 
 		_Buttons.Clear();
-		if (message.TryGetProperty("devices", out var devices) && devices.ValueKind == JsonValueKind.Array)
-		{
-			foreach (var device in devices.EnumerateArray())
-			{
-				if (device.GetProperty("device").GetString() is { } id)
-				{
-					ReadDevice(id, device, changed);
-				}
-			}
-		}
+		return Last;
+	}
 
-		if (message.TryGetProperty("mouse", out var mouse) && mouse.ValueKind == JsonValueKind.Object)
-		{
-			ReadMouseAxes(mouse, changed);
-			ReadNamed(mouse, "buttons", "button", _MouseButtons, static name => (ControlsModel.MouseGroup, ControlsModel.MouseButtonLabel(ReadMouseButton(name))), changed);
-		}
-
-		if (message.TryGetProperty("keyboard", out var keyboard) && keyboard.ValueKind == JsonValueKind.Object)
-		{
-			ReadNamed(keyboard, "keys", "key", _Keys, static name => (ControlsModel.KeyboardGroup, ControlsModel.Label(ReadKey(name))), changed);
-		}
-
-		foreach (var item in Items(message, "computed"))
-		{
-			ReadComputed(item, changed);
-		}
-
+	/// <returns>Whether another control is now <see cref="Last"/>.</returns>
+	private bool End(LiveControl? before, Action<string> changed)
+	{
 		FindLast();
 		if (ReferenceEquals(before, Last))
 		{
@@ -261,13 +359,14 @@ public sealed class LiveControls
 		_Keys.Clear();
 		_Computed.Clear();
 		_ByKey.Clear();
+		(_Layout, _Found) = (null, []);
 		_SeenAtRest.Clear();
 		Last = LastComputed = null;
 		_IsAtRest = true;
 		Version++;
 	}
 
-	private void ReadDevice(string id, JsonElement element, Action<string> changed)
+	private Device ReadDevice(string id, bool isThere, Action<string> changed)
 	{
 		if (!_Devices.TryGetValue(id, out var device))
 		{
@@ -275,126 +374,74 @@ public sealed class LiveControls
 			Version++;
 		}
 
-		var group = ControlsModel.DeviceGroup(id);
-		var isAvailable = IsAvailable(element) && !_Missing.Contains(id);
+		var isAvailable = isThere && !_Missing.Contains(id);
 		if (device.IsAvailable != isAvailable)
 		{
 			device.IsAvailable = isAvailable;
-			changed(group);
+			changed(ControlsModel.DeviceGroup(id));
+			if (!isAvailable)
+			{
+				Clear(device, changed);
+			}
 		}
 
-		if (!isAvailable)
+		return device;
+	}
+
+	private void ReadAxis(LiveControl control, in ControlSample sample, Action<string> changed)
+	{
+		if (!sample.IsAvailable)
 		{
-			Clear(device, changed);
+			// The device is there, but another one than before, without this axis.
+			Set(control, null, changed);
 			return;
 		}
 
-		foreach (var item in Items(element, "axes"))
+		var isFirst = control.Value is null;
+		Set(control, sample.Max > sample.Min ? Math.Clamp((sample.Value - (double)sample.Min) / ((double)sample.Max - sample.Min) * 2.0 - 1.0, -1.0, 1.0) : 0.0, changed);
+		if (isFirst)
 		{
-			var name = item.GetProperty("axis").GetString()!;
-			if (!device.Axes.TryGetValue(name, out var control))
-			{
-				if (!ControlNames.TryParseAxis(name, out var axis))
-				{
-					continue;
-				}
+			control.Baseline = control.Value!.Value;
+			control.SeenAtRest = See(control.Key, control.Value!.Value);
+		}
+	}
 
-				device.Axes[name] = control = Add(new(group, ControlsModel.Label(axis)) { Axis = axis });
-			}
-
-			if (item.GetProperty("raw").ValueKind == JsonValueKind.Null)
-			{
-				// The device is there, but another one than before, without this axis.
-				Set(control, null, changed);
-				continue;
-			}
-
-			var (raw, min, max) = (item.GetProperty("raw").GetDouble(), item.GetProperty("rawMin").GetDouble(), item.GetProperty("rawMax").GetDouble());
-			var isFirst = control.Value is null;
-			Set(control, max > min ? Math.Clamp((raw - min) / (max - min) * 2.0 - 1.0, -1.0, 1.0) : 0.0, changed);
-			if (isFirst)
-			{
-				control.Baseline = control.Value!.Value;
-				control.SeenAtRest = See(control.Key, control.Value!.Value);
-			}
+	private void ReadButton(LiveControl control, bool isPressed, Action<string> changed)
+	{
+		if (control.Value is { } old && old != 0.0 != isPressed)
+		{
+			_Buttons.Add((control, isPressed));
+			changed(control.Group);
+		}
+		else if (control.Value is null && isPressed)
+		{
+			changed(control.Group);
 		}
 
-		foreach (var item in Items(element, "buttons"))
-		{
-			var number = item.GetProperty("button").GetInt32();
-			if (!device.Buttons.TryGetValue(number, out var control))
-			{
-				device.Buttons[number] = control = Add(new(group, ControlsModel.ButtonLabel(number)) { Button = number });
-			}
-
-			var isPressed = item.GetProperty("pressed").GetBoolean();
-			if (control.Value is { } old && old != 0.0 != isPressed)
-			{
-				_Buttons.Add((control, isPressed));
-				changed(group);
-			}
-			else if (control.Value is null && isPressed)
-			{
-				changed(group);
-			}
-
-			Set(control, isPressed ? 1.0 : 0.0, changed);
-		}
-
-		foreach (var item in Items(element, "hats"))
-		{
-			ReadHat(device, group, item, changed);
-		}
+		Set(control, isPressed ? 1.0 : 0.0, changed);
 	}
 
 	/// <summary>
 	/// A mouse has no position, only counts that go on and on. So its value is how fast it moves, from what was
 	/// added since the message before. A mouse that rests sends nothing: see <see cref="LiveControl.MovedAt"/>.
 	/// </summary>
-	private void ReadMouseAxes(JsonElement mouse, Action<string> changed)
+	private void ReadMouseAxis(LiveControl control, double counts, bool isWheel, Action<string> changed)
 	{
-		if (!IsAvailable(mouse))
+		var added = control.Value is null ? 0.0 : counts - control.Counts;
+		control.Counts = counts;
+		control.Value = Math.Clamp(added / (isWheel ? WheelNotch : FastMouse), -1.0, 1.0);
+		if (added != 0.0)
 		{
-			foreach (var control in _MouseAxes.Values)
-			{
-				Set(control, null, changed);
-			}
-
-			return;
+			control.MovedAt = clock.GetTimestamp();
 		}
 
-		foreach (var item in Items(mouse, "axes"))
-		{
-			var name = item.GetProperty("axis").GetString()!;
-			if (!_MouseAxes.TryGetValue(name, out var control))
-			{
-				MouseAxis? axis = name switch { "x" => MouseAxis.X, "y" => MouseAxis.Y, "wheel" => MouseAxis.Wheel, _ => null };
-				if (axis is not { } known)
-				{
-					continue;
-				}
-
-				_MouseAxes[name] = control = Add(new(ControlsModel.MouseGroup, ControlsModel.MouseAxisLabel(known)));
-			}
-
-			var counts = item.GetProperty("raw").GetDouble();
-			var added = control.Value is null ? 0.0 : counts - control.Counts;
-			control.Counts = counts;
-			control.Value = Math.Clamp(added / (name == "wheel" ? WheelNotch : FastMouse), -1.0, 1.0);
-			if (added != 0.0)
-			{
-				control.MovedAt = Stopwatch.GetTimestamp();
-			}
-
-			// Also with the same value as before, because the part that shows it may have gone back to the center.
-			changed(control.Key);
-		}
+		// Also with the same value as before, because the part that shows it may have gone back to the center.
+		changed(control.Key);
 	}
 
 	// A hat arrives as a whole. The lists have a row per direction.
-	private void ReadHat(Device device, string group, JsonElement item, Action<string> changed)
+	private void ReadHat(Device device, string group, int number, HatDirection? pushed, Action<string> changed)
 	{
-		var number = item.GetProperty("hat").GetInt32();
 		if (!device.Hats.TryGetValue(number, out var hat))
 		{
 			device.Hats[number] = hat = new(group, number);
@@ -404,10 +451,6 @@ public sealed class LiveControls
 			}
 		}
 
-		HatDirection? pushed = item.TryGetProperty("direction", out var name) && name.ValueKind == JsonValueKind.String
-		                       && HatDto.TryParseDirection(name.GetString()!, out var found)
-			? found
-			: null;
 		if (hat.Read(pushed, (control, value) => Set(control, value, changed), turned => changed(turned.Key)) is { } used)
 		{
 			_Buttons.Add(used);
@@ -418,51 +461,16 @@ public sealed class LiveControls
 	/// <summary>A whole hat as the lists call it: "Hat 1".</summary>
 	internal static string HatOrigin(int number) => LiveHatControls.Origin(number);
 
-	private void ReadNamed(JsonElement element, string list, string property, Dictionary<string, LiveControl> known,
-		Func<string, (string Group, string Origin)> find, Action<string> changed)
+	/// <param name="value">Null if it can't be worked out.</param>
+	private void ReadComputed(LiveControl control, double? value, Action<string> changed)
 	{
-		if (!IsAvailable(element))
-		{
-			foreach (var control in known.Values)
-			{
-				Set(control, null, changed);
-			}
-
-			return;
-		}
-
-		foreach (var item in Items(element, list))
-		{
-			var name = item.GetProperty(property).GetRawText();
-			if (!known.TryGetValue(name, out var control))
-			{
-				var (group, origin) = find(name);
-				known[name] = control = Add(new(group, origin));
-			}
-
-			Set(control, item.GetProperty("pressed").GetBoolean() ? 1.0 : 0.0, changed);
-		}
-	}
-
-	private void ReadComputed(JsonElement item, Action<string> changed)
-	{
-		var id = item.GetProperty("source").GetString()!;
-		if (!_Computed.TryGetValue(id, out var control))
-		{
-			_Computed[id] = control = Add(new(ComputedInputs.Group, ComputedInputs.Origin(id)));
-		}
-
-		var isUnavailable = !IsAvailable(item);
+		var isUnavailable = value is null;
 		if (control.IsUnavailable != isUnavailable)
 		{
 			control.IsUnavailable = isUnavailable;
 			changed(control.Key);
 		}
 
-		double? value = isUnavailable ? null
-			: item.TryGetProperty("pressed", out var pressed) ? pressed.GetBoolean() ? 1.0 : 0.0
-			: item.TryGetProperty("value", out var number) ? number.GetDouble()
-			: null;
 		if (control.Value is null)
 		{
 			control.Baseline = value ?? 0.0;
@@ -520,7 +528,7 @@ public sealed class LiveControls
 		if (Last is { Axis: not null, Value: { } now } && Math.Abs(now - _LastValue) > StillMoving)
 		{
 			_LastValue = now;
-			_MovedAt = Stopwatch.GetTimestamp();
+			_MovedAt = clock.GetTimestamp();
 			_IsAtRest = false;
 		}
 
@@ -549,7 +557,7 @@ public sealed class LiveControls
 	{
 		Last = control;
 		_LastValue = control.Value ?? 0.0;
-		_MovedAt = Stopwatch.GetTimestamp();
+		_MovedAt = clock.GetTimestamp();
 		_IsAtRest = false;
 		Rebase();
 	}
@@ -563,27 +571,5 @@ public sealed class LiveControls
 				axis.Baseline = axis.Value ?? axis.Baseline;
 			}
 		}
-	}
-
-	private static bool IsAvailable(JsonElement element) => !element.TryGetProperty("available", out var value) || value.ValueKind != JsonValueKind.False;
-
-	private static JsonElement.ArrayEnumerator Items(JsonElement element, string name) =>
-		element.TryGetProperty(name, out var list) && list.ValueKind == JsonValueKind.Array ? list.EnumerateArray() : default;
-
-	// The converters want options but don't look at them. JsonSerializerOptions.Default doesn't work in a trimmed page.
-	private static readonly JsonSerializerOptions Unused = new();
-
-	internal static Key ReadKey(string json)
-	{
-		var reader = new Utf8JsonReader(Encoding.UTF8.GetBytes(json));
-		reader.Read();
-		return new KeyJsonConverter().Read(ref reader, typeof(Key), Unused);
-	}
-
-	private static int ReadMouseButton(string json)
-	{
-		var reader = new Utf8JsonReader(Encoding.UTF8.GetBytes(json));
-		reader.Read();
-		return new MouseButtonJsonConverter().Read(ref reader, typeof(InputSynthesis.Mouse.MouseButton), Unused).Index;
 	}
 }

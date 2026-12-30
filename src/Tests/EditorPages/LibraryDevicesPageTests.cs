@@ -190,13 +190,11 @@ public sealed class LibraryDevicesPageTests
 		Assert.Equal(["Left", "Pedals", "Side stick"], page.Host.Stored("flight").Devices!.Values.Select(static device => device.Name));
 	}
 
-	/// <summary>The library is gone while the profile is open. A file that can't be read is not replaced.</summary>
-	[Theory]
-	[InlineData(true)]
-	[InlineData(false)]
-	public async Task ALibraryThatGoesAway_IsSaid(bool isGone)
+	private const string Broken = """{ "formatVersion": 1, "fileKind": "devices", "devices": 1 }""";
+
+	/// <summary>Another program deletes the library or breaks it.</summary>
+	private static async Task LoseAsync(EditorPage page, bool isGone)
 	{
-		await using var page = await OpenAsync(Following("""{ "left": {}, "right": {}, "pedals": {} }"""));
 		var path = Path.Combine(page.Host.Folder, DeviceLibrary.FileName);
 		if (isGone)
 		{
@@ -204,12 +202,106 @@ public sealed class LibraryDevicesPageTests
 		}
 		else
 		{
-			File.WriteAllText(path, """{ "formatVersion": 1, "fileKind": "devices", "devices": 1 }""");
+			File.WriteAllText(path, Broken);
 		}
 
 		page.Host.Services.Sessions.NoticeFiles(page.Host.Store);
 		await page.UntilAsync(() => !page.Has("[data-device='device/left']"));
-		Assert.Equal(isGone, page.Has("#library-make"));
-		Assert.Equal(!isGone, page.Text("#devices-state").Contains("can’t be read", StringComparison.Ordinal));
+	}
+
+	private static string[] KeptFiles(EditorPage page) => [..Directory.GetFiles(Path.Combine(page.Host.Folder, "library-copies"), "unreadable-*").Select(File.ReadAllText)];
+
+	/// <summary>The app has kept what the library was last, and the first button brings that back.</summary>
+	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public async Task ALibraryThatGoesAway_ComesBackFromItsCopy(bool isGone)
+	{
+		await using var page = await OpenAsync(Following("""{ "left": {}, "right": {}, "pedals": {} }"""));
+		await LoseAsync(page, isGone);
+		Assert.Contains(isGone ? "is missing" : "can’t be read", page.Text("#library-missing"), StringComparison.Ordinal);
+		Assert.Equal(!isGone, page.Text("#library-missing").Contains(": something is wrong in line 1 of library.devices.json. The file is kept", StringComparison.Ordinal));
+		Assert.False(page.Text("#devices-state").Contains("can’t be read", StringComparison.Ordinal));
+		Assert.Equal(["library-copy", "library-make"], page.All("#library-missing button").Select(static button => button["id"]));
+		Assert.StartsWith("Use the copy from today, ", page.Text("#library-copy"), StringComparison.Ordinal);
+
+		// It asks first.
+		await page.ClickAsync("#library-copy");
+		Assert.StartsWith("The device library becomes what it was today, ", page.Text("#library-missing > span"), StringComparison.Ordinal);
+		Assert.Equal(["library-copy-yes", "library-copy-no"], page.All("#library-missing button").Select(static button => button["id"]));
+		Assert.Equal("library-copy-yes", page.FocusedId);
+		await page.ClickAsync("#library-copy-no");
+		Assert.Equal("library-copy", page.FocusedId);
+		Assert.Equal(isGone ? null : Broken, OnDisk());
+
+		await UseAsync();
+		Assert.Equal(isGone ? [] : [Broken], KeptFiles(page));
+
+		// And it can be undone, with Undo in the notice.
+		await page.ClickAsync("[data-about=libraryCopy] .toast-actions .b");
+		await page.UntilAsync(() => page.Has("#library-copy"));
+		Assert.Equal(isGone ? null : Broken, OnDisk());
+		Assert.False(page.Has("[data-about=libraryCopy]"));
+		Assert.False(page.Has("[data-device='device/left']"));
+
+		// Not once the library was changed.
+		await UseAsync();
+		await SelectAsync(page, "Right stick");
+		await page.EnterAsync("#device-name", "Side stick");
+		await page.UntilAsync(() => page.Host.Library["right"].Name == "Side stick");
+		await page.ClickAsync("[data-about=libraryCopy] .toast-actions .b");
+		Assert.Equal("This can’t be undone: The device library was changed since, so it stays as it is.", page.Text("[data-about=libraryCopy] .toast-text"));
+		Assert.Equal("Side stick", page.Host.Library["right"].Name);
+
+		string? OnDisk() => Path.Combine(page.Host.Folder, DeviceLibrary.FileName) is var path && File.Exists(path) ? File.ReadAllText(path) : null;
+
+		async Task UseAsync()
+		{
+			await page.ClickAsync("#library-copy");
+			await page.ClickAsync("#library-copy-yes");
+			await page.UntilAsync(() => page.Has("[data-device='device/left']"));
+			Assert.False(page.Has("#library-missing"));
+			Assert.StartsWith("The device library is now the copy from today, ", page.Text("[data-about=libraryCopy] .toast-text"), StringComparison.Ordinal);
+			Assert.Equal(Library.Values.Select(static device => device.Name), page.Host.Library.Values.Select(static device => device.Name));
+			Assert.True(page.One("#undo").IsDisabled);
+		}
+	}
+
+	[Fact]
+	public async Task ABrokenLibrary_CanBeMadeAnew_AndIsKept()
+	{
+		await using var page = await OpenAsync(Following("""{ "left": {}, "right": {}, "pedals": {} }"""));
+		await LoseAsync(page, isGone: false);
+		await page.ClickAsync("#library-make");
+		await page.UntilAsync(() => page.Has("[data-device='device/left']"));
+		Assert.Empty(page.Host.Library);
+		Assert.Equal([Broken], KeptFiles(page));
+	}
+
+	/// <summary>An empty library would be worse than none for a profile that has all of it.</summary>
+	[Fact]
+	public async Task AProfileFromBefore_IsOnlyOfferedTheCopy()
+	{
+		var host = new EditorHost(Following(null)).WithLibrary(Library);
+		var folder = Directory.CreateDirectory(Path.Combine(host.Folder, "library-copies")).FullName;
+		File.Move(Path.Combine(host.Folder, DeviceLibrary.FileName), Path.Combine(folder, "20201229-120000-000.json"));
+		await using var page = await EditorPage.OpenAsync(host);
+		await page.ClickAsync("#tab-devices");
+		Assert.Equal(["library-copy"], page.All("#library-missing button").Select(static button => button["id"]));
+		Assert.StartsWith("Use the copy from 29 Dec 2020, ", page.Text("#library-copy"), StringComparison.Ordinal);
+		await page.ClickAsync("#library-copy");
+		Assert.StartsWith("The device library becomes what it was on 29 Dec 2020, ", page.Text("#library-missing > span"), StringComparison.Ordinal);
+	}
+
+	/// <summary>Then only the user can repair it, and nothing is offered that would replace it.</summary>
+	[Fact]
+	public async Task ABrokenLibraryWithoutACopy_IsSaid()
+	{
+		var host = new EditorHost(Following("""{ "left": {}, "right": {}, "pedals": {} }"""));
+		File.WriteAllText(Path.Combine(host.Folder, DeviceLibrary.FileName), Broken);
+		await using var page = await EditorPage.OpenAsync(host);
+		await page.ClickAsync("#tab-devices");
+		Assert.False(page.Has("#library-missing"));
+		Assert.Contains("can’t be read", page.Text("#devices-state"), StringComparison.Ordinal);
 	}
 }

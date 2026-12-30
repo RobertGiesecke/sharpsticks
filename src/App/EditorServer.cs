@@ -7,7 +7,6 @@ using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
-using System.Threading.Channels;
 
 namespace SharpSticks.App;
 
@@ -18,9 +17,6 @@ namespace SharpSticks.App;
 internal sealed class EditorServer(string root, IProfileStore store, IProfileControl? control = null, EditorServices? services = null, PictureFiles? pictures = null, EditorAddress? address = null)
 	: IDisposable
 {
-	/// <summary>Events that wait for a slow browser. Beyond this, new ones are dropped.</summary>
-	private const int MaxWaitingEvents = 256;
-
 	private readonly string _Root = Path.GetFullPath(root);
 	private readonly EditorAddress _Address = address ?? new();
 
@@ -401,48 +397,34 @@ internal sealed class EditorServer(string root, IProfileStore store, IProfileCon
 		_ => "application/octet-stream",
 	};
 
-	private async Task TalkAsync(WebSocket socket)
+	/// <summary>Talks to one page until it is gone.</summary>
+	internal async Task TalkAsync(WebSocket socket)
 	{
-		// Replies and events come from different threads, and a socket takes one send at a time.
-		// Not with SingleReader: such a channel can't tell its Count.
-		var outbox = Channel.CreateUnbounded<string>();
-		var dropped = new StrongBox<bool>();
+		var outbox = new EditorOutbox(socket);
 		using var session = new EditorSession(store, () => _Address.Current, control)
 		{
 			Services = _Services,
-			Answer = text => outbox.Writer.TryWrite(text),
-			// A browser that doesn't keep up loses events, never replies. It is told so once it has
-			// caught up, and asks again for what it shows: only changes are sent, so a lost one would
-			// otherwise stay wrong on the page.
-			Push = text =>
-			{
-				if (outbox.Reader.Count < MaxWaitingEvents)
-				{
-					outbox.Writer.TryWrite(text);
-				}
-				else
-				{
-					dropped.Value = true;
-				}
-			},
+			Answer = outbox.Answer,
+			Push = outbox.Push,
+			PushLive = outbox.PushLive,
 		};
 		// A new key ends this connection. What waits still goes out, and nothing after that.
 		var hasExpired = new StrongBox<bool>();
 		session.Expired += () =>
 		{
 			Volatile.Write(ref hasExpired.Value, true);
-			outbox.Writer.TryComplete();
+			outbox.Complete();
 		};
-		var sending = SendAllAsync(socket, outbox.Reader, dropped);
+		var sending = outbox.SendAllAsync();
 		var closing = CloseExpiredAsync();
 		WebSocketCloseStatus status;
 		try
 		{
-			status = await ReceiveAllAsync(socket, session, outbox.Writer).ConfigureAwait(false);
+			status = await ReceiveAllAsync(socket, session, outbox).ConfigureAwait(false);
 		}
 		finally
 		{
-			outbox.Writer.TryComplete();
+			outbox.Complete();
 		}
 
 		// What is still waiting goes out first, so the page gets the reply that explains the close.
@@ -477,34 +459,8 @@ internal sealed class EditorServer(string root, IProfileStore store, IProfileCon
 		}
 	}
 
-	/// <summary>The event that tells the page that events were lost.</summary>
-	private const string EventsDropped = """{"type":"events.dropped"}""";
-
-	private static async Task SendAllAsync(WebSocket socket, ChannelReader<string> outbox, StrongBox<bool> dropped)
-	{
-		try
-		{
-			await foreach (var text in outbox.ReadAllAsync().ConfigureAwait(false))
-			{
-				await SendAsync(text).ConfigureAwait(false);
-				if (Volatile.Read(ref dropped.Value) && outbox.Count == 0)
-				{
-					Volatile.Write(ref dropped.Value, false);
-					await SendAsync(EventsDropped).ConfigureAwait(false);
-				}
-			}
-		}
-		catch (Exception exception) when (exception is WebSocketException or ObjectDisposedException or InvalidOperationException)
-		{
-			// The browser went away. Receiving notices it too and ends the connection.
-		}
-
-		ValueTask SendAsync(string text) =>
-			socket.SendAsync(Encoding.UTF8.GetBytes(text).AsMemory(), WebSocketMessageType.Text, true, CancellationToken.None);
-	}
-
 	/// <returns>Why the connection ends.</returns>
-	private static async Task<WebSocketCloseStatus> ReceiveAllAsync(WebSocket socket, EditorSession session, ChannelWriter<string> outbox)
+	private static async Task<WebSocketCloseStatus> ReceiveAllAsync(WebSocket socket, EditorSession session, EditorOutbox outbox)
 	{
 		var buffer = new byte[64 * 1024];
 		using var message = new MemoryStream();
@@ -535,7 +491,7 @@ internal sealed class EditorServer(string root, IProfileStore store, IProfileCon
 			// Empty if the answer comes later.
 			if (session.Handle(Encoding.UTF8.GetString(message.GetBuffer(), 0, (int)message.Length)) is { Length: > 0 } reply)
 			{
-				outbox.TryWrite(reply);
+				outbox.Answer(reply);
 			}
 
 			if (session.IsRefused)

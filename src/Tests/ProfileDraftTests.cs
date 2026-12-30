@@ -32,7 +32,7 @@ public sealed class ProfileDraftTests : IDisposable
 	private EditorSession Page()
 	{
 		var session = new EditorSession(_Store, "secret");
-		session.Handle("""{ "type": "hello", "id": 1, "protocol": 1, "token": "secret" }""");
+		session.Handle(EditorHello.Text);
 		return session;
 	}
 

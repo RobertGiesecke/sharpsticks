@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Reflection;
 using System.Text;
 using System.Text.RegularExpressions;
 
@@ -24,7 +25,11 @@ public static partial class ProfileScript
 	/// <param name="version">Of the library that the script asks for. Null: the version of this one.</param>
 	/// <param name="folderOf">See <see cref="EditorServices.PackageFolder"/>.</param>
 	public static ExportedScript Export(LoadedProfile profile, CustomKinds? customTypes = null, string? version = null, Func<string, string, string?>? folderOf = null) =>
-		new Writer(profile, customTypes ?? CustomKinds.Empty, version ?? ExportCommand.LibraryVersion, folderOf).Run();
+		new Writer(profile, customTypes ?? CustomKinds.Empty, version ?? LibraryVersion, folderOf).Run();
+
+	/// <summary>Without the commit that the SDK appends after a plus sign.</summary>
+	private static string? LibraryVersion =>
+		typeof(ProfileScript).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0];
 
 	/// <summary>A name for the file.</summary>
 	public static string FileName(LoadedProfile profile)

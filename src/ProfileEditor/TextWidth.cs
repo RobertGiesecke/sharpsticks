@@ -51,7 +51,8 @@ public static class TextWidth
 
 	/// <summary>
 	/// The beginnings that several names of a list have in common, each up to a last word: "Wheel press" for
-	/// "Wheel press" and "Wheel press harder". Cut at the end, such names would look the same.
+	/// "Wheel press" and "Wheel press harder", "ThumbStick" for "ThumbStickHorizontal" and "ThumbStickVertical".
+	/// Cut at the end, such names would look the same.
 	/// </summary>
 	public static HashSet<string> SameBeginnings(IEnumerable<string> names)
 	{
@@ -78,9 +79,33 @@ public static class TextWidth
 
 	/// <summary>Where the end begins that has to stay when the name is cut, with the space before it. Null for a name that can be cut at its end.</summary>
 	/// <param name="same">The <see cref="SameBeginnings"/> of the list.</param>
-	public static int? KeptEnd(string name, HashSet<string> same) => LastWord(name) is > 0 and var at && same.Contains(name[..at]) ? at : null;
+	public static int? KeptEnd(string name, HashSet<string> same)
+	{
+		if (LastWord(name) is not (> 0 and var at) || !same.Contains(name[..at]))
+		{
+			return null;
+		}
 
-	private static int LastWord(string name) => name.LastIndexOf(' ');
+		// A longer end would leave a narrow column nothing of the beginning.
+		at = Math.Max(at, name.Length - LongestEnd);
+		return char.IsLowSurrogate(name[at]) ? at + 1 : at;
+	}
+
+	private const int LongestEnd = 7;
+
+	// After the last space, or in a name written as one word at its last capital.
+	private static int LastWord(string name)
+	{
+		for (var at = name.Length - 1; at > 0; at--)
+		{
+			if (name[at] == ' ' || char.IsUpper(name[at]) && char.IsLower(name[at - 1]))
+			{
+				return at;
+			}
+		}
+
+		return -1;
+	}
 
 	/// <summary>The style of one row that sizes its own columns: what each of them needs. The columns themselves are in the CSS of the list.</summary>
 	/// <param name="columns">The width of the text in each column.</param>

@@ -152,6 +152,7 @@ public sealed class LackingControlTests : IDisposable
 		var frame = trace.CreateFrame();
 		trace.Watch([0, 1], controls: true);
 		var controls = new TelemetryControls(((ITraceableRuntime)runtime).Controls, ImmutableDictionary<int, string>.Empty.Add(1, "stick"), [], [], []);
+		var text = new LiveControlsText(controls);
 		stick.SetAxisValue(Axis.Z, 0.7);
 		Read();
 		Assert.NotNull(frame.Samples[1].Raw);
@@ -180,15 +181,7 @@ public sealed class LackingControlTests : IDisposable
 		string Message()
 		{
 			controls.Read(frame);
-			var buffer = new System.Buffers.ArrayBufferWriter<byte>();
-			using (var json = new Utf8JsonWriter(buffer))
-			{
-				json.WriteStartObject();
-				controls.Write(json);
-				json.WriteEndObject();
-			}
-
-			return System.Text.Encoding.UTF8.GetString(buffer.WrittenSpan);
+			return text.Next();
 		}
 
 		ControlSample ControlOf(Axis axis) => frame.Controls[((ITraceableRuntime)runtime).Controls.IndexOf(new(RuntimeControlKind.Axis, 1, (int)axis))];

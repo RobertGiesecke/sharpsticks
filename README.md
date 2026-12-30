@@ -131,14 +131,10 @@ With `--no-editor`, nothing listens on a port. Profiles still start, pause and s
 
 On Linux there is no tray icon yet; the same menu is shown in the terminal.
 
-### Export a script as a profile
+### Import a script as a profile
 
-A script that calls `BuildAndRunAsConsole` can write its setup as a profile instead of running it. No device is opened:
+The editor makes a profile from a script that calls `BuildAndRunAsConsole`. In its list of profiles, choose **Import a C# setup…** and type the whole path of the `.cs` file. This needs the .NET SDK 10 or newer.
 
-```
-dotnet run script.cs -- export                  writes <Name>.sharpsticks.json
-dotnet run script.cs -- export my.json --force  chosen file, replace it if it exists
-dotnet run script.cs -- export -                writes to standard output
-```
+The app builds the script with the package `SharpSticks.ScriptExport` in place of `SharpSticks.Editor` and `SharpSticks.Console`, in the version of the app. That package has the same classes, but its `BuildAndRunAsConsole` only writes the setup and quits. No output device is opened, and the script and the files of its own builds stay as they are. The code before `BuildAndRunAsConsole` runs as usual.
 
-Code before `BuildAndRunAsConsole` runs as usual, so with `-` its own output ends up in front of the JSON. The exit code is 0 if everything was exported and 3 if the profile has placeholders, for example for a modifier type of the script.
+A script that you run or publish can't export its setup. With `export` as its first argument, it says so and doesn't start.

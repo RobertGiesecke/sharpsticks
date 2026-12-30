@@ -26,7 +26,7 @@ public sealed class HostConnection(Func<Uri, CancellationToken, Task<WebSocket>>
 	private long _NextId;
 
 	/// <summary>
-	/// Listens to events of one type from the host, such as "telemetry". The message is only valid
+	/// Listens to events of one type from the host, such as "events.dropped". The message is only valid
 	/// during the call: copy what you keep. Dispose the result to stop listening.
 	/// </summary>
 	public IDisposable On(string type, Action<JsonElement> handler)
@@ -39,6 +39,12 @@ public sealed class HostConnection(Func<Uri, CancellationToken, Task<WebSocket>>
 		list.Add(handler);
 		return new Listener(list, handler);
 	}
+
+	/// <summary>
+	/// Gets the messages with live values, see <see cref="LiveMessage"/>. There are many of them each second, so they aren't
+	/// JSON. Each is only valid during the call.
+	/// </summary>
+	public event TelemetrySink? LiveReceived;
 
 	private sealed class Listener(List<Action<JsonElement>> list, Action<JsonElement> handler) : IDisposable
 	{
@@ -193,6 +199,12 @@ public sealed class HostConnection(Func<Uri, CancellationToken, Task<WebSocket>>
 				if (result.MessageType == WebSocketMessageType.Close)
 				{
 					break;
+				}
+
+				if (result.MessageType == WebSocketMessageType.Binary)
+				{
+					LiveReceived?.Invoke(message.GetBuffer().AsSpan(0, (int)message.Length));
+					continue;
 				}
 
 				using var document = JsonDocument.Parse(message.GetBuffer().AsMemory(0, (int)message.Length));

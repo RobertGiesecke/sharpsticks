@@ -17,6 +17,7 @@ public sealed unsafe class DirectInputJoystickDevice : JoystickDevice,
 	/// <summary>How many hats the device has. DirectInput leaves the others at 0, which would read as "up".</summary>
 	private readonly int _Hats;
 	private readonly UInt128 _Buttons;
+	private readonly ReadFailureText _Failure;
 	private bool _Disposed;
 
 	public static DirectInputJoystickDeviceFactory Factory => DirectInputJoystickDeviceFactory.Instance;
@@ -39,6 +40,7 @@ public sealed unsafe class DirectInputJoystickDevice : JoystickDevice,
 		_Hats = hats;
 		_Buttons = buttons;
 		DeviceId = deviceId;
+		_Failure = new($"joystick {deviceId}");
 		InstanceGuid = info.InstanceGuid;
 		ProductGuid = info.ProductGuid;
 		Name = info.ProductName;
@@ -78,7 +80,7 @@ public sealed unsafe class DirectInputJoystickDevice : JoystickDevice,
 			if (!DirectInputNative.Succeeded(acquireResult))
 			{
 				state = default;
-				error = $"DirectInput acquire failed for joystick {DeviceId} with HRESULT 0x{acquireResult:X8}.";
+				error = _Failure.Of("acquire", acquireResult);
 				return false;
 			}
 
@@ -97,7 +99,7 @@ public sealed unsafe class DirectInputJoystickDevice : JoystickDevice,
 			if (!DirectInputNative.Succeeded(stateResult))
 			{
 				state = default;
-				error = $"DirectInput GetDeviceState failed for joystick {DeviceId} with HRESULT 0x{stateResult:X8}.";
+				error = _Failure.Of("GetDeviceState", stateResult);
 				return false;
 			}
 		}

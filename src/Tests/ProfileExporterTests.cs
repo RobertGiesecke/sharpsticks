@@ -412,39 +412,4 @@ public sealed class ProfileExporterTests
 		Assert.Equal("Trigger", device.Buttons!["2"].Name);
 		Assert.Equal("Fire", document.Outputs!["vJoy1"].ButtonNames!["1"]);
 	}
-
-	[Fact]
-	public void Command_WritesOnceAndReportsPlaceholders()
-	{
-		var folder = Directory.CreateTempSubdirectory("sharpsticks-export");
-		try
-		{
-			var path = Path.Combine(folder.FullName, "out.json");
-			var source = new ProfileExportSource { Name = "Test", Routes = [In(Axis.X).RouteTo(To(Axis.X))] };
-			var custom = source with { Routes = [In(Axis.X).RouteTo(To(Axis.X), modifier: new MyModifier())] };
-
-			Assert.Equal(ExportCommand.Complete, Run([path], source, out _, out _));
-			ProfileJson.Parse(File.ReadAllText(path));
-			Assert.Equal(ExportCommand.Failed, Run([path], source, out _, out _));
-			Assert.Equal(ExportCommand.Incomplete, Run([path, "--force"], custom, out _, out var messages));
-			Assert.Contains(nameof(MyModifier), messages);
-			Assert.Equal(ExportCommand.Complete, Run(["-"], source, out var output, out _));
-			ProfileJson.Parse(output);
-			Assert.Equal(ExportCommand.WrongUsage, Run(["--what"], source, out _, out _));
-		}
-		finally
-		{
-			folder.Delete(recursive: true);
-		}
-
-		static int Run(string[] args, ProfileExportSource source, out string output, out string messages)
-		{
-			using var outputWriter = new StringWriter();
-			using var messageWriter = new StringWriter();
-			var code = ExportCommand.Run(args, () => source, outputWriter, messageWriter);
-			output = outputWriter.ToString();
-			messages = messageWriter.ToString();
-			return code;
-		}
-	}
 }

@@ -35,6 +35,9 @@ public sealed record RouteRowView
 	/// <summary>The end of <see cref="Output"/> that counts the other outputs, such as " +1". Null for a route with one.</summary>
 	public string? OutputMore { get; init; }
 
+	/// <summary><see cref="Output"/> without that count.</summary>
+	public string OutputName => OutputMore is { } more ? Output[..^more.Length] : Output;
+
 	/// <summary>What <see cref="OutputMore"/> stands for, see <see cref="RouteText.Also"/>.</summary>
 	public string? OutputAlso { get; init; }
 
@@ -155,7 +158,7 @@ public sealed class RouteRowsBuilder
 			NoteEnd = problems.Length == 0 && row.Block is { Route: null } ? row.Line.Input : null,
 			Note = row.Block is null && wait is not null ? wait.Note
 				: problems.Length > 0 ? Trouble(problems[0])
-				: row.Block is { Route: null } ? $"input blocked in {ModeName(row.From ?? work.Layer)}"
+				: row.Block is { Route: null } ? $"in {ModeName(row.From ?? work.Layer)}"
 				: row.From is { } from ? $"from {ModeName(from)}"
 				: row.Hides.Count > 0 ? "overrides"
 				: string.Empty,

@@ -84,10 +84,10 @@ public sealed class StateTelemetryTests : IDisposable
 
 		void Run<TOutputDevice>(ProfileRuntime<FakeJoystickDevice, TOutputDevice> runtime) where TOutputDevice : OutputDevice
 		{
-			var reporter = runtime.ReportTo(line =>
+			var reporter = runtime.ReportAsText(line =>
 			{
 				Thread.Sleep(sendMilliseconds);
-				_Messages.Add(Encoding.UTF8.GetString(line));
+				_Messages.Add(line);
 			});
 			_Loop = Task.Factory.StartNew(() =>
 			{

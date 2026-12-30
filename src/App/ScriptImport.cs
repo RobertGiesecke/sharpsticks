@@ -9,10 +9,10 @@ internal static class ScriptImport
 	/// <summary>Names a JSON file that is given instead of running anything, for trying the page.</summary>
 	private const string CannedVariable = "SHARPSTICKS_SCRIPT_EXPORT";
 
-	/// <param name="feed">Asked for the version of this app if none is installed that a script can be updated to.</param>
+	/// <param name="feed">Asked for the packages of this app's version that aren't on this PC.</param>
 	public static IScriptImporter Create(NuGetFeed feed)
 	{
-		var updater = new ScriptUpdater(ScriptUpdater.DefaultPackages) { Own = LibraryVersion.Current, IsOnline = feed.HasVersionAsync, FolderOf = CustomCommand.Packages().FolderOf };
+		var updater = new ScriptUpdater(ScriptUpdater.DefaultPackages, LibraryVersion.Current) { IsOnline = feed.HasVersionAsync, FolderOf = CustomCommand.Packages().FolderOf };
 		return Environment.GetEnvironmentVariable(CannedVariable) is { Length: > 0 } file
 			? new Canned(file, updater)
 			: new ScriptImporter(new ScriptProcessRunner(static () => OperatingSystem.IsWindows() ? ScriptJob.Create() : null), updater);
@@ -33,14 +33,14 @@ internal static class ScriptImport
 			}
 
 			await Task.Delay(700, cancellation).ConfigureAwait(false);
-			if (update is null && File.Exists(path) && (await updater.FindAsync(path, cancellation).ConfigureAwait(false)).Update is { } possible)
+			if (update is null && File.Exists(path) && await updater.FindAsync(path, cancellation).ConfigureAwait(false) is { } possible)
 			{
 				throw new OldScriptException(new()
 				{
 					Severity = ProblemSeverity.Error,
-					Code = "script.library-old",
+					Code = "script.build",
 					Path = string.Empty,
-					Message = "The script uses an old version, which can’t export a setup yet.",
+					Message = $"The script can’t be built with SharpSticks {updater.Version}, the version of this app.\nmy-setup.cs(3,5): error CS0103: The name 'Old' does not exist",
 				}, possible);
 			}
 

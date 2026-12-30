@@ -12,7 +12,7 @@
 
     <ItemGroup>
         <InternalsVisibleTo Include="sharpsticks"/>
-        <InternalsVisibleTo Include="$(PackageRootName).Console"/>
+        <InternalsVisibleTo Include="$(PackageRootName).ScriptExport"/>
         <InternalsVisibleTo Include="$(PackageRootName).ProfileEditor"/>
         <InternalsVisibleTo Include="$(PackageRootName).Tests"/>
     </ItemGroup>

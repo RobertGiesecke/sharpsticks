@@ -371,7 +371,7 @@ public sealed class CustomBuildPackageTests : CustomBuildTestBase
 		{
 			Services = new() { Custom = _Custom, Builds = _Builds }, Push = events.Add,
 		};
-		session.Handle("""{ "type": "hello", "id": 1, "protocol": 1, "token": "secret" }""");
+		session.Handle(EditorHello.Text);
 		Done(Ask(session, $$"""{ "type": "profile.open", "id": 2, "profile": "test", "branch": "{{other}}" }"""));
 		Done(Extension(session, "follow", OwnScope));
 		Assert.Equal("ok", Ask(session, KindsGet).GetProperty("state").GetString());

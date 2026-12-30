@@ -14,6 +14,9 @@ internal sealed record ScriptProcessCommand
 	public required string Folder { get; init; }
 	public required TimeSpan Timeout { get; init; }
 
+	/// <summary>In addition to this program's own.</summary>
+	public ImmutableArray<(string Name, string Value)> Environment { get; init; } = [];
+
 	/// <summary>Nobody waits for it, so it leaves the PC to everything else, such as a game.</summary>
 	public bool IsBackground { get; init; }
 
@@ -96,6 +99,11 @@ internal sealed class ScriptProcessRunner(Func<IScriptJob?>? createJob = null) :
 				["MSBUILDDISABLENODEREUSE"] = "1",
 			},
 		};
+
+		foreach (var (name, value) in command.Environment)
+		{
+			start.Environment[name] = value;
+		}
 
 		// Disposed last: on Windows it also takes what the process itself has started.
 		using var job = createJob?.Invoke();

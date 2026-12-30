@@ -24,7 +24,7 @@ public sealed class ImportUpdateTests : IDisposable
 		var services = new EditorServices();
 		services.Sessions.NoticeFiles(_Store);
 		_Session = new(_Store, "secret") { Services = services };
-		_Session.Handle("""{ "type": "hello", "id": 1, "protocol": 1, "token": "secret" }""");
+		_Session.Handle(EditorHello.Text);
 		_Profile = Ask("profile.import", ("file", Script), ("text", Setup(1, 2)))["profile"]!.GetValue<string>();
 	}
 

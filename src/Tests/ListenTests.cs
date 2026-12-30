@@ -475,7 +475,7 @@ public sealed class ListenLoopTests
 
 public sealed class EditorSessionListenTests
 {
-	private const string Hello = """{ "type": "hello", "id": 1, "protocol": 1, "token": "secret" }""";
+	private static readonly string Hello = EditorHello.Text;
 
 	private sealed class Listener : IInputListener
 	{

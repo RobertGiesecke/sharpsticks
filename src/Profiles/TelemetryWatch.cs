@@ -20,6 +20,18 @@ public sealed record TelemetryWatch
 	/// <summary>The revision of the profile that runs. The profile only repeats it.</summary>
 	public int Revision { get; init; }
 
+	/// <summary>
+	/// Which question this is, over all profiles. The values that answer it repeat it, so that nobody takes them for those of
+	/// another one.
+	/// </summary>
+	public uint Number { get; init; }
+
+	/// <summary>The id of the profile, which it only repeats too.</summary>
+	public string Profile { get; init; } = string.Empty;
+
+	/// <summary>Null for the one that runs.</summary>
+	public string? Branch { get; init; }
+
 	/// <summary>One line of JSON, plain ASCII.</summary>
 	public string ToLine()
 	{
@@ -37,6 +49,13 @@ public sealed record TelemetryWatch
 			json.WriteEndArray();
 			json.WriteNumber("maxHz", MaxHz);
 			json.WriteNumber("revision", Revision);
+			json.WriteNumber("number", Number);
+			json.WriteString("profile", Profile);
+			if (Branch is not null)
+			{
+				json.WriteString("branch", Branch);
+			}
+
 			json.WriteBoolean("controls", Controls);
 			json.WriteEndObject();
 		}
@@ -56,12 +75,17 @@ public sealed record TelemetryWatch
 			       && root.TryGetProperty("routes", out var routes) && routes.ValueKind == JsonValueKind.Array
 			       && routes.EnumerateArray().All(static route => route.ValueKind == JsonValueKind.String)
 			       && root.TryGetProperty("maxHz", out var maxHz) && maxHz.ValueKind == JsonValueKind.Number && maxHz.TryGetInt32(out var hz)
-			       && root.TryGetProperty("revision", out var revision) && revision.ValueKind == JsonValueKind.Number && revision.TryGetInt32(out var number)
+			       && root.TryGetProperty("revision", out var revision) && revision.ValueKind == JsonValueKind.Number && revision.TryGetInt32(out var ofProfile)
+			       && root.TryGetProperty("number", out var number) && number.ValueKind == JsonValueKind.Number && number.TryGetUInt32(out var question)
+			       && root.TryGetProperty("profile", out var profile) && profile.ValueKind == JsonValueKind.String
 				? new()
 				{
 					Routes = [..routes.EnumerateArray().Select(static route => route.GetString()!)],
 					MaxHz = Math.Clamp(hz, 1, MaxHzLimit),
-					Revision = number,
+					Revision = ofProfile,
+					Number = question,
+					Profile = profile.GetString()!,
+					Branch = root.TryGetProperty("branch", out var branch) && branch.ValueKind == JsonValueKind.String ? branch.GetString() : null,
 					Controls = root.TryGetProperty("controls", out var controls) && controls.ValueKind == JsonValueKind.True,
 				}
 				: null;
@@ -71,10 +95,4 @@ public sealed record TelemetryWatch
 			return null;
 		}
 	}
-
-	/// <summary>
-	/// Whether a line from the profile's process is for the editor. Those are protocol messages already
-	/// and start with their type, so nobody has to parse them on the way.
-	/// </summary>
-	public static bool IsForEditor(string line) => line.StartsWith("{\"type\":", StringComparison.Ordinal);
 }

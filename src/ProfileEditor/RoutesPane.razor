@@ -38,7 +38,7 @@
 		}
 		@foreach (var (index, found) in rows.Index())
 		{
-			<RouteRowLine @key="(_LayerId, found.View.Route.Id)" View="found.View" InputHits="found.InputHits" OutputHits="found.OutputHits"
+			<RouteRowLine @key="(_LayerId, found.View.Route.Id)" View="found.View" InputHits="found.InputHits" OutputHits="found.OutputHits" InputKeptEnd="TextWidth.KeptEnd(found.View.Input, _Same)" OutputKeptEnd="TextWidth.KeptEnd(found.View.OutputName, _Same)"
 			              Number="@(isPart ? first + index + 1 : null)" Reveals="_Reveals" Selected="found.View.Route.Id == Work.RouteId" OnPick="Pick" OnOpen="Open"/>
 		}
 		@if (isPart)
@@ -72,6 +72,7 @@
 	private string _Filter = string.Empty;
 	private string _Count = string.Empty;
 	private string _Weights = string.Empty;
+	private HashSet<string> _Same = [];
 
 	[CascadingParameter] public ControlCards? Cards { get; set; }
 
@@ -116,6 +117,7 @@
 
 		// Of all rows, not of those that the filter leaves, so that the columns stay where they are while typing.
 		_Weights = TextWidth.Weights(_Rows.Select(static row => row.Widths));
+		_Same = TextWidth.SameBeginnings(_Rows.SelectMany(static row => (string[])[row.Input, row.OutputName]));
 		var own = _Rows.Count(static row => row.IsOwn);
 		_Count = ProfileIds.IsMain(layerId)
 			? own == 1 ? "1 route" : $"{own} routes"

@@ -122,7 +122,7 @@ public static class ListenMessages
 				RuntimeControlKind.Key => "key",
 				_ => "button",
 			});
-			json.WriteRawValue(TelemetryControls.NameOf(candidate.Control), skipInputValidation: true);
+			WriteName(json, candidate.Control);
 		}
 
 		json.WriteEndObject();
@@ -142,6 +142,29 @@ public static class ListenMessages
 
 		json.WriteNumber("t", Math.Round(candidate.At.TotalMilliseconds, 1));
 	});
+
+	/// <summary>As a profile writes it.</summary>
+	private static void WriteName(Utf8JsonWriter json, RuntimeControl control)
+	{
+		switch (control.Kind)
+		{
+			case RuntimeControlKind.Axis:
+				json.WriteStringValue(ControlNames.Of((Axis)control.Number));
+				break;
+			case RuntimeControlKind.MouseAxis:
+				json.WriteStringValue(ControlNames.Of((MouseAxis)control.Number));
+				break;
+			case RuntimeControlKind.Button:
+				json.WriteNumberValue(control.Number);
+				break;
+			case RuntimeControlKind.MouseButton:
+				new MouseButtonJsonConverter().Write(json, new(control.Number), _NoOptions);
+				break;
+			default:
+				new KeyJsonConverter().Write(json, Key.FromKeyboard(control.Number), _NoOptions);
+				break;
+		}
+	}
 
 	/// <param name="reason"><see cref="Stopped"/> or <see cref="Failed"/>.</param>
 	/// <param name="message">Why it failed, for the user.</param>

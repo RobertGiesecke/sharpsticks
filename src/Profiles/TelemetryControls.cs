@@ -1,34 +1,18 @@
-using System.Buffers;
-using System.Text.Json;
-
 namespace SharpSticks.Profiles;
 
 /// <summary>
-/// The content of <c>controls</c> messages: what each axis and button of the profile's devices reports,
-/// whether a route uses it or not. Of mouse, keyboard and programs only what the profile names, and of computed
-/// sources only those that the runtime has. Only for the
-/// reporter's thread, and it allocates nothing after the first message.
+/// What each axis and button of the profile's devices reports, whether a route uses it or not. Of mouse, keyboard and
+/// programs only what the profile names, and of computed sources only those that the runtime has. Only for the reporter's
+/// thread, and it allocates nothing after the first message.
 /// </summary>
 internal sealed class TelemetryControls
 {
-	// The converters don't read them. Not JsonSerializerOptions.Default: that needs reflection, which the AOT build lacks.
-	private static readonly JsonSerializerOptions _NoOptions = new();
-
-	/// <summary>As a profile writes them, by <see cref="HatDirection"/>.</summary>
-	private static readonly JsonEncodedText[] _Directions =
-	[
-		..Enum.GetValues<HatDirection>().Select(static direction => JsonEncodedText.Encode(JsonNamingPolicy.CamelCase.ConvertName(direction.ToString()))),
-	];
-
 	private sealed class Device
 	{
-		/// <summary>Null for mouse and keyboard.</summary>
-		public JsonEncodedText? Alias { get; init; }
+		/// <summary>Its id in the profile. Null for mouse and keyboard.</summary>
+		public string? Name { get; init; }
 
 		public required ImmutableArray<RuntimeControl> Controls { get; init; }
-
-		/// <summary>By control: its name as a profile writes it, as finished JSON.</summary>
-		public required ImmutableArray<byte[]> Names { get; init; }
 
 		/// <summary>The place of the first control in a frame. They follow each other there.</summary>
 		public int Start { get; init; }
@@ -41,10 +25,6 @@ internal sealed class TelemetryControls
 
 		/// <summary>How often each button had gone down at the last message. See <see cref="RuntimeTraceFrame.ControlPresses"/>.</summary>
 		public required int[] Presses { get; init; }
-		public bool HasChanged;
-
-		/// <summary>So that a device without one sends what it always did.</summary>
-		public bool HasHats { get; init; }
 
 		/// <summary>
 		/// If it can be read. Its controls don't all have to agree: the one that is there now can lack some of those that
@@ -65,6 +45,9 @@ internal sealed class TelemetryControls
 				return false;
 			}
 		}
+
+		public ImmutableArray<int> NumbersOf(RuntimeControlKind kind) =>
+			[..Controls.Where(control => control.Kind == kind).Select(static control => control.Number)];
 	}
 
 	private readonly ImmutableArray<Device> _Joysticks;
@@ -72,13 +55,12 @@ internal sealed class TelemetryControls
 	private readonly Device? _Keyboard;
 	private readonly Device? _Computed;
 	private readonly Device? _Programs;
-	private readonly ImmutableArray<(JsonEncodedText Program, JsonEncodedText Condition)> _ProgramNames;
 
-	/// <summary>
-	/// By id, with the control that has the value: in <see cref="_Computed"/>, or the button or program that a state
-	/// stands for. Two ids can share one.
-	/// </summary>
-	private readonly ImmutableArray<(JsonEncodedText Id, Device Device, int Index)> _ComputedIds;
+	/// <summary>The devices that are there or not as a whole, by <see cref="LiveEntry.Group"/>.</summary>
+	private readonly ImmutableArray<Device> _Groups;
+
+	/// <summary>Where each control has its value, by its place in <see cref="LiveLayout.Entries"/>.</summary>
+	private readonly ImmutableArray<(Device Device, int Index, int Group)> _Entries;
 
 	private bool _IsFull = true;
 
@@ -93,14 +75,6 @@ internal sealed class TelemetryControls
 	{
 		_Computed = computed.Any(static source => IsComputed(source.Control.Kind)) ? Create(controls, static control => IsComputed(control.Kind)) : null;
 		_Programs = Create(controls, control => control.Kind == RuntimeControlKind.Condition && conditions[control.Number] is ProcessCondition);
-		_ProgramNames = _Programs is null
-			? []
-			:
-			[
-				.._Programs.Controls.Select(control => (ProcessCondition)conditions[control.Number])
-					.Select(static program => (JsonEncodedText.Encode(program.ProcessName),
-						JsonEncodedText.Encode(program.Kind == ProcessConditionKind.Running ? "running" : "focused"))),
-			];
 		_Joysticks =
 		[
 			..controls.Where(static control => IsJoystick(control.Kind))
@@ -115,14 +89,103 @@ internal sealed class TelemetryControls
 		_Keyboard = Create(controls, static control => control.Kind == RuntimeControlKind.Key);
 		HasReaders = _Joysticks.Any(static device => device.Reader is not null);
 		var devices = Devices.ToArray();
-		_ComputedIds =
-		[
-			..from source in computed
+		// With the control that has the value: in _Computed, or the button or program that a state stands for. Two ids can share one.
+		var values =
+			(from source in computed
 			from device in devices
 			let index = device.Controls.IndexOf(source.Control)
 			where index >= 0
-			select (JsonEncodedText.Encode(source.Id), device, index),
+			select (Live: new LiveComputed(source.Id, source.Control.Kind == RuntimeControlKind.ComputedAxis), Device: device, Index: index)).ToArray();
+		Joysticks =
+		[
+			.._Joysticks.Select(static device => new LiveDevice(device.Name!, [..device.NumbersOf(RuntimeControlKind.Axis).Select(static axis => (Axis)axis)],
+				device.NumbersOf(RuntimeControlKind.Button), device.NumbersOf(RuntimeControlKind.Hat))),
 		];
+		MouseAxes = [..(_Mouse?.NumbersOf(RuntimeControlKind.MouseAxis) ?? []).Select(static axis => (MouseAxis)axis)];
+		MouseButtons = _Mouse?.NumbersOf(RuntimeControlKind.MouseButton) ?? [];
+		Keys = [..(_Keyboard?.NumbersOf(RuntimeControlKind.Key) ?? []).Select(Key.FromKeyboard)];
+		Computed = [..values.Select(static value => value.Live)];
+		Programs =
+		[
+			..(_Programs?.Controls ?? []).Select(control => (ProcessCondition)conditions[control.Number])
+				.Select(static program => new LiveProgram(program.ProcessName, program.Kind)),
+		];
+		_Groups = [.._Joysticks, ..new[] { _Mouse, _Keyboard }.OfType<Device>()];
+		_Entries =
+		[
+			.._Groups.SelectMany(static (device, group) => new[]
+			{
+				RuntimeControlKind.Axis, RuntimeControlKind.Button, RuntimeControlKind.Hat, RuntimeControlKind.MouseAxis, RuntimeControlKind.MouseButton, RuntimeControlKind.Key,
+			}.SelectMany(kind => PlacesOf(device, kind).Select(index => (device, index, group)))),
+			..values.Select(static value => (value.Device, value.Index, -1)),
+			..Enumerable.Range(0, Programs.Length).Select(index => (_Programs!, index, -1)),
+		];
+	}
+
+	private static IEnumerable<int> PlacesOf(Device device, RuntimeControlKind kind) =>
+		Enumerable.Range(0, device.Controls.Length).Where(index => device.Controls[index].Kind == kind);
+
+	/// <summary>For the layout.</summary>
+	public ImmutableArray<LiveDevice> Joysticks { get; }
+
+	/// <inheritdoc cref="Joysticks"/>
+	public ImmutableArray<MouseAxis> MouseAxes { get; }
+
+	/// <inheritdoc cref="Joysticks"/>
+	public ImmutableArray<int> MouseButtons { get; }
+
+	/// <inheritdoc cref="Joysticks"/>
+	public ImmutableArray<Key> Keys { get; }
+
+	/// <inheritdoc cref="Joysticks"/>
+	public ImmutableArray<LiveComputed> Computed { get; }
+
+	/// <inheritdoc cref="Joysticks"/>
+	public ImmutableArray<LiveProgram> Programs { get; }
+
+	/// <summary>Writes what has changed since the last <see cref="Keep()"/>.</summary>
+	public void Write(LiveMessageWriter writer, LiveLayout layout, double milliseconds)
+	{
+		writer.BeginControls(layout, _IsFull, milliseconds);
+		for (var group = 0; group < _Groups.Length; group++)
+		{
+			if (_Groups[group].IsAvailable)
+			{
+				writer.AddGroup(group);
+			}
+		}
+
+		var (lastGroup, isAvailable) = (-1, true);
+		for (var entry = 0; entry < _Entries.Length; entry++)
+		{
+			var (device, index, group) = _Entries[entry];
+			if (group != lastGroup)
+			{
+				(lastGroup, isAvailable) = (group, group < 0 || device.IsAvailable);
+			}
+
+			ref readonly var sample = ref device.Now[index];
+			// One that isn't there is only named once, to take its value back. What is computed says it each time.
+			if (isAvailable && (_IsFull ? sample.IsAvailable || group < 0 : sample != device.Sent[index]))
+			{
+				writer.AddControl(layout, entry, sample);
+			}
+		}
+	}
+
+	/// <summary>The values were sent.</summary>
+	public void Keep()
+	{
+		foreach (var device in _Joysticks)
+		{
+			Keep(device);
+		}
+
+		Keep(_Mouse);
+		Keep(_Keyboard);
+		Keep(_Computed);
+		Keep(_Programs);
+		_IsFull = false;
 	}
 
 	private IEnumerable<Device> Devices => _Joysticks.Concat(new[] { _Mouse, _Keyboard, _Computed, _Programs }.OfType<Device>());
@@ -159,133 +222,9 @@ internal sealed class TelemetryControls
 		return hasChanged;
 	}
 
-	/// <summary>Writes what has changed since the last call into an open object.</summary>
-	public void Write(Utf8JsonWriter json)
-	{
-		json.WriteBoolean("full"u8, _IsFull);
-		json.WriteStartArray("devices"u8);
-		foreach (var device in _Joysticks)
-		{
-			if (device.HasChanged)
-			{
-				json.WriteStartObject();
-				json.WriteString("device"u8, device.Alias!.Value);
-				json.WriteBoolean("available"u8, device.IsAvailable);
-				WriteList(json, "axes"u8, device, RuntimeControlKind.Axis);
-				WriteList(json, "buttons"u8, device, RuntimeControlKind.Button);
-				if (device.HasHats)
-				{
-					WriteList(json, "hats"u8, device, RuntimeControlKind.Hat);
-				}
-
-				json.WriteEndObject();
-			}
-		}
-
-		json.WriteEndArray();
-		if (_Mouse is { HasChanged: true } mouse)
-		{
-			json.WriteStartObject("mouse"u8);
-			json.WriteBoolean("available"u8, mouse.IsAvailable);
-			WriteList(json, "axes"u8, mouse, RuntimeControlKind.MouseAxis);
-			WriteList(json, "buttons"u8, mouse, RuntimeControlKind.MouseButton);
-			json.WriteEndObject();
-		}
-
-		if (_Keyboard is { HasChanged: true } keyboard)
-		{
-			json.WriteStartObject("keyboard"u8);
-			json.WriteBoolean("available"u8, keyboard.IsAvailable);
-			WriteList(json, "keys"u8, keyboard, RuntimeControlKind.Key);
-			json.WriteEndObject();
-		}
-
-		WriteComputed(json);
-		if (_Programs is { HasChanged: true } programs)
-		{
-			WritePrograms(json, programs);
-		}
-
-		// Only now: a state can have the value of one of the controls above.
-		foreach (var device in _Joysticks)
-		{
-			Keep(device);
-		}
-
-		Keep(_Mouse);
-		Keep(_Keyboard);
-		Keep(_Computed);
-		Keep(_Programs);
-
-		_IsFull = false;
-	}
-
 	private static bool IsJoystick(RuntimeControlKind kind) =>
 		kind is RuntimeControlKind.Axis or RuntimeControlKind.Button or RuntimeControlKind.Hat;
 	private static bool IsComputed(RuntimeControlKind kind) => kind is RuntimeControlKind.ComputedAxis or RuntimeControlKind.ComputedButton;
-
-	// Not like a device: each one is available or not by itself.
-	private void WriteComputed(Utf8JsonWriter json)
-	{
-		var isStarted = false;
-		foreach (var (id, device, index) in _ComputedIds)
-		{
-			var sample = device.Now[index];
-			if (!_IsFull && sample == device.Sent[index])
-			{
-				continue;
-			}
-
-			if (!isStarted)
-			{
-				isStarted = true;
-				json.WriteStartArray("computed"u8);
-			}
-
-			json.WriteStartObject();
-			json.WriteString("source"u8, id);
-			json.WriteBoolean("available"u8, sample.IsAvailable);
-			if (sample.IsAvailable)
-			{
-				if (device.Controls[index].Kind == RuntimeControlKind.ComputedAxis)
-				{
-					json.WriteNumber("value"u8, sample.Position);
-				}
-				else
-				{
-					json.WriteBoolean("pressed"u8, sample.Value != 0);
-				}
-			}
-
-			json.WriteEndObject();
-		}
-
-		if (isStarted)
-		{
-			json.WriteEndArray();
-		}
-	}
-
-	/// <summary>The programs that routes, modes and states watch. The names are those of the profile's <c>process</c> sources.</summary>
-	private void WritePrograms(Utf8JsonWriter json, Device device)
-	{
-		json.WriteStartArray("programs"u8);
-		for (var index = 0; index < device.Controls.Length; index++)
-		{
-			if (!_IsFull && device.Now[index] == device.Sent[index])
-			{
-				continue;
-			}
-
-			json.WriteStartObject();
-			json.WriteString("program"u8, _ProgramNames[index].Program);
-			json.WriteString("condition"u8, _ProgramNames[index].Condition);
-			json.WriteBoolean("active"u8, device.Now[index].Value != 0);
-			json.WriteEndObject();
-		}
-
-		json.WriteEndArray();
-	}
 
 	private static Device? Create(ImmutableArray<RuntimeControl> all, Func<RuntimeControl, bool> belongs, string? alias = null,
 		JoystickReader? reader = null)
@@ -295,12 +234,10 @@ internal sealed class TelemetryControls
 			? null
 			: new()
 			{
-				Alias = alias is null ? null : JsonEncodedText.Encode(alias),
+				Name = alias,
 				Controls = controls,
-				Names = [..controls.Select(NameOf)],
 				Start = all.IndexOf(controls[0]),
 				Reader = reader,
-				HasHats = controls.Any(static control => control.Kind == RuntimeControlKind.Hat),
 				Now = new ControlSample[controls.Length],
 				Sent = new ControlSample[controls.Length],
 				Presses = new int[controls.Length],
@@ -336,117 +273,8 @@ internal sealed class TelemetryControls
 			presses.CopyTo(device.Presses);
 		}
 
-		return device.HasChanged = _IsFull || !device.Now.AsSpan().SequenceEqual(device.Sent);
+		return _IsFull || !device.Now.AsSpan().SequenceEqual(device.Sent);
 	}
 
 	private static void Keep(Device? device) => device?.Now.CopyTo(device.Sent, 0);
-
-	private void WriteList(Utf8JsonWriter json, ReadOnlySpan<byte> name, Device device, RuntimeControlKind kind)
-	{
-		json.WriteStartArray(name);
-		var count = device.IsAvailable ? device.Controls.Length : 0;
-		for (var index = 0; index < count; index++)
-		{
-			var sample = device.Now[index];
-			// One that isn't there is only named once, to take its value back.
-			if (device.Controls[index].Kind != kind || (_IsFull ? !sample.IsAvailable : sample == device.Sent[index]))
-			{
-				continue;
-			}
-
-			json.WriteStartObject();
-			json.WritePropertyName(kind switch
-			{
-				RuntimeControlKind.Axis or RuntimeControlKind.MouseAxis => "axis"u8,
-				RuntimeControlKind.Key => "key"u8,
-				RuntimeControlKind.Hat => "hat"u8,
-				_ => "button"u8,
-			});
-			json.WriteRawValue(device.Names[index], skipInputValidation: true);
-			switch (kind)
-			{
-				case RuntimeControlKind.Axis when !sample.IsAvailable:
-					json.WriteNull("raw"u8);
-					break;
-				case RuntimeControlKind.Axis:
-					json.WriteNumber("raw"u8, sample.Value);
-					json.WriteNumber("rawMin"u8, sample.Min);
-					json.WriteNumber("rawMax"u8, sample.Max);
-					break;
-				case RuntimeControlKind.MouseAxis:
-					json.WriteNumber("raw"u8, sample.Value);
-					break;
-				// Null at rest.
-				case RuntimeControlKind.Hat:
-					if (JoystickControls.HatDirectionOf(sample.Value) is { } direction)
-					{
-						json.WriteString("direction"u8, _Directions[(int)direction]);
-					}
-					else
-					{
-						json.WriteNull("direction"u8);
-					}
-
-					break;
-				default:
-					json.WriteBoolean("pressed"u8, sample.Value != 0);
-					break;
-			}
-
-			json.WriteEndObject();
-		}
-
-		json.WriteEndArray();
-	}
-
-	/// <summary>The name of any key, also of a media key, which is no control.</summary>
-	internal static byte[] NameOf(Key key)
-	{
-		var buffer = new ArrayBufferWriter<byte>();
-		using (var json = new Utf8JsonWriter(buffer))
-		{
-			new KeyJsonConverter().Write(json, key, _NoOptions);
-		}
-
-		return buffer.WrittenSpan.ToArray();
-	}
-
-	/// <summary>The name of a control as a profile writes it, as finished JSON.</summary>
-	internal static byte[] NameOf(RuntimeControl control)
-	{
-		var buffer = new ArrayBufferWriter<byte>();
-		using (var json = new Utf8JsonWriter(buffer))
-		{
-			switch (control.Kind)
-			{
-				case RuntimeControlKind.Axis:
-					json.WriteStringValue(((Axis)control.Number).ToStringFast().ToLowerInvariant());
-					break;
-				case RuntimeControlKind.MouseAxis:
-					json.WriteStringValue((MouseAxis)control.Number switch
-					{
-						MouseAxis.X => "x",
-						MouseAxis.Y => "y",
-						_ => "wheel",
-					});
-					break;
-				case RuntimeControlKind.Button or RuntimeControlKind.Hat:
-					json.WriteNumberValue(control.Number);
-					break;
-				// Not through the serializer: that one indents, and a message is one line.
-				case RuntimeControlKind.MouseButton:
-					new MouseButtonJsonConverter().Write(json, new(control.Number), _NoOptions);
-					break;
-				// They have ids or programs instead.
-				case RuntimeControlKind.ComputedAxis or RuntimeControlKind.ComputedButton or RuntimeControlKind.Condition:
-					json.WriteNullValue();
-					break;
-				default:
-					new KeyJsonConverter().Write(json, Key.FromKeyboard(control.Number), _NoOptions);
-					break;
-			}
-		}
-
-		return buffer.WrittenSpan.ToArray();
-	}
 }

@@ -130,7 +130,7 @@ public sealed class EditorSavingTests : IDisposable
 		{
 			_Session = new(test._Store, "secret", test._Runner) { Services = test._Services, Push = text => { lock (Events) Events.Add(JsonElement.Parse(text)); } };
 			test._Open.Add(_Session);
-			_Session.Handle("""{ "type": "hello", "id": 1, "protocol": 1, "token": "secret" }""");
+			_Session.Handle(EditorHello.Text);
 		}
 
 		public List<JsonElement> Events { get; } = [];

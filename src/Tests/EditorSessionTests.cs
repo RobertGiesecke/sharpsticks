@@ -8,7 +8,7 @@ namespace SharpSticks.Tests;
 public sealed class EditorSessionTests
 {
 	private const string Token = "secret";
-	private const string Hello = """{ "type": "hello", "id": 1, "protocol": 1, "token": "secret" }""";
+	private static readonly string Hello = EditorHello.Text;
 
 	private sealed class Store : IProfileStore
 	{
@@ -102,7 +102,7 @@ public sealed class EditorSessionTests
 	[Theory]
 	[InlineData("""{ "type": "hello", "id": 1, "protocol": 1, "token": "wrong" }""", "hello.token")]
 	[InlineData("""{ "type": "hello", "id": 1, "protocol": 1 }""", "hello.token")]
-	[InlineData("""{ "type": "hello", "id": 1, "protocol": 2, "token": "secret" }""", "hello.protocol")]
+	[InlineData("""{ "type": "hello", "id": 1, "protocol": 1, "token": "secret" }""", "hello.protocol")]
 	[InlineData("""{ "type": "profiles.get", "id": 1 }""", "hello.missing")]
 	public void WithoutAValidHello_TheConnectionIsRefused(string request, string code)
 	{

@@ -236,7 +236,7 @@ internal sealed class EditorHost : IDisposable
 	public WebSocket Connect()
 	{
 		var socket = new HostSocket { Host = this };
-		socket.Session = new(Store, Token, Control) { Services = Services, Push = socket.Tell, Answer = socket.Tell };
+		socket.Session = new(Store, Token, Control) { Services = Services, Push = socket.Tell, PushLive = socket.Tell, Answer = socket.Tell };
 		_Sessions.Add(socket.Session);
 		_Sockets.Add(socket);
 		return socket;
@@ -267,7 +267,7 @@ internal sealed class EditorHost : IDisposable
 		public required EditorHost Host { get; init; }
 
 		private readonly Lock _Gate = new();
-		private readonly Queue<byte[]> _Messages = [];
+		private readonly Queue<(byte[] Bytes, WebSocketMessageType Type)> _Messages = [];
 		private TaskCompletionSource? _Waiting;
 		private int _Read;
 		private WebSocketState _State = WebSocketState.Open;
@@ -290,12 +290,15 @@ internal sealed class EditorHost : IDisposable
 			waiting?.SetException(new WebSocketException(WebSocketError.ConnectionClosedPrematurely));
 		}
 
-		public void Tell(string text)
+		public void Tell(string text) => Tell(Encoding.UTF8.GetBytes(text), WebSocketMessageType.Text);
+		public void Tell(ReadOnlySpan<byte> message) => Tell(message.ToArray(), WebSocketMessageType.Binary);
+
+		private void Tell(byte[] message, WebSocketMessageType type)
 		{
 			TaskCompletionSource? waiting;
 			lock (_Gate)
 			{
-				_Messages.Enqueue(Encoding.UTF8.GetBytes(text));
+				_Messages.Enqueue((message, type));
 				(waiting, _Waiting) = (_Waiting, null);
 			}
 
@@ -335,17 +338,17 @@ internal sealed class EditorHost : IDisposable
 				{
 					if (_Messages.TryPeek(out var message))
 					{
-						var length = Math.Min(message.Length - _Read, buffer.Length);
-						message.AsSpan(_Read, length).CopyTo(buffer.Span);
+						var length = Math.Min(message.Bytes.Length - _Read, buffer.Length);
+						message.Bytes.AsSpan(_Read, length).CopyTo(buffer.Span);
 						_Read += length;
-						var isEnd = _Read == message.Length;
+						var isEnd = _Read == message.Bytes.Length;
 						if (isEnd)
 						{
 							_Messages.Dequeue();
 							_Read = 0;
 						}
 
-						return new(length, WebSocketMessageType.Text, isEnd);
+						return new(length, message.Type, isEnd);
 					}
 
 					waiting = _Waiting = new();

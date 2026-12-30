@@ -13,10 +13,19 @@ namespace SharpSticks.OutputAbstractions;
 internal sealed class MacroEngine : IDisposable
 {
 	private readonly ImmutableArray<MacroRouteState> _Routes;
-	private readonly ImmutableArray<MacroRouteState> _LayerHooks;
+	/// <summary>By layer. Null for one that does nothing when it begins or ends.</summary>
+	private readonly ImmutableArray<MacroRouteState?> _LayerHooks;
+
+	/// <summary>The layers that have a hook.</summary>
+	private readonly int[] _HookedLayers;
+
 	private readonly int[] _ScheduledLayerHooks;
 	private readonly bool[] _LayerHookScheduled;
 	private int _ScheduledLayerHookCount;
+
+	/// <summary>A layer has begun or ended since the last step.</summary>
+	private bool _HasLayerChanged;
+
 	private readonly ITimeSource _Time;
 	public IRuntimeContext RuntimeContext { get; }
 
@@ -66,9 +75,12 @@ internal sealed class MacroEngine : IDisposable
 		];
 		_LayerHooks =
 		[
-			..layerHooks.Select(actions => new MacroRouteState(this, actions, _Time.Frequency)),
+			..layerHooks.Select(actions => actions.OnActivated.IsDefaultOrEmpty && actions.OnDeactivated.IsDefaultOrEmpty
+				? null
+				: new MacroRouteState(this, actions, _Time.Frequency)),
 		];
-		_ScheduledLayerHooks = new int[layerHooks.Length * 2];
+		_HookedLayers = [..Enumerable.Range(0, layerHooks.Length).Where(layer => _LayerHooks[layer] is not null)];
+		_ScheduledLayerHooks = new int[_HookedLayers.Length];
 		_LayerHookScheduled = new bool[layerHooks.Length];
 
 		// Each route runs at most one session at a time (its single Running field;
@@ -76,7 +88,7 @@ internal sealed class MacroEngine : IDisposable
 		// pool can drain to at most one borrow per route. Pre-seeding exactly that
 		// many makes RentSession exhaustion-proof — it never allocates in the hot
 		// path — without over-allocating.
-		var poolSize = _Routes.Length + _LayerHooks.Length;
+		var poolSize = _Routes.Length + _HookedLayers.Length;
 		_SessionPool = new(poolSize);
 		for (var i = 0; i < poolSize; i++)
 		{
@@ -120,20 +132,21 @@ internal sealed class MacroEngine : IDisposable
 		for (var index = 0; index < _ScheduledLayerHookCount; index++)
 		{
 			var layerId = _ScheduledLayerHooks[index];
-			var hook = _LayerHooks[layerId];
+			var hook = _LayerHooks[layerId]!;
 			hook.Step(null, now);
 			if (hook.NextDeadlineTicks is { } deadline && (earliest is null || deadline < earliest))
 				earliest = deadline;
 		}
 		_ScheduledLayerHookCount = 0;
-		for (var index = 0; index < _LayerHooks.Length; index++)
+		_HasLayerChanged = false;
+		foreach (var layerId in _HookedLayers)
 		{
-			if (_LayerHookScheduled[index])
+			if (_LayerHookScheduled[layerId])
 			{
-				_LayerHookScheduled[index] = false;
+				_LayerHookScheduled[layerId] = false;
 				continue;
 			}
-			var hook = _LayerHooks[index];
+			var hook = _LayerHooks[layerId]!;
 			hook.Step(null, now);
 			if (hook.NextDeadlineTicks is { } deadline && (earliest is null || deadline < earliest))
 				earliest = deadline;
@@ -148,7 +161,9 @@ internal sealed class MacroEngine : IDisposable
 
 	private void TriggerLayerHook(int layerId, TriggerKind kind)
 	{
-		_LayerHooks[layerId].Trigger(kind);
+		_HasLayerChanged = true;
+		if (_LayerHooks[layerId] is not { } hook) return;
+		hook.Trigger(kind);
 		if (_LayerHookScheduled[layerId]) return;
 		_LayerHookScheduled[layerId] = true;
 		_ScheduledLayerHooks[_ScheduledLayerHookCount++] = layerId;
@@ -185,12 +200,13 @@ internal sealed class MacroEngine : IDisposable
 
 		foreach (var hook in _LayerHooks)
 		{
-			hook.Cancel();
+			hook?.Cancel();
 		}
 
 		Inputs?.Clear();
 		Array.Clear(_LayerHookScheduled);
 		_ScheduledLayerHookCount = 0;
+		_HasLayerChanged = false;
 		NextDeadlineTicks = null;
 	}
 
@@ -205,13 +221,13 @@ internal sealed class MacroEngine : IDisposable
 				&& (NextDeadlineTicks is not { } earliestRouteDeadline || routeDeadline < earliestRouteDeadline))
 				NextDeadlineTicks = routeDeadline;
 		foreach (var hook in _LayerHooks)
-			if (hook.NextDeadlineTicks is { } hookDeadline
+			if (hook?.NextDeadlineTicks is { } hookDeadline
 				&& (NextDeadlineTicks is not { } earliestHookDeadline || hookDeadline < earliestHookDeadline))
 				NextDeadlineTicks = hookDeadline;
 
-		// A macro has changed the layer in this frame, after the hooks had their turn. They only run in
-		// the next one, and nothing else may ask for it.
-		if (_ScheduledLayerHookCount > 0)
+		// A macro has changed the layer in this frame, after the macros had their turn. Those of the new layer and the
+		// hooks only run in the next one, and nothing else may ask for it.
+		if (_HasLayerChanged)
 			NextDeadlineTicks = _Time.GetTimestamp();
 	}
 
@@ -302,7 +318,7 @@ internal sealed class MacroEngine : IDisposable
 		}
 		foreach (var hook in _LayerHooks)
 		{
-			hook.Dispose();
+			hook?.Dispose();
 		}
 
 		while (_SessionPool.Count > 0)
@@ -366,7 +382,8 @@ internal sealed class MacroRouteState : IDisposable
 		// A route can press/release at most the distinct output buttons its
 		// actions can ever touch. Pre-size both sets to that bound so their
 		// backing is allocated here at build time, never lazily on the first
-		// macro fire inside the per-frame hot path.
+		// macro fire inside the per-frame hot path. A step of the user's own that
+		// presses more than it names allocates once, when they grow.
 		MaxButtons = Math.Max(1, CountDistinctOutputs(onPress, onRelease));
 		PressedButtons = new(MaxButtons);
 		ReleasedButtons = new(MaxButtons);

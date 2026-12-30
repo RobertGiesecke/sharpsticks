@@ -45,7 +45,7 @@ internal sealed class SimulatedPlugs : IRunningDevices, IDisposable
 	{
 		// A real profile binds the device and says so after its first frame with it.
 		await Task.Delay(_FirstFrame).ConfigureAwait(false);
-		Reported?.Invoke(profileId, RunnerMessage.DeviceLine(new() { Kind = DeviceEventKind.Reconnected, Aliases = [alias], Match = DeviceRebind.Chosen }));
+		Reported?.Invoke(profileId, RunnerMessage.DeviceEvent(new() { Kind = DeviceEventKind.Reconnected, Aliases = [alias], Match = DeviceRebind.Chosen }));
 	});
 
 	/// <summary>
@@ -106,7 +106,7 @@ internal sealed class SimulatedPlugs : IRunningDevices, IDisposable
 			{
 				// What the process of a real profile says after its first frame with the device.
 				await Task.Delay(_FirstFrame).ConfigureAwait(false);
-				Reported?.Invoke(profileId, RunnerMessage.DeviceLine(new()
+				Reported?.Invoke(profileId, RunnerMessage.DeviceEvent(new()
 				{
 					Kind = DeviceEventKind.Reconnected,
 					Aliases = change.Aliases,

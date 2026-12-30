@@ -28,14 +28,14 @@ public sealed class LastPlaceTests : IDisposable
 	/// <summary>What a page is told that opens now, in an app that was started again.</summary>
 	private string[] Told()
 	{
-		var reply = JsonElement.Parse(new EditorSession(NewStore(), "secret").Handle("""{ "type": "hello", "id": 1, "protocol": 1, "token": "secret" }"""));
+		var reply = JsonElement.Parse(new EditorSession(NewStore(), "secret").Handle(EditorHello.Text));
 		return [..LastPlace.Read(reply).Select(static place => $"{place.ProfileId}: {place.Place}")];
 	}
 
 	private string Save(string profile, string place)
 	{
 		var page = new EditorSession(_Store, "secret");
-		page.Handle("""{ "type": "hello", "id": 1, "protocol": 1, "token": "secret" }""");
+		page.Handle(EditorHello.Text);
 		return JsonElement.Parse(page.Handle($$"""{ "type": "place.save", "id": 2, "profile": "{{profile}}", "place": "{{place}}" }""")).GetProperty("type").GetString()!;
 	}
 

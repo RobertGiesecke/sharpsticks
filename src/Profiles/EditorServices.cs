@@ -59,9 +59,8 @@ public sealed record EditorServices
 }
 
 /// <summary>
-/// Live values of the running profile, for the editor. What it sends are whole protocol messages
-/// (library design, section 7: <c>telemetry</c> and <c>layer.changed</c>), so the host passes them on
-/// without reading them.
+/// Live values of the running profile, for the editor. What it sends are whole messages of the protocol, see
+/// <see cref="LiveMessage"/>, so the host passes them on without reading them.
 /// </summary>
 public interface IProfileTelemetry
 {
@@ -73,12 +72,13 @@ public interface IProfileTelemetry
 	/// <see cref="WatchObstacle"/> says why.
 	/// </summary>
 	/// <param name="profileId">Which profile, or which of its branches that don't run: a <see cref="WatchKey"/>.</param>
-	/// <param name="send">Called on any thread. It must not block.</param>
+	/// <param name="send">Gets why there are no values. Called on any thread. It must not block.</param>
+	/// <param name="sendLive">Gets the values, many times a second. Called on any thread. It must not block.</param>
 	/// <param name="controls">
-	/// Also what every axis and button of the profile's devices reports (<c>controls</c> messages). An empty
+	/// Also what every axis and button of the profile's devices reports (<see cref="LiveMessageKind.Controls"/>). An empty
 	/// list of routes doesn't end the subscription then.
 	/// </param>
-	void Subscribe(object receiver, string profileId, ImmutableArray<string> routes, int maxHz, Action<string> send, bool controls = false);
+	void Subscribe(object receiver, string profileId, ImmutableArray<string> routes, int maxHz, Action<string> send, TelemetrySink sendLive, bool controls = false);
 
 	/// <summary>The receiver is gone.</summary>
 	void Unsubscribe(object receiver);

@@ -107,6 +107,7 @@ internal sealed class SupervisedRunnerHost(TextReader commands, Stream output, R
 	private static readonly TimeSpan _StatusTimeout = TimeSpan.FromSeconds(2);
 
 	private readonly Lock _OutputGate = new();
+	private readonly RunnerFrameWriter _Output = new(output);
 	private readonly Lock _TelemetryGate = new();
 	private TelemetryReporter? _Telemetry;
 	private TelemetryWatch? _Watch;
@@ -217,7 +218,7 @@ internal sealed class SupervisedRunnerHost(TextReader commands, Stream output, R
 	{
 		var commands = Console.In;
 		var output = Console.OpenStandardOutput();
-		// Only lines for the supervisor may reach stdout. The library writes some messages to the console.
+		// Only frames for the supervisor belong into stdout. The library writes some messages to the console.
 		Console.SetOut(Console.Error);
 		return new(commands, output, steering) { Handover = RunnerMessage.ToHandover(Environment.GetEnvironmentVariable(RunnerMessage.HandoverVariable)) };
 	}
@@ -233,8 +234,8 @@ internal sealed class SupervisedRunnerHost(TextReader commands, Stream output, R
 			EndTelemetry();
 		}
 
-		var line = Encoding.UTF8.GetBytes(message.ToLine() + "\n");
-		Task.Run(() => WriteLine(line)).Wait(_StatusTimeout);
+		var content = message.ToContent();
+		Task.Run(() => Write(RunnerFrameKind.Status, content)).Wait(_StatusTimeout);
 	}
 
 	public void OfferTelemetry(Func<TelemetrySink, TelemetryReporter> report)
@@ -247,7 +248,7 @@ internal sealed class SupervisedRunnerHost(TextReader commands, Stream output, R
 			}
 
 			_Telemetry?.Dispose();
-			_Telemetry = report(WriteLine);
+			_Telemetry = report(message => Write(RunnerFrameKind.Live, message));
 			// If it is outdated already, the values would be given out as those of the newer state.
 			_WatchIsForNext = _IsOutdated;
 			if (_Watch is { } watch && !_WatchIsForNext)
@@ -269,7 +270,7 @@ internal sealed class SupervisedRunnerHost(TextReader commands, Stream output, R
 			}
 		}
 
-		WriteLine(Encoding.UTF8.GetBytes(RunnerMessage.DeviceLine(change) + "\n"));
+		Write(RunnerFrameKind.Event, Encoding.UTF8.GetBytes(RunnerMessage.DeviceEvent(change)));
 	}
 
 	public void AssignDevicesWith(Action<string, Guid> assign) => Volatile.Write(ref _Assign, assign);
@@ -331,14 +332,13 @@ internal sealed class SupervisedRunnerHost(TextReader commands, Stream output, R
 		}
 	}
 
-	private void WriteLine(ReadOnlySpan<byte> line)
+	private void Write(RunnerFrameKind kind, ReadOnlySpan<byte> content)
 	{
 		lock (_OutputGate)
 		{
 			try
 			{
-				output.Write(line);
-				output.Flush();
+				_Output.Write(kind, content);
 			}
 			catch (Exception exception) when (exception is IOException or ObjectDisposedException)
 			{

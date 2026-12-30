@@ -87,6 +87,23 @@ public interface IProfileStore
 	/// <exception cref="ProfileException">The file can't be written.</exception>
 	string CreateDeviceFile(string name, string json) => throw new NotSupportedException();
 
+	/// <summary>The newest copy of the device library that can be read. The store makes them by itself. Null if there is none.</summary>
+	StoredVersion? LibraryCopy() => null;
+
+	/// <summary>The text of a copy. Null if it is gone or can't be read.</summary>
+	string? ReadLibraryCopy(StoredVersion copy) => null;
+
+	/// <summary>Makes the device library, where there is none or one that can't be read. That one is kept under another name.</summary>
+	/// <param name="kept">Names the one that couldn't be read, for <see cref="TakeBackLibrary"/>. Null if there was none.</param>
+	/// <returns>False if there is a library that can be read.</returns>
+	/// <exception cref="ProfileException">The file can't be written.</exception>
+	bool RenewLibrary(string json, out StoredVersion? kept) => throw new NotSupportedException();
+
+	/// <summary>Takes back what <see cref="RenewLibrary"/> did, so that the library is gone or can't be read, as before.</summary>
+	/// <returns>False if the library is another one since.</returns>
+	/// <exception cref="ProfileException">The file can't be written.</exception>
+	bool TakeBackLibrary(string json, StoredVersion? kept) => throw new NotSupportedException();
+
 	/// <summary>
 	/// Whether the profile runs with other devices than its shared device file has now. The file is written at once,
 	/// and the process that runs has read it when it started.
@@ -290,7 +307,7 @@ public sealed partial class EditorSession(IProfileStore store, Func<string> toke
 	{
 	}
 
-	public const int ProtocolVersion = 1;
+	public const int ProtocolVersion = 2;
 
 	/// <summary>Longer requests are refused before they are read.</summary>
 	public const int MaxRequestBytes = 4 * 1024 * 1024;
@@ -306,6 +323,9 @@ public sealed partial class EditorSession(IProfileStore store, Func<string> toke
 	/// request is handled. Null where nothing listens, as in tests.
 	/// </summary>
 	public Action<string>? Push { get; init; }
+
+	/// <summary>Sends a message with live values to the page. Like <see cref="Push"/>, but there are many of them each second.</summary>
+	public TelemetrySink? PushLive { get; init; }
 
 	/// <summary>Runs when the connection ends, for what a request has started.</summary>
 	private void OnClose(Action action) => _OnClose.Add(action);
@@ -435,8 +455,8 @@ public sealed partial class EditorSession(IProfileStore store, Func<string> toke
 		    || version != ProtocolVersion)
 		{
 			IsRefused = true;
-			return Error(id, "hello.protocol",
-				$"This page speaks another protocol than SharpSticks ({ProtocolVersion}). Reload the page.");
+			// Such a page was left open while the app was replaced. It shows this text, whatever its version.
+			return Error(id, "hello.protocol", "SharpSticks was updated. Reload this page.");
 		}
 
 		_SaidHello = true;

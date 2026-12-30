@@ -6,7 +6,13 @@ namespace SharpSticks.App;
 internal interface IRunnerProcess : IDisposable
 {
 	TextWriter Input { get; }
+
+	/// <summary>For a process that writes lines.</summary>
 	TextReader Output { get; }
+
+	/// <summary>For a process that writes frames, see <see cref="RunnerFrameReader"/>. The bytes of <see cref="Output"/>, so only one of them can be used.</summary>
+	Stream Frames => ((StreamReader)Output).BaseStream;
+
 	TextReader Errors { get; }
 	Task WaitForExitAsync();
 	void Kill();

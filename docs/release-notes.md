@@ -17,7 +17,6 @@ Scripts that use the packages normally need no changes in their code. A few thin
 
 ### New for scripts
 
-- `dotnet run script.cs -- export` writes the script's setup as a JSON profile.
 - Your own modifiers, macro steps and calculated inputs, in classes marked with `DeriveConfig`. The editor shows a form for their settings.
 - Zones, toggles and inverted buttons as inputs.
 - Hat switches: every direction can be used like a button, for example `Stick.Hats.Hat1.Up`. Up, right, down and left also count as pressed on the diagonals beside them.
@@ -54,5 +53,5 @@ Scripts that use the packages normally need no changes in their code. A few thin
 - Pictures of your devices with zones that light up.
 - Extensions: packages with your own code, for one profile or for all. Your code opens in Rider, VS Code, Passenger, Zed or another program that you choose on the Settings page.
 - A profile with your own code gets a program of its own for each applied version, so it starts faster. For other profiles you can have one made. The Settings page lists these programs with their size, and you choose there how many programs and versions are kept.
-- Scripts can be imported as profiles.
+- Scripts can be imported as profiles, also ones for an older version. The app builds them with its package `SharpSticks.ScriptExport`, which writes the setup instead of running it. Nothing of this is in the programs that you publish yourself.
 - A search for every input, output, route, mode, curve and action (Ctrl+K).

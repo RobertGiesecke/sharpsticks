@@ -78,7 +78,6 @@ public sealed class ProfileTelemetryTests
 		private readonly BlockingCollection<string> _Lines = [];
 
 		public void Add(string line) => _Lines.Add(line);
-		public void Add(ReadOnlySpan<byte> line) => _Lines.Add(Encoding.UTF8.GetString(line));
 
 		public JsonElement Next()
 		{
@@ -112,7 +111,7 @@ public sealed class ProfileTelemetryTests
 	{
 		using var rig = new Rig(Json(AxisRoute(extra: """, "scale": 0.5 """)));
 		var messages = new Messages();
-		using var reporter = rig.Profile.ReportTo(messages.Add);
+		using var reporter = rig.Profile.ReportAsText(messages.Add);
 		rig.Stick.SetAxisValue(Axis.X, 0.5);
 
 		reporter.Watch(Watch("roll"));
@@ -133,7 +132,7 @@ public sealed class ProfileTelemetryTests
 	{
 		using var rig = new Rig(Json(string.Join(",", AxisRoute(extra: """, "scale": 0.5 """), ButtonRoute)));
 		var messages = new Messages();
-		using var reporter = rig.Profile.ReportTo(messages.Add);
+		using var reporter = rig.Profile.ReportAsText(messages.Add);
 		rig.Stick.SetAxisValue(Axis.X, 0.5);
 		rig.Stick.PressButton(1);
 		reporter.Watch(Watch("roll", "fire"));
@@ -176,7 +175,7 @@ public sealed class ProfileTelemetryTests
 			""";
 		using var rig = new Rig(Json(string.Join(",", ButtonRoute, Macro)));
 		var messages = new Messages();
-		using var reporter = rig.Profile.ReportTo(messages.Add);
+		using var reporter = rig.Profile.ReportAsText(messages.Add);
 
 		reporter.Watch(Watch("mac"));
 		var rest = StepUntilNext(rig, messages).GetProperty("routes")[0];
@@ -214,7 +213,7 @@ public sealed class ProfileTelemetryTests
 		using var rig = new Rig(Json(string.Join(",", Macro("one", 2, """{ "kind": "pressKey", "key": "W" }, { "kind": "pressMouseButton", "button": "right" }, { "kind": "press", "output": "vjoy", "button": 5 }""",
 			"""{ "kind": "releaseMouseButton", "button": "right" }"""), Macro("other", 3, """{ "kind": "pressKey", "key": "VolumeUp" }""", """{ "kind": "releaseKey", "key": "W" }"""))));
 		var messages = new Messages();
-		using var reporter = rig.Profile.ReportTo(messages.Add);
+		using var reporter = rig.Profile.ReportAsText(messages.Add);
 
 		// Also what went down before anybody watched.
 		rig.Stick.PressButton(2);
@@ -265,7 +264,7 @@ public sealed class ProfileTelemetryTests
 		using var rig = new Rig(Json(string.Join(",", [..others, Macro])).Replace("\"buttonCount\": 16", "\"buttonCount\": 70", StringComparison.Ordinal), outputButtons: 70);
 		Assert.Equal(70, ((ITraceableRuntime)rig.Runtime).OutputButtons.Length);
 		var messages = new Messages();
-		using var reporter = rig.Profile.ReportTo(messages.Add);
+		using var reporter = rig.Profile.ReportAsText(messages.Add);
 		rig.Stick.PressButton(2);
 		rig.Step();
 
@@ -279,7 +278,7 @@ public sealed class ProfileTelemetryTests
 	{
 		using var rig = new Rig(Json(string.Join(",", AxisRoute(), AxisRoute("pitch", source: "y", target: "y"), ButtonRoute)));
 		var messages = new Messages();
-		using var reporter = rig.Profile.ReportTo(messages.Add);
+		using var reporter = rig.Profile.ReportAsText(messages.Add);
 
 		reporter.Watch(Watch("roll", "pitch", "fire", "not applied yet"));
 		Assert.Equal(["roll", "pitch", "fire"], Ids(StepUntilNext(rig, messages)));
@@ -308,7 +307,7 @@ public sealed class ProfileTelemetryTests
 	{
 		using var rig = new Rig(Json(string.Join(",", AxisRoute(), AxisRoute("slow", "landing", "y")), Layers, HoldLanding));
 		var messages = new Messages();
-		using var reporter = rig.Profile.ReportTo(messages.Add);
+		using var reporter = rig.Profile.ReportAsText(messages.Add);
 		reporter.Watch(Watch("roll", "slow"));
 		StepUntilNext(rig, messages);
 
@@ -326,7 +325,7 @@ public sealed class ProfileTelemetryTests
 	{
 		using var rig = new Rig(Json(AxisRoute()));
 		var messages = new Messages();
-		using var reporter = rig.Profile.ReportTo(messages.Add);
+		using var reporter = rig.Profile.ReportAsText(messages.Add);
 		reporter.Watch(Watch("roll") with { MaxHz = 10 });
 		StepUntilNext(rig, messages);
 
@@ -417,7 +416,7 @@ public sealed class ProfileTelemetryTests
 	{
 		using var rig = new Rig(Json(FineWithBlend));
 		var messages = new Messages();
-		using var reporter = rig.Profile.ReportTo(messages.Add);
+		using var reporter = rig.Profile.ReportAsText(messages.Add);
 		rig.Stick.SetAxisValue(Axis.Y, 0.8);
 		rig.Stick.SetAxisValue(Axis.Z, 0.5);
 
@@ -445,7 +444,7 @@ public sealed class ProfileTelemetryTests
 			  "increase": { "output": "vjoy", "axis": "ry" }, "decrease": { "output": "vjoy", "axis": "rz" }, "initialValue": 1 }
 			"""));
 		var messages = new Messages();
-		using var reporter = rig.Profile.ReportTo(messages.Add);
+		using var reporter = rig.Profile.ReportAsText(messages.Add);
 		reporter.Watch(Watch("relative"));
 
 		(double Raw, double Increase, double Decrease)? last = null;
@@ -496,7 +495,7 @@ public sealed class ProfileTelemetryTests
 			""";
 		using var rig = new Rig(Json(Zones));
 		var messages = new Messages();
-		using var reporter = rig.Profile.ReportTo(messages.Add);
+		using var reporter = rig.Profile.ReportAsText(messages.Add);
 		reporter.Watch(Watch("zones"));
 		Assert.Equal(0, StepUntilNext(rig, messages).GetProperty("routes")[0].GetProperty("output").GetInt32());
 
@@ -510,7 +509,7 @@ public sealed class ProfileTelemetryTests
 	[Fact]
 	public void WatchLine_SurvivesTheTrip()
 	{
-		var watch = new TelemetryWatch { Routes = ["r-1", "Knüppel \"links\"\n"], MaxHz = 30, Revision = 12 };
+		var watch = new TelemetryWatch { Routes = ["r-1", "Knüppel \"links\"\n"], MaxHz = 30, Revision = 12, Number = uint.MaxValue, Profile = "f18", Branch = "Nächte" };
 
 		var line = watch.ToLine();
 
@@ -519,6 +518,8 @@ public sealed class ProfileTelemetryTests
 		var read = TelemetryWatch.FromLine(line)!;
 		Assert.Equal(watch.Routes.AsEnumerable(), read.Routes);
 		Assert.Equal((30, 12), (read.MaxHz, read.Revision));
+		Assert.Equal((uint.MaxValue, "f18", "Nächte"), (read.Number, read.Profile, read.Branch));
+		Assert.Null(TelemetryWatch.FromLine((watch with { Branch = null }).ToLine())!.Branch);
 	}
 
 	[Theory]
@@ -530,16 +531,32 @@ public sealed class ProfileTelemetryTests
 	[InlineData("""{ "type": 4, "routes": [], "maxHz": 60, "revision": 1 }""")]
 	public void OtherLines_AreNoWatch(string line) => Assert.Null(TelemetryWatch.FromLine(line));
 
-	[Fact]
-	public void StatusLines_AreNotForTheEditor() =>
-		Assert.All(Enum.GetValues<RunnerStatus>(), static status =>
-		{
-			var line = new RunnerMessage(status, "{\"type\":").ToLine();
-			Assert.False(TelemetryWatch.IsForEditor(line));
-			Assert.Equal(status, RunnerMessage.FromLine(line)!.Status);
-		});
-
 	private static readonly ImmutableArray<string> _Roll = ["roll"];
+
+	/// <summary>The hub doesn't look at what it passes on, so here it can be anything.</summary>
+	private static void Subscribe(TelemetryHub hub, List<string> receiver, string profileId, ImmutableArray<string> routes, int maxHz) =>
+		hub.Subscribe(receiver, profileId, routes, maxHz, static _ => { }, message => receiver.Add(Encoding.UTF8.GetString(message)));
+
+	/// <summary>A page knows by the number which values are the answer to its question, also when another process answers.</summary>
+	[Fact]
+	public void Hub_NumbersItsQuestions_OverAllProfiles()
+	{
+		var hub = new TelemetryHub(static _ => 5);
+		var asked = new List<TelemetryWatch>();
+		void Ask(string line) => asked.Add(TelemetryWatch.FromLine(line)!);
+		Subscribe(hub, [], "test", _Roll, 60);
+		Subscribe(hub, [], WatchKey.Of("test", "night"), _Roll, 60);
+
+		using (hub.Start("test", Ask))
+		{
+		}
+
+		using var watcher = hub.Start("TEST", Ask);
+		using var branch = hub.Start(WatchKey.Of("test", "night"), Ask);
+		Subscribe(hub, [], "test", _Roll, 60);
+
+		Assert.Equal([("test", null, 1u), ("TEST", null, 2u), ("test", "night", 3u), ("TEST", null, 4u)], asked.Select(static watch => (watch.Profile, watch.Branch, watch.Number)));
+	}
 
 	[Fact]
 	public void Hub_AsksForTheUnion_AndSendsToAll()
@@ -550,10 +567,10 @@ public sealed class ProfileTelemetryTests
 		Assert.Empty(asked);
 		List<string> first = [], second = [], other = [];
 
-		hub.Subscribe(first, "test", _Roll, 30, first.Add);
-		hub.Subscribe(second, "TEST", ["pitch", "roll"], 60, second.Add);
-		hub.Subscribe(other, "another", ["yaw"], 60, other.Add);
-		running.Publish("message");
+		Subscribe(hub, first, "test", _Roll, 30);
+		Subscribe(hub, second, "TEST", ["pitch", "roll"], 60);
+		Subscribe(hub, other, "another", ["yaw"], 60);
+		running.Publish("message"u8);
 
 		Assert.Equal(["roll", "pitch"], asked[^1].Routes.AsEnumerable());
 		Assert.Equal((60, 5), (asked[^1].MaxHz, asked[^1].Revision));
@@ -563,9 +580,9 @@ public sealed class ProfileTelemetryTests
 
 		hub.Unsubscribe(second);
 		Assert.Equal(["roll"], asked[^1].Routes.AsEnumerable());
-		hub.Subscribe(first, "test", [], 60, first.Add);
+		Subscribe(hub, first, "test", [], 60);
 		Assert.Empty(asked[^1].Routes);
-		running.Publish("too late");
+		running.Publish("too late"u8);
 		Assert.Single(first);
 
 		var count = asked.Count;
@@ -580,15 +597,15 @@ public sealed class ProfileTelemetryTests
 		var revision = 1;
 		var hub = new TelemetryHub(_ => revision);
 		var received = new List<string>();
-		hub.Subscribe(this, "test", _Roll, 60, received.Add);
+		Subscribe(hub, received, "test", _Roll, 60);
 
 		var asked = new List<TelemetryWatch>();
 		var old = hub.Start("test", line => asked.Add(TelemetryWatch.FromLine(line)!));
 		old.Dispose();
-		old.Publish("from the old process");
+		old.Publish("from the old process"u8);
 		revision = 2;
 		using var running = hub.Start("test", line => asked.Add(TelemetryWatch.FromLine(line)!));
-		running.Publish("from the new process");
+		running.Publish("from the new process"u8);
 
 		Assert.Equal([1, 2], asked.Select(static watch => watch.Revision));
 		Assert.All(asked, static watch => Assert.Equal(_Roll.AsEnumerable(), watch.Routes));
@@ -687,17 +704,17 @@ public sealed class ProfileTelemetryTests
 		var statuses = new BlockingCollection<RunnerStatus>();
 		var tray = Task.Factory.StartNew(() =>
 		{
-			using var lines = new StreamReader(fromProfile);
+			var frames = new RunnerFrameReader(fromProfile);
 			TelemetryHub.RunningProfile? running = null;
-			while (lines.ReadLine() is { } line)
+			while (frames.TryRead(out var kind, out var content))
 			{
-				if (TelemetryWatch.IsForEditor(line))
+				if (kind == RunnerFrameKind.Live)
 				{
-					running?.Publish(line);
+					running?.Publish(content);
 					continue;
 				}
 
-				var message = RunnerMessage.FromLine(line)!;
+				var message = RunnerMessage.FromContent(content)!;
 				if (message.Status == RunnerStatus.Running)
 				{
 					running = hub.Start("test", input.Watch);
@@ -715,8 +732,9 @@ public sealed class ProfileTelemetryTests
 		{
 			Services = new() { Telemetry = hub },
 			Push = messages.Add,
+			PushLive = new LiveText(messages.Add).Add,
 		};
-		session.Handle("""{ "type": "hello", "id": 1, "protocol": 1, "token": "secret" }""");
+		session.Handle(EditorHello.Text);
 		using (var reply = JsonDocument.Parse(session.Handle(
 			       """{ "type": "telemetry.subscribe", "id": 2, "profile": "test", "routes": ["roll", "slow"], "maxHz": 60 }""")))
 		{

@@ -18,6 +18,12 @@ public sealed class DeriveConfigAttribute(string name) : Attribute
 }
 
 /// <summary>
+/// The types with <see cref="DeriveConfigAttribute"/> of a program, for whoever makes a profile of it. A program that
+/// only runs needs nothing of them, so what they are is only known with SharpSticks.Profiles.
+/// </summary>
+public interface ICustomTypes;
+
+/// <summary>
 /// On an assembly: its generated class <c>CustomTypes</c> also has what the assemblies it references offer
 /// to profiles. That is everything their own <c>CustomTypes</c> has, and the types with
 /// <see cref="DeriveConfigAttribute"/> of those that have none. Whoever uses several of them passes on one

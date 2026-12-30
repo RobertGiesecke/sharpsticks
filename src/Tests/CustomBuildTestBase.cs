@@ -153,7 +153,7 @@ public abstract class CustomBuildTestBase : IDisposable
 			Push = text => events?.Add(text),
 			Answer = answers is null ? null : answers.Add,
 		};
-		session.Handle("""{ "type": "hello", "id": 1, "protocol": 1, "token": "secret" }""");
+		session.Handle(EditorHello.Text);
 		_Revision = store.Revision("test");
 		return session;
 	}
@@ -353,25 +353,26 @@ public abstract class CustomBuildTestBase : IDisposable
 		public Runner()
 		{
 			var commands = new StreamReader(new AnonymousPipeClientStream(PipeDirection.In, _ToProfile.ClientSafePipeHandle));
-			var messages = new StreamWriter(new AnonymousPipeClientStream(PipeDirection.Out, _FromProfile.ClientSafePipeHandle)) { AutoFlush = true };
+			var output = new AnonymousPipeClientStream(PipeDirection.Out, _FromProfile.ClientSafePipeHandle);
+			var messages = new RunnerFrameWriter(output);
 			Input = new StreamWriter(_ToProfile);
 			Output = new StreamReader(_FromProfile);
 			new Thread(() =>
 			{
-				messages.WriteLine(new RunnerMessage(RunnerStatus.Running).ToLine());
+				messages.Write(RunnerFrameKind.Status, new RunnerMessage(RunnerStatus.Running).ToContent());
 				while (commands.ReadLine() is { } line && line != RunnerMessage.StopCommand)
 				{
 					Commands.Enqueue(line);
 					if (line == RunnerMessage.ReleaseCommand)
 					{
-						messages.WriteLine(new RunnerMessage(RunnerStatus.Released, RunnerMessage.ToText(new() { Layers = ["main"] })).ToLine());
+						messages.Write(RunnerFrameKind.Status, new RunnerMessage(RunnerStatus.Released, RunnerMessage.ToText(new() { Layers = ["main"] })).ToContent());
 					}
 				}
 
 				Commands.Enqueue(RunnerMessage.StopCommand);
 
-				messages.WriteLine(new RunnerMessage(RunnerStatus.Stopped).ToLine());
-				messages.Dispose();
+				messages.Write(RunnerFrameKind.Status, new RunnerMessage(RunnerStatus.Stopped).ToContent());
+				output.Dispose();
 			}) { IsBackground = true }.Start();
 		}
 

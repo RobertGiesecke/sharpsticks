@@ -52,12 +52,16 @@ public sealed class LiveInputsPageTests
 					return;
 				}
 
-				var about = $$""" "source": "watch", "revision": {{asked.Revision}}, "t": 1 """;
-				running!.Publish($$"""{ "type": "telemetry", {{about}}, "layer": "main", "routes": [] }""");
+				var layout = new LiveLayout
+				{
+					Number = asked.Number, Profile = asked.Profile, Branch = asked.Branch, Revision = asked.Revision, IsWatch = true, Modes = ["main"],
+					Devices = asked.Controls ? [new("right", [], [button], [])] : [],
+				};
+				TelemetrySink send = running!.Publish;
+				send.SendRoutes(layout);
 				if (asked.Controls)
 				{
-					var buttons = isAvailable ? $$"""{ "button": {{button}}, "pressed": true }""" : null;
-					running.Publish($$"""{ "type": "controls", {{about}}, "full": true, "devices": [{ "device": "right", "available": {{(isAvailable ? "true" : "false")}}, "axes": [], "buttons": [{{buttons}}] }] }""");
+					send.SendControls(layout, true, static _ => new(true, 1), isAvailable);
 				}
 			}
 		}

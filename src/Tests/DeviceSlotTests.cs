@@ -56,7 +56,8 @@ public sealed class DeviceSlotTests : IDisposable
 		// The other device goes on.
 		Assert.Equal(-0.4, _Output.GetAxisValue(Axis.Y), 3);
 		Assert.True(_Output.GetButtonState(2));
-		Assert.True(_Left.IsDisposed);
+		// Not by the frame, which has no time for it.
+		Until(() => _Left.IsDisposed);
 		Assert.False(runtime.HasDevice(_Left.DeviceId));
 		Assert.True(runtime.HasDevice(_Right.DeviceId));
 		Assert.Equal([(_Left.DeviceId, InputDeviceStatus.Missing)], _Statuses);

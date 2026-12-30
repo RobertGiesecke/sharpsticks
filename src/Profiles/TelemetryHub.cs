@@ -8,12 +8,14 @@ namespace SharpSticks.Profiles;
 /// <remarks>
 /// A profile is asked for everything any connection wants from it, as often as the fastest one wants it,
 /// and all these connections get all of its messages. Sorting them out would mean parsing each one; a page
-/// ignores routes that it doesn't show. A profile id is a <see cref="WatchKey"/> everywhere here.
+/// ignores routes that it doesn't show. Each question has a number, and its answer begins with a <see cref="LiveLayout"/> of
+/// that number, so a page that comes later isn't confused by what is still on its way. A profile id is a
+/// <see cref="WatchKey"/> everywhere here.
 /// </remarks>
 /// <param name="revision">The current revision of a profile's file.</param>
 public sealed class TelemetryHub(Func<string, int> revision) : IProfileTelemetry
 {
-	private sealed record Subscriber(string ProfileId, ImmutableArray<string> Routes, int MaxHz, Action<string> Send, bool Controls, long Number);
+	private sealed record Subscriber(string ProfileId, ImmutableArray<string> Routes, int MaxHz, Action<string> Send, TelemetrySink SendLive, bool Controls, long Number);
 
 	private readonly Lock _Gate = new();
 	private readonly Dictionary<object, Subscriber> _Subscribers = new(ReferenceEqualityComparer.Instance);
@@ -28,6 +30,9 @@ public sealed class TelemetryHub(Func<string, int> revision) : IProfileTelemetry
 	/// <summary>Goes up with each subscription.</summary>
 	private long _LastNumber;
 
+	/// <summary>Goes up with each question to any profile.</summary>
+	private uint _LastQuestion;
+
 	/// <summary>The profile's end of the hub, for as long as its process runs. Disposing it says that it has ended.</summary>
 	public sealed class RunningProfile : IDisposable
 	{
@@ -37,7 +42,7 @@ public sealed class TelemetryHub(Func<string, int> revision) : IProfileTelemetry
 		internal readonly Action<string> Ask;
 
 		/// <summary>Replaced as a whole, so that messages don't have to take the lock.</summary>
-		internal volatile Action<string>[] Receivers = [];
+		internal volatile TelemetrySink[] Receivers = [];
 
 		internal bool IsWatched;
 
@@ -49,8 +54,8 @@ public sealed class TelemetryHub(Func<string, int> revision) : IProfileTelemetry
 			Ask = ask;
 		}
 
-		/// <summary>Passes a message from the profile on to the editors.</summary>
-		public void Publish(string message)
+		/// <summary>Passes a message from the profile on to the editors, as it is.</summary>
+		public void Publish(ReadOnlySpan<byte> message)
 		{
 			foreach (var send in Receivers)
 			{
@@ -188,14 +193,14 @@ public sealed class TelemetryHub(Func<string, int> revision) : IProfileTelemetry
 		}
 	}
 
-	public void Subscribe(object receiver, string profileId, ImmutableArray<string> routes, int maxHz, Action<string> send, bool controls = false)
+	public void Subscribe(object receiver, string profileId, ImmutableArray<string> routes, int maxHz, Action<string> send, TelemetrySink sendLive, bool controls = false)
 	{
 		lock (_Gate)
 		{
 			_Subscribers.Remove(receiver, out var old);
 			if (controls || !routes.IsEmpty)
 			{
-				_Subscribers[receiver] = new(profileId, routes, maxHz, send, controls, ++_LastNumber);
+				_Subscribers[receiver] = new(profileId, routes, maxHz, send, sendLive, controls, ++_LastNumber);
 			}
 
 			if (old is not null && !ProfileIds.Comparer.Equals(old.ProfileId, profileId))
@@ -250,15 +255,19 @@ public sealed class TelemetryHub(Func<string, int> revision) : IProfileTelemetry
 			.._Subscribers.Values.Where(subscriber => ProfileIds.Comparer.Equals(subscriber.ProfileId, running.ProfileId)),
 		];
 		// First the receivers, then the question, so that the answer finds them.
-		running.Receivers = [..subscribers.Select(static subscriber => subscriber.Send)];
+		running.Receivers = [..subscribers.Select(static subscriber => subscriber.SendLive)];
 		if (subscribers.Length == 0 && !running.IsWatched)
 		{
 			return;
 		}
 
 		running.IsWatched = subscribers.Length > 0;
+		var (profileId, branch) = WatchKey.Split(running.ProfileId);
 		running.Ask(new TelemetryWatch
 		{
+			Number = ++_LastQuestion,
+			Profile = profileId,
+			Branch = branch,
 			Routes = [..subscribers.SelectMany(static subscriber => subscriber.Routes).Distinct(ProfileIds.Comparer)],
 			MaxHz = subscribers.Length > 0 ? subscribers.Max(static subscriber => subscriber.MaxHz) : 1,
 			Revision = running.Revision,

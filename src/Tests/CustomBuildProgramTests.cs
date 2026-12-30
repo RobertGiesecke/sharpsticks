@@ -234,7 +234,7 @@ public sealed class CustomBuildProgramTests : CustomBuildTestBase
 		{
 			Services = new() { VersionPrograms = new VersionPrograms(_Builds, store, shown.Add) }, Push = pushed.Enqueue,
 		};
-		session.Handle("""{ "type": "hello", "id": 1, "protocol": 1, "token": "secret" }""");
+		session.Handle(EditorHello.Text);
 		Assert.Equal("profile.unknown", Code("""{ "type": "versionPrograms.list", "profile": "nobody" }"""));
 		var list = Ask("""{ "type": "versionPrograms.list" }""");
 		Assert.Equal((30, true, false), (list["keep"]!.GetValue<int>(), list["sdk"]!.GetValue<bool>(), list["native"]!.GetValue<bool>()));
@@ -277,6 +277,7 @@ public sealed class CustomBuildProgramTests : CustomBuildTestBase
 	{
 		public TextWriter Input { get; } = new StringWriter();
 		public TextReader Output { get; } = new StringReader(string.Empty);
+		Stream IRunnerProcess.Frames => Stream.Null;
 		public TextReader Errors { get; } = new StringReader(string.Empty);
 		public Task WaitForExitAsync() => Task.CompletedTask;
 

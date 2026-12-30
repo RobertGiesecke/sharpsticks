@@ -1,6 +1,5 @@
 @* The mark of a row in the Inputs list and in pickers, from the device itself, so also without a route. *@
 @* Its content, if it has any, is shown for what the device doesn't report, such as a mouse axis that the profile doesn't use. *@
-@using System.Diagnostics
 @inherits LivePart
 @if (_IsKnown || ChildContent is null)
 {
@@ -52,7 +51,7 @@ else
 	/// <summary>Nothing is sent when the mouse stops, so its bar goes back to the center by itself.</summary>
 	private bool IsMoving(LiveControl mouse)
 	{
-		if (mouse.MovedAt is not { } at || MouseRestsAfter - Stopwatch.GetElapsedTime(at) is not { Ticks: > 0 } left)
+		if (mouse.MovedAt is not { } at || MouseRestsAfter - Clock.GetElapsedTime(at) is not { Ticks: > 0 } left)
 		{
 			return false;
 		}

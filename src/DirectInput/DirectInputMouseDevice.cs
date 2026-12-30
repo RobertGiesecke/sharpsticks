@@ -11,6 +11,7 @@ public sealed unsafe class DirectInputMouseDevice : MouseDevice
 
 	private readonly nint _Device;
 	private readonly AutoResetEvent _DataAvailable;
+	private readonly ReadFailureText _Failure = new("the system mouse");
 	private long _X;
 	private long _Y;
 	private long _Wheel;
@@ -50,7 +51,7 @@ public sealed unsafe class DirectInputMouseDevice : MouseDevice
 		if (!DirectInputNative.Succeeded(result))
 		{
 			state = new(_X, _Y, _Wheel, 0);
-			error = $"DirectInput GetDeviceState failed for the system mouse with HRESULT 0x{result:X8}.";
+			error = _Failure.Of("GetDeviceState", result);
 			return false;
 		}
 

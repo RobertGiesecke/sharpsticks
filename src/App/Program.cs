@@ -41,10 +41,12 @@ internal static class Program
 				return ServeEditor(listDevices: false);
 			case ["editor", "--devices"]:
 				return ServeEditor(listDevices: true);
-			case [DeviceCommand.Verb]:
-				return DeviceCommand.Run(withStatus: false);
-			case [DeviceCommand.Verb, DeviceCommand.StatusOption]:
-				return DeviceCommand.Run(withStatus: true);
+			case [DeviceArguments.Verb]:
+				return DeviceCommand.Run(notToAsk: null);
+			case [DeviceArguments.Verb, DeviceArguments.StatusOption]:
+				return DeviceCommand.Run(notToAsk: []);
+			case [DeviceArguments.Verb, DeviceArguments.StatusOption, var without] when DeviceArguments.ReadNotToAsk(without) is { } notToAsk:
+				return DeviceCommand.Run(notToAsk);
 			case [ListenCommand.Verb, var accept]:
 				return ListenCommand.Run(accept);
 			case [ListenCommand.Verb, var accept, var without]:

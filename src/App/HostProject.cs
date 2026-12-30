@@ -40,7 +40,7 @@ internal sealed class HostProject(string version, params ImmutableArray<string> 
 
 	private static readonly string[] _SourceFiles =
 	[
-		"ConsoleRunnerHost.cs", "HostMain.cs", "HostProxyServer.cs", "HostWire.cs", "RunnerLoop.cs", "RunnerMessage.cs", "RunnerProcess.cs", "RunnerTelemetry.cs",
+		"ConsoleRunnerHost.cs", "HostMain.cs", "HostProxyServer.cs", "HostWire.cs", "RunnerFrames.cs", "RunnerLoop.cs", "RunnerMessage.cs", "RunnerProcess.cs", "RunnerTelemetry.cs",
 	];
 
 	/// <summary>More folders with packages. They can change while the app runs. Each has to exist.</summary>

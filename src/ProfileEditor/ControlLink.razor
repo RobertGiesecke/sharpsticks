@@ -21,14 +21,14 @@ else
 	{
 		if (end is null)
 		{
-			@ControlsFilter.Marked(Shown[from..to], In(from, to))
+			@Piece(from, to)
 		}
 		else
 		{
 			var id = $"{_Id}-{from}";
 			<a class="link @Class" id="@id" href="@Href(end)" draggable="false" tabindex="@Tab" aria-haspopup="dialog" aria-keyshortcuts="ArrowDown" data-action="@Action(end)" data-about="@end.Origin" @attributes="Attributes"
 			   @onclick="args => Click(args, end)" @onclick:stopPropagation="!PassesClick" @onkeydown="args => OnKey(args, id, end)"
-			   @onmouseenter="args => Point(args, id, end)" @onmouseleave="Unpoint" @onfocus="() => Cards.FocusAsync(id, Of(end))" @onblur="Blur">@ControlsFilter.Marked(Shown[from..to], In(from, to))</a>
+			   @onmouseenter="args => Point(args, id, end)" @onmouseleave="Unpoint" @onfocus="() => Cards.FocusAsync(id, Of(end))" @onblur="Blur">@Piece(from, to)</a>
 		}
 	}
 }
@@ -52,6 +52,9 @@ else
 	/// <summary>The letters that a filter has found.</summary>
 	[Parameter] public int[]? Hits { get; set; }
 
+	/// <summary>Where the end of the text begins that stays when it is cut, see <see cref="TextWidth.KeptEnd"/>.</summary>
+	[Parameter] public int? KeptEnd { get; set; }
+
 	/// <summary>Only an arrow, for beside a button or field that has the name and does something else.</summary>
 	[Parameter] public bool IsIcon { get; set; }
 
@@ -71,7 +74,7 @@ else
 	private string Tab => IsTabStop ? "0" : "-1";
 	private bool PassesClick => IsInRow && ControlCards.RowClickSelects;
 
-	private int[]? In(int from, int to) => Hits is not { Length: > 0 } ? null : [..Hits.Where(at => at >= from && at < to).Select(at => at - from)];
+	private RenderFragment Piece(int from, int to) => ControlsFilter.Marked(Shown[from..to], ControlsFilter.Part(Hits, from, to), KeptEnd - from, TextWidth.Plain);
 
 	// Nothing that happens to a link changes how it looks, so it isn't drawn again.
 	Task IHandleEvent.HandleEventAsync(EventCallbackWorkItem item, object? arg) => item.InvokeAsync(arg);

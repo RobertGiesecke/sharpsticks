@@ -11,16 +11,16 @@ public sealed class StickZonePageTests
 	/// <summary>Says where the axes of the right stick are, from -1 to 1, and whether button 22 is pressed.</summary>
 	private sealed class Stick(Func<int> revision) : IProfileTelemetry
 	{
-		private Action<string>? _Send;
-		private string _Axes = Axes(0.0, 0.0, 0.0);
-		private string _Pressed = "false";
+		private TelemetrySink? _Send;
+		private readonly Dictionary<Axis, double> _Values = new() { [Axis.X] = 0.0, [Axis.Y] = 0.0, [Axis.Z] = 0.0 };
+		private bool _IsPressed;
 
 		/// <summary>The page has the first values. Where an axis is then is where it rests.</summary>
 		public bool IsSeen { get; private set; }
 
-		public void Subscribe(object receiver, string profileId, ImmutableArray<string> watched, int maxHz, Action<string> send, bool controls = false)
+		public void Subscribe(object receiver, string profileId, ImmutableArray<string> watched, int maxHz, Action<string> send, TelemetrySink sendLive, bool controls = false)
 		{
-			_Send = controls ? send : null;
+			_Send = controls ? sendLive : null;
 			Send();
 			IsSeen |= controls;
 		}
@@ -29,22 +29,19 @@ public sealed class StickZonePageTests
 
 		public void Move(double x = 0.0, double y = 0.0, double twist = 0.0)
 		{
-			_Axes = Axes(x, y, twist);
+			(_Values[Axis.X], _Values[Axis.Y], _Values[Axis.Z]) = (x, y, twist);
 			Send();
 		}
 
 		public void Press(bool pressed)
 		{
-			_Pressed = pressed ? "true" : "false";
+			_IsPressed = pressed;
 			Send();
 		}
 
-		private void Send() => _Send?.Invoke(
-			$$"""{ "type": "controls", "revision": {{revision()}}, "t": 1, "full": true, "devices": [ { "device": "right", "available": true, "axes": [ {{_Axes}} ], "buttons": [ { "button": 22, "pressed": {{_Pressed}} } ] } ] }""");
-
-		private static string Axes(double x, double y, double twist) => $"{Axis("x", x)}, {Axis("y", y)}, {Axis("z", twist)}";
-
-		private static string Axis(string name, double value) => string.Create(CultureInfo.InvariantCulture, $$"""{ "axis": "{{name}}", "raw": {{value}}, "rawMin": -1, "rawMax": 1 }""");
+		private void Send() => _Send?.SendControls(
+			new() { Number = 1, Profile = "flight", Revision = revision(), Devices = [new("right", [Axis.X, Axis.Y, Axis.Z], [22], [])] }, true,
+			entry => entry.Kind == RuntimeControlKind.Axis ? new(true, (int)(_Values[(Axis)entry.Number] * 10_000.0), -10_000, 10_000) : new(true, _IsPressed ? 1 : 0));
 	}
 
 	private static async Task<(EditorPage Page, Stick Stick)> OpenAsync(params PictureZone[] zones)

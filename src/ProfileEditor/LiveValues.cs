@@ -80,89 +80,50 @@ public sealed class LiveSample
 	internal void ReadPosition(AxisSourceDto source) =>
 		(_Raw, _RawMin, _RawMax) = (Normalized is { } value ? DetailsInput.Raw(value, source) : null, -1.0, 1.0);
 
-	/// <summary>Takes over what the message has. What it doesn't have is unchanged.</summary>
-	internal void Read(JsonElement route)
+	/// <summary>Takes over the route that the message is at.</summary>
+	internal void Read(LiveLayout layout, LiveRoutesReader message)
 	{
-		foreach (var field in route.EnumerateObject())
+		var sample = message.Sample;
+		(Active, Available) = (sample.Active, sample.Available);
+		(_Raw, _RawMin, _RawMax) = (sample.Raw, sample.RawMin, sample.RawMax);
+		(Normalized, Scaled, Modified, Output, Blend) = (sample.Normalized, sample.Scaled, sample.Modified, sample.Output, sample.Blend);
+		var route = layout.Routes[message.Index];
+		if (route.IsMacro)
 		{
-			if (field.NameEquals("active"u8))
+			var held = ImmutableArray.CreateBuilder<ButtonTargetDto>(message.HeldCount);
+			for (var index = 0; index < message.HeldCount; index++)
 			{
-				Active = field.Value.ValueKind != JsonValueKind.False;
-			}
-			else if (field.NameEquals("available"u8))
-			{
-				Available = field.Value.ValueKind != JsonValueKind.False;
-			}
-			else if (field.NameEquals("raw"u8))
-			{
-				_Raw = Number(field.Value);
-			}
-			else if (field.NameEquals("rawMin"u8))
-			{
-				_RawMin = Number(field.Value);
-			}
-			else if (field.NameEquals("rawMax"u8))
-			{
-				_RawMax = Number(field.Value);
-			}
-			else if (field.NameEquals("normalized"u8))
-			{
-				Normalized = Number(field.Value);
-			}
-			else if (field.NameEquals("scaled"u8))
-			{
-				Scaled = Number(field.Value);
-			}
-			else if (field.NameEquals("modified"u8))
-			{
-				Modified = Number(field.Value);
-			}
-			else if (field.NameEquals("output"u8))
-			{
-				Output = Number(field.Value);
-			}
-			else if (field.NameEquals("blend"u8))
-			{
-				Blend = Number(field.Value);
-			}
-			else if (field.NameEquals("held"u8) && field.Value.ValueKind == JsonValueKind.Array)
-			{
-				Held = [..field.Value.EnumerateArray().Select(HeldBy).OfType<ButtonTargetDto>()];
-			}
-			else if (field.NameEquals("parts"u8) && field.Value.ValueKind == JsonValueKind.Array)
-			{
-				foreach (var sent in field.Value.EnumerateArray())
+				if (TargetOf(layout, message.Held(index)) is { } target)
 				{
-					if (!sent.TryGetProperty("target"u8, out var name) || name.GetString() is not { } target)
-					{
-						continue;
-					}
-
-					var part = Part(target);
-					if (part is null)
-					{
-						part = new() { Target = target };
-						_Parts.Add(part);
-					}
-
-					part.Active = !sent.TryGetProperty("active"u8, out var active) || active.ValueKind != JsonValueKind.False;
-					part.Scaled = sent.TryGetProperty("scaled"u8, out var scaled) ? Number(scaled) : null;
-					part.Modified = sent.TryGetProperty("modified"u8, out var modified) ? Number(modified) : null;
-					part.Output = sent.TryGetProperty("output"u8, out var output) ? Number(output) : null;
+					held.Add(target);
 				}
 			}
+
+			Held = held.DrainToImmutable();
+		}
+
+		for (var index = 0; index < route.Parts.Length; index++)
+		{
+			var part = Part(route.Parts[index]);
+			if (part is null)
+			{
+				part = new() { Target = route.Parts[index] };
+				_Parts.Add(part);
+			}
+
+			var values = message.Part(index);
+			(part.Active, part.Scaled, part.Modified, part.Output) = (values.Active, values.Scaled, values.Modified, values.Output);
 		}
 	}
 
-	private static double? Number(JsonElement value) => value.ValueKind == JsonValueKind.Number ? value.GetDouble() : null;
+	private static ButtonTargetDto? TargetOf(LiveLayout layout, LiveHeldControl held) => held.Kind switch
+	{
+		HeldControlKind.OutputButton => new OutputButtonTargetDto { Output = layout.Outputs[held.Output], Button = held.Number },
+		HeldControlKind.Key => new KeyTargetDto { Key = new(held.Number) },
+		_ when (InputSynthesis.Mouse.OutputMouseButton)held.Number is var button && Enum.IsDefined(button) => new MouseButtonTargetDto { Button = button },
+		_ => null,
+	};
 
-	/// <returns>Null for something that this page doesn't know.</returns>
-	private static ButtonTargetDto? HeldBy(JsonElement held) =>
-		held.TryGetProperty("key"u8, out var key) ? new KeyTargetDto { Key = LiveControls.ReadKey(key.GetRawText()) }
-		: held.TryGetProperty("mouseButton"u8, out var mouse) ? Enum.TryParse(mouse.GetString(), ignoreCase: true, out InputSynthesis.Mouse.OutputMouseButton pressed) ? new MouseButtonTargetDto { Button = pressed } : null
-		: held.TryGetProperty("output"u8, out var output) && output.GetString() is { } id && held.TryGetProperty("button"u8, out var number) && number.TryGetInt32(out var which)
-			? new OutputButtonTargetDto { Output = id, Button = which }
-			: null;
 }
 
 /// <summary>
@@ -210,8 +171,9 @@ public sealed class LiveValues : IDisposable
 	private int _ControlLists;
 	private bool _HasControls;
 
-	// After a change to another profile, messages about the devices of the old one can still be on their way.
-	private bool _AwaitsAllControls;
+	/// <summary>What the values are about that come now. Null until the app has said it for what is on screen.</summary>
+	private LiveLayout? _Layout;
+
 	private long _LookedAt;
 	private bool _WasRunning;
 	private (ImmutableSortedDictionary<string, DeviceDto> Devices, DevicesReport Report)? _Looked;
@@ -243,18 +205,20 @@ public sealed class LiveValues : IDisposable
 	{
 		_Host = host;
 		_Clock = clock;
+		Controls = new(clock);
 		_Listeners =
 		[
-			host.On("telemetry", OnTelemetry), host.On("controls", OnControls), host.On("layer.changed", OnLayerChanged),
 			host.On("events.dropped", OnDropped), host.On("telemetry.state", OnState),
 		];
+		host.LiveReceived += OnLive;
 		host.LostChanged += OnLostChanged;
 	}
 
 	/// <summary>Values that nobody keeps up to date aren't shown. A new connection has no subscription yet.</summary>
 	private void OnLostChanged()
 	{
-		(_SubscribedTo, _Subscribed, _HasControls) = (null, [], false);
+		// An app that was started again counts its questions from the beginning.
+		(_SubscribedTo, _Subscribed, _HasControls, _Layout) = (null, [], false, null);
 		if (_Host.IsLost)
 		{
 			SetObstacle(null);
@@ -265,6 +229,9 @@ public sealed class LiveValues : IDisposable
 			SubscribeSoon();
 		}
 	}
+
+	/// <summary>The time of the page, for what waits or measures with the values.</summary>
+	internal TimeProvider Clock => _Clock;
 
 	/// <summary>The app that the values come from.</summary>
 	public HostConnection Host => _Host;
@@ -427,7 +394,7 @@ public sealed class LiveValues : IDisposable
 	public bool IsRunning => _WasRunning;
 
 	/// <summary>What the devices report, for as long as somebody has asked with <see cref="ShowControls"/>.</summary>
-	public LiveControls Controls { get; } = new();
+	public LiveControls Controls { get; }
 
 	/// <summary>There are controls that weren't reported before, or another one moved last (then it is true).</summary>
 	public event Action<bool>? ControlsChanged;
@@ -490,9 +457,6 @@ public sealed class LiveValues : IDisposable
 	/// </summary>
 	public bool IsWatch { get; private set; }
 
-	private static bool IsFromWatch(JsonElement message) =>
-		message.TryGetProperty("source", out var source) && source.ValueKind == JsonValueKind.String && source.ValueEquals("watch"u8);
-
 	public LiveSample? Of(string? routeId) => routeId is null ? null : _Samples.GetValueOrDefault(routeId);
 
 	/// <summary>Called each time the page is drawn.</summary>
@@ -531,6 +495,11 @@ public sealed class LiveValues : IDisposable
 			_Old = null;
 		}
 
+		if (isOtherProfile || isOtherBranch != _Shown.IsOtherBranch)
+		{
+			_Layout = null;
+		}
+
 		_ShownApplied = work.Applied;
 		if (isOtherProfile)
 		{
@@ -558,7 +527,7 @@ public sealed class LiveValues : IDisposable
 			if (isOtherProfile)
 			{
 				// Both profiles can have the same revision. Until the new subscription, what comes is of the old one.
-				(_SubscribedTo, _Subscribed, _HasControls, _AwaitsAllControls) = (null, [], false, true);
+				(_SubscribedTo, _Subscribed, _HasControls) = (null, [], false);
 				Controls.Clear(Collect);
 			}
 
@@ -683,7 +652,7 @@ public sealed class LiveValues : IDisposable
 
 	private async Task SubscribeAsync()
 	{
-		_LookedAt = Stopwatch.GetTimestamp();
+		_LookedAt = _Clock.GetTimestamp();
 		if (Work is not { } work)
 		{
 			return;
@@ -756,14 +725,63 @@ public sealed class LiveValues : IDisposable
 		}
 	}
 
-	/// <summary>Whether a message with values is about what the page shows. Also learns from it who sends the values.</summary>
-	private bool IsCurrent(JsonElement message)
+	private void OnLive(ReadOnlySpan<byte> message)
+	{
+		var isKnown = LiveMessage.TryReadHeader(message, out var kind, out var number);
+		if (isKnown && kind == LiveMessageKind.Layout)
+		{
+			if (LiveLayout.Parse(number, message[LiveMessage.HeaderSize..].ToArray()) is { } next)
+			{
+				Take(next);
+				return;
+			}
+		}
+		else if (isKnown)
+		{
+			// Of a question that this page or another one has asked before. The answer to the last one has everything.
+			if (_Layout is not { } layout || layout.Number != number)
+			{
+				return;
+			}
+
+			switch (kind)
+			{
+				case LiveMessageKind.Routes when LiveRoutesReader.TryRead(layout, message, out var routes):
+					OnRoutes(layout, routes);
+					return;
+				case LiveMessageKind.Controls when LiveControlsReader.TryRead(layout, message, out var controls):
+					OnControls(layout, controls);
+					return;
+				case LiveMessageKind.Mode when LiveMessage.TryReadMode(layout, message, out var change):
+					if (!_IsStopped || layout.IsWatch)
+					{
+						SetMode(layout.Modes[change.Layer]);
+						Draw();
+					}
+
+					return;
+			}
+		}
+
+		// Only a mistake in the program can do that, and asking again would bring the same.
+		Console.Error.WriteLine($"Live values can't be read: {kind}, {message.Length} bytes.");
+	}
+
+	/// <summary>Of several pages that show the same profile, each one gets the answers to all their questions.</summary>
+	private void Take(LiveLayout layout)
+	{
+		if (Work is { } work && ProfileIds.Comparer.Equals(layout.Profile, work.ProfileId) && layout.Branch == Branch && !(layout.Number < _Layout?.Number))
+		{
+			_Layout = layout;
+		}
+	}
+
+	/// <summary>Whether values are about what the page shows. Also learns from it who sends them.</summary>
+	private bool IsCurrent(int number, bool isWatch)
 	{
 		// Another revision runs until the page has the reply to its Apply. It subscribes again then and gets all values.
 		// After a stop, only a watcher still sends something true.
-		var isWatch = IsFromWatch(message);
-		if (_IsStopped && !isWatch || Work is null || !message.TryGetProperty("revision", out var revision) || !revision.TryGetInt32(out var number)
-		    || number != _Shown.Revision && number != _Old?.Revision)
+		if (_IsStopped && !isWatch || Work is null || number != _Shown.Revision && number != _Old?.Revision)
 		{
 			return false;
 		}
@@ -791,31 +809,23 @@ public sealed class LiveValues : IDisposable
 		return true;
 	}
 
-	private void OnControls(JsonElement message)
+	private void OnControls(LiveLayout layout, LiveControlsReader message)
 	{
 		// Without the check for the subscription, a late message would show values that are not kept up to date.
-		if (!_HasControls || !IsCurrent(message))
+		if (!_HasControls || !IsCurrent(layout.Revision, layout.IsWatch))
 		{
 			return;
 		}
 
-		// The first message of a subscription has every control and says so.
-		var isFull = message.TryGetProperty("full", out var full) && full.ValueKind == JsonValueKind.True;
-		if (_AwaitsAllControls && !isFull)
-		{
-			return;
-		}
-
-		if (_HasOldControls && isFull)
+		if (_HasOldControls && message.IsFull)
 		{
 			// Those that aren't in there can't be read anymore.
 			Controls.Reset(Collect);
 			_HasOldControls = false;
 		}
 
-		_AwaitsAllControls = false;
 		var version = Controls.Version;
-		var isOther = Controls.Read(message, Collect);
+		var isOther = Controls.Read(layout, message, Collect);
 		LookForUnreadable();
 		Draw();
 		TellSource();
@@ -827,57 +837,60 @@ public sealed class LiveValues : IDisposable
 		ControlsRead?.Invoke();
 	}
 
-	private void OnTelemetry(JsonElement message)
+	private void OnRoutes(LiveLayout layout, LiveRoutesReader message)
 	{
-		if (!IsCurrent(message))
+		if (!IsCurrent(layout.Revision, layout.IsWatch))
 		{
 			return;
 		}
 
-		if (message.TryGetProperty("layer", out var layer) && layer.ValueKind == JsonValueKind.String)
+		SetMode(layout.Modes[message.Mode]);
+		while (message.MoveNext())
 		{
-			SetMode(layer.GetString());
-		}
-
-		if (message.TryGetProperty("routes", out var routes) && routes.ValueKind == JsonValueKind.Array)
-		{
-			foreach (var route in routes.EnumerateArray())
+			var id = layout.Routes[message.Index].Id;
+			if (!_Subscribed.Contains(id))
 			{
-				if (route.GetProperty("route").GetString() is not { } id || !_Subscribed.Contains(id))
-				{
-					continue;
-				}
-
-				if (!_Samples.TryGetValue(id, out var sample))
-				{
-					_Samples[id] = sample = new();
-				}
-
-				sample.Read(route);
-				if (!sample.IsSeen && sample.Raw is { } raw)
-				{
-					sample.IsSeen = true;
-					// The values belong to this state of the profile. In the one on screen, the route may read another axis already.
-					if (Source!.Routes.OrEmpty().FirstOrDefault(known => known.Id == id) is { } read && RouteReading.InputAxis(read) is DeviceAxisSourceDto axis)
-					{
-						Controls.See(LiveControls.KeyOf(axis), raw);
-					}
-				}
-
-				if (ComputedInputs.AxisOf(Source!, id, Work!.Kinds) is { } computed)
-				{
-					sample.ReadPosition(computed);
-				}
-
-				Collect(id);
+				continue;
 			}
+
+			if (!_Samples.TryGetValue(id, out var sample))
+			{
+				_Samples[id] = sample = new();
+			}
+
+			sample.Read(layout, message);
+			AfterReading(id, sample);
 		}
 
 		Draw();
 		TellSource();
+		LookAgain();
+	}
 
-		// The browser tells no component when the window gets taller.
-		if (Stopwatch.GetElapsedTime(_LookedAt) > LookAgainAfter)
+	private void AfterReading(string id, LiveSample sample)
+	{
+		if (!sample.IsSeen && sample.Raw is { } raw)
+		{
+			sample.IsSeen = true;
+			// The values belong to this state of the profile. In the one on screen, the route may read another axis already.
+			if (Source!.Routes.OrEmpty().FirstOrDefault(known => known.Id == id) is { } read && RouteReading.InputAxis(read) is DeviceAxisSourceDto axis)
+			{
+				Controls.See(LiveControls.KeyOf(axis), raw);
+			}
+		}
+
+		if (ComputedInputs.AxisOf(Source!, id, Work!.Kinds) is { } computed)
+		{
+			sample.ReadPosition(computed);
+		}
+
+		Collect(id);
+	}
+
+	/// <summary>The browser tells no component when the window gets taller.</summary>
+	private void LookAgain()
+	{
+		if (_Clock.GetElapsedTime(_LookedAt) > LookAgainAfter)
 		{
 			SubscribeSoon();
 		}
@@ -896,15 +909,6 @@ public sealed class LiveValues : IDisposable
 		{
 			_SeenCount = Controls.SeenCount;
 			RestSeen?.Invoke();
-		}
-	}
-
-	private void OnLayerChanged(JsonElement message)
-	{
-		if ((!_IsStopped || IsFromWatch(message)) && message.TryGetProperty("layer", out var layer) && layer.ValueKind == JsonValueKind.String)
-		{
-			SetMode(layer.GetString());
-			Draw();
 		}
 	}
 
@@ -944,6 +948,7 @@ public sealed class LiveValues : IDisposable
 	public void Dispose()
 	{
 		_IsOver = true;
+		_Host.LiveReceived -= OnLive;
 		_Host.LostChanged -= OnLostChanged;
 		foreach (var listener in _Listeners)
 		{
@@ -974,6 +979,8 @@ public abstract class LivePart : ComponentBase, IDisposable
 	protected virtual string? AlsoKey => null;
 
 	protected LiveSample? Sample => Values?.Of(Key);
+
+	protected TimeProvider Clock => Values?.Clock ?? TimeProvider.System;
 
 	protected override void OnParametersSet()
 	{
@@ -1010,11 +1017,11 @@ public abstract class LivePart : ComponentBase, IDisposable
 	{
 		if (isPressed)
 		{
-			_PressedAt ??= Stopwatch.GetTimestamp();
+			_PressedAt ??= Clock.GetTimestamp();
 			return true;
 		}
 
-		if (_PressedAt is { } start && ShowPressFor - Stopwatch.GetElapsedTime(start) is var left && left > TimeSpan.Zero)
+		if (_PressedAt is { } start && ShowPressFor - Clock.GetElapsedTime(start) is var left && left > TimeSpan.Zero)
 		{
 			RefreshAfter(left);
 			return true;
@@ -1036,7 +1043,7 @@ public abstract class LivePart : ComponentBase, IDisposable
 
 		// The browser can be a little early, and what is left is less than a millisecond then. A delay of that is over at once, so this
 		// would run inside of the update that asked for it, which then takes back what was drawn: the next press or notch looks as if it was shown already.
-		await Task.Delay(TimeSpan.FromMilliseconds(Math.Max(Math.Ceiling(time.TotalMilliseconds), 1.0)));
+		await Task.Delay(TimeSpan.FromMilliseconds(Math.Max(Math.Ceiling(time.TotalMilliseconds), 1.0)), Clock);
 		_IsWaiting = false;
 		if (_Followed is not null)
 		{

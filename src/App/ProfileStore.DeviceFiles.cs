@@ -97,9 +97,19 @@ internal sealed partial class ProfileStore
 			lock (_Gate)
 			{
 				// Never over a profile, or over anything else that happens to be in the folder.
-				if (File.Exists(path) && !IsDeviceFile(path))
+				var was = File.Exists(path) ? SafeRead.Text(path) : null;
+				if (was is not null && !IsDeviceText(was))
 				{
 					throw NoDeviceFile(name);
+				}
+
+				if (was is not null && IsLibrary(name))
+				{
+					KeepLibrary(was, isLost: false);
+					if (!IsReadableLibrary(was))
+					{
+						PutAside(path);
+					}
 				}
 
 				catalog.EnsureFolder();
@@ -173,6 +183,10 @@ internal sealed partial class ProfileStore
 			{
 				_DeviceRevisions[name] = _DeviceRevisions.GetValueOrDefault(name, 1) + 1;
 				changed.Add(name);
+				if (IsLibrary(name))
+				{
+					KeepLibrary(before.GetValueOrDefault(name), isLost: now.GetValueOrDefault(name) is not { } text || !IsReadableLibrary(text));
+				}
 			}
 		}
 
@@ -210,8 +224,6 @@ internal sealed partial class ProfileStore
 
 		return files;
 	}
-
-	private static bool IsDeviceFile(string path) => IsDeviceText(SafeRead.Text(path));
 
 	private static bool IsDeviceText(string text)
 	{

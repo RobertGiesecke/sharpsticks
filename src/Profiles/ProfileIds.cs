@@ -19,4 +19,24 @@ internal static class ControlNames
 		Enum.TryParse(name, ignoreCase: true, out axis)
 		&& string.Equals(axis.ToStringFast(), name, StringComparison.OrdinalIgnoreCase);
 
+	public static string Of(Axis axis) => axis.ToStringFast().ToLowerInvariant();
+
+	public static bool TryParseMouseAxis(string name, out MouseAxis axis)
+	{
+		(axis, var isKnown) = name switch
+		{
+			"x" => (MouseAxis.X, true),
+			"y" => (MouseAxis.Y, true),
+			"wheel" => (MouseAxis.Wheel, true),
+			_ => (default, false),
+		};
+		return isKnown;
+	}
+
+	public static string Of(MouseAxis axis) => axis switch
+	{
+		MouseAxis.X => "x",
+		MouseAxis.Y => "y",
+		_ => "wheel",
+	};
 }

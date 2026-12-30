@@ -203,7 +203,6 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 	internal void DisposeWithoutDevices()
 	{
 		_Macros?.Dispose();
-		_LastReportedReadFailure.Dispose();
 		_Mouse?.Dispose();
 		_Keyboard?.Dispose();
 		foreach (var slot in _ConditionSlots)
@@ -250,7 +249,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 			if (_AreWaitHandlesStale)
 			{
 				// A device came or went in the last frame. While paused nobody waits for a device, so nothing changes there.
-				waitHandles = WaitHandles(cancellationToken);
+				waitHandles = TakeWaitHandles(cancellationToken);
 				cancelIndex = waitHandles.Length - 1;
 			}
 

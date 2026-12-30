@@ -1,5 +1,4 @@
 using System.Collections.Immutable;
-using System.Globalization;
 using SharpSticks.InputAbstractions;
 using SharpSticks.Profiles;
 
@@ -8,7 +7,7 @@ namespace SharpSticks.Tests.EditorPages;
 /// <summary>The app's live values of axes, as they are while a profile doesn't run and its inputs are only watched. A test says where each axis is.</summary>
 internal sealed class LiveInputs(IProfileStore store) : IProfileTelemetry
 {
-	private sealed record Subscriber(string ProfileId, Action<string> Send, bool Controls);
+	private sealed record Subscriber(string ProfileId, TelemetrySink Send, bool Controls);
 
 	private readonly Dictionary<object, Subscriber> _Subscribers = new(ReferenceEqualityComparer.Instance);
 	private readonly SortedDictionary<(string Device, Axis Axis), double> _Values = [];
@@ -26,9 +25,9 @@ internal sealed class LiveInputs(IProfileStore store) : IProfileTelemetry
 		}
 	}
 
-	public void Subscribe(object receiver, string profileId, ImmutableArray<string> routes, int maxHz, Action<string> send, bool controls = false)
+	public void Subscribe(object receiver, string profileId, ImmutableArray<string> routes, int maxHz, Action<string> send, TelemetrySink sendLive, bool controls = false)
 	{
-		_Subscribers[receiver] = new(profileId, send, controls);
+		_Subscribers[receiver] = new(profileId, sendLive, controls);
 		if (controls)
 		{
 			Send(_Subscribers[receiver], true);
@@ -39,9 +38,11 @@ internal sealed class LiveInputs(IProfileStore store) : IProfileTelemetry
 
 	private void Send(Subscriber to, bool isFull)
 	{
-		var devices = _Values.GroupBy(static entry => entry.Key.Device).Select(static device =>
-			$$"""{ "device": "{{device.Key}}", "available": true, "axes": [{{string.Join(", ", device.Select(static entry =>
-				string.Create(CultureInfo.InvariantCulture, $$"""{ "axis": "{{entry.Key.Axis.ToString().ToLowerInvariant()}}", "raw": {{(int)((entry.Value + 1.0) * 1000.0)}}, "rawMin": 0, "rawMax": 2000 }""")))}}], "buttons": [] }""");
-		to.Send($$"""{ "type": "controls", "source": "watch", "revision": {{store.Revision(to.ProfileId)}}, "t": 0, "full": {{(isFull ? "true" : "false")}}, "devices": [{{string.Join(", ", devices)}}] }""");
+		var layout = new LiveLayout
+		{
+			Number = 1, Profile = to.ProfileId, Revision = store.Revision(to.ProfileId), IsWatch = true,
+			Devices = [.._Values.Keys.GroupBy(static key => key.Device).Select(static device => new LiveDevice(device.Key, [..device.Select(static key => key.Axis)], [], []))],
+		};
+		to.Send.SendControls(layout, isFull, entry => new(true, (int)((_Values[(layout.Devices[entry.Group].Id, (Axis)entry.Number)] + 1.0) * 1000.0), 0, 2000));
 	}
 }

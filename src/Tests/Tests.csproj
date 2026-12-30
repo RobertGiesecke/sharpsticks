@@ -19,7 +19,7 @@
 
     <!-- The parts of the tray app that need neither a window nor native calls. The app itself is a program and can't be referenced. -->
     <ItemGroup>
-        <Compile Include="..\App\ProfileCatalog.cs;..\App\ProfileStore.cs;..\App\ProfileStore.Branches.cs;..\App\ProfileStore.Places.cs;..\App\ProfileStore.DeviceFiles.cs;..\App\SafeWrite.cs;..\App\ScriptImporter.cs;..\App\ScriptImportProcess.cs;..\App\ScriptUpdate.cs" LinkBase="App" />
+        <Compile Include="..\App\ProfileCatalog.cs;..\App\ProfileStore.cs;..\App\ProfileStore.Branches.cs;..\App\ProfileStore.Places.cs;..\App\ProfileStore.DeviceFiles.cs;..\App\ProfileStore.Copies.cs;..\App\SafeWrite.cs;..\App\ScriptImporter.cs;..\App\ScriptImportProcess.cs;..\App\ScriptUpdate.cs" LinkBase="App" />
     </ItemGroup>
 
     <ItemGroup>
@@ -41,6 +41,7 @@
         <ProjectReference Include="..\Generators.CustomTypes\Generators.CustomTypes.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="true" />
         <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="5.12.0" />
         <Compile Include="..\Generators\AxisFallbacks.cs;..\Generators\TypedHats.cs" LinkBase="Generators" />
+        <Compile Include="..\DirectInput\ReadFailureText.cs" LinkBase="DirectInput" />
         <EmbeddedResource Include="..\Generators\included-files\GenerateDeviceInfosAttribute.cs" LogicalName="GenerateDeviceInfosAttribute.cs" />
     </ItemGroup>
 
@@ -48,7 +49,8 @@
     <ItemGroup>
         <Compile Include="..\App\RunnerMessage.cs" Link="App\RunnerMessage.cs" />
         <Compile Include="..\App\RunnerTelemetry.cs" Link="App\RunnerTelemetry.cs" />
-        <Compile Include="..\App\RunnerLoop.cs;..\App\RunnerProcess.cs;..\App\ProfileSupervisor.cs;..\App\ProfileWatcher.cs" LinkBase="App" />
+        <Compile Include="..\App\RunnerFrames.cs" LinkBase="App" />
+        <Compile Include="..\App\RunnerLoop.cs;..\App\RunnerProcess.cs;..\App\ProfileSupervisor.cs;..\App\ProfileWatcher.cs;..\App\RunningOutputs.cs" LinkBase="App" />
         <Compile Include="..\App\ListenProcess.cs;..\App\SimulatedListener.cs;..\App\SimulatedTelemetry.cs;..\App\SimulatedPlugs.cs" LinkBase="App" />
         <Compile Include="..\App\IProfileRuns.cs;..\App\ProfileAutomation.cs;..\App\ProgramWatch.cs;..\App\AppSettings.cs;..\App\TerminalMenu.cs;..\App\ProfileFolder.cs;..\App\AutostartEntry.cs;..\App\RunningEditorFile.cs" LinkBase="App" />
     </ItemGroup>
@@ -65,7 +67,7 @@
     <ItemGroup>
         <Compile Include="..\App\SimulatedBuilds*.cs;..\App\HostSettings.cs;..\App\EditorAddress.cs" LinkBase="App" />
         <Compile Include="..\App\CustomBuilds*.cs;..\App\HostBuilder.cs;..\App\HostProject.cs;..\App\HostProxy.cs;..\App\HostWire.cs;..\App\HostFiles\*.cs" LinkBase="App" />
-        <EmbeddedResource Include="..\App\HostFiles\*.cs;..\App\ConsoleRunnerHost.cs;..\App\HostWire.cs;..\App\RunnerLoop.cs;..\App\RunnerMessage.cs;..\App\RunnerProcess.cs;..\App\RunnerTelemetry.cs"
+        <EmbeddedResource Include="..\App\HostFiles\*.cs;..\App\ConsoleRunnerHost.cs;..\App\HostWire.cs;..\App\RunnerFrames.cs;..\App\RunnerLoop.cs;..\App\RunnerMessage.cs;..\App\RunnerProcess.cs;..\App\RunnerTelemetry.cs"
                           LogicalName="HostFiles/%(Filename)%(Extension)" />
     </ItemGroup>
 
@@ -75,7 +77,7 @@
     </ItemGroup>
 
     <ItemGroup>
-        <Compile Include="..\App\PictureFiles.cs;..\App\EditorServer.cs;..\App\TrayEditor.cs;..\App\StartLink.cs" LinkBase="App" />
+        <Compile Include="..\App\PictureFiles.cs;..\App\EditorServer.cs;..\App\EditorOutbox.cs;..\App\TrayEditor.cs;..\App\StartLink.cs" LinkBase="App" />
     </ItemGroup>
 
 </Project>

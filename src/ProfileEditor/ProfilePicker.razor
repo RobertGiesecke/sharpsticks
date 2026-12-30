@@ -434,7 +434,7 @@
 					?
 					[
 						.._Update is { Version: var version }
-							? [new($"Update the script to SharpSticks {version} and import", ScriptName, () => RunScriptAsync(version), IsNew: true)]
+							? [new($"Write SharpSticks {version} into {ScriptName}", "to see and correct these errors in your code editor", () => RunScriptAsync(version), IsNew: true)]
 							: (List<Row>)[],
 						new($"Import “{path}”", "C# script, needs the .NET SDK", () => ConfirmAsync(path), IsNew: true),
 					]

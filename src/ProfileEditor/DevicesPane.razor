@@ -1,4 +1,5 @@
 @* The Devices tab: the devices of the profile, what else is connected, and the virtual devices. The details are in DevicesDetails. *@
+@using System.Globalization
 @using System.Text.Json
 @using Microsoft.JSInterop
 @inject IJSRuntime Js
@@ -20,9 +21,21 @@
 @if (IsLibraryMissing)
 {
 	<div class="dv-missing" id="library-missing">
-		<span>The device library of this PC is missing, and with it the devices of this profile. Put @DeviceLibrary.FileName back into the folder of the profiles, or make a new library and say which device is which.</span>
+		<span title="@(_Asks is null ? WhyUnreadable : null)">@(_Asks is { } about ? $"The device library becomes what it was {(IsToday(about) ? null : "on ")}{TimeOf(about)}, for all profiles on this PC. What was changed in it after that is not in the copy." : WhatIsMissing)</span>
 		<div class="dv-buttons">
-			<button class="b" id="library-make" data-action="Make a new device library" disabled="@_IsMaking" title="The new library is empty. The routes of this profile stay, and each device waits for you to assign it." @onclick="MakeLibraryAsync">Make a new library</button>
+			@if (_Asks is { } asked)
+			{
+				<button class="b on" id="library-copy-yes" @key="1" data-action="" disabled="@_IsMaking" title="You can undo this." @onclick="() => UseCopyAsync(asked)">Use this copy</button>
+				<button class="q" id="library-copy-no" @key="2" data-action="" title="Change nothing." @onclick="() => Ask(null)">Cancel</button>
+			}
+			else if (Copy is { } copy)
+			{
+				<button class="b on" id="library-copy" @key="3" data-action="Use the copy of the device library…" disabled="@_IsMaking" title="The app keeps a copy of the library before its first change of a day, and when it is lost." @onclick="() => Ask(copy)">Use the copy from @TimeOf(copy)</button>
+			}
+			@if (_Asks is null && CanMakeLibrary)
+			{
+				<button class="b" id="library-make" @key="4" data-action="Make a new device library" disabled="@_IsMaking" title="The new library is empty. The routes of this profile stay, and each device waits for you to assign it." @onclick="() => RenewAsync(() => LibraryEdits.MakeLibraryAsync(Host!, replacesBroken: true))">Make a new library</button>
+			}
 		</div>
 		@if (_WhyNoLibrary is { } why)
 		{
@@ -112,18 +125,95 @@
 	private string? _WhyNoLibrary;
 
 	/// <summary>
-	/// Not for a shared file of before: a new library doesn't take its place. A profile that says nothing about its devices
-	/// has all of the file, and an empty one would be worse than none.
+	/// The library is gone or can't be read, and something can be done here. Not for a shared file of before: neither a copy nor
+	/// a new library takes its place.
 	/// </summary>
-	private bool IsLibraryMissing => Host is not null && Work.Document is { DeviceFile: { } name, Devices: null, Followed.Own: not null }
-		&& string.Equals(name, DeviceLibrary.FileName, StringComparison.OrdinalIgnoreCase) && SharedDevices.Current.Find(name) is null or { IsGone: true };
+	private bool IsLibraryMissing => Host is not null && Work.Document is { DeviceFile: { } name, Devices: null }
+		&& string.Equals(name, DeviceLibrary.FileName, StringComparison.OrdinalIgnoreCase)
+		&& SharedDevices.Current.Find(name) is not { Document: not null } && (Copy is not null || CanMakeLibrary);
 
-	private async Task MakeLibraryAsync()
+	private static StoredVersion? Copy => SharedDevices.Current.LibraryCopy;
+	private static string? WhyUnreadable => SharedDevices.Current.Find(DeviceLibrary.FileName)?.Failure;
+
+	/// <summary>
+	/// A profile that says nothing about its devices has all of the file, and an empty one would be worse than none. One that
+	/// can't be read is for the user to repair as long as there is no copy.
+	/// </summary>
+	private bool CanMakeLibrary => Work.Document.Followed?.Own is not null && (WhyUnreadable is null || Copy is not null);
+
+	/// <summary>What .NET says about JSON is about its own types. Only the line in it helps somebody, and the tooltip has the rest.</summary>
+	private static string ShortReason(string why)
+	{
+		const string Line = "LineNumber: ";
+		return why.IndexOf(Line, StringComparison.Ordinal) is >= 0 and var at
+			&& int.TryParse(why[(at + Line.Length)..].Split(' ')[0], CultureInfo.InvariantCulture, out var line)
+				? $"something is wrong in line {line + 1} of {DeviceLibrary.FileName}"
+				: why.TrimEnd('.');
+	}
+
+	private string WhatIsMissing
+	{
+		get
+		{
+			var start = WhyUnreadable is { } why
+				? $"The device library of this PC can’t be read, and with it the devices of this profile: {ShortReason(why)}. The file is kept in the folder library-copies when you replace it."
+				: "The device library of this PC is missing, and with it the devices of this profile.";
+			return Copy is null ? $"{start} Put {DeviceLibrary.FileName} back into the folder of the profiles, or make a new library and say which device is which."
+				: CanMakeLibrary ? $"{start} Use the last copy of it, or make a new library and say which device is which."
+				: $"{start} Use the last copy of it, or put {DeviceLibrary.FileName} back into the folder of the profiles.";
+		}
+	}
+
+	/// <summary>The copy that the user is asked about first, because it is for all profiles.</summary>
+	private StoredVersion? _Asks;
+
+	private string? _FocusNext;
+
+	private static bool IsToday(StoredVersion copy) => copy.SavedAt.LocalDateTime.Date == DateTime.Today;
+	private static string TimeOf(StoredVersion copy) => TimeText.WithinText(copy.SavedAt.LocalDateTime, DateTime.Now);
+
+	private void Ask(StoredVersion? copy) => (_Asks, _FocusNext, _WhyNoLibrary) = (copy, copy is null ? "library-copy" : "library-copy-yes", null);
+
+	private async Task UseCopyAsync(StoredVersion copy)
+	{
+		Func<Task<string?>>? takeBack = null;
+		await RenewAsync(async () =>
+		{
+			(var failure, takeBack) = await LibraryEdits.UseCopyAsync(Host!, copy);
+			return failure;
+		});
+		(_Asks, _FocusNext) = (null, _WhyNoLibrary is null ? "devices-list" : "library-copy");
+		if (takeBack is null)
+		{
+			return;
+		}
+
+		// The notice outlives this tab.
+		var (notices, follow) = (Notices, OnLibraryMade);
+		notices.Show(NoticeKind.Ask, $"The device library is now the copy from {TimeOf(copy)}.", CopyNotice, new NoticeAction("Undo", "Put the device library back as it was before.", async () =>
+		{
+			if (await takeBack() is { } failure)
+			{
+				notices.Show(NoticeKind.Bad, failure, CopyNotice);
+				return;
+			}
+
+			notices.Dismiss(CopyNotice);
+			await follow.InvokeAsync();
+		}) { Name = "Undo the copy of the device library" });
+	}
+
+	private const string CopyNotice = "libraryCopy";
+
+	[CascadingParameter] public Notices Notices { get; set; } = null!;
+
+	/// <param name="renew">Says why it didn't work.</param>
+	private async Task RenewAsync(Func<Task<string?>> renew)
 	{
 		_IsMaking = true;
 		try
 		{
-			_WhyNoLibrary = await LibraryEdits.MakeLibraryAsync(Host!);
+			_WhyNoLibrary = await renew();
 			if (_WhyNoLibrary is null)
 			{
 				await OnLibraryMade.InvokeAsync();
@@ -173,6 +263,7 @@
 			_View.Changed += OnViewChanged;
 			_Filter = string.Empty;
 			_Revealed = null;
+			_Asks = null;
 		}
 
 		Filter();
@@ -184,6 +275,13 @@
 
 	protected override async Task OnAfterRenderAsync(bool firstRender)
 	{
+		if (_FocusNext is { } next)
+		{
+			// The button that was pressed is gone.
+			_FocusNext = null;
+			ModeDom.Focus(Js, next);
+		}
+
 		if (_Selected?.Key is { } key && key != _Revealed)
 		{
 			_Revealed = key;

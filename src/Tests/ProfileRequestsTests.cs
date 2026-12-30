@@ -26,7 +26,7 @@ public sealed class ProfileRequestsTests : IDisposable
 	private EditorSession Session(IScriptImporter? scripts = null, Action<string>? push = null)
 	{
 		var session = new EditorSession(_Store, "secret") { Services = new() { Scripts = scripts }, Push = push };
-		session.Handle("""{ "type": "hello", "id": 1, "protocol": 1, "token": "secret" }""");
+		session.Handle(EditorHello.Text);
 		return session;
 	}
 
@@ -198,7 +198,7 @@ public sealed class ProfileRequestsTests : IDisposable
 		var broken = Json(ButtonRoute + """, { "kind": "unsupported", "id": "u", "layer": "main", "description": "MouseAssist" }""");
 		var control = new Control();
 		using var session = new EditorSession(_Store, "secret", control);
-		session.Handle("""{ "type": "hello", "id": 1, "protocol": 1, "token": "secret" }""");
+		session.Handle(EditorHello.Text);
 
 		var reply = Ask(session, "profile.import", ("text", broken));
 

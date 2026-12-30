@@ -40,7 +40,7 @@ public sealed class EditorSyncTests : IDisposable
 		public Page(IProfileStore store, EditorServices services)
 		{
 			Session = new(store, "secret") { Services = services, Push = text => _Events.Add(JsonElement.Parse(text)) };
-			Session.Handle("""{ "type": "hello", "id": 1, "protocol": 1, "token": "secret" }""");
+			Session.Handle(EditorHello.Text);
 		}
 
 		public EditorSession Session { get; }

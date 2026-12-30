@@ -335,7 +335,19 @@ internal sealed class ProfileWatcher : IAsyncDisposable
 						continue;
 					}
 
-					obstacle = _Failures.TryGetValue(profileId, out var failure) ? failure.Obstacle : new(WatchObstacleKind.Limit);
+					if (_Failures.TryGetValue(profileId, out var failure))
+					{
+						obstacle = failure.Obstacle;
+					}
+					else if (wanted.Length >= Limit)
+					{
+						obstacle = new(WatchObstacleKind.Limit);
+					}
+					else
+					{
+						// Somebody has just asked to try again, and the loop goes on at once.
+						continue;
+					}
 				}
 
 				_Telemetry.Report(profileId, obstacle);

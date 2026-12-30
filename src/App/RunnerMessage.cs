@@ -26,10 +26,6 @@ internal enum RunnerStatus
 	Released,
 }
 
-/// <summary>
-/// One status line from a profile's process to <c>ProfileSupervisor</c>. The lines between them are
-/// messages for the editor, see <see cref="TelemetryWatch.IsForEditor"/>.
-/// </summary>
 /// <summary>What whoever started a profile tells it while it runs.</summary>
 /// <param name="IsPaused">Its program is not in front.</param>
 /// <param name="HoldsInputBack">It runs only because its editor is in front.</param>
@@ -58,6 +54,7 @@ internal readonly record struct RunSteering(bool IsPaused, bool HoldsInputBack)
 	}
 }
 
+/// <summary>What a profile's process says about itself to <c>ProfileSupervisor</c>, in a frame of its own.</summary>
 internal sealed record RunnerMessage(RunnerStatus Status, string? Text = null)
 {
 	/// <summary>Ends the profile. The other lines in this direction are <see cref="TelemetryWatch"/>.</summary>
@@ -97,13 +94,12 @@ internal sealed record RunnerMessage(RunnerStatus Status, string? Text = null)
 	/// What a running profile says about its devices, as the message for the editor that it is (library design,
 	/// section 6b): <c>device.disconnected</c>, <c>device.reconnected</c> or <c>device.needsChoice</c>.
 	/// </summary>
-	public static string DeviceLine(ProfileDeviceEvent change)
+	public static string DeviceEvent(ProfileDeviceEvent change)
 	{
 		using var buffer = new MemoryStream();
 		using (var json = new Utf8JsonWriter(buffer))
 		{
 			json.WriteStartObject();
-			// First, as TelemetryWatch.IsForEditor expects it.
 			json.WriteString("type", change.Kind switch
 			{
 				DeviceEventKind.Lost => DeviceDisconnected,
@@ -156,9 +152,6 @@ internal sealed record RunnerMessage(RunnerStatus Status, string? Text = null)
 	public const string DeviceReconnected = "device.reconnected";
 	public const string DeviceNeedsChoice = "device.needsChoice";
 
-	/// <summary>Whether a line for the editor is one of <see cref="DeviceLine"/>.</summary>
-	public static bool IsAboutDevice(string line) => line.StartsWith("{\"type\":\"device.", StringComparison.Ordinal);
-
 	/// <summary>
 	/// Starts a line that gives a curve of the running profile other numbers: the rest of it is the JSON of
 	/// <see cref="CurveTune"/>. The first one makes the process build the profile for it, as after <see cref="ReloadCommand"/>.
@@ -197,13 +190,14 @@ internal sealed record RunnerMessage(RunnerStatus Status, string? Text = null)
 		}
 	}
 
-	public string ToLine() => JsonSerializer.Serialize(this, RunnerMessageContext.Default.RunnerMessage);
+	public byte[] ToContent() => JsonSerializer.SerializeToUtf8Bytes(this, RunnerMessageContext.Default.RunnerMessage);
 
-	public static RunnerMessage? FromLine(string line)
+	/// <summary>Null for something else.</summary>
+	public static RunnerMessage? FromContent(ReadOnlySpan<byte> content)
 	{
 		try
 		{
-			return JsonSerializer.Deserialize(line, RunnerMessageContext.Default.RunnerMessage);
+			return JsonSerializer.Deserialize(content, RunnerMessageContext.Default.RunnerMessage);
 		}
 		catch (JsonException)
 		{

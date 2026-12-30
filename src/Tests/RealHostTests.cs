@@ -255,6 +255,123 @@ public sealed class RealHostTests(ITestOutputHelper log) : IDisposable
 		static string[] Files(string folder) => [..Directory.EnumerateFileSystemEntries(folder, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal)];
 	}
 
+	/// <summary>
+	/// The app imports a script by building it with SharpSticks.ScriptExport in place of SharpSticks.Editor. The script itself
+	/// never has the export: it says so instead of starting its profile, also after an import.
+	/// </summary>
+	[Fact]
+	public async Task AScript_IsImportedWithTheOtherLibrary_AndKeepsItsOwn()
+	{
+		Assert.SkipUnless(Environment.GetEnvironmentVariable("SHARPSTICKS_TEST_HOST") == "1", "Set SHARPSTICKS_TEST_HOST to 1 to build real programs.");
+		Environment.SetEnvironmentVariable("NUGET_PACKAGES", NuGetCache);
+		var processes = new ScriptProcessRunner();
+		var dotnet = processes.FindDotnet()!;
+		await PackAsync(processes, dotnet);
+
+		var folder = Directory.CreateDirectory(Path.Combine(_Home, "published")).FullName;
+		var name = $"fake-{Guid.NewGuid():N}"[..12];
+		var script = Path.Combine(folder, name + ".cs");
+		var code = Program.Replace("return SharpSticks.App.HostMain.Run<TestInput, TestOutput>(args, static () => CustomTypes.All);",
+			"""
+			SharpSticks.Console.ConsoleExtensions<TestInput, TestOutput>.BuildAndRunAsConsole(new()
+			{
+				Name = "Fake devices",
+				Routes = [new AxisBinding(0, Axis.X).RouteTo(new OutputAxisBinding(1, Axis.X), modifier: new Half())],
+				CustomTypes = CustomTypes.All,
+			});
+			""") +
+			"""
+
+			[DeriveConfig("script.half")]
+			internal sealed record Half : IAxisModifier
+			{
+				public void FillDevices(ICollection<int> deviceIds)
+				{
+				}
+
+				public IRuntimeAxisModifier CreateModifierRuntimeContext<TInputDevice>(IRuntimeContext<TInputDevice> context)
+					where TInputDevice : JoystickDevice => new Runtime();
+
+				private sealed class Runtime : IRuntimeAxisModifier
+				{
+					public double Apply(double input, InputFrame frame, ApplyMode applyMode = ApplyMode.Update) => input * 0.5;
+				}
+			}
+
+			""";
+		await File.WriteAllTextAsync(script, $"#:property RestoreAdditionalProjectSources={PackageFolder}\n{ScriptPackages.Line("SharpSticks.Editor", Version)}\n{code}");
+
+		// The user has built it, and everything of that build is the same after an import.
+		await RefusesAsync(dotnet, "run", script, "--", "export");
+		var own = OperatingSystem.IsWindows() ? Path.GetTempPath() : Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+		var built = Assert.Single(Directory.GetDirectories(Path.Combine(own, "dotnet", "runfile"), name + "-*"));
+		var before = Files(built, folder);
+		await ImportAsync();
+		Assert.Equal(before, Files(built, folder));
+		await RefusesAsync(dotnet, "run", script, "--", "export");
+		await RefusesAsync(dotnet, "run", "--no-build", script, "--", "export");
+
+		var program = await PublishAsync();
+		await RefusesAsync(program, "export", "-");
+		log.WriteLine($"A published script: {new FileInfo(program).Length:N0} bytes");
+
+		// Old versions, and the library as a project. Neither is ever restored or built.
+		foreach (var old in (string[])
+		         [
+			         "#:package SharpSticks.Editor@0.1.0-preview.3\n#:package SharpSticks.OutputAbstractions@0.1.0-preview.3\n",
+			         $"#:project {Path.Combine(RepositoryFolder.Path, "src", "Editor", "Editor.csproj")}\n",
+		         ])
+		{
+			await File.WriteAllTextAsync(script, old + code);
+			await ImportAsync();
+			Assert.Equal(old + code, await File.ReadAllTextAsync(script));
+		}
+
+		// Something brings the library back that could start the profile.
+		await File.WriteAllTextAsync(Path.Combine(folder, "Directory.Build.targets"),
+			$"""<Project><ItemGroup><PackageReference Include="SharpSticks.Console" Version="{Version}" ExcludeAssets="compile;build;buildTransitive"/></ItemGroup></Project>""");
+		var refused = await Assert.ThrowsAsync<ProfileException>(ImportAsync);
+		log.WriteLine(refused.Message);
+		Assert.Equal("script.library", refused.Problems[0].Code);
+
+		async Task ImportAsync()
+		{
+			var since = Stopwatch.GetTimestamp();
+			var text = await new ScriptImporter(processes, new(NuGetCache, Version) { FolderOf = Packages.FolderOf })
+				.ExportAsync(script, null, static (_, _) => { }, CancellationToken.None).WaitAsync(_Patience);
+			log.WriteLine($"An import: {Stopwatch.GetElapsedTime(since).TotalSeconds:0.0} s");
+			var document = ProfileJson.Parse(text);
+			Assert.Equal("Fake devices", document.Name);
+			Assert.Equal("script.half", Assert.IsType<CustomModifierDto>(Assert.IsType<AxisRouteDto>(Assert.Single(document.Routes!.Value)).Modifier).Type);
+		}
+
+		// Stopped if it starts its profile all the same.
+		async Task RefusesAsync(string file, params ImmutableArray<string> arguments)
+		{
+			var result = await processes.RunAsync(new() { File = file, Arguments = arguments, Folder = folder, Timeout = _Patience, StopWhen = ScriptImporter.IsRunningMessage }, CancellationToken.None);
+			Assert.Equal((ScriptProcessEnd.Exited, 1), (result.End, result.ExitCode));
+			Assert.Contains("This program can't export its setup. Import the script in the SharpSticks editor.", result.Errors);
+			Assert.False(File.Exists(Path.Combine(_Home, "output.txt")));
+		}
+
+		async Task<string> PublishAsync()
+		{
+			var target = Path.Combine(_Home, "program");
+			var result = await processes.RunAsync(new()
+			{
+				File = dotnet, Folder = folder, Timeout = _Patience, Arguments = ["publish", script, "--nologo", "-tl:off", "-p:UseSharedCompilation=false", "-o", target],
+			}, CancellationToken.None);
+			Assert.True(result.ExitCode == 0, string.Join(Environment.NewLine, result.Output.TakeLast(15)));
+			return Path.Combine(target, name + (OperatingSystem.IsWindows() ? ".exe" : string.Empty));
+		}
+
+		static string[] Files(params string[] folders) =>
+		[
+			..folders.SelectMany(static folder => new DirectoryInfo(folder).EnumerateFiles("*", SearchOption.AllDirectories))
+				.Select(static file => $"{file.FullName} {file.Length} {file.LastWriteTimeUtc:O}").Order(StringComparer.Ordinal),
+		];
+	}
+
 	private static LoadedProfile Uses(string type, params ImmutableArray<PackageDto> packages) => LoadedProfile.FromDocument(
 		ProfileJson.Parse(Json(AxisRoute(extra: $$""", "modifier": { "kind": "custom", "type": "{{type}}", "package": "{{packages[0].Id}}", "values": {} }"""))) with { Packages = packages });
 
@@ -608,20 +725,27 @@ public sealed class RealHostTests(ITestOutputHelper log) : IDisposable
 		[
 			"Shared", "InputSynthesis", "InputAbstractions", "OutputAbstractions", "Config", "Profiles", "Generators",
 			"InputSynthesis.Windows", "InputSynthesis.Linux", "LinuxNative", "LinuxInput", "LinuxOutput", "DirectInput", "VJoy",
-			"PlatformInput", "PlatformOutput", "PlatformDefaults",
+			"PlatformInput", "PlatformOutput", "PlatformDefaults", "Console", "Editor", "ScriptExport",
 		];
 		Directory.CreateDirectory(PackageFolder);
 		foreach (var name in projects)
 		{
-			var result = await processes.RunAsync(new()
+			var project = Path.Combine(RepositoryFolder.Path, "src", name, name + ".csproj");
+			if (name is "Console" or "Editor" or "ScriptExport")
 			{
-				File = dotnet, Folder = RepositoryFolder.Path, Timeout = _Patience,
-				Arguments =
-				[
-					"pack", Path.Combine(RepositoryFolder.Path, "src", name, name + ".csproj"), "-c", "Release", "--nologo", "-v:q", "-tl:off", "-nodeReuse:false",
-					"-p:UseSharedCompilation=false", $"-p:MinVerVersionOverride={Version}", "--artifacts-path", Path.Combine(_Home, "artifacts"), "-o", PackageFolder,
-				],
-			}, CancellationToken.None);
+				// Its global usings come from a file that a build writes, for the next one. A new checkout doesn't have it, and another one can have an old one.
+				await RunAsync(name, "msbuild", project, "-restore", "-t:GenerateBuildTransitiveProps", "-p:TargetFramework=net11.0", "-p:BuildProjectReferences=false",
+					"-p:Configuration=Release", "-nologo", "-v:q", "-tl:off", "-nodeReuse:false", $"-p:ArtifactsPath={Path.Combine(_Home, "artifacts")}");
+			}
+
+			// One at a time: the two frameworks of a project write the same props file.
+			await RunAsync(name, "pack", project, "-c", "Release", "--nologo", "-v:q", "-tl:off", "-nodeReuse:false", "-m:1",
+				"-p:UseSharedCompilation=false", $"-p:MinVerVersionOverride={Version}", "--artifacts-path", Path.Combine(_Home, "artifacts"), "-o", PackageFolder);
+		}
+
+		async Task RunAsync(string name, params ImmutableArray<string> arguments)
+		{
+			var result = await processes.RunAsync(new() { File = dotnet, Folder = RepositoryFolder.Path, Timeout = _Patience, Arguments = arguments }, CancellationToken.None);
 			Assert.True(result.ExitCode == 0, name + Environment.NewLine + string.Join(Environment.NewLine, result.Output.TakeLast(15)));
 		}
 	}

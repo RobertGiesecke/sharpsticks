@@ -36,7 +36,7 @@ public sealed class SimulatedBuildTests : IDisposable
 		var store = new ProfileStore(new(Path.Combine(_Home, "profiles")), static () => null) { GlobalsOf = _Builds.GlobalsOf };
 		store.Create("Test", Json(routes ?? AxisRoute()));
 		var session = new EditorSession(store, "secret", null) { Services = new() { Custom = _Builds.Code, Builds = _Builds, Feed = _Builds }, Answer = _Answers.Add };
-		session.Handle("""{ "type": "hello", "id": 1, "protocol": 1, "token": "secret" }""");
+		session.Handle(EditorHello.Text);
 		return session;
 	}
 

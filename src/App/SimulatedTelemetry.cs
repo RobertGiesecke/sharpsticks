@@ -1,9 +1,8 @@
-using System.Buffers;
 using System.Diagnostics;
 using System.Globalization;
-using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using SharpSticks.InputSynthesis.Keyboard;
 using SharpSticks.InputSynthesis.Mouse;
 
 namespace SharpSticks.App;
@@ -24,6 +23,7 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 	private readonly Lock _Gate = new();
 	private readonly Dictionary<object, CancellationTokenSource> _Running = new(ReferenceEqualityComparer.Instance);
 	private readonly Stopwatch _Clock = Stopwatch.StartNew();
+	private uint _LastNumber;
 
 	/// <summary>Whether the values are those of a profile that runs, see <c>SimulatedRun</c>.</summary>
 	public static bool SimulatesRun => Environment.GetEnvironmentVariable(Variable) is "1" or "blend";
@@ -76,7 +76,7 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 	/// <summary>The real source doesn't send the position of a blended curve yet, so this one only does when asked with "blend".</summary>
 	private bool SendsBlend { get; init; }
 
-	public void Subscribe(object receiver, string profileId, ImmutableArray<string> routes, int maxHz, Action<string> send, bool controls = false)
+	public void Subscribe(object receiver, string profileId, ImmutableArray<string> routes, int maxHz, Action<string> send, TelemetrySink sendLive, bool controls = false)
 	{
 		// The browser checks read this to see what the page asks for.
 		Console.Error.WriteLine($"telemetry.subscribe {profileId} {maxHz} Hz, {(controls ? "controls, " : null)}{routes.Length} routes: {string.Join(' ', routes)}");
@@ -99,7 +99,8 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 			_Running[receiver] = stop;
 		}
 
-		_ = Task.Run(() => SendAsync(profileId, routes, maxHz, controls, send, stop.Token));
+		var number = Interlocked.Increment(ref _LastNumber);
+		_ = Task.Run(() => SendAsync(number, profileId, routes, maxHz, controls, sendLive, stop.Token));
 	}
 
 	public void Unsubscribe(object receiver)
@@ -130,13 +131,17 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 		}
 	}
 
-	private async Task SendAsync(string profileId, ImmutableArray<string> routes, int maxHz, bool controls, Action<string> send, CancellationToken stop)
+	private async Task SendAsync(uint number, string profileId, ImmutableArray<string> routes, int maxHz, bool controls, TelemetrySink send, CancellationToken stop)
 	{
 		Simulation? simulation = null;
+		LiveLayout? layout = null;
 		var revision = 0;
-		string? layer = null;
-		var sent = new Dictionary<string, Sample>();
-		var sentControls = new Dictionary<SimulatedControl, int>();
+		int? layer = null;
+		var writer = new LiveMessageWriter();
+		var isFull = true;
+		// By their places in the layout.
+		Sample[] sent = [];
+		int[] sentControls = [];
 		using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1.0 / maxHz));
 		try
 		{
@@ -146,20 +151,24 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 				{
 					revision = RevisionOf(profileId);
 					simulation = Read(profileId);
-					sent.Clear();
-					sentControls.Clear();
 					if (simulation is null)
 					{
 						return;
 					}
+
+					layout = simulation.Describe(number, profileId, revision, routes, controls);
+					(sent, sentControls, isFull, layer) = (new Sample[layout.Routes.Length], new int[layout.Entries.Length], true, null);
+					writer.WriteLayout(layout);
+					send(writer.Written);
 				}
 
 				var time = _Clock.Elapsed;
 				var (now, cause) = simulation.LayerAt(time.TotalSeconds);
 				var isOther = layer != now;
-				if (isOther && layer is not null)
+				if (isOther && layer is { } before)
 				{
-					send(LayerChanged(now, layer, cause));
+					writer.WriteMode(layout!, new(now, before, cause));
+					send(writer.Written);
 				}
 
 				layer = now;
@@ -170,46 +179,39 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 				}
 
 				simulation.Lose(missing ?? [], time.TotalSeconds);
-				var changed = new List<(string Id, Sample Sample)>();
-				foreach (var id in routes)
+				var hasChanged = isOther;
+				writer.BeginRoutes(layout!, isFull, time.TotalMilliseconds, now);
+				for (var place = 0; place < layout!.Routes.Length; place++)
 				{
-					if (simulation.At(id, now, time.TotalSeconds) is not { } sample)
+					if (simulation.At(layout.Routes[place].Id, now, time.TotalSeconds) is not { } sample)
 					{
 						continue;
 					}
 
 					sample = SendsBlend ? sample : sample with { Blend = null };
-					if (!sent.TryGetValue(id, out var last) || last != sample)
+					if (isFull || sent[place] != sample)
 					{
-						sent[id] = sample;
-						changed.Add((id, sample));
+						sent[place] = sample;
+						hasChanged = true;
+						Write(writer, layout, place, sample);
 					}
 				}
 
-				if (changed.Count > 0 || isOther)
+				if (hasChanged)
 				{
-					send(Telemetry(revision, time.TotalMilliseconds, now, changed));
+					send(writer.Written);
 				}
 
 				if (controls)
 				{
-					var isFull = sentControls.Count == 0;
-					var moved = new List<(SimulatedControl Control, int Value)>();
-					foreach (var control in simulation.Controls)
+					WriteControls(writer, layout, simulation, missing, time, isFull, sentControls, out var hasMoved);
+					if (hasMoved)
 					{
-						var value = control.Device is { } device && missing?.Contains(device) == true ? Unavailable : simulation.At(control, time.TotalSeconds);
-						if (!sentControls.TryGetValue(control, out var last) || last != value)
-						{
-							sentControls[control] = value;
-							moved.Add((control, value));
-						}
-					}
-
-					if (moved.Count > 0)
-					{
-						send(ControlsMessage(revision, time.TotalMilliseconds, isFull, moved));
+						send(writer.Written);
 					}
 				}
+
+				isFull = false;
 			}
 		}
 		catch (OperationCanceledException)
@@ -219,6 +221,85 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 		{
 			// Nobody waits for this task, so a mistake in here would go unnoticed.
 			Console.Error.WriteLine(exception);
+		}
+	}
+
+	private static void Write(LiveMessageWriter writer, LiveLayout layout, int place, in Sample sample)
+	{
+		writer.AddRoute(place, new()
+		{
+			Active = sample.Active,
+			Available = sample.Available,
+			Raw = (int?)sample.Raw,
+			RawMin = sample.Raw is null ? null : 0,
+			RawMax = sample.Raw is null ? null : RawMax,
+			Normalized = Rounded(sample.Normalized),
+			Scaled = Rounded(sample.Scaled),
+			Modified = Rounded(sample.Modified),
+			Output = Rounded(sample.Output),
+			Blend = Rounded(sample.Blend),
+		});
+		foreach (var name in layout.Routes[place].Parts)
+		{
+			var part = sample.First is { } first && first.Target == name ? first : sample.Second is { } second && second.Target == name ? second : default;
+			writer.AddPart(new() { Active = part.Output is not null, Scaled = Rounded(part.Scaled), Modified = Rounded(part.Modified), Output = Rounded(part.Output) });
+		}
+
+		if (!layout.Routes[place].IsMacro)
+		{
+			return;
+		}
+
+		writer.BeginHeld();
+		foreach (var target in sample.Held ?? [])
+		{
+			writer.AddHeld(target switch
+			{
+				OutputButtonTargetDto button => new(HeldControlKind.OutputButton, layout.Outputs.IndexOf(button.Output), button.Button),
+				KeyTargetDto key => new(HeldControlKind.Key, 0, key.Key.Code),
+				_ => new(HeldControlKind.MouseButton, 0, (int)((MouseButtonTargetDto)target).Button),
+			});
+		}
+	}
+
+	private static double? Rounded(double? value) => value is { } number ? Math.Round(number, 5) : null;
+
+	private static void WriteControls(LiveMessageWriter writer, LiveLayout layout, Simulation simulation, ImmutableHashSet<string>? missing, TimeSpan time, bool isFull, int[] sent,
+		out bool hasMoved)
+	{
+		hasMoved = false;
+		writer.BeginControls(layout, isFull, time.TotalMilliseconds);
+		for (var group = 0; group < layout.GroupCount; group++)
+		{
+			if (group >= layout.Devices.Length || missing?.Contains(layout.Devices[group].Id) != true)
+			{
+				writer.AddGroup(group);
+			}
+		}
+
+		for (var place = 0; place < layout.Entries.Length; place++)
+		{
+			var control = simulation.Controls[place];
+			var isLost = control.Device is { } device && missing?.Contains(device) == true;
+			var value = isLost ? Unavailable : simulation.At(control, time.TotalSeconds);
+			if (!isFull && sent[place] == value)
+			{
+				continue;
+			}
+
+			sent[place] = value;
+			hasMoved = true;
+			// A device that is pulled out has no values, as in what a real profile sends.
+			if (!isLost)
+			{
+				writer.AddControl(layout, place, value == Unavailable ? default : layout.Entries[place].Kind switch
+				{
+					RuntimeControlKind.Axis => new(true, value, 0, RawMax),
+					RuntimeControlKind.ComputedAxis => new(true, 0, Position: value / ComputedSteps),
+					RuntimeControlKind.MouseAxis or RuntimeControlKind.Hat => new(true, value),
+					_ => new(true, value != 0 ? 1 : 0),
+				});
+			}
 		}
 	}
 
@@ -244,259 +325,11 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 		}
 	}
 
-	private string ControlsMessage(int revision, double milliseconds, bool isFull, List<(SimulatedControl Control, int Value)> moved) => Write("controls", json =>
-	{
-		json.WriteNumber("revision", revision);
-		json.WriteNumber("t", Math.Round(milliseconds, 1));
-		json.WriteBoolean("full", isFull);
-		json.WriteStartArray("devices");
-		foreach (var device in moved.Where(static entry => entry.Control.Device is not null).GroupBy(static entry => entry.Control.Device))
-		{
-			json.WriteStartObject();
-			json.WriteString("device", device.Key);
-			// A device that is pulled out has no values, as in what a real profile sends.
-			json.WriteBoolean("available", device.All(static entry => entry.Value != Unavailable));
-			json.WriteStartArray("axes");
-			foreach (var (control, value) in device)
-			{
-				if (control.Axis is { } axis && value != Unavailable)
-				{
-					json.WriteStartObject();
-					json.WriteString("axis", axis.ToString().ToLowerInvariant());
-					json.WriteNumber("raw", value);
-					json.WriteNumber("rawMin", 0);
-					json.WriteNumber("rawMax", RawMax);
-					json.WriteEndObject();
-				}
-			}
-
-			json.WriteEndArray();
-			json.WriteStartArray("buttons");
-			foreach (var (control, value) in device)
-			{
-				if (control.Button is { } button && value != Unavailable)
-				{
-					json.WriteStartObject();
-					json.WriteNumber("button", button);
-					json.WriteBoolean("pressed", value != 0);
-					json.WriteEndObject();
-				}
-			}
-
-			json.WriteEndArray();
-			// As the real source: only a device that has hats says so.
-			if (device.Any(static entry => entry.Control.Hat is not null))
-			{
-				json.WriteStartArray("hats");
-				foreach (var (control, value) in device)
-				{
-					if (control.Hat is { } hat)
-					{
-						json.WriteStartObject();
-						json.WriteNumber("hat", hat);
-						json.WriteString("direction", JoystickControls.HatDirectionOf(value) is { } direction
-							? JsonNamingPolicy.CamelCase.ConvertName(direction.ToString())
-							: null);
-						json.WriteEndObject();
-					}
-				}
-
-				json.WriteEndArray();
-			}
-
-			json.WriteEndObject();
-		}
-
-		json.WriteEndArray();
-		Named("mouse", "buttons", "button", static control => control.MouseButton);
-		Named("keyboard", "keys", "key", static control => control.Key);
-		if (moved.Any(static entry => entry.Control.Computed is not null))
-		{
-			json.WriteStartArray("computed");
-			foreach (var (control, value) in moved.Where(static entry => entry.Control.Computed is not null))
-			{
-				json.WriteStartObject();
-				json.WriteString("source", control.Computed);
-				json.WriteBoolean("available", value != Unavailable);
-				if (value != Unavailable && control.IsButton)
-				{
-					json.WriteBoolean("pressed", value != 0);
-				}
-				else if (value != Unavailable)
-				{
-					json.WriteNumber("value", value / ComputedSteps);
-				}
-
-				json.WriteEndObject();
-			}
-
-			json.WriteEndArray();
-		}
-
-		return;
-
-		void Named(string name, string list, string property, Func<SimulatedControl, string?> nameOf)
-		{
-			var entries = moved.Where(entry => nameOf(entry.Control) is not null || name == "mouse" && entry.Control is { Device: null, Axis: not null }).ToArray();
-			if (entries.Length == 0)
-			{
-				return;
-			}
-
-			json.WriteStartObject(name);
-			json.WriteBoolean("available", true);
-			if (name == "mouse")
-			{
-				json.WriteStartArray("axes");
-				foreach (var (control, value) in entries)
-				{
-					if (control.Axis is { } axis)
-					{
-						json.WriteStartObject();
-						json.WriteString("axis", axis == Axis.Z ? "wheel" : axis.ToString().ToLowerInvariant());
-						json.WriteNumber("raw", value);
-						json.WriteEndObject();
-					}
-				}
-
-				json.WriteEndArray();
-			}
-
-			json.WriteStartArray(list);
-			foreach (var (control, value) in entries.Where(static entry => entry.Control.Axis is null))
-			{
-				json.WriteStartObject();
-				json.WriteString(property, nameOf(control));
-				json.WriteBoolean("pressed", value != 0);
-				json.WriteEndObject();
-			}
-
-			json.WriteEndArray();
-			json.WriteEndObject();
-		}
-	});
-
-	private string LayerChanged(string layer, string previous, string cause) => Write("layer.changed", json =>
-	{
-		json.WriteString("layer", layer);
-		json.WriteString("previous", previous);
-		json.WriteString("cause", cause);
-	});
-
-	private string Telemetry(int revision, double milliseconds, string layer, List<(string Id, Sample Sample)> routes) => Write("telemetry", json =>
-	{
-		json.WriteNumber("revision", revision);
-		json.WriteNumber("t", Math.Round(milliseconds, 1));
-		json.WriteString("layer", layer);
-		json.WriteStartArray("routes");
-		foreach (var (id, sample) in routes)
-		{
-			json.WriteStartObject();
-			json.WriteString("route", id);
-			json.WriteBoolean("active", sample.Active);
-			json.WriteBoolean("available", sample.Available);
-			Number("raw", sample.Raw);
-			Number("rawMin", sample.Raw is null ? null : 0);
-			Number("rawMax", sample.Raw is null ? null : RawMax);
-			Number("normalized", sample.Normalized);
-			Number("scaled", sample.Scaled);
-			Number("modified", sample.Modified);
-			Number("output", sample.Output);
-			Number("blend", sample.Blend);
-			if (sample.Held is { } held)
-			{
-				json.WriteStartArray("held");
-				foreach (var target in held)
-				{
-					json.WriteStartObject();
-					switch (target)
-					{
-						case OutputButtonTargetDto button:
-							json.WriteString("output", button.Output);
-							json.WriteNumber("button", button.Button);
-							break;
-						case KeyTargetDto key:
-							json.WritePropertyName("key");
-							json.WriteRawValue(TelemetryControls.NameOf(key.Key), skipInputValidation: true);
-							break;
-						case MouseButtonTargetDto mouse:
-							json.WritePropertyName("mouseButton");
-							json.WriteRawValue(TelemetryControls.NameOf(new RuntimeControl(RuntimeControlKind.MouseButton, 0, (int)mouse.Button)), skipInputValidation: true);
-							break;
-					}
-
-					json.WriteEndObject();
-				}
-
-				json.WriteEndArray();
-			}
-
-			if (sample.First is { } first)
-			{
-				json.WriteStartArray("parts");
-				WritePart(first);
-				if (sample.Second is { } second)
-				{
-					WritePart(second);
-				}
-
-				json.WriteEndArray();
-			}
-
-			json.WriteEndObject();
-		}
-
-		json.WriteEndArray();
-		return;
-
-		void WritePart(Part part)
-		{
-			json.WriteStartObject();
-			json.WriteString("target", part.Target);
-			json.WriteBoolean("active", part.Output is not null);
-			Number("scaled", part.Scaled);
-			Number("modified", part.Modified);
-			Number("output", part.Output);
-			json.WriteEndObject();
-		}
-
-		void Number(string name, double? value)
-		{
-			if (value is { } number)
-			{
-				json.WriteNumber(name, Math.Round(number, 5));
-			}
-			else
-			{
-				json.WriteNull(name);
-			}
-		}
-	});
-
-	private string Write(string type, Action<Utf8JsonWriter> write)
-	{
-		var buffer = new ArrayBufferWriter<byte>();
-		using (var json = new Utf8JsonWriter(buffer))
-		{
-			json.WriteStartObject();
-			json.WriteString("type", type);
-			if (IsWatch)
-			{
-				json.WriteString("source", "watch");
-			}
-
-			write(json);
-			json.WriteEndObject();
-		}
-
-		return Encoding.UTF8.GetString(buffer.WrittenSpan);
-	}
-
 	/// <summary>
-	/// A control as a <c>controls</c> message names it. One of the four after the device is set, or <paramref name="Computed"/>,
+	/// A control whose values are sent. One of the four after the device is set, or <paramref name="Computed"/>,
 	/// or <paramref name="Hat"/> with the device. An axis without a device is one of the mouse, with <see cref="InputAbstractions.Axis.Z"/> for the wheel.
 	/// </summary>
-	private readonly record struct SimulatedControl(string? Device, Axis? Axis = null, int? Button = null, string? MouseButton = null, string? Key = null,
+	private readonly record struct SimulatedControl(string? Device, Axis? Axis = null, int? Button = null, int? MouseButton = null, Key? Key = null,
 		string? Computed = null, bool IsButton = false, int? Hat = null);
 
 	/// <summary>In place of the value of a computed input that reads a missing device.</summary>
@@ -578,10 +411,73 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 		// By control, because the text it is worked out from is long and asked for with every message.
 		private readonly Dictionary<object, double> _Phases = [];
 
-		/// <summary>More than the profile knows, as a real device may have: every axis, and one button more.</summary>
+		/// <summary>
+		/// More than the profile knows, as a real device may have: every axis, and one button more. In the order in which
+		/// a layout has them, see <see cref="LiveLayout.Entries"/>.
+		/// </summary>
 		public ImmutableArray<SimulatedControl> Controls { get; }
 
 		private readonly CustomKinds _Kinds;
+
+		/// <param name="number">The number of the question.</param>
+		/// <param name="key">Which profile and branch.</param>
+		/// <param name="revision">Its state.</param>
+		/// <param name="routes">The routes that somebody wants values of.</param>
+		/// <param name="controls">Whether somebody wants those of the controls too.</param>
+		public LiveLayout Describe(uint number, string key, int revision, ImmutableArray<string> routes, bool controls)
+		{
+			var (profileId, branch) = WatchKey.Split(key);
+			var macros = (_Document.Routes ?? []).OfType<MacroRouteDto>();
+			ImmutableArray<SimulatedControl> all = controls ? Controls : [];
+			return new()
+			{
+				Number = number,
+				Profile = profileId,
+				Branch = branch,
+				Revision = revision,
+				IsWatch = _IsWatch,
+				Modes = [.._Layers.Select(static layer => layer.Id)],
+				Outputs = [..macros.SelectMany(static macro => HeldBy(macro.OnPress)).OfType<OutputButtonTargetDto>().Select(static button => button.Output).Distinct()],
+				Routes = [..routes.Where(HasValues).Select(id => new LiveRoute(id, _Routes[id] is MacroRouteDto, PartsOf(_Routes[id])))],
+				Devices =
+				[
+					..all.Where(static control => control.Device is not null).GroupBy(static control => control.Device!).Select(static device => new LiveDevice(device.Key,
+						[..device.Select(static control => control.Axis).OfType<Axis>()], [..device.Select(static control => control.Button).OfType<int>()],
+						[..device.Select(static control => control.Hat).OfType<int>()])),
+				],
+				MouseAxes = [..all.Where(static control => control.Device is null).Select(static control => control.Axis).OfType<Axis>().Select(static axis => axis switch
+				{
+					InputAbstractions.Axis.X => MouseAxis.X,
+					InputAbstractions.Axis.Y => MouseAxis.Y,
+					_ => MouseAxis.Wheel,
+				})],
+				MouseButtons = [..all.Select(static control => control.MouseButton).OfType<int>()],
+				Keys = [..all.Select(static control => control.Key).OfType<Key>()],
+				Computed = [..all.Where(static control => control.Computed is not null).Select(static control => new LiveComputed(control.Computed!, !control.IsButton))],
+			};
+		}
+
+		/// <summary>The real source knows nothing of a route without any output.</summary>
+		private bool HasValues(string routeId) => _Routes.TryGetValue(routeId, out var route) && !(route is ZonesRouteDto zones && zones.Zones.All(static zone => zone.Target is null));
+
+		/// <summary>The outputs of a route with two, as the real source names them.</summary>
+		private static ImmutableArray<string> PartsOf(RouteDto route) => route switch
+		{
+			MergedAxisRouteDto => ["target"],
+			FineAxisRouteDto => ["coarse", "fine"],
+			AbsoluteRelativeRouteDto relative => relative.Increase == relative.Decrease ? ["increase"] : ["increase", "decrease"],
+			_ => [],
+		};
+
+		/// <summary>By list, as in a layout.</summary>
+		private static int PlaceOf(SimulatedControl control) =>
+			control.Device is not null ? control.Axis is not null ? 0 : control.Button is not null ? 1 : 2
+			: control.Axis is not null ? 3
+			: control.MouseButton is not null ? 4
+			: control.Key is not null ? 5
+			: 6;
+
+		private readonly bool _IsWatch;
 
 		/// <summary>
 		/// The devices that are pulled out right now. As in a real profile, such a device counts as let go: its buttons
@@ -711,6 +607,7 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 		{
 			_Document = document;
 			_Kinds = kinds;
+			_IsWatch = isOneByOne;
 			var controls = new List<SimulatedControl>();
 			var steps = new List<SimulatedControl>();
 			foreach (var (alias, device) in document.Devices ?? ImmutableSortedDictionary<string, DeviceDto>.Empty)
@@ -740,10 +637,10 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 				switch ((route as ButtonRouteDto)?.Source ?? (route as MacroRouteDto)?.Source)
 				{
 					case MouseButtonSourceDto mouse when (NamedMouseButton)mouse.Button.Index is var named && Enum.IsDefined(named):
-						controls.Add(new(null, MouseButton: named.ToString().ToLowerInvariant()));
+						controls.Add(new(null, MouseButton: mouse.Button.Index));
 						break;
 					case KeySourceDto key:
-						controls.Add(new(null, Key: key.Key.ToString()));
+						controls.Add(new(null, Key: key.Key));
 						break;
 					case ComputedButtonSourceDto button:
 						controls.Add(ControlOf(button));
@@ -766,7 +663,12 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 				.Where(static source => BuiltInSources.Find(source.Value.Type, source.Value.Package) is not null)
 				.Select(static source => new SimulatedControl(null, Computed: source.Key, IsButton: true)));
 			FindLacking(JsonNode.Parse(ProfileJson.Write(document)));
-			Controls = [..controls.Distinct().Where(control => !IsLacking(control))];
+			var devices = controls.Select(static control => control.Device).OfType<string>().Distinct().ToList();
+			Controls =
+			[
+				..controls.Distinct().Where(control => !IsLacking(control))
+					.OrderBy(control => control.Device is { } device ? devices.IndexOf(device) : devices.Count).ThenBy(PlaceOf),
+			];
 			_Steps = isOneByOne ? [..steps] : [];
 			_Layers = document.Layers is { IsDefaultOrEmpty: false } layers ? layers : [new() { Id = LayerDto.MainId }];
 			foreach (var route in document.Routes ?? [])
@@ -780,21 +682,22 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 			}
 		}
 
-		public (string Layer, string Cause) LayerAt(double seconds)
+		/// <returns>The place of the mode in the layout, and how it was switched on.</returns>
+		public (int Layer, LayerChangeCause Cause) LayerAt(double seconds)
 		{
-			var layer = _Layers[(int)(seconds / SecondsPerMode) % _Layers.Length].Id;
-			var isCycle = (_Document.LayerControls ?? []).Any(control => control is CycleLayersDto cycle && cycle.Layers.Any(id => Same(id, layer)));
-			return (layer, isCycle ? "cycle" : "hold");
+			var layer = (int)(seconds / SecondsPerMode) % _Layers.Length;
+			var isCycle = (_Document.LayerControls ?? []).Any(control => control is CycleLayersDto cycle && cycle.Layers.Any(id => Same(id, _Layers[layer].Id)));
+			return (layer, isCycle ? LayerChangeCause.Cycle : LayerChangeCause.Hold);
 		}
 
-		public Sample? At(string routeId, string layer, double seconds)
+		public Sample? At(string routeId, int layer, double seconds)
 		{
 			if (!_Routes.TryGetValue(routeId, out var route))
 			{
 				return null;
 			}
 
-			var isActive = _Active[layer].Contains(routeId);
+			var isActive = _Active[_Layers[layer].Id].Contains(routeId);
 			if (((route as ButtonRouteDto)?.Source ?? (route as MacroRouteDto)?.Source) is ComputedButtonSourceDto { Source: var pressed } && IsMissing(pressed)
 			    || AxisOf(route) is ComputedAxisSourceDto { Source: var computed } && IsMissing(computed))
 			{
@@ -816,9 +719,6 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 					return Axis(mouse.Source, 1.0, 0.0, mouse.Modifier);
 				case AxisToScrollRouteDto scroll:
 					return Axis(scroll.Source, 1.0, 0.0, scroll.Modifier);
-				// The real source knows nothing of a route without any output.
-				case ZonesRouteDto unbound when unbound.Zones.All(static zone => zone.Target is null):
-					return null;
 				case ZonesRouteDto zones:
 					var value = Normalized(Read(zones.Source), seconds);
 					return new()
@@ -1118,8 +1018,8 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 		private static SimulatedControl ControlOf(ButtonSourceDto source) => source switch
 		{
 			DeviceButtonSourceDto button => new(button.Device, Button: button.Button),
-			MouseButtonSourceDto mouse => new(null, MouseButton: ((NamedMouseButton)mouse.Button.Index).ToString().ToLowerInvariant()),
-			KeySourceDto key => new(null, Key: key.Key.ToString()),
+			MouseButtonSourceDto mouse => new(null, MouseButton: mouse.Button.Index),
+			KeySourceDto key => new(null, Key: key.Key),
 			ComputedButtonSourceDto computed => new(null, Computed: computed.Source, IsButton: true),
 			_ => new(source.ToString()),
 		};

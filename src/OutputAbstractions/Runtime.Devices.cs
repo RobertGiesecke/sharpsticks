@@ -81,22 +81,28 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 	/// <summary>Null while the connected devices have all that is read from them. Only found out anew when a device is set.</summary>
 	private LackingControls? _Lacking;
 
-	private void FindLacking()
+	/// <param name="devices">By place in <see cref="_DeviceSlots"/>.</param>
+	private LackingControls? FindLacking(TInputDevice?[] devices)
 	{
 		var lacking = new LackingControls(
-			[.._JoystickAxisSlots.Select(slot => _DeviceSlots[slot.DeviceIndex]?.HasAxis(slot.Binding.Axis) == false)],
-			[.._JoystickButtonSlots.Select(slot => _DeviceSlots[slot.DeviceIndex]?.HasButton(slot.ButtonNumber) == false)],
-			[.._JoystickHatSlots.Select(slot => _DeviceSlots[slot.DeviceIndex]?.HasHat(HatStates.NumberOf(slot.Mask)) == false)]);
-		_Lacking = lacking.Axes.Contains(true) || lacking.Buttons.Contains(true) || lacking.Hats.Contains(true) ? lacking : null;
+			[.._JoystickAxisSlots.Select(slot => devices[slot.DeviceIndex]?.HasAxis(slot.Binding.Axis) == false)],
+			[.._JoystickButtonSlots.Select(slot => devices[slot.DeviceIndex]?.HasButton(slot.ButtonNumber) == false)],
+			[.._JoystickHatSlots.Select(slot => devices[slot.DeviceIndex]?.HasHat(HatStates.NumberOf(slot.Mask)) == false)]);
+		return lacking.Axes.Contains(true) || lacking.Buttons.Contains(true) || lacking.Hats.Contains(true) ? lacking : null;
+	}
+
+	private void UseLacking(LackingControls? lacking)
+	{
+		_Lacking = lacking;
 		// Once more after the last one has gone, to clear what it left.
-		_HadLost |= _Lacking is not null;
+		_HadLost |= lacking is not null;
 	}
 
 	/// <summary>In this frame a device is missing or could not be read.</summary>
 	private bool _IsStateMissing;
 
 	/// <summary>What each axis reads while it isn't there, by place in <see cref="_JoystickAxisSlots"/>.</summary>
-	private double[]? _AxisNeutral;
+	private readonly double[] _AxisNeutral;
 
 	/// <summary>The states that are off because of a lost device, or still wait after it. See <c>AfterLoss</c>.</summary>
 	private int _RecoveringStates;
@@ -141,7 +147,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		}
 
 		var axes = _JoystickAxisSlots;
-		var neutral = _AxisNeutral ??= [..axes.Select(static slot => slot.Binding.NeutralValue)];
+		var neutral = _AxisNeutral;
 		for (var index = 0; index < axes.Length; index++)
 		{
 			ref readonly var slot = ref axes[index];
@@ -163,13 +169,44 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		}
 	}
 
-	private readonly Lock _PendingDevicesGate = new();
-	private List<(int DeviceIndex, TInputDevice? Device)> _PendingDevices = [];
-	private List<(int DeviceIndex, TInputDevice? Device)> _AppliedDevices = [];
-	private bool _HasPendingDevices;
-	private bool _AreWaitHandlesStale;
-	private bool _IsDisposed;
+	/// <summary>
+	/// A device that takes the place of another one, with everything that follows from it. Whoever sets the device works
+	/// that out, so that the frame only has to take it over.
+	/// </summary>
+	private sealed class DeviceChange : IThreadPoolWorkItem
+	{
+		public required int DeviceIndex { get; init; }
+		public required TInputDevice? Device { get; init; }
 
+		/// <summary>The one before it. Closing it takes a moment, so that is done after the frame and somewhere else.</summary>
+		public required TInputDevice? Previous { get; init; }
+
+		/// <summary>With all the devices that are there then, as <see cref="WaitHandles"/>.</summary>
+		public required LackingControls? Lacking { get; init; }
+
+		/// <summary>What the loop waits for from then on. The place of the last one, the request to stop, is still empty.</summary>
+		public required WaitHandle[] WaitHandles { get; init; }
+
+		void IThreadPoolWorkItem.Execute() => Previous?.Dispose();
+	}
+
+	/// <summary>Held while a change is worked out. The frame never takes it.</summary>
+	private readonly Lock _SetDeviceGate = new();
+
+	/// <summary>The devices as they are after all changes that still wait.</summary>
+	private readonly TInputDevice?[] _NextDevices;
+
+	/// <summary>Held only to add a change or to take the list.</summary>
+	private readonly Lock _PendingDevicesGate = new();
+	private List<DeviceChange> _PendingDevices = [];
+	private List<DeviceChange> _AppliedDevices = [];
+	private bool _HasPendingDevices;
+
+	/// <summary>What the loop waits for has changed, see <see cref="TakeWaitHandles"/>.</summary>
+	private bool _AreWaitHandlesStale;
+
+	private WaitHandle[]? _NextWaitHandles;
+	private bool _IsDisposed;
 	/// <summary>Wakes the loop for a frame, when a device was set.</summary>
 	private readonly AutoResetEvent _DevicesChanged = new(false);
 
@@ -186,7 +223,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 	public void SetDevice(int slotId, TInputDevice? device)
 	{
 		var index = SlotIndex(slotId);
-		lock (_PendingDevicesGate)
+		lock (_SetDeviceGate)
 		{
 			if (_IsDisposed)
 			{
@@ -194,13 +231,31 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 				return;
 			}
 
-			_PendingDevices.Add((index, device));
-			Volatile.Write(ref _HasPendingDevices, true);
+			var previous = _NextDevices[index];
+			if (ReferenceEquals(previous, device))
+			{
+				return;
+			}
+
+			_NextDevices[index] = device;
+			var change = new DeviceChange
+			{
+				DeviceIndex = index,
+				Device = device,
+				Previous = previous,
+				// It may have other controls than the one before.
+				Lacking = FindLacking(_NextDevices),
+				WaitHandles = WaitHandles(_NextDevices),
+			};
+			lock (_PendingDevicesGate)
+			{
+				_PendingDevices.Add(change);
+				Volatile.Write(ref _HasPendingDevices, true);
+			}
 		}
 
 		_DevicesChanged.Set();
 	}
-
 	private int SlotIndex(int slotId) => DeviceIndexesById.TryGetValue(slotId, out var index)
 		? index
 		: throw new ArgumentOutOfRangeException(nameof(slotId), slotId, "The runtime reads no device with this id.");
@@ -208,7 +263,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 	[MethodImpl(MethodImplOptions.NoInlining)]
 	private void ApplyPendingDevices()
 	{
-		List<(int DeviceIndex, TInputDevice? Device)> pending;
+		List<DeviceChange> pending;
 		lock (_PendingDevicesGate)
 		{
 			pending = _PendingDevices;
@@ -217,44 +272,37 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 			Volatile.Write(ref _HasPendingDevices, false);
 		}
 
-		var hasChanged = false;
-		foreach (var (index, device) in pending)
+		foreach (var change in pending)
 		{
-			var old = _DeviceSlots[index];
-			if (ReferenceEquals(old, device))
-			{
-				continue;
-			}
-
-			Volatile.Write(ref _DeviceSlots[index], device);
+			var index = change.DeviceIndex;
+			Volatile.Write(ref _DeviceSlots[index], change.Device);
 			foreach (ref var slot in _JoystickAxisSlots.AsSpan())
 			{
 				if (slot.DeviceIndex == index)
 				{
-					slot = slot with { Device = device };
+					slot = slot with { Device = change.Device };
 				}
 			}
 
-			hasChanged = true;
 			// Whatever is held on the new device has not been pressed as far as the routes know.
-			_Held[index] = device is null ? default : new() { IsActive = true, IsArmed = true };
-			_LastReportedReadFailure.Remove(_DeviceSlotIds[index]);
+			_Held[index] = change.Device is null ? default : new() { IsActive = true, IsArmed = true };
+			_HasReportedFailure[index] = false;
+			UseLacking(change.Lacking);
+			_NextWaitHandles = change.WaitHandles;
 			_AreWaitHandlesStale = true;
-			old?.Dispose();
-			if (device is null)
+			if (change.Previous is not null)
+			{
+				ThreadPool.UnsafeQueueUserWorkItem(change, preferLocal: false);
+			}
+
+			if (change.Device is null)
 			{
 				DeviceStatusChanged?.Invoke(_DeviceSlotIds[index], InputDeviceStatus.Missing);
 			}
 		}
 
 		pending.Clear();
-		if (hasChanged)
-		{
-			// It may have other controls than the one before.
-			FindLacking();
-		}
 	}
-
 	/// <summary>Takes away the buttons that have been down since the device came back, until each is let go.</summary>
 	[MethodImpl(MethodImplOptions.NoInlining)]
 	private JoystickState WithoutHeld(int deviceIndex, in JoystickState state)
@@ -305,7 +353,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 	{
 		if (error is not null)
 		{
-			Console.Error.WriteLine(error);
+			_FailureMessages[deviceIndex].Write(error);
 		}
 
 		// It counts as let go, so what is held when it can be read again has not been pressed.
@@ -314,18 +362,33 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 	}
 
 	/// <summary>Everything the loop waits for. The last one is the request to stop.</summary>
-	private WaitHandle[] WaitHandles(CancellationToken cancellationToken)
+	private WaitHandle[] TakeWaitHandles(CancellationToken cancellationToken)
 	{
 		_AreWaitHandlesStale = false;
-		using var handles = new PooledList<WaitHandle>(_DeviceSlots.Length + 8 + _ConditionSlots.Length);
-		foreach (var device in _DeviceSlots)
+		var handles = _NextWaitHandles;
+		_NextWaitHandles = null;
+		// One that was made before somebody began to watch lacks the watcher. Only the first frame can meet that.
+		if (handles is null || _TraceFrameRequested is { } watcher && Array.IndexOf(handles, watcher) < 0)
+		{
+			handles = WaitHandles(_DeviceSlots);
+		}
+
+		handles[^1] = cancellationToken.WaitHandle;
+		return handles;
+	}
+
+	/// <param name="devices">By place in <see cref="_DeviceSlots"/>.</param>
+	/// <returns>With an empty place at the end, for the request to stop.</returns>
+	private WaitHandle[] WaitHandles(TInputDevice?[] devices)
+	{
+		using var handles = new PooledList<WaitHandle>(devices.Length + 8 + _ConditionSlots.Length);
+		foreach (var device in devices)
 		{
 			if (device is not null)
 			{
 				handles.Add(device.DataAvailable);
 			}
 		}
-
 		if (_Mouse is not null)
 		{
 			handles.Add(_Mouse.DataAvailable);
@@ -364,18 +427,17 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		}
 
 		handles.Add(_DevicesChanged);
-		handles.Add(cancellationToken.WaitHandle);
-		return handles.ToArray();
+		return [..handles.Span, null!];
 	}
 
 	private void DisposeDevices()
 	{
-		lock (_PendingDevicesGate)
+		lock (_SetDeviceGate)
 		{
 			_IsDisposed = true;
-			foreach (var (_, device) in _PendingDevices)
+			foreach (var change in _PendingDevices)
 			{
-				device?.Dispose();
+				change.Device?.Dispose();
 			}
 
 			_PendingDevices.Clear();

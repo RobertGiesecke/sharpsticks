@@ -1,6 +1,7 @@
 @* The right column: names, curve and settings of the selected route. *@
 @implements IDisposable
 @inject Microsoft.JSInterop.IJSRuntime Js
+@inject TimeProvider Clock
 @{
 	var document = Work.Document;
 	var row = Work.RouteId is null ? null : ModeRoutes.For(Work).FirstOrDefault(entry => entry.Line.Route.Id == Work.RouteId);
@@ -562,7 +563,7 @@ else
 		    || !ReferenceEquals(made.Kinds, Work.Kinds) || made.Blend != blend)
 		{
 			_Blends = made = (routeId, blend, document.Curves, document.Devices, Work.Kinds,
-				BlendSimulation.For(document, blend, Work.Kinds), BlendSimulation.For(document, blend, Work.Kinds));
+				BlendSimulation.For(document, blend, Work.Kinds, Clock), BlendSimulation.For(document, blend, Work.Kinds, Clock));
 		}
 
 		return (made.Simulated, made.Live);
@@ -599,7 +600,7 @@ else
 		// It starts again: that the lever is elsewhere is not a movement for a blend that holds something.
 		if (_Blends is { } made)
 		{
-			_Blends = made with { Simulated = BlendSimulation.For(Work.Document, made.Blend, made.Kinds) };
+			_Blends = made with { Simulated = BlendSimulation.For(Work.Document, made.Blend, made.Kinds, Clock) };
 		}
 
 		StateHasChanged();

@@ -1,3 +1,5 @@
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using SharpSticks.App;
 using SharpSticks.Profiles;
 
@@ -6,8 +8,10 @@ namespace SharpSticks.Tests;
 /// <summary>The steps of importing a script. No script and no SDK is run: the processes are fakes.</summary>
 public sealed class ScriptImportTests : IDisposable
 {
-	private const string Assets = """{ "version": 3, "libraries": { "Other/1.0.0": {}, "SharpSticks.Console/0.1.0-preview.4": { "type": "package" } } }""";
 	private const string Dotnet = "/sdk/dotnet";
+	private const string Version = "0.1.0-debug30";
+	private const string Starting = "SharpSticks.Console";
+	private const string Exporting = "SharpSticks.ScriptExport";
 
 	private readonly string _Folder = Directory.CreateTempSubdirectory("sharpsticks-tests-").FullName;
 	private readonly string _Script;
@@ -20,18 +24,46 @@ public sealed class ScriptImportTests : IDisposable
 
 	public void Dispose() => Directory.Delete(_Folder, recursive: true);
 
+	/// <summary>A program that uses these libraries. Only their names matter.</summary>
+	internal static string WriteProgram(string folder, params string[] libraries)
+	{
+		Directory.CreateDirectory(folder);
+		MetadataReference[] system = [MetadataReference.CreateFromFile(typeof(object).Assembly.Location)];
+		foreach (var library in libraries)
+		{
+			Write(library, $"public class {NameOf(library)};", system);
+		}
+
+		return Write("my setup", string.Concat(libraries.Select(static library => $"class My{NameOf(library)} : {NameOf(library)};")),
+			[..system, ..libraries.Select(library => MetadataReference.CreateFromFile(Path.Combine(folder, library + ".dll")))]);
+
+		static string NameOf(string library) => library.Replace('.', '_');
+
+		string Write(string name, string code, MetadataReference[] references)
+		{
+			var path = Path.Combine(folder, name + ".dll");
+			Assert.True(CSharpCompilation.Create(name, [CSharpSyntaxTree.ParseText(code)], references, new(OutputKind.DynamicallyLinkedLibrary)).Emit(path).Success);
+			return path;
+		}
+	}
+
 	/// <summary>Answers the three commands of an import, and keeps them.</summary>
-	private sealed class Processes(string folder) : IScriptProcessRunner
+	private sealed class Processes : IScriptProcessRunner
 	{
 		public List<ScriptProcessCommand> Commands { get; } = [];
 		public string? Dotnet { get; init; } = ScriptImportTests.Dotnet;
 		public ScriptProcessResult Version { get; init; } = new() { Output = ["11.0.101"] };
 		public ScriptProcessResult Build { get; init; } = new();
 		public ScriptProcessResult Export { get; init; } = new() { Output = ["{", "  \"id\": 1", "}"] };
-		public string Assets { get; init; } = ScriptImportTests.Assets;
 
-		/// <summary>Copied as the script's library. This test program calls ExportCommand.Run, as the real one does.</summary>
-		public string Library { get; init; } = typeof(ScriptImportTests).Assembly.Location;
+		/// <summary>What the program uses.</summary>
+		public string[] Libraries { get; init; } = [Exporting];
+
+		/// <summary>Changes what was built. Gets the path of the program.</summary>
+		public Action<string>? Built { get; init; }
+
+		public string? Targets { get; private set; }
+		public string? Program { get; private set; }
 
 		public string? FindDotnet() => Dotnet;
 
@@ -43,13 +75,12 @@ public sealed class ScriptImportTests : IDisposable
 				case "--version":
 					return Task.FromResult(Version);
 				case "build":
+					Targets = File.ReadAllText(Property(command, "CustomAfterMicrosoftCommonTargets"));
 					if (Build.ExitCode == 0)
 					{
-						var report = command.Arguments.Single(static argument => argument.StartsWith("-p:SharpSticksImportReport=", StringComparison.Ordinal)).Split('=', 2)[1];
-						var output = Directory.CreateDirectory(Path.Combine(folder, "bin")).FullName;
-						File.WriteAllText(Path.Combine(output, "project.assets.json"), Assets);
-						File.Copy(Library, Path.Combine(output, "SharpSticks.Console.dll"));
-						File.WriteAllLines(report, [Path.Combine(output, "project.assets.json"), Path.Combine(output, "my setup.dll")]);
+						Program = WriteProgram(Path.Combine(Property(command, "ArtifactsPath"), "bin"), Libraries);
+						Built?.Invoke(Program);
+						File.WriteAllLines(Property(command, "SharpSticksImportReport"), [Program]);
 					}
 
 					return Task.FromResult(Build);
@@ -59,27 +90,91 @@ public sealed class ScriptImportTests : IDisposable
 		}
 	}
 
-	private Task<string> Import(Processes processes, List<string>? steps = null) =>
-		new ScriptImporter(processes, new(Path.Combine(_Folder, "packages"))).ExportAsync(_Script, null, (step, _) => steps?.Add(step), TestContext.Current.CancellationToken);
+	private static string Property(ScriptProcessCommand command, string name) =>
+		command.Arguments.Single(argument => argument.StartsWith($"-p:{name}=", StringComparison.Ordinal)).Split('=', 2)[1];
 
+	private Task<string> Import(Processes processes, List<string>? steps = null) =>
+		new ScriptImporter(processes, new(Path.Combine(_Folder, "packages"), Version)).ExportAsync(_Script, null, (step, _) => steps?.Add(step), TestContext.Current.CancellationToken);
 	private async Task<ProfileProblem> Refused(Processes processes) =>
 		Assert.Single((await Assert.ThrowsAsync<ProfileException>(() => Import(processes))).Problems);
 
 	[Fact]
 	public async Task Import_BuildsChecksAndRunsExactlyWhatWasBuilt()
 	{
-		var processes = new Processes(_Folder);
+		var processes = new Processes();
 		var steps = new List<string>();
 
 		Assert.Equal("{\n  \"id\": 1\n}", await Import(processes, steps));
 
 		Assert.Equal([IScriptImporter.Building, IScriptImporter.Exporting], steps);
-		Assert.Equal(["--version", "build", Path.Combine(_Folder, "bin", "my setup.dll")], processes.Commands.Select(static command => command.Arguments[0]));
-		Assert.Equal([Path.Combine(_Folder, "bin", "my setup.dll"), "export", "-"], processes.Commands[2].Arguments);
+		Assert.Equal(["--version", "build", processes.Program!], processes.Commands.Select(static command => command.Arguments[0]));
+		Assert.Equal([processes.Program!, "export", "-"], processes.Commands[2].Arguments);
 		Assert.All(processes.Commands, command => Assert.Equal((Dotnet, _Folder), (command.File, command.Folder)));
 		Assert.NotNull(processes.Commands[2].StopWhen);
-		var targets = processes.Commands[1].Arguments.Single(static argument => argument.StartsWith("-p:CustomAfter", StringComparison.Ordinal)).Split('=', 2)[1];
-		Assert.False(Directory.Exists(Path.GetDirectoryName(targets)));
+		Assert.False(Directory.Exists(Path.GetDirectoryName(Property(processes.Commands[1], "CustomAfterMicrosoftCommonTargets"))));
+	}
+
+	/// <summary>Otherwise the next build of the user could take the library that only exports.</summary>
+	[Fact]
+	public async Task Import_WritesOnlyIntoAFolderOfItsOwn()
+	{
+		var before = Directory.GetFileSystemEntries(_Folder);
+		var processes = new Processes();
+
+		await Import(processes);
+
+		var build = processes.Commands[1];
+		var folder = Path.GetDirectoryName(Property(build, "CustomAfterMicrosoftCommonTargets"))!;
+		Assert.StartsWith(folder, Property(build, "ArtifactsPath"));
+		Assert.Contains((OperatingSystem.IsWindows() ? "TEMP" : "XDG_DATA_HOME", folder), build.Environment);
+		Assert.Empty(processes.Commands[2].Environment);
+		Assert.Equal(before, Directory.GetFileSystemEntries(_Folder));
+	}
+
+	/// <summary>Everything of the library gets the version of the app, and the two that can start a profile are gone.</summary>
+	[Fact]
+	public async Task Targets_ReplaceTheLibraryOfTheScript()
+	{
+		foreach (var id in (string[])["sharpsticks.editor", "sharpsticks.overlay.integration", "sharpsticks.testing"])
+		{
+			Directory.CreateDirectory(Path.Combine(_Folder, "packages", id, Version));
+		}
+
+		foreach (var project in (string[])["Console", "Editor", "Testing"])
+		{
+			File.WriteAllText(Path.Combine(Directory.CreateDirectory(Path.Combine(_Folder, "src", project)).FullName, project + ".csproj"), "<Project/>");
+		}
+
+		File.WriteAllText(_Script, "#:package SharpSticks.Overlay.Integration@0.1.0-preview.3\n#:package SharpSticks.Unknown@1\n#:project src/Editor\n#:project src/Testing\nBuildAndRunAsConsole(new());");
+		var processes = new Processes();
+
+		await Import(processes);
+
+		var items = System.Xml.Linq.XDocument.Parse(processes.Targets!).Descendants()
+			.Where(static item => item.Name.LocalName is "PackageReference" or "ProjectReference")
+			.Select(static item => $"{item.Name.LocalName} {item.FirstAttribute!.Name} {item.FirstAttribute.Value}");
+		Assert.Equal(
+			[
+				$"ProjectReference Remove {Path.Combine(_Folder, "src", "Editor", "Editor.csproj")}",
+				$"ProjectReference Remove {Path.Combine(_Folder, "src", "Testing", "Testing.csproj")}",
+				"PackageReference Remove SharpSticks.Editor;SharpSticks.Console;SharpSticks.ScriptExport",
+				"PackageReference Include SharpSticks.ScriptExport",
+				"PackageReference Include SharpSticks.Testing",
+				"PackageReference Update SharpSticks.Overlay.Integration",
+			],
+			items.Order(Comparer<string>.Create(static (a, b) => (a.Split(' ')[0] == "ProjectReference" ? 0 : a.Contains("Remove") ? 1 : 2, a) .CompareTo((b.Split(' ')[0] == "ProjectReference" ? 0 : b.Contains("Remove") ? 1 : 2, b)))));
+		Assert.Contains($"[{Version}]", processes.Targets);
+	}
+
+	[Fact]
+	public void Targets_TakePathsAsTheyAre()
+	{
+		var library = new ScriptLibrary { Version = Version, Packages = [], Projects = [new("SharpSticks.Editor", "/a & b/$(x);50%/Editor.csproj")] };
+
+		var targets = ScriptImporter.Targets(library, static (_, _) => "/it's");
+
+		Assert.Contains("Remove=\"/a &amp; b/%24%28x%29%3B50%25/Editor.csproj\"", targets);
+		Assert.Contains("$(RestoreAdditionalProjectSources);/it%27s<", targets);
 	}
 
 	[Fact]
@@ -87,31 +182,43 @@ public sealed class ScriptImportTests : IDisposable
 	{
 		var export = new ScriptProcessResult { ExitCode = 3, Output = ["{", "}"], Errors = ["Not in the profile: x"] };
 
-		Assert.Equal("{\n}", await Import(new(_Folder) { Export = export }));
+		Assert.Equal("{\n}", await Import(new() { Export = export }));
+	}
+
+	/// <summary>The most important one: a program that could start its profile is never run.</summary>
+	[Fact]
+	public async Task AProgramThatCouldStart_IsNeverRun()
+	{
+		Processes[] all =
+		[
+			new() { Libraries = [Starting] },
+			new() { Libraries = [Exporting, Starting] },
+			// The program doesn't use it, but something else that it loads may.
+			new() { Built = static program => File.WriteAllText(Path.Combine(Directory.CreateDirectory(Path.Combine(Path.GetDirectoryName(program)!, "sub")).FullName, "sharpsticks.console.DLL"), "") },
+			new() { Built = static program => File.WriteAllText(Path.ChangeExtension(program, ".deps.json"), $$"""{ "libraries": { "{{Starting}}/1.0.0": {} } }""") },
+			// The library is there, but the script has a BuildAndRunAsConsole of its own.
+			new() { Libraries = [], Built = static program => File.Copy(program, Path.Combine(Path.GetDirectoryName(program)!, Exporting + ".dll")) },
+			new() { Built = static program => File.Copy(program, Path.Combine(Path.GetDirectoryName(program)!, Exporting + ".dll"), overwrite: true) },
+			new() { Built = static program => File.Delete(Path.Combine(Path.GetDirectoryName(program)!, Exporting + ".dll")) },
+			new() { Built = static program => File.WriteAllText(program, "no program") },
+			new() { Built = File.Delete },
+		];
+		foreach (var processes in all)
+		{
+			Assert.Equal("script.library", (await Refused(processes)).Code);
+			Assert.Equal(2, processes.Commands.Count);
+		}
 	}
 
 	[Fact]
-	public async Task OldLibrary_IsNeverRun()
+	public async Task WithoutThePackageOfTheApp_ItSaysSo()
 	{
-		var processes = new Processes(_Folder) { Library = typeof(ProfileDocument).Assembly.Location };
+		const string error = "my setup.cs.csproj : error NU1102: Unable to find package SharpSticks.ScriptExport with version (= 0.1.0-debug30)";
 
-		var problem = await Refused(processes);
+		var problem = await Refused(new() { Build = new() { ExitCode = 1, Output = [error] } });
 
-		Assert.Equal("script.library-old", problem.Code);
-		Assert.Contains("0.1.0-preview.4", problem.Message);
-		Assert.Equal(2, processes.Commands.Count);
-	}
-
-	[Theory]
-	[InlineData("""{ "libraries": { "Other/1.0.0": {} } }""")]
-	[InlineData("{}")]
-	[InlineData("not json")]
-	public async Task WithoutTheLibrary_NothingIsRun(string assets)
-	{
-		var processes = new Processes(_Folder) { Assets = assets };
-
-		Assert.Equal("script.library", (await Refused(processes)).Code);
-		Assert.Equal(2, processes.Commands.Count);
+		Assert.Equal("script.library", problem.Code);
+		Assert.StartsWith($"To read a script, this app needs its package {Exporting} {Version}.", problem.Message);
 	}
 
 	[Theory]
@@ -121,7 +228,7 @@ public sealed class ScriptImportTests : IDisposable
 	public async Task ScriptThatWouldNotExport_IsNotEvenBuilt(string text, string code)
 	{
 		File.WriteAllText(_Script, text);
-		var processes = new Processes(_Folder);
+		var processes = new Processes();
 
 		Assert.Equal(code, (await Refused(processes)).Code);
 		Assert.Empty(processes.Commands);
@@ -142,10 +249,10 @@ public sealed class ScriptImportTests : IDisposable
 	[Fact]
 	public async Task WithoutTheSdk_ItSaysSo()
 	{
-		Assert.Equal("sdk.missing", (await Refused(new(_Folder) { Dotnet = null })).Code);
+		Assert.Equal("sdk.missing", (await Refused(new() { Dotnet = null })).Code);
 		// Only the runtime is installed.
-		Assert.Equal("sdk.missing", (await Refused(new(_Folder) { Version = new() { ExitCode = 145, Output = ["No SDK"] } })).Code);
-		Assert.Equal("sdk.old", (await Refused(new(_Folder) { Version = new() { Output = ["9.0.314"] } })).Code);
+		Assert.Equal("sdk.missing", (await Refused(new() { Version = new() { ExitCode = 145, Output = ["No SDK"] } })).Code);
+		Assert.Equal("sdk.old", (await Refused(new() { Version = new() { Output = ["9.0.314"] } })).Code);
 	}
 
 	[Fact]
@@ -158,23 +265,20 @@ public sealed class ScriptImportTests : IDisposable
 			Output = ["Restore complete", line + @" [C:\Temp\my setup.csproj]", "Build FAILED.", line + @" [C:\Temp\my setup.csproj]"],
 		};
 
-		var problem = await Refused(new(_Folder) { Build = build });
+		var problem = await Refused(new() { Build = build });
 
 		Assert.Equal("script.build", problem.Code);
-		Assert.Equal("The script can’t be built.\n" + line, problem.Message);
+		Assert.Equal($"The script can’t be built with SharpSticks {Version}, the version of this app.\n{line}", problem.Message);
 	}
 
 	[Fact]
 	public async Task ExportThatDoesNotEndWell_IsAnError()
 	{
-		Assert.Equal("script.started", (await Refused(new(_Folder) { Export = new() { End = ScriptProcessEnd.Stopped } })).Code);
-		Directory.Delete(Path.Combine(_Folder, "bin"), recursive: true);
-		Assert.Equal("script.export-timeout", (await Refused(new(_Folder) { Export = new() { End = ScriptProcessEnd.TimedOut } })).Code);
-		Directory.Delete(Path.Combine(_Folder, "bin"), recursive: true);
-		var failed = await Refused(new(_Folder) { Export = new() { ExitCode = 1, Errors = ["The export failed: why"] } });
+		Assert.Equal("script.started", (await Refused(new() { Export = new() { End = ScriptProcessEnd.Stopped } })).Code);
+		Assert.Equal("script.export-timeout", (await Refused(new() { Export = new() { End = ScriptProcessEnd.TimedOut } })).Code);
+		var failed = await Refused(new() { Export = new() { ExitCode = 1, Errors = ["The export failed: why"] } });
 		Assert.Contains("The export failed: why", failed.Message);
-		Directory.Delete(Path.Combine(_Folder, "bin"), recursive: true);
-		Assert.Equal("script.export", (await Refused(new(_Folder) { Export = new() { Output = ["Hello"] } })).Code);
+		Assert.Equal("script.export", (await Refused(new() { Export = new() { Output = ["Hello"] } })).Code);
 	}
 
 	[Fact]
@@ -182,15 +286,6 @@ public sealed class ScriptImportTests : IDisposable
 	{
 		Assert.Equal("{\n  \"a\": {\n  }\n}", ScriptImporter.FindProfile(["Hello", "{", "old", "{", "  \"a\": {", "  }", "}", "Bye", "}"]));
 		Assert.Null(ScriptImporter.FindProfile(["{", "  cut off"]));
-	}
-
-	[Fact]
-	public void KnowsExport_ReadsTheLibrary()
-	{
-		Assert.True(ScriptImporter.KnowsExport(typeof(ScriptImportTests).Assembly.Location));
-		Assert.False(ScriptImporter.KnowsExport(typeof(ProfileDocument).Assembly.Location));
-		Assert.False(ScriptImporter.KnowsExport(_Script));
-		Assert.False(ScriptImporter.KnowsExport(Path.Combine(_Folder, "missing.dll")));
 	}
 
 	// The real runner, with harmless commands of the system.

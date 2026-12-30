@@ -29,14 +29,7 @@
 	@if (HasLabel)
 	{
 		<span class="pz-label @(Placed.IsLeft ? "left" : null) @(Placed.IsShown ? "shown" : null)" data-menu-of="label" style="@LabelStyle" title="@(IsEditing ? PictureLabels.DragTip(Placed.Rect.Width, Name, Out + More) : null)"
-		      @onpointerdown="args => OnDown.InvokeAsync((args, ZonePart.Label))" @onpointerdown:stopPropagation="true"><span class="pz-name">@if (KeptEnd is { } end)
-			{
-				<span class="ctl-begin" style="@(FormattableString.Invariant($"--end:{TextWidth.Of(Name[end..], 11.0):0.#}px"))">@Name[..end]</span>@Name[end..]
-			}
-			else
-			{
-				@Name
-			}</span>@if (Out.Length > 0)
+		      @onpointerdown="args => OnDown.InvokeAsync((args, ZonePart.Label))" @onpointerdown:stopPropagation="true"><span class="pz-name">@ControlsFilter.Marked(Name, null, KeptEnd, 11.0)</span>@if (Out.Length > 0)
 			{
 				var (use, more) = PictureLabels.Fitting(Out, Device, More, Placed.Rect.Width);
 				<span class="pz-out"><span class="pz-use">@use</span><span class="pz-more">@more</span></span>

@@ -341,6 +341,20 @@ public sealed class CustomTypesGeneratorTests
 		Assert.Empty(errors);
 	}
 
+	/// <summary>A script says <c>CustomTypes = CustomTypes.All</c> for its import. Without the profile format, it only has to compile.</summary>
+	[Fact]
+	public void AScriptThatOnlyRuns_GetsAnEmptyList()
+	{
+		const string console = "namespace SharpSticks.Console { public static class ConsoleExtensions; }";
+		var references = References.Where(static reference => Path.GetFileName(reference.Display) != "SharpSticks.Profiles.dll");
+		var (ids, code, errors) = Run(Compilation("ICustomTypes? all = CustomTypes.All;\n" + Modifier("") + console, OutputKind.ConsoleApplication, references));
+
+		Assert.Empty(ids);
+		Assert.Contains("All => null", code);
+		Assert.Empty(errors);
+		// A library is there for the profiles, so there the warning stays.
+		Assert.Equal(["STICKS034"], Run(Compilation(Modifier("") + console, references: references)).Ids);
+	}
 	[Fact]
 	public void AnAttributeOfTheScriptItself_WorksToo()
 	{

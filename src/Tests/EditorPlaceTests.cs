@@ -109,4 +109,18 @@ public sealed class EditorPlaceTests
 		Assert.Null(TextWidth.KeptEnd("Trigger", same));
 		Assert.Null(TextWidth.KeptEnd("Thumb horizontal", same));
 	}
+
+	[Fact]
+	public void Names_written_as_one_word_keep_their_end_too()
+	{
+		var same = TextWidth.SameBeginnings(["ThumbStick", "ThumbStickHorizontal", "ThumbStickVertical", "HatEast", "HatWest", "ZoomIn", "LeftToeBrake", "RightToeBrake"]);
+
+		// Not all of a long word, or nothing of the beginning would be left.
+		Assert.Equal("ThumbStickHor".Length, TextWidth.KeptEnd("ThumbStickHorizontal", same));
+		Assert.Equal("ThumbStickV".Length, TextWidth.KeptEnd("ThumbStickVertical", same));
+		Assert.Equal("Hat".Length, TextWidth.KeptEnd("HatEast", same));
+		Assert.Null(TextWidth.KeptEnd("ThumbStick", same));
+		Assert.Null(TextWidth.KeptEnd("ZoomIn", same));
+		Assert.Null(TextWidth.KeptEnd("LeftToeBrake", same));
+	}
 }

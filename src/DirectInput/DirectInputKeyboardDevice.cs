@@ -10,6 +10,7 @@ public sealed unsafe class DirectInputKeyboardDevice : KeyboardDevice
 
 	private readonly nint _Device;
 	private readonly AutoResetEvent _DataAvailable;
+	private readonly ReadFailureText _Failure = new("the system keyboard");
 	private bool _Disposed;
 
 	private DirectInputKeyboardDevice(nint device, AutoResetEvent dataAvailable)
@@ -43,7 +44,7 @@ public sealed unsafe class DirectInputKeyboardDevice : KeyboardDevice
 		if (!DirectInputNative.Succeeded(result))
 		{
 			state = default;
-			error = $"DirectInput GetDeviceState failed for the system keyboard with HRESULT 0x{result:X8}.";
+			error = _Failure.Of("GetDeviceState", result);
 			return false;
 		}
 

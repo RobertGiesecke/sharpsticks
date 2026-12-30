@@ -1,4 +1,6 @@
 using Microsoft.AspNetCore.Components.Web;
+using SharpSticks.InputAbstractions;
+using SharpSticks.Profiles;
 
 namespace SharpSticks.Tests.EditorPages;
 
@@ -182,6 +184,32 @@ public sealed class RoutesPageTests
 		var own = page.One("#routes-scroll .rt-row.on");
 		Assert.False(own.HasClass("inh"));
 		Assert.Contains("replaced from Main", own.Text, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public async Task ABlockedInput_SaysOnlyWhere_AndTheRestInItsTooltip()
+	{
+		await using var page = await EditorPage.OpenAsync(EditorProfiles.Flight with
+		{
+			Name = "Blocked",
+			Layers = [..EditorProfiles.Flight.Layers!.Value.Select(static layer => layer.Id == "gimbals" ? layer with { Blocks = [new() { Axis = new DeviceAxisSourceDto { Device = "right", Axis = Axis.Z } }] } : layer)],
+		});
+		await page.ClickAsync("[data-mode=gimbals]");
+
+		var note = page.One($"{Row("yaw")} .rt-note");
+		Assert.Contains("Blocked", page.Text(Row("yaw")), StringComparison.Ordinal);
+		Assert.Equal(("in Gimbals", "The input is blocked in Gimbals"), (note.Text, note["title"]));
+		Assert.Equal("The input is blocked in Gimbals", note.One("a")["aria-label"]);
+	}
+
+	[Fact]
+	public async Task NamesThatDifferOnlyAtTheirEnd_KeepIt()
+	{
+		await using var page = await EditorPage.OpenAsync(EditorProfiles.Flight);
+		await page.ClickAsync("[data-mode=gimbals]");
+
+		// What tells "Gimbal X" from "Gimbal Y" is behind the part that is cut.
+		Assert.Equal(["Gimbal", "Gimbal", "Mouse", "Mouse", "Thumb hor", "Thumb v"], page.All("#routes-scroll .ctl-begin").Select(static begin => begin.Text).Order(StringComparer.Ordinal));
 	}
 
 	[Fact]

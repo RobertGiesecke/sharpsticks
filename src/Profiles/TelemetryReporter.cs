@@ -1,14 +1,12 @@
-using System.Buffers;
 using System.Runtime.InteropServices;
-using System.Text.Json;
 
 namespace SharpSticks.Profiles;
 
-/// <summary>Takes one protocol message as UTF-8, with a line break at the end.</summary>
-public delegate void TelemetrySink(ReadOnlySpan<byte> line);
+/// <summary>Takes one message with live values. It is only valid during the call.</summary>
+public delegate void TelemetrySink(ReadOnlySpan<byte> message);
 
 /// <summary>
-/// Turns what a running profile does into <c>telemetry</c>, <c>controls</c> and <c>layer.changed</c> messages (library
+/// Turns what a running profile does into the messages of <see cref="LiveMessageWriter"/> (library
 /// design, section 7). Its thread reads the runtime's buffers, so the frame loop neither formats nor
 /// waits, whatever the sink does. Once the messages have their size, the thread allocates nothing
 /// either: a garbage collection would stop the frame loop too.
@@ -20,10 +18,10 @@ public sealed class TelemetryReporter : IDisposable
 
 	private sealed class WatchedRoute
 	{
-		public required JsonEncodedText Id { get; init; }
 		public required ImmutableArray<int> Numbers { get; init; }
 		public required ImmutableArray<WatchedPart> Parts { get; init; }
 		public RouteSample? Sent;
+		public required LiveRoute Live { get; init; }
 
 		/// <summary>A macro, which also says what it holds down.</summary>
 		public bool IsMacro { get; init; }
@@ -35,7 +33,6 @@ public sealed class TelemetryReporter : IDisposable
 
 	private sealed class WatchedPart
 	{
-		public required JsonEncodedText Target { get; init; }
 		public required int Number { get; init; }
 		public RouteSample Sent;
 	}
@@ -47,9 +44,7 @@ public sealed class TelemetryReporter : IDisposable
 	private readonly ImmutableArray<RuntimeControl> _RuntimeControls;
 	private readonly ITraceableRuntime _Runtime;
 	private readonly Dictionary<string, TelemetryRoute> _Routes;
-	private readonly ImmutableArray<JsonEncodedText> _LayerNames;
-	private readonly ArrayBufferWriter<byte> _Buffer = new(4096);
-	private readonly Utf8JsonWriter _Json;
+	private readonly LiveMessageWriter _Writer = new();
 
 	private readonly Lock _StartGate = new();
 	private bool _IsStarted;
@@ -57,8 +52,16 @@ public sealed class TelemetryReporter : IDisposable
 	private volatile bool _IsDisposed;
 
 	// Only for the thread.
+	private TelemetryWatch _Watch = new();
+
+	/// <summary>What the values belong to. Null while nobody asks for any.</summary>
+	private LiveLayout? _Layout;
+
 	private ImmutableArray<WatchedRoute> _Watched = [];
 	private TelemetryControls? _Controls;
+
+	/// <summary>The next message with routes has all of them.</summary>
+	private bool _IsFull;
 
 	/// <summary>Somebody asked for the controls.</summary>
 	private bool _WantsControls;
@@ -74,16 +77,15 @@ public sealed class TelemetryReporter : IDisposable
 	/// </summary>
 	private bool _HasTaps;
 
-	// By the number of a held button: its output and its number there. No name for one that the profile doesn't have.
-	private (JsonEncodedText? Output, int Button)[]? _HeldButtons;
+	// The ids of the outputs that a macro can press buttons of.
+	private ImmutableArray<string> _HeldOutputs = [];
 
-	// The names of the keys and mouse buttons that macros have held so far, as JSON.
-	private readonly Dictionary<(HeldControlKind Kind, int Number), byte[]> _HeldNames = [];
+	// By the number of a held button: the place of its output and its number there. -1 for one that the profile doesn't have.
+	private (int Output, int Button)[]? _HeldButtons;
 
 	// Filled for each macro, and then changes places with the list of the route.
 	private List<HeldControl> _HeldNow = [];
 	private int _WatchNumber;
-	private int _Revision;
 	private long _Period;
 	private long _NotBefore = long.MinValue;
 
@@ -99,8 +101,6 @@ public sealed class TelemetryReporter : IDisposable
 		_Time = runtime.TimeSource;
 		_Sink = sink;
 		_Routes = TelemetryRoutes.Map(origins, runtime.Routes);
-		_LayerNames = [..runtime.LayerNames.Select(static name => JsonEncodedText.Encode(name))];
-		_Json = new(_Buffer);
 	}
 
 	/// <summary>The profile has no outputs, and the messages say so.</summary>
@@ -170,7 +170,6 @@ public sealed class TelemetryReporter : IDisposable
 		_Trace.Interrupt();
 	}
 
-
 	private void Run()
 	{
 		try
@@ -195,6 +194,7 @@ public sealed class TelemetryReporter : IDisposable
 					// The next message has all of them again.
 					_Controls = CreateControls();
 					_WatchesControls = !_Controls.IsEmpty;
+					SendLayout();
 				}
 
 				// Nothing is looked for while nobody watches, but a hint is kept until somebody does.
@@ -244,31 +244,36 @@ public sealed class TelemetryReporter : IDisposable
 
 	private void Apply(TelemetryWatch watch)
 	{
+		_Watch = watch;
 		_Watched =
 		[
 			..watch.Routes.Where(_Routes.ContainsKey).Select(id => new WatchedRoute
 			{
-				Id = JsonEncodedText.Encode(id),
+				Live = new(id, IsMacro(id), [.._Routes[id].Parts.Select(static part => part.Target)]),
 				Numbers = _Routes[id].Numbers,
-				IsMacro = _Runtime.Routes[_Routes[id].Numbers[0]].Kind == RuntimeRouteKind.Macro,
+				IsMacro = IsMacro(id),
 				Parts =
 				[
 					.._Routes[id].Parts.Select(static part => new WatchedPart
 					{
-						Target = JsonEncodedText.Encode(part.Target),
 						Number = part.Number,
 					}),
 				],
 			}),
 		];
-		_HeldButtons ??=
-		[
-			.._Runtime.OutputButtons.Select(button =>
-				button is OutputButtonBinding binding && Outputs.TryGetValue(binding.OutputDeviceId, out var output)
-					? ((JsonEncodedText?)JsonEncodedText.Encode(output), binding.ButtonNumber)
-					: (null, 0)),
-		];
-		_Revision = watch.Revision;
+		if (_HeldButtons is null)
+		{
+			_HeldOutputs = [..Outputs.Values.Distinct().Order(StringComparer.Ordinal)];
+			_HeldButtons =
+			[
+				.._Runtime.OutputButtons.Select(button =>
+					button is OutputButtonBinding binding && Outputs.TryGetValue(binding.OutputDeviceId, out var output)
+						? (_HeldOutputs.IndexOf(output), binding.ButtonNumber)
+						: (-1, 0)),
+			];
+		}
+
+		_IsFull = true;
 		_Period = _Time.Frequency / Math.Clamp(watch.MaxHz, 1, TelemetryWatch.MaxHzLimit);
 		_NotBefore = long.MinValue;
 		_HasFrame = false;
@@ -281,10 +286,44 @@ public sealed class TelemetryReporter : IDisposable
 
 		_WantsControls = watch.Controls;
 		_WatchesControls = watch.Controls && !_Controls!.IsEmpty;
+		SendLayout();
 		_WatchNumber = _Trace.Watch(
 		[
 			.._Watched.SelectMany(static route => route.Numbers.Concat(route.Parts.Select(static part => part.Number))),
 		], _WatchesControls);
+	}
+
+	private bool IsMacro(string route) => _Runtime.Routes[_Routes[route].Numbers[0]].Kind == RuntimeRouteKind.Macro;
+
+	/// <summary>Says what the next values are about, and in which order they are.</summary>
+	private void SendLayout()
+	{
+		if (_Watch.Routes.IsEmpty && !_WantsControls)
+		{
+			_Layout = null;
+			return;
+		}
+
+		var controls = _WantsControls ? _Controls : null;
+		_Layout = new()
+		{
+			Number = _Watch.Number,
+			Profile = _Watch.Profile,
+			Branch = _Watch.Branch,
+			Revision = _Watch.Revision,
+			IsWatch = IsWatch,
+			Modes = _Runtime.LayerNames,
+			Outputs = _HeldOutputs,
+			Routes = [.._Watched.Select(static route => route.Live)],
+			Devices = controls?.Joysticks ?? [],
+			MouseAxes = controls?.MouseAxes ?? [],
+			MouseButtons = controls?.MouseButtons ?? [],
+			Keys = controls?.Keys ?? [],
+			Computed = controls?.Computed ?? [],
+			Programs = controls?.Programs ?? [],
+		};
+		_Writer.WriteLayout(_Layout);
+		_Sink(_Writer.Written);
 	}
 
 	private TelemetryControls CreateControls() => new(_RuntimeControls, Aliases, Unused?.Devices ?? [], ComputedControls(), _Runtime.Conditions);
@@ -308,32 +347,24 @@ public sealed class TelemetryReporter : IDisposable
 			return;
 		}
 
-		Begin("controls"u8);
-		_Json.WriteNumber("revision"u8, _Revision);
-		_Json.WriteNumber("t"u8, Math.Round(now * 1000.0 / _Time.Frequency, 1));
-		_Controls.Write(_Json);
-		End();
+		_Controls.Write(_Writer, _Layout!, now * 1000.0 / _Time.Frequency);
+		// Only now: a state can have the value of one of the other controls.
+		_Controls.Keep();
+		_Sink(_Writer.Written);
 	}
 
 	private void Send(LayerChange change)
 	{
-		Begin("layer.changed"u8);
-		_Json.WriteString("layer"u8, _LayerNames[change.Layer]);
-		_Json.WriteString("previous"u8, _LayerNames[change.Previous]);
-		_Json.WriteString("cause"u8, change.Cause switch
-		{
-			LayerChangeCause.Hold => "hold"u8,
-			LayerChangeCause.Cycle => "cycle"u8,
-			_ => "macro"u8,
-		});
-		End();
+		_Writer.WriteMode(_Layout!, change);
+		_Sink(_Writer.Written);
 	}
 
 	private void SendChanges()
 	{
 		var hasChanges = false;
-		foreach (var route in _Watched)
+		for (var place = 0; place < _Watched.Length; place++)
 		{
+			var route = _Watched[place];
 			var sample = WithTaps(route, Read(route.Numbers));
 			var isOther = route.Sent != sample;
 			route.Sent = sample;
@@ -357,20 +388,43 @@ public sealed class TelemetryReporter : IDisposable
 			if (!hasChanges)
 			{
 				hasChanges = true;
-				Begin("telemetry"u8);
-				_Json.WriteNumber("revision"u8, _Revision);
-				_Json.WriteNumber("t"u8, Math.Round(_Frame.Timestamp * 1000.0 / _Time.Frequency, 1));
-				_Json.WriteString("layer"u8, _LayerNames[_Frame.Layer]);
-				_Json.WriteStartArray("routes"u8);
+				_Writer.BeginRoutes(_Layout!, _IsFull, _Frame.Timestamp * 1000.0 / _Time.Frequency, _Frame.Layer);
 			}
 
-			Write(route);
+			Add(place, route);
 		}
 
 		if (hasChanges)
 		{
-			_Json.WriteEndArray();
-			End();
+			_IsFull = false;
+			_Sink(_Writer.Written);
+		}
+	}
+
+	private void Add(int place, WatchedRoute route)
+	{
+		_Writer.AddRoute(place, route.Sent.GetValueOrDefault());
+		foreach (var part in route.Parts)
+		{
+			_Writer.AddPart(part.Sent);
+		}
+
+		if (!route.IsMacro)
+		{
+			return;
+		}
+
+		_Writer.BeginHeld();
+		foreach (var held in route.Held)
+		{
+			if (held.Kind != HeldControlKind.OutputButton)
+			{
+				_Writer.AddHeld(new(held.Kind, 0, held.Number));
+			}
+			else if (_HeldButtons![held.Number] is var (output, button) && output >= 0)
+			{
+				_Writer.AddHeld(new(held.Kind, output, button));
+			}
 		}
 	}
 
@@ -455,125 +509,7 @@ public sealed class TelemetryReporter : IDisposable
 		Blend = Round(sample.Blend),
 	};
 
-	// A modifier can give infinity or NaN, which JSON doesn't have. Adding zero turns -0 into 0.
+	// A modifier can give infinity or NaN, which no page can show. Adding zero turns -0 into 0.
 	private static double? Round(double? value) =>
 		value is { } number && double.IsFinite(number) ? Math.Round(number, Decimals) + 0.0 : null;
-
-	private void Write(WatchedRoute route)
-	{
-		var sample = route.Sent.GetValueOrDefault();
-		_Json.WriteStartObject();
-		_Json.WriteString("route"u8, route.Id);
-		_Json.WriteBoolean("active"u8, sample.Active);
-		_Json.WriteBoolean("available"u8, sample.Available);
-		Write("raw"u8, sample.Raw);
-		Write("rawMin"u8, sample.RawMin);
-		Write("rawMax"u8, sample.RawMax);
-		Write("normalized"u8, sample.Normalized);
-		Write("scaled"u8, sample.Scaled);
-		Write("modified"u8, sample.Modified);
-		Write("output"u8, sample.Output);
-		Write("blend"u8, sample.Blend);
-		if (route.IsMacro)
-		{
-			// What it holds down at this moment.
-			_Json.WriteStartArray("held"u8);
-			foreach (var held in route.Held)
-			{
-				if (held.Kind != HeldControlKind.OutputButton)
-				{
-					_Json.WriteStartObject();
-					_Json.WritePropertyName(held.Kind == HeldControlKind.Key ? "key"u8 : "mouseButton"u8);
-					_Json.WriteRawValue(NameOf(held), skipInputValidation: true);
-					_Json.WriteEndObject();
-				}
-				else if (_HeldButtons![held.Number] is ({ } output, var button))
-				{
-					_Json.WriteStartObject();
-					_Json.WriteString("output"u8, output);
-					_Json.WriteNumber("button"u8, button);
-					_Json.WriteEndObject();
-				}
-			}
-
-			_Json.WriteEndArray();
-		}
-
-		if (!route.Parts.IsEmpty)
-		{
-			_Json.WriteStartArray("parts"u8);
-			foreach (var part in route.Parts)
-			{
-				// The parts share the input, so its values are only in the route.
-				_Json.WriteStartObject();
-				_Json.WriteString("target"u8, part.Target);
-				_Json.WriteBoolean("active"u8, part.Sent.Active);
-				Write("scaled"u8, part.Sent.Scaled);
-				Write("modified"u8, part.Sent.Modified);
-				Write("output"u8, part.Sent.Output);
-				_Json.WriteEndObject();
-			}
-
-			_Json.WriteEndArray();
-		}
-
-		_Json.WriteEndObject();
-	}
-
-	private byte[] NameOf(HeldControl held)
-	{
-		if (!_HeldNames.TryGetValue((held.Kind, held.Number), out var name))
-		{
-			_HeldNames[(held.Kind, held.Number)] = name = held.Kind == HeldControlKind.Key
-				? TelemetryControls.NameOf(new Key(held.Number))
-				: TelemetryControls.NameOf(new RuntimeControl(RuntimeControlKind.MouseButton, 0, held.Number));
-		}
-
-		return name;
-	}
-
-	private void Write(ReadOnlySpan<byte> name, int? value)
-	{
-		if (value is { } number)
-		{
-			_Json.WriteNumber(name, number);
-		}
-		else
-		{
-			_Json.WriteNull(name);
-		}
-	}
-
-	private void Write(ReadOnlySpan<byte> name, double? value)
-	{
-		if (value is { } number)
-		{
-			_Json.WriteNumber(name, number);
-		}
-		else
-		{
-			_Json.WriteNull(name);
-		}
-	}
-
-	private void Begin(ReadOnlySpan<byte> type)
-	{
-		_Buffer.ResetWrittenCount();
-		_Json.Reset();
-		_Json.WriteStartObject();
-		// First, because TelemetryWatch.IsForEditor looks for it there.
-		_Json.WriteString("type"u8, type);
-		if (IsWatch)
-		{
-			_Json.WriteString("source"u8, "watch"u8);
-		}
-	}
-
-	private void End()
-	{
-		_Json.WriteEndObject();
-		_Json.Flush();
-		_Buffer.Write("\n"u8);
-		_Sink(_Buffer.WrittenSpan);
-	}
 }

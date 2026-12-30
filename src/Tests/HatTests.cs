@@ -396,7 +396,8 @@ public sealed class HatTests : IDisposable
 		var controls = new TelemetryControls([], ImmutableDictionary<int, string>.Empty.Add(0, "stick").Add(1, "plain"), [_Stick, plain], [], []);
 
 		Assert.True(controls.Read(null!));
-		using var full = JsonDocument.Parse(Write(controls));
+		var text = new LiveControlsText(controls);
+		using var full = JsonDocument.Parse(text.Next());
 		var devices = full.RootElement.GetProperty("devices").EnumerateArray().ToArray();
 		Assert.Equal("""[{"hat":1,"direction":null},{"hat":2,"direction":null}]""", devices[0].GetProperty("hats").GetRawText());
 		Assert.False(devices[1].TryGetProperty("hats", out _));
@@ -404,26 +405,14 @@ public sealed class HatTests : IDisposable
 		Assert.False(controls.Read(null!));
 		_Stick.SetHat(2, HatDirection.DownRight);
 		Assert.True(controls.Read(null!));
-		Assert.Equal(
-			"""{"full":false,"devices":[{"device":"stick","available":true,"axes":[],"buttons":[],"hats":[{"hat":2,"direction":"downRight"}]}]}""",
-			Write(controls));
+		Assert.EndsWith(
+			"""
+			"full":false,"devices":[{"device":"stick","available":true,"axes":[],"buttons":[],"hats":[{"hat":2,"direction":"downRight"}]}]}
+			""", text.Next());
 
 		_Stick.SetHat(2, null);
 		Assert.True(controls.Read(null!));
-		Assert.Contains("""[{"hat":2,"direction":null}]""", Write(controls));
-	}
-
-	private static string Write(TelemetryControls controls)
-	{
-		var buffer = new ArrayBufferWriter<byte>();
-		using (var json = new Utf8JsonWriter(buffer))
-		{
-			json.WriteStartObject();
-			controls.Write(json);
-			json.WriteEndObject();
-		}
-
-		return System.Text.Encoding.UTF8.GetString(buffer.WrittenSpan);
+		Assert.Contains("""[{"hat":2,"direction":null}]""", text.Next());
 	}
 
 	/// <summary>Watches the controls of a profile that reads the stick, with a frame only when a test asks for one.</summary>
@@ -434,6 +423,7 @@ public sealed class HatTests : IDisposable
 		private readonly RuntimeTrace _Trace;
 		private readonly RuntimeTraceFrame _Frame;
 		private readonly TelemetryControls _Controls;
+		private readonly LiveControlsText _Text;
 
 		public Watcher(HatTests test)
 		{
@@ -445,6 +435,7 @@ public sealed class HatTests : IDisposable
 			});
 			var traceable = (ITraceableRuntime)_Runtime;
 			_Controls = new(traceable.Controls, ImmutableDictionary<int, string>.Empty.Add(0, "stick"), [], [], []);
+			_Text = new(_Controls);
 			_Trace = traceable.EnableTrace();
 			_Frame = _Trace.CreateFrame();
 			_Trace.Watch([], controls: true);
@@ -471,7 +462,7 @@ public sealed class HatTests : IDisposable
 				return null;
 			}
 
-			using var json = JsonDocument.Parse(Write(_Controls));
+			using var json = JsonDocument.Parse(_Text.Next());
 			return string.Join(" ", json.RootElement.GetProperty("devices").EnumerateArray().SelectMany(static device => device.GetProperty("hats").EnumerateArray())
 				.Select(static hat => $"{hat.GetProperty("hat")}:{hat.GetProperty("direction").GetString() ?? "rest"}"));
 		}

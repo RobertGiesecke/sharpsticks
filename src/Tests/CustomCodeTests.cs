@@ -358,7 +358,7 @@ public sealed partial class CustomCodeTests : IDisposable
 		store.Create("Test", ProfileTestData.Json());
 		var custom = Custom();
 		using var session = new EditorSession(store, "secret") { Services = new() { Custom = custom } };
-		session.Handle("""{ "type": "hello", "id": 1, "protocol": 1, "token": "secret" }""");
+		session.Handle(EditorHello.Text);
 
 		var get = Ask("""{ "type": "custom.get", "profile": "test" }""");
 		Assert.Null(get["folders"]!["global"]);
@@ -394,7 +394,7 @@ public sealed partial class CustomCodeTests : IDisposable
 	{
 		var store = new ProfileStore(new(Path.Combine(_Home, "profiles")), static () => null);
 		using var session = new EditorSession(store, "secret");
-		session.Handle("""{ "type": "hello", "id": 1, "protocol": 1, "token": "secret" }""");
+		session.Handle(EditorHello.Text);
 
 		Assert.Contains("custom.unavailable", session.Handle("""{ "type": "custom.get" }"""));
 	}

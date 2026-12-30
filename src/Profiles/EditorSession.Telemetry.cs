@@ -16,7 +16,7 @@ public sealed partial class EditorSession
 			return null;
 		}
 
-		if (Services.Telemetry is not { } telemetry || Push is not { } push)
+		if (Services.Telemetry is not { } telemetry || Push is not { } push || PushLive is not { } pushLive)
 		{
 			return Error(id, "telemetry.unavailable", "Live values need a profile started from the SharpSticks icon.");
 		}
@@ -47,7 +47,7 @@ public sealed partial class EditorSession
 			OnClose(() => telemetry.Unsubscribe(this));
 		}
 
-		telemetry.Subscribe(this, key, routes, maxHz, push, controls);
+		telemetry.Subscribe(this, key, routes, maxHz, push, pushLive, controls);
 		return Reply(id, static _ => { });
 	}
 }

@@ -119,8 +119,6 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 	private KeyboardState? _KeyboardState;
 	private MouseState _LastMouseState;
 	private bool _HasLastMouseState;
-	private const int MouseFailureKey = -1;
-	private const int KeyboardFailureKey = -2;
 
 	private readonly JoystickAxisSlot[] _JoystickAxisSlots;
 	private readonly JoystickButtonSlot[] _JoystickButtonSlots;
@@ -592,7 +590,8 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		Array.Fill(_ScrollInactiveSince, -1L);
 		var updateIntervalMs = Math.Max(1, (int)Math.Round(updateInterval?.TotalMilliseconds ?? DefaultUpdateIntervalMs));
 		_CurrentStates = new JoystickState?[_DeviceSlots.Length];
-		_LastReportedReadFailure = new();
+		_HasReportedFailure = new bool[_DeviceSlots.Length + 2];
+		_FailureMessages = [.._HasReportedFailure.Select(static _ => new ReadFailureMessage())];
 		var hasLayerHooks = _LayerTable.LifecycleActions.Any(actions =>
 			!actions.OnActivated.IsDefaultOrEmpty || !actions.OnDeactivated.IsDefaultOrEmpty);
 		_Macros = mergedMacroRoutes.IsEmpty && !hasLayerHooks
@@ -663,7 +662,9 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		_ButtonsAvailable = new bool[_ButtonsPressed.Length];
 		_AxisLost = new bool[_AxisValues.Length];
 		_ButtonsLost = new bool[_ButtonsPressed.Length];
-		FindLacking();
+		_NextDevices = [.._DeviceSlots];
+		_AxisNeutral = [.._JoystickAxisSlots.Select(static slot => slot.Binding.NeutralValue)];
+		UseLacking(FindLacking(_DeviceSlots));
 		_Frame = new(_CurrentStates, _AxisValues, _AxisAvailable, _ButtonsPressed, _ButtonsAvailable);
 		_AxisSourceRegistry.Dispose();
 		_ButtonSourceRegistry.Dispose();
@@ -1006,7 +1007,15 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 	}
 
 	private readonly JoystickState?[] _CurrentStates;
-	private readonly PooledSet<int> _LastReportedReadFailure;
+
+	/// <summary>Whether it was said that something can't be read: by device, then the mouse and the keyboard.</summary>
+	private readonly bool[] _HasReportedFailure;
+
+	/// <summary>By the same places.</summary>
+	private readonly ReadFailureMessage[] _FailureMessages;
+
+	private int MouseFailure => _DeviceSlots.Length;
+	private int KeyboardFailure => _DeviceSlots.Length + 1;
 
 	public void Run(CancellationToken cancellationToken, DebugLogger? debugLogger = null)
 	{
@@ -1022,7 +1031,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 
 			LogStartup(debugLogger);
 
-			var waitHandles = WaitHandles(cancellationToken);
+			var waitHandles = TakeWaitHandles(cancellationToken);
 			var cancelIndex = waitHandles.Length - 1;
 			if (_LostIsNeutral && (Array.IndexOf(_DeviceSlots, null) >= 0 || _Lacking is not null))
 			{
@@ -1048,7 +1057,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 				if (_AreWaitHandlesStale)
 				{
 					// A device came or went in this frame. The one that went is closed already.
-					waitHandles = WaitHandles(cancellationToken);
+					waitHandles = TakeWaitHandles(cancellationToken);
 					cancelIndex = waitHandles.Length - 1;
 				}
 			}
@@ -1063,6 +1072,12 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 				{
 					outputDevice.Dispose();
 				}
+			}
+
+			// The process may end before anybody else writes them. Last, because it can wait for whoever reads them.
+			foreach (var message in _FailureMessages)
+			{
+				message.Execute();
 			}
 		}
 	}
@@ -1188,15 +1203,16 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 					entry = WithoutHeld(deviceIndex, in Nullable.GetValueRefOrDefaultRef(in entry));
 				}
 
-				_LastReportedReadFailure.Remove(_DeviceSlotIds[deviceIndex]);
+				_HasReportedFailure[deviceIndex] = false;
 			}
 			else
 			{
 				// Whatever the device has written there doesn't count.
 				entry = null;
 				_IsStateMissing = true;
-				if (_LastReportedReadFailure.Add(_DeviceSlotIds[deviceIndex]))
+				if (!_HasReportedFailure[deviceIndex])
 				{
+					_HasReportedFailure[deviceIndex] = true;
 					OnReadFailed(deviceIndex, error);
 				}
 			}
@@ -1205,27 +1221,31 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		if (_Mouse is not null)
 		{
 			_MouseState = ReadHostState(_Mouse.TryReadState(out var mouseState, out var mouseError),
-				mouseState, mouseError, MouseFailureKey);
+				mouseState, mouseError, MouseFailure);
 		}
 
 		if (_Keyboard is not null)
 		{
 			_KeyboardState = ReadHostState(_Keyboard.TryReadState(out var keyboardState, out var keyboardError),
-				keyboardState, keyboardError, KeyboardFailureKey);
+				keyboardState, keyboardError, KeyboardFailure);
 		}
 	}
 
-	private T? ReadHostState<T>(bool succeeded, T state, string? error, int failureKey) where T : struct
+	private T? ReadHostState<T>(bool succeeded, T state, string? error, int failure) where T : struct
 	{
 		if (succeeded)
 		{
-			_LastReportedReadFailure.Remove(failureKey);
+			_HasReportedFailure[failure] = false;
 			return state;
 		}
 
-		if (_LastReportedReadFailure.Add(failureKey) && error is not null)
+		if (!_HasReportedFailure[failure])
 		{
-			Console.Error.WriteLine(error);
+			_HasReportedFailure[failure] = true;
+			if (error is not null)
+			{
+				_FailureMessages[failure].Write(error);
+			}
 		}
 
 		return null;
@@ -1726,7 +1746,6 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 	{
 		_Tuning?.Dispose();
 		_Macros?.Dispose();
-		_LastReportedReadFailure.Dispose();
 		DisposeDevices();
 		_Mouse?.Dispose();
 		_Keyboard?.Dispose();

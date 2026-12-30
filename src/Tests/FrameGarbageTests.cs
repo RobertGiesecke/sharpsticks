@@ -1,0 +1,350 @@
+namespace SharpSticks.Tests;
+
+/// <summary>
+/// That a frame allocates nothing in what <see cref="AllocationTests"/> doesn't have. A frame that leaves garbage brings
+/// on a collection, which stops the loop for milliseconds.
+/// </summary>
+public sealed class FrameGarbageTests : IDisposable
+{
+	private readonly FakeDeviceManager _Fakes = new();
+	private readonly FakeJoystickDevice _Stick;
+	private readonly FakeJoystickDevice _Throttle;
+	private readonly FakeOutputDevice _Output;
+	private readonly CountingSynthesizer _Synthesizer = new();
+
+	public FrameGarbageTests()
+	{
+		_Stick = _Fakes.AddInputDevice("Stick").AddAxis(Axis.X).AddAxis(Axis.Y).AddAxis(Axis.Slider1).AddButtons(8).Build();
+		_Throttle = _Fakes.AddInputDevice("Throttle").AddAxis(Axis.X).AddButtons(8).Build();
+		_Output = _Fakes.AddOutputDevice().AddAxis(Axis.X).AddAxis(Axis.Y).AddAxis(Axis.Rx).AddAxis(Axis.Ry).AddButtons(12).Build();
+	}
+
+	public void Dispose() => _Fakes.Dispose();
+
+	private IFakesOutputRuntimeContext Build(ImmutableArray<Layer> layers, params IConfigurableRoute[] routes) =>
+		_Fakes.BuildRuntime(new()
+		{
+			Name = "test", ConnectedDevices = _Fakes.InputDevices, InputSynthesizer = _Synthesizer, Layers = layers, Routes = [..routes],
+		});
+
+	private IFakesOutputRuntimeContext Build(params IConfigurableRoute[] routes) => Build([], routes);
+
+	/// <param name="runtime">What is measured.</param>
+	/// <param name="act">Sets the inputs for the frame with this number. It may not allocate either.</param>
+	private static void AssertNoGarbage(IFakesOutputRuntimeContext runtime, Action<int> act)
+	{
+		// Whatever the first use of anything costs is not what is asked here.
+		Run();
+		var start = AllocatedBytes.Start();
+		Run();
+		Assert.Equal(0, AllocatedBytes.Since(start));
+		return;
+
+		void Run()
+		{
+			for (var frame = 0; frame < 120; frame++)
+			{
+				act(frame);
+				runtime.ProcessFrame(FromTicks(4 * TicksPerMillisecond));
+			}
+		}
+	}
+
+	/// <summary>
+	/// For frames that hand something to the thread pool. Its queue is shared with all other tests, and grows once in a
+	/// while on the thread that adds to it. What the frame itself allocates would be there every time.
+	/// </summary>
+	/// <param name="measure">The bytes of one round.</param>
+	private static void AssertNoGarbageInOneOf(Func<long> measure)
+	{
+		measure();
+		var allocated = new long[5];
+		for (var round = 0; round < allocated.Length; round++)
+		{
+			allocated[round] = measure();
+		}
+
+		Assert.Contains(0L, allocated);
+	}
+
+	private static long Allocates(IFakesOutputRuntimeContext runtime, int frames = 3)
+	{
+		var start = AllocatedBytes.Start();
+		for (var frame = 0; frame < frames; frame++)
+		{
+			runtime.ProcessFrame(FromTicks(4 * TicksPerMillisecond));
+		}
+
+		return AllocatedBytes.Since(start);
+	}
+
+	[Fact]
+	public void LayerChanges_AndWhatTheyDo()
+	{
+		var wait = Macros.WaitFor(FromTicks(6 * TicksPerMillisecond));
+		var flight = new Layer("flight")
+		{
+			OnActivated = [_Output.BindButton(4).Press(), wait, Macros.PressKey(NamedKey.F1), Macros.ReleaseKey(NamedKey.F1)],
+			OnDeactivated = [_Output.BindButton(4).Release(), wait, Macros.Scroll(ScrollDirection.Up)],
+		};
+		// The one in between does nothing itself.
+		var landing = new Layer("landing");
+		var docking = new Layer("docking", "landing") { OnActivated = [_Output.BindButton(5).Press()], OnDeactivated = [_Output.BindButton(5).Release()] };
+		using var runtime = Build([flight, landing, docking],
+			_Stick.BindAxis(Axis.X).RouteTo(_Output.BindAxis(Axis.X)),
+			_Stick.BindAxis(Axis.X).RouteTo(_Output.BindAxis(Axis.X), scale: 0.5).In(flight),
+			_Stick.BindButton(1).UseLayer(flight),
+			_Stick.BindButton(2).CycleLayers([landing, docking]),
+			_Stick.BindButton(3).ComplexRoute(new() { OnPress = [Macros.ActivateLayer(docking)], OnRelease = [Macros.DeactivateLayer("docking")] }));
+
+		var (pressed, keys) = (0, _Synthesizer.Calls);
+		AssertNoGarbage(runtime, frame =>
+		{
+			_Stick.SetAxisValue(Axis.X, frame % 3 * 0.3);
+			_Stick.SetButtonState(1, frame % 24 is >= 2 and < 8);
+			_Stick.SetButtonState(2, frame % 24 is 10 or 14);
+			_Stick.SetButtonState(3, frame % 24 is >= 17 and < 21);
+			pressed += _Output.GetButtonState(4) ? 1 : 0;
+			pressed += _Output.GetButtonState(5) ? 1000 : 0;
+		});
+		Assert.True(pressed % 1000 > 0 && pressed > 1000);
+		Assert.True(_Synthesizer.Calls > keys);
+	}
+
+	[Fact]
+	public void MacrosWithWaits_KeysAndMouse()
+	{
+		var wait = Macros.WaitFor(FromTicks(6 * TicksPerMillisecond));
+		ButtonMacroRoute Macro(int button, MacroReentry reentry) => new()
+		{
+			Binding = _Stick.BindButton(button),
+			Reentry = reentry,
+			OnPress =
+			[
+				_Output.BindButton(button).Press(), Macros.PressKey(NamedKey.A), wait, Macros.PressMouseButton(OutputMouseButton.Left),
+				Macros.MoveMouse(3, -2), Macros.CenterMouse(), wait, Macros.Scroll(ScrollDirection.Down),
+				Macros.ReleaseMouseButton(OutputMouseButton.Left), Macros.ReleaseKey(NamedKey.A), _Output.BindButton(button).Release(),
+			],
+			OnRelease = [_Output.BindButton(button + 4).Press(), wait, _Output.BindButton(button + 4).Release()],
+		};
+
+		using var runtime = Build(Macro(1, MacroReentry.QueueUntilDone), Macro(2, MacroReentry.CancelAndRestart), Macro(3, MacroReentry.DropIfBusy));
+		AssertNoGarbage(runtime, frame =>
+		{
+			_Stick.SetButtonState(1, frame % 12 < 5);
+			_Stick.SetButtonState(2, frame % 6 < 3);
+			_Stick.SetButtonState(3, frame % 4 < 2);
+		});
+		Assert.True(_Synthesizer.Calls > 100);
+	}
+
+	[Fact]
+	public void AStepOfTheUsersOwn_ThatNamesWhatItPresses()
+	{
+		using var runtime = Build(new ButtonMacroRoute
+		{
+			Binding = _Stick.BindButton(1),
+			OnPress = [new CustomTypeTests.Burst { Button = _Output.BindButton(1), Times = 3, Hold = FromTicks(5 * TicksPerMillisecond), Along = NamedKey.B }],
+		});
+		AssertNoGarbage(runtime, frame => _Stick.SetButtonState(1, frame % 20 < 2));
+		Assert.True(_Synthesizer.Calls > 10);
+	}
+
+	[Fact]
+	public void KeyboardAndMouse()
+	{
+		var (mouse, keyboard) = (_Fakes.HostInput.Mouse, _Fakes.HostInput.Keyboard);
+		using var runtime = Build(
+			Keyboard.Key(NamedKey.W).RouteTo(_Output.BindButton(1)),
+			Keyboard.Key(NamedKey.Q).RouteToKey(NamedKey.E),
+			Mouse.Left.RouteTo(_Output.BindButton(2)),
+			Mouse.X.AsVirtualStick(100, Mouse.Right).RouteTo(_Output.BindAxis(Axis.X)),
+			Mouse.Y.RouteTo(_Output.BindAxis(Axis.Y)));
+		AssertNoGarbage(runtime, frame =>
+		{
+			keyboard.SetKey(NamedKey.W, frame % 4 < 2);
+			keyboard.SetKey(NamedKey.Q, frame % 6 < 3);
+			mouse.SetButton(NamedMouseButton.Left, frame % 5 < 2);
+			mouse.SetButton(NamedMouseButton.Right, frame % 30 == 0);
+			mouse.Move(frame % 7, 3 - frame % 7);
+			mouse.Scroll(120);
+		});
+		Assert.NotEqual(0.0, _Output.GetAxisValue(Axis.X));
+	}
+
+	[Fact]
+	public void MouseMovementAndScroll()
+	{
+		using var runtime = Build(
+			_Stick.BindAxis(Axis.X).RouteToMouse(MouseDirection.X, modifier: new AxisCurve { Max = 0.8, Exponent = 2 }),
+			_Stick.BindAxis(Axis.Y).RouteToMouse(MouseDirection.Y),
+			_Stick.BindAxis(Axis.X).RouteToScroll(ScrollAxis.Vertical, sensitivity: 100),
+			_Stick.BindAxis(Axis.Y).RouteToScroll(ScrollAxis.Horizontal, MouseScrollUnit.HighResolution),
+			_Stick.BindButton(1).RouteToScroll(ScrollDirection.Up),
+			_Stick.BindButton(2).RouteToMouse(OutputMouseButton.Right));
+		AssertNoGarbage(runtime, frame =>
+		{
+			_Stick.SetAxisValue(Axis.X, 0.5 + frame % 5 * 0.1);
+			_Stick.SetAxisValue(Axis.Y, -0.9 + frame % 5 * 0.1);
+			_Stick.SetButtonState(1, frame % 4 < 2);
+			_Stick.SetButtonState(2, frame % 6 < 3);
+		});
+		Assert.True(_Synthesizer.Calls > 200);
+	}
+
+	[Fact]
+	public void TheFineAxis_OnBothSidesOfItsLever()
+	{
+		ImmutableArray<IAxisModifier> levers = [_Stick.BindAxis(Axis.Slider1) with { Mode = AxisMode.Unsigned }];
+		var blended = new BlendedAxisCurve
+		{
+			NormalCurve = new AxisCurve { Max = 1.0, Exponent = 1.8 },
+			PrecisionCurve = new AxisCurve { Max = 0.2 },
+			ModifierAxes = levers,
+			Stateful = true,
+		};
+		using var runtime = Build(_Stick.BindAxis(Axis.Y).RouteWithFineAxis(new()
+		{
+			CoarseAxis = _Output.BindAxis(Axis.Y),
+			FineAxis = _Output.BindAxis(Axis.Ry),
+			FineAxisScale = 0.1,
+			SwitchAxes = levers,
+			SwitchThreshold = 0.9,
+			Modifier = blended,
+		}));
+		var (coarse, fine) = (0, 0);
+		AssertNoGarbage(runtime, frame =>
+		{
+			coarse += _Output.GetAxisValue(Axis.Y) != 0 ? 1 : 0;
+			fine += _Output.GetAxisValue(Axis.Ry) != 0 ? 1 : 0;
+			_Stick.SetAxisValue(Axis.Slider1, frame % 40 < 20 ? 0.95 : 0.1);
+			_Stick.SetAxisValue(Axis.Y, frame % 9 * 0.02);
+		});
+		Assert.True(coarse > 0 && fine > 0);
+	}
+
+	[Fact]
+	public void PausingAndGoingOn()
+	{
+		var flight = new Layer("flight") { OnActivated = [_Output.BindButton(4).Press()] };
+		using var runtime = Build([flight],
+			_Stick.BindAxis(Axis.X).RouteTo(_Output.BindAxis(Axis.X)),
+			_Stick.BindButton(1).RouteTo(_Output.BindButton(1)),
+			_Stick.BindButton(2).RouteToKey(NamedKey.A),
+			_Stick.BindAxis(Axis.Y).RouteToMouse(MouseDirection.Y),
+			_Stick.BindButton(4).UseLayer(flight),
+			_Stick.BindButton(3).ComplexRoute(new()
+			{
+				OnPress = [_Output.BindButton(3).Press(), Macros.WaitFor(FromSeconds(1)), _Output.BindButton(3).Release()],
+			}));
+		_Stick.SetAxisValue(Axis.X, 0.4);
+		_Stick.PressButton(1);
+		_Stick.PressButton(2);
+		_Stick.PressButton(4);
+		AssertNoGarbage(runtime, frame =>
+		{
+			_Stick.SetButtonState(3, frame % 4 < 2);
+			if (frame % 6 == 5)
+			{
+				runtime.Pause();
+				runtime.Resume();
+			}
+		});
+		Assert.True(_Output.GetButtonState(1));
+	}
+
+	[Fact]
+	public void AProgramThatComesToTheFront()
+	{
+		var game = ProcessEvents.For("Game.exe");
+		var flight = new Layer("flight") { OnActivated = [Macros.PressKey(NamedKey.F1), Macros.ReleaseKey(NamedKey.F1)] };
+		using var runtime = Build([flight],
+			game.Focused.UseLayer(flight),
+			game.Running.RouteTo(_Output.BindButton(1)),
+			_Stick.BindAxis(Axis.X).RouteTo(_Output.BindAxis(Axis.X)).In(flight));
+
+		// The fake programs allocate when they change, so only the frames after that count.
+		for (var round = 0; round < 6; round++)
+		{
+			_Fakes.HostInput.SetProcess("Game", running: round % 2 == 0, focused: round % 2 == 0);
+			var allocated = Allocates(runtime);
+			Assert.Equal(round % 2 == 0, _Output.GetButtonState(1));
+			if (round >= 2)
+			{
+				Assert.Equal(0, allocated);
+			}
+		}
+
+		Assert.Equal(6, _Synthesizer.Calls);
+	}
+
+	[Fact]
+	public void ALostDevice_AndItsReturn()
+	{
+		using var runtime = Build(
+			_Stick.BindAxis(Axis.X).RouteTo(_Output.BindAxis(Axis.X)),
+			_Throttle.BindAxis(Axis.X).RouteTo(_Output.BindAxis(Axis.Y)),
+			_Throttle.BindButton(1).RouteTo(_Output.BindButton(1)),
+			// The one that comes back lacks it, so the frame also has something to put in its place.
+			_Throttle.BindButton(8).RouteTo(_Output.BindButton(8)));
+		runtime.DeviceStatusChanged += static (_, _) => { };
+		runtime.ProcessWithDefaultFrameTime();
+
+		var id = 40;
+		AssertNoGarbageInOneOf(() =>
+		{
+			// The thread that sets the device prepares everything, and may allocate for it.
+			var back = _Fakes.AddInputDevice("Throttle", id++).AddAxis(Axis.X).AddButtons(4).Build();
+			back.SetAxisValue(Axis.X, 0.5);
+			runtime.SetDevice(_Throttle.DeviceId, null);
+			var allocated = Allocates(runtime);
+			Assert.Equal(0.0, _Output.GetAxisValue(Axis.Y));
+
+			runtime.SetDevice(_Throttle.DeviceId, back);
+			allocated += Allocates(runtime);
+			Assert.Equal(0.5, _Output.GetAxisValue(Axis.Y), 3);
+			return allocated;
+		});
+	}
+
+	[Fact]
+	public void ADeviceThatCanNotBeRead()
+	{
+		using var runtime = Build(
+			_Stick.BindAxis(Axis.X).RouteTo(_Output.BindAxis(Axis.X)),
+			_Throttle.BindAxis(Axis.X).RouteTo(_Output.BindAxis(Axis.Y)),
+			Keyboard.Key(NamedKey.W).RouteTo(_Output.BindButton(1)),
+			Mouse.Left.RouteTo(_Output.BindButton(2)));
+		var failures = 0;
+		runtime.DeviceStatusChanged += (_, status) => failures += status == InputDeviceStatus.ReadFailed ? 1 : 0;
+		runtime.ProcessWithDefaultFrameTime();
+
+		AssertNoGarbageInOneOf(() =>
+		{
+			Fail("It can't be read.");
+			var allocated = Allocates(runtime);
+			Fail(null);
+			return allocated + Allocates(runtime);
+		});
+		Assert.Equal(6, failures);
+		return;
+
+		void Fail(string? error) =>
+			_Throttle.ReadError = _Fakes.HostInput.Keyboard.FailWith = _Fakes.HostInput.Mouse.FailWith = error;
+	}
+
+	/// <summary>The fake one keeps a list of its events.</summary>
+	private sealed class CountingSynthesizer : IInputSynthesizer
+	{
+		public int Calls { get; private set; }
+
+		public void KeyDown(Key key) => Calls++;
+		public void KeyUp(Key key) => Calls++;
+		public void MouseButtonDown(OutputMouseButton button) => Calls++;
+		public void MouseButtonUp(OutputMouseButton button) => Calls++;
+		public void MoveMouseRelative(int dx, int dy) => Calls++;
+		public void MoveMouseAbsolute(double x, double y) => Calls++;
+		public void Scroll(int vertical, int horizontal, MouseScrollUnit unit = MouseScrollUnit.Notch) => Calls++;
+		public void Flush() { }
+	}
+}

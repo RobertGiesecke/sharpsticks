@@ -666,7 +666,7 @@ public sealed class ComputedSourceTests : IDisposable
 			ComputedSources = compiled.ComputedSources,
 		};
 		var messages = new ConcurrentQueue<string>();
-		using var reporter = profile.ReportTo(line => messages.Enqueue(Encoding.UTF8.GetString(line)));
+		using var reporter = profile.ReportAsText(messages.Enqueue);
 		_Stick.SetAxisValue(Axis.X, 0.25);
 		reporter.Watch(new() { Routes = ["roll"], MaxHz = 60, Revision = 1, Controls = true });
 

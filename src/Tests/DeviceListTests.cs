@@ -264,7 +264,7 @@ public sealed class DeviceListTests
 
 public sealed class DeviceRequestTests
 {
-	private const string Hello = """{ "type": "hello", "id": 1, "protocol": 1, "token": "secret" }""";
+	private static readonly string Hello = EditorHello.Text;
 	private const string Get = """{ "type": "devices.get", "id": 2, "profile": "test" }""";
 
 	private const string Child =

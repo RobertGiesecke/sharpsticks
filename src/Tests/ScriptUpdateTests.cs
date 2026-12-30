@@ -4,14 +4,11 @@ using SharpSticks.Profiles;
 
 namespace SharpSticks.Tests;
 
-/// <summary>Changing a script to a library that can export. The packages are folders made here, and nothing is built or run.</summary>
+/// <summary>Changing a script to the version of the app. The packages are folders made here, and nothing is built or run.</summary>
 public sealed class ScriptUpdateTests : IDisposable
 {
 	private const string New = "0.1.0-debug20";
 	private const string Code = "ConsoleExtensions.BuildAndRunAsConsole(new() { });";
-
-	private static readonly string _Exporting = typeof(ScriptUpdateTests).Assembly.Location;
-	private static readonly string _NotExporting = typeof(ProfileDocument).Assembly.Location;
 
 	private readonly string _Root = Directory.CreateTempSubdirectory("sharpsticks-tests-").FullName;
 	private readonly string _Packages;
@@ -23,24 +20,19 @@ public sealed class ScriptUpdateTests : IDisposable
 		_Packages = Path.Combine(_Root, "packages");
 		_Script = Path.Combine(_Root, "scripts", "my setup.cs");
 		Directory.CreateDirectory(Path.GetDirectoryName(_Script)!);
-		_Updater = new(_Packages);
-		Install("0.1.0-preview.3", _NotExporting, days: 5, "editor", "overlay.integration");
-		Install(New, _Exporting, days: 1, "editor", "overlay.integration", "shared");
+		_Updater = new(_Packages, New);
+		Install("0.1.0-preview.3", "console", "editor", "overlay.integration", "unknown");
+		Install(New, "console", "editor", "overlay.integration", "shared");
 	}
 
 	public void Dispose() => Directory.Delete(_Root, recursive: true);
 
-	private void Install(string version, string library, int days, params string[] others)
+	private void Install(string version, params string[] packages)
 	{
-		var folder = Path.Combine(_Packages, "sharpsticks.console", version);
-		var lib = Directory.CreateDirectory(Path.Combine(folder, "lib", "net11.0")).FullName;
-		File.Copy(library, Path.Combine(lib, "SharpSticks.Console.dll"));
-		foreach (var other in others)
+		foreach (var package in packages)
 		{
-			Directory.CreateDirectory(Path.Combine(_Packages, "sharpsticks." + other, version));
+			Directory.CreateDirectory(Path.Combine(_Packages, "sharpsticks." + package, version));
 		}
-
-		Directory.SetLastWriteTimeUtc(folder, DateTime.UtcNow.AddDays(-days));
 	}
 
 	/// <summary>The library's source next to the scripts, as in its repository.</summary>
@@ -54,8 +46,7 @@ public sealed class ScriptUpdateTests : IDisposable
 	}
 
 	private static CancellationToken Stop => TestContext.Current.CancellationToken;
-	private const string NoneInstalled = "No version that can export a setup is installed on this PC.";
-	private Task<FoundScriptUpdate> FindAsync() => _Updater.FindAsync(_Script, Stop);
+	private Task<ScriptUpdate?> FindAsync() => _Updater.FindAsync(_Script, Stop);
 
 	private async Task<string> Updated(string text)
 	{
@@ -113,7 +104,7 @@ public sealed class ScriptUpdateTests : IDisposable
 		const string text = "#:project ../src/Shared/Shared.csproj\n#:project ../src/Mine\n#:project ../src/Gone/Editor.csproj\n";
 		File.WriteAllText(_Script, text);
 
-		Assert.Equal(new(), await FindAsync());
+		Assert.Null(await FindAsync());
 		Assert.Equal(text + "//#:package SharpSticks.Editor@1\n#:package SharpSticks.Editor@[0.1.0-debug20]\n", await Updated(text + "#:package SharpSticks.Editor@1\n"));
 	}
 
@@ -156,7 +147,7 @@ public sealed class ScriptUpdateTests : IDisposable
 	{
 		File.WriteAllText(_Script, "#:package SharpSticks.Editor@0.1.0-preview.3\n" + Code);
 
-		var update = (await FindAsync()).Update!;
+		var update = (await FindAsync())!;
 
 		Assert.Equal(New, update.Version);
 		Assert.Equal([new() { Old = "#:package SharpSticks.Editor@0.1.0-preview.3", New = "#:package SharpSticks.Editor@[0.1.0-debug20]" }], update.Lines);
@@ -169,7 +160,7 @@ public sealed class ScriptUpdateTests : IDisposable
 	public async Task ALineWithExactlyTheVersion_StaysAsItIs(string text)
 	{
 		File.WriteAllText(_Script, text);
-		Assert.Null((await FindAsync()).Update);
+		Assert.Null(await FindAsync());
 	}
 
 	/// <summary>A test build of the app has its packages in a folder that NuGet doesn't know.</summary>
@@ -177,12 +168,12 @@ public sealed class ScriptUpdateTests : IDisposable
 	public async Task AVersionThatOnlyTheAppHas_GetsItsFolder()
 	{
 		var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-		var updater = new ScriptUpdater(_Packages) { FolderOf = (_, version) => version == New ? Path.Combine(home, "sharpsticks", "packages") : null };
+		var updater = new ScriptUpdater(_Packages, New) { FolderOf = (_, version) => version == New ? Path.Combine(home, "sharpsticks", "packages") : null };
 		const string folder = "$([System.Environment]::GetFolderPath(SpecialFolder.UserProfile))/sharpsticks/packages";
 		const string about = $"// Not on nuget.org: SharpSticks.Editor {New}. The SharpSticks app keeps that in the folder below, and only a PC that has it there can build this script.";
 
 		File.WriteAllText(_Script, "#:package Other@1\r\n#:package SharpSticks.Editor@1\r\n" + Code);
-		var change = Assert.Single((await updater.FindAsync(_Script, Stop)).Update!.Lines);
+		var change = Assert.Single((await updater.FindAsync(_Script, Stop))!.Lines);
 		Assert.Equal($"{about}\n#:property RestoreAdditionalProjectSources={folder}\n#:package SharpSticks.Editor@[{New}]", change.New);
 		await updater.ApplyAsync(_Script, New, Stop);
 		Assert.Equal($"#:package Other@1\r\n//#:package SharpSticks.Editor@1\r\n{about}\r\n#:property RestoreAdditionalProjectSources={folder}\r\n#:package SharpSticks.Editor@[{New}]\r\n{Code}",
@@ -200,46 +191,37 @@ public sealed class ScriptUpdateTests : IDisposable
 	}
 
 	[Fact]
-	public async Task Version_IsTheNewestThatCanExportAndHasAllPackages()
+	public async Task APackageThatThisVersionDoesNotHave_ThereIsNoOffer()
 	{
-		// Newer than debug20 by time, although "debug03" sorts before it.
-		Install("0.1.0-debug03", _Exporting, days: 0, "editor");
-		Install("0.1.0-preview.9", _NotExporting, days: 0, "editor", "overlay.integration");
+		File.WriteAllText(_Script, "#:package SharpSticks.Editor@1\n#:package SharpSticks.Unknown@0.1.0-preview.3\n");
 
-		File.WriteAllText(_Script, "#:package SharpSticks.Editor@1\n");
-		Assert.Equal("0.1.0-debug03", (await FindAsync()).Update!.Version);
-
-		File.WriteAllText(_Script, "#:package SharpSticks.Editor@1\n#:package SharpSticks.Overlay.Integration@1\n");
-		Assert.Equal(New, (await FindAsync()).Update!.Version);
-
-		File.WriteAllText(_Script, "#:package SharpSticks.Editor@1\n#:package SharpSticks.Unknown@1\n");
-		Assert.Equal(new() { Missing = NoneInstalled }, await FindAsync());
+		Assert.Null(await FindAsync());
+		// An import takes what there is, and the build says what doesn't fit.
+		Assert.Equal(["SharpSticks.Editor"], (await _Updater.LibraryAsync(_Script, Stop)).Packages);
 	}
 
 	[Fact]
-	public async Task TheVersionOfThisApp_ComesFirst_IfItIsInstalledWithAllPackages()
+	public async Task Library_HasThePackagesAndProjectsOfTheScript()
 	{
-		Install("0.1.0-debug28", _Exporting, days: 9, "editor");
-		var updater = new ScriptUpdater(_Packages) { Own = "0.1.0-DEBUG28", IsOnline = static (_, _, _) => throw new InvalidOperationException("Nothing has to be asked.") };
+		AddSource("Console", "Editor", "Testing");
+		File.WriteAllText(_Script, "#:package sharpsticks.overlay.integration@0.1.0-preview.3\n#:package Other@1\n#:project ../src/Editor\n#:project ../src/Testing\n" + Code);
 
-		File.WriteAllText(_Script, "#:package SharpSticks.Editor@1\n");
-		Assert.Equal("0.1.0-debug28", (await updater.FindAsync(_Script, Stop)).Update!.Version);
+		var library = await _Updater.LibraryAsync(_Script, Stop);
 
-		File.WriteAllText(_Script, "#:package SharpSticks.Editor@1\n#:package SharpSticks.Overlay.Integration@1\n");
-		Assert.Equal(New, (await updater.FindAsync(_Script, Stop)).Update!.Version);
+		Assert.Equal(New, library.Version);
+		Assert.Equal(["SharpSticks.Editor", "sharpsticks.overlay.integration"], library.Packages);
+		Assert.Equal([new("SharpSticks.Editor", Path.Combine(_Root, "src", "Editor", "Editor.csproj"))], library.Projects);
 	}
 
 	/// <summary>An updater on a PC without any packages.</summary>
-	private ScriptUpdater Online(List<string> asked, params string[] packages) => new(Path.Combine(_Root, "none"))
+	private ScriptUpdater Online(List<string> asked, params string[] packages) => new(Path.Combine(_Root, "none"), New)
 	{
-		Own = New,
 		IsOnline = (id, version, _) =>
 		{
 			asked.Add($"{id}@{version}");
 			return Task.FromResult(packages.Contains(id, StringComparer.OrdinalIgnoreCase));
 		},
 	};
-
 	[Fact]
 	public async Task WithoutAnInstalledVersion_TheOneOfThisAppIsTakenFromOnline()
 	{
@@ -247,13 +229,13 @@ public sealed class ScriptUpdateTests : IDisposable
 		const string text = "#:package SharpSticks.Editor@1\n#:project ../src/Overlay\n#:project ../src/Testing\n";
 		File.WriteAllText(_Script, text);
 		var asked = new List<string>();
-		var updater = Online(asked, "SharpSticks.Editor", "SharpSticks.Console", "SharpSticks.Overlay");
+		var updater = Online(asked, "SharpSticks.Editor", "SharpSticks.Overlay");
 
-		var update = (await updater.FindAsync(_Script, Stop)).Update!;
+		var update = (await updater.FindAsync(_Script, Stop))!;
 
 		Assert.Equal(New, update.Version);
 		Assert.Equal([$"#:package SharpSticks.Editor@[{New}]", $"#:package SharpSticks.Overlay@[{New}]"], update.Lines.Select(static line => line.New));
-		Assert.Equal([$"SharpSticks.Editor@{New}", $"SharpSticks.Console@{New}", $"SharpSticks.Overlay@{New}", $"SharpSticks.Testing@{New}"], asked);
+		Assert.Equal([$"SharpSticks.Editor@{New}", $"SharpSticks.Overlay@{New}", $"SharpSticks.Testing@{New}"], asked);
 		Assert.Equal(text, File.ReadAllText(_Script));
 
 		await updater.ApplyAsync(_Script, New, Stop);
@@ -262,27 +244,23 @@ public sealed class ScriptUpdateTests : IDisposable
 	}
 
 	[Fact]
-	public async Task WhatIsNotOnline_IsNotOffered_AndTheTextSaysWhy()
+	public async Task WhatIsNotOnline_IsNotOffered()
 	{
 		const string text = "#:package SharpSticks.Editor@1\n";
 		File.WriteAllText(_Script, text);
 
-		foreach (var packages in (string[][])[[], ["SharpSticks.Editor"], ["SharpSticks.Console"]])
-		{
-			var updater = Online([], packages);
-			Assert.Equal(new() { Missing = $"{NoneInstalled[..^1]}, and nuget.org doesn’t have the one of this app, {New}." }, await updater.FindAsync(_Script, Stop));
-			await Assert.ThrowsAsync<ProfileException>(() => updater.ApplyAsync(_Script, New, Stop));
-		}
-
+		var updater = Online([]);
+		Assert.Null(await updater.FindAsync(_Script, Stop));
+		await Assert.ThrowsAsync<ProfileException>(() => updater.ApplyAsync(_Script, New, Stop));
 		// Nobody may choose another version online.
-		await Assert.ThrowsAsync<ProfileException>(() => Online([], "SharpSticks.Editor", "SharpSticks.Console").ApplyAsync(_Script, "9.9.9", Stop));
+		await Assert.ThrowsAsync<ProfileException>(() => Online([], "SharpSticks.Editor").ApplyAsync(_Script, "9.9.9", Stop));
 
-		var offline = new ScriptUpdater(Path.Combine(_Root, "none"))
+		var offline = new ScriptUpdater(Path.Combine(_Root, "none"), New)
 		{
-			Own = New,
 			IsOnline = static (_, _, _) => throw new ProfileException(new ProfileProblem { Severity = ProblemSeverity.Error, Code = "feed.unavailable", Path = "", Message = "nuget.org doesn’t answer." }),
 		};
-		Assert.Equal(new() { Missing = NoneInstalled + " nuget.org doesn’t answer." }, await offline.FindAsync(_Script, Stop));
+		await Assert.ThrowsAsync<ProfileException>(() => offline.FindAsync(_Script, Stop));
+		Assert.Empty((await offline.LibraryAsync(_Script, Stop)).Packages);
 		var problem = Assert.Single((await Assert.ThrowsAsync<ProfileException>(() => offline.ApplyAsync(_Script, New, Stop))).Problems);
 		Assert.Equal(("script.update", true), (problem.Code, problem.Message.EndsWith("so it was not changed: nuget.org doesn’t answer.", StringComparison.Ordinal)));
 		Assert.Equal(text, File.ReadAllText(_Script));
@@ -293,7 +271,7 @@ public sealed class ScriptUpdateTests : IDisposable
 	{
 		File.WriteAllText(_Script, "#:package Other@1\n");
 		var asked = new List<string>();
-		Assert.Null((await Online(asked, "SharpSticks.Console").FindAsync(_Script, Stop)).Update);
+		Assert.Null(await Online(asked, "SharpSticks.Console").FindAsync(_Script, Stop));
 		Assert.Empty(asked);
 	}
 
@@ -306,7 +284,7 @@ public sealed class ScriptUpdateTests : IDisposable
 	{
 		File.WriteAllText(_Script, text);
 
-		Assert.Equal(new(), await FindAsync());
+		Assert.Null(await FindAsync());
 	}
 
 	[Theory]
@@ -322,8 +300,7 @@ public sealed class ScriptUpdateTests : IDisposable
 		Assert.Equal(text, File.ReadAllText(_Script));
 	}
 
-	/// <summary>Builds what the script names, as far as the importer can see.</summary>
-	private sealed class Processes(ScriptUpdateTests test) : IScriptProcessRunner
+	private sealed class Processes : IScriptProcessRunner
 	{
 		public List<ScriptProcessCommand> Commands { get; } = [];
 		public ScriptProcessResult Build { get; init; } = new();
@@ -339,12 +316,8 @@ public sealed class ScriptUpdateTests : IDisposable
 				case "--version":
 					return Task.FromResult(new ScriptProcessResult { Output = ["11.0.101"] });
 				case "build":
-					var output = Directory.CreateDirectory(Path.Combine(test._Root, "bin")).FullName;
-					var isNew = File.ReadLines(test._Script).Any(static line => line.StartsWith("#:package SharpSticks.Editor@[0.1.0-debug20]", StringComparison.Ordinal));
-					File.WriteAllText(Path.Combine(output, "project.assets.json"), """{ "libraries": { "SharpSticks.Console/0.1.0-preview.3": { "type": "package" } } }""");
-					File.Copy(isNew ? _Exporting : _NotExporting, Path.Combine(output, "SharpSticks.Console.dll"), overwrite: true);
-					var report = command.Arguments.Single(static argument => argument.StartsWith("-p:SharpSticksImportReport=", StringComparison.Ordinal)).Split('=', 2)[1];
-					File.WriteAllLines(report, [Path.Combine(output, "project.assets.json"), Path.Combine(output, "my setup.dll")]);
+					string Property(string name) => command.Arguments.Single(argument => argument.StartsWith($"-p:{name}=", StringComparison.Ordinal)).Split('=', 2)[1];
+					File.WriteAllLines(Property("SharpSticksImportReport"), [ScriptImportTests.WriteProgram(Path.Combine(Property("ArtifactsPath"), "bin"), "SharpSticks.ScriptExport")]);
 					return Task.FromResult(Build);
 				default:
 					return Task.FromResult(Export);
@@ -355,32 +328,35 @@ public sealed class ScriptUpdateTests : IDisposable
 	private Task<string> Import(Processes processes, string? update = null) =>
 		new ScriptImporter(processes, _Updater).ExportAsync(_Script, update, static (_, _) => { }, TestContext.Current.CancellationToken);
 
+	private static readonly ScriptProcessResult _DoesNotCompile = new() { ExitCode = 1, Output = [@"C:\s\my setup.cs(3,5): error CS0103: The name 'Old' does not exist"] };
+
+	/// <summary>The import never needs the offer: the script is built with the version of the app anyway.</summary>
 	[Fact]
-	public async Task OldScript_IsOfferedTheUpdate_AndImportedWithIt()
+	public async Task OldScript_IsImportedAsItIs()
 	{
-		File.WriteAllText(_Script, "#:package SharpSticks.Editor@0.1.0-preview.3\n" + Code);
-		var processes = new Processes(this);
+		const string text = "#:package SharpSticks.Editor@0.1.0-preview.3\n" + Code;
+		File.WriteAllText(_Script, text);
 
-		var old = await Assert.ThrowsAsync<OldScriptException>(() => Import(processes));
-
-		Assert.Equal("script.library-old", old.Problems[0].Code);
-		Assert.Equal(2, processes.Commands.Count);
-		Assert.DoesNotContain("-p:RestoreForce=true", processes.Commands[1].Arguments);
-
-		Assert.Equal("{\n}", await Import(processes, old.Update.Version));
-		Assert.Contains("-p:RestoreForce=true", processes.Commands[3].Arguments);
-		Assert.Equal("export", processes.Commands[4].Arguments[1]);
+		Assert.Equal("{\n}", await Import(new()));
+		Assert.Equal(text, File.ReadAllText(_Script));
 	}
 
 	[Fact]
-	public async Task WithoutANewVersion_TheTextSaysSo()
+	public async Task OldScriptThatDoesNotCompile_IsOfferedTheUpdate_Once()
 	{
-		Directory.Delete(Path.Combine(_Packages, "sharpsticks.console", New), recursive: true);
 		File.WriteAllText(_Script, "#:package SharpSticks.Editor@0.1.0-preview.3\n" + Code);
+		var processes = new Processes { Build = _DoesNotCompile };
 
-		var old = await Assert.ThrowsAsync<ProfileException>(() => Import(new(this)));
+		var old = await Assert.ThrowsAsync<OldScriptException>(() => Import(processes));
 
-		Assert.EndsWith(NoneInstalled, old.Message);
+		Assert.Equal("script.build", old.Problems[0].Code);
+		Assert.Contains($"with SharpSticks {New}, the version of this app", old.Message);
+		Assert.Contains("CS0103", old.Message);
+		Assert.Equal(2, processes.Commands.Count);
+
+		// Both are exactly this type, so without an offer. The second time, the script names the version already.
+		Assert.Contains("CS0103", (await Assert.ThrowsAsync<ProfileException>(() => Import(processes, old.Update.Version))).Message);
+		await Assert.ThrowsAsync<ProfileException>(() => Import(processes));
 	}
 
 	[Theory]
@@ -392,7 +368,7 @@ public sealed class ScriptUpdateTests : IDisposable
 		var failed = new ScriptProcessResult { ExitCode = 1 };
 
 		var exception = await Assert.ThrowsAsync<ProfileException>(() =>
-			Import(inBuild ? new(this) { Build = failed } : new(this) { Export = failed }, New));
+			Import(inBuild ? new() { Build = failed } : new() { Export = failed }, New));
 
 		Assert.Equal(code, exception.Problems[0].Code);
 		Assert.Contains("my setup.cs was changed to SharpSticks 0.1.0-debug20", exception.Message);
@@ -406,7 +382,7 @@ public sealed class ScriptUpdateTests : IDisposable
 		const string text = "#:package SharpSticks.Editor@0.1.0-preview.3\n" + Code;
 		File.WriteAllText(_Script, text);
 		File.SetAttributes(_Script, FileAttributes.ReadOnly);
-		var processes = new Processes(this);
+		var processes = new Processes();
 		try
 		{
 			var exception = await Assert.ThrowsAsync<ProfileException>(() => Import(processes, New));
@@ -432,8 +408,8 @@ public sealed class ScriptUpdateTests : IDisposable
 		File.WriteAllText(_Script, Code);
 		var line = $@"C:\s\my setup.csproj : warning NU1603: {mixed} [C:\s\my setup.csproj]";
 
-		var versions = await Assert.ThrowsAsync<ProfileException>(() => Import(new(this) { Build = new() { ExitCode = 1, Output = [line, other, error, line] } }));
-		var build = await Assert.ThrowsAsync<ProfileException>(() => Import(new(this) { Build = new() { ExitCode = 1, Output = [other, error] } }));
+		var versions = await Assert.ThrowsAsync<ProfileException>(() => Import(new() { Build = new() { ExitCode = 1, Output = [line, other, error, line] } }));
+		var build = await Assert.ThrowsAsync<ProfileException>(() => Import(new() { Build = new() { ExitCode = 1, Output = [other, error] } }));
 
 		Assert.Equal("script.versions", versions.Problems[0].Code);
 		Assert.Equal("The script’s SharpSticks packages resolve to different versions:\n" + mixed, versions.Message);

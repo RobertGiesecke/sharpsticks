@@ -11,7 +11,7 @@ internal sealed class NuGetFeed(HttpMessageHandler? handler = null) : IPackageFe
 {
 	/// <summary>What a package has in its tags to be found here. The projects that the app creates have it.</summary>
 	// The only place with this text. Everything else, the README and the tests included, takes it from here.
-	//TODO: have the name confirmed before the first package goes to nuget.org. After that it can't change anymore.
+	// The name is confirmed and stays as it is: a package that was published with it would not be found under another one.
 	public const string Tag = "sharpsticks-extension";
 
 	private const string Index = "https://api.nuget.org/v3/index.json";

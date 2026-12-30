@@ -5,6 +5,7 @@
 .ss .dv-missing { padding: 8px 12px; display: flex; flex-direction: column; gap: 8px; flex: none; background: var(--pane); border-bottom: 1px solid var(--line); }
 .ss .dv-section { padding: 5px 10px 3px; background: var(--bg); border-bottom: 1px solid var(--line); }
 /* The columns share the width by what they need, as in the list of routes (routes.css). */
+.ss .dv-missing > span { overflow-wrap: anywhere; }
 .ss .row.dv { --room: (100% - 30px); grid-template-columns: minmax(min(var(--m1), var(--room) / 4), var(--w1)) minmax(min(var(--m2), var(--room) / 4), var(--w2)) minmax(min(var(--m3), var(--room) / 4), var(--w3)) minmax(min(var(--m4), var(--room) / 4), var(--w4)); min-height: 28px; }
 /* The text about a device is not cut while there is room behind it: it goes on up to a short use. */
 .ss .row.dv > .right { grid-row: 1; grid-column: 4; }

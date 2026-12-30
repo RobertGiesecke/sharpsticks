@@ -31,7 +31,7 @@ public sealed class ScriptCodeTests : IDisposable
 			Services = new() { Custom = _Builds.Code, Builds = _Builds, Scripts = _Importer },
 			Push = text => _Events.Add(JsonNode.Parse(text)!.AsObject()),
 		};
-		_Session.Handle("""{ "type": "hello", "id": 1, "protocol": 1, "token": "secret" }""");
+		_Session.Handle(EditorHello.Text);
 		_Text = Run();
 	}
 

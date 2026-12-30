@@ -304,7 +304,7 @@ public sealed class DeviceSupervisorTests : IDisposable
 		stick.Axes[Axis.X] = 0.25;
 		Until(() => Said == "Lost:0 Reconnected:0:Exact", "lost and back");
 
-		Assert.True(first.IsDisposed);
+		Until(() => first.IsDisposed, "closed");
 		Assert.Equal(2, stick.Opens);
 		Assert.Equal(0.25, _Output.GetAxisValue(Axis.X), 3);
 	}

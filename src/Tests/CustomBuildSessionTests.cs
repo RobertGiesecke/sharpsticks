@@ -131,7 +131,7 @@ public sealed class CustomBuildSessionTests : CustomBuildTestBase
 		var services = new EditorServices { Custom = _Custom, Builds = _Builds };
 		using var saver = new ProfileSaver(store, services);
 		using var session = new EditorSession(store, "secret") { Services = services };
-		session.Handle("""{ "type": "hello", "id": 1, "protocol": 1, "token": "secret" }""");
+		session.Handle(EditorHello.Text);
 
 		Assert.False(Save(Json(CustomRoute())).TryGetProperty("stored", out _));
 		Assert.DoesNotContain("custom", store.Read("test"));
@@ -170,7 +170,7 @@ public sealed class CustomBuildSessionTests : CustomBuildTestBase
 		var services = new EditorServices { Custom = _Custom, Builds = new SlowChecks(_Builds, asked, turns) };
 		using var saver = new ProfileSaver(store, services);
 		using var session = new EditorSession(store, "secret") { Services = services };
-		session.Handle("""{ "type": "hello", "id": 1, "protocol": 1, "token": "secret" }""");
+		session.Handle(EditorHello.Text);
 
 		Save(3);
 		Assert.True(await asked.WaitAsync(_Patience, TestContext.Current.CancellationToken));
