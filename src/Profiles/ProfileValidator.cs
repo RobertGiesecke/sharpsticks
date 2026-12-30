@@ -684,7 +684,7 @@ public static partial class ProfileValidator
 
 		private void CheckFineAxis(FineAxisRouteDto fine, string path)
 		{
-			CheckDeviceAxisOnly(fine.Source, $"{path}.source");
+			CheckPosition(fine.Source, $"{path}.source");
 			CheckTarget(fine.Coarse, $"{path}.coarse");
 			CheckTarget(fine.Fine, $"{path}.fine");
 			if (SameTarget(fine.Coarse, fine.Fine))
@@ -704,7 +704,7 @@ public static partial class ProfileValidator
 
 		private void CheckAbsoluteRelative(AbsoluteRelativeRouteDto route, string path)
 		{
-			CheckDeviceAxisOnly(route.Source, $"{path}.source");
+			CheckPosition(route.Source, $"{path}.source");
 			CheckTarget(route.Increase, $"{path}.increase");
 			CheckTarget(route.Decrease, $"{path}.decrease");
 			CheckFinite(route.SourceInputMinimum, $"{path}.sourceInputMinimum");
@@ -738,12 +738,12 @@ public static partial class ProfileValidator
 			CheckDuration(route.DecreaseTimeToFullMs, $"{path}.decreaseTimeToFullMs");
 		}
 
-		private void CheckDeviceAxisOnly(AxisSourceDto source, string path)
+		private void CheckPosition(AxisSourceDto source, string path)
 		{
 			CheckSource(source, path);
-			if (source is not DeviceAxisSourceDto and not IUnsupportedDto)
+			if (source is MouseAxisSourceDto)
 			{
-				Error("source.device-axis", path, "Only the axis of a device works here.");
+				Error("source.no-position", path, "This needs a position, and the mouse reports only movement. Use the axis of a device or a computed input.");
 			}
 		}
 
@@ -967,7 +967,7 @@ public static partial class ProfileValidator
 					CheckModifier(whenPressed.NotPressed, $"{path}.notPressed");
 					break;
 				case AxisValueDto axisValue:
-					CheckDeviceAxisOnly(axisValue.Source, $"{path}.source");
+					CheckPosition(axisValue.Source, $"{path}.source");
 					CheckReading(axisValue.Source, false, $"{path}.source", "lever");
 					CheckModifier(axisValue.Modifier, $"{path}.modifier");
 					break;

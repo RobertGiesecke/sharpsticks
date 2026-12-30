@@ -36,8 +36,7 @@ internal sealed class NuGetFeed(HttpMessageHandler? handler = null) : IPackageFe
 		: (await AskAsync($"packageid:{id}", 1, cancellation).ConfigureAwait(false)).Select(static found => found.Package)
 			.FirstOrDefault(package => string.Equals(package.Id, id, StringComparison.OrdinalIgnoreCase));
 
-	/// <summary>Whether a build could download this version. Unlike the search, this also knows previews.</summary>
-	/// <exception cref="ProfileException">nuget.org doesn't answer.</exception>
+	// Unlike the search, this also knows previews.
 	public async Task<bool> HasVersionAsync(string id, string version, CancellationToken cancellation)
 	{
 		if (!PackageVersion.IsId(id))

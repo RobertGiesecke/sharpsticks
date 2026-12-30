@@ -198,6 +198,17 @@ internal sealed partial class SimulatedBuilds : IExtensionPackages, IPackageFeed
 		];
 	}
 
+	/// <summary>The state in the file, without the errors about packages that have come here since then, or that the profile no longer names.</summary>
+	private CustomBuildState WithoutFound(IEnumerable<PackageDto> packages)
+	{
+		string[] missing = [..packages.Where(package => !IsHere(package)).Select(static package => $"{package.Id} {package.Version} ")];
+		ImmutableArray<CustomBuildError> errors =
+			[.._State.Errors.Where(error => error.Code != CustomBuildError.MissingCode || missing.Any(start => error.Message.StartsWith(start, StringComparison.OrdinalIgnoreCase)))];
+		return errors.Length == _State.Errors.Length ? _State
+			: errors.IsEmpty ? _State with { Status = CustomBuildStatus.Ok, Errors = errors, Loaded = _FirstVersion, Built = _FirstVersion }
+			: _State with { Errors = errors };
+	}
+
 	/// <summary>The state in the file, with the extensions of this profile.</summary>
 	private CustomBuildState StateOf(LoadedProfile profile)
 	{
@@ -215,17 +226,18 @@ internal sealed partial class SimulatedBuilds : IExtensionPackages, IPackageFeed
 		[
 			..entries.Select(entry => entry.Package.Follow && !IsHere(entry.Package) && SourceOf(entry.Package.Id)?.Newest is { } newest ? entry.Package with { Version = newest } : entry.Package),
 		];
-		var schemas = _State.Kinds.Select(kind => kind.Schema.Package is null && _Migrated is { } id ? kind.Schema with { Package = id } : kind.Schema)
+		var file = WithoutFound(entries.Select(static entry => entry.Package));
+		var schemas = file.Kinds.Select(kind => kind.Schema.Package is null && _Migrated is { } id ? kind.Schema with { Package = id } : kind.Schema)
 			.Concat(_Sources.Where(source => source is { IsMade: true, Newest: not null } && loaded.Any(package => IsSame(package.Id, source.Solution.Id)))
 				.SelectMany(source => _Created.Select(schema => schema with { Package = source.Solution.Id })));
-		var state = _State with
+		var state = file with
 		{
 			Kinds = CustomKinds.FromSchemas(schemas),
 			Moved = [..loaded.Where((package, index) => IsMoved(index))],
 			MovedFrom = [..entries.Where((_, index) => IsMoved(index)).Select(static entry => entry.Package)],
 			Replaced = [..(profile.Document.Packages ?? []).Where(package => package.Global && !IsHere(package) && _Global.Any(now => IsSame(now.Id, package.Id)))],
-			Loaded = _State.Loaded is { } version ? version with { Packages = [..loaded] } : null,
-			Built = _State.Built is { } built ? built with { Packages = [..loaded.Select(package => package.Follow && SourceOf(package.Id)?.Newest is { } newest ? package with { Version = newest } : package)] } : null,
+			Loaded = file.Loaded is { } version ? version with { Packages = [..loaded] } : null,
+			Built = file.Built is { } built ? built with { Packages = [..loaded.Select(package => package.Follow && SourceOf(package.Id)?.Newest is { } newest ? package with { Version = newest } : package)] } : null,
 		};
 		ImmutableArray<PackageDto> toAgree =
 		[
@@ -352,12 +364,25 @@ internal sealed partial class SimulatedBuilds : IExtensionPackages, IPackageFeed
 	}
 
 	public bool IsNewer(string version, string than) => PackageVersion.Comparer.Compare(version, than) > 0;
+	public bool IsDebug(string version) => PackageVersion.NumberOf(version) is not null;
 
 	public Task<ImmutableArray<FoundPackage>> SearchAsync(string text, CancellationToken cancellation) => OnlineAsync(online => online.HasTag
 		&& text.Split(' ', StringSplitOptions.RemoveEmptyEntries).All(word => $"{online.Package.Id} {online.Package.About}".Contains(word, StringComparison.OrdinalIgnoreCase)), cancellation);
 
 	public async Task<FoundPackage?> FindAsync(string id, CancellationToken cancellation) =>
 		(await OnlineAsync(online => IsSame(online.Package.Id, id), cancellation).ConfigureAwait(false)).FirstOrDefault();
+
+	public async Task<bool> HasVersionAsync(string id, string version, CancellationToken cancellation) =>
+		await FindAsync(id, cancellation).ConfigureAwait(false) is { } found && found.Versions.Contains(version, StringComparer.OrdinalIgnoreCase);
+
+	/// <summary>See <see cref="EditorServices.PackageFolder"/>. The folder is made up as well.</summary>
+	public string? FolderOf(string id, string version)
+	{
+		lock (_Gate)
+		{
+			return IsHere(new() { Id = id, Version = version }) ? "packages" : null;
+		}
+	}
 
 	private async Task<ImmutableArray<FoundPackage>> OnlineAsync(Func<(FoundPackage Package, bool HasTag), bool> fits, CancellationToken cancellation)
 	{
@@ -376,23 +401,26 @@ internal sealed partial class SimulatedBuilds : IExtensionPackages, IPackageFeed
 		}
 	}
 
-	/// <summary>Only the name of the file counts. Nothing is copied.</summary>
-	public LocalPackage AddFile(string path)
-	{
-		if (PackageVersion.FileName().Match(Path.GetFileName(path)) is not { Success: true } name || !Path.IsPathFullyQualified(path))
-		{
-			throw Refused("package.file", "Choose a .nupkg file on this PC.");
-		}
+	/// <summary>Only the name of the file counts, unless there really is one, as after the page has sent it.</summary>
+	public PackageDto ReadFile(string path, string? name = null) => File.Exists(path) ? PackageFiles.ReadFile(path, name) :
+		PackageVersion.FileName().Match(Path.GetFileName(path)) is { Success: true } parts && Path.IsPathFullyQualified(path)
+			? new() { Id = parts.Groups["id"].Value, Version = parts.Groups["version"].Value }
+			: throw Refused("package.file", "Choose a .nupkg file on this PC.");
 
+	/// <summary>Nothing is copied.</summary>
+	public LocalPackage AddFile(string path, string? name = null)
+	{
+		var file = ReadFile(path, name);
 		lock (_Gate)
 		{
-			var added = new LocalPackage { Id = name.Groups["id"].Value, Version = name.Groups["version"].Value, At = DateTimeOffset.UtcNow };
-			if (_Local.Find(package => IsSame(package.Id, added.Id) && IsSame(package.Version, added.Version)) is { } known)
+			if (_Local.Find(package => IsSame(package.Id, file.Id) && IsSame(package.Version, file.Version)) is { } known)
 			{
 				return known;
 			}
 
+			var added = new LocalPackage { Id = file.Id, Version = file.Version, At = DateTimeOffset.UtcNow };
 			_Local.Add(added);
+			ReportSoon();
 			return added;
 		}
 	}

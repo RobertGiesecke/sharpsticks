@@ -58,6 +58,7 @@ internal static class TypeDescription
 		// The reader takes the number of an enum value too.
 		Text(json, "mouseMode", setting.MouseMode?.ToString(CultureInfo.InvariantCulture));
 		Text(json, "device", setting.Device);
+		Text(json, "holds", setting.Holds);
 		Text(json, "label", setting.Label);
 		Text(json, "description", setting.Description);
 	}

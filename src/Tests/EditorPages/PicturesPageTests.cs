@@ -44,7 +44,7 @@ public sealed class PicturesPageTests
 		await using var page = await OpenAsync(Profile(Castle, Zone("z1", 18, 0.5, 0.5)));
 
 		// Alone it has a label as any other.
-		Assert.Equal("Hat eastMacro (6 steps)", page.Text("#pictures .pz .pz-label"));
+		Assert.Equal("Hat eastMacro (2 steps)", page.Text("#pictures .pz .pz-label"));
 		Assert.False(page.Has("#pictures .pz-rows"));
 		await page.ClickAsync("#pic-edit");
 		Assert.False(page.Has(Tools));
@@ -54,7 +54,7 @@ public sealed class PicturesPageTests
 		await page.ClickAsync("#zone-add-up");
 		Assert.Equal(("z1", 2), (Selected(page), Zones(page).Length));
 		Assert.Equal(["down", "left", "press", "All 3", "One zone for all"], Offered(page));
-		Assert.Equal(["up No route", "right Macro (6 steps)"], Rows(page));
+		Assert.Equal(["up No route", "right Macro (2 steps)"], Rows(page));
 		Assert.Equal("Castle", page.Text("#pictures .pz-rows .pz-name"));
 
 		await page.ClickAsync("#zone-add-all");
@@ -79,7 +79,7 @@ public sealed class PicturesPageTests
 		Assert.Equal(["z1", "z3"], Zones(page));
 		Assert.Equal("z1", Selected(page));
 		Assert.Equal(["up", "right", "down", "left", "press"], page.All("[data-zone=z1] .pz-sign").Select(static sign => sign["data-part"]));
-		Assert.Equal(["up No route", "right Macro (6 steps)", "down No route", "left No route", "press No route"], Rows(page));
+		Assert.Equal(["up No route", "right Macro (2 steps)", "down No route", "left No route", "press No route"], Rows(page));
 		Assert.Equal(["One zone each"], Offered(page));
 		Assert.Equal("Castle", page.One("#zone-name").Value);
 
@@ -163,7 +163,7 @@ public sealed class PicturesPageTests
 		await page.TypeAsync("button 17");
 		await page.PressAsync("Enter");
 		Assert.Equal(2, Zones(page).Length);
-		Assert.Equal(["right Macro (6 steps)", "down No route"], Rows(page));
+		Assert.Equal(["right Macro (2 steps)", "down No route"], Rows(page));
 
 		// Both are one step.
 		await page.ClickAsync("#undo");

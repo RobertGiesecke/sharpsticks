@@ -110,6 +110,25 @@ public sealed class ModesPageTests
 		Assert.True(page.One("#undo").IsDisabled);
 	}
 
+	[Fact]
+	public async Task CtrlZInTheName_TakesBackWhatWasTyped_ButNotTheEditBefore()
+	{
+		await using var page = await OpenAsync("landing");
+		await page.EnterAsync("#mode-name", "Lower");
+		var before = Tree(page);
+		await page.ClickAsync("[data-mode=gimbals-fine]");
+		await page.FocusAsync("#mode-name");
+		await page.TypeAsync("xyz");
+		Assert.NotEqual(before, Tree(page));
+
+		await page.PressAsync("Ctrl+z");
+		Assert.Equal(before, Tree(page));
+		await page.PressAsync("Ctrl+z");
+		Assert.Equal(_Tree, Tree(page));
+		await page.PressAsync("Ctrl+y");
+		Assert.Equal(before, Tree(page));
+	}
+
 	[Theory]
 	[InlineData("gimbals-fine", new[] { "Main", "Gimbals", "Landing" })]
 	[InlineData("gimbals", new[] { "Main", "Landing" })]

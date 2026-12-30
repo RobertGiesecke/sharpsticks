@@ -14,6 +14,7 @@ internal interface ICustomValueTarget
 	string InputDevice(int deviceId);
 	string InputDeviceByName(string productName);
 	string OutputDevice(uint deviceId);
+	string OutputDeviceById(string id);
 	string Layer(string name);
 }
 
@@ -83,6 +84,7 @@ public sealed class CustomWriter
 
 	public JsonNode? OutputDevice(OutputDeviceRef device) => OutputDevice(device.DeviceId);
 	public JsonNode? OutputDevice(uint deviceId) => Text(_Target.OutputDevice(deviceId));
+	public JsonNode? OutputDeviceId(string? id) => string.IsNullOrEmpty(id) ? null : Text(_Target.OutputDeviceById(id));
 	public JsonNode? Layer(string? name) => name is null ? null : Text(_Target.Layer(name));
 	public JsonNode? Modifier(IAxisModifier? modifier) => modifier is null ? null : _Target.Modifier(modifier);
 	public JsonNode? MacroAction(IMacroAction? action) => action is null ? null : _Target.MacroAction(action);

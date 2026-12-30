@@ -57,4 +57,28 @@ public sealed class PickerPageTests
 	[Fact]
 	public async Task AnInputWithoutAGroup_IsAsBefore() =>
 		Assert.Equal(("Right stick", null, "Button 17"), await FindAsync(EditorProfiles.Flight, "Button 17", "b17"));
+
+	[Fact]
+	public async Task AControlWithoutANameOfItsOwn_HasOnlyItsDeviceBesideIt()
+	{
+		await using var page = await EditorPage.OpenAsync(EditorProfiles.WithButtons(8));
+		await page.ClickAsync("#route-add");
+		await page.TypeAsync("button");
+		Assert.Equal("Left stick", Place("#pick-list", "Button 5"));
+		Assert.Equal("Left stick, Button 2", Place("#pick-list", "Gimbal button"));
+
+		// All of it still finds the control.
+		await page.FillAsync("#picker-text", "left stick button 5");
+		Assert.Equal("Button 5", page.Text("#pick-list .row.on .nm"));
+		await page.FillAsync("#picker-text", "f9");
+		Assert.Equal("F9 key", page.Text("#pick-list .row.on .nm"));
+		Assert.Equal("Keyboard", Place("#pick-list", "F9 key"));
+		await page.PressAsync("Escape");
+
+		await page.PressAsync("Ctrl+k");
+		await page.TypeAsync("button 5");
+		Assert.Equal("Left stick", Place("#search-list", "Button 5"));
+
+		string Place(string list, string name) => page.All($"{list} .row").First(row => row.One(".nm").Text == name).One(".nm.d").Text;
+	}
 }

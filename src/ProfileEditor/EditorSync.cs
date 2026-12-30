@@ -96,17 +96,30 @@ public partial class Editor
 	private EventCallback<ChangeEventArgs> RootInput => new(Quiet.Instance, (Action<ChangeEventArgs>)(_ =>
 	{
 		_IsTyping = true;
+		FieldText.Hear(_Work, isDone: false);
 		_Cards.Type();
 	}));
-	private EventCallback<ChangeEventArgs> RootChange => new(Quiet.Instance, (Action<ChangeEventArgs>)(_ => { _IsTyping = false; }));
+	private EventCallback<ChangeEventArgs> RootChange => new(Quiet.Instance, (Action<ChangeEventArgs>)(_ =>
+	{
+		_IsTyping = false;
+		FieldText.Hear(_Work, isDone: true);
+	}));
 	private EventCallback<FocusEventArgs> RootFocusOut => new(Quiet.Instance, (Action<FocusEventArgs>)(_ =>
 	{
 		_IsTyping = false;
+		FieldText.Forget();
 		_Tips?.Leave();
 	}));
 
+	private UnsavedText FieldText => field ??= new(Js);
+
 	private TipBox? _Tips;
-	private EventCallback<FocusEventArgs> RootFocusIn => new(Quiet.Instance, (Action<FocusEventArgs>)(_ => _Tips?.Focus()));
+	private EventCallback<FocusEventArgs> RootFocusIn => new(Quiet.Instance, (Action<FocusEventArgs>)(_ =>
+	{
+		FieldText.Forget();
+		FieldText.Look(_Work);
+		_Tips?.Focus();
+	}));
 	private EventCallback<MouseEventArgs> RootOver => new(Quiet.Instance, (Action<MouseEventArgs>)(args => _Tips?.Point(args)));
 
 	// A field that was taken away while typing doesn't say that it has lost the focus.

@@ -13,6 +13,28 @@ namespace SharpSticks.App;
 /// processes, see <see cref="PauseAndSwitchToAsync"/>. Next to them, more processes may watch
 /// profiles that don't run, see <see cref="ProfileWatcher"/>. Those are never <see cref="Current"/>.
 /// </summary>
+/// <remarks>
+/// The states of a process, and what may happen in each. Every step to another one happens under the gate, except where a process ends by
+/// itself. Whoever waited without the gate (for a build, or for the driver) looks again under it whether that is still wanted.
+/// <list type="bullet">
+/// <item>Starting: it is <see cref="Current"/>, or the successor of the one that is. It opens its devices and has nothing pressed. It
+/// hears how it is steered. Then it runs, or it ends: by itself, or after <see cref="StartTimeout"/>.</item>
+/// <item>Running: only <see cref="Current"/>, and only while no other process may send. It has all of its output devices, and writes them.
+/// It can be paused, make room, be replaced by its successor, or be stopped.</item>
+/// <item>Paused: it is <see cref="Current"/> and has everything, or it is kept for later and has what no other one needs (see
+/// <see cref="RunningProfile.Held"/>). It sends nothing. It goes on only once it has all of its output devices.</item>
+/// <item>Released: its successor is starting. It has no output device, but the buttons are as it left them, so they count as left down
+/// until one of the two runs. It ends when the successor runs, and otherwise takes everything back and goes on.</item>
+/// <item>Ending: it was told to stop, or its time was up and it is to be killed. It gets nothing more, and nobody waits longer for it than
+/// <see cref="StopTimeout"/> and <see cref="KillTimeout"/>.</item>
+/// <item>Closed: it says that it has closed everything (stopped, failed, or an output device was taken). It has nothing anymore, however
+/// long its end takes.</item>
+/// <item>Stuck, killed: the system has taken the order, but the process stays. None of its code runs, so it presses nothing. Only the
+/// driver knows whether its output devices are free, and is asked before somebody needs them.</item>
+/// <item>Stuck, not killed: the system has refused. What it has and may press counts as taken until it is gone.</item>
+/// <item>Gone: a button may still be down on what it hadn't closed, until that is released or a profile runs that has it.</item>
+/// </list>
+/// </remarks>
 /// <param name="launch">Starts a process.</param>
 /// <param name="synthesizer">Releases keys that a killed profile may have left down. Null if the system does that.</param>
 /// <param name="hosts">Gives the program for a profile with custom code. Without it, such a profile can't run.</param>
@@ -27,9 +49,9 @@ internal sealed partial class ProfileSupervisor(Func<RunnerCommand, IRunnerProce
 	public void Assign(string profileId, string alias, Guid instanceGuid) => FindProcess(profileId)?.Assign(alias, instanceGuid);
 
 	/// <summary>Opening devices takes a moment. After this, the profile is considered stuck.</summary>
-	private static readonly TimeSpan _StartTimeout = TimeSpan.FromSeconds(15);
+	internal TimeSpan StartTimeout { get; init; } = TimeSpan.FromSeconds(15);
 
-	private static readonly TimeSpan _StopTimeout = TimeSpan.FromSeconds(3);
+	internal TimeSpan StopTimeout { get; init; } = TimeSpan.FromSeconds(3);
 
 	/// <summary>How long a running profile may take to give its outputs to the process that replaces it. It does that between two frames.</summary>
 	private static readonly TimeSpan _ReleaseTimeout = TimeSpan.FromSeconds(2);
@@ -132,7 +154,7 @@ internal sealed partial class ProfileSupervisor(Func<RunnerCommand, IRunnerProce
 		}
 		else if (await SwitchToAsync(entry, default).ConfigureAwait(false) is { } obstacle)
 		{
-			Failed?.Invoke(entry, obstacle);
+			Fail(entry, obstacle, isAboutOutputs: true);
 		}
 	}
 
@@ -140,53 +162,166 @@ internal sealed partial class ProfileSupervisor(Func<RunnerCommand, IRunnerProce
 	public RunSteering Steering => _Current?.Steering ?? default;
 
 	/// <summary>Pauses the running profile or lets it go on, and holds its keys back or not. It keeps its process either way.</summary>
-	public void Steer(RunSteering steering) => _Current?.Steer(steering);
+	public void Steer(RunSteering steering)
+	{
+		lock (_SteerGate)
+		{
+			_Current?.Steer(steering);
+			if (_Successor is { } next && next != _Current)
+			{
+				next.Steer(steering);
+			}
+		}
+	}
+
+	/// <summary>So that no order is lost in the moment in which one process takes the place of another.</summary>
+	private readonly Lock _SteerGate = new();
+
+	/// <summary>
+	/// The process that is about to take the place of the running one, see <see cref="ReplaceAsync"/>. It hears every order too: when it
+	/// runs, it is already as it was wanted last.
+	/// </summary>
+	private volatile RunningProfile? _Successor;
 
 	/// <summary>Stops the running profile and lets another one start, or go on if it is paused.</summary>
 	/// <param name="entry">The profile.</param>
 	/// <param name="steering">How it starts.</param>
 	/// <returns>See <see cref="PauseAndSwitchToAsync"/>.</returns>
-	public Task<string?> SwitchToAsync(ProfileEntry entry, RunSteering steering) => SwitchAsync(entry, steering, keepsCurrent: false);
+	public Task<string?> SwitchToAsync(ProfileEntry entry, RunSteering steering) =>
+		SwitchAsync(entry, steering, keepsCurrent: false, Interlocked.Increment(ref _LastRequest), tried: []);
+
+	/// <param name="entry">Which one.</param>
+	/// <param name="why">What the user is told.</param>
+	/// <param name="isAboutOutputs">Whether what <see cref="TakenOutputsOf"/> says is the reason. Otherwise that is over.</param>
+	private void Fail(ProfileEntry entry, string why, bool isAboutOutputs = false)
+	{
+		if (!isAboutOutputs)
+		{
+			_Taken.TryRemove(entry.Path, out _);
+		}
+
+		Failed?.Invoke(entry, why);
+	}
 
 	/// <summary>What the file of a profile says now, and the program for it.</summary>
 	private sealed record FileNow(LoadedProfile Profile, ProfileHost Host);
 
-	/// <returns>See <see cref="PauseAndSwitchToAsync"/>.</returns>
-	private async Task<string?> SwitchAsync(ProfileEntry entry, RunSteering steering, bool keepsCurrent)
+	/// <summary>
+	/// The program for a profile, and what the file said when it was asked for. A build takes a while, and the file can say something
+	/// else by the time it is over. Then the program isn't for that, and whoever has waited asks again.
+	/// </summary>
+	private readonly record struct Built(ProfileHost Host, string State);
+
+	/// <summary>What the file says now, to compare. Null if it can't be read.</summary>
+	private static string? StateNow(ProfileEntry entry)
 	{
-		var request = Interlocked.Increment(ref _LastRequest);
-		var (goesOn, host, refusal) = await BuildFirstAsync(entry, request).ConfigureAwait(false);
-		if (!goesOn)
+		try
+		{
+			return FileState(LoadedProfile.Load(entry.Path));
+		}
+		catch (ProfileException)
 		{
 			return null;
 		}
+	}
 
+	/// <param name="entry">The profile.</param>
+	/// <param name="steering">How it starts.</param>
+	/// <param name="keepsCurrent">The running one pauses. Otherwise it ends.</param>
+	/// <param name="request">The number of this wish.</param>
+	/// <param name="tried">The output devices that the driver was asked for already. Time has passed with that.</param>
+	/// <returns>See <see cref="PauseAndSwitchToAsync"/>.</returns>
+	private async Task<string?> SwitchAsync(ProfileEntry entry, RunSteering steering, bool keepsCurrent, int request, ImmutableHashSet<uint> tried)
+	{
+		var hasWaited = !tried.IsEmpty;
+		while (true)
+		{
+			(var goesOn, var built, var refusal, hasWaited) = await BuildFirstAsync(entry, request, hasWaited).ConfigureAwait(false);
+			if (!goesOn)
+			{
+				return null;
+			}
+
+			var switched = await SwitchWithAsync(entry, built, steering, keepsCurrent, refusal, tried, hasWaited ? request : null).ConfigureAwait(false);
+			if (switched.ToTry is { } ids)
+			{
+				await TryToReleaseAsync(ids).ConfigureAwait(false);
+				tried = tried.Union(ids);
+				hasWaited = true;
+			}
+			else if (!switched.FileHasChanged)
+			{
+				return switched.Obstacle;
+			}
+		}
+	}
+
+	/// <summary>What came of a switch.</summary>
+	/// <param name="Obstacle">See <see cref="PauseAndSwitchToAsync"/>.</param>
+	private readonly record struct Switched(string? Obstacle)
+	{
+		/// <summary>The file says something else than when the program was asked for. Nothing has happened, and it has to be asked for again.</summary>
+		public bool FileHasChanged { get; init; }
+
+		/// <summary>The driver has to be asked for these output devices first, and then this again. Maybe others have made room already.</summary>
+		public ImmutableHashSet<uint>? ToTry { get; init; }
+
+		/// <summary>Only for an Apply: how the profile was running.</summary>
+		public RunSteering Steering { get; init; }
+
+		/// <summary>Only for an Apply: the number of the last thing that was asked for before its turn.</summary>
+		public int Request { get; init; }
+	}
+
+	/// <param name="entry">The profile.</param>
+	/// <param name="built">Null: its process goes on as it is.</param>
+	/// <param name="steering">How it goes on or starts.</param>
+	/// <param name="keepsCurrent">The running one pauses. Otherwise it ends.</param>
+	/// <param name="refusal">Why there is no program. Null if it is still being built.</param>
+	/// <param name="tried">The output devices that the driver was asked for already.</param>
+	/// <param name="request">Only if this is the last thing that was asked for. Null: in any case.</param>
+	private async Task<Switched> SwitchWithAsync(ProfileEntry entry, Built? built, RunSteering steering, bool keepsCurrent, string? refusal,
+		ImmutableHashSet<uint> tried, int? request)
+	{
 		await _Gate.WaitAsync().ConfigureAwait(false);
 		try
 		{
 			if (_HasEnded)
 			{
-				return null;
+				return default;
 			}
 
-			_Taken.TryRemove(entry.Path, out _);
+			if (request is { } number && number != Volatile.Read(ref _LastRequest))
+			{
+				if (!tried.IsEmpty)
+				{
+					await GiveBackAsync().ConfigureAwait(false);
+				}
+
+				return default;
+			}
+
 			FileNow? file = null;
 			try
 			{
-				file = host is null ? null : ReadNow(entry, host);
+				if (built is { } forIt && (file = ReadNow(entry, forIt)) is null)
+				{
+					return new() { FileHasChanged = true };
+				}
 			}
 			catch (ProfileException exception)
 			{
 				refusal = exception.Message;
 			}
 
+			_Taken.TryRemove(entry.Path, out _);
 			if (file is null)
 			{
 				// Its process still has the state from before, and goes on with that.
 				if (ProcessOf(entry) is not { } old)
 				{
 					Refuse(entry, refusal);
-					return null;
+					return default;
 				}
 
 				TellOnce(old, refusal);
@@ -202,10 +337,10 @@ internal sealed partial class ProfileSupervisor(Func<RunnerCommand, IRunnerProce
 					current.Steer(steering);
 				}
 
-				return null;
+				return default;
 			}
 
-			return await SwitchUnderGateAsync(entry, file, steering, keepsCurrent, refusal).ConfigureAwait(false);
+			return await SwitchUnderGateAsync(entry, file, steering, keepsCurrent, refusal, tried).ConfigureAwait(false);
 		}
 		finally
 		{
@@ -220,12 +355,18 @@ internal sealed partial class ProfileSupervisor(Func<RunnerCommand, IRunnerProce
 		}
 	}
 
+	/// <returns>Null if the file says something else than when its program was asked for.</returns>
 	/// <exception cref="ProfileException">It can't run like this.</exception>
-	private static FileNow ReadNow(ProfileEntry entry, ProfileHost host)
+	private static FileNow? ReadNow(ProfileEntry entry, Built built)
 	{
 		var profile = LoadedProfile.Load(entry.Path);
-		ThrowOnErrors(profile, host.Kinds);
-		return new(profile, host);
+		if (FileState(profile) != built.State)
+		{
+			return null;
+		}
+
+		ThrowOnErrors(profile, built.Host.Kinds);
+		return new(profile, built.Host);
 	}
 
 	/// <param name="entry">The profile. It isn't the one that runs, or can't go on in any other way.</param>
@@ -233,18 +374,25 @@ internal sealed partial class ProfileSupervisor(Func<RunnerCommand, IRunnerProce
 	/// <param name="steering">How it goes on or starts.</param>
 	/// <param name="keepsCurrent">The running one pauses. Otherwise it ends.</param>
 	/// <param name="refusal">Why there is no <paramref name="file"/>. Null if it is still being built.</param>
-	private async Task<string?> SwitchUnderGateAsync(ProfileEntry entry, FileNow? file, RunSteering steering, bool keepsCurrent, string? refusal)
+	/// <param name="tried">See <see cref="WhoBlocks"/>.</param>
+	private async Task<Switched> SwitchUnderGateAsync(ProfileEntry entry, FileNow? file, RunSteering steering, bool keepsCurrent, string? refusal,
+		ImmutableHashSet<uint> tried)
 	{
 		var pausing = keepsCurrent && _Current is { StopRequested: false } running && !running.Entry.IsSameAs(entry) ? running : null;
 		var hasStopped = pausing is null && _Current is not null;
 		var document = file?.Profile.Document ?? FindKept(entry)!.Process!.Document;
 		var inputs = file is null ? FindKept(entry)!.Process!.Inputs : PressableInputs.Of(document, file.Host.Kinds);
-		if (WhoBlocks(document, inputs) is { } blocked)
+		if (WhoBlocks(document, inputs, tried) is { } blocked)
 		{
-			await MakeWayAsync().ConfigureAwait(false);
+			if (blocked.ToTry is null)
+			{
+				await MakeWayAsync().ConfigureAwait(false);
+			}
+
 			return blocked;
 		}
 
+		IDisposable? claim = null;
 		if (FindKept(entry)?.Process is { } waiting && (file is null || waiting.FixedPart == FixedPart(entry, file.Profile, file.Host)))
 		{
 			if (hasStopped)
@@ -258,12 +406,16 @@ internal sealed partial class ProfileSupervisor(Func<RunnerCommand, IRunnerProce
 			    && await RegainAsync(waiting, free, goesOnAs: null).ConfigureAwait(false) is (GoingOn.Refused or GoingOn.Crashed, var why))
 			{
 				await MakeWayAsync().ConfigureAwait(false);
-				return why;
+				return new(why);
 			}
-		}
 
-		// Before the old one ends: if it is the same profile, it would be watched until it is back.
-		var claim = _Watcher is { } watcher ? await watcher.ClaimAsync(document.Id).ConfigureAwait(false) : null;
+			// It claims the profile itself when it goes on, and doesn't wait for that.
+		}
+		else
+		{
+			// Before the old one ends: if it is the same profile, it would be watched until it is back.
+			claim = await ClaimAsync(document.Id).ConfigureAwait(false);
+		}
 
 		// First the old one ends, or pauses and gives up what is needed: only one process can own an output device.
 		_Next = entry;
@@ -274,12 +426,23 @@ internal sealed partial class ProfileSupervisor(Func<RunnerCommand, IRunnerProce
 
 		var kept = FindKept(entry);
 		await MakeRoomAsync(OutputIds(document), pausing, kept).ConfigureAwait(false);
-		if (WhoBlocks(document, inputs) is { } stuck)
+		if (WhoBlocks(document, inputs, tried) is { } stuck)
 		{
 			// One of them couldn't be ended just now.
 			claim?.Dispose();
-			await GiveBackAsync(except: entry).ConfigureAwait(false);
+			if (stuck.ToTry is null)
+			{
+				await GiveBackAsync(except: entry).ConfigureAwait(false);
+			}
+
 			return stuck;
+		}
+
+		if (_HasEnded)
+		{
+			// That took a while, and the user has quit in the meantime.
+			claim?.Dispose();
+			return default;
 		}
 
 		if (kept?.Process is { } paused)
@@ -294,7 +457,7 @@ internal sealed partial class ProfileSupervisor(Func<RunnerCommand, IRunnerProce
 					await GiveBackAsync(except: entry).ConfigureAwait(false);
 				}
 
-				return obstacle;
+				return new(obstacle);
 			}
 		}
 
@@ -303,17 +466,28 @@ internal sealed partial class ProfileSupervisor(Func<RunnerCommand, IRunnerProce
 			claim?.Dispose();
 			await GiveBackAsync(except: entry).ConfigureAwait(false);
 			Refuse(entry, refusal);
-			return null;
+			return default;
 		}
 
-		if (WhoBlocks(document, inputs) is { } left)
+		if (WhoBlocks(document, inputs, tried) is { } left)
 		{
 			// Its own process from before.
 			claim?.Dispose();
-			await GiveBackAsync(except: entry).ConfigureAwait(false);
+			if (left.ToTry is null)
+			{
+				await GiveBackAsync(except: entry).ConfigureAwait(false);
+			}
+
 			return left;
 		}
 
+		if (_HasEnded)
+		{
+			claim?.Dispose();
+			return default;
+		}
+
+		claim ??= await ClaimAsync(document.Id).ConfigureAwait(false);
 		var taken = await StartAsync(entry, file, claim, steering, FindKept(entry)).ConfigureAwait(false);
 		if (_Current is not null)
 		{
@@ -325,7 +499,7 @@ internal sealed partial class ProfileSupervisor(Func<RunnerCommand, IRunnerProce
 			await GiveBackAsync().ConfigureAwait(false);
 		}
 
-		return taken;
+		return new(taken);
 
 		// It can't run, but the user wants it and not the one that runs.
 		async Task MakeWayAsync()
@@ -348,30 +522,99 @@ internal sealed partial class ProfileSupervisor(Func<RunnerCommand, IRunnerProce
 	/// <summary>
 	/// The file of a profile was replaced. If it runs, the new state takes the outputs over, and it goes on as it is steered at that
 	/// moment. If it is paused, its process takes the new state at once and stays paused, in the same mode if that is still there. If
-	/// it neither runs nor is paused by then, nothing happens. No other profile is touched, and none is kept from starting.
+	/// it neither runs nor is paused by then, nothing happens. No other profile is touched, and none is kept from starting. Of several
+	/// for one profile only the last one counts.
 	/// </summary>
 	public async Task ApplyAsync(ProfileEntry entry)
 	{
-		// First, and without the gate: what runs goes on, can be paused and stopped, and stays if there is no new program.
-		ProfileHost host;
-		try
+		var id = entry.Id ?? entry.Path;
+		var number = _Applies.AddOrUpdate(id, 1, static (_, last) => last + 1);
+		while (true)
 		{
-			host = hosts is null ? ProfileHost.Own : await hosts.GetAsync(LoadedProfile.Load(entry.Path)).ConfigureAwait(false);
-		}
-		catch (ProfileException exception)
-		{
-			if (ProcessOf(entry) is { } old)
+			// First, and without the gate: what runs goes on, can be paused and stopped, and stays if there is no new program.
+			Built built;
+			string? asked = null;
+			try
 			{
-				TellOnce(old, exception.Message);
+				var profile = LoadedProfile.Load(entry.Path);
+				asked = FileState(profile);
+				built = new(hosts is null ? ProfileHost.Own : await hosts.GetAsync(profile).ConfigureAwait(false), asked);
 			}
-			else
+			catch (ProfileException exception)
 			{
-				ApplyFailed?.Invoke(entry, exception.Message);
+				if (_Applies[id] != number || IsGone())
+				{
+					return;
+				}
+
+				if (asked is not null && StateNow(entry) != asked)
+				{
+					// That error isn't in the file anymore.
+					continue;
+				}
+
+				if (ProcessOf(entry) is { } old)
+				{
+					TellOnce(old, exception.Message);
+				}
+				else
+				{
+					ApplyFailed?.Invoke(entry, exception.Message);
+				}
+
+				return;
+			}
+
+			if (_Applies[id] != number || IsGone())
+			{
+				return;
+			}
+
+			var applied = await ApplyWithAsync(entry, built).ConfigureAwait(false);
+			if (applied.FileHasChanged)
+			{
+				continue;
+			}
+
+			var obstacle = applied.Obstacle;
+			if (applied.ToTry is { } ids)
+			{
+				// From here on it is a start like any other: its old process has made room, or never had these output devices. But the user
+				// may have asked for something else in the meantime, and this is no new wish.
+				await TryToReleaseAsync(ids).ConfigureAwait(false);
+				obstacle = await SwitchAsync(entry, applied.Steering, keepsCurrent: false, applied.Request, tried: ids).ConfigureAwait(false);
+			}
+
+			if (obstacle is not null)
+			{
+				Fail(entry, obstacle, isAboutOutputs: true);
 			}
 
 			return;
 		}
 
+		// It has another name since then, and whoever follows the files asks for it with that.
+		bool IsGone()
+		{
+			if (File.Exists(entry.Path))
+			{
+				return false;
+			}
+
+			Changed?.Invoke();
+			return true;
+		}
+	}
+
+	/// <summary>How often each profile was applied, by its id.</summary>
+	private readonly ConcurrentDictionary<string, int> _Applies = new(StringComparer.OrdinalIgnoreCase);
+
+	private async Task<Switched> ApplyWithAsync(ProfileEntry entry, Built built)
+	{
+		// Before it waits: whatever is asked for from now on has its turn after this.
+		//TODO: a profile that was asked for before this, and whose program is ready only while the driver is asked, is stopped again for this
+		// one. The app doesn't ask for a profile before IsReady says yes.
+		var request = Volatile.Read(ref _LastRequest);
 		await _Gate.WaitAsync().ConfigureAwait(false);
 		try
 		{
@@ -379,26 +622,31 @@ internal sealed partial class ProfileSupervisor(Func<RunnerCommand, IRunnerProce
 			var kept = current is null ? FindKept(entry) : null;
 			if (_HasEnded || (current is null && kept is null))
 			{
-				return;
+				return default;
 			}
 
 			FileNow file;
 			try
 			{
-				file = ReadNow(entry, host);
+				if (ReadNow(entry, built) is not { } now)
+				{
+					return new() { FileHasChanged = true };
+				}
+
+				file = now;
 			}
 			catch (ProfileException exception)
 			{
 				ApplyFailed?.Invoke(entry, exception.Message);
-				return;
+				return default;
 			}
 
 			if (current is not null)
 			{
-				if (!await ApplyToCurrentAsync(current, entry, file, current.Steering).ConfigureAwait(false)
-				    && await SwitchUnderGateAsync(entry, file, current.Steering, keepsCurrent: false, refusal: null).ConfigureAwait(false) is { } obstacle)
+				if (!await ApplyToCurrentAsync(current, entry, file, current.Steering).ConfigureAwait(false))
 				{
-					Failed?.Invoke(entry, obstacle);
+					var steering = current.Steering;
+					return await SwitchUnderGateAsync(entry, file, steering, keepsCurrent: false, refusal: null, tried: []).ConfigureAwait(false) with { Steering = steering, Request = request };
 				}
 			}
 			else if (kept!.Process is not { } process)
@@ -408,13 +656,20 @@ internal sealed partial class ProfileSupervisor(Func<RunnerCommand, IRunnerProce
 			}
 			else if (process.FixedPart == FixedPart(entry, file.Profile, file.Host))
 			{
-				TakeFile(process, entry, file);
+				TakeFile(process, file);
 			}
 			else
 			{
-				await EndForAnotherAsync(process, entry, file.Profile.Document, _StopTimeout).ConfigureAwait(false);
+				await EndForAnotherAsync(process, entry, file.Profile.Document, StopTimeout).ConfigureAwait(false);
 				Changed?.Invoke();
 			}
+
+			if (current is null or { IsResting: true })
+			{
+				RestartWatcher(file.Profile.Document.Id);
+			}
+
+			return default;
 		}
 		finally
 		{
@@ -434,7 +689,7 @@ internal sealed partial class ProfileSupervisor(Func<RunnerCommand, IRunnerProce
 	{
 		if (current.FixedPart == FixedPart(entry, file.Profile, file.Host))
 		{
-			current.Take(file.Profile.Document, file.Host.Kinds, FileState(entry, file.Profile));
+			current.Take(file.Profile.Document, file.Host.Kinds, FileState(file.Profile));
 			if (current.Steering != steering)
 			{
 				current.Steer(steering);
@@ -459,7 +714,7 @@ internal sealed partial class ProfileSupervisor(Func<RunnerCommand, IRunnerProce
 		}
 		else
 		{
-			Failed?.Invoke(entry, why);
+			Fail(entry, why);
 		}
 	}
 
@@ -483,23 +738,54 @@ internal sealed partial class ProfileSupervisor(Func<RunnerCommand, IRunnerProce
 	// has it. Now nobody writes the outputs while the new process starts, and a device that is missing shows only then.
 	private async Task<bool> ReplaceAsync(RunningProfile current, ProfileEntry entry, LoadedProfile profile, ProfileHost host, RunSteering steering)
 	{
+		if (current.Steering != steering)
+		{
+			current.Steer(steering);
+		}
+
+		// If it rests, the new one takes the place of the watcher. That begins to rest by itself later.
+		var claim = await current.StayAsync().ConfigureAwait(false) ? await ClaimAsync(profile.Document.Id).ConfigureAwait(false) : null;
 		if (await current.ReleaseAsync(_ReleaseTimeout).ConfigureAwait(false) is not { } handover)
 		{
+			claim?.Dispose();
 			return false;
+		}
+
+		lock (_KeptGate)
+		{
+			if (ReleaseButtons is not null)
+			{
+				// They are as it left them, with buttons down. Whichever of the two runs next writes them.
+				_Left = _Left.Union(OutputIds(current.Document));
+			}
+		}
+
+		if (_HasEnded)
+		{
+			// It is stopped right after this, and lets its buttons go then.
+			claim?.Dispose();
+			current.Reclaim();
+			return true;
 		}
 
 		RunningProfile next;
 		try
 		{
-			next = Launch(entry, profile, host, isWatch: false, claim: null, steering, handover);
+			// Not paused only to be told to run: it would let everything go that is held down right now.
+			lock (_SteerGate)
+			{
+				next = _Successor = Launch(entry, profile, host, isWatch: false, claim, current.Steering, handover);
+			}
+
 			next.FixedPart = FixedPart(entry, profile, host);
 			next.OutputsPart = OutputsPart(profile);
 			next.ReloadFailed = text => ApplyFailed?.Invoke(entry, text);
 		}
 		catch (Exception exception) when (exception is System.ComponentModel.Win32Exception or InvalidOperationException)
 		{
+			claim?.Dispose();
 			current.Reclaim();
-			Failed?.Invoke(entry, exception.Message);
+			Fail(entry, exception.Message);
 			return true;
 		}
 
@@ -508,21 +794,29 @@ internal sealed partial class ProfileSupervisor(Func<RunnerCommand, IRunnerProce
 		hosts?.NoteRun(profile.Document.Id, host, ProgramRun.Starting);
 		next.OnRunning = () => hosts?.NoteRun(profile.Document.Id, host, ProgramRun.Works);
 		_ = WatchAsync(next, profile.Document.Id, host);
-		if (await Task.WhenAny(next.Started, Task.Delay(_StartTimeout)).ConfigureAwait(false) != next.Started)
+		await StartedAsync(next).ConfigureAwait(false);
+		if (_HasEnded && !next.HasRun)
 		{
-			next.FailureText = "The profile did not start in time.";
-			await EndAsync(next, TimeSpan.Zero).ConfigureAwait(false);
+			// Nobody else knows it yet.
+			next.StopRequested = true;
+			await EndAsync(next, StopTimeout).ConfigureAwait(false);
 		}
 
 		if (!next.HasRun || next.Ended.IsCompleted)
 		{
+			_Successor = null;
 			current.Reclaim();
 			return true;
 		}
 
 		// The profile is still the one that runs, so it isn't watched in between.
 		next.TakeClaimOf(current);
-		_Current = next;
+		lock (_SteerGate)
+		{
+			_Current = next;
+			_Successor = null;
+		}
+
 		if (HasGone(next))
 		{
 			// It ended before it was the current one, so nobody has taken it away again.
@@ -530,9 +824,20 @@ internal sealed partial class ProfileSupervisor(Func<RunnerCommand, IRunnerProce
 		}
 
 		current.StopRequested = true;
-		await EndAsync(current, _StopTimeout).ConfigureAwait(false);
+		await EndAsync(current, StopTimeout).ConfigureAwait(false);
 		Changed?.Invoke();
 		return true;
+	}
+
+	/// <summary>Completes when the process runs or has ended. One that takes too long is ended. The end of the app doesn't wait for it.</summary>
+	private async Task StartedAsync(RunningProfile process)
+	{
+		var first = await Task.WhenAny(process.Started, _EndAsked.Task, Task.Delay(StartTimeout)).ConfigureAwait(false);
+		if (first != process.Started && first != _EndAsked.Task)
+		{
+			process.FailureText = "The profile did not start in time.";
+			await EndAsync(process, TimeSpan.Zero).ConfigureAwait(false);
+		}
 	}
 
 	/// <summary>Gives a curve of the profile other numbers, if it runs or is paused. Its file stays as it is.</summary>
@@ -580,50 +885,62 @@ internal sealed partial class ProfileSupervisor(Func<RunnerCommand, IRunnerProce
 	/// The program for a profile. A first build takes a while, in which the running profile goes on and can be stopped. A profile
 	/// that has a process doesn't wait for it: it goes on with what it has.
 	/// </summary>
+	/// <param name="entry">Which one.</param>
+	/// <param name="request">The number of what was asked for.</param>
+	/// <param name="hasWaited">Whether it has waited for a build before.</param>
 	/// <returns>
-	/// False if there is none, or if something else was started or stopped in the meantime. No host: its process goes on as it is. The
+	/// False if there is none, or if something else was started or stopped in the meantime. No program: its process goes on as it is. The
 	/// text says why, unless the program is just not ready.
 	/// </returns>
-	private async Task<(bool GoesOn, ProfileHost? Host, string? Refusal)> BuildFirstAsync(ProfileEntry entry, int request)
+	private async Task<(bool GoesOn, Built? Built, string? Refusal, bool HasWaited)> BuildFirstAsync(ProfileEntry entry, int request, bool hasWaited)
 	{
-		if (hosts is null)
+		while (true)
 		{
-			return (true, ProfileHost.Own, null);
-		}
-
-		var hasWaited = false;
-		try
-		{
-			var building = hosts.GetAsync(LoadedProfile.Load(entry.Path));
-			hasWaited = !building.IsCompleted;
-			if (hasWaited && ProcessOf(entry) is not null)
+			string? asked = null;
+			try
 			{
-				return (true, null, null);
+				var profile = LoadedProfile.Load(entry.Path);
+				asked = FileState(profile);
+				var building = hosts?.GetAsync(profile) ?? Task.FromResult(ProfileHost.Own);
+				if (!building.IsCompleted)
+				{
+					hasWaited = true;
+					if (ProcessOf(entry) is not null)
+					{
+						return (true, null, null, true);
+					}
+				}
+
+				var host = await building.ConfigureAwait(false);
+				return (!IsOutdated(), new(host, asked), null, hasWaited);
 			}
-
-			var host = await building.ConfigureAwait(false);
-			return (!IsOutdated(), host, null);
-		}
-		catch (ProfileException exception)
-		{
-			if (IsOutdated())
+			catch (ProfileException exception)
 			{
+				if (IsOutdated())
+				{
+					return default;
+				}
+
+				if (hasWaited && asked is not null && StateNow(entry) is { } now && now != asked)
+				{
+					// That error isn't in the file anymore.
+					continue;
+				}
+
+				if (ProcessOf(entry) is not null)
+				{
+					return (true, null, exception.Message, hasWaited);
+				}
+
+				Fail(entry, exception.Message);
 				return default;
 			}
-
-			if (ProcessOf(entry) is not null)
-			{
-				return (true, null, exception.Message);
-			}
-
-			Failed?.Invoke(entry, exception.Message);
-			return default;
 		}
 
 		bool IsOutdated() => hasWaited && Volatile.Read(ref _LastRequest) != request;
 	}
 
-	/// <summary>The profiles whose programs are being built because somebody asked <see cref="IsReady"/>, by path.</summary>
+	/// <summary>What is being built because somebody asked <see cref="IsReady"/>: the path of the profile and the state of its file.</summary>
 	private readonly HashSet<string> _Building = new(StringComparer.OrdinalIgnoreCase);
 
 	/// <summary>
@@ -638,9 +955,12 @@ internal sealed partial class ProfileSupervisor(Func<RunnerCommand, IRunnerProce
 		}
 
 		Task<ProfileHost> building;
+		string asked;
 		try
 		{
-			building = hosts.GetAsync(LoadedProfile.Load(entry.Path));
+			var profile = LoadedProfile.Load(entry.Path);
+			asked = FileState(profile);
+			building = hosts.GetAsync(profile);
 		}
 		catch (ProfileException)
 		{
@@ -648,19 +968,29 @@ internal sealed partial class ProfileSupervisor(Func<RunnerCommand, IRunnerProce
 			return true;
 		}
 
-		if (building.IsCompleted)
+		if (building.IsCompletedSuccessfully)
 		{
 			return true;
 		}
 
+		var followed = $"{entry.Path}\n{asked}";
 		lock (_Building)
 		{
-			if (_Building.Add(entry.Path))
+			// One that has failed isn't over before the user has been told. Starting the profile would tell it once more.
+			if (_Building.Contains(followed))
 			{
-				_ = FollowAsync();
+				return false;
 			}
+
+			if (building.IsCompleted)
+			{
+				return true;
+			}
+
+			_Building.Add(followed);
 		}
 
+		_ = FollowAsync();
 		return false;
 
 		async Task FollowAsync()
@@ -674,15 +1004,21 @@ internal sealed partial class ProfileSupervisor(Func<RunnerCommand, IRunnerProce
 			{
 				error = exception.Message;
 			}
-			finally
+
+			// Only while it is about what is wanted now: the profile may run by now, or its file may say something else.
+			if (error is not null && ProcessOf(entry) is null && StateNow(entry) == asked)
 			{
-				lock (_Building)
-				{
-					_Building.Remove(entry.Path);
-				}
+				Fail(entry, error);
 			}
 
-			Refuse(entry, error);
+			// After that, or somebody who looks in between would ask for it once more.
+			lock (_Building)
+			{
+				_Building.Remove(followed);
+			}
+
+			// Whoever has asked in the meantime was told to wait for this.
+			Changed?.Invoke();
 		}
 	}
 
@@ -740,12 +1076,16 @@ internal sealed partial class ProfileSupervisor(Func<RunnerCommand, IRunnerProce
 	private RunningProfile Launch(ProfileEntry entry, LoadedProfile profile, ProfileHost host, bool isWatch, IDisposable? claim,
 		RunSteering steering = default, string? handover = null, string? watchKey = null) =>
 		new(entry, launch(new(entry.Path, isWatch) { DeviceFolder = entry.DeviceFolder, Host = host.Program, Steering = steering, Handover = handover }), PressableInputs.Of(profile.Document, host.Kinds),
-			ask => _Telemetry?.Start(watchKey ?? profile.Document.Id, ask), claim) 
+			(ask, revision) => _Telemetry?.Start(watchKey ?? profile.Document.Id, ask, revision), claim)
 		{
 			Steering = steering,
 			KillTimeout = KillTimeout,
 			Document = profile.Document,
-			FileState = isWatch ? null : FileState(entry, profile),
+			FileState = isWatch ? null : FileState(profile),
+			HasWritten = isWatch ? null : HasWritten,
+			ClaimAgain = !isWatch && _Watcher is { } watcher ? () => watcher.ClaimAsync(profile.Document.Id) : null,
+			RestAfter = WatchPausedAfter,
+			Moved = isWatch ? null : () => Changed?.Invoke(),
 			NoteTaken = isWatch ? null : message => NoteTaken(entry, profile.Document, message),
 			// One that is only watched says nothing: the app looks at the devices itself then.
 			ReportDevice = isWatch ? null : message => Reported?.Invoke(profile.Document.Id, message),
@@ -764,6 +1104,8 @@ internal sealed partial class ProfileSupervisor(Func<RunnerCommand, IRunnerProce
 		try
 		{
 			await CleaningOf(OutputIds(profile.Document)).ConfigureAwait(false);
+			//TODO: the process reads the file itself, a moment after this has. If it is saved in between with one more output that a paused
+			// profile has, nobody has made room for that, and the profile stays blocked ("Another program uses ...") until it is started again.
 			running = Launch(entry, profile, host, isWatch: false, claim, steering, RunnerMessage.WithSharedOutputs(kept?.Handover));
 			running.FixedPart = FixedPart(entry, profile, host);
 			running.OutputsPart = OutputsPart(profile);
@@ -773,7 +1115,7 @@ internal sealed partial class ProfileSupervisor(Func<RunnerCommand, IRunnerProce
 		catch (Exception exception) when (exception is System.ComponentModel.Win32Exception or InvalidOperationException)
 		{
 			claim?.Dispose();
-			Failed?.Invoke(entry, exception.Message);
+			Fail(entry, exception.Message);
 			return null;
 		}
 
@@ -785,12 +1127,7 @@ internal sealed partial class ProfileSupervisor(Func<RunnerCommand, IRunnerProce
 		Changed?.Invoke();
 		_ = WatchAsync(running, profile.Document.Id, host);
 
-		if (await Task.WhenAny(running.Started, Task.Delay(_StartTimeout)).ConfigureAwait(false) != running.Started)
-		{
-			running.FailureText = "The profile did not start in time.";
-			await EndAsync(running, TimeSpan.Zero).ConfigureAwait(false);
-		}
-
+		await StartedAsync(running).ConfigureAwait(false);
 		return running.IsWaiting ? running.FailureText : null;
 	}
 
@@ -802,7 +1139,7 @@ internal sealed partial class ProfileSupervisor(Func<RunnerCommand, IRunnerProce
 		}
 
 		running.StopRequested = true;
-		await EndAsync(running, _StopTimeout).ConfigureAwait(false);
+		await EndAsync(running, StopTimeout).ConfigureAwait(false);
 	}
 
 	/// <summary>Follows a process to its end, whoever ends it.</summary>
@@ -816,24 +1153,39 @@ internal sealed partial class ProfileSupervisor(Func<RunnerCommand, IRunnerProce
 			running.Inputs.Release(synthesizer);
 		}
 
+		// Whoever hears of the failure may ask for its end too.
+		var wasAsked = running.StopRequested;
+		if (!wasAsked && !running.IsWaiting && running.TellsFailure())
+		{
+			// While it still counts as the one that runs or is paused: whoever sees that nothing runs must know already that it can't.
+			// Otherwise the automation starts it once more.
+			var text = running.FailureText ?? "The profile ended unexpectedly.";
+			var taken = running.WasRefused ? TakenOutputsOf(running.Entry) : null;
+			Fail(running.Entry, taken is null ? text : $"Another program uses {taken}.", isAboutOutputs: taken is not null);
+		}
+
 		// In this order, see GoOnAsync.
 		var wasStuck = Forget(running);
 		Interlocked.CompareExchange(ref _Current, null, running);
 		running.SetEnded();
 		Changed?.Invoke();
-		if (!running.StopRequested && !running.IsWaiting)
+		if (wasStuck)
 		{
-			var text = running.FailureText ?? "The profile ended unexpectedly.";
-			Failed?.Invoke(running.Entry, TakenOutputsOf(running.Entry) is { } taken ? $"Another program uses {taken}." : text);
+			Reported?.Invoke(profileId, RunnerMessage.StuckEvent(null));
 		}
 
-		if (!running.StopRequested || wasStuck)
+		if (!wasAsked || wasStuck)
 		{
 			_ = GiveBackLaterAsync();
 		}
 
 		// Last, so that the editors know that it has stopped before they get values of a watcher.
 		running.Dispose();
+		if (running.IsResting && PausedAt(profileId) is null)
+		{
+			// One that shows where it was paused is out of date.
+			RestartWatcher(profileId);
+		}
 	}
 
 	/// <summary>If the profile can't run, that is no failure to report: the editor lists the profile's problems.</summary>
@@ -851,8 +1203,9 @@ internal sealed partial class ProfileSupervisor(Func<RunnerCommand, IRunnerProce
 			}
 
 			var fixedPart = FixedPart(entry, profile, host);
-			watcher = Launch(entry, profile, host, isWatch: true, claim: null, watchKey: key);
-			watcher.CanReload = () => findAgain() is { } now && ReadForWatcher(key, now) is var (next, nextHost) && FixedPart(now, next, nextHost) == fixedPart;
+			var paused = PausedAt(key);
+			watcher = Launch(entry, profile, host, isWatch: true, claim: null, handover: paused, watchKey: key);
+			watcher.CanReload = () => PausedAt(key) is null == paused is null && findAgain() is { } now && ReadForWatcher(key, now) is var (next, nextHost) && FixedPart(now, next, nextHost) == fixedPart;
 		}
 		catch (ProfileException)
 		{
@@ -930,10 +1283,10 @@ internal sealed partial class ProfileSupervisor(Func<RunnerCommand, IRunnerProce
 	}
 
 	// Its status changes nothing for anybody else, and there is nothing it could have left pressed.
-	private static async Task FollowWatcherAsync(RunningProfile watcher)
+	private async Task FollowWatcherAsync(RunningProfile watcher)
 	{
 		var reading = watcher.ReadToEndAsync();
-		if (await Task.WhenAny(reading, watcher.Started, Task.Delay(_StartTimeout)).ConfigureAwait(false) is var first
+		if (await Task.WhenAny(reading, watcher.Started, Task.Delay(StartTimeout)).ConfigureAwait(false) is var first
 		    && first != reading && first != watcher.Started)
 		{
 			watcher.FailureText = "The process that reads them did not start in time.";
@@ -948,10 +1301,10 @@ internal sealed partial class ProfileSupervisor(Func<RunnerCommand, IRunnerProce
 	/// <param name="entry">Which one.</param>
 	/// <param name="process">Its process.</param>
 	/// <param name="inputs">What it can press.</param>
-	/// <param name="startTelemetry">Connects the editors once it runs. Gets the way to send it a line.</param>
+	/// <param name="startTelemetry">Connects the editors once it runs. Gets the way to send it a line, and the revision of what it has read if that isn't the present one.</param>
 	/// <param name="claim">Keeps it from being watched while it runs.</param>
-	private sealed class RunningProfile(ProfileEntry entry, IRunnerProcess process, PressableInputs inputs,
-		Func<Action<string>, TelemetryHub.RunningProfile?> startTelemetry, IDisposable? claim) : IWatchProcess, IDisposable
+	private sealed partial class RunningProfile(ProfileEntry entry, IRunnerProcess process, PressableInputs inputs,
+		Func<Action<string>, int?, TelemetryHub.RunningProfile?> startTelemetry, IDisposable? claim) : IWatchProcess, IDisposable
 	{
 		private const int ErrorLinesToKeep = 5;
 
@@ -979,6 +1332,11 @@ internal sealed partial class ProfileSupervisor(Func<RunnerCommand, IRunnerProce
 		public Task Ended => _Ended.Task;
 
 		public volatile bool StopRequested;
+
+		private int _HasToldFailure;
+
+		/// <summary>Whether nobody has been told yet that it has failed. It can end just when it is given up.</summary>
+		public bool TellsFailure() => Interlocked.Exchange(ref _HasToldFailure, 1) == 0;
 		public string? FailureText { get; set; }
 
 		/// <summary>What it was told last.</summary>
@@ -986,15 +1344,22 @@ internal sealed partial class ProfileSupervisor(Func<RunnerCommand, IRunnerProce
 
 		public void Steer(RunSteering steering)
 		{
-			Steering = steering;
-			if (!steering.IsPaused && _HasRun)
+			lock (_TelemetryGate)
 			{
-				// From now on it presses something again, and where it was is no longer where it is.
-				ReleasedEverything = false;
-				Handover = null;
+				Steering = steering;
+				if (!steering.IsPaused && _HasRun)
+				{
+					// From now on it presses something again, and where it was is no longer where it is.
+					ReleasedEverything = false;
+					Handover = null;
+				}
 			}
 
 			_Input.Steer(steering);
+			if (!steering.IsPaused)
+			{
+				Rest(false);
+			}
 		}
 
 		/// <summary>What its process has read last.</summary>
@@ -1012,6 +1377,15 @@ internal sealed partial class ProfileSupervisor(Func<RunnerCommand, IRunnerProce
 		/// <summary>The output devices that it has.</summary>
 		public ImmutableHashSet<uint> Held => OutputIds(Document).Except(Lent);
 
+		/// <summary>It can't be ended, and the driver has given these to somebody else.</summary>
+		public void HasLost(ImmutableHashSet<uint> ids) => Lent = Lent.Union(ids);
+
+		/// <summary>The system has taken the order to end it. None of its code runs anymore, also if it doesn't go away.</summary>
+		public bool WasKilled { get; private set; }
+
+		/// <summary>It has these output devices and has written everything on them.</summary>
+		public Action<ImmutableHashSet<uint>>? HasWritten { get; init; }
+
 		/// <summary>It may still press something. Without an answer nobody knows.</summary>
 		public bool MayPress => !ReleasedEverything && !Inputs.IsEmpty;
 
@@ -1024,6 +1398,9 @@ internal sealed partial class ProfileSupervisor(Func<RunnerCommand, IRunnerProce
 		/// <summary>It has ended because somebody else has one of its output devices, and another one tries again later.</summary>
 		public bool IsWaiting => CanWait && _WasRefused;
 
+		/// <summary>It couldn't run because somebody else has one of its output devices.</summary>
+		public bool WasRefused => _WasRefused;
+
 		private volatile bool _WasRefused;
 
 		/// <summary>The file has changed, and the process can go on with it.</summary>
@@ -1032,11 +1409,12 @@ internal sealed partial class ProfileSupervisor(Func<RunnerCommand, IRunnerProce
 			FileState = state;
 			Document = document;
 			Refusal = null;
+			_Revision = null;
 			Inputs = Inputs.With(PressableInputs.Of(document, kinds));
 			Reload();
 		}
 
-		/// <summary>Where it is, for another process of the profile. Only known while it is paused for another profile.</summary>
+		/// <summary>Where it is, for another process of the profile. Only known while it is paused, and a moment later than that.</summary>
 		public string? Handover { get; private set; }
 
 		/// <summary>The id of the mode that it was in when it was asked to pause for another profile. Null if it didn't even say that.</summary>
@@ -1061,6 +1439,7 @@ internal sealed partial class ProfileSupervisor(Func<RunnerCommand, IRunnerProce
 
 			Lent = Lent.Union(ids);
 			Handover = answer.Text;
+			Rest(true);
 			return true;
 		}
 
@@ -1082,6 +1461,7 @@ internal sealed partial class ProfileSupervisor(Func<RunnerCommand, IRunnerProce
 			if (answer is { Status: RunnerStatus.Regained })
 			{
 				Lent = Lent.Except(ids);
+				HasWritten?.Invoke(ids);
 			}
 			else if (answer is not null)
 			{
@@ -1140,10 +1520,15 @@ internal sealed partial class ProfileSupervisor(Func<RunnerCommand, IRunnerProce
 		}
 
 		/// <summary>The process that was to replace this one doesn't run: this one takes its outputs back and goes on.</summary>
-		public void Reclaim() => _Input.Reclaim();
+		public void Reclaim()
+		{
+			// Nobody else may touch them from now on.
+			Lent = [];
+			_Input.Reclaim();
+		}
 
 		/// <summary>The other process ends, and this one is the profile from now on.</summary>
-		public void TakeClaimOf(RunningProfile other) => _Claim = Interlocked.Exchange(ref other._Claim, null);
+		public void TakeClaimOf(RunningProfile other) => _Claim ??= Interlocked.Exchange(ref other._Claim, null);
 
 		/// <summary>The process said goodbye, or never got to pressing anything.</summary>
 		public bool ReleasedEverything { get; private set; } = true;
@@ -1154,7 +1539,7 @@ internal sealed partial class ProfileSupervisor(Func<RunnerCommand, IRunnerProce
 			// A thread of its own that waits in the read: many live values a second come this way, and waiting for them
 			// with await makes garbage each time.
 			await Task.Factory.StartNew(ReadFrames, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default).ConfigureAwait(false);
-			_Telemetry?.Dispose();
+			EndTelemetry();
 			var errorText = await errors.ConfigureAwait(false);
 			await process.WaitForExitAsync().ConfigureAwait(false);
 			FailureText ??= errorText.Length > 0 ? errorText : null;
@@ -1212,14 +1597,36 @@ internal sealed partial class ProfileSupervisor(Func<RunnerCommand, IRunnerProce
 				case { Status: RunnerStatus.Running }:
 					ReleasedEverything = false;
 					Lent = [];
+					HasWritten?.Invoke(Held);
 					OnRunning?.Invoke();
+					if (Steering.IsPaused && Moved is not null)
+					{
+						// Before anybody hears that it runs. Whoever pauses it after that gets the answer without this.
+						_Input.AskWhere();
+					}
+
 					_HasRun = true;
 					_Started.TrySetResult();
 					lock (_TelemetryGate)
 					{
-						_Telemetry = _IsGivenUp ? null : startTelemetry(_Input.Watch);
+						_Telemetry = _IsOver || IsResting ? null : startTelemetry(_Input.Watch, null);
 					}
 
+					break;
+				case { Status: RunnerStatus.Where }:
+					lock (_TelemetryGate)
+					{
+						if (!Steering.IsPaused)
+						{
+							// It goes on already.
+							break;
+						}
+
+						Handover = message.Text;
+					}
+
+					Rest(true);
+					Moved?.Invoke();
 					break;
 				case { Status: RunnerStatus.ReloadFailed, Text: var text }:
 					ReloadFailed?.Invoke(text ?? "The profile could not take its new state.");
@@ -1227,13 +1634,20 @@ internal sealed partial class ProfileSupervisor(Func<RunnerCommand, IRunnerProce
 				case { Status: RunnerStatus.Failed or RunnerStatus.OutputsTaken, Text: var text }:
 					_WasRefused = message.Status == RunnerStatus.OutputsTaken;
 					NoteTaken?.Invoke(message);
-					ReleasedEverything = true;
+					HasClosedEverything();
 					FailureText ??= text;
 					break;
 				case { Status: RunnerStatus.Stopped }:
-					ReleasedEverything = true;
+					HasClosedEverything();
 					break;
 			}
+		}
+
+		/// <summary>It has closed its output devices, or never opened them. All that is left is its end, which can take long too.</summary>
+		private void HasClosedEverything()
+		{
+			ReleasedEverything = true;
+			Lent = OutputIds(Document);
 		}
 
 		private async Task<string> ReadErrorsAsync()
@@ -1310,18 +1724,22 @@ internal sealed partial class ProfileSupervisor(Func<RunnerCommand, IRunnerProce
 			}
 		}
 
-		private bool _IsGivenUp;
+		private bool _IsOver;
+
+		private void EndTelemetry()
+		{
+			lock (_TelemetryGate)
+			{
+				_IsOver = true;
+				_Telemetry?.Dispose();
+				_Telemetry = null;
+			}
+		}
 
 		/// <summary>It can't be ended. For the editors it doesn't run anymore.</summary>
 		public void GiveUp()
 		{
-			lock (_TelemetryGate)
-			{
-				_IsGivenUp = true;
-				_Telemetry?.Dispose();
-				_Telemetry = null;
-			}
-
+			EndTelemetry();
 			Interlocked.Exchange(ref _Claim, null)?.Dispose();
 		}
 
@@ -1335,7 +1753,7 @@ internal sealed partial class ProfileSupervisor(Func<RunnerCommand, IRunnerProce
 
 			if (await Task.WhenAny(_Ended.Task, Task.Delay(patience)).ConfigureAwait(false) != _Ended.Task)
 			{
-				OnProcess(static process => process.Kill());
+				Kill();
 				await Task.WhenAny(_Ended.Task, Task.Delay(killPatience)).ConfigureAwait(false);
 			}
 
@@ -1348,7 +1766,7 @@ internal sealed partial class ProfileSupervisor(Func<RunnerCommand, IRunnerProce
 			_Ended.TrySetResult();
 		}
 
-		private void OnProcess(Action<IRunnerProcess> action)
+		private void Kill()
 		{
 			lock (_ProcessLock)
 			{
@@ -1359,12 +1777,17 @@ internal sealed partial class ProfileSupervisor(Func<RunnerCommand, IRunnerProce
 
 				try
 				{
-					action(process);
+					process.Kill();
+					WasKilled = true;
 				}
-				catch (Exception exception) when (exception is IOException or InvalidOperationException
-					                                  or System.ComponentModel.Win32Exception)
+				catch (InvalidOperationException)
 				{
 					// It ended just now.
+					WasKilled = true;
+				}
+				catch (System.ComponentModel.Win32Exception)
+				{
+					// The system refuses. If it was killed before, that still counts.
 				}
 			}
 		}
@@ -1377,7 +1800,8 @@ internal sealed partial class ProfileSupervisor(Func<RunnerCommand, IRunnerProce
 				process.Dispose();
 			}
 
-			_Claim?.Dispose();
+			EndTelemetry();
+			Interlocked.Exchange(ref _Claim, null)?.Dispose();
 		}
 	}
 }

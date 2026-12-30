@@ -56,6 +56,19 @@ public partial class Editor
 	{
 		// The process of a paused profile didn't answer. It is said on every page, whichever profile that shows.
 		host.On("profile.ended", message => _Notices.Show(NoticeKind.Bad, message.GetProperty("text").GetString()!, $"ended.{message.GetProperty("profile").GetString()}"));
+		// One that can't be ended may still be gone later, and then nothing of the notice is true anymore.
+		host.On("profile.stuck", message =>
+		{
+			var about = $"stuck.{message.GetProperty("profile").GetString()}";
+			if (message.TryGetProperty("text", out var text) && text.GetString() is { } stuck)
+			{
+				_Notices.Show(NoticeKind.Bad, stuck, about);
+			}
+			else
+			{
+				_Notices.Dismiss(about);
+			}
+		});
 		host.On("profile.activation", message =>
 		{
 			TakeStart(message);
@@ -114,6 +127,7 @@ public partial class Editor
 	private void ShowSettings()
 	{
 		_Cards.Close();
+		_Arriving = null;
 		_ShowSettings = true;
 		StateHasChanged();
 	}

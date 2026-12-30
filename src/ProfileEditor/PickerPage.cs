@@ -11,6 +11,9 @@ public sealed record PickerItem
 	/// <summary>Where it is, such as "Left stick, Button 5".</summary>
 	public string Sub { get; init; } = string.Empty;
 
+	/// <summary>The device and the control, if <see cref="Sub"/> leaves the control out. It finds the line too: "Keyboard, F9" is all of the F9 key.</summary>
+	public string? Origin { get; init; }
+
 	/// <summary>Other names that find it, such as the device's word for a part of a group. Of them, only <see cref="Hardware"/> is shown.</summary>
 	public ImmutableArray<string> Words { get; init; } = [];
 
@@ -50,6 +53,9 @@ public sealed record PickerItem
 	/// <summary>Creates something. Stands at the end and is never filtered out.</summary>
 	public bool IsNew { get; init; }
 
+	/// <summary>The input or output that the line stands for, for its mark. Null for anything else.</summary>
+	public MarkedControl? Mark { get; init; }
+
 	/// <summary>What the line stands for, for its card. Null if that has none.</summary>
 	public CardSubject? Of { get; init; }
 
@@ -58,6 +64,9 @@ public sealed record PickerItem
 
 	/// <summary>The same for the same control of a connected device that the profile doesn't have. Only in the lines that <see cref="PickerPage.Hear"/> gives.</summary>
 	public string? Outside { get; init; }
+
+	/// <summary>The last line of a question with <see cref="PickerPage.IsFixed"/>. Escape does the same.</summary>
+	public static PickerItem Cancel { get; } = new() { Text = "Cancel", Choose = static () => null };
 
 	/// <summary>Does what the line stands for. Returns the next question, or null if that was the last.</summary>
 	public required Func<PickerPage?> Choose { get; init; }
@@ -95,6 +104,12 @@ public sealed record PickerPage
 	/// <summary>The answer is what the user types, not a line of a list.</summary>
 	public bool IsText { get; init; }
 
+	/// <summary>
+	/// The answers are these few and no others, so there is nothing to type: the title stands above them as a line of its own,
+	/// and the first one has the focus.
+	/// </summary>
+	public bool IsFixed { get; init; }
+
 	/// <summary>What a text page says if the text is no answer, and a list if it has only lines that create something.</summary>
 	public string Hint { get; init; } = string.Empty;
 
@@ -103,6 +118,12 @@ public sealed record PickerPage
 
 	/// <summary>Says why the text can't be the answer, or null if it can. For what only the app knows.</summary>
 	public Func<string, Task<string?>>? Check { get; init; }
+
+	/// <summary>
+	/// The answer can also be a package file that the user chooses in the browser. While nothing is typed, the first line does
+	/// that. It gets the file as the app finds it, see <see cref="PackageSender"/>.
+	/// </summary>
+	public Func<ChosenPackage, Task<PickerAnswer>>? TakePackage { get; init; }
 
 	/// <summary>What the user should know before the answer.</summary>
 	public string? Note { get; init; }
@@ -115,11 +136,19 @@ public sealed record PickerPage
 
 	/// <summary>Where <see cref="Search"/> looks, as the heading of its lines.</summary>
 	public string SearchName { get; init; } = string.Empty;
+
+	/// <summary>Whether there is a column for the marks. It is there for the whole question, so that nothing moves to the side.</summary>
+	public bool HasMarks => Listen is not null || Hear is not null || Items.Any(static item => item.Mark is not null);
 }
 
 /// <summary>What <see cref="PickerPage.Search"/> has found.</summary>
 /// <param name="Note">Said below the lines, such as why there are none.</param>
 public sealed record PickerFound(ImmutableArray<PickerItem> Items, string? Note = null);
+
+/// <summary>What came of a file.</summary>
+/// <param name="Problem">Why it is no answer. Null if it is one.</param>
+/// <param name="Next">The next question. Null if that was the last.</param>
+public sealed record PickerAnswer(string? Problem, PickerPage? Next = null);
 
 /// <summary>A line as it is shown, with the letters that match what the user typed.</summary>
 public sealed record PickerRow(PickerItem Item, int[] TextHits, int[] SubHits, string? Heading)
@@ -182,7 +211,7 @@ public static class PickerSearch
 	{
 		return Is(filter) || ControlsFilter.Spelled(filter) is { } spelled && Is(spelled);
 
-		bool Is(string text) => item.Text.Equals(text, StringComparison.OrdinalIgnoreCase) || item.Sub.EndsWith(" " + text, StringComparison.OrdinalIgnoreCase)
+		bool Is(string text) => item.Text.Equals(text, StringComparison.OrdinalIgnoreCase) || (item.Origin ?? item.Sub).EndsWith(" " + text, StringComparison.OrdinalIgnoreCase)
 			|| item.Hardware?.Split(", ").Contains(text, StringComparer.OrdinalIgnoreCase) == true;
 	}
 
@@ -279,7 +308,7 @@ public static class PickerSearch
 			{
 				inHardware.UnionWith(Range(said));
 			}
-			else if (!item.Words.Any(other => ControlsFilter.Together(other, word) is not null))
+			else if (!item.Words.Any(other => ControlsFilter.Together(other, word) is not null) && ControlsFilter.Together(item.Origin ?? string.Empty, word) is null)
 			{
 				return null;
 			}

@@ -117,7 +117,7 @@ public static partial class ProfileCompiler
 					OnActivated = Actions(main.OnActivated),
 					OnDeactivated = Actions(main.OnDeactivated),
 				},
-				Layers = [..layers.Where(static layer => !ProfileIds.IsMain(layer.Id)).Select(ToLayer)],
+				Layers = [],
 				Routes =
 				[
 					.._Document.LayerControls.OrEmpty().Select(ToControl),
@@ -130,6 +130,8 @@ public static partial class ProfileCompiler
 			var unusedStates = UnusedStates();
 			return compiled with
 			{
+				// After the devices in use: what a mode only blocks is never read for that, so it is free for live values.
+				Layers = [..layers.Where(static layer => !ProfileIds.IsMain(layer.Id)).Select(ToLayer)],
 				UsedDevices = usedDevices,
 				Origins = [.._Origins],
 				UnusedStates = unusedStates,
@@ -315,7 +317,7 @@ public static partial class ProfileCompiler
 				SwitchAxes = Modifiers(fine.SwitchAxes.OrEmpty()),
 				Modifier = Modifier(fine.Modifier, TuneOf(fine)),
 			};
-			return DeviceAxis(fine.Source, AxisReading.HasSettings(fine.Scale, fine.Offset)).RouteWithFineAxis(options with
+			return Source(fine.Source, AxisReading.HasSettings(fine.Scale, fine.Offset)).RouteWithFineAxis(options with
 			{
 				SwitchThreshold = fine.SwitchThreshold ?? options.SwitchThreshold,
 				FineDeadzone = fine.FineDeadzone ?? options.FineDeadzone,
@@ -334,7 +336,7 @@ public static partial class ProfileCompiler
 				IncreaseAxis = Target(dto.Increase),
 				DecreaseAxis = Target(dto.Decrease),
 			};
-			return DeviceAxis(dto.Source, hasRouteSettings: false).RouteAbsoluteRelative(o with
+			return Source(dto.Source, hasRouteSettings: false).RouteAbsoluteRelative(o with
 			{
 				SourceInputMinimum = dto.SourceInputMinimum ?? o.SourceInputMinimum,
 				SourceInputMaximum = dto.SourceInputMaximum ?? o.SourceInputMaximum,
@@ -376,12 +378,16 @@ public static partial class ProfileCompiler
 		private static TimeSpan? Duration(double? milliseconds) =>
 			milliseconds is { } value ? TimeSpan.FromMilliseconds(value) : null;
 
-		private AxisBinding DeviceAxis(AxisSourceDto source, bool hasRouteSettings) =>
-			Source(source, hasRouteSettings) as AxisBinding ?? throw Unknown(source);
-
-		private AxisBinding ModifierAxis(AxisSourceDto source) => source is DeviceAxisSourceDto axis
+		private IAxisSource ModifierAxis(AxisSourceDto source) => source is DeviceAxisSourceDto axis
 			? Binding(axis, AxisReading.InModifier(profile.Devices, axis))
-			: throw Unknown(source);
+			: Source(source, hasRouteSettings: false);
+
+		// The axis of a device is a modifier itself. A computed one is not.
+		private IAxisModifier AxisValue(AxisSourceDto source) => ModifierAxis(source) switch
+		{
+			AxisBinding axis => axis,
+			var other => new AxisBindingWithModifier { SourceAxis = other, Modifier = null },
+		};
 
 		// The runtime knows nothing of where an axis rests: what the source reads is in the binding, and so is the
 		// position that stands in for the axis while its device is gone.
@@ -508,7 +514,7 @@ public static partial class ProfileCompiler
 				WhenNotPressed = Modifier(whenPressed.NotPressed, Inside(tuneId, CurveTunes.NotPressed)),
 				Stateful = whenPressed.Stateful ?? WhenButtonPressedStateful.None,
 			},
-			AxisValueDto { Modifier: null } value => ModifierAxis(value.Source),
+			AxisValueDto { Modifier: null } value => AxisValue(value.Source),
 			AxisValueDto value => new AxisBindingWithModifier
 			{
 				SourceAxis = ModifierAxis(value.Source),

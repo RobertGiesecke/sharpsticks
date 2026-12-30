@@ -42,6 +42,18 @@ public static class DeclaredOutputDevices
 		}
 	}
 
+	/// <summary>The numbers of all declared devices, in their order.</summary>
+	public static ImmutableArray<uint> Ids
+	{
+		get
+		{
+			lock (Gate)
+			{
+				return [..ByDeviceId.Keys.Order()];
+			}
+		}
+	}
+
 	public static bool TryGet(uint deviceId, out DeclaredOutputDevice device)
 	{
 		lock (Gate)

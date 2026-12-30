@@ -1,21 +1,22 @@
 ﻿namespace SharpSticks.InputAbstractions;
 
+/// <summary>
+/// The value of an axis in place of what comes in, with a modifier of its own. Any <see cref="IAxisSource"/> works,
+/// also one that is calculated. Without a modifier it makes such a source usable where a modifier is asked for,
+/// such as a lever of a blended curve.
+/// </summary>
 public sealed record AxisBindingWithModifier : IAxisModifier, IMergeableObject<AxisBindingWithModifier>
 {
-	public required AxisBinding SourceAxis { get; init; }
+	public required IAxisSource SourceAxis { get; init; }
 	public required IAxisModifier? Modifier { get; init; }
 
 	IRuntimeAxisModifier IModifier<IRuntimeAxisModifier>.CreateModifierRuntimeContext<TInputDevice>(
 		IRuntimeContext<TInputDevice> context)
 	{
-		var runtimeAxisModifier = SourceAxis.CreateModifierRuntimeContext(context);
-		if (Modifier is null)
-		{
-			return runtimeAxisModifier;
-		}
-
-		var modifierRuntime = Modifier.CreateModifierRuntimeContext(context);
-		return new AxisValueReader(runtimeAxisModifier, modifierRuntime);
+		var slot = context.RegisterAxisSource(SourceAxis);
+		return Modifier is null
+			? new PlainReader(slot)
+			: new AxisValueReader(slot, Modifier.CreateModifierRuntimeContext(context));
 	}
 
 	void IFillDevices.FillDevices(ICollection<int> deviceIds)
@@ -24,26 +25,17 @@ public sealed record AxisBindingWithModifier : IAxisModifier, IMergeableObject<A
 		Modifier?.FillDevices(deviceIds);
 	}
 
-	private sealed class AxisValueReader : IRuntimeAxisModifier, IBlendingRuntimeModifier
+	private sealed class PlainReader(AxisSourceSlot slot) : IRuntimeAxisModifier
 	{
-		public double? Blend => (_RuntimeAxisModifier as IBlendingRuntimeModifier)?.Blend;
+		public double Apply(double input, InputFrame frame, ApplyMode applyMode = ApplyMode.Update) => frame.GetAxisValue(slot);
+	}
 
-		private readonly IRuntimeAxisModifier _AxisRuntime;
-		private readonly IRuntimeAxisModifier _RuntimeAxisModifier;
+	private sealed class AxisValueReader(AxisSourceSlot slot, IRuntimeAxisModifier modifier) : IRuntimeAxisModifier, IBlendingRuntimeModifier
+	{
+		public double? Blend => (modifier as IBlendingRuntimeModifier)?.Blend;
 
-		public AxisValueReader(
-			IRuntimeAxisModifier axisRuntime,
-			IRuntimeAxisModifier runtimeAxisModifier)
-		{
-			_AxisRuntime = axisRuntime;
-			_RuntimeAxisModifier = runtimeAxisModifier;
-		}
-
-		public double Apply(double input, InputFrame frame, ApplyMode applyMode = ApplyMode.Update)
-		{
-			var value = _AxisRuntime.Apply(input, frame, applyMode);
-			return _RuntimeAxisModifier.Apply(value, frame, applyMode);
-		}
+		public double Apply(double input, InputFrame frame, ApplyMode applyMode = ApplyMode.Update) =>
+			modifier.Apply(frame.GetAxisValue(slot), frame, applyMode);
 	}
 
 	public AxisBindingWithModifier Merge(MergeObjectContext context)

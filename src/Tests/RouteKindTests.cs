@@ -95,13 +95,21 @@ public sealed class RouteKindTests
 	}
 
 	[Fact]
-	public void FineAndRelative_NeedTheAxisOfADevice()
+	public void FineAndRelative_NeedAPosition()
 	{
 		var route = new AxisRouteDto { Id = "r", Layer = "main", Source = new MouseAxisSourceDto { Axis = InputAbstractions.MouseAxis.X }, Target = Y };
 		Assert.NotNull(RouteKinds.WhyNot(route, RouteKind.Fine));
 		Assert.NotNull(RouteKinds.WhyNot(route, RouteKind.Relative));
 		Assert.Null(RouteKinds.WhyNot(route, RouteKind.Merged));
 		Assert.Same(route, RouteKinds.Convert(route, RouteKind.Fine, Y with { Axis = InputAbstractions.Axis.Z }));
+
+		// What code works out has a position too.
+		var computed = route with { Source = new ComputedAxisSourceDto { Source = "cs" } };
+		Assert.Null(RouteKinds.WhyNot(computed, RouteKind.Fine));
+		Assert.Null(RouteKinds.WhyNot(computed, RouteKind.Relative));
+		Assert.Equal(computed.Source, Assert.IsType<FineAxisRouteDto>(RouteKinds.Convert(computed, RouteKind.Fine, Y with { Axis = InputAbstractions.Axis.Z })).Source);
+		Assert.Equal([true, true, false], ((AxisSourceDto[])[Other, computed.Source, route.Source]).Select(PickerControls.IsPosition));
+		Assert.Equal(["cs"], ComputedInputs.Of(RouteKinds.Convert(computed, RouteKind.Relative, Y)));
 	}
 
 	[Fact]

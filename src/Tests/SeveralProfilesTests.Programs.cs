@@ -30,7 +30,7 @@ public sealed partial class SeveralProfilesTests
 	}
 
 	/// <summary>Everything that was asked for up to now is done.</summary>
-	private static Task SettleAsync(ProfileAutomation automation) => automation.LookAsync().WaitAsync(Patience.Limit, Cancelled);
+	private static Task SettleAsync(ProfileAutomation automation) => automation.LookAsync().WaitAsync(Patience.Short, Cancelled);
 
 	private Played Only(string name) => Assert.Single(Of(name));
 
@@ -149,11 +149,11 @@ public sealed partial class SeveralProfilesTests
 		using var automation = Automate();
 		_Programs.Start("Combat.exe");
 		await SettleAsync(automation);
-		await automation.RunByHandAsync("Landing").WaitAsync(Patience.Limit, Cancelled);
+		await automation.RunByHandAsync("Landing").WaitAsync(Patience.Short, Cancelled);
 		AssertSends(Only("Landing"));
 		Assert.Equal((ProfileRunState.Paused, "Landing"), (automation.StatusOf("Combat").State, automation.StatusOf("Combat").Behind));
 
-		await automation.StopByHandAsync("Landing").WaitAsync(Patience.Limit, Cancelled);
+		await automation.StopByHandAsync("Landing").WaitAsync(Patience.Short, Cancelled);
 		AssertSends(Only("Combat"));
 		Assert.True(Only("Landing").HasEnded);
 		Assert.Empty(Supervisor.Paused);
@@ -172,7 +172,7 @@ public sealed partial class SeveralProfilesTests
 			await SettleAsync(automation);
 		}
 
-		await automation.StopAllByHandAsync().WaitAsync(Patience.Limit, Cancelled);
+		await automation.StopAllByHandAsync().WaitAsync(Patience.Short, Cancelled);
 		await SettleAsync(automation);
 		Assert.Equal(3, _Processes.Count);
 		Assert.All(_Processes, static process => Assert.True(process.HasEnded));
@@ -197,7 +197,7 @@ public sealed partial class SeveralProfilesTests
 			closed++;
 			Assert.All(_Processes, static process => Assert.True(process.HasEnded));
 			_Programs.Focus("Combat.exe");
-		}).WaitAsync(Patience.Limit, Cancelled);
+		}).WaitAsync(Patience.Short, Cancelled);
 		await RunAsync(_Entries[0]);
 		Assert.Equal((1, 2), (closed, _Processes.Count));
 		Assert.Empty(_Failures);
@@ -218,7 +218,7 @@ public sealed partial class SeveralProfilesTests
 		var later = RunAsync(_Entries[0]);
 		var quits = new AppEnd(automation, Supervisor).QuitAsync(static () => { });
 		Only("Landing").Start();
-		await quits.WaitAsync(Patience.Limit, Cancelled);
+		await quits.WaitAsync(Patience.Short, Cancelled);
 		await later;
 		Assert.Equal(2, _Processes.Count);
 		Assert.All(_Processes, static process => Assert.True(process.HasEnded));

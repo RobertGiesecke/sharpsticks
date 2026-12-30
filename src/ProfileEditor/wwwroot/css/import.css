@@ -7,6 +7,14 @@
 .ss .pp-field .f { height: 30px; font-size: 14px; }
 .ss .pp-note { margin: 0; padding: 10px; overflow-wrap: anywhere; }
 .ss .pp-error { margin: 0; padding: 8px 10px; border-top: 1px solid var(--line); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 180px; overflow-y: auto; }
+.ss .ex-title { padding-bottom: 6px; font-weight: 600; }
+.ss .ex-parts { display: flex; flex-direction: column; gap: 6px; max-height: 392px; overflow-y: auto; padding: 0 10px 10px; }
+.ss .ex-check { display: flex; gap: 6px; align-items: center; min-height: 24px; }
+.ss .ex-check input { margin: 0; flex: none; }
+.ss .ex-package { display: flex; gap: 12px; align-items: center; justify-content: space-between; overflow-wrap: anywhere; }
+.ss .ex-package .b { flex: none; }
+.ss .ex-failure { margin: 0; overflow-wrap: anywhere; }
+.ss .ex-buttons { display: flex; gap: 4px; padding: 8px 10px; border-top: 1px solid var(--line); }
 .ss .pp-list { max-height: 392px; overflow-y: auto; border-top: 1px solid var(--line); }
 .ss .pp-list .row { height: 28px; grid-template-columns: minmax(0, 1fr) minmax(0, auto) 84px; }
 .ss .pp-answers { height: auto; }

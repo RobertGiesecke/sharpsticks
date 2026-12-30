@@ -215,7 +215,7 @@ public static class States
 
 	/// <summary>The axis with the range in which the edges of its zones are.</summary>
 	public static AxisSourceDto Reading(ProfileDocument document, AxisSourceDto axis, CustomKinds? kinds) =>
-		axis is ComputedAxisSourceDto ? ComputedInputs.AsDevice(document, axis, kinds) : RouteReading.InModifier(document, axis);
+		RouteReading.InModifier(document, axis, kinds);
 
 	/// <summary>The states that read this axis or button themselves.</summary>
 	public static IEnumerable<StateEntry> Of(ProfileDocument document, object control) => All(document).Where(entry => Input(entry.State)?.Equals(control) == true);
@@ -348,7 +348,7 @@ public static class States
 		}
 
 		var plain = new DeviceAxisSourceDto { Device = axis.Device, Axis = axis.Axis };
-		var own = RouteReading.InModifier(document, plain);
+		var own = RouteReading.InModifier(document, plain, kinds);
 		var (from, to) = (Move(zone.Min), Move(zone.Max));
 		return new(plain, Math.Min(from, to), Math.Max(from, to), Inverted: false);
 

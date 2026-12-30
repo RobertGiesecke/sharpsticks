@@ -83,10 +83,7 @@ public static class VersionChanges
 	public static bool IsSame(ProfileDocument one, ProfileDocument other) => ProfileDiff.Compare(one, other).IsEmpty;
 
 	/// <summary>Which items are different, without the words for them.</summary>
-	public static HashSet<(string Part, string Id)> Keys(ProfileDocument before, ProfileDocument after) => Keys(ProfileDiff.Compare(before, after));
-
-	/// <inheritdoc cref="Keys(ProfileDocument,ProfileDocument)"/>
-	public static HashSet<(string Part, string Id)> Keys(ImmutableArray<ProfileChange> changes) => [..changes.Select(KeyOf)];
+	public static HashSet<(string Part, string Id)> Keys(ProfileDocument before, ProfileDocument after) => [..ProfileDiff.Compare(before, after).Select(KeyOf)];
 
 	/// <summary>What makes an item of a profile look like it was in another state, together with what it needs.</summary>
 	public static ImmutableArray<ProfileChange> TakeBack(ProfileDocument now, ProfileDocument then, ChangedItem item)

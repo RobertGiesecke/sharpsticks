@@ -189,8 +189,14 @@ public static class RouteReading
 	}
 
 	/// <summary>The same for an axis inside a modifier, such as the lever of a blend.</summary>
-	public static AxisSourceDto InModifier(ProfileDocument document, AxisSourceDto source) =>
-		source is DeviceAxisSourceDto axis ? As(axis, AxisReading.InModifier(document.Devices, axis)) : source;
+	/// <param name="document">The profile.</param>
+	/// <param name="source">The axis.</param>
+	/// <param name="kinds">Say which range a computed axis has.</param>
+	public static AxisSourceDto InModifier(ProfileDocument document, AxisSourceDto source, CustomKinds? kinds) =>
+		source is DeviceAxisSourceDto axis ? InModifier(document, axis) : ComputedInputs.AsDevice(document, source, kinds);
+
+	private static DeviceAxisSourceDto InModifier(ProfileDocument document, DeviceAxisSourceDto axis) =>
+		As(axis, AxisReading.InModifier(document.Devices, axis));
 
 	private static DeviceAxisSourceDto As(DeviceAxisSourceDto source, AxisReading reading) =>
 		source with { Base = null, Mode = reading.Mode, Invert = reading.Invert };

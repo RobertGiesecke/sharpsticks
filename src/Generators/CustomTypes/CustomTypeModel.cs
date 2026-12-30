@@ -112,6 +112,9 @@ internal sealed record SettingModel
 	/// <summary>The setting with the device of a button.</summary>
 	public string? Device { get; init; }
 
+	/// <summary>What the property of a device has, if not a reference to it.</summary>
+	public string? Holds { get; init; }
+
 	public string? Label { get; init; }
 	public string? Description { get; init; }
 }

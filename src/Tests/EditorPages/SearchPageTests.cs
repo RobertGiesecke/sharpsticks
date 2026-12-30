@@ -38,6 +38,26 @@ public sealed class SearchPageTests
 		Assert.Equal("routes-list", page.FocusedId);
 	}
 
+	[Theory]
+	[InlineData("#mode-name")]
+	[InlineData("#mode-parent")]
+	[InlineData("#p-scale")]
+	public async Task ItOpensFromAField_Too(string field)
+	{
+		await using var page = await OpenAsync();
+		await page.ClickAsync("[data-mode=landing]");
+		await page.ClickAsync("main [data-route=landing-brake]");
+		await page.FocusAsync(field);
+
+		await page.PressAsync("Ctrl+k");
+		Assert.True(page.Has("#search"));
+		await page.PressAsync("Escape");
+		Assert.Equal(field[1..], page.FocusedId);
+
+		await page.PressAsync("Shift", "Shift");
+		Assert.True(page.Has("#search"));
+	}
+
 	[Fact]
 	public async Task ShiftBetweenOtherKeys_OrTooSlow_DoesNotOpenIt()
 	{

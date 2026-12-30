@@ -184,7 +184,7 @@ public sealed class RouteRowsBuilder
 		"device.unknown" => "no device",
 		"computed.unknown" => "no input",
 		"unsupported" or "modifier.custom.unknown" or "source.custom.unknown" or "package.unknown" => "not available",
-		_ => "check values",
+		_ => "to fix",
 	};
 
 	// A macro has its number of steps there.

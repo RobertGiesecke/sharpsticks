@@ -47,7 +47,7 @@ public sealed partial record BranchList
 
 	/// <summary>
 	/// Makes one version of neighbors on a branch. The newest one stays, because it has everything of the older ones, and
-	/// gets the newest name. Its <see cref="VersionInfo.About"/> is that of before: the store has the documents.
+	/// gets the newest name. Its <see cref="VersionInfo.About"/> is that of before: the store has the documents, and sees by <see cref="VersionInfo.AboutSince"/> that it is.
 	/// </summary>
 	/// <param name="one">One end.</param>
 	/// <param name="other">The other one.</param>
@@ -93,7 +93,7 @@ public sealed partial record BranchList
 		var merge = new MergedVersions
 		{
 			Versions = [..dropped], Name = before.Name, NewName = after.Name, Note = before.Note, NewNote = after.Note,
-			Parent = before.Parent, About = before.About, Merged = before.Merged,
+			Parent = before.Parent, About = before.About, AboutSince = before.AboutSince, Merged = before.Merged,
 		};
 		var list = With(stays, after with { Merges = [..before.Merges ?? [], merge] });
 		foreach (var (version, info) in dropped.Zip(infos.Skip(1)))
@@ -129,7 +129,7 @@ public sealed partial record BranchList
 		{
 			Name = info.Name == last.NewName ? last.Name : info.Name,
 			Note = info.Note == last.NewNote ? last.Note : info.Note,
-			Parent = last.Parent, About = last.About, Merged = last.Merged,
+			Parent = last.Parent, About = last.About, AboutSince = last.AboutSince, Merged = last.Merged,
 			Merges = info.Merges.Value.Length == 1 ? null : info.Merges.Value[..^1],
 		});
 		return last.Versions.Where(list.IsDropped).Aggregate(list, static (left, part) => left.With(part, left.Versions[part] with { DroppedAt = null, Into = null }));

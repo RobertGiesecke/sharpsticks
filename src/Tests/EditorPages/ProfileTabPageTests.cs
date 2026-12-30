@@ -83,7 +83,7 @@ public sealed class ProfileTabPageTests
 		await page.UntilAsync(() => Kept(page) is [.., "Firsts name"]);
 		Assert.Contains("First", Kept(page));
 		await page.UntilAsync(() => Rows(page)[0] == "Now" && Rows(page).Length == Kept(page).Length + 1);
-		Assert.StartsWith("Applied, name | ", Rows(page)[1], StringComparison.Ordinal);
+		Assert.StartsWith("Applied, | name | ", Rows(page)[1], StringComparison.Ordinal);
 		Assert.Contains("runs now", Rows(page)[1], StringComparison.Ordinal);
 	}
 

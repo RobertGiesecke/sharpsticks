@@ -10,10 +10,13 @@ internal sealed record ProfileMenu
 
 	public required ImmutableArray<Line> Lines { get; init; }
 
-	/// <summary>The profile that "Stop" means: the one that runs, or the one that ran last if all are paused. Null if there is none.</summary>
+	/// <summary>
+	/// The profile that "Stop" means: the one that runs. If none does, the one that tries again by itself, and then the one that ran
+	/// last. Null if there is none.
+	/// </summary>
 	public ProfileEntry? Stops { get; init; }
 
-	/// <summary>More than one profile runs or is paused. "Stop" then says which one it means.</summary>
+	/// <summary>More than one profile runs, is paused or tries again by itself. "Stop" then says which one it means.</summary>
 	public bool HasStopAll { get; init; }
 
 	/// <param name="profiles">All of them.</param>
@@ -36,12 +39,14 @@ internal sealed record ProfileMenu
 			running = current;
 		}
 
-		var stops = running ?? current ?? paused.FirstOrDefault();
+		// It may have no process, and would still start by itself.
+		var tries = automation?.TriedInVain is { } last ? profiles.FirstOrDefault(profile => StringComparer.OrdinalIgnoreCase.Equals(profile.Id, last.Id)) : null;
+		var hasProcess = tries is not null && (IsSame(tries, current) || paused.Any(profile => IsSame(tries, profile)));
 		return new()
 		{
 			Lines = [..profiles.Select(profile => new Line(profile, Text(profile, profiles, automation, running), IsSame(profile, running)))],
-			Stops = stops,
-			HasStopAll = paused.Length + (current is null ? 0 : 1) > 1,
+			Stops = running ?? tries ?? current ?? paused.FirstOrDefault(),
+			HasStopAll = paused.Length + (current is null ? 0 : 1) + (tries is null || hasProcess ? 0 : 1) > 1,
 		};
 	}
 
@@ -60,7 +65,8 @@ internal sealed record ProfileMenu
 			return profile.Name;
 		}
 
-		var status = StatusOf(profile, automation);
+		// The way to the menu takes the focus from its program. That it isn't in focus is not what the user wants to know then.
+		var status = automation?.TriedInVain is { } last && StringComparer.OrdinalIgnoreCase.Equals(last.Id, profile.Id) ? last.Status : StatusOf(profile, automation);
 		return status switch
 		{
 			{ State: ProfileRunState.Running } when running is not null => $"{profile.Name} (paused, “{running.Name}” runs instead)",
@@ -72,6 +78,9 @@ internal sealed record ProfileMenu
 			// Its program is still being built.
 			{ State: ProfileRunState.Queued, Behind: null } when !automation!.Asking.Contains(profile.Id!, StringComparer.OrdinalIgnoreCase) => $"{profile.Name} (not running yet)",
 			{ State: ProfileRunState.Queued } => $"{profile.Name} (not running, another profile goes first)",
+			{ State: ProfileRunState.Blocked, TakenOutputs: { } outputs } => $"{profile.Name} (can’t run, another program uses {outputs})",
+			{ State: ProfileRunState.Blocked, WayOut: not null } => $"{profile.Name} (can’t run, {status.ShortReason ?? status.Reason})",
+			// Any other reason is too long for a menu.
 			{ State: ProfileRunState.Blocked } => $"{profile.Name} (can’t run)",
 			_ => profile.Name,
 		};

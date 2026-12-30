@@ -42,11 +42,18 @@ public abstract class CustomBuildTestBase : IDisposable
 	private protected string ProfileFolder => Path.Combine(_Home, "profiles");
 	private protected PackageFiles Files => new(PackageFolder, Path.Combine(_Home, "nuget"));
 
-	private protected CustomBuilds NewBuilds(ICustomCode? custom = null) => new(new(Version, PackageFolder, DebugFolder), Cache, CustomRoot, Files, custom ?? _Custom, _Sdk, _ =>
+	private protected CustomBuilds NewBuilds(ICustomCode? custom = null)
 	{
-		_Proxies++;
-		return _StartProxy();
-	}, ProfileFolder) { HasNativeTools = _ => Task.FromResult(_HasNativeTools), Say = _Said.Enqueue, AnswerClock = _Answers };
+		var builds = new CustomBuilds(new(Version, PackageFolder, DebugFolder), Cache, CustomRoot, Files, custom ?? _Custom, _Sdk, _ =>
+		{
+			_Proxies++;
+			return _StartProxy();
+		}, ProfileFolder) { HasNativeTools = _ => Task.FromResult(_HasNativeTools), Say = _Said.Enqueue, AnswerClock = _Answers };
+		_AllBuilds.Add(builds);
+		return builds;
+	}
+
+	private readonly List<CustomBuilds> _AllBuilds = [];
 	private protected readonly System.Collections.Concurrent.ConcurrentQueue<string> _Said = new();
 
 	private protected const string GlobalId = "Globals.Extensions";
@@ -62,19 +69,11 @@ public abstract class CustomBuildTestBase : IDisposable
 
 	public void Dispose()
 	{
-		_Builds.Dispose();
-		// A build that nobody waited for can still be writing.
-		for (var begin = TimeProvider.System.GetTimestamp(); Directory.Exists(_Home);)
-		{
-			try
-			{
-				Directory.Delete(_Home, recursive: true);
-			}
-			catch (Exception exception) when (exception is IOException or UnauthorizedAccessException && TimeProvider.System.GetElapsedTime(begin) < _Patience)
-			{
-				Thread.Sleep(50);
-			}
-		}
+		_AllBuilds.ForEach(static builds => builds.Dispose());
+		// A build that nobody waited for would write the folder anew after it was deleted.
+		Task.WhenAll(_AllBuilds.SelectMany(static builds => builds.RunningBuilds())).WaitAsync(_Patience).GetAwaiter().GetResult();
+		// The program of a version can still be written.
+		TestFolder.Delete(_Home, _Patience);
 	}
 
 	private protected static string CustomRoute(string type = "globals.steps", string values = """ "count": 2 """) =>
@@ -142,6 +141,9 @@ public abstract class CustomBuildTestBase : IDisposable
 		return store.Find(id)!;
 	}
 
+	/// <summary>The package files that a page has sent.</summary>
+	private protected SentPackages Sent => new(Path.Combine(_Home, "sent"));
+
 	private protected EditorSession Session(BlockingCollection<string>? events = null, Control? control = null, BlockingCollection<string>? answers = null)
 	{
 		var catalog = new ProfileCatalog(Path.Combine(_Home, "profiles"));
@@ -149,7 +151,7 @@ public abstract class CustomBuildTestBase : IDisposable
 		store.Create("Test", Json(AxisRoute()));
 		var session = new EditorSession(store, "secret", control)
 		{
-			Services = new() { Custom = _Custom, Builds = _Builds },
+			Services = new() { Custom = _Custom, Builds = _Builds, SentPackages = Sent },
 			Push = text => events?.Add(text),
 			Answer = answers is null ? null : answers.Add,
 			Parts = new PartText(),

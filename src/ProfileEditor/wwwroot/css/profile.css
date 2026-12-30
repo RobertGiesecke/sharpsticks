@@ -21,6 +21,8 @@
 .ss .ext-do { position: absolute; right: 10px; bottom: 4px; display: flex; gap: 6px; }
 .ss .ext-types { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 3px 14px; white-space: normal; }
 .ss .ext-line:has(.ext-do) .ext-types { padding-right: 230px; }
+.ss .ext-line:has(.ext-do > :only-child) .ext-types { padding-right: 110px; }
+.ss .ext-types > .bad { white-space: normal; }
 .ss .ext-kinds { display: inline-flex; flex-wrap: wrap; gap: 3px 6px; }
 .ss .ext-chip { padding: 0 5px; border: 1px solid var(--line); border-radius: 3px; }
 .ss .ext-old { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: center; min-height: 28px; padding: 0 10px; border-bottom: 1px solid var(--line); }
@@ -42,21 +44,29 @@
 .ss .pf-actions .q:disabled { opacity: .5; cursor: default; }
 .ss .pf-actions #pf-version-name { width: 200px; }
 .ss .pf-versions { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
-.ss .pf-scroll { flex: 1; min-height: 0; overflow-y: auto; }
+.ss .pf-scroll { flex: 1; min-height: 0; overflow-y: auto; container-type: inline-size; }
 /* The time and the counts of the versions keep what they need (--m2 and --m3, see TextWidth.cs), and the name gets what they leave. The counts
    of a branch (--m4) are longer and get it if there is room. Nothing is cut while there is room behind it. */
-.ss .pf-scroll { --room: (100% - 20px); }
+.ss .pf-scroll { --gaps: 20px; --room: (100% - var(--gaps)); }
 .ss .pf-version { --first: min(var(--m1), max(var(--room) / 3, var(--room) - var(--m2) - var(--m3))); min-height: 28px;
   grid-template-columns: minmax(var(--first), 1.4fr) minmax(min(var(--m2), var(--room) / 3), 1fr) minmax(min(var(--m3), var(--room) - var(--first) - min(var(--m2), var(--room) / 3)), var(--m4)); }
 .ss .pf-version > .pf-counts { grid-row: 1; grid-column: -2; }
 .ss .pf-version.short-counts > .pf-when { grid-row: 1; grid-column: -3 / -1; margin-right: var(--counts); }
 .ss .pf-version:has(> .pf-counts:empty):has(> .pf-when:empty) > .pf-what { grid-row: 1; grid-column: -4 / -1; }
 .ss .pf-counts { text-align: right; }
+/* Only the name itself is cut. How many versions one stands for and the sign of its note stay. */
+.ss .pf-whole { display: flex; align-items: baseline; min-width: 0; }
+.ss .pf-whole > .nm { min-width: 0; }
+.ss .pf-whole > :not(.nm) { flex: none; }
+.ss .pf-parts { margin-left: 4px; }
+/* "Applied, 2 routes in Main" is "2 routes in Main" in all rows if one of them has no room for its first word (--unnamed is what the longest needs).
+   The room is that of the first column above, but of the list and not of the row. As in names.css, a size is all or nothing. */
+.ss .pf-kind { --wide: (100cqi - 20px - var(--gaps)); font-size: clamp(0px, (max(var(--wide) / 3, var(--wide) - var(--m2) - var(--m3)) - var(--unnamed) + .5px) * 999, 1em); line-height: 0; }
 /* The selected version has the color of its row only. With the keys in the list, a line at its left says where they go. */
 .ss .pf-versions:focus-visible .row.on { outline: none; box-shadow: inset 2px 0 0 var(--ac); }
 .ss .pf-none { margin: 0; padding: 14px 10px; }
 /* The graph of the branches. A line may not end between two rows, so the drawing is as high as the row with its border. */
-.ss .pf-graphed { --room: (100% - 30px - var(--graph)); }
+.ss .pf-graphed { --gaps: (30px + var(--graph)); }
 .ss .pf-graphed .pf-version { grid-template-columns: var(--graph) minmax(var(--first), 1.4fr) minmax(min(var(--m2), var(--room) / 3), 1fr) minmax(min(var(--m3), var(--room) - var(--first) - min(var(--m2), var(--room) / 3)), var(--m4)); }
 .ss .pf-graph { display: block; margin: -4px 0; overflow: visible; fill: none; stroke-width: 1.6; }
 .ss .pf-graph .lane-0 { stroke: var(--dim); }
@@ -79,6 +89,9 @@
 .ss .ver-details { padding: 8px 12px; display: flex; flex-direction: column; gap: 8px; border-bottom: 1px solid var(--line); flex: none; }
 .ss .ver-line { display: grid; grid-template-columns: 88px minmax(0, 1fr); gap: 8px; align-items: center; }
 .ss .ver-line .f { width: 100%; min-width: 0; }
+/* The closed field says "Previous version" and nothing more, over its own longer text, which is only cut there. The arrow of the field stays free. */
+.ss .ver-with { position: relative; min-width: 0; }
+.ss .ver-with > .nm { position: absolute; inset: 1px 22px 1px 1px; padding-left: 10px; line-height: 22px; border-radius: 2px; background: var(--bg); pointer-events: none; }
 .ss .ver-note textarea { field-sizing: content; resize: none; min-height: 24px; max-height: 30vh; height: auto; line-height: 18px; padding-top: 2px; padding-bottom: 2px; font: inherit; }
 .ss .ver-hinted, .ss .ver-mark, .ss .ver-here { color: var(--live); }
 .ss .pf-note { margin-left: 4px; vertical-align: -1px; color: var(--dim); }

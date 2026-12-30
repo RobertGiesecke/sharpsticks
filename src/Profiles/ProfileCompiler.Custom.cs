@@ -69,8 +69,7 @@ public static partial class ProfileCompiler
 		IMacroAction ICustomValueSource.MacroAction(MacroActionDto action) => ToAction(action);
 
 		// Like every axis inside a modifier: see AxisReading.InModifier.
-		IAxisSource ICustomValueSource.AxisSource(AxisSourceDto source) =>
-			source is DeviceAxisSourceDto ? ModifierAxis(source) : Source(source, hasRouteSettings: false);
+		IAxisSource ICustomValueSource.AxisSource(AxisSourceDto source) => ModifierAxis(source);
 
 		IButtonSource ICustomValueSource.ButtonSource(ButtonSourceDto source) => Source(source);
 		ButtonTarget ICustomValueSource.ButtonTarget(ButtonTargetDto target) => Target(target);

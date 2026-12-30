@@ -1,0 +1,85 @@
+@* What goes into the file of a profile for another PC, and what that PC won't get by itself. Only there if one of them is so. *@
+@using Microsoft.JSInterop
+@inject IJSRuntime Js
+<div class="pp-back" id="export-dialog" @onmousedown:preventDefault="true">
+	<span tabindex="0" @onfocus="@(() => ModeDom.Focus(Js, "export-no"))"></span>
+	<div class="pp-dialog" role="dialog" aria-modal="true" aria-labelledby="export-title" @onkeydown="OnKey" @onkeydown:stopPropagation="true">
+		<p class="pp-note ex-title" id="export-title">Export “@Question.Name”</p>
+		<div class="ex-parts">
+			@if (!Question.Pictures.IsEmpty)
+			{
+				<label class="ex-check"><input type="checkbox" id="export-pictures" checked="@HasPictures" disabled="@Question.IsTooLarge" @onchange="args => { _WithPictures = args.Value is true; }"/>With pictures@(Question.IsTooLarge ? $": {TooLargeSize} is too much, a file can have {ProfileExport.MaxBytes / 1_000_000} MB." : $", {Size}")</label>
+			}
+			@foreach (var package in Question.Packages)
+			{
+				<div class="ex-package" @key="package.Id">
+					<span>@package.Sentence</span>
+					@if (package.Version is not null)
+					{
+						<button class="b" id="@($"export-show-{package.Id}")" title="Open the folder with this package." @onclick="() => ShowAsync(package)">Show package</button>
+					}
+				</div>
+			}
+			@if (_Failure is not null)
+			{
+				<p class="bad ex-failure" id="export-failure" role="alert">@_Failure</p>
+			}
+		</div>
+		<div class="ex-buttons">
+			<button class="b on" id="export-yes" @onclick="() => OnExport.InvokeAsync(HasPictures)">Export</button>
+			<button class="b" id="export-no" @onclick="OnCancel">Cancel</button>
+		</div>
+	</div>
+	<span tabindex="0" @onfocus="@(() => ModeDom.Focus(Js, First))"></span>
+</div>
+
+@code {
+	private bool _WithPictures = true;
+	private string? _Failure;
+
+	[Parameter, EditorRequired] public ExportQuestion Question { get; set; } = null!;
+	[Parameter, EditorRequired] public HostConnection Host { get; set; } = null!;
+
+	/// <summary>Whether the pictures go along.</summary>
+	[Parameter] public EventCallback<bool> OnExport { get; set; }
+
+	[Parameter] public EventCallback OnCancel { get; set; }
+
+	private bool HasPictures => _WithPictures && !Question.IsTooLarge && !Question.Pictures.IsEmpty;
+
+	// A small one would be "0.0 MB".
+	private string Size => MadeProgram.SizeText(Math.Max(Question.PicturesSize, 100_000));
+
+	// Rounded up: "64 MB is too much" would be none.
+	private string TooLargeSize => $"{(Question.FileSize + 999_999) / 1_000_000} MB";
+
+	private string First => Question is { Pictures.IsEmpty: false, IsTooLarge: false } ? "export-pictures"
+		: Question.Packages.FirstOrDefault(static package => package.Version is not null) is { } shown ? $"export-show-{shown.Id}" : "export-yes";
+
+	protected override void OnAfterRender(bool firstRender)
+	{
+		if (firstRender)
+		{
+			ModeDom.Focus(Js, "export-yes");
+		}
+	}
+
+	private Task OnKey(KeyboardEventArgs args) => args.Key == "Escape" ? OnCancel.InvokeAsync() : Task.CompletedTask;
+
+	private async Task ShowAsync(ExportPackage package)
+	{
+		_Failure = null;
+		try
+		{
+			await Host.AskAsync("profile.showPackage", json =>
+			{
+				json.WriteString("package", package.Id);
+				json.WriteString("version", package.Version);
+			});
+		}
+		catch (HostException exception)
+		{
+			_Failure = exception.Message;
+		}
+	}
+}

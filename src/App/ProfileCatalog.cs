@@ -5,44 +5,6 @@ using SharpSticks.Profiles;
 
 namespace SharpSticks.App;
 
-/// <summary>A file name made from the name of a profile, which is free text.</summary>
-internal static class ProfileFileName
-{
-	private const string Extension = ".sharpsticks.json";
-	private const int MaxLength = 80;
-
-	/// <param name="number">2 and up are added to the name, for when the plain one is taken.</param>
-	/// <param name="extension">Another one than that of profiles, with its dot.</param>
-	public static string For(string name, int number = 1, string extension = Extension)
-	{
-		// The characters Windows refuses, on every system: the file is meant to be shared. Among them are
-		// both slashes, so the result can't lead to another folder. Half a pair of UTF-16 is no text.
-		var safe = string.Concat(name.EnumerateRunes().Select(static rune =>
-			rune.Value < ' ' || rune.Value is 0x7F or 0xFFFD || "<>:\"/\\|?*".Contains((char)rune.Value) && rune.IsBmp ? "_" : rune.ToString()));
-		if (safe.Length > MaxLength)
-		{
-			safe = safe[..(char.IsHighSurrogate(safe[MaxLength - 1]) ? MaxLength - 1 : MaxLength)];
-		}
-
-		safe = safe.Trim(' ', '.');
-		if (safe.Length == 0)
-		{
-			safe = "profile";
-		}
-
-		// Windows opens a device for these, whatever comes after the first dot.
-		var stem = safe.Split('.')[0].TrimEnd();
-		if (stem.ToUpperInvariant() is "CON" or "PRN" or "AUX" or "NUL" or "CONIN$" or "CONOUT$"
-		    || stem.Length == 4 && (stem.StartsWith("COM", StringComparison.OrdinalIgnoreCase) || stem.StartsWith("LPT", StringComparison.OrdinalIgnoreCase))
-		                        && stem[3] is >= '0' and <= '9' or '¹' or '²' or '³')
-		{
-			safe = "_" + safe;
-		}
-
-		return safe + (number > 1 ? $" {number}" : string.Empty) + extension;
-	}
-}
-
 /// <summary>A profile file. Unreadable ones are listed too, so that they don't seem lost.</summary>
 internal sealed record ProfileEntry(string Path, string Name, bool IsReadable, string? Id = null)
 {
@@ -81,17 +43,15 @@ internal sealed class ProfileCatalog(string folder)
 
 	public string Folder => folder;
 
+	/// <summary>A test lets it leave a file out.</summary>
+	internal Func<string, IEnumerable<string>> List { get; init; } = static folder => Directory.EnumerateFiles(folder, "*.json");
+
 	public void EnsureFolder() => Directory.CreateDirectory(folder);
 
 	public ImmutableArray<ProfileEntry> Read()
 	{
-		if (!Directory.Exists(folder))
-		{
-			return [];
-		}
-
 		var entries = ImmutableArray.CreateBuilder<ProfileEntry>();
-		foreach (var path in Directory.EnumerateFiles(folder, "*.json"))
+		foreach (var path in Files())
 		{
 			if (ReadEntry(path) is { } entry)
 			{
@@ -106,6 +66,39 @@ internal sealed class ProfileCatalog(string folder)
 		var twins = entries.Where(static entry => entry.Id is not null).GroupBy(static entry => entry.Id!, StringComparer.OrdinalIgnoreCase)
 			.Where(static group => group.Skip(1).Any()).Select(static group => group.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
 		return twins.Count == 0 ? entries.ToImmutable() : [..entries.Select(entry => entry with { HasTwin = entry.Id is { } id && twins.Contains(id) })];
+	}
+
+	/// <summary>
+	/// The profiles and the device files in the folder. While a file is replaced, Windows can leave it out of the list, although it is
+	/// there all the time. One that was read before is only gone if it isn't there when asked for by its name.
+	/// </summary>
+	public List<string> Files()
+	{
+		if (!Directory.Exists(folder))
+		{
+			return [];
+		}
+
+		List<string> files = [..List(folder)];
+		var listed = files.ToHashSet(StringComparer.OrdinalIgnoreCase);
+		foreach (var (path, _) in _Known)
+		{
+			if (listed.Contains(path))
+			{
+				continue;
+			}
+
+			if (File.Exists(path))
+			{
+				files.Add(path);
+			}
+			else
+			{
+				_Known.TryRemove(path, out _);
+			}
+		}
+
+		return files;
 	}
 
 	/// <summary>Null for a file with shared devices, which can't be run.</summary>

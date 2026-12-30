@@ -153,6 +153,19 @@ public sealed class ListenDetectorTests
 	}
 
 	[Fact]
+	public void AnAxis_ThatIsMovedBeforeTheSecondLook_IsFound()
+	{
+		// On a busy PC the thread that looks can be without a turn for longer than the time of measuring.
+		_Detector.Restart(Zero);
+		_Detector.Axis(X, 0.5, Zero);
+
+		_Detector.Axis(X, 1.0, Ms(300));
+		_Detector.Axis(X, 1.0, Ms(340));
+
+		Assert.Equal(0.5, Assert.Single(Collect(340)).Travel!.Value, 3);
+	}
+
+	[Fact]
 	public void ADeviceThatSaidNothingAtFirst_StartsFromWhereItIs()
 	{
 		_Detector.Restart(Zero);

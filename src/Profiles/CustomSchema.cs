@@ -87,6 +87,16 @@ public static class CustomValueKinds
 	public const string ButtonTarget = "buttonTarget";
 }
 
+/// <summary>What a property with <see cref="InputDeviceAttribute"/> or <see cref="OutputDeviceAttribute"/> has in the code.</summary>
+public static class CustomHeldValues
+{
+	/// <summary>The number of the device.</summary>
+	public const string Number = "number";
+
+	/// <summary>The product name of an input device, or the id of an output device.</summary>
+	public const string Text = "text";
+}
+
 /// <summary>
 /// Describes the settings of a custom type: enough for a form and for checking values, without the
 /// type's code.
@@ -235,6 +245,12 @@ public sealed record CustomSettingSchema
 	/// <summary>The setting with the device that has the button.</summary>
 	public string? Device { get; init; }
 
+	/// <summary>
+	/// What the property of a device has in the code: one of <see cref="CustomHeldValues"/>, or null for an
+	/// <see cref="InputDeviceRef"/> or <see cref="OutputDeviceRef"/>.
+	/// </summary>
+	public string? Holds { get; init; }
+
 	/// <inheritdoc cref="CustomSchema.Label"/>
 	public string? Label { get; init; }
 
@@ -268,6 +284,7 @@ public sealed record CustomSettingSchema
 		}
 
 		CustomSchema.WriteOptional(writer, "device", Device);
+		CustomSchema.WriteOptional(writer, "holds", Holds);
 		CustomSchema.WriteOptional(writer, "label", Label);
 		CustomSchema.WriteOptional(writer, "description", Description);
 		writer.WriteEndObject();
@@ -325,6 +342,7 @@ public sealed record CustomSettingSchema
 			Accepts = Texts("accepts"),
 			MouseMode = Enum.TryParse<MouseAxisMode>(CustomSchema.Text(json, "mouseMode"), ignoreCase: true, out var mode) ? mode : null,
 			Device = CustomSchema.Text(json, "device"),
+			Holds = CustomSchema.Text(json, "holds"),
 			Label = CustomSchema.Text(json, "label"),
 			Description = CustomSchema.Text(json, "description"),
 		};

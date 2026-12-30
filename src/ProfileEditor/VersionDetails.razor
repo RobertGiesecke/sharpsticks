@@ -30,7 +30,7 @@ else
 		<div class="ver-line"><span class="d">@(version.IsSaved ? "Saved" : version.IsAutomatic ? "Kept" : "Applied")</span><span id="ver-time">@version.Time(DateTime.Now)@(version.Runs ? IsPaused ? ", paused now" : ", runs now" : null)</span></div>
 		<VersionProgram Work="Work" Version="version"/>
 		<label class="ver-line"><span class="d">Compare with</span>
-			<select class="f" id="ver-compare" value="@(View.ComparesWithPrevious ? VersionsView.Previous : View.Other?.Id ?? string.Empty)" @onchange="args => View.Compare(args.Value as string)"
+			<span class="ver-with"><select class="f" id="ver-compare" value="@(View.ComparesWithPrevious ? VersionsView.Previous : View.Other?.Id ?? string.Empty)" @onchange="args => View.Compare(args.Value as string)"
 			        title="What the selected version is compared with. In the list of versions, C switches between now and the previous version.">
 				<option value="" data-menu="version-with-now" data-action="Compare this version with now" title="@(View.ComparesWithPrevious ? "(C)" : null)">Now</option>
 				@if (View.BeforeSelected is { } previous)
@@ -41,7 +41,7 @@ else
 				{
 					<option value="@other.Id" @key="other.Id">@other.Title, @other.Time(DateTime.Now)</option>
 				}
-			</select>
+			</select>@if (View.ComparesWithPrevious) {<span class="nm" id="ver-with" aria-hidden="true">Previous version</span>}</span>
 		</label>
 		<div class="ver-buttons">
 			<button class="b" id="pf-back" data-menu="version-back" data-action="Go back to this version" data-why="@(IsSame ? "it is the same as now" : "it isn’t known yet")" disabled="@(IsSame || View.Document is null)" @onclick="GoBackAsync"
@@ -51,6 +51,8 @@ else
 			        title="Start a new branch as it was here. What you have now stays on its branch." @onclick="() => Commands.Ask.InvokeAsync(start)">Branch from here…</button>
 			<button class="b" id="ver-profile" data-menu="version-profile" data-action="New profile from it…" data-why="it isn’t known yet" disabled="@(start is null)"
 			        title="Create a new profile from this version." @onclick="() => Commands.AskForProfile.InvokeAsync(start)">New profile from it…</button>
+			<button class="b" id="ver-export" data-action="Export this version as a profile…" data-why="it isn’t known yet" disabled="@(start is null)"
+			        title="Download this version as a file for another PC, with its devices." @onclick="() => Commands.ExportProfile.InvokeAsync(start!.Document)">Export profile…</button>
 			<button class="b" id="ver-script" data-action="Export this version as C#…" data-why="it isn’t known yet" disabled="@(start is null)"
 			        title="Download this version as a C# script that does the same." @onclick="() => Commands.Export.InvokeAsync(start!.Document)">Export as C#…</button>
 			<VersionDelete Work="Work" Host="Host" Version="version"/>

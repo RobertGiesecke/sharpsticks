@@ -20,7 +20,7 @@ public static class ExtensionPages
 		Search = async typed => IsPath(typed) ? new([]) : await SearchAsync(work, list => list.SearchAsync(typed), typed.Length == 0 ? "No other extensions are on nuget.org." : "Nothing on nuget.org fits."),
 		Create = typed => IsPath(typed) ? FromFile(work, typed) :
 		[
-			new() { Text = "New extension…", Sub = "code of your own", IsNew = true, Choose = () => New(work) },
+			new() { Text = NewText(typed), Sub = "code of your own", IsNew = true, Choose = () => New(work, typed) },
 			new() { Text = "From a file…", Sub = "a script or a .nupkg file on this PC", IsNew = true, Choose = () => File(work) },
 		],
 	};
@@ -115,15 +115,118 @@ public static class ExtensionPages
 	{
 		Title = "Path of the .cs or .nupkg file",
 		IsText = true,
-		Hint = @"Type or paste the whole path, such as C:\Downloads\Contoso.Smooth.1.2.0.nupkg or C:\Scripts\smooth.cs.",
+		Hint = @"Type or paste the whole path, such as C:\Downloads\Contoso.Smooth.1.2.0.nupkg or C:\Scripts\smooth.cs. A .nupkg file can also be dropped anywhere on this page.",
 		Create = typed => FromFile(work, typed),
+		TakePackage = file => SentAsync(work, file),
 	};
+
+	/// <summary>
+	/// The questions about a package file that the page has sent. If the list misses this package, it is for that. Nothing is
+	/// taken before the user has read what its code may do.
+	/// </summary>
+	/// <param name="work">The profile.</param>
+	/// <param name="file">See <see cref="PackageSender"/>.</param>
+	public static async Task<PickerAnswer> SentAsync(Workspace work, ChosenPackage file)
+	{
+		if (work.Code?.Extensions is not { IsUnavailable: false } list)
+		{
+			return new("Extensions can’t be changed from here.");
+		}
+
+		try
+		{
+			var found = await list.CheckFileAsync(null, file);
+			if (found.Problem is not null)
+			{
+				return new(found.Problem);
+			}
+
+			if (list.Rows.OrEmpty().FirstOrDefault(row => row.Missing is not null && ProfileIds.Comparer.Equals(row.Id, found.Id)) is not { } missing)
+			{
+				return new(null, Scope(work, found.Id, isGlobal => AddFileAsync(work, file, isGlobal), $"This is {found.Id} {found.Version}."));
+			}
+
+			var check = await list.CheckFileAsync(missing, file);
+			return check.Problem is not null ? new(check.Problem) : new(null, UseFor(work, missing, file, check) with { Note = WhatItMay });
+		}
+		catch (HostException exception)
+		{
+			return new(exception.Message);
+		}
+	}
+
+	/// <summary>The file of a package that the list names and nobody has. Somebody may have got it together with the profile.</summary>
+	/// <param name="work">The profile.</param>
+	/// <param name="row">The package that is missing.</param>
+	public static PickerPage FileOf(Workspace work, Extension row)
+	{
+		var list = work.Code!.Extensions;
+		(string Typed, ExtensionFileCheck File)? read = null;
+		return new()
+		{
+			Title = $"Path of the .nupkg file of {row.Id}",
+			Note = WhatItMay,
+			IsText = true,
+			Hint = $@"Type or paste the whole path, such as C:\Downloads\{row.Id}.{row.Version}.nupkg.",
+			Check = async typed =>
+			{
+				var file = await list.CheckFileAsync(row, Typed(typed));
+				read = (typed, file);
+				return file.Problem;
+			},
+			Create = typed => read is not var (known, file) || known != typed ? [] :
+			[
+				new() { Text = $"Add {NameIn(typed)}", IsNew = true, Choose = () => Next(Typed(typed), file) },
+			],
+			TakePackage = async file =>
+			{
+				var check = await list.CheckFileAsync(row, file);
+				return check.Problem is not null ? new(check.Problem) : new(null, Next(file, check));
+			},
+		};
+
+		// The user has read what its code may do on this page already.
+		PickerPage? Next(ChosenPackage file, ExtensionFileCheck check) => check.IsListed ? Take(work, row, file, check.Version) : UseFor(work, row, file, check);
+	}
+
+	/// <summary>Asks whether a file is to be used for a package that is missing.</summary>
+	private static PickerPage UseFor(Workspace work, Extension row, ChosenPackage file, ExtensionFileCheck check)
+	{
+		var names = row.IsGlobal ? "the list for all profiles" : "the profile";
+		return new()
+		{
+			Title = check.IsListed ? $"This is {row.Id} {check.Version}, which is missing here." : $"This is {row.Id} {check.Version}, {names} names {row.Version}.",
+			IsFixed = true,
+			Items =
+			[
+				new() { Text = $"Use {check.Version}", Choose = () => Take(work, row, file, check.Version) },
+				PickerItem.Cancel,
+			],
+		};
+	}
+
+	private static PickerPage? Take(Workspace work, Extension row, ChosenPackage file, string version)
+	{
+		// The list says how it went.
+		_ = AddAndShowAsync(work, row.Id, work.Code!.Extensions.TakeFileAsync(row, file, version));
+		return null;
+	}
+
+	private static ChosenPackage Typed(string typed) => new(Unquoted(typed), IsSent: false);
+
+	/// <summary>The Explorer copies a path with quotes.</summary>
+	private static string Unquoted(string typed) => typed.Trim('"');
+
+	private static string NameIn(string typed)
+	{
+		var path = Unquoted(typed);
+		return path[(path.LastIndexOfAny(['\\', '/']) + 1)..];
+	}
 
 	private static ImmutableArray<PickerItem> FromFile(Workspace work, string typed)
 	{
-		// The Explorer copies a path with quotes.
-		var path = typed.Trim('"');
-		var name = path[(path.LastIndexOfAny(['\\', '/']) + 1)..];
+		var path = Unquoted(typed);
+		var name = NameIn(typed);
 		if (path != name && name.Length > 3 && name.EndsWith(".cs", StringComparison.OrdinalIgnoreCase))
 		{
 			return [new() { Text = $"Make a package from {name}", Sub = "for scripts without a main program", IsNew = true, Choose = () => FromScript(work, path, name) }];
@@ -134,7 +237,7 @@ public static class ExtensionPages
 			new()
 			{
 				Text = $"Add {name}", IsNew = true,
-				Choose = () => Scope(work, name, isGlobal => AddFileAsync(work, path, isGlobal)),
+				Choose = () => Scope(work, name, isGlobal => AddFileAsync(work, Typed(typed), isGlobal)),
 			},
 		];
 	}
@@ -148,9 +251,9 @@ public static class ExtensionPages
 			id => Scope(work, id, isGlobal => AddAndShowAsync(work, id, list.PackScriptAsync(id, path, isGlobal)), $"{name} is packed now, and that runs its code."), path);
 	}
 
-	private static async Task<bool> AddFileAsync(Workspace work, string path, bool isGlobal)
+	private static async Task<bool> AddFileAsync(Workspace work, ChosenPackage file, bool isGlobal)
 	{
-		var id = await work.Code!.Extensions.AddFileAsync(path, isGlobal);
+		var id = await work.Code!.Extensions.AddFileAsync(file, isGlobal);
 		if (id is not null)
 		{
 			PaneSelection.Of(work).SelectExtension(id);
@@ -159,15 +262,19 @@ public static class ExtensionPages
 		return id is not null;
 	}
 
+	private static string NewText(string typed) => typed.Length > 0 ? $"New extension{PickerControls.Quoted(typed)}…" : "New extension…";
+
 	/// <summary>A new extension: its id, who uses it, and what to open its code with.</summary>
-	public static PickerPage New(Workspace work) =>
-		New(work, (id, isGlobal) => ProgramFor(work, id, isGlobal));
+	/// <param name="work">The profile.</param>
+	/// <param name="typed">What was typed in the question before, for the id. Empty for a suggestion.</param>
+	public static PickerPage New(Workspace work, string typed = "") =>
+		New(work, typed, (id, isGlobal) => ProgramFor(work, id, isGlobal));
 
 	/// <param name="next">Gets the id, and whether all profiles can use it.</param>
-	private static PickerPage New(Workspace work, Func<string, bool, PickerPage?> next)
+	private static PickerPage New(Workspace work, string typed, Func<string, bool, PickerPage?> next)
 	{
 		var list = work.Code!.Extensions;
-		return Id(list, list.Suggested, "Package id of the new extension", "Create", null, id => AskScope(work, id, isGlobal => next(id, isGlobal)));
+		return Id(list, typed.Length > 0 ? typed : list.Suggested, "Package id of the new extension", "Create", null, id => AskScope(work, id, isGlobal => next(id, isGlobal)));
 	}
 
 	/// <summary>Code from before it was a package gets its id.</summary>
@@ -207,11 +314,13 @@ public static class ExtensionPages
 	private static PickerPage AskScope(Workspace work, string id, Func<bool, PickerPage?> done, string? from = null) => new()
 	{
 		Title = $"Which profiles can use {id}?",
+		IsFixed = true,
 		Note = from is null ? WhatItMay : $"{from} {WhatItMay}",
 		Items =
 		[
 			new() { Text = $"Only {work.Document.Name}", Choose = () => done(false) },
 			new() { Text = "All profiles", Choose = () => done(true) },
+			PickerItem.Cancel,
 		],
 	};
 
@@ -274,7 +383,7 @@ public static class ExtensionPages
 	{
 		var list = work.Code!.Extensions;
 		Extension[] own = [..list.Rows.OrEmpty().Where(static row => row.HasSource && !row.NeedsPermission)];
-		return own.Length == 0 ? InNew() : new()
+		return own.Length == 0 ? InNew(string.Empty) : new()
 		{
 			Title = $"Where does the new {what} go?",
 			Items =
@@ -286,10 +395,10 @@ public static class ExtensionPages
 						_ = AddAndShowAsync(work, row.Id, list.AddClassAsync(row.Id, added, program)))),
 				}),
 			],
-			Create = _ => [new() { Text = "New extension…", IsNew = true, Choose = InNew }],
+			Create = typed => [new() { Text = NewText(typed), IsNew = true, Choose = () => InNew(typed) }],
 		};
 
-		PickerPage InNew() => New(work, (id, isGlobal) => ClassName(list, what, category, null, added => ProgramFor(work, id, isGlobal, added)));
+		PickerPage InNew(string typed) => New(work, typed, (id, isGlobal) => ClassName(list, what, category, null, added => ProgramFor(work, id, isGlobal, added)));
 	}
 
 	/// <summary>Asks for the name of a new class. The app says at once if it can't be used.</summary>

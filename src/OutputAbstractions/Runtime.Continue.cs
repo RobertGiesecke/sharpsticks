@@ -174,6 +174,16 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice> : IHandoverRunt
 		}
 	}
 
+	private bool _KeepsLayer;
+
+	public void KeepLayer()
+	{
+		_KeepsLayer = true;
+		// Their buttons stay among the sources, so whoever watches still sees them. No frame asks what for.
+		_LayerCycles = [];
+		_LayerHolds = [];
+	}
+
 	public RuntimeHandover CaptureHandover(HandoverNames? names = null)
 	{
 		var toggles = ImmutableDictionary.CreateBuilder<string, bool>(StringComparer.Ordinal);
@@ -283,8 +293,17 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice> : IHandoverRunt
 
 		// As in TakeOverFrom: what is paused stays paused, without a frame in between that presses everything for a moment. One that
 		// is to go on does that at once, so that no axis goes to its value of the pause first.
-		if (handover.IsPaused && IsPauseWanted)
+		if (IsPauseWanted)
 		{
+			// The other one may have been running until the end, and left them down.
+			foreach (var held in handover.HeldButtons)
+			{
+				if (_OutputDevicesById.TryGetValue(held.Device, out var device))
+				{
+					device.SetButtonState(held.Button, false);
+				}
+			}
+
 			Pause();
 			RestoreShared();
 			return;
@@ -396,6 +415,11 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice> : IHandoverRunt
 	void ITraceableRuntime.ContinueFrom(ITraceableRuntime previous)
 	{
 		var old = (Runtime<TInputDevice, TOutputDevice>)previous;
+		if (old._KeepsLayer)
+		{
+			KeepLayer();
+		}
+
 		if (_HasActivatedInitialLayer || !old._HasActivatedInitialLayer)
 		{
 			return;

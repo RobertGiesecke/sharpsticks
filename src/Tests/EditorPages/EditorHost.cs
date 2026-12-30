@@ -41,7 +41,7 @@ internal sealed class EditorHost : IDisposable
 
 		Folder = Path.Combine(_Home, "profiles");
 		Directory.CreateDirectory(Folder);
-		Store = new(new(Folder), () => Control is RunningProfile { Id: { } running } ? Store!.Find(running) : null) { GlobalsOf = _Builds is null ? null : _Builds.GlobalsOf, Paused = () => [..Open.Select(id => Store!.Find(id)!)] };
+		Store = new(new(Folder), () => (Control is RunningProfile running ? running.Id : RunningId?.Invoke()) is { } id ? Store!.Find(id) : null) { GlobalsOf = _Builds is null ? null : _Builds.GlobalsOf, Paused = () => [..Open.Select(id => Store!.Find(id)!)] };
 		foreach (var profile in profiles)
 		{
 			Store.Create(profile.Name!, ProfileJson.Write(profile));
@@ -50,8 +50,19 @@ internal sealed class EditorHost : IDisposable
 		_First = profiles[0].Id;
 		// The page opens the one it was at last.
 		Store.KeepPlace(new(profiles[0].Id, $"profile={profiles[0].Id}"));
-		Services = new() { Custom = _Builds?.Code, Builds = _Builds, Feed = _Builds };
+		Pictures = new(Folder);
+		Packages = new(Path.Combine(_Home, "sent"));
+		Services = new() { Custom = _Builds?.Code, Builds = _Builds, Feed = _Builds, PackageFolder = _Builds is null ? null : _Builds.FolderOf, ShowFolder = ShownFolders.Add, PictureSize = Pictures.SizeOf, SentPackages = Packages };
 	}
+
+	/// <summary>The pictures of the devices, as the app keeps them.</summary>
+	public PictureFiles Pictures { get; }
+
+	/// <summary>The package files that the page has sent, as the app keeps them.</summary>
+	public SentPackages Packages { get; }
+
+	/// <summary>The folders that the page has opened for the user.</summary>
+	public List<string> ShownFolders { get; } = [];
 
 	private readonly string? _Kinds;
 	private readonly string? _Extensions;
@@ -63,7 +74,20 @@ internal sealed class EditorHost : IDisposable
 	/// <param name="packages">Those to allow, as JSON.</param>
 	/// <param name="more">Further properties, each with a comma before it.</param>
 	public void SetBuild(string state = "ok", string errors = "", string packages = "", string more = "") =>
-		File.WriteAllText(BuildFile, $$"""{ "state": "{{state}}", "errors": [{{errors}}], "packagesToAgree": [{{packages}}], "kinds": [{{_Kinds}}], "extensions": { {{_Extensions}} }{{more}} }""");
+		// The made-up build can be reading it at any moment.
+		SafeWrite.Replace(BuildFile, $$"""{ "state": "{{state}}", "errors": [{{errors}}], "packagesToAgree": [{{packages}}], "kinds": [{{_Kinds}}], "extensions": { {{_Extensions}} }{{more}} }""");
+
+	/// <summary>The same, and waits until the app knows it and has told the page.</summary>
+	public async Task ChangeBuildAsync(string state = "ok", string errors = "", string packages = "", string more = "")
+	{
+		var told = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		_Builds!.Changed += Tell;
+		SetBuild(state, errors, packages, more);
+		await told.Task.WaitAsync(Patience.Limit);
+		_Builds.Changed -= Tell;
+
+		void Tell(CustomBuildReport report) => told.TrySetResult();
+	}
 
 	/// <summary>Where the profiles are.</summary>
 	public string Folder { get; }
@@ -87,6 +111,9 @@ internal sealed class EditorHost : IDisposable
 			socket.Tell(message);
 		}
 	}
+
+	/// <summary>Which profile runs, for a test with its own <see cref="Control"/>.</summary>
+	public Func<string?>? RunningId { get; init; }
 
 	/// <summary>Whether the first profile runs, so that its changes wait for Apply. The page can then start and stop profiles too.</summary>
 	public bool IsRunning
@@ -157,6 +184,9 @@ internal sealed class EditorHost : IDisposable
 
 	/// <summary>What is stored now.</summary>
 	public ProfileDocument Stored(string profileId) => ProfileJson.Parse(Store.Read(profileId)!);
+
+	/// <summary>What the page has saved last, also while that waits as a draft.</summary>
+	public ProfileDocument Edited(string profileId) => Store.ReadDraft(profileId, BranchList.MainId) is { } draft ? ProfileJson.Parse(JsonNode.Parse(draft)!["document"]!.ToJsonString()) : Stored(profileId);
 
 	/// <summary>
 	/// The first request that didn't come from the page's own thread. A browser has only that one. Here such a request can

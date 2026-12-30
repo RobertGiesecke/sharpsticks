@@ -16,4 +16,7 @@ public sealed record ProfileChoice
 
 	/// <summary>The script that was imported again and gave the same as last time.</summary>
 	public string? SameAsBefore { get; init; }
+
+	/// <summary>How many devices of the imported profile follow the library now, and how many don't. Null for one that came with a library of its own.</summary>
+	public (int Following, int Own)? Joined { get; init; }
 }

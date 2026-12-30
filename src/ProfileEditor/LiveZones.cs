@@ -8,7 +8,7 @@ public static class LiveZones
 	/// <summary>The value of the axis: the live one if there is one.</summary>
 	/// <param name="source">The axis as the route on screen reads it, see <see cref="RouteReading"/>.</param>
 	public static double Value(LiveSample? sample, AxisSourceDto source, double simulated) =>
-		sample is { IsLive: true } ? Value(sample, source) ?? simulated : simulated;
+		sample is { HasInput: true } ? Value(sample, source) ?? simulated : simulated;
 
 	/// <summary>Where the axis of a route without any output is. The running profile has no such route, so only its axis says it. Null without live values.</summary>
 	/// <param name="axis">Where the lists have the axis.</param>

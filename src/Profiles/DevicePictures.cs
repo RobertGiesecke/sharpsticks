@@ -102,6 +102,10 @@ public static partial class DevicePictures
 	/// <summary>Every picture that a text names: a profile, a version, a draft or a device file, whatever its format is.</summary>
 	public static IEnumerable<string> FileNamesIn(string text) => FileName().Matches(text).Select(static match => match.Value);
 
+	/// <summary>The text with other names for some of the pictures. All at once, so two can swap theirs.</summary>
+	public static string Rename(string text, IReadOnlyDictionary<string, string> names) =>
+		names.Count == 0 ? text : FileName().Replace(text, match => names.GetValueOrDefault(match.Value, match.Value));
+
 	public static ImmutableArray<DevicePicture> Of(DeviceDto? device) => Read(device?.Ui);
 
 	/// <summary>What isn't a picture is left out, so a file from a newer or a broken editor does no harm.</summary>

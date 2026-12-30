@@ -78,6 +78,17 @@ public sealed record SimulatedUnknown : IAxisSource, IAxisModifier
 	}
 }
 
+/// <summary>
+/// A computed axis whose class isn't loaded here, by what the profile says of it. Move it with
+/// <see cref="AxisSimulator.SetAxis(IAxisSource,double)"/> to what the profile reads from it.
+/// </summary>
+public sealed record SimulatedAxis(ComputedAxisSourceDto Source) : IAxisSource
+{
+	public void FillDevices(ICollection<int> deviceIds)
+	{
+	}
+}
+
 /// <summary>A button of the profile by what the profile says of it, so that also one that only the app can read can be held in a simulation.</summary>
 public sealed record SimulatedButton(ButtonSourceDto Source) : IButtonSource
 {

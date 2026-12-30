@@ -5,15 +5,14 @@
 const urls = new Map();
 
 // The app wants the token for the pictures as for everything else. In a header, so that it is in no address.
-const headers = () => ({ Authorization: `Bearer ${localStorage.getItem('sharpsticks.token') ?? ''}` });
+export const headers = () => ({ Authorization: `Bearer ${localStorage.getItem('sharpsticks.token') ?? ''}` });
 
-/** The address to show a picture with. Null if the app doesn't have it. */
+/** The address to show a picture with. Null if the app doesn't have it, and empty if it can't be asked now. */
 export async function show(name) {
     if (!urls.has(name)) {
         urls.set(name, fetch(`pictures/${name}`, { headers: headers() })
-            .then((reply) => reply.ok ? reply.blob() : null)
-            .then((blob) => blob && URL.createObjectURL(blob))
-            .catch(() => null));
+            .then(async (reply) => reply.ok ? URL.createObjectURL(await reply.blob()) : reply.status === 404 ? null : '')
+            .catch(() => ''));
     }
 
     const url = await urls.get(name);
@@ -23,6 +22,36 @@ export async function show(name) {
     }
 
     return url;
+}
+
+/** The bytes of a picture, for a profile that takes it along. Null if the app doesn't have it. */
+export async function bytes(name) {
+    try {
+        const reply = await fetch(`pictures/${name}`, { headers: headers() });
+        return reply.ok ? new Uint8Array(await reply.arrayBuffer()) : null;
+    } catch {
+        return null;
+    }
+}
+
+/** Stores a picture that came with a profile, as it is. What the app calls it, or null if it doesn't take it. */
+export async function store(content) {
+    try {
+        const reply = await fetch('pictures', { method: 'POST', headers: headers(), body: content });
+        return reply.ok ? (await reply.json()).file : null;
+    } catch {
+        return null;
+    }
+}
+
+/** Gives the user a file. An address with all of it in it, as for a script, is too long for one with pictures. */
+export function download(name, content) {
+    const url = URL.createObjectURL(new Blob([content], { type: 'application/json' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = name;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
 
 /** Scales a picture down, stores it as WebP in the app, and says what it is called there. */
@@ -73,7 +102,7 @@ async function keep(file, maxSide, maxBytes) {
 export function watch(pane, field, dotnet, maxSide, maxBytes) {
     const isPictures = (data) => !!data && [...data.items].some((item) => item.kind === 'file')
         && [...data.items].every((item) => item.kind !== 'file' || item.type.startsWith('image/'));
-    const take = async (files) => {
+    const take = async (files, chosen = false) => {
         for (const file of files) {
             const kept = await keep(file, maxSide, maxBytes);
             if (stopped) {
@@ -81,7 +110,7 @@ export function watch(pane, field, dotnet, maxSide, maxBytes) {
                 return;
             }
 
-            await dotnet.invokeMethodAsync('OnPicture', kept);
+            await dotnet.invokeMethodAsync('OnPicture', { ...kept, chosen });
         }
     };
     let allowed = false;
@@ -116,7 +145,7 @@ export function watch(pane, field, dotnet, maxSide, maxBytes) {
     const chosen = () => {
         const files = [...field.files];
         field.value = '';
-        take(files);
+        take(files, true);
     };
     const sizes = new ResizeObserver((entries) => {
         const { width, height } = entries[entries.length - 1].contentRect;

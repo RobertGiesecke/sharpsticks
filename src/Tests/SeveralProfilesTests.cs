@@ -31,7 +31,7 @@ public sealed partial class SeveralProfilesTests : IAsyncDisposable
 	/// <param name="patience">Long, where nothing is to run out of time.</param>
 	private ProfileSupervisor Create(bool canLend, TimeSpan? patience = null)
 	{
-		var supervisor = new ProfileSupervisor(Launch, _Keys) { CanLendOutputs = canLend, LendTimeout = patience ?? Patience.Limit, ReleaseButtons = CleanAsync };
+		var supervisor = new ProfileSupervisor(Launch, _Keys) { CanLendOutputs = canLend, LendTimeout = patience ?? Patience.Short, ReleaseButtons = CleanAsync, Clock = _Clock };
 		supervisor.Failed += (entry, message) => _Failures.Enqueue($"{entry.Name}: {message}");
 		supervisor.ApplyFailed += (entry, message) => _Failures.Enqueue($"{entry.Name}: {message}");
 		supervisor.StateLost += (_, message) => _Lost.Enqueue(message);
@@ -42,7 +42,7 @@ public sealed partial class SeveralProfilesTests : IAsyncDisposable
 	{
 		if (_Started is { } supervisor)
 		{
-			await supervisor.DisposeAsync().AsTask().WaitAsync(Patience.Limit);
+			await supervisor.DisposeAsync().AsTask().WaitAsync(Patience.Short);
 		}
 
 		Directory.Delete(_Folder, recursive: true);
@@ -70,6 +70,15 @@ public sealed partial class SeveralProfilesTests : IAsyncDisposable
 			lock (_Owners)
 			{
 				return ids.First(id => _Owners.GetValueOrDefault(id) == Foreign);
+			}
+		}
+
+		/// <summary>Another program has it, or a process that was killed and is still there.</summary>
+		public bool IsOutOfReach(uint id)
+		{
+			lock (_Owners)
+			{
+				return _Owners.GetValueOrDefault(id) is { } owner && (owner == Foreign || owner is Played { IsKilled: true });
 			}
 		}
 
@@ -190,9 +199,13 @@ public sealed partial class SeveralProfilesTests : IAsyncDisposable
 		/// <summary>It does nothing anymore, not even end.</summary>
 		private bool _Hangs;
 
+		/// <summary>It may be told before it runs.</summary>
+		private bool _IsPaused;
+
 		public Played(RunnerCommand command, Driver driver)
 		{
 			Command = command;
+			_IsPaused = command.Steering.IsPaused;
 			_Driver = driver;
 			Name = Path.GetFileName(command.Path).Split('.')[0];
 			_Ids = [..LoadedProfile.Load(command.Path).Document.Outputs!.Values.Select(static output => output.DeviceId)];
@@ -211,7 +224,20 @@ public sealed partial class SeveralProfilesTests : IAsyncDisposable
 
 		public string Mode { get; set; } = "landing";
 
+		/// <summary>None of its code runs anymore, but it is still there.</summary>
+		public bool IsKilled { get; private set; }
+
+		public void StayKilled()
+		{
+			IsKilled = true;
+			_Hangs = true;
+			_Driver.Send(this, false);
+		}
+
 		public override string ToString() => Name;
+
+		/// <summary>Not anymore while another process of the profile is to take its place.</summary>
+		private bool _HasStarted;
 
 		/// <summary>Opens its outputs and runs.</summary>
 		public void Start()
@@ -223,7 +249,8 @@ public sealed partial class SeveralProfilesTests : IAsyncDisposable
 				return;
 			}
 
-			_Driver.Send(this, !Command.Steering.IsPaused);
+			_HasStarted = true;
+			_Driver.Send(this, !_IsPaused);
 			Say(new(RunnerStatus.Running));
 		}
 
@@ -258,7 +285,7 @@ public sealed partial class SeveralProfilesTests : IAsyncDisposable
 		private void Hear(string line)
 		{
 			Told.Enqueue(line);
-			if (_Hangs)
+			if (_Hangs || HasEnded)
 			{
 				return;
 			}
@@ -270,15 +297,21 @@ public sealed partial class SeveralProfilesTests : IAsyncDisposable
 					End();
 					return;
 				case RunnerMessage.PauseCommand:
+					_IsPaused = true;
 					_Driver.Send(this, false);
 					return;
 				case RunnerMessage.ResumeCommand:
-					_Driver.Send(this, true);
+					_IsPaused = false;
+					_Driver.Send(this, _HasStarted);
 					return;
 				case RunnerMessage.ReleaseCommand:
+					_HasStarted = false;
 					_Driver.Send(this, false);
 					_Driver.Release(_Ids, this);
 					Say(new(RunnerStatus.Released, RunnerMessage.ToText(new() { Layers = ["main", Mode] })));
+					return;
+				case RunnerMessage.WhereCommand:
+					Say(new(RunnerStatus.Where, RunnerMessage.ToText(new() { Layers = ["main", Mode], IsPaused = true })));
 					return;
 				case RunnerMessage.ReclaimCommand:
 					Start();
@@ -410,10 +443,10 @@ public sealed partial class SeveralProfilesTests : IAsyncDisposable
 	}
 
 	private async Task<string?> RunAsync(ProfileEntry entry, RunSteering steering = default) =>
-		await Supervisor.PauseAndSwitchToAsync(entry, steering).WaitAsync(Patience.Limit, TestContext.Current.CancellationToken);
+		await Supervisor.PauseAndSwitchToAsync(entry, steering).WaitAsync(Patience.Short, TestContext.Current.CancellationToken);
 
 	/// <summary>A line is written by another thread than the one that asks for it.</summary>
-	private static void Until(Func<bool> isDone, string what) => Assert.True(SpinWait.SpinUntil(isDone, Patience.Limit), what);
+	private static void Until(Func<bool> isDone, string what) => Assert.True(SpinWait.SpinUntil(isDone, Patience.Short), what);
 
 	private void AssertSends(Played process) => Until(() => _Driver.Sender == process, $"{process} does not send.");
 
@@ -590,7 +623,7 @@ public sealed partial class SeveralProfilesTests : IAsyncDisposable
 		await RunAsync(landing);
 		var first = Of("Combat")[0];
 		_Driver.Wanted = 1;
-		await Supervisor.StopAsync(landing).WaitAsync(Patience.Limit, TestContext.Current.CancellationToken);
+		await Supervisor.StopAsync(landing).WaitAsync(Patience.Short, TestContext.Current.CancellationToken);
 
 		for (var attempt = 0; attempt < 3; attempt++)
 		{
@@ -620,7 +653,7 @@ public sealed partial class SeveralProfilesTests : IAsyncDisposable
 		await RunAsync(docking);
 		await RunAsync(landing);
 		_Driver.Wanted = 1;
-		await Supervisor.StopAsync(landing).WaitAsync(Patience.Limit, TestContext.Current.CancellationToken);
+		await Supervisor.StopAsync(landing).WaitAsync(Patience.Short, TestContext.Current.CancellationToken);
 		for (var attempt = 0; attempt < 3; attempt++)
 		{
 			Assert.NotNull(await RunAsync(combat));
@@ -651,7 +684,7 @@ public sealed partial class SeveralProfilesTests : IAsyncDisposable
 		}
 		else
 		{
-			await Supervisor.StopAsync().WaitAsync(Patience.Limit, TestContext.Current.CancellationToken);
+			await Supervisor.StopAsync().WaitAsync(Patience.Short, TestContext.Current.CancellationToken);
 		}
 
 		Until(() => (_Driver.Of(Of("Combat")[0]), _Driver.Of(Of("Docking")[0])) == ("1", "2"), "They were not given back.");
@@ -663,7 +696,8 @@ public sealed partial class SeveralProfilesTests : IAsyncDisposable
 	[Fact]
 	public async Task APausedProfileThatDoesNotAnswerAnymore_GoesOnInANewProcess_InItsMode()
 	{
-		Create(canLend: true, patience: 100.Milliseconds);
+		// Before that it has to answer within this time, also while builds keep every core busy.
+		Create(canLend: true, patience: 500.Milliseconds);
 		var (combat, landing) = (Save("Combat", 1), Save("Landing", 1));
 		_Next["Combat"] = static process => process.ToRegain = Answer.Never;
 		await RunAsync(combat);
@@ -731,7 +765,7 @@ public sealed partial class SeveralProfilesTests : IAsyncDisposable
 		await RunAsync(landing);
 		File.WriteAllText(combat.Path, File.ReadAllText(combat.Path).Replace("\"key\": \"A\"", "\"key\": \"B\""));
 		Assert.True(Supervisor.CanTakeOver(combat));
-		await Supervisor.ApplyAsync(combat).WaitAsync(Patience.Limit, TestContext.Current.CancellationToken);
+		await Supervisor.ApplyAsync(combat).WaitAsync(Patience.Short, TestContext.Current.CancellationToken);
 
 		var process = Assert.Single(Of("Combat"));
 		Until(() => process.Told.Count == 2, "It wasn't told.");
@@ -755,7 +789,7 @@ public sealed partial class SeveralProfilesTests : IAsyncDisposable
 		await RunAsync(landing);
 		File.WriteAllText(combat.Path, File.ReadAllText(combat.Path).Replace("00000001-0000", "00000005-0000"));
 		Assert.False(Supervisor.CanTakeOver(combat));
-		await Supervisor.ApplyAsync(combat).WaitAsync(Patience.Limit, TestContext.Current.CancellationToken);
+		await Supervisor.ApplyAsync(combat).WaitAsync(Patience.Short, TestContext.Current.CancellationToken);
 
 		Assert.True(Assert.Single(Of("Combat")).HasEnded);
 		AssertSends(Of("Landing")[0]);
@@ -780,7 +814,7 @@ public sealed partial class SeveralProfilesTests : IAsyncDisposable
 		await RunAsync(landing);
 		var good = File.ReadAllText(combat.Path);
 		File.WriteAllText(combat.Path, good.Replace("\"layer\": \"main\"", "\"layer\": \"nowhere\""));
-		await Supervisor.ApplyAsync(combat).WaitAsync(Patience.Limit, TestContext.Current.CancellationToken);
+		await Supervisor.ApplyAsync(combat).WaitAsync(Patience.Short, TestContext.Current.CancellationToken);
 		Assert.Single(_Failures);
 		Assert.Equal(["yield 1"], Of("Combat")[0].Told);
 		Assert.Equal([combat], Supervisor.Paused);
@@ -799,7 +833,7 @@ public sealed partial class SeveralProfilesTests : IAsyncDisposable
 		File.WriteAllText(combat.Path, File.ReadAllText(combat.Path).Replace("\"key\": \"A\"", "\"key\": \"B\""));
 		var applied = Supervisor.ApplyAsync(combat);
 		Of("Landing")[0].Start();
-		await Task.WhenAll(there, back, applied).WaitAsync(Patience.Limit, TestContext.Current.CancellationToken);
+		await Task.WhenAll(there, back, applied).WaitAsync(Patience.Short, TestContext.Current.CancellationToken);
 		AssertSends(Of("Combat")[0]);
 		Until(() => Of("Combat")[0].Told.Contains("reload"), "It has the old version.");
 	}
@@ -816,7 +850,7 @@ public sealed partial class SeveralProfilesTests : IAsyncDisposable
 
 		Assert.True(Supervisor.Tune(combat, new("curve", new Dictionary<string, double>())));
 		Assert.False(Supervisor.Tune(docking, new("curve", new Dictionary<string, double>())));
-		await Supervisor.StopAsync(combat).WaitAsync(Patience.Limit, TestContext.Current.CancellationToken);
+		await Supervisor.StopAsync(combat).WaitAsync(Patience.Short, TestContext.Current.CancellationToken);
 		Assert.Equal(["Landing"], store.List().Where(static profile => profile.IsRunning).Select(static profile => profile.Id));
 	}
 
@@ -828,15 +862,15 @@ public sealed partial class SeveralProfilesTests : IAsyncDisposable
 		await RunAsync(landing);
 		await RunAsync(docking);
 
-		await Supervisor.StopAsync(combat).WaitAsync(Patience.Limit, TestContext.Current.CancellationToken);
+		await Supervisor.StopAsync(combat).WaitAsync(Patience.Short, TestContext.Current.CancellationToken);
 		Assert.Equal("Docking, paused: Landing", State());
 		Assert.Equal([true, false, false], _Processes.Select(static process => process.HasEnded));
 
-		await Supervisor.StopAsync().WaitAsync(Patience.Limit, TestContext.Current.CancellationToken);
+		await Supervisor.StopAsync().WaitAsync(Patience.Short, TestContext.Current.CancellationToken);
 		Assert.Equal("none, paused: Landing", State());
 
 		await RunAsync(docking);
-		await Supervisor.StopAllAsync().WaitAsync(Patience.Limit, TestContext.Current.CancellationToken);
+		await Supervisor.StopAllAsync().WaitAsync(Patience.Short, TestContext.Current.CancellationToken);
 		Assert.Equal("none, paused: ", State());
 		Assert.All(_Processes, static process => Assert.True(process.HasEnded));
 		Assert.Empty(_Failures);
@@ -848,7 +882,7 @@ public sealed partial class SeveralProfilesTests : IAsyncDisposable
 	{
 		var (combat, landing) = (Save("Combat", 1), Save("Landing", 1));
 		await RunAsync(combat);
-		await Supervisor.SwitchToAsync(landing, default).WaitAsync(Patience.Limit, TestContext.Current.CancellationToken);
+		await Supervisor.SwitchToAsync(landing, default).WaitAsync(Patience.Short, TestContext.Current.CancellationToken);
 		Assert.Equal([RunnerMessage.StopCommand], Of("Combat")[0].Told);
 		Assert.Empty(Supervisor.Paused);
 	}

@@ -136,8 +136,8 @@ public static class PickerRoutes
 	/// <param name="path">Which input, see <see cref="RouteSources"/>.</param>
 	public static PickerPage ChangeInput(Workspace work, RouteDto route, string path) =>
 		PickerControls.Input(work, route is MergedAxisRouteDto ? path == RouteSources.Second ? "Choose the second input" : "Choose the first input" : "Choose an input",
-			// The other two kinds take the axis of a device only.
-			route is MergedAxisRouteDto ? static control => control is AxisSourceDto : PickerControls.IsLever, picked =>
+			// The other two kinds need a position.
+			route is MergedAxisRouteDto ? static control => control is AxisSourceDto : PickerControls.IsPosition, picked =>
 			{
 				work.Edit(document => RouteModifier.Replace(picked.Apply(document), route.Id, current => RouteSources.Get(current, path) is { } before
 					? RouteReading.WithChoice(document, current, RouteSources.Set(current, path, Moved(document, before, (AxisSourceDto)picked.Value)))

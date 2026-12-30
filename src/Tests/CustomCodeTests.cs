@@ -289,6 +289,72 @@ public sealed partial class CustomCodeTests : IDisposable
 		Assert.Null(CustomCommand.Parse(["x"]));
 	}
 
+	/// <summary>To create the code takes a moment, and the app can save an edit of the profile in it.</summary>
+	[Fact]
+	public void TheCommand_KeepsAnEditThatIsSavedWhileItCreatesTheCode()
+	{
+		var record = new ExtensionFile(Path.Combine(_Home, ExtensionFile.Name));
+		var profile = Path.Combine(_Home, "a.sharpsticks.json");
+		var other = new PackageDto { Id = "Other.Extensions", Version = "1.0.0" };
+		Directory.CreateDirectory(_Home);
+		var before = ProfileTestData.Json();
+
+		Assert.Equal((0, string.Empty), RunWhile("One.Extensions", static path => Change(path, static document => document with { Name = "Edited" })));
+		Assert.Equal("Edited", Now().Name);
+		Assert.Equal(["One.Extensions"], Now().Packages!.Value.Select(static package => package.Id));
+
+		// Another package, or the same one.
+		Assert.Equal((0, string.Empty), RunWhile("Two.Extensions", path => Change(path, document => document with { Packages = [other] })));
+		Assert.Equal(["Other.Extensions", "Two.Extensions"], Now().Packages!.Value.Select(static package => package.Id));
+		Assert.Equal((0, string.Empty), RunWhile("Three.Extensions", path => Change(path, document => document with { Packages = [other with { Id = "three.extensions" }] })));
+		Assert.Equal(["three.extensions"], Now().Packages!.Value.Select(static package => package.Id));
+		Assert.Equal(["One.Extensions", "Two.Extensions", "Three.Extensions"], record.Read().Global.Select(static package => package.Id));
+
+		// Broken by hand, or deleted: the code is there, but nobody uses it.
+		var (code, said) = RunWhile("Four.Extensions", static path => File.WriteAllText(path, "{"));
+		Assert.Equal(1, code);
+		Assert.StartsWith($"The code is in {Path.Combine(Root, "four.extensions")}, but the profile wasn’t changed: ", said);
+		Assert.Equal("{", File.ReadAllText(profile));
+		(code, said) = RunWhile("Five.Extensions", File.Delete);
+		Assert.Equal(1, code);
+		Assert.Contains("the profile wasn’t changed", said);
+		Assert.False(File.Exists(profile));
+		Assert.Equal(3, record.Read().Global.Length);
+
+		ProfileDocument Now() => ProfileJson.Parse(File.ReadAllText(profile));
+
+		static void Change(string path, Func<ProfileDocument, ProfileDocument> change) =>
+			File.WriteAllText(path, ProfileJson.Write(change(ProfileJson.Parse(File.ReadAllText(path)))));
+
+		(int Code, string Said) RunWhile(string id, Action<string> save)
+		{
+			File.WriteAllText(profile, before);
+			var custom = DispatchProxy.Create<ICustomCode, SavedMeanwhile>();
+			((SavedMeanwhile)custom).Real = Custom();
+			((SavedMeanwhile)custom).Save = () => save(profile);
+			var errors = new StringWriter();
+			return (CustomCommand.Run(custom, record, id, profile, isGlobal: true, TextWriter.Null, errors), errors.ToString());
+		}
+	}
+
+	/// <summary>Creates code as always, and something else happens meanwhile.</summary>
+	public class SavedMeanwhile : DispatchProxy
+	{
+		internal ICustomCode? Real { get; set; }
+		internal Action? Save { get; set; }
+
+		protected override object? Invoke(MethodInfo? method, object?[]? arguments)
+		{
+			var result = method!.Invoke(Real, arguments);
+			if (method.Name == nameof(ICustomCode.Create))
+			{
+				Save!();
+			}
+
+			return result;
+		}
+	}
+
 	[Fact]
 	public void Open_GivesTheSolutionOrTheFolder_AndRemembersTheProgram()
 	{

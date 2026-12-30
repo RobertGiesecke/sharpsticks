@@ -27,6 +27,11 @@ public static class PictureEdits
 			? pictures.Add(new() { Id = NewId("p", pictures.Select(static picture => picture.Id)), File = file, Name = FreeName(pictures, name), Width = width, Height = height })
 			: pictures);
 
+	/// <summary>Gives a picture another file, such as one that this PC has. Its zones stay where they are on it.</summary>
+	/// <param name="file">See <see cref="DevicePicture.File"/>.</param>
+	public static ProfileDocument Replace(ProfileDocument document, string alias, string pictureId, string file, int width, int height) =>
+		ChangePicture(document, alias, pictureId, picture => DevicePictures.IsFileName(file) ? picture with { File = file, Width = width, Height = height } : picture);
+
 	public static ProfileDocument Remove(ProfileDocument document, string alias, string pictureId) =>
 		Change(document, alias, pictures => pictures.RemoveAll(picture => picture.Id == pictureId));
 

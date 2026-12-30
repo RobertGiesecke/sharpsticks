@@ -255,4 +255,29 @@ public sealed class PicturesPaneTests
 		await Task.Delay(50);
 		Assert.InRange(page.PicturesAsked, asked, asked + 1);
 	}
+
+	[Fact]
+	public async Task ANewPictureAndADeletedZone_AreSeenInAnotherWindow_WhichKeepsItsPlace()
+	{
+		await using var windows = await TwoWindows.OpenAsync(new(WithPictures(1, _Zones)));
+		var (here, there) = windows;
+		await windows.DoAsync(static async page =>
+		{
+			await page.ClickAsync("#tab-inputs");
+			await page.ClickAsync("[data-pic-device='Left stick']");
+		});
+
+		await here.GivePictureAsync($"{9:x64}.webp");
+		await windows.UntilAsync(() => there.All(".pic-view").Count == 2);
+
+		await there.ClickAsync("[data-pic-device='Right stick']");
+		await here.ClickAsync("#pic-edit");
+		await here.MenuAsync(Zone("z1"));
+		await here.ChooseInMenuAsync("Delete zone");
+		await windows.UntilAsync(() => DevicePictures.Of(here.Host.Stored("flight").Devices!["left"])[0].Zones.Length == _Zones.Length - 1);
+		Assert.Equal("No picture of Right stick yet.", there.Text("#pic-empty"));
+		await there.ClickAsync("[data-pic-device='Left stick']");
+		Assert.False(there.Has(Zone("z1")));
+		Assert.True(there.Has(Zone("z2")));
+	}
 }

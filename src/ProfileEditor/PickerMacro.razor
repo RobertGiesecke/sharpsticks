@@ -4,6 +4,8 @@
 @inject IJSRuntime Js
 @{
 	var names = new RouteText(Work.Document);
+	// Beside those of the outputs, so that a name is cut alike whatever other steps there are.
+	var cuts = new NameCuts(Work.Document.Outputs?.Values.SelectMany(static output => output.ButtonNames?.Values ?? []) ?? [], TextWidth.Plain);
 }
 @if (MacroRepeat.CanMatter(Route))
 {
@@ -42,6 +44,7 @@
 			var index = number;
 			var step = steps[index];
 			var isUnsupported = step.Kind == ModeStepKind.Unsupported;
+			var isPress = step.Kind is ModeStepKind.Tap or ModeStepKind.Press or ModeStepKind.Release;
 			<div class="pick-step" id="@StepId(isRelease, index)" data-about="@ModeSteps.About(Title(isRelease), index, step)" style="@(_Drag.Style(listNumber, index, steps.Length) is { Length: > 0 } own ? own : StepDrop.Style(StepDrop.Macro, listNumber, index, steps.Length))"
 			     @onpointerdown="args => OnStepDown(args, listNumber, index)">
 				@* mode-grip: the page keeps its own Alt+Down away from these. *@
@@ -49,7 +52,7 @@
 				        title="Drag to reorder, to the other list, or onto the steps of the mode at the left. Hold Ctrl to copy. Keyboard: Alt+Up or Alt+Down moves, Ctrl+D copies.">
 					<svg width="8" height="14" viewBox="0 0 8 14" aria-hidden="true"><path d="M1 2h2M5 2h2M1 7h2M5 7h2M1 12h2M5 12h2" stroke="currentColor" stroke-width="2"></path></svg>
 				</button>
-				@if (step.Kind is ModeStepKind.Tap or ModeStepKind.Press or ModeStepKind.Release)
+				@if (isPress)
 				{
 					<select class="f" aria-label="Action" data-action="what the step does" title="Tap: press briefly. Press: hold down until something releases it. Release: let go." disabled="@ReadOnly"
 					        value="@step.Kind.ToString()" @onchange="args => SetAction(isRelease, index, (string)args.Value!)" @onpointerdown:stopPropagation="true">
@@ -70,8 +73,8 @@
 				}
 				else
 				{
-					<PickerButton Id="@($"{ListId(isRelease)}-{index}-what")" Action="Change step…" Class="@(isUnsupported ? "b pick-what bad" : "b pick-what")" Disabled="ReadOnly"
-					              Title="@ModeSteps.ChangeHint(step)" Of="CardSubject.OfStep(names, step.Actions[0])" Page="() => Change(isRelease, index, step)">@ModeSteps.Label(step)</PickerButton>
+					<PickerButton Id="@($"{ListId(isRelease)}-{index}-what")" Action="Change step…" Class="@(isUnsupported ? "b pick-what bad" : isPress ? "b pick-what nm" : "b pick-what")" Disabled="ReadOnly"
+					              Title="@ModeSteps.ChangeHint(step)" Of="CardSubject.OfStep(names, step.Actions[0])" Page="() => Change(isRelease, index, step)">@(ModeSteps.Label(step) is var label && isPress && cuts[label] is { } cut ? cut.Marked(label, null) : @<text>@label</text>)</PickerButton>
 				}
 				<span @onpointerdown:stopPropagation="true"><ControlLink End="names.Target(step.Actions[0])" IsIcon="true"/></span>
 				@if (!ReadOnly)

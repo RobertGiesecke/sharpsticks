@@ -63,6 +63,9 @@ public sealed record VersionInfo
 	/// <summary>What was changed since its <see cref="Parent"/>, see <see cref="VersionText"/>.</summary>
 	public string? About { get; init; }
 
+	/// <summary>The version that <see cref="About"/> compares with. After some were deleted or merged, the list shows another one before this.</summary>
+	public string? AboutSince { get; init; }
+
 	/// <summary>The packages for all profiles that it was used with, see <see cref="IExtensionPackages.GlobalsOf"/>. Its document doesn't name them.</summary>
 	public ImmutableArray<PackageDto>? Globals { get; init; }
 
@@ -109,6 +112,7 @@ public sealed record MergedVersions
 	public string? NewNote { get; init; }
 	public string? Parent { get; init; }
 	public string? About { get; init; }
+	public string? AboutSince { get; init; }
 	public int? Merged { get; init; }
 }
 

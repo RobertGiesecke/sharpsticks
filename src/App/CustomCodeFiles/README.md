@@ -330,7 +330,7 @@ bool IsPressed(InputFrame frame)
 
 Routes of axes, buttons and macros can, and so can the controls of modes, the states of a profile, the settings of your modifiers and other computed sources. One that reads another gets its value of the same frame. If they lead back to each other, the profile has the problem `computed.cycle`.
 
-Fine axis routes, absolute-to-relative routes and modifiers of the kind `axisValue` can't. They only take the axis of a device.
+Fine axis routes, absolute-to-relative routes, the levers of a blend and modifiers of the kind `axisValue` can too. Those need a position, so a profile can't use an axis of the mouse there.
 
 Inversion and deadzone belong to the route and not to the source. In code, a route gets its own with `new ComputedAxisBinding { Source = …, Invert = true, Deadzone = 0.1 }`.
 
@@ -395,7 +395,7 @@ They say what a number or a text means. The editor can then show the right contr
 | `[Duration]` | `TimeSpan` | 0 or more. Only needed for limits, which are in milliseconds | Number field with "ms" in its name |
 | `[AxisInput(MouseMode = MouseAxisMode.Delta)]` | An axis | If it is one of the mouse, it has to give movements | Input picker, which sets that for the mouse |
 | `[InputDevice]` | `int`, `string` | An input device of the profile. You get its id or its product name | List of devices |
-| `[OutputDevice]` | `uint` | An output device of the profile. You get its id | List of outputs |
+| `[OutputDevice]` | `uint`, `string` | An output device of the profile. You get its number or the id it has in the profile | List of outputs |
 | `[ButtonNumber(nameof(Device))]` | `int` | A button of the device in the property `Device` | Number field |
 | `[LayerName]` | `string` | A mode of the profile | List of modes |
 | `[ProcessName]` | `string` | A file name without a path, such as `game.exe` | Text field |

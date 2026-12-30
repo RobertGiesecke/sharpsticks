@@ -138,6 +138,7 @@ internal static class Program
 		};
 		using var address = new EditorAddress(EditorAddress.PathOf(EditorAddress.Command));
 		var pictures = new PictureFiles(catalog.Folder);
+		var sent = new SentPackages(SentPackages.DefaultFolder);
 		var store = new ProfileStore(catalog, () => run?.Current) { Pictures = pictures, Paused = () => run?.Paused ?? [], Starts = path => run?.StartsOf(path) ?? 0 };
 		using var simulated = SimulatedTelemetry.FromEnvironment(store);
 		var custom = CustomCommand.Create();
@@ -167,7 +168,10 @@ internal static class Program
 			Programs = automation,
 			Running = run is null ? null : plugs,
 			Scripts = ScriptImport.Create(feed),
-			PackageFolder = CustomCommand.Packages().FolderOf,
+			PackageFolder = simulatedBuilds is null ? CustomCommand.Packages().FolderOf : simulatedBuilds.FolderOf,
+			ShowFolder = simulatedBuilds is null ? CodePrograms.Show : static folder => Console.WriteLine($"show {folder}"),
+			PictureSize = pictures.SizeOf,
+			SentPackages = sent,
 			Custom = simulatedBuilds is null ? custom : simulatedBuilds.Code,
 			Builds = simulatedBuilds is null ? builds : simulatedBuilds,
 			Feed = simulatedBuilds is null ? feed : simulatedBuilds,
@@ -184,6 +188,7 @@ internal static class Program
 		var link = StartLinkFile.FromEnvironment();
 		using var editor = new EditorServer(EditorServer.DefaultRoot, store, control, services, pictures, address)
 		{
+			Packages = sent,
 			Started = () =>
 			{
 				if (link is not null)
@@ -265,6 +270,7 @@ internal static class Program
 
 		using var address = options.HasEditor ? new EditorAddress(EditorAddress.PathOf(EditorAddress.App)) : null;
 		var pictures = new PictureFiles(catalog.Folder);
+		var sent = new SentPackages(SentPackages.DefaultFolder);
 		var store = new ProfileStore(catalog, () => supervisor.Running)
 		{
 			GlobalsOf = builds.GlobalsOf, Pictures = pictures, Paused = () => supervisor.Paused, Starts = supervisor.StartsOf,
@@ -306,6 +312,9 @@ internal static class Program
 			Running = supervisor,
 			Scripts = ScriptImport.Create(feed),
 			PackageFolder = CustomCommand.Packages().FolderOf,
+			ShowFolder = CodePrograms.Show,
+			PictureSize = pictures.SizeOf,
+			SentPackages = sent,
 			Custom = custom,
 			Builds = builds,
 			Feed = feed,
@@ -327,6 +336,7 @@ internal static class Program
 		var link = StartLinkFile.FromEnvironment() ?? (OperatingSystem.IsWindows() && !EditorAddress.IsOfTestRun ? new WindowsStartLink() : (IStartLink?)null);
 		using var editor = new TrayEditor(options, () => new(EditorServer.DefaultRoot, store, new AutomationControl(automation, byHand.RestartIfRunning), services, pictures, address)
 		{
+			Packages = sent,
 			Started = () =>
 			{
 				if (link is not null)

@@ -421,7 +421,7 @@ internal sealed class CustomTypeParser
 					"MouseCounts" => Range(property, attribute,
 						Create("mouseCounts", "{0}.Integer()", "writer.Integer({0})") with { Integer = true }),
 					"ButtonNumber" => Create("buttonNumber", "{0}.Integer()", "writer.Integer({0})") with { Integer = true, Min = 1 },
-					"InputDevice" => Create("inputDevice", "{0}.InputDevice().DeviceId", "writer.InputDevice({0})"),
+					"InputDevice" => Create("inputDevice", "{0}.InputDevice().DeviceId", "writer.InputDevice({0})") with { Holds = "number" },
 					_ => Wrong(),
 				};
 			case SpecialType.System_UInt32:
@@ -431,7 +431,7 @@ internal sealed class CustomTypeParser
 					{
 						Integer = true, Min = 0, Max = uint.MaxValue,
 					},
-					"OutputDevice" => Create("outputDevice", "{0}.OutputDevice().DeviceId", "writer.OutputDevice({0})"),
+					"OutputDevice" => Create("outputDevice", "{0}.OutputDevice().DeviceId", "writer.OutputDevice({0})") with { Holds = "number" },
 					_ => Wrong(),
 				};
 			case SpecialType.System_Boolean:
@@ -442,7 +442,8 @@ internal sealed class CustomTypeParser
 					null => Create("text", "{0}.Text()", "writer.Text({0})"),
 					"LayerName" => Create("layer", "{0}.Text()", "writer.Layer({0})"),
 					"ProcessName" => Create("process", "{0}.Text()", "writer.Text({0})"),
-					"InputDevice" => Create("inputDevice", "{0}.InputDeviceName()", "writer.InputDeviceName({0})"),
+					"InputDevice" => Create("inputDevice", "{0}.InputDeviceName()", "writer.InputDeviceName({0})") with { Holds = "text" },
+					"OutputDevice" => Create("outputDevice", "{0}.Text()", "writer.OutputDeviceId({0})") with { Holds = "text" },
 					_ => Wrong(),
 				};
 		}

@@ -162,6 +162,9 @@ public interface IProfileStore
 	/// <summary>The branches of a profile. Without a second one, that is <see cref="BranchList.Default"/>.</summary>
 	BranchList Branches(string profileId) => BranchList.Default;
 
+	/// <summary>The same for a list of the versions: each says what it changed since the one that is listed before it, see <see cref="VersionInfo.About"/>.</summary>
+	BranchList DescribedBranches(string profileId) => Branches(profileId);
+
 	/// <summary>What is stored on a branch, without its draft. Null if there is no such branch.</summary>
 	/// <exception cref="ProfileException">It can't be read.</exception>
 	string? ReadBranch(string profileId, string branch) => branch == BranchList.MainId ? Read(profileId) : null;
@@ -832,7 +835,7 @@ public sealed partial class EditorSession(IProfileStore store, Func<string> toke
 		}
 
 		var versions = store.Versions(profileId);
-		var branches = store.Branches(profileId);
+		var branches = store.DescribedBranches(profileId);
 		string[] names = [..versions.Select(static version => version.Version)];
 		var runs = IsRunning(profileId) ? branches.Listed(branches.Find(branches.Open)?.Applied, names) : null;
 		return Reply(id, json =>

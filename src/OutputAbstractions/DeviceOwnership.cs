@@ -77,6 +77,14 @@ public interface IHandoverRuntime
 	void ReclaimOutputsAndResume(IReadOnlySet<uint> deviceIds) => throw new NotSupportedException("This runtime can only take all of its outputs back.");
 
 	/// <summary>
+	/// From now on the runtime stays in its layer, whatever is pressed: for one that only shows what a paused one would do. The buttons
+	/// that choose a layer are still read, and so is everything else. Call it before the first frame, and before <see cref="TakeOver"/>
+	/// gives it another layer. A state that continues from this one stays there too.
+	/// </summary>
+	/// <exception cref="NotSupportedException">This kind of runtime always follows the buttons.</exception>
+	void KeepLayer() => throw new NotSupportedException("This runtime can't stay in its layer.");
+
+	/// <summary>
 	/// What a runtime in another process needs to go on from here. Only while this one doesn't run, and before
 	/// <see cref="ReleaseOutputs()"/>.
 	/// </summary>

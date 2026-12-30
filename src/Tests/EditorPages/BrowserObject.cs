@@ -43,6 +43,9 @@ internal abstract class BrowserObject : IJSInProcessObjectReference
 		null => default!,
 		TValue fits => fits,
 		IConvertible value and not string => (TValue)Convert.ChangeType(value, Nullable.GetUnderlyingType(typeof(TValue)) ?? typeof(TValue), CultureInfo.InvariantCulture),
+		// Such as a rectangle, whose sides the page asks for one by one.
+		{ } value when typeof(TValue) == typeof(IJSInProcessObjectReference) =>
+			(TValue)(object)new SilentObject { Results = value.GetType().GetProperties().ToDictionary(static property => property.Name, property => property.GetValue(value)!) },
 		{ } value => JsonSerializer.SerializeToElement(value).Deserialize<TValue>(JsonSerializerOptions.Web)!,
 	};
 

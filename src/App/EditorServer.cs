@@ -40,6 +40,9 @@ internal sealed class EditorServer(string root, IProfileStore store, IProfileCon
 	/// <summary>The token is behind the #, which browsers send to no server and put in no Referer.</summary>
 	public string Url => $"http://{Authority}/#token={_Address.Current}";
 
+	/// <summary>Where the package files go that the page sends. Without it, it can't send any.</summary>
+	public SentPackages? Packages { get; init; }
+
 	/// <summary>Called each time it has begun to listen.</summary>
 	public Action? Started { get; init; }
 
@@ -54,6 +57,7 @@ internal sealed class EditorServer(string root, IProfileStore store, IProfileCon
 			}
 
 			(_Listener, _Port) = Listen();
+			Packages?.RemoveOld();
 			_ = AcceptAsync(_Listener);
 		}
 
@@ -230,6 +234,12 @@ internal sealed class EditorServer(string root, IProfileStore store, IProfileCon
 				return;
 			}
 
+			if (request.Url.AbsolutePath == PackagesPath)
+			{
+				await HandlePackageAsync(context).ConfigureAwait(false);
+				return;
+			}
+
 			if (request.HttpMethod is not ("GET" or "HEAD"))
 			{
 				Refuse(context, HttpStatusCode.MethodNotAllowed);
@@ -255,11 +265,7 @@ internal sealed class EditorServer(string root, IProfileStore store, IProfileCon
 	private async Task HandlePictureAsync(HttpListenerContext context)
 	{
 		var request = context.Request;
-		var given = request.Headers["Authorization"] is { } header && header.StartsWith("Bearer ", StringComparison.Ordinal) ? header["Bearer ".Length..] : string.Empty;
-
-		// Compared in constant time, as in hello. A page from elsewhere can't set the header, and is refused by its origin anyway.
-		if (pictures is null || !CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(given), Encoding.UTF8.GetBytes(_Address.Current))
-		    || request.Headers["Origin"] is { } origin && origin != $"http://{Authority}")
+		if (pictures is null || !IsFromPage(request))
 		{
 			Refuse(context, HttpStatusCode.Forbidden);
 			return;
@@ -291,28 +297,82 @@ internal sealed class EditorServer(string root, IProfileStore store, IProfileCon
 				var (stored, refusal) = request.ContentLength64 is > 0 and <= DevicePictures.MaxBytes
 					? pictures.Save(await ReadBodyAsync(request).ConfigureAwait(false))
 					: pictures.Save(new byte[request.ContentLength64 > 0 ? DevicePictures.MaxBytes + 1 : 0]);
-				response.StatusCode = (int)(stored is null ? HttpStatusCode.UnprocessableEntity : HttpStatusCode.OK);
-				response.ContentType = "application/json";
-				response.Headers["Cache-Control"] = "no-store";
-				using (var body = new MemoryStream())
-				{
-					using (var json = new Utf8JsonWriter(body))
-					{
-						json.WriteStartObject();
-						json.WriteString(stored is null ? "message" : "file", stored ?? refusal);
-						json.WriteEndObject();
-					}
-
-					response.ContentLength64 = body.Length;
-					await response.OutputStream.WriteAsync(body.GetBuffer().AsMemory(0, (int)body.Length)).ConfigureAwait(false);
-				}
-
-				response.Close();
+				await AnswerAsync(response, stored, refusal).ConfigureAwait(false);
 				break;
 			default:
 				Refuse(context, HttpStatusCode.MethodNotAllowed);
 				break;
 		}
+	}
+
+	/// <summary>The request has the token. Compared in constant time, as in hello. A page from elsewhere can't set the header, and is refused by its origin anyway.</summary>
+	private bool IsFromPage(HttpListenerRequest request)
+	{
+		var given = request.Headers["Authorization"] is { } header && header.StartsWith("Bearer ", StringComparison.Ordinal) ? header["Bearer ".Length..] : string.Empty;
+		return CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(given), Encoding.UTF8.GetBytes(_Address.Current))
+		       && (request.Headers["Origin"] is not { } origin || origin == $"http://{Authority}");
+	}
+
+	/// <summary>Where the page sends the package files to that the user has chosen in it.</summary>
+	private const string PackagesPath = "/packages";
+
+	/// <summary>
+	/// Keeps a package file until the page says what to do with it, see <see cref="ISentPackages"/>. Its code would run with all
+	/// that the user may do, so this needs the token as everything else does, and nothing is read from it here.
+	/// </summary>
+	private async Task HandlePackageAsync(HttpListenerContext context)
+	{
+		var request = context.Request;
+		if (Packages is null || !IsFromPage(request))
+		{
+			Refuse(context, HttpStatusCode.Forbidden);
+			return;
+		}
+
+		if (request.HttpMethod != "POST")
+		{
+			Refuse(context, HttpStatusCode.MethodNotAllowed);
+			return;
+		}
+
+		var (name, refusal) = ((string?)null, "The file is empty.");
+		if (request.ContentLength64 > ISentPackages.MaxBytes)
+		{
+			refusal = "The file is too large to send. Type or paste its path instead.";
+		}
+		else if (request.ContentLength64 > 0)
+		{
+			try
+			{
+				name = await Packages.SaveAsync(request.InputStream, request.ContentLength64).ConfigureAwait(false);
+			}
+			catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+			{
+				refusal = $"SharpSticks can’t keep the file: {exception.Message}";
+			}
+		}
+
+		context.Response.Headers["X-Content-Type-Options"] = "nosniff";
+		await AnswerAsync(context.Response, name, refusal).ConfigureAwait(false);
+	}
+
+	/// <param name="file">What the app calls the file that it has taken. Null if it hasn't, and then the message says why.</param>
+	private static async Task AnswerAsync(HttpListenerResponse response, string? file, string? message)
+	{
+		response.StatusCode = (int)(file is null ? HttpStatusCode.UnprocessableEntity : HttpStatusCode.OK);
+		response.ContentType = "application/json";
+		response.Headers["Cache-Control"] = "no-store";
+		using var body = new MemoryStream();
+		using (var json = new Utf8JsonWriter(body))
+		{
+			json.WriteStartObject();
+			json.WriteString(file is null ? "message" : "file", file ?? message);
+			json.WriteEndObject();
+		}
+
+		response.ContentLength64 = body.Length;
+		await response.OutputStream.WriteAsync(body.GetBuffer().AsMemory(0, (int)body.Length)).ConfigureAwait(false);
+		response.Close();
 	}
 
 	/// <summary>The whole body. Its length is known and small, see the caller.</summary>

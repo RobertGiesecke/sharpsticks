@@ -229,6 +229,18 @@ public sealed class DevicePictureTests : IDisposable
 		Assert.Equal(new[] { inProfile, inVersion, inDraft, inBranch, inDeviceFile, "notes.txt" }.Order(), Directory.GetFiles(Path.Combine(_Folder, "pictures")).Select(Path.GetFileName).Order());
 	}
 
+	/// <summary>It runs right after a save, and just then a list of the folder can leave the saved file out.</summary>
+	[Fact]
+	public void Cleanup_KeepsWhatAFileNames_ThatTheListLeavesOut()
+	{
+		var (inProfile, unused) = (Old(1), Old(2));
+		File.WriteAllText(Path.Combine(_Folder, "test.json"), ProfileJson.Write(PictureEdits.Add(Profile(), "stick", inProfile, "Front", 10, 10)));
+		var lists = 0;
+		var files = new PictureFiles(_Folder) { List = folder => lists++ == 0 ? [] : Directory.EnumerateFiles(folder, "*.json", SearchOption.AllDirectories) };
+
+		Assert.Equal([unused], files.CleanUp(DateTime.UtcNow));
+	}
+
 	[Fact]
 	public void Cleanup_KeepsWhatAnOpenEditorMayStillName()
 	{
@@ -297,5 +309,7 @@ public sealed class DevicePictureTests : IDisposable
 
 		// The page itself needs no token, as before.
 		Assert.Equal(HttpStatusCode.OK, (await Send(HttpMethod.Get, "", null)).StatusCode);
+		// A server that takes no packages.
+		Assert.Equal(HttpStatusCode.Forbidden, (await Send(HttpMethod.Post, "packages", token, bytes)).StatusCode);
 	}
 }

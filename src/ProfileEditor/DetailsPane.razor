@@ -26,8 +26,8 @@
 			@foreach (var kind in RouteKinds.All)
 			{
 				var why = RouteKinds.WhyNot(route, kind);
-				<option value="@kind.ToString()" disabled="@(why is not null)" title="@(why is null ? RouteKinds.Tip(kind) : $"{RouteKinds.Tip(kind)} Not for this route: {why}.")"
-				        data-action="@($"Change the kind of this route to: {RouteKinds.Name(kind).ToLowerInvariant()}{(RouteKinds.Needs(route, kind) == RouteKindNeed.Nothing ? null : "…")}")">@RouteKinds.Name(kind)</option>
+				<option value="@kind.ToString()" disabled="@(why is not null)" title="@RouteKinds.Tip(kind)"
+				        data-action="@($"Change the kind of this route to: {RouteKinds.Name(kind).ToLowerInvariant()}{(RouteKinds.Needs(route, kind) == RouteKindNeed.Nothing ? null : "…")}")">@RouteKinds.Name(kind)@(why is null ? null : $" ({why})")</option>
 			}
 		</select>
 	</div>
@@ -64,14 +64,15 @@
 }
 else
 {
-<div class="names" style="@NameNeeds([input, output])">
+	// The "output" of a macro or of several zones is only a count; their list is below.
+	var hasOutput = row.Block is null && (PickerRoutes.CanChangeOutput(route) || output.Rename is not null || output.Origin != output.Name);
+<div class="names" style="@NameNeeds(hasOutput ? [input, output] : [input])">
 	<label for="nmIn" class="d">Input</label>
 	<input data-r="input" id="nmIn" class="f" title="@($"Your name for this input. {LibraryText.WhereOf(Work.Document, input.Control)} (F2)")" disabled="@(input.Rename is null)" data-action="Rename input…" data-about="@input.Full" data-why="@FixedName"
 	       @attributes="@(Cards?.On("nmIn", input, CardOn.Text))" @bind:get="input.Name" @bind:set="name => Rename(input, name)"/>
 	<PickerOrigin Id="origin-in" Menu="route-change-input" Action="Change input…" End="input" ReadOnly="isInherited" Title="The physical control. Click to use a different one." Page="@(PickerRoutes.CanChangeInput(route) ? () => PickerRoutes.ChangeInput(Work, route) : null)"/>
 	<span id="link-in"><ControlLink End="input" IsIcon="true" Menu="route-go-input"/></span>
-	@* The "output" of a macro or of several zones is only a count; their list is below. *@
-	@if (row.Block is null && (PickerRoutes.CanChangeOutput(route) || output.Rename is not null || output.Origin != output.Name))
+	@if (hasOutput)
 	{
 		<label for="nmOut" class="d">Output</label>
 		<input id="nmOut" class="f" title="Your name for this output in this profile." disabled="@(output.Rename is null)" data-action="Rename output…" data-about="@output.Full" data-why="@FixedName"
@@ -491,9 +492,12 @@ else
 	/// <summary>How wide the names and the buttons beside them have to be. The insides of a field and a button take 18 pixels.</summary>
 	private static string NameNeeds(IReadOnlyList<Endpoint> ends) => TextWidth.Needs(
 		ends.Max(static end => TextWidth.Of(end.Name)) + 14.0,
-		ends.Max(OriginWidth) + 18.0);
+		ends.Max(static end => OriginWidth(end, 0)) + 18.0,
+		ends.Max(static end => OriginWidth(end, end.DeviceLength)) + 18.0);
 
-	private static double OriginWidth(Endpoint end) => TextWidth.Of(end.Origin == end.Name ? "Choose another" : end.Origin);
+	/// <param name="end">What the button shows.</param>
+	/// <param name="from">Where the text begins, see <see cref="Endpoint.DeviceLength"/>.</param>
+	private static double OriginWidth(Endpoint end, int from) => TextWidth.Of(end.Origin == end.Name ? "Choose another" : end.Origin[from..]);
 
 	/// <summary>A select beside buttons takes a line of its own before it cuts off what it shows. Its arrow and insides take 36 pixels.</summary>
 	private static string SelectNeeds(string shown) =>
@@ -529,10 +533,10 @@ else
 			_View = new()
 			{
 				Raw = Raw,
-				Read = source => RouteReading.InModifier(Work.Document, source) is var read ? AxisMath.Normalize(Raw(read), read) : 0.0,
+				Read = source => AxisMath.Normalize(Raw(source), RouteReading.InModifier(Work.Document, source, Work.Kinds)),
 				Move = (source, value) =>
 				{
-					var read = RouteReading.InModifier(Work.Document, source);
+					var read = RouteReading.InModifier(Work.Document, source, Work.Kinds);
 					_Raw[DetailsInput.Key(read)] = DetailsInput.Raw(value, read);
 				},
 			};
@@ -736,7 +740,7 @@ else
 
 		if (value == AddAxis)
 		{
-			_Dialog.Open(PickerControls.Input(Work, "The value of which axis?", static control => control is AxisSourceDto, picked =>
+			_Dialog.Open(PickerControls.Input(Work, "The value of which axis?", PickerControls.IsPosition, picked =>
 			{
 				var source = picked.Value is DeviceAxisSourceDto axis && RouteReading.KnownRange(Work.Document, axis) is { } known ? known : (AxisSourceDto)picked.Value;
 				Work.Edit(document => put(picked.Apply(document), ModifierStages.ValueOf(source)));

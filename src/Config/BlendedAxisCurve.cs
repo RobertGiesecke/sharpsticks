@@ -120,6 +120,8 @@ public sealed record BlendedAxisCurve :
 		}
 
 		BlendFactorCurve?.FillDevices(deviceIds);
+		NormalCurve.FillDevices(deviceIds);
+		PrecisionCurve.FillDevices(deviceIds);
 	}
 
 	private sealed record ContinuousRuntimeModifier<TInputDevice> :

@@ -1,6 +1,6 @@
 @* What the user's own code writes to the console, below the problems. Closed until somebody wants to read it. *@
 @implements IDisposable
-@if (Work.Custom is { Status: not CustomBuildStatus.None } && Work.Code is { } code)
+@if (Work.Custom is { Status: not CustomBuildStatus.None } && Work.Code is { } code && (_HasExtension || code.Output.Count > 0))
 {
 	<div class="h custom-log-head">
 		<button class="q" id="custom-output" data-action="@(code.ShowsOutput ? "Hide the extension output" : "Show the extension output")" aria-expanded="@(code.ShowsOutput ? "true" : "false")" title="What your code writes with Console.WriteLine"
@@ -31,11 +31,20 @@
 
 @code {
 	private CustomCode? _Code;
+	private ProfileDocument? _Looked;
+	private bool _HasExtension;
 
 	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
 
 	protected override void OnParametersSet()
 	{
+		// The code of an extension for all profiles is built too, but one that uses none of its types has nothing to say here.
+		if (!ReferenceEquals(_Looked, Work.Document))
+		{
+			_Looked = Work.Document;
+			_HasExtension = !_Looked.Packages.OrEmpty().IsEmpty || CustomCodeNeed.UsesCustomTypes(SharedDevices.Load(_Looked));
+		}
+
 		if (!ReferenceEquals(_Code, Work.Code))
 		{
 			Dispose();

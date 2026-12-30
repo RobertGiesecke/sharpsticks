@@ -13,7 +13,9 @@
 			<input class="f" id="search-text" aria-label="Search everything" placeholder="Search everything" autocomplete="off" @ref="_Field"
 			       value="@_Query" @oninput="args => Search((string?)args.Value ?? string.Empty)"/>
 		</div>
-		<div class="search-list" id="search-list" @onmouseover="Over">
+		<LiveWatch/>
+		<LiveScreen class="search-list" Id="search-list" @onmouseover="Over" Routes="[.._Shown.Select(static hit => hit.Item.Mark?.RouteId)]" Scrolled="@(() => _View.Scroll(ModeDom.ScrollTop(Js, "search-list")))">
+			<ListMarks View="_View"/>
 			@if (_Found.Count == 0)
 			{
 				<p class="d" id="search-none">No match for “@_Query” in @_Group.</p>
@@ -49,7 +51,7 @@
 			{
 				<p class="d" id="search-more">@(_Found.Count - MaxFound) more. Type to narrow it down.</p>
 			}
-		</div>
+		</LiveScreen>
 	</div>
 </div>
 
@@ -62,6 +64,7 @@
 	private string _Query = string.Empty;
 	private List<SearchHit> _Found = [];
 	private List<SearchHit> _Shown = [];
+	private readonly LiveView _View = new();
 	private int _At;
 	private bool _Reveal;
 	private (double X, double Y)? _Pointer;
@@ -138,6 +141,7 @@
 			..New(_Query.Trim()).Where(item => _Group == SearchGroup.All ? _Query.Trim().Length > 0 : item.IsIn(_Group))
 				.Select(static item => new SearchHit(item, [])),
 		];
+		_View.Show(_Shown.Select((hit, index) => (hit.Item.Mark, HeadOf(index) is not null)));
 		_At = 0;
 		_Reveal = true;
 		Peek(_At);

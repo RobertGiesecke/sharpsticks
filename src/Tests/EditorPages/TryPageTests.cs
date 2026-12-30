@@ -47,7 +47,12 @@ public sealed class TryPageTests
 		// The next step after the made-up program has read that.
 		for (var since = Stopwatch.StartNew(); !page.One("#custom-curve-note").HasClass("bad") && since.Elapsed < Patience.Limit;)
 		{
-			await page.ClickAsync("#custom-try button[title='Move the mouse']");
+			// The error can come at any moment, and it takes the button away.
+			if (page.All("#custom-try button[title='Move the mouse']") is [var button, ..])
+			{
+				await page.ClickAsync(button);
+			}
+
 			await page.PassAsync(100);
 		}
 

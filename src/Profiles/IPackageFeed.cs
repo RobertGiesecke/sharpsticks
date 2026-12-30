@@ -1,8 +1,8 @@
 namespace SharpSticks.Profiles;
 
 /// <summary>
-/// Where extensions of others can be found, which is nuget.org. Only asked when the user searches or looks for an
-/// update. It gets what the user typed and ids of packages, nothing else.
+/// Where extensions of others can be found, which is nuget.org. Only asked when the user searches, looks for an
+/// update, or exports a profile with a package from a folder. It gets what the user typed and ids of packages, nothing else.
 /// </summary>
 public interface IPackageFeed
 {
@@ -16,6 +16,10 @@ public interface IPackageFeed
 	/// <returns>Null if there is none with this id.</returns>
 	/// <exception cref="ProfileException">There is no answer.</exception>
 	Task<FoundPackage?> FindAsync(string id, CancellationToken cancellation);
+
+	/// <summary>Whether a build could download this version, also if it is a preview.</summary>
+	/// <exception cref="ProfileException">There is no answer.</exception>
+	Task<bool> HasVersionAsync(string id, string version, CancellationToken cancellation);
 }
 
 /// <summary>A package on nuget.org.</summary>

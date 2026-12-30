@@ -1,4 +1,3 @@
-using System.Collections.Immutable;
 using System.Globalization;
 
 namespace SharpSticks.Profiles;
@@ -8,16 +7,10 @@ public static class VersionText
 {
 	/// <summary>What most of the changes are about.</summary>
 	/// <returns>Null if nothing was changed.</returns>
-	public static string? About(ProfileDocument before, ProfileDocument after) => About(ProfileDiff.Compare(before, after), before, after);
-
-	/// <param name="changes">Those from <paramref name="before"/> to <paramref name="after"/>.</param>
-	/// <param name="before">For the names of modes that are gone.</param>
-	/// <param name="after">For the names of modes.</param>
-	/// <inheritdoc cref="About(ProfileDocument,ProfileDocument)"/>
-	public static string? About(ImmutableArray<ProfileChange> changes, ProfileDocument before, ProfileDocument after)
+	public static string? About(ProfileDocument before, ProfileDocument after)
 	{
 		// Ten changed settings of one route are still one route.
-		var groups = changes
+		var groups = ProfileDiff.Compare(before, after)
 			.Select(static change => (Part: change.Path[0], Id: change.Path.Length > 1 ? change.Path[1] : string.Empty))
 			.Distinct()
 			.GroupBy(item => (item.Part, Mode: item.Part == "routes" ? ModeOf(item.Id) : null))

@@ -8,4 +8,7 @@ internal static class Patience
 	/// priority: while builds keep every core busy, Windows can take several seconds each time until it runs.
 	/// </summary>
 	public static readonly TimeSpan Limit = TimeSpan.FromMinutes(2);
+
+	/// <summary>For tests in which everything is played, without the thread for live values. Here a failure is to show at once.</summary>
+	public static readonly TimeSpan Short = TimeSpan.FromSeconds(10);
 }

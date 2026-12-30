@@ -22,6 +22,15 @@ public sealed record Endpoint(
 	/// <summary>The name, with the device if the user has given none: "X" alone could be of any of them.</summary>
 	public string Full => Group.Length > 0 && !IsNamed ? $"{Group} · {Name}" : Name;
 
+	/// <summary>How much of <see cref="Origin"/> is the device before the control: "Right stick, " in "Right stick, Z". 0 if there is none.</summary>
+	public int DeviceLength => Group.Length > 0 && Origin.Length > Group.Length + 2 && Origin.StartsWith(Group, StringComparison.Ordinal) && Origin.AsSpan(Group.Length).StartsWith(", ") ? Group.Length + 2 : 0;
+
+	/// <summary>
+	/// What says where it is beside its <see cref="Name"/>: <see cref="Origin"/> for a name of the user's, and only the device
+	/// for the control's own name, which would stand there twice.
+	/// </summary>
+	public string Where => Group.Length > 0 && (Rename is null || Origin.AsSpan(DeviceLength).SequenceEqual(Name)) ? Group : Origin;
+
 	/// <summary>
 	/// The source or target itself, for the link to it. Null if the page has no place for it: several
 	/// controls in one, a program, or a control of a device that isn't there.
@@ -142,7 +151,7 @@ public sealed class RouteText(ProfileDocument document)
 			AxisToScrollRouteDto scroll => ("Axis to scroll", Source(scroll.Source),
 				new Endpoint($"Scroll {scroll.Axis}", "Mouse", $"Mouse wheel, {scroll.Axis}", IsNamed: true) { Control = scroll.Axis }),
 			MacroRouteDto macro => ("Macro", Source(macro.Source),
-				Endpoint.Plain(Count((macro.OnPress?.Length ?? 0) + (macro.OnRelease?.Length ?? 0), "step"))),
+				Endpoint.Plain(Count(ModeSteps.Count(macro.OnPress) + ModeSteps.Count(macro.OnRelease), "step"))),
 			MergedAxisRouteDto merged => ("Merged axes", Both(Source(merged.First.Source), Source(merged.Second.Source), " + "),
 				Target(merged.Target)),
 			FineAxisRouteDto fine => ("Fine axis", Source(fine.Source), Both(Target(fine.Coarse), Target(fine.Fine), ", ")),

@@ -202,6 +202,7 @@
 							@if (View.IsEditing)
 							{
 								<input class="f pic-name" value="@picture.Name" aria-label="Name of the picture" data-action="Edit name of the picture" title="What this picture shows, such as “Back”." @onchange="args => RenamePicture(picture, (string?)args.Value)"/>
+								@LostPicture(picture)
 								@if (view.Number > 0)
 								{
 									<button class="b" data-action="Move picture to the left" title="Put this picture before the one on its left." aria-label="Move left" @onclick="() => MoveLeft(view)"><span class="pic-full">Move left</span><svg class="pic-short" width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M9 2L4 7L9 12" stroke="currentColor" stroke-width="1.6" fill="none"></path></svg></button>
@@ -211,6 +212,7 @@
 							else
 							{
 								<span class="d pic-name" title="@picture.Name">@picture.Name</span>
+								@LostPicture(picture)
 							}
 						</div>
 						@if (placed is not null)
@@ -224,7 +226,7 @@
 							}
 							else if (_Missing.Contains(picture.File))
 							{
-								<span class="d pic-missing">The file of this picture is missing.</span>
+								<span class="pic-missing"></span>
 							}
 							@foreach (var (block, label) in view.Blocks.Zip(placed.Labels))
 							{
@@ -407,6 +409,19 @@
 	private readonly Dictionary<string, string> _Urls = [];
 	private readonly HashSet<string> _Missing = [];
 	private readonly HashSet<string> _Asked = [];
+
+	// Beside the name, because the zones are still in the place of the picture.
+	private RenderFragment? LostPicture(DevicePicture picture) => !_Missing.Contains(picture.File) || _Urls.ContainsKey(picture.File) ? null :
+		@<text>
+			<span class="d pic-lost" title="This picture is not on this PC."><span class="lost-short" aria-hidden="true" data-text="Not on this PC"></span><span class="lost-whole">This picture is not on this PC.</span></span>
+			@if (CanTake)
+			{
+				<button class="b" id="@($"pic-choose-{picture.Id}")" data-action="@($"Choose picture for {picture.Name ?? "this place"}…")" title="Choose the file of this picture. Its zones stay where they are." @onclick="() => ChooseForAsync(picture)">Choose picture…</button>
+			}
+		</text>;
+
+	/// <summary>The picture whose file is being chosen. Null for a new one. Nobody says that the user has cancelled, so only the next choice counts.</summary>
+	private (string Alias, string Picture)? _ChoosesFor;
 	private Workspace? _Watched;
 	private (ProfileDocument Document, string Layer, int Live)? _Built;
 	private ImmutableArray<ControlGroup> _Groups = [];
@@ -483,6 +498,9 @@
 			View.Changed += OnViewChanged;
 			ControlsView.Of(Work).Inputs.Changed += OnViewChanged;
 			(_Built, _Followed, _Drag) = (null, null, null);
+
+			// An import may just have brought them.
+			_Asked.ExceptWith(_Missing);
 		}
 
 		Build();
@@ -784,7 +802,11 @@
 	private async Task LoadAsync(IJSObjectReference module)
 	{
 		var isNew = false;
-		foreach (var file in _Views.Select(static view => view.Picture.File).Where(file => !_Urls.ContainsKey(file) && _Asked.Add(file)).ToList())
+		var files = _Views.Select(static view => view.Picture.File).ToHashSet();
+
+		// A missing one is asked for again when it is shown again: the app may have it by then.
+		_Asked.RemoveWhere(file => _Missing.Contains(file) && !files.Contains(file));
+		foreach (var file in files.Where(file => !_Urls.ContainsKey(file) && _Asked.Add(file)).ToList())
 		{
 			var shown = await module.InvokeAsync<string?>("show", file);
 			if (_IsDisposed)
@@ -792,18 +814,20 @@
 				return;
 			}
 
-			if (shown is { } url)
+			switch (shown)
 			{
-				_Urls[file] = url;
-				_Missing.Remove(file);
-				isNew = true;
-			}
-			else
-			{
-				// The next time it is shown, it is asked for again: the app may have it by then.
-				// Only the first answer changes the page. Drawing it for each would ask without an end.
-				isNew |= _Missing.Add(file);
-				_Asked.Remove(file);
+				case null:
+					isNew |= _Missing.Add(file);
+					break;
+				case "":
+					// The app is away. The next change of the page asks again. This doesn't change it, or it would ask without an end.
+					_Asked.Remove(file);
+					break;
+				default:
+					_Urls[file] = shown;
+					_Missing.Remove(file);
+					isNew = true;
+					break;
 			}
 		}
 
@@ -853,7 +877,16 @@
 		var name = result.TryGetProperty("name", out var given) ? given.GetString() : null;
 		var (width, height) = (result.GetProperty("width").GetInt32(), result.GetProperty("height").GetInt32());
 		_Missing.Remove(file);
+		_Asked.Remove(file);
 		SetHidden(false);
+		if (_ChoosesFor is var (alias, picture) && alias == shown.Alias && result.TryGetProperty("chosen", out var chosen) && chosen.GetBoolean()
+		    && _Views.Exists(view => view.Picture.Id == picture))
+		{
+			_ChoosesFor = null;
+			Work.Edit(document => PictureEdits.Replace(document, alias, picture, file, width, height));
+			return;
+		}
+
 		Work.Edit(document => PictureEdits.Add(document, shown.Alias, file, Tidy(name), width, height));
 	}
 
@@ -862,8 +895,13 @@
 		name?.Trim() is { Length: > 0 and <= 40 } text && !text.Any(char.IsDigit) && text != "image" ? text : null;
 
 	// The field itself is not to be seen: a button looks like the others, and the search finds it.
-	private async Task ChooseFileAsync()
+	private Task ChooseFileAsync() => ChooseFileAsync(null);
+
+	private Task ChooseForAsync(DevicePicture picture) => ChooseFileAsync((Shown!.Alias, picture.Id));
+
+	private async Task ChooseFileAsync((string Alias, string Picture)? place)
 	{
+		_ChoosesFor = place;
 		await using var field = await Js.InvokeAsync<IJSObjectReference>("document.getElementById", "pictures-file");
 		await field.InvokeVoidAsync("click");
 	}

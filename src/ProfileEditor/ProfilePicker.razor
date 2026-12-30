@@ -67,7 +67,7 @@
 				}
 				else if (_Step == Step.Import)
 				{
-					<p class="d pp-none">A script is read by SharpSticks itself, so it needs the whole path, such as C:\Scripts\my-setup.cs. A profile (JSON) can also be dropped anywhere on this page.</p>
+					<p class="d pp-none">A script is read by SharpSticks itself, so it needs the whole path, such as C:\Scripts\my-setup.cs. A profile (JSON) or an extension (.nupkg) can also be dropped anywhere on this page.</p>
 				}
 			</div>
 			<InputFile class="pp-file" id="import-file" @key="_FileRound" accept=".json" OnChange="OnFileAsync"/>
@@ -78,8 +78,8 @@
 @if (_IsDropping)
 {
 	<div class="pp-drop" id="import-drop-area" @ondragleave="() => { _IsDropping = false; }">
-		<span>Drop a profile (JSON) to import it</span>
-		<InputFile id="import-drop" aria-label="Drop a profile (JSON) here" OnChange="OnFileAsync"/>
+		<span>Drop a profile (JSON) or an extension (.nupkg) here</span>
+		<InputFile id="import-drop" aria-label="Drop a profile (JSON) or an extension (.nupkg) here" OnChange="OnFileAsync"/>
 	</div>
 }
 
@@ -108,7 +108,7 @@
 	}
 
 	// Escaped as JSON text, a file may take twice its size, and the app refuses requests above EditorSession.MaxRequestBytes.
-	private const int MaxFileBytes = EditorSession.MaxRequestBytes / 2 - 4096;
+	private const int MaxTextBytes = EditorSession.MaxRequestBytes / 2 - 4096;
 
 	private Step _Step;
 	private string _Typed = string.Empty;
@@ -196,8 +196,14 @@
 	/// <summary>Asks for the name of a version.</summary>
 	[Parameter] public EventCallback OnSaveVersion { get; set; }
 
+	/// <summary>The open profile is wanted as a file for another PC.</summary>
+	[Parameter] public EventCallback OnExportProfile { get; set; }
+
 	/// <summary>The open profile is wanted as a C# script.</summary>
 	[Parameter] public EventCallback OnExport { get; set; }
+
+	/// <summary>The user has dropped the file of an extension. Gets the file as the app finds it, or why it isn't sent, see <see cref="PackageSender"/>.</summary>
+	[Parameter] public EventCallback<(ChosenPackage? Sent, string? Problem)> OnPackage { get; set; }
 
 	private bool HasField => _Step is Step.Profiles or Step.NewName or Step.CopyName or Step.Import or Step.PackageId;
 
@@ -404,6 +410,11 @@
 					rows.Add(new("Import…", "a C# script or a profile (JSON)", () => Show(Step.Import), IsNew: true));
 					if (Work is not null)
 					{
+						rows.Add(new("Export profile…", $"{NameOf(Work)} as a file, with its devices", async () =>
+						{
+							await CloseAsync();
+							await OnExportProfile.InvokeAsync();
+						}, IsNew: true));
 						rows.Add(new("Export as C#…", $"{NameOf(Work)} as a script that does the same", async () =>
 						{
 							await CloseAsync();
@@ -554,11 +565,11 @@
 		}
 	}
 
-	private async Task OpenAsync(string profileId, bool isImport = false, bool isNew = false)
+	private async Task OpenAsync(string profileId, bool isImport = false, bool isNew = false, (int Following, int Own)? joined = null)
 	{
 		_IsScriptUpdated = false;
 		await CloseAsync();
-		await OnOpen.InvokeAsync(new() { Id = profileId, IsImport = isImport, IsNew = isNew });
+		await OnOpen.InvokeAsync(new() { Id = profileId, IsImport = isImport, IsNew = isNew, Joined = joined });
 	}
 
 	private Task CreateAsync(string name) => StoreAsync(name, null, Work is null ? null : LibraryEdits.WithDevicesForNew(Work, new()
@@ -601,28 +612,39 @@
 			return;
 		}
 
-		string? text = null;
-		string? failure = null;
 		var file = args.GetMultipleFiles(int.MaxValue)[0];
+		if (args.FileCount == 1 && PackageSender.IsPackage(file.Name))
+		{
+			await OnPackageAsync(args);
+			return;
+		}
+
+		ProfileFile? read = null;
+		string? failure = null;
 		if (args.FileCount > 1)
 		{
 			failure = "Import one file at a time.";
 		}
 		else if (file.Name.EndsWith(".cs", StringComparison.OrdinalIgnoreCase))
 		{
-			failure = "The browser doesn’t tell where a script is, and it may need the files next to it. Type or paste its path instead.";
+			failure = PackageSender.NoScripts;
 		}
-		else if (file.Size > MaxFileBytes)
+		else if (file.Size > ProfileExport.MaxBytes)
 		{
-			failure = $"“{file.Name}” is too large for a profile.";
+			failure = TooLarge(file.Name);
 		}
 		else
 		{
 			try
 			{
-				await using var stream = file.OpenReadStream(MaxFileBytes);
-				using var reader = new StreamReader(stream, Encoding.UTF8);
-				text = await reader.ReadToEndAsync();
+				await using var stream = file.OpenReadStream(ProfileExport.MaxBytes);
+				using var bytes = new MemoryStream((int)file.Size);
+				await stream.CopyToAsync(bytes);
+				read = ProfileExport.Read(bytes.GetBuffer().AsMemory(0, (int)bytes.Length));
+				if (Encoding.UTF8.GetByteCount(read.Text) > MaxTextBytes)
+				{
+					(read, failure) = (null, TooLarge(file.Name));
+				}
 			}
 			catch (Exception exception) when (exception is IOException or JSException)
 			{
@@ -633,14 +655,61 @@
 		// The fields go only now: the browser reads the file through them.
 		_IsDropping = false;
 		_FileRound++;
-		if (text is null)
+		if (read is null)
 		{
 			Fail(failure);
 		}
 		else
 		{
-			await ImportAsync(file.Name, text);
+			await ImportAsync(file.Name, await KeepPicturesAsync(read));
 		}
+
+		static string TooLarge(string name) => $"“{name}” is too large for a profile.";
+	}
+
+	private async Task OnPackageAsync(InputFileChangeEventArgs args)
+	{
+		(ChosenPackage? Sent, string? Problem) package = OnPackage.HasDelegate ? await PackageSender.SendAsync(Js, args) : default;
+		// The browser has read the file by now.
+		_IsDropping = false;
+		_FileRound++;
+		if (!OnPackage.HasDelegate)
+		{
+			Fail("An extension belongs to a profile. Open one first.");
+			return;
+		}
+
+		if (_Step != Step.Closed)
+		{
+			await CloseAsync();
+		}
+
+		await OnPackage.InvokeAsync(package);
+	}
+
+	/// <summary>
+	/// Stores the pictures that came with a profile. What each is called follows from its content, whatever the file says. One that
+	/// isn't taken stays missing, and its place in the profile offers to choose another one.
+	/// </summary>
+	/// <returns>The profile with their names.</returns>
+	private async Task<string> KeepPicturesAsync(ProfileFile file)
+	{
+		if (file.Pictures.IsEmpty)
+		{
+			return file.Text;
+		}
+
+		await using var script = await Js.InvokeAsync<IJSObjectReference>("import", "./pictures.js");
+		var names = new Dictionary<string, string>();
+		foreach (var (name, bytes) in file.Pictures)
+		{
+			if (await script.InvokeAsync<string?>("store", bytes) is { } stored)
+			{
+				names.Add(name, stored);
+			}
+		}
+
+		return DevicePictures.Rename(file.Text, names);
 	}
 
 	private Task ConfirmAsync(string path)
@@ -709,7 +778,8 @@
 		}
 		else
 		{
-			await OpenAsync(reply.GetProperty("profile").GetString()!, isImport: true, isNew: true);
+			await OpenAsync(reply.GetProperty("profile").GetString()!, isImport: true, isNew: true,
+				reply.TryGetProperty("joined", out var joined) ? (joined.GetProperty("following").GetInt32(), joined.GetProperty("own").GetInt32()) : null);
 		}
 	}, $"“{import.File}” can’t be imported. ");
 

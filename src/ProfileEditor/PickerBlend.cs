@@ -37,11 +37,10 @@ public static class PickerBlend
 	private static CurveDto Precision(CurveDto normal) => normal with { Max = Math.Round((normal.Max ?? 1.0) * 0.5, 3) };
 
 	public static PickerPage Lever(Workspace work, Func<Picked<ModifierDto>, PickerPage?> done) =>
-		PickerControls.Input(work, "Which lever moves between the two curves?", PickerControls.IsLever, picked =>
+		PickerControls.Input(work, "Which lever moves between the two curves?", PickerControls.IsPosition, picked =>
 		{
 			// The share of the second curve goes from 0 to 1, so the lever is read like that too.
-			var axis = (DeviceAxisSourceDto)picked.Value;
-			var source = RouteReading.Lever(work.Document, axis);
+			var source = picked.Value is DeviceAxisSourceDto axis ? RouteReading.Lever(work.Document, axis) : (AxisSourceDto)picked.Value;
 			return done(new(new AxisValueDto { Source = source }, picked.Prepare));
 		});
 }

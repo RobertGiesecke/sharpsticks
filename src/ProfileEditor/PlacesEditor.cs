@@ -532,6 +532,7 @@ public partial class Editor
 	private void OnRootKey(KeyboardEventArgs args)
 	{
 		_Tips?.Hide();
+		FieldText.Look(_Work);
 		if (IsLeaving(args))
 		{
 			_ = Task.WhenAll(SaveDraftAsync(), KeepPlaceAsync());
@@ -589,7 +590,8 @@ public partial class Editor
 			return;
 		}
 
-		if (args is { AltKey: true, CtrlKey: false })
+		// With Shift too, Left and Right move a device tab.
+		if (args is { AltKey: true, CtrlKey: false, ShiftKey: false })
 		{
 			switch (args.Key)
 			{
@@ -624,12 +626,25 @@ public partial class Editor
 				ModeDom.PreventDefault(Js);
 				OpenSearch();
 				break;
+			// The browser has an undo of its own for the text in a field. Only one of the two may take something back.
 			case "z" when args.ShiftKey:
 			case "y":
-				_Work.Redo();
+				if (!FieldText.IsShown)
+				{
+					ModeDom.PreventDefault(Js);
+					FieldText.Forget();
+					_Work.Redo();
+				}
+
 				break;
 			case "z":
-				_Work.Undo();
+				if (!FieldText.IsThere)
+				{
+					ModeDom.PreventDefault(Js);
+					FieldText.Forget();
+					_Work.Undo();
+				}
+
 				break;
 		}
 	}
@@ -983,6 +998,7 @@ public partial class Editor
 
 		yield return Do("Save a version…", $"of {work.Document.Name}", AskForVersion);
 		yield return Do(ProfilePicker.ImportTitle, string.Empty, () => _Picker!.ShowImport());
+		yield return Do("Export profile…", $"{work.Document.Name} as a file, with its devices", () => ExportProfileAsync(work.Document));
 		yield return Do("Export as C#…", $"{work.Document.Name}", () => ExportScriptAsync(work.Document));
 		yield return Do("Start a new branch from now…", $"of {work.Document.Name}", () => _Branches?.AskNew());
 		var here = BranchName(OpenProfile, work.Branch);

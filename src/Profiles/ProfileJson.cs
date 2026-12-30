@@ -133,7 +133,7 @@ public static class ProfileJson
 				CheckNulls(document.RootElement, string.Empty);
 			}
 
-			return JsonSerializer.Deserialize(json, typeInfo)
+			return OrJsonException(() => JsonSerializer.Deserialize(json, typeInfo))
 			       ?? throw new JsonException($"The {what} is empty.");
 		}
 		catch (JsonException exception)
@@ -143,8 +143,32 @@ public static class ProfileJson
 				Severity = ProblemSeverity.Error,
 				Code = "format.json",
 				Path = exception.Path is { } path ? path.TrimStart('$', '.') : string.Empty,
-				Message = exception.Message,
+				Message = exception.Path == $"$.{ProfileExport.PicturesKey}"
+					? "This file was exported with its pictures. Import it in the editor instead of copying it here."
+					: exception.Message,
 			});
+		}
+		catch (NotSupportedException exception)
+		{
+			// Nothing says of which kind a part of it is, such as a route. Only a file from elsewhere is like that.
+			throw new ProfileException(new ProfileProblem { Severity = ProblemSeverity.Error, Code = "format.json", Path = string.Empty, Message = exception.Message });
+		}
+	}
+
+	/// <summary>The serializer throws another exception for a part without its kind, and says only in the text where it is.</summary>
+	/// <exception cref="JsonException">The text or the element is not a <typeparamref name="T"/>.</exception>
+	internal static T? OrJsonException<T>(Func<T?> read)
+	{
+		try
+		{
+			return read();
+		}
+		catch (NotSupportedException exception)
+		{
+			const string start = "Path: ";
+			var from = exception.Message.IndexOf(start, StringComparison.Ordinal);
+			var path = from < 0 ? null : exception.Message[(from + start.Length)..].Split(" | ")[0];
+			throw new JsonException($"There is something without \"{Discriminator}\", so nothing says what it is.", path, null, null, exception);
 		}
 	}
 

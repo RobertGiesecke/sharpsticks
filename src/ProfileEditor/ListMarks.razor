@@ -1,0 +1,40 @@
+@* The marks of the rows in view, in a picker and in the search. They lie over the column that the rows keep free for them. In the rows
+   themselves, each scroll would have to make new ones, and every row would need a component that waits for its turn. *@
+@implements IDisposable
+<div class="list-marks" aria-hidden="true">
+	@for (var number = 0; number < View.Count; number++)
+	{
+		var (mark, row, headings) = View.Of(number);
+		<ListMark Shown="mark" Row="row" Headings="headings"/>
+	}
+</div>
+
+@code {
+	private LiveView? _Followed;
+	private (LiveView View, int Version)? _Drawn;
+
+	[Parameter, EditorRequired] public LiveView View { get; set; } = null!;
+
+	protected override void OnParametersSet()
+	{
+		if (!ReferenceEquals(_Followed, View))
+		{
+			Dispose();
+			_Followed = View;
+			_Followed.Changed += StateHasChanged;
+		}
+	}
+
+	// The list is drawn on every key.
+	protected override bool ShouldRender() => _Drawn != (View, View.Version);
+
+	protected override void OnAfterRender(bool firstRender) => _Drawn = (View, View.Version);
+
+	public void Dispose()
+	{
+		if (_Followed is not null)
+		{
+			_Followed.Changed -= StateHasChanged;
+		}
+	}
+}

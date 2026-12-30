@@ -248,6 +248,28 @@ public sealed class AxisRangePageTests
 		Assert.False(CanUndo(page));
 	}
 
+	/// <summary>Zones have no scale and no offset, but the settings of the input.</summary>
+	[Fact]
+	public async Task TheInputOfZones_HasARangeADeadzoneAndInvert()
+	{
+		await using var page = await OpenAsync(Routes(
+			"""{ "kind": "zones", "id": "plain", "layer": "main", "source": { "kind": "axis", "device": "left", "axis": "slider1" }, "zones": [{ "id": "z1", "min": 0.5, "max": 1, "target": { "kind": "outputButton", "output": "vjoy", "button": 5 } }] }"""), null);
+		string[] Labels() => [..page.All("#zone-strip text").Select(static label => label.Text)];
+		await ShowAsync(page, "plain");
+		Assert.Equal(["p-range", "p-deadzone", "p-invert"], page.All("#settings select, #settings input").Select(static field => field.Id));
+		Assert.Equal(("−1", "1"), (Labels()[0], Labels()[2]));
+
+		await page.ChooseAsync("#p-range", "0 to 1");
+		Assert.Equal(("0", "1"), (Labels()[0], Labels()[2]));
+		Assert.Equal(("0.75", "1"), (Value(page, "#zone-0-from"), Value(page, "#zone-0-to")));
+		await UndoAsync(page);
+		await page.EnterAsync("#p-deadzone", "0.1");
+		await page.ClickAsync("#p-invert");
+
+		await page.UntilAsync(() => page.Host.Stored("range").Routes!.Value[0] is ZonesRouteDto { Source: DeviceAxisSourceDto { Deadzone: 0.1, Invert: true, Mode: null }, Zones: [{ Min: 0.5 }] });
+		Assert.Contains("Stop inverting input axis", await page.ActionsAsync("invert"));
+	}
+
 	[Theory]
 	[InlineData("Low end", new[] { 0, 0.3, 0.6, 0.9 }, "0, 0.5, 1")]
 	[InlineData("High end", new[] { 0.7, 1, 0.1, 0.4 }, "1, 0.5, 0")]

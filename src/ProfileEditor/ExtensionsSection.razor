@@ -108,7 +108,11 @@
 						}
 					</span>
 				}
-				@if (row.Offers.IsEmpty)
+				@if (row.Missing is { } missing)
+				{
+					<span class="bad">@missing.Message</span>
+				}
+				else if (row.Offers.IsEmpty)
 				{
 					<span class="d">@(row.OffersText ?? "Adds nothing yet.")</span>
 				}
@@ -119,6 +123,12 @@
 			<span class="ext-do">
 				<button class="q" data-extension-add="@row.Id" data-action="@($"Add {row.Id} to this profile")" data-about="" data-why="something else is being done" title="Its types can be used in this profile then." disabled="@IsBusy" @onclick="() => ExtensionPages.AddAsync(Work, row, isGlobal: false)">Add to this profile</button>
 				<button class="q" data-extension-global="@row.Id" data-action="@($"Make {row.Id} global")" data-about="" data-why="something else is being done" title="All profiles can use it then." disabled="@IsBusy" @onclick="() => ExtensionPages.AddAsync(Work, row, isGlobal: true)">Make global</button>
+			</span>
+		}
+		else if (row.Missing is not null)
+		{
+			<span class="ext-do">
+				<button class="q" id="@($"file-of-{row.Id}")" data-extension-file="@row.Id" data-action="@($"Add {row.Id} from a file…")" data-about="" data-why="something else is being done" title="Choose the .nupkg file, if you have got it together with the profile." disabled="@IsBusy" @onclick="() => OnAsk.InvokeAsync(ExtensionPages.FileOf(Work, row))">From a file…</button>
 			</span>
 		}
 	</div>;

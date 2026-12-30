@@ -252,8 +252,12 @@ public sealed class Workspace
 		}
 	}
 
+	/// <summary>Counts what the user has changed here. Undo, and what comes from elsewhere, doesn't count.</summary>
+	public int Edits { get; private set; }
+
 	private void Edit(ProfileDocument next, string? key, Func<ProfileDocument, ProfileDocument, string?>? describe, bool asks)
 	{
+		Edits++;
 		next = ZoneLinks.Follow(Document, next, Kinds);
 		Notice = WorkNotice.Of(describe?.Invoke(Document, next), asks ? NoticeKind.Ask : NoticeKind.Done);
 		if (key is null || key != _LastKey)
@@ -942,8 +946,7 @@ public static class RouteModifier
 		CurveDto curve => curve.Name ?? Shape(curve),
 		CurveReferenceDto reference => document.Curves?.GetValueOrDefault(reference.Curve)?.Name ?? reference.Curve,
 		BlendedCurveDto => "Blended",
-		WhenPressedDto => "While pressed",
-		AxisValueDto => "Other axis",
+		WhenPressedDto or AxisValueDto => ModifierStages.Name(document, modifier, new(document)),
 		CustomModifierDto custom => custom.Name ?? CustomText.Name(custom.Type),
 		IUnsupportedDto => "Not supported",
 		_ => string.Empty,

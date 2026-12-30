@@ -83,6 +83,19 @@ internal sealed class PictureFiles(string profiles)
 		return path;
 	}
 
+	/// <summary>See <see cref="EditorServices.PictureSize"/>.</summary>
+	public long? SizeOf(string name)
+	{
+		try
+		{
+			return Find(name) is { } path ? new FileInfo(path).Length : null;
+		}
+		catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+		{
+			return null;
+		}
+	}
+
 	public static string ContentType(string name) => name.EndsWith(".jpg", StringComparison.Ordinal) ? "image/jpeg" : "image/webp";
 
 	// What the page makes: WebP, or JPEG where the browser can't write WebP.
@@ -90,6 +103,9 @@ internal sealed class PictureFiles(string profiles)
 		bytes.Length > 12 && bytes[..4].SequenceEqual("RIFF"u8) && bytes[8..12].SequenceEqual("WEBP"u8) ? ".webp"
 		: bytes.Length > 3 && bytes[..3].SequenceEqual((ReadOnlySpan<byte>)[0xFF, 0xD8, 0xFF]) ? ".jpg"
 		: null;
+
+	/// <summary>A test lets it leave a file out.</summary>
+	internal Func<string, IEnumerable<string>> List { get; init; } = static folder => Directory.EnumerateFiles(folder, "*.json", SearchOption.AllDirectories);
 
 	/// <summary>Cleans up in the background if that wasn't done for a while. Called where versions are thinned out.</summary>
 	public void CleanUpSoon()
@@ -133,7 +149,8 @@ internal sealed class PictureFiles(string profiles)
 			}
 
 			// Every file of the folder that can name one, whatever it is: a name is unlike anything else, so the text is enough.
-			foreach (var file in Directory.EnumerateFiles(profiles, "*.json", SearchOption.AllDirectories))
+			// Listed twice: Windows can leave a file out while it is replaced, and this runs right after a save.
+			foreach (var file in List(profiles).Union(List(profiles)))
 			{
 				foreach (var name in DevicePictures.FileNamesIn(SafeRead.Text(file)))
 				{

@@ -38,6 +38,9 @@ public sealed record Extension
 	/// <summary>It is in no local folder, so it comes from nuget.org.</summary>
 	public bool IsRemote { get; init; }
 
+	/// <summary>Its version was packed after a change of the code, and only the PC that did that has it: nuget.org never does.</summary>
+	public bool IsDebug { get; init; }
+
 	/// <summary>It may not run on this PC yet.</summary>
 	public bool NeedsPermission { get; init; }
 
@@ -74,6 +77,12 @@ public sealed record Extension
 	/// <summary>It is only on this PC: neither this profile nor all profiles have it.</summary>
 	public bool IsOther { get; init; }
 
+	/// <summary>
+	/// Why there is no such package, neither here nor on nuget.org, as in a profile that somebody else has made. Null if there
+	/// is one, or if its own code is here, which has versions to choose from.
+	/// </summary>
+	public CustomBuildError? Missing => HasSource ? null : Errors.FirstOrDefault(static error => error.Code == CustomBuildError.MissingCode);
+
 	/// <summary>A reload would change something.</summary>
 	public bool HasNewer => Follows && Newest is not null && Newest != Version;
 
@@ -86,7 +95,8 @@ public sealed record Extension
 	};
 
 	public string ScopeText => IsOther ? "not used here" : IsGlobal ? "all profiles" : "this profile";
-	public string OriginText => HasSource ? "code on this PC" : Script is not null ? "script" : IsRemote ? "nuget.org" : "file";
+	/// <summary>Empty for one that is missing: it is nowhere.</summary>
+	public string OriginText => Missing is not null ? string.Empty : HasSource ? "code on this PC" : Script is not null ? "script" : IsRemote ? "nuget.org" : "file";
 
 	/// <summary>With who made it.</summary>
 	public string OriginDetails => Script is { } script ? script.IsCopy ? $"{OriginText}, copied from {script.Name}" : $"script {script.Name}" : By is { Length: > 0 } by ? IsRemote ? $"{OriginText}, by {by}" : $"{OriginText}, made by {by} as it says" : OriginText;
@@ -138,6 +148,34 @@ public sealed record FoundExtension
 
 	/// <summary>The version that is newer than the one in use, if that was asked.</summary>
 	public string? Newer { get; init; }
+}
+
+/// <summary>A .nupkg file that the app can find.</summary>
+/// <param name="Text">Its path as the user has typed it, or what the app calls one that the page has sent.</param>
+/// <param name="IsSent">See <see cref="PackageSender"/>.</param>
+public readonly record struct ChosenPackage(string Text, bool IsSent)
+{
+	/// <summary>What the user calls one that was sent. Only for what is said of it.</summary>
+	public string? Name { get; init; }
+
+	public void Write(Utf8JsonWriter json)
+	{
+		json.WriteString(IsSent ? "sent" : "path", Text);
+		if (Name is not null)
+		{
+			json.WriteString("name", Name);
+		}
+	}
+}
+
+/// <summary>What the app says of a file for a package that is missing.</summary>
+/// <param name="Problem">Why it can't be used. Null if it can.</param>
+/// <param name="Version">The version in the file.</param>
+/// <param name="IsListed">It is the version that is missing.</param>
+public sealed record ExtensionFileCheck(string? Problem, string Version, bool IsListed)
+{
+	/// <summary>The id of the package. Empty with a problem.</summary>
+	public string Id { get; init; } = string.Empty;
 }
 
 /// <summary>A class that the app adds to the user's code.</summary>
@@ -254,6 +292,7 @@ public sealed class ExtensionList(HostConnection host, Workspace work, Func<Task
 			Newest = CustomCode.Text(row, "newest"),
 			HasSource = origin == "source",
 			IsRemote = origin == "nuget",
+			IsDebug = row.GetProperty("debug").GetBoolean(),
 			NeedsPermission = state == "agree",
 			Status = state switch
 			{
@@ -489,17 +528,43 @@ public sealed class ExtensionList(HostConnection host, Workspace work, Func<Task
 		return isDone;
 	}
 
-	/// <param name="path">A .nupkg file on this PC.</param>
 	/// <returns>Its id, which only the app can read. Null if it wasn't added.</returns>
-	public async Task<string?> AddFileAsync(string path, bool isGlobal)
+	public async Task<string?> AddFileAsync(ChosenPackage file, bool isGlobal)
 	{
 		var reply = await AskAsync(string.Empty, "Adding…", "extensions.addFile", json =>
 		{
-			json.WriteString("path", path);
+			file.Write(json);
 			WriteScope(json, isGlobal);
 		});
 		return reply?.GetProperty("package").GetString();
 	}
+
+	/// <summary>Asks which package a file is. Nothing is taken yet.</summary>
+	/// <param name="row">The package that is missing. Null for any package.</param>
+	public async Task<ExtensionFileCheck> CheckFileAsync(Extension? row, ChosenPackage file)
+	{
+		var reply = await host.AskAsync("extensions.checkFile", json =>
+		{
+			WriteBranch(json);
+			if (row is not null)
+			{
+				json.WriteString("package", row.Id);
+			}
+
+			file.Write(json);
+		});
+		return CustomCode.Text(reply, "problem") is { } problem ? new(problem, string.Empty, false)
+			: new(null, reply.GetProperty("version").GetString()!, reply.GetProperty("isListed").GetBoolean()) { Id = reply.GetProperty("package").GetString()! };
+	}
+
+	/// <summary>Takes a file for a package that is missing. The list names the version of the file then.</summary>
+	/// <param name="row">The package that is missing.</param>
+	/// <param name="version">The version that <see cref="CheckFileAsync"/> has found in it.</param>
+	public Task<bool> TakeFileAsync(Extension row, ChosenPackage file, string version) => DoAsync(row.Id, "Adding…", "extensions.addFile", json =>
+	{
+		file.Write(json);
+		WriteVersion(json, version);
+	});
 
 	public Task<bool> SetScopeAsync(Extension row, bool isGlobal) => DoAsync(row.Id, "Changing…", "extensions.scope", json => WriteScope(json, isGlobal));
 

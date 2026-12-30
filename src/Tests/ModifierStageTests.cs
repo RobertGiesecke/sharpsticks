@@ -33,6 +33,25 @@ public sealed class ModifierStageTests
 		Assert.Equal(0.25, StageMath.Apply(document, modifier, 1.0, Inputs(held: true)), 6);
 	}
 
+	/// <summary>The page has no class for it, but it knows where the user has put it.</summary>
+	[Theory]
+	[InlineData(true, 0.0, 0.0, 0.5)]
+	[InlineData(true, 0.5, 0.5, 0.375)]
+	// With a center, and inverted. A blend takes nothing below 0.
+	[InlineData(false, 0.0, 1.0, 0.25)]
+	[InlineData(false, 1.0, -1.0, 0.5)]
+	public void AComputedLever_IsWhereThePagePutsIt(bool isUncentered, double at, double read, double expected)
+	{
+		var document = ProfileJson.Parse(Json(AxisRoute()).Replace("\"curves\": {", """ "computed": { "cs": { "type": "me.lever", "settings": { } } }, "curves": { """));
+		var kinds = CustomKinds.FromSchemas([new() { Type = "me.lever", Category = CustomCategories.Source, Output = CustomOutputs.Axis, Centered = !isUncentered, Properties = [] }]);
+		var source = new ComputedAxisSourceDto { Source = "cs", Invert = isUncentered ? null : true };
+		var blend = new BlendedCurveDto { Normal = Half, Precision = Quarter, Factors = [new AxisValueDto { Source = source }] };
+
+		Assert.Equal(expected, StageMath.Apply(document, blend, 1.0, Inputs(at), kinds), 6);
+		Assert.Equal(read, StageMath.Apply(document, ModifierStages.ValueOf(source), 0.3, Inputs(at), kinds), 6);
+		Assert.Equal(0.0, BlendLever.AtRest(document, blend, kinds));
+	}
+
 	[Fact]
 	public void WrappingInOnlyWhile_KeepsWhatWasThere_ForWhenTheButtonIsNotHeld()
 	{

@@ -14,7 +14,7 @@
 	var schemas = PickerCustom.Schemas(Work, CustomCategories.Modifier).ToList();
 	var selectId = $"stage-select{Key}";
 	<div class="picker stage-pick" id="@($"stage-pick{Key}")">
-		@if (Where is not null)
+		@if (Where is not null && !IsTab)
 		{
 			<label class="d small blend-title" for="@selectId">@Label</label>
 		}
@@ -109,51 +109,54 @@
 		<div class="blend-inside">
 			<DetailsStage @key="isPrecision" Work="Work" RouteId="@RouteId" View="View" ReadOnly="ReadOnly" Input="Input" IsUnsigned="IsUnsigned" OnInput="OnInput" OnView="Changed" Depth="Depth + 1"
 			              Modifier="@(isPrecision ? blend.Precision : blend.Normal)" Path="@($"{basePath}.{(isPrecision ? "precision" : "normal")}")" Key="@(Key + (isPrecision ? ModifierStages.PrecisionKey : ModifierStages.NormalKey))"
-			              Label="@(isPrecision ? "Precision side" : "Normal side")" Where="@($"of the {(isPrecision ? "precision" : "normal")} side{of}")"
+			              Label="@(isPrecision ? "Precision side" : "Normal side")" IsTab="true" Where="@($"of the {(isPrecision ? "precision" : "normal")} side{of}")"
 			              Put="(changed, side) => PutNode(changed, sharedId, ModifierStages.WithSide(blend, isPrecision, side))"/>
 		</div>
 		break;
 	case WhenPressedDto pressed:
 		var isHeld = View.IsHeld(pressed);
 		var buttons = pressed.Buttons.OrEmpty();
-		<div class="picker stage-head" id="@($"stage-while{Key}")">
-			<span class="d small blend-title">Only while</span>
-			@for (var index = 0; index < buttons.Length; index++)
-			{
-				var (at, end) = (index, text.Source(buttons[index]));
-				@if (at > 0)
+		<div class="picker stage-head stage-while" id="@($"stage-while{Key}")">
+			<span class="stage-buttons">
+				<span class="d small">Only while</span>
+				@for (var index = 0; index < buttons.Length; index++)
 				{
-					<span class="d small">or</span>
+					var (at, end) = (index, text.Source(buttons[index]));
+					@if (at > 0)
+					{
+						<span class="d small">or</span>
+					}
+					<span class="with-links">
+						<PickerButton Id="@($"stage-button{Key}-{at.ToString(CultureInfo.InvariantCulture)}")" Action="@($"Change the button {end.Name} of “only while”{of}…")" Class="b pick-what" Title="The button that has to be held. Click to choose another one." Of="end" Disabled="ReadOnly"
+						              Page="() => Button(picked => Change(picked.Prepare, sharedId, ModifierStages.WithButton(pressed, at, (ButtonSourceDto)picked.Value)))">@end.Name</PickerButton>
+						<ControlLink End="end" IsIcon="true"/>
+					</span>
+					@if (buttons.Length > 1)
+					{
+						<button class="q" id="@($"stage-button-remove{Key}-{at.ToString(CultureInfo.InvariantCulture)}")" data-action="@($"No longer {end.Name} for “only while”{of}")" title="This button no longer counts." disabled="@ReadOnly"
+						        @onclick="() => Change(null, sharedId, ModifierStages.WithButton(pressed, at, null))">Remove</button>
+					}
 				}
-				<span class="with-links">
-					<PickerButton Id="@($"stage-button{Key}-{at.ToString(CultureInfo.InvariantCulture)}")" Action="@($"Change the button {end.Name} of “only while”{of}…")" Class="b pick-what" Title="The button that has to be held. Click to choose another one." Of="end" Disabled="ReadOnly"
-					              Page="() => Button(picked => Change(picked.Prepare, sharedId, ModifierStages.WithButton(pressed, at, (ButtonSourceDto)picked.Value)))">@end.Name</PickerButton>
-					<ControlLink End="end" IsIcon="true"/>
-				</span>
-				@if (buttons.Length > 1)
-				{
-					<button class="q" id="@($"stage-button-remove{Key}-{at.ToString(CultureInfo.InvariantCulture)}")" data-action="@($"No longer {end.Name} for “only while”{of}")" title="This button no longer counts." disabled="@ReadOnly"
-					        @onclick="() => Change(null, sharedId, ModifierStages.WithButton(pressed, at, null))">Remove</button>
-				}
-			}
-			<PickerButton Id="@($"stage-button-add{Key}")" Action="@($"Add another button to “only while”{of}…")" Class="q" Title="One more button. Any one of them held is enough." Disabled="ReadOnly"
-			              Page="() => Button(picked => Change(picked.Prepare, sharedId, ModifierStages.WithButton(pressed, buttons.Length, (ButtonSourceDto)picked.Value)))">or…</PickerButton>
-			<span class="d small">is</span>
-			<button class="b @(isHeld ? "on" : null)" id="@($"stage-tab-held{Key}")" data-action="@(isHeld ? "" : $"Show what applies while the button is held{of}")" title="What applies while the button is held. The values the page works out below count it as held. A running profile is not affected." @onclick="() => { View.Hold(pressed, true); Changed(); }">held</button>
-			<button class="b @(isHeld ? null : "on")" id="@($"stage-tab-else{Key}")" data-action="@(isHeld ? $"Show what applies while the button is not held{of}" : "")" title="What applies while the button is not held." @onclick="() => { View.Hold(pressed, false); Changed(); }">not held</button>
+				<PickerButton Id="@($"stage-button-add{Key}")" Action="@($"Add another button to “only while”{of}…")" Class="q" Title="One more button. Any one of them held is enough." Disabled="ReadOnly"
+				              Page="() => Button(picked => Change(picked.Prepare, sharedId, ModifierStages.WithButton(pressed, buttons.Length, (ButtonSourceDto)picked.Value)))">or…</PickerButton>
+			</span>
 			<button class="b" id="@($"stage-remove{Key}")" data-action="@($"Remove “only while”{of}")" title="What applies while the button is not held stays, all the time." disabled="@ReadOnly" @onclick="() => Replace(ModifierStages.WithoutButtons(pressed))">Remove</button>
 		</div>
 		<div class="blend-inside">
+			<div class="picker" id="@($"stage-tabs{Key}")">
+				<button class="b @(isHeld ? "on" : null)" id="@($"stage-tab-held{Key}")" data-action="@(isHeld ? "" : $"Show what applies while the button is held{of}")" title="What applies while the button is held. The values the page works out below count it as held. A running profile is not affected." @onclick="() => { View.Hold(pressed, true); Changed(); }">While held</button>
+				<button class="b @(isHeld ? null : "on")" id="@($"stage-tab-else{Key}")" data-action="@(isHeld ? $"Show what applies while the button is not held{of}" : "")" title="What applies while the button is not held." @onclick="() => { View.Hold(pressed, false); Changed(); }">While not held</button>
+			</div>
 			<DetailsStage @key="isHeld" Work="Work" RouteId="@RouteId" View="View" ReadOnly="ReadOnly" Input="Input" IsUnsigned="IsUnsigned" OnInput="OnInput" OnView="Changed" Depth="Depth + 1"
 			              Modifier="@(isHeld ? ModifierStages.WhenHeld(pressed) : pressed.NotPressed)" Path="@($"{basePath}.{(isHeld && pressed.Pressed is not null ? "pressed" : "notPressed")}")" Key="@(Key + (isHeld ? ModifierStages.HeldKey : ModifierStages.ElseKey))"
-			              Label="@(isHeld ? "While held" : "While not held")" Where="@($"while the button is {(isHeld ? null : "not ")}held{of}")"
+			              Label="@(isHeld ? "While held" : "While not held")" IsTab="true" Where="@($"while the button is {(isHeld ? null : "not ")}held{of}")"
 			              Put="(changed, side) => PutNode(changed, sharedId, ModifierStages.WithSide(pressed, isHeld, side))"/>
 		</div>
 		break;
 	case AxisValueDto other when other.Source is not IUnsupportedDto:
 		var from = text.Source(other.Source);
 		var read = View.Read(other.Source);
-		var isHalf = RouteReading.InModifier(document, other.Source) is DeviceAxisSourceDto { Mode: AxisMode.Unsigned };
+		var isHalf = RouteReading.InModifier(document, other.Source, Work.Kinds) is DeviceAxisSourceDto { Mode: AxisMode.Unsigned };
 		<div class="picker stage-head" id="@($"stage-axis{Key}")">
 			<span class="d small blend-title">Value of</span>
 			<span class="with-links">
@@ -234,6 +237,9 @@
 
 	/// <summary>What the choice is called, such as "Precision side".</summary>
 	[Parameter] public string? Label { get; set; }
+
+	/// <summary>The tabs above it say already what it is called.</summary>
+	[Parameter] public bool IsTab { get; set; }
 
 	/// <summary>For the search: which of the modifiers this is, such as "of the precision side".</summary>
 	[Parameter] public string? Where { get; set; }
@@ -318,7 +324,7 @@
 		});
 
 	private PickerPage Axis(Action<Picked<object>> done) =>
-		PickerControls.Input(Work, "The value of which axis?", static control => control is AxisSourceDto, picked =>
+		PickerControls.Input(Work, "The value of which axis?", PickerControls.IsPosition, picked =>
 		{
 			done(picked);
 			return null;

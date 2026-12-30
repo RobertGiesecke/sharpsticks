@@ -14,7 +14,10 @@ public static class SafeRead
 	/// <summary>Somebody else has the file open. It is there, and most likely can be read again in a moment.</summary>
 	public static bool IsInUse(IOException exception) => exception.HResult == SharingViolation;
 
-	/// <summary>Windows refuses to open a file while another one is moved over it, which is over in a moment.</summary>
+	/// <summary>
+	/// Whoever moves another file over this one has it open for deleting for a moment, and Windows only lets those read it then who
+	/// allow that. Others can have it for themselves, such as a virus scanner, which is over in a moment.
+	/// </summary>
 	/// <exception cref="IOException">It can't be read, or somebody keeps it for longer.</exception>
 	/// <exception cref="UnauthorizedAccessException">As above.</exception>
 	public static string Text(string path)
@@ -24,7 +27,9 @@ public static class SafeRead
 		{
 			try
 			{
-				return File.ReadAllText(path);
+				using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete, bufferSize: 1);
+				using var reader = new StreamReader(stream);
+				return reader.ReadToEnd();
 			}
 			catch (IOException exception) when (IsInUse(exception) && Stopwatch.GetElapsedTime(start) < _Limit)
 			{

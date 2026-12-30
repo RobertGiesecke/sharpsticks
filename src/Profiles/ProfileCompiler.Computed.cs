@@ -78,6 +78,9 @@ public static partial class ProfileCompiler
 			return states.ToImmutable();
 		}
 
+		private bool HasNoClass(string id) =>
+			_Document.Computed?.TryGetValue(id, out var source) == true && customTypes.Find(source.Type, source.Package)?.Create is null;
+
 		private bool NeedsNoOtherClass(string id)
 		{
 			return _Computed.ContainsKey(id)
@@ -96,6 +99,11 @@ public static partial class ProfileCompiler
 
 		private IAxisSource ComputedAxis(ComputedAxisSourceDto dto)
 		{
+			if (IsLenient && HasNoClass(dto.Source))
+			{
+				return new SimulatedAxis(dto);
+			}
+
 			var source = (IComputedAxisSource)Computed(dto.Source);
 			var binding = new ComputedAxisBinding { Source = source, Invert = dto.Invert ?? false, Deadzone = dto.Deadzone ?? 0 };
 			return binding is { Invert: false, Deadzone: 0 } ? source : binding;

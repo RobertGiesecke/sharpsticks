@@ -42,6 +42,8 @@ public sealed record AutomationInfo(bool IsAutomatic, bool FocusKnown, Immutable
 		TakenOutputs = Text(profile, "takenOutputs"),
 		TriesAgain = IsSet(profile, "triesAgain"),
 		Reason = Text(profile, "reason"),
+		ShortReason = Text(profile, "shortReason"),
+		WayOut = Text(profile, "wayOut"),
 	};
 
 	private static string? Text(JsonElement profile, string name) => profile.TryGetProperty(name, out var value) ? value.GetString() : null;
@@ -111,6 +113,7 @@ public static class StartText
 			{ State: ProfileRunState.Queued } => "Not running yet",
 			{ State: ProfileRunState.Waiting, Program: { } program } => $"Waiting for {program}",
 			{ State: ProfileRunState.Blocked, TakenOutputs: { } outputs } => $"Can’t run: another program uses {outputs}",
+			{ State: ProfileRunState.Blocked, ShortReason: { } reason } when isShort => $"Can’t run: {reason}",
 			{ State: ProfileRunState.Blocked, Reason: { } reason } => $"Can’t run: {reason}",
 			{ State: ProfileRunState.Blocked } => "Can’t run",
 			_ when profile.IsRunning => "Running",
@@ -124,16 +127,19 @@ public static class StartText
 	/// <summary>The color of <see cref="State"/>. The program is in focus and gets nothing: that is no pause.</summary>
 	public static string Color(StoredProfile? profile) => profile?.Status.State == ProfileRunState.Blocked ? "bad" : "d";
 
-	/// <summary>What the tooltip adds to that: who has the outputs of a paused profile, and that it goes on somewhere else than where it was. Null if there is nothing to add.</summary>
+	/// <summary>What the tooltip adds to that: who has the outputs of a paused profile, what helps a blocked one, and that it goes on somewhere else than where it was. Null if there is nothing to add.</summary>
 	/// <param name="profile">As the app lists it.</param>
 	/// <param name="profiles">All of them.</param>
 	/// <param name="start">The name of the mode that the profile starts in.</param>
 	public static string? More(StoredProfile profile, ImmutableArray<StoredProfile> profiles, string start)
 	{
 		var lent = profile.Status is { LentTo: { } to, LentOutputs: { } outputs } ? $"“{Find(profiles, to)?.Name ?? to}” uses {outputs} until this one goes on." : null;
-		var again = profile.Status is { State: ProfileRunState.Blocked, TriesAgain: true } blocked ? $"It tries again by itself while {blocked.Program ?? "its program"} is in focus." : null;
+		var wayOut = profile.Status is { State: ProfileRunState.Blocked } ? profile.Status.WayOut : null;
+		// Behind a sentence about something else, "it" would be that.
+		var again = profile.Status is { State: ProfileRunState.Blocked, TriesAgain: true } blocked
+			? $"{(wayOut is null ? "It" : "This profile")} tries again by itself while {blocked.Program ?? "its program"} is in focus." : null;
 		var over = profile.Status.StartsOver ? $"This profile goes on in {start}, because its process had to be ended." : null;
-		var all = string.Join(' ', new[] { lent, again, over }.Where(static sentence => sentence is not null));
+		var all = string.Join(' ', new[] { lent, wayOut, again, over }.Where(static sentence => sentence is not null));
 		return all.Length > 0 ? all : null;
 	}
 
@@ -158,6 +164,8 @@ public static class StartText
 		{ Status.State: ProfileRunState.Paused } => "paused",
 		// It has its process and can't go on yet, because another program has one of its outputs.
 		{ IsRunning: true, Status.State: ProfileRunState.Blocked or ProfileRunState.Queued } => "paused",
+		// Without a process too: it goes on by itself, and Stop ends that.
+		{ Status: { State: ProfileRunState.Blocked, TriesAgain: true } } => "paused",
 		{ IsRunning: true } => "running",
 		_ => null,
 	};

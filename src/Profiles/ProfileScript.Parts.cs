@@ -110,7 +110,7 @@ public static partial class ProfileScript
 			Setting("Offset", input.Offset),
 			Setting("Modifier", Modifier(input.Modifier))) is { Length: > 0 } settings ? "new()" + settings : null;
 
-		private string FineAxis(FineAxisRouteDto fine) => DeviceAxis(fine.Source, AxisReading.HasSettings(fine.Scale, fine.Offset))
+		private string FineAxis(FineAxisRouteDto fine) => Source(fine.Source, AxisReading.HasSettings(fine.Scale, fine.Offset))
 			+ ".RouteWithFineAxis(new()" + Braces(
 				Setting("CoarseAxis", Target(fine.Coarse)),
 				Setting("FineAxis", Target(fine.Fine)),
@@ -123,7 +123,7 @@ public static partial class ProfileScript
 				Setting("Offset", fine.Offset),
 				Setting("Modifier", Modifier(fine.Modifier))) + ")";
 
-		private string AbsoluteRelative(AbsoluteRelativeRouteDto dto) => DeviceAxis(dto.Source, hasRouteSettings: false)
+		private string AbsoluteRelative(AbsoluteRelativeRouteDto dto) => Source(dto.Source, hasRouteSettings: false)
 			+ ".RouteAbsoluteRelative(new()" + Braces(
 				Setting("IncreaseAxis", Target(dto.Increase)),
 				Setting("DecreaseAxis", Target(dto.Decrease)),
@@ -208,12 +208,9 @@ public static partial class ProfileScript
 			_ => throw Unknown(source),
 		};
 
-		private string DeviceAxis(AxisSourceDto source, bool hasRouteSettings) =>
-			source is DeviceAxisSourceDto ? Source(source, hasRouteSettings) : throw new NotWrittenException("Only an axis of a device can be used here.");
-
 		private string ModifierAxis(AxisSourceDto source) => source is DeviceAxisSourceDto axis
 			? Axis(axis, AxisReading.InModifier(profile.Devices, axis))
-			: throw new NotWrittenException("Only an axis of a device can be used in a modifier.");
+			: Source(source, hasRouteSettings: false);
 
 		private string Axis(DeviceAxisSourceDto source, AxisReading reading)
 		{
@@ -336,10 +333,11 @@ public static partial class ProfileScript
 				Setting("WhenPressed", Modifier(whenPressed.Pressed)),
 				Setting("WhenNotPressed", Modifier(whenPressed.NotPressed)),
 				Option("Stateful", whenPressed.Stateful)),
-			AxisValueDto { Modifier: null } value => ModifierAxis(value.Source),
+			// The axis of a device is a modifier itself. A computed one is not.
+			AxisValueDto { Modifier: null, Source: DeviceAxisSourceDto } value => ModifierAxis(value.Source),
 			AxisValueDto value => Create("AxisBindingWithModifier",
 				Setting("SourceAxis", ModifierAxis(value.Source)),
-				Setting("Modifier", Modifier(value.Modifier))),
+				Setting("Modifier", Modifier(value.Modifier) ?? "null")),
 			CustomModifierDto custom => Custom(custom),
 			_ => throw Unknown(modifier),
 		};
@@ -484,20 +482,21 @@ public static partial class ProfileScript
 			CustomValueKinds.Enum => EnumValue(setting, Text(json)),
 			CustomValueKinds.Key => Key(CustomValueJson.Read(json, ProfileJsonContext.Default.Key)),
 			CustomValueKinds.MouseButton => Button(CustomValueJson.Read(json, ProfileJsonContext.Default.MouseButton)),
-			CustomValueKinds.InputDevice => $"new({Device(Text(json))}.DeviceId)",
-			CustomValueKinds.OutputDevice => $"new({Output(Text(json))}.DeviceId)",
+			CustomValueKinds.InputDevice when setting.Holds == CustomHeldValues.Text => $"{Device(Text(json))}.Identity.ProductName",
+			CustomValueKinds.InputDevice => Held(setting, $"{Device(Text(json))}.DeviceId"),
+			CustomValueKinds.OutputDevice when setting.Holds == CustomHeldValues.Text => ScriptNames.Literal(Text(json)),
+			CustomValueKinds.OutputDevice => Held(setting, $"{Output(Text(json))}.DeviceId"),
 			CustomValueKinds.Layer => LayerTitle(Text(json)),
 			CustomValueKinds.Modifier => Modifier(CustomValueJson.Read(json, ProfileJsonContext.Default.ModifierDto))!,
 			CustomValueKinds.MacroAction => Action(CustomValueJson.Read(json, ProfileJsonContext.Default.MacroActionDto)),
-			CustomValueKinds.AxisSource => CustomValueJson.Read(json, ProfileJsonContext.Default.AxisSourceDto) is var axis and DeviceAxisSourceDto
-				? ModifierAxis(axis)
-				: Source(CustomValueJson.Read(json, ProfileJsonContext.Default.AxisSourceDto), hasRouteSettings: false),
+			CustomValueKinds.AxisSource => ModifierAxis(CustomValueJson.Read(json, ProfileJsonContext.Default.AxisSourceDto)),
 			CustomValueKinds.ButtonSource => Source(CustomValueJson.Read(json, ProfileJsonContext.Default.ButtonSourceDto)),
 			CustomValueKinds.ButtonTarget => Target(CustomValueJson.Read(json, ProfileJsonContext.Default.ButtonTargetDto)),
 			// Every other kind is a number, also one that a newer library added. Anything else throws.
 			_ => ScriptNames.Number(json.GetDouble()),
 		};
 
+		private static string Held(CustomSettingSchema setting, string number) => setting.Holds == CustomHeldValues.Number ? number : $"new({number})";
 		private static string Text(JsonElement json) => json.GetString() ?? throw new FormatException();
 
 		private string EnumValue(CustomSettingSchema setting, string value)

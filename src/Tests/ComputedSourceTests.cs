@@ -206,10 +206,10 @@ public sealed class ComputedSourceTests : IDisposable
 			states.Add(fromCode.State());
 		}
 
-		Assert.True(states.Count > (route is AxisRoute ? 20 : 1), "Hardly anything happened, so the comparison proves nothing.");
+		Assert.True(states.Count > (route is ButtonToTargetRoute ? 1 : 20), "Hardly anything happened, so the comparison proves nothing.");
 	}
 
-	private string State() => $"{_Output.GetAxisValue(Axis.X):R} {_Output.GetButtonState(3)}";
+	private string State() => $"{_Output.GetAxisValue(Axis.X):R} {_Output.GetAxisValue(Axis.Y):R} {_Output.GetButtonState(3)}";
 
 	// ---- Faithfulness -----------------------------------------------------------------------------
 
@@ -222,6 +222,188 @@ public sealed class ComputedSourceTests : IDisposable
 	public void AButton_DoesTheSameAsInCode() => AssertSame(
 		Profile($"\"cs\": {BothHeldJson}", FromButton()),
 		_BothHeld.RouteTo(new OutputButtonBinding(1, 3)));
+
+	private const string LeverJson = """{ "type": "test.distance", "settings": { "axis": { "kind": "computed", "source": "cs" } } }""";
+	private const string FromLever = """{ "kind": "computed", "source": "lever" }""";
+	private static readonly Distance _Lever = new() { Axis = _ButtonAxis };
+	private static readonly OutputAxisBinding _X = new(1, Axis.X);
+	private static readonly OutputAxisBinding _Y = new(1, Axis.Y);
+
+	private static string FineRoute(string source, string more = "") =>
+		$$"""
+		{ "kind": "fineAxis", "id": "fine", "layer": "main", "source": {{source}}, "fineScale": 0.5,
+		  "coarse": { "output": "vjoy", "axis": "x" }, "fine": { "output": "vjoy", "axis": "y" }{{more}} }
+		""";
+
+	private static string RelativeRoute(string source) =>
+		$$"""
+		{ "kind": "absoluteRelative", "id": "relative", "layer": "main", "source": {{source}},
+		  "increase": { "output": "vjoy", "axis": "x" }, "decrease": { "output": "vjoy", "axis": "y" } }
+		""";
+
+	/// <summary>Whatever takes the position of an axis takes a computed one.</summary>
+	public static TheoryData<string, string> Positions => new()
+	{
+		{ "fine", FineRoute("""{ "kind": "computed", "source": "cs", "deadzone": 0.1 }""", $$""", "switchThreshold": 0.4, "switchAxes": [ { "kind": "axisValue", "source": {{FromLever}} } ]""") },
+		{ "relative", RelativeRoute(FromLever) },
+		{ "value", FromAxis().Replace("\"target\"", """
+			"scale": 0.5, "modifier": { "kind": "axisValue", "source": { "kind": "computed", "source": "lever", "invert": true } }, "target"
+			""") },
+		{ "lever", FromAxis().Replace("\"target\"", $$"""
+			"modifier": { "kind": "blended", "normal": { "kind": "curve", "max": 1 }, "precision": { "kind": "curve", "max": 0.25 },
+			  "factors": [ { "kind": "axisValue", "source": {{FromLever}}, "modifier": { "kind": "curve", "exponent": 2 } } ] }, "target"
+			""") },
+	};
+
+	private static IConfigurableRoute InCode(string position) => position switch
+	{
+		"fine" => new ComputedAxisBinding { Source = _ButtonAxis, Deadzone = 0.1 }.RouteWithFineAxis(new()
+		{
+			CoarseAxis = _X, FineAxis = _Y, FineAxisScale = 0.5, SwitchThreshold = 0.4, SwitchAxes = [new AxisBindingWithModifier { SourceAxis = _Lever, Modifier = null }],
+		}),
+		"relative" => _Lever.RouteAbsoluteRelative(new() { IncreaseAxis = _X, DecreaseAxis = _Y }),
+		"value" => _ButtonAxis.RouteTo(_X, scale: 0.5, modifier: new AxisBindingWithModifier { SourceAxis = new ComputedAxisBinding { Source = _Lever, Invert = true }, Modifier = null }),
+		_ => _ButtonAxis.RouteTo(_X, modifier: new BlendedAxisCurve
+		{
+			NormalCurve = new AxisCurve(), PrecisionCurve = new AxisCurve { Max = 0.25 }, ModifierAxes = [_Lever.WithModifier(new AxisCurve { Exponent = 2 })],
+		}),
+	};
+
+	[Theory]
+	[MemberData(nameof(Positions))]
+	public void WhereAPositionIsNeeded_ItDoesTheSameAsInCode(string position, string route)
+	{
+		var json = Profile($"\"cs\": {ButtonAxisJson}, \"lever\": {LeverJson}", route);
+		Assert.Empty(Problems(json));
+		AssertSame(json, InCode(position));
+	}
+
+	/// <summary>It has the value of the same frame there too, and none while its device is gone.</summary>
+	[Fact]
+	public void AsTheInputOfAFineAxis_ItIsReadInTheSameFrame()
+	{
+		using var runtime = Build(new Distance { Axis = new AxisBinding(0, Axis.X) }.RouteWithFineAxis(new() { CoarseAxis = _X, FineAxis = _Y, FineAxisScale = 0.5 }));
+		_Stick.SetAxisValue(Axis.X, -0.25);
+		runtime.ProcessFrame(_Frame);
+		Assert.Equal((0.0, 0.5), (_Output.GetAxisValue(Axis.X), _Output.GetAxisValue(Axis.Y)));
+		_Stick.SetAxisValue(Axis.X, -0.75);
+		runtime.ProcessFrame(_Frame);
+		Assert.Equal(0.75, _Output.GetAxisValue(Axis.X), 1e-9);
+	}
+
+	[Theory]
+	[InlineData("fine")]
+	[InlineData("relative")]
+	[InlineData("value")]
+	[InlineData("lever")]
+	public void WhereAPositionIsNeeded_FramesDontAllocate(string position)
+	{
+		using var runtime = Build(InCode(position));
+		_Stick.PressButton(2);
+		for (var frame = 0; frame < 50; frame++)
+		{
+			runtime.ProcessFrame(TimeSpan.FromMilliseconds(1));
+		}
+
+		var before = AllocatedBytes.Start();
+		for (var frame = 0; frame < 200; frame++)
+		{
+			runtime.ProcessFrame(TimeSpan.FromMilliseconds(1));
+		}
+
+		Assert.Equal(0, AllocatedBytes.Since(before));
+	}
+
+	/// <summary>As a script says it: the classes are the user's, the rest is written for them.</summary>
+	[Theory]
+	[MemberData(nameof(Positions))]
+	public void WhereAPositionIsNeeded_TheScriptHasIt(string position, string route)
+	{
+		var script = ProfileScript.Export(Load(Profile($"\"cs\": {ButtonAxisJson}, \"lever\": {LeverJson}", route)), CustomTypes.All, "1.2.3");
+		var routes = CompiledScript.Run(script.Text,
+			"""
+			public sealed record ButtonAxis : IComputedAxisSource
+			{
+				public required IButtonSource Left { get; init; }
+				public required IButtonSource Right { get; init; }
+				public void FillDevices(ICollection<int> deviceIds) { }
+				public IRuntimeAxisSource CreateRuntimeSource<T>(IRuntimeContext<T> context) where T : JoystickDevice => null!;
+			}
+			public sealed record Distance : IUncenteredComputedAxisSource
+			{
+				public required IAxisSource Axis { get; init; }
+				public void FillDevices(ICollection<int> deviceIds) { }
+				public IRuntimeAxisSource CreateRuntimeSource<T>(IRuntimeContext<T> context) where T : JoystickDevice => null!;
+			}
+			""").Routes;
+
+		var source = Assert.Single(routes) switch
+		{
+			FineAxisRoute fine => Assert.IsType<AxisBindingWithModifier>(Assert.Single(fine.Options.SwitchAxes)).SourceAxis,
+			AbsoluteRelativeAxisRoute relative => relative.Binding,
+			AxisRoute { Modifier: AxisBindingWithModifier value } => Assert.IsType<ComputedAxisBinding>(value.SourceAxis).Source,
+			var other => Assert.IsType<AxisBindingWithModifier>(Assert.Single(Assert.IsType<BlendedAxisCurve>(Assert.IsType<AxisRoute>(other).Modifier).ModifierAxes)).SourceAxis,
+		};
+		Assert.Equal(("Distance", position), (source.GetType().Name, position));
+	}
+
+	/// <summary>An own source that shapes what it reads with a modifier.</summary>
+	private sealed class Shaped : IComputedAxisSource
+	{
+		public IAxisSource Axis { get; init; } = new AxisBinding(0, InputAbstractions.Axis.X);
+		public IAxisModifier? Curve { get; set; }
+
+		public void FillDevices(ICollection<int> deviceIds) => Axis.FillDevices(deviceIds);
+
+		public IRuntimeAxisSource CreateRuntimeSource<TInputDevice>(IRuntimeContext<TInputDevice> context)
+			where TInputDevice : JoystickDevice => new Runtime(context.RegisterAxisSource(Axis), Curve?.CreateModifierRuntimeContext(context));
+
+		private sealed class Runtime(AxisSourceSlot axis, IRuntimeAxisModifier? curve) : IRuntimeAxisSource
+		{
+			public double GetValue(InputFrame frame) => curve?.Apply(frame.GetAxisValue(axis), frame) ?? frame.GetAxisValue(axis);
+		}
+	}
+
+	[Fact]
+	public void OneWhoseLeverIsItself_IsRefused()
+	{
+		var shaped = new Shaped();
+		shaped.Curve = new BlendedAxisCurve
+		{
+			NormalCurve = new AxisCurve(), PrecisionCurve = new AxisCurve { Max = 0.5 }, ModifierAxes = [shaped.WithModifier(new AxisCurve())],
+		};
+		Assert.Contains("circle", Assert.Throws<InvalidOperationException>(() => Build(shaped.RouteTo(_X))).Message);
+
+		var json = Profile("""
+			"cs": { "type": "test.distance", "settings": { "axis": { "kind": "axis", "device": "stick", "axis": "x" }, "curve": { "kind": "ref", "curve": "c" } } }
+			""", FromAxis(), curves: """
+			"c": { "kind": "blended", "normal": { "kind": "curve" }, "precision": { "kind": "curve", "max": 0.5 }, "factors": [ { "kind": "axisValue", "source": { "kind": "computed", "source": "cs" } } ] }
+			""");
+		Assert.Equal(["computed.cycle @ computed.cs"], Problems(json));
+	}
+
+	/// <summary>It reads the output that a route moves, and is what that route reads.</summary>
+	[Theory]
+	[InlineData("fine")]
+	[InlineData("switch")]
+	[InlineData("relative")]
+	[InlineData("value")]
+	public void AWayBackThroughTheOutput_IsFound(string position)
+	{
+		const string source = """{ "kind": "computed", "source": "cs" }""";
+		const string button = """{ "kind": "axis", "device": "pedals", "axis": "x" }""";
+		var route = position switch
+		{
+			"fine" => FineRoute(source),
+			"switch" => FineRoute(button, $$""", "switchAxes": [ { "kind": "axisValue", "source": {{source}} } ]"""),
+			"relative" => RelativeRoute(source),
+			_ => AxisRoute(extra: $$""", "modifier": { "kind": "axisValue", "source": {{source}} }""").Replace("\"device\": \"stick\"", "\"device\": \"pedals\""),
+		};
+		var json = Profile($"\"cs\": {DistanceJson}", route).Replace("00000001-0000-0000-0000-504944564944", "bead1234-0000-0000-0000-504944564944")
+			.Replace("\"devices\": {", "\"devices\": { \"pedals\": { },");
+		var found = Assert.Single(ProfileValidator.Validate(Load(json), CustomTypes.All), static problem => problem.Code == "cascade.possible");
+		Assert.Equal(["cs", "output:vjoy.x"], found.Ids.Order());
+	}
 
 	// ---- Runtime ----------------------------------------------------------------------------------
 
@@ -528,8 +710,14 @@ public sealed class ComputedSourceTests : IDisposable
 		{ ModifierRoute("""{ "kind": "whenPressed", "buttons": [ { "kind": "computed", "source": "button" } ] }"""), [] },
 		{
 			ModifierRoute("""{ "kind": "axisValue", "source": { "kind": "computed", "source": "axis" } }"""),
-			["source.device-axis @ routes[0].modifier.source"]
+			[]
 		},
+		{ ModifierRoute("""{ "kind": "axisValue", "source": { "kind": "computed", "source": "button" } }"""), ["computed.output @ routes[0].modifier.source.source"] },
+		{ ModifierRoute("""{ "kind": "axisValue", "source": { "kind": "mouseAxis", "axis": "x" } }"""), ["source.no-position @ routes[0].modifier.source"] },
+		{ FineRoute("""{ "kind": "computed", "source": "axis" }"""), [] },
+		{ RelativeRoute("""{ "kind": "computed", "source": "axis" }"""), [] },
+		{ FineRoute("""{ "kind": "mouseAxis", "axis": "x" }"""), ["source.no-position @ routes[0].source"] },
+		{ RelativeRoute("""{ "kind": "mouseAxis", "axis": "x" }"""), ["source.no-position @ routes[0].source"] },
 		{
 			AxisRoute().Replace("""{ "kind": "axis", "device": "stick", "axis": "x" }""",
 				"""{ "kind": "mouseAxis", "axis": "x", "recenter": { "kind": "computed", "source": "button" } }"""),
@@ -539,13 +727,6 @@ public sealed class ComputedSourceTests : IDisposable
 			AxisRoute().Replace("""{ "kind": "axis", "device": "stick", "axis": "x" }""",
 				"""{ "kind": "mouseAxis", "axis": "x", "recenter": { "kind": "computed", "source": "axis" } }"""),
 			["computed.output @ routes[0].source.recenter.source"]
-		},
-		{
-			"""
-			{ "kind": "fineAxis", "id": "fine", "layer": "main", "source": { "kind": "computed", "source": "axis" }, "fineScale": 0.5,
-			  "coarse": { "output": "vjoy", "axis": "x" }, "fine": { "output": "vjoy", "axis": "y" } }
-			""",
-			["source.device-axis @ routes[0].source"]
 		},
 	};
 
@@ -568,6 +749,15 @@ public sealed class ComputedSourceTests : IDisposable
 	{
 		Assert.True(CustomCodeNeed.UsesCustomTypes(Load(Profile($"\"cs\": {ButtonAxisJson}", FromAxis()))));
 		Assert.False(CustomCodeNeed.UsesCustomTypes(Load(Json(AxisRoute()))));
+	}
+
+	/// <summary>Nothing reads it for that, so it stays free for the live values.</summary>
+	[Fact]
+	public void ADeviceThatAModeOnlyBlocks_IsNotUsed()
+	{
+		var compiled = Compile(Load(Json(layers: """{ "id": "a", "blocks": [ { "button": { "kind": "button", "device": "stick", "button": 1 } } ] }""")));
+		Assert.Single(compiled.Layers[0].Blocks);
+		Assert.Empty(compiled.UsedDevices);
 	}
 
 	[Fact]

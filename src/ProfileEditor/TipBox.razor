@@ -19,6 +19,9 @@
 	private const string Card = "[data-card-of], .link[aria-haspopup=dialog]";
 	private const string Any = $"[title], [{Taken}], {Card}";
 
+	/// <summary>What opens over the page. In the page's tree it can be inside the element that opened it.</summary>
+	private const string Opened = ".pick-back, [role=dialog], [role=menu]";
+
 	private sealed record Tip(string Text, string Style);
 
 	[Parameter, EditorRequired] public PointerMoves Pointer { get; set; } = null!;
@@ -43,6 +46,15 @@
 	/// <summary>Something has the focus. After a click that says nothing, because the pointer is there.</summary>
 	public void Focus()
 	{
+		// Whatever opens takes the focus, also if nobody pressed or clicked anything for it.
+		using (var inside = Browser?.Invoke<IJSInProcessObjectReference?>("document.querySelector", ":focus"))
+		{
+			if (inside is not null && _Element is not null && !IsReached(inside, _Element))
+			{
+				Hide();
+			}
+		}
+
 		using var focused = Browser?.Invoke<IJSInProcessObjectReference?>("document.querySelector", ":focus-visible");
 		if (focused is not null)
 		{
@@ -70,9 +82,28 @@
 
 	private IJSInProcessRuntime? Browser => Js as IJSInProcessRuntime;
 
+	/// <summary>Not if something has opened over the element, and the pointer or the focus is in that.</summary>
+	private static bool IsReached(IJSInProcessObjectReference inner, IJSInProcessObjectReference element)
+	{
+		using var opened = inner.Invoke<IJSInProcessObjectReference?>("closest", Opened);
+		if (opened is null)
+		{
+			return true;
+		}
+
+		using var around = element.Invoke<IJSInProcessObjectReference?>("closest", Opened);
+		return around?.Invoke<bool>("isSameNode", opened) == true;
+	}
+
 	private void Follow(IJSInProcessObjectReference? inner, int wait, bool isPointerAtRest)
 	{
 		var found = inner?.Invoke<IJSInProcessObjectReference?>("closest", Any);
+		if (found is not null && !IsReached(inner!, found))
+		{
+			found.Dispose();
+			found = null;
+		}
+
 		if (found is not null && _Element is not null && found.Invoke<bool>("isSameNode", _Element))
 		{
 			found.Dispose();

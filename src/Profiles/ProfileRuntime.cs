@@ -255,6 +255,16 @@ public sealed class ProfileRuntime<TInputDevice, TOutputDevice> : IDisposable
 	public void TakeOver(RuntimeHandover handover) => ((IHandoverRuntime)_Runtime).TakeOver(handover, HandoverNames);
 
 	/// <summary>
+	/// Shows what a paused profile would do where it was paused: in the mode of <paramref name="handover"/>, which no button changes.
+	/// For a profile that is only watched. Call it before the first frame. <see cref="ContinueFrom"/> keeps it so.
+	/// </summary>
+	public void ShowPaused(RuntimeHandover handover)
+	{
+		((IHandoverRuntime)_Runtime).KeepLayer();
+		TakeOver(handover);
+	}
+
+	/// <summary>
 	/// While true, keys and mouse actions are worked out and shown to an editor, and not sent. Output devices still
 	/// get everything. From any thread. Give <see cref="ProfileRunOptions.Pause"/> too, so that it takes effect at once.
 	/// </summary>

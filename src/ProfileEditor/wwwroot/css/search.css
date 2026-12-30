@@ -33,10 +33,10 @@
 .ss .search-field { padding: 8px; }
 .ss .search-field .f { height: 30px; font-size: 14px; }
 .ss .search-list { height: 392px; overflow-y: auto; border-top: 1px solid var(--line); position: relative; }
-.ss .search-list .row { height: 28px; grid-template-columns: minmax(0, 1fr) minmax(0, auto) 84px; }
+.ss .search-list .row { height: 28px; grid-template-columns: 52px minmax(0, 1fr) minmax(0, auto) 84px; }
 .ss .search-list p, .ss .history-list p { margin: 0; padding: 8px 10px; }
 .ss .search-keys { margin-left: 10px; padding: 0 5px; border: 1px solid var(--line); border-radius: 3px; }
-.ss .search-head { padding: 5px 10px 3px; background: var(--bg); border-bottom: 1px solid var(--line); }
+.ss .search-head { height: 27px; padding: 5px 10px 3px; background: var(--bg); border-bottom: 1px solid var(--line); }
 .ss .search-off { cursor: default; }
 .ss .search-off > .nm:first-child { opacity: .55; }
 .ss .search-new { color: var(--ac); }

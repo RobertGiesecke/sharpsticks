@@ -11,12 +11,12 @@ namespace SharpSticks.Tests;
 /// real SDK, and runs a profile in the result. The devices are made up, so nothing of this PC is opened.
 /// </summary>
 /// <remarks>
-/// It takes minutes and downloads packages, so it only runs if SHARPSTICKS_TEST_HOST is 1. It sets
-/// NUGET_PACKAGES for the whole process: run it alone.
+/// It takes minutes and downloads packages, so it only runs if SHARPSTICKS_TEST_HOST is 1.
 /// </remarks>
-public sealed class RealHostTests(ITestOutputHelper log) : IDisposable
+[Collection(nameof(RealBuildCollection))]
+public sealed class RealHostTests(ITestOutputHelper log, RealHostPackages shared) : IDisposable
 {
-	private const string Version = "0.0.1-hosttest";
+	private const string Version = RealHostPackages.Version;
 	private const string OutputVariable = "SHARPSTICKS_TEST_OUTPUT";
 	private static readonly TimeSpan _Patience = FromMinutes(6);
 
@@ -24,6 +24,8 @@ public sealed class RealHostTests(ITestOutputHelper log) : IDisposable
 	private readonly string _Home = Path.Combine(Path.GetTempPath(), $"sharpsticks host ü {Guid.NewGuid():N}"[..30]);
 
 	private string CustomRoot => Path.Combine(_Home, "custom");
+
+	// For the user's packages. Their next version comes from what these folders have, so no other test may use them.
 	private string PackageFolder => Path.Combine(_Home, "packages");
 	private string NuGetCache => Path.Combine(_Home, "nuget");
 	private PackageFiles Packages => new(PackageFolder, NuGetCache);
@@ -31,13 +33,8 @@ public sealed class RealHostTests(ITestOutputHelper log) : IDisposable
 	private const string GlobalId = "Globals.Extensions";
 	private const string SecondId = "Second.Extensions";
 
-	public void Dispose()
-	{
-		if (Directory.Exists(_Home))
-		{
-			Directory.Delete(_Home, recursive: true);
-		}
-	}
+	/// <summary>The programs of the test were only just ended.</summary>
+	public void Dispose() => TestFolder.Delete(_Home, Patience.Short);
 
 	/// <summary>The program that the app would start with real devices, but with an axis that stands at 0.7 and an output that is a file.</summary>
 	private const string Program =
@@ -120,11 +117,16 @@ public sealed class RealHostTests(ITestOutputHelper log) : IDisposable
 	{
 		Assert.SkipUnless(Environment.GetEnvironmentVariable("SHARPSTICKS_TEST_HOST") == "1", "Set SHARPSTICKS_TEST_HOST to 1 to build real programs.");
 		var output = Path.Combine(_Home, "output.txt");
+		await shared.PackAsync();
+		Directory.CreateDirectory(PackageFolder);
+		foreach (var package in Directory.EnumerateFiles(shared.Folder, "*.nupkg"))
+		{
+			File.Copy(package, Path.Combine(PackageFolder, Path.GetFileName(package)));
+		}
+
 		Environment.SetEnvironmentVariable("NUGET_PACKAGES", NuGetCache);
 		Environment.SetEnvironmentVariable(OutputVariable, output);
 		var processes = new ScriptProcessRunner();
-		var dotnet = processes.FindDotnet()!;
-		await PackAsync(processes, dotnet);
 
 		var custom = new CustomCode(CustomRoot, Version, static () => [], static (_, _) => { });
 		var folder = custom.Create(GlobalId).Folder;
@@ -264,10 +266,10 @@ public sealed class RealHostTests(ITestOutputHelper log) : IDisposable
 	public async Task AScript_IsImportedWithTheOtherLibrary_AndKeepsItsOwn()
 	{
 		Assert.SkipUnless(Environment.GetEnvironmentVariable("SHARPSTICKS_TEST_HOST") == "1", "Set SHARPSTICKS_TEST_HOST to 1 to build real programs.");
-		Environment.SetEnvironmentVariable("NUGET_PACKAGES", NuGetCache);
+		await shared.PackAsync();
+		Environment.SetEnvironmentVariable("NUGET_PACKAGES", shared.NuGetCache);
 		var processes = new ScriptProcessRunner();
 		var dotnet = processes.FindDotnet()!;
-		await PackAsync(processes, dotnet);
 
 		var folder = Directory.CreateDirectory(Path.Combine(_Home, "published")).FullName;
 		var name = $"fake-{Guid.NewGuid():N}"[..12];
@@ -300,7 +302,7 @@ public sealed class RealHostTests(ITestOutputHelper log) : IDisposable
 			}
 
 			""";
-		await File.WriteAllTextAsync(script, $"#:property RestoreAdditionalProjectSources={PackageFolder}\n{ScriptPackages.Line("SharpSticks.Editor", Version)}\n{code}");
+		await File.WriteAllTextAsync(script, $"#:property RestoreAdditionalProjectSources=\"{shared.Folder.Replace(@"\", @"\\")}\"\n{ScriptPackages.Line("SharpSticks.Editor", Version)}\n{code}");
 
 		// The user has built it, and everything of that build is the same after an import.
 		await RefusesAsync(dotnet, "run", script, "--", "export");
@@ -338,7 +340,7 @@ public sealed class RealHostTests(ITestOutputHelper log) : IDisposable
 		async Task ImportAsync()
 		{
 			var since = Stopwatch.GetTimestamp();
-			var text = await new ScriptImporter(processes, new(NuGetCache, Version) { FolderOf = Packages.FolderOf })
+			var text = await new ScriptImporter(processes, new(shared.NuGetCache, Version) { FolderOf = new PackageFiles(shared.Folder, shared.NuGetCache).FolderOf })
 				.ExportAsync(script, null, static (_, _) => { }, CancellationToken.None).WaitAsync(_Patience);
 			log.WriteLine($"An import: {Stopwatch.GetElapsedTime(since).TotalSeconds:0.0} s");
 			var document = ProfileJson.Parse(text);
@@ -720,35 +722,67 @@ public sealed class RealHostTests(ITestOutputHelper log) : IDisposable
 		async Task<ImmutableArray<double>> SweepAsync() => [..(await modifier.SweepAsync(-1, 1, 3, CancellationToken.None).WaitAsync(_Patience)).Select(static value => Math.Round(value, 6))];
 	}
 
-	/// <summary>All packages that a program or the user's code needs. None is started.</summary>
-	private async Task PackAsync(ScriptProcessRunner processes, string dotnet)
+	/// <summary>
+	/// The scripts among the examples, against the library as it is now, or an update would break the scripts that people have.
+	/// They are only built. A script is taken as it was committed: somebody can be at work on one.
+	/// </summary>
+	/// <remarks>Their generated names come from the devices of this PC. A script for a device that isn't connected can't be built, so the log only names it.</remarks>
+	[Fact]
+	public async Task TheExampleScripts_AreBuiltWithoutAWarning()
 	{
-		string[] projects =
-		[
-			"Shared", "InputSynthesis", "InputAbstractions", "OutputAbstractions", "Config", "Profiles", "Generators",
-			"InputSynthesis.Windows", "InputSynthesis.Linux", "LinuxNative", "LinuxInput", "LinuxOutput", "DirectInput", "VJoy",
-			"PlatformInput", "PlatformOutput", "PlatformDefaults", "Console", "Editor", "ScriptExport",
-		];
-		Directory.CreateDirectory(PackageFolder);
-		foreach (var name in projects)
-		{
-			var project = Path.Combine(RepositoryFolder.Path, "src", name, name + ".csproj");
-			if (name is "Console" or "Editor" or "ScriptExport")
-			{
-				// Its global usings come from a file that a build writes, for the next one. A new checkout doesn't have it, and another one can have an old one.
-				await RunAsync(name, "msbuild", project, "-restore", "-t:GenerateBuildTransitiveProps", "-p:TargetFramework=net11.0", "-p:BuildProjectReferences=false",
-					"-p:Configuration=Release", "-nologo", "-v:q", "-tl:off", "-nodeReuse:false", $"-p:ArtifactsPath={Path.Combine(_Home, "artifacts")}");
-			}
+		Assert.SkipUnless(Environment.GetEnvironmentVariable("SHARPSTICKS_TEST_HOST") == "1", "Set SHARPSTICKS_TEST_HOST to 1 to build real programs.");
+		await shared.PackAsync();
+		Environment.SetEnvironmentVariable("NUGET_PACKAGES", shared.NuGetCache);
+		var processes = new ScriptProcessRunner();
+		var dotnet = processes.FindDotnet()!;
 
-			// One at a time: the two frameworks of a project write the same props file.
-			await RunAsync(name, "pack", project, "-c", "Release", "--nologo", "-v:q", "-tl:off", "-nodeReuse:false", "-m:1",
-				"-p:UseSharedCompilation=false", $"-p:MinVerVersionOverride={Version}", "--artifacts-path", Path.Combine(_Home, "artifacts"), "-o", PackageFolder);
+		var scripts = await GitAsync("ls-files", "examples/*.cs");
+		Assert.NotEmpty(scripts);
+		var complaints = new string?[scripts.Length];
+		var isChecked = new bool[scripts.Length];
+		// The first one alone: it fills NuGet's folder, and the others don't all unpack the same.
+		await BuildAsync(0);
+		await Parallel.ForEachAsync(Enumerable.Range(1, scripts.Length - 1), new ParallelOptions { MaxDegreeOfParallelism = 3 }, async (index, _) => await BuildAsync(index));
+		Assert.True(complaints.All(static complaint => complaint is null), string.Join("\n\n", complaints.OfType<string>()));
+		Assert.Contains(true, isChecked);
+
+		async Task BuildAsync(int index)
+		{
+			var script = scripts[index];
+			var lines = (await GitAsync("show", $"HEAD:{script}")).Select(static line =>
+				line.StartsWith("#:package SharpSticks.", StringComparison.Ordinal) ? $"{line[..line.IndexOf('@')]}@{Version}"
+				: line.StartsWith("#:project ", StringComparison.Ordinal) ? $"#:package SharpSticks.{Path.GetFileNameWithoutExtension(line)}@{Version}"
+				: line).ToList();
+			// Behind a first line for the shell, which has to stay the first one. A value in quotes has escapes, as in C#.
+			lines.Insert(lines[0].StartsWith("#!", StringComparison.Ordinal) ? 1 : 0, $"#:property RestoreAdditionalProjectSources=\"{shared.Folder.Replace(@"\", @"\\")}\"");
+			var folder = Directory.CreateDirectory(Path.Combine(_Home, Path.GetFileNameWithoutExtension(script))).FullName;
+			var file = Path.Combine(folder, Path.GetFileName(script));
+			await File.WriteAllLinesAsync(file, lines);
+
+			var since = Stopwatch.GetTimestamp();
+			// Without -nodeReuse, which makes the SDK take the script for a project file. The runner's environment says the same.
+			var result = await processes.RunAsync(new() { File = dotnet, Folder = folder, Timeout = _Patience, Arguments = ["build", file, "-v:q", "-tl:off"] }, CancellationToken.None);
+			log.WriteLine($"{script}: {Stopwatch.GetElapsedTime(since).TotalSeconds:0.0} s, exit code {result.ExitCode}");
+			var said = result.Output.Concat(result.Errors).Where(static line => line.Contains("warning ") || line.Contains("error")).Distinct().ToArray();
+			if (said.FirstOrDefault(static line => line.Contains("error CS0117: 'Devices.DeviceNames'")) is { } missing)
+			{
+				log.WriteLine($"{script} was not checked, because its device is not connected: {missing}");
+			}
+			else if (said.Length > 0 || result.ExitCode != 0)
+			{
+				complaints[index] = $"{script}:\n{string.Join("\n", said.Length > 0 ? said : [..result.Output.TakeLast(15), ..result.Errors.TakeLast(15)])}";
+			}
+			else
+			{
+				isChecked[index] = true;
+			}
 		}
 
-		async Task RunAsync(string name, params ImmutableArray<string> arguments)
+		async Task<ImmutableArray<string>> GitAsync(params ImmutableArray<string> arguments)
 		{
-			var result = await processes.RunAsync(new() { File = dotnet, Folder = RepositoryFolder.Path, Timeout = _Patience, Arguments = arguments }, CancellationToken.None);
-			Assert.True(result.ExitCode == 0, name + Environment.NewLine + string.Join(Environment.NewLine, result.Output.TakeLast(15)));
+			var result = await processes.RunAsync(new() { File = "git", Folder = RepositoryFolder.Path, Timeout = _Patience, Arguments = arguments }, CancellationToken.None);
+			Assert.True(result.ExitCode == 0, string.Join(Environment.NewLine, result.Errors));
+			return result.Output;
 		}
 	}
 }

@@ -24,6 +24,9 @@ public sealed record BranchState(ProfileDocument Start, ProfileDocument Theirs, 
 /// <param name="IsConflict">It was also changed here, so the user has to decide.</param>
 public sealed record MergeItem(ChangedItem Item, bool IsConflict)
 {
+	/// <summary>The conflict is that it was removed here. <see cref="Item"/> then says what the other branch did with it, and taking that over brings it back.</summary>
+	public bool IsRemovedHere { get; init; }
+
 	/// <summary>The output that a new route there and a new route here both write. That is no conflict, but may not be meant.</summary>
 	public string? SharedOutput { get; init; }
 }
@@ -50,7 +53,15 @@ public static class BranchMerge
 			items = [..VersionChanges.Compare(work, other.Start, other.Theirs).Where(item => keys.Contains(item.Key))];
 		}
 
-		return [..items.Select(item => new MergeItem(item, conflicts.Contains(item.Key)) { SharedOutput = SharedOutput(work.Document, other, item) })];
+		// From what is here, an item that is gone would look like a new one.
+		var gone = conflicts.Where(key => key.Id.Length > 0 && ProfileDiff.Value(work.Document, [key.Part, key.Id]) is null && ProfileDiff.Value(other.Start, [key.Part, key.Id]) is not null).ToHashSet();
+		var theirs = gone.Count == 0 ? null : VersionChanges.Compare(work, other.Start, other.Theirs).Where(item => gone.Contains(item.Key)).ToDictionary(static item => item.Key);
+		return
+		[
+			..items.Select(item => theirs?.GetValueOrDefault(item.Key) is { } done
+				? new MergeItem(done, true) { IsRemovedHere = true }
+				: new(item, conflicts.Contains(item.Key)) { SharedOutput = SharedOutput(work.Document, other, item) }),
+		];
 	}
 
 	private static string? SharedOutput(ProfileDocument ours, BranchState other, ChangedItem item)

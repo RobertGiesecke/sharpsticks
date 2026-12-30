@@ -177,6 +177,41 @@ public sealed class CustomBuildPackageTests : CustomBuildTestBase
 		Assert.Equal("package.missing", gone.Problems[0].Code);
 	}
 
+	[Theory]
+	[InlineData("NU1101: Unable to find package My.Extension. No packages exist with this id in source(s): nuget.org")]
+	[InlineData("NU1102: Unable to find package My.Extension with version (= 1.0.2)")]
+	public async Task APackageThatIsNowhere_IsNamedWithItsVersion(string error)
+	{
+		new ProfileStore(new(ProfileFolder), static () => null).Create("Imported", ProfileJson.Write(With(Pinned("1.0.2", "My.Extension")).Document with { Id = "imported" }));
+		using var session = Session();
+		Assert.Equal(("My.Extension", "1.0.2", "agree"), Listed());
+
+		_Builds.Agree([Pinned("1.0.2", "My.Extension")]);
+		_Sdk.Error = $"x.csproj : error {error}";
+		await Fails(Built(With(Pinned("1.0.2", "My.Extension"))));
+
+		Assert.Equal(("My.Extension", "1.0.2", "failed"), Listed());
+		Assert.Equal("My.Extension 1.0.2 is neither on this PC nor on nuget.org.", Rows(session, "imported")[0].GetProperty("errors")[0].GetProperty("message").GetString());
+
+		// What another package needs is something else.
+		_Sdk.Error = "x.csproj : error NU1101: Unable to find package My.Extension.Core. No packages exist with this id in source(s): nuget.org";
+		_Builds.Agree([Pinned("1.0.3", "My.Extension")]);
+		await Fails(Built(With(Pinned("1.0.3", "My.Extension"))));
+		Assert.Equal("NU1101", _Builds.Get(With(Pinned("1.0.3", "My.Extension"))).Errors[0].Code);
+
+		(string?, string?, string?) Listed() => Rows(session, "imported")[0] is var row
+			? (row.GetProperty("package").GetString(), row.GetProperty("version").GetString(), row.GetProperty("state").GetString()) : default;
+	}
+
+	[Fact]
+	public void ADebugVersionOfAnotherPc_IsMissingAtOnce()
+	{
+		var state = _Builds.Get(With(Pinned("1.0.0-debug.3", "My.Extension")));
+
+		Assert.Empty(state.PackagesToAgree);
+		Assert.Equal(("package.missing", "My.Extension 1.0.0-debug.3 is not on this PC."), (state.Errors[0].Code, state.Errors[0].Message));
+	}
+
 	[Fact]
 	public async Task TwoPackages_AreOneProgram()
 	{
@@ -580,14 +615,206 @@ public sealed class CustomBuildPackageTests : CustomBuildTestBase
 		Pack(file, "Contoso.Smooth", "1.2.0", "other content");
 		Assert.Equal("package.exists", Code(Extension(session, "addFile", $$""" "scope": "profile", "path": {{JsonSerializer.Serialize(file)}} """)));
 		Assert.Equal(CustomBuildReport.FailedCode, (await Fails(Built(With(Pinned("1.2.0", "Contoso.Smooth"))))).Problems[0].Code);
+	}
 
-		static void Pack(string path, string id, string version, string about = "")
+	private static void Pack(string path, string id, string version, string about = "")
+	{
+		File.Delete(path);
+		using var zip = System.IO.Compression.ZipFile.Open(path, System.IO.Compression.ZipArchiveMode.Create);
+		using var writer = new StreamWriter(zip.CreateEntry("a.nuspec").Open());
+		writer.Write($"<package xmlns=\"http://schemas.microsoft.com/packaging/2013/05/nuspec.xsd\"><metadata><id>{id}</id><version>{version}</version><description>{about}</description></metadata></package>");
+	}
+
+	// ---- The end of the app -----------------------------------------------------------------------
+
+	[Fact]
+	public async Task AfterTheEnd_NothingIsBuilt()
+	{
+		_Custom.Create(OwnId);
+		var pinned = With(Pinned("1.0.2", Missing));
+		_Builds.Agree([Pinned("1.0.2", Missing)]);
+
+		_Builds.Dispose();
+
+		Assert.Contains("SharpSticks ended.", (await Fails(Built(With(Follows())))).Message);
+		Assert.Contains("SharpSticks ended.", (await Fails(Newest())).Message);
+		Assert.Contains("SharpSticks ended.", (await Fails(Built(pinned))).Message);
+		Assert.Empty(_Builds.RunningBuilds());
+		Assert.Empty(_Sdk.Commands);
+		Assert.False(Directory.Exists(Path.Combine(Cache, "work")));
+	}
+
+	[Fact]
+	public async Task AtTheEnd_ABuildThatWaitsForAnother_DoesNotStart()
+	{
+		_Custom.Create(OwnId);
+		_Builds.Agree([Pinned("1.0.2", Missing)]);
+		using var begun = new ManualResetEventSlim();
+		using var gate = new ManualResetEventSlim();
+		_Sdk.OnBuild = () =>
 		{
-			File.Delete(path);
-			using var zip = System.IO.Compression.ZipFile.Open(path, System.IO.Compression.ZipArchiveMode.Create);
-			using var writer = new StreamWriter(zip.CreateEntry("a.nuspec").Open());
-			writer.Write($"<package xmlns=\"http://schemas.microsoft.com/packaging/2013/05/nuspec.xsd\"><metadata><id>{id}</id><version>{version}</version><description>{about}</description></metadata></package>");
+			begun.Set();
+			gate.Wait(_Patience);
+		};
+		_Builds.Get(With(Follows()));
+		Assert.True(begun.Wait(_Patience));
+		_Builds.Get(With(Pinned("1.0.2", Missing)));
+
+		_Builds.Dispose();
+		var running = _Builds.RunningBuilds();
+		gate.Set();
+		await Task.WhenAll(running).WaitAsync(_Patience);
+
+		Assert.Equal(2, running.Length);
+		Assert.Empty(_Builds.RunningBuilds());
+		Assert.DoesNotContain(_Sdk.Commands, static command => command.Arguments[1] == HostProject.ProjectFile);
+	}
+
+	private const string Missing = "My.Extension";
+
+	/// <summary>A profile from somebody else that needs a package which is nowhere.</summary>
+	private async Task<EditorSession> ImportedAsync(PackageDto package)
+	{
+		new ProfileStore(new(ProfileFolder), static () => null).Create("Imported", ProfileJson.Write(With(package).Document with { Id = "imported" }));
+		var session = Session();
+		_Builds.Agree([package with { Follow = false }]);
+		_Sdk.Error = $"x.csproj : error NU1101: Unable to find package {Missing}. No packages exist with this id in source(s): nuget.org";
+		await Fails(Built(With(package)));
+		Assert.Equal("failed", State(session));
+		return session;
+	}
+
+	private static string? State(EditorSession session) => Rows(session, "imported")[0].GetProperty("state").GetString();
+
+	private string PackMissing(string version, string id = Missing)
+	{
+		var file = Path.Combine(_Home, "download.nupkg");
+		Pack(file, id, version);
+		return $""" "package": "{Missing}", "path": {JsonSerializer.Serialize(file)} """;
+	}
+
+	private string[] Taken => Directory.Exists(PackageFolder) ? [..Directory.EnumerateFiles(PackageFolder).Select(static file => Path.GetFileName(file))] : [];
+
+	[Fact]
+	public async Task TheFileOfAMissingPackage_IsAllThatItTakes()
+	{
+		using var session = await ImportedAsync(Pinned("1.0.2", Missing));
+		var file = PackMissing("1.0.2");
+		var check = Done(Extension(session, "checkFile", file, "imported"));
+		Assert.Equal((null, "1.0.2", true), (check.GetProperty("problem").GetString(), check.GetProperty("version").GetString(), check.GetProperty("isListed").GetBoolean()));
+		Assert.Empty(Taken);
+
+		_Sdk.Error = null;
+		Done(Extension(session, "addFile", $"""{file}, "version": "1.0.2" """, "imported"));
+
+		Assert.Equal(["My.Extension.1.0.2.nupkg"], Taken);
+		await Until(() => State(session) == "ok");
+		Assert.Equal("My.Extension profile pinned 1.0.2", Row(session, "imported"));
+	}
+
+	[Fact]
+	public async Task AnotherVersionOfAMissingPackage_IsTaken_OnlyIfTheUserHasSeenIt()
+	{
+		using var session = await ImportedAsync(Pinned("1.0.2", Missing));
+		var file = PackMissing("1.0.3");
+		var check = Done(Extension(session, "checkFile", file, "imported"));
+		Assert.Equal((null, "1.0.3", false), (check.GetProperty("problem").GetString(), check.GetProperty("version").GetString(), check.GetProperty("isListed").GetBoolean()));
+		Assert.Equal("package.version", Code(Extension(session, "addFile", $"""{file}, "version": "1.0.2" """, "imported")));
+		Assert.Equal("package.version", Code(Extension(session, "addFile", file, "imported")));
+		Assert.Empty(Taken);
+		Assert.Equal("My.Extension profile pinned 1.0.2", Row(session, "imported"));
+
+		Done(Extension(session, "addFile", $"""{file}, "version": "1.0.3" """, "imported"));
+
+		Assert.Equal(["My.Extension.1.0.3.nupkg"], Taken);
+		// Nobody has allowed this one yet.
+		Assert.Equal(("My.Extension profile pinned 1.0.3", "agree"), (Row(session, "imported"), State(session)));
+	}
+
+	[Fact]
+	public async Task AnotherPackage_IsNotTakenForAMissingOne()
+	{
+		using var session = await ImportedAsync(Pinned("1.0.2", Missing));
+		var file = PackMissing("3.0.0", "Other.Tools");
+
+		Assert.Equal("This is Other.Tools 3.0.0, not My.Extension.", Done(Extension(session, "checkFile", file, "imported")).GetProperty("problem").GetString());
+		Assert.Equal("package.other", Code(Extension(session, "addFile", $"""{file}, "version": "3.0.0" """, "imported")));
+		Assert.Equal("Choose a .nupkg file on this PC.", Done(Extension(session, "checkFile", $""" "package": "{Missing}", "path": "C:\\a.zip" """, "imported")).GetProperty("problem").GetString());
+		Assert.Equal("extension.unknown", Code(Extension(session, "checkFile", file.Replace(Missing, "Not.Listed"), "imported")));
+
+		Assert.Empty(Taken);
+		Assert.Equal(("My.Extension profile pinned 1.0.2", "failed"), (Row(session, "imported"), State(session)));
+	}
+
+	/// <summary>The page has sent the content of the file, because the browser doesn't say where that is.</summary>
+	[Fact]
+	public async Task AFileThatThePageHasSent_IsCheckedAsOneWithAPath()
+	{
+		using var session = await ImportedAsync(Pinned("1.0.2", Missing));
+		var sent = Sent;
+		var (other, right, text) = (await SendAsync("Other.Tools", "3.0.0"), await SendAsync(Missing, "1.0.2"), await sent.SaveAsync(new MemoryStream("no package"u8.ToArray()), 10));
+
+		Assert.Equal("This is Other.Tools 3.0.0, not My.Extension.", Check(other).GetProperty("problem").GetString());
+		// By the name that the user knows, and only its last part.
+		Assert.Equal("“smooth.nupkg” is not a package, or it is damaged.", Check(text, """, "name": "C:\\Users\\smooth.nupkg" """).GetProperty("problem").GetString());
+		Assert.Equal("SharpSticks doesn’t have this file any more. Choose it again.", Check("0123456789abcdef0123456789abcdef").GetProperty("problem").GetString());
+		Assert.Equal("package.other", Code(Extension(session, "addFile", $""" "package": "{Missing}", "sent": "{other}", "version": "3.0.0" """, "imported")));
+		Assert.Equal("package.version", Code(Extension(session, "addFile", $""" "package": "{Missing}", "sent": "{right}", "version": "3.0.0" """, "imported")));
+		Assert.Empty(Taken);
+
+		// Which one it is, for the question who can use it.
+		var found = Done(Extension(session, "checkFile", $""" "sent": "{other}" """, "imported"));
+		Assert.Equal((null, "Other.Tools", "3.0.0"), (found.GetProperty("problem").GetString(), found.GetProperty("package").GetString(), found.GetProperty("version").GetString()));
+
+		_Sdk.Error = null;
+		Done(Extension(session, "addFile", $""" "package": "{Missing}", "sent": "{right}", "version": "1.0.2" """, "imported"));
+		Done(Extension(session, "addFile", $""" "scope": "profile", "sent": "{other}" """, "imported"));
+
+		// Their names are from what is in them, and what was sent is gone.
+		Assert.Equal(["My.Extension.1.0.2.nupkg", "Other.Tools.3.0.0.nupkg"], Taken.Order());
+		Assert.Null(sent.Find(right));
+		Assert.Null(sent.Find(other));
+		Assert.Equal("package.sent", Code(Extension(session, "addFile", $""" "scope": "profile", "sent": "{other}" """, "imported")));
+
+		JsonElement Check(string name, string more = "") => Done(Extension(session, "checkFile", $""" "package": "{Missing}", "sent": "{name}"{more} """, "imported"));
+
+		async Task<string> SendAsync(string id, string version)
+		{
+			PackMissing(version, id);
+			await using var file = File.OpenRead(Path.Combine(_Home, "download.nupkg"));
+			return await sent.SaveAsync(file, file.Length);
 		}
+	}
+
+	[Theory]
+	[InlineData("no package", "“smooth.nupkg” is not a package, or it is damaged.")]
+	[InlineData("", "“smooth.nupkg” is not a package, or it is damaged.")]
+	[InlineData(null, "There is no “smooth.nupkg” in this folder.")]
+	public async Task AFileThatCannotBeRead_IsNamed_WithoutTheWordsOfDotnet(string? content, string expected)
+	{
+		using var session = await ImportedAsync(Pinned("1.0.2", Missing));
+		var path = Path.Combine(_Home, "smooth.nupkg");
+		if (content is not null)
+		{
+			await File.WriteAllTextAsync(path, content, TestContext.Current.CancellationToken);
+		}
+
+		var file = $""" "package": "{Missing}", "path": {JsonSerializer.Serialize(path)} """;
+		Assert.Equal(expected, Done(Extension(session, "checkFile", file, "imported")).GetProperty("problem").GetString());
+		Assert.Equal("package.file", Code(Extension(session, "addFile", $"""{file}, "version": "1.0.2" """, "imported")));
+	}
+
+	/// <summary>It can't follow code that isn't here.</summary>
+	[Fact]
+	public void ADebugVersionOfAnotherPc_CanComeAsAFile()
+	{
+		new ProfileStore(new(ProfileFolder), static () => null).Create("Imported", ProfileJson.Write(With(Follows("1.0.0-debug.3", Missing)).Document with { Id = "imported" }));
+		using var session = Session();
+		Assert.Equal("failed", State(session));
+
+		Done(Extension(session, "addFile", $"""{PackMissing("1.0.0-debug.3")}, "version": "1.0.0-debug.3" """, "imported"));
+
+		Assert.Equal(("My.Extension profile pinned 1.0.0-debug.3", "agree"), (Row(session, "imported"), State(session)));
 	}
 
 	[Fact]

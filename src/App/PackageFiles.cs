@@ -133,9 +133,11 @@ internal sealed class PackageFiles(string folder, string nugetCache)
 		File.Move(file, Path.Combine(isDebug ? DebugFolder : folder, Path.GetFileName(file)));
 	}
 
-	/// <summary>Copies a file of the user.</summary>
-	/// <exception cref="ProfileException">It isn't a package, or can't be copied.</exception>
-	public LocalPackage AddFile(string path)
+	/// <summary>Which package a file of the user is.</summary>
+	/// <param name="path">Where it is.</param>
+	/// <param name="name">See <see cref="IExtensionPackages.ReadFile"/>.</param>
+	/// <exception cref="ProfileException">It isn't a package, or can't be read.</exception>
+	public static PackageDto ReadFile(string path, string? name = null)
 	{
 		// A path to another PC would send the user's name there.
 		if (!Path.IsPathFullyQualified(path) || path.StartsWith(@"\\", StringComparison.Ordinal) || path.StartsWith("//", StringComparison.Ordinal)
@@ -147,6 +149,24 @@ internal sealed class PackageFiles(string folder, string nugetCache)
 		try
 		{
 			var (id, version) = ReadName(path);
+			return new() { Id = id, Version = version };
+		}
+		catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidDataException or XmlException or NotSupportedException)
+		{
+			throw Unusable(exception, path, name, "opened");
+		}
+	}
+
+	/// <summary>Copies a file of the user.</summary>
+	/// <param name="path">Where it is.</param>
+	/// <param name="name">See <see cref="IExtensionPackages.ReadFile"/>.</param>
+	/// <exception cref="ProfileException">It isn't a package, or can't be copied.</exception>
+	public LocalPackage AddFile(string path, string? name = null)
+	{
+		var package = ReadFile(path, name);
+		try
+		{
+			var (id, version) = (package.Id, package.Version);
 			var target = Path.Combine(folder, NameOf(id, version));
 			EnsureFolders();
 			if (!string.Equals(Path.GetFullPath(path), target, StringComparison.OrdinalIgnoreCase))
@@ -166,10 +186,26 @@ internal sealed class PackageFiles(string folder, string nugetCache)
 
 			return new() { Id = id, Version = version, At = File.GetLastWriteTimeUtc(target) };
 		}
-		catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidDataException or XmlException)
+		catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
 		{
-			throw Failure("package.file", $"This package can’t be used: {exception.Message}");
+			throw Unusable(exception, path, name, "copied to your packages");
 		}
+	}
+
+	/// <summary>Says it in words for the user. Those of .NET are for the log.</summary>
+	private static ProfileException Unusable(Exception exception, string path, string? name, string done)
+	{
+		var shown = $"“{PackageText.Short(Path.GetFileName(name ?? path), 100)}”";
+		if (exception is FileNotFoundException or DirectoryNotFoundException)
+		{
+			// Asked while the user types the path, so it is nothing for the log.
+			return Failure("package.file", $"There is no {shown} in this folder.");
+		}
+
+		Console.Error.WriteLine($"Can't use the package {path}: {exception.Message}");
+		return Failure("package.file", exception is InvalidDataException or XmlException or NotSupportedException or EndOfStreamException
+			? $"{shown} is not a package, or it is damaged."
+			: $"{shown} can’t be {done}.");
 	}
 
 	/// <summary>What the package says about itself. Null if it isn't here or can't be read.</summary>

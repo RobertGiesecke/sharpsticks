@@ -7,7 +7,7 @@ namespace SharpSticks.ProfileEditor;
 /// <summary>What the page pretends about the controls a modifier reads, while it shows what the modifier does.</summary>
 /// <param name="Raw">Where an axis is, from -1 to 1 over its travel.</param>
 /// <param name="IsHeld">Whether a button counts as held.</param>
-public sealed record StageInputs(Func<DeviceAxisSourceDto, double> Raw, Func<ButtonSourceDto, bool> IsHeld)
+public sealed record StageInputs(Func<AxisSourceDto, double> Raw, Func<ButtonSourceDto, bool> IsHeld)
 {
 	public static readonly StageInputs AtRest = new(static _ => 0.0, static _ => false);
 }

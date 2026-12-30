@@ -329,6 +329,7 @@ public sealed class CustomTypesGenerator : IIncrementalGenerator
 		}
 
 		Text("Device", setting.Device);
+		Text("Holds", setting.Holds);
 		Text("Label", setting.Label);
 		Text("Description", setting.Description);
 		return $"new() {{ {string.Join(", ", parts)} }}";

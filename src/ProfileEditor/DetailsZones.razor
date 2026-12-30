@@ -26,7 +26,7 @@
 		}
 	</svg>
 	<PickerZones Work="Work" Route="Route" Text="Text" ReadOnly="ReadOnly" Source="Source" Value="Value"/>
-	<LiveSwitch RouteId="@Route.Id" Preview="LivePreview.For(Work, Route, Values)"/>
+	<LiveSwitch RouteId="@Route.Id" Preview="LivePreview.For(Work, Route, Values)" ShowsIdle="true"/>
 </div>
 
 @code {
@@ -124,7 +124,7 @@
 				Drag(zoneId, isEnd, Math.Round(_Value, args.ShiftKey ? 3 : 2));
 			}
 		}
-		else if (Values?.Of(Route.Id) is not { IsLive: true } && LiveZones.Value(Values, _Axis, Source) is null)
+		else if (Values?.Of(Route.Id) is not { HasInput: true } && LiveZones.Value(Values, _Axis, Source) is null)
 		{
 			await OnInput.InvokeAsync(Math.Round(strip.ValueAt((args.ClientX - place.Left) * scale), 2));
 		}

@@ -54,18 +54,21 @@ internal static partial class CustomCommand
 		try
 		{
 			// Read first: nothing is created for a file that isn't a profile.
-			var profile = profilePath is null ? null : ProfileJson.Parse(File.ReadAllText(profilePath));
+			if (profilePath is not null)
+			{
+				ProfileJson.Parse(SafeRead.Text(profilePath));
+			}
+
 			var solution = custom.Solutions().FirstOrDefault(solution => !solution.IsOld && IsSame(solution.Id, id)) ?? custom.Create(id);
 			var package = new PackageDto { Id = solution.Id, Version = file.Read().Source(solution.Id).Version ?? PackageDto.NothingBuilt, Follow = true };
+			if (profilePath is not null)
+			{
+				AddTo(profilePath, package, solution.Folder);
+			}
+
 			if (isGlobal)
 			{
 				file.Update(record => HasPackage(record.Global, id) ? record : record with { Global = record.Global.Add(package) });
-			}
-
-			ImmutableArray<PackageDto> packages = [..profile?.Packages ?? []];
-			if (profile is not null && !HasPackage(packages, id))
-			{
-				SafeWrite.Replace(profilePath!, ProfileJson.Write(profile with { Packages = packages.Add(package) }) + "\n");
 			}
 
 			output.WriteLine(solution.Folder);
@@ -75,6 +78,25 @@ internal static partial class CustomCommand
 		{
 			errors.WriteLine(exception.Message);
 			return 1;
+		}
+	}
+
+	/// <summary>To create the code takes a moment, and the app can save an edit of the profile in it. So the package goes into what is there now.</summary>
+	/// <exception cref="IOException">It can't. The profile is as it was.</exception>
+	private static void AddTo(string profilePath, PackageDto package, string folder)
+	{
+		try
+		{
+			var profile = ProfileJson.Parse(SafeRead.Text(profilePath));
+			ImmutableArray<PackageDto> packages = [..profile.Packages ?? []];
+			if (!HasPackage(packages, package.Id))
+			{
+				SafeWrite.Replace(profilePath, ProfileJson.Write(profile with { Packages = packages.Add(package) }) + "\n");
+			}
+		}
+		catch (Exception exception) when (exception is ProfileException or IOException or UnauthorizedAccessException)
+		{
+			throw new IOException($"The code is in {folder}, but the profile wasn’t changed: {exception.Message}", exception);
 		}
 	}
 

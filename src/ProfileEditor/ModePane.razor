@@ -45,8 +45,7 @@
 	<div class="mode-setup" data-about="mode @ModeTree.Name(mode)">
 		<label class="mode-field"><span class="d">Name</span>
 			<input class="f" id="mode-name" data-menu="mode-rename" data-action="Rename mode…" data-why="Main keeps its name" title="The name of this mode. In the mode tree the key for it is F2. (F2)" disabled="@isMain" placeholder="@ModeTree.Name(mode)"
-			       value="@(isMain ? ModeTree.Name(mode) : mode.Name)" @oninput="args => Rename((string?)args.Value)" @onchange="EndRename"
-			       @onkeydown:stopPropagation="true"/>
+			       value="@(isMain ? ModeTree.Name(mode) : mode.Name)" @oninput="args => Rename((string?)args.Value)" @onchange="EndRename"/>
 		</label>
 		@if (!isMain)
 		{

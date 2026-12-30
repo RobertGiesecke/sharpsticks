@@ -1,11 +1,11 @@
 @* Where an end of a route physically is. A click chooses another one, if the kind of route has one that can change. *@
 @if (Page is not null)
 {
-	<PickerButton Id="@Id" Class="b origin nm" Title="@($"{End.Origin}. {Title}")" Disabled="ReadOnly" Page="Page" Of="End" Action="@Action" Menu="@Menu" MenuPart="@End.Name">@(End.Name == RouteText.NoOutput ? "Choose an output" : End.Origin == End.Name ? "Choose another" : End.Origin)</PickerButton>
+	<PickerButton Id="@Id" Class="b origin nm" Title="@($"{End.Origin}. {Title}")" Disabled="ReadOnly" Page="Page" Of="End" Action="@Action" Menu="@Menu" MenuPart="@End.Name">@Text(End.Name == RouteText.NoOutput ? "Choose an output" : "Choose another")</PickerButton>
 }
 else
 {
-	<span class="origin nm" id="@Id" title="@End.Origin" @attributes="Cards?.On(Id, End, CardOn.Text, End.Origin)">@(End.Origin == End.Name ? null : End.Origin)</span>
+	<span class="origin nm" id="@Id" title="@End.Origin" @attributes="Cards?.On(Id, End, CardOn.Text, End.Origin)">@Text(null)</span>
 }
 
 @code {
@@ -25,4 +25,12 @@ else
 
 	[Parameter] public string? Title { get; set; }
 	[Parameter] public bool ReadOnly { get; set; }
+
+	/// <summary>Without room for all of it, the device is left out, see details.css. Its card has it.</summary>
+	/// <param name="other">What it says where the name is the whole origin.</param>
+	private RenderFragment Text(string? other) =>
+		End.Origin == End.Name || End.Name == RouteText.NoOutput ? @<text>@other</text>
+		: End.DeviceLength is var length and > 0
+			? @<span class="origin-text" style="@($"--need:{Math.Ceiling(TextWidth.Of(End.Origin)).ToString(CultureInfo.InvariantCulture)}px")"><span>@End.Origin[..length]</span>@End.Origin[length..]</span>
+		: @<text>@End.Origin</text>;
 }

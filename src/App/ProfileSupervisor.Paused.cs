@@ -121,7 +121,7 @@ internal sealed partial class ProfileSupervisor
 		lock (_KeptGate)
 		{
 			process.IsGone = true;
-			if (process.HasRun && !process.ReleasedEverything)
+			if (process.HasRun && !process.ReleasedEverything && ReleaseButtons is not null)
 			{
 				// It has ended without a word.
 				_Left = _Left.Union(process.Held);
@@ -143,7 +143,8 @@ internal sealed partial class ProfileSupervisor
 	/// paused, it stays so. This can be tried again; a process is only started for that if it has none. Null in every other case,
 	/// also if it failed as <see cref="Failed"/> says.
 	/// </returns>
-	public Task<string?> PauseAndSwitchToAsync(ProfileEntry entry, RunSteering steering) => SwitchAsync(entry, steering, keepsCurrent: true);
+	public Task<string?> PauseAndSwitchToAsync(ProfileEntry entry, RunSteering steering) =>
+		SwitchAsync(entry, steering, keepsCurrent: true, Interlocked.Increment(ref _LastRequest), tried: []);
 
 	public bool IsPaused(ProfileEntry entry) => FindKept(entry) is not null;
 
@@ -167,6 +168,11 @@ internal sealed partial class ProfileSupervisor
 	/// <summary>What the editor says about a paused profile. Nothing special for any other one.</summary>
 	public PausedDetails DetailsOf(ProfileEntry entry)
 	{
+		if (_Current is { Steering.IsPaused: true } last && last.Entry.IsSameAs(entry))
+		{
+			return new(null, null, false, ModeOf(last.Document, last.Handover));
+		}
+
 		if (FindKept(entry) is not { } kept)
 		{
 			return default;
@@ -182,9 +188,15 @@ internal sealed partial class ProfileSupervisor
 	/// <summary>The mode in which a profile goes on: the one that it was in, or the nearest one below that is still there.</summary>
 	private static string? ModeOf(ProfileDocument document, string? handover)
 	{
-		if (RunnerMessage.ToHandover(handover) is not { Layers: { IsDefaultOrEmpty: false } layers })
+		if (RunnerMessage.ToHandover(handover) is not { } known)
 		{
 			return null;
+		}
+
+		if (known.Layers is not { IsDefaultOrEmpty: false } layers)
+		{
+			// It was paused before its first frame, and begins when it goes on.
+			return LayerDto.MainId;
 		}
 
 		return layers.LastOrDefault(id => (document.Layers ?? []).Any(layer => ProfileIds.Comparer.Equals(layer.Id, id))) ?? LayerDto.MainId;
@@ -240,10 +252,14 @@ internal sealed partial class ProfileSupervisor
 
 	private volatile bool _HasEnded;
 
+	/// <summary>Completes with that, for whoever waits for a process that is starting.</summary>
+	private readonly TaskCompletionSource _EndAsked = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
 	/// <summary>Stops every profile for good: what was asked for before and waits for its turn doesn't start anymore either.</summary>
 	public async Task EndAsync()
 	{
 		_HasEnded = true;
+		_EndAsked.TrySetResult();
 		await StopAllAsync().ConfigureAwait(false);
 		await CleaningOf(null).ConfigureAwait(false);
 	}
@@ -253,12 +269,13 @@ internal sealed partial class ProfileSupervisor
 		if (kept.Process is { } process)
 		{
 			process.StopRequested = true;
-			await EndAsync(process, _StopTimeout).ConfigureAwait(false);
+			await EndAsync(process, StopTimeout).ConfigureAwait(false);
 			return;
 		}
 
 		Forget(kept.Entry);
 		Changed?.Invoke();
+		RestartWatcher(kept.Document.Id);
 	}
 
 	/// <summary>Makes sure that nobody else sends, and that nobody else has one of these output devices.</summary>
@@ -296,7 +313,7 @@ internal sealed partial class ProfileSupervisor
 		process.StopRequested = true;
 		var hasLostState = !hasAnswered && process.Handover is null && !(process.Mode is { } mode && ProfileIds.IsMain(mode));
 		Keep(new(process.Entry, process.Document) { Handover = process.Handover, HasLostState = hasLostState }, insteadOf: process);
-		if (await EndAsync(process, hasAnswered ? _StopTimeout : TimeSpan.Zero).ConfigureAwait(false) && !hasAnswered)
+		if (await EndAsync(process, hasAnswered ? StopTimeout : TimeSpan.Zero).ConfigureAwait(false) && !hasAnswered)
 		{
 			Tell(process.Entry, WhyEnded(process.Entry.Name, process.Document, ids, process.Mode, keepsState: process.Handover is not null));
 		}
@@ -399,12 +416,12 @@ internal sealed partial class ProfileSupervisor
 	{
 		if (file is not null && process.FixedPart != FixedPart(entry, file.Profile, file.Host))
 		{
-			await EndForAnotherAsync(process, entry, file.Profile.Document, _StopTimeout).ConfigureAwait(false);
+			await EndForAnotherAsync(process, entry, file.Profile.Document, StopTimeout).ConfigureAwait(false);
 			return (GoingOn.Ended, null);
 		}
 
 		// With a new file it reads that first, and stays paused until then.
-		var hasNews = file is not null && process.FileState != FileState(entry, file.Profile);
+		var hasNews = file is not null && process.FileState != FileState(file.Profile);
 		if (await RegainAsync(process, process.Lent, hasNews || steering.IsPaused ? null : steering).ConfigureAwait(false) is not (GoingOn.Ready, _) and var refused)
 		{
 			return refused;
@@ -412,7 +429,7 @@ internal sealed partial class ProfileSupervisor
 
 		if (file is not null)
 		{
-			TakeFile(process, entry, file);
+			TakeFile(process, file);
 		}
 
 		Forget(entry);
@@ -430,29 +447,20 @@ internal sealed partial class ProfileSupervisor
 	}
 
 	/// <summary>Tells the process that its file has changed, if it has.</summary>
-	private static void TakeFile(RunningProfile process, ProfileEntry entry, FileNow file)
+	private static void TakeFile(RunningProfile process, FileNow file)
 	{
-		var state = FileState(entry, file.Profile);
+		var state = FileState(file.Profile);
 		if (process.FileState != state)
 		{
 			process.Take(file.Profile.Document, file.Host.Kinds, state);
 		}
 	}
 
-	/// <summary>Changes with everything that a process reads for its profile.</summary>
-	private static string FileState(ProfileEntry entry, LoadedProfile profile)
+	/// <summary>Changes with everything that a process reads for its profile, also with the devices of the library.</summary>
+	private static string FileState(LoadedProfile profile)
 	{
-		try
-		{
-			var folder = entry.DeviceFolder ?? Path.GetDirectoryName(Path.GetFullPath(entry.Path))!;
-			var text = SafeRead.Text(entry.Path) + (profile.Document.DeviceFile is { } devices ? '\0' + SafeRead.Text(Path.Combine(folder, devices)) : null);
-			return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
-		}
-		catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-		{
-			// Never the same as another one, so the process reads the file again.
-			return Guid.NewGuid().ToString();
-		}
+		var devices = new DeviceFileDocument { FormatVersion = 0, FileKind = DeviceFileDocument.DevicesFileKind, Devices = profile.Devices };
+		return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(ProfileJson.Write(profile.Document) + ProfileJson.Write(devices))));
 	}
 
 	private static ImmutableHashSet<uint> OutputIds(ProfileDocument document) => [..(document.Outputs?.Values ?? []).Select(static output => output.DeviceId)];

@@ -90,14 +90,18 @@ public sealed class RouteSimulation
 
 	/// <summary>A simulator of its own.</summary>
 	/// <param name="raw">Where each axis is that a modifier reads, from -1 to 1 over its travel.</param>
-	public AxisSimulator Open(Func<DeviceAxisSourceDto, double> raw)
+	public AxisSimulator Open(Func<AxisSourceDto, double> raw)
 	{
 		var simulator = _Route.Open();
 		foreach (var source in simulator.AxisSources)
 		{
 			if (source is AxisBinding binding && Alias(binding.DeviceId) is { } alias)
 			{
-				simulator.SetAxis(binding.DeviceId, binding.Axis, raw(new() { Device = alias, Axis = binding.Axis }));
+				simulator.SetAxis(binding.DeviceId, binding.Axis, raw(new DeviceAxisSourceDto { Device = alias, Axis = binding.Axis }));
+			}
+			else if (source is SimulatedAxis computed)
+			{
+				simulator.SetAxis(computed, AxisMath.Normalize(raw(computed.Source), ComputedInputs.AsDevice(_Document, computed.Source, _Kinds)));
 			}
 		}
 

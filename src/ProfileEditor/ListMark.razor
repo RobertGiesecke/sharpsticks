@@ -1,0 +1,35 @@
+@* One of the marks of a picker or of the search, see LiveMark. It goes on to another row when the list is scrolled. Its place is worked out in live.css. *@
+@if (Shown is { } shown)
+{
+	<span class="list-mark" style="@(string.Create(CultureInfo.InvariantCulture, $"--row:{Row};--heads:{Headings}"))">@Of(shown.Group, shown.Line, shown.IsOutput)</span>
+}
+
+@code {
+	private (MarkedControl? Shown, int Row, int Headings)? _Drawn;
+
+	/// <summary>Null for a row without one.</summary>
+	[Parameter, EditorRequired] public MarkedControl? Shown { get; set; }
+
+	/// <summary>Which row it is.</summary>
+	[Parameter, EditorRequired] public int Row { get; set; }
+
+	/// <summary>How many headings are above that.</summary>
+	[Parameter, EditorRequired] public int Headings { get; set; }
+
+	/// <summary>The mark of an input is where the device has it now. That of an output, and of an input that no device reports, comes from its route.</summary>
+	internal static RenderFragment Of(string? group, ControlLine line, bool isOutput)
+	{
+		if (!isOutput && group is not null && MarkedControl.IsReported(line))
+		{
+			return @<LiveInput Class="ctl-bar" Group="@group" Line="line"/>;
+		}
+
+		RenderFragment bar = @<LiveBar Class="ctl-bar" Route="line.Route" Group="@group" Control="@line.Origin" IsOutput="isOutput" IsButton="LiveMark.Of(line.Control)" Hat="line.End.Points"/>;
+		return isOutput || group is null ? bar : @<LiveInput Class="ctl-bar" Group="@group" Line="line">@bar</LiveInput>;
+	}
+
+	// Most of them stay where they are when the list is scrolled.
+	protected override bool ShouldRender() => _Drawn is not var (shown, row, headings) || !ReferenceEquals(shown, Shown) || (row, headings) != (Row, Headings);
+
+	protected override void OnAfterRender(bool firstRender) => _Drawn = (Shown, Row, Headings);
+}

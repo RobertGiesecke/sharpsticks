@@ -124,6 +124,24 @@ public sealed class LiveInputsPageTests
 		Assert.True(page.Has(Line));
 	}
 
+	/// <summary>A paused profile counts as running. The app says a reason once, so an Apply must not take it away.</summary>
+	[Fact]
+	public async Task Reason_StaysWithANewRevision_WhileTheProfileIsOpen()
+	{
+		var host = new EditorHost(Flight) { IsRunning = true }.With(Connected);
+		var (page, processes) = await OpenAsync(host);
+		await using var _ = page;
+		await ReportAsync(page, processes, new(WatchObstacleKind.Limit));
+		await page.ClickAsync("#tab-devices");
+		await page.ClickAsync("[data-device='device/right']");
+		await page.EnterAsync("#device-name", "One");
+		await page.UntilAsync(() => page.Text("#apply") == "Apply 1");
+		Assert.True(page.Has(Line));
+		await page.ClickAsync("#apply");
+		await page.UntilAsync(() => page.Text("#apply") == "Applied");
+		Assert.True(page.Has(Line));
+	}
+
 	/// <summary>Most of what is in the way at first is over before anybody could read it.</summary>
 	[Fact]
 	public async Task Reason_ComesAfterAMoment_AndGoesWithTheFirstValues()

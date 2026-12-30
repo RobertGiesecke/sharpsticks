@@ -90,7 +90,7 @@ public static class BindingExtensions
 		});
 
 	public static AxisBindingWithModifier WithModifier(
-		this AxisBinding sourceAxis,
+		this IAxisSource sourceAxis,
 		IAxisModifier modifier) =>
 		new()
 		{
@@ -223,7 +223,7 @@ public static class BindingExtensions
 	}
 
 	public static AbsoluteRelativeAxisRoute RouteAbsoluteRelative(
-		this AxisBinding binding,
+		this IAxisSource binding,
 		AbsoluteRelativeAxisOptions options)
 	{
 		return new()
@@ -238,7 +238,7 @@ public static class BindingExtensions
 	/// full HID resolution near center; see <see cref="FineAxisOptions"/>.
 	/// </summary>
 	public static FineAxisRoute RouteWithFineAxis(
-		this AxisBinding binding,
+		this IAxisSource binding,
 		FineAxisOptions options) =>
 		new()
 		{

@@ -59,11 +59,15 @@ public static class RouteKinds
 		_ => "One input goes to one output.",
 	};
 
-	/// <summary>Why the route can't be of a kind as it is. Null if it can.</summary>
+	/// <summary>Why the route can't be of a kind as it is, in a few words for its row in the list. Null if it can.</summary>
 	public static string? WhyNot(RouteDto route, RouteKind kind) =>
-		kind is RouteKind.Fine or RouteKind.Relative && Of(route) != kind && Parts.Of(route) is { Source: not DeviceAxisSourceDto }
-			? "only the axis of a device works as its input"
-			: null;
+		kind is not (RouteKind.Fine or RouteKind.Relative) || Of(route) == kind ? null
+		: Parts.Of(route)?.Source switch
+		{
+			MouseAxisSourceDto => "needs a position",
+			IUnsupportedDto => "input not imported",
+			_ => null,
+		};
 
 	public static RouteKindNeed Needs(RouteDto route, RouteKind kind)
 	{

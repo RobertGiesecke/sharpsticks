@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using SharpSticks.App;
 using SharpSticks.Profiles;
 using static SharpSticks.Tests.ProfileTestData;
@@ -127,6 +128,121 @@ public sealed class DroppedVersionTests : IDisposable
 		_Store.RestoreVersion("test", V(stays));
 
 		Assert.Equal(before.Write(), List.Write());
+	}
+
+	[Fact]
+	public void DescribedVersions_SayWhatIsNewSinceTheOneListedBefore()
+	{
+		// Two versions from before there was a list, and one that says something about a version that it doesn't follow anymore.
+		string[] kept = ["20201220-100000-000", "20201221-110000-000", "20201222-120000-000"];
+		Directory.CreateDirectory(Path.Combine(_Folder, "versions", "test"));
+		foreach (var (version, text) in kept.Zip([_Original, Json($"{ButtonRoute}, {AxisRoute("roll")}"), Json($"{ButtonRoute}, {AxisRoute("roll")}").Replace("Test profile", "Other")]))
+		{
+			File.WriteAllText(Path.Combine(_Folder, "versions", "test", $"{version}.json"), text);
+		}
+
+		string[] Abouts() => _Store.DescribedBranches("test") is var list ? [..Shown.Select(version => list.Versions.GetValueOrDefault(version)?.About ?? "-")] : [];
+
+		Assert.Equal(["-", "1 route in Main", "name"], Abouts());
+		// It is kept, so that the next list has it at once.
+		Assert.Equal("name", List.Versions[kept[2]].About);
+		var written = File.GetLastWriteTimeUtc(Path.Combine(_Folder, "versions", "test", "branches.json"));
+		_Store.DescribedBranches("test");
+		Assert.Equal(written, File.GetLastWriteTimeUtc(Path.Combine(_Folder, "versions", "test", "branches.json")));
+
+		_Store.DeleteVersion("test", V(kept[1]));
+		Assert.Equal(["-", "1 route in Main and more"], Abouts());
+		_Store.RestoreVersion("test", V(kept[1]));
+		Assert.Equal(["-", "1 route in Main", "name"], Abouts());
+
+		_Store.SquashVersions("test", V(kept[0]), V(kept[1]));
+		Assert.Equal(["-", "name"], Abouts());
+	}
+
+	/// <summary>Two windows open the list again and again, while versions are kept.</summary>
+	[Fact]
+	public async Task DescribedVersions_LoseNoneThatIsJustBeingKept()
+	{
+		Keep([..Enumerable.Range(0, 10).Select(static number => $"Old {number}")]);
+		var file = Path.Combine(_Folder, "versions", "test", "branches.json");
+		var cancellation = TestContext.Current.CancellationToken;
+		for (var round = 0; round < 10; round++)
+		{
+			// As an older app leaves it, so that both have something to note.
+			File.WriteAllText(file, WithoutNews(File.ReadAllText(file)));
+			var before = All;
+			using var start = new Barrier(3);
+			var windows = Enumerable.Range(0, 2).Select(_ => Task.Run(() =>
+			{
+				start.SignalAndWait(cancellation);
+				return _Store.DescribedBranches("test");
+			}, cancellation)).ToArray();
+			start.SignalAndWait(cancellation);
+			string[] names = [..Enumerable.Range(0, 3).Select(number => $"Name {round} {number}")];
+			string[] kept = [..names.Select(name => _Store.KeepVersion("test", Main, Named(name), name).Version)];
+			await Task.WhenAll(windows);
+
+			Assert.Equal([..before, ..kept], All);
+			Assert.Equal(names, kept.Select(version => List.Versions[version].Name));
+			Assert.Equal(kept[1], List.Versions[kept[2]].Parent);
+			var described = _Store.DescribedBranches("test");
+			Assert.All(Shown.Skip(1), version => Assert.Equal("name", described.Versions[version].About));
+		}
+	}
+
+	/// <summary>An older app reads the list without what it doesn't know, and writes it without that.</summary>
+	[Fact]
+	public void AfterAnOlderApp_TheVersionsAreThere_AndSayWhatTheyChanged()
+	{
+		var kept = Keep("A", "B", "C", "D", "E");
+		_Store.NameVersion("test", V(kept[4]), "Mine");
+		_Store.DeleteVersion("test", V(kept[1]));
+		_Store.SquashVersions("test", V(kept[2]), V(kept[3]));
+		var before = _Store.DescribedBranches("test");
+		var (all, shown) = (All, Shown);
+		var file = Path.Combine(_Folder, "versions", "test", "branches.json");
+		File.WriteAllText(file, WithoutNews(File.ReadAllText(file)));
+		Assert.All(List.Versions.Values, static info => Assert.Null(info.AboutSince));
+
+		var after = _Store.DescribedBranches("test");
+		Assert.Equal(all, All);
+		Assert.Equal(shown, Shown);
+		Assert.Equal(before.Branches, after.Branches);
+		Assert.Equal(shown.Select(version => (before.Versions[version].Name, before.Versions[version].About, before.Versions[version].AboutSince)),
+			shown.Select(version => (after.Versions[version].Name, after.Versions[version].About, after.Versions[version].AboutSince)));
+		// What was deleted or merged there comes back too.
+		_Store.RestoreVersion("test", V(kept[1]));
+		_Store.RestoreVersion("test", V(kept[3]));
+		Assert.Equal(all, Shown);
+	}
+
+	/// <summary>The list as an app up to debug30 writes it. It knows everything else in it.</summary>
+	private static string WithoutNews(string list)
+	{
+		var root = JsonNode.Parse(list)!;
+		// They read no other format.
+		Assert.Equal(1, (int)root["formatVersion"]!);
+		foreach (var (_, info) in root["versions"]!.AsObject())
+		{
+			info!.AsObject().Remove("aboutSince");
+			foreach (var merge in info["merges"]?.AsArray() ?? [])
+			{
+				merge!.AsObject().Remove("aboutSince");
+			}
+		}
+
+		return root.ToJsonString();
+	}
+
+	[Fact]
+	public void DescribedVersions_OfADamagedList_LeaveItAlone()
+	{
+		Keep("A", "B");
+		var file = Path.Combine(_Folder, "versions", "test", "branches.json");
+		File.WriteAllText(file, "{");
+
+		Assert.Equal(BranchList.Default.Branches, _Store.DescribedBranches("test").Branches);
+		Assert.Equal("{", File.ReadAllText(file));
 	}
 
 	[Fact]

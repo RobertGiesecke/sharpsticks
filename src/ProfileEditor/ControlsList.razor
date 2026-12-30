@@ -26,6 +26,11 @@
 				        @ondragover:preventDefault="@(_Dragged is not null)" @ondragover="NoOp" @ondrop="() => Drop(group)" @ondrop:preventDefault="true"
 				        @attributes="card" @onkeydown="args => OnTabKeyAsync(args, group, card)" @onclick="() => SelectGroup(group)">@group.Name<LiveMoved Group="@(IsOutputs ? null : group.Id)"/></button>
 			}
+			@if (!IsOutputs)
+			{
+				<button class="b ctl-follow @(_View.Follows ? "on" : null)" id="controls-follow" data-action="@(_View.Follows ? "Stop following moved inputs" : "Follow moved inputs")" aria-pressed="@(_View.Follows ? "true" : "false")"
+				        title="Press a button or move an axis of a device, and it is selected here. Not while you type in a field." @onclick="() => { _View.Follows = !_View.Follows; }">Follow</button>
+			}
 		</span>
 	}
 </div>
@@ -43,11 +48,6 @@
 	@if (IsComputed && PickerCustom.CanAddInput(Work))
 	{
 		<button class="q" id="computed-add" data-action="New computed input…" title="An axis or a button that code works out from other inputs." @onclick="AddComputed">New computed input</button>
-	}
-	@if (!IsOutputs && !IsStates)
-	{
-		<button class="b ctl-follow @(_View.Follows ? "on" : null)" id="controls-follow" data-action="@(_View.Follows ? "Stop following moved inputs" : "Follow moved inputs")" aria-pressed="@(_View.Follows ? "true" : "false")"
-		        title="Press a button or move an axis of a device, and it is selected here. Not while you type in a field." @onclick="() => { _View.Follows = !_View.Follows; }">Follow</button>
 	}
 </div>
 @if (Group?.Wait is { } wait)
@@ -408,11 +408,7 @@ else if (!IsOutputs && !IsStates)
 
 	private static bool IsDim(ControlLine line) => !HasName(line) || (line.End.Rename is null && !line.InProfile);
 
-	private RenderFragment Live(ControlLine line)
-	{
-		RenderFragment bar = @<LiveBar Class="ctl-bar" Route="line.Route" Group="@_Place.Group" Control="@line.Origin" IsOutput="IsOutputs" IsButton="LiveMark.Of(line.Control)" Hat="line.End.Points"/>;
-		return IsOutputs || _Place.Group is null ? bar : @<LiveInput Class="ctl-bar" Group="@_Place.Group" Line="line">@bar</LiveInput>;
-	}
+	private RenderFragment Live(ControlLine line) => ListMark.Of(_Place.Group, line, IsOutputs);
 
 	// The whole name is in its card.
 	private static RenderFragment Cut(NameCuts cuts, string name, int[]? hits) => cuts[name]?.Marked(name, hits) ?? ControlsFilter.Marked(name, hits);

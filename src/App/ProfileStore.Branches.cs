@@ -32,6 +32,70 @@ internal sealed partial class ProfileStore
 		}
 	}
 
+	public BranchList DescribedBranches(string profileId)
+	{
+		var known = Branches(profileId);
+		if (Undescribed(known, Names(profileId)).IsEmpty)
+		{
+			return known;
+		}
+
+		try
+		{
+			return Change(profileId, _ =>
+			{
+				var list = Describe(profileId, ReadBranches(profileId));
+				WriteBranches(profileId, list);
+				return list;
+			});
+		}
+		catch (ProfileException)
+		{
+			// The versions can be used without it. The next list tries it again.
+			return known;
+		}
+	}
+
+	/// <summary>
+	/// Those that don't say yet what they changed, with the version that is listed before each. They are from an older app, or that one is
+	/// another one since some were deleted or merged.
+	/// </summary>
+	private static ImmutableArray<(string Version, string? Before)> Undescribed(BranchList list, IReadOnlyCollection<string> names) =>
+	[
+		..names.Where(version => !list.IsDropped(version)).Order(StringComparer.Ordinal)
+			.Select(version => (Version: version, Before: list.Listed(list.InfoOf(version, names).Parent, names)))
+			.Where(item => list.Versions.GetValueOrDefault(item.Version) is var info && (item.Before is null ? info?.About is not null : info?.AboutSince != item.Before)),
+	];
+
+	private BranchList Describe(string profileId, BranchList list)
+	{
+		var names = Names(profileId);
+		// Mostly, the one before is the one that was read last.
+		(string? Version, ProfileDocument? Document) last = default;
+		var versions = list.Versions.ToBuilder();
+		foreach (var (version, before) in Undescribed(list, names))
+		{
+			var one = before is null ? null : before == last.Version ? last.Document : Read(before);
+			last = (version, before is null ? null : Read(version));
+			versions[version] = list.InfoOf(version, names) with { AboutSince = before, About = one is null || last.Document is null ? null : VersionText.About(one, last.Document) };
+		}
+
+		return list with { Versions = versions.ToImmutable() };
+
+		ProfileDocument? Read(string version)
+		{
+			try
+			{
+				return ProfileJson.Parse(File.ReadAllText(VersionPath(profileId, version)));
+			}
+			catch (ProfileException)
+			{
+				// Broken by hand. It just doesn't say what is new in it.
+				return null;
+			}
+		}
+	}
+
 	public string? ReadBranch(string profileId, string branch)
 	{
 		var list = Branches(profileId);
@@ -183,9 +247,7 @@ internal sealed partial class ProfileStore
 		ListWith(profileId, one);
 		var names = Names(profileId);
 		var (list, stays) = ListWith(profileId, other).Squash(one.Version, other.Version, names, DateTimeOffset.UtcNow);
-		var info = list.Versions[stays];
-		list = list with { Versions = list.Versions.SetItem(stays, info with { About = About(profileId, info.Parent, File.ReadAllText(VersionPath(profileId, stays))) }) };
-		WriteBranches(profileId, list);
+		WriteBranches(profileId, Describe(profileId, list));
 		return StoredVersion.Parse(stays)!;
 	});
 
@@ -271,7 +333,7 @@ internal sealed partial class ProfileStore
 		var parent = list.Tip(branch, Names(profileId));
 		File.WriteAllText(VersionPath(profileId, version), json);
 		var (devices, library) = UsedDevices(json);
-		var info = new VersionInfo { Branch = branch, Parent = parent, Kind = kind, Name = name, About = About(profileId, parent, json), Globals = GlobalsOf?.Invoke(json), Devices = devices, Library = library };
+		var info = new VersionInfo { Branch = branch, Parent = parent, Kind = kind, Name = name, About = About(profileId, parent, json), AboutSince = parent, Globals = GlobalsOf?.Invoke(json), Devices = devices, Library = library };
 		return list with { Versions = list.Versions.SetItem(version, info) };
 	}
 

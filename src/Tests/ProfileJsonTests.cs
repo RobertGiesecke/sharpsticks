@@ -59,6 +59,7 @@ public sealed class ProfileJsonTests
 	[InlineData("""{ "formatVersion": 1, "id": "x", "typo": 1 }""", "format.json")]
 	[InlineData("""{ "formatVersion": 1, "id": "x", "id": "y" }""", "format.json")]
 	[InlineData("""{ "formatVersion": 1 }""", "format.json")]
+	[InlineData("""{ "formatVersion": 1, "id": "x", "routes": [{ "id": "a", "layer": "main" }] }""", "format.json")]
 	[InlineData("[]", "format.version")]
 	[InlineData("", "format.json")]
 	public void UnreadableFiles_AreRefused(string json, string code) =>
@@ -74,6 +75,17 @@ public sealed class ProfileJsonTests
 			ProfileJson.Parse($$"""{ "formatVersion": 1, "id": "x", "{{property}}": {{value}} }""")).Problems);
 
 		Assert.Equal(("format.null", path), (problem.Code, problem.Path));
+	}
+
+	[Theory]
+	[InlineData("routes", """[ { "id": "a", "layer": "main" } ]""", "routes[0]")]
+	[InlineData("curves", """{ "a": { "max": 1 } }""", "curves.a")]
+	public void APartWithoutItsKind_IsRefusedWithItsPlace(string property, string value, string path)
+	{
+		var problem = Assert.Single(Assert.Throws<ProfileException>(() =>
+			ProfileJson.Parse($$"""{ "formatVersion": 1, "id": "x", "{{property}}": {{value}} }""")).Problems);
+
+		Assert.Equal(("format.json", path), (problem.Code, problem.Path));
 	}
 
 	[Fact]

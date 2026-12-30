@@ -37,9 +37,16 @@ internal static class RunnerLoop
 			try
 			{
 				host.OfferHoldBack(holdsBack => profile.HoldsInputBack = holdsBack);
-				if (host.Handover is { } handover && !isWatch)
+				if (host.Handover is { } handover)
 				{
-					profile.TakeOver(handover);
+					if (isWatch)
+					{
+						profile.ShowPaused(handover);
+					}
+					else
+					{
+						profile.TakeOver(handover);
+					}
 				}
 
 				OfferMode(profile, host);
@@ -60,10 +67,16 @@ internal static class RunnerLoop
 					// One that runs for real goes on as it is: its outputs must not let go because of a mistake in a file.
 					while (true)
 					{
-						var (next, isRelease, outputs) = RunUntilNext(profile, build, host, keepsRunning: !isWatch, stop.Token);
+						var (next, isRelease, outputs, isWhere) = RunUntilNext(profile, build, host, keepsRunning: !isWatch, stop.Token);
 						if (outputs is not null)
 						{
 							MoveOutputs(profile, outputs, host);
+							continue;
+						}
+
+						if (isWhere)
+						{
+							host.Report(new(RunnerStatus.Where, RunnerMessage.ToText(profile.CaptureHandover())));
 							continue;
 						}
 
@@ -105,6 +118,11 @@ internal static class RunnerLoop
 						var old = profile;
 						profile = next;
 						old.Dispose();
+						if (!isWatch && profile.IsPaused)
+						{
+							// Its mode may be gone, and it goes on somewhere else then, also if the mode is back later.
+							host.Report(new(RunnerStatus.Where, RunnerMessage.ToText(profile.CaptureHandover())));
+						}
 					}
 				}
 			}
@@ -178,8 +196,9 @@ internal static class RunnerLoop
 	/// <param name="Next">Its next state, which takes over.</param>
 	/// <param name="IsRelease">Its outputs are wanted by another process of the same profile.</param>
 	/// <param name="Outputs">Some of them are wanted by another profile, or are free again.</param>
+	/// <param name="IsWhere">Somebody wants to know where it is.</param>
 	/// <remarks>Without any of them, the host said stop.</remarks>
-	private readonly record struct NextStep<TInputDevice, TOutputDevice>(ProfileRuntime<TInputDevice, TOutputDevice>? Next, bool IsRelease = false, OutputsRequest? Outputs = null)
+	private readonly record struct NextStep<TInputDevice, TOutputDevice>(ProfileRuntime<TInputDevice, TOutputDevice>? Next, bool IsRelease = false, OutputsRequest? Outputs = null, bool IsWhere = false)
 		where TInputDevice : JoystickDevice
 		where TOutputDevice : OutputDevice;
 
@@ -229,6 +248,11 @@ internal static class RunnerLoop
 					if (keepsRunning && host.TakeOutputsRequest() is { } outputs)
 					{
 						return new(null, Outputs: outputs);
+					}
+
+					if (keepsRunning && host.TakeWhere())
+					{
+						return new(null, IsWhere: true);
 					}
 				} while (!host.TakeReload());
 			}

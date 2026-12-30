@@ -64,7 +64,7 @@
 			        title="@($"{(version.IsSaved ? "Saved" : version.IsAutomatic ? "Kept automatically" : "Applied")} on {saved.ToString("d MMM yyyy, HH:mm:ss", CultureInfo.InvariantCulture)}{(foreign is not null ? $", on “{foreign.Name}”. Double-click to show that branch" : null)}.{(version.About is { } what ? $" Changed until then: {what}." : null)}")"
 			        @onclick="args => PickAsync(version.Id, args.ShiftKey)" @ondblclick="() => foreign is null ? Task.CompletedTask : Commands.Open.InvokeAsync(foreign.Id)">
 				@GraphOf(line++, false)
-				<span class="nm pf-what @(version.Name is null ? "d" : null)">@version.Title <span class="d small">@MergedOf(version)</span>@if (version.Note is { } note) {<span title="@note"><svg class="pf-note" width="12" height="12" viewBox="0 0 12 12" role="img" aria-label="@($"Note: {note}")"><path d="M2 1.5H10V7.5L7 10.5H2ZM4 4.5H8M4 7H6" stroke="currentColor" stroke-width="1.2" fill="none"></path></svg></span>}</span>
+				<span class="pf-what pf-whole @(version.Name is null ? "d" : null)"><span class="nm">@if (version.Changes is { } changes) {<span class="pf-kind">@(version.Kind + ", ")</span>@changes} else {@version.Title}@if (MergedOf(version) is { } merged) {@(" ")<span class="d small">@merged</span>}</span>@if (InOne(version) is { } parts) {<span class="d small pf-parts">@parts</span>}@if (version.Note is { } note) {<span title="@note"><svg class="pf-note" width="12" height="12" viewBox="0 0 12 12" role="img" aria-label="@($"Note: {note}")"><path d="M2 1.5H10V7.5L7 10.5H2ZM4 4.5H8M4 7H6" stroke="currentColor" stroke-width="1.2" fill="none"></path></svg></span>}</span>
 				<span class="nm d pf-when">@version.Time(DateTime.Now)@if (version.Runs) {<span class="@(IsPaused ? null : "live")">, @NowWord</span>}</span>
 				<span class="nm d small pf-counts" title="@counts.InFull">@counts.Text</span>
 			</button>
@@ -150,7 +150,8 @@
 
 
 	/// <summary>"2 changed · 11 to now". Empty until it is counted.</summary>
-	private string ListStyle => (HasGraph ? $"--graph: {View.Graph.Width}px;" : null) + TextWidth.Weights(Widths());
+	private string ListStyle => (HasGraph ? $"--graph: {View.Graph.Width}px;" : null) + TextWidth.Weights(Widths())
+		+ TextWidth.Room("unnamed", View.All.Where(static version => version.Changes is not null).Select(NameWidth));
 
 	private string? NowOn => HasGraph ? $"on {HereName}" : null;
 
@@ -161,8 +162,10 @@
 
 	private string? NotHere(ListedBranch branch) => View.NotHere(branch.Id) switch { null => null, 0 => $"nothing new for {HereName}", var count => $"{count} not in {HereName}" };
 
-	private string MergedOf(ListedVersion version) =>
-		$"{View.MergedInto(version) switch { null => null, "" => "merged", var merged => $"{merged} merged" }}{(version.Merged > 1 ? $" {version.Merged} in one" : null)}";
+	private string? MergedOf(ListedVersion version) => View.MergedInto(version) switch { null => null, "" => "merged", var merged => $"{merged} merged" };
+
+	/// <summary>Behind the name, and never cut with it.</summary>
+	private static string? InOne(ListedVersion version) => version.Merged > 1 ? $"· {version.Merged} in one" : null;
 
 	// The time goes on into the column of the counts, up to them. Longer counts may be cut themselves, and keep their column.
 	private const int LongestShortCounts = 100;
@@ -184,12 +187,14 @@
 
 		foreach (var version in View.All)
 		{
-			// The sign of a note is 12 pixels wide.
-			var row = Width(version.Title, MergedOf(version), version.Time(DateTime.Now) + (version.Runs ? $", {NowWord}" : null), Counts(version).Text);
-			row[0] += version.Note is null ? 0.0 : 16.0;
-			yield return [..row, row[2]];
+			var counts = TextWidth.Of(Counts(version).Text, TextWidth.Small);
+			yield return [NameWidth(version), TextWidth.Of(version.Time(DateTime.Now) + (version.Runs ? $", {NowWord}" : null)), counts, counts];
 		}
 	}
+
+	/// <summary>With its first word, also where the list leaves that out. The sign of a note is 12 pixels wide.</summary>
+	private double NameWidth(ListedVersion version) => Width(version.Title, MergedOf(version), null, null)[0]
+		+ (InOne(version) is { } parts ? TextWidth.Of(parts, TextWidth.Small) + 4.0 : 0.0) + (version.Note is null ? 0.0 : 16.0);
 
 	private static double[] Width(string name, string? about, string? when, string? counts) =>
 		[TextWidth.Of(name) + TextWidth.Of(" ") + TextWidth.Of(about, TextWidth.Small), TextWidth.Of(when), TextWidth.Of(counts, TextWidth.Small)];

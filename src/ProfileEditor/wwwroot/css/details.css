@@ -1,7 +1,11 @@
 /* Styles of this pane only. Shared classes are in app.css. Sizes follow the prototype, lines 248 to 337. */
-/* The name and the button beside it get what they need, see TextWidth.cs. Without room for both, one that needs less than half of it stays whole. */
-.ss aside .names { --room: (100% - 88px); display: grid; grid-template-columns: 52px minmax(min(var(--n1) * 1px, var(--room) / 2), 1fr) minmax(min(var(--n2) * 1px, var(--room) / 2), max-content) auto; gap: 6px 8px; padding: 8px 12px; align-items: center; }
-.ss aside .names > :nth-child(4n) { display: flex; margin: 0 -6px 0 -4px; }
+/* The name and the button beside it get what they need, see TextWidth.cs. Without room for both (then --spare is less than nothing), all buttons leave out the
+   device before their control, and the names have the room of that. If even that is too much, one that needs less than half of it stays whole. */
+.ss aside .names { --room: (100% - 88px); --spare: (var(--room) - (var(--n1) + var(--n2) - 1) * 1px); --control: min(var(--n3) * 1px, max(var(--room) / 2, var(--room) - var(--n1) * 1px)); display: grid; grid-template-columns: 52px minmax(0, 1fr) max(var(--control), min(var(--n2) * 1px, var(--spare) * 999)) auto; gap: 6px 8px; padding: 8px 12px; align-items: center; }
+/* The device goes away as a whole: a size is all or nothing, as in names.css. */
+.ss aside .origin-text { display: block; container-type: inline-size; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
+.ss aside .origin-text > span { font-size: clamp(0px, (100cqi - var(--need) + .5px) * 999, 1em); line-height: 0; }
+.ss aside .names > :nth-child(4n of :not(.pick-back)) { display: flex; margin: 0 -6px 0 -4px; }
 .ss aside .origin { min-width: 0; }
 .ss aside .band { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 12px; background: var(--up); flex: none; }
 .ss aside .band .b { flex: none; }
@@ -11,6 +15,7 @@
 /* The parts of a blend, set off from the line that says which blend it is. */
 .ss aside .blend-inside { flex: none; margin: 8px 0 8px 12px; border-left: 2px solid var(--line); }
 .ss aside .blend-inside > .picker { padding-top: 0; }
+.ss aside .blend-inside > .picker + .picker { padding-top: 4px; }
 .ss aside .blend-inside .blend-title { flex: 1 1 100%; }
 /* The two inputs of a merge: the sentence has a line of its own, so that the tabs stay together. A long name is cut before they part. */
 .ss aside .merge-inputs { display: grid; grid-template-columns: repeat(2, fit-content(calc(50% - 2px))); }
@@ -33,11 +38,14 @@
 .ss aside .two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .ss aside .setting-pair { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; align-items: end; }
 .ss aside .route-kind { display: grid; grid-template-columns: 52px 1fr; gap: 6px 8px; padding: 8px 12px 0; align-items: center; }
-.ss aside .names.long { --room: (100% - 98px); grid-template-columns: 62px minmax(min(var(--n1) * 1px, var(--room) / 2), 1fr) minmax(min(var(--n2) * 1px, var(--room) / 2), max-content) auto; }
+.ss aside .names.long { --room: (100% - 98px); grid-template-columns: 62px minmax(0, 1fr) max(var(--control), min(var(--n2) * 1px, var(--spare) * 999)) auto; }
 .ss aside .route-kind:has(+ .names.long) { grid-template-columns: 62px 1fr; }
 .ss aside .merge-tip { grid-column: 1 / -1; }
 .ss aside .stages.parts { grid-template-columns: repeat(4, minmax(0, 1fr)); border-top: 0; }
 .ss aside .stages.parts .wide { grid-column: span 2; }
+/* The buttons of "only while" can need several lines. What takes the part away stays at the end of the first. */
+.ss aside .stage-while { flex-wrap: nowrap; align-items: flex-start; }
+.ss aside .stage-buttons { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
 .ss aside .stage-head .stage-move { flex: 1 1 80px; min-width: 60px; accent-color: var(--live); }
 .ss aside .relative-checks { padding: 0 12px; }
 .ss aside .relative-group > .group-head { display: block; padding: 6px 12px 0; font-weight: 600; text-align: left; }

@@ -77,6 +77,17 @@ public sealed class ProfileAutomationTests : IDisposable
 		public event Action<ProfileEntry, string>? StateLost;
 		public ImmutableArray<ProfileEntry> Paused { get; private set; } = [];
 
+		/// <summary>Happens while somebody asks whether a profile is ready.</summary>
+		public Action<ProfileEntry>? WhenAsked { get; set; }
+
+		public bool IsReady(ProfileEntry entry)
+		{
+			WhenAsked?.Invoke(entry);
+			return true;
+		}
+
+		public void Fail(ProfileEntry entry, string text) => Failed?.Invoke(entry, text);
+
 		/// <summary>The id of a profile whose output another program has.</summary>
 		public string? RefusedFor { get; set; }
 
@@ -197,6 +208,26 @@ public sealed class ProfileAutomationTests : IDisposable
 	}
 
 	private ProfileRunState State(string id) => _Automation.StatusOf(id).State;
+
+	/// <summary>Its build ends with an error right after it was decided that it is to run. The user has been told that already.</summary>
+	[Fact]
+	public void AProfileThatFailsWhileItIsAboutToStart_IsNotTriedAnyway()
+	{
+		var hasFailed = false;
+		_Runs.WhenAsked = entry =>
+		{
+			if (!hasFailed)
+			{
+				hasFailed = true;
+				_Runs.Fail(entry, "Pitch.cs(3): ; expected");
+			}
+		};
+		Begin();
+		_Programs.Start("InTheBlack.exe");
+		Settle();
+		Assert.Equal((ProfileRunState.Blocked, "Pitch.cs(3): ; expected"), (State("black"), _Automation.StatusOf("black").Reason));
+		Assert.Empty(_Runs.Log);
+	}
 
 	[Fact]
 	public void AProfile_WaitsForItsProgram_RunsWithIt_AndStopsWithIt()
@@ -602,7 +633,7 @@ public sealed class ProfileAutomationTests : IDisposable
 		Assert.Equal(["pause elite", "refuse black"], _Runs.Log);
 		Assert.Equal((ProfileRunState.Blocked, "vJoy device 1 is in use."), (State("black"), _Automation.StatusOf("black").Reason));
 		Assert.Equal(ProfileRunState.Paused, State("elite"));
-		Assert.Equal("“black” can’t run: vJoy device 1 is in use.", Assert.Single(_Said));
+		Assert.Equal("“black” can’t start: vJoy device 1 is in use.", Assert.Single(_Said));
 
 		_Clock.Advance(TimeSpan.FromSeconds(3));
 		Settle();

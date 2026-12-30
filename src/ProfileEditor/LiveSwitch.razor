@@ -1,9 +1,13 @@
 @* Shows its content only while the route has no live values, such as the slider that stands in for the device. With them, a note takes its place. *@
 @inherits LivePart
-@if (_IsLive)
+@if (_IsLive && ChildContent is null && !_IsLost && _Off is null && _Note is null)
+{
+	@* It stands in for nothing, and the marks around it say already that they are live. *@
+}
+else if (_IsLive)
 {
 	<div class="simulate live-note" id="live-note" title="@Tip">
-		<span>Input</span><span class="live">live</span>
+		<span>Input</span><span class="@(_IsLost ? "bad" : "live")">@(_IsLost ? "no device" : "live")</span>
 		@if (_Off is not null)
 		{
 			<span class="d small" id="live-off">Off in @_Off</span>
@@ -24,6 +28,7 @@ else
 	private bool _IsRunning;
 	private bool _IsPaused;
 	private bool _IsOtherBranch;
+	private bool _IsLost;
 	private string? _Note;
 	private string? _Off;
 
@@ -38,7 +43,8 @@ else
 	// The route says nothing when only the mode changes, or the profile starts or stops.
 	protected override string AlsoKey => LiveValues.ModeKey;
 
-	private string Tip => _Off is not null ? $"{_Off} is the live mode and doesn’t use this route, so it sends nothing now. The values say what it would make of its input."
+	private string Tip => _IsLost ? "The device isn’t there. The profile goes on with the value that the input has at rest, and the game gets what comes out of that."
+		: _Off is not null ? $"{_Off} is the live mode and doesn’t use this route, so it sends nothing now. The values say what it would make of its input."
 		: _IsOtherBranch ? "The input comes from the device. This branch isn’t the one that runs."
 		: _IsPaused ? "The input comes from the device. The profile is paused, so nothing goes to the game."
 		: !_IsRunning ? "The input comes from the device. The profile isn’t running, so nothing goes to the game."
@@ -47,14 +53,15 @@ else
 
 	protected override bool Update()
 	{
-		var before = (_IsLive, _IsRunning, _IsPaused, _IsOtherBranch, _Note, _Off);
+		var before = (_IsLive, _IsRunning, _IsPaused, _IsOtherBranch, _IsLost, _Note, _Off);
 		_IsPaused = Values is { IsPaused: true };
 		_IsRunning = Values is { IsRunning: true, IsWatch: false };
 		_IsOtherBranch = Values is { RunningBranch: not null };
 		var isIdle = ShowsIdle && Sample is { IsIdle: true };
 		_IsLive = isIdle || Sample is { IsLive: true };
+		_IsLost = Sample is { IsLive: true, IsLost: true };
 		_Off = isIdle ? Values is { Mode: { } mode, Work: { } work } ? ModeTree.Name(work.Layers, mode) : "the live mode" : null;
 		_Note = _IsLive && !isIdle ? Values!.NoteOf(Preview, Sample!) : null;
-		return (_IsLive, _IsRunning, _IsPaused, _IsOtherBranch, _Note, _Off) != before;
+		return (_IsLive, _IsRunning, _IsPaused, _IsOtherBranch, _IsLost, _Note, _Off) != before;
 	}
 }

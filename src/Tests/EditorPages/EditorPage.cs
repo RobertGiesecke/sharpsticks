@@ -32,6 +32,18 @@ namespace SharpSticks.Tests.EditorPages;
 /// </remarks>
 internal sealed class EditorPage : IAsyncDisposable
 {
+	/// <summary>Makes components as Blazor does without one, and counts them.</summary>
+	private sealed class CountingActivator : IComponentActivator
+	{
+		public Dictionary<Type, int> Counts { get; } = [];
+
+		public IComponent CreateInstance(Type componentType)
+		{
+			Counts[componentType] = Counts.GetValueOrDefault(componentType) + 1;
+			return (IComponent)Activator.CreateInstance(componentType)!;
+		}
+	}
+
 	private static readonly TimeSpan _Patience = TimeSpan.FromSeconds(10);
 
 	/// <summary>The clock of the page goes on by so many milliseconds at once.</summary>
@@ -39,6 +51,7 @@ internal sealed class EditorPage : IAsyncDisposable
 
 	private readonly FakeBrowser _Browser = new();
 	private readonly ManualTimers _Clock = new();
+	private readonly CountingActivator _Made = new();
 	private SharedDevices _Devices = new();
 	private readonly ServiceProvider _Services;
 	private PageRenderer _Renderer = null!;
@@ -46,8 +59,10 @@ internal sealed class EditorPage : IAsyncDisposable
 	private EditorPage(EditorHost host)
 	{
 		Host = host;
+		_Browser.PictureFiles = host.Pictures;
+		_Browser.Packages = host.Packages;
 		_Services = new ServiceCollection().AddSingleton<IJSRuntime>(_Browser).AddSingleton<NavigationManager>(_Browser.Navigation)
-			.AddSingleton<TimeProvider>(_Clock).BuildServiceProvider();
+			.AddSingleton<TimeProvider>(_Clock).AddSingleton<IComponentActivator>(_Made).BuildServiceProvider();
 	}
 
 	public EditorHost Host { get; }
@@ -55,11 +70,26 @@ internal sealed class EditorPage : IAsyncDisposable
 	/// <summary>Opens the first of the profiles.</summary>
 	public static Task<EditorPage> OpenAsync(params ProfileDocument[] profiles) => OpenAsync(new EditorHost(profiles));
 
-	public static async Task<EditorPage> OpenAsync(EditorHost host)
+	/// <param name="link">What the address says besides the key, such as "page=settings".</param>
+	public static async Task<EditorPage> OpenAsync(EditorHost host, string? link = null)
 	{
 		var page = new EditorPage(host);
-		await page.ShowAsync();
-		return page;
+		if (link is not null)
+		{
+			page._Browser.Navigation.Open(link);
+		}
+
+		try
+		{
+			await page.ShowAsync();
+			return page;
+		}
+		catch
+		{
+			// Nobody else has it yet.
+			await page.DisposeAsync();
+			throw;
+		}
 	}
 
 	/// <summary>Loads the page again, as F5 does.</summary>
@@ -83,7 +113,26 @@ internal sealed class EditorPage : IAsyncDisposable
 		await UntilAsync(() => Has("#frame"));
 	}
 
-	private PageElement Body => _Renderer.Dispatcher.InvokeAsync(() => _Renderer.Page).GetAwaiter().GetResult();
+	private PageElement? _Seen;
+	private PageElement Body => _Seen ?? Now();
+	private PageElement Now() => _Renderer.Dispatcher.InvokeAsync(() => _Renderer.Page).GetAwaiter().GetResult();
+
+	/// <summary>
+	/// Asks something about the page as it is at one moment. Otherwise it can change between two looks, because messages of the
+	/// app get to it while the test does nothing.
+	/// </summary>
+	public bool Look(Func<bool> question)
+	{
+		_Seen = Now();
+		try
+		{
+			return question();
+		}
+		finally
+		{
+			_Seen = null;
+		}
+	}
 
 	public IReadOnlyList<PageElement> All(string selector) => [..Body.All(selector)];
 	public PageElement One(string selector) => Body.One(selector);
@@ -91,18 +140,51 @@ internal sealed class EditorPage : IAsyncDisposable
 	public string Text(string selector) => One(selector).Text;
 	public string? FocusedId => _Renderer.Dispatcher.InvokeAsync(() => _Browser.Focused).GetAwaiter().GetResult()?.Id;
 
+	/// <summary>The components that were made since the page was opened, by their type.</summary>
+	public IReadOnlyDictionary<Type, int> Made => _Made.Counts;
+
+	/// <summary>The user scrolls a list. Nothing in here has a place, so that only matters to what works with the distance itself.</summary>
+	/// <param name="selector">The list.</param>
+	/// <param name="top">How far it is scrolled then, in pixels.</param>
+	public Task ScrollAsync(string selector, double top) => DoAsync(() =>
+	{
+		var list = _Renderer.Page.One(selector).Path;
+		_Browser.Scrolled[list] = top;
+		return RaiseAsync(list, "onscroll", EventArgs.Empty);
+	});
+
 	/// <summary>What the browser shows as the address.</summary>
 	public string Address => _Browser.Navigation.Uri;
+
+	/// <inheritdoc cref="PageNavigation.Open"/>
+	public Task FollowAsync(string link) => DoAsync(() =>
+	{
+		_Browser.Navigation.Open(link);
+		return Task.CompletedTask;
+	});
 
 	/// <inheritdoc cref="FakeBrowser.PicturesAsked"/>
 	public int PicturesAsked => _Browser.PicturesAsked;
 
 	/// <inheritdoc cref="FakeBrowser.GivePicture"/>
-	public Task GivePictureAsync(string file) => DoAsync(() =>
+	public Task GivePictureAsync(string file, bool isChosen = false) => DoAsync(() =>
 	{
-		_Browser.GivePicture(file);
+		_Browser.GivePicture(file, isChosen);
 		return Task.CompletedTask;
 	});
+
+	/// <inheritdoc cref="FakeBrowser.Show"/>
+	public Task ShowWindowAsync(bool isInFront) => DoAsync(() =>
+	{
+		_Browser.Show(isInFront);
+		return Task.CompletedTask;
+	});
+
+	/// <inheritdoc cref="FakeBrowser.GiveFileAsync"/>
+	public Task GiveFileAsync(string name, byte[] content) => DoAsync(() => _Browser.GiveFileAsync(name, content));
+
+	/// <inheritdoc cref="FakeBrowser.Downloads"/>
+	public IReadOnlyList<(string Name, byte[] Content)> Downloads => _Browser.Downloads;
 
 	/// <summary>The browser asks before the page is closed or loaded again.</summary>
 	public bool AsksBeforeLeaving => _Browser.AsksBeforeLeaving;
@@ -117,6 +199,12 @@ internal sealed class EditorPage : IAsyncDisposable
 
 	public Task ClickAsync(PageElement element) => DoAsync(() => ClickNowAsync(element, 1));
 
+	/// <summary>Clicks while Shift is held.</summary>
+	public Task ShiftClickAsync(PageElement element) => DoAsync(() => ClickNowAsync(element, 1, isShift: true));
+
+	/// <summary>What was copied last.</summary>
+	public string? Clipboard => _Browser.Clipboard;
+
 	public Task DoubleClickAsync(string selector) => DoAsync(async () =>
 	{
 		var element = _Renderer.Page.One(selector);
@@ -125,7 +213,7 @@ internal sealed class EditorPage : IAsyncDisposable
 		await RaiseAsync(element.Path, "ondblclick", new MouseEventArgs { Type = "dblclick", Detail = 2 });
 	});
 
-	private async Task ClickNowAsync(PageElement element, int times)
+	private async Task ClickNowAsync(PageElement element, int times, bool isShift = false)
 	{
 		if ((element.Closest("button, input, select") ?? element).IsDisabled)
 		{
@@ -136,13 +224,17 @@ internal sealed class EditorPage : IAsyncDisposable
 		await HoverNowAsync(element);
 		await RaiseAsync(element.Path, "onpointerdown", new PointerEventArgs { Type = "pointerdown", Buttons = 1 });
 		await RaiseAsync(element.Path, "onmousedown", new MouseEventArgs { Type = "mousedown", Buttons = 1 });
-		_Browser.Focus(element.Closest("button, input, select, textarea, a[href], [tabindex]"));
+		await FocusNowAsync(element.Closest("button, input, select, textarea, a[href], [tabindex]"));
 		await RaiseAsync(element.Path, "onpointerup", new PointerEventArgs { Type = "pointerup" });
 		await RaiseAsync(element.Path, "onmouseup", new MouseEventArgs { Type = "mouseup" });
-		await RaiseAsync(element.Path, "onclick", new MouseEventArgs { Type = "click", Detail = times });
+		await RaiseAsync(element.Path, "onclick", new MouseEventArgs { Type = "click", Detail = times, ShiftKey = isShift });
 		if (element is { Tag: "input" } && element["type"] == "checkbox")
 		{
 			await RaiseAsync(element.Path, "onchange", new ChangeEventArgs { Value = !element.IsChecked });
+		}
+		else if (element is { Tag: "input", IsChecked: false } && element["type"] == "radio")
+		{
+			await RaiseAsync(element.Path, "onchange", new ChangeEventArgs { Value = element["value"] });
 		}
 	}
 
@@ -164,7 +256,7 @@ internal sealed class EditorPage : IAsyncDisposable
 			await HoverNowAsync(element);
 			await RaiseAsync(element.Path, "onpointerdown", new PointerEventArgs { Type = "pointerdown", Button = 2, Buttons = 2 });
 			await RaiseAsync(element.Path, "onmousedown", new MouseEventArgs { Type = "mousedown", Button = 2, Buttons = 2 });
-			_Browser.Focus(element.Closest("button, input, select, textarea, a[href], [tabindex]"));
+			await FocusNowAsync(element.Closest("button, input, select, textarea, a[href], [tabindex]"));
 			await RaiseAsync(element.Path, "onpointerup", new PointerEventArgs { Type = "pointerup", Button = 2 });
 			await RaiseAsync(element.Path, "onmouseup", new MouseEventArgs { Type = "mouseup", Button = 2 });
 			_Browser.IsPrevented = false;
@@ -185,19 +277,30 @@ internal sealed class EditorPage : IAsyncDisposable
 	/// <summary>Clicks an entry of the open menu.</summary>
 	public Task ChooseInMenuAsync(string title) => ClickAsync(All("#menu .menu-item").Single(entry => entry.One(".nm").Text == title));
 
-	public Task FocusAsync(string selector) => DoAsync(() =>
+	public Task FocusAsync(string selector) => FocusAsync(One(selector));
+
+	public Task FocusAsync(PageElement element) => DoAsync(() =>
 	{
-		_Browser.Focus(_Renderer.Page.One(selector));
+		_Browser.Focus(element);
 		return Task.CompletedTask;
 	});
 
-	/// <summary>Chooses an option of a select by its text.</summary>
-	public Task ChooseAsync(string selector, string text) => DoAsync(() =>
+	/// <summary>The page hears of the new focus before anything else happens there. Otherwise it would think that the field where a text was just typed has been left.</summary>
+	private Task FocusNowAsync(PageElement? element)
 	{
-		var select = _Renderer.Page.One(selector);
+		_Browser.Focus(element);
+		return RaiseCausedAsync();
+	}
+
+	/// <summary>Chooses an option of a select by its text.</summary>
+	public Task ChooseAsync(string selector, string text) => ChooseAsync(One(selector), text);
+
+	/// <inheritdoc cref="ChooseAsync(string, string)"/>
+	public Task ChooseAsync(PageElement select, string text) => DoAsync(async () =>
+	{
 		var option = select.All("option").FirstOrDefault(option => option.Text == text) ?? throw new InvalidOperationException($"“{text}” is no option of {select}.");
-		_Browser.Focus(select);
-		return RaiseAsync(select.Path, "onchange", new ChangeEventArgs { Value = option["value"] ?? option.Text });
+		await FocusNowAsync(select);
+		await RaiseAsync(select.Path, "onchange", new ChangeEventArgs { Value = option["value"] ?? option.Text });
 	});
 
 	/// <summary>Presses keys one after the other where the focus is, such as "ArrowDown", "a", "Shift+Tab" or "Ctrl+k".</summary>
@@ -230,6 +333,12 @@ internal sealed class EditorPage : IAsyncDisposable
 		}
 
 		await RaiseAsync(target.Path, "onkeydown", args);
+		if (!_Browser.IsPrevented && args is { CtrlKey: true, AltKey: false, Key: "z" or "Z" or "y" } && target.Tag is "input" or "textarea")
+		{
+			await TakeBackAsync(target, args.Key == "z" && !args.ShiftKey ? -1 : 1);
+			return;
+		}
+
 		if (_Browser.IsPrevented || args.CtrlKey || args.AltKey || args.MetaKey)
 		{
 			return;
@@ -294,9 +403,36 @@ internal sealed class EditorPage : IAsyncDisposable
 
 	private Task InputAsync(PageElement field, string text)
 	{
+		var before = ValueOf(field);
+		if (!_Texts.TryGetValue(field.Path, out var known) || known.All[known.At] != before)
+		{
+			// The page has put another text there, and with that the browser forgets what was typed.
+			known = ([before], 0);
+		}
+
+		// What is typed without a break is taken back at once.
+		var kept = _Typed == field.Path && known.At > 0 ? known.At : known.At + 1;
+		_Texts[field.Path] = ([..known.All.Take(kept), text], kept);
+		return PutAsync(field, text);
+	}
+
+	private Task PutAsync(PageElement field, string text)
+	{
 		(_Browser.Selected, _Typed) = (null, field.Path);
 		_Browser.Type(field, text);
 		return RaiseAsync(field.Path, "oninput", new ChangeEventArgs { Value = text });
+	}
+
+	// The browser's own undo for each field.
+	private readonly Dictionary<ElementPath, (string[] All, int At)> _Texts = [];
+
+	private async Task TakeBackAsync(PageElement field, int step)
+	{
+		if (_Texts.TryGetValue(field.Path, out var known) && known.All[known.At] == ValueOf(field) && known.All.ElementAtOrDefault(known.At + step) is { } text)
+		{
+			_Texts[field.Path] = (known.All, known.At + step);
+			await PutAsync(field, text);
+		}
 	}
 
 	private async Task LeaveFieldAsync(PageElement field)
@@ -389,11 +525,11 @@ internal sealed class EditorPage : IAsyncDisposable
 	public string Card => Body.Find("#control-card-text")?.Parts ?? string.Empty;
 
 	/// <summary>Puts a text into a field in place of what was there.</summary>
-	public Task FillAsync(string selector, string text) => DoAsync(() =>
+	public Task FillAsync(string selector, string text) => DoAsync(async () =>
 	{
 		var field = _Renderer.Page.One(selector);
-		_Browser.Focus(field);
-		return InputAsync(field, text);
+		await FocusNowAsync(field);
+		await InputAsync(field, text);
 	});
 
 	/// <summary>Puts a text into a field and leaves it.</summary>
@@ -416,7 +552,7 @@ internal sealed class EditorPage : IAsyncDisposable
 	public async Task UntilAsync(Func<bool> isDone, [System.Runtime.CompilerServices.CallerArgumentExpression(nameof(isDone))] string? what = null)
 	{
 		var start = Stopwatch.GetTimestamp();
-		while (!isDone())
+		while (!Look(isDone))
 		{
 			_Renderer.Failure?.Throw();
 			if (Stopwatch.GetElapsedTime(start) > _Patience)

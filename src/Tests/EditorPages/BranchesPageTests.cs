@@ -49,6 +49,20 @@ public sealed class BranchesPageTests
 		return page;
 	}
 
+	[Fact]
+	public async Task AnotherBranch_IsExportedAsItIsThere()
+	{
+		await using var page = await OpenMergeAsync();
+		var buttons = page.All(".ver-buttons .b").Select(static button => button.Text).ToList();
+		Assert.Equal(buttons.IndexOf("Export as C#…") - 1, buttons.IndexOf("Export profile…"));
+
+		await page.ClickAsync("#ver-export");
+
+		var (name, content) = Assert.Single(page.Downloads);
+		Assert.Equal(("Branchy.sharpsticks.json", 0.34), (name, Zoom(ProfileJson.Parse(ProfileExport.Read(content).Text))));
+		Assert.Equal("Default", Shown(page));
+	}
+
 	private static string Shown(EditorPage page) => page.Text("#branch");
 	private static string[] Choices(EditorPage page) => [..page.All("#branch-dialog .row").Select(static row => row.Text)];
 	private static string[] Changes(EditorPage page) => [..page.All(".ver-change").Select(static change => change.Parts)];
@@ -174,6 +188,28 @@ public sealed class BranchesPageTests
 	}
 
 	[Fact]
+	public async Task AMerge_SaysWhatWasRemovedHere_AndBringsItBack()
+	{
+		var host = WithTry();
+		var ours = Scaled(_Start, 0.61, 1);
+		host.Store.WriteBranch(Id, BranchList.MainId, ProfileJson.Write(ours with { Routes = ours.Routes!.Value.RemoveAll(static route => route.Id == "zoom") }));
+		await using var page = await EditorPage.OpenAsync(host);
+		await ChooseAsync(page, "Merge from");
+		await page.UntilAsync(() => Changes(page).Length == 2);
+
+		Assert.Equal("2 changes not in “Default”, 1 to decide", Summary(page));
+		// What was done with it there, and not all of it as if it were new.
+		var gone = Assert.Single(Changes(page), static change => change.Contains("Removed here", StringComparison.Ordinal));
+		Assert.StartsWith("~", gone, StringComparison.Ordinal);
+		Assert.Contains("0.61 | 0.34", gone, StringComparison.Ordinal);
+		Assert.DoesNotContain(Changes(page), static change => change.Contains("Also changed here", StringComparison.Ordinal));
+
+		await page.ClickAsync(page.All(".ver-change").First(static change => change.Text.Contains("Removed here", StringComparison.Ordinal)).One("[id^=take-]"));
+		await page.UntilAsync(() => Changes(page).Length == 1);
+		Assert.Equal("0.34", await ScaleAsync(page, "zoom"));
+	}
+
+	[Fact]
 	public async Task TheListOfVersions_SaysWhatABranchHas()
 	{
 		await using var page = await OpenMergeAsync(isRunning: true);
@@ -184,6 +220,7 @@ public sealed class BranchesPageTests
 		Assert.Contains("started today, ", page.Text(".pf-branch"), StringComparison.Ordinal);
 		Assert.StartsWith("Now on Default", page.Text("#pf-version-now"), StringComparison.Ordinal);
 		Assert.StartsWith("Where it branched off, ", Compare(page)[0], StringComparison.Ordinal);
+		Assert.Equal("Where it branched off", page.Text("#ver-with"));
 		Assert.Equal("Now", Compare(page)[1]);
 		Assert.Equal(2 + page.All(".pf-version:not(.pf-branch):not(#pf-version-now)").Count, Compare(page).Length);
 	}

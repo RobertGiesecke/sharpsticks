@@ -38,7 +38,10 @@ public sealed class TelemetryHub(Func<string, int> revision) : IProfileTelemetry
 	{
 		private readonly TelemetryHub _Hub;
 		internal readonly string ProfileId;
-		internal int Revision;
+
+		/// <summary>The revision of the profile's file that the values are about.</summary>
+		public int Revision { get; internal set; }
+
 		internal readonly Action<string> Ask;
 
 		/// <summary>Replaced as a whole, so that messages don't have to take the lock.</summary>
@@ -94,9 +97,10 @@ public sealed class TelemetryHub(Func<string, int> revision) : IProfileTelemetry
 	/// <summary>A profile runs now. If an editor waits for its values already, it is asked for them at once.</summary>
 	/// <param name="profileId">Its id.</param>
 	/// <param name="ask">Sends a <see cref="TelemetryWatch"/> line to the profile. It must not block.</param>
-	public RunningProfile Start(string profileId, Action<string> ask)
+	/// <param name="revision">Of the file that its process has read. Null: the current one.</param>
+	public RunningProfile Start(string profileId, Action<string> ask, int? revision = null)
 	{
-		var running = new RunningProfile(this, profileId, RevisionOf(profileId), ask);
+		var running = new RunningProfile(this, profileId, revision ?? RevisionOf(profileId), ask);
 		lock (_Gate)
 		{
 			_Running.Add(running);

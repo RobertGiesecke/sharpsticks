@@ -2,7 +2,7 @@
 
 public sealed record AbsoluteRelativeAxisRoute : ICombinedRoute, IConfigurableRoute
 {
-	public required AxisBinding Binding { get; init; }
+	public required IAxisSource Binding { get; init; }
 	public required AbsoluteRelativeAxisOptions Options { get; init; }
 
 	public IEnumerable<IRoute> GetRoutes()

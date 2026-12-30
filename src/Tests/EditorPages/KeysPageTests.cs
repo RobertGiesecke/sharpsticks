@@ -138,7 +138,7 @@ public sealed partial class KeysPageTests
 
 			held = line switch
 			{
-				"if (args is { AltKey: true, CtrlKey: false })" => "Alt+",
+				"if (args is { AltKey: true, CtrlKey: false, ShiftKey: false })" => "Alt+",
 				"switch (args.Key.ToLowerInvariant())" => "Ctrl+",
 				_ when line.StartsWith("private ", StringComparison.Ordinal) || line.StartsWith("public ", StringComparison.Ordinal) => string.Empty,
 				_ => held,

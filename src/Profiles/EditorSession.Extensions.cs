@@ -32,7 +32,8 @@ public sealed partial class EditorSession
 			"extensions.addClass" => AddClass(custom, root, id),
 			"extensions.packScript" => PackScript(packages, root, id),
 			"extensions.add" => AddExtension(custom, packages, root, id),
-			"extensions.addFile" => AddExtensionFile(packages, root, id),
+			"extensions.addFile" => Text(root, "package") is null ? AddExtensionFile(packages, root, id) : FillExtension(builds, packages, root, id),
+			"extensions.checkFile" => CheckExtensionFile(packages, root, id),
 			"extensions.scope" => ScopeExtension(packages, root, id),
 			"extensions.remove" => RemoveExtension(packages, builds, root, id),
 			"extensions.pin" => PinExtension(packages, builds, root, id),
@@ -356,6 +357,10 @@ public sealed partial class EditorSession
 				var versions = local.Where(known => package.Is(known.Id)).ToArray();
 				var types = TypesOf(state.Kinds, package.Id);
 				var loaded = state.Loaded?.Packages.FirstOrDefault(other => other.Is(package.Id))?.Version ?? package.Version;
+				var isBuilt = package.Follow && source is not null;
+				// It came with a profile from another PC, for example.
+				ImmutableArray<CustomBuildError> errors = isBuilt ? source!.Errors
+					: [..state.Errors.Where(error => error.Code == CustomBuildError.MissingCode && error.Message.StartsWith($"{package.Id} ", StringComparison.OrdinalIgnoreCase))];
 				reply.WriteStartObject();
 				reply.WriteString("package", solution?.Id ?? package.Id);
 				reply.WriteString("scope", isGlobal ? GlobalScope : ProfileScope);
@@ -370,11 +375,12 @@ public sealed partial class EditorSession
 				reply.WriteString("version", loaded == PackageDto.NothingBuilt ? null : loaded);
 				reply.WriteString("newest", source?.Newest ?? versions.FirstOrDefault()?.Version);
 				reply.WriteString("origin", solution is not null ? "source" : versions.Length > 0 ? "file" : "nuget");
+				reply.WriteBoolean("debug", packages.IsDebug(package.Version));
 				reply.WriteString("by", solution is not null ? null : versions.Length > 0 ? packages.AboutOf(package.Id, loaded)?.By : _Found.GetValueOrDefault(package.Id)?.By);
 				reply.WriteString("state", state.PackagesToAgree.Any(other => other.Is(package.Id)) ? "agree"
-					: package.Follow && source is not null ? Name(source.Status ?? CustomBuildStatus.None)
-					: "ok");
-				WriteErrors(reply, package.Follow && source is not null ? source.Errors : []);
+					: isBuilt ? Name(source!.Status ?? CustomBuildStatus.None)
+					: Name(errors.IsEmpty ? CustomBuildStatus.Ok : CustomBuildStatus.Failed));
+				WriteErrors(reply, errors);
 				if (solution is not null)
 				{
 					reply.WriteString("folder", Path.GetFileName(solution.Folder));
@@ -632,9 +638,93 @@ public sealed partial class EditorSession
 	private string AddExtensionFile(IExtensionPackages packages, JsonElement root, long? id)
 	{
 		var profileId = ScopeOf(root);
-		var file = packages.AddFile(PathOf(root, "path"));
+		var file = packages.AddFile(FileOf(root), Text(root, "name"));
+		ForgetSent(root);
 		return Added(new() { Id = file.Id, Version = file.Version }, profileId, root, id);
 	}
+
+	/// <summary>Where the file of a request is: at the <c>path</c> that the user has typed, or it is one that the page has sent, by what the app calls it in <c>sent</c>. The user knows that one by the <c>name</c>.</summary>
+	private string FileOf(JsonElement root) => Text(root, "sent") is not { } name ? PathOf(root, "path")
+		: Services.SentPackages?.Find(name) ?? throw Refused("package.sent", "SharpSticks doesn’t have this file any more. Choose it again.");
+
+	/// <summary>The user's folder has a copy now.</summary>
+	private void ForgetSent(JsonElement root)
+	{
+		if (Text(root, "sent") is { } name)
+		{
+			Services.SentPackages?.Remove(name);
+		}
+	}
+
+	/// <summary>
+	/// Whether the file <c>path</c> can stand in for a <c>package</c> of the list that is missing: its <c>version</c>, whether that
+	/// is the one in the list, or the <c>problem</c> if it can't. Without a <c>package</c>, only which one the file is. Takes nothing.
+	/// </summary>
+	private string CheckExtensionFile(IExtensionPackages packages, JsonElement root, long? id)
+	{
+		var package = Text(root, "package") is null ? null : Listed(packages, root).Package;
+		PackageDto? file = null;
+		string? problem;
+		try
+		{
+			// Asked while the user types, so it can be nothing yet.
+			file = packages.ReadFile(Text(root, "path") is "" ? string.Empty : FileOf(root), Text(root, "name"));
+			problem = package is null ? null : WhyNotFile(file, package);
+		}
+		catch (ProfileException exception)
+		{
+			problem = exception.Problems[0].Message;
+		}
+
+		return Reply(id, json =>
+		{
+			json.WriteString("problem", problem);
+			if (file is not null && problem is null)
+			{
+				json.WriteString("package", file.Id);
+				json.WriteString("version", file.Version);
+				json.WriteBoolean("isListed", package is not null && IsSameVersion(packages, file, package));
+			}
+		});
+	}
+
+	/// <summary>
+	/// Takes the file <c>path</c> or <c>sent</c> for a <c>package</c> of the list that is missing. The list names the version of the file then,
+	/// so the request has that <c>version</c> too: the user has seen it.
+	/// </summary>
+	private string FillExtension(ICustomBuilds builds, IExtensionPackages packages, JsonElement root, long? id)
+	{
+		var (package, profileId, branch, isOwn) = Listed(packages, root);
+		var path = FileOf(root);
+		var file = packages.ReadFile(path, Text(root, "name"));
+		if (WhyNotFile(file, package) is { } reason)
+		{
+			throw Refused("package.other", reason);
+		}
+
+		if (file.Version != Text(root, "version"))
+		{
+			throw Refused("package.version", $"This is {file.Id} {file.Version} now. Choose it again.");
+		}
+
+		packages.AddFile(path, Text(root, "name"));
+		ForgetSent(root);
+		if (package.Follow || !IsSameVersion(packages, file, package))
+		{
+			return Changed(package with { Version = file.Version, Follow = false }, isOwn, profileId, branch, id);
+		}
+
+		// The list stays as it is, so nobody else would look again for what was missing.
+		builds.Get(LoadedProfile.FromDocument(Current(profileId, branch).Document with { Id = profileId }, store.ReadDeviceFile), retry: true);
+		TellExtensions();
+		return ReplyVersion(id, package);
+	}
+
+	private static string? WhyNotFile(PackageDto file, PackageDto package) => package.Is(file.Id) ? null : $"This is {file.Id} {file.Version}, not {package.Id}.";
+
+	/// <summary>1.0 is 1.0.0.</summary>
+	private static bool IsSameVersion(IExtensionPackages packages, PackageDto one, PackageDto other) =>
+		!packages.IsNewer(one.Version, other.Version) && !packages.IsNewer(other.Version, one.Version);
 
 	/// <summary>
 	/// Makes a package of the script <c>path</c> and adds it. Without a path, makes a new version of one that is in the

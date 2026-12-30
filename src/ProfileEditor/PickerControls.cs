@@ -33,8 +33,8 @@ public static class PickerControls
 	public static bool IsButton(object control) => control is ButtonSourceDto or ButtonTargetDto;
 	public static bool IsAxis(object control) => control is AxisSourceDto or AxisTargetDto or MouseDirection or ScrollAxis;
 
-	/// <summary>A blend can only read the axis of a device.</summary>
-	public static bool IsLever(object control) => control is DeviceAxisSourceDto;
+	/// <summary>An axis that says where it is. The mouse only says how far it moves.</summary>
+	public static bool IsPosition(object control) => control is DeviceAxisSourceDto or ComputedAxisSourceDto;
 
 	/// <param name="work">The profile.</param>
 	/// <param name="title">The question.</param>
@@ -313,7 +313,8 @@ public static class PickerControls
 		PickerItem Known((ControlGroup Group, ControlLine Line) entry) => new()
 		{
 			Text = entry.Line.End.Name,
-			Sub = entry.Line.End.Origin,
+			Sub = entry.Line.End.Where,
+			Origin = entry.Line.End.Origin,
 			Words = entry.Line.Words,
 			Hardware = entry.Line.Hardware,
 			IsPartInSub = !entry.Line.IsCalledByLabel,
@@ -321,6 +322,7 @@ public static class PickerControls
 			IsTaken = IsTaken(entry.Line),
 			Warning = warn?.Invoke(entry.Line.Control!),
 			Group = ComputedInputs.IsGroup(entry.Group.Id) ? entry.Group.Name : what == "input" ? "Inputs" : "Outputs",
+			Mark = MarkOf(entry),
 			Of = entry.Line.End,
 			Choose = () => done(new(entry.Line.Control!)),
 		};
@@ -336,6 +338,7 @@ public static class PickerControls
 			Warning = warn?.Invoke(entry.Line.Control!),
 			Group = Free,
 			OnlyFiltered = true,
+			Mark = MarkOf(entry),
 			Of = entry.Line.End,
 			Choose = () => asksName && entry.Line.End.Rename is { } rename ? Name(entry.Group.Name, entry.Line, rename, done) : done(new(entry.Line.Control!)),
 		};
@@ -343,10 +346,11 @@ public static class PickerControls
 		PickerItem Outside(HeardLine found, Func<ProfileDocument, ProfileDocument> prepare) => new()
 		{
 			Text = IsKnown(found.Line) ? found.Line.End.Name : found.Line.Label,
-			Sub = $"{(IsKnown(found.Line) ? found.Line.End.Origin : found.Group.Name)}, {NotInProfile}",
+			Sub = $"{(IsKnown(found.Line) ? found.Line.End.Where : found.Group.Name)}, {NotInProfile}",
 			Category = Category(found.Line),
 			IsTaken = IsTaken(found.Line),
 			Warning = warn?.Invoke(found.Line.Control!),
+			Mark = MarkOf((found.Group, found.Line)),
 			Outside = found.Outside,
 			Choose = () => asksName && !IsKnown(found.Line) && found.Line.End.Rename is { } rename
 				? Name(found.Group.Name, found.Line, rename, picked => done(After(prepare, picked)))
@@ -411,6 +415,7 @@ public static class PickerControls
 			Hardware = entry.Line.Hardware,
 			Category = Category(entry.Line),
 			IsTaken = IsTaken(entry.Line),
+			Mark = MarkOf(entry),
 			Of = entry.Line.End,
 			Choose = () => entry.Line.End.Rename is not { } rename ? (then ?? done)(new(entry.Line.Control!))
 				: name.Length > 0 ? (then ?? done)(new(entry.Line.Control!, document => rename(document, name)))
@@ -436,6 +441,8 @@ public static class PickerControls
 	/// <summary>The device first, then what the answer needs.</summary>
 	private static Picked<object> After(Func<ProfileDocument, ProfileDocument> first, Picked<object> picked) =>
 		picked with { Prepare = document => picked.Apply(first(document)) };
+
+	private static MarkedControl MarkOf((ControlGroup Group, ControlLine Line) entry) => new(entry.Group.Id, entry.Line, entry.Line.Control is AxisTargetDto or ButtonTargetDto);
 
 	// Two routes of one mode can't move the same output axis, so the list says which ones are taken.
 	private static string Category(ControlLine line) => IsTaken(line) ? "in use here" : IsAxis(line.Control!) ? "Axis" : "Button";

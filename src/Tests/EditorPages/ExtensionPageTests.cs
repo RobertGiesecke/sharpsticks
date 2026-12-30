@@ -1,3 +1,4 @@
+using SharpSticks.App;
 using SharpSticks.Profiles;
 using static SharpSticks.Tests.EditorPages.EditorProfiles;
 
@@ -71,6 +72,68 @@ public sealed class ExtensionPageTests
 	}
 
 	[Fact]
+	public async Task ANewExtension_GetsTheNameThatWasTyped()
+	{
+		await using var page = await OpenAsync("Mine.Extensions");
+		string[] Rows() => [..page.All("#pick-list .pick-row").Select(static row => row.Text)];
+
+		await page.ClickAsync(page.All("button").Single(static button => button.Text == "Add extension…"));
+		Assert.Contains(Rows(), static row => row.StartsWith("New extension…", StringComparison.Ordinal));
+		await page.TypeAsync("My.New");
+		await page.UntilAsync(() => Rows().Any(static row => row.StartsWith("New extension “My.New”…", StringComparison.Ordinal)));
+
+		await page.ClickAsync(page.All("#pick-list .pick-row").Single(static row => row.Text.StartsWith("New extension", StringComparison.Ordinal)));
+		Assert.Equal("My.New", page.One("#picker-text").Value);
+	}
+
+	/// <summary>In the settings. The buttons are dim for all profiles, so the reason stands above them.</summary>
+	[Fact]
+	public async Task WhyNoProgramCanBeMade_IsSaidOnce_IfItIsTheSameForAll()
+	{
+		var host = new EditorHost(string.Empty, Extensions, [_Profile, Change("Second")]);
+		host.Services = host.Services with { VersionPrograms = ((SimulatedBuilds)host.Services.Builds!).ProgramsOf(host.Store) };
+		await using var page = await EditorPage.OpenAsync(host);
+		await page.ClickAsync("#tab-profile");
+		await page.ClickAsync("#pf-versions-kept");
+		await page.UntilAsync(() => page.Has(".settings-make"));
+		Assert.All(page.All(".settings-make"), static button => Assert.True(button.IsDisabled));
+		Assert.Equal("No program can be made yet, because nothing was applied so far.", page.Text("#settings-programs-why"));
+
+		// One of them can get a program now.
+		host.Store.Write(_Profile.Id, ProfileJson.Write(_Profile));
+		await page.ReloadAsync();
+		await page.ClickAsync("#tab-profile");
+		await page.ClickAsync("#pf-versions-kept");
+		await page.UntilAsync(() => page.Has(".settings-make"));
+		Assert.Equal([false, true], page.All(".settings-make").Select(static button => button.IsDisabled).Order());
+		Assert.False(page.Has("#settings-programs-why"));
+	}
+
+	[Fact]
+	public async Task ThatEachAppliedVersionHasItsProgram_IsSaidOnce()
+	{
+		var other = Change("Second");
+		var host = new EditorHost(string.Empty, Extensions, [_Profile, other]);
+		var made = new[] { _Profile, other }.Select(profile =>
+		{
+			host.Store.Write(profile.Id, ProfileJson.Write(profile));
+			var list = host.Store.Branches(profile.Id);
+			return $$"""{ "profile": "{{profile.Id}}", "program": "of-{{profile.Id}}", "versions": ["{{list.Find(list.Open)!.Applied}}"] }""";
+		});
+		var file = Path.Combine(host.Folder, "programs.txt");
+		await File.WriteAllTextAsync(file, $$"""{ "state": "ok", "errors": [], "packagesToAgree": [], "kinds": [], "versionPrograms": [{{string.Join(", ", made)}}] }""", TestContext.Current.CancellationToken);
+		using var builds = new SimulatedBuilds(file, new CustomCode(Path.Combine(host.Folder, "custom"), "1.0.0", static () => [], static (_, _) => { }));
+		host.Services = host.Services with { VersionPrograms = builds.ProgramsOf(host.Store) };
+		await using var page = await EditorPage.OpenAsync(host);
+		await page.ClickAsync("#tab-profile");
+		await page.ClickAsync("#pf-versions-kept");
+		await page.UntilAsync(() => page.Has(".settings-make"));
+
+		Assert.Equal([true, true], page.All(".settings-make").Select(static button => button.IsDisabled));
+		Assert.Equal("The applied version of each profile has its program already.", page.Text("#settings-programs-why"));
+	}
+
+	[Fact]
 	public async Task TheVersion_IsAList_ThatSaysWhatIsUsed()
 	{
 		await using var page = await OpenAsync("Mine.Extensions");
@@ -120,6 +183,12 @@ public sealed class ExtensionPageTests
 		// A list that was never drawn again would still show the choice in a browser.
 		Assert.NotEqual(before, page.One(Version).Path);
 		await page.PressAsync("Escape");
+		Assert.Equal(("1.0.2", "ext-version"), (page.One(Version).Value, page.FocusedId));
+		Assert.Null(Stored(page, "Script.One"));
+
+		await page.ChooseAsync(Version, Choices(page, Version)[1]);
+		Assert.Equal("Cancel", page.All("#pick-list .pick-row")[^1].Text);
+		await page.PressAsync("ArrowUp", "Enter");
 		Assert.Equal(("1.0.2", "ext-version"), (page.One(Version).Value, page.FocusedId));
 		Assert.Null(Stored(page, "Script.One"));
 
@@ -204,5 +273,246 @@ public sealed class ExtensionPageTests
 		await SearchAsync(page, "Choose the version of this extension");
 		await page.PressAsync("Enter");
 		Assert.Equal("ext-version", page.FocusedId);
+	}
+
+	// ---- One that is missing --------------------------------------------------------------------
+
+	private const string FromFile = "[data-extension-file='My.Extension']";
+
+	private static readonly ProfileDocument _Imported = Change("Imported", """ "packages": [ { "id": "My.Extension", "version": "1.0.2" }, { "id": "Other.Tools", "version": "3.0.0" } ] """);
+
+	private static async Task<EditorPage> OpenMissingAsync()
+	{
+		var host = new EditorHost(string.Empty, """ "packages": [ { "package": "Other.Tools", "version": "3.0.0" } ] """, [_Imported]);
+		host.SetBuild("failed", """{ "code": "package.missing", "message": "My.Extension 1.0.2 is neither on this PC nor on nuget.org." }""");
+		var page = await EditorPage.OpenAsync(host);
+		await page.ClickAsync("#tab-profile");
+		await page.UntilAsync(() => page.Has(FromFile));
+		return page;
+	}
+
+	private static string Named(EditorPage page) => page.Host.Stored(_Imported.Id).Packages!.Value.Single(static package => package.Id == "My.Extension").Version;
+
+	private static async Task ChooseFileAsync(EditorPage page, string name)
+	{
+		await page.FillAsync("#picker-text", $"\"C:\\Downloads\\{name}\"");
+		await page.UntilAsync(() => page.Has("#pick-list .pick-row"));
+		Assert.Equal($"Add {name}", page.One("#pick-list .pick-row").Text);
+		await page.PressAsync("Enter");
+	}
+
+	[Fact]
+	public async Task OneThatIsMissing_SaysSo_AndCanComeFromAFile()
+	{
+		await using var page = await OpenMissingAsync();
+		Assert.Equal("My.Extension 1.0.2 is neither on this PC nor on nuget.org.", page.Text("[data-extension='My.Extension'] .ext-types"));
+		Assert.Single(page.All("[data-extension-file]"));
+		// It comes from nowhere.
+		Assert.Equal(string.Empty, page.Text("[data-extension='My.Extension'] .ext-origin"));
+		Assert.Equal("file", page.Text("[data-extension='Other.Tools'] .ext-origin"));
+
+		await page.ClickAsync(FromFile);
+		Assert.Contains("can do everything you can do on this PC", page.Text("#picker-note"), StringComparison.Ordinal);
+		await ChooseFileAsync(page, "My.Extension.1.0.2.nupkg");
+
+		await page.UntilAsync(() => !page.Has(FromFile));
+		Assert.False(page.Has("#picker"));
+		Assert.Equal("1.0.2", Named(page));
+		await page.UntilAsync(() => page.Has("#extension-details"));
+		Assert.False(page.Has("#ext-file"));
+	}
+
+	[Fact]
+	public async Task TheFileOfAnotherVersion_IsAskedAbout()
+	{
+		await using var page = await OpenMissingAsync();
+		await page.ClickAsync(FromFile);
+		await ChooseFileAsync(page, "My.Extension.1.0.3.nupkg");
+		Assert.Equal("This is My.Extension 1.0.3, the profile names 1.0.2.", page.One("[role=dialog]")["aria-label"]);
+		Assert.Equal(["Use 1.0.3", "Cancel"], page.All("#pick-list .pick-row").Select(static row => row.Text));
+
+		// There is nothing to type, so the choice itself has the focus.
+		Assert.Equal("This is My.Extension 1.0.3, the profile names 1.0.2.", page.Text("#picker-asks"));
+		Assert.False(page.Has("#picker input"));
+		Assert.Equal("pick-row-0", page.FocusedId);
+		await page.PressAsync("ArrowDown");
+		Assert.Equal(("pick-row-1", "Cancel"), (page.FocusedId, page.Text("#pick-list .pick-row.on")));
+		await page.PressAsync("ArrowDown");
+		Assert.Equal("pick-row-0", page.FocusedId);
+
+		await page.PressAsync("ArrowUp", "Enter");
+		Assert.False(page.Has("#picker"));
+		Assert.Equal("file-of-My.Extension", page.FocusedId);
+		Assert.True(page.Has(FromFile));
+		Assert.Equal("1.0.2", Named(page));
+
+		await page.ClickAsync(FromFile);
+		await ChooseFileAsync(page, "My.Extension.1.0.3.nupkg");
+		await page.PressAsync("Escape");
+		Assert.False(page.Has("#picker"));
+		Assert.Equal("1.0.2", Named(page));
+
+		// The details have the same way out.
+		await page.ClickAsync("[data-extension='My.Extension']");
+		await page.UntilAsync(() => page.Has("#ext-file"));
+		await page.ClickAsync("#ext-file");
+		await ChooseFileAsync(page, "My.Extension.1.0.3.nupkg");
+		await page.PressAsync("Enter");
+		await page.UntilAsync(() => !page.Has(FromFile));
+		await page.UntilAsync(() => Named(page) == "1.0.3");
+	}
+
+	[Fact]
+	public async Task TheFileOfAnotherPackage_IsNoAnswer()
+	{
+		await using var page = await OpenMissingAsync();
+		await page.ClickAsync(FromFile);
+		await page.FillAsync("#picker-text", @"C:\Downloads\Other.Tools.3.0.0.nupkg");
+		await page.UntilAsync(() => page.Has("#picker-none") && page.Text("#picker-none") == "This is Other.Tools 3.0.0, not My.Extension.");
+		Assert.True(page.Has("#picker-none.bad"));
+		await page.PressAsync("Enter");
+		Assert.True(page.Has("#picker"));
+		Assert.Empty(page.All("#pick-list .pick-row"));
+
+		await page.PressAsync("Escape");
+		Assert.True(page.Has(FromFile));
+		Assert.Equal("1.0.2", Named(page));
+	}
+
+	[Fact]
+	public async Task WhatIsMissing_ComesFromNowhere_AndADebugVersionCanHaveNoUpdate()
+	{
+		var host = new EditorHost(string.Empty, string.Empty,
+			[Change("Imported", """ "packages": [ { "id": "My.Extension", "version": "1.0.2" }, { "id": "Their.Tools", "version": "1.0.0-debug.3" } ] """)]);
+		host.SetBuild("failed", """{ "code": "package.missing", "message": "My.Extension 1.0.2 is neither on this PC nor on nuget.org." }, { "code": "package.missing", "message": "Their.Tools 1.0.0-debug.3 is not on this PC." }""");
+		await using var page = await EditorPage.OpenAsync(host);
+		await page.ClickAsync("#tab-profile");
+		await page.UntilAsync(() => page.Has(FromFile));
+
+		await page.ClickAsync("[data-extension='My.Extension']");
+		await page.UntilAsync(() => page.Has("#ext-look"));
+		Assert.False(page.Has("#ext-from"));
+
+		await page.ClickAsync("[data-extension='Their.Tools']");
+		await page.UntilAsync(() => !page.Has("#ext-look"));
+		Assert.True(page.Has("#ext-file"));
+		Assert.False(page.Has("#ext-from"));
+	}
+
+	/// <summary>"Copy as path" in the Explorer puts it in quotes.</summary>
+	[Fact]
+	public async Task APathInQuotes_IsAccepted_ForANewOneToo()
+	{
+		await using var page = await OpenMissingAsync();
+		await page.ClickAsync("#ext-add");
+		await page.FillAsync("#picker-text", "\"C:\\Downloads\\New.Tools.1.0.0.nupkg\"");
+		Assert.Contains("Add New.Tools.1.0.0.nupkg", page.All("#pick-list .pick-row").Select(static row => row.Text));
+	}
+
+	private static byte[] Package(string id, string version)
+	{
+		using var bytes = new MemoryStream();
+		using (var zip = new System.IO.Compression.ZipArchive(bytes, System.IO.Compression.ZipArchiveMode.Create, leaveOpen: true))
+		{
+			using var writer = new StreamWriter(zip.CreateEntry("a.nuspec").Open());
+			writer.Write($"<package><metadata><id>{id}</id><version>{version}</version></metadata></package>");
+		}
+
+		return bytes.ToArray();
+	}
+
+	private static string[] Lines(EditorPage page) => [..page.All("#pick-list .pick-row").Select(static row => row.Text)];
+
+	[Fact]
+	public async Task AFileFromTheBrowser_StandsInForAMissingOne()
+	{
+		await using var page = await OpenMissingAsync();
+		await page.ClickAsync(FromFile);
+		Assert.Equal(["Choose a file…a .nupkg file"], Lines(page));
+		Assert.StartsWith("Type or paste the whole path", page.Text("#picker-none"), StringComparison.Ordinal);
+
+		// The line is only there while nothing is typed.
+		await page.FillAsync("#picker-text", @"C:\Downloads\My.Extension.1.0.2.nupkg");
+		await page.UntilAsync(() => page.Has("#pick-list .pick-row"));
+		Assert.Equal(["Add My.Extension.1.0.2.nupkg"], Lines(page));
+		await page.FillAsync("#picker-text", string.Empty);
+		await page.PressAsync("Enter");
+		Assert.True(page.Has("#picker-file"));
+
+		await page.GiveFileAsync("smooth.cs", [1]);
+		await page.UntilAsync(() => page.Has("#picker-none.bad"));
+		Assert.StartsWith("The browser doesn’t tell where a script is", page.Text("#picker-none"), StringComparison.Ordinal);
+		await page.GiveFileAsync("smooth.nupkg", [1, 2, 3]);
+		await page.UntilAsync(() => page.Text("#picker-none") == "“smooth.nupkg” is not a package, or it is damaged.");
+		await page.GiveFileAsync("a.nupkg", Package("Other.Tools", "3.0.0"));
+		await page.UntilAsync(() => page.Text("#picker-none") == "This is Other.Tools 3.0.0, not My.Extension.");
+		Assert.Single(Lines(page));
+
+		// The name of the file says nothing.
+		await page.GiveFileAsync("Other.Tools.3.0.0.nupkg", Package("My.Extension", "1.0.3"));
+		await page.UntilAsync(() => page.Has("#picker-asks"));
+		Assert.Equal("This is My.Extension 1.0.3, the profile names 1.0.2.", page.Text("#picker-asks"));
+		await page.PressAsync("Enter");
+		await page.UntilAsync(() => !page.Has(FromFile));
+		await page.UntilAsync(() => Named(page) == "1.0.3");
+	}
+
+	[Fact]
+	public async Task AFileFromTheBrowser_CanBeANewExtension()
+	{
+		await using var page = await OpenMissingAsync();
+		await page.ClickAsync("#ext-add");
+		await page.ClickAsync(page.All("#pick-list .pick-row").Single(static row => row.Text.StartsWith("From a file…", StringComparison.Ordinal)));
+		Assert.Equal(["Choose a file…a .nupkg file"], Lines(page));
+
+		await page.GiveFileAsync("download (1).nupkg", Package("New.Tools", "1.0.0"));
+		await page.UntilAsync(() => page.Has("#picker-asks"));
+		Assert.Equal("Which profiles can use New.Tools?", page.Text("#picker-asks"));
+		Assert.Equal(["Only Imported", "All profiles", "Cancel"], Lines(page));
+		Assert.Equal("This is New.Tools 1.0.0. The code of an extension can do everything you can do on this PC, and already runs while it is built.", page.Text("#picker-note"));
+		await page.PressAsync("Enter");
+		await page.UntilAsync(() => page.Host.Stored(_Imported.Id).Packages!.Value.Any(static package => package is { Id: "New.Tools", Version: "1.0.0" }));
+	}
+
+	/// <summary>The same field takes a file that is dropped on the page and one that is chosen for an import.</summary>
+	[Fact]
+	public async Task ADroppedPackage_IsForTheOneThatIsMissing_AfterAQuestion()
+	{
+		await using var page = await OpenMissingAsync();
+		await DropAsync(Package("My.Extension", "1.0.2"));
+		await page.UntilAsync(() => page.Has("#picker-asks"));
+		Assert.Equal("This is My.Extension 1.0.2, which is missing here.", page.Text("#picker-asks"));
+		Assert.Contains("can do everything you can do on this PC", page.Text("#picker-note"), StringComparison.Ordinal);
+		await page.PressAsync("Escape");
+		Assert.True(page.Has(FromFile));
+
+		await DropAsync([1, 2, 3]);
+		await page.UntilAsync(() => page.All(".toast").Any(static toast => toast.Text.Contains("“download.nupkg” is not a package, or it is damaged.", StringComparison.Ordinal)));
+		Assert.False(page.Has("#picker"));
+
+		await DropAsync(Package("My.Extension", "1.0.2"));
+		await page.UntilAsync(() => page.Has("#picker-asks"));
+		await page.PressAsync("Enter");
+		await page.UntilAsync(() => !page.Has(FromFile));
+		Assert.Equal("1.0.2", Named(page));
+
+		async Task DropAsync(byte[] content)
+		{
+			await page.PressAsync("Ctrl+k");
+			await page.TypeAsync("Import a script or");
+			await page.PressAsync("Enter");
+			await page.GiveFileAsync("download.nupkg", content);
+		}
+	}
+
+	[Fact]
+	public async Task TheSearch_HasTheFileOfAMissingOne_Once()
+	{
+		await using var page = await OpenMissingAsync();
+		await page.ClickAsync("[data-extension='My.Extension']");
+		await page.UntilAsync(() => page.Has("#ext-file"));
+		Assert.Single(await SearchAsync(page, "Add My.Extension from a file"), static line => line == "Add My.Extension from a file… Actions");
+		await page.PressAsync("Enter");
+		Assert.Equal("Path of the .nupkg file of My.Extension", page.One("[role=dialog]")["aria-label"]);
 	}
 }

@@ -41,7 +41,7 @@ else
 				<button class="b" id="forward" aria-label="Forward" data-action="Go forward" data-about="@(ForwardEntry is { } later ? $"to {TextOf(later)?.Title}" : null)" data-why="there is nothing to go forward to" title="@ForwardTip" disabled="@(ForwardEntry is null)" @onclick="() => Step(back: false)"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M5 2L10 7L5 12" stroke="currentColor" stroke-width="1.6" fill="none"></path></svg></button>
 				<button class="b @(_ShowHistory ? "on" : null)" id="history-open" aria-label="History" data-action="Show the history of places…" aria-expanded="@(_ShowHistory ? "true" : "false")" title="Choose a place to go back or forward to (Alt+Down)" @onclick="OpenHistory"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M3 5L7 9L11 5" stroke="currentColor" stroke-width="1.6" fill="none"></path></svg></button>
 			</div>
-			<ProfilePicker @ref="_Picker" Host="_Host!" Profiles="_Profiles.Value" Work="work" OnOpen="OpenProfileAsync" OnShowProfile="() => Show(Tab.Profile)" OnShowSettings="ShowSettings" OnSaveVersion="AskForVersion" OnExport="() => ExportScriptAsync(work.Document)"/>
+			<ProfilePicker @ref="_Picker" Host="_Host!" Profiles="_Profiles.Value" Work="work" OnOpen="OpenProfileAsync" OnShowProfile="() => Show(Tab.Profile)" OnShowSettings="ShowSettings" OnSaveVersion="AskForVersion" OnExportProfile="() => ExportProfileAsync(work.Document)" OnExport="() => ExportScriptAsync(work.Document)" OnPackage="package => OfferPackageAsync(work, package)"/>
 			@if (OpenProfile is { } listed)
 			{
 				<BranchPicker @ref="_Branches" Work="work" Profile="listed"/>
@@ -114,7 +114,8 @@ else
 				<span class="d nm" id="unsaved" title="@unsaved">@unsaved</span>
 			}
 			@* Without a running profile every edit is saved, so there is nothing to apply. A paused one can have no process either, but it looks like the others. *@
-			@if (IsRunning || Word is not null || !ShowsRunning)
+			@* Next to "Can’t run" nobody wants to read that all is applied. *@
+			@if (!ShowsRunning || (OpenProfile?.Status.State == ProfileRunState.Blocked ? Waiting > 0 : IsRunning || Word is not null))
 			{
 				<button class="b @(!ShowsRunning || Waiting > 0 ? "on" : null)" id="apply" disabled="@(!CanApply)" data-action="@(!ShowsRunning ? "Run this branch" : Waiting switch { 0 => "Apply changes", 1 => "Apply 1 change", _ => $"Apply {Waiting} changes" })"
 				        data-why="@(IsLost ? LostText : work.Errors > 0 ? "the problems have to be fixed first" : _Applying ? "it is being applied" : "everything is applied")"
@@ -211,6 +212,10 @@ else
 		{
 			<RunBranch Shown="@BranchName(OpenProfile, work.Branch)" Open="@BranchName(OpenProfile, OpenProfile!.Open)" IsRunning="IsRunning"
 			           OnRun="ApplyNowAsync" OnCancel="() => { _AsksToRun = false; _FocusNext = FocusList; }"/>
+		}
+		@if (_Export is not null)
+		{
+			<ExportDialog Question="_Export" Host="_Host!" OnExport="AnswerExportAsync" OnCancel="CloseExport"/>
 		}
 		@if (_ShowHistory)
 		{
@@ -618,6 +623,11 @@ else
 
 		// Arrows and typing go to the list at once.
 		_FocusNext = FocusList;
+		if (choice.Joined is var (following, own))
+		{
+			_Notices.Show(NoticeKind.Done, ImportedText(_Work?.Document.Name, following, own), "import");
+		}
+
 		if (choice.Branch is { } branch)
 		{
 			await ShowImportAsync(branch);
@@ -712,7 +722,7 @@ else
 	private void AskForId(Workspace work)
 	{
 		// Another question comes first. The next answer of the app brings this one again.
-		if (_OldDraft is not null || _Search is not null || _AsksToRun || _Asker is not { IsOpen: false }
+		if (_OldDraft is not null || _Search is not null || _AsksToRun || _Export is not null || _Asker is not { IsOpen: false }
 		    || work.Code!.Extensions is not { Doing: null } list || list.Old.FirstOrDefault(old => !_AskedForId.Contains(old.Folder)) is not { } next)
 		{
 			return;
@@ -720,6 +730,26 @@ else
 
 		_AskedForId.Add(next.Folder);
 		_Asker.Open(ExtensionPages.Migrate(work, next));
+	}
+
+	/// <summary>The file of an extension was dropped on the page. It is the answer if a question asks for one.</summary>
+	private async Task OfferPackageAsync(Workspace work, (ChosenPackage? Sent, string? Problem) package)
+	{
+		if (_Asker.TakesPackage)
+		{
+			await _Asker.TakePackageAsync(package);
+			return;
+		}
+
+		var answer = package.Sent is { } sent ? await ExtensionPages.SentAsync(work, sent) : new(package.Problem);
+		if (answer.Next is { } question)
+		{
+			_Asker.Open(question);
+		}
+		else if (answer.Problem is { } problem)
+		{
+			work.Say(problem, NoticeKind.Bad);
+		}
 	}
 
 	private void StopWatching(Workspace work)

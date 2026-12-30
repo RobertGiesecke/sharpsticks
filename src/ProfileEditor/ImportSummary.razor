@@ -16,10 +16,10 @@
 	{
 		var (where, why) = ImportInfo.Describe(Work, problem);
 		<div class="with-links problem-line">
-			<a class="row im-todo" href="@Cards?.Href(PlaceText.Of(Work, problem))" draggable="false" data-path="@problem.Path" title="Go there to replace or remove it." data-action=""
+			<a class="row problem im-todo" href="@Cards?.Href(PlaceText.Of(Work, problem))" draggable="false" data-path="@problem.Path" title="Go there to replace or remove it." data-action=""
 			   @onclick="args => Cards!.FollowAsync(args, () => OnGo.InvokeAsync(problem))">
-				<span class="nm"><CardText Of="ProblemText.Controls(Work, problem)" Title="@where">@where</CardText></span>
-				<span class="small bad">@why</span>
+				<span class="problem-place"><CardText Of="ProblemText.Controls(Work, problem)" Title="@where">@where</CardText></span>
+				<span class="small bad problem-why">@why</span>
 			</a>
 			<ControlLink End="ProblemText.Controls(Work, problem)" IsIcon="true"/>
 		</div>

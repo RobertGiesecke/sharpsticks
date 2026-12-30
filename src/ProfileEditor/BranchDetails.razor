@@ -18,19 +18,21 @@
 	}
 	@{ var choices = Choices; var with = CompareChoices.Among(choices, _With); }
 	<label class="ver-line"><span class="d">Compare with</span>
-		<select class="f" id="br-compare" data-action="" value="@with" @onchange="@(args => Compare((string?)args.Value ?? string.Empty))"
+		<span class="ver-with"><select class="f" id="br-compare" data-action="" value="@with" @onchange="@(args => Compare((string?)args.Value ?? string.Empty))"
 		        title="@($"What this {(Version is null ? "branch" : "version")} is compared with. From where it branched off, the list has what isn’t in “{Here}” yet, to take over.")">
 			@foreach (var choice in choices)
 			{
 				<option value="@choice.Value" @key="choice.Value" data-menu="@(choice.Value switch { CompareChoices.Now => "version-with-now", CompareChoices.Previous => "version-with-previous", _ => null })">@choice.Text</option>
 			}
-		</select>
+		</select>@if (with switch { "" => "Where it branched off", CompareChoices.Previous => "Previous version", _ => null } is { } closed) {<span class="nm" id="ver-with" aria-hidden="true">@closed</span>}</span>
 	</label>
 	<div class="ver-buttons">
 		<button class="b" id="br-open" data-menu="branch-open" data-menu-part="@Branch.Name" data-action="@($"Switch to branch “{Branch.Name}”")" data-about="" title="Show this branch in this window. What runs stays the same." @onclick="() => Commands.Open.InvokeAsync(Branch.Id)">Switch to it</button>
 		<button class="b" id="ver-branch" data-menu="version-branch" data-action="@(Version is null ? "Start a new branch from this branch…" : "Start a new branch from this version…")" data-why="it isn’t known yet" disabled="@(Start is null)"
 		        title="Start a new branch as it was here. What you have now stays on its branch." @onclick="() => Commands.Ask.InvokeAsync(Start)">Branch from here…</button>
 		<button class="b" id="ver-profile" data-menu="version-profile" data-action="New profile from it…" data-why="it isn’t known yet" title="Create a new profile from this version." disabled="@(Start is null)" @onclick="() => Commands.AskForProfile.InvokeAsync(Start)">New profile from it…</button>
+		<button class="b" id="ver-export" data-action="@(Version is null ? "Export this branch as a profile…" : "Export this version as a profile…")" data-why="it isn’t known yet" disabled="@(Start is null)"
+		        title="@($"Download this {(Version is null ? "branch" : "version")} as a file for another PC, with its devices.")" @onclick="() => Commands.ExportProfile.InvokeAsync(Start!.Document)">Export profile…</button>
 		<button class="b" id="ver-script" data-action="@(Version is null ? "Export this branch as C#…" : "Export this version as C#…")" data-why="it isn’t known yet" disabled="@(Start is null)"
 		        title="@($"Download this {(Version is null ? "branch" : "version")} as a C# script that does the same.")" @onclick="() => Commands.Export.InvokeAsync(Start!.Document)">Export as C#…</button>
 		@if (Version is not null)
@@ -109,10 +111,10 @@ else
 				        @onclick="() => Commands.KeepRest.InvokeAsync((Branch.Id, state))">Keep the rest as it is here</button>
 			}
 		</div>
-		<ChangedItems Items="[..items.Select(static item => item.Item)]" Marks="@(changed => Find(items, changed).IsConflict ? "Also changed here" : null)"
+		<ChangedItems Items="[..items.Select(static item => item.Item)]" Marks="@(changed => Find(items, changed) switch { { IsRemovedHere: true } => "Removed here", { IsConflict: true } => "Also changed here", _ => null })"
 		              Hints="@(changed => Find(items, changed).SharedOutput is { } output ? $"A new route here also goes to {output}" : null)" OnGo="OnGo">
 			<Action Context="line">
-				<button class="q" id="@($"take-{line.Index}")" title="@($"Take this change over into “{Here}”.")" @onclick="() => TakeAsync(BranchMerge.Take(Work.Document, state, Find(items, line.Item)))">Take over</button>
+				<button class="q" id="@($"take-{line.Index}")" title="@(Find(items, line.Item).IsRemovedHere ? $"Bring it back into “{Here}”, as it is on “{Branch.Name}”." : $"Take this change over into “{Here}”.")" @onclick="() => TakeAsync(BranchMerge.Take(Work.Document, state, Find(items, line.Item)))">Take over</button>
 			</Action>
 		</ChangedItems>
 	}

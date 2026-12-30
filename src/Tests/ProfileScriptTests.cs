@@ -298,6 +298,49 @@ public sealed class ProfileScriptTests
 		Assert.Equal(new InputDeviceRef(0), modifier.GetType().GetProperty("Stick")!.GetValue(modifier));
 	}
 
+	/// <summary>An attribute gives a device to a property that is a number or a text.</summary>
+	[Fact]
+	public void DevicesOfCustomTypes_AreWrittenAsWhatThePropertyHas()
+	{
+		CustomSettingSchema Setting(string name, string value, string? holds) => new() { Name = name, Value = value, Holds = holds };
+		var schema = new CustomSchema
+		{
+			Type = "me.devices", Category = CustomCategories.Modifier,
+			Properties =
+			[
+				Setting("stick", CustomValueKinds.InputDevice, null), Setting("stickNumber", CustomValueKinds.InputDevice, CustomHeldValues.Number),
+				Setting("stickName", CustomValueKinds.InputDevice, CustomHeldValues.Text), Setting("output", CustomValueKinds.OutputDevice, null),
+				Setting("outputNumber", CustomValueKinds.OutputDevice, CustomHeldValues.Number), Setting("outputId", CustomValueKinds.OutputDevice, CustomHeldValues.Text),
+			],
+		};
+		var script = Export(Profile(
+			"""
+			"devices": { "stick": {} },
+			"outputs": { "out": { "deviceId": 3 } },
+			"layers": [{ "id": "main" }],
+			"routes": [{ "id": "r", "kind": "axis", "layer": "main", "source": { "kind": "axis", "device": "stick", "axis": "x" }, "target": { "output": "out", "axis": "x" },
+				"modifier": { "kind": "custom", "type": "me.devices", "values": { "stick": "stick", "stickNumber": "stick", "stickName": "stick", "output": "out", "outputNumber": "out", "outputId": "out" } } }]
+			"""), CustomKinds.FromSchemas([schema]));
+
+		var run = CompiledScript.Run(script.Text,
+			"""
+			public sealed record Devices : IAxisModifier
+			{
+				public InputDeviceRef Stick { get; init; }
+				public int StickNumber { get; init; }
+				public string? StickName { get; init; }
+				public OutputDeviceRef Output { get; init; }
+				public uint OutputNumber { get; init; }
+				public string? OutputId { get; init; }
+				public void FillDevices(ICollection<int> deviceIds) { }
+				public IRuntimeAxisModifier CreateModifierRuntimeContext<T>(IRuntimeContext<T> context) where T : JoystickDevice => null!;
+			}
+			""");
+		var modifier = Assert.IsType<AxisRoute>(Assert.Single(run.Routes)).Modifier!;
+		Assert.Equal([new InputDeviceRef(0), 0, run.Inputs[0].Name, new OutputDeviceRef(3), 3u, "out"],
+			schema.Properties.Select(setting => modifier.GetType().GetProperty(char.ToUpperInvariant(setting.Name[0]) + setting.Name[1..])!.GetValue(modifier)));
+	}
+
 	[Fact]
 	public void ReadBack_IsKept()
 	{

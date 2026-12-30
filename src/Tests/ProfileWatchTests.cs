@@ -65,7 +65,7 @@ public sealed class ProfileWatchTests : IAsyncDisposable
 	public ProfileWatchTests()
 	{
 		Save("test", _Routes);
-		_Supervisor = new(Launch, null) { WatchLinger = 300.Milliseconds };
+		_Supervisor = new(Launch, null) { WatchLinger = 300.Milliseconds, WatchPausedAfter = 50.Milliseconds };
 		_Store = new(new ProfileCatalog(_Folder), () => _Supervisor!.Current);
 		_Hub = new(_Store.Revision);
 		_Supervisor.ReportTo(_Hub, _Store.FindWatched);
@@ -746,6 +746,14 @@ public sealed class ProfileWatchTests : IAsyncDisposable
 			return reading.Result ?? throw new Xunit.Sdk.XunitException("The process has ended.");
 		}
 
+		/// <summary>Both of them, whichever comes first: two threads of the process say them.</summary>
+		public (RunnerMessage One, RunnerMessage Other) NextBoth(RunnerStatus one, RunnerStatus other)
+		{
+			var first = Next(one, other);
+			var second = Next(first.Status == one ? other : one);
+			return first.Status == one ? (first, second) : (second, first);
+		}
+
 		public void Say(string line)
 		{
 			child.Input.WriteLine(line);
@@ -767,8 +775,9 @@ public sealed class ProfileWatchTests : IAsyncDisposable
 		Until(() => child.Output.GetButtonState(1) && child.Synthesizer.Events.Count > 0 && Math.Abs(child.Output.GetAxisValue(Axis.X) - 0.8) < 1e-9, "The profile does not react.");
 
 		talk.Say("yield 1");
-		Assert.Equal("cruise", talk.Next(RunnerStatus.Yielding).Text);
-		var handover = RunnerMessage.ToHandover(talk.Next(RunnerStatus.Yielded).Text);
+		var (yielding, yielded) = talk.NextBoth(RunnerStatus.Yielding, RunnerStatus.Yielded);
+		Assert.Equal("cruise", yielding.Text);
+		var handover = RunnerMessage.ToHandover(yielded.Text);
 		Assert.Equal((true, "cruise"), (handover!.IsPaused, handover.Layers[^1]));
 		Assert.True(child.Output.IsReleased);
 		Assert.False(child.Output.GetButtonState(1));
@@ -831,6 +840,253 @@ public sealed class ProfileWatchTests : IAsyncDisposable
 		AssertNothingStarts();
 		Assert.Equal((1, 1), (run.Builds, other.Builds));
 		Assert.Empty(_Failures);
+	}
+
+	/// <summary>In Cruise, with a page that shows it.</summary>
+	private (Child Run, Page Page) RunInCruise()
+	{
+		var run = Run();
+		Until(() => run.Builds == 1 && _Supervisor.Current is not null, "The profile does not run.");
+		var page = new Page(_Hub);
+		page.Subscribe("test", ["roll"], controls: true);
+		page.Next("telemetry");
+		run.Stick.PressButton(8);
+		Assert.Equal("cruise", Text(page.Next("layer.changed"), "layer"));
+		return (run, page);
+	}
+
+	private Child NextWatcher()
+	{
+		var watcher = NextChild();
+		Assert.True(watcher.Command.IsWatch);
+		return watcher;
+	}
+
+	private static void FromWatcher(Page page, bool isWatch = true) =>
+		page.Next("values", message => Text(message, "type") == "telemetry" && Text(message, "source") == (isWatch ? "watch" : null));
+
+	private static string? LayerOf(Child child) => RunnerMessage.ToHandover(child.Command.Handover)?.Layers.LastOrDefault();
+
+	/// <summary>Its own process does nothing while it is paused. The buttons that change the mode are seen, and it stays where it was.</summary>
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public void APausedProfile_IsWatchedInItsMode_AndGoesOnItself(bool forAnother)
+	{
+		Save("other", _Routes);
+		var (run, page) = RunInCruise();
+		if (forAnother)
+		{
+			Assert.True(_Supervisor.PauseAndSwitchToAsync(Entry("other"), default).Wait(_Patience, TestContext.Current.CancellationToken));
+			Assert.False(NextChild().Command.IsWatch);
+		}
+		else
+		{
+			_Supervisor.Steer(new(IsPaused: true, HoldsInputBack: false));
+		}
+
+		var watcher = NextWatcher();
+		Assert.Equal("cruise", LayerOf(watcher));
+		FromWatcher(page);
+		foreach (var button in (int[])[7, 8])
+		{
+			watcher.Stick.PressButton(button);
+			Assert.True(page.Button(button));
+			watcher.Stick.ReleaseButton(button);
+			Assert.False(page.Button(button));
+		}
+
+		watcher.Stick.SetAxisValue(Axis.X, 0.5);
+		Assert.Equal((0.5, 0.5), Read(page.Route("roll")));
+		Assert.False(page.TryNext("layer.changed", out _));
+		Assert.Equal("cruise", _Supervisor.DetailsOf(Entry()).Mode);
+
+		if (forAnother)
+		{
+			Assert.True(_Supervisor.PauseAndSwitchToAsync(Entry(), default).Wait(_Patience, TestContext.Current.CancellationToken));
+		}
+		else
+		{
+			_Supervisor.Steer(default);
+		}
+
+		FromWatcher(page, isWatch: false);
+		Assert.True(watcher.HasEnded);
+		run.Stick.SetAxisValue(Axis.X, 0.25);
+		Assert.Equal((0.25, 0.25), Read(page.Route("roll")));
+		AssertNothingStarts();
+		Assert.Equal(1, run.Builds);
+		Assert.Empty(_Failures);
+	}
+
+	/// <summary>One that starts paused hasn't had a single frame yet.</summary>
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public void APausedProfile_ThatNoPageShows_IsNotWatched(bool startsPaused)
+	{
+		if (startsPaused)
+		{
+			_ = _Supervisor.SwitchToAsync(Entry(), new(IsPaused: true, HoldsInputBack: false));
+			NextChild();
+		}
+		else
+		{
+			var run = Run();
+			run.Stick.SetAxisValue(Axis.X, 0.5);
+			Until(() => run.Output.GetAxisValue(Axis.X) > 0.4, "The profile does not run.");
+			_Supervisor.Steer(new(IsPaused: true, HoldsInputBack: false));
+		}
+
+		Until(() => _Supervisor.DetailsOf(Entry()).Mode == "main", "It doesn't say where it is.");
+		AssertNothingStarts();
+
+		var page = new Page(_Hub);
+		page.Subscribe("test", ["roll"]);
+		Assert.Equal(startsPaused ? null : "main", LayerOf(NextWatcher()));
+		FromWatcher(page);
+	}
+
+	/// <summary>
+	/// The watcher shows the new version too, in the same mode, or in the nearest one below if that is gone. The profile's own process
+	/// says once more where it is when it has the new version, and that changes nothing for the watcher.
+	/// </summary>
+	[Theory]
+	[InlineData(false, "at the same time")]
+	[InlineData(true, "at the same time")]
+	[InlineData(false, "the watcher is first")]
+	[InlineData(true, "the watcher is first")]
+	[InlineData(false, "the watcher is last")]
+	[InlineData(true, "the watcher is last")]
+	public void Apply_ToAPausedProfile_IsSeenInTheWatcher(bool withoutTheMode, string order)
+	{
+		var (run, page) = RunInCruise();
+		_Supervisor.Steer(new(IsPaused: true, HoldsInputBack: false));
+		var watcher = NextWatcher();
+		FromWatcher(page);
+		using var goesOn = new ManualResetEventSlim();
+		if (order != "at the same time")
+		{
+			(order == "the watcher is first" ? run : watcher).BeforeReload = () => goesOn.Wait(_Patience);
+		}
+
+		// The new state has a stick of its own, and a move of the one before is lost. That one is closed when the new state has taken over.
+		var (ownStick, watchedStick) = (run.Stick, watcher.Stick);
+		Edit(_Halved, withoutTheMode ? static text => text.Replace("cruise", "cruising") : null, isApply: true);
+		_Supervisor.ApplyAsync(Entry()).Wait(_Patience, TestContext.Current.CancellationToken);
+		if (order == "the watcher is last")
+		{
+			Until(() => ownStick.IsDisposed, "The process hasn't taken the new state.");
+			// Until it has said where it is, and nobody waits for that anymore.
+			Thread.Sleep(100);
+			goesOn.Set();
+		}
+
+		Until(() => watchedStick.IsDisposed, "The watcher hasn't taken the new state.");
+		SeesOf(0.5);
+		goesOn.Set();
+		Until(() => ownStick.IsDisposed, "The process hasn't taken the new state.");
+		Thread.Sleep(100);
+		SeesOf(1);
+		Assert.Equal((2, 2), (run.Builds, watcher.Builds));
+		watcher.Stick.PressButton(7);
+		Assert.True(page.Button(7));
+		Assert.False(page.TryNext("layer.changed", out _));
+		Assert.Equal(withoutTheMode ? "main" : "cruise", _Supervisor.DetailsOf(Entry()).Mode);
+		AssertNothingStarts();
+		Assert.Empty(_Failures);
+
+		void SeesOf(double value)
+		{
+			watcher.Stick.SetAxisValue(Axis.X, value);
+			page.Next($"the new curve at {value}", message => Text(message, "type") == "telemetry" && message.GetProperty("routes").EnumerateArray()
+				.Any(route => Read(route) == (value, value / 2)));
+		}
+	}
+
+	/// <summary>From then on it is a profile that doesn't run, and its buttons change the mode.</summary>
+	[Fact]
+	public void APausedProfileThatIsStopped_IsWatchedAnew()
+	{
+		var (_, page) = RunInCruise();
+		_Supervisor.Steer(new(IsPaused: true, HoldsInputBack: false));
+		var watcher = NextWatcher();
+		FromWatcher(page);
+
+		_Supervisor.StopAsync().Wait(_Patience, TestContext.Current.CancellationToken);
+		var next = NextWatcher();
+		Assert.True(watcher.HasEnded);
+		Assert.Null(next.Command.Handover);
+	}
+
+	/// <summary>Another process takes its place, paused: it is asked itself where it is, and the page never waits for two.</summary>
+	[Fact]
+	public void ApplyWithOtherDevices_ToAProfileThatIsWatchedWhilePaused_KeepsTheMode()
+	{
+		var (run, page) = RunInCruise();
+		_Supervisor.Steer(new(IsPaused: true, HoldsInputBack: false));
+		var watcher = NextWatcher();
+		FromWatcher(page);
+
+		Edit(_Routes, OtherPedals, isApply: true);
+		_Supervisor.ApplyAsync(Entry()).Wait(_Patience, TestContext.Current.CancellationToken);
+		// While builds keep every core busy, nobody waits long enough for them.
+		Until(() => run.HasEnded && watcher.HasEnded, "Both are still there.");
+		var second = NextChild();
+		Assert.Equal((false, "cruise"), (second.Command.IsWatch, LayerOf(second)));
+		Assert.Equal("cruise", LayerOf(NextWatcher()));
+		FromWatcher(page);
+		Assert.Empty(_Failures);
+	}
+
+	/// <summary>Alt+Tab there and back: no process is started for that, and the page has its values all the time.</summary>
+	[Fact]
+	public void AProfileThatGoesOnAtOnce_IsNotWatched()
+	{
+		var (run, page) = RunInCruise();
+		for (var turn = 0; turn < 10; turn++)
+		{
+			_Supervisor.Steer(new(IsPaused: true, HoldsInputBack: false));
+			_Supervisor.Steer(default);
+		}
+
+		AssertNothingStarts();
+		run.Stick.SetAxisValue(Axis.X, 0.5);
+		page.Next("its own values", static message => Text(message, "type") == "telemetry" && Text(message, "source") is null
+			&& message.GetProperty("routes").EnumerateArray().Any(static route => Read(route) == (0.5, 0.5)));
+	}
+
+	/// <summary>A mode is renamed or removed, and that is undone, both with an Apply while the profile is paused. It has left the mode with the first one.</summary>
+	[Fact]
+	public void TheModeAfterAnUndoneApply_IsTheOneItGoesOnIn()
+	{
+		var (run, page) = RunInCruise();
+		_Supervisor.Steer(new(IsPaused: true, HoldsInputBack: false));
+		NextWatcher();
+		FromWatcher(page);
+		Assert.Equal("cruise", _Supervisor.DetailsOf(Entry()).Mode);
+
+		Apply(_Routes, static text => text.Replace("cruise", "cruising"), builds: 2);
+		Apply(_Halved, null, builds: 3);
+		SpinWait.SpinUntil(() => _Supervisor.DetailsOf(Entry()).Mode == "main", 2000);
+		Assert.Equal("main", _Supervisor.DetailsOf(Entry()).Mode);
+
+		page.Subscribe("test", ["roll"], controls: true);
+		_Supervisor.Steer(default);
+		FromWatcher(page, isWatch: false);
+		run.Stick.PressButton(8);
+		// The button leads from Main to Cruise. From Cruise it would lead back.
+		Assert.Equal("cruise", Text(page.Next("a cycled mode", static message => Text(message, "cause") == "cycle"), "layer"));
+		Assert.Empty(_Failures);
+
+		// Until the process goes on with the new state: only then it closes the devices of the one before.
+		void Apply(string routes, Func<string, string>? change, int builds)
+		{
+			var before = run.Stick;
+			Edit(routes, change, isApply: true);
+			Assert.True(_Supervisor.ApplyAsync(Entry()).Wait(_Patience, TestContext.Current.CancellationToken));
+			Until(() => run.Builds == builds && before.IsDisposed, "It hasn't taken the new state.");
+		}
 	}
 
 	/// <summary>Its output comes back in the moment in which it goes on, and its buttons are released when it ends.</summary>
@@ -1319,8 +1575,9 @@ public sealed class ProfileWatchTests : IAsyncDisposable
 	/// <summary>Saves the profile as the editor does while it doesn't run.</summary>
 	/// <param name="routes">The routes.</param>
 	/// <param name="change">Changes the rest of the file.</param>
+	/// <param name="isApply">The editor writes the file, and the Apply that follows tells everybody. Otherwise somebody else writes it.</param>
 	/// <returns>Its new revision.</returns>
-	private int Edit(string routes, Func<string, string>? change = null)
+	private int Edit(string routes, Func<string, string>? change = null, bool isApply = false)
 	{
 		// The first look only learns what is there.
 		_Store.Refresh();
@@ -1336,7 +1593,11 @@ public sealed class ProfileWatchTests : IAsyncDisposable
 
 		_Store.Refresh();
 		Assert.NotEqual(before, _Store.Revision("test"));
-		_Supervisor.RestartWatcher("test");
+		if (!isApply)
+		{
+			_Supervisor.RestartWatcher("test");
+		}
+
 		return _Store.Revision("test");
 	}
 

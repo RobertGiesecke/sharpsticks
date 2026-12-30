@@ -65,6 +65,16 @@ public sealed partial class EditorSession
 			json.WriteString("reason", reason);
 		}
 
+		if (status.ShortReason is { } shortReason)
+		{
+			json.WriteString("shortReason", shortReason);
+		}
+
+		if (status.WayOut is { } wayOut)
+		{
+			json.WriteString("wayOut", wayOut);
+		}
+
 		if (status.TakenOutputs is { } takenOutputs)
 		{
 			json.WriteString("takenOutputs", takenOutputs);

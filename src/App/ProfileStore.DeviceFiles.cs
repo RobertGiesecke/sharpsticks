@@ -205,12 +205,7 @@ internal sealed partial class ProfileStore
 	private Dictionary<string, string> ReadDeviceFiles()
 	{
 		var files = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-		if (!Directory.Exists(catalog.Folder))
-		{
-			return files;
-		}
-
-		foreach (var path in Directory.EnumerateFiles(catalog.Folder, "*.json"))
+		foreach (var path in catalog.Files())
 		{
 			try
 			{

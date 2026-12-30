@@ -121,6 +121,6 @@ internal static class CustomValueJson
 	{
 		// The rest of the file was checked when it was read, but nobody knew then what is in here.
 		ProfileJson.CheckNulls(json, string.Empty);
-		return json.Deserialize(type) ?? throw new JsonException("There is null instead of a value.");
+		return ProfileJson.OrJsonException(() => json.Deserialize(type)) ?? throw new JsonException("There is null instead of a value.");
 	}
 }

@@ -123,8 +123,8 @@ public sealed class DurationAttribute : NumberSettingAttribute;
 public sealed class InputDeviceAttribute : SettingAttribute;
 
 /// <summary>
-/// The id of an output device, on a <see cref="uint"/>. The profile stores the name it has under
-/// <c>outputs</c>. See also <see cref="OutputDeviceRef"/>.
+/// An output device: its number on a <see cref="uint"/>, or the id it has under <c>outputs</c> on a
+/// <see cref="string"/>. The profile stores that id. See also <see cref="OutputDeviceRef"/>.
 /// </summary>
 public sealed class OutputDeviceAttribute : SettingAttribute;
 

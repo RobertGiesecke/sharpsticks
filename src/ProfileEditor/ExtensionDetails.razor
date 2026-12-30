@@ -32,7 +32,7 @@
 			<button class="b on" id="ext-update" data-action="Update this extension" disabled="@IsBusy" @onclick="() => List.UpdateAsync(Row)"
 			        title="@($"Use {available} from nuget.org from now on. You are asked before its code runs. A running profile gets it with the next Apply.")">Update to @available</button>
 		}
-		else if (Row.IsRemote)
+		else if (Row is { IsRemote: true, IsDebug: false })
 		{
 			<button class="b" id="ext-look" data-action="Look for an update of this extension" disabled="@IsBusy" @onclick="() => List.LookForUpdateAsync(Row)"
 			        title="Ask nuget.org for a newer release. Nothing changes yet.">Look for an update</button>
@@ -71,7 +71,10 @@
 				</select>
 			</div>
 		}
-		<div><span class="d">From</span><span id="ext-from" title="@Row.Script?.Path">@Row.OriginDetails@(Row.Script is { State: ScriptState.Missing } ? ", which is gone. The package still works" : null)</span></div>
+		@if (Row.Missing is null)
+		{
+			<div><span class="d">From</span><span id="ext-from" title="@Row.Script?.Path">@Row.OriginDetails@(Row.Script is { State: ScriptState.Missing } ? ", which is gone. The package still works" : null)</span></div>
+		}
 		@if (Row.About is { Length: > 0 } says)
 		{
 			<div><span class="d">About</span><span>@says</span></div>
@@ -92,6 +95,11 @@
 			@if (error.File is { } file)
 			{
 				<span class="m d small">@file@(error.Line is { } line ? $", line {line}" : null)</span>
+			}
+			@if (error == Row.Missing)
+			{
+				@* The row in the list has this as an action of the search. *@
+				<button class="q" id="ext-file" data-action="" title="Choose the .nupkg file, if you have got it together with the profile." disabled="@IsBusy" @onclick="() => OnAsk.InvokeAsync(ExtensionPages.FileOf(Work, Row))">From a file…</button>
 			}
 		</div>
 	}
@@ -264,10 +272,12 @@
 	private PickerPage WhereToPin(string version) => new()
 	{
 		Title = $"Where to use {version}?",
+		IsFixed = true,
 		Items =
 		[
 			new() { Text = "Only here", Sub = "this branch of this profile. The others go on as they are", Choose = () => Pin(version, isOnlyHere: true) },
 			new() { Text = "All profiles", Sub = "that have no entry of their own", Choose = () => Pin(version, isOnlyHere: false) },
+			PickerItem.Cancel,
 		],
 	};
 

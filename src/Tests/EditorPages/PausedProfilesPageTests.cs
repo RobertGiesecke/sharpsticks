@@ -81,6 +81,40 @@ public sealed class PausedProfilesPageTests
 		}
 	}
 
+	/// <summary>"Applied" says that all is well, and next to "Can’t run" nothing is. What the next try wouldn't take by itself still needs Apply.</summary>
+	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public async Task ProfileThatCannotRun_ShowsApplyOnlyForChangesThatWaitForIt(bool hasProcess)
+	{
+		var taken = new ProfileRunStatus { State = ProfileRunState.Blocked, Program = "Game.exe", Reason = "vJoy device 1 is in use.", TakenOutputs = "VJoy1", TriesAgain = true };
+		var host = Host(taken, hasProcess: hasProcess);
+		await using var page = await EditorPage.OpenAsync(host);
+		Assert.False(page.Has("#apply"));
+
+		_All.Set("combat", new() { State = ProfileRunState.Blocked, Program = "Game.exe", Reason = "vJoy is not installed." }, hasProcess);
+		await page.UntilAsync(() => page.Text("#run-state") == "Can’t run: vJoy is not installed.");
+		Assert.False(page.Has("#apply"));
+
+		await page.ClickAsync("#tab-profile");
+		await page.FillAsync("#pf-name", "Combat 2");
+		if (hasProcess)
+		{
+			// Its process goes on with what it has read.
+			Assert.Equal("Apply 1", page.Text("#apply"));
+		}
+		else
+		{
+			// The next try starts a process, which reads the file.
+			await page.UntilAsync(() => host.Store.Find("combat")!.Name == "Combat 2");
+			Assert.False(page.Has("#apply"));
+		}
+
+		_All.Set("combat", _Paused, hasProcess);
+		await page.UntilAsync(() => page.Has("#apply"));
+		Assert.Equal(hasProcess ? "Apply 1" : "Applied", page.Text("#apply"));
+	}
+
 	/// <summary>A paused profile whose output another program has. It tries again by itself, so it isn't one to start.</summary>
 	[Fact]
 	public async Task OutputOfAnotherProgram_IsAFault_AndItCanBeStopped()
@@ -91,7 +125,6 @@ public sealed class PausedProfilesPageTests
 
 		Assert.Equal((text, $"{text}. It tries again by itself while Game.exe is in focus.", "Stop"), Header(page));
 		Assert.True(page.One("#run-text").HasClass("bad"));
-		Assert.Equal("Applied", page.Text("#apply"));
 		await page.ClickAsync("#tab-profile");
 		Assert.True(page.One("#pf-state").HasClass("bad"));
 
@@ -104,6 +137,57 @@ public sealed class PausedProfilesPageTests
 
 		await page.ClickAsync("#profile");
 		Assert.Equal("paused", Listed(page, "Combat"));
+	}
+
+	/// <summary>The one before it hangs and still has its output. Where that doesn't fit, only the tooltip says all of it.</summary>
+	[Fact]
+	public async Task OutputOfAProcessThatCannotBeEnded_IsAFault_WithAShorterText()
+	{
+		const string text = "Can’t run: “Combat 2” can’t be ended and still has VJoy1";
+		await using var page = await EditorPage.OpenAsync(Host(new()
+		{
+			State = ProfileRunState.Blocked, Program = "Game.exe", Reason = "“Combat 2” can’t be ended and still has VJoy1", ShortReason = "“Combat 2” still has VJoy1",
+			WayOut = "Restarting the PC ends it.", TriesAgain = true,
+		}, hasProcess: false));
+		Assert.Equal((text, "Can’t run: “Combat 2” still has VJoy1"), (page.Text("#run-text"), page.One("#run-text .run-short")["data-text"]));
+		Assert.Equal($"{text}. Restarting the PC ends it. This profile tries again by itself while Game.exe is in focus.", page.One("#run-text")["title"]);
+		Assert.True(page.One("#run-text").HasClass("bad"));
+	}
+
+	/// <summary>Whether it ever had a process makes no difference: it would start by itself, and Stop ends that. Without that, Start is the way to try it.</summary>
+	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public async Task ProfileThatTriesAgainByItself_CanBeStopped(bool hasProcess)
+	{
+		var status = new ProfileRunStatus { State = ProfileRunState.Blocked, Program = "Game.exe", Reason = "vJoy device 1 is in use.", TakenOutputs = "VJoy1", TriesAgain = true };
+		await using var page = await EditorPage.OpenAsync(Host(status, hasProcess: hasProcess));
+		Assert.Equal(("Stop", "Stop this profile. It stays stopped until its program is started again."), (page.Text("#run"), page.One("#run")["title"]));
+		await page.ClickAsync("#run");
+		await page.UntilAsync(() => _All.Asked.Count == 1);
+		Assert.Equal(["stop combat"], _All.Asked);
+
+		_All.Set("combat", status with { TriesAgain = false, TakenOutputs = null }, hasProcess: false);
+		await page.UntilAsync(() => page.Text("#run") == "Start");
+	}
+
+	/// <summary>It stays until it is closed, or until the process is gone after all. What was said about the profile before that stays.</summary>
+	[Fact]
+	public async Task ProcessThatCannotBeEnded_IsANoticeThatGoesAwayWithIt()
+	{
+		var host = Host(Status("out of focus"));
+		await using var page = await EditorPage.OpenAsync(host);
+		const string text = "“Combat” hangs and can’t be ended. Until it is gone, no other profile can use VJoy1 or press keys. Restarting the PC ends it.";
+		host.Tell("""{ "type": "profile.ended", "profile": "combat", "text": "Before." }""");
+		host.Tell($$"""{ "type": "profile.stuck", "profile": "combat", "text": {{JsonSerializer.Serialize(text)}} }""");
+		await page.UntilAsync(() => page.All(".toast").Count == 2);
+		await page.PassAsync(20000);
+		Assert.Equal(["Before.", text], page.All(".toast .toast-text").Select(static toast => toast.Text));
+
+		host.Tell("""{ "type": "profile.stuck", "profile": "landing" }""");
+		host.Tell("""{ "type": "profile.stuck", "profile": "combat" }""");
+		await page.UntilAsync(() => page.All(".toast").Count == 1);
+		Assert.Equal("Before.", page.Text(".toast .toast-text"));
 	}
 
 	/// <summary>Which of the two is seen is up to the width of the header. Only the whole one is text.</summary>

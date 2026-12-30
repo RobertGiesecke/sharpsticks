@@ -185,6 +185,9 @@ public sealed record CustomBuildReport
 
 public sealed record CustomBuildError
 {
+	/// <summary>A package can't be had. The message starts with its name and its version.</summary>
+	public const string MissingCode = "package.missing";
+
 	/// <summary>Relative to the folder of the user's code, with slashes. Null if the error has no place.</summary>
 	public string? File { get; init; }
 

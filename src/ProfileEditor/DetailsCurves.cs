@@ -264,6 +264,11 @@ public static class DetailsInput
 			return 0.0;
 		}
 
+		if (ComputedInputs.IsAsDevice(axis))
+		{
+			return axis.Mode == AxisMode.Unsigned ? -1.0 : 0.0;
+		}
+
 		var axes = document.Devices?.GetValueOrDefault(axis.Device)?.Axes;
 		var neutral = axes?.FirstOrDefault(entry => ProfileIds.Comparer.Equals(entry.Key, axis.Axis.ToString())).Value?.Neutral;
 		return neutral switch

@@ -45,6 +45,9 @@ public sealed record EditorServices
 	/// <summary>The key in the editor's address, where it is kept from one start to the next. Without it, the page has no settings for it.</summary>
 	public IEditorKey? Key { get; init; }
 
+	/// <summary>The package files that a page has sent. Without it, the user can only type where a file is.</summary>
+	public ISentPackages? SentPackages { get; init; }
+
 	/// <summary>Finds extensions of others. Without it, only those on this PC can be added.</summary>
 	public IPackageFeed? Feed { get; init; }
 
@@ -54,8 +57,30 @@ public sealed record EditorServices
 	/// </summary>
 	public Func<string, string, string?>? PackageFolder { get; init; }
 
+	/// <summary>Shows a folder of this PC in its file manager. Throws if that doesn't work.</summary>
+	public Action<string>? ShowFolder { get; init; }
+
+	/// <summary>How many bytes a picture of a device has, by the name of its file. Null for one that isn't here.</summary>
+	public Func<string, long?>? PictureSize { get; init; }
+
 	/// <summary>For <see cref="ProfileSaver"/>, so that a test doesn't have to wait.</summary>
 	public TimeProvider Clock { get; init; } = TimeProvider.System;
+}
+
+/// <summary>
+/// The package files that the user has chosen in a page. A browser doesn't say where such a file is, so the page sends its
+/// content, and the app gives it a name to ask about it.
+/// </summary>
+public interface ISentPackages
+{
+	/// <summary>The page holds all of it in memory. A larger one has to be named by its path.</summary>
+	const int MaxBytes = 64_000_000;
+
+	/// <summary>Where the app keeps it. Null if there is none with this name, or no longer.</summary>
+	string? Find(string name);
+
+	/// <summary>Nobody needs it any more.</summary>
+	void Remove(string name);
 }
 
 /// <summary>

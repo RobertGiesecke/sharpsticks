@@ -40,6 +40,9 @@ public sealed record SearchItem(SearchGroup Group, string Title, string Detail =
 
 	public Place? Place { get; init; }
 
+	/// <summary>The input or output that it is, for its mark. Null for anything else.</summary>
+	public MarkedControl? Mark { get; init; }
+
 	/// <summary>What it is about, for its card.</summary>
 	public CardSubject? Of { get; init; }
 
@@ -190,12 +193,13 @@ public static class SearchItems
 					// Keys and mouse buttons always have a name, so there only the used ones count. A part of a group says what it is.
 					if (line.InProfile || !line.Words.IsEmpty || line.End is { IsNamed: true, Rename: not null })
 					{
-						items.Add(new(group, line.End.Name, line.End.Origin)
+						items.Add(new(group, line.End.Name, line.End.Where)
 						{
 							Words = line.Words,
 							Hardware = line.Hardware,
 							IsPartInDetail = !line.IsCalledByLabel,
 							Place = here with { Tab = tab, Group = controls.Id, Origin = line.Origin },
+							Mark = new(controls.Id, line, tab == EditorTab.Outputs),
 							Of = line.End,
 						});
 					}
@@ -205,7 +209,7 @@ public static class SearchItems
 
 		void AddSteps(LayerDto layer, string when, ImmutableArray<MacroActionDto>? steps)
 		{
-			var count = ModeSteps.Read(document, steps).Length;
+			var count = ModeSteps.Count(steps);
 			if (count > 0)
 			{
 				items.Add(new(SearchGroup.Macros, $"{ModeTree.Name(layer)} {when}", count == 1 ? "1 step" : $"{count} steps")
@@ -302,7 +306,8 @@ public static class SearchItems
 	{
 		CurveDto plain => string.Create(CultureInfo.InvariantCulture, $"max {plain.Max ?? 1.0:0.##}, exponent {plain.Exponent ?? 1.0:0.##}"),
 		BlendedCurveDto => "blended",
-		WhenPressedDto => "while pressed",
+		WhenPressedDto => "only while a button is held",
+		AxisValueDto => "value of another axis",
 		CustomModifierDto custom => $"custom, {custom.Type}",
 		_ => string.Empty,
 	};

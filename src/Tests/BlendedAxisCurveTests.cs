@@ -30,6 +30,19 @@ public sealed class BlendedAxisCurveTests : IDisposable
 
 	public void Dispose() => _Fakes.Dispose();
 
+	/// <summary>A device that only one of the two curves reads has to be opened too.</summary>
+	[Fact]
+	public void DevicesOfItsCurves_AreAmongThoseItReads()
+	{
+		static WhenButtonPressedAxisModifier Held(int deviceId) => new()
+		{
+			Buttons = [new ButtonBinding(deviceId, 1)], WhenPressed = new AxisCurve(), WhenNotPressed = null,
+		};
+		var devices = new List<int>();
+		new BlendedAxisCurve { NormalCurve = Held(5), PrecisionCurve = Held(6), ModifierAxes = [new AxisBinding(7, Axis.X, AxisMode.Signed)] }.FillDevices(devices);
+		Assert.Equal([5, 6, 7], devices.Order());
+	}
+
 	[Fact]
 	public void Stateful_OutputMatchesNormalCurve_WhenModifierAtRest()
 	{

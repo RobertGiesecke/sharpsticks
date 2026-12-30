@@ -91,10 +91,13 @@ internal sealed partial class CustomBuilds : IExtensionPackages
 	public PackageAbout? AboutOf(string id, string version) => files.AboutOf(id, version);
 
 	public bool IsNewer(string version, string than) => PackageVersion.Comparer.Compare(version, than) > 0;
+	public bool IsDebug(string version) => PackageVersion.NumberOf(version) is not null;
 
 	public bool IsAllowed(string id, string version) => files.HasDebug(id, version) || _Agreed.Missing([new() { Id = id, Version = version }]).IsEmpty;
 
-	public LocalPackage AddFile(string path) => files.AddFile(path);
+	public PackageDto ReadFile(string path, string? name = null) => PackageFiles.ReadFile(path, name);
+
+	public LocalPackage AddFile(string path, string? name = null) => files.AddFile(path, name);
 
 	ExtensionSource? IExtensionPackages.Source(string id)
 	{
@@ -166,6 +169,12 @@ internal sealed partial class CustomBuilds : IExtensionPackages
 				return source.State;
 			}
 
+			if (_Over.IsCancellationRequested)
+			{
+				(source.Status, source.Errors, source.IsCodeError) = (CustomBuildStatus.Failed, [_Ended], false);
+				return source.State;
+			}
+
 			source.Status = CustomBuildStatus.Building;
 			source.Running = Task.Run(() => RunAsync(source));
 			NotifySoon();
@@ -190,6 +199,8 @@ internal sealed partial class CustomBuilds : IExtensionPackages
 				string? version = null;
 				var result = await TryBuildAsync(async () =>
 				{
+					// It can have waited for another build.
+					_Over.Token.ThrowIfCancellationRequested();
 					content = project.SourceHash(solution);
 					var build = await _Builder.BuildSourceAsync(solution, _Over.Token).ConfigureAwait(false);
 					if (!build.Errors.IsEmpty || HasOtherContent(solution, content))

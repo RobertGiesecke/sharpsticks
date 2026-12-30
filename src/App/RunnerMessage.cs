@@ -45,6 +45,9 @@ internal enum RunnerStatus
 	/// <summary>Has the output devices again that it was told to take back, and is still paused unless it was told to go on with them.</summary>
 	Regained,
 
+	/// <summary>The answer to <see cref="RunnerMessage.WhereCommand"/>. The text is as for <see cref="Released"/>.</summary>
+	Where,
+
 	/// <summary>Couldn't take them back, all or none. It is still paused, and can be told to try again. The text says why.</summary>
 	RegainFailed,
 }
@@ -230,14 +233,24 @@ internal sealed record RunnerMessage(RunnerStatus Status, string? Text = null)
 	/// <see cref="DeviceEvent"/>.
 	/// </summary>
 	/// <param name="text">What the user is told.</param>
-	public static string EndedEvent(string text)
+	public static string EndedEvent(string text) => Event(ProfileEnded, text);
+
+	/// <summary>The process of a profile can't be ended: a message for the editor, like <see cref="EndedEvent"/>.</summary>
+	/// <param name="text">What the user is told. Null: it is gone after all, and what was told before is over.</param>
+	public static string StuckEvent(string? text) => Event(ProfileStuck, text);
+
+	private static string Event(string type, string? text)
 	{
 		using var buffer = new MemoryStream();
 		using (var json = new Utf8JsonWriter(buffer))
 		{
 			json.WriteStartObject();
-			json.WriteString("type", ProfileEnded);
-			json.WriteString("text", text);
+			json.WriteString("type", type);
+			if (text is not null)
+			{
+				json.WriteString("text", text);
+			}
+
 			json.WriteEndObject();
 		}
 
@@ -245,6 +258,7 @@ internal sealed record RunnerMessage(RunnerStatus Status, string? Text = null)
 	}
 
 	public const string ProfileEnded = "profile.ended";
+	public const string ProfileStuck = "profile.stuck";
 	public const string DeviceDisconnected = "device.disconnected";
 	public const string DeviceReconnected = "device.reconnected";
 	public const string DeviceNeedsChoice = "device.needsChoice";
@@ -276,6 +290,9 @@ internal sealed record RunnerMessage(RunnerStatus Status, string? Text = null)
 	/// with <see cref="RunnerStatus.Regained"/> or <see cref="RunnerStatus.RegainFailed"/>.
 	/// </summary>
 	public const string RegainCommand = "regain ";
+
+	/// <summary>A paused profile is asked where it is, for its editor and for a process that shows it. It answers with <see cref="RunnerStatus.Where"/>.</summary>
+	public const string WhereCommand = "where";
 
 	/// <summary>The environment variable with what the process before this one has handed over.</summary>
 	public const string HandoverVariable = "SHARPSTICKS_HANDOVER";

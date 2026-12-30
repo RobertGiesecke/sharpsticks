@@ -73,6 +73,9 @@ internal interface IRunnerHost
 	/// </summary>
 	OutputsRequest? TakeOutputsRequest() => null;
 
+	/// <summary>Whether somebody has asked where the profile is. <see cref="ReloadAskedAsync"/> completes for that too.</summary>
+	bool TakeWhere() => false;
+
 	/// <summary>Whether the profile is to go on in the moment in which it has these output devices again.</summary>
 	bool GoesOnWith(OutputsRequest request) => false;
 
@@ -243,6 +246,15 @@ internal sealed class SupervisedRunnerHost(TextReader commands, Stream output, R
 		return wasAsked;
 	}
 
+	private volatile bool _IsWhereAsked;
+
+	public bool TakeWhere()
+	{
+		var wasAsked = _IsWhereAsked;
+		_IsWhereAsked = false;
+		return wasAsked;
+	}
+
 	public bool WaitForReclaim(CancellationToken stop)
 	{
 		try
@@ -334,6 +346,7 @@ internal sealed class SupervisedRunnerHost(TextReader commands, Stream output, R
 	/// Ends the process if a frame hangs and the profile can't stop. Usually the app does that. If it is gone itself, nobody else would,
 	/// and the output devices would stay taken. Null where the process has other things to do.
 	/// </summary>
+	//TODO: release the keys and the buttons of the output devices first. They stay as they are when it ends like this.
 	internal Action? EndAnyway { get; init; }
 
 	/// <summary>Longer than the app waits before it kills the process.</summary>
@@ -525,6 +538,11 @@ internal sealed class SupervisedRunnerHost(TextReader commands, Stream output, R
 					_IsReleaseAsked = true;
 					_ReloadAsked.Release();
 				}
+				else if (line == RunnerMessage.WhereCommand)
+				{
+					_IsWhereAsked = true;
+					_ReloadAsked.Release();
+				}
 				else if (line == RunnerMessage.ReclaimCommand)
 				{
 					_ReclaimAsked.Release();
@@ -585,6 +603,7 @@ internal sealed class RunnerInput(TextWriter input)
 	private bool _StopWanted;
 	private bool? _PauseWanted;
 	private bool? _HoldWanted;
+	private bool _WhereWanted;
 	private string? _Handover;
 	private bool _IsWriting;
 	private bool _IsClosed;
@@ -641,6 +660,18 @@ internal sealed class RunnerInput(TextWriter input)
 		{
 			_PauseWanted = steering.IsPaused;
 			_HoldWanted = steering.HoldsInputBack;
+			// Where it is when it goes on is of no use to anybody.
+			_WhereWanted = steering.IsPaused;
+			StartWriting();
+		}
+	}
+
+	/// <summary>Asks a paused profile where it is, see <see cref="RunnerMessage.WhereCommand"/>. <see cref="Steer"/> does that by itself.</summary>
+	public void AskWhere()
+	{
+		lock (_Gate)
+		{
+			_WhereWanted = true;
 			StartWriting();
 		}
 	}
@@ -680,6 +711,8 @@ internal sealed class RunnerInput(TextWriter input)
 			{
 				// It is paused with this. What it was told before and still waits is outdated.
 				_PauseWanted = null;
+				// Its answer says that too.
+				_WhereWanted = false;
 			}
 
 			_Handover = request.ToLine();
@@ -768,6 +801,12 @@ internal sealed class RunnerInput(TextWriter input)
 			{
 				_PauseWanted = null;
 				return pause ? RunnerMessage.PauseCommand : RunnerMessage.ResumeCommand;
+			}
+
+			if (!_IsClosed && _WhereWanted)
+			{
+				_WhereWanted = false;
+				return RunnerMessage.WhereCommand;
 			}
 
 			if (!_IsClosed && _Tunes.Count > 0)

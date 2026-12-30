@@ -67,6 +67,7 @@ public static class PickerGroups
 			Text = InputNames.Word(input),
 			Sub = string.Join(", ", ((string?[])[InputNames.Own(device, input), From(input)]).OfType<string>()),
 			Category = part.IsAxis ? "Axis" : "Button",
+			Mark = new(group.Id, line, false),
 			Of = line.End,
 			Choose = () =>
 			{

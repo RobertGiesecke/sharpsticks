@@ -583,6 +583,55 @@ public sealed class EditorSavingTests : IDisposable
 		Assert.Single(InFile.Routes!.Value);
 	}
 
+	/// <summary>What the versions changed is noted when they are listed for the first time. That is no change of the profile, for nobody.</summary>
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public void ListingTheVersions_ChangesNothingElse(bool isRunning)
+	{
+		var folder = Path.Combine(_Folder, "versions", "test");
+		Directory.CreateDirectory(folder);
+		File.WriteAllText(Path.Combine(folder, "20201220-100000-000.json"), _Original);
+		File.WriteAllText(Path.Combine(folder, "20201221-110000-000.json"), Named("Old"));
+		if (isRunning)
+		{
+			_Runner.Run("test");
+		}
+
+		// After the start, which it would note at some time on another thread, with a version.
+		NewSaver();
+		var (page, other) = (NewPage(), NewPage());
+		// With the game running, this waits for Apply.
+		page.Save(Named("Edited"));
+		_Clock.Pass(TimeSpan.FromHours(1));
+		Assert.Equal(isRunning, HasDraft);
+		page.Events.Clear();
+		other.Events.Clear();
+		List<string> applied = [];
+		_Store.Applied += (_, version, _) => applied.Add(version);
+		var list = Path.Combine(folder, "branches.json");
+		Dictionary<string, string> Files() => Directory.GetFiles(_Folder, "*", SearchOption.AllDirectories).Where(file => file != list).ToDictionary(static file => file, static file => $"{File.GetLastWriteTimeUtc(file):O} {File.ReadAllText(file)}");
+		var (files, known, revision, state) = (Files(), _Store.Branches("test"), _Store.Revision("test"), other.Ask("profile.get").GetRawText());
+		Assert.False(known.Versions.ContainsKey("20201221-110000-000"));
+
+		var versions = page.Ask("versions.list").GetProperty("versions").EnumerateArray().ToList();
+		other.Ask("versions.list");
+		_Services.Sessions.NoticeFiles(_Store);
+		_Clock.Pass(TimeSpan.FromHours(1));
+
+		Assert.Equal("name", _Store.Branches("test").Versions["20201221-110000-000"].About);
+		Assert.Equal(KeptCount, versions.Count);
+		Assert.Empty(page.Events);
+		Assert.Empty(other.Events);
+		Assert.Empty(applied);
+		Assert.Equal(files, Files());
+		Assert.Equal(known.Branches, _Store.Branches("test").Branches);
+		Assert.Equal((known.Open, revision), (_Store.Branches("test").Open, _Store.Revision("test")));
+		Assert.Equal(state, other.Ask("profile.get").GetRawText());
+		// Its next edit isn't refused either.
+		other.Save(Named("Next"));
+	}
+
 	[Fact]
 	public void Pause_KeepsWhatWasChanged_Once()
 	{

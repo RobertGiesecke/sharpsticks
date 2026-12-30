@@ -68,9 +68,30 @@ public sealed class MacroEditTests
 	{
 		var document = ProfileJson.Parse(ProfileTestData.Json(ProfileTestData.AxisRoute("roll")));
 		var steps = ModeSteps.Read(document, [new MoveMouseDto { Dx = 40, Dy = -10 }, new MoveMouseToDto { X = 0.5, Y = 0.25 }, new MoveMouseDto { Dx = 0, Dy = 3 }]);
+
 		Assert.Equal(["Move mouse 40 right, 10 up", "Move mouse to 50% across, 25% down", "Move mouse 3 down"], steps.Select(static step => $"{step.Text} {step.What}"));
 		Assert.All(steps, static step => Assert.Equal(ModeStepKind.Other, step.Kind));
 		Assert.Equal(2, new RouteText(document).Target(steps[0].Actions[0])!.Parts.Length);
+	}
+
+	/// <summary>The lists count what the details show, where a tap is one step.</summary>
+	[Fact]
+	public void Steps_AreCountedAsTheyAreShown()
+	{
+		PressKeyDto press = new() { Key = NamedKey.Space };
+		ReleaseKeyDto release = new() { Key = NamedKey.Space };
+		WaitDto brief = new() { DurationMs = 15 }, pause = new() { DurationMs = 500 };
+		var document = ProfileJson.Parse(ProfileTestData.Json(ProfileTestData.AxisRoute("roll")));
+
+		Assert.Equal((0, 0), Count());
+		Assert.Equal((1, 1), Count(press, brief, release));
+		Assert.Equal((3, 3), Count(press, pause, release));
+		Assert.Equal((4, 4), Count(press, brief, release, pause, press, brief, release, press));
+		Assert.Equal((3, 3), Count(press, press, brief, release, brief));
+		Assert.Equal("Macro", new RouteText(document).Line(Macro(press, brief, release)).Kind);
+		Assert.Equal("2 steps", new RouteText(document).Line(Macro(press, brief, release) with { OnRelease = [press, brief, release] }).Output.Name);
+
+		(int Read, int Counted) Count(params MacroActionDto[] actions) => (ModeSteps.Read(document, [..actions]).Length, ModeSteps.Count([..actions]));
 	}
 
 	[Fact]

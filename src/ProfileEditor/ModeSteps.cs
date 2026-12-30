@@ -42,13 +42,9 @@ public static class ModeSteps
 		for (var index = 0; index < list.Length; index++)
 		{
 			var action = list[index];
-			if (index + 2 < list.Length
-			    && list[index + 1] is WaitDto { DurationMs: <= LongestTapMs } wait
-			    && Pair(action) is var (press, release)
-			    && Equals(action, press)
-			    && Equals(list[index + 2], release))
+			if (IsTap(list, index))
 			{
-				steps.Add(new([action, wait, release], ModeStepKind.Tap, "Tap", text.Step(action).What, $"Pressed for {wait.DurationMs:0.##} ms."));
+				steps.Add(new([action, list[index + 1], list[index + 2]], ModeStepKind.Tap, "Tap", text.Step(action).What, $"Pressed for {((WaitDto)list[index + 1]).DurationMs:0.##} ms."));
 				index += 2;
 				continue;
 			}
@@ -64,6 +60,26 @@ public static class ModeSteps
 
 		return steps.ToImmutable();
 	}
+
+	/// <summary>How many steps <see cref="Read"/> gives, which is what a list says of a macro or mode.</summary>
+	public static int Count(ImmutableArray<MacroActionDto>? actions)
+	{
+		var list = actions.OrEmpty();
+		var count = 0;
+		for (var index = 0; index < list.Length; index += IsTap(list, index) ? 3 : 1)
+		{
+			count++;
+		}
+
+		return count;
+	}
+
+	/// <summary>Press, a short wait, and release of the same output are one step.</summary>
+	private static bool IsTap(ImmutableArray<MacroActionDto> list, int index) => index + 2 < list.Length
+		&& list[index + 1] is WaitDto { DurationMs: <= LongestTapMs }
+		&& Pair(list[index]) is var (press, release)
+		&& Equals(list[index], press)
+		&& Equals(list[index + 2], release);
 
 	/// <summary>
 	/// Where a step that is moved to <paramref name="toIndex"/> of a list ends up, counted after it was taken out

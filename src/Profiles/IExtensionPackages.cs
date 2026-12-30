@@ -42,13 +42,23 @@ public interface IExtensionPackages
 	/// <summary>Whether a version comes after another one, in NuGet's order.</summary>
 	bool IsNewer(string version, string than);
 
+	/// <summary>Whether the app that made this version did it after a change of the code. Such a version is on no feed.</summary>
+	bool IsDebug(string version);
+
 	/// <summary>The user has let this version run on this PC, or it was made here.</summary>
 	bool IsAllowed(string id, string version);
 
+	/// <summary>Which package a file is, by what is in it. Takes nothing.</summary>
+	/// <param name="path">A .nupkg file on this PC.</param>
+	/// <param name="name">What the user calls the file, for what is said of it. Null if the path has that name.</param>
+	/// <exception cref="ProfileException">It isn't one.</exception>
+	PackageDto ReadFile(string path, string? name = null);
+
 	/// <summary>Copies a package into the user's folder.</summary>
 	/// <param name="path">A .nupkg file on this PC.</param>
+	/// <param name="name">As for <see cref="ReadFile"/>.</param>
 	/// <exception cref="ProfileException">It isn't one, or the folder has another one with this version.</exception>
-	LocalPackage AddFile(string path);
+	LocalPackage AddFile(string path, string? name = null);
 
 	/// <summary>How the user's code with this id is doing. Null if there is none. Starts nothing.</summary>
 	ExtensionSource? Source(string id);

@@ -51,8 +51,9 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 	// Why the layer is the one it is. Only a watcher wants to know, and it changes only with the layer.
 	private LayerChangeCause _CycledLayerCause;
 	private bool _IsActiveLayerHeld;
-	private readonly LayerCycleState[] _LayerCycles;
-	private readonly LayerHoldState[] _LayerHolds;
+	// Both are empty in a runtime that keeps its layer, see KeepLayer.
+	private LayerCycleState[] _LayerCycles;
+	private LayerHoldState[] _LayerHolds;
 	private bool _HasActivatedInitialLayer;
 	private readonly long[] _AxisInactiveSince;
 	private readonly long[] _MouseInactiveSince;
@@ -156,6 +157,11 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 	void IRuntimeContext.ActivateLayer(int layerId)
 	{
 		ValidateLayerId(layerId);
+		if (_KeepsLayer)
+		{
+			return;
+		}
+
 		_CycledLayerId = layerId;
 		_CycledLayerCause = LayerChangeCause.Macro;
 	}
@@ -163,15 +169,20 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 	void IRuntimeContext.DeactivateLayer(int layerId)
 	{
 		ValidateLayerId(layerId);
-		if (_CycledLayerId == layerId)
+		if (_CycledLayerId == layerId && !_KeepsLayer)
 		{
 			_CycledLayerId = 0;
 			_CycledLayerCause = LayerChangeCause.Macro;
 		}
 	}
 
-	void IRuntimeContext.CycleLayers(ReadOnlySpan<int> layerIds) =>
-		CycleLayerSelection(layerIds, LayerChangeCause.Macro);
+	void IRuntimeContext.CycleLayers(ReadOnlySpan<int> layerIds)
+	{
+		if (!_KeepsLayer)
+		{
+			CycleLayerSelection(layerIds, LayerChangeCause.Macro);
+		}
+	}
 
 	public OutputButtonStateIndex? TryGetOutputStateIndex(OutputButtonBinding binding) =>
 		_OutputStateIndexByTarget.TryGetValue(binding, out var index) ? index : null;

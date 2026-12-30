@@ -429,9 +429,10 @@ internal sealed partial class CustomBuilds(
 				continue;
 			}
 
-			if (package.Follow || exact.Version == PackageDto.NothingBuilt || solution is not null && PackageVersion.NumberOf(exact.Version) is not null)
+			// A debug version is only ever on the PC that has made it, so nobody has to be asked about nuget.org.
+			if (package.Follow || exact.Version == PackageDto.NothingBuilt || PackageVersion.NumberOf(exact.Version) is not null && (solution is not null || !files.HasRelease(exact.Id, exact.Version)))
 			{
-				throw Refused("package.missing", exact.Version == PackageDto.NothingBuilt
+				throw Refused(CustomBuildError.MissingCode, exact.Version == PackageDto.NothingBuilt
 					? $"There is neither code nor a package for {exact.Id} on this PC."
 					: $"{exact.Id} {exact.Version} is not on this PC.");
 			}
@@ -576,6 +577,12 @@ internal sealed partial class CustomBuilds(
 				return build;
 			}
 
+			if (_Over.IsCancellationRequested)
+			{
+				(build.Status, build.Errors, build.IsCodeError) = (CustomBuildStatus.Failed, [_Ended], false);
+				return build;
+			}
+
 			(build.Status, build.Errors) = (CustomBuildStatus.Building, []);
 			build.Running = Task.Run(() => RunAsync(build));
 			NotifySoon();
@@ -625,6 +632,8 @@ internal sealed partial class CustomBuilds(
 			BuiltProgram? built = null;
 			var result = await TryBuildAsync(async () =>
 			{
+				// It can have waited for another build.
+				_Over.Token.ThrowIfCancellationRequested();
 				lock (_Gate)
 				{
 					// However often the user saves, what is in use mustn't be deleted as the oldest one.
@@ -652,7 +661,7 @@ internal sealed partial class CustomBuilds(
 				}
 				else
 				{
-					(build.Status, build.Errors, build.IsCodeError) = (CustomBuildStatus.Failed, result.Errors, IsCodeError(result));
+					(build.Status, build.Errors, build.IsCodeError) = (CustomBuildStatus.Failed, WithMissing(result.Errors, build.Packages), IsCodeError(result));
 				}
 
 				build.Running = null;
@@ -670,6 +679,17 @@ internal sealed partial class CustomBuilds(
 	/// <summary>The compiler's own errors. The others can go away without a change, such as those of a download.</summary>
 	private static bool IsCodeError(HostBuildResult result) => result.Errors.Any(static error => error.Code.StartsWith("CS", StringComparison.Ordinal));
 
+	/// <summary>NuGet doesn't find a package that the user has: the words say which one to ask for, in which version.</summary>
+	private static ImmutableArray<CustomBuildError> WithMissing(ImmutableArray<CustomBuildError> errors, ImmutableArray<PackageDto> packages) =>
+	[
+		..errors.Select(error => error.Code is "NU1101" or "NU1102"
+		                         && packages.FirstOrDefault(package => $"{error.Message} ".Replace(". ", " ").Contains($" {package.Id} ", StringComparison.OrdinalIgnoreCase)) is { } missing
+			? new() { Code = CustomBuildError.MissingCode, Message = $"{missing.Id} {missing.Version} is neither on this PC nor on nuget.org." }
+			: error).Distinct(),
+	];
+
+	private static readonly CustomBuildError _Ended = new() { Code = "custom.cancelled", Message = "SharpSticks ended." };
+
 	/// <summary>Whatever goes wrong, somebody waits for the end of this build.</summary>
 	private static async Task<HostBuildResult> TryBuildAsync(Func<Task<HostBuildResult>> build)
 	{
@@ -679,7 +699,7 @@ internal sealed partial class CustomBuilds(
 		}
 		catch (OperationCanceledException)
 		{
-			return new() { Errors = [new() { Code = "custom.cancelled", Message = "SharpSticks ended." }] };
+			return new() { Errors = [_Ended] };
 		}
 		catch (ProfileException exception)
 		{
@@ -916,6 +936,16 @@ internal sealed partial class CustomBuilds(
 		Notify();
 	}
 
+	/// <summary>The builds of packages and programs that are going on or wait for another one. After <see cref="Dispose"/> none is added.</summary>
+	internal ImmutableArray<Task> RunningBuilds()
+	{
+		lock (_Gate)
+		{
+			return [.._Builds.Values.Select(static build => build.Running).Concat(_Sources.Values.Select(static source => source.Running)).OfType<Task>()];
+		}
+	}
+
+	/// <summary>No build starts anymore. Those that run are cancelled, but this doesn't wait for them, see <see cref="RunningBuilds"/>.</summary>
 	public void Dispose()
 	{
 		_Over.Cancel();

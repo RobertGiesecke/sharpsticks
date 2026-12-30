@@ -73,9 +73,8 @@ public static class ComputedInputs
 		{
 			ButtonRouteDto button => [button.Source],
 			MacroRouteDto macro => [macro.Source],
-			ZonesRouteDto zones => [zones.Source],
 			MergedAxisRouteDto merged => [merged.First.Source, merged.Second.Source],
-			_ => [RouteModifier.Source(route)],
+			_ => [RouteReading.InputAxis(route)],
 		};
 		return sources.Select(IdIn).OfType<string>();
 	}
@@ -157,6 +156,9 @@ public static class ComputedInputs
 	internal static DeviceAxisSourceDto AsDevice(ComputedAxisSourceDto source) =>
 		new() { Device = PathStart + source.Source, Axis = Axis.X, Invert = source.Invert, Deadzone = source.Deadzone };
 
+	/// <summary>Whether it comes from <see cref="AsDevice(ProfileDocument, AxisSourceDto, CustomKinds?)"/>. No device has such an alias.</summary>
+	internal static bool IsAsDevice(DeviceAxisSourceDto axis) => axis.Device.StartsWith(PathStart, StringComparison.Ordinal);
+
 	/// <summary>The computed axis that a route reads, or null if it reads something else. Of two merged axes it is the first.</summary>
 	/// <returns>See <see cref="AsDevice(ProfileDocument, AxisSourceDto, CustomKinds?)"/>.</returns>
 	public static AxisSourceDto? AxisOf(ProfileDocument document, string routeId, CustomKinds kinds)
@@ -171,12 +173,7 @@ public static class ComputedInputs
 		{
 			if (route.Id == routeId)
 			{
-				var source = route switch
-				{
-					ZonesRouteDto zones => zones.Source,
-					MergedAxisRouteDto merged => merged.First.Source,
-					_ => RouteModifier.Source(route),
-				};
+				var source = RouteReading.InputAxis(route);
 				return source is ComputedAxisSourceDto ? AsDevice(document, source, kinds) : null;
 			}
 		}

@@ -335,6 +335,19 @@ public sealed class ProfileBranchTests : IDisposable
 		await saving;
 	}
 
+	/// <summary>
+	/// Whoever moves a file over another one has it open for deleting at the end of that, on a busy PC for longer than a second. A
+	/// reader that allows this isn't refused.
+	/// </summary>
+	[Fact]
+	public void SafeRead_DoesNotWaitForTheOneThatReplacesTheFile()
+	{
+		var file = Directory.GetFiles(_Folder, "*.json").Single();
+		using var replacing = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, bufferSize: 1, FileOptions.DeleteOnClose);
+
+		Assert.Equal(_Original, SafeRead.Text(file));
+	}
+
 	/// <summary>A save on a busy PC can take longer than the reading waits.</summary>
 	[Fact]
 	public void AFileThatIsInUse_IsListedAsItWas()

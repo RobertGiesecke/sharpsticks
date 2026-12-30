@@ -13,11 +13,12 @@ Scripts that use the packages normally need no changes in their code. A few thin
 - While a macro runs, up to 16 further presses of its button wait for their turn. More are dropped, each with its release. There was no limit before.
 - A macro step that returned `RunAgainNextFrame` waited for the next input. It now runs in the next frame.
 - When a device is unplugged while the script runs, its buttons are released and its axes go to their neutral position. The script goes on when the device is back. `SuperviseDevices = false` turns off the watching for returning devices.
+- `FineAxisRoute.Binding`, `AbsoluteRelativeAxisRoute.Binding` and `AxisBindingWithModifier.SourceAxis` are now an `IAxisSource`, so calculated axes work there too. Making them is as before. Only code that reads one of them and needs the device or the axis has to ask first: `route.Binding is AxisBinding axis`. Packages that use them have to be built again.
 - An axis, button or hat that a connected device doesn't have counts as let go too, as on an unplugged device: the axis is at its neutral position. On Windows such an axis used to be read as pushed all the way to one end, so its route held the output there.
 
 ### New for scripts
 
-- Your own modifiers, macro steps and calculated inputs, in classes marked with `DeriveConfig`. The editor shows a form for their settings.
+- Your own modifiers, macro steps and calculated inputs, in classes marked with `DeriveConfig`. The editor shows a form for their settings. A calculated axis can go wherever an axis of a device can be a position: into fine axis routes, absolute-to-relative routes, and as the lever of a blend.
 - Zones, toggles and inverted buttons as inputs.
 - Hat switches: every direction can be used like a button, for example `Stick.Hats.Hat1.Up`. Up, right, down and left also count as pressed on the diagonals beside them.
 - A layer can replace or block a single inherited route.
@@ -30,10 +31,11 @@ Scripts that use the packages normally need no changes in their code. A few thin
 - Profiles are JSON files in `~/sharpsticks/profiles`. The tray app runs one at a time, and also works from a terminal. On Linux its menu is shown in the terminal.
 - The app can start when you log in. Its menu has a switch for that, and on Windows the Settings page has it too.
 - A profile can start with a program and pause while that program isn't in front. If several profiles fit, the order on the Settings page decides. While you still have to choose one, a sound tells you, which you can turn off there. A profile you start yourself runs until you stop it, start another one, or choose Automatic in the tray menu.
-- Several profiles can be paused at the same time, and only one runs. A paused profile keeps its mode, and its outputs unless the running one needs them.
+- Several profiles can be paused at the same time, and only one runs. A paused profile keeps its mode, and its outputs unless the running one needs them. The editor shows its live inputs in that mode.
 - When a profile stops, it releases its buttons on the vJoy device, and its axes stay where they are. If its process was killed, the app releases the buttons. Profiles never write the hats of a vJoy device, so those stay as they are.
 - On a PC that can't tell which window is in front, such as Linux with Wayland, a profile that pauses out of focus or has a state "program in front" runs all the same: "in front" then counts as true while the program runs. The editor says so with a warning on that PC only.
 - The editor opens in the browser from the tray app and edits everything without code: modes, routes, curves and blends, macros, zones, devices and names.
+- "Export profile…" saves a profile with its devices as one file for another PC, also with the pictures of the devices. A file with pictures needs this version there. For an older one, export without pictures.
 - The editor has the same address each time the app starts, so a bookmark works, and the browser can install it as an app of its own. The address contains a key, which each installation makes for itself. On the Settings page you can make a new one, or have a new one at every start.
 - If you open the installed editor or a bookmark while SharpSticks isn't running, a page says so. On Windows it has a button that starts SharpSticks, and then goes on to the editor. For this button, SharpSticks registers the link `sharpsticks:` for your user when it serves the editor. `sharpsticks remove-link` removes it again, for example before you delete SharpSticks.
 - `sharpsticks --no-editor` starts the tray app without the editor, so nothing listens on a port. Profiles still start, pause and stop with their programs, and from the menu.

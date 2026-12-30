@@ -48,6 +48,7 @@ public sealed class CustomTypeTests
 		[InputDevice] public string? InputName { get; init; }
 		public OutputDeviceRef? Output { get; init; }
 		[OutputDevice] public uint? OutputId { get; init; }
+		[OutputDevice] public string? OutputName { get; init; }
 		[ButtonNumber(nameof(Output))] public int OutputButton { get; init; }
 		[LayerName] public string? Layer { get; init; }
 		public LayerReference? OtherLayer { get; init; }
@@ -298,7 +299,7 @@ public sealed class CustomTypeTests
 		{
 			Ratio = 0.25, Position = -0.5, Travel = 0.75, Exponent = 1.5, Factor = -2, Counts = 700, Speed = 3, Delay = TimeSpan.FromMilliseconds(12.5),
 			Plain = 1e6, Whole = 42, Positive = uint.MaxValue, Flag = false, Text = "ü", Strength = Strength.Off, Key = NamedKey.Q,
-			Mouse = NamedMouseButton.Right, Input = new(0), InputId = 0, InputName = "Named stick", Output = new(1), OutputId = 1, OutputButton = 4,
+			Mouse = NamedMouseButton.Right, Input = new(0), InputId = 0, InputName = "Named stick", Output = new(1), OutputId = 1, OutputName = "output1", OutputButton = 4,
 			Layer = "Landing gear", Program = "game.exe", Any = new WhenButtonPressedAxisModifier
 			{
 				Buttons = [new ButtonBinding(0, 2)], WhenPressed = new AxisCurve { Max = 0.5 }, WhenNotPressed = null,
@@ -372,11 +373,14 @@ public sealed class CustomTypeTests
 	[InlineData("\"exponent\": 1, \"key\": \"NoSuchKey\"", "value.type @ key")]
 	[InlineData("\"exponent\": 1, \"input\": \"nothing\"", "device.unknown @ input")]
 	[InlineData("\"exponent\": 1, \"outputId\": \"nothing\"", "output.unknown @ outputId")]
+	[InlineData("\"exponent\": 1, \"outputName\": \"nothing\"", "output.unknown @ outputName")]
+	[InlineData("\"exponent\": 1, \"outputName\": 1", "value.type @ outputName")]
 	[InlineData("\"exponent\": 1, \"output\": \"vjoy\", \"outputButton\": 17", "output.button @ outputButton")]
 	[InlineData("\"exponent\": 1, \"layer\": \"nothing\"", "layer.unknown @ layer")]
 	[InlineData("\"exponent\": 1, \"ratios\": 1", "value.type @ ratios")]
 	[InlineData("\"exponent\": 1, \"ratios\": [ 0, 2 ]", "value.range @ ratios[1]")]
 	[InlineData("\"exponent\": 1, \"any\": { \"kind\": \"nothing\" }", "value.type @ any")]
+	[InlineData("\"exponent\": 1, \"any\": { \"max\": 1 }", "value.type @ any")]
 	[InlineData("\"exponent\": 1, \"any\": { \"kind\": \"curve\", \"exponent\": -1 }", "value.range @ any.exponent")]
 	[InlineData("\"exponent\": 1, \"any\": { \"kind\": \"custom\", \"type\": \"test.everything\", \"values\": {} }", "value.missing @ any.values.exponent")]
 	[InlineData("\"exponent\": 1, \"any\": { \"kind\": \"ref\", \"curve\": \"nothing\" }", "curve.unknown @ any")]
@@ -392,6 +396,28 @@ public sealed class CustomTypeTests
 		var (code, path) = (expected.Split(" @ ")[0], expected.Split(" @ ")[1]);
 		Assert.StartsWith($"{code} @ routes[0].modifier.values.{path}", problem);
 		Assert.Throws<ProfileException>(() => Compile(Json(AxisRoute(extra: Modifier("test.everything", values)))));
+	}
+
+	[Fact]
+	public void AnOutputAsText_IsItsIdInTheProfile() => Assert.Equal("vjoy",
+		ModifierOf<Everything>(Compile(Json(AxisRoute(extra: Modifier("test.everything", "\"exponent\": 2, \"outputName\": \"vjoy\""))))).OutputName);
+
+	/// <summary>One that no route uses is in the profile then. One that nothing knows is an error at its setting.</summary>
+	[Theory]
+	[InlineData("OUTPUT7", "output7", true)]
+	[InlineData("gone", "gone", false)]
+	public void AnOutputAsTextInCode_BringsTheOutputWithIt(string id, string expected, bool isThere)
+	{
+		var route = new AxisRoute { Source = new AxisBinding(0, Axis.X, AxisMode.Signed), OutputBinding = new(1, Axis.X), Modifier = new Everything { Exponent = 2, OutputName = id } };
+		var exported = ProfileExporter.Export(new()
+		{
+			Name = "Test", Routes = [route], CustomTypes = CustomTypes.All,
+			ConnectedOutputs = [new() { DeviceId = 7, Axes = [Axis.X], ButtonCount = 8 }],
+		});
+		var modifier = Assert.IsType<CustomModifierDto>(Assert.IsType<AxisRouteDto>(Assert.Single(exported.Document.Routes.OrEmpty())).Modifier);
+		Assert.Equal(expected, modifier.Values["outputName"]!.GetValue<string>());
+		Assert.Equal(isThere, exported.Document.Outputs!.ContainsKey(expected));
+		Assert.Equal(isThere ? [] : ["output.unknown"], exported.Problems.Where(static problem => problem.Severity == ProblemSeverity.Error).Select(static problem => problem.Code));
 	}
 
 	[Fact]

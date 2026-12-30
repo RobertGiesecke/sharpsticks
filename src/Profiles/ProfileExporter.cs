@@ -760,12 +760,14 @@ public static partial class ProfileExporter
 			if (!_Outputs.TryGetValue(deviceId, out var output))
 			{
 				var names = DeclaredControlNames.FindOutput(deviceId);
-				output = (UniqueId(Alias(names?.Name ?? $"Output{deviceId}", "output"), _OutputIds), names);
+				output = (UniqueId(OutputId(deviceId, names), _OutputIds), names);
 				_Outputs.Add(deviceId, output);
 			}
 
 			return output.Id;
 		}
+
+		private static string OutputId(uint deviceId, DeclaredDeviceNames? names) => Alias(names?.Name ?? $"Output{deviceId}", "output");
 
 		private OutputDto ToOutput(uint deviceId, DeclaredDeviceNames? names)
 		{

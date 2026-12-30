@@ -150,14 +150,15 @@ public sealed class ListenDetector
 		var entry = Of(control);
 		if (!entry.HasBaseline)
 		{
-			if (entry.Count > 0 && Math.Max(entry.Max, position) - Math.Min(entry.Min, position) > MostNoise)
+			var isMeasuring = now - (entry.MeasuredSince ?? _Start) < BaselineTime;
+			// What it does after that time is a move, also if nobody could look in between because the PC is busy.
+			if (isMeasuring && entry.Count > 0 && Math.Max(entry.Max, position) - Math.Min(entry.Min, position) > MostNoise)
 			{
 				// Taken for noise, it would keep the axis from ever being heard in this round.
 				(entry.Sum, entry.Count, entry.Min, entry.Max, entry.MeasuredSince) = (0.0, 0, double.MaxValue, double.MinValue, now);
 			}
 
 			// A device that has sent nothing in that time starts from where it is.
-			var isMeasuring = now - (entry.MeasuredSince ?? _Start) < BaselineTime;
 			if (isMeasuring || entry.Count == 0)
 			{
 				entry.Sum += position;

@@ -30,7 +30,9 @@ internal sealed class ProfileAutomation(Func<ImmutableArray<ProfileEntry>> read,
 	/// <summary>The profile that was started by hand. Null: programs decide.</summary>
 	private string? _Manual;
 
-	/// <summary>The one that was started by hand before that. It runs on while the program of the new one is built.</summary>
+	/// <summary>
+	/// The one that was started by hand before that. It runs on while the program of the new one is built, and stays if there is none.
+	/// </summary>
 	private string? _Replaced;
 
 	/// <summary>Stopped by hand while their program runs. They stay stopped until it has ended, or until "Automatic".</summary>
@@ -144,9 +146,21 @@ internal sealed class ProfileAutomation(Func<ImmutableArray<ProfileEntry>> read,
 	{
 		lock (_Gate)
 		{
-			if (_Manual is { } before && !StringComparer.OrdinalIgnoreCase.Equals(before, profileId))
+			if (_Manual is null)
+			{
+				// Programs have decided since then.
+				_Replaced = null;
+			}
+
+			// Of two picked one after the other, the first may never have run.
+			if (_Manual is { } before && StringComparer.OrdinalIgnoreCase.Equals(before, runs.Running?.Id))
 			{
 				_Replaced = before;
+			}
+
+			if (StringComparer.OrdinalIgnoreCase.Equals(_Replaced, profileId))
+			{
+				_Replaced = null;
 			}
 
 			_Manual = profileId;
@@ -177,7 +191,10 @@ internal sealed class ProfileAutomation(Func<ImmutableArray<ProfileEntry>> read,
 
 				if (StringComparer.OrdinalIgnoreCase.Equals(_Manual, stopped))
 				{
+					//TODO: if its program is still being built, the profile that was started by hand before it still runs, and is stopped too.
+					// OnFailed lets that one go on.
 					_Manual = null;
+					_Replaced = null;
 				}
 			}
 		}
@@ -298,6 +315,16 @@ internal sealed class ProfileAutomation(Func<ImmutableArray<ProfileEntry>> read,
 
 	public ProfileRunStatus StatusOf(string profileId) => _Statuses.GetValueOrDefault(profileId, ProfileRunStatus.Stopped);
 
+	/// <summary>
+	/// The profile that tries again by itself, and why it couldn't run the last time. <see cref="StatusOf"/> only says so while its
+	/// program is in focus, and not once the user goes from there to the tray. Null as soon as it goes on, is stopped, or another one runs.
+	/// </summary>
+	internal VainTry? TriedInVain { get; private set; }
+
+	/// <param name="Id">The profile.</param>
+	/// <param name="Status">Its status at that time.</param>
+	internal sealed record VainTry(string Id, ProfileRunStatus Status);
+
 	public ImmutableArray<string> Asking => _Asking;
 
 	public ImmutableArray<ProfileOrder> Orders => (settings.Read().Order ?? []);
@@ -392,7 +419,7 @@ internal sealed class ProfileAutomation(Func<ImmutableArray<ProfileEntry>> read,
 				{
 					if (statuses.GetValueOrDefault(profile.Id!) is { State: ProfileRunState.Blocked } blocked)
 					{
-						statuses = statuses.SetItem(profile.Id!, blocked with { TakenOutputs = runs.TakenOutputsOf(profile) });
+						statuses = statuses.SetItem(profile.Id!, ProfileSupervisor.ForHeader(blocked with { TakenOutputs = runs.TakenOutputsOf(profile) }));
 					}
 					else if (statuses.GetValueOrDefault(profile.Id!) is { State: ProfileRunState.Paused } paused)
 					{
@@ -402,6 +429,16 @@ internal sealed class ProfileAutomation(Func<ImmutableArray<ProfileEntry>> read,
 							LentTo = details.LentTo, LentOutputs = details.LentOutputs, StartsOver = details.StartsOver, Mode = details.Mode,
 						});
 					}
+				}
+
+				if (decision.Run?.Id is { } tried && statuses[tried] is { TriesAgain: true } why)
+				{
+					TriedInVain = new(tried, why);
+				}
+				else if (TriedInVain is { } last && (decision is { Run: not null, Steering.IsPaused: false } || !_Obstacles.ContainsKey(last.Id)
+					|| statuses.GetValueOrDefault(last.Id) is not { State: ProfileRunState.Paused, Behind: null }))
+				{
+					TriedInVain = null;
 				}
 
 				hasChanged = !statuses.SequenceEqual(_Statuses) || !decision.Asking.SequenceEqual(_Asking);
@@ -472,8 +509,8 @@ internal sealed class ProfileAutomation(Func<ImmutableArray<ProfileEntry>> read,
 
 		lock (_Gate)
 		{
-			_Replaced = null;
-			if (_IsDisposed)
+			// Its build may have failed since this was decided, and the user has been told.
+			if (_IsDisposed || _Blocked.ContainsKey(run.Id!))
 			{
 				return default;
 			}
@@ -487,6 +524,14 @@ internal sealed class ProfileAutomation(Func<ImmutableArray<ProfileEntry>> read,
 		else
 		{
 			reason = await runs.SwitchToAsync(run, decision.Steering).ConfigureAwait(false);
+		}
+
+		lock (_Gate)
+		{
+			if (!StringComparer.OrdinalIgnoreCase.Equals(_Replaced, runs.Running?.Id))
+			{
+				_Replaced = null;
+			}
 		}
 
 		return (NoteObstacle(run, decision, reason), false);
@@ -536,7 +581,7 @@ internal sealed class ProfileAutomation(Func<ImmutableArray<ProfileEntry>> read,
 
 			Look();
 			return !isNew ? null
-				: $"“{run.Name}” can’t run: {(runs.TakenOutputsOf(run) is { } taken ? $"another program uses {taken}." : reason)}";
+				: runs.TakenOutputsOf(run) is { } taken ? $"“{run.Name}” can’t run: another program uses {taken}." : $"“{run.Name}” can’t start: {reason}";
 		}
 	}
 
@@ -549,7 +594,9 @@ internal sealed class ProfileAutomation(Func<ImmutableArray<ProfileEntry>> read,
 				_Blocked[id] = message;
 				if (StringComparer.OrdinalIgnoreCase.Equals(_Manual, id))
 				{
-					_Manual = null;
+					// If nothing was stopped for it, the one before it is still the one that the user has picked.
+					_Manual = StringComparer.OrdinalIgnoreCase.Equals(_Replaced, runs.Running?.Id) ? _Replaced : null;
+					_Replaced = null;
 				}
 			}
 		}
@@ -647,8 +694,9 @@ internal sealed class ProfileAutomation(Func<ImmutableArray<ProfileEntry>> read,
 		}
 		else if (asking.IsEmpty)
 		{
-			// Nothing is in front. If none has a process yet, one gets it, so that it goes on at once.
-			var waiting = candidates.Where(static candidate => !candidate.IsInFront).ToList();
+			// Nothing is in front. If none has a process yet, one gets it, so that it goes on at once. One that can't have its outputs is
+			// asked again when it is in front: until then nobody waits for it, and nothing would say when to try.
+			var waiting = candidates.Where(candidate => !candidate.IsInFront && !_Obstacles.ContainsKey(candidate.Id)).ToList();
 			run = waiting.FirstOrDefault(candidate => candidate.Entry.IsSameAs(current))
 			      ?? (runs.Paused.Any(paused => candidates.Any(candidate => candidate.Entry.IsSameAs(paused))) ? null : Winner(waiting, orders));
 			steering = new(true, false);

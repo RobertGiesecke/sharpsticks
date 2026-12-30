@@ -33,6 +33,10 @@
 			<input class="f m" id="settings-kept-programs" type="number" @key="_Entry" min="1" step="1" data-action="Edit how many programs of versions to keep" value="@Settings.KeptPrograms" @onchange="KeepAsync"/>
 		</label>
 		<p id="settings-programs-size">@(Settings.Total == 0 ? "There are no programs yet." : $"{Settings.Total} {(Settings.Total == 1 ? "program uses" : "programs use")} {MadeProgram.SizeText(Settings.TotalSize)}.")</p>
+		@if (WhyNoneCanBeMade is { } none)
+		{
+			<p class="d" id="settings-programs-why">@none</p>
+		}
 		@foreach (var profile in Start.Profiles())
 		{
 			var made = Settings.ProgramsOf(profile.Id);
@@ -86,11 +90,22 @@
 
 	public void Dispose() => Settings.Changed -= StateHasChanged;
 
+	private const string NothingApplied = "nothing was applied in this profile yet";
+	private const string HasOne = "the applied version has one";
+
 	private string? WhyNot(MadePrograms made) =>
 		!Settings.HasSdk ? "the .NET 11 SDK is missing"
-		: made.Applied is null ? "nothing was applied in this profile yet"
-		: made.Of(made.Applied) is { IsBroken: false } ? "the applied version has one"
+		: made.Applied is null ? NothingApplied
+		: made.Of(made.Applied) is { IsBroken: false } ? HasOne
 		: null;
+
+	/// <summary>If no program can be made of any profile, and for all of them the reason is the same. That the SDK is missing is said above already.</summary>
+	private string? WhyNoneCanBeMade => Start.Profiles().Select(profile => Settings.ProgramsOf(profile.Id)).Select(made => made.IsMaking ? null : WhyNot(made)).Distinct().ToArray() switch
+	{
+		[NothingApplied] => "No program can be made yet, because nothing was applied so far.",
+		[HasOne] => "The applied version of each profile has its program already.",
+		_ => null,
+	};
 
 	private Task KeepAsync(ChangeEventArgs args) => Commands.Try(async () =>
 	{

@@ -67,11 +67,20 @@ public sealed class LiveSample
 	/// <summary>For a macro: the output buttons, keys and mouse buttons that it holds down right now. Null if the running profile doesn't say.</summary>
 	public IReadOnlyList<ButtonTargetDto>? Held { get; private set; }
 
+	/// <summary>Whether the route goes on without its input, because the device of that is gone. Nothing is read then, and it has the value at rest.</summary>
+	public bool IsLost { get; internal set; }
+
+	// While the profile doesn't run, nobody gets the value at rest of a device that is gone.
+	private bool _IsWatch;
+
 	/// <summary>Whether the route works right now, so that its values take the place of the simulated input.</summary>
-	public bool IsLive => Active && Available && Normalized is not null;
+	public bool IsLive => Active && Available && Normalized is not null && !(IsLost && _IsWatch);
 
 	/// <summary>Whether the running mode hides the route while its input is there and reports where it is.</summary>
 	public bool IsIdle => !Active && Available && Raw is not null;
+
+	/// <summary>Whether it is known where the input is, also while the running mode hides the route.</summary>
+	public bool HasInput => IsLive || IsIdle;
 
 	/// <summary>
 	/// No device reports a computed axis, so the message has only its value after the route's invert and
@@ -84,7 +93,7 @@ public sealed class LiveSample
 	internal void Read(LiveLayout layout, LiveRoutesReader message)
 	{
 		var sample = message.Sample;
-		(Active, Available) = (sample.Active, sample.Available);
+		(Active, Available, _IsWatch) = (sample.Active, sample.Available, layout.IsWatch);
 		(_Raw, _RawMin, _RawMax) = (sample.Raw, sample.RawMin, sample.RawMax);
 		(Normalized, Scaled, Modified, Output, Blend) = (sample.Normalized, sample.Scaled, sample.Modified, sample.Output, sample.Blend);
 		var route = layout.Routes[message.Index];
@@ -518,7 +527,8 @@ public sealed class LiveValues : IDisposable
 
 		// Values of another profile or revision, or of one that has stopped, are not true any more.
 		var hasStopped = _WasRunning && !isRunning;
-		if (!ReferenceEquals(work, Work) || isRunning || isOtherBranch != _Shown.IsOtherBranch)
+		// A paused profile counts as running, and what keeps it from being watched is still true with a new revision.
+		if (!ReferenceEquals(work, Work) || (isRunning && !_WasRunning) || isOtherBranch != _Shown.IsOtherBranch)
 		{
 			SetObstacle(null);
 		}
@@ -924,6 +934,7 @@ public sealed class LiveValues : IDisposable
 
 	private void AfterReading(string id, LiveSample sample)
 	{
+		sample.IsLost = sample is { Available: true, Raw: null, Normalized: not null } && IsLost(id);
 		if (!sample.IsSeen && sample.Raw is { } raw)
 		{
 			sample.IsSeen = true;
@@ -947,6 +958,25 @@ public sealed class LiveValues : IDisposable
 			Controls.See(LiveControls.KeyOf(axis), raw);
 		}
 	}
+
+	// This is asked for every message, so it makes no garbage.
+	private bool IsLost(string id)
+	{
+		foreach (var route in Source!.Routes.OrEmpty())
+		{
+			if (route.Id == id)
+			{
+				return IsLost(route);
+			}
+		}
+
+		return false;
+	}
+
+	/// <param name="route">One whose input has no position. Of a merged axis that is only said of the first one, and it goes on with the second.</param>
+	private bool IsLost(RouteDto route) => RouteReading.InputAxis(route) is DeviceAxisSourceDto axis
+		&& (route is not MergedAxisRouteDto { Second.Source: var second }
+			|| second is DeviceAxisSourceDto other && (ProfileIds.Comparer.Equals(other.Device, axis.Device) || DeviceWaits.IsGone(Work!, other)));
 
 	/// <summary>The browser tells no component when the window gets taller.</summary>
 	private void LookAgain()

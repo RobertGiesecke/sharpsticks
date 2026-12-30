@@ -138,6 +138,20 @@ public static partial class ProfileExporter
 		string ICustomValueTarget.OutputDevice(uint deviceId) => Output(deviceId);
 		string ICustomValueTarget.Layer(string name) => LayerId(name);
 
+		string ICustomValueTarget.OutputDeviceById(string id)
+		{
+			foreach (var deviceId in DeclaredOutputDevices.Ids.Concat(source.ConnectedOutputs.OrEmpty().Select(static device => device.DeviceId)))
+			{
+				if (!_Outputs.ContainsKey(deviceId) && ProfileIds.Comparer.Equals(OutputId(deviceId, DeclaredControlNames.FindOutput(deviceId)), id))
+				{
+					return Output(deviceId);
+				}
+			}
+
+			// One that nothing here knows is kept, so that the profile says so at its setting.
+			return id;
+		}
+
 		string ICustomValueTarget.InputDeviceByName(string productName)
 		{
 			foreach (var known in _Devices.Values)
@@ -190,6 +204,7 @@ public static partial class ProfileExporter
 			public string InputDevice(int deviceId) => string.Empty;
 			public string InputDeviceByName(string productName) => string.Empty;
 			public string OutputDevice(uint deviceId) => string.Empty;
+			public string OutputDeviceById(string id) => string.Empty;
 			public string Layer(string name) => string.Empty;
 		}
 	}

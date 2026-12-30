@@ -186,7 +186,9 @@ public sealed class HandoverTests : IDisposable
 		Assert.Equal(goesAlong, Math.Abs(_Output.GetAxisValue(Axis.Slider1)) < 1e-6);
 	}
 
-	private IOutputRuntimeContext<FakeJoystickDevice, FakeOutputDevice> BuildLayered(params IConfigurableRoute[] routes)
+	private IOutputRuntimeContext<FakeJoystickDevice, FakeOutputDevice> BuildLayered(params IConfigurableRoute[] routes) => BuildLayered(null, routes);
+
+	private IOutputRuntimeContext<FakeJoystickDevice, FakeOutputDevice> BuildLayered(PauseSwitch? pause, IConfigurableRoute[] routes)
 	{
 		var runtime = Runtime<FakeJoystickDevice, FakeOutputDevice>.Build(new()
 		{
@@ -198,6 +200,7 @@ public sealed class HandoverTests : IDisposable
 			HostInput = _Fakes.HostInput,
 			DeviceOwnership = DeviceOwnership.Caller,
 			KeepOutputValues = true,
+			PauseWhen = pause,
 			Layers = [new("one"), new("inner", "one")],
 			Routes = [..routes, _Stick.BindButton(4).CycleLayers("inner")],
 		});
@@ -243,6 +246,68 @@ public sealed class HandoverTests : IDisposable
 		// The button that chose the layer is still down, which is no second press.
 		Step(next);
 		Assert.Equal(["main", "one", "inner"], ((IHandoverRuntime)next).CaptureHandover().Layers);
+	}
+
+	/// <summary>The other one ran until the end, and this one is to be paused by now. Not a single frame presses anything.</summary>
+	[Fact]
+	public void TakeOver_OfARunningOne_WhilePaused_LetsEverythingGo_AndPressesNothing()
+	{
+		IConfigurableRoute[] routes = [_Stick.BindButton(1).RouteTo(_Output.BindButton(1)), _Stick.BindButton(1).RouteToKey(NamedKey.A)];
+		var old = BuildLayered(routes);
+		_Stick.PressButton(1);
+		Step(old);
+		var handover = ((IHandoverRuntime)old).CaptureHandover();
+		((IHandoverRuntime)old).ReleaseOutputs();
+		_Output.Reclaim();
+		var events = _Synthesizer.Events.Count;
+		Assert.False(handover.IsPaused);
+
+		using var pause = new PauseSwitch { IsOn = true };
+		var next = BuildLayered(pause, routes);
+		((IHandoverRuntime)next).TakeOver(handover);
+
+		Assert.True(next.IsPaused);
+		Assert.False(_Output.GetButtonState(1));
+		Assert.Equal(events, _Synthesizer.Events.Count);
+	}
+
+	/// <summary>For whoever watches a paused profile: everything works, and no button, hold or macro leaves the layer.</summary>
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public void ARuntimeThatKeepsItsLayer_StaysThere_WhateverIsPressed(bool isNextState)
+	{
+		IConfigurableRoute[] routes =
+		[
+			_Stick.BindButton(1).RouteTo(_Output.BindButton(1)), _Stick.BindButton(1).RouteTo(_Output.BindButton(2)).In("inner"),
+			_Stick.BindButton(2).UseLayer("one"),
+			new ButtonMacroRoute
+			{
+				Binding = _Stick.BindButton(3),
+				OnPress = [Macros.ActivateLayer("one"), Macros.CycleLayers(["one", "inner"]), Macros.DeactivateLayer("inner")],
+			},
+		];
+		var runtime = BuildLayered(routes);
+		((IHandoverRuntime)runtime).KeepLayer();
+		((IHandoverRuntime)runtime).TakeOver(new() { Layers = ["main", "one", "inner"] });
+		if (isNextState)
+		{
+			var next = BuildLayered(routes);
+			((ITraceableRuntime)next).ContinueFrom((ITraceableRuntime)runtime);
+			runtime = next;
+		}
+
+		foreach (var button in (int[])[1, 2, 3, 4])
+		{
+			_Stick.PressButton(button);
+			Step(runtime);
+			Assert.Equal((false, true), (_Output.GetButtonState(1), _Output.GetButtonState(2)));
+			Assert.Equal(["main", "one", "inner"], ((IHandoverRuntime)runtime).CaptureHandover().Layers);
+		}
+
+		_Stick.ReleaseButton(1);
+		Step(runtime);
+		Assert.False(_Output.GetButtonState(2));
 	}
 
 	/// <summary>What is held or within a zone has done its part in the one before.</summary>

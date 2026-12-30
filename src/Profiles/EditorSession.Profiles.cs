@@ -60,6 +60,8 @@ public sealed partial class EditorSession
 		"profile.create" => Create(root, id),
 		"profile.import" => Import(root, id),
 		"profile.script" => ExportScript(root, id),
+		"profile.export" => ExportProfile(root, id),
+		"profile.showPackage" => ShowPackage(root, id),
 		"profile.newId" => GiveNewId(root, id),
 		"draft.save" => SaveDraft(root, id),
 		"draft.discard" => DiscardDraft(root, id),
@@ -168,6 +170,19 @@ public sealed partial class EditorSession
 			document = document with { Ui = ui.Count == 0 ? null : ui };
 		}
 
+		// What a script is imported again into has to have the script's devices, and the library gets more of them there.
+		if (document.Origin?.Script is null && document.DeviceFile is null)
+		{
+			var joined = WithLibrary(document);
+			return Store(joined.Profile, FreeName(name), id, isImport: true, json =>
+			{
+				json.WriteStartObject("joined");
+				json.WriteNumber("following", joined.Following);
+				json.WriteNumber("own", joined.Own);
+				json.WriteEndObject();
+			});
+		}
+
 		return Store(document, FreeName(name), id, isImport: true);
 	}
 
@@ -268,7 +283,7 @@ public sealed partial class EditorSession
 		return profileId;
 	}
 
-	private string Store(ProfileDocument document, string name, long? id, bool isImport = false)
+	private string Store(ProfileDocument document, string name, long? id, bool isImport = false, Action<Utf8JsonWriter>? more = null)
 	{
 		var profileId = FreeId();
 
@@ -291,6 +306,7 @@ public sealed partial class EditorSession
 			json.WriteString("profile", profileId);
 			WriteProblems(json, Check(document));
 			WriteProfiles(json);
+			more?.Invoke(json);
 		});
 	}
 

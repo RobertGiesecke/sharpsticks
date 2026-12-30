@@ -46,7 +46,10 @@ public sealed record ListedVersion
 	public string Kind => IsStart ? "Start of the branch" : IsAutomatic ? "Automatic" : "Applied";
 
 	/// <summary>What the lists call it: "Good one", or without a name by what it changed most: "Applied, 5 routes in Main".</summary>
-	public string Title => Name ?? (IsStart || About is null ? Kind : $"{Kind}, {About}");
+	public string Title => Name ?? (Changes is null ? Kind : $"{Kind}, {Changes}");
+
+	/// <summary>What <see cref="Title"/> says behind its first word, which a narrow list leaves out. Null if it is a name, or only that word.</summary>
+	public string? Changes => Name is null && !IsStart ? About : null;
 
 	/// <summary>Kept because the user, or something that the user did, gave it a name.</summary>
 	public bool IsSaved => IsAutomatic && Name is not null;

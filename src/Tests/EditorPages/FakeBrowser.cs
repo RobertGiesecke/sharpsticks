@@ -1,9 +1,12 @@
 // BL0016: this is the browser, it doesn't call one.
 #pragma warning disable BL0016
 
+using System.Reflection;
 using System.Text.Json;
 using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Forms;
 using Microsoft.JSInterop;
+using SharpSticks.App;
 using SharpSticks.ProfileEditor;
 
 namespace SharpSticks.Tests.EditorPages;
@@ -16,11 +19,16 @@ internal sealed class FakeBrowser : BrowserObject, IJSInProcessRuntime
 {
 	// What a script of the page has set. Blazor doesn't know of it.
 	private readonly Dictionary<ElementPath, Dictionary<string, string>> _Set = [];
+
+	/// <summary>How far the lists are scrolled by a test. What the page itself scrolls is not known here.</summary>
+	public Dictionary<ElementPath, double> Scrolled { get; } = [];
+
 	// What a field shows, and what the page had given it then.
 	private readonly Dictionary<ElementPath, (string? Given, string Shown)> _Typed = [];
 	private readonly Dictionary<string, string> _Local = [];
 	private readonly Dictionary<string, string> _Session = [];
 	private readonly PicturesScript _Pictures = new();
+	private readonly WindowScript _Window = new();
 	private ElementPath? _Focus;
 
 	public PageRenderer Renderer { get; set; } = null!;
@@ -48,6 +56,7 @@ internal sealed class FakeBrowser : BrowserObject, IJSInProcessRuntime
 	public void Clear()
 	{
 		_Set.Clear();
+		Scrolled.Clear();
 		_Typed.Clear();
 		Caused.Clear();
 		(_Focus, Hovered, Selected, EventTarget, IsPrevented) = (null, null, null, null, false);
@@ -56,6 +65,8 @@ internal sealed class FakeBrowser : BrowserObject, IJSInProcessRuntime
 
 	/// <summary>The page has told the browser to ask before it is closed.</summary>
 	public bool AsksBeforeLeaving { get; private set; }
+
+	public string? Clipboard { get; private set; }
 
 	/// <summary>Adds what Blazor's own tree doesn't have.</summary>
 	public void Complete(PageElement body)
@@ -169,8 +180,13 @@ internal sealed class FakeBrowser : BrowserObject, IJSInProcessRuntime
 				return null;
 			case "history.replaceState":
 				return null;
-			// Nobody chooses a file here.
+			case "navigator.clipboard.writeText":
+				Clipboard = (string)args[0]!;
+				return null;
 			case "Blazor._internal.InputFile.init":
+				// What the browser calls is Blazor's own. The field behind it is all that a test needs.
+				var callbacks = args[0]!.GetType().GetProperty("Value")!.GetValue(args[0])!;
+				_FileField = (InputFile)callbacks.GetType().GetField("_callbacks", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(callbacks)!;
 				return null;
 			case "history.go":
 				Navigation.Go((int)args[0]!);
@@ -186,8 +202,8 @@ internal sealed class FakeBrowser : BrowserObject, IJSInProcessRuntime
 					// The pointer is never moved.
 					"./pointer.js" => new SilentObject { Results = { ["moved"] = new TaskCompletionSource().Task } },
 					"./pictures.js" => _Pictures,
-					// The window is in front.
-					"./focus.js" => new SilentObject { Results = { ["watch"] = true } },
+					"./packages.js" => new PackagesScript(Packages),
+					"./focus.js" => _Window,
 					var other => throw Unknown(other),
 				};
 			case "new Event":
@@ -237,22 +253,72 @@ internal sealed class FakeBrowser : BrowserObject, IJSInProcessRuntime
 		};
 	}
 
-	/// <summary>How often the page has asked for the file of a picture. It gets none.</summary>
+	private InputFile? _FileField;
+
+	/// <summary>Another window comes in front of the page's, or that one comes back. It is in front at first.</summary>
+	public void Show(bool isInFront) => _Window.Page!.OnFocus(isInFront);
+
+	private sealed class WindowScript : BrowserObject
+	{
+		public Editor? Page { get; private set; }
+
+		protected override object? Call(string name, object?[] args)
+		{
+			Page = ((DotNetObjectReference<Editor>)args[0]!).Value;
+			return true;
+		}
+	}
+
+	/// <summary>The user chooses a file in the field for files that was shown last.</summary>
+	public Task GiveFileAsync(string name, byte[] content) => _FileField!.OnChange.InvokeAsync(new([new ChosenFile(name, content)]));
+
+	private sealed class ChosenFile(string name, byte[] content) : IBrowserFile
+	{
+		public string Name => name;
+		public DateTimeOffset LastModified => default;
+		public long Size => content.Length;
+		public string ContentType => string.Empty;
+
+		public Stream OpenReadStream(long maxAllowedSize = 512000, CancellationToken cancellationToken = default) =>
+			content.Length <= maxAllowedSize ? new MemoryStream(content) : throw new IOException("The file is too large.");
+	}
+
+	/// <summary>What the page has given the user as files.</summary>
+	public List<(string Name, byte[] Content)> Downloads => _Pictures.Downloads;
+
+	/// <summary>What the app would give and take over HTTP.</summary>
+	public PictureFiles PictureFiles { set => _Pictures.Files = value; }
+
+	/// <summary>Where the app would keep the package files that the page sends over HTTP.</summary>
+	public SentPackages Packages { get; set; } = null!;
+
+	private sealed class PackagesScript(SentPackages packages) : BrowserObject
+	{
+		protected override object? Call(string name, object?[] args)
+		{
+			var content = (byte[])args[0]!;
+			return new PackageSender.SentReply(packages.SaveAsync(new MemoryStream(content), content.Length).GetAwaiter().GetResult(), null);
+		}
+	}
+
+	/// <summary>How often the page has asked for the file of a picture.</summary>
 	public int PicturesAsked => _Pictures.Asked;
 
 	/// <summary>The script has uploaded a picture that was chosen, dropped or pasted.</summary>
-	public void GivePicture(string file) => _Pictures.Give(file);
+	public void GivePicture(string file, bool isChosen) => _Pictures.Give(file, isChosen);
 
-	/// <summary>The script of the pictures. It only says how much room they have, and has none of their files.</summary>
+	/// <summary>The script of the pictures. It says how much room they have, and asks the app for their files.</summary>
 	private sealed class PicturesScript : BrowserObject
 	{
 		private DotNetObjectReference<PicturesPane>? _Pane;
 
+		public PictureFiles Files { get; set; } = null!;
+		public List<(string Name, byte[] Content)> Downloads { get; } = [];
 		public int Asked { get; private set; }
 
-		public void Give(string file)
+		public void Give(string file, bool isChosen)
 		{
-			using var result = JsonDocument.Parse($$"""{ "file": "{{file}}", "width": 800, "height": 600 }""");
+			using var result = JsonDocument.Parse($$"""{ "file": "{{file}}", "width": 800, "height": 600, "chosen": {{(isChosen ? "true" : "false")}} }""");
 			_Pane!.Value.OnPicture(result.RootElement.Clone());
 		}
 
@@ -268,6 +334,13 @@ internal sealed class FakeBrowser : BrowserObject, IJSInProcessRuntime
 					return null;
 				case "show":
 					Asked++;
+					return Files.Find((string)args[0]!) is null ? null : $"blob:{args[0]}";
+				case "bytes":
+					return Files.Find((string)args[0]!) is { } path ? File.ReadAllBytes(path) : null;
+				case "store":
+					return Files.Save((byte[])args[0]!).Name;
+				case "download":
+					Downloads.Add(((string)args[0]!, (byte[])args[1]!));
 					return null;
 				default:
 					return null;
@@ -317,6 +390,7 @@ internal sealed class FakeBrowser : BrowserObject, IJSInProcessRuntime
 					return null;
 				case "dispatchEvent":
 					browser.Caused.Enqueue((element.Path, $"on{((EventObject)args[0]!).Type}", new ChangeEventArgs { Value = Now.Value }));
+					browser.Settle(element.Path);
 					return true;
 				case "matches":
 					return Now.Matches((string)args[0]!);
@@ -374,7 +448,8 @@ internal sealed class FakeBrowser : BrowserObject, IJSInProcessRuntime
 			"lastElementChild" => Now.Children.LastOrDefault(),
 			"labels" => Now.Closest("label") is { } label ? (IEnumerable<PageElement>)[label] : [],
 			"style" => new SilentObject(),
-			"scrollTop" or "scrollLeft" or "scrollWidth" or "scrollHeight" or "clientWidth" or "clientHeight" or "offsetTop" or "offsetHeight" => 0.0,
+			"scrollTop" => browser.Scrolled.GetValueOrDefault(element.Path),
+			"scrollLeft" or "scrollWidth" or "scrollHeight" or "clientWidth" or "clientHeight" or "offsetTop" or "offsetHeight" => 0.0,
 			_ => throw Unknown(name),
 		};
 
@@ -418,6 +493,13 @@ internal sealed class PageNavigation : NavigationManager
 
 		_Entries[_At] = (ToAbsoluteUri(uri).AbsoluteUri, options.HistoryEntryState);
 		Uri = _Entries[_At].Uri;
+	}
+
+	/// <summary>Somebody opens a link to the page in this tab.</summary>
+	public void Open(string link)
+	{
+		NavigateToCore($"{BaseUri}#token={EditorHost.Token}&{link}", default(NavigationOptions));
+		NotifyLocationChanged(isInterceptedLink: false);
 	}
 
 	public void Go(int by)

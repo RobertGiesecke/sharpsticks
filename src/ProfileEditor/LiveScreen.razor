@@ -26,12 +26,12 @@
 
 	protected override void OnInitialized()
 	{
-		// Without a receiver, so that scrolling doesn't draw the list again.
-		_Scrolled = new(null, () =>
+		// Scrolling doesn't draw the list again. Without a receiver it would: Blazor takes the object of the method then, which is this component.
+		_Scrolled = new(Quiet.Instance, (Action)(() =>
 		{
 			Scrolled?.Invoke();
 			Values?.SubscribeSoon();
-		});
+		}));
 		Values?.Add(this);
 	}
 
@@ -40,9 +40,14 @@
 	internal IEnumerable<string> Visible()
 	{
 		var routes = Routes;
+		if (!routes.Any(static route => route is not null))
+		{
+			return [];
+		}
+
 		var js = (IJSInProcessRuntime)Js;
 		using var list = js.Invoke<IJSInProcessObjectReference?>("document.getElementById", Id);
-		if (list is null || routes.Count == 0)
+		if (list is null)
 		{
 			return [];
 		}

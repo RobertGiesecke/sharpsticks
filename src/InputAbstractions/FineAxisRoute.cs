@@ -7,7 +7,7 @@ namespace SharpSticks.InputAbstractions;
 /// </summary>
 public sealed record FineAxisRoute : ICombinedRoute, IConfigurableRoute
 {
-	public required AxisBinding Binding { get; init; }
+	public required IAxisSource Binding { get; init; }
 	public required FineAxisOptions Options { get; init; }
 
 	public IEnumerable<IRoute> GetRoutes()

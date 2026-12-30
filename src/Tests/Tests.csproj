@@ -50,7 +50,7 @@
         <Compile Include="..\App\RunnerMessage.cs" Link="App\RunnerMessage.cs" />
         <Compile Include="..\App\RunnerTelemetry.cs" Link="App\RunnerTelemetry.cs" />
         <Compile Include="..\App\FrameSender.cs;..\App\RunnerFrames.cs" LinkBase="App" />
-        <Compile Include="..\App\RunnerLoop.cs;..\App\RunnerProcess.cs;..\App\ProfileSupervisor.cs;..\App\ProfileSupervisor.Paused.cs;..\App\ProfileSupervisor.Ending.cs;..\App\ProfileWatcher.cs;..\App\RunningOutputs.cs" LinkBase="App" />
+        <Compile Include="..\App\RunnerLoop.cs;..\App\RunnerProcess.cs;..\App\ProfileSupervisor.cs;..\App\ProfileSupervisor.Paused.cs;..\App\ProfileSupervisor.Ending.cs;..\App\ProfileSupervisor.Resting.cs;..\App\ButtonRelease.cs;..\App\ProfileWatcher.cs;..\App\RunningOutputs.cs" LinkBase="App" />
         <Compile Include="..\App\ListenProcess.cs;..\App\SimulatedListener.cs;..\App\SimulatedTelemetry.cs;..\App\SimulatedPlugs.cs" LinkBase="App" />
         <Compile Include="..\App\AppEnd.cs;..\App\IProfileRuns.cs;..\App\ProfileAutomation.cs;..\App\ProgramWatch.cs;..\App\AppSettings.cs;..\App\ProfileMenu.cs;..\App\MenuArea.cs;..\App\TerminalMenu.cs;..\App\ProfileFolder.cs;..\App\AutostartEntry.cs;..\App\RunningEditorFile.cs" LinkBase="App" />
     </ItemGroup>
@@ -77,7 +77,7 @@
     </ItemGroup>
 
     <ItemGroup>
-        <Compile Include="..\App\PictureFiles.cs;..\App\EditorServer.cs;..\App\EditorOutbox.cs;..\App\TrayEditor.cs;..\App\StartLink.cs" LinkBase="App" />
+        <Compile Include="..\App\PictureFiles.cs;..\App\SentPackages.cs;..\App\EditorServer.cs;..\App\EditorOutbox.cs;..\App\TrayEditor.cs;..\App\StartLink.cs" LinkBase="App" />
     </ItemGroup>
 
 </Project>

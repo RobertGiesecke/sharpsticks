@@ -200,7 +200,7 @@ public sealed record CardFacts
 			[
 				new("Kind", "Extension"),
 				new("Version", row.VersionText),
-				new("From", row.OriginText),
+				..row.OriginText.Length > 0 ? [new CardLine("From", row.OriginText)] : Array.Empty<CardLine>(),
 				..row.StateText.Length > 0 ? [new CardLine("State", row.StateText) { Tone = row.StateTone }] : Array.Empty<CardLine>(),
 			],
 			UsesTitle = uses.IsEmpty ? "Not used in this profile." : $"In this profile, {ExtensionUses.Text(uses)}",
@@ -481,7 +481,7 @@ public sealed record CardFacts
 		lines.Add(new("Active", isMain ? "While no other mode is." : controls.IsEmpty ? "Nothing switches to it." : string.Join(", ", controls.Select(How))));
 		var routes = document.Routes.OrEmpty().Count(route => ProfileIds.Comparer.Equals(route.Layer, mode.Id));
 		lines.Add(new("Routes", isMain ? Count(routes, "route") : routes == 0 ? "None of its own" : $"{Count(routes, "route")} of its own"));
-		var steps = ModeSteps.Read(document, mode.OnActivated).Length + ModeSteps.Read(document, mode.OnDeactivated).Length;
+		var steps = ModeSteps.Count(mode.OnActivated) + ModeSteps.Count(mode.OnDeactivated);
 		if (steps > 0)
 		{
 			lines.Add(new("Steps", $"{Count(steps, "step")} on entering or leaving"));

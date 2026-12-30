@@ -3,7 +3,7 @@
    ends early. */
 .ss main > .h:has(> .ctl-devices) { height: auto; min-height: 28px; flex-wrap: wrap; row-gap: 3px; padding-block: 1px; }
 @media (min-width: 1441px) { .ss .ctl-devices { margin-left: 8px; } }
-.ss .ctl-devices { display: flex; flex-wrap: wrap; gap: 3px 4px; min-width: 0; flex: 0 1 auto; }
+.ss .ctl-devices { display: flex; flex-wrap: wrap; gap: 3px 4px; min-width: 0; flex: 1 1 auto; }
 .ss .ctl-devices .b { flex: none; max-width: min(200px, 100%); overflow: hidden; text-overflow: ellipsis; }
 /* A very long name counts as 200 pixels for where the line ends, and takes what is left of it. */
 @supports (flex-basis: calc-size(max-content, size)) {
