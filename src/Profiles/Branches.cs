@@ -72,6 +72,9 @@ public sealed record VersionInfo
 	/// </summary>
 	public ImmutableSortedDictionary<string, DeviceDto>? Devices { get; init; }
 
+	/// <summary>What it had from the device library, see <see cref="DeviceLibrary.Stamp"/>. Null without a library, and for a version from before there was this.</summary>
+	public string? Library { get; init; }
+
 	/// <summary>
 	/// The user has deleted it, or merged it into <see cref="Into"/>, and it isn't listed since then. It can be brought back
 	/// for a while. If something refers to it, it stays, because the next merge of two branches may start there.

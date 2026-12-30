@@ -25,7 +25,7 @@ else if (_Work is not { } work)
 }
 else
 {
-	<LiveScope @ref="_Live" Host="_Host!" Work="work" IsRunning="IsRunning && ShowsRunning">
+	<LiveScope @ref="_Live" Host="_Host!" Work="work" IsRunning="IsRunning && ShowsRunning" IsOtherBranch="!ShowsRunning">
 	<CascadingValue Value="_Cards" IsFixed="true">
 	<CascadingValue Value="_BranchCommands" IsFixed="true">
 	<CascadingValue Value="_Start" IsFixed="true">
@@ -54,15 +54,7 @@ else
 				}
 				else if (ShowsRunning)
 				{
-					@if (RunText is { } runText)
-					{
-						@* Waiting, paused, behind another profile: what a profile that starts with a program does instead of running. *@
-						<span id="run-text" title="@runText">@runText</span>
-					}
-					else
-					{
-						<LiveModeName Layers="work.Layers" IsRunning="IsRunning">@(IsRunning ? "Running" : "Not running")</LiveModeName>
-					}
+					<LiveModeName Work="work" Layers="work.Layers" RunText="@RunText" IsRunning="IsRunning" OnTrouble="() => Show(EditorTab.Inputs)">@(IsRunning ? "Running" : "Not running")</LiveModeName>
 				}
 				else
 				{
@@ -102,13 +94,17 @@ else
 				</svg>
 			</button>
 			<CustomState Work="work" OnOpen="() => { _ShowProblems = !_ShowProblems; }"/>
+			@if (NotSaved is { } notSaved)
+			{
+				<button class="q bad" id="not-saved" data-action="Show why the changes aren’t saved" data-about="@notSaved" title="@notSaved" @onclick="ToggleWhyNotSaved">Not saved</button>
+			}
 			@if (work.Problems.Length > 0)
 			{
 				<button class="q @(work.Errors > 0 ? "bad" : null)" id="to-fix" data-action="@(_ShowProblems ? "Hide problems" : "Show problems")" data-about="@ToFixText" title="@ToFixTip"
 				        @onclick="() => { _ShowProblems = !_ShowProblems; }">@ToFixText</button>
 			}
 			@* With problems the sentence is the tooltip of their count and the first line of their list: the header has no room for it. *@
-			@if (work.Problems.Length == 0 && Unsaved is { } unsaved)
+			@if (work.Problems.Length == 0 && NotSaved is null && Unsaved is { } unsaved)
 			{
 				<span class="d nm" id="unsaved" title="@unsaved">@unsaved</span>
 			}
@@ -138,7 +134,7 @@ else
 						<OutputsPane @key="_ListKey" Work="work" Tabs="Tabs" OnShowRoute="ShowRouteHere"/>
 						break;
 					case Tab.Devices:
-						<DevicesPane Work="work" Tabs="Tabs" Host="_Host" OnShowInputs="() => Show(Tab.Inputs)" OnShowOutputs="() => Show(Tab.Outputs)"/>
+						<DevicesPane Work="work" Tabs="Tabs" Host="_Host" OnShowInputs="() => Show(Tab.Inputs)" OnShowOutputs="() => Show(Tab.Outputs)" OnLibraryMade="() => FollowDevicesAsync()"/>
 						break;
 					case Tab.Profile:
 						<ProfilePane Work="work" Tabs="Tabs" Host="_Host" IsRunning="IsRunning" CannotStart="CannotStart" WhyNotStart="@WhyNotStart" RunTip="@RunTip" OnToggleRun="ToggleRun"
@@ -239,7 +235,7 @@ else
 
 @code {
 	/// <summary>The connection to the app, which isn't there yet.</summary>
-	[Parameter] public Func<HostConnection> NewHost { get; set; } = static () => new();
+	[Parameter] public Func<TimeProvider, HostConnection> NewHost { get; set; } = static clock => new(clock: clock);
 
 	private ProfilePicker? _Picker;
 	private BranchPicker? _Branches;
@@ -415,7 +411,14 @@ else
 		_OnDrag = ProfilePicker.WhenDragged(() => _Picker);
 		_BranchCommands = NewBranchCommands();
 		_Start = NewStartCommands();
-		_App = new(new((type, write) => _Host!.AskAsync(type, write)), TryAndSayAsync, ShowSettingsAt, TakeKey);
+		_App = new(new((type, write) => _Host!.AskAsync(type, write)), TryAndSayAsync, ShowSettingsAt, TakeKey)
+		{
+			ShowProblems = () =>
+			{
+				_ShowProblems = true;
+				StateHasChanged();
+			},
+		};
 		_App.Settings.Changed += OnSettingsChanged;
 		_App.Settings.CodeProgramsChanged += () => { _ = _Work?.Code?.LoadProgramsAsync(); };
 		try
@@ -432,7 +435,7 @@ else
 				return;
 			}
 
-			_Host = NewHost();
+			_Host = NewHost(Clock);
 			_Host.LostChanged += () => InvokeAsync(OnLostChangedAsync);
 			_Host.Refused += exception => InvokeAsync(() => OnRefused(exception));
 			_Host.On("profiles.status", message =>
@@ -472,7 +475,7 @@ else
 			_ = _App.Settings.LoadAsync();
 
 			// Before any profile: one that uses a shared device file is shown with the devices of that file.
-			await LoadDeviceFilesAsync();
+			Shared.Load(await _Host.AskAsync("deviceFiles.get"));
 			if (!_Profiles.Value.IsEmpty)
 			{
 				var showSettings = _ShowSettings;
@@ -852,11 +855,25 @@ else
 		await Try(async () =>
 		{
 			DevicesView.Of(work).StoreDetails();
-			await SaveDevicesAsync(work);
+			if (!await SettleUnansweredAsync(work))
+			{
+				isBehind = true;
+				return;
+			}
+
+			if (await SaveDevicesAsync(work) is { IsSaved: false, Refusal: var refusal })
+			{
+				NoteNotSaved(work, refusal);
+			}
+
 			var sent = work.Document;
 			JsonElement reply;
+			int revision;
+			long serial;
+			var isSent = !IsLost;
 			try
 			{
+				// Without a limit: the user's own code is built first.
 				reply = await _Host!.AskAsync("profile.apply", json =>
 				{
 					WriteState(json, work);
@@ -869,6 +886,7 @@ else
 					json.WritePropertyName("document");
 					json.WriteRawValue(SharedDevices.Text(sent));
 				});
+				(revision, serial) = (reply.GetProperty("revision").GetInt32(), reply.GetProperty("serial").GetInt64());
 			}
 			catch (HostException exception) when (exception.Code is StaleCode or "revision.stale" or "branch.stale")
 			{
@@ -876,9 +894,19 @@ else
 				isBehind = true;
 				throw;
 			}
+			catch (Exception exception) when (isSent && IsWithoutAnswer(exception))
+			{
+				_Unanswered[work.Key] = sent;
+				throw;
+			}
+			catch (Exception exception) when (exception is not HostException)
+			{
+				// An answer that nobody understands is none.
+				Console.Error.WriteLine(exception);
+				_Unanswered[work.Key] = sent;
+				throw new HostException(HostConnection.ClosedCode, NotConfirmed);
+			}
 
-			var revision = reply.GetProperty("revision").GetInt32();
-			var serial = reply.GetProperty("serial").GetInt64();
 			if (makesOpen)
 			{
 				// The user has decided for this branch, so there is nothing to settle anymore.
@@ -964,12 +992,13 @@ else
 		}
 		catch (ProfileException exception)
 		{
-			CommandFailure = exception.Message;
+			CommandFailure = exception.Reason;
 		}
 	}
 
 	public async ValueTask DisposeAsync()
 	{
+		_IsGone = true;
 		_DraftWait?.Cancel();
 		_StopsListening?.Invoke();
 		_History?.Dispose();

@@ -402,6 +402,50 @@ public sealed class CustomTypeTests
 			"exponent": 1, "any": { "kind": "custom", "type": "test.everything", "values": { "exponent": 1, "refusing": 100 } }
 			""")))));
 
+	/// <summary>
+	/// An editor checks again with each change, so a source that many others are made from must not be made again for each of
+	/// them. That is counted, because the time depends on what else the PC does.
+	/// </summary>
+	[Theory]
+	[InlineData(-1)]
+	[InlineData(20)]
+	public void SourcesThatReadEachOther_AreMadeTwiceAtMost(int refused)
+	{
+		const int count = 40;
+		var made = 0;
+		var kinds = CustomKinds.Create([new()
+		{
+			Schema = new()
+			{
+				Type = "test.next", Category = CustomCategories.Source, Output = CustomOutputs.Button,
+				Properties = [new() { Name = "button", Value = CustomValueKinds.ButtonSource, Required = true }, new() { Name = "number", Value = CustomValueKinds.Integer }],
+			},
+			Create = values =>
+			{
+				made++;
+				return values.Get("number").Number() == refused ? throw new ArgumentException("No.") : values.Get("button").ButtonSource<IButtonSource>().Toggled();
+			},
+		}]);
+		var sources = string.Join(", ", Enumerable.Range(0, count).Select(static number =>
+			$$"""
+			"s{{number}}": { "type": "test.next", "settings": { "number": {{number}}, "button": {{(number == 0
+				? """{ "kind": "button", "device": "stick", "button": 1 }"""
+				: $$"""{ "kind": "computed", "source": "s{{number - 1}}" }""")}} } }
+			"""));
+
+		var problems = ProfileValidator.Validate(Load(Json().Replace("\"curves\": {", $"\"computed\": {{ {sources} }}, \"curves\": {{")), kinds);
+
+		if (refused < 0)
+		{
+			// Once for the look at it, and once for all that read it. Nothing reads the last one.
+			Assert.Empty(problems);
+			Assert.Equal(2 * count - 1, made);
+			return;
+		}
+
+		// Reported once, at the one that refuses.
+		Assert.Equal($"computed.s{refused}.settings.number", Assert.Single(problems).Path);
+	}
 	[Fact]
 	public void ACurveInsideItself_IsFound() => Assert.Contains(
 		Problems(Json(AxisRoute(extra: """, "modifier": { "kind": "ref", "curve": "loop" }"""), curves:

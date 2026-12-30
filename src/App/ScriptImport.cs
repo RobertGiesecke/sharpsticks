@@ -9,9 +9,10 @@ internal static class ScriptImport
 	/// <summary>Names a JSON file that is given instead of running anything, for trying the page.</summary>
 	private const string CannedVariable = "SHARPSTICKS_SCRIPT_EXPORT";
 
-	public static IScriptImporter Create()
+	/// <param name="feed">Asked for the version of this app if none is installed that a script can be updated to.</param>
+	public static IScriptImporter Create(NuGetFeed feed)
 	{
-		var updater = new ScriptUpdater(ScriptUpdater.DefaultPackages);
+		var updater = new ScriptUpdater(ScriptUpdater.DefaultPackages) { Own = LibraryVersion.Current, IsOnline = feed.HasVersionAsync, FolderOf = CustomCommand.Packages().FolderOf };
 		return Environment.GetEnvironmentVariable(CannedVariable) is { Length: > 0 } file
 			? new Canned(file, updater)
 			: new ScriptImporter(new ScriptProcessRunner(static () => OperatingSystem.IsWindows() ? ScriptJob.Create() : null), updater);
@@ -27,12 +28,12 @@ internal static class ScriptImport
 			progress(IScriptImporter.Building, null);
 			if (update is not null)
 			{
-				updater.Apply(path, update);
+				await updater.ApplyAsync(path, update, cancellation).ConfigureAwait(false);
 				progress(IScriptImporter.Building, $"The script uses SharpSticks {update} now.");
 			}
 
 			await Task.Delay(700, cancellation).ConfigureAwait(false);
-			if (update is null && File.Exists(path) && updater.Find(path, out _) is { } possible)
+			if (update is null && File.Exists(path) && (await updater.FindAsync(path, cancellation).ConfigureAwait(false)).Update is { } possible)
 			{
 				throw new OldScriptException(new()
 				{

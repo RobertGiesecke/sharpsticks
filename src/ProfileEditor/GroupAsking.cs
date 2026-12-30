@@ -18,9 +18,22 @@ public sealed class GroupAsking
 	/// <summary>A button and a direction of a hat that react within this time are one part that the device reports twice.</summary>
 	public static readonly TimeSpan Together = TimeSpan.FromMilliseconds(30);
 
+	/// <summary>How long to wait with <see cref="Decide"/>. Each axis is reported by itself, and again only after <see cref="ListenDetector.UpdatePause"/>.</summary>
+	public static readonly TimeSpan DecideAfter = ListenDetector.UpdatePause + TimeSpan.FromMilliseconds(20);
+
+	/// <summary>A hand never moves one axis alone. The one that was meant went so many times as far as any other.</summary>
+	private const double Clearly = 1.5;
+
+	/// <summary>All that a stick can do that rests in the middle: half of the travel of its axis.</summary>
+	private const double MostOfStick = 0.5;
+
+	// How far each axis went since the part was asked for, and the round that it was heard in.
+	private readonly Dictionary<DeviceInput, (int Round, double Travel)> _Travels = [];
+
 	// By round and candidate: how often it was pressed when it was last looked at. It is reported again when it is let go.
 	private readonly Dictionary<(int, int), int> _Presses = [];
 	private (string Part, DeviceInput Input, TimeSpan At)? _Filled;
+	private int _Round;
 
 	/// <summary>The part that is asked for. Null while nothing is.</summary>
 	public string? Part { get; private set; }
@@ -28,21 +41,35 @@ public sealed class GroupAsking
 	/// <summary>Why the last input was no answer: "Button 1 is Trigger stage 1. Press another". Null if there is nothing to say.</summary>
 	public string? Refusal { get; private set; }
 
+	/// <summary>An axis went far enough to be the answer. <see cref="Decide"/> says whether it is, once the others had the time to be heard.</summary>
+	public bool IsDeciding { get; private set; }
+
+	/// <summary>
+	/// Two axes went so far that none can get clearly farther anymore: how far one went never shrinks. The measuring has to
+	/// begin anew, from where the stick is then.
+	/// </summary>
+	public bool IsStuck { get; private set; }
+
 	/// <param name="part">Null to stop.</param>
-	public void Ask(string? part) => (Part, Refusal) = (part, null);
+	public void Ask(string? part)
+	{
+		(Part, Refusal, IsStuck, IsDeciding) = (part, null, false, false);
+		_Travels.Clear();
+	}
 
 	/// <summary>Listening begins anew, so what is heard counts from the start again.</summary>
 	public void Restart()
 	{
 		_Presses.Clear();
-		_Filled = null;
+		_Travels.Clear();
+		(_Filled, IsStuck, IsDeciding) = (null, false, false);
 	}
 
 	/// <summary>Something was heard on the device of the group.</summary>
 	/// <param name="device">The device as it is now, with what was filled before.</param>
 	/// <param name="id">The group.</param>
 	/// <param name="candidate">What was heard.</param>
-	/// <returns>Null if that fills nothing. <see cref="Refusal"/> may say why.</returns>
+	/// <returns>Null if that fills nothing. <see cref="Refusal"/> may say why. Always null for an axis, see <see cref="IsDeciding"/>.</returns>
 	public GroupAnswer? Hear(DeviceDto device, string id, ListenCandidate candidate)
 	{
 		if (device.Groups?.GetValueOrDefault(id) is not { } group || InputOf(candidate.Control) is not { } input)
@@ -70,14 +97,58 @@ public sealed class GroupAsking
 			return place is null && Fits(group, filled, input) ? new(filled, [first, input], Joins: true) : null;
 		}
 
-		if (Part is not { } part || !Fits(group, part, input) || input.Axis is not null && candidate.Travel is not >= HeardList<object>.Meant)
+		if (Part is not { } part || !Fits(group, part, input))
 		{
 			return null;
 		}
 
+		if (input.Axis is not null)
+		{
+			_Travels[input] = (_Round = candidate.Round, candidate.Travel ?? 0.0);
+			IsDeciding = Farthest(device, id, part).Most >= HeardList<object>.Meant;
+			return null;
+		}
+
+		return Take(device, id, part, input, candidate.At);
+	}
+
+	/// <summary>Says which axis is the answer, after <see cref="IsDeciding"/> and <see cref="DecideAfter"/>.</summary>
+	/// <param name="device">As for <see cref="Hear"/>.</param>
+	/// <param name="id">The group.</param>
+	/// <returns>Null if none is yet.</returns>
+	public GroupAnswer? Decide(DeviceDto device, string id)
+	{
+		if (!IsDeciding || Part is not { } part || device.Groups?.GetValueOrDefault(id) is not { } group)
+		{
+			return null;
+		}
+
+		IsDeciding = false;
+		var (moved, most, second) = Farthest(device, id, part);
+		if (moved is not { } farthest || most < HeardList<object>.Meant)
+		{
+			return null;
+		}
+
+		if (most < Clearly * second)
+		{
+			if (IsStuck = second * Clearly > MostOfStick)
+			{
+				Refusal = $"Two axes moved. {GroupParts.Find(group.Kind, part)!.Asks}";
+			}
+
+			return null;
+		}
+
+		return Take(device, id, part, farthest, TimeSpan.Zero);
+	}
+
+	private GroupAnswer? Take(DeviceDto device, string id, string part, DeviceInput input, TimeSpan heardAt)
+	{
+		var place = InputNames.GroupOf(device, input);
 		if (place is not null && place.Id != id)
 		{
-			Refusal = $"{InputNames.Word(input)} is {InputNames.PartName(device, place)}. {(input.Axis is null ? "Press" : "Move")} another";
+			Refusal = $"{InputNames.Hardware(input)} is {InputNames.PartName(device, place)}. {(input.Axis is null ? "Press" : "Move")} another";
 			return null;
 		}
 
@@ -87,9 +158,33 @@ public sealed class GroupAsking
 			return null;
 		}
 
-		Refusal = null;
-		_Filled = (part, input, candidate.At);
+		(Refusal, IsStuck) = (null, false);
+		_Filled = (part, input, heardAt);
 		return new(part, [input], Joins: false);
+	}
+
+	/// <summary>The axis that was moved farthest, how far that was, and how far the next one went. Those that are other parts of this group don't count: they move on their way back.</summary>
+	private (DeviceInput? First, double Most, double Second) Farthest(DeviceDto device, string id, string part)
+	{
+		var (first, most, second) = ((DeviceInput?)null, 0.0, 0.0);
+		foreach (var (axis, (heardIn, travel)) in _Travels)
+		{
+			if (heardIn != _Round || InputNames.GroupOf(device, axis) is { } place && place.Id == id && place.Kind.Key != part)
+			{
+				continue;
+			}
+
+			if (travel > most)
+			{
+				(first, most, second) = (axis, travel, most);
+			}
+			else
+			{
+				second = Math.Max(second, travel);
+			}
+		}
+
+		return (first, most, second);
 	}
 
 	/// <summary>Whether an input can be a part at all.</summary>

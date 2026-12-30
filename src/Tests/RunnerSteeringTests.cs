@@ -18,6 +18,7 @@ public sealed class RunnerSteeringTests
 			new RunnerCommand("p.json", false) { Steering = new(true, true) }.Arguments);
 		// A profile that is only watched sends nothing anyway.
 		Assert.Equal(["run", "p.json", "--supervised", "--watch"], new RunnerCommand("p.json", true) { Steering = new(true, true) }.Arguments);
+		Assert.Equal(["run", "p.json", "--supervised", "--watch", "profiles"], new RunnerCommand("p.json", true) { DeviceFolder = "profiles" }.Arguments);
 
 		Assert.Equal(new RunSteering(true, false), RunSteering.FromOptions(["--paused"]));
 		Assert.Equal(new RunSteering(false, true), RunSteering.FromOptions(["--held-back"]));
@@ -70,7 +71,8 @@ public sealed class RunnerSteeringTests
 	{
 		using var system = new FakeHostInput();
 		using var watch = new HostProgramWatch(system);
-		using var changed = new AutoResetEvent(false);
+		// Not disposed: the thread of the watch can still set it while this ends, which would end the whole test program.
+		var changed = new AutoResetEvent(false);
 		watch.Changed += () => changed.Set();
 		Assert.True(watch.FocusKnown);
 
@@ -95,7 +97,8 @@ public sealed class RunnerSteeringTests
 	{
 		using var system = new FakeHostInput { KnowsWindowInFront = false };
 		using var watch = new HostProgramWatch(system);
-		using var changed = new AutoResetEvent(false);
+		// Not disposed: the thread of the watch can still set it while this ends, which would end the whole test program.
+		var changed = new AutoResetEvent(false);
 		watch.Changed += () => changed.Set();
 		Assert.False(watch.FocusKnown);
 

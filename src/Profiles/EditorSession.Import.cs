@@ -76,6 +76,8 @@ public sealed partial class EditorSession
 			TellList(Sessions, store, this, []);
 			TellState(Sessions, store, StateOf(store, profileId, branch)!, "file", null);
 			TellVersions(profileId, null);
+			// Whoever watches this branch has to read its new state.
+			Sessions.NoteFile(profileId);
 			return Reply(id, json =>
 			{
 				json.WriteString("profile", profileId);

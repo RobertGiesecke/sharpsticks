@@ -249,6 +249,34 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		}, inverted);
 	}
 
+	/// <summary>
+	/// A virtual stick of the mouse is worked out before any computed button, so one that such a button recenters comes
+	/// among the computed sources, after its button. No other profile pays for it.
+	/// </summary>
+	private int AddMouseStick(MouseAxisBinding stick, IButtonSource recenter)
+	{
+		var (movement, button) = RegisterInputs(stick,
+			() => (AddAxisSource(stick with { Mode = MouseAxisMode.Delta, Recenter = null }), AddButtonSource(recenter)));
+		// Without a source, because it isn't one that somebody has given an id. Its button doesn't have to be available.
+		return AddComputed(new()
+		{
+			Kind = ComputedKind.CustomAxis, Slot = _AxisSourceRegistry!.Count, Axis = new MouseStick(stick, movement, button),
+			AxisInputs = [movement.Index], ButtonInputs = [], Minimum = -1.0,
+		}, null);
+	}
+
+	//TODO: a press that begins and ends while the mouse is away doesn't recenter it.
+	/// <summary>Keeps its position while the mouse is away, because it isn't asked then.</summary>
+	private sealed class MouseStick(MouseAxisBinding binding, AxisSourceSlot movement, ButtonSourceSlot recenter) : IRuntimeAxisSource
+	{
+		public MouseAxisBinding Binding => binding;
+		public double Position { get; set; }
+
+		public double GetValue(InputFrame frame) => Position = frame.IsButtonPressed(recenter)
+			? 0.0
+			: Math.Clamp(Position + frame.GetAxisValue(movement), -1.0, 1.0);
+	}
+
 	/// <summary>A route's own settings, applied to an axis that comes earlier in the same loop.</summary>
 	private sealed class AdjustedAxis(AxisSourceSlot source, ComputedAxisBinding binding, bool isUncentered) : IRuntimeAxisSource
 	{

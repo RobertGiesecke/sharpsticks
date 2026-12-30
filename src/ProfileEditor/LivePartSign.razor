@@ -1,4 +1,4 @@
-@* The symbol of a part of a group, lit up while its input is pressed. *@
+@* The symbol of a part of a group, lit up while its input is pressed, or away from where it rests. *@
 @inherits LivePart
 <span class="gr-sign @(_IsLit ? "live" : "d")"><PartSign Part="Part"/></span>
 
@@ -13,15 +13,16 @@
 	/// <summary>The input. Null if the part has none.</summary>
 	[Parameter, EditorRequired] public ControlLine? Line { get; set; }
 
+	/// <summary>The same input, if it is an axis.</summary>
+	[Parameter] public DeviceAxisSourceDto? Axis { get; set; }
+
 	protected override string? Key => Line is null ? null : LiveControl.KeyOf(Group, Line.Origin);
 	protected override string? AlsoKey => Line?.TwinOrigin is { } twin ? LiveControl.KeyOf(Group, twin) : null;
 
 	protected override bool Update()
 	{
 		var before = _IsLit;
-
-		// An axis is always somewhere.
-		_IsLit = Line is not null && !Part.IsAxis && ShowsPress(IsPressed(Line.Origin) || Line.TwinOrigin is { } twin && IsPressed(twin));
+		_IsLit = Axis is not null ? AwayFromRest(Axis) > 0.0 : Line is not null && ShowsPress(IsPressed(Line.Origin) || Line.TwinOrigin is { } twin && IsPressed(twin));
 		return _IsLit != before;
 	}
 

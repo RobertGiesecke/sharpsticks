@@ -1,41 +1,13 @@
 using System.Collections.Immutable;
 using SharpSticks.ProfileEditor;
 using SharpSticks.Profiles;
+using static SharpSticks.Tests.EditorPages.LibraryPages;
 
 namespace SharpSticks.Tests.EditorPages;
 
-/// <summary>A profile that follows the device library, in the editor.</summary>
+/// <summary>A profile that follows the device library, in the editor: how it begins to, and what is where.</summary>
 public sealed class LibraryPageTests
 {
-	private static readonly ImmutableSortedDictionary<string, DeviceDto> Library = EditorProfiles.Flight.Devices!;
-
-	/// <summary>The flight profile with the library's devices.</summary>
-	/// <param name="own">What it has itself. Null for a profile from before, which only names the file.</param>
-	private static ProfileDocument Following(string? own, string name = "Flight") => EditorProfiles.Change(name) with
-	{
-		DeviceFile = DeviceLibrary.FileName,
-		Devices = own is null ? null : ProfileJson.Parse($$"""{ "formatVersion": 1, "id": "own", "deviceFile": "{{DeviceLibrary.FileName}}", "devices": {{own}} }""").Devices,
-	};
-
-	private static async Task<EditorPage> OpenAsync(params ProfileDocument[] profiles)
-	{
-		var page = await EditorPage.OpenAsync(new EditorHost(profiles).WithLibrary(Library));
-		await page.ClickAsync("#tab-devices");
-		return page;
-	}
-
-	/// <summary>With the keys, as the list has them.</summary>
-	private static async Task SelectAsync(EditorPage page, string name)
-	{
-		await page.FocusAsync("#devices-list");
-		for (var step = 0; step < 10 && page.One("#device-details")["data-about"] != name; step++)
-		{
-			await page.PressAsync("ArrowDown");
-		}
-
-		Assert.Equal(name, page.One("#device-details")["data-about"]);
-	}
-
 	[Fact]
 	public async Task ANewName_IsSavedInTheLibrary_AndWhatTheProfileHasItselfStays()
 	{
@@ -51,8 +23,6 @@ public sealed class LibraryPageTests
 		await page.PressAsync("Ctrl+z");
 		await page.UntilAsync(() => page.Host.Library["right"].Name == "Right stick");
 	}
-
-	private static string Source(EditorPage page) => page.One("#device-source option[value=" + page.One("#device-source")["value"] + "]").Text;
 
 	[Fact]
 	public async Task TheFirstDevice_IsSavedToTheLibrary_AndTheOthersStayInTheProfile()
@@ -100,6 +70,87 @@ public sealed class LibraryPageTests
 		Assert.Equal("My stick", page.One("#device-details")["data-about"]);
 	}
 
+	/// <summary>
+	/// Two profiles have the same hardware by the same ids, but not all names and resting places. The first makes the library,
+	/// and the second joins it. Nothing of either is lost, and the page says what of the second isn't in the library.
+	/// </summary>
+	[Fact]
+	public async Task ASecondProfile_JoinsTheLibraryOfTheFirst_AndEachDifferenceIsSomewhere()
+	{
+		var first = EditorProfiles.Flight with { Devices = Rests(Library, ("pedals", "z", NeutralKind.Min), ("pedals", "slider1", NeutralKind.Min)) };
+		var devices = Rests(Library, ("pedals", "z", NeutralKind.Center), ("pedals", "slider1", NeutralKind.Min), ("right", "z", NeutralKind.Center));
+		var right = devices["right"];
+		var second = EditorProfiles.Change("Training") with
+		{
+			Devices = devices
+				.SetItem("right", right with { Name = "Right VPC", Buttons = right.Buttons!.SetItem("1", new() { Name = "Fire" }).SetItem("9", new() { Name = "Pinky" }) })
+				.SetItem("pedals", devices["pedals"] with { Axes = devices["pedals"].Axes!.SetItem("slider1", devices["pedals"].Axes!["slider1"] with { Name = "Toe left" }) }),
+		};
+		await using var page = await EditorPage.OpenAsync(new EditorHost(first, second));
+		await page.OpenProfileAsync("Flight");
+		await page.ClickAsync("#tab-devices");
+		foreach (var name in (string[])["Left stick", "Right stick", "Pedals"])
+		{
+			await SelectAsync(page, name);
+			await page.ClickAsync("#device-save");
+			Assert.Equal("From the library", Source(page));
+		}
+
+		await page.UntilAsync(() => page.Host.Library.Count == 3 && page.Host.Stored("flight") is { DeviceFile: not null, Devices: { } own } && own.Values.All(static entry => entry.From is null));
+		Assert.Equal(Text(first.Devices!), Text(InEffect("flight")));
+		Assert.Equal(Text(first.Devices!), Text(page.Host.Library));
+
+		await page.OpenProfileAsync("Training");
+		await page.ClickAsync("#tab-devices");
+		foreach (var name in (string[])["Left stick", "Right VPC", "Pedals"])
+		{
+			await SelectAsync(page, name);
+			Assert.Equal("The library has this device too. This profile does not follow it.", page.Text("#device-shared"));
+			await page.ChooseAsync("#device-source", "From the library");
+			Assert.Equal(("From the library", "Changes also apply to Flight."), (Source(page), page.Text("#device-shared")));
+		}
+
+		// The library is what the first one has made it. Whatever the second one has otherwise is still in effect there.
+		await page.UntilAsync(() => page.Host.Stored("training") is { DeviceFile: not null, Devices: { } own } && own.Values.All(static entry => entry.From is null));
+		Assert.Equal(Text(first.Devices!), Text(page.Host.Library));
+		Assert.Equal(Text(second.Devices!), Text(InEffect("training")));
+
+		// The page says so, for each of them.
+		Assert.DoesNotContain("only in this profile", Note(page, "left"), StringComparison.Ordinal);
+		Assert.Contains("2 only in this profile", Note(page, "pedals"), StringComparison.Ordinal);
+		Assert.Contains("4 only in this profile", Note(page, "right"), StringComparison.Ordinal);
+		await SelectAsync(page, "Pedals");
+		Assert.Equal(["Name of Slider 1: Left toe → Toe left", "Z rests at: low end → center"], Own(page).Order(StringComparer.Ordinal));
+		await SelectAsync(page, "Right VPC");
+		Assert.Equal(["Device name: Right stick → Right VPC", "Name of Button 1: Trigger → Fire", "Name of Button 9: Pinky", "Z rests at: center"], Own(page).Order(StringComparer.Ordinal));
+
+		// What goes to the library is in both then, and the first one is said to change.
+		await SelectAsync(page, "Pedals");
+		await page.ClickAsync("[data-thing='axes.z.neutral'] button");
+		await page.UntilAsync(() => page.Host.Library["pedals"].Axes!["z"].Neutral!.Kind == NeutralKind.Center);
+		Assert.Equal("1 only in this profile", page.Text("#device-own b"));
+		Assert.Equal("1 route in Flight now behaves differently, because an axis rests elsewhere in the library.", page.Text("[data-about='deviceFile.routes'] .toast-text"));
+		await page.UntilAsync(() => page.Host.Stored("training").Devices!["pedals"].Axes!.GetValueOrDefault("z")?.Neutral is null);
+		Assert.Equal(Text(second.Devices!), Text(InEffect("training")));
+		Assert.Equal(NeutralKind.Center, InEffect("flight")["pedals"].Axes!["z"].Neutral!.Kind);
+
+		ImmutableSortedDictionary<string, DeviceDto> InEffect(string id) => DeviceLibrary.Whole(page.Host.Library, page.Host.Stored(id).Devices);
+
+		static string Text(ImmutableSortedDictionary<string, DeviceDto> devices) =>
+			ProfileJson.Write(new DeviceFileDocument { FormatVersion = ProfileDocument.CurrentFormatVersion, FileKind = DeviceFileDocument.DevicesFileKind, Devices = devices });
+
+		static ImmutableSortedDictionary<string, DeviceDto> Rests(ImmutableSortedDictionary<string, DeviceDto> devices, params ReadOnlySpan<(string Device, string Axis, NeutralKind Kind)> places)
+		{
+			foreach (var (alias, axis, kind) in places)
+			{
+				var axes = devices[alias].Axes!;
+				devices = devices.SetItem(alias, devices[alias] with { Axes = axes.SetItem(axis, axes[axis] with { Neutral = new() { Kind = kind } }) });
+			}
+
+			return devices;
+		}
+	}
+
 	/// <summary>The lines of "Only in this profile": what it is, the library's value and the profile's.</summary>
 	private static string[] Own(EditorPage page) => [..page.All(".lib-own-text").Select(static line => line.Text)];
 
@@ -118,7 +169,7 @@ public sealed class LibraryPageTests
 		Assert.Contains("6 only in this profile", Note(page, "right"), StringComparison.Ordinal);
 		Assert.DoesNotContain("only in", Note(page, "left"), StringComparison.Ordinal);
 		await SelectAsync(page, "Mine");
-		Assert.Equal(["Device name Right stick Mine", "Z rests at low end", "Name of Button 1 Trigger Own trigger", "Name of Button 6 Thumb removed", "Name of Button 7 Extra", "Grouped inputs Wheel"], Own(page));
+		Assert.Equal(["Device name: Right stick → Mine", "Z rests at: low end", "Name of Button 1: Trigger → Own trigger", "Name of Button 6: Thumb → removed", "Name of Button 7: Extra", "Grouped inputs: Wheel"], Own(page));
 
 		// One to the library, one dropped.
 		await page.ClickAsync("[data-thing='buttons.1'] button");
@@ -196,123 +247,8 @@ public sealed class LibraryPageTests
 		await SelectAsync(page, "Mine");
 		Assert.True(page.One("[data-thing='buttons.1'] .lib-own-drop").IsDisabled);
 		await page.ClickAsync("#own-drop-all");
-		Assert.Equal(["Name of Button 1 Trigger"], Own(page));
+		Assert.Equal(["Name of Button 1: Trigger"], Own(page));
 		Assert.True(page.One("#own-drop-all").IsDisabled);
 		Assert.Equal("Right stick", page.One("#device-details")["data-about"]);
-	}
-
-	[Fact]
-	public void TheLines_SayWhatAPictureAGroupAndTheHardwareAre()
-	{
-		const string photo = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.webp";
-		static ImmutableSortedDictionary<string, DeviceDto> Devices(string stick) => ProfileJson.Parse($$"""{ "formatVersion": 1, "id": "x", "deviceFile": "library.devices.json", "devices": { "stick": {{stick}} } }""").Devices!;
-		var library = Devices(
-			$$"""
-			{ "name": "Stick", "identities": { "windows": { "productName": "One" } },
-			  "groups": { "a": { "kind": "hat", "name": "Hat A", "parts": { "up": { "button": 11 } } }, "b": { "kind": "wheel", "name": "Wheel", "parts": { "up": { "button": 12 } } } },
-			  "ui": { "pictures": [{ "id": "p", "name": "Front", "file": "{{photo}}", "width": 10, "height": 10, "zones": [] }] } }
-			""");
-		var own = Devices(
-			$$"""
-			{ "name": "Stick", "identities": { "windows": { "productName": "Two" } },
-			  "groups": { "a": { "kind": "hat", "name": "Hat A", "parts": { "up": { "button": 11 }, "down": { "button": 12 } } } },
-			  "ui": { "pictures": [{ "id": "p", "name": "Front", "file": "{{photo}}", "width": 10, "height": 10, "zones": [{ "id": "z", "x": 0, "y": 0, "width": 1, "height": 1 }] }, { "id": "q", "name": "Back", "file": "{{photo}}", "width": 10, "height": 10, "zones": [] }] } }
-			""");
-		var document = FollowedDevices.Of(new ProfileDocument { FormatVersion = 1, Id = "x", DeviceFile = DeviceLibrary.FileName, Devices = own }, library);
-		Assert.Equal(
-		[
-			("Device name", (null, "Stick, same as the library")),
-			("Grouped inputs", ("Hat A, Wheel", "Hat A, other parts")),
-			("Assigned device on Windows", ("One", "Two")),
-			("Picture Front", (null, "other zones or labels")),
-			("Picture Back", (null, "new")),
-		], LibraryEdits.Differences(document, "stick").Select(difference => (LibraryText.Title(document, difference), LibraryText.Values(document, difference))));
-	}
-
-	[Fact]
-	public void ANewProfile_FollowsTheLibrary_WithoutWhatTheOpenOneHasItself()
-	{
-		var shared = new SharedDevices();
-		SharedDevices.Use(shared);
-		var blank = new ProfileDocument { FormatVersion = 1, Id = "new" };
-		var alone = new Workspace("flight", 1, EditorProfiles.Flight with { Devices = Library.SetItem("right", Library["right"] with { Name = "Mine" }) });
-		Assert.Equal((null, 3), (LibraryEdits.WithDevicesForNew(alone, blank).DeviceFile, LibraryEdits.WithDevicesForNew(alone, blank).Devices!.Count));
-
-		shared.Saved(DeviceLibrary.FileName, 1, new() { FormatVersion = 1, FileKind = DeviceFileDocument.DevicesFileKind, Devices = Library.Remove("pedals") });
-		var made = LibraryEdits.WithDevicesForNew(alone, blank);
-		Assert.Equal(DeviceLibrary.FileName, made.DeviceFile);
-		Assert.Equal([(null, null), ("Pedals", DeviceOrigin.Profile), (null, (DeviceOrigin?)null)], made.Devices!.Values.Select(static entry => (entry.Name, entry.From)));
-
-		var following = new Workspace("other", 1, shared.Whole(Following("""{ "right": { "name": "Mine" } }""")));
-		Assert.Equal(("right", null), Assert.Single(LibraryEdits.WithDevicesForNew(following, blank).Devices!) is var (alias, entry) ? (alias, entry.Name) : default);
-	}
-
-	[Fact]
-	public async Task WhereChangesGo_IsRemembered()
-	{
-		await using var page = await OpenAsync(Following("""{ "left": {}, "pedals": {}, "right": {} }"""));
-		await SelectAsync(page, "Right stick");
-		Assert.Equal("true", page.One("#changes-library")["aria-pressed"]);
-		await page.ClickAsync("#changes-profile");
-		Assert.Equal("Changes stay in this profile and win over the library.", page.Text("#device-shared"));
-		await page.EnterAsync("#device-name", "Mine");
-		await page.UntilAsync(() => page.Host.Stored("flight").Devices!["right"].Name == "Mine");
-		Assert.Equal("Right stick", page.Host.Library["right"].Name);
-
-		await page.ReloadAsync();
-		await page.ClickAsync("#tab-devices");
-		await SelectAsync(page, "Mine");
-		Assert.Equal("true", page.One("#changes-profile")["aria-pressed"]);
-	}
-
-	[Fact]
-	public async Task OfTheSameModel_TheUserSaysWhichOneItIs()
-	{
-		var hardware = Library["right"].Identities!["windows"];
-		var other = Library["right"] with { Identities = Library["right"].Identities!.SetItem("windows", hardware with { InstanceGuid = Guid.Parse("00000002-0000-0000-0000-000000000009") }) };
-		await using var page = await EditorPage.OpenAsync(new EditorHost(EditorProfiles.Flight).WithLibrary(ImmutableSortedDictionary<string, DeviceDto>.Empty.Add("old", other with { Name = "Old stick" })));
-		await page.ClickAsync("#tab-devices");
-		await SelectAsync(page, "Right stick");
-		await page.ChooseAsync("#device-source", "From the library");
-		Assert.Equal("Only in this profile", Source(page));
-		Assert.Null(page.Host.Stored("flight").DeviceFile);
-
-		await page.ClickAsync("[data-choice='+']");
-		await page.UntilAsync(() => page.Host.Library.Count == 2);
-		Assert.Equal((other.Buttons!.Count, "Right stick"), (page.Host.Library["old"].Buttons!.Count, page.Host.Library["right"].Name));
-	}
-
-	[Fact]
-	public async Task AProfileFromBefore_HasAllDevices_AndIsNotRewrittenUntilItIsEdited()
-	{
-		await using var page = await OpenAsync(Following(null));
-		Assert.True(page.Has("[data-device='device/left']") && page.Has("[data-device='device/pedals']") && page.Has("[data-device='device/right']"));
-		await page.PassAsync(3000);
-		Assert.Null(page.Host.Stored("flight").Devices);
-
-		await SelectAsync(page, "vJoy 1");
-		await page.EnterAsync("#device-name", "Game");
-		await page.UntilAsync(() => page.Host.Stored("flight").Outputs!["vjoy"].Name == "Game");
-		Assert.Equal(["left", "pedals", "right"], page.Host.Stored("flight").Devices!.Keys);
-	}
-
-	[Fact]
-	public async Task AnotherWindow_ChangesTheLibrary_AndNothingHereIsLost()
-	{
-		var host = new EditorHost(Following("""{ "left": {}, "pedals": {}, "right": { "name": "Mine" } }""")).WithLibrary(Library);
-		await using var page = await EditorPage.OpenAsync(host);
-		await page.ClickAsync("#tab-devices");
-		using var other = new EditorSession(host.Store, EditorHost.Token) { Services = host.Services };
-		other.Handle($$"""{ "type": "hello", "token": "{{EditorHost.Token}}", "protocol": {{EditorSession.ProtocolVersion}} }""");
-		var text = ProfileJson.Write(new DeviceFileDocument
-		{
-			FormatVersion = 1, FileKind = DeviceFileDocument.DevicesFileKind,
-			Devices = Library.SetItem("right", Library["right"] with { Name = "Theirs" }).SetItem("left", Library["left"] with { Name = "Their left stick" }),
-		});
-		Assert.Contains("\"revision\"", other.Handle($$"""{ "type": "deviceFile.save", "id": 1, "name": "{{DeviceLibrary.FileName}}", "baseRevision": {{host.Store.DeviceFileRevision(DeviceLibrary.FileName)}}, "document": {{text}} }"""), StringComparison.Ordinal);
-
-		await page.UntilAsync(() => page.All("[data-device] .nm").Any(static cell => cell.Text == "Their left stick"));
-		Assert.Contains(page.All("[data-device] .nm"), static cell => cell.Text == "Mine");
-		Assert.True(page.One("#undo").IsDisabled);
 	}
 }

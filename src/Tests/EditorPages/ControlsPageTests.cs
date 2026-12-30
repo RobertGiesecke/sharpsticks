@@ -173,6 +173,34 @@ public sealed class ControlsPageTests
 		Assert.Contains("Landing gear", page.Text("nav"), StringComparison.Ordinal);
 	}
 
+	/// <summary>Also where the profile writes the id of the device in other letters, and buttons of the mouse beyond the usual three.</summary>
+	[Fact]
+	public async Task WhatRoutesUse_IsListedWithThem()
+	{
+		await using var page = await EditorPage.OpenAsync(Change("Mixed", more:
+			"""
+			{ "kind": "zones", "id": "z", "layer": "main", "source": { "kind": "axis", "device": "LEFT", "axis": "y" }, "zones": [
+			  { "id": "a", "min": -1, "max": 0, "target": { "kind": "outputButton", "output": "VJOY", "button": 80 } }, { "id": "b", "min": 0, "max": 1, "target": { "kind": "outputButton", "output": "vjoy", "button": 9 } }] },
+			{ "kind": "button", "id": "k", "layer": "main", "source": { "kind": "key", "key": "d1" }, "target": { "kind": "key", "key": "g" } },
+			{ "kind": "button", "id": "w", "layer": "main", "source": { "kind": "mouseButton", "button": "x1" }, "target": { "kind": "scroll", "direction": "up" } },
+			{ "kind": "axisToScroll", "id": "s", "layer": "main", "source": { "kind": "axis", "device": "left", "axis": "x" }, "axis": "horizontal" }
+			"""));
+		string[] Used() => [..page.All("#controls .row.ctl").Select(static row => row.Parts).Where(static row => !row.Contains("No route", StringComparison.Ordinal))];
+		async Task<string[]> UsedOnAsync(string tab, string device)
+		{
+			await page.ClickAsync($"#tab-{tab}");
+			await page.ClickAsync($".ctl-devices [data-device='{device}']");
+			return Used();
+		}
+
+		var left = await UsedOnAsync("inputs", "Left stick");
+		Assert.Contains(left, static row => row.Contains("| Y |", StringComparison.Ordinal) || row.StartsWith("Y |", StringComparison.Ordinal));
+		Assert.Single(await UsedOnAsync("inputs", "Mouse"));
+		Assert.Single(await UsedOnAsync("inputs", "Keyboard"));
+		Assert.Contains(await UsedOnAsync("outputs", "vJoy 1"), static row => row.Contains("Landing gear", StringComparison.Ordinal));
+		Assert.Single(await UsedOnAsync("outputs", "Keyboard"));
+	}
+
 	[Fact]
 	public async Task TheMouseAndTheKeyboard_AreInBothLists()
 	{

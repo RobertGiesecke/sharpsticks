@@ -1,6 +1,13 @@
 @* The zones of an axis and which of them the simulated input is in. Their edges can be dragged. *@
 @using Microsoft.JSInterop
 @inject IJSRuntime Js
+@{
+	_Axis = Route.SendsNothing() ? ControlsModel.Find(Work, Text.Source(Route.Source)) : null;
+}
+@if (_Axis is not null)
+{
+	<LiveWatch/>
+}
 <div class="zones">
 	<svg id="zone-strip" viewBox="0 0 388 62" role="img" aria-label="Active zones on the axis"
 	     @onpointerdown="OnDown" @onpointermove="OnMove" @onpointerup="OnUp" @onpointercancel="OnUp">
@@ -8,7 +15,7 @@
 		<text x="12" y="54" font-size="11" fill="var(--dim)">@DetailsText.Short(ZoneStrip.Of(Source).Left)</text>
 		<text x="194" y="54" font-size="11" text-anchor="middle" fill="var(--dim)">@DetailsText.Short(ZoneStrip.Of(Source).Middle)</text>
 		<text x="376" y="54" font-size="11" text-anchor="end" fill="var(--dim)">@DetailsText.Short(ZoneStrip.Of(Source).Right)</text>
-		<LiveZoneStrip Route="Route" Source="Source" Simulated="Value"/>
+		<LiveZoneStrip Route="Route" Source="Source" Axis="_Axis" Simulated="Value"/>
 		@if (!ReadOnly)
 		{
 			@foreach (var (key, x, width, zone, isEnd) in Edges())
@@ -18,7 +25,7 @@
 			}
 		}
 	</svg>
-	<PickerZones Work="Work" Route="Route" Text="Text" ReadOnly="ReadOnly" Source="Source" Value="Value" OnGo="OnGo"/>
+	<PickerZones Work="Work" Route="Route" Text="Text" ReadOnly="ReadOnly" Source="Source" Value="Value"/>
 	<LiveSwitch RouteId="@Route.Id" Preview="LivePreview.For(Work, Route, Values)"/>
 </div>
 
@@ -29,6 +36,9 @@
 	private static readonly bool[] Sides = [false, true];
 
 	private DetailsRect? _Place;
+
+	// Where the lists have the axis, if the running profile can't have the route.
+	private ControlSpot? _Axis;
 
 	// The edge that is dragged. Null while the pointer moves the input.
 	private (string Zone, bool IsEnd)? _Edge;
@@ -49,9 +59,6 @@
 	[Parameter] public double Value { get; set; }
 
 	[Parameter] public EventCallback<double> OnInput { get; set; }
-
-	/// <summary>See <see cref="PickerZones.OnGo"/>.</summary>
-	[Parameter] public EventCallback<Place> OnGo { get; set; }
 
 	/// <summary>
 	/// Where the pointer takes an edge, from bottom to top. The parts inside of a zone are above those outside of
@@ -117,7 +124,7 @@
 				Drag(zoneId, isEnd, Math.Round(_Value, args.ShiftKey ? 3 : 2));
 			}
 		}
-		else if (Values?.Of(Route.Id) is not { IsLive: true })
+		else if (Values?.Of(Route.Id) is not { IsLive: true } && LiveZones.Value(Values, _Axis, Source) is null)
 		{
 			await OnInput.InvokeAsync(Math.Round(strip.ValueAt((args.ClientX - place.Left) * scale), 2));
 		}

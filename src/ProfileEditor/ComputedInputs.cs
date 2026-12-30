@@ -138,9 +138,12 @@ public static class ComputedInputs
 		return document with { Computed = rest is { IsEmpty: false } ? rest : null };
 	}
 
-	/// <summary>Whether anything refers to it. The id can be anywhere, also in the settings of custom types, and the text has them all.</summary>
+	/// <summary>
+	/// Whether anything refers to it. The id can be anywhere, also in the settings of custom types, and the text has them all.
+	/// Zones that follow a state don't count: they go on with their edges.
+	/// </summary>
 	public static bool IsReferred(ProfileDocument document, string id) =>
-		ProfileJson.Write(Remove(document, id) with { Devices = null, Outputs = null, Ui = null })
+		ProfileJson.Write(ZoneLinks.Unlink(Remove(document, id), id) with { Devices = null, Outputs = null, Ui = null })
 			.Contains($"\"{id}\"", StringComparison.OrdinalIgnoreCase);
 
 	/// <summary>

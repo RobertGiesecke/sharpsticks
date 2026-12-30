@@ -286,7 +286,7 @@ public sealed partial class EditorSession
 		}
 		catch (ProfileException exception)
 		{
-			json.WriteString("message", exception.Problems is [var first, ..] ? first.Message : exception.Message);
+			json.WriteString("message", exception.Reason);
 		}
 
 		json.WriteEndObject();

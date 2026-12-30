@@ -411,20 +411,132 @@ public sealed class HatTests : IDisposable
 		_Stick.SetHat(2, null);
 		Assert.True(controls.Read(null!));
 		Assert.Contains("""[{"hat":2,"direction":null}]""", Write(controls));
-		return;
+	}
 
-		static string Write(TelemetryControls controls)
+	private static string Write(TelemetryControls controls)
+	{
+		var buffer = new ArrayBufferWriter<byte>();
+		using (var json = new Utf8JsonWriter(buffer))
 		{
-			var buffer = new ArrayBufferWriter<byte>();
-			using (var json = new Utf8JsonWriter(buffer))
+			json.WriteStartObject();
+			controls.Write(json);
+			json.WriteEndObject();
+		}
+
+		return System.Text.Encoding.UTF8.GetString(buffer.WrittenSpan);
+	}
+
+	/// <summary>Watches the controls of a profile that reads the stick, with a frame only when a test asks for one.</summary>
+	private sealed class Watcher : IDisposable
+	{
+		private readonly HatTests _Test;
+		private readonly IOutputRuntimeContext<FakeJoystickDevice, FakeOutputDevice> _Runtime;
+		private readonly RuntimeTrace _Trace;
+		private readonly RuntimeTraceFrame _Frame;
+		private readonly TelemetryControls _Controls;
+
+		public Watcher(HatTests test)
+		{
+			_Test = test;
+			_Runtime = Runtime<FakeJoystickDevice, FakeOutputDevice>.Build(new()
 			{
-				json.WriteStartObject();
-				controls.Write(json);
-				json.WriteEndObject();
+				Name = "test", ConnectedDevices = test._Fakes.InputDevices, OutputDeviceFactory = test._Fakes.OutputDeviceFactory, TimeSource = test._Fakes.TimeSource,
+				Routes = [test._Stick.BindHat(1, HatDirection.Up).RouteTo(test._Output.BindButton(1))],
+			});
+			var traceable = (ITraceableRuntime)_Runtime;
+			_Controls = new(traceable.Controls, ImmutableDictionary<int, string>.Empty.Add(0, "stick"), [], [], []);
+			_Trace = traceable.EnableTrace();
+			_Frame = _Trace.CreateFrame();
+			_Trace.Watch([], controls: true);
+		}
+
+		public Watcher Push(int hat, params ReadOnlySpan<HatDirection?> directions)
+		{
+			foreach (var direction in directions)
+			{
+				_Test._Stick.SetHat(hat, direction);
+				_Test._Fakes.TimeSource.Advance(DefaultFrameTime);
+				_Runtime.ProcessFrame();
 			}
 
-			return System.Text.Encoding.UTF8.GetString(buffer.WrittenSpan);
+			return this;
 		}
+
+		/// <summary>The hats of the next message, or null if there is nothing to send.</summary>
+		public string? Look()
+		{
+			_Trace.TryRead(_Frame);
+			if (!_Controls.Read(_Frame))
+			{
+				return null;
+			}
+
+			using var json = JsonDocument.Parse(Write(_Controls));
+			return string.Join(" ", json.RootElement.GetProperty("devices").EnumerateArray().SelectMany(static device => device.GetProperty("hats").EnumerateArray())
+				.Select(static hat => $"{hat.GetProperty("hat")}:{hat.GetProperty("direction").GetString() ?? "rest"}"));
+		}
+
+		public bool HasTaps => _Controls.HasTaps;
+		public void Dispose() => _Runtime.Dispose();
+	}
+
+	[Fact]
+	public void AShortPush_IsShownWithItsDirection_AndThenAtRest()
+	{
+		using var watcher = new Watcher(this);
+		// What was over before anybody looked doesn't count.
+		watcher.Push(1, HatDirection.Down, null);
+		Assert.Equal("1:rest 2:rest", watcher.Look());
+		Assert.Null(watcher.Look());
+
+		foreach (var direction in All)
+		{
+			watcher.Push(2, direction, null);
+			Assert.Equal($"2:{JsonNamingPolicy.CamelCase.ConvertName(direction.ToString())}", watcher.Look());
+			Assert.True(watcher.HasTaps);
+			Assert.Equal("2:rest", watcher.Look());
+			Assert.False(watcher.HasTaps);
+			Assert.Null(watcher.Look());
+		}
+	}
+
+	[Fact]
+	public void OfSeveralShortPushes_TheLastCounts_AndAPushThatWasShownIsNotShownAgain()
+	{
+		using var watcher = new Watcher(this);
+		watcher.Push(1, null, null);
+		watcher.Look();
+
+		Assert.Equal("1:left", watcher.Push(1, HatDirection.Up, HatDirection.UpLeft, HatDirection.Left, null).Look());
+		Assert.Equal("1:rest", watcher.Look());
+
+		Assert.Equal("1:up", watcher.Push(1, HatDirection.Up, HatDirection.Up).Look());
+		Assert.Equal("1:rest", watcher.Push(1, null, null).Look());
+		Assert.False(watcher.HasTaps);
+
+		// On in another direction, and let go: that one was never shown.
+		Assert.Equal("1:up", watcher.Push(1, HatDirection.Up).Look());
+		Assert.Equal("1:right", watcher.Push(1, HatDirection.Right, null).Look());
+		Assert.Equal("1:rest", watcher.Look());
+	}
+
+	[Fact]
+	public void ARecordedPush_DoesNotAllocate()
+	{
+		using var watcher = new Watcher(this);
+		watcher.Push(1, HatDirection.Up, null);
+		for (var frame = 0; frame < 100; frame++)
+		{
+			watcher.Push(1, frame % 3 == 0 ? HatDirection.Left : null);
+		}
+
+		var before = AllocatedBytes.Start();
+		for (var frame = 0; frame < 300; frame++)
+		{
+			watcher.Push(1, frame % 3 == 0 ? HatDirection.Left : null);
+		}
+
+		Assert.Equal(0, AllocatedBytes.Since(before));
 	}
 
 	[Fact]

@@ -197,6 +197,7 @@ public sealed class ComputedSourceTests : IDisposable
 					rig._Stick.SetButtonState(button, pressed);
 				}
 
+				rig._Fakes.HostInput.Mouse.Move(frame % 7 * 5, 0);
 				runtime.ProcessFrame(_Frame);
 			}
 
@@ -361,16 +362,69 @@ public sealed class ComputedSourceTests : IDisposable
 		Assert.Equal(0.25, _Output.GetAxisValue(Axis.X));
 	}
 
+	/// <summary>In each frame, whichever route comes first, and also while the mouse is away.</summary>
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public void AComputedButton_RecentersTheMouse_AsTheButtonItselfDoes(bool isComputedFirst)
+	{
+		var button = new ButtonBinding(0, 1);
+		var plain = Mouse.X.AsVirtualStick(100, button).RouteTo(_Output.BindAxis(Axis.X));
+		var computed = Mouse.X.AsVirtualStick(100, new BothHeld { First = button, Second = button }).RouteTo(_Output.BindAxis(Axis.Y));
+		using var runtime = isComputedFirst ? Build(computed, plain) : Build(plain, computed);
+		var mouse = _Fakes.HostInput.Mouse;
+		var random = new Random(3);
+		var seen = new HashSet<double>();
+		for (var frame = 0; frame < 2000; frame++)
+		{
+			mouse.Move(random.Next(-40, 41), 0);
+			_Stick.SetButtonState(1, random.Next(8) == 0 && frame % 100 >= 10);
+			// For a few frames, without a press in them.
+			mouse.FailWith = frame % 100 is > 3 and < 8 ? "unplugged" : null;
+			runtime.ProcessFrame(_Frame);
+			Assert.Equal(_Output.GetAxisValue(Axis.X), _Output.GetAxisValue(Axis.Y));
+			seen.Add(_Output.GetAxisValue(Axis.Y));
+		}
+
+		Assert.Subset(seen, new HashSet<double> { -1.0, 0.0, 1.0 });
+		Assert.True(seen.Count > 50);
+	}
+
 	[Fact]
-	public void AComputedButton_CantRecenterTheMouse() => Assert.Throws<NotSupportedException>(() =>
-		Build(new MouseAxisBinding { Axis = MouseAxis.X, Recenter = _BothHeld }.RouteTo(_Output.BindAxis(Axis.X))));
+	public void AMouseStick_CanBeRecenteredByAZoneOfAnotherOne()
+	{
+		var stick = Mouse.X.AsVirtualStick(100, Mouse.X.AsVirtualStick(100, _BothHeld).InZone(0.5, 1));
+		using var runtime = Build(stick.RouteTo(_Output.BindAxis(Axis.X)));
+		runtime.ProcessFrame(_Frame);
+		_Fakes.HostInput.Mouse.Move(40, 0);
+		runtime.ProcessFrame(_Frame);
+		Assert.Equal(0.4, _Output.GetAxisValue(Axis.X), 1e-9);
+		// The inner one stays in the zone until its own buttons are held.
+		_Fakes.HostInput.Mouse.Move(20, 0);
+		runtime.ProcessFrame(_Frame);
+		Assert.Equal(0.0, _Output.GetAxisValue(Axis.X), 1e-9);
+		_Stick.PressButton(1);
+		_Stick.PressButton(2);
+		runtime.ProcessFrame(_Frame);
+		_Fakes.HostInput.Mouse.Move(-30, 0);
+		runtime.ProcessFrame(_Frame);
+		Assert.Equal(-0.3, _Output.GetAxisValue(Axis.X), 1e-9);
+	}
+
+	[Fact]
+	public void AProfile_CanRecenterTheMouse_WithAComputedButton() => AssertSame(
+		Profile($"\"button\": {BothHeldJson}",
+			AxisRoute().Replace("""{ "kind": "axis", "device": "stick", "axis": "x" }""",
+				"""{ "kind": "mouseAxis", "axis": "x", "recenter": { "kind": "computed", "source": "button" } }""")),
+		new MouseAxisBinding { Axis = MouseAxis.X, Recenter = _BothHeld }.RouteTo(_Output.BindAxis(Axis.X)));
 
 	[Fact]
 	public void Frames_DontAllocate()
 	{
 		using var runtime = Build(
 			new ComputedAxisBinding { Source = _ButtonAxis, Deadzone = 0.1 }.RouteTo(_Output.BindAxis(Axis.X)),
-			_BothHeld.RouteTo(_Output.BindButton(3)));
+			_BothHeld.RouteTo(_Output.BindButton(3)),
+			Mouse.X.AsVirtualStick(100, _BothHeld).RouteTo(_Output.BindAxis(Axis.Y)));
 		_Stick.PressButton(2);
 		for (var frame = 0; frame < 50; frame++)
 		{
@@ -479,7 +533,12 @@ public sealed class ComputedSourceTests : IDisposable
 		{
 			AxisRoute().Replace("""{ "kind": "axis", "device": "stick", "axis": "x" }""",
 				"""{ "kind": "mouseAxis", "axis": "x", "recenter": { "kind": "computed", "source": "button" } }"""),
-			["computed.recenter @ routes[0].source.recenter"]
+			[]
+		},
+		{
+			AxisRoute().Replace("""{ "kind": "axis", "device": "stick", "axis": "x" }""",
+				"""{ "kind": "mouseAxis", "axis": "x", "recenter": { "kind": "computed", "source": "axis" } }"""),
+			["computed.output @ routes[0].source.recenter.source"]
 		},
 		{
 			"""

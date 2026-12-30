@@ -327,7 +327,7 @@ public partial class Editor
 		}
 		catch (ProfileException exception)
 		{
-			CommandFailure = exception.Message;
+			CommandFailure = exception.Reason;
 		}
 	}
 
@@ -354,11 +354,13 @@ public partial class Editor
 			_Synced[work.Key] = new(sent, reply.GetProperty("serial").GetInt64());
 			TakeProfiles(reply);
 		}
+		catch (Exception exception) when (IsWithoutAnswer(exception))
+		{
+			NoteNotSaved(work);
+		}
 		catch (HostException exception)
 		{
-			// Still not saved. The next edit tries it again.
-			CommandFailure = $"Your changes can’t be saved as a new branch: {exception.Message}";
-			StateHasChanged();
+			NoteNotSaved(work, $"Your changes can’t be saved as a new branch: {exception.Message}");
 		}
 		finally
 		{
@@ -377,6 +379,7 @@ public partial class Editor
 	{
 		var isOpen = work == _Work;
 		_Synced.Remove(work.Key);
+		_Unanswered.Remove(work.Key);
 		_Unapplied.Remove(work.Key);
 		if (isOpen)
 		{
@@ -470,6 +473,7 @@ public partial class Editor
 			return;
 		}
 
+		next = ZoneLinks.Follow(work.Document, next, work.Kinds);
 		var left = work.Branch;
 		Move(work, () => work.GoBackTo(conflict.Shared, stored, next));
 		_Synced[work.Key] = new(SharedDevices.IsSame(work.Document, theirs) ? work.Document : theirs, state.Serial);

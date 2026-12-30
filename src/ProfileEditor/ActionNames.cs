@@ -5,7 +5,7 @@ namespace SharpSticks.ProfileEditor;
 /// <summary>What the search calls a control of the page, if the control doesn't say it itself, and which key it has.</summary>
 public static partial class ActionNames
 {
-	/// <summary>A select with more choices than this is one action that leads to it. With fewer, each choice is one.</summary>
+	/// <summary>A select with more choices than this is one action that leads to it, and only the few choices with a name of their own are actions too. With fewer, each choice is one.</summary>
 	public const int MaxChoices = 6;
 
 	/// <summary>"Max" is "Edit max", but "ID" stays as it is.</summary>

@@ -11,7 +11,10 @@ public enum DeviceGroupKind
 	Stages,
 
 	Wheel,
+
+	/// <summary>A small stick or the main one. The editor calls both a stick.</summary>
 	Thumbstick,
+
 	Switch,
 }
 
@@ -39,7 +42,10 @@ public sealed record DeviceGroupDto
 	/// <summary>Not set: <see cref="GroupShownAs.Part"/>.</summary>
 	public GroupShownAs? ShowAs { get; init; }
 
-	/// <summary>By a key of <see cref="GroupParts.Of"/>. Any of them can be missing.</summary>
+	/// <summary>
+	/// By a key of <see cref="GroupParts.Of"/>. Any of them can be missing. One that an app doesn't know, such as the "twist" of
+	/// a stick in one from before there was that part, stays in the file, but is an error: such an app doesn't start the profile.
+	/// </summary>
 	public ImmutableSortedDictionary<string, GroupPartDto>? Parts { get; init; }
 }
 
@@ -134,6 +140,9 @@ public sealed record GroupPart
 
 	public bool IsAxis { get; init; }
 
+	/// <summary>What the user is asked to do for it. Null: what all buttons are asked for.</summary>
+	public string? Asks { get; init; }
+
 	/// <summary>Few controls have it, so it is only offered for adding.</summary>
 	public bool IsExtra { get; init; }
 }
@@ -153,7 +162,10 @@ public static class GroupParts
 
 	private static readonly ImmutableArray<GroupPart> Thumbstick =
 	[
-		New("x", "sideways") with { IsAxis = true }, New("y", "up and down") with { IsAxis = true }, New("press"),
+		New("x", "X") with { IsAxis = true, Asks = "Move it left and right" },
+		New("y", "Y") with { IsAxis = true, Asks = "Move it forward and back" },
+		New("twist") with { IsAxis = true, Asks = "Twist it" },
+		New("press") with { Asks = "Press it" },
 	];
 
 	private static readonly ImmutableArray<GroupPart> Switch = [New("up"), New("down"), New("press", isExtra: true)];
@@ -203,6 +215,7 @@ public static class GroupParts
 		DeviceGroupKind.Hat => "Hat switch",
 		DeviceGroupKind.Stages => "Button with stages",
 		DeviceGroupKind.Wheel => "Scroll wheel",
+		DeviceGroupKind.Thumbstick => "Stick",
 		DeviceGroupKind.Switch => "Two-way switch",
 		_ => kind.ToString(),
 	};

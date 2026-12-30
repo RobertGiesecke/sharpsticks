@@ -9,7 +9,7 @@ public static class MacroRepeat
 {
 	public static readonly ImmutableArray<(MacroReentry Value, string Text, string Tip)> Choices =
 	[
-		(MacroReentry.QueueUntilDone, "Run again afterwards", "The steps run once more when they are through."),
+		(MacroReentry.QueueUntilDone, "Run again afterwards", $"Each further press runs the steps once more when they are through. Up to {ButtonMacroRoute.MaxWaitingPresses} presses wait."),
 		(MacroReentry.DropIfBusy, "Ignore the press", "Nothing happens until the steps are through."),
 		(MacroReentry.CancelAndRestart, "Start over", "The steps stop, what they hold is released, and they start again at once."),
 	];

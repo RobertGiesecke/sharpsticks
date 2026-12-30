@@ -1,9 +1,18 @@
 @* In the header: the mode the running profile is in, or that only its inputs are read. Its content is what stands there otherwise. *@
 @* Only what runs is in a mode. Values can come without that: made-up ones, or the last ones of a profile that has just stopped. *@
 @inherits LivePart
-@if (Values is { IsWatch: true } && !IsRunning)
+@if (RunText is { } runText)
+{
+	@* Waiting, paused, behind another profile: what a profile that starts with a program does instead of running. *@
+	<span id="run-text" title="@(LiveTrouble.Of(Values, Work) is { } reason ? $"{runText}. {reason.Text}" : runText)">@runText</span>
+}
+else if (Values is { IsWatch: true } && !IsRunning)
 {
 	<text>Not running · <span class="live" id="inputs-live" title="The devices of this profile are read, but nothing goes to the game.">inputs live</span></text>
+}
+else if (!IsRunning && LiveTrouble.Of(Values, Work) is { } trouble)
+{
+	<text>Not running · <button class="q" id="no-live-inputs" data-action="Show why there are no live inputs" title="@trouble.Text" @onclick="OnTrouble">no live inputs</button></text>
 }
 else if (IsRunning && Values is { IsWatch: false, Mode: { } mode })
 {
@@ -17,10 +26,19 @@ else
 @code {
 	[Parameter, EditorRequired] public ImmutableArray<LayerDto> Layers { get; set; }
 
+	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+
+	/// <summary>What there is to say about a profile that programs start. Null if it just runs, or doesn't.</summary>
+	[Parameter] public string? RunText { get; set; }
+
+	/// <summary>Goes to where the trouble with the live inputs is explained.</summary>
+	[Parameter] public EventCallback OnTrouble { get; set; }
+
 	/// <summary>A profile that has just started is still watched for a moment.</summary>
 	[Parameter] public bool IsRunning { get; set; }
 
 	[Parameter] public RenderFragment? ChildContent { get; set; }
 
 	protected override string Key => LiveValues.ModeKey;
+	protected override string AlsoKey => LiveValues.TroubleKey;
 }

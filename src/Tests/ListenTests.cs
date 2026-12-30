@@ -118,6 +118,27 @@ public sealed class ListenDetectorTests
 	}
 
 	[Fact]
+	public void AnAxisThatMovesAtTheStart_IsMeasuredOnceItIsStill()
+	{
+		// Such as a stick that is let go while the round begins.
+		_Detector.Restart(Zero);
+		for (var ms = 0; ms <= 100; ms += 10)
+		{
+			_Detector.Axis(X, 0.95 - ms * 0.0045, Ms(ms));
+		}
+
+		for (var ms = 110; ms <= 300; ms += 10)
+		{
+			_Detector.Axis(X, 0.5, Ms(ms));
+		}
+
+		Assert.Empty(Collect(300));
+		_Detector.Axis(X, 0.9, Ms(310));
+		_Detector.Axis(X, 0.9, Ms(340));
+		Assert.Equal(0.4, Assert.Single(Collect(340)).Travel!.Value, 1);
+	}
+
+	[Fact]
 	public void Travel_NeverShrinks_AndALeverFromEndToEndGivesOne()
 	{
 		_Detector.Restart(Zero);

@@ -57,8 +57,18 @@ else
 		</div>
 		@if (View.Document is { DeviceFile: { } file } then)
 		{
-			// As the prototype says it. A version has the profile, and the file is not in it.
-			<span class="d" id="ver-devices">Names, neutral positions and pictures of input devices are in @file and are not part of versions.</span>
+			// A version has the profile, and the library is not in it. One from before the app noted its library doesn't know more.
+			var library = string.Equals(file, DeviceLibrary.FileName, StringComparison.OrdinalIgnoreCase) ? "The device library" : file;
+			@switch (SharedDevices.Current.HasLibraryChanged(then))
+			{
+				case true:
+					<span class="d" id="ver-devices">@library has changed since. It is shared and not part of versions, so going back leaves it as it is.</span>
+					break;
+				case null:
+					<span class="d" id="ver-devices">@library is shared and not part of versions, so going back leaves it as it is.</span>
+					break;
+			}
+
 			@if (string.Equals(Work.Document.DeviceFile, file, StringComparison.OrdinalIgnoreCase) && Work.Document.Devices is not null)
 			{
 				foreach (var (alias, device) in SharedDevices.Current.Lost(then))
@@ -101,6 +111,7 @@ else
 	private string? _Draft;
 
 	[CascadingParameter] public BranchCommands Commands { get; set; } = null!;
+	[CascadingParameter] public AppCommands App { get; set; } = null!;
 
 	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
 
@@ -126,6 +137,9 @@ else
 	private bool IsSame => View.Other is null
 		? View.Differences is { IsEmpty: true }
 		: View.Document is { } document && (ReferenceEquals(document, Work.Document) || VersionChanges.IsSame(document, Work.Document));
+
+	// Before a version is selected, so that its line about the program is complete at once.
+	protected override void OnInitialized() => _ = App.Settings.NeedProgramsAsync();
 
 	protected override void OnParametersSet()
 	{

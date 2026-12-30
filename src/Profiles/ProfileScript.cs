@@ -22,8 +22,9 @@ public static partial class ProfileScript
 	/// <param name="profile">Best one without errors. What can't be written becomes a comment at its place.</param>
 	/// <param name="customTypes">Tells what the settings of custom types mean.</param>
 	/// <param name="version">Of the library that the script asks for. Null: the version of this one.</param>
-	public static ExportedScript Export(LoadedProfile profile, CustomKinds? customTypes = null, string? version = null) =>
-		new Writer(profile, customTypes ?? CustomKinds.Empty, version ?? ExportCommand.LibraryVersion).Run();
+	/// <param name="folderOf">See <see cref="EditorServices.PackageFolder"/>.</param>
+	public static ExportedScript Export(LoadedProfile profile, CustomKinds? customTypes = null, string? version = null, Func<string, string, string?>? folderOf = null) =>
+		new Writer(profile, customTypes ?? CustomKinds.Empty, version ?? ExportCommand.LibraryVersion, folderOf).Run();
 
 	/// <summary>A name for the file.</summary>
 	public static string FileName(LoadedProfile profile)
@@ -41,7 +42,7 @@ public static partial class ProfileScript
 	/// <summary>One part can't be written. The rest of the script can.</summary>
 	private sealed class NotWrittenException(string message) : Exception(message);
 
-	private sealed partial class Writer(LoadedProfile profile, CustomKinds customTypes, string? version)
+	private sealed partial class Writer(LoadedProfile profile, CustomKinds customTypes, string? version, Func<string, string, string?>? folderOf)
 	{
 		private static readonly CultureInfo Invariant = CultureInfo.InvariantCulture;
 
@@ -85,7 +86,7 @@ public static partial class ProfileScript
 
 			// From the end to the start, because each part says what the ones before it need.
 			var routes = Lines(_Document.LayerControls.OrEmpty().Select(control => Try(() => [Control(control)], $"the button for a mode “{control.Id}”"))
-				.Concat(_Document.Routes.OrEmpty().Select(route => Try(() => [..Route(route)], $"the route “{route.Id}”"))));
+				.Concat(_Document.Routes.OrEmpty().Select(route => Try(() => [..Route(route), ..Zones(route)], $"the route “{route.Id}”"))));
 			var layers = string.Concat(_Document.Layers.OrEmpty().Where(static layer => !ProfileIds.IsMain(layer.Id)).Select(Layer));
 			var readBack = Lines(_Document.ReadBack.OrEmpty().Select((entry, index) => Try(() => [ReadBack(entry)], $"entry {index + 1} of what is read again on purpose")));
 			var main = _Document.Layers.OrEmpty().FirstOrDefault(static layer => ProfileIds.IsMain(layer.Id)) is { } mainLayer ? MainLayer(mainLayer) : null;
@@ -131,10 +132,16 @@ public static partial class ProfileScript
 		private void AppendHeader(StringBuilder script)
 		{
 			script.Append("#!/usr/bin/env dotnet\n");
-			AppendPackage(script, "SharpSticks.Editor", version);
-			foreach (var package in _Document.Packages.OrEmpty().Where(static package => !package.Global))
+			var own = _Document.Packages.OrEmpty().Where(static package => !package.Global).Select(static package => (package.Id, (string?)package.Version));
+			(string Id, string? Version)[] packages = [..own.Prepend(("SharpSticks.Editor", version)).Where(IsValid)];
+			foreach (var line in ScriptPackages.SourceLines(packages.Where(static package => package.Version is not null).Select(static package => (package.Id, package.Version!)), folderOf))
 			{
-				AppendPackage(script, package.Id, package.Version);
+				script.Append(line).Append('\n');
+			}
+
+			foreach (var (id, packageVersion) in packages)
+			{
+				script.Append(packageVersion is null ? $"#:package {id}@*" : ScriptPackages.Line(id, packageVersion)).Append('\n');
 			}
 
 			script.Append("\nusing SharpSticks.InputSynthesis.Keyboard;\nusing SharpSticks.InputSynthesis.Mouse;\n");
@@ -151,16 +158,16 @@ public static partial class ProfileScript
 			}
 		}
 
-		// A line for the build tool, and no C# rule holds in there.
-		private void AppendPackage(StringBuilder script, string id, string? packageVersion)
+		// Both go into a line for the build tool, and no C# rule holds in there.
+		private bool IsValid((string Id, string? Version) package)
 		{
-			if (!PackageId.IsMatch(id) || packageVersion is not null && !PackageVersion.IsMatch(packageVersion))
+			if (PackageId.IsMatch(package.Id) && (package.Version is null || PackageVersion.IsMatch(package.Version)))
 			{
-				_Notes.Add($"The package “{id}” {packageVersion} has no valid name or version.");
-				return;
+				return true;
 			}
 
-			script.Append("#:package ").Append(id).Append('@').Append(packageVersion ?? "*").Append('\n');
+			_Notes.Add($"The package “{package.Id}” {package.Version} has no valid name or version.");
+			return false;
 		}
 
 		private void AppendDevices(StringBuilder script)
@@ -270,7 +277,7 @@ public static partial class ProfileScript
 		private string Layer(LayerDto layer)
 		{
 			var start = $"var {_Layers[layer.Id]} = new Layer({LayerTitle(layer.Id)}{(layer.Base is { } parent && !ProfileIds.IsMain(parent) ? ", " + LayerTitle(parent) : null)})";
-			var blocks = _Document.AllBlocks(layer).Select(block => Try(() => [..Block(block)], $"a block of the mode “{layer.Name ?? layer.Id}”")).ToArray();
+			var blocks = layer.Blocks.OrEmpty().Select(block => Try(() => [..Block(block)], $"a block of the mode “{layer.Name ?? layer.Id}”")).ToArray();
 			var body = Lines(
 			[
 				[Setting("HideSameSource", layer.HideSameSource == false ? "false" : null)],

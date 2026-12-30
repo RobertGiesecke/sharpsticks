@@ -254,6 +254,7 @@ public sealed class Workspace
 
 	private void Edit(ProfileDocument next, string? key, Func<ProfileDocument, ProfileDocument, string?>? describe, bool asks)
 	{
+		next = ZoneLinks.Follow(Document, next, Kinds);
 		Notice = WorkNotice.Of(describe?.Invoke(Document, next), asks ? NoticeKind.Ask : NoticeKind.Done);
 		if (key is null || key != _LastKey)
 		{
@@ -700,7 +701,8 @@ public static class ModeRoutes
 	/// from the same report as the profile's checks; one that is replaced is listed under the route
 	/// that replaces it. A row keeps its place when the mode changes: inherited routes stay in the
 	/// order of their own mode, from the root mode down; a route that replaces inherited ones sits
-	/// where the first of them was; the mode's routes that replace nothing come last.
+	/// where the first of them was; the mode's routes that replace nothing come last. One that will replace some with its first
+	/// output stands below the first of them until then.
 	/// </summary>
 	/// <remarks>Every pane asks for them on every selection, so they are kept until the document or the mode is another one.</remarks>
 	public static IReadOnlyList<ModeRoute> For(Workspace workspace)
@@ -708,25 +710,65 @@ public static class ModeRoutes
 		var (document, layer) = (workspace.Document, workspace.Layer.Id);
 		if (workspace.KnownRoutes is not { } known || !ReferenceEquals(known.Document, document) || known.Layer != layer)
 		{
-			workspace.KnownRoutes = known = (document, layer, Find(workspace));
+			workspace.KnownRoutes = known = (document, layer, WithWaiting(document, workspace.Layer, Find(document, workspace.Layer)));
 		}
 
 		return known.Routes;
 	}
 
-	private static List<ModeRoute> Find(Workspace workspace)
+	/// <summary>
+	/// The inherited routes that go on beside a route of this mode because none of its zones has an output yet. The first output
+	/// replaces them. Empty for every other route.
+	/// </summary>
+	public static ImmutableArray<HiddenRoute> UntilOutput(Workspace workspace, RouteDto route)
 	{
-		var text = new RouteText(workspace.Document);
+		var layer = workspace.Layer;
+		return ProfileIds.Comparer.Equals(route.Layer, layer.Id) ? UntilOutput(workspace.Document, layer, route) : [];
+	}
+
+	private static ImmutableArray<HiddenRoute> UntilOutput(ProfileDocument document, LayerDto layer, RouteDto route)
+	{
+		if (route is not ZonesRouteDto { Zones: { IsDefaultOrEmpty: false } zones } waiting || !route.SendsNothing())
+		{
+			return [];
+		}
+
+		// As if it had one that no other route has.
+		var sending = waiting with { Zones = zones.SetItem(0, zones[0] with { Target = new OutputButtonTargetDto { Output = string.Empty, Button = 0 } }) };
+		var row = Find(document with { Routes = document.Routes.OrEmpty().Replace(route, sending) }, layer).First(row => ReferenceEquals(row.Line.Route, sending));
+		return [..row.Hides.Where(static hidden => hidden is { WasBlocked: false, IsBlock: false } && !hidden.Line.Route.SendsNothing())];
+	}
+
+	/// <summary>So that a route stays where it is when it gets its first output.</summary>
+	private static List<ModeRoute> WithWaiting(ProfileDocument document, LayerDto layer, List<ModeRoute> rows)
+	{
+		var below = new Dictionary<ModeRoute, List<ModeRoute>>(ReferenceEqualityComparer.Instance);
+		foreach (var row in rows.Where(static row => row.Block is null && row.Hides.Count == 0 && row.Line.Route.SendsNothing()))
+		{
+			var waitsFor = UntilOutput(document, layer, row.Line.Route);
+			if (!waitsFor.IsEmpty && rows.Find(other => waitsFor.Any(hidden => ReferenceEquals(hidden.Line.Route, other.Line.Route))) is { } first)
+			{
+				(below.TryGetValue(first, out var others) ? others : below[first] = []).Add(row);
+			}
+		}
+
+		return below.Count == 0 ? rows
+			: [..rows.Except(below.Values.SelectMany(static waiting => waiting), ReferenceEqualityComparer.Instance).Cast<ModeRoute>().SelectMany(row => below.TryGetValue(row, out var waiting) ? waiting.Prepend(row) : [row])];
+	}
+
+	private static List<ModeRoute> Find(ProfileDocument document, LayerDto layer)
+	{
+		var text = new RouteText(document);
 		var result = new List<ModeRoute>();
 		var rows = new Dictionary<RouteDto, ModeRoute>(ReferenceEqualityComparer.Instance);
 		var places = new Dictionary<string, (int Depth, int Index)>();
 
 		// The nearest mode comes first, so the row of a route that hides others is there before them. A
-		// route with several parts, such as zones, is gone only if all of them are.
-		foreach (var parts in LayerReport.For(workspace.Document, workspace.Layer).Routes
+		// route with several parts, such as zones, is gone only if all of them are. Those that send nothing count only alone.
+		foreach (var parts in LayerReport.For(document, layer).Routes
 			         .GroupBy(static status => status.Route, ReferenceEqualityComparer.Instance))
 		{
-			var status = parts.FirstOrDefault(static part => part.IsActive) ?? parts.First();
+			var status = parts.OrderBy(static part => part.Zone is { Target: null }).ThenBy(static part => !part.IsActive).First();
 			var route = status.Route;
 			// The nearest mode has distance 0, so the root mode comes first.
 			places[route.Id] = (-status.Distance, places.Count);

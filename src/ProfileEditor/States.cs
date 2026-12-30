@@ -331,26 +331,26 @@ public static class States
 
 	/// <summary>
 	/// A zone of a route, for a state of the same axis. The route can read the axis in a range of its own, so the
-	/// edges move to where they are in the axis' own. Null if the route has no axis that can be read.
+	/// edges move to where they are in the axis' own. That the route presses outside of it is up to the route. Null if it has
+	/// no axis that can be read.
 	/// </summary>
 	public static StateZone? OfRoute(ProfileDocument document, ZonesRouteDto route, ZoneDto zone, CustomKinds? kinds)
 	{
-		var isInverted = zone.Inverted == true;
 		if (route.Source is not DeviceAxisSourceDto axis)
 		{
-			return route.Source is null or IUnsupportedDto ? null : new(route.Source, zone.Min, zone.Max, isInverted);
+			return route.Source is null or IUnsupportedDto ? null : new(route.Source, zone.Min, zone.Max, Inverted: false);
 		}
 
 		// With a deadzone, no range of the axis alone has the same positions.
 		if (axis.Deadzone is not (null or 0.0) || RouteReading.Source(document, route, kinds) is not { } used)
 		{
-			return new(axis, zone.Min, zone.Max, isInverted);
+			return new(axis, zone.Min, zone.Max, Inverted: false);
 		}
 
 		var plain = new DeviceAxisSourceDto { Device = axis.Device, Axis = axis.Axis };
 		var own = RouteReading.InModifier(document, plain);
 		var (from, to) = (Move(zone.Min), Move(zone.Max));
-		return new(plain, Math.Min(from, to), Math.Max(from, to), isInverted);
+		return new(plain, Math.Min(from, to), Math.Max(from, to), Inverted: false);
 
 		double Move(double position) => Math.Round(AxisMath.Normalize(DetailsInput.Raw(position, used), own), 4) + 0.0;
 	}

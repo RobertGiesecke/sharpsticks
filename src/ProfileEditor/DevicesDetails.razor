@@ -9,6 +9,22 @@
 	<div class="dv-details" id="device-details" data-device="@row.Key" data-about="@row.Name" data-why="@(model.IsReadOnly ? "the device library can’t be read" : null)">
 		@switch (row.Section)
 		{
+			case DevicesSection.Inputs when row.IsLost:
+				<span class="dv-title">@row.Name</span>
+				<span class="d" id="device-lost">The device library of this PC doesn’t have this device, so its routes have nothing to read. Say which device it is, and they work again.</span>
+				<div class="dv-buttons">
+					<button class="b" id="device-assign" data-menu="device-assign" aria-invalid="@Fields?.Invalid("device-assign")" data-action="Assign to a device…" title="@LibraryText.AssignLost (Enter)" @onclick="() => DevicesQuestions.AssignInput(Work, row)">Assign to a device…</button>
+					@if (model.IsReferred(row.Id!))
+					{
+						<button hidden disabled data-menu="device-remove" data-why="something in this profile still uses it">Remove from profile</button>
+					}
+					else
+					{
+						<button class="b" id="device-remove" data-menu="device-remove" data-action="Remove device from profile" title="Take this device out of the profile. Nothing in it uses the device." @onclick="() => Remove(row)">Remove from profile</button>
+					}
+				</div>
+				break;
+
 			case DevicesSection.Inputs:
 				var isReadOnly = model.IsReadOnly;
 				<label class="dv-name"><span class="d">Name</span><input class="f" id="device-name" data-menu="device-rename" data-action="Rename device…" disabled="@isReadOnly" value="@(_Draft ?? row.Name)"
@@ -35,6 +51,10 @@
 							: "Take this device out of the profile. Possible while none of its inputs are used or named.")" @onclick="() => Remove(row)">Remove from profile</button>
 					}
 				</div>
+				@if (_View.StateOf(row.Id!) is not (DeviceState.Missing or DeviceState.Unclear))
+				{
+					<NoLiveInputs Work="Work" Device="@(row.Id!)"/>
+				}
 				@if (Axes(model, row) is { Length: > 0 } axes)
 				{
 					<div class="dv-axes">
@@ -90,7 +110,7 @@
 					</div>
 				}
 				<DeviceGroupsEditor @key="row.Id" Work="Work" Row="row" IsReadOnly="isReadOnly"/>
-				<LiveDevice Device="@(row.Id!)" Lines="row.Controls"/>
+				<LiveDevice Work="Work" Device="@(row.Id!)" Lines="row.Controls"/>
 				@Lacks(row, false)
 				break;
 
@@ -98,17 +118,25 @@
 				<span class="dv-title">@row.Name</span>
 				@if (model.IsReadOnly)
 				{
-					<span class="d">The devices of this profile are in the device library, which can’t be read.</span>
+					<span class="d">The devices of this profile are in the device library, which @LibraryText.Unavailable(Work.Document.DeviceFile!).</span>
 				}
 				else
 				{
 					<div class="dv-buttons">
-						<button class="b" id="device-add" data-menu="device-add" title="Give it a name and use it as an additional device. (Enter)" @onclick="() => DevicesQuestions.Add(Work, row)">Add to profile…</button>
+						<button class="b" id="device-add" data-menu="device-add" title="@(row.Library is null ? "Give it a name and use it as an additional device. (Enter)" : "Use it as an additional device, with everything the library knows of it. (Enter)")"
+						        @onclick="() => DevicesQuestions.Add(Work, row)">@(row.Library is null ? "Add to profile…" : "Add to profile")</button>
 						@if (!model.Devices.IsEmpty)
 						{
 							<button class="b" id="device-use" data-menu="device-use" title="Let it stand in for a device the profile already has, for example after replacing hardware." @onclick="() => DevicesQuestions.UseAs(Work, row)">Use as existing device…</button>
 						}
+						<button class="b" id="device-ignore" data-menu="device-ignore" data-action="@(row.Ignored is null ? "Ignore device" : "Stop ignoring device")" title="@(row.Ignored is null
+							? "This profile then never listens to it and never offers it, whatever the library says."
+							: "Listen and the pickers hear it again.")" @onclick="() => ToggleIgnored(model, row)">@(row.Ignored is null ? "Ignore" : "Stop ignoring")</button>
 					</div>
+					@if (row.Library is not null)
+					{
+						<span class="d" id="device-known">The library knows it as “@row.Name”. Adding it brings its names and pictures.</span>
+					}
 				}
 				break;
 
@@ -349,11 +377,17 @@ else
 
 	private static bool IsKnown(ControlLine line) => line.InProfile || line.End.IsNamed;
 
+	private void ToggleIgnored(DevicesModel model, DevicesRow row)
+	{
+		Work.EndStep();
+		Work.Edit(document => row.Ignored is { } ignored ? LibraryEdits.StopIgnoring(document, ignored) : LibraryEdits.Ignore(document, model.System, row.Current!, row.Library));
+	}
+
 	private void Remove(DevicesRow row)
 	{
 		Work.EndStep();
-		Work.Edit(document => row.Section == DevicesSection.Inputs
-			? DevicesEdits.RemoveInput(document, row.Id!)
+		Work.Edit(document => row.IsLost ? LibraryEdits.RemoveLost(document, row.Id!)
+			: row.Section == DevicesSection.Inputs ? DevicesEdits.RemoveInput(document, row.Id!)
 			: DevicesEdits.RemoveOutput(document, row.Id!));
 	}
 
@@ -468,11 +502,13 @@ else
 			var block = new SystemBlock(system, DevicesModel.SystemName(system) + (isHere ? ", this PC" : null));
 			switch (row.Section)
 			{
+				case DevicesSection.Inputs when row.IsLost:
+					break;
 				case DevicesSection.Inputs:
 					yield return Input(model, row, block, isHere);
 					break;
 				case DevicesSection.OtherInputs when isHere:
-					yield return block with { Status = "Connected", Tone = "live", Facts = Facts(row.Current!.ToIdentity(default), system, row.Current, null) };
+					yield return block with { Status = row.Status, Tone = row.Tone, Facts = Facts(row.Current!.ToIdentity(default), system, row.Current, null) };
 					break;
 				case DevicesSection.Outputs or DevicesSection.OtherOutputs:
 					yield return Output(model, row, block, isHere);

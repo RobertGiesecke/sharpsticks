@@ -1,12 +1,25 @@
 /* Styles of this pane only. Shared classes are in app.css, those of the lists of controls in controls.css. */
 .ss .dv-bar { gap: 8px; font-weight: 400; background: var(--pane); }
 .ss .dv-state { margin-left: auto; }
+/* What is wrong with the device library, and what to do about it. Not cut, unlike the state. */
+.ss .dv-missing { padding: 8px 12px; display: flex; flex-direction: column; gap: 8px; flex: none; background: var(--pane); border-bottom: 1px solid var(--line); }
 .ss .dv-section { padding: 5px 10px 3px; background: var(--bg); border-bottom: 1px solid var(--line); }
 /* The columns share the width by what they need, as in the list of routes (routes.css). */
 .ss .row.dv { --room: (100% - 30px); grid-template-columns: minmax(min(var(--m1), var(--room) / 4), var(--w1)) minmax(min(var(--m2), var(--room) / 4), var(--w2)) minmax(min(var(--m3), var(--room) / 4), var(--w3)) minmax(min(var(--m4), var(--room) / 4), var(--w4)); min-height: 28px; }
 /* The text about a device is not cut while there is room behind it: it goes on up to a short use. */
 .ss .row.dv > .right { grid-row: 1; grid-column: 4; }
 .ss .row.dv.short-use > :nth-child(3) { grid-row: 1; grid-column: 3 / -1; margin-right: var(--use); }
+.ss .dv-about > .nm { overflow: visible; }
+.ss #devices-list > .ctl-list { container-type: inline-size; }
+/* Without room for all of it, what only the profile has goes below the name of the hardware. */
+@container (max-width: 560px) {
+	.ss .row.dv:has(.dv-own) { padding-block: 5px; }
+	.ss .row.dv > .dv-about { display: contents; }
+	.ss .row.dv > .dv-about > .nm { overflow: hidden; grid-row: 1; grid-column: 3; }
+	.ss .row.dv.short-use > .dv-about > .nm { grid-column: 3 / -1; margin-right: var(--use); }
+	.ss .dv-comma { display: none; }
+	.ss .dv-own { grid-row: 2; grid-column: 3 / -1; font-size: 12px; }
+}
 .ss .dv-details { padding: 8px 12px; display: flex; flex-direction: column; gap: 8px; flex: none; }
 .ss .dv-name { display: grid; grid-template-columns: 52px 1fr; gap: 8px; align-items: center; }
 .ss .dv-title { font-weight: 600; }
@@ -42,16 +55,20 @@
 /* Where the settings of a device come from, and where a change of them goes. */
 .ss .lib-source { display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: 6px 8px; align-items: center; }
 .ss .lib-choice { display: flex; gap: 4px; }
-.ss .lib-saved { display: grid; grid-template-columns: 52px minmax(0, 1fr); gap: 8px; align-items: center; }
+.ss .lib-saved { display: grid; grid-template-columns: 52px minmax(0, 1fr); gap: 8px; align-items: start; }
+/* On the line of the list, whatever stands below that. */
+.ss .lib-saved > .d { line-height: 24px; }
 .ss .lib-saved-line { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; }
 .ss .lib-saved-line .f { width: 190px; }
 /* What only this profile has of a device. */
 .ss .lib-own { border: 1px solid var(--line); border-radius: 3px; }
-.ss .lib-own-head { display: flex; align-items: center; gap: 4px; padding: 2px 4px 2px 8px; border-bottom: 1px solid var(--line); }
-.ss .lib-own-head b { flex: 1; font-weight: 600; }
+.ss .lib-own-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0 4px; min-height: 26px; padding: 1px 4px 1px 8px; border-bottom: 1px solid var(--line); }
+.ss .lib-own-head b { flex: 1 0 auto; font-weight: 600; white-space: nowrap; }
+.ss .lib-own-all { display: flex; gap: 4px; margin-left: auto; }
+.ss .lib-own-all .q { height: 20px; }
 .ss .lib-own-line { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 0 2px; align-items: center; padding: 3px 4px 3px 8px; }
 .ss .lib-own-text { min-width: 0; overflow-wrap: anywhere; }
-.ss .lib-own-value { color: var(--tx); }
+.ss .lib-own-value { color: var(--tx); display: inline-block; }
 .ss .lib-own-drop { grid-column: 3; }
 /* The hats of a device: the ring, its number, your name for it, where it is now, then its directions. */
 .ss .dv-hats { display: grid; grid-template-columns: 1fr; gap: 3px; }

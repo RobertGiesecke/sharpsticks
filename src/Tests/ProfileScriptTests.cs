@@ -60,8 +60,56 @@ public sealed class ProfileScriptTests
 			Assert.Equal(text, Assert.Single(run.Layers).Name);
 			Assert.Equal(text, Assert.Single(run.Inputs).Name);
 			Assert.Equal(2, run.Routes.Length);
-			Assert.Equal(["#:package SharpSticks.Editor@1.2.3"], script.Text.Split('\n').Where(static line => line.StartsWith("#:", StringComparison.Ordinal)));
+			Assert.Equal(["#:package SharpSticks.Editor@[1.2.3]"], script.Text.Split('\n').Where(static line => line.StartsWith("#:", StringComparison.Ordinal)));
 		}
+	}
+
+	private const string Home = "$([System.Environment]::GetFolderPath(SpecialFolder.UserProfile))";
+
+	private static string[] Header(Func<string, string, string?>? folderOf)
+	{
+		var profile = Profile("\"packages\": [{ \"id\": \"My.Extensions\", \"version\": \"1.0.0-debug.4\" }, { \"id\": \"Contoso.Smooth\", \"version\": \"2.1.0\" }], \"layers\": [{ \"id\": \"main\" }]");
+		var script = ProfileScript.Export(LoadedProfile.FromDocument(ProfileJson.Parse(profile)), version: "0.1.0-debug27", folderOf: folderOf);
+		return [..script.Text.Split('\n').Skip(1).TakeWhile(static line => line.Length > 0)];
+	}
+
+	private static readonly string[] _PackageLines =
+		["#:package SharpSticks.Editor@[0.1.0-debug27]", "#:package My.Extensions@[1.0.0-debug.4]", "#:package Contoso.Smooth@[2.1.0]"];
+
+	/// <summary>With another version than the one it names, a script may not even compile, or do something else.</summary>
+	[Fact]
+	public void Packages_AreNamedExactly_AndWithoutAFolderIfNuGetHasThem()
+	{
+		Assert.Equal(_PackageLines, Header(null));
+		Assert.Equal(_PackageLines, Header(static (_, _) => null));
+	}
+
+	/// <summary>The script may be passed on, so it has no path with the name of the user in it.</summary>
+	[Fact]
+	public void PackagesOfTheApp_GetTheirFolder_WithoutTheNameOfTheUser()
+	{
+		var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+		var packages = Path.Combine(home, "sharpsticks", "packages");
+		Assert.Equal(
+			[
+				"// Not on nuget.org: SharpSticks.Editor 0.1.0-debug27, My.Extensions 1.0.0-debug.4. The SharpSticks app keeps that in the folder below, and only a PC that has it there can build this script.",
+				$"#:property RestoreAdditionalProjectSources={Home}/sharpsticks/packages;{Home}/sharpsticks/packages/dev",
+				.._PackageLines,
+			],
+			Header((id, _) => id switch { "SharpSticks.Editor" => packages, "My.Extensions" => Path.Combine(packages, "dev"), _ => null }));
+	}
+
+	[Theory]
+	[InlineData("elsewhere")]
+	[InlineData("a;b")]
+	[InlineData("$(x)")]
+	[InlineData("a%20b")]
+	public void AFolderThatCantBeWritten_IsOnlyMentioned(string name)
+	{
+		var home = Path.Combine(Path.GetTempPath(), "home");
+		var folder = name == "elsewhere" ? Path.Combine(Path.GetTempPath(), "home2", "packages") : Path.Combine(home, name);
+		var line = Assert.Single(ScriptPackages.SourceLines([("A.B", "1.0.0"), ("C", "2.0.0")], (id, _) => id == "A.B" ? folder : null, home: home));
+		Assert.Equal("// Not on nuget.org: A.B 1.0.0. Name the folder that has them when you build: -p:RestoreAdditionalProjectSources=<folder>", line);
 	}
 
 	[Fact]

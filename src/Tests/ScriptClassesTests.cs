@@ -59,6 +59,7 @@ public sealed class ScriptClassesTests
 			#:package SharpSticks.Editor@1.0.0
 			#:package Contoso.Math@2.1.0-beta
 			#:package Other
+			#:package Exact@[1.2.0]
 			#:property AllowUnsafeBlocks=true
 			using System.Numerics;
 			using static System.Math;
@@ -68,7 +69,7 @@ public sealed class ScriptClassesTests
 
 			""" + Type)!;
 		Assert.Equal(["using System.Numerics;", "using static System.Math;", "using Pair = (int A, int B);"], read.Usings);
-		Assert.Equal([new("Contoso.Math", "2.1.0-beta"), new("Other", null)], read.Packages);
+		Assert.Equal([new("Contoso.Math", "2.1.0-beta"), new("Other", null), new("Exact", "1.2.0")], read.Packages);
 		Assert.True(read.AllowsUnsafe);
 	}
 

@@ -51,7 +51,11 @@ internal sealed class FakeBrowser : BrowserObject, IJSInProcessRuntime
 		_Typed.Clear();
 		Caused.Clear();
 		(_Focus, Hovered, Selected, EventTarget, IsPrevented) = (null, null, null, null, false);
+		AsksBeforeLeaving = false;
 	}
+
+	/// <summary>The page has told the browser to ask before it is closed.</summary>
+	public bool AsksBeforeLeaving { get; private set; }
 
 	/// <summary>Adds what Blazor's own tree doesn't have.</summary>
 	public void Complete(PageElement body)
@@ -189,6 +193,9 @@ internal sealed class FakeBrowser : BrowserObject, IJSInProcessRuntime
 			case "new Event":
 				return new EventObject(this, (string)args[0]!);
 			case "sharpsticksTheme":
+				return null;
+			case "sharpsticksAsksBeforeLeaving":
+				AsksBeforeLeaving = (bool)args[0]!;
 				return null;
 			default:
 				throw Unknown(name);

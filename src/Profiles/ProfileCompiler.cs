@@ -109,12 +109,6 @@ public static partial class ProfileCompiler
 		{
 			var layers = _Document.Layers.OrEmpty();
 			var main = layers.First(static layer => ProfileIds.IsMain(layer.Id));
-			// Before the layers, which ask what the routes read.
-			ImmutableArray<IConfigurableRoute> routes =
-			[
-				.._Document.LayerControls.OrEmpty().Select(ToControl),
-				.._Document.Routes.OrEmpty().SelectMany(ToRoutes),
-			];
 			var compiled = new CompiledProfile
 			{
 				Name = profile.Name,
@@ -124,7 +118,11 @@ public static partial class ProfileCompiler
 					OnDeactivated = Actions(main.OnDeactivated),
 				},
 				Layers = [..layers.Where(static layer => !ProfileIds.IsMain(layer.Id)).Select(ToLayer)],
-				Routes = routes,
+				Routes =
+				[
+					.._Document.LayerControls.OrEmpty().Select(ToControl),
+					.._Document.Routes.OrEmpty().SelectMany(ToRoutes),
+				],
 				UsedDevices = [],
 				SynthesizesInput = SynthesizesInput(),
 			};
@@ -187,16 +185,9 @@ public static partial class ProfileCompiler
 		{
 			HideSameSource = layer.HideSameSource ?? true,
 			HideSameTarget = layer.HideSameTarget ?? false,
-			Blocks = [.._Document.AllBlocks(layer, IsRead).SelectMany(ToBlocks)],
+			Blocks = [..layer.Blocks.OrEmpty().SelectMany(ToBlocks)],
 			OnActivated = Actions(layer.OnActivated),
 			OnDeactivated = Actions(layer.OnDeactivated),
-		};
-
-		private bool IsRead(AxisSourceDto source) => source switch
-		{
-			DeviceAxisSourceDto axis => _UsedDevices.Contains(axis.Device, ProfileIds.Comparer),
-			ComputedAxisSourceDto computed => _Computed.Keys.Contains(computed.Source, ProfileIds.Comparer),
-			_ => true,
 		};
 
 		private IConfigurableRoute ToControl(LayerControlDto control) => control switch

@@ -112,6 +112,13 @@ public static class ModeDom
 		}
 	}
 
+	/// <summary>Nothing has the focus, for example because what had it is gone or off.</summary>
+	public static bool HasNoFocus(IJSRuntime js)
+	{
+		using var active = (js as IJSInProcessRuntime)?.GetValue<IJSInProcessObjectReference?>("document.activeElement");
+		return active?.Invoke<bool>("matches", "body, #frame") != false;
+	}
+
 	/// <summary>Scrolls the element into view, if it isn't.</summary>
 	public static void Reveal(IJSRuntime js, string elementId)
 	{

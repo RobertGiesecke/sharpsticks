@@ -205,11 +205,11 @@ public sealed class EditorStatesTests
 	}
 
 	[Fact]
-	public void AZoneThatPressesOutside_IsAnInvertedState()
+	public void AStateThatIsTurnedAround_IsTrueOutside()
 	{
 		var document = Profile(routes: Zones("", Zone("\"min\": -0.5, \"max\": 0.5, \"inverted\": true")));
 		var route = (ZonesRouteDto)document.Routes!.Value[0];
-		(document, _) = States.CopyZone(document, States.OfRoute(document, route, route.Zones[0], null)!);
+		(document, _) = States.CopyZone(document, States.OfRoute(document, route, route.Zones[0], null)! with { Inverted = true });
 		Assert.Equal(["Zone 1: Twist outside −0.5 to 0.5"], Rows(document));
 		Assert.True(States.IsInZone(States.All(document)[0].State, 0.75));
 		Assert.False(States.IsInZone(States.All(document)[0].State, 0.5));

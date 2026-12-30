@@ -49,6 +49,12 @@ public sealed class FakePlugBoard : IJoystickDeviceFactory<FakeJoystickDevice>, 
 	/// <summary>While false, devices are listed but can't be opened, as on Linux before the permissions are set.</summary>
 	public bool CanOpen { get; set; } = true;
 
+	/// <summary>
+	/// So many times from now on, nothing can be opened although it is listed. For whoever tries only a few times: with
+	/// <see cref="CanOpen"/>, the test would have to be in time.
+	/// </summary>
+	public int RefusedOpens { get; set; }
+
 	/// <summary>How many watchers are listening.</summary>
 	public int Watchers
 	{
@@ -153,6 +159,12 @@ public sealed class FakePlugBoard : IJoystickDeviceFactory<FakeJoystickDevice>, 
 		{
 			if (!CanOpen)
 			{
+				return devices;
+			}
+
+			if (RefusedOpens > 0)
+			{
+				RefusedOpens--;
 				return devices;
 			}
 

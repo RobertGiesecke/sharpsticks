@@ -204,19 +204,22 @@ public static class BlendLever
 	/// With its levers let go, which is also what a running profile makes of a lever whose device is gone or lacks it.
 	/// That is not always 0: a lever can be engaged where it rests, or be read from the middle of its travel.
 	/// </summary>
-	public static double AtRest(ProfileDocument document, BlendedCurveDto blend, CustomKinds? kinds)
+	/// <param name="raw">Where each lever is instead, from -1 to 1 over its travel.</param>
+	public static double AtRest(ProfileDocument document, BlendedCurveDto blend, CustomKinds? kinds, Func<AxisSourceDto, double>? raw = null)
 	{
 		if (RouteReading.Lever(document, blend) is { } source)
 		{
-			return Read(DetailsInput.Rest(document, source, kinds), source);
+			return Read(raw?.Invoke(source) ?? DetailsInput.Rest(document, source, kinds), source);
 		}
 
 		// Several levers, or something between the lever and the blend: what the library makes of them, before the blend shapes it.
 		var plain = blend with { Stateful = null, OffsetDecayMs = null, LeverSmoothingMs = null, FactorCurve = null, FactorLow = null, FactorHigh = null };
-		if (RouteSimulation.For(document, plain, kinds)?.Open() is not { } simulator)
+		if (RouteSimulation.For(document, plain, kinds) is not { } simulation)
 		{
 			return 0.0;
 		}
+
+		var simulator = raw is null ? simulation.Open() : simulation.Open(raw);
 
 		simulator.Step(0.0, TimeSpan.Zero);
 		return simulator.Blend() ?? 0.0;

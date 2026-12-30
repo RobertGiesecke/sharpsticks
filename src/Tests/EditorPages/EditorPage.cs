@@ -74,7 +74,7 @@ internal sealed class EditorPage : IAsyncDisposable
 		await DoAsync(() =>
 		{
 			// Some parts of the page go on for as long as it is open, so nobody waits for the end.
-			_ = _Renderer.ShowAsync<Editor>(new() { [nameof(Editor.NewHost)] = () => new HostConnection((_, _) => Task.FromResult(Host.Connect())) });
+			_ = _Renderer.ShowAsync<Editor>(new() { [nameof(Editor.NewHost)] = (TimeProvider clock) => new HostConnection((_, _) => Task.FromResult(Host.Connect()), clock) });
 			return Task.CompletedTask;
 		});
 		await UntilAsync(() => Has("#frame"));
@@ -93,6 +93,9 @@ internal sealed class EditorPage : IAsyncDisposable
 
 	/// <inheritdoc cref="FakeBrowser.PicturesAsked"/>
 	public int PicturesAsked => _Browser.PicturesAsked;
+
+	/// <summary>The browser asks before the page is closed or loaded again.</summary>
+	public bool AsksBeforeLeaving => _Browser.AsksBeforeLeaving;
 
 	/// <summary>The field's whole text is selected.</summary>
 	public bool IsSelected(string selector) => One(selector).Path == _Browser.Selected;
@@ -133,6 +136,45 @@ internal sealed class EditorPage : IAsyncDisposable
 		}
 	}
 
+	/// <summary>Clicks with the right button, as Windows does: a menu that is open closes first.</summary>
+	/// <returns>See <see cref="Menu"/>. If that is empty, <see cref="HasTakenKey"/> says whether the browser shows its own.</returns>
+	public Task<string[]> MenuAsync(string selector) => MenuAsync(One(selector));
+
+	public async Task<string[]> MenuAsync(PageElement element)
+	{
+		await DoAsync(async () =>
+		{
+			if (_Renderer.Page.Find("#menu-back") is { } back)
+			{
+				await RaiseAsync(back.Path, "onpointerdown", new PointerEventArgs { Type = "pointerdown", Button = 2, Buttons = 2 });
+			}
+		});
+		await DoAsync(async () =>
+		{
+			await HoverNowAsync(element);
+			await RaiseAsync(element.Path, "onpointerdown", new PointerEventArgs { Type = "pointerdown", Button = 2, Buttons = 2 });
+			await RaiseAsync(element.Path, "onmousedown", new MouseEventArgs { Type = "mousedown", Button = 2, Buttons = 2 });
+			_Browser.Focus(element.Closest("button, input, select, textarea, a[href], [tabindex]"));
+			await RaiseAsync(element.Path, "onpointerup", new PointerEventArgs { Type = "pointerup", Button = 2 });
+			await RaiseAsync(element.Path, "onmouseup", new MouseEventArgs { Type = "mouseup", Button = 2 });
+			_Browser.IsPrevented = false;
+			await RaiseAsync(element.Path, "oncontextmenu", new MouseEventArgs { Type = "contextmenu", Button = 2 });
+		});
+		// Some lists select a row only after a moment.
+		await PassAsync(100);
+		return Menu;
+	}
+
+	/// <summary>The entries of the open menu, such as "/ ✓ Rename [F2] (Why it is dimmed.)". The slash starts a group. Empty without a menu.</summary>
+	public string[] Menu =>
+	[
+		..All("#menu .menu-item").Select(static entry => (entry.HasClass("menu-group") ? "/ " : null) + (entry.One(".menu-mark").Text is { Length: > 0 } mark ? $"{mark} " : null) + entry.One(".nm").Text
+			+ (entry.One(".m").Text is { Length: > 0 } keys ? $" [{keys}]" : null) + (entry.Has("aria-disabled") ? $" ({entry["title"] ?? entry["aria-description"]})" : null)),
+	];
+
+	/// <summary>Clicks an entry of the open menu.</summary>
+	public Task ChooseInMenuAsync(string title) => ClickAsync(All("#menu .menu-item").Single(entry => entry.One(".nm").Text == title));
+
 	public Task FocusAsync(string selector) => DoAsync(() =>
 	{
 		_Browser.Focus(_Renderer.Page.One(selector));
@@ -163,6 +205,10 @@ internal sealed class EditorPage : IAsyncDisposable
 	/// <summary>Types a text where the focus is.</summary>
 	public Task TypeAsync(string text) => PressAsync([..text.Select(static letter => letter.ToString())]);
 
+	/// <summary>A key goes up. The others only go down, because the page asks for it in one place only.</summary>
+	public Task ReleaseAsync(string key) => DoAsync(() =>
+		_Browser.Focused is { } target ? RaiseAsync(target.Path, "onkeyup", new KeyboardEventArgs { Type = "keyup", Key = key }) : Task.CompletedTask);
+
 	public Task PressAsync(KeyboardEventArgs args) => DoAsync(async () =>
 	{
 		args.Type = "keydown";
@@ -182,6 +228,10 @@ internal sealed class EditorPage : IAsyncDisposable
 		var isText = target.Tag == "textarea" || target.Tag == "input" && target["type"] is null or "text" or "search";
 		switch (args.Key)
 		{
+			case "ContextMenu":
+			case "F10" when args.ShiftKey:
+				await RaiseAsync(target.Path, "oncontextmenu", new MouseEventArgs { Type = "contextmenu" });
+				break;
 			case "Enter" when target.Tag is "button" or "a":
 			case " " when target.Tag == "button":
 				await RaiseAsync(target.Path, "onclick", new MouseEventArgs { Type = "click" });
@@ -189,6 +239,12 @@ internal sealed class EditorPage : IAsyncDisposable
 			case " " when target["type"] is "checkbox" or "radio":
 				await RaiseAsync(target.Path, "onclick", new MouseEventArgs { Type = "click" });
 				await RaiseAsync(target.Path, "onchange", new ChangeEventArgs { Value = !target.IsChecked });
+				break;
+			case "ArrowRight" or "ArrowUp" or "ArrowLeft" or "ArrowDown" when target["type"] == "range":
+				// The browser moves the slider itself, and the page can then put another value there.
+				await InputAsync(target, SliderAfter(target, args.Key is "ArrowRight" or "ArrowUp" ? 1.0 : -1.0));
+				await LeaveFieldAsync(target);
+				await RaiseAsync(target.Path, "onkeyup", new KeyboardEventArgs { Type = "keyup", Key = args.Key });
 				break;
 			case "Enter" when isText:
 				await LeaveFieldAsync(target);
@@ -206,6 +262,13 @@ internal sealed class EditorPage : IAsyncDisposable
 				break;
 		}
 	});
+
+	private string SliderAfter(PageElement slider, double direction)
+	{
+		double Read(string? text, double otherwise) => double.TryParse(text, System.Globalization.CultureInfo.InvariantCulture, out var value) ? value : otherwise;
+		var value = Read(ValueOf(slider), 0.0) + direction * Read(slider["step"], 1.0);
+		return Math.Clamp(value, Read(slider["min"], 0.0), Read(slider["max"], 100.0)).ToString(System.Globalization.CultureInfo.InvariantCulture);
+	}
 
 	/// <summary>Where Tab goes: in the order of the page. That some of it may be hidden isn't known here.</summary>
 	private PageElement? Next(PageElement from, bool isBack)
@@ -373,6 +436,10 @@ internal sealed class EditorPage : IAsyncDisposable
 		}
 
 		_Renderer.Failure?.Throw();
+		if (Host.Stray is { } stray)
+		{
+			throw new InvalidOperationException(stray);
+		}
 	}
 
 	private async Task RaiseCausedAsync()

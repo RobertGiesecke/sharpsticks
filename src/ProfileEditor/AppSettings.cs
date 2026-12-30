@@ -307,4 +307,8 @@ public sealed class AppSettings(Func<string, Action<Utf8JsonWriter>?, Task<JsonE
 /// <param name="Try">Does something, and says in the header why it didn't work.</param>
 /// <param name="Show">Opens the settings, at the section with this id.</param>
 /// <param name="TakeKey">Goes on with a new key in the address of the editor.</param>
-public sealed record AppCommands(AppSettings Settings, Func<Func<Task>, Task> Try, Action<string> Show, Action<string> TakeKey);
+public sealed record AppCommands(AppSettings Settings, Func<Func<Task>, Task> Try, Action<string> Show, Action<string> TakeKey)
+{
+	/// <summary>Opens the list of problems, which also has the errors of the user's code and the packages to allow.</summary>
+	public required Action ShowProblems { get; init; }
+}

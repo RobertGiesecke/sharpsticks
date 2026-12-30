@@ -28,6 +28,11 @@ public sealed record DevicesReport
 	public string? FileFailure { get; init; }
 	public ImmutableArray<string> SharedWith { get; init; } = [];
 
+	/// <summary>The devices of the profile that are connected, but that can't be read. The live values tell that, not the list.</summary>
+	public ImmutableHashSet<string> Unreadable { get; init; } = NoneUnreadable;
+
+	internal static ImmutableHashSet<string> NoneUnreadable { get; } = ImmutableHashSet.Create<string>(ProfileIds.Comparer);
+
 	/// <param name="message">The reply to devices.get, or the event devices.changed.</param>
 	public static DevicesReport Read(JsonElement message, string fallbackSystem)
 	{
@@ -85,6 +90,9 @@ public sealed record DevicesQuestion(string Title, string? Name, Func<ImmutableA
 {
 	/// <summary>What a line says whose device is not there anymore.</summary>
 	public string Gone { get; init; } = "unplugged";
+
+	/// <summary>Said if there is nothing to choose.</summary>
+	public string Empty { get; init; } = "No connected device was found.";
 
 	/// <summary>Why none of the lines can be chosen right now, said once under the field. Returns null if they can.</summary>
 	public Func<string?>? Obstacle { get; init; }
@@ -233,7 +241,7 @@ public sealed class DevicesView
 		}
 		catch (Exception exception) when (exception is HostException or ProfileException or JsonException)
 		{
-			report = Report with { IsReading = false, Failure = exception.Message };
+			report = Report with { IsReading = false, Failure = (exception as ProfileException)?.Reason ?? exception.Message };
 		}
 
 		// The list itself can overtake the reply that only announces it.
@@ -261,14 +269,25 @@ public sealed class DevicesView
 		}
 		catch (Exception exception) when (exception is ProfileException or JsonException)
 		{
-			Update(Report with { IsReading = false, Failure = exception.Message });
+			Update(Report with { IsReading = false, Failure = (exception as ProfileException)?.Reason ?? exception.Message });
 		}
 	}
 
 	private void Update(DevicesReport report)
 	{
-		Report = report;
+		Report = report with { Unreadable = Report.Unreadable };
 		Changed?.Invoke();
+	}
+
+	/// <summary>Says which of the connected devices can't be read.</summary>
+	public void SetUnreadable(IEnumerable<string> devices)
+	{
+		var unreadable = DevicesReport.NoneUnreadable.Union(devices);
+		if (!unreadable.SetEquals(Report.Unreadable))
+		{
+			Report = Report with { Unreadable = unreadable };
+			Changed?.Invoke();
+		}
 	}
 }
 
@@ -290,6 +309,10 @@ public sealed record DevicesRow(DevicesSection Section, string Key, string Name,
 	public required string Tone { get; init; }
 
 	public string? StatusTip { get; init; }
+
+	/// <summary>The end of <see cref="Note"/> that says how much only the profile has, see <see cref="LibraryText.Count"/>. Empty if there is nothing.</summary>
+	public string Own { get; init; } = string.Empty;
+
 	public string Use { get; init; } = string.Empty;
 
 	/// <summary>The id of a device in the profile, input or output.</summary>
@@ -300,6 +323,15 @@ public sealed record DevicesRow(DevicesSection Section, string Key, string Name,
 
 	/// <summary>What it was found by, or what was looked for. See <see cref="ProfileEditor.FoundBy"/>.</summary>
 	public string? FoundBy { get; init; }
+
+	/// <summary>A device that isn't in the profile: its id in the library, from where it can be added.</summary>
+	public string? Library { get; init; }
+
+	/// <summary>A device that isn't in the profile, because that ignores it: the id of the entry that says so.</summary>
+	public string? Ignored { get; init; }
+
+	/// <summary>The profile has the device from the library, and that doesn't have it. There is nothing but the id and what the profile has itself.</summary>
+	public bool IsLost { get; init; }
 
 	public uint Slot { get; init; }
 
@@ -328,11 +360,13 @@ public sealed class DevicesModel
 
 		var inputs = ControlsModel.Inputs(work).ToDictionary(static group => group.Id, static group => group.Lines);
 		var outputs = ControlsModel.Outputs(work).ToDictionary(static group => group.Id, static group => group.Lines);
-		Matches = DeviceMatch.Find(Devices, report.List);
+		var followed = _Document.Followed;
+		Matches = Match(_Document, report.List);
 		Rows =
 		[
 			..Matches.Where(static match => match.Alias is not null).Select(match => Input(match, Lines(inputs, match.Alias!))),
-			..Matches.Where(static match => match is { Alias: null, Current: { VirtualOutput: false } }).Select(static match => OtherInput(match.Current!)),
+			..followed is { Library: { } library } ? DeviceLibrary.Missing(library, followed.Own).Select(static device => LostInput(device.Key, device.Value)) : [],
+			..Matches.Where(static match => match is { Alias: null, Current: { VirtualOutput: false } }).Select(OtherInput),
 			..Outputs.Select(output => Output(output.Key, output.Value, Lines(outputs, output.Key))),
 			..FreeSlots().Select(OtherOutput),
 			Synthesized(MouseKey, "Mouse"),
@@ -341,6 +375,8 @@ public sealed class DevicesModel
 
 		DevicesRow Synthesized(string key, string name) => SystemRow(key, name, Used(inputs[key]), Used(outputs[key]));
 	}
+
+	private static readonly ImmutableSortedDictionary<string, DeviceDto> NoDevices = ImmutableSortedDictionary<string, DeviceDto>.Empty;
 
 	public ImmutableSortedDictionary<string, DeviceDto> Devices { get; }
 	public ImmutableSortedDictionary<string, OutputDto> Outputs { get; }
@@ -396,7 +432,7 @@ public sealed class DevicesModel
 		ProfileJson.Write(_Document with { Devices = null, Outputs = null, Ui = null })
 			.Contains($"\"{id}\"", StringComparison.OrdinalIgnoreCase);
 
-	public DeviceIdentityDto? Identity(string alias, string system) => Devices[alias].Identities?.GetValueOrDefault(system);
+	public DeviceIdentityDto? Identity(string alias, string system) => Devices.GetValueOrDefault(alias)?.Identities?.GetValueOrDefault(system);
 
 	private IEnumerable<uint> FreeSlots()
 	{
@@ -425,17 +461,19 @@ public sealed class DevicesModel
 		{
 			{ Match: null } => NotKnown(),
 			{ Ambiguous: true } => ("Two match", "bad", $"{foundBy} Choose the right one."),
+			{ Current: not null } when _Report.Unreadable.Contains(alias) => (DeviceWaits.CantBeRead, "bad", $"Another program may be holding it. Found by: {foundBy}"),
 			{ Current: not null } => ("Connected", "live", $"Found by: {foundBy}"),
 			_ when identity is null => ("No device", "bad", $"No device was chosen on {SystemName(System)} yet. {foundBy}".TrimEnd()),
 			_ => ("Not found", "bad", foundBy),
 		};
 		var lacks = Lacking(lines, match.Current?.Axes ?? identity?.Axes, match.Current?.ButtonCount ?? identity?.ButtonCount,
 			match.Current?.HatCount ?? identity?.HatCount);
-		return new(DevicesSection.Inputs, PlaceText.DeviceKey(alias), Devices[alias].Name ?? "Not named",
-			(match.Current?.ProductName ?? identity?.ProductName ?? $"Nothing assigned on {SystemName(System)}")
-			+ (LibraryEdits.Differences(_Document, alias).Length is > 0 and var own ? $", {LibraryText.Count(own)}" : null))
+		var product = match.Current?.ProductName ?? identity?.ProductName ?? $"Nothing assigned on {SystemName(System)}";
+		var own = LibraryEdits.Differences(_Document, alias).Length is > 0 and var count ? LibraryText.Count(count) : string.Empty;
+		return new(DevicesSection.Inputs, PlaceText.DeviceKey(alias), Devices[alias].Name ?? "Not named", own.Length == 0 ? product : $"{product}, {own}")
 		{
 			Id = alias,
+			Own = own,
 			Status = status,
 			Tone = tone,
 			StatusTip = tip,
@@ -448,12 +486,46 @@ public sealed class DevicesModel
 		};
 	}
 
-	private static DevicesRow OtherInput(ConnectedDevice device) =>
-		new(DevicesSection.OtherInputs, DevicesChoices.HardwareKey(device), device.ProductName, VendorProduct(device.ProductGuid) ?? string.Empty)
+	/// <summary>The devices of a profile, and the connected ones that it doesn't have, with what the library and the profile say of those.</summary>
+	/// <param name="list">What is connected. Null if nobody knows.</param>
+	public static ImmutableArray<DeviceMatch> Match(ProfileDocument document, DeviceList? list)
+	{
+		var (devices, followed) = (document.Devices ?? NoDevices, document.Followed);
+		return DeviceMatch.Tell(DeviceMatch.Find(devices, list), new()
 		{
-			Status = "Connected",
-			Tone = "live",
+			Document = document,
+			Devices = devices,
+			Ignored = followed is null ? NoDevices : DeviceLibrary.Ignored(followed.Library, followed.Own),
+			Offered = followed is { Library: { } library } ? DeviceLibrary.Offered(library, followed.Own) : NoDevices,
+		}, list);
+	}
+
+	/// <summary>One that the library has goes by its name there.</summary>
+	private DevicesRow OtherInput(DeviceMatch match)
+	{
+		var device = match.Current!;
+		var known = match.Library ?? (match.Ignored is { } ignored && _Document.Followed?.Library?.ContainsKey(ignored) == true ? ignored : null);
+		return new(DevicesSection.OtherInputs, DevicesChoices.HardwareKey(device), (known is null ? null : match.Name) ?? device.ProductName,
+			known is null ? VendorProduct(device.ProductGuid) ?? string.Empty : $"{device.ProductName}, in the library")
+		{
+			Status = match.Ignored is null ? "Connected" : "Ignored",
+			Tone = match.Ignored is null ? "live" : "d",
+			StatusTip = match.Ignored is null ? null : "This profile never listens to it and never offers it.",
 			Current = device,
+			Library = known,
+			Ignored = match.Ignored,
+		};
+	}
+
+	/// <summary>In the profile, but not in the library that it comes from.</summary>
+	private static DevicesRow LostInput(string alias, DeviceDto entry) =>
+		new(DevicesSection.Inputs, PlaceText.DeviceKey(alias), entry.Name ?? alias, "Not in the library")
+		{
+			Id = alias,
+			IsLost = true,
+			Status = "No device",
+			Tone = "bad",
+			StatusTip = LibraryText.AssignLost,
 		};
 
 	private DevicesRow Output(string id, OutputDto output, ImmutableArray<ControlLine> lines)

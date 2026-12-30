@@ -9,9 +9,9 @@
 {
 	<section class="lib-own" id="device-own" aria-label="Only in this profile">
 		<div class="lib-own-head"><b>@LibraryText.Count(lines.Length)</b>
-			<button class="q" id="own-save-all" data-menu="device-save-all" data-action="@($"Save all of {Name} to the library")" title="Every profile that follows the library gets them." @onclick="() => Save(null)">All to the library</button>
+			<span class="lib-own-all"><button class="q" id="own-save-all" data-menu="device-save-all" data-action="@($"Save all of {Name} to the library")" title="Every profile that follows the library gets them." @onclick="() => Save(null)">All to the library</button>
 			<button class="q" id="own-drop-all" data-action="@($"Drop what only this profile has of {Name}")" data-why="@LibraryText.Needed" disabled="@(lines.All(IsNeeded))" title="Drop them and follow the library again. You can undo it."
-			        @onclick="() => Drop(null)">Drop all</button></div>
+			        @onclick="() => Drop(null)">Drop all</button></span></div>
 		@* No keys: the button under the pointer or with the focus is then the one of the next line, once its own line is gone. *@
 		@for (var index = 0; index < lines.Length; index++)
 		{
@@ -20,10 +20,13 @@
 			var (theirs, own) = LibraryText.Values(Work.Document, line);
 			var (saveId, dropId) = ($"own-save-{index}", $"own-drop-{index}");
 			<div class="lib-own-line" data-thing="@line.Thing">
-				<span class="lib-own-text"><span>@title</span> <span class="d small">@if (theirs is not null)
+				<span class="lib-own-text"><span>@title:</span> <span class="d small">@if (theirs is not null)
 					{
 						<s title="In the library">@theirs</s>@:&#32;
-					}<span class="lib-own-value">@own</span></span></span>
+					}@* The arrow stays with the new value, also where that begins a line. *@<span class="lib-own-value">@if (theirs is not null)
+					{
+						<span class="d">→&#32;</span>
+					}@own</span></span></span>
 				@if (!line.IsSame)
 				{
 					<button class="q" id="@saveId" data-action="@($"{title}: save to the library")" title="Save this one to the library." @onclick="() => Save(at, line.Thing)">To the library</button>

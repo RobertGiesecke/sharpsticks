@@ -29,6 +29,9 @@ public sealed record RouteRowView
 	public required string Device { get; init; }
 	public required string Output { get; init; }
 
+	/// <summary><see cref="Output"/> says that there is none yet.</summary>
+	public bool LacksOutput { get; init; }
+
 	/// <summary>The end of <see cref="Output"/> that counts the other outputs, such as " +1". Null for a route with one.</summary>
 	public string? OutputMore { get; init; }
 
@@ -139,6 +142,7 @@ public sealed class RouteRowsBuilder
 			Input = row.Line.Input.Name,
 			Device = row.Line.Input.Group,
 			Output = row.Block is null ? Output(text, row.Line) : "Blocked",
+			LacksOutput = row.Block is null && route.SendsNothing() && (route is not ZonesRouteDto zones || ZoneLinks.Count(document, zones) == 0),
 			OutputMore = row.Block is null && text.Outputs(route) is [_, _, ..] several ? More(several) : null,
 			OutputAlso = row.Block is null ? text.Also(route) : null,
 			InputEnd = row.Line.Input,
@@ -212,7 +216,10 @@ public sealed class RouteRowsBuilder
 		_ => RouteModifier.Shape(document, modifier),
 	};
 
-	private static string Range(ZoneDto zone) => $"{(zone.Inverted == true ? "outside " : null)}{Number(zone.Min)} to {Number(zone.Max)}";
+	private static string Range(ZoneDto zone) => $"{(zone.Inverted == true ? "outside " : null)}{Edges(zone.Min, zone.Max)}";
+
+	/// <summary>The edges of a zone, as all lists write them.</summary>
+	public static string Edges(double min, double max) => $"{Number(min)} to {Number(max)}";
 
 	private static string Number(double value) => value.ToString("0.###", CultureInfo.InvariantCulture).Replace('-', '−');
 

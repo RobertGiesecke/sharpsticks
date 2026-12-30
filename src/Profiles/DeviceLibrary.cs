@@ -540,6 +540,39 @@ public static class DeviceLibrary
 		return (profile with { Devices = saved.Own }, saved.Library, id);
 	}
 
+	/// <summary>
+	/// "Assign to another device" for one that the library doesn't have (<see cref="Missing"/>). It becomes one of the library
+	/// that isn't in the profile, or, with hardware that the library doesn't know, one that is only in the profile. Its routes
+	/// go along, and so does what the profile has itself.
+	/// </summary>
+	/// <param name="profile">As it is stored.</param>
+	/// <param name="alias">The id of the missing one.</param>
+	/// <param name="twin">The device of the library. Null for other hardware.</param>
+	/// <param name="system">The operating system that the hardware is for.</param>
+	/// <param name="hardware">Only without a twin.</param>
+	/// <param name="kinds">See <see cref="DeviceFileJoin.Rewrite"/>.</param>
+	/// <returns>The id that it has now. The same profile if it isn't missing.</returns>
+	public static (ProfileDocument Profile, string Alias) Assign(ProfileDocument profile, ImmutableSortedDictionary<string, DeviceDto> library, string alias, string? twin,
+		string system, DeviceIdentityDto? hardware, CustomKinds? kinds = null)
+	{
+		if (Entry(profile.Devices, alias) is not { } entry || !IsMissing(library, alias, entry)
+		    || twin is not null && (Key(library, twin) is null || Entry(profile.Devices, twin) is { Ignored: false }))
+		{
+			return (profile, alias);
+		}
+
+		var own = Without(library, profile.Devices, alias);
+		if (twin is null)
+		{
+			var identities = hardware is null ? null : ImmutableSortedDictionary<string, DeviceIdentityDto>.Empty.Add(system, hardware);
+			return (profile with { Devices = own.SetItem(alias, Plain(entry) with { From = DeviceOrigin.Profile, Name = entry.Name ?? hardware?.ProductName, Identities = identities }) }, alias);
+		}
+
+		// The library knows its hardware. What the profile has removed is about the library of another PC.
+		own = Without(library, own, twin).SetItem(twin, entry with { Identities = null, Removed = null });
+		return (DeviceFileJoin.Rewrite(profile with { Devices = own }, new Dictionary<string, string> { [alias] = twin }, kinds), twin);
+	}
+
 	/// <summary>The profile has a copy of the devices in effect and follows no library anymore.</summary>
 	public static ProfileDocument Leave(ProfileDocument profile, ImmutableSortedDictionary<string, DeviceDto>? library)
 	{
@@ -576,6 +609,20 @@ public static class DeviceLibrary
 		: devices.Values.Any(static device => device.Ignored) ? devices.RemoveRange(devices.Where(static device => device.Value.Ignored).Select(static device => device.Key))
 		: devices;
 
+	/// <summary>The devices with the ignored ones of another state, except for those whose ids are taken by now.</summary>
+	internal static ImmutableSortedDictionary<string, DeviceDto>? WithIgnoredOf(ImmutableSortedDictionary<string, DeviceDto>? devices, ImmutableSortedDictionary<string, DeviceDto>? own)
+	{
+		foreach (var (alias, entry) in own ?? None)
+		{
+			if (entry.Ignored && Entry(devices, alias) is null)
+			{
+				devices = (devices ?? None).SetItem(alias, entry);
+			}
+		}
+
+		return devices;
+	}
+
 	// ---- Changes of the library ------------------------------------------------------------------
 
 	/// <summary>What was done to the library, thing by thing.</summary>
@@ -609,6 +656,45 @@ public static class DeviceLibrary
 		}
 
 		return result.ToImmutable();
+	}
+
+	/// <summary>What of a changed library has got into another state of it, on top of what both come from.</summary>
+	/// <param name="library">The state that may have the changes, among others.</param>
+	/// <param name="known">What both come from.</param>
+	/// <param name="changed">The state with the changes.</param>
+	public static ImmutableSortedDictionary<string, DeviceDto> Taken(
+		ImmutableSortedDictionary<string, DeviceDto> library, ImmutableSortedDictionary<string, DeviceDto> known, ImmutableSortedDictionary<string, DeviceDto> changed)
+	{
+		var result = known;
+		foreach (var alias in known.Keys.Union(changed.Keys))
+		{
+			var (old, now, there) = (known.GetValueOrDefault(alias), changed.GetValueOrDefault(alias), library.GetValueOrDefault(alias));
+			if (ReferenceEquals(old, now))
+			{
+				continue;
+			}
+
+			if (now is null)
+			{
+				result = there is null ? result.Remove(alias) : result;
+			}
+			else if (there is null)
+			{
+				// Somebody has removed it since, or it never got there.
+			}
+			else if (old is null)
+			{
+				result = DeviceThings.IsSame(string.Empty, Text(now), Text(there)) ? result.SetItem(alias, now) : result;
+			}
+			else
+			{
+				var (was, wanted, has) = (DeviceThings.Of(old), DeviceThings.Of(now), DeviceThings.Of(there));
+				result = Put(result, alias, wanted, [..was.ChangedIn(wanted).Where(path => DeviceThings.IsSame(path, wanted.Get(path), has.Get(path)))],
+					hasOrder: !was.HasSameOrder(wanted) && has.HasSameOrder(wanted));
+			}
+		}
+
+		return result;
 	}
 
 	/// <summary>
@@ -702,17 +788,13 @@ public static class DeviceLibrary
 		return (library, left.ToImmutable());
 	}
 
-	/// <summary>
-	/// How many routes of a profile read an axis that rests elsewhere after a change of the library. What the profile sets
-	/// itself hides the change, so this is about the devices in effect.
-	/// </summary>
-	public static int RoutesThatBehaveDifferently(ProfileDocument profile, ImmutableSortedDictionary<string, DeviceDto> before, ImmutableSortedDictionary<string, DeviceDto> after)
+	/// <summary>The axes with another neutral position than before, of devices that are in both.</summary>
+	internal static HashSet<(string Device, Axis Axis)> AxesThatRestElsewhere(ImmutableSortedDictionary<string, DeviceDto> before, ImmutableSortedDictionary<string, DeviceDto> after)
 	{
-		var (old, now) = (Whole(before, profile.Devices), Whole(after, profile.Devices));
 		var moved = new HashSet<(string Device, Axis Axis)>();
-		foreach (var (alias, device) in now)
+		foreach (var (alias, device) in after)
 		{
-			if (old.GetValueOrDefault(alias) is not { } was || ReferenceEquals(was, device))
+			if (before.GetValueOrDefault(alias) is not { } was || ReferenceEquals(was, device))
 			{
 				continue;
 			}
@@ -726,6 +808,33 @@ public static class DeviceLibrary
 			}
 		}
 
+		return moved;
+	}
+
+	/// <summary>
+	/// What a profile has from the library, as a short text that is another one if something of it changes. It is kept with a
+	/// version, because the library isn't part of that. When a device was seen last doesn't count, and neither does what the
+	/// profile has itself.
+	/// </summary>
+	/// <param name="profile">As it is stored.</param>
+	public static string Stamp(ProfileDocument profile, ImmutableSortedDictionary<string, DeviceDto> library)
+	{
+		var own = WithEntries(profile, library).Devices;
+		var devices = Whole(library, own).Where(device => Follows(library, own, device.Key)).ToImmutableSortedDictionary(static device => device.Key, static device => device.Value with
+		{
+			Identities = device.Value.Identities?.ToImmutableSortedDictionary(static identity => identity.Key, static identity => identity.Value with { LastSeen = null }),
+		});
+		var text = ProfileJson.Write(new DeviceFileDocument { FormatVersion = ProfileDocument.CurrentFormatVersion, FileKind = DeviceFileDocument.DevicesFileKind, Devices = devices });
+		return Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(text)))[..16];
+	}
+
+	/// <summary>
+	/// How many routes of a profile read an axis that rests elsewhere after a change of the library. What the profile sets
+	/// itself hides the change, so this is about the devices in effect.
+	/// </summary>
+	public static int RoutesThatBehaveDifferently(ProfileDocument profile, ImmutableSortedDictionary<string, DeviceDto> before, ImmutableSortedDictionary<string, DeviceDto> after)
+	{
+		var moved = AxesThatRestElsewhere(Whole(before, profile.Devices), Whole(after, profile.Devices));
 		if (moved.Count == 0)
 		{
 			return 0;

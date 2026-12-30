@@ -1013,6 +1013,11 @@ public sealed partial class EditorSession(IProfileStore store, Func<string> toke
 				json.WriteRawValue(ProfileJson.Write(new DeviceFileDocument { FormatVersion = ProfileDocument.CurrentFormatVersion, FileKind = DeviceFileDocument.DevicesFileKind, Devices = devices }));
 			}
 
+			if (info?.Library is { } library)
+			{
+				json.WriteString("library", library);
+			}
+
 			json.WritePropertyName("document");
 			json.WriteRawValue(ProfileJson.Write(document));
 			WriteProblems(json, Check(document));

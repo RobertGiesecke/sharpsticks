@@ -21,14 +21,14 @@ public sealed class InputGroupPageTests
 	}
 
 	[Fact]
-	public async Task AnAxis_CanOnlyBePartOfAThumbstick_AndTheButtonSaysSo()
+	public async Task AnAxis_CanOnlyBePartOfAStick_AndTheButtonSaysSo()
 	{
 		await using var page = await OpenAsync("Rx");
 
 		var join = page.One("#input-join");
-		Assert.Equal(("Part of a thumbstick…", "control-group"), (join.Text, join["data-menu"]));
-		Assert.Equal("Say that this axis is one direction of a small stick with several inputs: sideways, or up and down.", join["title"]);
-		Assert.Equal(["New thumbstick, sideways", "New thumbstick, up and down"], await PartsAsync(page));
+		Assert.Equal(("Part of a stick…", "control-group"), (join.Text, join["data-menu"]));
+		Assert.Equal("Say that this axis is one direction of a stick, or its twist.", join["title"]);
+		Assert.Equal(["New stick, X", "New stick, Y", "New stick, twist"], await PartsAsync(page));
 	}
 
 	[Fact]
@@ -39,6 +39,6 @@ public sealed class InputGroupPageTests
 		Assert.Equal("Part of a hat, trigger or wheel…", page.Text("#input-join"));
 		var parts = await PartsAsync(page);
 		Assert.All(Enum.GetValues<DeviceGroupKind>(), kind => Assert.Contains(parts, part => part.StartsWith($"New {GroupParts.KindName(kind).ToLowerInvariant()}, ", StringComparison.Ordinal)));
-		Assert.Contains("New thumbstick, press", parts);
+		Assert.True(Array.IndexOf(parts, "New stick, press") > Array.IndexOf(parts, "New hat switch, up right"));
 	}
 }

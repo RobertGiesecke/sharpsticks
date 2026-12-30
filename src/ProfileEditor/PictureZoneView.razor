@@ -1,11 +1,11 @@
 @* One zone of a device picture: a link to its control that lights up while the control is used. While zones are edited it is what gets dragged. *@
 @inherits LivePart
-<a class="pz @(Zone.Shape == PictureZoneShape.Ellipse ? "round" : null) @(IsAxis ? "axis" : null) @(IsWholeHat ? "hat" : null) @(SignBox == 0.0 ? "no-sign" : null) @(Signs is null ? null : "whole") @(IsSelected ? "sel" : null) @(IsCurrent ? "cur" : null) @(_Level > 0.0 ? "lit" : null) @(Zone.IsAssigned ? null : "free")"
+<a class="pz @(Zone.Shape == PictureZoneShape.Ellipse ? "round" : null) @(IsAxis ? "axis" : null) @(IsWholeHat ? "hat" : null) @(SignBox == 0.0 ? "no-sign" : null) @(IsHollow ? "hollow" : null) @(Stack.HasOthers ? "under" : null) @(Signs is null ? null : "whole") @(IsSelected ? "sel" : null) @(IsCurrent ? "cur" : null) @(_Level > 0.0 ? "lit" : null) @(Zone.IsAssigned ? null : "free")"
    id="@Id" href="@Href" draggable="false" tabindex="0" data-zone="@Zone.Id" data-menu-of="zone" @oncontextmenu="() => OnMenu.InvokeAsync()" data-control="@Origin" data-hat="@(IsWholeHat ? Zone.Hat : null)" data-action="" style="@Style" aria-label="@Label"
    title="@(IsEditing ? "Drag to move it, or its corner to resize it. Arrow keys move it, with Shift they resize it. (Delete removes it, Enter assigns a control)" : null)"
    @attributes="_Events" @onclick="args => OnPick.InvokeAsync(args)" @ondblclick="() => OnOpen.InvokeAsync()"
    @onpointerdown="args => OnDown.InvokeAsync((args, ZonePart.Zone))" @onpointerdown:stopPropagation="true">
-	@if (IsAxis && _Level > 0.0)
+	@if (IsAxis && _Level > 0.0 && !IsHollow)
 	{
 		<i class="pz-level" style="@($"opacity:{_Level.ToString("0.##", CultureInfo.InvariantCulture)}")"></i>
 	}
@@ -24,7 +24,7 @@
 	}
 	@if (Placed.HasLine)
 	{
-		<svg class="pz-line @(Placed.IsShown ? "shown" : null) @(Placed.IsLineOfSeveral ? "several" : null)" aria-hidden="true"><path class="out" d="@Line(Placed.From, Placed.Edge)"/><path class="under" d="@Line(Placed.Edge, Placed.To)"/><path d="@Line(Placed.Edge, Placed.To)"/></svg>
+		<svg class="pz-line @(Placed.IsShown ? "shown" : null) @(Placed.IsLineOfSeveral ? "several" : null)" aria-hidden="true"><path class="out" d="@Line(Placed.From, Placed.Edge)"/><path class="under" d="@OnPicture"/><path d="@OnPicture"/></svg>
 	}
 	@if (HasLabel)
 	{
@@ -62,6 +62,9 @@
 
 	[Parameter, EditorRequired] public string Id { get; set; } = null!;
 	[Parameter, EditorRequired] public PictureZone Zone { get; set; } = null!;
+
+	/// <summary>Which other zones it is above and below.</summary>
+	[Parameter] public ZoneStack Stack { get; set; }
 
 	/// <summary>The device, as the lists name it.</summary>
 	[Parameter, EditorRequired] public string Group { get; set; } = null!;
@@ -131,7 +134,11 @@
 
 	[Parameter] public EventCallback<KeyboardEventArgs> OnKey { get; set; }
 
+	/// <summary>In pixels. A zone that is wider and higher has no fill, and neither has one with a smaller zone on it: that would hide what the photo shows there.</summary>
+	private const double LargestFilled = 60.0;
+
 	private bool IsAxis => Zone.Axis is not null;
+	private bool IsHollow => Stack.HasOthers || Placed.Zone is { Width: > LargestFilled, Height: > LargestFilled };
 
 	private double SignBox => ZoneSign.BoxIn(Math.Min(Placed.Zone.Width, Placed.Zone.Height), SignsAcross, Signs is null && Part is { Key: "press" });
 	private string SignStyle => string.Create(CultureInfo.InvariantCulture, $"--sign:{SignBox:0.#}px");
@@ -139,7 +146,7 @@
 	private string Label => Out.Length > 0 ? $"{Name}, {Out}{More}" : Name;
 
 	private string Style => string.Create(CultureInfo.InvariantCulture,
-		$"left:{Zone.X * 100.0:0.##}%;top:{Zone.Y * 100.0:0.##}%;width:{Zone.Width * 100.0:0.##}%;height:{Zone.Height * 100.0:0.##}%");
+		$"left:{Zone.X * 100.0:0.##}%;top:{Zone.Y * 100.0:0.##}%;width:{Zone.Width * 100.0:0.##}%;height:{Zone.Height * 100.0:0.##}%{(Stack.Level is { } level ? $";--z:{level}" : null)}");
 
 	// The label belongs to the zone's element, so that pointing at one is pointing at the other. Its place counts from there.
 	private string LabelStyle => StyleOf(Placed.Rect);
@@ -147,6 +154,8 @@
 
 	private string StyleOf(LabelRect rect) => string.Create(CultureInfo.InvariantCulture,
 		$"--x:{rect.X - Placed.Zone.X:0.#}px;--y:{rect.Y - Placed.Zone.Y:0.#}px;width:{rect.Width:0.#}px;height:{rect.Height:0.#}px");
+
+	private string OnPicture => string.Concat(Placed.Pieces.Select(piece => Line(piece.From, piece.To)));
 
 	private string Line((double X, double Y) from, (double X, double Y) to) => string.Create(CultureInfo.InvariantCulture,
 		$"M{from.X - Placed.Zone.X:0.#} {from.Y - Placed.Zone.Y:0.#}L{to.X - Placed.Zone.X:0.#} {to.Y - Placed.Zone.Y:0.#}");

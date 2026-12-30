@@ -16,7 +16,7 @@ public sealed class VersionsView
 	/// <summary>A drag changes the profile all the time. The numbers in the list follow when it rests.</summary>
 	private static readonly TimeSpan _CountDelay = TimeSpan.FromMilliseconds(300);
 
-	/// <summary>For the moment until the counting starts.</summary>
+	/// <summary>For the moment until the counting starts, and the pauses in it.</summary>
 	public TimeProvider Clock { get; set; } = TimeProvider.System;
 
 	private static readonly ConditionalWeakTable<Workspace, VersionsView> Views = [];
@@ -490,7 +490,7 @@ public sealed class VersionsView
 				}
 
 				// Lets the browser draw and take keys in between. A page has only one thread.
-				await Task.Delay(1, cancellation);
+				await Task.Delay(TimeSpan.FromMilliseconds(1), Clock, cancellation);
 				_ToNow[version.Id] = VersionChanges.Keys(document, now).Count;
 				if (Before(version) is { } before && !_Changed.ContainsKey((version.Id, before.Id)) && await AskAsync(host, before) is { } former)
 				{
@@ -509,7 +509,7 @@ public sealed class VersionsView
 				}
 
 				var state = await AskStateAsync(host, branch.Id);
-				await Task.Delay(1, cancellation);
+				await Task.Delay(TimeSpan.FromMilliseconds(1), Clock, cancellation);
 				if (state is not null)
 				{
 					_NotHere[branch.Id] = BranchMerge.Compare(_Work, state).Length;

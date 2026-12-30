@@ -235,10 +235,19 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		for (var index = 0; index < _Controls.Length; index++)
 		{
 			var control = _Controls[index];
-			trace.RecordControl(index, SampleControl(control, _ControlBindings[index]),
-				//TODO: a hat that was pushed and let go between two frames someone looks at is missed. A press count can't say which direction it was.
-				isButton: control.Kind is not (RuntimeControlKind.Axis or RuntimeControlKind.MouseAxis or RuntimeControlKind.ComputedAxis
-					or RuntimeControlKind.Hat));
+			var sample = SampleControl(control, _ControlBindings[index]);
+			switch (control.Kind)
+			{
+				case RuntimeControlKind.Axis or RuntimeControlKind.MouseAxis or RuntimeControlKind.ComputedAxis:
+					trace.RecordAxis(index, sample);
+					break;
+				case RuntimeControlKind.Hat:
+					trace.RecordHat(index, sample);
+					break;
+				default:
+					trace.RecordButton(index, sample);
+					break;
+			}
 		}
 	}
 

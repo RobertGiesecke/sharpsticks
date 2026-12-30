@@ -89,6 +89,23 @@ public sealed class ProfileBranchTests : IDisposable
 		Assert.Equal(_Original, _Store.ReadVersion("test", StoredVersion.Parse(list.Versions[start].Parent!)!));
 	}
 
+	/// <summary>Its state is a kept version, and the shared devices are beside the profile.</summary>
+	[Fact]
+	public void BranchThatIsWatched_HasTheDevicesOfTheProfile()
+	{
+		File.WriteAllText(Path.Combine(_Folder, "devices.json"), """{ "formatVersion": 1, "fileKind": "devices", "devices": { "stick": { "name": "Shared stick" } } }""");
+		var document = ProfileJson.Parse(Named("On the branch"));
+		var branch = _Store.CreateBranch("test", Main, "Other", ProfileJson.Write(document with { DeviceFile = "devices.json", Devices = null }));
+
+		var found = _Store.FindWatched(WatchKey.Of("test", branch))!;
+
+		var loaded = LoadedProfile.Load(found.Path, found.DeviceFolder);
+		Assert.Equal(("On the branch", "Shared stick"), (loaded.Document.Name, loaded.Devices["stick"].Name));
+		Assert.Equal(_Store.Find("test"), _Store.FindWatched("test"));
+		Assert.Equal(_Store.Find("test"), _Store.FindWatched(WatchKey.Of("test", Main)));
+		Assert.Null(_Store.FindWatched(WatchKey.Of("test", "b-gone")));
+	}
+
 	[Fact]
 	public void Create_FromAVersion_StartsWithThatOneItself()
 	{
@@ -316,6 +333,26 @@ public sealed class ProfileBranchTests : IDisposable
 
 		isOver.Cancel();
 		await saving;
+	}
+
+	/// <summary>A save on a busy PC can take longer than the reading waits.</summary>
+	[Fact]
+	public void AFileThatIsInUse_IsListedAsItWas()
+	{
+		var file = Directory.GetFiles(_Folder, "*.json").Single();
+		var catalog = new ProfileCatalog(_Folder);
+		var before = Assert.Single(catalog.Read());
+		using (new FileStream(file, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+		{
+			Assert.Equal(before, Assert.Single(catalog.Read()));
+			// Nothing is known of it here.
+			Assert.False(Assert.Single(new ProfileCatalog(_Folder).Read()).IsReadable);
+		}
+
+		File.WriteAllText(file, "{");
+		Assert.False(Assert.Single(catalog.Read()).IsReadable);
+		File.Delete(file);
+		Assert.Empty(catalog.Read());
 	}
 
 	private static ImmutableArray<PackageDto> Globals(string version) => [new() { Id = "My.Extension", Version = version, Global = true }];

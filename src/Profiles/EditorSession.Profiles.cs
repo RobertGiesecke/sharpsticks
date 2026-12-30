@@ -34,7 +34,7 @@ public sealed record ScriptLineChange
 {
 	public required string Old { get; init; }
 
-	/// <summary>The line that is added after it. Null if another line names the same package already.</summary>
+	/// <summary>What is added after it, mostly one line. Null if another line names the same package already.</summary>
 	public string? New { get; init; }
 }
 
@@ -180,7 +180,7 @@ public sealed partial class EditorSession
 		}
 
 		var profile = LoadedProfile.FromDocument(ProfileJson.Parse(element.GetRawText()), store.ReadDeviceFile);
-		var script = ProfileScript.Export(profile, Services.Builds?.Get(profile).Kinds);
+		var script = ProfileScript.Export(profile, Services.Builds?.Get(profile).Kinds, folderOf: Services.PackageFolder);
 		return Reply(id, json =>
 		{
 			json.WriteString("file", ProfileScript.FileName(profile));
@@ -353,7 +353,7 @@ public sealed partial class EditorSession
 		}
 		catch (ProfileException exception)
 		{
-			result = Failed(exception.Problems is [var first, ..] ? first.Code : "script.failed", exception.Message, (exception as OldScriptException)?.Update);
+			result = Failed(exception.Problems is [var first, ..] ? first.Code : "script.failed", exception.Reason, (exception as OldScriptException)?.Update);
 		}
 		// The page waits for an answer, so there has to be one whatever went wrong.
 		catch (Exception exception)

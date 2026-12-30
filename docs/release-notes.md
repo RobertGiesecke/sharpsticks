@@ -10,6 +10,7 @@ Scripts that use the packages normally need no changes in their code. A few thin
 - When the layer changes, an axis is centered only if the new layer doesn't drive it. It used to jump to the center first.
 - `SharpSticks.Config` no longer brings the packages for your platform with it. If you reference only `SharpSticks.Config`, add `SharpSticks.PlatformDefaults`.
 - Layers that activate each other forever, and a key that holds itself down, are now errors when the setup is built.
+- While a macro runs, up to 16 further presses of its button wait for their turn. More are dropped, each with its release. There was no limit before.
 - A macro step that returned `RunAgainNextFrame` waited for the next input. It now runs in the next frame.
 - When a device is unplugged while the script runs, its buttons are released and its axes go to their neutral position. The script goes on when the device is back. `SuperviseDevices = false` turns off the watching for returning devices.
 - An axis, button or hat that a connected device doesn't have counts as let go too, as on an unplugged device: the axis is at its neutral position. On Windows such an axis used to be read as pushed all the way to one end, so its route held the output there.

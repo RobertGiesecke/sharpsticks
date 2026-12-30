@@ -5,7 +5,10 @@
 .ss .gr-group { border-top: 1px solid var(--line); }
 .ss .row.gr-row { grid-template-columns: minmax(0, 1fr) auto; border: 0; padding: 0 6px; min-height: 26px; }
 .ss .gr-row b { font-weight: 600; }
-.ss .gr-signs { display: flex; align-items: center; gap: 4px; }
+.ss .gr-signs { display: flex; align-items: center; margin-right: -2px; }
+/* No gaps, so that the pointer goes from one symbol to the next without leaving their cards, and as high as the row. */
+.ss .gr-part-sign { padding: 6px 2px; }
+.ss .gr-part-sign:hover { color: var(--tx); }
 .ss .part-sign { display: block; flex: none; min-width: 14px; text-align: center; line-height: 14px; }
 .ss .gr-open { padding: 6px 6px 8px; display: flex; flex-direction: column; gap: 6px; container-type: inline-size; }
 .ss .gr-fields { display: grid; grid-template-columns: 52px minmax(0, 1fr) auto minmax(0, 1fr); gap: 6px 8px; align-items: center; }

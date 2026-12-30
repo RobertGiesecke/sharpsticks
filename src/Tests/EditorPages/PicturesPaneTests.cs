@@ -137,6 +137,51 @@ public sealed class PicturesPaneTests
 	}
 
 	[Fact]
+	public async Task ThePlaceOfALabel_IsInTheProfile_AndOneUndoBringsItBack()
+	{
+		await using var page = await EditAsync("z4");
+		Assert.Equal((1.1, 0.6), Stored());
+
+		foreach (var button in (string[])["#zone-label-free", "#labels-arrange"])
+		{
+			await page.ClickAsync(button);
+			await page.UntilAsync(() => Stored() == (null, null));
+			await page.ClickAsync("#undo");
+			await page.UntilAsync(() => Stored() == (1.1, 0.6));
+		}
+
+		(double?, double?) Stored()
+		{
+			var zone = DevicePictures.Of(page.Host.Stored("flight").Devices!["left"])[0].Zones.Single(static zone => zone.Id == "z4");
+			return (zone.LabelX, zone.LabelY);
+		}
+	}
+
+	[Fact]
+	public async Task WhichLabelsAreShown_IsRememberedOnThisPc_AndNotInTheProfile()
+	{
+		await using var page = await OpenAsync();
+		var stored = page.Host.Store.Read("flight");
+		Assert.Equal(4, Shown().Length);
+
+		// Also a label that was moved is only there with a route.
+		await page.ClickAsync("#pic-edit");
+		await page.ChooseAsync("#labels-shown", "With a route");
+		Assert.NotEmpty(Shown());
+		Assert.True(Shown().Length < 4);
+		Assert.DoesNotContain(Shown(), static text => text.Contains("No route", StringComparison.Ordinal));
+
+		await page.ChooseAsync("#labels-shown", "When pointed at");
+		Assert.Empty(Shown());
+		await page.ReloadAsync();
+		await page.UntilAsync(() => page.Has(Zone("z1")));
+		Assert.Empty(Shown());
+		Assert.Equal(stored, page.Host.Store.Read("flight"));
+
+		string[] Shown() => [..page.All(".pz-label.shown").Select(static label => label.Text)];
+	}
+
+	[Fact]
 	public async Task TheToolsOfAZone_ChangeIt()
 	{
 		await using var page = await EditAsync("z2");

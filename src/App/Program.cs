@@ -30,7 +30,9 @@ internal static class Program
 			case ["run", var path]:
 				return await RunAsync(path);
 			case ["run", var path, RunnerCommand.SupervisedOption, RunnerCommand.WatchOption]:
-				return ProfileRunner.Run(path, SupervisedRunnerHost.OnConsole(), isWatch: true);
+				return ProfileRunner.Watch(path, null, SupervisedRunnerHost.OnConsole());
+			case ["run", var path, RunnerCommand.SupervisedOption, RunnerCommand.WatchOption, var deviceFolder]:
+				return ProfileRunner.Watch(path, deviceFolder, SupervisedRunnerHost.OnConsole());
 			case ["run", var path, RunnerCommand.SupervisedOption, .. var options] when RunSteering.FromOptions(options) is { } steering:
 				return ProfileRunner.Run(path, SupervisedRunnerHost.OnConsole(steering));
 			case ["check", var path]:
@@ -160,7 +162,8 @@ internal static class Program
 			Status = automation is null ? run : automation,
 			Programs = automation,
 			Running = run is null ? null : plugs,
-			Scripts = ScriptImport.Create(),
+			Scripts = ScriptImport.Create(feed),
+			PackageFolder = CustomCommand.Packages().FolderOf,
 			Custom = simulatedBuilds is null ? custom : simulatedBuilds.Code,
 			Builds = simulatedBuilds is null ? builds : simulatedBuilds,
 			Feed = simulatedBuilds is null ? feed : simulatedBuilds,
@@ -261,7 +264,7 @@ internal static class Program
 		using var simulatedListener = SimulatedListener.FromEnvironment();
 		using var listener = ListenProcess.Of(executable);
 		var telemetry = new TelemetryHub(store.Revision);
-		supervisor.ReportTo(telemetry, store.Find);
+		supervisor.ReportTo(telemetry, store.FindWatched);
 		using var programs = SimulatedPrograms.FromEnvironment()
 		                     // The same watcher that a profile uses for a program as a button. It touches no device.
 		                     ?? (IProgramWatch)new HostProgramWatch(PlatformDefaultInputDevice.Factory.HostInput);
@@ -290,7 +293,8 @@ internal static class Program
 			Status = automation,
 			Programs = automation,
 			Running = supervisor,
-			Scripts = ScriptImport.Create(),
+			Scripts = ScriptImport.Create(feed),
+			PackageFolder = CustomCommand.Packages().FolderOf,
 			Custom = custom,
 			Builds = builds,
 			Feed = feed,

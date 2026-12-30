@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Net;
 using System.Text.Json;
 using SharpSticks.Profiles;
 
@@ -15,6 +16,7 @@ internal sealed class NuGetFeed(HttpMessageHandler? handler = null) : IPackageFe
 
 	private const string Index = "https://api.nuget.org/v3/index.json";
 	private const string SearchService = "SearchQueryService";
+	private const string VersionsService = "PackageBaseAddress";
 	private const int MaxFound = 30;
 	private const int MaxVersions = 50;
 	private const int MaxText = 300;
@@ -22,6 +24,7 @@ internal sealed class NuGetFeed(HttpMessageHandler? handler = null) : IPackageFe
 	private readonly Lock _Gate = new();
 	private HttpClient? _Client;
 	private string? _Search;
+	private string? _Versions;
 
 	public async Task<ImmutableArray<FoundPackage>> SearchAsync(string text, CancellationToken cancellation)
 	{
@@ -33,6 +36,42 @@ internal sealed class NuGetFeed(HttpMessageHandler? handler = null) : IPackageFe
 		: (await AskAsync($"packageid:{id}", 1, cancellation).ConfigureAwait(false)).Select(static found => found.Package)
 			.FirstOrDefault(package => string.Equals(package.Id, id, StringComparison.OrdinalIgnoreCase));
 
+	/// <summary>Whether a build could download this version. Unlike the search, this also knows previews.</summary>
+	/// <exception cref="ProfileException">nuget.org doesn't answer.</exception>
+	public async Task<bool> HasVersionAsync(string id, string version, CancellationToken cancellation)
+	{
+		if (!PackageVersion.IsId(id))
+		{
+			return false;
+		}
+
+		try
+		{
+			var service = _Versions ??= await FindServiceAsync(VersionsService, cancellation).ConfigureAwait(false);
+			using var answer = await GetAsync($"{service.TrimEnd('/')}/{id.ToLowerInvariant()}/index.json", cancellation).ConfigureAwait(false);
+			return Texts(answer.RootElement, "versions").Contains(version, StringComparer.OrdinalIgnoreCase);
+		}
+		catch (HttpRequestException exception) when (exception.StatusCode == HttpStatusCode.NotFound && _Versions is not null)
+		{
+			// There is no such package.
+			return false;
+		}
+		catch (Exception exception) when (IsUnavailable(exception, cancellation))
+		{
+			_Versions = null;
+			throw Unavailable(exception);
+		}
+	}
+
+	private static bool IsUnavailable(Exception exception, CancellationToken cancellation) => !cancellation.IsCancellationRequested
+		&& exception is HttpRequestException or OperationCanceledException or JsonException or KeyNotFoundException or InvalidOperationException;
+
+	private static ProfileException Unavailable(Exception exception) => new(new ProfileProblem
+	{
+		Severity = ProblemSeverity.Error, Code = "feed.unavailable", Path = string.Empty,
+		Message = exception is OperationCanceledException ? "nuget.org doesn’t answer." : $"nuget.org can’t be searched: {exception.Message}",
+	});
+
 	/// <summary>Without what the search would take for one of its commands, such as "owner:".</summary>
 	private static string Plain(string text) => string.Join(' ', text.Replace(':', ' ').Replace('"', ' ').Split(' ', StringSplitOptions.RemoveEmptyEntries));
 
@@ -40,7 +79,7 @@ internal sealed class NuGetFeed(HttpMessageHandler? handler = null) : IPackageFe
 	{
 		try
 		{
-			var search = _Search ??= await FindSearchAsync(cancellation).ConfigureAwait(false);
+			var search = _Search ??= await FindServiceAsync(SearchService, cancellation).ConfigureAwait(false);
 			using var answer = await GetAsync($"{search}?q={Uri.EscapeDataString(query)}&take={take}&prerelease=false&semVerLevel=2.0.0", cancellation).ConfigureAwait(false);
 			var found = new List<(FoundPackage, bool)>();
 			foreach (var item in answer.RootElement.GetProperty("data").EnumerateArray())
@@ -53,33 +92,28 @@ internal sealed class NuGetFeed(HttpMessageHandler? handler = null) : IPackageFe
 
 			return found;
 		}
-		catch (Exception exception) when (!cancellation.IsCancellationRequested
-		                                  && exception is HttpRequestException or OperationCanceledException or JsonException or KeyNotFoundException or InvalidOperationException)
+		catch (Exception exception) when (IsUnavailable(exception, cancellation))
 		{
 			// Perhaps the service has moved.
 			_Search = null;
-			throw new ProfileException(new ProfileProblem
-			{
-				Severity = ProblemSeverity.Error, Code = "feed.unavailable", Path = string.Empty,
-				Message = exception is OperationCanceledException ? "nuget.org doesn’t answer." : $"nuget.org can’t be searched: {exception.Message}",
-			});
+			throw Unavailable(exception);
 		}
 	}
 
-	/// <summary>The address of the search is in an index, and can change.</summary>
-	private async Task<string> FindSearchAsync(CancellationToken cancellation)
+	/// <summary>The addresses of the services are in an index, and can change.</summary>
+	private async Task<string> FindServiceAsync(string service, CancellationToken cancellation)
 	{
 		using var index = await GetAsync(Index, cancellation).ConfigureAwait(false);
 		foreach (var resource in index.RootElement.GetProperty("resources").EnumerateArray())
 		{
-			if (Texts(resource, "@type").Any(static type => type.Split('/')[0] == SearchService)
+			if (Texts(resource, "@type").Any(type => type.Split('/')[0] == service)
 			    && Uri.TryCreate(resource.GetProperty("@id").GetString(), UriKind.Absolute, out var address) && address.Scheme == Uri.UriSchemeHttps)
 			{
 				return address.GetLeftPart(UriPartial.Path);
 			}
 		}
 
-		throw new KeyNotFoundException("It has no search.");
+		throw new KeyNotFoundException($"It has no {service}.");
 	}
 
 	private async Task<JsonDocument> GetAsync(string address, CancellationToken cancellation)

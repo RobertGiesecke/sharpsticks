@@ -1,19 +1,26 @@
-@* Below the axes of a device: which of its buttons are pressed now and where its hats are pushed, or why there are no values. Always one line, so that nothing below moves. *@
+@* Below the axes of a device: which of its buttons are pressed now and where its hats are pushed. Always one line, also until the first values are here, so that nothing below moves. Why there are none is said above the axes. *@
 @inherits LivePart
-<span class="live-device nm @(_IsLit ? "live" : "d")" id="device-pressed" title="@_Text">@_Text</span>
+@if (_Text is not null)
+{
+	<span class="live-device nm @(_IsLit ? "live" : "d")" id="device-pressed" title="@_Text">@_Text</span>
+}
 
 @code {
-	private string _Text = string.Empty;
+	/// <summary>Null if there won't be any values.</summary>
+	private string? _Text = string.Empty;
 	private bool _IsLit;
 	private string _Pressed = string.Empty;
 
 	/// <summary>The id of the device in the profile.</summary>
 	[Parameter, EditorRequired] public string Device { get; set; } = null!;
 
+	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+
 	/// <summary>The controls of the device, for their names.</summary>
 	[Parameter, EditorRequired] public ImmutableArray<ControlLine> Lines { get; set; }
 
 	protected override string Key => ControlsModel.DeviceGroup(Device);
+	protected override string AlsoKey => LiveValues.TroubleKey;
 
 	protected override bool Update()
 	{
@@ -29,8 +36,8 @@
 		_Pressed = pressed.Length > 0 || !_IsLit ? pressed : _Pressed;
 		_Text = available switch
 		{
-			null => "No live values.",
-			false => "Not connected, so there are no live values.",
+			not true when LiveTrouble.Of(Values, Work, Device) is not null || DevicesView.Of(Work).StateOf(Device) is DeviceState.Missing or DeviceState.Unclear => null,
+			not true => string.Empty,
 			_ => $"Pressed: {(_Pressed.Length > 0 ? _Pressed : "none")}",
 		};
 		return (_Text, _IsLit) != before;

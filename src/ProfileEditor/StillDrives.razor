@@ -1,0 +1,42 @@
+@* For zones without any output: the inherited routes that go on until they have one. *@
+@if (Until is [var first, ..])
+{
+	<p class="d still-drives" id="still-drives">
+		@if (Until.Length == 1)
+		{
+			var name = new RouteText(Work.Document).Name(first.Line.Route);
+			var place = new Place { Profile = Work.ProfileId, Mode = first.From.Id, Route = first.Line.Route.Id };
+			@Input@(" still drives “")<a class="q" id="still-drives-go" href="@Cards?.Href(place)" draggable="false" data-action="@($"Go to {name} in {Mode(first)}, which these zones don’t replace yet")" title="Go to this route."
+			   @onclick="args => Cards!.FollowAsync(args, () => Cards.GoAsync(new CardStep(place)))">@name</a>@($"” from {Mode(first)}. The first output here replaces that.")
+		}
+		else
+		{
+			@($"{Input} still drives {Several(Until)}. The first output here replaces them.")
+		}
+	</p>
+}
+
+@code {
+	[CascadingParameter] public ControlCards? Cards { get; set; }
+
+	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+
+	/// <summary>From <see cref="ModeRoutes.UntilOutput"/>.</summary>
+	[Parameter, EditorRequired] public ImmutableArray<HiddenRoute> Until { get; set; }
+
+	// Of those that are named to be replaced, which can read something else than the zones.
+	private string Input => string.Join(" and ", Until.Select(static hidden => hidden.Line.Input.Name).Distinct());
+
+	/// <summary>What the first output does, for the picker that it is chosen in. Null if it replaces nothing.</summary>
+	public static string? Note(Workspace work, RouteDto route) => ModeRoutes.UntilOutput(work, route) switch
+	{
+		[] => null,
+		[var only] => $"Replaces “{new RouteText(work.Document).Name(only.Line.Route)}” from {Mode(only)} in this mode.",
+		var several => $"Replaces {Several(several)} in this mode.",
+	};
+
+	private static string Several(ImmutableArray<HiddenRoute> until) =>
+		until.Select(static hidden => hidden.From.Id).Distinct(ProfileIds.Comparer).Count() == 1 ? $"{until.Length} routes from {Mode(until[0])}" : $"{until.Length} inherited routes";
+
+	private static string Mode(HiddenRoute hidden) => RouteRowsBuilder.ModeName(hidden.From);
+}

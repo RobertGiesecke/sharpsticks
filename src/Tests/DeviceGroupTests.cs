@@ -59,6 +59,8 @@ public sealed class DeviceGroupTests
 	[InlineData("""{ "kind": "stages", "parts": { "0": { "button": 2 } } }""", "group.part.unknown", "0")]
 	[InlineData("""{ "kind": "thumbstick", "parts": { "x": { "button": 2 } } }""", "group.part.kind", "x")]
 	[InlineData("""{ "kind": "thumbstick", "parts": { "press": { "axis": "x" } } }""", "group.part.kind", "press")]
+	[InlineData("""{ "kind": "thumbstick", "parts": { "twist": { "button": 3 } } }""", "group.part.kind", "twist")]
+	[InlineData("""{ "kind": "wheel", "parts": { "twist": { "axis": "z" } } }""", "group.part.unknown", "twist")]
 	[InlineData("""{ "kind": "hat", "parts": { "up": { "hat": 1 } } }""", "group.part.kind", "up")]
 	[InlineData("""{ "kind": "hat", "parts": { "up": { "direction": "up" } } }""", "group.part.kind", "up")]
 	[InlineData("""{ "kind": "switch", "parts": { "down": { "button": 1 }, "up": { "button": 1 } } }""", "group.part.duplicate", "up")]
@@ -137,7 +139,7 @@ public sealed class DeviceGroupTests
 		Assert.True(InputNames.IsNamed(device, Button(15)));
 
 		Assert.Equal("Trigger stage 10", InputNames.Name(device, Button(3)));
-		Assert.Equal("Thumbstick up and down", InputNames.Name(device, DeviceInput.Of(Axis.Ry)));
+		Assert.Equal("Thumbstick Y", InputNames.Name(device, DeviceInput.Of(Axis.Ry)));
 
 		// It prefers the device's word.
 		Assert.Equal(("Button 21", "Button 21"), (InputNames.Name(device, Button(21)), InputNames.ReportedAs(device, Button(21))));
@@ -236,7 +238,7 @@ public sealed class DeviceGroupTests
 		var json = Profile(device, routes).Replace("\"productName\": \"Stick\",", "\"productName\": \"Stick\", \"buttonCount\": 8,");
 		var problems = ProfileValidator.Validate(Load(json));
 
-		Assert.Contains(problems, static problem => problem.Code == "source.base.missing" && problem.Message.StartsWith("Thumbstick sideways of 'Right stick' rests at", StringComparison.Ordinal));
+		Assert.Contains(problems, static problem => problem.Code == "source.base.missing" && problem.Message.StartsWith("Thumbstick X of 'Right stick' rests at", StringComparison.Ordinal));
 		Assert.Contains(problems, static problem => problem.Code == "button.missing" && problem.Message.EndsWith("'Thumbstick press' is Button 12.", StringComparison.Ordinal));
 	}
 

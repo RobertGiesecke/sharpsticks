@@ -77,7 +77,7 @@ public static class SearchItems
 	/// <param name="devices">The Devices tab of the profile.</param>
 	public static IEnumerable<SearchItem> Connected(Workspace work, Place devices) =>
 		DevicesView.Of(work).Model.Rows.Where(static row => row.Section == DevicesSection.OtherInputs)
-			.Select(row => new SearchItem(SearchGroup.Devices, row.Name, $"connected, {PickerControls.NotInProfile}") { Place = devices with { Device = row.Key } });
+			.Select(row => new SearchItem(SearchGroup.Devices, row.Name, $"connected, {(row.Ignored is null ? PickerControls.NotInProfile : "ignored by this profile")}") { Place = devices with { Device = row.Key } });
 
 	/// <summary>Everything in the open profile that has a place.</summary>
 	public static List<SearchItem> Of(Workspace work)

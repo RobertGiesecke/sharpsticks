@@ -19,20 +19,34 @@ internal sealed class CustomTypeException(ICustomDto custom, string? setting, Ex
 public static partial class ProfileCompiler
 {
 	/// <summary>
-	/// Makes the object just to have a look at it, to find out whether its code accepts the settings.
-	/// Only for a profile without other errors.
+	/// Makes objects just to have a look at them, to find out whether their code accepts the settings. Only for a profile
+	/// without other errors. One for all of them: it keeps the computed sources, which can read each other in a long row.
 	/// </summary>
-	/// <exception cref="CustomTypeException">It doesn't, or one inside it doesn't.</exception>
-	/// <exception cref="ProfileException">A device is not assigned.</exception>
-	internal static object TryCreate(LoadedProfile profile, ICustomDto custom, CustomKinds customTypes)
+	internal sealed class Trial
 	{
-		var deviceIds = profile.Devices.Keys.Select(static (alias, index) => (alias, index))
-			.ToDictionary(static device => device.alias, static device => device.index);
-		return new Compiler(profile, deviceIds, customTypes).ToCustom(custom);
+		private readonly Compiler _Compiler;
+
+		public Trial(LoadedProfile profile, CustomKinds customTypes)
+		{
+			var deviceIds = profile.Devices.Keys.Select(static (alias, index) => (alias, index))
+				.ToDictionary(static device => device.alias, static device => device.index);
+			_Compiler = new(profile, deviceIds, customTypes);
+		}
+
+		/// <exception cref="CustomTypeException">Its code doesn't accept them, or that of one inside it doesn't.</exception>
+		/// <exception cref="ProfileException">A device is not assigned.</exception>
+		public object Create(ICustomDto custom) => _Compiler.ToCustomAlone(custom);
 	}
 
 	private sealed partial class Compiler : ICustomValueSource
 	{
+		/// <summary>For a look at one after the other, also after one that failed.</summary>
+		public object ToCustomAlone(ICustomDto custom)
+		{
+			_ComputedPath.Clear();
+			return ToCustom(custom);
+		}
+
 		public object ToCustom(ICustomDto custom)
 		{
 			if (customTypes.Find(custom.Type, custom.Package)?.Create is not { } create)

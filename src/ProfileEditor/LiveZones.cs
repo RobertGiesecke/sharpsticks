@@ -10,6 +10,12 @@ public static class LiveZones
 	public static double Value(LiveSample? sample, AxisSourceDto source, double simulated) =>
 		sample is { IsLive: true } ? Value(sample, source) ?? simulated : simulated;
 
+	/// <summary>Where the axis of a route without any output is. The running profile has no such route, so only its axis says it. Null without live values.</summary>
+	/// <param name="axis">Where the lists have the axis.</param>
+	/// <param name="source">As the route reads it.</param>
+	public static double? Value(LiveValues? values, ControlSpot? axis, AxisSourceDto source) =>
+		axis is { } spot && values?.Controls.Of(spot.Group, spot.Origin)?.Value is { } value ? LiveState.Position(value, spot, source) : null;
+
 	/// <summary>
 	/// Worked out from the raw position, because the edges on screen can already be in another range than
 	/// the running profile reads.

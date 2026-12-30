@@ -57,9 +57,13 @@
 		@if (OnGo.HasDelegate)
 		{
 			<button class="b" id="controls-show-device" data-action="@($"Show {wait.Name}, which is not connected")" title="@DeviceWait.ShowTip"
-			        @onclick="() => OnGo.InvokeAsync(new() { Profile = Work.ProfileId, Mode = Work.Layer.Id, Tab = EditorTab.Devices, Device = PlaceText.DeviceKey(wait.Alias) })">Show device</button>
+			        @onclick="() => ShowDevice(wait.Alias)">Show device</button>
 		}
 	</div>
+}
+else if (!IsOutputs && !IsStates)
+{
+	<NoLiveInputs Work="Work" Device="@Group?.Device" OnDevice="ShowDevice"/>
 }
 @* The keys go to the outer element, which doesn't scroll. So the browser doesn't scroll on the arrow keys as well. *@
 <div class="ctl-keys" id="controls" tabindex="0" @ref="_List" @onkeydown="OnKey" role="grid" aria-label="@AriaLabel">
@@ -157,6 +161,9 @@
 	[Parameter] public EventCallback<RouteDto> OnShowRoute { get; set; }
 	[Parameter] public EventCallback<Place> OnGo { get; set; }
 
+	private Task ShowDevice(string alias) =>
+		OnGo.InvokeAsync(new() { Profile = Work.ProfileId, Mode = Work.Layer.Id, Tab = EditorTab.Devices, Device = PlaceText.DeviceKey(alias) });
+
 	private ControlGroup? Group => _Groups.FirstOrDefault(group => group.Id == _Place.Group);
 	private ImmutableArray<ControlLine> Lines => Group?.Lines ?? [];
 	private bool IsMain => ProfileIds.IsMain(Work.Layer.Id);
@@ -180,7 +187,7 @@
 
 	// The controls of a device are known once it was assigned: the profile keeps what it has.
 	private string NoControls => IsOutputs ? $"The profile has no output of {Group!.Name} yet. Choose one as the output of a route, and it is listed here."
-		: Group!.IsBad ? $"The profile has no control of {Group.Name} yet. Assign it to a connected device in the Devices tab. Then everything that device has is listed here."
+		: Group!.Wait is not null ? $"The profile has no control of {Group.Name} yet. Assign it to a connected device in the Devices tab. Then everything that device has is listed here."
 		: $"{Group.Name} has no axis and no button that this PC can read.";
 
 	private bool IsComputed => !IsOutputs && _Place.Group == ComputedInputs.Group;

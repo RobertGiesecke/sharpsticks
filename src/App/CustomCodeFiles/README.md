@@ -330,10 +330,7 @@ bool IsPressed(InputFrame frame)
 
 Routes of axes, buttons and macros can, and so can the controls of modes, the states of a profile, the settings of your modifiers and other computed sources. One that reads another gets its value of the same frame. If they lead back to each other, the profile has the problem `computed.cycle`.
 
-These can't use it:
-
-- The button that recenters the mouse.
-- Fine axis routes, absolute-to-relative routes, and a modifier of the kind `axisValue`. They only take the axis of a device.
+Fine axis routes, absolute-to-relative routes and modifiers of the kind `axisValue` can't. They only take the axis of a device.
 
 Inversion and deadzone belong to the route and not to the source. In code, a route gets its own with `new ComputedAxisBinding { Source = …, Invert = true, Deadzone = 0.1 }`.
 
@@ -678,7 +675,6 @@ Whoever adds your package to a profile is asked once on each PC whether it may r
 | `computed.unknown` | A route names an id that isn't under `computed` |
 | `computed.output` | The computed source is an axis where a button is needed, or the other way round |
 | `computed.cycle` | Computed sources read each other in a circle. The message names them in order. One of them has to read something else |
-| `computed.recenter` | Something uses a computed source that can't, see [What can use it](#what-can-use-it) |
 | `STICKS037` | The name in `[DeriveConfig]` is one that profiles use for their own states: `axisZone`, `program` or `buttonState`. Put your own prefix before it |
 | A setting is refused with `value.range` | It is outside the range of its attribute |
 | `value.missing` | The setting is `required`, or it is `null` and its type has no `?` |

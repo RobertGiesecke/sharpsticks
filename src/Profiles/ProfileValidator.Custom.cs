@@ -419,11 +419,12 @@ public static partial class ProfileValidator
 				return;
 			}
 
+			var trial = new ProfileCompiler.Trial(profile, customTypes);
 			foreach (var (custom, path) in _WithCode)
 			{
 				try
 				{
-					if (ProfileCompiler.TryCreate(profile, custom, customTypes) is IMacroAction action)
+					if (trial.Create(custom) is IMacroAction action)
 					{
 						CheckPressedOutputs(custom, action, path);
 					}

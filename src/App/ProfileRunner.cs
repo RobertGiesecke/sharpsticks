@@ -3,16 +3,17 @@ namespace SharpSticks.App;
 /// <summary>Runs one profile in this process.</summary>
 internal static class ProfileRunner
 {
+	/// <summary>Only reads the inputs: nothing reaches an output device, the mouse or the keyboard.</summary>
+	/// <param name="path">The profile's file.</param>
+	/// <param name="deviceFolder">Where its device file is. Null if it is beside the profile.</param>
+	/// <param name="host">Whoever started it.</param>
+	public static int Watch(string path, string? deviceFolder, IRunnerHost host) =>
+		RunnerLoop.Run(() => ProfileRuntime.Watch<PlatformDefaultInputDevice>(LoadedProfile.Load(path, deviceFolder)), host);
+
 	/// <param name="path">The profile's file.</param>
 	/// <param name="host">Whoever started it.</param>
-	/// <param name="isWatch">Nothing reaches an output device, the mouse or the keyboard.</param>
-	public static int Run(string path, IRunnerHost host, bool isWatch = false)
+	public static int Run(string path, IRunnerHost host)
 	{
-		if (isWatch)
-		{
-			return RunnerLoop.Run(() => ProfileRuntime.Watch<PlatformDefaultInputDevice>(LoadedProfile.Load(path)), host);
-		}
-
 		// Kept open over the states of the profile, so that an Apply doesn't let go of anything. Made by the first build,
 		// where a failure becomes a message.
 		ProfileOutputs<PlatformDefaultOutputDevice>? outputs = null;

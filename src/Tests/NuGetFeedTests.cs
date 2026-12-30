@@ -69,6 +69,44 @@ public sealed class NuGetFeedTests
 		Assert.Equal("feed.unavailable", exception.Problems[0].Code);
 	}
 
+	[Fact]
+	public async Task AVersion_IsLookedUpWhereABuildWouldGetIt_WithItsPreviews()
+	{
+		using var service = new Packages();
+		using var feed = new NuGetFeed(service);
+		var stop = TestContext.Current.CancellationToken;
+
+		Assert.True(await feed.HasVersionAsync("SharpSticks.Console", "0.1.0-DEBUG05", stop));
+		Assert.Equal(["https://api.nuget.org/v3/index.json", "https://files.example/flat/sharpsticks.console/index.json"], service.Asked);
+		Assert.False(await feed.HasVersionAsync("SharpSticks.Console", "0.1.0-debug28", stop));
+		Assert.False(await feed.HasVersionAsync("SharpSticks.Unknown", "0.1.0-debug05", stop));
+		Assert.False(await feed.HasVersionAsync("../x", "1.0.0", stop));
+		Assert.Equal(4, service.Asked.Count);
+
+		service.IsDown = true;
+		Assert.Equal("feed.unavailable", (await Assert.ThrowsAsync<ProfileException>(() => feed.HasVersionAsync("SharpSticks.Console", "1.0.0", stop))).Problems[0].Code);
+	}
+
+	private sealed class Packages : HttpMessageHandler
+	{
+		public List<string> Asked { get; } = [];
+		public bool IsDown { get; set; }
+
+		protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+		{
+			var address = request.RequestUri!.AbsoluteUri;
+			Asked.Add(address);
+			return Task.FromResult(IsDown ? new HttpResponseMessage(HttpStatusCode.ServiceUnavailable) : address switch
+			{
+				"https://api.nuget.org/v3/index.json" => Answer("""{ "resources": [ { "@id": "https://files.example/flat/", "@type": "PackageBaseAddress/3.0.0" } ] }"""),
+				"https://files.example/flat/sharpsticks.console/index.json" => Answer("""{ "versions": [ "0.1.0-debug04", "0.1.0-debug05" ] }"""),
+				_ => new(HttpStatusCode.NotFound),
+			});
+		}
+
+		private static HttpResponseMessage Answer(string json) => new(HttpStatusCode.OK) { Content = new StringContent(json) };
+	}
+
 	private sealed class Service(string answer, HttpStatusCode status = HttpStatusCode.OK) : HttpMessageHandler
 	{
 		public List<string> Asked { get; } = [];

@@ -15,6 +15,12 @@ public sealed record ButtonMacroRoute : IBoundRoute, IConfigurableRoute
 	public const MacroReentry DefaultReentry = MacroReentry.QueueUntilDone;
 	public MacroReentry Reentry { get; init; } = DefaultReentry;
 
+	/// <summary>
+	/// With <see cref="MacroReentry.QueueUntilDone"/>, how many presses wait while the steps run. A further one is
+	/// dropped, together with its release.
+	/// </summary>
+	public const int MaxWaitingPresses = 16;
+
 	IFillDevices IBoundRoute.InputSource => Binding;
 
 	public IMergeableObject Merge(MergeObjectContext context)

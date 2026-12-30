@@ -43,6 +43,7 @@ public partial class Editor
 	{
 		_Cards.Press();
 		_Tips?.Hide();
+		_Live?.ComeBack();
 		_IsShiftAlone = false;
 		_IsPressed |= args.Button == 0;
 	}));
@@ -133,7 +134,7 @@ public partial class Editor
 
 		async Task WaitAsync(CancellationToken cancellation)
 		{
-			await Task.Delay(_PlaceDelay, Clock, cancellation).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+			await Task.Delay(_PlaceDelay, Clock, cancellation).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing | ConfigureAwaitOptions.ContinueOnCapturedContext);
 			if (!cancellation.IsCancellationRequested)
 			{
 				await KeepPlaceAsync();

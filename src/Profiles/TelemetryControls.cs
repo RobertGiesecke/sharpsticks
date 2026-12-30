@@ -39,7 +39,7 @@ internal sealed class TelemetryControls
 		public required ControlSample[] Now { get; init; }
 		public required ControlSample[] Sent { get; init; }
 
-		/// <summary>How often each button had gone down at the last message.</summary>
+		/// <summary>How often each button had gone down at the last message. See <see cref="RuntimeTraceFrame.ControlPresses"/>.</summary>
 		public required int[] Presses { get; init; }
 		public bool HasChanged;
 
@@ -134,7 +134,7 @@ internal sealed class TelemetryControls
 
 	/// <summary>
 	/// The last <see cref="Read(RuntimeTraceFrame)"/> gave a button as pressed that is up again, because it was down in
-	/// between. Reading once more, even the same frame, takes it back.
+	/// between, or a hat as pushed. Reading once more, even the same frame, takes it back.
 	/// </summary>
 	public bool HasTaps { get; private set; }
 
@@ -328,7 +328,7 @@ internal sealed class TelemetryControls
 				// The first message only says how things are.
 				if (presses[index] != device.Presses[index] && !_IsFull && device.Now[index] is { IsAvailable: true, Value: 0 })
 				{
-					device.Now[index] = new(true, 1);
+					device.Now[index] = new(true, device.Controls[index].Kind == RuntimeControlKind.Hat ? RuntimeTraceFrame.LastPushOf(presses[index]) : 1);
 					HasTaps = true;
 				}
 			}

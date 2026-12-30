@@ -124,6 +124,11 @@ public static class ProfileVersions
 			SharedDevices.Current.NoteUsed(document, ProfileJson.ParseDevices(used.GetRawText()).Devices);
 		}
 
+		if (reply.TryGetProperty("library", out var library))
+		{
+			SharedDevices.Current.NoteLibrary(document, library.GetString()!);
+		}
+
 		return document;
 	}
 

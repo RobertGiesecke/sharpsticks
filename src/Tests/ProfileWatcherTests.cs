@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Text.Json;
 using SharpSticks.App;
 using SharpSticks.Profiles;
 
@@ -11,7 +12,7 @@ public sealed class ProfileWatcherTests : IAsyncDisposable
 
 	private readonly TelemetryHub _Hub = new(static _ => 1);
 	private readonly BlockingCollection<Watch> _Started = [];
-	private readonly ConcurrentDictionary<string, bool> _Broken = [];
+	private readonly ConcurrentDictionary<string, WatchObstacle> _Broken = [];
 	private readonly ConcurrentBag<Watch> _All = [];
 	private readonly ProfileWatcher _Watcher;
 
@@ -35,6 +36,8 @@ public sealed class ProfileWatcherTests : IAsyncDisposable
 
 		public string ProfileId => profileId;
 		public Task Ended => _Ended.Task;
+		public bool HasRun { get; set; }
+		public string? FailureText { get; set; }
 
 		/// <summary>Completes when it is asked to end.</summary>
 		public Task Asked => _Asked.Task;
@@ -49,11 +52,11 @@ public sealed class ProfileWatcherTests : IAsyncDisposable
 		}
 	}
 
-	private Watch? Start(string profileId)
+	private WatchStart Start(string profileId)
 	{
-		if (_Broken.ContainsKey(profileId))
+		if (_Broken.TryGetValue(profileId, out var obstacle))
 		{
-			return null;
+			return new(null, obstacle);
 		}
 
 		var watch = new Watch(profileId);
@@ -61,7 +64,7 @@ public sealed class ProfileWatcherTests : IAsyncDisposable
 		Assert.DoesNotContain(_All, other => other.ProfileId == profileId && !other.Ended.IsCompleted);
 		_All.Add(watch);
 		_Started.Add(watch);
-		return watch;
+		return new(watch, null);
 	}
 
 	private object Open(string profileId)
@@ -71,7 +74,23 @@ public sealed class ProfileWatcherTests : IAsyncDisposable
 		return page;
 	}
 
-	private void Show(object page, string profileId) => _Hub.Subscribe(page, profileId, ["roll"], 60, static _ => { }, controls: true);
+	private void Show(object page, string profileId, Action<string>? send = null) => _Hub.Subscribe(page, profileId, ["roll"], 60, send ?? (static _ => { }), controls: true);
+
+	/// <summary>A page and what it is told.</summary>
+	private BlockingCollection<string> Listen(string profileId)
+	{
+		var told = new BlockingCollection<string>();
+		Show(told, profileId, told.Add);
+		return told;
+	}
+
+	private static void AssertTold(BlockingCollection<string> told, string? reason, string? text = null)
+	{
+		Assert.True(told.TryTake(out var line, _Patience), $"Nothing came: {reason}.");
+		using var message = JsonDocument.Parse(line);
+		Assert.Equal("telemetry.state", message.RootElement.GetProperty("type").GetString());
+		Assert.Equal((reason, text), (message.RootElement.GetProperty("reason").GetString(), message.RootElement.TryGetProperty("text", out var given) ? given.GetString() : null));
+	}
 
 	private Watch Next(string profileId)
 	{
@@ -125,7 +144,7 @@ public sealed class ProfileWatcherTests : IAsyncDisposable
 	[Fact]
 	public void ProfileThatCantBeWatched_TakesNoPlace()
 	{
-		_Broken["d"] = true;
+		_Broken["d"] = new(WatchObstacleKind.Problems);
 		Open("a");
 		var a = Next("a");
 		Open("b");
@@ -155,6 +174,77 @@ public sealed class ProfileWatcherTests : IAsyncDisposable
 
 		a.End();
 		(await claimOfA.WaitAsync(_Patience, TestContext.Current.CancellationToken)).Dispose();
+		Next("a");
+	}
+
+	[Fact]
+	public void ProfileThatCantBeWatched_IsSaidToItsPages_AlsoToOneThatComesLater()
+	{
+		_Broken["a"] = new(WatchObstacleKind.Problems);
+		Open("b");
+		Next("b");
+
+		AssertTold(Listen("a"), "problems");
+		AssertTold(Listen("A"), "problems");
+	}
+
+	[Fact]
+	public void ProcessThatEndsByItself_IsSaidWithWhatItSays()
+	{
+		var page = Listen("a");
+		var a = Next("a");
+		(a.HasRun, a.FailureText) = (true, "No memory.");
+		a.End();
+		AssertTold(page, "stopped", "No memory.");
+
+		_Hub.Retry("a");
+		Next("a").End();
+		AssertTold(page, "failed");
+	}
+
+	[Fact]
+	public void AnotherTryThatFailsInTheSameWay_IsSaidAgain()
+	{
+		_Broken["a"] = new(WatchObstacleKind.Failed, "Access is denied.");
+		var page = Listen("a");
+		AssertTold(page, "failed", "Access is denied.");
+
+		_Hub.Retry("a");
+
+		AssertTold(page, "failed", "Access is denied.");
+	}
+
+	[Fact]
+	public void ProfileThatRuns_TakesTheReasonBack()
+	{
+		_Broken["a"] = new(WatchObstacleKind.Code);
+		var page = Listen("a");
+		AssertTold(page, "code");
+
+		_Broken.Clear();
+		_Watcher.Restart("a");
+		Next("a");
+		using var running = _Hub.Start("a", static _ => { });
+
+		AssertTold(page, null);
+		Assert.Empty(Listen("a"));
+	}
+
+	[Fact]
+	public void ProfileThatHasToMakeRoom_IsSaid_AndComesBackWhenItsPageAsksAgain()
+	{
+		var page = Listen("a");
+		var a = Next("a");
+		foreach (var other in new[] { "b", "c", "d" })
+		{
+			Open(other);
+			Next(other);
+		}
+
+		a.End();
+		AssertTold(page, "limit");
+
+		Show(page, "a", page.Add);
 		Next("a");
 	}
 

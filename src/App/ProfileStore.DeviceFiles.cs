@@ -242,15 +242,18 @@ internal sealed partial class ProfileStore
 		Message = $"'{name}' is no device file in the profile folder.",
 	});
 
-	/// <summary>The devices of the library that the profile's routes name, for a version of it: the library is not part of a version.</summary>
-	private ImmutableSortedDictionary<string, DeviceDto>? UsedDevices(string json)
+	/// <summary>
+	/// The devices of the library that the profile's routes name, for a version of it: the library is not part of a version. And
+	/// what tells later whether the library has changed since.
+	/// </summary>
+	private (ImmutableSortedDictionary<string, DeviceDto>? Used, string? Stamp) UsedDevices(string json)
 	{
 		try
 		{
 			var document = ProfileJson.Parse(json);
 			if (document.DeviceFile is not { } name || !LoadedProfile.IsPlainFileName(name))
 			{
-				return null;
+				return (null, null);
 			}
 
 			// Called as they were in effect. What is only in the profile is in the version already.
@@ -258,12 +261,12 @@ internal sealed partial class ProfileStore
 			var used = DeviceLibrary.Whole(library, document.Devices)
 				.Where(device => DeviceLibrary.Follows(library, document.Devices, device.Key) && DeviceFileJoin.Uses(document, device.Key) > 0)
 				.ToImmutableSortedDictionary(static device => device.Key, static device => new DeviceDto { Name = device.Value.Name, Identities = device.Value.Identities });
-			return used is { IsEmpty: false } ? used : null;
+			return (used is { IsEmpty: false } ? used : null, DeviceLibrary.Stamp(document, library));
 		}
 		catch (Exception exception) when (exception is ProfileException or IOException or UnauthorizedAccessException)
 		{
 			// The version is kept without them.
-			return null;
+			return (null, null);
 		}
 	}
 }

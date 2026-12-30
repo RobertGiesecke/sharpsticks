@@ -8,7 +8,7 @@ namespace SharpSticks.Profiles;
 /// <remarks>
 /// A profile is asked for everything any connection wants from it, as often as the fastest one wants it,
 /// and all these connections get all of its messages. Sorting them out would mean parsing each one; a page
-/// ignores routes that it doesn't show.
+/// ignores routes that it doesn't show. A profile id is a <see cref="WatchKey"/> everywhere here.
 /// </remarks>
 /// <param name="revision">The current revision of a profile's file.</param>
 public sealed class TelemetryHub(Func<string, int> revision) : IProfileTelemetry
@@ -18,6 +18,12 @@ public sealed class TelemetryHub(Func<string, int> revision) : IProfileTelemetry
 	private readonly Lock _Gate = new();
 	private readonly Dictionary<object, Subscriber> _Subscribers = new(ReferenceEqualityComparer.Instance);
 	private readonly List<RunningProfile> _Running = [];
+
+	/// <summary>By profile id, why there are no values. Only of profiles that an editor wants values of.</summary>
+	private readonly Dictionary<string, WatchObstacle> _Obstacles = new(ProfileIds.Comparer);
+
+	/// <summary>The profiles for which an editor waits to hear whether another try has helped.</summary>
+	private readonly HashSet<string> _Retried = new(ProfileIds.Comparer);
 
 	/// <summary>Goes up with each subscription.</summary>
 	private long _LastNumber;
@@ -65,6 +71,9 @@ public sealed class TelemetryHub(Func<string, int> revision) : IProfileTelemetry
 	/// </summary>
 	public event Action? SubscriptionsChanged;
 
+	/// <summary>An editor asks to try a profile again that couldn't be watched. Raised as <see cref="SubscriptionsChanged"/> is.</summary>
+	public event Action<string>? RetryWanted;
+
 	/// <summary>The profiles that an editor wants values of, whether or not they run. The one that was asked for last comes first.</summary>
 	public ImmutableArray<string> Wanted
 	{
@@ -82,19 +91,86 @@ public sealed class TelemetryHub(Func<string, int> revision) : IProfileTelemetry
 	/// <param name="ask">Sends a <see cref="TelemetryWatch"/> line to the profile. It must not block.</param>
 	public RunningProfile Start(string profileId, Action<string> ask)
 	{
-		var running = new RunningProfile(this, profileId, revision(profileId), ask);
+		var running = new RunningProfile(this, profileId, RevisionOf(profileId), ask);
 		lock (_Gate)
 		{
 			_Running.Add(running);
 			Update(profileId);
+			_Retried.Remove(profileId);
+			if (_Obstacles.Remove(profileId))
+			{
+				Tell(profileId, null);
+			}
 		}
 
 		return running;
 	}
 
+	/// <summary>
+	/// Tells the editors that wait for the values of a profile why there are none, also those that ask later. It holds
+	/// until the profile starts.
+	/// </summary>
+	public void Report(string profileId, WatchObstacle obstacle)
+	{
+		lock (_Gate)
+		{
+			if (_Running.Exists(running => ProfileIds.Comparer.Equals(running.ProfileId, profileId))
+			    || !_Subscribers.Values.Any(subscriber => ProfileIds.Comparer.Equals(subscriber.ProfileId, profileId)))
+			{
+				return;
+			}
+
+			var isRetried = _Retried.Remove(profileId);
+			if (!isRetried && _Obstacles.GetValueOrDefault(profileId) == obstacle)
+			{
+				return;
+			}
+
+			_Obstacles[profileId] = obstacle;
+			Tell(profileId, obstacle, isRetried);
+		}
+	}
+
+	/// <summary>Nothing is applied on a branch that doesn't run, so it has no revisions.</summary>
+	private int RevisionOf(string key) => WatchKey.Split(key) is (var profileId, null) ? revision(profileId) : 0;
+
+	private void Tell(string profileId, WatchObstacle? obstacle, bool isRetried = false)
+	{
+		var line = WatchObstacle.ToLine(profileId, obstacle, isRetried);
+		foreach (var subscriber in _Subscribers.Values.Where(subscriber => ProfileIds.Comparer.Equals(subscriber.ProfileId, profileId)))
+		{
+			subscriber.Send(line);
+		}
+	}
+
+	/// <summary>Nobody waits for the profile anymore, and until somebody does again, the reason may be another one.</summary>
+	private void ForgetObstacle(string profileId)
+	{
+		if (!_Subscribers.Values.Any(subscriber => ProfileIds.Comparer.Equals(subscriber.ProfileId, profileId)))
+		{
+			_Obstacles.Remove(profileId);
+			_Retried.Remove(profileId);
+		}
+	}
+
+	public void Retry(string profileId)
+	{
+		lock (_Gate)
+		{
+			if (!_Obstacles.ContainsKey(profileId))
+			{
+				return;
+			}
+
+			_Retried.Add(profileId);
+		}
+
+		RetryWanted?.Invoke(profileId);
+	}
+
 	private void Renew(RunningProfile running, Action reload)
 	{
-		var number = revision(running.ProfileId);
+		var number = RevisionOf(running.ProfileId);
 		lock (_Gate)
 		{
 			running.Revision = number;
@@ -125,9 +201,15 @@ public sealed class TelemetryHub(Func<string, int> revision) : IProfileTelemetry
 			if (old is not null && !ProfileIds.Comparer.Equals(old.ProfileId, profileId))
 			{
 				Update(old.ProfileId);
+				ForgetObstacle(old.ProfileId);
 			}
 
 			Update(profileId);
+			ForgetObstacle(profileId);
+			if (_Obstacles.TryGetValue(profileId, out var obstacle) && _Subscribers.ContainsKey(receiver))
+			{
+				send(WatchObstacle.ToLine(profileId, obstacle));
+			}
 		}
 
 		SubscriptionsChanged?.Invoke();
@@ -143,6 +225,7 @@ public sealed class TelemetryHub(Func<string, int> revision) : IProfileTelemetry
 			}
 
 			Update(old.ProfileId);
+			ForgetObstacle(old.ProfileId);
 		}
 
 		SubscriptionsChanged?.Invoke();

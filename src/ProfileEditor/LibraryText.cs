@@ -12,7 +12,29 @@ public static class LibraryText
 	/// <summary>Why a name can't be dropped, for the search and the menus.</summary>
 	public const string Needed = "the library does not have it, and this profile uses it";
 
+	/// <summary>What helps a device that the library doesn't have.</summary>
+	public const string AssignLost = "Assign it to a device, and its routes work again.";
+
 	public static string Count(int count) => $"{count} only in this profile";
+
+	/// <summary>What is wrong with the shared file that a profile has no devices from: it "is missing" or "can’t be read".</summary>
+	public static string Unavailable(string file) => SharedDevices.Current.Find(file) is { Failure: not null } ? "can’t be read" : "is missing";
+
+	/// <summary>After a change of the library: "2 routes in Training and 1 route in Racing now behave differently".</summary>
+	public static string ChangedRoutes(IReadOnlyList<(string Name, int Routes)> profiles)
+	{
+		// More than three would make a notice that nobody reads.
+		const int most = 3;
+		var parts = profiles.Take(most).Select(static profile => $"{(profile.Routes == 1 ? "1 route" : $"{profile.Routes} routes")} in {profile.Name}").ToList();
+		if (profiles.Count > most)
+		{
+			var rest = profiles.Skip(most).ToList();
+			parts.Add($"{rest.Sum(static profile => profile.Routes)} in {(rest.Count == 1 ? "another profile" : $"{rest.Count} other profiles")}");
+		}
+
+		var text = parts.Count == 1 ? parts[0] : $"{string.Join(", ", parts.SkipLast(1))} and {parts[^1]}";
+		return $"{text} now {(profiles is [{ Routes: 1 }] ? "behaves" : "behave")} differently, because an axis rests elsewhere in the library.";
+	}
 
 	/// <summary>Where a new name of an input or a device goes, for the tooltip of its field.</summary>
 	/// <param name="alias">The id of the device. Null for an input that is none of a device, such as a key.</param>

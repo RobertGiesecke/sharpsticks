@@ -47,6 +47,11 @@
 			{
 				<button class="b" id="pic-add" data-action="Add picture…" title="Add a photo of this device, for example from another angle. You can also drop a picture on the page or paste one." @onclick="ChooseFileAsync">Add picture</button>
 			}
+			@if (!_IsHidden && CanTake && View.IsEditing && Shown is { } edited && LibraryEdits.Follows(Work.Document, edited.Alias))
+			{
+				@* About the device, and not about the zone below. *@
+				<label><span class="d">Changes go to</span><ChangesGoTo Work="Work" Kind="ChangesGoTo.Look.Short" Id="pictures-changes"/></label>
+			}
 			@if (!_IsHidden && CanTake)
 			{
 				<button class="b @(View.IsEditing ? "on" : null)" id="pic-edit" data-menu="picture-edit" data-action="@(View.IsEditing ? "Stop editing zones" : "Edit zones")" aria-pressed="@(View.IsEditing ? "true" : "false")"
@@ -83,6 +88,45 @@
 				<span class="d nm" id="zone-hint" title="Drag on a picture to draw a zone, or click one to change it.">Drag on a picture to draw a zone, or click one to change it.</span>
 			}
 			</span>
+			@if (HasLinkedTools && Selected is { } linked)
+			{
+				var missing = linked is { WholeOf: null, Group: { } of } ? LinkedZones.Missing(ShownDevice, linked.Picture, of) : [];
+				@* The pane gets higher by one line, so that the picture stays where it is: these stand left of the labels, or below them if zones can be added, which needs a whole line. *@
+				<div class="pic-linked @(missing.IsEmpty ? null : "long")" id="zone-linked" data-about="@linked.GroupName" data-anywhere>
+					@if (linked.WholeOf is not null)
+					{
+						<b class="nm">@linked.GroupName</b>
+						<button class="b" id="zone-split" data-menu="zone-join" data-action="@($"One zone each for {linked.GroupName}")" title="Split it into a zone for each part." @onclick="() => Split(linked)">One zone each</button>
+					}
+					else if (linked.Group is { } group)
+					{
+						var ready = missing.Where(part => HasInput(group, part)).Select(static part => part.Key).ToImmutableArray();
+						<b class="nm">@linked.GroupName</b>
+						@if (missing.Length > 0)
+						{
+							<span class="d pic-wide">Add zone for</span><span class="d pic-short">Add</span>
+							@foreach (var part in missing)
+							{
+								var hasInput = HasInput(group, part);
+								<button class="b" @key="part.Key" id="@($"zone-add-{part.Key}")" data-menu="zone-add-linked" data-menu-part="@part.Word" data-action="@($"Add zone for {linked.GroupName} {part.Word}{(hasInput ? null : "…")}")" aria-label="@($"Add zone for {part.Word}")"
+								        title="@($"{char.ToUpperInvariant(part.Word[0])}{part.Word[1..]}: {(hasInput ? "adds its zone next to this one. Drag it into place." : "say which input it is, then its zone is added next to this one.")}")" @onclick="() => AddLinked(linked, group, part)">@* The symbol of a stage is its number, which the words have too. *@<span class="@(GroupParts.Find(DeviceGroupKind.Stages, part.Key) is null ? null : "pic-short")"><PartSign Part="part"/></span><span class="pic-wide">@part.Word</span>@(hasInput ? null : "…")</button>
+							}
+							@if (ready.Length > 1)
+							{
+								<button class="b" id="zone-add-all" data-action="@($"Add zones for all parts of {linked.GroupName}")" title="A zone for each of them." @onclick="() => ChangeLinked(linked, (document, alias, picture, zone) => LinkedZones.Add(document, alias, picture, zone, ready))">All @ready.Length</button>
+							}
+						}
+						@if (ShownDevice?.Groups?.GetValueOrDefault(group)?.Parts is { Count: > 1 })
+						{
+							<button class="b" id="zone-join" data-menu="zone-join" data-action="@($"One zone for all of {linked.GroupName}")" title="This zone then stands for the whole control and shows all its parts." @onclick="() => ChangeLinked(linked, LinkedZones.Join)">One zone for all</button>
+						}
+					}
+					else if (LinkedZones.InputOf(linked.Zone) is { } input)
+					{
+						<button class="b" id="zone-group" data-action="@($"{PickerGroups.PartOfText(input)}: {linked.Name}…")" title="@(input.Axis is not null ? PickerGroups.AxisTip : "Link it with the other inputs of the same control, then add their zones here.")" @onclick="@(() => _Picker.Open(PickerGroups.PartOf(Work, Shown!.Alias, input), "zone-assign"))">@PickerGroups.PartOfText(input)…</button>
+					}
+				</div>
+			}
 			<span class="pic-labels">
 				<label><span class="d">Labels</span><select class="f" id="labels-shown" data-action="which labels are shown on pictures" title="Labels place themselves beside the picture, so they never cover a zone or each other. With many zones, show fewer."
 				                                            @bind:get="_Labels" @bind:set="ShowLabels">
@@ -96,50 +140,7 @@
 				        title="@(CanFree ? FreeText : Sentence(NotMoved))" @onclick="() => FreeLabel(Selected!)">This</button>
 				<button class="b" id="labels-arrange" aria-label="@FreeAllText" data-action="@FreeAllText" data-why="@NoneMoved" disabled="@(!HasMovedLabel)"
 				        title="@(HasMovedLabel ? FreeAllText : Sentence(NoneMoved))" @onclick="ArrangeLabels">All</button>
-				@if (Shown is { } edited && LibraryEdits.Follows(Work.Document, edited.Alias))
-				{
-					<label><span class="d">Changes go to</span><ChangesGoTo Work="Work" Kind="ChangesGoTo.Look.Short" Id="pictures-changes"/></label>
-				}
 			</span>
-		</div>
-	}
-	@if (HasLinkedTools && Selected is { } linked)
-	{
-		@* The pane gets higher by this line, so that the picture stays where it is. *@
-		<div class="pic-zone-tools pic-linked" id="zone-linked" data-about="@linked.GroupName" data-anywhere>
-			@if (linked.WholeOf is not null)
-			{
-				<b class="nm">@linked.GroupName</b>
-				<button class="b" id="zone-split" data-menu="zone-join" data-action="@($"One zone each for {linked.GroupName}")" title="Split it into a zone for each part." @onclick="() => ChangeLinked(linked, LinkedZones.Split)">One zone each</button>
-			}
-			else if (linked.Group is { } group)
-			{
-				var missing = LinkedZones.Missing(ShownDevice, linked.Picture, group);
-				var ready = missing.Where(part => HasInput(group, part)).Select(static part => part.Key).ToImmutableArray();
-				<b class="nm">@linked.GroupName</b>
-				@if (missing.Length > 0)
-				{
-					<span class="d pic-wide">Add zone for</span><span class="d pic-short">Add</span>
-					@foreach (var part in missing)
-					{
-						var hasInput = HasInput(group, part);
-						<button class="b" @key="part.Key" id="@($"zone-add-{part.Key}")" data-menu="zone-add-linked" data-menu-part="@part.Word" data-action="@($"Add zone for {linked.GroupName} {part.Word}{(hasInput ? null : "…")}")" aria-label="@($"Add zone for {part.Word}")"
-						        title="@($"{char.ToUpperInvariant(part.Word[0])}{part.Word[1..]}: {(hasInput ? "adds its zone next to this one. Drag it into place." : "say which input it is, then its zone is added next to this one.")}")" @onclick="() => AddLinked(linked, group, part)">@* The symbol of a stage is its number, which the words have too. *@<span class="@(GroupParts.Find(DeviceGroupKind.Stages, part.Key) is null ? null : "pic-short")"><PartSign Part="part"/></span><span class="pic-wide">@part.Word</span>@(hasInput ? null : "…")</button>
-					}
-					@if (ready.Length > 1)
-					{
-						<button class="b" id="zone-add-all" data-action="@($"Add zones for all parts of {linked.GroupName}")" title="A zone for each of them." @onclick="() => ChangeLinked(linked, (document, alias, picture, zone) => LinkedZones.Add(document, alias, picture, zone, ready))">All @ready.Length</button>
-					}
-				}
-				@if (ShownDevice?.Groups?.GetValueOrDefault(group)?.Parts is { Count: > 1 })
-				{
-					<button class="b" id="zone-join" data-menu="zone-join" data-action="@($"One zone for all of {linked.GroupName}")" title="This zone then stands for the whole control and shows all its parts." @onclick="() => ChangeLinked(linked, LinkedZones.Join)">One zone for all</button>
-				}
-			}
-			else if (LinkedZones.InputOf(linked.Zone) is { } input)
-			{
-				<button class="b" id="zone-group" data-action="@($"{PickerGroups.PartOfText(input)}: {linked.Name}…")" title="@(input.Axis is not null ? PickerGroups.AxisTip : "Link it with the other inputs of the same control, then add their zones here.")" @onclick="@(() => _Picker.Open(PickerGroups.PartOf(Work, Shown!.Alias, input), "zone-assign"))">@PickerGroups.PartOfText(input)…</button>
-			}
 		</div>
 	}
 	@if (!_IsHidden)
@@ -227,9 +228,9 @@
 							}
 							@foreach (var (block, label) in view.Blocks.Zip(placed.Labels))
 							{
-								if (block.Zones is [var only] && block.Group is null)
+								if (block.Group is not { } group)
 								{
-									@OneZone(view, block, only, label, boxId, placed.Picture)
+									@OneZone(view, block, block.Zones[0], label, boxId, placed.Picture)
 									continue;
 								}
 
@@ -239,7 +240,7 @@
 									{
 										@OneZone(view, block, zone, line, boxId, placed.Picture)
 									}
-									<PictureGroupLabel Id="@($"pzl-{picture.Id}")" Subject="@(new CardSubject.Group(Shown.Alias, block.Group))" GroupId="@block.Group" Group="@Shown.Group" Name="@block.Name" Rows="block.Rows" Pointed="@(block.Zones[0].WholeOf is null ? _Pointed : null)" ZoneIds="@($"pz-{picture.Id}-")" Placed="label" Picture="placed.Picture" IsEditing="View.IsEditing"
+									<PictureGroupLabel Id="@($"pzl-{picture.Id}")" Subject="@(new CardSubject.Group(Shown.Alias, group))" GroupId="@group" Group="@Shown.Group" Name="@block.Name" Rows="block.Rows" Pointed="@(block.Zones[0].WholeOf is null ? _Pointed : null)" ZoneIds="@($"pz-{picture.Id}-")" Placed="label" Picture="placed.Picture" IsEditing="View.IsEditing"
 									                   OnPick="pick => PickRowAsync(pick.Args, block.Rows[pick.Row])" OnDown="down => LabelDown(down.Args, block, down.Row, boxId, label)" OnMenu="() => ZoneMenu(block.Zones[0])"/>
 								</span>
 							}
@@ -278,7 +279,7 @@
 		[(LabelsShown.All, "All labels"), (LabelsShown.Routed, "Labels with a route"), (LabelsShown.Pointed, "Labels when pointed at")];
 
 	/// <summary>The line for zones of grouped inputs, with its border.</summary>
-	private const int LinkedHeight = 29;
+	private const int LinkedHeight = 27;
 
 	private sealed record DeviceTab(string Alias, string Name, string Group, string? Hint, int Number);
 
@@ -308,6 +309,9 @@
 		/// <summary>Set for the zone of an axis.</summary>
 		public DeviceAxisSourceDto? Axis { get; init; }
 
+		/// <summary>The axis that is this part of the group. Null if none is.</summary>
+		public DeviceAxisSourceDto? AxisOf(string part) => Rows.FirstOrDefault(row => row.Part.Key == part)?.Axis;
+
 		public string Name { get; init; } = string.Empty;
 		public string Out { get; init; } = string.Empty;
 
@@ -336,6 +340,32 @@
 	{
 		/// <summary>What the names of the labels on this picture have in common.</summary>
 		public HashSet<string> Same { get; } = TextWidth.SameBeginnings(Blocks.Select(static block => block.Name));
+
+		private readonly ZoneStack[] _Stack = ZoneStack.Of([..Zones.Select(static zone => zone.Zone)]);
+
+		public ZoneStack StackOf(ZoneVm zone) => _Stack[Zones.IndexOf(zone)];
+
+		private readonly Dictionary<string, ImmutableArray<(double X, double Y)?>> _Signs = [];
+		private (double Width, double Height) _SignsIn;
+
+		/// <summary>Where the symbols of a zone for a whole control are. They are looked for once, until a zone or the size of the picture changes.</summary>
+		public ImmutableArray<(double X, double Y)?> SignsOf(ZoneVm zone, DeviceGroupKind kind, LabelRect picture)
+		{
+			if (_SignsIn != (picture.Width, picture.Height))
+			{
+				_SignsIn = (picture.Width, picture.Height);
+				_Signs.Clear();
+			}
+
+			if (!_Signs.TryGetValue(zone.Zone.Id, out var signs))
+			{
+				var size = ZoneSign.SizeIn(Math.Min(zone.Zone.Width * picture.Width, zone.Zone.Height * picture.Height), ZoneSign.Across(kind, zone.Rows.Length));
+				_Signs.Add(zone.Zone.Id, signs = PartPlaces.OfSigns(zone.Zone, kind, [..zone.Rows.Select(static row => row.Part)], size / picture.Width, size / picture.Height,
+					ZoneStack.Above([..Zones.Select(static other => other.Zone)], Zones.IndexOf(zone))));
+			}
+
+			return signs;
+		}
 	}
 
 	private enum DragKind
@@ -532,13 +562,15 @@
 		// The pictures of a shared device file are in that file, with its devices (SharedDevices).
 		if (Work.Document is { DeviceFile: { } file, Devices: null })
 		{
-			return $"The devices of this profile are in {file}, which is missing or can’t be read.";
+			return $"The devices of this profile are in {file}, which {LibraryText.Unavailable(file)}.";
 		}
 
 		return Tab != EditorTab.Devices ? null : DevicesView.Of(Work).Selected switch
 		{
 			{ Section: DevicesSection.Outputs or DevicesSection.OtherOutputs } => "Pictures are for input devices.",
 			{ Section: DevicesSection.System } row => $"No picture of {row.Name}.",
+			{ IsLost: true } => "The device library of this PC doesn’t have this device, and so no pictures of it.",
+			{ Section: DevicesSection.OtherInputs, Library: not null } => "The library knows this device. Add it to the profile to see its pictures and zones.",
 			{ Section: DevicesSection.OtherInputs } => "Add this device to the profile to give it pictures and zones.",
 			_ => null,
 		};
@@ -554,7 +586,7 @@
 			                    && PictureZones.IsOnPicture(Work.Document.Devices![alias], found.Origin) ? alias : null,
 			// A state has no device. The one of the axis or button that it reads is shown for it.
 			EditorTab.Inputs => PictureZones.AliasOf(Work.Document, ControlsView.Of(Work).Inputs.Group is States.Group ? Current()?.Group : ControlsView.Of(Work).Inputs.Group),
-			EditorTab.Devices => DevicesView.Of(Work).Selected is { Section: DevicesSection.Inputs, Id: { } id } ? id : null,
+			EditorTab.Devices => DevicesView.Of(Work).Selected is { Section: DevicesSection.Inputs, IsLost: false, Id: { } id } ? id : null,
 			_ => null,
 		};
 		if (wanted is not null && _Followed != (Tab, wanted))
@@ -644,6 +676,7 @@
 			var uses = line?.Uses ?? [];
 			return new(zone.Id, kind, line, uses.IsEmpty ? "No route" : uses[0], uses.Length > 1 ? $" + {uses.Length - 1} more" : string.Empty)
 			{
+				Axis = part.Axis is { } axis ? new() { Device = device.Alias, Axis = axis } : null,
 				Place = line is null ? null : PlaceOf(device, line), IsRouted = !uses.IsEmpty, Device = uses.IsEmpty ? 0 : line!.DeviceIn(uses[0]),
 				IsCurrent = line is not null && current is { } selected && selected.Group == device.Group && line.Is(selected.Origin),
 			};
@@ -651,9 +684,9 @@
 	}
 
 	private RenderFragment OneZone(ViewVm view, BlockVm block, ZoneVm zone, PlacedLabel label, string boxId, LabelRect picture) =>
-		@<PictureZoneView @key="zone.Zone.Id" Id="@ZoneId(zone)" Zone="Drawn(zone)" Placed="label" Group="@Shown!.Group" Origin="@zone.Origin" Twin="@(zone.IsOneInput ? zone.Line?.TwinOrigin : null)" Work="Work" Axis="zone.Axis"
+		@<PictureZoneView @key="zone.Zone.Id" Id="@ZoneId(zone)" Zone="Drawn(zone)" Stack="view.StackOf(zone)" Placed="label" Group="@Shown!.Group" Origin="@zone.Origin" Twin="@(zone.IsOneInput ? zone.Line?.TwinOrigin : null)" Work="Work" Axis="zone.Axis"
 		                  Name="@zone.Name" KeptEnd="TextWidth.KeptEnd(zone.Name, view.Same)" Out="@zone.Out" Device="zone.Device" More="@zone.More" Href="@Cards?.Href(zone.Place)" Subject="zone.Subject" IsEditing="View.IsEditing"
-		                  Part="@(zone.WholeOf is null ? zone.Rows.FirstOrDefault()?.Part : null)" Signs="@(zone.WholeOf is null ? null : SignsOf(zone))" SignsAcross="@(zone.WholeOf is null ? 1 : ZoneSign.Across(ShownDevice!.Groups![zone.WholeOf].Kind, zone.Rows.Length))"
+		                  Part="@(zone.WholeOf is null ? zone.Rows.FirstOrDefault()?.Part : null)" Signs="@(zone.WholeOf is null ? null : SignsOf(zone, label, view.SignsOf(zone, KindOf(zone), picture)))" SignsAcross="@(zone.WholeOf is null ? 1 : ZoneSign.Across(KindOf(zone), zone.Rows.Length))"
 		                  Pointed="@(block.Group is null || zone.WholeOf is not null ? null : _Pointed)" HasLabel="@(block.Group is null)"
 		                  IsSelected="@IsSelected(zone)" Grip="GripOf(view, zone, picture)" IsCurrent="zone.IsCurrent"
 		                  OnPick="args => PickAsync(args, zone)" OnOpen="() => Open(zone)" OnDown="down => ZoneDown(down.Args, zone, boxId, down.Part, label)" OnKey="args => ZoneKey(args, zone)"
@@ -670,13 +703,18 @@
 			: default;
 	}
 
-	/// <summary>The symbols of all parts, where they are on the control.</summary>
-	private RenderFragment SignsOf(ZoneVm zone) => @<text>
-		@{ var signs = LinkedZones.Signs(ShownDevice!.Groups![zone.WholeOf!].Kind, [..zone.Rows.Select(static row => row.Part)]); }
+	private DeviceGroupKind KindOf(ZoneVm whole) => ShownDevice!.Groups![whole.WholeOf!].Kind;
+
+	/// <summary>The symbols of all parts, where they are on the control. One that has no place is there too, but not seen: the zone lights up by it.</summary>
+	private RenderFragment SignsOf(ZoneVm zone, PlacedLabel label, ImmutableArray<(double X, double Y)?> signs) => @<text>
 		@for (var index = 0; index < zone.Rows.Length; index++)
 		{
-			var (row, (x, y)) = (zone.Rows[index], signs[index]);
-			<span class="pz-sign" @key="row.Part.Key" data-part="@row.Part.Key" style="@(string.Create(CultureInfo.InvariantCulture, $"left:{50.0 + x * 32.0:0.#}%;top:{50.0 + y * 32.0:0.#}%"))"><LivePartSign Part="row.Part" Group="@Shown!.Group" Line="row.Line"/></span>
+			var (row, (x, y)) = (zone.Rows[index], signs[index] ?? default);
+			<span class="pz-sign @(signs[index] is null ? "covered" : null)" @key="row.Part.Key" data-part="@row.Part.Key" style="@(string.Create(CultureInfo.InvariantCulture, $"left:{50.0 + x * PartPlaces.Reach * 100.0:0.#}%;top:{50.0 + y * PartPlaces.Reach * 100.0:0.#}%"))"><LivePartSign Part="row.Part" Group="@Shown!.Group" Line="row.Line" Axis="row.Axis"/></span>
+		}
+		@if (zone.AxisOf("x") is var sideways && zone.AxisOf("y") is var forward && (sideways ?? forward) is not null)
+		{
+			<StickDot X="sideways" Y="forward" Width="label.Zone.Width" Height="label.Zone.Height" IsRound="@(zone.Zone.Shape == PictureZoneShape.Ellipse)"/>
 		}
 	</text>;
 
@@ -965,11 +1003,11 @@
 			return;
 		}
 
-		if (zone.WholeOf is { } whole)
+		if (zone.WholeOf is not null)
 		{
 			// The symbol that was pressed. A key presses none of them.
-			var row = args.Detail > 0 && Point(DetailsRect.Of(Js, ZoneId(zone)), args) is var (x, y)
-				? LinkedZones.Nearest(ShownDevice!.Groups![whole].Kind, [..zone.Rows.Select(static row => row.Part)], x * 2.0 - 1.0, y * 2.0 - 1.0)
+			var row = args.Detail > 0 && Point(DetailsRect.Of(Js, ZoneId(zone)), args) is var (x, y) && ViewOf(zone) is { } view && Place(view) is { } placed
+				? LinkedZones.Nearest(view.SignsOf(zone, KindOf(zone), placed.Picture), x * 2.0 - 1.0, y * 2.0 - 1.0)
 				: -1;
 			await (row >= 0 && zone.Rows[row].Place is { } part ? FollowAsync(args, part) : FollowAsync(args, () => ShowAllAsync(Shown!, zone.Name)));
 			return;
@@ -1279,6 +1317,17 @@
 			Work.Edit(document => change(document, shown.Alias, zone.Picture.Id, zone.Zone.Id));
 			Work.EndStep();
 		}
+	}
+
+	private ViewVm? ViewOf(ZoneVm zone) => _Views.Find(view => view.Picture.Id == zone.Picture.Id);
+
+	/// <summary>In pixels: a zone that the pointer still hits, and whose symbol can be seen.</summary>
+	private const double LeastPart = 12.0;
+
+	private void Split(ZoneVm whole)
+	{
+		var least = ViewOf(whole) is { } view && Place(view) is { Picture.Width: > 0.0 and var width } ? LeastPart / width : 0.0;
+		ChangeLinked(whole, (document, alias, picture, zone) => LinkedZones.Split(document, alias, picture, zone, least));
 	}
 
 	private bool HasInput(string group, GroupPart part) => ShownDevice?.Groups?.GetValueOrDefault(group)?.Parts?.GetValueOrDefault(part.Key) is { Inputs.IsEmpty: false };

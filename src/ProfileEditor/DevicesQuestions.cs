@@ -6,7 +6,7 @@ namespace SharpSticks.ProfileEditor;
 /// <summary>What the list and the details of the Devices tab both start: adding and assigning devices.</summary>
 public static class DevicesQuestions
 {
-	/// <summary>Asks for a name and adds the connected device or the output device of the line to the profile.</summary>
+	/// <summary>Asks for a name and adds the connected device or the output device of the line to the profile. A device of the library has its name.</summary>
 	public static void Add(Workspace work, DevicesRow row)
 	{
 		var view = DevicesView.Of(work);
@@ -21,13 +21,20 @@ public static class DevicesQuestions
 				view.Select(PlaceText.OutputKey(id));
 			}));
 		}
+		else if (!model.IsReadOnly && row.Library is { } known)
+		{
+			// Its name is known, and so is everything else.
+			work.EndStep();
+			work.Edit(document => LibraryEdits.AddKnown(document, known));
+			view.Select(PlaceText.DeviceKey(known));
+		}
 		else if (!model.IsReadOnly && row.Current is { } hardware)
 		{
 			view.Ask(new($"Your name for {row.Name}", row.Name, null, name =>
 			{
 				var alias = DevicesEdits.NewInputId(work.Document, name);
 				work.EndStep();
-				work.Edit(document => DevicesEdits.AddInput(document, model.System, alias, name, hardware));
+				work.Edit(document => DevicesEdits.AddInput(LibraryEdits.StopIgnoring(document, row.Ignored), model.System, alias, name, hardware));
 				view.Select(PlaceText.DeviceKey(alias));
 			}));
 		}
@@ -36,6 +43,12 @@ public static class DevicesQuestions
 	/// <summary>Which connected device is this one of the profile?</summary>
 	public static void AssignInput(Workspace work, DevicesRow row)
 	{
+		if (row.IsLost)
+		{
+			AssignLost(work, row);
+			return;
+		}
+
 		// The devices of the moment, not those of when the question was asked: one may be plugged in while it is open.
 		var view = DevicesView.Of(work);
 		view.Ask(new($"Which device is “{row.Name}”?", null, Choices, key =>
@@ -46,7 +59,7 @@ public static class DevicesQuestions
 			}
 		})
 		{
-			Moved = device => view.Model.Rows.Any(other => other.Current is { } current && ListenClient.IsSame(current, device)) ? DevicesChoices.HardwareKey(device) : null,
+			Moved = device => view.Model.Rows.Any(other => other is { Current: { } current, Ignored: null } && ListenClient.IsSame(current, device)) ? DevicesChoices.HardwareKey(device) : null,
 		});
 
 		ImmutableArray<DevicesChoice>? Choices()
@@ -60,12 +73,56 @@ public static class DevicesQuestions
 			var hasOld = model.Devices.ContainsKey(row.Id!) && model.Identity(row.Id!, model.System) is not null;
 			return
 			[
-				..model.Rows.Where(static other => other.Current is not null).Select(other => new DevicesChoice(DevicesChoices.HardwareKey(other.Current!), other.Current!.ProductName,
+				..model.Rows.Where(static other => other is { Current: not null, Ignored: null }).Select(other => new DevicesChoice(DevicesChoices.HardwareKey(other.Current!), other.Current!.ProductName,
 					other.Id is null ? "not in this profile" + Twin(model, other.Current)
 					: other.Id == row.Id ? "assigned now"
 					: $"is {other.Name}{(hasOld ? ", the two swap" : ", which loses it")}")),
 			];
 		}
+	}
+
+	/// <summary>
+	/// Which device is this one, that the library doesn't have? Offers what the library has and the profile doesn't, connected or not,
+	/// and connected devices that neither of them has.
+	/// </summary>
+	private static void AssignLost(Workspace work, DevicesRow row)
+	{
+		const string known = "id/";
+		var view = DevicesView.Of(work);
+		view.Ask(new($"Which device is “{row.Name}”?", null, Choices, key =>
+		{
+			var twin = key.StartsWith(known, StringComparison.Ordinal) ? key[known.Length..] : null;
+			var hardware = twin is null ? Connected(view, key)?.Current : null;
+			if (twin is not null || hardware is not null)
+			{
+				view.Select(PlaceText.DeviceKey(LibraryEdits.AssignLost(work, row.Id!, twin, view.Model.System, hardware)));
+			}
+		})
+		{
+			Moved = device => view.Model.Rows.FirstOrDefault(other => other is { Section: DevicesSection.OtherInputs, Current: { } current, Ignored: null } && ListenClient.IsSame(current, device)) is { } moved
+				? KeyOf(moved)
+				: null,
+			Gone = "not there anymore",
+			Empty = "Every device of the library and every connected one is in this profile already.",
+		});
+
+		ImmutableArray<DevicesChoice>? Choices()
+		{
+			if (work.Document.Followed is not { Library: { } library } followed)
+			{
+				return null;
+			}
+
+			var others = view.Model.Rows.Where(static other => other is { Section: DevicesSection.OtherInputs, Ignored: null }).ToList();
+			return
+			[
+				..DeviceLibrary.Offered(library, followed.Own).Select(device => new DevicesChoice(known + device.Key, device.Value.Name ?? device.Key,
+					others.Any(other => other.Library == device.Key) ? "in the library, connected" : "in the library")),
+				..others.Where(static other => other.Library is null).Select(other => new DevicesChoice(KeyOf(other), other.Name, "connected, not in the library")),
+			];
+		}
+
+		static string KeyOf(DevicesRow other) => other.Library is { } library ? known + library : DevicesChoices.HardwareKey(other.Current!);
 	}
 
 	/// <summary>Which device of the profile is this connected one?</summary>
@@ -151,11 +208,17 @@ public static class DevicesQuestions
 	{
 		var view = DevicesView.Of(work);
 		var system = view.Model.System;
+		if (view.Model.Rows.Any(row => row.IsLost && row.Id == alias))
+		{
+			view.Select(PlaceText.DeviceKey(LibraryEdits.AssignLost(work, alias, hardware.Library, system, hardware.Current)));
+			return;
+		}
+
 		var waited = view.StateOf(alias) is DeviceState.Missing or DeviceState.Unclear;
 		work.EndStep();
 		if (hardware.Id != alias || hardware.Match != DeviceMatchKind.Exact)
 		{
-			work.Edit(document => DevicesEdits.Assign(document, system, alias, hardware.Current!, hardware.Id));
+			work.Edit(document => DevicesEdits.Assign(LibraryEdits.StopIgnoring(document, hardware.Ignored), system, alias, hardware.Current!, hardware.Id));
 		}
 
 		view.TellAssigned(alias, hardware.Current!, waited);

@@ -35,4 +35,10 @@ public class ProfileException(params ImmutableArray<ProfileProblem> problems)
 	: Exception(string.Join(Environment.NewLine, problems))
 {
 	public ImmutableArray<ProfileProblem> Problems { get; } = problems;
+
+	/// <summary>
+	/// What is wrong, for a sentence that already says what it is about. <see cref="Exception.Message"/> has the places in
+	/// the file too, as the list of problems does.
+	/// </summary>
+	public string Reason => string.Join(Environment.NewLine, Problems.Select(static problem => problem.Message).Distinct());
 }

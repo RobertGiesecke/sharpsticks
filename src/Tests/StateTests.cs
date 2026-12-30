@@ -326,13 +326,40 @@ public sealed class StateTests : IDisposable
 		Assert.StartsWith("More than 64 sources", problem.Message);
 	}
 
-	[Fact]
-	public void AState_CantRecenterTheMouse()
+	[Theory]
+	[InlineData(0)]
+	[InlineData(1)]
+	[InlineData(2)]
+	public void AState_CanRecenterTheMouse(int state)
 	{
-		foreach (var source in (IButtonSource[])[X.InZone(0, 1), Button(1).Toggled(), Button(1).Inverted()])
+		IButtonSource source = state switch
 		{
-			Assert.Throws<NotSupportedException>(() =>
-				Build([], new MouseAxisBinding { Axis = MouseAxis.X, Recenter = source }.RouteTo(_Output.BindAxis(Axis.X))));
+			0 => X.InZone(0.5, 1),
+			1 => Button(1).Toggled(),
+			_ => Button(1).Inverted(),
+		};
+		_Stick.SetButtonState(1, source is InvertedButton);
+		Build([], Mouse.X.AsVirtualStick(100, source).RouteTo(_Output.BindAxis(Axis.X)));
+		Step();
+		Move(30, 0.3);
+
+		// In the frame of the press already.
+		_Stick.SetAxisValue(Axis.X, 0.7);
+		_Stick.SetButtonState(1, source is not InvertedButton);
+		Move(30, 0);
+		Move(30, 0);
+
+		_Stick.SetAxisValue(Axis.X, 0);
+		_Stick.SetButtonState(1, source is InvertedButton);
+		// The toggle is still on.
+		Move(-20, source is ToggleState ? 0 : -0.2);
+		return;
+
+		void Move(int counts, double expected)
+		{
+			_Fakes.HostInput.Mouse.Move(counts, 0);
+			Step();
+			Assert.Equal(expected, _Output.GetAxisValue(Axis.X), 1e-9);
 		}
 	}
 

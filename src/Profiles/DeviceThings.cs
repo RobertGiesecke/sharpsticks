@@ -23,7 +23,10 @@ internal sealed class DeviceThings
 	/// The ids of all pictures in their order, where that isn't the library's order with the profile's own behind. In the
 	/// profile it is an entry of the page's data.
 	/// </summary>
-	public const string PictureOrder = "ui.pictureOrder";
+	public const string PictureOrder = "ui." + PictureOrderKey;
+
+	/// <summary>The same in the page's data of a device.</summary>
+	public const string PictureOrderKey = "pictureOrder";
 
 	private const string GroupsPrefix = "groups.";
 	private const string IdentitiesPrefix = "identities.";

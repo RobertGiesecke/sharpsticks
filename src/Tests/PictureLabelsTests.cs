@@ -286,6 +286,51 @@ public sealed class PictureLabelsTests
 		Assert.Equal(placed.Labels[1].From, placed.Labels[1].Edge);
 	}
 
+	/// <summary>The line of a zone at the left, whose label is on the right, over another zone in the middle.</summary>
+	private static PlacedLabel Passing(PictureZone other, double x = 0.2)
+	{
+		PictureLabel[] labels = [Pin(Label("line", x, 0.5, size: 0.1), 1.2, 0.5 + 0.05 - 7.5 / 378.0), Label("other", 0.0, 0.0) with { Zone = other }];
+		return PictureLabels.Place(View, 1.0, labels, LabelsShown.All).Labels[0];
+	}
+
+	private static double[] Shares(PlacedLabel line) => [..line.Pieces.SelectMany(static piece => (double[])[piece.From.X, piece.To.X]).Select(x => Math.Round((x - line.Zone.X) / (line.Zone.Width / 0.1), 2))];
+
+	[Fact]
+	public void ALine_IsNotDrawnWhereItPassesAnotherZone()
+	{
+		var middle = new PictureZone { Id = "other", X = 0.5, Y = 0.45, Width = 0.2, Height = 0.2 };
+
+		// From the edge of the picture to the zone, and from its other side to the end. The border has a dark line around it.
+		Assert.Equal([0.8, 0.5, 0.3, 0.1], Shares(Passing(middle)));
+		Assert.Equal([0.8, 0.5, 0.3, 0.1], Shares(Passing(middle with { Shape = PictureZoneShape.Ellipse })));
+
+		// Beside it, and near the top of a round one, which is narrower there.
+		Assert.Equal([0.8, 0.1], Shares(Passing(middle with { Y = 0.7 })));
+		Assert.Equal([0.8, 0.45, 0.35, 0.1], Shares(Passing(middle with { Y = 0.54, Shape = PictureZoneShape.Ellipse })));
+	}
+
+	[Theory]
+	[InlineData(PictureZoneShape.Rectangle)]
+	[InlineData(PictureZoneShape.Ellipse)]
+	public void ALine_EndsWhereNoSmallerZoneIsOnTheEdge(PictureZoneShape shape)
+	{
+		var stick = Pin(Label("stick", 0.2, 0.2), 1.2, 0.45) with { Zone = new() { Id = "stick", X = 0.2, Y = 0.2, Width = 0.5, Height = 0.5, LabelX = 1.2, LabelY = 0.43, Shape = shape } };
+		var alone = PictureLabels.Place(View, 1.0, [stick], LabelsShown.All).Labels[0];
+		var labels = PictureLabels.Place(View, 1.0, [stick, Label("trigger", 0.65, 0.4, size: 0.1)], LabelsShown.All).Labels;
+		var (line, trigger) = (labels[0], labels[1].Zone);
+		Assert.Equal(line.Zone.Right, alone.To.X + line.Zone.X - alone.Zone.X, 0);
+		Assert.True(line.To.Y > trigger.Bottom || line.To.Y < trigger.Y);
+		Assert.InRange(line.To.X, line.Zone.CenterX, line.Zone.Right + 0.01);
+		Assert.Equal(line.To, line.Pieces[^1].To);
+	}
+
+	[Fact]
+	public void ALineIntoAZoneOnAnotherOne_IsWhole()
+	{
+		var line = Passing(new() { Id = "other", X = 0.1, Y = 0.3, Width = 0.5, Height = 0.5 });
+		Assert.Equal([(line.Edge, line.To)], line.Pieces);
+	}
+
 	[Fact]
 	public void WithoutRoomForAnyLabel_ThePictureKeepsItsSize()
 	{

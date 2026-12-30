@@ -11,6 +11,12 @@ internal interface IWatchProcess
 	/// <summary>Completes when the process is gone, whoever ended it.</summary>
 	Task Ended { get; }
 
+	/// <summary>It got as far as reading the inputs.</summary>
+	bool HasRun { get; }
+
+	/// <summary>Why it has ended by itself, if it said so.</summary>
+	string? FailureText { get; }
+
 	/// <summary>
 	/// The profile's file is another one now. Lets the process go on with that, so that the values don't pause. False if
 	/// it can't: then it has to be started again.
@@ -21,21 +27,28 @@ internal interface IWatchProcess
 	Task StopAsync();
 }
 
+/// <summary>The process that watches a profile, or why there is none.</summary>
+internal readonly record struct WatchStart(IWatchProcess? Process, WatchObstacle? Obstacle)
+{
+	public static implicit operator WatchStart(WatchObstacleKind kind) => new(null, new(kind));
+}
+
 /// <summary>
 /// Watches the profiles that an editor wants live values of while they don't run, each in a process of its own.
 /// </summary>
 /// <remarks>
 /// One loop does all the starting and stopping. Everybody else only leaves word of what has changed, so
 /// no order of events can start two for a profile. The loop waits for no process to end, so that one that takes
-/// its time holds up no other profile. A watcher that can't start or ends by itself is no error to report:
-/// the page shows the problems of a profile, and nobody asked for a watcher by name.
+/// its time holds up no other profile. A watcher that can't start or ends by itself is no error of the app, and nobody
+/// asked for a watcher by name. Only the pages that wait for its values are told. A profile id is a
+/// <see cref="WatchKey"/> here: a branch that doesn't run has a watcher of its own, also while the profile runs.
 /// </remarks>
 internal sealed class ProfileWatcher : IAsyncDisposable
 {
 	private static readonly TimeSpan _ClaimTimeout = TimeSpan.FromSeconds(5);
 
 	private readonly TelemetryHub _Telemetry;
-	private readonly Func<string, IWatchProcess?> _Start;
+	private readonly Func<string, WatchStart> _Start;
 	private readonly Lock _Gate = new();
 	private readonly SemaphoreSlim _News = new(0);
 	private readonly Task _Loop;
@@ -43,8 +56,8 @@ internal sealed class ProfileWatcher : IAsyncDisposable
 	/// <summary>By profile id, how often. A profile that restarts is claimed again before the old claim ends.</summary>
 	private readonly Dictionary<string, int> _Claims = new(StringComparer.OrdinalIgnoreCase);
 
-	/// <summary>By profile id, when.</summary>
-	private readonly Dictionary<string, long> _Failures = new(StringComparer.OrdinalIgnoreCase);
+	/// <summary>By profile id, when and why.</summary>
+	private readonly Dictionary<string, (long At, WatchObstacle Obstacle)> _Failures = new(StringComparer.OrdinalIgnoreCase);
 
 	private readonly HashSet<string> _Changed = new(StringComparer.OrdinalIgnoreCase);
 	private readonly List<(string ProfileId, TaskCompletionSource IsFree)> _Waiting = [];
@@ -64,12 +77,13 @@ internal sealed class ProfileWatcher : IAsyncDisposable
 	}
 
 	/// <param name="telemetry">Knows what the editors want.</param>
-	/// <param name="start">Starts watching a profile. Null if it can't.</param>
-	public ProfileWatcher(TelemetryHub telemetry, Func<string, IWatchProcess?> start)
+	/// <param name="start">Starts watching a profile, or says why it can't.</param>
+	public ProfileWatcher(TelemetryHub telemetry, Func<string, WatchStart> start)
 	{
 		_Telemetry = telemetry;
 		_Start = start;
 		telemetry.SubscriptionsChanged += Wake;
+		telemetry.RetryWanted += Retry;
 		_Loop = Task.Run(RunAsync);
 	}
 
@@ -121,12 +135,25 @@ internal sealed class ProfileWatcher : IAsyncDisposable
 		return new Claim(this, profileId);
 	}
 
-	/// <summary>The profile's file is another one now. The process is only started again if it can't go on with that.</summary>
+	/// <summary>
+	/// The profile's file is another one now, or what is stored on one of its branches. A process is only started again
+	/// if it can't go on with that.
+	/// </summary>
 	public void Restart(string profileId)
 	{
 		lock (_Gate)
 		{
 			_Changed.Add(profileId);
+		}
+
+		Wake();
+	}
+
+	/// <summary>The user doesn't want to wait for <see cref="RetryAfter"/>.</summary>
+	private void Retry(string profileId)
+	{
+		lock (_Gate)
+		{
 			_Failures.Remove(profileId);
 		}
 
@@ -150,7 +177,7 @@ internal sealed class ProfileWatcher : IAsyncDisposable
 
 	private void Wake() => _News.Release();
 
-	private IWatchProcess? TryStart(string profileId)
+	private WatchStart TryStart(string profileId)
 	{
 		try
 		{
@@ -160,7 +187,7 @@ internal sealed class ProfileWatcher : IAsyncDisposable
 		catch (Exception exception)
 		{
 			Console.Error.WriteLine($"Can't watch '{profileId}': {exception.Message}");
-			return null;
+			return new(null, new(WatchObstacleKind.Failed, exception.Message));
 		}
 	}
 
@@ -213,9 +240,8 @@ internal sealed class ProfileWatcher : IAsyncDisposable
 				changed.Clear();
 				changed.UnionWith(_Changed);
 				_Changed.Clear();
-				foreach (var profileId in changed)
+				foreach (var profileId in _Failures.Keys.Where(HasChanged).ToArray())
 				{
-					// The file may have changed while the one before it was tried.
 					_Failures.Remove(profileId);
 				}
 
@@ -226,9 +252,9 @@ internal sealed class ProfileWatcher : IAsyncDisposable
 				{
 					all.Remove(watched.ProfileId);
 					// With a newer file it may do better.
-					if (!watched.IsEnding && !changed.Contains(watched.ProfileId))
+					if (!watched.IsEnding && !HasChanged(watched.ProfileId))
 					{
-						_Failures[watched.ProfileId] = Stopwatch.GetTimestamp();
+						_Failures[watched.ProfileId] = (Stopwatch.GetTimestamp(), new(watched.Process.HasRun ? WatchObstacleKind.Stopped : WatchObstacleKind.Failed, watched.Process.FailureText));
 					}
 				}
 
@@ -241,7 +267,7 @@ internal sealed class ProfileWatcher : IAsyncDisposable
 				End(watched);
 			}
 
-			foreach (var watched in all.Values.Where(watched => !watched.IsEnding && changed.Contains(watched.ProfileId)))
+			foreach (var watched in all.Values.Where(watched => !watched.IsEnding && HasChanged(watched.ProfileId)))
 			{
 				if (!TryReload(watched))
 				{
@@ -252,7 +278,8 @@ internal sealed class ProfileWatcher : IAsyncDisposable
 			var hasFailed = false;
 			foreach (var profileId in wanted.Where(profileId => !all.ContainsKey(profileId)))
 			{
-				if (TryStart(profileId) is { } process)
+				var (process, obstacle) = TryStart(profileId);
+				if (process is not null)
 				{
 					all.Add(profileId, new(profileId, process));
 					Follow(process);
@@ -262,7 +289,7 @@ internal sealed class ProfileWatcher : IAsyncDisposable
 					hasFailed = true;
 					lock (_Gate)
 					{
-						_Failures[profileId] = Stopwatch.GetTimestamp();
+						_Failures[profileId] = (Stopwatch.GetTimestamp(), obstacle ?? new(WatchObstacleKind.Failed));
 					}
 				}
 			}
@@ -283,14 +310,37 @@ internal sealed class ProfileWatcher : IAsyncDisposable
 			if (!hasFailed)
 			{
 				EndUnwanted(asked, wanted, out var wait);
+				SayWhyNot(asked, wanted);
 				await _News.WaitAsync(wait).ConfigureAwait(false);
 			}
 		}
 
+		bool HasChanged(string key) => changed.Contains(WatchKey.Split(key).ProfileId);
+
 		// Under the lock.
 		bool CanBeWatched(string profileId) =>
 			!_Claims.ContainsKey(profileId)
-			&& (all.ContainsKey(profileId) || !_Failures.TryGetValue(profileId, out var failedAt) || Stopwatch.GetElapsedTime(failedAt) >= RetryAfter);
+			&& (all.ContainsKey(profileId) || !_Failures.TryGetValue(profileId, out var failure) || Stopwatch.GetElapsedTime(failure.At) >= RetryAfter);
+
+		void SayWhyNot(ImmutableArray<string> asked, ImmutableArray<string> wanted)
+		{
+			foreach (var profileId in asked.Where(profileId => !wanted.Contains(profileId, StringComparer.OrdinalIgnoreCase)))
+			{
+				WatchObstacle obstacle;
+				lock (_Gate)
+				{
+					if (_Claims.ContainsKey(profileId))
+					{
+						// It runs for real, or is about to.
+						continue;
+					}
+
+					obstacle = _Failures.TryGetValue(profileId, out var failure) ? failure.Obstacle : new(WatchObstacleKind.Limit);
+				}
+
+				_Telemetry.Report(profileId, obstacle);
+			}
+		}
 
 		// Those that no editor has wanted for long enough, and those whose place another one needs.
 		void EndUnwanted(ImmutableArray<string> asked, ImmutableArray<string> wanted, out TimeSpan rest)
@@ -333,6 +383,7 @@ internal sealed class ProfileWatcher : IAsyncDisposable
 	public async ValueTask DisposeAsync()
 	{
 		_Telemetry.SubscriptionsChanged -= Wake;
+		_Telemetry.RetryWanted -= Retry;
 		lock (_Gate)
 		{
 			_IsOver = true;

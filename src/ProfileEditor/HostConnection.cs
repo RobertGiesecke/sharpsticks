@@ -16,7 +16,8 @@ public sealed class HostException(string code, string message, JsonElement? deta
 
 /// <summary>The WebSocket to the tray app: one reply per request, matched by id.</summary>
 /// <param name="open">Opens the socket in another way than over the network.</param>
-public sealed class HostConnection(Func<Uri, CancellationToken, Task<WebSocket>>? open = null) : IAsyncDisposable
+/// <param name="clock">For the wait before it connects again.</param>
+public sealed class HostConnection(Func<Uri, CancellationToken, Task<WebSocket>>? open = null, TimeProvider? clock = null) : IAsyncDisposable
 {
 	private WebSocket? _Socket;
 	private readonly CancellationTokenSource _Stop = new();
@@ -112,7 +113,7 @@ public sealed class HostConnection(Func<Uri, CancellationToken, Task<WebSocket>>
 		{
 			try
 			{
-				await Task.Delay(_TryAgainAfter, _Stop.Token);
+				await Task.Delay(_TryAgainAfter, clock ?? TimeProvider.System, _Stop.Token);
 				await _Again!();
 			}
 			catch (HostException exception) when (exception.Code != ClosedCode)

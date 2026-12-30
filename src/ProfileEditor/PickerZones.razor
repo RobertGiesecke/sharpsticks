@@ -9,7 +9,7 @@
 		<DetailsNumber Id="@($"zone-{index}-to")" Action="Edit where the zone ends" Label="To" Tip="Where the zone ends on the axis." Value="zone.Max" Step="0.01" Min="zone.Min" Max="1" ReadOnly="ReadOnly" OnDone="Work.EndStep"
 		               OnChange="value => Edit(zone.Id, current => current with { Max = value!.Value }, nameof(zone.Max))"/>
 		<label><span class="d small">Button is</span>
-			<select class="f" id="@($"zone-{index}-how")" data-action="button of the zone" disabled="@ReadOnly" title="Held inside: pressed while the axis is in the zone. Tapped on entry: one short press. Held outside: pressed everywhere else."
+			<select class="f" id="@($"zone-{index}-how")" data-action="button of the zone" disabled="@(ReadOnly || zone.Target is null)" title="@(zone.Target is null ? "Only for a zone with an output." : HowTip)"
 			        @bind:get="How(zone)" @bind:set="value => SetHow(zone.Id, value)">
 				<option value="hold">held inside</option>
 				<option value="pulse">tapped on entry</option>
@@ -20,8 +20,8 @@
 				}
 			</select></label>
 		<div class="pick-zone-out">
-			<PickerButton Id="@($"zone-{index}-output")" Action="Change output of the zone…" Class="b pick-what" Disabled="ReadOnly" Title="Where the button goes. Click to choose another output." Of="zone.Target is { } sent ? Text.Target(sent) : null"
-			              Page="() => ChangeOutput(zone.Id)">@Text.Zone(zone)</PickerButton>
+			<PickerButton Id="@($"zone-{index}-output")" Action="Change output of the zone…" Class="@(zone.Target is null ? "b pick-what d" : "b pick-what")" Disabled="ReadOnly" Title="@(zone.Target is null ? "This zone presses nothing. Click to choose an output." : "Where the button goes. Click to choose another output.")" Of="zone.Target is { } sent ? Text.Target(sent) : null"
+			              Page="() => ChangeOutput(zone.Id)">@(zone.Target is null ? RouteText.NoOutput : Text.Zone(zone))</PickerButton>
 			@if (zone.Target is { } target)
 			{
 				<ControlLink End="Text.Target(target)" IsIcon="true"/>
@@ -31,23 +31,36 @@
 			{
 				<button class="q" title="Remove this zone." aria-label="Remove zone" @onclick="() => Change(zones => zones.RemoveAll(other => other.Id == zone.Id))">×</button>
 			}
-			<LiveZoneState RouteId="@Route.Id" Zone="zone" Source="Source" Simulated="Value"/>
+			@if (zone.Target is not null)
+			{
+				<LiveZoneState RouteId="@Route.Id" Zone="zone" Source="Source" Simulated="Value"/>
+			}
 		</div>
-		@if (OnGo.HasDelegate && States.OfRoute(Work.Document, Route, zone, Work.Kinds) is { } copy && PickerStates.IsAxis(copy.Axis))
+		@if (Cards is not null && States.OfRoute(Work.Document, Route, zone, Work.Kinds) is { } copy && PickerStates.IsAxis(copy.Axis))
 		{
 			<div class="zone-state">
-				@if (States.FindZone(Work.Document, copy) is { } known)
+				@if (ZoneLinks.Of(Work.Document, zone) is { } state)
 				{
-					var linkId = $"zone-{index}-state";
-					var place = PickerStates.PlaceOf(Work, known.Id);
-					var name = States.Name(Work.Document, known.State);
-					<a class="q" id="@linkId" href="@Cards?.Href(place)" draggable="false" data-action="@($"Go to state {name}")" title="Go to this state." @onclick="args => Cards!.FollowAsync(args, () => OnGo.InvokeAsync(place))">Also the state “@name”</a>
+					var end = Text.SourceOf(new ComputedButtonSourceDto { Source = state.Id });
+					var name = state.State.Name is { Length: > 0 } own ? own : null;
+					@if (ReadOnly)
+					{
+						<span>State <ControlLink End="end" Text="@(name is null ? "not named" : $"“{name}”")" IsWhole="true" Class="q"/></span>
+					}
+					else
+					{
+						var fieldId = $"zone-{index}-state-name";
+						<label for="@fieldId">State</label>
+						<input class="f" id="@fieldId" placeholder="Not named" title="Your name for this state. Empty: it is called like what it is." data-action="Rename the state of the zone" @attributes="@(Cards.On(fieldId, end, CardOn.Text))"
+						       @bind:get="name" @bind:set="text => Rename(state.Id, name, text)"/>
+						<ControlLink End="end" IsIcon="true"/>
+						<button class="q" id="@($"zone-{index}-state-unlink")" data-action="Unlink the zone from its state" title="Give this zone edges of its own again. The state stays." @onclick="() => SetState(document => Unlink(document, zone.Id))">Unlink</button>
+					}
 				}
-				else
+				else if (!ReadOnly)
 				{
-					@* An inherited route stays as it is, so this is there for one too. *@
-					<button class="q" id="@($"zone-{index}-state-add")" data-action="Use this zone as a state" title="Make a state that is true while the axis is in this zone. It is a copy: this route stays as it is."
-					        @onclick="() => OnGo.InvokeAsync(PickerStates.PlaceOf(Work, PickerStates.Add(Work, document => States.CopyZone(document, copy))))">Use this zone as a state</button>
+					<button class="q" id="@($"zone-{index}-state-add")" data-action="Use this zone as a state" title="Make a state that is true while the axis is in this zone. Both then have the same edges."
+					        @onclick="() => SetState(document => ZoneLinks.Link(document, Route.Id, zone.Id, Work.Kinds))">Use this zone as a state</button>
 				}
 			</div>
 		}
@@ -55,14 +68,11 @@
 }
 @if (!ReadOnly)
 {
-	<PickerButton Id="zone-add" Action="Add zone…" Class="q pick-zone-add" Title="Press another output in another part of the axis." Page="AddZone">Add zone</PickerButton>
+	<button class="q pick-zone-add" id="zone-add" data-action="Add zone" title="Another zone, in the widest free part of the axis. It can get an output, be a state, or both." @onclick="AddZone">Add zone</button>
 }
 
 @code {
 	[CascadingParameter] public ControlCards? Cards { get; set; }
-
-	/// <summary>Goes to a state that was made of a zone. Without it, none can be made.</summary>
-	[Parameter] public EventCallback<Place> OnGo { get; set; }
 
 	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
 	[Parameter, EditorRequired] public ZonesRouteDto Route { get; set; } = null!;
@@ -75,6 +85,8 @@
 	[Parameter] public double Value { get; set; }
 
 	[Parameter] public bool ReadOnly { get; set; }
+
+	private const string HowTip = "Held inside: pressed while the axis is in the zone. Tapped on entry: one short press. Held outside: pressed everywhere else.";
 
 	private static string How(ZoneDto zone) => (zone.Mode, zone.Inverted) switch
 	{
@@ -93,18 +105,62 @@
 		_ => zone,
 	});
 
-	private PickerPage ChangeOutput(string zoneId) => PickerControls.Output(Work, "Choose an output", PickerControls.IsButton, picked =>
+	private PickerPage ChangeOutput(string zoneId)
 	{
-		Change(zones => [..zones.Select(zone => zone.Id == zoneId ? zone with { Target = (ButtonTargetDto)picked.Value } : zone)], prepare: picked.Prepare);
-		return null;
-	});
+		var page = PickerControls.Output(Work, "Choose an output", PickerControls.IsButton, picked =>
+		{
+			Change(zones => [..zones.Select(zone => zone.Id == zoneId ? zone with { Target = (ButtonTargetDto)picked.Value } : zone)], prepare: picked.Prepare);
+			return null;
+		}) with { Note = StillDrives.Note(Work, Route) };
+		return Route.Zones.First(zone => zone.Id == zoneId).Target is null ? page : WithoutOutput(page, Work, Route.Id, zoneId);
+	}
 
-	private PickerPage AddZone() => PickerControls.Output(Work, "New zone: choose its output", PickerControls.IsButton, picked =>
+	/// <summary>The picker for the output of a zone that has one, with a first line that takes it away.</summary>
+	internal static PickerPage WithoutOutput(PickerPage page, Workspace work, string routeId, string zoneId) => page with
 	{
-		Change(zones => zones.Add(PickerRoutes.NewZone(Work.Document, (ButtonTargetDto)picked.Value, zones,
-			fromZero: Source is DeviceAxisSourceDto { Mode: AxisMode.Unsigned })), prepare: picked.Prepare);
-		return null;
-	});
+		Items = page.Items.Insert(0, new()
+		{
+			Text = RouteText.NoOutput,
+			Sub = "the zone stays",
+			IsAside = true,
+			Choose = () =>
+			{
+				Edit(work, routeId, zoneId, static zone => zone with { Target = null }, null);
+				return null;
+			},
+		}),
+	};
+
+	private void Rename(string stateId, string? before, string? now)
+	{
+		if (now?.Trim() != (before ?? string.Empty))
+		{
+			SetState(document => States.Rename(document, stateId, now));
+		}
+	}
+
+	private void SetState(Func<ProfileDocument, ProfileDocument> change)
+	{
+		Work.EndStep();
+		Work.Edit(change);
+	}
+
+	private ProfileDocument Unlink(ProfileDocument document, string zoneId) => RouteModifier.Replace(document, Route.Id, route =>
+		route is ZonesRouteDto zones ? zones with { Zones = [..zones.Zones.Select(zone => zone.Id == zoneId ? zone with { State = null } : zone)] } : route);
+
+	private void AddZone()
+	{
+		Work.EndStep();
+		Change(Work, Route.Id, zones => ZoneEdits.Add(zones, ModeEdits.NewId(Work.Document, "z"), ZoneStrip.Of(Source)), describe: Describe);
+
+		// The state would get narrower too, wherever it is used.
+		string? Describe(ProfileDocument before, ProfileDocument after) =>
+			Route.Zones.Select(zone => ZoneLinks.Of(before, zone) is { } state && Zones(after).Any(now => now.Id == zone.Id && now.State is null) ? state : null).OfType<StateEntry>().FirstOrDefault() is { } left
+				? $"This zone made room and no longer follows the state “{States.Name(before, left.State)}”."
+				: null;
+
+		ImmutableArray<ZoneDto> Zones(ProfileDocument document) => document.Routes.OrEmpty().OfType<ZonesRouteDto>().FirstOrDefault(route => route.Id == Route.Id)?.Zones ?? [];
+	}
 
 	private void Edit(string zoneId, Func<ZoneDto, ZoneDto> change, string? field = null) =>
 		Edit(Work, Route.Id, zoneId, change, field);
@@ -118,7 +174,7 @@
 		Change(Work, Route.Id, change, prepare: prepare);
 
 	private static void Change(Workspace work, string routeId, Func<ImmutableArray<ZoneDto>, ImmutableArray<ZoneDto>> change, string? key = null,
-		Func<ProfileDocument, ProfileDocument>? prepare = null)
+		Func<ProfileDocument, ProfileDocument>? prepare = null, Func<ProfileDocument, ProfileDocument, string?>? describe = null)
 	{
 		work.Edit(document => RouteModifier.Replace(prepare?.Invoke(document) ?? document, routeId, route =>
 		{
@@ -130,6 +186,6 @@
 			// The same zones in a new array would count as a change.
 			var changed = change(zones.Zones);
 			return changed.SequenceEqual(zones.Zones) ? route : zones with { Zones = changed };
-		}), key);
+		}), key, describe);
 	}
 }

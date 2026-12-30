@@ -1,7 +1,7 @@
 @* Where an end of a route physically is. A click chooses another one, if the kind of route has one that can change. *@
 @if (Page is not null)
 {
-	<PickerButton Id="@Id" Class="b origin nm" Title="@($"{End.Origin}. {Title}")" Disabled="ReadOnly" Page="Page" Of="End" Action="@Action" Menu="@Menu" MenuPart="@End.Name">@(End.Origin == End.Name ? "Choose another" : End.Origin)</PickerButton>
+	<PickerButton Id="@Id" Class="b origin nm" Title="@($"{End.Origin}. {Title}")" Disabled="ReadOnly" Page="Page" Of="End" Action="@Action" Menu="@Menu" MenuPart="@End.Name">@(End.Name == RouteText.NoOutput ? "Choose an output" : End.Origin == End.Name ? "Choose another" : End.Origin)</PickerButton>
 }
 else
 {

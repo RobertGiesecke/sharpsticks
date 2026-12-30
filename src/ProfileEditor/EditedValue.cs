@@ -122,7 +122,7 @@ public static class EditedValue
 	/// <param name="elementId">Such as <c>zone-0-from</c>.</param>
 	private static ImmutableArray<string> Zone(ZonesRouteDto route, string elementId)
 	{
-		if (!elementId.StartsWith(ZoneField, StringComparison.Ordinal) || elementId[ZoneField.Length..].Split('-') is not [var number, var field]
+		if (!elementId.StartsWith(ZoneField, StringComparison.Ordinal) || elementId[ZoneField.Length..].Split('-', 2) is not [var number, var field]
 		    || !int.TryParse(number, NumberStyles.None, CultureInfo.InvariantCulture, out var index) || index >= route.Zones.Length)
 		{
 			return [];
@@ -132,6 +132,7 @@ public static class EditedValue
 		{
 			"from" => ["routes", route.Id, "zones", route.Zones[index].Id, "min"],
 			"to" => ["routes", route.Id, "zones", route.Zones[index].Id, "max"],
+			"state-name" when route.Zones[index].State is { } state => ["computed", state, "name"],
 			_ => [],
 		};
 	}

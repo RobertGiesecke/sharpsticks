@@ -44,6 +44,12 @@ public static partial class ProfileValidator
 						continue;
 					}
 
+					// It counts with the first output.
+					if (route.SendsNothing())
+					{
+						continue;
+					}
+
 					if (!replaced.Add($"{ProfileIds.Normalize(layer.Id)}/{ProfileIds.Normalize(replaces[entry])}"))
 					{
 						Error("route.replaces.twice", path, $"An inherited route is overridden twice in '{NameOf(layer)}'.");

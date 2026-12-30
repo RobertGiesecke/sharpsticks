@@ -150,6 +150,80 @@ public sealed class MacroTests : IDisposable
 		Assert.True(_Output.GetButtonState(4)); // B still held (never released)
 	}
 
+	/// <summary>Four buttons of the output count the runs: the steps of a press push one, those of a release the other.</summary>
+	private IFakesOutputRuntimeContext BuildSlowMacro()
+	{
+		var wait = Macros.WaitFor(TimeSpan.FromMilliseconds(10));
+		return Build(new ButtonMacroRoute
+		{
+			Binding = _Stick.BindButton(1),
+			OnPress = [Macros.Press(_Output.BindButton(3)), wait, Macros.Release(_Output.BindButton(3)), wait],
+			OnRelease = [Macros.Press(_Output.BindButton(4)), wait, Macros.Release(_Output.BindButton(4)), wait],
+		});
+	}
+
+	/// <summary>Presses and lets go within the steps of the first press.</summary>
+	private void PressFast(IFakesOutputRuntimeContext runtime, int times)
+	{
+		for (var number = 0; number < times; number++)
+		{
+			_Stick.PressButton(1);
+			runtime.ProcessFrame(TimeSpan.FromMicroseconds(10));
+			_Stick.ReleaseButton(1);
+			runtime.ProcessFrame(TimeSpan.FromMicroseconds(10));
+		}
+	}
+
+	/// <summary>How often each of the two buttons goes down until nothing happens any more.</summary>
+	private (int Presses, int Releases) CountRuns(IFakesOutputRuntimeContext runtime)
+	{
+		var (presses, releases) = (0, 0);
+		var (wasPress, wasRelease) = (false, false);
+		for (var frame = 0; frame < 200; frame++)
+		{
+			var (press, release) = (_Output.GetButtonState(3), _Output.GetButtonState(4));
+			presses += press && !wasPress ? 1 : 0;
+			releases += release && !wasRelease ? 1 : 0;
+			(wasPress, wasRelease) = (press, release);
+			runtime.ProcessFrame(11.Milliseconds);
+		}
+
+		return (presses, releases);
+	}
+
+	[Theory]
+	[InlineData(1, 1)]
+	[InlineData(ButtonMacroRoute.MaxWaitingPresses + 1, ButtonMacroRoute.MaxWaitingPresses + 1)]
+	[InlineData(ButtonMacroRoute.MaxWaitingPresses + 2, ButtonMacroRoute.MaxWaitingPresses + 1)]
+	[InlineData(40, ButtonMacroRoute.MaxWaitingPresses + 1)]
+	public void PressesBeyondTheLimit_AreDropped_WithTheirReleases(int pressed, int runs)
+	{
+		using var runtime = BuildSlowMacro();
+		runtime.ProcessWithDefaultFrameTime();
+
+		PressFast(runtime, pressed);
+		Assert.Equal((runs, runs), CountRuns(runtime));
+
+		// All is through, so it remembers as many again.
+		PressFast(runtime, 40);
+		Assert.Equal((ButtonMacroRoute.MaxWaitingPresses + 1, ButtonMacroRoute.MaxWaitingPresses + 1), CountRuns(runtime));
+	}
+
+	[Fact]
+	public void PressesThatWait_AllocateNothing()
+	{
+		using var runtime = BuildSlowMacro();
+		runtime.ProcessWithDefaultFrameTime();
+		// The fake once before, on a button that no route reads.
+		_Stick.PressButton(2);
+		runtime.ProcessFrame(TimeSpan.FromMicroseconds(10));
+		_Stick.ReleaseButton(2);
+		runtime.ProcessFrame(TimeSpan.FromMicroseconds(10));
+
+		var start = AllocatedBytes.Start();
+		PressFast(runtime, 40);
+		Assert.Equal(0, AllocatedBytes.Since(start));
+	}
 	// ── OR with a parallel ButtonRoute targeting the same output ────────
 
 	[Fact]

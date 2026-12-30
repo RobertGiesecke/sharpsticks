@@ -51,6 +51,9 @@ public sealed class LiveControls
 	// Null for one that was somewhere in between.
 	private readonly Dictionary<string, NeutralKind?> _SeenAtRest = [];
 
+	/// <summary>Goes up when <see cref="SeenAtRest(string)"/> knows one more axis.</summary>
+	internal int SeenCount { get; private set; }
+
 	private double _LastValue;
 	private long _MovedAt;
 	private bool _IsAtRest = true;
@@ -90,6 +93,10 @@ public sealed class LiveControls
 		if (!_SeenAtRest.TryGetValue(key, out var seen))
 		{
 			_SeenAtRest[key] = seen = DetailsInput.Detect(value);
+			if (seen is not null)
+			{
+				SeenCount++;
+			}
 		}
 
 		return seen;

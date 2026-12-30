@@ -72,7 +72,7 @@ public sealed class LinkedZonesTests
 			Parts = Parts(("press", 6)).Add("x", new() { Axis = Axis.Rx }).Add("y", new() { Axis = Axis.Ry }),
 		};
 		var before = Document(thumbstick, Zone("z1") with { Axis = Axis.Rx });
-		Assert.Equal(["y", "press"], LinkedZones.Missing(Of(before), PictureEdits.Of(before, "stick")[0], "g").Select(static part => part.Key).OrderDescending());
+		Assert.Equal(["y", "twist", "press"], LinkedZones.Missing(Of(before), PictureEdits.Of(before, "stick")[0], "g").Select(static part => part.Key).OrderDescending());
 
 		var document = LinkedZones.Add(before, "stick", "p1", "z1", "y", "press");
 		Assert.Equal([(Axis.Rx, null), (Axis.Ry, null), (null, 6)], Zones(document).Select(static zone => (zone.Axis, zone.Button)));
@@ -141,6 +141,71 @@ public sealed class LinkedZonesTests
 		var parts = Zones(split);
 		Assert.True(parts[1].Y < parts[5].Y && parts[3].Y > parts[5].Y && parts[4].X < parts[5].X && parts[2].X > parts[5].X);
 		Assert.Equal([1.2, null], parts.Skip(1).Select(static zone => zone.LabelX).Distinct());
+	}
+
+	private static readonly DeviceGroupDto Stick = new()
+	{
+		Kind = DeviceGroupKind.Thumbstick, Name = "Stick",
+		Parts = Parts(("press", 6)).Add("x", new() { Axis = Axis.X }).Add("y", new() { Axis = Axis.Y }).Add("twist", new() { Axis = Axis.Z }),
+	};
+
+	/// <summary>Round on the screen: the picture is twice as wide as high.</summary>
+	private static PictureZone WholeStick(double width) => Zone("z1") with { X = 0.3, Y = 0.2, Width = width, Height = 2.0 * width, Group = "g", Shape = PictureZoneShape.Ellipse };
+
+	/// <summary>Where the middles of the parts are in the zone for the whole stick, from -1 to 1.</summary>
+	private static string Middles(PictureZone whole, ProfileDocument split) => string.Join(' ', Zones(split).Where(static zone => zone.Axis is not null || zone.Button == 6).Select(zone =>
+		FormattableString.Invariant($"{zone.Axis?.ToString() ?? "press"}:{Along(zone.X + zone.Width / 2.0 - whole.X, whole.Width)},{Along(zone.Y + zone.Height / 2.0 - whole.Y, whole.Height)}")));
+
+	private static double Along(double from, double side) => Math.Round((from / side - 0.5) * 2.0, 2) + 0.0;
+
+	[Fact]
+	public void AStick_IsSplitIntoRoundZones_WhereItsSymbolsAre_AndJoinedToTheSameZone()
+	{
+		var whole = WholeStick(0.2) with { LabelX = 1.2, LabelY = 0.3 };
+		var split = LinkedZones.Split(Document(Stick, whole), "stick", "p1", "z1");
+
+		Assert.Equal("X:0,0.64 Y:-0.64,0 Z:0.51,-0.51 press:0,0", Middles(whole, split));
+		var parts = Zones(split);
+		Assert.Equal(("z1", 1.2), (parts[0].Id, parts[0].LabelX));
+		Assert.All(parts, static zone => Assert.Equal((0.05, 0.1, PictureZoneShape.Ellipse), (Math.Round(zone.Width, 6), Math.Round(zone.Height, 6), zone.Shape)));
+		Assert.DoesNotContain(true, parts.SelectMany((one, index) => parts.Skip(index + 1).Select(other => ZoneCover.Overlap(one, other))));
+
+		var joined = Assert.Single(Zones(LinkedZones.Join(split, "stick", "p1", "z1")));
+		Assert.Equal((0.3, 0.2, 0.2, 0.4), (Math.Round(joined.X, 6), Math.Round(joined.Y, 6), Math.Round(joined.Width, 6), Math.Round(joined.Height, 6)));
+		Assert.Equal(("g", PictureZoneShape.Ellipse), (joined.Group, joined.Shape));
+	}
+
+	[Fact]
+	public void ThePartsOfAStick_CoverNoOtherZone_IfThereIsAPlace()
+	{
+		var whole = WholeStick(0.2);
+		Assert.Equal("X:0,-0.64 Y:0.64,0 Z:-0.51,-0.51 press:0,0", Middles(whole, Split(On("a", 0.0, 1.0), On("b", -1.0, 0.0), On("c", 0.8, -0.8))));
+
+		// All places are covered: the first one. A larger zone below the stick covers none.
+		Assert.Equal("X:0,0.64 Y:-0.64,0 Z:0.51,-0.51 press:0,0", Middles(whole, Split(On("a", 0.0, 1.0), On("b", 0.0, -1.0), On("c", 0.0, 0.0))));
+		Assert.Equal("X:0,0.64 Y:-0.64,0 Z:0.51,-0.51 press:0,0", Middles(whole, Split(Zone("grip", 9, 0.0, 0.0, 1.0))));
+
+		ProfileDocument Split(params PictureZone[] others) => LinkedZones.Split(Document(Stick, [..others, whole]), "stick", "p1", "z1");
+
+		PictureZone On(string id, double x, double y) => PartPlaces.At(whole, (x, y), 0.02, 0.04) with { Id = id, Button = 9 };
+	}
+
+	[Theory]
+	[InlineData(0.2, 0.05)]
+	[InlineData(0.08, 0.03)]
+	[InlineData(0.04, 0.03)]
+	[InlineData(0.02, 0.02)]
+	public void ThePartsOfASmallStick_CanStillBeHit_AndAreInsideOfIt(double width, double expected)
+	{
+		var whole = WholeStick(width);
+		var parts = Zones(LinkedZones.Split(Document(Stick, whole), "stick", "p1", "z1", least: 0.03));
+
+		Assert.All(parts, zone =>
+		{
+			Assert.Equal(expected, zone.Width, 6);
+			var (x, y) = ((zone.X + zone.Width / 2.0 - whole.X) / whole.Width - 0.5, (zone.Y + zone.Height / 2.0 - whole.Y) / whole.Height - 0.5);
+			Assert.InRange(Math.Sqrt(x * x + y * y) + zone.Width / whole.Width / 2.0, 0.0, 0.5 + 1e-6);
+		});
 	}
 
 	[Fact]
@@ -237,8 +302,26 @@ public sealed class LinkedZonesTests
 	public void APress_IsThatOfTheNearestSymbol(double x, double y, string part)
 	{
 		ImmutableArray<GroupPart> parts = [..GroupParts.InOrder(Castle).Select(static part => part.Kind)];
-		Assert.Equal(part, parts[LinkedZones.Nearest(DeviceGroupKind.Hat, parts, x, y)].Key);
-		Assert.Equal(1, LinkedZones.Nearest(DeviceGroupKind.Stages, [GroupParts.Stage(1), GroupParts.Stage(2)], 0.3, y));
-		Assert.Equal(-1, LinkedZones.Nearest(DeviceGroupKind.Hat, [], x, y));
+		Assert.Equal(part, parts[LinkedZones.Nearest(Places(DeviceGroupKind.Hat, parts), x, y)].Key);
+		Assert.Equal(1, LinkedZones.Nearest(Places(DeviceGroupKind.Stages, [GroupParts.Stage(1), GroupParts.Stage(2)]), 0.3, y));
+		Assert.Equal(-1, LinkedZones.Nearest([], x, y));
+
+		// One that is covered can not be meant.
+		Assert.Equal(1, LinkedZones.Nearest([null, (1.0, 0.0)], -1.0, 0.0));
 	}
+
+	[Theory]
+	[InlineData(0.1, -0.1, "press")]
+	[InlineData(-0.6, 0.2, "y")]
+	[InlineData(0.1, 0.8, "x")]
+	[InlineData(0.2, -0.7, "twist")]
+	public void OnAStick_EachPartHasASideOfTheMiddle(double x, double y, string part)
+	{
+		var parts = GroupParts.Of(DeviceGroupKind.Thumbstick);
+		Assert.Equal(["x", "y", "twist", "press"], parts.Select(static part => part.Key));
+		Assert.Equal(part, parts[LinkedZones.Nearest(Places(DeviceGroupKind.Thumbstick, parts), x, y)].Key);
+	}
+
+	private static ImmutableArray<(double X, double Y)?> Places(DeviceGroupKind kind, ImmutableArray<GroupPart> parts) =>
+		PartPlaces.OfSigns(Zone("whole", size: 0.4) with { Shape = PictureZoneShape.Ellipse }, kind, parts, 0.02, 0.02, []);
 }

@@ -94,6 +94,9 @@ public partial class Editor
 	/// <summary>What the app gets just now. It hasn't answered yet.</summary>
 	private (string Key, ProfileDocument Document)? _Sending;
 
+	/// <summary>The same, but also while only the file of the device library is saved.</summary>
+	private (Workspace Work, ProfileDocument Document)? _Underway;
+
 	/// <summary>
 	/// Whether the app doesn't have what the page shows: neither as what it was sent last, answered or not, nor in the file of
 	/// the device library. What it had before a save that is under way doesn't count: undo leads back to exactly that.
@@ -108,7 +111,7 @@ public partial class Editor
 		var known = _Sending is { } sending && ProfileIds.Comparer.Equals(sending.Key, work.Key) ? sending.Document
 			: _Synced.TryGetValue(work.Key, out var synced) ? synced.Document
 			: null;
-		return !ReferenceEquals(work.Document, known) || Shared.ToSave(work) is not null;
+		return !ReferenceEquals(work.Document, known) || _Unanswered.ContainsKey(work.Key) || Shared.HasUnanswered(work) || Shared.ToSave(work) is not null;
 	}
 
 	/// <summary>The app has answered. Whatever was done here since is saved next, also if it was only taken back.</summary>
@@ -179,6 +182,7 @@ public partial class Editor
 		}
 
 		_Synced[work.Key] = new(work.Document, state.Serial);
+		_Unanswered.Remove(work.Key);
 		Shared.Note(work);
 		return (work, old);
 	}
@@ -192,6 +196,7 @@ public partial class Editor
 			return;
 		}
 
+		WatchSaves();
 		_UnsavedSince ??= Clock.GetTimestamp();
 		var left = _LongestDelay - Clock.GetElapsedTime(_UnsavedSince.Value);
 		var delay = _IsPressed || left > _DraftDelay ? _DraftDelay : left > TimeSpan.Zero ? left : TimeSpan.Zero;
@@ -229,7 +234,7 @@ public partial class Editor
 	private async Task SaveDraftAsync(Workspace? work)
 	{
 		// One at a time: each names the state that the one before has made.
-		while (_IsSaving || _IsBranching)
+		while (_IsSaving || _IsBranching || _IsCatchingUp)
 		{
 			await Task.Delay(_Turn, Clock);
 		}
@@ -248,11 +253,22 @@ public partial class Editor
 
 		var document = work!.Document;
 		var (isStored, isAnswered) = (false, false);
+		string? refusal = null;
+
+		// What the app may have or not, unless it says so.
+		ProfileDocument? sent = null;
 		_IsSaving = true;
+		WatchSaves();
 		try
 		{
+			if (!await SettleUnansweredAsync(work))
+			{
+				return;
+			}
+
 			// The devices of a shared file go to that file first. If nothing else was changed, that is all.
-			if (!await SaveDevicesAsync(work))
+			(var isSaved, refusal) = await SaveDevicesAsync(work);
+			if (!isSaved)
 			{
 				return;
 			}
@@ -265,7 +281,9 @@ public partial class Editor
 
 			document = work.Document;
 			_Sending = (work.Key, document);
-			var reply = await _Host!.AskAsync(work.NeedsDraft ? "draft.save" : "draft.discard", json =>
+			_Underway = (work, document);
+			sent = IsLost ? null : document;
+			var reply = await AskInTimeAsync(work.NeedsDraft ? "draft.save" : "draft.discard", json =>
 			{
 				WriteState(json, work);
 				if (work.NeedsDraft)
@@ -280,14 +298,16 @@ public partial class Editor
 					json.WriteRawValue(SharedDevices.Text(document));
 				}
 			});
-			work.Cause = null;
-			_UnsavedSince = null;
-			_Synced[work.Key] = new(document, reply.GetProperty("serial").GetInt64());
-			isAnswered = true;
+			var serial = reply.GetProperty("serial").GetInt64();
 			isStored = reply.TryGetProperty("stored", out _);
+			var revision = isStored ? reply.GetProperty("revision").GetInt32() : 0;
+			sent = null;
+			work.Cause = null;
+			_Synced[work.Key] = new(document, serial);
+			isAnswered = true;
 			if (isStored)
 			{
-				work.MarkSaved(reply.GetProperty("revision").GetInt32(), document);
+				work.MarkSaved(revision, document);
 			}
 
 			if (reply.TryGetProperty("version", out _))
@@ -300,24 +320,40 @@ public partial class Editor
 		catch (HostException exception) when (exception.Code == StaleCode)
 		{
 			// Another window was faster. Its state comes together with the edits made here, and is saved then.
+			sent = null;
 			await RefetchAsync(work);
 		}
-		// It was removed, and the event about that says so.
-		catch (HostException exception) when (exception.Code is not (UnknownCode or UnknownBranchCode or HostConnection.ClosedCode))
+		catch (HostException exception) when (exception.Code != HostConnection.ClosedCode)
 		{
-			CommandFailure = $"Your changes can’t be saved: {exception.Message}";
-			StateHasChanged();
+			sent = null;
+
+			// If it was removed, the event about that says so.
+			refusal = exception.Code is UnknownCode or UnknownBranchCode ? null : $"Your changes can’t be saved: {exception.Message}";
 		}
-		catch (Exception exception) when (exception is HostException or WebSocketException or OperationCanceledException or ObjectDisposedException)
+		catch (Exception exception)
 		{
-			// The connection is gone, which the page says by itself.
+			// Without an answer, the next attempt asks first what the app has. An answer that nobody understands is none.
+			if (!IsWithoutAnswer(exception))
+			{
+				Console.Error.WriteLine(exception);
+			}
 		}
 		finally
 		{
-			(_IsSaving, _Sending) = (false, null);
+			(_IsSaving, _Sending, _Underway, _UnsavedSince) = (false, null, null, null);
+			if (sent is not null)
+			{
+				_Unanswered[work.Key] = sent;
+			}
+
 			if (isAnswered)
 			{
+				NoteSaved(work);
 				SaveWhatIsLeft(work);
+			}
+			else
+			{
+				NoteNotSaved(work, refusal);
 			}
 		}
 

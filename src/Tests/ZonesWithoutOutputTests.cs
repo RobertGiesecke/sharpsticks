@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using SharpSticks.Profiles;
 using static SharpSticks.Tests.ProfileTestData;
@@ -75,9 +76,34 @@ public sealed class ZonesWithoutOutputTests
 		});
 	}
 
-	/// <summary>Nobody else reads the axis, so nothing has to be taken out, and the profile runs without that device.</summary>
+	/// <summary>A route that sends nothing takes nothing over, also not what it is told to replace.</summary>
+	[Theory]
+	[InlineData("", true)]
+	[InlineData("", false)]
+	[InlineData(""", "replaces": [ "roll" ]""", true)]
+	[InlineData(""", "replaces": [ "roll" ]""", false)]
+	public void TheInheritedRoute_GoesOnUntilTheFirstOutput(string replaces, bool hasOutput)
+	{
+		var document = ProfileJson.Parse(Json(string.Join(",", AxisRoute(), Zones("z", "a", replaces, Zone("z1"), Zone("z2", hasOutput ? Pressing : ""))), """{ "id": "a" }"""));
+		Assert.Equal(!hasOutput, LayerReport.For(document, document.Layers!.Value[1]).Routes.Single(static status => status.Route.Id == "roll").IsActive);
+	}
+
+	/// <summary>One that replaces the same route beside it is a fault only when both send something.</summary>
 	[Fact]
-	public void ItNeedsNoDeviceAlone() =>
+	public void WhatItReplaces_CountsWithTheFirstOutput()
+	{
+		Assert.Empty(Problems(""));
+		Assert.Contains("route.replaces.twice", Problems(Pressing));
+
+		static string[] Problems(string target) =>
+		[
+			..ProfileValidator.Validate(Load(Json(string.Join(",", AxisRoute(), AxisRoute("new", "a", "x", "y", """, "replaces": [ "roll" ]"""),
+				Zones("z", "a", """, "replaces": [ "roll" ]""", Zone("z1", target))), """{ "id": "a" }"""))).Select(static problem => problem.Code),
+		];
+	}
+
+	[Fact]
+	public void ItNeedsNoDevice() =>
 		Assert.Empty(ProfileCompiler.Compile(Load(Json(Zones("z", "a", "", Zone("z1")), """{ "id": "a" }""")), new Dictionary<string, int>()).UsedDevices);
 
 	[Fact]
@@ -85,5 +111,28 @@ public sealed class ZonesWithoutOutputTests
 	{
 		var script = ProfileScript.Export(Load(Json(string.Join(",", AxisRoute(), Zones("z", "a", "", Zone("z1"), Zone("z2", Pressing))), """{ "id": "a" }"""))).Text;
 		Assert.Single(Regex.Matches(script, "RouteWhenInRange"));
+	}
+
+	/// <summary>Nothing gets lost without a word: a state is one in the script too, and of a zone that is nothing yet a comment is left.</summary>
+	[Fact]
+	public void AScript_SaysWhatTheOthersWere()
+	{
+		var document = ProfileJson.Parse(Json(Zones("z", "main", "", Zone("z1"), Zone("z2"), Zone("z3", Pressing)))) with
+		{
+			Computed = ImmutableSortedDictionary<string, ComputedSourceDto>.Empty.Add("zone1", new()
+			{
+				Type = BuiltInSources.AxisZone, Name = "Brake pulled",
+				Settings = (JsonObject)JsonNode.Parse("""{ "axis": { "kind": "axis", "device": "stick", "axis": "x" }, "min": 0.5, "max": 1 }""")!,
+			}),
+		};
+		var route = (ZonesRouteDto)document.Routes!.Value[0];
+		document = document with { Routes = [route with { Zones = [route.Zones[0] with { State = "zone1" }, route.Zones[1], route.Zones[2]] }] };
+		var script = ProfileScript.Export(LoadedProfile.FromDocument(document));
+
+		Assert.Single(Regex.Matches(script.Text, @"var brakePulled = .*\.InZone\(0\.5, 1\);"));
+		const string left = "The zone from 0.5 to 1 of the route “z” has no output yet, so the script has nothing for it.";
+		Assert.Single(script.Notes, left);
+		Assert.Contains("\t\t//TODO: " + left, script.Text, StringComparison.Ordinal);
+		Assert.Single(Regex.Matches(script.Text, "RouteWhenInRange"));
 	}
 }

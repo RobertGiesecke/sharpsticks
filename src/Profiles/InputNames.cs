@@ -191,8 +191,11 @@ public static class InputNames
 		var reported = ReportedHat(group);
 		return Filled(reported is { } hat ? device.Hats?.GetValueOrDefault(Key(hat))?.Name : null)
 		       ?? Filled(group.Name)
-		       ?? (reported is { } number ? $"Hat {Key(number)}" : NewName(device, group.Kind));
+		       ?? (reported is { } number ? $"Hat {Key(number)}" : NewName(device, group.Kind, IsMainStick(group)));
 	}
+
+	/// <summary>The stick that the user holds, not a small one on it: it has the device's X or Y axis.</summary>
+	public static bool IsMainStick(DeviceGroupDto group) => group.Kind == DeviceGroupKind.Thumbstick && group.Parts?.Values.Any(static part => part.Axis is Axis.X or Axis.Y) == true;
 
 	/// <summary>The number of the hat that a hat group stands for. Null for one that is made of buttons only, and for other groups.</summary>
 	public static int? ReportedHat(DeviceGroupDto group)
@@ -215,7 +218,8 @@ public static class InputNames
 	}
 
 	/// <summary>A name for a new group that no other group of the device has. A hat gets the next number after those that the device reports.</summary>
-	public static string NewName(DeviceDto device, DeviceGroupKind kind)
+	/// <param name="isMainStick">See <see cref="IsMainStick"/>.</param>
+	public static string NewName(DeviceDto device, DeviceGroupKind kind, bool isMainStick = false)
 	{
 		var taken = (device.Groups ?? ImmutableSortedDictionary<string, DeviceGroupDto>.Empty).Values
 			.Select(static group => Filled(group.Name)).OfType<string>().ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -227,6 +231,7 @@ public static class InputNames
 		return First(kind switch
 		{
 			DeviceGroupKind.Stages => "Trigger",
+			DeviceGroupKind.Thumbstick when isMainStick => "Stick",
 			_ => kind.ToString(),
 		}, 1, isAlwaysNumbered: false);
 

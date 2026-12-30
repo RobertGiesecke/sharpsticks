@@ -148,7 +148,7 @@ public partial class Editor
 		}
 		catch (ProfileException exception)
 		{
-			CommandFailure = exception.Message;
+			CommandFailure = exception.Reason;
 			StateHasChanged();
 		}
 	}
@@ -172,10 +172,14 @@ public partial class Editor
 		{
 			while (_Foreign.TryPeek(out var change))
 			{
-				if (!IsBusy && TakeOwn(change))
+				if (!IsBusy)
 				{
-					_Foreign.Dequeue();
-					continue;
+					NoteOwn(change);
+					if (TakeOwn(change))
+					{
+						_Foreign.Dequeue();
+						continue;
+					}
 				}
 
 				if (IsBusy || change.Key == KeyOf(_Work) && IsHolding && !FitsWhileTyping(change))
@@ -197,7 +201,7 @@ public partial class Editor
 		catch (ProfileException exception)
 		{
 			// The two states don't fit together. The next save finds that out again, and keeps the edits made here until then.
-			CommandFailure = exception.Message;
+			CommandFailure = exception.Reason;
 			StateHasChanged();
 		}
 		finally
@@ -335,7 +339,7 @@ public partial class Editor
 				return;
 			}
 
-			next = EditorMemory.Keep(ProfileMerge.Combine(work.Document, changes), theirs);
+			next = EditorMemory.Keep(ZoneLinks.Follow(work.Document, ProfileMerge.Combine(work.Document, changes), work.Kinds), theirs);
 		}
 
 		work.Adopt(next, stored, notice);
@@ -419,7 +423,11 @@ public partial class Editor
 	{
 		try
 		{
-			Receive(ForeignChange.Read(await _Host!.AskAsync("profile.get", json => WriteBranch(json, work))));
+			Receive(ForeignChange.Read(await AskInTimeAsync("profile.get", json => WriteBranch(json, work))));
+		}
+		catch (Exception exception) when (IsWithoutAnswer(exception))
+		{
+			// The header says it if that leaves something unsaved.
 		}
 		catch (Exception exception) when (exception is HostException or ProfileException)
 		{
@@ -435,6 +443,7 @@ public partial class Editor
 	private async Task OnLostChangedAsync()
 	{
 		_FocusTold = null;
+		ShowNotSaved();
 		StateHasChanged();
 		if (_Host!.IsLost)
 		{
@@ -482,12 +491,16 @@ public partial class Editor
 		StateHasChanged();
 	}
 
+	/// <summary>Nothing is saved until this page knows again what the app has, which may count its states anew by now.</summary>
+	private bool _IsCatchingUp;
+
 	/// <summary>The app has left out events because this page was too slow, or because it couldn't be reached.</summary>
 	private async Task CatchUpAsync()
 	{
+		_IsCatchingUp = true;
 		try
 		{
-			TakeProfiles(await _Host!.AskAsync("profiles.get"));
+			TakeProfiles(await AskInTimeAsync("profiles.get"));
 			await LoadDeviceFilesAsync();
 			_ = FollowDevicesAsync();
 			_VersionStamp++;
@@ -501,6 +514,10 @@ public partial class Editor
 		catch (Exception exception) when (exception is HostException or WebSocketException or OperationCanceledException or ObjectDisposedException)
 		{
 			// The connection is gone, which the page says by itself.
+		}
+		finally
+		{
+			_IsCatchingUp = false;
 		}
 	}
 
@@ -598,7 +615,7 @@ public partial class Editor
 		var key = KeyOf(work);
 		try
 		{
-			var reply = await _Host!.AskAsync("profile.open", json =>
+			var reply = await AskInTimeAsync("profile.open", json =>
 			{
 				if (work is not null)
 				{

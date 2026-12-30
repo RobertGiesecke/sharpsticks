@@ -23,13 +23,20 @@ internal sealed class EditorHost : IDisposable
 
 	/// <param name="kinds">The types of made-up custom code, as in the answer to <c>kinds.get</c>. Null for no custom code.</param>
 	/// <param name="profiles">The first one is opened.</param>
-	public EditorHost(string? kinds, params ProfileDocument[] profiles)
+	public EditorHost(string? kinds, params ProfileDocument[] profiles) : this(kinds, string.Empty, profiles)
+	{
+	}
+
+	/// <param name="kinds">The types of made-up custom code, as in the answer to <c>kinds.get</c>. Null for no custom code.</param>
+	/// <param name="extensions">The made-up extensions, as <see cref="SimulatedBuilds"/> reads them.</param>
+	/// <param name="profiles">The first one is opened.</param>
+	public EditorHost(string? kinds, string extensions, ProfileDocument[] profiles)
 	{
 		if (kinds is not null)
 		{
-			var file = Path.Combine(_Home, "kinds.json");
-			File.WriteAllText(file, $$"""{ "state": "ok", "errors": [], "packagesToAgree": [], "kinds": [{{kinds}}] }""");
-			_Builds = new(file, new CustomCode(Path.Combine(_Home, "custom"), "1.0.0", static () => [], static (_, _) => { }));
+			(_Kinds, _Extensions) = (kinds, extensions);
+			SetBuild();
+			_Builds = new(BuildFile, new CustomCode(Path.Combine(_Home, "custom"), "1.0.0", static () => [], static (_, _) => { }));
 		}
 
 		Folder = Path.Combine(_Home, "profiles");
@@ -45,6 +52,17 @@ internal sealed class EditorHost : IDisposable
 		Store.KeepPlace(new(profiles[0].Id, $"profile={profiles[0].Id}"));
 		Services = new() { Custom = _Builds?.Code, Builds = _Builds, Feed = _Builds };
 	}
+
+	private readonly string? _Kinds;
+	private readonly string? _Extensions;
+	private string BuildFile => Path.Combine(_Home, "kinds.json");
+
+	/// <summary>How the build of the custom code is doing. The page hears of it a moment later.</summary>
+	/// <param name="state">One of <see cref="CustomBuildStatus"/>, in small letters.</param>
+	/// <param name="errors">As JSON.</param>
+	/// <param name="packages">Those to allow, as JSON.</param>
+	public void SetBuild(string state = "ok", string errors = "", string packages = "") =>
+		File.WriteAllText(BuildFile, $$"""{ "state": "{{state}}", "errors": [{{errors}}], "packagesToAgree": [{{packages}}], "kinds": [{{_Kinds}}], "extensions": { {{_Extensions}} } }""");
 
 	/// <summary>Where the profiles are.</summary>
 	public string Folder { get; }
@@ -127,8 +145,48 @@ internal sealed class EditorHost : IDisposable
 	/// <summary>What is stored now.</summary>
 	public ProfileDocument Stored(string profileId) => ProfileJson.Parse(Store.Read(profileId)!);
 
+	/// <summary>
+	/// The first request that didn't come from the page's own thread. A browser has only that one. Here such a request can
+	/// get the number of another one, and then each takes the other's answer.
+	/// </summary>
+	public string? Stray { get; private set; }
+
 	/// <summary>How the type of the requests begins whose answers wait until <see cref="LetGo"/>, as "draft.". The app has done them by then.</summary>
 	public string? Holds { get; set; }
+
+	/// <summary>Answers a request in place of the app, which it asks itself if it wants to. Null for no answer at all.</summary>
+	/// <remarks>It gets the request, and what the app does with it.</remarks>
+	public Func<JsonNode, Func<string>, string?>? Instead { get; set; }
+
+	/// <summary>Another window changes a profile, with its draft, or the devices of the library.</summary>
+	public void EditElsewhere(string profileId, Func<ProfileDocument, ProfileDocument> change)
+	{
+		using var other = OpenElsewhere();
+		var known = Ask(other, $$"""{ "type": "profile.get", "id": 1, "profile": "{{profileId}}" }""");
+		var document = ProfileJson.Parse((known["draft"]?["document"] ?? known["document"])!.ToJsonString());
+		Ask(other, $$"""{ "type": "draft.save", "id": 2, "profile": "{{profileId}}", "baseRevision": {{known["revision"]}}, "serial": {{known["serial"]}}, "document": {{ProfileJson.Write(change(document))}} }""");
+	}
+
+	/// <inheritdoc cref="EditElsewhere(string,Func{ProfileDocument,ProfileDocument})"/>
+	public void EditElsewhere(Func<ImmutableSortedDictionary<string, DeviceDto>, ImmutableSortedDictionary<string, DeviceDto>> change)
+	{
+		using var other = OpenElsewhere();
+		var text = ProfileJson.Write(new DeviceFileDocument { FormatVersion = ProfileDocument.CurrentFormatVersion, FileKind = DeviceFileDocument.DevicesFileKind, Devices = change(Library) });
+		Ask(other, $$"""{ "type": "deviceFile.save", "id": 1, "name": "{{DeviceLibrary.FileName}}", "baseRevision": {{Store.DeviceFileRevision(DeviceLibrary.FileName)}}, "document": {{text}} }""");
+	}
+
+	private EditorSession OpenElsewhere()
+	{
+		var other = new EditorSession(Store, Token) { Services = Services };
+		other.Handle($$"""{ "type": "hello", "token": "{{Token}}", "protocol": {{EditorSession.ProtocolVersion}} }""");
+		return other;
+	}
+
+	private static JsonNode Ask(EditorSession session, string request)
+	{
+		var reply = JsonNode.Parse(session.Handle(request)!)!;
+		return reply["type"]!.GetValue<string>() != "error" ? reply : throw new InvalidOperationException(reply.ToJsonString());
+	}
 
 	private readonly List<Action> _Held = [];
 
@@ -148,11 +206,39 @@ internal sealed class EditorHost : IDisposable
 		}
 	}
 
+	/// <summary>The app ends and is started again. It knows nothing of its pages then, and they connect again by themselves.</summary>
+	public void Restart()
+	{
+		var old = Services;
+		Services = new() { Custom = old.Custom, Builds = old.Builds, Feed = old.Feed, Devices = old.Devices, Status = old.Status };
+		Lose();
+	}
+
+	/// <summary>The connection breaks, and the pages connect again by themselves. Answers that wait never come.</summary>
+	public void Lose()
+	{
+		_Held.Clear();
+		HostSocket[] open = [.._Sockets];
+		_Sockets.Clear();
+		foreach (var socket in open)
+		{
+			socket.Session.Dispose();
+			_Sessions.Remove(socket.Session);
+			socket.Break();
+		}
+	}
+
+	private readonly List<HostSocket> _Sockets = [];
+
+	/// <summary>A page is connected.</summary>
+	public bool HasPage => _Sockets.Count > 0;
+
 	public WebSocket Connect()
 	{
 		var socket = new HostSocket { Host = this };
 		socket.Session = new(Store, Token, Control) { Services = Services, Push = socket.Tell, Answer = socket.Tell };
 		_Sessions.Add(socket.Session);
+		_Sockets.Add(socket);
 		return socket;
 	}
 
@@ -191,6 +277,19 @@ internal sealed class EditorHost : IDisposable
 		public override WebSocketState State => _State;
 		public override string? SubProtocol => null;
 
+		/// <summary>The other side is gone.</summary>
+		public void Break()
+		{
+			TaskCompletionSource? waiting;
+			lock (_Gate)
+			{
+				_State = WebSocketState.Aborted;
+				(waiting, _Waiting) = (_Waiting, null);
+			}
+
+			waiting?.SetException(new WebSocketException(WebSocketError.ConnectionClosedPrematurely));
+		}
+
 		public void Tell(string text)
 		{
 			TaskCompletionSource? waiting;
@@ -206,7 +305,13 @@ internal sealed class EditorHost : IDisposable
 		public override ValueTask SendAsync(ReadOnlyMemory<byte> buffer, WebSocketMessageType messageType, bool endOfMessage, CancellationToken cancellationToken)
 		{
 			var request = Encoding.UTF8.GetString(buffer.Span);
-			if (Session.Handle(request) is { Length: > 0 } reply)
+			if (SynchronizationContext.Current is null)
+			{
+				Host.Stray ??= $"{JsonNode.Parse(request)!["type"]} was not asked on the page's thread. {Environment.StackTrace}";
+			}
+
+			var reply = Host.Instead is { } instead ? instead(JsonNode.Parse(request)!, () => Session.Handle(request) ?? string.Empty) : Session.Handle(request);
+			if (reply is { Length: > 0 })
 			{
 				if (Host.Holds is { } type && JsonNode.Parse(request)!["type"]?.GetValue<string>().StartsWith(type, StringComparison.Ordinal) == true)
 				{

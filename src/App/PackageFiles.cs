@@ -87,6 +87,9 @@ internal sealed class PackageFiles(string folder, string nugetCache)
 		: PackageVersion.IsId(id) && PackageVersion.IsVersion(version) ? ReleaseOf(id, version)
 		: null;
 
+	/// <summary>See <see cref="EditorServices.PackageFolder"/>.</summary>
+	public string? FolderOf(string id, string version) => PathOf(id, version) is { } path ? Path.GetDirectoryName(path) : null;
+
 	/// <summary>NuGet has unpacked this version once, and would use that again.</summary>
 	public bool IsCached(string id, string version) => Directory.Exists(CacheOf(id, version));
 

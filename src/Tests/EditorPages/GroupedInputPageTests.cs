@@ -51,6 +51,41 @@ public sealed class GroupedInputPageTests
 	private static string? Line(EditorPage page, string label) => page.All($"#control-card [data-line={label}]").SingleOrDefault()?.Text;
 
 	[Fact]
+	public async Task TheSymbolsOfAGroupInDevices_HaveTheCardsOfTheirInputs_AndItsNameThatOfTheWhole()
+	{
+		await using var page = await OpenAsync(Profile());
+		await page.ClickAsync("#tab-devices");
+		await page.ClickAsync("[data-device='device/right']");
+		var symbols = page.All("[data-group=wheel] .gr-row .carded.gr-part-sign");
+		Assert.Equal(4, symbols.Count);
+
+		Assert.StartsWith("Zoom out", await page.CardAsync(symbols[1]), StringComparison.Ordinal);
+		Assert.Equal(["up Button 14", "*down Button 15", "press Button 19", "press harder Button 13"], Pieces(page));
+		Assert.StartsWith("Wheel press", await page.CardAsync(symbols[2]), StringComparison.Ordinal);
+
+		Assert.StartsWith("Wheel", await page.CardAsync("[data-group=wheel] .gr-row b .carded"), StringComparison.Ordinal);
+		Assert.Equal(["up Button 14", "down Button 15", "press Button 19", "press harder Button 13"], Pieces(page));
+
+		// A click on a symbol is one on the row.
+		await page.ClickAsync(page.All("[data-group=wheel] .gr-row .carded.gr-part-sign")[0]);
+		Assert.Equal("true", page.One("[data-group=wheel] .gr-row")["aria-expanded"]);
+	}
+
+	/// <summary>With a space between them, and once for a wheel that is called that.</summary>
+	[Fact]
+	public async Task AGroupInDevices_HasItsKindBehindItsName()
+	{
+		var profile = Profile();
+		var right = profile.Devices!["right"];
+		var trigger = new DeviceGroupDto { Kind = DeviceGroupKind.Stages, Name = "Trigger", Parts = Parts(("1", new() { Button = 1 }), ("2", new() { Button = 2 })) };
+		await using var page = await OpenAsync(profile with { Devices = profile.Devices.SetItem("right", right with { Groups = right.Groups!.Add("trigger", trigger) }) });
+		await page.ClickAsync("#tab-devices");
+		await page.ClickAsync("[data-device='device/right']");
+
+		Assert.Equal(["Castle hat switch", "Trigger button with stages", "Wheel"], page.All("[data-group] .gr-row > .nm").Select(static name => name.Text).Order());
+	}
+
+	[Fact]
 	public async Task TheListOfInputs_HasWhatTheDeviceCallsAPart_DimBehindIt()
 	{
 		await using var page = await OpenAsync(Profile());

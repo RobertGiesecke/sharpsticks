@@ -130,7 +130,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 	private readonly ConditionSlot[] _ConditionSlots;
 	private readonly MouseAxisSlot[] _MouseAxisSlots;
 
-	// The bindings of _MouseAxisSlots, in their order. Only a handover reads them.
+	// The bindings of _MouseAxisSlots, in their order. Only a handover reads them. A MouseStick isn't among them.
 	private readonly ImmutableArray<MouseAxisBinding> _MouseAxisSources;
 	private readonly double[] _AxisValues;
 	private readonly bool[] _AxisAvailable;
@@ -737,11 +737,10 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 						$"{mouseAxis}: CountsPerUnit must be positive.");
 				}
 
-				if (mouseAxis.Recenter is { } button && IsComputed(button))
+				if (mouseAxis is { Mode: MouseAxisMode.VirtualStick, Recenter: { } button } && IsComputed(button))
 				{
-					// It would be worked out after the mouse, and only count in the next frame.
-					//TODO: work out such a mouse axis among the computed sources, in their order.
-					throw new NotSupportedException($"{mouseAxis}: a computed button can't recenter the mouse.");
+					slot = AddMouseStick(mouseAxis, button);
+					break;
 				}
 
 				EnsureMouse();

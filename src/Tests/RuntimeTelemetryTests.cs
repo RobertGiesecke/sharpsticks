@@ -380,6 +380,27 @@ public sealed class RuntimeTelemetryTests
 		Assert.Equal(0.5, rig.Output.GetAxisValue(Axis.X));
 	}
 
+	/// <summary>One that a state recenters is worked out in another place, which nobody should see here.</summary>
+	[Fact]
+	public void AMouseStickThatAStateRecenters_IsAMouseAxisToAWatcher()
+	{
+		using var rig = new Rig();
+		var toggle = rig.Stick.BindButton(1).Toggled();
+		rig.Build([], Mouse.X.AsVirtualStick(100, toggle).RouteTo(rig.Output.BindAxis(Axis.X))).WatchAll();
+		rig.StepAndRead();
+		rig.Mouse.Move(50, 0);
+		rig.StepAndRead();
+
+		Assert.True(rig.Sample(RuntimeRouteKind.Axis) is { Available: true, Raw: null, Output: 0.5 });
+		Assert.Equal([new(RuntimeControlKind.MouseAxis, 0, (int)MouseAxis.X), new(RuntimeControlKind.ComputedButton, 0, 0)],
+			rig.Runtime.Controls.Where(static control => control.DeviceId == 0 && control.Kind is not (RuntimeControlKind.Axis or RuntimeControlKind.Button)));
+		Assert.Equal([toggle, null], rig.Runtime.ComputedSources);
+
+		rig.Mouse.FailWith = "unplugged";
+		rig.StepAndRead();
+		Assert.Equal(new() { Active = true }, rig.Sample(RuntimeRouteKind.Axis));
+	}
+
 	[Fact]
 	public void LayerChanges_SayWhy()
 	{

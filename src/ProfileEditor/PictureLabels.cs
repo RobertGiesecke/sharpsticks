@@ -80,6 +80,12 @@ public readonly record struct PlacedLabel(LabelRect Rect, LabelRect Zone, bool I
 	/// <summary>False for a zone that lies together with others of its label: one line leads to the nearest of them.</summary>
 	public bool HasLine { get; init; } = true;
 
+	/// <summary>
+	/// What can be seen of the line from <see cref="Edge"/> to <see cref="To"/>. It passes behind other zones, so that nothing runs across
+	/// their symbols. Not behind one that has the end of the line in it: there it says which zone is meant.
+	/// </summary>
+	public ImmutableArray<((double X, double Y) From, (double X, double Y) To)> Pieces { get => field.IsDefault ? [(Edge, To)] : field; init; }
+
 	/// <summary>The line is that of several zones.</summary>
 	public bool IsLineOfSeveral { get; init; }
 
@@ -110,6 +116,9 @@ public sealed record PictureLabels
 	public const double MostWidth = 200.0;
 
 	private const double Bottom = 10.0;
+
+	/// <summary>The dark line around the border of a zone, as pz has it in pictures.css.</summary>
+	private const double Border = 1.0;
 	private const double LeastScale = 0.5;
 	private const double LeastWidth = 24.0;
 
@@ -247,6 +256,8 @@ public sealed record PictureLabels
 
 		private readonly int[] _Together = Together(zones);
 
+		public bool IsRound(int number) => (number == 0 ? label.Zone : label.Others[number - 1]).Shape == PictureZoneShape.Ellipse;
+
 		/// <summary>That of the label, then those that share it.</summary>
 		public LabelRect[] Zones => zones;
 
@@ -299,7 +310,7 @@ public sealed record PictureLabels
 		private ((double X, double Y) From, (double X, double Y) To) LineFrom((double X, double Y) from, int number)
 		{
 			var ((x, y), zone) = (from, zones[number]);
-			if ((number == 0 ? label.Zone : label.Others[number - 1]).Shape != PictureZoneShape.Ellipse)
+			if (!IsRound(number))
 			{
 				return (from, (Math.Clamp(x, zone.X, zone.Right), Math.Clamp(y, zone.Y, zone.Bottom)));
 			}
@@ -505,7 +516,136 @@ public sealed record PictureLabels
 			PlacedLabel Placed(Box box, int number)
 			{
 				var (from, to) = box.Line(number) ?? (box.From, box.From);
-				return new(box.Rect, box.Zones[number], isShown[box.Index], box.Rect.CenterX < box.Zone.CenterX, from, Enter(from, to), to) { HasLine = box.Line(number) is not null, IsLineOfSeveral = box.IsTogether(number) };
+				to = box.Line(number) is null ? to : Uncovered(from, to, box, number);
+				var edge = Enter(from, to);
+				return new(box.Rect, box.Zones[number], isShown[box.Index], box.Rect.CenterX < box.Zone.CenterX, from, edge, to)
+				{
+					HasLine = box.Line(number) is not null, IsLineOfSeveral = box.IsTogether(number), Pieces = Visible(edge, to, (box, number)),
+				};
+			}
+		}
+
+		/// <summary>
+		/// Where a line ends that would end on a smaller zone, which lies on the edge of the one that is meant: at the nearest point of
+		/// the edge that no other zone covers. It would seem to belong to the smaller one.
+		/// </summary>
+		private (double X, double Y) Uncovered((double X, double Y) from, (double X, double Y) to, Box of, int number)
+		{
+			const int points = 72;
+			const double apart = 4.0;
+			var zone = of.Zones[number];
+			if (!IsCovered(to))
+			{
+				return to;
+			}
+
+			var (best, least) = (to, double.MaxValue);
+			for (var point = 0; point < points; point++)
+			{
+				var (sin, cos) = Math.SinCos(point * 2.0 * Math.PI / points);
+
+				// Around the ellipse, or the same directions up to the sides of the rectangle.
+				var reach = of.IsRound(number) ? 1.0 : 1.0 / Math.Max(Math.Abs(sin), Math.Abs(cos));
+				var tried = (X: zone.CenterX + cos * reach * zone.Width / 2.0, Y: zone.CenterY + sin * reach * zone.Height / 2.0);
+				var distance = Math.Pow(tried.X - from.X, 2.0) + Math.Pow(tried.Y - from.Y, 2.0);
+				if (distance < least && !IsCovered(tried))
+				{
+					(best, least) = (tried, distance);
+				}
+			}
+
+			return best;
+
+			bool IsCovered((double X, double Y) point)
+			{
+				foreach (var box in _All)
+				{
+					foreach (var other in box.Zones)
+					{
+						if (other.Width * other.Height < zone.Width * zone.Height && point.X > other.X - apart && point.X < other.Right + apart && point.Y > other.Y - apart && point.Y < other.Bottom + apart)
+						{
+							return true;
+						}
+					}
+				}
+
+				return false;
+			}
+		}
+
+		/// <summary>The parts of a line that are behind no other zone than the one it leads to.</summary>
+		private ImmutableArray<((double X, double Y) From, (double X, double Y) To)> Visible((double X, double Y) from, (double X, double Y) to, (Box Box, int Number) of)
+		{
+			var hidden = new List<(double Enter, double Leave)>();
+			foreach (var box in _All)
+			{
+				for (var number = 0; number < box.Zones.Length; number++)
+				{
+					if ((box, number) != of && Behind(from, to, box.Zones[number], box.IsRound(number)) is { } behind && behind.Leave < 1.0)
+					{
+						hidden.Add(behind);
+					}
+				}
+			}
+
+			if (hidden.Count == 0)
+			{
+				return [(from, to)];
+			}
+
+			hidden.Sort();
+			var pieces = ImmutableArray.CreateBuilder<((double X, double Y), (double X, double Y))>();
+			var next = 0.0;
+			foreach (var (enter, leave) in hidden)
+			{
+				if (enter > next)
+				{
+					pieces.Add((At(next), At(enter)));
+				}
+
+				next = Math.Max(next, leave);
+			}
+
+			pieces.Add((At(next), to));
+			return pieces.DrainToImmutable();
+
+			(double X, double Y) At(double part) => (from.X + (to.X - from.X) * part, from.Y + (to.Y - from.Y) * part);
+		}
+
+		/// <summary>From where to where a line is behind a zone, as shares of its length.</summary>
+		/// <returns>Null if it passes beside it.</returns>
+		private static (double Enter, double Leave)? Behind((double X, double Y) from, (double X, double Y) to, LabelRect zone, bool isRound)
+		{
+			var (dx, dy) = (to.X - from.X, to.Y - from.Y);
+			var (enter, leave) = (0.0, 1.0);
+			if (isRound)
+			{
+				// In a space where the zone is a circle of radius 1 around 0.
+				var (radiusX, radiusY) = (zone.Width / 2.0 + Border, zone.Height / 2.0 + Border);
+				var (x, y, overX, overY) = ((from.X - zone.CenterX) / radiusX, (from.Y - zone.CenterY) / radiusY, dx / radiusX, dy / radiusY);
+				var (a, b, c) = (overX * overX + overY * overY, x * overX + y * overY, x * x + y * y - 1.0);
+				var root = b * b - a * c;
+				if (a <= 0.0 || root <= 0.0)
+				{
+					return null;
+				}
+
+				(enter, leave) = (Math.Max((-b - Math.Sqrt(root)) / a, 0.0), Math.Min((-b + Math.Sqrt(root)) / a, 1.0));
+				return enter < leave ? (enter, leave) : null;
+			}
+
+			return Cut(from.X, dx, zone.X - Border, zone.Right + Border) && Cut(from.Y, dy, zone.Y - Border, zone.Bottom + Border) && enter < leave ? (enter, leave) : null;
+
+			bool Cut(double start, double length, double low, double high)
+			{
+				if (Math.Abs(length) < 0.01)
+				{
+					return start > low && start < high;
+				}
+
+				var (one, other) = ((low - start) / length, (high - start) / length);
+				(enter, leave) = (Math.Max(enter, Math.Min(one, other)), Math.Min(leave, Math.Max(one, other)));
+				return true;
 			}
 		}
 

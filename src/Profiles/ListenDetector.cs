@@ -42,6 +42,9 @@ public sealed class ListenDetector
 	/// <summary>Or this many times what it moved by itself at first, if that is more.</summary>
 	public const double NoiseFactor = 3.0;
 
+	/// <summary>An axis that moves more than this at first is in somebody's hand. Its place is measured again from there.</summary>
+	public const double MostNoise = 0.1;
+
 	private sealed class Entry(RuntimeControl control)
 	{
 		public readonly RuntimeControl Control = control;
@@ -63,6 +66,9 @@ public sealed class ListenDetector
 		public double Sum, Min = double.MaxValue, Max = double.MinValue;
 		public int Count;
 		public bool HasBaseline;
+
+		/// <summary>When measuring its place began, if that was not at the start of the round.</summary>
+		public TimeSpan? MeasuredSince;
 		public double Baseline, Limit, Furthest, Travel;
 		public TimeSpan? AwaySince;
 
@@ -144,14 +150,21 @@ public sealed class ListenDetector
 		var entry = Of(control);
 		if (!entry.HasBaseline)
 		{
+			if (entry.Count > 0 && Math.Max(entry.Max, position) - Math.Min(entry.Min, position) > MostNoise)
+			{
+				// Taken for noise, it would keep the axis from ever being heard in this round.
+				(entry.Sum, entry.Count, entry.Min, entry.Max, entry.MeasuredSince) = (0.0, 0, double.MaxValue, double.MinValue, now);
+			}
+
 			// A device that has sent nothing in that time starts from where it is.
-			if (now - _Start < BaselineTime || entry.Count == 0)
+			var isMeasuring = now - (entry.MeasuredSince ?? _Start) < BaselineTime;
+			if (isMeasuring || entry.Count == 0)
 			{
 				entry.Sum += position;
 				entry.Count++;
 				entry.Min = Math.Min(entry.Min, position);
 				entry.Max = Math.Max(entry.Max, position);
-				if (now - _Start < BaselineTime)
+				if (isMeasuring)
 				{
 					return;
 				}

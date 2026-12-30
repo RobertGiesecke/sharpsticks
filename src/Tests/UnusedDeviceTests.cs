@@ -183,15 +183,12 @@ public sealed class UnusedDeviceTests : IDisposable
 	{
 		Start(isWatch: false);
 		Until(() => _Devices.ContainsKey("stick"), "first message");
-		var listings = _Board.Listings;
-		_Board.CanOpen = false;
-		AddThrottle();
+		_Board.RefusedOpens = 2;
+		var throttle = AddThrottle();
 		_Board.Announce();
-		Until(() => _Board.Listings >= listings + 3, "looked");
-
-		_Board.CanOpen = true;
 
 		Until(() => IsDown("throttle", 3), "opened");
+		Assert.Equal((0, 1), (_Board.RefusedOpens, throttle.Opens));
 	}
 
 	[Fact]

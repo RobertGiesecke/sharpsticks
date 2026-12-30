@@ -224,7 +224,7 @@ public sealed class PlacesHistory : IDisposable
 	{
 		_Write?.Cancel();
 		var write = _Write = new();
-		await Task.Delay(TimeSpan.FromMilliseconds(WriteDelayMs), _Clock, write.Token).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+		await Task.Delay(TimeSpan.FromMilliseconds(WriteDelayMs), _Clock, write.Token).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing | ConfigureAwaitOptions.ContinueOnCapturedContext);
 		if (!write.IsCancellationRequested)
 		{
 			WriteNow();

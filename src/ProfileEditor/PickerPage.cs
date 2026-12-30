@@ -41,6 +41,12 @@ public sealed record PickerItem
 	/// </summary>
 	public bool IsTaken { get; init; }
 
+	/// <summary>
+	/// Something else than the others, before them, such as "No output". It can be chosen, but Enter takes another line that
+	/// fits what is typed as well.
+	/// </summary>
+	public bool IsAside { get; init; }
+
 	/// <summary>Creates something. Stands at the end and is never filtered out.</summary>
 	public bool IsNew { get; init; }
 
@@ -139,6 +145,14 @@ public static class PickerSearch
 		var filter = typed.Trim();
 		var first = filter.Length > 0 && used > 0 && used < rows.Count && !rows[used].Item.IsNew && Looseness(rows[used].Item) < Looseness(rows[0].Item) ? used : 0;
 
+		if (first < rows.Count && rows[first].Item.IsAside)
+		{
+			// Who types the name of one that is in use means it.
+			var best = Enumerable.Range(used, rows.Count - used).Where(index => rows[index].Item is { IsAside: false, IsNew: false } item && (filter.Length > 0 || !item.IsTaken))
+				.OrderBy(index => filter.Length == 0 ? 0 : Looseness(rows[index].Item)).Append(first).First();
+			first = filter.Length == 0 || Looseness(rows[best].Item) <= Looseness(rows[first].Item) ? best : first;
+		}
+
 		if (filter.Length == 0 || rows.Count == 0 || Looseness(rows[first].Item) < 2)
 		{
 			return first;
@@ -208,7 +222,7 @@ public static class PickerSearch
 		foreach (var (item, _, text, sub, hardware) in found)
 		{
 			var isFirst = rows.Count == 0 || rows[^1].Item.Group != item.Group;
-			rows.Add(new(item, text, sub, hasHeadings && isFirst ? item.Group : null) { HardwareHits = hardware });
+			rows.Add(new(item, text, sub, hasHeadings && isFirst && item.Group.Length > 0 ? item.Group : null) { HardwareHits = hardware });
 		}
 
 		rows.AddRange((page.Create?.Invoke(filter) ?? []).Select(static item => new PickerRow(item, [], [], null)));
@@ -230,7 +244,7 @@ public static class PickerSearch
 				: hits[0] == 0 ? 0
 				: item.Text[hits[0] - 1] == ' ' ? 1
 				: 2;
-			if (score < 3 || !item.OnlyFiltered)
+			if (score < 3 || item is { OnlyFiltered: false, IsAside: false })
 			{
 				return (score, hits, [], []);
 			}

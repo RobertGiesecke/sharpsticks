@@ -175,6 +175,7 @@ public sealed class GroupEditsTests
 		public ProfileDocument Document { get; private set; }
 		public string? Part => _Asking.Part;
 		public string? Refusal => _Asking.Refusal;
+		public bool IsStuck => _Asking.IsStuck;
 		public string Now => Parts(Document, _Id);
 
 		public Filling Skip()
@@ -192,12 +193,30 @@ public sealed class GroupEditsTests
 		public Filling Press(int button, double at) => Hear(new(RuntimeControlKind.Button, 0, button), at, static known => known with { Presses = known.Presses + 1, Held = true });
 		public Filling Release(int button, double at) => Hear(new(RuntimeControlKind.Button, 0, button), at, static known => known with { Held = false });
 		public Filling Push(HatDirection direction, double at) => Hear(new(RuntimeControlKind.Hat, 0, 8 + (int)direction), at, static known => known with { Presses = known.Presses + 1, Held = true });
-		public Filling Move(Axis axis, double travel, double at) => Hear(new(RuntimeControlKind.Axis, 0, (int)axis), at, known => known with { Travel = travel });
+		public Filling Move(Axis axis, double travel, double at) => MoveTogether(at, (axis, travel));
+
+		/// <summary>Each of them is reported by itself, and the page decides after the last.</summary>
+		public Filling MoveTogether(double at, params ReadOnlySpan<(Axis Axis, double Travel)> moves)
+		{
+			foreach (var (axis, travel) in moves)
+			{
+				Hear(new(RuntimeControlKind.Axis, 0, (int)axis), at, known => known with { Travel = travel });
+			}
+
+			Take(_Asking.Decide(Of(Document), _Id));
+			return this;
+		}
 
 		private Filling Hear(RuntimeControl control, double at, Func<ListenCandidate, ListenCandidate> change)
 		{
 			var candidate = _Heard[control] = change(_Heard.TryGetValue(control, out var known) ? known : new(1, _Heard.Count + 1, control)) with { At = TimeSpan.FromMilliseconds(at) };
-			if (_Asking.Hear(Of(Document), _Id, candidate) is { } answer)
+			Take(_Asking.Hear(Of(Document), _Id, candidate));
+			return this;
+		}
+
+		private void Take(GroupAnswer? answer)
+		{
+			if (answer is not null)
 			{
 				Document = GroupEdits.Fill(Document, "stick", _Id, answer.Part, answer.Inputs);
 				if (!answer.Joins)
@@ -205,8 +224,6 @@ public sealed class GroupEditsTests
 					_Asking.Ask(GroupEdits.Next(Of(Document).Groups![_Id], answer.Part));
 				}
 			}
-
-			return this;
 		}
 	}
 
@@ -272,8 +289,74 @@ public sealed class GroupEditsTests
 		Assert.Equal(("x", string.Empty), (stick.Part, stick.Now));
 
 		// Going back moves the first one again.
-		stick.Move(Axis.Rx, 0.5, 1100).Move(Axis.Rx, 0.9, 1200).Move(Axis.Ry, 0.6, 2000).Release(6, 2100).Press(6, 3000);
+		stick.Move(Axis.Rx, 0.5, 1100).Move(Axis.Rx, 0.9, 1200).Move(Axis.Ry, 0.6, 2000).Skip().Release(6, 2100).Press(6, 3000);
 		Assert.Equal((null, "x: Rx, y: Ry, press: Button 6"), (stick.Part, stick.Now));
+	}
+
+	[Fact]
+	public void AStickMovedDiagonally_WaitsForTheAxisThatGoesClearlyFarther()
+	{
+		var stick = new Filling(Document(), DeviceGroupKind.Thumbstick).Move(Axis.Y, 0.25, 1000).Move(Axis.X, 0.3, 1010).Move(Axis.Z, 0.1, 1020).Move(Axis.Y, 0.3, 1050).Move(Axis.X, 0.41, 1060);
+		Assert.Equal(("x", string.Empty, null, false), (stick.Part, stick.Now, stick.Refusal, stick.IsStuck));
+
+		// A stick that rests in the middle gets no farther than this, and Y has gone too far for X to be clear.
+		stick.Move(Axis.Y, 0.45, 1070).Move(Axis.X, 0.5, 1080);
+		Assert.Equal(("x", string.Empty, "Two axes moved. Move it left and right", true), (stick.Part, stick.Now, stick.Refusal, stick.IsStuck));
+
+		stick.Move(Axis.X, 0.8, 1100);
+		Assert.Equal(("y", "x: X", null, false), (stick.Part, stick.Now, stick.Refusal, stick.IsStuck));
+
+		// Back to the middle, and then forward: the axis that the group has already is no answer, and nothing to wait for.
+		stick.Move(Axis.X, 1.0, 1200).Move(Axis.Y, 0.5, 2000).Move(Axis.Y, 0.9, 2100).Move(Axis.Z, 0.5, 3000);
+		Assert.Equal(("press", "x: X, y: Y, twist: Z"), (stick.Part, stick.Now));
+	}
+
+	[Fact]
+	public void AFastMovement_IsDecidedAfterAllAxesWereHeard()
+	{
+		// The first one that is heard is not the one that went farthest.
+		var stick = new Filling(Document(), DeviceGroupKind.Thumbstick).MoveTogether(1000, (Axis.Y, 0.45), (Axis.X, 0.5));
+		Assert.Equal(("x", string.Empty, true), (stick.Part, stick.Now, stick.IsStuck));
+
+		stick = new Filling(Document(), DeviceGroupKind.Thumbstick).MoveTogether(1000, (Axis.Y, 0.42), (Axis.X, 0.9));
+		Assert.Equal(("y", "x: X"), (stick.Part, stick.Now));
+	}
+
+	[Theory]
+	[InlineData("Stick", DeviceGroupKind.Thumbstick, null)]
+	[InlineData("THUMBSTICK 2", DeviceGroupKind.Thumbstick, null)]
+	[InlineData("Hat 2", DeviceGroupKind.Hat, null)]
+	[InlineData("Hat switch", DeviceGroupKind.Hat, null)]
+	[InlineData("Kill switch", DeviceGroupKind.Hat, "hat switch")]
+	[InlineData("Kill switch", DeviceGroupKind.Switch, null)]
+	[InlineData("Scroll wheel", DeviceGroupKind.Wheel, null)]
+	[InlineData("Wheel of fortune", DeviceGroupKind.Wheel, "scroll wheel")]
+	[InlineData("Castle", DeviceGroupKind.Hat, "hat switch")]
+	[InlineData("Trigger", DeviceGroupKind.Stages, "button with stages")]
+	[InlineData("2", DeviceGroupKind.Switch, "two-way switch")]
+	public void TheKind_IsLeftOut_WhereTheNameSaysIt(string name, DeviceGroupKind kind, string? text) => Assert.Equal(text, PickerGroups.KindBeside(name, kind));
+
+	[Theory]
+	[InlineData(Axis.X, "Stick")]
+	[InlineData(Axis.Y, "Stick")]
+	[InlineData(Axis.Rx, "Thumbstick")]
+	public void TheFirstAxisOfAStick_SaysWhichOneItIs(Axis first, string name)
+	{
+		var document = GroupEdits.Add(Document(), "stick", "s", DeviceGroupKind.Thumbstick);
+		Assert.Equal("Thumbstick", Of(document).Groups!["s"].Name);
+
+		document = GroupEdits.Fill(GroupEdits.Fill(document, "stick", "s", "press", Button(6)), "stick", "s", "x", DeviceInput.Of(first));
+		Assert.Equal(name, Of(document).Groups!["s"].Name);
+
+		// Once: another axis changes nothing, and neither does it a name that somebody gave.
+		Assert.Equal(name, Of(GroupEdits.Fill(document, "stick", "s", "x", DeviceInput.Of(first == Axis.Rx ? Axis.X : Axis.Rx))).Groups!["s"].Name);
+		var named = GroupEdits.Rename(GroupEdits.Add(Document(), "stick", "s", DeviceGroupKind.Thumbstick), "stick", "s", "Ministick");
+		Assert.Equal("Ministick", Of(GroupEdits.Fill(named, "stick", "s", "x", DeviceInput.Of(first))).Groups!["s"].Name);
+
+		// A second one of its kind has a number, and a name taken away is made anew.
+		var second = GroupEdits.Fill(GroupEdits.Add(document, "stick", "t", DeviceGroupKind.Thumbstick), "stick", "t", "x", DeviceInput.Of(Axis.Ry));
+		Assert.Equal(name == "Stick" ? "Thumbstick" : "Thumbstick 2", Of(second).Groups!["t"].Name);
+		Assert.Equal(name, Of(GroupEdits.Rename(GroupEdits.Rename(document, "stick", "s", "Other"), "stick", "s", null)).Groups!["s"].Name);
 	}
 
 	[Fact]
@@ -311,6 +394,6 @@ public sealed class GroupEditsTests
 		Assert.Equal("new Switch press", parts[^1]);
 
 		// An axis is only an axis.
-		Assert.Equal(["new Thumbstick sideways", "new Thumbstick up and down"], GroupEdits.PartsFor(Of(document), DeviceInput.Of(Axis.X)).Select(static place => $"{place.Group ?? "new " + place.Kind} {place.Part.Word}"));
+		Assert.Equal(["new Thumbstick X", "new Thumbstick Y", "new Thumbstick twist"], GroupEdits.PartsFor(Of(document), DeviceInput.Of(Axis.X)).Select(static place => $"{place.Group ?? "new " + place.Kind} {place.Part.Word}"));
 	}
 }

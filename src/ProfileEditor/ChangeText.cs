@@ -32,7 +32,9 @@ public sealed record ChangeText(string Item, string Setting)
 			"layerControls" when id.Length > 0 => Find(document => document.LayerControls?.FirstOrDefault(control => ProfileIds.Comparer.Equals(control.Id, id)) is { } control
 				? Switch(document, control)
 				: null, "Mode switch"),
-			"devices" when id.Length > 0 => Find(document => document.Devices?.GetValueOrDefault(id)?.Name, "Device"),
+			// An ignored one is not among the devices in effect.
+			"devices" when id.Length > 0 => Find(document => document.Devices?.GetValueOrDefault(id)?.Name ?? document.Followed?.Own?.GetValueOrDefault(id)?.Name
+				?? document.Followed?.Library?.GetValueOrDefault(id)?.Name, "Device"),
 			"outputs" when id.Length > 0 => Find(document => document.Outputs?.GetValueOrDefault(id) is { } output ? output.Name ?? $"vJoy {output.DeviceId}" : null, "Output"),
 			"name" => "Profile name",
 			"layers" => "Modes",
@@ -177,6 +179,12 @@ public sealed record ChangeText(string Item, string Setting)
 				return rest.Length == 0 ? which : $"{which}, {Lower(CustomText.Words(rest[^1]))}";
 			case ["devices", _, "hats"]:
 				return "Names of hats";
+			case ["devices", _, "from"]:
+				return "Settings";
+			case ["devices", _, "ignored"]:
+				return "Ignored";
+			case ["devices", _, "ui", DeviceThings.PictureOrderKey]:
+				return "Order of the pictures";
 			case ["devices", _, "ui"]:
 				return Pictures;
 			case ["devices", _, "groups"]:
@@ -204,6 +212,25 @@ public sealed record ChangeText(string Item, string Setting)
 	}
 
 	private const string GroupedInputs = "Grouped inputs";
+
+	/// <summary>What only a profile says about a device of the library: that it takes nothing from it, ignores it, or has removed something of it.</summary>
+	/// <returns>Null for everything else.</returns>
+	private static string? OwnValue(ImmutableArray<string> path, string? json) => path switch
+	{
+		["devices", _, "from"] => json is null ? "from the library" : "only in this profile",
+		["devices", _, "ignored"] => json is "true" ? "yes" : "no",
+		["devices", _, "ui", DeviceThings.PictureOrderKey] => json is null ? "as in the library" : "another order",
+		["devices", ..] when json is not null && IsRemoved(JsonNode.Parse(json)) => "removed",
+		_ => null,
+	};
+
+	/// <summary>An input's name, a picture or anything else of the library that the profile doesn't want.</summary>
+	private static bool IsRemoved(JsonNode? node) => node switch
+	{
+		JsonValue value => value.TryGetValue<string>(out var text) && text == DeviceThings.Mark,
+		JsonObject item => item["removed"] is JsonValue removed && removed.TryGetValue<bool>(out var isRemoved) && isRemoved || item["name"] is JsonValue name && IsRemoved(name),
+		_ => false,
+	};
 
 	private static string? GroupName(ProfileDocument document, string alias, string id) =>
 		document.Devices?.GetValueOrDefault(alias) is { } device && device.Groups?.ContainsKey(id) == true ? InputNames.OfGroup(device, id) : null;
@@ -234,7 +261,7 @@ public sealed record ChangeText(string Item, string Setting)
 
 	/// <summary>The value that a change leads to.</summary>
 	public static string Value(ProfileChange change) =>
-		change.IsOrder ? "another order" : change.After is null ? change.Path.Length == 2 ? "removed" : "default" : Value(JsonNode.Parse(change.After));
+		change.IsOrder ? "another order" : OwnValue(change.Path, change.After) is { } own ? own : change.After is null ? change.Path.Length == 2 ? "removed" : "default" : Value(JsonNode.Parse(change.After));
 
 	/// <summary>A value in one state of a profile. What it names is called by its name there, and not by its id.</summary>
 	/// <param name="path">As in <see cref="ProfileChange.Path"/>.</param>
@@ -253,9 +280,9 @@ public sealed record ChangeText(string Item, string Setting)
 			};
 		}
 
-		if (Grouped(document, path) is { } grouped)
+		if ((OwnValue(path, json) ?? Grouped(document, path)) is { } said)
 		{
-			return grouped;
+			return said;
 		}
 
 		if (json is null)
@@ -273,7 +300,7 @@ public sealed record ChangeText(string Item, string Setting)
 			?? (ModeTree.Find(document.Layers ?? [], id) is { } layer ? ModeTree.Name(layer) : null)
 			?? document.Devices?.GetValueOrDefault(id)?.Name
 			?? document.Outputs?.GetValueOrDefault(id)?.Name
-			?? document.Computed?.GetValueOrDefault(id)?.Name
+			?? (States.Find(document, id) is { } state ? States.Name(document, state) : document.Computed?.GetValueOrDefault(id)?.Name)
 			?? id;
 	}
 

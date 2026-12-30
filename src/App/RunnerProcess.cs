@@ -28,6 +28,9 @@ internal sealed record RunnerCommand(string Path, bool IsWatch)
 	/// <summary>Keys and mouse actions are worked out and not sent, until it is told otherwise.</summary>
 	public const string HeldBackOption = "--held-back";
 
+	/// <summary>See <see cref="ProfileEntry.DeviceFolder"/>. Only for one that is watched.</summary>
+	public string? DeviceFolder { get; init; }
+
 	/// <summary>The program with the user's code, for a profile that needs it. Null for the app itself.</summary>
 	public HostProgram? Host { get; init; }
 
@@ -35,7 +38,7 @@ internal sealed record RunnerCommand(string Path, bool IsWatch)
 	public RunSteering Steering { get; init; }
 
 	public string[] Arguments => IsWatch
-		? ["run", Path, SupervisedOption, WatchOption]
+		? ["run", Path, SupervisedOption, WatchOption, ..DeviceFolder is { } folder ? [folder] : (ReadOnlySpan<string>)[]]
 		: ["run", Path, SupervisedOption, ..Steering.IsPaused ? [PausedOption] : (ReadOnlySpan<string>)[], ..Steering.HoldsInputBack ? [HeldBackOption] : (ReadOnlySpan<string>)[]];
 
 	/// <summary>What the process before this one has handed over, see <see cref="RunnerMessage.HandoverVariable"/>. Null for a profile that starts.</summary>

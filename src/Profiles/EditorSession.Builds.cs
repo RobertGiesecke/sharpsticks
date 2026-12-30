@@ -369,5 +369,5 @@ public sealed partial class EditorSession
 	private Task<string>? _Late;
 
 	private static string Failed(long? id, ProfileException exception) =>
-		Error(id, exception.Problems is [var first, ..] ? first.Code : "profile.invalid", exception.Message, exception.Problems);
+		Error(id, exception.Problems is [var first, ..] ? first.Code : "profile.invalid", exception.Reason, exception.Problems);
 }

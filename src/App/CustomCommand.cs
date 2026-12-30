@@ -15,11 +15,17 @@ internal static partial class CustomCommand
 		return new(CustomCode.DefaultRoot, LibraryVersion.Current, () => Programs.All(settings.Current), CodePrograms.Start, CodePrograms.Start);
 	}
 
+	/// <summary>The packages that the app has on this PC.</summary>
+	public static PackageFiles Packages()
+	{
+		var settings = new HostSettingsFile(new ProfileCatalog(ProfileCatalog.DefaultFolder));
+		return new(PackageFiles.DefaultFolder, PackageFiles.DefaultNuGetCache) { Others = () => settings.Current.PackageFolders };
+	}
+
 	/// <summary>Builds the user's code into packages and programs. See <see cref="CustomBuilds"/>.</summary>
 	public static CustomBuilds CreateBuilds(ICustomCode custom)
 	{
-		var settings = new HostSettingsFile(new ProfileCatalog(ProfileCatalog.DefaultFolder));
-		var packages = new PackageFiles(PackageFiles.DefaultFolder, PackageFiles.DefaultNuGetCache) { Others = () => settings.Current.PackageFolders };
+		var packages = Packages();
 		return new(new(LibraryVersion.Current, packages.Folder, packages.DebugFolder) { MoreFolders = () => packages.FoundOthers }, CustomBuilds.DefaultCache, CustomCode.DefaultRoot, packages, custom,
 			new ScriptProcessRunner(static () => OperatingSystem.IsWindows() ? ScriptJob.Create() : null),
 			static program => RunnerProcess.Start(program, [HostRequest.ProxyVerb], static process =>

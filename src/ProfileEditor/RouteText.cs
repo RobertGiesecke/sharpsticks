@@ -123,13 +123,21 @@ public sealed class RouteText(ProfileDocument document)
 	// A shared device file that can't be read leaves the document without devices, and so without their names.
 	private readonly bool _OwnDevices = document.Devices is not null;
 
+	// What the zones press has its own place in the list.
+	private string? Zones(ZonesRouteDto route) => !route.SendsNothing() ? null : ZoneLinks.Count(document, route) switch
+	{
+		0 => ", no output yet",
+		1 => route.Zones.Length == 1 ? ", as a state" : ", 1 as a state",
+		var states => string.Create(CultureInfo.InvariantCulture, $", {states} as states"),
+	};
+
 	public RouteLine Line(RouteDto route)
 	{
 		var (kind, input, output) = route switch
 		{
 			ButtonRouteDto button => ("Button", Source(button.Source), Target(button.Target)),
 			AxisRouteDto axis => ("Axis", Source(axis.Source), Target(axis.Target)),
-			ZonesRouteDto zones => ("Zones", Source(zones.Source), Endpoint.Plain(Count(zones.Zones.Length, "zone"))),
+			ZonesRouteDto zones => ("Zones", Source(zones.Source), Endpoint.Plain(Count(zones.Zones.Length, "zone") + Zones(zones))),
 			AxisToMouseRouteDto mouse => ("Axis to mouse", Source(mouse.Source), Mouse(mouse.Direction)),
 			AxisToScrollRouteDto scroll => ("Axis to scroll", Source(scroll.Source),
 				new Endpoint($"Scroll {scroll.Axis}", "Mouse", $"Mouse wheel, {scroll.Axis}", IsNamed: true) { Control = scroll.Axis }),

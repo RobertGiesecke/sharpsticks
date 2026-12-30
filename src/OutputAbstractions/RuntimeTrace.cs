@@ -150,8 +150,15 @@ public sealed class RuntimeTraceFrame
 	/// <summary>Like <see cref="InputPresses"/>, for the button that a route presses.</summary>
 	public ReadOnlySpan<int> OutputPresses => Presses.AsSpan(Samples.Length, Samples.Length);
 
-	/// <summary>Like <see cref="InputPresses"/>, by control number.</summary>
+	/// <summary>
+	/// Like <see cref="InputPresses"/>, by control number. A hat counts each direction it is pushed in, and
+	/// <see cref="LastPushOf"/> says which one was the last.
+	/// </summary>
 	public ReadOnlySpan<int> ControlPresses => Presses.AsSpan(2 * Samples.Length);
+
+	/// <summary>What a hat had as its <see cref="ControlSample.Value"/> when it was last pushed.</summary>
+	/// <param name="presses">The hat's number in <see cref="ControlPresses"/>.</param>
+	public static long LastPushOf(int presses) => presses & RuntimeTrace.PushMask;
 
 	internal readonly int[] Presses;
 
@@ -183,6 +190,9 @@ public sealed class RuntimeTraceFrame
 public sealed class RuntimeTrace
 {
 	private const int MaxWaitingLayerChanges = 64;
+
+	/// <summary>In the count of a hat, these bits are the last direction. It counts in the bits above.</summary>
+	internal const int PushMask = 15;
 
 	internal sealed record Request(int Number, bool[] Routes, bool Controls);
 
@@ -379,13 +389,23 @@ public sealed class RuntimeTrace
 		return request;
 	}
 
-	internal void RecordControl(int control, in ControlSample sample, bool isButton)
+	internal void RecordAxis(int control, in ControlSample sample) => _Controls[control] = sample;
+
+	internal void RecordButton(int control, in ControlSample sample)
 	{
 		_Controls[control] = sample;
-		if (isButton)
+		CountPress(2 * _Samples.Length + control, sample.Value != 0);
+	}
+
+	internal void RecordHat(int control, in ControlSample sample)
+	{
+		if (sample.Value != 0 && sample.Value != _Controls[control].Value)
 		{
-			CountPress(2 * _Samples.Length + control, sample.Value != 0);
+			ref var pushes = ref _Presses[2 * _Samples.Length + control];
+			pushes = ((pushes & ~PushMask) + (PushMask + 1)) | (int)sample.Value;
 		}
+
+		_Controls[control] = sample;
 	}
 
 	/// <summary>In addition to <see cref="Record"/>, for routes with a button at either end.</summary>

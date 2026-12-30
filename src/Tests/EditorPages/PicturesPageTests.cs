@@ -188,14 +188,14 @@ public sealed class PicturesPageTests
 	}
 
 	[Fact]
-	public async Task AnAxisWithoutAGroup_CanOnlyBePartOfAThumbstick()
+	public async Task AnAxisWithoutAGroup_CanOnlyBePartOfAStick()
 	{
 		await using var page = await OpenAsync(Profile(null, Zone("z1", 13, 0.5, 0.5) with { Button = null, Axis = Axis.Rx }));
 		await page.ClickAsync("#pic-edit");
 		await page.ClickAsync("[data-zone=z1]");
 
-		Assert.Equal(["Part of a thumbstick…"], Offered(page));
-		Assert.Equal("Say that this axis is one direction of a small stick with several inputs: sideways, or up and down.", page.One("#zone-group")["title"]);
+		Assert.Equal(["Part of a stick…"], Offered(page));
+		Assert.Equal("Say that this axis is one direction of a stick, or its twist.", page.One("#zone-group")["title"]);
 	}
 
 	[Fact]

@@ -62,7 +62,7 @@ public static class ProfileJson
 
 	private static ProfileDocument Stored(ProfileDocument document) => FollowedDevices.Stored(document) with
 	{
-		FormatVersion = document.Routes.OrEmpty().OfType<ZonesRouteDto>().Any(static route => route.Zones.OrEmpty().Any(static zone => zone.Target is null))
+		FormatVersion = document.Routes.OrEmpty().OfType<ZonesRouteDto>().Any(static route => route.Zones.OrEmpty().Any(static zone => zone.Target is null || zone.State is not null))
 			? ProfileDocument.NewestFormatVersion
 			: ProfileDocument.CurrentFormatVersion,
 	};

@@ -12,7 +12,8 @@ namespace SharpSticks.App;
 /// Made-up live values, to look at the editor without devices: every input moves slowly, and the mode
 /// changes now and then. Only for <c>sharpsticks editor</c> with <see cref="Variable"/> set to 1. With
 /// "watch", the values say that they come from a profile that doesn't run, and the controls of the
-/// devices move one after the other, to look at how the page finds them.
+/// devices move one after the other, to look at how the page finds them. "held" is the same with a device that is
+/// connected and can't be read, and with "stopped" there are no values, because the process that reads them has ended.
 /// </summary>
 internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetry, IDisposable
 {
@@ -33,10 +34,34 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 		"1" => new(store),
 		"blend" => new(store) { SendsBlend = true },
 		"watch" => new(store) { IsWatch = true },
+		"held" => new(store) { IsWatch = true, HoldsDevice = true },
+		"stopped" => new(store) { IsWatch = true, Obstacle = new(WatchObstacleKind.Stopped, "The process ended with code 134.") },
 		_ => null,
 	};
 
 	private bool IsWatch { get; init; }
+
+	/// <summary>Another program has the first device of each profile.</summary>
+	private bool HoldsDevice { get; init; }
+
+	/// <summary>Why there are no values. Trying again takes a moment and doesn't help.</summary>
+	private WatchObstacle? Obstacle { get; init; }
+
+	private static readonly TimeSpan _Try = TimeSpan.FromSeconds(1.5);
+
+	private readonly Dictionary<object, (string Key, Action<string> Send)> _Waiting = new(ReferenceEqualityComparer.Instance);
+
+	public void Retry(string profileId) => _ = Task.Run(async () =>
+	{
+		await Task.Delay(_Try).ConfigureAwait(false);
+		lock (_Gate)
+		{
+			foreach (var (key, send) in _Waiting.Values.Where(waiting => waiting.Key == profileId))
+			{
+				send(WatchObstacle.ToLine(key, Obstacle, isRetried: true));
+			}
+		}
+	});
 
 	/// <summary>Says which devices are pulled out. Null: none ever is.</summary>
 	public SimulatedPlugs? Plugs
@@ -61,6 +86,13 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 			End(receiver);
 			if (routes.IsEmpty && !controls)
 			{
+				return;
+			}
+
+			if (Obstacle is not null)
+			{
+				_Waiting[receiver] = (profileId, send);
+				send(WatchObstacle.ToLine(profileId, Obstacle));
 				return;
 			}
 
@@ -91,6 +123,7 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 
 	private void End(object receiver)
 	{
+		_Waiting.Remove(receiver);
 		if (_Running.Remove(receiver, out var stop))
 		{
 			stop.Cancel();
@@ -109,9 +142,9 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 		{
 			while (await timer.WaitForNextTickAsync(stop).ConfigureAwait(false))
 			{
-				if (simulation is null || revision != store.Revision(profileId))
+				if (simulation is null || revision != RevisionOf(profileId))
 				{
-					revision = store.Revision(profileId);
+					revision = RevisionOf(profileId);
 					simulation = Read(profileId);
 					sent.Clear();
 					sentControls.Clear();
@@ -130,7 +163,12 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 				}
 
 				layer = now;
-				var missing = MissingOf?.Invoke(profileId);
+				var missing = MissingOf?.Invoke(WatchKey.Split(profileId).ProfileId);
+				if (HoldsDevice && simulation.Controls.Select(static control => control.Device).FirstOrDefault(static device => device is not null) is { } held)
+				{
+					missing = (missing ?? []).Add(held);
+				}
+
 				simulation.Lose(missing ?? [], time.TotalSeconds);
 				var changed = new List<(string Id, Sample Sample)>();
 				foreach (var id in routes)
@@ -184,11 +222,14 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 		}
 	}
 
-	private Simulation? Read(string profileId)
+	private int RevisionOf(string key) => WatchKey.Split(key) is (var profileId, null) ? store.Revision(profileId) : 0;
+
+	private Simulation? Read(string key)
 	{
 		try
 		{
-			if (store.Read(profileId) is not { } text)
+			var (profileId, branch) = WatchKey.Split(key);
+			if ((branch is null ? store.Read(profileId) : store.ReadBranch(profileId, branch)) is not { } text)
 			{
 				return null;
 			}

@@ -2,7 +2,7 @@ using System.Text.Json;
 
 namespace SharpSticks.Profiles;
 
-// Live values: telemetry.subscribe (library design, section 7).
+// Live values: telemetry.subscribe and telemetry.retry (library design, section 7).
 public sealed partial class EditorSession
 {
 	private const int DefaultTelemetryHz = 60;
@@ -11,7 +11,7 @@ public sealed partial class EditorSession
 
 	private string? Telemetry(string type, JsonElement root, long? id)
 	{
-		if (type != "telemetry.subscribe")
+		if (type is not ("telemetry.subscribe" or "telemetry.retry"))
 		{
 			return null;
 		}
@@ -22,6 +22,13 @@ public sealed partial class EditorSession
 		}
 
 		var profileId = ProfileId(root);
+		var key = WatchKey.Of(profileId, Text(root, "branch") is { } branch && branch != store.Branches(profileId).Open ? branch : null);
+		if (type == "telemetry.retry")
+		{
+			telemetry.Retry(key);
+			return Reply(id, static _ => { });
+		}
+
 		if (!root.TryGetProperty("routes", out var element) || element.ValueKind != JsonValueKind.Array
 		    || element.EnumerateArray().Any(static route => route.ValueKind != JsonValueKind.String))
 		{
@@ -40,7 +47,7 @@ public sealed partial class EditorSession
 			OnClose(() => telemetry.Unsubscribe(this));
 		}
 
-		telemetry.Subscribe(this, profileId, routes, maxHz, push, controls);
+		telemetry.Subscribe(this, key, routes, maxHz, push, controls);
 		return Reply(id, static _ => { });
 	}
 }

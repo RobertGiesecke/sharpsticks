@@ -4,7 +4,7 @@ using System.Text.RegularExpressions;
 namespace SharpSticks.Profiles;
 
 /// <summary>A package that a script asks for.</summary>
-/// <param name="Version">As the script says it. Null if it says none.</param>
+/// <param name="Version">As the script says it, without the brackets of an exact one. Null if it says none.</param>
 public sealed record ScriptPackage(string Id, string? Version);
 
 /// <summary>
@@ -49,7 +49,7 @@ public sealed partial record ScriptClasses
 			Path = path, Types = types, Usings = usings, Code = code,
 			Packages =
 			[
-				..PackageLine().Matches(text[..begin]).Select(static match => new ScriptPackage(match.Groups[1].Value, match.Groups[2] is { Success: true, Value: var version } ? version : null))
+				..PackageLine().Matches(text[..begin]).Select(static match => new ScriptPackage(match.Groups[1].Value, match.Groups[2] is { Success: true, Value: var version } ? ScriptPackages.VersionIn(version) : null))
 					.Where(static package => !package.Id.StartsWith("SharpSticks.", StringComparison.OrdinalIgnoreCase)),
 			],
 			AllowsUnsafe = UnsafeLine().IsMatch(text[..begin]),

@@ -14,6 +14,15 @@ public sealed class StatesPageTests
 		  { "id": "z2", "min": 0, "max": 0.25, "inverted": true, "target": { "kind": "outputButton", "output": "vjoy", "button": 10 } }] }
 		""");
 
+	// The same place on the brake lever in two modes, which read it with different ranges.
+	private static readonly ProfileDocument _Shared = Change("Shared", more:
+		"""
+		{ "kind": "zones", "id": "zones", "layer": "main", "source": { "kind": "axis", "device": "left", "axis": "slider1", "mode": "unsigned" }, "zones": [
+		  { "id": "m1", "min": 0.5, "max": 1, "target": { "kind": "outputButton", "output": "vjoy", "button": 9 } }] },
+		{ "kind": "zones", "id": "also", "layer": "gimbals", "source": { "kind": "axis", "device": "left", "axis": "slider1" }, "zones": [
+		  { "id": "z1", "min": 0, "max": 1 }] }
+		""");
+
 	// Landing presses the key that switches to it.
 	private static readonly ProfileDocument _Circle = Change("Circle",
 		"""
@@ -42,11 +51,15 @@ public sealed class StatesPageTests
 		await page.PressAsync("Enter");
 	}
 
+	/// <summary>With the arrow behind the name of the state.</summary>
+	private static Task GoToStateAsync(EditorPage page, int zone) => page.ClickAsync($"[data-zone=z{zone + 1}] .zone-state .go");
+
 	private static async Task AddZoneAsync(EditorPage page, int zone)
 	{
 		await page.ClickAsync("#tab-routes");
 		await page.ClickAsync("main [data-route=zones]");
 		await page.ClickAsync($"#zone-{zone}-state-add");
+		await GoToStateAsync(page, zone);
 	}
 
 	[Fact]
@@ -73,15 +86,155 @@ public sealed class StatesPageTests
 		Assert.Equal(["States"], OpenTabs(page));
 
 		await page.ClickAsync("#back");
-		Assert.Equal("Also the state “Brake lever 0 to 1”", page.Text("#zone-0-state"));
+		Assert.Equal(("", "Not named"), (page.One("#zone-0-state-name").Value, page.One("#zone-0-state-name")["placeholder"]));
 
+		// It presses outside of the zone, and the state is true inside.
 		await page.ClickAsync("#zone-1-state-add");
-		Assert.Contains(Rows(page), static row => row.Contains("Brake lever outside −1 to −0.5", StringComparison.Ordinal));
-		Assert.True(page.One("#state-invert").IsChecked);
+		await GoToStateAsync(page, 1);
+		Assert.Contains(Rows(page), static row => row.Contains("Brake lever −1 to −0.5", StringComparison.Ordinal));
+		Assert.False(page.One("#state-invert").IsChecked);
 
+		// That a zone follows it is no reason to keep it.
 		await page.ClickAsync("#state-remove");
 		Assert.Single(Rows(page));
 		Assert.False(page.Has("#state-details"));
+		await page.ClickAsync("#tab-routes");
+		await page.ClickAsync("main [data-route=zones]");
+		Assert.True(page.Has("#zone-1-state-add"));
+		Assert.Equal(("0", "0.25"), (page.One("#zone-1-from").Value, page.One("#zone-1-to").Value));
+	}
+
+	[Fact]
+	public async Task TheEdges_AreThoseOfTheStateAndOfTheZone_UntilItIsUnlinked()
+	{
+		await using var page = await OpenAsync();
+		await AddZoneAsync(page, 0);
+		await page.EnterAsync("#state-name", "Brake pulled");
+		await page.EnterAsync(Setting("min"), "-0.5");
+
+		await page.ClickAsync("#tab-routes");
+		await page.ClickAsync("main [data-route=zones]");
+		Assert.Equal("0.25", page.One("#zone-0-from").Value);
+		await page.EnterAsync("#zone-0-from", "0.75");
+		Assert.Equal("Brake pulled", page.One("#zone-0-state-name").Value);
+		Assert.Equal("Give this zone edges of its own again. The state stays.", page.One("#zone-0-state-unlink")["title"]);
+		await GoToStateAsync(page, 0);
+		Assert.Equal("0.5", page.One(Setting("min")).Value);
+
+		await page.ClickAsync("#back");
+		await page.EnterAsync("#zone-0-state-name", "");
+		await GoToStateAsync(page, 0);
+		Assert.Equal("Brake lever 0.5 to 1", page.One("#state-name").Value);
+		await page.ClickAsync("#back");
+		await page.EnterAsync("#zone-0-state-name", " Brake pulled ");
+		await page.ClickAsync("#zone-0-state-unlink");
+		Assert.True(page.Has("#zone-0-state-add"));
+		await page.EnterAsync("#zone-0-from", "0.6");
+		await page.ClickAsync("#tab-states");
+		await ChooseControlAsync(page, "Brake pulled");
+		Assert.Equal("0.5", page.One(Setting("min")).Value);
+	}
+
+	[Fact]
+	public async Task AState_SaysWhichRoutesHaveItsEdges()
+	{
+		await using var page = await OpenAsync();
+		await AddZoneAsync(page, 0);
+		Assert.Equal("Edges shared with | Main | : Brake lever | 0.5 to 1", page.One("#state-shared").Parts);
+		Assert.Equal("Moving an edge here moves it there too.", page.One("#state-shares-0")["title"]);
+		// It isn't used by that route, so it can go.
+		Assert.False(page.One("#state-remove").IsDisabled);
+
+		await page.ClickAsync("#state-shares-0");
+		Assert.Equal(["Routes"], OpenTabs(page));
+		Assert.True(page.Has("#zone-0-state-name"));
+		await page.ClickAsync("#zone-0-state-unlink");
+		await page.ClickAsync("#tab-states");
+		await ChooseControlAsync(page, "Brake lever 0 to 1");
+		Assert.False(page.Has("#state-shared"));
+		Assert.Contains("Not used in any mode.", page.Text("#state-details"), StringComparison.Ordinal);
+	}
+
+	private static async Task<EditorPage> OpenSharedAsync()
+	{
+		var page = await EditorPage.OpenAsync(new EditorHost(_Shared).With(Connected));
+		foreach (var (mode, route) in _Sharing)
+		{
+			await ShowRouteAsync(page, mode, route);
+			await page.ClickAsync("#zone-0-state-add");
+		}
+
+		await GoToStateAsync(page, 0);
+		return page;
+	}
+
+	private static readonly (string Mode, string Route)[] _Sharing = [("main", "zones"), ("gimbals", "also")];
+
+	private static async Task ShowRouteAsync(EditorPage page, string mode, string route)
+	{
+		await page.ClickAsync("#tab-routes");
+		await page.ClickAsync($"[data-mode={mode}]");
+		await page.ClickAsync($"main [data-route={route}]");
+	}
+
+	[Fact]
+	public async Task SharedEdges_HaveTheNumbersOfTheRoute_WhereTheyAreOthers()
+	{
+		await using var page = await OpenSharedAsync();
+		Assert.Equal("Edges shared with | Main | : Brake lever | 0.5 to 1 | Gimbals | : Brake lever", page.One("#state-shared").Parts);
+		Assert.Contains("No route has it as its input.", page.Text("#state-details"), StringComparison.Ordinal);
+		Assert.DoesNotContain("Not used", page.Text("#state-details"), StringComparison.Ordinal);
+
+		// 0.66665 of the route: the state rounds what it has, and both look like three digits of it.
+		await page.EnterAsync(Setting("min"), "0.3333");
+		Assert.Equal("Edges shared with | Main | : Brake lever | 0.667 to 1 | Gimbals | : Brake lever", page.One("#state-shared").Parts);
+		await ShowRouteAsync(page, "gimbals", "also");
+		await page.EnterAsync("#zone-0-from", "0.33334");
+		await GoToStateAsync(page, 0);
+		Assert.EndsWith("| Gimbals | : Brake lever", page.One("#state-shared").Parts, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public async Task RemovingAState_LeavesAllZonesTheirEdges_AndIsOneStep()
+	{
+		await using var page = await OpenSharedAsync();
+		await page.EnterAsync(Setting("min"), "0.2");
+		await page.ClickAsync("#state-remove");
+		Assert.Empty(Rows(page));
+		await AssertZonesAsync(isLinked: false);
+
+		await page.ClickAsync("#undo");
+		await AssertZonesAsync(isLinked: true);
+		await page.ClickAsync("#tab-states");
+		Assert.Single(Rows(page));
+
+		async Task AssertZonesAsync(bool isLinked)
+		{
+			Assert.False(page.Has("#to-fix"));
+			foreach (var ((mode, route), from) in _Sharing.Zip(["0.6", "0.2"]))
+			{
+				await ShowRouteAsync(page, mode, route);
+				Assert.Equal((from, "1"), (page.One("#zone-0-from").Value, page.One("#zone-0-to").Value));
+				Assert.Equal((isLinked, !isLinked), (page.Has("#zone-0-state-name"), page.Has("#zone-0-state-add")));
+			}
+		}
+	}
+
+	[Fact]
+	public async Task AnInheritedZone_OnlyLeadsToItsState()
+	{
+		await using var page = await OpenAsync();
+		await AddZoneAsync(page, 0);
+		await page.ClickAsync("#tab-routes");
+		await page.ClickAsync("[data-mode=gimbals]");
+		await page.ClickAsync("main [data-route=zones]");
+		Assert.Equal("State | not named", page.One("[data-zone=z1] .zone-state").Parts);
+		Assert.False(page.Has("#zone-0-state-name"));
+		Assert.False(page.Has("#zone-1-state-add"));
+		await page.ClickAsync("[data-zone=z1] .zone-state .q");
+		await page.EnterAsync("#state-name", "Brake pulled");
+		await page.ClickAsync("#back");
+		Assert.Equal("State | “Brake pulled”", page.One("[data-zone=z1] .zone-state").Parts);
 	}
 
 	[Fact]

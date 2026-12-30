@@ -6,13 +6,17 @@
 {
 	var hearId = Id + "-hear";
 	<button class="b custom-hear @(_Client is null ? null : "on")" type="button" id="@hearId" data-action="@(IsCounts ? $"Measure {Name} by moving the mouse" : IsKey ? $"Press the key for {Name}" : $"Press the button for {Name}")"
-	        title="@Tip" @onclick="Toggle" @onkeydown="OnKey" @onkeydown:stopPropagation="@(IsKey && _Client is not null)" @onblur="Stop">@Text</button>
+	        title="@Tip" @onclick="Toggle" @onkeydown="OnKey" @onkeydown:stopPropagation="KeepsKeys" @onkeyup="OnKeyUp" @onblur="Leave">@Text</button>
 }
 
 @code {
 	private ListenClient? _Client;
 	private long _Counts;
 	private string? _Note;
+
+	// What went down while this listened. The key that was taken is often still held, and must not do in the page what it does there.
+	private readonly HashSet<string> _Down = [];
+	private bool KeepsKeys => IsKey && (_Client is not null || _Down.Count > 0);
 
 	[CascadingParameter] public LiveValues? Values { get; set; }
 
@@ -74,17 +78,25 @@
 
 	private void OnKey(KeyboardEventArgs args)
 	{
-		var isListening = _Client is not null;
+		// The key is an answer, so it must not click this button or leave it.
+		if (KeepsKeys)
+		{
+			_Down.Add(args.Code);
+			ModeDom.PreventDefault(Js);
+		}
+
 		if (args.Key == "Escape")
 		{
 			Stop();
 		}
+	}
 
-		// The key is an answer, so it must not click this button or leave it. Nor if it is still held after it was taken.
-		if (IsKey && (isListening || args.Repeat))
-		{
-			ModeDom.PreventDefault(Js);
-		}
+	private void OnKeyUp(KeyboardEventArgs args) => _Down.Remove(args.Code);
+
+	private void Leave()
+	{
+		Stop();
+		_Down.Clear();
 	}
 
 	private void Start()
@@ -95,6 +107,7 @@
 		}
 
 		(_Counts, _Note) = (0, null);
+		_Down.Clear();
 		_Client = new(values.Host, () => ModeDom.FocusOf(Js)) { TakesPageKeys = IsKey };
 		_Client.Changed += Heard;
 		_Client.Start([ListenMessages.NameOf(IsCounts ? RuntimeControlKind.MouseAxis : IsKey ? RuntimeControlKind.Key : RuntimeControlKind.Button)]);

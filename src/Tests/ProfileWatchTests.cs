@@ -68,7 +68,7 @@ public sealed class ProfileWatchTests : IAsyncDisposable
 		_Supervisor = new(Launch, null) { WatchLinger = 300.Milliseconds };
 		_Store = new(new ProfileCatalog(_Folder), () => _Supervisor!.Current);
 		_Hub = new(_Store.Revision);
-		_Supervisor.ReportTo(_Hub, _Store.Find);
+		_Supervisor.ReportTo(_Hub, _Store.FindWatched);
 		_Supervisor.Failed += (_, message) => _Failures.Enqueue(message);
 	}
 
@@ -164,7 +164,7 @@ public sealed class ProfileWatchTests : IAsyncDisposable
 
 						try
 						{
-							return ProfileRuntime.Build(LoadedProfile.Load(command.Path), Fakes.InputDeviceFactory, WatchOutputDeviceFactory.Instance);
+							return ProfileRuntime.Build(LoadedProfile.Load(command.Path, command.DeviceFolder), Fakes.InputDeviceFactory, WatchOutputDeviceFactory.Instance);
 						}
 						catch (Exception exception)
 						{
@@ -1007,6 +1007,48 @@ public sealed class ProfileWatchTests : IAsyncDisposable
 		Assert.Equal((0.25, 0.25), Read(otherPage.Route("roll")));
 	}
 
+	/// <summary>A window can show another branch than the one that runs, and wants to see the devices all the same.</summary>
+	[Fact]
+	public void BranchThatDoesNotRun_IsWatched_BesideTheOneThatRuns()
+	{
+		var text = _Store.Read("test")!;
+		var branch = _Store.CreateBranch("test", BranchList.MainId, "Halved", text.Replace(AxisRoute(), AxisRoute(extra: ", \"scale\": 0.5")));
+		var (page, otherPage) = (new Page(_Hub), new Page(_Hub));
+		page.Subscribe("test", ["roll"]);
+		var before = NextChild();
+		otherPage.Subscribe(WatchKey.Of("test", branch), ["roll"], controls: true);
+		var watcher = NextChild();
+		Assert.Equal(0, otherPage.Next("telemetry").GetProperty("revision").GetInt32());
+
+		var run = Run();
+
+		Assert.Equal((true, false), (before.HasEnded, watcher.HasEnded));
+		page.Next("values of the run", static message => Text(message, "type") == "telemetry" && Text(message, "source") is null);
+		run.Stick.SetAxisValue(Axis.X, 0.5);
+		watcher.Stick.SetAxisValue(Axis.X, 0.5);
+		Assert.Equal((0.5, 0.5), Read(page.Route("roll")));
+		Assert.Equal((0.5, 0.25), Read(otherPage.Route("roll")));
+	}
+
+	[Fact]
+	public void NewStateOfABranch_IsWatched()
+	{
+		var text = _Store.Read("test")!;
+		var branch = _Store.CreateBranch("test", BranchList.MainId, "From a script", text);
+		var page = new Page(_Hub);
+		page.Subscribe(WatchKey.Of("test", branch), ["roll"]);
+		var old = NextChild();
+		page.Next("telemetry");
+
+		_Store.KeepImport("test", branch, text.Replace(AxisRoute(), AxisRoute(extra: ", \"scale\": 0.5")), "flight.cs", "Imported again");
+		_Supervisor.RestartWatcher("test");
+
+		var watcher = NextChild();
+		Assert.True(old.HasEnded);
+		watcher.Stick.SetAxisValue(Axis.X, 1);
+		page.Next("the new scale", static message => Text(message, "type") == "telemetry" && message.GetProperty("routes").EnumerateArray().Any(static route => Read(route) == (1, 0.5)));
+	}
+
 	/// <summary>Saves the profile as the editor does while it doesn't run.</summary>
 	/// <param name="routes">The routes.</param>
 	/// <param name="change">Changes the rest of the file.</param>
@@ -1212,20 +1254,26 @@ public sealed class ProfileWatchTests : IAsyncDisposable
 		Assert.True(watcher.HasEnded);
 	}
 
-	[Fact]
-	public void ProfileThatCantRun_IsNotWatched_AndNobodyIsTold()
+	[Theory]
+	[InlineData("\"output\": \"vjoy\"", "\"output\": \"nowhere\"", "problems")]
+	// Without an axis of this name, the file can't be read at all.
+	[InlineData("\"axis\": \"x\"", "\"axis\": \"nonsense\"", "missing")]
+	public void ProfileThatCantRun_IsNotWatched_AndOnlyItsPageIsTold(string before, string after, string reason)
 	{
-		Save("test", AxisRoute(target: "nonsense"));
+		Assert.Contains(before, AxisRoute());
+		Save("test", AxisRoute().Replace(before, after));
 		var page = new Page(_Hub);
 
 		page.Subscribe("test", ["roll"]);
 		page.Subscribe("test", ["fire"]);
 		AssertNothingStarts();
 		Assert.Empty(_Failures);
+		Assert.Equal(reason, Text(page.Next("telemetry.state"), "reason"));
 
 		Save("test", _Routes);
 		_Supervisor.RestartWatcher("test");
 		NextChild();
+		page.Next("the reason is gone", static message => Text(message, "type") == "telemetry.state" && Text(message, "reason") is null);
 		page.Next("telemetry");
 	}
 
@@ -1238,6 +1286,9 @@ public sealed class ProfileWatchTests : IAsyncDisposable
 		page.Subscribe("test", ["roll"]);
 		var watcher = NextChild();
 		Until(() => watcher.HasEnded, "It runs without its device.");
+		var state = page.Next("telemetry.state");
+		Assert.Equal("failed", Text(state, "reason"));
+		Assert.Contains("Rudder", Text(state, "text"));
 
 		page.Subscribe("test", ["fire"]);
 		page.Subscribe("test", ["roll"]);

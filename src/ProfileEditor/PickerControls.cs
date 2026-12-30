@@ -101,31 +101,35 @@ public static class PickerControls
 			return null;
 		}
 
-		// The devices of a shared device file are in the document too (SharedDevices), so they are found by their hardware
-		// as the profile's own are, whether the profile runs or not.
+		// The devices of the library are in the document too (SharedDevices), so they are found by their hardware as the
+		// profile's own are, whether the profile runs or not.
 		var devices = work.Document.Devices ?? ImmutableSortedDictionary<string, DeviceDto>.Empty;
-		var alias = DeviceMatch.Find(devices, list).FirstOrDefault(match => match is { Alias: not null, Current: { } current } && ListenClient.IsSame(current, device))?.Alias;
+		var match = DevicesModel.Match(work.Document, list).FirstOrDefault(match => match.Current is { } current && ListenClient.IsSame(current, device));
+		var alias = match?.Alias;
 		var (whole, outside, prepare) = (work, (string?)null, (Func<ProfileDocument, ProfileDocument>?)null);
 		if (alias is null)
 		{
 			// What SharpSticks sends to is no input.
-			if (device.VirtualOutput)
+			if (device.VirtualOutput || match?.Ignored is not null)
 			{
 				return null;
 			}
 
-			// A shared device file that can't be read has devices that are not here. Nothing is added to it blindly.
+			// A library that can't be read has devices that are not here. Nothing is added to it blindly.
 			if (work.Document.DeviceFile is { } file && SharedDevices.Current.Find(file) is not { Document: not null })
 			{
 				return null;
 			}
 
-			// Hole 8: it comes into the profile under the system's name, in the step that uses its control. With a shared
-			// device file that is a device of the file, which is written before the profile is saved.
-			var (id, name) = (DevicesEdits.NewInputId(work.Document, device.ProductName), FreeName(devices.Values, device.ProductName));
+			// Hole 8: it comes into the profile in the step that uses its control. What the library has comes with all that it
+			// knows, and anything else under the system's name.
+			var known = match?.Library;
+			var (id, name) = (known ?? DevicesEdits.NewInputId(work.Document, device.ProductName), FreeName(devices.Values, device.ProductName));
 			alias = id;
 			outside = DevicesChoices.HardwareKey(device);
-			prepare = document => document.Devices?.ContainsKey(id) == true ? document : DevicesEdits.AddInput(document, list.System, id, name, device);
+			prepare = document => document.Devices?.ContainsKey(id) == true ? document
+				: known is not null ? LibraryEdits.AddKnown(document, known)
+				: DevicesEdits.AddInput(document, list.System, id, name, device);
 			whole = new(work.ProfileId, work.Revision, prepare(work.Document), work.Branch);
 		}
 
@@ -338,13 +342,13 @@ public static class PickerControls
 
 		PickerItem Outside(HeardLine found, Func<ProfileDocument, ProfileDocument> prepare) => new()
 		{
-			Text = found.Line.Label,
-			Sub = $"{found.Group.Name}, {NotInProfile}",
+			Text = IsKnown(found.Line) ? found.Line.End.Name : found.Line.Label,
+			Sub = $"{(IsKnown(found.Line) ? found.Line.End.Origin : found.Group.Name)}, {NotInProfile}",
 			Category = Category(found.Line),
 			IsTaken = IsTaken(found.Line),
 			Warning = warn?.Invoke(found.Line.Control!),
 			Outside = found.Outside,
-			Choose = () => asksName && found.Line.End.Rename is { } rename
+			Choose = () => asksName && !IsKnown(found.Line) && found.Line.End.Rename is { } rename
 				? Name(found.Group.Name, found.Line, rename, picked => done(After(prepare, picked)))
 				: done(new(found.Line.Control!, prepare)),
 		};

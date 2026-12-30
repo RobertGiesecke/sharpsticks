@@ -93,8 +93,11 @@ public sealed record ControlGroup(string Id, string Name, string? Hint, Immutabl
 	/// <summary>The id of the profile's device that it is, whose place among the tabs the user chooses. Null for everything else.</summary>
 	public string? Device { get; init; }
 
-	/// <summary>Its device is not connected, or nobody can tell which one it is.</summary>
-	public bool IsBad => Wait is not null;
+	/// <summary>Its device is not connected, nobody can tell which one it is, or it can't be read.</summary>
+	public bool IsBad => Wait is not null || IsUnreadable;
+
+	/// <summary>Its device is connected, but its controls report nothing.</summary>
+	public bool IsUnreadable { get; init; }
 
 	/// <summary>Why its controls report nothing. They are still listed, as the profile has them.</summary>
 	public DeviceWait? Wait { get; init; }
@@ -109,6 +112,9 @@ public sealed record ControlUse(string Id, string Text, Place Place)
 
 	/// <summary>The outputs of an input, or the input of an output. Null if the text names none.</summary>
 	public Endpoint? End { get; init; }
+
+	/// <summary>What stands behind the text and is no part of the link.</summary>
+	public string? Detail { get; init; }
 }
 
 /// <summary>Where the Inputs or Outputs list has a control.</summary>
@@ -634,7 +640,7 @@ public sealed class ControlsModel
 
 	private string Does(RouteLine line) => line.Route switch
 	{
-		ZonesRouteDto zones => string.Join(", ", zones.Bound.Select(zone => _Text.Target(zone.Target!).Name).Distinct()),
+		ZonesRouteDto zones when !zones.SendsNothing() => string.Join(", ", zones.Bound.Select(zone => _Text.Target(zone.Target!).Name).Distinct()),
 		MacroRouteDto => $"Macro ({line.Output.Name})",
 		_ => line.Target,
 	};
@@ -642,8 +648,8 @@ public sealed class ControlsModel
 	/// <summary>The outputs that <see cref="Does"/> names.</summary>
 	private Endpoint? Ends(RouteLine line) => line.Route switch
 	{
-		ZonesRouteDto zones => Endpoint.Join(zones.Bound.Select(zone => _Text.Target(zone.Target!)).DistinctBy(static end => end.Name), ", "),
-		MacroRouteDto => null,
+		ZonesRouteDto zones when !zones.SendsNothing() => Endpoint.Join(zones.Bound.Select(zone => _Text.Target(zone.Target!)).DistinctBy(static end => end.Name), ", "),
+		MacroRouteDto or ZonesRouteDto => null,
 		_ => line.Output,
 	};
 
@@ -712,6 +718,7 @@ public sealed class ControlsModel
 			groups.Add(new(group, device.Name ?? alias, DeviceWaits.Hint(_Work, alias, device) ?? identity?.ProductName ?? "Not assigned to a device", InGroups(alias, device, lines.ToImmutable()))
 			{
 				Device = devices.ContainsKey(alias) ? alias : null,
+				IsUnreadable = DevicesView.Find(_Work)?.Report.Unreadable.Contains(alias) == true,
 				Wait = DevicesView.Find(_Work)?.StateOf(alias) is { } state and (DeviceState.Missing or DeviceState.Unclear)
 					? new(alias, device.Name ?? alias, state, false)
 					: null,

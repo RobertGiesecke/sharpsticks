@@ -435,7 +435,7 @@ internal sealed partial class CustomBuilds
 				catch (ProfileException exception)
 				{
 					// The new code refuses the settings. The old one is about to end.
-					builds.Fail(_Living, new() { Code = exception.Problems is [var first, ..] ? first.Code : ModifierFailure.ThrownCode, Message = exception.Message });
+					builds.Fail(_Living, new() { Code = exception.Problems is [var first, ..] ? first.Code : ModifierFailure.ThrownCode, Message = exception.Reason });
 				}
 
 				Reloads++;

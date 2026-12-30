@@ -11,6 +11,9 @@ public static class PickerRoutes
 	/// <summary>The output "several steps". It is no control, so it stands beside them.</summary>
 	private sealed record Macro;
 
+	/// <summary>Zones of an axis that get their outputs later, or none.</summary>
+	private sealed record Zones;
+
 	/// <summary>Asks for an input and an output and adds the route to the mode being edited.</summary>
 	/// <param name="work">The profile.</param>
 	/// <param name="added">Called when the new route is there and selected.</param>
@@ -23,11 +26,17 @@ public static class PickerRoutes
 		: PickerControls.Input(work, "New route: choose the input", PickerControls.IsAxis(control) ? PickerControls.IsAxis : static _ => true,
 			source => Make(work, source, new(control), added));
 
-	private static PickerPage AddFrom(Workspace work, Picked<object> source, Action? added) =>
-		Output(work, "Choose its output", source.Value is AxisSourceDto, target => Make(work, source, target, added),
+	private static PickerPage AddFrom(Workspace work, Picked<object> source, Action? added)
+	{
+		var page = Output(work, "Choose its output", source.Value is AxisSourceDto, target => Make(work, source, target, added),
 			(document, target) => source.Value is AxisSourceDto axis
 				? document with { Routes = document.Routes.OrEmpty().Add(FromAxis(document, "\0new", work.Layer.Id, axis, target)) }
 				: document);
+		return source.Value is not AxisSourceDto ? page : page with
+		{
+			Items = page.Items.Insert(0, new() { Text = "Zones, without an output yet", IsAside = true, Choose = () => Make(work, source, new(new Zones()), added) }),
+		};
+	}
 
 	/// <summary>
 	/// Says in the row of an output if taking it would leave a mode with only one of the two outputs of a fine
@@ -84,18 +93,12 @@ public static class PickerRoutes
 		AxisTargetDto axis => new AxisRouteDto { Id = id, Layer = layer, Source = source, Target = axis },
 		MouseDirection direction => new AxisToMouseRouteDto { Id = id, Layer = layer, Source = source, Direction = direction },
 		ScrollAxis scroll => new AxisToScrollRouteDto { Id = id, Layer = layer, Source = source, Axis = scroll },
-		ButtonTargetDto button => new ZonesRouteDto { Id = id, Layer = layer, Source = source, Zones = [NewZone(document, button, [])] },
+		ButtonTargetDto or Zones => new ZonesRouteDto { Id = id, Layer = layer, Source = source, Zones = [NewZone(document, target as ButtonTargetDto)] },
 		_ => throw new ArgumentException("Not an output.", nameof(target)),
 	};
 
-	/// <summary>A zone at the upper end of the axis, or at the lower one if the upper is taken.</summary>
-	/// <param name="fromZero">The route reads the axis from 0 to 1.</param>
-	public static ZoneDto NewZone(ProfileDocument document, ButtonTargetDto target, ImmutableArray<ZoneDto> others, bool fromZero = false)
-	{
-		var isTaken = others.Any(static zone => zone.Max > 0.5);
-		var (low, lowEnd) = fromZero ? (0.0, 0.25) : (-1.0, -0.5);
-		return new() { Id = ModeEdits.NewId(document, "z"), Min = isTaken ? low : 0.5, Max = isTaken ? lowEnd : 1.0, Target = target };
-	}
+	/// <summary>The first zone of a route, at the upper end of the axis.</summary>
+	private static ZoneDto NewZone(ProfileDocument document, ButtonTargetDto? target) => new() { Id = ModeEdits.NewId(document, "z"), Min = 0.5, Max = 1.0, Target = target };
 
 	/// <summary>Not for merged axes, fine axes and absolute from relative: they have two inputs or outputs, each with a question of its own.</summary>
 	public static bool CanChangeInput(RouteDto route) =>
@@ -114,14 +117,18 @@ public static class PickerRoutes
 				return null;
 			});
 
-	public static PickerPage ChangeOutput(Workspace work, RouteDto route) =>
+	public static PickerPage ChangeOutput(Workspace work, RouteDto route) => route is ZonesRouteDto { Zones: [{ Target: not null } zone] }
+		? PickerZones.WithoutOutput(AnyOutput(work, route), work, route.Id, zone.Id)
+		: AnyOutput(work, route);
+
+	private static PickerPage AnyOutput(Workspace work, RouteDto route) =>
 		Output(work, "Choose an output", route is not ButtonRouteDto, picked =>
 		{
 			// The new kind can have a setting that the old one didn't: zones are positions in the range.
 			work.Edit(document => RouteModifier.Replace(picked.Apply(document), route.Id, current =>
 				RouteReading.WithChoice(document, current, WithTarget(document, current, picked.Value))));
 			return null;
-		}, (document, target) => RouteModifier.Replace(document, route.Id, current => WithTarget(document, current, target)));
+		}, (document, target) => RouteModifier.Replace(document, route.Id, current => WithTarget(document, current, target))) with { Note = StillDrives.Note(work, route) };
 
 	/// <summary>Another axis for one of the inputs of a merged axis, a fine axis or an absolute from relative.</summary>
 	/// <param name="work">The profile.</param>

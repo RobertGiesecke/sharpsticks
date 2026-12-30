@@ -1,0 +1,53 @@
+@* In the list of the inputs and above the axes of a device: why there are no values, and what to do. A device that isn't connected says that instead. *@
+@inherits LivePart
+@if (_Trouble is { } trouble)
+{
+	<div class="wait" id="no-live" role="status">
+		<span title="@trouble.Details">@trouble.Text</span>
+		@switch (trouble.Help)
+		{
+			case LiveTroubleHelp.ShowProblems:
+				<button class="b" id="no-live-problems" title="Open the list of what has to be fixed." @onclick="App!.ShowProblems">Show problems</button>
+				break;
+
+			case LiveTroubleHelp.ShowError:
+				<button class="b" id="no-live-error" data-action="Show the errors of your code" title="Open the list with the errors of your code." @onclick="App!.ShowProblems">Show error</button>
+				break;
+
+			case LiveTroubleHelp.ShowPackage:
+				<button class="b" id="no-live-package" data-action="Show the packages to allow" title="Open the list with the packages to allow." @onclick="App!.ShowProblems">Show package</button>
+				break;
+
+			case LiveTroubleHelp.ShowDevice when Device is not null && OnDevice.HasDelegate:
+				<button class="b" id="no-live-device" data-action="Show the device that can’t be read" title="@DeviceWait.ShowTip" @onclick="() => OnDevice.InvokeAsync(Device)">Show device</button>
+				break;
+
+			case LiveTroubleHelp.TryAgain:
+				<button class="b" id="no-live-retry" data-action="Try again to read the devices" data-why="it is being tried" title="Start reading the devices once more." disabled="@Values!.IsRetrying" @onclick="Values.RetryAsync">@(Values.IsRetrying ? "Trying…" : "Try again")</button>
+				break;
+		}
+	</div>
+}
+
+@code {
+	private LiveTrouble? _Trouble;
+
+	[CascadingParameter] public AppCommands? App { get; set; }
+
+	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+
+	/// <summary>The id of the device in the profile. Null for the mouse, the keyboard and computed inputs.</summary>
+	[Parameter] public string? Device { get; set; }
+
+	/// <summary>Goes to the device. Not set where the device is shown already.</summary>
+	[Parameter] public EventCallback<string> OnDevice { get; set; }
+
+	protected override string Key => LiveValues.TroubleKey;
+	protected override string? AlsoKey => Device is null ? null : ControlsModel.DeviceGroup(Device);
+
+	protected override bool Update()
+	{
+		_Trouble = LiveTrouble.Of(Values, Work, Device);
+		return true;
+	}
+}

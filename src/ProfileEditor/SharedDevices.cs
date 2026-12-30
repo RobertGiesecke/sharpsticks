@@ -133,7 +133,7 @@ public sealed class SharedDevices
 			}
 			catch (ProfileException exception)
 			{
-				failure = exception.Message;
+				failure = exception.Reason;
 			}
 		}
 
@@ -160,9 +160,9 @@ public sealed class SharedDevices
 
 	// ---- Documents -------------------------------------------------------------------------------
 
-	/// <summary>A document of the app as this page works with it: with the devices in effect, if it follows a library that can be read.</summary>
+	/// <summary>A document of the app as this page works with it: with the devices in effect, if it follows a library that can be read, and without those that it ignores.</summary>
 	public ProfileDocument Whole(ProfileDocument document) =>
-		document.DeviceFile is { } name ? FollowedDevices.Of(document, Find(name)?.Devices) : document;
+		FollowedDevices.Of(document, Find(document.DeviceFile)?.Devices);
 
 	/// <inheritdoc cref="Whole"/>
 	public static ProfileDocument Parse(string json) => Current.Whole(ProfileJson.Parse(json));
@@ -199,7 +199,7 @@ public sealed class SharedDevices
 	{
 		if (next.DeviceFile is not { } name)
 		{
-			return next.Followed is null ? next : next with { Followed = null };
+			return next.Followed is { IsAlone: true } alone && ReferenceEquals(alone.Whole, next.Devices) ? next : FollowedDevices.Of(next, null);
 		}
 
 		if (next is { Followed: { Library: { } from } followed, Devices: { } devices } && !ReferenceEquals(devices, followed.Whole))
@@ -238,6 +238,28 @@ public sealed class SharedDevices
 		}
 	}
 
+	private readonly ConditionalWeakTable<ProfileDocument, string> _Stamps = [];
+	private Tuple<ProfileDocument, ImmutableSortedDictionary<string, DeviceDto>, bool>? _Compared;
+
+	/// <summary>What a version had from its library then, see <see cref="DeviceLibrary.Stamp"/>.</summary>
+	public void NoteLibrary(ProfileDocument version, string stamp) => _Stamps.AddOrUpdate(version, stamp);
+
+	/// <summary>Whether the library has other things for a version now than it had then. Null if nobody knows.</summary>
+	public bool? HasLibraryChanged(ProfileDocument version)
+	{
+		if (version.DeviceFile is not { } name || Find(name)?.Devices is not { } now || !_Stamps.TryGetValue(version, out var stamp))
+		{
+			return null;
+		}
+
+		if (_Compared is not var (known, devices, _) || !ReferenceEquals(known, version) || !ReferenceEquals(devices, now))
+		{
+			_Compared = new(version, now, DeviceLibrary.Stamp(FollowedDevices.Stored(version), now) != stamp);
+		}
+
+		return _Compared.Item3;
+	}
+
 	/// <summary>The version with the library as another state has it. What it used stays known.</summary>
 	public ProfileDocument WithLibraryOf(ProfileDocument version, ProfileDocument now)
 	{
@@ -245,6 +267,11 @@ public sealed class SharedDevices
 		if (_Used.TryGetValue(version, out var used))
 		{
 			_Used.AddOrUpdate(result, used);
+		}
+
+		if (_Stamps.TryGetValue(version, out var stamp))
+		{
+			_Stamps.AddOrUpdate(result, stamp);
 		}
 
 		return result;
@@ -261,12 +288,22 @@ public sealed class SharedDevices
 	/// <summary>The library of the workspace is the file's as it is now: it was just loaded, or just saved.</summary>
 	public void Note(Workspace work)
 	{
+		_Unanswered.Remove(work);
 		_Known.Remove(work);
 		if (work.Document.DeviceFile is { } name)
 		{
 			_Known.Add(work, new(name, Find(name)?.Devices));
 		}
 	}
+
+	/// <summary>What the file was sent from a workspace without an answer, so that nobody knows whether it has that.</summary>
+	private readonly ConditionalWeakTable<Workspace, Tuple<string, ImmutableSortedDictionary<string, DeviceDto>>> _Unanswered = [];
+
+	public bool HasUnanswered(Workspace work) => _Unanswered.TryGetValue(work, out _);
+	public void NoteUnanswered(Workspace work, string name, ImmutableSortedDictionary<string, DeviceDto> sent) => _Unanswered.AddOrUpdate(work, new(name, sent));
+
+	/// <summary>The file was asked for since, and followed.</summary>
+	public void ForgetUnanswered(Workspace work) => _Unanswered.Remove(work);
 
 	/// <summary>
 	/// The workspace still has the library of a file that is gone or can't be read anymore. It must not go on as if
@@ -293,6 +330,15 @@ public sealed class SharedDevices
 
 		_Known.Remove(work);
 		_Known.Add(work, new(name, theirs));
+		if (_Unanswered.TryGetValue(work, out var sent))
+		{
+			// What the file has of it is this page's own, and not something that somebody else has changed.
+			_Unanswered.Remove(work);
+			if (known is not null && string.Equals(sent.Item1, name, StringComparison.OrdinalIgnoreCase))
+			{
+				known = DeviceLibrary.Taken(theirs, known, sent.Item2);
+			}
+		}
 
 		if (known is null && mine is not null && !_Served.TryGetValue(mine, out _))
 		{

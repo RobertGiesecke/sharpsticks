@@ -32,5 +32,6 @@ public sealed class ZoneSignTests
 	[InlineData(DeviceGroupKind.Hat, 9, 3)]
 	[InlineData(DeviceGroupKind.Stages, 2, 3)]
 	[InlineData(DeviceGroupKind.Stages, 4, 4)]
+	[InlineData(DeviceGroupKind.Thumbstick, 4, 3)]
 	public void AHatHasThreeAcross_AndStagesAreAllInARow(DeviceGroupKind kind, int parts, int across) => Assert.Equal(across, ZoneSign.Across(kind, parts));
 }

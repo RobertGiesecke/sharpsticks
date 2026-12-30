@@ -11,6 +11,9 @@ public static class SafeRead
 	/// <summary>On a busy PC the one that replaces the file can be stopped in the middle of it, until it is its turn again.</summary>
 	private static readonly TimeSpan _Limit = TimeSpan.FromSeconds(1);
 
+	/// <summary>Somebody else has the file open. It is there, and most likely can be read again in a moment.</summary>
+	public static bool IsInUse(IOException exception) => exception.HResult == SharingViolation;
+
 	/// <summary>Windows refuses to open a file while another one is moved over it, which is over in a moment.</summary>
 	/// <exception cref="IOException">It can't be read, or somebody keeps it for longer.</exception>
 	/// <exception cref="UnauthorizedAccessException">As above.</exception>
@@ -23,7 +26,7 @@ public static class SafeRead
 			{
 				return File.ReadAllText(path);
 			}
-			catch (IOException exception) when (exception.HResult == SharingViolation && Stopwatch.GetElapsedTime(start) < _Limit)
+			catch (IOException exception) when (IsInUse(exception) && Stopwatch.GetElapsedTime(start) < _Limit)
 			{
 				Thread.Sleep(_Wait);
 			}

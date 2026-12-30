@@ -2,16 +2,19 @@
 @inherits LivePart
 @{
 	var strip = ZoneStrip.Of(Source);
-	var value = LiveZones.Value(Sample, Source, Simulated);
+	var alone = LiveZones.Value(Values, Axis, Source);
+	var value = alone ?? LiveZones.Value(Sample, Source, Simulated);
 }
 @foreach (var zone in Route.Zones)
 {
 	var (from, to) = (strip.X(zone.Min), strip.X(zone.Max));
-	<rect @key="zone.Id" x="@F(Math.Min(from, to))" y="22" width="@F(Math.Abs(to - from))" height="14" fill="@(LiveZones.IsActive(zone, value) ? "var(--live)" : "var(--ac)")" fill-opacity="0.55"/>
+	var color = LiveZones.IsActive(zone, value) ? "var(--live)" : "var(--ac)";
+	@* One that does nothing yet has only its outline. *@
+	<rect @key="zone.Id" x="@F(Math.Min(from, to))" y="22" width="@F(Math.Abs(to - from))" height="14" fill="@(DoesNothing(zone) ? "none" : color)" fill-opacity="0.55" stroke="@(DoesNothing(zone) ? color : null)"/>
 }
 <path d="@string.Concat(Route.Zones.Select(zone => $"M{F(strip.X(zone.Min))} 14V44M{F(strip.X(zone.Max))} 14V44"))" stroke="var(--ac)" stroke-width="3" fill="none"/>
 <path d="@($"M{F(strip.X(value))} 10V48")" stroke="var(--live)" stroke-width="2" fill="none"/>
-@if (Sample is not { IsLive: true })
+@if (alone is null && Sample is not { IsLive: true })
 {
 	<rect class="zone-input" width="388" height="62" fill="transparent"><title>Click or drag to move the input without the device.</title></rect>
 }
@@ -22,10 +25,14 @@
 	/// <summary>The axis as the route reads it, see <see cref="RouteReading"/>.</summary>
 	[Parameter, EditorRequired] public AxisSourceDto Source { get; set; } = null!;
 
+	/// <summary>Where the lists have the axis. Only for a route without any output, see <see cref="LiveZones.Value(LiveValues?, ControlSpot?, AxisSourceDto)"/>.</summary>
+	[Parameter] public ControlSpot? Axis { get; set; }
+
 	/// <summary>Where the axis is while nothing is live.</summary>
 	[Parameter] public double Simulated { get; set; }
 
-	protected override string? Key => Route.Id;
+	protected override string? Key => Axis is { } axis ? LiveControl.KeyOf(axis.Group, axis.Origin) : Route.Id;
 
+	private static bool DoesNothing(ZoneDto zone) => zone is { Target: null, State: null };
 	private static string F(double value) => value.ToString("0.##", CultureInfo.InvariantCulture);
 }

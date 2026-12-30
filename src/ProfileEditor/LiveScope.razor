@@ -1,5 +1,6 @@
 @* Gives everything in it the live values of the running profile, for one connection. *@
 @implements IDisposable
+@inject TimeProvider Clock
 <CascadingValue Value="_Live" IsFixed="true">@ChildContent</CascadingValue>
 
 @code {
@@ -8,19 +9,26 @@
 	[Parameter, EditorRequired] public HostConnection Host { get; set; } = null!;
 	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
 	[Parameter] public bool IsRunning { get; set; }
+
+	/// <summary>The page shows another branch than the one that runs, or would run. That one is only watched.</summary>
+	[Parameter] public bool IsOtherBranch { get; set; }
+
 	[Parameter] public RenderFragment? ChildContent { get; set; }
 
 	/// <summary>For the page around it, which doesn't get the value that it cascades.</summary>
 	public LiveControls Controls => _Live.Controls;
 
+	/// <summary>See <see cref="LiveValues.ComeBack"/>.</summary>
+	public void ComeBack() => _Live.ComeBack();
+
 	protected override void OnInitialized()
 	{
-		_Live = new(Host);
+		_Live = new(Host, Clock);
 		// Which previews are needed is worked out where the routes are drawn.
 		_Live.SourceChanged += StateHasChanged;
 	}
 
-	protected override void OnParametersSet() => _Live.Show(Work, IsRunning);
+	protected override void OnParametersSet() => _Live.Show(Work, IsRunning, IsOtherBranch);
 
 	public void Dispose() => _Live.Dispose();
 }

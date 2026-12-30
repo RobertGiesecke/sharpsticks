@@ -79,11 +79,11 @@ internal sealed class ProfileSupervisor(Func<RunnerCommand, IRunnerProcess> laun
 	/// Called once, before a profile is started.
 	/// </summary>
 	/// <param name="telemetry">Gets the values.</param>
-	/// <param name="find">The file of a profile id.</param>
+	/// <param name="find">The file of a profile or of one of its branches, by <see cref="WatchKey"/>.</param>
 	public void ReportTo(TelemetryHub telemetry, Func<string, ProfileEntry?> find)
 	{
 		_Telemetry = telemetry;
-		_Watcher = new(telemetry, profileId => find(profileId) is { } entry ? StartWatcher(entry, () => find(profileId)) : null) { Linger = WatchLinger };
+		_Watcher = new(telemetry, key => find(key) is { } entry ? StartWatcher(key, entry, () => find(key)) : WatchObstacleKind.Missing) { Linger = WatchLinger };
 		if (hosts is not null)
 		{
 			hosts.Changed += WatchBuilt;
@@ -100,7 +100,7 @@ internal sealed class ProfileSupervisor(Func<RunnerCommand, IRunnerProcess> laun
 		lock (_WaitingForHost)
 		{
 			// A watcher that runs goes on: saving code changes nothing before an Apply.
-			if (!_WaitingForHost.Remove(report.ProfileId))
+			if (_WaitingForHost.RemoveWhere(key => string.Equals(WatchKey.Split(key).ProfileId, report.ProfileId, StringComparison.OrdinalIgnoreCase)) == 0)
 			{
 				return;
 			}
@@ -369,9 +369,9 @@ internal sealed class ProfileSupervisor(Func<RunnerCommand, IRunnerProcess> laun
 	}
 
 	private RunningProfile Launch(ProfileEntry entry, LoadedProfile profile, ProfileHost host, bool isWatch, IDisposable? claim,
-		RunSteering steering = default, string? handover = null) =>
-		new(entry, launch(new(entry.Path, isWatch) { Host = host.Program, Steering = steering, Handover = handover }), PressableInputs.Of(profile.Document, host.Kinds),
-			ask => _Telemetry?.Start(profile.Document.Id, ask), claim) 
+		RunSteering steering = default, string? handover = null, string? watchKey = null) =>
+		new(entry, launch(new(entry.Path, isWatch) { DeviceFolder = entry.DeviceFolder, Host = host.Program, Steering = steering, Handover = handover }), PressableInputs.Of(profile.Document, host.Kinds),
+			ask => _Telemetry?.Start(watchKey ?? profile.Document.Id, ask), claim) 
 		{
 			Steering = steering,
 			// One that is only watched says nothing: the app looks at the devices itself then.
@@ -444,38 +444,43 @@ internal sealed class ProfileSupervisor(Func<RunnerCommand, IRunnerProcess> laun
 		running.Dispose();
 	}
 
-	/// <summary>Null if the profile can't run. That is no failure to report: the editor lists the profile's problems.</summary>
-	/// <param name="entry">The profile.</param>
+	/// <summary>If the profile can't run, that is no failure to report: the editor lists the profile's problems.</summary>
+	/// <param name="key">What the editors ask for.</param>
+	/// <param name="entry">The file with that.</param>
 	/// <param name="findAgain">Where it is when its file has changed.</param>
-	private RunningProfile? StartWatcher(ProfileEntry entry, Func<ProfileEntry?> findAgain)
+	private WatchStart StartWatcher(string key, ProfileEntry entry, Func<ProfileEntry?> findAgain)
 	{
 		RunningProfile watcher;
 		try
 		{
-			if (ReadForWatcher(entry) is not var (profile, host))
+			if (ReadForWatcher(key, entry) is not var (profile, host))
 			{
-				return null;
+				return WatchObstacleKind.Code;
 			}
 
 			var fixedPart = FixedPart(entry, profile, host);
-			watcher = Launch(entry, profile, host, isWatch: true, claim: null);
-			watcher.CanReload = () => findAgain() is { } now && ReadForWatcher(now) is var (next, nextHost) && FixedPart(now, next, nextHost) == fixedPart;
+			watcher = Launch(entry, profile, host, isWatch: true, claim: null, watchKey: key);
+			watcher.CanReload = () => findAgain() is { } now && ReadForWatcher(key, now) is var (next, nextHost) && FixedPart(now, next, nextHost) == fixedPart;
 		}
-		catch (Exception exception) when (exception is ProfileException or System.ComponentModel.Win32Exception or InvalidOperationException)
+		catch (ProfileException)
 		{
-			return null;
+			return WatchObstacleKind.Problems;
+		}
+		catch (Exception exception) when (exception is System.ComponentModel.Win32Exception or InvalidOperationException)
+		{
+			return new(null, new(WatchObstacleKind.Failed, exception.Message));
 		}
 
 		_ = FollowWatcherAsync(watcher);
-		return watcher;
+		return new(watcher, null);
 	}
 
 	/// <summary>Null if its program isn't built yet.</summary>
 	/// <exception cref="ProfileException">The profile can't run.</exception>
-	private (LoadedProfile Profile, ProfileHost Host)? ReadForWatcher(ProfileEntry entry)
+	private (LoadedProfile Profile, ProfileHost Host)? ReadForWatcher(string key, ProfileEntry entry)
 	{
-		var profile = LoadedProfile.Load(entry.Path);
-		if (HostForWatcher(profile) is not { } host)
+		var profile = LoadedProfile.Load(entry.Path, entry.DeviceFolder);
+		if (HostForWatcher(key, profile) is not { } host)
 		{
 			return null;
 		}
@@ -507,7 +512,7 @@ internal sealed class ProfileSupervisor(Func<RunnerCommand, IRunnerProcess> laun
 		(profile.Document.Outputs?.Values ?? []).Select(static output => $"output {output.DeviceId} {output.ButtonCount} {string.Join(' ', output.Axes ?? [])}"));
 
 	/// <summary>Null while it is being built: a start for real waits for the watcher, so this can't wait. See <see cref="WatchBuilt"/>.</summary>
-	private ProfileHost? HostForWatcher(LoadedProfile profile)
+	private ProfileHost? HostForWatcher(string key, LoadedProfile profile)
 	{
 		if (hosts is null)
 		{
@@ -517,7 +522,7 @@ internal sealed class ProfileSupervisor(Func<RunnerCommand, IRunnerProcess> laun
 		// Noted before asking, because the build may end before this goes on.
 		lock (_WaitingForHost)
 		{
-			_WaitingForHost.Add(profile.Document.Id);
+			_WaitingForHost.Add(key);
 		}
 
 		var host = hosts.TryGet(profile);
@@ -525,7 +530,7 @@ internal sealed class ProfileSupervisor(Func<RunnerCommand, IRunnerProcess> laun
 		{
 			lock (_WaitingForHost)
 			{
-				_WaitingForHost.Remove(profile.Document.Id);
+				_WaitingForHost.Remove(key);
 			}
 		}
 
@@ -539,6 +544,7 @@ internal sealed class ProfileSupervisor(Func<RunnerCommand, IRunnerProcess> laun
 		if (await Task.WhenAny(reading, watcher.Started, Task.Delay(_StartTimeout)).ConfigureAwait(false) is var first
 		    && first != reading && first != watcher.Started)
 		{
+			watcher.FailureText = "The process that reads them did not start in time.";
 			_ = watcher.EndAsync(TimeSpan.Zero);
 		}
 

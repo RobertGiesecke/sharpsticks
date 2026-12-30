@@ -9,6 +9,23 @@ public static class PickerGroups
 	/// <summary>What the lists of kinds and the search call a kind.</summary>
 	public static string KindName(DeviceGroupKind kind) => GroupParts.KindName(kind).ToLowerInvariant();
 
+	/// <summary>What stands behind the name of a group.</summary>
+	/// <returns>Null if the name ends with the word for it, before its number: "Thumbstick", "Hat 2" or "Zoom wheel".</returns>
+	public static string? KindBeside(string name, DeviceGroupKind kind)
+	{
+		var said = name.TrimEnd([.." 0123456789"]);
+		var text = KindName(kind);
+
+		// A "Kill switch" can be a hat all the same.
+		var isSaid = kind == DeviceGroupKind.Hat
+			? said.EndsWith("hat", StringComparison.OrdinalIgnoreCase) || said.EndsWith(text, StringComparison.OrdinalIgnoreCase)
+			: said.EndsWith(text[(text.LastIndexOf(' ') + 1)..], StringComparison.OrdinalIgnoreCase);
+		return isSaid ? null : text;
+	}
+
+	/// <summary>A kind in the lists that add one. There a stick says that it is for both.</summary>
+	public static string AddName(DeviceGroupKind kind) => kind == DeviceGroupKind.Thumbstick ? "Stick or thumbstick" : GroupParts.KindName(kind);
+
 	/// <summary>Asks which input a part of a group is. All of the device's are offered, by the device's words: those are what a part is made of.</summary>
 	/// <param name="work">The profile.</param>
 	/// <param name="alias">The device.</param>
@@ -77,11 +94,11 @@ public static class PickerGroups
 			},
 		});
 
-	/// <summary>The words of the buttons that open <see cref="PartOf"/>. Of all kinds of groups, only a thumbstick has axes.</summary>
-	public static string PartOfText(DeviceInput input) => input.Axis is null ? "Part of a hat, trigger or wheel" : "Part of a thumbstick";
+	/// <summary>The words of the buttons that open <see cref="PartOf"/>. Of all kinds of groups, only a stick has axes.</summary>
+	public static string PartOfText(DeviceInput input) => input.Axis is null ? "Part of a hat, trigger or wheel" : "Part of a stick";
 
 	/// <summary>The tooltip of such a button for an axis.</summary>
-	public const string AxisTip = "Say that this axis is one direction of a small stick with several inputs: sideways, or up and down.";
+	public const string AxisTip = "Say that this axis is one direction of a stick, or its twist.";
 
 	/// <summary>Asks which part of a control with several an input is. The answer makes the group if it is a new one.</summary>
 	/// <param name="work">The profile.</param>

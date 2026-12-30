@@ -3,7 +3,7 @@
 .ss .wait { display: flex; align-items: center; gap: 6px; padding: 6px 12px; color: var(--bad); }
 .ss .wait > span { flex: 1; }
 /* In the details of a state, which have their own edge. */
-.ss .axis-details > .wait { padding: 0; }
+.ss .axis-details > .wait, .ss .dv-details > .wait { padding: 0; }
 .ss .wait > .b { flex: none; color: var(--tx); }
 
 /* At the lower right, over the details. It is the last thing in that pane and stays at its lower edge, so the pane has

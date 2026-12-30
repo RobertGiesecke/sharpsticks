@@ -19,6 +19,9 @@ public static class LinkedZones
 	private const double Gap = 3.0 / 400.0;
 	private const double LeastWhole = 26.0 / 400.0;
 
+	/// <summary>The width of a zone that a stick is split into, in shares of the one for all of it.</summary>
+	private const double StickPart = 0.25;
+
 	private static readonly HatDirection[] Main = [HatDirection.Up, HatDirection.Right, HatDirection.Down, HatDirection.Left];
 
 	/// <summary>The one input that a zone was drawn for. Null for a whole hat or group, and for a zone that stands for nothing.</summary>
@@ -174,9 +177,18 @@ public static class LinkedZones
 			var (left, top) = (own.Min(static zone => zone.X), own.Min(static zone => zone.Y));
 			var (width, height) = (own.Max(static zone => zone.X + zone.Width) - left, own.Max(static zone => zone.Y + zone.Height) - top);
 
+			var pin = Pinned(own) ?? selected;
+			if (part.Group.Kind == DeviceGroupKind.Thumbstick && selected.Shape == PictureZoneShape.Ellipse && own.Find(zone => PartOf(device, zone)?.Kind.Key == "press") is { } press)
+			{
+				// Its press is the middle, and SplitStick leaves a margin around the others. So this leads back to the same zone.
+				const double edge = 2.0 * PartPlaces.Reach + StickPart;
+				var (middleX, middleY) = (press.X + press.Width / 2.0, press.Y + press.Height / 2.0);
+				var (halfWidth, halfHeight) = (Math.Max(middleX - left, left + width - middleX) / edge, Math.Max(middleY - top, top + height - middleY) / edge);
+				(left, top, width, height) = (middleX - halfWidth, middleY - halfHeight, 2.0 * halfWidth, 2.0 * halfHeight);
+			}
+
 			// Large enough for all symbols. It grows to all sides.
 			var (wide, high) = (Math.Max(width, LeastWhole), Math.Max(height, LeastWhole * RatioOf(picture)));
-			var pin = Pinned(own) ?? selected;
 			var whole = PictureEdits.Fit(selected.Without() with
 			{
 				Group = part.Id, X = left - (wide - width) / 2.0, Y = top - (high - height) / 2.0, Width = wide, Height = high, LabelX = pin.LabelX, LabelY = pin.LabelY,
@@ -185,8 +197,9 @@ public static class LinkedZones
 			return picture with { Zones = [..picture.Zones.Where(zone => zone.Id == zoneId || !own.Contains(zone)).Select(zone => zone.Id == zoneId ? whole : zone)] };
 		});
 
-	/// <summary>Makes a zone for each part of the one that stands for the whole control: a cross for a hat, a stack for all others. The first one keeps its id and the place of its label.</summary>
-	public static ProfileDocument Split(ProfileDocument document, string alias, string pictureId, string zoneId) =>
+	/// <summary>Makes a zone for each part of the one that stands for the whole control: a cross for a hat, round ones where the symbols of a stick are, a stack for all others. The first one keeps its id and the place of its label.</summary>
+	/// <param name="least">The least width of a zone of a stick, in shares of the picture.</param>
+	public static ProfileDocument Split(ProfileDocument document, string alias, string pictureId, string zoneId, double least = 0.0) =>
 		Change(document, alias, pictureId, zoneId, (device, picture, whole) =>
 		{
 			if (WholeOf(device, whole) is not { } id || GroupParts.InOrder(device.Groups![id]).Where(static part => !part.Part.Inputs.IsEmpty).ToList() is not { Count: > 0 } parts)
@@ -194,11 +207,13 @@ public static class LinkedZones
 				return picture;
 			}
 
+			var isStick = device.Groups[id].Kind == DeviceGroupKind.Thumbstick;
 			var isHat = device.Groups[id].Kind == DeviceGroupKind.Hat;
 			var (width, height) = isHat ? (whole.Width / 3.0, whole.Height / 3.0) : (whole.Width, whole.Height / parts.Count);
 			var between = Gap / 3.0;
 			var taken = picture.Zones.Select(static zone => zone.Id).ToList();
 			var zones = ImmutableArray.CreateBuilder<PictureZone>(parts.Count);
+			var others = isStick ? ZoneStack.Above(picture.Zones, picture.Zones.IndexOf(whole)) : [];
 			foreach (var (kind, part) in parts)
 			{
 				var (x, y) = isHat ? PlaceOf(kind.Key) : (-1, zones.Count - 1);
@@ -207,6 +222,11 @@ public static class LinkedZones
 					X = whole.X + (x + 1) * width, Y = whole.Y + (y + 1) * height, Width = width - between, Height = height - between * RatioOf(picture),
 					Shape = isHat ? PictureZoneShape.Rectangle : whole.Shape,
 				});
+				if (isStick)
+				{
+					zone = PartOfStick(whole, zone, kind.Key, least, RatioOf(picture), [..others, ..zones]);
+				}
+
 				if (zones.Count > 0)
 				{
 					zone = zone with { Id = PictureEdits.NewId("z", taken), LabelX = null, LabelY = null };
@@ -218,6 +238,48 @@ public static class LinkedZones
 
 			return picture with { Zones = [..picture.Zones.SelectMany(zone => zone.Id == zoneId ? zones : (IEnumerable<PictureZone>)[zone])] };
 		});
+
+	/// <summary>A round zone where the symbol of a part would be, that covers no other one if there is such a place, and is inside of the zone for the whole stick.</summary>
+	private static PictureZone PartOfStick(PictureZone whole, PictureZone zone, string part, double least, double ratio, ImmutableArray<PictureZone> others)
+	{
+		// All in shares of the width of the picture. A stick that is drawn flat has smaller parts, or they would not fit in.
+		var side = Math.Min(whole.Width, whole.Height / ratio);
+		var size = Math.Min(Math.Max(side * StickPart, least), side);
+		var places = PartPlaces.OfStick(part, whole.Shape == PictureZoneShape.Ellipse);
+		return PictureEdits.Fit(Inside(ZoneCover.FirstFree(places, Inside, others) ?? places[0]));
+
+		PictureZone Inside((double X, double Y) place)
+		{
+			// Only in a small one they have to be nearer to the middle.
+			const int steps = 20;
+			for (var step = steps; ; step--)
+			{
+				var share = (double)step / steps;
+				var at = PartPlaces.At(whole, (place.X * share, place.Y * share), size, size * ratio);
+				if (step == 0 || IsInside(at))
+				{
+					return zone with { X = at.X, Y = at.Y, Width = at.Width, Height = at.Height, Shape = PictureZoneShape.Ellipse };
+				}
+			}
+		}
+
+		bool IsInside(PictureZone at)
+		{
+			const int points = 24;
+			const double rounding = 1e-9;
+			for (var point = 0; point < points; point++)
+			{
+				var (sin, cos) = Math.SinCos(point * 2.0 * Math.PI / points);
+				var (x, y) = ((at.X + at.Width * (0.5 + cos / 2.0) - whole.X) / whole.Width * 2.0 - 1.0, (at.Y + at.Height * (0.5 + sin / 2.0) - whole.Y) / whole.Height * 2.0 - 1.0);
+				if ((whole.Shape == PictureZoneShape.Ellipse ? x * x + y * y : Math.Max(Math.Abs(x), Math.Abs(y))) > 1.0 + rounding)
+				{
+					return false;
+				}
+			}
+
+			return true;
+		}
+	}
 
 	/// <summary>Removes a zone. If the place of the label that it shares is its own, another zone of the same control gets it.</summary>
 	public static ProfileDocument Remove(ProfileDocument document, string alias, string pictureId, string zoneId) =>
@@ -250,20 +312,26 @@ public static class LinkedZones
 	/// <summary>The zone that has the place of a label that several share. Null if it places itself.</summary>
 	public static PictureZone? Pinned(IEnumerable<PictureZone> zones) => zones.FirstOrDefault(static zone => zone is { LabelX: not null, LabelY: not null });
 
-	/// <summary>Where the symbols of the parts are in a zone for the whole control, from -1 to 1 in both directions and in the order of the parts.</summary>
-	public static ImmutableArray<(double X, double Y)> Signs(DeviceGroupKind kind, ImmutableArray<GroupPart> parts) => kind is DeviceGroupKind.Hat or DeviceGroupKind.Wheel or DeviceGroupKind.Switch
-		? [..parts.Select(static part => PlaceOf(part.Key) is var (x, y) ? ((double)x, (double)y) : default)]
-		: [..parts.Select((_, index) => (parts.Length > 1 ? index * 2.0 / (parts.Length - 1) - 1.0 : 0.0, 0.0))];
+	/// <summary>Where the symbols of the parts are in a zone for the whole control, from -1 to 1 in both directions and in the order of the parts. Those of a stick can move away, see <see cref="PartPlaces"/>.</summary>
+	public static ImmutableArray<(double X, double Y)> Signs(DeviceGroupKind kind, ImmutableArray<GroupPart> parts) => kind == DeviceGroupKind.Stages
+		? [..parts.Select((_, index) => (parts.Length > 1 ? index * 2.0 / (parts.Length - 1) - 1.0 : 0.0, 0.0))]
+		: [..parts.Select(static part => PlaceOf(part.Key) is var (x, y) ? ((double)x, (double)y) : default)];
 
 	/// <summary>The part whose symbol is nearest to a point of the zone.</summary>
-	/// <param name="x">From -1 to 1, as <see cref="Signs"/> has it.</param>
+	/// <param name="signs">Where the symbols are, from <see cref="PartPlaces.OfSigns"/>.</param>
+	/// <param name="x">From -1 to 1.</param>
 	/// <param name="y">From -1 to 1.</param>
 	/// <returns>Its place in the list, or -1 without any.</returns>
-	public static int Nearest(DeviceGroupKind kind, ImmutableArray<GroupPart> parts, double x, double y)
+	public static int Nearest(ImmutableArray<(double X, double Y)?> signs, double x, double y)
 	{
 		var (best, least) = (-1, double.MaxValue);
-		foreach (var ((signX, signY), index) in Signs(kind, parts).Select(static (sign, index) => (sign, index)))
+		for (var index = 0; index < signs.Length; index++)
 		{
+			if (signs[index] is not var (signX, signY))
+			{
+				continue;
+			}
+
 			// The symbols are not at the edge.
 			var (dx, dy) = (x - signX * 0.7, y - signY * 0.7);
 			if (dx * dx + dy * dy < least)
@@ -278,10 +346,10 @@ public static class LinkedZones
 	/// <summary>Where a part is in the user's hand, seen from the middle of the control.</summary>
 	private static (int X, int Y) PlaceOf(string part) => part switch
 	{
-		"up" => (0, -1),
-		"down" => (0, 1),
-		"left" => (-1, 0),
-		"right" or "pressHarder" or "y" => (1, 0),
+		"up" or "twist" => (0, -1),
+		"down" or "x" => (0, 1),
+		"left" or "y" => (-1, 0),
+		"right" or "pressHarder" => (1, 0),
 		"upRight" => (1, -1),
 		"downRight" => (1, 1),
 		"downLeft" => (-1, 1),
@@ -303,16 +371,13 @@ public static class LinkedZones
 		foreach (var (dx, dy) in Around)
 		{
 			var tried = zone with { X = x + dx * stepX, Y = y + dy * stepY };
-			if (tried is { X: >= 0.0, Y: >= 0.0 } && tried.X + tried.Width <= 1.0 && tried.Y + tried.Height <= 1.0 && !picture.Zones.Any(other => Overlap(other, tried)))
+			if (tried is { X: >= 0.0, Y: >= 0.0 } && tried.X + tried.Width <= 1.0 && tried.Y + tried.Height <= 1.0 && !picture.Zones.Any(other => ZoneCover.Overlap(other, tried)))
 			{
 				return tried;
 			}
 		}
 
 		return PictureEdits.Moved(zone, x, y);
-
-		static bool Overlap(PictureZone one, PictureZone other) =>
-			one.X < other.X + other.Width && other.X < one.X + one.Width && one.Y < other.Y + other.Height && other.Y < one.Y + one.Height;
 	}
 
 	// The place itself, then those around it, the nearest ones first.

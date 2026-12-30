@@ -1,5 +1,9 @@
 @* The symbol of a part of a group: an arrow, a dot for press, a dot in a ring for pressing harder, the number of a stage. In the colour of the text around it. *@
-@if (Part.IsAxis)
+@if (Part.Key == "twist")
+{
+	<svg class="part-sign" width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M11.6 7A4.6 4.6 0 1 1 9.9 3.4M10.4 0.9V3.8H7.5" fill="none" stroke="currentColor" stroke-width="1.4"></path></svg>
+}
+else if (Part.IsAxis)
 {
 	<svg class="part-sign" width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M7 1.5V12.5M4.5 4L7 1.5L9.5 4M4.5 10L7 12.5L9.5 10" fill="none" stroke="currentColor" stroke-width="1.4" transform="@(Part.Key == "x" ? "rotate(90 7 7)" : null)"></path></svg>
 }

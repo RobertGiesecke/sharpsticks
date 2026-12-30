@@ -22,7 +22,19 @@ public static partial class ProfileValidator
 			}
 		}
 
-		private int ModeOf(string? id) => id is null ? -1 : _Layers.FindIndex(id);
+		private int ModeOf(string? id)
+		{
+			if (_LayerPlaces is null)
+			{
+				_LayerPlaces = new(_Layers.Length, ProfileIds.Comparer);
+				for (var index = 0; index < _Layers.Length; index++)
+				{
+					_LayerPlaces.TryAdd(_Layers[index].Id, index);
+				}
+			}
+
+			return id is not null && _LayerPlaces.TryGetValue(id, out var place) ? place : -1;
+		}
 
 		private void CheckModes()
 		{
@@ -535,18 +547,5 @@ public static partial class ProfileValidator
 		/// <summary>A text in an object. Null if there is none.</summary>
 		private static string? StringIn(JsonElement value, string name) =>
 			value.TryGetProperty(name, out var text) && text.ValueKind == JsonValueKind.String ? text.GetString() : null;
-	}
-
-	private static int FindIndex(this ImmutableArray<LayerDto> layers, string id)
-	{
-		for (var index = 0; index < layers.Length; index++)
-		{
-			if (ProfileIds.Comparer.Equals(layers[index].Id, id))
-			{
-				return index;
-			}
-		}
-
-		return -1;
 	}
 }

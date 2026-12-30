@@ -118,6 +118,9 @@ public static class DeviceWaits
 			? blend.Factors.OrEmpty().OfType<AxisValueDto>().Select(static factor => ((object?)factor.Source, true))
 			: [];
 
+	/// <summary>The status of a device that is connected, but whose values nobody gets.</summary>
+	public const string CantBeRead = "Can’t be read";
+
 	/// <summary>The status of a device for the hint of its button: "Not found, last seen 2026-12-28 14:02: VKB Gladiator".</summary>
 	public static string? Hint(Workspace work, string alias, DeviceDto device)
 	{
@@ -142,7 +145,7 @@ public static class DeviceWaits
 		var hardware = view.Current(alias)?.ProductName ?? stored?.ProductName;
 		var status = state switch
 		{
-			DeviceState.Connected => "Connected",
+			DeviceState.Connected => view.Report.Unreadable.Contains(alias) ? CantBeRead : "Connected",
 			DeviceState.Unclear => "Two match",
 			_ => stored?.LastSeen is { } seen ? $"Not found, last seen {seen.ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)}" : "Not found",
 		};

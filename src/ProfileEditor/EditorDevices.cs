@@ -87,8 +87,8 @@ public partial class Editor
 		}
 	}
 
-	/// <exception cref="HostException">The app refused the request.</exception>
-	private async Task LoadDeviceFilesAsync() => Shared.Load(await _Host!.AskAsync("deviceFiles.get"));
+	/// <exception cref="HostException">The app refused the request, or doesn't answer.</exception>
+	private async Task LoadDeviceFilesAsync() => Shared.Load(await AskInTimeAsync("deviceFiles.get"));
 
 	private IEnumerable<Workspace> Workspaces => _Work is { } open ? [open, .._Unapplied.Values.Where(work => work != open)] : _Unapplied.Values;
 
@@ -162,19 +162,66 @@ public partial class Editor
 			}
 		}
 	}
-	/// <summary>Writes the devices to their file if they were changed here. The file is saved before the profile.</summary>
-	/// <returns>False if the profile has to wait: the file could not be written, or is another one by now.</returns>
-	private async Task<bool> SaveDevicesAsync(Workspace work)
+
+	/// <summary>"2 routes in Training now behave differently": what a change of the library does to other profiles. The open one shows it itself.</summary>
+	/// <returns>Null if it does nothing to them, or if nobody knows.</returns>
+	private async Task<string?> ChangedRoutesAsync(Workspace work, SharedDeviceFile file, DeviceFileDocument document)
 	{
-		FollowDevices(work);
-		if (Shared.ToSave(work) is not var (file, document))
+		if (DeviceLibrary.AxesThatRestElsewhere(file.Devices!, document.Devices!).Count == 0)
 		{
-			return true;
+			return null;
 		}
 
 		try
 		{
-			var reply = await _Host!.AskAsync("deviceFile.save", json =>
+			var reply = await AskInTimeAsync("deviceFile.uses", json =>
+			{
+				json.WriteString("name", file.Name);
+				json.WritePropertyName("document");
+				json.WriteRawValue(ProfileJson.Write(document));
+			});
+			var others = reply.GetProperty("profiles").EnumerateArray()
+				.Where(profile => !ProfileIds.Comparer.Equals(profile.GetProperty("profile").GetString(), work.ProfileId))
+				.Select(static profile => (Name: profile.GetProperty("name").GetString()!, Routes: profile.GetProperty("routes").GetInt32())).ToList();
+			return others.Count == 0 ? null : LibraryText.ChangedRoutes(others);
+		}
+		catch (HostException)
+		{
+			return null;
+		}
+	}
+
+	/// <summary>Writes the devices to their file if they were changed here. The file is saved before the profile.</summary>
+	/// <returns>
+	/// Not saved if the profile has to wait: the file could not be written, or is another one by now. With the reason if the
+	/// app refuses it.
+	/// </returns>
+	private async Task<(bool IsSaved, string? Refusal)> SaveDevicesAsync(Workspace work)
+	{
+		if (Shared.HasUnanswered(work))
+		{
+			// Whether the app has what it was sent last shows in the file.
+			await LoadDeviceFilesAsync();
+			FollowDevices(work);
+			Shared.ForgetUnanswered(work);
+		}
+
+		FollowDevices(work);
+		if (Shared.ToSave(work) is not var (file, document))
+		{
+			return (true, null);
+		}
+
+		// The app may have it or not, unless it says so.
+		var isSent = false;
+		try
+		{
+			_Underway = (work, work.Document);
+
+			// Asked before the file is another one, and said when it is.
+			var routes = await ChangedRoutesAsync(work, file, document);
+			isSent = !IsLost;
+			var reply = await AskInTimeAsync("deviceFile.save", json =>
 			{
 				json.WriteString("name", file.Name);
 				json.WriteNumber("baseRevision", file.Revision);
@@ -182,8 +229,18 @@ public partial class Editor
 				json.WriteRawValue(ProfileJson.Write(document));
 			});
 			Shared.Saved(file.Name, reply.GetProperty("revision").GetInt32(), document);
+			isSent = false;
 			Shared.Note(work);
-			_Notices.Dismiss("deviceFile.save");
+			if (_Synced.TryGetValue(work.Key, out var synced) && SharedDevices.Text(synced.Document) == SharedDevices.Text(work.Document))
+			{
+				// Nothing older waits in the profile itself.
+				NoteSaved(work);
+			}
+
+			if (routes is not null)
+			{
+				_Notices.Show(NoticeKind.Done, routes, "deviceFile.routes");
+			}
 
 			// Other profiles that were open here use the file too.
 			foreach (var other in Workspaces.Where(other => other != work).ToList())
@@ -197,28 +254,23 @@ public partial class Editor
 		catch (HostException exception) when (exception.Code == DeviceFileStale)
 		{
 			// Somebody else was faster. Their state comes together with what was changed here, and is saved then.
-			try
-			{
-				await LoadDeviceFilesAsync();
-				FollowDevices(work);
-				SaveDraftSoon();
-			}
-			catch (Exception inner) when (inner is HostException or WebSocketException or OperationCanceledException or ObjectDisposedException)
-			{
-				// The next change tries again.
-			}
-
-			return false;
+			isSent = false;
+			await LoadDeviceFilesAsync();
+			FollowDevices(work);
+			SaveDraftSoon();
+			return (false, null);
 		}
-		catch (HostException exception)
+		catch (HostException exception) when (exception.Code != HostConnection.ClosedCode)
 		{
-			_Notices.Show(NoticeKind.Bad, $"The device settings can’t be saved to {file.Name}: {exception.Message}", "deviceFile.save");
-			return false;
+			isSent = false;
+			return (false, $"The device settings can’t be saved to {file.Name}: {exception.Message}");
 		}
-		catch (Exception exception) when (exception is WebSocketException or OperationCanceledException or ObjectDisposedException)
+		finally
 		{
-			// The connection is gone, which the page says by itself.
-			return false;
+			if (isSent)
+			{
+				Shared.NoteUnanswered(work, file.Name, document.Devices!);
+			}
 		}
 	}
 

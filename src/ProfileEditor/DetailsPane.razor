@@ -1,4 +1,5 @@
 @* The right column: names, curve and settings of the selected route. *@
+@implements IDisposable
 @inject Microsoft.JSInterop.IJSRuntime Js
 @{
 	var document = Work.Document;
@@ -14,7 +15,7 @@
 	var text = new RouteText(document);
 	var isInherited = row.From is not null || row.Block is not null;
 	var input = row.Line.Input;
-	var output = route is ZonesRouteDto { Zones: [{ Target: { } onlyTarget }] } ? text.Target(onlyTarget) : row.Line.Output;
+	var output = route is ZonesRouteDto { Zones: [var onlyZone] } ? onlyZone.Target is { } onlyTarget ? text.Target(onlyTarget) : Endpoint.Plain(RouteText.NoOutput) : row.Line.Output;
 }
 @if (RouteKinds.Of(route) is { } routeKind)
 {
@@ -102,6 +103,7 @@ else
 	</div>
 }
 <OverrideBand Work="Work" Row="row"/>
+<StillDrives Work="Work" Until="ModeRoutes.UntilOutput(Work, route)"/>
 @if (row.Block is not null)
 {
 	return;
@@ -114,13 +116,13 @@ else
 	var lacksInput = DeviceWaits.OfInput(Work, row.Line) is { Lacks: not null };
 	var liveId = lacksInput ? null : route.Id;
 	// A blend runs in the library's simulator, once at the simulated input and lever and once at the live ones.
-	var (blended, liveBlended, letGo) = shape?.Blend is { } runs ? Blends(document, route.Id, runs) : default;
+	var (blended, liveBlended) = shape?.Blend is { } runs ? Blends(document, route.Id, runs) : default;
 	if (shape?.Blend is { } mayLoseLever)
 	{
 		LetGoOfLost(row.Line, mayLoseLever);
 	}
 
-	var lever = shape?.Blend is { } withLever ? Lever(route, withLever, letGo) : 0.0;
+	var lever = shape?.Blend is { } withLever ? Lever(route, withLever) : 0.0;
 	var curved = blended?.Move(stages.Scaled, lever) ?? shape?.Apply(stages.Scaled, shape.Share(document, lever))
 		?? StageMath.Apply(document, RouteModifier.Get(route), stages.Scaled, _View.Inputs, Work.Kinds);
 	var share = blended is null ? shape?.Share(document, lever) : blended.Share;
@@ -415,7 +417,7 @@ else
 				</div>
 			}
 			<DetailsZones Work="Work" ReadOnly="isInherited" Route="zones" Text="text" Source="zoned" Value="AxisMath.Normalize(Raw(zoned), zoned)"
-			              OnInput="value => { _Raw[DetailsInput.Key(zoned)] = DetailsInput.Raw(value, zoned); }" OnGo="OnGo"/>
+			              OnInput="value => { _Raw[DetailsInput.Key(zoned)] = DetailsInput.Raw(value, zoned); }"/>
 			break;
 		case MacroRouteDto macro:
 			<PickerMacro Work="Work" Route="macro" ReadOnly="isInherited"/>
@@ -503,6 +505,14 @@ else
 		Profile = Work.ProfileId, Mode = Work.Layer.Id, Tab = EditorTab.Inputs, Group = ComputedInputs.GroupOf(Work.Document, id), Origin = ComputedInputs.Origin(id),
 	};
 
+	protected override void OnInitialized()
+	{
+		if (Values is not null)
+		{
+			Values.RestSeen += OnRestSeen;
+		}
+	}
+
 	protected override void OnParametersSet()
 	{
 		if (!ReferenceEquals(_Shown.Work, Work))
@@ -513,6 +523,7 @@ else
 		if (_Shown != (Work, Work.RouteId) || _View is null)
 		{
 			_Shown = (Work, Work.RouteId);
+			_Seen.Clear();
 			PaneSelection.Of(Work).ShowsPrecision = false;
 			_View = new()
 			{
@@ -542,24 +553,65 @@ else
 		}
 	}
 
-	private (string RouteId, BlendedCurveDto Blend, object? Curves, object? Devices, CustomKinds Kinds, BlendSimulation? Simulated, BlendSimulation? Live, double LetGo)? _Blends;
+	private (string RouteId, BlendedCurveDto Blend, object? Curves, object? Devices, CustomKinds Kinds, BlendSimulation? Simulated, BlendSimulation? Live)? _Blends;
 
 	// Kept while the blend is the same, because it holds what the blend holds.
-	private (BlendSimulation? Simulated, BlendSimulation? Live, double LetGo) Blends(ProfileDocument document, string routeId, BlendedCurveDto blend)
+	private (BlendSimulation? Simulated, BlendSimulation? Live) Blends(ProfileDocument document, string routeId, BlendedCurveDto blend)
 	{
 		if (_Blends is not { } made || made.RouteId != routeId || !ReferenceEquals(made.Curves, document.Curves) || !ReferenceEquals(made.Devices, document.Devices)
 		    || !ReferenceEquals(made.Kinds, Work.Kinds) || made.Blend != blend)
 		{
 			_Blends = made = (routeId, blend, document.Curves, document.Devices, Work.Kinds,
-				BlendSimulation.For(document, blend, Work.Kinds), BlendSimulation.For(document, blend, Work.Kinds), BlendLever.AtRest(document, blend, Work.Kinds));
+				BlendSimulation.For(document, blend, Work.Kinds), BlendSimulation.For(document, blend, Work.Kinds));
 		}
 
-		return (made.Simulated, made.Live, made.LetGo);
+		return (made.Simulated, made.Live);
 	}
 
-	//TODO: where the axis was read first (LiveControls.SeenAtRest), as the bars and zones do. Only together with RouteSimulation.Open, or a lever is at one place here and at another in its curve.
+	// Nothing moved it, so it is where it was when it was read first, as in the bars and zones. The rows go on with its
+	// usual place, see RouteSimulation.Open.
 	private double Raw(AxisSourceDto source) =>
-		_Raw.TryGetValue(DetailsInput.Key(source), out var value) ? value : DetailsInput.Rest(Work.Document, source, Work.Kinds);
+		_Raw.TryGetValue(DetailsInput.Key(source), out var value) ? value : DetailsInput.Rest(Work.Document, source, Work.Kinds, Seen(source));
+
+	// By the key of each axis that has no other place here.
+	private readonly Dictionary<string, NeutralKind?> _Seen = [];
+
+	private NeutralKind? Seen(AxisSourceDto source)
+	{
+		if (source is not DeviceAxisSourceDto axis || Values is null)
+		{
+			return null;
+		}
+
+		var key = LiveControls.KeyOf(axis);
+		var seen = _Seen[key] = Values.Controls.SeenAtRest(key);
+		// Of a device that is gone, the running profile doesn’t know that.
+		return seen is null || DeviceWaits.IsGone(Work, axis) ? null : seen;
+	}
+
+	private void OnRestSeen()
+	{
+		if (_Seen.All(known => Values!.Controls.SeenAtRest(known.Key) == known.Value))
+		{
+			return;
+		}
+
+		// It starts again: that the lever is elsewhere is not a movement for a blend that holds something.
+		if (_Blends is { } made)
+		{
+			_Blends = made with { Simulated = BlendSimulation.For(Work.Document, made.Blend, made.Kinds) };
+		}
+
+		StateHasChanged();
+	}
+
+	public void Dispose()
+	{
+		if (Values is not null)
+		{
+			Values.RestSeen -= OnRestSeen;
+		}
+	}
 
 	/// <summary>Whether somebody has moved the slider that stands in for an input.</summary>
 	private bool IsMoved(AxisSourceDto source) => _Raw.ContainsKey(DetailsInput.Key(source));
@@ -571,9 +623,9 @@ else
 	}
 
 	// The slider moves the lever itself if the blend reads just that. Otherwise it is the blend's factor.
-	private double Lever(RouteDto route, BlendedCurveDto blend, double letGo) => RouteReading.Lever(Work.Document, blend) is { } source
-		? BlendLever.Read(Raw(source), source)
-		: _Raw.GetValueOrDefault($"lever:{route.Id}", letGo);
+	private double Lever(RouteDto route, BlendedCurveDto blend) => RouteReading.Lever(Work.Document, blend) is null && _Raw.TryGetValue($"lever:{route.Id}", out var moved)
+		? moved
+		: BlendLever.AtRest(Work.Document, blend, Work.Kinds, Raw);
 
 	private (string RouteId, string Alias)? _Lost;
 

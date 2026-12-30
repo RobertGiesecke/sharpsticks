@@ -270,7 +270,8 @@ internal sealed partial class ProfileStore
 	{
 		var parent = list.Tip(branch, Names(profileId));
 		File.WriteAllText(VersionPath(profileId, version), json);
-		var info = new VersionInfo { Branch = branch, Parent = parent, Kind = kind, Name = name, About = About(profileId, parent, json), Globals = GlobalsOf?.Invoke(json), Devices = UsedDevices(json) };
+		var (devices, library) = UsedDevices(json);
+		var info = new VersionInfo { Branch = branch, Parent = parent, Kind = kind, Name = name, About = About(profileId, parent, json), Globals = GlobalsOf?.Invoke(json), Devices = devices, Library = library };
 		return list with { Versions = list.Versions.SetItem(version, info) };
 	}
 

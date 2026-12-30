@@ -1,10 +1,14 @@
 @* The program with the selected version in it, or the button that makes one. *@
 @implements IDisposable
-@if (Settings.KnowsPrograms)
+@if (Settings.KnowsPrograms || Settings.NoPrograms is null)
 {
+	@* Its place is there while the app is asked, so that the buttons below don't move under the pointer. *@
 	<div class="ver-line" id="ver-program"><span class="d">Program</span>
 		<span class="ver-program">
-			@if (Made.Of(Version.Id) is { IsBroken: false } program)
+			@if (!Settings.KnowsPrograms)
+			{
+			}
+			else if (Made.Of(Version.Id) is { IsBroken: false } program)
 			{
 				<span title="@(program.IsNative ? "It runs without SharpSticks, also on a PC without .NET." : "It runs without SharpSticks and needs the .NET 11 runtime.")">@(program.IsNative ? "native" : "needs .NET"), @MadeProgram.SizeText(program.Size)</span>
 				<button class="q" id="ver-program-show" data-action="Show the program of this version" title="Show the program in its folder." @onclick="() => Commands.Try(() => Settings.ShowAsync(Work.ProfileId, program))">Show</button>

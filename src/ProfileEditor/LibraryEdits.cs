@@ -21,7 +21,7 @@ public static class LibraryEdits
 	/// <summary>What a device that is only in the profile is in the library. Null if that doesn't have it.</summary>
 	public static DevicePair? Twin(Workspace work, string alias) =>
 		Library(work) is not { } library ? null
-		: work.Document.Followed is { } followed ? DeviceLibrary.Twin(library, followed.Own, alias)
+		: work.Document is { DeviceFile: not null, Followed: { } followed } ? DeviceLibrary.Twin(library, followed.Own, alias)
 		: DeviceFileJoin.Pair(DeviceLibrary.WithoutIgnored(work.Document.Devices), library).FirstOrDefault(pair => pair.Alias == alias) is { FileAlias: not null } pair ? pair
 		: null;
 
@@ -156,13 +156,47 @@ public static class LibraryEdits
 		work.EditLibrary((_, _) => new(library, left), (_, _) => text, asks);
 	}
 
+	/// <summary>"Add to profile" for a device that the library has. It brings everything that the library knows of it.</summary>
+	public static ProfileDocument AddKnown(ProfileDocument document, string alias) =>
+		FollowedDevices.Change(document, (library, own) => library is null ? own : DeviceLibrary.Add(library, own, alias));
+
+	/// <summary>"Ignore" for a connected device that isn't in the profile.</summary>
+	/// <param name="known">Its id in the library. Null if that doesn't have it, and without a library.</param>
+	public static ProfileDocument Ignore(ProfileDocument document, string system, ConnectedDevice hardware, string? known) =>
+		FollowedDevices.Change(document, (library, own) => known is not null
+			? DeviceLibrary.Ignore(library, own, known)
+			: DeviceLibrary.Ignore(library, own, DevicesEdits.NewInputId(document, hardware.ProductName),
+				ImmutableSortedDictionary<string, DeviceIdentityDto>.Empty.Add(system, hardware.ToIdentity(DateTimeOffset.UtcNow)), hardware.ProductName));
+
+	/// <summary>"Stop ignoring", also when an ignored device comes into the profile.</summary>
+	/// <param name="ignored">The id of the entry that says it. Null: nothing to do.</param>
+	public static ProfileDocument StopIgnoring(ProfileDocument document, string? ignored) =>
+		ignored is null ? document : FollowedDevices.Change(document, (library, own) => DeviceLibrary.StopIgnoring(library, own, ignored));
+
+	/// <summary>Takes a device out of the profile that the library doesn't have (<see cref="DevicesRow.IsLost"/>).</summary>
+	public static ProfileDocument RemoveLost(ProfileDocument document, string alias) =>
+		FollowedDevices.Change(document, (library, own) => DeviceLibrary.Remove(library, own, alias));
+
+	/// <summary>Such a device becomes one of the library, or connected hardware that the library doesn't know. Its routes follow.</summary>
+	/// <returns>The id that it has now.</returns>
+	public static string AssignLost(Workspace work, string alias, string? twin, string system, ConnectedDevice? hardware)
+	{
+		work.EndStep();
+		work.EditStored((profile, library) =>
+		{
+			(profile, alias) = DeviceLibrary.Assign(profile, library, alias, twin, system, hardware?.ToIdentity(DateTimeOffset.UtcNow), work.Kinds);
+			return (profile, library);
+		});
+		return alias;
+	}
+
 	/// <summary>
 	/// A new profile with the devices of the open one. It follows the library if there is one, also if the open one doesn't: then
 	/// it has those that are the same there from it, and a copy of the others.
 	/// </summary>
 	public static ProfileDocument WithDevicesForNew(Workspace work, ProfileDocument profile)
 	{
-		if (work.Document.Followed is { } followed)
+		if (work.Document is { DeviceFile: not null, Followed: { } followed })
 		{
 			return profile with { DeviceFile = work.Document.DeviceFile, Devices = DeviceLibrary.ForNewProfile(followed.Own) };
 		}
@@ -180,7 +214,7 @@ public static class LibraryEdits
 
 	/// <summary>Makes the library of this PC if there is none.</summary>
 	/// <returns>Why there is none now.</returns>
-	private static async Task<string?> MakeLibraryAsync(HostConnection host)
+	public static async Task<string?> MakeLibraryAsync(HostConnection host)
 	{
 		var shared = SharedDevices.Current;
 		if (shared.Find(DeviceLibrary.FileName) is { IsGone: false } there)

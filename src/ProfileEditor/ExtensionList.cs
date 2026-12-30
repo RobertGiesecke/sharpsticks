@@ -99,6 +99,13 @@ public sealed record Extension
 		: Script is { State: ScriptState.Changed } ? "script changed"
 		: string.Empty;
 
+	/// <summary>
+	/// <see cref="StateText"/> for the details, which have a button for a newer version: Reload, or Update to it. That
+	/// one says it already.
+	/// </summary>
+	public string StateDetails =>
+		(HasNewer || Available is not null) && !NeedsPermission && Status is not (CustomBuildStatus.Building or CustomBuildStatus.Failed) ? string.Empty : StateText;
+
 	/// <summary>The CSS class of <see cref="StateText"/>.</summary>
 	public string? StateTone => NeedsPermission && IsOther ? "d" : NeedsPermission || Status == CustomBuildStatus.Failed ? "bad" : (HasNewer || Available is not null || Script is { State: ScriptState.Changed }) && Status != CustomBuildStatus.Building ? "live" : "d";
 }
@@ -496,9 +503,8 @@ public sealed class ExtensionList(HostConnection host, Workspace work, Func<Task
 
 	public Task<bool> SetScopeAsync(Extension row, bool isGlobal) => DoAsync(row.Id, "Changing…", "extensions.scope", json => WriteScope(json, isGlobal));
 
-	/// <param name="version">Null for the one in use.</param>
 	/// <param name="isOnlyHere">Only this branch of a package that all profiles have.</param>
-	public Task<bool> PinAsync(Extension row, string? version, bool isOnlyHere = false) => DoAsync(row.Id, "Pinning…", "extensions.pin", json =>
+	public Task<bool> PinAsync(Extension row, string version, bool isOnlyHere = false) => DoAsync(row.Id, "Pinning…", "extensions.pin", json =>
 	{
 		WriteVersion(json, version);
 		if (isOnlyHere)
@@ -515,7 +521,7 @@ public sealed class ExtensionList(HostConnection host, Workspace work, Func<Task
 	{
 		if (await DoAsync(row.Id, "Packing a release…", "extensions.pack"))
 		{
-			work.Say($"{row.Id} {row.ReleaseVersion} is packed. Pin to it to use it.");
+			work.Say($"{row.Id} {row.ReleaseVersion} is packed. Choose it under “Version” to use it.");
 		}
 	}
 

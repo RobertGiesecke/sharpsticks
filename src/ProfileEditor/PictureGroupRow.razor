@@ -41,9 +41,7 @@
 	protected override bool Update()
 	{
 		var before = _IsLit;
-
-		// An axis is always somewhere.
-		_IsLit = Row.Line is { } line && !Row.Part.IsAxis && ShowsPress(IsPressed(line.Origin) || line.TwinOrigin is { } twin && IsPressed(twin));
+		_IsLit = Row.Axis is { } axis ? AwayFromRest(axis) > 0.0 : Row.Line is { } line && ShowsPress(IsPressed(line.Origin) || line.TwinOrigin is { } twin && IsPressed(twin));
 		return _IsLit != before;
 	}
 

@@ -260,7 +260,8 @@ public sealed class RoutePickerPageTests
 	{
 		await using var page = await OpenAsync("landing", "zones");
 
-		await AskAsync(page, "#zone-add", "Fire 2");
+		await page.ClickAsync("#zone-add");
+		await AskAsync(page, "#zone-1-output", "Fire 2");
 		Assert.Equal(2, page.All(".zone").Count);
 		HasNoProblems(page);
 

@@ -215,6 +215,13 @@ public sealed class StateProfileTests
 		Assert.Equal(["on", "s", "a-curve"], problem.Ids);
 	}
 
+	[Fact]
+	public void AZoneThatRecentersTheMouseItReads_IsACircle()
+	{
+		var stick = $$"""{ "kind": "mouseAxis", "axis": "x", "recenter": {{Read("edge")}} }""";
+		Assert.Equal(["edge"], Circle($"\"edge\": {Zone(axis: stick)}").Ids);
+	}
+
 	/// <summary>Whoever compiles without asking the validator first gets the same problem, and no overflow.</summary>
 	[Fact]
 	public void TheCompiler_RefusesACircleToo()

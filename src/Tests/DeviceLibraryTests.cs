@@ -56,6 +56,31 @@ public sealed class DeviceLibraryTests
 	private static DeviceDto Named(DeviceDto device, int button, string name) =>
 		device with { Buttons = (device.Buttons ?? ImmutableSortedDictionary<string, NamedControlDto>.Empty).SetItem(button.ToString(), new() { Name = name }) };
 
+	// ---- Devices that the library doesn't have ---------------------------------------------------
+
+	[Fact]
+	public void AMissingDevice_TakesItsRoutesAndNamesAlong()
+	{
+		var profile = Profile("""
+			"old": { "name": "Mine", "buttons": { "3": { "name": "Extra" }, "4": null }, "identities": { "windows": { "productName": "Gone" } } }, "pedals": {}
+			""", Route("r", "\"device\": \"old\", \"axis\": \"x\""));
+		var (known, alias) = DeviceLibrary.Assign(profile, Library, "old", "rightStick", "windows", null);
+		var entry = known.Devices!["rightStick"];
+		Assert.Equal(("rightStick", 2, "Mine", "Extra"), (alias, known.Devices.Count, entry.Name, entry.Buttons!["3"].Name));
+		Assert.Null(entry.Identities);
+		Assert.Contains("\"device\": \"rightStick\"", Text(known), StringComparison.Ordinal);
+
+		// The library may have removed something else by that number, so what the profile had removed counts no more.
+		Assert.Equal(Library["rightStick"].Buttons!.Count + 1, DeviceLibrary.Whole(Library, known.Devices)["rightStick"].Buttons!.Count);
+
+		var (other, same) = DeviceLibrary.Assign(profile, Library, "old", null, "windows", new() { ProductName = "Another" });
+		Assert.Equal(("old", DeviceOrigin.Profile, "Another"), (same, other.Devices!["old"].From, other.Devices["old"].Identities!["windows"].ProductName));
+
+		// One that is there, and one that the profile has already.
+		Assert.Same(profile, DeviceLibrary.Assign(profile, Library, "pedals", "rightStick", "windows", null).Profile);
+		Assert.Same(profile, DeviceLibrary.Assign(profile, Library, "old", "pedals", "windows", null).Profile);
+	}
+
 	// ---- The format ----
 
 	private const string EveryKind =

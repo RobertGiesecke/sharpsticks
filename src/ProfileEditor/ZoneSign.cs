@@ -34,6 +34,10 @@ public static class ZoneSign
 			: 0.0;
 	}
 
-	/// <summary>How many symbols a zone for a whole control has next to each other: three in a cross or a stack, otherwise all of them.</summary>
-	public static int Across(DeviceGroupKind kind, int parts) => kind is DeviceGroupKind.Hat or DeviceGroupKind.Wheel or DeviceGroupKind.Switch ? 3 : Math.Max(3, parts);
+	/// <summary>How high a symbol is, without the box around it. 0 if there is no room for one.</summary>
+	/// <inheritdoc cref="BoxIn"/>
+	public static double SizeIn(double side, int across) => BoxIn(side, across) / BoxOfSign;
+
+	/// <summary>How many symbols a zone for a whole control has next to each other: three in a cross or a stack, but all stages of a button.</summary>
+	public static int Across(DeviceGroupKind kind, int parts) => kind == DeviceGroupKind.Stages ? Math.Max(3, parts) : 3;
 }

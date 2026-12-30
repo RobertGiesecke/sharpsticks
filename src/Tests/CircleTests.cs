@@ -439,11 +439,12 @@ public sealed class CircleTests
 	[Fact]
 	public void TheWorkForALargeProfile_GrowsWithIt()
 	{
-		var (small, medium, large) = (StepsFor(150), StepsFor(300), StepsFor(600));
+		// The steps don't depend on the time, so few are enough. What grows with the square is far beyond the limit here already.
+		var (small, medium, large) = (StepsFor(40), StepsFor(80), StepsFor(160));
 		// The modes are the same each time, so the differences are what the routes and states take.
 		var (first, second) = (medium - small, large - medium);
-		Assert.True(first >= 150, $"{first} steps aren't all of them");
-		Assert.True(second <= first * 2.1, $"{small}, {medium} and {large} steps");
+		Assert.True(first >= 40, $"{first} steps aren't all of them");
+		Assert.True(second <= first * 2.01, $"{small}, {medium} and {large} steps");
 	}
 
 	/// <summary>With a chain of that many states, and a route for each one.</summary>

@@ -71,6 +71,12 @@ public sealed record ZoneDto
 	/// <summary>What the zone presses. Null: nothing yet.</summary>
 	public ButtonTargetDto? Target { get; init; }
 
+	/// <summary>
+	/// The id of the state (<see cref="ProfileDocument.Computed"/>) that has the same edges. The editor moves both together.
+	/// <see cref="Min"/> and <see cref="Max"/> count all the same, also if there is no such state.
+	/// </summary>
+	public string? State { get; init; }
+
 	public bool? IncludeMax { get; init; }
 
 	/// <summary>Active outside the range instead of inside.</summary>

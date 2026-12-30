@@ -152,9 +152,9 @@ public static class Menus
 				new("device-add-group", "Add {0}"),
 			],
 			[
-				//TODO: "Ignore".
 				new("device-save"),
 				new("device-save-all", "All to the library"),
+				new("device-ignore"),
 				new("device-remove"),
 			],
 		],

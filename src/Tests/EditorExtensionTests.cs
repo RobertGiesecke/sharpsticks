@@ -29,6 +29,27 @@ public class EditorExtensionTests
 	}
 
 	[Fact]
+	public void The_details_leave_out_what_a_button_says()
+	{
+		var behind = _Row with { Newest = "1.0.0-debug.8" };
+		var remote = new Extension { Id = "Acme.Curves", IsRemote = true, Version = "1.0.0", Available = "2.0.0", Status = CustomBuildStatus.Ok };
+		foreach (var row in (Extension[])[behind, remote])
+		{
+			Assert.NotEmpty(row.StateText);
+			Assert.Empty(row.StateDetails);
+			foreach (var other in (Extension[])
+			         [row with { NeedsPermission = true }, row with { Status = CustomBuildStatus.Building }, row with { Status = CustomBuildStatus.Failed }])
+			{
+				Assert.NotEmpty(other.StateDetails);
+				Assert.Equal(other.StateText, other.StateDetails);
+			}
+		}
+
+		var changed = _Row with { Script = new(@"C:\Scripts\mouse-assist.cs", ScriptState.Changed) };
+		Assert.Equal("script changed", changed.StateDetails);
+	}
+
+	[Fact]
 	public void The_missing_permission_comes_before_everything_else()
 	{
 		var row = _Row with { NeedsPermission = true, Status = CustomBuildStatus.Failed, Errors = [new() { Message = "x", Code = "CS0103" }] };

@@ -30,6 +30,27 @@ public static partial class ProfileScript
 			}
 		}
 
+		/// <summary>What else the zones of a route are: states, also if nothing uses them. Of one that is nothing yet, a comment has the edges.</summary>
+		private IEnumerable<string> Zones(RouteDto route)
+		{
+			foreach (var zone in (route as ZonesRouteDto)?.Zones.OrEmpty() ?? [])
+			{
+				if (zone.State is { } state && _Document.Computed?.ContainsKey(state) == true)
+				{
+					foreach (var problem in Try(() => { Computed(state); return []; }, $"the state “{state}”"))
+					{
+						yield return problem!;
+					}
+				}
+				else if (zone.Target is null)
+				{
+					var note = $"The zone from {ScriptNames.Number(zone.Min)} to {ScriptNames.Number(zone.Max)} of the route “{route.Id}” has no output yet, so the script has nothing for it.";
+					_Notes.Add(note);
+					yield return "//TODO: " + ScriptNames.Comment(note);
+				}
+			}
+		}
+
 		private IEnumerable<string> Unlayered(RouteDto route) => route switch
 		{
 			ButtonRouteDto button => [$"{Source(button.Source)}.RouteTo({Target(button.Target)})"],

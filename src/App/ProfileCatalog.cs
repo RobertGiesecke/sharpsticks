@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Collections.Immutable;
 using System.Text.Json;
 using SharpSticks.Profiles;
@@ -54,6 +55,9 @@ internal sealed record ProfileEntry(string Path, string Name, bool IsReadable, s
 	/// <summary>Null if it can be started.</summary>
 	public string? Obstacle => !IsReadable ? "can't be read" : HasTwin ? "same id as another file" : null;
 
+	/// <summary>Where the profile's device file is, for a branch that doesn't run: its state is kept in another folder. Null if it is beside the file.</summary>
+	public string? DeviceFolder { get; init; }
+
 	/// <summary>Which programs start it. Null if none does.</summary>
 	public ActivationDto? Activation { get; init; }
 }
@@ -66,6 +70,9 @@ internal sealed class ProfileCatalog(string folder)
 		Environment.GetEnvironmentVariable("SHARPSTICKS_PROFILES") is { Length: > 0 } folder
 			? Path.GetFullPath(folder)
 			: Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "sharpsticks", "profiles");
+
+	/// <summary>By path, as each file was read last.</summary>
+	private readonly ConcurrentDictionary<string, ProfileEntry?> _Known = new(StringComparer.OrdinalIgnoreCase);
 
 	public string Folder => folder;
 
@@ -97,11 +104,17 @@ internal sealed class ProfileCatalog(string folder)
 	}
 
 	/// <summary>Null for a file with shared devices, which can't be run.</summary>
-	private static ProfileEntry? ReadEntry(string path)
+	private ProfileEntry? ReadEntry(string path)
 	{
 		try
 		{
-			return Entry(path, SafeRead.Text(path));
+			return _Known[path] = Entry(path, SafeRead.Text(path));
+		}
+		catch (IOException exception) when (SafeRead.IsInUse(exception) && _Known.TryGetValue(path, out var known))
+		{
+			// A save can take longer than the reading waits, on a PC that is busy with a game. A profile that seems gone
+			// would be stopped, or lose its live values.
+			return known;
 		}
 		catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
 		{

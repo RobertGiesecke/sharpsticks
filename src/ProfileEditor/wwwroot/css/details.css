@@ -3,7 +3,7 @@
 .ss aside .names { --room: (100% - 88px); display: grid; grid-template-columns: 52px minmax(min(var(--n1) * 1px, var(--room) / 2), 1fr) minmax(min(var(--n2) * 1px, var(--room) / 2), max-content) auto; gap: 6px 8px; padding: 8px 12px; align-items: center; }
 .ss aside .names > :nth-child(4n) { display: flex; margin: 0 -6px 0 -4px; }
 .ss aside .origin { min-width: 0; }
-.ss aside .band { display: flex; align-items: center; gap: 6px; padding: 6px 12px; background: var(--up); flex: none; }
+.ss aside .band { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 12px; background: var(--up); flex: none; }
 .ss aside .band .b { flex: none; }
 .ss aside .band .nm { white-space: normal; overflow-wrap: anywhere; }
 .ss aside .picker { display: flex; gap: 4px; padding: 8px 12px 0; align-items: center; flex-wrap: wrap; }
@@ -72,6 +72,9 @@
 .ss aside .steps { padding: 8px 12px 0; }
 .ss aside .step { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 8px; height: 24px; align-items: center; }
 
-.ss .band-from { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.ss aside .still-drives { margin: 0; padding: 6px 12px 0; }
+.ss aside .still-drives .q { display: inline; padding: 0; }
+.ss .band-do { display: flex; gap: 6px; flex: none; }
+.ss .band-from { flex: 1 1 auto; display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
 .ss .band-from .q { display: flex; align-items: center; gap: 4px; padding: 0; }
 .ss aside .tune { padding: 0 12px 8px; }

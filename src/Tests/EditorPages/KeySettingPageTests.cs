@@ -99,9 +99,34 @@ public sealed class KeySettingPageTests
 		await page.PressAsync(new KeyboardEventArgs { Key = pressed, Repeat = true });
 		Assert.Equal("Press it", page.Text(Hear));
 
+		// Nor does another key get to the page, until the first one is up.
+		await page.PressAsync("Ctrl+r");
+		Assert.True(page.HasTakenKey);
+		await page.ReleaseAsync(pressed);
+		await page.PressAsync("Ctrl+r");
+		Assert.False(page.HasTakenKey);
+
 		// One step to undo.
 		await page.PressAsync("Ctrl+z");
 		await page.UntilAsync(() => page.Text(Field) == "F5");
+	}
+
+	[Fact]
+	public async Task AKeyThatIsStillHeld_DoesNothingInThePage()
+	{
+		await using var page = await OpenAsync();
+		await ListenAsync(page);
+		await page.PressAsync("Delete");
+		_Listener.Press("Delete");
+		await page.UntilAsync(() => page.Text(Field) == "Delete");
+
+		await page.PressAsync(new KeyboardEventArgs { Key = "Delete", Repeat = true });
+		Assert.True(page.HasTakenKey);
+		Assert.Equal("Press it", page.Text(Hear));
+
+		await page.ReleaseAsync("Delete");
+		await page.PressAsync("Ctrl+k");
+		Assert.True(page.Has("#search"));
 	}
 
 	[Fact]

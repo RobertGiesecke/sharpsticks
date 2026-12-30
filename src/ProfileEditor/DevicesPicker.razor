@@ -39,7 +39,7 @@
 			}
 			@if (Question.Name is null && _Found.Count == 0)
 			{
-				<p class="d ctl-empty">@(_Text.Length > 0 ? $"No match for “{_Text}”." : "No connected device was found.")</p>
+				<p class="d ctl-empty">@(_Text.Length > 0 ? $"No match for “{_Text}”." : Question.Empty)</p>
 			}
 		</div>
 	</div>

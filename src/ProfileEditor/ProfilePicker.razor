@@ -351,7 +351,7 @@
 		var isWorking = _Step == Step.Working;
 		if (isWorking && _IsScriptUpdated)
 		{
-			Fail("The script was updated before you cancelled. To undo: remove the new #:package lines and uncomment the old ones.");
+			Fail("The script was updated before you cancelled. To undo: remove the new #: lines and uncomment the old ones.");
 			await Try(async () => await Host.AskAsync("script.cancel"));
 			return;
 		}

@@ -414,6 +414,23 @@ internal sealed partial class ProfileStore(ProfileCatalog catalog, Func<ProfileE
 	public ProfileEntry? Find(string profileId) =>
 		Readable().FirstOrDefault(entry => string.Equals(entry.Id, profileId, StringComparison.OrdinalIgnoreCase));
 
+	/// <summary>The file with what is stored, for watching it.</summary>
+	/// <param name="key">A <see cref="WatchKey"/>.</param>
+	public ProfileEntry? FindWatched(string key)
+	{
+		var (profileId, branch) = WatchKey.Split(key);
+		var entry = Find(profileId);
+		var list = Branches(profileId);
+		if (entry is null || branch is null || branch == list.Open)
+		{
+			return entry;
+		}
+
+		return list.Find(branch)?.State is { } state && StoredVersion.Parse(state) is { } version && VersionPath(profileId, version.SavedAt) is var path && File.Exists(path)
+			? entry with { Path = path, DeviceFolder = catalog.Folder }
+			: null;
+	}
+
 	private string VersionFolder(string profileId) => Path.Combine(catalog.Folder, "versions", SafeName(profileId));
 
 	private string VersionPath(string profileId, DateTimeOffset savedAt) => VersionPath(profileId, StoredVersion.NameFor(savedAt));

@@ -400,7 +400,7 @@ public sealed record CardFacts
 			],
 			About = about,
 			Whole = whole,
-			UsesTitle = uses.Count == 0 ? "Not used in any mode." : "Used by",
+			UsesTitle = uses.Count > 0 ? "Used by" : spot.Group == States.Group ? ZoneLinks.NotUsed(work.Document, spot.Origin) : ControlUses.NotUsed,
 			Uses = [..uses.Select(use => new CardUse(use.Id, use.Text, new(use.Place), use.Place.Tab == EditorTab.Routes ? new CardSubject.Mode(use.Place.Mode) : null) { Tip = use.Route is null ? null : routes.WithAll(use.Text, use.Route) })],
 			AllUses = new(place) { ShowsUsed = true },
 			Rename = end.Rename is null ? null : new(place, CardField.ControlName),

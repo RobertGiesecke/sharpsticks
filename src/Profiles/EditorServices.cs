@@ -48,6 +48,12 @@ public sealed record EditorServices
 	/// <summary>Finds extensions of others. Without it, only those on this PC can be added.</summary>
 	public IPackageFeed? Feed { get; init; }
 
+	/// <summary>
+	/// The folder of a package that the app has itself, by id and version, for scripts that need it. Null for any other
+	/// package: nuget.org has that one.
+	/// </summary>
+	public Func<string, string, string?>? PackageFolder { get; init; }
+
 	/// <summary>For <see cref="ProfileSaver"/>, so that a test doesn't have to wait.</summary>
 	public TimeProvider Clock { get; init; } = TimeProvider.System;
 }
@@ -63,8 +69,10 @@ public interface IProfileTelemetry
 	/// Replaces what <paramref name="receiver"/> gets: the values of these routes of this profile, at
 	/// most <paramref name="maxHz"/> times a second, and every change of the mode. An empty list ends
 	/// it. While the profile doesn't run, the values come from a watcher, which only reads the inputs. When
-	/// the profile starts or stops, and after an Apply, the values go on by themselves.
+	/// the profile starts or stops, and after an Apply, the values go on by themselves. If there can't be any, a
+	/// <see cref="WatchObstacle"/> says why.
 	/// </summary>
+	/// <param name="profileId">Which profile, or which of its branches that don't run: a <see cref="WatchKey"/>.</param>
 	/// <param name="send">Called on any thread. It must not block.</param>
 	/// <param name="controls">
 	/// Also what every axis and button of the profile's devices reports (<c>controls</c> messages). An empty
@@ -74,4 +82,9 @@ public interface IProfileTelemetry
 
 	/// <summary>The receiver is gone.</summary>
 	void Unsubscribe(object receiver);
+
+	/// <summary>Tries again to get values of a profile. Whoever waits for them hears of the outcome, also if it is the same.</summary>
+	void Retry(string profileId)
+	{
+	}
 }

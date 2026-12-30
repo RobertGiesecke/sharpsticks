@@ -9,6 +9,19 @@ function sharpsticksTheme(theme) {
 
 sharpsticksTheme(localStorage.getItem('sharpsticks.theme'));
 
+// The browser asks before the page goes away. Only while the page has changes that the app doesn't have.
+function sharpsticksAsk(event) {
+    event.preventDefault();
+}
+
+function sharpsticksAsksBeforeLeaving(asks) {
+    if (asks) {
+        addEventListener('beforeunload', sharpsticksAsk);
+    } else {
+        removeEventListener('beforeunload', sharpsticksAsk);
+    }
+}
+
 // Shows a page of ours while the app doesn't run. An address that is only for this run of the app has no worker, see EditorServer.
 navigator.serviceWorker?.register('worker.js', { updateViaCache: 'none' }).catch(() => { });
 

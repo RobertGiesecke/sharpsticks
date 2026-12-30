@@ -131,17 +131,20 @@ public sealed class HandoverTests : IDisposable
 		Assert.Equal(-0.6, _Output.GetAxisValue(Axis.Y), 1e-9);
 	}
 
-	[Fact]
-	public void AVirtualStickOfTheMouse_StaysWhereItWas()
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public void AVirtualStickOfTheMouse_StaysWhereItWas(bool isRecenteredByAState)
 	{
-		var old = Build(Mouse.X.AsVirtualStick(100).RouteTo(_Output.BindAxis(Axis.X)));
+		var recenter = isRecenteredByAState ? _Stick.BindButton(4).Toggled() : null;
+		var old = Build(Mouse.X.AsVirtualStick(100, recenter).RouteTo(_Output.BindAxis(Axis.X)));
 		Step(old);
 		_Fakes.HostInput.Mouse.Move(40, 0);
 		Step(old);
 		Assert.Equal(0.4, _Output.GetAxisValue(Axis.X), 1e-9);
 
 		// Another route for it, and one that reads the mouse in another way.
-		var next = Build(Mouse.X.AsVirtualStick(100).RouteTo(_Output.BindAxis(Axis.Y)), Mouse.X.AsVirtualStick(50).RouteTo(_Output.BindAxis(Axis.Slider1)));
+		var next = Build(Mouse.X.AsVirtualStick(100, recenter).RouteTo(_Output.BindAxis(Axis.Y)), Mouse.X.AsVirtualStick(50, recenter).RouteTo(_Output.BindAxis(Axis.Slider1)));
 		TakeOver(next, old);
 
 		Assert.Equal(0.4, _Output.GetAxisValue(Axis.Y), 1e-9);
@@ -379,10 +382,13 @@ public sealed class HandoverTests : IDisposable
 		Assert.Equal(!hasName, _Output.GetButtonState(1));
 	}
 
-	[Fact]
-	public void AVirtualStickOfTheMouse_GoesToAnotherProcessByItsName()
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public void AVirtualStickOfTheMouse_GoesToAnotherProcessByItsName(bool isRecenteredByAState)
 	{
-		var stick = Mouse.X.AsVirtualStick(100);
+		var recenter = isRecenteredByAState ? _Stick.BindButton(4).Toggled() : null;
+		var stick = Mouse.X.AsVirtualStick(100, recenter);
 		var old = Build(stick.RouteTo(_Output.BindAxis(Axis.X)), Mouse.Y.AsVirtualStick(100).RouteTo(_Output.BindAxis(Axis.Y)));
 		Step(old);
 		_Fakes.HostInput.Mouse.Move(40, 30);
@@ -395,7 +401,7 @@ public sealed class HandoverTests : IDisposable
 		_Output.Reclaim();
 
 		// The route of that name reads the mouse in another way now. The other stick has no name, and starts in the middle.
-		var finer = Mouse.X.AsVirtualStick(200);
+		var finer = Mouse.X.AsVirtualStick(200, recenter);
 		var next = Build(finer.RouteTo(_Output.BindAxis(Axis.X)), Mouse.Y.AsVirtualStick(100).RouteTo(_Output.BindAxis(Axis.Y)));
 		((IHandoverRuntime)next).TakeOver(handover, new()
 		{

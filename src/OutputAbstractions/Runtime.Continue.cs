@@ -106,9 +106,9 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice> : IHandoverRunt
 
 		foreach (var (name, stick) in names?.MouseSticks ?? ImmutableDictionary<string, MouseAxisBinding>.Empty)
 		{
-			if (FindMouseStick(stick) is >= 0 and var index)
+			if (PositionOf(stick) is { } position)
 			{
-				mouseSticks[name] = _MouseAxisSlots[index].Position;
+				mouseSticks[name] = position;
 			}
 		}
 
@@ -160,9 +160,9 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice> : IHandoverRunt
 
 		foreach (var (name, stick) in names?.MouseSticks ?? ImmutableDictionary<string, MouseAxisBinding>.Empty)
 		{
-			if (handover.MouseSticks.TryGetValue(name, out var position) && FindMouseStick(stick) is >= 0 and var index)
+			if (handover.MouseSticks.TryGetValue(name, out var position))
 			{
-				_MouseAxisSlots[index].Position = Math.Clamp(position, -1.0, 1.0);
+				MoveMouseStick(stick, position);
 			}
 		}
 
@@ -236,24 +236,40 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice> : IHandoverRunt
 		return -1;
 	}
 
+	/// <summary>The virtual sticks that a computed button recenters.</summary>
+	private IEnumerable<MouseStick> ComputedMouseSticks => _ComputedSlots.Select(static slot => slot.Axis).OfType<MouseStick>();
+
 	/// <returns>The place in <see cref="_MouseAxisSlots"/>, or -1.</returns>
 	private int FindMouseStick(MouseAxisBinding stick) =>
 		stick.Mode == MouseAxisMode.VirtualStick ? _MouseAxisSources.IndexOf(stick) : -1;
 
+	/// <returns>Null if nothing reads the mouse in this way.</returns>
+	private double? PositionOf(MouseAxisBinding stick) => FindMouseStick(stick) is >= 0 and var index
+		? _MouseAxisSlots[index].Position
+		: ComputedMouseSticks.FirstOrDefault(other => other.Binding == stick)?.Position;
+
+	/// <summary>Does nothing if nothing reads the mouse in this way.</summary>
+	private void MoveMouseStick(MouseAxisBinding stick, double position)
+	{
+		position = Math.Clamp(position, -1.0, 1.0);
+		if (FindMouseStick(stick) is >= 0 and var index)
+		{
+			_MouseAxisSlots[index].Position = position;
+		}
+		else if (ComputedMouseSticks.FirstOrDefault(other => other.Binding == stick) is { } computed)
+		{
+			computed.Position = position;
+		}
+	}
+
 	/// <summary>A virtual stick of the mouse stays where it was, if the new runtime reads the mouse in the same way.</summary>
 	private void ContinueMouseSticks(Runtime<TInputDevice, TOutputDevice> old)
 	{
-		for (var index = 0; index < _MouseAxisSlots.Length; index++)
+		foreach (var stick in _MouseAxisSources.Concat(ComputedMouseSticks.Select(static stick => stick.Binding)))
 		{
-			if (_MouseAxisSlots[index].Mode != MouseAxisMode.VirtualStick)
+			if (old.PositionOf(stick) is { } position)
 			{
-				continue;
-			}
-
-			var at = old._MouseAxisSources.IndexOf(_MouseAxisSources[index]);
-			if (at >= 0)
-			{
-				_MouseAxisSlots[index].Position = old._MouseAxisSlots[at].Position;
+				MoveMouseStick(stick, position);
 			}
 		}
 	}

@@ -446,24 +446,33 @@ public sealed class ProfileTelemetryTests
 			"""));
 		var messages = new Messages();
 		using var reporter = rig.Profile.ReportTo(messages.Add);
-		rig.Stick.SetAxisValue(Axis.Z, -1);
 		reporter.Watch(Watch("relative"));
 
-		var outputs = new HashSet<(double Increase, double Decrease)>();
-		for (var frame = 0; frame < 200; frame++)
+		(double Raw, double Increase, double Decrease)? last = null;
+		var isSent = false;
+		var end = System.Diagnostics.Stopwatch.StartNew();
+		// On a busy PC, the reporter's thread can sleep through a whole movement, so there is always another one.
+		for (var frame = 0; !isSent && end.Elapsed < _Patience; frame++)
 		{
+			if (frame % 200 == 0)
+			{
+				rig.Stick.SetAxisValue(Axis.Z, frame % 400 == 0 ? -1 : 1);
+			}
+
 			rig.Step();
 			Thread.Sleep(1);
+			while (messages.Count > 0)
+			{
+				var route = messages.Next().GetProperty("routes")[0];
+				var parts = route.GetProperty("parts");
+				Assert.Equal(["increase", "decrease"], parts.EnumerateArray().Select(static part => part.GetProperty("target").GetString()));
+				var now = (route.GetProperty("raw").GetDouble(), parts[0].GetProperty("output").GetDouble(), Decrease: parts[1].GetProperty("output").GetDouble());
+				isSent |= last is { } before && before != now && before == now with { Decrease = before.Decrease };
+				last = now;
+			}
 		}
 
-		while (messages.Count > 0)
-		{
-			var parts = messages.Next().GetProperty("routes")[0].GetProperty("parts");
-			Assert.Equal(["increase", "decrease"], parts.EnumerateArray().Select(static part => part.GetProperty("target").GetString()));
-			outputs.Add((parts[0].GetProperty("output").GetDouble(), parts[1].GetProperty("output").GetDouble()));
-		}
-
-		Assert.Contains(outputs, one => outputs.Any(other => one.Increase == other.Increase && one.Decrease != other.Decrease));
+		Assert.True(isSent, $"The last values were {last}.");
 	}
 
 	[Fact]

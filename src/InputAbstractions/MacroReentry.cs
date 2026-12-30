@@ -3,7 +3,8 @@ namespace SharpSticks.InputAbstractions;
 public enum MacroReentry
 {
 	/// <summary>Default. Trigger events while a macro is already running are
-	/// enqueued and replayed in order.</summary>
+	/// enqueued and replayed in order, up to
+	/// <see cref="ButtonMacroRoute.MaxWaitingPresses"/> presses.</summary>
 	QueueUntilDone,
 
 	/// <summary>Trigger events while a macro is already running are dropped.</summary>

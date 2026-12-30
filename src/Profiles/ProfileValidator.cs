@@ -455,8 +455,10 @@ public static partial class ProfileValidator
 			}
 		}
 
-		private LayerDto? FindLayer(string? id) =>
-			_Layers.FirstOrDefault(layer => ProfileIds.Comparer.Equals(layer.Id, id));
+		/// <summary>The place of each mode in <see cref="_Layers"/>. Of two with the same id it is the first one.</summary>
+		private Dictionary<string, int>? _LayerPlaces;
+
+		private LayerDto? FindLayer(string? id) => ModeOf(id) is >= 0 and var place ? _Layers[place] : null;
 
 		private bool IsInBaseCycle(LayerDto layer)
 		{
@@ -770,10 +772,6 @@ public static partial class ProfileValidator
 					if (mouse.Recenter is { } recenter)
 					{
 						CheckSource(recenter, $"{path}.recenter");
-						if (recenter is ComputedButtonSourceDto)
-						{
-							Error("computed.recenter", $"{path}.recenter", "A computed button can't recenter the mouse. Use the button itself.");
-						}
 					}
 
 					break;

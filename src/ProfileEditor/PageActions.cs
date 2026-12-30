@@ -80,10 +80,16 @@ public static class PageActions
 				break;
 			case "SELECT":
 				name ??= Label(control);
-				var choices = why is null ? Choices(control) : [];
+				var choices = why is null ? Choices(control, "option") : [];
 				if (choices.Count is 0 or > ActionNames.MaxChoices)
 				{
 					yield return Item(ActionNames.Choose(name), Focus);
+					// Of a long list, those with a name of their own, if they are few.
+					choices = why is null ? Choices(control, "option[data-action]") : [];
+				}
+
+				if (choices.Count > ActionNames.MaxChoices)
+				{
 					break;
 				}
 
@@ -233,10 +239,10 @@ public static class PageActions
 	}
 
 	/// <summary>All but the one that is chosen.</summary>
-	private static List<(string Text, string? Name, string Value)> Choices(IJSInProcessObjectReference select)
+	private static List<(string Text, string? Name, string Value)> Choices(IJSInProcessObjectReference select, string which)
 	{
 		var choices = new List<(string, string?, string)>();
-		using var options = select.GetValue<IJSInProcessObjectReference>("options");
+		using var options = select.Invoke<IJSInProcessObjectReference>("querySelectorAll", which);
 		var count = options.GetValue<int>("length");
 		if (count > ActionNames.MaxChoices + 1)
 		{

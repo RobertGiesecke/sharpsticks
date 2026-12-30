@@ -56,7 +56,11 @@ public sealed record RouteStatus
 /// </summary>
 public sealed record LayerReport
 {
-	private sealed record Part(RouteStatus Status, object? Source, object? Target, bool IsExclusive);
+	private sealed record Part(RouteStatus Status, object? Source, object? Target, bool IsExclusive)
+	{
+		/// <summary>A zone without an output is no route in the runtime, so it hides none.</summary>
+		public bool SendsNothing => Status.Zone is { Target: null };
+	}
 
 	/// <summary>The layer itself first, the main layer last.</summary>
 	public required ImmutableArray<LayerDto> Ancestry { get; init; }
@@ -91,7 +95,7 @@ public sealed record LayerReport
 	/// <summary>One layer of the ancestry with its own routes.</summary>
 	private sealed record Level(LayerDto Layer, int Distance, ImmutableArray<RouteDto> Routes, ImmutableArray<Part> Parts, Keys Keys)
 	{
-		public bool TakesOut => Layer.Blocks.OrEmpty().Length > 0 || Routes.Any(static route => route.Replaces is not null);
+		public bool TakesOut => Layer.Blocks.OrEmpty().Length > 0 || Routes.Any(static route => route.Replaces is not null && !route.SendsNothing());
 	}
 
 	/// <summary>
@@ -109,7 +113,7 @@ public sealed record LayerReport
 		Part[] inherited = [..bases.SelectMany(static other => other.Parts)];
 		foreach (var (part, status) in inherited.Zip(statuses))
 		{
-			if (!status.IsActive || !takenOut.Of(part).Any())
+			if (!status.IsActive || part.SendsNothing || !takenOut.Of(part).Any())
 			{
 				continue;
 			}
@@ -175,7 +179,7 @@ public sealed record LayerReport
 				}
 			}
 
-			foreach (var part in working)
+			foreach (var part in working.Where(static part => !part.SendsNothing))
 			{
 				if ((level.Layer.HideSameSource ?? true) && part.Status.Route.Replaces is null)
 				{
@@ -207,7 +211,7 @@ public sealed record LayerReport
 
 		public void Add(Level level)
 		{
-			foreach (var route in level.Routes)
+			foreach (var route in level.Routes.Where(static route => !route.SendsNothing()))
 			{
 				foreach (var id in route.Replaces.OrEmpty())
 				{

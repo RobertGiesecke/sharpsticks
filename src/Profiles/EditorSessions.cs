@@ -30,7 +30,16 @@ public sealed class EditorSessions
 {
 	private readonly List<EditorSession> _Open = [];
 	private readonly Dictionary<string, long> _Serials = new(ProfileIds.Comparer);
+
+	/// <summary>
+	/// They begin with the time, so that they are higher than all that this app gave before it was started again: a page that
+	/// stayed open takes only a higher one for news.
+	/// </summary>
+	private readonly long _FirstSerial;
 	private long _LastSerial;
+
+	public EditorSessions() => _FirstSerial = _LastSerial = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+
 	private int _LastNumber;
 
 	internal Lock Gate { get; } = new();
@@ -39,7 +48,8 @@ public sealed class EditorSessions
 	internal IProfilePrograms? Programs { get; set; }
 
 	/// <summary>
-	/// The file of this profile is another one without an Apply: another program has changed it, or edits were saved.
+	/// The file of this profile is another one without an Apply: another program has changed it, or edits were saved. Or a
+	/// script was imported again on a branch that doesn't run.
 	/// Raised on any thread, and must not take long.
 	/// </summary>
 	public event Action<string>? FileChanged;
@@ -147,7 +157,7 @@ public sealed class EditorSessions
 	}
 
 	/// <summary>Which state of a branch this is. It grows with every change of the stored text or the draft.</summary>
-	internal long Serial(string key) => _Serials.GetValueOrDefault(key);
+	internal long Serial(string key) => _Serials.GetValueOrDefault(key, _FirstSerial);
 
 	/// <summary>The branch was changed. Under the gate.</summary>
 	internal long Count(string key) => _Serials[key] = ++_LastSerial;

@@ -175,7 +175,13 @@ public sealed class LiveValues : IDisposable
 	/// <summary>Followed by the parts that show the running mode instead of a route. No route has this id.</summary>
 	internal const string ModeKey = "\0mode";
 
+	/// <summary>Followed by the parts that say why there are no values. No route has this id.</summary>
+	internal const string TroubleKey = "\0trouble";
+
 	private const int MaxHz = 60;
+
+	// Most of what is in the way at first is over by then, such as the start of the process.
+	private static readonly TimeSpan TroublePatience = TimeSpan.FromSeconds(2);
 
 	// Scrolling asks at most this often.
 	private static readonly TimeSpan Pause = TimeSpan.FromMilliseconds(80);
@@ -192,13 +198,14 @@ public sealed class LiveValues : IDisposable
 	private readonly List<LivePart> _ToDraw = [];
 
 	private HashSet<string> _Subscribed = [];
-	private (string ProfileId, int Revision)? _SubscribedTo;
-	private (string? RouteId, int Revision) _Shown;
+	private (string ProfileId, string? Branch, int Revision)? _SubscribedTo;
+	private (string? RouteId, int Revision, bool IsOtherBranch) _Shown;
 	private ProfileDocument? _ShownApplied;
 
 	// The state before the one that is stored now, while the watcher still gives the values of that one.
 	private (int Revision, ProfileDocument Document)? _Old;
 	private bool _HasNewSource;
+	private int _SeenCount;
 	private bool _HasOldControls;
 	private int _ControlLists;
 	private bool _HasControls;
@@ -216,13 +223,30 @@ public sealed class LiveValues : IDisposable
 	private bool _IsBusy;
 	private bool _IsOver;
 
-	public LiveValues(HostConnection host)
+	/// <summary>Something isn't said before it has lasted for a while.</summary>
+	private sealed class Trouble
+	{
+		public bool IsShown { get; set; }
+	}
+
+	private readonly TimeProvider _Clock;
+	private WatchObstacle? _Obstacle;
+	private bool _IsUnavailable;
+
+	/// <summary>Null while nothing is in the way, as far as the page knows.</summary>
+	private Trouble? _Trouble;
+
+	/// <summary>By the id of the device: those that are connected and can't be read.</summary>
+	private readonly Dictionary<string, Trouble> _Unreadable = new(ProfileIds.Comparer);
+
+	public LiveValues(HostConnection host, TimeProvider clock)
 	{
 		_Host = host;
+		_Clock = clock;
 		_Listeners =
 		[
 			host.On("telemetry", OnTelemetry), host.On("controls", OnControls), host.On("layer.changed", OnLayerChanged),
-			host.On("events.dropped", OnDropped),
+			host.On("events.dropped", OnDropped), host.On("telemetry.state", OnState),
 		];
 		host.LostChanged += OnLostChanged;
 	}
@@ -233,6 +257,7 @@ public sealed class LiveValues : IDisposable
 		(_SubscribedTo, _Subscribed, _HasControls) = (null, [], false);
 		if (_Host.IsLost)
 		{
+			SetObstacle(null);
 			Forget();
 		}
 		else
@@ -243,6 +268,157 @@ public sealed class LiveValues : IDisposable
 
 	/// <summary>The app that the values come from.</summary>
 	public HostConnection Host => _Host;
+
+	/// <summary>Why the app has no values of a profile that doesn't run. Null for the first moment.</summary>
+	public WatchObstacle? Obstacle => _Trouble is { IsShown: true } ? _Obstacle : null;
+
+	/// <summary>The app that the page belongs to has no values at all.</summary>
+	public bool IsUnavailable => _IsUnavailable && _Trouble is { IsShown: true };
+
+	/// <summary>Whether a device can't be read although it is connected. False for the first moment.</summary>
+	/// <param name="device">Its id in the profile.</param>
+	public bool IsUnreadable(string device) => _Unreadable.GetValueOrDefault(device) is { IsShown: true };
+
+	/// <summary>The app tries again to read the devices, see <see cref="RetryAsync"/>.</summary>
+	public bool IsRetrying { get; private set; }
+
+	/// <summary>For when the process that reads the devices has failed. If it does again, <see cref="Obstacle"/> says why.</summary>
+	public async Task RetryAsync()
+	{
+		if (IsRetrying || Work is not { } work)
+		{
+			return;
+		}
+
+		IsRetrying = true;
+		Collect(TroubleKey);
+		Draw();
+		try
+		{
+			await _Host.AskAsync("telemetry.retry", json => WriteWatched(json, work));
+		}
+		catch (HostException)
+		{
+			IsRetrying = false;
+			Collect(TroubleKey);
+			Draw();
+		}
+	}
+
+	/// <summary>The user is at this window. If others have more profiles open than can be watched, this one is watched now.</summary>
+	public void ComeBack()
+	{
+		if (_Obstacle is { Kind: WatchObstacleKind.Limit })
+		{
+			_SubscribedTo = null;
+			SubscribeSoon();
+		}
+	}
+
+	private string? Branch => _Shown.IsOtherBranch ? Work?.Branch : null;
+
+	private void WriteWatched(Utf8JsonWriter json, Workspace work)
+	{
+		json.WriteString("profile", work.ProfileId);
+		if (Branch is { } branch)
+		{
+			json.WriteString("branch", branch);
+		}
+	}
+
+	private void OnState(JsonElement message)
+	{
+		var branch = message.TryGetProperty("branch"u8, out var named) ? named.GetString() : null;
+		if (Work is not { } work || !ProfileIds.Comparer.Equals(message.GetProperty("profile"u8).GetString(), work.ProfileId) || branch != Branch)
+		{
+			return;
+		}
+
+		var obstacle = WatchObstacle.Read(message);
+		if (obstacle is not null)
+		{
+			// Nobody keeps the last values up to date.
+			_Old = null;
+			Forget();
+		}
+
+		SetObstacle(obstacle, obstacle is null || message.TryGetProperty("retried"u8, out _));
+	}
+
+	/// <param name="obstacle">Null if there is none anymore.</param>
+	/// <param name="isOutcome">Whether it can be what came of <see cref="RetryAsync"/>. A new subscription is told the known reason once more, also in the middle of that.</param>
+	private void SetObstacle(WatchObstacle? obstacle, bool isOutcome = true)
+	{
+		if (_Obstacle == obstacle && !(IsRetrying && isOutcome))
+		{
+			return;
+		}
+
+		(_Obstacle, IsRetrying) = (obstacle, false);
+		// Another reason than before is said at once.
+		if (obstacle is null && !_IsUnavailable)
+		{
+			_Trouble = null;
+		}
+		else if (_Trouble is null)
+		{
+			_ = ShowLaterAsync(_Trouble = new(), TroubleKey);
+		}
+
+		Collect(TroubleKey);
+		Draw();
+	}
+
+	private async Task ShowLaterAsync(Trouble trouble, string key)
+	{
+		await Task.Delay(TroublePatience, _Clock);
+		trouble.IsShown = true;
+		Collect(key);
+		TellUnreadable();
+		Draw();
+	}
+
+	/// <summary>The status of a device says it too, wherever that is shown.</summary>
+	private void TellUnreadable()
+	{
+		if (Work is { } work)
+		{
+			DevicesView.Of(work).SetUnreadable(_Unreadable.Where(static device => device.Value.IsShown).Select(static device => device.Key));
+		}
+	}
+
+	/// <summary>Finds the devices that are connected and that the process can't read all the same.</summary>
+	private void LookForUnreadable()
+	{
+		if (Work is not { } work)
+		{
+			return;
+		}
+
+		foreach (var device in Controls.DeviceIds)
+		{
+			var isUnreadable = Controls.IsAvailable(device) == false && DevicesView.Of(work).StateOf(device) == DeviceState.Connected;
+			if (isUnreadable == _Unreadable.ContainsKey(device))
+			{
+				continue;
+			}
+
+			var key = ControlsModel.DeviceGroup(device);
+			if (isUnreadable)
+			{
+				var trouble = _Unreadable[device] = new();
+				_ = ShowLaterAsync(trouble, key);
+			}
+			else
+			{
+				_Unreadable.Remove(device);
+			}
+
+			Collect(key);
+		}
+
+		TellUnreadable();
+	}
 
 	/// <summary>"Tune while running", for this connection.</summary>
 	public LiveTuning Tuning => field ??= new(_Host);
@@ -299,6 +475,9 @@ public sealed class LiveValues : IDisposable
 	/// </summary>
 	public ProfileDocument? Source => _Old?.Document ?? Work?.Applied;
 
+	/// <summary>It is known of another axis where it was when it was read first, see <see cref="LiveControls.SeenAtRest(string)"/>.</summary>
+	public event Action? RestSeen;
+
 	/// <summary><see cref="Source"/> is another one without a change of the profile.</summary>
 	public event Action? SourceChanged;
 
@@ -317,10 +496,13 @@ public sealed class LiveValues : IDisposable
 	public LiveSample? Of(string? routeId) => routeId is null ? null : _Samples.GetValueOrDefault(routeId);
 
 	/// <summary>Called each time the page is drawn.</summary>
-	public void Show(Workspace work, bool isRunning)
+	/// <param name="work">What it shows.</param>
+	/// <param name="isRunning">Whether that runs.</param>
+	/// <param name="isOtherBranch">Whether it is a branch that doesn't run even if the profile does.</param>
+	public void Show(Workspace work, bool isRunning, bool isOtherBranch = false)
 	{
 		SetMissing(work);
-		var shown = (work.RouteId, work.Revision);
+		var shown = (work.RouteId, Revision: isOtherBranch ? 0 : work.Revision, isOtherBranch);
 		var isOther = !ReferenceEquals(work, Work) || shown.Revision != _Shown.Revision;
 		if (!isOther && shown == _Shown && isRunning == _WasRunning)
 		{
@@ -329,10 +511,15 @@ public sealed class LiveValues : IDisposable
 
 		// Values of another profile or revision, or of one that has stopped, are not true any more.
 		var hasStopped = _WasRunning && !isRunning;
+		if (!ReferenceEquals(work, Work) || isRunning || isOtherBranch != _Shown.IsOtherBranch)
+		{
+			SetObstacle(null);
+		}
+
 		var isOtherProfile = !ReferenceEquals(work, Work);
 		// Edits of a profile that doesn't run are saved all the time, and the watcher goes on in between. A branch that
-		// isn't the profile has no revision, and nothing watches it.
-		var goesOn = isOther && !isOtherProfile && !isRunning && !hasStopped && IsWatch && work.Revision > 0;
+		// isn't the profile has no revision, and another watcher.
+		var goesOn = isOther && !isOtherProfile && !isRunning && !hasStopped && IsWatch && shown.Revision > 0 && !_Shown.IsOtherBranch;
 		var isStale = (isOther || hasStopped) && !goesOn;
 		if (goesOn && _Old is null)
 		{
@@ -345,6 +532,13 @@ public sealed class LiveValues : IDisposable
 		}
 
 		_ShownApplied = work.Applied;
+		if (isOtherProfile)
+		{
+			// What is known belongs to the old one, which can be shown again later.
+			_Unreadable.Clear();
+			TellUnreadable();
+		}
+
 		(Work, _Shown, _WasRunning) = (work, shown, isRunning);
 		if (hasStopped)
 		{
@@ -391,6 +585,7 @@ public sealed class LiveValues : IDisposable
 			SubscribeSoon();
 		}
 
+		LookForUnreadable();
 		Draw();
 	}
 
@@ -398,6 +593,7 @@ public sealed class LiveValues : IDisposable
 	{
 		_Samples.Clear();
 		Controls.Reset(Collect);
+		LookForUnreadable();
 		IsWatch = false;
 		SetMode(null);
 		foreach (var id in _Parts.Keys)
@@ -411,7 +607,7 @@ public sealed class LiveValues : IDisposable
 	/// <summary>The watcher may not get to the new state at all, for example if that needs a device that isn't connected.</summary>
 	private async void ForgetOldLater(int revision)
 	{
-		await Task.Delay(OldPatience);
+		await Task.Delay(OldPatience, _Clock);
 		if (_IsOver || _Old?.Revision != revision)
 		{
 			return;
@@ -466,7 +662,7 @@ public sealed class LiveValues : IDisposable
 		{
 			while (_IsDue && !_IsOver)
 			{
-				await Task.Delay(Pause);
+				await Task.Delay(Pause, _Clock);
 				_IsDue = false;
 				if (!_IsOver)
 				{
@@ -510,7 +706,7 @@ public sealed class LiveValues : IDisposable
 			wanted.Add(any.Id);
 		}
 
-		var target = (work.ProfileId, work.Revision);
+		var target = (work.ProfileId, Branch, _Shown.Revision);
 		var controls = _ControlLists > 0;
 		if (_SubscribedTo == target && _HasControls == controls && _Subscribed.SetEquals(wanted))
 		{
@@ -537,7 +733,7 @@ public sealed class LiveValues : IDisposable
 		{
 			await _Host.AskAsync("telemetry.subscribe", json =>
 			{
-				json.WriteString("profile", work.ProfileId);
+				WriteWatched(json, work);
 				json.WriteStartArray("routes");
 				foreach (var id in wanted)
 				{
@@ -552,7 +748,11 @@ public sealed class LiveValues : IDisposable
 		catch (HostException exception)
 		{
 			// Without live values the page works with the simulated input. That is no problem to report.
-			_IsOver |= exception.Code == "telemetry.unavailable";
+			if (exception.Code == "telemetry.unavailable")
+			{
+				_IsOver = _IsUnavailable = true;
+				_ = ShowLaterAsync(_Trouble = new(), TroubleKey);
+			}
 		}
 	}
 
@@ -563,12 +763,13 @@ public sealed class LiveValues : IDisposable
 		// After a stop, only a watcher still sends something true.
 		var isWatch = IsFromWatch(message);
 		if (_IsStopped && !isWatch || Work is null || !message.TryGetProperty("revision", out var revision) || !revision.TryGetInt32(out var number)
-		    || number != Work.Revision && number != _Old?.Revision)
+		    || number != _Shown.Revision && number != _Old?.Revision)
 		{
 			return false;
 		}
 
-		if (_Old is not null && number == Work.Revision)
+		SetObstacle(null);
+		if (_Old is not null && number == _Shown.Revision)
 		{
 			// Its first message has all routes. What isn't in there has no values anymore.
 			foreach (var id in _Samples.Keys)
@@ -615,6 +816,7 @@ public sealed class LiveValues : IDisposable
 		_AwaitsAllControls = false;
 		var version = Controls.Version;
 		var isOther = Controls.Read(message, Collect);
+		LookForUnreadable();
 		Draw();
 		TellSource();
 		if (isOther || version != Controls.Version)
@@ -688,6 +890,12 @@ public sealed class LiveValues : IDisposable
 		{
 			_HasNewSource = false;
 			SourceChanged?.Invoke();
+		}
+
+		if (_SeenCount != Controls.SeenCount)
+		{
+			_SeenCount = Controls.SeenCount;
+			RestSeen?.Invoke();
 		}
 	}
 
@@ -791,6 +999,11 @@ public abstract class LivePart : ComponentBase, IDisposable
 	/// <summary>Works out what to show.</summary>
 	/// <returns>False if that looks as before.</returns>
 	protected virtual bool Update() => true;
+
+	/// <summary>How far an axis is from where it rests, see <see cref="PictureZoneView.Level"/>. 0 without a value.</summary>
+	protected double AwayFromRest(DeviceAxisSourceDto axis) => Values is { Work: { } work, Controls: var controls } && controls.Of(axis) is { } value
+		? PictureZoneView.Level(value, DetailsInput.Rest(work.Document, axis, work.Kinds, controls.SeenAtRest(LiveControls.KeyOf(axis))))
+		: 0.0;
 
 	/// <summary>Whether to show a button as pressed: for a moment longer than it is, if the press was very short.</summary>
 	protected bool ShowsPress(bool isPressed)

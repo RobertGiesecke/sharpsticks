@@ -50,7 +50,7 @@ internal sealed partial class ScriptImporter(IScriptProcessRunner processes, Scr
 			return await BuildAndExportAsync().ConfigureAwait(false);
 		}
 
-		updater.Apply(path, update);
+		await updater.ApplyAsync(path, update, cancellation).ConfigureAwait(false);
 
 		// The page takes the first line as the sign that the script has been changed, for when the user cancels.
 		progress(IScriptImporter.Building, $"The script uses SharpSticks {update} now.");
@@ -62,13 +62,13 @@ internal sealed partial class ScriptImporter(IScriptProcessRunner processes, Scr
 		{
 			// It stays updated: the next try may only need a package that can't be downloaded right now.
 			throw Failure(exception.Problems is [var first, ..] ? first.Code : "script.export",
-				$"{exception.Message}\n\n{Path.GetFileName(path)} was changed to SharpSticks {update} before this. To undo that, delete its new #:package lines and remove the // in front of the old lines.");
+				$"{exception.Message}\n\n{Path.GetFileName(path)} was changed to SharpSticks {update} before this. To undo that, delete its new #: lines and remove the // in front of the old lines.");
 		}
 
 		async Task<string> BuildAndExportAsync()
 		{
 			var built = await BuildAsync(dotnet, path, update is not null, BuildLines(progress), cancellation).ConfigureAwait(false);
-			CheckLibrary(built, path);
+			await CheckLibraryAsync(built, path, cancellation).ConfigureAwait(false);
 			progress(IScriptImporter.Exporting, null);
 			return await RunExportAsync(dotnet, path, built, cancellation).ConfigureAwait(false);
 		}
@@ -279,8 +279,8 @@ internal sealed partial class ScriptImporter(IScriptProcessRunner processes, Scr
 	private static partial Regex ProjectSuffix();
 
 	/// <summary>Refuses a library without the export: it would ignore the word and start the profile.</summary>
-	/// <exception cref="OldScriptException">As above, and a version is installed that has it.</exception>
-	private void CheckLibrary(BuiltScript built, string path)
+	/// <exception cref="OldScriptException">As above, and there is a version that has it.</exception>
+	private async Task CheckLibraryAsync(BuiltScript built, string path, CancellationToken cancellation)
 	{
 		string? version;
 		try
@@ -304,19 +304,19 @@ internal sealed partial class ScriptImporter(IScriptProcessRunner processes, Scr
 			var message = IsProject(built.AssetsFile)
 				? $"The script uses the library’s source through a #:project line, and that source can’t export a setup yet. It would start the profile instead, so it was not run. Replace the #:project line by a #:package line with a version that can export, or update that source."
 				: $"The script uses {Library} {version}, which can’t export a setup yet. It would start the profile instead, so it was not run. Use a newer version in the script.";
-			throw OldLibrary(path, message);
+			throw await OldLibraryAsync(path, message, cancellation).ConfigureAwait(false);
 		}
 	}
 
-	private ProfileException OldLibrary(string path, string message)
+	private async Task<ProfileException> OldLibraryAsync(string path, string message, CancellationToken cancellation)
 	{
 		const string code = "script.library-old";
 		try
 		{
-			var update = updater.Find(path, out var isMissing);
-			return update is not null
+			var found = await updater.FindAsync(path, cancellation).ConfigureAwait(false);
+			return found.Update is { } update
 				? new OldScriptException(Failure(code, message).Problems[0], update)
-				: Failure(code, isMissing ? message + " No version that can export a setup is installed on this PC." : message);
+				: Failure(code, found.Missing is { } missing ? $"{message} {missing}" : message);
 		}
 		catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
 		{

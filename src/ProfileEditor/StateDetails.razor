@@ -27,7 +27,7 @@
 			@attributes="@(Cards?.On("state-name", Line.End, CardOn.Text))"
 			@bind:get="Line.End.Name" @bind:set="Rename"/></label>
 	}
-	<ControlUses Work="Work" Uses="uses" OnShowRoute="OnShowRoute" OnGo="OnGo"/>
+	<ControlUses Work="Work" Uses="uses" Nothing="@ZoneLinks.NotUsed(Work.Document, id)" OnShowRoute="OnShowRoute" OnGo="OnGo"/>
 	@if (wait is not null)
 	{
 		<div class="wait" id="state-waits" role="status" data-device="@wait.Alias">
@@ -69,6 +69,13 @@
 				<DetailsNumber Id="@Field(id, Setting.Margin)" Action="Edit the margin of the zone of the state" Label="Margin" Tip="How far past an edge the axis must go before the state changes back. Keeps it from flickering." Value="States.Number(state, Setting.Margin)"
 				               Usual="AxisZoneState.DefaultMargin" Step="0.01" Min="0" OnDone="Work.EndStep" OnChange="SetMargin"/>
 			</div>
+			@if (ZoneLinks.Routes(Work, id) is { Count: > 0 } sharing)
+			{
+				<div class="state-shared" id="state-shared">
+					<span class="d">Edges shared with</span>
+					<ControlUses Work="Work" Uses="sharing" Prefix="state-shares" Tip="Moving an edge here moves it there too." OnShowRoute="OnShowRoute" OnGo="OnGo"/>
+				</div>
+			}
 			break;
 		case BuiltInSources.Program:
 			<label><span class="d">Program</span><input class="f" id="@Field(id, Setting.Program)" placeholder="Game.exe" title="File name only. Upper and lower case are equal, and .exe can be left out." autocomplete="off" spellcheck="false" data-action="Edit the program of the state"

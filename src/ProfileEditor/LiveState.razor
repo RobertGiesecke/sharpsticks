@@ -61,7 +61,7 @@ else if (_Now is { } now)
 	}
 
 	// A device reports its travel from -1 to 1, a computed axis its own value.
-	private static double Position(double value, ControlSpot axis, AxisSourceDto reading) =>
+	internal static double Position(double value, ControlSpot axis, AxisSourceDto reading) =>
 		AxisMath.Normalize(ComputedInputs.IsGroup(axis.Group) && reading is DeviceAxisSourceDto { Mode: AxisMode.Unsigned } ? value * 2.0 - 1.0 : value, reading);
 
 	private static string F(double value) => value.ToString("0.##", CultureInfo.InvariantCulture);

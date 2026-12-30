@@ -1,4 +1,6 @@
 @* The details of the package selected in the Profile tab, at the right of the page, with everything that can be done with it. *@
+@using Microsoft.JSInterop
+@inject IJSRuntime Js
 <div class="ext-details" id="extension-details" data-about="@Row.Id" data-why="something else is being done">
 	<div class="ext-title">@Row.Id</div>
 	@if (Row is { IsOther: false, Script.State: ScriptState.Changed })
@@ -37,20 +39,46 @@
 		}
 	</div>
 	<div class="ext-facts">
-		<div><span class="d">Version</span><span id="ext-version">@Row.VersionText</span></div>
-		@if (!Row.IsOther && Row.Newest is { } newest && newest != Row.Version)
+		@if (Row.IsOther)
 		{
-			<div><span class="d">Newest</span><span>@newest@(When(newest) is { } built ? $", {built}" : null)</span></div>
+			<div><span class="d">Version</span><span>@Row.VersionText</span></div>
+			<div><span class="d">For</span><span>@Row.ScopeText</span></div>
 		}
-		<div><span class="d">For</span><span>@Row.ScopeText</span></div>
+		else
+		{
+			var choices = ExtensionChoice.Of(Row, DateTime.Now);
+			<div>
+				<label class="d" for="ext-version">Version</label>
+				<select class="f" id="ext-version" @key="(Row.Id, _SelectKey)" data-action="the version of this extension" value="@ExtensionChoice.Chosen(Row)" disabled="@IsBusy" @onchange="ChooseVersion"
+				        title="@VersionTip">
+					@foreach (var choice in choices)
+					{
+						<option value="@choice.Value" @key="choice.Value" data-action="@(choices.Length <= ActionNames.MaxChoices || choice.IsAlwaysNamed ? choice.Action : null)">@choice.Text</option>
+					}
+				</select>
+			</div>
+			@* What the list doesn't say: with "Newest", the version until the reload. Otherwise the newest one. *@
+			@if (Row.Newest != Row.Version && (Row is { Follows: true, IsRestored: false } ? Row.Version : Row.Newest) is { } other)
+			{
+				<div><span class="d">@(other == Row.Version ? "In use" : "Newest")</span><span>@other@(When(other) is { } built ? $", {built}" : null)</span></div>
+			}
+			<div>
+				<label class="d" for="ext-for">For</label>
+				<select class="f" id="ext-for" @key="(Row.Id, _SelectKey, 1)" data-action="which profiles can use this extension" value="@(Row.IsGlobal ? Global : Own)" disabled="@IsBusy" @onchange="ChooseScope"
+				        title="@(Row.IsGlobal ? "All profiles can use it. With “This profile”, other profiles that use it now keep an entry of their own." : "Only this profile can use it. With “All profiles”, all of them can.")">
+					<option value="@Own" data-action="Use this extension only in this profile">This profile</option>
+					<option value="@Global" data-action="Use this extension in all profiles">All profiles</option>
+				</select>
+			</div>
+		}
 		<div><span class="d">From</span><span id="ext-from" title="@Row.Script?.Path">@Row.OriginDetails@(Row.Script is { State: ScriptState.Missing } ? ", which is gone. The package still works" : null)</span></div>
 		@if (Row.About is { Length: > 0 } says)
 		{
 			<div><span class="d">About</span><span>@says</span></div>
 		}
-		@if (Row.StateText.Length > 0)
+		@if (Row.StateDetails.Length > 0)
 		{
-			<div><span class="d">State</span><span class="@Row.StateTone">@Row.StateText</span></div>
+			<div><span class="d">State</span><span class="@Row.StateTone">@Row.StateDetails</span></div>
 		}
 	</div>
 	@if (Row is { NeedsPermission: true, IsOther: false })
@@ -67,42 +95,20 @@
 			}
 		</div>
 	}
-	<div class="ext-buttons">
-		@if (Row.Follows && Row.Version is { } used)
-		{
-			<button class="b" id="ext-pin" data-action="Pin this extension to its version" title="@($"Stay with {used}, also when there are newer ones.")" disabled="@IsBusy" @onclick="() => Ask(WhereToPin(null))">Pin</button>
-		}
-		@if (!Row.IsOther && !(Row.Versions.IsEmpty && Row.Online.IsEmpty))
-		{
-			<button class="b" id="ext-pin-to" data-action="Pin this extension to another version…" title="Choose the version to stay with." disabled="@IsBusy" @onclick="() => OnAsk.InvokeAsync(Versions())">Pin to…</button>
-		}
-		@if (Row is { HasSource: true, Follows: false, IsOther: false })
-		{
-			<button class="b" id="ext-follow" data-action="Follow the newest version of this extension" title="Go with every new build of the code, after a reload." disabled="@IsBusy" @onclick="() => List.FollowAsync(Row)">Follow newest</button>
-		}
-		@if (Row is { HasSource: true, IsOther: false })
-		{
-			<button class="b" id="ext-pack" data-action="Pack a release of this extension" title="@($"Make {Row.Id} {Row.ReleaseVersion} from the code as it is now. The version is in its project file.")" disabled="@IsBusy" @onclick="() => List.PackAsync(Row)">Pack a release</button>
-		}
-	</div>
-	<div class="ext-buttons">
-		@if (Row.IsGlobal)
-		{
-			<button class="b" id="ext-own" data-action="Use this extension only in this profile" title="Other profiles that use it now keep an entry of their own." disabled="@IsBusy" @onclick="() => List.SetScopeAsync(Row, isGlobal: false)">Only this profile</button>
-		}
-		else if (!Row.IsOther)
-		{
-			<button class="b" id="ext-global" data-action="Use this extension in all profiles" title="All profiles can use it then." disabled="@IsBusy" @onclick="() => List.SetScopeAsync(Row, isGlobal: true)">Make global</button>
-			@if (!Others.IsEmpty)
+	@if (!Row.IsOther)
+	{
+		<div class="ext-buttons">
+			@if (!Row.IsGlobal && !Others.IsEmpty)
 			{
 				<button class="b" id="ext-add-to" data-action="Add this extension to another profile…" title="Choose a profile that can use it too." disabled="@IsBusy" @onclick="() => OnAsk.InvokeAsync(OtherProfiles())">Add to another profile…</button>
 			}
-		}
-		@if (!Row.IsOther)
-		{
+			@if (Row.HasSource)
+			{
+				<button class="b" id="ext-pack" data-action="Pack a release of this extension" title="@($"Make {Row.Id} {Row.ReleaseVersion} from the code as it is now. The version is in its project file.")" disabled="@IsBusy" @onclick="() => List.PackAsync(Row)">Pack a release</button>
+			}
 			<button class="b" id="ext-remove" data-action="Remove this extension" title="@($"Take it out of the list{(Row.IsGlobal ? " of all profiles" : null)}. Possible while nothing uses it. Its code and its packages stay on this PC.")" disabled="@IsBusy" @onclick="() => List.RemoveAsync(Row)">Remove</button>
-		}
-	</div>
+		</div>
+	}
 	@if (List.Failure is { } failure && ProfileIds.Comparer.Equals(failure.Id, Row.Id))
 	{
 		<div class="ext-group" id="ext-failure">
@@ -147,6 +153,11 @@
 </div>
 
 @code {
+	private const string Own = "profile";
+	private const string Global = "global";
+
+	private int _SelectKey;
+	private string? _Focus;
 	[CascadingParameter] public AppCommands App { get; set; } = null!;
 	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
 	[Parameter, EditorRequired] public Extension Row { get; set; } = null!;
@@ -204,35 +215,63 @@
 		}
 	}
 
-	private PickerPage Versions() => new()
+	private string VersionTip => Row.HasSource ? "“Newest” goes with every new build of the code, after a reload. Any other choice stays with that version."
+		: Row is { IsRemote: true, Online.IsEmpty: true } ? "It stays with this version. “Look for an update” finds the other ones on nuget.org."
+		: "It stays with the chosen version, also when there are newer ones.";
+
+	private void ChooseVersion(ChangeEventArgs args)
 	{
-		Title = $"Which version of {Row.Id}?",
+		var version = (string)args.Value!;
+		if (version != ExtensionChoice.Newest && Row.IsGlobal)
+		{
+			// The question first: it gives the focus back to what has it when it opens.
+			_ = OnAsk.InvokeAsync(WhereToPin(version));
+			_SelectKey++;
+			return;
+		}
+
+		// It shows what is used, not what was clicked, until that is done.
+		_SelectKey++;
+		_ = DoAsync("ext-version", version == ExtensionChoice.Newest ? List.FollowAsync(Row) : List.PinAsync(Row, version));
+	}
+
+	private void ChooseScope(ChangeEventArgs args)
+	{
+		_SelectKey++;
+		_ = DoAsync("ext-for", List.SetScopeAsync(Row, isGlobal: (string?)args.Value == Global));
+	}
+
+	/// <summary>A list that is off for a moment loses the focus, and gets it back unless the user has gone on to something else.</summary>
+	private async Task DoAsync(string list, Task doing)
+	{
+		await doing;
+		_Focus = list;
+		StateHasChanged();
+	}
+
+	protected override void OnAfterRender(bool firstRender)
+	{
+		if (_Focus is { } list && !IsBusy)
+		{
+			_Focus = null;
+			if (ModeDom.HasNoFocus(Js))
+			{
+				ModeDom.Focus(Js, list);
+			}
+		}
+	}
+	/// <summary>A package of all profiles can be tried in another version on one branch only.</summary>
+	private PickerPage WhereToPin(string version) => new()
+	{
+		Title = $"Where to use {version}?",
 		Items =
 		[
-			..Row.Versions.Select(version => new PickerItem
-			{
-				Text = version.Version,
-				Sub = ProfileVersions.When(version.At.LocalDateTime, DateTime.Now) + (version.Version == Row.Version ? ", in use" : null),
-				Category = version.IsDebug ? "Debug" : "Release",
-				Choose = () => WhereToPin(version.Version),
-			}),
-			..Row.Online.Where(version => !Row.Versions.Any(known => ProfileIds.Comparer.Equals(known.Version, version))).Select(version => new PickerItem
-			{
-				Text = version, Sub = version == Row.Version ? "in use" : string.Empty, Category = "nuget.org", Choose = () => WhereToPin(version),
-			}),
+			new() { Text = "Only here", Sub = "this branch of this profile. The others go on as they are", Choose = () => Pin(version, isOnlyHere: true) },
+			new() { Text = "All profiles", Sub = "that have no entry of their own", Choose = () => Pin(version, isOnlyHere: false) },
 		],
 	};
 
-	/// <summary>A package of all profiles can be tried in another version on one branch only.</summary>
-	private PickerPage? WhereToPin(string? version) => !Row.IsGlobal ? Done(List.PinAsync(Row, version)) : new()
-	{
-		Title = $"Where to use {version ?? Row.Version}?",
-		Items =
-		[
-			new() { Text = "Only here", Sub = "this branch of this profile. The others go on as they are", Choose = () => Done(List.PinAsync(Row, version, isOnlyHere: true)) },
-			new() { Text = "All profiles", Sub = "that have no entry of their own", Choose = () => Done(List.PinAsync(Row, version)) },
-		],
-	};
+	private PickerPage? Pin(string version, bool isOnlyHere) => Done(DoAsync("ext-version", List.PinAsync(Row, version, isOnlyHere)));
 
 	private PickerPage OtherProfiles() => new()
 	{

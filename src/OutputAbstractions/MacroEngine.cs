@@ -413,10 +413,17 @@ internal sealed class MacroRouteState : IDisposable
 	public ButtonSourceSlot Source { get; }
 	public bool WasPressedLastFrame;
 
-	//TODO: With MacroReentry.QueueUntilDone, the default and the only one for layer hooks, every press and release
-	// that comes while a run waits is queued, also one with no actions. Nothing limits that, so past the rented
-	// size the queue grows inside a frame. The rule for it (drop, merge or a limit) is not decided.
-	public PooledQueue<TriggerKind> Pending { get; } = new(4);
+	/// <summary>
+	/// Presses and releases that wait for the steps to be through. Rented for as many as can wait, so it never grows
+	/// inside a frame: each press with its release, and the release of the press that runs.
+	/// </summary>
+	public PooledQueue<TriggerKind> Pending { get; } = new(2 * ButtonMacroRoute.MaxWaitingPresses + 1);
+
+	/// <summary>How many of <see cref="Pending"/> are presses.</summary>
+	private int _WaitingPresses;
+
+	/// <summary>The last press was dropped, so its release is none either.</summary>
+	private bool _DropsRelease;
 
 	/// <summary>How many output buttons its actions name.</summary>
 	public int MaxButtons { get; }
@@ -481,6 +488,22 @@ internal sealed class MacroRouteState : IDisposable
 		switch (Route?.Reentry ?? ButtonMacroRoute.DefaultReentry)
 		{
 			case MacroReentry.QueueUntilDone:
+				if (kind is TriggerKind.OnPress)
+				{
+					_DropsRelease = _WaitingPresses == ButtonMacroRoute.MaxWaitingPresses;
+					if (_DropsRelease)
+					{
+						return;
+					}
+
+					_WaitingPresses++;
+				}
+				else if (_DropsRelease)
+				{
+					_DropsRelease = false;
+					return;
+				}
+
 				Pending.Enqueue(kind);
 				return;
 			case MacroReentry.DropIfBusy:
@@ -508,6 +531,11 @@ internal sealed class MacroRouteState : IDisposable
 	{
 		while (Pending.TryDequeue(out var kind))
 		{
+			if (kind is TriggerKind.OnPress && _WaitingPresses > 0)
+			{
+				_WaitingPresses--;
+			}
+
 			var actions = kind is TriggerKind.OnPress ? _OnPress : _OnRelease;
 			if (actions.IsDefaultOrEmpty)
 			{
@@ -542,6 +570,8 @@ internal sealed class MacroRouteState : IDisposable
 			Running = null;
 		}
 		Pending.Clear();
+		_WaitingPresses = 0;
+		_DropsRelease = false;
 		_Engine.ReleaseAllForRoute(this);
 		WasPressedLastFrame = false;
 		NextDeadlineTicks = null;

@@ -17,6 +17,19 @@
 		<button class="b" id="devices-refresh" data-action="Refresh devices" data-about="" title="Look again for connected devices." @onclick="LoadAsync">Refresh</button>
 	}
 </div>
+@if (IsLibraryMissing)
+{
+	<div class="dv-missing" id="library-missing">
+		<span>The device library of this PC is missing, and with it the devices of this profile. Put @DeviceLibrary.FileName back into the folder of the profiles, or make a new library and say which device is which.</span>
+		<div class="dv-buttons">
+			<button class="b" id="library-make" data-action="Make a new device library" disabled="@_IsMaking" title="The new library is empty. The routes of this profile stay, and each device waits for you to assign it." @onclick="MakeLibraryAsync">Make a new library</button>
+		</div>
+		@if (_WhyNoLibrary is { } why)
+		{
+			<span class="bad" id="library-failure">@why</span>
+		}
+	</div>
+}
 @* The keys go to the outer element, which doesn't scroll. So the browser doesn't scroll on the arrow keys as well. *@
 <div class="ctl-keys" id="devices-list" tabindex="0" @ref="_List" @onkeydown="OnKey" aria-label="Devices. Type to filter, F2 to rename.">
 	@* So that each device shows when something on it moves. *@
@@ -32,7 +45,11 @@
 				        id="@(row == _Selected ? "device-selected" : null)" @onclick="() => _View.Select(row.Key)" @ondblclick="() => Open(row)">
 					<span class="small nm @row.Tone" title="@row.StatusTip">@row.Status</span>
 					<span class="nm"><CardText Of="new CardSubject.Device(row.Key)">@ControlsFilter.Marked(row.Name, line.NameHits)</CardText></span>
-					<span class="nm d" title="@row.Note">@ControlsFilter.Marked(row.Note, line.NoteHits)</span>
+					@* One text. In a narrow list, what only the profile has goes below the rest. *@
+					<span class="nm d dv-about" title="@row.Note"><span class="nm">@ControlsFilter.Marked(line.Product, line.NoteHits)</span>@if (row.Own.Length > 0)
+						{
+							<span class="dv-comma">, </span><span class="dv-own">@ControlsFilter.Marked(row.Own, line.OwnHits)</span>
+						}</span>
 					<span class="small right nm @(row.Lacks.IsEmpty ? "d" : "bad")">@row.Use@if (row.Section == DevicesSection.Inputs)
 						{
 							<LiveMoved Group="@ControlsModel.DeviceGroup(row.Id!)"/>
@@ -54,6 +71,13 @@
 @code {
 	private sealed record Line(DevicesRow Row, int[]? NameHits, int[]? NoteHits)
 	{
+		/// <summary>The note without <see cref="DevicesRow.Own"/>.</summary>
+		public string Product => Row.Own.Length == 0 ? Row.Note : Row.Note[..(OwnAt - 2)];
+
+		public int[]? OwnHits => NoteHits is null ? null : [..NoteHits.Where(at => at >= OwnAt).Select(at => at - OwnAt)];
+
+		private int OwnAt => Row.Note.Length - Row.Own.Length;
+
 		/// <summary>The width of what each column shows, see <see cref="TextWidth"/>.</summary>
 		public double[] Widths { get; } = [TextWidth.Of(Row.Status, TextWidth.Small), TextWidth.Of(Row.Name), TextWidth.Of(Row.Note), TextWidth.Of(Row.Use, TextWidth.Small)];
 
@@ -81,10 +105,41 @@
 	[Parameter] public EventCallback OnShowInputs { get; set; }
 	[Parameter] public EventCallback OnShowOutputs { get; set; }
 
+	/// <summary>There is a device library again.</summary>
+	[Parameter] public EventCallback OnLibraryMade { get; set; }
+
+	private bool _IsMaking;
+	private string? _WhyNoLibrary;
+
+	/// <summary>
+	/// Not for a shared file of before: a new library doesn't take its place. A profile that says nothing about its devices
+	/// has all of the file, and an empty one would be worse than none.
+	/// </summary>
+	private bool IsLibraryMissing => Host is not null && Work.Document is { DeviceFile: { } name, Devices: null, Followed.Own: not null }
+		&& string.Equals(name, DeviceLibrary.FileName, StringComparison.OrdinalIgnoreCase) && SharedDevices.Current.Find(name) is null or { IsGone: true };
+
+	private async Task MakeLibraryAsync()
+	{
+		_IsMaking = true;
+		try
+		{
+			_WhyNoLibrary = await LibraryEdits.MakeLibraryAsync(Host!);
+			if (_WhyNoLibrary is null)
+			{
+				await OnLibraryMade.InvokeAsync();
+			}
+		}
+		finally
+		{
+			_IsMaking = false;
+		}
+	}
+
 	private DevicesReport Report => _View.Report;
 
 	private string? StateText => Report switch
 	{
+		_ when IsLibraryMissing => null,
 		_ when Work.Document.DeviceFile is { } name && SharedDevices.Current.Find(name) is not { Document: not null } => SharedDevices.Current.Find(name) is { Failure: { } text }
 			? $"{name} can’t be read: {text}"
 			: $"{name} is missing. It has the devices of this profile. Put it back into the folder of the profiles.",
@@ -196,6 +251,9 @@
 	{
 		switch (row.Section)
 		{
+			case DevicesSection.Inputs when row.IsLost:
+				DevicesQuestions.AssignInput(Work, row);
+				break;
 			case DevicesSection.OtherInputs or DevicesSection.OtherOutputs:
 				DevicesQuestions.Add(Work, row);
 				break;
@@ -235,7 +293,7 @@
 			case "Enter" when _Lines.Count > 0:
 				await Open((_Lines.Find(line => line.Row == _Selected) ?? _Lines[0]).Row);
 				break;
-			case "F2" when _Selected?.Id is not null && !(_View.Model.IsReadOnly && _Selected.Section == DevicesSection.Inputs):
+			case "F2" when _Selected is { Id: not null, IsLost: false } && !(_View.Model.IsReadOnly && _Selected.Section == DevicesSection.Inputs):
 				ModeDom.Focus(Js, "device-name", select: true);
 				break;
 			case "Escape":

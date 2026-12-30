@@ -38,6 +38,7 @@
 .ss .use-line { max-width: 100%; }
 .ss .use-line > .q { text-align: left; padding: 0; overflow: hidden; text-overflow: ellipsis; }
 /* In a list the arrow only shows on the line that somebody is on, so that the list stays calm. */
+.ss .use-detail { flex: none; margin-left: 8px; }
 .ss .use-line > .go, .ss .problem-line > .go { opacity: 0; }
 .ss .use-line:hover > .go, .ss .use-line:focus-within > .go, .ss .problem-line:hover > .go, .ss .problem-line:focus-within > .go { opacity: 1; }
 .ss #lever-links > .b { flex: 1; }

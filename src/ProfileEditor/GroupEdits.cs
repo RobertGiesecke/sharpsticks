@@ -90,7 +90,7 @@ public static class GroupEdits
 		}
 
 		var unnamed = device with { Groups = device.Groups.SetItem(id, group with { Name = null }) };
-		return device with { Groups = device.Groups.SetItem(id, group with { Name = name ?? InputNames.NewName(unnamed, group.Kind) }) };
+		return device with { Groups = device.Groups.SetItem(id, group with { Name = name ?? InputNames.NewName(unnamed, group.Kind, InputNames.IsMainStick(group)) }) };
 	});
 
 	public static ProfileDocument SetShowAs(ProfileDocument document, string alias, string id, GroupShownAs showAs) => Change(document, alias, device =>
@@ -129,7 +129,10 @@ public static class GroupEdits
 			.Where(part => entry.Value.Parts?.GetValueOrDefault(part.Key) is not { } has || CanJoin(has))
 			.Select(part => ((string?)entry.Key, entry.Value.Kind, part)));
 		var other = Enum.GetValues<DeviceGroupKind>().SelectMany(kind => PartsOf(kind).Select(part => ((string?)null, kind, part)));
-		return [..own.Concat(other).Where(place => place.part.IsAxis == input.Axis is not null).OrderBy(static place => place.part.IsExtra)];
+		return [..own.Concat(other).Where(place => place.part.IsAxis == input.Axis is not null).OrderBy(static place => place.part.IsExtra || IsRare(place))];
+
+		// Hardly anybody begins a stick with its button.
+		static bool IsRare((string? Group, DeviceGroupKind Kind, GroupPart Part) place) => place is { Group: null, Kind: DeviceGroupKind.Thumbstick, Part.IsAxis: false };
 
 		// A button and a direction of a hat can be one part.
 		bool CanJoin(GroupPartDto part) => part is { Axis: null, Button: null } && input.Button is not null || part is { Axis: null, Hat: null } && input.Hat is not null;
@@ -207,6 +210,12 @@ public static class GroupEdits
 					device = SetHatName(device, hat, name);
 				}
 			}
+			else if (group.Kind == DeviceGroupKind.Thumbstick && HasAxis(group) && !HasAxis(before.Groups?.GetValueOrDefault(id)) && (Filled(group.Name) is not { } given || IsAutomatic(given)))
+			{
+				// Its first axis says which stick it is. After that, the name stays.
+				var unnamed = device with { Groups = device.Groups.SetItem(id, group with { Name = null }) };
+				device = device with { Groups = device.Groups.SetItem(id, group with { Name = InputNames.NewName(unnamed, group.Kind, InputNames.IsMainStick(group)) }) };
+			}
 			else if (was is not null && Filled(group.Name) is null)
 			{
 				device = device with { Groups = device.Groups.SetItem(id, group with { Name = InputNames.NewName(device, group.Kind) }) };
@@ -214,11 +223,17 @@ public static class GroupEdits
 		}
 
 		return device;
+
+		static bool HasAxis(DeviceGroupDto? group) => group?.Parts?.Values.Any(static part => part.Axis is not null) == true;
 	}
 
-	/// <summary>"Hat 2", as a new group is called. The number was only the next free one.</summary>
-	private static bool IsAutomatic(string name) =>
-		name.StartsWith("Hat ", StringComparison.Ordinal) && int.TryParse(name.AsSpan("Hat ".Length), NumberStyles.None, CultureInfo.InvariantCulture, out _);
+	/// <summary>"Hat 2" or "Thumbstick", as a new group is called. The number was only the next free one.</summary>
+	private static bool IsAutomatic(string name)
+	{
+		return name == "Thumbstick" || IsNumbered("Hat ") || IsNumbered("Thumbstick ");
+
+		bool IsNumbered(string word) => name.StartsWith(word, StringComparison.Ordinal) && int.TryParse(name.AsSpan(word.Length), NumberStyles.None, CultureInfo.InvariantCulture, out _);
+	}
 
 	private static DeviceDto SetHatName(DeviceDto device, int hat, string? name)
 	{

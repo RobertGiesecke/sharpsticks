@@ -19,10 +19,12 @@ public sealed record LoadedProfile
 
 	public string Name => string.IsNullOrWhiteSpace(Document.Name) ? Document.Id : Document.Name;
 
+	/// <param name="path">The profile's file.</param>
+	/// <param name="folder">Where its device file is. Null if it is beside the profile.</param>
 	/// <exception cref="ProfileException">A file can't be read.</exception>
-	public static LoadedProfile Load(string path)
+	public static LoadedProfile Load(string path, string? folder = null)
 	{
-		var folder = Path.GetDirectoryName(Path.GetFullPath(path))!;
+		folder ??= Path.GetDirectoryName(Path.GetFullPath(path))!;
 		return FromDocument(ProfileJson.Parse(ReadFile(path, string.Empty)), name =>
 			ProfileJson.ParseDevices(ReadFile(Path.Combine(folder, name), "deviceFile")));
 	}
