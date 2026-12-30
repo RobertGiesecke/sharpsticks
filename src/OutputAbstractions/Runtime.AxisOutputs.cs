@@ -34,7 +34,34 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 			}
 
 			var route = _AxisRoutes[outputs[i]];
+			if (route.OutputDevice.IsReleased)
+			{
+				// Somebody else has it while this runtime is paused. It gets its value when it is back.
+				continue;
+			}
+
 			route.OutputDevice.SetAxisValue(route.OutputAxis, position);
+		}
+	}
+
+	/// <summary>The axes of these devices that no route drives go to where the layer wants them.</summary>
+	/// <param name="devices">Which ones.</param>
+	/// <param name="isPaused">Leaves out those that have a value for a pause.</param>
+	private void RestAxisOutputs(PooledList<TOutputDevice> devices, bool isPaused)
+	{
+		var outputs = _LayerTable.AxisOutputs;
+		for (var i = 0; i < outputs.Length; i++)
+		{
+			if (isPaused && i < _WhilePaused.Length && _WhilePaused[i] is { IsKept: false })
+			{
+				continue;
+			}
+
+			var route = _AxisRoutes[outputs[i]];
+			if (_ActiveSelection.Outputs[i] is { Route: < 0, Rest.IsKept: false } state && devices.Contains(route.OutputDevice))
+			{
+				route.OutputDevice.SetAxisValue(route.OutputAxis, state.Rest.Position);
+			}
 		}
 	}
 }

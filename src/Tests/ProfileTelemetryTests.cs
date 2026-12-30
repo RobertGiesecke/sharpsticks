@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.IO.Pipes;
 using System.Text;
 using SharpSticks.App;
@@ -49,7 +50,7 @@ public sealed class ProfileTelemetryTests
 				Routes = compiled.Routes,
 			});
 			Compiled = compiled;
-			Profile = new(Runtime, null, compiled.Origins)
+			Profile = new(Runtime, null, compiled.Origins, ImmutableDictionary<int, string>.Empty.Add(0, "stick"))
 			{
 				OutputIds = profile.Document.Outputs!.ToImmutableDictionary(static output => output.Value.DeviceId, static output => output.Key),
 			};
@@ -124,6 +125,42 @@ public sealed class ProfileTelemetryTests
 		Assert.Equal(
 			"""{"route":"roll","active":true,"available":true,"raw":16384,"rawMin":-32767,"rawMax":32767,"normalized":0.5,"scaled":0.25,"modified":0.25,"output":0.25,"blend":null}""",
 			Assert.Single(message.GetProperty("routes").EnumerateArray()).GetRawText());
+	}
+
+	/// <summary>Each message costs the app the same, however short it is.</summary>
+	[Fact]
+	public void AnAxisThatMoves_IsOneMessage()
+	{
+		using var rig = new Rig(Json(AxisRoute()));
+		var messages = new BlockingCollection<byte[]>();
+		using var reporter = rig.Profile.ReportTo(message => messages.Add(message.ToArray()));
+		reporter.Watch(Watch("roll") with { Controls = true });
+		var layout = LiveLayout.Parse(0, Next()[LiveMessage.HeaderSize..])!;
+
+		foreach (var position in (ReadOnlySpan<double>)[0.5, 0.75, -0.25])
+		{
+			rig.Stick.SetAxisValue(Axis.X, position);
+			Assert.True(LiveRoutesReader.TryRead(layout, Next(), out var routes));
+			Assert.True(routes.MoveNext());
+			Assert.True(LiveControlsReader.TryRead(layout, routes.Rest, out var controls));
+			Assert.True(controls.MoveNext());
+			Assert.Equal(routes.Sample.Raw, (int)controls.Sample.Value);
+		}
+
+		byte[] Next()
+		{
+			var since = Stopwatch.StartNew();
+			while (since.Elapsed < _Patience)
+			{
+				rig.Step();
+				if (messages.TryTake(out var message, 5))
+				{
+					return message;
+				}
+			}
+
+			throw new TimeoutException();
+		}
 	}
 
 	/// <summary>What the lists of the editor show for a device that is pulled out: bars at rest, dots off, and no position that was read.</summary>
@@ -772,6 +809,29 @@ public sealed class ProfileTelemetryTests
 		using var _ = host.StopWhenAsked(stop);
 
 		Assert.True(stop.Token.WaitHandle.WaitOne(_Patience));
+	}
+
+	/// <summary>A frame hangs, so the profile can't stop, and the app that would end its process may be gone itself.</summary>
+	[Theory]
+	[InlineData("")]
+	[InlineData(RunnerMessage.StopCommand)]
+	public void AProcessThatDoesNotStop_EndsAnyway(string said)
+	{
+		using var ends = new ManualResetEventSlim();
+		using var stop = new CancellationTokenSource();
+		var wasAsked = false;
+		var host = new SupervisedRunnerHost(new StringReader(said), new MemoryStream())
+		{
+			EndAnywayAfter = TimeSpan.Zero,
+			EndAnyway = () =>
+			{
+				wasAsked = stop.IsCancellationRequested;
+				ends.Set();
+			},
+		};
+		using var _ = host.StopWhenAsked(stop);
+		Assert.True(ends.Wait(_Patience, TestContext.Current.CancellationToken));
+		Assert.True(wasAsked);
 	}
 
 	private sealed class NoProfiles : IProfileStore

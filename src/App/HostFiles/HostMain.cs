@@ -33,7 +33,7 @@ internal static class HostMain
 		switch (args)
 		{
 			case [HostRequest.ProxyVerb]:
-				var (input, output) = (Console.In, Console.OpenStandardOutput());
+				var (input, output) = (Console.OpenStandardInput(), Console.OpenStandardOutput());
 				// The user's code may use the console, and stdin and stdout are for the app only.
 				Console.SetIn(TextReader.Null);
 				return HostProxyServer.Run(input, output, LoadKinds, static log =>

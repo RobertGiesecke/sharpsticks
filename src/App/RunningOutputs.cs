@@ -5,7 +5,7 @@ using SharpSticks.Profiles;
 
 namespace SharpSticks.App;
 
-/// <summary>The output devices that the running profile holds, and which ones the driver may be asked about meanwhile.</summary>
+/// <summary>The output devices that the running profile and the paused ones hold, and which ones the driver may be asked about meanwhile.</summary>
 internal sealed class RunningOutputs : IDisposable
 {
 	/// <summary>
@@ -17,7 +17,7 @@ internal sealed class RunningOutputs : IDisposable
 	private readonly ProfileSupervisor _Supervisor;
 	private readonly TimeProvider _Clock;
 
-	/// <summary>Null if a profile runs and nobody can say what it holds.</summary>
+	/// <summary>Null if a profile has a process and nobody can say what it holds.</summary>
 	private volatile ImmutableHashSet<uint>? _Slots = [];
 
 	/// <summary>Null before the first change.</summary>
@@ -32,7 +32,7 @@ internal sealed class RunningOutputs : IDisposable
 		supervisor.Changed += OnChanged;
 	}
 
-	/// <summary>Empty if no profile runs.</summary>
+	/// <summary>Empty if no profile runs or is paused.</summary>
 	public ImmutableHashSet<uint> Slots => _Slots ?? [];
 
 	/// <summary>
@@ -55,18 +55,14 @@ internal sealed class RunningOutputs : IDisposable
 		lock (_Gate)
 		{
 			_ChangedAt = _Clock.GetTimestamp();
-			_Slots = [];
-			if (_Supervisor.Current is { } entry)
+			try
 			{
-				try
-				{
-					_Slots = [..LoadedProfile.Load(entry.Path).Document.Outputs?.Values.Select(static output => output.DeviceId) ?? []];
-				}
-				catch (ProfileException)
-				{
-					// The file was changed since it started. Its devices then count as unknown.
-					_Slots = null;
-				}
+				_Slots = [.._Supervisor.Open.SelectMany(static entry => LoadedProfile.Load(entry.Path).Document.Outputs?.Values.Select(static output => output.DeviceId) ?? [])];
+			}
+			catch (ProfileException)
+			{
+				// The file was changed since it started. Its devices then count as unknown.
+				_Slots = null;
 			}
 		}
 	}

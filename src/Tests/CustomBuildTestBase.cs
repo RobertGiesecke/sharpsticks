@@ -152,6 +152,7 @@ public abstract class CustomBuildTestBase : IDisposable
 			Services = new() { Custom = _Custom, Builds = _Builds },
 			Push = text => events?.Add(text),
 			Answer = answers is null ? null : answers.Add,
+			Parts = new PartText(),
 		};
 		session.Handle(EditorHello.Text);
 		_Revision = store.Revision("test");
@@ -163,7 +164,7 @@ public abstract class CustomBuildTestBase : IDisposable
 	private protected string Apply(string document, int after = 0) =>
 		$$"""{ "type": "profile.apply", "id": 7, "profile": "test", "baseRevision": {{_Revision + Math.Max(after - 1, 0)}}, "document": {{document}} }""";
 
-	private protected static JsonElement Ask(EditorSession session, string request) => Parse(session.Handle(request));
+	private protected static JsonElement Ask(EditorSession session, string request) => Parse(PartText.Handle(session, request));
 
 	private protected static JsonElement Parse(string text)
 	{
@@ -301,12 +302,12 @@ public abstract class CustomBuildTestBase : IDisposable
 			var requests = new AnonymousPipeClientStream(PipeDirection.In, _ToProxy.ClientSafePipeHandle);
 			var answers = new AnonymousPipeClientStream(PipeDirection.Out, _FromProxy.ClientSafePipeHandle);
 			Input = new StreamWriter(_ToProxy);
-			Output = new Lines(new StreamReader(_FromProxy), Asked);
+			Output = new StreamReader(new Asking(_FromProxy, Asked));
 			new Thread(() =>
 			{
 				try
 				{
-					HostProxyServer.Run(new StreamReader(requests), answers, load, static log => Moody.Console = log);
+					HostProxyServer.Run(requests, answers, load, static log => Moody.Console = log);
 				}
 				catch (Exception exception) when (exception is IOException or ObjectDisposedException)
 				{
@@ -323,16 +324,26 @@ public abstract class CustomBuildTestBase : IDisposable
 		public Task WaitForExitAsync() => Task.CompletedTask;
 		public ManualResetEventSlim IsKilled { get; } = new();
 
-		/// <summary>Released each time the app asks for the next line. It has done all about the line before then.</summary>
+		/// <summary>Released each time the app waits for the next message. It has done all about the one before then.</summary>
 		public SemaphoreSlim Asked { get; } = new(0);
 
-		private sealed class Lines(TextReader lines, SemaphoreSlim asked) : TextReader
+		private sealed class Asking(Stream answers, SemaphoreSlim asked) : Stream
 		{
-			public override Task<string?> ReadLineAsync()
+			public override int Read(byte[] buffer, int offset, int count)
 			{
 				asked.Release();
-				return lines.ReadLineAsync();
+				return answers.Read(buffer, offset, count);
 			}
+
+			public override bool CanRead => true;
+			public override bool CanSeek => false;
+			public override bool CanWrite => false;
+			public override long Length => throw new NotSupportedException();
+			public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+			public override void Flush() => throw new NotSupportedException();
+			public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+			public override void SetLength(long value) => throw new NotSupportedException();
+			public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
 		}
 
 		public void Kill()

@@ -156,7 +156,13 @@ public sealed class LiveValues : IDisposable
 	private readonly Dictionary<string, LiveSample> _Samples = [];
 	private readonly Dictionary<string, List<LivePart>> _Parts = [];
 	private readonly List<LiveScreen> _Screens = [];
-	private readonly List<LivePart> _ToDraw = [];
+	private List<LivePart> _ToDraw = [];
+
+	/// <summary>The list that was drawn last, for the next message. Null while it is being drawn.</summary>
+	private List<LivePart>? _Drawn = [];
+
+	/// <summary><see cref="Collect"/>, made once.</summary>
+	private readonly Action<string> _Collect;
 
 	private HashSet<string> _Subscribed = [];
 	private (string ProfileId, string? Branch, int Revision)? _SubscribedTo;
@@ -206,6 +212,7 @@ public sealed class LiveValues : IDisposable
 		_Host = host;
 		_Clock = clock;
 		Controls = new(clock);
+		_Collect = Collect;
 		_Listeners =
 		[
 			host.On("events.dropped", OnDropped), host.On("telemetry.state", OnState),
@@ -362,6 +369,7 @@ public sealed class LiveValues : IDisposable
 			return;
 		}
 
+		var isOther = false;
 		foreach (var device in Controls.DeviceIds)
 		{
 			var isUnreadable = Controls.IsAvailable(device) == false && DevicesView.Of(work).StateOf(device) == DeviceState.Connected;
@@ -370,6 +378,7 @@ public sealed class LiveValues : IDisposable
 				continue;
 			}
 
+			isOther = true;
 			var key = ControlsModel.DeviceGroup(device);
 			if (isUnreadable)
 			{
@@ -384,7 +393,10 @@ public sealed class LiveValues : IDisposable
 			Collect(key);
 		}
 
-		TellUnreadable();
+		if (isOther)
+		{
+			TellUnreadable();
+		}
 	}
 
 	/// <summary>"Tune while running", for this connection.</summary>
@@ -392,6 +404,35 @@ public sealed class LiveValues : IDisposable
 
 	/// <summary>The profile on screen runs, and the page shows the branch that does.</summary>
 	public bool IsRunning => _WasRunning;
+
+	/// <summary>
+	/// The branch on screen is paused: its inputs are only read then, as while nothing runs. <see cref="IsWatch"/> alone doesn't
+	/// say that, because a profile that has just started is still watched for a moment.
+	/// </summary>
+	public bool IsPaused { get; private set; }
+
+	public void SetPaused(bool isPaused)
+	{
+		if (isPaused != IsPaused)
+		{
+			// It is said beside the values.
+			IsPaused = isPaused;
+			Collect(ModeKey);
+			Draw();
+		}
+	}
+
+	/// <summary>The name of the branch that runs while the page shows another one of the profile. Null if the profile doesn't run, or the branch on screen does.</summary>
+	public string? RunningBranch { get; private set; }
+
+	/// <summary>What the game gets instead of the values of a route on screen. Null if it gets those, or nothing.</summary>
+	/// <param name="preview">Set if the route has changes that are not applied.</param>
+	/// <param name="sample">The values of the route.</param>
+	internal string? NoteOf(LivePreview? preview, LiveSample sample) =>
+		RunningBranch is { } branch ? $"The game gets “{branch}” until “Run this branch”."
+		// A profile that has just started is still watched for a moment.
+		: IsRunning && (IsPaused || !IsWatch) ? preview?.Note(sample)
+		: null;
 
 	/// <summary>What the devices report, for as long as somebody has asked with <see cref="ShowControls"/>.</summary>
 	public LiveControls Controls { get; }
@@ -463,12 +504,14 @@ public sealed class LiveValues : IDisposable
 	/// <param name="work">What it shows.</param>
 	/// <param name="isRunning">Whether that runs.</param>
 	/// <param name="isOtherBranch">Whether it is a branch that doesn't run even if the profile does.</param>
-	public void Show(Workspace work, bool isRunning, bool isOtherBranch = false)
+	/// <param name="runningBranch">See <see cref="RunningBranch"/>.</param>
+	public void Show(Workspace work, bool isRunning, bool isOtherBranch = false, string? runningBranch = null)
 	{
 		SetMissing(work);
 		var shown = (work.RouteId, Revision: isOtherBranch ? 0 : work.Revision, isOtherBranch);
 		var isOther = !ReferenceEquals(work, Work) || shown.Revision != _Shown.Revision;
-		if (!isOther && shown == _Shown && isRunning == _WasRunning)
+		var isRunOther = isRunning != _WasRunning || runningBranch != RunningBranch;
+		if (!isOther && shown == _Shown && !isRunOther)
 		{
 			return;
 		}
@@ -508,7 +551,14 @@ public sealed class LiveValues : IDisposable
 			TellUnreadable();
 		}
 
-		(Work, _Shown, _WasRunning) = (work, shown, isRunning);
+		(Work, _Shown, _WasRunning, RunningBranch) = (work, shown, isRunning, runningBranch);
+		if (isRunOther)
+		{
+			// Who gets the values is said beside them.
+			Collect(ModeKey);
+			Draw();
+		}
+
 		if (hasStopped)
 		{
 			_IsStopped = true;
@@ -748,6 +798,11 @@ public sealed class LiveValues : IDisposable
 			{
 				case LiveMessageKind.Routes when LiveRoutesReader.TryRead(layout, message, out var routes):
 					OnRoutes(layout, routes);
+					if (!routes.Rest.IsEmpty)
+					{
+						OnLive(routes.Rest);
+					}
+
 					return;
 				case LiveMessageKind.Controls when LiveControlsReader.TryRead(layout, message, out var controls):
 					OnControls(layout, controls);
@@ -825,7 +880,7 @@ public sealed class LiveValues : IDisposable
 		}
 
 		var version = Controls.Version;
-		var isOther = Controls.Read(layout, message, Collect);
+		var isOther = Controls.Read(layout, message, _Collect);
 		LookForUnreadable();
 		Draw();
 		TellSource();
@@ -872,11 +927,7 @@ public sealed class LiveValues : IDisposable
 		if (!sample.IsSeen && sample.Raw is { } raw)
 		{
 			sample.IsSeen = true;
-			// The values belong to this state of the profile. In the one on screen, the route may read another axis already.
-			if (Source!.Routes.OrEmpty().FirstOrDefault(known => known.Id == id) is { } read && RouteReading.InputAxis(read) is DeviceAxisSourceDto axis)
-			{
-				Controls.See(LiveControls.KeyOf(axis), raw);
-			}
+			See(id, raw);
 		}
 
 		if (ComputedInputs.AxisOf(Source!, id, Work!.Kinds) is { } computed)
@@ -885,6 +936,16 @@ public sealed class LiveValues : IDisposable
 		}
 
 		Collect(id);
+	}
+
+	/// <summary>By itself, because it makes an object for what it looks for, and <see cref="AfterReading"/> comes with each value.</summary>
+	private void See(string id, double raw)
+	{
+		// The values belong to this state of the profile. In the one on screen, the route may read another axis already.
+		if (Source!.Routes.OrEmpty().FirstOrDefault(known => known.Id == id) is { } read && RouteReading.InputAxis(read) is DeviceAxisSourceDto axis)
+		{
+			Controls.See(LiveControls.KeyOf(axis), raw);
+		}
 	}
 
 	/// <summary>The browser tells no component when the window gets taller.</summary>
@@ -937,12 +998,15 @@ public sealed class LiveValues : IDisposable
 			return;
 		}
 
-		LivePart[] parts = [.._ToDraw];
-		_ToDraw.Clear();
+		var parts = _ToDraw;
+		(_ToDraw, _Drawn) = (_Drawn ?? [], null);
 		foreach (var part in parts)
 		{
 			part.Refresh();
 		}
+
+		parts.Clear();
+		_Drawn = parts;
 	}
 
 	public void Dispose()
@@ -979,6 +1043,12 @@ public abstract class LivePart : ComponentBase, IDisposable
 	protected virtual string? AlsoKey => null;
 
 	protected LiveSample? Sample => Values?.Of(Key);
+
+	/// <summary><see cref="Key"/> as it was when the parameters were set. Not made again with each message, as that one can be.</summary>
+	protected string? FollowedKey => _Followed?.Key;
+
+	/// <summary>The same of <see cref="AlsoKey"/>. Null if that is the same as <see cref="Key"/>.</summary>
+	protected string? AlsoFollowedKey => _AlsoFollowed?.Key;
 
 	protected TimeProvider Clock => Values?.Clock ?? TimeProvider.System;
 

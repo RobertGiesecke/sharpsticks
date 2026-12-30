@@ -508,7 +508,7 @@ Two different classes with the same name in `[DeriveConfig]` can't be in one lis
 
 ### From a script
 
-A SharpSticks script in C# can use these classes too, or have classes like them. To export it as a profile, pass the list that the build generates to `BuildAndRunAsConsole`: `CustomTypes = CustomTypes.All`. If the classes are from this solution, it is `{{namespace}}.CustomTypes.All`. Without it, the profile gets placeholders in their place, which don't work.
+A SharpSticks script in C# can use these classes too, or have classes like them. To import it as a profile, pass the list that the build generates to `BuildAndRunAsConsole`: `CustomTypes = CustomTypes.All`. If the classes are from this solution, it is `{{namespace}}.CustomTypes.All`. Without it, the profile gets placeholders in their place, which don't work.
 
 The app can also make an extension from a single `.cs` file with such classes, if it has no main program: on the **Profile** tab, **Add extension…** and then the path of the file. When the file has changed, **Pack again** makes a new version of it.
 

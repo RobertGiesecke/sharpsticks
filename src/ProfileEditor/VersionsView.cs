@@ -28,7 +28,7 @@ public sealed class VersionsView
 	private readonly Dictionary<string, string> _Unreadable = [];
 
 	// By the version and the one before it, which can be another one after some were deleted.
-	private readonly Dictionary<(string Version, string Before), int> _Changed = [];
+	private readonly Dictionary<(string Version, string Before), (int Count, string? About)> _Changed = [];
 	private readonly Dictionary<string, int> _ToNow = [];
 	private ProfileDocument? _CountedFor;
 	private (CancellationTokenSource Stop, ProfileDocument Now, ImmutableArray<ListedVersion> Versions)? _Counting;
@@ -356,7 +356,7 @@ public sealed class VersionsView
 	}
 
 	/// <summary>How many items a version changed since the one before it. Null if that isn't known or there is none.</summary>
-	public int? ChangedIn(ListedVersion version) => Before(version) is { } before && _Changed.TryGetValue((version.Id, before.Id), out var count) ? count : null;
+	public int? ChangedIn(ListedVersion version) => Before(version) is { } before && _Changed.TryGetValue((version.Id, before.Id), out var changed) ? changed.Count : null;
 
 	/// <summary>How many items are different now. Null while that isn't known.</summary>
 	public int? DifferencesToNow(ListedVersion version) => _ToNow.TryGetValue(version.Id, out var count) ? count : null;
@@ -392,9 +392,8 @@ public sealed class VersionsView
 			var versions = await ProfileVersions.ListAsync(host, _Work.ProfileId);
 			if (_Loaded == wanted)
 			{
-				(_Stored, All, IsListed) = (versions, [..versions.Where(static version => !version.IsStart)], true);
-				Versions = [..All.Where(version => version.Branch is null || version.Branch == _Work.Branch)];
-				_Foreign = [..All.Where(version => version.Branch is not null && version.Branch != _Work.Branch)];
+				Take(versions);
+				IsListed = true;
 
 				// Something was kept, maybe on another branch, or the last state in common is another one.
 				_States.Clear();
@@ -409,10 +408,27 @@ public sealed class VersionsView
 		Changed?.Invoke();
 	}
 
+	private void Take(ImmutableArray<ListedVersion> versions)
+	{
+		_Stored = versions;
+		_Stored = [..versions.Select(version => version with { About = AboutOf(version) })];
+		All = [.._Stored.Where(static version => !version.IsStart)];
+		Versions = [..All.Where(version => version.Branch is null || version.Branch == _Work.Branch)];
+		_Foreign = [..All.Where(version => version.Branch is not null && version.Branch != _Work.Branch)];
+	}
+
+	/// <summary>
+	/// What a version changed. The app has noted it when the version was made. The one before it can be another one since
+	/// then, or the app didn't note it yet, so what was counted here goes first.
+	/// </summary>
+	private string? AboutOf(ListedVersion version) => Before(version) is not { } before ? null
+		: _Changed.TryGetValue((version.Id, before.Id), out var changed) ? changed.About
+		: version.About;
+
 	/// <summary>Asks for the states that the details need and that aren't known yet.</summary>
 	public async Task LoadSelectedAsync(HostConnection host)
 	{
-		foreach (var version in Range is [var newest, .., var oldest] ? new ListedVersion?[] { oldest, newest } : [Selected, Other])
+		foreach (var version in Range is [var newest, .., var oldest] ? new ListedVersion?[] { Before(oldest) ?? oldest, newest } : [Selected, Other])
 		{
 			if (version is not null && !_Documents.ContainsKey(version.Id))
 			{
@@ -452,7 +468,7 @@ public sealed class VersionsView
 	/// </summary>
 	public void CountSoon(HostConnection host)
 	{
-		if (ReferenceEquals(_CountedFor, _Work.Document) && All.All(version => _ToNow.ContainsKey(version.Id) || _Unreadable.ContainsKey(version.Id))
+		if (ReferenceEquals(_CountedFor, _Work.Document) && All.All(IsCounted)
 		    && OtherBranches.All(branch => _CountedBranches.Contains(branch.Id)))
 		{
 			return;
@@ -469,6 +485,10 @@ public sealed class VersionsView
 		_ = CountAsync(host, stop.Token);
 	}
 
+	/// <summary>Both numbers of a version are known, or can't be. The version before it is another one after some were merged or deleted.</summary>
+	private bool IsCounted(ListedVersion version) => _Unreadable.ContainsKey(version.Id)
+		|| _ToNow.ContainsKey(version.Id) && (Before(version) is not { } before || _Unreadable.ContainsKey(before.Id) || _Changed.ContainsKey((version.Id, before.Id)));
+
 	public void StopCounting()
 	{
 		_Counting?.Stop.Cancel();
@@ -484,7 +504,7 @@ public sealed class VersionsView
 			var isNew = !ReferenceEquals(_CountedFor, now);
 			foreach (var version in All)
 			{
-				if (await AskAsync(host, version) is not { } document || !isNew && _ToNow.ContainsKey(version.Id))
+				if (await AskAsync(host, version) is not { } document || !isNew && IsCounted(version))
 				{
 					continue;
 				}
@@ -494,7 +514,8 @@ public sealed class VersionsView
 				_ToNow[version.Id] = VersionChanges.Keys(document, now).Count;
 				if (Before(version) is { } before && !_Changed.ContainsKey((version.Id, before.Id)) && await AskAsync(host, before) is { } former)
 				{
-					_Changed[(version.Id, before.Id)] = VersionChanges.Keys(former, document).Count;
+					var changes = ProfileDiff.Compare(former, document);
+					_Changed[(version.Id, before.Id)] = (VersionChanges.Keys(changes).Count, VersionText.About(changes, former, document));
 				}
 
 				cancellation.ThrowIfCancellationRequested();
@@ -521,6 +542,11 @@ public sealed class VersionsView
 			}
 
 			(_CountedFor, _Counting) = (now, null);
+			if (_Stored.Any(version => version.About != AboutOf(version)))
+			{
+				Take(_Stored);
+				Changed?.Invoke();
+			}
 		}
 		catch (OperationCanceledException)
 		{
@@ -646,8 +672,11 @@ public sealed class VersionsView
 	public bool CanMerge => All.Where(static version => version.Branch is not null).GroupBy(static version => version.Branch)
 		.Any(own => own.Skip(1).Any(older => !Branches.Any(branch => branch.From == older.Id)));
 
-	/// <summary>What the versions of the range changed together. Null while that isn't known.</summary>
-	public ImmutableArray<ChangedItem>? RangeChanges => Range is [var newest, .., var oldest] && DocumentOf(oldest) is { } before && DocumentOf(newest) is { } after
+	/// <summary>
+	/// What the versions of the range changed together, which is what one version of them would have changed. The first of all
+	/// versions has none before it, so then it is what changed after it. Null while that isn't known.
+	/// </summary>
+	public ImmutableArray<ChangedItem>? RangeChanges => Range is [var newest, .., var oldest] && DocumentOf(Before(oldest) ?? oldest) is { } before && DocumentOf(newest) is { } after
 		? VersionChanges.Compare(_Work, before, after)
 		: null;
 
@@ -697,6 +726,7 @@ public sealed class VersionsView
 			if (_Loaded is { } loaded)
 			{
 				await LoadAsync(host, loaded.IsRunning, loaded.Stamp);
+				CountSoon(host);
 			}
 
 			then();

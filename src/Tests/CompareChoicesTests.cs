@@ -39,6 +39,18 @@ public sealed class CompareChoicesTests
 	}
 
 	[Fact]
+	public void AVersionWithoutAName_SaysWhatItChangedMost()
+	{
+		var changed = Version(14) with { About = "5 routes in Main" };
+
+		Assert.Equal(("Applied, 5 routes in Main", "Applied, 5 routes in Main, Today, 14:05"), (changed.Title, changed.Label(_Now)));
+		Assert.Equal("Automatic, 5 routes in Main", (changed with { IsAutomatic = true }).Title);
+		Assert.Equal("Good one", (changed with { Name = "Good one" }).Title);
+		Assert.Equal("Start of the branch", (changed with { IsStart = true }).Title);
+		Assert.Equal("Applied, 5 routes in Main, Today, 14:05", CompareChoices.ForBranch(null, null, null, [changed], _Now)[^1].Text);
+	}
+
+	[Fact]
 	public void WhileTheCommonStateIsNotKnown_TheFirstChoiceDoesNotNameIt() =>
 		Assert.Equal("Where it branched off", CompareChoices.ForBranch(null, null, null, [], _Now)[0].Text);
 

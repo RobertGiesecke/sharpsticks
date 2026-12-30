@@ -10,6 +10,14 @@
    is at its end before a later one has lost a hundredth of a pixel: text is cut as soon as it is any wider than its box. */
 .ss header .pp-name { flex-shrink: 1; }
 .ss header #run-state { flex: 0 30000 auto; min-width: 0; }
+/* What doesn't fit beside "Not running" goes to a second line, which nobody sees. */
+.ss header #run-state[data-short] { display: flex; flex-wrap: wrap; height: 1lh; }
+/* The shorter text gives its width as nothing. So the whole text decides how wide this is, and stands beside it as long as
+   there is room. Without that it goes to the second line, and the shorter one gets the first line for itself. */
+.ss header #run-text:has(> .run-short) { display: flex; flex-wrap: wrap; height: 1lh; overflow: hidden; }
+.ss header .run-short { flex: 1 1 0; min-width: 0; contain: inline-size; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ss header .run-short::before { content: attr(data-text); }
+.ss header .run-whole { flex: none; white-space: nowrap; }
 .ss header #others, .ss header #unsaved, .ss header #custom-state.nm { flex: 0 1000000000 auto; min-width: 0; }
 .ss header .search-open { flex: 0 100000000000000 340px; min-width: 172px; margin: 0 auto; text-align: left; color: var(--dim); container-type: inline-size; overflow: hidden; }
 /* The keys are in its tooltip too. Without room for them they would go below the words. */

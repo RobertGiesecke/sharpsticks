@@ -38,11 +38,41 @@ public sealed partial class EditorSession
 		if (status.Behind is { } behind)
 		{
 			json.WriteString("behind", behind);
+			if (status.IsBehindManual)
+			{
+				json.WriteBoolean("behindByHand", true);
+			}
+		}
+
+		if (status is { LentTo: { } lentTo, LentOutputs: { } lentOutputs })
+		{
+			json.WriteString("lentTo", lentTo);
+			json.WriteString("lentOutputs", lentOutputs);
+		}
+
+		if (status.Mode is { } mode)
+		{
+			json.WriteString("mode", mode);
+		}
+
+		if (status.StartsOver)
+		{
+			json.WriteBoolean("startsOver", true);
 		}
 
 		if (status.Reason is { } reason)
 		{
 			json.WriteString("reason", reason);
+		}
+
+		if (status.TakenOutputs is { } takenOutputs)
+		{
+			json.WriteString("takenOutputs", takenOutputs);
+		}
+
+		if (status.TriesAgain)
+		{
+			json.WriteBoolean("triesAgain", true);
 		}
 
 		if (!profile.Programs.IsDefaultOrEmpty)

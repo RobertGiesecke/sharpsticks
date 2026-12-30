@@ -94,7 +94,7 @@ internal sealed class LiveMessageWriter
 	private int _Bits;
 	private int _HeldCount;
 
-	/// <summary>The message that was written last. Valid until the next one begins.</summary>
+	/// <summary>The message that was written last, with the routes that it follows. Valid until the next one begins.</summary>
 	public ReadOnlySpan<byte> Written => _Buffer.AsSpan(0, _Length);
 
 	public void WriteLayout(LiveLayout layout)
@@ -179,9 +179,10 @@ internal sealed class LiveMessageWriter
 	/// <param name="layout">What it is about.</param>
 	/// <param name="isFull">A control that isn't in it can't be read.</param>
 	/// <param name="milliseconds">When it was.</param>
-	public void BeginControls(LiveLayout layout, bool isFull, double milliseconds)
+	/// <param name="follows">Whether it comes right after the routes that were just written, so that both are sent at once.</param>
+	public void BeginControls(LiveLayout layout, bool isFull, double milliseconds, bool follows = false)
 	{
-		BeginValues(LiveMessageKind.Controls, layout, isFull, milliseconds);
+		BeginValues(LiveMessageKind.Controls, layout, isFull, milliseconds, follows ? _Length : 0);
 		_Bits = _Length;
 		Take(LiveMessage.BitSetSize(layout.GroupCount) + LiveMessage.BitSetSize(layout.Entries.Length)).Clear();
 	}
@@ -217,17 +218,17 @@ internal sealed class LiveMessageWriter
 		}
 	}
 
-	private void Begin(LiveMessageKind kind, LiveLayout layout)
+	private void Begin(LiveMessageKind kind, LiveLayout layout, int start = 0)
 	{
-		_Length = 0;
+		_Length = start;
 		var target = Take(LiveMessage.HeaderSize);
 		target[0] = (byte)kind;
 		BinaryPrimitives.WriteUInt32LittleEndian(target[1..], layout.Number);
 	}
 
-	private void BeginValues(LiveMessageKind kind, LiveLayout layout, bool isFull, double milliseconds)
+	private void BeginValues(LiveMessageKind kind, LiveLayout layout, bool isFull, double milliseconds, int start = 0)
 	{
-		Begin(kind, layout);
+		Begin(kind, layout, start);
 		Take(1)[0] = isFull ? (byte)1 : (byte)0;
 		BinaryPrimitives.WriteDoubleLittleEndian(Take(sizeof(double)), milliseconds);
 	}
@@ -291,8 +292,13 @@ internal ref struct LiveRoutesReader
 			}
 		}
 
-		return all._Left.IsEmpty && reader.Mode < layout.Modes.Length;
+		reader.Rest = all._Left;
+		return (reader.Rest.IsEmpty || LiveMessage.TryReadHeader(reader.Rest, out var next, out var number) && next == LiveMessageKind.Controls && number == layout.Number)
+		       && reader.Mode < layout.Modes.Length;
 	}
+
+	/// <summary>The controls of the same moment, as a message of their own. Empty if none has changed.</summary>
+	public ReadOnlySpan<byte> Rest { get; private set; }
 
 	/// <summary>It has every route.</summary>
 	public bool IsFull { get; }

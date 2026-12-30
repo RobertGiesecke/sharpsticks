@@ -199,9 +199,9 @@ internal sealed partial class PageElement(string tag, PageElement? parent, Eleme
 				var text = string.Empty;
 				foreach (var part in element._Content)
 				{
-					if (part is PageElement cut && cut.HasClass("ctl-begin"))
+					if (part is PageElement cut && cut.HasClass("cut"))
 					{
-						// The first words of a name whose last one always stays.
+						// One name, in the parts that it is cut into where it doesn't fit.
 						text += cut.RawText;
 					}
 					else if (part is PageElement child)

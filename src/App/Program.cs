@@ -47,6 +47,8 @@ internal static class Program
 				return DeviceCommand.Run(notToAsk: []);
 			case [DeviceArguments.Verb, DeviceArguments.StatusOption, var without] when DeviceArguments.ReadNotToAsk(without) is { } notToAsk:
 				return DeviceCommand.Run(notToAsk);
+			case [ButtonRelease.Verb, var devices] when OperatingSystem.IsWindows() && DeviceArguments.ReadNotToAsk(devices) is { } ids:
+				return ButtonRelease.Run(ids);
 			case [ListenCommand.Verb, var accept]:
 				return ListenCommand.Run(accept);
 			case [ListenCommand.Verb, var accept, var without]:
@@ -136,7 +138,7 @@ internal static class Program
 		};
 		using var address = new EditorAddress(EditorAddress.PathOf(EditorAddress.Command));
 		var pictures = new PictureFiles(catalog.Folder);
-		var store = new ProfileStore(catalog, () => run?.Current) { Pictures = pictures, Starts = () => run?.Starts ?? 0 };
+		var store = new ProfileStore(catalog, () => run?.Current) { Pictures = pictures, Paused = () => run?.Paused ?? [], Starts = path => run?.StartsOf(path) ?? 0 };
 		using var simulated = SimulatedTelemetry.FromEnvironment(store);
 		var custom = CustomCommand.Create();
 		using var builds = CustomCommand.CreateBuilds(custom);
@@ -255,11 +257,18 @@ internal static class Program
 			command => RunnerProcess.Start(executable, command),
 			// On Linux the keys belong to a virtual device of the profile's process and go up with it.
 			OperatingSystem.IsWindows() ? PlatformDefaultOutputDevice.Factory.InputSynthesizer : null,
-			builds);
+			builds)
+		{
+			// A uinput device is gone with the process that had it.
+			ReleaseButtons = OperatingSystem.IsWindows() ? ids => ButtonRelease.InChildAsync(executable, ids) : null,
+		};
 
 		using var address = options.HasEditor ? new EditorAddress(EditorAddress.PathOf(EditorAddress.App)) : null;
 		var pictures = new PictureFiles(catalog.Folder);
-		var store = new ProfileStore(catalog, () => supervisor.Running) { GlobalsOf = builds.GlobalsOf, Pictures = pictures, Starts = () => supervisor.Starts };
+		var store = new ProfileStore(catalog, () => supervisor.Running)
+		{
+			GlobalsOf = builds.GlobalsOf, Pictures = pictures, Paused = () => supervisor.Paused, Starts = supervisor.StartsOf,
+		};
 		builds.NewestWithoutRecord = store.NewestWithoutGlobals;
 		builds.MakeProgramsFor(store);
 		using var runningOutputs = new RunningOutputs(supervisor);

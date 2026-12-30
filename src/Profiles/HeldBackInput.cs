@@ -14,22 +14,37 @@ internal sealed class HeldBackInput(IInputSynthesizer inner) : IInputSynthesizer
 	private readonly HashSet<Key> _Keys = new(32);
 	private readonly HashSet<OutputMouseButton> _MouseButtons = new(8);
 
-	/// <summary>Set by any thread. The profile's own thread follows it at the end of its next frame.</summary>
+	/// <summary>Set by any thread. The profile's own thread follows it before the next thing it sends, and at the end of its next frame.</summary>
 	private volatile bool _ShouldHoldBack;
 
 	private bool _HoldsBack;
 
-	/// <summary>Nothing reaches the system until this is false again. It takes effect with the next <see cref="Flush"/>.</summary>
+	/// <summary>Nothing reaches the system until this is false again. That takes effect with the next <see cref="Flush"/>.</summary>
 	public bool HoldBack
 	{
 		get => _ShouldHoldBack;
 		set => _ShouldHoldBack = value;
 	}
 
+	/// <summary>
+	/// Asked before every key and movement: in the frame in which the profile goes on for its editor, a key would reach the page
+	/// otherwise. What is down already is let go first.
+	/// </summary>
+	private bool MaySend()
+	{
+		if (_ShouldHoldBack && !_HoldsBack)
+		{
+			FollowHoldBack();
+		}
+
+		return !_HoldsBack;
+	}
+
 	public void KeyDown(Key key)
 	{
+		var maySend = MaySend();
 		_Keys.Add(key);
-		if (!_HoldsBack)
+		if (maySend)
 		{
 			inner.KeyDown(key);
 		}
@@ -37,8 +52,9 @@ internal sealed class HeldBackInput(IInputSynthesizer inner) : IInputSynthesizer
 
 	public void KeyUp(Key key)
 	{
+		var maySend = MaySend();
 		_Keys.Remove(key);
-		if (!_HoldsBack)
+		if (maySend)
 		{
 			inner.KeyUp(key);
 		}
@@ -46,8 +62,9 @@ internal sealed class HeldBackInput(IInputSynthesizer inner) : IInputSynthesizer
 
 	public void MouseButtonDown(OutputMouseButton button)
 	{
+		var maySend = MaySend();
 		_MouseButtons.Add(button);
-		if (!_HoldsBack)
+		if (maySend)
 		{
 			inner.MouseButtonDown(button);
 		}
@@ -55,8 +72,9 @@ internal sealed class HeldBackInput(IInputSynthesizer inner) : IInputSynthesizer
 
 	public void MouseButtonUp(OutputMouseButton button)
 	{
+		var maySend = MaySend();
 		_MouseButtons.Remove(button);
-		if (!_HoldsBack)
+		if (maySend)
 		{
 			inner.MouseButtonUp(button);
 		}
@@ -64,7 +82,7 @@ internal sealed class HeldBackInput(IInputSynthesizer inner) : IInputSynthesizer
 
 	public void MoveMouseRelative(int dx, int dy)
 	{
-		if (!_HoldsBack)
+		if (MaySend())
 		{
 			inner.MoveMouseRelative(dx, dy);
 		}
@@ -72,7 +90,7 @@ internal sealed class HeldBackInput(IInputSynthesizer inner) : IInputSynthesizer
 
 	public void MoveMouseAbsolute(double x, double y)
 	{
-		if (!_HoldsBack)
+		if (MaySend())
 		{
 			inner.MoveMouseAbsolute(x, y);
 		}
@@ -80,7 +98,7 @@ internal sealed class HeldBackInput(IInputSynthesizer inner) : IInputSynthesizer
 
 	public void Scroll(int vertical, int horizontal, MouseScrollUnit unit = MouseScrollUnit.Notch)
 	{
-		if (!_HoldsBack)
+		if (MaySend())
 		{
 			inner.Scroll(vertical, horizontal, unit);
 		}

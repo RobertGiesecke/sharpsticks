@@ -514,14 +514,21 @@ internal sealed partial class CustomBuilds(
 	/// </summary>
 	private View WithMoved(View view, ImmutableArray<Entry> entries)
 	{
-		ImmutableArray<Entry> moved =
+		ImmutableArray<(Entry Before, Entry After)> moves =
 		[
 			..entries.Where(static entry => entry.Package.Follow && entry.Restored is null)
-				.Select(entry => entry with { Package = entry.Package with { Version = VersionIn(view.Build!.Packages, entry.Package) } })
-				.Where(entry => !entries.Contains(entry)),
+				.Select(entry => (Before: entry, After: entry with { Package = entry.Package with { Version = VersionIn(view.Build!.Packages, entry.Package) } }))
+				.Where(move => !entries.Contains(move.After)),
 		];
-		MoveGlobal([..moved.Where(static entry => entry.IsGlobal).Select(static entry => entry.Package)]);
-		return moved.IsEmpty ? view : view with { State = view.State with { Moved = [..moved.Where(static entry => !entry.IsGlobal).Select(static entry => entry.Package)] } };
+		MoveGlobal([..moves.Where(static move => move.After.IsGlobal).Select(static move => move.After.Package)]);
+		return moves.IsEmpty ? view : view with
+		{
+			State = view.State with
+			{
+				Moved = [..moves.Where(static move => !move.After.IsGlobal).Select(static move => move.After.Package)],
+				MovedFrom = [..moves.Where(static move => !move.After.IsGlobal).Select(static move => move.Before.Package)],
+			},
+		};
 	}
 
 	private static string VersionIn(ImmutableArray<PackageDto> packages, PackageDto package) =>
@@ -783,7 +790,7 @@ internal sealed partial class CustomBuilds(
 
 	private static bool IsSame(CustomBuildState one, CustomBuildState other) =>
 		one.Status == other.Status && one.Newer == other.Newer && one.Loaded == other.Loaded && one.Built == other.Built
-		&& one.Errors.SequenceEqual(other.Errors) && one.PackagesToAgree.SequenceEqual(other.PackagesToAgree) && one.Moved.SequenceEqual(other.Moved)
+		&& one.Errors.SequenceEqual(other.Errors) && one.PackagesToAgree.SequenceEqual(other.PackagesToAgree) && one.Moved.SequenceEqual(other.Moved) && one.MovedFrom.SequenceEqual(other.MovedFrom)
 		&& one.Replaced.SequenceEqual(other.Replaced);
 
 	// ---- Packages of others ---------------------------------------------------------------------

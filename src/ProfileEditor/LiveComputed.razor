@@ -19,7 +19,7 @@
 	protected override bool Update()
 	{
 		var before = (_Text, _IsUnavailable);
-		var control = Values?.Controls.Of(ComputedInputs.Group, Origin);
+		var control = Values?.Controls.Of(FollowedKey);
 		_IsUnavailable = control?.IsUnavailable == true;
 		_Text = _IsUnavailable ? "Not available, because an input it reads isn’t."
 			: control?.Value is not { } value ? null

@@ -132,6 +132,7 @@ public sealed class CustomBuildPackageTests : CustomBuildTestBase
 		Assert.Equal("1.0.0-debug.1", Loaded(first));
 		// Nothing was named yet, so the profile has to learn what it runs with.
 		Assert.Equal([Follows("1.0.0-debug.1")], first.Moved);
+		Assert.Equal([Follows()], first.MovedFrom);
 		var profile = With(Follows("1.0.0-debug.1"));
 		Assert.Empty((await Built(profile)).Moved);
 

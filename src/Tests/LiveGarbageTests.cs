@@ -33,19 +33,21 @@ public sealed class LiveGarbageTests
 	[Theory]
 	[InlineData(1)]
 	[InlineData(2)]
-	public Task LiveValues_LeaveNothingToCollect(int pages) => CountAsync(nameof(Run), pages);
+	public Task LiveValues_LeaveNothingToCollect(int pages) => CountAsync($"{typeof(LiveGarbageTests).FullName}.{nameof(Run)}", pages);
 
 	/// <summary>In the process of the profile a collection would even stop the frames.</summary>
 	[Fact]
-	public Task AProfileThatIsWatched_LeavesNothingToCollect() => CountAsync(nameof(RunProfile), 0);
+	public Task AProfileThatIsWatched_LeavesNothingToCollect() => CountAsync($"{typeof(LiveGarbageTests).FullName}.{nameof(RunProfile)}", 0);
 
-	private static async Task CountAsync(string test, int pages)
+	/// <param name="test">The test that runs in a process of its own, and calls <see cref="MeasureAsync"/>.</param>
+	/// <param name="pages">For that test.</param>
+	internal static async Task CountAsync(string test, int pages)
 	{
 		var result = Path.GetTempFileName();
 		try
 		{
 			var program = Path.Combine(AppContext.BaseDirectory, "SharpSticks.Tests" + (OperatingSystem.IsWindows() ? ".exe" : null));
-			using var process = Process.Start(new ProcessStartInfo(program, ["-explicit", "only", "-method", $"{typeof(LiveGarbageTests).FullName}.{test}", "-noLogo"])
+			using var process = Process.Start(new ProcessStartInfo(program, ["-explicit", "only", "-method", test, "-noLogo"])
 			{
 				RedirectStandardOutput = true,
 				CreateNoWindow = true,
@@ -159,8 +161,8 @@ public sealed class LiveGarbageTests
 				stick.SetHat(1, frame % 9 == 8 ? null : (HatDirection)(frame % 9));
 				fakes.TimeSource.Advance(DefaultFrameTime);
 				runtime.ProcessFrame();
-				// The values of the routes and those of the controls.
-				for (var left = 2; left > 0 && pipe.Written.Wait(5); left--)
+				// None comes for a frame that is too soon after the one before.
+				if (pipe.Written.Wait(5))
 				{
 					written++;
 				}
@@ -168,7 +170,7 @@ public sealed class LiveGarbageTests
 		});
 	}
 
-	private static async Task MeasureAsync(Action<int> send)
+	internal static async Task MeasureAsync(Action<int> send)
 	{
 		send(WarmUp);
 		// What isn't collected by now would be counted with a collection of the messages.

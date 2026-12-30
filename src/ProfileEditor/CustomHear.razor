@@ -2,6 +2,7 @@
 @using Microsoft.JSInterop
 @implements IDisposable
 @inject IJSRuntime Js
+@inject TimeProvider Clock
 @if (Values is not null)
 {
 	var hearId = Id + "-hear";
@@ -108,7 +109,7 @@
 
 		(_Counts, _Note) = (0, null);
 		_Down.Clear();
-		_Client = new(values.Host, () => ModeDom.FocusOf(Js)) { TakesPageKeys = IsKey };
+		_Client = new(values.Host, () => ModeDom.FocusOf(Js), Clock) { TakesPageKeys = IsKey };
 		_Client.Changed += Heard;
 		_Client.Start([ListenMessages.NameOf(IsCounts ? RuntimeControlKind.MouseAxis : IsKey ? RuntimeControlKind.Key : RuntimeControlKind.Button)]);
 	}

@@ -220,7 +220,9 @@ public sealed class LibraryDevicesPageTests
 		await using var page = await OpenAsync(Following("""{ "left": {}, "right": {}, "pedals": {} }"""));
 		await LoseAsync(page, isGone);
 		Assert.Contains(isGone ? "is missing" : "can’t be read", page.Text("#library-missing"), StringComparison.Ordinal);
-		Assert.Equal(!isGone, page.Text("#library-missing").Contains(": something is wrong in line 1 of library.devices.json. The file is kept", StringComparison.Ordinal));
+		Assert.Equal(!isGone, page.Text("#library-missing").Contains(": something is wrong in line 1 of library.devices.json. Use the last copy of it, ", StringComparison.Ordinal));
+		Assert.Equal(!isGone, page.Text("#library-missing").Contains("which. The damaged file is kept in the folder library-copies.", StringComparison.Ordinal));
+		Assert.Contains("No pictures without the device library.", page.Text("#pictures"), StringComparison.Ordinal);
 		Assert.False(page.Text("#devices-state").Contains("can’t be read", StringComparison.Ordinal));
 		Assert.Equal(["library-copy", "library-make"], page.All("#library-missing button").Select(static button => button["id"]));
 		Assert.StartsWith("Use the copy from today, ", page.Text("#library-copy"), StringComparison.Ordinal);
@@ -232,50 +234,79 @@ public sealed class LibraryDevicesPageTests
 		Assert.Equal("library-copy-yes", page.FocusedId);
 		await page.ClickAsync("#library-copy-no");
 		Assert.Equal("library-copy", page.FocusedId);
-		Assert.Equal(isGone ? null : Broken, OnDisk());
+		Assert.Equal(isGone ? null : Broken, OnDisk(page));
 
-		await UseAsync();
+		await UseAsync(page);
 		Assert.Equal(isGone ? [] : [Broken], KeptFiles(page));
-
-		// And it can be undone, with Undo in the notice.
-		await page.ClickAsync("[data-about=libraryCopy] .toast-actions .b");
-		await page.UntilAsync(() => page.Has("#library-copy"));
-		Assert.Equal(isGone ? null : Broken, OnDisk());
-		Assert.False(page.Has("[data-about=libraryCopy]"));
-		Assert.False(page.Has("[data-device='device/left']"));
+		await UndoAsync(page, isGone);
 
 		// Not once the library was changed.
-		await UseAsync();
+		await UseAsync(page);
 		await SelectAsync(page, "Right stick");
 		await page.EnterAsync("#device-name", "Side stick");
 		await page.UntilAsync(() => page.Host.Library["right"].Name == "Side stick");
-		await page.ClickAsync("[data-about=libraryCopy] .toast-actions .b");
-		Assert.Equal("This can’t be undone: The device library was changed since, so it stays as it is.", page.Text("[data-about=libraryCopy] .toast-text"));
+		await page.ClickAsync(Undo);
+		Assert.Equal(TooLate, page.Text(Notice));
 		Assert.Equal("Side stick", page.Host.Library["right"].Name);
-
-		string? OnDisk() => Path.Combine(page.Host.Folder, DeviceLibrary.FileName) is var path && File.Exists(path) ? File.ReadAllText(path) : null;
-
-		async Task UseAsync()
-		{
-			await page.ClickAsync("#library-copy");
-			await page.ClickAsync("#library-copy-yes");
-			await page.UntilAsync(() => page.Has("[data-device='device/left']"));
-			Assert.False(page.Has("#library-missing"));
-			Assert.StartsWith("The device library is now the copy from today, ", page.Text("[data-about=libraryCopy] .toast-text"), StringComparison.Ordinal);
-			Assert.Equal(Library.Values.Select(static device => device.Name), page.Host.Library.Values.Select(static device => device.Name));
-			Assert.True(page.One("#undo").IsDisabled);
-		}
 	}
 
-	[Fact]
-	public async Task ABrokenLibrary_CanBeMadeAnew_AndIsKept()
+	private const string Notice = "[data-about=libraryRenewed] .toast-text";
+	private const string Undo = "[data-about=libraryRenewed] .toast-actions .b";
+	private const string TooLate = "This can’t be undone: The device library was changed since, so it stays as it is.";
+
+	private static string? OnDisk(EditorPage page) =>
+		Path.Combine(page.Host.Folder, DeviceLibrary.FileName) is var path && File.Exists(path) ? File.ReadAllText(path) : null;
+
+	private static async Task UseAsync(EditorPage page)
+	{
+		await page.ClickAsync("#library-copy");
+		await page.ClickAsync("#library-copy-yes");
+		await page.UntilAsync(() => page.Has("[data-device='device/left']"));
+		Assert.False(page.Has("#library-missing"));
+		Assert.StartsWith("The device library is now the copy from today, ", page.Text(Notice), StringComparison.Ordinal);
+		Assert.Equal(Library.Values.Select(static device => device.Name), page.Host.Library.Values.Select(static device => device.Name));
+		Assert.True(page.One("#undo").IsDisabled);
+	}
+
+	/// <summary>With Undo in the notice. Then everything is as it was, and the copy is offered again.</summary>
+	private static async Task UndoAsync(EditorPage page, bool isGone)
+	{
+		await page.ClickAsync(Undo);
+		await page.UntilAsync(() => page.Has("#library-copy"));
+		Assert.Equal(isGone ? null : Broken, OnDisk(page));
+		Assert.Empty(KeptFiles(page));
+		Assert.False(page.Has(Notice));
+		Assert.False(page.Has("[data-device='device/left']"));
+	}
+
+	/// <summary>One press on the wrong button must not cost the copy.</summary>
+	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public async Task ANewLibrary_CanBeUndone_AndTheCopyUsed(bool isGone)
 	{
 		await using var page = await OpenAsync(Following("""{ "left": {}, "right": {}, "pedals": {} }"""));
-		await LoseAsync(page, isGone: false);
-		await page.ClickAsync("#library-make");
-		await page.UntilAsync(() => page.Has("[data-device='device/left']"));
-		Assert.Empty(page.Host.Library);
-		Assert.Equal([Broken], KeptFiles(page));
+		await LoseAsync(page, isGone);
+		await MakeAsync();
+		Assert.Equal(isGone ? [] : [Broken], KeptFiles(page));
+		await UndoAsync(page, isGone);
+		await UseAsync(page);
+		await UndoAsync(page, isGone);
+
+		// Not once the library was changed.
+		await MakeAsync();
+		page.Host.EditElsewhere(static _ => Library);
+		await page.ClickAsync(Undo);
+		Assert.Equal(TooLate, page.Text(Notice));
+		Assert.Equal(Library.Count, page.Host.Library.Count);
+
+		async Task MakeAsync()
+		{
+			await page.ClickAsync("#library-make");
+			await page.UntilAsync(() => page.Has("[data-device='device/left']"));
+			Assert.Equal("The device library is new and empty.", page.Text(Notice));
+			Assert.Empty(page.Host.Library);
+		}
 	}
 
 	/// <summary>An empty library would be worse than none for a profile that has all of it.</summary>

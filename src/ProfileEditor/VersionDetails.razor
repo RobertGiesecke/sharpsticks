@@ -27,7 +27,7 @@ else
 		<label class="ver-line"><span class="d">Version</span><input class="f" id="ver-name" data-menu="version-rename" data-action="Name this version…" autocomplete="off" spellcheck="false" maxlength="@EditorSession.MaxNameLength"
 			placeholder="@($"{version.Kind}, not named")" title="A version with a name is never deleted automatically. (F2)" value="@(_Draft ?? version.Name)" @oninput="args => { _Draft = (string?)args.Value; }" @onblur="NameAsync" @onkeydown="OnNameKey"/></label>
 		<VersionNote Work="Work" Host="Host" Version="version"/>
-		<div class="ver-line"><span class="d">@(version.IsSaved ? "Saved" : version.IsAutomatic ? "Kept" : "Applied")</span><span id="ver-time">@version.Time(DateTime.Now)@(version.Runs ? ", runs now" : null)</span></div>
+		<div class="ver-line"><span class="d">@(version.IsSaved ? "Saved" : version.IsAutomatic ? "Kept" : "Applied")</span><span id="ver-time">@version.Time(DateTime.Now)@(version.Runs ? IsPaused ? ", paused now" : ", runs now" : null)</span></div>
 		<VersionProgram Work="Work" Version="version"/>
 		<label class="ver-line"><span class="d">Compare with</span>
 			<select class="f" id="ver-compare" value="@(View.ComparesWithPrevious ? VersionsView.Previous : View.Other?.Id ?? string.Empty)" @onchange="args => View.Compare(args.Value as string)"
@@ -39,7 +39,7 @@ else
 				}
 				@foreach (var other in View.Versions.Where(other => other.Id != version.Id))
 				{
-					<option value="@other.Id" @key="other.Id">@(other.Name ?? other.Kind), @other.Time(DateTime.Now)</option>
+					<option value="@other.Id" @key="other.Id">@other.Title, @other.Time(DateTime.Now)</option>
 				}
 			</select>
 		</label>
@@ -120,6 +120,9 @@ else
 
 	[Parameter, EditorRequired] public HostConnection Host { get; set; } = null!;
 	[Parameter] public bool IsRunning { get; set; }
+
+	/// <summary>The profile is paused, so nothing of it runs right now.</summary>
+	[Parameter] public bool IsPaused { get; set; }
 
 	/// <summary>Sends the last edits to the app, so that it knows what is replaced.</summary>
 	[Parameter, EditorRequired] public Func<Task> Flush { get; set; } = null!;

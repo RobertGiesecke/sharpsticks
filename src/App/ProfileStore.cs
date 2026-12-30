@@ -24,9 +24,24 @@ internal sealed partial class ProfileStore(ProfileCatalog catalog, Func<ProfileE
 	/// <summary>Versions of this profile were deleted. Raised under the gate too.</summary>
 	public event Action<string>? VersionsGone;
 
+	/// <summary>The profiles that are paused while another one runs. Their edits wait for Apply too. Null where nothing is paused.</summary>
+	public Func<ImmutableArray<ProfileEntry>>? Paused { get; init; }
+
+	/// <summary>The files of the profiles that run or are paused.</summary>
+	private HashSet<string> OpenPaths()
+	{
+		var paths = (Paused?.Invoke() ?? []).Select(static entry => entry.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
+		if (running() is { } entry)
+		{
+			paths.Add(entry.Path);
+		}
+
+		return paths;
+	}
+
 	public ImmutableArray<StoredProfile> List()
 	{
-		var runningPath = running()?.Path;
+		var open = OpenPaths();
 		lock (_Gate)
 		{
 			// Everybody who hears that a profile was started asks for this list.
@@ -41,7 +56,7 @@ internal sealed partial class ProfileStore(ProfileCatalog catalog, Func<ProfileE
 				Id = group.First().Id!,
 				Name = group.First().Name,
 				File = Path.GetFileName(group.First().Path),
-				IsRunning = group.Any(entry => string.Equals(entry.Path, runningPath, StringComparison.OrdinalIgnoreCase)),
+				IsRunning = group.Any(entry => open.Contains(entry.Path)),
 				Twins = [..group.Skip(1).Select(static entry => Path.GetFileName(entry.Path))],
 				Programs = group.First().Activation?.Programs ?? [],
 			}),

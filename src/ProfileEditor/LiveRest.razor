@@ -24,7 +24,7 @@ else
 	protected override bool Update()
 	{
 		var before = _Now;
-		_Now = DetailsInput.Detect(Values?.Controls.Of(Group, ControlsModel.Label(Axis))?.Value);
+		_Now = DetailsInput.Detect(Values?.Controls.Of(FollowedKey)?.Value);
 		return _Now != before;
 	}
 }

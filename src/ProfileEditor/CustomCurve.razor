@@ -1,10 +1,10 @@
 @* The curve of a modifier that the page can't work out itself. The host makes the modifier once and keeps it while this is shown, so the curve is the one that applies with what the modifier remembers. *@
-@using System.Diagnostics
 @using System.Net.WebSockets
 @using System.Text.Json
 @using System.Text.Json.Nodes
 @using Microsoft.JSInterop
 @implements IAsyncDisposable
+@inject TimeProvider Clock
 @inject IJSRuntime Js
 <svg id="custom-graph" class="curve-graph custom-graph" viewBox="0 0 388 268" role="img" aria-label="Curve: input left to right, output bottom to top"
      @onpointerdown="OnDown" @onpointermove="OnMove" @onpointerup="OnUp" @onpointercancel="OnUp">
@@ -136,7 +136,7 @@
 			Work.Custom?.Loaded?.LoadedAt, IsUnsigned ? 0.0 : -1.0, isReady);
 		if (_Wish != wish)
 		{
-			(_Wish, _Modifier, _WishedAt) = (wish, Modifier, Stopwatch.GetTimestamp());
+			(_Wish, _Modifier, _WishedAt) = (wish, Modifier, Clock.GetTimestamp());
 			if (!isReady)
 			{
 				(_Path, _IsStopped) = (null, false);
@@ -187,7 +187,7 @@
 				return;
 			}
 
-			await Task.Delay(_Pause);
+			await Task.Delay(_Pause, Clock);
 		}
 	}
 
@@ -209,7 +209,7 @@
 
 		if (_Done != wish)
 		{
-			if (_Path is not null && Stopwatch.GetElapsedTime(_WishedAt) < _SettingsDelay)
+			if (_Path is not null && Clock.GetElapsedTime(_WishedAt) < _SettingsDelay)
 			{
 				return false;
 			}
@@ -225,7 +225,7 @@
 
 		var live = Values?.Of(wish.RouteId) is { IsLive: true, Scaled: { } scaled } ? scaled : (double?)null;
 		var input = Math.Clamp(live ?? _Dragged, wish.From, 1.0);
-		var isSettled = !_IsContinuous || Stopwatch.GetElapsedTime(_MovedAt) > _SettleTime;
+		var isSettled = !_IsContinuous || Clock.GetElapsedTime(_MovedAt) > _SettleTime;
 		if (input == _Stepped && _Moves.Count == 0 && isSettled)
 		{
 			return false;
@@ -290,12 +290,12 @@
 	{
 		var moves = _Moves.ToDictionary();
 		_Moves.Clear();
-		var elapsedMs = _SteppedAt == 0 ? 4.0 : Math.Clamp(Stopwatch.GetElapsedTime(_SteppedAt).TotalMilliseconds, 1.0, 1000.0);
-		_SteppedAt = Stopwatch.GetTimestamp();
+		var elapsedMs = _SteppedAt == 0 ? 4.0 : Math.Clamp(Clock.GetElapsedTime(_SteppedAt).TotalMilliseconds, 1.0, 1000.0);
+		_SteppedAt = Clock.GetTimestamp();
 		var output = await code.StepAsync(instance, input, moves, elapsedMs);
 		if (input != _Stepped || moves.Count > 0 || !(Math.Abs(output - (_Dot?.Output ?? double.NaN)) < 0.0005))
 		{
-			_MovedAt = Stopwatch.GetTimestamp();
+			_MovedAt = Clock.GetTimestamp();
 		}
 
 		(_Stepped, _Dot) = (input, (input, output));

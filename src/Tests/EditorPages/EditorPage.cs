@@ -34,6 +34,9 @@ internal sealed class EditorPage : IAsyncDisposable
 {
 	private static readonly TimeSpan _Patience = TimeSpan.FromSeconds(10);
 
+	/// <summary>The clock of the page goes on by so many milliseconds at once.</summary>
+	private const int Step = 50;
+
 	private readonly FakeBrowser _Browser = new();
 	private readonly ManualTimers _Clock = new();
 	private SharedDevices _Devices = new();
@@ -93,6 +96,13 @@ internal sealed class EditorPage : IAsyncDisposable
 
 	/// <inheritdoc cref="FakeBrowser.PicturesAsked"/>
 	public int PicturesAsked => _Browser.PicturesAsked;
+
+	/// <inheritdoc cref="FakeBrowser.GivePicture"/>
+	public Task GivePictureAsync(string file) => DoAsync(() =>
+	{
+		_Browser.GivePicture(file);
+		return Task.CompletedTask;
+	});
 
 	/// <summary>The browser asks before the page is closed or loaded again.</summary>
 	public bool AsksBeforeLeaving => _Browser.AsksBeforeLeaving;
@@ -307,11 +317,11 @@ internal sealed class EditorPage : IAsyncDisposable
 	public async Task PassAsync(int milliseconds)
 	{
 		// In steps, because what happens at one time can start the wait for the next.
-		for (var left = milliseconds; left > 0; left -= 50)
+		for (var left = milliseconds; left > 0; left -= Step)
 		{
 			await DoAsync(() =>
 			{
-				_Clock.Pass(TimeSpan.FromMilliseconds(Math.Min(left, 50)));
+				_Clock.Pass(TimeSpan.FromMilliseconds(Math.Min(left, Step)));
 				return Task.CompletedTask;
 			});
 		}
@@ -414,7 +424,9 @@ internal sealed class EditorPage : IAsyncDisposable
 				throw new TimeoutException($"It never was: {what}. The page says: {Body.Text}");
 			}
 
-			await PassAsync(50);
+			// Nothing on the page changes before its next timer, so nobody has to look until then. What the page waits for without a
+			// timer gets real time, and at most a second of the page's.
+			await PassAsync(_Clock.UntilNext is { } next ? (int)Math.Clamp(Math.Ceiling(next.TotalMilliseconds / Step) * Step, Step, 1000) : Step);
 			await Task.Delay(1);
 		}
 	}

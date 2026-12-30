@@ -350,7 +350,9 @@ public sealed class LiveInputsPageTests
 		await ShowRightStickAsync(page);
 
 		await page.UntilAsync(() => page.Has("#device-pressed") && page.Text("#device-pressed") == "Pressed: Button 6 (Thumb)");
-		Assert.Equal("“Default” runs, not this branch", page.Text("#run-state"));
+		Assert.Equal("Not running, Start runs “Default”", page.Text("#run-state"));
+		Assert.Equal("Not running, Start runs “Default”", page.One("#run-state")["title"]);
+		Assert.StartsWith("Start runs “Default”, not this branch.", page.One("#branch")["title"], StringComparison.Ordinal);
 		Assert.Equal([WatchKey.Of("flight", branch)], processes.Hub.Wanted);
 	}
 }

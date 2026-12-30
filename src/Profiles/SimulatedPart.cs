@@ -75,6 +75,14 @@ internal static class SimulatedText
 		SimulatedKind.Action => "step",
 		_ => "modifier",
 	};
+
+	/// <param name="kind">What was asked.</param>
+	/// <param name="name">What it was asked for. Null if that isn't known.</param>
+	public static ProfileException UnknownInput(SimulatedKind kind, string? name = null) => new(new ProfileProblem
+	{
+		Severity = ProblemSeverity.Error, Code = "input.unknown", Path = string.Empty,
+		Message = name is null ? $"The {Of(kind)} has no such input." : $"The {Of(kind)} has no input '{name}' that can be moved.",
+	});
 }
 
 /// <summary>
@@ -121,6 +129,12 @@ public abstract class SimulatedPart : IDisposable
 
 	/// <summary>Its output also changes while the input stands still.</summary>
 	public abstract bool IsContinuous { get; }
+
+	/// <summary>
+	/// The names for <see cref="SimulatedInputs.Settings"/>, from <see cref="PathOf"/>, in the order of the settings. A message
+	/// names an input by its place in here. Others have it after <see cref="Set"/>.
+	/// </summary>
+	public ImmutableArray<string> Inputs => _Current.Inputs;
 
 	/// <summary>One frame.</summary>
 	/// <param name="inputs">What moves before it.</param>
@@ -191,6 +205,8 @@ public abstract class SimulatedPart : IDisposable
 		/// <summary>The part as the profile stores it, or its settings. The inputs are found in it.</summary>
 		public required JsonElement Settings { get; init; }
 
+		public required ImmutableArray<string> Inputs { get; init; }
+
 		/// <summary>Stands in the route in place of the part. Null if nothing does.</summary>
 		public required object? Probe { get; init; }
 	}
@@ -199,7 +215,13 @@ public abstract class SimulatedPart : IDisposable
 	private protected virtual LoadedProfile Complete(LoadedProfile prepared, CustomKinds? customTypes) => prepared;
 
 	/// <summary>The part, or its settings if it has no name for itself.</summary>
-	private protected abstract JsonElement SettingsIn(RouteDto route, LoadedProfile prepared);
+	private static JsonElement SettingsIn(LoadedProfile prepared) => prepared.Document.Routes!.Value[0] switch
+	{
+		AxisRouteDto { Source: ComputedAxisSourceDto axis } => SettingsOf(prepared.Document.Computed![axis.Source]),
+		ButtonRouteDto route => SettingsOf(prepared.Document.Computed![((ComputedButtonSourceDto)route.Source).Source]),
+		MacroRouteDto macro => JsonSerializer.SerializeToElement(macro.OnPress!.Value[0], ProfileJsonContext.Default.MacroActionDto),
+		var route => JsonSerializer.SerializeToElement(((AxisRouteDto)route).Modifier!, ProfileJsonContext.Default.ModifierDto),
+	};
 
 	/// <summary>Puts something into the route that listens.</summary>
 	private protected abstract (IConfigurableRoute Route, object? Probe) Listen(IConfigurableRoute route, LoadedProfile prepared, SimulatedSink sink);
@@ -246,10 +268,10 @@ public abstract class SimulatedPart : IDisposable
 		}
 
 		sink.Clear();
+		var settings = SettingsIn(prepared);
 		return new()
 		{
-			Profile = prepared, Runtime = runtime, Sink = sink, Probe = probe, Stateful = stateful,
-			Settings = SettingsIn(prepared.Document.Routes!.Value[0], prepared),
+			Profile = prepared, Runtime = runtime, Sink = sink, Probe = probe, Stateful = stateful, Settings = settings, Inputs = InputsIn(prepared, settings),
 		};
 	}
 
@@ -320,10 +342,53 @@ public abstract class SimulatedPart : IDisposable
 		_ => throw Unknown(name),
 	};
 
+	/// <summary>The name of an input as it is in <see cref="Inputs"/>: <c>factors[0].source</c> is the same as <c>factors.0.source</c>.</summary>
+	internal static string PathOf(string name) => string.Join('.', PartsOf(name));
+
+	private static string[] PartsOf(string name) => name.Replace('[', '.').Split(['.', ']'], StringSplitOptions.RemoveEmptyEntries);
+
+	/// <summary><see cref="Inputs"/> of a part that isn't made.</summary>
+	/// <param name="prepared">From one of the methods of <see cref="ModifierSimulator"/> that prepare a part.</param>
+	internal static ImmutableArray<string> InputsOf(LoadedProfile prepared) => InputsIn(prepared, SettingsIn(prepared));
+
+	/// <summary>Everything that <see cref="Find"/> can find and that reads a control.</summary>
+	private static ImmutableArray<string> InputsIn(LoadedProfile profile, JsonElement settings)
+	{
+		var names = ImmutableArray.CreateBuilder<string>();
+		Add(string.Empty, settings);
+		return names.DrainToImmutable();
+
+		void Add(string path, JsonElement element)
+		{
+			element = Open(profile, element);
+			if (path.Length > 0 && NameIn(element) is "axis" or "mouseAxis" or "axisValue" or "button" or "hat" or "key" or "mouseButton" or "process")
+			{
+				names.Add(path);
+			}
+
+			if (element.ValueKind == JsonValueKind.Object)
+			{
+				foreach (var property in element.EnumerateObject())
+				{
+					Add(path.Length == 0 ? property.Name : $"{path}.{property.Name}", property.Value);
+				}
+			}
+			else if (element.ValueKind == JsonValueKind.Array)
+			{
+				var index = 0;
+				foreach (var entry in element.EnumerateArray())
+				{
+					Add(path.Length == 0 ? $"{index}" : $"{path}.{index}", entry);
+					index++;
+				}
+			}
+		}
+	}
+
 	private JsonElement? Find(string name)
 	{
 		var at = Open(_Current.Settings);
-		foreach (var part in name.Replace('[', '.').Split(['.', ']'], StringSplitOptions.RemoveEmptyEntries))
+		foreach (var part in PartsOf(name))
 		{
 			if (at.ValueKind == JsonValueKind.Array)
 			{
@@ -347,18 +412,20 @@ public abstract class SimulatedPart : IDisposable
 		return at.ValueKind == JsonValueKind.Object && NameIn(at) is not null ? at : null;
 	}
 
+	private JsonElement Open(JsonElement element) => Open(_Current.Profile, element);
+
 	/// <summary>A reference leads to the shared modifier, a computed input to its settings, and a custom type to its own.</summary>
-	private JsonElement Open(JsonElement element)
+	private static JsonElement Open(LoadedProfile profile, JsonElement element)
 	{
 		// The validator refuses references in a circle, so this ends.
 		while (NameIn(element) == "ref" && element.TryGetProperty("curve", out var id)
-		       && _Current.Profile.Document.Curves?.FirstOrDefault(curve => ProfileIds.Comparer.Equals(curve.Key, id.GetString())).Value is { } shared)
+		       && profile.Document.Curves?.FirstOrDefault(curve => ProfileIds.Comparer.Equals(curve.Key, id.GetString())).Value is { } shared)
 		{
 			element = JsonSerializer.SerializeToElement(shared, ProfileJsonContext.Default.ModifierDto);
 		}
 
 		if (NameIn(element) == ComputedSourceDto.Kind && element.TryGetProperty("source", out var sourceId)
-		    && _Current.Profile.Document.Computed?.FirstOrDefault(source => ProfileIds.Comparer.Equals(source.Key, sourceId.GetString())).Value is { } computed)
+		    && profile.Document.Computed?.FirstOrDefault(source => ProfileIds.Comparer.Equals(source.Key, sourceId.GetString())).Value is { } computed)
 		{
 			return SettingsOf(computed);
 		}
@@ -390,9 +457,5 @@ public abstract class SimulatedPart : IDisposable
 			? kind.GetString()
 			: null;
 
-	private ProfileException Unknown(string name) => new(new ProfileProblem
-	{
-		Severity = ProblemSeverity.Error, Code = "input.unknown", Path = string.Empty,
-		Message = $"The {SimulatedText.Of(Kind)} has no input '{name}' that can be moved.",
-	});
+	private ProfileException Unknown(string name) => SimulatedText.UnknownInput(Kind, name);
 }

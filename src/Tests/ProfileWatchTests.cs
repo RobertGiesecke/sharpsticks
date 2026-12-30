@@ -70,6 +70,7 @@ public sealed class ProfileWatchTests : IAsyncDisposable
 		_Hub = new(_Store.Revision);
 		_Supervisor.ReportTo(_Hub, _Store.FindWatched);
 		_Supervisor.Failed += (_, message) => _Failures.Enqueue(message);
+		_Supervisor.ApplyFailed += (_, message) => _Failures.Enqueue(message);
 	}
 
 	public async ValueTask DisposeAsync()
@@ -721,6 +722,239 @@ public sealed class ProfileWatchTests : IAsyncDisposable
 		Assert.Empty(_Failures);
 	}
 
+	/// <summary>The profile's end of the pipes alone, without the supervisor.</summary>
+	private sealed class Talk(Child child)
+	{
+		private readonly RunnerFrameReader _Frames = new(((IRunnerProcess)child).Frames);
+
+		/// <summary>The next status that isn't about something else.</summary>
+		public RunnerMessage Next(params RunnerStatus[] wanted)
+		{
+			var reading = Task.Run(() =>
+			{
+				while (_Frames.TryRead(out var kind, out var content))
+				{
+					if (kind == RunnerFrameKind.Status && RunnerMessage.FromContent(content) is { } message && wanted.Contains(message.Status))
+					{
+						return message;
+					}
+				}
+
+				return null;
+			});
+			Assert.True(reading.Wait(_Patience, TestContext.Current.CancellationToken), $"The process does not say {string.Join(" or ", wanted)}.");
+			return reading.Result ?? throw new Xunit.Sdk.XunitException("The process has ended.");
+		}
+
+		public void Say(string line)
+		{
+			child.Input.WriteLine(line);
+			child.Input.Flush();
+		}
+	}
+
+	/// <summary>Another profile runs: this one keeps its process, its mode and the outputs that nobody else wants.</summary>
+	[Fact]
+	public void TheProcess_LendsItsOutput_AndGoesOnWhereItWas()
+	{
+		var child = (Child)Launch(new(Entry().Path, IsWatch: false));
+		var talk = new Talk(child);
+		talk.Next(RunnerStatus.Running);
+		child.Stick.PressButton(1);
+		child.Stick.PressButton(3);
+		child.Stick.PressButton(8);
+		child.Stick.SetAxisValue(Axis.X, 0.8);
+		Until(() => child.Output.GetButtonState(1) && child.Synthesizer.Events.Count > 0 && Math.Abs(child.Output.GetAxisValue(Axis.X) - 0.8) < 1e-9, "The profile does not react.");
+
+		talk.Say("yield 1");
+		Assert.Equal("cruise", talk.Next(RunnerStatus.Yielding).Text);
+		var handover = RunnerMessage.ToHandover(talk.Next(RunnerStatus.Yielded).Text);
+		Assert.Equal((true, "cruise"), (handover!.IsPaused, handover.Layers[^1]));
+		Assert.True(child.Output.IsReleased);
+		Assert.False(child.Output.GetButtonState(1));
+		Assert.Equal(["KeyDown A", "KeyUp A"], child.Synthesizer.Events.Select(static e => $"{e.Kind} {e.Key}"));
+
+		// Going on without its output would write to a device that somebody else has.
+		talk.Say(RunnerMessage.ResumeCommand);
+		child.Output.WriteAsAnother(Axis.X, -0.3);
+		child.Output.FailReclaimWith = "taken";
+		talk.Say("regain 1");
+		Assert.Equal("taken", talk.Next(RunnerStatus.RegainFailed).Text);
+		Assert.Equal((true, -0.3), (child.Output.IsReleased, child.Output.GetAxisValue(Axis.X)));
+
+		child.Output.FailReclaimWith = null;
+		talk.Say(RunnerMessage.PauseCommand);
+		talk.Say("regain 1");
+		talk.Next(RunnerStatus.Regained);
+		Assert.Equal((0, false), (child.Output.GetAxisValue(Axis.X), child.Output.GetButtonState(1)));
+
+		talk.Say(RunnerMessage.ResumeCommand);
+		Until(() => child.Output.GetButtonState(1) && Math.Abs(child.Output.GetAxisValue(Axis.X) - 0.8) < 1e-9, "The profile does not go on.");
+		Assert.Equal(1, child.Builds);
+		talk.Say(RunnerMessage.StopCommand);
+		talk.Next(RunnerStatus.Stopped);
+		Until(() => child.HasEnded, "The process does not end.");
+	}
+
+	/// <summary>There and back with both ends of the pipes. <see cref="SeveralProfilesTests"/> has everything that can go wrong.</summary>
+	[Fact]
+	public void APausedProfile_IsWhereItWas_WhenItGoesOn()
+	{
+		Save("other", _Routes);
+		var run = Run();
+		Until(() => run.Builds == 1 && _Supervisor.Current is not null, "The profile does not run.");
+		run.Stick.PressButton(1);
+		run.Stick.PressButton(3);
+		run.Stick.PressButton(8);
+		run.Stick.SetAxisValue(Axis.X, 0.8);
+		Until(() => run.Output.GetButtonState(1) && run.Synthesizer.Events.Count > 0, "The profile does not react.");
+
+		Assert.True(_Supervisor.PauseAndSwitchToAsync(Entry("other"), default).Wait(_Patience, TestContext.Current.CancellationToken));
+		var other = NextChild();
+		Assert.Contains("other", other.Command.Path);
+		Assert.Equal((true, false), (run.Output.IsReleased, other.Output.IsReleased));
+		Assert.Equal(["KeyDown A", "KeyUp A"], run.Synthesizer.Events.Select(static e => $"{e.Kind} {e.Key}"));
+		other.Stick.PressButton(1);
+		Until(() => other.Output.GetButtonState(1), "The other profile does not run.");
+
+		Assert.True(_Supervisor.PauseAndSwitchToAsync(Entry(), default).Wait(_Patience, TestContext.Current.CancellationToken));
+		Until(() => run.Output.GetButtonState(1) && Math.Abs(run.Output.GetAxisValue(Axis.X) - 0.8) < 1e-9, "The profile does not go on.");
+		Assert.Equal((false, true, false), (run.Output.IsReleased, other.Output.IsReleased, other.Output.GetButtonState(1)));
+		// It was in Cruise, so the button leads back to Main. From Main it would lead to Cruise.
+		var page = new Page(_Hub);
+		page.Subscribe("test", ["roll"], controls: true);
+		page.Next("controls");
+		run.Stick.ReleaseButton(8);
+		Assert.False(page.Button(8));
+		run.Stick.PressButton(8);
+		Assert.Equal("main", Text(page.Next("a cycled mode", static message => Text(message, "cause") == "cycle"), "layer"));
+		AssertNothingStarts();
+		Assert.Equal((1, 1), (run.Builds, other.Builds));
+		Assert.Empty(_Failures);
+	}
+
+	/// <summary>Its output comes back in the moment in which it goes on, and its buttons are released when it ends.</summary>
+	[Theory]
+	[InlineData("regain 1 on", new[] { "KeyDown A", "KeyUp A", "KeyDown A", "KeyUp A" })]
+	[InlineData("regain 1 held", new[] { "KeyDown A", "KeyUp A" })]
+	public void TheProcess_GoesOnWithItsOutput_InOneStep(string line, string[] keys)
+	{
+		var child = (Child)Launch(new(Entry().Path, IsWatch: false));
+		var talk = new Talk(child);
+		talk.Next(RunnerStatus.Running);
+		child.Stick.PressButton(1);
+		child.Stick.PressButton(3);
+		child.Stick.SetAxisValue(Axis.X, 0.8);
+		Until(() => child.Output.GetButtonState(1) && child.Synthesizer.Events.Count > 0, "The profile does not react.");
+		talk.Say("yield 1");
+		talk.Next(RunnerStatus.Yielded);
+
+		child.Output.FailReclaimWith = "taken";
+		talk.Say(line);
+		Assert.Equal("taken", talk.Next(RunnerStatus.RegainFailed).Text);
+		Assert.True(child.Output.IsReleased);
+
+		child.Output.FailReclaimWith = null;
+		talk.Say(line);
+		talk.Next(RunnerStatus.Regained);
+		Assert.Equal((0.8, true), (Math.Round(child.Output.GetAxisValue(Axis.X), 6), child.Output.GetButtonState(1)));
+
+		talk.Say(RunnerMessage.StopCommand);
+		talk.Next(RunnerStatus.Stopped);
+		Until(() => child.HasEnded, "The process does not end.");
+		Assert.Equal((0.8, false), (Math.Round(child.Output.GetAxisValue(Axis.X), 6), child.Output.GetButtonState(1)));
+		Assert.Equal(keys, child.Synthesizer.Events.Select(static e => $"{e.Kind} {e.Key}"));
+	}
+
+	/// <summary>An Apply right before the profile goes on: what the user has just replaced must not come back for a moment.</summary>
+	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public void TheProcess_ThatGoesOnWhileItReadsItsNewFile_WaitsForIt(bool isGood)
+	{
+		using var reads = new ManualResetEventSlim();
+		var child = (Child)Launch(new(Entry().Path, IsWatch: false));
+		var talk = new Talk(child);
+		talk.Next(RunnerStatus.Running);
+		child.Stick.SetAxisValue(Axis.X, 0.8);
+		Until(() => Math.Abs(child.Output.GetAxisValue(Axis.X) - 0.8) < 1e-9, "The profile does not react.");
+		talk.Say(RunnerMessage.PauseCommand);
+		Until(() => child.Output.GetAxisValue(Axis.X) == 0, "It does not pause.");
+
+		child.BeforeReload = () => reads.Wait(_Patience);
+		child.Plugged = static next => next.Stick.SetAxisValue(Axis.X, 0.8);
+		if (isGood)
+		{
+			Edit(_Halved);
+		}
+		else
+		{
+			File.WriteAllText(Entry().Path, "{");
+		}
+
+		var writes = new ConcurrentQueue<double>();
+		talk.Say(RunnerMessage.ReloadCommand);
+		talk.Say(RunnerMessage.ResumeCommand);
+		Until(() => child.Builds == 2, "The file was not read again.");
+		for (var look = 0; look < 20; look++)
+		{
+			writes.Enqueue(child.Output.GetAxisValue(Axis.X));
+			Thread.Yield();
+		}
+
+		Assert.All(writes, static value => Assert.Equal(0, value));
+		reads.Set();
+		Until(() => Math.Abs(child.Output.GetAxisValue(Axis.X) - (isGood ? 0.4 : 0.8)) < 1e-9, "It does not go on.");
+		talk.Say(RunnerMessage.StopCommand);
+		Until(() => child.HasEnded, "The process does not end.");
+	}
+
+	/// <summary>An Apply while another profile has the output: the new state waits in the same mode, and writes nothing.</summary>
+	[Fact]
+	public void TheProcess_TakesANewFile_WhileItsOutputIsLent()
+	{
+		var child = (Child)Launch(new(Entry().Path, IsWatch: false));
+		var talk = new Talk(child);
+		talk.Next(RunnerStatus.Running);
+		child.Stick.PressButton(8);
+		child.Stick.PressButton(1);
+		Until(() => child.Output.GetButtonState(1), "The profile does not react.");
+		talk.Say("yield 1");
+		talk.Next(RunnerStatus.Yielded);
+
+		child.Plugged = static next => next.Stick.SetAxisValue(Axis.X, 0.8);
+		Edit(_Halved);
+		talk.Say(RunnerMessage.ReloadCommand);
+		Until(() => child.Builds == 2, "The file was not read again.");
+		talk.Say("yield 1");
+		Assert.Equal("cruise", RunnerMessage.ToHandover(talk.Next(RunnerStatus.Yielded).Text)!.Layers[^1]);
+		Assert.True(child.Output.IsReleased);
+
+		talk.Say("regain 1");
+		talk.Next(RunnerStatus.Regained);
+		talk.Say(RunnerMessage.ResumeCommand);
+		Until(() => Math.Abs(child.Output.GetAxisValue(Axis.X) - 0.4) < 1e-9, "The new state does not go on.");
+		Assert.Null(child.Failure);
+		talk.Say(RunnerMessage.StopCommand);
+		talk.Next(RunnerStatus.Stopped);
+		Until(() => child.HasEnded, "The process does not end.");
+	}
+
+	[Theory]
+	[InlineData("yield ", false, new uint[0])]
+	[InlineData("yield 1,3", false, new uint[] { 1, 3 })]
+	[InlineData("regain 16", true, new uint[] { 16 })]
+	[InlineData("regain 1,3 on", true, new uint[] { 1, 3 })]
+	[InlineData("regain  held", true, new uint[0])]
+	public void ARequestForOutputs_IsALine(string line, bool isBack, uint[] ids)
+	{
+		var request = OutputsRequest.FromLine(line)!;
+		Assert.Equal((isBack, line), (request.IsBack, request.ToLine()));
+		Assert.Equal(ids, request.DeviceIds.Order());
+		Assert.Null(OutputsRequest.FromLine(line + ",x"));
+		Assert.Null(OutputsRequest.FromLine(RunnerMessage.ReleaseCommand));
+	}
+
 	[Fact]
 	public void ApplyWithOtherDevices_WhileTheProfileIsPaused_StartsTheNewProcessPaused()
 	{
@@ -949,6 +1183,39 @@ public sealed class ProfileWatchTests : IAsyncDisposable
 		Assert.Equal("watch", Text(page.Next("telemetry"), "source"));
 		Until(() => first.HasEnded, "The first watcher goes on without a page.");
 		Assert.False(second.HasEnded);
+	}
+
+	/// <summary>Two windows of the editor with the same profile share what reads the devices.</summary>
+	[Fact]
+	public void TwoPagesWithOneProfile_BothGetItsValues_AndOneGoesOnAlone()
+	{
+		var (page, otherPage) = (new Page(_Hub), new Page(_Hub));
+		page.Subscribe("test", ["roll"], controls: true);
+		var watcher = NextChild();
+		page.Next("controls");
+		otherPage.Subscribe("test", ["roll"], controls: true);
+		otherPage.Next("controls");
+
+		watcher.Stick.SetAxisValue(Axis.X, 0.5);
+		WaitFor(page, 0.5);
+		WaitFor(otherPage, 0.5);
+		watcher.Stick.PressButton(4);
+		Assert.True(page.Button(4));
+		Assert.True(otherPage.Button(4));
+
+		page.Leave();
+		watcher.Stick.SetAxisValue(Axis.X, 1);
+		WaitFor(otherPage, 1);
+		Assert.False(watcher.HasEnded);
+		AssertNothingStarts();
+
+		// Each new page makes the watcher send all values once more, so older ones can come first.
+		static void WaitFor(Page page, double value)
+		{
+			while (Read(page.Route("roll")) != (value, value))
+			{
+			}
+		}
 	}
 
 	/// <summary>Two windows of the editor, each with a profile of its own.</summary>

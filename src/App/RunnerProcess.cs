@@ -7,6 +7,9 @@ internal interface IRunnerProcess : IDisposable
 {
 	TextWriter Input { get; }
 
+	/// <summary>For a process that reads frames. The bytes of <see cref="Input"/>, so only one of them can be used.</summary>
+	Stream Questions => ((StreamWriter)Input).BaseStream;
+
 	/// <summary>For a process that writes lines.</summary>
 	TextReader Output { get; }
 

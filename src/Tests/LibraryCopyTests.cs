@@ -235,15 +235,15 @@ public sealed class LibraryCopyTests : IDisposable
 
 		ChangeOutside(text);
 		var copy = Ask("""{ "type": "deviceFiles.get", "id": 3 }""").GetProperty("libraryCopy").GetString()!;
-		Assert.Equal("invalid", Ask("""{ "type": "library.restore", "id": 4, "copy": "../one" }""").GetProperty("code").GetString()!.Split('.')[1]);
-		Assert.Equal("library.copy", Ask("""{ "type": "library.restore", "id": 4, "copy": "20200101-000000-000" }""").GetProperty("code").GetString());
+		Assert.Equal("invalid", Ask("""{ "type": "library.renew", "id": 4, "copy": "../one" }""").GetProperty("code").GetString()!.Split('.')[1]);
+		Assert.Equal("library.copy", Ask("""{ "type": "library.renew", "id": 4, "copy": "20200101-000000-000" }""").GetProperty("code").GetString());
 
-		var reply = Ask($$"""{ "type": "library.restore", "id": 5, "copy": "{{copy}}" }""");
+		var reply = Ask($$"""{ "type": "library.renew", "id": 5, "copy": "{{copy}}" }""");
 		Assert.Equal("1", reply.GetProperty("document").GetProperty("devices").GetProperty("stick").GetProperty("name").GetString());
 		Assert.Equal("1", NameIn(FilePath));
 		var heard = events.Last(static message => message.GetProperty("type").GetString() == "deviceFile.changed");
 		Assert.Equal((reply.GetProperty("revision").GetInt32(), false), (heard.GetProperty("revision").GetInt32(), heard.TryGetProperty("libraryCopy", out _)));
-		Assert.Equal("deviceFile.exists", Ask($$"""{ "type": "library.restore", "id": 6, "copy": "{{copy}}" }""").GetProperty("code").GetString());
+		Assert.Equal("deviceFile.exists", Ask($$"""{ "type": "library.renew", "id": 6, "copy": "{{copy}}" }""").GetProperty("code").GetString());
 
 		// Undo brings back exactly what was there, and the copy stays. Once somebody has changed the library, it is too late.
 		var kept = reply.TryGetProperty("kept", out var name) ? $", \"kept\": \"{name.GetString()}\"" : null;
@@ -254,7 +254,7 @@ public sealed class LibraryCopyTests : IDisposable
 		Assert.Empty(Directory.GetFiles(CopiesFolder, "unreadable-*"));
 		Assert.Equal(copy, events.Last(static message => message.GetProperty("type").GetString() == "deviceFile.changed").GetProperty("libraryCopy").GetString());
 
-		reply = Ask($$"""{ "type": "library.restore", "id": 8, "copy": "{{copy}}" }""");
+		reply = Ask($$"""{ "type": "library.renew", "id": 8, "copy": "{{copy}}" }""");
 		kept = reply.TryGetProperty("kept", out name) ? $", \"kept\": \"{name.GetString()}\"" : null;
 		Save("2");
 		Assert.Equal("library.changed", Ask($$"""{ "type": "library.takeBack", "id": 9, "copy": "{{copy}}"{{kept}} }""").GetProperty("code").GetString());

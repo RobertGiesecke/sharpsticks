@@ -407,6 +407,7 @@ internal sealed class EditorServer(string root, IProfileStore store, IProfileCon
 			Answer = outbox.Answer,
 			Push = outbox.Push,
 			PushLive = outbox.PushLive,
+			Parts = outbox,
 		};
 		// A new key ends this connection. What waits still goes out, and nothing after that.
 		var hasExpired = new StrongBox<bool>();
@@ -485,7 +486,12 @@ internal sealed class EditorServer(string root, IProfileStore store, IProfileCon
 
 			if (result.MessageType != WebSocketMessageType.Text)
 			{
-				return WebSocketCloseStatus.InvalidMessageType;
+				if (!session.HandlePart(message.GetBuffer().AsSpan(0, (int)message.Length)))
+				{
+					return WebSocketCloseStatus.InvalidMessageType;
+				}
+
+				continue;
 			}
 
 			// Empty if the answer comes later.

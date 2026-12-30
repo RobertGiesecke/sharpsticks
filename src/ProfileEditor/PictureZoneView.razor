@@ -29,7 +29,7 @@
 	@if (HasLabel)
 	{
 		<span class="pz-label @(Placed.IsLeft ? "left" : null) @(Placed.IsShown ? "shown" : null)" data-menu-of="label" style="@LabelStyle" title="@(IsEditing ? PictureLabels.DragTip(Placed.Rect.Width, Name, Out + More) : null)"
-		      @onpointerdown="args => OnDown.InvokeAsync((args, ZonePart.Label))" @onpointerdown:stopPropagation="true"><span class="pz-name">@ControlsFilter.Marked(Name, null, KeptEnd, 11.0)</span>@if (Out.Length > 0)
+		      @onpointerdown="args => OnDown.InvokeAsync((args, ZonePart.Label))" @onpointerdown:stopPropagation="true"><span class="pz-name">@(Cut?.Marked(Name, null) ?? ControlsFilter.Marked(Name, null))</span>@if (Out.Length > 0)
 			{
 				var (use, more) = PictureLabels.Fitting(Out, Device, More, Placed.Rect.Width);
 				<span class="pz-out"><span class="pz-use">@use</span><span class="pz-more">@more</span></span>
@@ -90,8 +90,8 @@
 
 	[Parameter] public string Name { get; set; } = string.Empty;
 
-	/// <summary>Where the part of the name begins that stays when it is cut, see <see cref="TextWidth.KeptEnd"/>.</summary>
-	[Parameter] public int? KeptEnd { get; set; }
+	/// <summary>How the name is cut where it doesn't fit. Null for at its end.</summary>
+	[Parameter] public NameCut? Cut { get; set; }
 
 	/// <summary>What the control does in the mode that is shown.</summary>
 	[Parameter] public string Out { get; set; } = string.Empty;

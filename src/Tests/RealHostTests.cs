@@ -172,6 +172,7 @@ public sealed class RealHostTests(ITestOutputHelper log) : IDisposable
 		{
 			string? failure = null;
 			supervisor.Failed += (_, text) => failure = text;
+			supervisor.ApplyFailed += (_, text) => failure = text;
 			since = Stopwatch.GetTimestamp();
 			await supervisor.SwitchToAsync(new(profile, "Test", IsReadable: true)).WaitAsync(_Patience);
 			log.WriteLine($"Cached, until the profile runs: {Stopwatch.GetElapsedTime(since).TotalMilliseconds:0} ms");
@@ -575,6 +576,7 @@ public sealed class RealHostTests(ITestOutputHelper log) : IDisposable
 				return RunnerProcess.Start("not the app", command);
 			}, null, builds);
 			supervisor.Failed += (_, text) => failure = text;
+			supervisor.ApplyFailed += (_, text) => failure = text;
 			since = Stopwatch.GetTimestamp();
 			await supervisor.SwitchToAsync(new(path, "Version", IsReadable: true)).WaitAsync(_Patience);
 			log.WriteLine($"Until the profile runs in it: {Stopwatch.GetElapsedTime(since).TotalMilliseconds:0} ms");

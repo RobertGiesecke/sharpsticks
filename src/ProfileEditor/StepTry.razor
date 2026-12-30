@@ -1,8 +1,8 @@
 @* What a step of a macro would send: the app makes it once and keeps it while this is shown, and runs it without anything reaching the PC. *@
-@using System.Diagnostics
 @using System.Net.WebSockets
 @using System.Text.Json
 @implements IAsyncDisposable
+@inject TimeProvider Clock
 <div class="step-try" id="step-try">
 	<div class="step-try-head">
 		<button class="b" type="button" id="step-run" data-action="Show what the step would send" disabled="@(_Note is not null || _Instance is null)"
@@ -60,7 +60,7 @@
 		var wish = new Wish(Work.Code, Path, $"{Step.Type}|{Step.Package}|{Step.Values?.ToJsonString()}", Work.Custom?.Loaded?.LoadedAt, isBuilt && isRight);
 		if (_Wish != wish)
 		{
-			(_Wish, _WishedAt) = (wish, Stopwatch.GetTimestamp());
+			(_Wish, _WishedAt) = (wish, Clock.GetTimestamp());
 			if (!wish.IsReady)
 			{
 				(_IsStopped, _IsRunning) = (false, false);
@@ -115,7 +115,7 @@
 				return;
 			}
 
-			await Task.Delay(_Pause);
+			await Task.Delay(_Pause, Clock);
 		}
 	}
 
@@ -129,7 +129,7 @@
 
 		if (_Done != wish)
 		{
-			if (_Instance is not null && Stopwatch.GetElapsedTime(_WishedAt) < _SettingsDelay)
+			if (_Instance is not null && Clock.GetElapsedTime(_WishedAt) < _SettingsDelay)
 			{
 				return false;
 			}
@@ -169,7 +169,7 @@
 		{
 			_RunAsked = false;
 			(_Lines, _IsRunning) = ([], true);
-			_RunAt = _SteppedAt = Stopwatch.GetTimestamp();
+			_RunAt = _SteppedAt = Clock.GetTimestamp();
 			_RunMs = 0.0;
 			Take(await code.StepActionAsync(instance, run: true, 0.0));
 			return true;
@@ -180,11 +180,11 @@
 			return false;
 		}
 
-		var elapsedMs = Math.Clamp(Stopwatch.GetElapsedTime(_SteppedAt).TotalMilliseconds, 1.0, 1000.0);
-		_SteppedAt = Stopwatch.GetTimestamp();
+		var elapsedMs = Math.Clamp(Clock.GetElapsedTime(_SteppedAt).TotalMilliseconds, 1.0, 1000.0);
+		_SteppedAt = Clock.GetTimestamp();
 		_RunMs += elapsedMs;
 		Take(await code.StepActionAsync(instance, run: false, elapsedMs));
-		if (_IsRunning && Stopwatch.GetElapsedTime(_RunAt) > _Longest)
+		if (_IsRunning && Clock.GetElapsedTime(_RunAt) > _Longest)
 		{
 			_IsRunning = false;
 			_Lines!.Add((_RunMs, "It still runs. Not followed any longer here."));

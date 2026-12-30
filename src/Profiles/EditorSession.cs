@@ -176,11 +176,11 @@ public interface IProfileStore
 	/// <param name="start">The state it begins with. It is kept as a version, unless it is what is stored on the source.</param>
 	/// <returns>Its id.</returns>
 	/// <exception cref="ProfileException">The files can't be written, or there is no such source.</exception>
-	string CreateBranch(string profileId, string source, string name, string start) => throw new NotSupportedException();
+	string CreateBranch(string profileId, string source, string name, string start, string? id = null) => throw new NotSupportedException();
 
 	/// <summary>As the other one, but it begins with a kept version, of whatever branch.</summary>
 	/// <exception cref="ProfileException">The file can't be written, or there is no such version.</exception>
-	string CreateBranch(string profileId, StoredVersion from, string name) => throw new NotSupportedException();
+	string CreateBranch(string profileId, StoredVersion from, string name, string? id = null) => throw new NotSupportedException();
 
 	/// <exception cref="ProfileException">The file can't be written, or there is no such branch.</exception>
 	void RenameBranch(string profileId, string branch, string name) => throw new NotSupportedException();
@@ -279,6 +279,9 @@ public interface IProfileControl
 
 	void Run(string profileId);
 	void Stop();
+
+	/// <summary>Stops one profile, also if it is only paused while another one runs.</summary>
+	void Stop(string profileId) => Stop();
 }
 
 /// <summary>What an Apply did to the profile that runs.</summary>
@@ -452,13 +455,14 @@ public sealed partial class EditorSession(IProfileStore store, Func<string> toke
 		}
 
 		if (!root.TryGetProperty("protocol", out var protocol) || !protocol.TryGetInt32(out var version)
-		    || version != ProtocolVersion)
+		    || version is < OldestProtocol or > ProtocolVersion)
 		{
 			IsRefused = true;
 			// Such a page was left open while the app was replaced. It shows this text, whatever its version.
-			return Error(id, "hello.protocol", "SharpSticks was updated. Reload this page.");
+			return Error(id, "hello.protocol", Updated);
 		}
 
+		_IsOldPage = version < ProtocolVersion;
 		_SaidHello = true;
 		WatchStatus();
 		WatchBuilds();
@@ -512,6 +516,11 @@ public sealed partial class EditorSession(IProfileStore store, Func<string> toke
 			if (StateOf(store, profileId, Text(root, "branch")) is not { } state)
 			{
 				return Error(id, "profile.unknown", $"There is no profile '{profileId}'.");
+			}
+
+			if (RefuseOldPage(state, id) is { } refusal)
+			{
+				return refusal;
 			}
 
 			// Read and written again, so that the page only ever gets what this version understands.
@@ -732,7 +741,15 @@ public sealed partial class EditorSession(IProfileStore store, Func<string> toke
 		switch (mode)
 		{
 			case "stop":
-				control.Stop();
+				if (Text(root, "profile") is { } running)
+				{
+					control.Stop(running);
+				}
+				else
+				{
+					control.Stop();
+				}
+
 				break;
 			case "automatic":
 				if (Services.Programs is not { } programs)

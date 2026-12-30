@@ -264,6 +264,7 @@ public sealed class CustomBuildSessionTests : CustomBuildTestBase
 			return new Runner();
 		}, null, _Builds);
 		supervisor.Failed += (_, text) => failures.Enqueue(text);
+		supervisor.ApplyFailed += (_, text) => failures.Enqueue(text);
 
 		await supervisor.SwitchToAsync(plain).WaitAsync(_Patience);
 		Assert.Null(started.Take().Host);
@@ -317,6 +318,7 @@ public sealed class CustomBuildSessionTests : CustomBuildTestBase
 			return runner;
 		}, null, _Builds);
 		supervisor.Failed += (_, text) => failures.Enqueue(text);
+		supervisor.ApplyFailed += (_, text) => failures.Enqueue(text);
 		await supervisor.SwitchToAsync(custom).WaitAsync(_Patience);
 		var first = started.Take();
 		Assert.NotNull(first.Command.Host);

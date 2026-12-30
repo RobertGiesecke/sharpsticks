@@ -203,13 +203,18 @@ public sealed class RoutesPageTests
 	}
 
 	[Fact]
-	public async Task NamesThatDifferOnlyAtTheirEnd_KeepIt()
+	public async Task NamesThatBeginTheSame_LeaveThatOut_AlsoInAFilteredList()
 	{
 		await using var page = await EditorPage.OpenAsync(EditorProfiles.Flight);
 		await page.ClickAsync("[data-mode=gimbals]");
 
-		// What tells "Gimbal X" from "Gimbal Y" is behind the part that is cut.
-		Assert.Equal(["Gimbal", "Gimbal", "Mouse", "Mouse", "Thumb hor", "Thumb v"], page.All("#routes-scroll .ctl-begin").Select(static begin => begin.Text).Order(StringComparer.Ordinal));
+		Assert.Equal(["Gimbal X", "Gimbal Y", "Mouse X", "Mouse Y", "Thumb horizontal", "Thumb vertical"], Cuts());
+
+		// The other one is hidden, and the name looks as before.
+		await page.PressAsync([.."horizontal".Select(static letter => letter.ToString())]);
+		Assert.Contains("Thumb horizontal", Cuts());
+
+		IEnumerable<string> Cuts() => page.All("#routes-scroll .cut").Select(static cut => cut.Text).Order(StringComparer.Ordinal);
 	}
 
 	[Fact]

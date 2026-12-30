@@ -6,8 +6,8 @@ namespace SharpSticks.Profiles;
 // deviceFile.save, deviceFile.create and deviceFile.uses, and the event deviceFile.changed. A file has no branches, no
 // drafts and no versions: what a page saves is the file at once, for every profile that uses it. What a profile has
 // otherwise is part of the profile and comes with that. What to send for "To the library", "Drop" and the others is
-// worked out by DeviceLibrary, in the page. The store keeps copies of the library. library.restore takes one of them where
-// the library is gone or can't be read, and library.takeBack undoes that.
+// worked out by DeviceLibrary, in the page. The store keeps copies of the library. library.renew takes one of them, or makes
+// an empty one, where the library is gone or can't be read, and library.takeBack undoes that.
 public sealed partial class EditorSession
 {
 	private const string DeviceFileChanged = "deviceFile.changed";
@@ -18,7 +18,7 @@ public sealed partial class EditorSession
 		"deviceFile.save" => SaveDeviceFile(root, id),
 		"deviceFile.create" => CreateDeviceFile(root, id),
 		"deviceFile.uses" => GetDeviceFileUses(root, id),
-		"library.restore" => RestoreLibrary(root, id),
+		"library.renew" => RenewLibrary(root, id),
 		"library.takeBack" => TakeBackLibrary(root, id),
 		_ => null,
 	};
@@ -113,21 +113,26 @@ public sealed partial class EditorSession
 	/// <summary>Another page has made it just now. There is only one.</summary>
 	private static string LibraryExists(long? id) => Error(id, "deviceFile.exists", "There is a device library already.");
 
-	/// <summary>
-	/// Makes the library from the copy that the page has offered. The answer has the file, and <c>kept</c> for library.takeBack
-	/// if there was one that couldn't be read.
-	/// </summary>
-	private string RestoreLibrary(JsonElement root, long? id)
+	private static readonly string _EmptyLibrary = ProfileJson.Write(new DeviceFileDocument
 	{
-		if (Text(root, "copy") is not { } name || StoredVersion.Parse(name) is not { } copy)
+		FormatVersion = ProfileDocument.CurrentFormatVersion, FileKind = DeviceFileDocument.DevicesFileKind, Devices = ImmutableSortedDictionary<string, DeviceDto>.Empty,
+	}) + "\n";
+
+	/// <summary>
+	/// Makes the library from the <c>copy</c> that the page has offered, or an empty one without it. The answer has the file, and
+	/// <c>kept</c> for library.takeBack if there was one that couldn't be read.
+	/// </summary>
+	private string RenewLibrary(JsonElement root, long? id)
+	{
+		if (!TryStored(root, "copy", out var copy))
 		{
-			return Error(id, "request.invalid", "library.restore needs the name of a copy.");
+			return Error(id, "request.invalid", "The request needs the name of a copy, as the app gives it, or none.");
 		}
 
 		lock (Sessions.Gate)
 		{
 			Sessions.NoticeFiles(store);
-			if (store.ReadLibraryCopy(copy) is not { } text)
+			if (LibraryFrom(copy) is not { } text)
 			{
 				return Error(id, "library.copy", "This copy is gone or can’t be read anymore.");
 			}
@@ -136,22 +141,31 @@ public sealed partial class EditorSession
 		}
 	}
 
-	/// <summary>The library is what it was before library.restore: gone or not readable. It needs what that was asked for, and what it has answered.</summary>
+	/// <summary>The library is what it was before library.renew: gone or not readable. It needs what that was asked for, and what it has answered.</summary>
 	private string TakeBackLibrary(JsonElement root, long? id)
 	{
-		var kept = Text(root, "kept") is { } broken ? StoredVersion.Parse(broken) : null;
-		if (Text(root, "copy") is not { } name || StoredVersion.Parse(name) is not { } copy || kept is null && root.TryGetProperty("kept", out _))
+		if (!TryStored(root, "copy", out var copy) || !TryStored(root, "kept", out var kept))
 		{
-			return Error(id, "request.invalid", "library.takeBack needs the name of a copy, and of the file that was kept if there is one.");
+			return Error(id, "request.invalid", "The request needs what library.renew was asked for and what it has answered.");
 		}
 
 		lock (Sessions.Gate)
 		{
 			Sessions.NoticeFiles(store);
-			return store.ReadLibraryCopy(copy) is { } text && store.TakeBackLibrary(text, kept)
+			return LibraryFrom(copy) is { } text && store.TakeBackLibrary(text, kept)
 				? LibraryChanged(id)
 				: Error(id, "library.changed", "The device library was changed since, so it stays as it is.");
 		}
+	}
+
+	private string? LibraryFrom(StoredVersion? copy) => copy is null ? _EmptyLibrary : store.ReadLibraryCopy(copy);
+
+	/// <summary>The name becomes part of a path, so nothing but the names that the app makes itself gets through.</summary>
+	/// <returns>False if there is one that isn't such a name.</returns>
+	private static bool TryStored(JsonElement root, string property, out StoredVersion? stored)
+	{
+		stored = Text(root, property) is { } name ? StoredVersion.Parse(name) : null;
+		return stored is not null || !root.TryGetProperty(property, out _);
 	}
 
 	/// <summary>Tells the other pages what the library is now, and this one in the answer. Under the gate.</summary>

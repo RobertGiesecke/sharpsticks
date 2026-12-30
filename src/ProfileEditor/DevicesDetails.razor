@@ -68,6 +68,9 @@
 								<button class="q" id="rest-all" data-action="Set the range of all used axes as detected" title="Take your hands off the device first. Each of these axes gets the range that fits where it rests now: signed in its center, unsigned at an end."
 								        @onclick="() => SetDetected(row, unset)">Set all as detected</button></div>
 						}
+						@{
+							var cuts = new NameCuts(axes.Select(axis => names.Source(new DeviceAxisSourceDto { Device = row.Id!, Axis = axis }).Name), TextWidth.Plain);
+						}
 						@foreach (var axis in axes)
 						{
 							var name = RouteText.AxisName(axis);
@@ -78,7 +81,7 @@
 									var end = control?.End ?? names.Source(new DeviceAxisSourceDto { Device = row.Id!, Axis = axis });
 								}
 								<span class="d"><CardText Of="end">@name</CardText></span>
-								<span class="@(end.IsNamed ? null : "d")" title="@(end.IsNamed ? end.Name : null)"><ControlLink End="end" Text="@(end.IsNamed ? end.Name : "Not named")" IsWhole="true"/></span>
+								<span class="@(end.IsNamed ? null : "d")" title="@(end.IsNamed ? end.Name : null)"><ControlLink End="end" Text="@(end.IsNamed ? end.Name : "Not named")" Cut="@(end.IsNamed ? cuts[end.Name] : null)" IsWhole="true"/></span>
 								<AxisRest Work="Work" Device="@(row.Id!)" Axis="axis" Neutral="neutral" ReadOnly="isReadOnly" Suggests="@(control?.InProfile == true)"/>
 							</div>
 						}

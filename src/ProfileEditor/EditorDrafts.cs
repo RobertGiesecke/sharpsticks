@@ -65,7 +65,7 @@ public partial class Editor
 
 			if (work.Errors > 0)
 			{
-				return $"Not saved to the profile: {work.Errors} to fix. Start runs the last valid state.";
+				return $"Not saved to the profile: {work.Errors} to fix. {LastValid}";
 			}
 
 			// A moment later it is saved, which needs no words. Only the user's own code takes longer.
@@ -73,11 +73,13 @@ public partial class Editor
 				: work.Custom?.Status switch
 				{
 					CustomBuildStatus.Building => "Saved to the profile when your code is built.",
-					CustomBuildStatus.Failed => "Not saved to the profile: your code doesn’t build. Start runs the last valid state.",
+					CustomBuildStatus.Failed => $"Not saved to the profile: your code doesn’t build. {LastValid}",
 					_ => null,
 				};
 		}
 	}
+
+	private string LastValid => Word is null ? "Start runs the last valid state." : "It goes on with the last valid state.";
 
 	/// <summary>Whether the page has more of a profile than the app: changes that wait, or the steps for undo.</summary>
 	private static bool IsWorthKeeping(Workspace work) => work.NeedsDraft || work.CanUndo || work.CanRedo;

@@ -47,7 +47,7 @@
 	protected override bool Update()
 	{
 		var before = (_Raw, _Read, _Style, _Travel);
-		var control = Values?.Controls.Of(Group, ControlsModel.Label(Axis));
+		var control = Values?.Controls.Of(FollowedKey);
 		if (control?.Value is { } value)
 		{
 			// Two digits, because the last ones of a stick never stand still.

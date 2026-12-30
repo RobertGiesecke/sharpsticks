@@ -13,7 +13,7 @@
 }
 else if (End is null || Cards is null)
 {
-	@ControlsFilter.Marked(Shown, Hits)
+	@Piece(0, Shown.Length)
 }
 else
 {
@@ -52,8 +52,8 @@ else
 	/// <summary>The letters that a filter has found.</summary>
 	[Parameter] public int[]? Hits { get; set; }
 
-	/// <summary>Where the end of the text begins that stays when it is cut, see <see cref="TextWidth.KeptEnd"/>.</summary>
-	[Parameter] public int? KeptEnd { get; set; }
+	/// <summary>How the text is cut where it doesn't fit. Null for at its end.</summary>
+	[Parameter] public NameCut? Cut { get; set; }
 
 	/// <summary>Only an arrow, for beside a button or field that has the name and does something else.</summary>
 	[Parameter] public bool IsIcon { get; set; }
@@ -74,7 +74,7 @@ else
 	private string Tab => IsTabStop ? "0" : "-1";
 	private bool PassesClick => IsInRow && ControlCards.RowClickSelects;
 
-	private RenderFragment Piece(int from, int to) => ControlsFilter.Marked(Shown[from..to], ControlsFilter.Part(Hits, from, to), KeptEnd - from, TextWidth.Plain);
+	private RenderFragment Piece(int from, int to) => from == 0 && to == Shown.Length && Cut is { } cut ? cut.Marked(Shown, Hits) : ControlsFilter.Marked(Shown[from..to], ControlsFilter.Part(Hits, from, to));
 
 	// Nothing that happens to a link changes how it looks, so it isn't drawn again.
 	Task IHandleEvent.HandleEventAsync(EventCallbackWorkItem item, object? arg) => item.InvokeAsync(arg);

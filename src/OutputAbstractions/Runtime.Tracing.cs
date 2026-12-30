@@ -32,6 +32,8 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice> : ITraceableRun
 	ImmutableArray<ButtonTarget> ITraceableRuntime.OutputButtons =>
 		[.._OutputStateIndexByTarget.OrderBy(static button => button.Value.Value).Select(static button => button.Key)];
 
+	string? ITraceableRuntime.ChosenLayer => ((ITraceableRuntime)this).LayerNames[_CycledLayerId];
+
 	ImmutableArray<string> ITraceableRuntime.LayerNames =>
 		[.._LayerTable.LayerIds.OrderBy(static layer => layer.Value).Select(static layer => layer.Key.LayerName)];
 

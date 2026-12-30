@@ -129,7 +129,7 @@ public sealed class ListenClient : IDisposable
 	// The keys that are down, by usage, and when the others were let go.
 	private readonly HashSet<int> _Down = [];
 	private readonly Dictionary<int, TimeSpan> _LetGo = [];
-	private readonly Func<TimeSpan>? _Clock;
+	private readonly TimeProvider _Clock;
 	private bool _HadFocus;
 	private TimeSpan? _FocusChanged;
 	private bool _IsWatching;
@@ -151,12 +151,12 @@ public sealed class ListenClient : IDisposable
 	/// Where keys and clicks go right now. The app can't tell the page's from others, so <see cref="ListenRule"/>
 	/// decides by this which ones are answers.
 	/// </param>
-	/// <param name="clock">Any clock that only goes forward. Then <see cref="Settle()"/> has to be called by whoever owns it. Null: the system's, and it looks by itself.</param>
+	/// <param name="clock">The clock of the page.</param>
 	// Keys and mouse buttons count in another window and in the page (design, open point 6, and the prototype), except
 	// for what the page uses itself. The older lines of the design that say otherwise ("Ignore clicks and keys that come
 	// from the editor page itself", "Keyboard keys don't count while the filter box has the focus") are replaced by that.
 	//TODO: only tried with simulated keys. Whether Alt and Tab, the Windows key and a click on the taskbar stay out with real ones has to be tried.
-	public ListenClient(HostConnection host, Func<PageFocus> focus, Func<TimeSpan>? clock = null)
+	public ListenClient(HostConnection host, Func<PageFocus> focus, TimeProvider clock)
 	{
 		_Host = host;
 		_Focus = focus;
@@ -341,7 +341,7 @@ public sealed class ListenClient : IDisposable
 		_LetGo.Clear();
 	}
 
-	private TimeSpan Now => _Clock?.Invoke() ?? System.Diagnostics.Stopwatch.GetElapsedTime(0);
+	private TimeSpan Now => _Clock.GetElapsedTime(0);
 
 	private bool IsDown(int usage, TimeSpan now) => _Down.Contains(usage) || _LetGo.TryGetValue(usage, out var at) && now - at < SwitchPause;
 
@@ -454,7 +454,7 @@ public sealed class ListenClient : IDisposable
 	/// <summary>Looks at the focus all the time, because it is when it changed that says which presses count.</summary>
 	private void Watch()
 	{
-		if (_Clock is null && !_IsWatching)
+		if (!_IsWatching)
 		{
 			_IsWatching = true;
 			_ = WatchAsync();
@@ -465,7 +465,7 @@ public sealed class ListenClient : IDisposable
 	{
 		while (!_IsOver)
 		{
-			await Task.Delay(ListenDetector.UpdatePause);
+			await Task.Delay(ListenDetector.UpdatePause, _Clock);
 			if (!_IsOver)
 			{
 				Settle();

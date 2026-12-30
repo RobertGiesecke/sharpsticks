@@ -37,7 +37,7 @@
 							@text
 						}
 					}</CardText>
-				<LiveModeNote LayerId="@row.Layer.Id" IsRunning="IsRunning" IsHeld="ModeTree.IsHeld(document, row.Layer)" Note="@(isTarget ? "move here" : ModeTree.Note(document, row.Layer))" KeepNote="isTarget"/>
+				<LiveModeNote LayerId="@row.Layer.Id" IsRunning="IsRunning" IsPaused="ProfileIds.Comparer.Equals(row.Layer.Id, PausedMode)" IsHeld="ModeTree.IsHeld(document, row.Layer)" Note="@(isTarget ? "move here" : ModeTree.Note(document, row.Layer))" KeepNote="isTarget"/>
 			</button>
 		}
 	</div>
@@ -212,6 +212,9 @@
 
 	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
 	[Parameter] public bool IsRunning { get; set; }
+
+	/// <summary>The id of the mode that the profile comes back in, while it is paused.</summary>
+	[Parameter] public string? PausedMode { get; set; }
 
 	protected override void OnAfterRender(bool firstRender)
 	{

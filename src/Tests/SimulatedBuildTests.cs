@@ -18,6 +18,8 @@ public sealed class SimulatedBuildTests : IDisposable
 
 	private string KindsFile => Path.Combine(_Home, "kinds.json");
 
+	public SimulatedBuildTests() => Directory.CreateDirectory(_Home);
+
 	public void Dispose()
 	{
 		_Builds?.Dispose();
@@ -29,13 +31,12 @@ public sealed class SimulatedBuildTests : IDisposable
 
 	private EditorSession Session(string extensions, string kinds = "", string? routes = null)
 	{
-		Directory.CreateDirectory(_Home);
 		Say(extensions, kinds: kinds);
 		var code = new CustomCode(Path.Combine(_Home, "custom"), "1.0.0", static () => [], static (_, _) => { });
 		_Builds = new(KindsFile, code) { BuildTime = TimeSpan.FromMilliseconds(50) };
 		var store = new ProfileStore(new(Path.Combine(_Home, "profiles")), static () => null) { GlobalsOf = _Builds.GlobalsOf };
 		store.Create("Test", Json(routes ?? AxisRoute()));
-		var session = new EditorSession(store, "secret", null) { Services = new() { Custom = _Builds.Code, Builds = _Builds, Feed = _Builds }, Answer = _Answers.Add };
+		var session = new EditorSession(store, "secret", null) { Services = new() { Custom = _Builds.Code, Builds = _Builds, Feed = _Builds }, Answer = _Answers.Add, Parts = new PartText() };
 		session.Handle(EditorHello.Text);
 		return session;
 	}
@@ -43,10 +44,11 @@ public sealed class SimulatedBuildTests : IDisposable
 	/// <summary>Waits for the answer if it comes later.</summary>
 	private JsonElement Ask(EditorSession session, string type, string more = """ "more": 0 """)
 	{
-		var text = session.Handle($$"""{ "type": "{{type}}", "id": 5, "profile": "test", {{more}} }""");
+		var text = PartText.Handle(session, $$"""{ "type": "{{type}}", "id": 5, "profile": "test", {{more}} }""");
 		if (string.IsNullOrEmpty(text))
 		{
 			Assert.True(_Answers.TryTake(out text, _Patience), "There was no answer.");
+			((PartText)session.Parts!).Learn(text);
 		}
 
 		using var document = JsonDocument.Parse(text!);
@@ -65,14 +67,12 @@ public sealed class SimulatedBuildTests : IDisposable
 
 	private async Task Until(EditorSession session, string rows)
 	{
-		for (var tries = 0; tries < 500 && Rows(session) != rows; tries++)
+		// The page asks too, and a version that is new to the profile is stored after that, on another thread.
+		await Wait(() =>
 		{
-			// The page asks too, and a version that is new to the profile is stored with that.
 			Ask(session, "kinds.get");
-			await Task.Delay(20, TestContext.Current.CancellationToken);
-		}
-
-		Assert.Equal(rows, Rows(session));
+			return Rows(session) == rows && !Ask(session, "profile.get").GetRawText().Contains($"\"{PackageDto.NothingBuilt}\"", StringComparison.Ordinal);
+		}, () => $"{Rows(session)}, stored: {Ask(session, "profile.get")}");
 	}
 
 	[Fact]
@@ -110,6 +110,20 @@ public sealed class SimulatedBuildTests : IDisposable
 		Done(session, "extensions.remove", $""" "package": "{Mine}", "scope": "global" """);
 		Assert.Equal(string.Empty, Rows(session));
 		Assert.False(Directory.Exists(Path.Combine(_Home, "custom")));
+	}
+
+	/// <summary>The states of the code are stored on other threads, so an old one can come last.</summary>
+	[Fact]
+	public void AnOldState_DoesNotTakeBackAVersion()
+	{
+		var state = CustomBuildState.None with { Moved = [Entry("1.0.0-debug.1")], MovedFrom = [Entry(PackageDto.NothingBuilt)] };
+		PackageDto other = new() { Id = "Other.Extensions", Version = PackageDto.NothingBuilt, Follow = true };
+		Assert.Equal([other, Entry("1.0.0-debug.1")], EditorSession.MovedSince([other, Entry(PackageDto.NothingBuilt)], state));
+		// Reloaded in the meantime, or a version was chosen.
+		Assert.Equal([Entry("1.0.0-debug.2")], EditorSession.MovedSince([Entry("1.0.0-debug.2")], state));
+		Assert.Equal([Entry(PackageDto.NothingBuilt) with { Follow = false }], EditorSession.MovedSince([Entry(PackageDto.NothingBuilt) with { Follow = false }], state));
+
+		static PackageDto Entry(string version) => new() { Id = Mine, Version = version, Follow = true };
 	}
 
 	[Fact]
@@ -231,7 +245,7 @@ public sealed class SimulatedBuildTests : IDisposable
 
 		double[] Source(string type)
 		{
-			var instance = Done(session, "source.open", $$""" "source": { "type": "{{type}}", "settings": { } } """).GetProperty("instance").GetInt64();
+			var instance = Done(session, "source.open", $$""" "source": { "type": "{{type}}", "settings": { "left": { "kind": "button", "device": "stick", "button": 1 } } } """).GetProperty("instance").GetInt64();
 			return
 			[
 				Done(session, "source.step", $$""" "instance": {{instance}}, "inputs": { "settings": { "left": 0.5 } } """).GetProperty("output").GetDouble(),
@@ -246,13 +260,15 @@ public sealed class SimulatedBuildTests : IDisposable
 		}
 	}
 
-	private static async Task Wait(Func<bool> isDone)
+	/// <param name="isDone">What to wait for.</param>
+	/// <param name="now">What there is instead, for the message.</param>
+	private static async Task Wait(Func<bool> isDone, Func<string>? now = null)
 	{
-		for (var tries = 0; tries < 500 && !isDone(); tries++)
+		var end = Environment.TickCount64 + (long)_Patience.TotalMilliseconds;
+		while (!isDone())
 		{
+			Assert.True(Environment.TickCount64 < end, now?.Invoke());
 			await Task.Delay(20, TestContext.Current.CancellationToken);
 		}
-
-		Assert.True(isDone());
 	}
 }

@@ -43,14 +43,42 @@ public interface IHandoverRuntime
 	void ReleaseOutputs();
 
 	/// <summary>
-	/// Takes the output devices back after <see cref="ReleaseOutputs"/>. The next frame writes every output again.
+	/// Takes the output devices back after <see cref="ReleaseOutputs()"/>. The next frame writes every output again.
 	/// </summary>
 	/// <exception cref="InvalidOperationException">A device is taken. None is claimed then.</exception>
 	void ReclaimOutputs();
 
 	/// <summary>
+	/// Gives single output devices up while the runtime is paused, for another process that needs them. It keeps the others,
+	/// with the values that they have during a pause, and writes to none that it has given up. Only while it doesn't run. It
+	/// can go on running afterwards, but not end its pause before <see cref="ReclaimOutputs(IReadOnlySet{uint})"/>.
+	/// </summary>
+	/// <param name="deviceIds">Those that it doesn't have, or has given up already, are left out.</param>
+	/// <exception cref="InvalidOperationException">It isn't paused.</exception>
+	/// <exception cref="NotSupportedException">This kind of runtime can only give all of them up.</exception>
+	void ReleaseOutputs(IReadOnlySet<uint> deviceIds) => throw new NotSupportedException("This runtime can only give all of its outputs up.");
+
+	/// <summary>
+	/// Takes single output devices back after <see cref="ReleaseOutputs(IReadOnlySet{uint})"/>, while the runtime is still
+	/// paused. They get the values that they have during a pause, whatever somebody else wrote there.
+	/// </summary>
+	/// <param name="deviceIds">Those that it hasn't given up are left out.</param>
+	/// <exception cref="InvalidOperationException">A device is taken, and none of them is claimed then. Or the runtime isn't paused.</exception>
+	/// <exception cref="NotSupportedException">This kind of runtime can only take all of them back.</exception>
+	void ReclaimOutputs(IReadOnlySet<uint> deviceIds) => throw new NotSupportedException("This runtime can only take all of its outputs back.");
+
+	/// <summary>
+	/// As <see cref="ReclaimOutputs(IReadOnlySet{uint})"/>, for a runtime that has everything back with that and goes on at once. Each
+	/// output gets the value that it has now, and not the one of the pause first.
+	/// </summary>
+	/// <param name="deviceIds">Those that it hasn't given up are left out.</param>
+	/// <exception cref="InvalidOperationException">A device is taken. None of them is claimed then, and it is still paused.</exception>
+	/// <exception cref="NotSupportedException">This kind of runtime can only take all of them back.</exception>
+	void ReclaimOutputsAndResume(IReadOnlySet<uint> deviceIds) => throw new NotSupportedException("This runtime can only take all of its outputs back.");
+
+	/// <summary>
 	/// What a runtime in another process needs to go on from here. Only while this one doesn't run, and before
-	/// <see cref="ReleaseOutputs"/>.
+	/// <see cref="ReleaseOutputs()"/>.
 	/// </summary>
 	/// <param name="names">For the toggles and virtual sticks of the mouse that are to go along.</param>
 	RuntimeHandover CaptureHandover(HandoverNames? names = null);

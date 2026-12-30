@@ -5,15 +5,17 @@ internal sealed class SupervisorControl(ProfileStore store, ProfileSupervisor su
 {
 	public bool RestartIfRunning(string profileId)
 	{
-		if (store.Find(profileId) is not { } entry
-		    || !string.Equals(entry.Path, supervisor.Running?.Path, StringComparison.OrdinalIgnoreCase))
+		if (store.Find(profileId) is { } entry)
 		{
-			supervisor.RestartWatcher(profileId);
-			return false;
+			if (entry.IsSameAs(supervisor.Running) || supervisor.IsPaused(entry))
+			{
+				_ = supervisor.ApplyAsync(entry);
+				return true;
+			}
 		}
 
-		_ = supervisor.SwitchToAsync(entry);
-		return true;
+		supervisor.RestartWatcher(profileId);
+		return false;
 	}
 
 	public ProfileApplied ApplyIfRunning(string profileId)

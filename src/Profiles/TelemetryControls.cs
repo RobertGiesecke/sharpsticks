@@ -144,9 +144,10 @@ internal sealed class TelemetryControls
 	public ImmutableArray<LiveProgram> Programs { get; }
 
 	/// <summary>Writes what has changed since the last <see cref="Keep()"/>.</summary>
-	public void Write(LiveMessageWriter writer, LiveLayout layout, double milliseconds)
+	/// <inheritdoc cref="LiveMessageWriter.BeginControls"/>
+	public void Write(LiveMessageWriter writer, LiveLayout layout, double milliseconds, bool follows = false)
 	{
-		writer.BeginControls(layout, _IsFull, milliseconds);
+		writer.BeginControls(layout, _IsFull, milliseconds, follows);
 		for (var group = 0; group < _Groups.Length; group++)
 		{
 			if (_Groups[group].IsAvailable)

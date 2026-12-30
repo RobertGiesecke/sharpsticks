@@ -64,8 +64,8 @@
 			        title="@($"{(version.IsSaved ? "Saved" : version.IsAutomatic ? "Kept automatically" : "Applied")} on {saved.ToString("d MMM yyyy, HH:mm:ss", CultureInfo.InvariantCulture)}{(foreign is not null ? $", on “{foreign.Name}”. Double-click to show that branch" : null)}.{(version.About is { } what ? $" Changed until then: {what}." : null)}")"
 			        @onclick="args => PickAsync(version.Id, args.ShiftKey)" @ondblclick="() => foreign is null ? Task.CompletedTask : Commands.Open.InvokeAsync(foreign.Id)">
 				@GraphOf(line++, false)
-				<span class="nm pf-what @(version.Name is null ? "d" : null)">@(version.Name ?? version.Kind) <span class="d small">@MergedOf(version)</span>@if (version.Note is { } note) {<span title="@note"><svg class="pf-note" width="12" height="12" viewBox="0 0 12 12" role="img" aria-label="@($"Note: {note}")"><path d="M2 1.5H10V7.5L7 10.5H2ZM4 4.5H8M4 7H6" stroke="currentColor" stroke-width="1.2" fill="none"></path></svg></span>}</span>
-				<span class="nm d pf-when">@version.Time(DateTime.Now)@if (version.Runs) {<span class="live">, runs now</span>}</span>
+				<span class="nm pf-what @(version.Name is null ? "d" : null)">@version.Title <span class="d small">@MergedOf(version)</span>@if (version.Note is { } note) {<span title="@note"><svg class="pf-note" width="12" height="12" viewBox="0 0 12 12" role="img" aria-label="@($"Note: {note}")"><path d="M2 1.5H10V7.5L7 10.5H2ZM4 4.5H8M4 7H6" stroke="currentColor" stroke-width="1.2" fill="none"></path></svg></span>}</span>
+				<span class="nm d pf-when">@version.Time(DateTime.Now)@if (version.Runs) {<span class="@(IsPaused ? null : "live")">, @NowWord</span>}</span>
 				<span class="nm d small pf-counts" title="@counts.InFull">@counts.Text</span>
 			</button>
 		}
@@ -89,6 +89,9 @@
 	[Parameter] public RenderFragment? Tabs { get; set; }
 	[Parameter] public HostConnection? Host { get; set; }
 	[Parameter] public bool IsRunning { get; set; }
+	/// <summary>It is paused, so nothing of it runs right now.</summary>
+	[Parameter] public bool IsPaused { get; set; }
+
 	[Parameter] public bool CannotStart { get; set; }
 
 	/// <summary>The reason in a few words, for the search.</summary>
@@ -141,6 +144,8 @@
 
 	private string HereName => View.Branches.FirstOrDefault(branch => branch.Id == Work.Branch)?.Name ?? "Default";
 
+	private string NowWord => IsPaused ? "paused now" : "runs now";
+
 	private string NowText => Work.Errors > 0 ? $"{Work.Errors} to fix" : IsRunning && ShowsRunning && Work.Pending > 0 ? $"{Work.Pending} not applied" : string.Empty;
 
 
@@ -149,8 +154,8 @@
 
 	private string? NowOn => HasGraph ? $"on {HereName}" : null;
 
-	private string? StateOf(ListedBranch branch) => branch.Id == RunningBranch ? IsRunning ? "runs now" : "the one that runs"
-		: branch.StartedAt is { } started ? $"started {ProfileVersions.When(started.ToLocalTime(), DateTime.Now)}" : null;
+	private string? StateOf(ListedBranch branch) => branch.Id == RunningBranch ? IsPaused || IsRunning ? NowWord : "the one that runs"
+		: branch.StartedAt is { } started ? $"started {TimeText.WithinText(started.ToLocalTime(), DateTime.Now)}" : null;
 
 	private string? WaitingOf(ListedBranch branch) => View.NotApplied(branch.Id) is > 0 and var waiting ? $"{(StateOf(branch) is null ? null : ", ")}{waiting} not applied" : null;
 
@@ -169,7 +174,8 @@
 	/// <summary>The widths of the name, the time and the counts in each row, and of the counts of a branch, see <see cref="TextWidth"/>.</summary>
 	private IEnumerable<double[]> Widths()
 	{
-		yield return Width("Now", NowOn, null, null);
+		// All four, also without any version. If one is missing, the row has no columns at all.
+		yield return [..Width("Now", NowOn, NowText, null), 0.0];
 		foreach (var branch in View.OtherBranches)
 		{
 			// Its longer texts take what the versions leave: their times and counts stay whole first.
@@ -179,7 +185,7 @@
 		foreach (var version in View.All)
 		{
 			// The sign of a note is 12 pixels wide.
-			var row = Width(version.Name ?? version.Kind, MergedOf(version), version.Time(DateTime.Now) + (version.Runs ? ", runs now" : null), Counts(version).Text);
+			var row = Width(version.Title, MergedOf(version), version.Time(DateTime.Now) + (version.Runs ? $", {NowWord}" : null), Counts(version).Text);
 			row[0] += version.Note is null ? 0.0 : 16.0;
 			yield return [..row, row[2]];
 		}

@@ -74,6 +74,23 @@ public abstract class OutputDevice : IDisposable, IOutputDevice
 		IsReleased = false;
 	}
 
+	/// <summary>
+	/// Somebody else had the device, and may have left anything there: writes everything that wasn't written since it was opened or
+	/// taken back with <see cref="Reclaim"/>. That is what was written last before <see cref="Release"/>, and for whatever was never
+	/// written here, a released button or a centered axis. A kind of device that nobody else can have does nothing.
+	/// </summary>
+	public virtual void RestoreValues()
+	{
+	}
+
+	/// <summary>
+	/// Lets every button go that is down, because nobody follows who would do it. Axes stay where they are. Does nothing on a
+	/// device that was given up, and for a kind of device that is gone when it is closed.
+	/// </summary>
+	public virtual void ReleaseButtons()
+	{
+	}
+
 	protected virtual void OnRelease()
 	{
 	}

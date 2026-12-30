@@ -2,7 +2,7 @@
 @inherits LivePart
 @if (_IsLive)
 {
-	<div class="simulate live-note" id="live-note" title="@(_Off is not null ? $"{_Off} is the live mode and doesn’t use this route, so it sends nothing now. The values say what it would make of its input." : _IsWatch ? "The input comes from the device. The profile isn’t running, so nothing goes to the game." : _Note is null ? "These values come from the running profile." : "The input comes from the running profile.")">
+	<div class="simulate live-note" id="live-note" title="@Tip">
 		<span>Input</span><span class="live">live</span>
 		@if (_Off is not null)
 		{
@@ -21,7 +21,9 @@ else
 
 @code {
 	private bool _IsLive;
-	private bool _IsWatch;
+	private bool _IsRunning;
+	private bool _IsPaused;
+	private bool _IsOtherBranch;
 	private string? _Note;
 	private string? _Off;
 
@@ -36,15 +38,23 @@ else
 	// The route says nothing when only the mode changes, or the profile starts or stops.
 	protected override string AlsoKey => LiveValues.ModeKey;
 
+	private string Tip => _Off is not null ? $"{_Off} is the live mode and doesn’t use this route, so it sends nothing now. The values say what it would make of its input."
+		: _IsOtherBranch ? "The input comes from the device. This branch isn’t the one that runs."
+		: _IsPaused ? "The input comes from the device. The profile is paused, so nothing goes to the game."
+		: !_IsRunning ? "The input comes from the device. The profile isn’t running, so nothing goes to the game."
+		: _Note is null ? "These values come from the running profile."
+		: "The input comes from the running profile.";
+
 	protected override bool Update()
 	{
-		var before = (_IsLive, _IsWatch, _Note, _Off);
-		_IsWatch = Values is { IsWatch: true };
+		var before = (_IsLive, _IsRunning, _IsPaused, _IsOtherBranch, _Note, _Off);
+		_IsPaused = Values is { IsPaused: true };
+		_IsRunning = Values is { IsRunning: true, IsWatch: false };
+		_IsOtherBranch = Values is { RunningBranch: not null };
 		var isIdle = ShowsIdle && Sample is { IsIdle: true };
 		_IsLive = isIdle || Sample is { IsLive: true };
 		_Off = isIdle ? Values is { Mode: { } mode, Work: { } work } ? ModeTree.Name(work.Layers, mode) : "the live mode" : null;
-		// Without a running profile no game gets anything, and edits are stored at once.
-		_Note = _IsLive && !isIdle && Values is { IsWatch: false } ? Preview?.Note(Sample!) : null;
-		return (_IsLive, _IsWatch, _Note, _Off) != before;
+		_Note = _IsLive && !isIdle ? Values!.NoteOf(Preview, Sample!) : null;
+		return (_IsLive, _IsRunning, _IsPaused, _IsOtherBranch, _Note, _Off) != before;
 	}
 }

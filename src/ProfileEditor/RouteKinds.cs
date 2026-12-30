@@ -167,15 +167,17 @@ public static class RelativeFields
 {
 	private const double Ms = 10.0;
 
+	/// <summary>Which part of the travel of the input is the whole range of the value. They belong to the settings of the input.</summary>
+	public static readonly ImmutableArray<RelativeField> Input =
+	[
+		new("sourceInputMinimum", "Input at lowest", "What the input reads where the value is at its lowest: where the lever rests. −1 for a lever that is read from −1 to 1.", 0.0, 0.05,
+			static route => route.SourceInputMinimum, static (route, value) => route with { SourceInputMinimum = value }),
+		new("sourceInputMaximum", "Input at highest", "What the input reads where the value is at its highest: the lever fully pulled.", 1.0, 0.05,
+			static route => route.SourceInputMaximum, static (route, value) => route with { SourceInputMaximum = value }),
+	];
+
 	public static readonly ImmutableArray<RelativeGroup> Groups =
 	[
-		new("Input", "Which part of the travel of the input is the whole range of the value.", false,
-		[
-			new("sourceInputMinimum", "Input at lowest", "What the input reads where the value is at its lowest: where the lever rests. −1 for a lever that is read from −1 to 1.", 0.0, 0.05,
-				static route => route.SourceInputMinimum, static (route, value) => route with { SourceInputMinimum = value }),
-			new("sourceInputMaximum", "Input at highest", "What the input reads where the value is at its highest: the lever fully pulled.", 1.0, 0.05,
-				static route => route.SourceInputMaximum, static (route, value) => route with { SourceInputMaximum = value }),
-		]),
 		new("How fast the game moves", "The route keeps count of where the value in the game is. These say how fast the game moves it, so the count stays right.", false,
 		[
 			new("increaseTimeToFullMs", "Up, whole range (ms)", "How long the game takes for the whole range at a full push upwards. Too short and the route stops early, too long and it goes too far.", 1000.0, 50.0,
@@ -247,7 +249,7 @@ public static class RelativeFields
 		]),
 	];
 
-	public static IEnumerable<RelativeField> All => Groups.SelectMany(static group => group.Fields);
+	public static IEnumerable<RelativeField> All => Input.Concat(Groups.SelectMany(static group => group.Fields));
 
 	/// <summary>Whether the route sets a field of a group, which is then shown open.</summary>
 	public static bool IsSet(AbsoluteRelativeRouteDto route, RelativeGroup group) =>

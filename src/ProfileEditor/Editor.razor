@@ -25,7 +25,7 @@ else if (_Work is not { } work)
 }
 else
 {
-	<LiveScope @ref="_Live" Host="_Host!" Work="work" IsRunning="IsRunning && ShowsRunning" IsOtherBranch="!ShowsRunning">
+	<LiveScope @ref="_Live" Host="_Host!" Work="work" IsRunning="IsRunning && ShowsRunning" IsPaused="@(Word == "paused" && ShowsRunning)" IsOtherBranch="!ShowsRunning" RunningBranch="@(IsRunning && !ShowsRunning ? BranchName(OpenProfile, OpenProfile!.Open) : null)">
 	<CascadingValue Value="_Cards" IsFixed="true">
 	<CascadingValue Value="_BranchCommands" IsFixed="true">
 	<CascadingValue Value="_Start" IsFixed="true">
@@ -47,22 +47,27 @@ else
 				<BranchPicker @ref="_Branches" Work="work" Profile="listed"/>
 			}
 			@* It has a tooltip only where the text isn't always the same, because the header can be too narrow for it. *@
-			<span class="@(IsLost ? "bad" : "d") nm" id="run-state" title="@(IsLost ? LostTip : ShowsRunning ? null : BranchState)">
+			<span class="@(IsLost ? "bad" : "d") nm" id="run-state" data-short="@(!IsLost && !ShowsRunning && Word is null)" title="@(IsLost ? LostTip : ShowsRunning ? null : BranchTip)">
 				@if (IsLost)
 				{
 					@LostText
 				}
 				else if (ShowsRunning)
 				{
-					<LiveModeName Work="work" Layers="work.Layers" RunText="@RunText" IsRunning="IsRunning" OnTrouble="() => Show(EditorTab.Inputs)">@(IsRunning ? "Running" : "Not running")</LiveModeName>
+					<LiveModeName Work="work" Layers="work.Layers" RunText="@RunText" RunShort="@RunShort" RunColor="@StartText.Color(OpenProfile)" RunMore="@RunMore" IsRunning="IsRunning" OnTrouble="() => Show(EditorTab.Inputs)">@(IsRunning ? "Running" : "Not running")</LiveModeName>
 				}
-				else
+				else if (Word is not null)
 				{
 					@BranchState
 				}
+				else
+				{
+					@* Without the room for all of it, the second part is only in the tooltip. *@
+					<span class="nm">@NotRunning</span><span>@StartRuns</span>
+				}
 			</span>
-			<button class="b" id="run" data-action="@(IsRunning ? "Stop profile" : "Start profile")" data-about="@work.Document.Name" data-why="@WhyNotStart" disabled="@CannotStart" @onclick="ToggleRun"
-			        title="@RunTip">@(IsRunning ? "Stop" : "Start")</button>
+			<button class="b" id="run" data-action="@(Word is null ? "Start profile" : "Stop profile")" data-about="@work.Document.Name" data-why="@WhyNotStart" disabled="@CannotStart" @onclick="ToggleRun"
+			        title="@RunTip">@(Word is null ? "Start" : "Stop")</button>
 			@if (_Automation is { IsAutomatic: false })
 			{
 				<button class="q" id="automatic" data-action="Let programs start the profiles again" data-anywhere title="A profile that was started by hand runs until it is stopped. With this, programs start and stop the profiles again." @onclick="AutomaticAsync">Automatic</button>
@@ -108,13 +113,13 @@ else
 			{
 				<span class="d nm" id="unsaved" title="@unsaved">@unsaved</span>
 			}
-			@* Without a running profile every edit is saved, so there is nothing to apply. *@
-			@if (IsRunning || !ShowsRunning)
+			@* Without a running profile every edit is saved, so there is nothing to apply. A paused one can have no process either, but it looks like the others. *@
+			@if (IsRunning || Word is not null || !ShowsRunning)
 			{
-				<button class="b @(!ShowsRunning || work.Pending > 0 ? "on" : null)" id="apply" disabled="@(!CanApply)" data-action="@(!ShowsRunning ? "Run this branch" : work.Pending switch { 0 => "Apply changes", 1 => "Apply 1 change", _ => $"Apply {work.Pending} changes" })"
+				<button class="b @(!ShowsRunning || Waiting > 0 ? "on" : null)" id="apply" disabled="@(!CanApply)" data-action="@(!ShowsRunning ? "Run this branch" : Waiting switch { 0 => "Apply changes", 1 => "Apply 1 change", _ => $"Apply {Waiting} changes" })"
 				        data-why="@(IsLost ? LostText : work.Errors > 0 ? "the problems have to be fixed first" : _Applying ? "it is being applied" : "everything is applied")"
 				        title="@(work.Errors > 0 ? "The problems have to be fixed first. The game runs the state before these changes." : !ShowsRunning ? "Make this the branch that runs, with the changes." : "Give the changes to the game. The profile starts again with them.") @CustomText.ApplyNote(work)"
-				        @onclick="ApplyAsync">@(_Applying && work.Custom?.Status == CustomBuildStatus.Building ? "Waiting for your code…" : !ShowsRunning ? "Run this branch" : work.Pending > 0 ? $"Apply {work.Pending}" : "Applied")</button>
+				        @onclick="ApplyAsync">@(_Applying && work.Custom?.Status == CustomBuildStatus.Building ? "Waiting for your code…" : !ShowsRunning ? "Run this branch" : Waiting > 0 ? $"Apply {Waiting}" : "Applied")</button>
 			}
 		</header>
 		<ConflictBar @key="work" Work="work" SharedName="@BranchName(OpenProfile, work.Conflict?.Shared ?? string.Empty)" OnUse="change => Take([change.Theirs])"/>
@@ -123,7 +128,7 @@ else
 			<SettingsPage OnClose="CloseSettings">@NoticesNow</SettingsPage>
 		}
 		<div class="body @(_ShowSettings ? "off" : null)">
-			<ModePane Work="work" IsRunning="IsRunning"/>
+			<ModePane Work="work" IsRunning="@(Word == "running" && ShowsRunning)" PausedMode="@(ShowsRunning ? StartText.PausedMode(OpenProfile) : null)"/>
 			<main>
 				@switch (_Tab)
 				{
@@ -137,7 +142,7 @@ else
 						<DevicesPane Work="work" Tabs="Tabs" Host="_Host" OnShowInputs="() => Show(Tab.Inputs)" OnShowOutputs="() => Show(Tab.Outputs)" OnLibraryMade="() => FollowDevicesAsync()"/>
 						break;
 					case Tab.Profile:
-						<ProfilePane Work="work" Tabs="Tabs" Host="_Host" IsRunning="IsRunning" CannotStart="CannotStart" WhyNotStart="@WhyNotStart" RunTip="@RunTip" OnToggleRun="ToggleRun"
+						<ProfilePane Work="work" Tabs="Tabs" Host="_Host" IsRunning="IsRunning" IsPaused="@(Word == "paused")" CannotStart="CannotStart" WhyNotStart="@WhyNotStart" RunTip="@RunTip" OnToggleRun="ToggleRun"
 						             ShowsRunning="ShowsRunning" Stamp="_VersionStamp" Flush="SaveDraftAsync" Branches="OpenProfile?.Branches ?? []" RunningBranch="@(OpenProfile?.Open ?? BranchList.MainId)" OnAsk="page => _Asker.Open(page)"/>
 						break;
 					default:
@@ -173,7 +178,7 @@ else
 				}
 				else if (_Tab == Tab.Profile)
 				{
-					<VersionDetails Work="work" Host="_Host!" Profile="OpenProfile" IsRunning="IsRunning && ShowsRunning" Flush="SaveDraftAsync" OnTake="TakeOverAsync" OnGo="GoAsync"/>
+					<VersionDetails Work="work" Host="_Host!" Profile="OpenProfile" IsRunning="IsRunning && ShowsRunning" IsPaused="@(Word == "paused")" Flush="SaveDraftAsync" OnTake="TakeOverAsync" OnGo="GoAsync"/>
 				}
 				else if (_Tab == Tab.Devices)
 				{
@@ -355,7 +360,11 @@ else
 	/// <summary>See <see cref="StoredProfile.Twins"/>.</summary>
 	private bool HasTwins => OpenProfile is { Twins.IsEmpty: false };
 
-	private bool CanApply => _Work is { Errors: 0 } work && (work.Pending > 0 || !ShowsRunning) && !_Applying && !IsLost;
+	private bool CanApply => _Work is { Errors: 0 } && (Waiting > 0 || !ShowsRunning) && !_Applying && !IsLost;
+
+	/// <summary>The changes that wait for Apply. Without a process they are saved a moment later, unless something is wrong with them.</summary>
+	private int Waiting => IsRunning || !ShowsRunning || _Work!.Errors > 0 || Unsaved is not null ? _Work!.Pending : 0;
+
 	private string ToFixText => _Work!.Errors > 0 ? $"{_Work.Errors} to fix" : $"{_Work.Problems.Length} to check";
 
 	/// <summary>What the problems mean for the profile, which the header has no room to say.</summary>
@@ -368,9 +377,24 @@ else
 		_ => "Theme: follows the system. Click for light.",
 	};
 	/// <summary>While another branch is shown than the one that runs.</summary>
-	private string BranchState => $"“{BranchName(OpenProfile, OpenProfile!.Open)}” {(IsRunning ? "is running" : "runs, not this branch")}";
+	private string BranchState => Word is { } word ? $"“{BranchName(OpenProfile, OpenProfile!.Open)}” is {word}" : NotRunning + StartRuns;
 
+	/// <summary>The branch that is shown isn't the one that is paused, but why it is paused is the same for all of them.</summary>
+	private string BranchTip => Word == "paused" && RunText is { } text
+		? StartText.WithMore(text.StartsWith("Paused", StringComparison.Ordinal) ? $"“{BranchName(OpenProfile, OpenProfile!.Open)}” is p{text[1..]}" : $"{BranchState}. {text}", RunMore)
+		: BranchState;
+
+	private const string NotRunning = "Not running";
+	private string StartRuns => $", Start runs “{BranchName(OpenProfile, OpenProfile!.Open)}”";
+
+	/// <summary>The profile has a process, also while it is paused.</summary>
 	private bool IsRunning => _Profiles?.FirstOrDefault(profile => profile.Id == _Work?.ProfileId)?.IsRunning == true;
+
+	/// <summary>
+	/// What there is to stop: "running" or "paused". Null: it can be started. A profile whose program is running can be paused
+	/// before it ever had a process, and nobody can tell the difference.
+	/// </summary>
+	private string? Word => StartText.Word(OpenProfile);
 
 	// The buttons that switch the middle of the page. Each pane puts them at the start of its header line.
 	private RenderFragment Tabs => @<text>
@@ -941,7 +965,7 @@ else
 	}
 
 	// Another branch than the one that is shown would start, and its problems aren't known here.
-	private bool CannotStart => IsLost || !IsRunning && (HasTwins || _Work is { CanStart: false } && ShowsRunning);
+	private bool CannotStart => IsLost || Word is null && (HasTwins || _Work is { CanStart: false } && ShowsRunning);
 
 	/// <summary>Only the problems keep the profile from starting.</summary>
 	private bool IsStartBlocked => CannotStart && !IsLost && !HasTwins && _Work!.Errors > 0;
@@ -949,7 +973,8 @@ else
 	private string WhyNotStart => IsLost ? LostText : HasTwins ? "another file has the same id" : "its problems have to be fixed first";
 
 	private string RunTip => IsLost ? LostTip
-		: IsRunning ? "Stop this profile. The game then gets nothing from it."
+		: Word == "paused" ? "Stop this profile. It stays stopped until its program is started again."
+		: Word is not null ? "Stop this profile. The game then gets nothing from it."
 		: HasTwins ? "Another file has the same id. Give one of them a new one first."
 		: CannotStart ? "Start is not possible until the problems are fixed."
 		: ShowsRunning && _Work!.Errors > 0 ? "Start the last valid state of this profile. What you see has problems."
@@ -959,14 +984,14 @@ else
 	private async Task ToggleRun() => await Try(async () =>
 	{
 		var work = _Work!;
-		var isRunning = IsRunning;
+		var stops = Word is not null;
 
 		// Start runs what the app has, and Stop makes the edits that waited for Apply the profile.
 		await SaveDraftAsync(work);
 		var reply = await _Host!.AskAsync("profile.run", json =>
 		{
 			json.WriteString("profile", work.ProfileId);
-			json.WriteString("mode", isRunning ? "stop" : "manual");
+			json.WriteString("mode", stops ? "stop" : "manual");
 		});
 		if (reply.TryGetProperty("startedWith", out var savedAt))
 		{

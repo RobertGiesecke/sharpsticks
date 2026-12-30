@@ -14,42 +14,50 @@ internal sealed partial class ProfileStore
 	// Null until the first Refresh. By file name, the text as the store has read or written it last.
 	private Dictionary<string, string>? _KnownDevices;
 
-	/// <summary>Counts the starts of profiles, so that one that is started again is told from one that goes on. Null where nothing runs.</summary>
-	public Func<int>? Starts { get; init; }
+	/// <summary>
+	/// Counts the starts of the profile with this path, so that one that is started again is told from one that goes on. Null
+	/// where nothing runs.
+	/// </summary>
+	public Func<string, int>? Starts { get; init; }
 
-	// What the running profile's device file had when the profile was started, as far as the store has seen it.
-	private (string Path, int Start, ImmutableSortedDictionary<string, DeviceDto>? Library)? _Started;
+	// By path: what the device file of a profile that runs or is paused had when the profile was started, as far as the store has seen it.
+	private readonly Dictionary<string, (int Start, ImmutableSortedDictionary<string, DeviceDto>? Library)> _Started = new(StringComparer.OrdinalIgnoreCase);
 
 	public bool RunsWithOlderDevices(string profileId)
 	{
 		lock (_Gate)
 		{
 			NoteStart();
-			if (_Started is not var (path, _, library) || Find(profileId) is not { } entry || !string.Equals(entry.Path, path, StringComparison.OrdinalIgnoreCase))
+			if (Find(profileId) is not { } entry || !_Started.TryGetValue(entry.Path, out var started))
 			{
 				return false;
 			}
 
 			// What the profile sets itself hides a change of the library, and that is no change for it then.
-			var (own, now) = DevicesOf(path);
-			return Text(library, own) != Text(now, own);
+			var (own, now) = DevicesOf(entry.Path);
+			return Text(started.Library, own) != Text(now, own);
 		}
 
 		static string? Text(ImmutableSortedDictionary<string, DeviceDto>? library, ImmutableSortedDictionary<string, DeviceDto>? own) => library is null ? null
 			: ProfileJson.Write(new DeviceFileDocument { FormatVersion = ProfileDocument.CurrentFormatVersion, FileKind = DeviceFileDocument.DevicesFileKind, Devices = DeviceLibrary.Whole(library, own) });
 	}
 
-	/// <summary>Looks at the devices of a profile that was started since the last look. Under the gate.</summary>
+	/// <summary>Looks at the devices of the profiles that were started since the last look. Under the gate.</summary>
 	private void NoteStart()
 	{
-		var (entry, start) = (running(), Starts?.Invoke() ?? 0);
-		if (entry is null)
+		var open = OpenPaths();
+		foreach (var path in _Started.Keys.Where(path => !open.Contains(path)).ToList())
 		{
-			_Started = null;
+			_Started.Remove(path);
 		}
-		else if (_Started is not var (path, known, _) || known != start || !string.Equals(path, entry.Path, StringComparison.OrdinalIgnoreCase))
+
+		foreach (var path in open)
 		{
-			_Started = (entry.Path, start, DevicesOf(entry.Path).Library);
+			var start = Starts?.Invoke(path) ?? 0;
+			if (!_Started.TryGetValue(path, out var known) || known.Start != start)
+			{
+				_Started[path] = (start, DevicesOf(path).Library);
+			}
 		}
 	}
 

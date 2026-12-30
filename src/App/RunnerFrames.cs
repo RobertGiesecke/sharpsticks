@@ -2,8 +2,8 @@ using System.Buffers.Binary;
 
 namespace SharpSticks.App;
 
-// What a profile's process writes to its stdout: frames of a header and a content. The header has a mark, so that a text
-// that somebody else writes there breaks nothing. This file is compiled into both ends.
+// What the app and its processes write to each other: frames of a header and a content. The header has a mark, so that a
+// text that somebody else writes there breaks nothing. This file is compiled into both ends.
 
 /// <summary>What the content of a frame is.</summary>
 internal enum RunnerFrameKind : byte
@@ -16,6 +16,15 @@ internal enum RunnerFrameKind : byte
 
 	/// <summary>A message for the pages that show live values. It goes to them as it is.</summary>
 	Live = 3,
+
+	/// <summary>To a program with the user's code: the JSON of a <c>HostRequest</c>.</summary>
+	Question = 4,
+
+	/// <summary>From such a program: the JSON of a <c>HostMessage</c>.</summary>
+	Answer = 5,
+
+	/// <summary>In both directions: a message of a <c>PartMessageKind</c>.</summary>
+	Part = 6,
 }
 
 /// <summary>The first bytes of a frame: the mark, the kind, the length of the content, and that length once more with other bits.</summary>
@@ -44,7 +53,7 @@ internal static class RunnerFrameHeader
 	{
 		kind = (RunnerFrameKind)header[3];
 		length = BinaryPrimitives.ReadInt32LittleEndian(header[4..]);
-		return header.StartsWith(Mark) && kind is >= RunnerFrameKind.Status and <= RunnerFrameKind.Live && length is >= 0 and <= MaxContent
+		return header.StartsWith(Mark) && kind is >= RunnerFrameKind.Status and <= RunnerFrameKind.Part && length is >= 0 and <= MaxContent
 		       && BinaryPrimitives.ReadUInt32LittleEndian(header[8..]) == ((uint)length ^ Check);
 	}
 }
@@ -91,6 +100,9 @@ internal sealed class RunnerFrameReader(Stream stream, int bufferSize = 4096)
 	private int _Start;
 	private int _End;
 
+	/// <summary>Gets what is between the frames, in the pieces in which it is found. Null if nobody wants it.</summary>
+	public Action<ReadOnlySpan<byte>>? Skipped { get; init; }
+
 	/// <summary>Only for tests.</summary>
 	internal int BufferSize => _Buffer.Length;
 
@@ -105,10 +117,11 @@ internal sealed class RunnerFrameReader(Stream stream, int bufferSize = 4096)
 		{
 			var arrived = _Buffer.AsSpan(_Start, _End - _Start);
 			var at = FindHeader(arrived, 0, out kind, out var length);
-			_Start += at;
-			arrived = arrived[at..];
 			if (at > 0)
 			{
+				Skipped?.Invoke(arrived[..at]);
+				_Start += at;
+				arrived = arrived[at..];
 				searched = 0;
 			}
 
@@ -120,6 +133,7 @@ internal sealed class RunnerFrameReader(Stream stream, int bufferSize = 4096)
 				var other = FindHeader(there, Math.Max(searched, RunnerFrameHeader.Size), out _, out var otherLength);
 				if (otherLength >= 0 && other < size)
 				{
+					Skipped?.Invoke(arrived[..other]);
 					_Start += other;
 					searched = 0;
 					continue;
@@ -139,6 +153,8 @@ internal sealed class RunnerFrameReader(Stream stream, int bufferSize = 4096)
 
 			if (!Receive())
 			{
+				Skipped?.Invoke(_Buffer.AsSpan(_Start, _End - _Start));
+				_Start = _End;
 				content = default;
 				return false;
 			}

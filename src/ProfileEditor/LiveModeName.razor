@@ -4,7 +4,15 @@
 @if (RunText is { } runText)
 {
 	@* Waiting, paused, behind another profile: what a profile that starts with a program does instead of running. *@
-	<span id="run-text" title="@(LiveTrouble.Of(Values, Work) is { } reason ? $"{runText}. {reason.Text}" : runText)">@runText</span>
+	<span id="run-text" class="@RunColor" title="@StartText.WithMore(runText, RunMore, LiveTrouble.Of(Values, Work)?.Text)">@if (RunShort is null)
+		{
+			@runText
+		}
+		else
+		{
+			@* Without the room for the whole text there is the other one. That one isn't text of the page, so nobody hears or finds both. *@
+			<span class="run-short" data-text="@RunShort" aria-hidden="true"></span><span class="run-whole">@runText</span>
+		}</span>
 }
 else if (Values is { IsWatch: true } && !IsRunning)
 {
@@ -30,6 +38,15 @@ else
 
 	/// <summary>What there is to say about a profile that programs start. Null if it just runs, or doesn't.</summary>
 	[Parameter] public string? RunText { get; set; }
+
+	/// <summary>What stands there if <see cref="RunText"/> doesn't fit. Null: its end is cut off.</summary>
+	[Parameter] public string? RunShort { get; set; }
+
+	/// <summary>The class with the color of <see cref="RunText"/>.</summary>
+	[Parameter] public string? RunColor { get; set; }
+
+	/// <summary>What its tooltip says besides.</summary>
+	[Parameter] public string? RunMore { get; set; }
 
 	/// <summary>Goes to where the trouble with the live inputs is explained.</summary>
 	[Parameter] public EventCallback OnTrouble { get; set; }

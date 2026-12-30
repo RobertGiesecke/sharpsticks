@@ -207,16 +207,14 @@ public sealed class TelemetryReporter : IDisposable
 					_HasFrame |= isNew;
 					var isDue = isNew || _HasFrame && _HasTaps;
 					_HasTaps = false;
-					if (isDue)
-					{
-						SendChanges();
-					}
+					var hasRoutes = isDue && WriteChanges();
 
 					// No frame announces the devices that the runtime doesn't read, so those are asked each time.
 					var isAsked = _WatchesControls && _HasFrame && (isDue || _Controls!.HasReaders);
-					if (isAsked)
+					if (isAsked && WriteControls(now, hasRoutes) || hasRoutes)
 					{
-						SendControls(now);
+						// Both at once: each send costs the app the same, however short it is.
+						_Sink(_Writer.Written);
 					}
 
 					if (isDue || isAsked || isLooking)
@@ -338,19 +336,20 @@ public sealed class TelemetryReporter : IDisposable
 			.Where(static source => source.Control is not null).Select(static source => (source.Id, source.Control!.Value)),
 	];
 
-	private void SendControls(long now)
+	/// <returns>False if nothing has changed.</returns>
+	private bool WriteControls(long now, bool followsRoutes)
 	{
 		var hasChanged = _Controls!.Read(_Frame);
 		_HasTaps |= _Controls.HasTaps;
 		if (!hasChanged)
 		{
-			return;
+			return false;
 		}
 
-		_Controls.Write(_Writer, _Layout!, now * 1000.0 / _Time.Frequency);
+		_Controls.Write(_Writer, _Layout!, now * 1000.0 / _Time.Frequency, followsRoutes);
 		// Only now: a state can have the value of one of the other controls.
 		_Controls.Keep();
-		_Sink(_Writer.Written);
+		return true;
 	}
 
 	private void Send(LayerChange change)
@@ -359,7 +358,8 @@ public sealed class TelemetryReporter : IDisposable
 		_Sink(_Writer.Written);
 	}
 
-	private void SendChanges()
+	/// <returns>False if nothing has changed.</returns>
+	private bool WriteChanges()
 	{
 		var hasChanges = false;
 		for (var place = 0; place < _Watched.Length; place++)
@@ -394,11 +394,8 @@ public sealed class TelemetryReporter : IDisposable
 			Add(place, route);
 		}
 
-		if (hasChanges)
-		{
-			_IsFull = false;
-			_Sink(_Writer.Written);
-		}
+		_IsFull &= !hasChanges;
+		return hasChanges;
 	}
 
 	private void Add(int place, WatchedRoute route)

@@ -110,7 +110,7 @@ public sealed class SharedDevices
 		Changed?.Invoke();
 	}
 
-	/// <param name="message">The event deviceFile.changed, or the answer to library.restore or library.takeBack.</param>
+	/// <param name="message">The event deviceFile.changed, or the answer to library.renew or library.takeBack.</param>
 	public SharedDeviceFile Take(JsonElement message)
 	{
 		ReadCopy(message);

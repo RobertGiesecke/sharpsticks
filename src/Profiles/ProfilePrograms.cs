@@ -32,11 +32,41 @@ public sealed record ProfileRunStatus
 	/// <summary>It runs only because its editor is in front: keys and mouse actions are worked out and not sent.</summary>
 	public bool IsEditorOnly { get; init; }
 
-	/// <summary>For <see cref="ProfileRunState.Queued"/>: the profile that runs in its place. Null while nobody has chosen.</summary>
+	/// <summary>
+	/// For <see cref="ProfileRunState.Queued"/> and <see cref="ProfileRunState.Paused"/>: the id of the profile that runs in its place. Null
+	/// while nobody has chosen, and for one that is paused only because its program isn't in front.
+	/// </summary>
 	public string? Behind { get; init; }
+
+	/// <summary><see cref="Behind"/> was started by hand.</summary>
+	public bool IsBehindManual { get; init; }
+
+	/// <summary>For <see cref="ProfileRunState.Paused"/>: the id of the profile that has some of its output devices until it goes on.</summary>
+	public string? LentTo { get; init; }
+
+	/// <summary>The names of those output devices, for a sentence: "VJoy1 and VJoy2".</summary>
+	public string? LentOutputs { get; init; }
+
+	/// <summary>For <see cref="ProfileRunState.Paused"/>: the id of the mode it goes on in. Null if that isn't known, or if it <see cref="StartsOver"/>.</summary>
+	public string? Mode { get; init; }
+
+	/// <summary>
+	/// For <see cref="ProfileRunState.Paused"/>: its process had to be ended, so it goes on in the mode it starts in, and not where
+	/// it was.
+	/// </summary>
+	public bool StartsOver { get; init; }
 
 	/// <summary>For <see cref="ProfileRunState.Blocked"/>: why.</summary>
 	public string? Reason { get; init; }
+
+	/// <summary>
+	/// For <see cref="ProfileRunState.Blocked"/>: the names of the output devices that another program has, for a sentence: "VJoy1 and
+	/// VJoy2". Null for every other cause.
+	/// </summary>
+	public string? TakenOutputs { get; init; }
+
+	/// <summary>For <see cref="ProfileRunState.Blocked"/>: it is tried again by itself while its program is in front.</summary>
+	public bool TriesAgain { get; init; }
 }
 
 /// <summary>A program for the picker of "Starts with a program": a file name, never a path or a window title.</summary>

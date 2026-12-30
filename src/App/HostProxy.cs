@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Text;
 using System.Text.Json;
 using SharpSticks.Profiles;
 
@@ -11,15 +12,29 @@ namespace SharpSticks.App;
 /// <param name="start">Starts the program for questions.</param>
 internal sealed class HostProxy(Func<IRunnerProcess> start) : IDisposable
 {
+	/// <summary>Something that waits for an answer.</summary>
+	/// <param name="Since">When it was asked.</param>
+	/// <param name="Answer">Gets the answer. Null for a step or a sweep that was passed on.</param>
+	/// <param name="Asker">Gets it in the other case.</param>
+	/// <param name="Header">The numbers that the asker knows.</param>
+	private readonly record struct Question(long Since, TaskCompletionSource<HostMessage>? Answer, IPartAsker? Asker = null, PartHeader Header = default)
+	{
+		public void Refuse(ProfileException reason)
+		{
+			Answer?.TrySetException(reason);
+			Asker?.Refused(Header.Question, reason);
+		}
+	}
+
 	/// <summary>One process. Everything in it is guarded by the gate, except for writing to it.</summary>
 	private sealed class Session(IRunnerProcess process)
 	{
 		public IRunnerProcess Process => process;
-		public Dictionary<long, TaskCompletionSource<HostMessage>> Waiting { get; } = [];
+		public FrameSender Questions { get; } = new(process.Questions, "Questions to custom code");
+		public Dictionary<long, Question> Waiting { get; } = [];
 
 		/// <summary>What was opened in it. Nothing else can be asked about.</summary>
 		public HashSet<long> Instances { get; } = [];
-		public SemaphoreSlim Writing { get; } = new(1, 1);
 		public required Task<string> Errors { get; init; }
 
 		/// <summary>When it last did something that was asked for.</summary>
@@ -32,6 +47,11 @@ internal sealed class HostProxy(Func<IRunnerProcess> start) : IDisposable
 	private readonly Lock _Gate = new();
 	private Session? _Session;
 	private ITimer? _Idle;
+
+	/// <summary>Looks whether an answer takes too long, as long as somebody waits.</summary>
+	private ITimer? _Watch;
+
+	private bool _IsWatching;
 	private long _LastId;
 
 	/// <summary>Why the last program ended.</summary>
@@ -67,18 +87,16 @@ internal sealed class HostProxy(Func<IRunnerProcess> start) : IDisposable
 		cancellation.ThrowIfCancellationRequested();
 		var id = Interlocked.Increment(ref _LastId);
 		var answer = new TaskCompletionSource<HostMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
-		var session = Begin(id, request, answer);
+		var session = Begin(id, request.Instance, request.Type == HostRequest.Open, new(Clock.GetTimestamp(), answer));
 		try
 		{
-			Write(session, request with { Id = id });
-			var reply = await WaitAsync(session, id, answer.Task, cancellation).ConfigureAwait(false);
-			return reply.Failure is { } failure
-				? throw new ProfileException(Problem(request.Instance == 0 ? "custom.crashed" : ModifierFailure.ThrownCode, $"Your own code failed: {failure.Message}"))
-				: reply;
+			Send(session, request with { Id = id });
+			var reply = await answer.Task.WaitAsync(cancellation).ConfigureAwait(false);
+			return reply.Failure is { } failure ? throw Thrown(failure, request.Instance == 0) : reply;
 		}
 		catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
 		{
-			Write(session, new() { Type = HostRequest.Cancel, Target = id });
+			Send(session, new() { Type = HostRequest.Cancel, Target = id });
 			throw;
 		}
 		finally
@@ -91,8 +109,29 @@ internal sealed class HostProxy(Func<IRunnerProcess> start) : IDisposable
 		}
 	}
 
+	private static ProfileException Thrown(HostFailure failure, bool isAboutAll = false) =>
+		new(Problem(isAboutAll ? "custom.crashed" : ModifierFailure.ThrownCode, $"Your own code failed: {failure.Message}"));
+
+	/// <summary>
+	/// Passes a step or a sweep of something open on, with other numbers in its header and without a look at the rest. There are many
+	/// of them while somebody moves a control, so none makes any garbage.
+	/// </summary>
+	/// <param name="instance">The number that it has in the program.</param>
+	/// <param name="question">Copied during the call.</param>
+	/// <param name="asker">Hears the answer, on the thread that reads.</param>
+	/// <exception cref="ProfileException">It isn't in the program, as for <see cref="AskAsync"/>. The asker hears nothing then.</exception>
+	public void Pass(long instance, ReadOnlySpan<byte> question, IPartAsker asker)
+	{
+		PartHeader.TryRead(question, out var header);
+		var id = Interlocked.Increment(ref _LastId);
+		Begin(id, instance, isOpening: false, new(Clock.GetTimestamp(), null, asker, header)).Questions.SendPart(question, (uint)instance, (uint)id);
+	}
+
+	private static void Send(Session session, HostRequest request) =>
+		session.Questions.Send(RunnerFrameKind.Question, JsonSerializer.SerializeToUtf8Bytes(request, HostWireContext.Default.HostRequest));
+
 	/// <summary>Starts the process if there is none.</summary>
-	private Session Begin(long id, HostRequest request, TaskCompletionSource<HostMessage> answer)
+	private Session Begin(long id, long instance, bool isOpening, Question question)
 	{
 		lock (_Gate)
 		{
@@ -102,8 +141,7 @@ internal sealed class HostProxy(Func<IRunnerProcess> start) : IDisposable
 			}
 
 			// A new program would only say that it isn't open, which reads like a mistake in the user's code.
-			var isOpening = request.Type == HostRequest.Open;
-			if (request.Instance != 0 && !isOpening && _Session?.Instances.Contains(request.Instance) != true)
+			if (instance != 0 && !isOpening && _Session?.Instances.Contains(instance) != true)
 			{
 				throw new ProfileException(_LastEnd ?? Replaced);
 			}
@@ -121,126 +159,177 @@ internal sealed class HostProxy(Func<IRunnerProcess> start) : IDisposable
 				}
 
 				_Session = session = new(process) { Errors = LastErrorAsync(process.Errors), Progress = Clock.GetTimestamp() };
-				_ = Task.Run(() => ReadAsync(session));
+				StartReading(session);
 			}
 
 			if (isOpening)
 			{
-				session.Instances.Add(request.Instance);
+				session.Instances.Add(instance);
 			}
 
-			session.Waiting.Add(id, answer);
+			session.Waiting.Add(id, question);
 			_Idle?.Change(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+			if (!_IsWatching)
+			{
+				WatchAgain(AnswerTimeout);
+			}
+
 			return session;
 		}
 	}
 
-	private async Task<HostMessage> WaitAsync(Session session, long id, Task<HostMessage> answer, CancellationToken cancellation)
+	// Under the gate.
+	private void WatchAgain(TimeSpan after)
 	{
-		var since = Clock.GetTimestamp();
-		while (true)
-		{
-			// The program does one thing after the other, so time spent on others' questions doesn't count.
-			var left = AnswerTimeout - Clock.GetElapsedTime(Math.Max(since, Volatile.Read(ref session.Progress)));
-			if (left <= TimeSpan.Zero)
-			{
-				// The answer may have come just now. Then nothing hangs, and what was opened must stay.
-				End(session, Problem("custom.timeout", $"Your own code didn’t answer within {AnswerTimeout.TotalSeconds:0} seconds."), isCrash: true, onlyIfWaiting: id);
-				return await answer.ConfigureAwait(false);
-			}
-
-			try
-			{
-				return await answer.WaitAsync(left, Clock, cancellation).ConfigureAwait(false);
-			}
-			catch (TimeoutException)
-			{
-				// Looks again how long it really was.
-			}
-		}
+		_IsWatching = true;
+		_Watch ??= Clock.CreateTimer(_ => EndIfHanging(), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+		_Watch.Change(after, Timeout.InfiniteTimeSpan);
 	}
 
-	// Not awaited: a program that hangs doesn't read either, and then only the timeout helps.
-	private static void Write(Session session, HostRequest request) => _ = Task.Run(async () =>
+	private void EndIfHanging()
 	{
-		await session.Writing.WaitAsync().ConfigureAwait(false);
-		try
+		Session session;
+		var (least, longest) = (TimeSpan.MaxValue, 0L);
+		var now = Clock.GetTimestamp();
+		lock (_Gate)
 		{
-			await session.Process.Input.WriteLineAsync(JsonSerializer.Serialize(request, HostWireContext.Default.HostRequest)).ConfigureAwait(false);
-			await session.Process.Input.FlushAsync(CancellationToken.None).ConfigureAwait(false);
-		}
-		catch (Exception exception) when (exception is IOException or ObjectDisposedException or InvalidOperationException)
-		{
-			// It has ended. Whoever reads from it finds out too.
-		}
-		finally
-		{
-			session.Writing.Release();
-		}
-	});
-
-	/// <summary>The only one that reads from the process.</summary>
-	private async Task ReadAsync(Session session)
-	{
-		try
-		{
-			while (await session.Process.Output.ReadLineAsync().ConfigureAwait(false) is { } line)
+			_IsWatching = false;
+			if (_Session is not { Waiting.Count: > 0 } asked)
 			{
-				if (Read(line) is not { } message)
-				{
-					// Native code can write there without asking anybody.
-					Told?.Invoke(new() { Event = HostMessage.Log, Text = line });
-					continue;
-				}
+				return;
+			}
 
-				// Lines for the log are no progress: a loop can write them forever.
-				if (message.Id is not null || message.Event == HostMessage.Ready)
-				{
-					Volatile.Write(ref session.Progress, Clock.GetTimestamp());
-				}
+			session = asked;
+			foreach (var (id, question) in session.Waiting)
+			{
+				// The program does one thing after the other, so time spent on others' questions doesn't count.
+				var left = AnswerTimeout - Clock.GetElapsedTime(Math.Max(question.Since, Volatile.Read(ref session.Progress)), now);
+				(least, longest) = left < least ? (left, id) : (least, longest);
+			}
 
-				if (message.Id is { } id)
-				{
-					TaskCompletionSource<HostMessage>? answer;
-					lock (_Gate)
-					{
-						session.Waiting.Remove(id, out answer);
-					}
+			if (least > TimeSpan.Zero)
+			{
+				WatchAgain(TimeSpan.FromMilliseconds(Math.Ceiling(least.TotalMilliseconds)));
+				return;
+			}
+		}
 
-					answer?.TrySetResult(message);
+		// The answer may come just now. Then nothing hangs, and what was opened must stay.
+		End(session, Problem("custom.timeout", $"Your own code didn’t answer within {AnswerTimeout.TotalSeconds:0} seconds."), isCrash: true, onlyIfWaiting: longest);
+	}
+
+	// By itself, because the lambda would make an object with each question.
+	private void StartReading(Session session) => new Thread(() => Read(session)) { IsBackground = true, Name = "Answers of custom code" }.Start();
+
+	/// <summary>The only one that reads from the process, on a thread of its own.</summary>
+	private void Read(Session session)
+	{
+		// Native code can write there without asking anybody.
+		var stray = new StrayText(line => Told?.Invoke(new() { Event = HostMessage.Log, Text = line }));
+		try
+		{
+			var frames = new RunnerFrameReader(session.Process.Frames) { Skipped = stray.Add };
+			while (frames.TryRead(out var kind, out var content))
+			{
+				stray.EndLine();
+				if (kind == RunnerFrameKind.Part)
+				{
+					TakePart(session, content);
 				}
 				else
 				{
-					Told?.Invoke(message);
+					Take(session, JsonSerializer.Deserialize(content, HostWireContext.Default.HostMessage)!);
 				}
 			}
 		}
-		catch (Exception exception) when (exception is IOException or ObjectDisposedException or InvalidOperationException)
+		catch (Exception)
 		{
-			// It was ended.
+			// It was ended, or it writes something wrong. On this thread, that would end the app.
 		}
 
+		stray.EndLine();
 		if (session.End is null)
 		{
-			var text = await Task.WhenAny(session.Errors, Task.Delay(TimeSpan.FromSeconds(1))).ConfigureAwait(false) == session.Errors
-				? await session.Errors.ConfigureAwait(false)
-				: string.Empty;
+			var text = session.Errors.Wait(TimeSpan.FromSeconds(1)) ? session.Errors.Result : string.Empty;
 			End(session, Problem("custom.crashed", $"The program with your own code ended unexpectedly. {text}".Trim()), isCrash: true);
 		}
 	}
 
-	private static HostMessage? Read(string line)
+	private void Take(Session session, HostMessage message)
 	{
-		try
+		// Lines for the log are no progress: a loop can write them forever.
+		if (message.Id is not null || message.Event == HostMessage.Ready)
 		{
-			return JsonSerializer.Deserialize(line, HostWireContext.Default.HostMessage);
+			Volatile.Write(ref session.Progress, Clock.GetTimestamp());
 		}
-		catch (JsonException)
+
+		if (message.Id is not { } id)
 		{
-			return null;
+			Told?.Invoke(message);
+			return;
+		}
+
+		// Nobody waits for one that was cancelled.
+		var question = Finish(session, id);
+		question.Answer?.TrySetResult(message);
+		// Only a refusal comes like this for a step.
+		question.Asker?.Refused(question.Header.Question, message switch
+		{
+			{ Failure: { } failure } => Thrown(failure),
+			{ Problems: { } problems } => new ProfileException([..problems.Select(static problem => problem.ToProblem())]),
+			_ => new InvalidDataException("There was no answer."),
+		});
+	}
+
+	private void TakePart(Session session, ReadOnlySpan<byte> answer)
+	{
+		Volatile.Write(ref session.Progress, Clock.GetTimestamp());
+		if (PartHeader.TryRead(answer, out var header) && Finish(session, header.Question) is { Asker: { } asker } question)
+		{
+			asker.Answered(answer, question.Header.Instance, question.Header.Question);
 		}
 	}
 
+	private Question Finish(Session session, long id)
+	{
+		lock (_Gate)
+		{
+			session.Waiting.Remove(id, out var question);
+			RestartIdle();
+			return question;
+		}
+	}
+
+	/// <summary>Puts lines together from what stands between the frames.</summary>
+	private sealed class StrayText(Action<string> say)
+	{
+		private const int MaxLength = 2000;
+		private readonly List<byte> _Line = [];
+
+		public void Add(ReadOnlySpan<byte> bytes)
+		{
+			foreach (var letter in bytes)
+			{
+				if (letter == (byte)'\n')
+				{
+					EndLine();
+				}
+				else if (letter != (byte)'\r' && _Line.Count < MaxLength)
+				{
+					_Line.Add(letter);
+				}
+			}
+		}
+
+		public void EndLine()
+		{
+			if (_Line.Count > 0)
+			{
+				say(Encoding.UTF8.GetString([.._Line]));
+				_Line.Clear();
+			}
+		}
+	}
 	// Read all the time: a full pipe would stop the program.
 	private static async Task<string> LastErrorAsync(TextReader errors)
 	{
@@ -302,7 +391,7 @@ internal sealed class HostProxy(Func<IRunnerProcess> start) : IDisposable
 
 	private void End(Session session, ProfileProblem reason, bool isCrash, bool onlyIfIdle = false, long? onlyIfWaiting = null)
 	{
-		TaskCompletionSource<HostMessage>[] waiting;
+		Question[] waiting;
 		lock (_Gate)
 		{
 			// Somebody may have asked since the caller looked.
@@ -329,6 +418,7 @@ internal sealed class HostProxy(Func<IRunnerProcess> start) : IDisposable
 			// It has ended already.
 		}
 
+		session.Questions.Dispose();
 		session.Process.Dispose();
 		if (isCrash)
 		{
@@ -336,9 +426,9 @@ internal sealed class HostProxy(Func<IRunnerProcess> start) : IDisposable
 			Crashed?.Invoke(reason);
 		}
 
-		foreach (var answer in waiting)
+		foreach (var question in waiting)
 		{
-			answer.TrySetException(new ProfileException(reason));
+			question.Refuse(new(reason));
 		}
 	}
 
@@ -349,10 +439,11 @@ internal sealed class HostProxy(Func<IRunnerProcess> start) : IDisposable
 		lock (_Gate)
 		{
 			_IsOver = true;
-			waiting = _Session is null ? [] : [.._Session.Waiting.Values.Select(static answer => answer.Task)];
+			waiting = _Session is null ? [] : [.._Session.Waiting.Values.Where(static question => question.Answer is not null).Select(static question => question.Answer!.Task)];
 		}
 
-		// Whether they fail is the business of those who asked. Each has its own timeout.
+		// Whether they fail is the business of those who asked. Each has its own timeout. A step isn't waited for: what still lives
+		// here was closed while it was stepped.
 		await Task.WhenAll(waiting).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
 		Dispose();
 	}
@@ -365,6 +456,7 @@ internal sealed class HostProxy(Func<IRunnerProcess> start) : IDisposable
 		{
 			_IsOver = true;
 			_Idle?.Dispose();
+			_Watch?.Dispose();
 			session = _Session;
 		}
 

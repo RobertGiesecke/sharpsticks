@@ -32,12 +32,20 @@ public sealed record AutomationInfo(bool IsAutomatic, bool FocusKnown, Immutable
 			_ => ProfileRunState.Stopped,
 		},
 		Program = Text(profile, "program"),
-		IsEditorOnly = profile.TryGetProperty("editorOnly", out var editorOnly) && editorOnly.GetBoolean(),
+		IsEditorOnly = IsSet(profile, "editorOnly"),
 		Behind = Text(profile, "behind"),
+		IsBehindManual = IsSet(profile, "behindByHand"),
+		LentTo = Text(profile, "lentTo"),
+		LentOutputs = Text(profile, "lentOutputs"),
+		StartsOver = IsSet(profile, "startsOver"),
+		Mode = Text(profile, "mode"),
+		TakenOutputs = Text(profile, "takenOutputs"),
+		TriesAgain = IsSet(profile, "triesAgain"),
 		Reason = Text(profile, "reason"),
 	};
 
 	private static string? Text(JsonElement profile, string name) => profile.TryGetProperty(name, out var value) ? value.GetString() : null;
+	private static bool IsSet(JsonElement profile, string name) => profile.TryGetProperty(name, out var value) && value.GetBoolean();
 }
 
 /// <summary>What the Profile tab and the settings do about how profiles start. The editor has them, because they go to the app.</summary>
@@ -86,24 +94,86 @@ public static class StartText
 	/// <summary>What the profile does, as the header and the Profile tab say it. "Running" if it just runs.</summary>
 	/// <param name="profile">As the app lists it.</param>
 	/// <param name="activation">How it starts.</param>
-	/// <param name="running">The name of the profile that runs in its place, if one does.</param>
-	public static string State(StoredProfile profile, ActivationDto? activation, string? running) => profile.Status switch
+	/// <param name="profiles">All of them, for the name of the one that runs in its place.</param>
+	/// <param name="isShort">For where there is little room.</param>
+	public static string State(StoredProfile profile, ActivationDto? activation, ImmutableArray<StoredProfile> profiles, bool isShort = false)
 	{
-		{ State: ProfileRunState.Running, IsEditorOnly: true } => "Running for this editor, keys and mouse are not sent",
-		{ State: ProfileRunState.Running } => "Running",
-		{ State: ProfileRunState.Paused, Program: { } program } => $"Paused, {program} is not in focus",
-		{ State: ProfileRunState.Paused } => "Paused",
-		{ State: ProfileRunState.Queued } when running is not null => $"Not running, “{running}” runs instead",
-		{ State: ProfileRunState.Queued } => "Not running yet",
-		{ State: ProfileRunState.Waiting, Program: { } program } => $"Waiting for {program}",
-		{ State: ProfileRunState.Blocked, Reason: { } reason } => $"Can’t run: {reason}",
-		{ State: ProfileRunState.Blocked } => "Can’t run",
-		_ when profile.IsRunning => "Running",
-		_ when running is not null => $"Not running, “{running}” runs instead",
-		_ when activation is { HasPrograms: false } => "No program chosen",
-		{ Program: not null } => "Stopped until its program is started again",
-		_ => "Not running",
+		var running = (Find(profiles, profile.Status.Behind) ?? RunsInstead(profiles, profile.Id))?.Name;
+		return profile.Status switch
+		{
+			{ State: ProfileRunState.Running, IsEditorOnly: true } => "Running for this editor, keys and mouse are not sent",
+			{ State: ProfileRunState.Running } => "Running",
+			// Its program may well be in focus then.
+			{ State: ProfileRunState.Paused, Behind: not null } when running is not null => $"Paused, “{running}” {(profile.Status.IsBehindManual && !isShort ? "was started by hand" : "runs instead")}",
+			{ State: ProfileRunState.Paused, Behind: null, Program: { } program } => $"Paused, {program} is not in focus",
+			{ State: ProfileRunState.Paused } => "Paused",
+			{ State: ProfileRunState.Queued } when running is not null => $"Not running, “{running}” runs instead",
+			{ State: ProfileRunState.Queued } => "Not running yet",
+			{ State: ProfileRunState.Waiting, Program: { } program } => $"Waiting for {program}",
+			{ State: ProfileRunState.Blocked, TakenOutputs: { } outputs } => $"Can’t run: another program uses {outputs}",
+			{ State: ProfileRunState.Blocked, Reason: { } reason } => $"Can’t run: {reason}",
+			{ State: ProfileRunState.Blocked } => "Can’t run",
+			_ when profile.IsRunning => "Running",
+			_ when running is not null => $"Not running, “{running}” runs instead",
+			_ when activation is { HasPrograms: false } => "No program chosen",
+			{ Program: not null } => "Stopped until its program is started again",
+			_ => "Not running",
+		};
+	}
+
+	/// <summary>The color of <see cref="State"/>. The program is in focus and gets nothing: that is no pause.</summary>
+	public static string Color(StoredProfile? profile) => profile?.Status.State == ProfileRunState.Blocked ? "bad" : "d";
+
+	/// <summary>What the tooltip adds to that: who has the outputs of a paused profile, and that it goes on somewhere else than where it was. Null if there is nothing to add.</summary>
+	/// <param name="profile">As the app lists it.</param>
+	/// <param name="profiles">All of them.</param>
+	/// <param name="start">The name of the mode that the profile starts in.</param>
+	public static string? More(StoredProfile profile, ImmutableArray<StoredProfile> profiles, string start)
+	{
+		var lent = profile.Status is { LentTo: { } to, LentOutputs: { } outputs } ? $"“{Find(profiles, to)?.Name ?? to}” uses {outputs} until this one goes on." : null;
+		var again = profile.Status is { State: ProfileRunState.Blocked, TriesAgain: true } blocked ? $"It tries again by itself while {blocked.Program ?? "its program"} is in focus." : null;
+		var over = profile.Status.StartsOver ? $"This profile goes on in {start}, because its process had to be ended." : null;
+		var all = string.Join(' ', new[] { lent, again, over }.Where(static sentence => sentence is not null));
+		return all.Length > 0 ? all : null;
+	}
+
+	/// <summary>Adds sentences to a text. It can have a full stop already, if it ends with a reason that another program gave.</summary>
+	public static string WithMore(string text, params ReadOnlySpan<string?> more)
+	{
+		foreach (var sentence in more)
+		{
+			if (sentence is not null)
+			{
+				text = $"{text.TrimEnd('.')}. {sentence}";
+			}
+		}
+
+		return text;
+	}
+
+	/// <summary>"running" or "paused", behind the name in a list. Null for a profile that only Start gets going.</summary>
+	public static string? Word(StoredProfile? profile) => profile switch
+	{
+		null => null,
+		{ Status.State: ProfileRunState.Paused } => "paused",
+		// It has its process and can't go on yet, because another program has one of its outputs.
+		{ IsRunning: true, Status.State: ProfileRunState.Blocked or ProfileRunState.Queued } => "paused",
+		{ IsRunning: true } => "running",
+		_ => null,
 	};
+
+	/// <summary>The id of the mode that a paused profile comes back in, or starts in if it never ran. Null if it isn't paused, or if nobody knows.</summary>
+	public static string? PausedMode(StoredProfile? profile) => Word(profile) != "paused" ? null
+		: profile!.Status.StartsOver ? LayerDto.MainId
+		// Without a process and without a mode to go on in, it starts.
+		: profile.Status.Mode ?? (profile.IsRunning ? null : LayerDto.MainId);
+
+	private static StoredProfile? Find(ImmutableArray<StoredProfile> profiles, string? profileId) =>
+		profileId is null ? null : profiles.FirstOrDefault(profile => ProfileIds.Comparer.Equals(profile.Id, profileId));
+
+	/// <summary>The profile that runs, if it is another one than this. One that is only paused doesn't count.</summary>
+	public static StoredProfile? RunsInstead(IEnumerable<StoredProfile> profiles, string profileId) =>
+		profiles.FirstOrDefault(other => Word(other) == "running" && !ProfileIds.Comparer.Equals(other.Id, profileId));
 
 	/// <summary>The file name as the user means it: a program without an ending is an .exe.</summary>
 	public static string Program(string typed)

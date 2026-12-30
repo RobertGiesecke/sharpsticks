@@ -3,7 +3,7 @@
 @inject IJSRuntime Js
 @implements IDisposable
 <button class="b pp-name br-name" id="branch" data-action="Switch branch…" data-about="@NameOf(Work.Branch)" data-branch="@Work.Branch" aria-haspopup="dialog"
-        title="@(ShownRuns ? "The branch of this profile that runs." : $"“{NameOf(Profile.Open)}” runs, not this branch.") Click to @(Profile.Branches.Length > 1 ? "show another one, start a new one, or merge" : "start another one, to try something out")." @onclick="() => Show(Step.Branches)">
+        title="@(ShownRuns ? Profile.IsRunning ? "The branch of this profile that runs." : "The branch of this profile that Start runs." : Profile.IsRunning ? $"“{NameOf(Profile.Open)}” runs, not this branch." : $"Start runs “{NameOf(Profile.Open)}”, not this branch.") Click to @(Profile.Branches.Length > 1 ? "show another one, start a new one, or merge" : "start another one, to try something out")." @onclick="() => Show(Step.Branches)">
 	<svg class="br-sign" width="10" height="12" viewBox="0 0 10 12" aria-hidden="true"><path d="M2 1V11M2 8C2 5 8 7 8 3" stroke="currentColor" stroke-width="1.4" fill="none"></path></svg>
 	<span class="nm">@NameOf(Work.Branch)</span>
 	<svg width="10" height="10" viewBox="0 0 14 14" aria-hidden="true"><path d="M3 5L7 9L11 5" stroke="currentColor" stroke-width="1.6" fill="none"></path></svg>
@@ -123,7 +123,7 @@
 		var rows = new List<Row>();
 		foreach (var branch in Profile.Branches)
 		{
-			rows.Add(new(branch.Name, branch.StartedAt is { } started ? $"started {ProfileVersions.When(started.ToLocalTime(), DateTime.Now)}" : string.Empty,
+			rows.Add(new(branch.Name, branch.StartedAt is { } started ? $"started {TimeText.WithinText(started.ToLocalTime(), DateTime.Now)}" : string.Empty,
 				() => Then(() => branch.Id == Work.Branch ? Task.CompletedTask : Commands.Open.InvokeAsync(branch.Id)),
 				Mark: branch.Id == Work.Branch ? "shown" : branch.Id == Profile.Open ? "runs" : string.Empty,
 				Of: new CardSubject.Branch(branch, branch.Id == Profile.Open, branch.Id == Work.Branch)));

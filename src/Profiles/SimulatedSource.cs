@@ -1,5 +1,3 @@
-using System.Text.Json;
-
 namespace SharpSticks.Profiles;
 
 /// <summary>A computed input, made once and kept. Making it is its first frame, with everything at rest.</summary>
@@ -57,12 +55,6 @@ public sealed class SimulatedSource : SimulatedPart
 			],
 		});
 	}
-
-	private protected override JsonElement SettingsIn(RouteDto route, LoadedProfile prepared) => SettingsOf(prepared.Document.Computed![route switch
-	{
-		AxisRouteDto { Source: ComputedAxisSourceDto axis } => axis.Source,
-		_ => ((ComputedButtonSourceDto)((ButtonRouteDto)route).Source).Source,
-	}]);
 
 	private protected override (IConfigurableRoute Route, object? Probe) Listen(IConfigurableRoute route, LoadedProfile prepared, SimulatedSink sink)
 	{

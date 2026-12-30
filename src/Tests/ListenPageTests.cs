@@ -184,7 +184,7 @@ public sealed class ListenClientTests
 
 	private PageFocus _Focus = PageFocus.Away;
 	private int _Changes;
-	private double _Now;
+	private readonly ManualTimers _Clock = new();
 
 	private bool _HasFocus
 	{
@@ -194,7 +194,7 @@ public sealed class ListenClientTests
 	private ListenClient Client()
 	{
 		// Not connected: what it asks goes nowhere.
-		var client = new ListenClient(new HostConnection(), () => _Focus, () => FromMilliseconds(_Now));
+		var client = new ListenClient(new HostConnection(), () => _Focus, _Clock);
 		client.Changed += () => _Changes++;
 		return client;
 	}
@@ -216,9 +216,9 @@ public sealed class ListenClientTests
 	/// <summary>Time goes by, and the client looks as often as it does in the page.</summary>
 	private void Wait(ListenClient client, double ms)
 	{
-		for (var end = _Now + ms; _Now < end;)
+		for (var left = ms; left > 0; left -= 50)
 		{
-			_Now += 50;
+			_Clock.Pass(FromMilliseconds(50));
 			client.Settle();
 		}
 	}
@@ -356,7 +356,7 @@ public sealed class ListenClientTests
 	public void WhereOneKeyIsAskedFor_ThoseOfThePageCountToo_ExceptEscape(string key, bool counts)
 	{
 		_HasFocus = true;
-		using var client = new ListenClient(new HostConnection(), () => _Focus, () => FromMilliseconds(_Now)) { TakesPageKeys = true };
+		using var client = new ListenClient(new HostConnection(), () => _Focus, _Clock) { TakesPageKeys = true };
 		client.OnListening(Json(Listening));
 
 		client.OnCandidate(Key(1, 1, key));

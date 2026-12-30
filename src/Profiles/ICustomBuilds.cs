@@ -127,6 +127,12 @@ public sealed record CustomBuildState
 	public ImmutableArray<PackageDto> Moved { get; init; } = [];
 
 	/// <summary>
+	/// The entries that <see cref="Moved"/> takes the place of, as they were when this was worked out. Whoever stores
+	/// that later leaves an entry alone that is another one by then. Empty after a reload, which the user has asked for.
+	/// </summary>
+	public ImmutableArray<PackageDto> MovedFrom { get; init; } = [];
+
+	/// <summary>
 	/// Versions that a restored state of the profile ran with, but that aren't on this PC anymore. The current ones of
 	/// the packages for all profiles are used instead, and the user should know that.
 	/// </summary>

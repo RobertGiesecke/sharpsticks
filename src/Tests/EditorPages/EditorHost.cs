@@ -41,7 +41,7 @@ internal sealed class EditorHost : IDisposable
 
 		Folder = Path.Combine(_Home, "profiles");
 		Directory.CreateDirectory(Folder);
-		Store = new(new(Folder), () => Control is RunningProfile { Id: { } running } ? Store!.Find(running) : null) { GlobalsOf = _Builds is null ? null : _Builds.GlobalsOf };
+		Store = new(new(Folder), () => Control is RunningProfile { Id: { } running } ? Store!.Find(running) : null) { GlobalsOf = _Builds is null ? null : _Builds.GlobalsOf, Paused = () => [..Open.Select(id => Store!.Find(id)!)] };
 		foreach (var profile in profiles)
 		{
 			Store.Create(profile.Name!, ProfileJson.Write(profile));
@@ -61,8 +61,9 @@ internal sealed class EditorHost : IDisposable
 	/// <param name="state">One of <see cref="CustomBuildStatus"/>, in small letters.</param>
 	/// <param name="errors">As JSON.</param>
 	/// <param name="packages">Those to allow, as JSON.</param>
-	public void SetBuild(string state = "ok", string errors = "", string packages = "") =>
-		File.WriteAllText(BuildFile, $$"""{ "state": "{{state}}", "errors": [{{errors}}], "packagesToAgree": [{{packages}}], "kinds": [{{_Kinds}}], "extensions": { {{_Extensions}} } }""");
+	/// <param name="more">Further properties, each with a comma before it.</param>
+	public void SetBuild(string state = "ok", string errors = "", string packages = "", string more = "") =>
+		File.WriteAllText(BuildFile, $$"""{ "state": "{{state}}", "errors": [{{errors}}], "packagesToAgree": [{{packages}}], "kinds": [{{_Kinds}}], "extensions": { {{_Extensions}} }{{more}} }""");
 
 	/// <summary>Where the profiles are.</summary>
 	public string Folder { get; }
@@ -74,6 +75,18 @@ internal sealed class EditorHost : IDisposable
 
 	/// <summary>Starts and stops profiles. Without it, the page can't.</summary>
 	public IProfileControl? Control { get; init; }
+
+	/// <summary>The profiles that have a process besides the one of <see cref="IsRunning"/>, running or paused, see <see cref="MadeUpRuns"/>.</summary>
+	public ImmutableArray<string> Open { get; set; } = [];
+
+	/// <summary>The app sends a message to every page.</summary>
+	public void Tell(string message)
+	{
+		foreach (var socket in _Sockets)
+		{
+			socket.Tell(message);
+		}
+	}
 
 	/// <summary>Whether the first profile runs, so that its changes wait for Apply. The page can then start and stop profiles too.</summary>
 	public bool IsRunning
@@ -236,7 +249,7 @@ internal sealed class EditorHost : IDisposable
 	public WebSocket Connect()
 	{
 		var socket = new HostSocket { Host = this };
-		socket.Session = new(Store, Token, Control) { Services = Services, Push = socket.Tell, PushLive = socket.Tell, Answer = socket.Tell };
+		socket.Session = new(Store, Token, Control) { Services = Services, Push = socket.Tell, PushLive = socket.Tell, Answer = socket.Tell, Parts = socket };
 		_Sessions.Add(socket.Session);
 		_Sockets.Add(socket);
 		return socket;
@@ -261,7 +274,7 @@ internal sealed class EditorHost : IDisposable
 	}
 
 	/// <summary>Answers most messages before the call that sends them returns.</summary>
-	private sealed class HostSocket : WebSocket
+	private sealed class HostSocket : WebSocket, IPartAsker
 	{
 		public EditorSession Session { get; set; } = null!;
 		public required EditorHost Host { get; init; }
@@ -293,6 +306,15 @@ internal sealed class EditorHost : IDisposable
 		public void Tell(string text) => Tell(Encoding.UTF8.GetBytes(text), WebSocketMessageType.Text);
 		public void Tell(ReadOnlySpan<byte> message) => Tell(message.ToArray(), WebSocketMessageType.Binary);
 
+		public void Answered(ReadOnlySpan<byte> answer, uint instance, uint question)
+		{
+			var message = answer.ToArray();
+			PartHeader.Renumber(message, instance, question);
+			Tell(message, WebSocketMessageType.Binary);
+		}
+
+		public void Refused(uint question, Exception reason) => Tell(EditorSession.Refusal(question, reason));
+
 		private void Tell(byte[] message, WebSocketMessageType type)
 		{
 			TaskCompletionSource? waiting;
@@ -307,6 +329,13 @@ internal sealed class EditorHost : IDisposable
 
 		public override ValueTask SendAsync(ReadOnlyMemory<byte> buffer, WebSocketMessageType messageType, bool endOfMessage, CancellationToken cancellationToken)
 		{
+			if (messageType == WebSocketMessageType.Binary)
+			{
+				Host.Stray ??= SynchronizationContext.Current is null ? $"A step was not asked on the page's thread. {Environment.StackTrace}" : null;
+				Assert.True(Session.HandlePart(buffer.Span));
+				return ValueTask.CompletedTask;
+			}
+
 			var request = Encoding.UTF8.GetString(buffer.Span);
 			if (SynchronizationContext.Current is null)
 			{

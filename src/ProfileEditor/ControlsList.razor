@@ -75,7 +75,7 @@ else if (!IsOutputs && !IsStates)
 				@* A key of its own: turned into this one, the element of the plain row can lose its attributes. *@
 				<div class="row ctl on @(_HasPictures ? "with-pic" : null) @(IsOwn ? "own" : null)" @key="(row.Line.Origin, true)" id="control-selected" role="row" aria-selected="true" data-control="@row.Line.Origin">
 					@Live(row.Line)
-					<span class="nm small">@Cut(row.Line.Label, null, TextWidth.Small)</span>
+					<span class="nm small">@Cut(_LabelCuts, row.Line.Label, null)</span>
 					<input class="f" id="control-name" value="@_Draft" @oninput="args => _Draft = (string?)args.Value ?? string.Empty"
 					       @onkeydown="OnNameKey" @onkeydown:stopPropagation="true" @onclick:stopPropagation="true" @onblur="KeepName"
 					       aria-label="Name of @row.Line.End.Origin" title="@NameTip(row.Line.Control)"/>
@@ -91,13 +91,13 @@ else if (!IsOutputs && !IsStates)
 					@Live(row.Line)
 					@if (row.Line.Hardware is { } hardware)
 					{
-						<span class="nm small" role="gridcell"><CardText Of="row.Line.End" Class="with-hw"><span class="nm">@Cut(row.Line.Label, row.OriginHits, TextWidth.Small)</span><span class="d hw">@ControlsFilter.Marked(hardware, row.HardwareHits)</span></CardText></span>
+						<span class="nm small" role="gridcell"><CardText Of="row.Line.End" Class="with-hw"><span class="nm">@Cut(_LabelCuts, row.Line.Label, row.OriginHits)</span><span class="d hw">@ControlsFilter.Marked(hardware, row.HardwareHits)</span></CardText></span>
 					}
 					else
 					{
-						<span class="nm small" role="gridcell"><CardText Of="row.Line.End">@Cut(row.Line.Label, row.OriginHits, TextWidth.Small)</CardText></span>
+						<span class="nm small" role="gridcell"><CardText Of="row.Line.End">@Cut(_LabelCuts, row.Line.Label, row.OriginHits)</CardText></span>
 					}
-					<span class="nm @(IsDim(row.Line) ? "d" : null)" role="gridcell"><CardText Of="row.Line.End">@Cut(NameOf(row.Line), row.NameHits, TextWidth.Plain)</CardText>@if (row.Line.About is { } about)
+					<span class="nm @(IsDim(row.Line) ? "d" : null)" role="gridcell"><CardText Of="row.Line.End">@Cut(_NameCuts, NameOf(row.Line), row.NameHits)</CardText>@if (row.Line.About is { } about)
 						{
 							<span class="d small state-about">@about</span>
 						}</span>
@@ -132,8 +132,9 @@ else if (!IsOutputs && !IsStates)
 	private List<Row> _Rows = [];
 	private string _Weights = string.Empty;
 
-	// What the names in the rows have in common.
-	private HashSet<string> _Same = [];
+	private NameCuts _LabelCuts = NameCuts.None;
+	private NameCuts _NameCuts = NameCuts.None;
+	private NameCuts _UseCuts = NameCuts.None;
 	private ControlsView _View = null!;
 	private ControlsPlace _Place = null!;
 	private Workspace? _Shown;
@@ -413,8 +414,8 @@ else if (!IsOutputs && !IsStates)
 		return IsOutputs || _Place.Group is null ? bar : @<LiveInput Class="ctl-bar" Group="@_Place.Group" Line="line">@bar</LiveInput>;
 	}
 
-	// A name that differs from another one only in its last word is cut before that word. The whole name is in its card.
-	private RenderFragment Cut(string name, int[]? hits, double size) => ControlsFilter.Marked(name, hits, TextWidth.KeptEnd(name, _Same), size);
+	// The whole name is in its card.
+	private static RenderFragment Cut(NameCuts cuts, string name, int[]? hits) => cuts[name]?.Marked(name, hits) ?? ControlsFilter.Marked(name, hits);
 
 	private RenderFragment Use(Row row) => @<text>
 		<span class="d ctl-arrow" aria-hidden="true">@(row.Line.Use.Length == 0 ? null : IsOutputs ? "←" : "→")</span>
@@ -422,7 +423,7 @@ else if (!IsOutputs && !IsStates)
 		<span class="nm @(at > 0 ? "ctl-use" : null) @(row.Line.Use.Length == 0 ? "d" : null)" role="gridcell" title="@(row.Line.UseEnd?.Links.Any() == true ? null : use)">@if (at > 0)
 			{
 				<span class="ctl-use-device" title="@use">@ControlsFilter.Marked(use[..at], Part(row.UseHits, 0, at))</span>
-			}<span class="ctl-use-name"><ControlLink End="row.Line.UseEnd" Text="@use[at..]" Hits="Part(row.UseHits, at, use.Length)" IsInRow="true" IsTabStop="row.Line.Origin == _Place.Origin"/></span></span>
+			}<span class="ctl-use-name"><ControlLink End="row.Line.UseEnd" Text="@use[at..]" Hits="Part(row.UseHits, at, use.Length)" Cut="_UseCuts[use[at..]]" IsInRow="true" IsTabStop="row.Line.Origin == _Place.Origin"/></span></span>
 		@if (_HasPictures)
 		{
 			<span class="ctl-pic">@if (IsOnPicture(row.Line))
@@ -468,7 +469,10 @@ else if (!IsOutputs && !IsStates)
 			}
 		}
 
-		_Same = TextWidth.SameBeginnings(_Rows.SelectMany(static row => (string[])[row.Line.Label, NameOf(row.Line)]));
+		// Of all controls, not of those that the filter leaves, so that no name looks different while somebody types.
+		_LabelCuts = new(Lines.Select(static line => line.Label), TextWidth.Small);
+		_NameCuts = new(Lines.Select(NameOf), TextWidth.Plain);
+		_UseCuts = new(Lines.Select(static line => line.Use[line.DeviceIn(line.Use)..]), TextWidth.Plain);
 
 		// The column behind the last text is empty in most rows, and the text goes on there (controls.css).
 		_Weights = TextWidth.Weights(_Rows.Select(row => (double[])[row.Widths[0], row.Widths[1], Math.Max(row.Widths[2] - Behind(row), 0.0)]))

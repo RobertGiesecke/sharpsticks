@@ -301,6 +301,47 @@ public sealed class CustomBuildInstanceTests : CustomBuildTestBase
 		}
 	}
 
+	/// <summary>Each page counts what it opens and what it asks from 1 on, and the program answers both.</summary>
+	[Fact]
+	public async Task TwoPagesWithTheSameNumbers_GetTheirOwnAnswers()
+	{
+		CreateGlobal();
+		using var first = Session();
+		using var second = Session();
+		var instance = Open(first, MoodyModifier(""" "offset": 0.1 """));
+		var proxies = _Proxies;
+		Assert.Equal(instance, Open(second, MoodyModifier(""" "offset": 0.5 """)));
+		Assert.Equal(proxies, _Proxies);
+
+		await Task.WhenAll(StepAll(first, 0.1), StepAll(second, 0.5)).WaitAsync(_Patience);
+
+		Task StepAll(EditorSession session, double offset) => Task.Run(() =>
+		{
+			for (var step = 1; step <= 200; step++)
+			{
+				Assert.Equal(Math.Round(offset + step / 100.0, 6), Output(Step(session, instance, """ "value": 0 """)));
+			}
+		});
+	}
+
+	/// <summary>Whoever connects can send any bytes.</summary>
+	[Fact]
+	public void SomethingElse_IsNotPassedOn()
+	{
+		CreateGlobal();
+		using var session = Session();
+		var instance = Open(session, MoodyModifier());
+		var step = PartMessage.Step(new(PartMessageKind.Step, SimulatedKind.Modifier, (uint)instance, 5), new(), 4, []);
+
+		Assert.False(session.HandlePart([]));
+		Assert.False(session.HandlePart(step.AsSpan(0, PartHeader.Size - 1)));
+		Assert.False(session.HandlePart([(byte)PartMessageKind.Stepped, ..step[1..]]));
+		Assert.False(session.HandlePart([2, ..step[1..]]));
+		Assert.True(session.HandlePart(step));
+		using var stranger = new EditorSession(new ProfileStore(new ProfileCatalog(ProfileFolder), static () => null), "secret", null) { Parts = new PartText() };
+		Assert.False(stranger.HandlePart(step));
+	}
+
 	[Fact]
 	public void TheFirstPlaceInTheUsersCode_IsNamed()
 	{
@@ -497,12 +538,8 @@ public sealed class CustomBuildInstanceTests : CustomBuildTestBase
 		var prepared = ModifierSimulator.Prepare(_Profile, JsonSerializer.Deserialize(MoodyModifier(), ProfileJsonContext.Default.ModifierDto)!);
 		await proxy.AskAsync(new() { Type = HostRequest.Open, Instance = 1, Document = HostRequest.ToElement(prepared) }, CancellationToken.None);
 
-		var hangs = new HostRequest
-		{
-			Type = HostRequest.Step, Instance = 1, ElapsedMs = 4,
-			Settings = ImmutableSortedDictionary<string, double>.Empty.Add("hang", 1),
-		};
-		var hanging = proxy.AskAsync(hangs, CancellationToken.None);
+		var hangs = new SimulatedInputs { Settings = ImmutableSortedDictionary<string, double>.Empty.Add("hang", 1) };
+		var hanging = Step();
 		await PassUntilOver(clock, hanging);
 
 		Assert.Equal("custom.timeout", (await Fails(hanging)).Problems[0].Code);
@@ -511,7 +548,33 @@ public sealed class CustomBuildInstanceTests : CustomBuildTestBase
 		Assert.Equal("custom.timeout", crash.Code);
 
 		// A question that comes later gets the same reason. A new program would say that its code failed.
-		Assert.Equal("custom.timeout", (await Fails(proxy.AskAsync(hangs, CancellationToken.None))).Problems[0].Code);
+		Assert.Equal("custom.timeout", (await Fails(Step())).Problems[0].Code);
+
+		Task<SimulatedStep> Step() => new Passed(proxy, 1, prepared).StepAsync(hangs, 4, CancellationToken.None);
+	}
+
+	/// <summary>Something open in a program, without the builds around it.</summary>
+	private sealed class Passed(HostProxy proxy, long instance, LoadedProfile prepared) : IOpenModifier
+	{
+		public bool IsContinuous => false;
+		public ModifierFailure? Failure => null;
+		public int Reloads => 0;
+		public ImmutableArray<string> Inputs => SimulatedPart.InputsOf(prepared);
+
+		public void Pass(ReadOnlySpan<byte> question, IPartAsker asker)
+		{
+			try
+			{
+				proxy.Pass(instance, question, asker);
+			}
+			catch (ProfileException exception)
+			{
+				asker.Refused(0, exception);
+			}
+		}
+
+		public Task<SimulatedState> SetAsync(LoadedProfile other, CancellationToken cancellation) => throw new NotSupportedException();
+		public void Close() => throw new NotSupportedException();
 	}
 
 	/// <summary>The time is over, and the answer comes before anybody does something about it.</summary>
@@ -546,7 +609,7 @@ public sealed class CustomBuildInstanceTests : CustomBuildTestBase
 		clock.Pass(FromSeconds(1));
 		await opened.WaitAsync(_Patience);
 		Assert.True(isLate.IsSet);
-		var step = await proxy.AskAsync(new() { Type = HostRequest.Step, Instance = 1, ElapsedMs = 4 }, CancellationToken.None).WaitAsync(_Patience);
+		var step = await new Passed(proxy, 1, prepared).StepAsync(new(), 4, CancellationToken.None).WaitAsync(_Patience);
 		Assert.Equal((0.01, 1), (step.Output, started));
 
 		void NextLine() => Assert.True(program!.Asked.Wait(_Patience));
@@ -581,7 +644,7 @@ public sealed class CustomBuildInstanceTests : CustomBuildTestBase
 		var prepared = ModifierSimulator.Prepare(_Profile, JsonSerializer.Deserialize(MoodyModifier(), ProfileJsonContext.Default.ModifierDto)!);
 		await proxy.AskAsync(new() { Type = HostRequest.Open, Instance = 1, Document = HostRequest.ToElement(prepared) }, CancellationToken.None);
 		using var cancellation = new CancellationTokenSource();
-		var given = proxy.AskAsync(new() { Type = HostRequest.Step, Instance = 1, ElapsedMs = 4 }, cancellation.Token);
+		var given = proxy.AskAsync(new() { Type = HostRequest.Set, Instance = 1, Document = HostRequest.ToElement(prepared) }, cancellation.Token);
 		cancellation.Cancel();
 		try
 		{
@@ -596,79 +659,19 @@ public sealed class CustomBuildInstanceTests : CustomBuildTestBase
 		Assert.NotNull((await proxy.AskAsync(new() { Type = HostRequest.Kinds }, CancellationToken.None).WaitAsync(_Patience)).Kinds);
 	}
 
-	/// <summary>Has every modifier, and lets the first step fail at the given places.</summary>
-	private sealed class FakeProxy : IRunnerProcess
+	/// <summary>Native code of the user can write to the pipe without asking anybody.</summary>
+	[Fact]
+	public async Task TextBetweenTheAnswers_IsShown()
 	{
-		private readonly BlockingCollection<string> _Answers = [];
+		var said = new BlockingCollection<string>();
+		FakeProxy? program = null;
+		using var proxy = new HostProxy(() => program = new()) { Told = message => said.Add(message.Text!) };
+		var question = new HostRequest { Type = HostRequest.Validate };
+		await proxy.AskAsync(question, CancellationToken.None).WaitAsync(_Patience);
 
-		public ImmutableArray<HostFrame> Frames { get; init; } = [];
+		program!.Say("one\r\nzwei ü\nno end"u8);
+		await proxy.AskAsync(question, CancellationToken.None).WaitAsync(_Patience);
 
-		public FakeProxy()
-		{
-			Input = new Lines(this);
-			Output = new Reader(_Answers);
-		}
-
-		public TextWriter Input { get; }
-		public TextReader Output { get; }
-		public TextReader Errors { get; } = new StringReader(string.Empty);
-		public Task WaitForExitAsync() => Task.CompletedTask;
-
-		public void Kill()
-		{
-			if (!_Answers.IsAddingCompleted)
-			{
-				_Answers.CompleteAdding();
-			}
-		}
-
-		public void Dispose()
-		{
-		}
-
-		private void Answer(HostRequest request)
-		{
-			switch (request.Type)
-			{
-				case HostRequest.Kinds:
-					using (var stream = new MemoryStream())
-					{
-						using (var writer = new Utf8JsonWriter(stream))
-						{
-							CustomTypes.All.WriteSchemas(writer);
-						}
-
-						Send(new() { Id = request.Id, Kinds = Parse(System.Text.Encoding.UTF8.GetString(stream.ToArray())) });
-					}
-
-					break;
-				case HostRequest.Step:
-					var failure = new HostFailure { Type = "System.Exception", Message = "Oh", Frames = Frames };
-					Send(new() { Event = HostMessage.Died, Instance = request.Instance, Failure = failure });
-					Send(new() { Id = request.Id, Failure = failure });
-					break;
-				case not HostRequest.Cancel:
-					Send(new() { Id = request.Id });
-					break;
-			}
-		}
-
-		private void Send(HostMessage message) => _Answers.Add(JsonSerializer.Serialize(message, HostWireContext.Default.HostMessage));
-
-		private sealed class Lines(FakeProxy proxy) : StringWriter
-		{
-			public override Task WriteLineAsync(string? value)
-			{
-				proxy.Answer(JsonSerializer.Deserialize(value!, HostWireContext.Default.HostRequest)!);
-				return Task.CompletedTask;
-			}
-
-			public override Task FlushAsync(CancellationToken cancellationToken) => Task.CompletedTask;
-		}
-
-		private sealed class Reader(BlockingCollection<string> answers) : TextReader
-		{
-			public override Task<string?> ReadLineAsync() => Task.Run(() => answers.TryTake(out var line, Timeout.Infinite) ? line : null);
-		}
+		Assert.Equal(["one", "zwei ü", "no end"], Enumerable.Range(0, 3).Select(_ => said.TryTake(out var line, _Patience) ? line : null));
 	}
 }

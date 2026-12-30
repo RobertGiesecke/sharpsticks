@@ -217,6 +217,33 @@ public sealed class EditorSyncTests : IDisposable
 		Assert.Equal(["Default", "From another window, 14:02"], profile.GetProperty("branches").EnumerateArray().Select(static other => other.GetProperty("name").GetString()));
 	}
 
+	/// <summary>The page got no answer and asks again. What was done on the branch since stays.</summary>
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public void Branch_AskedForTwice_IsMadeOnce(bool isFromVersion)
+	{
+		_First.Send("profile.apply", _First.Get(), "A");
+		var old = _First.Ask("versions.list").GetProperty("versions")[0].GetProperty("version").GetString();
+		var first = Create("0123456789ab");
+		var branch = first.GetProperty("branch").GetString()!;
+		Assert.Equal("reply", Type(_First.Send("draft.save", _First.Get(branch), "Since")));
+
+		var second = Create("0123456789ab");
+		Assert.Equal((branch, true), (second.GetProperty("branch").GetString(), second.GetProperty("existed").GetBoolean()));
+		Assert.Equal("Since", NameIn(_First.Get(branch).GetProperty("draft")));
+		Assert.Equal(2, second.GetProperty("profiles")[0].GetProperty("branches").GetArrayLength());
+
+		var other = Create("ba9876543210");
+		Assert.NotEqual(branch, other.GetProperty("branch").GetString());
+		Assert.False(other.GetProperty("existed").GetBoolean());
+		Assert.Equal("request.invalid", Create("../../123456").GetProperty("code").GetString());
+
+		JsonElement Create(string key) => isFromVersion
+			? _Second.Ask("branch.create", ("key", key), ("branch", "main"), ("name", "Try"), ("version", old))
+			: _Second.Ask("branch.create", ("key", key), ("branch", "main"), ("name", "Try"), ("start", JsonNode.Parse(Named("A"))), ("document", JsonNode.Parse(Named("Second"))));
+	}
+
 	[Fact]
 	public void Branch_FromAVersion_ShowsThatVersion_AndTheListsSayWhereItStarts()
 	{

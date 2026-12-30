@@ -17,16 +17,61 @@ public interface IOpenModifier
 	/// <summary>Counts how often the code was reloaded under it. Its state started over each time.</summary>
 	int Reloads { get; }
 
-	/// <inheritdoc cref="SimulatedPart.Step(SimulatedInputs, double)"/>
-	Task<SimulatedStep> StepAsync(SimulatedInputs inputs, double elapsedMs, CancellationToken cancellation);
+	/// <inheritdoc cref="SimulatedPart.Inputs"/>
+	ImmutableArray<string> Inputs { get; }
 
-	/// <summary>Only for a modifier. <inheritdoc cref="SimulatedModifier.Sweep"/></summary>
-	Task<ImmutableArray<double>> SweepAsync(double from, double to, int points, CancellationToken cancellation);
+	/// <summary>
+	/// Passes a step or a sweep on to where it lives (<see cref="PartMessageKind"/>). Doesn't wait. The answer can come before this returns.
+	/// </summary>
+	/// <param name="question">Only valid during the call.</param>
+	/// <param name="asker">Hears the answer, or why there is none.</param>
+	void Pass(ReadOnlySpan<byte> question, IPartAsker asker);
 
 	/// <inheritdoc cref="SimulatedPart.Set"/>
 	Task<SimulatedState> SetAsync(LoadedProfile prepared, CancellationToken cancellation);
 
 	void Close();
+}
+
+/// <summary>Whoever passes on a step or a sweep. Gets one of these for each. Called on any thread, and mustn't wait.</summary>
+public interface IPartAsker
+{
+	/// <param name="answer">Only valid during the call. Its numbers are those of the program.</param>
+	/// <param name="instance">The number that the question had, for <see cref="PartHeader.Renumber"/>.</param>
+	/// <param name="question">As <paramref name="instance"/>.</param>
+	void Answered(ReadOnlySpan<byte> answer, uint instance, uint question);
+
+	void Refused(uint question, Exception reason);
+}
+
+/// <summary>For whoever steps something open in this process.</summary>
+internal static class OpenModifierExtensions
+{
+	/// <inheritdoc cref="SimulatedPart.Step(SimulatedInputs, double)"/>
+	public static Task<SimulatedStep> StepAsync(this IOpenModifier modifier, SimulatedInputs inputs, double elapsedMs, CancellationToken cancellation) =>
+		AskAsync(modifier, PartMessage.Step(new(PartMessageKind.Step, default, 0, 0), inputs, elapsedMs, modifier.Inputs), PartMessage.ReadStepped, cancellation);
+
+	/// <summary>Only for a modifier. <inheritdoc cref="SimulatedModifier.Sweep"/></summary>
+	public static Task<ImmutableArray<double>> SweepAsync(this IOpenModifier modifier, double from, double to, int points, CancellationToken cancellation) =>
+		AskAsync(modifier, PartMessage.Sweep(new(PartMessageKind.Sweep, default, 0, 0), from, to, points), PartMessage.ReadSwept, cancellation);
+
+	private static Task<T> AskAsync<T>(IOpenModifier modifier, byte[] question, Read<T> read, CancellationToken cancellation)
+	{
+		var asker = new Asker<T>(read);
+		modifier.Pass(question, asker);
+		return asker.Answer.WaitAsync(cancellation);
+	}
+
+	private delegate T Read<out T>(ReadOnlySpan<byte> answer);
+
+	private sealed class Asker<T>(Read<T> read) : IPartAsker
+	{
+		private readonly TaskCompletionSource<T> _Answer = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+		public Task<T> Answer => _Answer.Task;
+		public void Answered(ReadOnlySpan<byte> answer, uint instance, uint question) => _Answer.TrySetResult(read(answer));
+		public void Refused(uint question, Exception reason) => _Answer.TrySetException(reason);
+	}
 }
 
 /// <summary>Hears what an <see cref="IOpenModifier"/> does by itself. Called on any thread, and mustn't wait for the modifier.</summary>
@@ -76,6 +121,7 @@ internal sealed class LocalModifier(LoadedProfile prepared) : IOpenModifier
 {
 	private readonly Lock _Gate = new();
 	private readonly SimulatedPart _Part = SimulatedPart.Open(prepared);
+	private readonly PartAnswerWriter _Answers = new();
 
 	public bool IsContinuous
 	{
@@ -91,34 +137,56 @@ internal sealed class LocalModifier(LoadedProfile prepared) : IOpenModifier
 	public ModifierFailure? Failure => null;
 	public int Reloads => 0;
 
-	public Task<SimulatedStep> StepAsync(SimulatedInputs inputs, double elapsedMs, CancellationToken cancellation) =>
-		Do(() => _Part.Step(inputs, elapsedMs));
+	public ImmutableArray<string> Inputs
+	{
+		get
+		{
+			lock (_Gate)
+			{
+				return _Part.Inputs;
+			}
+		}
+	}
 
-	public Task<ImmutableArray<double>> SweepAsync(double from, double to, int points, CancellationToken cancellation) =>
-		Do(() => ((SimulatedModifier)_Part).Sweep(from, to, points, cancellation));
+	public void Pass(ReadOnlySpan<byte> question, IPartAsker asker)
+	{
+		PartHeader.TryRead(question, out var header);
+		lock (_Gate)
+		{
+			try
+			{
+				_Answers.Answer(question, _Part);
+			}
+			catch (Exception exception)
+			{
+				asker.Refused(header.Question, exception);
+				return;
+			}
 
-	public Task<SimulatedState> SetAsync(LoadedProfile prepared, CancellationToken cancellation) => Do(() => _Part.Set(prepared));
+			asker.Answered(_Answers.Written, header.Instance, header.Question);
+		}
+	}
+
+	public Task<SimulatedState> SetAsync(LoadedProfile prepared, CancellationToken cancellation)
+	{
+		try
+		{
+			lock (_Gate)
+			{
+				return Task.FromResult(_Part.Set(prepared));
+			}
+		}
+		catch (Exception exception)
+		{
+			return Task.FromException<SimulatedState>(exception);
+		}
+	}
 
 	public void Close()
 	{
 		lock (_Gate)
 		{
 			_Part.Dispose();
-		}
-	}
-
-	private Task<T> Do<T>(Func<T> work)
-	{
-		try
-		{
-			lock (_Gate)
-			{
-				return Task.FromResult(work());
-			}
-		}
-		catch (Exception exception)
-		{
-			return Task.FromException<T>(exception);
 		}
 	}
 }

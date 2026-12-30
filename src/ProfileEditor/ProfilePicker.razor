@@ -20,7 +20,7 @@
 			@if (HasField)
 			{
 				<div class="pp-field">
-					<input class="f" id="picker-input" autocomplete="off" spellcheck="false" aria-label="@Title" placeholder="@Title"
+					<input class="f" id="picker-input" autocomplete="off" spellcheck="false" aria-label="@Hint" placeholder="@Hint"
 					       value="@_Typed" @oninput="OnType" @ref="_Field"/>
 				</div>
 			}
@@ -44,7 +44,10 @@
 					<button class="row @(row.IsNew ? "new" : null) @(index == Math.Min(_At, rows.Count - 1) ? "on" : null)" id="@($"picker-row-{index}")"
 					        tabindex="-1" @onclick="row.Run">
 						<span class="nm">@ControlsFilter.Marked(row.Text, row.Hits)</span>
-						<span class="d nm small">@row.Sub</span>
+						<span class="d nm small">@if (row.Word is { } word)
+							{
+								<span class="@(word == "running" ? "live" : null)">@word</span>@(row.Sub.Length > 0 ? ", " : null)
+							}@row.Sub</span>
 						<span class="small right @(row.Mark == "open" ? "live" : "d")">@row.Mark</span>
 					</button>
 				}
@@ -64,7 +67,7 @@
 				}
 				else if (_Step == Step.Import)
 				{
-					<p class="d pp-none">A script is read by SharpSticks itself, so it needs the whole path, such as C:\Scripts\my-setup.cs. An exported JSON file can also be dropped anywhere on this page.</p>
+					<p class="d pp-none">A script is read by SharpSticks itself, so it needs the whole path, such as C:\Scripts\my-setup.cs. A profile (JSON) can also be dropped anywhere on this page.</p>
 				}
 			</div>
 			<InputFile class="pp-file" id="import-file" @key="_FileRound" accept=".json" OnChange="OnFileAsync"/>
@@ -75,8 +78,8 @@
 @if (_IsDropping)
 {
 	<div class="pp-drop" id="import-drop-area" @ondragleave="() => { _IsDropping = false; }">
-		<span>Drop an exported profile to import it</span>
-		<InputFile id="import-drop" aria-label="Drop an exported profile here" OnChange="OnFileAsync"/>
+		<span>Drop a profile (JSON) to import it</span>
+		<InputFile id="import-drop" aria-label="Drop a profile (JSON) here" OnChange="OnFileAsync"/>
 	</div>
 }
 
@@ -98,7 +101,11 @@
 	}
 
 	/// <param name="Mark">The word at the right end.</param>
-	private sealed record Row(string Text, string Sub, Func<Task> Run, bool IsNew = false, string Mark = "", int[]? Hits = null);
+	private sealed record Row(string Text, string Sub, Func<Task> Run, bool IsNew = false, string Mark = "", int[]? Hits = null)
+	{
+		/// <summary>"running" or "paused", in front of <see cref="Sub"/>.</summary>
+		public string? Word { get; init; }
+	}
 
 	// Escaped as JSON text, a file may take twice its size, and the app refuses requests above EditorSession.MaxRequestBytes.
 	private const int MaxFileBytes = EditorSession.MaxRequestBytes / 2 - 4096;
@@ -194,12 +201,15 @@
 
 	private bool HasField => _Step is Step.Profiles or Step.NewName or Step.CopyName or Step.Import or Step.PackageId;
 
+	/// <summary>What to type into the field.</summary>
+	private string Hint => _Step == Step.Import ? "Type the path of a C# script, or choose a file" : Title;
+
 	private string Title => _Step switch
 	{
 		Step.Profiles => "Open a profile, or type a name for a new one",
 		Step.NewName => "Name of the new profile",
 		Step.CopyName => "Name of the copy",
-		Step.Import => "Which setup? Choose a file or type the path of a .cs file",
+		Step.Import => ImportTitle,
 		Step.ConfirmScript => $"This runs the code in {_Script} to read its setup, and the code of its packages while it is built. Only do this with scripts you trust.",
 		Step.Working => _Working,
 		Step.SameSetup => $"{_Same.Name} came from the same setup.",
@@ -306,6 +316,9 @@
 		return name.Length > 0 ? CreateAsync(name) : Task.CompletedTask;
 	}
 
+	/// <summary>The search calls it that too.</summary>
+	public const string ImportTitle = "Import a script or a profile…";
+
 	/// <summary>Opens the popup at the import, for other parts of the page.</summary>
 	public void ShowImport()
 	{
@@ -381,14 +394,14 @@
 					// The letters next to each other first. OrderBy keeps the order of equal ones.
 					.OrderBy(static found => found.Hits is { Length: > 0 } hits ? hits[^1] - hits[0] + 1 - hits.Length : 0)
 					.Select(found => new Row(NameIn(found.Profile), Sub(found.Profile), () => OpenAsync(found.Profile.Id),
-						Mark: found.Profile.Id == Work?.ProfileId ? "open" : string.Empty, Hits: found.Hits))
+						Mark: found.Profile.Id == Work?.ProfileId ? "open" : string.Empty, Hits: found.Hits) { Word = StartText.Word(found.Profile) })
 					.ToList();
 				var named = typed.Length > 0 ? $" “{typed}”" : string.Empty;
 				rows.Add(new("New profile" + named, Work is null ? "empty" : "empty, with your devices",
 					() => typed.Length > 0 ? CreateAsync(typed) : Show(Step.NewName), IsNew: true));
 				if (typed.Length == 0)
 				{
-					rows.Add(new("Import a C# setup…", "a script or its exported JSON", () => Show(Step.Import), IsNew: true));
+					rows.Add(new("Import…", "a C# script or a profile (JSON)", () => Show(Step.Import), IsNew: true));
 					if (Work is not null)
 					{
 						rows.Add(new("Export as C#…", $"{NameOf(Work)} as a script that does the same", async () =>
@@ -438,7 +451,7 @@
 							: (List<Row>)[],
 						new($"Import “{path}”", "C# script, needs the .NET SDK", () => ConfirmAsync(path), IsNew: true),
 					]
-					: [new("Choose a file…", "exported setup, .json", ChooseFileAsync, IsNew: true)];
+					: [new("Choose a file…", "a profile (JSON)", ChooseFileAsync, IsNew: true)];
 			case Step.ConfirmScript:
 				return
 				[
@@ -492,13 +505,7 @@
 	private string Sub(StoredProfile profile)
 	{
 		var isTwice = Profiles.Any(other => other.Id != profile.Id && string.Equals(other.Name, profile.Name, StringComparison.OrdinalIgnoreCase));
-		return (profile.IsRunning, isTwice) switch
-		{
-			(true, true) => $"running, {profile.File}",
-			(true, false) => "running",
-			(false, true) => profile.File,
-			_ => string.Empty,
-		};
+		return isTwice ? profile.File : string.Empty;
 	}
 
 	private void OnType(ChangeEventArgs args)

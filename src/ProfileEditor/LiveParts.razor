@@ -1,4 +1,4 @@
-@* What each output of a route with two outputs gets right now from the running profile. Without one, its content: the same for the simulated input. *@
+@* What each output of a route with two outputs gets right now from the running profile. Nothing without one. *@
 @inherits LivePart
 @if (Sample is { IsLive: true, Parts.Count: > 0 } live)
 {
@@ -9,21 +9,13 @@
 		}
 	</div>
 }
-else
-{
-	@ChildContent
-}
 
 @code {
-	[Parameter] public RenderFragment? ChildContent { get; set; }
-
 	/// <summary>The output in its own unit.</summary>
 	[Parameter, EditorRequired] public Func<double, string> OutputText { get; set; } = null!;
 
 	private static string Name(string target) => target switch
 	{
-		"coarse" => "Coarse",
-		"fine" => "Fine",
 		"increase" => "Increase",
 		"decrease" => "Decrease",
 		_ => "Output",

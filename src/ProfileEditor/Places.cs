@@ -89,7 +89,7 @@ public static class PlaceText
 			_ => place.Extension is { } extension ? $"Extension {extension}"
 				: VersionsView.Of(work).Branches.FirstOrDefault(branch => VersionsView.KeyOf(branch.Id) == place.Version) is { } branch ? $"Branch {branch.Name}"
 				: place.Version is { } name && StoredVersion.Parse(name) is { } version
-				? $"Version of {ProfileVersions.When(version.SavedAt.LocalDateTime, DateTime.Now)}"
+				? $"Version of {TimeText.WithinText(version.SavedAt.LocalDateTime, DateTime.Now)}"
 				: $"Profile {document.Name}",
 		};
 		return title is null ? null : (title, ModeTree.Name(mode));

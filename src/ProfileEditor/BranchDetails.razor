@@ -97,10 +97,11 @@ else
 	{
 		<div class="br-merge br-take">
 			<span id="br-summary">@(items.Length == 1 ? "1 change" : $"{items.Length} changes") not in “@Here”@(toDecide > 0 ? $", {toDecide} to decide" : null)</span>
-			@* It stays when nothing is free to take, so that the button beside it doesn't move. *@
-			<button class="b @(toDecide < items.Length ? "on" : null)" id="take-all" data-action="@($"Merge all changes from “{Branch.Name}”")" data-about="" disabled="@(toDecide == items.Length)" data-why="all of them were also changed here"
-			        title="@(toDecide == items.Length ? "All of them were also changed here, so each is for you to decide." : $"Take these changes over into “{Here}”.{(toDecide > 0 ? " Those that were also changed here are for you to decide." : null)}")"
-			        @onclick="() => TakeAsync(BranchMerge.TakeAll(Work.Document, state, items))">Take over @(toDecide > 0 ? items.Length - toDecide : "all")</button>
+			@if (toDecide < items.Length)
+			{
+				<button class="b on" id="take-all" data-action="@($"Merge all changes from “{Branch.Name}”")" data-about="" title="@($"Take these changes over into “{Here}”.{(toDecide > 0 ? " Those that were also changed here are for you to decide." : null)}")"
+				        @onclick="() => TakeAsync(BranchMerge.TakeAll(Work.Document, state, items))">Take over @(toDecide > 0 ? items.Length - toDecide : "all")</button>
+			}
 			@if (Version is null)
 			{
 				<button class="q" id="keep-rest" data-action="@($"Keep the rest of “{Branch.Name}” as it is here")" data-about=""

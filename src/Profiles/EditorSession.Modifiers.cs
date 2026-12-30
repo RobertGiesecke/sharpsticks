@@ -36,18 +36,16 @@ public sealed partial class EditorSession
 	{
 		"modifier.simulate" => Simulate(root, id),
 		"modifier.open" => OpenPart(root, id, SimulatedKind.Modifier),
-		"modifier.step" => StepPart(root, id, SimulatedKind.Modifier),
-		"modifier.sweep" => SweepModifier(root, id),
 		"modifier.set" => SetPart(root, id, SimulatedKind.Modifier),
 		"modifier.close" => ClosePart(root, id, SimulatedKind.Modifier),
 		"source.open" => OpenPart(root, id, SimulatedKind.Source),
-		"source.step" => StepPart(root, id, SimulatedKind.Source),
 		"source.set" => SetPart(root, id, SimulatedKind.Source),
 		"source.close" => ClosePart(root, id, SimulatedKind.Source),
 		"action.open" => OpenPart(root, id, SimulatedKind.Action),
-		"action.step" => StepPart(root, id, SimulatedKind.Action),
 		"action.set" => SetPart(root, id, SimulatedKind.Action),
 		"action.close" => ClosePart(root, id, SimulatedKind.Action),
+		// These were JSON once.
+		"modifier.step" or "modifier.sweep" or "source.step" or "action.step" when _IsOldPage => Error(id, "hello.protocol", Updated),
 		_ => null,
 	};
 
@@ -114,99 +112,57 @@ public sealed partial class EditorSession
 		json.WriteNumber("instance", opened.Number);
 		json.WriteBoolean("continuous", opened.Modifier.IsContinuous);
 		json.WriteBoolean("failed", opened.Modifier.Failure is not null);
+		json.WriteStartArray("inputs");
+		foreach (var name in opened.Modifier.Inputs)
+		{
+			json.WriteStringValue(name);
+		}
+
+		json.WriteEndArray();
 	}
 
-	private string StepPart(JsonElement root, long? id, SimulatedKind kind)
+	/// <summary>Gets the answers to <see cref="HandlePart"/>.</summary>
+	public IPartAsker? Parts { get; init; }
+
+	/// <summary>
+	/// Passes a step or a sweep of something open on to where it lives. There are many of them while somebody moves a
+	/// control, so only the header is read here (<see cref="PartHeader"/>).
+	/// </summary>
+	/// <param name="message">Only valid during the call.</param>
+	/// <returns>False if a page of SharpSticks doesn't send that.</returns>
+	public bool HandlePart(ReadOnlySpan<byte> message)
 	{
-		var modifier = Opened(root, kind).Modifier;
-		var elapsedMs = 4.0;
-		if (!TryNumber(root, "elapsedMs", ref elapsedMs) || elapsedMs is not (>= 0 and <= SimulatedPart.MaxElapsedMs))
+		if (Parts is not { } asker || !PartHeader.TryRead(message, out var header) || header.Kind is not (PartMessageKind.Step or PartMessageKind.Sweep))
 		{
-			throw Invalid($"A step takes 0 to {SimulatedPart.MaxElapsedMs} ms.");
+			return false;
 		}
 
-		var inputs = ReadInputs(root);
-		if (kind == SimulatedKind.Action)
+		IOpenModifier? modifier;
+		lock (_Handling)
 		{
-			inputs = inputs with { Run = root.TryGetProperty("run", out var run) && run.ValueKind == JsonValueKind.True };
-		}
-
-		return Later(id, async cancellation =>
-		{
-			var step = await modifier.StepAsync(inputs, elapsedMs, cancellation).ConfigureAwait(false);
-			return Reply(id, json =>
+			if (!_SaidHello || IsRefused)
 			{
-				if (kind == SimulatedKind.Action)
-				{
-					json.WriteBoolean("running", step.IsRunning);
-					json.WritePropertyName("waitMs");
-					WriteFinite(json, step.WaitMs);
-					json.WritePropertyName("sent");
-					MacroActionJson.ToElement(step.Sent).WriteTo(json);
-					return;
-				}
-
-				json.WritePropertyName("output");
-				WriteFinite(json, step.Output);
-				if (kind == SimulatedKind.Modifier)
-				{
-					json.WritePropertyName("blend");
-					WriteFinite(json, step.Blend);
-				}
-			});
-		});
-	}
-
-	private static SimulatedInputs ReadInputs(JsonElement root)
-	{
-		if (!root.TryGetProperty("inputs", out var inputs))
-		{
-			return new();
-		}
-
-		if (inputs.ValueKind != JsonValueKind.Object)
-		{
-			throw Invalid("The inputs are an object.");
-		}
-
-		double? value = null;
-		if (inputs.TryGetProperty("value", out var element))
-		{
-			value = element.ValueKind == JsonValueKind.Number && element.TryGetDouble(out var number) && number is >= -1 and <= 1
-				? number
-				: throw Invalid("The value of the input is a number from -1 to 1.");
-		}
-
-		var settings = ImmutableSortedDictionary.CreateBuilder<string, double>();
-		if (inputs.TryGetProperty("settings", out var named))
-		{
-			if (named.ValueKind != JsonValueKind.Object)
-			{
-				throw Invalid("The settings are an object.");
+				return false;
 			}
 
-			foreach (var setting in named.EnumerateObject())
-			{
-				settings[setting.Name] = setting.Value.ValueKind switch
-				{
-					JsonValueKind.True => 1,
-					JsonValueKind.False => 0,
-					JsonValueKind.Number when setting.Value.TryGetDouble(out var number) => number,
-					_ => throw Invalid($"The input '{setting.Name}' needs a number, true or false."),
-				};
-			}
+			modifier = _Modifiers.TryGetValue(header.Instance, out var opened) && opened.Kind == header.Part ? opened.Modifier : null;
 		}
 
-		return new() { Value = value, Settings = settings.ToImmutable() };
+		if (modifier is null)
+		{
+			asker.Refused(header.Question, UnknownPart(header.Instance, header.Part));
+		}
+		else
+		{
+			modifier.Pass(message, asker);
+		}
+
+		return true;
 	}
 
-	private string SweepModifier(JsonElement root, long? id)
-	{
-		var modifier = Opened(root, SimulatedKind.Modifier).Modifier;
-		var sweep = ReadSweep(root);
-		return Later(id, async cancellation =>
-			ReplySweep(id, sweep, await modifier.SweepAsync(sweep.From, sweep.To, sweep.Points, cancellation).ConfigureAwait(false)));
-	}
+	/// <summary>What the page gets for <see cref="IPartAsker.Refused"/>.</summary>
+	internal static string Refusal(uint question, Exception reason) =>
+		reason is ProfileException exception ? Failed(question, exception) : Error(question, "request.failed", reason.Message);
 
 	private string SetPart(JsonElement root, long? id, SimulatedKind kind)
 	{

@@ -43,6 +43,17 @@ public sealed class VJoyDeviceFactory : IOutputDeviceFactory<VJoyDevice>
 		return builder.ToImmutable();
 	}
 
+	/// <summary>
+	/// Releases every button of a vJoy device that nobody has, because whoever pressed them was killed. Axes and hats stay as they are.
+	/// Only in a process of its own, because vJoyInterface.dll keeps the device open.
+	/// </summary>
+	/// <returns>False if somebody has the device, or if there is none. Then nothing is touched.</returns>
+	public static bool ReleaseButtons(uint deviceId)
+	{
+		VJoyNative.EnsureLoaded();
+		return VJoyNative.VJoyEnabled() && VJoyNative.GetVJDStatus(deviceId) == VjdStatus.Free && VJoyDevice.ReleaseButtonsOf(deviceId, VJoyDriver.Instance);
+	}
+
 	/// Public convenience overload for callers (tests, examples) that work directly with
 	/// concrete <see cref="VJoyDevice"/> instances.
 	public PooledList<VJoyDevice> EnumerateConnectedOutputDevices(
@@ -116,7 +127,7 @@ public sealed class VJoyDeviceFactory : IOutputDeviceFactory<VJoyDevice>
 		var status = VJoyNative.GetVJDStatus(deviceId);
 		if (status == VjdStatus.Busy)
 		{
-			throw new InvalidOperationException($"vJoy device {deviceId} is already in use by another feeder.");
+			throw new OutputDeviceInUseException($"vJoy device {deviceId} is already in use by another feeder.", deviceId);
 		}
 
 		if (status == VjdStatus.Missing)
@@ -126,7 +137,8 @@ public sealed class VJoyDeviceFactory : IOutputDeviceFactory<VJoyDevice>
 
 		if (!VJoyNative.AcquireVJD(deviceId))
 		{
-			throw new InvalidOperationException($"Failed to acquire vJoy device {deviceId}. Current status: {status}.");
+			// It was free a moment ago.
+			throw new OutputDeviceInUseException($"Failed to acquire vJoy device {deviceId}. Current status: {status}.", deviceId);
 		}
 
 		// Taking over from another feeder: a reset would move every axis and release every button before the first frame.

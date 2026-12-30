@@ -151,7 +151,7 @@ internal sealed partial class SimulatedBuilds : ICustomBuilds, IDisposable
 		}
 
 		Report();
-		return state with { Moved = moved };
+		return state with { Moved = moved, MovedFrom = [] };
 	}
 
 	/// <summary>
@@ -165,6 +165,7 @@ internal sealed partial class SimulatedBuilds : ICustomBuilds, IDisposable
 
 		private readonly SimulatedKind _Kind = SimulatedPart.KindOf(prepared);
 		private readonly Dictionary<string, double> _Settings = [];
+		private readonly PartAnswerWriter _Answers = new();
 		private LoadedProfile _Prepared = prepared;
 
 		/// <summary>How long a macro step still holds its button.</summary>
@@ -175,6 +176,7 @@ internal sealed partial class SimulatedBuilds : ICustomBuilds, IDisposable
 		private double _Offset;
 
 		public bool IsContinuous => false;
+		public ImmutableArray<string> Inputs => SimulatedPart.InputsOf(_Prepared);
 		public ModifierFailure? Failure { get; private set; }
 		public int Reloads { get; private set; }
 
@@ -199,7 +201,26 @@ internal sealed partial class SimulatedBuilds : ICustomBuilds, IDisposable
 			_Settings.Clear();
 		}
 
-		public Task<SimulatedStep> StepAsync(SimulatedInputs inputs, double elapsedMs, CancellationToken cancellation)
+		public void Pass(ReadOnlySpan<byte> question, IPartAsker asker)
+		{
+			PartHeader.TryRead(question, out var header);
+			lock (_Answers)
+			{
+				try
+				{
+					_Answers.Answer(question, Inputs, Step, Sweep);
+				}
+				catch (ProfileException exception)
+				{
+					asker.Refused(header.Question, exception);
+					return;
+				}
+
+				asker.Answered(_Answers.Written, header.Instance, header.Question);
+			}
+		}
+
+		private SimulatedStep Step(SimulatedInputs inputs, double elapsedMs)
 		{
 			if (Failure is null && builds._Throws is { } throws)
 			{
@@ -209,20 +230,20 @@ internal sealed partial class SimulatedBuilds : ICustomBuilds, IDisposable
 
 			if (Failure is { } failure)
 			{
-				return Task.FromException<SimulatedStep>(failure.ToException());
+				throw failure.ToException();
 			}
 
 			switch (_Kind)
 			{
 				case SimulatedKind.Source:
-					return Task.FromResult(StepSource(inputs));
+					return StepSource(inputs);
 				case SimulatedKind.Action:
-					return Task.FromResult(StepAction(inputs.Run, elapsedMs));
+					return StepAction(inputs.Run, elapsedMs);
 			}
 
 			_Input = inputs.Value ?? _Input;
 			_Offset += inputs.Settings.GetValueOrDefault("mouseDelta");
-			return Task.FromResult(new SimulatedStep(Output(_Input), null));
+			return new(Output(_Input), null);
 		}
 
 		private SimulatedStep StepSource(SimulatedInputs inputs)
@@ -258,10 +279,10 @@ internal sealed partial class SimulatedBuilds : ICustomBuilds, IDisposable
 			return new(double.NaN, null) { IsRunning = _Left is not null, Sent = sent.ToImmutable() };
 		}
 
-		public Task<ImmutableArray<double>> SweepAsync(double from, double to, int points, CancellationToken cancellation) =>
+		private ImmutableArray<double> Sweep(double from, double to, int points) =>
 			Failure is { } failure
-				? Task.FromException<ImmutableArray<double>>(failure.ToException())
-				: Task.FromResult<ImmutableArray<double>>([..Enumerable.Range(0, points).Select(point => Output(from + (to - from) * point / (points - 1)))]);
+				? throw failure.ToException()
+				: [..Enumerable.Range(0, points).Select(point => Output(from + (to - from) * point / (points - 1)))];
 
 		public Task<SimulatedState> SetAsync(LoadedProfile prepared, CancellationToken cancellation)
 		{
@@ -345,9 +366,9 @@ internal sealed partial class SimulatedBuilds : ICustomBuilds, IDisposable
 					return;
 				}
 			}
-			catch (Exception exception) when (exception is IOException or JsonException or KeyNotFoundException)
+			catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException or KeyNotFoundException)
 			{
-				// Still being written.
+				// Still being written. While another file takes its place, Windows can say that nobody may read it.
 				if (!hasEnded)
 				{
 					return;

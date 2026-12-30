@@ -75,7 +75,7 @@ public partial class Editor
 		_IsMoving = true;
 		try
 		{
-			await LoadAsync(place?.Profile ?? (profiles.FirstOrDefault(static profile => profile.IsRunning) ?? profiles[0]).Id, Listed(place));
+			await LoadAsync(place?.Profile ?? (StartText.RunsInstead(profiles, string.Empty) ?? profiles.FirstOrDefault(static profile => profile.IsRunning) ?? profiles[0]).Id, Listed(place));
 		}
 		finally
 		{
@@ -850,7 +850,7 @@ public partial class Editor
 	{
 		foreach (var profile in _Profiles!.Value)
 		{
-			yield return new(SearchGroup.Profiles, profile.Name, profile.Id == _Work!.ProfileId ? "open" : profile.IsRunning ? "running" : string.Empty)
+			yield return new(SearchGroup.Profiles, profile.Name, profile.Id == _Work!.ProfileId ? "open" : StartText.Word(profile) ?? string.Empty)
 			{
 				Place = profile.Id == _Work.ProfileId ? PlaceOf(_Work, _Tab) : new() { Profile = profile.Id, Tab = _Tab },
 			};
@@ -982,6 +982,7 @@ public partial class Editor
 		}
 
 		yield return Do("Save a version…", $"of {work.Document.Name}", AskForVersion);
+		yield return Do(ProfilePicker.ImportTitle, string.Empty, () => _Picker!.ShowImport());
 		yield return Do("Export as C#…", $"{work.Document.Name}", () => ExportScriptAsync(work.Document));
 		yield return Do("Start a new branch from now…", $"of {work.Document.Name}", () => _Branches?.AskNew());
 		var here = BranchName(OpenProfile, work.Branch);

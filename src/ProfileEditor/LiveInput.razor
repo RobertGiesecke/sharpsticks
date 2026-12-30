@@ -16,6 +16,9 @@ else
 	private bool _IsKnown;
 	private string? _Style;
 
+	// Where the axis rests, and what that follows from.
+	private ((ProfileDocument Document, CustomKinds Kinds, AxisSourceDto Axis, NeutralKind? Seen) Of, double At)? _Rest;
+
 	[Parameter] public string? Class { get; set; }
 
 	/// <summary>The device, as the list names it.</summary>
@@ -33,11 +36,11 @@ else
 	protected override bool Update()
 	{
 		var before = (_IsKnown, _Style);
-		var control = Values?.Controls.Of(Group, Line.Origin);
+		var control = Values?.Controls.Of(FollowedKey);
 		var value = control?.Value;
-		if (value is null or 0.0 && Line.TwinOrigin is { } twin)
+		if (value is null or 0.0 && AlsoFollowedKey is { } twin)
 		{
-			value = Values?.Controls.Of(Group, twin)?.Value ?? value;
+			value = Values?.Controls.Of(twin)?.Value ?? value;
 		}
 
 		_IsKnown = value is not null;
@@ -69,6 +72,12 @@ else
 
 		// A device reports its travel, but a computed axis its own value, which can be from 0 to 1.
 		var isUncentered = axis is ComputedAxisSourceDto computed && ComputedInputs.IsUncentered(work.Document, work.Kinds, computed.Source);
-		return LiveBar.OfAxis(isUncentered ? value * 2.0 - 1.0 : value, DetailsInput.Rest(work.Document, axis, work.Kinds, seen));
+		var of = (work.Document, work.Kinds, axis, seen);
+		if (_Rest?.Of != of)
+		{
+			_Rest = (of, DetailsInput.Rest(work.Document, axis, work.Kinds, seen));
+		}
+
+		return LiveBar.OfAxis(isUncentered ? value * 2.0 - 1.0 : value, _Rest!.Value.At);
 	}
 }

@@ -338,8 +338,8 @@
 
 	private sealed record ViewVm(DevicePicture Picture, int Number, List<ZoneVm> Zones, ImmutableArray<BlockVm> Blocks)
 	{
-		/// <summary>What the names of the labels on this picture have in common.</summary>
-		public HashSet<string> Same { get; } = TextWidth.SameBeginnings(Blocks.Select(static block => block.Name));
+		/// <summary>How the names of the labels on this picture are cut.</summary>
+		public NameCuts Cuts { get; } = new(Blocks.Select(static block => block.Name), PictureLabels.TextSize);
 
 		private readonly ZoneStack[] _Stack = ZoneStack.Of([..Zones.Select(static zone => zone.Zone)]);
 
@@ -562,7 +562,9 @@
 		// The pictures of a shared device file are in that file, with its devices (SharedDevices).
 		if (Work.Document is { DeviceFile: { } file, Devices: null })
 		{
-			return $"The devices of this profile are in {file}, which {LibraryText.Unavailable(file)}.";
+			return string.Equals(file, DeviceLibrary.FileName, StringComparison.OrdinalIgnoreCase)
+				? "No pictures without the device library."
+				: $"The devices of this profile are in {file}, which {LibraryText.Unavailable(file)}.";
 		}
 
 		return Tab != EditorTab.Devices ? null : DevicesView.Of(Work).Selected switch
@@ -685,7 +687,7 @@
 
 	private RenderFragment OneZone(ViewVm view, BlockVm block, ZoneVm zone, PlacedLabel label, string boxId, LabelRect picture) =>
 		@<PictureZoneView @key="zone.Zone.Id" Id="@ZoneId(zone)" Zone="Drawn(zone)" Stack="view.StackOf(zone)" Placed="label" Group="@Shown!.Group" Origin="@zone.Origin" Twin="@(zone.IsOneInput ? zone.Line?.TwinOrigin : null)" Work="Work" Axis="zone.Axis"
-		                  Name="@zone.Name" KeptEnd="TextWidth.KeptEnd(zone.Name, view.Same)" Out="@zone.Out" Device="zone.Device" More="@zone.More" Href="@Cards?.Href(zone.Place)" Subject="zone.Subject" IsEditing="View.IsEditing"
+		                  Name="@zone.Name" Cut="view.Cuts[zone.Name]" Out="@zone.Out" Device="zone.Device" More="@zone.More" Href="@Cards?.Href(zone.Place)" Subject="zone.Subject" IsEditing="View.IsEditing"
 		                  Part="@(zone.WholeOf is null ? zone.Rows.FirstOrDefault()?.Part : null)" Signs="@(zone.WholeOf is null ? null : SignsOf(zone, label, view.SignsOf(zone, KindOf(zone), picture)))" SignsAcross="@(zone.WholeOf is null ? 1 : ZoneSign.Across(KindOf(zone), zone.Rows.Length))"
 		                  Pointed="@(block.Group is null || zone.WholeOf is not null ? null : _Pointed)" HasLabel="@(block.Group is null)"
 		                  IsSelected="@IsSelected(zone)" Grip="GripOf(view, zone, picture)" IsCurrent="zone.IsCurrent"

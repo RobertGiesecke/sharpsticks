@@ -222,11 +222,28 @@ public sealed class ProfileRuntime<TInputDevice, TOutputDevice> : IDisposable
 	public void TakeOverFrom(ProfileRuntime<TInputDevice, TOutputDevice> previous) =>
 		((IHandoverRuntime)_Runtime).TakeOverFrom((IHandoverRuntime)previous._Runtime);
 
-	/// <summary>Gives the output devices to another process for a while. See <see cref="IHandoverRuntime.ReleaseOutputs"/>.</summary>
+	/// <summary>Gives the output devices to another process for a while. See <see cref="IHandoverRuntime.ReleaseOutputs()"/>.</summary>
 	public void ReleaseOutputs() => ((IHandoverRuntime)_Runtime).ReleaseOutputs();
 
-	/// <inheritdoc cref="IHandoverRuntime.ReclaimOutputs"/>
+	/// <inheritdoc cref="IHandoverRuntime.ReclaimOutputs()"/>
 	public void ReclaimOutputs() => ((IHandoverRuntime)_Runtime).ReclaimOutputs();
+
+	/// <summary>The id of the mode that stays without a button being held. From any thread, also while a frame hangs.</summary>
+	public string? ChosenMode => ((ITraceableRuntime)_Runtime).ChosenLayer;
+
+	/// <summary>Pauses the profile now, while it doesn't run. The switch in <see cref="ProfileRunOptions.Pause"/> has to be on, or it goes on with its next frame.</summary>
+	public void PauseNow() => _Runtime.Pause();
+
+	/// <inheritdoc cref="IHandoverRuntime.ReleaseOutputs(IReadOnlySet{uint})"/>
+	public void ReleaseOutputs(IReadOnlySet<uint> deviceIds) => ((IHandoverRuntime)_Runtime).ReleaseOutputs(deviceIds);
+
+	/// <inheritdoc cref="IHandoverRuntime.ReclaimOutputs(IReadOnlySet{uint})"/>
+	public void ReclaimOutputs(IReadOnlySet<uint> deviceIds) => ((IHandoverRuntime)_Runtime).ReclaimOutputs(deviceIds);
+
+	/// <inheritdoc cref="IHandoverRuntime.ReclaimOutputsAndResume"/>
+	public void ReclaimOutputsAndResume(IReadOnlySet<uint> deviceIds) => ((IHandoverRuntime)_Runtime).ReclaimOutputsAndResume(deviceIds);
+
+	public bool IsPaused => _Runtime.IsPaused;
 
 	/// <inheritdoc cref="IHandoverRuntime.CaptureHandover"/>
 	public RuntimeHandover CaptureHandover() => ((IHandoverRuntime)_Runtime).CaptureHandover(HandoverNames);

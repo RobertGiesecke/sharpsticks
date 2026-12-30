@@ -43,11 +43,85 @@ public sealed class FakeOutputDevice : OutputDevice, IFakeDevice
 	/// <summary>When set, taking the device back fails with this text, as if another program had it.</summary>
 	public string? FailReclaimWith { get; set; }
 
+	private double[] _AxesBefore = [];
+	private KeyValuePair<int, bool>[] _ButtonsBefore = [];
+
+	/// <summary>What was written since the device was taken back.</summary>
+	private readonly HashSet<Axis> _WrittenAxes = [];
+
+	private readonly HashSet<int> _WrittenButtons = [];
+
+	protected override void OnRelease()
+	{
+		lock (_Buttons)
+		{
+			(_AxesBefore, _ButtonsBefore) = ([.._Axes], [.._Buttons]);
+		}
+	}
+
+	public override void RestoreValues()
+	{
+		ThrowIfDisposed();
+		ThrowIfReleased();
+		for (var axis = 0; axis < _AxesBefore.Length; axis++)
+		{
+			if (_WrittenAxes.Add((Axis)axis))
+			{
+				_Axes[axis] = _AxesBefore[axis];
+			}
+		}
+
+		lock (_Buttons)
+		{
+			foreach (var (button, isPressed) in _ButtonsBefore)
+			{
+				if (_WrittenButtons.Add(button))
+				{
+					_Buttons[button] = isPressed;
+				}
+			}
+		}
+	}
+
+	public override void ReleaseButtons()
+	{
+		if (Disposed || IsReleased)
+		{
+			return;
+		}
+
+		lock (_Buttons)
+		{
+			foreach (var button in _Buttons.Where(static button => button.Value).Select(static button => button.Key).ToArray())
+			{
+				_Buttons[button] = false;
+				ButtonChanges++;
+			}
+		}
+	}
+
+	/// <summary>Another program writes to the device while it is given up.</summary>
+	public void WriteAsAnother(Axis axis, double normalizedValue)
+	{
+		if (!IsReleased)
+		{
+			throw new InvalidOperationException($"Fake output device {DeviceId} was not given up.");
+		}
+
+		_Axes[(int)axis] = normalizedValue;
+	}
+
 	protected override void OnReclaim()
 	{
 		if (FailReclaimWith is { } error)
 		{
 			throw new InvalidOperationException(error);
+		}
+
+		_WrittenAxes.Clear();
+		lock (_Buttons)
+		{
+			_WrittenButtons.Clear();
 		}
 	}
 
@@ -72,6 +146,10 @@ public sealed class FakeOutputDevice : OutputDevice, IFakeDevice
 		}
 
 		_Axes[(int)axis] = AxisArithmetic.Output(normalizedValue);
+		if (_AxesBefore.Length > 0)
+		{
+			_WrittenAxes.Add(axis);
+		}
 	}
 
 	public override void SetButtonState(int buttonNumber, bool pressed)
@@ -95,6 +173,10 @@ public sealed class FakeOutputDevice : OutputDevice, IFakeDevice
 			}
 
 			_Buttons[buttonNumber] = pressed;
+			if (_AxesBefore.Length > 0)
+			{
+				_WrittenButtons.Add(buttonNumber);
+			}
 		}
 	}
 

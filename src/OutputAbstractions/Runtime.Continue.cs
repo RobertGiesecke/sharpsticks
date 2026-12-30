@@ -92,6 +92,88 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice> : IHandoverRunt
 		}
 	}
 
+	public void ReleaseOutputs(IReadOnlySet<uint> deviceIds)
+	{
+		ThrowUnlessPaused();
+		_HeldInputs?.ReleaseAll();
+		foreach (var device in _OutputDevices)
+		{
+			if (deviceIds.Contains(device.DeviceId))
+			{
+				device.Release();
+			}
+		}
+	}
+
+	public void ReclaimOutputs(IReadOnlySet<uint> deviceIds)
+	{
+		using var claimed = new PooledList<TOutputDevice>(_OutputDevices.Length);
+		Reclaim(deviceIds, claimed, isPaused: true);
+		foreach (var device in claimed)
+		{
+			device.RestoreValues();
+		}
+	}
+
+	public void ReclaimOutputsAndResume(IReadOnlySet<uint> deviceIds)
+	{
+		using var claimed = new PooledList<TOutputDevice>(_OutputDevices.Length);
+		Reclaim(deviceIds, claimed, isPaused: false);
+		Resume();
+		foreach (var device in claimed)
+		{
+			device.RestoreValues();
+		}
+	}
+
+	/// <summary>Takes devices back and writes those of their axes that no frame writes. Everything else is still as somebody else left it.</summary>
+	/// <param name="deviceIds">Which ones.</param>
+	/// <param name="claimed">Gets those that it didn't have.</param>
+	/// <param name="isPaused">They get their values of the pause.</param>
+	private void Reclaim(IReadOnlySet<uint> deviceIds, PooledList<TOutputDevice> claimed, bool isPaused)
+	{
+		ThrowUnlessPaused();
+		try
+		{
+			foreach (var device in _OutputDevices)
+			{
+				if (device.IsReleased && deviceIds.Contains(device.DeviceId))
+				{
+					device.Reclaim();
+					claimed.Add(device);
+				}
+			}
+
+			if (claimed.Count > 0)
+			{
+				// The runtime may be a newer one than the one that gave them up, with other values for a pause.
+				RestAxisOutputs(claimed, isPaused);
+				if (isPaused)
+				{
+					PauseAxisOutputs();
+				}
+			}
+		}
+		catch
+		{
+			// All or none, as above. What it had kept stays its own.
+			foreach (var device in claimed)
+			{
+				device.Release();
+			}
+
+			throw;
+		}
+	}
+
+	private void ThrowUnlessPaused()
+	{
+		if (!IsPaused)
+		{
+			throw new InvalidOperationException("Only a paused runtime can give single outputs up or take them back.");
+		}
+	}
+
 	public RuntimeHandover CaptureHandover(HandoverNames? names = null)
 	{
 		var toggles = ImmutableDictionary.CreateBuilder<string, bool>(StringComparer.Ordinal);
@@ -199,10 +281,12 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice> : IHandoverRunt
 			}
 		}
 
-		// As in TakeOverFrom: what is paused stays paused, without a frame in between that presses everything for a moment.
-		if (handover.IsPaused && (_PauseWhen is not null || _PauseUnless is not null))
+		// As in TakeOverFrom: what is paused stays paused, without a frame in between that presses everything for a moment. One that
+		// is to go on does that at once, so that no axis goes to its value of the pause first.
+		if (handover.IsPaused && IsPauseWanted)
 		{
 			Pause();
+			RestoreShared();
 			return;
 		}
 
@@ -219,7 +303,21 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice> : IHandoverRunt
 			}
 		}
 
+		RestoreShared();
 		_InputSynthesizer?.Flush();
+
+		void RestoreShared()
+		{
+			if (!handover.OutputsWereShared)
+			{
+				return;
+			}
+
+			foreach (var device in _OutputDevices)
+			{
+				device.RestoreValues();
+			}
+		}
 	}
 
 	/// <returns>The place in <see cref="_ComputedSlots"/>, or -1. An unused state isn't found: nothing reads it.</returns>

@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Text;
 using Microsoft.AspNetCore.Components;
 
@@ -113,19 +112,6 @@ public static class ControlsFilter
 
 			start = end;
 		}
-	};
-
-	/// <summary>The same, and of a name that has to be cut, the end stays.</summary>
-	/// <param name="keptEnd">Where that end begins, see <see cref="TextWidth.KeptEnd"/>. Null for a text that is cut at its end.</param>
-	/// <param name="size">The size of the text, for example <see cref="TextWidth.Plain"/>.</param>
-	public static RenderFragment Marked(string text, int[]? positions, int? keptEnd, double size) => keptEnd is not { } at || at <= 0 || at >= text.Length ? Marked(text, positions) : builder =>
-	{
-		builder.OpenElement(0, "span");
-		builder.AddAttribute(1, "class", "ctl-begin");
-		builder.AddAttribute(2, "style", string.Create(CultureInfo.InvariantCulture, $"--end:{TextWidth.Of(text[at..], size):0.#}px"));
-		builder.AddContent(3, Marked(text[..at], Part(positions, 0, at)));
-		builder.CloseElement();
-		builder.AddContent(4, Marked(text[at..], Part(positions, at, text.Length)));
 	};
 
 	/// <summary>The positions that lie in a part of the text, counted from where it begins.</summary>

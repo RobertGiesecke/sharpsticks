@@ -2,6 +2,7 @@ using System.Buffers;
 using System.Net.WebSockets;
 using System.Text;
 using System.Threading.Channels;
+using SharpSticks.Profiles;
 
 namespace SharpSticks.App;
 
@@ -13,7 +14,7 @@ namespace SharpSticks.App;
 /// A page that doesn't keep up loses events, never replies. It is told so once it has caught up, and asks again for what it
 /// shows: only changes are sent, so a lost one would otherwise stay wrong on the page.
 /// </remarks>
-internal sealed class EditorOutbox(WebSocket socket)
+internal sealed class EditorOutbox(WebSocket socket) : IPartAsker
 {
 	/// <summary>Events that wait for a slow page. Beyond this, new ones are dropped.</summary>
 	internal const int MaxWaitingEvents = 256;
@@ -21,8 +22,8 @@ internal sealed class EditorOutbox(WebSocket socket)
 	/// <summary>The event that tells the page that events were lost.</summary>
 	private const string EventsDropped = """{"type":"events.dropped"}""";
 
-	/// <summary>Either a text, or live values in a rented array.</summary>
-	private readonly record struct Message(string? Text, byte[]? Live, int Length);
+	/// <summary>Either a text, or something binary in a rented array.</summary>
+	private readonly record struct Message(string? Text, byte[]? Bytes, int Length);
 
 	// Not with SingleReader: such a channel can't tell its Count.
 	private readonly Channel<Message> _Waiting = Channel.CreateUnbounded<Message>();
@@ -49,11 +50,31 @@ internal sealed class EditorOutbox(WebSocket socket)
 			return;
 		}
 
+		Send(Copy(message), message.Length);
+	}
+
+	/// <summary>Sends the answer to a step or a sweep, with the numbers of the page. Makes no garbage either.</summary>
+	public void Answered(ReadOnlySpan<byte> answer, uint instance, uint question)
+	{
+		var copy = Copy(answer);
+		PartHeader.Renumber(copy, instance, question);
+		Send(copy, answer.Length);
+	}
+
+	public void Refused(uint question, Exception reason) => Answer(EditorSession.Refusal(question, reason));
+
+	private static byte[] Copy(ReadOnlySpan<byte> message)
+	{
 		var copy = ArrayPool<byte>.Shared.Rent(message.Length);
 		message.CopyTo(copy);
-		if (!_Waiting.Writer.TryWrite(new(null, copy, message.Length)))
+		return copy;
+	}
+
+	private void Send(byte[] rented, int length)
+	{
+		if (!_Waiting.Writer.TryWrite(new(null, rented, length)))
 		{
-			ArrayPool<byte>.Shared.Return(copy);
+			ArrayPool<byte>.Shared.Return(rented);
 		}
 	}
 
@@ -97,23 +118,23 @@ internal sealed class EditorOutbox(WebSocket socket)
 		Complete();
 		while (_Waiting.Reader.TryRead(out var left))
 		{
-			if (left.Live is { } live)
+			if (left.Bytes is { } rented)
 			{
-				ArrayPool<byte>.Shared.Return(live);
+				ArrayPool<byte>.Shared.Return(rented);
 			}
 		}
 	}
 
 	private async ValueTask SendAsync(Message message)
 	{
-		if (message.Live is not { } live)
+		if (message.Bytes is not { } rented)
 		{
 			await socket.SendAsync(Encoding.UTF8.GetBytes(message.Text!).AsMemory(), WebSocketMessageType.Text, true, CancellationToken.None).ConfigureAwait(false);
 			return;
 		}
 
-		await socket.SendAsync(live.AsMemory(0, message.Length), WebSocketMessageType.Binary, true, CancellationToken.None).ConfigureAwait(false);
+		await socket.SendAsync(rented.AsMemory(0, message.Length), WebSocketMessageType.Binary, true, CancellationToken.None).ConfigureAwait(false);
 		// Not after a failure: the socket may still have it then.
-		ArrayPool<byte>.Shared.Return(live);
+		ArrayPool<byte>.Shared.Return(rented);
 	}
 }

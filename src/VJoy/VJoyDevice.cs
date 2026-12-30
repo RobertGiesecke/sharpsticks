@@ -8,6 +8,14 @@ public sealed class VJoyDevice : OutputDevice, IOutputDeviceWithFactory<VJoyDevi
 	private readonly PooledDictionary<Axis, int> _LastAxisValues;
 	private readonly PooledDictionary<int, bool> _LastButtonValues;
 
+	/// <summary>What was written last before the slot was given up, for <see cref="RestoreValues"/>.</summary>
+	private readonly Dictionary<Axis, int> _AxisValuesBefore = [];
+
+	private readonly Dictionary<int, bool> _ButtonValuesBefore = [];
+
+	/// <summary>Another one only in tests.</summary>
+	internal IVJoyDriver Driver { private get; init; } = VJoyDriver.Instance;
+
 	public const uint MaxButtonCount = 128;
 	static uint IOutputDeviceWithFactory<VJoyDevice>.MaxButtonCount => MaxButtonCount;
 
@@ -42,7 +50,7 @@ public sealed class VJoyDevice : OutputDevice, IOutputDeviceWithFactory<VJoyDevi
 			return;
 		}
 
-		if (!VJoyNative.SetAxis(translated, DeviceId, axis.GetVJoyAxisId()))
+		if (!Driver.SetAxis(translated, DeviceId, axis.GetVJoyAxisId()))
 		{
 			throw new InvalidOperationException($"Failed writing axis '{axis}' to vJoy device {DeviceId}.");
 		}
@@ -60,7 +68,7 @@ public sealed class VJoyDevice : OutputDevice, IOutputDeviceWithFactory<VJoyDevi
 			return;
 		}
 
-		if (!VJoyNative.SetBtn(pressed, DeviceId, (uint)buttonNumber))
+		if (!Driver.SetBtn(pressed, DeviceId, (uint)buttonNumber))
 		{
 			throw new InvalidOperationException($"Failed writing button {buttonNumber} to vJoy device {DeviceId}.");
 		}
@@ -69,15 +77,26 @@ public sealed class VJoyDevice : OutputDevice, IOutputDeviceWithFactory<VJoyDevi
 	}
 
 	// Another feeder can take the slot from here on. The driver keeps what was written last.
-	protected override void OnRelease() => VJoyNative.RelinquishVJD(DeviceId);
+	protected override void OnRelease() => Driver.RelinquishVJD(DeviceId);
 
 	// Without ResetVJD, which would move every axis and release every button before the first frame.
 	protected override void OnReclaim()
 	{
-		if (!VJoyNative.AcquireVJD(DeviceId))
+		if (!Driver.AcquireVJD(DeviceId))
 		{
-			throw new InvalidOperationException(
-				$"Failed to acquire vJoy device {DeviceId} again. Current status: {VJoyNative.GetVJDStatus(DeviceId)}.");
+			throw new OutputDeviceInUseException(
+				$"Failed to acquire vJoy device {DeviceId} again. Current status: {VJoyNative.GetVJDStatus(DeviceId)}.", DeviceId);
+		}
+
+		// It may have been taken back before and given up again without being used. Then the values from before that still count.
+		foreach (var (axis, value) in _LastAxisValues)
+		{
+			_AxisValuesBefore[axis] = value;
+		}
+
+		foreach (var (button, isPressed) in _LastButtonValues)
+		{
+			_ButtonValuesBefore[button] = isPressed;
 		}
 
 		// Whoever had it in between may have written anything, so the next frame writes everything.
@@ -85,11 +104,99 @@ public sealed class VJoyDevice : OutputDevice, IOutputDeviceWithFactory<VJoyDevi
 		_LastButtonValues.Clear();
 	}
 
+	public override void RestoreValues()
+	{
+		ThrowIfDisposed();
+		if (IsReleased)
+		{
+			throw new InvalidOperationException($"vJoy device {DeviceId} was given up. Its values can only be written after it was taken back.");
+		}
+
+		foreach (var (axis, limits) in _AxisLimits)
+		{
+			if (_LastAxisValues.ContainsKey(axis))
+			{
+				continue;
+			}
+
+			var value = _AxisValuesBefore.TryGetValue(axis, out var before) ? before : limits.TranslateSigned(0);
+			if (!Driver.SetAxis(value, DeviceId, axis.GetVJoyAxisId()))
+			{
+				throw new InvalidOperationException($"Failed writing axis '{axis}' to vJoy device {DeviceId}.");
+			}
+
+			_LastAxisValues[axis] = value;
+		}
+
+		for (var button = 1; button <= MaxButtonCount; button++)
+		{
+			if (_LastButtonValues.ContainsKey(button))
+			{
+				continue;
+			}
+
+			var isOwn = _ButtonValuesBefore.TryGetValue(button, out var isPressed);
+			if (Driver.SetBtn(isPressed, DeviceId, (uint)button))
+			{
+				_LastButtonValues[button] = isPressed;
+			}
+			else if (isOwn)
+			{
+				throw new InvalidOperationException($"Failed writing button {button} to vJoy device {DeviceId}.");
+			}
+
+			// The slot may have fewer buttons, and then the driver refuses the rest.
+		}
+	}
+
+	public override void ReleaseButtons()
+	{
+		if (Disposed || IsReleased)
+		{
+			return;
+		}
+
+		for (var button = 1; button <= MaxButtonCount; button++)
+		{
+			// One that the driver refuses is no reason to leave the others down.
+			if (_LastButtonValues.GetValueOrDefault(button) && Driver.SetBtn(false, DeviceId, (uint)button))
+			{
+				_LastButtonValues[button] = false;
+			}
+		}
+	}
+
+	/// <summary>
+	/// Lets every button of a slot go that nobody has, because whoever pressed them has ended without doing that. Axes stay where they are.
+	/// </summary>
+	/// <returns>False if somebody has the slot. Then nothing is touched.</returns>
+	internal static bool ReleaseButtonsOf(uint deviceId, IVJoyDriver driver)
+	{
+		if (!driver.AcquireVJD(deviceId))
+		{
+			return false;
+		}
+
+		try
+		{
+			for (var button = 1u; button <= MaxButtonCount; button++)
+			{
+				driver.SetBtn(false, deviceId, button);
+			}
+		}
+		finally
+		{
+			driver.RelinquishVJD(deviceId);
+		}
+
+		return true;
+	}
+
 	protected override void OnDispose()
 	{
 		if (!IsReleased)
 		{
-			VJoyNative.RelinquishVJD(DeviceId);
+			Driver.RelinquishVJD(DeviceId);
 		}
 
 		_LastAxisValues.Dispose();

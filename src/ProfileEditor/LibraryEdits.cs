@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using System.Net.WebSockets;
+using System.Text.Json;
 using SharpSticks.InputAbstractions;
 using SharpSticks.Profiles;
 
@@ -212,20 +213,21 @@ public static class LibraryEdits
 		return joined with { Devices = DeviceLibrary.ForNewProfile(joined.Devices) };
 	}
 
-	/// <summary>Makes the library of this PC from a copy of it.</summary>
+	/// <summary>Makes the library of this PC anew where it is gone or can't be read. The app keeps the file that can't be read.</summary>
+	/// <param name="copy">What it becomes. Null for an empty one.</param>
 	/// <returns>Why that didn't work, or what takes it back, which says itself why it doesn't work. Neither if another window was faster.</returns>
-	public static async Task<(string? Failure, Func<Task<string?>>? TakeBack)> UseCopyAsync(HostConnection host, StoredVersion copy)
+	public static async Task<(string? Failure, Func<Task<string?>>? TakeBack)> RenewLibraryAsync(HostConnection host, StoredVersion? copy)
 	{
 		try
 		{
-			var reply = await host.AskAsync("library.restore", json => json.WriteString("copy", copy.Version));
+			var reply = await host.AskAsync("library.renew", json => WriteCopy(json, copy));
 			SharedDevices.Current.Take(reply);
 			var kept = reply.TryGetProperty("kept", out var name) ? name.GetString() : null;
 			return (null, () => TakeBackAsync(host, copy, kept));
 		}
 		catch (HostException exception) when (exception.Code != "deviceFile.exists")
 		{
-			return ($"The copy can’t be used: {exception.Message}", null);
+			return ($"{(copy is null ? "The device library can’t be made" : "The copy can’t be used")}: {exception.Message}", null);
 		}
 		catch (HostException)
 		{
@@ -238,13 +240,21 @@ public static class LibraryEdits
 		}
 	}
 
-	private static async Task<string?> TakeBackAsync(HostConnection host, StoredVersion copy, string? kept)
+	private static void WriteCopy(Utf8JsonWriter json, StoredVersion? copy)
+	{
+		if (copy is not null)
+		{
+			json.WriteString("copy", copy.Version);
+		}
+	}
+
+	private static async Task<string?> TakeBackAsync(HostConnection host, StoredVersion? copy, string? kept)
 	{
 		try
 		{
 			SharedDevices.Current.Take(await host.AskAsync("library.takeBack", json =>
 			{
-				json.WriteString("copy", copy.Version);
+				WriteCopy(json, copy);
 				if (kept is not null)
 				{
 					json.WriteString("kept", kept);
@@ -262,13 +272,12 @@ public static class LibraryEdits
 		}
 	}
 
-	/// <summary>Makes the library of this PC if there is none, or none that can be read.</summary>
-	/// <param name="replacesBroken">Also where there is one that can't be read, which the app keeps under another name.</param>
+	/// <summary>Makes the library of this PC if there is none.</summary>
 	/// <returns>Why there is none now.</returns>
-	public static async Task<string?> MakeLibraryAsync(HostConnection host, bool replacesBroken = false)
+	private static async Task<string?> MakeLibraryAsync(HostConnection host)
 	{
 		var shared = SharedDevices.Current;
-		if (shared.Find(DeviceLibrary.FileName) is { IsGone: false } there && (there.Failure is null || !replacesBroken))
+		if (shared.Find(DeviceLibrary.FileName) is { IsGone: false } there)
 		{
 			return there.Failure is { } text ? $"The device library can’t be read: {text}" : null;
 		}

@@ -8,13 +8,27 @@
 		: idle is { } off ? off with { Output = double.NaN }
 		: Simulated;
 }
-<div class="stages" id="stages">
+<div class="stages @(Ends.IsDefaultOrEmpty ? null : "split")" id="stages">
 	<div title="@(Computed is null ? "What the device reports." : "What the input gives.")"><div class="d small">Raw</div><div class="m">@DetailsText.Live(Computed?.Mode == AxisMode.Unsigned ? (raw + 1.0) / 2.0 : raw)</div></div>
 	<div title="After deadzone, invert and range."><div class="d small">Normalized</div><div class="m">@DetailsText.Live(normalized)</div></div>
 	<div title="After scale and offset. This goes into the curve."><div class="d small">Scaled</div><div class="m">@DetailsText.Live(scaled)</div></div>
 	<div title="What comes out of the curve."><div class="d small">Curved</div><div class="m">@DetailsText.Live(curved)</div></div>
-	<div title="@(idle is null ? OutputTip : "Nothing: the live mode doesn’t use this route.")"><div class="d small">Output</div><div class="m live">@OutputText(output)</div></div>
+	@if (Ends.IsDefaultOrEmpty)
+	{
+		<div title="@(idle is null ? OutputTip : "Nothing: the live mode doesn’t use this route.")"><div class="d small">Output</div><div class="m live">@OutputText(output)</div></div>
+	}
+	else
+	{
+		@foreach (var end in Ends)
+		{
+			<div title="@end.Tip"><div class="d small">@end.Label</div><div class="m live" data-part="@end.Part">@OutputText(ValueOf(end))</div></div>
+		}
+	}
 </div>
+@if (Sample is not { IsLive: true })
+{
+	@ChildContent
+}
 
 @code {
 	[Parameter] public AxisStages Simulated { get; set; }
@@ -32,6 +46,21 @@
 
 	/// <summary>The output in its own unit.</summary>
 	[Parameter, EditorRequired] public Func<double, string> OutputText { get; set; } = null!;
+
+	/// <summary>One output of a route with more than one.</summary>
+	/// <param name="Part">Its name in the live values, see <see cref="LiveOutput.Target"/>.</param>
+	/// <param name="Label">Its name on the page.</param>
+	/// <param name="Tip">What it is.</param>
+	/// <param name="Simulated">What it gets for the simulated input.</param>
+	public readonly record struct End(string Part, string Label, string Tip, double Simulated);
+
+	/// <summary>The outputs, in place of the one that most routes have.</summary>
+	[Parameter] public ImmutableArray<End> Ends { get; set; }
+
+	/// <summary>What there is to say about the simulated input. The running profile doesn't tell it.</summary>
+	[Parameter] public RenderFragment? ChildContent { get; set; }
+
+	private double ValueOf(End end) => Sample is { IsLive: true } live ? live.Part(end.Part) is { Active: true } part ? Known(part.Output) : double.NaN : end.Simulated;
 
 	private static double Known(double? value) => value ?? double.NaN;
 }

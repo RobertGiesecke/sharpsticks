@@ -11,7 +11,7 @@
 			}
 			else
 			{
-				<text>This profile has changes from @ProfileVersions.When(Draft.SavedAt.ToLocalTime(), DateTime.Now) that are not in its file. They were made on an older state of it.</text>
+				<text>This profile has changes from @TimeText.WithinText(Draft.SavedAt.ToLocalTime(), DateTime.Now) that are not in its file. They were made on an older state of it.</text>
 			}
 		</p>
 		<div class="pp-list pp-answers">

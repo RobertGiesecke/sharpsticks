@@ -7,9 +7,9 @@ namespace SharpSticks.App;
 /// It only decides. <see cref="IProfileRuns"/> does the work, and <see cref="IProgramWatch"/> knows the programs.
 /// </summary>
 /// <remarks>
-/// Only one profile has a process. One that is paused loses it when another profile runs, and with it its mode.
-/// //TODO: keep several paused processes, with outputs that are released and claimed again (library design, "Profiles
-/// in separate processes"). What a game reads from a released vJoy slot has to be tried with a real game first.
+/// One profile runs. Others are paused and keep their processes, as long as a program of theirs is running and nobody has
+/// stopped them. There is no limit: a paused process does nothing. One that never ran isn't started only to be paused, except
+/// when nothing else has a process.
 /// </remarks>
 /// <param name="read">The profiles as they are now.</param>
 /// <param name="runs">Starts, pauses and stops them.</param>
@@ -30,11 +30,25 @@ internal sealed class ProfileAutomation(Func<ImmutableArray<ProfileEntry>> read,
 	/// <summary>The profile that was started by hand. Null: programs decide.</summary>
 	private string? _Manual;
 
+	/// <summary>The one that was started by hand before that. It runs on while the program of the new one is built.</summary>
+	private string? _Replaced;
+
 	/// <summary>Stopped by hand while their program runs. They stay stopped until it has ended, or until "Automatic".</summary>
 	private readonly HashSet<string> _Stopped = new(StringComparer.OrdinalIgnoreCase);
 
 	/// <summary>Why a profile didn't start. It isn't tried again before its file has changed.</summary>
 	private readonly Dictionary<string, string> _Blocked = new(StringComparer.OrdinalIgnoreCase);
+
+	/// <summary>
+	/// Why a paused profile doesn't go on: another program has one of its output devices. While its own program is in front, it is
+	/// tried again, so that it goes on by itself once the device is free.
+	/// </summary>
+	private readonly Dictionary<string, Obstacle> _Obstacles = new(StringComparer.OrdinalIgnoreCase);
+
+	/// <param name="Reason">What the process said.</param>
+	/// <param name="RetryAt">Null: when its own program is in front, because it was only its editor.</param>
+	/// <param name="Tries">How often it was asked for.</param>
+	private readonly record struct Obstacle(string Reason, DateTimeOffset? RetryAt, int Tries);
 
 	/// <summary>The profile that each editor in front shows.</summary>
 	private readonly Dictionary<object, string> _Editors = [];
@@ -54,6 +68,14 @@ internal sealed class ProfileAutomation(Func<ImmutableArray<ProfileEntry>> read,
 
 	/// <summary>Focus often leaves for a moment, for example when a notification opens. Going on doesn't wait.</summary>
 	public TimeSpan PauseDelay { get; init; } = TimeSpan.FromMilliseconds(200);
+
+	/// <summary>How long a paused profile waits before it asks again for an output device that another program has.</summary>
+	public TimeSpan RetryDelay { get; init; } = TimeSpan.FromSeconds(3);
+
+	/// <summary>
+	/// The longest time that it waits. Without a process of its own, each try starts one, so the time doubles from one to the next.
+	/// </summary>
+	public TimeSpan LongestRetryDelay { get; init; } = TimeSpan.FromSeconds(30);
 
 	/// <summary>Tells the user something while no window of the app may be visible, such as that a choice is needed.</summary>
 	public Action<string>? Say { get; init; }
@@ -80,6 +102,7 @@ internal sealed class ProfileAutomation(Func<ImmutableArray<ProfileEntry>> read,
 		programs.Changed += Look;
 		runs.Changed += OnRuns;
 		runs.Failed += OnFailed;
+		runs.StateLost += OnStateLost;
 		settings.Changed += OnSettings;
 		Refresh();
 	}
@@ -95,6 +118,7 @@ internal sealed class ProfileAutomation(Func<ImmutableArray<ProfileEntry>> read,
 		programs.Changed -= Look;
 		runs.Changed -= OnRuns;
 		runs.Failed -= OnFailed;
+		runs.StateLost -= OnStateLost;
 		settings.Changed -= OnSettings;
 	}
 
@@ -104,6 +128,8 @@ internal sealed class ProfileAutomation(Func<ImmutableArray<ProfileEntry>> read,
 		Look();
 		Changed?.Invoke();
 	}
+
+	private void OnStateLost(ProfileEntry entry, string message) => Say?.Invoke(message);
 
 	private void OnSettings()
 	{
@@ -118,28 +144,55 @@ internal sealed class ProfileAutomation(Func<ImmutableArray<ProfileEntry>> read,
 	{
 		lock (_Gate)
 		{
+			if (_Manual is { } before && !StringComparer.OrdinalIgnoreCase.Equals(before, profileId))
+			{
+				_Replaced = before;
+			}
+
 			_Manual = profileId;
 			_Stopped.Remove(profileId);
 			_Blocked.Remove(profileId);
+			_Obstacles.Remove(profileId);
 		}
 
 		return RefreshAsync();
 	}
 
 	/// <summary>
-	/// Stops what runs. Programs decide again afterwards, but the profile that was stopped stays so until its program
-	/// has ended once: otherwise it would be back at once.
+	/// Stops a profile. Programs decide again afterwards, and a paused one may go on, but the profile that was stopped stays so
+	/// until its program has ended once: otherwise it would be back at once.
 	/// </summary>
-	public Task StopByHandAsync()
+	/// <param name="profileId">Null: the one that runs, or the one that ran last if all are paused.</param>
+	public Task StopByHandAsync(string? profileId = null)
 	{
 		lock (_Gate)
 		{
-			if ((_Manual ?? runs.Running?.Id) is { } stopped)
+			if ((profileId ?? _Manual ?? runs.Running?.Id ?? runs.Paused.FirstOrDefault()?.Id) is { } stopped)
 			{
 				_Stopped.Add(stopped);
-			}
+				if (StringComparer.OrdinalIgnoreCase.Equals(_Replaced, stopped))
+				{
+					_Replaced = null;
+				}
 
+				if (StringComparer.OrdinalIgnoreCase.Equals(_Manual, stopped))
+				{
+					_Manual = null;
+				}
+			}
+		}
+
+		return RefreshAsync();
+	}
+
+	/// <summary>Stops every profile, and also those that would start now because their program is running.</summary>
+	public Task StopAllByHandAsync()
+	{
+		lock (_Gate)
+		{
+			_Stopped.UnionWith(_Profiles.Where(profile => (profile.Activation?.Programs ?? []).Any(programs.IsRunning)).Select(static profile => profile.Id!));
 			_Manual = null;
+			_Replaced = null;
 		}
 
 		return RefreshAsync();
@@ -150,6 +203,7 @@ internal sealed class ProfileAutomation(Func<ImmutableArray<ProfileEntry>> read,
 		lock (_Gate)
 		{
 			_Manual = null;
+			_Replaced = null;
 			_Stopped.Clear();
 		}
 
@@ -305,7 +359,7 @@ internal sealed class ProfileAutomation(Func<ImmutableArray<ProfileEntry>> read,
 				decision = Decide();
 			}
 
-			await ApplyAsync(decision).ConfigureAwait(false);
+			(toSay, var isBuilding) = await ApplyAsync(decision).ConfigureAwait(false);
 			lock (_Gate)
 			{
 				// What it has become, not what was wanted: a profile that didn't start is blocked by now.
@@ -315,6 +369,38 @@ internal sealed class ProfileAutomation(Func<ImmutableArray<ProfileEntry>> read,
 					if (statuses.ContainsKey(id))
 					{
 						statuses = statuses.SetItem(id, new() { State = ProfileRunState.Blocked, Reason = reason });
+					}
+				}
+
+				if (decision is { Run.Id: { } runId, Steering.IsPaused: false } && _Obstacles.TryGetValue(runId, out var obstacle))
+				{
+					statuses = statuses.SetItem(runId, new() { State = ProfileRunState.Blocked, Program = statuses[runId].Program, Reason = obstacle.Reason, TriesAgain = true });
+				}
+
+				if (isBuilding)
+				{
+					// It isn't there yet, so whatever runs now doesn't make room for it.
+					var next = decision.Run!.Id!;
+					statuses = statuses.SetItem(next, new() { State = ProfileRunState.Queued, Program = statuses[next].Program });
+					if (runs.Running?.Id is { } now && now != next && statuses.TryGetValue(now, out var status))
+					{
+						statuses = statuses.SetItem(now, new() { State = runs.Steering.IsPaused ? ProfileRunState.Paused : ProfileRunState.Running, Program = status.Program });
+					}
+				}
+
+				foreach (var profile in _Profiles)
+				{
+					if (statuses.GetValueOrDefault(profile.Id!) is { State: ProfileRunState.Blocked } blocked)
+					{
+						statuses = statuses.SetItem(profile.Id!, blocked with { TakenOutputs = runs.TakenOutputsOf(profile) });
+					}
+					else if (statuses.GetValueOrDefault(profile.Id!) is { State: ProfileRunState.Paused } paused)
+					{
+						var details = runs.DetailsOf(profile);
+						statuses = statuses.SetItem(profile.Id!, paused with
+						{
+							LentTo = details.LentTo, LentOutputs = details.LentOutputs, StartsOver = details.StartsOver, Mode = details.Mode,
+						});
 					}
 				}
 
@@ -347,23 +433,110 @@ internal sealed class ProfileAutomation(Func<ImmutableArray<ProfileEntry>> read,
 		}
 	}
 
-	private async Task ApplyAsync(Decision decision)
+	/// <returns>What the user is told, or null. And whether the profile that is to run has no program yet: then this is asked again.</returns>
+	private async Task<(string? ToSay, bool IsBuilding)> ApplyAsync(Decision decision)
 	{
-		var running = runs.Running;
-		if (decision.Run is not { } run)
+		// First, so that nobody has to be asked for something that is free by then.
+		foreach (var paused in runs.Paused.Where(paused => !IsKept(paused) && !paused.IsSameAs(decision.Run)))
 		{
-			if (running is not null)
+			await runs.StopAsync(paused).ConfigureAwait(false);
+		}
+
+		var running = runs.Running;
+		if (decision.Run is not { } run || decision.Waits)
+		{
+			await LeaveAsync().ConfigureAwait(false);
+			return default;
+		}
+
+		if (running?.Path == run.Path)
+		{
+			if (runs.Steering != decision.Steering)
+			{
+				runs.Steer(decision.Steering);
+			}
+
+			return default;
+		}
+
+		if (!runs.IsReady(run))
+		{
+			// Not awaited: until it is ready, the others can be paused and stopped. One whose program is in front runs on.
+			if (running?.Id is not { } left || !(decision.InFront.Contains(left) || StringComparer.OrdinalIgnoreCase.Equals(_Replaced, left)))
+			{
+				await LeaveAsync().ConfigureAwait(false);
+			}
+
+			return (null, true);
+		}
+
+		lock (_Gate)
+		{
+			_Replaced = null;
+			if (_IsDisposed)
+			{
+				return default;
+			}
+		}
+
+		string? reason = null;
+		if (running is null || IsKept(running))
+		{
+			reason = await runs.PauseAndSwitchToAsync(run, decision.Steering).ConfigureAwait(false);
+		}
+		else
+		{
+			reason = await runs.SwitchToAsync(run, decision.Steering).ConfigureAwait(false);
+		}
+
+		return (NoteObstacle(run, decision, reason), false);
+
+		// Nothing takes the place of the one that runs.
+		async Task LeaveAsync()
+		{
+			if (running is null)
+			{
+				return;
+			}
+
+			if (!IsKept(running))
 			{
 				await runs.StopAsync().ConfigureAwait(false);
 			}
+			else if (!runs.Steering.IsPaused)
+			{
+				runs.Steer(new(IsPaused: true, HoldsInputBack: false));
+			}
 		}
-		else if (running?.Path != run.Path)
+
+		bool IsKept(ProfileEntry entry) => entry.Id is { } id && decision.Kept.Contains(id);
+	}
+
+	/// <summary>A paused profile went on, or it can't.</summary>
+	/// <returns>What the user is told, the first time.</returns>
+	private string? NoteObstacle(ProfileEntry run, Decision decision, string? reason)
+	{
+		var id = run.Id!;
+		lock (_Gate)
 		{
-			await runs.SwitchToAsync(run, decision.Steering).ConfigureAwait(false);
-		}
-		else if (runs.Steering != decision.Steering)
-		{
-			runs.Steer(decision.Steering);
+			if (reason is null)
+			{
+				_Obstacles.Remove(id);
+				return null;
+			}
+
+			var isNew = !_Obstacles.TryGetValue(id, out var before);
+			var delay = runs.HasProcess(run) ? RetryDelay : RetryDelay * Math.Min(1 << Math.Min(before.Tries, 10), LongestRetryDelay / RetryDelay);
+			_Obstacles[id] = new(reason, decision.Steering.HoldsInputBack ? null : _Clock.GetUtcNow() + delay, before.Tries + 1);
+			if (StringComparer.OrdinalIgnoreCase.Equals(_Manual, id))
+			{
+				// As for one that doesn't start. It goes on when its program is in front.
+				_Manual = null;
+			}
+
+			Look();
+			return !isNew ? null
+				: $"“{run.Name}” can’t run: {(runs.TakenOutputsOf(run) is { } taken ? $"another program uses {taken}." : reason)}";
 		}
 	}
 
@@ -384,8 +557,23 @@ internal sealed class ProfileAutomation(Func<ImmutableArray<ProfileEntry>> read,
 		Look();
 	}
 
-	private sealed record Decision(ProfileEntry? Run, RunSteering Steering, ImmutableDictionary<string, ProfileRunStatus> Statuses,
-		ImmutableArray<string> Asking);
+	private sealed record Decision
+	{
+		public required ProfileEntry? Run { get; init; }
+		public RunSteering Steering { get; init; }
+
+		/// <summary>It would run, but can't have its output devices right now, and it isn't time to ask again.</summary>
+		public bool Waits { get; init; }
+
+		/// <summary>The ids of those that would run now, if there were no other one.</summary>
+		public required ImmutableHashSet<string> InFront { get; init; }
+
+		/// <summary>The ids of those that may be paused. Every other one is stopped when it doesn't run.</summary>
+		public required ImmutableHashSet<string> Kept { get; init; }
+
+		public required ImmutableDictionary<string, ProfileRunStatus> Statuses { get; init; }
+		public ImmutableArray<string> Asking { get; init; } = [];
+	}
 
 	/// <param name="RunsFor">The program of the profile that runs, the one in front if there is one.</param>
 	/// <param name="IsInFront">It would run now: its program is in front, or it doesn't pause, or its editor is in front.</param>
@@ -400,62 +588,25 @@ internal sealed class ProfileAutomation(Func<ImmutableArray<ProfileEntry>> read,
 	{
 		var statuses = ImmutableDictionary.CreateBuilder<string, ProfileRunStatus>(StringComparer.OrdinalIgnoreCase);
 		var current = runs.Running;
+		var candidates = Candidates(statuses);
+		var kept = candidates.Select(static candidate => candidate.Id).ToImmutableHashSet(StringComparer.OrdinalIgnoreCase);
+		var allInFront = candidates.Where(static candidate => candidate.IsInFront).Select(static candidate => candidate.Id).ToImmutableHashSet(StringComparer.OrdinalIgnoreCase);
 		if (_Manual is { } manualId)
 		{
 			if (_Profiles.FirstOrDefault(profile => StringComparer.OrdinalIgnoreCase.Equals(profile.Id, manualId)) is { } manual)
 			{
 				_PauseAt = null;
-				foreach (var profile in _Profiles)
+				foreach (var candidate in candidates)
 				{
-					var program = (profile.Activation?.Programs ?? []).FirstOrDefault(programs.IsRunning);
-					statuses[profile.Id!] = profile == manual ? new() { State = ProfileRunState.Running }
-						: profile.Activation is not { HasPrograms: true } activation ? ProfileRunStatus.Stopped
-						: program is not null ? new() { State = ProfileRunState.Queued, Program = program, Behind = manual.Id }
-						: new() { State = ProfileRunState.Waiting, Program = activation.Programs!.Value[0] };
+					statuses[candidate.Id] = new() { State = StateBehind(candidate.Entry), Program = candidate.RunsFor, Behind = manual.Id, IsBehindManual = true };
 				}
 
-				return new(manual, default, statuses.ToImmutable(), []);
+				statuses[manual.Id!] = new() { State = ProfileRunState.Running };
+				return new() { Run = manual, Kept = kept, InFront = allInFront, Statuses = statuses.ToImmutable() };
 			}
 
 			// It is gone.
 			_Manual = null;
-		}
-
-		var candidates = new List<Candidate>();
-		var focusKnown = programs.FocusKnown;
-		foreach (var profile in _Profiles)
-		{
-			var id = profile.Id!;
-			if (profile.Activation is not { HasPrograms: true } activation)
-			{
-				statuses[id] = ProfileRunStatus.Stopped;
-				continue;
-			}
-
-			var names = activation.Programs!.Value;
-			if (names.FirstOrDefault(programs.IsRunning) is not { } up)
-			{
-				_Stopped.Remove(id);
-				statuses[id] = new() { State = ProfileRunState.Waiting, Program = names[0] };
-				continue;
-			}
-
-			if (_Stopped.Contains(id))
-			{
-				statuses[id] = ProfileRunStatus.Stopped with { Program = up };
-				continue;
-			}
-
-			if (_Blocked.TryGetValue(id, out var reason))
-			{
-				statuses[id] = new() { State = ProfileRunState.Blocked, Program = up, Reason = reason };
-				continue;
-			}
-
-			var focused = names.FirstOrDefault(programs.IsFocused);
-			var byProgram = !activation.Pauses || !focusKnown || focused is not null;
-			var byEditor = !byProgram && activation.RunWhileEditorFocused != false && _Editors.ContainsValue(id);
-			candidates.Add(new(profile, focused ?? up, byProgram || byEditor, byEditor));
 		}
 
 		var inFront = candidates.Where(static candidate => candidate.IsInFront).ToList();
@@ -471,16 +622,37 @@ internal sealed class ProfileAutomation(Func<ImmutableArray<ProfileEntry>> read,
 		ImmutableArray<string> asking = winner is null && inFront.Count > 1 ? [..inFront.Select(static candidate => candidate.Id)] : [];
 
 		// Until there is an answer, a profile that is already running continues.
-		winner ??= inFront.FirstOrDefault(candidate => candidate.Entry.Path == current?.Path && !runs.Steering.IsPaused);
+		winner ??= inFront.FirstOrDefault(candidate => candidate.Entry.IsSameAs(current) && !runs.Steering.IsPaused);
 		var steering = new RunSteering(false, winner?.IsEditorOnly == true);
 		var run = winner;
-		if (run is null && asking.IsEmpty)
+		var waits = false;
+		foreach (var id in _Obstacles.Keys.Where(id => !StringComparer.OrdinalIgnoreCase.Equals(id, run?.Id)).ToList())
 		{
-			// Nothing is in front. One of them keeps its process, so that it goes on at once and in the mode it was in.
+			// Asked again at once when it is in front again, but the user has been told already.
+			_Obstacles[id] = _Obstacles[id] with { RetryAt = DateTimeOffset.MinValue };
+		}
+
+		if (run is not null)
+		{
+			_PauseAt = null;
+			if (_Obstacles.TryGetValue(run.Id, out var obstacle))
+			{
+				var time = _Clock.GetUtcNow();
+				waits = obstacle.RetryAt is { } at ? time < at : run.IsEditorOnly;
+				if (waits && obstacle.RetryAt is { } later)
+				{
+					LookAt(later - time);
+				}
+			}
+		}
+		else if (asking.IsEmpty)
+		{
+			// Nothing is in front. If none has a process yet, one gets it, so that it goes on at once.
 			var waiting = candidates.Where(static candidate => !candidate.IsInFront).ToList();
-			run = waiting.FirstOrDefault(candidate => candidate.Entry.Path == current?.Path) ?? Winner(waiting, orders);
+			run = waiting.FirstOrDefault(candidate => candidate.Entry.IsSameAs(current))
+			      ?? (runs.Paused.Any(paused => candidates.Any(candidate => candidate.Entry.IsSameAs(paused))) ? null : Winner(waiting, orders));
 			steering = new(true, false);
-			if (run is not null && run.Entry.Path == current?.Path && !runs.Steering.IsPaused)
+			if (run is not null && run.Entry.IsSameAs(current) && !runs.Steering.IsPaused)
 			{
 				var now = _Clock.GetUtcNow();
 				_PauseAt ??= now + PauseDelay;
@@ -508,11 +680,60 @@ internal sealed class ProfileAutomation(Func<ImmutableArray<ProfileEntry>> read,
 					State = steering.IsPaused ? ProfileRunState.Paused : ProfileRunState.Running, Program = candidate.RunsFor,
 					IsEditorOnly = steering.HoldsInputBack,
 				}
-				: candidate.IsInFront ? new() { State = ProfileRunState.Queued, Program = candidate.RunsFor, Behind = run?.Id }
+				: candidate.IsInFront ? new() { State = run is null ? ProfileRunState.Queued : StateBehind(candidate.Entry), Program = candidate.RunsFor, Behind = run?.Id }
 				: new() { State = ProfileRunState.Paused, Program = candidate.RunsFor };
 		}
 
-		return new(run?.Entry, steering, statuses.ToImmutable(), asking);
+		return new() { Run = run?.Entry, Steering = steering, Waits = waits, Kept = kept, InFront = allInFront, Statuses = statuses.ToImmutable(), Asking = asking };
+
+		// One with a process pauses for the one that runs. Another one hasn't started.
+		ProfileRunState StateBehind(ProfileEntry entry) =>
+			entry.IsSameAs(current) || runs.Paused.Any(entry.IsSameAs) ? ProfileRunState.Paused : ProfileRunState.Queued;
+	}
+
+	/// <summary>The profiles that may run or be paused, because a program of theirs is running. Under the gate.</summary>
+	/// <param name="statuses">Gets those of all others.</param>
+	private List<Candidate> Candidates(ImmutableDictionary<string, ProfileRunStatus>.Builder statuses)
+	{
+		var candidates = new List<Candidate>();
+		var focusKnown = programs.FocusKnown;
+		foreach (var profile in _Profiles)
+		{
+			var id = profile.Id!;
+			if (profile.Activation is not { HasPrograms: true } activation)
+			{
+				statuses[id] = ProfileRunStatus.Stopped;
+				continue;
+			}
+
+			var names = activation.Programs!.Value;
+			if (names.FirstOrDefault(programs.IsRunning) is not { } up)
+			{
+				_Stopped.Remove(id);
+				_Obstacles.Remove(id);
+				statuses[id] = new() { State = ProfileRunState.Waiting, Program = names[0] };
+				continue;
+			}
+
+			if (_Stopped.Contains(id))
+			{
+				statuses[id] = ProfileRunStatus.Stopped with { Program = up };
+				continue;
+			}
+
+			if (_Blocked.TryGetValue(id, out var reason))
+			{
+				statuses[id] = new() { State = ProfileRunState.Blocked, Program = up, Reason = reason };
+				continue;
+			}
+
+			var focused = names.FirstOrDefault(programs.IsFocused);
+			var byProgram = !activation.Pauses || !focusKnown || focused is not null;
+			var byEditor = !byProgram && activation.RunWhileEditorFocused != false && _Editors.ContainsValue(id);
+			candidates.Add(new(profile, focused ?? up, byProgram || byEditor, byEditor));
+		}
+
+		return candidates;
 	}
 
 	/// <summary>The one that goes before each of the others. Null if there is none: no order yet, or the orders form a circle.</summary>
@@ -540,4 +761,5 @@ internal sealed class AutomationControl(ProfileAutomation automation, Func<strin
 	public bool RestartIfRunning(string profileId) => restartIfRunning(profileId);
 	public void Run(string profileId) => _ = automation.RunByHandAsync(profileId);
 	public void Stop() => _ = automation.StopByHandAsync();
+	public void Stop(string profileId) => _ = automation.StopByHandAsync(profileId);
 }

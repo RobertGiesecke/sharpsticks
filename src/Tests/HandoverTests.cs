@@ -551,6 +551,156 @@ public sealed class HandoverTests : IDisposable
 		Assert.False(_Output.IsReleased || second.IsReleased);
 	}
 
+	private (FakeOutputDevice Second, PauseSwitch Pause, RuntimeBuilder.BuildOptions<FakeJoystickDevice, FakeOutputDevice> Options) TwoOutputs(double whilePaused = -1)
+	{
+		var second = _Fakes.AddOutputDevice().AddAxis(Axis.X).AddAxis(Axis.Y).AddButtons(2).Build();
+		var pause = new PauseSwitch();
+		_Runtimes.Add(pause);
+		return (second, pause, new()
+		{
+			Name = "test",
+			ConnectedDevices = _Fakes.InputDevices,
+			OutputDeviceFactory = _Fakes.OutputDeviceFactory,
+			InputSynthesizer = _Held,
+			TimeSource = _Fakes.TimeSource,
+			HostInput = _Fakes.HostInput,
+			DeviceOwnership = DeviceOwnership.Caller,
+			PauseWhen = pause,
+			PauseDelay = TimeSpan.Zero,
+			WhilePaused = [new() { Output = _Output.BindAxis(Axis.X), Position = BlockedAxisOutput.At(whilePaused) }, new() { Output = second.BindAxis(Axis.X), Position = BlockedAxisOutput.At(whilePaused) }],
+			Routes =
+			[
+				_Stick.BindAxis(Axis.X).RouteTo(_Output.BindAxis(Axis.X)), _Stick.BindAxis(Axis.X).RouteTo(second.BindAxis(Axis.X)),
+				_Stick.BindAxis(Axis.Y).RouteTo(second.BindAxis(Axis.Y)),
+				_Stick.BindButton(1).RouteTo(_Output.BindButton(1)), _Stick.BindButton(1).RouteTo(second.BindButton(1)),
+				_Stick.BindButton(2).RouteToKey(NamedKey.A),
+			],
+		});
+	}
+
+	private IOutputRuntimeContext<FakeJoystickDevice, FakeOutputDevice> BuildItself(RuntimeBuilder.BuildOptions<FakeJoystickDevice, FakeOutputDevice> options)
+	{
+		var runtime = Runtime<FakeJoystickDevice, FakeOutputDevice>.Build(options);
+		_Runtimes.Add(runtime);
+		return runtime;
+	}
+
+	/// <summary>Another profile needs one of the two outputs of a paused one.</summary>
+	[Fact]
+	public void APausedRuntime_GivesOneOutputUp_AndHasItAgainAsItWas()
+	{
+		var (second, _, options) = TwoOutputs();
+		var runtime = BuildItself(options);
+		var handover = (IHandoverRuntime)runtime;
+		_Stick.PressButton(1);
+		_Stick.PressButton(2);
+		_Stick.SetAxisValue(Axis.X, 0.4);
+		_Stick.SetAxisValue(Axis.Y, 0.6);
+		_Fakes.TimeSource.Advance(TimeSpan.FromMilliseconds(4));
+		runtime.ProcessFrame();
+		HashSet<uint> ids = [second.DeviceId, 77];
+		Assert.Throws<InvalidOperationException>(() => handover.ReleaseOutputs(ids));
+		Assert.False(second.IsReleased);
+
+		runtime.Pause();
+		handover.ReleaseOutputs(ids);
+		Assert.Equal((false, true), (_Output.IsReleased, second.IsReleased));
+		Assert.Equal(["down A", "up A"], KeyEvents());
+		Assert.Equal((-1, false, false), (_Output.GetAxisValue(Axis.X), _Output.GetButtonState(1), second.GetButtonState(1)));
+
+		// The other profile has it now, and leaves its own values there.
+		second.WriteAsAnother(Axis.X, 0.9);
+		second.WriteAsAnother(Axis.Y, 0.9);
+		handover.ReclaimOutputs(ids);
+		Assert.False(second.IsReleased);
+		Assert.Equal((-1, 0), (second.GetAxisValue(Axis.X), second.GetAxisValue(Axis.Y)));
+		Assert.True(runtime.IsPaused);
+
+		runtime.Resume();
+		Assert.Equal((0.4, 0.6, true), (second.GetAxisValue(Axis.X), second.GetAxisValue(Axis.Y), second.GetButtonState(1)));
+		Assert.Equal((0.4, true), (_Output.GetAxisValue(Axis.X), _Output.GetButtonState(1)));
+	}
+
+	/// <summary>What it kept stays its own, and it can try again.</summary>
+	[Fact]
+	public void APausedRuntime_ThatCantHaveAnOutputBack_StaysPaused_WithWhatItKept()
+	{
+		var (second, _, options) = TwoOutputs();
+		var third = _Fakes.AddOutputDevice().AddButtons(1).Build();
+		var runtime = BuildItself(options with { Routes = [..options.Routes, _Stick.BindButton(1).RouteTo(third.BindButton(1))] });
+		var handover = (IHandoverRuntime)runtime;
+		runtime.ProcessFrame();
+		runtime.Pause();
+		HashSet<uint> ids = [second.DeviceId, third.DeviceId];
+		handover.ReleaseOutputs(ids);
+		third.FailReclaimWith = "taken";
+
+		Assert.Equal("taken", Assert.Throws<InvalidOperationException>(() => handover.ReclaimOutputs(ids)).Message);
+		Assert.Equal((false, true, true, true), (_Output.IsReleased, second.IsReleased, third.IsReleased, runtime.IsPaused));
+
+		third.FailReclaimWith = null;
+		handover.ReclaimOutputs(ids);
+		runtime.Resume();
+		Assert.False(second.IsReleased || third.IsReleased);
+	}
+
+	/// <summary>An Apply while another profile has an output: the next state writes nothing there, and its own values count once the output is back.</summary>
+	[Fact]
+	public void TheNextState_OfOneThatGaveAnOutputUp_WritesNothingThere()
+	{
+		var (second, pause, options) = TwoOutputs();
+		var old = BuildItself(options);
+		old.ProcessFrame();
+		pause.IsOn = true;
+		old.Pause();
+		HashSet<uint> ids = [second.DeviceId];
+		((IHandoverRuntime)old).ReleaseOutputs(ids);
+		second.WriteAsAnother(Axis.X, 0.9);
+
+		var next = BuildItself(options with
+		{
+			WhilePaused = [new() { Output = _Output.BindAxis(Axis.X), Position = BlockedAxisOutput.At(0.25) }, new() { Output = second.BindAxis(Axis.X), Position = BlockedAxisOutput.At(0.25) }],
+		});
+		TakeOver(next, old);
+		Assert.True(next.IsPaused);
+		Assert.Equal((0.25, 0.9), (_Output.GetAxisValue(Axis.X), second.GetAxisValue(Axis.X)));
+
+		((IHandoverRuntime)next).ReclaimOutputs(ids);
+		Assert.Equal(0.25, second.GetAxisValue(Axis.X));
+	}
+
+	/// <summary>A layer that keeps an axis where it was has no other place to get that value from.</summary>
+	[Theory]
+	[InlineData(true, 0.7)]
+	[InlineData(false, 0.3)]
+	public void AnAxisThatNoRouteDrives_IsBackWhereItsLayerWantsIt(bool isKept, double expected)
+	{
+		var pause = new PauseSwitch();
+		_Runtimes.Add(pause);
+		var roll = _Stick.BindAxis(Axis.X).RouteTo(_Output.BindAxis(Axis.X));
+		var layer = new Layer("hold") { Blocks = [LayerBlock.Of(roll, isKept ? BlockedAxisOutput.Keep : BlockedAxisOutput.At(0.3))] };
+		var runtime = BuildItself(TwoOutputs().Options with
+		{
+			PauseWhen = pause,
+			WhilePaused = [],
+			Layers = [layer],
+			Routes = [roll, _Stick.BindButton(1).UseLayer(layer)],
+		});
+		_Stick.SetAxisValue(Axis.X, 0.7);
+		runtime.ProcessFrame();
+		_Stick.PressButton(1);
+		runtime.ProcessFrame();
+		Assert.Equal(expected, _Output.GetAxisValue(Axis.X), 6);
+		runtime.Pause();
+		HashSet<uint> ids = [_Output.DeviceId];
+		((IHandoverRuntime)runtime).ReleaseOutputs(ids);
+		_Output.WriteAsAnother(Axis.X, -0.9);
+
+		((IHandoverRuntime)runtime).ReclaimOutputs(ids);
+		runtime.Resume();
+		Assert.Equal(expected, _Output.GetAxisValue(Axis.X), 6);
+	}
+
 	[Fact]
 	public void KeptOutputDevices_HandsTheSameDeviceOutAgain_AndClosesItAtTheEnd()
 	{

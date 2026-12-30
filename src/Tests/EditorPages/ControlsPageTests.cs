@@ -35,6 +35,22 @@ public sealed class ControlsPageTests
 	}
 
 	[Fact]
+	public async Task NamesThatBeginTheSame_LeaveThatOut_AlsoWhereARouteLeads()
+	{
+		await using var page = await EditorPage.OpenAsync(new EditorHost(Change("Weapons", """
+			"outputs": { "vjoy": { "deviceId": 1, "name": "vJoy 1", "axes": ["x", "y", "z", "rx", "ry", "rz", "slider1", "slider2"], "buttonCount": 128, "buttonNames": { "61": "SwitchToWeaponGroup1", "62": "SwitchToWeaponGroup2" } } }
+			""", $"{Route("one", 5, 61)}, {Route("two", 7, 62)}")).With(Connected));
+		await page.ClickAsync("#tab-inputs");
+		await page.ClickAsync("[data-device='Right stick']");
+
+		Assert.Equal(["SwitchToWeaponGroup1", "SwitchToWeaponGroup2"], page.All("#controls .ctl-use-name .cut").Select(static cut => cut.Text).Where(static name => name.StartsWith("Switch", StringComparison.Ordinal)));
+		Assert.EndsWith("SwitchToWeaponGroup1", Row(page, "Button 5").Parts, StringComparison.Ordinal);
+
+		static string Route(string id, int from, int to) =>
+			$$"""{ "kind": "button", "id": "{{id}}", "layer": "main", "source": { "kind": "button", "device": "right", "button": {{from}} }, "target": { "kind": "outputButton", "output": "vjoy", "button": {{to}} } }""";
+	}
+
+	[Fact]
 	public async Task TheScopes_AreChosenByKeyToo_AndShowFewerRows()
 	{
 		await using var page = await OpenAsync();

@@ -43,6 +43,12 @@ public interface ITraceableRuntime
 	/// <summary>The layers' names by the number that a trace gives them.</summary>
 	ImmutableArray<string> LayerNames { get; }
 
+	/// <summary>
+	/// The layer that stays without a button being held, or null if the runtime doesn't say it. From any thread, also while
+	/// a frame hangs.
+	/// </summary>
+	string? ChosenLayer => null;
+
 	/// <summary>Everything that can be read from the runtime's inputs. See <see cref="RuntimeControl"/>.</summary>
 	ImmutableArray<RuntimeControl> Controls { get; }
 

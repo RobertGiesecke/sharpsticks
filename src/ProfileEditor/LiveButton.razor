@@ -2,7 +2,7 @@
 @inherits LivePart
 @if (_IsPressed is { } isPressed)
 {
-	<p class="note" id="live-button">@(_IsWatch ? "Input is" : Text) <span class="@(isPressed ? "live" : null)">@(isPressed ? "pressed" : "released")</span>@(_IsWatch ? ", the profile isn’t running" : null)</p>
+	<p class="note" id="live-button">@(_IsWatch ? "Input is" : Text) <span class="@(isPressed ? "live" : null)">@(isPressed ? "pressed" : "released")</span>@(_IsOtherBranch ? ", this branch isn’t running" : _IsPaused ? ", the profile is paused" : _IsWatch ? ", the profile isn’t running" : null)</p>
 }
 
 @code {
@@ -10,6 +10,8 @@
 
 	// Only the input is read then. An output needs a profile that runs.
 	private bool _IsWatch;
+	private bool _IsPaused;
+	private bool _IsOtherBranch;
 
 	[Parameter] public string Text { get; set; } = "Input and output are";
 
@@ -21,9 +23,10 @@
 
 	protected override bool Update()
 	{
-		var before = (_IsPressed, _IsWatch);
-		_IsWatch = Values is { IsWatch: true };
+		var before = (_IsPressed, _IsWatch, _IsPaused, _IsOtherBranch);
+		(_IsWatch, _IsPaused) = (Values is { IsWatch: true }, Values is { IsPaused: true });
+		_IsOtherBranch = Values is { RunningBranch: not null };
 		_IsPressed = IsKnown(Values, Sample) ? ShowsPress(Sample!.Normalized != 0.0) : null;
-		return (_IsPressed, _IsWatch) != before;
+		return (_IsPressed, _IsWatch, _IsPaused, _IsOtherBranch) != before;
 	}
 }

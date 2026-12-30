@@ -41,6 +41,14 @@
         </ItemGroup>
     </Target>
 
+    <!-- Global usings come from files that a build writes for the next one (Directory.Build.props). A new checkout doesn't have
+         them yet, and what is written during the restore is there for the build after it. -->
+    <Target Name="WriteFirstGlobalUsings" BeforeTargets="Restore"
+            Condition="!Exists('$(MSBuildProjectDirectory)\buildTransitive\$(MSBuildProjectName).merged.props')">
+        <MSBuild Projects="$(MSBuildProjectFullPath);..\ProfileEditor\ProfileEditor.csproj" Targets="GenerateBuildTransitiveProps"
+                 Properties="TargetFramework=net11.0"/>
+    </Target>
+
     <!-- The editor page goes next to the exe, in "editor". -p:PublishEditor=false leaves it out.
          The page is compiled ahead of time, which needs the wasm-tools workload and about a minute and a half;
          it keeps 200 live routes at 7 ms a frame where the interpreter takes 30 to 60. -p:EditorAot=false skips that. -->
@@ -51,6 +59,11 @@
             <_EditorAot Condition="'$(_EditorAot)' == ''">true</_EditorAot>
         </PropertyGroup>
         <RemoveDir Directories="$(_EditorPublishDir);$(PublishDir)editor"/>
+        <!-- The restore of the app doesn't know of the page. The id is there because MSBuild would otherwise go on with the page's
+             project as it was before the restore. Without a framework, or the libraries would be restored for that one only. -->
+        <MSBuild Projects="..\ProfileEditor\ProfileEditor.csproj" Targets="Restore"
+                 Properties="Configuration=$(Configuration);RunAOTCompilation=$(_EditorAot);MSBuildRestoreSessionId=$([System.Guid]::NewGuid())"
+                 RemoveProperties="TargetFramework;RuntimeIdentifier;SelfContained;PublishAot;PublishDir"/>
         <MSBuild Projects="..\ProfileEditor\ProfileEditor.csproj" Targets="Publish"
                  Properties="Configuration=$(Configuration);TargetFramework=net11.0;PublishDir=$(_EditorPublishDir);RunAOTCompilation=$(_EditorAot)"
                  RemoveProperties="RuntimeIdentifier;SelfContained;PublishAot"/>

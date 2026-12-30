@@ -10,6 +10,8 @@ public static class ModifierSimulator
 {
 	public const int MaxPoints = 1001;
 
+	internal static readonly string RangeText = $"A sweep goes from -1 to 1 in 2 to {MaxPoints} points.";
+
 	/// <summary>What a request may ask for.</summary>
 	public static bool IsValid(double from, double to, int points) =>
 		from is >= -1 and <= 1 && to is >= -1 and <= 1 && points is >= 2 and <= MaxPoints;

@@ -198,4 +198,18 @@ internal static unsafe partial class NativeMethods
 
 	[LibraryImport("user32")]
 	public static partial int GetSystemMetrics(int index);
+
+	public const uint EventSystemForeground = 3;
+	public const uint WinEventOutOfContext = 0;
+
+	[LibraryImport("user32")]
+	public static partial nint SetWinEventHook(uint min, uint max, nint module,
+		delegate* unmanaged<nint, uint, nint, int, int, uint, uint, void> callback, uint processId, uint threadId, uint flags);
+
+	[LibraryImport("user32")]
+	[return: MarshalAs(UnmanagedType.Bool)]
+	public static partial bool UnhookWinEvent(nint hook);
+
+	[LibraryImport("user32", EntryPoint = "GetClassNameW")]
+	public static partial int GetClassName(nint window, char* name, int length);
 }

@@ -55,7 +55,7 @@ public sealed partial class EditorSession
 		_Follows = new(profile.Document.Id, branch);
 		builds.Follow(this, profile);
 		var state = builds.Get(profile, retry: root.TryGetProperty("retry", out var retry) && retry.ValueKind == JsonValueKind.True);
-		SaveMoved(profile.Document.Id, branch, state.Moved);
+		SaveMoved(profile.Document.Id, branch, state);
 		return Reply(id, json =>
 		{
 			if (type == "kinds.get")
@@ -135,7 +135,7 @@ public sealed partial class EditorSession
 		PushState(report.ProfileId, report.State);
 		if (_Follows is { } follows && ProfileIds.Comparer.Equals(follows.ProfileId, report.ProfileId))
 		{
-			SaveMoved(follows.ProfileId, follows.Branch, report.State.Moved);
+			SaveMoved(follows.ProfileId, follows.Branch, report.State);
 		}
 	}
 

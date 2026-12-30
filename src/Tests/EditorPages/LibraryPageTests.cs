@@ -239,6 +239,46 @@ public sealed class LibraryPageTests
 	}
 
 	[Fact]
+	public async Task ANewPicture_IsStoredInTheLibrary_AndASecondProfileShowsIt()
+	{
+		var file = new string('b', 64) + ".webp";
+		const string Own = """{ "left": {}, "right": {}, "pedals": {} }""";
+		await using var page = await OpenAsync(Following(Own), Following(Own, "Training"));
+		await SelectAsync(page, "Right stick");
+		Assert.False(page.Has(".pic-view"));
+		await page.GivePictureAsync(file);
+		await page.UntilAsync(() => DevicePictures.Of(page.Host.Library["right"]) is [var stored] && stored.File == file);
+		Assert.Empty(DevicePictures.Of(page.Host.Stored("flight").Devices!["right"]));
+
+		var id = DevicePictures.Of(page.Host.Library["right"])[0].Id;
+		await page.OpenProfileAsync("Training");
+		await SelectAsync(page, "Right stick");
+		Assert.Equal(id, page.One(".pic-view")["data-picture"]);
+		Assert.Empty(DevicePictures.Of(page.Host.Stored("training").Devices!["right"]));
+	}
+
+	/// <summary>A file that profiles share since before there was a library.</summary>
+	[Theory]
+	[InlineData(null)]
+	[InlineData("""{ "left": {}, "right": {}, "pedals": {} }""")]
+	public async Task AFileWithAnotherName_GetsTheChanges_AndTheLibraryStays(string? own)
+	{
+		const string Desk = "desk.devices.json";
+		var host = new EditorHost(Following(own) with { DeviceFile = Desk }).WithLibrary(Library);
+		var library = File.ReadAllText(Path.Combine(host.Folder, DeviceLibrary.FileName));
+		Assert.Equal(Desk, host.Store.CreateDeviceFile("desk", library));
+		await using var page = await EditorPage.OpenAsync(host);
+		await page.ClickAsync("#tab-devices");
+		await SelectAsync(page, "Right stick");
+		await page.EnterAsync("#device-name", "Side stick");
+		await page.UntilAsync(() => host.Store.ReadDeviceFile(Desk).Devices!["right"].Name == "Side stick");
+
+		Assert.Equal(library, File.ReadAllText(Path.Combine(host.Folder, DeviceLibrary.FileName)));
+		var stored = host.Stored("flight");
+		Assert.Equal((Desk, null), (stored.DeviceFile, stored.Devices?["right"].Name));
+	}
+
+	[Fact]
 	public async Task ANameThatARouteNeeds_IsNotDropped()
 	{
 		var library = Library.SetItem("right", Library["right"] with { Buttons = Library["right"].Buttons!.Remove("1") });

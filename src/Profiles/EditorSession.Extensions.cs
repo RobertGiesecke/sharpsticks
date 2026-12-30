@@ -200,15 +200,15 @@ public sealed partial class EditorSession
 	}
 
 	/// <summary>The versions that are in use belong into the profile. Goes on by itself.</summary>
-	private void SaveMoved(string profileId, string branch, ImmutableArray<PackageDto> moved)
+	private void SaveMoved(string profileId, string branch, CustomBuildState state)
 	{
-		if (!moved.IsEmpty)
+		if (!state.Moved.IsEmpty)
 		{
 			_ = Task.Run(() =>
 			{
 				try
 				{
-					ChangePackages(profileId, branch, packages => Moved(packages, moved));
+					ChangePackages(profileId, branch, packages => MovedSince(packages, state));
 				}
 				catch (ProfileException)
 				{
@@ -220,6 +220,13 @@ public sealed partial class EditorSession
 
 	private static ImmutableArray<PackageDto> Moved(ImmutableArray<PackageDto> packages, ImmutableArray<PackageDto> moved) =>
 		[..packages.Select(package => package.Follow && moved.FirstOrDefault(other => other.Is(package.Id)) is { } now ? package with { Version = now.Version } : package)];
+
+	/// <summary>
+	/// For a state from some time ago. In the meantime a reload can have stored a newer version, or the user has chosen
+	/// one, and that stays.
+	/// </summary>
+	internal static ImmutableArray<PackageDto> MovedSince(ImmutableArray<PackageDto> packages, CustomBuildState state) =>
+		[..packages.Select(package => state.MovedFrom.Contains(package) ? Moved([package], state.Moved)[0] : package)];
 
 	/// <summary>The entries of the profile itself, without those that <see cref="Restored"/> has added.</summary>
 	private static ImmutableArray<PackageDto> OwnPackages(ProfileDocument document) => [..document.Packages.OrEmpty().Where(static package => !package.Global)];

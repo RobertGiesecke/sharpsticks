@@ -62,6 +62,20 @@ public sealed class VersionsPageTests
 	}
 
 	[Fact]
+	public async Task ANewName_ReplacesNone()
+	{
+		var right = _Before.Devices!["right"];
+		var named = _Before with { Devices = _Before.Devices!.SetItem("right", right with { Buttons = right.Buttons!.SetItem("12", new() { Name = "Dock" }) }) };
+		await using var page = await EditorPage.OpenAsync(new EditorHost(named).WithVersion(First, _Before).With(Connected));
+		await page.ClickAsync("#tab-profile");
+		await page.UntilAsync(() => page.Has($"#pf-version-{First}"));
+		await SelectAsync(page, First);
+
+		// "default" said nothing.
+		Assert.Contains("Button 12: not named Dock", Change(page, "Button 12"), StringComparison.Ordinal);
+	}
+
+	[Fact]
 	public async Task ARow_SaysHowItsVersionCameAbout()
 	{
 		await using var page = await OpenAsync();
@@ -107,6 +121,56 @@ public sealed class VersionsPageTests
 		Assert.Equal(["Now", "1 changed · same as now", "5 changed · 1 to now", "5 to now"], [Counts()[0], ..Counts()[1..]]);
 	}
 
+	private static string Name(EditorPage page, string version) => page.One($"#pf-version-{version} .pf-what").Text;
+
+	[Fact]
+	public async Task AVersionWithoutAName_SaysWhatItChangedMost()
+	{
+		await using var page = await OpenAsync();
+
+		// The app has not noted it for these, so the page finds it when it counts.
+		await page.UntilAsync(() => Name(page, Last).Trim() != "Applied");
+
+		Assert.Equal(["Applied, name", "Applied, 1 route in Main and more", "Applied"], new[] { Last, Second, First }.Select(version => Name(page, version).Trim()));
+		await page.ClickAsync($"#pf-version-{First}");
+		Assert.StartsWith("Applied, 1 route in Main and more, 21 Dec", page.All("#ver-compare option").Single(static option => option["value"] == Second).Text, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public async Task SeveralVersions_ShowWhatTheMergedOneWillHaveChanged()
+	{
+		await using var page = await OpenAsync(Last);
+		await page.FocusAsync("#pf-versions");
+
+		await page.PressAsync("Shift+ArrowDown");
+		await page.UntilAsync(() => page.Has("#version-range") && Changes(page).Length == 5);
+		var range = Changes(page);
+		await page.UntilAsync(() => page.Text("#range-text").StartsWith("2 versions, Applied, 1 route in Main and more, 21 Dec", StringComparison.Ordinal));
+
+		await page.ClickAsync("#range-merge");
+		await page.UntilAsync(() => page.Has("#undo-merge") && page.One($"#pf-version-{Last} .pf-counts").Text == "5 changed · same as now");
+		Assert.Equal("Applied, 1 route in Main and more 2 in one", Name(page, Last));
+		await page.FocusAsync("#pf-versions");
+		await page.PressAsync("c");
+		await page.UntilAsync(() => Changes(page).Length == 5);
+		Assert.Equal(range, Changes(page).Select(static change => change.Replace("Take back", string.Empty, StringComparison.Ordinal).Trim()));
+
+		await page.ClickAsync("#undo-merge");
+		await page.UntilAsync(() => Name(page, Last).Trim() == "Applied, name" && page.One($"#pf-version-{Last} .pf-counts").Text == "1 changed · same as now");
+	}
+
+	[Fact]
+	public async Task SeveralVersions_WithTheFirstOfAll_ShowWhatChangedAfterIt()
+	{
+		await using var page = await OpenAsync(Second);
+		await page.FocusAsync("#pf-versions");
+
+		await page.PressAsync("Shift+ArrowDown");
+
+		await page.UntilAsync(() => page.Has("#version-range") && Changes(page).Length == 5);
+		Assert.StartsWith("2 versions, Applied, 20 Dec", page.Text("#range-text"), StringComparison.Ordinal);
+	}
+
 	[Fact]
 	public async Task C_ComparesWithTheVersionBefore_AndTheChoiceStaysForTheNextOne()
 	{
@@ -115,7 +179,7 @@ public sealed class VersionsPageTests
 
 		await page.PressAsync("c");
 		Assert.Equal("previous", Compared(page));
-		Assert.StartsWith("Previous version, Applied, 21 Dec", page.All("#ver-compare option")[1].Text, StringComparison.Ordinal);
+		await page.UntilAsync(() => page.All("#ver-compare option")[1].Text.StartsWith("Previous version, Applied, 1 route in Main and more, 21 Dec", StringComparison.Ordinal));
 		await page.UntilAsync(() => Changes(page).Length == 1);
 		Change(page, "Third");
 		Assert.Equal("Use the values from before this version.", page.One(".ver-change button")["title"]);

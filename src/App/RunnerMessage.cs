@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.Collections.Immutable;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -16,6 +18,9 @@ internal enum RunnerStatus
 	/// <summary>The new state of its file can't be built. The profile goes on as it was.</summary>
 	ReloadFailed,
 
+	/// <summary>It can't start, because somebody else has one of its output devices. Nothing is wrong with it. The text says which one.</summary>
+	OutputsTaken,
+
 	/// <summary>Ended as asked, with everything released.</summary>
 	Stopped,
 
@@ -24,6 +29,75 @@ internal enum RunnerStatus
 	/// is what the other one needs to go on from here. It waits for <see cref="RunnerMessage.ReclaimCommand"/> or the end.
 	/// </summary>
 	Released,
+
+	/// <summary>
+	/// Was asked to give some of its output devices up, and will do that after the frame that runs. The text is the id of
+	/// the mode it is in. It comes also if the frame never ends, and then it is all that is known.
+	/// </summary>
+	Yielding,
+
+	/// <summary>
+	/// Is paused, with every key and mouse button released, and has given the output devices up that it was asked for. The
+	/// text is as for <see cref="Released"/>. It goes on waiting, and can be told anything that a paused profile can be told.
+	/// </summary>
+	Yielded,
+
+	/// <summary>Has the output devices again that it was told to take back, and is still paused unless it was told to go on with them.</summary>
+	Regained,
+
+	/// <summary>Couldn't take them back, all or none. It is still paused, and can be told to try again. The text says why.</summary>
+	RegainFailed,
+}
+
+/// <summary>What a profile's process is to do with some of its output devices, for another profile.</summary>
+/// <param name="IsBack">It takes them back. Otherwise it pauses and gives them up.</param>
+/// <param name="DeviceIds">Which ones. Without any, it only pauses, and says when it has.</param>
+internal sealed record OutputsRequest(bool IsBack, ImmutableHashSet<uint> DeviceIds)
+{
+	private const string On = " on";
+	private const string Held = " held";
+
+	/// <summary>
+	/// It has everything back with this and goes on at once, like this. An axis would jump otherwise: to its value of the pause, and from
+	/// there to where it belongs. Null: it stays paused.
+	/// </summary>
+	public RunSteering? GoesOnAs { get; init; }
+
+	public string ToLine() => (IsBack ? RunnerMessage.RegainCommand : RunnerMessage.YieldCommand)
+	                          + string.Join(',', DeviceIds.Order().Select(static id => id.ToString(CultureInfo.InvariantCulture)))
+	                          + (GoesOnAs is { } steering ? steering.HoldsInputBack ? Held : On : string.Empty);
+
+	/// <summary>Null if the line is something else.</summary>
+	public static OutputsRequest? FromLine(string line)
+	{
+		var isBack = line.StartsWith(RunnerMessage.RegainCommand, StringComparison.Ordinal);
+		if (!isBack && !line.StartsWith(RunnerMessage.YieldCommand, StringComparison.Ordinal))
+		{
+			return null;
+		}
+
+		RunSteering? goesOnAs = !isBack ? null
+			: line.EndsWith(On, StringComparison.Ordinal) ? new RunSteering()
+			: line.EndsWith(Held, StringComparison.Ordinal) ? new RunSteering { HoldsInputBack = true }
+			: null;
+		if (goesOnAs is { } steering)
+		{
+			line = line[..^(steering.HoldsInputBack ? Held : On).Length];
+		}
+
+		var ids = ImmutableHashSet.CreateBuilder<uint>();
+		foreach (var part in line[(isBack ? RunnerMessage.RegainCommand : RunnerMessage.YieldCommand).Length..].Split(',', StringSplitOptions.RemoveEmptyEntries))
+		{
+			if (!uint.TryParse(part, NumberStyles.None, CultureInfo.InvariantCulture, out var id))
+			{
+				return null;
+			}
+
+			ids.Add(id);
+		}
+
+		return new(isBack, ids.ToImmutable()) { GoesOnAs = goesOnAs };
+	}
 }
 
 /// <summary>What whoever started a profile tells it while it runs.</summary>
@@ -57,6 +131,9 @@ internal readonly record struct RunSteering(bool IsPaused, bool HoldsInputBack)
 /// <summary>What a profile's process says about itself to <c>ProfileSupervisor</c>, in a frame of its own.</summary>
 internal sealed record RunnerMessage(RunnerStatus Status, string? Text = null)
 {
+	/// <summary>The output device that another program has. Null if it is something else that keeps the profile from running.</summary>
+	public uint? TakenDevice { get; init; }
+
 	/// <summary>Ends the profile. The other lines in this direction are <see cref="TelemetryWatch"/>.</summary>
 	public const string StopCommand = "stop";
 
@@ -148,6 +225,26 @@ internal sealed record RunnerMessage(RunnerStatus Status, string? Text = null)
 		return Encoding.UTF8.GetString(buffer.GetBuffer().AsSpan(0, (int)buffer.Length));
 	}
 
+	/// <summary>
+	/// The app has ended the process of a profile, or couldn't, and the profile has lost where it was: a message for the editor, like
+	/// <see cref="DeviceEvent"/>.
+	/// </summary>
+	/// <param name="text">What the user is told.</param>
+	public static string EndedEvent(string text)
+	{
+		using var buffer = new MemoryStream();
+		using (var json = new Utf8JsonWriter(buffer))
+		{
+			json.WriteStartObject();
+			json.WriteString("type", ProfileEnded);
+			json.WriteString("text", text);
+			json.WriteEndObject();
+		}
+
+		return Encoding.UTF8.GetString(buffer.GetBuffer().AsSpan(0, (int)buffer.Length));
+	}
+
+	public const string ProfileEnded = "profile.ended";
 	public const string DeviceDisconnected = "device.disconnected";
 	public const string DeviceReconnected = "device.reconnected";
 	public const string DeviceNeedsChoice = "device.needsChoice";
@@ -167,10 +264,26 @@ internal sealed record RunnerMessage(RunnerStatus Status, string? Text = null)
 	/// <summary>The other process didn't get to run: this one takes its output devices back and goes on.</summary>
 	public const string ReclaimCommand = "reclaim";
 
+	/// <summary>
+	/// Another profile is about to run: this one pauses and gives the output devices up whose numbers follow, "1,3", see
+	/// <see cref="OutputsRequest"/>. It answers with <see cref="RunnerStatus.Yielded"/>. It keeps its process and its state,
+	/// and doesn't go on before <see cref="RegainCommand"/>, whatever it is told.
+	/// </summary>
+	public const string YieldCommand = "yield ";
+
+	/// <summary>
+	/// Takes such output devices back, without going on, or with "1,3 on" to go on at once, and "1,3 held" for its editor. It answers
+	/// with <see cref="RunnerStatus.Regained"/> or <see cref="RunnerStatus.RegainFailed"/>.
+	/// </summary>
+	public const string RegainCommand = "regain ";
+
 	/// <summary>The environment variable with what the process before this one has handed over.</summary>
 	public const string HandoverVariable = "SHARPSTICKS_HANDOVER";
 
 	public static string ToText(RuntimeHandover handover) => JsonSerializer.Serialize(handover, RunnerMessageContext.Default.RuntimeHandover);
+
+	/// <summary>The same for a process that starts later: another profile may have had the output devices since.</summary>
+	public static string? WithSharedOutputs(string? text) => ToHandover(text) is { } handover ? ToText(handover with { OutputsWereShared = true }) : null;
 
 	/// <summary>Null without a text, and for one that can't be read: the profile then starts as if it were the first.</summary>
 	public static RuntimeHandover? ToHandover(string? text)

@@ -28,7 +28,7 @@
 						<option value="@choice.ToString()" title="@MergeTip(choice)" data-action="@($"Combine the two inputs: {choice.ToString().ToLowerInvariant()}")">@choice.ToString()</option>
 					}
 				</select></label>
-			<span class="d small wide merge-tip" id="merge-tip">@MergeTip(mode)</span>
+			<span class="d small merge-tip" id="merge-tip">@MergeTip(mode)</span>
 		</div>
 		<div class="picker merge-inputs" id="merge-inputs">
 			<span class="d small blend-title">Each input has its own settings and curve</span>
@@ -69,18 +69,22 @@
 		var isOpen = pulled is null || pulled >= (fine.SwitchThreshold ?? RouteKinds.SwitchThreshold);
 		var (coarse, small) = StageMath.Split(fine, stages.Curved, pulled);
 		var isUnknown = LacksInput && source is not null && !IsMoved(source);
+		ImmutableArray<LiveStages.End> ends =
+		[
+			new("coarse", "Coarse", "What the coarse output receives.", isUnknown ? double.NaN : coarse),
+			new("fine", "Fine", "What the fine output receives. For the simulated input, the page doesn’t keep the lag between the two that the running profile has.", isUnknown ? double.NaN : small),
+		];
 		<DetailsStage Work="Work" RouteId="@id" View="View" ReadOnly="ReadOnly" Input="stages.Scaled" IsUnsigned="source is DeviceAxisSourceDto { Mode: AxisMode.Unsigned }"
 		              Modifier="fine.Modifier" Path="@ModifierStages.Path(document, fine, string.Empty)" OnView="StateHasChanged" Label="Curve"
 		              OnInput="change => Simulate(source, change.Value, fine.Scale, fine.Offset, change.Fine)"
 		              Put="(changed, modifier) => RouteModifier.Replace(changed, id, route => ModifierStages.Set(route, string.Empty, modifier))"/>
-		<LiveStages RouteId="@liveId" Preview="preview" Simulated="isUnknown ? AxisStages.Unknown : stages with { Output = coarse }" OutputText="DetailsText.Live" OutputTip="What the coarse output receives."/>
-		<LiveParts RouteId="@liveId" OutputText="DetailsText.Live">
-		<div class="stages parts" id="fine-parts" title="Where the value goes for the simulated input. The page doesn't keep the lag between the two that the running profile has.">
-			<div><div class="d small">Coarse</div><div class="m" id="fine-coarse">@DetailsText.Live(isUnknown ? double.NaN : coarse)</div></div>
-			<div><div class="d small">Fine</div><div class="m" id="fine-fine">@DetailsText.Live(isUnknown ? double.NaN : small)</div></div>
-			<div class="wide"><div class="d small">Fine output</div><div class="small" id="fine-state">@(levers.IsEmpty ? "used for small values" : isOpen ? "lever pulled: used for small values" : "lever not pulled far enough")</div></div>
-		</div>
-		</LiveParts>
+		<LiveStages RouteId="@liveId" Preview="preview" Simulated="isUnknown ? AxisStages.Unknown : stages" OutputText="DetailsText.Live" Ends="ends">
+			@* Without a lever, the line about the levers says it. *@
+			@if (!levers.IsEmpty)
+			{
+				<p class="d note" id="fine-state">@(isOpen ? "The lever is pulled: the fine output is used for small values." : "The lever isn’t pulled far enough for the fine output.")</p>
+			}
+		</LiveStages>
 		@if (source is not null)
 		{
 			<LiveSwitch RouteId="@liveId" Preview="preview"><DetailsSimulate Value="stages.Raw" OnChange="value => OnRaw(source, value)"/></LiveSwitch>
@@ -141,22 +145,22 @@
 		<p class="d note" id="route-note">@(isOne
 			? "The input says where the value of the game should be. Both ways go to one output: it rests in its center and is pushed up or down until the value is there."
 			: "The input says where the value of the game should be. One output is pushed to raise the value and the other to lower it, until the value is there.")</p>
-		<div class="stages parts" id="relative-parts" title="Where the simulated input says the value should be. How the outputs are pushed to get there depends on time, which only the running profile has.">
-			<div><div class="d small">Raw</div><div class="m">@DetailsText.Live(isUnknown ? double.NaN : raw)</div></div>
-			<div><div class="d small">Normalized</div><div class="m">@DetailsText.Live(normalized)</div></div>
-			<div class="wide"><div class="d small">Goes to</div><div class="m live" id="relative-target">@DetailsText.Live(Target(relative, normalized))</div></div>
-		</div>
+		<LiveTarget RouteId="@liveId" Raw="isUnknown ? double.NaN : raw" Normalized="normalized" Target="value => Target(relative, value)"/>
 		<LiveParts RouteId="@liveId" OutputText="DetailsText.Live"/>
 		@if (source is not null)
 		{
 			<LiveSwitch RouteId="@liveId" Preview="preview"><DetailsSimulate Value="raw" OnChange="value => OnRaw(source, value)"/></LiveSwitch>
 		}
-		@if (relative.Source is not IUnsupportedDto)
-		{
-			<div class="four settings" id="settings">
-				<SourceSettings Work="Work" Route="relative" Source="relative.Source" ReadOnly="ReadOnly"/>
-			</div>
-		}
+		<div class="four two settings" id="settings">
+			@if (relative.Source is IUnsupportedDto)
+			{
+				@InputFields(relative)
+			}
+			else
+			{
+				<SourceSettings Work="Work" Route="relative" Source="relative.Source" ReadOnly="ReadOnly">@InputFields(relative)</SourceSettings>
+			}
+		</div>
 		<div class="relative-checks" id="relative-checks">
 			<label class="check" title="For a game that forgets the value when the input is at its lowest, such as a zoom that ends when its button is released: the count of the route then starts from the lowest again.">
 				<input id="r-reset" type="checkbox" data-action="@(isReset ? "Keep the count while the input is at its lowest" : "Back to lowest while the input is at its lowest")" disabled="@ReadOnly"
@@ -188,8 +192,7 @@
 				<div class="four two settings group-body" @onfocusin="() => { if (!isOpen) { _Open[group.Title] = true; } }">
 					@foreach (var field in fields)
 					{
-						<DetailsNumber @key="field.Name" Id="@field.Id" Label="@field.Label" Tip="@field.Tip" Value="field.Get(relative)" Usual="field.Usual" Step="field.Step" Min="field.Min" Max="field.Max" ReadOnly="ReadOnly" OnDone="Work.EndStep"
-						               OnChange="value => Set(RelativeFields.With(relative, field, value), field.Name)"/>
+						@Number(relative, field)
 					}
 					@if (group.IsMore)
 					{
@@ -204,7 +207,6 @@
 		break;
 	}
 }
-<LiveUnapplied RouteId="@Route.Id" Preview="preview"/>
 
 @code {
 	// The route whose second input is shown.
@@ -244,6 +246,18 @@
 	}
 
 	private StageRequest? _Stage;
+
+	private RenderFragment Number(AbsoluteRelativeRouteDto relative, RelativeField field) =>
+		@<DetailsNumber @key="field.Name" Id="@field.Id" Label="@field.Label" Tip="@field.Tip" Value="field.Get(relative)" Usual="field.Usual" Step="field.Step" Min="field.Min" Max="field.Max" ReadOnly="ReadOnly" OnDone="Work.EndStep"
+		                OnChange="value => Set(RelativeFields.With(relative, field, value), field.Name)"/>;
+
+	private RenderFragment InputFields(AbsoluteRelativeRouteDto relative) =>
+		@<div class="setting-pair">
+			@foreach (var field in RelativeFields.Input)
+			{
+				@Number(relative, field)
+			}
+		</div>;
 
 	// The library's usual value stays out of the file.
 	private static double? Unless(double? value, double usual) => value == usual ? null : value;

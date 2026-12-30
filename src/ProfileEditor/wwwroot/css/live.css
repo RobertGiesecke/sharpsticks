@@ -89,7 +89,7 @@
 .ss .problem-mark { flex: none; margin-right: 8px; }
 .ss aside .computed-link { display: block; margin: -4px 12px 6px 72px; padding: 0; text-align: left; }
 /* As high as the slider it replaces, so that nothing below moves when the route goes on or off. */
-.ss aside .live-note { min-height: 28px; grid-template-columns: auto auto 1fr; }
+.ss aside .live-note { flex: none; min-height: 28px; grid-template-columns: auto auto 1fr; }
 /* A direction of a hat: a ring with a tick where it points, lit while pressed. */
 .ss .live-hat { justify-self: center; overflow: visible; }
 .ss .live-hat > circle { stroke: var(--dim); }

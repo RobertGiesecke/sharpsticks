@@ -10,8 +10,14 @@
 	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
 	[Parameter] public bool IsRunning { get; set; }
 
+	/// <summary>See <see cref="LiveValues.IsPaused"/>.</summary>
+	[Parameter] public bool IsPaused { get; set; }
+
 	/// <summary>The page shows another branch than the one that runs, or would run. That one is only watched.</summary>
 	[Parameter] public bool IsOtherBranch { get; set; }
+
+	/// <summary>See <see cref="LiveValues.RunningBranch"/>.</summary>
+	[Parameter] public string? RunningBranch { get; set; }
 
 	[Parameter] public RenderFragment? ChildContent { get; set; }
 
@@ -28,7 +34,11 @@
 		_Live.SourceChanged += StateHasChanged;
 	}
 
-	protected override void OnParametersSet() => _Live.Show(Work, IsRunning, IsOtherBranch);
+	protected override void OnParametersSet()
+	{
+		_Live.SetPaused(IsPaused);
+		_Live.Show(Work, IsRunning, IsOtherBranch, RunningBranch);
+	}
 
 	public void Dispose() => _Live.Dispose();
 }

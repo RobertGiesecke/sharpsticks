@@ -16,7 +16,6 @@
 	.ss .row.ext > .ext-more { grid-row: 2; grid-column: 1 / -1; display: flex; gap: 14px; }
 }
 .ss .ext-kind { padding: 5px 10px 3px; background: var(--bg); border-bottom: 1px solid var(--line); }
-.ss .ext-empty { margin: 0; padding: 5px 10px; border-bottom: 1px solid var(--line); }
 /* A button can't be in the button that the row is, so those are laid over its second line. */
 .ss .ext-line { position: relative; }
 .ss .ext-do { position: absolute; right: 10px; bottom: 4px; display: flex; gap: 6px; }
@@ -44,10 +43,11 @@
 .ss .pf-actions #pf-version-name { width: 200px; }
 .ss .pf-versions { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
 .ss .pf-scroll { flex: 1; min-height: 0; overflow-y: auto; }
-/* The time and the counts of the versions keep what they need (--m2 and --m3, see TextWidth.cs). The counts of a branch (--m4) are longer
-   and get it if there is room. Nothing is cut while there is room behind it. */
+/* The time and the counts of the versions keep what they need (--m2 and --m3, see TextWidth.cs), and the name gets what they leave. The counts
+   of a branch (--m4) are longer and get it if there is room. Nothing is cut while there is room behind it. */
 .ss .pf-scroll { --room: (100% - 20px); }
-.ss .pf-version { grid-template-columns: minmax(min(var(--m1), var(--room) / 3), 1.4fr) minmax(min(var(--m2), var(--room) / 3), 1fr) minmax(min(var(--m3), var(--room) - min(var(--m1), var(--room) / 3) - min(var(--m2), var(--room) / 3)), var(--m4)); min-height: 28px; }
+.ss .pf-version { --first: min(var(--m1), max(var(--room) / 3, var(--room) - var(--m2) - var(--m3))); min-height: 28px;
+  grid-template-columns: minmax(var(--first), 1.4fr) minmax(min(var(--m2), var(--room) / 3), 1fr) minmax(min(var(--m3), var(--room) - var(--first) - min(var(--m2), var(--room) / 3)), var(--m4)); }
 .ss .pf-version > .pf-counts { grid-row: 1; grid-column: -2; }
 .ss .pf-version.short-counts > .pf-when { grid-row: 1; grid-column: -3 / -1; margin-right: var(--counts); }
 .ss .pf-version:has(> .pf-counts:empty):has(> .pf-when:empty) > .pf-what { grid-row: 1; grid-column: -4 / -1; }
@@ -57,7 +57,7 @@
 .ss .pf-none { margin: 0; padding: 14px 10px; }
 /* The graph of the branches. A line may not end between two rows, so the drawing is as high as the row with its border. */
 .ss .pf-graphed { --room: (100% - 30px - var(--graph)); }
-.ss .pf-graphed .pf-version { grid-template-columns: var(--graph) minmax(min(var(--m1), var(--room) / 3), 1.4fr) minmax(min(var(--m2), var(--room) / 3), 1fr) minmax(min(var(--m3), var(--room) - min(var(--m1), var(--room) / 3) - min(var(--m2), var(--room) / 3)), var(--m4)); }
+.ss .pf-graphed .pf-version { grid-template-columns: var(--graph) minmax(var(--first), 1.4fr) minmax(min(var(--m2), var(--room) / 3), 1fr) minmax(min(var(--m3), var(--room) - var(--first) - min(var(--m2), var(--room) / 3)), var(--m4)); }
 .ss .pf-graph { display: block; margin: -4px 0; overflow: visible; fill: none; stroke-width: 1.6; }
 .ss .pf-graph .lane-0 { stroke: var(--dim); }
 .ss .pf-graph .lane-1 { stroke: #3a9c78; }

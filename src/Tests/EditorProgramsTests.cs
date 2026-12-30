@@ -69,7 +69,9 @@ public sealed class EditorProgramsTests : IDisposable
 
 	private sealed class Control : IProfileControl
 	{
+		public List<string> Stopped { get; } = [];
 		public bool RestartIfRunning(string profileId) => false;
+		public void Stop(string profileId) => Stopped.Add(profileId);
 
 		public void Run(string profileId)
 		{
@@ -84,9 +86,11 @@ public sealed class EditorProgramsTests : IDisposable
 	{
 		private readonly EditorSession _Session;
 
+		public Control Control { get; } = new();
+
 		public Page(EditorProgramsTests test)
 		{
-			_Session = new(test._Store, "secret", new Control()) { Services = test._Services, Push = text => { lock (Events) Events.Add(JsonElement.Parse(text)); } };
+			_Session = new(test._Store, "secret", Control) { Services = test._Services, Push = text => { lock (Events) Events.Add(JsonElement.Parse(text)); } };
 			test._Open.Add(_Session);
 			_Session.Handle(EditorHello.Text);
 		}
@@ -267,6 +271,15 @@ public sealed class EditorProgramsTests : IDisposable
 		page.Ask("profile.precedence", ("first", "other"), ("second", "test"), ("forget", true));
 		page.Ask("profile.run", ("mode", "automatic"));
 		Assert.Equal(["test before other", "other before test once", "forget other test", "automatic"], _Programs.Log);
+	}
+
+	/// <summary>Another profile may run while the page shows a paused one.</summary>
+	[Fact]
+	public void Stop_IsForTheProfileThatThePageShows()
+	{
+		var page = NewPage();
+		page.Ask("profile.run", ("mode", "stop"));
+		Assert.Equal(["test"], page.Control.Stopped);
 	}
 
 	[Fact]

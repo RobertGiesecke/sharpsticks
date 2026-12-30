@@ -10,6 +10,7 @@ public sealed class TerminalMenuTests : IDisposable
 	private readonly string _Folder = Path.Combine(Path.GetTempPath(), $"sharpsticks-menu-{Guid.NewGuid():N}");
 	private readonly ProfileAutomationTests.Programs _Programs = new();
 	private readonly ProfileAutomationTests.Runs _Runs = new();
+	private readonly ProfileAutomationTests.ManualClock _Clock = new();
 	private readonly ProfileCatalog _Catalog;
 	private readonly ProfileAutomation _Automation;
 	private bool _HasQuit;
@@ -20,7 +21,7 @@ public sealed class TerminalMenuTests : IDisposable
 		Write("black", "Black", """ "activation": { "programs": ["InTheBlack.exe"] }, """);
 		Write("hand", "Hand", string.Empty);
 		_Catalog = new(_Folder);
-		_Automation = new(_Catalog.Read, _Runs, _Programs, new AppSettingsInMemory(), new ProfileAutomationTests.ManualClock());
+		_Automation = new(_Catalog.Read, _Runs, _Programs, new AppSettingsInMemory(), _Clock);
 		_Automation.Start();
 		Settle();
 	}
@@ -41,10 +42,8 @@ public sealed class TerminalMenuTests : IDisposable
 
 	private async Task<string[]> TypeAsync(Action? openEditor, AutostartEntry? autostart, params string[] lines)
 	{
-		// Nothing is ever launched: with an automation, the menu starts and stops through it.
-		await using var supervisor = new ProfileSupervisor(static _ => throw new InvalidOperationException("No process in a test."), null);
 		var written = new StringWriter();
-		var menu = new TerminalMenu(_Catalog, supervisor, _Automation, new StringReader(string.Join('\n', lines)), written)
+		var menu = new TerminalMenu(_Catalog, _Runs, _Automation, new StringReader(string.Join('\n', lines)), written)
 		{
 			OpenEditor = openEditor,
 			Autostart = autostart,
@@ -99,6 +98,67 @@ public sealed class TerminalMenuTests : IDisposable
 		Assert.Contains("l Start at login (on)", shown[0]);
 		Assert.DoesNotContain("(on)   o", shown[1]);
 		Assert.False(File.Exists(Path.Combine(_Folder, "config", "autostart", "sharpsticks.desktop")));
+	}
+
+	private void StartTheGame()
+	{
+		_Programs.Start("InTheBlack.exe");
+		Settle();
+	}
+
+	[Fact]
+	public async Task AProfileThatPausesForOneStartedByHand_SaysSo_AndStopNamesTheOneItMeans()
+	{
+		StartTheGame();
+		var shown = await TypeAsync("2", "s");
+
+		Assert.Contains("* 1 Black", shown[0]);
+		Assert.Contains("s Stop   a", shown[0]);
+		Assert.StartsWith("1 Black (paused, “Hand” was started by hand)", shown[1]);
+		Assert.Contains("* 2 Hand", shown[1]);
+		Assert.Contains("s Stop “Hand”   x Stop all", shown[1]);
+		// The one that was stopped was in the way of the other.
+		Assert.Contains("* 1 Black", shown[2]);
+		Assert.Contains("s Stop   a", shown[2]);
+		Assert.Equal(["start black", "pause black", "start hand", "go on black"], _Runs.Log);
+	}
+
+	[Fact]
+	public async Task X_StopsAll_AndOnlyWhereThereAreSeveral()
+	{
+		StartTheGame();
+		var shown = await TypeAsync("x", "2", "x");
+
+		Assert.Contains("* 1 Black", shown[1]);
+		Assert.DoesNotContain("Stop all", shown[1]);
+		Assert.Contains("Stop all", shown[2]);
+		Assert.DoesNotContain("*", shown[3]);
+		Assert.DoesNotContain("Stop all", shown[3]);
+		Assert.Null(_Runs.Running);
+		Assert.Empty(_Runs.Paused);
+	}
+
+	[Fact]
+	public async Task WithOnlyPausedOnes_NoneHasTheMark_AndStopMeansTheOneThatRanLast()
+	{
+		Write("landing", "Landing", """ "activation": { "programs": ["Landing.exe"] }, """);
+		_Automation.Refresh();
+		StartTheGame();
+		_Programs.Start("Landing.exe");
+		Settle();
+		Assert.Equal("landing", _Runs.Running?.Id);
+		_Programs.Focus("Notepad.exe");
+		Settle();
+		_Clock.Advance(TimeSpan.FromSeconds(1));
+		Settle();
+
+		var shown = await TypeAsync("s");
+		Assert.DoesNotContain("*", shown[0]);
+		Assert.Contains("Black (paused, InTheBlack.exe is not in focus)", shown[0]);
+		Assert.Contains("s Stop “Landing”   x Stop all", shown[0]);
+		Assert.Contains("stop landing", _Runs.Log);
+		Assert.DoesNotContain("stop black", _Runs.Log);
+		Assert.Contains("Black (paused, InTheBlack.exe is not in focus)", shown[1]);
 	}
 
 	[Fact]

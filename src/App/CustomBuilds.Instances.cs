@@ -21,7 +21,10 @@ internal sealed partial class CustomBuilds
 		public required HostProxy Proxy { get; init; }
 		public required long Number { get; init; }
 		public bool IsContinuous { get; set; }
+		public ImmutableArray<string> Inputs { get; set; } = [];
 		public ModifierFailure? Failure { get; set; }
+
+		public void Take(HostMessage reply) => (IsContinuous, Inputs) = (reply.IsContinuous, reply.Inputs ?? []);
 	}
 
 	private HostProxy NewProxy(Build build, BuiltProgram built)
@@ -122,7 +125,7 @@ internal sealed partial class CustomBuilds
 			var reply = await proxy.AskAsync(
 				new() { Type = HostRequest.Open, Instance = living.Number, Document = HostRequest.ToElement(prepared) }, cancellation).ConfigureAwait(false);
 			ThrowIfRefused(reply);
-			living.IsContinuous = reply.IsContinuous;
+			living.Take(reply);
 			return living;
 		}
 		catch (ProfileException) when (living.Failure is not null)
@@ -258,7 +261,7 @@ internal sealed partial class CustomBuilds
 			var state = Ask(WithVersions(profile, moved), retry: false).State;
 			var own = (profile.Document.Packages ?? []).ToImmutableArray();
 			NotifySoon();
-			return state with { Moved = [..moved.Where(package => !own.Contains(package))] };
+			return state with { Moved = [..moved.Where(package => !own.Contains(package))], MovedFrom = [] };
 		}
 		finally
 		{
@@ -293,7 +296,7 @@ internal sealed partial class CustomBuilds
 	}
 
 	/// <summary>A modifier in a program, which stays the same one for its owner when that program is replaced.</summary>
-	private sealed class RemoteModifier(CustomBuilds builds, ModifierListener listener, LoadedProfile prepared) : IOpenModifier
+	private sealed class RemoteModifier(CustomBuilds builds, ModifierListener listener, LoadedProfile prepared) : IOpenModifier, IPartAsker
 	{
 		/// <summary>
 		/// One question after the other. Whoever also needs <see cref="Build.Changing"/> takes that one first.
@@ -304,11 +307,15 @@ internal sealed partial class CustomBuilds
 		private Living? _Living;
 		private volatile bool _IsClosed;
 
+		/// <summary>Who waits for the step or the sweep that is under way. Only one is, because that holds <see cref="_Busy"/>.</summary>
+		private IPartAsker? _Asker;
+
 		public LoadedProfile Prepared => _Prepared;
 		public string? Branch => listener.Branch;
 
 		public ModifierListener Listener => _IsClosed ? ModifierListener.None : listener;
 		public bool IsContinuous => _Living!.IsContinuous;
+		public ImmutableArray<string> Inputs => _Living!.Inputs;
 		public ModifierFailure? Failure => _Living!.Failure;
 		public int Reloads { get; private set; }
 
@@ -325,32 +332,55 @@ internal sealed partial class CustomBuilds
 			}
 		}
 
-		public async Task<SimulatedStep> StepAsync(SimulatedInputs inputs, double elapsedMs, CancellationToken cancellation)
+		// The usual case makes no garbage: a page asks for the next step when it has the last one.
+		public void Pass(ReadOnlySpan<byte> question, IPartAsker asker)
 		{
-			var reply = await AskAsync(new()
+			if (_Busy.Wait(0))
 			{
-				Type = HostRequest.Step, Value = inputs.Value, Settings = inputs.Settings.IsEmpty ? null : inputs.Settings, Run = inputs.Run, ElapsedMs = elapsedMs,
-			}, cancellation).ConfigureAwait(false);
-			return new(reply.Output ?? double.NaN, reply.Blend)
-			{
-				IsRunning = reply.IsRunning, WaitMs = reply.WaitMs, Sent = reply.Sent is { } sent ? MacroActionJson.Parse(sent) : [],
-			};
+				PassNow(question, asker);
+				return;
+			}
+
+			_ = PassLaterAsync(question.ToArray(), asker);
 		}
 
-		public async Task<ImmutableArray<double>> SweepAsync(double from, double to, int points, CancellationToken cancellation) =>
-			(await AskAsync(new() { Type = HostRequest.Sweep, From = from, To = to, Points = points }, cancellation).ConfigureAwait(false)).Outputs ?? [];
-
-		private async Task<HostMessage> AskAsync(HostRequest request, CancellationToken cancellation)
+		// Not a local function: one that is async makes an object for what it captures with every call of the outer one.
+		private async Task PassLaterAsync(byte[] question, IPartAsker asker)
 		{
-			await _Busy.WaitAsync(cancellation).ConfigureAwait(false);
+			await _Busy.WaitAsync().ConfigureAwait(false);
+			PassNow(question, asker);
+		}
+
+		private void PassNow(ReadOnlySpan<byte> question, IPartAsker asker)
+		{
+			_Asker = asker;
+			var living = _Living!;
 			try
 			{
-				return await AskNowAsync(request, cancellation).ConfigureAwait(false);
+				if (living.Failure is { } failure)
+				{
+					throw failure.ToException();
+				}
+
+				living.Proxy.Pass(living.Number, question, this);
 			}
-			finally
+			catch (ProfileException exception)
 			{
-				_Busy.Release();
+				PartHeader.TryRead(question, out var header);
+				Refused(header.Question, exception);
 			}
+		}
+
+		public void Answered(ReadOnlySpan<byte> answer, uint instance, uint question) => Release().Answered(answer, instance, question);
+
+		public void Refused(uint question, Exception reason) => Release().Refused(question, reason);
+
+		private IPartAsker Release()
+		{
+			var asker = _Asker!;
+			_Asker = null;
+			_Busy.Release();
+			return asker;
 		}
 
 		private async Task<HostMessage> AskNowAsync(HostRequest request, CancellationToken cancellation)
@@ -388,7 +418,7 @@ internal sealed partial class CustomBuilds
 						{
 							var reply = await AskNowAsync(new() { Type = HostRequest.Set, Document = HostRequest.ToElement(prepared) }, cancellation).ConfigureAwait(false);
 							_Prepared = prepared;
-							living.IsContinuous = reply.IsContinuous;
+							living.Take(reply);
 							return reply.State ?? SimulatedState.None;
 						}
 						// The new settings are what its code failed with, so they are the ones to try again after a reload.

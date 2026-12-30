@@ -2,6 +2,7 @@
 @using System.Collections.Immutable
 @using Microsoft.JSInterop
 @inject IJSRuntime Js
+@inject TimeProvider Clock
 @implements IDisposable
 <div class="dv-back" @onpointerdown="Close">
 	<div class="dv-picker" role="dialog" aria-label="@Question.Title" @onpointerdown:stopPropagation="true"
@@ -74,7 +75,7 @@
 	{
 		if (Question.Moved is not null && Host is { } host)
 		{
-			_Client = new(host, static () => PageFocus.Page);
+			_Client = new(host, static () => PageFocus.Page, Clock);
 			_Client.Changed += Listen;
 			_Client.Start([ListenMessages.NameOf(RuntimeControlKind.Button), ListenMessages.NameOf(RuntimeControlKind.Axis)]);
 		}

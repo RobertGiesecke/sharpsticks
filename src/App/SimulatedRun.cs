@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+
 namespace SharpSticks.App;
 
 /// <summary>
@@ -13,6 +15,7 @@ internal sealed class SimulatedRun(ProfileCatalog catalog, bool startsFirst = tr
 
 	public ProfileEntry? Running => _Current;
 	public RunSteering Steering { get; private set; }
+	public ImmutableArray<ProfileEntry> Paused { get; private set; } = [];
 
 	// Nothing fails that doesn't run.
 	event Action<ProfileEntry, string>? IProfileRuns.Failed
@@ -21,11 +24,41 @@ internal sealed class SimulatedRun(ProfileCatalog catalog, bool startsFirst = tr
 		remove { }
 	}
 
-	public Task SwitchToAsync(ProfileEntry entry, RunSteering steering)
+	event Action<ProfileEntry, string>? IProfileRuns.StateLost
+	{
+		add { }
+		remove { }
+	}
+
+	public Task<string?> PauseAndSwitchToAsync(ProfileEntry entry, RunSteering steering)
+	{
+		if (_Current is { } current && current.Path != entry.Path)
+		{
+			Paused = [current, ..Paused];
+		}
+
+		_ = SwitchToAsync(entry, steering);
+		return Task.FromResult<string?>(null);
+	}
+
+	public Task StopAsync(ProfileEntry entry)
+	{
+		if (_Current?.Path == entry.Path)
+		{
+			return StopAsync();
+		}
+
+		Paused = Paused.RemoveAll(paused => paused.Path == entry.Path);
+		Changed?.Invoke();
+		return Task.CompletedTask;
+	}
+
+	public Task<string?> SwitchToAsync(ProfileEntry entry, RunSteering steering)
 	{
 		Steering = steering;
+		Paused = Paused.RemoveAll(paused => paused.Path == entry.Path);
 		Set(entry);
-		return Task.CompletedTask;
+		return Task.FromResult<string?>(null);
 	}
 
 	public Task StopAsync()
@@ -41,19 +74,21 @@ internal sealed class SimulatedRun(ProfileCatalog catalog, bool startsFirst = tr
 
 	public event Action? Changed;
 
-	private int _Starts;
+	private readonly ConcurrentDictionary<string, int> _Starts = new(StringComparer.OrdinalIgnoreCase);
 
-	/// <summary>As <see cref="ProfileSupervisor.Starts"/>.</summary>
-	public int Starts => Volatile.Read(ref _Starts);
+	/// <summary>As <see cref="ProfileSupervisor.StartsOf"/>.</summary>
+	public int StartsOf(string path) => _Starts.GetValueOrDefault(path);
+
+	private void NoteStart(ProfileEntry entry) => _Starts.AddOrUpdate(entry.Path, 1, static (_, count) => count + 1);
 
 	public bool RestartIfRunning(string profileId)
 	{
-		if (!string.Equals(_Current?.Id, profileId, StringComparison.OrdinalIgnoreCase))
+		if (((ImmutableArray<ProfileEntry?>)[_Current, ..Paused]).FirstOrDefault(entry => string.Equals(entry?.Id, profileId, StringComparison.OrdinalIgnoreCase)) is not { } applied)
 		{
 			return false;
 		}
 
-		Interlocked.Increment(ref _Starts);
+		NoteStart(applied);
 		return true;
 	}
 
@@ -66,7 +101,11 @@ internal sealed class SimulatedRun(ProfileCatalog catalog, bool startsFirst = tr
 
 	private void Set(ProfileEntry? entry)
 	{
-		Interlocked.Increment(ref _Starts);
+		if (entry is not null)
+		{
+			NoteStart(entry);
+		}
+
 		_Current = entry;
 		Changed?.Invoke();
 	}

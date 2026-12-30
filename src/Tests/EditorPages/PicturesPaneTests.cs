@@ -109,12 +109,12 @@ public sealed class PicturesPaneTests
 	}
 
 	[Fact]
-	public async Task NamesThatDifferInTheLastWord_KeepIt()
+	public async Task NamesThatBeginTheSame_CanLeaveThatOut()
 	{
 		await using var page = await OpenAsync();
 
 		Assert.Equal(["Button 12", "Gimbal button", "Button 13", "Brake lever"], page.All(".pz-name").Select(static name => name.Text));
-		Assert.Equal(["Button", "Button"], page.All(".pz-name .ctl-begin").Select(static begin => begin.Text.Trim()));
+		Assert.Equal(["Button 12", "Button 13"], page.All(".pz-name .cut").Select(static cut => cut.Text));
 	}
 
 	[Fact]

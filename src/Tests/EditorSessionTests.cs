@@ -102,7 +102,9 @@ public sealed class EditorSessionTests
 	[Theory]
 	[InlineData("""{ "type": "hello", "id": 1, "protocol": 1, "token": "wrong" }""", "hello.token")]
 	[InlineData("""{ "type": "hello", "id": 1, "protocol": 1 }""", "hello.token")]
-	[InlineData("""{ "type": "hello", "id": 1, "protocol": 1, "token": "secret" }""", "hello.protocol")]
+	[InlineData("""{ "type": "hello", "id": 1, "protocol": 0, "token": "secret" }""", "hello.protocol")]
+	[InlineData("""{ "type": "hello", "id": 1, "protocol": 99, "token": "secret" }""", "hello.protocol")]
+	[InlineData("""{ "type": "hello", "id": 1, "token": "secret" }""", "hello.protocol")]
 	[InlineData("""{ "type": "profiles.get", "id": 1 }""", "hello.missing")]
 	public void WithoutAValidHello_TheConnectionIsRefused(string request, string code)
 	{

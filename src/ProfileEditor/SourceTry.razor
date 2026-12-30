@@ -1,9 +1,9 @@
 @* What a computed input would give: the app makes it once and keeps it while this is shown, and the inputs it reads are moved here. *@
-@using System.Diagnostics
 @using System.Net.WebSockets
 @using System.Text.Json
 @using System.Text.Json.Nodes
 @implements IAsyncDisposable
+@inject TimeProvider Clock
 <div class="custom-try source-try" id="source-try" title="What this input would give. The inputs it reads are moved only here, not on your devices and not in the profile.">
 	@if (_Note is null && Inputs is { Count: > 0 } inputs)
 	{
@@ -77,7 +77,7 @@
 		var wish = new Wish(Work.Code, Id, $"{Source.Type}|{Source.Package}|{Source.Inverted}|{Source.Settings.ToJsonString()}", Work.Custom?.Loaded?.LoadedAt, isRight && isBuilt);
 		if (_Wish != wish)
 		{
-			(_Wish, _WishedAt) = (wish, Stopwatch.GetTimestamp());
+			(_Wish, _WishedAt) = (wish, Clock.GetTimestamp());
 			if (!wish.IsReady)
 			{
 				(_Output, _IsStopped) = (null, false);
@@ -132,7 +132,7 @@
 				return;
 			}
 
-			await Task.Delay(_Pause);
+			await Task.Delay(_Pause, Clock);
 		}
 	}
 
@@ -146,7 +146,7 @@
 
 		if (_Done != wish)
 		{
-			if (_Output is not null && Stopwatch.GetElapsedTime(_WishedAt) < _SettingsDelay)
+			if (_Output is not null && Clock.GetElapsedTime(_WishedAt) < _SettingsDelay)
 			{
 				return false;
 			}
@@ -196,7 +196,7 @@
 			return false;
 		}
 
-		if (_Moves.Count == 0 && (!_IsContinuous || Stopwatch.GetElapsedTime(_MovedAt) > _SettleTime))
+		if (_Moves.Count == 0 && (!_IsContinuous || Clock.GetElapsedTime(_MovedAt) > _SettleTime))
 		{
 			return false;
 		}
@@ -211,12 +211,12 @@
 		var known = Inputs.Select(static input => input.Name).ToHashSet();
 		var moves = _Moves.Where(move => known.Contains(move.Key)).ToDictionary();
 		_Moves.Clear();
-		var elapsedMs = _SteppedAt == 0 ? 4.0 : Math.Clamp(Stopwatch.GetElapsedTime(_SteppedAt).TotalMilliseconds, 1.0, 1000.0);
-		_SteppedAt = Stopwatch.GetTimestamp();
+		var elapsedMs = _SteppedAt == 0 ? 4.0 : Math.Clamp(Clock.GetElapsedTime(_SteppedAt).TotalMilliseconds, 1.0, 1000.0);
+		_SteppedAt = Clock.GetTimestamp();
 		var output = await code.StepSourceAsync(instance, moves, elapsedMs);
 		if (moves.Count > 0 || _Output is not { } last || !(Math.Abs(output - last) < 0.0005))
 		{
-			_MovedAt = Stopwatch.GetTimestamp();
+			_MovedAt = Clock.GetTimestamp();
 		}
 
 		_Output = output;

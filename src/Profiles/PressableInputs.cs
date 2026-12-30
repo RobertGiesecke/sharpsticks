@@ -130,9 +130,14 @@ public sealed record PressableInputs(ImmutableHashSet<Key> Keys, ImmutableHashSe
 		}
 	}
 
+	public bool IsEmpty => Keys.IsEmpty && MouseButtons.IsEmpty;
+
+	/// <summary>These and the other ones.</summary>
+	public PressableInputs With(PressableInputs other) => new(Keys.Union(other.Keys), MouseButtons.Union(other.MouseButtons));
+
 	public void Release(IInputSynthesizer synthesizer)
 	{
-		if (Keys.IsEmpty && MouseButtons.IsEmpty)
+		if (IsEmpty)
 		{
 			return;
 		}

@@ -181,7 +181,7 @@ public sealed class BranchesPageTests
 		await page.UntilAsync(() => page.Text(".pf-branch").Contains("2 not in Default", StringComparison.Ordinal));
 
 		Assert.Contains("Try branch", page.Text(".pf-branch"), StringComparison.Ordinal);
-		Assert.Contains("started ", page.Text(".pf-branch"), StringComparison.Ordinal);
+		Assert.Contains("started today, ", page.Text(".pf-branch"), StringComparison.Ordinal);
 		Assert.StartsWith("Now on Default", page.Text("#pf-version-now"), StringComparison.Ordinal);
 		Assert.StartsWith("Where it branched off, ", Compare(page)[0], StringComparison.Ordinal);
 		Assert.Equal("Now", Compare(page)[1]);
@@ -197,7 +197,7 @@ public sealed class BranchesPageTests
 		await page.ClickAsync("#take-all");
 		await page.UntilAsync(() => Changes(page).Length == 1);
 		Assert.Equal("1 change not in “Default”, 1 to decide", Summary(page));
-		Assert.Equal(("Take over 0", true), (page.Text("#take-all"), page.One("#take-all").IsDisabled));
+		Assert.False(page.Has("#take-all"));
 		Assert.True(page.Has("#keep-rest"));
 		Assert.Equal("0.81", await ScaleAsync(page, "seesaw"));
 		Assert.Equal("0.7", await ScaleAsync(page, "zoom"));

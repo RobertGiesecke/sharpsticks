@@ -18,6 +18,8 @@ internal sealed class ManualTimers : TimeProvider
 		return _Now.Ticks;
 	}
 
+	public override DateTimeOffset GetUtcNow() => DateTimeOffset.UnixEpoch + _Now;
+
 	/// <summary>How many timers wait.</summary>
 	public int Waiting
 	{
@@ -26,6 +28,18 @@ internal sealed class ManualTimers : TimeProvider
 			lock (_Gate)
 			{
 				return _Alarms.Count;
+			}
+		}
+	}
+
+	/// <summary>How long until the next timer is due. Null if none waits.</summary>
+	public TimeSpan? UntilNext
+	{
+		get
+		{
+			lock (_Gate)
+			{
+				return _Alarms.Count == 0 ? null : _Alarms.Min(static alarm => alarm.Due) - _Now;
 			}
 		}
 	}

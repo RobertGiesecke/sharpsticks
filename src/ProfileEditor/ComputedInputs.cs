@@ -161,19 +161,27 @@ public static class ComputedInputs
 	/// <returns>See <see cref="AsDevice(ProfileDocument, AxisSourceDto, CustomKinds?)"/>.</returns>
 	public static AxisSourceDto? AxisOf(ProfileDocument document, string routeId, CustomKinds kinds)
 	{
-		// Most profiles have none, and this is asked for every live value.
-		if (document.Computed is not { IsEmpty: false } || document.Routes.OrEmpty().FirstOrDefault(route => route.Id == routeId) is not { } route)
+		// Most profiles have none. This is asked for every live value, so the route is found without making anything.
+		if (document.Computed is not { IsEmpty: false })
 		{
 			return null;
 		}
 
-		var source = route switch
+		foreach (var route in document.Routes.OrEmpty())
 		{
-			ZonesRouteDto zones => zones.Source,
-			MergedAxisRouteDto merged => merged.First.Source,
-			_ => RouteModifier.Source(route),
-		};
-		return source is ComputedAxisSourceDto ? AsDevice(document, source, kinds) : null;
+			if (route.Id == routeId)
+			{
+				var source = route switch
+				{
+					ZonesRouteDto zones => zones.Source,
+					MergedAxisRouteDto merged => merged.First.Source,
+					_ => RouteModifier.Source(route),
+				};
+				return source is ComputedAxisSourceDto ? AsDevice(document, source, kinds) : null;
+			}
+		}
+
+		return null;
 	}
 
 	/// <summary>

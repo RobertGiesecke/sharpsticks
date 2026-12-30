@@ -133,7 +133,7 @@ On Linux there is no tray icon yet; the same menu is shown in the terminal.
 
 ### Import a script as a profile
 
-The editor makes a profile from a script that calls `BuildAndRunAsConsole`. In its list of profiles, choose **Import a C# setup…** and type the whole path of the `.cs` file. This needs the .NET SDK 10 or newer.
+The editor makes a profile from a script that calls `BuildAndRunAsConsole`. In its list of profiles, choose **Import…** and type the whole path of the `.cs` file. This needs the .NET SDK 10 or newer.
 
 The app builds the script with the package `SharpSticks.ScriptExport` in place of `SharpSticks.Editor` and `SharpSticks.Console`, in the version of the app. That package has the same classes, but its `BuildAndRunAsConsole` only writes the setup and quits. No output device is opened, and the script and the files of its own builds stay as they are. The code before `BuildAndRunAsConsole` runs as usual.
 

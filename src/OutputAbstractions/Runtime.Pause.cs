@@ -90,6 +90,12 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		{
 			var state = _ActiveSelection.Outputs[place];
 			var target = _AxisRoutes[outputs[place]];
+			if (target.OutputDevice.IsReleased)
+			{
+				// Whoever has it now says where its axes are.
+				continue;
+			}
+
 			if (place < _WhilePaused.Length && _WhilePaused[place] is { } chosen)
 			{
 				// An axis that a block keeps where it was has no value to come back to.

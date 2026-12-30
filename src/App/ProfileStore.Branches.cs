@@ -43,7 +43,7 @@ internal sealed partial class ProfileStore
 		return list.Find(branch)?.State is { } state && StoredVersion.Parse(state) is { } version ? ReadVersion(profileId, version) : null;
 	}
 
-	public string CreateBranch(string profileId, string source, string name, string start) => Change(profileId, path =>
+	public string CreateBranch(string profileId, string source, string name, string start, string? id = null) => Change(profileId, path =>
 	{
 		var list = ReadBranches(profileId);
 		if (list.Find(source) is null)
@@ -60,18 +60,18 @@ internal sealed partial class ProfileStore
 			list = Keep(profileId, list, from, source, start, VersionInfo.BranchPoint);
 		}
 
-		return AddBranch(profileId, list, name, from);
+		return AddBranch(profileId, list, name, from, id);
 	});
 
-	public string CreateBranch(string profileId, StoredVersion from, string name) => Change(profileId, path =>
+	public string CreateBranch(string profileId, StoredVersion from, string name, string? id = null) => Change(profileId, path =>
 	{
 		// What runs needs a version before there is a second branch, or it would be lost when that one is applied.
-		return AddBranch(profileId, KeepOldState(profileId, path, ListWith(profileId, from)), name, from.Version);
+		return AddBranch(profileId, KeepOldState(profileId, path, ListWith(profileId, from)), name, from.Version, id);
 	});
 
-	private string AddBranch(string profileId, BranchList list, string name, string from)
+	private string AddBranch(string profileId, BranchList list, string name, string from, string? id)
 	{
-		var id = "b-" + Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(6));
+		id ??= "b-" + Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(6));
 		var free = name;
 		for (var number = 2; list.Branches.Any(branch => string.Equals(branch.Name, free, StringComparison.OrdinalIgnoreCase)); number++)
 		{

@@ -25,7 +25,7 @@
 		<div class="dv-buttons">
 			@if (_Asks is { } asked)
 			{
-				<button class="b on" id="library-copy-yes" @key="1" data-action="" disabled="@_IsMaking" title="You can undo this." @onclick="() => UseCopyAsync(asked)">Use this copy</button>
+				<button class="b on" id="library-copy-yes" @key="1" data-action="" disabled="@_IsMaking" title="You can undo this." @onclick="() => RenewAsync(asked)">Use this copy</button>
 				<button class="q" id="library-copy-no" @key="2" data-action="" title="Change nothing." @onclick="() => Ask(null)">Cancel</button>
 			}
 			else if (Copy is { } copy)
@@ -34,7 +34,7 @@
 			}
 			@if (_Asks is null && CanMakeLibrary)
 			{
-				<button class="b" id="library-make" @key="4" data-action="Make a new device library" disabled="@_IsMaking" title="The new library is empty. The routes of this profile stay, and each device waits for you to assign it." @onclick="() => RenewAsync(() => LibraryEdits.MakeLibraryAsync(Host!, replacesBroken: true))">Make a new library</button>
+				<button class="b" id="library-make" @key="4" data-action="Make a new device library" disabled="@_IsMaking" title="The new library is empty. The routes of this profile stay, and each device waits for you to assign it." @onclick="() => RenewAsync(null)">Make a new library</button>
 			}
 		</div>
 		@if (_WhyNoLibrary is { } why)
@@ -155,12 +155,14 @@
 	{
 		get
 		{
-			var start = WhyUnreadable is { } why
-				? $"The device library of this PC can’t be read, and with it the devices of this profile: {ShortReason(why)}. The file is kept in the folder library-copies when you replace it."
-				: "The device library of this PC is missing, and with it the devices of this profile.";
-			return Copy is null ? $"{start} Put {DeviceLibrary.FileName} back into the folder of the profiles, or make a new library and say which device is which."
-				: CanMakeLibrary ? $"{start} Use the last copy of it, or make a new library and say which device is which."
-				: $"{start} Use the last copy of it, or put {DeviceLibrary.FileName} back into the folder of the profiles.";
+			var why = WhyUnreadable;
+			var start = why is null
+				? "The device library of this PC is missing, and with it the devices of this profile."
+				: $"The device library of this PC can’t be read, and with it the devices of this profile: {ShortReason(why)}.";
+			var wayOut = Copy is null ? $"Put {DeviceLibrary.FileName} back into the folder of the profiles, or make a new library and say which device is which."
+				: CanMakeLibrary ? "Use the last copy of it, or make a new library and say which device is which."
+				: $"Use the last copy of it, or {(why is null ? "put" : "repair")} {DeviceLibrary.FileName} {(why is null ? "back into" : "in")} the folder of the profiles.";
+			return why is null ? $"{start} {wayOut}" : $"{start} {wayOut} The damaged file is kept in the folder library-copies.";
 		}
 	}
 
@@ -174,46 +176,14 @@
 
 	private void Ask(StoredVersion? copy) => (_Asks, _FocusNext, _WhyNoLibrary) = (copy, copy is null ? "library-copy" : "library-copy-yes", null);
 
-	private async Task UseCopyAsync(StoredVersion copy)
+	/// <param name="copy">What the library becomes. Null for an empty one.</param>
+	private async Task RenewAsync(StoredVersion? copy)
 	{
-		Func<Task<string?>>? takeBack = null;
-		await RenewAsync(async () =>
-		{
-			(var failure, takeBack) = await LibraryEdits.UseCopyAsync(Host!, copy);
-			return failure;
-		});
-		(_Asks, _FocusNext) = (null, _WhyNoLibrary is null ? "devices-list" : "library-copy");
-		if (takeBack is null)
-		{
-			return;
-		}
-
-		// The notice outlives this tab.
-		var (notices, follow) = (Notices, OnLibraryMade);
-		notices.Show(NoticeKind.Ask, $"The device library is now the copy from {TimeOf(copy)}.", CopyNotice, new NoticeAction("Undo", "Put the device library back as it was before.", async () =>
-		{
-			if (await takeBack() is { } failure)
-			{
-				notices.Show(NoticeKind.Bad, failure, CopyNotice);
-				return;
-			}
-
-			notices.Dismiss(CopyNotice);
-			await follow.InvokeAsync();
-		}) { Name = "Undo the copy of the device library" });
-	}
-
-	private const string CopyNotice = "libraryCopy";
-
-	[CascadingParameter] public Notices Notices { get; set; } = null!;
-
-	/// <param name="renew">Says why it didn't work.</param>
-	private async Task RenewAsync(Func<Task<string?>> renew)
-	{
+		Func<Task<string?>>? takeBack;
 		_IsMaking = true;
 		try
 		{
-			_WhyNoLibrary = await renew();
+			(_WhyNoLibrary, takeBack) = await LibraryEdits.RenewLibraryAsync(Host!, copy);
 			if (_WhyNoLibrary is null)
 			{
 				await OnLibraryMade.InvokeAsync();
@@ -223,7 +193,32 @@
 		{
 			_IsMaking = false;
 		}
+
+		(_Asks, _FocusNext) = (null, _WhyNoLibrary is null ? "devices-list" : copy is null ? "library-make" : "library-copy");
+		if (takeBack is null)
+		{
+			return;
+		}
+
+		// The notice outlives this tab.
+		var (notices, follow) = (Notices, OnLibraryMade);
+		notices.Show(NoticeKind.Ask, copy is null ? "The device library is new and empty." : $"The device library is now the copy from {TimeOf(copy)}.", RenewedNotice,
+			new NoticeAction("Undo", "Put the device library back as it was before.", async () =>
+			{
+				if (await takeBack() is { } failure)
+				{
+					notices.Show(NoticeKind.Bad, failure, RenewedNotice);
+					return;
+				}
+
+				notices.Dismiss(RenewedNotice);
+				await follow.InvokeAsync();
+			}) { Name = copy is null ? "Undo the new device library" : "Undo the copy of the device library" });
 	}
+
+	private const string RenewedNotice = "libraryRenewed";
+
+	[CascadingParameter] public Notices Notices { get; set; } = null!;
 
 	private DevicesReport Report => _View.Report;
 

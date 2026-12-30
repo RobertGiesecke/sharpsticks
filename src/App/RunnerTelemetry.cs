@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+using System.Collections.Immutable;
 using System.Text;
 using SharpSticks.OutputAbstractions;
 // Also a global using of the app, but the test project compiles this file too.
@@ -65,6 +67,25 @@ internal interface IRunnerHost
 	/// </summary>
 	bool TakeRelease() => false;
 
+	/// <summary>
+	/// What the profile is to do with some of its output devices, the oldest request first, or null.
+	/// <see cref="ReloadAskedAsync"/> completes for each of them too.
+	/// </summary>
+	OutputsRequest? TakeOutputsRequest() => null;
+
+	/// <summary>Whether the profile is to go on in the moment in which it has these output devices again.</summary>
+	bool GoesOnWith(OutputsRequest request) => false;
+
+	/// <summary>The profile has these output devices again. It may go on once it has all of them.</summary>
+	void OutputsAreBack(OutputsRequest request)
+	{
+	}
+
+	/// <summary>Called for each state of the profile, with the way to ask for the id of its mode from any thread.</summary>
+	void OfferMode(Func<string?> mode)
+	{
+	}
+
 	/// <summary>Waits after the output devices were given up.</summary>
 	/// <returns>True if the profile is to take them back and go on, false if it is to end.</returns>
 	bool WaitForReclaim(CancellationToken stop) => false;
@@ -77,6 +98,26 @@ internal interface IRunnerHost
 internal sealed class SupervisedRunnerHost(TextReader commands, Stream output, RunSteering steering = default) : IRunnerHost, IDisposable
 {
 	private readonly PauseSwitch _Pause = new() { IsOn = steering.IsPaused };
+	/// <summary>Guards the four below, and <see cref="_Pause"/>.</summary>
+	private readonly Lock _PauseGate = new();
+
+	/// <summary>What the supervisor said last.</summary>
+	private bool _IsPauseWanted = steering.IsPaused;
+
+	/// <summary>It made room for another profile. Until it has everything back, it stays paused, whatever it is told.</summary>
+	private bool _HasYielded;
+
+	/// <summary>The output devices that it was asked to give up and doesn't have back.</summary>
+	private ImmutableHashSet<uint> _Lent = [];
+
+	/// <summary>
+	/// Its file has changed while it was paused. It goes on with what is new, and not for a moment with what the user has just replaced.
+	/// </summary>
+	private bool _WaitsForFile;
+
+	private readonly ConcurrentQueue<OutputsRequest> _OutputsRequests = [];
+	private Func<string?>? _Mode;
+
 	private readonly Lock _HoldGate = new();
 	private bool _HoldsBack = steering.HoldsInputBack;
 	private Action<bool>? _HoldBack;
@@ -102,6 +143,81 @@ internal sealed class SupervisedRunnerHost(TextReader commands, Stream output, R
 	}
 
 	public void Dispose() => _Pause.Dispose();
+
+	public void OfferMode(Func<string?> mode) => Volatile.Write(ref _Mode, mode);
+
+	public OutputsRequest? TakeOutputsRequest() => _OutputsRequests.TryDequeue(out var request) ? request : null;
+
+	public bool GoesOnWith(OutputsRequest request)
+	{
+		lock (_PauseGate)
+		{
+			return request.GoesOnAs is not null && !_WaitsForFile && _Lent.Except(request.DeviceIds).IsEmpty;
+		}
+	}
+
+	public void OutputsAreBack(OutputsRequest request)
+	{
+		lock (_PauseGate)
+		{
+			_Lent = _Lent.Except(request.DeviceIds);
+			if (_Lent.IsEmpty)
+			{
+				_HasYielded = false;
+				_IsPauseWanted &= request.GoesOnAs is null;
+				FollowPause();
+			}
+		}
+	}
+
+	/// <summary>Under the gate.</summary>
+	private void FollowPause() => _Pause.IsOn = _IsPauseWanted || _HasYielded || _WaitsForFile;
+
+	/// <summary>A paused profile has read its new file, or can't.</summary>
+	private void HasFile()
+	{
+		lock (_PauseGate)
+		{
+			_WaitsForFile = false;
+			FollowPause();
+		}
+	}
+
+	private void Pause(bool isWanted)
+	{
+		lock (_PauseGate)
+		{
+			_IsPauseWanted = isWanted;
+			FollowPause();
+		}
+	}
+
+	private void AskForOutputs(OutputsRequest request)
+	{
+		if (!request.IsBack)
+		{
+			lock (_PauseGate)
+			{
+				// At once, also if the next state of the profile is being built right now.
+				_HasYielded = true;
+				_Lent = _Lent.Union(request.DeviceIds);
+				_IsPauseWanted = true;
+				FollowPause();
+			}
+		}
+		else if (request.GoesOnAs is { } steering)
+		{
+			// It is still paused, so nothing is let go or pressed by this.
+			HoldBack(steering.HoldsInputBack);
+		}
+
+		_OutputsRequests.Enqueue(request);
+		_ReloadAsked.Release();
+		if (!request.IsBack)
+		{
+			Report(new(RunnerStatus.Yielding, Volatile.Read(ref _Mode)?.Invoke()));
+		}
+	}
 
 	/// <summary>Shorter than the supervisor waits before it kills the process.</summary>
 	private static readonly TimeSpan _StatusTimeout = TimeSpan.FromSeconds(2);
@@ -214,13 +330,22 @@ internal sealed class SupervisedRunnerHost(TextReader commands, Stream output, R
 	/// <summary>What was asked last is for a state that hasn't taken over yet.</summary>
 	private bool _WatchIsForNext;
 
+	/// <summary>
+	/// Ends the process if a frame hangs and the profile can't stop. Usually the app does that. If it is gone itself, nobody else would,
+	/// and the output devices would stay taken. Null where the process has other things to do.
+	/// </summary>
+	internal Action? EndAnyway { get; init; }
+
+	/// <summary>Longer than the app waits before it kills the process.</summary>
+	internal TimeSpan EndAnywayAfter { get; init; } = TimeSpan.FromSeconds(5);
+
 	public static SupervisedRunnerHost OnConsole(RunSteering steering = default)
 	{
 		var commands = Console.In;
 		var output = Console.OpenStandardOutput();
 		// Only frames for the supervisor belong into stdout. The library writes some messages to the console.
 		Console.SetOut(Console.Error);
-		return new(commands, output, steering) { Handover = RunnerMessage.ToHandover(Environment.GetEnvironmentVariable(RunnerMessage.HandoverVariable)) };
+		return new(commands, output, steering) { Handover = RunnerMessage.ToHandover(Environment.GetEnvironmentVariable(RunnerMessage.HandoverVariable)), EndAnyway = static () => Environment.Exit(1) };
 	}
 
 	/// <summary>
@@ -232,6 +357,10 @@ internal sealed class SupervisedRunnerHost(TextReader commands, Stream output, R
 		if (message.Status is RunnerStatus.Failed or RunnerStatus.Stopped)
 		{
 			EndTelemetry();
+		}
+		else if (message.Status is RunnerStatus.ReloadFailed && !IsOutdated)
+		{
+			HasFile();
 		}
 
 		var content = message.ToContent();
@@ -254,6 +383,22 @@ internal sealed class SupervisedRunnerHost(TextReader commands, Stream output, R
 			if (_Watch is { } watch && !_WatchIsForNext)
 			{
 				_Telemetry.Watch(watch);
+			}
+
+			if (!_IsOutdated)
+			{
+				HasFile();
+			}
+		}
+	}
+
+	private bool IsOutdated
+	{
+		get
+		{
+			lock (_TelemetryGate)
+			{
+				return _IsOutdated;
 			}
 		}
 	}
@@ -304,6 +449,10 @@ internal sealed class SupervisedRunnerHost(TextReader commands, Stream output, R
 				// The supervisor asks again for the new state. The same file again shows the same things.
 				_WatchIsForNext = true;
 				_Watch = null;
+				lock (_PauseGate)
+				{
+					_WaitsForFile |= _Pause.IsOn;
+				}
 			}
 		}
 
@@ -361,7 +510,7 @@ internal sealed class SupervisedRunnerHost(TextReader commands, Stream output, R
 				}
 				else if (line is RunnerMessage.PauseCommand or RunnerMessage.ResumeCommand)
 				{
-					_Pause.IsOn = line == RunnerMessage.PauseCommand;
+					Pause(line == RunnerMessage.PauseCommand);
 				}
 				else if (line is RunnerMessage.HoldCommand or RunnerMessage.SendCommand)
 				{
@@ -380,6 +529,10 @@ internal sealed class SupervisedRunnerHost(TextReader commands, Stream output, R
 				{
 					_ReclaimAsked.Release();
 				}
+				else if (OutputsRequest.FromLine(line) is { } request)
+				{
+					AskForOutputs(request);
+				}
 				else if (CurveTune.FromLine(line) is { } tune)
 				{
 					Tune(tune);
@@ -397,6 +550,13 @@ internal sealed class SupervisedRunnerHost(TextReader commands, Stream output, R
 			catch (ObjectDisposedException)
 			{
 				// The profile ended by itself in the meantime.
+			}
+
+			if (EndAnyway is { } end)
+			{
+				// This thread doesn't keep the process alive.
+				Thread.Sleep(EndAnywayAfter);
+				end();
 			}
 		}) { IsBackground = true, Name = "Commands" }.Start();
 		return EmptyDisposable.Instance;
@@ -510,6 +670,22 @@ internal sealed class RunnerInput(TextWriter input)
 
 	/// <summary>Gives them back, see <see cref="RunnerMessage.ReclaimCommand"/>.</summary>
 	public void Reclaim() => Hand(RunnerMessage.ReclaimCommand);
+
+	/// <summary>Pauses the profile and asks for some of its output devices, or lets it take them back. See <see cref="OutputsRequest"/>.</summary>
+	public void Ask(OutputsRequest request)
+	{
+		lock (_Gate)
+		{
+			if (!request.IsBack)
+			{
+				// It is paused with this. What it was told before and still waits is outdated.
+				_PauseWanted = null;
+			}
+
+			_Handover = request.ToLine();
+			StartWriting();
+		}
+	}
 
 	private void Hand(string command)
 	{

@@ -5,10 +5,10 @@ using SharpSticks.Profiles;
 
 namespace SharpSticks.App;
 
-// What the app and the program with the user's code say to each other: one JSON object per line, over the
-// program's stdin and stdout. Each side may send at any time. A question has an id and gets one answer with
-// it; a message without an id is an event of the program. Pipes to a child process work the same on Windows
-// and Linux, need no name that another user could take, and end with either side. This file is compiled into both.
+// What the app and the program with the user's code say to each other over the program's stdin and stdout: frames as in
+// RunnerFrames.cs, with one JSON object in each. Only steps and sweeps are something else, see PartMessageKind. Each side may send at any time. A question has an id and gets one answer
+// with it; a message without an id is an event of the program. Pipes to a child process work the same on Windows and
+// Linux, need no name that another user could take, and end with either side. This file is compiled into both.
 
 /// <summary>A question to the program.</summary>
 internal sealed record HostRequest
@@ -27,12 +27,6 @@ internal sealed record HostRequest
 	/// place of an older one. What it is follows from the document, see <see cref="SimulatedPart.KindOf"/>.
 	/// </summary>
 	public const string Open = "open";
-
-	/// <summary>One frame of an open one.</summary>
-	public const string Step = "step";
-
-	/// <summary>The curve of an open modifier as it is now.</summary>
-	public const string Sweep = "sweep";
 
 	/// <summary>Gives an open one the settings in <see cref="Document"/>.</summary>
 	public const string Set = "set";
@@ -53,19 +47,6 @@ internal sealed record HostRequest
 
 	/// <summary>The app gives the numbers. They start at 1.</summary>
 	public long Instance { get; init; }
-
-	public double From { get; init; }
-	public double To { get; init; }
-	public int Points { get; init; }
-	public double ElapsedMs { get; init; }
-
-	/// <summary>See <see cref="SimulatedInputs"/>.</summary>
-	public double? Value { get; init; }
-
-	public ImmutableSortedDictionary<string, double>? Settings { get; init; }
-
-	/// <inheritdoc cref="SimulatedInputs.Run"/>
-	public bool Run { get; init; }
 
 	public long Target { get; init; }
 
@@ -100,19 +81,11 @@ internal sealed record HostMessage
 	/// <summary>The answer to <see cref="HostRequest.Validate"/>, or why another question can't be answered.</summary>
 	public ImmutableArray<HostProblem>? Problems { get; init; }
 
-	public ImmutableArray<double>? Outputs { get; init; }
-	public double? Output { get; init; }
-	public double? Blend { get; init; }
-
-	/// <summary>See <see cref="SimulatedStep"/>.</summary>
-	public bool IsRunning { get; init; }
-
-	public double? WaitMs { get; init; }
-
-	/// <summary>From <see cref="MacroActionJson"/>. Null if nothing was sent.</summary>
-	public JsonElement? Sent { get; init; }
-
 	public bool IsContinuous { get; init; }
+
+	/// <summary>See <see cref="SimulatedPart.Inputs"/>.</summary>
+	public ImmutableArray<string>? Inputs { get; init; }
+
 	public SimulatedState? State { get; init; }
 
 	/// <summary>The code threw something unexpected.</summary>
@@ -165,10 +138,7 @@ internal sealed record HostProblem
 	};
 }
 
-// The user's code can return numbers that JSON doesn't have.
-[JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
-	DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
-	NumberHandling = JsonNumberHandling.AllowNamedFloatingPointLiterals)]
+[JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]
 [JsonSerializable(typeof(HostRequest))]
 [JsonSerializable(typeof(HostMessage))]
 internal sealed partial class HostWireContext : JsonSerializerContext;

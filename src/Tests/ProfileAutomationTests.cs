@@ -74,22 +74,68 @@ public sealed class ProfileAutomationTests : IDisposable
 		public string? FailsFor { get; set; }
 		public event Action? Changed;
 		public event Action<ProfileEntry, string>? Failed;
+		public event Action<ProfileEntry, string>? StateLost;
+		public ImmutableArray<ProfileEntry> Paused { get; private set; } = [];
 
-		public Task SwitchToAsync(ProfileEntry entry, RunSteering steering)
+		/// <summary>The id of a profile whose output another program has.</summary>
+		public string? RefusedFor { get; set; }
+
+		public Task<string?> PauseAndSwitchToAsync(ProfileEntry entry, RunSteering steering)
+		{
+			if (Running is { } running)
+			{
+				Log.Add($"pause {running.Id}");
+				Paused = [running, ..Paused];
+				Running = null;
+			}
+
+			if (entry.Id == RefusedFor)
+			{
+				Log.Add($"refuse {entry.Id}");
+				return Task.FromResult<string?>("vJoy device 1 is in use.");
+			}
+
+			_ = SwitchToAsync(entry, steering);
+			return Task.FromResult<string?>(null);
+		}
+
+		public Task StopAsync(ProfileEntry entry)
+		{
+			if (entry == Running)
+			{
+				return StopAsync();
+			}
+
+			Log.Add($"stop {entry.Id}");
+			Paused = Paused.Remove(entry);
+			Changed?.Invoke();
+			return Task.CompletedTask;
+		}
+
+		public void Lose(ProfileEntry entry, string text) => StateLost?.Invoke(entry, text);
+
+		public Task<string?> SwitchToAsync(ProfileEntry entry, RunSteering steering)
+		{
+			var isPaused = Paused.Contains(entry);
+			Paused = Paused.Remove(entry);
+			return SwitchToAsync(entry, steering, isPaused ? "go on" : "start");
+		}
+
+		private Task<string?> SwitchToAsync(ProfileEntry entry, RunSteering steering, string how)
 		{
 			if (entry.Id == FailsFor)
 			{
 				Running = null;
 				Log.Add($"fail {entry.Id}");
 				Failed?.Invoke(entry, "It has problems.");
-				return Task.CompletedTask;
+				return Task.FromResult<string?>(null);
 			}
 
 			Running = entry;
 			Steering = steering;
-			Log.Add($"start {entry.Id}{Text(steering)}");
+			Log.Add($"{how} {entry.Id}{Text(steering)}");
 			Changed?.Invoke();
-			return Task.CompletedTask;
+			return Task.FromResult<string?>(null);
 		}
 
 		public Task StopAsync()
@@ -429,7 +475,206 @@ public sealed class ProfileAutomationTests : IDisposable
 		Assert.Empty(_Automation.Asking);
 		Assert.Equal(ProfileRunState.Running, State("elite"));
 		Assert.Equal(ProfileRunState.Paused, State("black"));
-		Assert.Equal(["start black", "start elite"], _Runs.Log);
+		Assert.Equal(["start black", "pause black", "start elite"], _Runs.Log);
+
+		// There and back, faster than a profile pauses when nothing of ours is in front.
+		_Programs.Focus("InTheBlack.exe");
+		Settle();
+		_Programs.Focus("Elite.exe");
+		Settle();
+		_Programs.Focus("InTheBlack.exe");
+		Settle();
+		Assert.Equal(["pause elite", "go on black", "pause black", "go on elite", "pause elite", "go on black"], _Runs.Log[3..]);
+	}
+
+	[Fact]
+	public void SeveralPausedOnes_StayUntilTheirProgramsEnd()
+	{
+		Add("elite", "Elite.exe");
+		Add("landing", "Landing.exe");
+		Begin();
+		_Programs.Start("InTheBlack.exe");
+		Settle();
+		_Programs.Start("Elite.exe");
+		Settle();
+		_Programs.Start("Landing.exe");
+		Settle();
+		Assert.Equal(["elite", "black"], _Runs.Paused.Select(static entry => entry.Id));
+		_Runs.Log.Clear();
+
+		_Programs.End("InTheBlack.exe");
+		Settle();
+		Assert.Equal(["stop black"], _Runs.Log);
+		Assert.Equal(ProfileRunState.Waiting, State("black"));
+		Assert.Equal(ProfileRunState.Paused, State("elite"));
+
+		// The one that is left stays as it is, and nobody else is started for nothing.
+		_Programs.End("Landing.exe");
+		Settle();
+		Assert.Equal(["stop black", "stop landing"], _Runs.Log);
+		Assert.Null(_Runs.Running);
+		Assert.Equal(ProfileRunState.Paused, State("elite"));
+		Assert.Empty(_Said);
+
+		_Programs.Focus("Elite.exe");
+		Settle();
+		Assert.Equal("go on elite", _Runs.Log[^1]);
+	}
+
+	[Fact]
+	public void StartedByHand_PausesTheProfileOfAProgram_AndStopsOneThatWasStartedByHandToo()
+	{
+		Add("other");
+		Begin();
+		_Programs.Start("InTheBlack.exe");
+		Settle();
+		_Automation.RunByHandAsync("hand").GetAwaiter().GetResult();
+		Assert.Equal((ProfileRunState.Paused, "hand"), (State("black"), _Automation.StatusOf("black").Behind));
+
+		_Automation.RunByHandAsync("other").GetAwaiter().GetResult();
+		Assert.Equal((ProfileRunState.Paused, "other"), (State("black"), _Automation.StatusOf("black").Behind));
+		Assert.Equal(ProfileRunState.Stopped, State("hand"));
+
+		_Automation.StopByHandAsync().GetAwaiter().GetResult();
+		Assert.Equal(ProfileRunState.Running, State("black"));
+		Assert.Equal(["start black", "pause black", "start hand", "start other", "go on black"], _Runs.Log);
+	}
+
+	[Fact]
+	public void Stop_TakesTheOneThatIsMeant_AndStopAllTakesAll()
+	{
+		Add("elite", "Elite.exe");
+		Add("landing", "Landing.exe");
+		Begin();
+		_Programs.Start("InTheBlack.exe");
+		Settle();
+		_Programs.Start("Elite.exe");
+		Settle();
+
+		_Automation.StopByHandAsync("black").GetAwaiter().GetResult();
+		Assert.Equal(ProfileRunState.Stopped, State("black"));
+		Assert.Equal(ProfileRunState.Running, State("elite"));
+		_Programs.Focus("InTheBlack.exe");
+		Settle();
+		_Clock.Advance(TimeSpan.FromSeconds(1));
+		Settle();
+		Assert.Equal(ProfileRunState.Paused, State("elite"));
+
+		// Of paused ones only, it is the one that ran last.
+		_Programs.Start("Landing.exe");
+		Settle();
+		_Programs.End("Landing.exe");
+		Settle();
+		Assert.Null(_Runs.Running);
+		_Automation.StopByHandAsync().GetAwaiter().GetResult();
+		Assert.Equal(ProfileRunState.Stopped, State("elite"));
+
+		_Automation.Automatic();
+		_Programs.Start("Landing.exe");
+		_Programs.Focus("Elite.exe");
+		Settle();
+		_Programs.Focus("Landing.exe");
+		Settle();
+		_Runs.Log.Clear();
+		_Automation.StopAllByHandAsync().GetAwaiter().GetResult();
+		Assert.All(["black", "elite", "landing"], id => Assert.Equal(ProfileRunState.Stopped, State(id)));
+		Assert.Empty(_Runs.Paused);
+		Assert.Null(_Runs.Running);
+		Assert.DoesNotContain(_Runs.Log, static line => line.StartsWith("start", StringComparison.Ordinal));
+	}
+
+	/// <summary>Another program has its output. It goes on by itself when that is free, and the user is told once.</summary>
+	[Fact]
+	public void AProfileThatCannotHaveItsOutput_TriesAgain_WhileItsProgramIsInFront()
+	{
+		Add("elite", "Elite.exe");
+		Begin();
+		_Programs.Start("InTheBlack.exe");
+		Settle();
+		_Programs.Start("Elite.exe");
+		Settle();
+		_Runs.RefusedFor = "black";
+		_Runs.Log.Clear();
+
+		_Programs.Focus("InTheBlack.exe");
+		Settle();
+		Settle();
+		Assert.Equal(["pause elite", "refuse black"], _Runs.Log);
+		Assert.Equal((ProfileRunState.Blocked, "vJoy device 1 is in use."), (State("black"), _Automation.StatusOf("black").Reason));
+		Assert.Equal(ProfileRunState.Paused, State("elite"));
+		Assert.Equal("“black” can’t run: vJoy device 1 is in use.", Assert.Single(_Said));
+
+		_Clock.Advance(TimeSpan.FromSeconds(3));
+		Settle();
+		Settle();
+		Assert.Equal(["pause elite", "refuse black", "refuse black"], _Runs.Log);
+
+		// Not while something else is in front, but at once when it is back.
+		_Programs.Focus("explorer.exe");
+		Settle();
+		_Clock.Advance(TimeSpan.FromMinutes(1));
+		Settle();
+		Assert.Equal(3, _Runs.Log.Count);
+		Assert.Equal(ProfileRunState.Paused, State("black"));
+		_Programs.Focus("InTheBlack.exe");
+		Settle();
+		Assert.Equal(4, _Runs.Log.Count);
+
+		_Runs.RefusedFor = null;
+		_Clock.Advance(TimeSpan.FromSeconds(3));
+		Settle();
+		Assert.Equal(ProfileRunState.Running, State("black"));
+		Assert.Equal("go on black", _Runs.Log[^1]);
+		Assert.Single(_Said);
+	}
+
+	[Fact]
+	public void InFrontOfItsEditorOnly_AProfileWithoutItsOutput_IsNotTriedAgain()
+	{
+		Add("elite", "Elite.exe");
+		Begin();
+		_Programs.Start("InTheBlack.exe");
+		Settle();
+		_Programs.Start("Elite.exe");
+		Settle();
+		_Runs.RefusedFor = "black";
+		_Runs.Log.Clear();
+		_Programs.Focus("browser.exe");
+		_Automation.EditorFocus(new(), "black");
+		Settle();
+		_Clock.Advance(TimeSpan.FromMinutes(1));
+		Settle();
+		Assert.Equal(["pause elite", "refuse black"], _Runs.Log);
+
+		_Programs.Focus("InTheBlack.exe");
+		Settle();
+		Assert.Equal(["pause elite", "refuse black", "refuse black"], _Runs.Log);
+	}
+
+	[Fact]
+	public void AProfileThatCannotHaveItsOutput_IsNotStartedByHandEither_AndStaysPaused()
+	{
+		Add("elite", "Elite.exe");
+		Begin();
+		_Programs.Start("InTheBlack.exe");
+		Settle();
+		_Programs.Start("Elite.exe");
+		Settle();
+		_Runs.RefusedFor = "black";
+		_Automation.RunByHandAsync("black").GetAwaiter().GetResult();
+		Settle();
+		Assert.True(_Automation.IsAutomatic);
+		Assert.Equal(ProfileRunState.Paused, State("black"));
+		Assert.Equal(ProfileRunState.Running, State("elite"));
+		Assert.Single(_Said);
+	}
+
+	[Fact]
+	public void ALostState_IsTold()
+	{
+		Begin();
+		_Runs.Lose(_Profiles[0], "It is gone.");
+		Assert.Equal("It is gone.", Assert.Single(_Said));
 	}
 
 	[Fact]

@@ -33,8 +33,11 @@
 	.ss .axis-rest > select, .ss .axis-rest > .rest-label + * { grid-column: 2 / -1; }
 	.ss .axis-rest > .rest-label { justify-self: start; }
 	.ss .axis-rest > .live-axis > .live-track { grid-column: 2; }
-	/* "Normalized" is the only wide word of the five. */
-	.ss aside .stages:not(.parts) { grid-template-columns: repeat(5, minmax(max-content, 1fr)); }
+	/* Only "Normalized" is wider than the values. No column follows a value, or all would move whenever one gets a minus. */
+	.ss aside .stages:not(.parts) { grid-template-columns: minmax(0, 1fr) max-content repeat(3, minmax(0, 1fr)); gap: 6px; padding: 0 12px; }
+	.ss aside .stages:not(.parts) > div { padding-left: 0; }
+	/* Six of them need two lines. */
+	.ss aside .stages.split { grid-template-columns: repeat(3, minmax(0, 1fr)); row-gap: 0; }
 	.ss aside .four select { padding-inline: 2px 0; }
 }
 

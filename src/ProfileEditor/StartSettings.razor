@@ -10,7 +10,7 @@
 		<button class="b" id="pf-run" data-action="@(IsRunning ? "Stop profile" : "Start profile")" data-why="@WhyNotStart" title="@RunTip"
 		        disabled="@(CannotStart || _Toggling)" @onclick="ToggleRun">@(IsRunning ? "Stop" : "Start now")</button>
 	}
-	<span id="pf-state" class="@(StateText == "Running" ? "live" : "d")">@StateText</span>
+	<span id="pf-state" class="@(StateText == "Running" ? "live" : StartText.Color(Profile))" title="@StateMore">@StateText</span>
 	@if (Commands.Automation() is { IsAutomatic: false })
 	{
 		<button class="q" id="pf-automatic" data-action="Let programs start the profiles again" title="A profile that was started by hand runs until it is stopped. With this, programs start and stop the profiles again." @onclick="Commands.Automatic">Automatic</button>
@@ -104,8 +104,9 @@
 	private StoredProfile Profile => Commands.Profiles().FirstOrDefault(profile => ProfileIds.Comparer.Equals(profile.Id, Work.ProfileId))
 	                                 ?? new StoredProfile { Id = Work.ProfileId, Name = Work.Document.Name ?? Work.ProfileId, File = string.Empty };
 
-	private string StateText => StartText.State(Profile, Activation,
-		Commands.Profiles().FirstOrDefault(other => other.IsRunning && !ProfileIds.Comparer.Equals(other.Id, Work.ProfileId))?.Name);
+	private string StateText => StartText.State(Profile, Activation, Commands.Profiles());
+
+	private string? StateMore => StartText.More(Profile, Commands.Profiles(), ModeTree.Name(Work.Layers, LayerDto.MainId));
 
 	private ImmutableArray<ProfileOrder> Orders =>
 		[..(Commands.Automation()?.Orders ?? []).Where(order => (ProfileIds.Comparer.Equals(order.First, Work.ProfileId) || ProfileIds.Comparer.Equals(order.Second, Work.ProfileId))

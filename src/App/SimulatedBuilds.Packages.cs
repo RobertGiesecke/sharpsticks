@@ -221,7 +221,8 @@ internal sealed partial class SimulatedBuilds : IExtensionPackages, IPackageFeed
 		var state = _State with
 		{
 			Kinds = CustomKinds.FromSchemas(schemas),
-			Moved = [..loaded.Where((package, index) => !entries[index].IsGlobal && package.Version != entries[index].Package.Version)],
+			Moved = [..loaded.Where((package, index) => IsMoved(index))],
+			MovedFrom = [..entries.Where((_, index) => IsMoved(index)).Select(static entry => entry.Package)],
 			Replaced = [..(profile.Document.Packages ?? []).Where(package => package.Global && !IsHere(package) && _Global.Any(now => IsSame(now.Id, package.Id)))],
 			Loaded = _State.Loaded is { } version ? version with { Packages = [..loaded] } : null,
 			Built = _State.Built is { } built ? built with { Packages = [..loaded.Select(package => package.Follow && SourceOf(package.Id)?.Newest is { } newest ? package with { Version = newest } : package)] } : null,
@@ -257,6 +258,8 @@ internal sealed partial class SimulatedBuilds : IExtensionPackages, IPackageFeed
 				: isOutdated ? CustomBuildStatus.Ok
 				: null,
 		};
+
+		bool IsMoved(int index) => !entries[index].IsGlobal && loaded[index].Version != entries[index].Package.Version;
 	}
 
 	/// <summary>The profile with the newest versions of what it follows, as after a reload.</summary>

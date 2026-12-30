@@ -213,7 +213,7 @@ public sealed class ListenPlugsTests : IDisposable
 	[Fact]
 	public void ThePage_KeepsWhatItHeard_WhenTheDevicesChange()
 	{
-		using var client = new ListenClient(new HostConnection(), static () => PageFocus.Away);
+		using var client = new ListenClient(new HostConnection(), static () => PageFocus.Away, new ManualTimers());
 		Run(200);
 		_Left.Device.PressButton(1);
 		Run(100);

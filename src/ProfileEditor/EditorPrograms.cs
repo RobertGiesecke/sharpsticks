@@ -42,12 +42,20 @@ public partial class Editor
 			}
 
 			var isPlain = profile.Status is { State: ProfileRunState.Stopped, Program: null } or { State: ProfileRunState.Running, IsEditorOnly: false };
-			return isPlain ? null : StartText.State(profile, work.Activation, _Profiles?.FirstOrDefault(other => other.IsRunning && other.Id != profile.Id)?.Name);
+			return isPlain ? null : StartText.State(profile, work.Activation, _Profiles ?? []);
 		}
 	}
 
+	/// <summary>A shorter text for where <see cref="RunText"/> doesn't fit. Null if there is none.</summary>
+	private string? RunShort => RunText is { } text && StartText.State(OpenProfile!, _Work!.Activation, _Profiles ?? [], isShort: true) is var shorter && shorter != text ? shorter : null;
+
+	/// <summary>What the tooltip of <see cref="RunText"/> says besides.</summary>
+	private string? RunMore => OpenProfile is { } profile && _Work is { } work ? StartText.More(profile, _Profiles ?? [], ModeTree.Name(work.Layers, LayerDto.MainId)) : null;
+
 	private void ListenToPrograms(HostConnection host)
 	{
+		// The process of a paused profile didn't answer. It is said on every page, whichever profile that shows.
+		host.On("profile.ended", message => _Notices.Show(NoticeKind.Bad, message.GetProperty("text").GetString()!, $"ended.{message.GetProperty("profile").GetString()}"));
 		host.On("profile.activation", message =>
 		{
 			TakeStart(message);

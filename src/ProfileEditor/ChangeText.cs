@@ -62,11 +62,30 @@ public sealed record ChangeText(string Item, string Setting)
 		return $"{new RouteText(document).Source(control.Source).Full} → {modes}";
 	}
 
-	/// <summary>What a mode does when it starts or ends, in the words of its own pane: "release Fire, tap Landing gear".</summary>
-	private static string Steps(ProfileDocument document, ImmutableArray<MacroActionDto>? actions) =>
-		ModeSteps.Read(document, actions) is { IsEmpty: false } steps
-			? string.Join(", ", steps.Select(static step => step.Text.Length == 0 ? step.What : $"{char.ToLowerInvariant(step.Text[0])}{step.Text[1..]} {step.What}".TrimEnd()))
-			: "nothing";
+	/// <summary>What a mode does when it starts or ends, or a macro, in the words of its own pane: "release Fire", "tap Landing gear". Null if the path is about something else.</summary>
+	/// <param name="path">As in <see cref="ProfileChange.Path"/>.</param>
+	internal static ImmutableArray<string>? Steps(ProfileDocument document, ImmutableArray<string> path)
+	{
+		ImmutableArray<MacroActionDto>? actions;
+		switch (path)
+		{
+			case ["layers", var mode, "onActivated" or "onDeactivated"]:
+				var layer = ModeTree.Find(document.Layers ?? [], mode);
+				actions = path[2] == "onActivated" ? layer?.OnActivated : layer?.OnDeactivated;
+				break;
+			case ["routes", var id, "onPress" or "onRelease"]:
+				var macro = document.Routes.OrEmpty().FirstOrDefault(route => ProfileIds.Comparer.Equals(route.Id, id)) as MacroRouteDto;
+				actions = path[2] == "onPress" ? macro?.OnPress : macro?.OnRelease;
+				break;
+			default:
+				return null;
+		}
+
+		return [..ModeSteps.Read(document, actions).Select(static step => step.Text.Length == 0 ? step.What : $"{char.ToLowerInvariant(step.Text[0])}{step.Text[1..]} {step.What}".TrimEnd())];
+	}
+
+	/// <summary>Steps in one line.</summary>
+	internal static string Join(ImmutableArray<string> steps) => steps.IsEmpty ? "nothing" : string.Join(", ", steps);
 
 	/// <summary>What a mode blocks: routes by the name of their output, inputs by their own.</summary>
 	private static string Blocks(ProfileDocument document, ImmutableArray<BlockDto>? blocks)
@@ -263,21 +282,31 @@ public sealed record ChangeText(string Item, string Setting)
 	public static string Value(ProfileChange change) =>
 		change.IsOrder ? "another order" : OwnValue(change.Path, change.After) is { } own ? own : change.After is null ? change.Path.Length == 2 ? "removed" : "default" : Value(JsonNode.Parse(change.After));
 
+	/// <summary>Whether the other state only gives a name to an input or output that has none in this one, not even from the library.</summary>
+	private static bool IsNotNamed(ProfileDocument document, ImmutableArray<string> path, string other) => path switch
+	{
+		["devices", var alias, "axes" or "buttons", var control, .. var rest] when rest is [] or ["name"] => !IsRemoved(JsonNode.Parse(other))
+			&& (rest.Length > 0 || JsonNode.Parse(other) is JsonObject { Count: 1 } item && item.ContainsKey("name"))
+			&& string.IsNullOrEmpty(path[2] == "axes" ? document.Devices?.GetValueOrDefault(alias)?.Axes?.GetValueOrDefault(control)?.Name : document.Devices?.GetValueOrDefault(alias)?.Buttons?.GetValueOrDefault(control)?.Name),
+		["outputs", _, "axisNames" or "buttonNames", _] => true,
+		_ => false,
+	};
+
 	/// <summary>A value in one state of a profile. What it names is called by its name there, and not by its id.</summary>
 	/// <param name="path">As in <see cref="ProfileChange.Path"/>.</param>
 	/// <param name="json">Null if the setting isn't there, which leaves it at its default.</param>
-	public static string Value(ProfileDocument document, ImmutableArray<string> path, string? json)
+	/// <param name="other">What it is in the state that this one is compared with.</param>
+	public static string Value(ProfileDocument document, ImmutableArray<string> path, string? json, string? other = null)
 	{
 		// A list without ids is one value, which the profile itself can say better than its JSON.
-		if (path is ["layers", var mode, "onActivated" or "onDeactivated" or "blocks"])
+		if (path is ["layers", var mode, "blocks"])
 		{
-			var of = json is null ? null : ModeTree.Find(document.Layers ?? [], mode);
-			return path[2] switch
-			{
-				"blocks" => Blocks(document, of?.Blocks),
-				"onActivated" => Steps(document, of?.OnActivated),
-				_ => Steps(document, of?.OnDeactivated),
-			};
+			return Blocks(document, json is null ? null : ModeTree.Find(document.Layers ?? [], mode)?.Blocks);
+		}
+
+		if (Steps(document, path) is { } steps)
+		{
+			return json is null ? Join([]) : Join(steps);
 		}
 
 		if ((OwnValue(path, json) ?? Grouped(document, path)) is { } said)
@@ -287,7 +316,7 @@ public sealed record ChangeText(string Item, string Setting)
 
 		if (json is null)
 		{
-			return "default";
+			return other is not null && IsNotNamed(document, path, other) ? "not named" : "default";
 		}
 
 		var node = JsonNode.Parse(json);

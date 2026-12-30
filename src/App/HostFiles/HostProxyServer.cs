@@ -20,11 +20,16 @@ internal sealed class HostProxyServer
 {
 	private const int MaxFrames = 30;
 
-	private readonly Stream _Output;
+	/// <param name="Request">What is asked. Null for a step or a sweep.</param>
+	/// <param name="Part">The message with that.</param>
+	private readonly record struct Question(HostRequest? Request, byte[] Part);
+
+	private readonly RunnerFrameWriter _Output;
 	private readonly Func<CustomKinds> _Load;
 	private readonly Lock _Writing = new();
-	private readonly BlockingCollection<HostRequest> _Questions = [];
+	private readonly BlockingCollection<Question> _Questions = [];
 	private readonly Dictionary<long, SimulatedPart> _Instances = [];
+	private readonly PartAnswerWriter _Answers = new();
 
 	/// <summary>By the id of the question. Those that wait and the one that is worked on.</summary>
 	private readonly ConcurrentDictionary<long, CancellationTokenSource> _Open = [];
@@ -37,7 +42,7 @@ internal sealed class HostProxyServer
 
 	private HostProxyServer(Stream output, Func<CustomKinds> load)
 	{
-		(_Output, _Load) = (output, load);
+		(_Output, _Load) = (new(output), load);
 		_Log = new(text => Send(new() { Event = HostMessage.Log, Instance = _Running.Value, Text = text }));
 	}
 
@@ -46,15 +51,22 @@ internal sealed class HostProxyServer
 	/// <param name="load">Gives the custom types. Called with the first question, where an exception still becomes an answer.</param>
 	/// <param name="redirectConsole">Makes what the user's code writes go to the given writer.</param>
 	/// <returns>The exit code.</returns>
-	public static int Run(TextReader requests, Stream output, Func<CustomKinds> load, Action<TextWriter>? redirectConsole = null)
+	public static int Run(Stream requests, Stream output, Func<CustomKinds> load, Action<TextWriter>? redirectConsole = null)
 	{
 		var server = new HostProxyServer(output, load);
 		redirectConsole?.Invoke(server._Log);
 		// In the background: code that hangs mustn't keep the program alive when the app is gone.
 		new Thread(server.Work) { IsBackground = true, Name = "Custom code" }.Start();
-		while (requests.ReadLine() is { } line)
+		var frames = new RunnerFrameReader(requests);
+		while (frames.TryRead(out var kind, out var content))
 		{
-			var request = JsonSerializer.Deserialize(line, HostWireContext.Default.HostRequest)!;
+			if (kind == RunnerFrameKind.Part)
+			{
+				server._Questions.Add(new(null, content.ToArray()));
+				continue;
+			}
+
+			var request = JsonSerializer.Deserialize(content, HostWireContext.Default.HostRequest)!;
 			if (request.Type == HostRequest.Cancel)
 			{
 				if (server._Open.TryGetValue(request.Target, out var target))
@@ -66,7 +78,7 @@ internal sealed class HostProxyServer
 			}
 
 			server._Open[request.Id] = new();
-			server._Questions.Add(request);
+			server._Questions.Add(new(request, []));
 		}
 
 		server._Questions.CompleteAdding();
@@ -78,13 +90,33 @@ internal sealed class HostProxyServer
 		try
 		{
 			Send(new() { Event = HostMessage.Ready });
-			foreach (var request in _Questions.GetConsumingEnumerable())
+			foreach (var question in _Questions.GetConsumingEnumerable())
 			{
-				var answer = Answer(request, _Open[request.Id].Token);
-				_Log.EndLine();
-				_Running.Value = null;
-				_Open.TryRemove(request.Id, out _);
-				Send(answer with { Id = request.Id });
+				if (question.Request is { } request)
+				{
+					var cancellation = _Open[request.Id].Token;
+					var answer = Answer(request.Instance, kinds => Answer(request, kinds), cancellation);
+					_Open.TryRemove(request.Id, out _);
+					Send(answer! with { Id = request.Id });
+				}
+				else if (PartHeader.TryRead(question.Part, out var header))
+				{
+					var refused = Answer(header.Instance, _ =>
+					{
+						_Answers.Answer(question.Part, Instance(header.Instance));
+						return null;
+					}, CancellationToken.None);
+					if (refused is not null)
+					{
+						Send(refused with { Id = header.Question });
+						continue;
+					}
+
+					lock (_Writing)
+					{
+						_Output.Write(RunnerFrameKind.Part, _Answers.Written);
+					}
+				}
 			}
 		}
 		catch (Exception exception) when (exception is IOException or ObjectDisposedException)
@@ -95,21 +127,23 @@ internal sealed class HostProxyServer
 
 	private void Send(HostMessage message)
 	{
-		byte[] line = [..JsonSerializer.SerializeToUtf8Bytes(message, HostWireContext.Default.HostMessage), (byte)'\n'];
+		var content = JsonSerializer.SerializeToUtf8Bytes(message, HostWireContext.Default.HostMessage);
 		lock (_Writing)
 		{
-			_Output.Write(line);
-			_Output.Flush();
+			_Output.Write(RunnerFrameKind.Answer, content);
 		}
 	}
 
-	private HostMessage Answer(HostRequest request, CancellationToken cancellation)
+	/// <param name="instance">What the question is about. 0 for none.</param>
+	/// <param name="work">Runs the user's code. Gives null if the answer is somewhere else.</param>
+	/// <param name="cancellation">Nobody waits for the answer any more.</param>
+	private HostMessage? Answer(long instance, Func<CustomKinds, HostMessage?> work, CancellationToken cancellation)
 	{
-		_Running.Value = request.Instance == 0 ? null : request.Instance;
+		_Running.Value = instance == 0 ? null : instance;
 		try
 		{
 			cancellation.ThrowIfCancellationRequested();
-			return Answer(request, _Kinds ??= _Load(), cancellation);
+			return work(_Kinds ??= _Load());
 		}
 		catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
 		{
@@ -124,19 +158,24 @@ internal sealed class HostProxyServer
 		catch (Exception exception)
 		{
 			var failure = Describe(exception);
-			if (request.Instance != 0)
+			if (instance != 0)
 			{
 				// It may have stopped half-way, so nothing it says from now on would mean anything.
-				Remove(request.Instance);
+				Remove(instance);
 				_Log.EndLine();
-				Send(new() { Event = HostMessage.Died, Instance = request.Instance, Failure = failure });
+				Send(new() { Event = HostMessage.Died, Instance = instance, Failure = failure });
 			}
 
 			return new() { Failure = failure };
 		}
+		finally
+		{
+			_Log.EndLine();
+			_Running.Value = null;
+		}
 	}
 
-	private HostMessage Answer(HostRequest request, CustomKinds kinds, CancellationToken cancellation)
+	private HostMessage Answer(HostRequest request, CustomKinds kinds)
 	{
 		switch (request.Type)
 		{
@@ -158,23 +197,11 @@ internal sealed class HostProxyServer
 				Remove(request.Instance);
 				var opened = SimulatedPart.Open(Profile(request), kinds);
 				_Instances.Add(request.Instance, opened);
-				return new() { IsContinuous = opened.IsContinuous };
-			case HostRequest.Step:
-				var step = Instance(request).Step(new()
-				{
-					Value = request.Value, Run = request.Run, Settings = request.Settings ?? ImmutableSortedDictionary<string, double>.Empty,
-				}, request.ElapsedMs);
-				return new()
-				{
-					Output = step.Output, Blend = step.Blend, IsRunning = step.IsRunning, WaitMs = step.WaitMs,
-					Sent = step.Sent.IsDefaultOrEmpty ? null : MacroActionJson.ToElement(step.Sent),
-				};
-			case HostRequest.Sweep:
-				return new() { Outputs = ((SimulatedModifier)Instance(request)).Sweep(request.From, request.To, request.Points, cancellation) };
+				return new() { IsContinuous = opened.IsContinuous, Inputs = opened.Inputs };
 			case HostRequest.Set:
-				var changed = Instance(request);
+				var changed = Instance(request.Instance);
 				var state = changed.Set(Profile(request));
-				return new() { State = state, IsContinuous = changed.IsContinuous };
+				return new() { State = state, IsContinuous = changed.IsContinuous, Inputs = changed.Inputs };
 			case HostRequest.Close:
 				Remove(request.Instance);
 				return new();
@@ -183,8 +210,7 @@ internal sealed class HostProxyServer
 		}
 	}
 
-	private SimulatedPart Instance(HostRequest request) =>
-		_Instances.GetValueOrDefault(request.Instance) ?? throw new InvalidOperationException("It isn't open.");
+	private SimulatedPart Instance(long number) => _Instances.GetValueOrDefault(number) ?? throw new InvalidOperationException("It isn't open.");
 
 	private void Remove(long instance)
 	{

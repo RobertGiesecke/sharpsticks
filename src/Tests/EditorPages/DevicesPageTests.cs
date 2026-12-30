@@ -62,6 +62,15 @@ public sealed class DevicesPageTests
 	}
 
 	[Fact]
+	public async Task NamesOfAxesThatBeginTheSame_LeaveThatOut()
+	{
+		await using var page = await OpenAsync();
+		await SelectAsync(page, Right);
+
+		Assert.Equal(["Thumb horizontal", "Thumb vertical"], page.All(".dv-axis .cut").Select(static cut => cut.Text));
+	}
+
+	[Fact]
 	public async Task EachDevice_SaysWhetherItIsThere_AndHowItWasFound()
 	{
 		await using var page = await OpenAsync();

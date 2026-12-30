@@ -58,6 +58,39 @@ public partial class Editor
 	});
 
 	/// <summary>
+	/// The app was asked for a new branch and has not answered yet, or never did. It may have made the branch all the same, so
+	/// the same one is asked for with the same key.
+	/// </summary>
+	/// <param name="Source">The branch it comes from.</param>
+	/// <param name="Start">Null if it starts from a version.</param>
+	/// <param name="Document">With its edits.</param>
+	private sealed record AskedBranch(string Source, string Name, string? Version, ProfileDocument? Start, ProfileDocument? Document)
+	{
+		private readonly string _Key = Guid.NewGuid().ToString("n")[..12];
+
+		public void Write(Utf8JsonWriter json)
+		{
+			json.WriteString("key", _Key);
+			json.WriteString("name", Name);
+			if (Version is not null)
+			{
+				json.WriteString("version", Version);
+				return;
+			}
+
+			json.WritePropertyName("start");
+			json.WriteRawValue(SharedDevices.Text(Start!));
+			json.WritePropertyName("document");
+			json.WriteRawValue(SharedDevices.Text(Document!));
+		}
+	}
+
+	private AskedBranch? _AskedBranch;
+
+	/// <summary>Those that this page asks for itself, by the branch they come from.</summary>
+	private readonly Dictionary<string, AskedBranch> _AskedOff = new(ProfileIds.Comparer);
+
+	/// <summary>
 	/// A new branch starts from what is shown now, and this window shows it from then on. The one it comes from keeps its
 	/// changes, the ones that aren't applied too.
 	/// </summary>
@@ -67,24 +100,18 @@ public partial class Editor
 	{
 		await SaveDraftAsync();
 		var source = _Work!;
+		var start = from?.Version is null ? from?.Document ?? source.Document : null;
+		if (_AskedBranch is not { } asked || asked.Source != source.Key || asked.Name != name || asked.Version != from?.Version || !ReferenceEquals(asked.Start, start))
+		{
+			_AskedBranch = asked = new(source.Key, name, from?.Version, start, start);
+		}
+
 		var reply = await _Host!.AskAsync("branch.create", json =>
 		{
-			if (from?.Version is { } version)
-			{
-				WriteBranch(json, source);
-				json.WriteString("name", name);
-				json.WriteString("version", version);
-				return;
-			}
-
-			var start = SharedDevices.Text(from?.Document ?? source.Document);
 			WriteBranch(json, source);
-			json.WriteString("name", name);
-			json.WritePropertyName("start");
-			json.WriteRawValue(start);
-			json.WritePropertyName("document");
-			json.WriteRawValue(start);
+			asked.Write(json);
 		});
+		_AskedBranch = null;
 		_VersionStamp++;
 		TakeProfiles(reply);
 		await OpenBranchAsync(reply.GetProperty("branch").GetString()!);
@@ -338,20 +365,27 @@ public partial class Editor
 	private async Task BranchOffAsync(Workspace work, ProfileDocument start, BranchConflict conflict)
 	{
 		_IsBranching = true;
+		var hasChanged = false;
 		try
 		{
-			var sent = work.Document;
+			// What was edited since the first try is saved afterwards, as always.
+			var source = work.Key;
+			if (!_AskedOff.TryGetValue(source, out var asked) || !ReferenceEquals(asked.Start, start))
+			{
+				_AskedOff[source] = asked = new(source, $"From another window, {DateTime.Now.ToString("HH:mm", CultureInfo.InvariantCulture)}", null, start, work.Document);
+			}
+
 			var reply = await _Host!.AskAsync("branch.create", json =>
 			{
 				WriteBranch(json, work);
-				json.WriteString("name", $"From another window, {DateTime.Now.ToString("HH:mm", CultureInfo.InvariantCulture)}");
-				json.WritePropertyName("start");
-				json.WriteRawValue(SharedDevices.Text(start));
-				json.WritePropertyName("document");
-				json.WriteRawValue(SharedDevices.Text(sent));
+				asked.Write(json);
 			});
+			_AskedOff.Remove(source);
+			hasChanged = reply.GetProperty("existed").GetBoolean();
 			Move(work, () => work.BranchOff(reply.GetProperty("branch").GetString()!, start, conflict));
-			_Synced[work.Key] = new(sent, reply.GetProperty("serial").GetInt64());
+
+			// One that was there already may have been edited in another window since, so it is asked for below.
+			_Synced[work.Key] = new(asked.Document!, hasChanged ? 0 : reply.GetProperty("serial").GetInt64());
 			TakeProfiles(reply);
 		}
 		catch (Exception exception) when (IsWithoutAnswer(exception))
@@ -365,6 +399,11 @@ public partial class Editor
 		finally
 		{
 			_IsBranching = false;
+		}
+
+		if (hasChanged)
+		{
+			await RefetchAsync(work);
 		}
 
 		if (work == _Work)

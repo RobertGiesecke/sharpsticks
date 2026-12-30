@@ -19,7 +19,7 @@
 	protected override bool Update()
 	{
 		var before = (_Shown, _Text);
-		var control = Values?.Controls.Of(ControlsModel.DeviceGroup(Device), LiveControls.HatOrigin(Hat));
+		var control = Values?.Controls.Of(FollowedKey);
 		_Last = control?.Pushed ?? _Last;
 
 		// A push can be too short to be seen. Then the tick stays where it was for a moment.

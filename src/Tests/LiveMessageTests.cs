@@ -196,6 +196,37 @@ public sealed class LiveMessageTests
 		}
 	}
 
+	/// <summary>Each send costs the app the same, so what changes at the same moment goes out at once.</summary>
+	[Fact]
+	public void ControlsAfterRoutes_AreInTheSameMessage()
+	{
+		var writer = new LiveMessageWriter();
+		writer.BeginRoutes(_Layout, false, 5.0, 1);
+		writer.AddRoute(0, _Everything);
+		var length = writer.Written.Length;
+		writer.BeginControls(_Layout, false, 6.0, follows: true);
+		writer.AddGroup(1);
+		writer.AddControl(_Layout, 1, SampleOf(_Layout.Entries[1], 1));
+		var message = writer.Written.ToArray();
+
+		Assert.True(LiveRoutesReader.TryRead(_Layout, message, out var routes));
+		Assert.True(routes.MoveNext());
+		Assert.Equal((0, _Everything), (routes.Index, routes.Sample));
+		Assert.False(routes.MoveNext());
+		Assert.True(LiveControlsReader.TryRead(_Layout, routes.Rest, out var controls));
+		Assert.Equal((6.0, false, true), (controls.Milliseconds, controls.IsAvailable(0), controls.IsAvailable(1)));
+		Assert.True(controls.MoveNext());
+		Assert.Equal((1, SampleOf(_Layout.Entries[1], 1)), (controls.Index, controls.Sample));
+		Assert.False(controls.MoveNext());
+
+		Assert.True(LiveRoutesReader.TryRead(_Layout, message.AsSpan(0, length), out routes));
+		Assert.True(routes.Rest.IsEmpty);
+		// Only controls, and only of the same layout.
+		message[length + 1]++;
+		Assert.False(LiveRoutesReader.TryRead(_Layout, message, out _));
+		Assert.False(LiveRoutesReader.TryRead(_Layout, [..Routes(), ..Routes()], out _));
+	}
+
 	[Fact]
 	public void Mode_IsReadAsItWasWritten()
 	{

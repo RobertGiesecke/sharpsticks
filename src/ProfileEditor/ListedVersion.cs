@@ -45,14 +45,17 @@ public sealed record ListedVersion
 	/// <summary>What it is called if it has no name.</summary>
 	public string Kind => IsStart ? "Start of the branch" : IsAutomatic ? "Automatic" : "Applied";
 
+	/// <summary>What the lists call it: "Good one", or without a name by what it changed most: "Applied, 5 routes in Main".</summary>
+	public string Title => Name ?? (IsStart || About is null ? Kind : $"{Kind}, {About}");
+
 	/// <summary>Kept because the user, or something that the user did, gave it a name.</summary>
 	public bool IsSaved => IsAutomatic && Name is not null;
 
 	/// <summary>"Today, 14:05"</summary>
 	public string Time(DateTime now) => TimeText.When(Stored.SavedAt.LocalDateTime, now);
 
-	/// <summary>"Good one" or "Applied, Today, 14:02".</summary>
-	public string Label(DateTime now) => Name ?? $"{Kind}, {Time(now)}";
+	/// <summary>"Good one" or "Applied, 5 routes in Main, Today, 14:02".</summary>
+	public string Label(DateTime now) => Name ?? $"{Title}, {Time(now)}";
 }
 
 /// <summary>An entry of the field "Compare with".</summary>
@@ -81,7 +84,7 @@ public static class CompareChoices
 		new(string.Empty, common is null ? "Where it branched off" : $"Where it branched off, {common}"),
 		new(Now, "Now"),
 		..previous is null || selected is null ? [] : new[] { new CompareChoice(Previous, $"Previous version, {previous.Label(now)}") },
-		..versions.Where(version => version.Id != selected?.Id).Select(version => new CompareChoice(version.Id, $"{version.Name ?? version.Kind}, {version.Time(now)}")),
+		..versions.Where(version => version.Id != selected?.Id).Select(version => new CompareChoice(version.Id, $"{version.Title}, {version.Time(now)}")),
 	];
 
 	/// <summary>The choice that is made, which is the first one if the wanted one isn't offered.</summary>

@@ -1,9 +1,14 @@
-@* The right end of a line in the mode tree: "live" for the mode the running profile is in. *@
+@* The right end of a line in the mode tree: "live" for the mode the running profile is in, "paused" for the one that a paused profile comes back in. *@
 @* Without a run no mode is live. Its inputs can be read all the same, and then "hold" is lit while the button of that mode is pressed. *@
 @inherits LivePart
 @if (_IsLive && IsRunning)
 {
 	<span class="m live">live</span>
+}
+else if (IsPaused && !KeepNote)
+{
+	@* The inputs may move all the same, but this doesn't depend on them. *@
+	<span class="m d">paused</span>
 }
 else
 {
@@ -16,6 +21,9 @@ else
 	[Parameter, EditorRequired] public string LayerId { get; set; } = null!;
 
 	[Parameter] public bool IsRunning { get; set; }
+
+	/// <summary>The profile is paused, and comes back in this mode.</summary>
+	[Parameter] public bool IsPaused { get; set; }
 
 	/// <summary>A button holds the mode, which the note says.</summary>
 	[Parameter] public bool IsHeld { get; set; }

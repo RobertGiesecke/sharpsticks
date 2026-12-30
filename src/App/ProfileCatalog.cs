@@ -52,6 +52,11 @@ internal sealed record ProfileEntry(string Path, string Name, bool IsReadable, s
 	/// </summary>
 	public bool HasTwin { get; init; }
 
+	/// <summary>The same profile, also if its file has another name by now.</summary>
+	public bool IsSameAs(ProfileEntry? other) =>
+		other is not null && (string.Equals(Path, other.Path, StringComparison.OrdinalIgnoreCase)
+		                      || (Id is not null && string.Equals(Id, other.Id, StringComparison.OrdinalIgnoreCase)));
+
 	/// <summary>Null if it can be started.</summary>
 	public string? Obstacle => !IsReadable ? "can't be read" : HasTwin ? "same id as another file" : null;
 
@@ -71,8 +76,8 @@ internal sealed class ProfileCatalog(string folder)
 			? Path.GetFullPath(folder)
 			: Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "sharpsticks", "profiles");
 
-	/// <summary>By path, as each file was read last.</summary>
-	private readonly ConcurrentDictionary<string, ProfileEntry?> _Known = new(StringComparer.OrdinalIgnoreCase);
+	/// <summary>By path, as each file was read last. Every request looks a profile up more than once, and to parse them all each time takes longer than the rest of it.</summary>
+	private readonly ConcurrentDictionary<string, (string Text, ProfileEntry? Entry)> _Known = new(StringComparer.OrdinalIgnoreCase);
 
 	public string Folder => folder;
 
@@ -108,13 +113,21 @@ internal sealed class ProfileCatalog(string folder)
 	{
 		try
 		{
-			return _Known[path] = Entry(path, SafeRead.Text(path));
+			var text = SafeRead.Text(path);
+			if (_Known.TryGetValue(path, out var last) && last.Text == text && (last.Entry is null || last.Entry.Path == path))
+			{
+				return last.Entry;
+			}
+
+			var entry = Entry(path, text);
+			_Known[path] = (text, entry);
+			return entry;
 		}
 		catch (IOException exception) when (SafeRead.IsInUse(exception) && _Known.TryGetValue(path, out var known))
 		{
 			// A save can take longer than the reading waits, on a PC that is busy with a game. A profile that seems gone
 			// would be stopped, or lose its live values.
-			return known;
+			return known.Entry;
 		}
 		catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
 		{

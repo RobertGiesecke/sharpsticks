@@ -180,7 +180,7 @@
 
 			if (page.Hear is not null && !page.Hears.IsEmpty)
 			{
-				_Client = new(values.Host, () => ModeDom.FocusOf(Js, "picker-text"));
+				_Client = new(values.Host, () => ModeDom.FocusOf(Js, "picker-text"), Clock);
 				_Client.Changed += Listen;
 				_Client.Start(page.Hears);
 			}

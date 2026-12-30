@@ -240,12 +240,21 @@ internal sealed class FakeBrowser : BrowserObject, IJSInProcessRuntime
 	/// <summary>How often the page has asked for the file of a picture. It gets none.</summary>
 	public int PicturesAsked => _Pictures.Asked;
 
+	/// <summary>The script has uploaded a picture that was chosen, dropped or pasted.</summary>
+	public void GivePicture(string file) => _Pictures.Give(file);
+
 	/// <summary>The script of the pictures. It only says how much room they have, and has none of their files.</summary>
 	private sealed class PicturesScript : BrowserObject
 	{
 		private DotNetObjectReference<PicturesPane>? _Pane;
 
 		public int Asked { get; private set; }
+
+		public void Give(string file)
+		{
+			using var result = JsonDocument.Parse($$"""{ "file": "{{file}}", "width": 800, "height": 600 }""");
+			_Pane!.Value.OnPicture(result.RootElement.Clone());
+		}
 
 		protected override object? Call(string name, object?[] args)
 		{

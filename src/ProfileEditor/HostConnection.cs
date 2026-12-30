@@ -22,6 +22,9 @@ public sealed class HostConnection(Func<Uri, CancellationToken, Task<WebSocket>>
 	private WebSocket? _Socket;
 	private readonly CancellationTokenSource _Stop = new();
 	private readonly Dictionary<long, TaskCompletionSource<JsonElement>> _Pending = new();
+
+	/// <summary>Those that wait for a binary answer. An error is a text there too.</summary>
+	private readonly Dictionary<long, TaskCompletionSource<byte[]>> _PendingParts = new();
 	private readonly Dictionary<string, List<Action<JsonElement>>> _Listeners = new();
 	private long _NextId;
 
@@ -146,13 +149,23 @@ public sealed class HostConnection(Func<Uri, CancellationToken, Task<WebSocket>>
 	public Task<JsonElement> AskAsync(string type, Action<Utf8JsonWriter>? write = null) =>
 		IsLost ? Task.FromException<JsonElement>(new HostException(ClosedCode, LostText)) : SendAsync(type, write);
 
-	private async Task<JsonElement> SendAsync(string type, Action<Utf8JsonWriter>? write)
+	/// <summary>Asks for a step or a sweep of something open, see <see cref="PartMessageKind"/>.</summary>
+	/// <param name="write">Gives the message for the number of the question.</param>
+	/// <returns>The answer.</returns>
+	/// <exception cref="HostException">The host answered with an error, or it can't be reached.</exception>
+	public Task<byte[]> AskPartAsync(Func<uint, byte[]> write)
 	{
-		if (_Socket is not { } socket)
+		if (IsLost)
 		{
-			throw new HostException(ClosedCode, LostText);
+			return Task.FromException<byte[]>(new HostException(ClosedCode, LostText));
 		}
 
+		var id = (uint)++_NextId;
+		return SendAsync(id, write(id), WebSocketMessageType.Binary, _PendingParts);
+	}
+
+	private Task<JsonElement> SendAsync(string type, Action<Utf8JsonWriter>? write)
+	{
 		var id = ++_NextId;
 		var buffer = new ArrayBufferWriter<byte>();
 		using (var json = new Utf8JsonWriter(buffer))
@@ -164,16 +177,26 @@ public sealed class HostConnection(Func<Uri, CancellationToken, Task<WebSocket>>
 			json.WriteEndObject();
 		}
 
-		var reply = new TaskCompletionSource<JsonElement>();
-		_Pending[id] = reply;
+		return SendAsync(id, buffer.WrittenMemory, WebSocketMessageType.Text, _Pending);
+	}
+
+	private async Task<T> SendAsync<T>(long id, ReadOnlyMemory<byte> message, WebSocketMessageType type, Dictionary<long, TaskCompletionSource<T>> pending)
+	{
+		if (_Socket is not { } socket)
+		{
+			throw new HostException(ClosedCode, LostText);
+		}
+
+		var reply = new TaskCompletionSource<T>();
+		pending[id] = reply;
 		try
 		{
-			await socket.SendAsync(buffer.WrittenMemory, WebSocketMessageType.Text, true, _Stop.Token);
+			await socket.SendAsync(message, type, true, _Stop.Token);
 		}
 		catch (Exception exception) when (exception is WebSocketException or InvalidOperationException && !_Stop.IsCancellationRequested)
 		{
 			// It has just closed, which the receiving side finds out by itself.
-			_Pending.Remove(id);
+			pending.Remove(id);
 			throw new HostException(ClosedCode, LostText);
 		}
 
@@ -203,13 +226,20 @@ public sealed class HostConnection(Func<Uri, CancellationToken, Task<WebSocket>>
 
 				if (result.MessageType == WebSocketMessageType.Binary)
 				{
-					LiveReceived?.Invoke(message.GetBuffer().AsSpan(0, (int)message.Length));
+					Take(message.GetBuffer().AsSpan(0, (int)message.Length));
 					continue;
 				}
 
 				using var document = JsonDocument.Parse(message.GetBuffer().AsMemory(0, (int)message.Length));
 				var root = document.RootElement;
-				if (!root.TryGetProperty("id", out var idElement) || !_Pending.Remove(idElement.GetInt64(), out var pending))
+				long? id = root.TryGetProperty("id", out var idElement) ? idElement.GetInt64() : null;
+				if (id is { } refused && _PendingParts.Remove(refused, out var part))
+				{
+					part.SetException(ErrorIn(root));
+					continue;
+				}
+
+				if (id is not { } answered || !_Pending.Remove(answered, out var pending))
 				{
 					if (root.TryGetProperty("type", out var type) && _Listeners.TryGetValue(type.GetString() ?? string.Empty, out var listeners))
 					{
@@ -225,8 +255,7 @@ public sealed class HostConnection(Func<Uri, CancellationToken, Task<WebSocket>>
 
 				if (root.GetProperty("type").GetString() == "error")
 				{
-					pending.SetException(new HostException(
-						root.GetProperty("code").GetString()!, root.GetProperty("message").GetString()!, root.Clone()));
+					pending.SetException(ErrorIn(root));
 				}
 				else
 				{
@@ -241,16 +270,37 @@ public sealed class HostConnection(Func<Uri, CancellationToken, Task<WebSocket>>
 		// The state first: who gets no answer may ask again at once.
 		var isNew = _Again is not null && !IsLost && !_Stop.IsCancellationRequested;
 		IsLost |= isNew;
-		var waiting = _Pending.Values.ToArray();
-		_Pending.Clear();
-		foreach (var pending in waiting)
-		{
-			pending.TrySetException(new HostException(ClosedCode, LostText));
-		}
+		Lose(_Pending);
+		Lose(_PendingParts);
 
 		if (isNew)
 		{
 			_ = ReconnectAsync();
+		}
+	}
+
+	private void Take(ReadOnlySpan<byte> message)
+	{
+		if (!PartHeader.TryRead(message, out var header))
+		{
+			LiveReceived?.Invoke(message);
+		}
+		else if (_PendingParts.Remove(header.Question, out var pending))
+		{
+			pending.SetResult(message.ToArray());
+		}
+	}
+
+	private static HostException ErrorIn(JsonElement reply) =>
+		new(reply.GetProperty("code").GetString()!, reply.GetProperty("message").GetString()!, reply.Clone());
+
+	private static void Lose<T>(Dictionary<long, TaskCompletionSource<T>> pending)
+	{
+		var waiting = pending.Values.ToArray();
+		pending.Clear();
+		foreach (var reply in waiting)
+		{
+			reply.TrySetException(new HostException(ClosedCode, LostText));
 		}
 	}
 

@@ -69,6 +69,10 @@ internal sealed class LiveText(Action<string> add)
 		}
 
 		add(Encoding.UTF8.GetString(buffer.WrittenSpan));
+		if (kind == LiveMessageKind.Routes && LiveRoutesReader.TryRead(layout, message, out var both) && !both.Rest.IsEmpty)
+		{
+			Add(both.Rest);
+		}
 	}
 
 	private static void Write(Utf8JsonWriter json, LiveLayout layout, LiveRoutesReader routes)

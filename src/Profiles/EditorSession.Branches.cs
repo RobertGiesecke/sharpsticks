@@ -92,14 +92,18 @@ public sealed partial class EditorSession
 		_ => null,
 	};
 
-	/// <remarks>It starts with a <c>version</c>, or with a state that the page has: <c>start</c> and, with its edits, <c>document</c>.</remarks>
+	/// <remarks>
+	/// It starts with a <c>version</c>, or with a state that the page has: <c>start</c> and, with its edits, <c>document</c>. A
+	/// page that got no answer asks again with the same <c>key</c>, and is told of the branch that was made then.
+	/// </remarks>
 	private string CreateBranch(JsonElement root, long? id)
 	{
 		var profileId = ProfileId(root);
 		var name = BranchName(root);
+		var branch = NewBranchId(root);
 		if (root.TryGetProperty("version", out _))
 		{
-			return CreateBranchFromVersion(root, id, profileId, name);
+			return CreateBranchFromVersion(root, id, profileId, name, branch);
 		}
 
 		var start = Document(root, "start", profileId);
@@ -112,11 +116,19 @@ public sealed partial class EditorSession
 				return Error(id, "profile.unknown", $"There is no profile '{profileId}'.");
 			}
 
-			return Created(id, profileId, store.CreateBranch(profileId, source.Branch, name, ProfileJson.Write(source.WithoutOwn(start)) + "\n"), document);
+			return HasBranch(profileId, branch) ? Created(id, profileId, branch!, document, isRepeat: true)
+				: Created(id, profileId, store.CreateBranch(profileId, source.Branch, name, ProfileJson.Write(source.WithoutOwn(start)) + "\n", branch), document);
 		}
 	}
 
-	private string CreateBranchFromVersion(JsonElement root, long? id, string profileId, string name)
+	private bool HasBranch(string profileId, string? branch) => branch is not null && store.Branches(profileId).Find(branch) is not null;
+
+	/// <returns>Null if the page has sent no key. Then the store thinks of an id.</returns>
+	private static string? NewBranchId(JsonElement root) => !root.TryGetProperty("key", out _) ? null
+		: Text(root, "key") is { Length: 12 } key && key.All(char.IsAsciiHexDigitLower) ? $"b-{key}"
+		: throw Invalid("The key of a new branch has 12 hexadecimal digits.");
+
+	private string CreateBranchFromVersion(JsonElement root, long? id, string profileId, string name, string? branch)
 	{
 		// The name becomes part of a path, so nothing but the names the host makes itself gets through.
 		if (Text(root, "version") is not { } text || StoredVersion.Parse(text) is not { } version)
@@ -147,25 +159,37 @@ public sealed partial class EditorSession
 				restored = EditorMemory.Keep(restored, ReadDraft(store, shown)?.Document ?? shown.Read());
 			}
 
-			return Created(id, profileId, store.CreateBranch(profileId, version, name), ProfileJson.Write(restored) == ProfileJson.Write(before) ? null : restored);
+			var isRepeat = HasBranch(profileId, branch);
+			return Created(id, profileId, isRepeat ? branch! : store.CreateBranch(profileId, version, name, branch),
+				ProfileJson.Write(restored) == ProfileJson.Write(before) ? null : restored, isRepeat);
 		}
 	}
 
 	/// <param name="draft">The edits on it. Null if there are none.</param>
-	private string Created(long? id, string profileId, string branch, ProfileDocument? draft)
+	/// <param name="isRepeat">
+	/// It was made before, and the answer didn't arrive. It may have been edited since, which <c>existed</c> says. If it has
+	/// nothing but its start, the app ended before it had kept the edits.
+	/// </param>
+	private string Created(long? id, string profileId, string branch, ProfileDocument? draft, bool isRepeat = false)
 	{
 		var state = StateOf(store, profileId, branch)!;
 		RememberGiven(state);
-		if (draft is not null)
+		var existed = isRepeat && (ReadDraft(store, state) is not null || store.Branches(profileId).Find(branch) is var known && known!.State != known.From);
+		if (draft is not null && !existed)
 		{
 			KeepDraft(state, draft, DateTime.UtcNow, HashOf(state.Text));
 		}
 
-		var serial = Sessions.Count(state.Key);
-		TellList(Sessions, store, this, []);
+		var serial = existed ? Sessions.Serial(state.Key) : Sessions.Count(state.Key);
+		if (!existed)
+		{
+			TellList(Sessions, store, this, []);
+		}
+
 		return Reply(id, json =>
 		{
 			json.WriteString("branch", branch);
+			json.WriteBoolean("existed", existed);
 			json.WriteNumber("serial", serial);
 			WriteProfiles(json);
 		});

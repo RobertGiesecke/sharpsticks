@@ -29,13 +29,13 @@
 		}
 		else
 		{
-			@foreach (var group in Groups)
+			@if (Rows.IsEmpty)
+			{
+				<p class="d pf-none" id="ext-none">None. An extension adds modifiers, macro actions and inputs of your own or from somebody else.</p>
+			}
+			@foreach (var group in Groups.Where(static group => !group.Rows.IsEmpty))
 			{
 				<div class="d small ext-kind">@group.Title</div>
-				@if (group.Rows.IsEmpty)
-				{
-					<p class="d ext-empty" id="@group.EmptyId">@group.Empty</p>
-				}
 				@foreach (var row in group.Rows)
 				{
 					@Line(row)
@@ -65,11 +65,11 @@
 	private bool IsKnown => List is { Rows: not null, IsUnavailable: false };
 	private bool IsBusy => List?.Doing is not null;
 
-	private (string Title, string EmptyId, string Empty, ImmutableArray<Extension> Rows)[] Groups =>
+	private (string Title, ImmutableArray<Extension> Rows)[] Groups =>
 	[
-		("In this profile", "ext-none", "None. An extension adds modifiers, macro actions and inputs of your own or from somebody else.", [..(List?.Rows).OrEmpty().Where(static row => !row.IsGlobal)]),
-		("For all profiles", "ext-none-global", "None.", [..(List?.Rows).OrEmpty().Where(static row => row.IsGlobal)]),
-		("On this PC, not used here", "ext-none-other", "Nothing else is on this PC.", (List?.Others).OrEmpty()),
+		("In this profile", [..(List?.Rows).OrEmpty().Where(static row => !row.IsGlobal)]),
+		("For all profiles", [..(List?.Rows).OrEmpty().Where(static row => row.IsGlobal)]),
+		("On this PC, not used here", (List?.Others).OrEmpty()),
 	];
 
 	/// <summary>In the order they are shown.</summary>

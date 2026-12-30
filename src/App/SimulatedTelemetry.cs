@@ -197,18 +197,15 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 					}
 				}
 
-				if (hasChanged)
-				{
-					send(writer.Written);
-				}
-
+				var (hasMoved, length) = (false, writer.Written.Length);
 				if (controls)
 				{
-					WriteControls(writer, layout, simulation, missing, time, isFull, sentControls, out var hasMoved);
-					if (hasMoved)
-					{
-						send(writer.Written);
-					}
+					WriteControls(writer, layout, simulation, missing, time, isFull, sentControls, hasChanged, out hasMoved);
+				}
+
+				if (hasMoved || hasChanged)
+				{
+					send(hasMoved ? writer.Written : writer.Written[..length]);
 				}
 
 				isFull = false;
@@ -265,10 +262,10 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 	private static double? Rounded(double? value) => value is { } number ? Math.Round(number, 5) : null;
 
 	private static void WriteControls(LiveMessageWriter writer, LiveLayout layout, Simulation simulation, ImmutableHashSet<string>? missing, TimeSpan time, bool isFull, int[] sent,
-		out bool hasMoved)
+		bool followsRoutes, out bool hasMoved)
 	{
 		hasMoved = false;
-		writer.BeginControls(layout, isFull, time.TotalMilliseconds);
+		writer.BeginControls(layout, isFull, time.TotalMilliseconds, followsRoutes);
 		for (var group = 0; group < layout.GroupCount; group++)
 		{
 			if (group >= layout.Devices.Length || missing?.Contains(layout.Devices[group].Id) != true)

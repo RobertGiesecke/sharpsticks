@@ -54,6 +54,22 @@ public sealed class ExtensionPageTests
 		return [..page.All("#search-list .row").Select(static row => row.Text)];
 	}
 
+	private static async Task<string[]> GroupsAsync(string extensions, ProfileDocument profile)
+	{
+		await using var page = await EditorPage.OpenAsync(new EditorHost(string.Empty, extensions, [profile]));
+		await page.ClickAsync("#tab-profile");
+		await page.UntilAsync(() => page.Has("#pf-extensions [data-extension]") || page.Has("#ext-none") && page.Text("#ext-none") != "Looking for extensions…");
+		return [..page.All("#pf-extensions .ext-kind, #ext-none").Select(static line => line.Text)];
+	}
+
+	[Fact]
+	public async Task OnlyGroupsWithExtensions_AreListed()
+	{
+		Assert.Equal(["In this profile", "For all profiles", "On this PC, not used here"], await GroupsAsync(Extensions, _Profile));
+		Assert.Equal(["For all profiles", "On this PC, not used here"], await GroupsAsync(Extensions, Change("Second")));
+		Assert.Equal(["None. An extension adds modifiers, macro actions and inputs of your own or from somebody else."], await GroupsAsync(string.Empty, Change("Second")));
+	}
+
 	[Fact]
 	public async Task TheVersion_IsAList_ThatSaysWhatIsUsed()
 	{

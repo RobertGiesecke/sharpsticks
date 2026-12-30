@@ -35,7 +35,7 @@ public sealed class DeviceFileTests : IDisposable
 
 	public DeviceFileTests()
 	{
-		_Store = new(new(_Folder), () => _Running) { Starts = () => _Starts };
+		_Store = new(new(_Folder), () => _Running) { Starts = _ => _Starts };
 		File.WriteAllText(Path.Combine(_Folder, FileName), Devices);
 		_Store.Create("One", Profile("one", "One"));
 		_Store.Create("Two", Profile("two", "Two", device: "pedals"));
@@ -303,6 +303,25 @@ public sealed class DeviceFileTests : IDisposable
 		_Running = null;
 		_First.Save(FileName, 4, Renamed("Stopped"));
 		Assert.False(HasDevicesPending("one"));
+	}
+
+	/// <summary>The start of another profile is no start of this one.</summary>
+	[Fact]
+	public void APausedProfile_IsToldThatItsDevicesAreNewer_Too()
+	{
+		ProfileEntry[] paused = [];
+		var starts = new Dictionary<string, int>();
+		var store = new ProfileStore(new(_Folder), () => _Running) { Paused = () => [..paused], Starts = path => starts.GetValueOrDefault(path) };
+		(_Running, starts[store.Find("one")!.Path]) = (store.Find("one"), 1);
+		Assert.False(store.RunsWithOlderDevices("one"));
+
+		paused = [store.Find("one")!];
+		(_Running, starts[store.Find("two")!.Path]) = (store.Find("two"), 1);
+		File.WriteAllText(Path.Combine(_Folder, FileName), Devices.Replace("Desk stick", "Renamed"));
+		Assert.True(store.RunsWithOlderDevices("one"));
+
+		starts[paused[0].Path] = 2;
+		Assert.False(store.RunsWithOlderDevices("one"));
 	}
 
 	// ---- A profile that differs in single things ----

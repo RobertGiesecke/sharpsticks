@@ -1,0 +1,21 @@
+@* Where an absolute from relative route wants the value of the game to be: for the live input, or for the simulated one. *@
+@inherits LivePart
+@{
+	var (raw, normalized) = Sample is { IsLive: true } live ? (live.Raw ?? double.NaN, live.Normalized ?? double.NaN) : (Raw, Normalized);
+}
+<div class="stages parts" id="relative-parts" title="Where the input says the value should be. How the outputs are pushed to get there depends on time, which only the running profile has.">
+	<div><div class="d small">Raw</div><div class="m">@DetailsText.Live(raw)</div></div>
+	<div><div class="d small">Normalized</div><div class="m">@DetailsText.Live(normalized)</div></div>
+	<div class="wide"><div class="d small">Goes to</div><div class="m live" id="relative-target">@DetailsText.Live(Target(normalized))</div></div>
+</div>
+
+@code {
+	/// <summary>Where the simulated input is, from -1 to 1.</summary>
+	[Parameter, EditorRequired] public double Raw { get; set; }
+
+	/// <summary>What the route makes of the simulated input. NaN if that isn't known.</summary>
+	[Parameter, EditorRequired] public double Normalized { get; set; }
+
+	/// <summary>Where the value should be for an input.</summary>
+	[Parameter, EditorRequired] public Func<double, double> Target { get; set; } = null!;
+}

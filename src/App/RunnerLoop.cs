@@ -42,6 +42,7 @@ internal static class RunnerLoop
 					profile.TakeOver(handover);
 				}
 
+				OfferMode(profile, host);
 				host.OfferTelemetry(profile.ReportTo);
 				host.OfferTuning(profile.IsTunable ? profile.TryTune : null);
 				host.Report(new(RunnerStatus.Running));
@@ -59,7 +60,13 @@ internal static class RunnerLoop
 					// One that runs for real goes on as it is: its outputs must not let go because of a mistake in a file.
 					while (true)
 					{
-						var (next, isRelease) = RunUntilNext(profile, build, host, keepsRunning: !isWatch, stop.Token);
+						var (next, isRelease, outputs) = RunUntilNext(profile, build, host, keepsRunning: !isWatch, stop.Token);
+						if (outputs is not null)
+						{
+							MoveOutputs(profile, outputs, host);
+							continue;
+						}
+
 						if (isRelease)
 						{
 							// Another process of this profile takes the outputs as they are. Keys and mouse buttons are released
@@ -92,6 +99,7 @@ internal static class RunnerLoop
 							next.TakeOverFrom(profile);
 						}
 
+						OfferMode(next, host);
 						host.OfferTelemetry(next.ReportTo);
 						host.OfferTuning(next.IsTunable ? next.TryTune : null);
 						var old = profile;
@@ -107,6 +115,11 @@ internal static class RunnerLoop
 				keptOutputs?.Invoke()?.Dispose();
 			}
 		}
+		catch (OutputDeviceInUseException exception)
+		{
+			host.Report(new(RunnerStatus.OutputsTaken, exception.Message) { TakenDevice = exception.DeviceId });
+			return 1;
+		}
 		// Everything ends up here on purpose: the message is all that the user gets to see.
 		catch (Exception exception)
 		{
@@ -118,9 +131,60 @@ internal static class RunnerLoop
 		return 0;
 	}
 
+	private static void OfferMode<TInputDevice, TOutputDevice>(ProfileRuntime<TInputDevice, TOutputDevice> profile, IRunnerHost host)
+		where TInputDevice : JoystickDevice
+		where TOutputDevice : OutputDevice => host.OfferMode(() => profile.ChosenMode);
+
+	/// <summary>
+	/// Another profile runs or has run: this one gives some of its outputs up, or takes them back. It is paused all the
+	/// time, and runs again afterwards, so that it hears of its end, a new file, and when to go on.
+	/// </summary>
+	private static void MoveOutputs<TInputDevice, TOutputDevice>(ProfileRuntime<TInputDevice, TOutputDevice> profile, OutputsRequest request, IRunnerHost host)
+		where TInputDevice : JoystickDevice
+		where TOutputDevice : OutputDevice
+	{
+		if (!request.IsBack)
+		{
+			// The loop may have ended before it saw that it is to pause.
+			profile.PauseNow();
+			profile.ReleaseOutputs(request.DeviceIds);
+			host.Report(new(RunnerStatus.Yielded, RunnerMessage.ToText(profile.CaptureHandover())));
+			return;
+		}
+
+		try
+		{
+			if (host.GoesOnWith(request))
+			{
+				profile.ReclaimOutputsAndResume(request.DeviceIds);
+			}
+			else
+			{
+				profile.ReclaimOutputs(request.DeviceIds);
+			}
+		}
+		// Usually another program has one of them. The message is all that the user gets to see. If it fails later than that, it ends.
+		catch (Exception exception) when (profile.IsPaused)
+		{
+			host.Report(new(RunnerStatus.RegainFailed, exception.Message) { TakenDevice = (exception as OutputDeviceInUseException)?.DeviceId });
+			return;
+		}
+
+		host.OutputsAreBack(request);
+		host.Report(new(RunnerStatus.Regained));
+	}
+
+	/// <summary>Why the profile stopped running.</summary>
+	/// <param name="Next">Its next state, which takes over.</param>
+	/// <param name="IsRelease">Its outputs are wanted by another process of the same profile.</param>
+	/// <param name="Outputs">Some of them are wanted by another profile, or are free again.</param>
+	/// <remarks>Without any of them, the host said stop.</remarks>
+	private readonly record struct NextStep<TInputDevice, TOutputDevice>(ProfileRuntime<TInputDevice, TOutputDevice>? Next, bool IsRelease = false, OutputsRequest? Outputs = null)
+		where TInputDevice : JoystickDevice
+		where TOutputDevice : OutputDevice;
+
 	/// <summary>Runs the profile until its next state is ready to take over. Opening the devices takes a moment, in which the old one goes on.</summary>
-	/// <returns>Without a next one, the host said stop, or wants the outputs for another process.</returns>
-	private static (ProfileRuntime<TInputDevice, TOutputDevice>? Next, bool IsRelease) RunUntilNext<TInputDevice, TOutputDevice>(
+	private static NextStep<TInputDevice, TOutputDevice> RunUntilNext<TInputDevice, TOutputDevice>(
 		ProfileRuntime<TInputDevice, TOutputDevice> profile, Func<ProfileRuntime<TInputDevice, TOutputDevice>> build, IRunnerHost host,
 		bool keepsRunning, CancellationToken stop)
 		where TInputDevice : JoystickDevice
@@ -145,7 +209,7 @@ internal static class RunnerLoop
 		return next;
 	}
 
-	private static async Task<(ProfileRuntime<TInputDevice, TOutputDevice>? Next, bool IsRelease)> BuildNextAsync<TInputDevice, TOutputDevice>(
+	private static async Task<NextStep<TInputDevice, TOutputDevice>> BuildNextAsync<TInputDevice, TOutputDevice>(
 		Func<ProfileRuntime<TInputDevice, TOutputDevice>> build, IRunnerHost host, bool keepsRunning, CancellationToken stop)
 		where TInputDevice : JoystickDevice
 		where TOutputDevice : OutputDevice
@@ -159,13 +223,18 @@ internal static class RunnerLoop
 					await host.ReloadAskedAsync(stop).ConfigureAwait(false);
 					if (keepsRunning && host.TakeRelease())
 					{
-						return (null, true);
+						return new(null, IsRelease: true);
+					}
+
+					if (keepsRunning && host.TakeOutputsRequest() is { } outputs)
+					{
+						return new(null, Outputs: outputs);
 					}
 				} while (!host.TakeReload());
 			}
 			catch (OperationCanceledException)
 			{
-				return (null, false);
+				return new(null);
 			}
 
 			try
@@ -178,7 +247,7 @@ internal static class RunnerLoop
 					next = build();
 				}
 
-				return (next, false);
+				return new(next);
 			}
 			// Like the first build: the message is all that the user gets to see.
 			catch (Exception exception) when (keepsRunning)

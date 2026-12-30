@@ -207,7 +207,10 @@ public sealed record PictureLabels
 	}
 
 	/// <summary>What a line of a label needs. As pz-label has it in pictures.css: letters of 11 pixels, and what is around them.</summary>
-	public static double WidthFor(string text) => Math.Ceiling(TextWidth.Of(text, 11.0)) + 12.0;
+	public static double WidthFor(string text) => Math.Ceiling(TextWidth.Of(text, TextSize)) + 12.0;
+
+	/// <summary>The size of the text in a label, in pixels.</summary>
+	public const double TextSize = 11.0;
 
 	/// <summary>The symbol before the text of a line, as part-sign has it in pictures.css.</summary>
 	public const double SignWidth = 16.0;

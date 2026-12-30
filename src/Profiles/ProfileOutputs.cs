@@ -18,10 +18,18 @@ public sealed class ProfileOutputs<TOutputDevice> : IDisposable
 	internal KeptOutputDevices<TOutputDevice> Devices { get; }
 	internal HeldInputSynthesizer? HeldInputs { get; }
 
-	/// <summary>Releases every key and mouse button that is still held, and closes the devices.</summary>
+	/// <summary>
+	/// Releases every key and mouse button that is still held, and closes the devices. Buttons on them are released before, but not on
+	/// those that another process has taken over. Axes stay: a throttle would drop if they didn't.
+	/// </summary>
 	public void Dispose()
 	{
 		HeldInputs?.ReleaseAll();
+		foreach (var device in Devices.Devices)
+		{
+			device.ReleaseButtons();
+		}
+
 		Devices.Dispose();
 	}
 }

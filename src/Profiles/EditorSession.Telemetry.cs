@@ -16,6 +16,12 @@ public sealed partial class EditorSession
 			return null;
 		}
 
+		if (_IsOldPage)
+		{
+			SayUpdatedSoon();
+			return Error(id, "hello.protocol", Updated);
+		}
+
 		if (Services.Telemetry is not { } telemetry || Push is not { } push || PushLive is not { } pushLive)
 		{
 			return Error(id, "telemetry.unavailable", "Live values need a profile started from the SharpSticks icon.");

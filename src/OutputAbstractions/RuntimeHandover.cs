@@ -22,6 +22,12 @@ public sealed record RuntimeHandover
 	/// <summary>It was paused, and so held nothing.</summary>
 	public bool IsPaused { get; init; }
 
+	/// <summary>
+	/// Somebody else may have had the output devices since. So nothing on them counts as known: <see cref="IHandoverRuntime.TakeOver"/>
+	/// writes everything there once, also what the runtime doesn't use.
+	/// </summary>
+	public bool OutputsWereShared { get; init; }
+
 	/// <summary>The buttons of output devices that are down.</summary>
 	public ImmutableArray<HeldOutputButton> HeldButtons { get; init; } = [];
 }

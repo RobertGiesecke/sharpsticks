@@ -11,6 +11,9 @@ public sealed record ChangedSetting(string Name, string? Before, string After)
 	/// <summary>The setting is a line of its own that the item got (true) or lost (false), such as a block of a mode. <see cref="After"/> is empty then.</summary>
 	public bool? IsAdded { get; init; }
 
+	/// <summary>Steps at the start and at the end that are the same in both. <see cref="Before"/> and <see cref="After"/> leave them out.</summary>
+	public (bool Start, bool End) Same { get; init; }
+
 	/// <summary>
 	/// The value here, for a setting of another branch that was also changed here. <see cref="Before"/> is then what both
 	/// started with. Null for all others.
@@ -80,7 +83,10 @@ public static class VersionChanges
 	public static bool IsSame(ProfileDocument one, ProfileDocument other) => ProfileDiff.Compare(one, other).IsEmpty;
 
 	/// <summary>Which items are different, without the words for them.</summary>
-	public static HashSet<(string Part, string Id)> Keys(ProfileDocument before, ProfileDocument after) => [..ProfileDiff.Compare(before, after).Select(KeyOf)];
+	public static HashSet<(string Part, string Id)> Keys(ProfileDocument before, ProfileDocument after) => Keys(ProfileDiff.Compare(before, after));
+
+	/// <inheritdoc cref="Keys(ProfileDocument,ProfileDocument)"/>
+	public static HashSet<(string Part, string Id)> Keys(ImmutableArray<ProfileChange> changes) => [..changes.Select(KeyOf)];
 
 	/// <summary>What makes an item of a profile look like it was in another state, together with what it needs.</summary>
 	public static ImmutableArray<ProfileChange> TakeBack(ProfileDocument now, ProfileDocument then, ChangedItem item)
@@ -183,7 +189,7 @@ public static class VersionChanges
 			return new(ChangeText.TabOrder, null, "changed");
 		}
 
-		var (was, now) = (ChangeText.Value(before, change.Path, change.Before), ChangeText.Value(after, change.Path, change.After));
+		var (was, now) = (ChangeText.Value(before, change.Path, change.Before, change.After), ChangeText.Value(after, change.Path, change.After, change.Before));
 
 		// Changed here too, and to something else. Where the other side only has what both started with, taking it over undoes the change here, which the two values say.
 		if (origin is not null && ProfileDiff.Value(origin, change.Path) is var start && start != change.Before && start != change.After
@@ -192,7 +198,32 @@ public static class VersionChanges
 			return new(name, first, now) { Here = was };
 		}
 
+		if (ChangeText.Steps(before, change.Path) is { } old && ChangeText.Steps(after, change.Path) is { } steps && was != now)
+		{
+			return Steps(name, old, steps);
+		}
+
 		return was == now ? new(name, null, "changed") : new(name, was, now);
+	}
+
+	/// <summary>Of two lists of steps, only what is different: "… + press F9 key, release F9 key".</summary>
+	private static ChangedSetting Steps(string name, ImmutableArray<string> before, ImmutableArray<string> after)
+	{
+		var (start, end) = (0, 0);
+		var shorter = Math.Min(before.Length, after.Length);
+		while (start < shorter && before[start] == after[start])
+		{
+			start++;
+		}
+
+		while (end < shorter - start && before[^(end + 1)] == after[^(end + 1)])
+		{
+			end++;
+		}
+
+		var (was, now) = (ChangeText.Join(before[start..^end]), ChangeText.Join(after[start..^end]));
+		return start + end == 0 ? new(name, was, now)
+			: new(name, before.Length == start + end ? null : was, after.Length == start + end ? string.Empty : before.Length == start + end ? $"+ {now}" : now) { Same = (start > 0, end > 0) };
 	}
 
 	private static CardSubject? SubjectOf(Workspace work, string part, string id)

@@ -1,5 +1,3 @@
-using System.Text.Json;
-
 namespace SharpSticks.Profiles;
 
 /// <summary>A modifier, made once and kept.</summary>
@@ -55,7 +53,7 @@ public sealed class SimulatedModifier : SimulatedPart
 	{
 		if (!ModifierSimulator.IsValid(from, to, points))
 		{
-			throw new ArgumentOutOfRangeException(nameof(points), $"A sweep goes from -1 to 1 in 2 to {ModifierSimulator.MaxPoints} points.");
+			throw new ArgumentOutOfRangeException(nameof(points), ModifierSimulator.RangeText);
 		}
 
 		var probe = Listener;
@@ -86,9 +84,6 @@ public sealed class SimulatedModifier : SimulatedPart
 
 		return values.MoveToImmutable();
 	}
-
-	private protected override JsonElement SettingsIn(RouteDto route, LoadedProfile prepared) =>
-		JsonSerializer.SerializeToElement(((AxisRouteDto)route).Modifier!, ProfileJsonContext.Default.ModifierDto);
 
 	private protected override (IConfigurableRoute Route, object? Probe) Listen(IConfigurableRoute route, LoadedProfile prepared, SimulatedSink sink)
 	{

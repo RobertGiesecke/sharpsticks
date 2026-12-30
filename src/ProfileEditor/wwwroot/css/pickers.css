@@ -26,8 +26,8 @@
 .ss .pick-step > .q { padding: 0; }
 .ss .pick-step .pick-grip { color: var(--dim); cursor: grab; touch-action: none; }
 .ss .pick-step .pick-grip:disabled { cursor: default; }
-.ss aside .macro-again { display: flex; align-items: center; gap: 8px; padding: 8px 12px 0; }
-.ss aside .macro-again select { flex: 1; min-width: 0; }
+.ss aside .macro-again { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 8px 12px 0; }
+.ss aside .macro-again select { flex: 1 1 auto; width: auto; min-width: 0; }
 .ss aside .pick-zone { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 146px; gap: 6px; }
 .ss .pick-zone-out { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; }
 .ss .pick-zone-out > .b { flex: 1; min-width: 0; }

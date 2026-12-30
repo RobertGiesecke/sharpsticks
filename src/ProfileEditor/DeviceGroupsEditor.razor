@@ -1,6 +1,7 @@
 @* "Grouped inputs" in the details of a device: the controls that it reports as several inputs. One of them is open at a time. *@
 @using Microsoft.JSInterop
 @inject IJSRuntime Js
+@inject TimeProvider Clock
 @implements IDisposable
 @if (Device is not { } device)
 {
@@ -319,7 +320,7 @@
 		}
 
 		// The app hears the device wherever the focus is. No key or mouse button is an answer.
-		_Client = new(values.Host, static () => PageFocus.Page);
+		_Client = new(values.Host, static () => PageFocus.Page, Clock);
 		_Asking.Restart();
 		_Client.Changed += OnHeard;
 		_Client.Start([..PickerGroups.Hears(isAxis: true), ..PickerGroups.Hears(isAxis: false)]);
@@ -348,7 +349,7 @@
 		}
 
 		_IsDeciding = true;
-		await Task.Delay(GroupAsking.DecideAfter);
+		await Task.Delay(GroupAsking.DecideAfter, Clock);
 		_IsDeciding = false;
 		if (_Client is not { } client || _Asked is not (_, var id) || Device is not { } device)
 		{

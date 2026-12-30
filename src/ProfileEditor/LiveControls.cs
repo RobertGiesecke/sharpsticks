@@ -77,10 +77,14 @@ public sealed class LiveControls(TimeProvider clock)
 
 	public IEnumerable<string> DeviceIds => _Devices.Keys;
 
-	public LiveControl? Of(string group, string origin) => _ByKey.GetValueOrDefault(LiveControl.KeyOf(group, origin));
+	public LiveControl? Of(string group, string origin) => Of(LiveControl.KeyOf(group, origin));
+
+	/// <summary>The same for a part that has the key already, so that it makes no other one with each message.</summary>
+	/// <param name="key"><see cref="LiveControl.Key"/></param>
+	internal LiveControl? Of(string? key) => key is null ? null : _ByKey.GetValueOrDefault(key);
 
 	/// <summary>The position of an axis from -1 to 1. Null if it isn't known.</summary>
-	public double? Of(DeviceAxisSourceDto axis) => Of(ControlsModel.DeviceGroup(axis.Device), ControlsModel.Label(axis.Axis))?.Value;
+	public double? Of(DeviceAxisSourceDto axis) => _Devices.GetValueOrDefault(axis.Device)?.Axes.GetValueOrDefault(axis.Axis)?.Value;
 
 	/// <summary>See <see cref="LiveControl.SeenAtRest"/>. Also for an axis that only a route has read so far.</summary>
 	/// <param name="key"><see cref="KeyOf"/></param>

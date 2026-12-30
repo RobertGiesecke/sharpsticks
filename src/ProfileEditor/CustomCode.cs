@@ -234,6 +234,9 @@ public sealed class CustomCode(HostConnection host, Workspace work, Func<Task> f
 		}));
 	}
 
+	/// <summary>The inputs of what is open, by its number. A message names one by its place in here.</summary>
+	private readonly Dictionary<long, ImmutableArray<string>> _Inputs = [];
+
 	private OpenedModifier Opened(JsonElement reply)
 	{
 		var opened = new OpenedModifier
@@ -242,6 +245,7 @@ public sealed class CustomCode(HostConnection host, Workspace work, Func<Task> f
 			IsContinuous = reply.GetProperty("continuous").GetBoolean(),
 			HasFailed = reply.GetProperty("failed").GetBoolean(),
 		};
+		_Inputs[opened.Instance] = [..reply.GetProperty("inputs").EnumerateArray().Select(static name => name.GetString()!)];
 		if (!opened.HasFailed && _Stopped.RemoveAll(stopped => stopped.Instance == opened.Instance) > 0)
 		{
 			CheckAgain();
@@ -265,44 +269,26 @@ public sealed class CustomCode(HostConnection host, Workspace work, Func<Task> f
 	/// <param name="elapsedMs">Since the last one.</param>
 	/// <returns>Its output. NaN if that is no number.</returns>
 	/// <exception cref="HostException">Its code threw, hangs or crashed.</exception>
-	public async Task<double> StepAsync(long instance, double input, IReadOnlyDictionary<string, double> settings, double elapsedMs)
-	{
-		var reply = await host.AskAsync("modifier.step", json =>
-		{
-			json.WriteNumber("instance", instance);
-			json.WriteNumber("elapsedMs", elapsedMs);
-			json.WriteStartObject("inputs");
-			json.WriteNumber("value", input);
-			json.WriteStartObject("settings");
-			foreach (var (name, value) in settings)
-			{
-				json.WriteNumber(name, value);
-			}
+	public async Task<double> StepAsync(long instance, double input, IReadOnlyDictionary<string, double> settings, double elapsedMs) =>
+		Finite((await StepAsync(SimulatedKind.Modifier, instance, new() { Value = input, Settings = settings.ToImmutableSortedDictionary() }, elapsedMs)).Output);
 
-			json.WriteEndObject();
-			json.WriteEndObject();
-		});
-		return Finite(reply.GetProperty("output"));
+	private async Task<SimulatedStep> StepAsync(SimulatedKind kind, long instance, SimulatedInputs inputs, double elapsedMs)
+	{
+		var names = _Inputs.GetValueOrDefault(instance, []);
+		return PartMessage.ReadStepped(await host.AskPartAsync(question => PartMessage.Step(new(PartMessageKind.Step, kind, (uint)instance, question), inputs, elapsedMs, names)));
 	}
 
 	/// <summary>What it makes of each input from <paramref name="from"/> to 1 right now. Changes nothing in it.</summary>
 	/// <exception cref="HostException">Its code threw, hangs or crashed.</exception>
 	public async Task<ImmutableArray<double>> SweepAsync(long instance, double from, int points)
 	{
-		var reply = await host.AskAsync("modifier.sweep", json =>
-		{
-			json.WriteNumber("instance", instance);
-			json.WriteStartObject("sweep");
-			json.WriteNumber("from", from);
-			json.WriteNumber("to", 1);
-			json.WriteNumber("points", points);
-			json.WriteEndObject();
-		});
-		return [..reply.GetProperty("outputs").EnumerateArray().Select(Finite)];
+		var answer = await host.AskPartAsync(question => PartMessage.Sweep(new(PartMessageKind.Sweep, SimulatedKind.Modifier, (uint)instance, question), from, 1, points));
+		return [..PartMessage.ReadSwept(answer).Select(Finite)];
 	}
 
 	public async Task CloseAsync(long instance)
 	{
+		_Inputs.Remove(instance);
 		try
 		{
 			await host.AskAsync("modifier.close", json => json.WriteNumber("instance", instance));
@@ -313,7 +299,7 @@ public sealed class CustomCode(HostConnection host, Workspace work, Func<Task> f
 		}
 	}
 
-	private static double Finite(JsonElement value) => value.ValueKind == JsonValueKind.Number ? value.GetDouble() : double.NaN;
+	private static double Finite(double value) => double.IsFinite(value) ? value : double.NaN;
 
 	// ---- A computed input or a step that the host keeps ------------------------------------------
 
@@ -357,24 +343,8 @@ public sealed class CustomCode(HostConnection host, Workspace work, Func<Task> f
 	/// <param name="elapsedMs">Since the last one.</param>
 	/// <returns>What it gives. NaN if that is no number.</returns>
 	/// <exception cref="HostException">Its code threw, hangs or crashed.</exception>
-	public async Task<double> StepSourceAsync(long instance, IReadOnlyDictionary<string, double> settings, double elapsedMs)
-	{
-		var reply = await host.AskAsync("source.step", json =>
-		{
-			json.WriteNumber("instance", instance);
-			json.WriteNumber("elapsedMs", elapsedMs);
-			json.WriteStartObject("inputs");
-			json.WriteStartObject("settings");
-			foreach (var (name, value) in settings)
-			{
-				json.WriteNumber(name, value);
-			}
-
-			json.WriteEndObject();
-			json.WriteEndObject();
-		});
-		return Finite(reply.GetProperty("output"));
-	}
+	public async Task<double> StepSourceAsync(long instance, IReadOnlyDictionary<string, double> settings, double elapsedMs) =>
+		Finite((await StepAsync(SimulatedKind.Source, instance, new() { Settings = settings.ToImmutableSortedDictionary() }, elapsedMs)).Output);
 
 	/// <summary>One frame of a step of a macro. Nothing of what it sends reaches the PC.</summary>
 	/// <param name="instance">From <see cref="OpenActionAsync"/>.</param>
@@ -383,32 +353,15 @@ public sealed class CustomCode(HostConnection host, Workspace work, Func<Task> f
 	/// <exception cref="HostException">Its code threw, hangs or crashed.</exception>
 	public async Task<ActionFrame> StepActionAsync(long instance, bool run, double elapsedMs)
 	{
-		var reply = await host.AskAsync("action.step", json =>
-		{
-			json.WriteNumber("instance", instance);
-			json.WriteNumber("elapsedMs", elapsedMs);
-			if (run)
-			{
-				json.WriteBoolean("run", true);
-			}
-		});
-		ImmutableArray<MacroActionDto> sent = [];
-		try
-		{
-			sent = MacroActionJson.Parse(reply.GetProperty("sent"));
-		}
-		catch (JsonException)
-		{
-			// A newer app can send something this page has no words for.
-		}
-
-		return new(reply.GetProperty("running").GetBoolean(), reply.TryGetProperty("waitMs", out var wait) && wait.ValueKind == JsonValueKind.Number ? wait.GetDouble() : null, sent);
+		var step = await StepAsync(SimulatedKind.Action, instance, new() { Run = run }, elapsedMs);
+		return new(step.IsRunning, step.WaitMs, step.Sent);
 	}
 
 	/// <summary>Closes a computed input or a step.</summary>
 	/// <param name="isSource">A computed input. Otherwise a step.</param>
 	public async Task ClosePartAsync(long instance, bool isSource)
 	{
+		_Inputs.Remove(instance);
 		try
 		{
 			await host.AskAsync(isSource ? "source.close" : "action.close", json => json.WriteNumber("instance", instance));

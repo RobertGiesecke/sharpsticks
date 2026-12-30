@@ -31,10 +31,11 @@
 .ss aside .four { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; padding: 8px 12px; align-items: end; }
 .ss aside .settings { align-items: end; }
 .ss aside .two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.ss aside .setting-pair { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; align-items: end; }
 .ss aside .route-kind { display: grid; grid-template-columns: 52px 1fr; gap: 6px 8px; padding: 8px 12px 0; align-items: center; }
 .ss aside .names.long { --room: (100% - 98px); grid-template-columns: 62px minmax(min(var(--n1) * 1px, var(--room) / 2), 1fr) minmax(min(var(--n2) * 1px, var(--room) / 2), max-content) auto; }
 .ss aside .route-kind:has(+ .names.long) { grid-template-columns: 62px 1fr; }
-.ss aside .merge-tip { align-self: center; }
+.ss aside .merge-tip { grid-column: 1 / -1; }
 .ss aside .stages.parts { grid-template-columns: repeat(4, minmax(0, 1fr)); border-top: 0; }
 .ss aside .stages.parts .wide { grid-column: span 2; }
 .ss aside .stage-head .stage-move { flex: 1 1 80px; min-width: 60px; accent-color: var(--live); }
@@ -62,6 +63,8 @@
 .ss aside .lever input, .ss aside .simulate input { width: 100%; accent-color: var(--live); }
 .ss aside .stages { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); flex: none; }
 .ss aside .stages > div { padding: 5px 0 5px 12px; }
+.ss aside .stages.split { grid-template-columns: minmax(0, 1fr) max-content repeat(4, minmax(0, 1fr)); gap: 0 8px; padding: 0 12px; }
+.ss aside .stages.split > div { padding-left: 0; }
 /* The help of a custom type keeps the empty lines between its paragraphs. */
 .ss aside .note { margin: 0; padding: 8px 12px; white-space: pre-line; }
 .ss aside .zones { padding: 4px 12px 12px; display: flex; flex-direction: column; gap: 8px; }

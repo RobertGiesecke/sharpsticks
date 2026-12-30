@@ -142,6 +142,23 @@ public sealed class SearchPageTests
 		Assert.NotEqual(theme, page.One("#theme")["data-theme"]);
 	}
 
+	/// <summary>A script can't write its setup as JSON by itself, so nothing speaks of an exported file.</summary>
+	[Fact]
+	public async Task TheImport_IsCalledTheSameInTheSearch()
+	{
+		await using var page = await OpenAsync();
+
+		await SearchAsync(page, "Import a script", "Actions");
+		await page.PressAsync("Enter");
+		Assert.Equal(("Import a script or a profile…", "picker-input"), (page.One("#profile-picker [role=dialog]")["aria-label"], page.FocusedId));
+		Assert.Equal("Type the path of a C# script, or choose a file", page.One("#picker-input")["placeholder"]);
+		Assert.DoesNotContain("export", page.Text("#profile-picker"), StringComparison.OrdinalIgnoreCase);
+
+		await page.PressAsync("Escape");
+		await page.ClickAsync("#profile");
+		Assert.Contains(page.All("#picker-list .row"), static row => row.Text.Contains("Import…", StringComparison.Ordinal) && row.Text.Contains("a C# script or a profile (JSON)", StringComparison.Ordinal));
+	}
+
 	[Theory]
 	[InlineData("Test mode", "Modes", "#mode-tree .row.on .nm")]
 	[InlineData("My curve", "Curves", "#curve-select")]

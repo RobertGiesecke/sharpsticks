@@ -5,9 +5,9 @@
 <div class="row rt-row @(View.IsOwn ? null : "inh") @(Selected ? "on" : null) @(View.Spark is null && View.Shape.Length == 0 ? "no-shape" : null) @(HasShortNote ? "short-note" : null)" style="@(HasShortNote ? $"--note:{NoteRoom}px" : null)" role="row" aria-rowindex="@Number" aria-selected="@(Selected ? "true" : "false")" data-route="@View.Route.Id" data-menu-of="route"
      @onclick="args => ControlCards.IsForBrowser(args) ? Task.CompletedTask : OnPick.InvokeAsync(View)" @ondblclick="() => OnOpen.InvokeAsync(View)">
 	<LiveBar Class="rt-bar" Route="@(View.LacksInput ? null : View.Route)" IsButton="LiveMark.Of(View.Route)" Hat="@(LiveMark.Of(View.Route) ? View.InputEnd.Points : null)"/>
-	<span class="nm @(View.NoteEnd is null ? null : "rt-struck")" role="gridcell"><ControlLink End="View.InputEnd" Text="@View.Input" Hits="InputHits" KeptEnd="InputKeptEnd" IsTabStop="Selected" IsInRow="true"/> <CardText Class="d small" Of="@(View.Device.Length == 0 ? null : CardSubject.OfDevice(View.InputEnd))">@View.Device</CardText></span>
+	<span class="nm @(View.NoteEnd is null ? null : "rt-struck")" role="gridcell"><ControlLink End="View.InputEnd" Text="@View.Input" Hits="InputHits" Cut="InputCut" IsTabStop="Selected" IsInRow="true"/> <CardText Class="d small" Of="@(View.Device.Length == 0 ? null : CardSubject.OfDevice(View.InputEnd))">@View.Device</CardText></span>
 	<span class="d" aria-hidden="true">→</span>
-	<span class="nm @(View.IsBlocked ? "bad" : View.LacksOutput ? "d" : null)" role="gridcell" title="@(View.OutputEnd?.Links.Any() == true ? null : View.Output)"><ControlLink End="View.OutputEnd" Text="@View.OutputName" Hits="OutputHits" KeptEnd="OutputKeptEnd" IsTabStop="Selected" IsInRow="true"/>@if (View.OutputMore is { } more)
+	<span class="nm @(View.IsBlocked ? "bad" : View.LacksOutput ? "d" : null)" role="gridcell" title="@(View.OutputEnd?.Links.Any() == true ? null : View.Output)"><ControlLink End="View.OutputEnd" Text="@View.OutputName" Hits="OutputHits" Cut="OutputCut" IsTabStop="Selected" IsInRow="true"/>@if (View.OutputMore is { } more)
 		{
 			<span class="rt-more" title="@View.OutputAlso">@more</span>
 		}
@@ -42,8 +42,8 @@
 	private RouteRowView? _View;
 	private int[] _InputHits = [];
 	private int[] _OutputHits = [];
-	private int? _InputKeptEnd;
-	private int? _OutputKeptEnd;
+	private NameCut? _InputCut;
+	private NameCut? _OutputCut;
 	private bool _Selected;
 	private int? _Number;
 	private bool _Changed;
@@ -62,11 +62,11 @@
 	[Parameter] public int[] InputHits { get; set; } = [];
 	[Parameter] public int[] OutputHits { get; set; } = [];
 
-	/// <summary>Where the end of the input's name begins that stays when it is cut, see <see cref="TextWidth.KeptEnd"/>.</summary>
-	[Parameter] public int? InputKeptEnd { get; set; }
+	/// <summary>How the name of the input is cut where it doesn't fit. Null for at its end.</summary>
+	[Parameter] public NameCut? InputCut { get; set; }
 
 	/// <summary>The same for the output.</summary>
-	[Parameter] public int? OutputKeptEnd { get; set; }
+	[Parameter] public NameCut? OutputCut { get; set; }
 	[Parameter] public bool Selected { get; set; }
 
 	/// <summary>Whether the list scrolls to the row when it becomes the selected one. Not if it only came back into the page by scrolling.</summary>
@@ -79,10 +79,10 @@
 
 	protected override void OnParametersSet()
 	{
-		_Changed |= !ReferenceEquals(_View, View) || _Selected != Selected || _Number != Number || _InputKeptEnd != InputKeptEnd || _OutputKeptEnd != OutputKeptEnd
+		_Changed |= !ReferenceEquals(_View, View) || _Selected != Selected || _Number != Number || _InputCut != InputCut || _OutputCut != OutputCut
 			|| !_InputHits.AsSpan().SequenceEqual(InputHits) || !_OutputHits.AsSpan().SequenceEqual(OutputHits);
 		_Reveal |= Reveals && Selected && !_Selected;
-		(_View, _Selected, _Number, _InputHits, _OutputHits, _InputKeptEnd, _OutputKeptEnd) = (View, Selected, Number, InputHits, OutputHits, InputKeptEnd, OutputKeptEnd);
+		(_View, _Selected, _Number, _InputHits, _OutputHits, _InputCut, _OutputCut) = (View, Selected, Number, InputHits, OutputHits, InputCut, OutputCut);
 	}
 
 	private static CardSubject? Mode(string? id) => id is null ? null : new CardSubject.Mode(id);

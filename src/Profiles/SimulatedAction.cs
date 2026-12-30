@@ -1,5 +1,4 @@
 using System.Collections.Frozen;
-using System.Text.Json;
 
 namespace SharpSticks.Profiles;
 
@@ -75,9 +74,6 @@ public sealed class SimulatedAction : SimulatedPart
 		_IsTriggered = isDown;
 		Controls.SetButton(Trigger.Device, Trigger.Button, isDown);
 	}
-
-	private protected override JsonElement SettingsIn(RouteDto route, LoadedProfile prepared) =>
-		JsonSerializer.SerializeToElement(((MacroRouteDto)route).OnPress!.Value[0], ProfileJsonContext.Default.MacroActionDto);
 
 	private protected override (IConfigurableRoute Route, object? Probe) Listen(IConfigurableRoute route, LoadedProfile prepared, SimulatedSink sink)
 	{

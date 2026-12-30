@@ -32,13 +32,6 @@
 /* Without a use there is no arrow either. */
 .ss .row.ctl > .ctl-arrow { grid-row: 1; grid-column: 4; }
 .ss .row.ctl:has(> .ctl-arrow:empty) > .nm:nth-child(3) { grid-row: 1; grid-column: 3 / 5; }
-/* The beginning of a name whose last word tells it from another one: it gives way first, down to a letter or two. */
-.ss .ctl-begin { display: inline-block; vertical-align: top; max-width: max(2.5ch, 100% - var(--end)); overflow: hidden; text-overflow: ellipsis; white-space: pre; }
-/* The line of a link or of a blocked input doesn't go into it by itself. */
-.ss .link:is(:hover, :focus-visible) .ctl-begin { text-decoration: underline; text-underline-offset: 2px; }
-.ss .rt-struck .ctl-begin { text-decoration: line-through; }
-/* Room for the edge of a slanted letter. */
-.ss .rt-row.inh .ctl-begin { padding-right: 2px; margin-right: -2px; }
 .ss .ctl-bar { height: 6px; background: var(--rest); border: 1px solid var(--rest-line); }
 /* The controls of a device that is not connected: there, as the profile has them, and they report nothing. */
 .ss .row.ctl.gone > :not(.right) { opacity: .55; }
@@ -47,8 +40,5 @@
    number is worse than none. The name is cut last. */
 .ss .with-hw { display: inline-flex; flex-wrap: wrap; align-items: baseline; column-gap: 8px; max-width: 100%; min-width: 0; height: 18px; line-height: 18px; overflow: hidden; vertical-align: top; }
 .ss .with-hw > .nm { flex: 0 1 auto; min-width: 0; max-width: 100%; }
-/* Its width is that of its text, which only the browser knows exactly: so the beginning shrinks, instead of being as wide as the end leaves it. */
-.ss .with-hw > .nm:has(> .ctl-begin) { display: flex; white-space: pre; }
-.ss .with-hw > .nm > .ctl-begin { flex: 0 1 auto; min-width: 2.5ch; max-width: none; }
 .ss .with-hw > .hw { flex: none; white-space: nowrap; }
 .ss .nm > .hw { margin-left: 8px; }
