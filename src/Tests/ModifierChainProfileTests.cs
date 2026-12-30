@@ -202,13 +202,13 @@ public sealed class ModifierChainProfileTests
 	public void AComparison_NamesTheStep()
 	{
 		var stick = Ref("c");
-		Assert.Equal(["Step 2: exponent: 2 → 3"], Changed(Chain(stick, Soft), Chain(stick, Soft.Replace("2", "3"))));
+		Assert.Equal(["Step 2, exponent: 2 → 3"], Changed(Chain(stick, Soft), Chain(stick, Soft.Replace("2", "3"))));
 		// As for a blend that is no step.
-		Assert.Equal(["Step 2: max: 0.5 → 0.3", "Step 2: factor low: default → 0.1"], Changed(Chain(stick, Blend), Chain(stick, Blend.Replace("0.5", "0.3").Replace("] }", "], \"factorLow\": 0.1 }"))));
-		Assert.Equal(["Step 1: factors: changed"], Changed(Chain(Blend, stick), Chain(Blend.Replace("\"z\"", "\"y\""), stick)));
+		Assert.Equal(["Step 2, precision, max: 0.5 → 0.3", "Step 2, share at rest: 0 → 0.1"], Changed(Chain(stick, Blend), Chain(stick, Blend.Replace("0.5", "0.3").Replace("] }", "], \"factorLow\": 0.1 }"))));
+		Assert.Equal(["Step 1, lever: Right stick · Z → Right stick · Y"], Changed(Chain(Blend, stick), Chain(Blend.Replace("\"z\"", "\"y\""), stick)));
 		// Another modifier has no words of its own there.
 		Assert.Equal(["Step 2: exponent 2 → Stick"], Changed(Chain(Half, Soft), Chain(Half, stick)));
-		Assert.Equal(["Step 1: step 2: max: 0.1 → 0.2"], Changed(Chain(Chain(Half, Max(0.1)), Soft), Chain(Chain(Half, Max(0.2)), Soft)));
+		Assert.Equal(["Step 1, step 2, max: 0.1 → 0.2"], Changed(Chain(Chain(Half, Max(0.1)), Soft), Chain(Chain(Half, Max(0.2)), Soft)));
 		Assert.Equal(["Modifier: exponent 2 → exponent 2, then Stick"], Changed(Soft, Chain(Soft, stick)));
 	}
 
@@ -222,9 +222,9 @@ public sealed class ModifierChainProfileTests
 		Assert.Equal(["Order of the steps changed"], Changed(Chain(Soft, stick, Half), Chain(Half, Soft, stick)));
 		Assert.Equal(["Step 2 added: max 0.5"], Changed(Chain(Half, Soft), Chain(Half, Half, Soft)));
 		// The number is the new one, and for one that is gone the old one.
-		Assert.Equal(["Step 1 added: Stick", "Step 3: exponent: 2 → 3"], Changed(Chain(Half, Soft), Chain(stick, Half, Soft.Replace("2", "3"))));
-		Assert.Equal(["Step 1: max: 0.1 → 0.2", "Step 3 removed: max 0.3"], Changed(Chain(Max(0.1), stick, Max(0.3)), Chain(Max(0.2), stick)));
-		Assert.Equal(["Step 3: max: 0.1 → 0.2", "Order of the steps changed"], Changed(Chain(stick, Half, Max(0.1)), Chain(Half, stick, Max(0.2))));
+		Assert.Equal(["Step 1 added: Stick", "Step 3, exponent: 2 → 3"], Changed(Chain(Half, Soft), Chain(stick, Half, Soft.Replace("2", "3"))));
+		Assert.Equal(["Step 1, max: 0.1 → 0.2", "Step 3 removed: max 0.3"], Changed(Chain(Max(0.1), stick, Max(0.3)), Chain(Max(0.2), stick)));
+		Assert.Equal(["Step 3, max: 0.1 → 0.2", "Order of the steps changed"], Changed(Chain(stick, Half, Max(0.1)), Chain(Half, stick, Max(0.2))));
 	}
 
 	[Fact]

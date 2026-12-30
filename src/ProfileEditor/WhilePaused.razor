@@ -1,14 +1,12 @@
 @* Where an output axis stays while the profile is paused, in the details of the axis in the Outputs tab. Only a profile that pauses out of focus has it. *@
 <label class="while-paused" title="Where this axis stays while the profile is paused, because its program is not in focus. At rest is what it sends with its input let go.">
-	<span class="d">While paused</span>
+	<span class="d">@PausedText.Label</span>
 	<span class="while-paused-fields">
 		<select class="f" id="while-paused" data-action="Choose where the axis stays while paused…" value="@Choice" @onchange="Choose">
-			<option value="rest">At rest</option>
-			<option value="keep">Keep its value</option>
-			<option value="center">Center</option>
-			<option value="min">Lowest</option>
-			<option value="max">Highest</option>
-			<option value="value">A value</option>
+			@foreach (var (choice, _, words) in PausedText.Choices)
+			{
+				<option value="@choice">@words</option>
+			}
 		</select>
 		@if (Current is { Output: BlockedAxisBehavior.Value })
 		{
@@ -27,27 +25,13 @@
 
 	private PausedAxisDto? Current => Work.Document.Outputs?.GetValueOrDefault(Target.Output)?.WhilePaused?.GetValueOrDefault(Key);
 
-	private string Choice => Current?.Output switch
-	{
-		null => "rest",
-		BlockedAxisBehavior.Keep => "keep",
-		BlockedAxisBehavior.Center => "center",
-		BlockedAxisBehavior.Min => "min",
-		BlockedAxisBehavior.Max => "max",
-		_ => "value",
-	};
+	private string Choice => PausedText.Choices.First(choice => choice.Output == Current?.Output).Value;
 
 	private static string Number(double value) => value.ToString("0.###", CultureInfo.InvariantCulture);
 
-	private void Choose(ChangeEventArgs args) => Set((string?)args.Value switch
-	{
-		"keep" => new() { Output = BlockedAxisBehavior.Keep },
-		"center" => new() { Output = BlockedAxisBehavior.Center },
-		"min" => new() { Output = BlockedAxisBehavior.Min },
-		"max" => new() { Output = BlockedAxisBehavior.Max },
-		"value" => new() { Output = BlockedAxisBehavior.Value, Value = 0.0 },
-		_ => null,
-	});
+	private void Choose(ChangeEventArgs args) => Set(PausedText.Choices.First(choice => choice.Value == (string?)args.Value).Output is { } output
+		? new() { Output = output, Value = output == BlockedAxisBehavior.Value ? 0.0 : null }
+		: null);
 
 	private void SetValue(ChangeEventArgs args)
 	{

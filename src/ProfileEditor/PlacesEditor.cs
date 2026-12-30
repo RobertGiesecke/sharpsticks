@@ -236,6 +236,7 @@ public partial class Editor
 
 			_IsExplicit = _IsArriving = false;
 			SayStep(work, place);
+			_Advanced.Arrive(place);
 		}
 		else if (_Unread is { } file && _Work is null && !_IsMoving)
 		{
@@ -399,6 +400,7 @@ public partial class Editor
 			CardField.SharedName => "shared-name",
 			CardField.SideName => "side-name",
 			CardField.ModeName => "mode-name",
+			CardField.RouteName => "route-name",
 			_ => "curve-select",
 		}, isName: field != CardField.Modifier);
 	}
@@ -418,6 +420,7 @@ public partial class Editor
 			arrived?.Invoke();
 			if (field is not null)
 			{
+				_Advanced.LeadTo(field);
 				// Everything has to be drawn first, also what is drawn because of other events on the way.
 				_FocusNext = null;
 				StateHasChanged();
@@ -436,6 +439,15 @@ public partial class Editor
 		{
 			_FieldToFocus = null;
 		}
+	}
+
+	/// <summary>Opens the advanced settings with this field, for now, and puts the cursor into it.</summary>
+	private async Task ShowAdvancedAsync(string field)
+	{
+		_Advanced.LeadTo(field);
+		StateHasChanged();
+		await Task.Yield();
+		ModeDom.ArriveAt(Js, field);
 	}
 
 	/// <summary>What a visited place is called now. Null if it doesn't exist anymore.</summary>
@@ -836,6 +848,10 @@ public partial class Editor
 
 		// What the page has a button for goes by that.
 		var page = PageActions.Of(Js);
+		page.AddRange(_Advanced.Hidden.Select(hidden => new SearchItem(SearchGroup.Actions, hidden.Field.Action ?? ActionNames.Edit(hidden.Field.Label), hidden.About)
+		{
+			IsHere = true, Also = hidden.Field.Label, Run = () => ShowAdvancedAsync(hidden.Field.Id),
+		}));
 		var known = page.Select(static item => item.Title).ToHashSet();
 		SearchItem[] actions = [..page, ..Actions().Where(item => known.Add(item.Title))];
 		_Search = [..actions.Where(static item => item.IsHere), ..SearchItems.Of(work), ..SearchItems.Connected(work, PlaceOf(work, EditorTab.Devices)), ..ProfileItems(), ..actions.Where(static item => !item.IsHere)];
@@ -975,6 +991,15 @@ public partial class Editor
 			: null;
 	}
 
+	/// <summary>Goes to the name of the selected macro in the mode where it is set. Null if that is this mode, or if it is no macro.</summary>
+	private SearchItem? RenameElsewhere()
+	{
+		var work = _Work!;
+		return _Tab == EditorTab.Routes && work.Route is MacroRouteDto macro && ModeRoutes.NameElsewhere(work) is { } step
+			? Do(ActionNames.Rename(macro), $"in {ModeTree.Name(work.Layers, macro.Layer)}", () => GoToCardAsync(step.Place, step.Field), "F2") with { IsHere = true }
+			: null;
+	}
+
 	/// <summary>
 	/// What has no button on this tab but works from here: what can be done with the selected line itself, and what
 	/// another tab has a button for. Everything else comes from the page, see <see cref="PageActions"/>.
@@ -994,7 +1019,7 @@ public partial class Editor
 		}
 		var isList = _Tab is EditorTab.Inputs or EditorTab.Outputs;
 		var line = isList ? SelectedControl(work, _Tab == EditorTab.Outputs) : null;
-		if (RenameSelected() is { Disabled: null } rename)
+		if ((RenameElsewhere() ?? RenameSelected()) is { Disabled: null } rename)
 		{
 			yield return rename;
 		}

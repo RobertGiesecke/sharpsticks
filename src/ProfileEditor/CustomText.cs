@@ -120,34 +120,37 @@ public static class CustomText
 		var stored = CustomValueJson.ToElement(values);
 		var parts = schema.Properties.OrEmpty()
 			.Where(setting => stored.TryGetProperty(setting.Name, out _))
-			.Select(setting => $"{Words(setting.Label ?? WithoutUnit(setting))}: {Text(work, setting, stored.GetProperty(setting.Name))}")
+			.Select(setting => $"{Words(setting.Label ?? WithoutUnit(setting))}: {Text(work.Document, setting, stored.GetProperty(setting.Name))}")
 			.ToList();
 		return parts.Count == 0 ? "Usual settings" : string.Join(", ", parts);
 	}
 
-	private static string Text(Workspace work, CustomSettingSchema setting, JsonElement value) => value.ValueKind == JsonValueKind.Array && setting.List
-		? value.GetArrayLength() == 0 ? "none" : string.Join(" + ", value.EnumerateArray().Select(item => One(work, setting, item)))
-		: One(work, setting, value);
+	/// <summary>A value, or all entries of a list.</summary>
+	public static string Text(ProfileDocument document, CustomSettingSchema setting, JsonElement value) => value.ValueKind == JsonValueKind.Array && setting.List
+		? value.GetArrayLength() == 0 ? "none" : string.Join(" + ", value.EnumerateArray().Select(item => One(document, setting, item)))
+		: One(document, setting, value);
 
 	/// <summary>One value, by the user's names.</summary>
-	public static string One(Workspace work, CustomSettingSchema setting, JsonElement value)
+	public static string One(Workspace work, CustomSettingSchema setting, JsonElement value) => One(work.Document, setting, value);
+
+	/// <param name="document">For the names in it.</param>
+	public static string One(ProfileDocument document, CustomSettingSchema setting, JsonElement value)
 	{
 		if (value.ValueKind == JsonValueKind.Null)
 		{
 			return "none";
 		}
 
-		var document = work.Document;
 		var text = new RouteText(document);
 		var plain = value.ValueKind == JsonValueKind.String ? value.GetString()! : value.GetRawText();
 		return setting.Value switch
 		{
 			CustomValueKinds.Boolean => value.ValueKind == JsonValueKind.True ? "on" : "off",
 			CustomValueKinds.Duration => $"{plain} ms",
-			CustomValueKinds.Enum => Words(plain),
+			CustomValueKinds.Enum or CustomValueKinds.MouseButton => Words(plain),
 			CustomValueKinds.InputDevice => document.Devices?.GetValueOrDefault(plain)?.Name ?? plain,
 			CustomValueKinds.OutputDevice => document.Outputs?.GetValueOrDefault(plain)?.Name ?? plain,
-			CustomValueKinds.Layer => ModeTree.Name(work.Layers, plain),
+			CustomValueKinds.Layer => text.Mode(plain),
 			CustomValueKinds.AxisSource => Read(value, ProfileJsonContext.Default.AxisSourceDto) is { } axis ? text.Source(axis).Name : "?",
 			CustomValueKinds.ButtonSource => Read(value, ProfileJsonContext.Default.ButtonSourceDto) is { } button ? text.Source(button).Name : "?",
 			CustomValueKinds.ButtonTarget => Read(value, ProfileJsonContext.Default.ButtonTargetDto) is { } target ? text.Target(target).Name : "?",
@@ -216,10 +219,21 @@ public static class CustomText
 			return null;
 		}
 
-		// The entry of a list has its own field, but nothing further in has one.
+		// The entry of a list has its own field, and so has some of what is in a value.
 		var end = problem.Path.IndexOf('.', values + part.Length);
-		return FieldId(end < 0 ? problem.Path : problem.Path[..end]);
+		return end < 0 ? FieldId(problem.Path) : FieldId(problem.Path[..end]) + PartOf(problem.Path[(end + 1)..].Split('.', '[')[0]);
 	}
+
+	/// <summary>What the id of a field ends with that is in the field of a setting, such as how far it scrolls. Null if there is none.</summary>
+	/// <param name="inner">The setting in the value, as the profile has it.</param>
+	public static string? PartOf(string? inner) => inner switch
+	{
+		"countsPerUnit" => "-counts",
+		"recenter" => "-center",
+		"invert" => "-invert",
+		"amount" or "unit" => "-notches",
+		_ => null,
+	};
 
 	/// <summary>
 	/// Whether a problem is about this value, and not about a setting of a custom type inside it, which shows

@@ -102,7 +102,7 @@
 /* Without a place of their own they would cover each other: LooseLabels.cs says which one is there. */
 .ss .pz:has(> .pz-now) > .pz-label { display: flex; }
 .ss .pz:has(> .pz-now) > .pz-line { display: block; }
-.ss .pz-now, .ss .pz-instead { display: none; }
+.ss .pz-now { display: none; }
 .ss .pz:not(.under):is(:hover, .sel) { z-index: 1003; }
 .ss .pz-out { display: flex; color: var(--dim); }
 .ss .pz-label.left .pz-out { justify-content: flex-end; }
@@ -119,15 +119,29 @@
 /* ZoneSign.cs says how large. */
 .ss .pz-sign .part-sign { width: var(--sign); height: var(--sign); min-width: 0; font-size: min(11px, var(--sign)); line-height: var(--sign); }
 .ss .pz.whole .pz-sign .d { color: inherit; }
+.ss .pz.whole .pz-sign .at { color: var(--ac); }
 /* Where a stick is. The ring keeps it apart from a symbol that is lit too. */
 .ss .pz-dot { position: absolute; width: 8px; height: 8px; border-radius: 50%; transform: translate(-50%, -50%); background: var(--live); box-shadow: 0 0 0 1px var(--bg); }
 /* Still there, because a zone for all parts lights up by them. */
-.ss .pz.no-sign .pz-sign, .ss .pz-sign.covered { display: none; }
+.ss .pz.no-sign > .pz-signs > .pz-sign, .ss .pz-sign.covered { display: none; }
+/* A zone without room for all of them: the symbol of the part that is used, or that a click would take, or that is selected. Its place counts from the outside of the border. */
+.ss .pz-only { position: absolute; inset: calc(0px - var(--edge)); pointer-events: none; }
+.ss .pz-only > .pz-sign { color: var(--ac); }
+.ss .pz-only > .pz-sign.live { color: var(--live); }
+.ss .pz-dot.small { width: 4px; height: 4px; }
+/* The fill of a selected one has nearly the color of the symbol. Its frame still says that it is selected. */
+.ss .pz:is(.cur, .sel):not(.hollow):is(:has(> .pz-only > *), :not(.no-sign):has(.pz-sign:not(.covered) > .at)) { background: color-mix(in srgb, var(--bg) 50%, transparent); }
 .ss .pz.lit:not(.axis):not(.hollow) .pz-sign { color: var(--bg); }
 .ss .pz.lit.hollow .pz-sign { color: var(--live); }
 .ss .pz.whole:has(.gr-sign.live) { --edge: 2px; border-color: var(--live); }
 .ss .pz.whole:not(.under):has(.gr-sign.live) { z-index: 1002; }
 .ss .pz.whole:has(.gr-sign.live) .pz-line path:not(.under) { stroke: var(--live); }
+/* Pointed at, itself or one of its lines: its frame is the ring. */
+.ss .pz.whole > .pz-at { display: none; }
+.ss .pz.whole:has(> .pz-at) { border-color: var(--ac); }
+.ss .pz.whole.hollow:has(> .pz-at) { --edge: 2px; }
+/* With a single symbol the color is enough, and the symbol needs the room. */
+.ss .pz.whole:has(> .pz-only > [class]) { --edge: 1px; }
 /* The label that they share. Its place counts from the picture. */
 .ss .pz-block { display: contents; }
 .ss .pz-rows { --edge: 0px; }
@@ -147,11 +161,6 @@
 .ss .pz-block:is(:hover, :focus-within, :has(> .pz:is(.cur, .sel, .lit)), :has(.gr-sign.live)) > .pz > .pz-line:not(.loose) { display: block; }
 .ss .pz-block:has(> .pz-now) > .pz-label { display: flex; z-index: 1003; }
 .ss .pz-block:has(> .pz-now) > .pz > .pz-line { display: block; }
-/* The same label with more lines. The short one keeps its place and the pointer, which would leave it otherwise. */
-.ss .pz-block > .pz-instead + .pz-label { display: flex; z-index: 1004; }
-.ss .pz > .pz-line.instead { display: block; }
-.ss .pz-block:has(> .pz-instead) > .pz-label.shown { opacity: 0; }
-.ss .pz-block:has(> .pz-instead) > .pz > .pz-line:not(.instead) { visibility: hidden; }
 .ss .pic.editing .pz-rows, .ss .pic.editing .pz-row { cursor: move; }
 .ss .pic.editing .pz-row:hover > .pz-use { text-decoration: none; }
 /* What can be done with them, for the selected zone. In a narrow pane the symbols are enough. */

@@ -809,6 +809,12 @@ public static class ModeRoutes
 		return known.Routes;
 	}
 
+	/// <summary>Where the selected route gets its name, if that is in another mode: a macro that is inherited or blocked here. Null for all others.</summary>
+	public static CardStep? NameElsewhere(Workspace workspace) =>
+		workspace.RouteId is { } id && For(workspace).FirstOrDefault(row => row.Line.Route.Id == id) is { Line.Route: MacroRouteDto macro } row && (row.From is not null || row.Block is not null)
+			? new(new() { Profile = workspace.ProfileId, Mode = macro.Layer, Route = macro.Id }, CardField.RouteName)
+			: null;
+
 	/// <summary>
 	/// The inherited routes that go on beside a route of this mode because none of its zones has an output yet. The first output
 	/// replaces them. Empty for every other route.

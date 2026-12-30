@@ -66,7 +66,7 @@ public sealed class UndoneNoticePageTests
 		}
 
 		// The first is the selected input.
-		Assert.Equal([null, "Undone: device “Left stick” | Slider 1, name: | Zoom lever | Brake lever", "Undone: device “Pedals” | Name: | Rudder | Pedals", "Undone: mode “Landing” | Name: | Lower | Landing", "Undone: route “Right stick · X → Roll” in Main | Scale: | 0.5 | default"], said);
+		Assert.Equal([null, "Undone: device “Left stick” | Slider 1, name: | Zoom lever | Brake lever", "Undone: device “Pedals” | Name: | Rudder | Pedals", "Undone: mode “Landing” | Name: | Lower | Landing", "Undone: route “Right stick · X → Roll” in Main | Scale: | 0.5 | 1"], said);
 		Assert.True(page.One("#undo").IsDisabled);
 
 		await page.PressAsync("Ctrl+y", "Ctrl+y", "Ctrl+y", "Ctrl+y");
@@ -134,7 +134,7 @@ public sealed class UndoneNoticePageTests
 		Assert.True(page.Has("main [data-route=roll]"));
 		Assert.Null(Route(page));
 		await page.PressAsync("Ctrl+z");
-		Assert.Equal("Undone: route “Right stick · X → Roll” in Main | Deadzone: | 0.2 | default", Said(page));
+		Assert.Equal("Undone: route “Right stick · X → Roll” in Main | Deadzone: | 0.2 | 0", Said(page));
 		await ShowAsync(page);
 		Assert.Equal(("roll", "p-deadzone"), (Route(page), page.FocusedId));
 	}
@@ -149,7 +149,7 @@ public sealed class UndoneNoticePageTests
 
 		await page.PressAsync("Ctrl+z");
 
-		Assert.Equal("Undone: route “Right stick · X → Roll” in Main | Scale: | 0.5 | default", Said(page));
+		Assert.Equal("Undone: route “Right stick · X → Roll” in Main | Scale: | 0.5 | 1", Said(page));
 	}
 
 	[Fact]
@@ -270,8 +270,8 @@ public sealed class UndoneNoticePageTests
 	}
 
 	[Theory]
-	[InlineData(false, "Invert: | on | default | Deadzone: | 0.2 | default | Scale: | 0.5 | default | Offset: | 0.1 | default", "invert, deadzone, scale, offset")]
-	[InlineData(true, "Invert: | on | default | Deadzone: | 0.2 | default | Scale: | 0.5 | default | and 2 more", "invert, deadzone, scale, and 2 more")]
+	[InlineData(false, "Invert: | on | off | Deadzone: | 0.2 | 0 | Scale: | 0.5 | 1 | Offset: | 0.1 | 0", "invert, deadzone, scale, offset")]
+	[InlineData(true, "Invert: | on | off | Deadzone: | 0.2 | 0 | Scale: | 0.5 | 1 | and 2 more", "invert, deadzone, scale, and 2 more")]
 	public async Task FourSettings_AreAllNamed_AndOfFiveTheLastTwoAreCounted(bool hasFive, string settings, string named)
 	{
 		var other = Flight with { Routes = [..Flight.Routes!.Value.Select(route => route is AxisRouteDto { Id: "roll", Source: DeviceAxisSourceDto source } roll

@@ -65,7 +65,7 @@ public sealed class ProfileTabPageTests
 		await page.FocusAsync("#pf-versions");
 		await page.PressAsync("ArrowDown");
 		Assert.Equal([0], On(page));
-		Assert.EndsWith("or what it changed.", page.Text("#version-none"), StringComparison.Ordinal);
+		Assert.StartsWith("No version to compare with yet.", page.Text("#version-none"), StringComparison.Ordinal);
 	}
 
 	[Fact]

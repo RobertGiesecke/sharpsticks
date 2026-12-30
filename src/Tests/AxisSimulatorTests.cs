@@ -276,6 +276,9 @@ public sealed class AxisSimulatorTests : IDisposable
 		Assert.False(new AxisSimulator(X.RouteTo(Out(0), modifier: Blend(stateful: true))).IsContinuous);
 		Assert.True(new AxisSimulator(
 			X.RouteTo(Out(0), modifier: Blend(stateful: true) with { OffsetDecayTime = FromMilliseconds(300) })).IsContinuous);
+		// This one only ticks until its lever has arrived.
+		Assert.True(new AxisSimulator(
+			X.RouteTo(Out(0), modifier: Blend(stateful: false) with { LeverSmoothingTimeConstant = FromMilliseconds(40) })).IsContinuous);
 	}
 
 	private readonly record struct Frame(double X, double Second, double Lever, bool Pressed, TimeSpan Elapsed);

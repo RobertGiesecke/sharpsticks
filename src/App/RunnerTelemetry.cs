@@ -26,6 +26,11 @@ internal interface IRunnerHost
 	/// <returns>Whether there was anything.</returns>
 	bool TakeReload() => false;
 
+	/// <summary>Called instead of <see cref="OfferTelemetry"/> if the file says nothing new for what runs. Its live values go on, and are those of the new state.</summary>
+	void GoesOnAsItIs()
+	{
+	}
+
 	/// <summary>How this host steers the profile. Null if it doesn't.</summary>
 	ProfileRunOptions? Options => null;
 
@@ -391,17 +396,34 @@ internal sealed class SupervisedRunnerHost(TextReader commands, Stream output, R
 
 			_Telemetry?.Dispose();
 			_Telemetry = report(message => Write(RunnerFrameKind.Live, message));
-			// If it is outdated already, the values would be given out as those of the newer state.
-			_WatchIsForNext = _IsOutdated;
-			if (_Watch is { } watch && !_WatchIsForNext)
-			{
-				_Telemetry.Watch(watch);
-			}
+			FollowState();
+		}
+	}
 
-			if (!_IsOutdated)
+	public void GoesOnAsItIs()
+	{
+		lock (_TelemetryGate)
+		{
+			if (!_HasEnded)
 			{
-				HasFile();
+				FollowState();
 			}
+		}
+	}
+
+	/// <summary>The profile runs what the file said when it was read last. Under the gate.</summary>
+	private void FollowState()
+	{
+		// If it is outdated already, the values would be given out as those of the newer state.
+		_WatchIsForNext = _IsOutdated;
+		if (_Watch is { } watch && !_WatchIsForNext)
+		{
+			_Telemetry?.Watch(watch);
+		}
+
+		if (!_IsOutdated)
+		{
+			HasFile();
 		}
 	}
 

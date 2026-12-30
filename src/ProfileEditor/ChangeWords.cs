@@ -46,6 +46,24 @@ public static class ChangeWords
 		return lines.ToImmutable();
 	}
 
+	/// <summary>What is marked as read back on purpose, each with its device.</summary>
+	public static ImmutableArray<string> ReadBack(ProfileDocument document)
+	{
+		var text = new RouteText(document);
+		return
+		[
+			..document.ReadBack.OrEmpty().Select(mark => mark switch
+			{
+				ReadBackKeyDto key => RouteText.Label(key.Key),
+				ReadBackMouseButtonDto button => text.Target(new MouseButtonTargetDto { Button = button.Button }).Name,
+				ReadBackMouseAxisDto mouse => text.Source(new MouseAxisSourceDto { Axis = mouse.Axis }).Name,
+				ReadBackOutputButtonDto button => text.Target(new OutputButtonTargetDto { Output = button.Output, Button = button.Button }).Full,
+				ReadBackOutputAxisDto axis => text.Target(new AxisTargetDto { Output = axis.Output, Axis = axis.Axis }).Full,
+				_ => mark.GetType().Name,
+			}),
+		];
+	}
+
 	/// <summary>A modifier as a whole, or all steps of a list of them.</summary>
 	/// <param name="path">As in <see cref="ProfileChange.Path"/>.</param>
 	/// <returns>Null if the value is something else.</returns>

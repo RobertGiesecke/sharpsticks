@@ -8,35 +8,64 @@
 	}
 	else if (_Count > 0)
 	{
-		<span class="m live live-held @Class" data-held="@_Count" title="@($"Held down by this macro right now: {_Text}")"> holds @_Text</span>
+		<span class="m small live live-held" style="@Room" data-held="@_Count" title="@($"Held down by this macro right now: {_Text}")"><span class="held-word">@Word</span><span class="nm">@(Cut is { } cut ? cut.Marked(_First!, null) : @<text>@_First</text>)</span><span class="held-word">@More</span></span>
 	}
 }
 
 @code {
 	private string? _Text;
+	private string? _First;
 	private int _Count;
 
 	/// <summary>The name of an output button, a key or a mouse button.</summary>
 	[Parameter, EditorRequired] public Func<ButtonTargetDto, string> Name { get; set; } = null!;
 
-	/// <summary>A line of its own that also says when nothing is held. Otherwise a few words after other text, and nothing while nothing is held.</summary>
+	/// <summary>A line of its own that also says when nothing is held. Otherwise a few words after other text, with the first one and how many more there are, and nothing while nothing is held.</summary>
 	[Parameter] public bool IsLine { get; set; }
 
-	[Parameter] public string? Class { get; set; }
+	/// <summary>How the names are cut where they don't fit. Not for a line of its own.</summary>
+	[Parameter] public NameCuts Cuts { get; set; } = NameCuts.None;
+
+	private const string Word = "holds ";
+
+	// A name that nothing else begins like is cut at its end, but not down to less than this.
+	private const int LeastLetters = 2;
+
+	private NameCut? Cut => Cuts[_First!];
+	private string? More => _Count > 1 ? $" +{_Count - 1}" : null;
+
+	/// <summary>
+	/// What it needs for all of it, for the shortest name that still says well which output it is, for the next shorter one, and at
+	/// least. A name has no width of its own where it can be cut, see names.css. How the row shares its width with this is in routes.css.
+	/// </summary>
+	private string Room
+	{
+		get
+		{
+			var others = TextWidth.OfMono(Word + More, TextWidth.Small);
+			var whole = TextWidth.OfMono(_First, TextWidth.Small) + 1.0;
+			var (all, shortest, least) = Cut is { } cut ? (cut.Need + 2, cut.Shortest, cut.Parts[^1].Room)
+				: (whole, whole, Math.Min(whole, TextWidth.OfMono("…", TextWidth.Small) * (LeastLetters + 1) + 1.0));
+			// Where there are more forms below the shortest one, it takes all the room that there is.
+			var next = Cut?.Parts.Count(part => Math.Ceiling(part.Room) < shortest) == 1 ? least : shortest;
+			return string.Create(CultureInfo.InvariantCulture, $"--all:{Math.Ceiling(others + all)}px;--short:{Math.Ceiling(others + shortest)}px;--next:{Math.Ceiling(others + next)}px;--low:{Math.Ceiling(others + least)}px");
+		}
+	}
 
 	protected override bool Update()
 	{
-		var before = (_Text, _Count);
+		var before = (_Text, _First, _Count);
 		if (Sample is { Available: true, Held: { } held })
 		{
 			_Count = held.Count;
+			_First = held.Count == 0 ? null : Name(held[0]);
 			_Text = held.Count == 0 ? "nothing" : string.Join(", ", held.Select(Name));
 		}
 		else
 		{
-			(_Text, _Count) = (null, 0);
+			(_Text, _First, _Count) = (null, null, 0);
 		}
 
-		return (_Text, _Count) != before;
+		return (_Text, _First, _Count) != before;
 	}
 }

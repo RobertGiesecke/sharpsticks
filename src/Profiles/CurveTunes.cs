@@ -20,6 +20,11 @@ public static class CurveTunes
 	public const string Modifier = "modifier";
 	private const string StepPrefix = "step";
 
+	// Numbers of a blended curve.
+	public const string FadeStart = "offsetFadeStart";
+	public const string FadeEnd = "offsetFadeEnd";
+	public const string Smoothing = "leverSmoothingMs";
+
 	/// <summary>The modifier that a route has for itself. If it is a reference to a shared curve, that curve's id is the name.</summary>
 	public static string OfRoute(string routeId) => RoutePrefix + routeId;
 

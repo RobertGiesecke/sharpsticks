@@ -35,7 +35,7 @@ public static class ProblemPlace
 		switch (part)
 		{
 			case "routes" when document.Routes.OrEmpty().FirstOrDefault(route => ProfileIds.Comparer.Equals(route.Id, id)) is { } route:
-				return place with { Mode = route.Layer, Route = route.Id };
+				return place with { Mode = route.Layer, Route = route.Id, Stage = StagePlace.Of(document, route, StagePlace.Names(Split(problem.Path).Skip(1)))?.Stage };
 			case "layers" when id is not null:
 				return place with { Mode = id };
 			case "layerControls" when document.LayerControls.OrEmpty().FirstOrDefault(control => ProfileIds.Comparer.Equals(control.Id, id)) is { } control:
@@ -48,7 +48,9 @@ public static class ProblemPlace
 				};
 				return place with { Mode = mode ?? LayerDto.MainId };
 			case "curves" when id is not null:
-				return OfCurve(work, id);
+				return OfCurve(work, id) is { } shown
+					? shown with { Stage = shown.Stage ?? StagePlace.In(document, document.Curves?.GetValueOrDefault(id), StagePlace.Names(Split(problem.Path).Skip(2)))?.Stage }
+					: null;
 			case ComputedInputs.Group when id is not null:
 				return place with { Tab = EditorTab.Inputs, Group = ComputedInputs.GroupOf(document, id), Origin = ComputedInputs.Origin(id) };
 			case "devices" when id is not null:
@@ -146,7 +148,7 @@ public static class ProblemPlace
 				AddRest(words, document, parts, 1);
 				break;
 			case "readBack":
-				words.Add(root.Index is { } mark ? $"Read back on purpose, {Numbered("mark", mark)}" : "Read back on purpose");
+				words.Add(root.Index is { } mark ? $"{ReadBackMarks.Title}, {Numbered("mark", mark)}" : ReadBackMarks.Title);
 				break;
 			default:
 				// Something the page has no part for, or a list that is shorter than the path says.
@@ -290,8 +292,13 @@ public static class ProblemPlace
 		"steps" => index is { } step ? Numbered("step", step) : "steps",
 		"buttons" => index is { } button ? Numbered("button", button) : "buttons",
 		"overflow" => "larger values while pulled",
+		CurveTunes.FadeStart => "fades from",
+		CurveTunes.FadeEnd => "fades to",
+		CurveTunes.Smoothing => "smooth lever",
 		"switchAxes" => index is { } axis ? Numbered("switch", axis) : "switches",
-		"recenter" => "button that recenters",
+		"recenter" => "center with",
+		"countsPerUnit" => "counts for full",
+		"pulseMs" => "tap",
 		"onPress" => "on press",
 		"onRelease" => "on release",
 		"onActivated" => "on entering",
@@ -299,7 +306,7 @@ public static class ProblemPlace
 		_ => null,
 	};
 
-	/// <summary>"pulseMs" is "pulse", "fineScale" is "fine scale".</summary>
+	/// <summary>"offsetDecayMs" is "offset decay", "fineScale" is "fine scale".</summary>
 	private static string Setting(string name)
 	{
 		var words = CustomText.Words(name.Length > 2 && name.EndsWith("Ms", StringComparison.Ordinal) ? name[..^2] : name);

@@ -15,7 +15,7 @@ public sealed class ContinuousTickTests : IDisposable
 
 	public ContinuousTickTests()
 	{
-		_Stick = _Fakes.AddInputDevice("Stick").AddAxis(Axis.X).Build();
+		_Stick = _Fakes.AddInputDevice("Stick").AddAxis(Axis.X).AddAxis(Axis.Slider1).AddButtons(1).Build();
 		_Output = _Fakes.AddOutputDevice().AddAxis(Axis.X).Build();
 	}
 
@@ -129,5 +129,127 @@ public sealed class ContinuousTickTests : IDisposable
 		Assert.Equal(4, Timeout(new AxisBindingWithModifier { SourceAxis = y, Modifier = new WhenButtonPressedAxisModifier { Buttons = [stick.BindButton(1)], WhenPressed = Blend(decay: time) } }));
 		Assert.Equal(System.Threading.Timeout.Infinite, Timeout(Blend()));
 		Assert.Equal(System.Threading.Timeout.Infinite, Timeout(new AxisCurve().Then(Blend())));
+	}
+
+	private static readonly TimeSpan _Tick = TimeSpan.FromMilliseconds(4);
+
+	/// <summary>A blend that holds nothing and smooths its lever: only while that moves, the output moves without an event.</summary>
+	[Theory]
+	[MemberData(nameof(Places))]
+	public void ASmoothedLever_TicksUntilItHasArrived_AndNoLonger(Place place)
+	{
+		using var fakes = new FakeDeviceManager();
+		var stick = fakes.AddInputDevice("Stick").AddAxis(Axis.X).AddAxis(Axis.Y).AddAxis(Axis.Slider1).AddAxis(Axis.Slider2).AddButtons(1).Build();
+		var output = fakes.AddOutputDevice().AddAxis(Axis.X).AddAxis(Axis.Y).Build();
+		var (x, y, to) = (stick.BindAxis(Axis.X), stick.BindAxis(Axis.Y), output.BindAxis(Axis.X));
+		var lever = stick.BindAxis(Axis.Slider1) with { Mode = AxisMode.Unsigned };
+		var other = stick.BindAxis(Axis.Slider2) with { Mode = AxisMode.Unsigned };
+		var smoothed = new BlendedAxisCurve
+		{
+			NormalCurve = new AxisCurve(), PrecisionCurve = new AxisCurve { Max = 0.2 }, ModifierAxes = [lever], LeverSmoothingTimeConstant = TimeSpan.FromMilliseconds(50),
+		};
+		var plain = new BlendedAxisCurve { NormalCurve = new AxisCurve(), PrecisionCurve = new AxisCurve { Max = 0.5 }, ModifierAxes = [other], Stateful = true };
+		IConfigurableRoute route = place switch
+		{
+			Place.FirstOfMergedAxes => x.MergeWith(y, new() { OutputBinding = to, First = new() { Modifier = smoothed } }),
+			Place.SecondOfMergedAxes => x.MergeWith(y, new() { OutputBinding = to, Second = new() { Modifier = smoothed } }),
+			Place.ValueOfAnotherAxis => x.RouteTo(to, modifier: new AxisBindingWithModifier { SourceAxis = y, Modifier = smoothed }),
+			Place.SideOfABlend => x.RouteTo(to, modifier: plain with { NormalCurve = smoothed }),
+			Place.LeverOfABlend => x.RouteTo(to, modifier: plain with { ModifierAxes = [new AxisBindingWithModifier { SourceAxis = other, Modifier = smoothed }] }),
+			Place.OnlyWhile => x.RouteTo(to, modifier: new WhenButtonPressedAxisModifier { Buttons = [stick.BindButton(1)], WhenPressed = smoothed }),
+			Place.OnlyWhileNot => x.RouteTo(to, modifier: new AxisCurve().Then(new WhenButtonPressedAxisModifier { Buttons = [stick.BindButton(1)], WhenNotPressed = smoothed })),
+			Place.FineAxis => x.RouteWithFineAxis(new() { CoarseAxis = to, FineAxis = output.BindAxis(Axis.Y), FineAxisScale = 0.05, Modifier = smoothed }),
+			_ => x.RouteWithFineAxis(new()
+			{
+				CoarseAxis = to, FineAxis = output.BindAxis(Axis.Y), FineAxisScale = 0.05, SwitchThreshold = 0.5,
+				SwitchAxes = [new AxisBindingWithModifier { SourceAxis = other, Modifier = smoothed }],
+			}),
+		};
+		using var runtime = fakes.BuildRuntime(new() { Name = "test", ConnectedDevices = fakes.InputDevices, Routes = [route] });
+		stick.SetAxisValue(Axis.X, 0.4);
+		stick.SetAxisValue(Axis.Y, 0.3);
+		stick.SetAxisValue(Axis.Slider2, 0.8);
+		stick.SetButtonState(1, place == Place.OnlyWhile);
+		runtime.ProcessFrame(_Tick);
+		Assert.Equal(System.Threading.Timeout.Infinite, runtime.ComputeWaitTimeoutMs());
+
+		stick.SetAxisValue(Axis.Slider1, 1.0);
+		runtime.ProcessFrame(_Tick);
+		var ticks = TicksOf(runtime);
+		// At least until less than what an output axis can show is left.
+		Assert.InRange(ticks, 130, 500);
+
+		// What still comes changes nothing.
+		var (coarse, fine) = (output.GetAxisValue(Axis.X), output.GetAxisValue(Axis.Y));
+		runtime.ProcessFrame(TimeSpan.FromSeconds(5));
+		Assert.Equal((coarse, fine), (output.GetAxisValue(Axis.X), output.GetAxisValue(Axis.Y)));
+		Assert.Equal(System.Threading.Timeout.Infinite, runtime.ComputeWaitTimeoutMs());
+	}
+
+	/// <summary>Runs the frames that the runtime asks for.</summary>
+	private static int TicksOf(IFakesOutputRuntimeContext runtime)
+	{
+		var ticks = 0;
+		while (runtime.ComputeWaitTimeoutMs() is var wait and not System.Threading.Timeout.Infinite)
+		{
+			Assert.Equal(4, wait);
+			Assert.True(++ticks < 2000, "It never arrives.");
+			runtime.ProcessFrame(_Tick);
+		}
+
+		return ticks;
+	}
+
+	private AxisRoute Smoothed() => _Stick.BindAxis(Axis.X).RouteTo(_Output.BindAxis(Axis.X), modifier: new BlendedAxisCurve
+	{
+		NormalCurve = new AxisCurve(), PrecisionCurve = new AxisCurve { Max = 0.5 }, LeverSmoothingTimeConstant = TimeSpan.FromMilliseconds(50),
+		ModifierAxes = [_Stick.BindAxis(Axis.Slider1) with { Mode = AxisMode.Unsigned }],
+	});
+
+	/// <summary>The time in which nothing moved isn't time in which the lever was on its way.</summary>
+	[Fact]
+	public void ASmoothedLever_StillMovesSmoothly_AfterALongRest()
+	{
+		using var runtime = Build(Smoothed());
+		_Stick.SetAxisValue(Axis.X, 1.0);
+		runtime.ProcessFrame(_Tick);
+		foreach (var lever in (double[])[1.0, 0.0, 0.6])
+		{
+			var before = _Output.GetAxisValue(Axis.X);
+			_Stick.SetAxisValue(Axis.Slider1, lever);
+			var end = 1.0 - 0.5 * lever;
+			runtime.ProcessFrame(TimeSpan.FromSeconds(10));
+			Assert.Equal(before, _Output.GetAxisValue(Axis.X), 1e-12);
+			runtime.ProcessFrame(_Tick);
+			Assert.Equal(end + (before - end) * Math.Exp(-4.0 / 50.0), _Output.GetAxisValue(Axis.X), 1e-9);
+			TicksOf(runtime);
+			Assert.Equal(end, _Output.GetAxisValue(Axis.X), 1e-12);
+		}
+	}
+
+	/// <summary>In a layer without the route, nothing of it is worth a frame.</summary>
+	[Fact]
+	public void ASmoothedLever_DoesNotTick_InAnotherLayer()
+	{
+		var flight = new Layer("flight");
+		using var runtime = FakesRuntime.Build(new()
+		{
+			Name = "test", ConnectedDevices = _Fakes.InputDevices, OutputDeviceFactory = _Fakes.OutputDeviceFactory, Layers = [flight],
+			Routes = [Smoothed(), _Stick.BindAxis(Axis.X).RouteTo(_Output.BindAxis(Axis.X)).In(flight), _Stick.BindButton(1).UseLayer(flight)],
+		});
+		_Stick.SetAxisValue(Axis.X, 1.0);
+		runtime.ProcessFrame(_Tick);
+		_Stick.SetAxisValue(Axis.Slider1, 1.0);
+		runtime.ProcessFrame(_Tick);
+		Assert.Equal(4, runtime.ComputeWaitTimeoutMs());
+
+		_Stick.SetButtonState(1, true);
+		runtime.ProcessFrame(_Tick);
+		Assert.Equal(System.Threading.Timeout.Infinite, runtime.ComputeWaitTimeoutMs());
+
+		_Stick.SetButtonState(1, false);
+		runtime.ProcessFrame(_Tick);
+		Assert.InRange(TicksOf(runtime), 130, 500);
+		Assert.Equal(0.5, _Output.GetAxisValue(Axis.X), 1e-12);
 	}
 }

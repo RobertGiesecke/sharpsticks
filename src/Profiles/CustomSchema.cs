@@ -222,6 +222,9 @@ public sealed record CustomSettingSchema
 	/// <summary>A number without decimals.</summary>
 	public bool Integer { get; init; }
 
+	/// <summary>From <see cref="AdvancedSettingAttribute"/>. Not written if it isn't, so an older package has none.</summary>
+	public bool Advanced { get; init; }
+
 	/// <summary>
 	/// The value it has when it is left out, as JSON, so <c>"null"</c> means null. Null itself means
 	/// that it can't be told without running the code.
@@ -266,6 +269,7 @@ public sealed record CustomSettingSchema
 		WriteFlag("nullable", Nullable);
 		WriteFlag("list", List);
 		WriteFlag("integer", Integer);
+		WriteFlag("advanced", Advanced);
 		if (DefaultJson is not null)
 		{
 			writer.WritePropertyName("default");
@@ -333,6 +337,7 @@ public sealed record CustomSettingSchema
 			Nullable = Flag("nullable"),
 			List = Flag("list"),
 			Integer = Flag("integer"),
+			Advanced = Flag("advanced"),
 			DefaultJson = json.TryGetProperty("default", out var defaultValue) ? defaultValue.GetRawText() : null,
 			Min = Number("min"),
 			MinExclusive = Number("minExclusive"),

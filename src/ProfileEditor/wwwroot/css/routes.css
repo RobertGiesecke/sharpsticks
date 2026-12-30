@@ -38,4 +38,18 @@
 .ss .rt-replaced { grid-column: 2 / -1; font-size: 12px; }
 /* The number of the other outputs of a route. Its tooltip names them. */
 .ss .rt-more { cursor: help; }
+/* The steps of a macro with a name are there whole or not at all: without room beside the name they go to a second line, which is cut off. */
+.ss .rt-named { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 5px; height: 1lh; }
+.ss .rt-named > .nm { max-width: 100%; }
+/* Then the name of the macro is cut, down to a few letters (--least). Without room beside that for all of what it holds (--all), the name of the output
+   is cut too: to the shortest form that says which one it is (--short), or without room for that to the next one (--next). The macro gets what is left,
+   and of what it doesn't need for its whole name (--name) the output gets it back. Below --low there is nothing left to cut of it. */
+.ss .rt-sent { display: flex; align-items: baseline; column-gap: 4px; }
+.ss .rt-sent > .nm { min-width: 0; }
+.ss .rt-sent > .live-held { --beside: 100% - var(--least) - 4px; --spare: 100% - var(--name) - 4px; display: flex; align-items: baseline; flex: none; overflow: hidden; width: var(--all);
+	max-width: max(var(--low), min(var(--beside), max(var(--next), var(--spare))),
+		clamp(0px, (var(--beside) - var(--short) + .5px) * 999, max(var(--short), var(--spare))),
+		clamp(0px, (var(--beside) - var(--all) + .5px) * 999, var(--all))); }
+.ss .live-held > .held-word { flex: none; white-space: pre; }
+.ss .live-held > .nm { flex: 0 1 auto; min-width: 0; }
 .ss .rt-none { margin: 0; padding: 14px 10px; }

@@ -96,7 +96,7 @@ public sealed class ProblemPlaceTests
 	[InlineData("routes[1].zones[1]", "{steps}, zone 2")]
 	[InlineData("routes[1].zones[1].min", "{steps}, zone 2, min")]
 	[InlineData("routes[1].zones[0].target.button", "{steps}, zone 1, output")]
-	[InlineData("routes[1].zones[0].pulseMs", "{steps}, zone 1, pulse")]
+	[InlineData("routes[1].zones[0].pulseMs", "{steps}, zone 1, tap")]
 	// The fourth action is the second step: the first three are one tap.
 	[InlineData("routes[2].onPress[0].button", "{burst}, on press, step 1")]
 	[InlineData("routes[2].onPress[2]", "{burst}, on press, step 1")]

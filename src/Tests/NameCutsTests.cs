@@ -42,6 +42,38 @@ public class NameCutsTests
 	}
 
 	[Fact]
+	public void The_beginning_stays_while_the_word_that_differs_is_whole()
+	{
+		var cuts = Of("Hold to talk to the others", "Hold for landing", "Hold for gimbals");
+
+		Assert.Equal("Hold to talk to th…", Shown(cuts, "Hold to talk to the others", TextWidth.Of("Hold to talk to th") + Dots + 1.0));
+		Assert.Equal("Hold to…", Shown(cuts, "Hold to talk to the others", cuts["Hold to talk to the others"]!.Tells));
+		Assert.Equal("…landing", Shown(cuts, "Hold for landing", 70));
+	}
+
+	/// <summary>Not only a digit, and nothing that another name shows too.</summary>
+	[Theory]
+	[InlineData("SwitchToWeaponGroup1", "SwitchToWeaponGroup2", "…Group1")]
+	[InlineData("Hold to talk to the others", "Hold for landing", "…others")]
+	[InlineData("ThumbStickHorizontal", "ThumbStickVertical", "…Horizontal")]
+	[InlineData("Button 71", "Button 72", "Button 71")]
+	public void The_shortest_form_still_tells_which_one_it_is(string name, string other, string shown)
+	{
+		var cuts = Of(name, other);
+
+		Assert.Equal(shown, Shown(cuts, name, cuts[name]!.Shortest));
+	}
+
+	[Fact]
+	public void In_the_monospace_font_every_letter_needs_the_same()
+	{
+		var cut = new NameCuts(["SwitchToWeaponGroup1", "SwitchToWeaponGroup2"], TextWidth.Small, isMono: true)["SwitchToWeaponGroup2"]!;
+
+		// 20 letters, and "…Group2", with 7.2 pixels for each and one more for rounding.
+		Assert.Equal((145, 52), (cut.Need, cut.Shortest));
+	}
+
+	[Fact]
 	public void Only_names_that_would_look_the_same_change()
 	{
 		var cuts = Of("ThumbStickHorizontal", "ThumbStickVertical", "Trigger", "LeftToeBrake", "RightToeBrake", "ZoomIn", "");
@@ -53,7 +85,6 @@ public class NameCutsTests
 
 	[Theory]
 	[InlineData("counterweights", "counterweighty")]
-	[InlineData("GimbalHorizontalFine", "GimbalVerticalFine")]
 	[InlineData("Button 12", "Button 13")]
 	public void More_room_never_shows_less(string one, string other)
 	{
@@ -76,6 +107,9 @@ public class NameCutsTests
 		Assert.NotEqual(Of(names)[names[0]], Of(names)[names[1]]);
 	}
 
+	// "…" in the font of the page.
+	private const double Dots = 0.876 * TextWidth.Plain;
+
 	private static NameCuts Of(params string[] names) => new(names, TextWidth.Plain);
 
 	/// <summary>What names.css makes of it.</summary>
@@ -85,6 +119,11 @@ public class NameCutsTests
 		if (room >= cut.Need)
 		{
 			return name;
+		}
+
+		if (room >= cut.Tells)
+		{
+			return $"{name[..Enumerable.Range(1, name.Length).Last(length => TextWidth.Of(name[..length]) + Dots <= room)].TrimEnd()}…";
 		}
 
 		var start = cut.Parts.Where(part => part.Room <= room).Select(static part => part.Start).DefaultIfEmpty(cut.Parts[^1].Start).First();

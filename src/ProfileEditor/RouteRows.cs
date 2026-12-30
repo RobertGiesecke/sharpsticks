@@ -41,6 +41,9 @@ public sealed record RouteRowView
 	/// <summary>What <see cref="OutputMore"/> stands for, see <see cref="RouteText.Also"/>.</summary>
 	public string? OutputAlso { get; init; }
 
+	/// <summary>How many steps a macro has whose name is in <see cref="Output"/>. Null for all others.</summary>
+	public string? Steps { get; init; }
+
 	/// <summary>For a macro: the name of something that it holds down while the profile runs.</summary>
 	public Func<ButtonTargetDto, string>? HeldName { get; init; }
 
@@ -71,7 +74,7 @@ public sealed record RouteRowView
 	public double[] Widths => field ??=
 	[
 		TextWidth.Of(Input) + (Device.Length > 0 ? TextWidth.Of(" ") + TextWidth.Of(Device, TextWidth.Small) : 0.0),
-		TextWidth.Of(Output),
+		TextWidth.Of(Output) + (Steps is null ? 0.0 : TextWidth.Of(" ") + TextWidth.Of(Steps, TextWidth.Small)),
 		// The little curve and the space after it.
 		TextWidth.Of(Shape, TextWidth.Small) + (Spark is null ? 0.0 : 32.0),
 		TextWidth.Of(Note, TextWidth.Small),
@@ -148,6 +151,7 @@ public sealed class RouteRowsBuilder
 			LacksOutput = row.Block is null && route.SendsNothing() && (route is not ZonesRouteDto zones || ZoneLinks.Count(document, zones) == 0),
 			OutputMore = row.Block is null && text.Outputs(route) is [_, _, ..] several ? More(several) : null,
 			OutputAlso = row.Block is null ? text.Also(route) : null,
+			Steps = row.Block is null && route is MacroRouteDto { Name: not null } ? row.Line.Output.Origin : null,
 			InputEnd = row.Line.Input,
 			OutputEnd = row.Block is null ? text.Outputs(route).FirstOrDefault() : null,
 			Spark = row.Block is null ? Spark(document, route, work.Kinds) : null,
@@ -187,7 +191,7 @@ public sealed class RouteRowsBuilder
 		_ => "to fix",
 	};
 
-	// A macro has its number of steps there.
+	// A macro without a name has its number of steps there.
 	private static string Output(RouteText text, RouteLine line) => text.Outputs(line.Route) switch
 	{
 		[var first, _, ..] outputs => first.Name + More(outputs),

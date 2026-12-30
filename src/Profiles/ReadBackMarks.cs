@@ -5,6 +5,9 @@ namespace SharpSticks.Profiles;
 /// <summary>Marks what a possible circle goes through as read back on purpose, and takes the mark away again.</summary>
 public static class ReadBackMarks
 {
+	/// <summary>What the page calls the marks.</summary>
+	public const string Title = "Read back on purpose";
+
 	internal const string UnusedCode = "readback.unused";
 	private const string NumberedKey = "key:Key(0x";
 

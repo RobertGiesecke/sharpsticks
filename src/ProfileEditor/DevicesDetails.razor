@@ -60,7 +60,7 @@
 					<div class="dv-axes">
 						<div class="dv-axis"><span class="axis-each"><span class="d">Axes</span>
 							<button class="q" id="travel-reset" data-action="Reset the lowest and highest positions" title="Start the marks on the bars anew, from where the axes are now." @onclick="() => Values?.ForgetTravel(ControlsModel.DeviceGroup(row.Id!))">Reset</button></span>
-							<span class="d">Range</span><span class="d">Rests at</span></div>
+							<span class="d">Range</span><span class="d">@RestText.Label</span></div>
 						@if (!isReadOnly && _View.StateOf(row.Id!) is DeviceState.Connected or DeviceState.Unknown && Unset(model, row, axes) is { Length: > 0 } unset)
 						{
 							@* One line for all of them. A hint under every axis read as five things being wrong. *@
@@ -172,7 +172,7 @@
 							        title="Whether the virtual device has this axis." @attributes="Cards?.On(axisId, names.Target(new AxisTargetDto { Output = row.Id!, Axis = axis }))" @onclick="() => ToggleAxis(row, axis)">@RouteText.AxisName(axis)</button>
 						}
 					</div>
-					<label class="dv-count"><span class="d">Buttons</span><input class="f m" id="device-buttons" aria-invalid="@Fields?.Invalid("device-buttons")" data-action="Edit number of buttons" type="number" min="0" max="128" step="1"
+					<label class="dv-count"><span class="d">@SettingFields.Buttons.Label</span><input class="f m" id="device-buttons" aria-invalid="@Fields?.Invalid("device-buttons")" data-action="Edit number of buttons" type="number" min="0" max="128" step="1"
 						title="How many buttons the virtual device has." value="@output.ButtonCount" @oninput="args => SetButtons(row, args)" @onblur="Work.EndStep"/></label>
 					@if (model.Slot(output.DeviceId) is { Axes: { } slotAxes } slot && !Agrees(output, slotAxes, slot.ButtonCount))
 					{
@@ -573,23 +573,20 @@ else
 		(string Label, string? Value)[] facts =
 		[
 			("Name", identity.ProductName),
-			(system == DeviceMatching.Linux ? "Unique ID" : "Instance", identity.InstanceName),
-			("Event file", identity.EventPath),
+			(system == DeviceMatching.Linux ? SettingFields.UniqueId : SettingFields.Instance.Label, identity.InstanceName),
+			(SettingFields.EventFile.Label, identity.EventPath),
 			("Vendor : product", DevicesModel.VendorProduct(identity.ProductGuid)),
-			("Product ID", identity.ProductGuid?.ToString().ToUpperInvariant()),
-			("Instance ID", identity.InstanceGuid?.ToString().ToUpperInvariant()),
+			(SettingFields.ProductId.Label, SettingFields.Text(identity.ProductGuid)),
+			(SettingFields.InstanceId.Label, SettingFields.Text(identity.InstanceGuid)),
 			("Device number", current?.Number.ToString(CultureInfo.InvariantCulture)),
-			("Axes", identity.Axes is { } axes ? Names(axes) : null),
-			("Buttons", identity.ButtonCount?.ToString(CultureInfo.InvariantCulture)),
+			(SettingFields.Axes, identity.Axes is { } axes ? DevicesModel.AxisNames(axes) : null),
+			(SettingFields.Buttons.Label, identity.ButtonCount?.ToString(CultureInfo.InvariantCulture)),
 			// Not for a profile from before hats were read: nobody knows then.
-			("Hats", identity.HatCount?.ToString(CultureInfo.InvariantCulture)),
+			(SettingFields.Hats.Label, identity.HatCount?.ToString(CultureInfo.InvariantCulture)),
 			(current is null ? "Not found" : "Found by", foundBy),
 		];
 		return [..facts.Where(static fact => !string.IsNullOrEmpty(fact.Value)).Select(static fact => (fact.Label, fact.Value!))];
 	}
-
-	private static string Names(ImmutableArray<Axis> axes) =>
-		axes.IsDefaultOrEmpty ? "None" : string.Join(", ", axes.Select(RouteText.AxisName));
 
 	private static SystemBlock Output(DevicesModel model, DevicesRow row, SystemBlock block, bool isHere)
 	{
@@ -622,7 +619,7 @@ else
 		{
 			Status = isHere ? slot?.Status == OutputSlotStatus.Busy ? "Used by another program" : row.Status : null,
 			Tone = isHere ? row.Tone : "d",
-			Facts = slot is null ? facts : [..facts, ("Axes", Names(slot.Axes.OrEmpty())), ("Buttons", $"{slot.ButtonCount ?? 0}")],
+			Facts = slot is null ? facts : [..facts, (SettingFields.Axes, DevicesModel.AxisNames(slot.Axes.OrEmpty())), (SettingFields.Buttons.Label, $"{slot.ButtonCount ?? 0}")],
 		};
 	}
 

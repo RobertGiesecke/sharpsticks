@@ -24,8 +24,24 @@
 						}
 						@foreach (var line in part.Lines)
 						{
-							<div class="card-line"><span class="d">@line.Label</span>
-								@if (line.Go is { } step && !card.IsBeside)
+							<div class="card-line @(line.Words.IsEmpty ? null : "card-words")"><span class="d">@line.Label</span>
+								@if (!line.Words.IsEmpty && !card.IsBeside)
+								{
+									<span data-line="@line.Label">@foreach (var word in line.Words)
+										{
+											if (word.Go is { } there)
+											{
+												var at = number++;
+												<a class="link" id="@ItemId(at)" href="@Cards.Href(there.Place)" aria-describedby="@(_Side is null ? null : "side-card")" @onclick="args => Follow(args, there)"
+												   @onmouseenter="() => ShowSide(word.More, SideMs)" @onmouseleave="HideSide" @onfocus="() => OnItemFocus(at, word.More)" @onblur="HideSide">@word.Text</a>
+											}
+											else
+											{
+												@word.Text
+											}
+										}</span>
+								}
+								else if (line.Go is { } step && !card.IsBeside)
 								{
 									var at = number++;
 									<a class="q" id="@ItemId(at)" href="@Cards.Href(step.Place)" aria-describedby="@(_Side is null ? null : "side-card")" @onclick="args => Follow(args, step)"

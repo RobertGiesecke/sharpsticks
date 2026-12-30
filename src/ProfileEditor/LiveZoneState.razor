@@ -3,8 +3,10 @@
 <span class="@(_IsPressed ? "live" : null)">@(_IsPressed ? "pressed" : "released")</span>
 
 @code {
+	private readonly ZonePress _Press = new();
 	private bool _IsPressed;
 
+	[Parameter, EditorRequired] public ZonesRouteDto Route { get; set; } = null!;
 	[Parameter, EditorRequired] public ZoneDto Zone { get; set; } = null!;
 
 	/// <summary>The axis as the route reads it, see <see cref="RouteReading"/>.</summary>
@@ -16,7 +18,11 @@
 	protected override bool Update()
 	{
 		var before = _IsPressed;
-		_IsPressed = LiveZones.IsActive(Zone, LiveZones.Value(Sample, Source, Simulated));
+		_IsPressed = _Press.Read(Route, Zone, LiveZones.Value(Sample, Source, Simulated), Sample is { HasInput: true } sample ? sample : null, Values, out var again);
+		if (again is { } time)
+		{
+			RefreshAfter(time);
+		}
 		return _IsPressed != before;
 	}
 }

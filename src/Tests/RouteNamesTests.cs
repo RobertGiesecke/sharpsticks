@@ -4,7 +4,7 @@ using static SharpSticks.Tests.ProfileTestData;
 
 namespace SharpSticks.Tests;
 
-/// <summary>A route has no name of its own. It is called like its output.</summary>
+/// <summary>A route has no name of its own, unless it is a macro. It is called like its output.</summary>
 public sealed class RouteNamesTests
 {
 	private const string Source = """ "source": { "kind": "axis", "device": "stick", "axis": "x" } """;

@@ -122,6 +122,7 @@ public sealed class SimulatedAction : SimulatedPart
 		public ITimeSource TimeSource => inner.TimeSource;
 		public IInputSynthesizer? InputSynthesizer => inner.InputSynthesizer;
 		public CurveTuning? LiveTuning => inner.LiveTuning;
+		public FrameRequest? FrameRequest => inner.FrameRequest;
 		public OutputButtonStateIndex? TryGetOutputStateIndex(OutputButtonBinding binding) => inner.TryGetOutputStateIndex(binding);
 		public AxisSourceSlot RegisterAxisSource(IAxisSource source) => inner.RegisterAxisSource(source);
 		public ButtonSourceSlot RegisterButtonSource(IButtonSource source) => inner.RegisterButtonSource(source);

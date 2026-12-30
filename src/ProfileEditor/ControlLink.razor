@@ -81,7 +81,7 @@ else
 
 	private static CardSubject Of(Endpoint end) => new CardSubject.Control(end);
 	private string? Href(Endpoint end) => Cards!.Href(Of(end));
-	private static string Kind(Endpoint end) => end.Control is AxisSourceDto or ButtonSourceDto ? "input" : "output";
+	private static string Kind(Endpoint end) => end.Control is AxisSourceDto or ButtonSourceDto ? "input" : end.Control is RouteDto ? "route" : "output";
 	private static string Action(Endpoint end) => $"Go to {Kind(end)} {end.Name}";
 
 	private Task Click(MouseEventArgs args, Endpoint end) => Cards!.FollowAsync(args, () => Cards.GoAsync(Of(end)), IsInRow);

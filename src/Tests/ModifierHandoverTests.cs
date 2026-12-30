@@ -115,6 +115,56 @@ public sealed class ModifierHandoverTests : IDisposable
 		AssertOutput(0.4);
 	}
 
+	/// <summary>A smoothed lever goes on from where it is, and nobody has to touch anything for it to arrive.</summary>
+	[Theory]
+	[InlineData(false, 50, 50)]
+	[InlineData(false, 50, 100)]
+	[InlineData(false, 0, 50)]
+	[InlineData(true, 0, 50)]
+	[InlineData(true, 50, 50)]
+	public void ASmoothedLever_StaysOnItsWay_AndArrives(bool wasStateful, int before, int after)
+	{
+		BlendedAxisCurve Smoothed(int milliseconds) => Blend with { Stateful = false, LeverSmoothingTimeConstant = TimeSpan.FromMilliseconds(milliseconds) };
+		Apply(Route(Smoothed(before) with { Stateful = wasStateful }));
+		Move(Axis.X, 1.0);
+		if (before > 0)
+		{
+			Move(Axis.Slider1, 1.0);
+			Step();
+		}
+
+		// At rest: nothing has come from the runtime for long.
+		var share = before > 0 && !wasStateful ? (1.0 - Out) / 0.8 : -1;
+		if (before == 0)
+		{
+			_Fakes.TimeSource.Advance(TimeSpan.FromSeconds(10));
+		}
+
+		Apply(Route(Smoothed(after)));
+		if (share >= 0)
+		{
+			AssertOutput(1.0 - 0.8 * share);
+		}
+
+		if (before == 0)
+		{
+			_Fakes.TimeSource.Advance(TimeSpan.FromSeconds(10));
+			_Stick.SetAxisValue(Axis.Slider1, 1.0);
+			_Runtime.ProcessFrame();
+			AssertOutput(1.0);
+		}
+
+		var ticks = 0;
+		while (_Runtime.ComputeWaitTimeoutMs() == 4)
+		{
+			Assert.True(++ticks < 2000);
+			Step();
+		}
+
+		Assert.InRange(ticks, 100, 1000);
+		AssertOutput(0.2);
+	}
+
 	[Fact]
 	public void AChangedSetting_WorksAtOnce()
 	{

@@ -7,13 +7,13 @@
 	<LiveBar Class="rt-bar" Route="@(View.LacksInput ? null : View.Route)" IsButton="LiveMark.Of(View.Route)" Hat="@(LiveMark.Of(View.Route) ? View.InputEnd.Points : null)"/>
 	<span class="nm @(View.NoteEnd is null ? null : "rt-struck")" role="gridcell"><ControlLink End="View.InputEnd" Text="@View.Input" Hits="InputHits" Cut="InputCut" IsTabStop="Selected" IsInRow="true"/> <CardText Class="d small" Of="@(View.Device.Length == 0 ? null : CardSubject.OfDevice(View.InputEnd))">@View.Device</CardText></span>
 	<span class="d" aria-hidden="true">→</span>
-	<span class="nm @(View.IsBlocked ? "bad" : View.LacksOutput ? "d" : null)" role="gridcell" title="@(View.OutputEnd?.Links.Any() == true ? null : View.Output)"><ControlLink End="View.OutputEnd" Text="@View.OutputName" Hits="OutputHits" Cut="OutputCut" IsTabStop="Selected" IsInRow="true"/>@if (View.OutputMore is { } more)
+	<span class="nm @(View.IsBlocked ? "bad" : View.LacksOutput ? "d" : null) @(View.Steps is not null ? "rt-named" : View.HeldName is null ? null : "rt-sent")" style="@Least" role="gridcell" title="@(View.OutputEnd?.Links.Any() == true ? null : View.Output)">@if (View.Steps is { } steps)
 		{
-			<span class="rt-more" title="@View.OutputAlso">@more</span>
+			<span class="nm rt-sent">@Sent</span><span class="d small">@steps</span>
 		}
-		@if (View.HeldName is { } heldName)
+		else
 		{
-			<LiveHeld RouteId="@View.Route.Id" Name="heldName" Class="small"/>
+			@Sent
 		}</span>
 	<span class="rt-shape" role="gridcell">
 		@if (View.Spark is not null)
@@ -44,6 +44,7 @@
 	private int[] _OutputHits = [];
 	private NameCut? _InputCut;
 	private NameCut? _OutputCut;
+	private NameCuts? _HeldCuts;
 	private bool _Selected;
 	private int? _Number;
 	private bool _Changed;
@@ -58,6 +59,24 @@
 	// The row says "Blocked" already, so the note says only where.
 	private string BlockedInput => $"The input is blocked {View.Note}";
 
+	private RenderFragment Name => @<text><ControlLink End="View.OutputEnd" Text="@View.OutputName" Hits="OutputHits" Cut="OutputCut" IsTabStop="Selected" IsInRow="true"/>@if (View.OutputMore is { } more)
+		{
+			<span class="rt-more" title="@View.OutputAlso">@more</span>
+		}</text>;
+
+	private RenderFragment Sent => View.HeldName is { } heldName
+		? @<text><span class="nm">@Name</span><LiveHeld RouteId="@View.Route.Id" Name="heldName" Cuts="HeldCuts"/></text>
+		: Name;
+
+	// The name of a macro makes room for what it holds, down to this.
+	private const int LeastLetters = 8;
+
+	// Not rounded for a name that stays whole: the row can be just as wide as its texts, and then a part of a pixel would cut what is held.
+	private double LeastWidth => View.OutputName.Length <= LeastLetters + 1 ? TextWidth.Of(View.OutputName) : Math.Ceiling(TextWidth.Of($"{View.OutputName[..LeastLetters]}…"));
+
+	private string? Least => View.HeldName is null ? null
+		: string.Create(CultureInfo.InvariantCulture, $"--least:{LeastWidth:0.##}px;--name:{Math.Ceiling(TextWidth.Of(View.OutputName + View.OutputMore)) + 3}px");
+
 	[Parameter, EditorRequired] public RouteRowView View { get; set; } = null!;
 	[Parameter] public int[] InputHits { get; set; } = [];
 	[Parameter] public int[] OutputHits { get; set; } = [];
@@ -67,6 +86,9 @@
 
 	/// <summary>The same for the output.</summary>
 	[Parameter] public NameCut? OutputCut { get; set; }
+
+	/// <summary>The same for what a macro holds down. Others only if one of the names is another.</summary>
+	[Parameter] public NameCuts HeldCuts { get; set; } = NameCuts.None;
 	[Parameter] public bool Selected { get; set; }
 
 	/// <summary>Whether the list scrolls to the row when it becomes the selected one. Not if it only came back into the page by scrolling.</summary>
@@ -80,9 +102,10 @@
 	protected override void OnParametersSet()
 	{
 		_Changed |= !ReferenceEquals(_View, View) || _Selected != Selected || _Number != Number || _InputCut != InputCut || _OutputCut != OutputCut
+			|| View.HeldName is not null && !ReferenceEquals(_HeldCuts, HeldCuts)
 			|| !_InputHits.AsSpan().SequenceEqual(InputHits) || !_OutputHits.AsSpan().SequenceEqual(OutputHits);
 		_Reveal |= Reveals && Selected && !_Selected;
-		(_View, _Selected, _Number, _InputHits, _OutputHits, _InputCut, _OutputCut) = (View, Selected, Number, InputHits, OutputHits, InputCut, OutputCut);
+		(_View, _Selected, _Number, _InputHits, _OutputHits, _InputCut, _OutputCut, _HeldCuts) = (View, Selected, Number, InputHits, OutputHits, InputCut, OutputCut, HeldCuts);
 	}
 
 	private static CardSubject? Mode(string? id) => id is null ? null : new CardSubject.Mode(id);

@@ -62,12 +62,12 @@
 				</svg>
 			</div>
 			<div class="state-edges">
-				<DetailsNumber Id="@Field(id, Setting.Min)" Action="Edit where the zone of the state starts" Label="From" Tip="Where the zone starts on the axis." Value="min" Step="0.01" Min="strip.Lowest" Max="max" OnDone="Work.EndStep"
+				<DetailsNumber Id="@Field(id, Setting.Min)" Action="Edit where the zone of the state starts" Label="@SettingFields.From.Label" Tip="Where the zone starts on the axis." Value="min" Step="0.01" Min="strip.Lowest" Max="max" OnDone="Work.EndStep"
 				               OnChange="value => SetEdge(isEnd: false, value!.Value, nameof(Setting.Min))"/>
-				<DetailsNumber Id="@Field(id, Setting.Max)" Action="Edit where the zone of the state ends" Label="To" Tip="Where the zone ends on the axis." Value="max" Step="0.01" Min="min" Max="strip.Highest" OnDone="Work.EndStep"
+				<DetailsNumber Id="@Field(id, Setting.Max)" Action="Edit where the zone of the state ends" Label="@SettingFields.To.Label" Tip="Where the zone ends on the axis." Value="max" Step="0.01" Min="min" Max="strip.Highest" OnDone="Work.EndStep"
 				               OnChange="value => SetEdge(isEnd: true, value!.Value, nameof(Setting.Max))"/>
-				<DetailsNumber Id="@Field(id, Setting.Margin)" Action="Edit the margin of the zone of the state" Label="Margin" Tip="How far past an edge the axis must go before the state changes back. Keeps it from flickering." Value="States.Number(state, Setting.Margin)"
-				               Usual="AxisZoneState.DefaultMargin" Step="0.01" Min="0" OnDone="Work.EndStep" OnChange="SetMargin"/>
+				<DetailsNumber Id="@Field(id, Setting.Margin)" Action="Edit the margin of the zone of the state" Label="@SettingFields.Margin.Label" Tip="How far past an edge the axis must go before the state changes back. Keeps it from flickering." Value="States.Number(state, Setting.Margin)"
+				               Usual="SettingFields.Margin.Usual" Step="0.01" Min="0" OnDone="Work.EndStep" OnChange="SetMargin"/>
 			</div>
 			@if (ZoneLinks.Routes(Work, id) is { Count: > 0 } sharing)
 			{
@@ -78,12 +78,14 @@
 			}
 			break;
 		case BuiltInSources.Program:
-			<label><span class="d">Program</span><input class="f" id="@Field(id, Setting.Program)" placeholder="Game.exe" title="File name only. Upper and lower case are equal, and .exe can be left out." autocomplete="off" spellcheck="false" data-action="Edit the program of the state"
+			<label><span class="d">@SettingFields.StateProgram.Label</span><input class="f" id="@Field(id, Setting.Program)" placeholder="Game.exe" title="File name only. Upper and lower case are equal, and .exe can be left out." autocomplete="off" spellcheck="false" data-action="Edit the program of the state"
 				@bind:get="@(BuiltInSources.TextIn(state, Setting.Program))" @bind:set="value => Set(Setting.Program, value?.Trim() ?? string.Empty)"/></label>
-			<label><span class="d">True</span><select class="f" id="@Field(id, Setting.When)" data-action="when the state is true"
+			<label><span class="d">@SettingFields.ProgramWhen.Label</span><select class="f" id="@Field(id, Setting.When)" data-action="when the state is true"
 				@bind:get="@(States.IsRunning(state) ? Setting.Running : Setting.Focused)" @bind:set="value => Set(Setting.When, value!)">
-				<option value="@Setting.Focused">while it is in front</option>
-				<option value="@Setting.Running">while it runs</option>
+				@foreach (var (choice, words) in SettingFields.ProgramWhen.Choices)
+				{
+					<option value="@choice">@words</option>
+				}
 			</select></label>
 			@if (States.IsUnseen(Work.Document, state))
 			{
@@ -93,11 +95,13 @@
 		default:
 			<div class="state-line"><span class="d">Button</span><span class="state-text"><ControlLink End="source" Text="@(source?.Control is null ? "Missing button" : null)" Class="q"/>
 				<PickerButton Id="state-input" Action="Change the button of the state…" Class="q" Title="Choose another button for this state." Page="() => PickerStates.ChangeInput(Work, id)">Change button</PickerButton></span></div>
-			<label><span class="d">True</span><select class="f" id="@Field(id, Setting.How)" data-action="when the state is true"
+			<label><span class="d">@SettingFields.ButtonHow.Label</span><select class="f" id="@Field(id, Setting.How)" data-action="when the state is true"
 				title="Switched: the first press turns it on, the next one off. Held: true only while the button is down, which is the same as the button itself under another name."
 				@bind:get="@(States.IsHeld(state) ? Setting.Held : Setting.Toggle)" @bind:set="value => Set(Setting.How, value!)">
-				<option value="@Setting.Toggle">switched on and off by each press</option>
-				<option value="@Setting.Held">while it is held</option>
+				@foreach (var (choice, words) in SettingFields.ButtonHow.Choices)
+				{
+					<option value="@choice">@words</option>
+				}
 			</select></label>
 			break;
 	}
@@ -106,7 +110,7 @@
 		<p class="small @(problem.Severity == ProblemSeverity.Error ? "bad" : "d") state-problem" role="status">@ProblemText.Message(Work, problem)</p>
 	}
 	<div class="state-foot">
-		<label title="Turns the state around: true where it would be false. A zone is then true outside, a program while it is not in front or not running, a button while it is not held or switched off."><input type="checkbox" id="state-invert" data-action="Invert the state" @bind:get="state.Inverted == true" @bind:set="Invert"/>Invert</label>
+		<label title="Turns the state around: true where it would be false. A zone is then true outside, a program while it is not in front or not running, a button while it is not held or switched off."><input type="checkbox" id="state-invert" data-action="Invert the state" @bind:get="state.Inverted == true" @bind:set="Invert"/>@SettingFields.Invert.Label</label>
 		<LiveState Work="Work" Origin="@Line.Origin" State="state" Axis="axis" Reading="reading" IsLost="wait is not null"/>
 		<button class="b" id="state-remove" data-menu="state-remove" data-action="Remove state" data-why="it is still used" disabled="@(uses.Count > 0)" title="@(uses.Count > 0 ? "It is still used. Remove its routes and mode switches first." : "Remove this state from the profile.")" @onclick="RemoveAsync">Remove state</button>
 	</div>

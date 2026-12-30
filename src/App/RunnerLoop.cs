@@ -11,7 +11,7 @@ internal static class RunnerLoop
 	/// <summary>
 	/// Runs until the host says stop. A profile that is only watched is also replaced by what its file says
 	/// now when the host asks for that, without a pause in its live values. So is one that runs for real and keeps
-	/// its outputs: the new state takes them over, and what both hold down is never let go.
+	/// its outputs: the new state takes them over, and what both hold down is never let go. If only names have changed, it goes on as it is.
 	/// </summary>
 	/// <param name="build">Reads the file and builds the profile. It is called again for each new state.</param>
 	/// <param name="host">Whoever started it.</param>
@@ -215,7 +215,7 @@ internal static class RunnerLoop
 		{
 			try
 			{
-				return await BuildNextAsync(build, host, keepsRunning, stop).ConfigureAwait(false);
+				return await BuildNextAsync(profile, build, host, keepsRunning, stop).ConfigureAwait(false);
 			}
 			finally
 			{
@@ -229,7 +229,7 @@ internal static class RunnerLoop
 	}
 
 	private static async Task<NextStep<TInputDevice, TOutputDevice>> BuildNextAsync<TInputDevice, TOutputDevice>(
-		Func<ProfileRuntime<TInputDevice, TOutputDevice>> build, IRunnerHost host, bool keepsRunning, CancellationToken stop)
+		ProfileRuntime<TInputDevice, TOutputDevice> profile, Func<ProfileRuntime<TInputDevice, TOutputDevice>> build, IRunnerHost host, bool keepsRunning, CancellationToken stop)
 		where TInputDevice : JoystickDevice
 		where TOutputDevice : OutputDevice
 	{
@@ -269,6 +269,14 @@ internal static class RunnerLoop
 					// The file has changed once more in the meantime.
 					next.Dispose();
 					next = build();
+				}
+
+				// A paused one holds nothing that could be lost, and says where it is once the next state has taken over.
+				if (keepsRunning && !profile.IsPaused && next.RunsLike(profile))
+				{
+					next.Dispose();
+					host.GoesOnAsItIs();
+					continue;
 				}
 
 				return new(next);

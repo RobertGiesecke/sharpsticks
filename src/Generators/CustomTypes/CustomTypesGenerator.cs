@@ -316,6 +316,7 @@ public sealed class CustomTypesGenerator : IIncrementalGenerator
 		Flag("Nullable", setting.Nullable);
 		Flag("List", setting.List);
 		Flag("Integer", setting.Integer);
+		Flag("Advanced", setting.Advanced);
 		Text("DefaultJson", setting.DefaultJson);
 		Number("Min", setting.Min);
 		Number("MinExclusive", setting.MinExclusive);

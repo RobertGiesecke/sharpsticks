@@ -4,16 +4,16 @@
 	@for (var number = 0; number < Changes.Length; number++)
 	{
 		var change = Changes[number];
-		var text = ChangeText.Of(Ours, Theirs, change.Theirs);
-		var theirs = ChangeText.Value(change.Theirs, Theirs);
-		var here = ChangeText.Here(change, Ours);
+		var text = ChangeText.Of(Ours, Theirs, change.Theirs, Kinds);
+		var theirs = ChangeText.Value(change.Theirs, Theirs, Kinds);
+		var here = ChangeText.Here(change, Ours, Kinds);
 		<div class="br-change" data-about="@($"{text.Item}, {text.Setting}")" @key="@(string.Join('/', change.Theirs.Path) + change.Theirs.IsOrder)">
 			<span class="nm" title="@(text.End is null ? text.Item : null)"><ControlLink End="text.End" Text="@text.Item"/></span>
 			<span class="nm">@text.Setting</span>
-			@if (StepChanges.Of(Theirs, Theirs, change.Theirs) is { IsEmpty: false } steps)
+			@if (StepChanges.Of(Theirs, Theirs, change.Theirs, Kinds) is { IsEmpty: false } steps)
 			{
 				<span class="nm">@Lines(steps)</span>
-				@if (change.Ours is [var own] && StepChanges.Of(Ours, Ours, own) is { IsEmpty: false } ownSteps)
+				@if (change.Ours is [var own] && StepChanges.Of(Ours, Ours, own, Kinds) is { IsEmpty: false } ownSteps)
 				{
 					<span class="nm">@Lines(ownSteps)</span>
 				}
@@ -49,6 +49,9 @@
 	[Parameter, EditorRequired] public ProfileDocument Ours { get; set; } = null!;
 
 	[Parameter, EditorRequired] public ProfileDocument Theirs { get; set; } = null!;
+	/// <summary>For the settings of custom types.</summary>
+	[Parameter, EditorRequired] public CustomKinds Kinds { get; set; } = null!;
+
 	[Parameter, EditorRequired] public ImmutableArray<MergeChange> Changes { get; set; }
 	[Parameter, EditorRequired] public string IdPrefix { get; set; } = string.Empty;
 	[Parameter, EditorRequired] public string UseText { get; set; } = string.Empty;

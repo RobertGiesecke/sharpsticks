@@ -72,11 +72,11 @@ public sealed class LinkedZonesTests
 			Parts = Parts(("press", 6)).Add("x", new() { Axis = Axis.Rx }).Add("y", new() { Axis = Axis.Ry }),
 		};
 		var before = Document(thumbstick, Zone("z1") with { Axis = Axis.Rx });
-		Assert.Equal(["y", "twist", "press"], LinkedZones.Missing(Of(before), PictureEdits.Of(before, "stick")[0], "g").Select(static part => part.Key).OrderDescending());
+		Assert.Equal(["y", "twist", "press"], LinkedZones.Missing(Of(before), PictureEdits.Of(before, "stick")[0], Zones(before)[0]).Select(static part => part.Key).OrderDescending());
 
 		var document = LinkedZones.Add(before, "stick", "p1", "z1", "y", "press");
 		Assert.Equal([(Axis.Rx, null), (Axis.Ry, null), (null, 6)], Zones(document).Select(static zone => (zone.Axis, zone.Button)));
-		Assert.Equal("g", Assert.Single(LinkedZones.Blocks(Of(document), Zones(document))).Group);
+		Assert.Equal("g", Assert.Single(LinkedZones.Blocks(Of(document), PictureEdits.Of(document, "stick")[0])).Group);
 
 		var joined = LinkedZones.Join(document, "stick", "p1", "z1");
 		Assert.Equal((null, "g"), (Assert.Single(Zones(joined)).Axis, Zones(joined)[0].Group));
@@ -122,7 +122,7 @@ public sealed class LinkedZonesTests
 	{
 		var document = Document(Castle with { Parts = Castle.Parts!.Remove("press") }, Zone("z1", 18), Zone("z2", 5));
 
-		Assert.Equal(["up", "down", "left", "press"], LinkedZones.Missing(Of(document), PictureEdits.Of(document, "stick")[0], "g").Select(static part => part.Key));
+		Assert.Equal(["up", "down", "left", "press"], LinkedZones.Missing(Of(document), PictureEdits.Of(document, "stick")[0], Zones(document)[0]).Select(static part => part.Key));
 	}
 
 	[Fact]
@@ -246,6 +246,29 @@ public sealed class LinkedZonesTests
 	}
 
 	[Fact]
+	public void AZoneThatAHatHadBeforeItsGroup_LooksLikeOneForAWholeControl_OnceAllDirectionsAreInIt()
+	{
+		var early = Zone("z1", size: 0.02) with { Hat = 1, LabelX = 1.1, LabelY = 0.2 };
+		var part = Zone("z2", size: 0.02) with { Hat = 1, Direction = HatDirection.Left };
+		var document = Document(Reported with { Parts = Reported.Parts!.Remove("left") }, early, part, Zone("z3", 5));
+
+		// Not yet: without one of its directions, the hat isn't this control.
+		var pressed = GroupEdits.Fill(document, "stick", "g", "press", DeviceInput.OfButton(23));
+		Assert.Equal(Zones(document), Zones(pressed));
+
+		var whole = GroupEdits.Fill(document, "stick", "g", "left", DeviceInput.OfHat(1, HatDirection.Left));
+		Assert.Equal(["z2", "z3"], Zones(whole).Where(zone => Zones(document).Contains(zone)).Select(static zone => zone.Id));
+		var assigned = Zones(LinkedZones.Assign(whole with { Devices = document.Devices!.SetItem("stick", Of(document)) }, "stick", "p1", "z1", "g"))[0];
+		// It stays the hat's own: without the group, it stands for the hat again.
+		Assert.Equal(assigned with { Group = null, Hat = 1 }, Zones(whole)[0]);
+		Assert.Equal((PictureZoneShape.Ellipse, 0.065), (assigned.Shape, Math.Round(assigned.Width, 9)));
+
+		// Whoever changes it afterwards keeps that.
+		var small = PictureEdits.ChangeZone(whole, "stick", "p1", "z1", zone => zone with { Shape = PictureZoneShape.Rectangle, Width = 0.03 });
+		Assert.Equal(Zones(small), Zones(GroupEdits.Fill(small, "stick", "g", "press", DeviceInput.OfButton(24))));
+	}
+
+	[Fact]
 	public void AGroupThatIsNotThere_ChangesNoZone()
 	{
 		var document = Document(Castle, Zone("z1", 5));
@@ -299,12 +322,49 @@ public sealed class LinkedZonesTests
 		Assert.Null(LinkedZones.WholeOf(null, hat));
 	}
 
+	private static string Blocks(ProfileDocument document) =>
+		string.Join(' ', LinkedZones.Blocks(Of(document), PictureEdits.Of(document, "stick")[0]).Select(static block => $"{block.Group}[{string.Join(',', block.Zones)}]"));
+
+	/// <summary>The device from two sides: a cross of five zones in each half, in no order.</summary>
+	private static ProfileDocument TwoSides(DeviceGroupDto group, params ImmutableArray<PictureZone> more) => Document(group,
+	[
+		Zone("a1", 18, 0.24, 0.4, 0.03), Zone("b1", 16, 0.7, 0.32, 0.03), Zone("a2", 16, 0.2, 0.32, 0.03) with { LabelX = -0.3, LabelY = 0.2 }, Zone("b2", 22, 0.7, 0.4, 0.03), Zone("a3", 17, 0.2, 0.48, 0.03),
+		Zone("b3", 19, 0.66, 0.4, 0.03), Zone("a4", 22, 0.2, 0.4, 0.03), Zone("b4", 18, 0.74, 0.4, 0.03), Zone("a5", 19, 0.16, 0.4, 0.03), Zone("b5", 17, 0.7, 0.48, 0.03), ..more,
+	]);
+
+	[Fact]
+	public void AControlThatThePictureShowsTwice_HasALabelForEachSide()
+	{
+		Assert.Equal("g[2,0,4,8,6] g[1,7,9,5,3]", Blocks(TwoSides(Castle)));
+
+		// A side with only some of the parts, and one with a single one, which has a label as any other zone.
+		Assert.Equal("g[2,0,1] g[4,3]", Blocks(Document(Castle, Zone("a", 18, 0.1), Zone("b", 22, 0.12), Zone("c", 16, 0.1, 0.3), Zone("d", 22, 0.8), Zone("e", 18, 0.8, 0.5))));
+		Assert.Equal("g[2,0] [1]", Blocks(Document(Castle, Zone("a", 18, 0.1), Zone("b", 18, 0.8), Zone("c", 16, 0.1, 0.3))));
+	}
+
+	[Fact]
+	public void WhatIsDoneToOneSide_LeavesTheOtherAlone()
+	{
+		var document = TwoSides(Castle);
+
+		var joined = LinkedZones.Join(document, "stick", "p1", "b2");
+		Assert.Equal("a1:18 a2:16 b2:g a3:17 a4:22 a5:19", Buttons(joined));
+		var whole = Zones(joined)[2];
+		Assert.True(whole is { X: > 0.6, LabelX: null } && whole.X + whole.Width < 0.8);
+
+		// The place of a label stays on its side, and only that side is asked what it lacks.
+		var removed = LinkedZones.Remove(document, "stick", "p1", "a2");
+		Assert.Equal("a1", Assert.Single(Zones(removed), static zone => zone.LabelX is not null).Id);
+		Assert.Equal(["up"], LinkedZones.Missing(Of(removed), PictureEdits.Of(removed, "stick")[0], Zones(removed)[0]).Select(static part => part.Key));
+		Assert.Empty(LinkedZones.Missing(Of(removed), PictureEdits.Of(removed, "stick")[0], Zones(removed)[1]));
+		var added = Zones(LinkedZones.Add(removed, "stick", "p1", "a1", "up"));
+		Assert.True(added[^1] is { Button: 16, X: < 0.4 });
+		Assert.Equal(1.0, Zones(LinkedZones.FreeLabel(document, "stick", "p1", "b1")).Count(static zone => zone.LabelX is not null));
+	}
+
 	[Fact]
 	public void ZonesOfOneGroup_ShareALabel_InTheOrderOfTheParts()
 	{
-		static string Blocks(ProfileDocument document) =>
-			string.Join(' ', LinkedZones.Blocks(Of(document), Zones(document)).Select(static block => $"{block.Group}[{string.Join(',', block.Zones)}]"));
-
 		Assert.Equal("[0] g[3,1,2] [4]", Blocks(Document(Castle, Zone("a", 5), Zone("b", 18), Zone("c", 22), Zone("d", 16), Zone("e"))));
 
 		// One part alone has a label as any other zone, and a zone for all of them that of the group.

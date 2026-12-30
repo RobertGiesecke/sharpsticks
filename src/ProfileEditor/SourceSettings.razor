@@ -11,36 +11,46 @@
 	{
 		<RouteReads Work="Work" RouteId="@Route.Id" Use="use" ReadOnly="ReadOnly" Label="@(Name is null ? "Reads" : $"{Name} reads")"/>
 	}
-	<label class="@(restsAtEnd ? "wide" : null)" data-about="@about"><span class="d small">Range</span>
+	<label class="@(restsAtEnd ? "wide" : null)" data-about="@about"><span class="d small">@SettingFields.Range.Label</span>
 		<select id="@($"p-range{Suffix}")" class="f" data-action="@(Name is null ? "range of this route" : $"range of {Name}")" disabled="@ReadOnly"
 		        title="@(restsAtEnd ? "The axis rests at one end and gives 0 to 1 from there. Choose another range to read the raw travel instead, ignoring the axis’ setting." : "−1 to 1 for sticks that rest in the middle, 0 to 1 for levers and pedals that rest at one end.")"
 		        @bind:get="@(isOfAxis ? "a" : device.Mode == AxisMode.Unsigned ? "u" : "s")" @bind:set="SetRange">
 			@* While the choice is missing, it is made in the field before this one. *@
 			@if (restsAtEnd && !use.Reading.IsChoiceMissing)
 			{
-				<option value="a">0 to 1, from the axis</option>
+				<option value="a">@SettingFields.RangeOfAxis</option>
 			}
-			<option value="s">−1 to 1</option>
-			<option value="u">0 to 1</option>
+			<option value="s">@SettingFields.Range.Text(AxisMode.Signed)</option>
+			<option value="u">@SettingFields.Range.Text(AxisMode.Unsigned)</option>
 		</select></label>
 	<span data-about="@about" style="display: contents">
-		<DetailsNumber Id="@($"p-deadzone{Suffix}")" Label="Deadzone" Tip="@(isOfAxis ? "Movement at the end where the axis rests that is ignored." : "Movement around the center that is ignored.")" Value="@(device.Deadzone ?? 0.0)" Step="0.01" Min="0" Max="0.99" ReadOnly="ReadOnly" OnDone="Work.EndStep"
-		               OnChange="value => Set(device with { Deadzone = value is null or 0.0 ? null : value }, nameof(device.Deadzone))"/>
+		<DetailsNumber Id="@($"p-deadzone{Suffix}")" Label="@SettingFields.Deadzone.Label" Tip="@(isOfAxis ? "Movement at the end where the axis rests that is ignored." : "Movement around the center that is ignored.")" Value="@(device.Deadzone ?? SettingFields.Deadzone.Usual)" Step="0.01" Min="0" Max="0.99" ReadOnly="ReadOnly" OnDone="Work.EndStep"
+		               OnChange="value => Set(device with { Deadzone = value == SettingFields.Deadzone.Usual ? null : value }, nameof(device.Deadzone))"/>
 	</span>
 }
 else if (Source is ComputedAxisSourceDto computed)
 {
 	@* Its type says which range it has. *@
 	<span data-about="@about" style="display: contents">
-		<DetailsNumber Id="@($"p-deadzone{Suffix}")" Label="Deadzone" Tip="Movement around 0 that is ignored." Value="@(computed.Deadzone ?? 0.0)" Step="0.01" Min="0" Max="0.99" ReadOnly="ReadOnly" OnDone="Work.EndStep"
-		               OnChange="value => Set(computed with { Deadzone = value is null or 0.0 ? null : value }, nameof(computed.Deadzone))"/>
+		<DetailsNumber Id="@($"p-deadzone{Suffix}")" Label="@SettingFields.Deadzone.Label" Tip="Movement around 0 that is ignored." Value="@(computed.Deadzone ?? SettingFields.Deadzone.Usual)" Step="0.01" Min="0" Max="0.99" ReadOnly="ReadOnly" OnDone="Work.EndStep"
+		               OnChange="value => Set(computed with { Deadzone = value == SettingFields.Deadzone.Usual ? null : value }, nameof(computed.Deadzone))"/>
+	</span>
+}
+else if (Source is MouseAxisSourceDto mouse)
+{
+	<span data-about="@about" style="display: contents">
+		<MouseFields Work="Work" Source="mouse" IdOf="IdOf" ReadOnly="ReadOnly" OnDone="Work.EndStep" OnChange="edit => Set(edit.Source, edit.Typed, edit.Prepare)"/>
 	</span>
 }
 @ChildContent
 @if (Source is DeviceAxisSourceDto or MouseAxisSourceDto or ComputedAxisSourceDto)
 {
 	<label class="check" title="Reverse the direction of the axis." data-about="@about">
-		<input id="@($"p-invert{Suffix}")" type="checkbox" data-action="@($"{(IsInverted ? "Stop inverting" : "Invert")} {(Name is null ? "input axis" : Name)}")" disabled="@ReadOnly" @bind:get="IsInverted" @bind:set="SetInvert"/>Invert</label>
+		<input id="@($"p-invert{Suffix}")" type="checkbox" data-action="@($"{(IsInverted ? "Stop inverting" : "Invert")} {(Name is null ? "input axis" : Name)}")" disabled="@ReadOnly" @bind:get="IsInverted" @bind:set="SetInvert"/>@SettingFields.Invert.Label</label>
+}
+@if (Source is MouseAxisSourceDto moved)
+{
+	<MouseGives Source="moved" IdOf="IdOf" About="@about" ReadOnly="ReadOnly" OnChange="edit => Set(edit.Source)"/>
 }
 
 @code {
@@ -82,12 +92,17 @@ else if (Source is ComputedAxisSourceDto computed)
 		_ => Source,
 	});
 
-	private void Set(AxisSourceDto source, string? field = null)
+	private void Set(AxisSourceDto source, string? field = null, Func<ProfileDocument, ProfileDocument>? prepare = null)
 	{
 		var (id, path) = (Route.Id, Path);
-		Work.Edit(document => RouteModifier.Replace(document, id, before => RouteReading.WithChoice(document, before, RouteSources.Set(before, path, source))),
-			field is null ? null : $"route.{path}.{field}:{id}");
+		Work.Edit(document =>
+		{
+			var prepared = prepare?.Invoke(document) ?? document;
+			return RouteModifier.Replace(prepared, id, before => RouteReading.WithChoice(prepared, before, RouteSources.Set(before, path, source)));
+		}, field is null ? null : $"route.{path}.{field}:{id}");
 	}
+
+	private string IdOf(string part) => $"p-{part}{Suffix}";
 
 	private void SetRange(string? range)
 	{

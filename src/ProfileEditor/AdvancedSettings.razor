@@ -1,0 +1,57 @@
+@* The settings that most people never need to change: one quiet line that opens them. The last line of the part of the page that they belong to. *@
+@implements IDisposable
+@if (Fields.IsEmpty)
+{
+	return;
+}
+@{
+	var isShown = IsShown;
+	var changed = Fields.Where(static field => field.Changed is not null).ToList();
+}
+<button type="button" class="q advanced @(!isShown && changed.Count > 0 ? "set" : null)" id="@Id" aria-expanded="@(isShown ? "true" : "false")" data-action="@($"{(isShown ? "Hide" : "Show")} advanced settings{Of}")"
+        title="@(isShown ? "Hide these settings." : changed.Count > 0 ? string.Join(", ", changed.Select(static field => field.Say())) : "Settings that most people never need to change.")"
+        @onclick="() => Sections.Set(Type, !isShown)"><span aria-hidden="true">@(isShown ? "▾" : "▸")</span> Advanced@(!isShown && changed.Count > 0 ? $", {changed.Count.ToString(CultureInfo.InvariantCulture)} changed" : null)</button>
+@if (isShown)
+{
+	@ChildContent
+}
+
+@code {
+	[CascadingParameter] public AdvancedSections Sections { get; set; } = null!;
+
+	/// <summary>The id of the button.</summary>
+	[Parameter, EditorRequired] public string Id { get; set; } = null!;
+
+	/// <summary>The class that has the settings, without spaces. Whether this is open is remembered for each class.</summary>
+	[Parameter, EditorRequired] public string Type { get; set; } = null!;
+
+	/// <summary>All fields in it that apply now. Nothing is shown without any.</summary>
+	[Parameter, EditorRequired] public ImmutableArray<AdvancedField> Fields { get; set; }
+
+	/// <summary>The fields themselves.</summary>
+	[Parameter, EditorRequired] public RenderFragment ChildContent { get; set; } = null!;
+
+	/// <summary>For the search: which of several parts of the page it is, with a space before it.</summary>
+	[Parameter] public string Of { get; set; } = string.Empty;
+
+	/// <summary>For the search: what the fields belong to, as <c>data-about</c> around them says it.</summary>
+	[Parameter] public string? About { get; set; }
+
+	/// <summary>The fields can only be read, so the search doesn't offer them.</summary>
+	[Parameter] public bool ReadOnly { get; set; }
+
+	/// <summary>Whether the fields are in the page.</summary>
+	public bool IsShown => Sections.IsOpen(Type) || Sections.LeadsTo(Fields);
+
+	protected override void OnInitialized()
+	{
+		Sections.Add(this);
+		Sections.Changed += StateHasChanged;
+	}
+
+	public void Dispose()
+	{
+		Sections.Remove(this);
+		Sections.Changed -= StateHasChanged;
+	}
+}

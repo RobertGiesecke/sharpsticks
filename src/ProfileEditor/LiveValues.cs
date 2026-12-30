@@ -1167,22 +1167,38 @@ public abstract class LivePart : ComponentBase, IDisposable
 		: 0.0;
 
 	/// <summary>Whether to show a button as pressed: for a moment longer than it is, if the press was very short.</summary>
-	protected bool ShowsPress(bool isPressed)
+	protected bool ShowsPress(bool isPressed) => ShowsPress(isPressed, ref _PressedAt);
+
+	/// <inheritdoc cref="ShowsPress(bool)"/>
+	/// <param name="pressedAt">When it began, for a part that shows several buttons.</param>
+	private bool ShowsPress(bool isPressed, ref long? pressedAt)
 	{
 		if (isPressed)
 		{
-			_PressedAt ??= Clock.GetTimestamp();
+			pressedAt ??= Clock.GetTimestamp();
 			return true;
 		}
 
-		if (_PressedAt is { } start && ShowPressFor - Clock.GetElapsedTime(start) is var left && left > TimeSpan.Zero)
+		if (Values is not null && pressedAt is { } start && ShowPressFor - Clock.GetElapsedTime(start) is var left && left > TimeSpan.Zero)
 		{
 			RefreshAfter(left);
 			return true;
 		}
 
-		_PressedAt = null;
+		pressedAt = null;
 		return false;
+	}
+
+	/// <summary>Whether to show a part of a group as used: its button is pressed, or its axis is away from where it rests.</summary>
+	/// <param name="group">The device, as the lists name it.</param>
+	/// <param name="line">The input. Null if the part has none.</param>
+	/// <param name="axis">The same input, if it is an axis.</param>
+	/// <param name="pressedAt">Where to keep when the press began.</param>
+	protected bool IsUsed(string group, ControlLine? line, DeviceAxisSourceDto? axis, ref long? pressedAt)
+	{
+		return axis is not null ? AwayFromRest(axis) > 0.0 : line is not null && ShowsPress(IsPressed(line.Origin) || line.TwinOrigin is { } twin && IsPressed(twin), ref pressedAt);
+
+		bool IsPressed(string origin) => Values?.Controls.Of(group, origin)?.Value is { } value && value != 0.0;
 	}
 
 	/// <summary>Works out once more what to show, for something that ends without a message.</summary>

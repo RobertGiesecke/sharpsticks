@@ -84,6 +84,11 @@ public sealed class BlendSimulation
 		{
 			var elapsed = _Clock.GetElapsedTime(_SteppedAt, now);
 			_Simulator.Step(input, elapsed < Longest ? elapsed : Longest);
+			if (_At.Value.Lever != lever)
+			{
+				// A smoothed lever only begins to move, so nothing may look different yet.
+				_ChangedAt = now;
+			}
 		}
 
 		(_At, _SteppedAt) = ((input, lever), now);

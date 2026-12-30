@@ -1,0 +1,104 @@
+@* Where the lever of a blend is on its curve, after "Smooth lever": the real one while the route is live, or where it is simulated. *@
+@using SharpSticks.InputAbstractions
+@inherits LivePart
+@if (double.IsNaN(_Lever))
+{
+	return;
+}
+@{
+	var gives = Math.Clamp(_Runtime!.Apply(_Lever, null!, ApplyMode.Peek), 0.0, 1.0);
+	var x = Text(Curves.QuarterX(_Lever));
+	var y = Text(Curves.QuarterY(gives));
+}
+<g id="@($"lever-dot{IdEnd}")" role="img" aria-label="@($"Lever {Percent(_Lever)}%, gives {Percent(gives)}%")" style="pointer-events: none">
+	<path d="@($"M{x} {Text(Curves.QuarterY(0.0))}V{y}H{Text(Curves.QuarterX(0.0))}")" stroke="var(--live)" stroke-width="1" fill="none"/>
+	<circle cx="@x" cy="@y" r="4.5" fill="var(--live)"/>
+</g>
+
+@code {
+	private static readonly TimeSpan Frame = TimeSpan.FromMilliseconds(33);
+
+	private (CurveDto Curve, IRuntimeAxisModifier Runtime)? _Made;
+	private IRuntimeAxisModifier? _Runtime;
+	private LeverAxes? _Axes;
+	private SmoothedLever? _Smoothed;
+	private bool _IsLive;
+	private double _Lever = double.NaN;
+
+	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+	[Parameter, EditorRequired] public BlendedCurveDto Blend { get; set; } = null!;
+
+	/// <summary>The curve of the lever.</summary>
+	[Parameter, EditorRequired] public CurveDto Curve { get; set; } = null!;
+
+	/// <summary>What the blend reads from the simulated lever, from 0 to 1. NaN if it isn't known.</summary>
+	[Parameter, EditorRequired] public double Simulated { get; set; }
+
+	/// <summary>What its id ends with.</summary>
+	[Parameter, EditorRequired] public string IdEnd { get; set; } = null!;
+
+	// A simulated lever also takes its time where nothing is live.
+	protected override string Key => RouteId ?? "\0lever";
+
+	// The running profile reports a route when its values change. A lever can move without that.
+	protected override ImmutableArray<string> MoreKeys => _Axes?.LiveKeys ?? [];
+
+	protected override void OnParametersSet()
+	{
+		_Axes = LeverAxes.Of(Work.Document, Blend.Factors.OrEmpty(), Work.Kinds);
+		if (_Made is not { } made || made.Curve != Curve)
+		{
+			_Made = made = (Curve, Curves.Runtime(Curves.ToCurve(Curve)));
+		}
+
+		_Runtime = made.Runtime;
+		base.OnParametersSet();
+	}
+
+	protected override bool Update()
+	{
+		var before = _Lever;
+		var isLive = Sample is { IsLive: true };
+		if (_Smoothed is null || isLive != _IsLive)
+		{
+			// The real lever and the simulated one are at different places, and none has moved from one to the other.
+			(_Smoothed, _IsLive) = (new(Clock), isLive);
+		}
+
+		// Without live values nothing would draw it again until it has arrived.
+		_Lever = _Smoothed.Move(isLive ? Live() : Simulated, Values is null ? 0.0 : Blend.LeverSmoothingMs ?? BlendFields.Smoothing.Usual ?? 0.0);
+		if (_Smoothed.IsMoving)
+		{
+			RefreshAfter(Frame);
+		}
+
+		return !_Lever.Equals(before);
+	}
+
+	/// <summary>What the blend reads from the real lever. NaN as long as no device has said where that is.</summary>
+	//TODO: A computed input as the lever has no live value here, as in the line "Lever" below the graph.
+	private double Live()
+	{
+		var isKnown = false;
+		var read = BlendLever.AtRest(Work.Document, Blend, Work.Kinds, source =>
+		{
+			if (source is DeviceAxisSourceDto axis)
+			{
+				if (Values!.Controls.Of(axis) is { } raw)
+				{
+					isKnown = true;
+					return raw;
+				}
+
+				// The running profile goes on with a lever that is gone as if it were let go.
+				isKnown |= DeviceWaits.IsGone(Work, axis);
+			}
+
+			return DetailsInput.Rest(Work.Document, source, Work.Kinds);
+		});
+		return isKnown ? read : double.NaN;
+	}
+
+	private static string Percent(double value) => Math.Round(value * 100.0).ToString(CultureInfo.InvariantCulture);
+	private static string Text(double value) => value.ToString("0.#", CultureInfo.InvariantCulture);
+}

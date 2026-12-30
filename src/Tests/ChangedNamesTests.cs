@@ -37,7 +37,7 @@ public sealed class ChangedNamesTests
 		Assert.Equal(["Precision: exponent 2 → Soft center"], Lines(Curve(Blend(precision: Two)), Curve(Blend(precision: Soft))));
 		Assert.Equal(["Normal: Soft center → exponent 2"], Lines(Curve(Blend(Soft)), Curve(Blend(Two))));
 		Assert.Equal(["Modifier: exponent 2 → Soft center"], Lines(Curve(Two), Curve(Soft)));
-		Assert.Equal(["Pressed: exponent 2 → Soft center"], Lines(Curve(Pressed(Two)), Curve(Pressed(Soft))));
+		Assert.Equal(["While held: exponent 2 → Soft center"], Lines(Curve(Pressed(Two)), Curve(Pressed(Soft))));
 		// Another shared one, with the side of the blend that it is for.
 		Assert.Equal(["Precision: Stick → Soft center"], Lines(Curve(Blend(precision: Stick)), Curve(Blend(precision: Soft))));
 	}
@@ -64,7 +64,7 @@ public sealed class ChangedNamesTests
 		// Inside of a list of modifiers, which is one value.
 		static ProfileDocument Chain(string more) => Curve($$"""{ "kind": "chain", "steps": [ {{Two}}, { "kind": "curve", "name": "Own"{{more}} } ] }""");
 		Assert.Empty(Lines(Chain(", \"autoName\": true"), Chain("")));
-		Assert.Equal(["Step 2: exponent: default → 3"], Lines(Chain(", \"autoName\": true"), Chain(", \"exponent\": 3")));
+		Assert.Equal(["Step 2, exponent: 1 → 3"], Lines(Chain(", \"autoName\": true"), Chain(", \"exponent\": 3")));
 	}
 
 	[Fact]
@@ -97,7 +97,7 @@ public sealed class ChangedNamesTests
 		Assert.Null(VersionText.About(Reads(""), Reads(relative)));
 
 		// The lever of a blend, which is in a list of its own.
-		Assert.Equal(["Reads, BrakeLever: relative to the axis → ignoring the axis’ setting"], Lines(Curve(Blend(lever: relative)), Curve(Blend(lever: raw))));
+		Assert.Equal(["BrakeLever, reads: relative to the axis → ignoring the axis’ setting"], Lines(Curve(Blend(lever: relative)), Curve(Blend(lever: raw))));
 		Assert.Empty(Lines(Curve(Blend()), Curve(Blend(lever: relative))));
 
 		// An axis that rests in its middle has nothing to choose.

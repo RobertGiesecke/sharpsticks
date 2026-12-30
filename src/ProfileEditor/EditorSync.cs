@@ -410,7 +410,7 @@ public partial class Editor
 
 		// Fields that change the profile with every letter, and drags, already show in the comparison.
 		next ??= ProfileMerge.Compare(synced.Document, theirs, work.Document).FirstOrDefault(static other => other.IsConflict)?.Theirs;
-		var contested = next is null ? null : new ContestedValue(typed.IsEmpty ? null : id, ChangeText.Of(work.Document, theirs, next).Label);
+		var contested = next is null ? null : new ContestedValue(typed.IsEmpty ? null : id, ChangeText.Of(work.Document, theirs, next, work.Kinds).Label);
 		if (contested != _Contested)
 		{
 			SetContested(contested);

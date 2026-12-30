@@ -292,7 +292,7 @@ public static partial class ProfileExporter
 				case ButtonMacroRoute macro:
 					return new MacroRouteDto
 					{
-						Id = id, Layer = layer, Source = Source(macro.Binding),
+						Id = id, Layer = layer, Name = macro.Name, Source = Source(macro.Binding),
 						OnPress = Actions(macro.OnPress), OnRelease = Actions(macro.OnRelease),
 						Reentry = Unless(macro.Reentry, ButtonMacroRoute.DefaultReentry),
 					};

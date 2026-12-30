@@ -118,21 +118,27 @@ public sealed record UndoneSpot
 			return rest switch
 			{
 				[] => new() { Place = place, IsWhole = true, Elsewhere = row },
+				["name"] => new() { Place = place, Field = "route-name", Elsewhere = row },
 				["source"] or ["source", "device" or "axis" or "button" or "hat" or "direction" or "source" or "key" or "kind"] => new() { Place = place, Field = "origin-in", Elsewhere = row },
-				["source", "mode"] => new() { Place = place, Field = "p-range" },
+				["source", "mode"] => new() { Place = place, Field = IsOfMouse(route) ? "p-gives" : "p-range" },
+				["source", "countsPerUnit"] => new() { Place = place, Field = "p-counts" },
+				["source", "recenter", ..] => new() { Place = place, Field = "p-center" },
 				["source", "deadzone"] => new() { Place = place, Field = "p-deadzone" },
 				["source", "invert"] => new() { Place = place, Field = "p-invert" },
 				["source", "base"] => new() { Place = place, Field = "reads-source" },
 				["source", ..] => new() { Place = place },
+				["target", "amount" or "unit"] => new() { Place = place, Field = "p-notches" },
 				["target", ..] => new() { Place = place, Field = "origin-out", Elsewhere = row },
+				["unit"] => new() { Place = place, Field = "p-fine-steps" },
 				["first" or "second", "source"] or ["first" or "second", "source", "device" or "axis"] => new() { Place = place, Field = rest[0] == "first" ? "origin-in" : "origin-in2" },
 				["onPress"] => new() { Place = place, Field = "macro-press" },
 				["onRelease"] => new() { Place = place, Field = "macro-release" },
 				["modifier"] or ["modifier", "curve" or "kind"] => new() { Place = place, Field = "curve-select", Elsewhere = row },
-				["modifier", "values", var setting, ..] => new() { Place = place, Elsewhere = [ById(CustomText.FieldId($"routes[{index}].modifier.values.{setting}"))], Field = CustomText.FieldId($"routes[{index}].modifier.values.{setting}") },
+				["modifier", "values", var setting, ..] when OfValue($"routes[{index}].modifier.values.{setting}", rest) is var field => new() { Place = place, Elsewhere = [ById(field)], Field = field },
+				_ when StagePlace.Of(_Now, route, rest) is { } found => new() { Place = place with { Stage = found.Stage }, Field = found.Field },
 				["modifier", .. var inside] => OfModifier(place, inside),
 				["zones", _] => new() { Place = place, Field = "zone-strip" },
-				["zones", var zone, var setting, ..] => new() { Place = place, Field = ZoneField(route, zone, setting) },
+				["zones", var zone, var setting, ..] => new() { Place = place, Field = ZoneField(route, zone, setting, rest.ElementAtOrDefault(3)) },
 				["switchAxes", ..] => new() { Place = place, Field = "fine-levers" },
 				["coarse" or "increase", ..] => new() { Place = place, Field = "origin-out" },
 				["fine" or "decrease", ..] => new() { Place = place, Field = "origin-out2" },
@@ -143,6 +149,22 @@ public sealed record UndoneSpot
 				[var other] when route is AbsoluteRelativeRouteDto => new() { Place = place, Field = $"r-{other}" },
 				_ => new() { Place = place },
 			};
+		}
+
+		private static bool IsOfMouse(RouteDto route) => (route switch
+		{
+			FineAxisRouteDto fine => fine.Source,
+			ZonesRouteDto zones => zones.Source,
+			_ => RouteModifier.Source(route),
+		}) is MouseAxisSourceDto;
+
+		/// <summary>The field of a setting of own code, or the one in it that has what was changed.</summary>
+		/// <param name="path">Where the setting is.</param>
+		/// <param name="rest">Up to the change, with "values" or "settings" before the name of the setting.</param>
+		private static string OfValue(string path, ImmutableArray<string> rest)
+		{
+			var inner = rest.ElementAtOrDefault(rest.IndexOf(rest[0] == "modifier" ? "values" : rest[0]) + 2);
+			return CustomText.FieldId(path) + CustomText.PartOf(inner);
 		}
 
 		/// <param name="inside">The path in the modifier.</param>
@@ -162,10 +184,10 @@ public sealed record UndoneSpot
 			_ => null,
 		};
 
-		private static string? ZoneField(RouteDto route, string zone, string setting)
+		private static string? ZoneField(RouteDto route, string zone, string setting, string? inner)
 		{
 			var index = route is ZonesRouteDto zones ? zones.Zones.ToList().FindIndex(other => ProfileIds.Comparer.Equals(other.Id, zone)) : -1;
-			var field = setting switch { "min" => "from", "max" => "to", "target" => "output", "pulseMs" => "how", _ => null };
+			var field = ProblemField.OfZone(setting, inner);
 			return index < 0 || field is null ? null : string.Create(CultureInfo.InvariantCulture, $"zone-{index}-{field}");
 		}
 
@@ -194,7 +216,8 @@ public sealed record UndoneSpot
 			{
 				[] => new() { Place = place, Field = "curve-select", Elsewhere = row },
 				["name"] => new() { Place = place, Field = isDirect ? "shared-name" : "side-name", IsPrecision = isPrecision, Elsewhere = row },
-				["values", var setting, ..] => new() { Place = place, Elsewhere = [ById(CustomText.FieldId($"curves.{id}.values.{setting}"))], Field = CustomText.FieldId($"curves.{id}.values.{setting}") },
+				["values", var setting, ..] when OfValue($"curves.{id}.values.{setting}", rest) is var field => new() { Place = place, Elsewhere = [ById(field)], Field = field },
+				_ when isDirect && StagePlace.In(_Now, modifier, rest) is { } found => new() { Place = place with { Stage = found.Stage ?? place.Stage }, Field = found.Field },
 				_ when isDirect => OfModifier(place, rest),
 				[var setting] when isPrecision is not null => new() { Place = place, Field = SettingField(setting), IsPrecision = isPrecision },
 				_ => new() { Place = place },
@@ -216,6 +239,7 @@ public sealed record UndoneSpot
 				[] => new() { Place = place, IsWhole = true, Elsewhere = here.Tab == EditorTab.Routes ? [$"#mode-tree {By("data-mode", id)}"] : [] },
 				["name"] => new() { Place = place, Field = "mode-name" },
 				["base"] => new() { Place = place, Field = "mode-parent" },
+				["hideSameSource"] => new() { Place = place, Field = "mode-hide-input" },
 				["hideSameTarget"] => new() { Place = place, Field = "mode-hide" },
 				["onActivated"] => new() { Place = place, Field = "mode-enter" },
 				["onDeactivated"] => new() { Place = place, Field = "mode-leave" },
@@ -291,7 +315,7 @@ public sealed record UndoneSpot
 				return new() { Place = place, Field = "state-input" };
 			}
 
-			var field = CustomText.FieldId($"{ComputedInputs.Path(id)}.settings.{setting}");
+			var field = OfValue($"{ComputedInputs.Path(id)}.settings.{setting}", rest);
 			return new() { Place = place, Field = field, Elsewhere = [ById(field)] };
 		}
 

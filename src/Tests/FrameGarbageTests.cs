@@ -280,6 +280,24 @@ public sealed class FrameGarbageTests : IDisposable
 	}
 
 	[Fact]
+	public void ASmoothedLever_ThatArrivesAndMovesAgain()
+	{
+		using var runtime = Build(_Stick.BindAxis(Axis.X).RouteTo(_Output.BindAxis(Axis.X), modifier: new BlendedAxisCurve
+		{
+			NormalCurve = new AxisCurve(), PrecisionCurve = new AxisCurve { Max = 0.2 },
+			ModifierAxes = [_Stick.BindAxis(Axis.Slider1) with { Mode = AxisMode.Unsigned }], LeverSmoothingTimeConstant = FromTicks(2 * TicksPerMillisecond),
+		}));
+		_Stick.SetAxisValue(Axis.X, 0.5);
+		var (waiting, ticking) = (0, 0);
+		AssertNoGarbage(runtime, frame =>
+		{
+			_Stick.SetAxisValue(Axis.Slider1, frame % 60 < 30 ? 1.0 : 0.0);
+			_ = runtime.ComputeWaitTimeoutMs() == Timeout.Infinite ? waiting++ : ticking++;
+		});
+		Assert.True(waiting > 20 && ticking > 20);
+	}
+
+	[Fact]
 	public void PausingAndGoingOn()
 	{
 		var flight = new Layer("flight") { OnActivated = [_Output.BindButton(4).Press()] };

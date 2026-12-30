@@ -207,7 +207,7 @@ public sealed class SharedModifiersPageTests
 	{
 		await using var page = await OpenAsync(Profile("", $$""", "modifier": { {{Blend}} }""", $$""", "modifier": { {{Blend}} }""",
 			""", "modifier": { "kind": "whenPressed", "buttons": [{ "kind": "button", "device": "left", "button": 2 }], "pressed": { "kind": "curve", "max": 0.5 } }""", ""));
-		Assert.Equal(("Own blend", "Share…", "Share curve…"), (Chosen(page), page.Text("#share-modifier"), page.Text("#share-side")));
+		Assert.Equal(("Own blend", "Share…", "Share…"), (Chosen(page), page.Text("#share-modifier"), page.Text("#share-side")));
 
 		await ShareAsync(page, "Fast", "share-side");
 		Assert.Equal(("Fast", "Own blend"), (Chosen(page, "#side-select"), Chosen(page)));

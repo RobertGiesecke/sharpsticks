@@ -68,7 +68,7 @@
 			var controls = ModeTree.Controls(document, mode.Id);
 			@if (controls.IsEmpty)
 			{
-				<div class="mode-field" id="mode-active"><span class="d">Active</span>
+				<div class="mode-field" id="mode-active"><span class="d">@SettingFields.Active.Label</span>
 					<PickerButton Id="mode-button-0" Menu="mode-choose-button" Action="Choose the button of the mode…" Class="b mode-text" Title="Choose the button that switches to this mode." Page="() => PickerModes.Button(Work, null)">Choose button</PickerButton></div>
 			}
 			@foreach (var control in controls)
@@ -76,14 +76,14 @@
 				var source = names.Source(control.Source);
 				var isInverted = control is HoldLayerDto { Inverted: true };
 				<div class="mode-active @(isInverted ? "wide" : null)" data-control="@control.Id" data-about="@($"{source.Name}, mode {ModeTree.Name(mode)}")">
-					<span class="d">@(ReferenceEquals(control, controls[0]) ? "Active" : null)</span>
+					<span class="d">@(ReferenceEquals(control, controls[0]) ? SettingFields.Active.Label : null)</span>
 					<select class="f" aria-label="How the button switches this mode" data-action="how the button switches the mode" title="While: active as long as the button is held. Cycle: each press moves to the next mode on that button."
 					        value="@(isInverted ? "unless" : control is HoldLayerDto ? "hold" : "cycle")" @onchange="args => SetHow(mode.Id, control.Id, (string)args.Value!)">
 						@if (isInverted)
 						{
-							<option value="unless">unless</option>
+							<option value="unless">@SettingFields.Active.Text(true)</option>
 						}
-						<option value="hold">while</option>
+						<option value="hold">@SettingFields.Active.Text(false)</option>
 						<option value="cycle">cycle</option>
 					</select>
 					<PickerButton Id="@($"mode-button-{controls.IndexOf(control)}")" Menu="mode-change-button" MenuPart="@source.Name" Action="Change the button of the mode…" Class="b mode-text" Title="@($"{ControlHint(control, source)} Click to choose another button.")" Of="source"
@@ -155,6 +155,11 @@
 								}
 								<span @onpointerdown:stopPropagation="true"><ControlLink End="names.Target(step.Actions[0])" IsIcon="true"/></span>
 								<button class="q" style="padding: 0 4px" title="Remove this step." aria-label="Remove step" @onclick="() => RemoveStep(list, index)" @onpointerdown:stopPropagation="true">×</button>
+								@if (step.Actions[0] is ScrollDto scroll)
+								{
+									<div class="step-notches" @onpointerdown:stopPropagation="true"><ScrollNotches Id="@($"{StepId(list, index)}-notches")" Label="@SettingFields.NotchesOfStep" Amount="scroll.Amount" Unit="scroll.Unit" OnDone="Work.EndStep"
+									     OnChange="@(now => EditSteps(list, steps => steps.SetItem(index, ScrollSteps.With(steps[index], now.Amount, now.Unit)), key: $"step.notches:{mode.Id}/{StepId(list, index)}"))"/></div>
+								}
 							</div>
 						}
 					</div>
@@ -163,9 +168,13 @@
 		}
 		@if (!isMain)
 		{
+			<label class="mode-hide" title="When a route in this mode uses an input, inherited routes of that same input stop working here. Off: they work beside it, unless it overrides them.">
+				<input type="checkbox" id="mode-hide-input" data-action="@(mode.HideSameSource == false ? SettingFields.HideSameInput.Label : "Stop hiding inherited routes that use the same input")" checked="@(mode.HideSameSource ?? SettingFields.HideSameInput.Usual)" @onchange="ToggleHideInput"/>
+				<span>@SettingFields.HideSameInput.Label</span>
+			</label>
 			<label class="mode-hide" title="When a route in this mode uses an output, inherited routes to that same output stop working here.">
-				<input type="checkbox" id="mode-hide" data-action="@(mode.HideSameTarget == true ? "Stop hiding inherited routes that use the same output" : "Hide inherited routes that use the same output")" checked="@(mode.HideSameTarget == true)" @onchange="ToggleHide"/>
-				<span>Hide inherited routes that use the same output</span>
+				<input type="checkbox" id="mode-hide" data-action="@(mode.HideSameTarget == true ? "Stop hiding inherited routes that use the same output" : SettingFields.HideSameOutput.Label)" checked="@(mode.HideSameTarget == true)" @onchange="ToggleHide"/>
+				<span>@SettingFields.HideSameOutput.Label</span>
 			</label>
 			<button class="b" id="mode-delete" data-menu="mode-delete" data-action="Delete mode" style="align-self: flex-start" title="Delete this mode and its own routes. Its child modes move up to its parent." @onclick="Delete">Delete mode</button>
 		}
@@ -357,6 +366,13 @@
 		_ => source.Origin,
 	};
 
+	private void ToggleHideInput()
+	{
+		// On is what the library does without the setting.
+		var id = Work.Layer.Id;
+		Work.Edit(document => ModeEdits.Change(document, id, layer => layer with { HideSameSource = layer.HideSameSource == false ? null : false }));
+	}
+
 	private void ToggleHide()
 	{
 		// Off is what the library does without the setting, so then it leaves the file.
@@ -448,10 +464,10 @@
 	private static ImmutableArray<ModeStep> Steps(ProfileDocument document, LayerDto layer, StepList list) =>
 		ModeSteps.Read(document, list == StepList.Enter ? layer.OnActivated : layer.OnDeactivated);
 
-	private void EditSteps(StepList list, Func<ImmutableArray<ModeStep>, ImmutableArray<ModeStep>> change, Func<ProfileDocument, ProfileDocument>? prepare = null)
+	private void EditSteps(StepList list, Func<ImmutableArray<ModeStep>, ImmutableArray<ModeStep>> change, Func<ProfileDocument, ProfileDocument>? prepare = null, string? key = null)
 	{
 		var id = Work.Layer.Id;
-		Work.Edit(document => ModeEdits.Change(prepare?.Invoke(document) ?? document, id, layer => With(layer, list, change(Steps(document, layer, list)))));
+		Work.Edit(document => ModeEdits.Change(prepare?.Invoke(document) ?? document, id, layer => With(layer, list, change(Steps(document, layer, list)))), key);
 	}
 
 	private static LayerDto With(LayerDto layer, StepList list, ImmutableArray<ModeStep> steps) => list == StepList.Enter

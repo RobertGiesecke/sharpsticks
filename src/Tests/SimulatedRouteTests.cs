@@ -127,6 +127,81 @@ public sealed class SimulatedRouteTests
 		Assert.Equal(0.5, blend.Move(0.5, 0.0), 12);
 	}
 
+	private sealed class StepClock : TimeProvider
+	{
+		private long _Now;
+
+		public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+		public override long GetTimestamp() => _Now;
+		public void Advance(TimeSpan time) => _Now += time.Ticks;
+	}
+
+	/// <summary>A smoothed lever begins to move with the frame after the one in which it was pulled, so that has to come.</summary>
+	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public void ThePagesBlend_FollowsASmoothedLever_AlsoAfterARest(bool isStateful)
+	{
+		var document = Load(Json(AxisRoute(extra: $""", "modifier": {Blend} """))).Document;
+		var dto = (BlendedCurveDto)((AxisRouteDto)document.Routes!.Value[0]).Modifier! with { Stateful = isStateful, LeverSmoothingMs = 50 };
+		var clock = new StepClock();
+		var blend = BlendSimulation.For(document, dto, null, clock)!;
+		blend.Move(0.5, 0.0);
+		clock.Advance(TimeSpan.FromSeconds(20));
+		Assert.False(blend.IsSettling);
+
+		blend.Move(0.5, 1.0);
+		var ticks = 0;
+		while (blend.IsSettling)
+		{
+			Assert.True(++ticks < 100);
+			clock.Advance(TimeSpan.FromMilliseconds(33));
+			blend.Tick();
+		}
+
+		Assert.InRange(ticks, 10, 40);
+		Assert.Equal(1.0, blend.Share!.Value, 3);
+	}
+
+	/// <summary>The page works the smoothed lever out by itself, because a running profile doesn't report it.</summary>
+	[Fact]
+	public void TheSmoothedLever_IsWhereTheLibraryHasIt()
+	{
+		var document = Load(Json(AxisRoute(extra: $""", "modifier": {Blend} """))).Document;
+		var dto = (BlendedCurveDto)((AxisRouteDto)document.Routes!.Value[0]).Modifier! with { Stateful = true, LeverSmoothingMs = 50 };
+		var clock = new StepClock();
+		var blend = BlendSimulation.For(document, dto, null, clock)!;
+		var lever = new SmoothedLever(clock);
+		Assert.Equal(0.0, Move(0.0));
+		Assert.Equal(0.0, lever.Move(0.0, 50));
+		Assert.False(lever.IsMoving);
+
+		clock.Advance(TimeSpan.FromSeconds(20));
+		Assert.Equal(0.0, lever.Move(1.0, 50));
+		blend.Move(0.5, 0.0);
+		Assert.True(lever.IsMoving);
+		foreach (var time in new[] { 4, 4, 33, 16, 100 })
+		{
+			clock.Advance(TimeSpan.FromMilliseconds(time));
+			Assert.Equal(Move(1.0), lever.Move(1.0, 50), 9);
+		}
+
+		clock.Advance(TimeSpan.FromSeconds(1));
+		Assert.Equal(1.0, lever.Move(1.0, 50));
+		Assert.False(lever.IsMoving);
+		// Without smoothing it is there at once, and nobody knows where it is without a value.
+		Assert.Equal(0.3, lever.Move(0.3, 0));
+		Assert.Equal(double.NaN, lever.Move(double.NaN, 50));
+		Assert.False(lever.IsMoving);
+		Assert.Equal(0.6, lever.Move(0.6, 50));
+
+		double Move(double to)
+		{
+			blend.Move(0.5, to);
+			return blend.Share!.Value;
+		}
+	}
+
 	[Fact]
 	public void ThePagesBlend_DrawsARunningBlendFromWhatItReports()
 	{

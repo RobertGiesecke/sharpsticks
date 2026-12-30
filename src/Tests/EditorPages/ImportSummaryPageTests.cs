@@ -60,6 +60,14 @@ public sealed class ImportSummaryPageTests
 	}
 
 	[Fact]
+	public async Task WhatHasChangedSinceTheLastVersion_IsBelowTheSummary()
+	{
+		await using var page = await OpenAsync(_Imported, _Imported with { Routes = [.._Imported.Routes!.Value[1..]] });
+
+		await page.UntilAsync(() => page.Has("#import-summary") && page.All(".ver-change").Count == 1);
+	}
+
+	[Fact]
 	public async Task ClosingTheSummary_WhileTheProfileRuns_IsNothingToApply_AlsoAfterAReload()
 	{
 		var host = new EditorHost(_Imported) { IsRunning = true };

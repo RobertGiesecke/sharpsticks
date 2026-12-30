@@ -338,6 +338,9 @@ public static class BindingExtensions
 
 	public readonly record struct ComplexRouteOptions()
 	{
+		/// <inheritdoc cref="ButtonMacroRoute.Name"/>
+		public string? Name { get; init; }
+
 		public ImmutableArray<IMacroAction> OnPress { get; init; } = [];
 		public ImmutableArray<IMacroAction> OnRelease { get; init; } = [];
 		public MacroReentry? Reentry { get; init; }
@@ -346,6 +349,7 @@ public static class BindingExtensions
 	public static ButtonMacroRoute ComplexRoute(this IButtonSource binding, ComplexRouteOptions options) =>
 		new()
 		{
+			Name = options.Name,
 			Binding = binding,
 			Reentry = options.Reentry ?? ButtonMacroRoute.DefaultReentry,
 			OnPress = options.OnPress,

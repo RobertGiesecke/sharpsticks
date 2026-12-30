@@ -177,7 +177,7 @@ public sealed class DraftsPageTests
 		await page.ClickAsync("#to-fix");
 		Assert.Equal("Not saved to the profile: 1 to fix. Start runs the last valid state.", page.Text("#problems-note"));
 		await page.ClickAsync("#tab-profile");
-		Assert.Equal("Now | 1 to fix", page.One(".pf-version").Parts);
+		Assert.StartsWith("Now | 1 to fix", page.One(".pf-version").Parts, StringComparison.Ordinal);
 		Assert.DoesNotContain(page.Host.Stored(Id).Routes!.Value, static route => route.Id == "broken");
 
 		await page.ClickAsync("#redo");

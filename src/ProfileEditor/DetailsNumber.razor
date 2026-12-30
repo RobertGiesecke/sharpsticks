@@ -2,7 +2,7 @@
 @implements IDisposable
 <label title="@Tip">
 	<span class="d small">@Label</span>
-	<input id="@Id" class="f m" type="number" data-action="@Action" step="@N(Step)" min="@N(Min)" max="@N(Max)" placeholder="@N(Usual)" disabled="@ReadOnly" aria-invalid="@Fields?.Invalid(Id)"
+	<input id="@Id" class="f m" type="number" data-action="@Action" step="@N(Step)" min="@N(Min)" max="@N(Max)" placeholder="@(N(Usual) ?? Empty)" disabled="@ReadOnly" aria-invalid="@Fields?.Invalid(Id)"
 	       @bind:get="_Typed ?? N(Value)" @bind:set="Type" @bind:event="oninput" @onchange="FinishAsync" @onblur="LeaveAsync"/>
 </label>
 
@@ -29,8 +29,14 @@
 	[Parameter] public double? Min { get; set; }
 	[Parameter] public double? Max { get; set; }
 
-	/// <summary>Shown in an empty field. Only a field that has this can be emptied.</summary>
+	/// <summary>Shown in an empty field. A field that has this can be emptied.</summary>
 	[Parameter] public double? Usual { get; set; }
+
+	/// <summary>It can be emptied also without <see cref="Usual"/>, because no number means that there is none.</summary>
+	[Parameter] public bool CanBeEmpty { get; set; }
+
+	/// <summary>Shown in an empty field without <see cref="Usual"/>: what it means that there is no number.</summary>
+	[Parameter] public string? Empty { get; set; }
 
 	[Parameter] public bool ReadOnly { get; set; }
 
@@ -85,7 +91,7 @@
 		if (string.IsNullOrWhiteSpace(text))
 		{
 			// The browser also gives no text for what isn't a number.
-			if (Usual is not null && Value is not null)
+			if ((Usual is not null || CanBeEmpty) && Value is not null)
 			{
 				await OnChange.InvokeAsync(null);
 			}

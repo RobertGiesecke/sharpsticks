@@ -70,6 +70,9 @@ internal sealed class PageRenderer : Renderer
 		return RenderRootComponentAsync(_Root, ParameterView.FromDictionary(parameters));
 	}
 
+	/// <summary>The components that were rendered since a test has emptied it, see <see cref="PageElement.ComponentId"/>.</summary>
+	public HashSet<int> Rendered { get; } = [];
+
 	public Task RaiseAsync(PageElement element, ulong handler, EventArgs args) => DispatchEventAsync(handler,
 		args is ChangeEventArgs { Value: { } value } ? new EventFieldInfo { ComponentId = element.ComponentId, FieldValue = value } : null, args);
 
@@ -79,6 +82,7 @@ internal sealed class PageRenderer : Renderer
 		var hasNew = false;
 		foreach (var component in renderBatch.UpdatedComponents.Array.AsSpan(0, renderBatch.UpdatedComponents.Count))
 		{
+			Rendered.Add(component.ComponentId);
 			foreach (var edit in component.Edits)
 			{
 				if (edit.Type != RenderTreeEditType.PrependFrame)

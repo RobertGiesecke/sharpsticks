@@ -110,7 +110,7 @@ internal sealed class CustomTypeParser
 			Location = LocationOf(_Type),
 			Settings = new(settings),
 			Problems = new([.._Problems]),
-			IsUsable = category is not null && _Problems.All(static problem => problem.Id == CustomTypeDiagnostics.LooksLikeDevice.Id),
+			IsUsable = category is not null && _Problems.All(static problem => problem.Id == CustomTypeDiagnostics.LooksLikeDevice.Id || problem.Id == CustomTypeDiagnostics.AdvancedRequired.Id),
 		};
 	}
 
@@ -387,11 +387,17 @@ internal sealed class CustomTypeParser
 			Nullable = nullable,
 			HasValue = nullable && property.Type.IsValueType,
 			List = list,
+			Advanced = HasAttribute(property, "AdvancedSettingAttribute"),
 			DefaultJson = property.IsRequired ? null : DefaultOf(property, type, described, nullable, list),
 			Label = TextOf(property, "DisplayNameAttribute"),
 			Description = DescriptionOf(property),
 		};
 		CheckDefault(property, setting);
+		if (setting is { Advanced: true, Required: true })
+		{
+			Add(CustomTypeDiagnostics.AdvancedRequired, property, property.Name);
+		}
+
 		return (setting, attribute?.AttributeClass?.Name == "ButtonNumberAttribute"
 			? attribute.ConstructorArguments.FirstOrDefault().Value as string ?? string.Empty
 			: null);
@@ -746,7 +752,7 @@ internal sealed class CustomTypeParser
 		return name.EndsWith(suffix, StringComparison.Ordinal) ? name.Substring(0, name.Length - suffix.Length) : name;
 	}
 
-	private static bool HasAttribute(ISymbol symbol, string name) =>
+	internal static bool HasAttribute(ISymbol symbol, string name) =>
 		symbol.GetAttributes().Any(attribute => attribute.AttributeClass?.Name == name);
 
 	/// <summary>
@@ -755,7 +761,7 @@ internal sealed class CustomTypeParser
 	private string? DescriptionOf(ISymbol symbol) =>
 		TextOf(symbol, "DescriptionAttribute") ?? DocComment.Of(symbol, _Compilation, _Cancellation);
 
-	private static string? TextOf(ISymbol symbol, string attributeName) =>
+	internal static string? TextOf(ISymbol symbol, string attributeName) =>
 		symbol.GetAttributes().FirstOrDefault(attribute => attribute.AttributeClass?.Name == attributeName)
 			?.ConstructorArguments.FirstOrDefault().Value as string;
 
@@ -777,7 +783,7 @@ internal sealed class CustomTypeParser
 	internal static string Literal(string text) => SymbolDisplay.FormatLiteral(text, quote: true);
 
 	/// <summary>As the profile format does it: <c>MouseDelta</c> to <c>mouseDelta</c> and <c>FOVScale</c> to <c>fovScale</c>.</summary>
-	private static string CamelCase(string name)
+	internal static string CamelCase(string name)
 	{
 		var letters = name.ToCharArray();
 		for (var index = 0; index < letters.Length && char.IsUpper(letters[index]); index++)

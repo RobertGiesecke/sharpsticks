@@ -34,14 +34,14 @@
 	</span>
 </div>
 @* The focus is on the outer element and the inner one scrolls. That way the browser doesn't scroll by itself on the arrow keys. *@
-<div class="pf-versions" id="pf-versions" tabindex="0" @ref="_List" @onkeydown="OnKey" aria-label="Versions. Arrows to move, F2 to rename, C to compare with now or with the previous version.">
+<div class="pf-versions" id="pf-versions" tabindex="0" @ref="_List" @onkeydown="OnKey" aria-label="Versions. Arrows to move, F2 to rename, C to compare with the previous version or with now.">
 	@{ var range = View.Range; }
 	<div class="pf-scroll @(HasGraph ? "pf-graphed" : null)" style="@ListStyle">
-		<button class="row pf-version short-counts @(View.Selected is null && View.SelectedOther is null && PaneSelection.Of(Work).Extension is null ? "on" : null)" id="@RowId(null)" style="@CountsStyle(null)" data-menu-of="now" tabindex="-1" @onclick="() => PickAsync(null)">
+		<button class="row pf-version short-counts @(View.Selected is null && View.SelectedOther is null && PaneSelection.Of(Work).Extension is null ? "on" : null)" id="@RowId(null)" style="@CountsStyle(NowCounts)" data-menu-of="now" tabindex="-1" @onclick="() => PickAsync(null)">
 			@GraphOf(0, true)
 			<span class="nm pf-what">Now <span class="d small">@NowOn</span></span>
 			<span class="nm d pf-when">@NowText</span>
-			<span class="pf-counts"></span>
+			<span class="nm d small pf-counts" title="@(NowCounts is null ? null : "Changed since the last version.")">@NowCounts</span>
 		</button>
 		@{ var line = 1; }
 		@foreach (var branch in View.OtherBranches)
@@ -149,7 +149,9 @@
 	private string NowText => Work.Errors > 0 ? $"{Work.Errors} to fix" : IsRunning && ShowsRunning && Work.Pending > 0 ? $"{Work.Pending} not applied" : string.Empty;
 
 
-	/// <summary>"2 changed · 11 to now". Empty until it is counted.</summary>
+	/// <summary>"3 changed": since the last version. Null if nothing is, or until it is counted.</summary>
+	private string? NowCounts => View.BeforeNow is { } last && View.DifferencesToNow(last) is > 0 and var changed ? $"{changed} changed" : null;
+
 	private string ListStyle => (HasGraph ? $"--graph: {View.Graph.Width}px;" : null) + TextWidth.Weights(Widths())
 		+ TextWidth.Room("unnamed", View.All.Where(static version => version.Changes is not null).Select(NameWidth));
 
@@ -178,7 +180,7 @@
 	private IEnumerable<double[]> Widths()
 	{
 		// All four, also without any version. If one is missing, the row has no columns at all.
-		yield return [..Width("Now", NowOn, NowText, null), 0.0];
+		yield return [..Width("Now", NowOn, NowText, NowCounts), TextWidth.Of(NowCounts, TextWidth.Small)];
 		foreach (var branch in View.OtherBranches)
 		{
 			// Its longer texts take what the versions leave: their times and counts stay whole first.
@@ -199,6 +201,7 @@
 	private static double[] Width(string name, string? about, string? when, string? counts) =>
 		[TextWidth.Of(name) + TextWidth.Of(" ") + TextWidth.Of(about, TextWidth.Small), TextWidth.Of(when), TextWidth.Of(counts, TextWidth.Small)];
 
+	/// <summary>"2 changed · 11 to now". Empty until it is counted.</summary>
 	private (string Text, string? InFull) Counts(ListedVersion version)
 	{
 		if (View.DifferencesToNow(version) is not { } toNow)

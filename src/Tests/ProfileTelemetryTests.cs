@@ -610,6 +610,29 @@ public sealed class ProfileTelemetryTests
 		Assert.Equal(1, sample.GetProperty("output").GetInt32());
 	}
 
+	/// <summary>The editor takes the press from here, so it comes with the value that starts it.</summary>
+	[Fact]
+	public void AZoneThatTaps_IsPressedWithTheFirstValueInIt_AndNotForAsLongAsTheAxisIsThere()
+	{
+		const string Zones =
+			"""
+			{ "kind": "zones", "id": "zones", "layer": "main", "source": { "kind": "axis", "device": "stick", "axis": "y" }, "zones": [
+			  { "id": "high", "min": 0.5, "max": 1, "mode": "pulse", "target": { "kind": "outputButton", "output": "vjoy", "button": 4 } } ] }
+			""";
+		using var rig = new Rig(Json(Zones));
+		var messages = new Messages();
+		using var reporter = rig.Profile.ReportAsText(messages.Add);
+		reporter.Watch(Watch("zones"));
+		StepUntilNext(rig, messages);
+
+		rig.Stick.SetAxisValue(Axis.Y, 0.75);
+
+		Assert.Equal((0.75, 1), Read());
+		Assert.Equal((0.75, 0), Read());
+
+		(double Normalized, int Output) Read() => StepUntilNext(rig, messages).GetProperty("routes")[0] is var sample ? (sample.GetProperty("normalized").GetDouble(), sample.GetProperty("output").GetInt32()) : default;
+	}
+
 	[Fact]
 	public void WatchLine_SurvivesTheTrip()
 	{

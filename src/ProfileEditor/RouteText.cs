@@ -150,8 +150,7 @@ public sealed class RouteText(ProfileDocument document)
 			AxisToMouseRouteDto mouse => ("Axis to mouse", Source(mouse.Source), Mouse(mouse.Direction)),
 			AxisToScrollRouteDto scroll => ("Axis to scroll", Source(scroll.Source),
 				new Endpoint($"Scroll {scroll.Axis}", "Mouse", $"Mouse wheel, {scroll.Axis}", IsNamed: true) { Control = scroll.Axis }),
-			MacroRouteDto macro => ("Macro", Source(macro.Source),
-				Endpoint.Plain(Count(ModeSteps.Count(macro.OnPress) + ModeSteps.Count(macro.OnRelease), "step"))),
+			MacroRouteDto macro => ("Macro", Source(macro.Source), Steps(macro)),
 			MergedAxisRouteDto merged => ("Merged axes", Both(Source(merged.First.Source), Source(merged.Second.Source), " + "),
 				Target(merged.Target)),
 			FineAxisRouteDto fine => ("Fine axis", Source(fine.Source), Both(Target(fine.Coarse), Target(fine.Fine), ", ")),
@@ -164,8 +163,21 @@ public sealed class RouteText(ProfileDocument document)
 	}
 
 	/// <summary>
-	/// What a route is called where it stands alone: like its output, since it has no name of its own. A macro
-	/// is called like its input, because it can press many outputs or none.
+	/// How many steps a macro has, called like the macro itself if the user has given it a name. With a name it has a place to
+	/// go to, which is the route.
+	/// </summary>
+	private static Endpoint Steps(MacroRouteDto macro)
+	{
+		var steps = Count(ModeSteps.Count(macro.OnPress) + ModeSteps.Count(macro.OnRelease), "step");
+		return new(macro.Name ?? steps, string.Empty, steps, macro.Name is not null, (document, to) => document with
+		{
+			Routes = [..document.Routes.OrEmpty().Select(route => route is MacroRouteDto named && ProfileIds.Comparer.Equals(route.Id, macro.Id) ? named with { Name = Clean(to) } : route)],
+		}) { Control = macro.Name is null ? null : macro };
+	}
+
+	/// <summary>
+	/// What a route is called where it stands alone: like its output, since it has no name of its own. Only a macro can have
+	/// one, and without it is called like its input, because it can press many outputs or none.
 	/// </summary>
 	public string Name(RouteDto route)
 	{
@@ -218,7 +230,10 @@ public sealed class RouteText(ProfileDocument document)
 	/// <param name="also">See <see cref="Also(RouteDto)"/>.</param>
 	public static string WithAll(string text, string also) => $"{text}, a{also[1..]}";
 
-	/// <summary>Where a route sends its input, each output once. Empty for a macro and for what the script can't tell.</summary>
+	/// <summary>
+	/// Where a route sends its input, each output once. A macro with a name stands for its outputs itself. Empty for one
+	/// without, and for what the script can't tell.
+	/// </summary>
 	public ImmutableArray<Endpoint> Outputs(RouteDto route) => Outputs(route, null);
 
 	/// <inheritdoc cref="Outputs(RouteDto)"/>
@@ -231,7 +246,7 @@ public sealed class RouteText(ProfileDocument document)
 			ZonesRouteDto zones => zones.Bound.Select(zone => Target(zone.Target!)),
 			FineAxisRouteDto fine => [Target(fine.Coarse), Target(fine.Fine)],
 			AbsoluteRelativeRouteDto relative => [Target(relative.Increase), Target(relative.Decrease)],
-			MacroRouteDto or IUnsupportedDto => [],
+			MacroRouteDto { Name: null } or IUnsupportedDto => [],
 			_ => [(line ?? Line(route)).Output],
 		};
 		return [..all.DistinctBy(static end => end.Origin)];
@@ -403,6 +418,13 @@ public sealed class RouteText(ProfileDocument document)
 		CustomActionDto custom => (CustomText.Name(custom.Type), string.Empty),
 		_ => (action.GetType().Name, string.Empty),
 	};
+
+	/// <summary>Everything that a macro can hold down could be taken for one of these: the named buttons of the outputs, and what the steps of the macros press.</summary>
+	public IEnumerable<string> HeldNames() =>
+		(document.Outputs?.Values.SelectMany(static output => output.ButtonNames?.Values ?? []) ?? [])
+			.Concat(document.Routes.OrEmpty().OfType<MacroRouteDto>().SelectMany(static macro => macro.OnPress.OrEmpty().Concat(macro.OnRelease.OrEmpty()))
+				.Select(Target).OfType<Endpoint>().Select(static target => target.Name))
+			.Distinct().Order(StringComparer.Ordinal);
 
 	/// <summary>The output that a step presses, releases, scrolls or moves. Null for the others.</summary>
 	public Endpoint? Target(MacroActionDto action) => action switch

@@ -140,6 +140,9 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 	// Frame-cadence floor (ms) while a continuous integrator (mouse/scroll movement or a
 	// time-integrating axis modifier) is live; null when none, so the loop idles on events.
 	private readonly int? _ContinuousTickMs;
+
+	// Null if no modifier wants to ask. Then a frame has nothing to do for it.
+	private FrameRequest? _FrameRequest;
 	private const int DefaultUpdateIntervalMs = 4;
 
 	public ImmutableArray<TOutputDevice> OutputDevices => _OutputDevices;
@@ -147,6 +150,8 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 	public FrozenDictionary<int, int> DeviceIndexesById { get; }
 	public ImmutableArray<TInputDevice> Devices => _Devices;
 	public ITimeSource TimeSource => _Time;
+	FrameRequest? IRuntimeContext.FrameRequest => _FrameRequest ??= _AxisSourceRegistry is null ? throw RegistrationClosed() : new();
+	bool ITraceableRuntime.RequestsFrames => _FrameRequest is not null;
 	public IInputSynthesizer? InputSynthesizer => _MacroInputs;
 
 	int IRuntimeContext.ResolveLayer(LayerReference layer) =>
@@ -663,6 +668,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		var needsContinuousTick = !_MouseAxisRoutes.IsEmpty
 			|| !_ScrollAxisRoutes.IsEmpty
 			|| hasContinuousSource
+			|| _FrameRequest is not null
 			|| _AxisRoutes.Any(route => route.RuntimeModifier is IContinuousRuntimeModifier);
 		_ContinuousTickMs = needsContinuousTick ? updateIntervalMs : null;
 		_ContinuousByLayer = new bool[_LayerTable.Selections.Length];
@@ -1138,7 +1144,8 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		// A continuous integrator floors the wait so ProcessFrame runs at least this often
 		// even with no device events; a real event still wins the WaitAny race and dispatches
 		// immediately, so this only adds frames during input gaps.
-		if (_ContinuousTickMs is { } tick && _ContinuousByLayer[_ActiveLayerId] && (ms == Timeout.Infinite || tick < ms))
+		// So does a modifier that asked in the last frame, until it has come to rest.
+		if (_ContinuousTickMs is { } tick && (_ContinuousByLayer[_ActiveLayerId] || _FrameRequest is { IsWanted: true }) && (ms == Timeout.Infinite || tick < ms))
 		{
 			ms = tick;
 		}
@@ -1152,6 +1159,11 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		if (_Tuning is { HasPending: true } tuning)
 		{
 			tuning.ApplyPending();
+		}
+
+		if (_FrameRequest is { } request)
+		{
+			request.IsWanted = false;
 		}
 
 		ReadInputs();

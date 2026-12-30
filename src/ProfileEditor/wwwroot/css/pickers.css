@@ -35,6 +35,21 @@
 .ss aside .pick-zone { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 146px; gap: 6px; }
 .ss .pick-zone-out { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; }
 .ss .pick-zone-out > .b { flex: 1; min-width: 0; }
-.ss .pick-zone-add { align-self: flex-start; padding: 0; }
+.ss .pick-zone-add { padding: 0; }
+/* A line over the whole width of the pane. */
+.ss aside .pick-zone + .pick-zone { margin-inline: -12px; padding: 8px 12px 0; border-top: 1px solid var(--line); }
+/* A zone that taps also says for how long. */
+.ss aside .pick-zone.taps { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 146px 60px; }
+.ss aside .zone-more { grid-column: 1 / -1; display: flex; gap: 12px; align-items: end; }
+.ss aside .zone-more > label:not(.check) { flex: 1; min-width: 0; }
+.ss aside .zone-more > .check { flex: none; }
+.ss aside .zone-notes { grid-column: 1 / -1; }
+.ss .zone-foot { display: flex; gap: 16px; align-items: center; }
+/* How far a step or a zone scrolls, in a line of its own below what it does. */
+.ss .step-notches { grid-column: 3 / -1; }
+.ss .mode-step > .step-notches { grid-column: 2 / -1; }
+.ss aside .zone-notches { grid-column: 1 / -1; }
+.ss .step-notches label { display: flex; gap: 8px; align-items: center; }
+.ss .step-notches .f { width: 72px; flex: none; }
 .ss .pick-live { color: var(--live); font-weight: 600; }
 .ss .pick-clear { margin-left: 6px; }

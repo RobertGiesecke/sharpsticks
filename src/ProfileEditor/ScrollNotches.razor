@@ -1,0 +1,42 @@
+@* How far one press of a button scrolls. The same for every output and step that scrolls. *@
+@using SharpSticks.InputSynthesis.Mouse
+<DetailsNumber Id="@Id" Label="@(Label ?? SettingFields.NotchesPerPress)" Action="@Action" Value="@(_Typed is { } typed && ScrollSteps.Write(typed) == (Amount, Unit) ? typed : ScrollSteps.Read(Amount, Unit))" Usual="1" Step="1" Max="1000" ReadOnly="ReadOnly"
+               Tip="How far it scrolls each time. A part of a notch, such as 0.5, scrolls in small steps. Some games only react to whole notches."
+               OnChange="SetAsync" OnDone="LeaveAsync"/>
+
+@code {
+	// A part of a notch is rounded to fine steps. The field keeps what was typed until it is left.
+	private double? _Typed;
+
+	[Parameter, EditorRequired] public string Id { get; set; } = null!;
+	[Parameter] public int? Amount { get; set; }
+	[Parameter] public MouseScrollUnit? Unit { get; set; }
+
+	/// <summary>Where no press belongs to it.</summary>
+	[Parameter] public string? Label { get; set; }
+
+	/// <summary>What the search calls it, if the label doesn't say it.</summary>
+	[Parameter] public string? Action { get; set; }
+
+	[Parameter] public bool ReadOnly { get; set; }
+	[Parameter, EditorRequired] public EventCallback<(int? Amount, MouseScrollUnit? Unit)> OnChange { get; set; }
+	[Parameter] public EventCallback OnDone { get; set; }
+
+	private Task SetAsync(double? notches)
+	{
+		// "0" on the way to "0.5" is no distance.
+		if (notches <= 0.0)
+		{
+			return Task.CompletedTask;
+		}
+
+		_Typed = notches;
+		return OnChange.InvokeAsync(ScrollSteps.Write(notches));
+	}
+
+	private Task LeaveAsync()
+	{
+		_Typed = null;
+		return OnDone.InvokeAsync();
+	}
+}

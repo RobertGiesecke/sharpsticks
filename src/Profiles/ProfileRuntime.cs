@@ -46,6 +46,31 @@ public sealed class ProfileRuntime<TInputDevice, TOutputDevice> : IDisposable
 	/// <summary>The profile as it was built. Only with <see cref="CompileTuned"/>.</summary>
 	internal ProfileDocument? Document { get; init; }
 
+	/// <summary>What it was built from. Only for a profile that is replaced by its next state while it runs.</summary>
+	internal LoadedProfile? Source { get; init; }
+
+	/// <summary>
+	/// Whether this state of a profile does just what <paramref name="other"/> does, because only names have changed. Then the
+	/// other one can go on: nothing that is held or waits in it is lost. Can be called while it runs.
+	/// </summary>
+	public bool RunsLike(ProfileRuntime<TInputDevice, TOutputDevice> other)
+	{
+		if (Source is not { } mine || other.Source is not { } its || IsTunable != other.IsTunable)
+		{
+			return false;
+		}
+
+		lock (other._Tuned)
+		{
+			if (other._Tuned.Count > 0)
+			{
+				return false;
+			}
+		}
+
+		return NamelessProfile.Of(mine) == NamelessProfile.Of(its);
+	}
+
 	/// <summary>The curves that were tuned, as they are now. Guarded by itself.</summary>
 	private readonly Dictionary<string, ModifierDto> _Tuned = new(StringComparer.Ordinal);
 
@@ -473,6 +498,7 @@ public static class ProfileRuntime
 			KeepsOutputs = kept is not null,
 			Pause = options?.Pause,
 			Document = isTunable ? profile.Document : null,
+			Source = kept is not null ? profile : null,
 			CompileTuned = isTunable ? (id, modifier) => ProfileCompiler.CompileTuned(profile, deviceIds, customTypes, id, modifier) : null,
 			OwnedInputs = kept is not null ? [..used] : [],
 			Inputs = inputs,

@@ -23,10 +23,12 @@ public static class LiveZones
 	public static double? Value(LiveSample sample, AxisSourceDto source) =>
 		sample.Raw is { } raw ? AxisMath.Normalize(raw, source) : sample.Normalized;
 
-	/// <summary>Whether the zone presses its output while the axis is at this value.</summary>
-	public static bool IsActive(ZoneDto zone, double value)
-	{
-		var isInside = value >= zone.Min && (zone.IncludeMax ?? true ? value <= zone.Max : value < zone.Max);
-		return isInside != (zone.Inverted ?? false);
-	}
+	/// <summary>Whether the axis is between the edges of the zone.</summary>
+	public static bool IsInside(ZoneDto zone, double value) => value >= zone.Min && (zone.IncludeMax ?? true ? value <= zone.Max : value < zone.Max);
+
+	/// <summary>
+	/// Whether the axis is where the zone does something. One that is held presses its output for as long, and one that taps
+	/// only when the axis gets there, see <see cref="ZonePress"/>.
+	/// </summary>
+	public static bool IsActive(ZoneDto zone, double value) => IsInside(zone, value) != (zone.Inverted ?? false);
 }

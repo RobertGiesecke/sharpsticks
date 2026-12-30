@@ -1,0 +1,55 @@
+@* Whether an axis of the mouse gives a position or only its movement. The last line of the settings that it belongs to. *@
+@using SharpSticks.InputAbstractions
+@{
+	var field = SettingFields.MouseGives;
+	var gives = Source.Mode ?? field.Usual;
+}
+@if (BuiltInSettings.IsAdvanced(Source, "mode"))
+{
+	<AdvancedSettings Id="@IdOf("advanced")" Type="mouseAxis" About="@About" Of="@(Of.Length == 0 ? " of the mouse" : Of)" ReadOnly="ReadOnly"
+	                  Fields="@([new(IdOf("gives"), field.Label) { Changed = gives == field.Usual ? null : field.Text(gives)?.ToLowerInvariant(), Action = $"Choose what the mouse gives{Of}…" }])">
+		@Select(gives)
+	</AdvancedSettings>
+}
+else
+{
+	@Select(gives)
+}
+
+@code {
+	[Parameter, EditorRequired] public MouseAxisSourceDto Source { get; set; } = null!;
+
+	/// <summary>The ids of the elements, by "advanced" and "gives".</summary>
+	[Parameter, EditorRequired] public Func<string, string> IdOf { get; set; } = null!;
+
+	/// <summary>For the search: which of several mouse axes it is, with a space before it.</summary>
+	[Parameter] public string Of { get; set; } = string.Empty;
+
+	/// <summary>For the search: what the settings around it are about.</summary>
+	[Parameter] public string? About { get; set; }
+
+	[Parameter] public bool ReadOnly { get; set; }
+	[Parameter, EditorRequired] public Action<MouseEdit> OnChange { get; set; } = null!;
+
+	private RenderFragment Select(MouseAxisMode gives) =>
+		@<label class="wide mouse-gives" title="@Tip(gives)" data-about="@About"><span class="d small">@SettingFields.MouseGives.Label</span>
+			<select id="@IdOf("gives")" class="f" data-action="@($"what the mouse gives{Of}")" disabled="@ReadOnly" @bind:get="gives.ToString()" @bind:set="Set">
+				@foreach (var (choice, words) in SettingFields.MouseGives.Choices)
+				{
+					<option value="@choice.ToString()" title="@Tip(choice)" data-action="@($"The mouse gives {words.ToLowerInvariant()}{Of}")">@words</option>
+				}
+			</select></label>;
+
+	private static string Tip(MouseAxisMode gives) => gives == MouseAxisMode.Delta
+		? "Its movement is 0 whenever the mouse stands still. That is for code that adds it up itself."
+		: "The mouse moves a stick, which stays where the mouse has left it.";
+
+	private void Set(string? value)
+	{
+		if (Enum.TryParse<MouseAxisMode>(value, out var gives))
+		{
+			// A button that centers nothing would still be read, with its device.
+			OnChange(new(Source with { Mode = gives == SettingFields.MouseGives.Usual ? null : gives, Recenter = gives == MouseAxisMode.Delta ? null : Source.Recenter }));
+		}
+	}
+}

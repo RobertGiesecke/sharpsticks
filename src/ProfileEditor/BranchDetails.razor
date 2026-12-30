@@ -16,7 +16,7 @@
 	{
 		<div class="ver-line"><span class="d">Runs</span><span>Yes, with Start</span></div>
 	}
-	@{ var choices = Choices; var with = CompareChoices.Among(choices, _With); }
+	@{ var choices = Choices; var with = CompareChoices.Among(choices, Wanted); }
 	<label class="ver-line"><span class="d">Compare with</span>
 		<span class="ver-with"><select class="f" id="br-compare" data-action="" value="@with" @onchange="@(args => Compare((string?)args.Value ?? string.Empty))"
 		        title="@($"What this {(Version is null ? "branch" : "version")} is compared with. From where it branched off, the list has what isn’t in “{Here}” yet, to take over.")">
@@ -103,7 +103,7 @@ else
 			@if (toTake > 0)
 			{
 				<button class="b on" id="take-all" data-action="@($"Merge all changes from “{Branch.Name}”")" data-about="" title="@($"Take these changes over into “{Here}”.{(toDecide > 0 ? " Those that were also changed here are for you to decide." : null)}")"
-				        @onclick="() => TakeAsync(BranchMerge.TakeAll(Work.Document, state, items))">Take over @(toTake < items.Length ? toTake : "all")</button>
+				        @onclick="() => TakeAsync(BranchMerge.TakeAll(Work.Document, state, items, Work.Kinds))">Take over @(toTake < items.Length ? toTake : "all")</button>
 			}
 			@if (Version is null)
 			{
@@ -117,7 +117,7 @@ else
 			<Action Context="line">
 				@if (Find(items, line.Item).CanTake)
 				{
-					<button class="q" id="@($"take-{line.Index}")" title="@(Find(items, line.Item).IsRemovedHere ? $"Bring it back into “{Here}”, as it is on “{Branch.Name}”." : $"Take this change over into “{Here}”.")" @onclick="() => TakeAsync(BranchMerge.Take(Work.Document, state, Find(items, line.Item)))">Take over</button>
+					<button class="q" id="@($"take-{line.Index}")" title="@(Find(items, line.Item).IsRemovedHere ? $"Bring it back into “{Here}”, as it is on “{Branch.Name}”." : $"Take this change over into “{Here}”.")" @onclick="() => TakeAsync(BranchMerge.Take(Work.Document, state, Find(items, line.Item), Work.Kinds))">Take over</button>
 				}
 			</Action>
 		</ChangedItems>
@@ -127,8 +127,11 @@ else
 @code {
 	private bool _AsksToRemove;
 
-	/// <summary>As <see cref="CompareChoice.Value"/>. Empty for where it branched off, which lists what isn't here.</summary>
-	private string _With = string.Empty;
+	// As CompareChoice.Value. A branch starts with where it branched off, which lists what isn't here, and a version with what it changed.
+	private string _BranchWith = string.Empty;
+	private string _VersionWith = CompareChoices.Previous;
+
+	private string Wanted => Version is null ? _BranchWith : _VersionWith;
 
 	private (ProfileDocument Now, ProfileDocument One, ProfileDocument Other, ImmutableArray<ChangedItem> Items)? _Different;
 
@@ -176,13 +179,13 @@ else
 		}
 
 		// The choice stays from one line to the next, and what it names has to be asked for again.
-		if (With(CompareChoices.Among(Choices, _With)) is { } other)
+		if (With(CompareChoices.Among(Choices, Wanted)) is { } other)
 		{
 			_ = View.LoadVersionAsync(Host, other);
 		}
 	}
 
-	/// <summary>What the field offers. The first entry names the version where the comparison starts.</summary>
+	/// <summary>What the field offers. The one for where it branched off names that version.</summary>
 	private ImmutableArray<CompareChoice> Choices => CompareChoices.ForBranch(Version, View.FindStored(State?.Common) is { } common ? common is { IsStart: true, Name: null } ? common.Time(DateTime.Now) : common.Label(DateTime.Now) : null,
 		Version is null ? null : View.Before(Version), View.All, DateTime.Now);
 
@@ -196,7 +199,7 @@ else
 
 	private void Compare(string with)
 	{
-		_With = with;
+		(_BranchWith, _VersionWith) = Version is null ? (with, _VersionWith) : (_BranchWith, with);
 		if (With(with) is { } other)
 		{
 			_ = View.LoadVersionAsync(Host, other);

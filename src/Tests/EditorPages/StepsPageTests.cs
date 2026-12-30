@@ -55,6 +55,80 @@ public sealed class StepsPageTests
 	}
 
 	[Fact]
+	public async Task ItsName_IsTypedOnce_AndSaidEverywhere()
+	{
+		await using var page = await OpenMacroAsync();
+		Assert.Equal("2 steps", page.One("#route-name")["placeholder"]);
+		Assert.Contains("/ Rename [F2]", await page.MenuAsync("main [data-route=weapon-group]"), StringComparer.Ordinal);
+		await page.PressAsync("Escape");
+
+		await page.PressAsync("F2");
+		Assert.Equal("route-name", page.FocusedId);
+		await page.EnterAsync("#route-name", "Hold for gimbals");
+		await page.UntilAsync(() => Macro(page).Name == "Hold for gimbals");
+		Assert.Contains("Hold for gimbals", page.Text("main [data-route=weapon-group]"), StringComparison.Ordinal);
+		Assert.Contains("2 steps", page.Text("main [data-route=weapon-group]"), StringComparison.Ordinal);
+
+		await page.DoAsync("rename this route");
+		Assert.Equal("route-name", page.FocusedId);
+
+		// One step back, and the steps stand for the name again.
+		await page.ClickAsync("#undo");
+		await page.UntilAsync(() => Macro(page).Name is null);
+		Assert.Equal(string.Empty, page.One("#route-name").Value ?? string.Empty);
+
+		await page.EnterAsync("#route-name", "Gimbals");
+		await page.EnterAsync("#route-name", "  ");
+		await page.UntilAsync(() => Macro(page).Name is null);
+	}
+
+	/// <summary>With or without a name: the name is typed where the route is set, and Back returns.</summary>
+	[Theory]
+	[InlineData("F2", null)]
+	[InlineData("F2", "Hold for gimbals")]
+	[InlineData("menu", null)]
+	[InlineData("search", "Hold for gimbals")]
+	public async Task AnInheritedOne_IsRenamedWhereItIsSet(string way, string? name)
+	{
+		await using var page = await OpenMacroAsync();
+		if (name is not null)
+		{
+			await page.EnterAsync("#route-name", name);
+			await page.UntilAsync(() => Macro(page).Name == name);
+		}
+
+		await page.ClickAsync("[data-mode=landing]");
+		await page.ClickAsync("main [data-route=weapon-group]");
+		await page.PassAsync(2000);
+		Assert.True(page.One("#route-name").IsDisabled);
+		Assert.EndsWith("It is set in Main and can be renamed there. (F2)", page.One("#route-name")["title"], StringComparison.Ordinal);
+		Assert.DoesNotContain("(F2)", page.One("#nmIn")["title"], StringComparison.Ordinal);
+
+		switch (way)
+		{
+			case "F2":
+				await page.PressAsync("F2");
+				break;
+			case "menu":
+				Assert.Contains("/ Rename [F2]", await page.MenuAsync("main [data-route=weapon-group]"), StringComparer.Ordinal);
+				await page.ClickAsync(page.All("#menu [role=menuitem]").Single(static entry => entry.Text.Contains("Rename", StringComparison.Ordinal)));
+				break;
+			default:
+				await page.DoAsync("rename this route");
+				break;
+		}
+
+		await page.UntilAsync(() => page.FocusedId == "route-name");
+		Assert.Equal("Main", page.Text("#mode-tree .row.on .nm"));
+		Assert.Equal("weapon-group", page.One(".rt-row.on")["data-route"]);
+		Assert.False(page.One("#route-name").IsDisabled);
+
+		await page.ClickAsync("#back");
+		Assert.Equal("Landing", page.Text("#mode-tree .row.on .nm"));
+		Assert.Equal("weapon-group", page.One(".rt-row.on")["data-route"]);
+	}
+
+	[Fact]
 	public async Task TheKeys_MoveAndCopyAStep()
 	{
 		await using var page = await OpenMacroAsync(Change("Two", """

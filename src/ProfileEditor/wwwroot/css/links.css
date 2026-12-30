@@ -55,6 +55,10 @@
 .ss .card-about { margin: 0; white-space: pre-line; overflow-wrap: anywhere; }
 .ss .card-hint { margin: 6px 0 0; }
 .ss .card-line { display: grid; grid-template-columns: 60px minmax(0, 1fr); gap: 8px; align-items: baseline; }
+/* The steps of a macro go on over several lines, with their outputs as links in them. */
+.ss .card-words { grid-template-columns: 66px minmax(0, 1fr); }
+.ss .card-words > span { overflow-wrap: anywhere; }
+.ss .card-words .link { color: var(--ac); }
 /* The control that the input is a part of: each part with its symbol, its name, and what the device calls it. */
 .ss .card-whole { display: grid; grid-template-columns: 14px max-content minmax(0, 1fr); column-gap: 8px; margin-top: 3px; border-top: 1px solid var(--line); padding-top: 5px; }
 .ss .card-whole > * { grid-column: 1 / -1; }

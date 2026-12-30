@@ -43,6 +43,7 @@ internal static class TypeDescription
 		Flag(json, "nullable", setting.Nullable);
 		Flag(json, "list", setting.List);
 		Flag(json, "integer", setting.Integer);
+		Flag(json, "advanced", setting.Advanced);
 		if (setting.DefaultJson is { } value)
 		{
 			Name(json, "default");

@@ -74,6 +74,7 @@ public static partial class ProfileScript
 			MacroRouteDto macro =>
 			[
 				Create("ButtonMacroRoute",
+					Setting("Name", macro.Name is { } name ? ScriptNames.Literal(name) : null),
 					Setting("Binding", Source(macro.Source)),
 					Setting("OnPress", ActionList(macro.OnPress)),
 					Setting("OnRelease", ActionList(macro.OnRelease)),
@@ -179,17 +180,16 @@ public static partial class ProfileScript
 
 		// ---- Inputs and outputs -----------------------------------------------------------------
 
-		/// <summary>The variable for an input or output. The same expression gets the same one.</summary>
-		private string Shared(string expression, string name)
+		/// <summary>What the routes call an input or output. The same expression gets the same name.</summary>
+		private string Shared(ScriptDevice device, string group, string expression, string name)
 		{
-			if (!_Controls.TryGetValue(expression, out var variable))
+			if (!_Controls.TryGetValue(expression, out var reference))
 			{
-				variable = _Names.Unique(name, "input");
-				_Controls.Add(expression, variable);
-				_ControlLines.Append("var ").Append(variable).Append(" = ").Append(expression).Append(";\n");
+				reference = device.Add(group, name, expression);
+				_Controls.Add(expression, reference);
 			}
 
-			return variable;
+			return reference;
 		}
 
 		private string Source(AxisSourceDto source, bool hasRouteSettings) => source switch
@@ -217,7 +217,7 @@ public static partial class ProfileScript
 		{
 			var device = Device(source.Device);
 			var entry = AxisReading.Entry(profile.Devices[source.Device], source.Axis);
-			var expression = $"{device}.BindAxis(Axis.{source.Axis.ToStringFast()})"
+			var expression = $"{device.Inner}.BindAxis(Axis.{source.Axis.ToStringFast()})"
 				+ (reading.Mode == AxisMode.Signed ? null : $".WithMode(AxisMode.{reading.Mode})")
 				+ (reading.Invert ? ".Invert()" : null)
 				+ (source.Deadzone is { } deadzone and not 0 ? $".WithDeadzone({ScriptNames.Number(deadzone)})" : null)
@@ -227,20 +227,20 @@ public static partial class ProfileScript
 					{ Kind: NeutralKind.Value } neutral => $".FallbackTo({ScriptNames.Number(neutral.Value ?? 0)})",
 					var neutral => $".FallbackTo(AxisDefault.{neutral.Kind})",
 				};
-			return Shared(expression, $"{source.Device} {entry?.Name ?? source.Axis.ToStringFast()}");
+			return Shared(device, ScriptDevice.Axes, expression, entry?.Name ?? source.Axis.ToStringFast());
 		}
 
-		private string Device(string alias) => _Devices.GetValueOrDefault(alias) ?? throw Unknown($"the device “{alias}”");
-		private string Output(string id) => _Outputs.GetValueOrDefault(id) ?? throw Unknown($"the output “{id}”");
+		private ScriptDevice Device(string alias) => _Devices.GetValueOrDefault(alias) ?? throw Unknown($"the device “{alias}”");
+		private ScriptDevice Output(string id) => _Outputs.GetValueOrDefault(id) ?? throw Unknown($"the output “{id}”");
 
 		private string Source(ButtonSourceDto source) => source switch
 		{
-			DeviceButtonSourceDto button => Shared(string.Create(Invariant, $"{Device(button.Device)}.BindButton({button.Button})"),
-				$"{button.Device} {NameOf(profile.Devices[button.Device].Buttons, button.Button)}"),
-			HatSourceDto hat => Shared(string.Create(Invariant, $"{Device(hat.Device)}.BindHat({hat.Hat}, HatDirection.{hat.Direction})"),
-				$"{hat.Device} {NameOf(profile.Devices[hat.Device].Hats, hat)}"),
-			KeySourceDto key => $"new KeyBinding({Key(key.Key)})",
-			MouseButtonSourceDto mouse => $"new MouseButtonBinding({Button(mouse.Button)})",
+			DeviceButtonSourceDto button when Device(button.Device) is var device =>
+				Shared(device, ScriptDevice.Buttons, string.Create(Invariant, $"{device.Inner}.BindButton({button.Button})"), NameOf(profile.Devices[button.Device].Buttons, button.Button)),
+			HatSourceDto hat when Device(hat.Device) is var device =>
+				Shared(device, ScriptDevice.Hats, string.Create(Invariant, $"{device.Inner}.BindHat({hat.Hat}, HatDirection.{hat.Direction})"), NameOf(profile.Devices[hat.Device].Hats, hat)),
+			KeySourceDto key => $"Keyboard.Key({Key(key.Key)})",
+			MouseButtonSourceDto mouse => ((NamedMouseButton)mouse.Button.Index).TryGetEnumName() is { } name ? $"Mouse.{name}" : $"Mouse.Button({Button(mouse.Button)})",
 			ProcessSourceDto process => $"ProcessEvents.For({ScriptNames.Literal(process.Program)}).{process.Condition}",
 			ComputedButtonSourceDto computed => Computed(computed.Source),
 			_ => throw Unknown(source),
@@ -273,14 +273,14 @@ public static partial class ProfileScript
 			var output = Output(target.Output);
 			var name = _Document.Outputs![target.Output].AxisNames?.FirstOrDefault(entry =>
 				ControlNames.TryParseAxis(entry.Key, out var axis) && axis == target.Axis).Value;
-			return Shared($"{output}.BindAxis(Axis.{target.Axis.ToStringFast()})", $"{target.Output} {name ?? target.Axis.ToStringFast()}");
+			return Shared(output, ScriptDevice.Axes, $"{output.Inner}.BindAxis(Axis.{target.Axis.ToStringFast()})", name ?? target.Axis.ToStringFast());
 		}
 
 		private string OutputButton(string id, int number)
 		{
 			var key = number.ToString(Invariant);
 			var output = Output(id);
-			return Shared($"{output}.BindButton({key})", $"{id} {_Document.Outputs![id].ButtonNames?.GetValueOrDefault(key) ?? "button " + key}");
+			return Shared(output, ScriptDevice.Buttons, $"{output.Inner}.BindButton({key})", _Document.Outputs![id].ButtonNames?.GetValueOrDefault(key) ?? "button " + key);
 		}
 
 		private string Target(ButtonTargetDto target) => target switch
@@ -422,18 +422,18 @@ public static partial class ProfileScript
 		{
 			PressDto press => OutputButton(press.Output, press.Button) + ".Press()",
 			ReleaseDto release => OutputButton(release.Output, release.Button) + ".Release()",
-			WaitDto wait => $"Macros.WaitFor({ScriptNames.Duration(wait.DurationMs)})",
-			PressKeyDto key => $"Macros.PressKey({Key(key.Key)})",
-			ReleaseKeyDto key => $"Macros.ReleaseKey({Key(key.Key)})",
-			PressMouseButtonDto mouse => $"Macros.PressMouseButton(OutputMouseButton.{mouse.Button})",
-			ReleaseMouseButtonDto mouse => $"Macros.ReleaseMouseButton(OutputMouseButton.{mouse.Button})",
-			MoveMouseDto move => string.Create(Invariant, $"Macros.MoveMouse({move.Dx}, {move.Dy})"),
-			MoveMouseToDto move => $"Macros.MoveMouseTo({ScriptNames.Number(move.X)}, {ScriptNames.Number(move.Y)})",
-			ScrollDto scroll => "Macros.Scroll" + Scroll(scroll.Direction, scroll.Amount, scroll.Unit),
+			WaitDto wait => $"WaitFor({ScriptNames.Duration(wait.DurationMs)})",
+			PressKeyDto key => $"PressKey({Key(key.Key)})",
+			ReleaseKeyDto key => $"ReleaseKey({Key(key.Key)})",
+			PressMouseButtonDto mouse => $"PressMouseButton(OutputMouseButton.{mouse.Button})",
+			ReleaseMouseButtonDto mouse => $"ReleaseMouseButton(OutputMouseButton.{mouse.Button})",
+			MoveMouseDto move => string.Create(Invariant, $"MoveMouse({move.Dx}, {move.Dy})"),
+			MoveMouseToDto move => $"MoveMouseTo({ScriptNames.Number(move.X)}, {ScriptNames.Number(move.Y)})",
+			ScrollDto scroll => "Scroll" + Scroll(scroll.Direction, scroll.Amount, scroll.Unit),
 			// By name: an action of a layer can be about one that is defined after it.
-			ActivateLayerDto activate => $"Macros.ActivateLayer({LayerTitle(activate.Layer)})",
-			DeactivateLayerDto deactivate => $"Macros.DeactivateLayer({LayerTitle(deactivate.Layer)})",
-			CycleLayersActionDto cycle => $"Macros.CycleLayers({string.Join(", ", cycle.Layers.OrEmpty().Select(LayerTitle))})",
+			ActivateLayerDto activate => $"ActivateLayer({LayerTitle(activate.Layer)})",
+			DeactivateLayerDto deactivate => $"DeactivateLayer({LayerTitle(deactivate.Layer)})",
+			CycleLayersActionDto cycle => $"CycleLayers({string.Join(", ", cycle.Layers.OrEmpty().Select(LayerTitle))})",
 			CustomActionDto custom => Custom(custom),
 			_ => throw Unknown(action),
 		};
@@ -484,10 +484,10 @@ public static partial class ProfileScript
 			CustomValueKinds.Enum => EnumValue(setting, Text(json)),
 			CustomValueKinds.Key => Key(CustomValueJson.Read(json, ProfileJsonContext.Default.Key)),
 			CustomValueKinds.MouseButton => Button(CustomValueJson.Read(json, ProfileJsonContext.Default.MouseButton)),
-			CustomValueKinds.InputDevice when setting.Holds == CustomHeldValues.Text => $"{Device(Text(json))}.Identity.ProductName",
-			CustomValueKinds.InputDevice => Held(setting, $"{Device(Text(json))}.DeviceId"),
+			CustomValueKinds.InputDevice when setting.Holds == CustomHeldValues.Text => $"{Device(Text(json)).Self}.Identity.ProductName",
+			CustomValueKinds.InputDevice => Held(setting, $"{Device(Text(json)).Self}.DeviceId"),
 			CustomValueKinds.OutputDevice when setting.Holds == CustomHeldValues.Text => ScriptNames.Literal(Text(json)),
-			CustomValueKinds.OutputDevice => Held(setting, $"{Output(Text(json))}.DeviceId"),
+			CustomValueKinds.OutputDevice => Held(setting, $"{Output(Text(json)).Self}.DeviceId"),
 			CustomValueKinds.Layer => LayerTitle(Text(json)),
 			CustomValueKinds.Modifier => Modifier(CustomValueJson.Read(json, ProfileJsonContext.Default.ModifierDto))!,
 			CustomValueKinds.MacroAction => Action(CustomValueJson.Read(json, ProfileJsonContext.Default.MacroActionDto)),

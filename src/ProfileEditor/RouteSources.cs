@@ -9,6 +9,10 @@ public static class RouteSources
 	public const string First = "first.source";
 	public const string Second = "second.source";
 
+	/// <summary>What the details call the input, and the second one of a merged axis.</summary>
+	public const string InputLabel = "Input";
+	public const string SecondLabel = "Input 2";
+
 	public static AxisSourceDto? Get(RouteDto route, string path) => (route, path) switch
 	{
 		(ZonesRouteDto zones, _) => zones.Source,
@@ -32,7 +36,7 @@ public static class RouteSources
 	/// <summary>The inputs of a route of one of the kinds with several ends, each with what the details call it.</summary>
 	public static ImmutableArray<(string Label, string Path, AxisSourceDto Source)> Inputs(RouteDto route) => route switch
 	{
-		MergedAxisRouteDto merged => [("Input", First, merged.First.Source), ("Input 2", Second, merged.Second.Source)],
+		MergedAxisRouteDto merged => [(InputLabel, First, merged.First.Source), (SecondLabel, Second, merged.Second.Source)],
 		FineAxisRouteDto fine => [("Input", AxisUse.Main, fine.Source)],
 		AbsoluteRelativeRouteDto relative => [("Input", AxisUse.Main, relative.Source)],
 		_ => [],

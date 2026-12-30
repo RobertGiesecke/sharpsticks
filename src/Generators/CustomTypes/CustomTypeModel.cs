@@ -98,6 +98,7 @@ internal sealed record SettingModel
 
 	public bool List { get; init; }
 	public bool Integer { get; init; }
+	public bool Advanced { get; init; }
 	public string? DefaultJson { get; init; }
 	public double? Min { get; init; }
 	public double? MinExclusive { get; init; }

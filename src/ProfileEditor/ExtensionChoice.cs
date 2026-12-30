@@ -14,6 +14,9 @@ public sealed record ExtensionChoice(string Value, string Text, string? Action)
 	/// <summary>No choice: what is used came from somewhere else, or there is nothing yet.</summary>
 	public const string Kept = "kept";
 
+	/// <param name="build">The newest version. Null if there is none.</param>
+	public static string NewestText(string? build) => build is null ? "Newest, nothing built yet" : $"Newest, now {build}";
+
 	/// <summary>The search has it also if there are too many versions to have them all.</summary>
 	public bool IsAlwaysNamed { get; init; }
 
@@ -32,7 +35,7 @@ public sealed record ExtensionChoice(string Value, string Text, string? Action)
 
 		if (row.HasSource)
 		{
-			choices.Add(new(Newest, (row.Newest ?? row.Version) is { } newestBuild ? $"Newest, now {newestBuild}" : "Newest, nothing built yet", "Follow the newest version of this extension") { IsAlwaysNamed = true });
+			choices.Add(new(Newest, (row.Newest ?? row.Version) is { } newestBuild ? NewestText(newestBuild) : NewestText(null), "Follow the newest version of this extension") { IsAlwaysNamed = true });
 		}
 
 		// Of code on this PC, the first line says which one is the newest.

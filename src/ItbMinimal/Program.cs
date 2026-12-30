@@ -113,6 +113,7 @@ BuildAndRunAsConsole(new()
 		// switch to gimbals while holding cm hat east
 		RightStick.Buttons.CounterMeasureHatEast.ComplexRoute(new()
 		{
+			Name = "Hold for gimbals",
 			OnPress =
 			[
 				// lift fire

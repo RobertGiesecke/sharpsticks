@@ -91,6 +91,16 @@ public sealed class SimulatedModifierTests
 		Assert.Equal(modifier.Step(Inputs(1), 100).Output, next[2], 6);
 	}
 
+	[Theory]
+	[InlineData("", false)]
+	[InlineData(""", "leverSmoothingMs": 50 """, true)]
+	public void ASmoothedLever_GoesOnByItself(string setting, bool isContinuous)
+	{
+		var blend = $$"""{ "kind": "blended", "normal": { "kind": "curve" }, "precision": { "kind": "curve" }, "factors": [ { "kind": "axisValue", "source": { "kind": "axis", "device": "stick", "axis": "z" } } ]{{setting}} }""";
+		using var modifier = SimulatedModifier.Open(Prepare(blend));
+		Assert.Equal(isContinuous, modifier.IsContinuous);
+	}
+
 	[Fact]
 	public void TheLeverOfABlend_CanBeMoved()
 	{

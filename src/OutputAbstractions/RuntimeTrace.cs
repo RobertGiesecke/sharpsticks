@@ -72,6 +72,9 @@ public interface ITraceableRuntime
 
 	ITimeSource TimeSource { get; }
 
+	/// <summary>Whether it has a modifier that asks for frames for as long as it is on its way. See <see cref="FrameRequest"/>.</summary>
+	bool RequestsFrames => false;
+
 	/// <summary>
 	/// Makes the runtime observable. Nothing is recorded before <see cref="RuntimeTrace.Watch"/>.
 	/// Only before the runtime runs, because its loop then also waits for a watcher's requests.

@@ -16,33 +16,34 @@ else if (View.Selected is not { } version)
 	{
 		<div class="ver-details" id="now-details" data-about="@here.Name">
 			<BranchName Branch="here"/>
+			@if (View.Other is not null)
+			{
+				@CompareField
+			}
 		</div>
 	}
-	<p class="d ver-hint" id="version-none" title="A version is kept with each Apply, and by itself while you edit.">Select a version to see what has changed since then, or what it changed.@(View.CanMerge ? " Shift+click selects several to merge into one." : null)</p>
+	@if (View.Other is not null)
+	{
+		@Differences("Nothing has changed since then.")
+	}
+	else if (View.IsListed)
+	{
+		<p class="d ver-hint" id="version-none">No version to compare with yet. One is kept with each Apply, and by itself while you edit.</p>
+	}
+	@if (View.CanMerge)
+	{
+		<p class="d ver-hint" id="version-merge-hint">Shift+click selects several versions to merge into one.</p>
+	}
 }
 else
 {
-	var differences = View.Differences;
 	<div class="ver-details" id="version-details" data-about="@version.Label(DateTime.Now)">
 		<label class="ver-line"><span class="d">Version</span><input class="f" id="ver-name" data-menu="version-rename" data-action="Name this version…" autocomplete="off" spellcheck="false" maxlength="@EditorSession.MaxNameLength"
 			placeholder="@($"{version.Kind}, not named")" title="A version with a name is never deleted automatically. (F2)" value="@(_Draft ?? version.Name)" @oninput="args => { _Draft = (string?)args.Value; }" @onblur="NameAsync" @onkeydown="OnNameKey"/></label>
 		<VersionNote Work="Work" Host="Host" Version="version"/>
 		<div class="ver-line"><span class="d">@(version.IsSaved ? "Saved" : version.IsAutomatic ? "Kept" : "Applied")</span><span id="ver-time">@version.Time(DateTime.Now)@(version.Runs ? IsPaused ? ", paused now" : ", runs now" : null)</span></div>
 		<VersionProgram Work="Work" Version="version"/>
-		<label class="ver-line"><span class="d">Compare with</span>
-			<span class="ver-with"><select class="f" id="ver-compare" value="@(View.ComparesWithPrevious ? VersionsView.Previous : View.Other?.Id ?? string.Empty)" @onchange="args => View.Compare(args.Value as string)"
-			        title="What the selected version is compared with. In the list of versions, C switches between now and the previous version.">
-				<option value="" data-menu="version-with-now" data-action="Compare this version with now" title="@(View.ComparesWithPrevious ? "(C)" : null)">Now</option>
-				@if (View.BeforeSelected is { } previous)
-				{
-					<option value="@VersionsView.Previous" data-menu="version-with-previous" data-action="Compare this version with the previous one" title="@(View.ComparesWithPrevious ? null : "(C)")">Previous version, @previous.Label(DateTime.Now)</option>
-				}
-				@foreach (var other in View.Versions.Where(other => other.Id != version.Id))
-				{
-					<option value="@other.Id" @key="other.Id">@other.Title, @other.Time(DateTime.Now)</option>
-				}
-			</select>@if (View.ComparesWithPrevious) {<span class="nm" id="ver-with" aria-hidden="true">Previous version</span>}</span>
-		</label>
+		@CompareField
 		<div class="ver-buttons">
 			<button class="b" id="pf-back" data-menu="version-back" data-action="Go back to this version" data-why="@(IsSame ? "it is the same as now" : "it isn’t known yet")" disabled="@(IsSame || View.Document is null)" @onclick="GoBackAsync"
 			        title="@($"Make the profile look like this version again. What is there now is kept as a version{(IsRunning ? ", and the game gets the change with Apply" : null)}.")">Go back to this version</button>
@@ -84,29 +85,63 @@ else
 		}
 	</div>
 	<VersionMerged Work="Work" Host="Host" Version="version"/>
-	@if (View.Failure is { } failure)
-	{
-		<p class="bad ver-hint" id="ver-error" title="@failure.Why">@failure.Text</p>
-	}
-	else if (differences is { IsEmpty: true })
-	{
-		<p class="d ver-hint" id="ver-same">No differences.</p>
-	}
-	else if (differences is { } items)
-	{
-		<ChangedItems Items="items" OnGo="OnGo">
-			<Action Context="line">
-				@if (View.TakesBackFrom(line.Item) is { } then)
-				{
-					<button class="q" id="@($"ver-take-{line.Index}")" @onclick="() => TakeBackAsync(line.Item, then)"
-					        title="@(line.Item.Change switch { ItemChange.Added => "Remove it again.", ItemChange.Removed => "Bring it back.", _ => View.ComparesWithPrevious ? "Use the values from before this version." : "Use the values of the selected version." })">Take back</button>
-				}
-			</Action>
-		</ChangedItems>
-	}
+	@Differences("No differences.")
 }
 
 @code {
+	/// <summary>For a version and for what there is now, which can't be compared with itself.</summary>
+	private RenderFragment CompareField => @<label class="ver-line"><span class="d">Compare with</span>
+		@{
+			var isNow = View.Selected is null;
+		}
+		<span class="ver-with"><select class="f" id="ver-compare" value="@(View.ComparesWithPrevious ? VersionsView.Previous : View.Other?.Id ?? VersionsView.Now)" @onchange="args => View.Compare(args.Value as string)"
+		        title="@(isNow ? "What the profile is compared with as it is now." : "What the selected version is compared with. In the list of versions, C switches between the previous version and now.")">
+			@if (isNow && View.BeforeNow is { } last)
+			{
+				<option value="@VersionsView.Previous" data-action="Compare what there is now with the last version">Previous version, @last.Label(DateTime.Now)</option>
+			}
+			else if (!isNow)
+			{
+				@if (View.BeforeSelected is { } previous)
+				{
+					<option value="@VersionsView.Previous" data-menu="version-with-previous" data-action="Compare this version with the previous one" title="@(View.ComparesWithPrevious ? null : "(C)")">Previous version, @previous.Label(DateTime.Now)</option>
+				}
+				<option value="@VersionsView.Now" data-menu="version-with-now" data-action="Compare this version with now" title="@(View.ComparesWithPrevious ? "(C)" : null)">Now</option>
+			}
+			@foreach (var other in View.Versions.Where(other => other.Id != View.Selected?.Id))
+			{
+				<option value="@other.Id" @key="other.Id">@other.Title, @other.Time(DateTime.Now)</option>
+			}
+		</select>@if (View.ComparesWithPrevious) {<span class="nm" id="ver-with" aria-hidden="true">Previous version</span>}</span>
+	</label>;
+
+	/// <param name="none">Said if there are none.</param>
+	private RenderFragment Differences(string none) => @<text>
+		@{
+			var differences = View.Differences;
+		}
+		@if (View.Failure is { } failure)
+		{
+			<p class="bad ver-hint" id="ver-error" title="@failure.Why">@failure.Text</p>
+		}
+		else if (differences is { IsEmpty: true })
+		{
+			<p class="d ver-hint" id="ver-same">@none</p>
+		}
+		else if (differences is { } items)
+		{
+			<ChangedItems Items="items" OnGo="OnGo">
+				<Action Context="line">
+					@if (View.TakesBackFrom(line.Item) is { } then)
+					{
+						<button class="q" id="@($"ver-take-{line.Index}")" @onclick="() => TakeBackAsync(line.Item, then)"
+						        title="@(line.Item.Change switch { ItemChange.Added => "Remove it again.", ItemChange.Removed => "Bring it back.", _ when View.Selected is null => "Use the values of that version.", _ => View.ComparesWithPrevious ? "Use the values from before this version." : "Use the values of the selected version." })">Take back</button>
+					}
+				</Action>
+			</ChangedItems>
+		}
+	</text>;
+
 	private VersionsView? _View;
 
 	/// <summary>The name while it is being typed.</summary>

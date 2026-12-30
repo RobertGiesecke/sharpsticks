@@ -232,6 +232,7 @@ public static partial class ProfileCompiler
 			[
 				new ButtonMacroRoute
 				{
+					Name = macro.Name,
 					Binding = Source(macro.Source),
 					OnPress = Actions(macro.OnPress),
 					OnRelease = Actions(macro.OnRelease),

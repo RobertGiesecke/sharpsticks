@@ -25,7 +25,7 @@ public sealed class SimulatedModifier : SimulatedPart
 
 	public override SimulatedKind Kind => SimulatedKind.Modifier;
 
-	public override bool IsContinuous => Listener.Inner is IContinuousRuntimeModifier;
+	public override bool IsContinuous => Listener.Inner is IContinuousRuntimeModifier || _Current.Runtime is ITraceableRuntime { RequestsFrames: true };
 
 	private Probe Listener => (Probe)_Current.Probe!;
 

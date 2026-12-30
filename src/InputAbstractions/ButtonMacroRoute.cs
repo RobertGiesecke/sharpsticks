@@ -8,6 +8,9 @@ namespace SharpSticks.InputAbstractions;
 /// </summary>
 public sealed record ButtonMacroRoute : IBoundRoute, IConfigurableRoute
 {
+	/// <summary>What the route is for, such as "Hold for gimbals": the editor calls it that, and nothing else depends on it.</summary>
+	public string? Name { get; init; }
+
 	public required IButtonSource Binding { get; init; }
 	public ImmutableArray<IMacroAction> OnPress { get; init; } = [];
 	public ImmutableArray<IMacroAction> OnRelease { get; init; } = [];

@@ -1,5 +1,6 @@
 @* The right column: names, curve and settings of the selected route. *@
 @implements IDisposable
+@using SharpSticks.InputSynthesis.Mouse
 @inject Microsoft.JSInterop.IJSRuntime Js
 @inject TimeProvider Clock
 @{
@@ -64,14 +65,21 @@
 }
 else
 {
-	// The "output" of a macro or of several zones is only a count; their list is below.
-	var hasOutput = row.Block is null && (PickerRoutes.CanChangeOutput(route) || output.Rename is not null || output.Origin != output.Name);
+	// The "output" of a macro or of several zones is only a count; their list is below. A macro can have a name instead.
+	var isMacro = route is MacroRouteDto;
+	var hasOutput = !isMacro && row.Block is null && (PickerRoutes.CanChangeOutput(route) || output.Rename is not null || output.Origin != output.Name);
 <div class="names" style="@NameNeeds(hasOutput ? [input, output] : [input])">
 	<label for="nmIn" class="d">Input</label>
-	<input data-r="input" id="nmIn" class="f" title="@($"Your name for this input. {LibraryText.WhereOf(Work.Document, input.Control)} (F2)")" disabled="@(input.Rename is null)" data-action="Rename input…" data-about="@input.Full" data-why="@FixedName"
+	<input data-r="input" id="nmIn" class="f" title="@($"Your name for this input. {LibraryText.WhereOf(Work.Document, input.Control)}{(isMacro ? null : " (F2)")}")" disabled="@(input.Rename is null)" data-action="Rename input…" data-about="@input.Full" data-why="@FixedName"
 	       @attributes="@(Cards?.On("nmIn", input, CardOn.Text))" @bind:get="input.Name" @bind:set="name => Rename(input, name)"/>
 	<PickerOrigin Id="origin-in" Menu="route-change-input" Action="Change input…" End="input" ReadOnly="isInherited" Title="The physical control. Click to use a different one." Page="@(PickerRoutes.CanChangeInput(route) ? () => PickerRoutes.ChangeInput(Work, route) : null)"/>
 	<span id="link-in"><ControlLink End="input" IsIcon="true" Menu="route-go-input"/></span>
+	@if (route is MacroRouteDto macro)
+	{
+		<label for="route-name" class="d">Name</label>
+		<input data-r="name" id="route-name" class="f" placeholder="@row.Line.Output.Origin" title="@(isInherited ? $"What this route is for. It is set in {ModeTree.Name(Work.Layers, macro.Layer)} and can be renamed there. (F2)" : "What this route is for. Empty: it is called by its steps. (F2)")" disabled="@isInherited"
+		       data-action="@(isInherited ? string.Empty : ActionNames.Rename(macro))" data-menu="route-rename" @bind:get="macro.Name" @bind:set="name => NameRoute(macro, row.Line.Output, name)"/>
+	}
 	@if (hasOutput)
 	{
 		<label for="nmOut" class="d">Output</label>
@@ -196,6 +204,8 @@ else
 					<LiveLever RouteId="@liveId" Preview="preview">blend @(share is { } applies ? $"{Math.Round(applies * 100.0).ToString(CultureInfo.InvariantCulture)}%" : "–")</LiveLever>
 				</span>
 			</div>
+			<BlendHold Work="Work" Blend="blend" Path="@(shape.BlendId is { } blendId ? $"curves.{blendId}" : ModifierStages.Path(document, route, string.Empty))" ReadOnly="isInherited" OnDone="Work.EndStep"
+			           OnChange="edit => SetBlend(route.Id, shape, edit)" RouteId="@liveId" Lever="lever" OnLever="value => PullLever(route, blend, value)"/>
 		}
 		@* What follows is a part of the blend, also when other routes share it. *@
 		<div class="@(shape.Blend is null ? null : "blend-inside")">
@@ -205,6 +215,7 @@ else
 			var curves = entries.Where(static entry => entry.IsCurve).ToImmutableArray();
 			<div class="picker">
 				<div class="pick-main">
+				<label class="d small" for="side-select">@(isPrecision ? "Precision" : "Normal")</label>
 				<select @key="SelectKey(entries)" class="f" id="side-select" aria-invalid="@Fields?.Invalid("side-select")" aria-label="@(isPrecision ? "Precision curve" : "Normal curve")" title="@($"{ModifierStages.Name(document, isPrecision ? around.Precision : around.Normal, text)}. The curve on this side of the blend. It can be a shared one too.")" disabled="@isInherited"
 				        @attributes="@(Cards?.On("side-select", new CardSubject.Modifier(curveId, route.Id, side), CardOn.Field))" @bind:get="Picked(curve, curveId)" @bind:set="value => PickSide(route.Id, shape, isPrecision, value)">
 					<option value="@Line">Linear</option>
@@ -219,7 +230,7 @@ else
 				</select>
 				@if (curveId is null)
 				{
-					<DetailsShare @key="(Work, route.Id, side)" Id="share-side" Work="Work" RouteId="@route.Id" Part="side" Input="@input.Name" Disabled="isInherited" Text="Share curve…" Action="@(isPrecision ? "Share precision curve…" : "Share normal curve…")"
+					<DetailsShare @key="(Work, route.Id, side)" Id="share-side" Work="Work" RouteId="@route.Id" Part="side" Input="@input.Name" Disabled="isInherited" Text="Share…" Action="@(isPrecision ? "Share precision curve…" : "Share normal curve…")"
 					              Title="Give only this curve a name so other routes and blends can use the same one. A change then applies to all of them."/>
 				}
 				else
@@ -245,13 +256,13 @@ else
 		             OnChange="change => SetCurve(route.Id, shape, isPrecision, change.Curve, change.Key)"
 		             OnInput="change => Simulate(route, RouteReading.Source(document, route, Work.Kinds)!, change.Value, change.Fine)"/>
 		<div class="four" id="params">
-			<DetailsNumber Id="p-max" Label="Max" Tip="Output at full travel. 0.5 gives at most half." Value="values.Max" Step="0.05" Min="@(values.Max < 0.0 ? -1.0 : 0.0)" Max="1" ReadOnly="isInherited" OnDone="Work.EndStep"
+			<DetailsNumber Id="p-max" Label="@SettingFields.Max.Label" Tip="Output at full travel. 0.5 gives at most half." Value="values.Max" Step="0.05" Min="@(values.Max < 0.0 ? -1.0 : 0.0)" Max="1" ReadOnly="isInherited" OnDone="Work.EndStep"
 			               OnChange="value => SetValues(route.Id, shape, isPrecision, values with { Max = value!.Value }, nameof(AxisCurve.Max))"/>
-			<DetailsNumber Id="p-exponent" Label="Exponent" Tip="1 is a straight line. Higher is gentler around the center, lower is more sensitive." Value="values.Exponent" Step="0.1" Min="0.2" Max="6" ReadOnly="isInherited" OnDone="Work.EndStep"
+			<DetailsNumber Id="p-exponent" Label="@SettingFields.Exponent.Label" Tip="1 is a straight line. Higher is gentler around the center, lower is more sensitive." Value="values.Exponent" Step="0.1" Min="0.2" Max="6" ReadOnly="isInherited" OnDone="Work.EndStep"
 			               OnChange="value => SetValues(route.Id, shape, isPrecision, values with { Exponent = value!.Value }, nameof(AxisCurve.Exponent))"/>
-			<DetailsNumber Id="p-linear" Label="Linear share" Tip="Mixes in some straight line, so the center still responds with a high exponent." Value="values.LinearShare" Step="0.05" Min="0" Max="1" ReadOnly="isInherited" OnDone="Work.EndStep"
+			<DetailsNumber Id="p-linear" Label="@SettingFields.LinearShare.Label" Tip="Mixes in some straight line, so the center still responds with a high exponent." Value="values.LinearShare" Step="0.05" Min="0" Max="1" ReadOnly="isInherited" OnDone="Work.EndStep"
 			               OnChange="value => SetValues(route.Id, shape, isPrecision, values with { LinearShare = value!.Value }, nameof(AxisCurve.LinearShare))"/>
-			<DetailsNumber Id="p-saturation" Label="Saturation" Tip="How much of the travel is needed to reach Max. 0.8 reaches it at 80%." Value="values.Saturation" Step="0.05" Min="0.1" Max="1" ReadOnly="isInherited" OnDone="Work.EndStep"
+			<DetailsNumber Id="p-saturation" Label="@SettingFields.Saturation.Label" Tip="How much of the travel is needed to reach Max. 0.8 reaches it at 80%." Value="values.Saturation" Step="0.05" Min="0.1" Max="1" ReadOnly="isInherited" OnDone="Work.EndStep"
 			               OnChange="value => SetValues(route.Id, shape, isPrecision, values with { Saturation = value!.Value }, nameof(AxisCurve.Saturation))"/>
 		</div>
 		@if (Values is { IsRunning: true } running && !isInherited)
@@ -361,46 +372,57 @@ else
 			{
 				<RouteReads Work="Work" RouteId="@route.Id" Use="use" ReadOnly="isInherited"/>
 			}
-			<label class="@(restsAtEnd ? "wide" : null)"><span class="d small">Range</span>
+			<label class="@(restsAtEnd ? "wide" : null)"><span class="d small">@SettingFields.Range.Label</span>
 				<select id="p-range" class="f" aria-invalid="@Fields?.Invalid("p-range")" data-action="range of this route" disabled="@isInherited"
 				        title="@(restsAtEnd ? "The axis rests at one end and gives 0 to 1 from there. Choose another range to read the raw travel instead, ignoring the axis’ setting." : "−1 to 1 for sticks that rest in the middle, 0 to 1 for levers and pedals that rest at one end.")"
 				        @bind:get="@(isOfAxis ? "a" : device.Mode == AxisMode.Unsigned ? "u" : "s")" @bind:set="value => SetRange(route.Id, value)">
 					@* While the choice is missing, it is made in the field before this one. *@
 					@if (restsAtEnd && !use.Reading.IsChoiceMissing)
 					{
-						<option value="a">0 to 1, from the axis</option>
+						<option value="a">@SettingFields.RangeOfAxis</option>
 					}
-					<option value="s">−1 to 1</option>
-					<option value="u">0 to 1</option>
+					<option value="s">@SettingFields.Range.Text(AxisMode.Signed)</option>
+					<option value="u">@SettingFields.Range.Text(AxisMode.Unsigned)</option>
 				</select></label>
-			<DetailsNumber Id="p-deadzone" Label="Deadzone" Tip="@(isOfAxis ? "Movement at the end where the axis rests that is ignored." : "Movement around the center that is ignored.")" Value="@(device.Deadzone ?? 0.0)" Step="0.01" Min="0" Max="0.99" ReadOnly="isInherited" OnDone="Work.EndStep"
-			               OnChange="value => SetSource(route, device with { Deadzone = Unless(value, 0.0) }, nameof(device.Deadzone))"/>
+			<DetailsNumber Id="p-deadzone" Label="@SettingFields.Deadzone.Label" Tip="@(isOfAxis ? "Movement at the end where the axis rests that is ignored." : "Movement around the center that is ignored.")" Value="@(device.Deadzone ?? SettingFields.Deadzone.Usual)" Step="0.01" Min="0" Max="0.99" ReadOnly="isInherited" OnDone="Work.EndStep"
+			               OnChange="value => SetSource(route, device with { Deadzone = Unless(value, SettingFields.Deadzone.Usual) }, nameof(device.Deadzone))"/>
 		}
 		else if (source is ComputedAxisSourceDto computed)
 		{
 			@* Its type says which range it has. *@
-			<DetailsNumber Id="p-deadzone" Label="Deadzone" Tip="Movement around 0 that is ignored." Value="@(computed.Deadzone ?? 0.0)" Step="0.01" Min="0" Max="0.99" ReadOnly="isInherited" OnDone="Work.EndStep"
-			               OnChange="value => SetSource(route, computed with { Deadzone = Unless(value, 0.0) }, nameof(computed.Deadzone))"/>
+			<DetailsNumber Id="p-deadzone" Label="@SettingFields.Deadzone.Label" Tip="Movement around 0 that is ignored." Value="@(computed.Deadzone ?? SettingFields.Deadzone.Usual)" Step="0.01" Min="0" Max="0.99" ReadOnly="isInherited" OnDone="Work.EndStep"
+			               OnChange="value => SetSource(route, computed with { Deadzone = Unless(value, SettingFields.Deadzone.Usual) }, nameof(computed.Deadzone))"/>
+		}
+		else if (source is MouseAxisSourceDto ofMouse)
+		{
+			<MouseFields Work="Work" Source="ofMouse" IdOf="@(static part => $"p-{part}")" ReadOnly="isInherited" OnDone="Work.EndStep" OnChange="edit => SetSource(route, edit.Source, edit.Typed, edit.Prepare)"/>
 		}
 		@if (route is AxisRouteDto axis)
 		{
-			<DetailsNumber Id="p-scale" Label="Scale" Tip="Multiplies the value before the curve." Value="@(axis.Scale ?? 1.0)" Step="0.1" ReadOnly="isInherited" OnDone="Work.EndStep"
-			               OnChange="value => SetRoute(axis with { Scale = Unless(value, 1.0) }, nameof(axis.Scale))"/>
-			<DetailsNumber Id="p-offset" Label="Offset" Tip="Added after scaling, before the curve." Value="@(axis.Offset ?? 0.0)" Step="0.1" ReadOnly="isInherited" OnDone="Work.EndStep"
-			               OnChange="value => SetRoute(axis with { Offset = Unless(value, 0.0) }, nameof(axis.Offset))"/>
+			<DetailsNumber Id="p-scale" Label="@SettingFields.Scale.Label" Tip="Multiplies the value before the curve." Value="@(axis.Scale ?? SettingFields.Scale.Usual)" Step="0.1" ReadOnly="isInherited" OnDone="Work.EndStep"
+			               OnChange="value => SetRoute(axis with { Scale = Unless(value, SettingFields.Scale.Usual) }, nameof(axis.Scale))"/>
+			<DetailsNumber Id="p-offset" Label="@SettingFields.Offset.Label" Tip="Added after scaling, before the curve." Value="@(axis.Offset ?? SettingFields.Offset.Usual)" Step="0.1" ReadOnly="isInherited" OnDone="Work.EndStep"
+			               OnChange="value => SetRoute(axis with { Offset = Unless(value, SettingFields.Offset.Usual) }, nameof(axis.Offset))"/>
 		}
 		else if (route is AxisToMouseRouteDto mouse)
 		{
-			<DetailsNumber Id="p-sensitivity" Label="Sensitivity" Tip="Mouse speed at full output, in pixels per second. Empty is the usual speed." Value="mouse.Sensitivity" Usual="MouseSpeed" Step="100" Min="0" ReadOnly="isInherited" OnDone="Work.EndStep"
+			<DetailsNumber Id="p-sensitivity" Label="@SettingFields.MouseSpeed.Label" Tip="Mouse speed at full output, in pixels per second. Empty is the usual speed." Value="mouse.Sensitivity" Usual="MouseSpeed" Step="100" Min="0" ReadOnly="isInherited" OnDone="Work.EndStep"
 			               OnChange="value => SetRoute(mouse with { Sensitivity = Unless(value, MouseSpeed) }, nameof(mouse.Sensitivity))"/>
 		}
 		else if (route is AxisToScrollRouteDto scroll)
 		{
-			<DetailsNumber Id="p-sensitivity" Label="Sensitivity" Tip="Scroll speed at full output, in notches per second. Empty is the usual speed." Value="scroll.Sensitivity" Usual="ScrollSpeed" Step="1" Min="0" ReadOnly="isInherited" OnDone="Work.EndStep"
+			<DetailsNumber Id="p-sensitivity" Label="@SettingFields.ScrollSpeed.Label" Tip="Scroll speed at full output, in notches per second. Empty is the usual speed." Value="scroll.Sensitivity" Usual="ScrollSpeed" Step="1" Min="0" ReadOnly="isInherited" OnDone="Work.EndStep"
 			               OnChange="value => SetRoute(scroll with { Sensitivity = Unless(value, ScrollSpeed) }, nameof(scroll.Sensitivity))"/>
+			var isFine = scroll.Unit == MouseScrollUnit.HighResolution;
+			<label class="check fine-steps" title="Scrolls in small steps instead of whole notches. Some games only react to whole notches.">
+				<input id="p-fine-steps" type="checkbox" data-action="@(isFine ? "Scroll in whole notches" : "Scroll in fine steps")" disabled="@isInherited" @bind:get="isFine" @bind:set="value => SetRoute(scroll with { Unit = value ? MouseScrollUnit.HighResolution : null })"/>@SettingFields.FineSteps</label>
 		}
 		<label class="check" title="Reverse the direction of the axis.">
-			<input id="p-invert" type="checkbox" data-action="@(IsInverted(source) ? "Stop inverting input axis" : "Invert input axis")" disabled="@isInherited" @bind:get="IsInverted(source)" @bind:set="value => SetSource(route, Inverted(source, value))"/>Invert</label>
+			<input id="p-invert" type="checkbox" data-action="@(IsInverted(source) ? "Stop inverting input axis" : "Invert input axis")" disabled="@isInherited" @bind:get="IsInverted(source)" @bind:set="value => SetSource(route, Inverted(source, value))"/>@SettingFields.Invert.Label</label>
+		@if (source is MouseAxisSourceDto moved)
+		{
+			<MouseGives Source="moved" IdOf="@(static part => $"p-{part}")" ReadOnly="isInherited" OnChange="edit => SetSource(route, edit.Source)"/>
+		}
 	</div>
 }
 else
@@ -439,7 +461,14 @@ else
 			break;
 		case ButtonRouteDto button:
 			var state = button.Target is ScrollTargetDto ? "Input is" : "Input and output are";
-			<p class="note" id="route-note">@(button.Target is ScrollTargetDto ? "Each press of the input scrolls once." : "The output is pressed as long as the input is.")</p>
+			<p class="note" id="route-note">@(button.Target is ScrollTargetDto ? "Each press of the input scrolls by this many notches." : "The output is pressed as long as the input is.")</p>
+			@if (button.Target is ScrollTargetDto wheel)
+			{
+				<div class="four settings" id="settings">
+					<div class="wide"><ScrollNotches @key="route.Id" Id="p-notches" Amount="wheel.Amount" Unit="wheel.Unit" ReadOnly="isInherited" OnDone="Work.EndStep"
+					                                 OnChange="now => SetRoute(button with { Target = wheel with { Amount = now.Amount, Unit = now.Unit } }, nameof(wheel.Amount))"/></div>
+				</div>
+			}
 			<HoldTest @key="@($"hold {route.Id}")" RouteId="@route.Id" Text="@state"/>
 			<LiveButton RouteId="@route.Id" Text="@state"/>
 			<LiveUnapplied RouteId="@route.Id" Preview="LivePreview.For(Work, route, Values)"/>
@@ -472,8 +501,8 @@ else
 	private PickerDialog _Dialog = null!;
 
 	// The usual values of AxisToMouseRoute and AxisToScrollRoute in the library.
-	private const double MouseSpeed = 1000.0;
-	private const double ScrollSpeed = 10.0;
+	private const double MouseSpeed = SettingFields.MousePixels;
+	private const double ScrollSpeed = SettingFields.ScrollNotches;
 
 	// Where the simulated inputs are, by input, so that every route of an input shows the same.
 	private readonly Dictionary<string, double> _Raw = [];
@@ -644,6 +673,18 @@ else
 		? moved
 		: BlendLever.AtRest(Work.Document, blend, Work.Kinds, Raw);
 
+	private void PullLever(RouteDto route, BlendedCurveDto blend, double value)
+	{
+		if (LeverAxes.Of(Work.Document, blend.Factors.OrEmpty(), Work.Kinds) is null)
+		{
+			_Raw[LeverKey(route)] = value;
+		}
+		else
+		{
+			_View.Pull(blend, value);
+		}
+	}
+
 	private (string RouteId, string Alias)? _Lost;
 
 	// Where the slider was left says nothing about a lever that has gone since: the route works as if it were let go.
@@ -667,6 +708,15 @@ else
 		Endpoint.Join(blend.Factors.OrEmpty().OfType<AxisValueDto>().Select(axis => text.Source(axis.Source)), " / ");
 
 	private static string LeverName(RouteText text, BlendedCurveDto blend) => ModifierStages.LeverNames(blend.Factors.OrEmpty(), text);
+
+	// Spaces alone are no name. The field shows the one that there is again.
+	private void NameRoute(MacroRouteDto macro, Endpoint steps, string? name)
+	{
+		if ((string.IsNullOrWhiteSpace(name) ? null : name.Trim()) != macro.Name)
+		{
+			Work.Edit(document => steps.Rename!(document, name));
+		}
+	}
 
 	private void Rename(Endpoint end, string? name)
 	{
@@ -957,16 +1007,31 @@ else
 		}
 	}
 
-	private void SetRoute(RouteDto changed, string? field = null) =>
-		Work.Edit(document => RouteModifier.Replace(document, changed.Id, before => RouteReading.WithChoice(document, before, changed)),
-			field is null ? null : $"route.{field}:{changed.Id}");
+	private void SetBlend(string routeId, DetailsShape shape, BlendEdit edit)
+	{
+		if (Values is { IsRunning: true, Tuning: { IsOn: true } tuning })
+		{
+			tuning.Send(Work.ProfileId, Work.Revision, LiveTuning.IdOf(routeId, shape), edit);
+		}
+
+		Work.Edit(document => shape.BlendId is { } id
+			? DetailsCurves.WithShared(document, id, edit.Blend)
+			: RouteModifier.Replace(document, routeId, route => RouteModifier.Set(route, edit.Blend)), edit.UndoKey(shape.BlendId ?? routeId));
+	}
+
+	private void SetRoute(RouteDto changed, string? field = null, Func<ProfileDocument, ProfileDocument>? prepare = null) =>
+		Work.Edit(document =>
+		{
+			var prepared = prepare?.Invoke(document) ?? document;
+			return RouteModifier.Replace(prepared, changed.Id, before => RouteReading.WithChoice(prepared, before, changed));
+		}, field is null ? null : $"route.{field}:{changed.Id}");
 
 	private void SetRange(string routeId, string? range) =>
 		Work.Edit(document => RouteModifier.Replace(document, routeId, route => range == "a"
 			? RouteReading.WithRangeOfAxis(document, route)
 			: RouteReading.WithRange(document, route, range == "u" ? AxisMode.Unsigned : null)));
 
-	private void SetSource(RouteDto route, AxisSourceDto source, string? field = null) => SetRoute(RouteModifier.WithSource(route, source), field);
+	private void SetSource(RouteDto route, AxisSourceDto source, string? field = null, Func<ProfileDocument, ProfileDocument>? prepare = null) => SetRoute(RouteModifier.WithSource(route, source), field, prepare);
 
 	private static bool IsInverted(AxisSourceDto source) => source switch
 	{
@@ -985,7 +1050,7 @@ else
 	};
 
 	// The library's usual value stays out of the file.
-	private static double? Unless(double? value, double usual) => value == usual ? null : value;
+	private static double? Unless(double? value, double? usual) => value == usual ? null : value;
 
 	private static string Result(RouteDto route, double value) => route switch
 	{

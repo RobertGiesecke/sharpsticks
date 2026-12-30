@@ -11,12 +11,12 @@ public static class VersionText
 	{
 		// Ten changed settings of one route are still one route.
 		var groups = ShownChanges.Compare(before, after)
-			.Select(static change => (Part: change.Path[0], Id: change.Path.Length > 1 ? change.Path[1] : string.Empty))
+			.Select(static change => (Part: change.Path[0], Id: change.Path is ["activation", ..] or [_] ? string.Empty : change.Path[1]))
 			.Distinct()
 			.GroupBy(item => (item.Part, Mode: item.Part == "routes" ? ModeOf(item.Id) : null))
 			.OrderByDescending(static group => group.Count())
 			// Of as many, what says most of the profile.
-			.ThenBy(static group => group.Key.Part switch { "routes" => 0, "name" or "activation" or "ui" => 2, _ => 1 })
+			.ThenBy(static group => group.Key.Part switch { "routes" => 0, "name" or "activation" or "readBack" or "ui" => 2, _ => 1 })
 			.ToList();
 		if (groups is not [var most, ..])
 		{
@@ -37,6 +37,7 @@ public static class VersionText
 			"outputs" => Number("output"),
 			"name" => "name",
 			"activation" => "when it starts",
+			"readBack" => "read back on purpose",
 			_ => "settings",
 		};
 		return groups.Count > 1 ? $"{text} and more" : text;

@@ -382,7 +382,7 @@ The editor shows your doc comments. The `<summary>` of the class appears where y
 
 ### Attributes
 
-They say what a number or a text means. The editor can then show the right control, and wrong values are found before the profile starts. A setting has at most one of them, besides `[ConfigName]`.
+They say what a number or a text means. The editor can then show the right control, and wrong values are found before the profile starts. A setting has at most one of them, besides `[ConfigName]` and `[AdvancedSetting]`.
 
 | Attribute | On | Valid | In the editor |
 | --- | --- | --- | --- |
@@ -401,6 +401,8 @@ They say what a number or a text means. The editor can then show the right contr
 | `[ProcessName]` | `string` | A file name without a path, such as `game.exe` | Text field |
 
 The ones for numbers and durations also take `Min`, `Max` and `Step`, for example `[Exponent(Max = 5)]` or `[Duration(Min = 10, Max = 5000)]`. They can only make the range smaller.
+
+`[AdvancedSetting]` is for settings that most people never need to change. The editor shows them only after a click on "Advanced", below the other ones. Profiles store them like all others, so you can add or remove it at any time. A `required` setting is always shown.
 
 Two more change what is stored:
 
@@ -559,7 +561,7 @@ A macro step is tested in the same way. This is `Tests/ChordTests.cs`:
 {{file:ChordTests.cs}}
 ```
 
-- `BindButton` names a button, of the stick or of the output. `ComplexRoute` makes a route with a macro: `OnPress` has the steps for when the button goes down, and `OnRelease` those for when it comes up.
+- `BindButton` names a button, of the stick or of the output. `ComplexRoute` makes a route with a macro: `OnPress` has the steps for when the button goes down, and `OnRelease` those for when it comes up. `Name` says what the route is for, and the editor calls it that.
 - Press the button, process a frame, and look at the output. A macro starts in the frame that sees the button change.
 - For a step that sends keys or mouse input, set `InputSynthesizer = new FakeInputSynthesizer()` next to `Routes`. Nothing is really pressed. `FakeInputSynthesizer.Events` lists what your step has sent.
 

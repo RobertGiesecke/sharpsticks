@@ -280,14 +280,14 @@ public sealed class MenusPageTests
 		await page.PressAsync("Escape");
 
 		Assert.Equal(
-			["Compare with the previous version [C]", "Compare with now", "/ Go back to this version (It is the same as now.)", "Branch from here…", "New profile from it…", "Rename [F2]", "/ Delete"],
+			["Compare with the previous version", "Compare with now [C]", "/ Go back to this version (It is the same as now.)", "Branch from here…", "New profile from it…", "Rename [F2]", "/ Delete"],
 			await VersionMenuAsync(page, Version(Last)));
 		Assert.Contains("Go back to this version", (await VersionMenuAsync(page, Version(Second)))[2], StringComparison.Ordinal);
-		await page.ChooseInMenuAsync("Compare with the previous version");
-		Assert.Equal(("previous", "pf-versions"), (page.One("#ver-compare").Value, page.FocusedId));
-		Assert.Equal(["Compare with the previous version", "Compare with now [C]"], (await VersionMenuAsync(page, Version(Second)))[..2]);
 		await page.ChooseInMenuAsync("Compare with now");
-		Assert.Empty(page.One("#ver-compare").Value);
+		Assert.Equal(("now", "pf-versions"), (page.One("#ver-compare").Value, page.FocusedId));
+		Assert.Equal(["Compare with the previous version [C]", "Compare with now"], (await VersionMenuAsync(page, Version(Second)))[..2]);
+		await page.ChooseInMenuAsync("Compare with the previous version");
+		Assert.Equal("previous", page.One("#ver-compare").Value);
 
 		await VersionMenuAsync(page, Version(Second));
 		await page.ChooseInMenuAsync("Rename");

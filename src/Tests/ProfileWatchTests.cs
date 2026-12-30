@@ -741,6 +741,57 @@ public sealed class ProfileWatchTests : ProfileWatchTestBase
 		Assert.Equal("KeyUp C", run.Synthesizer.Events.Select(static e => $"{e.Kind} {e.Key}").Last());
 	}
 
+	/// <summary>Nothing takes over then: a macro that waits would be lost with the state before.</summary>
+	[Fact]
+	public void Apply_OfNamesOnly_LeavesWhatRunsAsItIs()
+	{
+		static string Routes(string? name, string more = "") => string.Join(",", ButtonRoute, AxisRoute(extra: more),
+			$$"""
+			{ "kind": "macro", "id": "macro", {{(name is null ? null : $"\"name\": \"{name}\",")}} "layer": "main", "source": { "kind": "button", "device": "stick", "button": 5 },
+			  "onPress": [ { "kind": "press", "output": "vjoy", "button": 10 }, { "kind": "wait", "durationMs": 1500 },
+			               { "kind": "release", "output": "vjoy", "button": 10 }, { "kind": "press", "output": "vjoy", "button": 11 } ] }
+			""");
+
+		Save("test", Routes(null));
+		var page = new Page(_Hub);
+		var run = Run();
+		Until(() => run.Builds == 1 && _Supervisor.Current is not null, "The profile does not run.");
+		page.Subscribe("test", ["roll"]);
+		page.Next("telemetry");
+		// The one that the running state reads. Nothing is held on the new one, so whoever read that would let go.
+		var stick = run.Stick;
+		stick.PressButton(1);
+		stick.SetAxisValue(Axis.X, 0.8);
+		stick.PressButton(5);
+		Until(() => run.Output.GetButtonState(1) && run.Output.GetButtonState(10) && Math.Abs(run.Output.GetAxisValue(Axis.X) - 0.8) < 1e-9, "The profile does not react.");
+		var changes = run.Output.ButtonChanges;
+
+		var revision = Edit(Routes("Hold for gimbals"), static text => text.Replace("Right stick", "Left stick").Replace("\"Landing\"", "\"Final\"").Replace("Test profile", "Evening")
+			.Replace("\"deviceId\": 1,", "\"deviceId\": 1, \"name\": \"Game\", \"axisNames\": { \"x\": \"Roll\" }, \"buttonNames\": { \"1\": \"Fire\" },"), isApply: true);
+		_Supervisor.ApplyAsync(Entry()).Wait(_Patience, TestContext.Current.CancellationToken);
+
+		// Its values are those of the new file from now on.
+		Until(() => run.Builds == 2, "The file was not read.");
+		page.Next("the new state", message => Text(message, "type") == "telemetry" && message.GetProperty("revision").GetInt32() == revision);
+		Assert.Equal(changes, run.Output.ButtonChanges);
+		Assert.True(run.Output.GetButtonState(1) && run.Output.GetButtonState(10));
+		Assert.Equal(0.8, run.Output.GetAxisValue(Axis.X), 9);
+		Assert.False(stick.IsDisposed);
+
+		Until(() => run.Output.GetButtonState(11), "The macro did not go on.");
+		Assert.False(run.Output.GetButtonState(10));
+		Assert.Equal(changes + 2, run.Output.ButtonChanges);
+
+		// A setting counts as before, also beside another name.
+		run.Plugged = static child => child.Stick.SetAxisValue(Axis.X, 0.8);
+		Edit(Routes("Zoom", ", \"scale\": 0.5"), isApply: true);
+		_Supervisor.ApplyAsync(Entry()).Wait(_Patience, TestContext.Current.CancellationToken);
+		Until(() => Math.Abs(run.Output.GetAxisValue(Axis.X) - 0.4) < 1e-9, "The new state did not take over.");
+		Assert.False(run.HasEnded);
+		AssertNothingStarts();
+		Assert.Empty(_Failures);
+	}
+
 	/// <summary>Both choices of a fine axis, tried one after the other while its lever is pulled.</summary>
 	[Fact]
 	public void Apply_SwitchesWhatAFineAxisDoesWithLargerValues_InTheRunningProcess()

@@ -13,6 +13,9 @@ public sealed class VersionsView
 	/// <summary>For <see cref="CompareWith"/>: the version before the selected one, so that the differences are what that one changed.</summary>
 	public const string Previous = CompareChoices.Previous;
 
+	/// <summary>For <see cref="CompareWith"/>: what there is now.</summary>
+	public const string Now = CompareChoices.Now;
+
 	/// <summary>A drag changes the profile all the time. The numbers in the list follow when it rests.</summary>
 	private static readonly TimeSpan _CountDelay = TimeSpan.FromMilliseconds(300);
 
@@ -60,10 +63,10 @@ public sealed class VersionsView
 	public (string Text, string Why)? Error { get; private set; }
 
 	/// <summary>
-	/// Null for what there is now, <see cref="Previous"/>, or the id of a version. It stays when another version is selected,
-	/// so that the arrow keys walk through what each one changed.
+	/// <see cref="Previous"/> unless the user chooses <see cref="Now"/> or the id of a version. It stays when another version
+	/// is selected, so that the arrow keys walk through what each one changed.
 	/// </summary>
-	public string? CompareWith { get; private set; }
+	public string CompareWith { get; private set; } = Previous;
 
 	public event Action? Changed;
 
@@ -221,12 +224,24 @@ public sealed class VersionsView
 	/// <summary>The version before the selected one. The oldest has none.</summary>
 	public ListedVersion? BeforeSelected => Selected is { } selected ? Before(selected) : null;
 
-	/// <summary>What the selected version is compared with. Null for what there is now, also where the choice doesn't exist.</summary>
-	public ListedVersion? Other => CompareWith == Previous ? BeforeSelected
-		: Find(CompareWith) is { } other && other.Id != Selected?.Id ? other : null;
+	/// <summary>
+	/// The last version of the shown branch, so that the differences to it are what was changed since. On a branch without one,
+	/// that is where the branch starts. Null if the profile has no version yet.
+	/// </summary>
+	public ListedVersion? BeforeNow => _Stored.FirstOrDefault(version => version.Branch == _Work.Branch)
+		?? FindStored(Branches.FirstOrDefault(branch => branch.Id == _Work.Branch)?.From) ?? Versions.FirstOrDefault();
 
-	/// <summary>The differences are what the selected version changed.</summary>
-	public bool ComparesWithPrevious => CompareWith == Previous && Other is not null;
+	/// <summary>The version that the user has chosen to compare with, if it isn't the selected one itself.</summary>
+	private ListedVersion? Chosen => Find(CompareWith) is { } chosen && chosen.Id != Selected?.Id ? chosen : null;
+
+	/// <summary>
+	/// What the selected line is compared with. Null for what there is now, which the oldest version is compared with too. For
+	/// the line "Now" itself, null means that there is nothing to compare it with.
+	/// </summary>
+	public ListedVersion? Other => Chosen ?? (Selected is null ? BeforeNow : CompareWith == Now ? null : BeforeSelected);
+
+	/// <summary>The differences are what the selected version changed, or what was changed since the last one.</summary>
+	public bool ComparesWithPrevious => Chosen is null && Other is not null;
 
 	/// <summary>Why the selected version, or the one it is compared with, can't be shown.</summary>
 	public (string Text, string Why)? Failure =>
@@ -242,13 +257,13 @@ public sealed class VersionsView
 	{
 		get
 		{
-			if (Document is not { } document)
+			if ((Selected is null ? DocumentOf(Other) : Document) is not { } document)
 			{
 				return null;
 			}
 
 			var (before, after) = (document, _Work.Document);
-			if (Other is { } other)
+			if (Selected is { } selected && Other is { } other)
 			{
 				if (DocumentOf(other) is not { } otherDocument)
 				{
@@ -256,7 +271,7 @@ public sealed class VersionsView
 				}
 
 				// The names sort by time.
-				(before, after) = string.CompareOrdinal(other.Id, Selected!.Id) < 0 ? (otherDocument, document) : (document, otherDocument);
+				(before, after) = string.CompareOrdinal(other.Id, selected.Id) < 0 ? (otherDocument, document) : (document, otherDocument);
 			}
 
 			if (_Compared is not { } known || !ReferenceEquals(known.Now, _Work.Document) || !ReferenceEquals(known.Before, before) || !ReferenceEquals(known.After, after))
@@ -274,12 +289,13 @@ public sealed class VersionsView
 	/// </summary>
 	public ProfileDocument? TakesBackFrom(ChangedItem item)
 	{
-		if (item.IsUsed || Document is not { } document)
+		// What is there now has the change, so any version can be the one that it is taken back to.
+		if (item.IsUsed || (Selected is null ? DocumentOf(Other) : Document) is not { } document)
 		{
 			return null;
 		}
 
-		if (Other is not { } other)
+		if (Selected is null || Other is not { } other)
 		{
 			return CanRestore(document) ? document : null;
 		}
@@ -291,7 +307,7 @@ public sealed class VersionsView
 
 		if (_Since is not { } since || !ReferenceEquals(since.Now, _Work.Document) || !ReferenceEquals(since.Then, document))
 		{
-			_Since = since = (_Work.Document, document, VersionChanges.Keys(document, _Work.Document));
+			_Since = since = (_Work.Document, document, VersionChanges.Keys(document, _Work.Document, _Work.Kinds));
 		}
 
 		return since.Keys.Contains(item.Key) || DocumentOf(other) is not { } then || !CanRestore(then) ? null : then;
@@ -367,12 +383,12 @@ public sealed class VersionsView
 
 	public void Compare(string? with)
 	{
-		CompareWith = string.IsNullOrEmpty(with) ? null : with;
+		CompareWith = string.IsNullOrEmpty(with) ? Previous : with;
 		Changed?.Invoke();
 	}
 
-	/// <summary>From now to the version before, and back.</summary>
-	public void SwitchCompare() => Compare(CompareWith == Previous ? null : Previous);
+	/// <summary>From the version before to now, and back.</summary>
+	public void SwitchCompare() => Compare(ComparesWithPrevious ? Now : Previous);
 
 	/// <summary>Asks for the list if it can be another one than before.</summary>
 	/// <param name="stamp">Another number says that the app has kept or named a version.</param>
@@ -501,10 +517,10 @@ public sealed class VersionsView
 
 				// Lets the browser draw and take keys in between. A page has only one thread.
 				await Task.Delay(TimeSpan.FromMilliseconds(1), Clock, cancellation);
-				_ToNow[version.Id] = VersionChanges.Keys(document, now).Count;
+				_ToNow[version.Id] = VersionChanges.Keys(document, now, _Work.Kinds).Count;
 				if (Before(version) is { } before && !_Changed.ContainsKey((version.Id, before.Id)) && await AskAsync(host, before) is { } former)
 				{
-					_Changed[(version.Id, before.Id)] = VersionChanges.Keys(former, document).Count;
+					_Changed[(version.Id, before.Id)] = VersionChanges.Keys(former, document, _Work.Kinds).Count;
 				}
 
 				cancellation.ThrowIfCancellationRequested();

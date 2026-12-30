@@ -38,6 +38,7 @@ public enum AxisBase
 	Raw,
 }
 
+[SettingsOf(typeof(MouseAxisBinding))]
 public sealed record MouseAxisSourceDto : AxisSourceDto
 {
 	public required MouseAxis Axis { get; init; }

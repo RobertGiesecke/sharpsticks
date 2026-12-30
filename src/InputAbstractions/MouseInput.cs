@@ -73,6 +73,8 @@ public sealed record MouseAxisBinding : IAxisSource
 	public const double DefaultCountsPerUnit = 1000;
 
 	public required MouseAxis Axis { get; init; }
+
+	[AdvancedSetting]
 	public MouseAxisMode Mode { get; init; } = MouseAxisMode.VirtualStick;
 
 	/// <summary>

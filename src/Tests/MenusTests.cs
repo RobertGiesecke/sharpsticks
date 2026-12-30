@@ -43,6 +43,11 @@ public sealed partial class MenusTests
 			Lines("route", [.._Ends, ..Change(), On("route-remove", "Delete", keys: "Delete")]));
 
 	[Fact]
+	public void AMacro_CanBeRenamed() =>
+		Assert.Equal(["Go to input", "/ Rename [F2]", "Change input…", "/ Delete [Delete]"],
+			Lines("route", [_Ends[0], On("route-rename", "Name this route", keys: "F2"), Change()[0], On("route-remove", "Delete", keys: "Delete")]));
+
+	[Fact]
 	public void AnInheritedRoute_CanNotChangeItsEnds() =>
 		Assert.Equal(["Go to input", "Go to output", "Go to it in Main", "/ Override [Enter]", "Block here"],
 			Lines("route", [.._Ends, ..Change("can’t be used now"), On("route-go-origin", "Main", "Main"), On("route-override", "Override", keys: "Enter"), On("route-block", "Block here")]));

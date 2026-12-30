@@ -54,15 +54,13 @@ public static partial class ProfileScript
 		private readonly ProfileDocument _Document = profile.Document;
 		private readonly ScriptNames _Names = new();
 		private readonly List<string> _Notes = [];
-		private readonly Dictionary<string, string> _Devices = new(ProfileIds.Comparer);
-		private readonly Dictionary<string, string> _Outputs = new(ProfileIds.Comparer);
+		private readonly Dictionary<string, ScriptDevice> _Devices = new(ProfileIds.Comparer);
+		private readonly Dictionary<string, ScriptDevice> _Outputs = new(ProfileIds.Comparer);
 		private readonly Dictionary<string, string> _Layers = new(ProfileIds.Comparer);
 		private readonly Dictionary<string, string> _LayerTitles = new(ProfileIds.Comparer);
 
-		/// <summary>The inputs and outputs that something uses, in the order of their first use.</summary>
+		/// <summary>What the routes call the inputs and outputs that something uses.</summary>
 		private readonly Dictionary<string, string> _Controls = new(StringComparer.Ordinal);
-
-		private readonly StringBuilder _ControlLines = new();
 
 		/// <summary>Curves and computed sources. One that uses another one comes after it.</summary>
 		private readonly StringBuilder _Shared = new();
@@ -77,14 +75,24 @@ public static partial class ProfileScript
 
 		public ExportedScript Run()
 		{
+			foreach (var setting in customTypes.SelectMany(static kind => kind.Schema.Properties.OrEmpty()).Where(static setting => setting.Value == CustomValueKinds.Enum))
+			{
+				_Names.Reserve(ScriptNames.Pascal(setting.Name, "Option"));
+			}
+
 			foreach (var (alias, _) in profile.Devices)
 			{
-				_Devices.Add(alias, _Names.Unique(alias, "device"));
+				_Devices.Add(alias, new() { Variable = _Names.Device(alias, "Device") });
 			}
 
 			foreach (var (id, _) in _Document.Outputs ?? ImmutableSortedDictionary<string, OutputDto>.Empty)
 			{
-				_Outputs.Add(id, _Names.Unique(id, "output"));
+				_Outputs.Add(id, new() { Variable = _Names.Device(id, "Output") });
+			}
+
+			foreach (var device in _Devices.Values.Concat(_Outputs.Values))
+			{
+				device.Inner = _Names.Inner(device.Variable);
 			}
 
 			NameLayers();
@@ -104,7 +112,6 @@ public static partial class ProfileScript
 			var script = new StringBuilder();
 			AppendHeader(script);
 			AppendDevices(script);
-			Section(script, _ControlLines);
 			Section(script, _Shared);
 			Section(script, layers);
 			script.Append("\nBuildAndRunAsConsole(new()\n{\n\tName = ").Append(ScriptNames.Literal(profile.Name)).Append(",\n");
@@ -121,7 +128,7 @@ public static partial class ProfileScript
 			}
 
 			script.Append("});\n");
-			return new() { Text = script.ToString(), Notes = [.._Notes.Distinct()] };
+			return new() { Text = _Devices.Values.Concat(_Outputs.Values).Aggregate(script, static (text, device) => device.WriteSelf(text)).ToString(), Notes = [.._Notes.Distinct()] };
 		}
 
 		private static void Section(StringBuilder script, object text)
@@ -184,48 +191,62 @@ public static partial class ProfileScript
 
 			(string Platform, string Name, string Pattern)[] platforms = [(DeviceMatching.Windows, "Windows", "(true, _)"), (DeviceMatching.Linux, "Linux", "(_, true)")];
 			platforms = [..platforms.Where(platform => profile.Devices.Values.Any(device => device.Identities?.ContainsKey(platform.Platform) == true))];
-			string[] variables = [.._Devices.Values, .._Outputs.Values];
-			if (variables.Length == 0)
+			ScriptDevice[] devices = [.._Devices.Values, .._Outputs.Values];
+			if (devices.Length == 0)
 			{
 				return;
 			}
 
-			script.Append('\n');
+			script.Append("\nvar ").Append(Names(static device => device.Variable)).Append(" = ");
 			if (platforms.Length == 0)
 			{
-				foreach (var (variable, (call, comment)) in variables.Zip(Registrations(DeviceMatching.Windows)))
+				AppendDeclared(DeviceMatching.Windows, 0, null);
+			}
+			else
+			{
+				// Each system has a part of its own, because a device can have other names there.
+				script.Append("(OperatingSystem.IsWindows(), OperatingSystem.IsLinux()) switch\n{\n");
+				foreach (var platform in platforms)
 				{
-					script.Append("var ").Append(variable).Append(" = ").Append(call).Append(';').Append(comment).Append('\n');
+					script.Append('\t').Append(platform.Pattern).Append(" => ");
+					AppendDeclared(platform.Platform, 1, ",");
+					script.Append('\n');
 				}
 
-				return;
+				script.Append("\t_ => throw new PlatformNotSupportedException(\"The devices are only known on ").AppendJoin(" and ", platforms.Select(static platform => platform.Name)).Append(".\"),\n}");
 			}
 
-			// Each system has a part of its own, because a device can have other names there.
-			script.Append("var ").Append(variables is [var single] ? single : $"({string.Join(", ", variables)})")
-				.Append(" = (OperatingSystem.IsWindows(), OperatingSystem.IsLinux()) switch\n{\n");
-			foreach (var platform in platforms)
+			if (devices.Any(static device => device.HasControls))
 			{
-				(string Call, string? Comment)[] calls = [..Registrations(platform.Platform)];
-				script.Append('\t').Append(platform.Pattern).Append(" => ");
+				// A second step, because the inputs and outputs are bound on what the first one gives.
+				script.Append(" switch\n{\n\tvar ").Append(Names(static device => device.Inner)).Append(" => ")
+					.Append(Indent(devices is [var single] ? single.Bound() : ScriptDevice.Tuple(devices.Select(static device => device.Bound())))).Append(",\n}");
+			}
+
+			script.Append(";\n");
+
+			string Names(Func<ScriptDevice, string> name) => devices is [var single] ? name(single) : $"({string.Join(", ", devices.Select(name))})";
+
+			void AppendDeclared(string platform, int depth, string? end)
+			{
+				(string Call, string? Comment)[] calls = [..Registrations(platform)];
 				if (calls is [var (only, onlyComment)])
 				{
-					script.Append(only).Append(',').Append(onlyComment).Append('\n');
-					continue;
+					// A comment in a line would take the rest of it along.
+					script.Append(only).Append(end).Append(end is null && onlyComment is not null ? onlyComment + "\n" : onlyComment);
+					return;
 				}
 
+				var indent = new string('\t', depth);
 				script.Append("(\n");
 				for (var index = 0; index < calls.Length; index++)
 				{
-					script.Append("\t\t").Append(calls[index].Call).Append(index < calls.Length - 1 ? "," : null).Append(calls[index].Comment).Append('\n');
+					script.Append(indent).Append('\t').Append(calls[index].Call).Append(index < calls.Length - 1 ? "," : null).Append(calls[index].Comment).Append('\n');
 				}
 
-				script.Append("\t),\n");
+				script.Append(indent).Append(')').Append(end);
 			}
-
-			script.Append("\t_ => throw new PlatformNotSupportedException(\"The devices are only known on ").AppendJoin(" and ", platforms.Select(static platform => platform.Name)).Append(".\"),\n};\n");
 		}
-
 		/// <summary>What declares the devices and then the outputs, in the order of their variables.</summary>
 		private IEnumerable<(string Call, string? Comment)> Registrations(string platform)
 		{
@@ -367,7 +388,7 @@ public static partial class ProfileScript
 		/// <summary>All but the first line. No literal has a line break in it.</summary>
 		private static string Indent(string text, int depth = 1) => text.Replace("\n", "\n" + new string('\t', depth));
 
-		private static string? Setting(string name, string? value) => value is null ? null : $"{name} = {value}";
+		private static string? Setting(string name, string? value) => value is null ? null : value.StartsWith('\n') ? $"{name} ={value}" : $"{name} = {value}";
 		private static string? Setting(string name, double? value) => value is { } number ? Setting(name, ScriptNames.Number(number)) : null;
 		private static string? Setting(string name, bool? value) => value is { } flag ? Setting(name, flag ? "true" : "false") : null;
 		private static string? Duration(string name, double? milliseconds) => milliseconds is { } value ? Setting(name, ScriptNames.Duration(value)) : null;

@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using SharpSticks.Profiles;
 
 namespace SharpSticks.ProfileEditor;
 
@@ -17,7 +18,9 @@ public static partial class ActionNames
 
 	public static string Toggle(string label, bool isOn) => $"Turn {(isOn ? "off" : "on")} {Lower(label)}";
 
-	private static string Lower(string text)
+	public static string Rename(MacroRouteDto macro) => macro.Name is null ? "Name this route" : "Rename this route";
+
+	internal static string Lower(string text)
 	{
 		text = text.Trim();
 		return text.Length > 1 && char.IsUpper(text[0]) && !char.IsUpper(text[1]) ? char.ToLowerInvariant(text[0]) + text[1..] : text;

@@ -13,17 +13,97 @@
 }
 @{
 	var stored = CustomValueJson.ToElement(Values);
+	var advanced = schema.Properties.OrEmpty().Where(IsAdvanced).ToImmutableArray();
 }
-<div class="custom-form" data-type="@Type" data-about="@($"settings of {CustomText.Name(schema)}")">
+<div class="custom-form" data-type="@Type" data-about="@About(schema)">
 	@if (schema.Properties.OrEmpty().IsEmpty)
 	{
 		<p class="d custom-none">Nothing to set.</p>
 	}
-	@foreach (var setting in schema.Properties.OrEmpty())
+	@foreach (var setting in schema.Properties.OrEmpty().Where(static setting => !IsAdvanced(setting)))
 	{
-		var path = $"{ValuesPath}.{setting.Name}";
-		JsonElement? value = stored.TryGetProperty(setting.Name, out var found) ? found : null;
-		var label = CustomText.Label(setting);
+		@Row(schema, setting, stored)
+	}
+	@foreach (var stray in stored.EnumerateObject().Where(value => schema.Find(value.Name) is null).ToList())
+	{
+		<div class="custom-setting" data-setting="@stray.Name" @key="@("stray " + stray.Name)">
+			<span class="d nm" title="@stray.Name">@stray.Name</span>
+			<div class="custom-pick" id="@CustomText.FieldId($"{ValuesPath}.{stray.Name}")" tabindex="-1">
+				<span class="small bad">The code has no such setting anymore. Its value was @stray.Value.GetRawText()</span>
+				@if (!ReadOnly)
+				{
+					<button class="q" type="button" title="Remove this value." aria-label="@($"Remove {stray.Name}")" @onclick="() => Change(stray.Name, new(null) { IsRemoved = true })">×</button>
+				}
+			</div>
+		</div>
+	}
+	@* Inside another form, the field that has this one shows these. *@
+	@foreach (var problem in Work.Problems.Where(problem => !IsInner && (problem.Path == Path || problem.Path == $"{Path}.package")))
+	{
+		<span class="small bad custom-problem">@ProblemText.Message(Work, problem)</span>
+	}
+	<AdvancedSettings Id="@($"advanced-{CustomText.FieldId(Path)}")" Type="@(schema.Package is { } from ? $"{from}/{schema.Type}" : schema.Type)" About="@About(schema)" ReadOnly="ReadOnly"
+	                  Fields="[..advanced.Select(setting => Field(setting, stored))]">
+		@foreach (var setting in advanced)
+		{
+			@Row(schema, setting, stored)
+		}
+	</AdvancedSettings>
+</div>
+
+@code {
+	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+	[Parameter, EditorRequired] public string Type { get; set; } = null!;
+	[Parameter] public string? Package { get; set; }
+
+	/// <summary>A type in the wrong place is as unknown as one that isn't there.</summary>
+	[Parameter, EditorRequired] public string Category { get; set; } = null!;
+
+	[Parameter, EditorRequired] public JsonObject Values { get; set; } = null!;
+
+	/// <summary>Where the custom type is in the profile, such as <c>routes[0].modifier</c>.</summary>
+	[Parameter, EditorRequired] public string Path { get; set; } = null!;
+
+	/// <summary>It belongs to a setting of another custom type.</summary>
+	[Parameter] public bool IsInner { get; set; }
+
+	[Parameter] public bool ReadOnly { get; set; }
+
+	/// <summary>Gets all settings with the changed one, and what else the change needs.</summary>
+	[Parameter, EditorRequired] public Action<JsonObject, CustomEdit> OnChange { get; set; } = null!;
+
+	private CustomSchema? Schema => Work.Kinds.Find(Type, Package) is { Schema: var schema } && schema.Category == Category ? schema : null;
+	private string ValuesPath => $"{Path}.{(Category == CustomCategories.Source ? "settings" : "values")}";
+	private bool IsBuilding => Work.Custom?.Status is null or CustomBuildStatus.Building;
+
+	private static string About(CustomSchema schema) => $"settings of {CustomText.Name(schema)}";
+
+	// What always has to be chosen can't be hidden.
+	private static bool IsAdvanced(CustomSettingSchema setting) => setting is { Advanced: true } and not { Required: true, DefaultJson: null };
+
+	private AdvancedField Field(CustomSettingSchema setting, JsonElement stored) => new(CustomText.FieldId($"{ValuesPath}.{setting.Name}"), CustomText.Label(setting))
+	{
+		// The page may not know the usual value. Whatever the profile says is a change then.
+		Changed = stored.TryGetProperty(setting.Name, out var value) && !IsUsual(setting, value) ? CustomText.Text(Work.Document, setting, value) : null,
+	};
+
+	private static bool IsUsual(CustomSettingSchema setting, JsonElement value)
+	{
+		if (setting.DefaultJson is not { } usual)
+		{
+			return false;
+		}
+
+		using var json = JsonDocument.Parse(usual);
+		return JsonElement.DeepEquals(json.RootElement, value);
+	}
+
+	private RenderFragment Row(CustomSchema schema, CustomSettingSchema setting, JsonElement stored) => @<text>
+		@{
+			var path = $"{ValuesPath}.{setting.Name}";
+			JsonElement? value = stored.TryGetProperty(setting.Name, out var found) ? found : null;
+			var label = CustomText.Label(setting);
+		}
 		<div class="custom-setting" data-setting="@setting.Name" @key="setting.Name">
 			<label class="d nm" for="@CustomText.FieldId(path)" title="@(setting.Description is { Length: > 0 } help ? $"{label}. {help}" : label)">@label</label>
 			<div class="custom-control">
@@ -76,51 +156,7 @@
 				}
 			</div>
 		</div>
-	}
-	@foreach (var stray in stored.EnumerateObject().Where(value => schema.Find(value.Name) is null).ToList())
-	{
-		<div class="custom-setting" data-setting="@stray.Name" @key="@("stray " + stray.Name)">
-			<span class="d nm" title="@stray.Name">@stray.Name</span>
-			<div class="custom-pick" id="@CustomText.FieldId($"{ValuesPath}.{stray.Name}")" tabindex="-1">
-				<span class="small bad">The code has no such setting anymore. Its value was @stray.Value.GetRawText()</span>
-				@if (!ReadOnly)
-				{
-					<button class="q" type="button" title="Remove this value." aria-label="@($"Remove {stray.Name}")" @onclick="() => Change(stray.Name, new(null) { IsRemoved = true })">×</button>
-				}
-			</div>
-		</div>
-	}
-	@* Inside another form, the field that has this one shows these. *@
-	@foreach (var problem in Work.Problems.Where(problem => !IsInner && (problem.Path == Path || problem.Path == $"{Path}.package")))
-	{
-		<span class="small bad custom-problem">@ProblemText.Message(Work, problem)</span>
-	}
-</div>
-
-@code {
-	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
-	[Parameter, EditorRequired] public string Type { get; set; } = null!;
-	[Parameter] public string? Package { get; set; }
-
-	/// <summary>A type in the wrong place is as unknown as one that isn't there.</summary>
-	[Parameter, EditorRequired] public string Category { get; set; } = null!;
-
-	[Parameter, EditorRequired] public JsonObject Values { get; set; } = null!;
-
-	/// <summary>Where the custom type is in the profile, such as <c>routes[0].modifier</c>.</summary>
-	[Parameter, EditorRequired] public string Path { get; set; } = null!;
-
-	/// <summary>It belongs to a setting of another custom type.</summary>
-	[Parameter] public bool IsInner { get; set; }
-
-	[Parameter] public bool ReadOnly { get; set; }
-
-	/// <summary>Gets all settings with the changed one, and what else the change needs.</summary>
-	[Parameter, EditorRequired] public Action<JsonObject, CustomEdit> OnChange { get; set; } = null!;
-
-	private CustomSchema? Schema => Work.Kinds.Find(Type, Package) is { Schema: var schema } && schema.Category == Category ? schema : null;
-	private string ValuesPath => $"{Path}.{(Category == CustomCategories.Source ? "settings" : "values")}";
-	private bool IsBuilding => Work.Custom?.Status is null or CustomBuildStatus.Building;
+	</text>;
 
 	private RenderFragment Messages(string path, CustomSchema schema) => @<text>
 		@foreach (var problem in Work.Problems.Where(problem => CustomText.IsAbout(problem, path)))

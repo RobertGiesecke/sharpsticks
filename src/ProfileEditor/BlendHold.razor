@@ -1,0 +1,214 @@
+@* Whether a blend holds its value while the lever moves, and all other settings of a blend. The same for every blend, wherever it is. *@
+@{
+	var holds = Blend.Stateful ?? BlendFields.Holds.Usual;
+}
+<div class="picker blend-hold" id="@($"blend-hold{Key}")">
+	<label class="check" title="Pulling the lever doesn’t move the output by itself. Only the stick does, through the blended curve. What is held goes away as the lever is let go, and between “Fades from” and “Fades to”.">
+		<input id="@($"blend-holds{Key}")" type="checkbox" data-action="@(holds ? $"Stop holding the value while the lever moves{Of}" : $"{BlendFields.Holds.Label}{Of}")" disabled="@ReadOnly"
+		       @bind:get="holds" @bind:set="value => OnChange.InvokeAsync(new(Blend with { Stateful = value == BlendFields.Holds.Usual ? null : value }))"/>@BlendFields.Holds.Label</label>
+</div>
+@{
+	// Without holding, the profile keeps the numbers that only matter for it, for the next time.
+	var numbers = Numbers.Where(number => holds || !number.OnlyWhileHeld).ToImmutableArray();
+	var usual = numbers.Where(number => !BuiltInSettings.IsAdvanced(Blend, number.Setting)).ToList();
+	var advanced = numbers.Where(number => BuiltInSettings.IsAdvanced(Blend, number.Setting)).ToImmutableArray();
+	var isCurveAdvanced = BuiltInSettings.IsAdvanced(Blend, CurveTunes.FactorCurve);
+}
+@if (usual.Count > 0)
+{
+	<div class="@Grid(usual.Count)" id="@($"blend-fades{Key}")">
+		@foreach (var number in usual)
+		{
+			@Cell(number)
+		}
+	</div>
+	@if (!HasRow)
+	{
+		@foreach (var problem in Work.Problems.Where(problem => problem.Path == $"{Path}.{CurveTunes.FadeStart}" || problem.Path == $"{Path}.{CurveTunes.FadeEnd}"))
+		{
+			<p class="small @(problem.Severity == ProblemSeverity.Error ? "bad" : "d") field-problem" id="@($"blend-fades-problem{Key}")" role="status">@ProblemText.Message(Work, problem)</p>
+		}
+	}
+}
+@if (!isCurveAdvanced)
+{
+	@LeverCurve
+}
+<AdvancedSettings Id="@($"blend-advanced{Key}")" Type="blended" Of="@Of" ReadOnly="ReadOnly" Fields="[..advanced.Select(Field), ..isCurveAdvanced ? [CurveField()] : ImmutableArray<AdvancedField>.Empty]">
+	@if (!advanced.IsEmpty)
+	{
+		<div class="@Grid(advanced.Length)" id="@($"blend-rare{Key}")">
+			@foreach (var number in advanced)
+			{
+				@Cell(number)
+			}
+		</div>
+	}
+	@if (isCurveAdvanced)
+	{
+		@LeverCurve
+	}
+</AdvancedSettings>
+
+@code {
+	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+	[Parameter, EditorRequired] public BlendedCurveDto Blend { get; set; } = null!;
+
+	/// <summary>Where the blend is in the file, such as <c>routes[0].modifier</c>.</summary>
+	[Parameter, EditorRequired] public string Path { get; set; } = null!;
+
+	/// <summary>What the ids of the elements end with. Empty for the modifier of the route itself.</summary>
+	[Parameter] public string Key { get; set; } = string.Empty;
+
+	/// <summary>For the search: which of several blends it is, with a space before it.</summary>
+	[Parameter] public string Of { get; set; } = string.Empty;
+
+	/// <summary>The route whose live values the page shows. Null if nothing is live.</summary>
+	[Parameter] public string? RouteId { get; set; }
+
+	/// <summary>What the blend reads from the simulated lever, from 0 to 1. NaN if it isn't known.</summary>
+	[Parameter] public double Lever { get; set; } = double.NaN;
+
+	/// <summary>The simulated lever was moved in the graph of its curve, to where the blend reads this from it.</summary>
+	[Parameter] public EventCallback<double> OnLever { get; set; }
+
+	[Parameter] public bool ReadOnly { get; set; }
+	[Parameter, EditorRequired] public EventCallback<BlendEdit> OnChange { get; set; }
+	[Parameter] public EventCallback OnDone { get; set; }
+
+	/// <summary>One number of a blend.</summary>
+	/// <param name="Setting">Its name in a profile. <see cref="BlendFields.Find"/> has its label and its id.</param>
+	/// <param name="OnlyWhileHeld">It does nothing unless the value is held.</param>
+	/// <param name="Value">What the profile says.</param>
+	/// <param name="With">The blend with another one.</param>
+	private sealed record Number(string Setting, bool OnlyWhileHeld, string Tip, Func<BlendedCurveDto, double?> Value, Func<BlendedCurveDto, double?, BlendedCurveDto> With)
+	{
+		public double Step { get; init; } = 0.05;
+		public double? Max { get; init; } = 1.0;
+
+		/// <summary>What an empty field says if there is no usual number.</summary>
+		public string? Empty { get; init; }
+	}
+
+	// In the order of the page. Which of them are below "Advanced" is said by the class of the library.
+	private static readonly ImmutableArray<Number> Numbers =
+	[
+		new(CurveTunes.FadeStart, true, "How far the lever is pulled when the held value starts to fade.", static blend => blend.OffsetFadeStart, static (blend, value) => blend with { OffsetFadeStart = value }),
+		new(CurveTunes.FadeEnd, true, "From here on nothing is held, if “Fades from” is lower.", static blend => blend.OffsetFadeEnd, static (blend, value) => blend with { OffsetFadeEnd = value }),
+		new("factorLow", false, "How much of Precision applies where the pull begins. While the value is held, a lever at rest gives Normal alone.", static blend => blend.FactorLow, static (blend, value) => blend with { FactorLow = value }),
+		new("factorHigh", false, "How much of Precision applies when the lever is fully pulled. A lever curve that ends below 1 doesn’t get there.", static blend => blend.FactorHigh, static (blend, value) => blend with { FactorHigh = value }),
+		new("restThreshold", true, "Up to here the lever counts as let go. More for a lever that doesn’t quite get back to 0.", static blend => blend.RestThreshold, static (blend, value) => blend with { RestThreshold = value }) { Step = 0.01 },
+		new("offsetDecayMs", true, "The held value fades by itself, also while the lever stands still. After this time about a third is left, after three times as long almost nothing. Empty: it doesn’t fade.", static blend => blend.OffsetDecayMs, static (blend, value) => blend with { OffsetDecayMs = value }) { Step = 50, Max = null, Empty = SettingFields.FadeTime.Empty },
+		new(CurveTunes.Smoothing, false, "Evens out a lever that isn’t quite steady.", static blend => blend.LeverSmoothingMs, static (blend, value) => blend with { LeverSmoothingMs = value }) { Step = 5, Max = null },
+	];
+
+	private static string Grid(int count) => count switch { 1 or 2 => "four two", 3 => "four three", 4 => "four", _ => "four five" };
+
+	private (NumberField Field, string Id) Known(Number number) => BlendFields.Find(Blend, number.Setting) is (NumberField field, var id) ? (field, id + Key) : throw new InvalidOperationException(number.Setting);
+
+	private RenderFragment Cell(Number number) => @<text>
+		@{
+			var (field, id) = Known(number);
+		}
+		<DetailsNumber @key="number.Setting" Id="@id" Label="@field.Label" Action="@($"{field.Label}{Of}")" Tip="@number.Tip" Value="number.Value(Blend)" Usual="field.Usual" CanBeEmpty="true" Empty="@number.Empty" Step="number.Step" Min="0" Max="number.Max" ReadOnly="ReadOnly" OnDone="OnDone"
+		               OnChange="value => SetAsync(field, value, stored => number.With(Blend, stored), number.Setting)"/>
+	</text>;
+
+	private AdvancedField Field(Number number)
+	{
+		var (field, id) = Known(number);
+		return new(id, field.Label)
+		{
+			IsExact = true, Action = $"{field.Label}{Of}", Changed = number.Value(Blend) is { } value && value != (field.Usual ?? 0.0) ? DetailsText.Number(value) : null,
+		};
+	}
+
+	// To see as little as the zoom shows, the precision side has to come in very early.
+	private const double LowestExponent = 0.05;
+
+	private const string None = "none";
+	private const string Own = "own";
+	private const string Shared = "s:";
+
+	private string CurveKey => Key + ModifierStages.LeverCurveKey;
+
+	private AdvancedField CurveField() => new($"blend-lever-curve{Key}", SettingFields.LeverCurve)
+	{
+		IsExact = true,
+		Action = ActionNames.Choose($"{SettingFields.LeverCurve}{Of}"),
+		Also = Blend.FactorCurve is CurveDto ? [..CurveNumbers.Ids(CurveKey)] : [],
+		Changed = Blend.FactorCurve switch
+		{
+			null => null,
+			CurveDto own => CurveNumbers.Say(own),
+			var other => ModifierStages.Name(Work.Document, other, new(Work.Document)),
+		},
+	};
+
+	private RenderFragment LeverCurve => @<text>
+		@{
+			var document = Work.Document;
+			var stored = Blend.FactorCurve;
+			var (curve, sharedId) = ModifierStages.Resolve(document, stored);
+			var id = $"blend-lever-curve{Key}";
+		}
+		<div class="picker stage-lever" id="@($"blend-lever-curve-line{Key}")">
+			<label class="d small" for="@id">@SettingFields.LeverCurve</label>
+			@if (stored is null || curve is CurveDto)
+			{
+				var entries = SharedModifiers.Of(document).Where(static entry => entry.IsCurve).ToList();
+				<select @key="string.Join('|', entries.Where(static entry => entry.IsUnused).Select(static entry => entry.Id))" class="f" id="@id" data-action="@($"{SettingFields.LeverCurve}{Of}")" disabled="@ReadOnly" title="Bends the pull of the lever before it blends. An exponent below 1 brings Precision in earlier. Holding and fading go by the lever itself."
+				        @bind:get="@(stored is null ? None : sharedId is null ? Own : Shared + sharedId)" @bind:set="value => Pick(value, curve as CurveDto)">
+					<option value="@None">None</option>
+					@foreach (var entry in entries.Where(static entry => !entry.IsUnused))
+					{
+						<option value="@(Shared + entry.Id)" title="@entry.UsesText">@entry.Name</option>
+					}
+					<option value="@Own">Own curve</option>
+					@if (entries.Any(static entry => entry.IsUnused))
+					{
+						<optgroup label="Not used">
+							@foreach (var entry in entries.Where(static entry => entry.IsUnused))
+							{
+								<option value="@(Shared + entry.Id)" title="@entry.UsesText">@entry.Name</option>
+							}
+						</optgroup>
+					}
+				</select>
+			}
+			else
+			{
+				@* A script can have anything here. The page only makes curves. *@
+				<span id="@id" tabindex="-1">@ModifierStages.Name(document, stored, new(document))</span>
+				<button class="b" type="button" id="@($"blend-lever-curve-remove{Key}")" data-action="@($"Remove the lever curve{Of}")" title="The lever then blends as it is." disabled="@ReadOnly" @onclick="() => SetCurveAsync(null)">Remove</button>
+			}
+		</div>
+		@if (stored is CurveDto own)
+		{
+			<div class="blend-inside" id="@($"blend-lever-own{Key}")">
+				<CurveEditor Curve="own" IsQuarter="true" Key="@CurveKey" LowestExponent="LowestExponent" ReadOnly="ReadOnly" OnStepEnded="OnDone" OnChange="change => SetCurveAsync(change.Curve, change.Key)"
+				             OnInput="change => OnLever.InvokeAsync(Math.Round(change.Value, change.Fine ? 3 : 2))">
+					<Mark><LeverDot @key="Path" Work="Work" RouteId="@RouteId" Blend="Blend" Curve="own" Simulated="Lever" IdEnd="@CurveKey"/></Mark>
+				</CurveEditor>
+				<CurveNumbers Curve="own" Key="@CurveKey" Of="@($" of the lever curve{Of}")" LowestExponent="LowestExponent" ReadOnly="ReadOnly" OnDone="OnDone" OnChange="change => SetCurveAsync(change.Curve, change.Key)"/>
+			</div>
+		}
+	</text>;
+
+	// An own curve starts as the one that was shared.
+	private Task Pick(string? value, CurveDto? now) => value switch
+	{
+		Own => SetCurveAsync((now ?? new()) with { Name = null, AutoName = null }),
+		not null when value.StartsWith(Shared, StringComparison.Ordinal) => SetCurveAsync(new CurveReferenceDto { Curve = value[Shared.Length..] }),
+		_ => SetCurveAsync(null),
+	};
+
+	/// <param name="key">Set for a number of the curve. It is the same for all changes of one drag.</param>
+	private Task SetCurveAsync(ModifierDto? curve, string? key = null) => OnChange.InvokeAsync(new(Blend with { FactorCurve = curve }) { LeverCurve = key });
+	// The row of a step says already what there is to check in it.
+	private bool HasRow => Path.Contains(".steps[", StringComparison.Ordinal);
+
+	// The library's usual value stays out of the file.
+	private Task SetAsync(NumberField field, double? value, Func<double?, BlendedCurveDto> change, string setting) =>
+		OnChange.InvokeAsync(new(change(value == (field.Usual ?? 0.0) ? null : value)) { Setting = setting, Value = value ?? field.Usual ?? 0.0 });
+}

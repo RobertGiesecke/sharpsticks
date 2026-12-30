@@ -1,15 +1,8 @@
-@* What is there only while a label without a place of its own is. By itself it is a mark, by which pictures.css shows the label of the zone or group that it is in. *@
+@* Shows nothing itself. As long as it is on a zone or beside the zones of a group, their label without a place of its own is there, see pictures.css. *@
 @implements IDisposable
 @if (_IsOn)
 {
-	if (ChildContent is null)
-	{
-		<i class="pz-now"></i>
-	}
-	else
-	{
-		@ChildContent
-	}
+	<i class="pz-now"></i>
 }
 
 @code {
@@ -23,8 +16,6 @@
 
 	/// <summary>Those of the same picture.</summary>
 	[Parameter, EditorRequired] public ImmutableArray<LooseLabel> All { get; set; }
-
-	[Parameter] public RenderFragment? ChildContent { get; set; }
 
 	protected override void OnParametersSet()
 	{

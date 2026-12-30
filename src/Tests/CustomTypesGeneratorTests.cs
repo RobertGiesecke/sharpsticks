@@ -1,7 +1,10 @@
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.Diagnostics;
+using SharpSticks.Config;
 using SharpSticks.Generators.CustomTypes;
+using SharpSticks.InputAbstractions;
+using SharpSticks.Profiles;
 
 namespace SharpSticks.Tests;
 
@@ -53,9 +56,9 @@ public sealed class CustomTypesGeneratorTests
 		references ?? References, new(kind, nullableContextOptions: NullableContextOptions.Enable));
 
 	private static (string[] Ids, string? Code, string[] Errors) Run(CSharpCompilation compilation, AnalyzerConfigOptionsProvider? options = null,
-		LanguageVersion version = LanguageVersion.Preview)
+		LanguageVersion version = LanguageVersion.Preview, IIncrementalGenerator? generator = null)
 	{
-		var driver = CSharpGeneratorDriver.Create([new CustomTypesGenerator().AsSourceGenerator()], optionsProvider: options,
+		var driver = CSharpGeneratorDriver.Create([(generator ?? new CustomTypesGenerator()).AsSourceGenerator()], optionsProvider: options,
 			parseOptions: new(version));
 		var result = driver.RunGeneratorsAndUpdateCompilation(compilation, out var output, out _, TestContext.Current.CancellationToken).GetRunResult();
 		Assert.Null(Assert.Single(result.Results).Exception);
@@ -88,6 +91,7 @@ public sealed class CustomTypesGeneratorTests
 	[InlineData("public int One { get; init; } [ConfigName(\"one\")] public int Two { get; init; }", "STICKS032")]
 	[InlineData("public int StickDeviceId { get; init; }", "STICKS033")]
 	[InlineData("public string StickDeviceName { get; init; } = \"\";", "STICKS033")]
+	[InlineData("[AdvancedSetting] public required int Number { get; init; }", "STICKS038")]
 	public void BadSettings_AreCompileErrors(string setting, string id)
 	{
 		var (ids, _, errors) = Run(Compilation(Modifier(setting)));
@@ -361,6 +365,85 @@ public sealed class CustomTypesGeneratorTests
 		// A library is there for the profiles, so there the warning stays.
 		Assert.Equal(["STICKS034"], Run(Compilation(Modifier("") + console, references: references)).Ids);
 	}
+
+	[Fact]
+	public void AnAdvancedSetting_IsMarked_WhateverElseItHas()
+	{
+		var (ids, code, errors) = Run(Compilation(Modifier(
+			"[AdvancedSetting, Ratio, ConfigName(\"old\")] public double Number { get; init; } [Ratio] public double Other { get; init; } [AdvancedSetting] public required int Needed { get; init; }")));
+
+		// The warning is only a warning.
+		Assert.Equal(["STICKS038"], ids);
+		Assert.Empty(errors);
+		Assert.Contains("Name = \"old\"", code);
+		Assert.Contains("Advanced = true", Line("old"));
+		Assert.DoesNotContain("Advanced", Line("other"));
+
+		string Line(string name) => code!.Split('\n').Single(line => line.Contains($"Name = \"{name}\"", StringComparison.Ordinal));
+	}
+
+	/// <summary>What the library's own classes say about their settings, for the entries of a profile.</summary>
+	private static (string[] Ids, string? Code, string[] Errors) RunForEntries(string code) => Run(Compilation(
+		$$"""
+		namespace SharpSticks.Profiles
+		{
+			internal sealed class SettingsOfAttribute(Type type) : Attribute { public Type Type => type; }
+			{{code}}
+		}
+		""", references: References.Where(static reference => Path.GetFileName(reference.Display) != "SharpSticks.Profiles.dll")), generator: new SettingsOfGenerator());
+
+	[Fact]
+	public void TheLibrarysOwnSettings_AreFoundByTheirNameInAProfile()
+	{
+		var (ids, code, errors) = RunForEntries(
+			"""
+			sealed class Library { [AdvancedSetting] public double Low { get; init; } [AdvancedSetting] public TimeSpan Fade { get; init; } [AdvancedSetting, ConfigName("ms")] public TimeSpan Smooth { get; init; } public int Plain { get; init; } }
+			[SettingsOf(typeof(Library))] sealed class Entry { public double? Low { get; init; } public double? FadeMs { get; init; } public double? Ms { get; init; } public int? Plain { get; init; } [AdvancedSetting] public string? Name { get; init; } }
+			""");
+
+		Assert.Empty(ids);
+		Assert.Empty(errors);
+		Assert.Contains("global::SharpSticks.Profiles.Entry => setting is \"fadeMs\" or \"low\" or \"ms\" or \"name\",", code);
+	}
+
+	[Fact]
+	public void AnAdvancedSetting_ThatAProfileDoesntHave_IsAnError()
+	{
+		var (ids, code, errors) = RunForEntries(
+			"""
+			sealed class Library { [AdvancedSetting] public TimeSpan Fade { get; init; } }
+			[SettingsOf(typeof(Library))] sealed class Entry { public double? Fade { get; init; } }
+			""");
+
+		Assert.Equal(["STICKS039"], ids);
+		Assert.Contains("_ => false", code);
+		Assert.Empty(errors);
+	}
+
+	[Fact]
+	public void WithoutAnEntry_NothingIsWrittenForTheLibrary() => Assert.Null(Run(Compilation(Modifier("[AdvancedSetting] public int Number { get; init; }")), generator: new SettingsOfGenerator()).Code);
+
+	[Fact]
+	public void TheBlend_SaysWhatIsAdvanced()
+	{
+		var blend = new BlendedCurveDto { Normal = new CurveDto(), Precision = new CurveDto(), Factors = [] };
+		var settings = typeof(BlendedCurveDto).GetProperties().Select(static property => char.ToLowerInvariant(property.Name[0]) + property.Name[1..]);
+
+		Assert.Equal(["factorCurve", "factorHigh", "factorLow", "leverSmoothingMs", "offsetDecayMs", "restThreshold"], settings.Where(name => BuiltInSettings.IsAdvanced(blend, name)).Order(StringComparer.Ordinal));
+		Assert.False(BuiltInSettings.IsAdvanced(new CurveDto(), "factorLow"));
+	}
+
+	[Fact]
+	public void AClassOfTheLibrary_IsNoCustomType_BecauseOfItsAttributes()
+	{
+		Assert.NotEmpty(typeof(BlendedAxisCurve).GetProperty(nameof(BlendedAxisCurve.FactorLow))!.GetCustomAttributes(typeof(AdvancedSettingAttribute), false));
+		var (ids, code, errors) = Run(Compilation("[assembly: GenerateExtensionExport]\npublic sealed record A { public SharpSticks.Config.BlendedAxisCurve? Blend { get; init; } }"));
+
+		Assert.Empty(ids);
+		Assert.DoesNotContain("BlendedAxisCurve", code);
+		Assert.Empty(errors);
+	}
+
 	[Fact]
 	public void AnAttributeOfTheScriptItself_WorksToo()
 	{

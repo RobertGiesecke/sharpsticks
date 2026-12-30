@@ -18,7 +18,7 @@
 </div>
 @if (ByProgram)
 {
-	<span class="d pf-top">Program</span>
+	<span class="d pf-top">@StartText.ProgramLabel</span>
 	<div class="pf-programs" id="pf-programs">
 		@foreach (var (index, program) in Programs.Index())
 		{
@@ -32,7 +32,7 @@
 		}
 		<button class="q pf-add" id="pf-add-program" data-action="Add program…" title="The profile runs while any of its programs is running." @onclick="() => PickAsync(null)">Add program</button>
 	</div>
-	<label for="pf-blur" class="d">Out of focus</label>
+	<label for="pf-blur" class="d">@StartText.OutOfFocus</label>
 	<div class="pf-line pf-blur">
 		@if (Commands.Automation() is { FocusKnown: false })
 		{
@@ -43,12 +43,12 @@
 		{
 			<select id="pf-blur" class="f pf-select" data-action="Choose what happens out of focus…" title="Pause: buttons are released, axes go to neutral and macros stop, until the program is in focus again. The current mode is kept."
 			        value="@(Activation!.Pauses || !Activation.HasPrograms && Activation.WhenUnfocused != UnfocusedBehavior.KeepRunning ? "pause" : "keep")" @onchange="SetBlurAsync">
-				<option value="pause">Pause until it is back</option>
-				<option value="keep">Keep running</option>
+				<option value="pause">@StartText.Pause</option>
+				<option value="keep">@StartText.KeepRunning</option>
 			</select>
 			@if (Activation.WhenUnfocused != UnfocusedBehavior.KeepRunning)
 			{
-				<label class="pf-check" title="So you can watch and adjust curves live. The program still receives the inputs."><input type="checkbox" id="pf-editor-run" checked="@(Activation.RunWhileEditorFocused != false)" @onchange="SetEditorAsync"/>Keep running while this editor is in focus</label>
+				<label class="pf-check" title="So you can watch and adjust curves live. The program still receives the inputs."><input type="checkbox" id="pf-editor-run" checked="@(Activation.RunWhileEditorFocused != false)" @onchange="SetEditorAsync"/>@StartText.RunsWithEditor</label>
 			}
 		}
 	</div>

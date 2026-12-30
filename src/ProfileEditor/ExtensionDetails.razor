@@ -41,14 +41,14 @@
 	<div class="ext-facts">
 		@if (Row.IsOther)
 		{
-			<div><span class="d">Version</span><span>@Row.VersionText</span></div>
-			<div><span class="d">For</span><span>@Row.ScopeText</span></div>
+			<div><span class="d">@SettingFields.Version</span><span>@Row.VersionText</span></div>
+			<div><span class="d">@SettingFields.ExtensionFor.Label</span><span>@Row.ScopeText</span></div>
 		}
 		else
 		{
 			var choices = ExtensionChoice.Of(Row, DateTime.Now);
 			<div>
-				<label class="d" for="ext-version">Version</label>
+				<label class="d" for="ext-version">@SettingFields.Version</label>
 				<select class="f" id="ext-version" @key="(Row.Id, _SelectKey)" data-action="the version of this extension" value="@ExtensionChoice.Chosen(Row)" disabled="@IsBusy" @onchange="ChooseVersion"
 				        title="@VersionTip">
 					@foreach (var choice in choices)
@@ -63,11 +63,11 @@
 				<div><span class="d">@(other == Row.Version ? "In use" : "Newest")</span><span>@other@(When(other) is { } built ? $", {built}" : null)</span></div>
 			}
 			<div>
-				<label class="d" for="ext-for">For</label>
+				<label class="d" for="ext-for">@SettingFields.ExtensionFor.Label</label>
 				<select class="f" id="ext-for" @key="(Row.Id, _SelectKey, 1)" data-action="which profiles can use this extension" value="@(Row.IsGlobal ? Global : Own)" disabled="@IsBusy" @onchange="ChooseScope"
 				        title="@(Row.IsGlobal ? "All profiles can use it. With “This profile”, other profiles that use it now keep an entry of their own." : "Only this profile can use it. With “All profiles”, all of them can.")">
-					<option value="@Own" data-action="Use this extension only in this profile">This profile</option>
-					<option value="@Global" data-action="Use this extension in all profiles">All profiles</option>
+					<option value="@Own" data-action="Use this extension only in this profile">@SettingFields.ExtensionFor.Text(false)</option>
+					<option value="@Global" data-action="Use this extension in all profiles">@SettingFields.ExtensionFor.Text(true)</option>
 				</select>
 			</div>
 		}

@@ -20,7 +20,8 @@
 
 	// The axis of a device that the bar shows, for where it rests if the profile doesn't say. With its key and what was seen of it.
 	private (DeviceAxisSourceDto Axis, string Key, NeutralKind? Seen)? _Axis;
-	private (ZoneDto Zone, AxisSourceDto Source)? _Zone;
+	private (ZonesRouteDto Route, ZoneDto Zone, AxisSourceDto Source)? _Zone;
+	private readonly ZonePress _Press = new();
 
 	// The second output of a route with two, by the name the running profile reports it with.
 	private string? _Part;
@@ -125,9 +126,20 @@
 			return sample.Part(target) is { } part ? part.Active ? part.Output : null : target is "coarse" or "increase" ? sample.Output : null;
 		}
 
-		if (_Zone is var (zone, source))
+		if (_Zone is var (zones, zone, source))
 		{
-			return LiveZones.Value(sample, source) is { } value ? LiveZones.IsActive(zone, value) ? 1.0 : 0.0 : null;
+			if (LiveZones.Value(sample, source) is not { } value)
+			{
+				return null;
+			}
+
+			var isPressed = _Press.Read(zones, zone, value, sample, Values, out var again);
+			if (again is { } time)
+			{
+				RefreshAfter(time);
+			}
+
+			return isPressed ? 1.0 : 0.0;
 		}
 
 		return sample.Output;
@@ -172,7 +184,7 @@
 		{
 			case ZonesRouteDto zones:
 				_Zone = zones.Zones.OrEmpty().FirstOrDefault(zone => IsControlOf(work, zones with { Zones = [zone] })) is { } own
-					? (own, RouteReading.Source(work.Document, zones, work.Kinds)!)
+					? (zones, own, RouteReading.Source(work.Document, zones, work.Kinds)!)
 					: null;
 				return _Zone is null ? Shape.None : Shape.Switch;
 			case MacroRouteDto:

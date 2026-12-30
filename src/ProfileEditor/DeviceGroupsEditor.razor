@@ -101,14 +101,14 @@
 			<div class="gr-fields"><label for="group-name" class="d">Name</label>
 				<input class="f" id="group-name" aria-label="Name of the group" data-action="Rename the group…" disabled="@IsReadOnly" title="@($"Parts without a name of their own are called by this and where they are, such as Hat 2 right. {LibraryText.Where(Work.Document, Alias)}")"
 				       @bind:get="name" @bind:set="value => Rename(id, name, value)"/>
-				<label for="group-show" class="d">Show as</label>
-				<select class="f" id="group-show" aria-label="Show as" data-action="what the parts are shown as" disabled="@IsReadOnly" title="What lists, pickers and pictures call these inputs. Routes keep their input either way, and search finds both."
-				        @bind:get="group.ShowAs ?? GroupShownAs.Part" @bind:set="value => Edit(document => GroupEdits.SetShowAs(document, Alias, id, value))">
+				<label for="group-show" class="d">@SettingFields.ShowAs.Label</label>
+				<select class="f" id="group-show" aria-label="@SettingFields.ShowAs.Label" data-action="what the parts are shown as" disabled="@IsReadOnly" title="What lists, pickers and pictures call these inputs. Routes keep their input either way, and search finds both."
+				        @bind:get="group.ShowAs ?? SettingFields.ShowAs.Usual" @bind:set="value => Edit(document => GroupEdits.SetShowAs(document, Alias, id, value))">
 					@{
 						var first = GroupParts.InOrder(group).Select(static part => ((string Part, DeviceInput Input)?)(part.Kind.Word, part.Part.Inputs[0])).FirstOrDefault();
 					}
-					<option value="@GroupShownAs.Part">@(first is { } named ? $"{name} {named.Part}" : "Its part")</option>
-					<option value="@GroupShownAs.Input">@(first is { } said ? InputNames.Word(said.Input) : "What the device says")</option>
+					<option value="@GroupShownAs.Part">@(first is { } named ? $"{name} {named.Part}" : SettingFields.ShowAs.Text(GroupShownAs.Part))</option>
+					<option value="@GroupShownAs.Input">@(first is { } said ? InputNames.Word(said.Input) : SettingFields.ShowAs.Text(GroupShownAs.Input))</option>
 				</select></div>
 			<div class="gr-parts">
 				@foreach (var part in GroupEdits.Listed(group, Asked(id)))

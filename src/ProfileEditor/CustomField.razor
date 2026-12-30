@@ -92,12 +92,14 @@
 		</div>
 		@if (axis is MouseAxisSourceDto mouse)
 		{
-			<div class="custom-more">
-				<label title="How far the mouse moves for a full deflection. Empty is the usual distance."><span class="d small">Counts for full</span>
-					<input id="@(id + "-counts")" class="f m" type="number" min="1" step="100" placeholder="usual" disabled="@ReadOnly" @onblur="Work.EndStep"
-					       @bind:get="Limit(mouse.CountsPerUnit)" @bind:set="value => SetCounts(mouse, value)"/></label>
+			<div class="custom-more custom-mouse">
+				<MouseFields Work="Work" Source="mouse" IdOf="@(part => $"{id}-{part}")" Fixed="Setting.MouseMode" Of="@($" of {name}")" Accepts="source => source is not ComputedButtonSourceDto || !IsInComputed" ReadOnly="ReadOnly" OnDone="Work.EndStep" OnChange="SetMouse"/>
 				<label class="check" title="Reverse the direction of the axis."><input id="@(id + "-invert")" type="checkbox" data-action="@(mouse.Invert == true ? $"Stop inverting {name}" : $"Invert {name}")" disabled="@ReadOnly" @bind:get="mouse.Invert ?? false" @bind:set="value => SetAxis(mouse with { Invert = value ? true : null })"/>Invert</label>
 			</div>
+			@if (Setting.MouseMode is null)
+			{
+				<MouseGives Source="mouse" IdOf="@(part => $"{id}-{part}")" Of="@($" of {name}")" ReadOnly="ReadOnly" OnChange="SetMouse"/>
+			}
 		}
 		else if (axis is DeviceAxisSourceDto device)
 		{
@@ -132,6 +134,13 @@
 			<ControlLink End="@(target is null ? null : text.Target(target))" IsIcon="true"/>
 			@ClearButton
 		</div>
+		@if (target is ScrollTargetDto wheel)
+		{
+			<div class="custom-more">
+				<ScrollNotches Id="@(id + "-notches")" Action="@($"{ActionNames.Edit(SettingFields.NotchesPerPress)} of {name}")" Amount="wheel.Amount" Unit="wheel.Unit" ReadOnly="ReadOnly" OnDone="Work.EndStep"
+				               OnChange="now => Send(JsonSerializer.SerializeToNode((ButtonTargetDto)(wheel with { Amount = now.Amount, Unit = now.Unit }), ProfileJsonContext.Default.ButtonTargetDto), new(null) { IsTyped = true })"/>
+			</div>
+		}
 		break;
 	case CustomValueKinds.Modifier:
 		var modifier = CustomText.Read(Value, ProfileJsonContext.Default.ModifierDto);
@@ -154,10 +163,10 @@
 		{
 			var values = Curves.ToCurve(curve);
 			<div class="custom-curve">
-				<DetailsNumber Id="@(id + "-max")" Label="Max" Value="values.Max" Step="0.05" Min="-1" Max="1" ReadOnly="ReadOnly" OnDone="Work.EndStep" OnChange="value => SetCurve(curve, values with { Max = value!.Value })"/>
-				<DetailsNumber Id="@(id + "-exponent")" Label="Exponent" Value="values.Exponent" Step="0.1" Min="0.2" Max="6" ReadOnly="ReadOnly" OnDone="Work.EndStep" OnChange="value => SetCurve(curve, values with { Exponent = value!.Value })"/>
-				<DetailsNumber Id="@(id + "-linear")" Label="Linear share" Value="values.LinearShare" Step="0.05" Min="0" Max="1" ReadOnly="ReadOnly" OnDone="Work.EndStep" OnChange="value => SetCurve(curve, values with { LinearShare = value!.Value })"/>
-				<DetailsNumber Id="@(id + "-saturation")" Label="Saturation" Value="values.Saturation" Step="0.05" Min="0.1" Max="1" ReadOnly="ReadOnly" OnDone="Work.EndStep" OnChange="value => SetCurve(curve, values with { Saturation = value!.Value })"/>
+				<DetailsNumber Id="@(id + "-max")" Label="@SettingFields.Max.Label" Value="values.Max" Step="0.05" Min="-1" Max="1" ReadOnly="ReadOnly" OnDone="Work.EndStep" OnChange="value => SetCurve(curve, values with { Max = value!.Value })"/>
+				<DetailsNumber Id="@(id + "-exponent")" Label="@SettingFields.Exponent.Label" Value="values.Exponent" Step="0.1" Min="0.2" Max="6" ReadOnly="ReadOnly" OnDone="Work.EndStep" OnChange="value => SetCurve(curve, values with { Exponent = value!.Value })"/>
+				<DetailsNumber Id="@(id + "-linear")" Label="@SettingFields.LinearShare.Label" Value="values.LinearShare" Step="0.05" Min="0" Max="1" ReadOnly="ReadOnly" OnDone="Work.EndStep" OnChange="value => SetCurve(curve, values with { LinearShare = value!.Value })"/>
+				<DetailsNumber Id="@(id + "-saturation")" Label="@SettingFields.Saturation.Label" Value="values.Saturation" Step="0.05" Min="0.1" Max="1" ReadOnly="ReadOnly" OnDone="Work.EndStep" OnChange="value => SetCurve(curve, values with { Saturation = value!.Value })"/>
 			</div>
 		}
 		else if (modifier is CustomModifierDto custom)
@@ -185,6 +194,13 @@
 			<ControlLink End="@(action is null ? null : text.Target(action))" IsIcon="true"/>
 			@ClearButton
 		</div>
+		@if (action is ScrollDto scrolls)
+		{
+			<div class="custom-more">
+				<ScrollNotches Id="@(id + "-notches")" Label="@SettingFields.NotchesOfStep" Action="@($"{ActionNames.Edit(SettingFields.NotchesOfStep)} of {name}")" Amount="scrolls.Amount" Unit="scrolls.Unit" ReadOnly="ReadOnly" OnDone="Work.EndStep"
+				               OnChange="now => Send(Node((MacroActionDto)(scrolls with { Amount = now.Amount, Unit = now.Unit })), new(null) { IsTyped = true })"/>
+			</div>
+		}
 		@if (action is CustomActionDto step)
 		{
 			<div class="custom-inner">
@@ -455,17 +471,7 @@
 
 	private void SetAxis(AxisSourceDto source) => Set(Node(source));
 
-	private void SetCounts(MouseAxisSourceDto mouse, string? typed)
-	{
-		if (string.IsNullOrWhiteSpace(typed))
-		{
-			Send(Node(mouse with { CountsPerUnit = null }), new(null) { IsTyped = true });
-		}
-		else if (double.TryParse(typed, NumberStyles.Float, CultureInfo.InvariantCulture, out var counts))
-		{
-			Send(Node(mouse with { CountsPerUnit = counts }), new(null) { IsTyped = true });
-		}
-	}
+	private void SetMouse(MouseEdit edit) => Send(Node(edit.Source), new(null) { IsTyped = edit.Typed is not null, Prepare = edit.Prepare });
 
 	private void SetCurve(CurveDto before, AxisCurve values) => Send(Node((ModifierDto)CurveEditor.ToDto(before, values)), new(null) { IsTyped = true });
 

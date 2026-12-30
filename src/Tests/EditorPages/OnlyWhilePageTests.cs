@@ -50,7 +50,7 @@ public sealed class OnlyWhilePageTests
 		Assert.Equal(["While held", "While not held"], page.All("#stage-tabs button").Select(static tab => tab.Text));
 		Assert.True(page.One("#stage-tab-else").HasClass("on"));
 		Assert.Equal("1", page.One("#p-exponent-else").Value);
-		Assert.False(page.Has("#stage-pick-else label"));
+		Assert.Equal("While not held", page.Text("#stage-pick-else label"));
 
 		await page.ClickAsync("#stage-tab-held");
 		Assert.True(page.One("#stage-tab-held").HasClass("on"));

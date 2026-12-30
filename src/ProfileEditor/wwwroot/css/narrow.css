@@ -39,6 +39,12 @@
 	/* Six of them need two lines. */
 	.ss aside .stages.split { grid-template-columns: repeat(3, minmax(0, 1fr)); row-gap: 0; }
 	.ss aside .four select { padding-inline: 2px 0; }
+	/* It would need two lines behind the numbers. */
+	.ss aside .settings > .fine-steps { grid-column: span 2; }
+	/* How long a zone taps goes below when it does. */
+	.ss aside .pick-zone.taps { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 146px; }
+	.ss aside .pick-zone.taps > :nth-child(4) { grid-column: 3; display: flex; gap: 8px; align-items: center; }
+	.ss aside .pick-zone.taps > :nth-child(4) > .f { flex: 1; min-width: 0; }
 }
 
 /* 2. The middle is below 480 px. A route is known by its input and its output: the device after the input is in the input's

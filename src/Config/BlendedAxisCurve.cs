@@ -21,7 +21,10 @@ public sealed record BlendedAxisCurve :
 	/// </summary>
 	public required ImmutableArray<IAxisModifier> ModifierAxes { get; init; }
 
+	[AdvancedSetting]
 	public double FactorLow { get; init; }
+
+	[AdvancedSetting]
 	public double FactorHigh { get; init; } = 1.0;
 
 	/// <summary>
@@ -48,6 +51,7 @@ public sealed record BlendedAxisCurve :
 	// threshold are treated as fully at rest — the integrated state is
 	// cleared and the output snaps to the normal curve. Tune up for noisy
 	// axes that never quite reach 0.
+	[AdvancedSetting]
 	public double RestThreshold { get; init; } = 1e-3;
 
 	/// <summary>
@@ -60,6 +64,7 @@ public sealed record BlendedAxisCurve :
 	/// centered output again. <see cref="TimeSpan.Zero"/> (default) keeps the
 	/// offset until the modifier is released.
 	/// </summary>
+	[AdvancedSetting, ConfigName("offsetDecayMs")]
 	public TimeSpan OffsetDecayTime { get; init; }
 
 	/// <summary>
@@ -71,6 +76,7 @@ public sealed record BlendedAxisCurve :
 	/// <see cref="OffsetFadeStart"/>/<see cref="OffsetFadeEnd"/> and the release
 	/// fade keep working on the raw factor. <c>null</c> uses the raw factor.
 	/// </summary>
+	[AdvancedSetting, ConfigName("factorCurve")]
 	public IAxisModifier? BlendFactorCurve { get; init; }
 
 	/// <summary>
@@ -95,9 +101,11 @@ public sealed record BlendedAxisCurve :
 	/// offset moves as a smooth function of time instead of reacting to every
 	/// reading. This is the knob that replaces the old per-drop release
 	/// hysteresis. <see cref="TimeSpan.Zero"/> (default) uses the raw factor
-	/// unchanged. When set, the modifier ticks continuously so the smoothed factor
-	/// keeps converging during input gaps.
+	/// unchanged. When set, the runtime keeps ticking through input gaps so the
+	/// smoothed factor arrives: all the time with <see cref="Stateful"/>, only
+	/// until then without.
 	/// </summary>
+	[AdvancedSetting, ConfigName("leverSmoothingMs")]
 	public TimeSpan LeverSmoothingTimeConstant { get; init; }
 
 	public IRuntimeAxisModifier CreateModifierRuntimeContext<TInputDevice>(IRuntimeContext<TInputDevice> context)
@@ -175,7 +183,12 @@ public sealed record BlendedAxisCurve :
 			public long LastTimestamp;
 			public double SmoothedFactorT;
 			public bool HasSmoothedFactorT;
+			// Only with _Frames: the smoothed lever is where the lever is, so no time counts until that moves.
+			public bool HasArrived;
 		}
+
+		// Closer than this, the smoothed lever has arrived. So small because a factor curve can be very steep at 0.
+		private const double Arrived = 1e-12;
 
 		private readonly ImmutableArray<IRuntimeAxisModifier> _ModifierAxisModifiers;
 		private readonly IRuntimeAxisModifier _NormalCurve;
@@ -188,6 +201,9 @@ public sealed record BlendedAxisCurve :
 		private readonly IRuntimeAxisModifier? _BlendFactorCurve;
 		private long _SkippedTicks;
 
+		// For a smoothed lever without an offset. With one, the runtime ticks all the time.
+		private readonly FrameRequest? _Frames;
+
 		public RuntimeModifier(BlendedAxisCurve source, IRuntimeContext<TInputDevice> runtimeContext, in RuntimeParts parts)
 		{
 			_Source = source;
@@ -198,6 +214,7 @@ public sealed record BlendedAxisCurve :
 			_NormalCurve = parts.NormalCurve;
 			_PrecisionCurve = parts.PrecisionCurve;
 			_ModifierAxisModifiers = parts.ModifierAxes;
+			_Frames = source.Stateful || _SmoothingSeconds <= 0.0 ? null : runtimeContext.FrameRequest;
 		}
 
 		public double? Blend => State.AppliedBlend;
@@ -246,6 +263,8 @@ public sealed record BlendedAxisCurve :
 			// Each of them has skipped other times.
 			state.LastTimestamp += other._SkippedTicks - _SkippedTicks;
 			state.LastBlend = double.NaN;
+			// Without smoothing there were no frames while the lever stood still.
+			state.HasArrived = other._Frames is null ? other._SmoothingSeconds <= 0.0 : state.HasArrived;
 			if (!_Source.Stateful)
 			{
 				state.HasState = false;
@@ -312,7 +331,11 @@ public sealed record BlendedAxisCurve :
 			// converges to its raw value and then holds exactly, so nothing drifts
 			// once you stop moving. This replaces the old release hysteresis.
 			var factorT = rawFactorT;
-			if (_SmoothingSeconds > 0.0 && state.HasSmoothedFactorT)
+			if (_Frames is not null)
+			{
+				factorT = SmoothUntilArrived(rawFactorT, now, ref state, mode);
+			}
+			else if (_SmoothingSeconds > 0.0 && state.HasSmoothedFactorT)
 			{
 				var elapsed = (now - state.LastTimestamp) / (double)_TimeSource.Frequency;
 				if (elapsed > 0.0)
@@ -427,6 +450,31 @@ public sealed record BlendedAxisCurve :
 			// to "unwind" before the output moves again.
 			state.Offset = Math.Clamp(state.Offset, -1.0 - blended, 1.0 - blended);
 			return blended + state.Offset;
+		}
+
+		/// <summary>The smoothed lever for a runtime that waits for events, and only ticks for as long as this asks it to.</summary>
+		private double SmoothUntilArrived(double raw, long now, ref LatchState state, ApplyMode mode)
+		{
+			var factorT = raw;
+			if (state.HasSmoothedFactorT)
+			{
+				// After a rest, the lever has moved just now. The time before that would take it to its end at once.
+				var elapsed = state.HasArrived ? 0.0 : (now - state.LastTimestamp) / (double)_TimeSource.Frequency;
+				factorT = raw + (state.SmoothedFactorT - raw) * (elapsed > 0.0 ? Math.Exp(-elapsed / _SmoothingSeconds) : 1.0);
+			}
+
+			state.HasArrived = Math.Abs(factorT - raw) < Arrived;
+			if (state.HasArrived)
+			{
+				return raw;
+			}
+
+			if (mode == ApplyMode.Update)
+			{
+				_Frames!.IsWanted = true;
+			}
+
+			return factorT;
 		}
 
 		// Once after a handover, so it stays out of the way of every other frame.

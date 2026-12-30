@@ -19,30 +19,33 @@ public abstract record RouteDto
 	public required string Layer { get; init; }
 
 	/// <summary>
-	/// Routes had names of their own once. Files from then still load, but the name is not kept: a route is
-	/// called like its output.
-	/// </summary>
-	[JsonInclude, JsonPropertyName("name")]
-	internal JsonElement? OldName
-	{
-		get => null;
-		set { }
-	}
-
-	/// <summary>
 	/// The inherited routes this one hides, by the ids of the routes or of single zones. Not set: the
 	/// layer hides those of the same input, unless it says otherwise. Empty: hides nothing by its input.
 	/// </summary>
 	public ImmutableArray<string>? Replaces { get; init; }
 }
 
-public sealed record ButtonRouteDto : RouteDto
+/// <summary>
+/// A route that is called like its output. All kinds had names of their own once: files from then still load, but only
+/// a macro keeps its name.
+/// </summary>
+public abstract record NamelessRouteDto : RouteDto
+{
+	[JsonInclude, JsonPropertyName("name")]
+	internal JsonElement? OldName
+	{
+		get => null;
+		set { }
+	}
+}
+
+public sealed record ButtonRouteDto : NamelessRouteDto
 {
 	public required ButtonSourceDto Source { get; init; }
 	public required ButtonTargetDto Target { get; init; }
 }
 
-public sealed record AxisRouteDto : RouteDto
+public sealed record AxisRouteDto : NamelessRouteDto
 {
 	public required AxisSourceDto Source { get; init; }
 	public required AxisTargetDto Target { get; init; }
@@ -52,7 +55,7 @@ public sealed record AxisRouteDto : RouteDto
 }
 
 /// <summary>Presses something while an axis is within a range.</summary>
-public sealed record ZonesRouteDto : RouteDto
+public sealed record ZonesRouteDto : NamelessRouteDto
 {
 	public required AxisSourceDto Source { get; init; }
 	public required ImmutableArray<ZoneDto> Zones { get; init; }
@@ -61,10 +64,14 @@ public sealed record ZonesRouteDto : RouteDto
 	internal ImmutableArray<ZoneDto> Bound => [..Zones.OrEmpty().Where(static zone => zone.Target is not null)];
 }
 
+[SettingsOf(typeof(AxisZoneRoute))]
 public sealed record ZoneDto
 {
 	public required string Id { get; init; }
+
+	[AdvancedSetting]
 	public string? Name { get; init; }
+
 	public required double Min { get; init; }
 	public required double Max { get; init; }
 
@@ -86,7 +93,7 @@ public sealed record ZoneDto
 	public double? PulseMs { get; init; }
 }
 
-public sealed record AxisToMouseRouteDto : RouteDto
+public sealed record AxisToMouseRouteDto : NamelessRouteDto
 {
 	public required AxisSourceDto Source { get; init; }
 	public required MouseDirection Direction { get; init; }
@@ -97,7 +104,7 @@ public sealed record AxisToMouseRouteDto : RouteDto
 	public ModifierDto? Modifier { get; init; }
 }
 
-public sealed record AxisToScrollRouteDto : RouteDto
+public sealed record AxisToScrollRouteDto : NamelessRouteDto
 {
 	public required AxisSourceDto Source { get; init; }
 	public required ScrollAxis Axis { get; init; }
@@ -111,13 +118,20 @@ public sealed record AxisToScrollRouteDto : RouteDto
 
 public sealed record MacroRouteDto : RouteDto
 {
+	/// <summary>What the route is for, in the user's words. One of only spaces is none.</summary>
+	public string? Name
+	{
+		get;
+		init => field = string.IsNullOrWhiteSpace(value) ? null : value;
+	}
+
 	public required ButtonSourceDto Source { get; init; }
 	public ImmutableArray<MacroActionDto>? OnPress { get; init; }
 	public ImmutableArray<MacroActionDto>? OnRelease { get; init; }
 	public MacroReentry? Reentry { get; init; }
 }
 
-public sealed record MergedAxisRouteDto : RouteDto
+public sealed record MergedAxisRouteDto : NamelessRouteDto
 {
 	public required MergedInputDto First { get; init; }
 	public required MergedInputDto Second { get; init; }
@@ -134,7 +148,7 @@ public sealed record MergedInputDto
 }
 
 /// <inheritdoc cref="FineAxisOptions"/>
-public sealed record FineAxisRouteDto : RouteDto
+public sealed record FineAxisRouteDto : NamelessRouteDto
 {
 	public required AxisSourceDto Source { get; init; }
 	public required AxisTargetDto Coarse { get; init; }
@@ -154,7 +168,7 @@ public sealed record FineAxisRouteDto : RouteDto
 }
 
 /// <inheritdoc cref="AbsoluteRelativeAxisOptions"/>
-public sealed record AbsoluteRelativeRouteDto : RouteDto
+public sealed record AbsoluteRelativeRouteDto : NamelessRouteDto
 {
 	public required AxisSourceDto Source { get; init; }
 	public required AxisTargetDto Increase { get; init; }
@@ -194,7 +208,7 @@ public sealed record AbsoluteRelativeRouteDto : RouteDto
 }
 
 /// <summary>A route that could not be written when a script was exported. Shown, but never run.</summary>
-public sealed record UnsupportedRouteDto : RouteDto, IUnsupportedDto
+public sealed record UnsupportedRouteDto : NamelessRouteDto, IUnsupportedDto
 {
 	public required string Description { get; init; }
 	public string? Reason { get; init; }

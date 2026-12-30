@@ -2,7 +2,7 @@
 @inherits LivePart
 @if (_At is var (left, top))
 {
-	<i class="pz-dot" style="@(string.Create(CultureInfo.InvariantCulture, $"left:{left}px;top:{top}px"))"></i>
+	<i class="pz-dot @(IsAlone ? "small" : null)" style="@(string.Create(CultureInfo.InvariantCulture, $"left:{left}px;top:{top}px"))"></i>
 }
 
 @code {
@@ -11,6 +11,9 @@
 
 	/// <summary>How far the middle of the dot stays away from the edge: half of its width, and a pixel.</summary>
 	private const double Margin = 5.0;
+
+	/// <summary>The same for the small one, which can still be seen to move in a zone of 12 pixels.</summary>
+	private const double SmallMargin = 3.0;
 
 	private (double Left, double Top)? _At;
 
@@ -26,13 +29,16 @@
 
 	[Parameter] public bool IsRound { get; set; }
 
+	/// <summary>There are no symbols that it could hide, because the zone is too small for them. The dot is smaller then.</summary>
+	[Parameter] public bool IsAlone { get; set; }
+
 	protected override string? Key => (X ?? Y) is { } axis ? LiveControls.KeyOf(axis) : null;
 	protected override string? AlsoKey => X is not null && Y is not null ? LiveControls.KeyOf(Y) : null;
 
 	protected override bool Update()
 	{
 		var before = _At;
-		_At = Math.Min(Width, Height) >= LeastZone && (IsAway(X) || IsAway(Y)) ? Place(Now(X), Now(Y), Width, Height, IsRound) : null;
+		_At = (IsAlone || Math.Min(Width, Height) >= LeastZone) && (IsAway(X) || IsAway(Y)) ? Place(Now(X), Now(Y), Width, Height, IsRound, IsAlone ? SmallMargin : Margin) : null;
 		return _At != before;
 	}
 
@@ -41,7 +47,7 @@
 
 	/// <summary>The middle of the dot, from the upper left corner of the zone. Y is at its top where the device reports its low end, whatever a route makes of it.</summary>
 	/// <returns>Whole pixels: finer steps can't be seen and needn't be drawn.</returns>
-	internal static (double Left, double Top) Place(double x, double y, double width, double height, bool isRound)
+	internal static (double Left, double Top) Place(double x, double y, double width, double height, bool isRound, double margin = Margin)
 	{
 		// A stick can be in a corner, but a round zone has none.
 		if (isRound && Math.Sqrt(x * x + y * y) is > 1.0 and var length)
@@ -51,6 +57,6 @@
 
 		return (Along(x, width), Along(y, height));
 
-		static double Along(double position, double side) => Math.Round(side / 2.0 + position * (side / 2.0 - Margin));
+		double Along(double position, double side) => Math.Round(side / 2.0 + position * (side / 2.0 - margin));
 	}
 }

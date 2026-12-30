@@ -108,13 +108,53 @@ public sealed class VersionsPageTests
 		page.ClickAsync(page.All(".ver-change").Single(change => change.Text.Contains(part, StringComparison.Ordinal)).One("[id^=ver-take-]"));
 
 	[Fact]
-	public async Task WithoutASelection_ThePaneSaysWhatToDo()
+	public async Task Now_ShowsWhatHasChangedSinceTheLastVersion()
 	{
 		await using var page = await OpenAsync();
-
-		Assert.EndsWith("Shift+click selects several to merge into one.", page.Text("#version-none"), StringComparison.Ordinal);
-		Assert.Contains("kept with each Apply", page.One("#version-none")["title"], StringComparison.Ordinal);
+		await page.UntilAsync(() => page.Has("#ver-same"));
+		Assert.Equal("Nothing has changed since then.", page.Text("#ver-same"));
+		Assert.Equal("Shift+click selects several versions to merge into one.", page.Text("#version-merge-hint"));
 		Assert.False(page.Has("aside #p-scale"));
+
+		await page.FillAsync("#pf-name", "Fourth");
+		await page.UntilAsync(() => Changes(page).Length == 1 && page.Has("#pf-version-now.on"));
+		Assert.Contains("Third Fourth", Change(page, "Fourth"), StringComparison.Ordinal);
+		Assert.Equal("previous", Compared(page));
+		Assert.Equal(["previous", Last, Second, First], page.All("#ver-compare option").Select(static option => option["value"]));
+		await page.UntilAsync(() => page.Text("#pf-version-now .pf-counts") == "1 changed");
+	}
+
+	[Fact]
+	public async Task Now_CanBeComparedWithAnyVersion_AndTakenBackToIt()
+	{
+		await using var page = await OpenAsync();
+		await page.ChooseAsync("#ver-compare", page.All("#ver-compare option")[^1].Text);
+		await page.UntilAsync(() => Changes(page).Length == 5);
+
+		Assert.Equal("Use the values of that version.", page.All(".ver-change").Single(static change => change.Text.Contains("0.71", StringComparison.Ordinal)).One("button")["title"]);
+		await TakeBackAsync(page, "0.71");
+		await page.UntilAsync(() => page.Host.Stored(Id).Routes!.Value.OfType<AxisRouteDto>().Single(static route => route.Id == "zoom").Scale == 2);
+		await page.UntilAsync(() => Changes(page).Length == 4);
+		Assert.True(page.Has("#pf-version-now.on"));
+	}
+
+	[Fact]
+	public async Task AVersion_ShowsWhatItChanged_UntilAnotherOneIsChosen()
+	{
+		await using var page = await OpenAsync(Second);
+		await page.UntilAsync(() => Changes(page).Length == 4 || Changes(page).Length == 5);
+		Assert.Equal("previous", Compared(page));
+		Assert.Equal("Previous version", page.Text("#ver-with"));
+		Assert.StartsWith("+", Change(page, "Extra"), StringComparison.Ordinal);
+
+		await page.ChooseAsync("#ver-compare", "Now");
+		await page.UntilAsync(() => Changes(page).Length == 1);
+		Change(page, "Third");
+
+		// Nothing comes before the first one.
+		await SelectAsync(page, First);
+		await page.PressAsync("c");
+		Assert.Equal("now", Compared(page));
 	}
 
 	[Fact]
@@ -157,7 +197,7 @@ public sealed class VersionsPageTests
 		await using var page = await OpenAsync(First);
 
 		Assert.Equal("Applied, not named", page.One("aside #ver-name")["placeholder"]);
-		Assert.Empty(Compared(page));
+		Assert.Equal("now", Compared(page));
 		Assert.Equal(["Profile", "Modes", "Routes", "Curves"], page.All(".ver-kind").Select(static kind => kind.Text));
 		Assert.Equal("++~~−", string.Concat(Changes(page).Select(static change => change[0]).Order()));
 		Assert.Contains("First", Change(page, "Third"), StringComparison.Ordinal);
@@ -205,8 +245,6 @@ public sealed class VersionsPageTests
 		await page.UntilAsync(() => page.Has("#undo-merge") && page.One($"#pf-version-{Last} .pf-counts").Text == "5 changed · same as now");
 		Assert.Equal("Applied, 1 route in Main and more· 2 in one", Name(page, Last));
 		Assert.Equal("· 2 in one", page.Text($"#pf-version-{Last} .pf-parts"));
-		await page.FocusAsync("#pf-versions");
-		await page.PressAsync("c");
 		await page.UntilAsync(() => Changes(page).Length == 5);
 		Assert.Equal(range, Changes(page).Select(static change => change.Replace("Take back", string.Empty, StringComparison.Ordinal).Trim()));
 
@@ -232,11 +270,13 @@ public sealed class VersionsPageTests
 		await using var page = await OpenAsync(Last);
 		await page.FocusAsync("#pf-versions");
 
+		await page.PressAsync("c");
+		Assert.Equal("now", Compared(page));
 		Assert.False(page.Has("#ver-with"));
 		await page.PressAsync("c");
 		Assert.Equal("previous", Compared(page));
 		Assert.Equal("Previous version", page.Text("#ver-with"));
-		await page.UntilAsync(() => page.All("#ver-compare option")[1].Text.StartsWith("Previous version, Applied, 1 route in Main and more, 21 Dec", StringComparison.Ordinal));
+		await page.UntilAsync(() => page.All("#ver-compare option")[0].Text.StartsWith("Previous version, Applied, 1 route in Main and more, 21 Dec", StringComparison.Ordinal));
 		await page.UntilAsync(() => Changes(page).Length == 1);
 		Change(page, "Third");
 		Assert.Equal("Use the values from before this version.", page.One(".ver-change button")["title"]);
@@ -247,13 +287,13 @@ public sealed class VersionsPageTests
 		Assert.StartsWith("+", Change(page, "Extra"), StringComparison.Ordinal);
 
 		await page.PressAsync("ArrowDown");
-		await page.UntilAsync(() => Compared(page).Length == 0 && Changes(page).Length == 5);
+		await page.UntilAsync(() => Compared(page) == "now" && Changes(page).Length == 5);
 		Assert.DoesNotContain("Previous", page.Text("#ver-compare"), StringComparison.Ordinal);
 
 		await page.PressAsync("ArrowUp");
 		Assert.Equal("previous", Compared(page));
 		await page.PressAsync("c");
-		Assert.Empty(Compared(page));
+		Assert.Equal("now", Compared(page));
 	}
 
 	[Fact]
@@ -303,7 +343,6 @@ public sealed class VersionsPageTests
 		await TakeBackAsync(page, "0.71");
 
 		await SelectAsync(page, Second);
-		await page.ChooseAsync("#ver-compare", page.All("#ver-compare option")[1].Text);
 		await page.UntilAsync(() => Has(page, "0.71"));
 		Assert.False(CanTakeBack(page, "0.71"));
 		Assert.True(CanTakeBack(page, "Extra"));
@@ -345,6 +384,7 @@ public sealed class VersionsPageTests
 	public async Task TheSearch_CanCompareWithTheVersionBefore()
 	{
 		await using var page = await OpenAsync(Second);
+		await page.ChooseAsync("#ver-compare", "Now");
 
 		await page.PressAsync("Ctrl+k");
 		await page.TypeAsync("compare version previous");

@@ -138,11 +138,11 @@ public sealed class LibraryChangesPageTests
 		var before = Whole("""{ "left": {}, "right": { "buttons": { "18": { "name": "Mine" } }, "ui": { "pictures": [ { "id": "p" } ] } }, "pedals": { "from": "profile", "name": "Pedals" } }""");
 		var after = Whole("""{ "left": { "ignored": true }, "right": { "buttons": { "18": { "name": "Mine" }, "6": null }, "ui": { "pictureOrder": ["b", "a"], "pictures": [ { "id": "p" }, { "id": "a", "removed": true } ] } }, "pedals": { "name": "Pedals" } }""");
 		Assert.Equal(["Left stick, Ignored: no → yes", "Pedals, Settings: only in this profile → from the library",
-				"Right stick, Button 6: default → removed", "Right stick, Picture: default → removed", "Right stick, Order of the pictures: as in the library → another order"],
+				"Right stick, Button 6: as in the library → removed", "Right stick, Picture: as in the library → removed", "Right stick, Order of the pictures: as in the library → another order"],
 			ProfileDiff.Compare(before, after).Select(change =>
 			{
 				var text = ChangeText.Of(after, before, change);
-				return $"{text.Item}, {text.Setting}: {ChangeText.Value(before, change.Path, change.Before)} → {ChangeText.Value(after, change.Path, change.After)}";
+				return $"{text.Item}, {text.Setting}: {ChangeText.Value(before, change.Path, change.Before, change.After)} → {ChangeText.Value(after, change.Path, change.After, change.Before)}";
 			}));
 
 		static ProfileDocument Whole(string own) => FollowedDevices.Of(Following(own), Library);

@@ -956,6 +956,7 @@ public static partial class ProfileValidator
 					CheckFinite(blended.OffsetFadeEnd, $"{path}.offsetFadeEnd");
 					CheckDuration(blended.OffsetDecayMs, $"{path}.offsetDecayMs");
 					CheckDuration(blended.LeverSmoothingMs, $"{path}.leverSmoothingMs");
+					CheckFade(blended, path);
 					break;
 				case WhenPressedDto whenPressed:
 					if (whenPressed.Buttons.IsDefaultOrEmpty)
@@ -982,6 +983,16 @@ public static partial class ProfileValidator
 				case CustomModifierDto custom:
 					CheckCustom(custom, CustomCategories.Modifier, path);
 					break;
+			}
+		}
+
+		/// <summary>The library only fades what a blend holds if the two are in order. Each is 1 if it isn't set.</summary>
+		private void CheckFade(BlendedCurveDto blend, string path)
+		{
+			var (start, end) = (blend.OffsetFadeStart ?? 1.0, blend.OffsetFadeEnd ?? 1.0);
+			if (blend.Stateful == true && (start != 1.0 || end != 1.0) && !(start < end))
+			{
+				Warning("blend.no-fade", $"{path}.{(start != 1.0 ? CurveTunes.FadeStart : CurveTunes.FadeEnd)}", "The held value doesn't fade, because 'Fades from' isn't below 'Fades to'.");
 			}
 		}
 

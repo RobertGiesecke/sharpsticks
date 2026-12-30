@@ -72,11 +72,15 @@ public static class LinkedZones
 	public static HashSet<DeviceInput> OnPictures(DeviceDto? device) =>
 		[..DevicePictures.Of(device).SelectMany(static picture => picture.Zones).SelectMany(zone => InputsOf(device, zone))];
 
-	/// <summary>Which zones of a picture have one label together: those of several parts of a group. A zone for a whole group has one of the same kind.</summary>
-	public static ImmutableArray<ZoneBlock> Blocks(DeviceDto? device, ImmutableArray<PictureZone> zones)
+	/// <summary>
+	/// Which zones of a picture have one label together: those of several parts of a group. A zone for a whole group has one of the same kind.
+	/// Where the picture has a part more than once, because it shows the device from two sides, each side has its own label.
+	/// </summary>
+	public static ImmutableArray<ZoneBlock> Blocks(DeviceDto? device, DevicePicture picture)
 	{
+		var zones = picture.Zones;
 		var blocks = new List<(string? Group, List<(int Order, int Zone)> Zones)>();
-		var shared = new Dictionary<string, List<(int, int)>>();
+		var shared = new Dictionary<string, List<(int Order, int Zone)>>();
 		for (var index = 0; index < zones.Length; index++)
 		{
 			if (WholeOf(device, zones[index]) is { } whole)
@@ -93,14 +97,18 @@ public static class LinkedZones
 			}
 			else
 			{
-				shared.Add(part.Id, others = [(OrderOf(part), index)]);
-				blocks.Add((part.Id, others));
+				shared.Add(part.Id, [(OrderOf(part), index)]);
 			}
+		}
+
+		foreach (var (group, parts) in shared)
+		{
+			blocks.AddRange(Sets(picture, parts).Select(set => ((string?)group, set)));
 		}
 
 		return
 		[
-			..blocks.Select(block => new ZoneBlock(block.Zones.Count > 1 || WholeOf(device, zones[block.Zones[0].Zone]) is not null ? block.Group : null,
+			..blocks.OrderBy(static block => block.Zones.Min(static zone => zone.Zone)).Select(block => new ZoneBlock(block.Zones.Count > 1 || WholeOf(device, zones[block.Zones[0].Zone]) is not null ? block.Group : null,
 				[..block.Zones.Order().Select(static zone => zone.Zone)])),
 		];
 
@@ -121,16 +129,64 @@ public static class LinkedZones
 		}
 	}
 
-	/// <summary>The parts of a group that a picture has no zone for yet, also those that have no input: that is asked for first.</summary>
-	public static ImmutableArray<GroupPart> Missing(DeviceDto? device, DevicePicture picture, string group)
+	/// <summary>Puts the zones of one group together, the nearest ones first, as long as no part is in a set twice.</summary>
+	private static List<List<(int Order, int Zone)>> Sets(DevicePicture picture, List<(int Order, int Zone)> zones)
 	{
-		if (device?.Groups?.GetValueOrDefault(group) is not { } of)
+		if (zones.DistinctBy(static zone => zone.Order).Count() == zones.Count)
+		{
+			return [zones];
+		}
+
+		var sets = zones.ConvertAll(static zone => new List<(int Order, int Zone)> { zone });
+		while (true)
+		{
+			var (one, other, least) = (-1, -1, double.MaxValue);
+			for (var first = 0; first < sets.Count; first++)
+			{
+				for (var second = first + 1; second < sets.Count; second++)
+				{
+					if (!sets[first].Exists(zone => sets[second].Exists(with => with.Order == zone.Order))
+					    && sets[first].Min(zone => sets[second].Min(with => Apart(zone.Zone, with.Zone))) is var apart && apart < least)
+					{
+						(one, other, least) = (first, second, apart);
+					}
+				}
+			}
+
+			if (one < 0)
+			{
+				return sets;
+			}
+
+			sets[one].AddRange(sets[other]);
+			sets.RemoveAt(other);
+		}
+
+		double Apart(int from, int to)
+		{
+			var (a, b) = (picture.Zones[from], picture.Zones[to]);
+			return double.Hypot(a.X + a.Width / 2.0 - b.X - b.Width / 2.0, (a.Y + a.Height / 2.0 - b.Y - b.Height / 2.0) / RatioOf(picture));
+		}
+	}
+
+	/// <summary>The zones that share a label with this one, and itself.</summary>
+	private static List<PictureZone> SetOf(DeviceDto? device, DevicePicture picture, PictureZone zone)
+	{
+		var at = picture.Zones.IndexOf(zone);
+		return [..Blocks(device, picture).First(block => block.Zones.Contains(at)).Zones.Order().Select(index => picture.Zones[index])];
+	}
+
+	/// <summary>The parts that have no zone yet beside this one, also those that have no input: that is asked for first.</summary>
+	/// <param name="zone">A zone of the picture for one part of a group.</param>
+	public static ImmutableArray<GroupPart> Missing(DeviceDto? device, DevicePicture picture, PictureZone zone)
+	{
+		if (PartOf(device, zone) is not { } part)
 		{
 			return [];
 		}
 
-		var has = picture.Zones.Select(zone => PartOf(device, zone)).Where(part => part?.Id == group).Select(static part => part!.Kind.Key).ToHashSet();
-		return [..GroupEdits.Listed(of).Where(part => !has.Contains(part.Key))];
+		var has = SetOf(device, picture, zone).Select(other => PartOf(device, other)?.Kind.Key).ToHashSet();
+		return [..GroupEdits.Listed(part.Group).Where(kind => !has.Contains(kind.Key))];
 	}
 
 	/// <summary>
@@ -149,9 +205,10 @@ public static class LinkedZones
 			var ratio = RatioOf(picture);
 			var (stepX, stepY) = (from.Width + Gap, from.Height + Gap * ratio);
 			var (fromX, fromY) = PlaceOf(part.Kind.Key);
+			var missing = Missing(device, picture, from).Select(static kind => kind.Key).ToHashSet();
 			foreach (var key in parts)
 			{
-				if (part.Group.Parts?.GetValueOrDefault(key) is not { Inputs.IsEmpty: false } added || Missing(device, picture, part.Id).All(missing => missing.Key != key))
+				if (part.Group.Parts?.GetValueOrDefault(key) is not { Inputs.IsEmpty: false } added || !missing.Remove(key))
 				{
 					continue;
 				}
@@ -164,7 +221,7 @@ public static class LinkedZones
 			return picture;
 		});
 
-	/// <summary>Makes one zone for the whole control of all zones that its parts have in the picture. It keeps the id of the one that was selected, and their label its place.</summary>
+	/// <summary>Makes one zone for the whole control of the zones that share a label with the selected one. It keeps the id of the one that was selected, and their label its place.</summary>
 	public static ProfileDocument Join(ProfileDocument document, string alias, string pictureId, string zoneId) =>
 		Change(document, alias, pictureId, zoneId, (device, picture, selected) =>
 		{
@@ -173,7 +230,7 @@ public static class LinkedZones
 				return picture;
 			}
 
-			var own = picture.Zones.Where(zone => PartOf(device, zone)?.Id == part.Id).ToList();
+			var own = SetOf(device, picture, selected);
 			var (left, top) = (own.Min(static zone => zone.X), own.Min(static zone => zone.Y));
 			var (width, height) = (own.Max(static zone => zone.X + zone.Width) - left, own.Max(static zone => zone.Y + zone.Height) - top);
 
@@ -202,11 +259,29 @@ public static class LinkedZones
 			Zones = picture.Zones.Replace(zone, Whole(picture, group, of.Kind is DeviceGroupKind.Hat or DeviceGroupKind.Thumbstick ? zone with { Shape = PictureZoneShape.Ellipse } : zone)),
 		});
 
-	/// <summary>The zone for a whole control at the place of this one. If it is too small for all symbols, it grows to all sides.</summary>
-	private static PictureZone Whole(DevicePicture picture, string group, PictureZone zone)
+	/// <summary>
+	/// A zone of a hat stands for the whole control once all directions of the hat are in one group. It gets the look of one then,
+	/// as from <see cref="Assign"/>, and stays the hat's own.
+	/// </summary>
+	/// <param name="before">The device before its groups were changed.</param>
+	internal static DeviceDto WithNewWhole(DeviceDto before, DeviceDto device)
+	{
+		var pictures = DevicePictures.Of(device);
+		return pictures.Any(picture => picture.Zones.Any(IsNew))
+			? DevicePictures.With(device, [..pictures.Select(picture => picture with { Zones = [..picture.Zones.Select(zone => IsNew(zone) ? Grown(picture, zone with { Shape = PictureZoneShape.Ellipse }) : zone)] })])
+			: device;
+
+		bool IsNew(PictureZone zone) => zone.Hat is not null && WholeOf(before, zone) is null && WholeOf(device, zone) is not null;
+	}
+
+	/// <summary>The zone for a whole control at the place of this one.</summary>
+	private static PictureZone Whole(DevicePicture picture, string group, PictureZone zone) => Grown(picture, zone.Without() with { Group = group });
+
+	/// <summary>A zone that is too small for all symbols of a control grows to all sides.</summary>
+	private static PictureZone Grown(DevicePicture picture, PictureZone zone)
 	{
 		var (wide, high) = (Math.Max(zone.Width, LeastWhole), Math.Max(zone.Height, LeastWhole * RatioOf(picture)));
-		return PictureEdits.Fit(zone.Without() with { Group = group, X = zone.X - (wide - zone.Width) / 2.0, Y = zone.Y - (high - zone.Height) / 2.0, Width = wide, Height = high });
+		return PictureEdits.Fit(zone with { X = zone.X - (wide - zone.Width) / 2.0, Y = zone.Y - (high - zone.Height) / 2.0, Width = wide, Height = high });
 	}
 
 	/// <summary>Makes a zone for each part of the one that stands for the whole control: a cross for a hat, round ones where the symbols of a stick are, a stack for all others. The first one keeps its id and the place of its label.</summary>
@@ -298,9 +373,10 @@ public static class LinkedZones
 		Change(document, alias, pictureId, zoneId, (device, picture, removed) =>
 		{
 			var zones = picture.Zones.Remove(removed);
-			if (removed.LabelX is not null && PartOf(device, removed) is { } part)
+			if (removed.LabelX is not null)
 			{
-				var own = zones.Where(zone => PartOf(device, zone)?.Id == part.Id).ToList();
+				var own = SetOf(device, picture, removed);
+				own.Remove(removed);
 				if (own.Count > 0 && Pinned(own) is null)
 				{
 					zones = zones.Replace(own[0], own[0] with { LabelX = removed.LabelX, LabelY = removed.LabelY });
@@ -315,7 +391,7 @@ public static class LinkedZones
 		Change(document, alias, pictureId, zoneId, (device, picture, zone) =>
 		{
 			var at = picture.Zones.IndexOf(zone);
-			var block = Blocks(device, picture.Zones).First(block => block.Zones.Contains(at));
+			var block = Blocks(device, picture).First(block => block.Zones.Contains(at));
 			return block.Zones.Any(index => picture.Zones[index].LabelX is not null)
 				? picture with { Zones = [..picture.Zones.Select((other, index) => block.Zones.Contains(index) ? other with { LabelX = null, LabelY = null } : other)] }
 				: picture;

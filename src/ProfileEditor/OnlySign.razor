@@ -1,0 +1,121 @@
+@* In a zone for a whole control that has no room for all of its symbols: the one of the part that is used, or else of the one that the pointer is on, *@
+@* or else of the one that is selected. It draws itself again, and not the pictures, when the first two change. *@
+@inherits LivePart
+@implements IDisposable
+<span class="pz-only">
+	@if (_Lit >= 0 && IsMoved(Rows[_Lit].Part))
+	{
+		<StickDot X="AxisOf(Sideways)" Y="AxisOf(Forward)" Width="Zone.Width" Height="Zone.Height" IsRound="IsRound" IsAlone="true"/>
+	}
+	else if ((_Lit >= 0 ? Rows[_Lit] : PointedRow ?? (IsZoneSelected ? null : Rows.FirstOrDefault(static row => row.IsCurrent))) is { Part: var part } row)
+	{
+		<span class="pz-sign @(_Lit >= 0 ? "live" : row == PointedRow ? "at" : "cur")" data-part="@part.Key" style="@(string.Create(CultureInfo.InvariantCulture, $"--sign:{ZoneSign.BoxIn(Math.Min(Zone.Width, Zone.Height), 1, part.Key == "press"):0.#}px"))"><PartSign Part="part"/></span>
+	}
+</span>
+
+@code {
+	private const string Sideways = "x";
+	private const string Forward = "y";
+
+	private PointedZone? _Followed;
+	private ImmutableArray<string> _Keys = [];
+
+	/// <summary>For each part when its press began, and its place in the order of those that are used now. 0 for one that isn't.</summary>
+	private (long? PressedAt, int Order)[] _Parts = [];
+
+	private int _Lit = -1;
+
+	/// <summary>The part that the pointer is on.</summary>
+	private string? _Pointed;
+
+	/// <summary>The device, as the lists name it.</summary>
+	[Parameter, EditorRequired] public string Group { get; set; } = null!;
+
+	/// <summary>The parts of the control.</summary>
+	[Parameter, EditorRequired] public ImmutableArray<PictureGroupLabel.RowVm> Rows { get; set; } = [];
+
+	/// <summary>Where the zone is, in pixels.</summary>
+	[Parameter, EditorRequired] public LabelRect Zone { get; set; }
+
+	[Parameter] public bool IsRound { get; set; }
+
+	/// <summary>See <see cref="PictureZoneView.Id"/>.</summary>
+	[Parameter, EditorRequired] public string Id { get; set; } = null!;
+
+	/// <summary>Says which part a click would take. Null while a click takes none.</summary>
+	[Parameter] public PointedZone? Pointed { get; set; }
+
+	/// <summary>The zone itself is selected, to change it, and not one of the parts.</summary>
+	[Parameter] public bool IsZoneSelected { get; set; }
+
+	private PictureGroupLabel.RowVm? PointedRow => _Pointed is null ? null : Rows.FirstOrDefault(row => row.Part.Key == _Pointed);
+
+	protected override string? Key => _Keys.FirstOrDefault();
+	protected override ImmutableArray<string> MoreKeys => _Keys.IsEmpty ? [] : _Keys.RemoveAt(0);
+
+	protected override void OnParametersSet()
+	{
+		_Keys = [..Rows.SelectMany(static row => new[] { row.Line?.Origin, row.Line?.TwinOrigin }).OfType<string>().Select(origin => LiveControl.KeyOf(Group, origin)).Distinct()];
+		if (_Parts.Length != Rows.Length)
+		{
+			_Parts = new (long?, int)[Rows.Length];
+		}
+
+		if (Pointed != _Followed)
+		{
+			_Followed?.Changed -= Follow;
+			_Followed = Pointed;
+			_Followed?.Changed += Follow;
+		}
+
+		_Pointed = PointedPart;
+		base.OnParametersSet();
+	}
+
+	private string? PointedPart => Pointed?.Id == Id ? Pointed.Part : null;
+
+	private void Follow()
+	{
+		if (_Pointed != PointedPart)
+		{
+			_Pointed = PointedPart;
+			StateHasChanged();
+		}
+	}
+
+	void IDisposable.Dispose()
+	{
+		_Followed?.Changed -= Follow;
+		Dispose();
+	}
+
+	// The dot stands for both.
+	private bool IsMoved(GroupPart part) => part.Key is Sideways or Forward && AxisOf(part.Key) is not null;
+
+	private DeviceAxisSourceDto? AxisOf(string part) => Rows.FirstOrDefault(row => row.Part.Key == part)?.Axis;
+
+	protected override bool Update()
+	{
+		var before = _Lit;
+		var last = 0;
+		foreach (var (_, order) in _Parts)
+		{
+			last = Math.Max(last, order);
+		}
+
+		_Lit = -1;
+		var latest = 0;
+		for (var index = 0; index < _Parts.Length; index++)
+		{
+			ref var part = ref _Parts[index];
+			var row = Rows[index];
+			part.Order = !IsUsed(Group, row.Line, row.Axis, ref part.PressedAt) ? 0 : part.Order == 0 ? ++last : part.Order;
+			if (part.Order > latest)
+			{
+				(_Lit, latest) = (index, part.Order);
+			}
+		}
+
+		return _Lit != before;
+	}
+}

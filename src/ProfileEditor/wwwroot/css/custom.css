@@ -1,6 +1,9 @@
 /* Forms for the settings of custom types, and the state of the user's own code. Shared classes are in app.css. */
-.ss .custom-form { display: flex; flex-direction: column; gap: 5px; padding: 8px 12px; }
-.ss .custom-setting { display: grid; grid-template-columns: 116px minmax(0, 1fr); gap: 8px; align-items: start; }
+/* The names have one column in all rows of a form, as wide as the longest one. */
+.ss .custom-form { display: grid; grid-template-columns: fit-content(45%) minmax(0, 1fr); gap: 5px 8px; padding: 8px 12px; }
+.ss .custom-form > * { grid-column: 1 / -1; }
+.ss .custom-form > .q.advanced { justify-self: start; }
+.ss .custom-setting { display: grid; grid-template-columns: subgrid; align-items: start; }
 /* The names come from the code of the user or a package, so they can be long. Then they break. */
 .ss .custom-setting > .nm { line-height: 18px; padding: 3px 0; white-space: normal; overflow-wrap: anywhere; }
 .ss .custom-control { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
@@ -18,16 +21,32 @@
 .ss .custom-number .custom-now, .ss .custom-hear { flex: none; padding: 0 6px; }
 .ss .custom-plain { display: contents; }
 .ss .custom-number .custom-mini { flex: none; color: var(--ac); }
+/* A slider with less than 80 pixels is of no use. Beside it are the number with 72, the step with 52, the gaps, and "Now" or the small curve. */
+.ss .custom-number:has(> input[type=range]) { container: custom-number / inline-size; }
+@container custom-number (max-width: 215px) {
+	.ss .custom-number > input[type=range] { display: none; }
+	.ss .custom-number > input[type=number] { flex: 1; width: auto; }
+}
+@container custom-number (max-width: 249px) {
+	.ss .custom-number:has(> .custom-mini) > input[type=range] { display: none; }
+	.ss .custom-number:has(> .custom-mini) > input[type=number] { flex: 1; width: auto; }
+}
+@container custom-number (max-width: 261px) {
+	.ss .custom-number:has(> .custom-now) > input[type=range] { display: none; }
+	.ss .custom-number:has(> .custom-now) > input[type=number] { flex: 1; width: auto; }
+}
 .ss .custom-check { margin: 5px 0; align-self: flex-start; }
 .ss .custom-add { align-self: flex-start; }
 .ss .custom-problem { overflow-wrap: anywhere; white-space: normal; }
 .ss .custom-none { margin: 0; }
 .ss .custom-more { display: flex; gap: 12px; align-items: end; }
-.ss .custom-more > label:first-child:not(.check) { width: 120px; }
+.ss .custom-more > label:first-child:not(.check), .ss .custom-mouse > .mouse-counts { width: 120px; }
+.ss .custom-mouse { flex-wrap: wrap; gap: 6px 12px; }
+.ss .custom-mouse > .mouse-center { flex: 1 1 100%; }
+.ss .custom-control > .mouse-gives { max-width: 180px; }
 .ss .custom-curve { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
 .ss .custom-inner { border-left: 1px solid var(--line); }
 .ss .custom-inner .custom-form { padding: 2px 0 2px 8px; }
-.ss .custom-inner .custom-setting { grid-template-columns: 92px minmax(0, 1fr); }
 .ss .custom-setting .missing { color: var(--bad); border-color: var(--bad); }
 .ss .custom-setting .missing option { color: var(--tx); }
 .ss .custom-row { display: flex; flex-direction: column; gap: 2px; min-width: 0; }

@@ -1,0 +1,60 @@
+@* What an axis of the mouse has that others don't: the button that centers it, and how far the mouse moves for all of it. The fields go into the grid around them. *@
+@using SharpSticks.InputAbstractions
+@{
+	var isStick = MouseEdit.IsStick(Source, Fixed);
+	var button = Source.Recenter is { } recenter ? new RouteText(Work.Document).Source(recenter) : null;
+}
+@* It means nothing for the movement alone. If the file has it all the same, it can be seen and taken away. *@
+@if (isStick || button is not null)
+{
+	<div class="wide mouse-center">
+		<span class="d small">@SettingFields.CenterWith</span>
+		<div class="with-links">
+			<PickerButton Id="@IdOf("center")" Class="@(button is null ? "b pick-what d" : "b pick-what")" Action="@($"Choose the button that centers the mouse{Of}…")" Of="button" Disabled="ReadOnly" Page="Ask"
+			              Title="@(isStick ? "While this button is held, the position is in the center. It moves on from there." : "Does nothing here, because its movement has no center.")">@(button?.Name ?? "None")</PickerButton>
+			<ControlLink End="button" IsIcon="true"/>
+			@if (button is not null && !ReadOnly)
+			{
+				<button class="q" type="button" id="@IdOf("center-clear")" title="No button centers it." aria-label="@($"Clear the button that centers the mouse{Of}")" @onclick="() => OnChange(new(Source with { Recenter = null }))">×</button>
+			}
+		</div>
+	</div>
+}
+<div class="wide mouse-counts"><DetailsNumber Id="@IdOf("counts")" Label="@SettingFields.CountsForFull.Label" Action="@(Of.Length == 0 ? null : ActionNames.Edit(SettingFields.CountsForFull.Label) + Of)" Value="Source.CountsPerUnit" Usual="SettingFields.CountsForFull.Usual" Step="100" ReadOnly="ReadOnly" OnDone="OnDone"
+               Tip="@(isStick ? "How far the mouse moves for a full deflection, in mouse counts. Empty is the usual distance." : "How far the mouse moves for a value of 1, in mouse counts. Empty is the usual distance.")" OnChange="SetCounts"/></div>
+
+@code {
+	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+	[Parameter, EditorRequired] public MouseAxisSourceDto Source { get; set; } = null!;
+
+	/// <summary>The ids of the elements, by "center", "center-clear" and "counts".</summary>
+	[Parameter, EditorRequired] public Func<string, string> IdOf { get; set; } = null!;
+
+	/// <summary>Which one the setting needs that has it. Null if it can have both.</summary>
+	[Parameter] public MouseAxisMode? Fixed { get; set; }
+
+	/// <summary>What else the button can't be, see <see cref="PickerControls.IsButton"/>.</summary>
+	[Parameter] public Func<ButtonSourceDto, bool>? Accepts { get; set; }
+
+	/// <summary>For the search: which of several mouse axes it is, with a space before it.</summary>
+	[Parameter] public string Of { get; set; } = string.Empty;
+
+	[Parameter] public bool ReadOnly { get; set; }
+	[Parameter, EditorRequired] public Action<MouseEdit> OnChange { get; set; } = null!;
+	[Parameter] public EventCallback OnDone { get; set; }
+
+	private void SetCounts(double? counts)
+	{
+		// "0" can be the start of "0.5".
+		if (counts is not <= 0.0)
+		{
+			OnChange(new(Source with { CountsPerUnit = counts == SettingFields.CountsForFull.Usual ? null : counts }) { Typed = nameof(Source.CountsPerUnit) });
+		}
+	}
+
+	private PickerPage Ask() => PickerControls.Input(Work, "Center the mouse with which button?", control => control is ButtonSourceDto source && Accepts?.Invoke(source) != false, picked =>
+	{
+		OnChange(new(Source with { Recenter = (ButtonSourceDto)picked.Value }) { Prepare = picked.Prepare });
+		return null;
+	});
+}

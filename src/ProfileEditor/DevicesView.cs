@@ -402,6 +402,8 @@ public sealed class DevicesModel
 	public static string SystemName(string system) => system == DeviceMatching.Linux ? "Linux" : "Windows";
 	public static string OtherSystem(string system) => system == DeviceMatching.Linux ? DeviceMatching.Windows : DeviceMatching.Linux;
 
+	public static string AxisNames(ImmutableArray<Axis> axes) => axes.IsDefaultOrEmpty ? "None" : string.Join(", ", axes.Select(RouteText.AxisName));
+
 	public string SlotName(uint slot) => SlotName(System, slot);
 
 	public static string SlotName(string system, uint slot) =>

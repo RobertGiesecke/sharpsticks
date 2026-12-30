@@ -12,6 +12,10 @@
 	@if (Signs is not null)
 	{
 		<span class="pz-signs" style="@SignStyle">@Signs</span>
+		@if (SignBox == 0.0 && ZoneSign.BoxIn(Side, 1) > 0.0)
+		{
+			<OnlySign Group="@Group" Rows="Rows" Zone="Placed.Zone" IsRound="@(Zone.Shape == PictureZoneShape.Ellipse)" Id="@Id" Pointed="@(IsEditing ? null : Pointed)" IsZoneSelected="IsSelected"/>
+		}
 	}
 	else if (Part is not null)
 	{
@@ -81,13 +85,19 @@
 	/// <summary>How many of them are next to each other, see <see cref="ZoneSign.Across"/>.</summary>
 	[Parameter] public int SignsAcross { get; set; } = 1;
 
-	/// <summary>Is told when the pointer is on the zone. Only for a zone of one part that shares its label.</summary>
+	/// <summary>The parts of the group, for a zone without room for all of their symbols, see <see cref="OnlySign"/>.</summary>
+	[Parameter] public ImmutableArray<PictureGroupLabel.RowVm> Rows { get; set; } = [];
+
+	/// <summary>Which of them a click there takes.</summary>
+	[Parameter] public Func<MouseEventArgs, int>? PartAt { get; set; }
+
+	/// <summary>Is told when the pointer is on the zone. Only for one of a group, whose label has a line for each part.</summary>
 	[Parameter] public PointedZone? Pointed { get; set; }
 
 	/// <summary>Set for a label that can't always be there. It is told when the pointer and the focus of the keyboard come and go.</summary>
 	[Parameter] public LooseLabels? Loose { get; set; }
 
-	/// <summary>The <see cref="LooseMark"/> of a label without a place of its own, or the lines to those that come up instead of its label.</summary>
+	/// <summary>The <see cref="LooseMark"/> of a label without a place of its own.</summary>
 	[Parameter] public RenderFragment? Mark { get; set; }
 
 	/// <summary>False for a zone whose label is that of its group, <see cref="PictureGroupLabel"/>.</summary>
@@ -143,7 +153,8 @@
 	private bool IsAxis => Zone.Axis is not null;
 	private bool IsHollow => Stack.HasOthers || Placed.Zone is { Width: > LargestFilled, Height: > LargestFilled };
 
-	private double SignBox => ZoneSign.BoxIn(Math.Min(Placed.Zone.Width, Placed.Zone.Height), SignsAcross, Signs is null && Part is { Key: "press" });
+	private double Side => Math.Min(Placed.Zone.Width, Placed.Zone.Height);
+	private double SignBox => ZoneSign.BoxIn(Side, SignsAcross, Signs is null && Part is { Key: "press" });
 	private string SignStyle => string.Create(CultureInfo.InvariantCulture, $"--sign:{SignBox:0.#}px");
 	private bool IsWholeHat => Zone is { Hat: not null, Direction: null } && Signs is null;
 	private string Label => Out.Length > 0 ? $"{Name}, {Out}{More}" : Name;
@@ -174,8 +185,13 @@
 		if (Pointed is not null || Loose is not null)
 		{
 			_Events ??= [];
-			_Events["onpointerenter"] = new EventCallback<PointerEventArgs>(Quiet.Instance, (Action)(() => Point(true)));
-			_Events["onpointerleave"] = new EventCallback<PointerEventArgs>(Quiet.Instance, (Action)(() => Point(false)));
+			_Events["onpointerenter"] = new EventCallback<PointerEventArgs>(Quiet.Instance, (Action<PointerEventArgs>)(args => Point(true, args)));
+			_Events["onpointerleave"] = new EventCallback<PointerEventArgs>(Quiet.Instance, (Action<PointerEventArgs>)(args => Point(false, args)));
+		}
+
+		if (Pointed is not null && Signs is not null && !IsEditing)
+		{
+			_Events!["onpointermove"] = new EventCallback<PointerEventArgs>(Quiet.Instance, (Action<PointerEventArgs>)PointAtPart);
 		}
 
 		if (Loose is not null)
@@ -187,10 +203,31 @@
 		base.OnParametersSet();
 	}
 
-	private void Point(bool isOn)
+	private void Point(bool isOn, PointerEventArgs args)
 	{
-		Pointed?.Set(isOn ? Id : null);
+		if (isOn && Signs is not null)
+		{
+			PointAtPart(args);
+		}
+		else
+		{
+			Pointed?.Set(isOn ? Id : null);
+		}
+
 		Loose?.Point(Id, isOn);
+	}
+
+	// While zones are edited, a click takes the zone and none of its parts.
+	private void PointAtPart(PointerEventArgs args)
+	{
+		if (!IsEditing && PartAt?.Invoke(args) is >= 0 and var part)
+		{
+			Pointed?.Set(Id, Rows[part].Part.Key);
+		}
+		else
+		{
+			Pointed?.Set(null);
+		}
 	}
 
 	private void Focus(bool isOn)

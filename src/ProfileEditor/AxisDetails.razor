@@ -72,7 +72,7 @@ else
 		}
 		@if (ReadBackMarks.OfControl(line.Control) is { } mark && Work.Document.ReadBack.OrEmpty().Contains(mark))
 		{
-			<div class="read-back" id="read-back"><span title="What SharpSticks sends to it may come back in as input. This was marked as intended, so there is no warning about it.">Read back on purpose</span>
+			<div class="read-back" id="read-back"><span title="What SharpSticks sends to it may come back in as input. This was marked as intended, so there is no warning about it.">@ReadBackMarks.Title</span>
 				<button class="q" data-action="Warn again when it is read back" title="Take the mark away. The warning about a possible circle then comes back." @onclick="() => { Work.EndStep(); Work.Edit(document => ReadBackMarks.Remove(document, mark)); }">Remove mark</button></div>
 		}
 	</div>

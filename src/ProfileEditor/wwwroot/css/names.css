@@ -1,10 +1,10 @@
 /* A name that begins as another one of its list does, see NameCuts.cs. All of it is there as one text, and what has no room gets the size 0, because
-   only so the rest moves up without a gap. Each piece needs room for itself, for all that comes after it and for "…", which goes away when the whole
-   name fits. A size is all or nothing: half a pixel decides. */
-.ss .cut { display: inline-block; width: var(--wide); max-width: 100%; container-type: inline-size; overflow: hidden; white-space: pre; vertical-align: top; }
+   only so the rest moves up without a gap. Each piece needs room for itself, for all that comes after it and for "…", which goes away when there is
+   room for what tells the name from the others. Then all of it is there, and what doesn't fit is cut at the end. A size is all or nothing: half a pixel decides. */
+.ss .cut { display: inline-block; width: var(--wide); max-width: 100%; container-type: inline-size; overflow: hidden; text-overflow: ellipsis; white-space: pre; vertical-align: top; }
 /* Text without a size would still make the line higher, as it stands lower in it. */
 .ss .cut *, .ss .cut *::before { line-height: 0; }
-.ss .cut-dots::before { content: "…" / ""; font-size: clamp(0px, (var(--need) - .5px - 100cqi) * 999, 1em); }
+.ss .cut-dots::before { content: "…" / ""; font-size: clamp(0px, (var(--tells) - .5px - 100cqi) * 999, 1em); }
 .ss .cut-part { font-size: clamp(0px, (100cqi - var(--at) + .5px) * 999, 1em); }
 /* The line of a link or of a blocked input doesn't go into it by itself. */
 .ss .link:is(:hover, :focus-visible) .cut { text-decoration: underline; text-underline-offset: 2px; }

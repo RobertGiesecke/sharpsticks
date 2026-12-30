@@ -40,12 +40,14 @@ public static partial class ProblemText
 			found.AddRange(problem.Path.Contains("].source", StringComparison.Ordinal) ? text.Line(route).Input.Links : ControlsOf(route));
 		}
 
-		return found.Count == 0 ? null : Endpoint.Join(found.SelectMany(static end => end.Links).DistinctBy(static end => (end.Control is AxisSourceDto or ButtonSourceDto, end.Origin)), ", ");
+		return found.Count == 0 ? null : Endpoint.Join(found.SelectMany(static end => end.Links).DistinctBy(static end => (end.Control is AxisSourceDto or ButtonSourceDto, end.Origin, (end.Control as RouteDto)?.Id)), ", ");
 
 		RouteDto? Route(string id) => document.Routes.OrEmpty().FirstOrDefault(route => ProfileIds.Comparer.Equals(route.Id, id));
 
 		// The same ones that the name of the route is made of.
-		IEnumerable<Endpoint> ControlsOf(RouteDto route) => text.Outputs(route) is { IsEmpty: false } outputs ? outputs : text.Line(route).Input.Links;
+		IEnumerable<Endpoint> ControlsOf(RouteDto route) => text.Outputs(route) is not { IsEmpty: false } outputs ? text.Line(route).Input.Links
+			: route is MacroRouteDto ? text.Line(route).Input.Links.Concat(outputs)
+			: outputs;
 	}
 
 	public static string Message(Workspace work, ProfileProblem problem)
@@ -62,7 +64,10 @@ public static partial class ProblemText
 			var id = match.Groups[1].Value;
 			if ((document.Routes ?? []).FirstOrDefault(route => ProfileIds.Comparer.Equals(route.Id, id)) is { } route)
 			{
-				return $"“{(text ??= new(document)).Name(route)}”";
+				text ??= new(document);
+
+				// What the user calls a macro doesn't say which button it is on.
+				return $"“{(route is MacroRouteDto { Name: not null } ? text.TitleWithoutMode(route) : text.Name(route))}”";
 			}
 
 			if (ModeTree.Find(work.Layers, id) is { } mode)

@@ -1,4 +1,6 @@
 using System.Collections.Immutable;
+using System.Globalization;
+using System.Text.Json;
 using SharpSticks.Profiles;
 
 namespace SharpSticks.ProfileEditor;
@@ -139,6 +141,39 @@ public static class ModeSteps
 		var step = new ModeStep([press], ModeStepKind.Press, string.Empty, string.Empty, null);
 		return WithKind(step, kind is ModeStepKind.Press or ModeStepKind.Release ? kind : ModeStepKind.Tap).Actions;
 	}
+
+	/// <summary>A step in a sentence: "release Fire", "tap Landing gear".</summary>
+	/// <param name="detail">
+	/// 0: like its line in the list. 1: also what that line leaves out and another step can differ in, which is the device of an
+	/// output and how far it scrolls. 2: also how long a tap is.
+	/// </param>
+	public static string Say(ProfileDocument document, ModeStep step, int detail = 0)
+	{
+		var what = step.What;
+		if (detail > 0)
+		{
+			what = step.Actions[0] switch
+			{
+				PressDto or ReleaseDto when new RouteText(document).Target(step.Actions[0]) is { Group.Length: > 0 } output => $"{output.Group} · {output.Name}",
+				ScrollDto scroll when SettingFields.Notches(scroll.Amount, scroll.Unit) is var notches => $"{what}, {notches} {(notches == "1" ? "notch" : "notches")}",
+				_ => what,
+			};
+		}
+
+		if (detail > 1 && step is { Kind: ModeStepKind.Tap, Actions: [_, WaitDto wait, _] })
+		{
+			what += string.Create(CultureInfo.InvariantCulture, $" for {wait.DurationMs:0.##} ms");
+		}
+
+		return step.Text.Length == 0 ? what : $"{char.ToLowerInvariant(step.Text[0])}{step.Text[1..]} {what}".TrimEnd();
+	}
+
+	/// <summary>Whether two steps do the same, also where their lines say the same of both.</summary>
+	public static bool IsSame(ModeStep one, ModeStep other) => one.Actions.Length == other.Actions.Length
+		&& one.Actions.Zip(other.Actions).All(static pair => pair.First.Equals(pair.Second) || Json(pair.First) == Json(pair.Second));
+
+	// Settings of custom steps and lists of modes are only equal as text.
+	private static string Json(MacroActionDto action) => JsonSerializer.Serialize(action, ProfileJsonContext.Default.MacroActionDto);
 
 	/// <summary>Which step it is, for the search, such as "On press, step 2: Tap Gear".</summary>
 	public static string About(string list, int index, ModeStep step) => $"{list}, step {index + 1}: {$"{step.Text} {step.What}".Trim()}";

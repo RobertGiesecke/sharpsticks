@@ -32,6 +32,12 @@ public sealed record SearchItem(SearchGroup Group, string Title, string Detail =
 	/// <summary>Other names for it, each of which finds it as well as <see cref="Also"/>.</summary>
 	public ImmutableArray<string> Words { get; init; } = [];
 
+	/// <summary>
+	/// What is inside of it, such as the outputs of a macro. Each finds it after all its own names, and has the detail that the
+	/// line shows then, because nothing else would say why it is there.
+	/// </summary>
+	public ImmutableArray<(string Name, string Detail)> Inside { get; init; } = [];
+
 	/// <summary>What the device calls it, see <see cref="ControlLine.Hardware"/>. Dim behind the name of the part.</summary>
 	public string? Hardware { get; init; }
 
@@ -68,7 +74,11 @@ public sealed record SearchItem(SearchGroup Group, string Title, string Detail =
 }
 
 /// <summary>A line that matches, with the positions of the letters found.</summary>
-public readonly record struct SearchHit(SearchItem Item, int[] Hits);
+public readonly record struct SearchHit(SearchItem Item, int[] Hits)
+{
+	/// <summary>The detail of the item, or another one if something inside of it was found.</summary>
+	public string Detail { get; init; } = Item.Detail;
+}
 
 public static class SearchItems
 {
@@ -100,12 +110,17 @@ public static class SearchItems
 			var outputs = text.Outputs(route, line);
 			var name = RouteText.Name(line, outputs);
 
-			// The input is in the name of a macro already.
 			var mode = ModeTree.Name(layers, route.Layer);
 			var input = line.Input.Full;
-			items.Add(new(SearchGroup.Routes, name, route is MacroRouteDto ? $"macro, {mode}" : $"from {input}, {mode}")
+
+			// The input is what a macro without a name is called.
+			var from = route is MacroRouteDto { Name: null } ? mode : $"from {input}, {mode}";
+			items.Add(new(SearchGroup.Routes, name, route is MacroRouteDto ? $"macro, {from}" : from)
 			{
 				Also = input,
+				Inside = route is MacroRouteDto macro
+					? [..macro.OnPress.OrEmpty().Concat(macro.OnRelease.OrEmpty()).Select(text.Target).OfType<Endpoint>().Select(static end => end.Name).Distinct().Select(sent => (sent, $"macro with {sent}, {from}"))]
+					: [],
 				Tip = RouteText.Also(outputs) is { } also ? RouteText.WithAll(name, also) : null,
 				AlsoIn = route is MacroRouteDto ? SearchGroup.Macros : null,
 				Place = here with { Mode = route.Layer, Route = route.Id },
@@ -264,6 +279,11 @@ public static class SearchItems
 			{
 				found.Add((new(item, []), 1000 + best));
 			}
+			else if (BestOf([..item.Inside.Select(static part => part.Name)], query) is { } inside)
+			{
+				var part = item.Inside.First(part => ControlsFilter.Match(part.Name, query) is { } letters && Score(part.Name, letters) == inside);
+				found.Add((new(item, []) { Detail = part.Detail }, inside < Alike ? IsInside : 2000 + inside));
+			}
 		}
 
 		return
@@ -278,6 +298,9 @@ public static class SearchItems
 
 	// The score of a word that means the same: after every place that has the typed letters together, before those with gaps.
 	private const int Alike = 3;
+
+	// The score of what has it inside: after what is called like that, before what only says it somewhere, such as the actions on a step.
+	private const int IsInside = 4;
 
 	private static int? BestOf(ImmutableArray<string> words, string query)
 	{

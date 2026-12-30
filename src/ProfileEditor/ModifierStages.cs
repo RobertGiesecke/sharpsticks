@@ -41,6 +41,15 @@ public sealed class StageView
 	/// <summary>Moves another axis to where a modifier reads a value.</summary>
 	public required Action<AxisSourceDto, double> Move { get; init; }
 
+	/// <summary>Moves the levers of a blend to where it reads a value. If something is between a lever and the blend, that still changes it.</summary>
+	public void Pull(BlendedCurveDto blend, double value)
+	{
+		foreach (var lever in blend.Factors.OrEmpty().OfType<AxisValueDto>())
+		{
+			Move(lever.Source, value);
+		}
+	}
+
 	public StageInputs Inputs => new(Raw, Held.Contains);
 
 	public bool IsHeld(WhenPressedDto pressed) => pressed.Buttons.OrEmpty().Any(Held.Contains);
@@ -367,6 +376,7 @@ public static class ModifierStages
 	public const string ElseKey = "-else";
 	public const string AxisKey = "-axis";
 	public const string StepKey = "-step";
+	public const string LeverCurveKey = "-lever-curve";
 
 	/// <param name="key">That of the list.</param>
 	/// <param name="step">From 0.</param>

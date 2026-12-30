@@ -24,6 +24,7 @@
 			{
 				var index = number;
 				var (item, hits) = _Shown[index];
+				var detail = _Shown[index].Detail;
 				if (HeadOf(index) is { } head)
 				{
 					<div class="d small search-head" id="@(index == 0 ? "search-here" : "search-rest")">@head</div>
@@ -37,10 +38,10 @@
 					{
 						<span class="nm @(item.IsNew ? "search-new" : null)" title="@(item.Tip ?? (item.Of is null ? item.Title : null))">@ControlsFilter.Marked(item.Title, hits)</span>
 					}
-					<span class="d nm small">@item.Detail@if (item is { Hardware: { } behind, IsPartInDetail: true })
+					<span class="d nm small">@detail@if (item is { Hardware: { } behind, IsPartInDetail: true })
 						{
 							<span class="hw">@behind</span>
-						}@(item.Disabled is null ? null : item.Detail.Length > 0 ? $" — {item.Disabled}" : item.Disabled)@if (item.Keys is { } keys)
+						}@(item.Disabled is null ? null : detail.Length > 0 ? $" — {item.Disabled}" : item.Disabled)@if (item.Keys is { } keys)
 						{
 							<span class="m search-keys">@keys</span>
 						}</span>

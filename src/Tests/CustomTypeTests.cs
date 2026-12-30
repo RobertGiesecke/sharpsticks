@@ -1,7 +1,9 @@
 using System.Buffers;
 using System.ComponentModel;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using Globals.Extensions;
 using SharpSticks.Profiles;
 using static SharpSticks.Tests.ProfileTestData;
@@ -34,7 +36,7 @@ public sealed class CustomTypeTests
 		[Factor] public double Factor { get; init; } = 1;
 		[MouseCounts] public int Counts { get; init; } = 500;
 		[PerSecond] public double? Speed { get; init; }
-		[Duration(Max = 2000)] public TimeSpan Delay { get; init; } = TimeSpan.FromSeconds(0.25);
+		[Duration(Max = 2000), AdvancedSetting] public TimeSpan Delay { get; init; } = TimeSpan.FromSeconds(0.25);
 		public double Plain { get; init; }
 		public int Whole { get; init; } = -3;
 		public uint Positive { get; init; }
@@ -635,6 +637,33 @@ public sealed class CustomTypeTests
 
 		Assert.Equal(buffer.WrittenSpan, again.WrittenSpan);
 		Assert.Throws<JsonException>(() => CustomKinds.ReadSchemas(JsonDocument.Parse("""[ { "category": "modifier" } ]""").RootElement));
+	}
+
+	[Fact]
+	public void AnAdvancedSetting_IsOneAfterJsonToo_AndNoneFromAnOlderPackage()
+	{
+		var schema = CustomTypes.All.Find("test.everything")!.Schema;
+		Assert.Equal(["delayMs"], Advanced(schema));
+
+		var buffer = new ArrayBufferWriter<byte>();
+		using (var writer = new Utf8JsonWriter(buffer))
+		{
+			CustomTypes.All.WriteSchemas(writer);
+		}
+
+		var json = Encoding.UTF8.GetString(buffer.WrittenSpan);
+		// Only written if it is so.
+		Assert.Single(Regex.Matches(json, "\"advanced\":"));
+		Assert.Equal(["delayMs"], Advanced(Read(json)));
+		Assert.Empty(Advanced(Read(json.Replace(",\"advanced\":true", string.Empty, StringComparison.Ordinal))));
+
+		static CustomSchema Read(string json)
+		{
+			using var document = JsonDocument.Parse(json);
+			return CustomKinds.ReadSchemas(document.RootElement).Find("test.everything")!.Schema;
+		}
+
+		static IEnumerable<string> Advanced(CustomSchema schema) => schema.Properties.Where(static setting => setting.Advanced).Select(static setting => setting.Name);
 	}
 
 	[Fact]

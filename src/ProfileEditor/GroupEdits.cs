@@ -52,7 +52,7 @@ public static class GroupEdits
 			groups = groups.SetItem(other, group with { Parts = kept.IsEmpty ? null : kept });
 		}
 
-		return Named(device, device with { Groups = groups });
+		return LinkedZones.WithNewWhole(device, Named(device, device with { Groups = groups }));
 	});
 
 	/// <summary>Takes the inputs out of a part. They keep their names and routes.</summary>

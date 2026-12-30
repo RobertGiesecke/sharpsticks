@@ -115,7 +115,11 @@ public partial class Editor
 		}
 	}
 
-	private ImmutableArray<MenuEntry> MenuEntries(string kind) => Menus.For(kind, [..PageActions.MenuControls(Js, Menus.NamesOf(kind)), ..MenuCommands(kind)]);
+	private ImmutableArray<MenuEntry> MenuEntries(string kind)
+	{
+		MenuControl[] commands = [..MenuCommands(kind)];
+		return Menus.For(kind, [..PageActions.MenuControls(Js, Menus.NamesOf(kind).Except(commands.Select(static command => command.Name))), ..commands]);
+	}
 
 	private async void OnMenuVersions()
 	{
@@ -139,12 +143,17 @@ public partial class Editor
 		}
 	}
 
-	/// <summary>What works on the selected row but has no control on the page.</summary>
+	/// <summary>What works on the selected row but has no control on the page, or a disabled one.</summary>
 	private IEnumerable<MenuControl> MenuCommands(string kind)
 	{
 		if (kind == "control" && RenameSelected() is { } rename)
 		{
 			yield return new(Menus.RenameControl, rename.Title) { Why = rename.Disabled, Keys = rename.Keys };
+		}
+
+		if (kind == "route" && RenameElsewhere() is { } elsewhere)
+		{
+			yield return new(Menus.RenameRoute, elsewhere.Title) { Keys = elsewhere.Keys };
 		}
 	}
 
@@ -166,6 +175,10 @@ public partial class Editor
 		if (entry.Control.Name == Menus.RenameControl)
 		{
 			await (RenameSelected()?.Run?.Invoke() ?? Task.CompletedTask);
+		}
+		else if (entry.Control.Name == Menus.RenameRoute && RenameElsewhere()?.Run is { } rename)
+		{
+			await rename();
 		}
 		else
 		{

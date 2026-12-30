@@ -38,6 +38,12 @@ public interface IRuntimeContext
 	/// </summary>
 	public CurveTuning? LiveTuning => null;
 
+	/// <summary>
+	/// Where a modifier asks for the next frame while it is still on its way to a steady output. Only read while the
+	/// runtime is being built, and only by a modifier that will use it. Null if nothing here makes frames by itself.
+	/// </summary>
+	public FrameRequest? FrameRequest => null;
+
 	/// <summary>Resolve a layer reference once while a macro is prepared.</summary>
 	public int ResolveLayer(LayerReference layer);
 

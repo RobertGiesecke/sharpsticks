@@ -275,7 +275,7 @@ public sealed class MergedDevicesTests
 		var (ours, theirs) = (Following(file: DeviceLibrary.FileName), Following("""{ "left": {}, "right": { "name": "Mine" }, "pedals": {} }"""));
 
 		// Of the two libraries, only what the other branch has itself is its own change.
-		Assert.Equal(["Mine, Name: default → Mine", "Device library, : library → My devices"], Lines(ours, new(ours, theirs, 1)));
+		Assert.Equal(["Mine, Name: not named → Mine", "Device library, : library → My devices"], Lines(ours, new(ours, theirs, 1)));
 		var result = TakeAll(ours, new(ours, theirs, 1));
 		Assert.Equal(Desk, result.DeviceFile);
 		AssertSameDevices(theirs, result);

@@ -40,6 +40,11 @@
 .ss .rest-label { justify-self: end; }
 /* How a route reads its axis has longer texts than the numbers beside it. */
 .ss aside .settings .wide { grid-column: span 2; }
+.ss aside .settings > .q.advanced { grid-column: 1 / -1; justify-self: start; }
+/* The button that centers the mouse, with what takes it away. */
+.ss .mouse-center { min-width: 0; }
+.ss .mouse-center .b { flex: 0 1 auto; }
+.ss .mouse-center .q { padding: 0 4px; }
 .ss aside .settings .missing { color: var(--bad); border-color: var(--bad); }
 .ss aside .settings .missing option { color: var(--tx); }
 .ss .axis-details { padding: 8px 12px; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 6px; flex: none; }

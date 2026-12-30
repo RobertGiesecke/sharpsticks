@@ -1,14 +1,29 @@
 @* The graph of a route's curve with its handles, drawn with the runtime's own curve code. *@
 @using Microsoft.JSInterop
 @inject IJSRuntime Js
-<svg id="graph" class="curve-graph" viewBox="0 0 388 268" role="img" aria-label="Curve: input left to right, output bottom to top"
+@* The mark of a lever in it says where that is, which an image as a whole would hide. *@
+<svg id="@($"graph{Key}")" class="@(IsQuarter ? "curve-graph quarter" : "curve-graph")" viewBox="@(IsQuarter ? "0 0 388 134" : "0 0 388 268")" role="@(IsQuarter ? "group" : "img")" aria-label="@(IsQuarter ? "Lever curve: lever left to right, result bottom to top" : "Curve: input left to right, output bottom to top")"
      @onpointerdown="e => OnDown(e, Handle.Live)" @onpointermove="OnMove" @onpointerup="OnUp" @onpointercancel="OnUp">
-	<path d="M12 134H376M194 12V256" stroke="var(--dim)" stroke-width="1" fill="none"/>
-	<path d="M103 12V256M285 12V256M12 73H376M12 195H376M12 12H376V256H12Z" stroke="var(--line)" stroke-width="1" fill="none"/>
-	<path id="other-path" d="@_OtherPath" stroke="var(--dim)" stroke-width="1.2" stroke-dasharray="4 3" fill="none"/>
-	<path id="curve-path" d="@_Path" stroke="var(--ac)" stroke-width="1.8" fill="none"/>
-	<LiveMix RouteId="@RouteId" Preview="Preview" Path="@_MixPath" PathAt="MixPath" Blend="Blend" LiveBlend="LiveBlend" LeverKey="@LeverKey"/>
-	<LiveDot RouteId="@RouteId" Preview="Preview" Idle="Idle" Flow="Flow" Input="Input" Output="Output" IsCross="true" Blend="Blend" LiveBlend="LiveBlend" LeverKey="@LeverKey"/>
+	@if (IsQuarter)
+	{
+		<path d="M194 12V122M12 67H376M12 12H376V122" stroke="var(--line)" stroke-width="1" fill="none"/>
+		<path d="M12 12V122H376" stroke="var(--dim)" stroke-width="1" fill="none"/>
+	}
+	else
+	{
+		<path d="M12 134H376M194 12V256" stroke="var(--dim)" stroke-width="1" fill="none"/>
+		<path d="M103 12V256M285 12V256M12 73H376M12 195H376M12 12H376V256H12Z" stroke="var(--line)" stroke-width="1" fill="none"/>
+		<path id="@($"other-path{Key}")" d="@_OtherPath" stroke="var(--dim)" stroke-width="1.2" stroke-dasharray="4 3" fill="none"/>
+	}
+	<path id="@($"curve-path{Key}")" d="@_Path" stroke="var(--ac)" stroke-width="1.8" fill="none"/>
+	@if (!IsQuarter)
+	{
+		@if (Other is not null || Key.Length == 0)
+		{
+			<LiveMix RouteId="@RouteId" Preview="Preview" Path="@_MixPath" PathAt="MixPath" Blend="Blend" LiveBlend="LiveBlend" LeverKey="@LeverKey"/>
+		}
+		<LiveDot RouteId="@RouteId" Preview="Preview" Idle="Idle" Flow="Flow" Input="Input" Output="Output" IsCross="true" Blend="Blend" LiveBlend="LiveBlend" LeverKey="@LeverKey"/>
+	}
 	@if (!ReadOnly)
 	{
 		var names = Names();
@@ -23,14 +38,21 @@
 			var isEnd = handle == Handle.End;
 			var (labelX, labelY) = isEnd ? names.End : handle == Handle.Exponent ? names.Exponent : names.Linear;
 			<g @key="id">
-				<circle id="@id" cx="@F(X(x))" cy="@F(Y(y))" r="6" fill="var(--bg)" stroke="var(--ac)" stroke-width="2" style="cursor: move"
+				<circle id="@(id + Key)" cx="@F(AtX(x))" cy="@F(AtY(y))" r="6" fill="var(--bg)" stroke="var(--ac)" stroke-width="2" style="cursor: move"
 				        @onpointerdown="e => OnDown(e, handle)" @onpointerdown:stopPropagation="true"><title>@tip</title></circle>
 				<text x="@F(labelX)" y="@F(labelY)" font-size="11" data-label="@id"
 				      text-anchor="@(isEnd ? "end" : "start")" fill="var(--ac)">@label</text>
 			</g>
 		}
 	}
-	<LiveDot RouteId="@RouteId" Preview="Preview" Idle="Idle" Flow="Flow" Input="Input" Output="Output" Blend="Blend" LiveBlend="LiveBlend" LeverKey="@LeverKey"/>
+	@if (IsQuarter)
+	{
+		@Mark
+	}
+	else
+	{
+		<LiveDot RouteId="@RouteId" Preview="Preview" Idle="Idle" Flow="Flow" Input="Input" Output="Output" Blend="Blend" LiveBlend="LiveBlend" LeverKey="@LeverKey"/>
+	}
 </svg>
 
 @code {
@@ -67,6 +89,9 @@
 
 	// Where a drag of the linear share began.
 	private double _YStart, _LinearStart, _MiddleStart;
+
+	/// <summary>What the ids of its elements end with. Set for a second graph on the page.</summary>
+	[Parameter] public string Key { get; set; } = string.Empty;
 
 	/// <summary>The route whose live values the graph shows.</summary>
 	[Parameter] public string? RouteId { get; set; }
@@ -107,6 +132,18 @@
 	[Parameter] public double Output { get; set; }
 
 	[Parameter] public bool ReadOnly { get; set; }
+
+	/// <summary>
+	/// It is the curve of a lever: only what goes from 0 to 1 is shown, in half the height. <see cref="Mark"/> is in the
+	/// place of the point where the input is.
+	/// </summary>
+	[Parameter] public bool IsQuarter { get; set; }
+
+	/// <summary>See <see cref="IsQuarter"/>. Placed with <see cref="Curves.QuarterX"/>.</summary>
+	[Parameter] public RenderFragment? Mark { get; set; }
+
+	/// <summary>The smallest exponent that a handle gives.</summary>
+	[Parameter] public double LowestExponent { get; set; } = 0.2;
 
 	/// <summary>The changed curve, and a key that is the same for all changes of one drag.</summary>
 	[Parameter] public EventCallback<(CurveDto Curve, string Key)> OnChange { get; set; }
@@ -154,13 +191,18 @@
 
 	private double Apply(double x) => _Modifier.Apply(x, null!, ApplyMode.Peek);
 
-	private static string Path(Func<double, double> curve)
+	private double Lowest => IsQuarter ? 0.0 : -1.0;
+
+	private double AtX(double value) => IsQuarter ? Curves.QuarterX(value) : X(value);
+	private double AtY(double value) => IsQuarter ? Curves.QuarterY(value) : Y(value);
+
+	private string Path(Func<double, double> curve)
 	{
 		var text = new System.Text.StringBuilder(Curves.Points * 12);
 		for (var index = 0; index < Curves.Points; index++)
 		{
-			var x = -1.0 + 2.0 * index / (Curves.Points - 1);
-			text.Append(index == 0 ? 'M' : 'L').Append(F(X(x))).Append(' ').Append(F(Y(Math.Clamp(curve(x), -1.0, 1.0))));
+			var x = Lowest + (1.0 - Lowest) * index / (Curves.Points - 1);
+			text.Append(index == 0 ? 'M' : 'L').Append(F(AtX(x))).Append(' ').Append(F(AtY(Math.Clamp(curve(x), Lowest, 1.0))));
 		}
 
 		return text.ToString();
@@ -168,12 +210,12 @@
 
 	private ((double X, double Y) End, (double X, double Y) Exponent, (double X, double Y) Linear) Names()
 	{
-		return Curves.HandleNames(Place(Handle.End), Place(Handle.Exponent), Place(Handle.Linear));
+		return Curves.HandleNames(Place(Handle.End), Place(Handle.Exponent), Place(Handle.Linear), IsQuarter);
 
 		(double X, double Y) Place(Handle handle)
 		{
 			var (x, y) = At(handle);
-			return (X(x), Y(y));
+			return (AtX(x), AtY(y));
 		}
 	}
 
@@ -185,7 +227,7 @@
 			Handle.Linear => LinearAt,
 			_ => 1.0,
 		};
-		return (x, Math.Clamp(Apply(x), -1.0, 1.0));
+		return (x, Math.Clamp(Apply(x), Lowest, 1.0));
 	}
 
 	private async Task OnDown(PointerEventArgs args, Handle handle)
@@ -195,14 +237,14 @@
 			return;
 		}
 
-		var place = DetailsRect.Capture(Js, "graph", args.PointerId);
+		var place = DetailsRect.Capture(Js, $"graph{Key}", args.PointerId);
 		_Scale = Math.Max(place.Width, 1.0) / 388.0;
 		_Dragging = handle;
 		(_ClientX, _ClientY) = (args.ClientX, args.ClientY);
 		await OnStepEnded.InvokeAsync();
 		if (handle == Handle.Live)
 		{
-			(_X, _Y) = (((args.ClientX - place.Left) / _Scale - 194.0) / 182.0, 0.0);
+			(_X, _Y) = (((args.ClientX - place.Left) / _Scale - AtX(0.0)) / (AtX(1.0) - AtX(0.0)), 0.0);
 			await Drag(args.ShiftKey);
 		}
 		else
@@ -223,8 +265,8 @@
 		}
 
 		var step = (args.ShiftKey ? 0.1 : 1.0) / _Scale;
-		_X += (args.ClientX - _ClientX) * step / 182.0;
-		_Y -= (args.ClientY - _ClientY) * step / 122.0;
+		_X += (args.ClientX - _ClientX) * step / (AtX(1.0) - AtX(0.0));
+		_Y -= (args.ClientY - _ClientY) * step / (AtY(0.0) - AtY(1.0));
 		(_ClientX, _ClientY) = (args.ClientX, args.ClientY);
 		await Drag(args.ShiftKey);
 	}
@@ -244,20 +286,20 @@
 		switch (_Dragging)
 		{
 			case Handle.Live:
-				await OnInput.InvokeAsync((Math.Clamp(_X, -1.0, 1.0), fine));
+				await OnInput.InvokeAsync((Math.Clamp(_X, Lowest, 1.0), fine));
 				break;
 			case Handle.End:
 				await Change(curve with
 				{
 					Saturation = Round(Math.Clamp(_X, 0.1, 1.0)),
 					// A curve that is upside down stays so until it is dragged over the middle.
-					Max = Round(Math.Clamp(_Y, curve.Max < 0.0 ? -1.0 : 0.0, 1.0)),
+					Max = Round(Math.Clamp(_Y, curve.Max < 0.0 ? Lowest : 0.0, 1.0)),
 				}, "curve.end");
 				break;
 			// Without a maximum, or as a straight line only, the curve has no exponent to see.
 			case Handle.Exponent when !curve.IsFlat && curve.LinearShare < 0.99:
 				var power = Math.Clamp((_Y / curve.Max - curve.LinearShare * ExponentAt) / (1.0 - curve.LinearShare), 0.001, 0.99);
-				await Change(curve with { Exponent = Round(Math.Clamp(Math.Log(power) / Math.Log(ExponentAt), 0.2, 6.0)) }, "curve.exponent");
+				await Change(curve with { Exponent = Round(Math.Clamp(Math.Log(power) / Math.Log(ExponentAt), LowestExponent, 6.0)) }, "curve.exponent");
 				break;
 			case Handle.Linear when !curve.IsFlat:
 				// Not where the handle would have to be for the pointer: near the middle of the graph the
@@ -268,7 +310,7 @@
 				// again for each share. Otherwise more linear share looks the same as less exponent.
 				var up = (_MiddleStart > 0.5 ? -1 : 1) * Math.Sign(curve.Max);
 				// The share at which the exponent would leave its range.
-				var limit = Math.Pow(0.5, _MiddleStart < 0.5 ? 6.0 : 0.2);
+				var limit = Math.Pow(0.5, _MiddleStart < 0.5 ? 6.0 : LowestExponent);
 				var most = Math.Abs(0.5 - limit) < 1e-9 ? 0.0 : Math.Clamp((_MiddleStart - limit) / (0.5 - limit), 0.0, 1.0);
 				var share = Round(Math.Clamp(_LinearStart + up * (_Y - _YStart), 0.0, Math.Max(most, 0.0)));
 				// No dead travel after the pointer went past an end.
@@ -276,7 +318,7 @@
 				if (share < 1.0)
 				{
 					var rest = Math.Max(1e-6, (_MiddleStart - share * 0.5) / (1.0 - share));
-					await Change(curve with { LinearShare = share, Exponent = Round(Math.Clamp(Math.Log(rest) / Math.Log(0.5), 0.2, 6.0)) }, "curve.linear");
+					await Change(curve with { LinearShare = share, Exponent = Round(Math.Clamp(Math.Log(rest) / Math.Log(0.5), LowestExponent, 6.0)) }, "curve.linear");
 				}
 
 				break;

@@ -17,10 +17,12 @@ Scripts that use the packages normally need no changes in their code. A few thin
 - An axis, button or hat that a connected device doesn't have counts as let go too, as on an unplugged device: the axis is at its neutral position. On Windows such an axis used to be read as pushed all the way to one end, so its route held the output there.
 - While the lever of a fine axis (`FineAxisOptions.SwitchAxes`) is pulled, only the fine output moves now, and stops at its end. When the lever is let go, the coarse output takes over at once. Before, the coarse output also took over while the lever was pulled, for values above `FineAxisScale`. `Overflow = FineAxisOverflow.CoarseTakesOver` brings that back. Profiles change in the same way, and the editor has the choice as "Larger values while pulled". Without a lever nothing changes.
 - A modifier that moves by itself, such as one that fades or smooths, goes on when no input moves, also inside another modifier. Inside a blend, merged axes or the value of another axis it used to stop halfway.
+- A smoothed lever of a blend (`LeverSmoothingTimeConstant`) now arrives at its end without `Stateful` too. Before, the output could stop short of it when the lever stood still.
 
 ### New for scripts
 
 - Your own modifiers, macro steps and calculated inputs, in classes marked with `DeriveConfig`. The editor shows a form for their settings. A calculated axis can go wherever an axis of a device can be a position: into fine axis routes, absolute-to-relative routes, and as the lever of a blend.
+- `[AdvancedSetting]` on a setting of your own class is for what most people never need to change: the editor shows it only after a click on "Advanced".
 - Several modifiers one after the other: in `curve.Then(blend)`, the blend gets what the curve gives. It can stand wherever a modifier can, also inside another one.
 - Zones, toggles and inverted buttons as inputs.
 - Hat switches: every direction can be used like a button, for example `Stick.Hats.Hat1.Up`. Up, right, down and left also count as pressed on the diagonals beside them.
@@ -28,6 +30,7 @@ Scripts that use the packages normally need no changes in their code. A few thin
 - Curves of a running setup can be changed without building it again, with `BuildOptions.EnableLiveTuning`.
 - `BuildOptions.PauseWhen` and `PauseUnless` pause a script, for example while the game isn't in front.
 - `FallbackTo` says where an axis goes when its device is gone.
+- `Name` in the options of `ComplexRoute` says what the route is for, such as "Hold for gimbals". The editor calls it that when the script is imported.
 
 ### New: profiles and the tray app
 
@@ -48,7 +51,7 @@ Scripts that use the packages normally need no changes in their code. A few thin
 
 ### New: the editor
 
-- Every valid edit is saved. While a profile runs, Apply puts the edits into it. The outputs keep their values, unless you changed which outputs the profile uses.
+- Every valid edit is saved. While a profile runs, Apply puts the edits into it. The outputs keep their values, unless you changed which outputs the profile uses. If you only changed names, macros that are running go on too.
 - With Tune while running, a curve changes in the running profile while you drag it.
 - When a device is unplugged or comes back, the editor says so and shows which routes wait for it.
 - Live values on routes, inputs, outputs and curves, also without running the profile.
@@ -56,9 +59,11 @@ Scripts that use the packages normally need no changes in their code. A few thin
 - Listen and the lists for choosing an input also take a key you press in the editor itself, and the right and middle mouse buttons. Tab, Enter, Escape, the arrows, F2, anything with Ctrl or Alt, and the left, back and forward mouse buttons keep what they do in the editor: press those while another window is in front.
 - A new route suggests an output that no other route of the mode uses yet.
 - Routes that merge two axes, make an axis finer, or turn a relative axis into an absolute one. Stages that are active only while a button is held.
+- All settings of a blend have a field. Those that most people never need, such as a curve for the lever, are below "Advanced".
 - Several modifiers one after the other, as a list of steps that you drag, also from one list to another. Hold Ctrl to copy. The graph shows one step or all of them.
 - States: a part of an axis, a running program or another button can be used like a button, in routes, macros and modes.
 - Macros that can be pressed again while they run, that move the mouse, and whose steps can be dragged.
+- A macro can have a name that says what it is for, and is then called that everywhere. An older version loads such a profile too, but leaves the name out when it saves.
 - Versions of a profile with their changes, branches, and taking changes over from one branch into another. Several editor windows stay in step.
 - Device files that several profiles share.
 - Pictures of your devices with zones that light up.

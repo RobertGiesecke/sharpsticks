@@ -387,9 +387,13 @@ public sealed class ControlsModel
 			{
 				if (model.Targets(route).Contains(wanted))
 				{
-					// The route itself is called like this output, which says nothing here.
-					var input = model._Text.Line(route).Input;
-					uses.Add(new(route.Id, $"{ModeName(layer)}: from {input.Full}", ofMode with { Route = route.Id }) { Route = route, End = input });
+					// The route itself is called like this output, which says nothing here, unless it has a name.
+					var line = model._Text.Line(route);
+					var isNamed = route is MacroRouteDto { Name: not null };
+					uses.Add(new(route.Id, $"{ModeName(layer)}: {(isNamed ? $"{line.Output.Name}, " : null)}from {line.Input.Full}", ofMode with { Route = route.Id })
+					{
+						Route = route, End = isNamed ? Endpoint.Join([line.Output, line.Input], ", ") : line.Input,
+					});
 				}
 			}
 
@@ -417,7 +421,7 @@ public sealed class ControlsModel
 			var ofMode = place with { Mode = layer.Id };
 			foreach (var route in work.Document.Routes.OrEmpty().Where(route => ProfileIds.Comparer.Equals(route.Layer, layer.Id)))
 			{
-				// The name of a macro would be that of this input.
+				// Without a name, a macro would be called like this input.
 				var does = $"{ModeName(layer)}: {(route is MacroRouteDto ? model.Does(model._Text.Line(route)) : model._Text.Name(route))}";
 				var end = Endpoint.Join(model._Text.Outputs(route), ", ");
 				if (model.Sources(route).Any(id => id == wanted))
@@ -641,7 +645,7 @@ public sealed class ControlsModel
 	private string Does(RouteLine line) => line.Route switch
 	{
 		ZonesRouteDto zones when !zones.SendsNothing() => string.Join(", ", zones.Bound.Select(zone => _Text.Target(zone.Target!).Name).Distinct()),
-		MacroRouteDto => $"Macro ({line.Output.Name})",
+		MacroRouteDto { Name: null } => $"Macro ({line.Output.Name})",
 		_ => line.Target,
 	};
 
@@ -649,7 +653,7 @@ public sealed class ControlsModel
 	private Endpoint? Ends(RouteLine line) => line.Route switch
 	{
 		ZonesRouteDto zones when !zones.SendsNothing() => Endpoint.Join(zones.Bound.Select(zone => _Text.Target(zone.Target!)).DistinctBy(static end => end.Name), ", "),
-		MacroRouteDto or ZonesRouteDto => null,
+		MacroRouteDto { Name: null } or ZonesRouteDto => null,
 		_ => line.Output,
 	};
 

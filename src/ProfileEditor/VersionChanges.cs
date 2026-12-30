@@ -50,6 +50,9 @@ public sealed record ChangedItem
 	/// <summary>Where it is now. Null if it is gone or has no place of its own.</summary>
 	public Place? Place { get; init; }
 
+	/// <summary>The ids of the fields there that have its settings, for those that "Advanced" can hide.</summary>
+	public ImmutableArray<string> Fields { get; init; } = [];
+
 	/// <summary>It was added, and something else in the profile needs it now.</summary>
 	public bool IsUsed { get; init; }
 }
@@ -60,7 +63,7 @@ public static class VersionChanges
 	private static readonly (string Part, string Kind)[] Kinds =
 	[
 		("name", "Profile"), ("activation", "Profile"), ("ui", "Profile"), ("layers", "Modes"), ("layerControls", "Mode switches"), ("routes", "Routes"), ("curves", "Curves"),
-		("computed", "Computed inputs"), ("devices", "Devices"), ("outputs", "Outputs"), ("packages", "Extensions"),
+		("computed", "Computed inputs"), ("readBack", "Inputs"), ("devices", "Devices"), ("outputs", "Outputs"), ("packages", "Extensions"),
 	];
 
 	/// <param name="work">For the places and cards, which are about the profile as it is now.</param>
@@ -73,7 +76,7 @@ public static class VersionChanges
 		var texts = new Lazy<HashSet<string>>(() => References(work.Document));
 		return
 		[
-			..ShownChanges.Compare(before, after)
+			..Shown(before, after, work.Kinds)
 				.GroupBy(static change => KeyOf(change))
 				.Select(group => Item(work, before, after, origin, group.Key, [..group], texts))
 				.OrderBy(static item => Order(item.Key.Part)),
@@ -84,7 +87,11 @@ public static class VersionChanges
 	public static bool IsSame(ProfileDocument one, ProfileDocument other) => ProfileDiff.Compare(one, other).IsEmpty;
 
 	/// <summary>Which items are different, without the words for them.</summary>
-	public static HashSet<(string Part, string Id)> Keys(ProfileDocument before, ProfileDocument after) => [..ShownChanges.Compare(before, after).Select(KeyOf)];
+	/// <param name="kinds">For the settings of custom types. Null if they aren't known.</param>
+	public static HashSet<(string Part, string Id)> Keys(ProfileDocument before, ProfileDocument after, CustomKinds? kinds = null) => [..Shown(before, after, kinds).Select(KeyOf)];
+
+	private static IEnumerable<ProfileChange> Shown(ProfileDocument before, ProfileDocument after, CustomKinds? kinds) =>
+		ShownChanges.Compare(before, after).Where(change => !ChangeText.IsSame(before, after, change, change.Path, kinds));
 
 	/// <summary>What makes an item of a profile look like it was in another state, together with what it needs.</summary>
 	public static ImmutableArray<ProfileChange> TakeBack(ProfileDocument now, ProfileDocument then, ChangedItem item)
@@ -105,7 +112,10 @@ public static class VersionChanges
 	}
 
 	/// <summary>The item that a change belongs to.</summary>
-	public static (string Part, string Id) KeyOf(ProfileChange change) => (change.Path[0], change.Path.Length > 1 ? change.Path[1] : string.Empty);
+	public static (string Part, string Id) KeyOf(ProfileChange change) => (change.Path[0], change.Path.Length > 1 && HasItems(change.Path[0]) ? change.Path[1] : string.Empty);
+
+	/// <summary>How the profile starts is one thing with settings, and no list of things.</summary>
+	private static bool HasItems(string part) => part != "activation";
 
 	/// <summary>The place of a part of the profile in the list.</summary>
 	internal static int Order(string part)
@@ -117,7 +127,7 @@ public static class VersionChanges
 	private static ChangedItem Item(Workspace work, ProfileDocument before, ProfileDocument after, ProfileDocument? origin, (string Part, string Id) key, ImmutableArray<ProfileChange> changes, Lazy<HashSet<string>> used)
 	{
 		var (part, id) = key;
-		var whole = changes.FirstOrDefault(static change => change.Path.Length == 2 && !change.IsOrder);
+		var whole = changes.FirstOrDefault(static change => change.Path.Length == 2 && !change.IsOrder && HasItems(change.Path[0]));
 		var kind = whole switch
 		{
 			{ Before: null } => ItemChange.Added,
@@ -125,6 +135,17 @@ public static class VersionChanges
 			_ => ItemChange.Edited,
 		};
 		var subject = SubjectOf(work, part, id);
+		Place? place = part switch
+		{
+			_ when id.Length == 0 => null,
+			"routes" => work.Document.Routes.OrEmpty().FirstOrDefault(route => ProfileIds.Comparer.Equals(route.Id, id)) is { } route
+				? new() { Profile = work.ProfileId, Mode = route.Layer, Route = route.Id }
+				: null,
+			"packages" => work.Document.Packages.OrEmpty().Any(package => ProfileIds.Comparer.Equals(package.Id, id))
+				? new() { Profile = work.ProfileId, Tab = EditorTab.Profile, Extension = id }
+				: null,
+			_ => subject is null ? null : CardFacts.PlaceOf(work, subject),
+		};
 		return new()
 		{
 			Kind = Order(part) is var at && at < Kinds.Length ? Kinds[at].Kind : "Other",
@@ -136,19 +157,10 @@ public static class VersionChanges
 				_ => ChangeText.Of(after, before, changes[0]).Item,
 			},
 			Change = kind,
-			Settings = kind == ItemChange.Edited ? [..WithGroups(before, after, changes, change => Settings(before, after, origin, change)).Distinct()] : [],
+			Settings = kind == ItemChange.Edited ? [..WithGroups(before, after, changes, change => Settings(before, after, origin, change, work.Kinds)).Distinct()] : [],
 			Subject = subject,
-			Place = part switch
-			{
-				_ when id.Length == 0 => null,
-				"routes" => work.Document.Routes.OrEmpty().FirstOrDefault(route => ProfileIds.Comparer.Equals(route.Id, id)) is { } route
-					? new() { Profile = work.ProfileId, Mode = route.Layer, Route = route.Id }
-					: null,
-				"packages" => work.Document.Packages.OrEmpty().Any(package => ProfileIds.Comparer.Equals(package.Id, id))
-					? new() { Profile = work.ProfileId, Tab = EditorTab.Profile, Extension = id }
-					: null,
-				_ => subject is null ? null : CardFacts.PlaceOf(work, subject),
-			},
+			Place = place,
+			Fields = kind == ItemChange.Edited && place is not null ? ChangedFields.Of(work.Document, place, changes) : [],
 			IsUsed = kind == ItemChange.Added && used.Value.Contains(id),
 		};
 	}
@@ -177,7 +189,7 @@ public static class VersionChanges
 		}
 	}
 
-	private static IEnumerable<ChangedSetting> Settings(ProfileDocument before, ProfileDocument after, ProfileDocument? origin, ProfileChange change)
+	private static IEnumerable<ChangedSetting> Settings(ProfileDocument before, ProfileDocument after, ProfileDocument? origin, ProfileChange change, CustomKinds kinds)
 	{
 		if (change.Path is ["layers", var mode, "blocks"] && ChangeWords.Blocks(before, after, mode) is { IsEmpty: false } blocks)
 		{
@@ -186,9 +198,18 @@ public static class VersionChanges
 				: new ChangedSetting(block.Text, null, string.Empty) { IsAdded = block.IsAdded });
 		}
 
+		if (change.Path is ["readBack"] && (ChangeWords.ReadBack(before), ChangeWords.ReadBack(after)) is var (marked, marks))
+		{
+			return
+			[
+				..marked.Except(marks).Select(static mark => new ChangedSetting(mark, null, string.Empty) { IsAdded = false }),
+				..marks.Except(marked).Select(static mark => new ChangedSetting(mark, null, string.Empty) { IsAdded = true }),
+			];
+		}
+
 		// Where both sides changed the steps, the three lists say it.
 		if ((origin is null || ProfileDiff.Value(origin, change.Path) is var start && (start == change.Before || start == change.After))
-		    && StepChanges.Of(before, after, change) is { IsEmpty: false } steps)
+		    && StepChanges.Of(before, after, change, kinds) is { IsEmpty: false } steps)
 		{
 			return steps;
 		}
@@ -200,13 +221,20 @@ public static class VersionChanges
 
 		if (ChangeWords.IsLevers(change.Path) && ShownChanges.Inside(change) is { } levers)
 		{
-			// What a lever reads has words. Anything else in the list has none yet.
-			var reads = levers.Where(static inner => inner.Path is [.., "source", "base"]).ToList();
-			return
-			[
-				..reads.Where(inner => !ShownChanges.IsHidden(before, after, inner)).Select(inner => Setting(before, after, null, inner)),
-				..levers.Except(reads).Any(inner => !ShownChanges.IsHidden(before, after, inner)) ? [Setting(before, after, origin, change)] : Array.Empty<ChangedSetting>(),
-			];
+			// Where a lever has become something else, the names of all of them say it.
+			return [..levers.Where(inner => !ShownChanges.IsHidden(before, after, inner) && !ChangeText.IsSame(before, after, inner, inner.Path, kinds)).Select(inner => Setting(before, after, inner.Path.Length > change.Path.Length + 1 ? null : origin, inner.Path.Length > change.Path.Length + 1 ? inner : change, kinds))];
+		}
+
+		// Each axis has a choice of its own. One line for the output would read as if all of them had changed.
+		if (change.Path is ["outputs", _, "whilePaused"])
+		{
+			return ProfileDiff.Compare(change.Path, JsonNode.Parse(change.Before ?? "{}"), JsonNode.Parse(change.After ?? "{}"))
+				.Where(axis => !ChangeText.IsSame(before, after, axis, axis.Path)).Select(axis => Setting(before, after, origin, axis, kinds));
+		}
+
+		if (OwnSteps(before, after, change, kinds) is { IsEmpty: false } own)
+		{
+			return own;
 		}
 
 		// The editor's own data of a device came or went as a whole. The first picture and the first move of a tab do that.
@@ -225,13 +253,13 @@ public static class VersionChanges
 				: [new(name, null, "changed")];
 		}
 
-		return [Setting(before, after, origin, change)];
+		return [Setting(before, after, origin, change, kinds)];
 	}
 
-	private static ChangedSetting Setting(ProfileDocument before, ProfileDocument after, ProfileDocument? origin, ProfileChange change)
+	private static ChangedSetting Setting(ProfileDocument before, ProfileDocument after, ProfileDocument? origin, ProfileChange change, CustomKinds kinds)
 	{
 		// The library is the item itself, and has nothing but its name.
-		var name = change.Path is ["deviceFile"] ? string.Empty : change.Path.Length == 1 ? "Name" : ChangeText.Of(after, before, change).Setting;
+		var name = change.Path is ["deviceFile"] ? string.Empty : change.Path.Length == 1 ? "Name" : ChangeText.Of(after, before, change, kinds).Setting;
 		if (change.IsOrder)
 		{
 			return new("Order", null, "changed");
@@ -242,40 +270,99 @@ public static class VersionChanges
 			return new(ChangeText.TabOrder, null, "changed");
 		}
 
-		var (was, now) = (ChangeText.Value(before, change.Path, change.Before, change.After), ChangeText.Value(after, change.Path, change.After, change.Before));
+		var (was, now) = (ChangeText.Value(before, change.Path, change.Before, change.After, kinds: kinds), ChangeText.Value(after, change.Path, change.After, change.Before, kinds: kinds));
 
 		// Changed here too, and to something else. Where the other side only has what both started with, taking it over undoes the change here, which the two values say.
-		if (origin is not null && ShownChanges.Value(origin, before, after, change) is var start && start != change.Before && start != change.After
-		    && ChangeText.Value(origin, change.Path, start) is var first && first != now)
+		if (origin is not null && ShownChanges.Value(origin, before, after, change) is var start && start != change.Before && start != change.After)
 		{
-			return new(name, first, now) { Here = was };
+			var first = ChangeText.Value(origin, change.Path, start, kinds: kinds);
+			for (var detail = 1; detail <= 2 && ChangeText.Steps(origin, change.Path) is not null && (first == now || first == was || was == now); detail++)
+			{
+				first = ChangeText.Value(origin, change.Path, start, detail: detail);
+				(was, now) = (ChangeText.Value(before, change.Path, change.Before, change.After, detail), ChangeText.Value(after, change.Path, change.After, change.Before, detail));
+			}
+
+			if (first != now)
+			{
+				return new(name, first, now) { Here = was };
+			}
 		}
 
-		if (ChangeText.Steps(before, change.Path) is { } old && ChangeText.Steps(after, change.Path) is { } steps && was != now)
+		if (ChangeText.Steps(before, change.Path) is { } old && ChangeText.Steps(after, change.Path) is { } steps)
 		{
-			return Steps(name, old, steps);
+			return Steps(name, (before, old), (after, steps));
 		}
 
 		return was == now ? new(name, null, "changed") : new(name, was, now);
 	}
 
-	/// <summary>Of two lists of steps, only what is different: "… + press F9 key, release F9 key".</summary>
-	private static ChangedSetting Steps(string name, ImmutableArray<string> before, ImmutableArray<string> after)
+	/// <summary>What is another in steps of the user's own code: "On press, step 2, count: 2 → 3".</summary>
+	/// <returns>Empty if anything else in the list is another too.</returns>
+	private static ImmutableArray<ChangedSetting> OwnSteps(ProfileDocument before, ProfileDocument after, ProfileChange change, CustomKinds kinds)
 	{
+		if (ChangeText.Steps(before, change.Path) is not { } old || ChangeText.Steps(after, change.Path) is not { } steps || old.Length != steps.Length)
+		{
+			return [];
+		}
+
+		var name = ChangeText.Of(after, before, change).Setting;
+		var lines = ImmutableArray.CreateBuilder<ChangedSetting>();
+		for (var index = 0; index < steps.Length; index++)
+		{
+			if (ModeSteps.IsSame(old[index], steps[index]))
+			{
+				continue;
+			}
+
+			if (old[index].Actions is not [CustomActionDto was] || steps[index].Actions is not [CustomActionDto now] || was.Type != now.Type || was.Package != now.Package)
+			{
+				return [];
+			}
+
+			foreach (var setting in was.Values.Select(static value => value.Key).Union(now.Values.Select(static value => value.Key)))
+			{
+				var label = CustomSetting.Of(now, setting, kinds)?.Label ?? CustomText.Words(setting);
+				var (first, second) = (Say(before, was, setting), Say(after, now, setting));
+				if (first != second)
+				{
+					lines.Add(new(string.Create(CultureInfo.InvariantCulture, $"{name}, step {index + 1}, {char.ToLowerInvariant(label[0])}{label[1..]}"), first, second));
+				}
+			}
+		}
+
+		return lines.ToImmutable();
+
+		string Say(ProfileDocument document, CustomActionDto step, string setting) =>
+			CustomSetting.Of(step, setting, kinds)?.Say(document) ?? (step.Values.TryGetPropertyValue(setting, out var value) ? value?.ToJsonString() ?? "none" : "not set");
+	}
+
+	/// <summary>Of two lists of steps, only what is different: "… + press F9 key, release F9 key".</summary>
+	private static ChangedSetting Steps(string name, (ProfileDocument Document, ImmutableArray<ModeStep> Steps) old, (ProfileDocument Document, ImmutableArray<ModeStep> Steps) other)
+	{
+		var (before, after) = (old.Steps, other.Steps);
 		var (start, end) = (0, 0);
 		var shorter = Math.Min(before.Length, after.Length);
-		while (start < shorter && before[start] == after[start])
+		while (start < shorter && ModeSteps.IsSame(before[start], after[start]))
 		{
 			start++;
 		}
 
-		while (end < shorter - start && before[^(end + 1)] == after[^(end + 1)])
+		while (end < shorter - start && ModeSteps.IsSame(before[^(end + 1)], after[^(end + 1)]))
 		{
 			end++;
 		}
 
-		var (was, now) = (ChangeText.Join(before[start..^end]), ChangeText.Join(after[start..^end]));
-		return start + end == 0 ? new(name, was, now)
+		var (gone, come) = (before[start..^end], after[start..^end]);
+		// The lines of two steps can be the same although they do something else. Then they say more.
+		var detail = 0;
+		while (detail < 2 && gone.Any(one => come.Any(next => !ModeSteps.IsSame(one, next) && ModeSteps.Say(old.Document, one, detail) == ModeSteps.Say(other.Document, next, detail))))
+		{
+			detail++;
+		}
+
+		var (was, now) = (ChangeText.Join(old.Document, gone, detail), ChangeText.Join(other.Document, come, detail));
+		return was == now ? new(name, null, "changed")
+			: start + end == 0 ? new(name, was, now)
 			: new(name, before.Length == start + end ? null : was, after.Length == start + end ? string.Empty : before.Length == start + end ? $"+ {now}" : now) { Same = (start > 0, end > 0) };
 	}
 

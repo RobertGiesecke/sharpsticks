@@ -29,6 +29,9 @@ internal sealed class FakeBrowser : BrowserObject, IJSInProcessRuntime
 	/// <summary>How high those elements are that aren't flat.</summary>
 	public Dictionary<ElementPath, double> Heights { get; } = [];
 
+	/// <summary>The same for their width.</summary>
+	public Dictionary<ElementPath, double> Widths { get; } = [];
+
 	// What a field shows, and what the page had given it then.
 	private readonly Dictionary<ElementPath, (string? Given, string Shown)> _Typed = [];
 	private readonly Dictionary<string, string> _Local = [];
@@ -65,6 +68,7 @@ internal sealed class FakeBrowser : BrowserObject, IJSInProcessRuntime
 		Scrolled.Clear();
 		Tops.Clear();
 		Heights.Clear();
+		Widths.Clear();
 		_Typed.Clear();
 		Caused.Clear();
 		(_Focus, Hovered, Selected, EventTarget, IsPrevented) = (null, null, null, null, false);
@@ -441,7 +445,8 @@ internal sealed class FakeBrowser : BrowserObject, IJSInProcessRuntime
 				case "getBoundingClientRect":
 					var top = browser.Tops.GetValueOrDefault(element.Path);
 					var height = browser.Heights.GetValueOrDefault(element.Path);
-					return new { left = 0.0, top, right = 0.0, bottom = top + height, width = 0.0, height, x = 0.0, y = top };
+					var width = browser.Widths.GetValueOrDefault(element.Path);
+					return new { left = 0.0, top, right = width, bottom = top + height, width, height, x = 0.0, y = top };
 				case "scrollIntoView" or "scrollBy" or "setPointerCapture":
 					return null;
 				default:

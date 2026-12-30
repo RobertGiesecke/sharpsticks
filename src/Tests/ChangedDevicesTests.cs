@@ -49,7 +49,7 @@ public sealed class ChangedDevicesTests
 
 		var lines = Lines(Alone(), Following(library: library)).Where(static line => line.StartsWith("Devices, Desk stick, ", StringComparison.Ordinal)).Select(static line => line["Devices, Desk stick, ".Length..]).ToArray();
 
-		Assert.Equal(["Settings: only in this profile → from the library", "Name: Left stick → Desk stick", "Slider 1, neutral: default → Min", "Grouped inputs: China, Valley and 5 more added"], lines);
+		Assert.Equal(["Settings: only in this profile → from the library", "Name: Left stick → Desk stick", "Slider 1, rests at: not set → Low end", "Grouped inputs: China, Valley and 5 more added"], lines);
 		Assert.Contains("Devices, Left stick, Grouped inputs: China, Valley and 5 more removed", Lines(Following(library: library), Alone()));
 	}
 
@@ -58,7 +58,7 @@ public sealed class ChangedDevicesTests
 	{
 		// The library's own change is none of the profile, and the profile's own names are as before.
 		Assert.Empty(Lines(Following(), Following(library: _Library.SetItem("left", _Library["left"] with { Name = "Another" }))));
-		Assert.Equal(["Devices, Mine, Name: default → Mine"], Lines(Following(), Following("""{ "left": {}, "right": { "name": "Mine" }, "pedals": {} }""")));
+		Assert.Equal(["Devices, Mine, Name: not named → Mine"], Lines(Following(), Following("""{ "left": {}, "right": { "name": "Mine" }, "pedals": {} }""")));
 
 		var own = $$"""{ "left": {}, "right": {}, "pedals": {{DeviceThings.Write(_Library["pedals"] with { From = DeviceOrigin.Profile })}} }""";
 		Assert.Equal(["Devices, Pedals, Settings: from the library → only in this profile"], Lines(Following(), Following(own)));

@@ -73,6 +73,9 @@ public static class Menus
 	/// <summary>F2 in the lists of inputs, outputs and states. The name is then typed in the row, so it is no control of the page.</summary>
 	public const string RenameControl = "control-rename";
 
+	/// <summary>The name of a macro in the details. An inherited one has it in the mode where it is set, so there the entry goes to that instead.</summary>
+	public const string RenameRoute = "route-rename";
+
 	/// <param name="Name">The <c>data-menu</c> of the control.</param>
 	/// <param name="Title">What the entry says. {0} is the part, or what the control says. Null: just that.</param>
 	private sealed record Item(string Name, string? Title = null)
@@ -111,6 +114,7 @@ public static class Menus
 				new("route-go-origin", "Go to it in {0}") { TitleOfPart = "Go to it in {0}" },
 			],
 			[
+				new(RenameRoute, "Rename"),
 				new("route-change-input", "Change input…") { TitleOfPart = "Change input {0}…", IsLeftOutWhenOff = true },
 				new("route-change-output", "Change output…") { TitleOfPart = "Change output {0}…", IsLeftOutWhenOff = true },
 			],

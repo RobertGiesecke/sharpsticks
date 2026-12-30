@@ -132,8 +132,8 @@ public sealed class PictureLabelsTests
 		Assert.Equal([true, false], placed.Labels.Select(static label => label.IsShown));
 		Assert.Equal(0, placed.Hidden);
 
-		// Pointed at, it is still where it was put.
-		Assert.Equal(PictureLabels.Place(View, 1.0, labels, LabelsShown.All).Labels[1].Rect, placed.Labels[1].Rect);
+		// Not even while it is pointed at.
+		Assert.Equal([true, false], placed.Labels.Select(static label => label.HasPlace));
 	}
 
 	[Fact]
@@ -405,7 +405,7 @@ public sealed class PictureLabelsTests
 			for (var round = 0; round < 60; round++)
 			{
 				// Hats with a line for each direction, which fill the columns, and buttons between them.
-				var labels = Enumerable.Range(0, 14).Select(index => Label($"z{index}", random.NextDouble() * 0.9, random.NextDouble() * 0.9, 60.0 + random.NextDouble() * 60.0, index % 3 == 0) with
+				var labels = Enumerable.Range(0, 26).Select(index => Label($"z{index}", random.NextDouble() * 0.9, random.NextDouble() * 0.9, 60.0 + random.NextDouble() * 60.0, index % 3 == 0) with
 				{
 					Height = index % 4 == 0 ? 80.0 : 28.0, HasSigns = index % 4 == 0,
 				}).ToArray();
@@ -418,53 +418,13 @@ public sealed class PictureLabelsTests
 		Assert.True(hidden > 100);
 	}
 
-	/// <summary>Groups with one of five lines shown: all of them and one more come up at the same place if that covers nothing, and nothing else is moved.</summary>
-	[Theory]
-	[InlineData(740.0, 248.0)]
-	[InlineData(490.0, 420.0)]
-	[InlineData(740.0, 120.0)]
-	[InlineData(300.0, 420.0)]
-	public void ALabelWithMoreLines_CoversNoOther_AndMovesNone(double width, double height)
-	{
-		var random = new Random(9);
-		var (atPlace, count) = (0, 0);
-		for (var round = 0; round < 60; round++)
-		{
-			var labels = Enumerable.Range(0, 12).Select(index => Label($"z{index}", random.NextDouble() * 0.9, random.NextDouble() * 0.9, 60.0 + random.NextDouble() * 40.0, index < 4) with { HasSigns = index < 4 }).ToArray();
-			var withMore = labels.Select(static label => !label.IsRouted ? label : label with { Variants = [label with { Height = 80.0, Width = label.Width + 20.0 }, label with { Height = 41.0 }] }).ToArray();
-			var placed = PictureLabels.Place((width, height), 1.1, withMore, LabelsShown.Routed);
-			AssertNothingIsCovered(placed, (width, height));
-			if (width > 400.0)
-			{
-				Assert.Equal(PictureLabels.Place((width, height), 1.1, labels, LabelsShown.Routed).Labels.Where(static label => label.IsShown).Select(static label => label.Rect),
-					placed.Labels.Where(static label => label.IsShown).Select(static label => label.Rect));
-			}
-
-			for (var index = 0; index < placed.Labels.Length; index++)
-			{
-				foreach (var more in placed.Labels[index].Variants.Where(static more => more.HasPlace))
-				{
-					count++;
-					atPlace += placed.Labels[index].IsShown && more.Rect.Overlaps(placed.Labels[index].Rect) ? 1 : 0;
-					Assert.False(more.IsShown);
-					Assert.True(more.Rect is { X: >= 0.0, Y: >= PictureLabels.Top - 0.01 } && more.Rect.Right <= width && more.Rect.Bottom <= height);
-					Assert.DoesNotContain(placed.Labels, other => other.Zone.Overlaps(more.Rect));
-					Assert.DoesNotContain(placed.Labels.Where((_, other) => other != index), other => other.HasOwn && other.Rect.Overlaps(more.Rect));
-				}
-			}
-		}
-
-		Assert.True(count > 100);
-		Assert.True(width < 400.0 || height < 200.0 || atPlace > 300, $"{atPlace} of {count}");
-	}
-
 	[Fact]
 	public void WhatIsShown_IsTheUsersChoice()
 	{
 		PictureLabel[] labels = [Label("a", 0.1, 0.2), Label("b", 0.8, 0.7, isRouted: false)];
-		Assert.Equal([true, false], PictureLabels.Place(View, 1.0, labels, LabelsShown.Routed).Labels.Select(static label => label.IsShown));
+		Assert.Equal([(true, true), (false, false)], PictureLabels.Place(View, 1.0, labels, LabelsShown.Routed).Labels.Select(static label => (label.IsShown, label.HasPlace)));
 		var pointed = PictureLabels.Place(View, 1.0, labels, LabelsShown.Pointed);
-		Assert.Equal([false, false], pointed.Labels.Select(static label => label.IsShown));
+		Assert.Equal([(false, true), (false, true)], pointed.Labels.Select(static label => (label.IsShown, label.HasPlace)));
 		Assert.Equal(0, pointed.Hidden);
 	}
 
@@ -611,6 +571,21 @@ public sealed class PictureLabelsTests
 		Assert.Equal(shared.Rect.Y + 7.5 + PictureLabels.LineHeight * 6, lines[5].From.Y, 3);
 
 		static double Length((double X, double Y) from, (double X, double Y) to) => Math.Sqrt(Math.Pow(to.X - from.X, 2.0) + Math.Pow(to.Y - from.Y, 2.0));
+	}
+
+	[Fact]
+	public void TheLineOfZonesThatLieTogether_BeginsAtTheName_AlsoIfOnlyOneOfThemHasAText()
+	{
+		PictureZone Part(string id, double x, double y) => new() { Id = id, X = x, Y = y, Width = 0.05, Height = 0.05 };
+
+		// On the left, right is behind left: a line from its text would seem to mean that one.
+		PictureLabel[] labels = [new() { Zone = Part("up", 0.2, 0.2), Others = [Part("right", 0.26, 0.26), Part("left", 0.14, 0.26), Part("far", 0.3, 0.8)], Lines = [-1, 0, -1, -1], Width = 90.0, Height = 28.0, IsRouted = true }];
+
+		var shared = PictureLabels.Place((740.0, 420.0), 1.3, labels, LabelsShown.All).Labels[0];
+
+		var one = Assert.Single(shared.Others.Prepend(shared), static line => line.HasLine);
+		Assert.True(one.IsLineOfSeveral);
+		Assert.Equal(shared.Rect.Y + 7.5, one.From.Y);
 	}
 
 	[Theory]

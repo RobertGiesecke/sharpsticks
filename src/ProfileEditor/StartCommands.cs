@@ -93,6 +93,13 @@ public sealed record StartCommands
 /// <summary>What the page says about a profile that starts with a program.</summary>
 public static class StartText
 {
+	// The words of its fields, for the comparison of versions too.
+	public const string ProgramLabel = "Program";
+	public const string OutOfFocus = "Out of focus";
+	public const string Pause = "Pause until it is back";
+	public const string KeepRunning = "Keep running";
+	public const string RunsWithEditor = "Keep running while this editor is in focus";
+
 	/// <summary>What the profile does, as the header and the Profile tab say it. "Running" if it just runs.</summary>
 	/// <param name="profile">As the app lists it.</param>
 	/// <param name="activation">How it starts.</param>

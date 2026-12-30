@@ -54,6 +54,11 @@ public static class Curves
 
 	public static double GraphY(double value) => 134.0 - value * 122.0;
 
+	/// <summary>The same for the curve of a lever, where everything goes from 0 to 1. That graph is 388 by 134.</summary>
+	public static double QuarterX(double value) => 12.0 + value * 364.0;
+
+	public static double QuarterY(double value) => 122.0 - value * 110.0;
+
 	/// <summary>
 	/// Where the names of the handles of a curve go in the graph (design, "Names at a curve's handles"). The name of the
 	/// end stands left of its handle and above it, where a rising curve never is. The others start right of theirs and
@@ -62,21 +67,33 @@ public static class Curves
 	/// <param name="end">The handle at the end, in the units of the graph.</param>
 	/// <param name="exponent">The handle of the exponent.</param>
 	/// <param name="linear">The handle of the linear share.</param>
+	/// <param name="isQuarter">It is the graph of the curve of a lever.</param>
 	/// <returns>The baseline of each name, with the right end of the first one and the left end of the others.</returns>
 	public static ((double X, double Y) End, (double X, double Y) Exponent, (double X, double Y) Linear) HandleNames(
-		(double X, double Y) end, (double X, double Y) exponent, (double X, double Y) linear)
+		(double X, double Y) end, (double X, double Y) exponent, (double X, double Y) linear, bool isQuarter = false)
 	{
 		// The letters are 8 high, and 2 of a comma are below the baseline.
 		const double Letters = 8.0;
 		const double LinearWidth = 62.0;
 		const double Line = 12.0;
-		var falls = end.Y > GraphY(0.0);
+		const double Lowest = 131.0;
+		var falls = !isQuarter && end.Y > GraphY(0.0);
 		var below = falls ? Letters - 15.0 : 15.0;
 		var second = (X: linear.X + 9.0, Y: linear.Y + below);
 		var first = (X: exponent.X + 9.0, Y: exponent.Y + below);
+		if (isQuarter)
+		{
+			// Nothing is below the axis there, so close to it they stand beside their handles.
+			(first.Y, second.Y) = (Math.Min(first.Y, Lowest), Math.Min(second.Y, Lowest));
+		}
+
 		if (Math.Abs(second.Y - first.Y) < Line - 1.0 && second.X + LinearWidth > first.X)
 		{
 			second.Y = first.Y + (falls ? -Line : Line);
+			if (isQuarter && second.Y > Lowest)
+			{
+				(first.Y, second.Y) = (Lowest - Line, Lowest);
+			}
 		}
 
 		return ((end.X - 10.0, falls ? Math.Min(end.Y + 4.0 + Letters, 265.0) : Math.Max(end.Y - 4.0, 11.0)), first, second);

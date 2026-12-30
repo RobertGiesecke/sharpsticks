@@ -1,0 +1,63 @@
+@* The four numbers of a curve that is a part of something else. *@
+@using SharpSticks.Config
+@{
+	var values = Curves.ToCurve(Curve);
+}
+<div class="four" id="@($"params{Key}")">
+	<DetailsNumber Id="@($"p-max{Key}")" Label="@SettingFields.Max.Label" Action="@($"Max{Of}")" Tip="Output at full travel. 0.5 gives at most half." Value="values.Max" Step="0.05" Min="@(values.Max < 0.0 ? -1.0 : 0.0)" Max="1" ReadOnly="ReadOnly" OnDone="OnDone"
+	               OnChange="value => SetAsync(values with { Max = value!.Value }, nameof(AxisCurve.Max))"/>
+	<DetailsNumber Id="@($"p-exponent{Key}")" Label="@SettingFields.Exponent.Label" Action="@($"Exponent{Of}")" Tip="1 is a straight line. Higher is gentler around the center, lower is more sensitive." Value="values.Exponent" Step="0.1" Min="@LowestExponent" Max="6" ReadOnly="ReadOnly" OnDone="OnDone"
+	               OnChange="value => SetAsync(values with { Exponent = value!.Value }, nameof(AxisCurve.Exponent))"/>
+	<DetailsNumber Id="@($"p-linear{Key}")" Label="@SettingFields.LinearShare.Label" Action="@($"Linear share{Of}")" Tip="Mixes in some straight line, so the center still responds with a high exponent." Value="values.LinearShare" Step="0.05" Min="0" Max="1" ReadOnly="ReadOnly" OnDone="OnDone"
+	               OnChange="value => SetAsync(values with { LinearShare = value!.Value }, nameof(AxisCurve.LinearShare))"/>
+	<DetailsNumber Id="@($"p-saturation{Key}")" Label="@SettingFields.Saturation.Label" Action="@($"Saturation{Of}")" Tip="How much of the travel is needed to reach Max. 0.8 reaches it at 80%." Value="values.Saturation" Step="0.05" Min="0.1" Max="1" ReadOnly="ReadOnly" OnDone="OnDone"
+	               OnChange="value => SetAsync(values with { Saturation = value!.Value }, nameof(AxisCurve.Saturation))"/>
+</div>
+
+@code {
+	[Parameter, EditorRequired] public CurveDto Curve { get; set; } = null!;
+
+	/// <summary>What the ids of the fields end with.</summary>
+	[Parameter, EditorRequired] public string Key { get; set; } = null!;
+
+	/// <summary>For the search: which curve it is, with a space before it.</summary>
+	[Parameter] public string Of { get; set; } = string.Empty;
+
+	/// <summary>The smallest exponent that can be typed.</summary>
+	[Parameter] public double LowestExponent { get; set; } = 0.2;
+
+	[Parameter] public bool ReadOnly { get; set; }
+
+	/// <summary>The changed curve, and a key that is the same for all changes of one field.</summary>
+	[Parameter, EditorRequired] public EventCallback<(CurveDto Curve, string Key)> OnChange { get; set; }
+
+	[Parameter] public EventCallback OnDone { get; set; }
+
+	private Task SetAsync(AxisCurve values, string field) => OnChange.InvokeAsync((CurveEditor.ToDto(Curve, values), $"curve.field.{field}"));
+
+	/// <summary>The settings of a curve in a profile, with the ids of their fields.</summary>
+	/// <param name="key">What the ids end with.</param>
+	public static string? IdOf(string setting, string key) => setting switch
+	{
+		"max" or "exponent" or "saturation" => $"p-{setting}{key}",
+		"linearShare" => $"p-linear{key}",
+		_ => null,
+	};
+
+	/// <summary>The ids of all four.</summary>
+	public static ImmutableArray<string> Ids(string key) => [..new[] { "max", "exponent", "linearShare", "saturation" }.Select(setting => IdOf(setting, key)!)];
+
+	/// <summary>"exponent 0.15": the numbers that aren't the usual ones. Null for a straight line.</summary>
+	public static string? Say(CurveDto curve)
+	{
+		var (now, usual) = (Curves.ToCurve(curve), new AxisCurve());
+		string[] said =
+		[
+			..Of(SettingFields.Exponent, now.Exponent, usual.Exponent), ..Of(SettingFields.Max, now.Max, usual.Max),
+			..Of(SettingFields.LinearShare, now.LinearShare, usual.LinearShare), ..Of(SettingFields.Saturation, now.Saturation, usual.Saturation),
+		];
+		return said.Length == 0 ? null : string.Join(", ", said);
+
+		static string[] Of(NumberField field, double now, double usual) => now == usual ? [] : [$"{field.Label.ToLowerInvariant()} {DetailsText.Number(now)}"];
+	}
+}

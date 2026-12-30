@@ -32,7 +32,11 @@ public sealed class ProfileExporterTests
 		// And back to C#.
 		var script = ProfileScript.Export(profile, version: "1.0.0");
 		Assert.Equal(["“device0” is not assigned to a device."], script.Notes);
+		Assert.DoesNotContain(" \n", script.Text);
 		var written = CompiledScript.Run(script.Text);
+		// A device that is called like one of these would hide it.
+		Assert.Empty(System.Text.RegularExpressions.Regex.Matches(script.Text.Split("BuildAndRunAsConsole(")[1], @"(?<![\w.@]|new )([A-Z]\w*)[.(]")
+			.Select(static match => match.Groups[1].Value).Except(ScriptNames.Types).Except(profile.Devices.Keys.Concat(profile.Document.Outputs!.Keys).Select(static id => new ScriptNames().Device(id, "Device"))));
 
 		using var expected = new Rig(sameInCode, layers, Layer.Main);
 		using var actual = new Rig(compiled.Routes, compiled.Layers, compiled.MainLayer);
@@ -342,6 +346,29 @@ public sealed class ProfileExporterTests
 		Assert.Equal([AxisBase.Raw, AxisBase.Raw, null, null], document.Routes!.Value.Cast<AxisRouteDto>().Select(static route => ((DeviceAxisSourceDto)route.Source).Base));
 		var note = Assert.Single(document.Origin!.Notes!.Value);
 		Assert.Equal(("neutral.differs", "the neutral position 0.5 of 'Y', because another route says -0.8"), (note.Code, note.Text));
+	}
+
+	/// <summary>From a script to a profile, to what runs, and back to a script.</summary>
+	[Theory]
+	[InlineData("Hold for gimbals")]
+	[InlineData("\"Quoted\" \\ name")]
+	[InlineData("  ")]
+	[InlineData(null)]
+	public void TheNameOfAComplexRoute_GoesAlong(string? name)
+	{
+		var kept = string.IsNullOrWhiteSpace(name) ? null : name;
+		var route = Button(5).ComplexRoute(new() { Name = name, OnPress = [ToButton(5).Press()] });
+		Assert.Equal(name, route.Name);
+
+		var json = ProfileJson.Write(Export([route]).Document);
+		Assert.Equal(kept is not null, json.Contains("\"Hold for gimbals\"", StringComparison.Ordinal) || json.Contains("Quoted", StringComparison.Ordinal));
+		var profile = LoadedProfile.FromDocument(ProfileJson.Parse(json));
+		Assert.Equal(kept, Assert.IsType<MacroRouteDto>(Assert.Single(profile.Document.Routes!.Value)).Name);
+
+		var compiled = ProfileCompiler.Compile(profile, profile.Devices.Keys.ToDictionary(static alias => alias, static _ => 0));
+		Assert.Equal(kept, Assert.IsType<ButtonMacroRoute>(Assert.Single(compiled.Routes)).Name);
+		var written = CompiledScript.Run(ProfileScript.Export(profile, version: "1.0.0").Text);
+		Assert.Equal(kept, Assert.IsType<ButtonMacroRoute>(Assert.Single(written.Routes)).Name);
 	}
 
 	[Fact]

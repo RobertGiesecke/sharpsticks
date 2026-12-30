@@ -62,13 +62,21 @@ internal static class CustomTypeDiagnostics
 	public static readonly DiagnosticDescriptor ReservedName = Error(37, "This name belongs to SharpSticks",
 		"Profiles use the name '{0}' for a state of their own. Put your own prefix before it, such as 'mine.{0}'.");
 
+	public static readonly DiagnosticDescriptor AdvancedRequired = new("STICKS038", "A required setting is always shown",
+		"[AdvancedSetting] does nothing on '{0}', because it is required, and the editor always asks for it",
+		Category, DiagnosticSeverity.Warning, isEnabledByDefault: true);
+
+	/// <summary>Only for the library itself, see <see cref="SettingsOfGenerator"/>.</summary>
+	public static readonly DiagnosticDescriptor NoCounterpart = Error(39, "A setting of the library has no place in profiles",
+		"'{0}' has [AdvancedSetting], but '{1}' has no property for '{2}'. Add one, or give the name it has there with [ConfigName].");
+
 	private const string Category ="SharpSticks.Generators";
 
 	private static readonly Dictionary<string, DiagnosticDescriptor> ById = new[]
 	{
 		NotARecord, NotSupported, NotSupportedYet, NotAccessible, InvalidName, DuplicateName, UnsupportedSetting, IgnoredRequired,
 		WrongAttribute, InvalidRange, DefaultOutOfRange, UnknownDevice, DuplicateSetting, LooksLikeDevice, NoProfiles, NotPublic,
-		ReservedName,
+		ReservedName, AdvancedRequired, NoCounterpart,
 	}.ToDictionary(static descriptor => descriptor.Id);
 
 	public static Diagnostic Create(Problem problem) => Diagnostic.Create(ById[problem.Id],

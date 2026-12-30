@@ -157,12 +157,25 @@ internal sealed class EditorPage : IAsyncDisposable
 	public string Address => _Browser.Navigation.Uri;
 
 	/// <summary>Says how far below the top of the window an element is, as if the pane around it had been scrolled. All others are at 0.</summary>
-	public Task PlaceAsync(string selector, double top, double height = 0.0) => DoAsync(() =>
+	public Task PlaceAsync(string selector, double top, double height = 0.0, double width = 0.0) => DoAsync(() =>
 	{
 		var path = _Renderer.Page.One(selector).Path;
-		(_Browser.Tops[path], _Browser.Heights[path]) = (top, height);
+		(_Browser.Tops[path], _Browser.Heights[path], _Browser.Widths[path]) = (top, height, width);
 		return Task.CompletedTask;
 	});
+
+	/// <summary>The pointer moves over an element, without a button.</summary>
+	/// <param name="x">Where it is in the window.</param>
+	/// <param name="y">How far below the top of the window it is.</param>
+	public Task PointAtAsync(string selector, double x, double y) => DoAsync(() =>
+		RaiseAsync(_Renderer.Page.One(selector).Path, "onpointermove", new PointerEventArgs { Type = "pointermove", ClientX = x, ClientY = y }));
+
+	/// <summary>A click at a place of an element. See <see cref="PointAtAsync"/>.</summary>
+	public Task ClickAtAsync(string selector, double x, double y) => DoAsync(() =>
+		RaiseAsync(_Renderer.Page.One(selector).Path, "onclick", new MouseEventArgs { Type = "click", Detail = 1, ClientX = x, ClientY = y }));
+
+	/// <inheritdoc cref="PageRenderer.Rendered"/>
+	public HashSet<int> Rendered => _Renderer.Rendered;
 
 	/// <summary>One event of a drag with the left button.</summary>
 	/// <param name="name">"down", "move" or "up".</param>

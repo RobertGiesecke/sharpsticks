@@ -7,7 +7,7 @@
 	</div>
 	@if (_IsOpen)
 	{
-		<ChangeList Ours="Work.Document" Theirs="conflict.Theirs" Changes="open" IdPrefix="conflict" UseText="Use theirs"
+		<ChangeList Ours="Work.Document" Theirs="conflict.Theirs" Kinds="Work.Kinds" Changes="open" IdPrefix="conflict" UseText="Use theirs"
 		            UseTip="@($"With their value everywhere, this window goes back to “{SharedName}” with your other edits, and the new branch is removed.")" OnUse="OnUse"/>
 	}
 }

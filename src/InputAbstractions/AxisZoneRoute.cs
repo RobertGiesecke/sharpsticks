@@ -14,6 +14,7 @@ public sealed record AxisZoneRoute : IConfigurableRoute, IMergeableObject<AxisZo
     public required double Max { get; init; }
 
     /// <summary>If <c>true</c> the zone is <c>[Min, Max]</c>; otherwise <c>[Min, Max)</c>.</summary>
+    [AdvancedSetting]
     public bool IncludeMax { get; init; } = true;
 
     /// <summary>

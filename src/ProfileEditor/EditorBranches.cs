@@ -245,7 +245,7 @@ public partial class Editor
 	private void StartMerge((string Branch, BranchState State) taken)
 	{
 		var now = _Work!.Document;
-		_Merge = new() { Work = _Work, Branch = taken.Branch, State = taken.State, Last = now, Done = BranchMerge.IsDone(now, taken.State) ? now : null };
+		_Merge = new() { Work = _Work, Branch = taken.Branch, State = taken.State, Last = now, Done = BranchMerge.IsDone(now, taken.State, _Work.Kinds) ? now : null };
 	}
 
 	/// <summary>

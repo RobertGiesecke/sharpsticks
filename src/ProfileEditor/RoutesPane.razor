@@ -38,7 +38,7 @@
 		}
 		@foreach (var (index, found) in rows.Index())
 		{
-			<RouteRowLine @key="(_LayerId, found.View.Route.Id)" View="found.View" InputHits="found.InputHits" OutputHits="found.OutputHits" InputCut="_InputCuts[found.View.Input]" OutputCut="_OutputCuts[found.View.OutputName]"
+			<RouteRowLine @key="(_LayerId, found.View.Route.Id)" View="found.View" InputHits="found.InputHits" OutputHits="found.OutputHits" InputCut="_InputCuts[found.View.Input]" OutputCut="_OutputCuts[found.View.OutputName]" HeldCuts="_HeldCuts"
 			              Number="@(isPart ? first + index + 1 : null)" Reveals="_Reveals" Selected="found.View.Route.Id == Work.RouteId" OnPick="Pick" OnOpen="Open"/>
 		}
 		@if (isPart)
@@ -74,6 +74,8 @@
 	private string _Weights = string.Empty;
 	private NameCuts _InputCuts = NameCuts.None;
 	private NameCuts _OutputCuts = NameCuts.None;
+	private NameCuts _HeldCuts = NameCuts.None;
+	private string[] _HeldNames = [];
 
 	[CascadingParameter] public ControlCards? Cards { get; set; }
 
@@ -120,6 +122,12 @@
 		_Weights = TextWidth.Weights(_Rows.Select(static row => row.Widths));
 		_InputCuts = new(_Rows.Select(static row => row.Input), TextWidth.Plain);
 		_OutputCuts = new(_Rows.Select(static row => row.OutputName), TextWidth.Plain);
+		// Here, because what a macro holds changes many times a second.
+		string[] heldNames = [..new RouteText(Work.Document).HeldNames()];
+		if (!heldNames.AsSpan().SequenceEqual(_HeldNames))
+		{
+			(_HeldNames, _HeldCuts) = (heldNames, new(heldNames, TextWidth.Small, isMono: true));
+		}
 		var own = _Rows.Count(static row => row.IsOwn);
 		_Count = ProfileIds.IsMain(layerId)
 			? own == 1 ? "1 route" : $"{own} routes"
@@ -260,12 +268,18 @@
 		}
 	}
 
-	/// <summary>Goes to the name of the input in the details.</summary>
+	/// <summary>Goes to the name of the input in the details, or to that of the route if it is a macro. An inherited one has it in the mode where it is set.</summary>
 	private async Task RenameAsync()
 	{
+		if (Cards is not null && ModeRoutes.NameElsewhere(Work) is { } step)
+		{
+			await Cards.GoAsync(step);
+			return;
+		}
+
 		try
 		{
-			await using var field = await Js.InvokeAsync<IJSObjectReference?>("document.querySelector", "aside [data-r=input]");
+			await using var field = await Js.InvokeAsync<IJSObjectReference?>("document.querySelector", "aside [data-r=name]") ?? await Js.InvokeAsync<IJSObjectReference?>("document.querySelector", "aside [data-r=input]");
 			if (field is not null)
 			{
 				await field.InvokeVoidAsync("focus");

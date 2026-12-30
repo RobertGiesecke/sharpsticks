@@ -95,6 +95,20 @@ public sealed class ProfileValidatorTests
 		Assert.Empty(Problems(Json(FineAxisWith("\"overflow\": \"stopAtEnd\""))));
 	}
 
+	[Theory]
+	[InlineData("\"stateful\": true", null)]
+	[InlineData("\"stateful\": true, \"offsetFadeStart\": 0.9", null)]
+	[InlineData("\"stateful\": true, \"offsetFadeEnd\": 0.9", "offsetFadeEnd")]
+	[InlineData("\"stateful\": true, \"offsetFadeStart\": 0.8, \"offsetFadeEnd\": 0.8", "offsetFadeStart")]
+	[InlineData("\"stateful\": true, \"offsetFadeStart\": 1, \"offsetFadeEnd\": 1", null)]
+	[InlineData("\"offsetFadeEnd\": 0.9", null)]
+	public void ABlend_ThatHolds_SaysThatItDoesntFade(string settings, string? field)
+	{
+		var problems = Problems(Json(AxisRoute(extra:
+			$$""", "modifier": { "kind": "blended", {{settings}}, "normal": { "kind": "curve" }, "precision": { "kind": "curve" }, "factors": [ { "kind": "axisValue", "source": { "kind": "axis", "device": "stick", "axis": "z" } } ] }""")));
+		Assert.Equal(field is null ? [] : [$"blend.no-fade @ routes[0].modifier.{field}"], problems);
+	}
+
 	[Fact]
 	public void FineAxis_SaysInItsFileOnlyWhatWasChosen()
 	{

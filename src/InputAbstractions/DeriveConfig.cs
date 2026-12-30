@@ -69,6 +69,14 @@ public sealed class ConfigNameAttribute(string name) : Attribute
 [AttributeUsage(AttributeTargets.Property)]
 public sealed class ConfigIgnoreAttribute : Attribute;
 
+/// <summary>
+/// For settings that most people never need to change. The editor shows them only after a click on "Advanced", which is
+/// below the other ones. Nothing else changes: not what a profile stores, and not what the setting does.
+/// </summary>
+/// <remarks>Goes together with the attributes that say what a value means. A required setting is always shown.</remarks>
+[AttributeUsage(AttributeTargets.Property)]
+public sealed class AdvancedSettingAttribute : Attribute;
+
 /// <summary>Says what the value of a setting means. A setting has at most one of these.</summary>
 [AttributeUsage(AttributeTargets.Property)]
 public abstract class SettingAttribute : Attribute;

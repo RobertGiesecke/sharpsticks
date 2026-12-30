@@ -10,11 +10,11 @@
 @if (MacroRepeat.CanMatter(Route))
 {
 	<label class="macro-again" title="What happens when the input is pressed again before the steps are through.">
-		<span class="d">Pressed again while it runs</span>
-		<select class="f" id="macro-again" disabled="@ReadOnly" @bind:get="(Route.Reentry ?? MacroReentry.QueueUntilDone).ToString()" @bind:set="SetAgain">
+		<span class="d">@SettingFields.PressedAgain.Label</span>
+		<select class="f" id="macro-again" disabled="@ReadOnly" @bind:get="(Route.Reentry ?? SettingFields.PressedAgain.Usual).ToString()" @bind:set="SetAgain">
 			@foreach (var choice in MacroRepeat.Choices)
 			{
-				<option value="@choice.Value.ToString()" title="@choice.Tip" data-action="@($"Pressed again while it runs: {choice.Text.ToLowerInvariant()}")">@choice.Text</option>
+				<option value="@choice.Value.ToString()" title="@choice.Tip" data-action="@($"{SettingFields.PressedAgain.Label}: {choice.Text.ToLowerInvariant()}")">@choice.Text</option>
 			}
 		</select>
 	</label>
@@ -80,6 +80,11 @@
 				@if (!ReadOnly)
 				{
 					<button class="q" title="Remove this step." aria-label="Remove step" @onclick="() => Edit(isRelease, list => list.RemoveAt(index))" @onpointerdown:stopPropagation="true">×</button>
+				}
+				@if (step.Actions[0] is ScrollDto scroll)
+				{
+					<div class="step-notches" @onpointerdown:stopPropagation="true"><ScrollNotches Id="@($"{StepId(isRelease, index)}-notches")" Label="@SettingFields.NotchesOfStep" Amount="scroll.Amount" Unit="scroll.Unit" ReadOnly="ReadOnly" OnDone="Work.EndStep"
+					     OnChange="@(now => Edit(isRelease, list => list.SetItem(index, ScrollSteps.With(list[index], now.Amount, now.Unit)), key: $"step.notches:{Route.Id}/{StepId(isRelease, index)}"))"/></div>
 				}
 			</div>
 		}
@@ -150,15 +155,15 @@
 		? route with { OnRelease = ModeSteps.Write(steps) }
 		: route with { OnPress = ModeSteps.Write(steps) };
 
-	private void Edit(Func<ProfileDocument, MacroRouteDto, MacroRouteDto> change, Func<ProfileDocument, ProfileDocument>? prepare = null)
+	private void Edit(Func<ProfileDocument, MacroRouteDto, MacroRouteDto> change, Func<ProfileDocument, ProfileDocument>? prepare = null, string? key = null)
 	{
 		var id = Route.Id;
 		Work.Edit(document => RouteModifier.Replace(prepare?.Invoke(document) ?? document, id,
-			route => route is MacroRouteDto macro ? change(document, macro) : route));
+			route => route is MacroRouteDto macro ? change(document, macro) : route), key);
 	}
 
-	private void Edit(bool isRelease, Func<ImmutableArray<ModeStep>, ImmutableArray<ModeStep>> change, Func<ProfileDocument, ProfileDocument>? prepare = null) =>
-		Edit((document, macro) => With(macro, isRelease, change(Steps(document, macro, isRelease))), prepare);
+	private void Edit(bool isRelease, Func<ImmutableArray<ModeStep>, ImmutableArray<ModeStep>> change, Func<ProfileDocument, ProfileDocument>? prepare = null, string? key = null) =>
+		Edit((document, macro) => With(macro, isRelease, change(Steps(document, macro, isRelease))), prepare, key);
 
 	private PickerPage Ask(bool isRelease) => PickerSteps.Ask(Work, $"{Title(isRelease)}: tap which output?", null,
 		picked => Edit(isRelease, list => list.Add(picked.Value), picked.Prepare));

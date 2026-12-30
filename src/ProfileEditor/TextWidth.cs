@@ -49,6 +49,12 @@ public static class TextWidth
 		return sum * size / 1000.0;
 	}
 
+	/// <summary>The same in the monospace font of the page, where every letter is as wide as the others.</summary>
+	public static double OfMono(string? text, double size = Plain) => (text?.Length ?? 0) * MonoAdvance * size;
+
+	/// <summary>IBM Plex Mono: a letter, and also "…", in sizes of the text.</summary>
+	internal const double MonoAdvance = 0.6;
+
 	/// <summary>The style of one row that sizes its own columns: what each of them needs. The columns themselves are in the CSS of the list.</summary>
 	/// <param name="columns">The width of the text in each column.</param>
 	public static string Needs(params ReadOnlySpan<double> columns)

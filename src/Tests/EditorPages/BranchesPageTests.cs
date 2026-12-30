@@ -478,16 +478,18 @@ public sealed class BranchesPageTests
 		await using var page = await OpenAsync();
 
 		await SelectAsync(page, "Kept there");
-		await page.UntilAsync(() => page.Has("#br-version") && Changes(page).Length == 2);
+		await page.UntilAsync(() => page.Has("#br-version") && (page.Has("#ver-same") || page.Has(".ver-change")));
 
 		Assert.True(Version(page, "Kept there").HasClass("pf-foreign"));
 		Assert.Contains("Kept there", page.Text("#br-version"), StringComparison.Ordinal);
-		Assert.StartsWith("Where it branched off, ", Compare(page)[0], StringComparison.Ordinal);
-		Assert.Equal("Now", Compare(page)[1]);
-		Assert.StartsWith("Previous version, ", Compare(page)[2], StringComparison.Ordinal);
+		Assert.StartsWith("Previous version, ", Compare(page)[0], StringComparison.Ordinal);
+		Assert.StartsWith("Where it branched off, ", Compare(page)[1], StringComparison.Ordinal);
+		Assert.Equal("Now", Compare(page)[2]);
+		Assert.Equal("previous", page.One("#br-compare").Value);
+		Assert.False(CanTake(page));
 
-		await page.ChooseAsync("#br-compare", Compare(page)[2]);
-		await page.UntilAsync(() => !CanTake(page) && (page.Has("#ver-same") || page.Has(".ver-change")));
+		await page.ChooseAsync("#br-compare", Compare(page)[1]);
+		await page.UntilAsync(() => CanTake(page) && Changes(page).Length == 2);
 	}
 
 	[Fact]

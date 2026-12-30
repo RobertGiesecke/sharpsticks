@@ -30,7 +30,7 @@
 				@if (item.Place is { } place && Cards is { } cards)
 				{
 					<a class="link go" href="@cards.Href(place)" draggable="false" aria-label="@($"Go to {item.Name}")" title="Go to it." data-action="@($"Go to {item.Name}")" data-about="@item.Kind"
-					   @onclick="args => cards.FollowAsync(args, () => OnGo.InvokeAsync(place))"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 9L9 3M4 3H9V8" stroke="currentColor" stroke-width="1.5" fill="none"></path></svg></a>
+					   @onclick="args => cards.FollowAsync(args, () => GoAsync(place, item.Fields))"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 9L9 3M4 3H9V8" stroke="currentColor" stroke-width="1.5" fill="none"></path></svg></a>
 				}
 			</div>
 		</div>
@@ -52,4 +52,16 @@
 	[Parameter] public Func<ChangedItem, string?>? Hints { get; set; }
 
 	[Parameter] public EventCallback<Place> OnGo { get; set; }
+
+	[CascadingParameter] public AdvancedSections? Advanced { get; set; }
+
+	private async Task GoAsync(Place place, ImmutableArray<string> fields)
+	{
+		await OnGo.InvokeAsync(place);
+		if (!fields.IsEmpty)
+		{
+			// Only what is listed is shown there. None of it gets the focus, because it can be several.
+			Advanced?.LeadTo(fields);
+		}
+	}
 }

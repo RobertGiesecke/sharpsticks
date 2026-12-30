@@ -8,7 +8,8 @@
 @foreach (var zone in Route.Zones)
 {
 	var (from, to) = (strip.X(zone.Min), strip.X(zone.Max));
-	var color = LiveZones.IsActive(zone, value) ? "var(--live)" : "var(--ac)";
+	@* It says where the axis is, and not what is pressed. *@
+	var color = LiveZones.IsInside(zone, value) ? "var(--live)" : "var(--ac)";
 	@* One that does nothing yet has only its outline. *@
 	<rect @key="zone.Id" x="@F(Math.Min(from, to))" y="22" width="@F(Math.Abs(to - from))" height="14" fill="@(DoesNothing(zone) ? "none" : color)" fill-opacity="0.55" stroke="@(DoesNothing(zone) ? color : null)"/>
 }

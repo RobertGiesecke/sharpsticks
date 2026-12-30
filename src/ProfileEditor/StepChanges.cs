@@ -12,8 +12,10 @@ public static class StepChanges
 	/// <summary>A line for each step that was added, removed or changed. A step that only has another number now is no change.</summary>
 	/// <param name="before">For the names of what the steps were.</param>
 	/// <param name="after">For the names of what they are.</param>
+	/// <param name="kinds">For the settings of custom types. Null if they aren't known.</param>
+	/// <param name="from">See <see cref="ChangeText.Of"/>.</param>
 	/// <returns>Empty if the change is about something else.</returns>
-	public static ImmutableArray<ChangedSetting> Of(ProfileDocument before, ProfileDocument after, ProfileChange change)
+	public static ImmutableArray<ChangedSetting> Of(ProfileDocument before, ProfileDocument after, ProfileChange change, CustomKinds? kinds = null, int from = 2)
 	{
 		if (!ChangeWords.IsSteps(change.Path) || change.Before is null || change.After is null
 		    || JsonNode.Parse(change.Before) is not JsonArray was || JsonNode.Parse(change.After) is not JsonArray now)
@@ -32,8 +34,8 @@ public static class StepChanges
 			else if (!JsonNode.DeepEquals(was[place], now[index]))
 			{
 				var path = change.Path.Add(index.ToString(CultureInfo.InvariantCulture));
-				var from = path.SetItem(path.Length - 1, place.ToString(CultureInfo.InvariantCulture));
-				lines.AddRange(ProfileDiff.Compare(path, was[place], now[index]).SelectMany(inner => Inside(before, after, inner, path.Length, [..from, ..inner.Path[path.Length..]])).Select(line => line with { Name = Step(index) + line.Name }));
+				var source = path.SetItem(path.Length - 1, place.ToString(CultureInfo.InvariantCulture));
+				lines.AddRange(ProfileDiff.Compare(path, was[place], now[index]).SelectMany(inner => Inside(before, after, inner, path.Length, [..source, ..inner.Path[path.Length..]], kinds)).Select(line => line with { Name = Step(index) + line.Name }));
 			}
 		}
 
@@ -50,28 +52,42 @@ public static class StepChanges
 			lines.Add(new("Order of the steps changed", null, string.Empty));
 		}
 
-		return lines.ToImmutable();
+		return [..lines.Select(line => line with { Name = ChangeText.InPart(after, before, change.Path, from, line.Name) })];
+	}
+
+	/// <summary>The path of a change, or those of all that it changes in the steps of a list. The number of a step, which is the one it has now, follows on "steps".</summary>
+	public static IEnumerable<ImmutableArray<string>> Paths(ProfileChange change)
+	{
+		if (!ChangeWords.IsSteps(change.Path) || change.Before is null || change.After is null
+		    || JsonNode.Parse(change.Before) is not JsonArray was || JsonNode.Parse(change.After) is not JsonArray now)
+		{
+			return [change.Path];
+		}
+
+		var (old, _) = Match(was, now);
+		return Enumerable.Range(0, now.Count).Where(index => old[index] is { } place && !JsonNode.DeepEquals(was[place], now[index]))
+			.SelectMany(index => ProfileDiff.Compare(change.Path.Add(index.ToString(CultureInfo.InvariantCulture)), was[old[index]!.Value], now[index])).SelectMany(Paths);
 	}
 
 	/// <summary>The words that the same change has in a modifier that is no step. Another modifier as a whole has none of its own.</summary>
 	/// <param name="old">Where it was before. The step can have another number now.</param>
-	private static ImmutableArray<ChangedSetting> Inside(ProfileDocument before, ProfileDocument after, ProfileChange change, int depth, ImmutableArray<string> old)
+	private static ImmutableArray<ChangedSetting> Inside(ProfileDocument before, ProfileDocument after, ProfileChange change, int depth, ImmutableArray<string> old, CustomKinds? kinds)
 	{
-		if (ShownChanges.IsHidden(before, after, change, old))
+		if (ShownChanges.IsHidden(before, after, change, old) || change.Path.Length > depth && ChangeText.IsSame(before, after, change, old, kinds))
 		{
 			return [];
 		}
 
-		if (Of(before, after, change) is { IsEmpty: false } steps)
+		if (Of(before, after, change, kinds, depth) is { IsEmpty: false } steps)
 		{
-			return [..steps.Select(static line => line with { Name = $": {Lower(line.Name)}" })];
+			return [..steps.Select(static line => line with { Name = $", {Lower(line.Name)}" })];
 		}
 
 		var isWhole = change.Path.Length == depth;
 		var (was, now) = isWhole
 			? (Name(before, JsonNode.Parse(change.Before!)), Name(after, JsonNode.Parse(change.After!)))
-			: (ChangeText.Value(before, old, change.Before, change.After), ChangeText.Value(after, change.Path, change.After, change.Before));
-		var name = isWhole ? string.Empty : $": {Lower(ChangeText.Of(after, before, change).Setting)}";
+			: (ChangeText.Value(before, old, change.Before, change.After, kinds: kinds), ChangeText.Value(after, change.Path, change.After, change.Before, kinds: kinds));
+		var name = isWhole ? string.Empty : $", {Lower(ChangeText.Of(after, before, change, kinds, depth).Setting)}";
 		return [was == now ? new(name, null, "changed") : new(name, was, now)];
 	}
 

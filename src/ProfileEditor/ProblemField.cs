@@ -80,6 +80,11 @@ public static class ProblemField
 			return null;
 		}
 
+		if (StagePlace.Of(document, route, StagePlace.Names(rest)) is { } inside)
+		{
+			return inside.Field;
+		}
+
 		var (name, index) = rest[0];
 		switch (name)
 		{
@@ -88,6 +93,8 @@ public static class ProblemField
 			case "first" or "second":
 				// The settings of both inputs share their fields, so only the input itself can be told apart.
 				return rest.Count > 1 && rest[1].Name == "source" ? name == "first" ? "origin-in" : "origin-in2" : null;
+			case "target" when rest.Count > 1 && rest[1].Name == "amount":
+				return "p-notches";
 			case "target" or "coarse" or "increase":
 				return "origin-out";
 			case "fine" or "decrease":
@@ -107,9 +114,9 @@ public static class ProblemField
 			case "switchAxes" when index is { } lever:
 				return $"fine-lever-{Text(lever)}";
 			case "onPress" or "onRelease" when index is { } action:
-				return $"{(name == "onPress" ? "macro-press" : "macro-release")}-{Text(ProblemPlace.StepOf(ProblemPlace.StepsOf(document, route), name, action))}-what";
+				return $"{(name == "onPress" ? "macro-press" : "macro-release")}-{Text(ProblemPlace.StepOf(ProblemPlace.StepsOf(document, route), name, action))}-{PartOfStep(rest)}";
 			case "zones" when index is { } zone:
-				return $"zone-{Text(zone)}-{(rest.Count < 2 ? "to" : rest[1].Name switch { "min" => "from", "target" => "output", "pulseMs" => "how", _ => "to" })}";
+				return $"zone-{Text(zone)}-{(rest.Count < 2 ? "to" : OfZone(rest[1].Name, rest.Count > 2 ? rest[2].Name : null) ?? "to")}";
 			case "modifier":
 				return OfModifier(rest.GetRange(1, rest.Count - 1));
 			default:
@@ -117,11 +124,30 @@ public static class ProblemField
 		}
 	}
 
+	/// <summary>What the id of a field of a zone ends with. Null if a setting has no field of its own.</summary>
+	/// <param name="setting">As the zone has it.</param>
+	/// <param name="inner">The setting in it.</param>
+	public static string? OfZone(string setting, string? inner) => setting switch
+	{
+		"min" => "from",
+		"max" => "to",
+		"target" => inner is "amount" or "unit" ? "notches" : "output",
+		"mode" or "inverted" => "how",
+		"pulseMs" => "tap",
+		"name" => "name",
+		"includeMax" => "edge",
+		_ => null,
+	};
+
+	private static string PartOfStep(List<ProblemPlace.Part> step) => step is [_, { Name: "amount" }, ..] ? "notches" : "what";
+
 	/// <summary>The settings that belong to the input in the file have fields of their own on the page.</summary>
 	private static string OfSource(string name, string origin) => name switch
 	{
 		"mode" => "p-range",
 		"deadzone" => "p-deadzone",
+		"countsPerUnit" => "p-counts",
+		"recenter" => "p-center",
 		_ => origin,
 	};
 
@@ -129,13 +155,13 @@ public static class ProblemField
 	{
 		[{ Name: "base" }] => "mode-parent",
 		[{ Name: "onActivated" or "onDeactivated", Index: { } action } list, ..] =>
-			$"{(list.Name == "onActivated" ? "mode-enter" : "mode-leave")}-{Text(ProblemPlace.StepOf(ProblemPlace.StepsOf(document, mode), list.Name, action))}-what",
+			$"{(list.Name == "onActivated" ? "mode-enter" : "mode-leave")}-{Text(ProblemPlace.StepOf(ProblemPlace.StepsOf(document, mode), list.Name, action))}-{PartOfStep(rest)}",
 		_ => null,
 	};
 
 	/// <summary>A shared curve has its fields in the details of a route, if that route uses it for its whole modifier.</summary>
 	private static string? OfCurve(ProfileDocument document, string id, List<ProblemPlace.Part> rest, RouteDto? route) =>
-		route is not null && RouteModifier.Get(route) is CurveReferenceDto { Curve: var used } && ProfileIds.Comparer.Equals(used, id) ? OfModifier(rest)
+		route is not null && RouteModifier.Get(route) is CurveReferenceDto { Curve: var used } shared && ProfileIds.Comparer.Equals(used, id) ? StagePlace.In(document, shared, StagePlace.Names(rest))?.Field ?? OfModifier(rest)
 		: route is not null && DetailsCurves.IsUsedBy(document, route, id) ? Modifier
 		: null;
 

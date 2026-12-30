@@ -10,8 +10,9 @@ namespace SharpSticks.ProfileEditor;
 public readonly record struct NameCutPart(int Start, double Room);
 
 /// <summary>
-/// How a name is shown where it doesn't fit and its beginning is also that of another name: "…" and as much of its end as
-/// fits. That starts at a word, such as "…Horizontal" for "ThumbStickHorizontal", or in the middle of one if only that tells the
+/// How a name is shown where it doesn't fit and its beginning is also that of another name. It is cut at its end as long as the first
+/// word that tells it from the others is whole: "Hold to talk…" beside "Hold for landing". With less room it is "…" and as much of its
+/// end as fits. That starts at a word, such as "…Horizontal" for "ThumbStickHorizontal", or in the middle of one if only that tells the
 /// name from all others: "…izontalFine" beside "GimbalVerticalFine".
 /// </summary>
 public sealed record NameCut
@@ -22,11 +23,20 @@ public sealed record NameCut
 	/// <summary>The room that the whole name needs, in pixels.</summary>
 	public required int Need { get; init; }
 
+	/// <summary>The room from which on it is cut at its end, in pixels. As much as <see cref="Need"/> if the last word is what tells it from the others.</summary>
+	public required int Tells { get; init; }
+
+	/// <summary>
+	/// The least room in which it still says well which one it is, in pixels: cut at its end, or with whole words from its end, but
+	/// not with only a digit or two. As much as <see cref="Need"/> if only the whole name does.
+	/// </summary>
+	public required int Shortest { get; init; }
+
 	/// <summary>From the beginning of the name. The last one is always seen.</summary>
 	public required ImmutableArray<NameCutPart> Parts { get; init; }
 
 	// Compared by the rows of a list, which are drawn again only if something in them has changed.
-	public bool Equals(NameCut? other) => other is not null && Need == other.Need && Parts.AsSpan().SequenceEqual(other.Parts.AsSpan());
+	public bool Equals(NameCut? other) => other is not null && Need == other.Need && Tells == other.Tells && Shortest == other.Shortest && Parts.AsSpan().SequenceEqual(other.Parts.AsSpan());
 
 	public override int GetHashCode() => HashCode.Combine(Need, Parts.Length);
 
@@ -38,7 +48,7 @@ public sealed record NameCut
 	{
 		builder.OpenElement(0, "span");
 		builder.AddAttribute(1, "class", "cut");
-		builder.AddAttribute(2, "style", string.Create(CultureInfo.InvariantCulture, $"--need:{Need}px;--wide:{Need + 2 + (int)((positions?.Length ?? 0) * Bolder)}px"));
+		builder.AddAttribute(2, "style", string.Create(CultureInfo.InvariantCulture, $"--tells:{Tells}px;--wide:{Need + 2 + (int)((positions?.Length ?? 0) * Bolder)}px"));
 		builder.OpenElement(3, "span");
 		builder.AddAttribute(4, "class", "cut-dots");
 		builder.CloseElement();
@@ -68,7 +78,7 @@ public sealed class NameCuts
 	public static NameCuts None { get; } = new([], TextWidth.Plain);
 
 	// "…" in IBM Plex Sans.
-	private const double Dots = 0.876;
+	private const double PlainDots = 0.876;
 
 	// Two names look the same as long as fewer than about two letters more than what they share can be seen.
 	private const double MoreLetters = 1.2;
@@ -77,11 +87,15 @@ public sealed class NameCuts
 	private const double Narrowest = 40.0;
 
 	private readonly Dictionary<string, NameCut> _Cuts = [];
+	private readonly double _Size;
+	private readonly bool _IsMono;
 
 	/// <param name="names">All names that stand below each other, also those that a filter has hidden: a name must not look different while somebody types.</param>
 	/// <param name="size">The size of the text, for example <see cref="TextWidth.Plain"/>.</param>
-	public NameCuts(IEnumerable<string> names, double size)
+	/// <param name="isMono">It is in the monospace font.</param>
+	public NameCuts(IEnumerable<string> names, double size, bool isMono = false)
 	{
+		(_Size, _IsMono) = (size, isMono);
 		string[] sorted = [..names.Where(static name => name.Length > 0).Distinct().Order(StringComparer.Ordinal)];
 		Dictionary<string, int>? ends = null;
 		for (var index = 0; index < sorted.Length; index++)
@@ -103,26 +117,32 @@ public sealed class NameCuts
 				break;
 			}
 
-			if (shared > 0 && Math.Min(TextWidth.Of(name, size), TextWidth.Of(name[..shared], size) + (MoreLetters + Dots) * size) > Narrowest)
+			if (shared > 0 && Math.Min(Width(name), Width(name[..shared]) + MoreLetters * size + Dots) > Narrowest)
 			{
 				ends ??= SharedEnds(sorted);
-				_Cuts.Add(name, Cut(name, ends[name], size));
+				_Cuts.Add(name, Cut(name, shared, ends[name]));
 			}
 		}
 	}
+
+	private double Dots => (_IsMono ? TextWidth.MonoAdvance : PlainDots) * _Size;
+
+	private double Width(string text) => _IsMono ? TextWidth.OfMono(text, _Size) : TextWidth.Of(text, _Size);
 
 	/// <summary>Null for a name that is just cut at its end.</summary>
 	public NameCut? this[string name] => _Cuts.GetValueOrDefault(name);
 
 	/// <param name="name">The name.</param>
-	/// <param name="shared">How many letters at its end are also those of another name.</param>
-	/// <param name="size">The size of the text.</param>
-	private static NameCut Cut(string name, int shared, double size)
+	/// <param name="begins">How many letters at its beginning are also those of another name.</param>
+	/// <param name="shared">The same at its end.</param>
+	private NameCut Cut(string name, int begins, int shared)
 	{
 		// The browser rounds too.
-		var need = (int)Math.Ceiling(TextWidth.Of(name, size)) + 1;
+		var need = (int)Math.Ceiling(Width(name)) + 1;
 		var parts = ImmutableArray.CreateBuilder<NameCutPart>();
-		parts.Add(new(0, need));
+		var word = WordEnd(name, begins);
+		var tells = word == name.Length ? need : Math.Min(need, (int)Math.Ceiling(Width(name[..word]) + Dots) + 1);
+		parts.Add(new(0, tells));
 
 		// Up to the last word that still tells the name from all others, whole words come and go. After that, letters do.
 		var last = 0;
@@ -139,11 +159,12 @@ public sealed class NameCuts
 			// Both halves of a letter outside the usual ones go together.
 			if (at > last ? !char.IsLowSurrogate(name[at]) : BeginsWord(name, at))
 			{
-				parts.Add(new(at, Math.Min(need, TextWidth.Of(name[at..], size) + Dots * size + 1.0)));
+				parts.Add(new(at, Math.Min(tells, Width(name[at..]) + Dots + 1.0)));
 			}
 		}
 
-		return new() { Need = need, Parts = parts.DrainToImmutable() };
+		var shortest = parts.Where(part => part.Start <= last && part.Room > Narrowest).Select(static part => part.Room).DefaultIfEmpty(need).Min();
+		return new() { Need = need, Tells = tells, Shortest = (int)Math.Ceiling(shortest), Parts = parts.DrainToImmutable() };
 	}
 
 	/// <summary>For each name how much of its end another one has too.</summary>
@@ -167,6 +188,23 @@ public sealed class NameCuts
 	});
 
 	private static int Shared(string one, string other) => one.AsSpan().CommonPrefixLength(other);
+
+	/// <summary>Where the word ends that this letter belongs to, or the next one if it belongs to none.</summary>
+	private static int WordEnd(string name, int at)
+	{
+		while (at < name.Length && IsSeparator(name[at]))
+		{
+			at++;
+		}
+
+		do
+		{
+			at++;
+		}
+		while (at < name.Length && !IsSeparator(name[at]) && !BeginsWord(name, at));
+
+		return Math.Min(at, name.Length);
+	}
 
 	private static bool IsBoundary(string name, int at) => at < name.Length && (IsSeparator(name[at]) || BeginsWord(name, at));
 	private static bool IsSeparator(char letter) => letter is ' ' or '_';

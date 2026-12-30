@@ -11,7 +11,7 @@
 </select>
 @if (HasLabels)
 {
-	<span class="d rest-label">Rests at</span>
+	<span class="d rest-label">@RestText.Label</span>
 }
 @if (Neutral is null && !ReadOnly && Suggests)
 {
@@ -30,15 +30,15 @@ else
 			@* //TODO: an unsigned axis that rests in the middle of its travel, such as a lever from 0 to 1 with a detent. Only a route can say that today, with a range and a rest of its own. *@
 			<select class="f" aria-label="Where @Name rests" data-action="resting end" data-rest="at" disabled="@ReadOnly" title="The end where the axis is when nobody touches it. It reads 0 there. Low end is −1 of the raw travel, high end is 1. A lever that rests somewhere in between: a route can set its own range and where it rests."
 			        value="@(end == AxisEnd.Low ? NeutralKind.Min : NeutralKind.Max)" @onchange="OnRest">
-				<option value="@NeutralKind.Min">Low end</option>
-				<option value="@NeutralKind.Max">High end</option>
+				<option value="@NeutralKind.Min">@RestText.LowEnd</option>
+				<option value="@NeutralKind.Max">@RestText.HighEnd</option>
 			</select>
 		}
 		else
 		{
 			<select class="f" aria-label="Where @Name rests" data-action="resting position" data-rest="at" disabled="@ReadOnly" title="Where the axis is when nobody touches it."
 			        value="@(Neutral.Kind == NeutralKind.Value ? NeutralKind.Value : NeutralKind.Center)" @onchange="OnRest">
-				<option value="@NeutralKind.Center">Center</option>
+				<option value="@NeutralKind.Center">@RestText.Center</option>
 				<option value="@NeutralKind.Value">Other…</option>
 			</select>
 			@if (Neutral.Kind == NeutralKind.Value)

@@ -28,14 +28,14 @@ public sealed class CompareChoicesTests
 	}
 
 	[Fact]
-	public void AVersion_AlsoHasTheOneBeforeIt_AndNotItself()
+	public void AVersion_StartsWithTheOneBeforeIt_AndDoesNotHaveItself()
 	{
 		var choices = CompareChoices.ForBranch(_Versions[1], "Before gimbal rework", _Versions[2], _Versions, _Now);
 
 		Assert.Equal(
-			["Where it branched off, Before gimbal rework", "Now", "Previous version, Before gimbal rework", "Applied, Today, 14:05", "Before gimbal rework, Today, 12:05"],
+			["Previous version, Before gimbal rework", "Where it branched off, Before gimbal rework", "Now", "Applied, Today, 14:05", "Before gimbal rework, Today, 12:05"],
 			choices.Select(static choice => choice.Text));
-		Assert.Equal(CompareChoices.Previous, choices[2].Value);
+		Assert.Equal(CompareChoices.Previous, choices[0].Value);
 	}
 
 	[Fact]
@@ -55,7 +55,7 @@ public sealed class CompareChoicesTests
 		Assert.Equal("Where it branched off", CompareChoices.ForBranch(null, null, null, [], _Now)[0].Text);
 
 	[Fact]
-	public void AChoiceThatIsNotOffered_IsTheFirstOne()
+	public void AChoiceThatIsNotOffered_IsWhereTheBranchStarts()
 	{
 		var choices = CompareChoices.ForBranch(null, null, null, _Versions, _Now);
 

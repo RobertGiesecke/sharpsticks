@@ -28,7 +28,7 @@ public static partial class ShownChanges
 			{
 				// Where the devices are says each of them, except for one library instead of another.
 				["deviceFile"] => before.DeviceFile is not null && after.DeviceFile is not null && !FollowedDevices.IsSameFile(before, after),
-				[Devices, var alias, ..] => !moved.Contains(alias, ProfileIds.Comparer),
+				[Devices, var alias, ..] => !moved.Contains(alias, ProfileIds.Comparer) && !IsHidden(before, after, change),
 				[Devices] => moved.IsEmpty,
 				_ => !IsHidden(before, after, change),
 			};
@@ -40,7 +40,7 @@ public static partial class ShownChanges
 
 		foreach (var alias in moved)
 		{
-			result.AddRange(OfDevice(before, after, alias));
+			result.AddRange(OfDevice(before, after, alias).Where(change => !IsHidden(before, after, change)));
 		}
 
 		return result.ToImmutable();
@@ -178,7 +178,8 @@ public static partial class ShownChanges
 
 	/// <summary>
 	/// Whether a change is about something that no part of the page shows and that does nothing: the mark of a name that was made
-	/// up, or a choice for reading an axis that leads to the same as before.
+	/// up, a choice for reading an axis that leads to the same as before, a number of a blend that it has no use for, where the
+	/// profile came from, or when a device was seen last.
 	/// </summary>
 	public static bool IsHidden(ProfileDocument before, ProfileDocument after, ProfileChange change) => IsHidden(before, after, change, change.Path);
 
@@ -186,6 +187,11 @@ public static partial class ShownChanges
 	internal static bool IsHidden(ProfileDocument before, ProfileDocument after, ProfileChange change, ImmutableArray<string> old)
 	{
 		var path = change.Path;
+		if (path is ["origin", ..] or [Devices, _, "identities", _, "lastSeen"])
+		{
+			return true;
+		}
+
 		// The settings of a custom type have names of their own.
 		if (change.IsOrder || path[0] is not ("routes" or "curves") || path.Contains("values"))
 		{
@@ -197,6 +203,8 @@ public static partial class ShownChanges
 			[_, _, .., "autoName"] => true,
 			[_, _, .., "source", "base"] => ReadingAt(before, old[..^1]) is { } was && ReadingAt(after, path[..^1]) is { } now
 				&& (was.FollowsAxis == now.FollowsAxis || was.RestsAt is null && now.RestsAt is null),
+			// Without holding, a blend has no use for them.
+			[_, _, .., CurveTunes.FadeStart or CurveTunes.FadeEnd or "offsetDecayMs" or "restThreshold"] => !Holds(before, old[..^1]) && !Holds(after, path[..^1]),
 			[_, _, .., "steps" or "factors" or "switchAxes"] when Inside(change) is { } inner => inner.All(one => IsHidden(before, after, one)),
 			_ => false,
 		};
@@ -215,7 +223,16 @@ public static partial class ShownChanges
 	}
 
 	/// <summary>The axis at a path, also in a list of modifiers. Null if there is another source, or none.</summary>
-	internal static DeviceAxisSourceDto? AxisAt(ProfileDocument document, ImmutableArray<string> path)
+	internal static DeviceAxisSourceDto? AxisAt(ProfileDocument document, ImmutableArray<string> path) =>
+		NodeAt(document, path)?.Deserialize(ProfileJsonContext.Default.AxisSourceDto) as DeviceAxisSourceDto;
+
+	/// <summary>The modifier at a path, also in a list of them. Null if there is something else, or nothing.</summary>
+	internal static ModifierDto? ModifierAt(ProfileDocument document, ImmutableArray<string> path) =>
+		NodeAt(document, path) is { } node && node["kind"] is not null ? node.Deserialize(ProfileJsonContext.Default.ModifierDto) : null;
+
+	private static bool Holds(ProfileDocument document, ImmutableArray<string> path) => ModifierAt(document, path) is BlendedCurveDto { Stateful: true };
+
+	private static JsonObject? NodeAt(ProfileDocument document, ImmutableArray<string> path)
 	{
 		JsonNode? node = ProfileJson.ToNode(document, DeviceThings.Mark);
 		foreach (var part in path)
@@ -229,7 +246,7 @@ public static partial class ShownChanges
 			};
 		}
 
-		return node is JsonObject ? node.Deserialize(ProfileJsonContext.Default.AxisSourceDto) as DeviceAxisSourceDto : null;
+		return node as JsonObject;
 	}
 
 	/// <summary>How the axis at a path is read. Null if there is none, or if only the library knows where it rests and isn't known here.</summary>

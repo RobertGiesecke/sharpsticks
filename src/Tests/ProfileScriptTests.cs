@@ -140,7 +140,7 @@ public sealed class ProfileScriptTests
 			"""
 			"devices": {
 				"leftStick": {
-					"name": "Left one", "axes": { "slider1": { "name": "Brake lever", "neutral": { "kind": "min" } } },
+					"name": "Left one", "axes": { "slider1": { "name": "Brake lever", "neutral": { "kind": "min" } } }, "buttons": { "3": { "name": "Trigger" } },
 					"identities": {
 						"windows": { "productName": "Stick", "productGuid": "11111111-2222-3333-4444-555555555555" },
 						"linux": { "productName": "The stick" }
@@ -152,14 +152,15 @@ public sealed class ProfileScriptTests
 			"routes": [
 				{ "id": "a", "kind": "axis", "layer": "main", "source": { "kind": "axis", "device": "leftStick", "axis": "slider1", "mode": "unsigned", "invert": true, "deadzone": 0.1 }, "target": { "output": "vJoy1", "axis": "x" } },
 				{ "id": "b", "kind": "button", "layer": "main", "source": { "kind": "button", "device": "leftStick", "button": 2 }, "target": { "kind": "outputButton", "output": "vJoy1", "button": 1 } },
-				{ "id": "c", "kind": "button", "layer": "main", "source": { "kind": "hat", "device": "leftStick", "hat": 1, "direction": "up" }, "target": { "kind": "outputButton", "output": "vJoy1", "button": 1 } }
+				{ "id": "c", "kind": "button", "layer": "main", "source": { "kind": "hat", "device": "leftStick", "hat": 1, "direction": "up" }, "target": { "kind": "outputButton", "output": "vJoy1", "button": 1 } },
+				{ "id": "d", "kind": "button", "layer": "main", "source": { "kind": "button", "device": "leftStick", "button": 3 }, "target": { "kind": "outputButton", "output": "vJoy1", "button": 1 } }
 			]
 			"""));
 
 		Assert.Contains(
 			"""
 
-			var (leftStick, vJoy1) = (OperatingSystem.IsWindows(), OperatingSystem.IsLinux()) switch
+			var (LeftStick, vJoy1) = (OperatingSystem.IsWindows(), OperatingSystem.IsLinux()) switch
 			{
 				(true, _) => (
 					DeclaredInputDevices.Register(0, "Stick", new("11111111-2222-3333-4444-555555555555"), Guid.Empty), // Left one
@@ -170,15 +171,40 @@ public sealed class ProfileScriptTests
 					DeclaredOutputDevices.Register(1, 128, [Axis.X])
 				),
 				_ => throw new PlatformNotSupportedException("The devices are only known on Windows and Linux."),
+			} switch
+			{
+				var (leftStick, vJoy1_) => (
+					(
+						Self: leftStick,
+						Axes: new
+						{
+							BrakeLever = leftStick.BindAxis(Axis.Slider1).WithMode(AxisMode.Unsigned).Invert().WithDeadzone(0.1).FallbackTo(AxisDefault.Min),
+						},
+						Buttons: (
+							Button2: leftStick.BindButton(2),
+							Trigger: leftStick.BindButton(3)
+						),
+						Hats: new
+						{
+							Hat1Up = leftStick.BindHat(1, HatDirection.Up),
+						}
+					),
+					(
+						Self: vJoy1_,
+						Axes: new
+						{
+							Roll = vJoy1_.BindAxis(Axis.X),
+						},
+						Buttons: new
+						{
+							Fire = vJoy1_.BindButton(1),
+						}
+					)
+				),
 			};
 
-			var leftStickBrakeLever = leftStick.BindAxis(Axis.Slider1).WithMode(AxisMode.Unsigned).Invert().WithDeadzone(0.1).FallbackTo(AxisDefault.Min);
-			var vJoy1Roll = vJoy1.BindAxis(Axis.X);
-			var leftStickButton2 = leftStick.BindButton(2);
-			var vJoy1Fire = vJoy1.BindButton(1);
-			var leftStickHat1Up = leftStick.BindHat(1, HatDirection.Up);
-
 			""".ReplaceLineEndings("\n"), script.Text);
+		Assert.Contains("\t\tLeftStick.Buttons.Trigger.RouteTo(vJoy1.Buttons.Fire),\n", script.Text);
 
 		var run = CompiledScript.Run(script.Text);
 		Assert.Equal([(0, OperatingSystem.IsWindows() ? "Stick" : "The stick", OperatingSystem.IsWindows() ? new("11111111-2222-3333-4444-555555555555") : Guid.Empty, Guid.Empty)], run.Inputs);
@@ -200,7 +226,7 @@ public sealed class ProfileScriptTests
 		Assert.Contains(
 			$$"""
 
-			var stick = (OperatingSystem.IsWindows(), OperatingSystem.IsLinux()) switch
+			var Stick = (OperatingSystem.IsWindows(), OperatingSystem.IsLinux()) switch
 			{
 				{{pattern}} => DeclaredInputDevices.Register(0, "Stick", Guid.Empty, Guid.Empty),
 				_ => throw new PlatformNotSupportedException("The devices are only known on {{name}}."),
@@ -211,6 +237,76 @@ public sealed class ProfileScriptTests
 		{
 			Assert.Equal((0, "Stick", Guid.Empty, Guid.Empty), Assert.Single(CompiledScript.Run(script.Text).Inputs));
 		}
+	}
+
+	/// <summary>A device is a variable, and one that is called like a class would hide it. A tuple allows not every name either.</summary>
+	[Fact]
+	public void NamesThatTheScriptNeedsItself_AreLeftAlone()
+	{
+		string[] devices = [..ScriptNames.Types, "Stick", "leftStick", "left-stick", "event", "3rd", "…"];
+		string[] controls = ["Item1", "Item2", "Item", "item", "Rest", "To string", "Equals", "3rd", "event", "…", "Self", "Axes"];
+		var names = string.Join(", ", controls.Select(static (control, index) => $$"""
+			"{{index + 1}}": { "name": {{JsonSerializer.Serialize(control)}} }
+			"""));
+		var inputs = string.Join(", ", devices.Select(device => $$"""
+			{{JsonSerializer.Serialize(device)}}: { "buttons": { {{names}} } }
+			"""));
+		var routes = string.Join(", ", devices.SelectMany(device => controls.Select((_, index) => $$"""
+			{ "id": {{JsonSerializer.Serialize($"{device} {index}")}}, "kind": "button", "layer": "main", "target": { "kind": "outputButton", "output": "layer 1", "button": 1 },
+				"source": { "kind": "button", "device": {{JsonSerializer.Serialize(device)}}, "button": {{index + 1}} } }
+			""")));
+		var script = Export(Profile(
+			$$"""
+			"devices": { {{inputs}} },
+			"outputs": { "layer 1": { "deviceId": 1 } },
+			"layers": [{ "id": "main" }],
+			"routes": [{{routes}}]
+			"""));
+		Assert.Equal(devices.Length * controls.Length, CompiledScript.Run(script.Text).Routes.Length);
+	}
+
+	/// <summary>One has no input that anything uses, and the name of another one ends like it.</summary>
+	[Theory]
+	[InlineData("stick", "leftStick")]
+	[InlineData("leftStick", "stick")]
+	[InlineData("stick", "stickLeft")]
+	public void TheDeviceItself_IsTheVariable_OrSelf(string bound, string bare)
+	{
+		var types = CustomKinds.FromSchemas([new() { Type = "me.name", Category = CustomCategories.Modifier, Properties =
+			[new() { Name = "first", Value = CustomValueKinds.InputDevice }, new() { Name = "second", Value = CustomValueKinds.InputDevice }] }]);
+		var script = Export(Profile(
+			$$"""
+			"devices": { "{{bound}}": {}, "{{bare}}": {} },
+			"outputs": { "out": { "deviceId": 1 } },
+			"layers": [{ "id": "main" }],
+			"routes": [{ "id": "r", "kind": "axis", "layer": "main", "source": { "kind": "axis", "device": "{{bound}}", "axis": "x" }, "target": { "output": "out", "axis": "x" },
+				"modifier": { "kind": "custom", "type": "me.name", "values": { "first": "{{bound}}", "second": "{{bare}}" } } }]
+			"""), types);
+
+		Assert.Contains($"First = new({Variable(bound)}.Self.DeviceId), Second = new({Variable(bare)}.DeviceId)", script.Text);
+		Assert.DoesNotContain('\0', script.Text);
+
+		static string Variable(string alias) => char.ToUpperInvariant(alias[0]) + alias[1..];
+	}
+
+	[Fact]
+	public void KeysMouseAndWaiting_AreWrittenShort()
+	{
+		var script = Export(Profile(
+			"""
+			"outputs": { "vjoy": { "deviceId": 1, "buttonNames": { "2": "Fire" } } },
+			"layers": [{ "id": "main" }],
+			"routes": [
+				{ "id": "a", "kind": "macro", "layer": "main", "source": { "kind": "key", "key": "F18" },
+					"onPress": [{ "kind": "press", "output": "vjoy", "button": 2 }, { "kind": "wait", "durationMs": 15 }, { "kind": "release", "output": "vjoy", "button": 2 }] },
+				{ "id": "b", "kind": "button", "layer": "main", "source": { "kind": "mouseButton", "button": "x1" }, "target": { "kind": "outputButton", "output": "vjoy", "button": 2 } }
+			]
+			"""));
+
+		Assert.Contains("Binding = Keyboard.Key(NamedKey.F18)", script.Text);
+		Assert.Contains("[Vjoy.Buttons.Fire.Press(), WaitFor(TimeSpan.FromMilliseconds(15)), Vjoy.Buttons.Fire.Release()]", script.Text);
+		Assert.Contains("Mouse.X1.RouteTo(Vjoy.Buttons.Fire)", script.Text);
+		Assert.Equal(2, CompiledScript.Run(script.Text).Routes.Length);
 	}
 
 	[Fact]

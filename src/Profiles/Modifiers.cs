@@ -36,6 +36,7 @@ public sealed record CurveDto : ModifierDto
 }
 
 /// <inheritdoc cref="BlendedAxisCurve"/>
+[SettingsOf(typeof(BlendedAxisCurve))]
 public sealed record BlendedCurveDto : ModifierDto
 {
 	public required ModifierDto Normal { get; init; }

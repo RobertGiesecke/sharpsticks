@@ -18,16 +18,16 @@
 		var slot = isSecond ? ModifierSlots.Second : string.Empty;
 		var shown = isSecond ? merged.Second : merged.First;
 		var (first, second) = (Stages(merged, RouteSources.First), Stages(merged, RouteSources.Second));
-		var mode = merged.Mode ?? MergeMode.Sum;
+		var mode = merged.Mode ?? SettingFields.Combine.Usual;
 		var result = StageMath.Merge(mode, first.Curved, second.Curved);
 		var stages = (isSecond ? second : first) with { Output = result };
 		var source = RouteReading.Source(document, merged, path, Work.Kinds);
 		<div class="four settings" id="merge-settings">
-			<label class="wide" title="How the two values become one, after each went through its own curve. Nothing follows the merge."><span class="d small">Combine</span>
+			<label class="wide" title="How the two values become one, after each went through its own curve. Nothing follows the merge."><span class="d small">@SettingFields.Combine.Label</span>
 				<select id="merge-mode" class="f" data-action="how the two inputs are combined" disabled="@ReadOnly" @bind:get="mode.ToString()" @bind:set="value => SetMode(merged, value)">
-					@foreach (var choice in Enum.GetValues<MergeMode>())
+					@foreach (var (choice, words) in SettingFields.Combine.Choices)
 					{
-						<option value="@choice.ToString()" title="@MergeTip(choice)" data-action="@($"Combine the two inputs: {choice.ToString().ToLowerInvariant()}")">@choice.ToString()</option>
+						<option value="@choice.ToString()" title="@MergeTip(choice)" data-action="@($"Combine the two inputs: {words.ToLowerInvariant()}")">@words</option>
 					}
 				</select></label>
 			<span class="d small merge-tip" id="merge-tip">@MergeTip(mode)</span>
@@ -46,10 +46,10 @@
 			{
 				<div class="four settings" id="settings">
 					<SourceSettings Work="Work" Route="merged" Path="@path" Source="shown.Source" ReadOnly="ReadOnly" Name="@(isSecond ? "second input" : "first input")">
-						<DetailsNumber Id="p-scale" Label="Scale" Action="@(isSecond ? "Scale of the second input" : "Scale of the first input")" Tip="Multiplies the value before the curve." Value="@(shown.Scale ?? 1.0)" Step="0.1" ReadOnly="ReadOnly" OnDone="Work.EndStep"
-						               OnChange="value => SetInput(isSecond, input => input with { Scale = Unless(value, 1.0) }, nameof(shown.Scale))"/>
-						<DetailsNumber Id="p-offset" Label="Offset" Action="@(isSecond ? "Offset of the second input" : "Offset of the first input")" Tip="Added after scaling, before the curve." Value="@(shown.Offset ?? 0.0)" Step="0.1" ReadOnly="ReadOnly" OnDone="Work.EndStep"
-						               OnChange="value => SetInput(isSecond, input => input with { Offset = Unless(value, 0.0) }, nameof(shown.Offset))"/>
+						<DetailsNumber Id="p-scale" Label="@SettingFields.Scale.Label" Action="@(isSecond ? "Scale of the second input" : "Scale of the first input")" Tip="Multiplies the value before the curve." Value="@(shown.Scale ?? SettingFields.Scale.Usual)" Step="0.1" ReadOnly="ReadOnly" OnDone="Work.EndStep"
+						               OnChange="value => SetInput(isSecond, input => input with { Scale = Unless(value, SettingFields.Scale.Usual) }, nameof(shown.Scale))"/>
+						<DetailsNumber Id="p-offset" Label="@SettingFields.Offset.Label" Action="@(isSecond ? "Offset of the second input" : "Offset of the first input")" Tip="Added after scaling, before the curve." Value="@(shown.Offset ?? SettingFields.Offset.Usual)" Step="0.1" ReadOnly="ReadOnly" OnDone="Work.EndStep"
+						               OnChange="value => SetInput(isSecond, input => input with { Offset = Unless(value, SettingFields.Offset.Usual) }, nameof(shown.Offset))"/>
 					</SourceSettings>
 				</div>
 			}
@@ -120,24 +120,24 @@
 		{
 			<div class="four settings" id="settings">
 				<SourceSettings Work="Work" Route="fine" Source="fine.Source" ReadOnly="ReadOnly">
-					<DetailsNumber Id="p-scale" Label="Scale" Tip="Multiplies the value before the curve." Value="@(fine.Scale ?? 1.0)" Step="0.1" ReadOnly="ReadOnly" OnDone="Work.EndStep"
-					               OnChange="value => Set(fine with { Scale = Unless(value, 1.0) }, nameof(fine.Scale))"/>
-					<DetailsNumber Id="p-offset" Label="Offset" Tip="Added after scaling, before the curve." Value="@(fine.Offset ?? 0.0)" Step="0.1" ReadOnly="ReadOnly" OnDone="Work.EndStep"
-					               OnChange="value => Set(fine with { Offset = Unless(value, 0.0) }, nameof(fine.Offset))"/>
+					<DetailsNumber Id="p-scale" Label="@SettingFields.Scale.Label" Tip="Multiplies the value before the curve." Value="@(fine.Scale ?? SettingFields.Scale.Usual)" Step="0.1" ReadOnly="ReadOnly" OnDone="Work.EndStep"
+					               OnChange="value => Set(fine with { Scale = Unless(value, SettingFields.Scale.Usual) }, nameof(fine.Scale))"/>
+					<DetailsNumber Id="p-offset" Label="@SettingFields.Offset.Label" Tip="Added after scaling, before the curve." Value="@(fine.Offset ?? SettingFields.Offset.Usual)" Step="0.1" ReadOnly="ReadOnly" OnDone="Work.EndStep"
+					               OnChange="value => Set(fine with { Offset = Unless(value, SettingFields.Offset.Usual) }, nameof(fine.Offset))"/>
 				</SourceSettings>
 			</div>
 		}
 		<div class="four settings" id="fine-settings">
-			<DetailsNumber Id="f-scale" Label="Fine share" Tip="The part of the travel of the coarse output that the whole fine output stands for. Values up to this go to the fine output. The binding of the fine output in the game needs the same scale." Value="fine.FineScale" Step="0.01" Min="0.001" Max="1" ReadOnly="ReadOnly" OnDone="Work.EndStep"
+			<DetailsNumber Id="f-scale" Label="@SettingFields.FineShare.Label" Tip="The part of the travel of the coarse output that the whole fine output stands for. Values up to this go to the fine output. The binding of the fine output in the game needs the same scale." Value="fine.FineScale" Step="0.01" Min="0.001" Max="1" ReadOnly="ReadOnly" OnDone="Work.EndStep"
 			               OnChange="value => Set(fine with { FineScale = value ?? RouteKinds.FineScale }, nameof(fine.FineScale))"/>
-			<DetailsNumber Id="f-deadzone" Label="Fine deadzone" Tip="While the fine output is used, values below this part of its range are sent as its exact center, so that a stick at rest sends nothing." Value="@(fine.FineDeadzone ?? 0.0)" Step="0.01" Min="0" Max="0.99" ReadOnly="ReadOnly" OnDone="Work.EndStep"
-			               OnChange="value => Set(fine with { FineDeadzone = Unless(value, 0.0) }, nameof(fine.FineDeadzone))"/>
-			<DetailsNumber Id="f-hysteresis" Label="Hysteresis" Tip="@HysteresisTip(fine)" Value="fine.Hysteresis" Usual="RouteKinds.Hysteresis" Step="0.05" Min="0" Max="0.99" ReadOnly="ReadOnly" OnDone="Work.EndStep"
+			<DetailsNumber Id="f-deadzone" Label="@SettingFields.FineDeadzone.Label" Tip="While the fine output is used, values below this part of its range are sent as its exact center, so that a stick at rest sends nothing." Value="@(fine.FineDeadzone ?? SettingFields.FineDeadzone.Usual)" Step="0.01" Min="0" Max="0.99" ReadOnly="ReadOnly" OnDone="Work.EndStep"
+			               OnChange="value => Set(fine with { FineDeadzone = Unless(value, SettingFields.FineDeadzone.Usual) }, nameof(fine.FineDeadzone))"/>
+			<DetailsNumber Id="f-hysteresis" Label="@SettingFields.Hysteresis.Label" Tip="@HysteresisTip(fine)" Value="fine.Hysteresis" Usual="SettingFields.Hysteresis.Usual" Step="0.05" Min="0" Max="0.99" ReadOnly="ReadOnly" OnDone="Work.EndStep"
 			               OnChange="value => Set(fine with { Hysteresis = Unless(value, RouteKinds.Hysteresis) }, nameof(fine.Hysteresis))"/>
 			@* Without a lever nothing is compared with it. *@
 			@if (!levers.IsEmpty || fine.SwitchThreshold is not null)
 			{
-				<DetailsNumber Id="f-threshold" Label="Lever from" Tip="How far a lever has to be pulled before the fine output is used." Value="fine.SwitchThreshold" Usual="RouteKinds.SwitchThreshold" Step="0.05" Min="0.001" Max="1" ReadOnly="ReadOnly" OnDone="Work.EndStep"
+				<DetailsNumber Id="f-threshold" Label="@SettingFields.LeverFrom.Label" Tip="How far a lever has to be pulled before the fine output is used." Value="fine.SwitchThreshold" Usual="SettingFields.LeverFrom.Usual" Step="0.05" Min="0.001" Max="1" ReadOnly="ReadOnly" OnDone="Work.EndStep"
 				               OnChange="value => Set(fine with { SwitchThreshold = Unless(value, RouteKinds.SwitchThreshold) }, nameof(fine.SwitchThreshold))"/>
 			}
 		</div>
@@ -162,11 +162,11 @@
 		@if (!levers.IsEmpty || RouteKinds.Overflow(fine) != FineAxisOptions.DefaultOverflow)
 		{
 			<div class="four two settings" id="fine-overflow">
-				<label class="wide" title="What happens while the lever is pulled and the value is above the fine share. If it stops there, the value jumps to where the input is when the lever is let go."><span class="d small">@RouteKinds.OverflowLabel</span>
+				<label class="wide" title="What happens while the lever is pulled and the value is above the fine share. If it stops there, the value jumps to where the input is when the lever is let go."><span class="d small">@SettingFields.Overflow.Label</span>
 					<select id="f-overflow" class="f" data-action="what happens to larger values while the lever is pulled" disabled="@ReadOnly" @bind:get="RouteKinds.Overflow(fine).ToString()" @bind:set="value => SetOverflow(fine, value)">
-						@foreach (var choice in Enum.GetValues<FineAxisOverflow>().OrderBy(static known => known != FineAxisOptions.DefaultOverflow))
+						@foreach (var (choice, words) in SettingFields.Overflow.Choices)
 						{
-							<option value="@choice.ToString()" data-action="@($"{RouteKinds.OverflowLabel}: {RouteKinds.Name(choice).ToLowerInvariant()}")">@RouteKinds.Name(choice)</option>
+							<option value="@choice.ToString()" data-action="@($"{SettingFields.Overflow.Label}: {words.ToLowerInvariant()}")">@words</option>
 						}
 					</select></label>
 			</div>
@@ -207,8 +207,8 @@
 		</div>
 		<div class="relative-checks" id="relative-checks">
 			<label class="check" title="For a game that forgets the value when the input is at its lowest, such as a zoom that ends when its button is released: the count of the route then starts from the lowest again.">
-				<input id="r-reset" type="checkbox" data-action="@(isReset ? "Keep the count while the input is at its lowest" : "Back to lowest while the input is at its lowest")" disabled="@ReadOnly"
-				       @bind:get="isReset" @bind:set="value => Set(relative with { ResetWhileInputAtMinimum = value ? true : null })"/>Back to lowest while the input is at its lowest</label>
+				<input id="r-reset" type="checkbox" data-action="@(isReset ? "Keep the count while the input is at its lowest" : SettingFields.BackToLowest.Label)" disabled="@ReadOnly"
+				       @bind:get="isReset" @bind:set="value => Set(relative with { ResetWhileInputAtMinimum = value ? true : null })"/>@SettingFields.BackToLowest.Label</label>
 		</div>
 		@foreach (var group in RelativeFields.Groups)
 		{
@@ -242,8 +242,8 @@
 					{
 						var isSuppressed = relative.SuppressOpposingPulseUntilSourceReverses == true;
 						<label class="check wide" title="The route never pushes against the way the input moved last. Only when the input turns around, it pushes the other way.">
-							<input id="r-suppress" type="checkbox" data-action="@(isSuppressed ? "Allow pushes against the way the input moved" : "Never push against the way the input moved")" disabled="@ReadOnly"
-							       @bind:get="isSuppressed" @bind:set="value => Set(relative with { SuppressOpposingPulseUntilSourceReverses = value ? true : null })"/>Never push against the way the input moved</label>
+							<input id="r-suppress" type="checkbox" data-action="@(isSuppressed ? "Allow pushes against the way the input moved" : SettingFields.NeverAgainst.Label)" disabled="@ReadOnly"
+							       @bind:get="isSuppressed" @bind:set="value => Set(relative with { SuppressOpposingPulseUntilSourceReverses = value ? true : null })"/>@SettingFields.NeverAgainst.Label</label>
 					}
 				</div>
 			</div>
@@ -309,7 +309,7 @@
 		</div>;
 
 	// The library's usual value stays out of the file.
-	private static double? Unless(double? value, double usual) => value == usual ? null : value;
+	private static double? Unless(double? value, double? usual) => value == usual ? null : value;
 
 	private static string MergeTip(MergeMode mode) => mode switch
 	{

@@ -90,7 +90,7 @@ public sealed class AxisSimulator : IRuntimeContext<JoystickDevice>
 	/// <summary>How many routes it runs.</summary>
 	public int PartCount => _Parts.Length;
 
-	/// <summary>Whether a part changes over time while its inputs stand still, so that a runtime with it keeps ticking.</summary>
+	/// <summary>Whether a part can change over time while its inputs stand still, so that a runtime with it ticks, all the time or until that has come to rest.</summary>
 	public bool IsContinuous
 	{
 		get
@@ -103,7 +103,7 @@ public sealed class AxisSimulator : IRuntimeContext<JoystickDevice>
 				}
 			}
 
-			return false;
+			return _FrameRequest is not null;
 		}
 	}
 
@@ -311,6 +311,9 @@ public sealed class AxisSimulator : IRuntimeContext<JoystickDevice>
 		new("Input sources can only be registered while the simulator is being built.");
 
 	public ITimeSource TimeSource => _Clock;
+
+	private FrameRequest? _FrameRequest;
+	FrameRequest? IRuntimeContext.FrameRequest => _FrameRequest ??= new();
 
 	FrozenDictionary<int, int> IRuntimeContext.DeviceIndexesById => FrozenDictionary<int, int>.Empty;
 	FrozenDictionary<int, JoystickDevice> IRuntimeContext<JoystickDevice>.DevicesById => FrozenDictionary<int, JoystickDevice>.Empty;

@@ -22,9 +22,11 @@ public sealed class LiveHeldPageTests
 		}
 	}
 
-	private static async Task<EditorPage> OpenAsync(params LiveHeldControl[] held)
+	private static Task<EditorPage> OpenAsync(params LiveHeldControl[] held) => OpenWithAsync(EditorProfiles.Flight, held);
+
+	private static async Task<EditorPage> OpenWithAsync(ProfileDocument profile, params LiveHeldControl[] held)
 	{
-		var host = new EditorHost(EditorProfiles.Flight) { IsRunning = true };
+		var host = new EditorHost(profile) { IsRunning = true };
 		host.Services = host.Services with { Telemetry = new OneMessage(() => host.Store.Revision("flight"), held) };
 		var page = await EditorPage.OpenAsync(host);
 		await page.ClickAsync("[data-route=weapon-group]");
@@ -45,7 +47,33 @@ public sealed class LiveHeldPageTests
 		Assert.EndsWith(": Fire, Button 72, LeftShift key, Key(0x700C8) key, Right mouse button", page.One("#macro-held")["title"], StringComparison.Ordinal);
 		Assert.EndsWith(": Fire, Button 72, LeftShift key, Key(0x700C8) key, Right mouse button", page.One(".live-held")["title"], StringComparison.Ordinal);
 		Assert.Equal("5", page.One("#macro-held [data-held]")["data-held"]);
-		Assert.Contains("Fire, ", page.Text("[data-route=weapon-group] .live-held"), StringComparison.Ordinal);
+		// A row has room for one of them.
+		Assert.Equal("holds Fire +4", page.Text("[data-route=weapon-group] .live-held").Trim());
+	}
+
+	[Fact]
+	public async Task OneButton_IsSaidWithoutACount()
+	{
+		await using var page = await OpenAsync(new LiveHeldControl(HeldControlKind.OutputButton, 0, 1));
+
+		Assert.Equal("holds Fire", page.Text("[data-route=weapon-group] .live-held").Trim());
+	}
+
+	/// <summary>Beside the other outputs, as in every list. What it needs of the row goes along, because the name has no width of its own.</summary>
+	[Fact]
+	public async Task ANameThatBeginsLikeAnotherOutput_KeepsWhatTellsItApart()
+	{
+		var flight = EditorProfiles.Flight;
+		var outputs = flight.Outputs!.SetItem("vjoy", flight.Outputs["vjoy"] with
+		{
+			ButtonNames = ImmutableSortedDictionary<string, string>.Empty.Add("1", "SwitchToWeaponGroup1").Add("2", "SwitchToWeaponGroup2").Add("3", "Radio"),
+		});
+		await using var page = await OpenWithAsync(flight with { Outputs = outputs },
+			new LiveHeldControl(HeldControlKind.OutputButton, 0, 2), new LiveHeldControl(HeldControlKind.OutputButton, 0, 3));
+
+		Assert.Equal("holds SwitchToWeaponGroup2 +1", page.Text("[data-route=weapon-group] .live-held").Trim());
+		Assert.True(page.Has("[data-route=weapon-group] .live-held .cut"));
+		Assert.Matches("^--all:\\d+px;--short:\\d+px;--next:\\d+px;--low:\\d+px$", page.One("[data-route=weapon-group] .live-held")["style"]);
 	}
 
 	[Fact]

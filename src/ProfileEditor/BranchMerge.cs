@@ -37,13 +37,13 @@ public sealed record MergeItem(ChangedItem Item, bool IsConflict)
 public static class BranchMerge
 {
 	/// <summary>Everything that the other branch has is here.</summary>
-	public static bool IsDone(ProfileDocument ours, BranchState other) => Changes(ours, OfNow(ours, other)).IsEmpty;
+	public static bool IsDone(ProfileDocument ours, BranchState other, CustomKinds? kinds = null) => Changes(ours, OfNow(ours, other), kinds).IsEmpty;
 
 	/// <summary>A profile's name and programs belong to all of its branches, so they aren't compared.</summary>
 	public static ImmutableArray<MergeItem> Compare(Workspace work, BranchState other)
 	{
 		other = OfNow(work.Document, other);
-		var changes = Changes(work.Document, other);
+		var changes = Changes(work.Document, other, work.Kinds);
 		var conflicts = changes.Where(static change => change.IsConflict).Select(static change => VersionChanges.KeyOf(change.Theirs)).ToHashSet();
 		var unknown = changes.Where(change => !ShownChanges.CanTake(work.Document, other.Theirs, change.Theirs)).Select(static change => VersionChanges.KeyOf(change.Theirs)).ToHashSet();
 		ImmutableArray<ChangedItem> items;
@@ -94,22 +94,22 @@ public static class BranchMerge
 		return ours.Routes.OrEmpty()
 			.Where(route => ProfileIds.Comparer.Equals(route.Layer, added.Layer) && Find(other.Start, route.Id) is null)
 			.SelectMany(route => text.Outputs(route))
-			.FirstOrDefault(here => outputs.Any(there => there.Control is not null && Equals(there.Control, here.Control)))?.Full;
+			.FirstOrDefault(here => outputs.Any(there => there.Control is not null and not RouteDto && Equals(there.Control, here.Control)))?.Full;
 
 		static RouteDto? Find(ProfileDocument document, string id) => document.Routes.OrEmpty().FirstOrDefault(route => ProfileIds.Comparer.Equals(route.Id, id));
 	}
 
 	/// <summary>The changes of one item, together with what it needs.</summary>
-	public static ImmutableArray<ProfileChange> Take(ProfileDocument ours, BranchState other, MergeItem item) => Take(ours, other, [item]);
+	public static ImmutableArray<ProfileChange> Take(ProfileDocument ours, BranchState other, MergeItem item, CustomKinds? kinds = null) => Take(ours, other, [item], kinds);
 
 	/// <summary>Everything but the items that were also changed here.</summary>
-	public static ImmutableArray<ProfileChange> TakeAll(ProfileDocument ours, BranchState other, ImmutableArray<MergeItem> items) =>
-		Take(ours, other, items.Where(static item => !item.IsConflict));
+	public static ImmutableArray<ProfileChange> TakeAll(ProfileDocument ours, BranchState other, ImmutableArray<MergeItem> items, CustomKinds? kinds = null) =>
+		Take(ours, other, items.Where(static item => !item.IsConflict), kinds);
 
-	private static ImmutableArray<ProfileChange> Take(ProfileDocument ours, BranchState other, IEnumerable<MergeItem> items)
+	private static ImmutableArray<ProfileChange> Take(ProfileDocument ours, BranchState other, IEnumerable<MergeItem> items, CustomKinds? kinds)
 	{
 		other = OfNow(ours, other);
-		var all = Changes(ours, other).RemoveAll(change => !ShownChanges.CanTake(ours, other.Theirs, change.Theirs));
+		var all = Changes(ours, other, kinds).RemoveAll(change => !ShownChanges.CanTake(ours, other.Theirs, change.Theirs));
 		var keys = items.Select(static item => item.Item.Key).ToHashSet();
 		// Together, because one library is for all devices among them.
 		return ShownChanges.WithLibrary(ours, other.Theirs,
@@ -123,11 +123,11 @@ public static class BranchMerge
 		return other with { Start = devices.OfNow(other.Start, ours), Theirs = devices.OfNow(other.Theirs, ours) };
 	}
 
-	private static ImmutableArray<MergeChange> Changes(ProfileDocument ours, BranchState other)
+	private static ImmutableArray<MergeChange> Changes(ProfileDocument ours, BranchState other, CustomKinds? kinds)
 	{
 		var all = ShownChanges.Merge(other.Start, other.Theirs, ours);
 		// An item with nothing to see isn't offered. With something else, what isn't seen comes along.
-		var shown = all.Where(change => !ShownChanges.IsHidden(other.Start, other.Theirs, change.Theirs)).Select(static change => VersionChanges.KeyOf(change.Theirs)).ToHashSet();
+		var shown = all.Where(change => !ShownChanges.IsHidden(other.Start, other.Theirs, change.Theirs) && !ChangeText.IsSame(other.Start, other.Theirs, change.Theirs, change.Theirs.Path, kinds)).Select(static change => VersionChanges.KeyOf(change.Theirs)).ToHashSet();
 		return all.RemoveAll(change => !shown.Contains(VersionChanges.KeyOf(change.Theirs)));
 	}
 }

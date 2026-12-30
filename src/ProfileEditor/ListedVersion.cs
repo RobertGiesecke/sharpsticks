@@ -62,7 +62,7 @@ public sealed record ListedVersion
 }
 
 /// <summary>An entry of the field "Compare with".</summary>
-/// <param name="Value">Empty for the first one, <see cref="CompareChoices.Now"/>, <see cref="CompareChoices.Previous"/> or the id of a version.</param>
+/// <param name="Value">Empty for where a branch starts, <see cref="CompareChoices.Now"/>, <see cref="CompareChoices.Previous"/> or the id of a version.</param>
 public readonly record struct CompareChoice(string Value, string Text);
 
 /// <summary>What another branch, or a version of it, can be compared with.</summary>
@@ -75,8 +75,8 @@ public static class CompareChoices
 	public const string Previous = "previous";
 
 	/// <summary>
-	/// First the state that the two branches last had in common, which is where taking over starts. Then now, the
-	/// version before, and every other version.
+	/// A version starts with the one before it, so that the differences are what it changed. A branch starts with the state that
+	/// the two last had in common, which is where taking over starts. Then every other version.
 	/// </summary>
 	/// <param name="selected">Null for the branch as it is now.</param>
 	/// <param name="common">What the common state is called. Null while that isn't known.</param>
@@ -84,12 +84,12 @@ public static class CompareChoices
 	/// <param name="versions">Of all branches, newest first.</param>
 	public static ImmutableArray<CompareChoice> ForBranch(ListedVersion? selected, string? common, ListedVersion? previous, IEnumerable<ListedVersion> versions, DateTime now) =>
 	[
+		..previous is null || selected is null ? [] : new[] { new CompareChoice(Previous, $"Previous version, {previous.Label(now)}") },
 		new(string.Empty, common is null ? "Where it branched off" : $"Where it branched off, {common}"),
 		new(Now, "Now"),
-		..previous is null || selected is null ? [] : new[] { new CompareChoice(Previous, $"Previous version, {previous.Label(now)}") },
 		..versions.Where(version => version.Id != selected?.Id).Select(version => new CompareChoice(version.Id, $"{version.Title}, {version.Time(now)}")),
 	];
 
-	/// <summary>The choice that is made, which is the first one if the wanted one isn't offered.</summary>
+	/// <summary>The choice that is made, which is where the branch starts if the wanted one isn't offered.</summary>
 	public static string Among(ImmutableArray<CompareChoice> choices, string wanted) => choices.Any(choice => choice.Value == wanted) ? wanted : string.Empty;
 }

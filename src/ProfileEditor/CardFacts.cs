@@ -99,6 +99,7 @@ public enum CardField
 	SharedName,
 	SideName,
 	ModeName,
+	RouteName,
 }
 
 /// <summary>Where a line of a card leads.</summary>
@@ -118,7 +119,13 @@ public sealed record CardLine(string Label, string Text)
 
 	/// <summary>Shown beside the card while the line is pointed at.</summary>
 	public CardSubject? More { get; init; }
+
+	/// <summary><see cref="Text"/> in pieces, if there are links in it. Otherwise empty.</summary>
+	public ImmutableArray<CardWord> Words { get; init; } = [];
 }
+
+/// <summary>A piece of a line. One with a place is a link to it.</summary>
+public sealed record CardWord(string Text, CardStep? Go = null, CardSubject? More = null);
 
 /// <summary>A place where the thing is used.</summary>
 public sealed record CardUse(string Id, string Text, CardStep Go, CardSubject? More)
@@ -170,7 +177,7 @@ public sealed record CardFacts
 	/// <summary>One for each part. Empty if there is nothing to say.</summary>
 	public static ImmutableArray<CardFacts> Of(Workspace work, CardSubject subject) => subject switch
 	{
-		CardSubject.Control control => OncePerWhole([..control.End.Links.Select(end => OfControl(work, end)).OfType<CardFacts>()]),
+		CardSubject.Control control => OncePerWhole([..control.End.Links.Select(end => end.Control is RouteDto route ? OfRoute(work, route.Id) : OfControl(work, end)).OfType<CardFacts>()]),
 		CardSubject.Group group => One(OfGroup(work, group)),
 		CardSubject.DeviceOf { End: var end } => ControlsModel.Find(work, end) is { } spot && KeyOf(spot) is { } key ? One(OfDevice(work, key)) : [],
 		CardSubject.Device device => One(OfDevice(work, device.Key)),
@@ -252,7 +259,7 @@ public sealed record CardFacts
 	/// <summary>Where a card's own link leads, without working out the rest of the card. Null if the page has no place for it.</summary>
 	public static Place? PlaceOf(Workspace work, CardSubject subject) => subject switch
 	{
-		CardSubject.Control { End: var end } => end.Links.Select(link => ControlsModel.Find(work, link)).FirstOrDefault()?.In(work),
+		CardSubject.Control { End: var end } => end.Links.Select(link => link.Control is RouteDto route ? ToRoute(work, route) : ControlsModel.Find(work, link)?.In(work)).FirstOrDefault(),
 		CardSubject.DeviceOf { End: var end } => ControlsModel.Find(work, end) is { } spot && KeyOf(spot) is { } key ? ToDevice(work, key).Place : null,
 		CardSubject.Group group => ToDevice(work, PlaceText.DeviceKey(group.Alias)).Place,
 		CardSubject.Device device => ToDevice(work, device.Key).Place,
@@ -405,6 +412,56 @@ public sealed record CardFacts
 			AllUses = new(place) { ShowsUsed = true },
 			Rename = end.Rename is null ? null : new(place, CardField.ControlName),
 		};
+	}
+
+	private static Place ToRoute(Workspace work, RouteDto route) => new() { Profile = work.ProfileId, Mode = route.Layer, Route = route.Id };
+
+	/// <summary>A macro with a name: what it does is in no name of an output then.</summary>
+	private static CardFacts? OfRoute(Workspace work, string id)
+	{
+		// The subject can be older than the document.
+		if (work.Document.Routes.OrEmpty().FirstOrDefault(route => ProfileIds.Comparer.Equals(route.Id, id)) is not MacroRouteDto { Name: { } name } macro)
+		{
+			return null;
+		}
+
+		var place = ToRoute(work, macro);
+		return new()
+		{
+			Name = name,
+			Go = new(place),
+			Lines = [..new[] { ToSteps(work, "On press", macro.OnPress), ToSteps(work, "On release", macro.OnRelease) }.OfType<CardLine>()],
+			Rename = new(place, CardField.RouteName),
+		};
+	}
+
+	/// <summary>Steps in one line, each with a link to what it acts on. Null if there are none.</summary>
+	private static CardLine? ToSteps(Workspace work, string label, ImmutableArray<MacroActionDto>? actions)
+	{
+		var steps = ModeSteps.Read(work.Document, actions);
+		if (steps.IsEmpty)
+		{
+			return null;
+		}
+
+		var text = new RouteText(work.Document);
+		var words = ImmutableArray.CreateBuilder<CardWord>();
+		foreach (var step in steps)
+		{
+			var said = ModeSteps.Say(work.Document, step);
+			var before = words.Count > 0 ? ", " : string.Empty;
+			if (step.What.Length > 0 && said.EndsWith(step.What, StringComparison.Ordinal) && CardSubject.OfStep(text, step.Actions[0]) is { } subject && PlaceOf(work, subject) is { } place)
+			{
+				words.Add(new(before + said[..^step.What.Length]));
+				words.Add(new(step.What, new(place), subject));
+			}
+			else
+			{
+				words.Add(new(before + said));
+			}
+		}
+
+		return new(label, string.Concat(words.Select(static word => word.Text))) { Words = words.ToImmutable() };
 	}
 
 	private static CardStep ToDevice(Workspace work, string key) =>

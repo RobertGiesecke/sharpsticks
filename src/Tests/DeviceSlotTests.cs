@@ -405,8 +405,9 @@ public sealed class DeviceSlotTests : IDisposable
 
 			// Nothing moves on any device, and still the outputs follow.
 			runtime.SetDevice(_Left.DeviceId, null);
+			// A frame sets the buttons before the axes, so each is waited for.
 			Until(() => !_Output.GetButtonState(1));
-			Assert.Equal(0.0, _Output.GetAxisValue(Axis.X), 3);
+			Until(() => Math.Abs(_Output.GetAxisValue(Axis.X)) < 0.001);
 
 			var back = Again(_Left);
 			runtime.SetDevice(_Left.DeviceId, back);

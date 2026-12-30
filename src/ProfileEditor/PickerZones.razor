@@ -1,24 +1,32 @@
 @* The zones below the strip: where each one is, how it presses, and what. *@
+@implements IDisposable
+@{
+	var advanced = Route.Zones.SelectMany(Advanced).ToImmutableArray();
+	var isOpen = Sections.IsOpen(AdvancedType) || Sections.LeadsTo(advanced);
+}
 @for (var number = 0; number < Route.Zones.Length; number++)
 {
 	var index = number;
 	var zone = Route.Zones[index];
-	<div class="zone pick-zone" data-zone="@zone.Id" data-about="@($"Zone {index + 1}, {Text.Zone(zone)}")" @key="zone.Id">
-		<DetailsNumber Id="@($"zone-{index}-from")" Action="Edit where the zone starts" Label="From" Tip="Where the zone starts on the axis." Value="zone.Min" Step="0.01" Min="ZoneStrip.Of(Source).Lowest" Max="zone.Max" ReadOnly="ReadOnly" OnDone="Work.EndStep"
+	var taps = ZoneHow.IsTap(zone);
+	<div class="zone pick-zone @(taps ? "taps" : null)" data-zone="@zone.Id" data-about="@($"Zone {index + 1}, {Text.Zone(zone)}")" @key="zone.Id">
+		<DetailsNumber Id="@($"zone-{index}-from")" Action="Edit where the zone starts" Label="@SettingFields.From.Label" Tip="Where the zone starts on the axis." Value="zone.Min" Step="0.01" Min="ZoneStrip.Of(Source).Lowest" Max="zone.Max" ReadOnly="ReadOnly" OnDone="Work.EndStep"
 		               OnChange="value => Edit(zone.Id, current => current with { Min = value!.Value }, nameof(zone.Min))"/>
-		<DetailsNumber Id="@($"zone-{index}-to")" Action="Edit where the zone ends" Label="To" Tip="Where the zone ends on the axis." Value="zone.Max" Step="0.01" Min="zone.Min" Max="1" ReadOnly="ReadOnly" OnDone="Work.EndStep"
+		<DetailsNumber Id="@($"zone-{index}-to")" Action="Edit where the zone ends" Label="@SettingFields.To.Label" Tip="Where the zone ends on the axis." Value="zone.Max" Step="0.01" Min="zone.Min" Max="1" ReadOnly="ReadOnly" OnDone="Work.EndStep"
 		               OnChange="value => Edit(zone.Id, current => current with { Max = value!.Value }, nameof(zone.Max))"/>
-		<label><span class="d small">Button is</span>
+		<label><span class="d small">@SettingFields.ButtonIs.Label</span>
 			<select class="f" id="@($"zone-{index}-how")" data-action="button of the zone" disabled="@(ReadOnly || zone.Target is null)" title="@(zone.Target is null ? "Only for a zone with an output." : HowTip)"
-			        @bind:get="How(zone)" @bind:set="value => SetHow(zone.Id, value)">
-				<option value="hold">held inside</option>
-				<option value="pulse">tapped on entry</option>
-				<option value="outside">held outside</option>
-				@if (How(zone) == "leaving")
+			        @bind:get="ZoneHow.Of(zone)" @bind:set="value => SetHow(zone.Id, value)">
+				@foreach (var (choice, words) in ZoneHow.Choices.Where(choice => choice.Value != ZoneHow.Leaving || ZoneHow.Of(zone) == ZoneHow.Leaving))
 				{
-					<option value="leaving">tapped on leaving</option>
+					<option value="@choice">@words</option>
 				}
 			</select></label>
+		@if (taps)
+		{
+			<DetailsNumber Id="@($"zone-{index}-tap")" Action="Edit how long the zone taps" Label="@SettingFields.Tap.Label" Tip="How long the output is pressed, in milliseconds. Empty is the usual time." Value="zone.PulseMs" Usual="SettingFields.Tap.Usual" Step="10" ReadOnly="@(ReadOnly || zone.Target is null)" OnDone="Work.EndStep"
+			               OnChange="value => SetTap(zone.Id, value)"/>
+		}
 		<div class="pick-zone-out">
 			<PickerButton Id="@($"zone-{index}-output")" Action="Change output of the zone…" Class="@(zone.Target is null ? "b pick-what d" : "b pick-what")" Disabled="ReadOnly" Title="@(zone.Target is null ? "This zone presses nothing. Click to choose an output." : "Where the button goes. Click to choose another output.")" Of="zone.Target is { } sent ? Text.Target(sent) : null"
 			              Page="() => ChangeOutput(zone.Id)">@(zone.Target is null ? RouteText.NoOutput : Text.Zone(zone))</PickerButton>
@@ -33,9 +41,14 @@
 			}
 			@if (zone.Target is not null)
 			{
-				<LiveZoneState RouteId="@Route.Id" Zone="zone" Source="Source" Simulated="Value"/>
+				<LiveZoneState RouteId="@Route.Id" Route="Route" Zone="zone" Source="Source" Simulated="Value"/>
 			}
 		</div>
+		@if (zone.Target is ScrollTargetDto wheel)
+		{
+			<div class="step-notches zone-notches"><ScrollNotches Id="@($"zone-{index}-notches")" Amount="wheel.Amount" Unit="wheel.Unit" ReadOnly="ReadOnly" OnDone="Work.EndStep"
+			     OnChange="now => Edit(zone.Id, current => current.Target is ScrollTargetDto scroll ? current with { Target = scroll with { Amount = now.Amount, Unit = now.Unit } } : current, nameof(wheel.Amount))"/></div>
+		}
 		@if (Cards is not null && States.OfRoute(Work.Document, Route, zone, Work.Kinds) is { } copy && PickerStates.IsAxis(copy.Axis))
 		{
 			<div class="zone-state">
@@ -64,15 +77,54 @@
 				}
 			</div>
 		}
+		@{
+			var (showsName, showsEdge) = (isOpen || !BuiltInSettings.IsAdvanced(zone, NameSetting), isOpen || !BuiltInSettings.IsAdvanced(zone, EdgeSetting));
+		}
+		@if (showsName || showsEdge)
+		{
+			var hasEdge = zone.IncludeMax ?? SettingFields.UpperEdge.Usual;
+			var isState = ZoneLinks.Of(Work.Document, zone) is not null;
+			<div class="zone-more">
+				@if (showsName)
+				{
+					<label title="Your name for this zone. Empty: it is called like its output."><span class="d small">@SettingFields.ZoneName</span>
+						<input class="f" id="@($"zone-{index}-name")" data-action="@EditName(index)" placeholder="@Text.Zone(zone with { Name = null })" autocomplete="off" spellcheck="false" disabled="@ReadOnly" @bind:get="zone.Name" @bind:set="value => SetName(zone.Id, value)"/></label>
+				}
+				@if (showsEdge)
+				{
+					<label class="check" title="@($"Off: the zone ends just before this value.{(isState ? " " + StateEdge : null)}")">
+						<input type="checkbox" id="@($"zone-{index}-edge")" data-action="@($"{(hasEdge ? "Take the upper edge out of" : "Let the upper edge belong to")} zone {index + 1}")" disabled="@ReadOnly"
+						       @bind:get="hasEdge" @bind:set="value => SetEdge(zone.Id, value)"/>@SettingFields.UpperEdge.Label</label>
+				}
+			</div>
+			@if (showsEdge && isState && !hasEdge)
+			{
+				<span class="d small zone-notes" id="@($"zone-{index}-state-edge")">@StateEdge</span>
+			}
+		}
 	</div>
 }
-@if (!ReadOnly)
-{
-	<button class="q pick-zone-add" id="zone-add" data-action="Add zone" title="Another zone, in the widest free part of the axis. It can get an output, be a state, or both." @onclick="AddZone">Add zone</button>
-}
+<div class="zone-foot">
+	@if (!ReadOnly)
+	{
+		<button class="q pick-zone-add" id="zone-add" data-action="Add zone" title="Another zone, in the widest free part of the axis. It can get an output, be a state, or both." @onclick="AddZone">Add zone</button>
+	}
+	@* One for all zones, which show the fields themselves. *@
+	<AdvancedSettings Id="zones-advanced" Type="@AdvancedType" Fields="advanced" Of=" of the zones" ReadOnly="ReadOnly"><ChildContent></ChildContent></AdvancedSettings>
+</div>
 
 @code {
+	private const string AdvancedType = "zones";
+
+	// As the profile calls them.
+	private const string NameSetting = "name";
+	private const string EdgeSetting = "includeMax";
+
+	// The library's state of a zone has no setting for it.
+	private const string StateEdge = "The state of this zone still includes it.";
+
 	[CascadingParameter] public ControlCards? Cards { get; set; }
+	[CascadingParameter] public AdvancedSections Sections { get; set; } = null!;
 
 	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
 	[Parameter, EditorRequired] public ZonesRouteDto Route { get; set; } = null!;
@@ -88,20 +140,53 @@
 
 	private const string HowTip = "Held inside: pressed while the axis is in the zone. Tapped on entry: one short press. Held outside: pressed everywhere else.";
 
-	private static string How(ZoneDto zone) => (zone.Mode, zone.Inverted) switch
+	protected override void OnInitialized() => Sections.Changed += StateHasChanged;
+	public void Dispose() => Sections.Changed -= StateHasChanged;
+
+	/// <summary>The settings of a zone that are only shown after a click on "Advanced".</summary>
+	private IEnumerable<AdvancedField> Advanced(ZoneDto zone, int index)
 	{
-		(AxisZoneTriggerMode.Pulse, true) => "leaving",
-		(AxisZoneTriggerMode.Pulse, _) => "pulse",
-		(_, true) => "outside",
-		_ => "hold",
-	};
+		var of = $"Zone {index + 1}, ";
+		if (BuiltInSettings.IsAdvanced(zone, NameSetting))
+		{
+			yield return new($"zone-{index}-name", $"{of}{ActionNames.Lower(SettingFields.ZoneName)}") { Changed = zone.Name, Action = EditName(index) };
+		}
+
+		if (BuiltInSettings.IsAdvanced(zone, EdgeSetting))
+		{
+			// Without an output, the edge changes nothing.
+			yield return new($"zone-{index}-edge", $"{of}{ActionNames.Lower(SettingFields.UpperEdge.Label)}")
+			{
+				Changed = zone.IncludeMax is { } has && has != SettingFields.UpperEdge.Usual && zone.Target is not null ? has ? "on" : "off" : null, Action = $"Edit the upper edge of zone {index + 1}",
+			};
+		}
+	}
+
+	private static string EditName(int index) => $"Edit the name of zone {index + 1}";
+
+	private void SetTap(string zoneId, double? milliseconds)
+	{
+		// "0" can be the start of "0.5", and is no time to press something.
+		if (milliseconds is not <= 0.0)
+		{
+			Edit(zoneId, zone => zone with { PulseMs = milliseconds == SettingFields.Tap.Usual ? null : milliseconds }, nameof(ZoneDto.PulseMs));
+		}
+	}
+
+	private void SetName(string zoneId, string? name)
+	{
+		Work.EndStep();
+		Edit(zoneId, zone => zone with { Name = name?.Trim() is { Length: > 0 } typed ? typed : null });
+	}
+
+	private void SetEdge(string zoneId, bool belongs) => Edit(zoneId, zone => zone with { IncludeMax = belongs == SettingFields.UpperEdge.Usual ? null : belongs });
 
 	private void SetHow(string zoneId, string? how) => Edit(zoneId, zone => how switch
 	{
-		"pulse" => zone with { Mode = AxisZoneTriggerMode.Pulse, Inverted = null },
+		ZoneHow.Pulse => zone with { Mode = AxisZoneTriggerMode.Pulse, Inverted = null },
 		// The length of a tap means nothing for a held button.
-		"outside" => zone with { Mode = null, Inverted = true, PulseMs = null },
-		"hold" => zone with { Mode = null, Inverted = null, PulseMs = null },
+		ZoneHow.Outside => zone with { Mode = null, Inverted = true, PulseMs = null },
+		ZoneHow.Hold => zone with { Mode = null, Inverted = null, PulseMs = null },
 		_ => zone,
 	});
 

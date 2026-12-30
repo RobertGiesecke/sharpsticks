@@ -20,4 +20,9 @@
     <ItemGroup>
         <PackageReference Include="Collections.Pooled.V2" Version="2.4.1"/>
     </ItemGroup>
+
+    <!-- Writes BuiltInSettings, see SettingsOf.cs. Only for this build: no package refers to it. -->
+    <ItemGroup>
+        <ProjectReference Include="..\Generators.CustomTypes\Generators.CustomTypes.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" PrivateAssets="all"/>
+    </ItemGroup>
 </Project>
