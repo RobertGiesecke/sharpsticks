@@ -1,6 +1,7 @@
 /* The notices at the bottom right. Below the pickers and the search, which the user has asked for. */
 /* A route that waits for a device: the line in its details. */
 .ss .wait { display: flex; align-items: center; gap: 6px; padding: 6px 12px; color: var(--bad); }
+.ss .wait.plain { color: var(--tx); }
 .ss .wait > span { flex: 1; }
 /* In the details of a state, which have their own edge. */
 .ss .axis-details > .wait, .ss .dv-details > .wait { padding: 0; }

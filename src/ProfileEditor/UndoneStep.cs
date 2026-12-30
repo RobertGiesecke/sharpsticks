@@ -122,7 +122,7 @@ public sealed record UndoneText(string Text, ImmutableArray<ChangedSetting> Chan
 			"layers" => "mode",
 			"layerControls" => "mode switch",
 			"devices" => "device",
-			"outputs" => "output",
+			"outputs" or ValueOutputEdits.Part => "output",
 			"packages" => "extension",
 			_ => null,
 		};

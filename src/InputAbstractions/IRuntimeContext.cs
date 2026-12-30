@@ -58,6 +58,12 @@ public interface IRuntimeContext
 	/// </summary>
 	public OutsideSignal? OutsideSignal => null;
 
+	/// <summary>
+	/// The client of a connection, which everything with equal settings shares. Null where <see cref="OutsideSignal"/> is null. Only called in
+	/// <c>CreateRuntimeSource</c>. The runtime gives it back after it has disposed the sources, so don't dispose it.
+	/// </summary>
+	public TClient? Open<TClient>(Connection<TClient> connection) where TClient : class, IDisposable => null;
+
 	/// <summary>Resolve a layer reference once while a macro is prepared.</summary>
 	public int ResolveLayer(LayerReference layer);
 

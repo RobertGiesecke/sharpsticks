@@ -86,6 +86,7 @@ public static class ModifierSimulator
 					layer with { Blocks = null, OnActivated = null, OnDeactivated = null }),
 			],
 			LayerControls = null,
+			ValueOutputs = null,
 			ReadBack = null,
 			Routes = [createRoute(input, output)],
 		});

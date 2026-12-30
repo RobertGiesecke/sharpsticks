@@ -1,0 +1,47 @@
+@* What the profile uses of the device and its pictures don't show, in at most two lines. A click leads to it, as in a label. While zones are edited it gets its zone. *@
+<div class="pic-unplaced @(IsOpen ? "open" : null)" id="pic-unplaced" role="group" aria-label="@Heading">
+	<span class="d">@Heading:</span>
+	@for (var index = 0; index < Shown; index++)
+	{
+		var control = Controls[index];
+		<button class="pic-un" @key="control.Key" data-unplaced="@control.Key" data-action="" title="@Tip(control)" @onclick="args => OnPick.InvokeAsync((args, control))">
+			@if (control.Light is { Output: { } output } light)
+			{
+				<PictureLightRing Work="Work" Output="output" IsMark="true"/>
+				<CardText Of="control.Subject" Class="pz-name">@control.Name</CardText>
+				<PictureLightRule Work="Work" Output="output" Light="light"/>
+			}
+			else
+			{
+				<CardText Of="control.Subject" Class="pz-name">@control.Name</CardText>
+				<span class="pz-use">@Uses[index]</span>
+			}
+		</button>
+	}
+	@if (IsOpen || Shown < Controls.Length)
+	{
+		<button class="q" id="unplaced-more" aria-expanded="@(IsOpen ? "true" : "false")" data-action="" title="@(IsOpen ? "Show only the first ones again." : "Show all of them.")" @onclick="OnMore">@(IsOpen ? "Show less" : $"and {Controls.Length - Shown} more")</button>
+	}
+</div>
+
+@code {
+	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+	[Parameter, EditorRequired] public ImmutableArray<UnplacedControl> Controls { get; set; }
+
+	/// <summary>What the first ones do, for as many as are shown.</summary>
+	[Parameter, EditorRequired] public ImmutableArray<string> Uses { get; set; }
+
+	[Parameter, EditorRequired] public string Heading { get; set; } = string.Empty;
+	[Parameter] public int Shown { get; set; }
+	[Parameter] public bool IsOpen { get; set; }
+
+	/// <summary>A click adds a zone.</summary>
+	[Parameter] public bool AddsZone { get; set; }
+
+	[Parameter] public EventCallback<(MouseEventArgs Args, UnplacedControl Control)> OnPick { get; set; }
+	[Parameter] public EventCallback OnMore { get; set; }
+
+	private string Tip(UnplacedControl control) => AddsZone
+		? $"Add a zone for {control.Name} in the middle of the picture, to be dragged into place."
+		: $"{control.Name} has no zone on a picture. Click to go to it. With “Edit zones” on, a click adds its zone.";
+}

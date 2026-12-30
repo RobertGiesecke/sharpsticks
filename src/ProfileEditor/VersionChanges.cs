@@ -63,7 +63,7 @@ public static class VersionChanges
 	private static readonly (string Part, string Kind)[] Kinds =
 	[
 		("name", "Profile"), ("activation", "Profile"), ("ui", "Profile"), ("layers", "Modes"), ("layerControls", "Mode switches"), ("routes", "Routes"), ("curves", "Curves"),
-		("computed", "Computed inputs"), ("readBack", "Inputs"), ("devices", "Devices"), ("outputs", "Outputs"), ("packages", "Extensions"),
+		("computed", "Computed inputs"), ("readBack", "Inputs"), ("devices", "Devices"), ("outputs", "Outputs"), (ValueOutputEdits.Part, "Outputs"), ("packages", "Extensions"),
 	];
 
 	/// <param name="work">For the places and cards, which are about the profile as it is now.</param>
@@ -374,7 +374,7 @@ public static class VersionChanges
 		return part switch
 		{
 			_ when id.Length == 0 => null,
-			"routes" or "computed" => ChangeText.EndOf(document, part, id),
+			"routes" or "computed" or ValueOutputEdits.Part => ChangeText.EndOf(document, part, id),
 			"layers" when ModeTree.Find(work.Layers, id) is not null => new CardSubject.Mode(id),
 			"curves" when document.Curves?.ContainsKey(id) == true => new CardSubject.Modifier(id),
 			"devices" when document.Devices?.ContainsKey(id) == true => new CardSubject.Device(PlaceText.DeviceKey(id)),

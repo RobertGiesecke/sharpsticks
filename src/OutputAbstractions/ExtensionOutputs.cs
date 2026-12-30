@@ -2,11 +2,14 @@ using System.Runtime.ExceptionServices;
 
 namespace SharpSticks.OutputAbstractions;
 
-/// <summary>The sinks of the targets that were written outside of the library. A runtime without any has none of these.</summary>
+/// <summary>The outputs that were written outside of the library. A runtime without any has none of these.</summary>
 /// <param name="opens">False for a runtime that only shows values: their devices must not be touched then.</param>
-internal sealed class ExtensionOutputs(bool opens) : IDisposable
+/// <param name="connections">Whoever has made them closes them, after this.</param>
+internal sealed class ExtensionOutputs(bool opens, OpenConnections connections) : IDisposable, IOutputSinkContext
 {
-	private readonly List<ExtensionSink> _Sinks = [];
+	private readonly List<ExtensionOutput> _Outputs = [];
+
+	TClient IOutputSinkContext.Open<TClient>(Connection<TClient> connection) => connections.Open(connection);
 
 	public IButtonStateSink Open(ButtonTarget target, IButtonSinkContext context)
 	{
@@ -15,56 +18,84 @@ internal sealed class ExtensionOutputs(bool opens) : IDisposable
 			return NoSink.Instance;
 		}
 
-		var sink = new ExtensionSink(target, target.CreateRuntimeSink(context));
-		_Sinks.Add(sink);
+		var sink = new ButtonOutput(target, target.CreateRuntimeSink(context));
+		_Outputs.Add(sink);
 		return sink;
+	}
+
+	/// <returns>Null if it must not be opened.</returns>
+	public ValueOutput? Open(OutputRules rules)
+	{
+		if (!opens)
+		{
+			return null;
+		}
+
+		var output = new ValueOutput(rules.Of, rules.Open(this));
+		_Outputs.Add(output);
+		return output;
+	}
+
+	/// <summary>One that isn't part of the setup. Whoever opens it closes it, and its connections with it.</summary>
+	public static ValueOutput OpenAlone(OutputRules rules)
+	{
+		var connections = new OpenConnections();
+		try
+		{
+			return new(rules.Of, rules.Open(new ExtensionOutputs(opens: true, connections)), connections);
+		}
+		catch
+		{
+			connections.Dispose();
+			throw;
+		}
 	}
 
 	/// <summary>Those that can say why they don't work, with their targets.</summary>
 	public IEnumerable<(object Part, IReportsProblem Reporter)> Reporters =>
-		_Sinks.Where(static sink => sink.Reporter is not null).Select(static sink => ((object)sink.Target, sink.Reporter!));
+		from output in _Outputs where output.Sink is IReportsProblem select (output.Target, (IReportsProblem)output.Sink);
 
-	/// <summary>Until <see cref="Write"/>, only remembers what is pressed. So the runtime before this one can let go of the rest first.</summary>
+	/// <summary>Until <see cref="Write"/>, only remembers what is wanted. So the runtime before this one can let go of the rest first.</summary>
 	public void HoldBack()
 	{
-		foreach (var sink in _Sinks)
+		foreach (var output in _Outputs)
 		{
-			sink.IsHeldBack = true;
+			output.IsHeldBack = true;
 		}
 	}
 
 	public void Write()
 	{
-		foreach (var sink in _Sinks)
+		foreach (var output in _Outputs)
 		{
-			sink.IsHeldBack = false;
+			output.IsHeldBack = false;
 		}
 	}
 
-	/// <summary>Lets go of everything that is pressed. The sinks stay open.</summary>
-	public void ReleaseAll() => ForEach(static sink => sink.Release());
+	/// <summary>Lets go of everything. The outputs stay open.</summary>
+	public void ReleaseAll() => ForEach(static output => output.Release());
 
-	/// <summary>The next runtime holds what is still pressed, so <see cref="Dispose"/> leaves it alone.</summary>
+	/// <summary>The next runtime has taken over what is still on, so <see cref="Dispose"/> leaves it alone.</summary>
 	public void HandOver()
 	{
-		foreach (var sink in _Sinks)
+		foreach (var output in _Outputs)
 		{
-			sink.HandOver();
+			output.HandOver();
 		}
 	}
 
-	/// <summary>Lets go of what is pressed, and closes the sinks.</summary>
-	public void Dispose() => ForEach(static sink => sink.Dispose());
+	/// <summary>Lets go of everything, and closes the outputs.</summary>
+	public void Dispose() => ForEach(static output => output.Dispose());
 
 	/// <summary>One that fails must not keep the others from it.</summary>
-	private void ForEach(Action<ExtensionSink> action)
+	private void ForEach(Action<ExtensionOutput> action)
 	{
 		Exception? first = null;
-		foreach (var sink in _Sinks)
+		foreach (var output in _Outputs)
 		{
 			try
 			{
-				action(sink);
+				action(output);
 			}
 			catch (Exception exception)
 			{
@@ -78,13 +109,24 @@ internal sealed class ExtensionOutputs(bool opens) : IDisposable
 		}
 	}
 
-	private sealed class ExtensionSink(ButtonTarget target, IButtonStateSink inner) : IButtonStateSink, IDisposable
+	/// <summary>Writes only what changes, and nothing while it is held back.</summary>
+	/// <param name="target">What it is in the setup.</param>
+	/// <param name="sink">What the class of somebody else has made.</param>
+	/// <param name="own">Closed after it.</param>
+	internal abstract class ExtensionOutput(object target, object sink, IDisposable? own = null) : IDisposable
 	{
-		public ButtonTarget Target => target;
-		public IReportsProblem? Reporter => inner as IReportsProblem;
-		private bool _IsWanted;
-		private bool _IsPressed;
+		/// <summary>Nothing is pressed or shown.</summary>
+		protected const int Off = -1;
+
+		/// <summary>Something else than what is wanted, so that it is written again.</summary>
+		private const int Unknown = -2;
+
+		private int _Wanted = Off;
+		private int _Written = Off;
 		private bool _IsClosed;
+
+		public object Target => target;
+		public object Sink => sink;
 
 		public bool IsHeldBack
 		{
@@ -96,20 +138,31 @@ internal sealed class ExtensionOutputs(bool opens) : IDisposable
 			}
 		}
 
-		public void SetButtonState(bool pressed)
+		protected void Want(int state)
 		{
-			_IsWanted = pressed;
+			_Wanted = state;
 			Write();
 		}
 
-		public void Release()
+		/// <summary>For a state that stands for something else than before.</summary>
+		protected void WantAnew(int state)
+		{
+			if (_Written == state)
+			{
+				_Written = Unknown;
+			}
+
+			Want(state);
+		}
+
+		public virtual void Release()
 		{
 			// Also what was never written: it isn't wanted anymore.
-			_IsWanted = false;
+			_Wanted = Off;
 			IsHeldBack = false;
 		}
 
-		public void HandOver() => _IsWanted = _IsPressed = false;
+		public void HandOver() => _Wanted = _Written = Off;
 
 		public void Dispose()
 		{
@@ -119,7 +172,8 @@ internal sealed class ExtensionOutputs(bool opens) : IDisposable
 			}
 
 			_IsClosed = true;
-			using (inner as IDisposable)
+			using (own)
+			using (sink as IDisposable)
 			{
 				Release();
 			}
@@ -127,10 +181,68 @@ internal sealed class ExtensionOutputs(bool opens) : IDisposable
 
 		private void Write()
 		{
-			if (!IsHeldBack && _IsPressed != _IsWanted)
+			if (!IsHeldBack && _Written != _Wanted)
 			{
-				_IsPressed = _IsWanted;
-				inner.SetButtonState(_IsWanted);
+				_Written = _Wanted;
+				Write(_Wanted);
+			}
+		}
+
+		protected abstract void Write(int state);
+	}
+
+	private sealed class ButtonOutput(ButtonTarget target, IButtonStateSink sink) : ExtensionOutput(target, sink), IButtonStateSink
+	{
+		public void SetButtonState(bool pressed) => Want(pressed ? 1 : Off);
+
+		protected override void Write(int state) => sink.SetButtonState(state != Off);
+	}
+
+	internal sealed class ValueOutput(OutputTarget target, RuntimeOutput output, IDisposable? own = null) : ExtensionOutput(target, output.Sink, own)
+	{
+		private const int Tested = int.MaxValue;
+
+		private OutputRules? _Test;
+
+		/// <param name="rule">The one that counts now, or -1.</param>
+		public void Show(int rule)
+		{
+			if (_Test is null)
+			{
+				Want(rule);
+			}
+		}
+
+		/// <summary>Shows a value instead of what the rules say.</summary>
+		/// <param name="shown">Its first value.</param>
+		public void Test(OutputRules shown)
+		{
+			_Test = shown;
+			WantAnew(Tested);
+		}
+
+		/// <summary>The rules count again, from the next <see cref="Show"/> on. Until then it stays as it is, so that nothing goes off in between.</summary>
+		public void EndTest() => _Test = null;
+
+		public override void Release()
+		{
+			_Test = null;
+			base.Release();
+		}
+
+		protected override void Write(int state)
+		{
+			if (state == Off)
+			{
+				output.Release();
+			}
+			else if (state == Tested)
+			{
+				output.SetFirstOf(_Test!);
+			}
+			else
+			{
+				output.Set(state);
 			}
 		}
 	}

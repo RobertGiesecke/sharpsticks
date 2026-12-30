@@ -31,6 +31,9 @@ public abstract record CardSubject
 	/// <summary>A type of the user's own code or of a package.</summary>
 	public sealed record Custom(string Type, string? Package) : CardSubject;
 
+	/// <summary>What such a type offers by name, see <see cref="CustomOffer"/>.</summary>
+	public sealed record Offer(string Type, string? Package, string Name, string? Heading) : CardSubject;
+
 	/// <summary>A package with such types, also one that the profile doesn't use.</summary>
 	public sealed record PackageOf(string Id) : CardSubject;
 
@@ -71,7 +74,7 @@ public abstract record CardSubject
 			case EditorTab.Routes:
 				return new Mode(place.Mode);
 			case EditorTab.Inputs or EditorTab.Outputs:
-				return (place.Tab == EditorTab.Outputs ? ControlsModel.Outputs(work) : ControlsModel.Inputs(work))
+				return (place.Tab == EditorTab.Outputs ? ControlsModel.Outputs(work) : ReportedThings.WithInputs(work))
 					.FirstOrDefault(group => group.Id == place.Group)?.Listed.FirstOrDefault(line => line.Is(place.Origin))?.End;
 			case EditorTab.Devices:
 				return place.Device is { } key ? new Device(key) : null;
@@ -184,6 +187,7 @@ public sealed record CardFacts
 		CardSubject.Modifier modifier => One(OfModifier(work, modifier)),
 		CardSubject.Mode mode => One(OfMode(work, mode.Id)),
 		CardSubject.Custom custom => One(OfCustom(work, custom.Type, custom.Package)),
+		CardSubject.Offer offer => One(OfOffer(work, offer)),
 		CardSubject.PackageOf package => One(OfPackage(work, package.Id)),
 		CardSubject.Branch branch => One(OfBranch(branch)),
 		CardSubject.Program program => One(OfProgram(program)),
@@ -348,7 +352,7 @@ public sealed record CardFacts
 		var device = end.Group;
 		string? about = null;
 		CardLine? from = null;
-		if (end.Control is CustomButtonTargetDto custom)
+		if (end.Control is ICustomDto custom and (CustomButtonTargetDto or ValueOutputDto))
 		{
 			var schema = work.Kinds.Find(custom.Type, custom.Package)?.Schema;
 			from = From(work, custom.Type, custom.Package, schema);
@@ -583,6 +587,19 @@ public sealed record CardFacts
 		? new(new() { Profile = work.ProfileId, Mode = work.Layer.Id, Tab = EditorTab.Profile, Extension = row.Id })
 		: null;
 
+	private static CardFacts? OfOffer(Workspace work, CardSubject.Offer subject) => work.Kinds.Find(subject.Type, subject.Package)?.Schema is { } schema
+		? new()
+		{
+			Name = subject.Name,
+			About = CustomOffer.Named(schema).FirstOrDefault(offer => offer.Name == subject.Name && offer.Group == subject.Heading)?.Description,
+			Lines =
+			[
+				new("Kind", CustomText.Name(schema)) { More = new CardSubject.Custom(schema.Type, schema.Package) },
+				From(work, subject.Type, subject.Package, schema),
+			],
+		}
+		: null;
+
 	private static CardFacts? OfCustom(Workspace work, string type, string? package)
 	{
 		// The list of extensions knows the types of those too that aren't loaded.
@@ -602,6 +619,8 @@ public sealed record CardFacts
 					CustomCategories.Modifier => "Custom modifier",
 					CustomCategories.MacroAction => "Custom step",
 					CustomCategories.Output => "Custom output",
+					CustomCategories.ValueOutput => "Custom output with a value",
+					CustomCategories.Connection => "Connection",
 					_ => "Custom type",
 				}),
 				From(work, type, package, schema),

@@ -95,6 +95,8 @@ internal sealed class SimulatedRun(ProfileCatalog catalog, bool startsFirst = tr
 	public bool Tune(string profileId, string curve, IReadOnlyDictionary<string, double> values) =>
 		string.Equals(_Current?.Id, profileId, StringComparison.OrdinalIgnoreCase);
 
+	public bool Test(string profileId, OutputTest? test) => string.Equals(_Current?.Id, profileId, StringComparison.OrdinalIgnoreCase);
+
 	public void Run(string profileId) => Set(catalog.Read().FirstOrDefault(entry => string.Equals(entry.Id, profileId, StringComparison.OrdinalIgnoreCase)));
 
 	public void Stop() => Set(null);

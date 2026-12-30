@@ -1,0 +1,9 @@
+@* What a light on a picture waits for: the rule that counts now, or all of them. *@
+@inherits LiveRulePart
+<span class="pz-use" data-counts="@(IsOne ? "true" : null)">@(IsOne ? Light.Rules[Now!.Value] : Light.Text)</span>
+
+@code {
+	[Parameter, EditorRequired] public ZoneLight Light { get; set; } = null!;
+
+	private bool IsOne => Now is >= 0 and var index && index < Light.Rules.Length;
+}

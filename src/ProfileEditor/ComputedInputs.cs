@@ -89,25 +89,36 @@ public static class ComputedInputs
 		_ => null,
 	};
 
-	/// <summary>A new one with nothing set. Its form then says what it needs.</summary>
+	/// <summary>The one that is just what an extension offers by name. Null if the profile has none.</summary>
+	public static string? IdOf(ProfileDocument document, CustomOffer offer) => document.Computed?
+		.FirstOrDefault(entry => entry.Value.Inverted != true && offer.IsLike(document, entry.Value.Type, entry.Value.Package, entry.Value.Settings)).Key;
+
+	/// <summary>A new one with what the offer sets. Its form then says what else it needs.</summary>
 	/// <param name="document">The profile.</param>
-	/// <param name="schema">Its type.</param>
-	/// <param name="name">Empty: it is called like its type.</param>
-	public static Picked<object> New(ProfileDocument document, CustomSchema schema, string name)
+	/// <param name="offer">Its type. One with a name that the profile has already is not made a second time.</param>
+	/// <param name="name">Empty: it is called like the offer.</param>
+	public static Picked<object> New(ProfileDocument document, CustomOffer offer, string name)
 	{
+		var schema = offer.Schema;
+		if (IdOf(document, offer) is { } there)
+		{
+			return new(Reference(there));
+		}
+
 		var id = ModeEdits.NewId(document, "cs");
 		if (name.Length == 0)
 		{
-			name = Free(document, CustomText.Name(schema));
+			name = Free(document, offer.Text);
 		}
 
 		var entry = new ComputedSourceDto
 		{
 			// Without a name it is called like its type anyway.
-			Name = name == CustomText.Name(schema.Type) ? null : name, Type = schema.Type, Package = schema.Package, Settings = new JsonObject(),
+			Name = name == CustomText.Name(schema.Type) ? null : name, Type = schema.Type, Package = schema.Package, Settings = offer.NewValues(document),
 		};
-		return new(schema.Output == CustomOutputs.Button ? new ComputedButtonSourceDto { Source = id } : new ComputedAxisSourceDto { Source = id },
-			changed => changed with { Computed = (changed.Computed ?? ImmutableSortedDictionary<string, ComputedSourceDto>.Empty).SetItem(id, entry) });
+		return new(Reference(id), changed => changed with { Computed = (changed.Computed ?? ImmutableSortedDictionary<string, ComputedSourceDto>.Empty).SetItem(id, entry) });
+
+		object Reference(string source) => schema.Output == CustomOutputs.Button ? new ComputedButtonSourceDto { Source = source } : new ComputedAxisSourceDto { Source = source };
 	}
 
 	// Two of the same type must differ in the lists.

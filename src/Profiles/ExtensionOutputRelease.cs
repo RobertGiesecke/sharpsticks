@@ -11,7 +11,7 @@ public static class ExtensionOutputRelease
 	/// no such outputs. One with a step of an extension may have some that only the code knows.
 	/// </summary>
 	public static ProfileDocument? NeededFor(LoadedProfile profile) =>
-		CustomOutputUses.IsIn(profile.Document) || CustomOutputUses.Steps(profile.Document).Any(static step => step is CustomActionDto)
+		!profile.Document.ValueOutputs.OrEmpty().IsEmpty || CustomOutputUses.IsIn(profile.Document) || CustomOutputUses.Steps(profile.Document).Any(static step => step is CustomActionDto)
 			? profile.Document with { DeviceFile = null, Devices = profile.Devices }
 			: null;
 
@@ -47,6 +47,18 @@ public static class ExtensionOutputRelease
 			});
 		}
 
+		foreach (var output in document.ValueOutputs.OrEmpty().Where(static output => !output.Rules.OrEmpty().IsEmpty))
+		{
+			Try(() =>
+			{
+				var open = ((OutputTarget)trial.Create(output)).WithRules([]).Open(context);
+				using (open.Sink as IDisposable)
+				{
+					open.Release();
+				}
+			});
+		}
+
 		void Try(Action action)
 		{
 			try
@@ -61,7 +73,7 @@ public static class ExtensionOutputRelease
 		}
 	}
 
-	private sealed class Context(IInputSynthesizer? synthesizer) : IButtonSinkContext, IButtonStateSink
+	private sealed class Context(IInputSynthesizer? synthesizer) : IButtonSinkContext, IButtonStateSink, IOutputSinkContext
 	{
 		public IInputSynthesizer? Synthesizer => synthesizer;
 

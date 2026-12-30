@@ -259,7 +259,8 @@
 	}
 
 	// The control that was probably meant, until somebody types: then the text says which one is.
-	private int First() => _Typed.Trim().Length == 0 && _Heard.Likely is { } likely && _Rows.FindIndex(0, _HeardRows, row => ReferenceEquals(row.Item, likely.Item)) is >= 0 and var at
+	private int First() => _Page is { StartsOnCancel: true } ? _Rows.Count - 1
+		: _Typed.Trim().Length == 0 && _Heard.Likely is { } likely && _Rows.FindIndex(0, _HeardRows, row => ReferenceEquals(row.Item, likely.Item)) is >= 0 and var at
 		? at
 		: PickerSearch.First(_Rows, _HeardRows, _Typed) is var first && first < _Rows.Count && _Rows[first].Item.Refusal is not null
 			// Not one that makes something new either: a quick Enter would do that by accident. Then none is selected.
@@ -655,8 +656,13 @@
 		}
 
 		// Closed first, because the answer changes the profile and that renders the whole page.
+		var next = _Page?.Next;
 		End();
 		Continue(row.Item.Choose());
+		if (_Page is null && next?.Invoke() is { } field)
+		{
+			_Return = field;
+		}
 	}
 
 	private void End()

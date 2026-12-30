@@ -18,6 +18,10 @@ internal readonly record struct LiveComputed(string Source, bool IsAxis);
 
 internal readonly record struct LiveProgram(string Program, ProcessConditionKind Condition);
 
+/// <summary>What a type of an extension offers by name, whether or not the profile uses it.</summary>
+/// <param name="Count">How many entries it has. The page knows them by their places in <see cref="CustomSchema.Entries"/>.</param>
+internal readonly record struct LiveOffers(string Type, string Package, int Count);
+
 /// <summary>One control whose values are sent.</summary>
 /// <param name="Kind">What it is. A <see cref="RuntimeControlKind.Condition"/> is a program.</param>
 /// <param name="Group">The place of its device: first the joysticks, then the mouse, then the keyboard. -1 for what has none.</param>
@@ -76,6 +80,9 @@ internal sealed class LiveLayout
 	public ImmutableArray<Key> Keys { get; init; } = [];
 	public ImmutableArray<LiveComputed> Computed { get; init; } = [];
 	public ImmutableArray<LiveProgram> Programs { get; init; } = [];
+
+	/// <summary>In a message of their own, see <see cref="LiveOffersReader"/>.</summary>
+	public ImmutableArray<LiveOffers> Offers { get; init; } = [];
 
 	/// <summary>-1 without a mouse.</summary>
 	public int MouseGroup => MouseAxes.IsEmpty && MouseButtons.IsEmpty ? -1 : Devices.Length;
@@ -187,6 +194,14 @@ internal sealed class LiveLayout
 			json.WriteString("condition", program.Condition == ProcessConditionKind.Running ? "running" : "focused");
 			json.WriteEndObject();
 		});
+		List("offers", Offers, offers =>
+		{
+			json.WriteStartObject();
+			json.WriteString("type", offers.Type);
+			json.WriteString("package", offers.Package);
+			json.WriteNumber("count", offers.Count);
+			json.WriteEndObject();
+		});
 		json.WriteEndObject();
 		return;
 
@@ -237,6 +252,7 @@ internal sealed class LiveLayout
 				Computed = List(root, "computed", static source => new LiveComputed(Text(source, "source"), Is(source, "axis"))),
 				Programs = List(root, "programs", static program => new LiveProgram(Text(program, "program"),
 					Text(program, "condition") == "running" ? ProcessConditionKind.Running : ProcessConditionKind.Focused)),
+				Offers = List(root, "offers", static offers => new LiveOffers(Text(offers, "type"), Text(offers, "package"), offers.GetProperty("count").GetInt32())),
 			};
 		}
 		catch (Exception exception) when (exception is JsonException or KeyNotFoundException or InvalidOperationException or FormatException)

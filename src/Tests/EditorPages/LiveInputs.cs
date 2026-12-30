@@ -25,7 +25,7 @@ internal sealed class LiveInputs(IProfileStore store) : IProfileTelemetry
 		}
 	}
 
-	public void Subscribe(object receiver, string profileId, ImmutableArray<string> routes, int maxHz, Action<string> send, TelemetrySink sendLive, bool controls = false)
+	public void Subscribe(object receiver, string profileId, ImmutableArray<string> routes, int maxHz, Action<string> send, TelemetrySink sendLive, bool controls = false, ImmutableArray<string> extensions = default)
 	{
 		_Subscribers[receiver] = new(profileId, sendLive, controls);
 		if (controls)

@@ -1,0 +1,250 @@
+@* The settings of one connection, in the details of its extension. A change counts as soon as its field is left, for every profile that uses it. *@
+@using System.Text.Json
+@using Microsoft.JSInterop
+@inject IJSRuntime Js
+@{
+	var settings = Type.Properties.OrEmpty();
+	var advanced = settings.Where(IsAdvanced).ToImmutableArray();
+	var name = CustomText.Name(Type);
+	var isOwn = Connection?.Profile is not null;
+}
+<div class="conn" id="@IdOf(Type, Connection)" data-about="@(Connection?.Name ?? name)">
+	<div class="conn-head">
+		@if (Connection is { Profile: null } named && HasOthers)
+		{
+			<input @key="@((named.Name, _Field))" id="@($"{IdOf(Type, named)}-name")" class="f" aria-label="@($"Name of this connection “{name}”")" title="Inputs and outputs choose it by this name. Those that had it by another name still do."
+			       placeholder="@name" autocomplete="off" spellcheck="false" value="@named.Name" @onchange="args => RenameAsync(named, (string?)args.Value)"/>
+		}
+		else
+		{
+			<span class="nm">@name</span>
+		}
+		<ConnectionState Connection="@PcConnections.KeyOf(Type, Connection)"/>
+	</div>
+	@if (settings.IsEmpty)
+	{
+		<p class="d small">Nothing to set.</p>
+	}
+	<div class="custom-form" data-type="@Type.Type">
+		@foreach (var setting in settings.Where(static setting => !IsAdvanced(setting)))
+		{
+			@Row(setting)
+		}
+		<AdvancedSettings Id="@($"{IdOf(Type, Connection)}-advanced")" Type="@($"{Type.Package}/{Type.Type}")" About="@($"settings of {Connection?.Name ?? name}")" Fields="[..advanced.Select(Field)]">
+			@foreach (var setting in advanced)
+			{
+				@Row(setting)
+			}
+		</AdvancedSettings>
+	</div>
+	<div class="ext-buttons">
+		@if (isOwn)
+		{
+			<button class="b" data-action="@($"Use the “{name}” of all profiles again")" title="This profile then uses what all others use. Its own settings here are deleted." @onclick="RemoveAsync">Use the one for all profiles</button>
+		}
+		else
+		{
+			@if (HasOthers && IsDefault)
+			{
+				<span class="d small">Default: used wherever nothing else is chosen.</span>
+			}
+			@if (HasOthers && !IsDefault)
+			{
+				<button class="b" data-action="@($"Make {Connection!.Name} the default")" title="Used wherever nothing else is chosen, in all profiles." @onclick="() => Client.MakeDefaultAsync(Type, Connection)">Make default</button>
+			}
+			@if (IsDefault && PcConnections.Own(Work, Type) is null)
+			{
+				<button class="b" data-action="@($"Give this profile its own “{name}”")" title="This profile gets settings of its own, which start with these. All other profiles go on with these." @onclick="MakeOwnAsync">Only for this profile…</button>
+			}
+			@if (Connection is not null)
+			{
+				<button class="b" data-action="@($"Remove the connection {Connection.Name ?? name}")" title="@(HasOthers ? "Delete it with its settings." : "Delete its settings, so that the usual ones count.")" @onclick="RemoveAsync">@(HasOthers ? "Remove" : "Reset")</button>
+			}
+		}
+	</div>
+</div>
+
+@code {
+	private readonly Dictionary<string, CustomEdit> _Typed = [];
+	private int _Field;
+	private string? _Focus;
+
+	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+	[Parameter, EditorRequired] public CustomSchema Type { get; set; } = null!;
+
+	/// <summary>Null for the default as long as nobody has changed it.</summary>
+	[Parameter] public StoredConnection? Connection { get; set; }
+
+	/// <summary>There are several for all profiles.</summary>
+	[Parameter] public bool HasOthers { get; set; }
+
+	[Parameter] public bool IsDefault { get; set; }
+
+	/// <summary>Opens a list to choose from.</summary>
+	[Parameter] public EventCallback<PickerPage> OnAsk { get; set; }
+
+	private PcConnections Client => Work.Code!.Connections;
+
+	/// <summary>The id of its part of the page.</summary>
+	public static string IdOf(CustomSchema type, StoredConnection? connection) => IdOf(connection?.Id ?? type.Type);
+
+	/// <param name="connection">Its id, or the name of its type if it has none yet.</param>
+	public static string IdOf(string connection) => CustomText.FieldId($"connection.{connection}");
+
+	/// <summary>The id of its row in the list.</summary>
+	public static string RowIdOf(string connection) => $"{IdOf(connection)}-row";
+
+	/// <summary>What a field needs to tell its problems, which a connection has none of.</summary>
+	private string PathOf(CustomSettingSchema setting) => $"connection.{Connection?.Id ?? Type.Type}.{setting.Name}";
+
+	private static bool IsAdvanced(CustomSettingSchema setting) => setting is { Advanced: true } and not { Required: true, DefaultJson: null };
+
+	private JsonElement? Stored(CustomSettingSchema setting) => Connection?.Settings?[setting.Name] is { } value ? CustomValueJson.ToElement(value) : null;
+
+	private bool IsSet(CustomSettingSchema setting) => Connection?.Secrets?.ContainsKey(setting.Name) == true;
+
+	private AdvancedField Field(CustomSettingSchema setting) => new(CustomText.FieldId(PathOf(setting)), CustomText.Label(setting))
+	{
+		Changed = setting.Secret ? IsSet(setting) ? "set" : null : Stored(setting) is { } value ? CustomText.Text(Work.Document, setting, value) : null,
+	};
+
+	private RenderFragment Row(CustomSettingSchema setting) => @<div class="custom-setting" data-setting="@setting.Name" @key="@((setting.Name, setting.Secret ? 0 : _Field))">
+		@{
+			var label = CustomText.Label(setting);
+			var id = CustomText.FieldId(PathOf(setting));
+		}
+		<label class="d nm" for="@id" title="@(setting.Description is { Length: > 0 } help ? $"{label}. {help}" : label)">@label</label>
+		<div class="custom-control" @onchange="() => SendAsync(setting)" @onkeydown="args => OnKey(args, setting)">
+			@if (setting.Secret)
+			{
+				<ConnectionSecret Id="@id" Name="@label" Tip="@setting.Description" IsSet="IsSet(setting)" IsNeeded="setting is { Required: true, DefaultJson: null }" IsLacking="Client.IsLacking(Connection, setting)" IsUnreadable="Client.IsUnreadable(Connection, setting.Name)"
+				                  OnChange="text => Client.SetSecretAsync(Type, Connection, setting.Name, text)" OnShow="() => Client.ShowSecretAsync(Connection!, setting.Name)"/>
+			}
+			else
+			{
+				<CustomField Work="Work" Setting="setting" Path="@PathOf(setting)" Value="Now(setting)" IsLacking="IsLacking(setting)" OnChange="edit => Change(setting, edit)"/>
+			}
+			@if (IsLacking(setting))
+			{
+				<span class="small bad custom-problem">This needs a value.</span>
+			}
+		</div>
+	</div>;
+
+	/// <summary>Not while something is typed that will count in a moment.</summary>
+	private bool IsLacking(CustomSettingSchema setting) => Client.IsLacking(Connection, setting) && (setting.Secret || Now(setting) is null);
+
+	private JsonElement? Now(CustomSettingSchema setting) => !_Typed.TryGetValue(setting.Name, out var edit) ? Stored(setting)
+		: edit is { IsRemoved: false, Value: { } value } ? CustomValueJson.ToElement(value)
+		: null;
+
+	/// <summary>
+	/// What is chosen counts at once. What is typed waits until the field is left or Enter is pressed: a game can lock out who
+	/// tries one wrong passphrase after the other.
+	/// </summary>
+	private void Change(CustomSettingSchema setting, CustomEdit edit)
+	{
+		_Typed[setting.Name] = edit;
+		if (!edit.IsTyped)
+		{
+			_ = SendAsync(setting);
+		}
+
+		StateHasChanged();
+	}
+
+	private async Task SendAsync(CustomSettingSchema setting)
+	{
+		if (!_Typed.Remove(setting.Name, out var edit))
+		{
+			return;
+		}
+
+		var value = edit.IsRemoved ? null : edit.Value;
+		if (!System.Text.Json.Nodes.JsonNode.DeepEquals(value, Connection?.Settings?[setting.Name]))
+		{
+			await Client.SetAsync(Type, Connection, setting.Name, value);
+		}
+	}
+
+	/// <summary>Esc brings back what was there.</summary>
+	private void OnKey(KeyboardEventArgs args, CustomSettingSchema setting)
+	{
+		if (args.Key == "Escape" && !setting.Secret)
+		{
+			_Typed.Remove(setting.Name);
+			_Field++;
+			_Focus = CustomText.FieldId(PathOf(setting));
+		}
+	}
+
+	private async Task RenameAsync(StoredConnection connection, string? name)
+	{
+		await Client.RenameAsync(connection, string.IsNullOrWhiteSpace(name) ? null : name.Trim());
+		// If that was refused, the field shows the name that it has.
+		_Field++;
+	}
+
+	/// <summary>It is what the user goes on with, also if there are several.</summary>
+	private async Task MakeOwnAsync()
+	{
+		await Client.MakeOwnAsync(Type);
+		if (PcConnections.Own(Work, Type) is { } own)
+		{
+			PaneSelection.Of(Work).SelectExtension(PaneSelection.Of(Work).Extension, own.Id);
+		}
+	}
+
+	private async Task RemoveAsync()	{
+		var connection = Connection!;
+		var isOwn = connection.Profile is not null;
+		// Its own one is always used, and what else is said would be wrong for it.
+		var users = isOwn ? "Its own settings here are deleted." : await Client.RemoveAsync(connection, isSure: false);
+		if (users is null)
+		{
+			return;
+		}
+
+		List<string> follows = users.Length > 0 ? [users] : [];
+		if (!isOwn && IsDefault && PcConnections.Shared(Work, Type) is [_, var next, ..])
+		{
+			follows.Add($"{PcConnections.NameOf(Type, next)} becomes the default.");
+		}
+
+		string[] secrets = [..Type.Properties.OrEmpty().Where(IsSet).Select(CustomText.Label)];
+		if (secrets.Length > 0)
+		{
+			follows.Add($"{string.Join(", ", secrets)} can’t be brought back.");
+		}
+
+		await OnAsk.InvokeAsync(new()
+		{
+			Title = isOwn ? $"Use the {CustomText.Name(Type)} of all profiles?" : $"{(HasOthers ? "Remove" : "Reset")} {connection.Name ?? CustomText.Name(Type)}?",
+			Note = string.Join(" ", follows),
+			IsFixed = true,
+			StartsOnCancel = secrets.Length > 0,
+			Items =
+			[
+				new()
+				{
+					Text = isOwn ? "Use the one for all profiles" : HasOthers ? "Remove" : "Reset",
+					Choose = () =>
+					{
+						_ = Client.RemoveAsync(connection, isSure: true);
+						return null;
+					},
+				},
+				PickerItem.Cancel,
+			],
+		});
+	}
+
+	protected override void OnAfterRender(bool firstRender)
+	{
+		if (_Focus is { } field)
+		{
+			_Focus = null;
+			ModeDom.Focus(Js, field);
+		}
+	}
+}

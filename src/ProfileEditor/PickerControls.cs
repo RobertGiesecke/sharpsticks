@@ -74,7 +74,7 @@ public static class PickerControls
 	private static PickerPage Input(Workspace work, string title, Func<object, bool> accepts, Func<Picked<object>, PickerPage?> done, bool asksName, string device = "", bool isOfRoute = false)
 	{
 		var inputs = new KnownInputs(work, allDirections: true);
-		return Controls("input", title, Lines(inputs.Groups, accepts), done, [], typed => PickerCustom.NewInputs(work, typed, accepts, done, isOfRoute),
+		return Controls("input", title, Lines(inputs.Groups, accepts), done, PickerCustom.NamedInputs(work, accepts, done, isOfRoute), typed => PickerCustom.NewInputs(work, typed, accepts, done, isOfRoute),
 			(live, control) => inputs.Find(live, control, accepts), (list, heard) => Heard(work, list, heard, accepts, inputs), Hears(accepts, device), asksName,
 			refuse: isOfRoute ? control => OutsideInputs.WhyNotInput(work, control) : null);
 	}
@@ -237,7 +237,7 @@ public static class PickerControls
 	{
 		// Those of extensions that nothing uses yet are few, and nobody would think of searching for them. So they always have their lines.
 		var ofExtensions = accepts(new CustomButtonTargetDto { Type = string.Empty, Values = [] })
-			? PickerCustom.Items(work, CustomCategories.Output, schema => done(new(PickerCustom.NewOutput(schema))))
+			? PickerCustom.Items(work, CustomCategories.Output, offer => done(new(PickerCustom.NewOutput(work.Document, offer))))
 			: [];
 		return Controls("output", title, [..Lines(ControlsModel.Outputs(work), accepts).Where(static entry => !entry.Line.IsNewOfType)], done, [..others, ..ofExtensions], warn: warn);
 	}

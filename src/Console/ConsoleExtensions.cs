@@ -51,6 +51,9 @@ public static class ConsoleExtensions<TInputDevice, TOutputDevice>
 		public ImmutableArray<IConfigurableRoute> Routes { get; init; } = [];
 		public ImmutableArray<Layer> Layers { get; init; } = [];
 
+		/// <inheritdoc cref="RuntimeBuilder.BuildOptions{TInputDevice,TOutputDevice}.Outputs"/>
+		public ImmutableArray<OutputRules> Outputs { get; init; } = [];
+
 		/// <inheritdoc cref="RuntimeBuilder.BuildOptions{TInputDevice,TOutputDevice}.PossibleCircles"/>
 		public PossibleCircles PossibleCircles { get; init; } = PossibleCircles.Report;
 

@@ -5,7 +5,7 @@
 	@* A route can be shown without its control, after a link from elsewhere. *@
 	if (Work.Route is null)
 	{
-		<p class="d nothing-selected" id="no-control">@(!IsOutputs && _Place.Group == States.Group ? PickerCustom.CanAddState(Work) ? NoStateYet : NoState : NoControl)</p>
+		<p class="d nothing-selected" id="no-control">@(!IsOutputs && _Place.Group == States.Group ? PickerCustom.CanAddState(Work) ? NoStateYet : NoState : !IsOutputs && ReportedThings.IsGroup(_Place.Group) ? NothingReported : IsOutputs && _Place.Group == ControlsModel.ExtensionsGroup ? NoOutput : NoControl)</p>
 	}
 	else
 	{
@@ -23,13 +23,21 @@
 		&& ModeRoutes.For(Work).FirstOrDefault(row => row.Line.Route.Id == Work.RouteId) is { Block: { Route: null } };
 	isNamedBelow &= !saysAll;
 }
-@if (isOfCode)
+@if (line.Thing is { } thing)
+{
+	<ReportedDetails @key="line.Origin" Work="Work" Thing="thing"/>
+}
+else if (isOfCode)
 {
 	<ComputedDetails @key="line.Origin" Work="Work" Line="line" IsNamedBelow="isNamedBelow" OnShowRoute="OnShowRoute" OnGo="OnGo" OnAdd="OnAdd" OnRemoved="() => { _Place.Origin = null; }"/>
 }
 else if (!IsOutputs && _Place.Group == States.Group)
 {
 	<StateDetails @key="line.Origin" Work="Work" Line="line" IsNamedBelow="isNamedBelow" OnShowRoute="OnShowRoute" OnGo="OnGo" OnAdd="OnAdd" OnRemoved="() => { _Place.Origin = null; }"/>
+}
+else if (line.Control is ValueOutputDto valued)
+{
+	<ValueOutputDetails @key="valued.Id" Work="Work" Id="@valued.Id" OnGo="OnGo" OnRemoved="() => { _Place.Origin = null; }"/>
 }
 else
 {
@@ -89,6 +97,11 @@ else
 }
 
 @code {
+	/// <summary>Nobody can press a light, so Listen is no help.</summary>
+	private const string NoOutput = "Nothing selected. Pick an output from the list, or add one.";
+
+	private const string NothingReported = "Nothing selected. Pick something from the list to see everything it can be, and to add it to the profile.";
+
 	public const string NoControl = "Nothing selected. Pick a control from the list, or press Listen and use one.";
 	public const string NoState = "No state selected. Pick one from the list, or add an axis zone, a program or a button.";
 
@@ -123,7 +136,7 @@ else
 	}
 
 	private ControlLine? Selected() => _Place.Origin is null ? null
-		: (IsOutputs ? ControlsModel.Outputs(Work) : ControlsModel.Inputs(Work, Values?.Controls)).FirstOrDefault(group => group.Id == _Place.Group)?.Listed
+		: (IsOutputs ? ControlsModel.Outputs(Work) : ReportedThings.WithInputs(Work, Values?.Controls)).FirstOrDefault(group => group.Id == _Place.Group)?.Listed
 			.FirstOrDefault(line => line.Is(_Place.Origin));
 
 	private void Rename(Endpoint end, string? name)

@@ -20,11 +20,14 @@ public sealed record ProfileDocument
 	/// <summary>The version of a profile with an output that was written outside the library, see <see cref="CustomButtonTargetDto"/>.</summary>
 	public const int OutputFormatVersion = 4;
 
+	/// <summary>The version of a profile with an output that shows values, see <see cref="ValueOutputDto"/>.</summary>
+	public const int ValueOutputFormatVersion = 5;
+
 	/// <summary>
 	/// A file with a higher version is refused. A profile is written with the lowest version that has everything in it,
 	/// so an app from before can still open all the others.
 	/// </summary>
-	public const int NewestFormatVersion = OutputFormatVersion;
+	public const int NewestFormatVersion = ValueOutputFormatVersion;
 
 	public required int FormatVersion { get; init; }
 
@@ -70,6 +73,9 @@ public sealed record ProfileDocument
 	public ImmutableArray<LayerDto>? Layers { get; init; }
 	public ImmutableArray<LayerControlDto>? LayerControls { get; init; }
 	public ImmutableArray<RouteDto>? Routes { get; init; }
+
+	/// <summary>The lights and other outputs of extensions that show values, each with its rules.</summary>
+	public ImmutableArray<ValueOutputDto>? ValueOutputs { get; init; }
 
 	/// <summary>
 	/// What the profile sends and also reads again on purpose, so that a circle through it isn't reported.

@@ -1,0 +1,23 @@
+@* What a connection says about itself. Nothing while no part of the profile uses it, or nobody reads the profile. *@
+@inherits LivePart
+@if (_Text is { } text)
+{
+	<span class="small nm conn-state @(text.Length == 0 ? "live" : _IsFault ? "bad" : "d")" role="status" title="@text">@(text.Length == 0 ? "Connected" : text)</span>
+}
+
+@code {
+	private string? _Text;
+	private bool _IsFault;
+
+	/// <summary>See <see cref="PcConnections.KeyOf"/>.</summary>
+	[Parameter, EditorRequired] public string Connection { get; set; } = null!;
+
+	protected override string Key => LiveProblems.KeyOf(SetupPartKind.Connection, Connection);
+
+	protected override bool Update()
+	{
+		var before = (_Text, _IsFault);
+		(_Text, _IsFault) = (Values?.Problems.Of(SetupPartKind.Connection, Connection), Values?.Problems.IsFault(SetupPartKind.Connection, Connection) == true);
+		return (_Text, _IsFault) != before;
+	}
+}

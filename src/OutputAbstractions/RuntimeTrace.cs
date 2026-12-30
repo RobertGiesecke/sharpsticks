@@ -104,7 +104,8 @@ public interface ITraceableRuntime
 /// <summary>What a part of a setup says keeps it from working, see <see cref="IReportsProblem"/>.</summary>
 /// <param name="Part">The part as it was given to the runtime, such as a computed source.</param>
 /// <param name="Text">For the user.</param>
-public readonly record struct PartProblem(object Part, string Text);
+/// <param name="IsFault">See <see cref="IReportsProblem.IsFault"/>.</param>
+public readonly record struct PartProblem(object Part, string Text, bool IsFault = true);
 
 public enum LayerChangeCause
 {

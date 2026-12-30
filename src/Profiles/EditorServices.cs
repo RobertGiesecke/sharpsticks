@@ -42,6 +42,9 @@ public sealed record EditorServices
 	/// <summary>The settings of the app. Without them, the page shows none.</summary>
 	public IEditorSettings? Settings { get; init; }
 
+	/// <summary>The settings that several parts of an extension share. Without them, the page shows none.</summary>
+	public IEditorConnections? Connections { get; init; }
+
 	/// <summary>The key in the editor's address, where it is kept from one start to the next. Without it, the page has no settings for it.</summary>
 	public IEditorKey? Key { get; init; }
 
@@ -106,7 +109,11 @@ public interface IProfileTelemetry
 	/// Also what every axis and button of the profile's devices reports (<see cref="LiveMessageKind.Controls"/>). An empty
 	/// list of routes doesn't end the subscription then.
 	/// </param>
-	void Subscribe(object receiver, string profileId, ImmutableArray<string> routes, int maxHz, Action<string> send, TelemetrySink sendLive, bool controls = false);
+	/// <param name="extensions">
+	/// Also what everything that these extensions offer says now (<see cref="LiveMessageKind.Offers"/>). The ids of their packages. Costs
+	/// something, so only while somebody looks at it.
+	/// </param>
+	void Subscribe(object receiver, string profileId, ImmutableArray<string> routes, int maxHz, Action<string> send, TelemetrySink sendLive, bool controls = false, ImmutableArray<string> extensions = default);
 
 	/// <summary>The receiver is gone.</summary>
 	void Unsubscribe(object receiver);

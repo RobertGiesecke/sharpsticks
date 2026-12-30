@@ -168,3 +168,16 @@
 .ss .path-head { flex: 0 1 auto; min-width: 0; max-width: calc(round(down, 100cqi - var(--tail) * 1ch, 1ch) + .5px); overflow: hidden; text-overflow: ellipsis; }
 .ss .path-tail { flex: none; }
 .ss .ver-program { display: flex; flex-wrap: wrap; gap: 0 8px; align-items: baseline; min-height: 22px; }
+/* The connections of an extension: below its row, and with their settings in its details. */
+.ss .row.conn-row { grid-template-columns: minmax(0, auto) minmax(0, 1fr) minmax(0, auto); gap: 10px; padding-left: 26px; }
+.ss .conn-add { padding: 2px 10px 4px 22px; border-bottom: 1px solid var(--line); }
+.ss .conn-link { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.ss .conn { align-self: stretch; display: flex; flex-direction: column; gap: 6px; padding: 4px 0 6px; }
+.ss .conn + .conn { border-top: 1px solid var(--line); padding-top: 8px; }
+/* A long sentence goes below the name instead of squeezing it. */
+.ss .conn-head { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; min-width: 0; }
+.ss .conn-head > .f { flex: 1; min-width: 140px; }
+.ss .conn-head > .conn-state { margin-left: auto; white-space: normal; }
+.ss .conn > .custom-form { padding: 0; }
+.ss .conn-secret > .f { flex: 1; min-width: 0; }
+.ss .masked:not(:placeholder-shown) { -webkit-text-security: disc; }

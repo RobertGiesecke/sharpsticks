@@ -18,7 +18,7 @@ public sealed class StickZonePageTests
 		/// <summary>The page has the first values. Where an axis is then is where it rests.</summary>
 		public bool IsSeen { get; private set; }
 
-		public void Subscribe(object receiver, string profileId, ImmutableArray<string> watched, int maxHz, Action<string> send, TelemetrySink sendLive, bool controls = false)
+		public void Subscribe(object receiver, string profileId, ImmutableArray<string> watched, int maxHz, Action<string> send, TelemetrySink sendLive, bool controls = false, ImmutableArray<string> extensions = default)
 		{
 			_Send = controls ? sendLive : null;
 			Send();

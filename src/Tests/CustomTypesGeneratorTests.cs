@@ -102,6 +102,95 @@ public sealed class CustomTypesGeneratorTests
 	}
 
 	[Theory]
+	[InlineData("[OfferEachValue] public E One { get; init; }", null)]
+	[InlineData("[OfferedEntries] public static ImmutableArray<OfferedEntry<A>> All => [];", null)]
+	[InlineData("[OfferedEntries] public static IEnumerable<OfferedEntry<A>> All => [];", null)]
+	[InlineData("[OfferEachValue] public int One { get; init; }", "STICKS042")]
+	[InlineData("[OfferEachValue] public E One { get; init; } [OfferEachValue] public E Two { get; init; }", "STICKS042")]
+	[InlineData("[OfferEachValue] public E One { get; init; } [OfferedEntries] public static ImmutableArray<OfferedEntry<A>> All => [];", "STICKS042")]
+	[InlineData("[OfferedEntries] public static ImmutableArray<string> All => [];", "STICKS042")]
+	[InlineData("[OfferedEntries] public static ImmutableArray<OfferedEntry<string>> All => [];", "STICKS042")]
+	[InlineData("[OfferedEntries, ConfigIgnore] public ImmutableArray<OfferedEntry<A>> All => [];", "STICKS042")]
+	[InlineData("[OfferedEntries] private static ImmutableArray<OfferedEntry<A>> All => [];", "STICKS042")]
+	public void WhatIsOfferedByName_IsChecked(string settings, string? id)
+	{
+		var (ids, _, errors) = Run(Compilation(Modifier(settings) + "public enum E { One, Two }"));
+
+		Assert.Equal(id is null ? [] : [id], ids);
+		Assert.Empty(errors);
+	}
+
+	/// <summary>What an output shows, and the previews of it.</summary>
+	[Theory]
+	[InlineData("public readonly record struct V { public E Red { get; init; } [Preview(PreviewAs.Color)] public string? P => null; }", null)]
+	[InlineData("public enum V { One, Two }", null)]
+	[InlineData("public readonly record struct V { public E Red { get; init; } [Preview] public string? P { get; init; } }", "STICKS040")]
+	[InlineData("public readonly record struct V { public E Red { get; init; } [Preview] public int P => 1; }", "STICKS040")]
+	[InlineData("public readonly record struct V { public double Red { get; init; } [Preview] public string? P => null; }", "STICKS040")]
+	[InlineData("public readonly record struct V { public E A { get; init; } public E B { get; init; } public E C { get; init; } public E D { get; init; } public E F { get; init; } public E G { get; init; } [Preview] public string? P => null; }", "STICKS040")]
+	[InlineData("public readonly record struct V { public string Red { get; init; } }", "STICKS026")]
+	[InlineData("public readonly record struct V { public W Red { get; init; } } public readonly record struct W { public E Red { get; init; } }", "STICKS026")]
+	public void WhatAnOutputShows_HasToBeStorable(string value, string? id)
+	{
+		var (ids, _, errors) = Run(Compilation(value +
+			"""
+			 public enum E { A, B, C, D }
+			[DeriveConfig("test.lamp")]
+			public sealed record Lamp : OutputTarget<V>
+			{
+				public override IOutputSink<V> CreateRuntimeSink(IOutputSinkContext context) => null!;
+			}
+			"""));
+
+		Assert.Equal(id is null ? [] : [id], ids);
+		Assert.Empty(errors);
+	}
+
+	[Theory]
+	[InlineData("[Secret] public string? A { get; init; }", null)]
+	[InlineData("public int Port { get; init; } = 80; public System.TimeSpan Wait { get; init; }", null)]
+	[InlineData("[Secret] public int A { get; init; }", "STICKS028")]
+	[InlineData("[InputDevice] public int A { get; init; }", "STICKS026")]
+	[InlineData("public IButtonSource? A { get; init; }", "STICKS026")]
+	[InlineData("public Other? A { get; init; }", "STICKS026")]
+	public void AConnection_HasNothingOfAProfile(string setting, string? id)
+	{
+		const string client = "public override System.IO.MemoryStream CreateRuntimeClient(IConnectionContext context) => null!;";
+		var (ids, _, errors) = Run(Compilation($$"""
+			[DeriveConfig("test.other")] public sealed record Other : Connection<System.IO.MemoryStream> { {{client}} }
+			[DeriveConfig("test.server")] public sealed record Server : Connection<System.IO.MemoryStream> { {{setting}} {{client}} }
+			"""));
+		Assert.Equal(id is null ? [] : [id], ids);
+		Assert.Empty(errors);
+	}
+
+	[Theory]
+	[InlineData("public Server S { get; init; } = new();", null)]
+	[InlineData("public Server? S { get; init; }", null)]
+	[InlineData("public required Server S { get; init; }", null)]
+	[InlineData("public ImmutableArray<Server> S { get; init; }", "STICKS026")]
+	[InlineData("public Unnamed? S { get; init; }", "STICKS026")]
+	[InlineData("[Secret] public string? S { get; init; }", "STICKS043")]
+	public void AType_TakesAConnection_ButNoSecret(string setting, string? id)
+	{
+		const string client = "public override System.IO.MemoryStream CreateRuntimeClient(IConnectionContext context) => null!;";
+		var (ids, _, errors) = Run(Compilation($$"""
+			[DeriveConfig("test.server")] public sealed record Server : Connection<System.IO.MemoryStream> { {{client}} }
+			public sealed record Unnamed : Connection<System.IO.MemoryStream> { {{client}} }
+			""" + Modifier(setting)));
+		Assert.Equal(id is null ? [] : [id], ids);
+		Assert.Empty(errors);
+	}
+
+	[Fact]
+	public void AnOutputThatIsOnlyOnOrOff_IsAButtonTarget()
+	{
+		var (ids, _, errors) = Run(Compilation("""[DeriveConfig("test.lamp")] public sealed record Lamp : OutputTarget<bool> { public override IOutputSink<bool> CreateRuntimeSink(IOutputSinkContext context) => null!; }"""));
+		Assert.Equal(["STICKS041"], ids);
+		Assert.Empty(errors);
+	}
+
+	[Theory]
 	[InlineData("[DeriveConfig(\"a\")] public sealed class A : IAxisModifier {{{0}}}", "STICKS020")]
 	[InlineData("[DeriveConfig(\"a\")] public abstract record A : IAxisModifier {{{0}}}", "STICKS020")]
 	[InlineData("[DeriveConfig(\"a\")] public sealed record A<X> : IAxisModifier {{{0}}}", "STICKS020")]
@@ -233,7 +322,7 @@ public sealed class CustomTypesGeneratorTests
 			}).ToArray();
 		// What the project file of such a solution adds to every file.
 		const string globalUsings =
-			"global using System; global using System.Collections.Generic; global using System.IO; global using System.Linq; global using System.Threading; global using SharpSticks.InputAbstractions; "
+			"global using System; global using System.Collections.Generic; global using System.IO; global using System.Linq; global using System.Threading; global using System.Threading.Tasks; global using SharpSticks.InputAbstractions; "
 			+ "global using SharpSticks.OutputAbstractions; global using SharpSticks.InputSynthesis; global using SharpSticks.Shared; global using SharpSticks.Config;";
 		var compilation = CSharpCompilation.Create("Globals.Extensions",
 			[..trees, CSharpSyntaxTree.ParseText(globalUsings, new(LanguageVersion.Preview), cancellationToken: TestContext.Current.CancellationToken)],
@@ -243,7 +332,7 @@ public sealed class CustomTypesGeneratorTests
 
 		Assert.Empty(ids);
 		Assert.Empty(errors);
-		foreach (var name in (string[])["globals.mouseAssist", "globals.smooth", "globals.steps", "globals.chord", "globals.randomWait", "globals.buttonAxis", "globals.bothPressed", "globals.statusFile", "globals.wordInFile"])
+		foreach (var name in (string[])["globals.mouseAssist", "globals.smooth", "globals.steps", "globals.chord", "globals.randomWait", "globals.buttonAxis", "globals.bothPressed", "globals.statusFile", "globals.wordInFile", "globals.lineServer", "globals.wordFromServer"])
 		{
 			Assert.Contains($"\"{name}\"", code);
 		}

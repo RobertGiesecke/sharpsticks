@@ -18,7 +18,7 @@ public sealed class LiveLostPageTests
 	/// <summary>Every axis is at half of its travel. The pedals are gone, so their routes go on with the value at rest.</summary>
 	private sealed class WithoutPedals(IProfileStore store, bool isWatch, string mode) : IProfileTelemetry
 	{
-		public void Subscribe(object receiver, string profileId, ImmutableArray<string> watched, int maxHz, Action<string> send, TelemetrySink sendLive, bool controls = false) =>
+		public void Subscribe(object receiver, string profileId, ImmutableArray<string> watched, int maxHz, Action<string> send, TelemetrySink sendLive, bool controls = false, ImmutableArray<string> extensions = default) =>
 			sendLive.SendRoutes(new()
 			{
 				Number = 1, Profile = profileId, Revision = store.Revision(profileId), IsWatch = isWatch, Modes = [mode], Routes = [..watched.Select(static route => new LiveRoute(route, false, []))],

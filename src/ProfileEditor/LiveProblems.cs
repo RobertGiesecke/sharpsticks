@@ -8,13 +8,16 @@ namespace SharpSticks.ProfileEditor;
 /// </summary>
 public sealed class LiveProblems
 {
-	private Dictionary<(SetupPartKind Kind, string Key), string> _Texts = [];
-	private Dictionary<(SetupPartKind Kind, string Key), string> _Before = [];
+	private Dictionary<(SetupPartKind Kind, string Key), (string Text, bool IsFault)> _Texts = [];
+	private Dictionary<(SetupPartKind Kind, string Key), (string Text, bool IsFault)> _Before = [];
 
 	/// <param name="kind">What it is.</param>
 	/// <param name="key">Which one, as <see cref="SetupPartKind"/> says it.</param>
 	/// <returns>A sentence for the user. Null if nothing is wrong, or if nobody knows.</returns>
-	public string? Of(SetupPartKind kind, string key) => _Texts.GetValueOrDefault((kind, key));
+	public string? Of(SetupPartKind kind, string key) => _Texts.GetValueOrDefault((kind, key)).Text;
+
+	/// <summary>False if the user has nothing to change about it.</summary>
+	public bool IsFault(SetupPartKind kind, string key) => _Texts.GetValueOrDefault((kind, key)).IsFault;
 
 	/// <summary>Under which <see cref="LiveValues"/> draws a part again when its text changes. No route has such an id.</summary>
 	internal static string KeyOf(SetupPartKind kind, string key) => $"\0problem {(int)kind}\n{key}";
@@ -27,7 +30,7 @@ public sealed class LiveProblems
 		_Texts.Clear();
 		while (message.MoveNext())
 		{
-			_Texts[(message.Kind, message.Key)] = message.Text;
+			_Texts[(message.Kind, message.Key)] = (message.Text, message.IsFault);
 		}
 
 		Tell(changed);

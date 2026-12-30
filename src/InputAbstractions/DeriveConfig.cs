@@ -5,7 +5,8 @@ namespace SharpSticks.InputAbstractions;
 /// <summary>
 /// Lets a profile store this type and its settings. The source generator writes the code that
 /// describes, reads and writes them. The type has to be a record that the rest of its assembly can
-/// reach, and either an <see cref="IAxisModifier"/> or an <see cref="IMacroAction"/>.
+/// reach, and an <see cref="IAxisModifier"/>, an <see cref="IMacroAction"/>, a computed source, a <see cref="ButtonTarget"/>
+/// or an <see cref="OutputTarget{T}"/>.
 /// </summary>
 /// <param name="name">
 /// What profiles call the type, such as <c>ho3dmam.mouseAssist</c>. Written out, so that renaming the
@@ -85,6 +86,71 @@ public sealed class ConfigIgnoreAttribute : Attribute;
 /// <remarks>Goes together with the attributes that say what a value means. A required setting is always shown.</remarks>
 [AttributeUsage(AttributeTargets.Property)]
 public sealed class AdvancedSettingAttribute : Attribute;
+
+/// <summary>How the editor shows a <see cref="PreviewAttribute"/>.</summary>
+public enum PreviewAs
+{
+	Text,
+
+	/// <summary>The text is a color, written as <c>#RRGGBB</c>.</summary>
+	Color,
+}
+
+/// <summary>
+/// On a property without a setter: it says how the settings beside it look together, such as the color that three levels make. The editor
+/// shows it and never stores it. The property is a <see cref="string"/>, and null shows nothing. It is asked once for everything that can
+/// be chosen, so the settings beside it can only be enums and bools, with at most 1024 combinations.
+/// </summary>
+[AttributeUsage(AttributeTargets.Property)]
+public sealed class PreviewAttribute(PreviewAs shownAs = PreviewAs.Text) : Attribute
+{
+	public PreviewAs ShownAs { get; } = shownAs;
+}
+
+/// <summary>
+/// On a setting that is an enum: the editor offers each of its values as an entry of its own, such as "Shift 1" and "Shift 2", instead of
+/// one entry for the type. What is picked gets that name, and has the value. Only one setting of a type can have it.
+/// </summary>
+[AttributeUsage(AttributeTargets.Property)]
+public sealed class OfferEachValueAttribute : Attribute;
+
+/// <summary>
+/// On a static property of the type that is a list of <see cref="OfferedEntry{T}"/>: what the editor offers by name, besides the type
+/// itself. For a list that is longer than an enum, or sets more than one setting.
+/// </summary>
+/// <remarks>It is read once, when the extension is loaded, also if no profile runs. So it can't depend on anything outside.</remarks>
+[AttributeUsage(AttributeTargets.Property)]
+public sealed class OfferedEntriesAttribute : Attribute;
+
+/// <summary>Settings of a type that have a name, see <see cref="OfferedEntriesAttribute"/>.</summary>
+public sealed record OfferedEntry<T> where T : class
+{
+	/// <summary>What the editor lists. What is picked is called like this too, until the user gives it another name.</summary>
+	public required string Name { get; init; }
+
+	/// <summary>A device can be left empty. The editor then asks for it.</summary>
+	public required T Settings { get; init; }
+
+	/// <summary>The heading above it. Null: the name of the type.</summary>
+	public string? Group { get; init; }
+
+	public string? Description { get; init; }
+
+	/// <summary>
+	/// What it is a value of: "Landing gear" for "Landing gear: going down". The editor's list of everything that the extension
+	/// reports has one line for all entries with the same one, with the value of now. Null: a line of its own.
+	/// </summary>
+	public string? Subject { get; init; }
+
+	/// <summary>The value alone, as that list shows it: "going down". Null: "yes", or "no" while it is off.</summary>
+	public string? ValueName { get; init; }
+
+	/// <summary>It stands for several of the other values, such as "down or going down". It can be chosen, but is never shown as the value of now.</summary>
+	public bool IsCombination { get; init; }
+
+	/// <summary>Of the number that <see cref="IReportsNumber"/> gives, such as "m/s".</summary>
+	public string? Unit { get; init; }
+}
 
 /// <summary>Says what the value of a setting means. A setting has at most one of these.</summary>
 [AttributeUsage(AttributeTargets.Property)]

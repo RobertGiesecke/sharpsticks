@@ -18,6 +18,10 @@ internal interface ICustomValueSource
 	string InputDeviceName(string alias);
 
 	uint OutputDevice(string id);
+
+	/// <param name="type">What the setting takes.</param>
+	/// <param name="name">Null for the default.</param>
+	object Connection(Type type, string? name);
 }
 
 /// <summary>The stored settings of one custom type. Used by generated code.</summary>
@@ -25,10 +29,17 @@ public sealed class CustomReader
 {
 	private readonly JsonElement _Values;
 	private readonly ICustomValueSource _Source;
+	private readonly CustomSchema? _Schema;
 
-	internal CustomReader(JsonObject values, ICustomValueSource source)
+	/// <param name="values">What is stored.</param>
+	/// <param name="source">Makes the parts.</param>
+	/// <param name="schema">With it, a connection that isn't stored is the default of the PC.</param>
+	internal CustomReader(JsonObject values, ICustomValueSource source, CustomSchema? schema = null) : this(CustomValueJson.ToElement(values), source) =>
+		_Schema = schema;
+
+	internal CustomReader(JsonElement values, ICustomValueSource source)
 	{
-		_Values = CustomValueJson.ToElement(values);
+		_Values = values;
 		_Source = source;
 	}
 
@@ -40,8 +51,8 @@ public sealed class CustomReader
 	{
 		Current = name;
 		var found = _Values.TryGetProperty(name, out var json);
-		value = found ? new(json, _Source) : default;
-		return found;
+		value = new(json, _Source);
+		return found || _Schema?.Find(name)?.Value == CustomValueKinds.Connection;
 	}
 
 	/// <exception cref="FormatException">The setting is missing.</exception>
@@ -95,6 +106,11 @@ public readonly struct CustomValue
 
 	public T ButtonTarget<T>() where T : ButtonTarget =>
 		Expect<T>(_Source.ButtonTarget(CustomValueJson.Read(_Json, ProfileJsonContext.Default.ButtonTargetDto)));
+
+	public T Connection<T>() where T : Connection => Expect<T>(_Source.Connection(typeof(T), _Json.ValueKind == JsonValueKind.Undefined ? null : Text()));
+
+	/// <summary>The parts of a value that is made of some.</summary>
+	public CustomReader Parts() => new(_Json, _Source);
 
 	public ImmutableArray<T> List<T>(Func<CustomValue, T> read)
 	{

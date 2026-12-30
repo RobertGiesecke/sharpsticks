@@ -15,7 +15,7 @@ namespace SharpSticks.Profiles;
 /// <param name="revision">The current revision of a profile's file.</param>
 public sealed class TelemetryHub(Func<string, int> revision) : IProfileTelemetry
 {
-	private sealed record Subscriber(string ProfileId, ImmutableArray<string> Routes, int MaxHz, Action<string> Send, TelemetrySink SendLive, bool Controls, long Number);
+	private sealed record Subscriber(string ProfileId, ImmutableArray<string> Routes, int MaxHz, Action<string> Send, TelemetrySink SendLive, bool Controls, ImmutableArray<string> Extensions, long Number);
 
 	private readonly Lock _Gate = new();
 	private readonly Dictionary<object, Subscriber> _Subscribers = new(ReferenceEqualityComparer.Instance);
@@ -197,14 +197,14 @@ public sealed class TelemetryHub(Func<string, int> revision) : IProfileTelemetry
 		}
 	}
 
-	public void Subscribe(object receiver, string profileId, ImmutableArray<string> routes, int maxHz, Action<string> send, TelemetrySink sendLive, bool controls = false)
+	public void Subscribe(object receiver, string profileId, ImmutableArray<string> routes, int maxHz, Action<string> send, TelemetrySink sendLive, bool controls = false, ImmutableArray<string> extensions = default)
 	{
 		lock (_Gate)
 		{
 			_Subscribers.Remove(receiver, out var old);
-			if (controls || !routes.IsEmpty)
+			if (controls || !routes.IsEmpty || !extensions.IsDefaultOrEmpty)
 			{
-				_Subscribers[receiver] = new(profileId, routes, maxHz, send, sendLive, controls, ++_LastNumber);
+				_Subscribers[receiver] = new(profileId, routes, maxHz, send, sendLive, controls, extensions.OrEmpty(), ++_LastNumber);
 			}
 
 			if (old is not null && !ProfileIds.Comparer.Equals(old.ProfileId, profileId))
@@ -276,6 +276,7 @@ public sealed class TelemetryHub(Func<string, int> revision) : IProfileTelemetry
 			MaxHz = subscribers.Length > 0 ? subscribers.Max(static subscriber => subscriber.MaxHz) : 1,
 			Revision = running.Revision,
 			Controls = subscribers.Any(static subscriber => subscriber.Controls),
+			Extensions = [..subscribers.SelectMany(static subscriber => subscriber.Extensions).Distinct(ProfileIds.Comparer)],
 		}.ToLine());
 	}
 }

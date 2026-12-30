@@ -8,7 +8,7 @@
 	var placings = _IsHidden ? [] : _Views.Select(Place).ToArray();
 	var loose = _Views.Zip(placings).Select(pair => LooseOf(pair.First, pair.Second)).ToArray();
 }
-<section class="pic @(_IsHidden ? "hidden" : null) @(View.IsEditing ? "editing" : null)" id="pictures" aria-label="Device pictures" style="@(_IsHidden ? null : $"height:{_Height + (HasLinkedTools ? LinkedHeight : 0)}px")" @ref="_Pane">
+<section class="pic @(_IsHidden ? "hidden" : null) @(View.IsEditing ? "editing" : null)" id="pictures" aria-label="Device pictures" style="@(_IsHidden ? null : $"height:{_Height + (HasLinkedTools ? LinkedHeight : 0) + UnplacedHeight}px")" @ref="_Pane">
 	@if (!_IsHidden)
 	{
 		<div class="pic-split" id="pictures-split" role="separator" aria-orientation="horizontal" aria-label="Height of the device pictures" tabindex="0"
@@ -75,7 +75,19 @@
 					                                          data-action="Edit name of the zone’s control" title="@($"Your name for this control. It changes everywhere the control is used. {LibraryText.Where(Work.Document, Shown!.Alias)}")" @onchange="args => RenameControl(selected, (string?)args.Value)"/></label>
 				}
 				<button class="b" id="zone-assign" data-menu="zone-assign" data-action="@(selected.Zone.IsAssigned ? "Change control of zone…" : "Assign control to zone…")"
-				        title="Press a button or move an axis to say what this zone stands for, or choose it from the list. (Enter)" @onclick="() => Assign(selected.Picture.Id, selected.Zone.Id)">@(selected.Zone.IsAssigned ? "Change control…" : "Assign control…")</button>
+				        title="Press a button or move an axis to say what this zone stands for, or choose it from the list. A light of the device can be there too. (Enter)" @onclick="() => Assign(selected.Picture.Id, selected.Zone.Id)">@(selected.Zone.IsAssigned ? "Change control…" : "Assign control…")</button>
+				@if (selected.Light is { } shining)
+				{
+					@if (shining.Output is null && PictureLights.CanAdd(selected.Zone.Light!, Work.Kinds))
+					{
+						<button class="b" id="zone-light-add" data-menu="zone-light" data-action="@($"Add {shining.Name} to this profile")" title="@($"{shining.Name} is on the picture, but this profile has no output for it. Add it to give it rules.")" @onclick="() => AddLightAsync(selected)">Add to profile</button>
+					}
+					@* A zone for nothing else goes as a whole. *@
+					@if (selected.Zone.IsAssigned)
+					{
+						<button class="b" id="zone-light-remove" data-menu="zone-light" data-action="@($"Take {shining.Name} off the zone")" title="@($"The zone no longer shows {shining.Name}. The output and its rules stay.")" @onclick="() => RemoveLight(selected)">Remove light</button>
+					}
+				}
 				<button class="b" id="zone-shape" data-menu="zone-shape" data-menu-part="@(selected.Zone.Shape == PictureZoneShape.Ellipse ? "a rectangle" : "an ellipse")" data-action="@(selected.Zone.Shape == PictureZoneShape.Ellipse ? "Make zone a rectangle" : "Make zone an ellipse")"
 				        title="Switch the zone between a rectangle and an ellipse." @onclick="() => ChangeZone(selected, zone => zone with { Shape = zone.Shape == PictureZoneShape.Ellipse ? PictureZoneShape.Rectangle : PictureZoneShape.Ellipse })">@(selected.Zone.Shape == PictureZoneShape.Ellipse ? "Rectangle" : "Ellipse")</button>
 				<button class="b" id="zone-delete" data-menu="zone-delete" data-action="Delete zone" title="Remove the zone from the picture. Routes are not affected. (Delete)" @onclick="() => DeleteZone(selected)">Delete zone</button>
@@ -150,6 +162,10 @@
 				{
 					<button type="button" data-menu="zone-go" data-menu-part="@zoned.Name" @onclick="() => GoToControlAsync(zoned)"></button>
 				}
+				@if (zoned.Light is { Place: { } lightPlace } lit)
+				{
+					<button type="button" data-menu="zone-light-go" data-menu-part="@lit.Name" @onclick="() => OnGo.InvokeAsync(lightPlace)"></button>
+				}
 				@if (zoned is { IsOneInput: true, Line.Control: { } control })
 				{
 					<button type="button" data-menu="zone-add-route" @onclick="@(() => _Picker.Open(PickerRoutes.AddWith(Work, control), ZoneId(zoned)))">Add route in @ModeTree.Name(Work.Layer)</button>
@@ -177,6 +193,11 @@
 				}
 			}
 		</div>
+		@if (!_Unplaced.IsEmpty)
+		{
+			<PictureUnplaced Work="Work" Controls="_Unplaced" Uses="_UnplacedUses" Shown="_UnplacedShown" IsOpen="_IsUnplacedOpen" Heading="@UnplacedHeading"
+			                 AddsZone="AddsUnplaced" OnPick="pick => PickUnplacedAsync(pick.Args, pick.Control)" OnMore="() => { _IsUnplacedOpen = !_IsUnplacedOpen; FitUnplaced(); }"/>
+		}
 		<div class="pic-views" id="pic-views">
 			@if (_Blank is not null || Shown is null || _Views.Count == 0)
 			{
@@ -259,7 +280,7 @@
 				}
 			}
 		</div>
-		@if (_Views.Any(static view => view.Zones.Count > 0))
+		@if (_Views.Any(static view => view.Zones.Count > 0) || _Unplaced.Any(static control => control.Light is not null))
 		{
 			@* So that a zone lights up on every tab, not only where a list asks for the controls anyway. *@
 			<LiveWatch @key="Work"/>
@@ -331,6 +352,12 @@
 
 		/// <summary>Its control does something in the mode that is shown.</summary>
 		public bool IsRouted { get; init; }
+
+		/// <summary>The light that is there.</summary>
+		public ZoneLight? Light { get; init; }
+
+		/// <summary>Its control does something, or its light has a rule.</summary>
+		public bool IsUsed => IsRouted || Light?.IsRouted == true;
 	}
 
 	/// <summary>Zones that have one label.</summary>
@@ -341,7 +368,7 @@
 		public ImmutableArray<PictureGroupLabel.RowVm> Rows { get; } = [..Zones.SelectMany(static zone => zone.Rows)];
 
 		public ImmutableArray<PictureGroupLabel.RowVm> Routed => [..Rows.Where(static row => row.IsRouted)];
-
+		public ImmutableArray<ZoneLight> Lights { get; } = [..Zones.Select(static zone => zone.Light).OfType<ZoneLight>()];
 	}
 
 	private sealed record ViewVm(DevicePicture Picture, int Number, List<ZoneVm> Zones, ImmutableArray<BlockVm> Blocks)
@@ -507,6 +534,7 @@
 			_Watched = Work;
 			View.Changed += OnViewChanged;
 			ControlsView.Of(Work).Inputs.Changed += OnViewChanged;
+			ControlsView.Of(Work).Outputs.Changed += OnViewChanged;
 			(_Built, _Followed, _Drag) = (null, null, null);
 
 			// An import may just have brought them.
@@ -522,6 +550,7 @@
 		{
 			PicturesView.Of(work).Changed -= OnViewChanged;
 			ControlsView.Of(work).Inputs.Changed -= OnViewChanged;
+			ControlsView.Of(work).Outputs.Changed -= OnViewChanged;
 		}
 	}
 
@@ -567,14 +596,16 @@
 		{
 			var lines = _Groups.First(group => group.Id == shown.Group).Lines;
 			var current = Current();
+			var light = CurrentLight()?.Id;
 			var number = 0;
 			foreach (var picture in PictureEdits.Of(Work.Document, shown.Alias))
 			{
-				var zones = picture.Zones.Select(zone => Describe(shown, lines, picture, zone, current)).ToList();
+				var zones = picture.Zones.Select(zone => WithLight(shown, Describe(shown, lines, picture, zone, current), light)).ToList();
 				_Views.Add(new(picture, number++, zones, [..LinkedZones.Blocks(ShownDevice, picture).Select(block => new BlockVm(block.Group, [..block.Zones.Select(index => zones[index])]))]));
 			}
 		}
 
+		FindUnplaced();
 		if (View.Zone is not null && Selected is null)
 		{
 			// Undo, or another window, has taken the zone away.
@@ -616,6 +647,7 @@
 			                    && PictureZones.IsOnPicture(Work.Document.Devices![alias], found.Origin) ? alias : null,
 			// A state has no device. The one of the axis or button that it reads is shown for it.
 			EditorTab.Inputs => PictureZones.AliasOf(Work.Document, ControlsView.Of(Work).Inputs.Group is States.Group ? Current()?.Group : ControlsView.Of(Work).Inputs.Group),
+			EditorTab.Outputs => CurrentLight() is { } output ? PictureLights.DeviceOf(Work.Document, output, Work.Kinds) : null,
 			EditorTab.Devices => DevicesView.Of(Work).Selected is { Section: DevicesSection.Inputs, IsLost: false, Id: { } id } ? id : null,
 			_ => null,
 		};
@@ -641,6 +673,130 @@
 		States.Find(Work.Document, stateId) is { } state && States.Input(state) is { } input && ControlsModel.Find(Work, new RouteText(Work.Document).SourceOf(input)) is { } spot
 			? (spot.Group, spot.Origin)
 			: null;
+
+	/// <summary>The light that the list of outputs has selected.</summary>
+	private ValueOutputDto? CurrentLight() => Tab == EditorTab.Outputs && ControlsView.Of(Work).Outputs is { Group: ControlsModel.ExtensionsGroup, Origin: { } origin }
+		? ValueOutputEdits.All(Work.Document).FirstOrDefault(output => ValueOutputEdits.Origin(output.Id) == origin)
+		: null;
+
+	/// <summary>What the page says about the light of a zone. A zone for nothing else is all about it.</summary>
+	/// <param name="selected">The id of the output that the list above has selected.</param>
+	private ZoneVm WithLight(DeviceTab device, ZoneVm zone, string? selected)
+	{
+		if (zone.Zone.Light is not { } shown)
+		{
+			return zone;
+		}
+
+		var light = LightOf(shown, PictureLights.Find(Work.Document, device.Alias, shown, Work.Kinds), selected);
+		return zone.Zone.IsAssigned
+			? zone with { Light = light, IsCurrent = zone.IsCurrent || light.IsCurrent }
+			: zone with { Light = light, IsCurrent = light.IsCurrent, Name = light.Name, Place = light.Place, Subject = light.Subject };
+	}
+
+	private ZoneLight LightOf(PictureLight shown, ValueOutputDto? output, string? selected) =>
+		new(PictureLights.Name(Work.Document, shown, output), output, output is null ? [] : PictureLights.RulesOf(Work.Document, output))
+		{
+			Place = output is null ? null : PlaceOf(output.Id), Subject = output is null ? null : ValueOutputEdits.End(Work.Document, output),
+			IsCurrent = output is not null && output.Id == selected,
+		};
+
+	// ---- What no picture shows -----------------------------------------------------------------
+
+	private ImmutableArray<UnplacedControl> _Unplaced = [];
+	private ImmutableArray<string> _UnplacedUses = [];
+	private int _UnplacedShown;
+	private int _UnplacedLines;
+	private bool _IsUnplacedOpen;
+	private string? _UnplacedOf;
+
+	/// <summary>The pane gets higher by these lines, so that they take nothing away from the picture.</summary>
+	private int UnplacedHeight => _Unplaced.IsEmpty ? 0 : _UnplacedLines * UnplacedControls.LineHeight + 4;
+
+	private bool AddsUnplaced => View.IsEditing && CanTake && _Views.Count > 0;
+
+	private string UnplacedHeading => _Views.Count == 0 ? "Used by this profile" : AddsUnplaced ? "Not on the picture, click to add" : "Not on the picture";
+
+	private void FindUnplaced()
+	{
+		_Unplaced = Shown is not { } shown || _Blank is not null ? [] : UnplacedControls.Of(ShownDevice, _Groups.First(group => group.Id == shown.Group),
+			PictureLights.Unplaced(Work.Document, shown.Alias, Work.Kinds).Select(pair => (pair.Light, LightOf(pair.Light, pair.Output, null))));
+		_IsUnplacedOpen &= _UnplacedOf == _Alias;
+		_UnplacedOf = _Alias;
+		FitUnplaced();
+	}
+
+	private void FitUnplaced()
+	{
+		// Before the pane was measured, any width will do for a moment.
+		const double assumed = 640.0, padding = 14.0;
+		var uses = ImmutableArray.CreateBuilder<string>();
+		var heading = Math.Ceiling(TextWidth.Of($"{UnplacedHeading}:", PictureLabels.TextSize)) + 6.0;
+		(_UnplacedShown, _UnplacedLines) = Shown is not { } shown ? default : UnplacedControls.Fit((_Size?.Width ?? assumed) - padding, heading, _Unplaced.Length, index =>
+		{
+			uses.Add(UnplacedControls.UseOf(Work, shown.Group, _Unplaced[index]));
+			return UnplacedControls.WidthOf(_Unplaced[index], uses[index]);
+		}, _IsUnplacedOpen ? int.MaxValue : null);
+		_UnplacedUses = uses.ToImmutable();
+	}
+
+	/// <summary>A click on something that has no zone.</summary>
+	private Task PickUnplacedAsync(MouseEventArgs args, UnplacedControl control)
+	{
+		if (Shown is not { } shown)
+		{
+			return Task.CompletedTask;
+		}
+
+		if (AddsUnplaced)
+		{
+			AddUnplaced(shown.Alias, control);
+			return Task.CompletedTask;
+		}
+
+		return control.Light is { } light ? PickLightAsync(args, light)
+			: control.Lines is [var line] ? FollowAsync(args, PlaceOf(shown, line))
+			: FollowAsync(args, () => ShowAllAsync(shown, control.Name));
+	}
+
+	private void AddUnplaced(string alias, UnplacedControl control)
+	{
+		var picture = (_Views.Find(view => view.Picture.Id == View.Zone?.Picture) ?? _Views[0]).Picture;
+		var id = PictureEdits.NewZoneId(Work.Document, alias, picture.Id);
+		var zone = UnplacedControls.InTheMiddle(picture, NewZone(picture, id));
+		Work.EndStep();
+		Work.Edit(document =>
+		{
+			var added = PictureEdits.AddZone(document, alias, picture.Id, id, control.Shines is { } light ? zone with { Light = light }
+				: control.Group is null ? PictureEdits.Assigned(zone, alias, control.Lines[0].Control, document.Devices?.GetValueOrDefault(alias)) : zone);
+			return control.Group is { } group ? LinkedZones.Assign(added, alias, picture.Id, id, group) : added;
+		});
+		Work.EndStep();
+		View.Edit(true, new(picture.Id, id));
+	}
+
+	/// <summary>As large as in the prototype, and as wide as high on the picture.</summary>
+	private static PictureZone NewZone(DevicePicture picture, string id)
+	{
+		const double width = 0.05;
+		return new() { Id = id, Width = width, Height = picture is { Width: > 0, Height: > 0 } ? Math.Min(1.0, width * picture.Width / picture.Height) : width };
+	}
+
+	private Place PlaceOf(string output) => new()
+	{
+		Profile = Work.ProfileId, Mode = Work.Layer.Id, Tab = EditorTab.Outputs, Group = ControlsModel.ExtensionsGroup, Origin = ValueOutputEdits.Origin(output),
+	};
+
+	/// <summary>Which of the two are in the label of a zone that has a label of its own. "With a route" leaves out the one that does nothing.</summary>
+	private (bool Control, bool Light) LinesOf(ZoneVm zone) => zone switch
+	{
+		{ Light: null } => (true, false),
+		{ Zone.IsAssigned: false } => (false, true),
+		_ when _Labels != LabelsShown.Routed || !zone.IsUsed => (true, true),
+		_ => (zone.IsRouted, zone.Light.IsRouted),
+	};
+
+	private ImmutableArray<ZoneLight> LightsOf(BlockVm block) => _Labels == LabelsShown.Routed ? [..block.Lights.Where(static light => light.IsRouted)] : block.Lights;
 
 	private ZoneVm Describe(DeviceTab device, ImmutableArray<ControlLine> lines, DevicePicture picture, PictureZone zone, (string Group, string Origin)? current)
 	{
@@ -718,7 +874,7 @@
 		                  Name="@zone.Name" Cut="view.Cuts[zone.Name]" Out="@zone.Out" Device="zone.Device" More="@zone.More" Href="@Cards?.Href(zone.Place)" Subject="zone.Subject" IsEditing="View.IsEditing"
 		                  Part="@(zone.WholeOf is null ? zone.Rows.FirstOrDefault()?.Part : null)" Signs="@(zone.WholeOf is null ? null : SignsOf(zone, label, view.SignsOf(zone, KindOf(zone), picture)))" SignsAcross="@(zone.WholeOf is null ? 1 : ZoneSign.Across(KindOf(zone), zone.Rows.Length))" Rows="zone.Rows" PartAt="args => PartAt(zone, args)"
 		                  Pointed="@(block.Group is null ? null : _Pointed)" HasLabel="@(block.Group is null)"
-		                  IsSelected="@IsSelected(zone)" Grip="GripOf(view, zone, picture)" IsCurrent="zone.IsCurrent"
+		                  IsSelected="@IsSelected(zone)" Grip="GripOf(view, zone, picture)" IsCurrent="zone.IsCurrent" Light="zone.Light" ShowsControl="LinesOf(zone).Control" ShowsLight="LinesOf(zone).Light" OnPickLight="args => PickLightAsync(args, zone.Light)"
 		                  OnPick="args => PickAsync(args, zone)" OnOpen="() => Open(zone)" OnDown="down => ZoneDown(down.Args, zone, boxId, down.Part, label)" OnKey="args => ZoneKey(args, zone)"
 		                  Loose="@(IsLoose(block, label) ? _Loose : null)" Mark="@(IsLoose(block, label) ? LooseMarkOf(ZoneId(zone), loose) : null)" OnMenu="() => ZoneMenu(zone)"/>;
 
@@ -726,7 +882,7 @@
 
 	/// <summary>The label of a group.</summary>
 	private RenderFragment GroupLabel(ViewVm view, BlockVm block, PlacedLabel label, ImmutableArray<PictureGroupLabel.RowVm> rows, string boxId, LabelRect picture) =>
-		@<PictureGroupLabel Id="@($"pzl-{view.Picture.Id}")" Subject="@(new CardSubject.Group(Shown!.Alias, block.Group!))" GroupId="@block.Group" Group="@Shown.Group" Name="@block.Name" Rows="rows" Pointed="_Pointed" ZoneIds="@($"pz-{view.Picture.Id}-")" Placed="label" Picture="picture" IsEditing="View.IsEditing"
+		@<PictureGroupLabel Id="@($"pzl-{view.Picture.Id}")" Subject="@(new CardSubject.Group(Shown!.Alias, block.Group!))" GroupId="@block.Group" Group="@Shown.Group" Name="@block.Name" Rows="rows" Work="Work" Lights="LightsOf(block)" OnPickLight="pick => PickLightAsync(pick.Args, pick.Light)" Pointed="_Pointed" ZoneIds="@($"pz-{view.Picture.Id}-")" Placed="label" Picture="picture" IsEditing="View.IsEditing"
 		                    OnPick="pick => PickRowAsync(pick.Args, rows[pick.Row])" OnDown="down => LabelDown(down.Args, block, down.Row is { } row ? rows[row].Zone : null, boxId, label)" OnMenu="() => ZoneMenu(block.Zones[0])"/>;
 
 	// A group has the mark beside its zones.
@@ -902,6 +1058,7 @@
 		if (!_IsDisposed && width > 0.0 && height > 0.0 && _Size != (width, height))
 		{
 			_Size = (width, height);
+			FitUnplaced();
 			StateHasChanged();
 		}
 	}
@@ -1059,19 +1216,30 @@
 		view.Picture is { Width: > 0, Height: > 0 } picture ? (double)picture.Width / picture.Height : 4.0 / 3.0,
 		[..view.Blocks.Select(block => block is { Group: null, Zones: [var zone] } ? new PictureLabel
 		{
-			Zone = Drawn(zone), IsRouted = zone.IsRouted,
-			// The height as pz-label has it in pictures.css: lines of 13 pixels, and what is around them.
-			Width = Math.Max(PictureLabels.WidthFor(zone.Name), PictureLabels.WidthFor(zone.Out + zone.More)), Height = zone.Out.Length > 0 ? 28.0 : 15.0,
-		} : LabelOf(block, RowsOf(block)))], _Labels, held);
+			Zone = Drawn(zone), IsRouted = zone.IsUsed, Width = SizeOf(zone).Width, Height = SizeOf(zone).Height,
+		} : LabelOf(block, RowsOf(block), LightsOf(block)))], _Labels, held);
+
+	/// <summary>What the label of a zone needs. The height as pz-label has it in pictures.css: lines of 13 pixels, and what is around them.</summary>
+	private (double Width, double Height) SizeOf(ZoneVm zone)
+	{
+		var (width, height) = (0.0, 2.0);
+		var (control, light) = LinesOf(zone);
+		if (control)
+		{
+			(width, height) = (Math.Max(PictureLabels.WidthFor(zone.Name), PictureLabels.WidthFor(zone.Out + zone.More)), height + (zone.Out.Length > 0 ? 2.0 : 1.0) * PictureLabels.LineHeight);
+		}
+
+		return light ? (Math.Max(width, zone.Light!.Width), height + ZoneLight.Height) : (width, height);
+	}
 
 	/// <summary>What the label of a group needs with these lines.</summary>
-	private PictureLabel LabelOf(BlockVm block, ImmutableArray<PictureGroupLabel.RowVm> rows) => new()
+	private PictureLabel LabelOf(BlockVm block, ImmutableArray<PictureGroupLabel.RowVm> rows, ImmutableArray<ZoneLight> lights) => new()
 	{
-		Zone = Drawn(block.Zones[0]), Others = [..block.Zones.Skip(1).Select(Drawn)], IsRouted = block.Zones.Any(static zone => zone.IsRouted), HasSigns = true,
+		Zone = Drawn(block.Zones[0]), Others = [..block.Zones.Skip(1).Select(Drawn)], IsRouted = block.Zones.Any(static zone => zone.IsUsed), HasSigns = true,
 		Lines = rows.Length == block.Rows.Length || block.Zones.Length == 1 ? [] : [..block.Zones.Select(zone => rows.IndexOf(zone.Rows[0]))],
 		// The name is bold, and a symbol is before the text of each line.
-		Width = rows.Select(static row => PictureLabels.WidthFor(row.Out + row.More) + PictureLabels.SignWidth).Append(Math.Ceiling(PictureLabels.WidthFor(block.Name) * 1.05)).Max(),
-		Height = 15.0 + PictureLabels.LineHeight * rows.Length,
+		Width = rows.Select(static row => PictureLabels.WidthFor(row.Out + row.More) + PictureLabels.SignWidth).Append(Math.Ceiling(PictureLabels.WidthFor(block.Name) * 1.05)).Concat(lights.Select(static light => light.Width)).Max(),
+		Height = 15.0 + PictureLabels.LineHeight * rows.Length + ZoneLight.Height * lights.Length,
 	};
 
 	/// <summary>How many labels have no room, on all pictures together. Null if none is hidden.</summary>
@@ -1170,6 +1338,23 @@
 		return Task.CompletedTask;
 	}
 
+	/// <summary>A click on the lines of a light. One that the profile doesn't have leads nowhere: its zone has the button that adds it.</summary>
+	private Task PickLightAsync(MouseEventArgs args, ZoneLight? light) => View.IsEditing || light?.Place is not { } place ? Task.CompletedTask : FollowAsync(args, place);
+
+	private void RemoveLight(ZoneVm zone) => ChangeLinked(zone, static (document, alias, picture, id) => PictureLights.Set(document, alias, picture, id, null));
+
+	private async Task AddLightAsync(ZoneVm zone)
+	{
+		if (Shown is { } shown && zone.Zone.Light is { } light)
+		{
+			var id = ModeEdits.NewId(Work.Document, "vo");
+			Work.EndStep();
+			Work.Edit(document => PictureLights.Add(document, shown.Alias, light, Work.Kinds, id));
+			Work.EndStep();
+			await OnGo.InvokeAsync(PlaceOf(id));
+		}
+	}
+
 	/// <summary>A double click: to the name of the control.</summary>
 	private void Open(ZoneVm zone)
 	{
@@ -1201,11 +1386,9 @@
 			return;
 		}
 
-		// As large as in the prototype, and as wide as high on the picture.
-		const double width = 0.05;
-		var height = picture is { Width: > 0, Height: > 0 } ? Math.Min(1.0, width * picture.Width / picture.Height) : width;
 		var id = PictureEdits.NewZoneId(Work.Document, shown.Alias, picture.Id);
-		var zone = PictureEdits.Moved(new() { Id = id, Width = width, Height = height }, x - width / 2.0, y - height / 2.0);
+		var plain = NewZone(picture, id);
+		var zone = PictureEdits.Moved(plain, x - plain.Width / 2.0, y - plain.Height / 2.0);
 		Work.Edit(document => PictureEdits.AddZone(document, shown.Alias, picture.Id, id, zone));
 		View.Edit(true, new(picture.Id, id));
 		Assign(picture.Id, id);
@@ -1432,7 +1615,8 @@
 				: document);
 			return null;
 		});
-		_Picker.Open(page with { Items = [..PickerGroups.Whole(Work, alias, id => Work.Edit(document => LinkedZones.Assign(document, alias, pictureId, zoneId, id))), ..page.Items] }, "pic-edit");
+		_Picker.Open(page with { Items = [..PickerGroups.Whole(Work, alias, id => Work.Edit(document => LinkedZones.Assign(document, alias, pictureId, zoneId, id))), ..page.Items,
+			..PictureLights.Items(Work, alias, light => Work.Edit(document => PictureLights.Set(document, alias, pictureId, zoneId, light)))] }, "pic-edit");
 	}
 
 	/// <summary>A change of the zones of grouped inputs, as one step of undo.</summary>

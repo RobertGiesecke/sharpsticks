@@ -74,6 +74,53 @@ public static partial class ProfileExporter
 				: new UnsupportedButtonTargetDto { Description = Describe(target), Reason = NotWritten };
 		}
 
+		/// <returns>Null if it can't be stored. There is a note about it then, because nothing in the profile has its place.</returns>
+		private ValueOutputDto? ToValueOutput(OutputRules output)
+		{
+			if (KindOf(output.Of, CustomCategories.ValueOutput) is not { WriteShown: { } write } kind || Values(kind, output.Of) is not { } values)
+			{
+				return NotStored();
+			}
+
+			var id = UniqueId("o-" + Hash($"{kind.Schema.Type}|{values.ToJsonString()}"), _Ids);
+			var rules = ImmutableArray.CreateBuilder<OutputRuleDto>();
+			for (var index = 0; index < output.Conditions.Length; index++)
+			{
+				JsonNode? value;
+				try
+				{
+					value = write(output.Values[index], new(kind.Schema, this));
+				}
+				catch (Exception)
+				{
+					// As with its settings, this is the code of somebody else.
+					return NotStored();
+				}
+
+				var when = ToCondition(output.Conditions[index]);
+				rules.Add(new()
+				{
+					Id = UniqueId("w-" + Hash($"{id}|{JsonSerializer.Serialize(when, ProfileJsonContext.Default.OutputConditionDto)}"), _Ids),
+					When = when,
+					Value = value!,
+				});
+			}
+
+			return new() { Id = id, Type = kind.Schema.Type, Package = kind.Schema.Package, Values = values, Rules = rules.ToImmutable() };
+
+			ValueOutputDto? NotStored()
+			{
+				_OwnNotes.Add(new() { Code = "output.not-exported", Text = $"what the output '{Describe(output.Of)}' shows" });
+				return null;
+			}
+		}
+
+		private OutputConditionDto ToCondition(OutputCondition condition) => condition switch
+		{
+			IButtonSource button => new InputConditionDto { Source = Source(button) },
+			Layer layer => new LayerConditionDto { Layer = LayerId(layer) },
+		};
+
 		/// <summary>A step that presses or releases a target of any kind. Those of the library have steps of their own.</summary>
 		private MacroActionDto OutputStep(Macros.TargetAction step) => Target(step.Target) switch
 		{
@@ -166,6 +213,39 @@ public static partial class ProfileExporter
 		string ICustomValueTarget.OutputDevice(uint deviceId) => Output(deviceId);
 		string ICustomValueTarget.Layer(string name) => LayerId(name);
 
+		/// <summary>
+		/// A profile has no settings of a connection, so it gets the default of the PC. What the code says otherwise is only named, without the values:
+		/// one of them can be a secret.
+		/// </summary>
+		string? ICustomValueTarget.Connection(Connection connection)
+		{
+			if (KindOf(connection, CustomCategories.Connection) is not { } kind)
+			{
+				return null;
+			}
+
+			var writer = new CustomWriter(kind.Schema, this);
+			string[] names;
+			try
+			{
+				kind.Write!(connection, writer);
+				names = [..writer.Values.Select(value => kind.Schema.Find(value.Key)?.Label ?? value.Key)];
+			}
+			catch (Exception)
+			{
+				// The properties are the user's code and can throw anything.
+				names = ["its settings"];
+			}
+
+			var note = new OriginNoteDto { Code = "connection.not-exported", Text = $"what the connection '{kind.Schema.Label ?? kind.Schema.Type}' has: {string.Join(", ", names)}" };
+			if (names.Length > 0 && !_OwnNotes.Contains(note))
+			{
+				_OwnNotes.Add(note);
+			}
+
+			return null;
+		}
+
 		string ICustomValueTarget.OutputDeviceById(string id)
 		{
 			foreach (var deviceId in DeclaredOutputDevices.Ids.Concat(source.ConnectedOutputs.OrEmpty().Select(static device => device.DeviceId)))
@@ -234,6 +314,7 @@ public static partial class ProfileExporter
 			public string OutputDevice(uint deviceId) => string.Empty;
 			public string OutputDeviceById(string id) => string.Empty;
 			public string Layer(string name) => string.Empty;
+			public string? Connection(Connection connection) => null;
 		}
 	}
 }

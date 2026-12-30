@@ -9,6 +9,10 @@
 		<PictureGroupRow @key="(row.Zone, row.Part.Key)" Id="@($"{Id}-{row.Zone}-{row.Part.Key}")" Row="row" Out="@use" More="@more" Tip="@(IsEditing ? PictureLabels.DragTip(Placed.Rect.Width - PictureLabels.SignWidth, row.Out + row.More) : null)" Group="@Group" Href="@(row.Place is { } place ? Cards?.Href(place) : null)" IsEditing="IsEditing" Pointed="Pointed" ZoneId="@(ZoneIds + row.Zone)"
 		                 OnPick="args => OnPick.InvokeAsync((args, at))" OnDown="args => OnDown.InvokeAsync((args, at))"/>
 	}
+	@foreach (var light in Lights)
+	{
+		<PictureLightLines @key="light.Name" Work="Work" Light="light" IsEditing="IsEditing" OnPick="args => OnPickLight.InvokeAsync((args, light))"/>
+	}
 </div>
 
 @code {
@@ -51,6 +55,13 @@
 	/// <summary>The group, for the card of its name.</summary>
 	[Parameter] public CardSubject? Subject { get; set; }
 	[Parameter] public ImmutableArray<RowVm> Rows { get; set; } = [];
+	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+
+	/// <summary>The lights of its zones, below the parts.</summary>
+	[Parameter] public ImmutableArray<ZoneLight> Lights { get; set; } = [];
+
+	/// <summary>The lines of a light were clicked.</summary>
+	[Parameter] public EventCallback<(MouseEventArgs Args, ZoneLight Light)> OnPickLight { get; set; }
 	[Parameter] public PlacedLabel Placed { get; set; }
 
 	/// <summary>Where the picture is, from which the place of the label counts.</summary>

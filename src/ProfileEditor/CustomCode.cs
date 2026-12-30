@@ -24,6 +24,9 @@ public sealed class CustomCode(HostConnection host, Workspace work, Func<Task> f
 	/// <summary>The packages that the types come from.</summary>
 	public ExtensionList Extensions { get; } = new(host, work, flush);
 
+	/// <summary>The settings that several parts of an extension share.</summary>
+	public PcConnections Connections { get; } = new(host, work);
+
 	/// <summary>The programs on this PC that can open the code. Empty if it can't be opened from here.</summary>
 	public ImmutableArray<CodeProgram> Programs { get; private set; } = [];
 
@@ -75,6 +78,7 @@ public sealed class CustomCode(HostConnection host, Workspace work, Func<Task> f
 			// Other code can refuse other values.
 			_Checked = null;
 			CheckSoon();
+			await Connections.LoadAsync();
 			await Extensions.LoadAsync();
 		}
 	}

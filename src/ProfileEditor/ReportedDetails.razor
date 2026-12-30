@@ -1,0 +1,94 @@
+@* Something that an extension reports, selected in the Inputs tab: what it is now, everything it can be, and what the profile has of that. *@
+<div class="axis-details" id="reported-details" data-control="@Thing.Origin" data-about="@Thing.Name">
+	<div class="axis-head"><span class="axis-title nm">@Thing.Name</span></div>
+	<div class="axis-rest"><span class="d">From</span><span class="nm computed-type"><CardText Of="new CardSubject.PackageOf(Thing.Package)">@($"{Thing.Group}, {Thing.Package}")</CardText></span></div>
+	<div class="axis-rest"><span class="d">Now</span><span class="computed-type"><ReportedState Id="reported-state" Thing="Thing"/></span></div>
+	@if (Thing.Values is [{ Offer.Description: { Length: > 0 } only }])
+	{
+		<p class="d note" id="reported-about">@only</p>
+	}
+	@if (Thing.Values is [{ IsNumber: true } or { Entry.ValueName: null or "" }])
+	{
+		var single = Thing.Values[0];
+		var added = ReportedThings.LinesOf(Work, single);
+		if (added.Count == 0)
+		{
+			<div class="reported-one"><span class="d">Not in this profile</span>@AddButton(single, true)</div>
+		}
+		else
+		{
+			@foreach (var line in added)
+			{
+				<div class="reported-one" @key="line.Origin"><span>In this profile as <ControlLink End="line.End" Class="q"/>@if (line.Uses.IsEmpty)
+					{
+						<text>, not used yet</text>
+					}
+					else
+					{
+						<text>, used by </text><ControlLink End="line.UseEnd" Text="@line.Use"/>
+					}</span></div>
+			}
+		}
+	}
+	else
+	{
+		<span class="d small">Can be</span>
+		var isFirst = true;
+		@foreach (var value in Thing.Values)
+		{
+			var lines = ReportedThings.LinesOf(Work, value);
+			<div class="reported-value" @key="value.Key" data-value="@value.Name">
+				<span class="reported-dot">@if (!value.IsNumber)
+					{
+						<ReportedMark Thing="Thing" Value="value"/>
+					}</span>
+				<span class="nm">@value.Name</span>
+				@if (lines.Count == 0)
+				{
+					@AddButton(value, isFirst)
+				}
+				else
+				{
+					<span class="reported-links">@foreach (var line in lines)
+						{
+							<ControlLink @key="line.Origin" End="line.End" Class="q"/>
+						}</span>
+				}
+				@if (Thing.Values.Length > 1 && value.Offer.Description is { Length: > 0 } about)
+				{
+					<span class="d small reported-note">@about</span>
+				}
+				@foreach (var line in lines)
+				{
+					<span class="small reported-note" @key="@($"use {line.Origin}")">@if (line.Uses.IsEmpty)
+						{
+							<span class="d">Not used yet</span>
+						}
+						else
+						{
+							<span class="d">Used by </span><ControlLink End="line.UseEnd" Text="@line.Use"/>
+						}</span>
+				}
+			</div>
+			isFirst = false;
+		}
+	}
+</div>
+
+@code {
+	/// <summary>The id of the first thing to do here, for Enter in the list.</summary>
+	public const string First = "reported-add";
+
+	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+	[Parameter, EditorRequired] public ReportedThing Thing { get; set; } = null!;
+
+	private RenderFragment AddButton(ReportedValue value, bool isFirst) =>
+		@<button class="q" id="@(isFirst ? First : null)" data-action="@($"Add “{value.Offer.Text}” to the profile")" title="@(value.IsNumber ? "Adds it as an axis that routes and curves can read." : "Adds it as a state that modes, routes and rules can use.")" @onclick="() => Add(value)">Add</button>;
+
+	// The list stays where it is: whoever adds one state often wants the next one too.
+	private void Add(ReportedValue value)
+	{
+		Work.EndStep();
+		Work.Edit(document => ComputedInputs.New(document, value.Offer, string.Empty).Apply(document));
+	}
+}

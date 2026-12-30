@@ -25,7 +25,7 @@ public static class PickerSteps
 				Other("Go to the next of several modes", "each time the step runs", () => Cycle(work, [], done)),
 				Other("Move the mouse", "by a distance", () => MouseBy(null, done)),
 				Other("Move the mouse to a place", "on the screen", () => MouseTo(null, done)),
-				..PickerCustom.Items(work, CustomCategories.MacroAction, schema => Finish(done, [PickerCustom.NewAction(schema)], null)),
+				..PickerCustom.Items(work, CustomCategories.MacroAction, offer => Finish(done, [PickerCustom.NewAction(work.Document, offer)], null)),
 			]);
 	}
 

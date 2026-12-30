@@ -28,6 +28,15 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		? _OutsideSignal ??= new(_ConditionChanged ??= new(false))
 		: null;
 
+	/// <summary>What the sources and outputs have opened together. Closed after all of them.</summary>
+	private readonly OpenConnections _Connections = new();
+
+	/// <summary>Not in a preview, for the same reason as <see cref="OutsideSignal"/>.</summary>
+	TClient? IRuntimeContext.Open<TClient>(Connection<TClient> connection) where TClient : class =>
+		_OpensOutsideSources ? _Connections.Open(connection) : null;
+
+	TClient IButtonSinkContext.Open<TClient>(Connection<TClient> connection) => _Connections.Open(connection);
+
 	/// <summary>Remembers it for the end at once, before anything else can fail.</summary>
 	private IOutsideRuntimeSource? TakeOutside(object runtimeSource)
 	{
@@ -106,6 +115,8 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 			reporters.AddRange(outputs.Reporters);
 		}
 
+		reporters.AddRange(_Connections.Reporters);
+
 		return reporters.ToImmutable();
 	}
 
@@ -128,9 +139,11 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 			foreach (var (part, reporter) in _ProblemReporters)
 			{
 				string? text;
+				var isFault = true;
 				try
 				{
 					text = reporter.Problem;
+					isFault = reporter.IsFault;
 				}
 				// It is somebody else's code, and what is wrong with it is just what the user wants to know.
 				catch (Exception exception)
@@ -138,9 +151,10 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 					text = exception.Message;
 				}
 
-				if (!string.IsNullOrWhiteSpace(text))
+				// A connection without a text works, and the editor says so.
+				if (!string.IsNullOrWhiteSpace(text) || part is Connection)
 				{
-					problems.Add(new(part, text));
+					problems.Add(new(part, text ?? string.Empty, isFault));
 				}
 			}
 		}

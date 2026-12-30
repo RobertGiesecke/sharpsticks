@@ -60,6 +60,14 @@ public sealed class EditorSavingTests : IDisposable
 			return true;
 		}
 
+		public List<OutputTest?> Tested { get; } = [];
+
+		public bool Test(string profileId, OutputTest? test)
+		{
+			Tested.Add(test);
+			return Running == profileId;
+		}
+
 		public ProfileApplied ApplyIfRunning(string profileId) =>
 			Running != profileId ? ProfileApplied.NotRunning : TakesOver ? ProfileApplied.TakenOver : ProfileApplied.Restarted;
 		public void Run(string profileId) => Set(profileId);
@@ -315,6 +323,25 @@ public sealed class EditorSavingTests : IDisposable
 
 	private static string Tune(int revision, string curve, string values) =>
 		$$"""{ "type": "curve.tune", "id": 5, "profile": "test", "revision": {{revision}}, "curve": "{{curve}}", "values": {{values}} }""";
+
+	[Fact]
+	public void OutputTest_ReachesTheRunningProfile_AndStoresNothing()
+	{
+		const string held = """{ "type": "output.test", "id": 5, "profile": "test", "test": { "output": { "id": "a", "type": "contoso.light", "values": { "light": 3 } }, "value": { "red": "full" } } }""";
+		var page = NewPage();
+		Assert.Contains("profile.stopped", page.Refuse(held));
+		Assert.Empty(_Runner.Tested);
+
+		_Runner.Run("test");
+		Assert.Null(page.Refuse(held));
+		Assert.Null(page.Refuse("""{ "type": "output.test", "id": 6, "profile": "test" }"""));
+		Assert.Contains("request.invalid", page.Refuse("""{ "type": "output.test", "id": 7, "profile": "test", "test": { "value": 1 } }"""));
+
+		Assert.Equal(2, _Runner.Tested.Count);
+		Assert.Equal((3, "full"), ((int)_Runner.Tested[0]!.Output.Values["light"]!, (string)_Runner.Tested[0]!.Value["red"]!));
+		Assert.Null(_Runner.Tested[1]);
+		Assert.False(HasDraft);
+	}
 
 	[Fact]
 	public void Tune_ReachesTheRunningProfile_AndStoresNothing()

@@ -17,6 +17,9 @@ public sealed record TelemetryWatch
 	/// <summary>Also every axis and button of the profile's devices, whether a route uses it or not.</summary>
 	public bool Controls { get; init; }
 
+	/// <summary>Also everything that these extensions offer, whether the profile uses it or not. The ids of their packages.</summary>
+	public ImmutableArray<string> Extensions { get; init; } = [];
+
 	/// <summary>The revision of the profile that runs. The profile only repeats it.</summary>
 	public int Revision { get; init; }
 
@@ -57,11 +60,28 @@ public sealed record TelemetryWatch
 			}
 
 			json.WriteBoolean("controls", Controls);
+			if (!Extensions.IsEmpty)
+			{
+				json.WriteStartArray("extensions");
+				foreach (var extension in Extensions)
+				{
+					json.WriteStringValue(extension);
+				}
+
+				json.WriteEndArray();
+			}
+
 			json.WriteEndObject();
 		}
 
 		return Encoding.UTF8.GetString(buffer.WrittenSpan);
 	}
+
+	/// <summary>The extensions that a question names. Empty for one without any.</summary>
+	internal static ImmutableArray<string> ReadExtensions(JsonElement question) =>
+		question.TryGetProperty("extensions", out var extensions) && extensions.ValueKind == JsonValueKind.Array
+			? [..extensions.EnumerateArray().Where(static extension => extension.ValueKind == JsonValueKind.String).Select(static extension => extension.GetString()!).Distinct(ProfileIds.Comparer)]
+			: [];
 
 	/// <summary>Null for every other line.</summary>
 	public static TelemetryWatch? FromLine(string line)
@@ -87,6 +107,7 @@ public sealed record TelemetryWatch
 					Profile = profile.GetString()!,
 					Branch = root.TryGetProperty("branch", out var branch) && branch.ValueKind == JsonValueKind.String ? branch.GetString() : null,
 					Controls = root.TryGetProperty("controls", out var controls) && controls.ValueKind == JsonValueKind.True,
+					Extensions = ReadExtensions(root),
 				}
 				: null;
 		}

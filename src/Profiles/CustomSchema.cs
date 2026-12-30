@@ -24,6 +24,16 @@ public static class CustomCategories
 	/// </summary>
 	public const string Output = "output";
 
+	/// <summary>
+	/// An <see cref="OutputTarget{T}"/>, stored as <see cref="ValueOutputDto"/>. <see cref="CustomSchema.Shown"/> says what it shows.
+	/// </summary>
+	public const string ValueOutput = "valueOutput";
+
+	/// <summary>
+	/// A <see cref="Connection{TClient}"/>. Its settings aren't in a profile but in <see cref="ConnectionFile"/>, and a profile only has the name.
+	/// </summary>
+	public const string Connection = "connection";
+
 	//TODO: IButtonModifier, once button routes have a modifier and it can ask the runtime to be called again
 	// without a change of input.
 }
@@ -91,6 +101,23 @@ public static class CustomValueKinds
 
 	/// <summary>A <see cref="ButtonTargetDto"/>: a button, key or scroll step to press.</summary>
 	public const string ButtonTarget = "buttonTarget";
+
+	/// <summary>
+	/// The name of a connection of this PC. It is only stored if the profile doesn't use the default. See <see cref="CustomSettingSchema.Connection"/>.
+	/// </summary>
+	public const string Connection = "connection";
+
+	/// <summary>An object with <see cref="CustomSettingSchema.Parts"/>.</summary>
+	public const string Parts = "parts";
+}
+
+/// <summary>What <see cref="CustomSchema.Preview"/> is. A newer library can have more of them.</summary>
+public static class CustomPreviews
+{
+	public const string Text = "text";
+
+	/// <summary><c>#RRGGBB</c>.</summary>
+	public const string Color = "color";
 }
 
 /// <summary>What a property with <see cref="InputDeviceAttribute"/> or <see cref="OutputDeviceAttribute"/> has in the code.</summary>
@@ -141,6 +168,24 @@ public sealed record CustomSchema
 
 	public required ImmutableArray<CustomSettingSchema> Properties { get; init; }
 
+	/// <summary>What it shows, only for <see cref="CustomCategories.ValueOutput"/>.</summary>
+	public CustomSettingSchema? Shown { get; init; }
+
+	/// <summary>How the settings look together: one of <see cref="CustomPreviews"/>, from <see cref="PreviewAttribute"/>.</summary>
+	public string? Preview { get; init; }
+
+	/// <summary>
+	/// By <see cref="PreviewKeys.Of"/>. Only the program with the code can work them out, so they are missing in a package that was never built
+	/// into one.
+	/// </summary>
+	public ImmutableSortedDictionary<string, string>? Previews { get; init; }
+
+	/// <summary>
+	/// From <see cref="OfferedEntriesAttribute"/>. Only the program with the code can work them out, as with <see cref="Previews"/>. For
+	/// <see cref="OfferEachValueAttribute"/>, see <see cref="CustomSettingSchema.OffersEach"/>.
+	/// </summary>
+	public ImmutableArray<CustomEntry> Entries { get; init; } = [];
+
 	public CustomSettingSchema? Find(string name)
 	{
 		foreach (var property in Properties.OrEmpty())
@@ -175,6 +220,25 @@ public sealed record CustomSchema
 			writer.WriteBoolean("choosesOnly", true);
 		}
 
+		WriteOptional(writer, "preview", Preview);
+		WritePreviews(writer, Previews);
+		if (!Entries.IsDefaultOrEmpty)
+		{
+			writer.WriteStartArray("entries");
+			foreach (var entry in Entries)
+			{
+				entry.Write(writer);
+			}
+
+			writer.WriteEndArray();
+		}
+
+		if (Shown is not null)
+		{
+			writer.WritePropertyName("shown");
+			Shown.Write(writer);
+		}
+
 		writer.WriteStartArray("properties");
 		foreach (var property in Properties.OrEmpty())
 		{
@@ -202,6 +266,10 @@ public sealed record CustomSchema
 				Centered = json.TryGetProperty("centered", out var centered) && centered.GetBoolean(),
 				Code = Text(json, "code"),
 				ChoosesOnly = json.TryGetProperty("choosesOnly", out var choosesOnly) && choosesOnly.GetBoolean(),
+				Preview = Text(json, "preview"),
+				Previews = ReadPreviews(json),
+				Entries = json.TryGetProperty("entries", out var entries) ? [..entries.EnumerateArray().Select(CustomEntry.Read)] : [],
+				Shown = json.TryGetProperty("shown", out var shown) ? CustomSettingSchema.Read(shown) : null,
 				Properties = [..json.GetProperty("properties").EnumerateArray().Select(CustomSettingSchema.Read)],
 			};
 		}
@@ -210,6 +278,26 @@ public sealed record CustomSchema
 			throw new JsonException("This is not the description of a custom type.", exception);
 		}
 	}
+
+	internal static void WritePreviews(Utf8JsonWriter writer, ImmutableSortedDictionary<string, string>? previews)
+	{
+		if (previews is not { IsEmpty: false })
+		{
+			return;
+		}
+
+		writer.WriteStartObject("previews");
+		foreach (var (key, preview) in previews)
+		{
+			writer.WriteString(key, preview);
+		}
+
+		writer.WriteEndObject();
+	}
+
+	internal static ImmutableSortedDictionary<string, string>? ReadPreviews(JsonElement json) => json.TryGetProperty("previews", out var previews)
+		? previews.EnumerateObject().ToImmutableSortedDictionary(static entry => entry.Name, static entry => entry.Value.GetString() ?? string.Empty, StringComparer.Ordinal)
+		: null;
 
 	internal static void WriteOptional(Utf8JsonWriter writer, string name, string? value)
 	{
@@ -245,6 +333,15 @@ public sealed record CustomSettingSchema
 
 	/// <summary>From <see cref="AdvancedSettingAttribute"/>. Not written if it isn't, so an older package has none.</summary>
 	public bool Advanced { get; init; }
+
+	/// <summary>From <see cref="OfferEachValueAttribute"/>: each of <see cref="Options"/> is offered by itself.</summary>
+	public bool OffersEach { get; init; }
+
+	/// <summary>From <see cref="SecretAttribute"/>. Only for a setting of a connection.</summary>
+	public bool Secret { get; init; }
+
+	/// <summary>The <see cref="CustomSchema.Type"/> of the connection, only for <see cref="CustomValueKinds.Connection"/>.</summary>
+	public string? Connection { get; init; }
 
 	/// <summary>
 	/// The value it has when it is left out, as JSON, so <c>"null"</c> means null. Null itself means
@@ -284,6 +381,15 @@ public sealed record CustomSettingSchema
 	/// </summary>
 	public string? Holds { get; init; }
 
+	/// <summary>What the value is made of, only for <see cref="CustomValueKinds.Parts"/>.</summary>
+	public ImmutableArray<CustomSettingSchema> Parts { get; init; } = [];
+
+	/// <inheritdoc cref="CustomSchema.Preview"/>
+	public string? Preview { get; init; }
+
+	/// <inheritdoc cref="CustomSchema.Previews"/>
+	public ImmutableSortedDictionary<string, string>? Previews { get; init; }
+
 	/// <inheritdoc cref="CustomSchema.Label"/>
 	public string? Label { get; init; }
 
@@ -300,6 +406,9 @@ public sealed record CustomSettingSchema
 		WriteFlag("list", List);
 		WriteFlag("integer", Integer);
 		WriteFlag("advanced", Advanced);
+		WriteFlag("offersEach", OffersEach);
+		WriteFlag("secret", Secret);
+		CustomSchema.WriteOptional(writer, "connection", Connection);
 		if (DefaultJson is not null)
 		{
 			writer.WritePropertyName("default");
@@ -322,6 +431,19 @@ public sealed record CustomSettingSchema
 
 		CustomSchema.WriteOptional(writer, "device", Device);
 		CustomSchema.WriteOptional(writer, "holds", Holds);
+		if (!Parts.IsDefaultOrEmpty)
+		{
+			writer.WriteStartArray("parts");
+			foreach (var part in Parts)
+			{
+				part.Write(writer);
+			}
+
+			writer.WriteEndArray();
+		}
+
+		CustomSchema.WriteOptional(writer, "preview", Preview);
+		CustomSchema.WritePreviews(writer, Previews);
 		CustomSchema.WriteOptional(writer, "label", Label);
 		CustomSchema.WriteOptional(writer, "description", Description);
 		writer.WriteEndObject();
@@ -371,6 +493,9 @@ public sealed record CustomSettingSchema
 			List = Flag("list"),
 			Integer = Flag("integer"),
 			Advanced = Flag("advanced"),
+			OffersEach = Flag("offersEach"),
+			Secret = Flag("secret"),
+			Connection = CustomSchema.Text(json, "connection"),
 			DefaultJson = json.TryGetProperty("default", out var defaultValue) ? defaultValue.GetRawText() : null,
 			Min = Number("min"),
 			MinExclusive = Number("minExclusive"),
@@ -384,6 +509,9 @@ public sealed record CustomSettingSchema
 			MouseMode = Enum.TryParse<MouseAxisMode>(CustomSchema.Text(json, "mouseMode"), ignoreCase: true, out var mode) ? mode : null,
 			Device = CustomSchema.Text(json, "device"),
 			Holds = CustomSchema.Text(json, "holds"),
+			Parts = json.TryGetProperty("parts", out var parts) ? [..parts.EnumerateArray().Select(Read)] : [],
+			Preview = CustomSchema.Text(json, "preview"),
+			Previews = CustomSchema.ReadPreviews(json),
 			Label = CustomSchema.Text(json, "label"),
 			Description = CustomSchema.Text(json, "description"),
 		};

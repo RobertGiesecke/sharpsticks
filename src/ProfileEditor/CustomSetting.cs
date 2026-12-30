@@ -17,7 +17,7 @@ internal sealed record CustomSetting(string Label, CustomSettingSchema Schema, S
 	/// <returns>Null if the path is about something else, or if the type isn't known.</returns>
 	public static CustomSetting? Of(ProfileDocument document, ImmutableArray<string> path, CustomKinds? kinds)
 	{
-		var values = path is ["computed", _, "settings", _, ..] ? 2 : path[0] is "routes" or "curves" ? path.IndexOf("values") : -1;
+		var values = path is ["computed", _, "settings", _, ..] ? 2 : path[0] is "routes" or "curves" or ValueOutputEdits.Part ? path.IndexOf("values") : -1;
 		if (values < 2 || values + 1 >= path.Length || SettingFields.At(document, path[..values]) is not ICustomDto custom)
 		{
 			return null;

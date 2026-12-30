@@ -67,6 +67,9 @@ public sealed record SearchItem(SearchGroup Group, string Title, string Detail =
 	/// <summary>It is about what is selected and shown, so it comes before the others.</summary>
 	public bool IsHere { get; init; }
 
+	/// <summary>What an action is about, such as the name of an extension. Whoever types that most likely wants this.</summary>
+	public string? About { get; init; }
+
 	/// <summary>Why it can't be done now. Null if it can.</summary>
 	public string? Disabled { get; init; }
 
@@ -102,6 +105,17 @@ public static class SearchItems
 		var items = new List<SearchItem>();
 		AddControls(ControlsModel.Inputs(work), EditorTab.Inputs, SearchGroup.Inputs);
 		AddControls(ControlsModel.Outputs(work), EditorTab.Outputs, SearchGroup.Outputs);
+		foreach (var (group, name, _) in ReportedThings.Names(work))
+		{
+			foreach (var thing in ReportedThings.Of(work, group))
+			{
+				items.Add(new(SearchGroup.Inputs, thing.Name, $"{name}, {thing.Group}")
+				{
+					Words = [..thing.Values.Where(static value => !value.IsNumber).Select(static value => value.Offer.Text)],
+					Place = here with { Tab = EditorTab.Inputs, Group = group, Origin = thing.Origin },
+				});
+			}
+		}
 
 		foreach (var route in document.Routes.OrEmpty())
 		{
@@ -268,7 +282,7 @@ public static class SearchItems
 			}
 			else if (hits is not null)
 			{
-				found.Add((new(item, hits), Score(item.Title, hits)));
+				found.Add((new(item, hits), IsAbout(item, query) ? -1 : Score(item.Title, hits)));
 			}
 			else if (item.Also is { } also && ControlsFilter.Match(also, query) is { } others)
 			{
@@ -301,6 +315,10 @@ public static class SearchItems
 
 	// The score of what has it inside: after what is called like that, before what only says it somewhere, such as the actions on a step.
 	private const int IsInside = 4;
+
+	/// <summary>At least the first word of the name is typed. Before that it could be anything.</summary>
+	private static bool IsAbout(SearchItem item, string query) => item.About is { } about && about.StartsWith(query, StringComparison.OrdinalIgnoreCase)
+		&& query.Length >= (about.IndexOf(' ') is > 0 and var word ? word : about.Length);
 
 	private static int? BestOf(ImmutableArray<string> words, string query)
 	{

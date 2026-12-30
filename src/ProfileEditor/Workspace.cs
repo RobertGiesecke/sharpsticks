@@ -141,6 +141,17 @@ public sealed class Workspace
 
 	public CustomKinds Kinds => Custom?.Kinds ?? CustomKinds.Empty;
 
+	/// <summary>Those of this PC, without what is secret. Null until the app has answered.</summary>
+	public StoredConnections? Connections { get; private set; }
+
+	/// <summary>A profile can name one that isn't there, or one that lacks something.</summary>
+	public void SetConnections(StoredConnections connections)
+	{
+		Connections = connections;
+		Check();
+		Changed?.Invoke();
+	}
+
 	/// <summary>Asks the host about custom code. Null in a page without a host.</summary>
 	public CustomCode? Code { get; set; }
 
@@ -740,7 +751,7 @@ public sealed class Workspace
 	{
 		try
 		{
-			var problems = WithoutPending(ProfileValidator.Validate(SharedDevices.Load(document), Kinds, KnowsWindowInFront));
+			var problems = WithoutPending(ProfileValidator.Validate(SharedDevices.Load(document) with { Connections = Connections }, Kinds, KnowsWindowInFront));
 
 			// How the profile starts is not in the document here (Activation).
 			return FocusWarnings.OfStart(Activation, KnowsWindowInFront) is { } pause ? problems.Insert(0, pause) : problems;

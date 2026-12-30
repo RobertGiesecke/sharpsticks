@@ -49,6 +49,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice> : IHandoverRunt
 			}
 		}
 
+		old.ReleaseValuesFor(this);
 		old._ExtensionOutputs?.HandOver();
 		_ExtensionOutputs?.Write();
 
@@ -62,6 +63,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice> : IHandoverRunt
 
 	public void ReleaseHeldInputs()
 	{
+		EndTest(isLast: false);
 		_ExtensionOutputs?.ReleaseAll();
 		_HeldInputs?.ReleaseAll();
 	}

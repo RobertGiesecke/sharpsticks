@@ -12,7 +12,11 @@ namespace SharpSticks.Tests.EditorPages;
 internal sealed class LiveRun : IProfileTelemetry
 {
 	/// <summary>What a page has asked for.</summary>
-	public sealed record Question(string ProfileId, ImmutableArray<string> Routes, bool Controls);
+	public sealed record Question(string ProfileId, ImmutableArray<string> Routes, bool Controls)
+	{
+		/// <summary>The extensions whose lists are on screen.</summary>
+		public ImmutableArray<string> Extensions { get; init; } = [];
+	}
 
 	private const int Middle = 1000;
 
@@ -51,6 +55,9 @@ internal sealed class LiveRun : IProfileTelemetry
 	/// <summary>What keeps parts of the profile from working. Null: no part of it can say that.</summary>
 	public ImmutableArray<(SetupPartKind Kind, string Key, string Text)>? Problems { get; private set; }
 
+	/// <summary>Texts that nobody has to do anything about.</summary>
+	public HashSet<string> NoFaults { get; } = [];
+
 	/// <summary>They are others now.</summary>
 	public void Say(params (SetupPartKind Kind, string Key, string Text)[] problems)
 	{
@@ -72,7 +79,7 @@ internal sealed class LiveRun : IProfileTelemetry
 			_Writer.BeginProblems(layout);
 			foreach (var (kind, key, text) in problems)
 			{
-				_Writer.AddProblem(kind, key, text);
+				_Writer.AddProblem(kind, key, text, !NoFaults.Contains(text));
 			}
 
 			_Send!(_Writer.Written);
@@ -211,9 +218,9 @@ internal sealed class LiveRun : IProfileTelemetry
 	private readonly List<Action> _Unasked = [];
 	private bool _IsStarting;
 
-	public void Subscribe(object receiver, string profileId, ImmutableArray<string> routes, int maxHz, Action<string> send, TelemetrySink sendLive, bool controls = false)
+	public void Subscribe(object receiver, string profileId, ImmutableArray<string> routes, int maxHz, Action<string> send, TelemetrySink sendLive, bool controls = false, ImmutableArray<string> extensions = default)
 	{
-		Asked.Add(new(profileId, routes, controls));
+		Asked.Add(new(profileId, routes, controls) { Extensions = extensions.IsDefault ? [] : extensions });
 		(_Tell, _Send) = (send, sendLive);
 		SendAll();
 	}
@@ -228,6 +235,7 @@ internal sealed class LiveRun : IProfileTelemetry
 		}
 
 		var (id, routes, controls) = Asked[^1];
+		var extensions = Asked[^1].Extensions;
 		var profile = _Host.Stored(id);
 		_Before = _Layout is { Devices.IsEmpty: false } ? _Layout : _Before;
 		var layout = _Layout = new()
@@ -235,6 +243,7 @@ internal sealed class LiveRun : IProfileTelemetry
 			Number = ++_Number, Profile = id, Revision = _Host.Store.Revision(id), IsWatch = IsWatch, HasProblems = Problems is not null, Modes = [..profile.Layers!.Value.Select(static mode => mode.Id)],
 			Routes = [..routes.Select(id => profile.Routes!.Value.Single(route => route.Id == id)).Select(route => new LiveRoute(route.Id, false, [..PartsOf(route), ..StepsOf(profile, route)]))],
 			MouseAxes = controls ? MouseAxes : [],
+			Offers = extensions.IsEmpty ? [] : [..Offers.Select(static offers => new LiveOffers(offers.Type, offers.Package, offers.Values.Length))],
 			Computed = !controls ? [] : [..(profile.Computed ?? ImmutableSortedDictionary<string, ComputedSourceDto>.Empty).Keys.Select(source => new LiveComputed(source, ComputedAxes.Contains(source)))],
 			Devices = !controls ? [] :
 			[
@@ -246,6 +255,7 @@ internal sealed class LiveRun : IProfileTelemetry
 		_Writer.WriteLayout(layout);
 		_Send!(_Writer.Written);
 		SendProblems();
+		SendOffers();
 		SendRoutes(true, [..routes]);
 		if (controls)
 		{
@@ -255,6 +265,33 @@ internal sealed class LiveRun : IProfileTelemetry
 			_IsStarting = false;
 			SendControls(true, [..Enumerable.Range(0, layout.Entries.Length)]);
 		}
+	}
+
+	/// <summary>What the types of extensions say that offer something. Empty: what runs hasn't got them.</summary>
+	public (string Type, string Package, OfferedState[] Values)[] Offers { get; set; } = [];
+
+	/// <summary>The number of everything that is one.</summary>
+	public double OfferedNumber { get; set; }
+
+	/// <summary>Why something has no data.</summary>
+	public (string Text, bool IsFault) WhyNoOffer { get; set; } = ("The game isn’t running.", false);
+
+	/// <summary>Sends them again after a change.</summary>
+	public void SendOffers()
+	{
+		if (_Layout is not { Offers.IsEmpty: false } layout)
+		{
+			return;
+		}
+
+		_Writer.BeginOffers(layout);
+		foreach (var state in Offers.SelectMany(static offers => offers.Values))
+		{
+			_Writer.AddOffer(state, state is OfferedState.Number or OfferedState.Share ? OfferedNumber : 0.0, state == OfferedState.NoData ? 1 : 0);
+		}
+
+		_Writer.EndOffers([WhyNoOffer]);
+		_Send!(_Writer.Written);
 	}
 
 	private static ImmutableArray<string> PartsOf(RouteDto route) => route switch

@@ -24,6 +24,7 @@ internal static class ChangedFields
 
 		IEnumerable<string> Fields(ImmutableArray<string> path) => path switch
 		{
+			[ValueOutputEdits.Part, var id, "values", var setting, ..] => [CustomText.FieldId($"{ValueOutputEdits.Path(document, id)}.values.{setting}")],
 			["computed", var id, "settings", var setting, ..] => [CustomText.FieldId($"{ComputedInputs.Path(id)}.settings.{setting}")],
 			["routes", _, "zones", var zone, "target", "values", var setting, ..] when shown is ZonesRouteDto zones =>
 				[CustomText.FieldId(string.Create(CultureInfo.InvariantCulture, $"routes[{index}].zones[{zones.Zones.ToList().FindIndex(other => other.Id == zone)}].target.values.{setting}"))],

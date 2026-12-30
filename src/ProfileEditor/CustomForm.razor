@@ -14,6 +14,10 @@
 @{
 	var stored = CustomValueJson.ToElement(Values);
 	var advanced = schema.Properties.OrEmpty().Where(IsAdvanced).ToImmutableArray();
+	// An enum is a list of names already.
+	var offered = schema.Entries.IsDefaultOrEmpty ? [] : CustomOffer.SettingsOf(schema);
+	var chosen = offered.IsEmpty ? null : CustomOffer.Find(schema, Values);
+	var hidesOffered = !_IsOwn && (chosen is not null || !offered.IsEmpty && !offered.Any(Values.ContainsKey));
 }
 <div class="custom-form" data-type="@Type" data-about="@About(schema)">
 	@if (schema.Properties.OrEmpty().IsEmpty)
@@ -22,7 +26,14 @@
 	}
 	@foreach (var setting in schema.Properties.OrEmpty().Where(static setting => !IsAdvanced(setting)))
 	{
-		@Row(schema, setting, stored)
+		@if (offered is [var first, ..] && setting.Name == first)
+		{
+			@Offers(schema, setting, offered, chosen, hidesOffered)
+		}
+		@if (!hidesOffered || !offered.Contains(setting.Name))
+		{
+			@Row(schema, setting, stored)
+		}
 	}
 	@foreach (var stray in stored.EnumerateObject().Where(value => schema.Find(value.Name) is null).ToList())
 	{
@@ -104,6 +115,12 @@
 			JsonElement? value = stored.TryGetProperty(setting.Name, out var found) ? found : null;
 			var label = CustomText.Label(setting);
 		}
+		@if (setting.Value == CustomValueKinds.Connection && PcConnections.IsOnlyOne(Work, setting, value))
+		{
+			@* There is nothing to choose. What the connection lacks is said all the same. *@
+			<div class="custom-control" id="@CustomText.FieldId(path)" tabindex="-1" data-setting="@setting.Name" @key="setting.Name">@Messages(path, schema)</div>
+			return;
+		}
 		<div class="custom-setting" data-setting="@setting.Name" @key="setting.Name">
 			<label class="d nm" for="@CustomText.FieldId(path)" title="@(setting.Description is { Length: > 0 } help ? $"{label}. {help}" : label)">@label</label>
 			<div class="custom-control">
@@ -157,6 +174,76 @@
 			</div>
 		</div>
 	</text>;
+
+	private const string Unchosen = "";
+	private const string Own = "own";
+
+	// Somebody wants to give settings that none of the entries has.
+	private bool _IsOwn;
+
+	/// <summary>Everything that the type offers by name, instead of the settings that make the difference.</summary>
+	private RenderFragment Offers(CustomSchema schema, CustomSettingSchema first, ImmutableArray<string> settings, CustomOffer? chosen, bool hidesThem) => @<text>
+		@{
+			var all = CustomOffer.Named(schema).ToImmutableArray();
+			// The way to a problem leads to the field of the setting, wherever its value is chosen.
+			var id = CustomText.FieldId($"{ValuesPath}.{first.Name}") + (hidesThem ? null : "-offered");
+			var label = CustomText.Label(first);
+			var value = _IsOwn || chosen is null && !hidesThem ? Own : chosen is null ? Unchosen : Index(all, chosen);
+		}
+		<div class="custom-setting" data-setting="@first.Name" data-offered="true" @key="@("offered")">
+			<label class="d nm" for="@id" title="@(first.Description is { Length: > 0 } help ? $"{label}. {help}" : label)">@label</label>
+			<div class="custom-control">
+				<select id="@id" class="f" disabled="@ReadOnly" @bind:get="value" @bind:set="picked => ChooseOffer(all, settings, picked)">
+					@if (value == Unchosen)
+					{
+						<option value="@Unchosen">Choose…</option>
+					}
+					@foreach (var group in all.GroupBy(static offer => offer.Group))
+					{
+						<optgroup label="@group.Key">
+							@foreach (var offer in group)
+							{
+								<option value="@Index(all, offer)">@offer.Name</option>
+							}
+						</optgroup>
+					}
+					<option value="@Own">Something else…</option>
+				</select>
+				@if (hidesThem)
+				{
+					@foreach (var name in settings)
+					{
+						@Messages($"{ValuesPath}.{name}", schema)
+					}
+				}
+			</div>
+		</div>
+	</text>;
+
+	private static string Index(ImmutableArray<CustomOffer> all, CustomOffer offer) => all.IndexOf(offer).ToString(CultureInfo.InvariantCulture);
+
+	private void ChooseOffer(ImmutableArray<CustomOffer> all, ImmutableArray<string> settings, string? picked)
+	{
+		_IsOwn = picked == Own;
+		if (!int.TryParse(picked, NumberStyles.None, CultureInfo.InvariantCulture, out var index) || index >= all.Length)
+		{
+			return;
+		}
+
+		var values = (JsonObject)Values.DeepClone();
+		// An advanced one stays as it is, unless this entry has a value for it.
+		foreach (var name in settings)
+		{
+			values.Remove(name);
+		}
+
+		foreach (var (name, value) in all[index].Values)
+		{
+			values[name] = value?.DeepClone();
+		}
+
+		OnChange(values, new(null) { Path = $"{ValuesPath}.{settings[0]}" });
+	}
 
 	private RenderFragment Messages(string path, CustomSchema schema) => @<text>
 		@foreach (var problem in Work.Problems.Where(problem => CustomText.IsAbout(problem, path)))

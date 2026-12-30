@@ -113,8 +113,8 @@ public sealed class PicturesPaneTests
 	{
 		await using var page = await OpenAsync();
 
-		Assert.Equal(["Button 12", "Gimbal button", "Button 13", "Brake lever"], page.All(".pz-name").Select(static name => name.Text));
-		Assert.Equal(["Button 12", "Button 13"], page.All(".pz-name .cut").Select(static cut => cut.Text));
+		Assert.Equal(["Button 12", "Gimbal button", "Button 13", "Brake lever"], page.All(".pz-label .pz-name").Select(static name => name.Text));
+		Assert.Equal(["Button 12", "Button 13"], page.All(".pz-label .pz-name .cut").Select(static cut => cut.Text));
 	}
 
 	[Fact]

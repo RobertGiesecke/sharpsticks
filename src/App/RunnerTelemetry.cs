@@ -60,6 +60,11 @@ internal interface IRunnerHost
 	{
 	}
 
+	/// <summary>Called with each state that runs, after it has taken over: how to show a value at one of its outputs, see <see cref="RunnerMessage.TestCommand"/>.</summary>
+	void OfferOutputTest(Func<OutputTest?, bool>? test)
+	{
+	}
+
 	/// <summary>
 	/// What the profile's process before this one has handed over. Then the output devices are opened as they are, and
 	/// the first state goes on from it.
@@ -341,6 +346,73 @@ internal sealed class SupervisedRunnerHost(TextReader commands, Stream output, R
 		}
 	}
 
+	/// <summary>Guards the four below.</summary>
+	private readonly Lock _TestGate = new();
+	private Func<OutputTest?, bool>? _ShowTest;
+	private OutputTest? _Test;
+	private bool _IsShowingTest;
+	private Timer? _TestEnd;
+
+	public void OfferOutputTest(Func<OutputTest?, bool>? test)
+	{
+		lock (_TestGate)
+		{
+			_ShowTest = test;
+		}
+	}
+
+	/// <param name="test">Null ends the one that is shown.</param>
+	private void Test(OutputTest? test)
+	{
+		lock (_TestGate)
+		{
+			if (test is null && _Test is null)
+			{
+				return;
+			}
+
+			_Test = test;
+			if (test is not null)
+			{
+				// Whoever holds the button says so again and again. If that stops, the page is gone.
+				(_TestEnd ??= new(_ => Test(null))).Change(RunnerMessage.TestLasts, Timeout.InfiniteTimeSpan);
+			}
+
+			if (_IsShowingTest)
+			{
+				return;
+			}
+
+			_IsShowingTest = true;
+		}
+
+		// Opening an output can take a moment, and whoever reads the commands must not wait for that.
+		ThreadPool.UnsafeQueueUserWorkItem(static host => host.ShowTests(), this, preferLocal: false);
+	}
+
+	/// <summary>The newest one, until there is no newer one. A state of the profile that takes over hears of it when the button is said to be held again.</summary>
+	private void ShowTests()
+	{
+		OutputTest? shown = null;
+		var isFirst = true;
+		while (true)
+		{
+			Func<OutputTest?, bool>? show;
+			lock (_TestGate)
+			{
+				if (!isFirst && ReferenceEquals(shown, _Test))
+				{
+					_IsShowingTest = false;
+					return;
+				}
+
+				(isFirst, shown, show) = (false, _Test, _ShowTest);
+			}
+
+			show?.Invoke(shown);
+		}
+	}
+
 	/// <summary>A newer state of the file is wanted than the one that is built or being built.</summary>
 	private bool _IsOutdated;
 
@@ -577,6 +649,10 @@ internal sealed class SupervisedRunnerHost(TextReader commands, Stream output, R
 				{
 					Tune(tune);
 				}
+				else if (line.StartsWith(RunnerMessage.TestCommand, StringComparison.Ordinal))
+				{
+					Test(OutputTest.FromJson(line[RunnerMessage.TestCommand.Length..]));
+				}
 				else if (TelemetryWatch.FromLine(line) is { } watch)
 				{
 					Watch(watch);
@@ -621,6 +697,7 @@ internal sealed class RunnerInput(TextWriter input)
 
 	/// <summary>The newest numbers of each curve that still wait.</summary>
 	private readonly Dictionary<string, Dictionary<string, double>> _Tunes = new(StringComparer.Ordinal);
+	private string? _Test;
 	private bool _ReloadWanted;
 	private bool _StopWanted;
 	private bool? _PauseWanted;
@@ -671,6 +748,17 @@ internal sealed class RunnerInput(TextWriter input)
 				waiting[name] = value;
 			}
 
+			StartWriting();
+		}
+	}
+
+	/// <summary>Only the newest one matters.</summary>
+	/// <param name="test">The JSON of <see cref="OutputTest"/>. Null ends the test.</param>
+	public void Test(string? test)
+	{
+		lock (_Gate)
+		{
+			_Test = RunnerMessage.TestCommand + test;
 			StartWriting();
 		}
 	}
@@ -836,6 +924,12 @@ internal sealed class RunnerInput(TextWriter input)
 				var (curve, values) = _Tunes.First();
 				_Tunes.Remove(curve);
 				return new CurveTune(curve, values).ToLine();
+			}
+
+			if (!_IsClosed && _Test is { } test)
+			{
+				_Test = null;
+				return test;
 			}
 
 			var line = _IsClosed ? null : _Watch;

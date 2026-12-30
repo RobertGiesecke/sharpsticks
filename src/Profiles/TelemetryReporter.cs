@@ -76,7 +76,30 @@ public sealed class TelemetryReporter : IDisposable
 	private bool _HasFrame;
 
 	/// <summary>Something in the runtime can say what keeps it from working.</summary>
-	private readonly bool _HasProblems;
+	private readonly bool _HasReporters;
+
+	/// <summary>Why the output that is tested can't show it. Null for a profile that can't test any.</summary>
+	internal Func<PartProblem?>? TestProblem { get; init; }
+
+	/// <inheritdoc cref="ProfileRuntime{TInputDevice,TOutputDevice}.CompileOffers"/>
+	internal Func<ImmutableArray<string>, ImmutableArray<OfferedType>>? CompileOffers { get; init; }
+
+	/// <summary>How often everything that an extension offers is looked at. Nobody can read numbers that change faster.</summary>
+	private const int OffersPerSecond = 5;
+
+	/// <summary>Not null while somebody looks at the list of an extension.</summary>
+	private OfferedReader? _Offers;
+
+	/// <summary>The extensions that <see cref="_Offers"/> is about.</summary>
+	private ImmutableArray<string> _OfferedBy = [];
+
+	private long _OffersDue;
+
+	// The last message with them, to send only what is new.
+	private byte[] _SentOffers = [];
+	private int _SentOffersLength;
+
+	private bool HasProblems => _HasReporters || TestProblem is not null;
 
 	/// <summary>When to ask for that again.</summary>
 	private long _ProblemsDue;
@@ -114,7 +137,7 @@ public sealed class TelemetryReporter : IDisposable
 	internal TelemetryReporter(ITraceableRuntime runtime, ImmutableArray<RouteOrigin> origins, TelemetrySink sink)
 	{
 		_RuntimeControls = runtime.Controls;
-		_HasProblems = runtime.HasProblemReporters;
+		_HasReporters = runtime.HasProblemReporters;
 		_Runtime = runtime;
 		_Trace = runtime.EnableTrace();
 		_Frame = _Trace.CreateFrame();
@@ -146,8 +169,14 @@ public sealed class TelemetryReporter : IDisposable
 	/// <summary>The ids of the profile's outputs by the number of their device.</summary>
 	internal ImmutableDictionary<uint, string> Outputs { get; init; } = ImmutableDictionary<uint, string>.Empty;
 
+	/// <inheritdoc cref="CompiledProfile.Connections"/>
+	internal ImmutableDictionary<Connection, string> Connections { get; init; } = ImmutableDictionary<Connection, string>.Empty;
+
 	/// <inheritdoc cref="CompiledProfile.ExtensionTargets"/>
 	internal ImmutableDictionary<ButtonTarget, CustomButtonTargetDto> ExtensionTargets { get; init; } = ImmutableDictionary<ButtonTarget, CustomButtonTargetDto>.Empty;
+
+	/// <inheritdoc cref="CompiledProfile.ValueOutputs"/>
+	internal ImmutableDictionary<OutputTarget, string> ValueOutputs { get; init; } = ImmutableDictionary<OutputTarget, string>.Empty;
 
 	/// <summary>The profile's computed sources. Those that the runtime doesn't have are left out.</summary>
 	internal ImmutableArray<ComputedOrigin> ComputedSources { get; init; } = [];
@@ -246,16 +275,23 @@ public sealed class TelemetryReporter : IDisposable
 					}
 				}
 
-				var asksForProblems = _HasProblems && _Layout is not null;
+				var asksForProblems = HasProblems && _Layout is not null;
 				if (asksForProblems && now >= _ProblemsDue)
 				{
-					_ProblemsDue = now + _Time.Frequency;
+					// Nobody holds a button for long when nothing happens.
+					_ProblemsDue = now + (TestProblem is null ? _Time.Frequency : _Time.Frequency / 4);
 					SendProblems();
+				}
+
+				if (_Offers is not null && _Layout is not null && now >= _OffersDue)
+				{
+					_OffersDue = now + _Time.Frequency / OffersPerSecond;
+					SendOffers(_Offers, _Layout);
 				}
 
 				// The next message can be due before this one is sent, and those two don't come with a frame.
 				var isPolling = _HasFrame && (_HasTaps || isLooking || _WatchesControls && _Controls!.HasReaders);
-				_Trace.Wait(_Frame, _NotBefore, needsFrame: !isPolling, until: asksForProblems ? _ProblemsDue : long.MaxValue);
+				_Trace.Wait(_Frame, _NotBefore, needsFrame: !isPolling, until: Math.Min(asksForProblems ? _ProblemsDue : long.MaxValue, _Offers is not null ? _OffersDue : long.MaxValue));
 			}
 		}
 		catch (Exception exception)
@@ -266,6 +302,7 @@ public sealed class TelemetryReporter : IDisposable
 		finally
 		{
 			_Trace.Watch([]);
+			_Offers?.Dispose();
 			Unused?.Dispose();
 		}
 	}
@@ -313,6 +350,7 @@ public sealed class TelemetryReporter : IDisposable
 
 		_WantsControls = watch.Controls;
 		_WatchesControls = watch.Controls && !_Controls!.IsEmpty;
+		OpenOffers(watch.Extensions);
 		SendLayout();
 		// At once, so that a page that asks again doesn't lose them for a moment.
 		(_ProblemsDue, _IsProblemsMessageDue) = (long.MinValue, true);
@@ -320,6 +358,50 @@ public sealed class TelemetryReporter : IDisposable
 		[
 			.._Watched.SelectMany(static route => route.Numbers.Concat(route.Parts.Select(static part => part.Number))),
 		], _WatchesControls);
+	}
+
+	private void OpenOffers(ImmutableArray<string> extensions)
+	{
+		(_OffersDue, _SentOffersLength) = (long.MinValue, 0);
+		if (extensions.SequenceEqual(_OfferedBy, ProfileIds.Comparer))
+		{
+			return;
+		}
+
+		// The new one first: both have the same connection, which then stays open.
+		var before = _Offers;
+		_OfferedBy = extensions;
+		_Offers = null;
+		try
+		{
+			_Offers = extensions.IsEmpty || CompileOffers is not { } compile ? null : new(compile(extensions), _Time);
+		}
+		// The code of an extension. The other live values go on without its list.
+		catch (Exception exception)
+		{
+			Console.Error.WriteLine($"What an extension offers can't be read: {exception.Message}");
+		}
+
+		before?.Dispose();
+	}
+
+	private void SendOffers(OfferedReader offers, LiveLayout layout)
+	{
+		offers.Write(_Writer, layout);
+		var message = _Writer.Written;
+		if (message.SequenceEqual(_SentOffers.AsSpan(0, _SentOffersLength)))
+		{
+			return;
+		}
+
+		if (_SentOffers.Length < message.Length)
+		{
+			_SentOffers = new byte[message.Length];
+		}
+
+		message.CopyTo(_SentOffers);
+		_SentOffersLength = message.Length;
+		_Sink(message);
 	}
 
 	private LiveHeldControl? HeldAs(ButtonTarget target) =>
@@ -335,7 +417,7 @@ public sealed class TelemetryReporter : IDisposable
 	/// <summary>Says what the next values are about, and in which order they are.</summary>
 	private void SendLayout()
 	{
-		if (_Watch.Routes.IsEmpty && !_WantsControls)
+		if (_Watch.Routes.IsEmpty && !_WantsControls && _Watch.Extensions.IsEmpty)
 		{
 			_Layout = null;
 			return;
@@ -349,7 +431,7 @@ public sealed class TelemetryReporter : IDisposable
 			Branch = _Watch.Branch,
 			Revision = _Watch.Revision,
 			IsWatch = IsWatch,
-			HasProblems = _HasProblems,
+			HasProblems = HasProblems,
 			Modes = _Runtime.LayerNames,
 			Outputs = _HeldOutputs,
 			Targets = _HeldTargets,
@@ -360,6 +442,7 @@ public sealed class TelemetryReporter : IDisposable
 			Keys = controls?.Keys ?? [],
 			Computed = controls?.Computed ?? [],
 			Programs = controls?.Programs ?? [],
+			Offers = _Offers?.Layout ?? [],
 		};
 		_Writer.WriteLayout(_Layout);
 		_Sink(_Writer.Written);
@@ -382,6 +465,11 @@ public sealed class TelemetryReporter : IDisposable
 	{
 		_ProblemsNow.Clear();
 		_Runtime.ReadProblems(_ProblemsNow);
+		if (TestProblem?.Invoke() is { } ofTest)
+		{
+			_ProblemsNow.Add(ofTest);
+		}
+
 		if (!_IsProblemsMessageDue && CollectionsMarshal.AsSpan(_ProblemsNow).SequenceEqual(CollectionsMarshal.AsSpan(_Problems)))
 		{
 			return;
@@ -390,11 +478,11 @@ public sealed class TelemetryReporter : IDisposable
 		_IsProblemsMessageDue = false;
 		(_Problems, _ProblemsNow) = (_ProblemsNow, _Problems);
 		_Writer.BeginProblems(_Layout!);
-		foreach (var (part, text) in _Problems)
+		foreach (var (part, text, isFault) in _Problems)
 		{
 			foreach (var (kind, key) in KeysOf(part))
 			{
-				_Writer.AddProblem(kind, key, text);
+				_Writer.AddProblem(kind, key, text, isFault);
 			}
 		}
 
@@ -424,6 +512,21 @@ public sealed class TelemetryReporter : IDisposable
 		if (part is ButtonTarget target && ExtensionTargets.TryGetValue(target, out var output))
 		{
 			yield return (SetupPartKind.Output, CustomOutputUses.KeyOf(output));
+		}
+
+		if (part is OutputTarget values && ValueOutputs.TryGetValue(values, out var id))
+		{
+			yield return (SetupPartKind.ValueOutput, id);
+		}
+
+		if (part is Connection connection && Connections.TryGetValue(connection, out var place))
+		{
+			yield return (SetupPartKind.Connection, place);
+		}
+
+		if (part is TestedPart tested)
+		{
+			yield return (SetupPartKind.Test, tested.Output);
 		}
 	}
 

@@ -546,6 +546,7 @@ public sealed partial class EditorSession
 		"modifier" => CustomClassKind.Modifier,
 		"macroAction" => CustomClassKind.MacroAction,
 		"output" => CustomClassKind.Output,
+		"valueOutput" => CustomClassKind.ValueOutput,
 		"axisSource" => CustomClassKind.AxisSource,
 		"buttonSource" => CustomClassKind.ButtonSource,
 		_ => throw Refused("custom.class", "It isn’t said what the new class is for."),

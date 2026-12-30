@@ -17,6 +17,15 @@ public static partial class ProfileValidator
 	public static ImmutableArray<ProfileProblem> Validate(LoadedProfile profile, CustomKinds? customTypes = null, bool knowsWindowInFront = true) =>
 		new Walker(profile, customTypes ?? CustomKinds.Empty, knowsWindowInFront).Run();
 
+	/// <summary>The connections that a profile uses, whether they are there or not.</summary>
+	internal static ImmutableArray<UsedConnection> ConnectionsOf(LoadedProfile profile, CustomKinds customTypes)
+	{
+		// It visits every place that can have one, also inside curves and macros.
+		var walker = new Walker(profile with { Connections = StoredConnections.Empty }, customTypes, knowsWindowInFront: true);
+		walker.Run();
+		return [..walker.UsedConnections.Distinct()];
+	}
+
 	private sealed partial class Walker(LoadedProfile profile, CustomKinds customTypes, bool knowsWindowInFront)
 	{
 		private const int MaxIdLength = 64;
@@ -49,6 +58,7 @@ public static partial class ProfileValidator
 				CheckRoute(_Routes[index], $"routes[{index}]");
 			}
 
+			CheckValueOutputs();
 			CheckReplaces();
 			CheckAxisTargets();
 			CheckCircles();
@@ -95,6 +105,7 @@ public static partial class ProfileValidator
 				"layers" when index < _Layers.Length => _Layers[index].Id,
 				"layerControls" when _Document.LayerControls.OrEmpty() is var controls && index < controls.Length =>
 					controls[index].Id,
+				"valueOutputs" when index < _ValueOutputs.Length => _ValueOutputs[index].Id,
 				_ => null,
 			};
 			return string.IsNullOrEmpty(id) ? [] : [id];
@@ -134,6 +145,16 @@ public static partial class ProfileValidator
 			for (var index = 0; index < controls.Length; index++)
 			{
 				CheckId(controls[index].Id, $"layerControls[{index}].id");
+			}
+
+			for (var index = 0; index < _ValueOutputs.Length; index++)
+			{
+				CheckId(_ValueOutputs[index].Id, $"valueOutputs[{index}].id");
+				var rules = _ValueOutputs[index].Rules.OrEmpty();
+				for (var rule = 0; rule < rules.Length; rule++)
+				{
+					CheckId(rules[rule].Id, $"valueOutputs[{index}].rules[{rule}].id");
+				}
 			}
 
 			for (var index = 0; index < _Routes.Length; index++)

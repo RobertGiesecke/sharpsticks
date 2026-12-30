@@ -1,0 +1,21 @@
+@* What something that an extension reports is now, such as "going down" or "142 m/s". *@
+@inherits LivePart
+<span id="@Id" class="reported-now @(Thing.Number is null ? null : "num") @(_Now.IsDim ? "d" : null)" title="@_Why">@_Now.Text</span>
+
+@code {
+	private ReportedNow _Now;
+	private string? _Why;
+
+	[Parameter] public string? Id { get; set; }
+	[Parameter, EditorRequired] public ReportedThing Thing { get; set; } = null!;
+
+	protected override ImmutableArray<string> MoreKeys => Thing.Keys;
+
+	protected override bool Update()
+	{
+		var before = (_Now, _Why);
+		_Now = ReportedNow.Of(Values?.Offers, Thing);
+		_Why = _Now.HasData ? null : Values?.Offers.Of(Thing.Values[0]).Why;
+		return (_Now, _Why) != before;
+	}
+}

@@ -209,6 +209,10 @@ public sealed class LiveValues : IDisposable
 	private int _ControlLists;
 	private bool _HasControls;
 
+	/// <summary>The packages whose lists are on screen. One can be there twice for a moment, while a list takes the place of another.</summary>
+	private readonly List<string> _OfferLists = [];
+	private ImmutableArray<string> _SubscribedOffers = [];
+
 	/// <summary>What the values are about that come now. Null until the app has said it for what is on screen.</summary>
 	private LiveLayout? _Layout;
 
@@ -494,6 +498,27 @@ public sealed class LiveValues : IDisposable
 		return new ControlsRequest(this);
 	}
 
+	/// <summary>What the entries of extensions say, for as long as somebody has asked with <see cref="ShowOffers"/>.</summary>
+	internal LiveOfferValues Offers { get; } = new();
+
+	/// <summary>Asks for everything that an extension offers by name, whether the profile has it or not. Dispose the result to stop that.</summary>
+	/// <param name="package">The id of the extension.</param>
+	public IDisposable ShowOffers(string package)
+	{
+		_OfferLists.Add(package);
+		SubscribeSoon();
+		return new OffersRequest(this, package);
+	}
+
+	private sealed class OffersRequest(LiveValues values, string package) : IDisposable
+	{
+		public void Dispose()
+		{
+			values._OfferLists.Remove(package);
+			values.SubscribeSoon();
+		}
+	}
+
 	private sealed class ControlsRequest(LiveValues values) : IDisposable
 	{
 		public void Dispose()
@@ -649,6 +674,7 @@ public sealed class LiveValues : IDisposable
 		_Samples.Clear();
 		Controls.Reset(Collect);
 		Problems.Clear(Collect);
+		Offers.Clear(Collect);
 		LookForUnreadable();
 		IsWatch = false;
 		SetMode(null);
@@ -763,8 +789,10 @@ public sealed class LiveValues : IDisposable
 		}
 
 		var target = (work.ProfileId, Branch, _Shown.Revision);
-		var controls = _ControlLists > 0;
-		if (_SubscribedTo == target && _HasControls == controls && _Subscribed.SetEquals(wanted))
+		// Without any route, the controls keep the subscription alive: a connection says how it is even then.
+		var controls = _ControlLists > 0 || wanted.Count == 0;
+		ImmutableArray<string> offers = [.._OfferLists.Distinct()];
+		if (_SubscribedTo == target && _HasControls == controls && _SubscribedOffers.SequenceEqual(offers) && _Subscribed.SetEquals(wanted))
 		{
 			return;
 		}
@@ -772,6 +800,11 @@ public sealed class LiveValues : IDisposable
 		if (!controls)
 		{
 			Controls.Reset(Collect);
+		}
+
+		if (offers.IsEmpty)
+		{
+			Offers.Clear(Collect);
 		}
 
 		// Their values won't be kept up to date any more.
@@ -784,7 +817,7 @@ public sealed class LiveValues : IDisposable
 		}
 
 		Draw();
-		(_SubscribedTo, _Subscribed, _HasControls) = (target, wanted, controls);
+		(_SubscribedTo, _Subscribed, _HasControls, _SubscribedOffers) = (target, wanted, controls, offers);
 		try
 		{
 			await _Host.AskAsync("telemetry.subscribe", json =>
@@ -799,6 +832,16 @@ public sealed class LiveValues : IDisposable
 				json.WriteEndArray();
 				json.WriteNumber("maxHz", MaxHz);
 				json.WriteBoolean("controls", controls);
+				if (!offers.IsEmpty)
+				{
+					json.WriteStartArray("extensions");
+					foreach (var package in offers)
+					{
+						json.WriteStringValue(package);
+					}
+
+					json.WriteEndArray();
+				}
 			});
 		}
 		catch (HostException exception)
@@ -853,6 +896,15 @@ public sealed class LiveValues : IDisposable
 					}
 
 					return;
+				case LiveMessageKind.Offers when LiveOffersReader.TryRead(layout, message, out var offers):
+					// They are the same whatever the profile does with them. Only those of one that has stopped are old.
+					if ((!_IsStopped || layout.IsWatch) && !_SubscribedOffers.IsEmpty)
+					{
+						Offers.Read(offers, _Collect);
+						Draw();
+					}
+
+					return;
 				case LiveMessageKind.Mode when LiveMessage.TryReadMode(layout, message, out var change):
 					if (!_IsStopped || layout.IsWatch)
 					{
@@ -874,11 +926,13 @@ public sealed class LiveValues : IDisposable
 		if (Work is { } work && ProfileIds.Comparer.Equals(layout.Profile, work.ProfileId) && layout.Branch == Branch && !(layout.Number < _Layout?.Number))
 		{
 			_Layout = layout;
+			Offers.Take(layout.Offers, _SubscribedOffers, _Collect);
 			if (!layout.HasProblems)
 			{
 				Problems.Clear(_Collect);
-				Draw();
 			}
+
+			Draw();
 		}
 	}
 

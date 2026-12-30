@@ -10,6 +10,23 @@ public enum PictureZoneShape
 }
 
 /// <summary>
+/// A light of a device, or something else on it that shows a value. The output of a profile that sets it has the same type and settings.
+/// The device isn't among them, because the picture is the device's own.
+/// </summary>
+/// <param name="Type">See <see cref="ValueOutputDto.Type"/>.</param>
+/// <param name="Package">See <see cref="ValueOutputDto.Package"/>.</param>
+/// <param name="Settings">The settings that say which one it is, as JSON from <see cref="TextOf"/>, so that two of them can be compared.</param>
+public sealed record PictureLight(string Type, string? Package, string Settings)
+{
+	/// <summary>The settings as a text that is the same in any order.</summary>
+	public static string TextOf(IEnumerable<KeyValuePair<string, JsonNode?>> settings) =>
+		new JsonObject(settings.OrderBy(static entry => entry.Key, StringComparer.Ordinal).Select(static entry => KeyValuePair.Create(entry.Key, entry.Value?.DeepClone()))).ToJsonString();
+
+	/// <summary>A copy, for whoever changes it.</summary>
+	public JsonObject Values => JsonNode.Parse(Settings) as JsonObject ?? [];
+}
+
+/// <summary>
 /// A part of a picture that stands for one control of the device. Its place is in shares of the picture,
 /// 0 to 1 from the left and from the top, so it stays right at every size.
 /// </summary>
@@ -41,6 +58,9 @@ public sealed record PictureZone
 	/// <summary>A key of <see cref="DeviceDto.Groups"/>: the control as a whole, with all its parts.</summary>
 	public string? Group { get; init; }
 
+	/// <summary>The light that is there. A zone can have one besides its control: a button that shines.</summary>
+	public PictureLight? Light { get; init; }
+
 	/// <summary>
 	/// The upper left corner of its label, if the user put it somewhere. In shares of the picture like the zone, but below 0 or above 1 beside
 	/// the picture. Set together with <see cref="LabelY"/>; without both of them the label places itself.
@@ -50,8 +70,10 @@ public sealed record PictureZone
 	/// <inheritdoc cref="LabelX"/>
 	public double? LabelY { get; init; }
 
+	/// <summary>It stands for a control. A zone for only a light doesn't.</summary>
 	public bool IsAssigned => Axis is not null || Button is not null || Hat is not null || Group is not null;
 
+	/// <summary>Without its control. A light stays.</summary>
 	public PictureZone Without() => this with { Axis = null, Button = null, Hat = null, Direction = null, Group = null };
 }
 
@@ -172,6 +194,7 @@ public static partial class DevicePictures
 			Hat = hat,
 			Direction = hat is not null && Text(zone, "direction") is { } way && HatDto.TryParseDirection(way, out var direction) ? direction : null,
 			Group = axis is null && button is null && hat is null ? Text(zone, "group") : null,
+			Light = zone["light"] is JsonObject light && Text(light, "type") is { } type ? new(type, Text(light, "package"), PictureLight.TextOf(light["values"] as JsonObject ?? [])) : null,
 			LabelX = labelX,
 			LabelY = labelY,
 		};
@@ -257,6 +280,18 @@ public static partial class DevicePictures
 		else if (zone.Group is { } group)
 		{
 			item["group"] = group;
+		}
+
+		if (zone.Light is { } light)
+		{
+			var stored = new JsonObject { ["type"] = light.Type };
+			if (light.Package is { } package)
+			{
+				stored["package"] = package;
+			}
+
+			stored["values"] = light.Values;
+			item["light"] = stored;
 		}
 
 		if (zone is { LabelX: { } labelX, LabelY: { } labelY })

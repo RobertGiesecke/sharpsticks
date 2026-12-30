@@ -38,6 +38,9 @@ public sealed record PickerItem
 	/// <summary>Heading above the first line of the group. Headings only show if there is more than one.</summary>
 	public string Group { get; init; } = string.Empty;
 
+	/// <summary><see cref="Group"/> says something that the line itself doesn't, so it stands before <see cref="Sub"/> where there are no headings.</summary>
+	public bool SaysGroup { get; init; }
+
 	/// <summary>
 	/// Only listed while the user types, and then only if it contains every word: there are hundreds
 	/// of these, and a loose match would take Enter away from "New input".
@@ -116,6 +119,12 @@ public sealed record PickerPage
 	/// </summary>
 	public bool IsFixed { get; init; }
 
+	/// <summary>
+	/// The last answer, <see cref="PickerItem.Cancel"/>, has the focus instead: the first one does something that nobody can bring
+	/// back, and Enter is pressed before anybody has read that.
+	/// </summary>
+	public bool StartsOnCancel { get; init; }
+
 	/// <summary>What a text page says if the text is no answer, and a list if it has only lines that create something.</summary>
 	public string Hint { get; init; } = string.Empty;
 
@@ -130,6 +139,9 @@ public sealed record PickerPage
 	/// that. It gets the file as the app finds it, see <see cref="PackageSender"/>.
 	/// </summary>
 	public Func<ChosenPackage, Task<PickerAnswer>>? TakePackage { get; init; }
+
+	/// <summary>The id of the field that comes next after the last answer, if that isn't where the question was asked. Null: there is none.</summary>
+	public Func<string?>? Next { get; init; }
 
 	/// <summary>What the user should know before the answer.</summary>
 	public string? Note { get; init; }
@@ -254,8 +266,15 @@ public static class PickerSearch
 		found = [.. found.OrderBy(entry => groups.IndexOf(entry.Item.Group)).ThenBy(static entry => entry.Score)];
 		var hasHeadings = found.Select(static entry => entry.Item.Group).Distinct().Count() > 1;
 		var rows = new List<PickerRow>();
-		foreach (var (item, _, text, sub, hardware) in found)
+		foreach (var (listed, _, text, listedSub, hardware) in found)
 		{
+			var (item, sub) = (listed, listedSub);
+			if (!hasHeadings && listed is { SaysGroup: true, Group.Length: > 0 })
+			{
+				item = listed with { Sub = CustomOffer.InGroup(listed.Group, listed.Sub) };
+				sub = [..listedSub.Select(at => at + item.Sub.Length - listed.Sub.Length)];
+			}
+
 			var isFirst = rows.Count == 0 || rows[^1].Item.Group != item.Group;
 			rows.Add(new(item, text, sub, hasHeadings && isFirst && item.Group.Length > 0 ? item.Group : null) { HardwareHits = hardware });
 		}

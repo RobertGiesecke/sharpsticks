@@ -52,6 +52,7 @@ internal static class RunnerLoop
 				OfferMode(profile, host);
 				host.OfferTelemetry(profile.ReportTo);
 				host.OfferTuning(profile.IsTunable ? profile.TryTune : null);
+				host.OfferOutputTest(isWatch ? null : profile.TestOutput);
 				host.Report(new(RunnerStatus.Running));
 				if (!isWatch && keptOutputs is null)
 				{
@@ -115,6 +116,7 @@ internal static class RunnerLoop
 						OfferMode(next, host);
 						host.OfferTelemetry(next.ReportTo);
 						host.OfferTuning(next.IsTunable ? next.TryTune : null);
+						host.OfferOutputTest(isWatch ? null : next.TestOutput);
 						var old = profile;
 						profile = next;
 						old.Dispose();

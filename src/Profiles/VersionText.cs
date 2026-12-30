@@ -34,7 +34,7 @@ public static class VersionText
 			"layers" => Number("mode"),
 			"layerControls" => Number("mode switch", "es"),
 			"devices" => Number("device"),
-			"outputs" => Number("output"),
+			"outputs" or "valueOutputs" => Number("output"),
 			"name" => "name",
 			"activation" => "when it starts",
 			"readBack" => "read back on purpose",

@@ -257,8 +257,20 @@ public sealed class CustomTypesGenerator : IIncrementalGenerator
 
 		for (var index = 0; index < types.Count; index++)
 		{
-			WriteCreate(code, types[index], index);
-			WriteWrite(code, types[index], index);
+			var number = index.ToString(CultureInfo.InvariantCulture);
+			WriteCreate(code, types[index].TypeName, types[index].Settings, "Create" + number, $"Read{number}_");
+			WriteWrite(code, types[index].TypeName, types[index].Settings, "Write" + number);
+		}
+
+		var written = new HashSet<string>(StringComparer.Ordinal);
+		foreach (var setting in types.SelectMany(static type => type.Shown is { } shown ? type.Settings.Append(shown) : type.Settings))
+		{
+			if (setting.Value == "parts" && written.Add(setting.ValueTypeName))
+			{
+				var method = CodeNames.PartsMethod(setting.ValueTypeName);
+				WriteCreate(code, setting.ValueTypeName, setting.Parts, method + "_Read", method + "_Read");
+				WriteWrite(code, setting.ValueTypeName, setting.Parts, method + "_Write");
+			}
 		}
 
 		code.AppendLine("}");
@@ -274,6 +286,41 @@ public sealed class CustomTypesGenerator : IIncrementalGenerator
 		if (package.Id is not null)
 		{
 			Optional(code, "\t\t\t", "PackageVersion", package.Version);
+		}
+
+		if (type.Shown is { } shown)
+		{
+			code.AppendLine($"\t\t\tReadShown = static value => {string.Format(CultureInfo.InvariantCulture, shown.Read, "value")},");
+			code.AppendLine($"\t\t\tWriteShown = static (shown, writer) => {string.Format(CultureInfo.InvariantCulture, shown.Write, $"(({shown.TypeName})shown)")},");
+		}
+
+		var previews = new List<string>();
+		if (type.Preview is { } own)
+		{
+			previews.Add($"new(\"\", static values => Create{number}(values).@{own.PropertyName})");
+		}
+
+		if (type.Shown is { Preview: { } ofShown } value)
+		{
+			previews.Add($"new(\"shown\", static values => {CodeNames.PartsMethod(value.ValueTypeName)}_Read(values).@{ofShown.PropertyName})");
+		}
+
+		foreach (var setting in type.Settings)
+		{
+			if (setting.Preview is { } preview)
+			{
+				previews.Add($"new({Literal("properties." + setting.Name)}, static values => {CodeNames.PartsMethod(setting.ValueTypeName)}_Read(values).@{preview.PropertyName})");
+			}
+		}
+
+		if (previews.Count > 0)
+		{
+			code.AppendLine($"\t\t\tPreviews = [{string.Join(", ", previews)}],");
+		}
+
+		if (type.EntriesProperty is { } entries)
+		{
+			code.AppendLine($"\t\t\tEntries = static () => {Profiles}CustomEntries.From<{type.TypeName}>({type.TypeName}.@{entries}),");
 		}
 
 		code.AppendLine("\t\t\tSchema = new()");
@@ -293,6 +340,12 @@ public sealed class CustomTypesGenerator : IIncrementalGenerator
 		if (type.ChoosesOnly)
 		{
 			code.AppendLine("\t\t\t\tChoosesOnly = true,");
+		}
+
+		Optional(code, "\t\t\t\t", "Preview", PreviewText(type.Preview));
+		if (type.Shown is not null)
+		{
+			code.AppendLine($"\t\t\t\tShown = {Schema(type.Shown)},");
 		}
 
 		if (type.Settings.Items.IsEmpty)
@@ -315,6 +368,8 @@ public sealed class CustomTypesGenerator : IIncrementalGenerator
 		code.AppendLine("\t\t},");
 	}
 
+	private static string? PreviewText(PreviewModel? preview) => preview is null ? null : preview.IsColor ? "color" : "text";
+
 	private static string Schema(SettingModel setting)
 	{
 		var parts = new List<string> { $"Name = {Literal(setting.Name)}", $"Value = {Literal(setting.Value)}" };
@@ -323,6 +378,9 @@ public sealed class CustomTypesGenerator : IIncrementalGenerator
 		Flag("List", setting.List);
 		Flag("Integer", setting.Integer);
 		Flag("Advanced", setting.Advanced);
+		Flag("OffersEach", setting.OffersEach);
+		Flag("Secret", setting.Secret);
+		Text("Connection", setting.Connection);
 		Text("DefaultJson", setting.DefaultJson);
 		Number("Min", setting.Min);
 		Number("MinExclusive", setting.MinExclusive);
@@ -340,6 +398,12 @@ public sealed class CustomTypesGenerator : IIncrementalGenerator
 
 		Text("Device", setting.Device);
 		Text("Holds", setting.Holds);
+		if (!setting.Parts.Items.IsEmpty)
+		{
+			parts.Add($"Parts = [{string.Join(", ", setting.Parts.Select(Schema))}]");
+			Text("Preview", PreviewText(setting.Preview));
+		}
+
 		Text("Label", setting.Label);
 		Text("Description", setting.Description);
 		return $"new() {{ {string.Join(", ", parts)} }}";
@@ -377,19 +441,19 @@ public sealed class CustomTypesGenerator : IIncrementalGenerator
 		}
 	}
 
-	private static void WriteCreate(StringBuilder code, CustomTypeModel type, int number)
+	private static void WriteCreate(StringBuilder code, string typeName, EquatableArray<SettingModel> settings, string create, string readSetting)
 	{
 		code.AppendLine();
-		code.AppendLine($"\tprivate static {type.TypeName} Create{number}({Profiles}CustomReader values)");
+		code.AppendLine($"\tprivate static {typeName} {create}({Profiles}CustomReader values)");
 		code.AppendLine("\t{");
-		code.AppendLine($"\t\tvar result = new {type.TypeName}()");
+		code.AppendLine($"\t\tvar result = new {typeName}()");
 		code.AppendLine("\t\t{");
 		var index = 0;
-		foreach (var setting in type.Settings)
+		foreach (var setting in settings)
 		{
 			if (setting.Required)
 			{
-				code.AppendLine($"\t\t\t@{setting.PropertyName} = Read{number}_{index}(values.Get({Literal(setting.Name)})),");
+				code.AppendLine($"\t\t\t@{setting.PropertyName} = {readSetting}{index}(values.Get({Literal(setting.Name)})),");
 			}
 
 			index++;
@@ -397,14 +461,14 @@ public sealed class CustomTypesGenerator : IIncrementalGenerator
 
 		code.AppendLine("\t\t};");
 		index = 0;
-		foreach (var setting in type.Settings)
+		foreach (var setting in settings)
 		{
 			// Only what is there, so that the type keeps its own defaults.
 			if (!setting.Required)
 			{
 				code.AppendLine($"\t\tif (values.TryGet({Literal(setting.Name)}, out var value{index}))");
 				code.AppendLine("\t\t{");
-				code.AppendLine($"\t\t\tresult = result with {{ @{setting.PropertyName} = Read{number}_{index}(value{index}) }};");
+				code.AppendLine($"\t\t\tresult = result with {{ @{setting.PropertyName} = {readSetting}{index}(value{index}) }};");
 				code.AppendLine("\t\t}");
 			}
 
@@ -415,26 +479,26 @@ public sealed class CustomTypesGenerator : IIncrementalGenerator
 		code.AppendLine("\t}");
 
 		index = 0;
-		foreach (var setting in type.Settings)
+		foreach (var setting in settings)
 		{
 			var read = setting.List
 				? $"value.List<{setting.ValueTypeName}>(static item => {string.Format(CultureInfo.InvariantCulture, setting.Read, "item")})"
 				: string.Format(CultureInfo.InvariantCulture, setting.Read, "value");
 			code.AppendLine();
-			code.AppendLine($"\tprivate static {setting.TypeName} Read{number}_{index}({Profiles}CustomValue value) =>");
+			code.AppendLine($"\tprivate static {setting.TypeName} {readSetting}{index}({Profiles}CustomValue value) =>");
 			// Not just null: a union such as LayerReference would take that for one of its own cases.
 			code.AppendLine(setting.Nullable ? $"\t\tvalue.IsNull ? default({setting.TypeName}) : {read};" : $"\t\t{read};");
 			index++;
 		}
 	}
 
-	private static void WriteWrite(StringBuilder code, CustomTypeModel type, int number)
+	private static void WriteWrite(StringBuilder code, string typeName, EquatableArray<SettingModel> settings, string method)
 	{
 		code.AppendLine();
-		code.AppendLine($"\tprivate static void Write{number}({type.TypeName} typed, {Profiles}CustomWriter writer)");
+		code.AppendLine($"\tprivate static void {method}({typeName} typed, {Profiles}CustomWriter writer)");
 		code.AppendLine("\t{");
 		var index = 0;
-		foreach (var setting in type.Settings)
+		foreach (var setting in settings)
 		{
 			// A pattern would look inside a union, so a nullable value is asked in the old way.
 			var value = !setting.Nullable ? $"typed.@{setting.PropertyName}"

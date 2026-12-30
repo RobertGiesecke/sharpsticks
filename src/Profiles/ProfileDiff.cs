@@ -230,7 +230,7 @@ public static class ProfileDiff
 					return;
 				}
 
-				child = parent[name] = name is "routes" or "layers" or "layerControls" ? new JsonArray() : new JsonObject();
+				child = parent[name] = name is "routes" or "layers" or "layerControls" or "valueOutputs" or "rules" ? new JsonArray() : new JsonObject();
 			}
 
 			node = child;

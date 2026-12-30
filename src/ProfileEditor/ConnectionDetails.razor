@@ -1,0 +1,23 @@
+@* One of several connections of a type, selected below its extension in the Profile tab. A single one is among the details of the extension. *@
+<div class="ext-details" id="connection-details" data-about="@PcConnections.NameOf(Type, Connection)" data-why="something else is being done">
+	<div class="ext-title">@PcConnections.NameOf(Type, Connection)</div>
+	<span class="d small">@CustomText.Name(Type), @Package</span>
+	<div class="ext-group conn-group" data-connections="@Type.Type">
+		<span class="d small">@(Connection.Profile is null ? "For all profiles on this PC." : "Only for this profile, on this PC.") Changes count at once.</span>
+		<ConnectionEditor @key="Connection.Id" Work="Work" Type="Type" Connection="Connection" HasOthers="@(Shared.Length > 1)" IsDefault="@(Shared is [var first, ..] && first.Id == Connection.Id)" OnAsk="OnAsk"/>
+	</div>
+</div>
+
+@code {
+	private ImmutableArray<StoredConnection> Shared => PcConnections.Shared(Work, Type);
+
+	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+	[Parameter, EditorRequired] public CustomSchema Type { get; set; } = null!;
+	[Parameter, EditorRequired] public StoredConnection Connection { get; set; } = null!;
+
+	/// <summary>The id of the extension.</summary>
+	[Parameter, EditorRequired] public string Package { get; set; } = null!;
+
+	/// <summary>Opens a list to choose from.</summary>
+	[Parameter] public EventCallback<PickerPage> OnAsk { get; set; }
+}

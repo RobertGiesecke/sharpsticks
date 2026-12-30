@@ -28,6 +28,9 @@ public sealed class PaneSelection
 	/// <summary>The id of a package in the Profile tab, whose details are shown. Null while a version is selected.</summary>
 	public string? Extension { get; private set; }
 
+	/// <summary>The id of one of several connections of <see cref="Extension"/>. Only its settings are shown then.</summary>
+	public string? Connection { get; private set; }
+
 	/// <summary>The details of a route with a blend show its precision curve and not the normal one.</summary>
 	public bool ShowsPrecision { get; set; }
 
@@ -46,16 +49,16 @@ public sealed class PaneSelection
 	{
 		if (Version != version || Extension is not null)
 		{
-			(Version, Extension) = (version, null);
+			(Version, Extension, Connection) = (version, null, null);
 			Changed?.Invoke();
 		}
 	}
 
-	public void SelectExtension(string? extension)
+	public void SelectExtension(string? extension, string? connection = null)
 	{
-		if (Extension != extension)
+		if (Extension != extension || Connection != connection)
 		{
-			(Version, Extension) = (null, extension);
+			(Version, Extension, Connection) = (null, extension, connection);
 			Changed?.Invoke();
 		}
 	}
@@ -85,7 +88,7 @@ public static class PlaceText
 		var title = place.Tab switch
 		{
 			EditorTab.Routes => Route(work, place, mode),
-			EditorTab.Inputs or EditorTab.Outputs => Control(document, place),
+			EditorTab.Inputs or EditorTab.Outputs => Control(work, place),
 			EditorTab.Devices => Device(document, place.Device),
 			_ => place.Extension is { } extension ? $"Extension {extension}"
 				: VersionsView.Of(work).Branches.FirstOrDefault(branch => VersionsView.KeyOf(branch.Id) == place.Version) is { } branch ? $"Branch {branch.Name}"
@@ -109,7 +112,7 @@ public static class PlaceText
 			place = place with { Route = null };
 		}
 
-		if (place.Group is not null && GroupName(work.Document, place) is null)
+		if (place.Group is not null && GroupName(work, place) is null)
 		{
 			place = place with { Group = null, Origin = null };
 		}
@@ -183,15 +186,16 @@ public static class PlaceText
 			? $"Route {new RouteText(work.Document).Name(work.Document.Routes.OrEmpty().First(route => route.Id == place.Route))}"
 			: null;
 
-	private static string? Control(ProfileDocument document, Place place)
+	private static string? Control(Workspace work, Place place)
 	{
+		var document = work.Document;
 		var isInput = place.Tab == EditorTab.Inputs;
 		if (place.Group is null)
 		{
 			return isInput ? "Inputs" : "Outputs";
 		}
 
-		if (GroupName(document, place) is not { } group)
+		if (GroupName(work, place) is not { } group)
 		{
 			return null;
 		}
@@ -211,6 +215,11 @@ public static class PlaceText
 				: null;
 		}
 
+		if (isInput && ReportedThings.IsGroup(place.Group))
+		{
+			return place.Origin is { } origin && ReportedThings.Find(work, place.Group, origin) is { } thing ? $"{group}: {thing.Name}" : $"All of {group}";
+		}
+
 		return place.Origin is null
 			? (isInput ? "Inputs of " : "Outputs of ") + group
 			: (isInput ? "Input " : "Output ") + (ControlName(document, place) ?? $"{group} {place.Origin}");
@@ -218,6 +227,9 @@ public static class PlaceText
 
 	private static bool IsComputed(Place place) => place is { Tab: EditorTab.Inputs, Group: ComputedInputs.Group };
 	private static bool IsState(Place place) => place is { Tab: EditorTab.Inputs, Group: States.Group };
+
+	private static string? GroupName(Workspace work, Place place) =>
+		GroupName(work.Document, place) ?? (place.Tab == EditorTab.Inputs ? ReportedThings.NameOf(work, place.Group) : null);
 
 	private static string? GroupName(ProfileDocument document, Place place) => place.Group switch
 	{

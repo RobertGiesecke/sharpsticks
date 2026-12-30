@@ -47,9 +47,25 @@ internal static class CodeNames
 	/// <summary>What a script calls the type.</summary>
 	public static string Of(string typeName) => (typeName.StartsWith(Global, StringComparison.Ordinal) ? typeName.Substring(Global.Length) : typeName).TrimEnd('?');
 
+	/// <summary>Begins the names of the generated methods for a value that is made of parts.</summary>
+	public static string PartsMethod(string typeName)
+	{
+		var name = new System.Text.StringBuilder("Parts_");
+		foreach (var letter in Of(typeName))
+		{
+			// Two different types never get one name.
+			name.Append(letter == '_' ? "__" : char.IsLetterOrDigit(letter) ? letter.ToString() : "_" + (int)letter + "_");
+		}
+
+		return name.ToString();
+	}
+
 	/// <summary>The name in the code is that in the profile with a capital letter, so the description needs no word about it.</summary>
 	public static bool IsUsual(string name, string code) => name.Length > 0 && char.ToUpperInvariant(name[0]) + name.Substring(1) == code;
 }
+
+/// <summary>A property with [Preview].</summary>
+internal sealed record PreviewModel(string PropertyName, bool IsColor);
 
 /// <summary>A type with [DeriveConfig].</summary>
 internal sealed record CustomTypeModel
@@ -78,6 +94,15 @@ internal sealed record CustomTypeModel
 	public string? Description { get; init; }
 	public SourceLocation? Location { get; init; }
 	public EquatableArray<SettingModel> Settings { get; init; }
+
+	/// <summary>What an output shows, only for one with values of its own.</summary>
+	public SettingModel? Shown { get; init; }
+
+	public PreviewModel? Preview { get; init; }
+
+	/// <summary>The static property with [OfferedEntries].</summary>
+	public string? EntriesProperty { get; init; }
+
 	public EquatableArray<Problem> Problems { get; init; }
 
 	/// <summary>Whether code can be written for it.</summary>
@@ -97,8 +122,8 @@ internal sealed record SettingModel
 	/// <summary>The type of the value, or of an entry of the list.</summary>
 	public required string ValueTypeName { get; init; }
 
-	/// <summary>What the code calls an enum.</summary>
-	public string? Code => Value == "enum" ? CodeNames.Of(ValueTypeName) : null;
+	/// <summary>What the code calls an enum, or a value that is made of parts.</summary>
+	public string? Code => Value is "enum" or "parts" ? CodeNames.Of(ValueTypeName) : null;
 
 	/// <summary>What the code calls the property, if that isn't the usual.</summary>
 	public string? PropertyCode => CodeNames.IsUsual(Name, PropertyName) ? null : PropertyName;
@@ -121,6 +146,16 @@ internal sealed record SettingModel
 	public bool List { get; init; }
 	public bool Integer { get; init; }
 	public bool Advanced { get; init; }
+
+	/// <summary>It has [OfferEachValue].</summary>
+	public bool OffersEach { get; init; }
+
+	/// <summary>It has [Secret].</summary>
+	public bool Secret { get; init; }
+
+	/// <summary>What profiles call the type of the connection.</summary>
+	public string? Connection { get; init; }
+
 	public string? DefaultJson { get; init; }
 	public double? Min { get; init; }
 	public double? MinExclusive { get; init; }
@@ -132,6 +167,12 @@ internal sealed record SettingModel
 	public EquatableArray<string> OptionCodes { get; init; }
 
 	public EquatableArray<string> Accepts { get; init; }
+
+	/// <summary>What the value is made of.</summary>
+	public EquatableArray<SettingModel> Parts { get; init; }
+
+	/// <summary>For a value that is made of parts.</summary>
+	public PreviewModel? Preview { get; init; }
 
 	/// <summary>The number of a <c>MouseAxisMode</c>.</summary>
 	public int? MouseMode { get; init; }

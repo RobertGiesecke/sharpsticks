@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json.Nodes;
 
 namespace SharpSticks.Profiles;
 
@@ -68,7 +69,9 @@ public sealed class ProfileRuntime<TInputDevice, TOutputDevice> : IDisposable
 			}
 		}
 
-		return NamelessProfile.Of(mine) == NamelessProfile.Of(its);
+		// Connections are in no profile, so with another passphrase it looks the same.
+		return NamelessProfile.Of(mine) == NamelessProfile.Of(its) && Connections.Count == other.Connections.Count
+			&& Connections.All(connection => other.Connections.TryGetValue(connection.Key, out var key) && key == connection.Value);
 	}
 
 	/// <summary>The curves that were tuned, as they are now. Guarded by itself.</summary>
@@ -122,6 +125,51 @@ public sealed class ProfileRuntime<TInputDevice, TOutputDevice> : IDisposable
 		}
 	}
 
+	/// <summary>Null for a profile that is only watched, and for one whose program has no such outputs.</summary>
+	internal Func<ValueOutputDto, JsonNode, OutputRules>? CompileTest { get; init; }
+
+	/// <summary>Makes what these extensions offer. Null for a profile whose program has no extension.</summary>
+	internal Func<ImmutableArray<string>, ImmutableArray<OfferedType>>? CompileOffers { get; init; }
+
+	/// <param name="Output">Its id in the editor.</param>
+	/// <param name="Failure">Why it couldn't be opened.</param>
+	private sealed record TestedOutput(string Output, string? Failure);
+
+	private volatile TestedOutput? _TestedOutput;
+
+	/// <summary>Why the output that is tested can't show it.</summary>
+	private PartProblem? ReadTestProblem() => _TestedOutput is { } tested && (tested.Failure ?? ((IOutputTestRuntime)_Runtime).TestProblem) is { } text && !string.IsNullOrWhiteSpace(text)
+		? new(new TestedPart(tested.Output), text)
+		: null;
+
+	/// <summary>
+	/// Shows a value at an output with values of its own, whatever its rules say, also if the profile that runs doesn't have this output.
+	/// See <see cref="IOutputTestRuntime.TestOutput"/>. Can be called from any thread but the one of the profile.
+	/// </summary>
+	/// <param name="test">Null ends the test.</param>
+	/// <returns>False if the profile is paused or only watched, or if the output can't be opened, such as for a device that the running profile doesn't know.</returns>
+	public bool TestOutput(OutputTest? test)
+	{
+		if (CompileTest is not { } compile || _Runtime is not IOutputTestRuntime runtime)
+		{
+			return false;
+		}
+
+		try
+		{
+			var isShown = runtime.TestOutput(test is null ? null : compile(test.Output, test.Value));
+			_TestedOutput = test is not null && isShown ? new(test.Output.Id, null) : null;
+			return isShown;
+		}
+		// Settings that are still being typed, or whatever the code of the extension throws. The profile goes on without the test.
+		catch (Exception exception)
+		{
+			runtime.TestOutput(null);
+			_TestedOutput = new(test!.Output.Id, exception.Message);
+			return false;
+		}
+	}
+
 	/// <param name="runtime">What runs.</param>
 	/// <param name="heldInputs">What it holds down.</param>
 	/// <param name="origins">Which profile routes the runtime's routes come from.</param>
@@ -144,8 +192,14 @@ public sealed class ProfileRuntime<TInputDevice, TOutputDevice> : IDisposable
 	/// <summary>The ids of the profile's outputs by the number of their device. Only live values need them.</summary>
 	internal ImmutableDictionary<uint, string> OutputIds { get; init; } = ImmutableDictionary<uint, string>.Empty;
 
+	/// <inheritdoc cref="CompiledProfile.Connections"/>
+	internal ImmutableDictionary<Connection, string> Connections { get; init; } = ImmutableDictionary<Connection, string>.Empty;
+
 	/// <inheritdoc cref="CompiledProfile.ExtensionTargets"/>
 	internal ImmutableDictionary<ButtonTarget, CustomButtonTargetDto> ExtensionTargets { get; init; } = ImmutableDictionary<ButtonTarget, CustomButtonTargetDto>.Empty;
+
+	/// <inheritdoc cref="CompiledProfile.ValueOutputs"/>
+	internal ImmutableDictionary<OutputTarget, string> ValueOutputs { get; init; } = ImmutableDictionary<OutputTarget, string>.Empty;
 
 	/// <inheritdoc cref="CompiledProfile.HandoverNames"/>
 	internal HandoverNames? HandoverNames { get; init; }
@@ -233,6 +287,10 @@ public sealed class ProfileRuntime<TInputDevice, TOutputDevice> : IDisposable
 			ComputedSources = ComputedSources,
 			Outputs = OutputIds,
 			ExtensionTargets = ExtensionTargets,
+			Connections = Connections,
+			ValueOutputs = ValueOutputs,
+			TestProblem = CompileTest is null ? null : ReadTestProblem,
+			CompileOffers = CompileOffers,
 		};
 	}
 
@@ -496,6 +554,8 @@ public static class ProfileRuntime
 		{
 			ComputedSources = compiled.ComputedSources,
 			ExtensionTargets = compiled.ExtensionTargets,
+			Connections = compiled.Connections,
+			ValueOutputs = compiled.ValueOutputs,
 			// Two outputs can't have the same device.
 			OutputIds = (profile.Document.Outputs ?? ImmutableSortedDictionary<string, OutputDto>.Empty)
 				.DistinctBy(static output => output.Value.DeviceId).ToImmutableDictionary(static output => output.Value.DeviceId, static output => output.Key),
@@ -504,6 +564,8 @@ public static class ProfileRuntime
 			Pause = options?.Pause,
 			Document = isTunable ? profile.Document : null,
 			Source = kept is not null ? profile : null,
+			CompileTest = isWatch || customTypes?.Any(static kind => kind.Schema.Category == CustomCategories.ValueOutput) != true ? null : (output, value) => ProfileCompiler.CompileTest(profile, deviceIds, customTypes, output, value),
+			CompileOffers = customTypes?.Any(static kind => kind.Entries is not null) != true ? null : packages => ProfileCompiler.CompileOffers(profile, deviceIds, customTypes, packages),
 			CompileTuned = isTunable ? (id, modifier) => ProfileCompiler.CompileTuned(profile, deviceIds, customTypes, id, modifier) : null,
 			OwnedInputs = kept is not null ? [..used] : [],
 			Inputs = inputs,
@@ -534,6 +596,7 @@ public static class ProfileRuntime
 			MainLayer = compiled.MainLayer,
 			Layers = compiled.Layers,
 			Routes = compiled.Routes,
+			Outputs = compiled.Outputs,
 			// They are among the problems of the profile already, with the names that it has for everything.
 			PossibleCircles = PossibleCircles.Ignore,
 			UnusedStates = unusedStates,

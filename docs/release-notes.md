@@ -24,7 +24,9 @@ Scripts that use the packages normally need no changes in their code. A few thin
 - Your own modifiers, macro steps and calculated inputs, in classes marked with `DeriveConfig`. The editor shows a form for their settings. A calculated axis can go wherever an axis of a device can be a position: into fine axis routes, absolute-to-relative routes, and as the lever of a blend.
 - Your own outputs: a class derived from `ButtonTarget` with `DeriveConfig` can be pressed and let go like a button of a virtual device or a key, by routes, zones and macros. `SharedConnections` opens a device once for all outputs that need it.
 - Your own calculated inputs can also bring in data from outside, such as what a game or another program reports: their runtime object implements `IOutsideRuntimeSource`. The setup closes it at the end, wakes up when it calls `Set` of `IRuntimeContext.OutsideSignal`, and lets go of everything it works while there is no data.
+- A class derived from `Connection<TClient>` with `DeriveConfig` describes the way to something outside, such as a game or a server: its address, a port, a passphrase. Your calculated inputs, outputs, modifiers and macro steps take it as a setting and share one client. `[Secret]` marks a text that is never shown and never written into a profile or a script.
 - If an output and a calculated input of yours are about the same thing outside, such as a shift state of a stick, `INamesOutsideState` lets both name it. A setup that sets what it reads is then refused.
+- The editor lists everything that an extension offers with `[OfferedEntries]`, with what it says now. `Subject`, `ValueName`, `IsCombination` and `Unit` of `OfferedEntry<T>` put entries together that belong together, and `IReportsNumber` gives it the real number behind an axis.
 - `[ChoosesOnly]` on such a class means that it may choose modes and curves, but not press anything. Profiles that use it as the input of a route or a macro are refused.
 - `[AdvancedSetting]` on a setting of your own class is for what most people never need to change: the editor shows it only after a click on "Advanced".
 - Several modifiers one after the other: in `curve.Then(blend)`, the blend gets what the curve gives. It can stand wherever a modifier can, also inside another one.
@@ -57,6 +59,7 @@ Scripts that use the packages normally need no changes in their code. A few thin
 
 - Every valid edit is saved. While a profile runs, Apply puts the edits into it. The outputs keep their values, unless you changed which outputs the profile uses. If you only changed names, macros that are running go on too.
 - With Tune while running, a curve changes in the running profile while you drag it.
+- What an extension needs to reach a game or a server is set once for all profiles, below the extension on the Profile tab, which also says whether it works. A profile can have its own, and there can be several with names. The settings stay on this PC: profiles, versions and exported files only have the name.
 - When a device is unplugged or comes back, the editor says so and shows which routes wait for it.
 - Live values on routes, inputs, outputs and curves, also without running the profile.
 - Listen: press or move a control and the editor finds it, also on a device the profile doesn't have yet or that you plug in just then. Where a key or a mouse button fits, it finds those too.
@@ -70,7 +73,7 @@ Scripts that use the packages normally need no changes in their code. A few thin
 - A macro can have a name that says what it is for, and is then called that everywhere. An older version loads such a profile too, but leaves the name out when it saves.
 - Versions of a profile with their changes, branches, and taking changes over from one branch into another. Several editor windows stay in step.
 - Device files that several profiles share.
-- Pictures of your devices with zones that light up.
+- Pictures of your devices with zones that light up. A zone can also have a light of the device, and shows its color. What the profile uses and no zone stands for is listed above the picture.
 - An extension can bring outputs, such as a function of a device. They are listed with the keys and the mouse, and their settings are shown where they are used. A profile that uses one needs this version.
 - Extensions: packages with your own code, for one profile or for all. Your code opens in Rider, VS Code, Passenger, Zed or another program that you choose on the Settings page.
 - A profile with your own code gets a program of its own for each applied version, so it starts faster. For other profiles you can have one made. The Settings page lists these programs with their size, and you choose there how many programs and versions are kept.

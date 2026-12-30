@@ -262,6 +262,11 @@ internal static class ProfileSettings
 			return [new JsonObject { ["custom"] = 1 }, new JsonObject { ["custom"] = 2 }];
 		}
 
+		if (type == typeof(JsonNode))
+		{
+			return [1, 2];
+		}
+
 		var info = Info(type);
 		return info.Kind switch
 		{

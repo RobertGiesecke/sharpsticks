@@ -12,6 +12,7 @@ namespace SharpSticks.App;
 /// since the code was loaded. With <c>"throws": { "message": "", "file": "", "line": 1 }</c>, a modifier throws in its
 /// first step, and so do a computed input and a macro step. The lines in <c>"writes": []</c> go to the console when one is opened.
 /// With <c>"noData": { "gear": "The game isn't running." }</c>, the computed input <c>gear</c> has no data and says why.
+/// With <c>"connections": { "game.server\nDemo.Game": { "text": "The game isn't running.", "fault": false } }</c>, a connection says that. An empty text is a connection that works.
 /// </summary>
 internal sealed partial class SimulatedBuilds : ICustomBuilds, IDisposable
 {
@@ -79,6 +80,20 @@ internal sealed partial class SimulatedBuilds : ICustomBuilds, IDisposable
 		using var document = JsonDocument.Parse(File.ReadAllText(path));
 		return document.RootElement.TryGetProperty("noData", out var all)
 			? all.EnumerateObject().ToImmutableDictionary(static entry => entry.Name, static entry => entry.Value.GetString()!)
+			: [];
+	}
+
+	/// <summary>What the connections say, by their keys. Read anew each time.</summary>
+	public static ImmutableDictionary<string, (string Text, bool IsFault)> ConnectionsFromEnvironment()
+	{
+		if (Environment.GetEnvironmentVariable(Variable) is not { Length: > 0 } path)
+		{
+			return [];
+		}
+
+		using var document = JsonDocument.Parse(File.ReadAllText(path));
+		return document.RootElement.TryGetProperty("connections", out var all)
+			? all.EnumerateObject().ToImmutableDictionary(static entry => entry.Name, static entry => (entry.Value.GetProperty("text").GetString()!, entry.Value.GetProperty("fault").GetBoolean()))
 			: [];
 	}
 

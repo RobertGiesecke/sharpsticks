@@ -11,7 +11,19 @@ public enum SetupPartKind : byte
 
 	/// <summary>An output of an extension, by its <see cref="CustomOutputUses.KeyOf"/>.</summary>
 	Output = 2,
+
+	/// <summary>An entry of <see cref="ProfileDocument.ValueOutputs"/>, by its id.</summary>
+	ValueOutput = 3,
+
+	/// <summary>The output that is tested, by its id in the editor. It may not be applied yet, see <see cref="OutputTest"/>.</summary>
+	Test = 4,
+
+	/// <summary>A connection of the PC, by its <see cref="ConnectionKeys.Of(StoredConnection)"/>. It is there as long as something uses it, and has no text while it works.</summary>
+	Connection = 5,
 }
+
+/// <summary>Stands for the output that is tested among the parts of a <see cref="PartProblem"/>.</summary>
+internal sealed record TestedPart(string Output);
 
 /// <summary>
 /// Everything that keeps a part of the profile from working at the moment. It always has all of it, and only comes when
@@ -21,6 +33,9 @@ internal ref struct LiveProblemsReader
 {
 	/// <summary>Longer texts are cut.</summary>
 	public const int MaxTextLength = 500;
+
+	/// <summary>Added to the kind if the user has nothing to change.</summary>
+	internal const byte NoFault = 0x80;
 
 	private ReadOnlySpan<byte> _Left;
 	private ReadOnlySpan<byte> _Key;
@@ -40,7 +55,7 @@ internal ref struct LiveProblemsReader
 		var all = reader;
 		for (var left = BinaryPrimitives.ReadUInt16LittleEndian(message[LiveMessage.HeaderSize..]); left > 0; left--)
 		{
-			if (!all.MoveNext() || all.Kind is < SetupPartKind.Source or > SetupPartKind.Output)
+			if (!all.MoveNext() || all.Kind is < SetupPartKind.Source or > SetupPartKind.Connection)
 			{
 				return false;
 			}
@@ -50,6 +65,9 @@ internal ref struct LiveProblemsReader
 	}
 
 	public SetupPartKind Kind { get; private set; }
+
+	/// <inheritdoc cref="IReportsProblem.IsFault"/>
+	public bool IsFault { get; private set; }
 
 	/// <summary>Which one of its kind. A string is only made when it is read.</summary>
 	public readonly string Key => Encoding.UTF8.GetString(_Key);
@@ -64,7 +82,8 @@ internal ref struct LiveProblemsReader
 			return false;
 		}
 
-		Kind = (SetupPartKind)_Left[0];
+		Kind = (SetupPartKind)(_Left[0] & ~NoFault);
+		IsFault = (_Left[0] & NoFault) == 0;
 		_Left = _Left[1..];
 		return TryTake(out _Key) && TryTake(out _Text);
 	}

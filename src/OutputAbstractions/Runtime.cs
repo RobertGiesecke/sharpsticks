@@ -388,8 +388,11 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		bool opensExtensionOutputs = true,
 		ICollection<IDisposable>? opened = null,
 		bool opensOutsideSources = true,
-		List<IOutsideRuntimeSource>? outsideSources = null)
+		List<IOutsideRuntimeSource>? outsideSources = null,
+		ImmutableArray<OutputRules> outputs = default)
 	{
+		// If something after this fails, nobody has this runtime, and whoever builds it closes them.
+		opened?.Add(_Connections);
 		_OpensOutsideSources = opensOutsideSources;
 		_OutsideSources = outsideSources ?? [];
 		_OwnsDevices = deviceOwnership == DeviceOwnership.Runtime;
@@ -569,6 +572,12 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 
 		// Build the apply sink for each output-button state index, once, from its target.
 		var sinks = new IButtonStateSink[_OutputButtonStates.Length];
+		if (!outputs.IsDefaultOrEmpty || _OutputStateIndexByTarget.Any(static entry => entry.Key.IsOfExtension))
+		{
+			_ExtensionOutputs = new(opensExtensionOutputs, _Connections);
+			opened?.Add(_ExtensionOutputs);
+		}
+
 		foreach (var (target, index) in _OutputStateIndexByTarget)
 		{
 			if (!target.IsOfExtension)
@@ -577,14 +586,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 				continue;
 			}
 
-			if (_ExtensionOutputs is null)
-			{
-				_ExtensionOutputs = new(opensExtensionOutputs);
-				// If something after this fails, nobody has this runtime, and whoever builds it closes them.
-				opened?.Add(_ExtensionOutputs);
-			}
-
-			sinks[index.Value] = _ExtensionOutputs.Open(target, this);
+			sinks[index.Value] = _ExtensionOutputs!.Open(target, this);
 		}
 
 		_Sinks = [..sinks];
@@ -661,6 +663,8 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 				DecrementSuppressors);
 		// The engine has registered these sources already, so this adds none.
 		_MacroSourceSlots = [..mergedMacroRoutes.Select(route => RegisterButtonSource(route.Binding).Index)];
+
+		_ValueOutputs = OpenValueOutputs(outputs);
 
 		if (readsUnusedStates)
 		{
@@ -1139,6 +1143,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 				try
 				{
 					// First, because one of them may press keys itself.
+					EndTest(isLast: true);
 					_ExtensionOutputs?.ReleaseAll();
 				}
 				finally
@@ -1236,6 +1241,11 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 			ApplyAxes(shouldLogNow ? debugLogger : null);
 			StepMouseAxes();
 			StepScrollAxes();
+		}
+
+		if (_ValueOutputs is { } outputs)
+		{
+			ShowValues(outputs);
 		}
 
 		// Commit this frame's synthesized events (macro keys + mouse moves/buttons/scroll)
@@ -1863,6 +1873,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 
 	public void Dispose()
 	{
+		EndTest(isLast: true);
 		_Tuning?.Dispose();
 		CloseOutsideSources();
 		_Macros?.Dispose();
@@ -1877,7 +1888,10 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		_PauseWhen?.Dispose();
 		_PauseUnless?.Dispose();
 		_ConditionChanged?.Dispose();
-		_ExtensionOutputs?.Dispose();
+		using (_Connections)
+		{
+			_ExtensionOutputs?.Dispose();
+		}
 
 		if (_OwnsDevices)
 		{

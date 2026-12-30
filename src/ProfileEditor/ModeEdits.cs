@@ -61,6 +61,12 @@ public static class ModeEdits
 		used.UnionWith(document.LayerControls.OrEmpty().Select(static control => control.Id));
 		used.UnionWith(document.Curves?.Keys ?? []);
 		used.UnionWith(document.Computed?.Keys ?? []);
+		foreach (var output in ValueOutputEdits.All(document))
+		{
+			used.Add(output.Id);
+			used.UnionWith(output.Rules.OrEmpty().Select(static rule => rule.Id));
+		}
+
 		foreach (var route in document.Routes.OrEmpty())
 		{
 			used.Add(route.Id);
@@ -93,7 +99,7 @@ public static class ModeEdits
 		}
 
 		// Modes below that override or block its routes do that to the ones these had replaced.
-		document = OverrideReferences.WithoutRoutesOf(document, id);
+		document = ValueOutputEdits.WithoutMode(OverrideReferences.WithoutRoutesOf(document, id), id);
 		layers = Layers(document);
 
 		// In a circle the parent of the deleted mode can be the child itself.

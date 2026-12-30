@@ -31,6 +31,7 @@ public sealed record ChangeText(string Item, string Setting)
 				: null, "Route"),
 			"curves" when id.Length > 0 => Find(document => document.Curves?.GetValueOrDefault(id)?.Name, "Curve"),
 			"computed" when id.Length > 0 => Find(document => document.Computed?.GetValueOrDefault(id) is { } source ? ComputedInputs.Name(document, source) : null, "Computed input"),
+			ValueOutputEdits.Part when id.Length > 0 => Find(document => ValueOutputEdits.Find(document, id) is { } output ? ValueOutputEdits.Name(document, output) : null, "Output"),
 			"layers" when id.Length > 0 => Find(document => ModeTree.Find(document.Layers ?? [], id) is { } layer ? ModeTree.Name(layer) : null, "Mode"),
 			"layerControls" when id.Length > 0 => Find(document => document.LayerControls?.FirstOrDefault(control => ProfileIds.Comparer.Equals(control.Id, id)) is { } control
 				? Switch(document, control)
@@ -120,6 +121,7 @@ public sealed record ChangeText(string Item, string Setting)
 			"routes" when document.Routes?.FirstOrDefault(route => ProfileIds.Comparer.Equals(route.Id, id)) is { } route =>
 				text.Outputs(route) is { IsEmpty: false } outputs ? outputs[0] : text.Line(route).Input,
 			"computed" => text.Source(new ComputedAxisSourceDto { Source = id }),
+			ValueOutputEdits.Part when ValueOutputEdits.Find(document, id) is { } output => ValueOutputEdits.End(document, output),
 			_ => null,
 		};
 	}
@@ -169,10 +171,10 @@ public sealed record ChangeText(string Item, string Setting)
 			AxisSourceDto axis => new RouteText(ours).Source(axis).Name,
 			HatSourceDto hat when zone.Direction is null => $"Hat {hat.Hat}",
 			ButtonSourceDto button => new RouteText(ours).Source(button).Name,
-			_ => null,
+			_ => zone.Light is { } light ? PictureLights.Name(ours, light, null) : null,
 		};
 		var what = control is null ? $"{name}, zone" : $"{name}, zone of {control}";
-		return path.Length == 7 ? what : $"{what}, {path[^1] switch { "x" or "y" => "place", "width" or "height" => "size", "axis" or "button" or "hat" or "direction" or "group" => "control", var other => Lower(CustomText.Words(other)) }}";
+		return path.Length == 7 ? what : path[7] == "light" ? $"{what}, light" : $"{what}, {path[^1] switch { "x" or "y" => "place", "width" or "height" => "size", "axis" or "button" or "hat" or "direction" or "group" => "control", var other => Lower(CustomText.Words(other)) }}";
 
 		string? WholeOf(ProfileDocument document, PictureZone zone) =>
 			document.Devices?.GetValueOrDefault(alias) is { } device && LinkedZones.WholeOf(device, zone) is { } id ? InputNames.OfGroup(device, id) : null;
@@ -272,9 +274,14 @@ public sealed record ChangeText(string Item, string Setting)
 				};
 		}
 
+		if ((ValueOutputEdits.RuleSetting(ours, path) ?? ValueOutputEdits.RuleSetting(theirs, path)) is { } rule)
+		{
+			return rule;
+		}
+
 		if ((CustomSetting.Of(ours, path, kinds) ?? CustomSetting.Of(theirs, path, kinds)) is { } custom)
 		{
-			return path[0] == "computed" ? custom.Label : InPart(ours, theirs, path[..path.IndexOf("values")], from, custom.Label);
+			return path[0] is "computed" or ValueOutputEdits.Part ? custom.Label : InPart(ours, theirs, path[..path.IndexOf("values")], from, custom.Label);
 		}
 
 		if ((SettingFields.Find(ours, path) ?? SettingFields.Find(theirs, path)) is { } found)
@@ -566,7 +573,7 @@ public sealed record ChangeText(string Item, string Setting)
 			return Join(document, json is null ? [] : steps, detail);
 		}
 
-		if (CustomSetting.Of(document, path, kinds)?.Say(document) is { } custom)
+		if ((ValueOutputEdits.RuleValue(document, path, kinds) ?? CustomSetting.Of(document, path, kinds)?.Say(document)) is { } custom)
 		{
 			return custom;
 		}

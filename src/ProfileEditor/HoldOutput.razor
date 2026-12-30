@@ -1,0 +1,210 @@
+@* "Hold to test" for an output with values of its own: the running profile shows one at the device while the button is held, whatever the rules say. *@
+@* Mostly to find out which number is which light, so it also tests what isn't applied yet. It never comes and goes, because that would move the rest. *@
+@using System.Text.Json
+@using System.Text.Json.Nodes
+@inherits LivePart
+@implements IDisposable
+@inject Microsoft.JSInterop.IJSRuntime Js
+@{
+	var refusal = Refusal();
+	var why = refusal ?? _Failure;
+	var value = Value();
+}
+<div class="hold-test">
+	<button class="b @(_IsHeld ? "on" : null)" id="output-test" data-action="" aria-pressed="@(_IsHeld ? "true" : "false")" aria-describedby="output-test-state" disabled="@(refusal is not null)"
+	        title="Shows it at the device as long as you hold this, whatever the rules say."
+	        @onpointerdown="OnDown" @onpointerup="Release" @onpointercancel="Release" @onlostpointercapture="Release"
+	        @onkeydown="OnKeyDown" @onkeyup="OnKeyUp" @onblur="Release">Hold to test</button>
+	<span id="output-test-state" class="small @(why is not null && refusal is null ? "bad" : "d")" role="status">@if (why is not null)
+	{
+		@why
+	}
+	else if (value is not null)
+	{
+		if (ValueOutputEdits.Color(Shown, value) is { } color)
+		{
+			<span class="swatch" style="background: @color" aria-hidden="true"></span>
+		}
+		<span class="@(_IsHeld ? "live" : null)">@(_IsHeld ? "Shows" : "Will show"): @ValueOutputEdits.Value(Work.Document, Schema, value)</span>
+	}</span>
+</div>
+
+@code {
+	/// <summary>The profile stops showing it a second after it heard of it last.</summary>
+	private static readonly TimeSpan _Again = TimeSpan.FromMilliseconds(300);
+
+	private bool _IsHeld;
+	private bool _IsSending;
+	private bool _IsRunning;
+	private bool _IsPaused;
+	private string? _Failure;
+	private TaskCompletionSource _LetGo = new();
+	private (ProfileDocument Applied, bool HasCode)? _Known;
+
+	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+	[Parameter, EditorRequired] public ValueOutputDto Output { get; set; } = null!;
+
+	/// <summary>The rule whose value is open. Without one the first rule counts.</summary>
+	[Parameter] public string? Rule { get; set; }
+
+	private CustomSchema? Schema => ValueOutputEdits.Schema(Work.Kinds, Output);
+	private CustomSettingSchema? Shown => Schema?.Shown;
+
+	protected override string Key => LiveValues.ModeKey;
+
+	protected override ImmutableArray<string> MoreKeys => [LiveProblems.KeyOf(SetupPartKind.Test, Output.Id)];
+
+	protected override bool Update()
+	{
+		var before = (_IsRunning, _IsPaused, _Failure);
+		(_IsRunning, _IsPaused) = (Values is { IsRunning: true }, Values is { IsRunning: true, IsPaused: true });
+		if (!_IsRunning || _IsPaused)
+		{
+			Release();
+		}
+
+		if (_IsHeld)
+		{
+			// Stays there after the button is let go: a light that doesn't come on doesn't say whether its number is wrong.
+			_Failure = Values?.Problems.Of(SetupPartKind.Test, Output.Id);
+		}
+
+		return before != (_IsRunning, _IsPaused, _Failure);
+	}
+
+	private JsonNode? Value()
+	{
+		var rules = Output.Rules.OrEmpty();
+		return (rules.FirstOrDefault(rule => rule.Id == Rule) ?? rules.FirstOrDefault())?.Value ?? (Shown is { } shown ? ValueOutputEdits.First(shown) : null);
+	}
+
+	/// <summary>Why it can't be tested now.</summary>
+	private string? Refusal() =>
+		Schema?.Shown is null ? "Its extension isn’t loaded."
+		: !_IsRunning ? "Start the profile to test it."
+		: _IsPaused ? "The profile is paused."
+		: HasBadSettings() ? "Its settings have a problem."
+		: !IsKnown() ? "Apply first."
+		: null;
+
+	private bool HasBadSettings()
+	{
+		var path = ValueOutputEdits.Path(Work.Document, Output.Id);
+		return Work.Problems.Any(problem => problem.Severity == ProblemSeverity.Error
+			&& (problem.Path == path || problem.Path.StartsWith($"{path}.values", StringComparison.Ordinal)) && problem.Code != ProfileValidator.DuplicateValueOutput);
+	}
+
+	/// <summary>
+	/// Whether the running program can open it: it has the code of every package of the applied profile if that uses any, and knows only
+	/// the devices of that profile. The output itself doesn't have to be applied.
+	/// </summary>
+	private bool IsKnown()
+	{
+		var applied = Work.Applied;
+		if (_Known is not { } known || !ReferenceEquals(known.Applied, applied))
+		{
+			_Known = known = (applied, CustomCodeNeed.UsesCustomTypes(LoadedProfile.FromDocument(applied)));
+		}
+
+		return known.HasCode
+			&& (Output.Package is not { } package || VersionOf(applied, package) is { } version && version == VersionOf(Work.Document, package))
+			&& Schema!.Properties.OrEmpty().Where(static setting => setting.Value == CustomValueKinds.InputDevice)
+				.All(setting => Output.Values[setting.Name] is not JsonValue name || !name.TryGetValue<string>(out var alias) || applied.Devices?.ContainsKey(alias) == true);
+	}
+
+	private static string? VersionOf(ProfileDocument document, string package) =>
+		document.Packages.OrEmpty().FirstOrDefault(one => string.Equals(one.Id, package, StringComparison.OrdinalIgnoreCase))?.Version;
+
+	private void OnDown(PointerEventArgs args)
+	{
+		if (args.Button == 0)
+		{
+			// So that it is also released when the pointer has left the button.
+			ModeDom.Capture(Js, "output-test", args.PointerId);
+			Hold();
+		}
+	}
+
+	private void OnKeyDown(KeyboardEventArgs args)
+	{
+		if (IsPress(args))
+		{
+			Hold();
+		}
+	}
+
+	private void OnKeyUp(KeyboardEventArgs args)
+	{
+		if (IsPress(args))
+		{
+			Release();
+		}
+	}
+
+	private static bool IsPress(KeyboardEventArgs args) => args.Key is " " or "Enter";
+
+	private void Hold()
+	{
+		if (_IsHeld || Refusal() is not null)
+		{
+			return;
+		}
+
+		(_IsHeld, _Failure, _LetGo) = (true, null, new());
+		if (!_IsSending)
+		{
+			_ = SendAsync();
+		}
+	}
+
+	private void Release()
+	{
+		_IsHeld = false;
+		_LetGo.TrySetResult();
+	}
+
+	public new void Dispose()
+	{
+		Release();
+		base.Dispose();
+	}
+
+	/// <summary>Says that it is held, again and again, and at the end that it no longer is.</summary>
+	private async Task SendAsync()
+	{
+		_IsSending = true;
+		var profile = Work.ProfileId;
+		try
+		{
+			while (_IsHeld && Value() is { } value)
+			{
+				var test = new OutputTest { Output = Output with { Rules = null }, Value = value.DeepClone() };
+				await AskAsync(profile, test);
+				await Task.WhenAny(_LetGo.Task, Task.Delay(_Again));
+			}
+
+			await AskAsync(profile, null);
+		}
+		catch (HostException exception)
+		{
+			// The profile lets go by itself when it hears nothing.
+			_Failure = exception.Message;
+			Release();
+			StateHasChanged();
+		}
+		finally
+		{
+			_IsSending = false;
+		}
+	}
+
+	private Task AskAsync(string profile, OutputTest? test) => (Values?.Host ?? throw new InvalidOperationException()).AskAsync("output.test", json =>
+	{
+		json.WriteString("profile", profile);
+		if (test is not null)
+		{
+			json.WritePropertyName("test");
+			json.WriteRawValue(test.ToJson());
+		}
+	});
+}

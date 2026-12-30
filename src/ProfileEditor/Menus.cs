@@ -186,11 +186,11 @@ public static class Menus
 		["versions"] = [[new("versions-merge", "Merge into one")]],
 		["zone"] =
 		[
-			[new("zone-go", "Go to {0}"), new("zone-add-route")],
+			[new("zone-go", "Go to {0}"), new("zone-light-go", "Go to {0}"), new("zone-add-route")],
 			[
 				new("zone-edit", "Edit this zone"), new("zone-add-linked", "Add zone for {0}"), new("zone-join"),
 			],
-			[new("zone-assign"), new("zone-rename", "Rename"), new("zone-shape", "Make it {0}"), new("zone-delete", "Delete zone")],
+			[new("zone-assign"), new("zone-light"), new("zone-rename", "Rename"), new("zone-shape", "Make it {0}"), new("zone-delete", "Delete zone")],
 		],
 		["picture"] =
 		[

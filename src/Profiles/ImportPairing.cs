@@ -12,6 +12,11 @@ internal static class ImportPairing
 {
 	private const string Id = "id";
 
+	/// <summary>The lists whose entries get their id from what they do. Those of modes are named by the script.</summary>
+	private static readonly ImmutableArray<string> _Lists = ["layerControls", "routes", "valueOutputs"];
+
+	private static IEnumerable<JsonObject> AllItems(JsonObject root) => _Lists.SelectMany(list => Items(root[list]));
+
 	/// <summary>The maps whose entries are named from elsewhere.</summary>
 	/// <param name="Name">What the file calls the map.</param>
 	/// <param name="Kind">The <c>kind</c> of an object that names an entry.</param>
@@ -31,7 +36,7 @@ internal static class ImportPairing
 		var (old, root) = (Node(before), Node(now));
 		var used = Ids(old).Concat(Ids(root)).ToHashSet(ProfileIds.Comparer);
 		var pairs = new List<(JsonObject? Old, JsonObject New)>();
-		foreach (var list in (string[])["layerControls", "routes"])
+		foreach (var list in _Lists)
 		{
 			pairs.AddRange(Pair(Items(old[list]), Items(root[list]), old, root, static item => Base(IdOf(item))));
 		}
@@ -39,7 +44,10 @@ internal static class ImportPairing
 		// The id of a zone has that of its route in it, which can have changed.
 		var zones = pairs.Where(static pair => pair.New["zones"] is not null)
 			.SelectMany(pair => Pair(Items(pair.Old?["zones"]), Items(pair.New["zones"]), old, root, static zone => zone["target"]?.ToJsonString() ?? string.Empty)).ToArray();
-		RenameRoutes(root, Names([..pairs, ..zones], used));
+		// A rule is the same one as long as it has the same condition.
+		var rules = pairs.Where(static pair => pair.New["rules"] is not null)
+			.SelectMany(pair => Pair(Items(pair.Old?["rules"]), Items(pair.New["rules"]), old, root, static rule => rule["when"]?.ToJsonString() ?? string.Empty)).ToArray();
+		RenameRoutes(root, Names([..pairs, ..zones, ..rules], used));
 
 		// The routes have their ids by now, so they tell which curve is which.
 		foreach (var map in _Maps)
@@ -172,7 +180,7 @@ internal static class ImportPairing
 	/// <summary>The places that name each entry: the route and the way to it.</summary>
 	private static ILookup<string, string> Uses(SharedMap map, JsonObject root)
 	{
-		return Items(root["layerControls"]).Concat(Items(root["routes"])).SelectMany(route => Find(route, IdOf(route)))
+		return AllItems(root).SelectMany(route => Find(route, IdOf(route)))
 			.ToLookup(static use => use.Id, static use => use.Place, ProfileIds.Comparer);
 
 		IEnumerable<(string Id, string Place)> Find(JsonNode? node, string place) => node switch
@@ -230,7 +238,7 @@ internal static class ImportPairing
 	// All at once, because ids can change places.
 	private static void RenameRoutes(JsonObject root, Dictionary<string, string> names)
 	{
-		foreach (var item in Items(root["layerControls"]).Concat(Items(root["routes"])))
+		foreach (var item in AllItems(root))
 		{
 			item[Id] = New(IdOf(item));
 			if (item["replaces"] is JsonArray replaces)
@@ -238,9 +246,9 @@ internal static class ImportPairing
 				item["replaces"] = new JsonArray([..replaces.Select(id => (JsonNode?)New(id!.GetValue<string>()))]);
 			}
 
-			foreach (var zone in Items(item["zones"]))
+			foreach (var part in Items(item["zones"]).Concat(Items(item["rules"])))
 			{
-				zone[Id] = New(IdOf(zone));
+				part[Id] = New(IdOf(part));
 			}
 		}
 
@@ -301,7 +309,7 @@ internal static class ImportPairing
 
 	private static IEnumerable<string> Ids(JsonObject root) =>
 	[
-		..Items(root["layers"]).Concat(Items(root["layerControls"])).Concat(Items(root["routes"])).SelectMany(static item => (string[])[IdOf(item), ..Items(item["zones"]).Select(IdOf)]),
+		..Items(root["layers"]).Concat(AllItems(root)).SelectMany(static item => (string[])[IdOf(item), ..Items(item["zones"]).Concat(Items(item["rules"])).Select(IdOf)]),
 		..Map(root["curves"]).Keys, ..Map(root["computed"]).Keys,
 	];
 

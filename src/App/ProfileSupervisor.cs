@@ -853,6 +853,20 @@ internal sealed partial class ProfileSupervisor(Func<RunnerCommand, IRunnerProce
 		return true;
 	}
 
+	/// <summary>Shows a value at an output of the profile as long as this is said again and again, see <see cref="RunnerMessage.TestCommand"/>.</summary>
+	/// <param name="test">The JSON of <see cref="OutputTest"/>. Null ends it.</param>
+	/// <returns>Whether it has a process.</returns>
+	public bool Test(ProfileEntry entry, string? test)
+	{
+		if (ProcessOf(entry) is not { } process)
+		{
+			return false;
+		}
+
+		process.Test(test);
+		return true;
+	}
+
 	/// <summary>Null if the profile neither runs nor is paused, or is just being stopped.</summary>
 	private RunningProfile? ProcessOf(ProfileEntry entry) =>
 		(_Current is { } current && current.Entry.IsSameAs(entry) ? current : FindKept(entry)?.Process) is { StopRequested: false } process ? process : null;
@@ -1726,6 +1740,7 @@ internal sealed partial class ProfileSupervisor(Func<RunnerCommand, IRunnerProce
 		}
 
 		public void Tune(CurveTune tune) => _Input.Tune(tune);
+		public void Test(string? test) => _Input.Test(test);
 
 		/// <summary>Tells the process that its file has changed.</summary>
 		public void Reload()

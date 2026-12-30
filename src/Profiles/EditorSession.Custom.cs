@@ -113,6 +113,9 @@ public enum CustomClassKind
 
 	/// <summary>Something that can be pressed.</summary>
 	Output,
+
+	/// <summary>Something that shows a value, such as a light with a color.</summary>
+	ValueOutput,
 }
 
 public sealed record CustomCodePlace

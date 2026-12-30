@@ -134,7 +134,7 @@ public partial class Editor
 		}
 		else if (!PlaceText.Nearest(work, asked).IsSame(asked)
 		         || asked is { Tab: EditorTab.Inputs or EditorTab.Outputs, Group: { } group, Origin: { } origin }
-		         && !(asked.Tab == EditorTab.Inputs ? ControlsModel.Inputs(work) : ControlsModel.Outputs(work)).Any(controls => controls.Id == group && controls.Listed.Any(line => line.Is(origin))))
+		         && !(asked.Tab == EditorTab.Inputs ? ReportedThings.WithInputs(work) : ControlsModel.Outputs(work)).Any(controls => controls.Id == group && controls.Listed.Any(line => line.Is(origin))))
 		{
 			work.Say(PlaceIsGone, NoticeKind.Bad);
 		}
@@ -345,7 +345,7 @@ public partial class Editor
 			return place;
 		}
 
-		var line = (isInput ? ControlsModel.Inputs(work) : ControlsModel.Outputs(work))
+		var line = (isInput ? ReportedThings.WithInputs(work) : ControlsModel.Outputs(work))
 			.FirstOrDefault(group => group.Id == place.Group)?.Listed.FirstOrDefault(line => line.Is(place.Origin));
 		if (line?.IsIn(view.Scope) == false)
 		{
@@ -1029,7 +1029,7 @@ public partial class Editor
 			var mode = PlaceOf(work, EditorTab.Routes);
 			yield return new(SearchGroup.Actions, $"Go to route {new RouteText(work.Document).Name(shown)}", $"in {ModeTree.Name(work.Layer)}") { Place = mode, Also = "Go to route", Keys = "Enter", IsHere = true };
 		}
-		else if (line?.Control is { } control)
+		else if (line?.Control is { } control and not ValueOutputDto)
 		{
 			yield return Do($"Add route with this {(_Tab == EditorTab.Outputs ? "output" : "input")}…", line.End.Full, () => _Asker.Open(PickerRoutes.AddWith(work, control), "controls"), "Enter") with { IsHere = true };
 		}
@@ -1071,6 +1071,11 @@ public partial class Editor
 		if (PickerCustom.CanAddState(work))
 		{
 			yield return Do("Add state from extension…", "a state that an extension works out", () => _Asker.Open(PickerCustom.AddState(work, GoToState), "controls"));
+		}
+
+		foreach (var (group, name, _) in ReportedThings.Names(work))
+		{
+			yield return Do($"Show all of {name}", "everything it reports, with the values of now", () => GoAsync(ReportedThings.PlaceOf(work, group))) with { About = name };
 		}
 
 		if (_Tab != EditorTab.Profile && PickerCustom.CanCreate(work))
@@ -1137,7 +1142,7 @@ public partial class Editor
 	{
 		var view = ControlsView.Of(work);
 		var place = isOutput ? view.Outputs : view.Inputs;
-		return place.Origin is null ? null : (isOutput ? ControlsModel.Outputs(work) : ControlsModel.Inputs(work, _Live?.Controls))
+		return place.Origin is null ? null : (isOutput ? ControlsModel.Outputs(work) : ReportedThings.WithInputs(work, _Live?.Controls))
 			.FirstOrDefault(group => group.Id == place.Group)?.Listed.FirstOrDefault(line => line.Is(place.Origin));
 	}
 

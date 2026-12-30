@@ -10,7 +10,7 @@ public sealed class LiveNotePageTests
 	/// <summary>Has every axis at half of its travel. A branch that doesn't run is only watched.</summary>
 	private sealed class HalfWay(IProfileStore store, bool isWatch = false) : IProfileTelemetry
 	{
-		public void Subscribe(object receiver, string profileId, ImmutableArray<string> watched, int maxHz, Action<string> send, TelemetrySink sendLive, bool controls = false)
+		public void Subscribe(object receiver, string profileId, ImmutableArray<string> watched, int maxHz, Action<string> send, TelemetrySink sendLive, bool controls = false, ImmutableArray<string> extensions = default)
 		{
 			var (id, branch) = WatchKey.Split(profileId);
 			sendLive.SendRoutes(new()

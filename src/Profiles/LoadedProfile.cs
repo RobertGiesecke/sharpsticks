@@ -17,6 +17,9 @@ public sealed record LoadedProfile
 	/// <summary>See <see cref="DeviceLibrary.Missing"/>.</summary>
 	public ImmutableSortedDictionary<string, DeviceDto> Missing { get; init; } = NoDevices;
 
+	/// <summary>The connections it can use. Null: those of this PC. They are only read when something in the profile has one.</summary>
+	public StoredConnections? Connections { get; init; }
+
 	public string Name => string.IsNullOrWhiteSpace(Document.Name) ? Document.Id : Document.Name;
 
 	/// <param name="path">The profile's file.</param>

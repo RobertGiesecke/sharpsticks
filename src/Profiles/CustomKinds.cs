@@ -38,6 +38,18 @@ public record CustomKind
 
 	/// <summary>The reverse, for an object that was made in C#.</summary>
 	public Action<object, CustomWriter>? Write { get; init; }
+
+	/// <summary>Reads one of the values that an <see cref="OutputTarget{T}"/> shows. Only for one, and only with the code.</summary>
+	public Func<CustomValue, object>? ReadShown { get; init; }
+
+	/// <summary>The reverse of <see cref="ReadShown"/>.</summary>
+	public Func<object, CustomWriter, JsonNode?>? WriteShown { get; init; }
+
+	/// <summary>For whatever has <see cref="PreviewAttribute"/>. <see cref="CustomKinds.WriteSchemas(Utf8JsonWriter)"/> asks them all.</summary>
+	public ImmutableArray<CustomPreview> Previews { get; init; } = [];
+
+	/// <summary>What the property with <see cref="OfferedEntriesAttribute"/> has. Asked together with <see cref="Previews"/>.</summary>
+	public Func<IEnumerable<CustomEntrySource>>? Entries { get; init; }
 }
 
 /// <summary>
@@ -123,20 +135,24 @@ public sealed class CustomKinds : IReadOnlyCollection<CustomKind>, ICustomTypes
 	public static CustomKinds FromSchemas(IEnumerable<CustomSchema> schemas) =>
 		Create([..schemas.Select(static schema => new CustomKind { Schema = schema })]);
 
-	/// <summary>Reads what <see cref="WriteSchemas"/> has written.</summary>
+	/// <summary>Reads what <see cref="WriteSchemas(Utf8JsonWriter)"/> has written.</summary>
 	/// <exception cref="JsonException">It is something else.</exception>
 	public static CustomKinds ReadSchemas(JsonElement json) =>
 		json.ValueKind == JsonValueKind.Array
 			? FromSchemas(json.EnumerateArray().Select(CustomSchema.Read))
 			: throw new JsonException("The descriptions of custom types are an array.");
 
-	/// <summary>Writes an array with the description of each.</summary>
-	public void WriteSchemas(Utf8JsonWriter writer)
+	/// <summary>Writes an array with the description of each. Whoever has the code also works out the previews and entries.</summary>
+	public void WriteSchemas(Utf8JsonWriter writer) => WriteSchemas(writer, static (_, _) => { });
+
+	/// <param name="writer">Gets the array.</param>
+	/// <param name="failed">Gets a type whose preview or entries go wrong. It is described without them.</param>
+	public void WriteSchemas(Utf8JsonWriter writer, Action<CustomKind, Exception> failed)
 	{
 		writer.WriteStartArray();
 		foreach (var kind in this)
 		{
-			kind.Schema.Write(writer);
+			CustomEntries.Describe(kind, PreviewKeys.Describe(kind, exception => failed(kind, exception)), exception => failed(kind, exception)).Write(writer);
 		}
 
 		writer.WriteEndArray();
@@ -188,11 +204,15 @@ public sealed class CustomKinds : IReadOnlyCollection<CustomKind>, ICustomTypes
 	/// <summary>The kind of the type itself.</summary>
 	public CustomKind<T>? Find<T>() where T : class => Find(typeof(T)) as CustomKind<T>;
 
-	private CustomKind? Find(Type type) =>
+	internal CustomKind? Find(Type type) =>
 		_ByType.GetValueOrDefault(type) ?? Exports.Select(export => export.Find(type)).FirstOrDefault(static kind => kind is not null);
 
 	internal CustomKind? Find(ICustomDto custom, string category) =>
 		Find(custom.Type, custom.Package) is { } kind && kind.Schema.Category == category ? kind : null;
+
+	/// <summary>The type of the connection that a setting takes. It is usually in the same package.</summary>
+	internal CustomKind? FindConnection(CustomSchema schema, CustomSettingSchema setting) => setting.Connection is not { } type ? null
+		: Find(type, schema.Package) ?? this.FirstOrDefault(kind => kind.Schema.Type == type && kind.Schema.Category == CustomCategories.Connection);
 
 	/// <summary>Those whose code is here.</summary>
 	internal CustomKinds Runnable =>

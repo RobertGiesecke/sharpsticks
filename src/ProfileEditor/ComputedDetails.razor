@@ -31,7 +31,7 @@
 		<LiveComputed Origin="@Line.Origin" IsAxis="isAxis" ReadsInputs="ComputedInputs.Read(Work.Kinds, source.Type, source.Package, source.Settings).Any()"/>
 	}
 	<LiveProblem Kind="SetupPartKind.Source" Part="@Id"/>
-	@if (schema?.Description is { Length: > 0 } description)
+	@if (CustomOffer.Describe(schema, source.Settings) is { Length: > 0 } description)
 	{
 		<p class="d note" id="computed-about">@description</p>
 	}

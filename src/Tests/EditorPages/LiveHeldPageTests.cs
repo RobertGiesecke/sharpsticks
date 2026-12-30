@@ -11,7 +11,7 @@ public sealed class LiveHeldPageTests
 	/// <summary>Sends one message to each who asks.</summary>
 	private sealed class OneMessage(Func<int> revision, LiveHeldControl[] held) : IProfileTelemetry
 	{
-		public void Subscribe(object receiver, string profileId, ImmutableArray<string> watched, int maxHz, Action<string> send, TelemetrySink sendLive, bool controls = false) =>
+		public void Subscribe(object receiver, string profileId, ImmutableArray<string> watched, int maxHz, Action<string> send, TelemetrySink sendLive, bool controls = false, ImmutableArray<string> extensions = default) =>
 			sendLive.SendRoutes(new()
 			{
 				Number = 1, Profile = profileId, Revision = revision(), Modes = ["main"], Outputs = ["vjoy"], Routes = [new("weapon-group", true, [])],

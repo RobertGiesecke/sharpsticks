@@ -14,6 +14,10 @@
 			{
 				<button class="b" id="state-add-custom" data-action="Add state from extension…" title="A state that an extension works out, for example from what a game reports." @onclick="@(() => _Picker.Open(PickerCustom.AddState(Work, Reveal), "controls"))">Add from extension</button>
 			}
+			@foreach (var (group, name, _) in ReportedThings.Names(Work))
+			{
+				<button class="q" @key="group" data-reported="@group" title="Everything it reports, with the values of now." @onclick="() => OnGo.InvokeAsync(ReportedThings.PlaceOf(Work, group))">Show all of @name</button>
+			}
 		</span>
 	}
 	else
@@ -49,6 +53,10 @@
 	{
 		<span class="m nm live ctl-filter" id="controls-filter">Filter: @_Filter</span>
 	}
+	@if (IsOutputs && _Place.Group == ControlsModel.ExtensionsGroup && PickerCustom.CanAddOutput(Work))
+	{
+		<button class="q" id="output-add" data-action="Add output…" title="An output that an extension brings and that shows something by rules, such as a light of a stick." @onclick="@(() => _Picker.Open(PickerCustom.AddOutput(Work, id => RevealOrigin(ValueOutputEdits.Origin(id))), "controls"))">Add output</button>
+	}
 	@if (IsComputed && PickerCustom.CanAddInput(Work))
 	{
 		<button class="q" id="computed-add" data-action="New computed input…" title="An axis or a button that code works out from other inputs." @onclick="AddComputed">New computed input</button>
@@ -68,12 +76,25 @@
 else if (!IsOutputs && !IsStates)
 {
 	<NoLiveInputs Work="Work" Device="@Group?.Device" OnDevice="ShowDevice"/>
+	if (IsReported && PackageOf(_Place.Group) is { } reporting)
+	{
+		<ReportedNote @key="reporting" Package="@reporting" HasConnection="@(Work.Kinds.Any(kind => kind.Schema.Category == CustomCategories.Connection && ProfileIds.Comparer.Equals(kind.Schema.Package, reporting)))" OnConnection="() => OnGo.InvokeAsync(new() { Profile = Work.ProfileId, Mode = Work.Layer.Id, Tab = EditorTab.Profile, Extension = reporting })"/>
+	}
 }
 @* The keys go to the outer element, which doesn't scroll. So the browser doesn't scroll on the arrow keys as well. *@
 <div class="ctl-keys" id="controls" tabindex="0" @ref="_List" @onkeydown="OnKey" role="grid" aria-label="@AriaLabel">
 	<LiveScreen class="ctl-list" role="rowgroup" Id="controls-scroll" tabindex="-1" style="@_Weights" @onclick="FocusList" Routes="[.._Rows.Select(static row => row.Line.Route?.Id)]">
+		@{
+			string? heading = null;
+		}
 		@foreach (var row in _Rows)
 		{
+			if (row.Line.Thing is { } first && first.Group != heading)
+			{
+				heading = first.Group;
+				<ReportedHead @key="@($"heading {heading}")" Name="@heading" Things="ThingsIn(heading)"/>
+			}
+
 			if (row.Line.Origin == _Editing)
 			{
 				@* A key of its own: turned into this one, the element of the plain row can lose its attributes. *@
@@ -101,10 +122,17 @@ else if (!IsOutputs && !IsStates)
 					{
 						<span class="nm small" role="gridcell"><CardText Of="row.Line.End">@Cut(_LabelCuts, row.Line.Label, row.OriginHits)</CardText></span>
 					}
-					<span class="nm @(IsDim(row.Line) ? "d" : null)" role="gridcell"><CardText Of="row.Line.End">@Cut(_NameCuts, NameOf(row.Line), row.NameHits)</CardText>@if (row.Line.About is { } about)
-						{
-							<span class="d small state-about">@about</span>
-						}</span>
+					@if (row.Line.Thing is { } thing)
+					{
+						<span class="nm" role="gridcell"><ReportedState Thing="thing"/></span>
+					}
+					else
+					{
+						<span class="nm @(IsDim(row.Line) ? "d" : null)" role="gridcell"><CardText Of="row.Line.End">@Cut(_NameCuts, NameOf(row.Line), row.NameHits)</CardText>@if (row.Line.About is { } about)
+							{
+								<span class="d small state-about">@about</span>
+							}</span>
+					}
 					@Use(row)
 				</div>
 			}
@@ -133,6 +161,7 @@ else if (!IsOutputs && !IsStates)
 
 	private ImmutableArray<ControlGroup> _Groups = [];
 	private DevicesReport? _Devices;
+	private CustomKinds? _Kinds;
 	private List<Row> _Rows = [];
 	private string _Weights = string.Empty;
 
@@ -176,7 +205,7 @@ else if (!IsOutputs && !IsStates)
 	// Main inherits nothing, so "set in Main" would be the same as "used in Main".
 	private ControlScope Scope => IsMain && _View.Scope == ControlScope.Own ? ControlScope.Mode : _View.Scope;
 
-	private string AriaLabel => IsStates ? "States. Type to filter, F2 to name, Enter to add or open a route." : $"{(IsOutputs ? "Outputs" : "Inputs")} of the device. Type to filter, F2 to name, Enter to open its route.";
+	private string AriaLabel => IsStates ? "States. Type to filter, F2 to name, Enter to add or open a route." : IsReported ? $"Everything {Group?.Name} reports. Type to filter, Enter to go to what can be added." : $"{(IsOutputs ? "Outputs" : "Inputs")} of the device. Type to filter, F2 to name, Enter to open its route.";
 	private string NameTip(object? control) => IsOutputs ? "Your name for this output in this profile. (F2)" : $"Your name for this control. {LibraryText.WhereOf(Work.Document, control)} (F2)";
 
 	private string EmptyText => _Filter.Length > 0
@@ -186,23 +215,61 @@ else if (!IsOutputs && !IsStates)
 			: IsStates ? Lines.IsEmpty
 				? "No states yet. A state is true or false: an axis inside a zone, or a program that runs or is in front. Use one wherever a button fits: to switch a mode, as the input of a route, or in a macro."
 				: "No state matches. Choose All to see every one."
+			: IsReported ? "Nothing here matches. Choose All to see everything."
 			: !IsComputed ? Lines.IsEmpty ? NoControls : "No control of this device matches. Choose All to see every one."
 			: Lines.IsEmpty ? "No computed input yet."
 			: "No computed input matches. Choose All to see every one.";
 
 	// The controls of a device are known once it was assigned: the profile keeps what it has.
-	private string NoControls => IsOutputs ? $"The profile has no output of {Group!.Name} yet. Choose one as the output of a route, and it is listed here."
+	private string NoControls => IsOutputs && _Place.Group == ControlsModel.ExtensionsGroup ? "No output of an extension yet. Add one, and say with rules what it shows when."
+		: IsOutputs ? $"The profile has no output of {Group!.Name} yet. Choose one as the output of a route, and it is listed here."
 		: Group!.Wait is not null ? $"The profile has no control of {Group.Name} yet. Assign it to a connected device in the Devices tab. Then everything that device has is listed here."
 		: $"{Group.Name} has no axis and no button that this PC can read.";
 
 	private bool IsComputed => !IsOutputs && _Place.Group == ComputedInputs.Group;
+
+	/// <summary>The list of what an extension reports, see <see cref="ReportedThings"/>.</summary>
+	private bool IsReported => !IsOutputs && ReportedThings.IsGroup(_Place.Group);
+
+	private string? PackageOf(string? group) => ReportedThings.Names(Work).FirstOrDefault(entry => entry.Group == group).Package;
+
+	private ImmutableArray<ReportedThing> ThingsIn(string heading) => [..Lines.Select(static line => line.Thing).OfType<ReportedThing>().Where(thing => thing.Group == heading)];
+
+	/// <summary>The extension whose values are asked for.</summary>
+	private (string Package, IDisposable Request)? _Reported;
+
+	private void AskForReported()
+	{
+		var wanted = IsReported ? PackageOf(_Place.Group) : null;
+		if (Values is null || _Reported?.Package == wanted)
+		{
+			return;
+		}
+
+		var before = _Reported?.Request;
+		_Reported = wanted is null ? null : (wanted, Values.ShowOffers(wanted));
+		before?.Dispose();
+	}
+
+	/// <summary>A state of the list that is shown has changed. Numbers do all the time, so nothing follows those.</summary>
+	private void OnReportedChanged(string type, string package, int index)
+	{
+		if (!_View.Follows || !IsReported || IsTyping()
+		    || Lines.FirstOrDefault(line => line.Thing!.Values.Any(value => value.Index == index && value.Offer.Schema.Type == type && ProfileIds.Comparer.Equals(value.Offer.Schema.Package, package))) is not { } line)
+		{
+			return;
+		}
+
+		FollowTo(line);
+		StateHasChanged();
+	}
 
 	/// <summary>States and computed inputs: entries of the profile, which can have problems of their own.</summary>
 	private bool IsOwn => !IsOutputs && ComputedInputs.IsGroup(_Place.Group);
 
 	private (bool IsError, string Why)? Trouble(ControlLine line)
 	{
-		if (!IsOwn || Work.Problems.IsDefaultOrEmpty || ComputedInputs.ProblemsOf(Work.Problems, line.Origin).ToList() is not { Count: > 0 } problems)
+		if (Work.Problems.IsDefaultOrEmpty || (line.Control is ValueOutputDto valued ? ProblemsOf(valued) : IsOwn ? ComputedInputs.ProblemsOf(Work.Problems, line.Origin) : []).ToList() is not { Count: > 0 } problems)
 		{
 			return null;
 		}
@@ -210,15 +277,23 @@ else if (!IsOutputs && !IsStates)
 		return (problems.Exists(static problem => problem.Severity == ProblemSeverity.Error), string.Join('\n', problems.Select(problem => ProblemText.Message(Work, problem))));
 	}
 
+	private IEnumerable<ProfileProblem> ProblemsOf(ValueOutputDto output) =>
+		Work.Problems.Where(problem => problem.Path.StartsWith($"{ValueOutputEdits.Part}[", StringComparison.Ordinal) && !problem.Ids.IsDefaultOrEmpty && problem.Ids.Contains(output.Id, ProfileIds.Comparer));
+
 	/// <summary>The list of the States tab.</summary>
 	private bool IsStates => !IsOutputs && _Place.Group == States.Group;
 
 	protected override void OnInitialized()
 	{
-		if (!IsOutputs && Values is { } values)
+		if (Values is { } values)
 		{
+			// The rules of an output read inputs too.
 			_Watching = values.ShowControls();
-			values.ControlsChanged += OnControlsChanged;
+			if (!IsOutputs)
+			{
+				values.ControlsChanged += OnControlsChanged;
+				values.Offers.Changed += OnReportedChanged;
+			}
 		}
 	}
 
@@ -235,6 +310,8 @@ else if (!IsOutputs && !IsStates)
 		{
 			_Watching.Dispose();
 			Values!.ControlsChanged -= OnControlsChanged;
+			Values.Offers.Changed -= OnReportedChanged;
+			_Reported?.Request.Dispose();
 		}
 	}
 
@@ -247,7 +324,8 @@ else if (!IsOutputs && !IsStates)
 			StateHasChanged();
 		}
 
-		if (hasMoved && _View.Follows && !IsStates && Values.Controls.Last is { } last && !IsTyping())
+		// Whoever looks at what a game reports has the hands on the stick all the time.
+		if (hasMoved && _View.Follows && !IsStates && !IsReported && Values.Controls.Last is { } last && !IsTyping())
 		{
 			Follow(last);
 			StateHasChanged();
@@ -273,13 +351,18 @@ else if (!IsOutputs && !IsStates)
 			_Filter = string.Empty;
 		}
 
+		FollowTo(line);
+	}
+
+	private void FollowTo(ControlLine line)
+	{
 		if (!line.IsIn(Scope))
 		{
 			_View.Scope = ControlScope.All;
 		}
 
 		Filter();
-		if (!_Rows.Any(row => row.Line.Is(control.Origin)))
+		if (!_Rows.Any(row => row.Line.Origin == line.Origin))
 		{
 			SetFilter(string.Empty);
 		}
@@ -325,17 +408,19 @@ else if (!IsOutputs && !IsStates)
 
 		// The buttons of the devices say whether each is connected.
 		var devices = DevicesView.Of(Work).Report;
-		if (ReferenceEquals(_Document, Work.Document) && _LayerId == Work.Layer.Id && _LiveVersion == (live?.Version ?? 0) && ReferenceEquals(_Devices, devices))
+		if (ReferenceEquals(_Document, Work.Document) && _LayerId == Work.Layer.Id && _LiveVersion == (live?.Version ?? 0) && ReferenceEquals(_Devices, devices) && ReferenceEquals(_Kinds, Work.Kinds))
 		{
 			return;
 		}
 
 		_Devices = devices;
+		// The types of extensions can come a moment after the profile, and some have a line of their own.
+		_Kinds = Work.Kinds;
 
 		_Document = Work.Document;
 		_LayerId = Work.Layer.Id;
 		_LiveVersion = live?.Version ?? 0;
-		_Groups = IsOutputs ? ControlsModel.Outputs(Work) : ControlsModel.Inputs(Work, live);
+		_Groups = IsOutputs ? ControlsModel.Outputs(Work) : ReportedThings.WithInputs(Work, live);
 
 		// Without the shared device file no device is chosen, and the list says why.
 		if (Group is null)
@@ -355,6 +440,7 @@ else if (!IsOutputs && !IsStates)
 	// Without waiting for anything, because the row or the whole list can be gone after that.
 	protected override void OnAfterRender(bool firstRender)
 	{
+		AskForReported();
 		if (_FocusName)
 		{
 			_FocusName = false;
@@ -381,7 +467,7 @@ else if (!IsOutputs && !IsStates)
 			]
 			:
 		[
-			new(ControlScope.All, "All", IsOutputs ? "Everything this device can send." : "Every control of the device."),
+			new(ControlScope.All, "All", IsReported ? "Everything it reports." : IsOutputs ? "Everything this device can send." : "Every control of the device."),
 			new(ControlScope.Profile, "Used in profile",
 				IsOutputs ? "Outputs used by a route or macro step in at least one mode." : "Controls used in at least one mode."),
 			new(ControlScope.Mode, IsMain ? $"Used in {mode}" : $"Used in {mode} or inherited",
@@ -400,7 +486,7 @@ else if (!IsOutputs && !IsStates)
 	private static bool HasName(ControlLine line) => line.End.IsNamed && (line.End.Rename is not null || line.End.Name != line.Label);
 
 	private static string NameOf(ControlLine line) => line.ListName ?? (HasName(line) ? line.End.Name : "Not named");
-	private static string UseOf(ControlLine line) => line.IsNewOfType ? string.Empty : line.Use.Length == 0 ? "No route" : line.Use;
+	private static string UseOf(ControlLine line) => line.IsNewOfType ? string.Empty : line.Use.Length > 0 ? line.Use : line.Control is ValueOutputDto ? "No rule" : line.Thing is not null ? line.IsAdded ? "Not used yet" : "Not used" : "No route";
 
 	private static int[]? Part(int[]? hits, int from, int to) => ControlsFilter.Part(hits, from, to);
 
@@ -410,9 +496,9 @@ else if (!IsOutputs && !IsStates)
 	private CardSubject? DeviceOf(ControlGroup group) => group.Lines.Select(static line => CardSubject.OfDevice(line.End)).FirstOrDefault(static device => device is not null) is { } device
 		&& CardFacts.PlaceOf(Work, device) is not null ? device : null;
 
-	private static bool IsDim(ControlLine line) => !HasName(line) || (line.End.Rename is null && !line.InProfile);
+	private static bool IsDim(ControlLine line) => line.Control is ValueOutputDto { Rules: null or { IsEmpty: true } } || !HasName(line) || (line.End.Rename is null && !line.InProfile);
 
-	private RenderFragment Live(ControlLine line) => line.IsNewOfType ? @<span></span> : ListMark.Of(_Place.Group, line, IsOutputs);
+	private RenderFragment Live(ControlLine line) => line.IsNewOfType ? @<span></span> : line.Thing is { } thing ? @<ReportedMark Thing="thing"/> : line.Control is ValueOutputDto output ? @<LiveShown Work="Work" Output="output"/> : ListMark.Of(_Place.Group, line, IsOutputs);
 
 	// The whole name is in its card.
 	private static RenderFragment Cut(NameCuts cuts, string name, int[]? hits) => cuts[name]?.Marked(name, hits) ?? ControlsFilter.Marked(name, hits);
@@ -480,7 +566,7 @@ else if (!IsOutputs && !IsStates)
 	}
 
 	// How wide the empty column behind the last text of a row is.
-	private double Behind(Row row) => IsOwn ? (IsStates && DeviceWaits.OfState(Work, row.Line.Origin) is not null) || Trouble(row.Line) is not null || OutsideInputs.Of(Work, row.Line.Control) is not null ? 0.0 : 66.0 : !_HasPictures ? 54.0 : IsOnPicture(row.Line) ? 0.0 : 76.0;
+	private double Behind(Row row) => row.Line.Control is ValueOutputDto && Trouble(row.Line) is not null ? 0.0 : IsOwn ? (IsStates && DeviceWaits.OfState(Work, row.Line.Origin) is not null) || Trouble(row.Line) is not null || OutsideInputs.Of(Work, row.Line.Control) is not null ? 0.0 : 66.0 : !_HasPictures ? 54.0 : IsOnPicture(row.Line) ? 0.0 : 76.0;
 
 	private bool IsOnPicture(ControlLine line) => PictureZones.IsFor(_OnPictures, line);
 
@@ -592,6 +678,15 @@ else if (!IsOutputs && !IsStates)
 		{
 			await OnShowRoute.InvokeAsync(route);
 		}
+		else if (line.Thing is not null)
+		{
+			ModeDom.Focus(Js, ReportedDetails.First);
+		}
+		else if (line.Control is ValueOutputDto)
+		{
+			// It has rules and no routes.
+			ModeDom.Focus(Js, "rule-add");
+		}
 		else if (line.Control is { } control)
 		{
 			_Picker.Open(PickerRoutes.AddWith(Work, control), "controls");
@@ -601,13 +696,15 @@ else if (!IsOutputs && !IsStates)
 	private void AddComputed() => _Picker.Open(PickerCustom.AddInput(Work, Reveal), "controls");
 
 	/// <summary>Selects a computed input or a state that was made just now.</summary>
-	private void Reveal(string id)
+	private void Reveal(string id) => RevealOrigin(ComputedInputs.Origin(id));
+
+	private void RevealOrigin(string origin)
 	{
 		// Nothing uses it yet, so the other lists don't have it.
 		_View.Scope = ControlScope.All;
 		SetFilter(string.Empty);
 		Work.SelectRoute(null);
-		_Place.Origin = ComputedInputs.Origin(id);
+		_Place.Origin = origin;
 		_Reveal = true;
 	}
 

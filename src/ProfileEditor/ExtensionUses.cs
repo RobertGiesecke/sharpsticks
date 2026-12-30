@@ -26,7 +26,9 @@ public static class ExtensionUses
 			.Where(use => use.Package is { } package ? ProfileIds.Comparer.Equals(package, row.Id) : row.Offers.Any(offer => offer.Type == use.Type)),
 	];
 
-	public static ImmutableArray<CustomUse> Of(ProfileDocument document, Extension row, string type) => [..Of(document, row).Where(use => use.Type == type)];
+	/// <summary>The uses of one of its types. A connection is used by all that take one of its type: which one that is can be left open, and then the profile doesn't say it.</summary>
+	public static ImmutableArray<CustomUse> Of(ProfileDocument document, Extension row, string type) =>
+		[..Of(document, row).Where(use => use.Type == type || row.Offers.Any(offer => offer.Type == use.Type && offer.Properties.OrEmpty().Any(setting => setting.Connection == type)))];
 
 	/// <summary>"used by 3 routes". Several settings of one route count once.</summary>
 	public static string Text(ImmutableArray<CustomUse> uses) => Text(uses.Select(static use => use.Path));

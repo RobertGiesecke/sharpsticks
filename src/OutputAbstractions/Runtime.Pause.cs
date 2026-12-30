@@ -79,6 +79,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 			}
 		}
 
+		ReleaseValues();
 		PauseAxisOutputs();
 		_InputSynthesizer?.Flush();
 	}
@@ -238,7 +239,10 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 
 		_PauseWhen?.Dispose();
 		_PauseUnless?.Dispose();
-		_ExtensionOutputs?.Dispose();
+		using (_Connections)
+		{
+			_ExtensionOutputs?.Dispose();
+		}
 	}
 
 	/// <summary>The loop of <see cref="Run"/> for a runtime with something that pauses it.</summary>

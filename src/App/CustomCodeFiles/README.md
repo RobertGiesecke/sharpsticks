@@ -14,6 +14,7 @@ Created with SharpSticks {{version}}.
 | Macro step | Does something when a macro reaches it, as "press a button" or "wait" do | [Macro steps](#macro-steps) |
 | Computed source | An axis or a button worked out from other inputs, such as an axis from two buttons, or from what a game or another program reports | [Computed sources](#computed-sources) |
 | Output | Something that can be pressed and let go, such as a function of a device or a text in a file | [Outputs](#outputs) |
+| Output with values | Something that shows one of several values, such as a light with a color | [Outputs with values](#outputs-with-values) |
 
 There are no other kinds, see [What you can't write](#what-you-cant-write).
 
@@ -364,6 +365,28 @@ This is `Extensions/WordInFile.cs`, a button that follows a text file:
 
 If a source is only meant to choose something, add `[ChoosesOnly]` to its record. It can then switch modes and curves, but the profile check refuses it as the input of a route or a macro, also through a state, and for modes with steps for entering or leaving. That keeps a game from pressing buttons in itself, which some games don't allow.
 
+### A connection that several share
+
+If several inputs and outputs talk to the same game, server or device, put the address and the password into a class of its own. The user sets it up once for the PC, in the tab "Profile" below your extension, and all of them share one client.
+
+- **The settings** are a record that derives from `Connection<TClient>`, with `[DeriveConfig]`. Give each one a default if you can, so that nobody has to open it.
+- **The client** is any class that is `IDisposable`. `CreateRuntimeClient` makes it, and must not wait for the other side. The library disposes it after the last one that uses it.
+- **Your inputs and outputs** have a property of the type of the record, and get the client from `context.Open(…)`. It is `null` while the editor only tries out your class, so open nothing then.
+
+This is `Extensions/WordFromServer.cs`, with a connection and a button that uses it:
+
+```csharp
+{{file:WordFromServer.cs}}
+```
+
+| Part | What it does |
+| --- | --- |
+| `[Secret]` | On a `string` that nobody else may read, such as a password. It is kept on this PC only, never gets into a profile, a version or an exported script, and the editor shows it only when asked to. It is only possible in a connection |
+| `IReportsProblem` | On the client: the editor shows its `Problem` with the connection, or "Connected" if that is `null` |
+| `IsFault` | Of `IReportsProblem`. Return `false` while nobody has to do anything, as for a game that isn't running. The editor then doesn't show it in red. You can leave it out |
+
+A profile only stores which connection it uses, and nothing at all for the default. After a change, the profiles that use it get a new client at once, without letting go of anything. Settings that stay the same keep the client they have.
+
 ## Outputs
 
 An output is something that a profile can press and let go, as it does with a button of a virtual device or a key. Routes of buttons, zones of an axis and macros can use it. Think of a function of a device that a program can switch, or of a text that another program shows.
@@ -408,6 +431,37 @@ A device can have a state that a program can both set and read, such as a shift 
 A route that sets what it reads would keep itself going. So that SharpSticks can find that, both records implement `INamesOutsideState`, and their `OutsideState` gives the state the same name, with the device in it, such as `$"Shift {Number} of {Stick}"`. Put `[ConfigIgnore]` on that property, because it is no setting. The profile check then refuses such a route, also if the way back leads through other states or a macro. If it leads through a mode, it is only a warning.
 
 A macro step of your own can press such an output too, with a setting of the type `ButtonTarget`. See `FillTargets` in [Macro steps](#macro-steps).
+
+## Outputs with values
+
+A light of a stick isn't just on or off: it has a color. For an output like that, you also define what its values are. SharpSticks itself knows nothing about colors.
+
+In the editor, choose the tab "Outputs", there "Extensions", and then **Add output**. Below its settings, such an output has a list of rules: *when* a button, a state or a mode is on, it *shows* a value. The first rule that holds counts. If none does, the output is released, and the device decides again what it shows. A profile can have only one list of rules for the same output.
+
+- **The value**: a `struct`, best a `readonly record struct`, or an enum, a number or a `bool`. The parts of a struct can be enums, numbers and `bool`, and each has its field in the editor.
+- **The settings**: a public `record` that derives from `OutputTarget<T>`, with your value as `T`. Two of them with the same settings are the same output.
+- **The runtime object**: implements `IOutputSink<T>`. It is created when the profile starts, and does the work.
+
+This one writes a color into a file:
+
+```csharp
+{{file:StatusColor.cs}}
+```
+
+### What a value looks like
+
+Give the value a `string` property that can only be read, and put `[Preview(PreviewAs.Color)]` on it. If it returns a color such as `#FF8000`, the editor shows it, and offers all colors that there are to click on. With `[Preview]` alone, it is a text that the editor shows instead of the parts.
+
+The editor asks your code for it once for every combination, so this only works if all parts are enums or `bool`, and if there are no more than 1024 combinations. It isn't a setting and is never stored.
+
+### The methods of the runtime object
+
+| Member | When it is called | What it has to do |
+| --- | --- | --- |
+| `void Set(T value)` | Only when the value changes | Show it |
+| `void Release()` | When no rule holds anymore, when the profile is paused, and at its end | Let the device decide again |
+
+The [rules for outputs](#rules) hold here too: don't wait in these methods, share the connection to a device, expect `Release` without a `Set` before it, and say with `IReportsProblem` why something doesn't work. If a profile with the same output is applied again, `Set` can come with the value that is shown already. Then don't tell the device a second time.
 
 ## Settings
 
@@ -478,6 +532,17 @@ They say what a number or a text means. The editor can then show the right contr
 The ones for numbers and durations also take `Min`, `Max` and `Step`, for example `[Exponent(Max = 5)]` or `[Duration(Min = 10, Max = 5000)]`. They can only make the range smaller.
 
 `[AdvancedSetting]` is for settings that most people never need to change. The editor shows them only after a click on "Advanced", below the other ones. Profiles store them like all others, so you can add or remove it at any time. A `required` setting is always shown.
+
+Two are about what the editor offers by name, so that people find "Zoom" and not only "Virpil state":
+
+- `[OfferEachValue]` on a setting that is an enum: each of its values is an entry of its own. What is picked has that name and that value. Only one setting of a class can have it.
+- `[OfferedEntries]` on a static property of the class that is a list of `OfferedEntry<T>`, with `T` for the class itself: for a longer list, or for entries that set more than one setting. `Name` and `Settings` are needed. `Group` is the heading above the entry, and `Description` stands beside its name. The list is read once, when the extension is loaded, so it can't depend on anything outside. Leave a device empty in it, and the editor asks for it.
+
+The Inputs tab also has a list of everything that `[OfferedEntries]` gives for computed sources, with what each says now, whether or not the profile uses it. Entries that still need a device are not in it. Four more properties of `OfferedEntry<T>` make that list easier to read:
+
+- `Subject` and `ValueName`: entries with the same `Subject`, such as "Landing gear", are one row, and `ValueName` is what the row says while the entry is on, such as "going down". Without them, an entry is a row of its own that says "yes" or "no".
+- `IsCombination`: the entry is on for several of the others, such as "down or going down". The row says the exact one then.
+- `Unit`: what a number is in, such as `m/s`. The editor shows the real number if the runtime object also implements `IReportsNumber`, and a share in percent if not.
 
 Two more change what is stored:
 
@@ -667,6 +732,12 @@ A source with data from outside is tested with something the test can write itse
 {{file:WordInFileTests.cs}}
 ```
 
+With a connection, the test can be the server. This is `Tests/WordFromServerTests.cs`:
+
+```csharp
+{{file:WordFromServerTests.cs}}
+```
+
 What the fakes offer:
 
 | Member | What it does |
@@ -700,6 +771,12 @@ And for an output:
 {{file:StatusFileTests.cs}}
 ```
 
+An output with values gets its rules from `Show`, and is in `Outputs` instead of `Routes`:
+
+```csharp
+{{file:StatusColorTests.cs}}
+```
+
 More examples are in the [tests of SharpSticks](https://github.com/RobertGiesecke/sharpsticks/tree/main/src/Tests).
 
 ## What you can't write
@@ -708,7 +785,7 @@ More examples are in the [tests of SharpSticks](https://github.com/RobertGieseck
 | --- | --- |
 | Button modifiers, such as a long press | Not yet. With `[DeriveConfig]`, they are the compiler error `STICKS022` |
 | Conditions | Not planned |
-| Outputs for a value that isn't just on or off, such as a colour or an axis | Not yet |
+| Outputs that follow an axis | Not yet |
 | Support for other devices | Not planned. What another device or a game reports can come in through a computed source, see [Data from outside](#data-from-outside). A source that isn't a computed one is the compiler error `STICKS022` too |
 
 ## Other packages

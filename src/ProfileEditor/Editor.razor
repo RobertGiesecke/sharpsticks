@@ -167,8 +167,8 @@ else
 						<RoutesPane @key="_ListKey" Work="work" Tabs="Tabs" TakesFocus="_FieldToFocus is null" OnAdd="AddRoute"/>
 						break;
 				}
-				@* The Profile tab is about the profile as a whole, which has no device to show. A state belongs to none either. *@
-				@if (_Tab != Tab.Profile && !ShowsStates)
+				@* The Profile tab is about the profile as a whole, which has no device to show. *@
+				@if (_Tab != Tab.Profile)
 				{
 					<PicturesPane Work="work" Tab="_Tab" OnGo="GoAsync"/>
 				}
@@ -188,7 +188,14 @@ else
 				}
 				else if (_Tab == Tab.Profile && work.Code?.Extensions.Find(PaneSelection.Of(work).Extension) is { } extension)
 				{
-					<ExtensionDetails Work="work" Row="extension" Profiles="_Profiles.Value" OnGo="GoAsync" OnAsk="page => _Asker.Open(page)"/>
+					if (PcConnections.Selected(work, extension) is var (connected, connection))
+					{
+						<ConnectionDetails Work="work" Type="connected" Connection="connection" Package="@extension.Id" OnAsk="page => _Asker.Open(page)"/>
+					}
+					else
+					{
+						<ExtensionDetails Work="work" Row="extension" Profiles="_Profiles.Value" OnGo="GoAsync" OnAsk="page => _Asker.Open(page)"/>
+					}
 				}
 				else if (_Tab == Tab.Profile)
 				{
@@ -503,6 +510,7 @@ else
 			ListenToPrograms(_Host);
 			_Host.On("custom.build", message => _Work?.Code?.OnBuild(message));
 			_Host.On("extensions.changed", message => _Work?.Code?.Extensions.LoadAsync());
+			_Host.On("connections.changed", message => _Work?.Code?.Connections.Take(message));
 			_Host.On("modifier.failed",message => _Work?.Code?.OnFailed(message));
 			_Host.On("custom.output", message => _Work?.Code?.OnOutput(message));
 			foreach (var type in (string[])["device.disconnected", "device.reconnected", "device.needsChoice"])

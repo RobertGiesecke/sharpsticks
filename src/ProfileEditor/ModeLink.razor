@@ -1,0 +1,25 @@
+@* The arrow beside a button that has the name of a mode and does something else. It leads to that mode, see ControlLink for the same with an input. *@
+@if (Cards is not null)
+{
+	<a class="link go" id="@_Id" href="@Cards.Href(Of)" draggable="false" aria-label="@($"{Name}: go to this mode")" aria-haspopup="dialog" aria-keyshortcuts="ArrowDown" data-action="@($"Go to mode {Name}")"
+	   @onclick="args => Cards.FollowAsync(args, () => Cards.GoAsync(Of), false)" @onkeydown="OnKey"
+	   @onmouseenter="args => args.Buttons == 0 ? Cards.PointAsync(_Id, Of) : Task.CompletedTask" @onmouseleave="() => Cards.UnpointAsync()" @onfocus="() => Cards.FocusAsync(_Id, Of)" @onblur="() => Cards.BlurAsync()"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 9L9 3M4 3H9V8" stroke="currentColor" stroke-width="1.5" fill="none"></path></svg></a>
+}
+
+@code {
+	private static int _Count;
+
+	private readonly string _Id = $"mode-link-{++_Count}";
+
+	[CascadingParameter] public ControlCards? Cards { get; set; }
+
+	/// <summary>Its id.</summary>
+	[Parameter, EditorRequired] public string Mode { get; set; } = null!;
+
+	[Parameter, EditorRequired] public string Name { get; set; } = null!;
+
+	private CardSubject Of => new CardSubject.Mode(Mode);
+
+	private Task OnKey(KeyboardEventArgs args) =>
+		args.CtrlKey || args.AltKey || args.MetaKey || args.ShiftKey ? Task.CompletedTask : Cards!.OnLinkKeyAsync(args.Key, _Id, Of);
+}

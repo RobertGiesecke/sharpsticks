@@ -147,6 +147,7 @@ public static class FactoryExtensions
 			ConnectedDevices = o.ConnectedDevices ?? [.. joystickDevices!],
 			Routes = o.Routes,
 			Layers = o.Layers,
+			Outputs = o.Outputs,
 			PossibleCircles = o.PossibleCircles,
 			ReadBack = o.ReadBack,
 			MainLayer = o.MainLayer ?? Layer.Main,

@@ -128,9 +128,41 @@
 			}
 		</div>
 	}
+	@if (Row is { IsOther: false, NeedsPermission: false } && Work.Connections is not null)
+	{
+		@foreach (var type in PcConnections.TypesOf(Row))
+		{
+			var all = PcConnections.Of(Work, type);
+			<div class="ext-group conn-group" @key="@("connection " + type.Type)" data-connections="@type.Type">
+				@if (all.Length < 2)
+				{
+					var only = all.FirstOrDefault();
+					<span class="d small">Connection, @(only?.Profile is null ? "for all profiles on this PC." : "only for this profile, on this PC.") Changes count at once.</span>
+					@* The same key as the entry gets with the first change would need its id, so the fields are made anew then. *@
+					<ConnectionEditor @key="@(only?.Id ?? type.Type)" Work="Work" Type="type" Connection="only" IsDefault="@(only?.Profile is null)" OnAsk="OnAsk"/>
+				}
+				else
+				{
+					@* One at a time: all of them below each other get too long. *@
+					<span class="d small">Connections</span>
+					@foreach (var connection in all)
+					{
+						<div class="conn-link" @key="connection.Id">
+							<button class="q nm" data-action="@($"Go to the connection {PcConnections.NameOf(type, connection)}")" data-about="" title="Show its settings." @onclick="() => PaneSelection.Of(Work).SelectExtension(Row.Id, connection.Id)">@PcConnections.NameOf(type, connection)</button>
+							<span class="d small">@PcConnections.RoleOf(Work, type, connection)</span>
+							@if (Work.Code!.Connections.IsLacking(type, connection))
+							{
+								<span class="small bad">to fix</span>
+							}
+						</div>
+					}
+				}
+			</div>
+		}
+	}
 	<div class="ext-group" id="ext-offers">
 		<span class="d small">Adds</span>
-		@foreach (var type in Row.Offers)
+		@foreach (var type in Row.Offers.Where(static type => type.Category != CustomCategories.Connection))
 		{
 			<div class="ext-offer" @key="type.Type">
 				<span class="nm"><CardText Of="new CardSubject.Custom(type.Type, Row.Id)">@CustomText.Name(type)</CardText></span>

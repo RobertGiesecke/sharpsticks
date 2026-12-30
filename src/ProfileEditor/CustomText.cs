@@ -55,7 +55,8 @@ public static class CustomText
 	{
 		CustomCategories.Modifier => "modifier",
 		CustomCategories.Source => "computed input",
-		CustomCategories.Output => "output",
+		CustomCategories.Output or CustomCategories.ValueOutput => "output",
+		CustomCategories.Connection => "connection",
 		_ => "macro action",
 	};
 
@@ -161,9 +162,32 @@ public static class CustomText
 			CustomValueKinds.ButtonTarget => Read(value, ProfileJsonContext.Default.ButtonTargetDto) is { } target ? text.Target(target).Name : "?",
 			CustomValueKinds.Modifier => Read(value, ProfileJsonContext.Default.ModifierDto) is { } modifier ? RouteModifier.Shape(document, modifier) : "?",
 			CustomValueKinds.MacroAction => Read(value, ProfileJsonContext.Default.MacroActionDto) is { } action ? Step(text, action) : "?",
+			CustomValueKinds.Parts => Parts(document, setting, value),
 			_ => plain,
 		};
 	}
+
+	/// <summary>"Red full, green low". A type that says its values itself is taken at its word.</summary>
+	private static string Parts(ProfileDocument document, CustomSettingSchema setting, JsonElement value)
+	{
+		if (value.ValueKind != JsonValueKind.Object)
+		{
+			return "?";
+		}
+
+		if (setting.Preview == CustomPreviews.Text && setting.Find(JsonNode.Parse(value.GetRawText())) is { Length: > 0 } text)
+		{
+			return text;
+		}
+
+		// Of a color, only what it has: "Red full, green medium" and not that it has no blue.
+		var set = setting.Parts.OrEmpty().Where(part => value.TryGetProperty(part.Name, out _)).ToList();
+		var said = setting.Preview == CustomPreviews.Color ? set.Where(part => part.DefaultJson is not { } usual || !JsonNode.DeepEquals(JsonNode.Parse(usual), JsonNode.Parse(value.GetProperty(part.Name).GetRawText()))).ToList() : set;
+		var parts = (said.Count > 0 ? said : set).Select((part, index) => $"{(index == 0 ? Label(part) : Lower(Label(part)))} {(part.Value == CustomValueKinds.Enum ? Lower(One(document, part, value.GetProperty(part.Name))) : One(document, part, value.GetProperty(part.Name)))}");
+		return string.Join(", ", parts) is { Length: > 0 } all ? all : "nothing set";
+	}
+
+	private static string Lower(string text) => text.Length == 0 ? text : char.ToLowerInvariant(text[0]) + text[1..];
 
 	private static string Step(RouteText text, MacroActionDto action)
 	{

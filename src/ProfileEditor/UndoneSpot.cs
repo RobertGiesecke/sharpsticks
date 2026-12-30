@@ -93,6 +93,7 @@ public sealed record UndoneSpot
 			["layers", var id, .. var rest] => OfMode(id, rest),
 			["layerControls", var id, .. var rest] => OfSwitch(id, rest),
 			["computed", var id, .. var rest] => OfComputed(id, rest),
+			[ValueOutputEdits.Part, var id, .. var rest] => OfValueOutput(id, rest),
 			["devices", var id, .. var rest] => OfDevice(id, rest, change),
 			["outputs", var id, .. var rest] => OfOutput(id, rest),
 			["packages", var id, .. var rest] => new()
@@ -320,6 +321,29 @@ public sealed record UndoneSpot
 
 			var field = OfValue($"{ComputedInputs.Path(id)}.settings.{setting}", rest);
 			return new() { Place = place, Field = field, Elsewhere = [ById(field)] };
+		}
+
+		private UndoneSpot OfValueOutput(string id, ImmutableArray<string> rest)
+		{
+			var place = _Blank with { Tab = EditorTab.Outputs, Group = ControlsModel.ExtensionsGroup, Origin = ValueOutputEdits.Origin(id) };
+			if (ValueOutputEdits.Find(_Now, id) is not { } output)
+			{
+				return new() { Place = place, IsGone = true };
+			}
+
+			var path = ValueOutputEdits.Path(_Now, id);
+			var rule = rest is ["rules", var which, ..] ? output.Rules.OrEmpty().ToList().FindIndex(one => ProfileIds.Comparer.Equals(one.Id, which)).ToString(CultureInfo.InvariantCulture) : null;
+			return rest switch
+			{
+				[] => new() { Place = place, IsWhole = true },
+				["name"] => new() { Place = place, Field = "value-output-name" },
+				["values", var setting, ..] when OfValue($"{path}.values.{setting}", rest) is var field => new() { Place = place, Field = field, Elsewhere = [ById(field)] },
+				["rules", _, "when", ..] => new() { Place = place, Field = $"rule-{rule}-when" },
+				["rules", _, "value", ..] => new() { Place = place, Field = CustomText.FieldId($"{path}.rules[{rule}].value") },
+				["rules", _] when rule is not "-1" => new() { Place = place, Field = $"rule-{rule}" },
+				["rules", ..] => new() { Place = place, Field = "value-rules" },
+				_ => new() { Place = place },
+			};
 		}
 
 		private UndoneSpot OfDevice(string alias, ImmutableArray<string> rest, ProfileChange change)

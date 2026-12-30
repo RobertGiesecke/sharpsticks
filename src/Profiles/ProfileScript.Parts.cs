@@ -461,7 +461,7 @@ public static partial class ProfileScript
 				_Notes.Add($"“{custom.Type}” is taken as the class {type} of the package {custom.Package}, and its properties as called like its settings. Where they aren't, change it here.");
 			}
 
-			return Create(type, custom.Values.Select(value =>
+			return Create(type, custom.Values.Where(value => schema.Find(value.Key)?.Value != CustomValueKinds.Connection).Select(value =>
 			{
 				var setting = schema.Find(value.Key) ?? throw new NotWrittenException($"“{custom.Type}” has no setting “{value.Key}”.");
 				try
@@ -472,6 +472,53 @@ public static partial class ProfileScript
 				{
 					throw new NotWrittenException($"“{value.Key}” of “{custom.Type}” has a value that doesn’t fit.");
 				}
+			}).Concat(ConnectionsOf(schema, custom)));
+		}
+
+		private string ValueOutput(ValueOutputDto output)
+		{
+			var target = Custom(output);
+			if (customTypes.Find(output, CustomCategories.ValueOutput)?.Schema.Shown is not { } shown)
+			{
+				throw new NotWrittenException($"What “{output.Type}” shows is not known here.");
+			}
+
+			string[] rules = [..output.Rules.OrEmpty().Select(rule => $"{Condition(rule.When)}, {Shown(rule)}")];
+			return rules switch
+			{
+				[] => throw new NotWrittenException("It has no rules."),
+				[var only] => $"{target}.ShowWhile({only})",
+				_ => $"{target}.Show(\n\t{string.Join(",\n\t", rules.Select(static rule => $"new({Indent(rule)})"))})",
+			};
+
+			string Shown(OutputRuleDto rule)
+			{
+				try
+				{
+					return Value(shown, CustomValueJson.ToElement(rule.Value));
+				}
+				catch (Exception exception) when (IsWrongValue(exception))
+				{
+					throw new NotWrittenException($"A value of “{output.Type}” is of another kind.");
+				}
+			}
+		}
+
+		private string Condition(OutputConditionDto condition) => condition switch
+		{
+			InputConditionDto input => Source(input.Source),
+			LayerConditionDto mode => LayerVariable(mode.Layer),
+			_ => throw Unknown(condition),
+		};
+
+		/// <summary>A value of several parts.</summary>
+		private string Parts(CustomSettingSchema setting, JsonElement json)
+		{
+			var type = setting.Code ?? ScriptNames.Pascal(setting.Name, "Value");
+			return Create(type, json.EnumerateObject().Select(value =>
+			{
+				var part = setting.Parts.OrEmpty().FirstOrDefault(part => part.Name == value.Name) ?? throw new FormatException();
+				return Setting(part.PropertyCode ?? ScriptNames.Pascal(part.Name, "Part"), Value(part, value.Value));
 			}));
 		}
 
@@ -502,6 +549,7 @@ public static partial class ProfileScript
 			CustomValueKinds.MacroAction => Action(CustomValueJson.Read(json, ProfileJsonContext.Default.MacroActionDto)),
 			CustomValueKinds.AxisSource => ModifierAxis(CustomValueJson.Read(json, ProfileJsonContext.Default.AxisSourceDto)),
 			CustomValueKinds.ButtonSource => Source(CustomValueJson.Read(json, ProfileJsonContext.Default.ButtonSourceDto)),
+			CustomValueKinds.Parts => Parts(setting, json),
 			CustomValueKinds.ButtonTarget => Target(CustomValueJson.Read(json, ProfileJsonContext.Default.ButtonTargetDto)),
 			// Every other kind is a number, also one that a newer library added. Anything else throws.
 			_ => ScriptNames.Number(json.GetDouble()),

@@ -32,6 +32,9 @@ public sealed partial class KeysPageTests
 		("DetailsSteps.razor", "Alt+ArrowUp", "modifiers", ".mod-grip", Step),
 		("DetailsSteps.razor", "Alt+ArrowDown", "modifiers", ".mod-grip", Step),
 		("DetailsSteps.razor", "Ctrl+d", "modifiers", ".mod-grip", Step),
+		("ValueOutputDetails.razor", "Alt+ArrowUp", "light", ".mod-grip", Step),
+		("ValueOutputDetails.razor", "Alt+ArrowDown", "light", ".mod-grip", Step),
+		("ValueOutputDetails.razor", "Ctrl+d", "light", ".mod-grip", Step),
 		("ControlsList.razor", "F2", "inputs", "aside input[data-action^='Rename input']", "(F2)"),
 		("ControlsList.razor", "Alt+1", "inputs", "[data-scope]", "(Alt+1)"),
 		("ControlsList.razor", "Shift+Alt+ArrowLeft", "inputs", "#frame main [draggable=true]", "Shift+Alt+Left"),
@@ -55,9 +58,14 @@ public sealed partial class KeysPageTests
 
 	private static async Task<EditorPage> OpenAsync(string at)
 	{
-		var page = await EditorPage.OpenAsync(new EditorHost(Flight).With(Connected));
+		var page = await EditorPage.OpenAsync((at == "light" ? new EditorHost(ValueOutputPageTests.Kinds, ValueOutputPageTests.Gear()) : new EditorHost(Flight)).With(Connected));
 		switch (at)
 		{
+			case "light":
+				await page.ClickAsync("#tab-outputs");
+				await page.ClickAsync("[data-device=Extensions]");
+				await page.ClickAsync("main .row.ctl");
+				break;
 			case "route":
 				// So that there are places to go back and forward to.
 				foreach (var place in (string[])["#tab-inputs", "#tab-routes", "main [data-route=fire]", "#tab-devices"])

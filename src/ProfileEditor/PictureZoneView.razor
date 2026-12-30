@@ -1,6 +1,6 @@
 @* One zone of a device picture: a link to its control that lights up while the control is used. While zones are edited it is what gets dragged. *@
 @inherits LivePart
-<a class="pz @(Zone.Shape == PictureZoneShape.Ellipse ? "round" : null) @(IsAxis ? "axis" : null) @(IsWholeHat ? "hat" : null) @(SignBox == 0.0 ? "no-sign" : null) @(IsHollow ? "hollow" : null) @(Stack.HasOthers ? "under" : null) @(Signs is null ? null : "whole") @(IsSelected ? "sel" : null) @(IsCurrent ? "cur" : null) @(_Level > 0.0 ? "lit" : null) @(Zone.IsAssigned ? null : "free")"
+<a class="pz @(Zone.Shape == PictureZoneShape.Ellipse ? "round" : null) @(IsAxis ? "axis" : null) @(IsWholeHat ? "hat" : null) @(SignBox == 0.0 ? "no-sign" : null) @(IsHollow ? "hollow" : null) @(Stack.HasOthers ? "under" : null) @(Signs is null ? null : "whole") @(IsSelected ? "sel" : null) @(IsCurrent ? "cur" : null) @(_Level > 0.0 ? "lit" : null) @(Zone.IsAssigned || Zone.Light is not null ? null : "free")"
    id="@Id" href="@Href" draggable="false" tabindex="0" data-zone="@Zone.Id" data-menu-of="zone" @oncontextmenu="() => OnMenu.InvokeAsync()" data-control="@Origin" data-hat="@(IsWholeHat ? Zone.Hat : null)" data-action="" style="@Style" aria-label="@Label"
    title="@(IsEditing ? "Drag to move it, or its corner to resize it. Arrow keys move it, with Shift they resize it. (Delete removes it, Enter assigns a control)" : null)"
    @attributes="_Events" @onclick="args => OnPick.InvokeAsync(args)" @ondblclick="() => OnOpen.InvokeAsync()"
@@ -8,6 +8,10 @@
 	@if (IsAxis && _Level > 0.0 && !IsHollow)
 	{
 		<i class="pz-level" style="@($"opacity:{_Level.ToString("0.##", CultureInfo.InvariantCulture)}")"></i>
+	}
+	@if (Light?.Output is { } shining)
+	{
+		<PictureLightRing Work="Work" Output="shining"/>
 	}
 	@if (Signs is not null)
 	{
@@ -32,11 +36,19 @@
 	}
 	@if (HasLabel && Placed.HasPlace)
 	{
-		<span class="pz-label @(Placed.IsLeft ? "left" : null) @(Placed.IsShown ? "shown" : Placed.HasOwn ? null : "loose")" data-menu-of="label" style="@LabelStyle" title="@(IsEditing ? PictureLabels.DragTip(Placed.Rect.Width, Name, Out + More) : null)"
-		      @onpointerdown="args => OnDown.InvokeAsync((args, ZonePart.Label))" @onpointerdown:stopPropagation="true"><span class="pz-name">@(Cut?.Marked(Name, null) ?? ControlsFilter.Marked(Name, null))</span>@if (Out.Length > 0)
+		<span class="pz-label @(Placed.IsLeft ? "left" : null) @(Placed.IsShown ? "shown" : Placed.HasOwn ? null : "loose")" data-menu-of="label" style="@LabelStyle" title="@(IsEditing && ShowsControl ? PictureLabels.DragTip(Placed.Rect.Width, Name, Out + More) : null)"
+		      @onpointerdown="args => OnDown.InvokeAsync((args, ZonePart.Label))" @onpointerdown:stopPropagation="true">@if (ShowsControl)
 			{
-				var (use, more) = PictureLabels.Fitting(Out, Device, More, Placed.Rect.Width);
-				<span class="pz-out"><span class="pz-use">@use</span><span class="pz-more">@more</span></span>
+				<span class="pz-name">@(Cut?.Marked(Name, null) ?? ControlsFilter.Marked(Name, null))</span>
+				@if (Out.Length > 0)
+				{
+					var (use, more) = PictureLabels.Fitting(Out, Device, More, Placed.Rect.Width);
+					<span class="pz-out"><span class="pz-use">@use</span><span class="pz-more">@more</span></span>
+				}
+			}
+			@if (ShowsLight && Light is { } light)
+			{
+				<PictureLightLines Work="Work" Light="light" IsEditing="IsEditing" OnPick="OnPickLight"/>
 			}</span>
 	}
 	@Mark
@@ -129,6 +141,18 @@
 	/// <summary>Its control is the one that the list above has selected.</summary>
 	[Parameter] public bool IsCurrent { get; set; }
 
+	/// <summary>The light that is there. Its color is a ring in the zone.</summary>
+	[Parameter] public ZoneLight? Light { get; set; }
+
+	/// <summary>Whether its label has the lines of the control.</summary>
+	[Parameter] public bool ShowsControl { get; set; } = true;
+
+	/// <summary>Whether it has those of the light.</summary>
+	[Parameter] public bool ShowsLight { get; set; }
+
+	/// <summary>The lines of the light were clicked.</summary>
+	[Parameter] public EventCallback<MouseEventArgs> OnPickLight { get; set; }
+
 	[Parameter] public bool IsEditing { get; set; }
 	[Parameter] public EventCallback<MouseEventArgs> OnPick { get; set; }
 	[Parameter] public EventCallback OnOpen { get; set; }
@@ -157,7 +181,8 @@
 	private double SignBox => ZoneSign.BoxIn(Side, SignsAcross, Signs is null && Part is { Key: "press" });
 	private string SignStyle => string.Create(CultureInfo.InvariantCulture, $"--sign:{SignBox:0.#}px");
 	private bool IsWholeHat => Zone is { Hat: not null, Direction: null } && Signs is null;
-	private string Label => Out.Length > 0 ? $"{Name}, {Out}{More}" : Name;
+	private string Label => Light is null ? ControlText : Zone.IsAssigned ? $"{ControlText}. {Light.Name}, {Light.Text}" : $"{Light.Name}, {Light.Text}";
+	private string ControlText => Out.Length > 0 ? $"{Name}, {Out}{More}" : Name;
 
 	private string Style => string.Create(CultureInfo.InvariantCulture,
 		$"left:{Zone.X * 100.0:0.##}%;top:{Zone.Y * 100.0:0.##}%;width:{Zone.Width * 100.0:0.##}%;height:{Zone.Height * 100.0:0.##}%{(Stack.Level is { } level ? $";--z:{level}" : null)}");

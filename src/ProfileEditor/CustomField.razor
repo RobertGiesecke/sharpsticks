@@ -5,7 +5,7 @@
 @using SharpSticks.InputSynthesis.Mouse
 @{
 	var id = CustomText.FieldId(Path);
-	var isBad = Work.Problems.Any(problem => problem.Severity == ProblemSeverity.Error && CustomText.IsAbout(problem, Path));
+	var isBad = IsLacking || Work.Problems.Any(problem => problem.Severity == ProblemSeverity.Error && CustomText.IsAbout(problem, Path));
 	var css = isBad ? "missing" : null;
 	var invalid = isBad ? "true" : null;
 	var tip = Setting.Description;
@@ -37,6 +37,9 @@
 				<CustomHear Work="Work" Id="@id" Name="@name" IsCounts="@(Setting.Value == CustomValueKinds.MouseCounts)" Device="@Device" OnPicked="Heard"/>
 			}
 		</div>
+		break;
+	case CustomValueKinds.Parts:
+		<CustomParts Work="Work" Setting="Setting" Value="Shown" Path="@Path" Name="@name" ReadOnly="ReadOnly" OnChange="OnChange"/>
 		break;
 	case CustomValueKinds.Boolean:
 		<input id="@id" type="checkbox" class="custom-check" aria-label="@name" title="@tip" disabled="@ReadOnly"
@@ -70,6 +73,23 @@
 			@foreach (var (value, label) in options)
 			{
 				<option value="@value">@label</option>
+			}
+		</select>
+		break;
+	case CustomValueKinds.Connection:
+		var choices = PcConnections.TypeOf(Work, Setting) is { } connected ? PcConnections.Shared(Work, connected) : [];
+		var named = Plain;
+		@* A former name still leads to it. *@
+		var chosen = named is null ? null : choices.FirstOrDefault(one => ProfileIds.Comparer.Equals(one.Name, named)) ?? choices.FirstOrDefault(one => one.FormerNames.Contains(named, ProfileIds.Comparer));
+		<select id="@id" class="f @css" aria-label="@name" title="@tip" aria-invalid="@invalid" disabled="@ReadOnly" @bind:get="@(named is null ? Unset : chosen?.Name ?? named)" @bind:set="SetOption">
+			<option value="@Unset">@(PcConnections.TypeOf(Work, Setting) is { } takes ? $"Default ({PcConnections.NameOf(takes, choices.FirstOrDefault())})" : "Default")</option>
+			@if (named is not null && chosen is null)
+			{
+				<option value="@named">@named</option>
+			}
+			@foreach (var one in choices.Where(one => one.Name is not null && (one != choices[0] || one == chosen)))
+			{
+				<option value="@one.Name">@one.Name</option>
 			}
 		</select>
 		break;
@@ -251,6 +271,9 @@
 	[Parameter] public string? Empty { get; set; }
 
 	[Parameter] public bool ReadOnly { get; set; }
+
+	/// <summary>It needs a value. Only for what no problem of the profile is about.</summary>
+	[Parameter] public bool IsLacking { get; set; }
 
 	/// <summary>Gets the new value. A removed one is not stored anymore, so that the type's own default counts.</summary>
 	[Parameter, EditorRequired] public Action<CustomEdit> OnChange { get; set; } = null!;

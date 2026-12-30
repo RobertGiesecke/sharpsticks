@@ -1,0 +1,218 @@
+@* A value that is made of parts, such as a color. If its code has a preview for each combination, there is a palette of all of them. *@
+@using System.Text.Json
+@using System.Text.Json.Nodes
+@using Microsoft.JSInterop
+@inject IJSRuntime Js
+@{
+	var id = CustomText.FieldId(Path);
+	var node = Value is { ValueKind: JsonValueKind.Object } json ? JsonNode.Parse(json.GetRawText()) as JsonObject : null;
+	var color = ValueOutputEdits.Color(Setting, node);
+	var said = Value is { } value ? CustomText.One(Work, Setting, value) : "Choose…";
+	var choices = Setting is { Preview: CustomPreviews.Color, Previews.Count: > 0 } ? Choices() : [];
+	var isBad = Work.Problems.Any(problem => problem.Severity == ProblemSeverity.Error && CustomText.IsAbout(problem, Path));
+}
+@if (choices.IsEmpty)
+{
+	<div class="parts" id="@id" tabindex="-1">@Fields(node)</div>
+}
+else
+{
+	<button type="button" class="b swatch-pick @(isBad ? "missing" : null)" id="@id" aria-expanded="@(IsOpen ? "true" : "false")" disabled="@ReadOnly" aria-invalid="@(isBad ? "true" : null)" title="@said" aria-label="@($"{Name}: {said}")" data-action="@($"Choose {Name}…")" @onclick="Toggle" @onkeydown="OnKey">
+		<span class="swatch @(color is null ? "none" : null)" style="@(color is null ? null : $"background: {color}")"></span><span class="nm">@(color ?? said)</span>
+	</button>
+	@if (IsOpen && !ReadOnly)
+	{
+		var columns = Columns();
+		var chosen = IndexOf(choices, node);
+		<div class="palette" id="@($"{id}-palette")" role="group" aria-label="@Name">
+			<div class="palette-colors" style="@($"--columns: {columns.ToString(CultureInfo.InvariantCulture)}")" @onkeydown="args => OnPaletteKey(args, choices, columns)">
+				@for (var number = 0; number < choices.Length; number++)
+				{
+					var index = number;
+					var choice = choices[index];
+					<button type="button" class="swatch @(index == chosen ? "on" : null) @(choice.Color is null ? "none" : null)" id="@ColorId(index)" data-value="@choice.Key" tabindex="@(index == Math.Max(_At ?? chosen, 0) ? "0" : "-1")" aria-pressed="@(index == chosen ? "true" : "false")"
+					        style="@(choice.Color is null ? null : $"background: {choice.Color}")" title="@choice.Text" aria-label="@choice.Text" @onclick="() => Choose(index, choice.Value)"></button>
+				}
+			</div>
+			<div class="parts">@Fields(node)</div>
+		</div>
+	}
+}
+
+@code {
+	private sealed record Choice(string Key, JsonObject Value, string? Color, string Text);
+
+	/// <summary>More than these beside each other are too small to hit.</summary>
+	private const int MostColumns = 16;
+
+	private bool _IsOpen;
+	private int? _At;
+	private string? _FocusNext;
+	private (CustomSettingSchema Setting, ProfileDocument Document, ImmutableArray<Choice> Choices)? _Choices;
+
+	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+	[Parameter, EditorRequired] public CustomSettingSchema Setting { get; set; } = null!;
+
+	/// <summary>Null if nothing is stored.</summary>
+	[Parameter] public JsonElement? Value { get; set; }
+
+	/// <summary>Where the problems of this value are.</summary>
+	[Parameter, EditorRequired] public string Path { get; set; } = null!;
+
+	/// <summary>What the search and a screen reader call it.</summary>
+	[Parameter, EditorRequired] public string Name { get; set; } = null!;
+
+	[Parameter] public bool ReadOnly { get; set; }
+
+	/// <summary>Whether the palette is open, for a list that has one open at a time. Not set: it knows that itself.</summary>
+	[Parameter] public bool? Open { get; set; }
+
+	[Parameter] public EventCallback<bool> OpenChanged { get; set; }
+
+	[Parameter, EditorRequired] public Action<CustomEdit> OnChange { get; set; } = null!;
+
+	private bool IsOpen => Open ?? _IsOpen;
+
+	protected override void OnAfterRender(bool firstRender)
+	{
+		if (_FocusNext is { } id)
+		{
+			_FocusNext = null;
+			ModeDom.Focus(Js, id);
+		}
+	}
+
+	private string ColorId(int index) => $"{CustomText.FieldId(Path)}-color-{index.ToString(CultureInfo.InvariantCulture)}";
+
+	private Task Toggle() => Show(!IsOpen);
+
+	private Task Show(bool isOpen)
+	{
+		(_IsOpen, _At) = (isOpen, null);
+		return OpenChanged.InvokeAsync(isOpen);
+	}
+
+	/// <summary>Every combination, in the order of the options: that of the last part changes first.</summary>
+	private ImmutableArray<Choice> Choices()
+	{
+		if (_Choices is not { } known || !ReferenceEquals(known.Setting, Setting) || !ReferenceEquals(known.Document, Work.Document))
+		{
+			var all = new List<JsonObject> { new() };
+			foreach (var part in Setting.Parts.OrEmpty())
+			{
+				all =
+				[
+					..all.SelectMany(_ => Options(part), (made, option) =>
+					{
+						var next = (JsonObject)made.DeepClone();
+						next.Add(part.Name, option.DeepClone());
+						return next;
+					}),
+				];
+			}
+
+			_Choices = known = (Setting, Work.Document, [..all.Select(value => new Choice(PreviewKeys.Of(Setting.Parts, value)!, value, ValueOutputEdits.Color(Setting, value), CustomText.One(Work, Setting, CustomValueJson.ToElement(value))))]);
+		}
+
+		return known.Choices;
+	}
+
+	private int IndexOf(ImmutableArray<Choice> choices, JsonObject? parts)
+	{
+		var key = parts is null ? null : PreviewKeys.Of(Setting.Parts, parts);
+		for (var index = 0; key is not null && index < choices.Length; index++)
+		{
+			if (choices[index].Key == key)
+			{
+				return index;
+			}
+		}
+
+		return -1;
+	}
+
+	private static ImmutableArray<JsonValue> Options(CustomSettingSchema part) => part.Value == CustomValueKinds.Boolean
+		? [JsonValue.Create(false), JsonValue.Create(true)]
+		: [..part.Options.OrEmpty().Select(static option => JsonValue.Create(option))];
+
+	/// <summary>A row for each combination of the first parts, as long as the others fit beside each other.</summary>
+	private int Columns()
+	{
+		var columns = 1;
+		foreach (var part in Setting.Parts.OrEmpty().Reverse())
+		{
+			var options = Options(part).Length;
+			if (columns > 1 && columns * options > MostColumns)
+			{
+				break;
+			}
+
+			columns *= options;
+		}
+
+		return Math.Min(columns, MostColumns);
+	}
+
+	private RenderFragment Fields(JsonObject? node) => @<text>
+		@foreach (var part in Setting.Parts.OrEmpty())
+		{
+			var path = $"{Path}.{part.Name}";
+			JsonElement? value = node?[part.Name] is { } stored ? CustomValueJson.ToElement(stored) : null;
+			<label class="part" data-part="@part.Name"><span class="d nm" title="@part.Description">@CustomText.Label(part)</span>
+				<CustomField Work="Work" Setting="part" Value="value" Path="@path" ReadOnly="ReadOnly" OnChange="edit => Change(node, part, edit, path)"/></label>
+		}
+	</text>;
+
+	private void Change(JsonObject? before, CustomSettingSchema part, CustomEdit edit, string path)
+	{
+		var parts = (JsonObject?)before?.DeepClone() ?? [];
+		if (edit.IsRemoved)
+		{
+			parts.Remove(part.Name);
+		}
+		else
+		{
+			parts[part.Name] = edit.Value;
+		}
+
+		OnChange(edit with { Value = parts, IsRemoved = false, Path = edit.Path.Length > 0 ? edit.Path : path });
+	}
+
+	private void Choose(int index, JsonObject value)
+	{
+		_At = index;
+		OnChange(new(value.DeepClone()));
+	}
+
+	private async Task OnKey(KeyboardEventArgs args)
+	{
+		if (args.Key == "Escape" && IsOpen)
+		{
+			await Show(false);
+		}
+	}
+
+	private async Task OnPaletteKey(KeyboardEventArgs args, ImmutableArray<Choice> choices, int columns)
+	{
+		if (args.Key == "Escape")
+		{
+			await Show(false);
+			_FocusNext = CustomText.FieldId(Path);
+			return;
+		}
+
+		var step = args.Key switch { "ArrowLeft" => -1, "ArrowRight" => 1, "ArrowUp" => -columns, "ArrowDown" => columns, _ => 0 };
+		if (step == 0 || args.AltKey || args.CtrlKey)
+		{
+			return;
+		}
+
+		ModeDom.PreventDefault(Js);
+		var at = _At ?? Math.Max(IndexOf(choices, Value is { ValueKind: JsonValueKind.Object } now ? JsonNode.Parse(now.GetRawText()) as JsonObject : null), 0);
+		if (at + step >= 0 && at + step < choices.Length)
+		{
+			_At = at + step;
+			_FocusNext = ColorId(at + step);
+		}
+	}
+}

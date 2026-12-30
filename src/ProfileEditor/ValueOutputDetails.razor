@@ -1,0 +1,273 @@
+@* An output of an extension that shows a value, such as a light: its settings and the rules that say what it shows when. *@
+@using System.Text.Json
+@using System.Text.Json.Nodes
+@using Microsoft.JSInterop
+@implements IDisposable
+@inject IJSRuntime Js
+@if (ValueOutputEdits.Find(Work.Document, Id) is not { } output)
+{
+	return;
+}
+@{
+	var document = Work.Document;
+	var schema = ValueOutputEdits.Schema(Work.Kinds, output);
+	var path = ValueOutputEdits.Path(document, output.Id);
+	var rules = output.Rules.OrEmpty();
+	var which = CustomNames.OfOutput(document, output);
+	var twin = Twin(output);
+}
+<div class="axis-details" id="value-output" data-control="@ValueOutputEdits.Origin(output.Id)" data-about="@ValueOutputEdits.Name(document, output)">
+	<div class="axis-head"><span class="axis-title breaks"><CardText Of="ValueOutputEdits.End(document, output)">@which</CardText></span><LiveShown Work="Work" Output="output"/></div>
+	<label><span class="d">Name</span><input class="f" id="value-output-name" placeholder="@which" title="Your name for this output in this profile. (F2)" data-action="Rename output…"
+		@bind:get="@output.Name" @bind:set="Rename"/></label>
+	<LiveProblem Kind="SetupPartKind.ValueOutput" Part="@output.Id"/>
+	@if (CustomOffer.Describe(schema, output.Values) is { Length: > 0 } description)
+	{
+		<p class="d note" id="value-output-about">@description</p>
+	}
+	<CustomForm @key="@output.Id" Work="Work" Type="@output.Type" Package="@output.Package" Category="@CustomCategories.ValueOutput" Values="output.Values" Path="@path"
+	            OnChange="(values, edit) => Change(output.Id, one => one with { Values = values }, edit)"/>
+	@if (twin is { } other)
+	{
+		@if (!other.IsSecond)
+		{
+			<p class="small bad note" id="value-output-twice">This output is there twice. Only one list of rules can decide what it shows.</p>
+		}
+		<button class="q" id="value-output-other" data-action="Show the other list of rules" title="Go to the other entry for the same output." @onclick="() => ShowAsync(other.Id)">Show the other one</button>
+	}
+	<div class="rules" id="value-rules" @onpointermove="Moves" @onpointerup="OnUp" @onpointercancel="Cancel">
+		<div class="rules-title"><span class="d small" title="The rules are checked from the top. The first one that holds decides.">Shows, first match counts</span>
+			<button class="q" id="rule-add" data-action="Add rule…" title="Choose an input, a state or a mode, and what to show then." disabled="@(schema?.Shown is null)" data-why="its extension isn’t loaded" @onclick="() => AskNew(output, schema!.Shown!)">Add rule</button></div>
+		@for (var number = 0; number < rules.Length; number++)
+		{
+			var index = number;
+			var rule = rules[index];
+			var rulePath = $"{path}.rules[{Text(index)}]";
+			var says = ValueOutputEdits.Condition(document, rule.When);
+			var end = rule.When is InputConditionDto input ? new RouteText(document).Source(input.Source) : null;
+			<div class="rule" id="@RowId(index)" @key="rule.Id" data-rule="@rule.Id" data-about="@($"Rule {Text(index + 1)}: {says}")" style="@_Drag.Style(0, index, rules.Length)"
+			     @onpointerdown="args => _Drag.Down(args, 0, index)" @onkeydown="args => OnKey(args, output, index)">
+				<button class="q mod-grip mode-grip" id="@($"{RowId(index)}-grip")" aria-label="@($"Move rule {Text(index + 1)}")" data-action="" title="Drag to reorder. Hold Ctrl to copy. Keyboard: Alt+Up or Alt+Down moves, Ctrl+D copies.">
+					<svg width="8" height="14" viewBox="0 0 8 14" aria-hidden="true"><path d="M1 2h2M5 2h2M1 7h2M5 7h2M1 12h2M5 12h2" stroke="currentColor" stroke-width="2"></path></svg>
+				</button>
+				<button class="b pick-what rule-when @(IsBad($"{rulePath}.when") ? "missing" : null)" id="@($"{RowId(index)}-when")" title="@(end?.Origin ?? says)" data-action="@($"Choose when rule {Text(index + 1)} holds…")" aria-invalid="@(IsBad($"{rulePath}.when") ? "true" : null)"
+				        @attributes="@(Cards?.On($"{RowId(index)}-when", end is not null ? end : rule.When is LayerConditionDto mode ? new CardSubject.Mode(mode.Layer) : null, CardOn.Button, end?.Origin))" @onclick="() => AskWhen(output, rule, index)">@says</button>
+				@if (rule.When is LayerConditionDto active && ModeTree.Find(Work.Layers, active.Layer) is not null)
+				{
+					<ModeLink Mode="@active.Layer" Name="@(new RouteText(document).Mode(active.Layer))"/>
+				}
+				else
+				{
+					<ControlLink End="end" IsIcon="true"/>
+				}
+				<div class="rule-value" @onpointerdown:stopPropagation="true">
+					@if (schema?.Shown is not { } shown)
+					{
+						<span class="d nm" title="Its extension isn’t loaded, so its values can’t be shown. They are kept.">kept</span>
+					}
+					else if (shown.Value == CustomValueKinds.Parts)
+					{
+						<CustomParts Work="Work" Setting="shown" Value="CustomValueJson.ToElement(rule.Value)" Path="@($"{rulePath}.value")" Name="@($"what rule {Text(index + 1)} shows")" Open="_Open == rule.Id" OpenChanged="isOpen => { _Open = isOpen ? rule.Id : null; }"
+						             OnChange="edit => ChangeValue(output.Id, rule.Id, edit)"/>
+					}
+					else
+					{
+						<CustomField Work="Work" Setting="shown" Value="CustomValueJson.ToElement(rule.Value)" Path="@($"{rulePath}.value")" IsEntry="true" OnChange="edit => ChangeValue(output.Id, rule.Id, edit)"/>
+					}
+				</div>
+				<LiveRule Work="Work" Output="output" Index="index"/>
+				<button class="q rule-remove" id="@($"{RowId(index)}-remove")" title="Remove this rule." aria-label="@($"Remove rule {Text(index + 1)}")" @onclick="() => Remove(output.Id, rule.Id)" @onpointerdown:stopPropagation="true">×</button>
+				@foreach (var problem in Work.Problems.Where(problem => IsAbout(problem, rulePath)))
+				{
+					<p class="small @(problem.Severity == ProblemSeverity.Error ? "bad" : "d") rule-problem" role="status">@ProblemText.Message(Work, problem)</p>
+				}
+			</div>
+		}
+		<div class="rule rule-else" id="rule-else"><span class="d nm">@(rules.IsEmpty ? "No rule yet, so the device decides." : "Otherwise the device decides.")</span><LiveRule Work="Work" Output="output" Index="-1"/></div>
+		@if (!rules.IsEmpty)
+		{
+			<LiveRulesNote/>
+		}
+	</div>
+	@if (_Drag.Shown is { } moved && moved.Index < rules.Length)
+	{
+		<div class="mode-ghost" id="rule-ghost" style="@_Drag.GhostStyle">@(moved.IsCopy ? "Copy" : "Move"): @ValueOutputEdits.Condition(document, rules[moved.Index].When)</div>
+	}
+	<HoldOutput @key="@($"test {output.Id}")" Work="Work" Output="output" Rule="@_Open"/>
+	<button class="b computed-remove" id="value-output-remove" data-action="Remove output" title="Remove this output and its rules from the profile." @onclick="RemoveOutput">Remove</button>
+</div>
+<PickerDialog @ref="_Picker"/>
+
+@code {
+	private PickerDialog _Picker = null!;
+	private StepDrag _Drag = null!;
+	private IDisposable? _Watching;
+	private LiveValues? _Watched;
+	private string? _Open;
+	private string? _FocusNext;
+
+	[CascadingParameter] public LiveValues? Values { get; set; }
+	[CascadingParameter] public ControlCards? Cards { get; set; }
+
+	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+	[Parameter, EditorRequired] public string Id { get; set; } = null!;
+	[Parameter] public EventCallback<Place> OnGo { get; set; }
+	[Parameter] public EventCallback OnRemoved { get; set; }
+
+	private EventCallback<PointerEventArgs> Moves => _Drag.Press is null ? default : EventCallback.Factory.Create<PointerEventArgs>(this, args => _Drag.Move(Js, args));
+
+	protected override void OnInitialized() =>
+		_Drag = new(null, static _ => "value-rules", static (_, index) => RowId(index), () => [ValueOutputEdits.Find(Work.Document, Id)?.Rules.OrEmpty().Length ?? 0]);
+
+	// The rules read inputs, and the Outputs tab asks for none by itself.
+	protected override void OnParametersSet()
+	{
+		if (!ReferenceEquals(_Watched, Values))
+		{
+			_Watching?.Dispose();
+			(_Watched, _Watching) = (Values, Values?.ShowControls());
+		}
+	}
+
+	protected override void OnAfterRender(bool firstRender)
+	{
+		if (_FocusNext is { } id)
+		{
+			_FocusNext = null;
+			ModeDom.Focus(Js, id);
+		}
+	}
+
+	public void Dispose() => _Watching?.Dispose();
+
+	private static string Text(int number) => number.ToString(CultureInfo.InvariantCulture);
+	private static string RowId(int index) => $"rule-{Text(index)}";
+
+	private static bool IsAbout(ProfileProblem problem, string path) =>
+		problem.Path.StartsWith(path, StringComparison.Ordinal) && (problem.Path.Length == path.Length || problem.Path[path.Length] is '.' or '[');
+
+	private bool IsBad(string path) => Work.Problems.Any(problem => problem.Severity == ProblemSeverity.Error && IsAbout(problem, path));
+
+	/// <summary>The other entry for the same output, and whether this one is the later of the two, which the problem is at.</summary>
+	private (string Id, bool IsSecond)? Twin(ValueOutputDto output)
+	{
+		foreach (var problem in Work.Problems.Where(static problem => problem.Code == ProfileValidator.DuplicateValueOutput && problem.Ids is { IsDefault: false, Length: 2 }))
+		{
+			if (ProfileIds.Comparer.Equals(problem.Ids[0], output.Id))
+			{
+				return (problem.Ids[1], true);
+			}
+
+			if (ProfileIds.Comparer.Equals(problem.Ids[1], output.Id))
+			{
+				return (problem.Ids[0], false);
+			}
+		}
+
+		return null;
+	}
+
+	private Task ShowAsync(string id) => OnGo.InvokeAsync(new() { Profile = Work.ProfileId, Mode = Work.Layer.Id, Tab = EditorTab.Outputs, Group = ControlsModel.ExtensionsGroup, Origin = ValueOutputEdits.Origin(id) });
+
+	private void Rename(string? name)
+	{
+		var id = Id;
+		Work.Edit(document => ValueOutputEdits.Change(document, id, one => one with { Name = name?.Trim() is { Length: > 0 } given ? given : null }));
+	}
+
+	private void Change(string id, Func<ValueOutputDto, ValueOutputDto> change, CustomEdit edit) =>
+		Work.Edit(document => ValueOutputEdits.Change(edit.Prepare?.Invoke(document) ?? document, id, change), edit.Key);
+
+	private void ChangeRule(string id, string rule, Func<OutputRuleDto, OutputRuleDto> change, Func<ProfileDocument, ProfileDocument>? prepare = null, string? key = null) =>
+		Work.Edit(document => ValueOutputEdits.ChangeRules(prepare?.Invoke(document) ?? document, id, rules => [..rules.Select(one => one.Id == rule ? change(one) : one)]), key);
+
+	private void ChangeValue(string id, string rule, CustomEdit edit)
+	{
+		if (!edit.IsRemoved && edit.Value is { } value)
+		{
+			ChangeRule(id, rule, one => one with { Value = value }, edit.Prepare, edit.Key);
+		}
+	}
+
+	private void Remove(string id, string rule)
+	{
+		Work.EndStep();
+		Work.Edit(document => ValueOutputEdits.ChangeRules(document, id, rules => rules.RemoveAll(one => one.Id == rule)));
+		_FocusNext = "rule-add";
+	}
+
+	private async Task RemoveOutput()
+	{
+		var id = Id;
+		Work.EndStep();
+		Work.Edit(document => ValueOutputEdits.Remove(document, id));
+		await OnRemoved.InvokeAsync();
+	}
+
+	private void AskNew(ValueOutputDto output, CustomSettingSchema shown) => _Picker.Open(PickerRules.When(Work, "When should it show something?", (when, prepare) =>
+	{
+		var (id, rule) = (output.Id, ModeEdits.NewId(Work.Document, "or"));
+		Work.EndStep();
+		Work.Edit(document => ValueOutputEdits.ChangeRules(prepare?.Invoke(document) ?? document, id, rules => rules.Add(new() { Id = rule, When = when, Value = ValueOutputEdits.First(shown) })));
+		// What it shows is the next question.
+		_Open = rule;
+		StateHasChanged();
+	}), "rule-add");
+
+	private void AskWhen(ValueOutputDto output, OutputRuleDto rule, int index) => _Picker.Open(PickerRules.When(Work, "When should it show that?", (when, prepare) =>
+	{
+		Work.EndStep();
+		ChangeRule(output.Id, rule.Id, one => one with { When = when }, prepare);
+		StateHasChanged();
+	}), $"{RowId(index)}-when");
+
+	// ---- Order -----------------------------------------------------------------------------------
+
+	private void Move(string id, int from, int to, bool copy, bool focuses = false)
+	{
+		var rules = ValueOutputEdits.Find(Work.Document, id)?.Rules.OrEmpty() ?? [];
+		if (ValueOutputEdits.Move(rules, from, to, copy ? ModeEdits.NewId(Work.Document, "or") : null) is not var (moved, index))
+		{
+			return;
+		}
+
+		Work.EndStep();
+		Work.Edit(document => ValueOutputEdits.ChangeRules(document, id, _ => moved));
+		if (focuses)
+		{
+			_FocusNext = $"{RowId(index)}-grip";
+		}
+	}
+
+	private void OnKey(KeyboardEventArgs args, ValueOutputDto output, int index)
+	{
+		if (args.Key == "Escape")
+		{
+			Cancel();
+			return;
+		}
+
+		var (to, copy) = args switch
+		{
+			{ CtrlKey: true, Key: "d" or "D" } => (index + 1, true),
+			{ AltKey: true, Key: "ArrowUp" } => (index - 1, false),
+			{ AltKey: true, Key: "ArrowDown" } when index < output.Rules.OrEmpty().Length - 1 => (index + 2, false),
+			_ => (-1, false),
+		};
+		if (to >= 0)
+		{
+			ModeDom.PreventDefault(Js);
+			Move(output.Id, index, to, copy, focuses: true);
+		}
+	}
+
+	private void OnUp(PointerEventArgs args)
+	{
+		if (_Drag.Up(args) is { } drag)
+		{
+			Move(Id, drag.Index, drag.TargetIndex, drag.IsCopy);
+		}
+	}
+
+	private void Cancel() => _Drag.Cancel();
+}

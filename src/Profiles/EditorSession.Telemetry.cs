@@ -53,7 +53,7 @@ public sealed partial class EditorSession
 			OnClose(() => telemetry.Unsubscribe(this));
 		}
 
-		telemetry.Subscribe(this, key, routes, maxHz, push, pushLive, controls);
+		telemetry.Subscribe(this, key, routes, maxHz, push, pushLive, controls, TelemetryWatch.ReadExtensions(root));
 		return Reply(id, static _ => { });
 	}
 }

@@ -71,6 +71,7 @@ internal static partial class CustomCodeTemplate
 		CustomClassKind.AxisSource => "ButtonAxis",
 		CustomClassKind.ButtonSource => "BothPressed",
 		CustomClassKind.Output => "StatusFile",
+		CustomClassKind.ValueOutput => "StatusColor",
 		_ => throw new ArgumentOutOfRangeException(nameof(kind)),
 	};
 
@@ -84,7 +85,7 @@ internal static partial class CustomCodeTemplate
 		return (Named(Code($"{example}.cs", id)), Named(Code($"{example}Tests.cs", id)));
 
 		string Named(string text) => Word(example).Replace(text, name)
-			.Replace($"{example}Tests", $"{name}Tests")
+			.Replace($"{example}Tests", $"{name}Tests").Replace($"{example}Value", $"{name}Value").Replace($"{example}Level", $"{name}Level")
 			.Replace($".{Camel(example)}\")]", $".{Camel(name)}\")]");
 	}
 

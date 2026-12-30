@@ -55,6 +55,12 @@ public sealed record ControlLine
 	/// <summary>Not an output that exists, but a type of an extension. A route to it gets a new one, with its own settings.</summary>
 	public bool IsNewOfType { get; init; }
 
+	/// <summary>Not an input of the profile but what an extension reports, see <see cref="ReportedThings"/>. Its values can be added as inputs.</summary>
+	public ReportedThing? Thing { get; init; }
+
+	/// <summary>The profile has an input for <see cref="Thing"/>, also if nothing uses it yet.</summary>
+	public bool IsAdded { get; init; }
+
 	/// <summary>What the list says in place of its name, where the label already has a part of that.</summary>
 	public string? ListName { get; init; }
 
@@ -384,6 +390,7 @@ public sealed class ControlsModel
 			ButtonSourceDto source => At(false, model.Id(source)),
 			AxisTargetDto target => At(true, Id(target)),
 			ButtonTargetDto target => At(true, model.Id(target)),
+			ValueOutputDto output => At(true, Id(output)),
 			MouseDirection direction => At(true, Id(direction)),
 			ScrollAxis axis => At(true, Id(axis)),
 			_ => null,
@@ -399,6 +406,22 @@ public sealed class ControlsModel
 		var wanted = new ControlId(group, origin);
 		var place = new Place { Profile = work.ProfileId };
 		var uses = new List<ControlUse>();
+		foreach (var output in ValueOutputEdits.All(work.Document).Where(output => Id(output) == wanted))
+		{
+			// What it shows is decided by its rules, and not by routes.
+			var schema = ValueOutputEdits.Schema(work.Kinds, output);
+			foreach (var rule in output.Rules.OrEmpty())
+			{
+				var end = rule.When is InputConditionDto input ? model._Text.Source(input.Source) : null;
+				uses.Add(new(rule.Id, $"{ValueOutputEdits.Value(work.Document, schema, rule.Value)} while {ValueOutputEdits.Condition(work.Document, rule.When)}", rule.When switch
+				{
+					LayerConditionDto mode => place with { Mode = mode.Layer },
+					_ when end is not null && Find(work, end) is { } spot => spot.In(work),
+					_ => place with { Mode = work.Layer.Id },
+				}) { End = end });
+			}
+		}
+
 		foreach (var layer in work.Layers)
 		{
 			var ofMode = place with { Mode = layer.Id };
@@ -463,6 +486,15 @@ public sealed class ControlsModel
 			foreach (var layer in Switched(control).Select(id => ModeTree.Find(work.Layers, id)).OfType<LayerDto>())
 			{
 				uses.Add(new(layer.Id, $"Switches to {ModeName(layer)}", place with { Mode = layer.Id }));
+			}
+		}
+
+		foreach (var output in ValueOutputEdits.All(work.Document))
+		{
+			if (output.Rules.OrEmpty().Any(rule => rule.When is InputConditionDto input && model.Id(input.Source) == wanted))
+			{
+				var end = ValueOutputEdits.End(work.Document, output);
+				uses.Add(new(output.Id, $"Rule of {end.Name}", place with { Mode = work.Layer.Id, Tab = EditorTab.Outputs, Group = ExtensionsGroup, Origin = Id(output).Origin }) { End = end });
 			}
 		}
 
@@ -576,6 +608,18 @@ public sealed class ControlsModel
 			}
 		}
 
+		// The rules of a light belong to no mode, so they hold in each.
+		foreach (var output in ValueOutputEdits.All(_Document))
+		{
+			foreach (var id in output.Rules.OrEmpty().Select(rule => rule.When is InputConditionDto input ? Id(input.Source) : null).OfType<ControlId>().Distinct())
+			{
+				var usage = Use(id);
+				usage.InProfile = usage.InMode = true;
+				var end = ValueOutputEdits.End(_Document, output);
+				usage.Say(end.Name, end);
+			}
+		}
+
 		// Last, because an input is used where the computed one that reads it is.
 		foreach (var (id, source) in _Document.Computed ?? ImmutableSortedDictionary<string, ComputedSourceDto>.Empty)
 		{
@@ -635,6 +679,28 @@ public sealed class ControlsModel
 		{
 			SayAll(Steps(layer.OnActivated), $"{ModeName(layer)} on entering");
 			SayAll(Steps(layer.OnDeactivated), $"{ModeName(layer)} on leaving");
+		}
+
+		foreach (var output in ValueOutputEdits.All(_Document))
+		{
+			var usage = Use(Id(output));
+			foreach (var rule in output.Rules.OrEmpty())
+			{
+				usage.InProfile = true;
+				switch (rule.When)
+				{
+					case InputConditionDto input:
+						usage.InMode = true;
+						var end = _Text.Source(input.Source);
+						usage.Say(end.Full, end);
+						break;
+					case LayerConditionDto mode:
+						usage.InMode |= WithParents(_Work.Layer).Any(layer => ProfileIds.Comparer.Equals(layer.Id, mode.Layer));
+						usage.IsOwn |= IsCurrent(mode.Layer);
+						usage.Say(ValueOutputEdits.Condition(_Document, mode));
+						break;
+				}
+			}
 		}
 
 		// Where nothing in this mode feeds an output, another mode that does it by itself is still not "No route".
@@ -892,10 +958,12 @@ public sealed class ControlsModel
 		// One with other settings is another output, so each used one has a line, and one more for a new one of its type.
 		CustomButtonTargetDto[] used = [..CustomOutputUses.Of(_Document, _Work.Kinds).DistinctBy(CustomNames.KeyOf)];
 		CustomButtonTargetDto[] unused = [..PickerCustom.Schemas(_Work, CustomCategories.Output).Select(PickerCustom.NewOutput).ExceptBy(used.Select(CustomNames.KeyOf), CustomNames.KeyOf)];
-		if (used.Length + unused.Length > 0)
+		var valued = ValueOutputEdits.All(_Document);
+		if (used.Length + unused.Length + valued.Length > 0 || PickerCustom.Schemas(_Work, CustomCategories.ValueOutput).Any())
 		{
 			groups.Add(new(ExtensionsGroup, ExtensionsName, null,
 			[
+				..valued.Select(Valued).OrderBy(static line => line.End.Name, StringComparer.CurrentCultureIgnoreCase),
 				..used.Select(target => LineOf(target) with { Label = CustomNames.OfType(target), ListName = CustomNames.Which(_Document, target) is { Length: > 0 } which ? which : "Without settings" }).OrderBy(static line => line.End.Name, StringComparer.CurrentCultureIgnoreCase),
 				..unused.Select(target => LineOf(target) with { Label = CustomNames.OfType(target), ListName = "New, with its own settings", IsNewOfType = true }),
 			]));
@@ -904,6 +972,17 @@ public sealed class ControlsModel
 		return groups.ToImmutable();
 
 		ControlLine LineOf(ButtonTargetDto target) => Line(Id(target)!.Value, _Text.Target(target)) with { Control = target };
+
+		ControlLine Valued(ValueOutputDto output)
+		{
+			var which = CustomNames.Which(_Document, output);
+			return Line(Id(output), ValueOutputEdits.End(_Document, output)) with
+			{
+				Label = CustomNames.OfType(output), Control = output,
+				ListName = output.Name is { Length: > 0 } name ? name : which.Length > 0 ? which : "Not set up yet",
+				About = output.Name is { Length: > 0 } && which.Length > 0 ? which : null,
+			};
+		}
 	}
 
 	private IEnumerable<ControlLine> Keys<T>(Func<Key, T> create, Func<T, Endpoint> describe) =>
@@ -1169,6 +1248,7 @@ public sealed class ControlsModel
 		_ => null,
 	};
 
+	private static ControlId Id(ValueOutputDto output) => new(ExtensionsGroup, ValueOutputEdits.Origin(output.Id));
 	private static ControlId Id(MouseDirection direction) => new(MouseGroup, $"Move {direction}");
 	private static ControlId Id(ScrollAxis axis) => new(MouseGroup, axis == ScrollAxis.Vertical ? "Scroll" : "Scroll side");
 

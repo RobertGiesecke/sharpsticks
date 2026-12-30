@@ -267,16 +267,17 @@ public sealed class LiveMessageTests
 	[Fact]
 	public void Problems_AreReadAsTheyWereWritten()
 	{
-		(SetupPartKind Kind, string Key, string Text)[] all =
+		(SetupPartKind Kind, string Key, string Text, bool IsFault)[] all =
 		[
-			(SetupPartKind.Source, "gear", "The game isn’t running."), (SetupPartKind.Output, """{"type":"light"}""", "No device."), (SetupPartKind.Source, "x", new string('ä', 400)),
+			(SetupPartKind.Source, "gear", "The game isn’t running.", false), (SetupPartKind.Output, """{"type":"light"}""", "No device.", true), (SetupPartKind.ValueOutput, "gear light", "No light.", true), (SetupPartKind.Test, "gear light", "Not now.", true),
+			(SetupPartKind.Connection, "test.server\n", "", true), (SetupPartKind.Source, "x", new string('ä', 400), true),
 		];
 		var writer = new LiveMessageWriter();
 		writer.BeginProblems(_Layout);
 		Assert.Empty(ProblemsIn(writer.Written));
-		foreach (var (kind, key, text) in all)
+		foreach (var (kind, key, text, isFault) in all)
 		{
-			writer.AddProblem(kind, key, text);
+			writer.AddProblem(kind, key, text, isFault);
 		}
 
 		var message = writer.Written.ToArray();
@@ -288,22 +289,22 @@ public sealed class LiveMessageTests
 
 		Assert.False(LiveProblemsReader.TryRead([..message, 0], out _));
 		// Another kind of part, from a newer app.
-		message[LiveMessage.HeaderSize + sizeof(ushort)] = 3;
+		message[LiveMessage.HeaderSize + sizeof(ushort)] = 6;
 		Assert.False(LiveProblemsReader.TryRead(message, out _));
 
 		writer.BeginProblems(_Layout);
 		writer.AddProblem(SetupPartKind.Source, "gear", new string('x', 100_000));
 		Assert.Equal(LiveProblemsReader.MaxTextLength, Assert.Single(ProblemsIn(writer.Written)).Text.Length);
 
-		static List<(SetupPartKind, string, string Text)> ProblemsIn(ReadOnlySpan<byte> message)
+		static List<(SetupPartKind, string, string Text, bool)> ProblemsIn(ReadOnlySpan<byte> message)
 		{
 			Assert.True(LiveMessage.TryReadHeader(message, out var kind, out var number));
 			Assert.Equal((LiveMessageKind.Problems, _Layout.Number), (kind, number));
 			Assert.True(LiveProblemsReader.TryRead(message, out var reader));
-			var found = new List<(SetupPartKind, string, string)>();
+			var found = new List<(SetupPartKind, string, string, bool)>();
 			while (reader.MoveNext())
 			{
-				found.Add((reader.Kind, reader.Key, reader.Text));
+				found.Add((reader.Kind, reader.Key, reader.Text, reader.IsFault));
 			}
 
 			return found;
@@ -376,7 +377,7 @@ public sealed class LiveMessageTests
 
 	[Theory]
 	[InlineData(0)]
-	[InlineData(6)]
+	[InlineData(7)]
 	[InlineData(200)]
 	public void AnotherKind_IsNone(int kind)
 	{

@@ -108,7 +108,7 @@ public sealed partial class EditorSession
 			};
 		}
 
-		return Store(document, name, id);
+		return Store(document, name, id, copyOf: Text(root, "copyOf"));
 	}
 
 	/// <summary>
@@ -285,7 +285,7 @@ public sealed partial class EditorSession
 		return profileId;
 	}
 
-	private string Store(ProfileDocument document, string name, long? id, bool isImport = false, Action<Utf8JsonWriter>? more = null)
+	private string Store(ProfileDocument document, string name, long? id, bool isImport = false, Action<Utf8JsonWriter>? more = null, string? copyOf = null)
 	{
 		var profileId = FreeId();
 
@@ -301,6 +301,11 @@ public sealed partial class EditorSession
 			}
 
 			TellList(Sessions, store, this, []);
+		}
+
+		if (copyOf is not null)
+		{
+			CopyConnections(copyOf, profileId);
 		}
 
 		return Reply(id, json =>

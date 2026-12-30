@@ -23,10 +23,28 @@ internal static class TypeDescription
 		Flag(json, "centered", type.IsCentered);
 		Text(json, "code", type.Code);
 		Flag(json, "choosesOnly", type.ChoosesOnly);
-		Name(json, "properties");
+		Preview(json, type.Preview);
+		if (type.Shown is { } shown)
+		{
+			Name(json, "shown");
+			json.Append('{');
+			Write(json, shown);
+			json.Append('}');
+		}
+
+		Settings(json, "properties", type.Settings);
+		return json.Append('}').ToString();
+	}
+
+	private static void Preview(StringBuilder json, PreviewModel? preview) =>
+		Text(json, "preview", preview is null ? null : preview.IsColor ? "color" : "text");
+
+	private static void Settings(StringBuilder json, string name, EquatableArray<SettingModel> settings)
+	{
+		Name(json, name);
 		json.Append('[');
 		var isFirst = true;
-		foreach (var setting in type.Settings)
+		foreach (var setting in settings)
 		{
 			json.Append(isFirst ? "{" : ",{");
 			isFirst = false;
@@ -34,7 +52,7 @@ internal static class TypeDescription
 			json.Append('}');
 		}
 
-		return json.Append("]}").ToString();
+		json.Append(']');
 	}
 
 	private static void Write(StringBuilder json, SettingModel setting)
@@ -46,6 +64,9 @@ internal static class TypeDescription
 		Flag(json, "list", setting.List);
 		Flag(json, "integer", setting.Integer);
 		Flag(json, "advanced", setting.Advanced);
+		Flag(json, "offersEach", setting.OffersEach);
+		Flag(json, "secret", setting.Secret);
+		Text(json, "connection", setting.Connection);
 		if (setting.DefaultJson is { } value)
 		{
 			Name(json, "default");
@@ -65,6 +86,12 @@ internal static class TypeDescription
 		Text(json, "mouseMode", setting.MouseMode?.ToString(CultureInfo.InvariantCulture));
 		Text(json, "device", setting.Device);
 		Text(json, "holds", setting.Holds);
+		if (!setting.Parts.Items.IsEmpty)
+		{
+			Settings(json, "parts", setting.Parts);
+			Preview(json, setting.Preview);
+		}
+
 		Text(json, "label", setting.Label);
 		Text(json, "description", setting.Description);
 	}

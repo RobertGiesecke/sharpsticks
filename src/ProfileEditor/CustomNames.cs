@@ -31,11 +31,11 @@ internal static class CustomNames
 	public static string OfType(ICustomDto custom) => Kinds.Find(custom.Type, custom.Package) is { } kind ? CustomText.Name(kind.Schema) : CustomText.Name(custom.Type);
 
 	/// <summary>"Virpil shift: Left stick, Shift 3".</summary>
-	public static string OfOutput(ProfileDocument document, CustomButtonTargetDto target) =>
+	public static string OfOutput(ProfileDocument document, ICustomDto target) =>
 		Which(document, target) is { Length: > 0 } which ? $"{OfType(target)}: {which}" : OfType(target);
 
 	/// <summary>The settings that say which output of its type it is: "Left stick, Shift 3". Empty if it has none.</summary>
-	public static string Which(ProfileDocument document, CustomButtonTargetDto target)
+	public static string Which(ProfileDocument document, ICustomDto target)
 	{
 		var schema = Kinds.Find(target.Type, target.Package)?.Schema;
 		var values = CustomValueJson.ToElement(target.Values);

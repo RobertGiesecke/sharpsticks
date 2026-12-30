@@ -1,0 +1,33 @@
+using System.Collections.Immutable;
+using SharpSticks.Profiles;
+
+namespace SharpSticks.ProfileEditor;
+
+/// <summary>Asks for what a rule of an output waits for: anything that is on or off, or a mode.</summary>
+internal static class PickerRules
+{
+	private const string ModesGroup = "Modes";
+
+	/// <param name="work">The profile.</param>
+	/// <param name="title">The question.</param>
+	/// <param name="done">Gets the answer, and what the profile needs for it first, such as a new input.</param>
+	public static PickerPage When(Workspace work, string title, Action<OutputConditionDto, Func<ProfileDocument, ProfileDocument>?> done)
+	{
+		var inputs = PickerControls.Input(work, title, static control => control is ButtonSourceDto, picked => Done(new InputConditionDto { Source = (ButtonSourceDto)picked.Value }, picked.Prepare));
+		var modes = PickerControls.Mode(work, title, picked => Done(new LayerConditionDto { Layer = picked.Value }, picked.Prepare));
+		return inputs with
+		{
+			// The main one last: it always holds, so it only makes sense behind all other rules.
+			Items = [..inputs.Items, ..modes.Items.Skip(1).Concat(modes.Items.Take(1)).Select((item, index) => item with
+			{
+				Group = ModesGroup, Category = "Mode", Sub = index == modes.Items.Length - 1 ? "always, unless a rule above it holds" : item.Sub,
+			})],
+		};
+
+		PickerPage? Done(OutputConditionDto when, Func<ProfileDocument, ProfileDocument>? prepare)
+		{
+			done(when, prepare);
+			return null;
+		}
+	}
+}

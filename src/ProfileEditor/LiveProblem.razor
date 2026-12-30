@@ -1,9 +1,10 @@
 @* The same as ProblemLine for a part of the profile whose text comes with the live values. *@
 @inherits LivePart
-<ProblemLine Text="@_Text" IsQuiet="Kind == SetupPartKind.Source"/>
+<ProblemLine Text="@_Text" IsQuiet="Kind == SetupPartKind.Source || !_IsFault"/>
 
 @code {
 	private string? _Text;
+	private bool _IsFault;
 
 	[Parameter, EditorRequired] public SetupPartKind Kind { get; set; }
 
@@ -14,8 +15,8 @@
 
 	protected override bool Update()
 	{
-		var before = _Text;
-		_Text = Values?.Problems.Of(Kind, Part);
-		return _Text != before;
+		var before = (_Text, _IsFault);
+		(_Text, _IsFault) = (Values?.Problems.Of(Kind, Part), Values?.Problems.IsFault(Kind, Part) == true);
+		return (_Text, _IsFault) != before;
 	}
 }

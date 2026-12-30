@@ -314,6 +314,10 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		}
 
 		pending.Clear();
+		if (Volatile.Read(ref _HasNextTest))
+		{
+			ApplyNextTest();
+		}
 	}
 	/// <summary>Takes away the buttons that have been down since the device came back, until each is let go.</summary>
 	[MethodImpl(MethodImplOptions.NoInlining)]

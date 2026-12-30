@@ -1,0 +1,42 @@
+@* The mark of something that an extension reports: a dot for what is so or not, a bar for a share, and nothing for the rest. *@
+@inherits LivePart
+@if (Value is not null || Thing.IsYesOrNo)
+{
+	<LiveMark IsButton="true" Style="@(_IsLit ? LiveMark.Lit : null)"/>
+}
+else if (Thing.Number is { Entry.Unit: null or "" })
+{
+	<LiveMark Class="ctl-bar" IsButton="false" Style="@_Style"/>
+}
+else
+{
+	<span></span>
+}
+
+@code {
+	private bool _IsLit;
+	private string? _Style;
+
+	[Parameter, EditorRequired] public ReportedThing Thing { get; set; } = null!;
+
+	/// <summary>Only this one of its values, which is on or not.</summary>
+	[Parameter] public ReportedValue? Value { get; set; }
+
+	protected override ImmutableArray<string> MoreKeys => Value is { } value ? [value.Key] : Thing.Keys;
+
+	protected override bool Update()
+	{
+		var before = (_IsLit, _Style);
+		if (Value is { } value)
+		{
+			_IsLit = Values?.Offers.Of(value).State == OfferedState.On;
+		}
+		else
+		{
+			var now = ReportedNow.Of(Values?.Offers, Thing);
+			(_IsLit, _Style) = (now.IsLit, now.Share is { } share ? LiveBar.OfAxis(2.0 * share - 1.0, -1.0) : null);
+		}
+
+		return (_IsLit, _Style) != before;
+	}
+}

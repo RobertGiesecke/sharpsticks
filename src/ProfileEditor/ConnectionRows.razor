@@ -1,0 +1,48 @@
+@* The connections of an extension in the list of extensions, below the row of the extension. Their settings are in the details at the right. *@
+@foreach (var type in PcConnections.TypesOf(Row))
+{
+	var all = PcConnections.Of(Work, type);
+	@if (all.IsEmpty)
+	{
+		@Line(type, null)
+	}
+	@foreach (var connection in all)
+	{
+		@Line(type, connection)
+	}
+	<div class="conn-add">
+		<button class="q" data-connection-add="@type.Type" data-action="@($"Add another connection “{CustomText.Name(type)}”")" data-about="" title="@($"For a second one of “{CustomText.Name(type)}” with other settings. Each input and output can choose one then.")" @onclick="() => AddAsync(type)">Add another</button>
+	</div>
+}
+
+@code {
+	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+	[Parameter, EditorRequired] public Extension Row { get; set; } = null!;
+
+	/// <summary>Shows the settings of one. Gets its id, or the name of the type as long as nobody has changed the only one.</summary>
+	[Parameter, EditorRequired] public EventCallback<string> OnPick { get; set; }
+
+	private bool IsSelected(StoredConnection? connection) => PcConnections.Selected(Work, Row) is var (_, selected) && selected.Id == connection?.Id;
+
+	private async Task AddAsync(CustomSchema type)
+	{
+		if (await Work.Code!.Connections.AddAsync(type) is { } added)
+		{
+			await OnPick.InvokeAsync(added);
+		}
+	}
+
+	private RenderFragment Line(CustomSchema type, StoredConnection? connection) => @<button class="row conn-row @(IsSelected(connection) ? "on" : null)" tabindex="-1" @key="@(connection?.Id ?? type.Type)" id="@ConnectionEditor.RowIdOf(connection?.Id ?? type.Type)" data-connection="@PcConnections.KeyOf(type, connection)"
+		title="@(type.Description is { Length: > 0 } about ? about : "Its settings are at the right.")" @onclick="() => OnPick.InvokeAsync(connection?.Id ?? type.Type)">
+		<span class="nm">@PcConnections.NameOf(type, connection)</span>
+		<span class="d small nm">@(PcConnections.RoleOf(Work, type, connection) is { } role ? $"· {role}" : null)</span>
+		@if (Work.Code!.Connections.IsLacking(type, connection))
+		{
+			<span class="small bad conn-lacks">to fix</span>
+		}
+		else
+		{
+			<ConnectionState Connection="@PcConnections.KeyOf(type, connection)"/>
+		}
+	</button>;
+}

@@ -1,3 +1,5 @@
+using System.Text.Json.Nodes;
+
 namespace SharpSticks.Profiles;
 
 /// <summary>A profile as the runtime takes it.</summary>
@@ -20,8 +22,17 @@ public sealed record CompiledProfile
 	/// <summary>The computed sources that something uses, and <see cref="UnusedStates"/>.</summary>
 	public ImmutableArray<ComputedOrigin> ComputedSources { get; init; } = [];
 
+	/// <summary>The connections that something uses, with their <see cref="ConnectionKeys"/>. Equal ones share one client, and one of the keys.</summary>
+	public ImmutableDictionary<Connection, string> Connections { get; init; } = ImmutableDictionary<Connection, string>.Empty;
+
 	/// <summary>The outputs of extensions, as the profile names them. For live values.</summary>
 	public ImmutableDictionary<ButtonTarget, CustomButtonTargetDto> ExtensionTargets { get; init; } = ImmutableDictionary<ButtonTarget, CustomButtonTargetDto>.Empty;
+
+	/// <summary>What the outputs with values of their own show. One without rules is left out, so nothing opens its device.</summary>
+	public ImmutableArray<OutputRules> Outputs { get; init; } = [];
+
+	/// <summary>The ids of <see cref="ProfileDocument.ValueOutputs"/>. For live values.</summary>
+	public ImmutableDictionary<OutputTarget, string> ValueOutputs { get; init; } = ImmutableDictionary<OutputTarget, string>.Empty;
 
 	/// <summary>
 	/// The names under which toggles and virtual sticks of the mouse go along to the profile's next process: a toggle
@@ -94,6 +105,53 @@ public static partial class ProfileCompiler
 		CustomKinds? customTypes, string tuneId, ModifierDto modifier) =>
 		new Compiler(profile, deviceIds, (customTypes ?? CustomKinds.Empty).Runnable) { IsTunable = true }.Tuned(modifier, tuneId);
 
+	/// <summary>An output with a value, as <see cref="IOutputTestRuntime.TestOutput"/> takes it. Its rules don't count.</summary>
+	/// <param name="profile">The profile that runs. The output doesn't have to be in it, but the devices that it names do.</param>
+	/// <param name="deviceIds">As for <see cref="Compile(LoadedProfile,IReadOnlyDictionary{string,int},CustomKinds)"/>.</param>
+	/// <param name="customTypes">The custom types this program contains.</param>
+	/// <param name="output">Its type and settings.</param>
+	/// <param name="value">What it is to show.</param>
+	internal static OutputRules CompileTest(LoadedProfile profile, IReadOnlyDictionary<string, int> deviceIds, CustomKinds? customTypes, ValueOutputDto output, JsonNode value) =>
+		new Compiler(profile, deviceIds, (customTypes ?? CustomKinds.Empty).Runnable).Test(output, value);
+
+	/// <summary>Makes everything that extensions offer and that the user doesn't have to set up first, with the connections of this profile.</summary>
+	/// <param name="packages">The extensions.</param>
+	internal static ImmutableArray<OfferedType> CompileOffers(LoadedProfile profile, IReadOnlyDictionary<string, int> deviceIds, CustomKinds? customTypes, ImmutableArray<string> packages)
+	{
+		var kinds = (customTypes ?? CustomKinds.Empty).Runnable;
+		var compiler = new Compiler(profile, deviceIds, kinds);
+		return
+		[
+			..from package in packages
+			from kind in kinds
+			where kind.Entries is not null && OfferedEntries.IsOf(kind.Schema, package)
+			let schema = CustomEntries.Describe(kind, kind.Schema, static _ => { })
+			where OfferedEntries.HasReadable(schema)
+			select new OfferedType(schema.Type, package, [..schema.Entries.Select(entry => Create(schema, entry))]),
+		];
+
+		OfferedSource Create(CustomSchema schema, CustomEntry entry)
+		{
+			if (!OfferedEntries.IsReadable(schema, entry))
+			{
+				return default;
+			}
+
+			try
+			{
+				return new(compiler.ToCustomAlone(new ComputedSourceDto { Type = schema.Type, Package = schema.Package, Settings = entry.Values }), null);
+			}
+			catch (CustomTypeException exception)
+			{
+				return new(null, exception.Cause.Message);
+			}
+			catch (ProfileException exception)
+			{
+				return new(null, exception.Message);
+			}
+		}
+	}
+
 	private sealed partial class Compiler(LoadedProfile profile, IReadOnlyDictionary<string, int> deviceIds,
 		CustomKinds customTypes)
 	{
@@ -111,6 +169,7 @@ public static partial class ProfileCompiler
 		private readonly HashSet<string> _UsedDevices = [];
 		private readonly List<RouteOrigin> _Origins = [];
 		private readonly Dictionary<ButtonTarget, CustomButtonTargetDto> _ExtensionTargets = [];
+		private readonly Dictionary<OutputTarget, string> _ValueOutputs = [];
 		private readonly Dictionary<string, MouseAxisBinding> _MouseSticks = new(StringComparer.Ordinal);
 
 		/// <summary>The route that is being made.</summary>
@@ -134,6 +193,7 @@ public static partial class ProfileCompiler
 					.._Document.LayerControls.OrEmpty().Select(ToControl),
 					.._Document.Routes.OrEmpty().SelectMany(ToRoutes),
 				],
+				Outputs = [.._Document.ValueOutputs.OrEmpty().Where(static output => !output.Rules.OrEmpty().IsEmpty).Select(ToOutput)],
 				UsedDevices = [],
 				SynthesizesInput = SynthesizesInput(),
 			};
@@ -146,6 +206,8 @@ public static partial class ProfileCompiler
 				UsedDevices = usedDevices,
 				Origins = [.._Origins],
 				ExtensionTargets = _ExtensionTargets.ToImmutableDictionary(),
+				Connections = _ConnectionKeys.ToImmutableDictionary(),
+				ValueOutputs = _ValueOutputs.ToImmutableDictionary(),
 				UnusedStates = unusedStates,
 				WhilePaused = [..WhilePaused()],
 				ComputedSources =

@@ -1,0 +1,45 @@
+@* The heading of a group in the list of what an extension reports. While only this group has no values, it says why. *@
+@inherits LivePart
+<div class="ctl-head d small" role="presentation"><span>@Name</span>@if (_Why is not null)
+	{
+		<span class="ctl-head-why">@_Why</span>
+	}</div>
+
+@code {
+	private string? _Why;
+
+	[Parameter, EditorRequired] public string Name { get; set; } = null!;
+
+	/// <summary>Everything in the group, also what a filter hides.</summary>
+	[Parameter, EditorRequired] public ImmutableArray<ReportedThing> Things { get; set; }
+
+	protected override string Key => LiveOfferValues.ListKey;
+	protected override ImmutableArray<string> MoreKeys => [..Things.SelectMany(static thing => thing.Keys)];
+
+	protected override bool Update()
+	{
+		var before = _Why;
+		_Why = Values?.Offers is { WhyNone: null } offers ? WhyNone(offers) : null;
+		return _Why != before;
+	}
+
+	private string? WhyNone(LiveOfferValues offers)
+	{
+		string? why = null;
+		foreach (var thing in Things)
+		{
+			foreach (var value in thing.Values)
+			{
+				var now = offers.Of(value);
+				if (now.HasData || now.Why is null || why is not null && why != now.Why)
+				{
+					return null;
+				}
+
+				why = now.Why;
+			}
+		}
+
+		return why;
+	}
+}

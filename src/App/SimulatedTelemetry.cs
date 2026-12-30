@@ -76,15 +76,15 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 	/// <summary>The real source doesn't send the position of a blended curve yet, so this one only does when asked with "blend".</summary>
 	private bool SendsBlend { get; init; }
 
-	public void Subscribe(object receiver, string profileId, ImmutableArray<string> routes, int maxHz, Action<string> send, TelemetrySink sendLive, bool controls = false)
+	public void Subscribe(object receiver, string profileId, ImmutableArray<string> routes, int maxHz, Action<string> send, TelemetrySink sendLive, bool controls = false, ImmutableArray<string> extensions = default)
 	{
 		// The browser checks read this to see what the page asks for.
-		Console.Error.WriteLine($"telemetry.subscribe {profileId} {maxHz} Hz, {(controls ? "controls, " : null)}{routes.Length} routes: {string.Join(' ', routes)}");
+		Console.Error.WriteLine($"telemetry.subscribe {profileId} {maxHz} Hz, {(controls ? "controls, " : null)}{(extensions.IsDefaultOrEmpty ? null : $"all of {string.Join(' ', extensions)}, ")}{routes.Length} routes: {string.Join(' ', routes)}");
 		var stop = new CancellationTokenSource();
 		lock (_Gate)
 		{
 			End(receiver);
-			if (routes.IsEmpty && !controls)
+			if (routes.IsEmpty && !controls && extensions.IsDefaultOrEmpty)
 			{
 				return;
 			}
@@ -100,7 +100,7 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 		}
 
 		var number = Interlocked.Increment(ref _LastNumber);
-		_ = Task.Run(() => SendAsync(number, profileId, routes, maxHz, controls, sendLive, stop.Token));
+		_ = Task.Run(() => SendAsync(number, profileId, routes, maxHz, controls, extensions.OrEmpty(), sendLive, stop.Token));
 	}
 
 	public void Unsubscribe(object receiver)
@@ -131,7 +131,7 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 		}
 	}
 
-	private async Task SendAsync(uint number, string profileId, ImmutableArray<string> routes, int maxHz, bool controls, TelemetrySink send, CancellationToken stop)
+	private async Task SendAsync(uint number, string profileId, ImmutableArray<string> routes, int maxHz, bool controls, ImmutableArray<string> extensions, TelemetrySink send, CancellationToken stop)
 	{
 		Simulation? simulation = null;
 		LiveLayout? layout = null;
@@ -142,6 +142,7 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 		// By their places in the layout.
 		Sample[] sent = [];
 		int[] sentControls = [];
+		var offersDue = TimeSpan.Zero;
 		using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1.0 / maxHz));
 		try
 		{
@@ -156,7 +157,7 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 						return;
 					}
 
-					layout = simulation.Describe(number, profileId, revision, routes, controls);
+					layout = simulation.Describe(number, profileId, revision, routes, controls, extensions);
 					(sent, sentControls, isFull, layer) = (new Sample[layout.Routes.Length], new int[layout.Entries.Length], true, null);
 					writer.WriteLayout(layout);
 					send(writer.Written);
@@ -166,6 +167,11 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 						foreach (var (id, text) in simulation.NoData)
 						{
 							writer.AddProblem(SetupPartKind.Source, id, text);
+						}
+
+						foreach (var (id, (text, isFault)) in simulation.Connections)
+						{
+							writer.AddProblem(SetupPartKind.Connection, id, text, isFault);
 						}
 
 						send(writer.Written);
@@ -219,6 +225,12 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 				}
 
 				isFull = false;
+				if (!layout.Offers.IsEmpty && time >= offersDue)
+				{
+					offersDue = time + TimeSpan.FromSeconds(0.2);
+					simulation.WriteOffers(writer, layout, time.TotalSeconds);
+					send(writer.Written);
+				}
 			}
 		}
 		catch (OperationCanceledException)
@@ -332,7 +344,7 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 
 			// The routes read the devices as they are in effect, not what the profile has otherwise than the library.
 			var profile = LoadedProfile.FromDocument(ProfileJson.Parse(text), store.ReadDeviceFile);
-			return new(profile.Document with { DeviceFile = null, Devices = profile.Devices }, IsWatch, SimulatedBuilds.KindsFromEnvironment(), SimulatedBuilds.NoDataFromEnvironment());
+			return new(profile.Document with { DeviceFile = null, Devices = profile.Devices }, IsWatch, SimulatedBuilds.KindsFromEnvironment(), SimulatedBuilds.NoDataFromEnvironment()) { Connections = SimulatedBuilds.ConnectionsFromEnvironment() };
 		}
 		catch (ProfileException)
 		{
@@ -453,7 +465,8 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 		/// <param name="revision">Its state.</param>
 		/// <param name="routes">The routes that somebody wants values of.</param>
 		/// <param name="controls">Whether somebody wants those of the controls too.</param>
-		public LiveLayout Describe(uint number, string key, int revision, ImmutableArray<string> routes, bool controls)
+		/// <param name="extensions">Those whose list somebody looks at.</param>
+		public LiveLayout Describe(uint number, string key, int revision, ImmutableArray<string> routes, bool controls, ImmutableArray<string> extensions)
 		{
 			var (profileId, branch) = WatchKey.Split(key);
 			var macros = (_Document.Routes ?? []).OfType<MacroRouteDto>();
@@ -465,7 +478,7 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 				Branch = branch,
 				Revision = revision,
 				IsWatch = _IsWatch,
-				HasProblems = !NoData.IsEmpty,
+				HasProblems = !NoData.IsEmpty || !Connections.IsEmpty,
 				Modes = [.._Layers.Select(static layer => layer.Id)],
 				Outputs = [..macros.SelectMany(static macro => HeldBy(macro.OnPress)).OfType<OutputButtonTargetDto>().Select(static button => button.Output).Distinct()],
 				Targets = [..macros.SelectMany(static macro => HeldBy(macro.OnPress)).OfType<CustomButtonTargetDto>().Distinct()],
@@ -485,7 +498,48 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 				MouseButtons = [..all.Select(static control => control.MouseButton).OfType<int>()],
 				Keys = [..all.Select(static control => control.Key).OfType<Key>()],
 				Computed = [..all.Where(static control => control.Computed is not null).Select(static control => new LiveComputed(control.Computed!, !control.IsButton))],
+				Offers = [..extensions.SelectMany(OfferedBy).Select(static schema => new LiveOffers(schema.Type, schema.Package!, schema.Entries.Length))],
 			};
+		}
+
+		private IEnumerable<CustomSchema> OfferedBy(string package) =>
+			_Kinds.Select(static kind => kind.Schema).Where(schema => OfferedEntries.IsOf(schema, package) && OfferedEntries.HasReadable(schema));
+
+		/// <summary>
+		/// Each thing goes through its values, numbers go up and down, and the last group has no data. A connection that says something has none at all.
+		/// </summary>
+		public void WriteOffers(LiveMessageWriter writer, LiveLayout layout, double seconds)
+		{
+			var said = Connections.Values.FirstOrDefault(static state => state.Text.Length > 0);
+			(string, bool)[] texts = [said.Text is { Length: > 0 } ? said : ("Not there at the moment.", false)];
+			writer.BeginOffers(layout);
+			foreach (var offers in layout.Offers)
+			{
+				var schema = _Kinds.Find(offers.Type, offers.Package)!.Schema;
+				var last = schema.Entries[^1].Group;
+				var hasGroups = schema.Entries.Any(entry => entry.Group != last);
+				foreach (var (index, entry) in schema.Entries.Index())
+				{
+					CustomEntry[] values = [..schema.Entries.Where(other => other.Subject == entry.Subject && !other.IsCombination && entry.Subject is not null)];
+					var turn = seconds / 3.0 + (entry.Subject ?? entry.Name).Length;
+					if (texts[0].Item1 == said.Text || hasGroups && entry.Group == last)
+					{
+						writer.AddOffer(OfferedState.NoData, 0.0, 1);
+					}
+					else if (schema.Output == CustomOutputs.Axis)
+					{
+						writer.AddOffer(entry.Unit is null ? OfferedState.Share : OfferedState.Number, (0.5 + 0.5 * Math.Sin(seconds / 4.0 + index)) * (entry.Unit is null ? 1.0 : 200.0), 0);
+					}
+					else
+					{
+						var isOn = values.Length <= 1 ? (int)turn % 2 == 0
+							: values[(int)turn % values.Length] is var current && (entry.IsCombination ? entry.ValueName?.Split(" or ").Contains(current.ValueName) == true : ReferenceEquals(current, entry));
+						writer.AddOffer(isOn ? OfferedState.On : OfferedState.Off, 0.0, 0);
+					}
+				}
+			}
+
+			writer.EndOffers(texts);
 		}
 
 		/// <summary>The real source knows nothing of a route without any output.</summary>
@@ -649,6 +703,9 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 
 		/// <summary>See <see cref="SimulatedBuilds.NoDataFromEnvironment"/>.</summary>
 		public ImmutableDictionary<string, string> NoData { get; }
+
+		/// <summary>See <see cref="SimulatedBuilds.ConnectionsFromEnvironment"/>.</summary>
+		public ImmutableDictionary<string, (string Text, bool IsFault)> Connections { get; init; } = [];
 
 		public Simulation(ProfileDocument document, bool isOneByOne, CustomKinds kinds, ImmutableDictionary<string, string> noData)
 		{

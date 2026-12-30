@@ -12,10 +12,15 @@ public static partial class ProfileValidator
 	internal const string IsMissing = " is missing.";
 
 	/// <summary>Its package is there, or it is in none, but not the type.</summary>
-	internal static bool IsUnknownType(ProfileProblem problem) => problem.Code is "modifier.custom.unknown" or "action.custom.unknown" or "source.custom.unknown" or "target.custom.unknown";
+	internal static bool IsUnknownType(ProfileProblem problem) => problem.Code is "modifier.custom.unknown" or "action.custom.unknown" or "source.custom.unknown" or "target.custom.unknown" or "output.custom.unknown";
 
 	private sealed partial class Walker
 	{
+		/// <summary>Null in the browser as long as nobody has said what the PC has.</summary>
+		private StoredConnections? Connections => field ??= profile.Connections ?? (OperatingSystem.IsBrowser() ? null : ConnectionFile.Read());
+
+		public List<UsedConnection> UsedConnections { get; } = [];
+
 		/// <summary>Those whose code is here too.</summary>
 		private readonly List<(ICustomDto Custom, string Path)> _WithCode = [];
 
@@ -29,6 +34,7 @@ public static partial class ProfileValidator
 					CustomCategories.Modifier => ("modifier.custom.unknown", "custom modifier", "modifier"),
 					CustomCategories.Source => ("source.custom.unknown", "computed source", "input"),
 					CustomCategories.Output => ("target.custom.unknown", "custom output", "output"),
+					CustomCategories.ValueOutput => ("output.custom.unknown", "custom output", "output"),
 					_ => ("action.custom.unknown", "custom macro step", "step"),
 				};
 
@@ -65,13 +71,53 @@ public static partial class ProfileValidator
 			foreach (var setting in kind.Schema.Properties.OrEmpty())
 			{
 				var settingPath = $"{path}.{custom.ValuesName}.{setting.Name}";
-				if (values.TryGetProperty(setting.Name, out var value))
+				if (setting.Value == CustomValueKinds.Connection)
+				{
+					CheckConnection(kind.Schema, setting, values.TryGetProperty(setting.Name, out var name) ? name : default, settingPath);
+				}
+				else if (values.TryGetProperty(setting.Name, out var value))
 				{
 					CheckSetting(kind.Schema, setting, value, values, settingPath);
 				}
 				else if (setting.Required)
 				{
 					Error("value.missing", settingPath, $"'{custom.Type}' needs a value for '{setting.Name}'.");
+				}
+			}
+		}
+
+		/// <param name="schema">The type that uses it.</param>
+		/// <param name="setting">Its setting for the connection.</param>
+		/// <param name="stored">Undefined if the profile names none.</param>
+		/// <param name="path">Of the setting.</param>
+		private void CheckConnection(CustomSchema schema, CustomSettingSchema setting, JsonElement stored, string path)
+		{
+			string? name = null;
+			if (stored.ValueKind is not (JsonValueKind.Undefined or JsonValueKind.Null) && (name = TextOf(stored, path)) is null
+			    || customTypes.FindConnection(schema, setting)?.Schema is not { } shared)
+			{
+				return;
+			}
+
+			UsedConnections.Add(new(shared.Type, shared.Package, name));
+			if (Connections is not { } connections)
+			{
+				return;
+			}
+
+			var found = connections.Find(shared.Type, shared.Package, name, _Document.Id);
+			if (found is null && name is not null)
+			{
+				// Another one could lead to the wrong place without a word.
+				Error("connection.missing", path, $"There is no connection '{name}' on this PC.");
+				return;
+			}
+
+			foreach (var needed in shared.Properties.OrEmpty())
+			{
+				if (needed is { Required: true, DefaultJson: null } && found?.Settings?.ContainsKey(needed.Name) != true && found?.Secrets?.ContainsKey(needed.Name) != true)
+				{
+					Error("connection.value", path, $"'{shared.Type}' needs a value for '{needed.Name}'.");
 				}
 			}
 		}
@@ -230,6 +276,9 @@ public static partial class ProfileValidator
 						CheckAccepts(setting, DiscriminatorOf(value), path);
 					}
 
+					break;
+				case CustomValueKinds.Parts:
+					CheckParts(schema, setting, value, path);
 					break;
 				case CustomValueKinds.ButtonTarget:
 					if (Parse(value, ProfileJsonContext.Default.ButtonTargetDto, path, out var target))
@@ -455,6 +504,7 @@ public static partial class ProfileValidator
 				}
 			}
 
+			CheckValueOutputCode(trial);
 			CheckOutside();
 		}
 

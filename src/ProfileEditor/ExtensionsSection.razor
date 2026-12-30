@@ -99,7 +99,7 @@
 	private string? UsesText(Extension row) => row.IsOther ? null : ExtensionUses.Text(ExtensionUses.Of(Work.Document, row));
 
 	private RenderFragment Line(Extension row) => @<div class="ext-line" @key="row.Id">
-		<button class="row ext @(IsSelected(row) ? "on" : null)" id="@RowId(row)" tabindex="-1" data-extension="@row.Id" style="@TextWidth.Needs(Widths(row))" @onclick="() => PickAsync(row)">
+		<button class="row ext @(IsSelected(row) && PcConnections.Selected(Work, row) is null ? "on" : null)" id="@RowId(row)" tabindex="-1" data-extension="@row.Id" style="@TextWidth.Needs(Widths(row))" @onclick="() => PickAsync(row)">
 			<span class="nm"><CardText Of="new CardSubject.PackageOf(row.Id)">@row.Id</CardText></span>
 			<span class="nm ext-version">@row.VersionText</span>
 			<span class="ext-more">
@@ -108,7 +108,7 @@
 			</span>
 			<span class="small nm right @row.StateTone ext-state">@row.StateText</span>
 			<span class="small ext-types">
-				@foreach (var kind in row.Offers.GroupBy(CustomText.Kind))
+				@foreach (var kind in row.Offers.Where(static type => type.Category != CustomCategories.Connection).GroupBy(CustomText.Kind))
 				{
 					<span class="ext-kinds">
 						<span class="d">@CustomText.Kinds(kind.Key, kind.Count())</span>
@@ -141,7 +141,27 @@
 				<button class="q" id="@($"file-of-{row.Id}")" data-extension-file="@row.Id" data-action="@($"Add {row.Id} from a file…")" data-about="" data-why="something else is being done" title="Choose the .nupkg file, if you have got it together with the profile." disabled="@IsBusy" @onclick="() => OnAsk.InvokeAsync(ExtensionPages.FileOf(Work, row))">From a file…</button>
 			</span>
 		}
+		@if (row is { IsOther: false, NeedsPermission: false } && List is not null && Work.Connections is not null)
+		{
+			<ConnectionRows Work="Work" Row="row" OnPick="connection => PickConnectionAsync(row, connection)"/>
+		}
 	</div>;
+
+	/// <summary>The details show the settings, and the first field of them can be typed into at once.</summary>
+	private async Task PickConnectionAsync(Extension row, string connection)
+	{
+		Select(row, connection);
+		var part = ConnectionEditor.IdOf(connection);
+		// They are drawn after this.
+		await Task.Yield();
+		if (Js is IJSInProcessRuntime js)
+		{
+			using var place = js.Invoke<IJSInProcessObjectReference?>("document.getElementById", part);
+			place?.InvokeVoid("scrollIntoView", new { block = "nearest" });
+			using var field = js.Invoke<IJSInProcessObjectReference?>("document.querySelector", $"#{part} .custom-form :is(input, select, button)");
+			field?.InvokeVoid("focus");
+		}
+	}
 
 	private async Task PickAsync(Extension row)
 	{
@@ -149,25 +169,28 @@
 		Select(row);
 	}
 
-	private void Select(Extension row)
+	private void Select(Extension row, string? connection = null)
 	{
 		List?.ForgetFailure();
-		PaneSelection.Of(Work).SelectExtension(row.Id);
+		PaneSelection.Of(Work).SelectExtension(row.Id, connection);
 	}
 
 	private async Task OnKey(KeyboardEventArgs args)
 	{
-		var rows = Rows;
+		// Those of a type that has several are rows to go to as well.
+		var rows = Rows.SelectMany(row => PcConnections.TypesOf(row).Where(_ => row is { IsOther: false, NeedsPermission: false }).Select(type => PcConnections.Of(Work, type)).Where(static all => all.Length > 1)
+			.SelectMany(static all => all).Select(connection => (Row: row, Connection: (string?)connection.Id)).Prepend((row, null))).ToImmutableArray();
 		if (args.Key is not ("ArrowDown" or "ArrowUp") || args.CtrlKey || args.AltKey || rows.IsEmpty)
 		{
 			return;
 		}
 
-		var index = rows.IndexOf(rows.FirstOrDefault(IsSelected)!);
+		var chosen = Rows.FirstOrDefault(IsSelected);
+		var index = chosen is null ? -1 : rows.IndexOf((chosen, PcConnections.Selected(Work, chosen)?.Connection.Id));
 		var isDown = args.Key == "ArrowDown";
 		var next = rows[index < 0 ? isDown ? 0 : rows.Length - 1 : (index + (isDown ? 1 : -1) + rows.Length) % rows.Length];
-		Select(next);
-		await using var line = await Js.InvokeAsync<IJSObjectReference>("document.getElementById", RowId(next));
+		Select(next.Row, next.Connection);
+		await using var line = await Js.InvokeAsync<IJSObjectReference>("document.getElementById", next.Connection is { } connection ? ConnectionEditor.RowIdOf(connection) : RowId(next.Row));
 		await line.InvokeVoidAsync("scrollIntoView", new { block = "nearest" });
 	}
 }

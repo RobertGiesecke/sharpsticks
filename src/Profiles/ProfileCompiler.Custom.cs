@@ -1,3 +1,5 @@
+using System.Text.Json.Nodes;
+
 namespace SharpSticks.Profiles;
 
 /// <summary>The code of a custom type refused its settings.</summary>
@@ -36,6 +38,9 @@ public static partial class ProfileCompiler
 		/// <exception cref="CustomTypeException">Its code doesn't accept them, or that of one inside it doesn't.</exception>
 		/// <exception cref="ProfileException">A device is not assigned.</exception>
 		public object Create(ICustomDto custom) => _Compiler.ToCustomAlone(custom);
+
+		/// <summary>One of the values that an output shows. Throws whatever its code throws.</summary>
+		public object Value(Func<CustomValue, object> read, JsonNode value) => _Compiler.ToShown(read, value);
 	}
 
 	private sealed partial class Compiler : ICustomValueSource
@@ -49,12 +54,12 @@ public static partial class ProfileCompiler
 
 		public object ToCustom(ICustomDto custom)
 		{
-			if (customTypes.Find(custom.Type, custom.Package)?.Create is not { } create)
+			if (customTypes.Find(custom.Type, custom.Package) is not { Create: { } create, Schema: var schema })
 			{
 				throw Unknown(custom);
 			}
 
-			var reader = new CustomReader(custom.Values, this);
+			var reader = new CustomReader(custom.Values, this, schema);
 			try
 			{
 				return create(reader);
@@ -63,6 +68,77 @@ public static partial class ProfileCompiler
 			{
 				throw new CustomTypeException(custom, reader.Current, exception);
 			}
+		}
+
+		public object ToShown(Func<CustomValue, object> read, JsonNode value) => read(new(CustomValueJson.ToElement(value), this));
+
+		private OutputRules ToOutput(ValueOutputDto output)
+		{
+			var read = customTypes.Find(output, CustomCategories.ValueOutput)?.ReadShown ?? throw Unknown(output);
+			var target = (OutputTarget)ToCustom(output);
+			_ValueOutputs.TryAdd(target, output.Id);
+			return target.WithRules(output.Rules.OrEmpty().Select(rule => (ToCondition(rule.When), ToShown(read, rule.Value))));
+		}
+
+		public OutputRules Test(ValueOutputDto output, JsonNode value)
+		{
+			var read = customTypes.Find(output, CustomCategories.ValueOutput)?.ReadShown ?? throw Unknown(output);
+			return ((OutputTarget)ToCustom(output)).WithRules([(Layer.Main, ToShown(read, value))]);
+		}
+
+		private OutputCondition ToCondition(OutputConditionDto condition)
+		{
+			switch (condition)
+			{
+				case InputConditionDto input:
+					return new(Source(input.Source));
+				case LayerConditionDto mode:
+					// It is found by its name, whatever else it has.
+					return new(ProfileIds.IsMain(mode.Layer) ? Layer.Main : new Layer(mode.Layer));
+				default:
+					throw Unknown(condition);
+			}
+		}
+
+		private readonly Dictionary<(Type Type, string? Name), object> _Connections = [];
+		private readonly Dictionary<Connection, string> _ConnectionKeys = [];
+		private StoredConnections? _StoredConnections = profile.Connections;
+
+		object ICustomValueSource.Connection(Type type, string? name)
+		{
+			if (_Connections.TryGetValue((type, name), out var known))
+			{
+				return known;
+			}
+
+			if (customTypes.Find(type) is not { Create: { } create, Schema: var schema })
+			{
+				throw new FormatException($"'{type.Name}' is not a connection that this program has.");
+			}
+
+			_StoredConnections ??= ConnectionFile.Read();
+			var stored = _StoredConnections.Find(schema.Type, schema.Package, name, profile.Document.Id);
+			if (stored is null && name is not null)
+			{
+				throw new FormatException($"There is no connection '{name}' on this PC.");
+			}
+
+			// Without one, the defaults of its type count.
+			var reader = new CustomReader(stored is null ? [] : ConnectionFile.WholeSettings(stored), this);
+			object connection;
+			try
+			{
+				connection = create(reader);
+			}
+			// Only the name of the setting: the text could have a secret in it.
+			catch (Exception)
+			{
+				throw new FormatException($"The connection '{stored?.Name ?? schema.Label ?? schema.Type}' refuses its setting '{reader.Current}'.");
+			}
+
+			_Connections.Add((type, name), connection);
+			_ConnectionKeys.TryAdd((Connection)connection, stored is null ? ConnectionKeys.OfDefault(schema.Type, schema.Package) : ConnectionKeys.Of(stored));
+			return connection;
 		}
 
 		IAxisModifier ICustomValueSource.Modifier(ModifierDto modifier) => Modifier(modifier)!;

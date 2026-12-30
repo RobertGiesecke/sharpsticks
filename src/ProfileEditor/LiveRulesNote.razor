@@ -1,0 +1,19 @@
+@* Below the rules of an output: which one would count is also said while nothing runs, and then the device doesn't show it. *@
+@inherits LivePart
+@if (!_IsRunning)
+{
+	<p class="d small note" id="rules-off">The profile isn’t running, so the device decides.</p>
+}
+
+@code {
+	private bool _IsRunning;
+
+	protected override string Key => LiveValues.ModeKey;
+
+	protected override bool Update()
+	{
+		var before = _IsRunning;
+		_IsRunning = Values is { IsRunning: true };
+		return _IsRunning != before;
+	}
+}

@@ -10,7 +10,7 @@ internal static class CustomTypeDiagnostics
 		"'{0}' needs to be a record that is neither abstract nor generic, with a constructor without parameters");
 
 	public static readonly DiagnosticDescriptor NotSupported = Error(21, "This can't be used in profiles",
-		"'{0}' has [DeriveConfig], which works for exactly one of IAxisModifier, IMacroAction, ButtonTarget, IComputedAxisSource and IComputedButtonSource");
+		"'{0}' has [DeriveConfig], which works for exactly one of IAxisModifier, IMacroAction, ButtonTarget, OutputTarget<T>, IComputedAxisSource and IComputedButtonSource");
 
 	public static readonly DiagnosticDescriptor NotSupportedYet = Error(22, "This can't be used in profiles yet",
 		"'{0}' is an {1}, which profiles can't use yet: {2}");
@@ -70,13 +70,25 @@ internal static class CustomTypeDiagnostics
 	public static readonly DiagnosticDescriptor NoCounterpart = Error(39, "A setting of the library has no place in profiles",
 		"'{0}' has [AdvancedSetting], but '{1}' has no property for '{2}'. Add one, or give the name it has there with [ConfigName].");
 
+	public static readonly DiagnosticDescriptor InvalidPreview = Error(40, "This can't be a preview",
+		"[Preview] doesn't work on '{0}': {1}");
+
+	public static readonly DiagnosticDescriptor InvalidValue = Error(41, "An output can't have this type of value",
+		"Profiles can't store what '{0}' shows: {1}");
+
+	public static readonly DiagnosticDescriptor InvalidEntries = Error(42, "This can't offer entries",
+		"[{0}] doesn't work on '{1}': {2}");
+
+	public static readonly DiagnosticDescriptor SecretElsewhere = Error(43, "A secret belongs in a connection",
+		"'{0}' has [Secret], but it would be stored in the profile, which people pass on. Put it into a record that derives from Connection<TClient>, and give this type a property with that connection.");
+
 	private const string Category ="SharpSticks.Generators";
 
 	private static readonly Dictionary<string, DiagnosticDescriptor> ById = new[]
 	{
 		NotARecord, NotSupported, NotSupportedYet, NotAccessible, InvalidName, DuplicateName, UnsupportedSetting, IgnoredRequired,
 		WrongAttribute, InvalidRange, DefaultOutOfRange, UnknownDevice, DuplicateSetting, LooksLikeDevice, NoProfiles, NotPublic,
-		ReservedName, AdvancedRequired, NoCounterpart,
+		ReservedName, AdvancedRequired, NoCounterpart, InvalidPreview, InvalidValue, InvalidEntries, SecretElsewhere,
 	}.ToDictionary(static descriptor => descriptor.Id);
 
 	public static Diagnostic Create(Problem problem) => Diagnostic.Create(ById[problem.Id],

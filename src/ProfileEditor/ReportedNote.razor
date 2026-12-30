@@ -1,0 +1,37 @@
+@* Above the list of what an extension reports: why nothing in it has a value. In plain color, because most of the time the game just isn't running. *@
+@inherits LivePart
+@if (_Text is not null)
+{
+	<div class="wait @(_IsFault ? null : "plain")" id="reported-none" role="status"><span>@_Text</span>@if (HasConnection && _Text != Missing)
+		{
+			<button class="q" id="reported-connection" data-action="Go to the connection" title="Its settings, in the Profile tab." @onclick="OnConnection">Connection</button>
+		}</div>
+}
+
+@code {
+	public const string Missing = "The running profile doesn’t have this extension yet. Apply, and the values are here.";
+
+	private string? _Text;
+	private bool _IsFault;
+
+	[Parameter, EditorRequired] public string Package { get; set; } = null!;
+
+	/// <summary>The extension has a connection, whose settings can be the reason.</summary>
+	[Parameter] public bool HasConnection { get; set; }
+
+	[Parameter] public EventCallback OnConnection { get; set; }
+
+	protected override string Key => LiveOfferValues.ListKey;
+
+	/// <summary>Who sends the values, which decides what is missing.</summary>
+	protected override string AlsoKey => LiveValues.ModeKey;
+
+	protected override bool Update()
+	{
+		var before = (_Text, _IsFault);
+		(_Text, _IsFault) = Values is not { } values ? (null, false)
+			: values.Offers.IsMissing(Package) ? (values is { IsRunning: true, IsWatch: false } ? Missing : null, false)
+			: values.Offers.WhyNone is var (why, isFault) ? (why, isFault) : (null, false);
+		return (_Text, _IsFault) != before;
+	}
+}

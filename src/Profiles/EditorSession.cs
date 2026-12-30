@@ -335,6 +335,15 @@ public interface IProfileControl
 	/// <returns>Whether the profile runs and was told.</returns>
 	bool Tune(string profileId, string curve, IReadOnlyDictionary<string, double> values) => false;
 
+	/// <summary>
+	/// Shows a value at an output of the running profile, whatever its rules say. It ends by itself a second after this was called last, so that
+	/// nothing stays on when a page is gone.
+	/// </summary>
+	/// <param name="profileId">The profile.</param>
+	/// <param name="test">Null ends it at once.</param>
+	/// <returns>Whether the profile runs and was told.</returns>
+	bool Test(string profileId, OutputTest? test) => false;
+
 	void Run(string profileId);
 	void Stop();
 
@@ -492,7 +501,7 @@ public sealed partial class EditorSession(IProfileStore store, Func<string> toke
 					"versions.squash" => SquashVersions(root, id),
 					_ => Telemetry(type, root, id) ?? Devices(type, root, id) ?? Profiles(type, root, id) ?? Custom(type, root, id)
 					     ?? Builds(type, root, id) ?? BranchRequest(type, root, id) ?? Places(type, root, id) ?? Listen(type, root, id)
-					     ?? VersionPrograms(type, root, id) ?? Tuning(type, root, id) ?? Settings(type, root, id) ?? Key(type, root, id)
+					     ?? VersionPrograms(type, root, id) ?? Tuning(type, root, id) ?? Testing(type, root, id) ?? Settings(type, root, id) ?? Connections(type, root, id) ?? Key(type, root, id)
 					     ?? Error(id, "request.unknown", $"There is no request '{type}'."),
 				};
 			}

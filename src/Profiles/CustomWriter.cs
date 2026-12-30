@@ -16,6 +16,9 @@ internal interface ICustomValueTarget
 	string OutputDevice(uint deviceId);
 	string OutputDeviceById(string id);
 	string Layer(string name);
+
+	/// <returns>The name of the one that the profile uses. Null for the default.</returns>
+	string? Connection(Connection connection);
 }
 
 /// <summary>Collects the settings of one custom type. Used by generated code.</summary>
@@ -32,9 +35,31 @@ public sealed class CustomWriter
 
 	internal JsonObject Values { get; } = [];
 
+	/// <summary>A value that is made of parts.</summary>
+	/// <param name="name">Its setting, which describes the parts.</param>
+	/// <param name="value">The value.</param>
+	/// <param name="write">Writes the parts.</param>
+	public JsonNode? Parts<T>(string name, T value, Action<T, CustomWriter> write) => Parts(_Schema.Find(name), value, write);
+
+	/// <summary>As <see cref="Parts{T}(string,T,Action{T,CustomWriter})"/>, for what an <see cref="OutputTarget{T}"/> shows.</summary>
+	public JsonNode? ShownParts<T>(T value, Action<T, CustomWriter> write) => Parts(_Schema.Shown, value, write);
+
+	private JsonNode? Parts<T>(CustomSettingSchema? setting, T value, Action<T, CustomWriter> write)
+	{
+		var writer = new CustomWriter(new() { Type = _Schema.Type, Category = _Schema.Category, Properties = setting?.Parts ?? [] }, _Target);
+		write(value, writer);
+		return writer.Values;
+	}
+
 	/// <summary>Leaves out a value that the setting has anyway, as everywhere in a profile.</summary>
 	public void Set(string name, JsonNode? value)
 	{
+		if (value is null && _Schema.Find(name)?.Value == CustomValueKinds.Connection)
+		{
+			// The default of the PC, and the profile doesn't say anything about that.
+			return;
+		}
+
 		if (_Schema.Find(name) is { Required: false } setting && IsDefault(setting, value))
 		{
 			return;
@@ -91,6 +116,8 @@ public sealed class CustomWriter
 	public JsonNode? AxisSource(IAxisSource? source) => source is null ? null : _Target.AxisSource(source);
 	public JsonNode? ButtonSource(IButtonSource? source) => source is null ? null : _Target.ButtonSource(source);
 	public JsonNode? ButtonTarget(ButtonTarget? target) => target is null ? null : _Target.ButtonTarget(target);
+
+	public JsonNode? Connection(Connection? connection) => connection is null ? null : Text(_Target.Connection(connection));
 
 	public JsonNode? List<T>(ImmutableArray<T> values, Func<T, JsonNode?> write) =>
 		new JsonArray([..values.OrEmpty().Select(write)]);

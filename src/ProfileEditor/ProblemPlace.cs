@@ -32,6 +32,12 @@ public static class ProblemPlace
 		var end = problem.Path.AsSpan().IndexOfAny('.', '[');
 		var part = end < 0 ? problem.Path : problem.Path[..end];
 		var id = problem.Ids.IsDefaultOrEmpty ? null : problem.Ids[0];
+		if (problem.Code == "connection.value")
+		{
+			// What it lacks is not in the profile. The message starts with the type of the connection.
+			return place with { Tab = EditorTab.Profile, Extension = ConnectionProblems.TypeOf(work, problem)?.Package };
+		}
+
 		switch (part)
 		{
 			case "routes" when document.Routes.OrEmpty().FirstOrDefault(route => ProfileIds.Comparer.Equals(route.Id, id)) is { } route:
@@ -53,6 +59,8 @@ public static class ProblemPlace
 					: null;
 			case ComputedInputs.Group when id is not null:
 				return place with { Tab = EditorTab.Inputs, Group = ComputedInputs.GroupOf(document, id), Origin = ComputedInputs.Origin(id) };
+			case ValueOutputEdits.Part when id is not null:
+				return place with { Tab = EditorTab.Outputs, Group = ControlsModel.ExtensionsGroup, Origin = ValueOutputEdits.Origin(id) };
 			case "devices" when id is not null:
 				return place with { Tab = EditorTab.Devices, Device = DevicePrefix + id };
 			case "outputs" when id is not null:
@@ -122,6 +130,10 @@ public static class ProblemPlace
 			case ComputedInputs.Group when key is not null && ComputedInputs.Find(document, key) is { } computed:
 				words.Add($"{(States.Is(computed) ? "State" : "Computed input")} {ComputedInputs.Name(document, computed)}");
 				AddRest(words, document, parts, 2);
+				break;
+			case ValueOutputEdits.Part when root.Index is { } index && ValueOutputEdits.All(document) is var valued && index < valued.Length:
+				words.Add(ValueOutputEdits.Name(document, valued[index]));
+				AddRest(words, document, parts, 1);
 				break;
 			case "devices" when key is not null:
 				words.Add($"Device {Device(document, key)}");
@@ -278,6 +290,7 @@ public static class ProblemPlace
 		"layer" => "mode",
 		"layers" => index is { } mode ? Numbered("mode", mode) : "modes",
 		"zones" => index is { } zone ? Numbered("zone", zone) : "zones",
+		"rules" => index is { } rule ? Numbered("rule", rule) : "rules",
 		"replaces" => "override",
 		"blocks" => index is { } block ? Numbered("block", block) : "blocks",
 		"base" when isOfMode => "parent",

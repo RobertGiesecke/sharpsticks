@@ -18,13 +18,19 @@ internal sealed class CustomTypeParser
 	private const string AxisModifier = Library + "IAxisModifier";
 	private const string MacroAction = Library + "IMacroAction";
 	private const string ButtonTarget = Library + "ButtonTarget";
+	private const string ValueTarget = Library + "OutputTarget<T>";
+	private const string ConnectionBase = Library + "Connection<TClient>";
 
 	/// <summary>These also say what they are, and there is at most one on a property.</summary>
 	private static readonly ImmutableHashSet<string> NumberAttributes =
 		ImmutableHashSet.Create("Ratio", "AxisPosition", "Exponent", "Factor", "MouseCounts", "PerSecond", "Duration");
 
 	private static readonly ImmutableHashSet<string> OtherAttributes =
-		ImmutableHashSet.Create("InputDevice", "OutputDevice", "ButtonNumber", "LayerName", "ProcessName", "AxisInput");
+		ImmutableHashSet.Create("InputDevice", "OutputDevice", "ButtonNumber", "LayerName", "ProcessName", "AxisInput", "Secret");
+
+	/// <summary>What only means something inside a profile. A connection belongs to the PC.</summary>
+	private static readonly ImmutableHashSet<string> OfProfiles = ImmutableHashSet.Create("inputDevice", "outputDevice", "buttonNumber", "layer",
+		"modifier", "macroAction", "axisSource", "buttonSource", "buttonTarget", "connection");
 
 	private const string ConfigLibrary = "global::SharpSticks.Config.";
 
@@ -68,6 +74,15 @@ internal sealed class CustomTypeParser
 	private bool _IsOutput;
 	private bool _IsAxisSource;
 	private bool _IsButtonSource;
+	private bool _IsConnection;
+
+	/// <summary>The type of the values of an output, if it isn't just on or off.</summary>
+	private ITypeSymbol? _ShownType;
+
+	private PreviewModel? _Preview;
+
+	/// <summary>It is about the parts of a value, and none of them has parts again.</summary>
+	private bool _IsParts;
 
 	/// <summary>Where problems of a type from another assembly are shown. Null if it is from this one.</summary>
 	private readonly SourceLocation? _Elsewhere;
@@ -82,7 +97,8 @@ internal sealed class CustomTypeParser
 		_Cancellation = cancellation;
 		_HasConstructorCode = BaseTypes(type).SelectMany(static part => part.InstanceConstructors)
 			.Any(constructor => constructor.Parameters.IsEmpty && constructor.DeclaringSyntaxReferences
-				.Any(reference => reference.GetSyntax(cancellation) is ConstructorDeclarationSyntax));
+				.Any(reference => reference.GetSyntax(cancellation) is ConstructorDeclarationSyntax))
+			|| type.IsValueType && type.InstanceConstructors.Any(static constructor => constructor is { Parameters.IsEmpty: true, IsImplicitlyDeclared: false });
 	}
 
 	public static CustomTypeModel Parse(GeneratorAttributeSyntaxContext context, CancellationToken cancellation) =>
@@ -99,6 +115,9 @@ internal sealed class CustomTypeParser
 		var name = attribute.ConstructorArguments.FirstOrDefault().Value as string ?? string.Empty;
 		var category = CheckType(name);
 		var settings = category is null ? [] : Settings();
+		var shown = category == "valueOutput" ? Shown(_ShownType!) : null;
+		CheckPreview(settings);
+		var entries = category is null ? null : Entries(settings);
 		return new()
 		{
 			TypeName = Text(_Type),
@@ -112,6 +131,9 @@ internal sealed class CustomTypeParser
 			Description = DescriptionOf(_Type),
 			Location = LocationOf(_Type),
 			Settings = new(settings),
+			Shown = shown,
+			Preview = _Preview,
+			EntriesProperty = entries,
 			Problems = new([.._Problems]),
 			IsUsable = category is not null && _Problems.All(static problem => problem.Id == CustomTypeDiagnostics.LooksLikeDevice.Id || problem.Id == CustomTypeDiagnostics.AdvancedRequired.Id),
 		};
@@ -163,6 +185,8 @@ internal sealed class CustomTypeParser
 		var isModifier = Implements(_Type, AxisModifier);
 		_IsMacroAction = Implements(_Type, MacroAction);
 		_IsOutput = BaseTypes(_Type).Any(static part => Text(part) == ButtonTarget);
+		_IsConnection = IsConnection(_Type);
+		_ShownType = BaseTypes(_Type).FirstOrDefault(static part => Text(part.OriginalDefinition) == ValueTarget)?.TypeArguments[0];
 
 		_IsAxisSource = Implements(_Type, Library + "IComputedAxisSource");
 		_IsButtonSource = Implements(_Type, Library + "IComputedButtonSource");
@@ -183,13 +207,15 @@ internal sealed class CustomTypeParser
 			Add(CustomTypeDiagnostics.NotSupportedYet, _Type, _Type.Name, "IButtonSource",
 				"implement IComputedButtonSource, which is also for data from outside, or remove [DeriveConfig]");
 		}
-		else if (new[] { isModifier, _IsMacroAction, _IsOutput, _IsAxisSource, _IsButtonSource }.Count(static implements => implements) != 1)
+		else if (new[] { isModifier, _IsMacroAction, _IsOutput, _ShownType is not null, _IsAxisSource, _IsButtonSource, _IsConnection }.Count(static implements => implements) != 1)
 		{
 			Add(CustomTypeDiagnostics.NotSupported, _Type, _Type.Name);
 		}
 
-		return _Problems.Count > before ? null : isModifier ? "modifier" : _IsMacroAction ? "macroAction" : _IsOutput ? "output" : "source";
+		return _Problems.Count > before ? null : isModifier ? "modifier" : _IsMacroAction ? "macroAction" : _IsOutput ? "output" : _ShownType is not null ? "valueOutput" : _IsConnection ? "connection" : "source";
 	}
+
+	private static bool IsConnection(INamedTypeSymbol type) => BaseTypes(type).Any(static part => Text(part.OriginalDefinition) == ConnectionBase);
 
 	private bool BaseOrContainingIsGeneric()
 	{
@@ -252,6 +278,12 @@ internal sealed class CustomTypeParser
 		foreach (var property in properties)
 		{
 			_Cancellation.ThrowIfCancellationRequested();
+			if (property.GetAttributes().FirstOrDefault(static data => data.AttributeClass?.Name == "PreviewAttribute") is { } preview)
+			{
+				TakePreview(property, preview);
+				continue;
+			}
+
 			if (HasAttribute(property, "ConfigIgnoreAttribute"))
 			{
 				if (property.IsRequired)
@@ -284,6 +316,11 @@ internal sealed class CustomTypeParser
 		var result = ImmutableArray.CreateBuilder<SettingModel>(settings.Count);
 		foreach (var (setting, property, deviceProperty) in settings)
 		{
+			if (setting.OffersEach && WhyNotEach(setting, result) is { } problem)
+			{
+				Add(CustomTypeDiagnostics.InvalidEntries, property, "OfferEachValue", property.Name, problem);
+			}
+
 			if (!names.Add(setting.Name))
 			{
 				Add(CustomTypeDiagnostics.DuplicateSetting, property, property.Name, setting.Name);
@@ -306,6 +343,161 @@ internal sealed class CustomTypeParser
 		}
 
 		return result.ToImmutable();
+	}
+
+	private void TakePreview(IPropertySymbol property, AttributeData attribute)
+	{
+		var problem = property.Type.SpecialType != SpecialType.System_String ? "it has to be a string"
+			: property.SetMethod is not null ? "it says how the settings look, so it can't have a setter"
+			: property.GetMethod is null || !IsAccessible(property) || !IsVisible(property) ? "the generated code can't read it"
+			: _Preview is not null ? $"'{_Preview.PropertyName}' is the preview already"
+			: null;
+		if (problem is not null)
+		{
+			Add(CustomTypeDiagnostics.InvalidPreview, property, property.Name, problem);
+			return;
+		}
+
+		_Preview = new(property.Name, attribute.ConstructorArguments.FirstOrDefault().Value is 1);
+	}
+
+	/// <summary>A preview is worked out once for everything that can be chosen, so that has to be a short list.</summary>
+	private void CheckPreview(ImmutableArray<SettingModel> settings)
+	{
+		if (_Preview is null)
+		{
+			return;
+		}
+
+		const int most = 1024;
+		var count = 1L;
+		foreach (var setting in settings)
+		{
+			count *= setting is not { List: false, Nullable: false } ? 0 : setting.Value switch
+			{
+				"bool" => 2,
+				"enum" => setting.Options.Items.Length,
+				_ => 0,
+			};
+			if (count is 0 or > most)
+			{
+				break;
+			}
+		}
+
+		if (count is > 0 and <= most && !settings.IsEmpty)
+		{
+			return;
+		}
+
+		var property = BaseTypes(_Type).SelectMany(part => part.GetMembers(_Preview.PropertyName)).First();
+		Add(CustomTypeDiagnostics.InvalidPreview, property, property.Name, settings.IsEmpty ? "there are no settings to show"
+			: count == 0 ? "the settings beside it can only be enums and bools" : $"the settings beside it have more than {most} combinations");
+		_Preview = null;
+	}
+
+	/// <summary>The property with [OfferedEntries]. Also checks that only one thing says what is offered.</summary>
+	private string? Entries(ImmutableArray<SettingModel> settings)
+	{
+		const string list = "OfferedEntries";
+		string? found = null;
+		foreach (var property in BaseTypes(_Type).SelectMany(static part => part.GetMembers()).OfType<IPropertySymbol>().Where(static property => HasAttribute(property, list + "Attribute")))
+		{
+			var problem = !property.IsStatic ? "it has to be static, because there are no settings yet when it is read"
+				: property.GetMethod is null || !IsAccessible(property) || !IsVisible(property) ? "the generated code can't read it"
+				: !IsListOfEntries(property.Type) ? $"it has to be a list of OfferedEntry<{_Type.Name}>"
+				: found is not null ? $"'{found}' has the entries already"
+				: settings.FirstOrDefault(static setting => setting.OffersEach) is { } each ? $"[OfferEachValue] on '{each.PropertyName}' already says what is offered"
+				: null;
+			if (problem is not null)
+			{
+				Add(CustomTypeDiagnostics.InvalidEntries, property, list, property.Name, problem);
+				continue;
+			}
+
+			found = property.Name;
+		}
+
+		return found;
+	}
+
+	private bool IsListOfEntries(ITypeSymbol type) => type.AllInterfaces.Concat(type is INamedTypeSymbol own ? [own] : []).Any(part =>
+		part is { OriginalDefinition.SpecialType: SpecialType.System_Collections_Generic_IEnumerable_T, TypeArguments: [INamedTypeSymbol { Name: "OfferedEntry", TypeArguments: [var settings] }] }
+		&& SymbolEqualityComparer.Default.Equals(settings, _Type));
+
+	/// <summary>What is wrong with [OfferEachValue] on a setting. Null if nothing.</summary>
+	/// <param name="others">The settings before it.</param>
+	private string? WhyNotEach(SettingModel setting, IEnumerable<SettingModel> others) =>
+		_IsParts ? "it is a part of a value, and only a setting of the type itself can have it"
+		: setting is not { Value: "enum", List: false } ? "it has to be an enum"
+		: others.FirstOrDefault(static other => other.OffersEach) is { } other ? $"'{other.PropertyName}' has it already"
+		: null;
+
+	/// <summary>What an output shows, described like a setting.</summary>
+	private SettingModel? Shown(ITypeSymbol type)
+	{
+		var problems = _Problems.Count;
+		string? problem = null;
+		if (type.SpecialType == SpecialType.System_Boolean)
+		{
+			problem = "it is only on or off, and a ButtonTarget is for that";
+		}
+		else if (Describe(null, type, null) is not { } described || described.Value is not ("enum" or "parts" or "number" or "integer"))
+		{
+			problem = $"'{type.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat)}' has to be an enum, a number, or a struct whose properties are enums, bools and numbers";
+		}
+		else
+		{
+			const string name = "value";
+			return described with
+			{
+				Name = name, PropertyName = "Value", TypeName = Text(type), ValueTypeName = Text(type), Required = true, Write = WriteOf(described, null, type),
+			};
+		}
+
+		if (_Problems.Count == problems)
+		{
+			Add(CustomTypeDiagnostics.InvalidValue, _Type, _Type.Name, problem);
+		}
+
+		return null;
+	}
+
+	/// <summary>One that is made of parts is written with the description of its setting.</summary>
+	/// <param name="described">What is known about the value.</param>
+	/// <param name="name">The setting. Null for what an output shows.</param>
+	/// <param name="type">The type of the value.</param>
+	private static string WriteOf(SettingModel described, string? name, ITypeSymbol type) => described.Value == "parts"
+		? $"writer.{(name is null ? "ShownParts(" : $"Parts({Literal(name).Replace("{", "{{").Replace("}", "}}")}, ")}{{0}}, {CodeNames.PartsMethod(Text(type.WithNullableAnnotation(NullableAnnotation.NotAnnotated)))}_Write)"
+		: described.Write;
+
+	/// <summary>A small struct whose properties are the parts of one value. Null for any other type.</summary>
+	private SettingModel? Parts(INamedTypeSymbol type, IPropertySymbol? property)
+	{
+		if (_IsParts || type is not { TypeKind: TypeKind.Struct, IsGenericType: false, IsTupleType: false, IsRefLikeType: false } || !IsVisible(type))
+		{
+			return null;
+		}
+
+		var parser = new CustomTypeParser(type, _Compilation, _Elsewhere ?? (property is null ? SourceLocation.Of(_Type) : SourceLocation.Of(property)), _Cancellation) { _IsParts = true };
+		var parts = parser.Settings();
+		if (parts.IsEmpty && parser._Problems.Count == 0)
+		{
+			return null;
+		}
+
+		parser.CheckPreview(parts);
+		_Problems.AddRange(parser._Problems);
+		foreach (var part in parts)
+		{
+			if (part.List || part.Nullable || part.Value is not ("enum" or "bool" or "number" or "integer") && !NumberAttributes.Any(name => CamelCase(name) == part.Value))
+			{
+				Add(CustomTypeDiagnostics.UnsupportedSetting, (ISymbol?)property ?? _Type, $"{type.Name}.{part.PropertyName}", "the parts of a value can only be enums, bools and numbers");
+			}
+		}
+
+		var method = CodeNames.PartsMethod(Text(type));
+		return Create("parts", $"{method}_Read({{0}}.Parts())", string.Empty) with { Parts = new(parts), Preview = parser._Preview };
 	}
 
 	private static bool IsSetting(IPropertySymbol property) =>
@@ -356,6 +548,18 @@ internal sealed class CustomTypeParser
 			return null;
 		}
 
+		if (_IsConnection && OfProfiles.Contains(described.Value))
+		{
+			Add(CustomTypeDiagnostics.UnsupportedSetting, property, property.Name, "a connection is set up for the PC, so it can't have anything of a profile");
+			return null;
+		}
+
+		if (list && described.Value == "connection")
+		{
+			Add(CustomTypeDiagnostics.UnsupportedSetting, property, property.Name, "it can only be one connection, and not a list");
+			return null;
+		}
+
 		if (_IsMacroAction && described.Value == "modifier")
 		{
 			Add(CustomTypeDiagnostics.UnsupportedSetting, property, property.Name, "a macro step can't run a modifier");
@@ -387,11 +591,13 @@ internal sealed class CustomTypeParser
 			Name = customName ?? CamelCase(property.Name) + (described.Value == "duration" ? "Ms" : ""),
 			TypeName = Text(property.Type),
 			ValueTypeName = Text(type.WithNullableAnnotation(NullableAnnotation.NotAnnotated)),
+			Write = WriteOf(described, customName ?? CamelCase(property.Name), type),
 			Required = property.IsRequired,
 			Nullable = nullable,
 			HasValue = nullable && property.Type.IsValueType,
 			List = list,
 			Advanced = HasAttribute(property, "AdvancedSettingAttribute"),
+			OffersEach = HasAttribute(property, "OfferEachValueAttribute"),
 			DefaultJson = property.IsRequired ? null : DefaultOf(property, type, described, nullable, list),
 			Label = TextOf(property, "DisplayNameAttribute"),
 			Description = DescriptionOf(property),
@@ -415,7 +621,10 @@ internal sealed class CustomTypeParser
 	};
 
 	/// <summary>What the value is and how it is read and written. The names are filled in by the caller.</summary>
-	private SettingModel? Describe(IPropertySymbol property, ITypeSymbol type, AttributeData? attribute)
+	/// <param name="property">Null for what an output shows. That has no attribute either.</param>
+	/// <param name="type">Its type, without what makes it a list or nullable.</param>
+	/// <param name="attribute">What says more about it.</param>
+	private SettingModel? Describe(IPropertySymbol? property, ITypeSymbol type, AttributeData? attribute)
 	{
 		var meaning = attribute is null ? null : ShortName(attribute);
 		var typeName = Text(type.WithNullableAnnotation(NullableAnnotation.NotAnnotated));
@@ -455,6 +664,8 @@ internal sealed class CustomTypeParser
 					"ProcessName" => Create("process", "{0}.Text()", "writer.Text({0})"),
 					"InputDevice" => Create("inputDevice", "{0}.InputDeviceName()", "writer.InputDeviceName({0})") with { Holds = "text" },
 					"OutputDevice" => Create("outputDevice", "{0}.Text()", "writer.OutputDeviceId({0})") with { Holds = "text" },
+					"Secret" when _IsConnection => Create("text", "{0}.Text()", "writer.Text({0})") with { Secret = true },
+					"Secret" => SecretElsewhere(),
 					_ => Wrong(),
 				};
 		}
@@ -484,10 +695,21 @@ internal sealed class CustomTypeParser
 					: Wrong();
 		}
 
+		if (property is not null && meaning is null && type is INamedTypeSymbol { TypeKind: TypeKind.Class } shared && IsConnection(shared))
+		{
+			if (shared.GetAttributes().FirstOrDefault(static data => data.AttributeClass?.Name == "DeriveConfigAttribute")?.ConstructorArguments.FirstOrDefault().Value is string { Length: > 0 } connection)
+			{
+				return Create("connection", $"{{0}}.Connection<{typeName}>()", "writer.Connection({0})") with { Connection = connection };
+			}
+
+			Add(CustomTypeDiagnostics.UnsupportedSetting, property, property.Name, $"'{shared.Name}' needs [DeriveConfig], so that it can be set up");
+			return null;
+		}
+
 		var libraryName = typeName.StartsWith(Library, StringComparison.Ordinal) ? typeName.Substring(Library.Length) : typeName;
 		if (!LibraryTypes.TryGetValue(libraryName, out var known))
 		{
-			return meaning is null ? null : Wrong();
+			return meaning is not null ? Wrong() : type is INamedTypeSymbol named ? Parts(named, property) : null;
 		}
 
 		if (meaning is not null && !(meaning == "AxisInput" && known.Value == "axisSource"))
@@ -502,9 +724,15 @@ internal sealed class CustomTypeParser
 			MouseMode = attribute?.NamedArguments.FirstOrDefault(static argument => argument.Key == "MouseMode").Value.Value as int?,
 		};
 
+		SettingModel? SecretElsewhere()
+		{
+			Add(CustomTypeDiagnostics.SecretElsewhere, property!, property!.Name);
+			return null;
+		}
+
 		SettingModel? Wrong()
 		{
-			Add(CustomTypeDiagnostics.WrongAttribute, property, property.Name, meaning!,
+			Add(CustomTypeDiagnostics.WrongAttribute, property!, property!.Name, meaning!,
 				$"it is not meant for the type '{type.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat)}'");
 			return null;
 		}
@@ -549,8 +777,13 @@ internal sealed class CustomTypeParser
 
 	// ---- Ranges and defaults ----------------------------------------------------------------------
 
-	private SettingModel Range(IPropertySymbol property, AttributeData? attribute, SettingModel setting)
+	private SettingModel Range(IPropertySymbol? property, AttributeData? attribute, SettingModel setting)
 	{
+		if (property is null)
+		{
+			return setting;
+		}
+
 		setting = setting.Value switch
 		{
 			"ratio" => setting with { Min = 0, Max = 1 },
@@ -609,6 +842,23 @@ internal sealed class CustomTypeParser
 	/// <summary>Null if only the running program can tell.</summary>
 	private string? DefaultOf(IPropertySymbol property, ITypeSymbol type, SettingModel setting, bool nullable, bool list)
 	{
+		if (setting.Value == "parts")
+		{
+			// A profile that leaves it out has what the class says, and nobody looks into that here.
+			return nullable && property.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax(_Cancellation) is PropertyDeclarationSyntax { Initializer: null } ? "null" : null;
+		}
+
+		if (_Type.IsValueType)
+		{
+			// Without a constructor of its own, a new struct is all zeros, whatever its properties are set to in the code.
+			return _HasConstructorCode || list || nullable ? null : setting.Value switch
+			{
+				"bool" => "false",
+				"enum" => OptionJson(type, 0),
+				_ => "0",
+			};
+		}
+
 		if (_HasConstructorCode
 		    || property.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax(_Cancellation) is not PropertyDeclarationSyntax syntax
 		    // The code of a referenced project can be there, but this compilation can't look into it.

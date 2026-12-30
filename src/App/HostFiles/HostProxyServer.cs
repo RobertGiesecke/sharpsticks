@@ -184,7 +184,8 @@ internal sealed class HostProxyServer
 				{
 					using (var writer = new Utf8JsonWriter(stream))
 					{
-						kinds.WriteSchemas(writer);
+						kinds.WriteSchemas(writer, static (kind, exception) =>
+							Console.Error.WriteLine($"The preview or the entries of '{kind.Schema.Label ?? kind.Schema.Type}' failed: {exception.Message}"));
 					}
 
 					using var json = JsonDocument.Parse(stream.ToArray());

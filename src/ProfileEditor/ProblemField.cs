@@ -39,6 +39,10 @@ public static class ProblemField
 			[{ Name: "layerControls", Index: { } index }, { Name: not ("layer" or "layers") }, ..] when document.LayerControls.OrEmpty() is var controls && index < controls.Length =>
 				ModeTree.Controls(document, modeId).IndexOf(controls[index]) is >= 0 and var at ? $"mode-button-{Text(at)}" : null,
 			[{ Name: "curves" }, { Name: var id }, .. var rest] => OfCurve(document, id, rest, route),
+			[{ Name: ValueOutputEdits.Part }] when problem.Code == ProfileValidator.DuplicateValueOutput => "value-output-other",
+			[{ Name: ValueOutputEdits.Part }, { Name: "rules", Index: { } rule }, { Name: "when" }, ..] => $"rule-{Text(rule)}-when",
+			[{ Name: ValueOutputEdits.Part, Index: { } output }, { Name: "rules", Index: { } rule }, { Name: "value" }, ..] => CustomText.FieldId($"{ValueOutputEdits.Part}[{Text(output)}].rules[{Text(rule)}].value"),
+			[{ Name: ValueOutputEdits.Part }, { Name: "rules", Index: { } rule }] => $"rule-{Text(rule)}",
 			[{ Name: "devices" }, _] => "device-assign",
 			[{ Name: "devices" }, { Name: var device }, { Name: "axes" }, { Name: var axis }, { Name: "neutral" }, ..] => RestId(device, axis),
 			[{ Name: "devices" }, _, { Name: "groups" }, { Name: var group }, ..] => GroupId(group),

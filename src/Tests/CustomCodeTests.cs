@@ -492,6 +492,7 @@ public sealed partial class CustomCodeTests : IDisposable
 	[InlineData(CustomClassKind.MacroAction, ": IMacroAction")]
 	[InlineData(CustomClassKind.AxisSource, ": IComputedAxisSource")]
 	[InlineData(CustomClassKind.ButtonSource, ": IComputedButtonSource")]
+	[InlineData(CustomClassKind.ValueOutput, ": OutputTarget<SoftCentreValue>")]
 	public void ANewClass_HasItsNameAndATest(CustomClassKind kind, string type)
 	{
 		var custom = Custom();
@@ -586,7 +587,7 @@ public sealed partial class CustomCodeTests : IDisposable
 		var existing = typeof(DeriveConfigAttribute).Assembly.GetExportedTypes()
 			.Where(static type => type is { IsAbstract: false } && typeof(Attribute).IsAssignableFrom(type)
 			                                                   && (typeof(SettingAttribute).IsAssignableFrom(type)
-			                                                       || type.Name.StartsWith("Config", StringComparison.Ordinal) || type == typeof(DeriveConfigAttribute) || type == typeof(AdvancedSettingAttribute) || type == typeof(ChoosesOnlyAttribute)))
+			                                                       || type.Name.StartsWith("Config", StringComparison.Ordinal) || type == typeof(DeriveConfigAttribute) || type == typeof(AdvancedSettingAttribute) || type == typeof(ChoosesOnlyAttribute) || type == typeof(PreviewAttribute) || type == typeof(OfferEachValueAttribute) || type == typeof(OfferedEntriesAttribute)))
 			.Select(static type => type.Name[..^"Attribute".Length]);
 		Assert.Equal(existing.Order(), named.Order());
 

@@ -58,7 +58,7 @@ public sealed class SettingWordsTests
 	/// <summary>Those that the page calls by the same word as the file, in a place of their own.</summary>
 	private static readonly HashSet<string> _SameWord =
 	[
-		"ProfileDocument.name", "DeviceDto.axes", "DeviceDto.ignored", "DeviceGroupDto.showAs", "OutputDto.whilePaused", "MacroRouteDto.onPress", "MacroRouteDto.onRelease", "HatDto.directions", "BlockDto.output",
+		"ProfileDocument.name", "DeviceDto.axes", "DeviceDto.ignored", "DeviceGroupDto.showAs", "OutputDto.whilePaused", "MacroRouteDto.onPress", "MacroRouteDto.onRelease", "HatDto.directions", "BlockDto.output", "ValueOutputDto.rules", "OutputRuleDto.when",
 	];
 
 	/// <summary>Each value beside the first and beside the next one, both ways round.</summary>
@@ -114,7 +114,7 @@ public sealed class SettingWordsTests
 		var faults = ProfileSettings.All.Select(static setting => (setting.Name, Text: Faults(setting).FirstOrDefault())).Where(static setting => setting.Text is not null)
 			.DistinctBy(static setting => setting.Name).ToList();
 
-		Assert.Equal([], faults.Where(static setting => !_WithoutWords.ContainsKey(setting.Name)).Select(static setting => $"{setting.Name}: {setting.Text}"));
+		Assert.Equal(string.Empty, string.Join("\n", faults.Where(static setting => !_WithoutWords.ContainsKey(setting.Name)).Select(static setting => $"{setting.Name}: {setting.Text}")));
 		// One that has words now doesn't belong on the list anymore.
 		Assert.Equal([], _WithoutWords.Keys.Except(faults.Select(static setting => setting.Name)));
 	}

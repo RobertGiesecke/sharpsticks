@@ -9,7 +9,7 @@ internal static class CustomOutputUses
 	public static bool IsIn(ProfileDocument document) => Of(document, null).Any();
 
 	/// <summary>Says which output it is, the same for the same settings in any order.</summary>
-	public static string KeyOf(CustomButtonTargetDto target)
+	public static string KeyOf(ICustomDto target)
 	{
 		var sorted = new JsonObject(target.Values.OrderBy(static entry => entry.Key, StringComparer.Ordinal).Select(static entry => KeyValuePair.Create(entry.Key, entry.Value?.DeepClone())));
 		return $"{target.Type} {target.Package?.ToLowerInvariant()} {sorted.ToJsonString()}";

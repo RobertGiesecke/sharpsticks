@@ -11,6 +11,9 @@ public sealed record ProfileExportSource
 	public ImmutableArray<IConfigurableRoute> Routes { get; init; } = [];
 	public ImmutableArray<Layer> Layers { get; init; } = [];
 
+	/// <summary>What outputs with values of their own show.</summary>
+	public ImmutableArray<OutputRules> Outputs { get; init; } = [];
+
 	/// <summary>What the setup sends and also reads again on purpose.</summary>
 	public ImmutableArray<ReadBackControl> ReadBack { get; init; } = [];
 
@@ -137,6 +140,7 @@ public static partial class ProfileExporter
 				..source.Layers.Select(ToLayer),
 			];
 			ImmutableArray<ReadBackDto> readBack = [..source.ReadBack.OrEmpty().Select(ToReadBack)];
+			ImmutableArray<ValueOutputDto> valueOutputs = [..source.Outputs.OrEmpty().Select(ToValueOutput).OfType<ValueOutputDto>()];
 
 			// Last, because everything above adds to them.
 			return new()
@@ -160,6 +164,7 @@ public static partial class ProfileExporter
 				Layers = layers,
 				LayerControls = layerControls.Length > 0 ? layerControls : null,
 				Routes = routes,
+				ValueOutputs = valueOutputs.Length > 0 ? valueOutputs : null,
 				ReadBack = readBack.Length > 0 ? readBack : null,
 			};
 		}

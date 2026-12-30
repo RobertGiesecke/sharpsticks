@@ -57,6 +57,84 @@ public sealed class OutsideSourcePageTests
 		Assert.Empty(Rows(page));
 	}
 
+	private const string Named =
+		"""
+		{ "type": "demo.ship", "category": "source", "output": "button", "label": "Ship state", "choosesOnly": true, "properties": [{ "name": "field", "value": "text", "required": true }],
+		  "entries": [{ "name": "Gear down", "group": "Flight", "description": "Locked.", "values": { "field": "gear" } }, { "name": "Landed", "group": "Flight", "values": { "field": "landed" } }] },
+		{ "type": "demo.stick", "category": "source", "output": "button", "label": "Stick state", "properties": [{ "name": "device", "value": "inputDevice", "required": true }, { "name": "function", "value": "enum", "required": true, "options": ["shift1", "zoom"], "offersEach": true }] }
+		""";
+
+	private static string[] Offered(EditorPage page) => [..page.All("#pick-list .pick-row").Select(static row => row.One(".nm").Text)];
+
+	[Fact]
+	public async Task WhatAnExtensionOffersByName_IsAddedWithThatName_AndOnlyOnce()
+	{
+		var (page, _) = await OpenAsync(kinds: Named);
+		await using var closes = page;
+
+		await page.ClickAsync("#state-add-custom");
+		Assert.Equal(["Gear down", "Landed", "Shift 1", "Zoom", "Ship state"], Offered(page));
+		await page.AnswerAsync("gear");
+		Assert.Contains("Gear down", Assert.Single(Rows(page)), StringComparison.Ordinal);
+		await page.UntilAsync(() => page.Host.Edited("computed").Computed?.Values.ToArray() is [{ Type: "demo.ship", Name: "Gear down" } added] && added.Settings.ToJsonString() == """{"field":"gear"}""");
+
+		// The second time it leads to the one that is there.
+		await page.ClickAsync("#state-add-custom");
+		Assert.Contains("already", page.All("#pick-list .pick-row")[0].Text, StringComparison.Ordinal);
+		await page.AnswerAsync("gear");
+		Assert.Single(Rows(page));
+		await page.ClickAsync("#state-add-custom");
+		await page.AnswerAsync("zoom");
+		Assert.Equal(2, Rows(page).Length);
+	}
+
+	[Fact]
+	public async Task TheDetails_NameTheEntry_AndCanChangeIt()
+	{
+		var (page, _) = await OpenAsync(kinds: Named);
+		await using var closes = page;
+		await page.ClickAsync("#state-add-custom");
+		await page.AnswerAsync("gear");
+		Assert.Equal("Locked.", page.Text("#computed-about"));
+		Assert.False(page.Has("[data-setting=field] input"));
+		var list = "[data-offered] select";
+		Assert.Equal(["Gear down", "Landed", "Something else…"], page.All(list + " option").Select(static option => option.Text));
+
+		await page.ChooseAsync(list, "Landed");
+		await page.UntilAsync(() => Field() == "landed");
+		// What none of them has can still be typed.
+		await page.ChooseAsync(list, "Something else…");
+		await page.EnterAsync("[data-setting=field] input", "doors");
+		await page.UntilAsync(() => Field() == "doors");
+		Assert.True(page.Has("[data-setting=field] input"));
+
+		string? Field() => page.Host.Edited("computed").Computed?.Values.SingleOrDefault()?.Settings["field"]?.GetValue<string>();
+	}
+
+	[Fact]
+	public async Task OneThatNeedsADevice_AsksForItNext()
+	{
+		var (page, _) = await OpenAsync(kinds: Named);
+		await using var closes = page;
+		await page.ClickAsync("#state-add-custom");
+		await page.AnswerAsync("zoom");
+		await page.UntilAsync(() => page.FocusedId is { } id && id.EndsWith("device", StringComparison.Ordinal));
+	}
+
+	/// <summary>A hundred of them would bury the inputs of the devices.</summary>
+	[Fact]
+	public async Task AQuestionAboutAnInput_FindsThemWhileSomebodyTypes()
+	{
+		var (page, _) = await OpenAsync(kinds: Named);
+		await using var closes = page;
+
+		await page.ClickAsync("#state-add-button");
+		Assert.DoesNotContain("Zoom", Offered(page));
+		await page.EnterAsync("#picker-text", "zoom");
+		Assert.Equal("Zoom", Offered(page)[0]);
+		Assert.Contains("Stick state", page.All("#pick-list .pick-row")[0].Text, StringComparison.Ordinal);
+	}
+
 	[Fact]
 	public async Task WithoutSuchAnExtension_ThereIsNothingToAdd()
 	{

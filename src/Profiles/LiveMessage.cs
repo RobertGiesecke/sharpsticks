@@ -25,6 +25,9 @@ internal enum LiveMessageKind : byte
 
 	/// <summary>See <see cref="LiveProblemsReader"/>.</summary>
 	Problems = 5,
+
+	/// <summary>See <see cref="LiveOffersReader"/>.</summary>
+	Offers = 6,
 }
 
 /// <summary>Something that a macro holds down.</summary>
@@ -75,7 +78,7 @@ internal static class LiveMessage
 		}
 
 		(kind, layout) = ((LiveMessageKind)message[0], BinaryPrimitives.ReadUInt32LittleEndian(message[1..]));
-		return kind is >= LiveMessageKind.Layout and <= LiveMessageKind.Problems;
+		return kind is >= LiveMessageKind.Layout and <= LiveMessageKind.Offers;
 	}
 
 	/// <summary>Another mode is on. Whatever else changes with it comes in a message with routes.</summary>
@@ -131,7 +134,8 @@ internal sealed class LiveMessageWriter
 	/// <param name="kind">What it is.</param>
 	/// <param name="key">Which one of that kind.</param>
 	/// <param name="text">For the user. A very long one is cut.</param>
-	public void AddProblem(SetupPartKind kind, string key, string text)
+	/// <param name="isFault">See <see cref="IReportsProblem.IsFault"/>.</param>
+	public void AddProblem(SetupPartKind kind, string key, string text, bool isFault = true)
 	{
 		var count = BinaryPrimitives.ReadUInt16LittleEndian(_Buffer.AsSpan(LiveMessage.HeaderSize));
 		if (count == ushort.MaxValue)
@@ -139,11 +143,36 @@ internal sealed class LiveMessageWriter
 			return;
 		}
 
-		Take(1)[0] = (byte)kind;
+		Take(1)[0] = (byte)((byte)kind | (isFault ? 0 : LiveProblemsReader.NoFault));
 		AddText(key, ushort.MaxValue / 3);
 		AddText(text, LiveProblemsReader.MaxTextLength);
 		// Last, because the buffer can be another one now.
 		BinaryPrimitives.WriteUInt16LittleEndian(_Buffer.AsSpan(LiveMessage.HeaderSize), (ushort)(count + 1));
+	}
+
+	/// <summary>Then comes <see cref="AddOffer"/> for each entry of <see cref="LiveLayout.Offers"/>, and <see cref="EndOffers"/>.</summary>
+	public void BeginOffers(LiveLayout layout) => Begin(LiveMessageKind.Offers, layout);
+
+	/// <param name="state">What it says.</param>
+	/// <param name="number">Only for <see cref="OfferedState.Number"/> and <see cref="OfferedState.Share"/>.</param>
+	/// <param name="text">Which of the texts says why it has no data, from 1 on. 0 for none.</param>
+	public void AddOffer(OfferedState state, double number, int text)
+	{
+		var target = Take(LiveOffersReader.EntrySize);
+		(target[0], target[1]) = ((byte)state, (byte)text);
+		// Fewer digits, so that noise that nobody can see is no new message.
+		BinaryPrimitives.WriteDoubleLittleEndian(target[2..], Math.Round(number, LiveOffersReader.Decimals) + 0.0);
+	}
+
+	/// <param name="texts">No more than a byte can count.</param>
+	public void EndOffers(IReadOnlyList<(string Text, bool IsFault)> texts)
+	{
+		Take(1)[0] = (byte)texts.Count;
+		for (var index = 0; index < texts.Count; index++)
+		{
+			Take(1)[0] = texts[index].IsFault ? (byte)1 : (byte)0;
+			AddText(texts[index].Text, LiveProblemsReader.MaxTextLength);
+		}
 	}
 
 	private void AddText(string text, int maxLength)

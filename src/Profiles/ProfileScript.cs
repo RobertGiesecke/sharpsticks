@@ -75,13 +75,13 @@ public static partial class ProfileScript
 
 		public ExportedScript Run()
 		{
-			foreach (var setting in customTypes.SelectMany(static kind => kind.Schema.Properties.OrEmpty()).Where(static setting => setting.Value == CustomValueKinds.Enum))
+			foreach (var setting in customTypes.SelectMany(static kind => SettingsOf(kind.Schema)).Where(static setting => setting.Value == CustomValueKinds.Enum))
 			{
 				_Names.Reserve(ScriptNames.Pascal(setting.Name, "Option"));
 			}
 
 			// A variable with the name of a namespace or a type would hide it.
-			foreach (var code in customTypes.SelectMany(static kind => kind.Schema.Properties.OrEmpty().Select(static setting => setting.Code).Prepend(kind.Schema.Code)).OfType<string>())
+			foreach (var code in customTypes.SelectMany(static kind => SettingsOf(kind.Schema).Select(static setting => setting.Code).Prepend(kind.Schema.Code)).OfType<string>())
 			{
 				_Names.Reserve(code.Split('.')[0]);
 			}
@@ -106,6 +106,7 @@ public static partial class ProfileScript
 			// From the end to the start, because each part says what the ones before it need.
 			var routes = Lines(_Document.LayerControls.OrEmpty().Select(control => Try(() => [Control(control)], $"the button for a mode “{control.Id}”"))
 				.Concat(_Document.Routes.OrEmpty().Select(route => Try(() => [..Route(route), ..Zones(route)], $"the route “{route.Id}”"))));
+			var valueOutputs = Lines(_Document.ValueOutputs.OrEmpty().Select(output => Try(() => [ValueOutput(output)], $"the output “{output.Name ?? output.Id}”")));
 			var layers = string.Concat(_Document.Layers.OrEmpty().Where(static layer => !ProfileIds.IsMain(layer.Id)).Select(Layer));
 			var readBack = Lines(_Document.ReadBack.OrEmpty().Select((entry, index) => Try(() => [ReadBack(entry)], $"entry {index + 1} of what is read again on purpose")));
 			var main = _Document.Layers.OrEmpty().FirstOrDefault(static layer => ProfileIds.IsMain(layer.Id)) is { } mainLayer ? MainLayer(mainLayer) : null;
@@ -128,6 +129,11 @@ public static partial class ProfileScript
 			}
 
 			script.Append("\tRoutes =\n\t[\n").Append(routes).Append("\t],\n");
+			if (valueOutputs.Length > 0)
+			{
+				script.Append("\tOutputs =\n\t[\n").Append(valueOutputs).Append("\t],\n");
+			}
+
 			if (readBack.Length > 0)
 			{
 				script.Append("\t// Sent and also read again on purpose.\n\tReadBack =\n\t[\n").Append(readBack).Append("\t],\n");
@@ -136,6 +142,10 @@ public static partial class ProfileScript
 			script.Append("});\n");
 			return new() { Text = _Devices.Values.Concat(_Outputs.Values).Aggregate(script, static (text, device) => device.WriteSelf(text)).ToString(), Notes = [.._Notes.Distinct()] };
 		}
+
+		/// <summary>Also the parts of values, and what an output shows.</summary>
+		private static IEnumerable<CustomSettingSchema> SettingsOf(CustomSchema schema) =>
+			schema.Properties.OrEmpty().Concat(schema.Shown is { } shown ? [shown] : []).SelectMany(static setting => setting.Parts.OrEmpty().Prepend(setting));
 
 		private static void Section(StringBuilder script, object text)
 		{

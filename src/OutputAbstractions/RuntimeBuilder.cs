@@ -100,6 +100,12 @@ public static class RuntimeBuilder
 		/// <summary>What the inputs of a device read while it is missing or can't be read.</summary>
 		public LostDevices LostDevices { get; init; } = LostDevices.Neutral;
 		public ImmutableArray<IConfigurableRoute> Routes { get; init; } = [];
+
+		/// <summary>
+		/// Outputs with values of their own, such as a light with a color, and what each of them shows when:
+		/// <c>Outputs = [light.Show(new(gearIsDown, green), new(Layers.Combat, red))]</c>. They work in all layers.
+		/// </summary>
+		public ImmutableArray<OutputRules> Outputs { get; init; } = [];
 		/// <summary>The layer of all routes without one. It must be named like <see cref="Layer.Main"/>.</summary>
 		public Layer MainLayer { get; init; } = Layer.Main;
 		public ImmutableArray<Layer> Layers { get; init; } = [];
@@ -394,6 +400,24 @@ public static class RuntimeBuilder
 				control.FillDevices(referencedDeviceIds);
 			}
 
+			var outputs = options.Outputs.IsDefault ? [] : options.Outputs;
+			foreach (var output in outputs)
+			{
+				if (outputs.Count(other => other.Of.Equals(output.Of)) > 1)
+				{
+					throw new InvalidOperationException($"The output {output.Of} has two lists of rules. Only one of them could count, so put them together.");
+				}
+
+				foreach (var condition in output.Conditions)
+				{
+					if (condition is IButtonSource source)
+					{
+						ValidateButtonSource(source);
+						source.FillDevices(referencedDeviceIds);
+					}
+				}
+			}
+
 			var unusedStates = options.UnusedStates.IsDefault ? [] : options.UnusedStates;
 			foreach (var state in unusedStates)
 			{
@@ -500,7 +524,8 @@ public static class RuntimeBuilder
 						options.OpensExtensionOutputs,
 						opened,
 						options.OpensOutsideSources,
-						outsideSources)
+						outsideSources,
+						outputs)
 					{
 						// In the order in which a trace numbers them.
 						Routes =
@@ -545,13 +570,14 @@ public static class RuntimeBuilder
 				}
 				catch
 				{
-					foreach (var item in opened)
+					// The first one is what the sources and the other ones have opened together.
+					CloseAll(outsideSources);
+					for (var index = opened.Count - 1; index >= 0; index--)
 					{
-						item.Dispose();
+						opened[index].Dispose();
 					}
 
 					hostInput?.Dispose();
-					CloseAll(outsideSources);
 					if (ownsDevices)
 					{
 						foreach (var outputDevice in outputDevices)

@@ -1,0 +1,34 @@
+@* The light of a zone: a ring in the color that it has now. Nothing without one, because the device decides then. In a label it is the mark before the name, and always there. *@
+@inherits LiveRulePart
+@if (IsMark)
+{
+	<i class="pz-mark" style="@(_Color is null ? null : $"border-color:{_Color}")"></i>
+}
+else if (_Color is not null)
+{
+	<i class="pz-ring" data-color="@_Color" style="@($"border-color:{_Color}")"></i>
+}
+
+@code {
+	/// <summary>It is the one in the label.</summary>
+	[Parameter] public bool IsMark { get; set; }
+
+	private string? _Color;
+
+	protected override void OnParametersSet()
+	{
+		base.OnParametersSet();
+		_Color = ColorNow();
+	}
+
+	protected override bool Update()
+	{
+		var isOther = base.Update();
+		_Color = ColorNow();
+		return isOther;
+	}
+
+	private string? ColorNow() => Now is >= 0 and var index && index < Output.Rules.OrEmpty().Length
+		? ValueOutputEdits.Color(ValueOutputEdits.Schema(Work.Kinds, Output)?.Shown, Output.Rules!.Value[index].Value)
+		: null;
+}

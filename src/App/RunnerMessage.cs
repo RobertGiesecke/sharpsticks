@@ -270,6 +270,15 @@ internal sealed record RunnerMessage(RunnerStatus Status, string? Text = null)
 	public const string TuneCommand = "tune ";
 
 	/// <summary>
+	/// Starts a line that shows a value at an output of the running profile, whatever its rules say: the rest of it is the JSON of
+	/// <see cref="OutputTest"/>, or nothing to end that. It also ends by itself if the line isn't said again within <see cref="TestLasts"/>.
+	/// </summary>
+	public const string TestCommand = "test ";
+
+	/// <summary>How long a test goes on without anybody saying that the button is still held.</summary>
+	public static readonly TimeSpan TestLasts = TimeSpan.FromSeconds(1);
+
+	/// <summary>
 	/// The process gives its output devices up as they are, for another process of the same profile that can't be built in
 	/// this one. It answers with <see cref="RunnerStatus.Released"/>.
 	/// </summary>

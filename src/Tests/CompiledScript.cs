@@ -59,6 +59,7 @@ internal sealed record CompiledScript
 				public ImmutableArray<Layer> Layers { get; init; } = [];
 				public Layer? MainLayer { get; init; }
 				public ImmutableArray<ReadBackControl> ReadBack { get; init; } = [];
+				public ImmutableArray<OutputRules> Outputs { get; init; } = [];
 			}
 		}
 		""";
@@ -75,6 +76,7 @@ internal sealed record CompiledScript
 	public required ImmutableArray<Layer> Layers { get; init; }
 	public required Layer? MainLayer { get; init; }
 	public required ImmutableArray<ReadBackControl> ReadBack { get; init; }
+	public required ImmutableArray<OutputRules> Shown { get; init; }
 	public required List<(int Id, string Name, Guid Product, Guid Instance)> Inputs { get; init; }
 	public required List<(uint Id, uint Buttons, string Axes)> Outputs { get; init; }
 
@@ -106,6 +108,7 @@ internal sealed record CompiledScript
 			Layers = Property<ImmutableArray<Layer>>("Layers"),
 			MainLayer = Property<Layer>("MainLayer"),
 			ReadBack = Property<ImmutableArray<ReadBackControl>>("ReadBack"),
+			Shown = Property<ImmutableArray<OutputRules>>("Outputs"),
 			Inputs = (List<(int, string, Guid, Guid)>)Field("Inputs", "All")!,
 			Outputs = (List<(uint, uint, string)>)Field("Outputs", "All")!,
 		};

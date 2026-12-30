@@ -68,6 +68,12 @@ public interface IReportsProblem
 	/// thread, and must not wait for anything. Give the same string until something changes, so that nothing is made anew.
 	/// </remarks>
 	string? Problem { get; }
+
+	/// <summary>
+	/// False if the user has nothing to change, as with "Star Citizen isn't running.": the editor then shows the text as a state, and not as
+	/// something that is wrong. Read right after <see cref="Problem"/>.
+	/// </summary>
+	bool IsFault => true;
 }
 
 /// <summary>
@@ -97,6 +103,16 @@ public interface IOutsideRuntimeSource : IReportsProblem, IDisposable
 	bool IsAvailable { get; }
 
 	string? IReportsProblem.Problem => null;
+}
+
+/// <summary>
+/// For the runtime object of a computed axis that is made of a number, such as a speed: that number, for the list in the editor.
+/// The unit is in <see cref="OfferedEntry{T}.Unit"/>.
+/// </summary>
+public interface IReportsNumber
+{
+	/// <summary>Asked for right after <see cref="IRuntimeAxisSource.GetValue"/>, and only while somebody looks at the list. Null if there is none now.</summary>
+	double? Number { get; }
 }
 
 /// <summary>

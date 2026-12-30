@@ -15,20 +15,20 @@ public static class PickerCustom
 
 	/// <param name="work">The profile.</param>
 	/// <param name="category">One of <see cref="CustomCategories"/>.</param>
-	/// <param name="done">Gets the type. Returns the next question or null.</param>
-	public static IEnumerable<PickerItem> Items(Workspace work, string category, Func<CustomSchema, PickerPage?> done)
+	/// <param name="done">Gets what was picked. Returns the next question or null.</param>
+	public static IEnumerable<PickerItem> Items(Workspace work, string category, Func<CustomOffer, PickerPage?> done)
 	{
 		var group = category switch { CustomCategories.Modifier => "Custom modifiers", CustomCategories.Output => OutputsGroup, _ => "Custom actions" };
-		foreach (var schema in Schemas(work, category))
+		foreach (var offer in CustomOffer.Of(Schemas(work, category)))
 		{
 			yield return new()
 			{
-				Text = CustomText.Name(schema),
-				Sub = About(schema),
+				Text = offer.Text,
+				Sub = offer.AboutInGroup,
 				Category = category == CustomCategories.Output ? "Button" : "Custom",
 				Group = group,
-				Of = new CardSubject.Custom(schema.Type, schema.Package),
-				Choose = () => done(schema),
+				Of = offer.Card,
+				Choose = () => done(offer),
 			};
 		}
 
@@ -44,7 +44,7 @@ public static class PickerCustom
 	{
 		CustomCategories.Modifier => "modifier",
 		CustomCategories.Source => "source",
-		CustomCategories.Output => "output",
+		CustomCategories.Output or CustomCategories.ValueOutput => "output",
 		_ => "action",
 	};
 
@@ -85,20 +85,43 @@ public static class PickerCustom
 		];
 	}
 
+	/// <summary>
+	/// What extensions offer by name and the profile doesn't have yet, for a question about an input. There can be a hundred of these, so
+	/// they only come up while somebody types.
+	/// </summary>
+	/// <inheritdoc cref="NewInputs"/>
+	public static ImmutableArray<PickerItem> NamedInputs(Workspace work, Func<object, bool> accepts, Func<Picked<object>, PickerPage?> done, bool isOfRoute)
+	{
+		var takesAxis = accepts(new ComputedAxisSourceDto { Source = string.Empty });
+		var takesButton = accepts(new ComputedButtonSourceDto { Source = string.Empty });
+		return
+		[
+			..CustomOffer.Of(Schemas(work, CustomCategories.Source).Where(schema => schema.Output switch { CustomOutputs.Axis => takesAxis, CustomOutputs.Button => takesButton, _ => false }))
+				.Where(offer => offer.Name is not null && ComputedInputs.IdOf(work.Document, offer) is null)
+				.Select(offer => InputItem(work, string.Empty, offer, done, isOfRoute) with { Sub = offer.AboutInGroup, Group = "From extensions", OnlyFiltered = true, SaysGroup = false }),
+		];
+	}
+
+	private static PickerItem InputItem(Workspace work, string name, CustomOffer offer, Func<Picked<object>, PickerPage?> done, bool isOfRoute) => new()
+	{
+		Text = offer.Text,
+		Sub = ComputedInputs.IdOf(work.Document, offer) is null ? offer.About : "in this profile already",
+		// Whoever types "flight" or "virpil" means all of them.
+		Words = offer is { Name: not null, Group: { } heading } ? [heading] : [],
+		SaysGroup = offer.Name is not null,
+		Category = offer.Schema.Output == CustomOutputs.Button ? "Button" : "Axis",
+		Group = offer.Group ?? string.Empty,
+		Refusal = isOfRoute && offer.Schema.ChoosesOnly ? OutsideInputs.MayOnlyChoose : null,
+		Of = offer.Card,
+		Choose = () => done(ComputedInputs.New(work.Document, offer, name)),
+	};
+
 	private static PickerPage NewInput(Workspace work, string name, ImmutableArray<CustomSchema> schemas, Func<Picked<object>, PickerPage?> done, bool isOfRoute = false) => new()
 	{
 		Title = name.Length > 0 ? $"What works out “{name}”?" : "What works out the new input?",
 		Items =
 		[
-			..schemas.Select(schema => new PickerItem
-			{
-				Text = CustomText.Name(schema),
-				Sub = About(schema),
-				Category = schema.Output == CustomOutputs.Button ? "Button" : "Axis",
-				Refusal = isOfRoute && schema.ChoosesOnly ? OutsideInputs.MayOnlyChoose : null,
-				Of = new CardSubject.Custom(schema.Type, schema.Package),
-				Choose = () => done(ComputedInputs.New(work.Document, schema, name)),
-			}),
+			..CustomOffer.Of(schemas).Select(offer => InputItem(work, name, offer, done, isOfRoute)),
 		],
 	};
 
@@ -109,13 +132,14 @@ public static class PickerCustom
 	/// <param name="added">Gets its id.</param>
 	public static PickerPage AddInput(Workspace work, Action<string> added)
 	{
+		string? id = null;
 		var page = NewInput(work, string.Empty, [..Schemas(work, CustomCategories.Source)], picked =>
 		{
 			work.Edit(picked.Apply);
-			added(ComputedInputs.IdIn(picked.Value)!);
+			added(id = ComputedInputs.IdIn(picked.Value)!);
 			return null;
 		});
-		return page with { Items = [..page.Items, ..CanCreate(work) ? new[] { new PickerItem { Text = NewText(CustomCategories.Source), IsNew = true, Choose = () => New(work, CustomCategories.Source) } } : []] };
+		return page with { Next = () => FirstDevice(work, id), Items = [..page.Items, ..CanCreate(work) ? new[] { new PickerItem { Text = NewText(CustomCategories.Source), IsNew = true, Choose = () => New(work, CustomCategories.Source) } } : []] };
 	}
 
 	private static ImmutableArray<CustomSchema> StateSchemas(Workspace work) => [..Schemas(work, CustomCategories.Source).Where(static schema => schema.Output == CustomOutputs.Button)];
@@ -124,15 +148,64 @@ public static class PickerCustom
 
 	/// <summary>A new button of an extension, from the States tab.</summary>
 	/// <inheritdoc cref="AddInput"/>
-	public static PickerPage AddState(Workspace work, Action<string> added) => NewInput(work, string.Empty, StateSchemas(work), picked =>
+	public static PickerPage AddState(Workspace work, Action<string> added)
 	{
-		work.Edit(picked.Apply);
-		added(ComputedInputs.IdIn(picked.Value)!);
-		return null;
-	}) with { Title = "Which state?" };
+		string? id = null;
+		return NewInput(work, string.Empty, StateSchemas(work), picked =>
+		{
+			work.Edit(picked.Apply);
+			added(id = ComputedInputs.IdIn(picked.Value)!);
+			return null;
+		}) with { Title = "Which state?", Next = () => FirstDevice(work, id) };
+	}
 
-	private static string About(CustomSchema schema) =>
-		schema.Description is { Length: > 0 } description ? $"{CustomText.Origin(schema)}. {description}" : CustomText.Origin(schema);
+	/// <summary>The field of the device that a new computed input still needs. Null if it needs none.</summary>
+	private static string? FirstDevice(Workspace work, string? id) => ComputedInputs.Find(work.Document, id) is { } source
+		? FirstDevice(ComputedInputs.Schema(work.Kinds, source), source.Settings, $"{ComputedInputs.Path(id!)}.settings")
+		: null;
+
+	private static string? FirstDevice(CustomSchema? schema, JsonObject values, string path) =>
+		schema?.Properties.OrEmpty().FirstOrDefault(setting => setting is { Value: CustomValueKinds.InputDevice, Required: true, List: false } && !values.ContainsKey(setting.Name)) is { } device
+			? CustomText.FieldId($"{path}.{device.Name}")
+			: null;
+
+	/// <summary>Whether there is a type of output that shows a value, such as a light.</summary>
+	public static bool CanAddOutput(Workspace work) => CanCreate(work) || Schemas(work, CustomCategories.ValueOutput).Any();
+
+	/// <summary>A new output that shows a value, from the Outputs tab.</summary>
+	/// <inheritdoc cref="AddInput"/>
+	public static PickerPage AddOutput(Workspace work, Action<string> added)
+	{
+		string? made = null;
+		return AddOutput(work, added, id => { made = id; }) with
+		{
+			Next = () => work.Document.ValueOutputs?.FirstOrDefault(output => output.Id == made) is { } output
+				? FirstDevice(work.Kinds.Find(output.Type, output.Package)?.Schema, output.Values, $"{ValueOutputEdits.Path(work.Document, output.Id)}.values")
+				: null,
+		};
+	}
+
+	private static PickerPage AddOutput(Workspace work, Action<string> added, Action<string> made) => new()
+	{
+		Title = "Which output?",
+		Items =
+		[
+			..CustomOffer.Of(Schemas(work, CustomCategories.ValueOutput)).Select(offer => new PickerItem
+			{
+				Text = offer.Text, Sub = offer.About, SaysGroup = offer.Name is not null, Group = offer.Group ?? string.Empty, Of = offer.Card,
+				Choose = () =>
+				{
+					var id = ModeEdits.NewId(work.Document, "vo");
+					work.EndStep();
+					work.Edit(document => ValueOutputEdits.Add(document, offer, id));
+					made(id);
+					added(id);
+					return null;
+				},
+			}),
+			..CanCreate(work) ? new[] { new PickerItem { Text = NewText(CustomCategories.ValueOutput), IsNew = true, Choose = () => New(work, CustomCategories.ValueOutput) } } : [],
+		],
+	};
 
 	/// <summary>Asks which code the new one goes into, or for the id of a new extension, and then for its name.</summary>
 	public static PickerPage New(Workspace work, string category) => ExtensionPages.NewType(work, What(category), category);
@@ -158,7 +231,7 @@ public static class PickerCustom
 						Choose = () => Done(new CurveReferenceDto { Curve = entry.Key }),
 					})
 					.OrderBy(static item => item.Text, StringComparer.CurrentCultureIgnoreCase),
-				..Items(work, CustomCategories.Modifier, schema => Done(NewModifier(schema))).Where(item => item.IsNew || accepts(new CustomModifierDto { Type = string.Empty, Values = [] })),
+				..Items(work, CustomCategories.Modifier, offer => Done(NewModifier(document, offer))).Where(item => item.IsNew || accepts(new CustomModifierDto { Type = string.Empty, Values = [] })),
 			],
 		};
 
@@ -172,7 +245,11 @@ public static class PickerCustom
 	/// <summary>With nothing set. The form then says what it needs.</summary>
 	public static CustomModifierDto NewModifier(CustomSchema schema) => new() { Type = schema.Type, Package = schema.Package, Values = new JsonObject() };
 
+	private static CustomModifierDto NewModifier(ProfileDocument document, CustomOffer offer) => new() { Type = offer.Schema.Type, Package = offer.Schema.Package, Values = offer.NewValues(document) };
+
+	public static CustomButtonTargetDto NewOutput(ProfileDocument document, CustomOffer offer) => new() { Type = offer.Schema.Type, Package = offer.Schema.Package, Values = offer.NewValues(document) };
+
 	public static CustomButtonTargetDto NewOutput(CustomSchema schema) => new() { Type = schema.Type, Package = schema.Package, Values = new JsonObject() };
 
-	public static CustomActionDto NewAction(CustomSchema schema) => new() { Type = schema.Type, Package = schema.Package, Values = new JsonObject() };
+	public static CustomActionDto NewAction(ProfileDocument document, CustomOffer offer) => new() { Type = offer.Schema.Type, Package = offer.Schema.Package, Values = offer.NewValues(document) };
 }

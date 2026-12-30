@@ -18,6 +18,8 @@
 .ss .pic-zone-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 6px; min-height: 28px; padding: 2px 10px; border-bottom: 1px solid var(--line); flex: none; }
 .ss .pic-zone-own { display: flex; align-items: center; gap: 4px; flex: 1 1 380px; min-width: 0; min-height: 24px; }
 .ss .pic-zone-own .b { flex: none; }
+/* One more button than usual: in a narrow window it would push the name away. */
+.ss .pic-zone-own:has(> #zone-light-remove) { flex-wrap: wrap; }
 .ss .pic-zone-tools label { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .ss .pic-zone-own .f { width: 160px; min-width: 60px; flex: 0 1 160px; }
 .ss .pic-labels { display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: 3px 6px; flex: 0 1 auto; margin-left: auto; }
@@ -34,6 +36,17 @@
 .ss .pic-tools .f { width: 112px; }
 .ss .pic-tools label { margin-right: 8px; }
 .ss .pic-file { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+/* What the pictures leave out. UnplacedControls.cs counts what has room in two lines of 20 pixels. */
+.ss .pic-unplaced { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 0 4px; padding: 2px 10px 2px 4px; font-size: 11px; line-height: 20px; background: var(--bg); }
+.ss .pic-unplaced > .d { margin-left: 6px; }
+.ss .pic-unplaced.open { max-height: 50%; overflow-y: auto; }
+.ss .pic-un { display: inline-flex; align-items: center; gap: 5px; height: 20px; max-width: min(280px, 100%); padding: 0 6px; border: 0; border-radius: 3px; background: none; color: var(--tx); font: inherit; cursor: pointer; }
+.ss .pic-un:hover, .ss .pic-un:focus-visible { background: var(--hover, color-mix(in srgb, var(--ac) 18%, transparent)); }
+.ss .pic-un > :is(.pz-name, .pz-use) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ss .pic-un > .pz-name { flex: 0 1 auto; }
+.ss .pic-un > .pz-use { flex: 0 1000 auto; color: var(--dim); }
+.ss .pic-un > .pz-mark { margin: 0; }
+.ss #unplaced-more { font-size: 11px; }
 .ss .pic-views { flex: 1; min-height: 0; display: flex; gap: 1px; background: var(--line); }
 .ss .pic-empty { flex: 1; display: flex; align-items: flex-start; gap: 8px; padding: 12px 10px; background: var(--bg); }
 .ss .pic-empty .d { line-height: 24px; }
@@ -103,6 +116,22 @@
 .ss .pz:has(> .pz-now) > .pz-label { display: flex; }
 .ss .pz:has(> .pz-now) > .pz-line { display: block; }
 .ss .pz-now { display: none; }
+/* A light, in its color. The frame of a zone that is selected or used stays around it. */
+.ss .pz-ring { position: absolute; inset: calc(0px - var(--edge)); border: 3px solid; border-radius: inherit; pointer-events: none; }
+.ss .pz:is(.cur, .sel, .lit) > .pz-ring { inset: 0; }
+.ss .pz-light { display: flex; flex-direction: column; color: var(--tx); cursor: pointer; }
+.ss .pz-light > * { overflow: hidden; text-overflow: ellipsis; }
+.ss .pz:is(.cur, .lit) .pz-light:not(.cur) .pz-name, .ss .pz.cur > .pz-label:has(> .pz-light.cur) > .pz-name { color: var(--tx); }
+.ss .pz-light.cur .pz-name { color: var(--ac); }
+.ss .pz-head { display: flex; align-items: center; }
+.ss .pz-head > .pz-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* As wide as the symbol of a part, so that the names are below each other. */
+.ss .pz-mark { flex: none; box-sizing: border-box; width: 10px; height: 10px; margin: 0 4px 0 2px; border: 2px solid var(--dim); border-radius: 50%; }
+.ss .pz-label.left .pz-head { justify-content: flex-end; }
+.ss .pz-label.left .pz-mark { order: 1; margin: 0 2px 0 4px; }
+.ss .pz-light:hover .pz-use { text-decoration: underline; }
+.ss .pic.editing .pz-light { cursor: move; }
+.ss .pic.editing .pz-light:hover .pz-use { text-decoration: none; }
 .ss .pz:not(.under):is(:hover, .sel) { z-index: 1003; }
 .ss .pz-out { display: flex; color: var(--dim); }
 .ss .pz-label.left .pz-out { justify-content: flex-end; }

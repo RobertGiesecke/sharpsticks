@@ -214,7 +214,7 @@ public static class LinkedZones
 				}
 
 				var (toX, toY) = PlaceOf(key);
-				var zone = Of(from, added) with { Id = PictureEdits.NewId("z", picture.Zones.Select(static zone => zone.Id)), LabelX = null, LabelY = null };
+				var zone = Of(from, added) with { Id = PictureEdits.NewId("z", picture.Zones.Select(static zone => zone.Id)), Light = null, LabelX = null, LabelY = null };
 				picture = picture with { Zones = picture.Zones.Add(Free(picture, zone, from.X + (toX - fromX) * stepX, from.Y + (toY - fromY) * stepY, stepX, stepY)) };
 			}
 
@@ -246,7 +246,7 @@ public static class LinkedZones
 
 			var whole = Whole(picture, part.Id, selected with
 			{
-				X = left, Y = top, Width = width, Height = height, LabelX = pin.LabelX, LabelY = pin.LabelY,
+				X = left, Y = top, Width = width, Height = height, LabelX = pin.LabelX, LabelY = pin.LabelY, Light = selected.Light ?? own.Find(static zone => zone.Light is not null)?.Light,
 				Shape = part.Group.Kind == DeviceGroupKind.Hat ? PictureZoneShape.Ellipse : selected.Shape,
 			});
 			return picture with { Zones = [..picture.Zones.Where(zone => zone.Id == zoneId || !own.Contains(zone)).Select(zone => zone.Id == zoneId ? whole : zone)] };
@@ -316,7 +316,7 @@ public static class LinkedZones
 
 				if (zones.Count > 0)
 				{
-					zone = zone with { Id = PictureEdits.NewId("z", taken), LabelX = null, LabelY = null };
+					zone = zone with { Id = PictureEdits.NewId("z", taken), Light = null, LabelX = null, LabelY = null };
 					taken.Add(zone.Id);
 				}
 
@@ -452,6 +452,13 @@ public static class LinkedZones
 
 	/// <summary>The height of something as wide as high, in shares of the picture, by its width.</summary>
 	private static double RatioOf(DevicePicture picture) => picture is { Width: > 0, Height: > 0 } ? (double)picture.Width / picture.Height : 1.0;
+
+	/// <summary>A place for a new zone that nothing covers, as large as the least one for a whole control, with its middle as near as there is room.</summary>
+	internal static PictureZone FreeForWhole(DevicePicture picture, double middleX, double middleY)
+	{
+		var (width, height) = (LeastWhole, LeastWhole * RatioOf(picture));
+		return Free(picture, new() { Id = string.Empty, Width = width, Height = height }, middleX - width / 2.0, middleY - height / 2.0, width, height);
+	}
 
 	/// <summary>The zone at the wanted place, or at the nearest one beside it if there it would be outside of the picture or on another zone.</summary>
 	private static PictureZone Free(DevicePicture picture, PictureZone zone, double x, double y, double stepX, double stepY)

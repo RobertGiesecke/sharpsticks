@@ -72,3 +72,40 @@
 .ss .custom-log { max-height: 260px; overflow: auto; border-bottom: 1px solid var(--line); }
 .ss .custom-log-line { display: flex; flex-direction: column; padding: 3px 12px; overflow-wrap: anywhere; white-space: pre-wrap; }
 .ss .custom-retry { margin: 8px 12px; align-self: flex-start; }
+/* An output that shows a value, such as a light, and the rules that say what it shows when. */
+/* A round light, so that it isn't taken for the mark of a button that is pressed. The ring keeps a dark color visible in a dark window. */
+.ss .shown-light { width: 14px; height: 14px; flex: none; border-radius: 50%; border: 1px solid var(--rest-line); background: transparent; justify-self: center; }
+.ss .row.on .shown-light { border-color: var(--dim); }
+.ss .shown-light.lit, .ss .row.on .shown-light.lit { border-color: var(--tx); background: var(--dim); }
+.ss .shown-value { min-width: 0; max-width: 100%; justify-self: center; font-weight: 600; }
+.ss .rules > #rules-off { margin: 0; padding: 0 0 0 20px; }
+.ss .swatch { width: 18px; height: 18px; flex: none; padding: 0; border: 1px solid var(--rest-line); border-radius: 3px; box-sizing: border-box; }
+/* A value whose code has no color for it. */
+.ss .swatch.none { background: linear-gradient(to top right, transparent 46%, var(--dim) 46%, var(--dim) 54%, transparent 54%); }
+/* "Hold to test" of an output: in line with the other buttons of its details. */
+.ss #value-output .hold-test { padding: 4px 0 8px; }
+.ss #output-test-state { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.ss .swatch-pick { display: flex; align-items: center; gap: 6px; width: 100%; min-width: 0; padding: 0 6px 0 3px; text-align: left; }
+.ss .swatch-pick .nm { min-width: 0; }
+.ss .swatch-pick.missing { color: var(--bad); border-color: var(--bad); }
+.ss .palette { display: flex; flex-direction: column; gap: 6px; padding: 6px 0 2px; }
+.ss .palette-colors { display: grid; grid-template-columns: repeat(var(--columns), minmax(0, 22px)); gap: 2px; }
+.ss .palette-colors .swatch { width: 100%; height: auto; aspect-ratio: 1; cursor: pointer; }
+.ss .palette-colors .swatch.on { outline: 2px solid var(--tx); outline-offset: 0; z-index: 1; }
+.ss .parts { display: grid; grid-template-columns: repeat(auto-fit, minmax(84px, 1fr)); gap: 6px; min-width: 0; }
+.ss .part { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.ss .rules { display: flex; flex-direction: column; gap: 2px; }
+.ss .rules-title { display: flex; align-items: center; justify-content: space-between; min-height: 22px; }
+.ss .rule { display: grid; grid-template-columns: 14px minmax(0, 1fr) 14px minmax(0, 1fr) 12px 16px; gap: 3px 6px; align-items: center; min-height: 28px; user-select: none; }
+.ss .rule > .mod-grip { padding: 0; display: flex; align-items: center; color: var(--dim); cursor: grab; touch-action: none; }
+.ss .rule > .rule-when { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
+.ss .rule > .rule-when.missing { color: var(--bad); border-color: var(--bad); }
+.ss .rule > .rule-value { grid-column: 4; min-width: 0; }
+.ss .rule > .live-dot { grid-column: 5; }
+.ss .rule > .rule-remove { grid-column: 6; padding: 0; }
+.ss .rule > .rule-problem { grid-column: 2 / -1; margin: 0; }
+/* An open palette needs the whole width, so it goes below its rule. */
+.ss .rule > .rule-value:has(> .palette) { display: contents; }
+.ss .rule > .rule-value > .palette { grid-column: 2 / -1; order: 1; }
+.ss .rule:has(.palette) > .rule-problem { order: 2; }
+.ss .rule.rule-else > .d { grid-column: 2 / 5; }

@@ -31,6 +31,7 @@ public static class FactoryExtensions
 			Name = options.Name,
 			Routes = options.Routes,
 			Layers = options.Layers,
+			Outputs = options.Outputs,
 			ReadBack = options.ReadBack,
 			MainLayer = options.MainLayer,
 			CustomTypes = options.CustomTypes as CustomKinds,

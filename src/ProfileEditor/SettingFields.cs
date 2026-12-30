@@ -307,6 +307,10 @@ public static class SettingFields
 		Add<CustomModifierDto>(nameof(CustomModifierDto.Type), new ItemField<CustomModifierDto>("Type", static (_, custom) => CustomText.Name(custom.Type)));
 		Add<CustomModifierDto>(nameof(CustomModifierDto.Package), _Package);
 
+		Add<ValueOutputDto>(nameof(ValueOutputDto.Name), _Name);
+		Add<ValueOutputDto>(nameof(ValueOutputDto.Type), new ItemField<ValueOutputDto>("Type", static (_, output) => CustomText.Name(output.Type)));
+		Add<ValueOutputDto>(nameof(ValueOutputDto.Package), _Package);
+
 		Add<ComputedSourceDto>(nameof(ComputedSourceDto.Name), _Name);
 		Add<ComputedSourceDto>(nameof(ComputedSourceDto.Type), new ItemField<ComputedSourceDto>("Type", static (_, source) => CustomText.Name(source.Type)));
 		Add<ComputedSourceDto>(nameof(ComputedSourceDto.Package), _Package);
@@ -414,6 +418,8 @@ public static class SettingFields
 				ImmutableArray<ZoneDto> zones => Of(zones, static zone => zone.Id),
 				ImmutableArray<LayerDto> layers => Of(layers, static layer => layer.Id),
 				ImmutableArray<LayerControlDto> controls => Of(controls, static control => control.Id),
+				ImmutableArray<ValueOutputDto> outputs => Of(outputs, static output => output.Id),
+				ImmutableArray<OutputRuleDto> rules => Of(rules, static rule => rule.Id),
 				ImmutableArray<PackageDto> packages => Of(packages, static package => package.Id),
 				// These have no ids, only places.
 				ImmutableArray<ModifierDto> modifiers => int.TryParse(part, NumberStyles.None, CultureInfo.InvariantCulture, out var index) ? modifiers.OrEmpty().ElementAtOrDefault(index) : null,
