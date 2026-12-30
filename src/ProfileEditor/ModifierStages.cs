@@ -10,6 +10,15 @@ namespace SharpSticks.ProfileEditor;
 public sealed record StageInputs(Func<AxisSourceDto, double> Raw, Func<ButtonSourceDto, bool> IsHeld)
 {
 	public static readonly StageInputs AtRest = new(static _ => 0.0, static _ => false);
+
+	/// <summary>Presses the buttons of a simulator with stand-ins, and lets go of all others.</summary>
+	public void Hold(AxisSimulator simulator)
+	{
+		foreach (var source in simulator.ButtonSources)
+		{
+			simulator.SetButton(source, source is SimulatedButton button && IsHeld(button.Source));
+		}
+	}
 }
 
 /// <summary>Which parts of the modifiers of a route the details show, and where the page pretends its controls are.</summary>
@@ -103,11 +112,7 @@ public static class StageMath
 		AxisSimulator Open()
 		{
 			var opened = simulation.Open(inputs.Raw);
-			foreach (var source in opened.ButtonSources)
-			{
-				opened.SetButton(source, source is SimulatedButton button && inputs.IsHeld(button.Source));
-			}
-
+			inputs.Hold(opened);
 			return opened;
 		}
 
@@ -163,6 +168,7 @@ public static class StageMath
 			{
 				SwitchAxes = lever is null ? [] : [SimulatedLever.Instance],
 				SwitchThreshold = fine.SwitchThreshold ?? usual.SwitchThreshold,
+				Overflow = fine.Overflow ?? usual.Overflow,
 				FineDeadzone = fine.FineDeadzone ?? usual.FineDeadzone,
 				Hysteresis = fine.Hysteresis ?? usual.Hysteresis,
 			}).GetRoutes().OfType<AxisRoute>().ToArray();
@@ -235,6 +241,7 @@ public static class ModifierStages
 		BlendedCurveDto blend => blend.Name ?? "Own blend",
 		WhenPressedDto pressed => pressed.Name ?? $"Only while {Buttons(pressed, text)}",
 		AxisValueDto other => other.Name ?? $"Value of {text.Source(other.Source).Name}",
+		ModifierChainDto => RouteModifier.Shape(document, modifier),
 		CustomModifierDto custom => custom.Name ?? CustomText.Name(custom.Type),
 		IUnsupportedDto unsupported => unsupported.Description,
 		_ => "Modifier",
@@ -242,6 +249,29 @@ public static class ModifierStages
 
 	public static string Buttons(WhenPressedDto pressed, RouteText text) =>
 		pressed.Buttons.OrEmpty() is { Length: > 0 } buttons ? string.Join(" or ", buttons.Select(button => text.Source(button).Name)) : "a button";
+
+	/// <summary>The names of the levers of a blend or of a fine axis.</summary>
+	public static string LeverNames(ImmutableArray<ModifierDto> levers, RouteText text) =>
+		levers.IsEmpty ? "Lever" : string.Join(" / ", levers.Select(lever => lever is AxisValueDto axis ? text.Source(axis.Source).Name : "Lever"));
+
+	/// <summary>The blends in a modifier, from the outside in, also the shared ones.</summary>
+	public static IEnumerable<BlendedCurveDto> Blends(ProfileDocument document, ModifierDto? modifier, int depth = 0)
+	{
+		// A shared one can lead to itself. The list of problems says so.
+		if (depth > 6)
+		{
+			return [];
+		}
+
+		return Resolve(document, modifier).Modifier switch
+		{
+			BlendedCurveDto blend => [blend, ..Blends(document, blend.Normal, depth + 1), ..Blends(document, blend.Precision, depth + 1)],
+			WhenPressedDto pressed => [..Blends(document, pressed.Pressed, depth + 1), ..Blends(document, pressed.NotPressed, depth + 1)],
+			AxisValueDto other => Blends(document, other.Modifier, depth + 1),
+			ModifierChainDto chain => [..chain.Steps.OrEmpty().SelectMany(step => Blends(document, step, depth + 1))],
+			_ => [],
+		};
+	}
 
 	/// <summary>The modifier of a route in one of its places, see <see cref="ModifierSlots"/>.</summary>
 	public static ModifierDto? Get(RouteDto route, string slot) => (route, slot) switch

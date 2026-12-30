@@ -130,9 +130,9 @@ internal sealed partial class ProfileStore
 		{
 			lock (_Gate)
 			{
-				if (File.Exists(path))
+				if (SafeRead.TextOrNull(path) is { } text)
 				{
-					if (IsReadableLibrary(SafeRead.Text(path)))
+					if (IsReadableLibrary(text))
 					{
 						return false;
 					}
@@ -158,7 +158,7 @@ internal sealed partial class ProfileStore
 		{
 			lock (_Gate)
 			{
-				if (!File.Exists(LibraryPath) || SafeRead.Text(LibraryPath) != json || kept is not null && !File.Exists(AsidePath(kept)))
+				if (SafeRead.TextOrNull(LibraryPath) != json || kept is not null && !File.Exists(AsidePath(kept)))
 				{
 					return false;
 				}
@@ -171,7 +171,7 @@ internal sealed partial class ProfileStore
 				else
 				{
 					var text = SafeRead.Text(AsidePath(kept));
-					File.Move(AsidePath(kept), LibraryPath, overwrite: true);
+					FileReplacements.Move(AsidePath(kept), LibraryPath);
 					NoteLibrary(IsDeviceText(text) ? text : null);
 				}
 

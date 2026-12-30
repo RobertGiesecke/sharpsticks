@@ -95,16 +95,21 @@ public static class SearchItems
 
 		foreach (var route in document.Routes.OrEmpty())
 		{
+			// Each of these is made once: a profile can have hundreds of routes, and the search shows nothing before it has them all.
+			var line = text.Line(route);
+			var outputs = text.Outputs(route, line);
+			var name = RouteText.Name(line, outputs);
+
 			// The input is in the name of a macro already.
 			var mode = ModeTree.Name(layers, route.Layer);
-			var input = text.Line(route).Input.Full;
-			items.Add(new(SearchGroup.Routes, text.Name(route), route is MacroRouteDto ? $"macro, {mode}" : $"from {input}, {mode}")
+			var input = line.Input.Full;
+			items.Add(new(SearchGroup.Routes, name, route is MacroRouteDto ? $"macro, {mode}" : $"from {input}, {mode}")
 			{
 				Also = input,
-				Tip = text.Also(route) is null ? null : text.WithAll(text.Name(route), route),
+				Tip = RouteText.Also(outputs) is { } also ? RouteText.WithAll(name, also) : null,
 				AlsoIn = route is MacroRouteDto ? SearchGroup.Macros : null,
 				Place = here with { Mode = route.Layer, Route = route.Id },
-				Of = Endpoint.Join([..text.Line(route).Input.Links, ..text.Outputs(route).SelectMany(static end => end.Links)], ", "),
+				Of = Endpoint.Join([..line.Input.Links, ..outputs.SelectMany(static end => end.Links)], ", "),
 			});
 		}
 
@@ -308,6 +313,7 @@ public static class SearchItems
 		BlendedCurveDto => "blended",
 		WhenPressedDto => "only while a button is held",
 		AxisValueDto => "value of another axis",
+		ModifierChainDto chain => chain.Steps.OrEmpty().Length is var count && count == 1 ? "1 step" : string.Create(CultureInfo.InvariantCulture, $"{count} steps"),
 		CustomModifierDto custom => $"custom, {custom.Type}",
 		_ => string.Empty,
 	};

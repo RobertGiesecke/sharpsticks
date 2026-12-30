@@ -60,7 +60,10 @@ internal sealed class HostSettingsFile(string path)
 	public event Action? Changed;
 
 	/// <summary>What is set now. The defaults if the file can't be read, which nobody has to be bothered with.</summary>
-	public HostSettings Current
+	public HostSettings Current => CurrentOrNull ?? HostSettings.Default;
+
+	/// <summary>Null if the file can't be read. Whoever deletes what is beyond a limit must not go by the defaults then.</summary>
+	public HostSettings? CurrentOrNull
 	{
 		get
 		{
@@ -72,7 +75,7 @@ internal sealed class HostSettingsFile(string path)
 				}
 				catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException)
 				{
-					return HostSettings.Default;
+					return null;
 				}
 			}
 		}
@@ -96,18 +99,18 @@ internal sealed class HostSettingsFile(string path)
 
 	private HostSettings Read()
 	{
-		if (!File.Exists(path))
-		{
-			return HostSettings.Default;
-		}
-
 		var writtenAt = File.GetLastWriteTimeUtc(path);
 		if (_Known is { } known && known.WrittenAt == writtenAt)
 		{
 			return known.Settings;
 		}
 
-		var settings = (JsonSerializer.Deserialize(SafeRead.Text(path), HostSettingsJsonContext.Default.HostSettings) ?? HostSettings.Default).Checked();
+		if (SafeRead.TextOrNull(path) is not { } text)
+		{
+			return HostSettings.Default;
+		}
+
+		var settings = (JsonSerializer.Deserialize(text, HostSettingsJsonContext.Default.HostSettings) ?? HostSettings.Default).Checked();
 		_Known = (writtenAt, settings);
 		return settings;
 	}

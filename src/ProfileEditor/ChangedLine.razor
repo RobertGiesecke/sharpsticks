@@ -1,0 +1,17 @@
+@* One setting that is another now: "Name: Before After", with the old value struck out. *@
+@if (Setting.IsAdded is { } isAdded)
+{
+	<div class="d small ver-line-own"><span class="m @(isAdded ? "ver-added" : "bad")">@(isAdded ? "+" : "−")</span> @Setting.Name</div>
+}
+else if (Setting is { Before: null, After: "" })
+{
+	<div class="d small">@Setting.Name</div>
+}
+else
+{
+	<div class="d small">@Setting.Name: @(Setting.Same.Start ? "… " : null)@if (Setting.Before is not null) {<s>@Setting.Before</s>@(" ")}<span class="ver-new">@Setting.After</span>@(Setting.Same.End ? " …" : null)@if (Setting.Here is { } here) {@(" ")<span class="ver-here">here @here</span>}</div>
+}
+
+@code {
+	[Parameter, EditorRequired] public ChangedSetting Setting { get; set; } = null!;
+}

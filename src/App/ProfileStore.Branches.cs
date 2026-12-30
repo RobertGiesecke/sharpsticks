@@ -313,8 +313,8 @@ internal sealed partial class ProfileStore
 	// Under the gate, as all below.
 	private BranchList ReadBranches(string profileId)
 	{
-		var path = BranchesPath(profileId);
-		return File.Exists(path) ? BranchList.Parse(File.ReadAllText(path)) : BranchList.Default;
+		// Not taken for empty while the command "editor" beside the app replaces it.
+		return SafeRead.TextOrNull(BranchesPath(profileId)) is { } text ? BranchList.Parse(text) : BranchList.Default;
 	}
 
 	private void WriteBranches(string profileId, BranchList list)
@@ -357,8 +357,22 @@ internal sealed partial class ProfileStore
 		// With the versions go the pictures that only they have named. It looks at all profiles, so not each time.
 		Pictures?.CleanUpSoon();
 		var names = Names(profileId);
-		var list = ReadBranches(profileId);
-		var limits = Settings.Current;
+		BranchList list;
+		try
+		{
+			list = ReadBranches(profileId);
+		}
+		catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+		{
+			// What the versions are thinned out for is done already, and the next time is early enough.
+			return;
+		}
+
+		if (Settings.CurrentOrNull is not { } limits)
+		{
+			return;
+		}
+
 		var gone = list.Superfluous(names, limits.KeptApplied, limits.KeptAutomatic, DateTimeOffset.UtcNow);
 		if (gone.Count == 0)
 		{

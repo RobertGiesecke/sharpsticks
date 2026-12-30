@@ -1,11 +1,16 @@
+using System.Runtime.CompilerServices;
+
 namespace SharpSticks.Config;
 
 public sealed record BlendedAxisCurve :
 	IAxisModifier,
-	IMergeableObject<BlendedAxisCurve>
+	IMergeableObject<BlendedAxisCurve>,
+	IComposedAxisModifier
 {
 	public required IAxisModifier NormalCurve { get; init; }
 	public required IAxisModifier PrecisionCurve { get; init; }
+
+	ImmutableArray<IAxisModifier?> IComposedAxisModifier.InnerModifiers => [NormalCurve, PrecisionCurve];
 
 	/// <summary>
 	/// Produces the blend factor each frame; the result is clamped to [0, 1]
@@ -98,11 +103,17 @@ public sealed record BlendedAxisCurve :
 	public IRuntimeAxisModifier CreateModifierRuntimeContext<TInputDevice>(IRuntimeContext<TInputDevice> context)
 		where TInputDevice : JoystickDevice
 	{
-		var modifier = Stateful && (OffsetDecayTime > TimeSpan.Zero || LeverSmoothingTimeConstant > TimeSpan.Zero)
+		var inner = new RuntimeParts(
+			BlendFactorCurve?.CreateModifierRuntimeContext(context),
+			NormalCurve.CreateModifierRuntimeContext(context),
+			PrecisionCurve.CreateModifierRuntimeContext(context),
+			[..ModifierAxes.Select(axis => axis.CreateModifierRuntimeContext(context))]);
+		var modifier = Stateful && (OffsetDecayTime > TimeSpan.Zero || LeverSmoothingTimeConstant > TimeSpan.Zero) || inner.IsContinuous
 			// Decay and lever smoothing both move the output on a steady input, so
-			// the runtime must keep ticking through input gaps to converge.
-			? new ContinuousRuntimeModifier<TInputDevice>(this, context)
-			: new RuntimeModifier<TInputDevice>(this, context);
+			// the runtime must keep ticking through input gaps to converge. So does
+			// a curve or a lever that moves by itself.
+			? new ContinuousRuntimeModifier<TInputDevice>(this, context, inner)
+			: new RuntimeModifier<TInputDevice>(this, context, inner);
 		if (Id is { } id)
 		{
 			// Each route keeps what its blend holds, so each has a modifier of its own.
@@ -124,13 +135,21 @@ public sealed record BlendedAxisCurve :
 		PrecisionCurve.FillDevices(deviceIds);
 	}
 
+	/// <summary>What the blend is made of, built before it.</summary>
+	private readonly record struct RuntimeParts(
+		IRuntimeAxisModifier? BlendFactorCurve, IRuntimeAxisModifier NormalCurve, IRuntimeAxisModifier PrecisionCurve, ImmutableArray<IRuntimeAxisModifier> ModifierAxes)
+	{
+		public bool IsContinuous => BlendFactorCurve is IContinuousRuntimeModifier || NormalCurve is IContinuousRuntimeModifier
+			|| PrecisionCurve is IContinuousRuntimeModifier || ModifierAxes.Any(static axis => axis is IContinuousRuntimeModifier);
+	}
+
 	private sealed record ContinuousRuntimeModifier<TInputDevice> :
 		RuntimeModifier<TInputDevice>,
 		IContinuousRuntimeModifier
 		where TInputDevice : JoystickDevice
 	{
-		public ContinuousRuntimeModifier(BlendedAxisCurve source, IRuntimeContext<TInputDevice> runtimeContext)
-			: base(source, runtimeContext)
+		public ContinuousRuntimeModifier(BlendedAxisCurve source, IRuntimeContext<TInputDevice> runtimeContext, in RuntimeParts parts)
+			: base(source, runtimeContext, parts)
 		{
 		}
 	}
@@ -140,6 +159,7 @@ public sealed record BlendedAxisCurve :
 		IRuntimeAxisModifier,
 		ISuspendableRuntimeModifier,
 		IBlendingRuntimeModifier,
+		IHandsOverState,
 		ITunableModifier
 		where TInputDevice : JoystickDevice
 	{
@@ -150,6 +170,7 @@ public sealed record BlendedAxisCurve :
 			public bool HasState;
 			public double Offset;
 			public double LastFactorT;
+			// Not a number: made by other settings, so it is worked out from LastFactorT when it is needed.
 			public double LastBlend;
 			public long LastTimestamp;
 			public double SmoothedFactorT;
@@ -167,22 +188,16 @@ public sealed record BlendedAxisCurve :
 		private readonly IRuntimeAxisModifier? _BlendFactorCurve;
 		private long _SkippedTicks;
 
-		public RuntimeModifier(BlendedAxisCurve source, IRuntimeContext<TInputDevice> runtimeContext)
+		public RuntimeModifier(BlendedAxisCurve source, IRuntimeContext<TInputDevice> runtimeContext, in RuntimeParts parts)
 		{
 			_Source = source;
 			_TimeSource = runtimeContext.TimeSource;
 			_DecaySeconds = source.OffsetDecayTime.TotalSeconds;
 			_SmoothingSeconds = source.LeverSmoothingTimeConstant.TotalSeconds;
-			_BlendFactorCurve = source.BlendFactorCurve?.CreateModifierRuntimeContext(runtimeContext);
-			_NormalCurve = _Source.NormalCurve.CreateModifierRuntimeContext(runtimeContext);
-			_PrecisionCurve = _Source.PrecisionCurve.CreateModifierRuntimeContext(runtimeContext);
-			using var modifiers = new PooledList<IRuntimeAxisModifier>(source.ModifierAxes.Length);
-			foreach (var axisModifier in source.ModifierAxes)
-			{
-				modifiers.Add(axisModifier.CreateModifierRuntimeContext(runtimeContext));
-			}
-
-			_ModifierAxisModifiers = [..modifiers.Span];
+			_BlendFactorCurve = parts.BlendFactorCurve;
+			_NormalCurve = parts.NormalCurve;
+			_PrecisionCurve = parts.PrecisionCurve;
+			_ModifierAxisModifiers = parts.ModifierAxes;
 		}
 
 		public double? Blend => State.AppliedBlend;
@@ -217,6 +232,47 @@ public sealed record BlendedAxisCurve :
 			_Source = source;
 			_DecaySeconds = source.OffsetDecayTime.TotalSeconds;
 			_SmoothingSeconds = source.LeverSmoothingTimeConstant.TotalSeconds;
+		}
+
+		public void TakeStateOf(IRuntimeAxisModifier previous)
+		{
+			if (previous is not RuntimeModifier<TInputDevice> other)
+			{
+				return;
+			}
+
+			ref var state = ref ChangeableState;
+			state = other.State;
+			// Each of them has skipped other times.
+			state.LastTimestamp += other._SkippedTicks - _SkippedTicks;
+			state.LastBlend = double.NaN;
+			if (!_Source.Stateful)
+			{
+				state.HasState = false;
+				state.Offset = 0.0;
+			}
+			else if (!other._Source.Stateful)
+			{
+				// The lever may be pulled already. It would count as pulled just now, and hold the normal curve.
+				state.HasState = state.HasSmoothedFactorT && state.SmoothedFactorT > _Source.RestThreshold;
+				state.Offset = 0.0;
+				state.LastFactorT = state.SmoothedFactorT;
+			}
+			else if (state.HasState)
+			{
+				// No more than the new top-end fade leaves at this factor. What the old one took doesn't come back.
+				var before = other.OffsetScale(state.LastFactorT);
+				var after = OffsetScale(state.LastFactorT);
+				if (after < before)
+				{
+					state.Offset *= after / before;
+				}
+			}
+
+			ModifierHandover.TakeState(_NormalCurve, other._NormalCurve);
+			ModifierHandover.TakeState(_PrecisionCurve, other._PrecisionCurve);
+			ModifierHandover.TakeState(_BlendFactorCurve, other._BlendFactorCurve);
+			ModifierHandover.TakeStates(_ModifierAxisModifiers, other._ModifierAxisModifiers);
 		}
 
 		public void SkipInactiveTime(long elapsedTicks)
@@ -270,10 +326,7 @@ public sealed record BlendedAxisCurve :
 
 			// The shaped factor only drives the blend; rest, fades and thresholds
 			// keep reading the (smoothed) lever directly.
-			var shaped = _BlendFactorCurve is { } shaping
-				? Math.Clamp(shaping.Apply(factorT, frame, mode), 0.0, 1.0)
-				: factorT;
-			var blend = _Source.FactorLow + (_Source.FactorHigh - _Source.FactorLow) * shaped;
+			var blend = BlendAt(factorT, frame, mode);
 
 			var normal = _NormalCurve.Apply(input, frame, mode);
 			var precision = _PrecisionCurve.Apply(input, frame, mode);
@@ -319,7 +372,8 @@ public sealed record BlendedAxisCurve :
 					// Pulling further would sink the mixed output toward center at a
 					// steady input; the offset absorbs that, so the output stays put
 					// and only input changes move it, through the current mix.
-					state.Offset += Mix(normal, precision, state.LastBlend) - blended;
+					var lastBlend = double.IsNaN(state.LastBlend) ? LastBlendAnew(state.LastFactorT, frame) : state.LastBlend;
+					state.Offset += Mix(normal, precision, lastBlend) - blended;
 
 					// Approaching full engagement fades the offset out between
 					// OffsetFadeStart and OffsetFadeEnd, so fully engaged the output
@@ -373,6 +427,19 @@ public sealed record BlendedAxisCurve :
 			// to "unwind" before the output moves again.
 			state.Offset = Math.Clamp(state.Offset, -1.0 - blended, 1.0 - blended);
 			return blended + state.Offset;
+		}
+
+		// Once after a handover, so it stays out of the way of every other frame.
+		[MethodImpl(MethodImplOptions.NoInlining)]
+		private double LastBlendAnew(double lastFactorT, InputFrame frame) => BlendAt(lastFactorT, frame, ApplyMode.Peek);
+
+		[MethodImpl(MethodImplOptions.AggressiveInlining)]
+		private double BlendAt(double factorT, InputFrame frame, ApplyMode mode)
+		{
+			var shaped = _BlendFactorCurve is { } shaping
+				? Math.Clamp(shaping.Apply(factorT, frame, mode), 0.0, 1.0)
+				: factorT;
+			return _Source.FactorLow + (_Source.FactorHigh - _Source.FactorLow) * shaped;
 		}
 
 		private static double Mix(double normal, double precision, double blend) =>

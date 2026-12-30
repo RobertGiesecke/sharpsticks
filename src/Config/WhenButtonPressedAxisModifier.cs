@@ -1,4 +1,4 @@
-﻿namespace SharpSticks.Config;
+namespace SharpSticks.Config;
 
 public enum WhenButtonPressedStateful
 {
@@ -10,11 +10,14 @@ public enum WhenButtonPressedStateful
 
 public sealed record WhenButtonPressedAxisModifier :
 	IAxisModifier,
-	IMergeableObject<WhenButtonPressedAxisModifier>
+	IMergeableObject<WhenButtonPressedAxisModifier>,
+	IComposedAxisModifier
 {
 	public required ImmutableArray<IButtonSource> Buttons { get; init; }
 	public IAxisModifier? WhenPressed { get; init; }
 	public IAxisModifier? WhenNotPressed { get; init; }
+
+	ImmutableArray<IAxisModifier?> IComposedAxisModifier.InnerModifiers => [WhenPressed, WhenNotPressed];
 
 	// Controls which branch(es) integrate input deltas so toggling the
 	// modifier buttons doesn't make the output jump. The output is held
@@ -22,11 +25,23 @@ public sealed record WhenButtonPressedAxisModifier :
 	// stateful branch drops the latched state.
 	public WhenButtonPressedStateful Stateful { get; init; } = WhenButtonPressedStateful.None;
 
-	private sealed record RuntimeModifier<TInputDevice> :
+	// A branch goes on moving while the input stands still, so the runtime must keep ticking.
+	private sealed record ContinuousRuntimeModifier<TInputDevice> : RuntimeModifier<TInputDevice>, IContinuousRuntimeModifier
+		where TInputDevice : JoystickDevice
+	{
+		public ContinuousRuntimeModifier(
+			IRuntimeContext<TInputDevice> context, WhenButtonPressedAxisModifier source, IRuntimeAxisModifier? whenPressed, IRuntimeAxisModifier? whenNotPressed)
+			: base(context, source, whenPressed, whenNotPressed)
+		{
+		}
+	}
+
+	private record RuntimeModifier<TInputDevice> :
 		StatefulRuntimeInputModifier<double, RuntimeModifier<TInputDevice>.BranchState>,
 		IRuntimeAxisModifier,
 		ISuspendableRuntimeModifier,
-		IBlendingRuntimeModifier
+		IBlendingRuntimeModifier,
+		IHandsOverState
 		where TInputDevice : JoystickDevice
 	{
 		internal struct BranchState
@@ -43,15 +58,31 @@ public sealed record WhenButtonPressedAxisModifier :
 		private readonly ImmutableArray<ButtonSourceSlot> _Buttons;
 		private readonly WhenButtonPressedStateful _Stateful;
 
-		public RuntimeModifier(IRuntimeContext<TInputDevice> context, WhenButtonPressedAxisModifier source)
+		public RuntimeModifier(
+			IRuntimeContext<TInputDevice> context, WhenButtonPressedAxisModifier source, IRuntimeAxisModifier? whenPressed, IRuntimeAxisModifier? whenNotPressed)
 		{
-			_WhenPressed = source.WhenPressed?.CreateModifierRuntimeContext(context);
-			_WhenNotPressed = source.WhenNotPressed?.CreateModifierRuntimeContext(context);
+			_WhenPressed = whenPressed;
+			_WhenNotPressed = whenNotPressed;
 			_Stateful = source.Stateful;
 			_Buttons = [..source.Buttons.Select(context.RegisterButtonSource)];
 		}
 
 		public double? Blend => (State.LastActive as IBlendingRuntimeModifier)?.Blend;
+
+		public void TakeStateOf(IRuntimeAxisModifier previous)
+		{
+			if (previous is not RuntimeModifier<TInputDevice> other)
+			{
+				return;
+			}
+
+			ref var state = ref ChangeableState;
+			state = other.State;
+			// The branch of this one, not the one that belongs to the old runtime.
+			state.LastActive = state.LastActive is { } active && ReferenceEquals(active, other._WhenPressed) ? _WhenPressed : _WhenNotPressed;
+			ModifierHandover.TakeState(_WhenPressed, other._WhenPressed);
+			ModifierHandover.TakeState(_WhenNotPressed, other._WhenNotPressed);
+		}
 
 		public void SkipInactiveTime(long elapsedTicks)
 		{
@@ -137,8 +168,14 @@ public sealed record WhenButtonPressedAxisModifier :
 	}
 
 	public IRuntimeAxisModifier CreateModifierRuntimeContext<TInputDevice>(IRuntimeContext<TInputDevice> context)
-		where TInputDevice : JoystickDevice =>
-		new RuntimeModifier<TInputDevice>(context, this);
+		where TInputDevice : JoystickDevice
+	{
+		var whenPressed = WhenPressed?.CreateModifierRuntimeContext(context);
+		var whenNotPressed = WhenNotPressed?.CreateModifierRuntimeContext(context);
+		return whenPressed is IContinuousRuntimeModifier || whenNotPressed is IContinuousRuntimeModifier
+			? new ContinuousRuntimeModifier<TInputDevice>(context, this, whenPressed, whenNotPressed)
+			: new RuntimeModifier<TInputDevice>(context, this, whenPressed, whenNotPressed);
+	}
 
 	public void FillDevices(ICollection<int> deviceIds)
 	{

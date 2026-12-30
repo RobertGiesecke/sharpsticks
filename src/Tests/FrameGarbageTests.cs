@@ -192,8 +192,44 @@ public sealed class FrameGarbageTests : IDisposable
 		Assert.True(_Synthesizer.Calls > 200);
 	}
 
+	/// <summary>Both halves stand still, or only one of them, and what their blend holds fades meanwhile.</summary>
 	[Fact]
-	public void TheFineAxis_OnBothSidesOfItsLever()
+	public void LayerChanges_WithAFineAxis_AndMergedAxes()
+	{
+		var lever = _Stick.BindAxis(Axis.Slider1) with { Mode = AxisMode.Unsigned };
+		var blend = new BlendedAxisCurve
+		{
+			NormalCurve = new AxisCurve(), PrecisionCurve = new AxisCurve { Max = 0.2 }, ModifierAxes = [lever], Stateful = true, OffsetDecayTime = TimeSpan.FromSeconds(1),
+		};
+		var (both, coarse) = (new Layer("both"), new Layer("coarse"));
+		using var runtime = Build([both, coarse],
+			_Stick.BindAxis(Axis.X).RouteWithFineAxis(new()
+			{
+				CoarseAxis = _Output.BindAxis(Axis.X), FineAxis = _Output.BindAxis(Axis.Y), FineAxisScale = 0.5, Modifier = blend, SwitchAxes = [lever],
+			}),
+			_Stick.BindAxis(Axis.X).MergeWith(_Stick.BindAxis(Axis.Y), new() { OutputBinding = _Output.BindAxis(Axis.Rx), First = new() { Modifier = blend }, Second = new() { Modifier = blend } }),
+			_Throttle.BindAxis(Axis.X).RouteTo(_Output.BindAxis(Axis.X)).In(both),
+			_Throttle.BindAxis(Axis.X).RouteTo(_Output.BindAxis(Axis.Y)).In(both),
+			_Throttle.BindAxis(Axis.X).RouteTo(_Output.BindAxis(Axis.Rx)).In(both),
+			_Throttle.BindAxis(Axis.X).RouteTo(_Output.BindAxis(Axis.X)).In(coarse),
+			_Stick.BindButton(1).UseLayer(both), _Stick.BindButton(2).UseLayer(coarse));
+		_Throttle.SetAxisValue(Axis.X, 0.75);
+		var inLayer = 0;
+		AssertNoGarbage(runtime, frame =>
+		{
+			_Stick.SetAxisValue(Axis.X, frame % 7 * 0.1);
+			_Stick.SetAxisValue(Axis.Slider1, frame % 11 * 0.1);
+			_Stick.SetButtonState(1, frame % 12 is >= 2 and < 5);
+			_Stick.SetButtonState(2, frame % 12 is >= 7 and < 10);
+			inLayer += _Output.GetAxisValue(Axis.X) == 0.75 ? 1 : 0;
+		});
+		Assert.True(inLayer > 50);
+	}
+
+	[Theory]
+	[InlineData(FineAxisOverflow.CoarseTakesOver)]
+	[InlineData(FineAxisOverflow.StopAtEnd)]
+	public void TheFineAxis_OnBothSidesOfItsLever(FineAxisOverflow overflow)
 	{
 		ImmutableArray<IAxisModifier> levers = [_Stick.BindAxis(Axis.Slider1) with { Mode = AxisMode.Unsigned }];
 		var blended = new BlendedAxisCurve
@@ -210,6 +246,7 @@ public sealed class FrameGarbageTests : IDisposable
 			FineAxisScale = 0.1,
 			SwitchAxes = levers,
 			SwitchThreshold = 0.9,
+			Overflow = overflow,
 			Modifier = blended,
 		}));
 		var (coarse, fine) = (0, 0);
@@ -221,6 +258,25 @@ public sealed class FrameGarbageTests : IDisposable
 			_Stick.SetAxisValue(Axis.Y, frame % 9 * 0.02);
 		});
 		Assert.True(coarse > 0 && fine > 0);
+	}
+
+	[Fact]
+	public void SeveralModifiersOneAfterTheOther()
+	{
+		var blend = new BlendedAxisCurve
+		{
+			NormalCurve = new AxisCurve { Exponent = 1.8 }, PrecisionCurve = new AxisCurve { Max = 0.2 }.Then(new AxisCurve { Exponent = 1.2 }), Stateful = true,
+			ModifierAxes = [_Stick.BindAxis(Axis.Slider1) with { Mode = AxisMode.Unsigned }], LeverSmoothingTimeConstant = FromTicks(20 * TicksPerMillisecond),
+		};
+		using var runtime = Build(_Stick.BindAxis(Axis.X).RouteTo(_Output.BindAxis(Axis.X), modifier: blend.Then(new AxisCurve { Max = 0.9 }).Then(blend)));
+		var moved = 0;
+		AssertNoGarbage(runtime, frame =>
+		{
+			moved += _Output.GetAxisValue(Axis.X) != 0 ? 1 : 0;
+			_Stick.SetAxisValue(Axis.Slider1, frame % 40 / 40.0);
+			_Stick.SetAxisValue(Axis.X, frame % 9 * 0.1);
+		});
+		Assert.True(moved > 0);
 	}
 
 	[Fact]

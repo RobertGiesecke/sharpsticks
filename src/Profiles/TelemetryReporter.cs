@@ -34,6 +34,10 @@ public sealed class TelemetryReporter : IDisposable
 	private sealed class WatchedPart
 	{
 		public required int Number { get; init; }
+
+		/// <summary>Which of the modifiers of the route that apply one after the other. Null for an output.</summary>
+		public int? Step { get; init; }
+
 		public RouteSample Sent;
 	}
 
@@ -247,7 +251,7 @@ public sealed class TelemetryReporter : IDisposable
 		[
 			..watch.Routes.Where(_Routes.ContainsKey).Select(id => new WatchedRoute
 			{
-				Live = new(id, IsMacro(id), [.._Routes[id].Parts.Select(static part => part.Target)]),
+				Live = new(id, IsMacro(id), [.._Routes[id].Parts.Select(static part => part.Target), ..Enumerable.Range(0, StepsOf(id)).Select(LiveSteps.Name)]),
 				Numbers = _Routes[id].Numbers,
 				IsMacro = IsMacro(id),
 				Parts =
@@ -255,6 +259,10 @@ public sealed class TelemetryReporter : IDisposable
 					.._Routes[id].Parts.Select(static part => new WatchedPart
 					{
 						Number = part.Number,
+					}),
+					..Enumerable.Range(0, StepsOf(id)).Select(step => new WatchedPart
+					{
+						Number = _Routes[id].Numbers[0], Step = step,
 					}),
 				],
 			}),
@@ -290,6 +298,9 @@ public sealed class TelemetryReporter : IDisposable
 			.._Watched.SelectMany(static route => route.Numbers.Concat(route.Parts.Select(static part => part.Number))),
 		], _WatchesControls);
 	}
+
+	/// <summary>How many modifiers it has that apply one after the other. 0 for a single one.</summary>
+	private int StepsOf(string route) => _Frame.StepsOf(_Routes[route].Numbers[0]).Length;
 
 	private bool IsMacro(string route) => _Runtime.Routes[_Routes[route].Numbers[0]].Kind == RuntimeRouteKind.Macro;
 
@@ -375,7 +386,7 @@ public sealed class TelemetryReporter : IDisposable
 
 			foreach (var part in route.Parts)
 			{
-				var value = Rounded(_Frame.Samples[part.Number]);
+				var value = Rounded(part.Step is { } step ? StepOf(route, step) : _Frame.Samples[part.Number]);
 				isOther |= part.Sent != value;
 				part.Sent = value;
 			}
@@ -396,6 +407,20 @@ public sealed class TelemetryReporter : IDisposable
 
 		_IsFull &= !hasChanges;
 		return hasChanges;
+	}
+
+	/// <summary>Both halves of a fine axis have the same steps, and only those of one that works are from this frame.</summary>
+	private RouteSample StepOf(WatchedRoute route, int step)
+	{
+		foreach (var part in route.Parts)
+		{
+			if (_Frame.Samples[part.Number] is { Active: true, Scaled: not null })
+			{
+				return LiveSteps.ToPart(_Frame.StepsOf(part.Number)[step], isActive: true);
+			}
+		}
+
+		return default;
 	}
 
 	private void Add(int place, WatchedRoute route)

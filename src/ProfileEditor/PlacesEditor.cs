@@ -211,6 +211,7 @@ public partial class Editor
 			}
 
 			_IsExplicit = _IsArriving = false;
+			SayStep(work, place);
 		}
 
 		var focus = _FocusNext;

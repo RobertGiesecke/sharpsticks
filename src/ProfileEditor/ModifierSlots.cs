@@ -18,6 +18,9 @@ public static class ModifierSlots
 	/// <summary>What a modifier does while its button is pressed, which is not shown first.</summary>
 	public const string Pressed = "pressed";
 
+	/// <summary>One of several modifiers that apply one after the other, by its place from 0.</summary>
+	public static string Step(int index) => string.Create(System.Globalization.CultureInfo.InvariantCulture, $"step{index}");
+
 	/// <summary>The second input of a merged axis.</summary>
 	public const string Second = "second";
 

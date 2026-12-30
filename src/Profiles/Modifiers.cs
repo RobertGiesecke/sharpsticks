@@ -8,6 +8,7 @@ namespace SharpSticks.Profiles;
 [JsonDerivedType(typeof(BlendedCurveDto), "blended")]
 [JsonDerivedType(typeof(WhenPressedDto), "whenPressed")]
 [JsonDerivedType(typeof(AxisValueDto), "axisValue")]
+[JsonDerivedType(typeof(ModifierChainDto), ModifierChainDto.Kind)]
 [JsonDerivedType(typeof(CustomModifierDto), "custom")]
 [JsonDerivedType(typeof(UnsupportedModifierDto), UnsupportedKind.Discriminator)]
 public abstract record ModifierDto
@@ -68,6 +69,26 @@ public sealed record AxisValueDto : ModifierDto
 {
 	public required AxisSourceDto Source { get; init; }
 	public ModifierDto? Modifier { get; init; }
+}
+
+/// <summary>
+/// Several modifiers one after the other: each one gets what the one before it gives. A profile with one has
+/// <see cref="ProfileDocument.ChainFormatVersion"/>.
+/// </summary>
+public sealed record ModifierChainDto : ModifierDto
+{
+	internal const string Kind = "chain";
+
+	/// <summary>In the order in which they apply. One alone is written without the list, see <see cref="Of"/>.</summary>
+	public required ImmutableArray<ModifierDto> Steps { get; init; }
+
+	/// <summary>The modifier for these steps: null for none, a single one as it is, and a list only for several.</summary>
+	public static ModifierDto? Of(ImmutableArray<ModifierDto> steps) => steps.OrEmpty() switch
+	{
+		[] => null,
+		[var only] => only,
+		var several => new ModifierChainDto { Steps = several },
+	};
 }
 
 /// <summary>

@@ -133,6 +133,10 @@ public sealed class AxisSimulatorTests : IDisposable
 			CoarseAxis = Out(0), FineAxis = Out(1), FineAxisScale = 0.05, Modifier = Blend(stateful: true),
 			SwitchAxes = [Lever], SwitchThreshold = 0.9, FineDeadzone = 0.02,
 		}).GetRoutes(),
+		["fine axis behind a lever, where the coarse one takes over"] = () => X.RouteWithFineAxis(new()
+		{
+			CoarseAxis = Out(0), FineAxis = Out(1), FineAxisScale = 0.1, SwitchAxes = [Lever], SwitchThreshold = 0.5, Overflow = FineAxisOverflow.CoarseTakesOver,
+		}).GetRoutes(),
 		["absolute from relative, two axes"] = () => (X with { Mode = AxisMode.Unsigned }).RouteAbsoluteRelative(new()
 		{
 			IncreaseAxis = Out(0), DecreaseAxis = Out(1), TargetVelocityFeedForward = 1.0,

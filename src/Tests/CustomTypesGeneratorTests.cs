@@ -172,6 +172,7 @@ public sealed class CustomTypesGeneratorTests
 	[InlineData("IAxisModifier")]
 	[InlineData("AxisCurve")]
 	[InlineData("AxisBindingWithModifier")]
+	[InlineData("ModifierChain")]
 	[InlineData("SharpSticks.Config.BlendedAxisCurve")]
 	[InlineData("SharpSticks.Config.WhenButtonPressedAxisModifier")]
 	[InlineData("IMacroAction")]

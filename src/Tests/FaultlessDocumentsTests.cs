@@ -67,10 +67,14 @@ public sealed class FaultlessDocumentsTests(ITestOutputHelper log)
 		var refused = new Dictionary<string, int>();
 		var routes = 0;
 		var failures = new List<string>();
-		for (var seed = 0; seed < count; seed++)
+		// Each has only its seed, so several are made at once.
+		foreach (var (seed, random, document, failure) in Enumerable.Range(0, count).AsParallel().AsOrdered().WithDegreeOfParallelism(8).Select(static seed =>
+		         {
+			         var random = new RandomDocument(seed);
+			         var document = random.Make();
+			         return (seed, random, document, WhyNot(document, seed));
+		         }))
 		{
-			var random = new RandomDocument(seed);
-			var document = random.Make();
 			kinds.UnionWith(random.Kinds);
 			routes += document.Routes!.Value.Length;
 			foreach (var (code, times) in random.Refused)
@@ -78,7 +82,7 @@ public sealed class FaultlessDocumentsTests(ITestOutputHelper log)
 				refused[code] = refused.GetValueOrDefault(code) + times;
 			}
 
-			if (WhyNot(document, seed) is { } failure)
+			if (failure is not null)
 			{
 				failures.Add($"Document {seed}: {failure}");
 			}

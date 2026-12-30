@@ -100,10 +100,10 @@
 			<button class="b @(isPrecision ? "on" : null)" id="@($"stage-tab-precision{Key}")" data-action="@(isPrecision ? "" : $"Show the precision side of the blend{of}")" title="What applies when the lever is fully pulled." @onclick="() => Show(View.Precision, true)">Precision</button>
 			<span class="with-links">
 				<PickerButton Id="@($"stage-lever{Key}")" Action="@($"Change the lever of the blend{of}…")" Class="b pick-what" Title="The lever that moves between the two sides. Click to choose another one." Of="levers" Disabled="ReadOnly"
-				              Page="() => PickerBlend.Lever(Work, lever => { Change(lever.Prepare, sharedId, blend with { Factors = [lever.Value] }); return null; })">@(blend.Factors.OrEmpty() is { IsEmpty: false } factors ? string.Join(" / ", factors.Select(factor => factor is AxisValueDto axis ? text.Source(axis.Source).Name : "Lever")) : "Lever")</PickerButton>
+				              Page="() => PickerBlend.Lever(Work, lever => { Change(lever.Prepare, sharedId, blend with { Factors = [lever.Value] }); return null; })">@ModifierStages.LeverNames(blend.Factors.OrEmpty(), text)</PickerButton>
 				<ControlLink End="levers" IsIcon="true"/>
 			</span>
-			<span class="m small" id="@($"stage-share{Key}")" title="How much of the precision side applies where the lever is now.">blend @(double.IsNaN(share) ? "–" : $"{Math.Round(share * 100.0).ToString(CultureInfo.InvariantCulture)}%")</span>
+			<span class="m small" id="@($"stage-share{Key}")" title="How much of the precision side applies where the lever is now.">@* The running profile tells the share of the outermost blend only. *@<LiveShare RouteId="@(Key.Length == 0 ? RouteId : null)" Simulated="share"/></span>
 			<button class="b" id="@($"stage-remove{Key}")" data-action="@($"Remove the blend{of}")" title="Only the normal side stays. Others that share the blend keep it." disabled="@ReadOnly" @onclick="() => Replace(blend.Normal == new CurveDto() ? null : blend.Normal)">Remove blend</button>
 		</div>
 		<div class="blend-inside">

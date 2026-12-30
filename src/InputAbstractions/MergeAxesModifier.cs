@@ -1,7 +1,8 @@
 namespace SharpSticks.InputAbstractions;
 
 internal sealed record MergeAxesModifier : IAxisModifier,
-	IMergeableObject<MergeAxesModifier>
+	IMergeableObject<MergeAxesModifier>,
+	IComposedAxisModifier
 {
 	internal IAxisSource Second { get; private init; }
 	private readonly double _SecondScale;
@@ -9,6 +10,8 @@ internal sealed record MergeAxesModifier : IAxisModifier,
 	internal IAxisModifier? SecondModifier { get; private init; }
 	internal IAxisModifier? FirstModifier { get; private init; }
 	private readonly MergeMode _Mode;
+
+	ImmutableArray<IAxisModifier?> IComposedAxisModifier.InnerModifiers => [FirstModifier, SecondModifier];
 
 	internal double SecondScale => _SecondScale;
 	internal double SecondOffset => _SecondOffset;
@@ -38,35 +41,73 @@ internal sealed record MergeAxesModifier : IAxisModifier,
 	}
 
 	public IRuntimeAxisModifier CreateModifierRuntimeContext<TInputDevice>(IRuntimeContext<TInputDevice> context)
-		where TInputDevice : JoystickDevice =>
-		new RuntimeModifier(
-			context.RegisterAxisSource(Second),
-			_SecondScale,
-			_SecondOffset,
-			SecondModifier?.CreateModifierRuntimeContext(context),
-			FirstModifier?.CreateModifierRuntimeContext(context),
-			_Mode);
+		where TInputDevice : JoystickDevice
+	{
+		var slot = context.RegisterAxisSource(Second);
+		var second = SecondModifier?.CreateModifierRuntimeContext(context);
+		var first = FirstModifier?.CreateModifierRuntimeContext(context);
+		return first is IContinuousRuntimeModifier || second is IContinuousRuntimeModifier
+			? new ContinuousRuntimeModifier(Second, slot, _SecondScale, _SecondOffset, second, first, _Mode)
+			: new RuntimeModifier(Second, slot, _SecondScale, _SecondOffset, second, first, _Mode);
+	}
 
-	private sealed class RuntimeModifier(
+	// One of the two goes on moving while the inputs stand still, so the runtime must keep ticking.
+	private sealed class ContinuousRuntimeModifier(
+		IAxisSource secondSource,
 		AxisSourceSlot secondSlot,
 		double secondScale,
 		double secondOffset,
 		IRuntimeAxisModifier? secondModifier,
 		IRuntimeAxisModifier? firstModifier,
-		MergeMode mode) : IRuntimeAxisModifier, IBlendingRuntimeModifier
+		MergeMode mode) : RuntimeModifier(secondSource, secondSlot, secondScale, secondOffset, secondModifier, firstModifier, mode),
+		IContinuousRuntimeModifier;
+
+	private class RuntimeModifier(
+		IAxisSource secondSource,
+		AxisSourceSlot secondSlot,
+		double secondScale,
+		double secondOffset,
+		IRuntimeAxisModifier? secondModifier,
+		IRuntimeAxisModifier? firstModifier,
+		MergeMode mode) : IRuntimeAxisModifier, ISuspendableRuntimeModifier, IBlendingRuntimeModifier, IHandsOverState
 	{
+		private readonly IAxisSource _SecondSource = secondSource;
+		private readonly IRuntimeAxisModifier? _FirstModifier = firstModifier;
+		private readonly IRuntimeAxisModifier? _SecondModifier = secondModifier;
+
 		// Of the first input, like the raw and normalized values of the route.
-		public double? Blend => (firstModifier as IBlendingRuntimeModifier)?.Blend;
+		public double? Blend => (_FirstModifier as IBlendingRuntimeModifier)?.Blend;
+
+		public void SkipInactiveTime(long elapsedTicks)
+		{
+			(_FirstModifier as ISuspendableRuntimeModifier)?.SkipInactiveTime(elapsedTicks);
+			(_SecondModifier as ISuspendableRuntimeModifier)?.SkipInactiveTime(elapsedTicks);
+		}
+
+		public void TakeStateOf(IRuntimeAxisModifier previous)
+		{
+			if (previous is not RuntimeModifier other)
+			{
+				return;
+			}
+
+			ModifierHandover.TakeState(_FirstModifier, other._FirstModifier);
+			// The route has only told that its first input is the same one.
+			if (ModifierHandover.IsSameInput(_SecondSource, other._SecondSource))
+			{
+				ModifierHandover.TakeState(_SecondModifier, other._SecondModifier);
+			}
+		}
 
 		// No state of its own, but the child modifiers may be stateful — so
 		// the mode is forwarded to every child evaluation.
 		public double Apply(double input, InputFrame frame, ApplyMode applyMode = ApplyMode.Update)
 		{
-			var first = firstModifier is { } fm ? fm.Apply(input, frame, applyMode) : input;
+			var first = _FirstModifier is { } fm ? fm.Apply(input, frame, applyMode) : input;
 
 			// An unavailable source reads 0, so it contributes just the offset.
 			var second = frame.GetAxisValue(secondSlot) * secondScale + secondOffset;
-			if (secondModifier is { } sm)
+			if (_SecondModifier is { } sm)
 			{
 				second = sm.Apply(second, frame, applyMode);
 			}

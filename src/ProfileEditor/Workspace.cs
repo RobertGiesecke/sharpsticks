@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Globalization;
 using SharpSticks.InputAbstractions;
 using SharpSticks.Profiles;
 
@@ -114,6 +115,9 @@ public sealed class Workspace
 	/// <summary>What the last change did besides what was asked for. Gone with the next change, undo or Apply.</summary>
 	public WorkNotice? Notice { get; private set; }
 
+	/// <summary>What Undo or Redo has done just now. Gone with the next change.</summary>
+	public UndoneStep? Undone { get; private set; }
+
 	/// <summary>
 	/// The part of the selected route's modifier that was asked for with the last selection. A new instance each
 	/// time, so that the details can tell a second request for the same part from the first.
@@ -144,6 +148,11 @@ public sealed class Workspace
 		_ => "Undo the last change",
 	};
 	public string RedoText => _Redo is [.., { IsForeign: true }] ? "Redo the change made in another window" : "Redo";
+
+	/// <summary>What the button would do now. Null if there is nothing to do, or only the app can do it. It is worked out each time.</summary>
+	public UndoneStep? Next(bool isRedo) => (isRedo ? _Redo : _Undo) is [.., { IsBranch: false } step]
+		? new() { Before = Document, After = Reach(step, out _), IsRedo = isRedo, IsForeign = step.IsForeign }
+		: null;
 
 	/// <summary>
 	/// What the last change was if the app has to know: <see cref="EditorSession.VersionCause"/> or
@@ -258,6 +267,7 @@ public sealed class Workspace
 	private void Edit(ProfileDocument next, string? key, Func<ProfileDocument, ProfileDocument, string?>? describe, bool asks)
 	{
 		Edits++;
+		Undone = null;
 		next = ZoneLinks.Follow(Document, next, Kinds);
 		Notice = WorkNotice.Of(describe?.Invoke(Document, next), asks ? NoticeKind.Ask : NoticeKind.Done);
 		if (key is null || key != _LastKey)
@@ -372,6 +382,7 @@ public sealed class Workspace
 		Document = next;
 		from.RemoveAt(from.Count - 1);
 		_LastKey = null;
+		Undone = new() { Before = to[^1].Document, After = next, IsRedo = ReferenceEquals(from, _Redo), IsForeign = step.IsForeign };
 		Notice = WorkNotice.Of(left, NoticeKind.Ask);
 		Check();
 		if (selected is not null)
@@ -452,6 +463,7 @@ public sealed class Workspace
 		_Redo.Clear();
 		_LastKey = null;
 		Notice = null;
+		Undone = null;
 		Changed?.Invoke();
 	}
 
@@ -534,6 +546,7 @@ public sealed class Workspace
 			_LastKey = null;
 			Cause = null;
 			Notice = null;
+			Undone = null;
 			Check();
 			if (selected is not null && RouteId is null)
 			{
@@ -947,9 +960,19 @@ public static class RouteModifier
 		CurveReferenceDto reference => document.Curves?.GetValueOrDefault(reference.Curve)?.Name ?? reference.Curve,
 		BlendedCurveDto => "Blended",
 		WhenPressedDto or AxisValueDto => ModifierStages.Name(document, modifier, new(document)),
+		ModifierChainDto chain => chain.Name ?? Steps(chain, step => Shape(document, step)),
 		CustomModifierDto custom => custom.Name ?? CustomText.Name(custom.Type),
 		IUnsupportedDto => "Not supported",
 		_ => string.Empty,
+	};
+
+	/// <summary>Several modifiers in a few words: "Stick, then Soft center", and from three steps on "Stick, then 2 more".</summary>
+	internal static string Steps(ModifierChainDto chain, Func<ModifierDto, string> name) => chain.Steps.OrEmpty() switch
+	{
+		[] => "Linear",
+		[var only] => name(only),
+		[var first, var second] => $"{name(first)}, then {name(second)}",
+		[var first, .. var others] => string.Create(CultureInfo.InvariantCulture, $"{name(first)}, then {others.Length} more"),
 	};
 
 	private static string Shape(CurveDto curve) =>

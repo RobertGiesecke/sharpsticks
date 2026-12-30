@@ -1,5 +1,7 @@
 using System.Collections.Immutable;
 using System.Globalization;
+using System.Text.Json;
+using System.Text.Json.Serialization.Metadata;
 using SharpSticks.Profiles;
 
 namespace SharpSticks.ProfileEditor;
@@ -43,6 +45,39 @@ public static class ChangeWords
 		return lines.ToImmutable();
 	}
 
+	/// <summary>A modifier as a whole, or all steps of a list of them.</summary>
+	/// <param name="path">As in <see cref="ProfileChange.Path"/>.</param>
+	/// <returns>Null if the value is something else.</returns>
+	public static string? Modifiers(ProfileDocument document, ImmutableArray<string> path, string json)
+	{
+		if (IsSteps(path))
+		{
+			return string.Join(", then ", Read(json, ProfileJsonContext.Default.ImmutableArrayModifierDto).OrEmpty().Select(step => Modifier(document, step)));
+		}
+
+		return IsInModifiers(path) && Read(json, ProfileJsonContext.Default.ModifierDto) is ModifierChainDto chain ? RouteModifier.Shape(document, chain) : null;
+	}
+
+	/// <summary>A modifier by its name, or an own curve by its numbers.</summary>
+	internal static string Modifier(ProfileDocument document, ModifierDto modifier) => modifier is CurveDto { Name: null } curve ? CardFacts.Numbers(curve) : RouteModifier.Shape(document, modifier);
+
+	/// <summary>Whether a change is about the steps of a list of modifiers. They have no ids, so they are one value.</summary>
+	internal static bool IsSteps(ImmutableArray<string> path) => path[^1] == "steps" && IsInModifiers(path);
+
+	// The settings of a custom type have names of their own.
+	private static bool IsInModifiers(ImmutableArray<string> path) => path[0] is "routes" or "curves" && !path.Contains("values");
+
+	private static T? Read<T>(string text, JsonTypeInfo<T> type)
+	{
+		try
+		{
+			return ProfileJson.OrJsonException(() => JsonSerializer.Deserialize(text, type));
+		}
+		catch (JsonException)
+		{
+			return default;
+		}
+	}
 	/// <summary>
 	/// A setting of a route's input or output. What only one of them can have is called by its name alone. The rest says
 	/// whose it is, in the words of the page and not of the file.

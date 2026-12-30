@@ -1013,6 +1013,13 @@ public sealed class ControlsModel
 					AddSource(value.Source);
 					AddModifier(value.Modifier, role, depth + 1);
 					break;
+				case ModifierChainDto chain:
+					foreach (var step in chain.Steps.OrEmpty())
+					{
+						AddModifier(step, role, depth + 1);
+					}
+
+					break;
 				case CustomModifierDto custom:
 					foreach (var (_, input) in ComputedInputs.Read(_Work.Kinds, custom.Type, custom.Package, custom.Values))
 					{

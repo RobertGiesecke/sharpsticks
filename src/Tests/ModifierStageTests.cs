@@ -100,7 +100,16 @@ public sealed class ModifierStageTests
 		Assert.Equal((0.5, 0.0), Rounded(StageMath.Split(fine, 0.5, null)));
 		Assert.Equal((0.1, 0.0), Rounded(StageMath.Split(fine, 0.1, 0.5)));
 		Assert.Equal((0.0, 0.5), Rounded(StageMath.Split(fine, 0.1, 1.0)));
+		Assert.Equal((0.0, 1.0), Rounded(StageMath.Split(fine, 0.5, 1.0)));
+		Assert.Equal((0.0, -1.0), Rounded(StageMath.Split(fine, -0.5, 1.0)));
+		Assert.Equal((0.5, 0.0), Rounded(StageMath.Split(fine, 0.5, 0.5)));
 		Assert.True(double.IsNaN(StageMath.Split(fine with { FineScale = 0.0 }, 0.1, null).Coarse));
+
+		var toCoarse = fine with { Overflow = InputAbstractions.FineAxisOverflow.CoarseTakesOver };
+		Assert.Equal((0.0, 0.5), Rounded(StageMath.Split(toCoarse, 0.1, 1.0)));
+		Assert.Equal((0.5, 0.0), Rounded(StageMath.Split(toCoarse, 0.5, 1.0)));
+		Assert.Equal((0.5, 0.0), Rounded(StageMath.Split(toCoarse, 0.5, 0.5)));
+		Assert.Equal((0.5, 0.0), Rounded(StageMath.Split(toCoarse, 0.5, null)));
 
 		static (double, double) Rounded((double Coarse, double Fine) split) => (Math.Round(split.Coarse, 6), Math.Round(split.Fine, 6));
 	}

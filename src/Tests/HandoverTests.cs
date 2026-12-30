@@ -131,6 +131,38 @@ public sealed class HandoverTests : IDisposable
 		Assert.Equal(-0.6, _Output.GetAxisValue(Axis.Y), 1e-9);
 	}
 
+	/// <summary>Somebody tries both choices while the lever is pulled. The other axes don't notice.</summary>
+	[Fact]
+	public void WhatAFineAxisDoesWithLargerValues_CanBeSwitched_WhileTheLeverIsPulled()
+	{
+		IOutputRuntimeContext<FakeJoystickDevice, FakeOutputDevice> With(FineAxisOverflow overflow) => Build(
+			_Stick.BindAxis(Axis.X).RouteWithFineAxis(new()
+			{
+				CoarseAxis = _Output.BindAxis(Axis.X), FineAxis = _Output.BindAxis(Axis.Y), FineAxisScale = 0.1,
+				SwitchAxes = [_Stick.BindAxis(Axis.Y) with { Mode = AxisMode.Unsigned }], Overflow = overflow,
+			}),
+			_Stick.BindAxis(Axis.Y).RouteTo(_Output.BindAxis(Axis.Slider1)));
+
+		(double Coarse, double Fine, double Other) Outputs() => (_Output.GetAxisValue(Axis.X), _Output.GetAxisValue(Axis.Y), _Output.GetAxisValue(Axis.Slider1));
+
+		_Stick.SetAxisValue(Axis.X, 0.5);
+		_Stick.SetAxisValue(Axis.Y, 0.9);
+		var runtime = With(FineAxisOverflow.StopAtEnd);
+		Step(runtime);
+		Assert.Equal((0.0, 1.0, 0.9), Outputs());
+
+		foreach (var (overflow, expected) in new[] { (FineAxisOverflow.CoarseTakesOver, (0.5, 0.0, 0.9)), (FineAxisOverflow.StopAtEnd, (0.0, 1.0, 0.9)) })
+		{
+			var next = With(overflow);
+			TakeOver(next, runtime);
+			// In its first frame already.
+			Assert.Equal(expected, Outputs());
+			Step(next);
+			Assert.Equal(expected, Outputs());
+			runtime = next;
+		}
+	}
+
 	[Theory]
 	[InlineData(false)]
 	[InlineData(true)]

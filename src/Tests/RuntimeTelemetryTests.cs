@@ -535,6 +535,60 @@ public sealed class RuntimeTelemetryTests
 		}
 	}
 
+	/// <summary>What each of several modifiers does, also while another mode takes one output of the fine axis and only the other half works.</summary>
+	[Fact]
+	public void SeveralModifiers_AreRecorded_WithoutAllocating()
+	{
+		using var rig = new Rig();
+		var blend = new BlendedAxisCurve { NormalCurve = new AxisCurve(), PrecisionCurve = new AxisCurve { Max = 0.5 }, ModifierAxes = [rig.Stick.BindAxis(Axis.Z)], Stateful = true };
+		var (noCoarse, noFine) = (new Layer("noCoarse"), new Layer("noFine"));
+		rig.Build([noCoarse, noFine],
+			rig.Stick.BindAxis(Axis.X).RouteWithFineAxis(new()
+			{
+				CoarseAxis = rig.Output.BindAxis(Axis.X), FineAxis = rig.Output.BindAxis(Axis.Y), FineAxisScale = 0.5,
+				Modifier = blend.Then(new AxisCurve { Max = 0.5 }).Then(new AxisCurve { Exponent = 2 }),
+			}),
+			rig.Stick.BindAxis(Axis.Y).RouteTo(rig.Output.BindAxis(Axis.X)).In(noCoarse), rig.Stick.BindAxis(Axis.Y).RouteTo(rig.Output.BindAxis(Axis.Y)).In(noFine),
+			rig.Stick.BindButton(1).UseLayer(noCoarse), rig.Stick.BindButton(2).UseLayer(noFine)).WatchAll();
+		var halves = rig.Runtime.Routes.Index().Where(static route => route.Item is { Kind: RuntimeRouteKind.Axis, Layer: "main" }).Select(static route => route.Index).ToArray();
+		Assert.Equal(2, halves.Length);
+		Frames(100);
+
+		var before = AllocatedBytes.Start();
+		var works = Frames(300);
+		Assert.Equal(0, AllocatedBytes.Since(before));
+		Assert.Equal((300, 200), works);
+		return;
+
+		// How often what one of the halves says is right, and how often each of them did.
+		(int Any, int Coarse) Frames(int count)
+		{
+			var (any, coarse) = (0, 0);
+			for (var number = 0; number < count; number++)
+			{
+				rig.Stick.SetAxisValue(Axis.X, number % 7 / 7.0);
+				rig.Stick.SetAxisValue(Axis.Z, number % 5 / 5.0);
+				rig.Stick.SetButtonState(1, number % 3 == 1);
+				rig.Stick.SetButtonState(2, number % 3 == 2);
+				var frame = rig.StepAndRead();
+				var isRight = false;
+				foreach (var half in halves)
+				{
+					var sample = frame.Samples[half];
+					var steps = frame.StepsOf(half);
+					var works = sample.Active && steps.Length == 3 && steps[0].Input == sample.Scaled && steps[0].Blend == sample.Blend && steps[1].Input == steps[0].Output
+						&& steps[1].Output == steps[1].Input * 0.5 && Math.Abs(steps[2].Output - steps[1].Output * steps[1].Output) < 1e-9 && steps[1].Blend is null;
+					isRight |= works;
+					coarse += works && half == halves[0] ? 1 : 0;
+				}
+
+				any += isRight ? 1 : 0;
+			}
+
+			return (any, coarse);
+		}
+	}
+
 	/// <summary>Macros that hold buttons down, press and let go while they are watched, and a frame is read each time.</summary>
 	[Fact]
 	public void WatchedFrame_WithMacrosThatHoldButtons_DoesNotAllocate()

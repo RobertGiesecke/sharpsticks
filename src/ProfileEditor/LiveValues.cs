@@ -19,14 +19,27 @@ public sealed class LiveOutput
 	public double? Output { get; internal set; }
 }
 
+/// <summary>What one of several modifiers of a route does that apply one after the other.</summary>
+/// <param name="Input">What goes into it. Null while the running mode hides the route, like the others.</param>
+/// <param name="Output">What comes out of it.</param>
+/// <param name="Blend">The share of the precision curve in it. Null as well if it is no blended curve.</param>
+public readonly record struct LiveStep(double? Input, double? Output, double? Blend);
+
 /// <summary>The latest values of one route of the running profile. One instance per route, changed by each message.</summary>
 public sealed class LiveSample
 {
 	private readonly List<LiveOutput> _Parts = [];
+	private readonly List<LiveStep> _Steps = [];
 	private double? _Raw, _RawMin, _RawMax;
 
 	/// <summary>Empty for a route with one output.</summary>
 	public IReadOnlyList<LiveOutput> Parts => _Parts;
+
+	/// <summary>
+	/// If the route has several modifiers one after the other, as they run: those of a list inside of the list are among the
+	/// others. Empty if it has one or none, and if the profile runs with a library that doesn't report them.
+	/// </summary>
+	public IReadOnlyList<LiveStep> Steps => _Steps;
 
 	/// <summary>Null if the running profile reports no such output of the route.</summary>
 	public LiveOutput? Part(string target)
@@ -111,8 +124,17 @@ public sealed class LiveSample
 			Held = held.DrainToImmutable();
 		}
 
+		// Another state of the profile can have fewer of them.
+		_Steps.Clear();
 		for (var index = 0; index < route.Parts.Length; index++)
 		{
+			if (LiveSteps.NumberOf(route.Parts[index]) is not null)
+			{
+				var (input, output, blend) = LiveSteps.Read(message.Part(index));
+				_Steps.Add(new(input, output, blend));
+				continue;
+			}
+
 			var part = Part(route.Parts[index]);
 			if (part is null)
 			{
@@ -1059,6 +1081,7 @@ public abstract class LivePart : ComponentBase, IDisposable
 
 	private (LiveValues Values, string Key)? _Followed;
 	private (LiveValues Values, string Key)? _AlsoFollowed;
+	private (LiveValues Values, ImmutableArray<string> Keys)? _AllFollowed;
 	private long? _PressedAt;
 	private bool _IsWaiting;
 
@@ -1071,6 +1094,9 @@ public abstract class LivePart : ComponentBase, IDisposable
 
 	/// <summary>Something else whose changes draw the part again, such as a control of a device.</summary>
 	protected virtual string? AlsoKey => null;
+
+	/// <summary>The same for a part that shows something of any number of controls.</summary>
+	protected virtual ImmutableArray<string> MoreKeys => [];
 
 	protected LiveSample? Sample => Values?.Of(Key);
 
@@ -1100,7 +1126,35 @@ public abstract class LivePart : ComponentBase, IDisposable
 			_AlsoFollowed?.Values.Add(_AlsoFollowed.Value.Key, this);
 		}
 
+		FollowMore(Values is null ? [] : MoreKeys);
 		Update();
+	}
+
+	private void FollowMore(ImmutableArray<string> keys)
+	{
+		if (_AllFollowed is { } before)
+		{
+			if (before.Values == Values && before.Keys.AsSpan().SequenceEqual(keys.AsSpan()))
+			{
+				return;
+			}
+
+			foreach (var key in before.Keys)
+			{
+				before.Values.Remove(key, this);
+			}
+
+			_AllFollowed = null;
+		}
+
+		if (!keys.IsEmpty)
+		{
+			_AllFollowed = (Values!, keys);
+			foreach (var key in keys)
+			{
+				Values!.Add(key, this);
+			}
+		}
 	}
 
 	/// <summary>Works out what to show.</summary>
@@ -1165,6 +1219,7 @@ public abstract class LivePart : ComponentBase, IDisposable
 		_Followed = null;
 		_AlsoFollowed?.Values.Remove(_AlsoFollowed.Value.Key, this);
 		_AlsoFollowed = null;
+		FollowMore([]);
 		_PressedAt = null;
 	}
 }

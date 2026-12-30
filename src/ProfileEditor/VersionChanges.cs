@@ -149,6 +149,13 @@ public static class VersionChanges
 				: new ChangedSetting(block.Text, null, string.Empty) { IsAdded = block.IsAdded });
 		}
 
+		// Where both sides changed the steps, the three lists say it.
+		if ((origin is null || ProfileDiff.Value(origin, change.Path) is var start && (start == change.Before || start == change.After))
+		    && StepChanges.Of(before, after, change) is { IsEmpty: false } steps)
+		{
+			return steps;
+		}
+
 		if (ChangeWords.IsMovedName(before, after, change))
 		{
 			return [];

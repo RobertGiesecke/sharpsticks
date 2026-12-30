@@ -57,6 +57,32 @@ public sealed class CurveTuneTests : IDisposable
 		Assert.Equal(expected, property == "max" ? curve.Max : curve.Exponent);
 	}
 
+	[Fact]
+	public void AStepOfAChain_HasItsPlaceAsItsName()
+	{
+		const string chain = """{ "kind": "chain", "steps": [ { "kind": "curve", "max": 0.5 }, { "kind": "blended", "normal": { "kind": "curve", "max": 0.8 }, "precision": { "kind": "curve" }, "factors": [ { "kind": "axisValue", "source": { "kind": "axis", "device": "stick", "axis": "z" } } ] } ] }""";
+		var profile = Load(Json(string.Join(",", AxisRoute("own", extra: $$""", "modifier": {{chain}}"""), AxisRoute("other", source: "y", target: "y", extra: """, "modifier": { "kind": "ref", "curve": "c" }""")), curves: $"\"c\": {chain}"));
+		foreach (var id in (string[])["route:own", "c"])
+		{
+			Assert.Equal(0.5, Assert.IsType<CurveDto>(CurveTunes.Find(profile.Document, id + "/step0")).Max);
+			Assert.IsType<BlendedCurveDto>(CurveTunes.Find(profile.Document, id + "/step1"));
+			Assert.Equal(0.8, Assert.IsType<CurveDto>(CurveTunes.Find(profile.Document, id + "/step1/normal")).Max);
+			Assert.All((string[])["", "/step2", "/step-1", "/step", "/1", "/normal"], other => Assert.Null(CurveTunes.Find(profile.Document, id + other)));
+		}
+
+		using var running = ProfileRuntime.Build(profile, _Fakes.InputDeviceFactory, _Outputs, settings: new() { EnableLiveTuning = true });
+		_Stick.SetAxisValue(Axis.X, 1);
+		_Stick.SetAxisValue(Axis.Y, 1);
+		_Stick.SetAxisValue(Axis.Z, 0);
+		running.ProcessFrame();
+		Assert.Equal((0.4, 0.4), (Math.Round(_Output.GetAxisValue(Axis.X), 9), Math.Round(_Output.GetAxisValue(Axis.Y), 9)));
+
+		Assert.True(running.TryTune("route:own/step0", Values(("max", 1))));
+		Assert.True(running.TryTune("c/step1/normal", Values(("max", 0.2))));
+		running.ProcessFrame();
+		Assert.Equal((0.8, 0.1), (Math.Round(_Output.GetAxisValue(Axis.X), 9), Math.Round(_Output.GetAxisValue(Axis.Y), 9)));
+	}
+
 	[Theory]
 	// A reference has the name of what it refers to.
 	[InlineData("route:roll")]

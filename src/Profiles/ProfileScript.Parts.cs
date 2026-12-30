@@ -117,6 +117,7 @@ public static partial class ProfileScript
 				Setting("FineAxisScale", fine.FineScale),
 				Setting("SwitchAxes", ModifierList(fine.SwitchAxes.OrEmpty())),
 				Setting("SwitchThreshold", fine.SwitchThreshold),
+				Option("Overflow", fine.Overflow),
 				Setting("FineDeadzone", fine.FineDeadzone),
 				Setting("Hysteresis", fine.Hysteresis),
 				Setting("Scale", fine.Scale),
@@ -338,6 +339,7 @@ public static partial class ProfileScript
 			AxisValueDto value => Create("AxisBindingWithModifier",
 				Setting("SourceAxis", ModifierAxis(value.Source)),
 				Setting("Modifier", Modifier(value.Modifier) ?? "null")),
+			ModifierChainDto chain => Create("ModifierChain", Setting("Steps", List(chain.Steps.OrEmpty().Select(step => Modifier(step)!)))),
 			CustomModifierDto custom => Custom(custom),
 			_ => throw Unknown(modifier),
 		};

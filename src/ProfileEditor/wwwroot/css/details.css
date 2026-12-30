@@ -58,6 +58,11 @@
 .ss aside .check input { margin: 0; }
 .ss aside #lever-links { min-width: 108px; }
 .ss aside .lever { display: grid; grid-template-columns: fit-content(180px) minmax(0, 1fr) 76px; gap: 8px; align-items: center; padding: 0 12px 8px; }
+/* The input and its levers one below the other: their sliders begin and end at the same places. */
+.ss aside .sliders { display: grid; grid-template-columns: fit-content(180px) minmax(0, 1fr) 32px; gap: 8px; padding: 8px 12px 0; }
+.ss aside .sliders > label { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: center; padding: 0; }
+.ss aside .sliders > label > span:first-child { min-width: 108px; overflow-wrap: anywhere; }
+.ss aside .sliders input { margin: 0; }
 .ss aside .lever-text { display: flex; flex-direction: column; align-items: flex-end; line-height: 14px; white-space: nowrap; }
 .ss aside .lever-way { display: block; }
 .ss aside .lever-way input { display: block; margin: 0; }
@@ -65,7 +70,7 @@
 .ss aside .lever-way.dead { position: relative; }
 .ss aside .lever-way.dead::before { content: ""; position: absolute; top: 0; bottom: 0; left: calc(8px + (100% - 16px) * var(--dead-from)); width: calc((100% - 16px) * (var(--dead-to) - var(--dead-from))); border: solid var(--dim); border-width: 0 1px; background: repeating-linear-gradient(135deg, var(--line) 0 3px, transparent 3px 6px); }
 .ss aside .lever-way.dead input { position: relative; }
-.ss aside .lever-dead { margin: 0; padding: 0 12px 8px; }
+.ss aside .lever-dead, .ss aside .field-problem { margin: 0; padding: 0 12px 8px; }
 .ss aside .lever-dead .q { padding: 0; height: auto; font-size: inherit; }
 .ss aside .simulate { display: grid; grid-template-columns: 108px 1fr; gap: 8px; align-items: center; padding: 8px 12px 0; }
 .ss aside .lever input, .ss aside .simulate input { width: 100%; accent-color: var(--live); }

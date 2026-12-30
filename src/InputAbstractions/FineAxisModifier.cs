@@ -9,10 +9,12 @@ namespace SharpSticks.InputAbstractions;
 /// once per frame — the first half the runtime reaches computes, the second
 /// consumes — so route order and stateful modifiers are both safe.
 /// </summary>
-internal sealed record FineAxisModifier : IAxisModifier, IMergeableObject<FineAxisModifier>
+internal sealed record FineAxisModifier : IAxisModifier, IMergeableObject<FineAxisModifier>, IComposedAxisModifier
 {
 	private SharedStateClass SharedState { get; init; }
 	private readonly FineAxisRole _Role;
+
+	ImmutableArray<IAxisModifier?> IComposedAxisModifier.InnerModifiers => [SharedState.Options.Modifier];
 
 	public static (FineAxisModifier Coarse, FineAxisModifier Fine) Create(FineAxisOptions options)
 	{
@@ -114,7 +116,9 @@ internal sealed record FineAxisModifier : IAxisModifier, IMergeableObject<FineAx
 		private readonly double _EnterFineBelow;
 		private readonly double _SwitchThreshold;
 		private readonly double _ReleaseGateBelow;
-		private bool _Pending;
+		private readonly bool _StopsAtEnd;
+		// The half that has worked the value out, while the other one can still take it.
+		private FineAxisRole? _Pending;
 		private double _Value;
 		private double _Gate;
 		private bool _GateOpen;
@@ -133,6 +137,7 @@ internal sealed record FineAxisModifier : IAxisModifier, IMergeableObject<FineAx
 			_ReleaseGateBelow = options.SwitchThreshold * (1.0 - options.Hysteresis);
 			// No switch axes: the gate is permanently open and the value alone decides.
 			_GateOpen = switchAxes.IsEmpty;
+			_StopsAtEnd = options.Overflow == FineAxisOverflow.StopAtEnd && !switchAxes.IsEmpty;
 		}
 
 		public double FineScale { get; }
@@ -143,11 +148,40 @@ internal sealed record FineAxisModifier : IAxisModifier, IMergeableObject<FineAx
 
 		public double? Blend => (_Inner as IBlendingRuntimeModifier)?.Blend;
 
+		/// <summary>The half that comes first works them out, for both.</summary>
+		public StepRecorder? Steps => (_Inner as ISteppedRuntimeModifier)?.Steps;
+
+		public void BeginFrame() => _Pending = null;
+
+		/// <summary>Not for each half, see <see cref="ISharingRuntimeModifier"/>.</summary>
+		public void SkipInactiveTime(long elapsedTicks)
+		{
+			(_Inner as ISuspendableRuntimeModifier)?.SkipInactiveTime(elapsedTicks);
+			foreach (var switchAxis in _SwitchAxes)
+			{
+				(switchAxis as ISuspendableRuntimeModifier)?.SkipInactiveTime(elapsedTicks);
+			}
+		}
+
+		/// <summary>Both halves ask for it, and get the same.</summary>
+		public void TakeStateOf(RuntimeSharedState previous)
+		{
+			ModifierHandover.TakeState(_Inner, previous._Inner);
+			ModifierHandover.TakeStates(_SwitchAxes, previous._SwitchAxes);
+			_UseFine = previous._UseFine;
+			_HasBranch = previous._HasBranch;
+			// Without a lever it was always open, which says nothing about a lever that is new.
+			if (!_SwitchAxes.IsEmpty)
+			{
+				_GateOpen = !previous._SwitchAxes.IsEmpty && previous._GateOpen;
+			}
+		}
+
 		public double LastValue => _Value;
 		public double LastGate => _Gate;
 		public bool LastUseFine => _UseFine;
 
-		public (double Value, bool UseFine) Evaluate(double input, InputFrame frame, ApplyMode mode)
+		public (double Value, bool UseFine) Evaluate(FineAxisRole role, double input, InputFrame frame, ApplyMode mode)
 		{
 			if (mode == ApplyMode.Peek)
 			{
@@ -159,10 +193,11 @@ internal sealed record FineAxisModifier : IAxisModifier, IMergeableObject<FineAx
 
 			// Both halves receive the identical scaled input each frame; the
 			// first Update runs the inner modifier and the switch axes, the
-			// second reuses the result.
-			if (_Pending)
+			// second reuses the result. If the same half comes again, the other one
+			// doesn't work in this layer, and this is the next frame.
+			if (_Pending is { } first && first != role)
 			{
-				_Pending = false;
+				_Pending = null;
 				return (_Value, _UseFine);
 			}
 
@@ -174,7 +209,7 @@ internal sealed record FineAxisModifier : IAxisModifier, IMergeableObject<FineAx
 			// band again, as on the very first frame.
 			_UseFine = DecideBranch(_Value, _GateOpen, _HasBranch && _GateOpen == wasOpen, _UseFine);
 			_HasBranch = true;
-			_Pending = true;
+			_Pending = role;
 			return (_Value, _UseFine);
 		}
 
@@ -211,6 +246,12 @@ internal sealed record FineAxisModifier : IAxisModifier, IMergeableObject<FineAx
 				return false;
 			}
 
+			// The lever alone decides. The fine output is limited to its range where it is written.
+			if (_StopsAtEnd)
+			{
+				return true;
+			}
+
 			var magnitude = Math.Abs(value);
 			if (!hasBranch || wasFine)
 			{
@@ -221,12 +262,14 @@ internal sealed record FineAxisModifier : IAxisModifier, IMergeableObject<FineAx
 		}
 	}
 
-	private class RuntimeModifier : IRuntimeAxisModifier, IRuntimeAxisDebugView, IBlendingRuntimeModifier
+	private class RuntimeModifier : IRuntimeAxisModifier, IRuntimeAxisDebugView, IBlendingRuntimeModifier, IHandsOverState, ISharingRuntimeModifier, ISteppedRuntimeModifier
 	{
 		private readonly RuntimeSharedState _Shared;
 		private readonly FineAxisRole _Role;
 
 		public double? Blend => _Shared.Blend;
+
+		StepRecorder? ISteppedRuntimeModifier.Steps => _Shared.Steps;
 
 		public RuntimeModifier(RuntimeSharedState shared, FineAxisRole role)
 		{
@@ -234,9 +277,23 @@ internal sealed record FineAxisModifier : IAxisModifier, IMergeableObject<FineAx
 			_Role = role;
 		}
 
+		object ISharingRuntimeModifier.SharedState => _Shared;
+
+		void ISharingRuntimeModifier.BeginFrame() => _Shared.BeginFrame();
+
+		public void SkipInactiveTime(long elapsedTicks) => _Shared.SkipInactiveTime(elapsedTicks);
+
+		public void TakeStateOf(IRuntimeAxisModifier previous)
+		{
+			if (previous is RuntimeModifier other)
+			{
+				_Shared.TakeStateOf(other._Shared);
+			}
+		}
+
 		public double Apply(double input, InputFrame frame, ApplyMode applyMode = ApplyMode.Update)
 		{
-			var (value, useFine) = _Shared.Evaluate(input, frame, applyMode);
+			var (value, useFine) = _Shared.Evaluate(_Role, input, frame, applyMode);
 			return _Role switch
 			{
 				FineAxisRole.Fine => useFine ? FineOutput(value) : 0.0,

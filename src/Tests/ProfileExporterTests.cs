@@ -132,6 +132,65 @@ public sealed class ProfileExporterTests
 	}
 
 	[Fact]
+	public void SeveralModifiersOneAfterTheOther()
+	{
+		var soft = new AxisCurve { Exponent = 2 };
+		var blended = new BlendedAxisCurve
+		{
+			NormalCurve = new AxisCurve(), PrecisionCurve = new AxisCurve { Max = 0.3 }, Stateful = true, ModifierAxes = [In(Axis.Z, AxisMode.Unsigned)],
+		};
+		var shared = soft.Then(blended);
+		AssertSame(
+		[
+			In(Axis.X).RouteTo(To(Axis.X), modifier: new AxisCurve { Max = 1.5 }.Then(blended).Then(soft)),
+			In(Axis.Y).RouteTo(To(Axis.Y), modifier: shared),
+			In(Axis.X).RouteTo(To(Axis.Z), modifier: new AxisCurve { Max = 0.8 }.Then(shared)),
+			In(Axis.Y).RouteTo(To(Axis.Rx), modifier: new BlendedAxisCurve { NormalCurve = new AxisCurve { Max = 0.5 }.Then(new AxisCurve { Exponent = 3 }), PrecisionCurve = soft, ModifierAxes = [In(Axis.Z)] }),
+			In(Axis.Z).RouteTo(To(Axis.Ry), modifier: new ModifierChain { Steps = [] }),
+		]);
+	}
+
+	[Fact]
+	public void AChain_IsWrittenAsItIsBuilt()
+	{
+		var (first, second, third) = (new AxisCurve { Max = 0.1 }, new AxisCurve { Max = 0.2 }, new AxisCurve { Max = 0.3 });
+		var shared = second.Then(third);
+		var document = Export(
+		[
+			In(Axis.X).RouteTo(To(Axis.X), modifier: first.Then(new AxisCurve { Max = 0.4 }.Then(new AxisCurve { Max = 0.5 }))),
+			In(Axis.X).RouteTo(To(Axis.Y), modifier: new ModifierChain { Steps = [new AxisCurve { Max = 0.6 }] }),
+			In(Axis.X).RouteTo(To(Axis.Z), modifier: shared),
+			In(Axis.Y).RouteTo(To(Axis.Rx), modifier: new AxisCurve { Max = 0.7 }.Then(shared)),
+		]).Document;
+
+		// The steps of a chain inside a chain are steps of the outer one, and one alone needs no list.
+		ModifierDto?[] modifiers = [..document.Routes!.Value.Cast<AxisRouteDto>().Select(static route => route.Modifier)];
+		Assert.Equal([0.1, 0.4, 0.5], Assert.IsType<ModifierChainDto>(modifiers[0]).Steps.Cast<CurveDto>().Select(static step => step.Max));
+		Assert.Equal(0.6, Assert.IsType<CurveDto>(modifiers[1]).Max);
+		// A shared one stays together, under one name.
+		var (id, entry) = Assert.Single(document.Curves!);
+		Assert.Equal([0.2, 0.3], Assert.IsType<ModifierChainDto>(entry).Steps.Cast<CurveDto>().Select(static step => step.Max));
+		Assert.Equal(new CurveReferenceDto { Curve = id }, modifiers[2]);
+		Assert.Equal([new CurveDto { Max = 0.7 }, new CurveReferenceDto { Curve = id }], Assert.IsType<ModifierChainDto>(modifiers[3]).Steps);
+	}
+
+	[Fact]
+	public void WhatAFineAxisDoesWithLargerValues()
+	{
+		FineAxisRoute Route(FineAxisOverflow overflow) => In(Axis.X).RouteWithFineAxis(new()
+		{
+			CoarseAxis = To(Axis.X), FineAxis = To(Axis.Rx), FineAxisScale = 0.2, SwitchAxes = [In(Axis.Y, AxisMode.Unsigned)], SwitchThreshold = 0.5, Overflow = overflow,
+		});
+		AssertSame([Route(FineAxisOverflow.StopAtEnd)]);
+		AssertSame([Route(FineAxisOverflow.CoarseTakesOver)]);
+
+		FineAxisOverflow? Exported(FineAxisOverflow overflow) => Assert.IsType<FineAxisRouteDto>(Assert.Single(Export([Route(overflow)]).Document.Routes!.Value)).Overflow;
+		Assert.Equal(FineAxisOverflow.CoarseTakesOver, Exported(FineAxisOverflow.CoarseTakesOver));
+		// What is usual stays out of the file.
+		Assert.Null(Exported(FineAxisOverflow.StopAtEnd));
+	}
+
+	[Fact]
 	public void MergedAndFineAxis() => AssertSame(
 	[
 		In(Axis.X).MergeWith(In(Axis.Y), new()

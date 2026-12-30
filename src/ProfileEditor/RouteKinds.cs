@@ -33,6 +33,16 @@ public static class RouteKinds
 	public const double SwitchThreshold = 0.9;
 	public const double Hysteresis = 0.1;
 
+	/// <summary>The field that says what a fine axis does with a value above its fine share, wherever the page names it.</summary>
+	public const string OverflowLabel = "Larger values while pulled";
+
+	public static string Name(FineAxisOverflow overflow) => overflow == FineAxisOverflow.CoarseTakesOver ? "Go to the coarse output" : "Stop at the end of the fine output";
+
+	public static FineAxisOverflow Overflow(FineAxisRouteDto fine) => fine.Overflow ?? FineAxisOptions.DefaultOverflow;
+
+	/// <summary>Only the lever decides which output moves. Without one the value does.</summary>
+	public static bool StopsAtEnd(FineAxisRouteDto fine) => Overflow(fine) == FineAxisOverflow.StopAtEnd && !fine.SwitchAxes.OrEmpty().IsEmpty;
+
 	/// <summary>Null for a route that has no field "Kind": one that is no axis to an axis of an output.</summary>
 	public static RouteKind? Of(RouteDto route) => route switch
 	{

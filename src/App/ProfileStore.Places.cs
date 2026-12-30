@@ -15,7 +15,7 @@ internal sealed partial class ProfileStore
 		{
 			lock (_Gate)
 			{
-				return File.Exists(PlacesPath) ? LastPlace.Read(File.ReadAllText(PlacesPath)) : [];
+				return ReadPlaces();
 			}
 		}
 		catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
@@ -24,6 +24,9 @@ internal sealed partial class ProfileStore
 		}
 	}
 
+	/// <summary>Under the gate.</summary>
+	private ImmutableArray<LastPlace> ReadPlaces() => SafeRead.TextOrNull(PlacesPath) is { } text ? LastPlace.Read(text) : [];
+
 	public void KeepPlace(LastPlace place)
 	{
 		try
@@ -31,9 +34,7 @@ internal sealed partial class ProfileStore
 			lock (_Gate)
 			{
 				Directory.CreateDirectory(Path.GetDirectoryName(PlacesPath)!);
-				var temporary = PlacesPath + ".new";
-				File.WriteAllText(temporary, LastPlace.Write(place.Before(LastPlaces())));
-				File.Move(temporary, PlacesPath, overwrite: true);
+				SafeWrite.Replace(PlacesPath, LastPlace.Write(place.Before(ReadPlaces())));
 			}
 		}
 		catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)

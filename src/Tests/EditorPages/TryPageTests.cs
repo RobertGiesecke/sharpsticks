@@ -59,6 +59,56 @@ public sealed class TryPageTests
 		Assert.StartsWith("Stopped by an error.", page.Text("#custom-curve-note"), StringComparison.Ordinal);
 	}
 
+	/// <summary>The app makes it once, so it remembers what has happened. It gets other settings, and is closed when nothing shows it anymore.</summary>
+	[Fact]
+	public async Task AnOpenModifier_IsKept_FollowsTheInput_AndIsClosedWithItsDetails()
+	{
+		var asked = new List<string>();
+		var host = new EditorHost(Kinds, _Modifier).With(Connected);
+		host.Instead = (request, ask) =>
+		{
+			asked.Add(request["type"]!.GetValue<string>());
+			return ask();
+		};
+		await using var page = await EditorPage.OpenAsync(host);
+		await page.ClickAsync("main [data-route=own]");
+		await page.UntilAsync(() => page.Has("#custom-dot"));
+		var first = page.One("#custom-path")["d"];
+		await page.ClickAsync("#custom-try button[title='Move the mouse']");
+		await page.UntilAsync(() => page.One("#custom-path")["d"] != first);
+		var path = page.One("#custom-path")["d"];
+
+		var low = await MoveAsync("20");
+		var high = await MoveAsync("80");
+		Assert.True(low < high, $"{low} is not left of {high}.");
+		Assert.Equal(path, page.One("#custom-path")["d"]);
+
+		var parts = host.PartsAsked;
+		await page.PassAsync(1000);
+		Assert.Equal(parts, host.PartsAsked);
+
+		await page.EnterAsync("aside [data-setting=limit] input[type=number]", "0.25");
+		await page.UntilAsync(() => page.One("#custom-path")["d"] != path);
+		Assert.Contains("modifier.set", asked);
+		await page.ClickAsync("#undo");
+		// What the mouse has moved is still in it.
+		await page.UntilAsync(() => page.One("#custom-path")["d"] == path);
+		Assert.Single(asked, static type => type == "modifier.open");
+		Assert.DoesNotContain("modifier.close", asked);
+
+		await page.ClickAsync(page.All("main [data-route]").First(static route => route["data-route"] != "own"));
+		await page.UntilAsync(() => asked.Contains("modifier.close"));
+		Assert.Single(asked, static type => type == "modifier.close");
+
+		async Task<double> MoveAsync(string percent)
+		{
+			var before = page.One("#custom-dot")["cx"];
+			await page.FillAsync("#sim", percent);
+			await page.UntilAsync(() => page.One("#custom-dot")["cx"] != before);
+			return double.Parse(page.One("#custom-dot")["cx"]!, System.Globalization.CultureInfo.InvariantCulture);
+		}
+	}
+
 	[Fact]
 	public async Task AComputedInput_IsTriedWithItsButtons()
 	{

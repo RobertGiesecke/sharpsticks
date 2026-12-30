@@ -380,8 +380,7 @@ internal sealed partial class ProfileStore(ProfileCatalog catalog, Func<ProfileE
 		{
 			lock (_Gate)
 			{
-				var path = DraftPath(profileId, branch);
-				return File.Exists(path) ? File.ReadAllText(path) : null;
+				return SafeRead.TextOrNull(DraftPath(profileId, branch));
 			}
 		}
 		catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)

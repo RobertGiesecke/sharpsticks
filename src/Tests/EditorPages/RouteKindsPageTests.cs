@@ -25,6 +25,7 @@ public sealed class RouteKindsPageTests
 
 	private static T? Stored<T>(EditorPage page) where T : RouteDto => page.Host.Stored("kinds").Routes!.Value.Single(static route => route.Id == "roll") as T;
 	private static Task StoredAsync<T>(EditorPage page, Func<T, bool> isRight) where T : RouteDto => page.UntilAsync(() => Stored<T>(page) is { } route && isRight(route));
+	private static string Tip(EditorPage page, string field) => page.One(field).Closest("label")!["title"]!;
 	private static string[] Labels(EditorPage page) => [..page.All(".names label").Select(static label => label.Text)];
 
 	[Fact]
@@ -100,6 +101,46 @@ public sealed class RouteKindsPageTests
 		Assert.False(page.Has("#picker"));
 		await StoredAsync<AbsoluteRelativeRouteDto>(page, static route => route.Increase.Axis != route.Decrease.Axis);
 		Assert.Equal(["Input", "Increase", "Decrease"], Labels(page));
+	}
+
+	[Fact]
+	public async Task WhatHappensToLargerValues_IsAskedOnlyWithALever_AndGoesWithTheLastOne()
+	{
+		await using var page = await OpenAsync();
+		await page.ChooseAsync("#route-kind", "Fine axis");
+		await page.AnswerAsync("Gimbal X");
+		Assert.False(page.Has("#f-overflow"));
+		Assert.DoesNotContain("Lever from", Tip(page, "#f-hysteresis"), StringComparison.Ordinal);
+
+		await page.ClickAsync("#fine-lever-add");
+		await page.AnswerAsync("Brake");
+		Assert.Equal("Larger values while pulled", page.Text("#fine-overflow .d.small"));
+		Assert.Equal(["Stop at the end of the fine output", "Go to the coarse output"], page.All("#f-overflow option").Select(static option => option.Text));
+		Assert.Equal("StopAtEnd", page.One("#f-overflow").Value);
+		Assert.Equal("Keeps the outputs from switching back and forth: the lever counts as let go only this much below “Lever from”.", Tip(page, "#f-hysteresis"));
+		Assert.Contains("Larger values while pulled: go to the coarse output", await page.ActionsAsync("larger values"));
+
+		await page.ChooseAsync("#f-overflow", "Go to the coarse output");
+		await StoredAsync<FineAxisRouteDto>(page, static route => route.Overflow == FineAxisOverflow.CoarseTakesOver);
+		Assert.Contains("below the fine share, and the lever counts as let go only this much below “Lever from”.", Tip(page, "#f-hysteresis"), StringComparison.Ordinal);
+		await page.ClickAsync("#undo");
+		Assert.Equal("StopAtEnd", page.One("#f-overflow").Value);
+		await StoredAsync<FineAxisRouteDto>(page, static route => route is { Overflow: null, SwitchAxes: [_] });
+
+		await page.ChooseAsync("#f-overflow", "Go to the coarse output");
+		await page.ClickAsync("#fine-lever-add");
+		await page.AnswerAsync("Twist");
+		await page.ClickAsync("#fine-lever-remove-0");
+		await StoredAsync<FineAxisRouteDto>(page, static route => route is { Overflow: FineAxisOverflow.CoarseTakesOver, SwitchAxes: [_] });
+		await page.ClickAsync("#fine-lever-remove-0");
+		Assert.False(page.Has("#f-overflow"));
+		await StoredAsync<FineAxisRouteDto>(page, static route => route is { Overflow: null, SwitchAxes: null });
+		await page.ClickAsync("#undo");
+		await StoredAsync<FineAxisRouteDto>(page, static route => route is { Overflow: FineAxisOverflow.CoarseTakesOver, SwitchAxes: [_] });
+
+		// Back to what is usual, which the file doesn't say.
+		await page.ChooseAsync("#f-overflow", "Stop at the end of the fine output");
+		await StoredAsync<FineAxisRouteDto>(page, static route => route.Overflow is null);
 	}
 
 	[Fact]

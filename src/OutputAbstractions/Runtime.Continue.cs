@@ -412,6 +412,113 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice> : IHandoverRunt
 		}
 	}
 
+	/// <summary>A route with a modifier, for finding it again in the runtime that takes the place of this one.</summary>
+	/// <param name="InactiveSince">Negative if it never worked.</param>
+	private readonly record struct ModifiedRoute(
+		int LayerId, IAxisSource Source, object Target, IAxisModifier? Modifier, IRuntimeAxisModifier? Runtime, bool IsActive, long InactiveSince)
+	{
+		/// <summary>See <see cref="ISharingRuntimeModifier"/>. Null for all others.</summary>
+		public object? SharedState => (Runtime as ISharingRuntimeModifier)?.SharedState;
+	}
+
+	private PooledList<ModifiedRoute> ModifiedAxisRoutes() => _AxisRoutes.Select((route, index) => new ModifiedRoute(
+		_LayerTable.AxisLayers[index], route.Source, (route.OutputDevice.DeviceId, route.OutputAxis), route.Modifier, route.RuntimeModifier,
+		_ActiveSelection.Axes[index], _AxisInactiveSince[index])).ToPooledList();
+
+	private PooledList<ModifiedRoute> ModifiedMouseRoutes() => _MouseAxisRoutes.Select((route, index) => new ModifiedRoute(
+		_LayerTable.MouseLayers[index], route.Source, route.Direction, route.Modifier, route.RuntimeModifier,
+		_ActiveSelection.Mouse[index], _MouseInactiveSince[index])).ToPooledList();
+
+	private PooledList<ModifiedRoute> ModifiedScrollRoutes() => _ScrollAxisRoutes.Select((route, index) => new ModifiedRoute(
+		_LayerTable.ScrollLayers[index], route.Source, (route.Axis, route.Unit), route.Modifier, route.RuntimeModifier,
+		_ActiveSelection.Scroll[index], _ScrollInactiveSince[index])).ToPooledList();
+
+	/// <summary>
+	/// What modifiers hold goes along, so that an output doesn't jump because a setting has changed. Only where the route
+	/// is still the same one: its layer, input and output, and the kinds of its modifiers in their order.
+	/// </summary>
+	private void ContinueModifierStates(Runtime<TInputDevice, TOutputDevice> old)
+	{
+		using var axes = ModifiedAxisRoutes();
+		using var oldAxes = old.ModifiedAxisRoutes();
+		TakeModifierStates(old, axes, oldAxes, _AxisInactiveSince);
+		using var mouse = ModifiedMouseRoutes();
+		using var oldMouse = old.ModifiedMouseRoutes();
+		TakeModifierStates(old, mouse, oldMouse, _MouseInactiveSince);
+		using var scroll = ModifiedScrollRoutes();
+		using var oldScroll = old.ModifiedScrollRoutes();
+		TakeModifierStates(old, scroll, oldScroll, _ScrollInactiveSince);
+	}
+
+	private void TakeModifierStates(Runtime<TInputDevice, TOutputDevice> old, PooledList<ModifiedRoute> routes, PooledList<ModifiedRoute> oldRoutes,
+		long[] inactiveSince)
+	{
+		var now = _Time.GetTimestamp();
+		using var taken = new PooledSet<object>();
+		for (var index = 0; index < routes.Count; index++)
+		{
+			var route = routes[index];
+			if (route.Runtime is not IHandsOverState modifier)
+			{
+				continue;
+			}
+
+			foreach (var before in oldRoutes)
+			{
+				if (before.Runtime is null || !IsSameRoute(route, before))
+				{
+					continue;
+				}
+
+				// The time in which the old one stood still counts as little as it would have there.
+				var since = StoodStillSince(before);
+				if (!route.IsActive)
+				{
+					inactiveSince[index] = since;
+				}
+
+				var isActive = route.IsActive;
+				if (route.SharedState is { } shared)
+				{
+					if (!taken.Add(shared))
+					{
+						break;
+					}
+
+					// One state for several routes stands still while none of them works.
+					isActive = routes.Any(other => other.IsActive && ReferenceEquals(other.SharedState, shared));
+					var oldShared = before.SharedState;
+					since = oldRoutes.Where(other => ReferenceEquals(other.SharedState, oldShared)).Max(StoodStillSince);
+				}
+
+				modifier.TakeStateOf(before.Runtime);
+				if (isActive)
+				{
+					Resume(route.Runtime, since, now);
+				}
+
+				break;
+			}
+		}
+
+		// Now, if it works.
+		long StoodStillSince(ModifiedRoute before) => !before.IsActive ? before.InactiveSince : old.IsPaused ? old._PausedSince : now;
+
+		bool IsSameRoute(in ModifiedRoute route, in ModifiedRoute before) =>
+			// The main layer is the main layer, whatever it is called.
+			(before.LayerId == 0 ? 0 : FindLayer(old, before.LayerId)) == route.LayerId
+			&& before.Target.Equals(route.Target)
+			&& ModifierHandover.IsSameInput(route.Source, before.Source)
+			&& ModifierHandover.AreSameKinds(route.Modifier, before.Modifier);
+	}
+
+	/// <returns>The layer of this runtime with the same name, or null.</returns>
+	private int? FindLayer(Runtime<TInputDevice, TOutputDevice> old, int oldLayerId)
+	{
+		var name = old._LayerTable.LayerIds.First(layer => layer.Value == oldLayerId).Key;
+		return _LayerTable.LayerIds.TryGetValue(name, out var layerId) ? layerId : null;
+	}
+
 	void ITraceableRuntime.ContinueFrom(ITraceableRuntime previous)
 	{
 		var old = (Runtime<TInputDevice, TOutputDevice>)previous;
@@ -439,6 +546,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice> : IHandoverRunt
 		ContinueStates(old);
 		ContinueMouseSticks(old);
 		ContinueModifiers(old);
+		ContinueModifierStates(old);
 		IgnoreHeldButtons();
 
 		if (old._Macros is { } oldMacros)
@@ -446,11 +554,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice> : IHandoverRunt
 			_Macros?.TakeTriggers(oldMacros);
 		}
 
-		int? Find(int oldLayerId)
-		{
-			var name = old._LayerTable.LayerIds.First(layer => layer.Value == oldLayerId).Key;
-			return _LayerTable.LayerIds.TryGetValue(name, out var layerId) ? layerId : null;
-		}
+		int? Find(int oldLayerId) => FindLayer(old, oldLayerId);
 
 		int FindNearest(int oldLayerId)
 		{

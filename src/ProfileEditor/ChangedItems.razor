@@ -13,13 +13,7 @@
 				<div><CardText Of="item.Subject">@item.Name</CardText></div>
 				@foreach (var setting in item.Settings)
 				{
-					@if (setting.IsAdded is { } isAdded)
-					{
-						<div class="d small ver-line-own"><span class="m @(isAdded ? "ver-added" : "bad")">@(isAdded ? "+" : "−")</span> @setting.Name</div>
-						continue;
-					}
-
-					<div class="d small">@setting.Name: @(setting.Same.Start ? "… " : null)@if (setting.Before is not null) {<s>@setting.Before</s>@(" ")}<span class="ver-new">@setting.After</span>@(setting.Same.End ? " …" : null)@if (setting.Here is { } here) {@(" ")<span class="ver-here">here @here</span>}</div>
+					<ChangedLine Setting="setting"/>
 				}
 				@if (Hints?.Invoke(item) is { } hint)
 				{

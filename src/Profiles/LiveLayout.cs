@@ -7,7 +7,7 @@ namespace SharpSticks.Profiles;
 /// <summary>A route whose values are sent.</summary>
 /// <param name="Id">Its id in the profile.</param>
 /// <param name="IsMacro">It also says what it holds down.</param>
-/// <param name="Parts">The names of its outputs if it has two, see <see cref="TelemetryRoute.Parts"/>.</param>
+/// <param name="Parts">The names of its outputs if it has two, see <see cref="TelemetryRoute.Parts"/>, and then those of its steps, see <see cref="LiveSteps"/>.</param>
 internal sealed record LiveRoute(string Id, bool IsMacro, ImmutableArray<string> Parts);
 
 /// <summary>What a joystick has.</summary>

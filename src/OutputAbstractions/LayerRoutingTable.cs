@@ -49,6 +49,12 @@ public sealed class LayerRoutingTable
 	/// <summary>For each output axis one of the axis routes that write to it. In the order of <see cref="LayerSelection.Outputs"/>.</summary>
 	internal ImmutableArray<int> AxisOutputs { get; }
 
+	/// <summary>The layer that each axis route belongs to, in the order of <see cref="LayerSelection.Axes"/>.</summary>
+	internal ImmutableArray<int> AxisLayers { get; private init; }
+
+	internal ImmutableArray<int> MouseLayers { get; private init; }
+	internal ImmutableArray<int> ScrollLayers { get; private init; }
+
 	private LayerRoutingTable(ImmutableArray<LayerSelection> selections, ImmutableArray<ImmutableArray<int>> ancestries,
 		ImmutableArray<LayerLifecycleActions> lifecycleActions, FrozenDictionary<LayerReference, int> layerIds,
 		ImmutableArray<LayerCycleRoute> cycles, ImmutableArray<LayerHoldRoute> holds, ImmutableArray<int> axisOutputs)
@@ -253,7 +259,12 @@ public sealed class LayerRoutingTable
 			ids.ToFrozenDictionary(LayerReference.LayerNameComparer),
 			cycles,
 			holds,
-			[..axisOutputs.Span]);
+			[..axisOutputs.Span])
+		{
+			AxisLayers = [..axes.Select(static entry => entry.LayerId)],
+			MouseLayers = [..mouse.Select(static entry => entry.LayerId)],
+			ScrollLayers = [..scroll.Select(static entry => entry.LayerId)],
+		};
 
 		int Resolve(LayerReference reference) => ids.TryGetValue(reference, out var id)
 			? id

@@ -63,11 +63,64 @@ public static class PickerControls
 		};
 
 	// With every direction of a hat: the diagonals have no row in the Inputs list until something uses them, and this is where they are chosen.
-	private static PickerPage Input(Workspace work, string title, Func<object, bool> accepts, Func<Picked<object>, PickerPage?> done, bool asksName, string device = "") =>
-		Controls("input", title, Lines(ControlsModel.Inputs(work, allDirections: true), accepts), done, [], typed => PickerCustom.NewInputs(work, typed, accepts, done),
-			// The device can have more than the profile knows.
-			(live, control) => Lines(ControlsModel.Inputs(work, live, allDirections: true), accepts).FirstOrDefault(entry => entry.Group.Id == control.Group && entry.Line.Is(control.Origin)),
-			(list, heard) => Heard(work, list, heard, accepts), Hears(accepts, device), asksName);
+	private static PickerPage Input(Workspace work, string title, Func<object, bool> accepts, Func<Picked<object>, PickerPage?> done, bool asksName, string device = "")
+	{
+		var inputs = new KnownInputs(work, allDirections: true);
+		return Controls("input", title, Lines(inputs.Groups, accepts), done, [], typed => PickerCustom.NewInputs(work, typed, accepts, done),
+			(live, control) => inputs.Find(live, control, accepts), (list, heard) => Heard(work, list, heard, accepts, inputs), Hears(accepts, device), asksName);
+	}
+
+	/// <summary>
+	/// The inputs as they were when a question was asked. Finding them all takes longer the more routes there are, and what is
+	/// pressed or moved while the question is open has to be in its list at once, also when several controls react together.
+	/// </summary>
+	private sealed class KnownInputs
+	{
+		private readonly Workspace _Work;
+		private readonly bool _AllDirections;
+		private readonly ProfileDocument _Document;
+
+		// With what the devices have and the profile doesn't know, and what that follows from.
+		private (ProfileDocument Document, int Version, ImmutableArray<ControlGroup> Groups)? _Reported;
+
+		public KnownInputs(Workspace work, bool allDirections)
+		{
+			(_Work, _AllDirections, _Document) = (work, allDirections, work.Document);
+			Groups = ControlsModel.Inputs(work, allDirections: allDirections);
+		}
+
+		public ImmutableArray<ControlGroup> Groups { get; }
+
+		/// <summary>The profile is still the one that <see cref="Groups"/> is about.</summary>
+		private bool IsCurrent => ReferenceEquals(_Document, _Work.Document);
+
+		/// <summary>The line of a control that is reported. The default if it is no answer.</summary>
+		public (ControlGroup Group, ControlLine Line) Find(LiveControls live, LiveControl control, Func<object, bool> accepts)
+		{
+			if (!IsCurrent || In(Groups) is not { Line: { } line } found)
+			{
+				if (_Reported is not var (document, version, _) || !ReferenceEquals(document, _Work.Document) || version != live.Version)
+				{
+					_Reported = (_Work.Document, live.Version, ControlsModel.Inputs(_Work, live, _AllDirections));
+				}
+
+				found = In(_Reported!.Value.Groups);
+				line = found.Line;
+			}
+
+			return line?.Control is { } input && accepts(input) ? found : default;
+
+			(ControlGroup Group, ControlLine Line) In(ImmutableArray<ControlGroup> groups) =>
+				groups.FirstOrDefault(group => group.Id == control.Group) is { } group && group.Lines.FirstOrDefault(line => line.Is(control.Origin)) is { } line ? (group, line) : default;
+		}
+
+		/// <summary>The line of an input of one of the profile's devices. Null if the list has none that is only this input.</summary>
+		public (ControlGroup Group, ControlLine Line)? Find(string alias, object source)
+		{
+			var id = ControlsModel.DeviceGroup(alias);
+			return IsCurrent && Groups.FirstOrDefault(group => group.Id == id) is { } group && group.Lines.FirstOrDefault(line => source.Equals(line.Control)) is { } line ? (group, line) : null;
+		}
+	}
 
 	/// <summary>The kinds of controls that the app listens for when a question takes these answers.</summary>
 	/// <param name="accepts">Asked with one control of each kind.</param>
@@ -85,7 +138,7 @@ public static class PickerControls
 		..accepts(new MouseButtonSourceDto { Button = new((int)NamedMouseButton.Left) }) ? [ListenMessages.NameOf(RuntimeControlKind.MouseButton)] : Array.Empty<string>(),
 	];
 
-	private static HeardLine? Heard(Workspace work, DeviceList list, HeardControl heard, Func<object, bool> accepts)
+	private static HeardLine? Heard(Workspace work, DeviceList list, HeardControl heard, Func<object, bool> accepts, KnownInputs inputs)
 	{
 		if (heard.Control.Kind is RuntimeControlKind.Key or RuntimeControlKind.MouseButton)
 		{
@@ -139,7 +192,9 @@ public static class PickerControls
 			RuntimeControlKind.Hat when ListenMessages.HatOf(heard.Control) is var (hat, direction) => new HatSourceDto { Device = alias, Hat = hat, Direction = direction },
 			_ => new DeviceButtonSourceDto { Device = alias, Button = heard.Control.Number },
 		};
-		return accepts(source) && ControlsModel.InputLine(whole, alias, source) is var (group, line) ? new(group, line, outside, prepare) : null;
+		return accepts(source) && ((prepare is null ? inputs.Find(alias, source) : null) ?? ControlsModel.InputLine(whole, alias, source)) is var (group, line)
+			? new(group, line, outside, prepare)
+			: null;
 	}
 
 	private static string FreeName(IEnumerable<DeviceDto> devices, string name)
@@ -365,7 +420,8 @@ public static class PickerControls
 	/// <param name="done">Gets the group and the origin of the control, as the lists name them.</param>
 	public static PickerPage NewControl(Workspace work, bool isOutput, string name, Action<string, string> done)
 	{
-		var free = Lines(isOutput ? ControlsModel.Outputs(work) : ControlsModel.Inputs(work), static _ => true).Where(static entry => !IsKnown(entry.Line)).ToImmutableArray();
+		var inputs = isOutput ? null : new KnownInputs(work, allDirections: false);
+		var free = Lines(inputs?.Groups ?? ControlsModel.Outputs(work), static _ => true).Where(static entry => !IsKnown(entry.Line)).ToImmutableArray();
 		return New(isOutput ? "output" : "input", name, free, picked =>
 		{
 			if (picked.Prepare is not null)
@@ -381,9 +437,8 @@ public static class PickerControls
 			}
 
 			return null;
-		}, isOutput ? null : (live, control) => Lines(ControlsModel.Inputs(work, live), static _ => true)
-			.FirstOrDefault(entry => entry.Group.Id == control.Group && entry.Line.Is(control.Origin)),
-			isOutput ? null : (list, heard) => Heard(work, list, heard, static _ => true), isOutput ? default : Hears(static _ => true));
+		}, inputs is null ? null : (live, control) => inputs.Find(live, control, static _ => true),
+			inputs is null ? null : (list, heard) => Heard(work, list, heard, static _ => true, inputs), isOutput ? default : Hears(static _ => true));
 	}
 
 	/// <summary>Asks which control gets the name the user typed, or asks for the name afterwards.</summary>

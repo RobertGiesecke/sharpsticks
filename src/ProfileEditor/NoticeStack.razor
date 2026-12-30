@@ -1,18 +1,29 @@
 @* The notices at the bottom right, one above the other. Each has its buttons and one that closes it. *@
 @implements IDisposable
+@using Microsoft.JSInterop
+@inject IJSRuntime Js
 <div class="toasts" role="status">
 	@ChildContent
 	@foreach (var notice in Notices.Items)
 	{
 		<div class="toast @(notice.Kind switch { NoticeKind.Done => "done", NoticeKind.Ask => "ask", _ => "bad" })" @key="notice.Key" data-about="@notice.About"
-		     @onmouseenter="() => Notices.Hold(notice)" @onmouseleave="() => Notices.Release(notice)">
-			<span class="toast-text" title="@notice.Tip">@notice.Text</span>
+		     @onmouseenter="() => Notices.Hold(notice)" @onmouseleave="() => Notices.Release(notice)" @onfocusin="() => Notices.Hold(notice, NoticeHold.Focus)" @onfocusout="() => Notices.Release(notice, NoticeHold.Focus)">
+			<div class="toast-text" title="@notice.Tip">@notice.Text
+				@foreach (var change in notice.Changes.Take(UndoneText.Named(notice.Changes.Length)))
+				{
+					<ChangedLine Setting="change"/>
+				}
+				@if (UndoneText.Rest(notice.Changes.Length) is { } rest)
+				{
+					<div class="d small">@rest</div>
+				}
+			</div>
 			<span class="toast-actions">
 				@foreach (var action in notice.Actions)
 				{
 					<button class="b" data-action="@(action.Name ?? action.Label)" data-anywhere title="@action.Tip" @onclick="() => RunAsync(notice, action)">@action.Label</button>
 				}
-				<button class="q" aria-label="Dismiss" data-action="" title="Hide this message." @onclick="() => Notices.Dismiss(notice)">×</button>
+				<button class="q" aria-label="Dismiss" data-action="" title="Hide this message." @onclick="() => Close(notice)">×</button>
 			</span>
 		</div>
 	}
@@ -40,11 +51,31 @@
 
 	private void OnChanged() => InvokeAsync(StateHasChanged);
 
+	/// <summary>The button that was clicked goes with its notice.</summary>
+	private bool _HasClosed;
+
+	private void Close(Notice notice)
+	{
+		_HasClosed = true;
+		Notices.Dismiss(notice);
+	}
+
+	protected override void OnAfterRender(bool firstRender)
+	{
+		// Without the focus, the page would get no keys.
+		if (_HasClosed && ModeDom.HasNoFocus(Js))
+		{
+			ModeDom.Focus(Js, "frame");
+		}
+
+		_HasClosed = false;
+	}
+
 	private async Task RunAsync(Notice notice, NoticeAction action)
 	{
 		if (action.Closes)
 		{
-			Notices.Dismiss(notice);
+			Close(notice);
 		}
 
 		await action.Run();

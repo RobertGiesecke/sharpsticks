@@ -86,11 +86,8 @@ internal sealed class ExtensionFile(string path)
 		{
 			try
 			{
-				return JsonSerializer.Deserialize(File.ReadAllText(path), ExtensionJsonContext.Default.ExtensionRecord) ?? new();
-			}
-			catch (Exception exception) when (exception is FileNotFoundException or DirectoryNotFoundException)
-			{
-				return new();
+				// Nothing may be built, kept or deleted as if there were no extensions while another thread replaces it.
+				return SafeRead.TextOrNull(path) is { } text ? JsonSerializer.Deserialize(text, ExtensionJsonContext.Default.ExtensionRecord) ?? new() : new();
 			}
 			// Another process of the app is replacing it.
 			catch (Exception exception) when (tries > 1 && exception is IOException or UnauthorizedAccessException)

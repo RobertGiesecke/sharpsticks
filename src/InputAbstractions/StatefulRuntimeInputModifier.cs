@@ -1,4 +1,4 @@
-﻿using System.Runtime.CompilerServices;
+using System.Runtime.CompilerServices;
 
 namespace SharpSticks.InputAbstractions;
 
@@ -46,6 +46,9 @@ public abstract record StatefulRuntimeInputModifier<TValue, TState> : IRuntimeIn
 
 	/// <summary>The committed state, e.g. for debug views.</summary>
 	protected ref readonly TState State => ref _State;
+
+	/// <summary>To go on from where another one is, between two frames.</summary>
+	internal ref TState ChangeableState => ref _State;
 
 	protected abstract TValue Apply(TValue input, InputFrame frame, ref TState state, ApplyMode applyMode);
 

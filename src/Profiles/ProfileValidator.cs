@@ -542,6 +542,7 @@ public static partial class ProfileValidator
 			WhenPressedDto whenPressed => Refers(whenPressed.Pressed, id, visited)
 			                              || Refers(whenPressed.NotPressed, id, visited),
 			AxisValueDto axisValue => Refers(axisValue.Modifier, id, visited),
+			ModifierChainDto chain => chain.Steps.OrEmpty().Any(step => Refers(step, id, visited)),
 			CustomModifierDto custom => ModifiersIn(custom).Any(inner => Refers(inner, id, visited)),
 			_ => false,
 		};
@@ -700,6 +701,10 @@ public static partial class ProfileValidator
 			CheckFinite(fine.Offset, $"{path}.offset");
 			CheckModifier(fine.Modifier, $"{path}.modifier");
 			CheckModifiers(fine.SwitchAxes.OrEmpty(), $"{path}.switchAxes");
+			if ((fine.Overflow ?? FineAxisOptions.DefaultOverflow) != FineAxisOptions.DefaultOverflow && fine.SwitchAxes.OrEmpty().IsEmpty)
+			{
+				Warning("fine-axis.no-lever", $"{path}.overflow", "This has no effect without a lever.");
+			}
 		}
 
 		private void CheckAbsoluteRelative(AbsoluteRelativeRouteDto route, string path)
@@ -971,11 +976,42 @@ public static partial class ProfileValidator
 					CheckReading(axisValue.Source, false, $"{path}.source", "lever");
 					CheckModifier(axisValue.Modifier, $"{path}.modifier");
 					break;
+				case ModifierChainDto chain:
+					CheckSteps(chain.Steps.OrEmpty(), $"{path}.steps");
+					break;
 				case CustomModifierDto custom:
 					CheckCustom(custom, CustomCategories.Modifier, path);
 					break;
 			}
 		}
+
+		private void CheckSteps(ImmutableArray<ModifierDto> steps, string path)
+		{
+			if (steps.IsEmpty)
+			{
+				Warning("chain.no-step", path, "This list has no steps, so it changes nothing.");
+			}
+
+			CheckModifiers(steps, path);
+			for (var index = 1; index < steps.Length; index++)
+			{
+				if (IgnoresInput(steps[index], 0))
+				{
+					Warning("chain.no-effect", $"{path}[{index}]", "The steps before this one have no effect.");
+				}
+			}
+		}
+
+		/// <summary>Whether it gives the same whatever comes in, because it reads another axis instead.</summary>
+		private bool IgnoresInput(ModifierDto? modifier, int depth) => modifier switch
+		{
+			// Curves that refer to each other in a circle are an error of their own.
+			_ when depth > 8 => false,
+			AxisValueDto => true,
+			CurveReferenceDto reference => IgnoresInput(_Curves.GetValueOrDefault(reference.Curve), depth + 1),
+			ModifierChainDto chain => chain.Steps.OrEmpty().Any(step => IgnoresInput(step, depth + 1)),
+			_ => false,
+		};
 
 		private void CheckActions(ImmutableArray<MacroActionDto>? actions, string path)
 		{

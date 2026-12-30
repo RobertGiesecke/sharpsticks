@@ -332,6 +332,7 @@ public static partial class ProfileExporter
 				FineScale = o.FineAxisScale,
 				SwitchAxes = Modifiers(o.SwitchAxes) is { Length: > 0 } switchAxes ? switchAxes : null,
 				SwitchThreshold = Unless(o.SwitchThreshold, defaults.SwitchThreshold),
+				Overflow = Unless(o.Overflow, defaults.Overflow),
 				FineDeadzone = Unless(o.FineDeadzone, defaults.FineDeadzone),
 				Hysteresis = Unless(o.Hysteresis, defaults.Hysteresis),
 				Scale = Unless(sign * o.Scale, defaults.Scale),
@@ -582,6 +583,9 @@ public static partial class ProfileExporter
 				case AxisBindingWithModifier axisValue:
 					Count(axisValue.Modifier, key + "|value", label, role);
 					break;
+				case ModifierChain chain:
+					CountAll(chain.Steps, key + "|step", label, role + " step");
+					break;
 				default:
 					CountAll(CustomParts(modifier), key + "|custom", label, role + " part");
 					break;
@@ -617,6 +621,7 @@ public static partial class ProfileExporter
 					[blended.NormalCurve, blended.PrecisionCurve, blended.BlendFactorCurve, ..blended.ModifierAxes.OrEmpty()],
 				WhenButtonPressedAxisModifier whenPressed => [whenPressed.WhenPressed, whenPressed.WhenNotPressed],
 				AxisBindingWithModifier axisValue => [axisValue.Modifier],
+				ModifierChain chain => chain.Steps.OrEmpty(),
 				null => [],
 				_ => (IEnumerable<IAxisModifier?>)CustomParts(modifier),
 			};
@@ -706,6 +711,9 @@ public static partial class ProfileExporter
 					return new AxisValueDto { Source = Source((IAxisSource)axis) };
 				case AxisBindingWithModifier axis:
 					return new AxisValueDto { Source = Source(axis.SourceAxis), Modifier = Modifier(axis.Modifier) };
+				case ModifierChain chain:
+					// As it is built: the steps of a chain inside a chain are steps of the outer one. A shared one is an entry of its own.
+					return ModifierChainDto.Of([..Modifiers(chain.Steps).SelectMany(static step => step is ModifierChainDto inner ? inner.Steps : [step])]) ?? new CurveDto();
 				default:
 					return CustomDefinition(modifier);
 			}

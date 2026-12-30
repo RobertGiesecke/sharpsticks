@@ -105,7 +105,7 @@ internal sealed partial class ProfileStore
 			lock (_Gate)
 			{
 				// Never over a profile, or over anything else that happens to be in the folder.
-				var was = File.Exists(path) ? SafeRead.Text(path) : null;
+				var was = SafeRead.TextOrNull(path);
 				if (was is not null && !IsDeviceText(was))
 				{
 					throw NoDeviceFile(name);

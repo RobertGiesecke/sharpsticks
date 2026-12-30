@@ -1,6 +1,7 @@
 using System.Runtime.Versioning;
 using System.Security.AccessControl;
 using System.Security.Principal;
+using SharpSticks.Profiles;
 
 namespace SharpSticks.App;
 
@@ -21,7 +22,9 @@ internal static class SafeWrite
 	/// <exception cref="UnauthorizedAccessException">As above.</exception>
 	public static void Replace(string path, string text, bool isPrivate = false, Action<TimeSpan>? wait = null)
 	{
-		var temporary = path + ".new";
+		//TODO: two processes of the app that read a file, change it and write it at the same time still undo each other's change.
+		var temporary = path + FileReplacements.Suffix;
+		KeepLeftOver(path, temporary);
 		if (isPrivate)
 		{
 			WritePrivate(temporary, text);
@@ -35,13 +38,25 @@ internal static class SafeWrite
 		{
 			try
 			{
-				File.Move(temporary, path, overwrite: true);
+				FileReplacements.Move(temporary, path);
 				return;
 			}
 			catch (Exception exception) when (left > 1 && exception is IOException or UnauthorizedAccessException)
 			{
 				(wait ?? Thread.Sleep)(Wait);
 			}
+		}
+	}
+
+	/// <summary>
+	/// A process that ended in the middle can have left the only copy of a file under its temporary name. It may be incomplete, so it isn't
+	/// used, but it isn't written over either.
+	/// </summary>
+	private static void KeepLeftOver(string path, string temporary)
+	{
+		if (!File.Exists(path) && File.Exists(temporary) && !FileReplacements.IsUnderway(path) && !FileReplacements.IsUnderwayElsewhere(path))
+		{
+			File.Move(temporary, $"{path}.left-{DateTime.UtcNow:yyyyMMdd-HHmmssfff}");
 		}
 	}
 

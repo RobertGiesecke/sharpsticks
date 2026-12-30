@@ -360,7 +360,7 @@ These chapters are about the settings of anything you write here.
 | `ButtonTarget` | Anything that can be pressed: an output button, a key, a mouse button or the wheel | Output picker |
 | `OutputButtonBinding`, `KeyTarget`, `MouseButtonTarget`, `ScrollTarget` | One kind of it. In a macro step, use `OutputButtonBinding`, or `Key` for a key | Output picker |
 | `IAxisModifier` | Any modifier, such as a curve. Not in a macro step | Curve picker, with the settings of an own curve |
-| `AxisCurve`, `BlendedAxisCurve`, `WhenButtonPressedAxisModifier`, `AxisBindingWithModifier` | One kind of modifier. Not in a macro step | Curve picker |
+| `AxisCurve`, `BlendedAxisCurve`, `WhenButtonPressedAxisModifier`, `AxisBindingWithModifier`, `ModifierChain` | One kind of modifier. Not in a macro step | Curve picker |
 | `IMacroAction` | Any macro step | Step picker |
 | `ImmutableArray<T>` of one of these | Several of them | List with add and remove |
 

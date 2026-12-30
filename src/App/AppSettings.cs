@@ -21,17 +21,26 @@ internal sealed class AppSettingsFile(string path) : IAppSettings
 	{
 		lock (_Gate)
 		{
-			return ReadFile();
+			try
+			{
+				return ReadFile();
+			}
+			catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+			{
+				return new();
+			}
 		}
 	}
 
+	/// <exception cref="IOException">Nobody knows what is in it, so it must not be written over.</exception>
+	/// <exception cref="UnauthorizedAccessException">As above.</exception>
 	private AppSettingsDocument ReadFile()
 	{
 		try
 		{
-			return File.Exists(path) ? ProfileJson.ParseSettings(SafeRead.Text(path)) : new();
+			return SafeRead.TextOrNull(path) is { } text ? ProfileJson.ParseSettings(text) : new();
 		}
-		catch (Exception exception) when (exception is ProfileException or IOException or UnauthorizedAccessException)
+		catch (ProfileException)
 		{
 			return new();
 		}
@@ -41,15 +50,15 @@ internal sealed class AppSettingsFile(string path) : IAppSettings
 	{
 		lock (_Gate)
 		{
-			var old = ReadFile();
-			var changed = change(old);
-			if (ProfileJson.Write(changed) == ProfileJson.Write(old))
-			{
-				return;
-			}
-
 			try
 			{
+				var old = ReadFile();
+				var changed = change(old);
+				if (ProfileJson.Write(changed) == ProfileJson.Write(old))
+				{
+					return;
+				}
+
 				Directory.CreateDirectory(Path.GetDirectoryName(path)!);
 				SafeWrite.Replace(path, ProfileJson.Write(changed) + "\n");
 			}

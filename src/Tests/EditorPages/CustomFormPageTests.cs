@@ -281,7 +281,7 @@ public sealed class CustomFormPageTests
 			  {{AxisRoute("gone", "left", "x", "x", more: """, "modifier": { "kind": "custom", "type": "other.gone", "values": { "keep": 3 } }""")}},
 			  { "kind": "macro", "id": "macro", "layer": "main", "source": { "kind": "button", "device": "left", "button": 5 }, "onPress": [{ "kind": "custom", "type": "other.step", "values": { "a": 1 } }] }
 			]
-			""")).With(Connected));
+			""")) { IsRunning = true }.With(Connected));
 		await page.UntilAsync(() => ToFix(page) == "2 to fix");
 
 		Assert.Contains("not available", page.Text("main [data-route=gone]"), StringComparison.Ordinal);
@@ -290,6 +290,15 @@ public sealed class CustomFormPageTests
 		Assert.Equal("This needs other.gone. Its settings are kept.", page.Text("[data-needs='other.gone']"));
 		await page.ClickAsync("main [data-route=macro]");
 		Assert.Contains("needs other.step", page.Text("#macro-press"), StringComparison.Ordinal);
+		await page.ClickAsync("main [data-route=gone]");
+		await page.EnterAsync("#nmOut", "Renamed");
+		await page.UntilAsync(() => page.Has("#apply"));
+		Assert.True(page.One("#apply").IsDisabled);
+
+		// It may be there when the code is built, and until then the app decides.
+		page.Host.SetBuild("building");
+		await IsRightAsync(page);
+		Assert.False(page.One("#apply").IsDisabled);
 	}
 
 	/// <summary>With its paragraphs apart, above the form. And a tooltip has no full stop where there is no help.</summary>

@@ -26,6 +26,12 @@
 
 	[Parameter, EditorRequired] public PointerMoves Pointer { get; set; } = null!;
 
+	/// <summary>An element with this has a text that takes some work. It is only asked for when the tooltip opens.</summary>
+	public const string Late = "data-tip-late";
+
+	/// <summary>Gives the text for a value of <see cref="Late"/>. Null for the title of the element.</summary>
+	[Parameter] public Func<string, string?>? TextOf { get; set; }
+
 	private Tip? _Shown;
 	private IJSInProcessObjectReference? _Element;
 	private int _Turn;
@@ -149,6 +155,12 @@
 
 		// It can have changed since, for example on a button that has been switched off.
 		text = element.Invoke<string?>("getAttribute", "title") is { Length: > 0 } newer ? newer : text;
+		if (element.Invoke<string?>("getAttribute", Late) is { } late && TextOf?.Invoke(late) is { } worked)
+		{
+			text = worked;
+			element.InvokeVoid("setAttribute", "aria-description", text);
+		}
+
 		if (IsRepeated(element, text))
 		{
 			return;

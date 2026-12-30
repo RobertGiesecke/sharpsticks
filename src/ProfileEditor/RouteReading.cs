@@ -147,6 +147,7 @@ public static class RouteReading
 			Source = value.Source is DeviceAxisSourceDto source ? change(path + ".source", source) : value.Source,
 			Modifier = WithInner(value.Modifier, path + ".modifier", change),
 		},
+		ModifierChainDto chain => chain with { Steps = WithInner(chain.Steps, path + ".steps", change) },
 		_ => modifier,
 	};
 
@@ -154,8 +155,11 @@ public static class RouteReading
 	/// The one lever of a blend and its travel, from 0 where it rests to 1 where it is fully pulled. Null if
 	/// the profile doesn't say where the lever rests, or if there are several.
 	/// </summary>
-	public static LeverPull? Pull(ProfileDocument document, BlendedCurveDto blend) =>
-		blend.Factors.OrEmpty() is [AxisValueDto { Modifier: null, Source: DeviceAxisSourceDto source }]
+	public static LeverPull? Pull(ProfileDocument document, BlendedCurveDto blend) => Pull(document, blend.Factors.OrEmpty());
+
+	/// <summary>The same for the levers of a blend or of a fine axis.</summary>
+	public static LeverPull? Pull(ProfileDocument document, ImmutableArray<ModifierDto> levers) =>
+		levers is [AxisValueDto { Modifier: null, Source: DeviceAxisSourceDto source }]
 		&& AxisReading.InModifier(document.Devices, source) is { RestsAt: { } end } reading
 			? new(As(source, reading), end, reading.DeadPartOfLever)
 			: null;
@@ -314,8 +318,11 @@ public static class RouteReading
 	/// The one axis that moves a blend, as the running profile reads it. Null if the blend has several, or
 	/// something between the axis and its share.
 	/// </summary>
-	public static AxisSourceDto? Lever(ProfileDocument document, BlendedCurveDto blend) =>
-		blend.Factors.OrEmpty() is [AxisValueDto { Modifier: null, Source: DeviceAxisSourceDto source }] ? InModifier(document, source) : null;
+	public static AxisSourceDto? Lever(ProfileDocument document, BlendedCurveDto blend) => Lever(document, blend.Factors.OrEmpty());
+
+	/// <summary>The same for the levers of a blend or of a fine axis.</summary>
+	public static AxisSourceDto? Lever(ProfileDocument document, ImmutableArray<ModifierDto> levers) =>
+		levers is [AxisValueDto { Modifier: null, Source: DeviceAxisSourceDto source }] ? InModifier(document, source) : null;
 
 	/// <summary>Whether a route that is the same in both profiles reads its axes in another way, because of where they rest.</summary>
 	public static bool IsReadOtherwise(ProfileDocument document, ProfileDocument other, RouteDto route)

@@ -113,10 +113,14 @@ public static class DeviceWaits
 	private static object? Read(ProfileDocument document, object? control) =>
 		control is ComputedButtonSourceDto computed ? States.ControlOf(document, computed.Source, withToggles: true) : control;
 
-	private static IEnumerable<(object? Control, bool IsLever)> Levers(RouteDto route) =>
-		(route is FineAxisRouteDto fine ? fine.Modifier : RouteModifier.Get(route)) is BlendedCurveDto blend
-			? blend.Factors.OrEmpty().OfType<AxisValueDto>().Select(static factor => ((object?)factor.Source, true))
-			: [];
+	private static IEnumerable<(object? Control, bool IsLever)> Levers(RouteDto route) => Levers(route is FineAxisRouteDto fine ? fine.Modifier : RouteModifier.Get(route));
+
+	private static IEnumerable<(object? Control, bool IsLever)> Levers(ModifierDto? modifier) => modifier switch
+	{
+		BlendedCurveDto blend => blend.Factors.OrEmpty().OfType<AxisValueDto>().Select(static factor => ((object?)factor.Source, true)),
+		ModifierChainDto chain => chain.Steps.OrEmpty().SelectMany(Levers),
+		_ => [],
+	};
 
 	/// <summary>The status of a device that is connected, but whose values nobody gets.</summary>
 	public const string CantBeRead = "Can’t be read";

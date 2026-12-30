@@ -140,7 +140,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		var active = _ActiveSelection;
 		for (var index = 0; index < _AxisRoutes.Length; index++)
 		{
-			if (active.Axes[index])
+			if (active.Axes[index] && !IsSharedWithAnEarlierOne(index, active.Axes))
 			{
 				Resume(_AxisRoutes[index].RuntimeModifier, _PausedSince, now);
 			}
@@ -188,6 +188,25 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		_Macros?.TakeTriggers(frame);
 		RestAxisOutputsAfterPause();
 		ProcessFrame(debugLogger);
+	}
+
+	/// <summary>Whether a route before this one works with the same state, which has skipped the time already then.</summary>
+	private bool IsSharedWithAnEarlierOne(int index, ImmutableArray<bool> active)
+	{
+		if (_AxisRoutes[index].RuntimeModifier is not ISharingRuntimeModifier { SharedState: var shared })
+		{
+			return false;
+		}
+
+		for (var other = 0; other < index; other++)
+		{
+			if (active[other] && Shares(other, shared))
+			{
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	/// <summary>The axes that no route writes now go back to where their layer wants them.</summary>

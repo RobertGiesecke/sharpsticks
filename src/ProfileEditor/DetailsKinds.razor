@@ -1,4 +1,6 @@
 @* The details of the axis routes with more than two ends: merged from two axes, fine axis, absolute from relative. *@
+@inject Microsoft.JSInterop.IJSRuntime Js
+@inject TimeProvider Clock
 @{
 	var document = Work.Document;
 	var id = Route.Id;
@@ -63,31 +65,55 @@
 	{
 		var text = new RouteText(document);
 		var source = RouteReading.Source(document, fine, AxisUse.Main, Work.Kinds);
-		var stages = Stages(fine);
+		// The curve comes after these, see FineStages.
+		var stages = Stages(source, fine.Scale, fine.Offset, null);
+		var running = Running(fine.Modifier);
 		var levers = fine.SwitchAxes.OrEmpty();
 		var pulled = Pulled(fine);
-		var isOpen = pulled is null || pulled >= (fine.SwitchThreshold ?? RouteKinds.SwitchThreshold);
-		var (coarse, small) = StageMath.Split(fine, stages.Curved, pulled);
 		var isUnknown = LacksInput && source is not null && !IsMoved(source);
-		ImmutableArray<LiveStages.End> ends =
-		[
-			new("coarse", "Coarse", "What the coarse output receives.", isUnknown ? double.NaN : coarse),
-			new("fine", "Fine", "What the fine output receives. For the simulated input, the page doesn’t keep the lag between the two that the running profile has.", isUnknown ? double.NaN : small),
-		];
+		// The lever of a blend is often the one that switches too. One slider moves both then.
+		var switching = LeverAxes.Of(document, levers, Work.Kinds);
+		var blends = ModifierStages.Blends(document, fine.Modifier).ToList();
+		var blending = blends.Select(blend => (Levers: blend.Factors.OrEmpty(), Axes: LeverAxes.Of(document, blend.Factors.OrEmpty(), Work.Kinds)!)).Where(static entry => entry.Axes is not null).DistinctBy(static entry => entry.Axes.Key).ToList();
+		var isShared = switching is not null && blending.RemoveAll(entry => entry.Axes.Key == switching.Key) > 0;
+		var hasSeveral = blending.Count + (pulled is null ? 0 : 1) > 1;
+		var notHeld = running is null && blends.Exists(static blend => blend.Stateful == true) ? " The page doesn’t hold the value that the blend holds in the running profile." : null;
 		<DetailsStage Work="Work" RouteId="@id" View="View" ReadOnly="ReadOnly" Input="stages.Scaled" IsUnsigned="source is DeviceAxisSourceDto { Mode: AxisMode.Unsigned }"
 		              Modifier="fine.Modifier" Path="@ModifierStages.Path(document, fine, string.Empty)" OnView="StateHasChanged" Label="Curve"
 		              OnInput="change => Simulate(source, change.Value, fine.Scale, fine.Offset, change.Fine)"
 		              Put="(changed, modifier) => RouteModifier.Replace(changed, id, route => ModifierStages.Set(route, string.Empty, modifier))"/>
-		<LiveStages RouteId="@liveId" Preview="preview" Simulated="isUnknown ? AxisStages.Unknown : stages" OutputText="DetailsText.Live" Ends="ends">
-			@* Without a lever, the line about the levers says it. *@
-			@if (!levers.IsEmpty)
-			{
-				<p class="d note" id="fine-state">@(isOpen ? "The lever is pulled: the fine output is used for small values." : "The lever isn’t pulled far enough for the fine output.")</p>
-			}
-		</LiveStages>
+		<FineStages RouteId="@liveId" Preview="preview" Work="Work" Fine="fine" Stages="stages" Inputs="View.Inputs" Running="running" Pulled="pulled" IsUnknown="isUnknown"/>
 		@if (source is not null)
 		{
-			<LiveSwitch RouteId="@liveId" Preview="preview"><DetailsSimulate Value="stages.Raw" OnChange="value => OnRaw(source, value)"/></LiveSwitch>
+			<LiveSwitch RouteId="@liveId" Preview="preview">
+				<div class="@(pulled is null && blending.Count == 0 ? null : "sliders")">
+					<DetailsSimulate Value="stages.Raw" OnChange="value => OnRaw(source, value)"/>
+					@if (pulled is { } reads)
+					{
+						@LeverSlider("fine-lever", "lever", hasSeveral ? $"Simulate {ModifierStages.LeverNames(levers, text)}" : "Simulate lever", "Move the lever of the fine output",
+							$"Pull the lever without touching the device, to see {(isShared ? "the blend and " : null)}which output moves.{notHeld}",
+							switching?.At(Raw) ?? reads, RouteReading.Pull(document, levers), value => Pull(switching, value))
+					}
+					@foreach (var (index, (factors, axes)) in blending.Index())
+					{
+						var name = ModifierStages.LeverNames(factors, text);
+						@LeverSlider($"fine-blend-lever-{index.ToString(CultureInfo.InvariantCulture)}", $"blend-lever-{index.ToString(CultureInfo.InvariantCulture)}", hasSeveral ? $"Simulate {name}" : "Simulate lever",
+							$"Move the lever {name} to preview the blend", $"Pull the lever without touching the device, to see the blend.{notHeld}", axes.At(Raw), RouteReading.Pull(document, factors), value => axes.Pull(value, OnRaw))
+					}
+				</div>
+			</LiveSwitch>
+			@if (switching is not null)
+			{
+				<LiveLeverRow RouteId="@liveId" Id="fine-lever-live" Label="@(hasSeveral ? ModifierStages.LeverNames(levers, text) : "Lever")" Tip="How far the lever is pulled now. The fine output is used from “Lever from”." Axes="switching"/>
+			}
+			@foreach (var (index, (factors, axes)) in blending.Index())
+			{
+				<LiveLeverRow RouteId="@liveId" Id="@($"blend-lever-live-{index.ToString(CultureInfo.InvariantCulture)}")" Label="@(hasSeveral ? ModifierStages.LeverNames(factors, text) : "Lever")" Tip="How far the lever is pulled now. It moves the blend." Axes="axes"/>
+			}
+			@if (switching is not null || blending.Count > 0)
+			{
+				<LiveWatch @key="Work"/>
+			}
 		}
 		@if (fine.Source is not IUnsupportedDto)
 		{
@@ -105,7 +131,7 @@
 			               OnChange="value => Set(fine with { FineScale = value ?? RouteKinds.FineScale }, nameof(fine.FineScale))"/>
 			<DetailsNumber Id="f-deadzone" Label="Fine deadzone" Tip="While the fine output is used, values below this part of its range are sent as its exact center, so that a stick at rest sends nothing." Value="@(fine.FineDeadzone ?? 0.0)" Step="0.01" Min="0" Max="0.99" ReadOnly="ReadOnly" OnDone="Work.EndStep"
 			               OnChange="value => Set(fine with { FineDeadzone = Unless(value, 0.0) }, nameof(fine.FineDeadzone))"/>
-			<DetailsNumber Id="f-hysteresis" Label="Hysteresis" Tip="Keeps the value from going back and forth between the two outputs at the border: the fine output is used again only this much below it." Value="fine.Hysteresis" Usual="RouteKinds.Hysteresis" Step="0.05" Min="0" Max="0.99" ReadOnly="ReadOnly" OnDone="Work.EndStep"
+			<DetailsNumber Id="f-hysteresis" Label="Hysteresis" Tip="@HysteresisTip(fine)" Value="fine.Hysteresis" Usual="RouteKinds.Hysteresis" Step="0.05" Min="0" Max="0.99" ReadOnly="ReadOnly" OnDone="Work.EndStep"
 			               OnChange="value => Set(fine with { Hysteresis = Unless(value, RouteKinds.Hysteresis) }, nameof(fine.Hysteresis))"/>
 			@* Without a lever nothing is compared with it. *@
 			@if (!levers.IsEmpty || fine.SwitchThreshold is not null)
@@ -131,7 +157,24 @@
 			<PickerButton Id="fine-lever-add" Action="Add a lever that switches to the fine output…" Class="q" Title="The fine output is then used only while this lever is pulled far enough, such as a zoom lever." Disabled="ReadOnly"
 			              Page="() => PickerBlend.Lever(Work, lever => SetLevers(lever.Prepare, all => all.Add(lever.Value)))">@(levers.IsEmpty ? "Only while a lever is pulled…" : "or…")</PickerButton>
 		</div>
-		//TODO: who takes over a value above the fine share while the lever is pulled is the owner's open decision. The library hands it to the coarse output; the page offers no choice.
+		@* Without a lever it has no effect. If the file has it all the same, it can be seen and cleared. *@
+		@if (!levers.IsEmpty || RouteKinds.Overflow(fine) != FineAxisOptions.DefaultOverflow)
+		{
+			<div class="four two settings" id="fine-overflow">
+				<label class="wide" title="What happens while the lever is pulled and the value is above the fine share. If it stops there, the value jumps to where the input is when the lever is let go."><span class="d small">@RouteKinds.OverflowLabel</span>
+					<select id="f-overflow" class="f" data-action="what happens to larger values while the lever is pulled" disabled="@ReadOnly" @bind:get="RouteKinds.Overflow(fine).ToString()" @bind:set="value => SetOverflow(fine, value)">
+						@foreach (var choice in Enum.GetValues<FineAxisOverflow>().OrderBy(static known => known != FineAxisOptions.DefaultOverflow))
+						{
+							<option value="@choice.ToString()" data-action="@($"{RouteKinds.OverflowLabel}: {RouteKinds.Name(choice).ToLowerInvariant()}")">@RouteKinds.Name(choice)</option>
+						}
+					</select></label>
+			</div>
+			var overflowPath = $"routes[{document.Routes.OrEmpty().IndexOf(fine).ToString(CultureInfo.InvariantCulture)}].overflow";
+			@foreach (var problem in Work.Problems.Where(problem => problem.Path == overflowPath))
+			{
+				<p class="small @(problem.Severity == ProblemSeverity.Error ? "bad" : "d") field-problem" id="f-overflow-problem" role="status">@ProblemText.Message(Work, problem)</p>
+			}
+		}
 		break;
 	}
 	case AbsoluteRelativeRouteDto relative:
@@ -232,6 +275,11 @@
 
 	[Parameter, EditorRequired] public Action<AxisSourceDto, double> OnRaw { get; set; } = null!;
 
+	/// <summary>Where somebody has moved several levers together, from 0 to 1.</summary>
+	[Parameter] public double? Lever { get; set; }
+
+	[Parameter, EditorRequired] public Action<double> OnLever { get; set; } = null!;
+
 	[Parameter] public bool ReadOnly { get; set; }
 
 	protected override void OnParametersSet()
@@ -272,14 +320,16 @@
 		_ => string.Empty,
 	};
 
+	private static string HysteresisTip(FineAxisRouteDto fine) =>
+		RouteKinds.StopsAtEnd(fine) ? "Keeps the outputs from switching back and forth: the lever counts as let go only this much below “Lever from”."
+		: fine.SwitchAxes.OrEmpty().IsEmpty ? "Keeps the value from going back and forth between the two outputs at the border: the fine output is used again only this much below it."
+		: "Keeps the outputs from switching back and forth at the border: the fine output is used again only this much below the fine share, and the lever counts as let go only this much below “Lever from”.";
+
 	private AxisStages Stages(MergedAxisRouteDto merged, string path)
 	{
 		var input = path == RouteSources.Second ? merged.Second : merged.First;
 		return Stages(RouteReading.Source(Work.Document, merged, path, Work.Kinds), input.Scale, input.Offset, input.Modifier);
 	}
-
-	private AxisStages Stages(FineAxisRouteDto fine) =>
-		Stages(RouteReading.Source(Work.Document, fine, AxisUse.Main, Work.Kinds), fine.Scale, fine.Offset, fine.Modifier);
 
 	private AxisStages Stages(AxisSourceDto? source, double? scale, double? offset, ModifierDto? modifier)
 	{
@@ -295,10 +345,70 @@
 		return new(raw, normalized, scaled, curved, AxisArithmetic.Output(curved));
 	}
 
-	/// <summary>How far the levers of a fine axis are pulled: the one that is pulled furthest counts. Null without levers.</summary>
-	private double? Pulled(FineAxisRouteDto fine) => fine.SwitchAxes.OrEmpty() is { IsEmpty: false } levers
-		? Math.Clamp(levers.Max(lever => StageMath.Apply(Work.Document, lever, 0.0, View.Inputs, Work.Kinds)), 0.0, 1.0)
-		: null;
+	private (ModifierDto Modifier, object? Curves, object? Devices, CustomKinds Kinds, int Seen, ModifierSimulation? Simulation)? _Running;
+
+	/// <summary>
+	/// Kept while the curve is the same, because it holds what a blend holds. It starts again when an axis turns out to rest
+	/// elsewhere: that is not a movement.
+	/// </summary>
+	private ModifierSimulation? Running(ModifierDto? modifier)
+	{
+		if (modifier is null)
+		{
+			_Running = null;
+			return null;
+		}
+
+		var (document, seen) = (Work.Document, Values?.Controls.SeenCount ?? 0);
+		if (_Running is not { } made || made.Modifier != modifier || !ReferenceEquals(made.Curves, document.Curves) || !ReferenceEquals(made.Devices, document.Devices)
+		    || !ReferenceEquals(made.Kinds, Work.Kinds) || made.Seen != seen)
+		{
+			_Running = made = (modifier, document.Curves, document.Devices, Work.Kinds, seen, ModifierSimulation.For(document, modifier, Work.Kinds, Clock));
+		}
+
+		return made.Simulation;
+	}
+
+	/// <summary>How far the levers of a fine axis are pulled, as it reads them: the one that is pulled furthest counts. Null without levers.</summary>
+	private double? Pulled(FineAxisRouteDto fine) => fine.SwitchAxes.OrEmpty() is not { IsEmpty: false } levers ? null
+		: Lever is { } moved && LeverAxes.Of(Work.Document, levers, Work.Kinds) is null ? moved
+		: Math.Clamp(levers.Max(lever => StageMath.Apply(Work.Document, lever, 0.0, View.Inputs, Work.Kinds)), 0.0, 1.0);
+
+	/// <summary>The slider moves the axes of the levers. If there is something else among them, it is what they give together.</summary>
+	private void Pull(LeverAxes? axes, double pulled)
+	{
+		if (axes is not null)
+		{
+			axes.Pull(pulled, OnRaw);
+		}
+		else
+		{
+			OnLever(pulled);
+		}
+	}
+
+	private RenderFragment LeverSlider(string id, string sliderId, string label, string action, string tip, double pulled, LeverPull? pull, Action<double> move)
+	{
+		// The page can't run every custom type that can stand between a lever and the route.
+		var percent = double.IsNaN(pulled) ? null : Math.Round(pulled * 100.0).ToString(CultureInfo.InvariantCulture);
+		return
+			@<label class="lever" id="@id" title="@tip">
+				<span>@label</span>
+				<LeverWay Pull="pull">
+					<input id="@sliderId" type="range" data-action="@action" min="0" max="100" value="@(percent ?? "0")" aria-valuetext="@(percent is null ? "Not known" : $"{percent}% pulled")" @oninput="Moved"/>
+				</LeverWay>
+				<span class="m small lever-text" id="@($"{sliderId}-text")" aria-hidden="true">@(percent is null ? "–" : $"{percent}%")</span>
+			</label>;
+
+		void Moved(ChangeEventArgs args)
+		{
+			if (double.TryParse(args.Value as string, NumberStyles.Float, CultureInfo.InvariantCulture, out var value))
+			{
+				move(value / 100.0);
+			}
+		}
+	}
+
 	/// <summary>Where the input says the value should be.</summary>
 	private static double Target(AbsoluteRelativeRouteDto relative, double input)
 	{
@@ -333,6 +443,27 @@
 		}
 	}
 
+	private void SetOverflow(FineAxisRouteDto fine, string? value)
+	{
+		if (Enum.TryParse<FineAxisOverflow>(value, out var overflow))
+		{
+			// Without a lever, the select goes away with this choice.
+			_IsSelectGone = fine.SwitchAxes.OrEmpty().IsEmpty && overflow == FineAxisOptions.DefaultOverflow;
+			Set(fine with { Overflow = overflow == FineAxisOptions.DefaultOverflow ? null : overflow });
+		}
+	}
+
+	private bool _IsSelectGone;
+
+	protected override void OnAfterRender(bool firstRender)
+	{
+		if (_IsSelectGone)
+		{
+			_IsSelectGone = false;
+			ModeDom.Focus(Js, "fine-lever-add");
+		}
+	}
+
 	private void SetInput(bool second, Func<MergedInputDto, MergedInputDto> change, string field)
 	{
 		var id = Route.Id;
@@ -344,8 +475,11 @@
 	private PickerPage? SetLevers(Func<ProfileDocument, ProfileDocument>? prepare, Func<ImmutableArray<ModifierDto>, ImmutableArray<ModifierDto>> change)
 	{
 		var id = Route.Id;
-		Work.Edit(document => RouteModifier.Replace(prepare?.Invoke(document) ?? document, id, route => route is not FineAxisRouteDto fine ? route
-			: fine with { SwitchAxes = change(fine.SwitchAxes.OrEmpty()) is { IsEmpty: false } levers ? levers : null }));
+		Work.Edit(document => RouteModifier.Replace(prepare?.Invoke(document) ?? document, id, route =>
+			route is not FineAxisRouteDto fine ? route
+			: change(fine.SwitchAxes.OrEmpty()) is { IsEmpty: false } levers ? fine with { SwitchAxes = levers }
+			// What happens to larger values while a lever is pulled goes with the last lever.
+			: fine with { SwitchAxes = null, Overflow = null }));
 		return null;
 	}
 }

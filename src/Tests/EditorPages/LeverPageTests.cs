@@ -159,6 +159,74 @@ public sealed class LeverPageTests
 		await StoredAsync(page, static routes => routes[0] is FineAxisRouteDto { SwitchThreshold: 0.8 });
 	}
 
+	/// <summary>It goes from where the lever rests, and gives way to the values of a running profile.</summary>
+	[Fact]
+	public async Task TheLeverOfAFineAxis_IsPulledFromWhereItRests_UntilTheProfileRuns()
+	{
+		LiveRun run = null!;
+		await using var page = await OpenAsync(Rests("""{ "kind": "max" }""",
+			"""
+			{ "kind": "fineAxis", "id": "fine", "layer": "main", "fineScale": 0.1, "source": { "kind": "axis", "device": "left", "axis": "x" }, "coarse": { "output": "vjoy", "axis": "x" }, "fine": { "output": "vjoy", "axis": "y" },
+			  "switchAxes": [{ "kind": "axisValue", "source": { "kind": "axis", "device": "left", "axis": "slider1" } }] }
+			"""), "fine", isRunning: true, prepare: host => run = new(host));
+
+		Assert.Equal(("0", "The lever isn’t pulled far enough for the fine output."), (page.One("#lever").Value, page.Text("#fine-state")));
+		Assert.Equal("95%", await PullAsync(page, 95));
+		Assert.Equal("95% pulled", page.One("#lever")["aria-valuetext"]);
+		Assert.Equal("The lever is pulled: only the fine output is used.", page.Text("#fine-state"));
+
+		await page.UntilAsync(() => run.Asked.Count > 0);
+		run.Set("fine", LiveRun.Axis(0.5));
+		await page.UntilAsync(() => !page.Has("#lever") && !page.Has("#sim"));
+
+		// Only the lever moves, so the route has nothing new to say.
+		await page.UntilAsync(() => run.Asked[^1].Controls);
+		run.Move("left", Axis.Slider1, 0.2);
+		await page.UntilAsync(() => page.Has("#fine-lever-live") && page.One("#fine-lever-live").Parts == "Lever | 40% pulled");
+		Assert.Equal("How far the lever is pulled now. The fine output is used from “Lever from”.", page.One("#fine-lever-live")["title"]);
+		run.Move("left", Axis.Slider1, -1.0);
+		await page.UntilAsync(() => page.One("#fine-lever-live").Parts == "Lever | 100% pulled");
+
+		// Nobody knows where it is then.
+		run.Unplug("left");
+		await page.UntilAsync(() => !page.Has("#fine-lever-live"));
+	}
+
+	/// <summary>Of several levers, the one that is pulled furthest says it. The lever of a blend has a line of its own if it is another one.</summary>
+	[Fact]
+	public async Task TheLiveLeversOfAFineAxis_AreTheOneThatIsPulledFurthest_AndThatOfTheBlend()
+	{
+		LiveRun run = null!;
+		await using var page = await OpenAsync(Rests(AtLowEnd,
+			$$"""
+			{ "kind": "fineAxis", "id": "fine", "layer": "main", "fineScale": 0.1, "source": { "kind": "axis", "device": "right", "axis": "x" }, "coarse": { "output": "vjoy", "axis": "x" }, "fine": { "output": "vjoy", "axis": "y" },
+			  "switchAxes": [{ "kind": "axisValue", "source": { "kind": "axis", "device": "left", "axis": "slider1" } }, { "kind": "axisValue", "source": { "kind": "axis", "device": "pedals", "axis": "slider1", "mode": "unsigned" } }],
+			  "modifier": { "kind": "blended", "normal": { "kind": "curve" }, "precision": { "kind": "curve", "max": 0.2 }, "factors": [{ "kind": "axisValue", "source": { "kind": "axis", "device": "pedals", "axis": "slider2", "mode": "unsigned" } }] } }
+			"""), "fine", isRunning: true, prepare: host => run = new(host));
+		await page.UntilAsync(() => run.Asked.Count > 0 && run.Asked[^1].Controls);
+		run.Set("fine", LiveRun.Axis(0.5));
+
+		foreach (var (brake, toe, furthest) in new[] { (30, 20, 30), (30, 60, 60), (10, 60, 60), (10, 0, 10) })
+		{
+			run.Move("left", Axis.Slider1, brake / 50.0 - 1.0);
+			run.Move("pedals", Axis.Slider1, toe / 50.0 - 1.0);
+			run.Move("pedals", Axis.Slider2, 0.5);
+			await page.UntilAsync(() => page.Has("#fine-lever-live") && page.One("#fine-lever-live").Parts == $"Brake lever / Left toe | {furthest}% pulled"
+			                            && page.One("#blend-lever-live-0").Parts == "Right toe | 75% pulled");
+		}
+
+		run.Set("fine", LiveRun.Axis(0.5) with { Blend = 0.75 });
+		await page.UntilAsync(() => page.Text("#stage-share") == "blend 75%");
+
+		// The point stays on what the curve gives, whichever output gets it.
+		run.Set("fine", LiveRun.Axis(0.5, -0.05));
+		await page.UntilAsync(() => page.One("#cross")["d"] != "" && page.Text("#stages").Contains("−0.050", StringComparison.Ordinal));
+		var at = page.One("#dot")["cy"];
+		run.Set("fine", LiveRun.Axis(0.5, -0.05) with { Output = 0.0 }, 0.0, -0.5);
+		await page.UntilAsync(() => page.Text("#stages").Contains("−0.500", StringComparison.Ordinal));
+		Assert.Equal(at, page.One("#dot")["cy"]);
+	}
+
 	/// <summary>What is new, or gets another input, never has to be asked about.</summary>
 	[Fact]
 	public async Task NewRoutesOnIt_FollowTheAxis()

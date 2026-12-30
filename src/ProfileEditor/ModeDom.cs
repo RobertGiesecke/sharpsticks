@@ -90,11 +90,11 @@ public static class ModeDom
 	public static ModeBox? Box(IJSRuntime js, string elementId)
 	{
 		using var element = Find(js, elementId);
-		if (element is null)
-		{
-			return null;
-		}
+		return element is null ? null : BoxOf(element);
+	}
 
+	private static ModeBox BoxOf(IJSInProcessObjectReference element)
+	{
 		// As JsonElement, because trimming could remove what the serializer needs of an own type.
 		var box = element.Invoke<JsonElement>("getBoundingClientRect");
 		return new(Side("left"), Side("top"), Side("right"), Side("bottom"));
@@ -117,6 +117,30 @@ public static class ModeDom
 	{
 		using var active = (js as IJSInProcessRuntime)?.GetValue<IJSInProcessObjectReference?>("document.activeElement");
 		return active?.Invoke<bool>("matches", "body, #frame") != false;
+	}
+
+	/// <summary>
+	/// Whether somebody who looks at the page sees the element: it is there, and neither the window nor the list or pane around
+	/// it is scrolled away from its middle.
+	/// </summary>
+	/// <param name="selector">The first element that fits it counts.</param>
+	public static bool IsSeen(IJSRuntime js, string selector)
+	{
+		if (js is not IJSInProcessRuntime browser)
+		{
+			return false;
+		}
+
+		using var element = browser.Invoke<IJSInProcessObjectReference?>("document.querySelector", selector);
+		if (element?.Invoke<bool>("checkVisibility") != true)
+		{
+			return false;
+		}
+
+		using var pane = element.Invoke<IJSInProcessObjectReference?>("closest", ".rt-scroll, .ctl-list, .pf-scroll, .ext-scroll, main, nav, aside");
+		var (box, around) = (BoxOf(element), pane is null ? (ModeBox?)null : BoxOf(pane));
+		var middle = (box.Top + box.Bottom) / 2.0;
+		return middle >= Math.Max(0.0, around?.Top ?? 0.0) && middle <= Math.Min(browser.GetValue<double>("innerHeight"), around?.Bottom ?? double.MaxValue);
 	}
 
 	/// <summary>Scrolls the element into view, if it isn't.</summary>

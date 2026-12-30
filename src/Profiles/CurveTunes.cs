@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace SharpSticks.Profiles;
 
 /// <summary>
@@ -16,12 +18,22 @@ public static class CurveTunes
 	public const string Pressed = "pressed";
 	public const string NotPressed = "notPressed";
 	public const string Modifier = "modifier";
+	private const string StepPrefix = "step";
 
 	/// <summary>The modifier that a route has for itself. If it is a reference to a shared curve, that curve's id is the name.</summary>
 	public static string OfRoute(string routeId) => RoutePrefix + routeId;
 
 	/// <summary>A modifier inside the one that <paramref name="id"/> names: <see cref="Normal"/>, <see cref="Precision"/> and so on.</summary>
 	public static string Inside(string id, string part) => $"{id}{Separator}{part}";
+
+	/// <summary>A step of the chain that <paramref name="id"/> names, by its place from 0.</summary>
+	public static string InsideStep(string id, int index) => Inside(id, StepPrefix + index.ToString(CultureInfo.InvariantCulture));
+
+	private static ModifierDto? Step(ModifierChainDto chain, string part) =>
+		part.StartsWith(StepPrefix, StringComparison.Ordinal) && int.TryParse(part.AsSpan(StepPrefix.Length), NumberStyles.None, CultureInfo.InvariantCulture, out var index)
+		&& index < chain.Steps.OrEmpty().Length
+			? chain.Steps[index]
+			: null;
 
 	/// <summary>What the id names in the document: a curve or a blended curve. Null if there is none, or if it is of another kind.</summary>
 	public static ModifierDto? Find(ProfileDocument document, string id)
@@ -55,6 +67,7 @@ public static class CurveTunes
 				(WhenPressedDto when, Pressed) => when.Pressed,
 				(WhenPressedDto when, NotPressed) => when.NotPressed,
 				(AxisValueDto value, Modifier) => value.Modifier,
+				(ModifierChainDto chain, _) => Step(chain, part),
 				_ => null,
 			};
 		}
@@ -90,7 +103,7 @@ public static class CurveTunes
 			if (!isInRange)
 			{
 				// The same limits as for a profile: the running curve must not divide by zero either.
-				refusal = ("curve.value", $"'{name}' can't be {value.ToString(System.Globalization.CultureInfo.InvariantCulture)}.");
+				refusal = ("curve.value", $"'{name}' can't be {value.ToString(CultureInfo.InvariantCulture)}.");
 				return null;
 			}
 

@@ -9,6 +9,7 @@ namespace SharpSticks.Tests.EditorPages;
 public abstract partial class SearchActionsPageTestBase
 {
 	private const string Anything = "button, a[href], input, select, textarea";
+	private const string UndoneNotice = ".toast[data-about=undone]";
 
 	/// <summary>What a control is called in the search, and the choice if it is a select.</summary>
 	private sealed record Named(string Title, string About, PageElement Control, string? Choice = null);
@@ -104,6 +105,10 @@ public abstract partial class SearchActionsPageTestBase
 		}
 
 		await page.FollowAsync($"profile=blended&{place}&n={time}");
+		if (page.Has(UndoneNotice))
+		{
+			await page.ClickAsync($"{UndoneNotice} [aria-label=Dismiss]");
+		}
 
 		// They stay as they were left, whatever is selected.
 		foreach (var left in (string[])["#tab-normal:not(.on)", "#pic-hide[aria-expanded=false]", "#pic-edit[aria-pressed=true]"])
@@ -114,12 +119,29 @@ public abstract partial class SearchActionsPageTestBase
 			}
 		}
 
-		await page.HoverAsync((string?)null);
+		await AwayAsync(page);
 	}
+
+	/// <summary>Moves the pointer to where nothing is. Off the page would save the profile each time, which is not what this is about.</summary>
+	private static Task AwayAsync(EditorPage page) => page.HoverAsync("#frame");
+
+	/// <summary>So many pairs of pages share the controls, each with its own profile.</summary>
+	private const int Pairs = 3;
 
 	/// <param name="place">What the address says.</param>
 	/// <param name="within">The part of the page whose controls are tried.</param>
 	protected static async Task EveryControlIsAnActionAsync(string place, string within)
+	{
+		var all = await Task.WhenAll(Enumerable.Range(0, Pairs).Select(pair => Task.Run(() => TryAsync(place, within, pair))));
+
+		var different = all.SelectMany(static one => one.Different).ToArray();
+		Assert.True(different.Length == 0, string.Join('\n', different));
+		var ran = all.Sum(static one => one.Ran);
+		Assert.True(ran > 1, $"{ran} actions");
+	}
+
+	/// <param name="pair">Which one it is. It tries every third control, or as many as there are <see cref="Pairs"/>.</param>
+	private static async Task<(List<string> Different, int Ran)> TryAsync(string place, string within, int pair)
 	{
 		await using var byControl = await OpenAsync(place);
 		await using var bySearch = await OpenAsync(place);
@@ -134,7 +156,8 @@ public abstract partial class SearchActionsPageTestBase
 		var time = 0;
 		var ran = 0;
 		var different = new List<string>();
-		foreach (var (title, about, _, _) in controls.Where(static control => !control.Control.IsDisabled && !Leaves().IsMatch(control.Title)).DistinctBy(static control => (control.Title, control.About)))
+		foreach (var (title, about, _, _) in controls.Where(static control => !control.Control.IsDisabled && !Leaves().IsMatch(control.Title))
+			         .DistinctBy(static control => (control.Title, control.About)).Where((_, number) => number % Pairs == pair))
 		{
 			time++;
 			await Task.WhenAll(Task.Run(() => BackAsync(byControl)), Task.Run(() => BackAsync(bySearch)));
@@ -148,7 +171,7 @@ public abstract partial class SearchActionsPageTestBase
 			{
 				var row = (await SearchAsync(bySearch)).FirstOrDefault(row => TitleOf(row) == title && (now.Control.Tag == "a" || DetailOf(row) == about));
 				await (row is null ? Task.CompletedTask : bySearch.ClickAsync(row));
-				await bySearch.HoverAsync((string?)null);
+				await AwayAsync(bySearch);
 				return row is not null;
 			});
 			await (now switch
@@ -157,7 +180,7 @@ public abstract partial class SearchActionsPageTestBase
 				{ Control.Tag: "select" or "input" } when now.Control["type"] != "checkbox" => byControl.FocusAsync(now.Control),
 				_ => byControl.ClickAsync(now.Control),
 			});
-			await byControl.HoverAsync((string?)null);
+			await AwayAsync(byControl);
 			if (!await isOffered)
 			{
 				different.Add($"{title} | {about}: not offered");
@@ -168,8 +191,7 @@ public abstract partial class SearchActionsPageTestBase
 			different.AddRange(Shown(byControl).Zip(Shown(bySearch)).Where(static pair => pair.First != pair.Second).Take(1).Select(pair => $"{title} | {about}: {pair.First} <> {pair.Second}"));
 		}
 
-		Assert.True(different.Count == 0, string.Join('\n', different));
-		Assert.True(ran > 1, $"{ran} actions");
+		return (different, ran);
 
 		async Task BackAsync(EditorPage page)
 		{

@@ -21,6 +21,7 @@
 .ss .toast-text { flex: 1 1 180px; min-width: 0; overflow-wrap: anywhere; }
 .ss .toast-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 6px; margin-left: auto; }
 .ss .toast .b, .ss .toast .q { flex: none; }
+.ss .toast .q { color: var(--tx); }
 
 /* The tooltip, above everything. The pointer goes through it. */
 .ss .tip { position: fixed; z-index: 40; max-width: 280px; padding: 5px 8px; background: var(--tx); color: var(--bg); border-radius: 3px; pointer-events: none; font-size: 13px; font-weight: 400; white-space: pre-line; overflow-wrap: anywhere; }

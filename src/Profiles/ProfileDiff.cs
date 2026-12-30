@@ -75,6 +75,15 @@ public static class ProfileDiff
 		return changes.ToImmutable();
 	}
 
+	/// <summary>What is another in two parts of a profile, as it is written.</summary>
+	/// <param name="path">What the paths of the changes start with.</param>
+	internal static ImmutableArray<ProfileChange> Compare(ImmutableArray<string> path, JsonNode? before, JsonNode? after)
+	{
+		var changes = ImmutableArray.CreateBuilder<ProfileChange>();
+		Compare(path, before, after, null, changes);
+		return changes.ToImmutable();
+	}
+
 	/// <summary>Makes the changes in another state of the same profile. In the editor, the library is the one of that state.</summary>
 	/// <exception cref="ProfileException">They don't fit there.</exception>
 	public static ProfileDocument Apply(ProfileDocument document, IEnumerable<ProfileChange> changes)

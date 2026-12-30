@@ -238,6 +238,13 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 		});
 		foreach (var name in layout.Routes[place].Parts)
 		{
+			if (LiveSteps.NumberOf(name) is { } number)
+			{
+				var step = sample.Steps.Items is { IsDefault: false } steps ? LiveSteps.ToPart(steps[number], isActive: true) : default;
+				writer.AddPart(step with { Scaled = Rounded(step.Scaled), Modified = Rounded(step.Modified), Output = Rounded(step.Output) });
+				continue;
+			}
+
 			var part = sample.First is { } first && first.Target == name ? first : sample.Second is { } second && second.Target == name ? second : default;
 			writer.AddPart(new() { Active = part.Output is not null, Scaled = Rounded(part.Scaled), Modified = Rounded(part.Modified), Output = Rounded(part.Output) });
 		}
@@ -354,6 +361,18 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 
 		/// <inheritdoc cref="First"/>
 		public Part? Second { get; init; }
+
+		/// <summary>If its modifier is several ones after the other.</summary>
+		public Steps Steps { get; init; }
+	}
+
+	/// <param name="Items">Not set if there is only one, or while the route does nothing.</param>
+	private readonly record struct Steps(ImmutableArray<StepSample> Items)
+	{
+		// The array itself only compares as equal if it is the same one.
+		public bool Equals(Steps other) => Items.IsDefault || other.Items.IsDefault ? Items.IsDefault == other.Items.IsDefault : Items.AsSpan().SequenceEqual(other.Items.AsSpan());
+
+		public override int GetHashCode() => Items.IsDefaultOrEmpty ? 0 : Items[^1].GetHashCode();
 	}
 
 	private readonly record struct Part(string Target, double? Scaled, double? Modified, double? Output);
@@ -435,7 +454,7 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 				IsWatch = _IsWatch,
 				Modes = [.._Layers.Select(static layer => layer.Id)],
 				Outputs = [..macros.SelectMany(static macro => HeldBy(macro.OnPress)).OfType<OutputButtonTargetDto>().Select(static button => button.Output).Distinct()],
-				Routes = [..routes.Where(HasValues).Select(id => new LiveRoute(id, _Routes[id] is MacroRouteDto, PartsOf(_Routes[id])))],
+				Routes = [..routes.Where(HasValues).Select(id => new LiveRoute(id, _Routes[id] is MacroRouteDto, [..PartsOf(_Routes[id]), ..StepsOf(_Routes[id])]))],
 				Devices =
 				[
 					..all.Where(static control => control.Device is not null).GroupBy(static control => control.Device!).Select(static device => new LiveDevice(device.Key,
@@ -465,6 +484,19 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 			AbsoluteRelativeRouteDto relative => relative.Increase == relative.Decrease ? ["increase"] : ["increase", "decrease"],
 			_ => [],
 		};
+
+		private IEnumerable<string> StepsOf(RouteDto route)
+		{
+			var count = ModifierChains.StepsThatRun(_Document, route switch
+			{
+				AxisRouteDto axis => axis.Modifier,
+				AxisToMouseRouteDto mouse => mouse.Modifier,
+				AxisToScrollRouteDto scroll => scroll.Modifier,
+				FineAxisRouteDto fine => fine.Modifier,
+				_ => null,
+			}).Length;
+			return Enumerable.Range(0, count > 1 ? count : 0).Select(LiveSteps.Name);
+		}
 
 		/// <summary>By list, as in a layout.</summary>
 		private static int PlaceOf(SimulatedControl control) =>
@@ -687,6 +719,9 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 			return (layer, isCycle ? LayerChangeCause.Cycle : LayerChangeCause.Hold);
 		}
 
+		// Only for the library's usual values.
+		private static readonly FineAxisOptions _FineAxis = new() { CoarseAxis = default!, FineAxis = default!, FineAxisScale = 1.0 };
+
 		public Sample? At(string routeId, int layer, double seconds)
 		{
 			if (!_Routes.TryGetValue(routeId, out var route))
@@ -747,20 +782,27 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 				}
 				case FineAxisRouteDto fine:
 				{
-					// Without the levers and the hysteresis of the real one.
+					// Without the hysteresis of the real one.
 					var both = Axis(fine.Source, fine.Scale ?? 1.0, fine.Offset ?? 0.0, fine.Modifier);
 					if (both.Modified is not { } moved)
 					{
 						return both;
 					}
 
-					var isFine = fine.FineScale > 0.0 && Math.Abs(moved) <= fine.FineScale;
+					var levers = fine.SwitchAxes.OrEmpty();
+					var isPulled = levers.IsEmpty || levers.Any(lever =>
+					{
+						double? unused = null;
+						return Apply(lever, 0.0, seconds, ref unused, 0) >= (fine.SwitchThreshold ?? _FineAxis.SwitchThreshold);
+					});
+					var stopsAtEnd = (fine.Overflow ?? _FineAxis.Overflow) == FineAxisOverflow.StopAtEnd && !levers.IsEmpty;
+					var isFine = fine.FineScale > 0.0 && isPulled && (stopsAtEnd || Math.Abs(moved) <= fine.FineScale);
 					var coarse = isFine ? 0.0 : Math.Clamp(moved, -1.0, 1.0);
 					return both with
 					{
 						Output = coarse,
 						First = new("coarse", both.Scaled, moved, coarse),
-						Second = new("fine", both.Scaled, moved, isFine ? moved / fine.FineScale : 0.0),
+						Second = new("fine", both.Scaled, moved, isFine ? Math.Clamp(moved / fine.FineScale, -1.0, 1.0) : 0.0),
 					};
 				}
 				case AbsoluteRelativeRouteDto relative:
@@ -814,7 +856,28 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 					Modified = isActive ? modified : null,
 					Output = isActive ? Math.Clamp(modified, -1.0, 1.0) : null,
 					Blend = isActive ? blend : null,
+					Steps = isActive ? Steps(modifier, scaled) : default,
 				};
+			}
+
+			Steps Steps(ModifierDto? modifier, double value)
+			{
+				var steps = ModifierChains.StepsThatRun(_Document, modifier);
+				if (steps.Length < 2)
+				{
+					return default;
+				}
+
+				var samples = ImmutableArray.CreateBuilder<StepSample>(steps.Length);
+				foreach (var step in steps)
+				{
+					double? blend = null;
+					var result = Apply(step, value, seconds, ref blend, 0);
+					samples.Add(new(value, result, blend));
+					value = result;
+				}
+
+				return new(samples.MoveToImmutable());
 			}
 		}
 
@@ -835,6 +898,23 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 				case AxisValueDto axis:
 					var lever = axis.Source is DeviceAxisSourceDto known ? As(known, AxisReading.InModifier(_Document.Devices, known)) : axis.Source;
 					return Apply(axis.Modifier, Normalized(lever, seconds), seconds, ref blend, depth + 1);
+				case ModifierChainDto chain:
+					var blends = 0;
+					double? only = null;
+					foreach (var step in chain.Steps)
+					{
+						double? own = null;
+						value = Apply(step, value, seconds, ref own, depth + 1);
+						if (own is not null)
+						{
+							blends++;
+							only = own;
+						}
+					}
+
+					// As in the library: with several blends nobody could tell whose share it is.
+					blend = blends == 1 ? only : null;
+					return value;
 				case BlendedCurveDto blended:
 					double? inner = null;
 					var factor = 0.0;

@@ -201,6 +201,9 @@ internal sealed class EditorHost : IDisposable
 	/// <remarks>It gets the request, and what the app does with it.</remarks>
 	public Func<JsonNode, Func<string>, string?>? Instead { get; set; }
 
+	/// <summary>How often a page has asked something that is made and kept open, such as a modifier for a step or its curve.</summary>
+	public int PartsAsked { get; private set; }
+
 	/// <summary>Another window changes a profile, with its draft, or the devices of the library.</summary>
 	public void EditElsewhere(string profileId, Func<ProfileDocument, ProfileDocument> change)
 	{
@@ -362,6 +365,7 @@ internal sealed class EditorHost : IDisposable
 			if (messageType == WebSocketMessageType.Binary)
 			{
 				Host.Stray ??= SynchronizationContext.Current is null ? $"A step was not asked on the page's thread. {Environment.StackTrace}" : null;
+				Host.PartsAsked++;
 				Assert.True(Session.HandlePart(buffer.Span));
 				return ValueTask.CompletedTask;
 			}

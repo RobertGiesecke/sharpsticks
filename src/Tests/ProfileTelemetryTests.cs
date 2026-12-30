@@ -440,6 +440,73 @@ public sealed class ProfileTelemetryTests
 			map[id].Parts.Select(part => (part.Target, Assert.IsType<AxisRoute>(runtimeRoutes[part.Number].Route).OutputBinding.Axis));
 	}
 
+	/// <summary>What goes into each step, what comes out of it, and the share of the precision curve in it.</summary>
+	private static string[] Steps(JsonElement route) =>
+	[
+		..route.GetProperty("parts").EnumerateArray().Where(static part => part.GetProperty("target").GetString()!.StartsWith("step", StringComparison.Ordinal))
+			.Select(static part => part.GetProperty("active").GetBoolean() ? $"{part.GetProperty("scaled").GetRawText()} > {part.GetProperty("modified").GetRawText()} ({part.GetProperty("output").GetRawText()})" : "none"),
+	];
+
+	/// <summary>A list that is shared and stands in another one has no step of its own: the steps are those that run.</summary>
+	[Fact]
+	public void SeveralModifiers_SayWhatEachOneDoes()
+	{
+		const string Curves =
+			"""
+			"half": { "kind": "curve", "max": 0.5 },
+			"both": { "kind": "chain", "steps": [ { "kind": "curve", "max": 0.5 }, { "kind": "curve", "exponent": 2 } ] }
+			""";
+		const string Chain =
+			"""
+			, "modifier": { "kind": "chain", "steps": [
+			  { "kind": "blended", "normal": { "kind": "curve" }, "precision": { "kind": "curve", "max": 0.5 },
+			    "factors": [ { "kind": "axisValue", "source": { "kind": "axis", "device": "stick", "axis": "z" } } ] },
+			  { "kind": "ref", "curve": "both" } ] }
+			""";
+		using var rig = new Rig(Json(string.Join(",",
+			AxisRoute(extra: Chain),
+			AxisRoute("one", target: "y", extra: """, "modifier": { "kind": "chain", "steps": [ { "kind": "ref", "curve": "half" } ] } """),
+			AxisRoute("slow", "landing", "y", "z", """, "modifier": { "kind": "ref", "curve": "both" } """)), Layers, HoldLanding, Curves));
+		var messages = new Messages();
+		using var reporter = rig.Profile.ReportAsText(messages.Add);
+		rig.Stick.SetAxisValue(Axis.X, 1.0);
+		rig.Stick.SetAxisValue(Axis.Y, 0.5);
+		rig.Stick.SetAxisValue(Axis.Z, 0.5);
+
+		reporter.Watch(Watch("roll", "one", "slow"));
+		var routes = StepUntilNext(rig, messages).GetProperty("routes").EnumerateArray().ToArray();
+		Assert.Equal(["1 > 0.75 (0.5)", "0.75 > 0.375 (null)", "0.375 > 0.14062 (null)"], Steps(routes[0]));
+		Assert.Equal(0.14062, routes[0].GetProperty("output").GetDouble());
+		Assert.False(routes[1].TryGetProperty("parts", out _));
+		// What a route did last says nothing once the mode doesn't use it.
+		Assert.Equal(["none", "none"], Steps(routes[2]));
+
+		rig.Stick.PressButton(7);
+		JsonElement slow;
+		do
+		{
+			slow = StepUntilNext(rig, messages);
+		}
+		while (slow.GetProperty("type").GetString() != "telemetry" || !slow.GetProperty("routes").EnumerateArray().Any(static route => route.GetProperty("route").GetString() == "slow"));
+		Assert.Equal(["0.5 > 0.25 (null)", "0.25 > 0.0625 (null)"], Steps(slow.GetProperty("routes").EnumerateArray().Single(static route => route.GetProperty("route").GetString() == "slow")));
+	}
+
+	/// <summary>After its two outputs, once.</summary>
+	[Fact]
+	public void SeveralModifiersOfAFineAxis_SayWhatEachOneDoes()
+	{
+		const string Chain = """{ "kind": "chain", "steps": [ { "kind": "curve", "max": 0.5 }, { "kind": "curve", "max": 0.5 } ] }""";
+		var fine = FineWithBlend[..FineWithBlend.IndexOf("\"modifier\"", StringComparison.Ordinal)] + $"\"modifier\": {Chain} }}";
+		using var rig = new Rig(Json(fine));
+		var messages = new Messages();
+		using var reporter = rig.Profile.ReportAsText(messages.Add);
+		rig.Stick.SetAxisValue(Axis.Y, 0.8);
+		reporter.Watch(Watch("fine"));
+		var route = StepUntilNext(rig, messages).GetProperty("routes")[0];
+		Assert.Equal(["0.8 > 0.4 (null)", "0.4 > 0.2 (null)"], Steps(route));
+		Assert.Equal(["coarse", "fine", "step0", "step1"], route.GetProperty("parts").EnumerateArray().Select(static part => part.GetProperty("target").GetString()));
+	}
+
 	private const string FineWithBlend =
 		"""
 		{ "kind": "fineAxis", "id": "fine", "layer": "main", "source": { "kind": "axis", "device": "stick", "axis": "y" },

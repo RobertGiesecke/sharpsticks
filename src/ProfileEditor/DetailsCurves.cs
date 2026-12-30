@@ -155,6 +155,8 @@ public static class DetailsCurves
 					return Find(pressed.NotPressed, depth + 1) ?? In(ModifierSlots.Pressed, pressed.Pressed);
 				case AxisValueDto axis:
 					return Find(axis.Modifier, depth + 1);
+				case ModifierChainDto chain:
+					return chain.Steps.OrEmpty().Select((step, index) => In(ModifierSlots.Step(index), step)).FirstOrDefault(static path => path is not null);
 				default:
 					return null;
 			}
@@ -185,6 +187,7 @@ public static class DetailsCurves
 			BlendedCurveDto blend => In(blend.Normal) || In(blend.Precision) || In(blend.FactorCurve) || blend.Factors.OrEmpty().Any(In),
 			WhenPressedDto pressed => In(pressed.Pressed) || In(pressed.NotPressed),
 			AxisValueDto axis => In(axis.Modifier),
+			ModifierChainDto chain => chain.Steps.OrEmpty().Any(In),
 			_ => false,
 		};
 

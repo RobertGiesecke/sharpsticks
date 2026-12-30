@@ -107,6 +107,9 @@ internal sealed class PictureFiles(string profiles)
 	/// <summary>A test lets it leave a file out.</summary>
 	internal Func<string, IEnumerable<string>> List { get; init; } = static folder => Directory.EnumerateFiles(folder, "*.json", SearchOption.AllDirectories);
 
+	/// <summary>Also those that another process may be replacing. If one of them can't be read, nothing is deleted.</summary>
+	private IEnumerable<string> Files() => FileReplacements.List(profiles, ".json", SearchOption.AllDirectories, List).Concat(FileReplacements.Elsewhere(profiles, ".json"));
+
 	/// <summary>Cleans up in the background if that wasn't done for a while. Called where versions are thinned out.</summary>
 	public void CleanUpSoon()
 	{
@@ -149,8 +152,8 @@ internal sealed class PictureFiles(string profiles)
 			}
 
 			// Every file of the folder that can name one, whatever it is: a name is unlike anything else, so the text is enough.
-			// Listed twice: Windows can leave a file out while it is replaced, and this runs right after a save.
-			foreach (var file in List(profiles).Union(List(profiles)))
+			// Listed twice: Windows can leave a file out while another program replaces it.
+			foreach (var file in Files().Union(Files(), StringComparer.OrdinalIgnoreCase))
 			{
 				foreach (var name in DevicePictures.FileNamesIn(SafeRead.Text(file)))
 				{

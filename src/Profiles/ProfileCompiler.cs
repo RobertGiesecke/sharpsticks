@@ -320,6 +320,7 @@ public static partial class ProfileCompiler
 			return Source(fine.Source, AxisReading.HasSettings(fine.Scale, fine.Offset)).RouteWithFineAxis(options with
 			{
 				SwitchThreshold = fine.SwitchThreshold ?? options.SwitchThreshold,
+				Overflow = fine.Overflow ?? options.Overflow,
 				FineDeadzone = fine.FineDeadzone ?? options.FineDeadzone,
 				Hysteresis = fine.Hysteresis ?? options.Hysteresis,
 				Scale = fine.Scale ?? options.Scale,
@@ -519,6 +520,10 @@ public static partial class ProfileCompiler
 			{
 				SourceAxis = ModifierAxis(value.Source),
 				Modifier = Modifier(value.Modifier, Inside(tuneId, CurveTunes.Modifier)),
+			},
+			ModifierChainDto chain => new ModifierChain
+			{
+				Steps = [..chain.Steps.OrEmpty().Select((step, index) => Modifier(step, tuneId is null ? null : CurveTunes.InsideStep(tuneId, index))!)],
 			},
 			CustomModifierDto custom => (IAxisModifier)ToCustom(custom),
 			_ => throw Unknown(modifier),

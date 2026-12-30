@@ -93,6 +93,15 @@ public sealed class RouteSimulation
 	public AxisSimulator Open(Func<AxisSourceDto, double> raw)
 	{
 		var simulator = _Route.Open();
+		Move(simulator, raw);
+		return simulator;
+	}
+
+	/// <summary>Moves every axis that a modifier reads.</summary>
+	/// <param name="simulator">From <see cref="Open()"/>.</param>
+	/// <param name="raw">Where each of them is, from -1 to 1 over its travel.</param>
+	public void Move(AxisSimulator simulator, Func<AxisSourceDto, double> raw)
+	{
 		foreach (var source in simulator.AxisSources)
 		{
 			if (source is AxisBinding binding && Alias(binding.DeviceId) is { } alias)
@@ -104,8 +113,6 @@ public sealed class RouteSimulation
 				simulator.SetAxis(computed, AxisMath.Normalize(raw(computed.Source), ComputedInputs.AsDevice(_Document, computed.Source, _Kinds)));
 			}
 		}
-
-		return simulator;
 	}
 
 	/// <summary>Moves an axis of a device for every modifier that reads it, such as a lever.</summary>

@@ -156,6 +156,13 @@ internal sealed class EditorPage : IAsyncDisposable
 	/// <summary>What the browser shows as the address.</summary>
 	public string Address => _Browser.Navigation.Uri;
 
+	/// <summary>Says how far below the top of the window an element is, as if the pane around it had been scrolled. All others are at 0.</summary>
+	public Task PlaceAsync(string selector, double top) => DoAsync(() =>
+	{
+		_Browser.Tops[_Renderer.Page.One(selector).Path] = top;
+		return Task.CompletedTask;
+	});
+
 	/// <inheritdoc cref="PageNavigation.Open"/>
 	public Task FollowAsync(string link) => DoAsync(() =>
 	{

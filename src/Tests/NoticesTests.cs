@@ -40,6 +40,24 @@ public sealed class NoticesTests
 	}
 
 	[Fact]
+	public void The_time_starts_again_when_both_the_pointer_and_the_focus_have_left()
+	{
+		using var notices = new Notices(_Time);
+		var notice = notices.Show(NoticeKind.Done, "Undone");
+		notices.Hold(notice);
+		notices.Hold(notice, NoticeHold.Focus);
+		notices.Release(notice);
+		_Time.Pass(2.0 * Notices.Stay);
+		Assert.Single(notices.Items);
+
+		notices.Release(notice, NoticeHold.Focus);
+		_Time.Pass(Notices.Stay - FromMilliseconds(1));
+		Assert.Single(notices.Items);
+		_Time.Pass(FromMilliseconds(1));
+		Assert.Empty(notices.Items);
+	}
+
+	[Fact]
 	public void A_newer_notice_about_the_same_thing_takes_the_place_of_the_older_one()
 	{
 		using var notices = new Notices(_Time);
@@ -48,6 +66,23 @@ public sealed class NoticesTests
 		notices.Show(NoticeKind.Done, "Left stick reconnected.", "device/leftStick");
 
 		Assert.Equal(["Pedals disconnected.", "Left stick reconnected."], Texts(notices));
+	}
+
+	[Fact]
+	public void The_one_that_takes_its_place_is_held_as_the_older_one_was()
+	{
+		using var notices = new Notices(_Time);
+		var first = notices.Show(NoticeKind.Done, "First", "x");
+		notices.Hold(first, NoticeHold.Focus);
+
+		var second = notices.Show(NoticeKind.Done, "Second", "x");
+		Assert.Equal(first.Key, second.Key);
+		_Time.Pass(2.0 * Notices.Stay);
+		Assert.Equal(["Second"], Texts(notices));
+
+		notices.Release(second, NoticeHold.Focus);
+		_Time.Pass(Notices.Stay);
+		Assert.Empty(notices.Items);
 	}
 
 	[Fact]

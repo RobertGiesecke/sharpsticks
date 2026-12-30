@@ -23,6 +23,9 @@ internal sealed class FakeBrowser : BrowserObject, IJSInProcessRuntime
 	/// <summary>How far the lists are scrolled by a test. What the page itself scrolls is not known here.</summary>
 	public Dictionary<ElementPath, double> Scrolled { get; } = [];
 
+	/// <summary>Where a test says that an element is in the window. All others are at 0.</summary>
+	public Dictionary<ElementPath, double> Tops { get; } = [];
+
 	// What a field shows, and what the page had given it then.
 	private readonly Dictionary<ElementPath, (string? Given, string Shown)> _Typed = [];
 	private readonly Dictionary<string, string> _Local = [];
@@ -57,6 +60,7 @@ internal sealed class FakeBrowser : BrowserObject, IJSInProcessRuntime
 	{
 		_Set.Clear();
 		Scrolled.Clear();
+		Tops.Clear();
 		_Typed.Clear();
 		Caused.Clear();
 		(_Focus, Hovered, Selected, EventTarget, IsPrevented) = (null, null, null, null, false);
@@ -122,12 +126,18 @@ internal sealed class FakeBrowser : BrowserObject, IJSInProcessRuntime
 		Selected = null;
 		if (Focused is { } before)
 		{
+			before.IsFocused = false;
 			Caused.Enqueue((before.Path, "onblur", new FocusEventArgsOf("blur")));
 			Caused.Enqueue((before.Path, "onfocusout", new FocusEventArgsOf("focusout")));
 		}
 
 		_Focus = element?.Path;
-		Renderer.Forget();
+		if (Focused is { } now)
+		{
+			// Nothing else of the page is different, so it isn't read again.
+			now.IsFocused = true;
+		}
+
 		if (element is not null)
 		{
 			Caused.Enqueue((element.Path, "onfocus", new FocusEventArgsOf("focus")));
@@ -420,7 +430,8 @@ internal sealed class FakeBrowser : BrowserObject, IJSInProcessRuntime
 				case "checkVisibility":
 					return true;
 				case "getBoundingClientRect":
-					return new { left = 0.0, top = 0.0, right = 0.0, bottom = 0.0, width = 0.0, height = 0.0, x = 0.0, y = 0.0 };
+					var top = browser.Tops.GetValueOrDefault(element.Path);
+					return new { left = 0.0, top, right = 0.0, bottom = top, width = 0.0, height = 0.0, x = 0.0, y = top };
 				case "scrollIntoView" or "scrollBy" or "setPointerCapture":
 					return null;
 				default:

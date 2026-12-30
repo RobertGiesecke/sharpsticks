@@ -89,7 +89,8 @@ public sealed class RunningOutputsTests : IAsyncDisposable
 		Assert.Equal(["devices", "--output-status", "1"], Asks());
 
 		await _Supervisor.StopAsync().WaitAsync(Patience.Limit);
-		Assert.Empty(_Outputs.Slots);
+		// The supervisor says so on another thread, right after the process has ended.
+		Assert.True(SpinWait.SpinUntil(() => _Outputs.Slots.IsEmpty, Patience.Limit));
 		Assert.Equal(["devices"], Asks());
 		_Clock.Pass(RunningOutputs.Pause + 1.Milliseconds);
 		Assert.Equal(["devices", "--output-status"], Asks());

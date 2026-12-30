@@ -5,19 +5,46 @@
 	{
 		var change = Changes[number];
 		var text = ChangeText.Of(Ours, Theirs, change.Theirs);
-		var theirs = ChangeText.Value(change.Theirs);
-		var here = ChangeText.Here(change);
+		var theirs = ChangeText.Value(change.Theirs, Theirs);
+		var here = ChangeText.Here(change, Ours);
 		<div class="br-change" data-about="@($"{text.Item}, {text.Setting}")" @key="@(string.Join('/', change.Theirs.Path) + change.Theirs.IsOrder)">
 			<span class="nm" title="@(text.End is null ? text.Item : null)"><ControlLink End="text.End" Text="@text.Item"/></span>
 			<span class="nm">@text.Setting</span>
-			<span class="nm m" title="@theirs">@theirs</span>
-			<span class="nm m" title="@here">@here</span>
+			@if (StepChanges.Of(Theirs, Theirs, change.Theirs) is { IsEmpty: false } steps)
+			{
+				<span class="nm">@Lines(steps)</span>
+				@if (change.Ours is [var own] && StepChanges.Of(Ours, Ours, own) is { IsEmpty: false } ownSteps)
+				{
+					<span class="nm">@Lines(ownSteps)</span>
+				}
+				else
+				{
+					<span class="nm m" title="@here">@here</span>
+				}
+			}
+			else
+			{
+				<span class="nm m" title="@theirs">@theirs</span>
+				<span class="nm m" title="@here">@here</span>
+			}
 			<button class="b" id="@($"{IdPrefix}-{number}")" title="@UseTip" @onclick="() => OnUse.InvokeAsync(change)">@UseText</button>
 		</div>
 	}
 </div>
 
 @code {
+	/// <summary>As in the notice of Undo.</summary>
+	private static RenderFragment Lines(ImmutableArray<ChangedSetting> settings) => @<text>
+		@foreach (var setting in settings.Take(UndoneText.Named(settings.Length)))
+		{
+			<ChangedLine Setting="setting"/>
+		}
+		@if (UndoneText.Rest(settings.Length) is { } rest)
+		{
+			<div class="d small">@rest</div>
+		}
+	</text>;
+
 	/// <summary>What this window shows.</summary>
 	[Parameter, EditorRequired] public ProfileDocument Ours { get; set; } = null!;
 

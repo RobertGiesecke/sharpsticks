@@ -102,6 +102,8 @@ public static class ProblemField
 				return "f-hysteresis";
 			case "switchThreshold":
 				return "f-threshold";
+			case "overflow":
+				return "f-overflow";
 			case "switchAxes" when index is { } lever:
 				return $"fine-lever-{Text(lever)}";
 			case "onPress" or "onRelease" when index is { } action:

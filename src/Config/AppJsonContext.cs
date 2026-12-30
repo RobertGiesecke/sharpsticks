@@ -20,6 +20,7 @@ namespace SharpSticks.Config;
 [JsonSerializable(typeof(BlendedAxisCurve))]
 [JsonSerializable(typeof(WhenButtonPressedAxisModifier))]
 [JsonSerializable(typeof(AxisBinding))]
+[JsonSerializable(typeof(ModifierChain))]
 [JsonSerializable(typeof(ButtonBinding))]
 public sealed partial class AppJsonContext : JsonSerializerContext
 {
@@ -54,6 +55,7 @@ public sealed partial class AppJsonContext : JsonSerializerContext
 					// An AxisBinding used as a modifier reads the bound axis
 					// (e.g. BlendedAxisCurve.ModifierAxis).
 					new(typeof(AxisBinding), "axisValue"),
+					new(typeof(ModifierChain), "chain"),
 				},
 			};
 		}),

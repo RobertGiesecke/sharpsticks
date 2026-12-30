@@ -596,7 +596,7 @@ internal sealed partial class ProfileSupervisor(Func<RunnerCommand, IRunnerProce
 		// It has another name since then, and whoever follows the files asks for it with that.
 		bool IsGone()
 		{
-			if (File.Exists(entry.Path))
+			if (SafeRead.Exists(entry.Path))
 			{
 				return false;
 			}

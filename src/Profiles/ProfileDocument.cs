@@ -8,14 +8,20 @@ namespace SharpSticks.Profiles;
 /// </summary>
 public sealed record ProfileDocument
 {
-	/// <summary>The version of a file, unless it needs <see cref="NewestFormatVersion"/>.</summary>
+	/// <summary>The version of a file, unless it needs a higher one, see <see cref="NewestFormatVersion"/>.</summary>
 	public const int CurrentFormatVersion = 1;
 
+	/// <summary>The version of a profile with a zone that has no output, or that belongs to a state.</summary>
+	public const int ZoneFormatVersion = 2;
+
+	/// <summary>The version of a profile with several modifiers one after the other, see <see cref="ModifierChainDto"/>.</summary>
+	public const int ChainFormatVersion = 3;
+
 	/// <summary>
-	/// The version of a profile with something that an app from before can't read: a zone without an output. Only such a profile is
-	/// written with it, so all others can still be opened there. A file with a higher one is refused.
+	/// A file with a higher version is refused. A profile is written with the lowest version that has everything in it,
+	/// so an app from before can still open all the others.
 	/// </summary>
-	public const int NewestFormatVersion = 2;
+	public const int NewestFormatVersion = ChainFormatVersion;
 
 	public required int FormatVersion { get; init; }
 

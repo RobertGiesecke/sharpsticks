@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using SharpSticks.Profiles;
 using static SharpSticks.Tests.EditorPages.EditorProfiles;
 
@@ -26,6 +27,22 @@ public sealed class CustomBuildPageTests
 
 	private static async Task ShowsAsync(EditorPage page, string selector, string? text) => await page.UntilAsync(() => text is null ? !page.Has(selector) : page.Has(selector) && page.Text(selector) == text);
 	private static string Failure(EditorPage page) => page.Text(".toast.bad[data-about=failure] .toast-text");
+
+	/// <summary>What the page asks of this kind from now on.</summary>
+	private static List<JsonNode> Asked(EditorPage page, string type)
+	{
+		var asked = new List<JsonNode>();
+		page.Host.Instead = (request, ask) =>
+		{
+			if ((string?)request["type"] == type)
+			{
+				asked.Add(request.DeepClone());
+			}
+
+			return ask();
+		};
+		return asked;
+	}
 
 	/// <summary>An edit that waits for Apply.</summary>
 	private static async Task EditAsync(EditorPage page)
@@ -69,8 +86,11 @@ public sealed class CustomBuildPageTests
 		Assert.True(page.Has("#packages-agree"));
 		Assert.Contains("Contoso.Smooth", page.Text("#packages"), StringComparison.Ordinal);
 		Assert.Contains("1.2.0", page.Text("#packages"), StringComparison.Ordinal);
+		var asked = Asked(page, "packages.agree");
 		await page.ClickAsync("#packages-agree");
 		await ShowsAsync(page, State, null);
+		var package = Assert.Single(Assert.Single(asked)["packages"]!.AsArray());
+		Assert.Equal(("Contoso.Smooth", "1.2.0"), ((string?)package!["id"], (string?)package["version"]));
 	}
 
 	[Fact]
@@ -91,6 +111,32 @@ public sealed class CustomBuildPageTests
 		await page.ClickAsync(Reload);
 		await ShowsAsync(page, Reload, null);
 		await ShowsAsync(page, State, null);
+	}
+
+	/// <summary>Apply takes the code that is loaded, so it says so. The list of problems has a way to the newer code too, and what threw works again with it.</summary>
+	[Fact]
+	public async Task Apply_SaysWhichCodeItUses_AndTheProblemsLeadToTheNewerOne()
+	{
+		await using var page = await OpenAsync(isRunning: true);
+		await EditAsync(page);
+		await page.Host.ChangeBuildAsync(more: """, "throws": { "message": "Too much", "file": "globals/Extensions/Soft.cs", "line": 52 }""");
+		await page.EnterAsync("aside [data-setting=limit] input[type=number]", "50");
+		await page.UntilAsync(() => page.Has("#custom-curve-note.bad") && page.Has("#to-fix"));
+		await page.ClickAsync("#to-fix");
+		Assert.Contains("threw InvalidOperationException", page.Text("aside"), StringComparison.Ordinal);
+		Assert.False(page.Has("#custom-apply-note"));
+
+		page.Host.SetBuild(more: """, "newer": "ready" """);
+		await page.UntilAsync(() => page.Has("#custom-apply-note") && page.Text("#custom-apply-note").Contains("Newer code is built.", StringComparison.Ordinal));
+		Assert.Contains("Uses the extensions loaded at", page.One("#apply")["title"], StringComparison.Ordinal);
+
+		var asked = Asked(page, "custom.reload");
+		await page.ClickAsync("#custom-reload-list");
+		await page.UntilAsync(() => !page.Has("#custom-apply-note") && !page.Text("aside").Contains("threw", StringComparison.Ordinal));
+		Assert.Single(asked);
+		Assert.DoesNotContain("Uses the extensions", page.One("#apply")["title"], StringComparison.Ordinal);
+		await page.ClickAsync(".problems-head .q");
+		await page.UntilAsync(() => page.Has("#custom-path"));
 	}
 
 	[Fact]

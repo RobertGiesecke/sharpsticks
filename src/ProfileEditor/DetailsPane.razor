@@ -434,7 +434,8 @@ else
 			<LiveUnapplied RouteId="@route.Id" Preview="LivePreview.For(Work, route, Values)"/>
 			break;
 		case MergedAxisRouteDto or FineAxisRouteDto or AbsoluteRelativeRouteDto:
-			<DetailsKinds @key="route.Id" Work="Work" Route="route" View="_View" ReadOnly="isInherited" LacksInput="DeviceWaits.OfInput(Work, row.Line) is { Lacks: not null }" IsMoved="IsMoved" Raw="Raw" OnRaw="(moved, value) => { _Raw[DetailsInput.Key(moved)] = value; StateHasChanged(); }"/>
+			<DetailsKinds @key="route.Id" Work="Work" Route="route" View="_View" ReadOnly="isInherited" LacksInput="DeviceWaits.OfInput(Work, row.Line) is { Lacks: not null }" IsMoved="IsMoved" Raw="Raw" OnRaw="(moved, value) => { _Raw[DetailsInput.Key(moved)] = value; StateHasChanged(); }"
+			              Lever="MovedLever(route)" OnLever="value => { _Raw[LeverKey(route)] = value; StateHasChanged(); }"/>
 			<PickerDialog @ref="_Dialog"/>
 			break;
 		default:
@@ -627,8 +628,13 @@ else
 		_Raw[DetailsInput.Key(source)] = Math.Round(DetailsInput.Raw(scaled, source, axis?.Scale ?? 1.0, axis?.Offset ?? 0.0), fine ? 3 : 2);
 	}
 
+	/// <summary>Where the slider is that stands for several levers of a route, or for more than the position of one.</summary>
+	private static string LeverKey(RouteDto route) => $"lever:{route.Id}";
+
+	private double? MovedLever(RouteDto route) => _Raw.TryGetValue(LeverKey(route), out var moved) ? moved : null;
+
 	// The slider moves the lever itself if the blend reads just that. Otherwise it is the blend's factor.
-	private double Lever(RouteDto route, BlendedCurveDto blend) => RouteReading.Lever(Work.Document, blend) is null && _Raw.TryGetValue($"lever:{route.Id}", out var moved)
+	private double Lever(RouteDto route, BlendedCurveDto blend) => RouteReading.Lever(Work.Document, blend) is null && _Raw.TryGetValue(LeverKey(route), out var moved)
 		? moved
 		: BlendLever.AtRest(Work.Document, blend, Work.Kinds, Raw);
 
@@ -641,7 +647,7 @@ else
 		(string, string)? lost = DeviceWaits.OfLever(Work, line) is { } wait ? (line.Route.Id, wait.Alias) : null;
 		if (lost is not null && lost != _Lost)
 		{
-			_Raw.Remove(RouteReading.Lever(Work.Document, blend) is { } source ? DetailsInput.Key(source) : $"lever:{line.Route.Id}");
+			_Raw.Remove(RouteReading.Lever(Work.Document, blend) is { } source ? DetailsInput.Key(source) : LeverKey(line.Route));
 		}
 
 		_Lost = lost;
@@ -661,7 +667,7 @@ else
 			}
 			else
 			{
-				_Raw[$"lever:{route.Id}"] = value / 100.0;
+				_Raw[LeverKey(route)] = value / 100.0;
 			}
 		}
 	}
@@ -669,9 +675,7 @@ else
 	private static Endpoint Levers(RouteText text, BlendedCurveDto blend) =>
 		Endpoint.Join(blend.Factors.OrEmpty().OfType<AxisValueDto>().Select(axis => text.Source(axis.Source)), " / ");
 
-	private static string LeverName(RouteText text, BlendedCurveDto blend) => blend.Factors.OrEmpty() is { IsEmpty: false } factors
-		? string.Join(" / ", factors.Select(factor => factor is AxisValueDto axis ? text.Source(axis.Source).Name : "Lever"))
-		: "Lever";
+	private static string LeverName(RouteText text, BlendedCurveDto blend) => ModifierStages.LeverNames(blend.Factors.OrEmpty(), text);
 
 	private void Rename(Endpoint end, string? name)
 	{

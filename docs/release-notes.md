@@ -15,10 +15,12 @@ Scripts that use the packages normally need no changes in their code. A few thin
 - When a device is unplugged while the script runs, its buttons are released and its axes go to their neutral position. The script goes on when the device is back. `SuperviseDevices = false` turns off the watching for returning devices.
 - `FineAxisRoute.Binding`, `AbsoluteRelativeAxisRoute.Binding` and `AxisBindingWithModifier.SourceAxis` are now an `IAxisSource`, so calculated axes work there too. Making them is as before. Only code that reads one of them and needs the device or the axis has to ask first: `route.Binding is AxisBinding axis`. Packages that use them have to be built again.
 - An axis, button or hat that a connected device doesn't have counts as let go too, as on an unplugged device: the axis is at its neutral position. On Windows such an axis used to be read as pushed all the way to one end, so its route held the output there.
+- While the lever of a fine axis (`FineAxisOptions.SwitchAxes`) is pulled, only the fine output moves now, and stops at its end. When the lever is let go, the coarse output takes over at once. Before, the coarse output also took over while the lever was pulled, for values above `FineAxisScale`. `Overflow = FineAxisOverflow.CoarseTakesOver` brings that back. Profiles change in the same way, and the editor has the choice as "Larger values while pulled". Without a lever nothing changes.
 
 ### New for scripts
 
 - Your own modifiers, macro steps and calculated inputs, in classes marked with `DeriveConfig`. The editor shows a form for their settings. A calculated axis can go wherever an axis of a device can be a position: into fine axis routes, absolute-to-relative routes, and as the lever of a blend.
+- Several modifiers one after the other: in `curve.Then(blend)`, the blend gets what the curve gives. It can stand wherever a modifier can, also inside another one.
 - Zones, toggles and inverted buttons as inputs.
 - Hat switches: every direction can be used like a button, for example `Stick.Hats.Hat1.Up`. Up, right, down and left also count as pressed on the diagonals beside them.
 - A layer can replace or block a single inherited route.

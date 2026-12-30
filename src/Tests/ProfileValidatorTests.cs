@@ -80,6 +80,32 @@ public sealed class ProfileValidatorTests
 		  "coarse": { "output": "vjoy", "axis": "y" }, "fine": { "output": "vjoy", "axis": "ry" } }
 		""";
 
+	private static string FineAxisWith(string settings) => FineAxis.Replace("\"fineScale\": 0.05,", $"\"fineScale\": 0.05, {settings},", StringComparison.Ordinal);
+
+	private const string CoarseTakesOver = "\"overflow\": \"coarseTakesOver\"";
+	private const string WithLever = """ "switchAxes": [ { "kind": "axisValue", "source": { "kind": "axis", "device": "stick", "axis": "x" } } ] """;
+
+	[Fact]
+	public void FineAxis_ThatGivesLargerValuesToTheCoarseOutput_NeedsALever()
+	{
+		var problem = Assert.Single(ProfileValidator.Validate(Load(Json(FineAxisWith(CoarseTakesOver)))));
+		Assert.Equal((ProblemSeverity.Warning, "routes[0].overflow", "This has no effect without a lever."), (problem.Severity, problem.Path, problem.Message));
+
+		Assert.Empty(Problems(Json(FineAxisWith($"{CoarseTakesOver}, {WithLever}"))));
+		Assert.Empty(Problems(Json(FineAxisWith("\"overflow\": \"stopAtEnd\""))));
+	}
+
+	[Fact]
+	public void FineAxis_SaysInItsFileOnlyWhatWasChosen()
+	{
+		var plain = ProfileJson.Write(ProfileJson.Parse(Json(FineAxisWith(WithLever))));
+		Assert.DoesNotContain("overflow", plain, StringComparison.OrdinalIgnoreCase);
+
+		var chosen = ProfileJson.Write(ProfileJson.Parse(Json(FineAxisWith($"{CoarseTakesOver}, {WithLever}"))));
+		Assert.Contains(CoarseTakesOver, chosen, StringComparison.Ordinal);
+		Assert.Equal(chosen, ProfileJson.Write(ProfileJson.Parse(chosen)));
+	}
+
 	[Fact]
 	public void FineAxis_IsHiddenAsAWholeByItsOwnSource()
 	{

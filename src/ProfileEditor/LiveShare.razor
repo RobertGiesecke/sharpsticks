@@ -1,0 +1,17 @@
+@* How much of the precision side of a blend applies: live, or where the simulated lever is. *@
+@inherits LivePart
+blend @(double.IsNaN(_Shown) ? "–" : $"{Math.Round(_Shown * 100.0).ToString(CultureInfo.InvariantCulture)}%")
+
+@code {
+	private double _Shown = double.NaN;
+
+	/// <summary>For the simulated lever. NaN if it isn't known.</summary>
+	[Parameter] public double Simulated { get; set; }
+
+	protected override bool Update()
+	{
+		var before = _Shown;
+		_Shown = Sample is { IsLive: true } live ? Math.Round(live.Blend ?? double.NaN, 2) : Simulated;
+		return !_Shown.Equals(before);
+	}
+}

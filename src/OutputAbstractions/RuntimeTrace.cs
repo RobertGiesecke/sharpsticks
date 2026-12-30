@@ -133,8 +133,10 @@ public readonly record struct RouteSample
 /// <summary>A copy of the values of one frame, for the watching thread. Reused for every read.</summary>
 public sealed class RuntimeTraceFrame
 {
-	internal RuntimeTraceFrame(int routeCount, int controlCount, int maxHeld)
+	internal RuntimeTraceFrame(int routeCount, int controlCount, int maxHeld, int[] stepStarts)
 	{
+		_StepStarts = stepStarts;
+		Steps = new StepSample[stepStarts[^1]];
 		Samples = new RouteSample[routeCount];
 		Controls = new ControlSample[controlCount];
 		Presses = new int[2 * routeCount + controlCount];
@@ -143,6 +145,16 @@ public sealed class RuntimeTraceFrame
 
 	/// <summary>By route number. Only watched routes have current values.</summary>
 	public RouteSample[] Samples { get; }
+
+	/// <summary>
+	/// What each modifier of a route does, if it has several that apply one after the other. Empty for all others. Only
+	/// current for a watched route that is active, and as they run: a list inside of the list has no step of its own.
+	/// </summary>
+	/// <param name="route">Its number.</param>
+	public ReadOnlySpan<StepSample> StepsOf(int route) => Steps.AsSpan(_StepStarts[route].._StepStarts[route + 1]);
+
+	private readonly int[] _StepStarts;
+	internal readonly StepSample[] Steps;
 
 	/// <summary>By control number. Only current if controls are watched.</summary>
 	public ControlSample[] Controls { get; }
@@ -214,6 +226,11 @@ public sealed class RuntimeTrace
 	private readonly int[] _Presses;
 	private readonly bool[] _WasPressed;
 	private readonly HeldControl[] _Held;
+	private readonly StepSample[] _Steps;
+
+	/// <summary>By route number: where its steps begin in <see cref="_Steps"/>. One more than there are routes.</summary>
+	private readonly int[] _StepStarts;
+
 	private int _HeldCount;
 	private volatile Request _Request;
 
@@ -233,13 +250,15 @@ public sealed class RuntimeTrace
 	private long _LayerChangesWritten;
 	private long _LayerChangesRead;
 
-	internal RuntimeTrace(int routeCount, int controlCount, int maxHeld, ITimeSource time, AutoResetEvent frameRequested, Action<RuntimeTrace?> attach)
+	internal RuntimeTrace(int routeCount, int controlCount, int maxHeld, int[] stepStarts, ITimeSource time, AutoResetEvent frameRequested, Action<RuntimeTrace?> attach)
 	{
 		_Samples = new RouteSample[routeCount];
 		_Controls = new ControlSample[controlCount];
 		_Presses = new int[2 * routeCount + controlCount];
 		_WasPressed = new bool[_Presses.Length];
 		_Held = new HeldControl[maxHeld];
+		_StepStarts = stepStarts;
+		_Steps = new StepSample[stepStarts[^1]];
 		_Request = new(0, new bool[routeCount], false);
 		_Time = time;
 		_FrameRequested = frameRequested;
@@ -278,7 +297,7 @@ public sealed class RuntimeTrace
 		return number;
 	}
 
-	public RuntimeTraceFrame CreateFrame() => new(_Samples.Length, _Controls.Length, _Held.Length);
+	public RuntimeTraceFrame CreateFrame() => new(_Samples.Length, _Controls.Length, _Held.Length, _StepStarts);
 
 	/// <summary>
 	/// Waits for a layer change, for a frame newer than <paramref name="last"/> once the clock has reached
@@ -334,6 +353,7 @@ public sealed class RuntimeTrace
 			{
 				_Samples.CopyTo(frame.Samples, 0);
 				_Presses.CopyTo(frame.Presses, 0);
+				_Steps.CopyTo(frame.Steps, 0);
 				var heldCount = _HeldCount;
 				_Held.AsSpan(0, heldCount).CopyTo(frame.HeldControls);
 				if (_HasControls)
@@ -432,6 +452,9 @@ public sealed class RuntimeTrace
 	}
 
 	internal void Record(int route, in RouteSample sample) => _Samples[route] = sample;
+
+	/// <summary>In addition to <see cref="Record"/>, for a route with several modifiers one after the other.</summary>
+	internal void RecordSteps(int route, StepRecorder steps) => steps.CopyTo(_Steps.AsSpan(_StepStarts[route].._StepStarts[route + 1]));
 
 	/// <summary>In addition to <see cref="Record"/>, for a macro: one of the things it holds down.</summary>
 	internal void RecordHeld(in HeldControl held)

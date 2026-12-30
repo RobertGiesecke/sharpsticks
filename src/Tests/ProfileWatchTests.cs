@@ -10,7 +10,7 @@ namespace SharpSticks.Tests;
 /// The tray app's supervisor with the profile's end of it, over real pipes: only the process is missing, and
 /// the devices are fakes. Covers running profiles, profiles that are only watched, and what both send.
 /// </summary>
-public sealed class ProfileWatchTests : IAsyncDisposable
+public abstract class ProfileWatchTestBase : IAsyncDisposable
 {
 	private const string Layers = """{ "id": "landing", "name": "Landing" }, { "id": "cruise", "name": "Cruise" }""";
 
@@ -20,9 +20,9 @@ public sealed class ProfileWatchTests : IAsyncDisposable
 		{ "kind": "cycle", "id": "cycle", "layers": ["cruise", "main"], "source": { "kind": "button", "device": "stick", "button": 8 } }
 		""";
 
-	private static readonly System.TimeSpan _Patience = Patience.Limit;
+	private protected static readonly System.TimeSpan _Patience = Patience.Limit;
 
-	private static readonly string _Routes = string.Join(",",
+	private protected static readonly string _Routes = string.Join(",",
 		AxisRoute(),
 		ButtonRoute,
 		"""
@@ -55,14 +55,14 @@ public sealed class ProfileWatchTests : IAsyncDisposable
 
 	private readonly string _Folder = Directory.CreateTempSubdirectory("sharpsticks-tests-").FullName;
 	private readonly BlockingCollection<Child> _Started = [];
-	private readonly ConcurrentQueue<Child> _All = [];
-	private readonly ConcurrentQueue<string> _Failures = [];
-	private readonly ProfileStore _Store;
-	private readonly TelemetryHub _Hub;
-	private readonly ProfileSupervisor _Supervisor;
-	private readonly List<string> _Order = [];
+	private protected readonly ConcurrentQueue<Child> _All = [];
+	private protected readonly ConcurrentQueue<string> _Failures = [];
+	private protected readonly ProfileStore _Store;
+	private protected readonly TelemetryHub _Hub;
+	private protected readonly ProfileSupervisor _Supervisor;
+	private protected readonly List<string> _Order = [];
 
-	public ProfileWatchTests()
+	private protected ProfileWatchTestBase()
 	{
 		Save("test", _Routes);
 		_Supervisor = new(Launch, null) { WatchLinger = 300.Milliseconds, WatchPausedAfter = 50.Milliseconds };
@@ -86,7 +86,7 @@ public sealed class ProfileWatchTests : IAsyncDisposable
 		Assert.False(isLeft, "A process was left running.");
 	}
 
-	private void Save(string id, string routes)
+	private protected void Save(string id, string routes)
 	{
 		const string Throttle =
 			"""
@@ -104,9 +104,9 @@ public sealed class ProfileWatchTests : IAsyncDisposable
 		SafeWrite.Replace(Path.Combine(_Folder, id + ".sharpsticks.json"), json);
 	}
 
-	private ProfileEntry Entry(string id = "test") => _Store.Find(id)!;
+	private protected ProfileEntry Entry(string id = "test") => _Store.Find(id)!;
 
-	private IRunnerProcess Launch(RunnerCommand command)
+	private protected IRunnerProcess Launch(RunnerCommand command)
 	{
 		var child = new Child(command, text =>
 		{
@@ -120,16 +120,16 @@ public sealed class ProfileWatchTests : IAsyncDisposable
 		return child;
 	}
 
-	private Child NextChild()
+	private protected Child NextChild()
 	{
 		Assert.True(_Started.TryTake(out var child, _Patience), "Nothing was started.");
 		return child;
 	}
 
-	private void AssertNothingStarts(int milliseconds = 200) => Assert.False(_Started.TryTake(out _, milliseconds));
+	private protected void AssertNothingStarts(int milliseconds = 200) => Assert.False(_Started.TryTake(out _, milliseconds));
 
 	/// <summary>What <c>sharpsticks run</c> does, on a thread of the test and with fake devices.</summary>
-	private sealed class Child : IRunnerProcess
+	private protected sealed class Child : IRunnerProcess
 	{
 		private readonly AnonymousPipeServerStream _ToProfile = new(PipeDirection.Out);
 		private readonly AnonymousPipeServerStream _FromProfile = new(PipeDirection.In);
@@ -257,7 +257,7 @@ public sealed class ProfileWatchTests : IAsyncDisposable
 	}
 
 	/// <summary>One page of the editor.</summary>
-	private sealed class Page(TelemetryHub hub)
+	private protected sealed class Page(TelemetryHub hub)
 	{
 		private readonly BlockingCollection<JsonElement> _Messages = [];
 
@@ -332,18 +332,18 @@ public sealed class ProfileWatchTests : IAsyncDisposable
 		public void AssertQuiet() => Assert.False(_Messages.TryTake(out var message, 200), message.ToString());
 	}
 
-	private static string? Text(JsonElement message, string name) => message.TryGetProperty(name, out var value) ? value.GetString() : null;
+	private protected static string? Text(JsonElement message, string name) => message.TryGetProperty(name, out var value) ? value.GetString() : null;
 
-	private static (double? Normalized, double? Output) Read(JsonElement route)
+	private protected static (double? Normalized, double? Output) Read(JsonElement route)
 	{
 		return (Number("normalized"), Number("output"));
 
 		double? Number(string name) => route.GetProperty(name) is { ValueKind: JsonValueKind.Number } value ? value.GetDouble() : null;
 	}
 
-	private static void Until(Func<bool> isDone, string what) => Assert.True(SpinWait.SpinUntil(isDone, _Patience), what);
+	private protected static void Until(Func<bool> isDone, string what) => Assert.True(SpinWait.SpinUntil(isDone, _Patience), what);
 
-	private Child Run(string id = "test")
+	private protected Child Run(string id = "test")
 	{
 		_ = _Supervisor.SwitchToAsync(Entry(id));
 		var child = NextChild();
@@ -355,6 +355,44 @@ public sealed class ProfileWatchTests : IAsyncDisposable
 		return child;
 	}
 
+	/// <summary>Saves the profile as the editor does while it doesn't run.</summary>
+	/// <param name="routes">The routes.</param>
+	/// <param name="change">Changes the rest of the file.</param>
+	/// <param name="isApply">The editor writes the file, and the Apply that follows tells everybody. Otherwise somebody else writes it.</param>
+	/// <returns>Its new revision.</returns>
+	private protected int Edit(string routes, Func<string, string>? change = null, bool isApply = false)
+	{
+		// The first look only learns what is there.
+		_Store.Refresh();
+		var before = _Store.Revision("test");
+		Save("test", routes);
+		if (change is not null)
+		{
+			var path = Path.Combine(_Folder, "test.sharpsticks.json");
+			var text = File.ReadAllText(path);
+			Assert.NotEqual(text, change(text));
+			SafeWrite.Replace(path, change(text));
+		}
+
+		_Store.Refresh();
+		Assert.NotEqual(before, _Store.Revision("test"));
+		if (!isApply)
+		{
+			_Supervisor.RestartWatcher("test");
+		}
+
+		return _Store.Revision("test");
+	}
+
+	private protected static readonly string _Halved = _Routes.Replace(AxisRoute(), AxisRoute(extra: ", \"scale\": 0.5"));
+
+	/// <summary>The pedals become another product: the registry of declared devices is process-wide, so that needs another process.</summary>
+	private protected static string OtherPedals(string text) => text.Replace("00000003-0000", "00000004-0000");
+}
+
+/// <summary>A profile that runs or is only watched, and what both send.</summary>
+public sealed class ProfileWatchTests : ProfileWatchTestBase
+{
 	/// <summary>Pressed and released, each for itself, in a run and in a watcher.</summary>
 	[Theory]
 	[InlineData(false)]
@@ -651,6 +689,54 @@ public sealed class ProfileWatchTests : IAsyncDisposable
 		Assert.Equal("KeyUp C", run.Synthesizer.Events.Select(static e => $"{e.Kind} {e.Key}").Last());
 	}
 
+	/// <summary>Both choices of a fine axis, tried one after the other while its lever is pulled.</summary>
+	[Fact]
+	public void Apply_SwitchesWhatAFineAxisDoesWithLargerValues_InTheRunningProcess()
+	{
+		static string Routes(string more) => string.Join(",", ButtonRoute, AxisRoute("pitch", source: "y", target: "y"),
+			$$"""
+			{ "kind": "fineAxis", "id": "fine", "layer": "main", "source": { "kind": "axis", "device": "stick", "axis": "x" },
+			  "coarse": { "output": "vjoy", "axis": "x" }, "fine": { "output": "vjoy", "axis": "rx" }, "fineScale": 0.1,
+			  "switchAxes": [ { "kind": "axisValue", "source": { "kind": "axis", "device": "stick", "axis": "z", "mode": "unsigned" } } ] {{more}} }
+			""");
+
+		static void Hold(Child child)
+		{
+			child.Stick.PressButton(1);
+			child.Stick.SetAxisValue(Axis.X, 0.5);
+			child.Stick.SetAxisValue(Axis.Y, 0.6);
+			child.Stick.SetAxisValue(Axis.Z, 1.0);
+		}
+
+		Save("test", Routes(""));
+		var run = Run();
+		Until(() => run.Builds == 1 && _Supervisor.Current is not null, "The profile does not run.");
+		Hold(run);
+		run.Plugged = Hold;
+		bool Has(double coarse, double fine) => (run.Output.GetAxisValue(Axis.X), run.Output.GetAxisValue(Axis.Rx)) == (coarse, fine);
+		Until(() => Has(0.0, 1.0) && run.Output.GetAxisValue(Axis.Y) == 0.6 && run.Output.GetButtonState(1), "The fine output is not at its end.");
+		var changes = run.Output.ButtonChanges;
+
+		foreach (var (more, coarse, fine) in new[] { (""", "overflow": "coarseTakesOver" """, 0.5, 0.0), ("", 0.0, 1.0) })
+		{
+			Edit(Routes(more));
+			Assert.True(_Supervisor.CanTakeOver(Entry()));
+			var applied = _Supervisor.SwitchToAsync(Entry());
+			var others = new HashSet<double>();
+			Until(() =>
+			{
+				others.Add(run.Output.GetAxisValue(Axis.Y));
+				return applied.IsCompleted && Has(coarse, fine);
+			}, "The choice did not reach the running profile.");
+			Assert.Equal([0.6], others);
+			Assert.Equal(changes, run.Output.ButtonChanges);
+		}
+
+		Assert.False(run.HasEnded);
+		AssertNothingStarts();
+		Assert.Empty(_Failures);
+	}
+
 	/// <summary>The profile is built for tuning by the first numbers that come, in its process, and what is held stays down.</summary>
 	[Fact]
 	public void Tune_ChangesTheRunningCurve_UntilTheNextApply()
@@ -721,7 +807,11 @@ public sealed class ProfileWatchTests : IAsyncDisposable
 		AssertNothingStarts();
 		Assert.Empty(_Failures);
 	}
+}
 
+/// <summary>A paused profile: it is watched meanwhile, lends its outputs, and goes on where it was.</summary>
+public sealed class PausedProfileWatchTests : ProfileWatchTestBase
+{
 	/// <summary>The profile's end of the pipes alone, without the supervisor.</summary>
 	private sealed class Talk(Child child)
 	{
@@ -875,17 +965,21 @@ public sealed class ProfileWatchTests : IAsyncDisposable
 	{
 		Save("other", _Routes);
 		var (run, page) = RunInCruise();
+		Child[] started;
 		if (forAnother)
 		{
 			Assert.True(_Supervisor.PauseAndSwitchToAsync(Entry("other"), default).Wait(_Patience, TestContext.Current.CancellationToken));
-			Assert.False(NextChild().Command.IsWatch);
+			// On a busy PC, the one that is paused can be watched before the other one has started.
+			started = [NextChild(), NextChild()];
+			Assert.Single(started, static child => !child.Command.IsWatch);
 		}
 		else
 		{
 			_Supervisor.Steer(new(IsPaused: true, HoldsInputBack: false));
+			started = [NextChild()];
 		}
 
-		var watcher = NextWatcher();
+		var watcher = Assert.Single(started, static child => child.Command.IsWatch);
 		Assert.Equal("cruise", LayerOf(watcher));
 		FromWatcher(page);
 		foreach (var button in (int[])[7, 8])
@@ -934,7 +1028,8 @@ public sealed class ProfileWatchTests : IAsyncDisposable
 		{
 			var run = Run();
 			run.Stick.SetAxisValue(Axis.X, 0.5);
-			Until(() => run.Output.GetAxisValue(Axis.X) > 0.4, "The profile does not run.");
+			// Its output can move before the supervisor counts it as the one that runs, and until then nothing would be paused.
+			Until(() => run.Output.GetAxisValue(Axis.X) > 0.4 && _Supervisor.Current is not null, "The profile does not run.");
 			_Supervisor.Steer(new(IsPaused: true, HoldsInputBack: false));
 		}
 
@@ -1238,7 +1333,11 @@ public sealed class ProfileWatchTests : IAsyncDisposable
 		Until(() => second.Output.GetButtonState(1), "The new process does not go on.");
 		Assert.Empty(_Failures);
 	}
+}
 
+/// <summary>A new version, other devices, another profile or another branch, while one runs or is watched.</summary>
+public sealed class ChangedProfileWatchTests : ProfileWatchTestBase
+{
 	[Fact]
 	public void ApplyThatCantBeBuilt_LeavesTheProfileRunning_AndSaysWhy()
 	{
@@ -1278,9 +1377,6 @@ public sealed class ProfileWatchTests : IAsyncDisposable
 		Assert.NotSame(run, second);
 		Assert.True(run.HasEnded);
 	}
-
-	/// <summary>The pedals become another product: the registry of declared devices is process-wide, so that needs another process.</summary>
-	private static string OtherPedals(string text) => text.Replace("00000003-0000", "00000004-0000");
 
 	[Fact]
 	public void ApplyWithOtherDevices_GivesTheOutputsToANewProcess_AsTheyAre()
@@ -1405,6 +1501,7 @@ public sealed class ProfileWatchTests : IAsyncDisposable
 	{
 		Save("other", _Routes);
 		var run = Run();
+		Until(() => _Supervisor.Current is not null, "The profile does not run.");
 		var page = new Page(_Hub);
 
 		page.Subscribe("other", ["roll"]);
@@ -1571,37 +1668,6 @@ public sealed class ProfileWatchTests : IAsyncDisposable
 		watcher.Stick.SetAxisValue(Axis.X, 1);
 		page.Next("the new scale", static message => Text(message, "type") == "telemetry" && message.GetProperty("routes").EnumerateArray().Any(static route => Read(route) == (1, 0.5)));
 	}
-
-	/// <summary>Saves the profile as the editor does while it doesn't run.</summary>
-	/// <param name="routes">The routes.</param>
-	/// <param name="change">Changes the rest of the file.</param>
-	/// <param name="isApply">The editor writes the file, and the Apply that follows tells everybody. Otherwise somebody else writes it.</param>
-	/// <returns>Its new revision.</returns>
-	private int Edit(string routes, Func<string, string>? change = null, bool isApply = false)
-	{
-		// The first look only learns what is there.
-		_Store.Refresh();
-		var before = _Store.Revision("test");
-		Save("test", routes);
-		if (change is not null)
-		{
-			var path = Path.Combine(_Folder, "test.sharpsticks.json");
-			var text = File.ReadAllText(path);
-			Assert.NotEqual(text, change(text));
-			SafeWrite.Replace(path, change(text));
-		}
-
-		_Store.Refresh();
-		Assert.NotEqual(before, _Store.Revision("test"));
-		if (!isApply)
-		{
-			_Supervisor.RestartWatcher("test");
-		}
-
-		return _Store.Revision("test");
-	}
-
-	private static readonly string _Halved = _Routes.Replace(AxisRoute(), AxisRoute(extra: ", \"scale\": 0.5"));
 
 	/// <summary>The values come from the same process, which has never stopped sending them.</summary>
 	[Fact]

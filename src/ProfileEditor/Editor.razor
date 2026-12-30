@@ -78,8 +78,8 @@ else
 			}
 			<button class="b search-open" id="search-open" data-action="" title="Find any input, output, route, mode, curve or action. Tab switches the category. (Shift twice or @(SearchesForBrowser ? "Ctrl+K or Ctrl+F" : "Ctrl+K"))" @onclick="OpenSearch">Search<span class="search-rest"> everything</span> <span class="m">Shift Shift</span></button>
 			<button class="b" id="listen" data-action="Listen for input" title="Press or move something on your device to find its route." @onclick="Listen">Listen</button>
-			<button class="b" id="undo" data-action="@work.UndoText" data-why="there is nothing to undo" title="@($"{work.UndoText} (Ctrl+Z)")" disabled="@(!work.CanUndo)" @onclick="work.Undo">Undo</button>
-			<button class="b" id="redo" data-action="@(work.RedoText == "Redo" ? "Redo the last undone change" : work.RedoText)" data-why="there is nothing to redo" title="@($"{work.RedoText} (Ctrl+Y or Ctrl+Shift+Z)")" disabled="@(!work.CanRedo)" @onclick="work.Redo">Redo</button>
+			<button class="b" id="undo" data-action="@work.UndoText" data-why="there is nothing to undo" data-tip-late="undo" title="@($"{work.UndoText} (Ctrl+Z)")" disabled="@(!work.CanUndo)" @onclick="work.Undo">Undo</button>
+			<button class="b" id="redo" data-action="@(work.RedoText == "Redo" ? "Redo the last undone change" : work.RedoText)" data-why="there is nothing to redo" data-tip-late="redo" title="@($"{work.RedoText} (Ctrl+Y or Ctrl+Shift+Z)")" disabled="@(!work.CanRedo)" @onclick="work.Redo">Redo</button>
 			<button class="b ico" id="theme" data-theme="@_Theme" data-action="@(_Theme switch { "auto" => "Switch to light theme", "light" => "Switch to dark theme", _ => "Follow the system’s theme" })" aria-label="@ThemeTitle" title="@ThemeTitle" @onclick="ToggleTheme">
 				<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
 					@if (_Theme == "light")
@@ -231,7 +231,7 @@ else
 		{
 			<ContextMenu @key="menu.Id" Entries="menu.Entries" X="menu.X" Y="menu.Y" Label="@menu.Label" Pointer="_Pointer" OnRun="RunMenuAsync" OnClose="CloseMenu"/>
 		}
-		<TipBox @ref="_Tips" Pointer="_Pointer"/>
+		<TipBox @ref="_Tips" Pointer="_Pointer" TextOf="LateTip"/>
 	</div>
 	</CascadingValue>
 </CascadingValue>
@@ -696,6 +696,7 @@ else
 		CommandFailure = null;
 		AskAboutTwins();
 		ShowNotice(_Work);
+		ForgetStep(_Work);
 		WatchDevices(_Work);
 
 		// Nobody waits for the code: everything else can be edited without it.
@@ -799,6 +800,7 @@ else
 	private void OnWorkChanged()
 	{
 		ShowNotice(_Work!);
+		TakeStep(_Work!);
 		if (_Work!.Step is { } step && step != _Step)
 		{
 			// Its settings take the place of the list.

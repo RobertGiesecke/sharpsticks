@@ -183,6 +183,8 @@ public sealed record ChangeText(string Item, string Setting)
 				return "On leaving";
 			case ["layers", _, "blocks"]:
 				return "Blocked";
+			case ["routes", _, "overflow"]:
+				return RouteKinds.OverflowLabel;
 			// A device has many controls, so the setting says whose it is.
 			case ["devices", _, "axes" or "buttons" or "hats", var control, .. var rest]:
 				DeviceInput? input = path[2] switch
@@ -232,10 +234,14 @@ public sealed record ChangeText(string Item, string Setting)
 
 	private const string GroupedInputs = "Grouped inputs";
 
-	/// <summary>What only a profile says about a device of the library: that it takes nothing from it, ignores it, or has removed something of it.</summary>
+	/// <summary>
+	/// What has words of its own, also where the file says nothing. That is what only a profile says about a device of the
+	/// library: that it takes nothing from it, ignores it, or has removed something of it. And a choice of a fine axis.
+	/// </summary>
 	/// <returns>Null for everything else.</returns>
 	private static string? OwnValue(ImmutableArray<string> path, string? json) => path switch
 	{
+		["routes", _, "overflow"] => RouteKinds.Name(json is not null && Enum.TryParse<FineAxisOverflow>(JsonNode.Parse(json)!.ToString(), ignoreCase: true, out var overflow) ? overflow : FineAxisOptions.DefaultOverflow),
 		["devices", _, "from"] => json is null ? "from the library" : "only in this profile",
 		["devices", _, "ignored"] => json is "true" ? "yes" : "no",
 		["devices", _, "ui", DeviceThings.PictureOrderKey] => json is null ? "as in the library" : "another order",
@@ -279,8 +285,10 @@ public sealed record ChangeText(string Item, string Setting)
 	}
 
 	/// <summary>The value that a change leads to.</summary>
-	public static string Value(ProfileChange change) =>
-		change.IsOrder ? "another order" : OwnValue(change.Path, change.After) is { } own ? own : change.After is null ? change.Path.Length == 2 ? "removed" : "default" : Value(JsonNode.Parse(change.After));
+	/// <param name="document">The state that has it, for the names in it.</param>
+	public static string Value(ProfileChange change, ProfileDocument document) =>
+		change.IsOrder ? "another order" : OwnValue(change.Path, change.After) is { } own ? own : change.After is null ? change.Path.Length == 2 ? "removed" : "default"
+		: ChangeWords.Modifiers(document, change.Path, change.After) ?? Value(JsonNode.Parse(change.After));
 
 	/// <summary>Whether the other state only gives a name to an input or output that has none in this one, not even from the library.</summary>
 	private static bool IsNotNamed(ProfileDocument document, ImmutableArray<string> path, string other) => path switch
@@ -319,6 +327,11 @@ public sealed record ChangeText(string Item, string Setting)
 			return other is not null && IsNotNamed(document, path, other) ? "not named" : "default";
 		}
 
+		if (ChangeWords.Modifiers(document, path, json) is { } modifiers)
+		{
+			return modifiers;
+		}
+
 		var node = JsonNode.Parse(json);
 		if (path[^1] is "name" or "kind" or "axis" || node is not JsonValue value || !value.TryGetValue<string>(out var id))
 		{
@@ -334,11 +347,13 @@ public sealed record ChangeText(string Item, string Setting)
 	}
 
 	/// <summary>What there is here, in the place of a change made elsewhere.</summary>
-	public static string Here(MergeChange change) => change.Ours switch
+	/// <param name="document">What this window shows.</param>
+	public static string Here(MergeChange change, ProfileDocument document) => change.Ours switch
 	{
 		[] => change.Theirs.IsOrder ? string.Empty
-			: change.Theirs.Before is { } before ? Value(JsonNode.Parse(before)) : change.Theirs.Path.Length == 2 ? "not there" : "default",
-		[var ours] when ours.Path.Length <= change.Theirs.Path.Length => Value(ours),
+			: change.Theirs.Path is ["routes", _, "overflow"] ? OwnValue(change.Theirs.Path, change.Theirs.Before)!
+			: change.Theirs.Before is { } before ? ChangeWords.Modifiers(document, change.Theirs.Path, before) ?? Value(JsonNode.Parse(before)) : change.Theirs.Path.Length == 2 ? "not there" : "default",
+		[var ours] when ours.Path.Length <= change.Theirs.Path.Length => Value(ours, document),
 		_ => "edited",
 	};
 

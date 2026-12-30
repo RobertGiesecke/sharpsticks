@@ -250,6 +250,8 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 	private sealed class OutputMouseAxisRoute
 	{
 		public required AxisSourceSlot SourceSlot { get; init; }
+		public required IAxisSource Source { get; init; }
+		public required IAxisModifier? Modifier { get; init; }
 		public required MouseDirection Direction { get; init; }
 		public required double Sensitivity { get; init; }
 		public required IRuntimeAxisModifier? RuntimeModifier { get; init; }
@@ -262,6 +264,8 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 	private sealed class OutputScrollAxisRoute
 	{
 		public required AxisSourceSlot SourceSlot { get; init; }
+		public required IAxisSource Source { get; init; }
+		public required IAxisModifier? Modifier { get; init; }
 		public required ScrollAxis Axis { get; init; }
 		public required MouseScrollUnit Unit { get; init; }
 		public required double Sensitivity { get; init; }
@@ -578,6 +582,8 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 				return new OutputMouseAxisRoute
 				{
 					SourceSlot = RegisterAxisSource(route.Source),
+					Source = route.Source,
+					Modifier = route.Modifier,
 					Direction = route.Direction,
 					Sensitivity = route.Sensitivity,
 					RuntimeModifier = CreateModifier(route, route.Modifier),
@@ -589,6 +595,8 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 			..mergedAxisToScrollRoutes.Select(route => new OutputScrollAxisRoute
 			{
 				SourceSlot = RegisterAxisSource(route.Source),
+				Source = route.Source,
+				Modifier = route.Modifier,
 				Axis = route.Axis,
 				Unit = route.Unit,
 				Sensitivity = route.Sensitivity,
@@ -1349,7 +1357,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 			if (previous.Axes[i] && !next.Axes[i])
 				_AxisInactiveSince[i] = now;
 			else if (!previous.Axes[i] && next.Axes[i])
-				Resume(_AxisRoutes[i].RuntimeModifier, _AxisInactiveSince[i], now);
+				ResumeAxis(i, previous.Axes, next.Axes, now);
 		}
 		RestAxisOutputs(previous, next);
 		for (var i = 0; i < _MouseAxisRoutes.Length; i++)
@@ -1380,6 +1388,41 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		_ActiveSelection = next;
 		_ActiveLayerId = selected;
 	}
+
+	/// <summary>An axis route begins to work again.</summary>
+	/// <param name="index">Which one.</param>
+	/// <param name="before">Which ones have worked until now.</param>
+	/// <param name="after">Which ones work from now on.</param>
+	/// <param name="now">The time.</param>
+	private void ResumeAxis(int index, ImmutableArray<bool> before, ImmutableArray<bool> after, long now)
+	{
+		var modifier = _AxisRoutes[index].RuntimeModifier;
+		var since = _AxisInactiveSince[index];
+		if (modifier is ISharingRuntimeModifier { SharedState: var shared } sharing)
+		{
+			sharing.BeginFrame();
+			for (var other = 0; other < _AxisRoutes.Length; other++)
+			{
+				if (other == index || !Shares(other, shared))
+				{
+					continue;
+				}
+
+				// It never stood still, or the other one has said it already.
+				if (before[other] || other < index && after[other])
+				{
+					return;
+				}
+
+				since = Math.Max(since, _AxisInactiveSince[other]);
+			}
+		}
+
+		Resume(modifier, since, now);
+	}
+
+	private bool Shares(int axisRoute, object state) =>
+		_AxisRoutes[axisRoute].RuntimeModifier is ISharingRuntimeModifier other && ReferenceEquals(other.SharedState, state);
 
 	private static void Resume(IRuntimeAxisModifier? modifier, long since, long now)
 	{

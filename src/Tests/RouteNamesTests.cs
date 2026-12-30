@@ -94,6 +94,26 @@ public sealed class RouteNamesTests
 		Assert.Equal("Main: Roll", plain.WithAll("Main: Roll", one));
 	}
 
+	/// <summary>The search makes the line and the outputs of a route once and takes all its texts from them.</summary>
+	[Fact]
+	public void TheSearch_SaysTheSameOfARoute()
+	{
+		var document = ProfileJson.Parse(Named(string.Join(",",
+			AxisRoute(),
+			$$"""{ "kind": "zones", "id": "three", "layer": "main", {{Source}}, "zones": [ {{Zone(1, 1)}}, {{Zone(2, 2)}}, {{Zone(3, 3)}}, {{Zone(4, 1)}} ] }""",
+			$$"""{ "kind": "fineAxis", "id": "two", "layer": "main", {{Source}}, "coarse": { "output": "vjoy", "axis": "x" }, "fine": { "output": "vjoy", "axis": "y" }, "fineScale": 0.5 }""",
+			$$"""{ "kind": "macro", "id": "steps", "layer": "main", {{Button}}, "onPress": [ { "kind": "press", "output": "vjoy", "button": 1 } ] }""")));
+		var text = new RouteText(document);
+
+		SearchItem[] items = [..SearchItems.Of(new("a", 1, document)).Where(static item => item.Group == SearchGroup.Routes)];
+
+		Assert.Equal(["Roll", "Fire +2", "Roll +1", "Trigger"], items.Select(static item => item.Title));
+		Assert.Equal(["from Right stick · X, Main", "from Right stick · X, Main", "from Right stick · X, Main", "macro, Main"], items.Select(static item => item.Detail));
+		Assert.Equal([null, "Fire +2, also to Game · Button 2, Game · Button 3", "Roll +1, also to Game · Y", null], items.Select(static item => item.Tip));
+		Assert.Equal(document.Routes!.Value.Select(text.Name), items.Select(static item => item.Title));
+		Assert.Equal([2, 4, 3, 1], items.Select(static item => Assert.IsType<CardSubject.Control>(item.Of).End.Links.Count()));
+	}
+
 	[Fact]
 	public void NoSingleOutput_GivesTheInput()
 	{

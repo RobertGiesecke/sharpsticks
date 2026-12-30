@@ -255,6 +255,7 @@ public sealed class FineAxisRouteTests : IDisposable
 			FineAxisScale = scale,
 			SwitchAxes = [lever],
 			SwitchThreshold = 0.9,
+			Overflow = FineAxisOverflow.CoarseTakesOver,
 		});
 
 		_Stick.SetAxisValue(Axis.X, 0.3);
@@ -292,7 +293,7 @@ public sealed class FineAxisRouteTests : IDisposable
 	}
 
 	[Fact]
-	public void LatchedOffsetBeyondTheFineScale_StaysOnTheCoarseAxis_EvenWithTheGateOpen()
+	public void LatchedOffsetBeyondTheFineScale_StaysOnTheCoarseAxis_EvenWithTheGateOpen_IfThatTakesOver()
 	{
 		var lever = _Stick.BindAxis(Axis.Slider1) with { Mode = AxisMode.Unsigned };
 		var blended = new BlendedAxisCurve
@@ -302,7 +303,7 @@ public sealed class FineAxisRouteTests : IDisposable
 			ModifierAxes = [lever],
 			Stateful = true,
 		};
-		using var runtime = BuildRuntime(NewOptions(modifier: blended) with { SwitchAxes = [lever] });
+		using var runtime = BuildRuntime(NewOptions(modifier: blended) with { SwitchAxes = [lever], Overflow = FineAxisOverflow.CoarseTakesOver });
 
 		// Engage fully with the stick held at 0.5: the output latches at 0.5, and even
 		// centering the stick only walks it back by 5 % · 0.5. The fine axis cannot
@@ -452,6 +453,139 @@ public sealed class FineAxisRouteTests : IDisposable
 	}
 
 	[Fact]
+	public void WithALever_OnlyTheFineAxisMoves_WhileItIsPulled()
+	{
+		using var runtime = BuildRuntime(WithLever());
+
+		foreach (var (x, fine) in new[] { (0.05, 0.5), (0.5, 1.0), (1.0, 1.0), (-0.05, -0.5), (-0.5, -1.0), (0.0, 0.0), (0.1, 1.0), (0.09, 0.9) })
+		{
+			Frame(runtime, x, lever: 1.0);
+			Assert.Equal(fine, Fine, Precision);
+			Assert.Equal(0.0, Coarse, Precision);
+			// Not pulled, it is as if there were no fine axis, whatever the value.
+			Frame(runtime, x, lever: 0.0);
+			Assert.Equal(0.0, Fine, Precision);
+			Assert.Equal(x, Coarse, Precision);
+		}
+	}
+
+	[Fact]
+	public void WithALever_ALargeValueJumpsToTheInput_WhenItIsLetGo()
+	{
+		using var runtime = BuildRuntime(WithLever());
+
+		Frame(runtime, 0.5, lever: 0.0);
+		Assert.Equal(0.5, InGame, Precision);
+		Frame(runtime, 0.5, lever: 1.0);
+		Assert.Equal(FineScale, InGame, Precision);
+		Frame(runtime, 0.7, lever: 1.0);
+		Assert.Equal(FineScale, InGame, Precision);
+		Frame(runtime, 0.7, lever: 0.0);
+		Assert.Equal((0.7, 0.0), (Coarse, Fine));
+
+		// A small value is the same in the game on both sides.
+		Frame(runtime, 0.04, lever: 0.0);
+		Assert.Equal(0.04, InGame, Precision);
+		Frame(runtime, 0.04, lever: 1.0);
+		Assert.Equal(0.04, InGame, Precision);
+	}
+
+	[Fact]
+	public void WithALever_NothingSwitchesBackAndForth_WhileItHoversAtItsBorder()
+	{
+		using var runtime = BuildRuntime(WithLever());
+
+		// Pulled from 0.9 on, let go below 0.9 · (1 − 0.1) = 0.81.
+		foreach (var (lever, isPulled) in new[]
+		         {
+			         (0.89, false), (0.9, true), (0.89, true), (0.9, true), (0.82, true), (0.8, false), (0.82, false), (0.89, false), (0.9, true),
+		         })
+		{
+			Frame(runtime, 0.5, lever);
+			Assert.Equal(isPulled ? (0.0, 1.0) : (0.5, 0.0), (Coarse, Fine));
+		}
+	}
+
+	[Fact]
+	public void WithALever_TheFineDeadzoneApplies()
+	{
+		using var runtime = BuildRuntime(WithLever() with { FineDeadzone = 0.02 });
+
+		Frame(runtime, 0.0015, lever: 1.0);
+		Assert.Equal((0.0, 0.0), (Coarse, Fine));
+	}
+
+	/// <summary>
+	/// Against the rules as they were before there was a choice, written down once more: without a lever nothing may be
+	/// different, and neither with one if the coarse axis takes over.
+	/// </summary>
+	[Theory]
+	[InlineData(FineAxisOverflow.CoarseTakesOver, true)]
+	[InlineData(null, false)]
+	[InlineData(FineAxisOverflow.StopAtEnd, false)]
+	[InlineData(FineAxisOverflow.CoarseTakesOver, false)]
+	public void WhereTheCoarseAxisTakesOver_EverythingIsAsBefore(FineAxisOverflow? overflow, bool hasLever)
+	{
+		var options = NewOptions(hysteresis: 0.1) with { SwitchAxes = hasLever ? [Lever] : [] };
+		using var runtime = BuildRuntime(overflow is { } chosen ? options with { Overflow = chosen } : options);
+		var (wasOpen, wasFine, isFirst, switches) = (!hasLever, false, true, 0);
+		foreach (var (x, lever) in Recording())
+		{
+			Frame(runtime, x, lever);
+			var isOpen = !hasLever || lever >= (wasOpen ? 0.9 * (1.0 - 0.1) : 0.9);
+			var isFine = isOpen && Math.Abs(x) <= (isFirst || isOpen != wasOpen || wasFine ? FineScale : FineScale * (1.0 - 0.1));
+			Assert.Equal(isFine ? 0.0 : x, Coarse, Precision);
+			Assert.Equal(isFine ? x / FineScale : 0.0, Fine, Precision);
+			switches += isFine == wasFine ? 0 : 1;
+			(wasOpen, wasFine, isFirst) = (isOpen, isFine, false);
+		}
+
+		Assert.True(switches > 50);
+	}
+
+	[Theory]
+	[InlineData(FineAxisOverflow.CoarseTakesOver)]
+	[InlineData(FineAxisOverflow.StopAtEnd)]
+	public void Peek_GivesWhatTheNextFrameGives(FineAxisOverflow overflow)
+	{
+		var simulator = new AxisSimulator([.._Stick.BindAxis(Axis.X).RouteWithFineAxis(WithLever() with { Overflow = overflow }).GetRoutes().Cast<AxisRoute>()]);
+		Span<double> outputs = stackalloc double[2];
+		Span<double> peeked = stackalloc double[1];
+		foreach (var (x, lever) in Recording())
+		{
+			// Over the whole travel, from -1 to 1.
+			simulator.SetAxis(Lever, lever * 2.0 - 1.0);
+			simulator.Sweep([x], peeked);
+			var coarse = peeked[0];
+			simulator.Sweep([x], peeked, part: 1);
+			simulator.Step(x, TimeSpan.Zero, outputs);
+			Assert.Equal((outputs[0], outputs[1]), (coarse, peeked[0]));
+		}
+	}
+
+	private AxisBinding Lever => _Stick.BindAxis(Axis.Slider1) with { Mode = AxisMode.Unsigned };
+
+	private FineAxisOptions WithLever() => NewOptions(hysteresis: 0.1) with { SwitchAxes = [Lever] };
+
+	private void Frame(IFakesOutputRuntimeContext runtime, double x, double lever)
+	{
+		_Stick.SetAxisValue(Axis.X, x);
+		_Stick.SetAxisValue(Axis.Slider1, lever);
+		runtime.ProcessWithDefaultFrameTime();
+	}
+
+	/// <summary>Made-up input that is often close to the two borders: 0.1 of the value and 0.9 of the lever.</summary>
+	private static IEnumerable<(double X, double Lever)> Recording()
+	{
+		var random = new Random(5);
+		for (var frame = 0; frame < 2000; frame++)
+		{
+			var x = random.NextDouble() * 2.0 - 1.0;
+			yield return (frame % 3 == 0 ? x : x * 0.13, frame % 5 == 0 ? random.NextDouble() : 0.78 + random.NextDouble() * 0.2);
+		}
+	}
+
+	[Fact]
 	public void Build_Rejects_SameAxisForBothOutputs()
 	{
 		var options = NewOptions() with { FineAxis = _Output.BindAxis(Axis.X) };
@@ -523,6 +657,78 @@ public sealed class FineAxisRouteTests : IDisposable
 
 				return input * 0.05;
 			}
+		}
+	}
+
+	/// <summary>Layers in which another route has one of the two outputs. The other half works alone there, and in every frame.</summary>
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public void TheInnerModifier_RunsOncePerFrame_AlsoWhileOnlyOneHalfWorks(bool isTracked)
+	{
+		using var fakes = new FakeDeviceManager();
+		var stick = fakes.AddInputDevice("Stick").AddAxis(Axis.X).AddAxis(Axis.Y).AddAxis(Axis.Slider1).AddButtons(2).Build();
+		var output = fakes.AddOutputDevice().AddAxis(Axis.X).AddAxis(Axis.Y).Build();
+		var inner = new FrameCounter();
+		var other = stick.BindAxis(Axis.Y);
+		using var runtime = Runtime<FakeJoystickDevice, FakeOutputDevice>.Build(new()
+		{
+			Name = "test", ConnectedDevices = fakes.InputDevices, OutputDeviceFactory = fakes.OutputDeviceFactory, TimeSource = fakes.TimeSource,
+			HostInput = fakes.HostInput, Layers = [new("noCoarse"), new("noFine")],
+			Routes =
+			[
+				stick.BindAxis(Axis.X).RouteWithFineAxis(new()
+				{
+					CoarseAxis = output.BindAxis(Axis.X), FineAxis = output.BindAxis(Axis.Y), FineAxisScale = 1.0, Modifier = inner,
+					SwitchAxes = [stick.BindAxis(Axis.Slider1) with { Mode = AxisMode.Unsigned }], SwitchThreshold = 0.5,
+				}),
+				other.RouteTo(output.BindAxis(Axis.X)).In(new Layer("noCoarse")), other.RouteTo(output.BindAxis(Axis.Y)).In(new Layer("noFine")),
+				stick.BindButton(1).UseLayer("noCoarse"), stick.BindButton(2).UseLayer("noFine"),
+			],
+		});
+		if (isTracked)
+		{
+			// Somebody watches, so the frames run through the other loop.
+			((ITraceableRuntime)runtime).EnableTrace().Watch([0, 1]);
+		}
+
+		var frames = 0;
+		// Odd numbers of frames, so that a half that is one behind would stay so.
+		foreach (var (button, count) in new[] { (0, 3), (1, 5), (0, 3), (2, 5), (0, 3), (1, 1), (2, 1), (0, 1), (2, 3), (1, 3), (0, 2) })
+		{
+			stick.SetButtonState(1, button == 1);
+			stick.SetButtonState(2, button == 2);
+			for (var frame = 0; frame < count; frame++)
+			{
+				var isFine = frames % 4 < 2;
+				var value = ++frames / 100.0;
+				stick.SetAxisValue(Axis.X, value);
+				stick.SetAxisValue(Axis.Slider1, isFine ? 1.0 : 0.0);
+				fakes.TimeSource.Advance(TimeSpan.FromMilliseconds(4));
+				runtime.ProcessFrame();
+				Assert.Equal(frames, inner.Runs);
+				Assert.Equal(button == 1 || isFine ? 0.0 : value, output.GetAxisValue(Axis.X), 1e-9);
+				Assert.Equal(button == 2 || !isFine ? 0.0 : value, output.GetAxisValue(Axis.Y), 1e-9);
+			}
+		}
+	}
+
+	/// <summary>Gives what comes in, and counts.</summary>
+	private sealed class FrameCounter : IAxisModifier, IRuntimeAxisModifier
+	{
+		public int Runs { get; private set; }
+
+		public void FillDevices(ICollection<int> deviceIds)
+		{
+		}
+
+		public IRuntimeAxisModifier CreateModifierRuntimeContext<TInputDevice>(IRuntimeContext<TInputDevice> context)
+			where TInputDevice : JoystickDevice => this;
+
+		public double Apply(double input, InputFrame frame, ApplyMode applyMode = ApplyMode.Update)
+		{
+			Runs += applyMode == ApplyMode.Update ? 1 : 0;
+			return input;
 		}
 	}
 }

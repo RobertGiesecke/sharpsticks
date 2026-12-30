@@ -142,6 +142,10 @@ public sealed record FineAxisRouteDto : RouteDto
 	public required double FineScale { get; init; }
 	public ImmutableArray<ModifierDto>? SwitchAxes { get; init; }
 	public double? SwitchThreshold { get; init; }
+
+	/// <summary>Not set: <see cref="FineAxisOptions.DefaultOverflow"/>.</summary>
+	public FineAxisOverflow? Overflow { get; init; }
+
 	public double? FineDeadzone { get; init; }
 	public double? Hysteresis { get; init; }
 	public double? Scale { get; init; }

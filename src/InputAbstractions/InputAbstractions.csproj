@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
     <ItemGroup>
         <ProjectReference Include="..\InputSynthesis\InputSynthesis.csproj" />
@@ -12,6 +12,8 @@
     <!-- One reads macros and merged axes when a script is exported as a profile, both look for circles. -->
     <ItemGroup>
         <InternalsVisibleTo Include="$(PackageRootName).OutputAbstractions"/>
+        <!-- What a blend holds goes along to the next runtime. -->
+        <InternalsVisibleTo Include="$(PackageRootName).Config"/>
         <InternalsVisibleTo Include="$(PackageRootName).Profiles"/>
     </ItemGroup>
 </Project>

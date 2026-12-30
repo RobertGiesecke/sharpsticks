@@ -633,6 +633,15 @@ public sealed record CardFacts
 				yield return new("Kind", "Sends another axis instead");
 				yield return new("Axis", text.Source(other.Source).Full);
 				break;
+			case ModifierChainDto chain:
+				yield return new("Kind", "Several modifiers one after the other");
+				var steps = chain.Steps.OrEmpty();
+				for (var index = 0; index < steps.Length; index++)
+				{
+					yield return Side(string.Create(CultureInfo.InvariantCulture, $"Step {index + 1}"), steps[index]);
+				}
+
+				break;
 			case CustomModifierDto custom:
 				var schema = work.Kinds.Find(custom.Type, custom.Package)?.Schema;
 				yield return new("Kind", $"Custom modifier, {(schema is null ? CustomText.Name(custom.Type) : CustomText.Name(schema))}") { More = new CardSubject.Custom(custom.Type, custom.Package) };

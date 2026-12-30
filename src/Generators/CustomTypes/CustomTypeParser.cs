@@ -38,6 +38,7 @@ internal sealed class CustomTypeParser
 		[ConfigLibrary + "BlendedAxisCurve"] = ("modifier", ["blended"]),
 		[ConfigLibrary + "WhenButtonPressedAxisModifier"] = ("modifier", ["whenPressed"]),
 		["AxisBindingWithModifier"] = ("modifier", ["axisValue"]),
+		["ModifierChain"] = ("modifier", ["chain"]),
 		["IMacroAction"] = ("macroAction", []),
 		["IAxisSource"] = ("axisSource", []),
 		["AxisBinding"] = ("axisSource", ["axis"]),

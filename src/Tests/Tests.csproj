@@ -6,6 +6,8 @@
         <InvariantGlobalization>false</InvariantGlobalization>
         <IsAotCompatible>false</IsAotCompatible>
         <IsTrimmable>false</IsTrimmable>
+        <!-- The pages of all threads make much garbage. The other collector stops them all for each bit of it, most of the time. -->
+        <ServerGarbageCollection>true</ServerGarbageCollection>
         <!-- RS2008: as in the generators, whose files are compiled in. xUnit1031, xUnit1051: many tests wait for a real loop
              or process on another thread, with a time limit of their own. -->
         <NoWarn>$(NoWarn);RS2008;xUnit1031;xUnit1051</NoWarn>

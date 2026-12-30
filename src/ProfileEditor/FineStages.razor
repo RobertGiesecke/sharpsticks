@@ -1,0 +1,82 @@
+@* The values of a fine axis. For the simulated input they go on by themselves while its modifier does, such as a blend that lets go of what it holds. *@
+@implements IDisposable
+@inject TimeProvider Clock
+<LiveStages RouteId="@RouteId" Preview="Preview" Simulated="_Shown" OutputText="DetailsText.Live" Ends="_Ends">
+	@* Without a lever, the line about the levers says it. *@
+	@if (Pulled is { } pulled)
+	{
+		<p class="d note" id="fine-state">@(!(pulled >= (Fine.SwitchThreshold ?? RouteKinds.SwitchThreshold)) ? "The lever isn’t pulled far enough for the fine output."
+			: !RouteKinds.StopsAtEnd(Fine) ? "The lever is pulled: the fine output is used for small values."
+			: Math.Abs(_Small) >= 1.0 ? "The lever is pulled: the fine output is at its end."
+			: "The lever is pulled: only the fine output is used.")</p>
+	}
+</LiveStages>
+
+@code {
+	private static readonly TimeSpan Frame = TimeSpan.FromMilliseconds(33);
+
+	private AxisStages _Shown;
+	private ImmutableArray<LiveStages.End> _Ends;
+	private double _Small;
+	private bool _IsWaiting;
+	private bool _IsOver;
+
+	/// <summary>The route of the live values. Null if its input can't be live.</summary>
+	[Parameter] public string? RouteId { get; set; }
+
+	[Parameter] public LivePreview? Preview { get; set; }
+	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+	[Parameter, EditorRequired] public FineAxisRouteDto Fine { get; set; } = null!;
+
+	/// <summary>The simulated input up to the curve.</summary>
+	[Parameter] public AxisStages Stages { get; set; }
+
+	/// <summary>Where the page pretends the controls of the curve are.</summary>
+	[Parameter, EditorRequired] public StageInputs Inputs { get; set; } = null!;
+
+	/// <summary>The curve as it runs. Null without one, or if the page can't run it.</summary>
+	[Parameter] public ModifierSimulation? Running { get; set; }
+
+	/// <summary>How far the levers are pulled, from 0 to 1. Null without levers.</summary>
+	[Parameter] public double? Pulled { get; set; }
+
+	/// <summary>Nothing is known of the input.</summary>
+	[Parameter] public bool IsUnknown { get; set; }
+
+	protected override void OnParametersSet() => Show(Running?.Move(Stages.Scaled, Inputs) ?? StageMath.Apply(Work.Document, Fine.Modifier, Stages.Scaled, Inputs, Work.Kinds));
+
+	private void Show(double curved)
+	{
+		(var coarse, _Small) = StageMath.Split(Fine, curved, Pulled);
+		_Shown = IsUnknown ? AxisStages.Unknown : Stages with { Curved = curved, Output = AxisArithmetic.Output(curved) };
+		_Ends =
+		[
+			new("coarse", "Coarse", "What the coarse output receives.", IsUnknown ? double.NaN : coarse),
+			new("fine", "Fine", "What the fine output receives. For the simulated input, the page doesn’t keep the lag between the two that the running profile has.", IsUnknown ? double.NaN : _Small),
+		];
+		if (Running is { IsSettling: true })
+		{
+			GoOnSoon();
+		}
+	}
+
+	private async void GoOnSoon()
+	{
+		if (_IsWaiting)
+		{
+			return;
+		}
+
+		_IsWaiting = true;
+		await Task.Delay(Frame, Clock);
+		_IsWaiting = false;
+		if (!_IsOver && Running is { } running)
+		{
+			running.Tick();
+			Show(running.Output);
+			StateHasChanged();
+		}
+	}
+
+	public void Dispose() => _IsOver = true;
+}

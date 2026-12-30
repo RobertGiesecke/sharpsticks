@@ -11,6 +11,12 @@ public static class SafeRead
 	/// <summary>On a busy PC the one that replaces the file can be stopped in the middle of it, until it is its turn again.</summary>
 	private static readonly TimeSpan _Limit = TimeSpan.FromSeconds(1);
 
+	/// <summary>
+	/// A file that another program replaces can be missing for a moment. For one that this process replaces, see
+	/// <see cref="FileReplacements"/>.
+	/// </summary>
+	private static readonly TimeSpan _Gap = TimeSpan.FromMilliseconds(100);
+
 	/// <summary>Somebody else has the file open. It is there, and most likely can be read again in a moment.</summary>
 	public static bool IsInUse(IOException exception) => exception.HResult == SharingViolation;
 
@@ -20,7 +26,65 @@ public static class SafeRead
 	/// </summary>
 	/// <exception cref="IOException">It can't be read, or somebody keeps it for longer.</exception>
 	/// <exception cref="UnauthorizedAccessException">As above.</exception>
-	public static string Text(string path)
+	public static string Text(string path) => Text(path, Thread.Sleep);
+
+	/// <param name="wait">Lets this time pass after each time it couldn't be read.</param>
+	internal static string Text(string path, Action<TimeSpan> wait)
+	{
+		var search = new Search(path, _Gap);
+		while (true)
+		{
+			try
+			{
+				return ReadNow(path, wait);
+			}
+			catch (FileNotFoundException) when (search.GoesOn())
+			{
+				wait(_Wait);
+			}
+		}
+	}
+
+	/// <summary>
+	/// The text of a file that may not have been written yet. Whoever goes on without it and saves that later would lose what is in it,
+	/// so null is only the answer if it really isn't there. One that was never there takes no time.
+	/// </summary>
+	/// <returns>Null if there is none.</returns>
+	/// <exception cref="IOException">It can't be read, or another process is replacing it and doesn't come to an end.</exception>
+	/// <exception cref="UnauthorizedAccessException">As above.</exception>
+	public static string? TextOrNull(string path) => TextOrNull(path, Thread.Sleep);
+
+	/// <param name="wait">Lets this time pass after each time it couldn't be read.</param>
+	internal static string? TextOrNull(string path, Action<TimeSpan> wait)
+	{
+		var search = new Search(path, TimeSpan.Zero);
+		while (true)
+		{
+			// Asked first: most of these files are missing for long, and an exception each time takes longer.
+			if (File.Exists(path))
+			{
+				try
+				{
+					return ReadNow(path, wait);
+				}
+				catch (FileNotFoundException)
+				{
+				}
+			}
+
+			if (!search.GoesOn())
+			{
+				return FileReplacements.IsUnderwayElsewhere(path) ? throw new IOException($"{path} is being replaced, and that takes too long.") : null;
+			}
+
+			if (search.IsReplaced)
+			{
+				wait(_Wait);
+			}
+		}
+	}
+
+	private static string ReadNow(string path, Action<TimeSpan> wait)
 	{
 		var start = Stopwatch.GetTimestamp();
 		while (true)
@@ -33,8 +97,57 @@ public static class SafeRead
 			}
 			catch (IOException exception) when (IsInUse(exception) && Stopwatch.GetElapsedTime(start) < _Limit)
 			{
-				Thread.Sleep(_Wait);
+				wait(_Wait);
 			}
+		}
+	}
+
+	/// <summary>Whether a file is there, also while it is replaced. That one is gone is only known after a moment.</summary>
+	public static bool Exists(string path) => Exists(path, Thread.Sleep);
+
+	/// <param name="wait">Lets this time pass after each time it wasn't there.</param>
+	internal static bool Exists(string path, Action<TimeSpan> wait)
+	{
+		var search = new Search(path, _Gap);
+		while (!File.Exists(path) && !FileReplacements.IsUnderway(path))
+		{
+			if (!search.GoesOn())
+			{
+				return false;
+			}
+
+			wait(_Wait);
+		}
+
+		return true;
+	}
+
+	/// <summary>Decides for how long a file that isn't there is looked for.</summary>
+	/// <param name="gap">How long it may be missing without a sign that the app replaces it.</param>
+	private struct Search(string path, TimeSpan gap)
+	{
+		private long? _MissingSince;
+
+		/// <summary>The last look has found a sign of that.</summary>
+		public bool IsReplaced { get; private set; }
+
+		/// <summary>After each time it wasn't there. When the replacement seems to be over, it is always looked for once more.</summary>
+		public bool GoesOn()
+		{
+			IsReplaced = FileReplacements.IsUnderway(path) || FileReplacements.IsSoonOverElsewhere(path);
+			if (IsReplaced)
+			{
+				_MissingSince = null;
+				return true;
+			}
+
+			if (_MissingSince is { } since)
+			{
+				return Stopwatch.GetElapsedTime(since) < gap;
+			}
+
+			_MissingSince = Stopwatch.GetTimestamp();
+			return true;
 		}
 	}
 }

@@ -70,7 +70,7 @@ internal sealed class ProfileCatalog(string folder)
 
 	/// <summary>
 	/// The profiles and the device files in the folder. While a file is replaced, Windows can leave it out of the list, although it is
-	/// there all the time. One that was read before is only gone if it isn't there when asked for by its name.
+	/// there all the time. One that was read before, or that the app itself replaces, is only gone if its name isn't found either.
 	/// </summary>
 	public List<string> Files()
 	{
@@ -79,7 +79,7 @@ internal sealed class ProfileCatalog(string folder)
 			return [];
 		}
 
-		List<string> files = [..List(folder)];
+		var files = FileReplacements.List(folder, ".json", SearchOption.TopDirectoryOnly, List);
 		var listed = files.ToHashSet(StringComparer.OrdinalIgnoreCase);
 		foreach (var (path, _) in _Known)
 		{
@@ -88,7 +88,7 @@ internal sealed class ProfileCatalog(string folder)
 				continue;
 			}
 
-			if (File.Exists(path))
+			if (SafeRead.Exists(path))
 			{
 				files.Add(path);
 			}

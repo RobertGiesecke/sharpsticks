@@ -1,0 +1,25 @@
+@* How far a lever is pulled while the route is live, in the place of the slider that stands in for it. Nothing as long as its device doesn't say it. *@
+@inherits LivePart
+@if (_Percent is { } percent)
+{
+	<div class="simulate live-note" id="@Id" title="@Tip"><span>@Label</span><span class="live">@percent.ToString(CultureInfo.InvariantCulture)% pulled</span></div>
+}
+
+@code {
+	private int? _Percent;
+
+	[Parameter, EditorRequired] public string Id { get; set; } = null!;
+	[Parameter, EditorRequired] public string Label { get; set; } = null!;
+	[Parameter] public string? Tip { get; set; }
+	[Parameter, EditorRequired] public LeverAxes Axes { get; set; } = null!;
+
+	// The running profile reports a route when its values change. A lever can move without that.
+	protected override ImmutableArray<string> MoreKeys => Axes.LiveKeys;
+
+	protected override bool Update()
+	{
+		var before = _Percent;
+		_Percent = Sample is { IsLive: true } && Axes.Live(Values!.Controls) is { } pulled ? (int)Math.Round(pulled * 100.0) : null;
+		return _Percent != before;
+	}
+}

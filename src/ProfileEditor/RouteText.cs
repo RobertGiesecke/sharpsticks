@@ -170,19 +170,25 @@ public sealed class RouteText(ProfileDocument document)
 	public string Name(RouteDto route)
 	{
 		var line = Line(route);
-		return Outputs(route) switch
-		{
-			[var first] => first.Full,
-			[var first, .. var more] => $"{first.Full} +{more.Length}",
-			_ => line.Input.Full,
-		};
+		return Name(line, Outputs(route, line));
 	}
+
+	/// <summary>The same for whoever has the line and the outputs of the route already.</summary>
+	public static string Name(RouteLine line, ImmutableArray<Endpoint> outputs) => outputs switch
+	{
+		[var first] => first.Full,
+		[var first, .. var more] => $"{first.Full} +{more.Length}",
+		_ => line.Input.Full,
+	};
 
 	/// <summary>
 	/// What a route is called among changes, where routes of all modes stand together: "Twist → Yaw, Main". The output
 	/// alone would name two routes alike that write it in two modes.
 	/// </summary>
-	public string Title(RouteDto route)
+	public string Title(RouteDto route) => $"{TitleWithoutMode(route)}, {Mode(route.Layer)}";
+
+	/// <summary>The same for a text that says the mode in another place.</summary>
+	public string TitleWithoutMode(RouteDto route)
 	{
 		var line = Line(route);
 		var output = Outputs(route) switch
@@ -191,21 +197,34 @@ public sealed class RouteText(ProfileDocument document)
 			[var first, .. var more] => $"{first.Full} +{more.Length}",
 			_ => line.Output.Full,
 		};
-		return output.Length > 0 ? $"{line.Input.Full} → {output}, {Mode(route.Layer)}" : $"{line.Input.Full}, {Mode(route.Layer)}";
+		return output.Length > 0 ? $"{line.Input.Full} → {output}" : line.Input.Full;
 	}
 
 	/// <summary>
 	/// What the "+1" after the first output of a route stands for, for a tooltip: "Also to Trim". Null for a route
 	/// whose name has no such number.
 	/// </summary>
-	public string? Also(RouteDto route) =>
-		Outputs(route) is [_, _, ..] outputs ? $"Also to {string.Join(", ", outputs.Skip(1).Select(static end => end.Full))}" : null;
+	public string? Also(RouteDto route) => Also(Outputs(route));
+
+	/// <inheritdoc cref="Also(RouteDto)"/>
+	/// <param name="outputs">Those of the route, see <see cref="Outputs(RouteDto)"/>.</param>
+	public static string? Also(ImmutableArray<Endpoint> outputs) =>
+		outputs is [_, _, ..] ? $"Also to {string.Join(", ", outputs.Skip(1).Select(static end => end.Full))}" : null;
 
 	/// <summary>A text that has the name of the route in it, and after it what the "+1" in there stands for.</summary>
-	public string WithAll(string text, RouteDto route) => Also(route) is { } also ? $"{text}, a{also[1..]}" : text;
+	public string WithAll(string text, RouteDto route) => Also(route) is { } also ? WithAll(text, also) : text;
+
+	/// <param name="text">A text that has the name of the route in it.</param>
+	/// <param name="also">See <see cref="Also(RouteDto)"/>.</param>
+	public static string WithAll(string text, string also) => $"{text}, a{also[1..]}";
 
 	/// <summary>Where a route sends its input, each output once. Empty for a macro and for what the script can't tell.</summary>
-	public ImmutableArray<Endpoint> Outputs(RouteDto route)
+	public ImmutableArray<Endpoint> Outputs(RouteDto route) => Outputs(route, null);
+
+	/// <inheritdoc cref="Outputs(RouteDto)"/>
+	/// <param name="route">The route.</param>
+	/// <param name="line">Its line, from whoever has that already. Null if nobody does.</param>
+	public ImmutableArray<Endpoint> Outputs(RouteDto route, RouteLine? line)
 	{
 		IEnumerable<Endpoint> all = route switch
 		{
@@ -213,7 +232,7 @@ public sealed class RouteText(ProfileDocument document)
 			FineAxisRouteDto fine => [Target(fine.Coarse), Target(fine.Fine)],
 			AbsoluteRelativeRouteDto relative => [Target(relative.Increase), Target(relative.Decrease)],
 			MacroRouteDto or IUnsupportedDto => [],
-			_ => [Line(route).Output],
+			_ => [(line ?? Line(route)).Output],
 		};
 		return [..all.DistinctBy(static end => end.Origin)];
 	}

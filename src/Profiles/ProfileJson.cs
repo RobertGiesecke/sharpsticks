@@ -62,8 +62,9 @@ public static class ProfileJson
 
 	private static ProfileDocument Stored(ProfileDocument document) => FollowedDevices.Stored(document) with
 	{
-		FormatVersion = document.Routes.OrEmpty().OfType<ZonesRouteDto>().Any(static route => route.Zones.OrEmpty().Any(static zone => zone.Target is null || zone.State is not null))
-			? ProfileDocument.NewestFormatVersion
+		FormatVersion = ModifierChains.IsIn(document) ? ProfileDocument.ChainFormatVersion
+			: document.Routes.OrEmpty().OfType<ZonesRouteDto>().Any(static route => route.Zones.OrEmpty().Any(static zone => zone.Target is null || zone.State is not null))
+				? ProfileDocument.ZoneFormatVersion
 			: ProfileDocument.CurrentFormatVersion,
 	};
 
@@ -272,6 +273,7 @@ public static class MacroActionJson
 		typeof(CamelCaseEnumConverter<BlockedAxisBehavior>),
 		typeof(CamelCaseEnumConverter<DeviceGroupKind>),
 		typeof(CamelCaseEnumConverter<DeviceOrigin>),
+		typeof(CamelCaseEnumConverter<FineAxisOverflow>),
 		typeof(CamelCaseEnumConverter<GroupShownAs>),
 		typeof(CamelCaseEnumConverter<HatDirection>),
 		typeof(CamelCaseEnumConverter<MacroReentry>),

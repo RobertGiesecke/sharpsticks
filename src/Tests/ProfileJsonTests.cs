@@ -55,7 +55,7 @@ public sealed class ProfileJsonTests
 
 	[Theory]
 	[InlineData("""{ "id": "x" }""", "format.version")]
-	[InlineData("""{ "formatVersion": 3, "id": "x", "fromTheFuture": 1 }""", "format.version")]
+	[InlineData("""{ "formatVersion": 4, "id": "x", "fromTheFuture": 1 }""", "format.version")]
 	[InlineData("""{ "formatVersion": 1, "id": "x", "typo": 1 }""", "format.json")]
 	[InlineData("""{ "formatVersion": 1, "id": "x", "id": "y" }""", "format.json")]
 	[InlineData("""{ "formatVersion": 1 }""", "format.json")]

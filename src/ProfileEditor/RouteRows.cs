@@ -216,6 +216,7 @@ public sealed class RouteRowsBuilder
 		CurveReferenceDto reference => document.Curves?.GetValueOrDefault(reference.Curve) is { } shared
 			? shared.Name ?? (shared is CurveReferenceDto ? "Shared curve" : RouteModifier.Shape(document, shared))
 			: "Missing curve",
+		ModifierChainDto { Name: null } chain => RouteModifier.Steps(chain, step => Shape(document, step)),
 		_ => RouteModifier.Shape(document, modifier),
 	};
 
@@ -230,6 +231,7 @@ public sealed class RouteRowsBuilder
 	{
 		CurveReferenceDto reference => [reference.Curve],
 		BlendedCurveDto blended => SharedCurves(blended.Normal).Concat(SharedCurves(blended.Precision)),
+		ModifierChainDto chain => chain.Steps.OrEmpty().SelectMany(SharedCurves),
 		_ => [],
 	};
 

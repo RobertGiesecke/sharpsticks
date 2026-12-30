@@ -18,6 +18,9 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice> : ITraceableRun
 	/// <summary>By axis slot: the place in <see cref="_JoystickAxisSlots"/>, or -1.</summary>
 	private int[] _TraceJoystickAxes = [];
 
+	/// <summary>By route number, only of those with a modifier: what its modifiers do one after the other. Null for a single one.</summary>
+	private StepRecorder?[] _TraceSteps = [];
+
 	/// <summary>By button route: its source and its output.</summary>
 	private (int SourceSlot, int OutputState)[] _TraceButtons = [];
 
@@ -69,9 +72,40 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice> : ITraceableRun
 		}
 
 		_TraceButtons = buttons;
+		_TraceSteps =
+		[
+			.._AxisRoutes.Select(static route => StepsOf(route.RuntimeModifier)),
+			.._MouseAxisRoutes.Select(static route => StepsOf(route.RuntimeModifier)),
+			.._ScrollAxisRoutes.Select(static route => StepsOf(route.RuntimeModifier)),
+		];
+		var count = TraceMacroStart + _MacroSourceSlots.Length;
+		var stepStarts = new int[count + 1];
+		for (var number = 0; number < count; number++)
+		{
+			stepStarts[number + 1] = stepStarts[number] + (number < _TraceSteps.Length ? _TraceSteps[number]?.Count ?? 0 : 0);
+		}
+
 		_ControlBindings = [..Controls.Select(JoystickControls.BindingOf)];
 		_TraceFrameRequested = new(false);
-		return new(TraceMacroStart + _MacroSourceSlots.Length, Controls.Length, _Macros?.MaxHeld ?? 0, _Time, _TraceFrameRequested, trace => _Trace = trace);
+		return new(count, Controls.Length, _Macros?.MaxHeld ?? 0, stepStarts, _Time, _TraceFrameRequested, trace => _Trace = trace);
+	}
+
+	private static StepRecorder? StepsOf(IRuntimeAxisModifier? modifier) => (modifier as ISteppedRuntimeModifier)?.Steps;
+
+	/// <summary>The modifier of a route, and what its steps do if somebody watches the route.</summary>
+	private double ApplyTraced(RuntimeTrace trace, int number, bool isWatched, IRuntimeAxisModifier modifier, double value)
+	{
+		if (!isWatched || _TraceSteps[number] is not { } steps)
+		{
+			return modifier.Apply(value, _Frame);
+		}
+
+		steps.IsOn = true;
+		var modified = modifier.Apply(value, _Frame);
+		steps.IsOn = false;
+		// The second half of a fine axis takes the value of the first one, and the steps with it.
+		trace.RecordSteps(number, steps);
+		return modified;
 	}
 
 	[MethodImpl(MethodImplOptions.NoInlining)]
@@ -113,7 +147,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice> : ITraceableRun
 			var output = scaled;
 			if (route.RuntimeModifier is { } m)
 			{
-				output = m.Apply(output, _Frame);
+				output = ApplyTraced(trace, i, watched[i], m, output);
 			}
 
 			route.OutputDevice.SetAxisValue(route.OutputAxis, output);
@@ -256,7 +290,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice> : ITraceableRun
 	private double ApplySpeed(RuntimeTrace trace, bool[] watched, int number, AxisSourceSlot source, IRuntimeAxisModifier? modifier)
 	{
 		var value = _Frame.GetAxisValue(source);
-		var modified = modifier is not null ? modifier.Apply(value, _Frame) : value;
+		var modified = modifier is not null ? ApplyTraced(trace, number, watched[number], modifier, value) : value;
 		if (watched[number])
 		{
 			trace.Record(number, SampleAxis(source.Index, active: true) with
