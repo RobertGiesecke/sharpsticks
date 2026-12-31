@@ -33,6 +33,12 @@ public enum ZonePart
 	/// <summary>The middle of its band, for its size and where on the circle it is.</summary>
 	ArcSize,
 
+	/// <summary>The inner end of the piece of a split arrow that is for the low half of the axis.</summary>
+	GapFrom,
+
+	/// <summary>That of the other piece.</summary>
+	GapTo,
+
 	/// <summary>The handle outside of a zone that turns it.</summary>
 	Turn,
 }

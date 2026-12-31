@@ -57,7 +57,8 @@ public static class ZoneTilts
 	/// <summary>The zone with another tilt. An arrow has no turn: it has ends.</summary>
 	public static PictureZone With(DevicePicture picture, PictureZone zone, ZoneTilt? tilt) => zone.Arc is null
 		? zone with { Tilt = Tidy(tilt) }
-		: AxisArcs.Boxed(picture, zone with { Tilt = Tidy(tilt is null ? null : tilt with { Turn = 0.0 }) });
+		// Its own tilt from now on, and no longer that of the view.
+		: AxisArcs.Boxed(picture, zone with { Tilt = Tidy(tilt is null ? null : tilt with { Turn = 0.0 }), Arc = zone.Arc with { By = null } });
 
 	/// <summary>The tilt after its pin was moved to a place on the ball, seen from above.</summary>
 	/// <param name="x">From the middle of the ball, whose radius is 1.</param>

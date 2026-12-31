@@ -96,7 +96,7 @@
 				@if (selected.Axis is not null && selected.IsOneInput)
 				{
 					<label><span class="d">Shape</span><select class="f zone-shapes" id="zone-shape" data-action="shape of the zone" title="An arrow shows which way the axis goes: around the grip, from side to side, or away from you."
-					                                           @bind:get="AxisArcs.ShapeOf(selected.Zone)" @bind:set="shape => ChangeZone(selected, zone => AxisArcs.Shaped(selected.Picture, zone, shape))">
+					                                           @bind:get="PictureViews.ShapeIn(selected.Picture, selected.Zone)" @bind:set="shape => ChangeZone(selected, zone => AxisArcs.Shaped(selected.Picture, zone, shape))">
 						<option value="@AxisZoneShape.Rectangle">Rectangle</option>
 						<option value="@AxisZoneShape.Ellipse">Ellipse</option>
 						<option value="@AxisZoneShape.Twist">Twist</option>
@@ -104,7 +104,7 @@
 						<option value="@AxisZoneShape.Forward">Forward and back</option>
 					</select></label>
 					@* For the menu of the zone. *@
-					@foreach (var (shape, words) in _MenuShapes.Where(entry => entry.Shape != AxisArcs.ShapeOf(selected.Zone)))
+					@foreach (var (shape, words) in _MenuShapes.Where(entry => entry.Shape != PictureViews.ShapeIn(selected.Picture, selected.Zone)))
 					{
 						<button hidden type="button" @key="shape" data-menu="zone-shape" data-menu-part="@words" @onclick="() => ChangeZone(selected, zone => AxisArcs.Shaped(selected.Picture, zone, shape))">@words</button>
 					}
@@ -131,6 +131,14 @@
 						<button class="b" id="zone-arc-swap" data-action="Swap + and − of the arrow" title="The other end is where the axis is high." @onclick="() => ChangeZone(linked, AxisArcs.Swapped)">Swap + and −</button>
 						<button class="b @(arc.Behind ? "on" : null)" id="zone-arc-behind" aria-pressed="@(arc.Behind ? "true" : "false")" data-action="@(arc.Behind ? "Show all of the arrow in front of the device" : "Show the far half of the arrow behind the device")"
 						        title="The half of the circle that is farther away goes behind the device. For that, the picture needs a transparent background." @onclick="() => ChangeZone(linked, zone => zone with { Arc = arc with { Behind = !arc.Behind } })">Far half behind the device</button>
+						@if (arc.Gap is null)
+						{
+							<button class="b" id="zone-arc-split" data-action="Split the arrow in two" data-why="the arrow is too short" title="@(AxisArcs.CanSplit(arc) ? "Take a piece out of its middle, so that it leaves room for the grip." : "The arrow is too short to be split.")" disabled="@(!AxisArcs.CanSplit(arc))" @onclick="() => ChangeZone(linked, zone => AxisArcs.Split(linked.Picture, zone))">Split</button>
+						}
+						else
+						{
+							<button class="b" id="zone-arc-split" data-action="Join the two pieces of the arrow" title="Make it one piece again." @onclick="() => ChangeZone(linked, zone => AxisArcs.Joined(linked.Picture, zone))">Join</button>
+						}
 					}
 					@if (linked.WholeOf is not null)
 					{
@@ -301,7 +309,7 @@
 							{
 								@foreach (var zone in view.Zones.Where(static zone => zone.Zone.Arc?.Behind == true))
 								{
-									<AxisArrow @key="@($"back {zone.Zone.Id}")" Zone="Drawn(zone)" Ratio="LinkedZones.RatioOf(picture)" Work="Work" Group="@Shown.Group" Origin="@zone.Origin" Twin="@zone.Line?.TwinOrigin" Axis="zone.Axis" IsBack="true" IsMarked="zone.IsCurrent || IsSelected(zone)"/>
+									<AxisArrow @key="@($"back {zone.Zone.Id}")" Zone="Drawn(zone)" Ratio="LinkedZones.RatioOf(picture)" Work="Work" Group="@Shown.Group" Origin="@zone.Origin" Twin="@zone.Line?.TwinOrigin" Axis="zone.Axis" IsBack="true" IsMarked="zone.IsCurrent || IsSelected(zone)" Pointed="_Pointed" ZoneId="@ZoneId(zone)"/>
 								}
 							}
 							@if (_Urls.GetValueOrDefault(picture.File) is { } url)
@@ -739,6 +747,7 @@
 			}
 		}
 
+		_Same = _Views.SelectMany(static view => view.Zones).Where(zone => InputKey(zone) is not null).ToLookup(zone => InputKey(zone)!, ZoneId);
 		FindUnplaced();
 		if (View.Zone is not null && Selected is null)
 		{
@@ -1007,7 +1016,7 @@
 		@<PictureZoneView @key="zone.Zone.Id" Id="@ZoneId(zone)" Zone="Drawn(zone)" Stack="view.StackOf(zone)" Ratio="LinkedZones.RatioOf(view.Picture)" IsFlat="IsFlat(view.Picture)" Placed="label" Group="@Shown!.Group" Origin="@zone.Origin" Twin="@(zone.IsOneInput ? zone.Line?.TwinOrigin : null)" Work="Work" Axis="zone.Axis"
 		                  Name="@zone.Name" Cut="view.Cuts[zone.Name]" Out="@zone.Out" Device="zone.Device" More="@zone.More" Href="@Cards?.Href(zone.Place)" Subject="zone.Subject" IsEditing="View.IsEditing"
 		                  Part="@(zone.WholeOf is null ? zone.Rows.FirstOrDefault()?.Part : null)" Signs="@(zone.WholeOf is null ? null : SignsOf(zone, label, view.SignsOf(zone, KindOf(zone), picture)))" SignsAcross="@(zone.WholeOf is null ? 1 : ZoneSign.Across(KindOf(zone), zone.Rows.Length))" Rows="zone.Rows" PartAt="args => PartAt(zone, args)"
-		                  Pointed="@(block.Group is null ? null : _Pointed)" HasLabel="@(block.Group is null && zone.Zone.Id == block.Zones[0].Zone.Id)" LabelState="@LabelState(block)"
+		                  Pointed="_Pointed" Same="SameAs(zone)" HasLabel="@(block.Group is null && zone.Zone.Id == block.Zones[0].Zone.Id)" LabelState="@LabelState(block)"
 		                  IsSelected="@IsSelected(zone)" Grip="GripOf(view, zone, picture)" IsCurrent="zone.IsCurrent" Light="zone.Light" ShowsControl="LinesOf(zone).Control" ShowsLight="LinesOf(zone).Light" OnPickLight="args => PickLightAsync(args, zone.Light)"
 		                  OnPick="args => PickAsync(args, zone)" OnOpen="() => Open(zone)" OnDown="down => ZoneDown(down.Args, zone, boxId, down.Part, label)" OnKey="args => ZoneKey(args, zone)"
 		                  Loose="@(IsLoose(block, label) ? _Loose : null)" Mark="@(IsLoose(block, label) ? LooseMarkOf(ZoneId(zone), loose) : null)" OnMenu="() => ZoneMenu(zone)"/>;
@@ -1039,6 +1048,13 @@
 	];
 
 	private LooseLabel LooseOf(BlockVm block, PlacedLabel placed) => new(ZoneId(block.Zones[0]), placed, block.Zones.Any(IsMarked), [..block.Zones.SelectMany(InputsOf)]);
+
+	/// <summary>The ids of all zones by what they stand for, on all pictures of the device: pointing at one highlights the others.</summary>
+	private ILookup<string, string> _Same = Array.Empty<string>().ToLookup(static id => id);
+
+	private string? InputKey(ZoneVm zone) => zone is { WholeOf: null, Group: { } group, Rows: [var row, ..] } ? $"{group} {row.Part.Key}" : LinkedZones.InputKey(ShownDevice, zone.Zone);
+
+	private ImmutableArray<string> SameAs(ZoneVm zone) => InputKey(zone) is { } input ? [.._Same[input].Where(id => id != ZoneId(zone))] : [];
 
 	private bool IsMarked(ZoneVm zone) => zone.IsCurrent || IsSelected(zone);
 
@@ -1715,7 +1731,7 @@
 			DragKind.Draw => PictureEdits.Between(new() { Id = string.Empty }, drag.From, (Math.Clamp(point.X, 0.0, 1.0), Math.Clamp(point.Y, 0.0, 1.0))),
 			DragKind.Move when drag.Start!.Arc is not null => AxisArcs.Moved(PictureOf(drag), drag.Start, x, y),
 			DragKind.Move => PictureEdits.Moved(drag.Start!, drag.Start!.X + x, drag.Start.Y + y),
-			DragKind.Arc => AxisArcs.Dragged(PictureOf(drag), drag.Start!, drag.Now ?? drag.Start!, drag.Part, x, y),
+			DragKind.Arc => AxisArcs.Dragged(PictureOf(drag), drag.Start!, drag.Now ?? drag.Start!, drag.Part, x, y, args.ShiftKey),
 			DragKind.Label => WithLabel(drag, x, y),
 			DragKind.Turn => ZoneTilts.TurnedTo(drag.Start!, point, LinkedZones.RatioOf(PictureOf(drag)), args.ShiftKey),
 			DragKind.Tilt => drag.Now,

@@ -70,37 +70,48 @@
 	.ss .pic-head .b > svg { vertical-align: -2px; }
 }
 /* On a photo the colors of the theme can't be relied on: every line is a light one with a dark one around it, in both themes. The labels stand mostly beside the photo and keep the theme, which --t-… hands on to them. */
+/* Quiet until highlighted: the device is what one looks at, and the shapes only mark it. How much of each is there at rest, and how strong a fill is. */
+.ss .pic-box { --rest-rim: 50%; --rest-edge: .4; --rest-fill: 0%; --rest-axis: 0%; --rest-sign: .3; --rest-size: .667; --rest-line: .55; --fill-ac: 12%; --fill-live: 35%; --fill-level: 35%; --live-sign: var(--live);
+	--arc-body: 30%; --arc-edge: 55%; --arc-out: .4; --arc-signs: .7; --arc-body-on: 60%; --arc-live: 75%; --arc-hidden: .6; }
+@media (prefers-contrast: more) {
+	.ss .pic-box { --rest-rim: 100%; --rest-edge: .8; --rest-fill: 50%; --rest-axis: 5%; --rest-sign: 1; --rest-size: 1; --rest-line: 1; --fill-ac: 35%; --fill-live: 90%; --fill-level: 100%; --live-sign: var(--bg);
+		--arc-body: 100%; --arc-edge: 100%; --arc-out: .8; --arc-signs: 1; --arc-body-on: 100%; --arc-live: 100%; --arc-hidden: .45; }
+}
 .ss .pic-box { --t-bg: var(--bg); --t-tx: var(--tx); --t-dim: var(--dim); --t-ac: var(--ac); --t-live: var(--live); position: absolute; isolation: isolate; touch-action: none; }
 .ss .pic-box img { position: absolute; inset: 0; width: 100%; height: 100%; display: block; pointer-events: none; }
 .ss .pic-missing { position: absolute; inset: 0; border: 1px dashed var(--line); }
 .ss .pic.editing .pic-box { cursor: crosshair; }
-.ss .pz { --bg: #121518; --tx: #fff; --dim: #e4e8eb; --ac: #7ab8ff; --live: #ffb547; --under: rgba(14, 17, 20, .8); --edge: 1px; box-shadow: 0 0 0 1px var(--under); position: absolute; z-index: var(--z, auto); display: block; --rim: var(--dim); --fill: color-mix(in srgb, var(--bg) 50%, transparent); border: var(--edge) var(--rim-style, solid) var(--rim); border-radius: 3px; background: var(--fill); color: var(--tx); text-decoration: none; cursor: pointer; }
+.ss .pz { --bg: #121518; --tx: #fff; --dim: #e4e8eb; --ac: #7ab8ff; --live: #ffb547; --under: rgba(14, 17, 20, var(--rest-edge)); --edge: 1px; --sign-shown: var(--rest-sign); --sign-size: var(--rest-size); --line-shown: var(--rest-line); box-shadow: 0 0 0 1px var(--under); position: absolute; z-index: var(--z, auto); display: block; --rim: color-mix(in srgb, var(--dim) var(--rest-rim), transparent); --fill: color-mix(in srgb, var(--bg) var(--rest-fill), transparent); border: var(--edge) var(--rim-style, solid) var(--rim); border-radius: 3px; background: var(--fill); color: var(--tx); text-decoration: none; cursor: pointer; }
 .ss .pz.round { border-radius: 50%; }
-.ss .pz.axis { --fill: color-mix(in srgb, var(--bg) 5%, transparent); }
+.ss .pz:where(.axis) { --fill: color-mix(in srgb, var(--bg) var(--rest-axis), transparent); }
+/* Highlighted: pointed at, itself or one of the same input or their label, with the focus, selected, or used. Nothing else changes with it. */
+.ss .pz:where(.cur, .sel, .lit, :hover, :focus-visible, :has(.pz-at, .gr-sign.live)), .ss :where(.pz-block:has(> .pz-rows:hover):not(:has(.pz-row:hover))) > .pz { --sign-shown: 1; --sign-size: 1; --line-shown: 1; --under: rgba(14, 17, 20, .8); --edge: 2px; --rim: var(--ac); --fill: color-mix(in srgb, var(--ac) var(--fill-ac), transparent); }
 .ss .pz.free { --rim-style: dashed; }
-/* PictureZoneView says which ones are. The symbols stand on the photo itself then, so they are light with a dark edge. */
+/* PictureZoneView says which ones are. */
 .ss .pz.hollow { --fill: none; }
-.ss .pz.hollow :is(.part-sign, .live-hat) { filter: drop-shadow(0 0 1px #000) drop-shadow(0 0 1px #000); }
+/* The symbols stand on the photo itself, so they are light with a dark edge, which is just as faint at rest. */
+.ss .pz .part-sign { scale: var(--sign-size); }
+.ss .pz :is(.part-sign, .live-hat) { opacity: var(--sign-shown); filter: drop-shadow(0 0 1px #000) drop-shadow(0 0 1px #000); }
 .ss .pz.cur, .ss .pz.sel { --edge: 2px; --rim: var(--ac); }
-.ss .pz:is(.cur, .sel):not(.hollow) { --fill: color-mix(in srgb, var(--ac) 35%, transparent); }
-.ss .pz.hollow:hover { --edge: 2px; --rim: var(--ac); }
+.ss .pz:is(.cur, .sel):not(.hollow) { --fill: color-mix(in srgb, var(--ac) var(--fill-ac), transparent); }
 .ss .pz.lit { --edge: 2px; --rim: var(--live); }
-.ss .pz.lit:not(.axis):not(.hat):not(.hollow) { --fill: color-mix(in srgb, var(--live) 90%, transparent); }
+.ss .pz.lit.axis:not(.hollow) { --fill: none; }
+.ss .pz.lit:not(.axis):not(.hollow) { --fill: color-mix(in srgb, var(--live) var(--fill-live), transparent); }
 /* A hat: the ring of the lists in the middle, as large as the zone lets it be. Not filled while pushed, so that its tick shows the direction. */
 .ss .pz-face > .live-hat { position: absolute; left: 50%; top: 50%; width: min(100%, 28px); height: min(100%, 28px); transform: translate(-50%, -50%); pointer-events: none; }
-.ss .pz.hat.lit:not(.hollow) { --fill: color-mix(in srgb, var(--live) 18%, var(--bg)); }
+
 /* To the front with its label, but never in front of a smaller zone that lies on it (ZoneStack.cs). */
 .ss .pz:not(.under):is(:hover, :focus-visible, .sel, .lit, :has(> .pz-now)) { z-index: 1002; }
 .ss .pz.under:is(:hover, :focus-visible, .cur, .sel, .lit, :has(> .pz-now)) > .pz-label { z-index: 1002; }
-/* Zones that share a label: the pointer is on this one or on its line of text. */
-.ss .pz-at { position: absolute; inset: calc(-2px - var(--edge)); border: 2px solid var(--ac); border-radius: inherit; pointer-events: none; }
+/* The pointer is on this one, on its line of text, or on another zone of the same input. Only a mark: the zone itself is highlighted by it. */
+.ss .pz-at { display: none; }
 .ss .pz:focus-visible { outline: 2px solid var(--ac); outline-offset: 2px; }
-.ss .pz-level { position: absolute; inset: 0; border-radius: inherit; background: var(--live); pointer-events: none; }
+.ss .pz-level { position: absolute; inset: 0; border-radius: inherit; background: color-mix(in srgb, var(--live) var(--fill-level), transparent); pointer-events: none; }
 /* What it is and does, with a line to the zone. The place counts from the outside of the zone's border. */
 .ss .pz-label { --bg: var(--t-bg); --tx: var(--t-tx); --dim: var(--t-dim); --ac: var(--t-ac); --live: var(--t-live); color: var(--tx); position: absolute; left: calc(var(--x) - var(--edge)); top: calc(var(--y) - var(--edge)); display: none; flex-direction: column; padding: 1px 4px; border-radius: 2px; background: var(--bg); font-size: 11px; line-height: 13px; white-space: nowrap; }
 .ss .pz-label > * { overflow: hidden; text-overflow: ellipsis; }
 .ss .pz-label.left { text-align: right; }
-.ss .pz-line { position: absolute; left: calc(0px - var(--edge)); top: calc(0px - var(--edge)); width: 1px; height: 1px; overflow: visible; display: none; pointer-events: none; }
+.ss .pz-line { position: absolute; left: calc(0px - var(--edge)); top: calc(0px - var(--edge)); width: 1px; height: 1px; overflow: visible; display: none; pointer-events: none; opacity: var(--line-shown); }
 .ss .pz-line path { fill: none; stroke: var(--dim); stroke-width: 1; }
 /* Beside the picture a line is on the pane, and has the colors of the theme. */
 .ss .pz-line path.out { --dim: var(--t-dim); --ac: var(--t-ac); --live: var(--t-live); }
@@ -163,17 +174,17 @@
 .ss .pz-only > .pz-sign { color: var(--ac); }
 .ss .pz-only > .pz-sign.live { color: var(--live); }
 .ss .pz-dot.small { width: 4px; height: 4px; }
-/* The fill of a selected one has nearly the color of the symbol. Its frame still says that it is selected. */
-.ss .pz:is(.cur, .sel):not(.hollow):is(:has(.pz-only > *), :not(.no-sign):has(.pz-sign:not(.covered) > .at)) { --fill: color-mix(in srgb, var(--bg) 50%, transparent); }
-.ss .pz.lit:not(.axis):not(.hollow) .pz-sign { color: var(--bg); }
+@media (prefers-contrast: more) {
+	/* The fill of a selected one has nearly the color of the symbol. Its frame still says that it is selected. */
+	.ss .pz:is(.cur, .sel):not(.hollow):is(:has(.pz-only > *), :not(.no-sign):has(.pz-sign:not(.covered) > .at)) { --fill: color-mix(in srgb, var(--bg) 50%, transparent); }
+}
+.ss .pz.lit:not(.axis):not(.hollow) .pz-sign { color: var(--live-sign); }
 .ss .pz.lit.hollow .pz-sign { color: var(--live); }
 .ss .pz.whole:has(.gr-sign.live) { --edge: 2px; --rim: var(--live); }
+.ss .pz.whole:not(.hollow):has(.gr-sign.live) { --fill: color-mix(in srgb, var(--live) var(--fill-live), transparent); }
 .ss .pz.whole:not(.under):has(.gr-sign.live) { z-index: 1002; }
 .ss .pz.whole:has(.gr-sign.live) .pz-line path:not(.under) { stroke: var(--live); }
-/* Pointed at, itself or one of its lines: its frame is the ring. */
-.ss .pz.whole .pz-at { display: none; }
-.ss .pz.whole:has(.pz-at) { --rim: var(--ac); }
-.ss .pz.whole.hollow:has(.pz-at) { --edge: 2px; }
+
 /* With a single symbol the color is enough, and the symbol needs the room. */
 .ss .pz.whole:has(.pz-only > [class]) { --edge: 1px; }
 /* The label that they share. Its place counts from the picture. */
@@ -222,14 +233,18 @@
 /* The arrow of an axis: a piece of a circle seen at an angle. Its zone has no box of its own, and only the band can be pointed at. */
 .ss .pz.arc { --edge: 0px !important; border: 0; box-shadow: none; background: none; pointer-events: none; }
 .ss .pz.arc > .pz-label { pointer-events: auto; }
-.ss .pz.arc .pz-at { display: none; }
+
 .ss .pz-arc { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; --body: #4b525a; }
 .ss .pz.arc .arc-body, .ss .pz.arc .arc-live { pointer-events: auto; }
 .ss .pz-arc path { vector-effect: non-scaling-stroke; stroke-linejoin: round; }
-.ss .arc-body { fill: var(--body); stroke: #fff; stroke-width: 1; }
-.ss .pz-arc.marked .arc-body, .ss .pz.arc:is(:hover, :focus-visible, :has(.pz-at)) .arc-body { stroke: #7ab8ff; stroke-width: 2; }
-.ss .arc-live { fill: #ffb547; }
-.ss .arc-hidden { opacity: .45; }
+/* Outside of the light edge there is a dark one, or it would be lost on a light background. */
+.ss .arc-out { fill: none; stroke: rgba(14, 17, 20, var(--arc-out)); stroke-width: 3; }
+.ss .arc-body { fill: color-mix(in srgb, var(--body) var(--arc-body), transparent); stroke: color-mix(in srgb, #fff var(--arc-edge), transparent); stroke-width: 1; }
+.ss .pz-arc:is(.marked, .at, .used), .ss .pz.arc:is(:hover, :focus-visible, :has(.pz-at)) > .pz-arc, .ss .pz-block:has(> .pz-rows:hover):not(:has(.pz-row:hover)) > .pz.arc > .pz-arc { --arc-body: var(--arc-body-on); --arc-edge: 100%; --arc-out: .8; --arc-signs: 1; }
+.ss .pz-arc:is(.marked, .at) .arc-body, .ss .pz.arc:is(:hover, :focus-visible, :has(.pz-at)) .arc-body { stroke: #7ab8ff; stroke-width: 2; }
+.ss .arc-live { fill: color-mix(in srgb, #ffb547 var(--arc-live), transparent); }
+.ss .arc-hidden { opacity: var(--arc-hidden); }
+.ss .arc-signs { opacity: var(--arc-signs); }
 .ss .arc-hidden .arc-body { stroke-dasharray: 4 3; }
 .ss .arc-sign { fill: none; stroke: var(--body); stroke-width: 2.5; }
 .ss .arc-sign.out { stroke: #fff; stroke-width: 5; stroke-linecap: round; }

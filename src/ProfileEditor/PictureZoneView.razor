@@ -124,7 +124,10 @@
 	/// <summary>Which of them a click there takes.</summary>
 	[Parameter] public Func<MouseEventArgs, int>? PartAt { get; set; }
 
-	/// <summary>Is told when the pointer is on the zone. Only for one of a group, whose label has a line for each part.</summary>
+	/// <summary>The other zones of the same input, which are highlighted together with this one.</summary>
+	[Parameter] public ImmutableArray<string> Same { get; set; } = [];
+
+	/// <summary>Is told when the pointer is on the zone.</summary>
 	[Parameter] public PointedZone? Pointed { get; set; }
 
 	/// <summary>Set for a label that can't always be there. It is told when the pointer and the focus of the keyboard come and go.</summary>
@@ -259,7 +262,7 @@
 		}
 		else
 		{
-			Pointed?.Set(isOn ? Id : null);
+			Pointed?.Set(isOn ? Id : null, null, Same);
 		}
 
 		Loose?.Point(Id, isOn);
@@ -270,11 +273,11 @@
 	{
 		if (!IsEditing && PartAt?.Invoke(args) is >= 0 and var part)
 		{
-			Pointed?.Set(Id, Rows[part].Part.Key);
+			Pointed?.Set(Id, Rows[part].Part.Key, Same);
 		}
 		else
 		{
-			Pointed?.Set(null);
+			Pointed?.Set(Id, null, Same);
 		}
 	}
 

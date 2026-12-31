@@ -42,6 +42,53 @@ public sealed record ZoneTilt
 	public double Turn { get; init; }
 }
 
+/// <summary>Which way of a stick an arrow shows.</summary>
+public enum AxisWay
+{
+	/// <summary>Around its upright. The middle of the arrow is towards the player.</summary>
+	Twist,
+
+	/// <summary>Tilted from side to side. The middle of the arrow is at the top.</summary>
+	Sides,
+
+	/// <summary>Tilted away from the player and back.</summary>
+	Forward,
+}
+
+/// <summary>What is taken out of an arrow, so that it leaves room for the grip.</summary>
+public sealed record ArcGap
+{
+	/// <summary>Where the piece for the low half of the axis ends. An angle like <see cref="AxisArc.From"/>.</summary>
+	public double From { get; init; }
+
+	/// <summary>Where the piece for its high half begins.</summary>
+	public double To { get; init; }
+}
+
+/// <summary>
+/// How the device stands in a picture: a ring that lies on its round base, and its upright. Places and lengths are shares of the picture's width, also those
+/// from its top. Angles are in degrees as in <see cref="ZoneTilt"/>, whose pin is the upright here.
+/// </summary>
+public sealed record PictureView
+{
+	/// <summary>The middle of the ring.</summary>
+	public double X { get; init; }
+
+	/// <inheritdoc cref="X"/>
+	public double Y { get; init; }
+
+	public double Radius { get; init; }
+
+	/// <summary>From 0, seen from above, to 180. More than 90: seen from below.</summary>
+	public double Lean { get; init; }
+
+	/// <summary>Which way is up in the picture.</summary>
+	public double Towards { get; init; }
+
+	/// <summary>Where on the ring the side is that points away from the player.</summary>
+	public double Turn { get; init; }
+}
+
 /// <summary>
 /// An arrow for the way of an axis: a piece of a circle that lies as the <see cref="PictureZone.Tilt"/> of its zone says. Lengths and places are shares of the
 /// picture's width, also those from its top. Angles are in degrees, from the right by the bottom.
@@ -65,6 +112,15 @@ public sealed record AxisArc
 
 	/// <summary>The far half is behind the device.</summary>
 	public bool Behind { get; init; }
+
+	/// <summary>Null for an arrow in one piece.</summary>
+	public ArcGap? Gap { get; init; }
+
+	/// <summary>
+	/// Set for an arrow that lies by the <see cref="DevicePicture.View"/> of its picture. The tilt and the angles are worked out from that then, and stored all
+	/// the same, so whoever only draws it needs nothing of this.
+	/// </summary>
+	public AxisWay? By { get; init; }
 }
 
 /// <summary>
@@ -150,6 +206,9 @@ public sealed record DevicePicture
 
 	public int Height { get; init; }
 
+	/// <summary>Null until somebody has said how the device stands in it.</summary>
+	public PictureView? View { get; init; }
+
 	public ImmutableArray<PictureZone> Zones { get; init; } = [];
 }
 
@@ -202,12 +261,14 @@ public static partial class DevicePictures
 				continue;
 			}
 
+			var view = item["view"] is JsonObject stands ? ReadView(stands) : null;
 			var zones = ImmutableArray.CreateBuilder<PictureZone>();
 			foreach (var zone in item["zones"] as JsonArray ?? [])
 			{
 				if (zone is JsonObject part && ReadZone(part, $"z{zones.Count + 1}") is { } read)
 				{
-					zones.Add(read);
+					// Without a view there is nothing to lie by.
+					zones.Add(view is null && read.Arc is { By: not null } arc ? read with { Arc = arc with { By = null } } : read);
 				}
 			}
 
@@ -218,6 +279,7 @@ public static partial class DevicePictures
 				Name = Text(item, "name"),
 				Width = (int)(Number(item, "width") ?? 0),
 				Height = (int)(Number(item, "height") ?? 0),
+				View = view,
 				Zones = zones.ToImmutable(),
 			});
 		}
@@ -282,8 +344,23 @@ public static partial class DevicePictures
 			{
 				X = x, Y = y, Radius = radius, From = from, To = to,
 				Behind = arc["behind"] is JsonValue value && value.TryGetValue<bool>(out var isBehind) && isBehind,
+				Gap = arc["gap"] is JsonObject gap && Number(gap, "from") is { } low && Number(gap, "to") is { } high && IsInOrder(from, low, high, to) ? new() { From = low, To = high } : null,
+				By = Text(arc, "by") switch { "twist" => AxisWay.Twist, "sides" => AxisWay.Sides, "forward" => AxisWay.Forward, _ => null },
 			}
 			: null;
+
+	private static bool IsInOrder(double from, double low, double high, double to) => from < to ? from < low && low < high && high < to : from > low && low > high && high > to;
+
+	private static PictureView? ReadView(JsonObject view) =>
+		Number(view, "x") is { } x && Number(view, "y") is { } y && Number(view, "radius") is > 0.0 and var radius
+			? new() { X = x, Y = y, Radius = radius, Lean = Math.Clamp(Number(view, "lean") ?? 0.0, 0.0, 180.0), Towards = Number(view, "towards") ?? -90.0, Turn = Number(view, "turn") ?? -90.0 }
+			: null;
+
+	private static JsonObject WriteView(PictureView view) => new()
+	{
+		["x"] = Math.Round(view.X, 4), ["y"] = Math.Round(view.Y, 4), ["radius"] = Math.Round(view.Radius, 4),
+		["lean"] = Math.Round(view.Lean, 1), ["towards"] = Math.Round(view.Towards, 1), ["turn"] = Math.Round(view.Turn, 1),
+	};
 
 	private static JsonObject WriteArc(AxisArc arc)
 	{
@@ -295,6 +372,16 @@ public static partial class DevicePictures
 		if (arc.Behind)
 		{
 			item["behind"] = true;
+		}
+
+		if (arc.Gap is { } gap)
+		{
+			item["gap"] = new JsonObject { ["from"] = Math.Round(gap.From, 1), ["to"] = Math.Round(gap.To, 1) };
+		}
+
+		if (arc.By is { } by)
+		{
+			item["by"] = by switch { AxisWay.Twist => "twist", AxisWay.Sides => "sides", _ => "forward" };
 		}
 
 		return item;
@@ -324,6 +411,11 @@ public static partial class DevicePictures
 				{
 					item["width"] = picture.Width;
 					item["height"] = picture.Height;
+				}
+
+				if (picture.View is { } view)
+				{
+					item["view"] = WriteView(view);
 				}
 
 				if (!picture.Zones.IsDefaultOrEmpty)

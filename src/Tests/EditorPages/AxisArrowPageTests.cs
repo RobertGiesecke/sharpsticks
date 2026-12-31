@@ -64,6 +64,39 @@ public sealed class AxisArrowPageTests
 	}
 
 	[Fact]
+	public async Task AnArrow_IsSplit_AndJoined_AndItsInnerEndsHaveHandles()
+	{
+		await using var page = await OpenAsync(AxisArcs.Shaped(new() { Id = "p1", File = $"{1:x64}.webp", Width = 800, Height = 600 }, Of("z1", Axis.X, 0.45, 0.2), AxisZoneShape.Sides));
+		await page.ClickAsync("#pic-edit");
+		await page.PointerAsync("[data-zone=z1]", "down", 0.0);
+		await page.PointerAsync("#pic-box-p1", "up", 0.0);
+		Assert.Equal(("Split", false), (page.One("#zone-arc-split").Text, page.Has("#arc-gap-from")));
+
+		var whole = page.One("[data-zone=z1] .arc-body")["d"];
+		await page.ClickAsync("#zone-arc-split");
+		Assert.Equal(("Join", true, true), (page.One("#zone-arc-split").Text, page.Has("#arc-gap-from"), page.Has("#arc-gap-to")));
+		Assert.NotEqual(whole, page.One("[data-zone=z1] .arc-body")["d"]);
+
+		var (from, to) = (page.One("#arc-gap-from")["style"], page.One("#arc-gap-to")["style"]);
+		await page.FocusAsync("#arc-gap-to");
+		await page.PressAsync("ArrowRight");
+		Assert.Equal((from, false), (page.One("#arc-gap-from")["style"], page.One("#arc-gap-to")["style"] == to));
+		await page.PressAsync("Shift+ArrowRight");
+		Assert.NotEqual(from, page.One("#arc-gap-from")["style"]);
+
+		await page.ClickAsync("#zone-arc-split");
+		Assert.Equal(("Split", whole), (page.One("#zone-arc-split").Text, page.One("[data-zone=z1] .arc-body")["d"]));
+	}
+
+	[Fact]
+	public async Task PointingAtAZone_HighlightsTheOthersOfTheSameInput_AndNoMore()
+	{
+		await using var page = await OpenAsync(Of("z1", 1, 0.1, 0.1), Of("z2", 1, 0.6, 0.6), Of("z3", 2, 0.4, 0.4));
+		await page.HoverAsync("[data-zone=z2]");
+		Assert.Equal((true, true, false), (page.Has("[data-zone=z1] .pz-at"), page.Has("[data-zone=z2] .pz-at"), page.Has("[data-zone=z3] .pz-at")));
+	}
+
+	[Fact]
 	public async Task OnlyAnAxis_CanBeAnArrow()
 	{
 		await using var page = await OpenAsync(Of("z1", 1, 0.45, 0.6));

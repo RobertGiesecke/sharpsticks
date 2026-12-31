@@ -116,6 +116,109 @@ public sealed class AxisArcTests
 		Assert.Null(PictureEdits.Fit(PictureEdits.Assigned(twist, "stick", new DeviceButtonSourceDto { Device = "stick", Button = 3 })).Arc);
 	}
 
+	// ---- An arrow in two pieces ----------------------------------------------------------------
+
+	[Theory]
+	[InlineData(AxisZoneShape.Twist)]
+	[InlineData(AxisZoneShape.Sides)]
+	[InlineData(AxisZoneShape.Forward)]
+	public void Split_TakesTheMiddleOut_AndJoinLeadsBack(AxisZoneShape shape)
+	{
+		var zone = Shaped(shape);
+		var split = AxisArcs.Split(Picture, zone);
+		var (arc, gap) = (split.Arc!, split.Arc!.Gap!);
+
+		Assert.InRange(Math.Abs(gap.To - gap.From) / Math.Abs(arc.To - arc.From), 0.35, 0.4001);
+		Assert.Equal(AxisArcs.Middle(arc), (gap.From + gap.To) / 2.0, 6);
+		Assert.Equal(split, AxisArcs.Split(Picture, split));
+		Assert.Equal(zone, AxisArcs.Joined(Picture, split));
+		Assert.Equal(shape, AxisArcs.ShapeOf(split));
+
+		// Nothing of it is in the gap: not the band, not the end of a line, and not the handle that is on the band.
+		var middle = AxisArcs.At(split, AxisArcs.Middle(arc));
+		Assert.DoesNotContain(AxisArcs.Whole(split), part => IsInside(part.Outline, middle.X, middle.Y));
+		var handle = AxisArcs.HandleOf(split, ZonePart.ArcSize);
+		Assert.Contains(AxisArcs.Whole(split), part => IsInside(part.Outline, handle.X, handle.Y));
+		Assert.All(AxisArcs.Edge(split), point => Assert.True(double.Hypot(point.X - middle.X, point.Y - middle.Y) > 0.02));
+
+		// It is stored, and swapped as a whole.
+		Assert.Equal(Stored(split), Stored(Stored(split)));
+		Assert.NotNull(Stored(split).Arc!.Gap);
+		Assert.Equal(split, AxisArcs.Swapped(AxisArcs.Swapped(split)));
+		Assert.Equal((gap.To, gap.From), AxisArcs.Swapped(split).Arc!.Gap is { } swapped ? (swapped.From, swapped.To) : default);
+	}
+
+	private static bool IsInside(List<(double X, double Y)> outline, double x, double y)
+	{
+		var isInside = false;
+		for (var index = 0; index < outline.Count; index++)
+		{
+			var (one, other) = (outline[index], outline[(index + 1) % outline.Count]);
+			if (one.Y > y != other.Y > y && x < (other.X - one.X) * (y - one.Y) / (other.Y - one.Y) + one.X)
+			{
+				isInside = !isInside;
+			}
+		}
+
+		return isInside;
+	}
+
+	[Fact]
+	public void EachPiece_FillsFromItsInnerEnd()
+	{
+		var split = AxisArcs.Split(Picture, Shaped(AxisZoneShape.Sides));
+		var gap = split.Arc!.Gap!;
+		var (left, right) = (AxisArcs.At(split, gap.From).X, AxisArcs.At(split, gap.To).X);
+
+		Assert.All(AxisArcs.Lit(split, 0.0, -0.5), piece => Assert.All(piece.Outline, point => Assert.True(point.X < left + 0.01)));
+		Assert.All(AxisArcs.Lit(split, 0.0, 0.5), piece => Assert.All(piece.Outline, point => Assert.True(point.X > right - 0.01)));
+		Assert.Equal((gap.From, split.Arc.From), (AxisArcs.AngleOf(split.Arc, -1e-12), AxisArcs.AngleOf(split.Arc, -1.0)), (one, other) => Math.Abs(one.Item1 - other.Item1) < 1e-6 && one.Item2.Equals(other.Item2));
+
+		// An axis that rests at its low end fills both of them, and nothing between.
+		var all = AxisArcs.Lit(split, -1.0, 0.5);
+		Assert.Equal(2, all.Count);
+		Assert.DoesNotContain(all, piece => IsInside(piece.Outline, (left + right) / 2.0, AxisArcs.At(split, AxisArcs.Middle(split.Arc)).Y));
+	}
+
+	[Fact]
+	public void AnInnerEnd_MovesAlone_AndWithShiftTheWholeGapDoes()
+	{
+		var split = AxisArcs.Split(Picture, Shaped(AxisZoneShape.Sides));
+		var gap = split.Arc!.Gap!;
+		var (atX, atY) = AxisArcs.HandleOf(split, ZonePart.GapTo);
+		var wanted = AxisArcs.At(split, gap.To + 3.0);
+		var alone = AxisArcs.Dragged(Picture, split, split, ZonePart.GapTo, wanted.X - atX, (wanted.Y - atY) * Ratio).Arc!.Gap!;
+		var both = AxisArcs.Dragged(Picture, split, split, ZonePart.GapTo, wanted.X - atX, (wanted.Y - atY) * Ratio, isBoth: true).Arc!.Gap!;
+		Assert.Equal((gap.From, gap.To + 3.0), (alone.From, Math.Round(alone.To, 6)));
+		Assert.Equal((gap.From + 3.0, gap.To + 3.0), (Math.Round(both.From, 6), Math.Round(both.To, 6)));
+
+		// Something of the band is left at each head, and the gap stays open, whatever is moved.
+		foreach (var part in (ZonePart[])[ZonePart.GapFrom, ZonePart.GapTo, ZonePart.ArcFrom, ZonePart.ArcTo])
+		{
+			foreach (var way in (int[])[-1, 1])
+			{
+				foreach (var isLarge in (bool[])[false, true])
+				{
+					var zone = split;
+					for (var press = 0; press < 60; press++)
+					{
+						zone = AxisArcs.Nudged(Picture, zone, part, way, 0, isLarge);
+					}
+
+					var arc = zone.Arc!;
+					Assert.True(arc.Gap!.From - arc.From > 1.0 && arc.Gap.To - arc.Gap.From >= 0.999 && arc.To - arc.Gap.To > 1.0, $"{part} {way} {isLarge}: {arc}");
+				}
+			}
+		}
+	}
+
+	[Fact]
+	public void AGap_ThatIsNotInTheArrow_IsLeftOut_WhenItIsRead()
+	{
+		var zone = Shaped(AxisZoneShape.Sides);
+		Assert.Null(Stored(zone with { Arc = zone.Arc! with { Gap = new() { From = -80.0, To = -90.0 } } }).Arc!.Gap);
+		Assert.Null(Stored(zone with { Arc = zone.Arc! with { Gap = new() { From = -120.0, To = -80.0 } } }).Arc!.Gap);
+	}
 	// ---- Zones at an angle ---------------------------------------------------------------------
 
 	[Theory]

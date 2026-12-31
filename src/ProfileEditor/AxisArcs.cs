@@ -38,12 +38,20 @@ public static class AxisArcs
 	public const double Units = 1000.0;
 
 	private const double MostWidth = 0.026;
-	private const double LeastRadius = 0.03;
-	private const double MostRadius = 2.0;
+	internal const double LeastRadius = 0.03;
+
+	/// <summary>The half of a picture that was cut has the same arrow, by a smaller width.</summary>
+	internal const double MostRadius = 6.0;
 
 	/// <summary>Between the two ends, in degrees.</summary>
 	private const double LeastSweep = 10.0;
 	private const double MostSweep = 340.0;
+
+	/// <summary>The least that is taken out of an arrow.</summary>
+	private const double LeastGap = 1.0;
+
+	/// <summary>How long a head is, in widths of the band.</summary>
+	private const double HeadLength = 1.7;
 
 	// ---- Geometry ------------------------------------------------------------------------------
 
@@ -54,20 +62,61 @@ public static class AxisArcs
 		var (arc, surface, (sin, cos)) = (zone.Arc!, ZoneSurface.Of(zone.Tilt), Math.SinCos(double.DegreesToRadians(angle)));
 		var ((x, y), (alongX, alongY)) = (surface.ToPicture(cos, sin), surface.ToPicture(-sin, cos));
 		var length = double.Hypot(alongX, alongY);
-		return new(arc.X + arc.Radius * x, arc.Y + arc.Radius * y, alongX / length, alongY / length, arc.Behind ? -Math.Cos(double.DegreesToRadians(angle - (zone.Tilt?.Towards ?? 0.0))) : 0.0);
+		// What is flat in the picture has no far half.
+		return new(arc.X + arc.Radius * x, arc.Y + arc.Radius * y, alongX / length, alongY / length, arc.Behind && zone.Tilt is { } tilt ? -Math.Cos(double.DegreesToRadians(angle - tilt.Towards)) : 0.0);
 	}
 
-	/// <summary>The angle at which the axis has a value from -1 to 1.</summary>
-	public static double AngleOf(AxisArc arc, double value) => arc.From + (Math.Clamp(value, -1.0, 1.0) + 1.0) / 2.0 * (arc.To - arc.From);
+	/// <summary>The angle at which the axis has a value from -1 to 1. Each piece of a split arrow is for one half of the axis.</summary>
+	public static double AngleOf(AxisArc arc, double value)
+	{
+		var (low, high) = arc.Gap is { } gap ? (gap.From, gap.To) : (Middle(arc), Middle(arc));
+		return value < 0.0 ? double.Lerp(low, arc.From, Math.Min(-value, 1.0)) : double.Lerp(high, arc.To, Math.Min(value, 1.0));
+	}
 
 	public static double Middle(AxisArc arc) => (arc.From + arc.To) / 2.0;
+
+	/// <summary>The one piece of the band, or the two of a split arrow.</summary>
+	private static (double From, double To)[] Pieces(AxisArc arc) => arc.Gap is { } gap ? [(arc.From, gap.From), (gap.To, arc.To)] : [(arc.From, arc.To)];
+
+	/// <summary>Where the handle for the size is: on the middle of the band, or of its longer piece, so that nothing of it is in the gap.</summary>
+	private static double SizeAngle(AxisArc arc) => Pieces(arc).MaxBy(static piece => Math.Abs(piece.To - piece.From)) is var (from, to) ? (from + to) / 2.0 : 0.0;
 
 	// Nearer parts are wider.
 	private static double WidthAt(AxisArc arc, ArcPoint point) => Math.Min(MostWidth, arc.Radius * 0.22) * (1.0 + 0.3 * point.Depth);
 
 	/// <summary>The band and both heads.</summary>
 	public static List<(bool IsBack, List<(double X, double Y)> Outline)> Whole(PictureZone zone) =>
-		[..Band(zone, zone.Arc!.From, zone.Arc.To), Head(zone, false), Head(zone, true)];
+		[..Pieces(zone.Arc!).SelectMany(piece => Band(zone, piece.From, piece.To)), Head(zone, false), Head(zone, true)];
+
+	/// <summary>What is lit of an arrow: from where the axis rests to where it is, and the head once it is nearly at the end. Nothing lies in a gap.</summary>
+	public static List<(bool IsBack, List<(double X, double Y)> Outline)> Lit(PictureZone zone, double rest, double value)
+	{
+		var (arc, low, high) = (zone.Arc!, Math.Min(rest, value), Math.Max(rest, value));
+		var parts = new List<(bool IsBack, List<(double X, double Y)> Outline)>();
+		if (arc.Gap is not { } gap)
+		{
+			parts.AddRange(Band(zone, AngleOf(arc, rest), AngleOf(arc, value)));
+		}
+		else
+		{
+			if (low < 0.0)
+			{
+				parts.AddRange(Band(zone, high < 0.0 ? AngleOf(arc, high) : gap.From, AngleOf(arc, low)));
+			}
+
+			if (high > 0.0)
+			{
+				parts.AddRange(Band(zone, low > 0.0 ? AngleOf(arc, low) : gap.To, AngleOf(arc, high)));
+			}
+		}
+
+		if (Math.Abs(value) > 0.98)
+		{
+			parts.Add(Head(zone, value > 0.0));
+		}
+
+		return parts;
+	}
 
 	/// <summary>The band between two angles, in pieces that are wholly in front or wholly behind.</summary>
 	public static List<(bool IsBack, List<(double X, double Y)> Outline)> Band(PictureZone zone, double from, double to)
@@ -112,7 +161,7 @@ public static class AxisArcs
 
 	/// <summary>The tip of a head, or a place beyond it.</summary>
 	/// <param name="along">In widths of the band.</param>
-	public static (double X, double Y) Tip(PictureZone zone, bool isHigh, double along = 1.7) => Beside(zone.Arc!, End(zone, isHigh), 0.0, along * WayOf(zone.Arc!, isHigh));
+	public static (double X, double Y) Tip(PictureZone zone, bool isHigh, double along = HeadLength) => Beside(zone.Arc!, End(zone, isHigh), 0.0, along * WayOf(zone.Arc!, isHigh));
 
 	private static ArcPoint End(PictureZone zone, bool isHigh) => At(zone, isHigh ? zone.Arc!.To : zone.Arc!.From);
 
@@ -157,7 +206,14 @@ public static class AxisArcs
 	{
 		var arc = zone.Arc!;
 		var steps = Math.Clamp((int)Math.Ceiling(Math.Abs(arc.To - arc.From) / 2.0), 8, 48);
-		var points = Enumerable.Range(0, steps + 1).Select(step => At(zone, arc.From + (arc.To - arc.From) * step / steps)).ToList();
+		var angles = Enumerable.Range(0, steps + 1).Select(step => arc.From + (arc.To - arc.From) * step / steps);
+		if (arc.Gap is { } gap)
+		{
+			var way = Math.Sign(arc.To - arc.From);
+			angles = [..angles.Where(angle => (angle - gap.From) * way < 0.0), gap.From, gap.To, ..angles.Where(angle => (angle - gap.To) * way > 0.0)];
+		}
+
+		var points = angles.Select(angle => At(zone, angle)).ToList();
 		var isAllBack = points.TrueForAll(static point => point.IsBack);
 		return [..points.Where(point => isAllBack || !point.IsBack).Select(point =>
 		{
@@ -238,9 +294,11 @@ public static class AxisArcs
 		static double Share(double value) => Math.Clamp(value, 0.0, 1.0);
 	}
 
-	/// <summary>Which shape an arrow looks most like, as that isn't stored: lying around the grip, seen from the front, or nearly from its edge.</summary>
+	/// <summary>Which shape an arrow looks most like, as that is only stored if it lies by the view of its picture: lying around the grip, seen from the front, or nearly from its edge.</summary>
+	/// <remarks>With the picture, <see cref="PictureViews.ShapeIn"/> knows it better.</remarks>
 	public static AxisZoneShape ShapeOf(PictureZone zone) => zone switch
 	{
+		{ Arc.By: { } way } => PictureViews.ShapeOf(way),
 		{ Arc: null } => zone.Shape == PictureZoneShape.Ellipse ? AxisZoneShape.Ellipse : AxisZoneShape.Rectangle,
 		{ Tilt: not { Lean: >= 35.0 } } => AxisZoneShape.Sides,
 		{ Tilt: { } tilt } => Math.Abs(Math.Sin(double.DegreesToRadians(tilt.Towards))) > 0.7 ? AxisZoneShape.Twist : AxisZoneShape.Forward,
@@ -252,6 +310,11 @@ public static class AxisArcs
 		if (shape is AxisZoneShape.Rectangle or AxisZoneShape.Ellipse)
 		{
 			return zone with { Arc = null, Tilt = zone.Arc is null ? zone.Tilt : null, Shape = shape == AxisZoneShape.Ellipse ? PictureZoneShape.Ellipse : PictureZoneShape.Rectangle };
+		}
+
+		if (picture.View is not null)
+		{
+			return PictureViews.Shaped(picture, zone, shape);
 		}
 
 		var ratio = LinkedZones.RatioOf(picture);
@@ -288,7 +351,30 @@ public static class AxisArcs
 		: zone with { Tilt = null, Arc = new() { X = x, Y = y, Radius = radius, From = -106.0, To = -74.0 } };
 
 	/// <summary>The other end is where the axis is high.</summary>
-	public static PictureZone Swapped(PictureZone zone) => zone.Arc is { } arc ? zone with { Arc = arc with { From = arc.To, To = arc.From } } : zone;
+	public static PictureZone Swapped(PictureZone zone) => zone.Arc is { } arc
+		? zone with { Arc = arc with { From = arc.To, To = arc.From, Gap = arc.Gap is { } gap ? new() { From = gap.To, To = gap.From } : null } }
+		: zone;
+
+	/// <summary>The least that is left of the band in each piece of a split arrow. The head is beyond it, so the piece is always longer than that.</summary>
+	private static double LeastPiece(AxisArc arc) => double.RadiansToDegrees(0.5 * Math.Min(MostWidth, arc.Radius * 0.22) / arc.Radius);
+
+	/// <summary>Whether there would be anything to see between the two pieces.</summary>
+	public static bool CanSplit(AxisArc arc) => Math.Abs(arc.To - arc.From) - 2.0 * LeastPiece(arc) >= 3.0 * LeastGap;
+
+	/// <summary>The arrow in two pieces, with 40% of it taken out of its middle.</summary>
+	public static PictureZone Split(DevicePicture picture, PictureZone zone)
+	{
+		if (zone.Arc is not { Gap: null } arc || !CanSplit(arc))
+		{
+			return zone;
+		}
+
+		var half = Math.Min(0.4 * Math.Abs(arc.To - arc.From), Math.Abs(arc.To - arc.From) - 2.0 * LeastPiece(arc)) / 2.0 * Math.Sign(arc.To - arc.From);
+		return Boxed(picture, zone with { Arc = arc with { Gap = new() { From = Middle(arc) - half, To = Middle(arc) + half } } });
+	}
+
+	/// <summary>The arrow in one piece again.</summary>
+	public static PictureZone Joined(DevicePicture picture, PictureZone zone) => zone.Arc is { Gap: not null } arc ? Boxed(picture, zone with { Arc = arc with { Gap = null } }) : zone;
 
 	/// <summary>The arrow at another place. Its middle stays on the picture.</summary>
 	/// <param name="x">How far to the right, as a share of the picture's width.</param>
@@ -302,7 +388,7 @@ public static class AxisArcs
 
 	// ---- Handles -------------------------------------------------------------------------------
 
-	/// <summary>Where a handle is: at a head, or on the middle of the band.</summary>
+	/// <summary>Where a handle is: at a head, at an inner end, or on the middle of the band.</summary>
 	public static (double X, double Y) HandleOf(PictureZone zone, ZonePart part)
 	{
 		if (part is ZonePart.ArcFrom or ZonePart.ArcTo)
@@ -310,8 +396,13 @@ public static class AxisArcs
 			return Tip(zone, part == ZonePart.ArcTo, 0.6);
 		}
 
-		var middle = At(zone, Middle(zone.Arc!));
-		return (middle.X, middle.Y);
+		var at = At(zone, part switch
+		{
+			ZonePart.GapFrom when zone.Arc!.Gap is { } gap => gap.From,
+			ZonePart.GapTo when zone.Arc!.Gap is { } gap => gap.To,
+			_ => SizeAngle(zone.Arc!),
+		});
+		return (at.X, at.Y);
 	}
 
 	/// <summary>The arrow after one of its handles was dragged.</summary>
@@ -319,7 +410,8 @@ public static class AxisArcs
 	/// <param name="now">As it is so far: an end goes on from there, and doesn't jump to the other half of the ellipse.</param>
 	/// <param name="x">How far the pointer is from where it went down, as a share of the picture's width.</param>
 	/// <param name="y">The same down, as a share of its height.</param>
-	public static PictureZone Dragged(DevicePicture picture, PictureZone start, PictureZone now, ZonePart part, double x, double y)
+	/// <param name="isBoth">With Shift: the other inner end goes along, so that the gap is moved.</param>
+	public static PictureZone Dragged(DevicePicture picture, PictureZone start, PictureZone now, ZonePart part, double x, double y, bool isBoth = false)
 	{
 		if (start.Arc is not { } arc)
 		{
@@ -330,20 +422,24 @@ public static class AxisArcs
 		var to = (X: from.X + x, Y: from.Y + y / LinkedZones.RatioOf(picture));
 		return Boxed(picture, start with { Arc = part switch
 		{
-			ZonePart.ArcFrom => Ended(arc, false, Nearest((now.Arc ?? arc).From, false)),
-			ZonePart.ArcTo => Ended(arc, true, Nearest((now.Arc ?? arc).To, true)),
+			ZonePart.ArcFrom => Ended(arc, false, Nearest((now.Arc ?? arc).From, tried => Tip(start with { Arc = arc with { From = tried } }, false, 0.6))),
+			ZonePart.ArcTo => Ended(arc, true, Nearest((now.Arc ?? arc).To, tried => Tip(start with { Arc = arc with { To = tried } }, true, 0.6))),
+			ZonePart.GapFrom => Opened(arc, false, Nearest((now.Arc?.Gap ?? arc.Gap)?.From ?? 0.0, Inner), isBoth),
+			ZonePart.GapTo => Opened(arc, true, Nearest((now.Arc?.Gap ?? arc.Gap)?.To ?? 0.0, Inner), isBoth),
 			ZonePart.ArcSize => Sized(),
 			_ => arc,
 		} });
 
-		double Nearest(double angle, bool isHigh)
+		(double X, double Y) Inner(double angle) => At(start, angle) is var point ? (point.X, point.Y) : default;
+
+		double Nearest(double angle, Func<double, (double X, double Y)> at)
 		{
 			var (best, least) = (angle, double.MaxValue);
 			for (var step = -80; step <= 80; step++)
 			{
 				var tried = angle + step * 0.5;
-				var (tipX, tipY) = Tip(start with { Arc = isHigh ? arc with { To = tried } : arc with { From = tried } }, isHigh, 0.6);
-				var distance = Math.Pow(tipX - to.X, 2.0) + Math.Pow(tipY - to.Y, 2.0);
+				var (atX, atY) = at(tried);
+				var distance = Math.Pow(atX - to.X, 2.0) + Math.Pow(atY - to.Y, 2.0);
 				if (distance < least)
 				{
 					(best, least) = (tried, distance);
@@ -357,7 +453,7 @@ public static class AxisArcs
 		AxisArc Sized()
 		{
 			var (atX, atY) = ZoneSurface.Of(start.Tilt).FromPicture(to.X - arc.X, to.Y - arc.Y);
-			var over = double.RadiansToDegrees(Math.Atan2(atY, atX)) - Middle(arc);
+			var over = double.RadiansToDegrees(Math.Atan2(atY, atX)) - SizeAngle(arc);
 			return Shifted(arc with { Radius = Math.Clamp(double.Hypot(atX, atY), LeastRadius, MostRadius) }, over - 360.0 * Math.Round(over / 360.0));
 		}
 	}
@@ -365,7 +461,7 @@ public static class AxisArcs
 	/// <summary>The arrow after an arrow key on one of its handles.</summary>
 	/// <param name="x">-1 or 1 for the keys to the sides.</param>
 	/// <param name="y">-1 for up, 1 for down.</param>
-	/// <param name="isLarge">With Shift.</param>
+	/// <param name="isLarge">With Shift. For an inner end it means the same as while dragging: the other one goes along.</param>
 	public static PictureZone Nudged(DevicePicture picture, PictureZone zone, ZonePart part, int x, int y, bool isLarge)
 	{
 		if (zone.Arc is not { } arc)
@@ -378,6 +474,8 @@ public static class AxisArcs
 		{
 			ZonePart.ArcFrom => Ended(arc, false, arc.From + 2.0 * steps * way),
 			ZonePart.ArcTo => Ended(arc, true, arc.To + 2.0 * steps * way),
+			ZonePart.GapFrom when arc.Gap is { } gap => Opened(arc, false, gap.From + way, isLarge),
+			ZonePart.GapTo when arc.Gap is { } gap => Opened(arc, true, gap.To + way, isLarge),
 			ZonePart.ArcSize when x != 0 => Shifted(arc, 2.0 * steps * x),
 			ZonePart.ArcSize => arc with { Radius = Math.Clamp(arc.Radius * (1.0 - 0.02 * steps * y), LeastRadius, MostRadius) },
 			_ => arc,
@@ -388,14 +486,47 @@ public static class AxisArcs
 	private static AxisArc Shifted(AxisArc arc, double over)
 	{
 		over -= 360.0 * Math.Round((Middle(arc) + over) / 360.0);
-		return arc with { From = arc.From + over, To = arc.To + over };
+		return arc with { From = arc.From + over, To = arc.To + over, Gap = arc.Gap is { } gap ? new() { From = gap.From + over, To = gap.To + over } : null };
+	}
+
+	/// <summary>The arrow with an inner end at another angle. Both pieces stay at least as long as their heads, and apart.</summary>
+	/// <param name="isBoth">The gap is moved, and not made larger or smaller.</param>
+	private static AxisArc Opened(AxisArc arc, bool isHigh, double angle, bool isBoth)
+	{
+		if (arc.Gap is not { } gap)
+		{
+			return arc;
+		}
+
+		// Along the arrow, from its low end.
+		var (way, length, least) = (Math.Sign(arc.To - arc.From), Math.Abs(arc.To - arc.From), LeastPiece(arc));
+		var (low, high, to) = ((gap.From - arc.From) * way, (gap.To - arc.From) * way, (angle - arc.From) * way);
+		if (isBoth)
+		{
+			var over = Within(to - (isHigh ? high : low), least - low, length - least - high);
+			(low, high) = (low + over, high + over);
+		}
+		else if (isHigh)
+		{
+			high = Within(to, low + LeastGap, length - least);
+		}
+		else
+		{
+			low = Within(to, least, high - LeastGap);
+		}
+
+		return arc with { Gap = new() { From = arc.From + low * way, To = arc.From + high * way } };
+
+		// A small arrow can have pieces that are shorter than wanted already. They get no shorter then.
+		static double Within(double value, double least, double most) => least > most ? Math.Clamp(value, Math.Min(least, 0.0), Math.Max(most, 0.0)) : Math.Clamp(value, least, most);
 	}
 
 	// The ends stay apart, and don't change their order: that is what "Swap" is for.
 	private static AxisArc Ended(AxisArc arc, bool isHigh, double angle)
 	{
 		var (other, way) = (isHigh ? arc.From : arc.To, WayOf(arc, isHigh));
-		var ended = other + Math.Clamp((angle - other) * way, LeastSweep, MostSweep) * way;
+		var least = arc.Gap is { } gap ? Math.Min(((isHigh ? gap.To : gap.From) - other) * way + LeastPiece(arc), MostSweep) : LeastSweep;
+		var ended = other + Math.Clamp((angle - other) * way, least, MostSweep) * way;
 		return isHigh ? arc with { To = ended } : arc with { From = ended };
 	}
 }

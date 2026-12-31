@@ -202,7 +202,7 @@ public static class PictureEdits
 	}
 
 	// Two angles called "Front" couldn't be told apart in a list of changes.
-	private static string FreeName(ImmutableArray<DevicePicture> pictures, string? wanted)
+	internal static string FreeName(ImmutableArray<DevicePicture> pictures, string? wanted)
 	{
 		var name = wanted?.Trim() is { Length: > 0 } given ? given : pictures.IsEmpty ? "Front" : "Picture";
 		if (pictures.All(picture => picture.Name != name))
@@ -226,7 +226,7 @@ public static class PictureEdits
 			return at < 0 || change(pictures[at]) is var changed && ReferenceEquals(changed, pictures[at]) ? pictures : pictures.SetItem(at, changed);
 		});
 
-	private static ProfileDocument Change(ProfileDocument document, string alias, Func<ImmutableArray<DevicePicture>, ImmutableArray<DevicePicture>> change)
+	internal static ProfileDocument Change(ProfileDocument document, string alias, Func<ImmutableArray<DevicePicture>, ImmutableArray<DevicePicture>> change)
 	{
 		if (document.Devices?.GetValueOrDefault(alias) is not { } device)
 		{

@@ -1,16 +1,20 @@
 @* The arrow of an axis on a picture. Its far half is a drawing of its own behind the picture, so there are two of these for one zone. *@
 @inherits LivePart
+@implements IDisposable
 @if (Zone.Arc is not null && _Body is { } body)
 {
-	<svg class="pz-arc @(IsBack ? "back" : null) @(IsMarked ? "marked" : null)" viewBox="@Box" preserveAspectRatio="none" aria-hidden="true" data-arc="@Zone.Id">
+	<svg class="pz-arc @(IsBack ? "back" : null) @(IsMarked ? "marked" : null) @(_IsPointed ? "at" : null) @(_Value is null ? null : "used")" viewBox="@Box" preserveAspectRatio="none" aria-hidden="true" data-arc="@Zone.Id">
 		@if (!IsBack && IsFlat && _Hidden is { Length: > 0 } hidden)
 		{
-			<g class="arc-hidden"><path class="arc-body" d="@hidden"/><path class="arc-live" d="@_LiveHidden"/></g>
+			<g class="arc-hidden"><path class="arc-out" d="@hidden"/><path class="arc-body" d="@hidden"/><path class="arc-live" d="@_LiveHidden"/></g>
 		}
+		<path class="arc-out" d="@body"/>
 		<path class="arc-body" d="@body"/>
 		<path class="arc-live" d="@_Live"/>
-		<path class="arc-sign out" d="@_Signs"/>
-		<path class="arc-sign" d="@_Signs"/>
+		@if (!IsBack)
+		{
+			<g class="arc-signs"><path class="arc-sign out" d="@_Signs"/><path class="arc-sign" d="@_Signs"/></g>
+		}
 	</svg>
 }
 
@@ -49,6 +53,24 @@
 	/// <summary>Selected here or in the list.</summary>
 	[Parameter] public bool IsMarked { get; set; }
 
+	/// <summary>Only for the far half, which is no part of the zone's element: it is told here that the pointer is on that.</summary>
+	[Parameter] public PointedZone? Pointed { get; set; }
+
+	/// <summary>See <see cref="PictureZoneView.Id"/>.</summary>
+	[Parameter] public string? ZoneId { get; set; }
+
+	private PointedZone? _Followed;
+	private bool _IsPointed;
+
+	private void Follow()
+	{
+		if (_IsPointed != (ZoneId is { } id && _Followed?.IsOn(id) == true))
+		{
+			_IsPointed = !_IsPointed;
+			StateHasChanged();
+		}
+	}
+
 	/// <summary>What is lit belongs to the arrow before.</summary>
 	private bool _IsOld;
 
@@ -69,6 +91,14 @@
 			_Signs = IsBack ? string.Empty : AxisArcs.Signs(Zone);
 		}
 
+		if (Pointed != _Followed)
+		{
+			_Followed?.Changed -= Follow;
+			_Followed = Pointed;
+			_Followed?.Changed += Follow;
+		}
+
+		_IsPointed = ZoneId is { } id && Pointed?.IsOn(id) == true;
 		base.OnParametersSet();
 		Fill();
 	}
@@ -88,7 +118,7 @@
 	/// <returns>Whether something else is lit now.</returns>
 	private bool Fill()
 	{
-		if (Zone.Arc is not { } arc || _Drawn == _Value && !_IsOld)
+		if (Zone.Arc is null || _Drawn == _Value && !_IsOld)
 		{
 			return false;
 		}
@@ -100,12 +130,7 @@
 			return true;
 		}
 
-		var parts = AxisArcs.Band(Zone, AxisArcs.AngleOf(arc, rest), AxisArcs.AngleOf(arc, value));
-		if (Math.Abs(value) > 0.98)
-		{
-			parts.Add(AxisArcs.Head(Zone, value > 0.0));
-		}
-
+		var parts = AxisArcs.Lit(Zone, rest, value);
 		(_Live, _LiveHidden) = (AxisArcs.Path(parts, IsBack), IsFlat && !IsBack ? AxisArcs.Path(parts, true) : string.Empty);
 		return true;
 	}

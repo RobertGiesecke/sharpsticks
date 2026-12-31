@@ -373,7 +373,7 @@ public static class LinkedZones
 				// The arrows go around the foot of the stick, and those that it is tilted along are at its top. So this leads back to the same zone.
 				// Only a twist says how wide that was.
 				var half = own.Find(static zone => AxisArcs.ShapeOf(zone) == AxisZoneShape.Twist)?.Arc?.Radius / TwistReach ?? Math.Max(swing.X - left, left + width - swing.X);
-				(left, width, height) = (swing.X - half, 2.0 * half, swing.Radius * ratio);
+				(left, width, height) = (swing.X - half, 2.0 * half, PictureViews.HeightOf(picture, swing) * ratio);
 				top = swing.Y * ratio - height;
 			}
 
@@ -498,6 +498,7 @@ public static class LinkedZones
 			}
 
 			zones.Add(zone.Axis is null ? Small(zone with { Tilt = null }, ZoneTilts.MiddleOf(whole), ratio)
+				: picture.View is not null ? PictureViews.OfStick(picture, zone, ArrowOf(kind.Key), (x, foot), Math.Clamp(whole.Width / 2.0 * TwistReach, 0.08, 0.27), radius)
 				: AxisArcs.Boxed(picture, ArrowOf(kind.Key) is var shape && shape == AxisZoneShape.Twist ? AxisArcs.Twist(zone, x, foot, Math.Clamp(whole.Width / 2.0 * TwistReach, 0.08, 0.27)) : AxisArcs.Tilted(zone, shape, x, foot, radius)));
 		}
 

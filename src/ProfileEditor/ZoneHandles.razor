@@ -1,9 +1,10 @@
 @* What the selected zone is dragged by, besides itself and its corner: one that turns it, or those of the arrow of an axis. *@
 @if (Zone.Arc is { } arc)
 {
+	// The line from the foot leads to the handle for the size.
 	var middle = AxisArcs.HandleOf(Zone, ZonePart.ArcSize);
 	<svg class="zone-handles" viewBox="@Box" preserveAspectRatio="none" aria-hidden="true"><path d="@Foot(arc, middle)"/></svg>
-	@foreach (var (part, id, name, tip) in _Ends)
+	@foreach (var (part, id, name, tip) in arc.Gap is null ? _Ends : [.._Ends, .._InnerEnds])
 	{
 		var (x, y) = AxisArcs.HandleOf(Zone, part);
 		@Handle(part, id, name, tip, x, y * Ratio)
@@ -25,6 +26,12 @@ else if (CanTurn)
 		(ZonePart.ArcFrom, "arc-from", "End at −", "The end where the axis is low. Drag it along the arrow. (Arrow keys, with Shift in larger steps)"),
 		(ZonePart.ArcTo, "arc-to", "End at +", "The end where the axis is high. Drag it along the arrow. (Arrow keys, with Shift in larger steps)"),
 		(ZonePart.ArcSize, "arc-size", "Size and place", "Drag it outwards to make the arrow larger, or sideways to move both ends along the circle. (Arrow keys, with Shift in larger steps)"),
+	];
+
+	private static readonly (ZonePart Part, string Id, string Name, string Tip)[] _InnerEnds =
+	[
+		(ZonePart.GapFrom, "arc-gap-from", "Inner end at −", "Where the piece for − ends. Drag it along the arrow, with Shift to move the whole gap. (Arrow keys, with Shift too)"),
+		(ZonePart.GapTo, "arc-gap-to", "Inner end at +", "Where the piece for + begins. Drag it along the arrow, with Shift to move the whole gap. (Arrow keys, with Shift too)"),
 	];
 
 	[Parameter, EditorRequired] public PictureZone Zone { get; set; } = null!;
