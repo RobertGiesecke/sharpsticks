@@ -366,12 +366,12 @@ public sealed class MenusPageTests
 	{
 		await using var page = await OpenPictureAsync();
 		var address = page.Address;
-		Assert.Equal(["Go to Trigger", "Add route in Main", "/ Edit this zone"], await page.MenuAsync(Zone(1)));
+		Assert.Equal(["Go to Trigger", "Add route in Main", "/ Edit this zone", "Tilt"], await page.MenuAsync(Zone(1)));
 		// The zone was not pressed, which would go to its input.
 		Assert.Equal(address, page.Address);
 		await page.ChooseInMenuAsync("Add route in Main");
 		await AssertAsksAsync(page);
-		Assert.Equal(["Edit this zone"], await page.MenuAsync(Zone(3)));
+		Assert.Equal(["Edit this zone", "Tilt"], await page.MenuAsync(Zone(3)));
 		await page.MenuAsync(Zone(1));
 		await page.ChooseInMenuAsync("Go to Trigger");
 		Assert.True(IsOn(page, "#tab-inputs"));
@@ -381,7 +381,7 @@ public sealed class MenusPageTests
 		await page.ChooseInMenuAsync("Edit this zone");
 		Assert.True(IsOn(page, "#pic-edit"));
 		Assert.True(page.One(Zone(1)).HasClass("sel"));
-		Assert.Equal(["Go to Twist", "Add route in Main", "/ Change control… [Enter]", "Rename", "Make it an ellipse", "Make it an arrow around the grip", "Make it an arrow from side to side", "Make it an arrow forward and back", "Delete zone [Delete]"], await page.MenuAsync(Zone(2)));
+		Assert.Equal(["Go to Twist", "Add route in Main", "/ Tilt", "/ Change control… [Enter]", "Rename", "Make it an ellipse", "Make it an arrow around the grip", "Make it an arrow from side to side", "Make it an arrow forward and back", "Delete zone [Delete]"], await page.MenuAsync(Zone(2)));
 		Assert.True(page.One(Zone(2)).HasClass("sel"));
 		await page.ChooseInMenuAsync("Make it an ellipse");
 		Assert.Contains("Make it a rectangle", await page.MenuAsync(Zone(2)));
