@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using System.Net;
 using System.Text.Json;
+using System.Xml;
 using SharpSticks.Profiles;
 
 namespace SharpSticks.App;
@@ -19,6 +20,10 @@ internal sealed class NuGetFeed(HttpMessageHandler? handler = null) : IPackageFe
 	private const string VersionsService = "PackageBaseAddress";
 	private const int MaxFound = 30;
 	private const int MaxVersions = 50;
+
+	/// <summary>Of a single package. Its releases must not be lost behind many previews.</summary>
+	private const int MaxVersionsOfOne = 1000;
+
 	private const int MaxText = 300;
 
 	private readonly Lock _Gate = new();
@@ -36,7 +41,46 @@ internal sealed class NuGetFeed(HttpMessageHandler? handler = null) : IPackageFe
 		: (await AskAsync($"packageid:{id}", 1, cancellation).ConfigureAwait(false)).Select(static found => found.Package)
 			.FirstOrDefault(package => string.Equals(package.Id, id, StringComparison.OrdinalIgnoreCase));
 
-	// Unlike the search, this also knows previews.
+	// The search, because the list that a build uses also has the versions that their maker has withdrawn.
+	public async Task<FoundPackage?> LookAsync(string id, CancellationToken cancellation)
+	{
+		if (!PackageVersion.IsId(id))
+		{
+			return null;
+		}
+
+		var found = (await AskAsync($"packageid:{id}", 1, cancellation, withPreviews: true).ConfigureAwait(false)).Select(static found => found.Package)
+			.FirstOrDefault(package => string.Equals(package.Id, id, StringComparison.OrdinalIgnoreCase));
+		ImmutableArray<string> versions = [..found?.Versions.Where(static version => PackageVersion.NumberOf(version) is null) ?? []];
+		return found is null || versions.IsEmpty ? null : found with { Versions = versions };
+	}
+
+	public async Task<PackageAbout?> AboutAsync(string id, string version, CancellationToken cancellation)
+	{
+		if (!PackageVersion.IsId(id) || !PackageVersion.IsVersion(version))
+		{
+			return null;
+		}
+
+		try
+		{
+			var service = _Versions ??= await FindServiceAsync(VersionsService, cancellation).ConfigureAwait(false);
+			var name = id.ToLowerInvariant();
+			using var description = new MemoryStream(await GetBytesAsync($"{service.TrimEnd('/')}/{name}/{PackageVersion.Release(version).ToLowerInvariant()}/{name}.nuspec", cancellation).ConfigureAwait(false));
+			return PackageDescription.Read(description).About;
+		}
+		catch (Exception exception) when (exception is XmlException or HttpRequestException { StatusCode: HttpStatusCode.NotFound } && _Versions is not null)
+		{
+			return null;
+		}
+		catch (Exception exception) when (IsUnavailable(exception, cancellation))
+		{
+			_Versions = null;
+			throw Unavailable(exception);
+		}
+	}
+
+	// Unlike the search for extensions, this also knows previews.
 	public async Task<bool> HasVersionAsync(string id, string version, CancellationToken cancellation)
 	{
 		if (!PackageVersion.IsId(id))
@@ -74,16 +118,16 @@ internal sealed class NuGetFeed(HttpMessageHandler? handler = null) : IPackageFe
 	/// <summary>Without what the search would take for one of its commands, such as "owner:".</summary>
 	private static string Plain(string text) => string.Join(' ', text.Replace(':', ' ').Replace('"', ' ').Split(' ', StringSplitOptions.RemoveEmptyEntries));
 
-	private async Task<List<(FoundPackage Package, bool HasTag)>> AskAsync(string query, int take, CancellationToken cancellation)
+	private async Task<List<(FoundPackage Package, bool HasTag)>> AskAsync(string query, int take, CancellationToken cancellation, bool withPreviews = false)
 	{
 		try
 		{
 			var search = _Search ??= await FindServiceAsync(SearchService, cancellation).ConfigureAwait(false);
-			using var answer = await GetAsync($"{search}?q={Uri.EscapeDataString(query)}&take={take}&prerelease=false&semVerLevel=2.0.0", cancellation).ConfigureAwait(false);
+			using var answer = await GetAsync($"{search}?q={Uri.EscapeDataString(query)}&take={take}&prerelease={(withPreviews ? "true" : "false")}&semVerLevel=2.0.0", cancellation).ConfigureAwait(false);
 			var found = new List<(FoundPackage, bool)>();
 			foreach (var item in answer.RootElement.GetProperty("data").EnumerateArray())
 			{
-				if (Read(item) is { } package)
+				if (Read(item, withPreviews ? MaxVersionsOfOne : MaxVersions) is { } package)
 				{
 					found.Add((package, Texts(item, "tags").Contains(Tag, StringComparer.OrdinalIgnoreCase)));
 				}
@@ -115,11 +159,13 @@ internal sealed class NuGetFeed(HttpMessageHandler? handler = null) : IPackageFe
 		throw new KeyNotFoundException($"It has no {service}.");
 	}
 
-	private async Task<JsonDocument> GetAsync(string address, CancellationToken cancellation)
+	private async Task<JsonDocument> GetAsync(string address, CancellationToken cancellation) => JsonDocument.Parse(await GetBytesAsync(address, cancellation).ConfigureAwait(false));
+
+	private async Task<byte[]> GetBytesAsync(string address, CancellationToken cancellation)
 	{
 		using var response = await Client().GetAsync(new Uri(address), cancellation).ConfigureAwait(false);
 		response.EnsureSuccessStatusCode();
-		return JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync(cancellation).ConfigureAwait(false));
+		return await response.Content.ReadAsByteArrayAsync(cancellation).ConfigureAwait(false);
 	}
 
 	private HttpClient Client()
@@ -139,7 +185,7 @@ internal sealed class NuGetFeed(HttpMessageHandler? handler = null) : IPackageFe
 		}
 	}
 
-	private static FoundPackage? Read(JsonElement item)
+	private static FoundPackage? Read(JsonElement item, int maxVersions)
 	{
 		if (Text(item, "id") is not { } id || !PackageVersion.IsId(id) || Text(item, "version") is not { } newest)
 		{
@@ -152,7 +198,7 @@ internal sealed class NuGetFeed(HttpMessageHandler? handler = null) : IPackageFe
 		ImmutableArray<string> known =
 		[
 			..versions.Append(newest).Select(static version => version.Split('+')[0]).Where(PackageVersion.IsVersion)
-				.Distinct(StringComparer.OrdinalIgnoreCase).OrderDescending(PackageVersion.Comparer).Take(MaxVersions),
+				.Distinct(StringComparer.OrdinalIgnoreCase).OrderDescending(PackageVersion.Comparer).Take(maxVersions),
 		];
 		return known.IsEmpty ? null : new()
 		{
@@ -183,6 +229,33 @@ internal static class PackageText
 	{
 		var plain = string.Join(' ', string.Concat(text.Select(static c => char.IsControl(c) || char.IsSeparator(c) ? ' ' : c)
 			.Where(static c => char.GetUnicodeCategory(c) != System.Globalization.UnicodeCategory.Format)).Split(' ', StringSplitOptions.RemoveEmptyEntries));
-		return plain.Length <= length ? plain : plain[..(length - 1)].TrimEnd() + "…";
+		return Cut(plain, length);
+	}
+
+	/// <summary>The same with its lines, of which no two empty ones follow each other.</summary>
+	public static string Lines(string text, int length)
+	{
+		List<string> lines = [];
+		foreach (var line in text.ReplaceLineEndings("\n").Split('\n').Select(line => Short(line, length)))
+		{
+			if (line.Length > 0 || lines is [.., { Length: > 0 }])
+			{
+				lines.Add(line);
+			}
+		}
+
+		return Cut(string.Join('\n', lines).TrimEnd(), length);
+	}
+
+	private static string Cut(string text, int length)
+	{
+		if (text.Length <= length)
+		{
+			return text;
+		}
+
+		// Not in the middle of a character.
+		var end = char.IsHighSurrogate(text[length - 2]) ? length - 2 : length - 1;
+		return text[..end].TrimEnd() + "…";
 	}
 }

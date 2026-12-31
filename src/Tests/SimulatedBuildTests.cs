@@ -36,7 +36,7 @@ public sealed class SimulatedBuildTests : IDisposable
 		_Builds = new(KindsFile, code) { BuildTime = TimeSpan.FromMilliseconds(50) };
 		var store = new ProfileStore(new(Path.Combine(_Home, "profiles")), static () => null) { GlobalsOf = _Builds.GlobalsOf };
 		store.Create("Test", Json(routes ?? AxisRoute()));
-		var session = new EditorSession(store, "secret", null) { Services = new() { Custom = _Builds.Code, Builds = _Builds, Feed = _Builds }, Answer = _Answers.Add, Parts = new PartText() };
+		var session = new EditorSession(store, "secret", null) { Services = new() { Custom = _Builds.Code, Builds = _Builds, Feed = _Builds, News = new(_Builds) }, Answer = _Answers.Add, Parts = new PartText() };
 		session.Handle(EditorHello.Text);
 		return session;
 	}
@@ -215,12 +215,17 @@ public sealed class SimulatedBuildTests : IDisposable
 		Assert.Equal(("nuget", "acme"), (asked.GetProperty("origin").GetString(), asked.GetProperty("by").GetString()));
 
 		// Looking changes nothing.
-		var look = Done(session, "extensions.search", $""" "package": "{Curves}", "version": "1.0.0" """).GetProperty("found")[0];
-		Assert.Equal("2.0.0", look.GetProperty("newer").GetString());
-		Assert.False(Done(session, "extensions.search", $""" "package": "{Curves}", "version": "2.0.0" """).GetProperty("found")[0].TryGetProperty("newer", out _));
+		var look = Done(session, "extensions.look", $""" "package": "{Curves}" """);
+		Assert.Equal(("2.0.0", true), (look.GetProperty("newer").GetString(), look.GetProperty("isThere").GetBoolean()));
 		Assert.Contains("pinned 1.0.0", Rows(session));
 
-		Assert.Equal("2.0.0", Done(session, "extensions.update", $""" "package": "{Curves}" """).GetProperty("version").GetString());
+		// Only what the user has read about.
+		Assert.Equal("package.version", Ask(session, "extensions.update", $""" "package": "{Curves}", "version": "1.5.0", "origin": "nuget" """).GetProperty("code").GetString());
+		Assert.Equal("package.version", Ask(session, "extensions.update", $""" "package": "{Curves}", "version": "2.0.0", "origin": "file" """).GetProperty("code").GetString());
+		Assert.Equal("2.0.0", Done(session, "extensions.update", $""" "package": "{Curves}", "version": "2.0.0", "origin": "nuget" """).GetProperty("version").GetString());
+		// That was the question before its code runs too.
+		Assert.Empty(Ask(session, "kinds.get").GetProperty("packagesToAgree").EnumerateArray());
+		Assert.Equal(JsonValueKind.Null, Done(session, "extensions.look", $""" "package": "{Curves}" """).GetProperty("newer").ValueKind);
 		Assert.Contains("pinned 2.0.0", Rows(session));
 		Done(session, "extensions.pin", $""" "package": "{Curves}", "version": "1.0.0" """);
 		Assert.Contains("pinned 1.0.0", Rows(session));

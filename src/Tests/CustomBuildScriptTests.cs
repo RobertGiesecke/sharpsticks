@@ -104,7 +104,7 @@ public sealed class CustomBuildScriptTests : CustomBuildTestBase
 		var path = NewScript();
 		await PackedScript(path);
 		using var changed = new SemaphoreSlim(0);
-		Packages.ScriptsChanged += () => changed.Release();
+		Packages.PackageFilesChanged += () => changed.Release();
 		var follower = new object();
 		_Builds.Follow(follower, With());
 

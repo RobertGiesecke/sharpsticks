@@ -90,6 +90,7 @@ public sealed class CustomCode(HostConnection host, Workspace work, Func<Task> f
 
 			work.SetCustom(state);
 			SayReplaced(state);
+			TellUpdated(state);
 
 			// Other code can refuse other values.
 			_Checked = null;
@@ -163,7 +164,52 @@ public sealed class CustomCode(HostConnection host, Workspace work, Func<Task> f
 		_Loads++;
 		work.SetCustom(state with { Kinds = state.Status == CustomBuildStatus.None ? CustomKinds.Empty : work.Kinds });
 		SayReplaced(state);
+		TellUpdated(state);
 		_ = Extensions.LoadAsync();
+	}
+
+	// ---- Updates --------------------------------------------------------------------------------
+
+	/// <summary>The update that is being built.</summary>
+	private ExtensionUpdated? _Updating;
+
+	/// <summary>An extension has gone over to another version, and that is built now, or can't be.</summary>
+	public event Action<ExtensionUpdated>? Updated;
+
+	/// <summary>Goes over to the version that the user has just allowed. <see cref="Updated"/> says how it went.</summary>
+	public async Task UpdateAsync(Extension row, ExtensionUpdate update)
+	{
+		_Updating = null;
+		if (!await Extensions.UpdateAsync(row, update))
+		{
+			return;
+		}
+
+		// What the page has now can still be about the version before.
+		await LoadAsync();
+		_Updating = new(row, update.Version, IsBuilt: false);
+		if (work.Custom is { } state)
+		{
+			TellUpdated(state);
+		}
+	}
+
+	private void TellUpdated(CustomBuildState state)
+	{
+		if (_Updating is not { } updating)
+		{
+			return;
+		}
+
+		var isBuilt = state is { Status: CustomBuildStatus.Ok, Loaded: { } loaded }
+		              && loaded.Packages.Any(package => ProfileIds.Comparer.Equals(package.Id, updating.Before.Id) && ProfileIds.Comparer.Equals(package.Version, updating.Version));
+		if (!isBuilt && state is not ({ Status: CustomBuildStatus.Failed } or { Newer: CustomBuildStatus.Failed }))
+		{
+			return;
+		}
+
+		_Updating = null;
+		Updated?.Invoke(updating with { IsBuilt = isBuilt });
 	}
 
 	/// <summary>Uses the newest build of the code from now on, here and in all other editors with it.</summary>
@@ -639,7 +685,7 @@ public sealed class CustomCode(HostConnection host, Workspace work, Func<Task> f
 				{
 					var isOnline = origin == "nuget";
 					_Origins[(Text(package, "id")!, Text(package, "version")!)] = Text(package, "by") is { Length: > 0 } by
-						? isOnline ? $"From nuget.org, by {by}." : $"A file on this PC. It says that {by} made it."
+						? isOnline ? $"From nuget.org, by {by}." : $"A file on this PC, made by {by}."
 						: isOnline ? "From nuget.org." : "A file on this PC. It doesn’t say who made it.";
 				}
 			}
@@ -692,6 +738,7 @@ public sealed class CustomCode(HostConnection host, Workspace work, Func<Task> f
 				Id = version.GetProperty("id").GetString()!,
 				BuiltAt = version.GetProperty("builtAt").GetDateTimeOffset(),
 				LoadedAt = version.TryGetProperty("loadedAt", out var loadedAt) ? loadedAt.GetDateTimeOffset() : null,
+				Packages = ReadPackages(version, "packages"),
 			}
 			: null;
 
@@ -717,7 +764,12 @@ public sealed class CustomCode(HostConnection host, Workspace work, Func<Task> f
 	private static bool IsClosed(Exception exception) => exception is WebSocketException or OperationCanceledException or ObjectDisposedException;
 }
 
-/// <summary>A modifier that the host keeps for the page.</summary>
+/// <summary>An extension that the user has updated.</summary>
+/// <param name="Before">As it was before.</param>
+/// <param name="Version">The version that it has gone over to.</param>
+/// <param name="IsBuilt">Its code is in use here. Otherwise it can't be built.</param>
+public sealed record ExtensionUpdated(Extension Before, string Version, bool IsBuilt);
+
 /// <summary>What a step of a macro did in one frame.</summary>
 /// <param name="IsRunning">It wants another frame.</param>
 /// <param name="WaitMs">How long the macro still waits because of it.</param>

@@ -48,6 +48,15 @@ public sealed class EditorSettingsTests : IDisposable
 	}
 
 	[Fact]
+	public void LookingForNewerExtensions_CanBeTurnedOff()
+	{
+		Assert.True(Ask("settings.get")["newer"]!.GetValue<bool>());
+		Assert.False(Ask("settings.newer", "on", false)["newer"]!.GetValue<bool>());
+		Assert.False(_Store.Settings.Current.LooksForNewer);
+		Assert.Equal("request.invalid", Ask("settings.newer", "on", "maybe")["code"]!.GetValue<string>());
+	}
+
+	[Fact]
 	public void HowManyVersionsStay_IsChangedOneByOne()
 	{
 		var before = Ask("settings.get");
@@ -209,7 +218,7 @@ public sealed class EditorSettingsTests : IDisposable
 			"key.get" => """{ "newAtStart": false }""",
 			"key.new" => """{ "newAtStart": false, "key": "new" }""",
 			"key.atStart" => """{ "newAtStart": true }""",
-			_ => """{ "applied": 1, "automatic": 2, "ownFolder": "own", "sound": true, "codeCommand": "", "codeProgram": { "id": "own", "name": "", "path": "" }, "codePrograms": [ { "id": "rider", "name": "Rider", "path": "r" } ], "folders": [ { "path": "a", "packages": 3 }, { "path": "b" } ] }""",
+			_ => """{ "applied": 1, "automatic": 2, "ownFolder": "own", "sound": true, "newer": true, "codeCommand": "", "codeProgram": { "id": "own", "name": "", "path": "" }, "codePrograms": [ { "id": "rider", "name": "Rider", "path": "r" } ], "folders": [ { "path": "a", "packages": 3 }, { "path": "b" } ] }""",
 		}).RootElement));
 		await settings.NeedProgramsAsync();
 		await settings.LoadAsync();

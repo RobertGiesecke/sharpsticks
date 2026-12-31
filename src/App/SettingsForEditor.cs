@@ -15,7 +15,7 @@ internal sealed class SettingsForEditor(HostSettingsFile settings, string ownFol
 		var current = settings.Current;
 		return new()
 		{
-			KeptApplied = current.KeptApplied, KeptAutomatic = current.KeptAutomatic, OwnFolder = ownFolder, PlaysSound = current.PlaysSound, StartsAtLogin = login?.IsEnabled, CodeCommand = current.CodeCommand,
+			KeptApplied = current.KeptApplied, KeptAutomatic = current.KeptAutomatic, OwnFolder = ownFolder, PlaysSound = current.PlaysSound, LooksForNewer = current.LooksForNewer, StartsAtLogin = login?.IsEnabled, CodeCommand = current.CodeCommand,
 			CodeProgram = current.CodeProgram is { } chosen ? new(chosen.Id, chosen.Name, chosen.Path) : null,
 			CodePrograms = [..search.All(current).Where(static program => program.Id is not (CodePrograms.Files or CodePrograms.Own))
 				// Not the chosen one first: the list must not move under the pointer.
@@ -29,6 +29,8 @@ internal sealed class SettingsForEditor(HostSettingsFile settings, string ownFol
 		Change(current => current with { KeptApplied = applied ?? current.KeptApplied, KeptAutomatic = automatic ?? current.KeptAutomatic });
 
 	public void PlaySound(bool isOn) => Change(current => current with { PlaysSound = isOn });
+
+	public void LookForNewer(bool isOn) => Change(current => current with { LooksForNewer = isOn });
 
 	public void StartAtLogin(bool isOn)
 	{

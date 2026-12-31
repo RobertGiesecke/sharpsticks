@@ -861,6 +861,7 @@ internal sealed partial class CustomBuilds(
 		}
 
 		WatchScripts();
+		WatchPackages();
 	}
 
 	/// <summary>
@@ -943,6 +944,7 @@ internal sealed partial class CustomBuilds(
 
 		Array.ForEach(broken, static watcher => watcher?.Dispose());
 		WatchScripts();
+		WatchPackages();
 		Notify();
 	}
 

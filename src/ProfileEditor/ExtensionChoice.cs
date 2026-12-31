@@ -17,6 +17,9 @@ public sealed record ExtensionChoice(string Value, string Text, string? Action)
 	/// <param name="build">The newest version. Null if there is none.</param>
 	public static string NewestText(string? build) => build is null ? "Newest, nothing built yet" : $"Newest, now {build}";
 
+	/// <summary>It is only named, so that nobody looks for it.</summary>
+	public bool IsDisabled { get; init; }
+
 	/// <summary>The search has it also if there are too many versions to have them all.</summary>
 	public bool IsAlwaysNamed { get; init; }
 
@@ -60,6 +63,12 @@ public sealed record ExtensionChoice(string Value, string Text, string? Action)
 		void Add(string version, string? time)
 		{
 			var isUsed = Is(version, row.Version);
+			if (!isUsed && row.TooNew.Contains(version, ProfileIds.Comparer))
+			{
+				choices.Add(new(version, $"{version}, needs a newer SharpSticks", null) { IsDisabled = true });
+				return;
+			}
+
 			// As the row has it, because the list finds the chosen line by it.
 			choices.Add(new(isUsed ? row.Version! : version, $"{version}{(version == newest ? ", newest" : null)}{(time is null ? null : $", {time}")}", isUsed ? "Pin this extension to its version" : $"Pin this extension to {version}") { IsAlwaysNamed = isUsed });
 		}

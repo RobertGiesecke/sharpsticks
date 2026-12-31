@@ -6,7 +6,11 @@ namespace SharpSticks.ProfileEditor;
 /// <summary>The questions before an extension is created or added. The id always comes first.</summary>
 public static class ExtensionPages
 {
-	private const string WhatItMay = "The code of an extension can do everything you can do on this PC, and already runs while it is built.";
+	private const string WhatItMay = $"The code of an extension {WhatCodeMay}";
+	private const string WhatCodeMay = "can do everything you can do on this PC, and already runs while it is built.";
+
+	/// <summary>After a sentence that names the extension.</summary>
+	private const string WhatThisMay = $"Its code {WhatCodeMay} SharpSticks hasn’t checked it.";
 
 	private const string NuGet = "nuget.org";
 
@@ -63,9 +67,48 @@ public static class ExtensionPages
 		Choose = () => Scope(work, package.Id, isGlobal => AddAndShowAsync(work, package.Id, work.Code!.Extensions.AddAsync(package.Id, isGlobal)), WhereFrom(package)),
 	};
 
-	private static string? WhereFrom(Extension package) => package.HasSource ? null
-		: package.By is { Length: > 0 } by ? $"{package.Id} {package.Newest} is a file on this PC. It says that {by} made it."
-		: $"{package.Id} {package.Newest} is a file on this PC. It doesn’t say who made it.";
+	/// <summary>
+	/// The one question before an extension goes over to a newer version. It is also the one before the code of that version runs, so
+	/// it says all that there is to know about it.
+	/// </summary>
+	public static PickerPage Update(Workspace work, Extension row, ExtensionUpdate update)
+	{
+		var isOfOthers = row.IsRemote == update.IsRemote && row.By is { Length: > 0 } before && update.By.Length > 0 && !string.Equals(before, update.By, StringComparison.OrdinalIgnoreCase);
+		var other = row.IsRemote != update.IsRemote ? $"{row.Version}, which is in use, is {(row.IsRemote ? "from nuget.org" : "a file on this PC")}. "
+			: isOfOthers ? $"{row.Version}, which is in use, is by somebody else: {row.By}. "
+			: null;
+		var maker = update.IsRemote ? $"{update.Version} is from {(update.By.Length > 0 ? $"{update.By} on nuget.org" : "nuget.org")}." : FileText(update.Version, update.By);
+		return new()
+		{
+			Title = $"Update {row.Id} from {row.Version} to {update.Version}{(row.IsGlobal ? " for all profiles" : null)}?",
+			IsFixed = true,
+			// Who only presses Enter has not read that it is from somewhere else now.
+			StartsOnCancel = other is not null,
+			// "Its code" is about the new one, so that comes last.
+			Note = $"{other}{maker} {WhatThisMay}",
+			Items =
+			[
+				new()
+				{
+					Text = "Update",
+					Choose = () =>
+					{
+						// The list says how it went.
+						_ = work.Code!.UpdateAsync(row, update);
+						return null;
+					},
+				},
+				PickerItem.Cancel,
+			],
+		};
+	}
+
+	private static string? WhereFrom(Extension package) => package.HasSource ? null : FileText($"{package.Id} {package.Newest}", package.By);
+
+	/// <param name="what">The package or its version.</param>
+	/// <param name="by">Who has made it, as the package says. Null or empty if it doesn't.</param>
+	internal static string FileText(string what, string? by) =>
+		by is { Length: > 0 } ? $"{what} is a file on this PC, made by {by}." : $"{what} is a file on this PC. It doesn’t say who made it.";
 
 	private static async Task<PickerFound> SearchAsync(Workspace work, Func<ExtensionList, Task<ImmutableArray<FoundExtension>>> search, string nothing)
 	{
@@ -106,7 +149,7 @@ public static class ExtensionPages
 		}
 
 		return Scope(work, package.Id, isGlobal => AddAndShowAsync(work, package.Id, list.AddAsync(package.Id, isGlobal, package.Versions[0])),
-			$"{package.Id} {package.Versions[0]} is from {(package.By.Length > 0 ? $"{package.By} on nuget.org" : "nuget.org")}. Only add it if you trust them. SharpSticks hasn’t checked it.");
+			$"{package.Id} {package.Versions[0]} is from {(package.By.Length > 0 ? $"{package.By} on nuget.org" : "nuget.org")}. Only add it if you trust them.");
 	}
 
 	private static bool IsPath(string typed) => typed.AsSpan().ContainsAny('\\', '/', ':');
@@ -248,7 +291,7 @@ public static class ExtensionPages
 		// One that was packed before keeps its id.
 		var known = list.Rows.OrEmpty().Concat(list.Others).FirstOrDefault(row => string.Equals(row.Script?.Path, path, StringComparison.OrdinalIgnoreCase));
 		return Id(list, known?.Id ?? ExtensionScript.IdOf(name), $"Package id for {name}", "Use", "The script stays where it is. After you change it, you can pack it again here.",
-			id => Scope(work, id, isGlobal => AddAndShowAsync(work, id, list.PackScriptAsync(id, path, isGlobal)), $"{name} is packed now, and that runs its code."), path);
+			id => Scope(work, id, isGlobal => AddAndShowAsync(work, id, list.PackScriptAsync(id, path, isGlobal)), $"{name} is packed now, and that runs its code.", isOwn: true), path);
 	}
 
 	private static async Task<bool> AddFileAsync(Workspace work, ChosenPackage file, bool isGlobal)
@@ -303,19 +346,20 @@ public static class ExtensionPages
 		Create = typed => typed.Length == 0 ? [] : [new() { Text = $"{verb} {typed}", IsNew = true, Choose = () => done(typed) }],
 	};
 
-	private static PickerPage Scope(Workspace work, string id, Func<bool, Task<bool>> done, string? from = null) => AskScope(work, id, isGlobal =>
+	private static PickerPage Scope(Workspace work, string id, Func<bool, Task<bool>> done, string? from = null, bool isOwn = false) => AskScope(work, id, isGlobal =>
 	{
 		// The list says how it went.
 		_ = done(isGlobal);
 		return null;
-	}, from);
+	}, from, isOwn);
 
 	/// <param name="from">Where it comes from, and who has made it.</param>
-	private static PickerPage AskScope(Workspace work, string id, Func<bool, PickerPage?> done, string? from = null) => new()
+	/// <param name="isOwn">It is made of a script on this PC, so nobody else could have checked it.</param>
+	private static PickerPage AskScope(Workspace work, string id, Func<bool, PickerPage?> done, string? from = null, bool isOwn = false) => new()
 	{
 		Title = $"Which profiles can use {id}?",
 		IsFixed = true,
-		Note = from is null ? WhatItMay : $"{from} {WhatItMay}",
+		Note = from is null ? WhatItMay : $"{from} {(isOwn ? WhatItMay : WhatThisMay)}",
 		Items =
 		[
 			new() { Text = $"Only {work.Document.Name}", Choose = () => done(false) },

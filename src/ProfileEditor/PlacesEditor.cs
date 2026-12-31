@@ -1051,7 +1051,7 @@ public partial class Editor
 		}
 
 		yield return Do("Settings: versions to keep", "how many stay on each branch", () => ShowSettingsAt("settings-versions"));
-		yield return Do("Settings: folders with packages", "for extensions on this PC", () => ShowSettingsAt("settings-folders"));
+		yield return Do("Settings: folders with packages", "for extensions on this PC, and whether to look for newer ones on nuget.org", () => ShowSettingsAt("settings-folders"));
 		if (_App.Settings.NewKeyAtStart is not null)
 		{
 			yield return Do("Settings: address of the editor", "the key in it, for bookmarks and the installed editor", () => ShowSettingsAt("settings-address"));

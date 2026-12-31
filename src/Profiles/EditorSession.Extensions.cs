@@ -41,8 +41,10 @@ public sealed partial class EditorSession
 			"extensions.pack" => PackExtension(packages, root, id),
 			"extensions.takeScript" => TakeScriptAgain(custom, root, id),
 			"extensions.migrate" => MigrateExtension(custom, builds, packages, root, id),
-			"extensions.search" => SearchExtensions(packages, root, id),
-			"extensions.update" => UpdateExtension(packages, root, id),
+			"extensions.search" => SearchExtensions(root, id),
+			"extensions.look" => LookForNewer(custom, packages, root, id),
+			"extensions.update" => UpdateExtension(custom, builds, packages, root, id),
+			"extensions.tell" => TellNewer(root, id),
 			_ => null,
 		};
 	}
@@ -54,14 +56,11 @@ public sealed partial class EditorSession
 
 	private IPackageFeed Feed() => Services.Feed ?? throw Refused("feed.unavailable", "Extensions on nuget.org can’t be searched from here.");
 
-	/// <summary>
-	/// With <c>text</c>, the extensions on nuget.org that fit. With <c>package</c>, only that one, and with its
-	/// <c>version</c> also the <c>newer</c> one, if there is one.
-	/// </summary>
-	private string SearchExtensions(IExtensionPackages packages, JsonElement root, long? id)
+	/// <summary>With <c>text</c>, the extensions on nuget.org that fit. With <c>package</c>, only that one.</summary>
+	private string SearchExtensions(JsonElement root, long? id)
 	{
 		var feed = Feed();
-		var (packageId, text, version) = (Text(root, "package"), Text(root, "text") ?? string.Empty, Text(root, "version"));
+		var (packageId, text) = (Text(root, "package"), Text(root, "text") ?? string.Empty);
 		return Later(id, async cancellation =>
 		{
 			var found = packageId is null ? await feed.SearchAsync(text, cancellation).ConfigureAwait(false)
@@ -89,11 +88,6 @@ public sealed partial class EditorSession
 					}
 
 					json.WriteEndArray();
-					if (version is not null && packages.IsNewer(package.Versions[0], version))
-					{
-						json.WriteString("newer", package.Versions[0]);
-					}
-
 					json.WriteEndObject();
 				}
 
@@ -102,20 +96,6 @@ public sealed partial class EditorSession
 		});
 	}
 
-	/// <summary>Goes over to the newest release on nuget.org. Never to an older one than now.</summary>
-	private string UpdateExtension(IExtensionPackages packages, JsonElement root, long? id)
-	{
-		var feed = Feed();
-		var (package, profileId, branch, isOwn) = Listed(packages, root);
-		return Later(id, async cancellation =>
-		{
-			var found = await feed.FindAsync(package.Id, cancellation).ConfigureAwait(false) ?? throw Refused("package.missing", $"There is no {package.Id} on nuget.org.");
-			_Found[found.Id] = found;
-			return packages.IsNewer(found.Versions[0], package.Version)
-				? Changed(package with { Version = found.Versions[0], Follow = false }, isOwn, profileId, branch, id)
-				: ReplyVersion(id, package);
-		});
-	}
 
 	// ---- The profile's document -----------------------------------------------------------------
 
@@ -346,6 +326,12 @@ public sealed partial class EditorSession
 		var local = packages.Local();
 		var solutions = custom.Solutions();
 		var json = ProfileJson.Write(profile.Document);
+		// Only about what is known to be from there. The answers come later, and then the page asks for this list again.
+		Services.News?.LookSoon(
+		[
+			..entries.Select(static entry => entry.Package).Where(package => !package.Follow && SolutionOf(custom, package.Id) is null && packages.ScriptOf(package.Id) is null
+				&& packages.IsFromFeed(package.Id, package.Version)).Select(static package => package.Id),
+		]);
 		return Reply(id, reply =>
 		{
 			reply.WriteString("profile", profileId);
@@ -354,9 +340,12 @@ public sealed partial class EditorSession
 			{
 				var solution = SolutionOf(custom, package.Id);
 				var source = solution is null ? null : packages.Source(package.Id);
-				var versions = local.Where(known => package.Is(known.Id)).ToArray();
+				var versions = VersionsOf(local, package.Id);
 				var types = TypesOf(state.Kinds, package.Id);
 				var loaded = state.Loaded?.Packages.FirstOrDefault(other => other.Is(package.Id))?.Version ?? package.Version;
+				var origin = solution is not null ? "source" : OriginOf(packages, versions, package.Id, loaded);
+				var online = origin == FromFeed ? Services.News?.Of(package.Id)?.Package ?? _Found.GetValueOrDefault(package.Id) : null;
+				var isRestored = isGlobal && profile.Document.Packages.OrEmpty().Any(other => other.Global && other.Is(package.Id));
 				var isBuilt = package.Follow && source is not null;
 				// It came with a profile from another PC, for example.
 				ImmutableArray<CustomBuildError> errors = isBuilt ? source!.Errors
@@ -365,7 +354,7 @@ public sealed partial class EditorSession
 				reply.WriteString("package", solution?.Id ?? package.Id);
 				reply.WriteString("scope", isGlobal ? GlobalScope : ProfileScope);
 				reply.WriteBoolean("follow", package.Follow);
-				if (isGlobal && profile.Document.Packages.OrEmpty().Any(other => other.Global && other.Is(package.Id)))
+				if (isRestored)
 				{
 					// The version is that of a restored state, until a reload.
 					reply.WriteBoolean("restored", true);
@@ -374,9 +363,19 @@ public sealed partial class EditorSession
 				// Null before the first good build.
 				reply.WriteString("version", loaded == PackageDto.NothingBuilt ? null : loaded);
 				reply.WriteString("newest", source?.Newest ?? versions.FirstOrDefault()?.Version);
-				reply.WriteString("origin", solution is not null ? "source" : versions.Length > 0 ? "file" : "nuget");
+				reply.WriteString("origin", origin);
 				reply.WriteBoolean("debug", packages.IsDebug(package.Version));
-				reply.WriteString("by", solution is not null ? null : versions.Length > 0 ? packages.AboutOf(package.Id, loaded)?.By : _Found.GetValueOrDefault(package.Id)?.By);
+				reply.WriteString("by", origin == FromFile ? packages.AboutOf(package.Id, loaded)?.By : online?.By);
+				reply.WriteString("about", online?.About);
+				WriteNewer(reply, packages, isRestored ? null : NewerOf(custom, packages, versions, package));
+				reply.WriteStartArray("online");
+				foreach (var version in solution is null ? OnlineOf(packages, versions, package) : [])
+				{
+					reply.WriteStringValue(version);
+				}
+
+				reply.WriteEndArray();
+				WriteTooNew(reply, packages, solution is null ? versions : [], package);
 				reply.WriteString("state", state.PackagesToAgree.Any(other => other.Is(package.Id)) ? "agree"
 					: isBuilt ? Name(source!.Status ?? CustomBuildStatus.None)
 					: Name(errors.IsEmpty ? CustomBuildStatus.Ok : CustomBuildStatus.Failed));
@@ -966,7 +965,8 @@ public sealed partial class EditorSession
 
 		// One on nuget.org is fetched by the build, once the user has let it run.
 		if (version != package.Version && !packages.Local().Any(known => package.Is(known.Id) && ProfileIds.Comparer.Equals(known.Version, version))
-		    && _Found.GetValueOrDefault(package.Id)?.Versions.Contains(version, ProfileIds.Comparer) != true)
+		    && _Found.GetValueOrDefault(package.Id)?.Versions.Contains(version, ProfileIds.Comparer) != true
+		    && !OnlineOf(packages, VersionsOf(packages.Local(), package.Id), package).Contains(version, ProfileIds.Comparer))
 		{
 			throw Refused("package.missing", $"{package.Id} {version} is not on this PC.");
 		}

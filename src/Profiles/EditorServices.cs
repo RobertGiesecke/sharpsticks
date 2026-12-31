@@ -54,6 +54,9 @@ public sealed record EditorServices
 	/// <summary>Finds extensions of others. Without it, only those on this PC can be added.</summary>
 	public IPackageFeed? Feed { get; init; }
 
+	/// <summary>Knows newer versions of those that are used. Without it, only those in the folders on this PC are found.</summary>
+	public PackageNews? News { get; init; }
+
 	/// <summary>
 	/// The folder of a package that the app has itself, by id and version, for scripts that need it. Null for any other
 	/// package: nuget.org has that one.

@@ -27,7 +27,7 @@ There are no other kinds, see [What you can't write](#what-you-cant-write).
 | The app builds your classes, packs them and offers them in the editor, with a form for their settings | Works |
 | The app runs profiles that use them | Works, also with `sharpsticks run` on the command line |
 | Each applied version of a profile with your code gets its own program | Works. With the C++ build tools it is compiled ahead of time |
-| Searching nuget.org for extensions, and updating them from there | Works. The app only asks nuget.org when you search or look for an update |
+| Searching nuget.org for extensions, and updating them from there | Works. The app asks nuget.org when you search or look for an update, and at most once a day by itself for newer versions of extensions that came from there. You can turn that off in the settings. It never updates by itself |
 
 ## Quick start
 

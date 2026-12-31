@@ -137,8 +137,14 @@ public sealed partial class EditorSession
 		builds.Wrote += OnOutput;
 		if (builds.Packages is { } packages)
 		{
-			packages.ScriptsChanged += PushExtensions;
-			OnClose(() => packages.ScriptsChanged -= PushExtensions);
+			packages.PackageFilesChanged += PushExtensions;
+			OnClose(() => packages.PackageFilesChanged -= PushExtensions);
+		}
+
+		if (Services.News is { } news)
+		{
+			news.Changed += PushExtensions;
+			OnClose(() => news.Changed -= PushExtensions);
 		}
 
 		OnClose(() =>

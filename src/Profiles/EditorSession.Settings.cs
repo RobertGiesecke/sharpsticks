@@ -30,6 +30,9 @@ public sealed record EditorSettings
 	/// <summary>A sound says that two profiles want to run and one has to be chosen.</summary>
 	public bool PlaysSound { get; init; }
 
+	/// <summary>The app asks nuget.org by itself for newer versions of the extensions that are from there.</summary>
+	public bool LooksForNewer { get; init; }
+
 	/// <summary>The app starts when the user logs in. Null where the app can't say or set it, as in a run for the editor alone.</summary>
 	public bool? StartsAtLogin { get; init; }
 
@@ -58,6 +61,10 @@ public interface IEditorSettings
 
 	/// <exception cref="ProfileException">It can't be stored.</exception>
 	void PlaySound(bool isOn);
+
+	/// <param name="isOn">See <see cref="EditorSettings.LooksForNewer"/>.</param>
+	/// <exception cref="ProfileException">It can't be stored.</exception>
+	void LookForNewer(bool isOn);
 
 	/// <summary>The same as the entry in the menu of the app's icon.</summary>
 	/// <exception cref="ProfileException">The system doesn't take it, or the app has no such setting here.</exception>
@@ -109,6 +116,13 @@ public sealed partial class EditorSession
 					? isOn.GetBoolean()
 					: throw Refused("request.invalid", "This request needs on, true or false."));
 				break;
+			case "settings.newer":
+				settings.LookForNewer(root.TryGetProperty("on", out var looks) && looks.ValueKind is JsonValueKind.True or JsonValueKind.False
+					? looks.GetBoolean()
+					: throw Refused("request.invalid", "This request needs on, true or false."));
+				// Whoever asks for the list again has it look, if it is time.
+				TellExtensions();
+				break;
 			case "settings.login":
 				settings.StartAtLogin(root.TryGetProperty("on", out var atLogin) && atLogin.ValueKind is JsonValueKind.True or JsonValueKind.False
 					? atLogin.GetBoolean()
@@ -143,6 +157,7 @@ public sealed partial class EditorSession
 			json.WriteNumber("automatic", now.KeptAutomatic);
 			json.WriteString("ownFolder", now.OwnFolder);
 			json.WriteBoolean("sound", now.PlaysSound);
+			json.WriteBoolean("newer", now.LooksForNewer);
 			if (now.StartsAtLogin is { } startsAtLogin)
 			{
 				json.WriteBoolean("login", startsAtLogin);

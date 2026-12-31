@@ -443,7 +443,13 @@ else
 	</text>;
 
 	private RenderFragment TabButton(Tab tab, string tip) =>
-		@<button class="b @(IsOn(tab) ? "on" : null)" id="tab-@(tab.ToString().ToLowerInvariant())" data-action="@(IsOn(tab) ? "" : $"Show {tab}")" data-anywhere title="@tip" @onclick="() => Show(tab)">@tab</button>;
+		@<button class="b @(IsOn(tab) ? "on" : null)" id="tab-@(tab.ToString().ToLowerInvariant())" data-action="@(IsOn(tab) ? "" : $"Show {tab}")" data-anywhere title="@(tab == Tab.Profile && NewerText is { } newer ? $"{newer} {tip}" : tip)" @onclick="() => Show(tab)">
+			@(tab)
+			@if (tab == Tab.Profile && NewerText is not null)
+			{
+				<span class="tab-news" id="tab-news"></span>
+			}
+		</button>;
 
 	private bool IsOn(Tab tab) => _Tab == tab && !(tab == Tab.Inputs && ShowsStates);
 
@@ -749,11 +755,20 @@ else
 		if (_Work.Code is not { } code)
 		{
 			_Work.Code = code = new(_Host!, next, () => SaveDraftAsync(next));
+			code.Updated += updated =>
+			{
+				if (_Work == next)
+				{
+					ShowUpdated(next, updated);
+				}
+			};
 			code.Extensions.Changed += () =>
 			{
 				if (_Work == next)
 				{
 					AskForId(next);
+					_ = TellNewerAsync();
+					_Notices.DropOutdated();
 					StateHasChanged();
 				}
 			};

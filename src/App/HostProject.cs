@@ -43,6 +43,15 @@ internal sealed class HostProject(string version, params ImmutableArray<string> 
 		"ConsoleRunnerHost.cs", "HostMain.cs", "HostProxyServer.cs", "HostWire.cs", "RunnerFrames.cs", "RunnerLoop.cs", "RunnerMessage.cs", "RunnerProcess.cs", "RunnerTelemetry.cs",
 	];
 
+	/// <summary>The version of SharpSticks that the programs have.</summary>
+	public string LibraryVersion => version;
+
+	/// <summary>
+	/// Whether a package is a file in one of the folders. nuget.org isn't asked for it then: its id may be private, and somebody else
+	/// could have published another package with it.
+	/// </summary>
+	public Func<PackageDto, bool> IsHere { get; init; } = static _ => false;
+
 	/// <summary>More folders with packages. They can change while the app runs. Each has to exist.</summary>
 	public Func<IEnumerable<string>> MoreFolders { get; init; } = static () => [];
 
@@ -85,7 +94,7 @@ internal sealed class HostProject(string version, params ImmutableArray<string> 
 		("Program.cs", Program),
 		("ExtensionExport.cs", ExtensionExport),
 		(RedirectFile, Redirect),
-		(NuGetFile, NuGetConfig),
+		(NuGetFile, NuGetConfig(packages)),
 		// They keep files of the same name in the folders above out of the build.
 		("Directory.Build.props", "<Project />\n"),
 		("Directory.Build.targets", "<Project />\n"),
@@ -276,7 +285,8 @@ internal sealed class HostProject(string version, params ImmutableArray<string> 
 
 		""";
 
-	private string NuGetConfig =>
+	// The longest pattern that fits a package decides, so one with the whole id keeps it from the source with only a star.
+	private string NuGetConfig(ImmutableArray<PackageDto> packages) =>
 		$"""
 		 <?xml version="1.0" encoding="utf-8"?>
 		 <configuration>
@@ -287,7 +297,7 @@ internal sealed class HostProject(string version, params ImmutableArray<string> 
 		   </packageSources>
 		   <packageSourceMapping>
 		     <clear />
-		 {Lines(static (name, _) => $"""    <packageSource key="{name}"><package pattern="*" /></packageSource>""")}
+		 {Lines((name, _) => $"""    <packageSource key="{name}"><package pattern="*" />{string.Concat(packages.Where(IsHere).Select(static package => $"""<package pattern="{Escape(package.Id)}" />"""))}</packageSource>""")}
 		     <packageSource key="nuget.org">
 		       <package pattern="*" />
 		     </packageSource>

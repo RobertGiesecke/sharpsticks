@@ -90,6 +90,7 @@ public partial class Editor
 	{
 		_IsInFront = isInFront;
 		_ = TellFocusAsync();
+		_ = TellNewerAsync();
 	}
 
 	/// <summary>For parts of the page that aren't drawn together with the header, which has the message.</summary>

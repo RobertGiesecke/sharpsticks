@@ -97,14 +97,86 @@ internal sealed partial class CustomBuilds
 		}
 	}
 
-	// ---- Changed scripts --------------------------------------------------------------------------
+	// ---- Changed scripts and packages ---------------------------------------------------------------
 
-	public event Action? ScriptsChanged;
+	public event Action? PackageFilesChanged;
 
 	/// <summary>By path. Guarded by the gate.</summary>
 	private readonly Dictionary<string, FileSystemWatcher> _ScriptFiles = new(StringComparer.OrdinalIgnoreCase);
 
-	private Timer? _ScriptsLater;
+	/// <summary>The folders with packages, by path. Guarded by the gate.</summary>
+	private readonly Dictionary<string, FileSystemWatcher> _PackageFolders = new(StringComparer.OrdinalIgnoreCase);
+
+	private Timer? _FilesLater;
+
+	/// <summary>
+	/// Watches the folders with packages, as long as the other files are watched. A file that is being copied changes until it is
+	/// whole, so the last word comes after that. Not under the gate.
+	/// </summary>
+	private void WatchPackages()
+	{
+		string[] folders = [..files.FoundOthers.Prepend(files.Folder).Distinct(StringComparer.OrdinalIgnoreCase)];
+		List<FileSystemWatcher> gone = [];
+		lock (_Gate)
+		{
+			if (_Files is null)
+			{
+				return;
+			}
+
+			foreach (var folder in _PackageFolders.Keys.Except(folders, StringComparer.OrdinalIgnoreCase).ToArray())
+			{
+				_PackageFolders.Remove(folder, out var watcher);
+				gone.Add(watcher!);
+			}
+
+			foreach (var folder in folders.Where(folder => !_PackageFolders.ContainsKey(folder)))
+			{
+				try
+				{
+					var watcher = new FileSystemWatcher(folder, "*.nupkg") { NotifyFilter = NotifyFilters.FileName | NotifyFilters.LastWrite | NotifyFilters.Size };
+					watcher.Changed += (_, _) => TellFilesSoon();
+					watcher.Created += (_, _) => TellFilesSoon();
+					watcher.Deleted += (_, _) => TellFilesSoon();
+					watcher.Renamed += (_, _) => TellFilesSoon();
+					watcher.Error += (_, _) =>
+					{
+						// The folder is gone, or too much has happened at once. The next look watches it anew.
+						lock (_Gate)
+						{
+							if (_PackageFolders.GetValueOrDefault(folder) == watcher)
+							{
+								_PackageFolders.Remove(folder);
+							}
+						}
+
+						watcher.Dispose();
+						TellFilesSoon();
+					};
+					watcher.EnableRaisingEvents = true;
+					_PackageFolders.Add(folder, watcher);
+				}
+				catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException)
+				{
+					// It isn't there yet.
+				}
+			}
+		}
+
+		gone.ForEach(static watcher => watcher.Dispose());
+	}
+
+	private void TellFilesSoon()
+	{
+		lock (_Gate)
+		{
+			if (_Files is not null)
+			{
+				_FilesLater ??= new(_ => PackageFilesChanged?.Invoke());
+				_FilesLater.Change(_ChangeDelay, Timeout.InfiniteTimeSpan);
+			}
+		}
+	}
 
 	/// <summary>Watches the scripts that are in the record now, as long as the other files are watched. Not under the gate.</summary>
 	private void WatchScripts()
@@ -139,10 +211,10 @@ internal sealed partial class CustomBuilds
 				try
 				{
 					var watcher = new FileSystemWatcher(Path.GetDirectoryName(path)!, Path.GetFileName(path)) { NotifyFilter = NotifyFilters.FileName | NotifyFilters.LastWrite | NotifyFilters.Size };
-					watcher.Changed += (_, _) => Wait();
-					watcher.Created += (_, _) => Wait();
-					watcher.Deleted += (_, _) => Wait();
-					watcher.Renamed += (_, _) => Wait();
+					watcher.Changed += (_, _) => TellFilesSoon();
+					watcher.Created += (_, _) => TellFilesSoon();
+					watcher.Deleted += (_, _) => TellFilesSoon();
+					watcher.Renamed += (_, _) => TellFilesSoon();
 					watcher.EnableRaisingEvents = true;
 					_ScriptFiles.Add(path, watcher);
 				}
@@ -154,28 +226,17 @@ internal sealed partial class CustomBuilds
 		}
 
 		gone.ForEach(static watcher => watcher.Dispose());
-
-		void Wait()
-		{
-			lock (_Gate)
-			{
-				if (_Files is not null)
-				{
-					_ScriptsLater ??= new(_ => ScriptsChanged?.Invoke());
-					_ScriptsLater.Change(_ChangeDelay, Timeout.InfiniteTimeSpan);
-				}
-			}
-		}
 	}
 
 	/// <summary>Under the gate.</summary>
 	/// <returns>What has to be disposed of afterwards, not under the gate.</returns>
 	private IDisposable[] EndWatchingScripts()
 	{
-		_ScriptsLater?.Dispose();
-		_ScriptsLater = null;
-		IDisposable[] watchers = [.._ScriptFiles.Values];
+		_FilesLater?.Dispose();
+		_FilesLater = null;
+		IDisposable[] watchers = [.._ScriptFiles.Values, .._PackageFolders.Values];
 		_ScriptFiles.Clear();
+		_PackageFolders.Clear();
 		return watchers;
 	}
 

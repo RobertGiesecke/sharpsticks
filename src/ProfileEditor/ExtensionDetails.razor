@@ -27,17 +27,24 @@
 			<button class="b on" id="ext-reload" data-action="Reload extensions" disabled="@IsBusy" @onclick="ReloadAsync"
 			        title="@(Row.IsRestored ? "Use the current versions of the extensions again." : $"Use {Row.Newest} from now on. A running profile gets it with the next Apply.")">Reload</button>
 		}
-		@if (Row.Available is { } available)
+		@if (Row is { Available: { } available, Update: { } update })
 		{
-			<button class="b on" id="ext-update" data-action="Update this extension" disabled="@IsBusy" @onclick="() => List.UpdateAsync(Row)"
-			        title="@($"Use {available} from nuget.org from now on. You are asked before its code runs. A running profile gets it with the next Apply.")">Update to @available</button>
+			<button class="b on" id="ext-update" data-action="Update this extension…" disabled="@IsBusy" @onclick="() => OnAsk.InvokeAsync(ExtensionPages.Update(Work, Row, update))"
+			        title="@($"Use {available} from {(update.IsRemote ? "nuget.org" : "a file on this PC")} from now on. You are asked first. A running profile gets it with the next Apply.")">@(Row.IsGlobal ? "Update for all profiles to" : "Update to") @available</button>
 		}
 		else if (Row is { IsRemote: true, IsDebug: false })
 		{
 			<button class="b" id="ext-look" data-action="Look for an update of this extension" disabled="@IsBusy" @onclick="() => List.LookForUpdateAsync(Row)"
-			        title="Ask nuget.org for a newer release. Nothing changes yet.">Look for an update</button>
+			        title="Ask nuget.org for a newer version now. Nothing changes yet.">Look for an update</button>
 		}
 	</div>
+	@if (Row.Update is { Notes.Length: > 0 } newer)
+	{
+		<div class="ext-group" id="ext-news">
+			<span class="d small">What’s new in @newer.Version</span>
+			<span class="ext-notes">@newer.Notes</span>
+		</div>
+	}
 	<div class="ext-facts">
 		@if (Row.IsOther)
 		{
@@ -53,7 +60,7 @@
 				        title="@VersionTip">
 					@foreach (var choice in choices)
 					{
-						<option value="@choice.Value" @key="choice.Value" data-action="@(choices.Length <= ActionNames.MaxChoices || choice.IsAlwaysNamed ? choice.Action : null)">@choice.Text</option>
+						<option value="@choice.Value" @key="choice.Value" disabled="@choice.IsDisabled" data-action="@(choices.Length <= ActionNames.MaxChoices || choice.IsAlwaysNamed ? choice.Action : null)">@choice.Text</option>
 					}
 				</select>
 			</div>

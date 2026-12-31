@@ -469,7 +469,7 @@ public sealed class ExtensionPageTests
 		await page.UntilAsync(() => page.Has("#picker-asks"));
 		Assert.Equal("Which profiles can use New.Tools?", page.Text("#picker-asks"));
 		Assert.Equal(["Only Imported", "All profiles", "Cancel"], Lines(page));
-		Assert.Equal("This is New.Tools 1.0.0. The code of an extension can do everything you can do on this PC, and already runs while it is built.", page.Text("#picker-note"));
+		Assert.Equal("This is New.Tools 1.0.0. Its code can do everything you can do on this PC, and already runs while it is built. SharpSticks hasn’t checked it.", page.Text("#picker-note"));
 		await page.PressAsync("Enter");
 		await page.UntilAsync(() => page.Host.Stored(_Imported.Id).Packages!.Value.Any(static package => package is { Id: "New.Tools", Version: "1.0.0" }));
 	}

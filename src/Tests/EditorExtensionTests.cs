@@ -32,7 +32,7 @@ public class EditorExtensionTests
 	public void The_details_leave_out_what_a_button_says()
 	{
 		var behind = _Row with { Newest = "1.0.0-debug.8" };
-		var remote = new Extension { Id = "Acme.Curves", IsRemote = true, Version = "1.0.0", Available = "2.0.0", Status = CustomBuildStatus.Ok };
+		var remote = new Extension { Id = "Acme.Curves", IsRemote = true, Version = "1.0.0", Update = new("2.0.0", IsRemote: true), Status = CustomBuildStatus.Ok };
 		foreach (var row in (Extension[])[behind, remote])
 		{
 			Assert.NotEmpty(row.StateText);
@@ -72,7 +72,10 @@ public class EditorExtensionTests
 		Assert.Equal("nuget.org, by acme", remote.OriginDetails);
 		Assert.Equal("file, made by acme", (remote with { IsRemote = false }).OriginDetails);
 		Assert.Equal("nuget.org", (remote with { By = null }).OriginDetails);
-		Assert.Equal(("2.0.0 available", "live"), ((remote with { Available = "2.0.0" }).StateText, (remote with { Available = "2.0.0" }).StateTone));
+		var behind = remote with { Update = new("2.0.0", IsRemote: true) };
+		Assert.Equal(("2.0.0 available", "live"), (behind.StateText, behind.StateTone));
+		var tooNew = remote with { Update = behind.Update with { IsTooNew = true } };
+		Assert.Equal((null, "2.0.0 needs a newer SharpSticks"), (tooNew.Available, tooNew.StateText));
 	}
 
 	[Fact]

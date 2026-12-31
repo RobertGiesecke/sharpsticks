@@ -26,7 +26,7 @@ internal static partial class CustomCommand
 	public static CustomBuilds CreateBuilds(ICustomCode custom)
 	{
 		var packages = Packages();
-		return new(new(LibraryVersion.Current, packages.Folder, packages.DebugFolder) { MoreFolders = () => packages.FoundOthers }, CustomBuilds.DefaultCache, CustomCode.DefaultRoot, packages, custom,
+		return new(new(LibraryVersion.Current, packages.Folder, packages.DebugFolder) { MoreFolders = () => packages.FoundOthers, IsHere = package => packages.PathOf(package.Id, package.Version) is not null }, CustomBuilds.DefaultCache, CustomCode.DefaultRoot, packages, custom,
 			new ScriptProcessRunner(static () => OperatingSystem.IsWindows() ? ScriptJob.Create() : null),
 			static program => RunnerProcess.Start(program, [HostRequest.ProxyVerb], static process =>
 			{

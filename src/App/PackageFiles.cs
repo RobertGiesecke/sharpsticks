@@ -1,9 +1,9 @@
 using System.Collections.Immutable;
 using System.Globalization;
 using System.IO.Compression;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Xml;
-using System.Xml.Linq;
 using SharpSticks.Profiles;
 
 namespace SharpSticks.App;
@@ -92,6 +92,32 @@ internal sealed class PackageFiles(string folder, string nugetCache)
 
 	/// <summary>NuGet has unpacked this version once, and would use that again.</summary>
 	public bool IsCached(string id, string version) => Directory.Exists(CacheOf(id, version));
+
+	/// <summary>See <see cref="IExtensionPackages.IsFromFeed"/>. NuGet notes in its own folder where it has got a package from.</summary>
+	public bool IsFromFeed(string id, string version)
+	{
+		if (!PackageVersion.IsId(id) || !PackageVersion.IsVersion(version) || PathOf(id, version) is not null)
+		{
+			return false;
+		}
+
+		var note = Path.Combine(CacheOf(id, PackageVersion.Release(version)), ".nupkg.metadata");
+		try
+		{
+			if (!File.Exists(note))
+			{
+				return false;
+			}
+
+			using var json = JsonDocument.Parse(File.ReadAllBytes(note));
+			return json.RootElement.ValueKind == JsonValueKind.Object && json.RootElement.TryGetProperty("source", out var source) && source.ValueKind == JsonValueKind.String
+			       && Uri.TryCreate(source.GetString(), UriKind.Absolute, out var address) && address.Scheme == Uri.UriSchemeHttps && address.Host == "api.nuget.org";
+		}
+		catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException)
+		{
+			return false;
+		}
+	}
 
 	private string CacheOf(string id, string version) => Path.Combine(nugetCache, id.ToLowerInvariant(), version.ToLowerInvariant());
 
@@ -208,7 +234,7 @@ internal sealed class PackageFiles(string folder, string nugetCache)
 			: $"{shown} can’t be {done}.");
 	}
 
-	/// <summary>What the package says about itself. Null if it isn't here or can't be read.</summary>
+	/// <summary>See <see cref="IExtensionPackages.AboutOf"/>.</summary>
 	public PackageAbout? AboutOf(string id, string version)
 	{
 		if (PathOf(id, version) is not { } path)
@@ -218,11 +244,8 @@ internal sealed class PackageFiles(string folder, string nugetCache)
 
 		try
 		{
-			var values = Describe(path);
-			return new()
-			{
-				By = PackageText.Short(values?["authors"].FirstOrDefault() ?? string.Empty, 300), About = PackageText.Short(values?["description"].FirstOrDefault() ?? string.Empty, 300),
-			};
+			var (foundId, foundVersion, about) = Describe(path);
+			return string.Equals(foundId, id, StringComparison.OrdinalIgnoreCase) && foundVersion is not null && PackageVersion.Comparer.Compare(foundVersion, version) == 0 ? about : null;
 		}
 		catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidDataException or XmlException)
 		{
@@ -230,21 +253,19 @@ internal sealed class PackageFiles(string folder, string nugetCache)
 		}
 	}
 
-	private static ILookup<string, string>? Describe(string path)
+	private static (string? Id, string? Version, PackageAbout About) Describe(string path)
 	{
 		using var zip = ZipFile.OpenRead(path);
 		var description = zip.Entries.FirstOrDefault(static entry => !entry.FullName.Contains('/') && entry.Name.EndsWith(".nuspec", StringComparison.OrdinalIgnoreCase))
 		                  ?? throw new InvalidDataException("It has no description.");
 		using var stream = description.Open();
-		return XDocument.Load(stream).Root!.Elements().FirstOrDefault(static element => element.Name.LocalName == "metadata")?.Elements()
-			.ToLookup(static element => element.Name.LocalName, static element => element.Value.Trim());
+		return PackageDescription.Read(stream);
 	}
 
 	/// <summary>From the description in the package, because the file can have any name.</summary>
 	private static (string Id, string Version) ReadName(string path)
 	{
-		var values = Describe(path);
-		var (id, version) = (values?["id"].FirstOrDefault(), values?["version"].FirstOrDefault()?.Split('+')[0]);
+		var (id, version, _) = Describe(path);
 		// Both become part of a path.
 		return id is not null && version is not null && PackageVersion.IsId(id) && PackageVersion.IsVersion(version)
 			? (id, version)

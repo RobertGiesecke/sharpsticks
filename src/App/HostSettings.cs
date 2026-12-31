@@ -27,6 +27,9 @@ internal sealed record HostSettings
 	/// <summary>Whether a sound says that two profiles want to run and the user has to choose.</summary>
 	public bool PlaysSound { get; init; } = true;
 
+	/// <summary>Whether nuget.org is asked for newer versions of the extensions that are from there, see <see cref="PackageNews"/>.</summary>
+	public bool LooksForNewer { get; init; } = true;
+
 	/// <summary>How many programs with a version in them stay for each profile, see <see cref="ProgramShelf"/>.</summary>
 	public int KeptPrograms { get; init; } = 30;
 

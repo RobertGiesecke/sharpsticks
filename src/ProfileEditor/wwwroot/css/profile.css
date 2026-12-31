@@ -181,3 +181,6 @@
 .ss .conn > .custom-form { padding: 0; }
 .ss .conn-secret > .f { flex: 1; min-width: 0; }
 .ss .masked:not(:placeholder-shown) { -webkit-text-security: disc; }
+/* There is something new in the tab. */
+.ss .tab-news { display: inline-block; width: 6px; height: 6px; margin-left: 5px; border-radius: 50%; background: var(--live); vertical-align: middle; }
+.ss .ext-notes { white-space: pre-line; overflow-wrap: anywhere; max-height: 14em; overflow-y: auto; }

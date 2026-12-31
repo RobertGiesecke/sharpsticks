@@ -82,13 +82,20 @@ internal sealed partial class CustomBuilds : IExtensionPackages
 	[GeneratedRegex(@"""kind""\s*:\s*""custom""")]
 	private static partial Regex CustomKind();
 
-	public ImmutableArray<LocalPackage> Local() => files.All();
+	public ImmutableArray<LocalPackage> Local()
+	{
+		// The user can have added a folder since the last time.
+		WatchPackages();
+		return files.All();
+	}
 
 	private readonly PackageOffers _Offers = new();
 
 	public ImmutableArray<CustomSchema>? OffersOf(string id, string version) => files.PathOf(id, version) is { } path ? _Offers.Of(path, id) : null;
 
 	public PackageAbout? AboutOf(string id, string version) => files.AboutOf(id, version);
+	public bool IsFromFeed(string id, string version) => files.IsFromFeed(id, version);
+	public string Library => project.LibraryVersion;
 
 	public bool IsNewer(string version, string than) => PackageVersion.Comparer.Compare(version, than) > 0;
 	public bool IsDebug(string version) => PackageVersion.NumberOf(version) is not null;

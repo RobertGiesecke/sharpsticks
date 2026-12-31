@@ -10,9 +10,10 @@ namespace SharpSticks.App;
 /// <code>
 /// "extensions": {
 ///   "sources": [ { "package": "", "version": "1.0.0", "folder": "", "agreed": false, "old": true, "profile": "" } ],
-///   "packages": [ { "package": "", "version": "", "at": "", "agreed": true, "offers": [] } ],
-///   "online": [ { "package": "", "versions": [ "" ], "by": "", "about": "", "tagged": true } ],
+///   "packages": [ { "package": "", "version": "", "at": "", "agreed": true, "offers": [], "by": "", "about": "", "notes": "", "needs": "" } ],
+///   "online": [ { "package": "", "versions": [ "" ], "by": "", "about": "", "tagged": true, "agreed": false, "notes": "", "needs": "" } ],
 ///   "offline": false,
+///   "library": "1.0.0",
 ///   "global": [ { "package": "", "version": "", "follow": true } ],
 ///   "created": [],
 ///   "programs": [ { "id": "", "name": "" } ]
@@ -22,13 +23,19 @@ namespace SharpSticks.App;
 /// <c>"newer": "ready"</c>, all sources get another version. The types in <c>created</c> are in every source that was
 /// built here. One that is <c>old</c> has to be migrated: it belongs to all profiles, or to <c>profile</c>, and the
 /// types without a package are its own. What is <c>online</c> takes the place of nuget.org, which can't be reached
-/// while <c>offline</c> is true.
+/// while <c>offline</c> is true. Once one of those is allowed, it counts as downloaded. <c>library</c> is the version of
+/// SharpSticks that a package can need, and <c>notes</c> says what is new.
 /// </remarks>
 internal sealed partial class SimulatedBuilds : IExtensionPackages, IPackageFeed
 {
 	private ImmutableArray<(FoundPackage Package, bool HasTag)> _Online = [];
 	private bool _IsOffline;
+
+	/// <summary>By id and version, with a space in between.</summary>
 	private readonly Dictionary<string, PackageAbout> _About = new(StringComparer.OrdinalIgnoreCase);
+
+	/// <summary>By id.</summary>
+	private readonly Dictionary<string, PackageAbout> _OnlineAbout = new(StringComparer.OrdinalIgnoreCase);
 
 	private readonly SimulatedCode _Code;
 	private readonly List<Source> _Sources = [];
@@ -84,6 +91,7 @@ internal sealed partial class SimulatedBuilds : IExtensionPackages, IPackageFeed
 		_Local.Clear();
 		_Offers.Clear();
 		_About.Clear();
+		_OnlineAbout.Clear();
 		_NotAllowed.Clear();
 		_Scripts.Clear();
 		_Migrated = null;
@@ -110,9 +118,19 @@ internal sealed partial class SimulatedBuilds : IExtensionPackages, IPackageFeed
 				_NotAllowed.Add(Required(item, "package"));
 			}
 
-			_About[Required(item, "package")] = new() { By = Optional(item, "by") ?? string.Empty, About = Optional(item, "about") ?? string.Empty };
+			_About[$"{Required(item, "package")} {Required(item, "version")}"] = About(item);
 		}
 
+		foreach (var item in Items("online"))
+		{
+			_OnlineAbout[Required(item, "package")] = About(item);
+			if (Is(item, "agreed", false))
+			{
+				_Agreed.Add(Required(item, "package"));
+			}
+		}
+
+		Library = (given.ValueKind == JsonValueKind.Object ? Optional(given, "library") : null) ?? "1.0.0";
 		_IsOffline = given.ValueKind == JsonValueKind.Object && Is(given, "offline", false);
 		_Online =
 		[
@@ -146,6 +164,11 @@ internal sealed partial class SimulatedBuilds : IExtensionPackages, IPackageFeed
 			: null;
 
 		JsonElement[] Items(string name) => given.ValueKind == JsonValueKind.Object && given.TryGetProperty(name, out var items) ? [..items.EnumerateArray()] : [];
+		static PackageAbout About(JsonElement item) => new()
+		{
+			By = Optional(item, "by") ?? string.Empty, About = Optional(item, "about") ?? string.Empty, Notes = Optional(item, "notes") ?? string.Empty, Needs = Optional(item, "needs"),
+		};
+
 		static string Required(JsonElement item, string name) => item.GetProperty(name).GetString()!;
 		static string? Optional(JsonElement item, string name) => item.TryGetProperty(name, out var value) ? value.GetString() : null;
 		static bool Is(JsonElement item, string name, bool otherwise) => item.TryGetProperty(name, out var value) ? value.GetBoolean() : otherwise;
@@ -359,21 +382,51 @@ internal sealed partial class SimulatedBuilds : IExtensionPackages, IPackageFeed
 	{
 		lock (_Gate)
 		{
-			return _About.GetValueOrDefault(id);
+			return _About.GetValueOrDefault($"{id} {version}");
 		}
 	}
+
+	/// <summary>What was allowed was downloaded for the build.</summary>
+	public bool IsFromFeed(string id, string version)
+	{
+		lock (_Gate)
+		{
+			return _Agreed.Contains(id) && _OnlineAbout.ContainsKey(id) && !IsHere(new() { Id = id, Version = version });
+		}
+	}
+
+	public string Library { get; private set; } = "1.0.0";
 
 	public bool IsNewer(string version, string than) => PackageVersion.Comparer.Compare(version, than) > 0;
 	public bool IsDebug(string version) => PackageVersion.NumberOf(version) is not null;
 
 	public Task<ImmutableArray<FoundPackage>> SearchAsync(string text, CancellationToken cancellation) => OnlineAsync(online => online.HasTag
-		&& text.Split(' ', StringSplitOptions.RemoveEmptyEntries).All(word => $"{online.Package.Id} {online.Package.About}".Contains(word, StringComparison.OrdinalIgnoreCase)), cancellation);
+		&& text.Split(' ', StringSplitOptions.RemoveEmptyEntries).All(word => $"{online.Package.Id} {online.Package.About}".Contains(word, StringComparison.OrdinalIgnoreCase)), cancellation, withPreviews: false);
 
 	public async Task<FoundPackage?> FindAsync(string id, CancellationToken cancellation) =>
-		(await OnlineAsync(online => IsSame(online.Package.Id, id), cancellation).ConfigureAwait(false)).FirstOrDefault();
+		(await OnlineAsync(online => IsSame(online.Package.Id, id), cancellation, withPreviews: false).ConfigureAwait(false)).FirstOrDefault();
+
+	/// <summary>The packages that nuget.org was asked about, for tests.</summary>
+	internal System.Collections.Concurrent.ConcurrentQueue<string> Looked { get; } = new();
+
+	public async Task<FoundPackage?> LookAsync(string id, CancellationToken cancellation)
+	{
+		Looked.Enqueue(id);
+		return (await OnlineAsync(online => IsSame(online.Package.Id, id), cancellation, withPreviews: true).ConfigureAwait(false)).FirstOrDefault();
+	}
+
+	/// <summary>All versions say the same.</summary>
+	public Task<PackageAbout?> AboutAsync(string id, string version, CancellationToken cancellation)
+	{
+		lock (_Gate)
+		{
+			return Task.FromResult(_OnlineAbout.GetValueOrDefault(id));
+		}
+	}
 
 	public async Task<bool> HasVersionAsync(string id, string version, CancellationToken cancellation) =>
-		await FindAsync(id, cancellation).ConfigureAwait(false) is { } found && found.Versions.Contains(version, StringComparer.OrdinalIgnoreCase);
+		(await OnlineAsync(online => IsSame(online.Package.Id, id), cancellation, withPreviews: true).ConfigureAwait(false)).FirstOrDefault() is { } found
+		&& found.Versions.Contains(version, StringComparer.OrdinalIgnoreCase);
 
 	/// <summary>See <see cref="EditorServices.PackageFolder"/>. The folder is made up as well.</summary>
 	public string? FolderOf(string id, string version)
@@ -384,12 +437,16 @@ internal sealed partial class SimulatedBuilds : IExtensionPackages, IPackageFeed
 		}
 	}
 
-	private async Task<ImmutableArray<FoundPackage>> OnlineAsync(Func<(FoundPackage Package, bool HasTag), bool> fits, CancellationToken cancellation)
+	private async Task<ImmutableArray<FoundPackage>> OnlineAsync(Func<(FoundPackage Package, bool HasTag), bool> fits, CancellationToken cancellation, bool withPreviews)
 	{
 		await Task.Delay(_Interval, cancellation).ConfigureAwait(false);
 		lock (_Gate)
 		{
-			return _IsOffline ? throw Refused("feed.unavailable", "nuget.org doesn’t answer.") : [.._Online.Where(fits).Select(static online => online.Package)];
+			return _IsOffline ? throw Refused("feed.unavailable", "nuget.org doesn’t answer.") :
+			[
+				.._Online.Where(fits).Select(online => withPreviews ? online.Package : online.Package with { Versions = [..online.Package.Versions.Where(static version => !PackageLook.IsPreview(version))] })
+					.Where(static package => !package.Versions.IsEmpty),
+			];
 		}
 	}
 
@@ -503,7 +560,7 @@ internal sealed partial class SimulatedBuilds : IExtensionPackages, IPackageFeed
 	private readonly Dictionary<string, PackedScript> _Scripts = new(StringComparer.OrdinalIgnoreCase);
 
 	/// <summary>Nobody watches here.</summary>
-	event Action? IExtensionPackages.ScriptsChanged { add { } remove { } }
+	event Action? IExtensionPackages.PackageFilesChanged { add { } remove { } }
 
 	public PackedScript? ScriptOf(string id)
 	{

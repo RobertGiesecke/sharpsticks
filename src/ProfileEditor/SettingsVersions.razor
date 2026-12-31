@@ -41,6 +41,11 @@
 			       title="The whole path of a folder on this PC with .nupkg files. Add it with Enter." value="@_Path" @oninput="args => { _Path = (string?)args.Value ?? string.Empty; }" @onkeydown="OnKeyAsync"/>
 			<button class="b" id="settings-add-folder" data-action="" disabled="@(_Path.Trim().Length == 0)" title="Look for packages in this folder too." @onclick="AddAsync">Add folder</button>
 		</div>
+		<label class="check" title="At most once a day while the editor is open. nuget.org only gets the names of the extensions that came from there, never those of your own packages. An update is only made when you say so.">
+			<input id="settings-newer" type="checkbox" data-action="@(known.LooksForNewer ? "Don’t look for newer extensions on nuget.org" : "Look for newer extensions on nuget.org")"
+			       checked="@known.LooksForNewer" @onchange="args => Commands.Try(() => Settings.LookForNewerAsync(args.Value is true))"/>
+			Look for newer extensions on nuget.org
+		</label>
 	}
 	else
 	{

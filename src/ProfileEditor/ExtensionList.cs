@@ -15,6 +15,21 @@ public sealed record ExtensionVersion
 	public bool IsDebug { get; init; }
 }
 
+/// <summary>A newer version of a package than the one in use.</summary>
+/// <param name="Version">The version.</param>
+/// <param name="IsRemote">It is on nuget.org. Otherwise it is a file on this PC.</param>
+public sealed record ExtensionUpdate(string Version, bool IsRemote)
+{
+	/// <summary>As <see cref="Extension.By"/>. Empty if nobody says it.</summary>
+	public string By { get; init; } = string.Empty;
+
+	/// <summary>What is new in it, in several lines. Its maker has written them. Empty if there are none.</summary>
+	public string Notes { get; init; } = string.Empty;
+
+	/// <summary>It can't be used with this SharpSticks.</summary>
+	public bool IsTooNew { get; init; }
+}
+
 /// <summary>A package in the list of the profile, or in that of all profiles.</summary>
 public sealed record Extension
 {
@@ -56,10 +71,16 @@ public sealed record Extension
 	/// <summary>What it says about itself.</summary>
 	public string? About { get; init; }
 
-	/// <summary>A newer release on nuget.org, once the user has looked for one.</summary>
-	public string? Available { get; init; }
+	/// <summary>A newer version, in a folder on this PC or on nuget.org. Null if none is known.</summary>
+	public ExtensionUpdate? Update { get; init; }
 
-	/// <summary>The releases on nuget.org, once the user has looked. The newest first.</summary>
+	/// <summary>The versions that need a newer SharpSticks, as far as that is known.</summary>
+	public ImmutableArray<string> TooNew { get; init; } = [];
+
+	/// <summary>The version of <see cref="Update"/>, if the user can go over to it.</summary>
+	public string? Available => Update is { IsTooNew: false } update ? update.Version : null;
+
+	/// <summary>The versions on nuget.org, once it was asked. The newest first. With previews only if one is in use.</summary>
 	public ImmutableArray<string> Online { get; init; } = [];
 
 	/// <summary>What a release would be called. Null without its code.</summary>
@@ -106,6 +127,7 @@ public sealed record Extension
 		: Status == CustomBuildStatus.Failed ? Errors.Length == 1 ? "1 error" : $"{Errors.Length} errors"
 		: HasNewer ? $"{Newest} is built"
 		: Available is not null ? $"{Available} available"
+		: Update is { } update ? $"{update.Version} needs a newer SharpSticks"
 		: Script is { State: ScriptState.Changed } ? "script changed"
 		: string.Empty;
 
@@ -145,9 +167,6 @@ public sealed record FoundExtension
 	public string By { get; init; } = string.Empty;
 
 	public string About { get; init; } = string.Empty;
-
-	/// <summary>The version that is newer than the one in use, if that was asked.</summary>
-	public string? Newer { get; init; }
 }
 
 /// <summary>A .nupkg file that the app can find.</summary>
@@ -250,7 +269,7 @@ public sealed class ExtensionList(HostConnection host, Workspace work, Func<Task
 				return;
 			}
 
-			Rows = [..reply.GetProperty("extensions").EnumerateArray().Select(ReadRow).Select(WithOnline)];
+			Rows = [..reply.GetProperty("extensions").EnumerateArray().Select(ReadRow)];
 			Others = [..reply.GetProperty("available").EnumerateArray().Select(ReadOther)];
 			Old =
 			[
@@ -303,6 +322,13 @@ public sealed class ExtensionList(HostConnection host, Workspace work, Func<Task
 			},
 			Errors = CustomCode.ReadErrors(row),
 			By = CustomCode.Text(row, "by"),
+			About = CustomCode.Text(row, "about"),
+			Update = row.TryGetProperty("update", out var update) ? new(update.GetProperty("version").GetString()!, update.GetProperty("origin").GetString() == "nuget")
+			{
+				By = update.GetProperty("by").GetString()!, Notes = update.GetProperty("notes").GetString()!, IsTooNew = update.GetProperty("tooNew").GetBoolean(),
+			} : null,
+			Online = [..row.GetProperty("online").EnumerateArray().Select(static version => version.GetString()!)],
+			TooNew = [..row.GetProperty("tooNew").EnumerateArray().Select(static version => version.GetString()!)],
 			Script = ReadScript(row),
 			ReleaseVersion = CustomCode.Text(row, "projectVersion"),
 			Versions = ReadVersions(row),
@@ -357,14 +383,6 @@ public sealed class ExtensionList(HostConnection host, Workspace work, Func<Task
 
 	// ---- nuget.org -------------------------------------------------------------------------------
 
-	private readonly Dictionary<string, FoundExtension> _Online = new(ProfileIds.Comparer);
-
-	private Extension WithOnline(Extension row) => !row.IsRemote || !_Online.TryGetValue(row.Id, out var online) ? row : row with
-	{
-		By = online.By, About = online.About, Online = online.Versions,
-		// After an update, the answer from before is about the old version.
-		Available = online.Newer is { } newer && newer != row.Version && online.Versions[0] == newer ? newer : null,
-	};
 
 	/// <summary>The extensions on nuget.org that fit the text.</summary>
 	/// <exception cref="HostException">nuget.org can't be reached.</exception>
@@ -375,45 +393,45 @@ public sealed class ExtensionList(HostConnection host, Workspace work, Func<Task
 	public async Task<FoundExtension?> FindOnlineAsync(string id) =>
 		ReadFound(await host.AskAsync("extensions.search", json => json.WriteString("package", id))) is [var found, ..] ? found : null;
 
-	/// <summary>Asks nuget.org for a newer release. The row says then what there is.</summary>
+	/// <summary>Asks nuget.org for a newer version. The list says then what there is.</summary>
 	public async Task LookForUpdateAsync(Extension row)
 	{
-		if (await AskAsync(row.Id, "Asking nuget.org…", "extensions.search", json => WriteVersion(json, row.Version)) is not { } reply)
+		if (await AskAsync(row.Id, "Asking nuget.org…", "extensions.look") is not { } reply)
 		{
 			return;
 		}
 
-		if (ReadFound(reply) is not [var found, ..])
+		if (!reply.GetProperty("isThere").GetBoolean())
 		{
 			work.Say($"There is no {row.Id} on nuget.org.", NoticeKind.Bad);
-			return;
 		}
-
-		_Online[row.Id] = found;
-		Rows = [..Rows.OrEmpty().Select(WithOnline)];
-		if (found.Newer is null)
+		else if (CustomCode.Text(reply, "newer") is null)
 		{
-			work.Say($"{row.Id} {row.Version} is the newest release.");
+			work.Say($"{row.Id} {row.Version} is the newest {(row.Version is { } version && PackageLook.IsPreview(version) ? "version" : "release")}.");
 		}
-
-		Changed?.Invoke();
 	}
 
-	/// <summary>Goes over to the newest release on nuget.org.</summary>
-	public async Task UpdateAsync(Extension row)
+	/// <summary>Goes over to the version that the user has just allowed. It isn't built then, see <see cref="CustomCode.UpdateAsync"/>.</summary>
+	/// <returns>Whether that worked.</returns>
+	internal async Task<bool> UpdateAsync(Extension row, ExtensionUpdate update) => await AskAsync(row.Id, "Updating…", "extensions.update", json =>
 	{
-		if (await AskAsync(row.Id, "Updating…", "extensions.update") is { } reply)
-		{
-			work.Say($"{row.Id} is {CustomCode.Text(reply, "version")} now.");
-		}
-	}
+		WriteVersion(json, update.Version);
+		json.WriteString("origin", update.IsRemote ? "nuget" : "file");
+	}) is not null;
+
+	/// <summary>Whether this page is the first to tell the user that there is this version.</summary>
+	public async Task<bool> TellAsync(Extension row) => (await host.AskAsync("extensions.tell", json =>
+	{
+		json.WriteString("package", row.Id);
+		json.WriteString("version", row.Available);
+	})).GetProperty("first").GetBoolean();
 
 	private static ImmutableArray<FoundExtension> ReadFound(JsonElement reply) =>
 	[
 		..reply.GetProperty("found").EnumerateArray().Select(static found => new FoundExtension
 		{
 			Id = found.GetProperty("package").GetString()!, By = CustomCode.Text(found, "by") ?? string.Empty, About = CustomCode.Text(found, "about") ?? string.Empty,
-			Versions = [..found.GetProperty("versions").EnumerateArray().Select(static version => version.GetString()!)], Newer = CustomCode.Text(found, "newer"),
+			Versions = [..found.GetProperty("versions").EnumerateArray().Select(static version => version.GetString()!)],
 		}),
 	];
 

@@ -36,8 +36,14 @@ public interface IExtensionPackages
 	ImmutableArray<CustomSchema>? OffersOf(string id, string version);
 
 	/// <summary>What a package file on this PC says about itself. Read without running any of its code.</summary>
-	/// <returns>Null if the file isn't here or can't be read.</returns>
+	/// <returns>Null if the file isn't here, can't be read, for example because it is still being copied, or is another package than its name says.</returns>
 	PackageAbout? AboutOf(string id, string version);
+
+	/// <summary>This version is known to be from nuget.org, so its id is no secret there. False for one that is in a folder of the user.</summary>
+	bool IsFromFeed(string id, string version);
+
+	/// <summary>The version of SharpSticks that extensions are built with here.</summary>
+	string Library { get; }
 
 	/// <summary>Whether a version comes after another one, in NuGet's order.</summary>
 	bool IsNewer(string version, string than);
@@ -76,8 +82,11 @@ public interface IExtensionPackages
 	/// <summary>The script that a package was made of. Null if it wasn't made of one here.</summary>
 	PackedScript? ScriptOf(string id);
 
-	/// <summary>A script that a package was made of has changed or is gone, or is back. Raised on any thread, while somebody follows a profile.</summary>
-	event Action? ScriptsChanged;
+	/// <summary>
+	/// A script that a package was made of has changed or is gone, or is back, or there is another file in a folder with packages.
+	/// Raised on any thread, while somebody follows a profile.
+	/// </summary>
+	event Action? PackageFilesChanged;
 
 	/// <summary>Why this script can't be the extension with this id, in words for the user. Null if it can.</summary>
 	string? WhyNotScript(string id, string path);
