@@ -64,6 +64,9 @@ public readonly record struct TiltFrame(double X, double Y, double HalfWidth, do
 		return (X + x * distance, Y + y * distance);
 	}
 
+	/// <summary>Where the line to that mark begins: at the edge, so that it covers no sign.</summary>
+	public (double X, double Y) UpEdge => ZoneSurface.Of(Tilt).ToPicture(0.0, -HalfHeight) is var (x, y) ? (X + x, Y + y) : default;
+
 	/// <summary>The tilt after the pin was dragged, or the zone itself, from where it was.</summary>
 	/// <param name="x">How far to the right, as a share of the picture's width.</param>
 	/// <param name="y">The same down.</param>
