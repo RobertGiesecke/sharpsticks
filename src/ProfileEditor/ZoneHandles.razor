@@ -1,5 +1,21 @@
-@* What the selected zone is dragged by, besides itself and its corner: one that turns it, or those of the arrow of an axis. *@
-@if (Zone.Arc is { } arc)
+@* What the selected zone is dragged by, besides itself and its corner: the pin and the mark for its upper side while it is tilted, otherwise those of the arrow of an axis. *@
+@if (Frame is { } frame)
+{
+	var ((pinX, pinY), (upX, upY)) = (frame.PinAt(Width), frame.UpAt(Width));
+	<svg class="zone-handles" viewBox="@Box" preserveAspectRatio="none" aria-hidden="true">
+		@if (CanTurn)
+		{
+			<path class="up-line under" d="@Line(frame, upX, upY)"/><path class="up-line" d="@Line(frame, upX, upY)"/>
+		}
+		<path class="pin-line under" d="@Line(frame, pinX, pinY)"/><path class="pin-line" d="@Line(frame, pinX, pinY)"/>
+	</svg>
+	@if (CanTurn)
+	{
+		@TiltHandle(ZonePart.Turn, "zone-up", "up", "Up", (int)Math.Round(frame.Tilt?.Turn ?? 0.0), -180, 180, $"Turned {Math.Round(frame.Tilt?.Turn ?? 0.0)}°", "Up: drag it to where up is on the device, with Shift in steps of 15 degrees. (Arrow keys, with Shift in larger steps)", upX, upY)
+	}
+	@TiltHandle(ZonePart.Pin, "zone-pin", "pin", "Tilt of the zone", (int)Math.Round(frame.Tilt?.Lean ?? 0.0), 0, 85, Words(frame.Tilt), "The pin stands upright on the zone: drag its end to where the control points in the photo. (Arrow keys, with Shift in larger steps)", pinX, pinY)
+}
+else if (Zone.Arc is { } arc)
 {
 	// The line from the foot leads to the handle for the size.
 	var middle = AxisArcs.HandleOf(Zone, ZonePart.ArcSize);
@@ -10,16 +26,10 @@
 		@Handle(part, id, name, tip, x, y * Ratio)
 	}
 }
-else if (CanTurn)
-{
-	var ((fromX, fromY), (x, y)) = (ZoneTilts.EdgeOf(Zone, 0, -1, 0.0, Ratio), ZoneTilts.EdgeOf(Zone, 0, -1, Outside / Width, Ratio));
-	<svg class="zone-handles" viewBox="@Box" preserveAspectRatio="none" aria-hidden="true"><path d="@FormattableString.Invariant($"M{fromX * AxisArcs.Units:0.#} {fromY / Ratio * AxisArcs.Units:0.#}L{x * AxisArcs.Units:0.#} {y / Ratio * AxisArcs.Units:0.#}")"/></svg>
-	@Handle(ZonePart.Turn, "zone-turn", "Turn", "Drag it around the zone to turn it, with Shift in steps of 15 degrees. (Arrow keys, with Shift in larger steps)", x, y)
-}
+
 
 @code {
-	/// <summary>How far the handle that turns a zone is from it, in pixels.</summary>
-	private const double Outside = 16.0;
+	private static readonly string[] _Ways = ["the right", "the lower right", "the bottom", "the lower left", "the left", "the upper left", "the top", "the upper right"];
 
 	private static readonly (ZonePart Part, string Id, string Name, string Tip)[] _Ends =
 	[
@@ -42,6 +52,9 @@ else if (CanTurn)
 	/// <summary>That of the picture, in pixels.</summary>
 	[Parameter, EditorRequired] public double Width { get; set; }
 
+	/// <summary>Set while the zone is tilted, alone or with the other parts of its control.</summary>
+	[Parameter] public TiltFrame? Frame { get; set; }
+
 	/// <summary>See <see cref="ZoneTilts.CanTurn"/>.</summary>
 	[Parameter] public bool CanTurn { get; set; }
 
@@ -53,6 +66,15 @@ else if (CanTurn)
 	private RenderFragment Handle(ZonePart part, string id, string name, string tip, double x, double y) =>
 		@<span class="zone-handle" @key="id" id="@id" role="button" tabindex="0" aria-label="@name" title="@tip" data-action="" style="@(FormattableString.Invariant($"left:{x * 100.0:0.##}%;top:{y * 100.0:0.##}%"))"
 		       @onpointerdown="args => OnDown.InvokeAsync((args, part))" @onpointerdown:stopPropagation="true" @onkeydown="args => OnKey.InvokeAsync((args, part))"></span>;
+
+	private RenderFragment TiltHandle(ZonePart part, string id, string kind, string name, int now, int least, int most, string words, string tip, double x, double y) =>
+		@<span class="zone-handle @kind" @key="id" id="@id" role="slider" tabindex="0" aria-label="@name" aria-valuemin="@least" aria-valuemax="@most" aria-valuenow="@now" aria-valuetext="@words" title="@tip" data-action="" style="@(FormattableString.Invariant($"left:{x * 100.0:0.##}%;top:{y * Ratio * 100.0:0.##}%"))"
+		       @onpointerdown="args => OnDown.InvokeAsync((args, part))" @onpointerdown:stopPropagation="true" @onkeydown="args => OnKey.InvokeAsync((args, part))"></span>;
+
+	private static string Words(ZoneTilt? tilt) => tilt is not { Lean: > 0.0 } ? "Flat" : $"Leans {Math.Round(tilt.Lean)}° to {_Ways[(int)Math.Round((tilt.Towards + 720.0) / 45.0) % 8]}";
+
+	private static string Line(TiltFrame frame, double x, double y) =>
+		FormattableString.Invariant($"M{frame.X * AxisArcs.Units:0.#} {frame.Y * AxisArcs.Units:0.#}L{x * AxisArcs.Units:0.#} {y * AxisArcs.Units:0.#}");
 
 	// A small cross at the middle of the circle, and a line from there to the band.
 	private static string Foot(AxisArc arc, (double X, double Y) middle)

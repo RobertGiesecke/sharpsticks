@@ -33,6 +33,9 @@ public enum ZonePart
 	/// <summary>The middle of its band, for its size and where on the circle it is.</summary>
 	ArcSize,
 
+	/// <summary>The end of the pin that stands on a zone while it is tilted.</summary>
+	Pin,
+
 	/// <summary>The inner end of the piece of a split arrow that is for the low half of the axis.</summary>
 	GapFrom,
 

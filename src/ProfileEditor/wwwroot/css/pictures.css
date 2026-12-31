@@ -85,7 +85,7 @@
 .ss .pz.round { border-radius: 50%; }
 .ss .pz:where(.axis) { --fill: color-mix(in srgb, var(--bg) var(--rest-axis), transparent); }
 /* Highlighted: pointed at, itself or one of the same input or their label, with the focus, selected, or used. Nothing else changes with it. */
-.ss .pz:where(.cur, .sel, .lit, :hover, :focus-visible, :has(.pz-at, .gr-sign.live)), .ss :where(.pz-block:has(> .pz-rows:hover):not(:has(.pz-row:hover))) > .pz { --sign-shown: 1; --sign-size: 1; --line-shown: 1; --under: rgba(14, 17, 20, .8); --edge: 2px; --rim: var(--ac); --fill: color-mix(in srgb, var(--ac) var(--fill-ac), transparent); }
+.ss .pz:where(.cur, .sel, .with, .lit, :hover, :focus-visible, :has(.pz-at, .gr-sign.live)), .ss :where(.pz-block:has(> .pz-rows:hover):not(:has(.pz-row:hover))) > .pz { --sign-shown: 1; --sign-size: 1; --line-shown: 1; --under: rgba(14, 17, 20, .8); --edge: 2px; --rim: var(--ac); --fill: color-mix(in srgb, var(--ac) var(--fill-ac), transparent); }
 .ss .pz.free { --rim-style: dashed; }
 /* Its dark edge is dashed too, or on a light photo the two look like one whole line. */
 .ss .pz.free:not(.tilted, :focus-visible), .ss .pz.free.tilted:not(:focus-visible) > .pz-face { box-shadow: none; outline: 1px dashed var(--under); }
@@ -265,13 +265,12 @@
 .ss .pz-hit { position: absolute; left: 50%; top: 50%; width: 14px; height: 14px; transform: translate(-50%, -50%); }
 .ss .pz.tilted:focus-visible { outline: none; }
 .ss .pz.tilted:focus-visible > .pz-face { outline: 2px solid var(--ac); outline-offset: 2px; }
-.ss .pic-zone-tools:has(> .tilt-ball) { position: relative; padding-left: 62px; }
-.ss .tilt-ball { position: absolute; left: 9px; top: 6px; width: 44px; height: 44px; border-radius: 50%; cursor: grab; touch-action: none; }
-.ss .tilt-ball:focus-visible { outline: 2px solid var(--ac); outline-offset: 1px; }
-.ss .tilt-edge { fill: var(--up); stroke: var(--dim); }
-.ss .tilt-cross { fill: none; stroke: var(--line); }
-.ss .tilt-face { fill: color-mix(in srgb, var(--ac) 25%, transparent); stroke: var(--dim); vector-effect: non-scaling-stroke; }
-.ss .tilt-up { fill: var(--tx); }
-.ss .tilt-pin { stroke: var(--ac); stroke-width: 1.5; }
-.ss .tilt-dot { fill: var(--ac); stroke: var(--bg); }
-.ss .pic.tilt-like .pz { cursor: copy; }
+/* While zones are tilted: a pin that stands upright on the zone, and a mark for its upper side. Both have a dark edge, as they lie on the photo. */
+.ss .zone-handles .pin-line { stroke: #7ab8ff; stroke-width: 3; stroke-dasharray: none; }
+.ss .zone-handles .pin-line.under { stroke: #121518; stroke-width: 5; }
+.ss .zone-handles .up-line { stroke: #ff5c8a; stroke-width: 2; stroke-dasharray: 5 3; }
+.ss .zone-handles .up-line.under { stroke: #121518; stroke-width: 4; stroke-dasharray: none; opacity: .6; }
+.ss .zone-handle:is(.pin, .up) { width: 15px; height: 15px; }
+.ss .zone-handle.up { background: #ff5c8a; }
+.ss .pic.tilting .pz { cursor: grab; }
+.ss .pic.copies-tilt .pz { cursor: copy; }

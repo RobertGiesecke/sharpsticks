@@ -219,6 +219,62 @@ public sealed class AxisArcTests
 		Assert.Null(Stored(zone with { Arc = zone.Arc! with { Gap = new() { From = -80.0, To = -90.0 } } }).Arc!.Gap);
 		Assert.Null(Stored(zone with { Arc = zone.Arc! with { Gap = new() { From = -120.0, To = -80.0 } } }).Arc!.Gap);
 	}
+	// ---- A control as one piece ----------------------------------------------------------------
+
+	private static ImmutableArray<PictureZone> Cross() =>
+	[
+		.. ((string Id, double X, double Y)[])[("up", 0.0, -0.08), ("right", 0.06, 0.0), ("down", 0.0, 0.08), ("left", -0.06, 0.0), ("press", 0.0, 0.0)] is var parts
+			? parts.Select(static part => new PictureZone { Id = part.Id, X = 0.5 + part.X - 0.025, Y = 0.5 + part.Y - 0.03, Width = 0.05, Height = 0.06 }) : [],
+	];
+
+	private static (double X, double Y) On(TiltFrame frame, PictureZone zone) => ZoneTilts.MiddleOf(zone) is var middle ? ZoneSurface.Of(frame.Tilt).FromPicture(middle.X - frame.X, middle.Y / Ratio - frame.Y) : default;
+
+	[Fact]
+	public void ThePartsOfAControl_KeepTheirPlacesOnItsSurface_WhereverItLeans()
+	{
+		var flat = Cross();
+		var before = ZoneTilts.FrameOf(flat, flat[0], Ratio);
+		var parts = flat;
+		foreach (var tilt in (ZoneTilt[])[new() { Lean = 40.0, Towards = 160.0 }, new() { Lean = 75.0, Towards = -20.0, Turn = 30.0 }, new() { Lean = 85.0, Towards = 90.0, Turn = -100.0 }])
+		{
+			parts = ZoneTilts.Tilted(Picture, parts, parts[1], tilt);
+			var frame = ZoneTilts.FrameOf(parts, parts[1], Ratio);
+			Assert.All(parts, part => Assert.Equal(tilt, part.Tilt));
+			Assert.Equal((before.X, before.Y), (frame.X, frame.Y), (one, other) => Math.Abs(one.X - other.X) < 1e-9 && Math.Abs(one.Y - other.Y) < 1e-9);
+			Assert.All(flat.Zip(parts), pair => Assert.Equal(On(before, pair.First), On(frame, pair.Second), (one, other) => double.Hypot(one.X - other.X, one.Y - other.Y) < 1e-6));
+			Assert.Equal(before.HalfHeight, frame.HalfHeight, 6);
+		}
+
+		Assert.All(flat.Zip(ZoneTilts.Tilted(Picture, parts, parts[3], null)), static pair => Assert.True(pair.Second.Tilt is null && double.Hypot(pair.First.X - pair.Second.X, pair.First.Y - pair.Second.Y) < 1e-6));
+	}
+
+	[Fact]
+	public void PartsThatLeanedOtherwise_TakeTheTiltOfTheOneThatIsDragged()
+	{
+		var parts = Cross();
+		parts = parts.SetItem(0, parts[0] with { Tilt = new() { Lean = 30.0, Towards = 10.0 } });
+		Assert.Single(ZoneTilts.Tilted(Picture, parts, parts[2], new() { Lean = 50.0, Towards = 45.0 }).Select(static part => part.Tilt).Distinct());
+	}
+
+	[Theory]
+	[InlineData(0.0, 0.0, 0.0)]
+	[InlineData(40.0, 160.0, 0.0)]
+	[InlineData(85.0, -90.0, 0.0)]
+	[InlineData(60.0, -90.0, 180.0)]
+	public void TheHandlesOfATilt_AreApart_AndADragBeginsWhereItIs(double lean, double towards, double turn)
+	{
+		const double width = 500.0;
+		var zone = Cross()[0] with { Tilt = ZoneTilts.Tidy(new() { Lean = lean, Towards = towards, Turn = turn }) };
+		var frame = ZoneTilts.FrameOf([zone], zone, Ratio);
+		var ((pinX, pinY), (upX, upY)) = (frame.PinAt(width), frame.UpAt(width));
+		Assert.True(double.Hypot(pinX - upX, pinY - upY) * width > 17.9);
+		Assert.InRange(frame.PinLength(width) * width, 40.0, 120.0);
+
+		var same = frame.Leaned(0.0, 0.0, width);
+		Assert.Equal((lean, turn), (Math.Round(same.Lean, 3), same.Turn));
+		var turned = ZoneTilts.Tidy(frame.TurnedTo(upX, upY, false));
+		Assert.Equal(zone.Tilt?.Turn ?? 0.0, turned?.Turn ?? 0.0, (one, other) => Math.Abs(Math.IEEERemainder(one - other, 360.0)) < 0.2);
+	}
 	// ---- Zones at an angle ---------------------------------------------------------------------
 
 	[Theory]
@@ -241,7 +297,7 @@ public sealed class AxisArcTests
 	}
 
 	[Fact]
-	public void ThePinOfTheBall_IsWhereItWasPut()
+	public void ThePin_IsWhereItWasPut()
 	{
 		var tilt = ZoneTilts.Leaning(new() { Turn = 30.0 }, 0.3, -0.4);
 		var (x, y) = ZoneTilts.PinOf(tilt);
@@ -283,9 +339,9 @@ public sealed class AxisArcTests
 		var zone = new PictureZone { Id = "z1", Button = 3, X = 0.4, Y = 0.4, Width = 0.1, Height = 0.1 };
 		var middle = ZoneTilts.MiddleOf(zone);
 
-		Assert.Equal(new() { Turn = 90.0 }, ZoneTilts.TurnedTo(zone, (middle.X + 0.2, middle.Y), Ratio, isStepped: false).Tilt);
-		Assert.Equal(new() { Turn = 90.0 }, ZoneTilts.TurnedTo(zone, (middle.X + 0.2, middle.Y + 0.02), Ratio, isStepped: true).Tilt);
-		Assert.Null(ZoneTilts.TurnedTo(zone, (middle.X, middle.Y - 0.2), Ratio, isStepped: false).Tilt);
+		Assert.Equal(new() { Turn = 90.0 }, ZoneTilts.Tidy(ZoneTilts.FrameOf([zone], zone, Ratio).TurnedTo(middle.X + 0.2, (middle.Y) / Ratio, isStepped: false)));
+		Assert.Equal(new() { Turn = 90.0 }, ZoneTilts.Tidy(ZoneTilts.FrameOf([zone], zone, Ratio).TurnedTo(middle.X + 0.2, (middle.Y + 0.02) / Ratio, isStepped: true)));
+		Assert.Null(ZoneTilts.Tidy(ZoneTilts.FrameOf([zone], zone, Ratio).TurnedTo(middle.X, (middle.Y - 0.2) / Ratio, isStepped: false)));
 	}
 
 	[Fact]

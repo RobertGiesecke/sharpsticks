@@ -28,7 +28,7 @@ public sealed class AxisArrowPageTests
 	}
 
 	private static bool IsTilted(EditorPage page, string id) => page.One($"[data-zone={id}]").HasClass("tilted");
-	private static string? Lean(EditorPage page) => page.One("#zone-tilt")["aria-valuenow"];
+	private static string? Lean(EditorPage page) => page.One("#zone-pin")["aria-valuenow"];
 
 	[Fact]
 	public async Task AnAxis_GetsAnArrow_WithHandlesOfItsOwn_AndOneStepOfUndoLeadsBack()
@@ -42,9 +42,12 @@ public sealed class AxisArrowPageTests
 		await page.ChooseAsync("#zone-shape", "Twist");
 		Assert.True(page.One("[data-zone=z1]").HasClass("arc"));
 		Assert.True(page.Has("#arc-from") && page.Has("#arc-to") && page.Has("#arc-size"));
-		Assert.False(page.Has("#zone-turn") || page.Has("#zone-flat"));
-		// As flat as the zone was drawn.
-		Assert.Equal(("53", "true"), (Lean(page), page.One("#zone-arc-behind")["aria-pressed"]));
+		Assert.Equal("true", page.One("#zone-arc-behind")["aria-pressed"]);
+
+		// As flat as the zone was drawn. It has a pin as any zone, but no upper side.
+		await page.ClickAsync("#zone-tilt");
+		Assert.Equal(("53", false, false), (Lean(page), page.Has("#zone-up"), page.Has("#arc-from")));
+		await page.ClickAsync("#zone-tilt");
 
 		// The keys move the ends, and Delete on a handle would be the zone's own.
 		var before = page.One("#arc-to")["style"];
@@ -124,18 +127,24 @@ public sealed class AxisArrowPageTests
 	}
 
 	[Fact]
-	public async Task AZone_LeansWithTheKeysOfTheBall_AndLiesFlatAgain()
+	public async Task AZone_LeansWithTheKeys_AndLiesFlatAgain()
 	{
 		await using var page = await OpenAsync(Of("z1", 1, 0.4, 0.4));
 		await page.ClickAsync("#pic-edit");
 		await page.ClickAsync("[data-zone=z1]");
-		Assert.Equal(("0", false), (Lean(page), IsTilted(page, "z1")));
+		Assert.False(page.Has("#zone-pin") || page.Has("#zone-flat"));
+		Assert.True(page.Has("[data-zone=z1] .pz-grip"));
+
+		// The handles for the tilt are there in place of the one for the size.
+		await page.ClickAsync("#zone-tilt");
+		Assert.Equal(("0", false, "true"), (Lean(page), IsTilted(page, "z1"), page.One("#zone-tilt")["aria-pressed"]));
+		Assert.False(page.Has("[data-zone=z1] .pz-grip"));
 		Assert.NotNull(page.One("#zone-flat")["disabled"]);
 
-		await page.FocusAsync("#zone-tilt");
+		await page.FocusAsync("#zone-pin");
 		await page.PressAsync("Shift+ArrowUp", "Shift+ArrowUp");
 		Assert.Equal(("30", true), (Lean(page), IsTilted(page, "z1")));
-		Assert.Contains("the top", page.One("#zone-tilt")["aria-valuetext"], StringComparison.Ordinal);
+		Assert.Contains("the top", page.One("#zone-pin")["aria-valuetext"], StringComparison.Ordinal);
 		Assert.Contains("matrix(", page.One("[data-zone=z1] .pz-face")["style"], StringComparison.Ordinal);
 
 		await page.ClickAsync("#zone-flat");
@@ -149,35 +158,86 @@ public sealed class AxisArrowPageTests
 	}
 
 	[Fact]
-	public async Task TheHandleOutside_TurnsTheZone()
+	public async Task TheMarkForUp_TurnsTheZone()
 	{
 		await using var page = await OpenAsync(Of("z1", 1, 0.4, 0.4), Of("z2", 2, 0.1, 0.1) with { Width = 0.06, Height = 0.08, Shape = PictureZoneShape.Ellipse });
 		await page.ClickAsync("#pic-edit");
 		await page.ClickAsync("[data-zone=z1]");
-		await page.FocusAsync("#zone-turn");
+		await page.ClickAsync("#zone-tilt");
+		await page.FocusAsync("#zone-up");
 		await page.PressAsync("Shift+ArrowRight");
 		Assert.True(IsTilted(page, "z1"));
 		Assert.Contains("matrix(0.9659,0.2588,-0.2588,0.9659", page.One("[data-zone=z1] .pz-face")["style"], StringComparison.Ordinal);
 		Assert.Equal("0", Lean(page));
 
-		// A plain circle looks the same however it is turned.
-		await page.ClickAsync("[data-zone=z2]");
-		Assert.False(page.Has("#zone-turn"));
+		// With Ctrl on the zone itself too.
+		await page.FocusAsync("[data-zone=z1]");
+		await page.PressAsync("Ctrl+Shift+ArrowLeft");
+		Assert.False(IsTilted(page, "z1"));
+
+		// A plain circle looks the same however it is turned. The handles are there for the next zone at once.
+		await page.PointerAsync("[data-zone=z2]", "down", 0.0);
+		await page.PointerAsync("#pic-box-p1", "up", 0.0);
+		Assert.Equal((true, false), (page.Has("#zone-pin"), page.Has("#zone-up")));
+
+		await page.FocusAsync("[data-zone=z2]");
+		await page.PressAsync("Escape");
+		Assert.Equal(("z2", false), (page.One("#pictures .pz.sel")["data-zone"], page.Has("#zone-pin")));
 	}
 
 	[Fact]
-	public async Task TiltLike_TakesTheTiltOfTheZoneThatIsClicked_AndTheSelectedOneStays()
+	public async Task EachZoneThatIsClicked_GetsTheTiltOfTheSelectedOne_UntilEscape()
 	{
 		var tilt = new ZoneTilt { Lean = 50.0, Towards = -90.0, Turn = 20.0 };
-		await using var page = await OpenAsync(Of("z1", 1, 0.4, 0.4), Of("z2", 2, 0.1, 0.1) with { Tilt = tilt });
+		await using var page = await OpenAsync(Of("z1", 1, 0.4, 0.4) with { Tilt = tilt }, Of("z2", 2, 0.1, 0.1), Of("z3", 3, 0.7, 0.1), Of("z4", 4, 0.7, 0.7));
 		await page.ClickAsync("#pic-edit");
 		await page.ClickAsync("[data-zone=z1]");
-		await page.ClickAsync("#zone-tilt-like");
-		Assert.Equal("true", page.One("#zone-tilt-like")["aria-pressed"]);
+		await page.ClickAsync("#zone-tilt-copy");
+		Assert.Equal("true", page.One("#zone-tilt-copy")["aria-pressed"]);
 		await page.PointerAsync("[data-zone=z2]", "down", 0.0);
+		await page.PointerAsync("[data-zone=z3]", "down", 0.0);
+		await page.PointerAsync("#pic-box-p1", "down", 0.0);
 
-		Assert.Equal(("z1", "50", "false"), (page.One("#pictures .pz.sel")["data-zone"], Lean(page), page.One("#zone-tilt-like")["aria-pressed"]));
-		Assert.Equal(page.One("[data-zone=z2] .pz-face")["style"], page.One("[data-zone=z1] .pz-face")["style"]);
+		Assert.Equal("z1", page.One("#pictures .pz.sel")["data-zone"]);
+		Assert.All(["z2", "z3"], id => Assert.Equal(page.One("[data-zone=z1] .pz-face")["style"], page.One($"[data-zone={id}] .pz-face")["style"]));
+
+		await page.FocusAsync("[data-zone=z3]");
+		await page.PressAsync("Escape");
+		Assert.Equal("false", page.One("#zone-tilt-copy")["aria-pressed"]);
+		await page.PointerAsync("[data-zone=z4]", "down", 0.0);
+		await page.PointerAsync("#pic-box-p1", "up", 0.0);
+		Assert.Equal(("z4", false), (page.One("#pictures .pz.sel")["data-zone"], IsTilted(page, "z4")));
+
+		// Each zone is a step of its own.
+		await page.ClickAsync("#undo");
+		Assert.Equal((true, false), (IsTilted(page, "z2"), IsTilted(page, "z3")));
+	}
+
+	[Fact]
+	public async Task ADragOnTheZone_TiltsIt_AndMovesItAgain_OnceThatIsOver()
+	{
+		await using var page = await OpenAsync(Of("z1", 1, 0.4, 0.4));
+		await page.ClickAsync("#pic-edit");
+		await page.ClickAsync("[data-zone=z1]");
+		var place = page.One("[data-zone=z1]")["style"];
+		await page.ClickAsync("#zone-tilt");
+		await Drag();
+		Assert.Equal((true, place), (IsTilted(page, "z1"), page.One("[data-zone=z1]")["style"]));
+		Assert.Contains("the bottom", page.One("#zone-pin")["aria-valuetext"], StringComparison.Ordinal);
+		await page.ClickAsync("#undo");
+		Assert.False(IsTilted(page, "z1"));
+
+		await page.ClickAsync("#zone-tilt");
+		await Drag();
+		Assert.Equal((false, false), (IsTilted(page, "z1"), page.One("[data-zone=z1]")["style"] == place));
+
+		async Task Drag()
+		{
+			await page.PlaceAsync("#pic-box-p1", 0.0, 300.0, 400.0);
+			await page.PointerAsync("[data-zone=z1]", "down", 0.0);
+			await page.PointerAsync("#pic-box-p1", "move", 20.0);
+			await page.PointerAsync("#pic-box-p1", "up", 20.0);
+		}
 	}
 
 	[Fact]

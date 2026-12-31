@@ -35,7 +35,7 @@ public sealed class PicturesPageTests
 
 	private static string[] Zones(EditorPage page) => [..page.All("#pictures .pz").Select(static zone => zone["data-zone"]!)];
 	private static string[] Rows(EditorPage page) => [..page.All("#pictures .pz-row").Select(static row => $"{row["data-part"]} {row.Text}")];
-	private static string[] Offered(EditorPage page) => [..page.All($"{Tools} button").Where(static button => button["id"] is not ("zone-flat" or "zone-tilt-like")).Select(static button => button.Text)];
+	private static string[] Offered(EditorPage page) => [..page.All($"{Tools} button").Where(static button => button["id"] is not "zone-tilt-copy").Select(static button => button.Text)];
 	private static string? Selected(EditorPage page) => page.All("#pictures .pz.sel").SingleOrDefault()?["data-zone"];
 
 	[Fact]

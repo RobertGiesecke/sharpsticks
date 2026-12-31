@@ -195,6 +195,19 @@ public static class LinkedZones
 	/// <summary>The zones that show the same control on the same side of the device, and this one itself, whatever labels they have.</summary>
 	private static List<PictureZone> SetOf(DeviceDto? device, DevicePicture picture, PictureZone zone) => Together(picture, Blocks(device, picture, true), zone);
 
+	/// <summary>The zones that are tilted together with one, as they are parts of the same piece of the device. An arrow is about how all of it moves, and has a tilt of its own.</summary>
+	/// <param name="isAlone">Only the one is wanted.</param>
+	public static ImmutableArray<PictureZone> TiltedWith(DeviceDto? device, DevicePicture picture, PictureZone zone, bool isAlone) =>
+		isAlone || zone.Arc is not null ? [zone] : [..SetOf(device, picture, zone).Where(static part => part.Arc is null)];
+
+	/// <summary>Tilts a zone, and the other parts of its control with it.</summary>
+	/// <param name="isAlone"><inheritdoc cref="TiltedWith" path="/param[@name='isAlone']/node()"/></param>
+	public static ProfileDocument Tilt(ProfileDocument document, string alias, string pictureId, string zoneId, ZoneTilt? tilt, bool isAlone) => Change(document, alias, pictureId, zoneId, (device, picture, zone) =>
+	{
+		var tilted = ZoneTilts.Tilted(picture, TiltedWith(device, picture, zone, isAlone), zone, tilt).ToDictionary(static part => part.Id);
+		return picture with { Zones = [..picture.Zones.Select(other => tilted.GetValueOrDefault(other.Id) ?? other)] };
+	});
+
 	/// <summary>The zones that share a label with this one, and itself.</summary>
 	private static List<PictureZone> Sharing(DeviceDto? device, DevicePicture picture, PictureZone zone) => Together(picture, Blocks(device, picture), zone);
 

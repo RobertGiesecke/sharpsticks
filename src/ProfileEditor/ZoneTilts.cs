@@ -31,13 +31,74 @@ public readonly record struct ZoneSurface(double A, double B, double C, double D
 	}
 }
 
+/// <summary>What the handles stand on that tilt a zone, or all zones of a control as one piece. Lengths and places are shares of the picture's width, also those down.</summary>
+/// <param name="X">The middle, which stays where it is. For an arrow its foot.</param>
+/// <param name="Y"><inheritdoc cref="TiltFrame" path="/param[@name='X']/node()"/></param>
+/// <param name="HalfWidth">How far it goes to each side, on its surface.</param>
+/// <param name="HalfHeight">The same up and down.</param>
+public readonly record struct TiltFrame(double X, double Y, double HalfWidth, double HalfHeight, ZoneTilt? Tilt)
+{
+	/// <summary>How long the pin is when it lies in the picture: longer than the zone, but long enough for a steady hand, and an arrow is large.</summary>
+	/// <param name="width">Of the picture, in pixels.</param>
+	public double PinLength(double width) => Math.Clamp(1.3 * Math.Max(HalfWidth, HalfHeight) * width, 40.0, 120.0) / width;
+
+	/// <summary>The end of the pin.</summary>
+	/// <param name="width"><inheritdoc cref="PinLength" path="/param[@name='width']/node()"/></param>
+	public (double X, double Y) PinAt(double width) => ZoneTilts.PinOf(Tilt) is var (x, y) && PinLength(width) is var length ? (X + x * length, Y + y * length) : default;
+
+	/// <summary>The mark for the upper side. It is outside of the zone, and goes farther out where the end of the pin would cover it.</summary>
+	/// <param name="width"><inheritdoc cref="PinLength" path="/param[@name='width']/node()"/></param>
+	public (double X, double Y) UpAt(double width)
+	{
+		const double outside = 22.0;
+		const double apart = 18.0;
+		var (x, y) = ZoneSurface.Of(Tilt).ToPicture(0.0, -1.0);
+		var length = double.Hypot(x, y);
+		(x, y) = (x / length, y / length);
+		var ((pinX, pinY), distance) = (PinAt(width), HalfHeight * length + outside / width);
+		while (double.Hypot(X + x * distance - pinX, Y + y * distance - pinY) < apart / width)
+		{
+			distance += 2.0 / width;
+		}
+
+		return (X + x * distance, Y + y * distance);
+	}
+
+	/// <summary>The tilt after the pin was dragged, or the zone itself, from where it was.</summary>
+	/// <param name="x">How far to the right, as a share of the picture's width.</param>
+	/// <param name="y">The same down.</param>
+	/// <param name="width"><inheritdoc cref="PinLength" path="/param[@name='width']/node()"/></param>
+	public ZoneTilt Leaned(double x, double y, double width)
+	{
+		var ((pinX, pinY), length) = (ZoneTilts.PinOf(Tilt), PinLength(width));
+		return ZoneTilts.Leaning(Tilt, pinX + x / length, pinY + y / length);
+	}
+
+	/// <summary>The tilt with the upper side towards a point of the picture.</summary>
+	/// <param name="x">As <see cref="X"/>.</param>
+	/// <param name="y">As <see cref="Y"/>.</param>
+	/// <param name="isStepped">With Shift.</param>
+	public ZoneTilt? TurnedTo(double x, double y, bool isStepped)
+	{
+		var tilt = Tilt ?? new();
+		var (onX, onY) = ZoneSurface.Of(tilt with { Turn = 0.0 }).FromPicture(x - X, y - Y);
+		if (double.Hypot(onX, onY) < 1e-6)
+		{
+			return Tilt;
+		}
+
+		var turn = double.RadiansToDegrees(Math.Atan2(onY, onX)) + 90.0;
+		return tilt with { Turn = isStepped ? Math.Round(turn / ZoneTilts.TurnStep) * ZoneTilts.TurnStep : turn };
+	}
+}
+
 /// <summary>Zones that lie at an angle, so that the directions of a hat or a wheel follow the part in the photo. The ratio is the width of the picture by its height.</summary>
 public static class ZoneTilts
 {
 	/// <summary>The step of a turn with Shift.</summary>
 	public const double TurnStep = 15.0;
 
-	/// <summary>Nearer to the middle of the ball than this, the zone is flat: nobody could hit that otherwise.</summary>
+	/// <summary>With less than this the zone is flat: nobody could hit that otherwise.</summary>
 	private const double FlatWithin = 5.0;
 
 	/// <summary>Nothing at all for a zone that is flat and not turned.</summary>
@@ -60,15 +121,61 @@ public static class ZoneTilts
 		// Its own tilt from now on, and no longer that of the view.
 		: AxisArcs.Boxed(picture, zone with { Tilt = Tidy(tilt is null ? null : tilt with { Turn = 0.0 }), Arc = zone.Arc with { By = null } });
 
-	/// <summary>The tilt after its pin was moved to a place on the ball, seen from above.</summary>
-	/// <param name="x">From the middle of the ball, whose radius is 1.</param>
+	/// <summary>Where the handles are that tilt some zones as one piece.</summary>
+	/// <param name="parts">All of them, or just the one.</param>
+	/// <param name="zone">The one of them whose tilt counts.</param>
+	public static TiltFrame FrameOf(ImmutableArray<PictureZone> parts, PictureZone zone, double ratio)
+	{
+		if (zone.Arc is { } arc)
+		{
+			return new(arc.X, arc.Y, arc.Radius, arc.Radius, zone.Tilt);
+		}
+
+		var (surface, x, y) = (ZoneSurface.Of(zone.Tilt), parts.Average(static part => MiddleOf(part).X), parts.Average(static part => MiddleOf(part).Y) / ratio);
+		var (halfWidth, halfHeight) = (0.0, 0.0);
+		foreach (var part in parts)
+		{
+			var (atX, atY) = MiddleOf(part) is var middle ? surface.FromPicture(middle.X - x, middle.Y / ratio - y) : default;
+			(halfWidth, halfHeight) = (Math.Max(halfWidth, Math.Abs(atX) + part.Width / 2.0), Math.Max(halfHeight, Math.Abs(atY) + part.Height / ratio / 2.0));
+		}
+
+		return new(x, y, halfWidth, halfHeight, zone.Tilt);
+	}
+
+	/// <summary>Zones with another tilt, as one piece: they lie on one surface, and each keeps its place on that.</summary>
+	/// <param name="parts">All of them, or just the one.</param>
+	/// <param name="zone">The one of them whose tilt they had. Those that had another one take the new one too.</param>
+	public static ImmutableArray<PictureZone> Tilted(DevicePicture picture, ImmutableArray<PictureZone> parts, PictureZone zone, ZoneTilt? tilt)
+	{
+		if (parts.Length == 1)
+		{
+			return [With(picture, zone, tilt)];
+		}
+
+		var ratio = LinkedZones.RatioOf(picture);
+		var (frame, tidy) = (FrameOf(parts, zone, ratio), Tidy(tilt));
+		var (before, after) = (ZoneSurface.Of(zone.Tilt), ZoneSurface.Of(tidy));
+		return
+		[
+			..parts.Select(part =>
+			{
+				var middle = MiddleOf(part);
+				var (onX, onY) = before.FromPicture(middle.X - frame.X, middle.Y / ratio - frame.Y);
+				var (x, y) = after.ToPicture(onX, onY);
+				return part with { X = frame.X + x - part.Width / 2.0, Y = (frame.Y + y) * ratio - part.Height / 2.0, Tilt = tidy };
+			}),
+		];
+	}
+
+	/// <summary>The tilt after the end of its pin was moved, as seen from above.</summary>
+	/// <param name="x">From the foot of the pin, whose length is 1.</param>
 	/// <param name="y">Down.</param>
 	public static ZoneTilt Leaning(ZoneTilt? tilt, double x, double y) => (tilt ?? new()) with
 	{
 		Lean = Math.Min(double.RadiansToDegrees(Math.Asin(Math.Min(double.Hypot(x, y), 1.0))), ZoneTilt.MostLean), Towards = x == 0.0 && y == 0.0 ? 0.0 : double.RadiansToDegrees(Math.Atan2(y, x)),
 	};
 
-	/// <summary>Where the pin is on the ball.</summary>
+	/// <summary>Where the end of a pin with the length 1 is, from its foot.</summary>
 	public static (double X, double Y) PinOf(ZoneTilt? tilt)
 	{
 		if (tilt is null)
@@ -213,21 +320,6 @@ public static class ZoneTilts
 		var ((middleX, middleY), (atX, atY)) = (MiddleOf(zone), ZoneSurface.Of(zone.Tilt).ToPicture(x * zone.Width / 2.0, y * zone.Height / ratio / 2.0));
 		var length = Math.Max(double.Hypot(atX, atY), 1e-6);
 		return (middleX + atX * (1.0 + gap / length), middleY + atY * (1.0 + gap / length) * ratio);
-	}
-
-	/// <summary>The zone turned on its surface so that its upper side is towards a point of the picture.</summary>
-	/// <param name="isStepped">With Shift.</param>
-	public static PictureZone TurnedTo(PictureZone zone, (double X, double Y) to, double ratio, bool isStepped)
-	{
-		var ((middleX, middleY), tilt) = (MiddleOf(zone), zone.Tilt ?? new());
-		var (x, y) = ZoneSurface.Of(tilt with { Turn = 0.0 }).FromPicture(to.X - middleX, (to.Y - middleY) / ratio);
-		if (double.Hypot(x, y) < 1e-6)
-		{
-			return zone;
-		}
-
-		var turn = double.RadiansToDegrees(Math.Atan2(y, x)) + 90.0;
-		return zone with { Tilt = Tidy(tilt with { Turn = isStepped ? Math.Round(turn / TurnStep) * TurnStep : turn }) };
 	}
 
 	/// <summary>Whether a turn of a zone can be seen. It can't of a circle without anything in it.</summary>

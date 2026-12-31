@@ -9,7 +9,7 @@
 	var placings = _IsHidden ? [] : _Views.Select(Place).ToArray();
 	var loose = _Views.Zip(placings).Select(pair => LooseOf(pair.First, pair.Second)).ToArray();
 }
-<section class="pic @(_IsHidden ? "hidden" : null) @(View.IsEditing ? "editing" : null) @(_TiltsLike ? "tilt-like" : null)" id="pictures" aria-label="Device pictures" style="@(_IsHidden ? null : $"height:{_Height + (HasLinkedTools ? LinkedHeight : 0) + UnplacedHeight}px")" @ref="_Pane">
+<section class="pic @(_IsHidden ? "hidden" : null) @(View.IsEditing ? "editing" : null) @(IsTilting ? "tilting" : null) @(_CopiesTilt ? "copies-tilt" : null)" id="pictures" aria-label="Device pictures" style="@(_IsHidden ? null : $"height:{_Height + (HasLinkedTools ? LinkedHeight : 0) + UnplacedHeight}px")" @ref="_Pane">
 	@if (!_IsHidden)
 	{
 		<div class="pic-split" id="pictures-split" role="separator" aria-orientation="horizontal" aria-label="Height of the device pictures" tabindex="0"
@@ -53,7 +53,7 @@
 			@if (!_IsHidden && CanTake)
 			{
 				<button class="b @(View.IsEditing ? "on" : null)" id="pic-edit" data-menu="picture-edit" data-action="@(View.IsEditing ? "Stop editing zones" : "Edit zones")" aria-pressed="@(View.IsEditing ? "true" : "false")"
-				        title="Draw, move and resize the zones that mark buttons and axes." @onclick="() => View.Edit(!View.IsEditing)">Edit zones</button>
+				        title="Draw, move and resize the zones that mark buttons and axes." @onclick="ToggleEditing">Edit zones</button>
 			}
 			<button class="b" id="pic-hide" data-action="@(_IsHidden ? "Show device pictures" : "Hide device pictures")" data-about="" aria-expanded="@(_IsHidden ? "false" : "true")" aria-controls="pictures"
 			        title="@(_IsHidden ? "Show the pictures of the devices again." : "Fold the pictures away, to give the list all the room.")" @onclick="() => SetHidden(!_IsHidden)">@(_IsHidden ? "Show pictures" : "Hide")</button>
@@ -62,11 +62,7 @@
 	@if (!_IsHidden && View.IsEditing && CanTake)
 	{
 		@* A line of its own, which is there for as long as zones are edited: beside the devices it pushed their buttons away, and the picture must not jump with every click. *@
-		<div class="pic-zone-tools" id="zone-tools" data-about="@Shown?.Name" data-anywhere>
-			@if (Selected is { } leaning)
-			{
-				<TiltBall Tilt="Drawn(leaning).Tilt" IsArrow="@(leaning.Zone.Arc is not null)" OnMove="tilt => DragTilt(leaning, tilt)" OnUp="BoxUp" OnTilt="tilt => SetTilt(leaning, tilt, true)"/>
-			}
+		<div class="pic-zone-tools" id="zone-tools" data-about="@Shown?.Name" data-anywhere @onkeydown="ToolsKey">
 			<span class="pic-zone-own">
 			@if (Selected is { } selected)
 			{
@@ -114,6 +110,8 @@
 				<button class="b" id="zone-shape" data-menu="zone-shape" data-menu-part="@(selected.Zone.Shape == PictureZoneShape.Ellipse ? "a rectangle" : "an ellipse")" data-action="@(selected.Zone.Shape == PictureZoneShape.Ellipse ? "Make zone a rectangle" : "Make zone an ellipse")"
 				        title="Switch the zone between a rectangle and an ellipse." @onclick="() => ChangeZone(selected, zone => zone with { Shape = zone.Shape == PictureZoneShape.Ellipse ? PictureZoneShape.Rectangle : PictureZoneShape.Ellipse })">@(selected.Zone.Shape == PictureZoneShape.Ellipse ? "Rectangle" : "Ellipse")</button>
 				}
+				<button class="b @(_IsTilting ? "on" : null)" id="zone-tilt" data-menu="zone-tilt" aria-pressed="@(_IsTilting ? "true" : "false")" data-action="@(_IsTilting ? "Stop tilting zones" : "Tilt the zone")"
+				        title="@(_IsTilting ? "Drag moves zones again. (Escape)" : "Lay the zone at an angle, as the control is in the photo: drag the pin on it to where it points. Stays on for the next zones.")" @onclick="ToggleTilting">Tilt</button>
 				<button class="b" id="zone-delete" data-menu="zone-delete" data-action="Delete zone" title="Remove the zone from the picture. Routes are not affected. (Delete)" @onclick="() => DeleteZone(selected)">Delete zone</button>
 			}
 			else
@@ -125,7 +123,18 @@
 			{
 				var missing = MissingOf(linked);
 				@* The pane gets higher by one line, so that the picture stays where it is: these stand left of the labels, or below them if zones can be added, which needs a whole line. *@
-				<div class="pic-linked @(missing.IsEmpty ? null : "long")" id="zone-linked" data-about="@linked.GroupName" data-anywhere>
+				<div class="pic-linked @(missing.IsEmpty || IsTilting ? null : "long")" id="zone-linked" data-about="@linked.GroupName" data-anywhere>
+					@if (IsTilting)
+					{
+						<button class="b" id="zone-flat" data-action="Lay the zone flat in the picture" data-why="it is flat already" title="@(linked.Zone.Tilt is null ? "The zone is flat in the picture. Drag its pin, or the zone itself, to tilt it." : "Neither leaned nor turned.")" disabled="@(linked.Zone.Tilt is null)" @onclick="() => SetTilt(linked, null, false)">Flat</button>
+						@if (LinkedZones.TiltedWith(ShownDevice, linked.Picture, linked.Zone, false).Length > 1)
+						{
+							<button class="b @(_TiltsAlone ? "on" : null)" id="zone-tilt-alone" aria-pressed="@(_TiltsAlone ? "true" : "false")" data-action="@(_TiltsAlone ? $"Tilt all parts of {NameOfAll(linked)} together" : "Tilt only this part")"
+							        title="@($"Leave the other parts of {NameOfAll(linked)} as they are. Without this, all of them tilt as one piece.")" @onclick="() => _TiltsAlone = !_TiltsAlone">Only this part</button>
+						}
+					}
+					else
+					{
 					@if (linked.Zone.Arc is { } arc)
 					{
 						<button class="b" id="zone-arc-swap" data-action="Swap + and − of the arrow" title="The other end is where the axis is high." @onclick="() => ChangeZone(linked, AxisArcs.Swapped)">Swap + and −</button>
@@ -181,11 +190,8 @@
 					{
 						<button class="b" id="labels-split" data-menu="labels-split" data-action="@($"Split labels of {NameOfAll(linked)}")" title="Each zone of this label gets its own." @onclick="() => ChangeLinked(linked, LinkedZones.SplitLabel)">Split labels</button>
 					}
-					@if (linked.Zone.Arc is null)
-					{
-						<button class="b" id="zone-flat" data-action="Lay the zone flat in the picture" data-why="it is flat already" title="@(linked.Zone.Tilt is null ? "The zone is flat in the picture. Lean it with the ball on the left." : "Neither leaned nor turned.")" disabled="@(linked.Zone.Tilt is null)" @onclick="() => SetTilt(linked, null, false)">Flat</button>
 					}
-					<button class="b @(_TiltsLike ? "on" : null)" id="zone-tilt-like" aria-pressed="@(_TiltsLike ? "true" : "false")" data-action="Tilt the zone like another one…" title="Then click the zone whose tilt this one should have. (Escape: leave it as it is)" @onclick="() => _TiltsLike = !_TiltsLike">Tilt like…</button>
+					<button class="b @(_CopiesTilt ? "on" : null)" id="zone-tilt-copy" aria-pressed="@(_CopiesTilt ? "true" : "false")" data-action="Copy tilt to other zones…" title="Then click each zone that should have the same tilt as this one. (Escape: done)" @onclick="() => _CopiesTilt = !_CopiesTilt">Copy tilt to…</button>
 				</div>
 			}
 			<span class="pic-labels">
@@ -225,6 +231,7 @@
 				@if (!View.IsEditing && CanTake)
 				{
 					<button type="button" data-menu="zone-edit" @onclick="() => View.Edit(true, new(zoned.Picture.Id, zoned.Zone.Id))"></button>
+					<button type="button" data-menu="zone-tilt" @onclick="() => { View.Edit(true, new(zoned.Picture.Id, zoned.Zone.Id)); _IsTilting = true; }"></button>
 				}
 			}
 			@if (_MenuAt is not null && CanTake)
@@ -346,7 +353,7 @@
 							}
 							@if (view.Zones.Find(IsSelected) is { } handled)
 							{
-								<ZoneHandles Zone="Drawn(handled)" Ratio="LinkedZones.RatioOf(picture)" Width="placed.Picture.Width" CanTurn="ZoneTilts.CanTurn(handled.Zone, LinkedZones.RatioOf(picture), handled.WholeOf is not null || !handled.Rows.IsEmpty || handled.Zone.Hat is not null)"
+								<ZoneHandles Zone="Drawn(handled)" Ratio="LinkedZones.RatioOf(picture)" Width="placed.Picture.Width" Frame="IsTilting ? FrameOf(handled) : null" CanTurn="CanTurn(handled)"
 								             OnDown="down => ZoneDown(down.Args, handled, boxId, down.Part, default)" OnKey="key => HandleKey(key.Args, handled, key.Part)"/>
 							}
 							@if (_Drag is { Kind: DragKind.Draw, IsOn: true, Now: { } ghost } && _Drag.Picture == picture.Id)
@@ -510,7 +517,7 @@
 		Arc,
 		Turn,
 
-		/// <summary>The pin of the ball, see <see cref="TiltBall"/>.</summary>
+		/// <summary>The pin of a zone, or the zone itself while a drag tilts it.</summary>
 		Tilt,
 	}
 
@@ -533,6 +540,11 @@
 		/// <summary>What of the zone was taken.</summary>
 		public ZonePart Part { get; init; }
 		public PictureZone? Now { get; set; }
+
+		/// <summary>For a tilt: where the handles were at the start, the new tilt, and all zones that have it, by their ids.</summary>
+		public TiltFrame Frame { get; init; }
+		public ZoneTilt? Tilt { get; set; }
+		public Dictionary<string, PictureZone>? Tilted { get; set; }
 
 		/// <summary>The pointer has moved far enough that this is no click.</summary>
 		public bool IsOn { get; set; }
@@ -572,8 +584,60 @@
 	/// <summary>The picture whose background is being removed.</summary>
 	private string? _Clearing;
 
-	/// <summary>The next zone that is clicked gives its tilt to the selected one.</summary>
-	private bool _TiltsLike;
+	/// <summary>A drag tilts zones and doesn't move them. It stays on for one zone after the other, until Escape.</summary>
+	private bool _IsTilting;
+
+	/// <summary>Only the selected part of a control is tilted, and not all of them as one piece.</summary>
+	private bool _TiltsAlone;
+
+	/// <summary>Each zone that is clicked gets the tilt of the selected one, until Escape.</summary>
+	private bool _CopiesTilt;
+
+	private bool IsTilting => _IsTilting && View.IsEditing;
+
+	private void ToggleEditing()
+	{
+		(_IsTilting, _TiltsAlone, _CopiesTilt) = (false, false, false);
+		View.Edit(!View.IsEditing);
+	}
+
+	private void ToggleTilting() => (_IsTilting, _TiltsAlone, _CopiesTilt) = (!_IsTilting, false, false);
+
+	/// <summary>Escape ends one thing after the other.</summary>
+	/// <returns>Whether there was one.</returns>
+	private bool EndTilt()
+	{
+		if (_CopiesTilt)
+		{
+			_CopiesTilt = false;
+			return true;
+		}
+
+		if (_IsTilting)
+		{
+			ToggleTilting();
+			return true;
+		}
+
+		return false;
+	}
+
+	private void ToolsKey(KeyboardEventArgs args)
+	{
+		if (args.Key == "Escape")
+		{
+			EndTilt();
+		}
+	}
+
+	private bool CanTurn(ZoneVm zone) => TiltedWith(zone).Length > 1 || ZoneTilts.CanTurn(zone.Zone, LinkedZones.RatioOf(zone.Picture), zone.WholeOf is not null || !zone.Rows.IsEmpty || zone.Zone.Hat is not null);
+
+	private ImmutableArray<PictureZone> TiltedWith(ZoneVm zone) => LinkedZones.TiltedWith(ShownDevice, zone.Picture, zone.Zone, _TiltsAlone);
+
+	/// <summary>Where the handles are for the tilt of a zone, as it is drawn.</summary>
+	private TiltFrame FrameOf(ZoneVm zone) => ZoneTilts.FrameOf([..TiltedWith(zone).Select(part => _Drag is { IsOn: true, Tilted: { } tilted } && tilted.TryGetValue(part.Id, out var now) ? now : part)], Drawn(zone), LinkedZones.RatioOf(zone.Picture));
+
+	private bool IsWith(ZoneVm zone) => IsTilting && Selected is { } selected && selected != zone && selected.Picture.Id == zone.Picture.Id && TiltedWith(selected).Contains(zone.Zone);
 
 	/// <summary>The zone that was selected last. A new one on the same picture lies as it does.</summary>
 	private ZonePlace? _Last;
@@ -636,7 +700,7 @@
 	// Only for a zone whose input is part of something, or could be.
 	private bool HasLinkedTools => !_IsHidden && View.IsEditing && CanTake && Selected is not null;
 
-	private bool HasLabelTools => HasLinkedTools && MissingOf(Selected!).IsEmpty;
+	private bool HasLabelTools => HasLinkedTools && !_IsTilting && MissingOf(Selected!).IsEmpty;
 
 	/// <summary>The parts of its control that could get a zone beside this one.</summary>
 	private ImmutableArray<GroupPart> MissingOf(ZoneVm zone) => zone is { WholeOf: null, Group: not null } ? LinkedZones.Missing(ShownDevice, zone.Picture, zone.Zone) : [];
@@ -1017,7 +1081,7 @@
 		                  Name="@zone.Name" Cut="view.Cuts[zone.Name]" Out="@zone.Out" Device="zone.Device" More="@zone.More" Href="@Cards?.Href(zone.Place)" Subject="zone.Subject" IsEditing="View.IsEditing"
 		                  Part="@(zone.WholeOf is null ? zone.Rows.FirstOrDefault()?.Part : null)" Signs="@(zone.WholeOf is null ? null : SignsOf(zone, label, view.SignsOf(zone, KindOf(zone), picture)))" SignsAcross="@(zone.WholeOf is null ? 1 : ZoneSign.Across(KindOf(zone), zone.Rows.Length))" Rows="zone.Rows" PartAt="args => PartAt(zone, args)"
 		                  Pointed="_Pointed" Same="SameAs(zone)" HasLabel="@(block.Group is null && zone.Zone.Id == block.Zones[0].Zone.Id)" LabelState="@LabelState(block)"
-		                  IsSelected="@IsSelected(zone)" Grip="GripOf(view, zone, picture)" IsCurrent="zone.IsCurrent" Light="zone.Light" ShowsControl="LinesOf(zone).Control" ShowsLight="LinesOf(zone).Light" OnPickLight="args => PickLightAsync(args, zone.Light)"
+		                  IsSelected="@IsSelected(zone)" IsTilting="IsTilting" IsWith="IsWith(zone)" Grip="GripOf(view, zone, picture)" IsCurrent="zone.IsCurrent" Light="zone.Light" ShowsControl="LinesOf(zone).Control" ShowsLight="LinesOf(zone).Light" OnPickLight="args => PickLightAsync(args, zone.Light)"
 		                  OnPick="args => PickAsync(args, zone)" OnOpen="() => Open(zone)" OnDown="down => ZoneDown(down.Args, zone, boxId, down.Part, label)" OnKey="args => ZoneKey(args, zone)"
 		                  Loose="@(IsLoose(block, label) ? _Loose : null)" Mark="@(IsLoose(block, label) ? LooseMarkOf(ZoneId(zone), loose) : null)" OnMenu="() => ZoneMenu(zone)"/>;
 
@@ -1079,6 +1143,12 @@
 
 	private LabelRect? GripOf(ViewVm view, ZoneVm zone, LabelRect picture)
 	{
+		if (_IsTilting)
+		{
+			// The handles for the tilt are there instead.
+			return null;
+		}
+
 		if (IsSelected(zone) && ZoneTilts.IsTilted(Drawn(zone)))
 		{
 			const double side = 9.0;
@@ -1488,6 +1558,7 @@
 
 	/// <summary>The zone as it is drawn: where the pointer has dragged it to, until that is in the profile.</summary>
 	private PictureZone Drawn(ZoneVm zone) =>
+		_Drag is { IsOn: true, Tilted: { } tilted } && _Drag.Picture == zone.Picture.Id && tilted.TryGetValue(zone.Zone.Id, out var part) ? part :
 		_Drag is { IsOn: true, Now: { } now } drag && drag.Picture == zone.Picture.Id && drag.Zone == zone.Zone.Id ? now : zone.Zone;
 
 	private async Task PickAsync(MouseEventArgs args, ZoneVm zone)
@@ -1631,7 +1702,8 @@
 
 	private void BoxDown(PointerEventArgs args, DevicePicture picture, string boxId)
 	{
-		if (!View.IsEditing || args.Button != 0)
+		// A click that misses the zone ends nothing while a tilt is copied.
+		if (!View.IsEditing || args.Button != 0 || _CopiesTilt)
 		{
 			return;
 		}
@@ -1650,20 +1722,23 @@
 			return;
 		}
 
-		if (_TiltsLike && part == ZonePart.Zone && Selected is { } like && like != zone)
+		if (_CopiesTilt && part == ZonePart.Zone && Selected is { } from)
 		{
-			_TiltsLike = false;
-			SetTilt(like, zone.Zone.Tilt, false);
+			if (from != zone)
+			{
+				SetTilt(zone, from.Zone.Tilt, false);
+			}
+
 			return;
 		}
 
-		_TiltsLike = false;
+		_CopiesTilt = false;
 		var box = DetailsRect.Capture(Js, boxId, args.PointerId);
 		_Drag = new()
 		{
-			Kind = part switch { ZonePart.Grip => DragKind.Size, ZonePart.Label => DragKind.Label, ZonePart.Zone => DragKind.Move, ZonePart.Turn => DragKind.Turn, _ => DragKind.Arc }, Part = part,
+			Kind = part switch { ZonePart.Grip => DragKind.Size, ZonePart.Label => DragKind.Label, ZonePart.Zone when !_IsTilting => DragKind.Move, ZonePart.Zone or ZonePart.Pin => DragKind.Tilt, ZonePart.Turn => DragKind.Turn, _ => DragKind.Arc }, Part = part,
 			Picture = zone.Picture.Id, Zone = zone.Zone.Id, Box = box, Held = HeldAt(zone.Picture), Label = label.Rect, From = Point(box, args), Start = zone.Zone,
-			Before = part == ZonePart.Label && ViewOf(zone) is { } view ? Place(view) : null,
+			Before = part == ZonePart.Label && ViewOf(zone) is { } view ? Place(view) : null, Frame = _IsTilting ? FrameOf(zone) : default,
 		};
 		View.Select(new(zone.Picture.Id, zone.Zone.Id));
 	}
@@ -1726,6 +1801,16 @@
 		}
 
 		drag.IsOn = true;
+		if (drag.Kind is DragKind.Tilt or DragKind.Turn)
+		{
+			var picture = PictureOf(drag);
+			var ratio = LinkedZones.RatioOf(picture);
+			drag.Tilt = drag.Kind == DragKind.Turn ? drag.Frame.TurnedTo(point.X, point.Y / ratio, args.ShiftKey) : drag.Frame.Leaned(x, y / ratio, drag.Box.Width);
+			drag.Tilted = ZoneTilts.Tilted(picture, LinkedZones.TiltedWith(ShownDevice, picture, drag.Start!, _TiltsAlone), drag.Start!, drag.Tilt).ToDictionary(static part => part.Id);
+			drag.Now = drag.Tilted[drag.Zone!];
+			return;
+		}
+
 		drag.Now = drag.Kind switch
 		{
 			DragKind.Draw => PictureEdits.Between(new() { Id = string.Empty }, drag.From, (Math.Clamp(point.X, 0.0, 1.0), Math.Clamp(point.Y, 0.0, 1.0))),
@@ -1733,14 +1818,12 @@
 			DragKind.Move => PictureEdits.Moved(drag.Start!, drag.Start!.X + x, drag.Start.Y + y),
 			DragKind.Arc => AxisArcs.Dragged(PictureOf(drag), drag.Start!, drag.Now ?? drag.Start!, drag.Part, x, y, args.ShiftKey),
 			DragKind.Label => WithLabel(drag, x, y),
-			DragKind.Turn => ZoneTilts.TurnedTo(drag.Start!, point, LinkedZones.RatioOf(PictureOf(drag)), args.ShiftKey),
-			DragKind.Tilt => drag.Now,
 			_ => ZoneTilts.Dragged(drag.Start!, x, y, LinkedZones.RatioOf(PictureOf(drag))),
 		};
-		if (drag is { Kind: DragKind.Label, Before: { } before, Held: { } picture, Now: { LabelX: { } left, LabelY: { } top } } && _Views.Find(view => view.Picture.Id == drag.Picture) is { } view)
+		if (drag is { Kind: DragKind.Label, Before: { } before, Held: { } held, Now: { LabelX: { } left, LabelY: { } top } } && _Views.Find(view => view.Picture.Id == drag.Picture) is { } view)
 		{
-			drag.At = (picture.X + point.X * picture.Width, picture.Y + point.Y * picture.Height);
-			FindOnto(drag, view, before, drag.Label with { X = picture.X + left * picture.Width, Y = picture.Y + top * picture.Height });
+			drag.At = (held.X + point.X * held.Width, held.Y + point.Y * held.Height);
+			FindOnto(drag, view, before, drag.Label with { X = held.X + left * held.Width, Y = held.Y + top * held.Height });
 		}
 	}
 
@@ -1785,12 +1868,6 @@
 
 	private DevicePicture PictureOf(Drag drag) => _Views.Find(view => view.Picture.Id == drag.Picture)?.Picture ?? new() { Id = drag.Picture, File = string.Empty };
 
-	/// <summary>The pin of the ball is dragged. The zone follows at once, and the profile gets it when the pin is let go.</summary>
-	private void DragTilt(ZoneVm zone, ZoneTilt tilt)
-	{
-		_Drag ??= new() { Kind = DragKind.Tilt, Picture = zone.Picture.Id, Zone = zone.Zone.Id, Box = new(), Held = HeldAt(zone.Picture), From = default, Start = zone.Zone, IsOn = true };
-		_Drag.Now = ZoneTilts.With(zone.Picture, zone.Zone, tilt);
-	}
 
 	/// <param name="isStep">One of several in a row, such as of a key, which are one step of undo.</param>
 	private void SetTilt(ZoneVm zone, ZoneTilt? tilt, bool isStep)
@@ -1800,26 +1877,60 @@
 			Work.EndStep();
 		}
 
-		ChangeZone(zone, current => ZoneTilts.With(zone.Picture, current, tilt), isStep ? $"tilt-keys-{zone.Picture.Id}-{zone.Zone.Id}" : null);
+		if (Shown is { } shown)
+		{
+			Work.Edit(document => LinkedZones.Tilt(document, shown.Alias, zone.Picture.Id, zone.Zone.Id, tilt, _TiltsAlone), isStep ? $"tilt-keys-{zone.Picture.Id}-{zone.Zone.Id}" : null);
+		}
+
 		if (!isStep)
 		{
 			Work.EndStep();
 		}
 	}
 
+	/// <summary>An arrow key while zones are tilted.</summary>
+	/// <returns>False if it is another key.</returns>
+	private bool TiltKey(KeyboardEventArgs args, ZoneVm zone, bool isTurn)
+	{
+		var (x, y) = Way(args.Key);
+		if (args.AltKey || args.MetaKey || (x, y) == (0, 0))
+		{
+			return false;
+		}
+
+		ModeDom.PreventDefault(Js);
+		View.Select(new(zone.Picture.Id, zone.Zone.Id));
+		var tilt = zone.Zone.Tilt ?? new();
+		if (!isTurn)
+		{
+			// The first step from flat is already one that can be seen.
+			var (step, (pinX, pinY)) = (args.ShiftKey ? 0.25 : 0.1, ZoneTilts.PinOf(tilt));
+			SetTilt(zone, ZoneTilts.Leaning(tilt, pinX + x * step, pinY + y * step), true);
+		}
+		else if (CanTurn(zone))
+		{
+			SetTilt(zone, tilt with { Turn = tilt.Turn + (x - y) * (args.ShiftKey ? ZoneTilts.TurnStep : 2.0) }, true);
+		}
+
+		return true;
+	}
+
 	/// <summary>An arrow key on a handle of a zone. All others do what they do on the zone itself.</summary>
 	private void HandleKey(KeyboardEventArgs args, ZoneVm zone, ZonePart part)
 	{
+		if (part is ZonePart.Pin or ZonePart.Turn)
+		{
+			if (!TiltKey(args, zone, part == ZonePart.Turn || args.CtrlKey))
+			{
+				ZoneKey(args, zone);
+			}
+
+			return;
+		}
+
 		if (args is { CtrlKey: false, AltKey: false, MetaKey: false } && Way(args.Key) is var (x, y) && (x, y) != (0, 0))
 		{
 			ModeDom.PreventDefault(Js);
-			if (part == ZonePart.Turn)
-			{
-				var tilt = zone.Zone.Tilt ?? new();
-				SetTilt(zone, tilt with { Turn = tilt.Turn + (x - y) * (args.ShiftKey ? ZoneTilts.TurnStep : 2.0) }, true);
-				return;
-			}
-
 			ChangeZone(zone, current => AxisArcs.Nudged(zone.Picture, current, part, x, y, args.ShiftKey), $"arc-keys-{part}-{zone.Picture.Id}-{zone.Zone.Id}");
 			return;
 		}
@@ -1865,6 +1976,14 @@
 			return;
 		}
 
+		if (drag.Tilted is not null)
+		{
+			Work.EndStep();
+			Work.Edit(document => LinkedZones.Tilt(document, shown.Alias, drag.Picture, drag.Zone!, drag.Tilt, _TiltsAlone));
+			Work.EndStep();
+			return;
+		}
+
 		if (drag.Kind != DragKind.Draw)
 		{
 			Work.Edit(document => PictureEdits.ChangeZone(document, shown.Alias, drag.Picture, drag.Zone!, zone => now with { Id = zone.Id }));
@@ -1883,6 +2002,11 @@
 
 	private void ZoneKey(KeyboardEventArgs args, ZoneVm zone)
 	{
+		if (IsTilting && TiltKey(args, zone, args.CtrlKey))
+		{
+			return;
+		}
+
 		if (args.CtrlKey || args.AltKey || args.MetaKey)
 		{
 			return;
@@ -1905,8 +2029,7 @@
 			case "Escape" when _Drag is { IsOn: true }:
 				_Drag = null;
 				break;
-			case "Escape" when _TiltsLike:
-				_TiltsLike = false;
+			case "Escape" when EndTilt():
 				break;
 			case "Escape":
 				View.Select(null);
