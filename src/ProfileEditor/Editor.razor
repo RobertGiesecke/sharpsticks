@@ -147,7 +147,7 @@ else
 		}
 		<div class="body @(_ShowSettings ? "off" : null)">
 			<ModePane Work="work" IsRunning="@(Word == "running" && ShowsRunning)" PausedMode="@(ShowsRunning ? StartText.PausedMode(OpenProfile) : null)"/>
-			<main>
+			<main @onclick="MainClick" @onkeydown="MainKey">
 				@switch (_Tab)
 				{
 					case Tab.Inputs:

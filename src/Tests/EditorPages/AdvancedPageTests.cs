@@ -103,6 +103,29 @@ public sealed class AdvancedPageTests
 		Assert.Equal(2, Shown(page).Length);
 	}
 
+	/// <summary>The details are where the list of problems is. A click on the line that is selected already has to show them too.</summary>
+	[Fact]
+	public async Task TheListOfProblems_MakesRoom_ForTheLineThatIsClicked()
+	{
+		await using var page = await OpenAsync(("first", Own("smooth", "\"needed\": 1, \"strength\": 7")), ("second", Own("smooth", "\"needed\": 1")));
+		await page.UntilAsync(() => page.Has("#to-fix"));
+		await page.ClickAsync("main [data-route=first]");
+
+		await page.ClickAsync("#to-fix");
+		Assert.True(page.Has(".problems-head"));
+		await page.ClickAsync("main [data-route=first]");
+		Assert.False(page.Has(".problems-head"));
+		Assert.True(page.Has(OwnAdvanced));
+
+		await page.ClickAsync("#to-fix");
+		await page.ClickAsync("#tab-routes");
+		await page.ClickAsync("#to-fix");
+		Assert.True(page.Has(".problems-head"));
+		await page.FocusAsync("main [tabindex='0']");
+		await page.PressAsync("ArrowDown");
+		Assert.False(page.Has(".problems-head"));
+	}
+
 	[Fact]
 	public async Task TheSearch_LeadsToAHiddenField()
 	{

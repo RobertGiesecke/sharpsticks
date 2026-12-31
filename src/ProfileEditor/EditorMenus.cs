@@ -26,6 +26,34 @@ public partial class Editor
 
 	private EventCallback<MouseEventArgs> RootMenu => new(Quiet.Instance, (Func<MouseEventArgs, Task>)OnMenuAsync);
 
+	private EventCallback<MouseEventArgs> MainClick => new(Quiet.Instance, (Action)(() => ShowDetailsOf(".row")));
+
+	private EventCallback<KeyboardEventArgs> MainKey => new(Quiet.Instance, (Action<KeyboardEventArgs>)(args =>
+	{
+		if (args is { Key: "ArrowUp" or "ArrowDown", CtrlKey: false, AltKey: false })
+		{
+			ShowDetailsOf("[tabindex='0']");
+		}
+	}));
+
+	/// <summary>Whoever goes to a line of a list wants to see its details. The list of problems is where they are, also if the line was selected before.</summary>
+	/// <param name="what">Where the event has to come from.</param>
+	private void ShowDetailsOf(string what)
+	{
+		if (!_ShowProblems)
+		{
+			return;
+		}
+
+		using var target = ModeDom.EventTarget((IJSInProcessRuntime)Js);
+		using var line = target?.Invoke<IJSInProcessObjectReference?>("closest", what);
+		if (line is not null)
+		{
+			_ShowProblems = false;
+			StateHasChanged();
+		}
+	}
+
 	/// <summary>
 	/// Selects what was clicked, as a click does, and opens its menu. Whatever has none keeps the menu of the browser.
 	/// </summary>
