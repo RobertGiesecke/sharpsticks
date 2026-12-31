@@ -1,5 +1,21 @@
 @* The symbol of a part of a group: an arrow, a dot for press, a dot in a ring for pressing harder, the number of a stage. In the colour of the text around it. *@
-@if (Part.Key == "twist")
+@if (IsSolid && Part.IsAxis && Part.Key != "twist")
+{
+	<svg class="part-sign solid" width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M7 0.6L11.2 5H8.8V9H11.2L7 13.4L2.8 9H5.2V5H2.8Z" transform="@(Part.Key == "x" ? "rotate(90 7 7)" : null)"></path></svg>
+}
+else if (IsSolid && HatDto.TryParseDirection(Part.Key, out var way))
+{
+	<svg class="part-sign solid" width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M7 1L12.4 7.2H9.2V13H4.8V7.2H1.6Z" transform="rotate(@((int)way * 45) 7 7)"></path></svg>
+}
+else if (IsSolid && Part.Key is "press" or "pressHarder")
+{
+	<svg class="part-sign solid" width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">@if (Part.Key != "press")
+		{
+			<circle class="edge" cx="7" cy="7" r="5"></circle>
+			<circle class="ring" cx="7" cy="7" r="5"></circle>
+		}<circle cx="7" cy="7" r="@(Part.Key == "press" ? "3.4" : "2.4")"></circle></svg>
+}
+else if (Part.Key == "twist")
 {
 	<svg class="part-sign" width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M11.6 7A4.6 4.6 0 1 1 9.9 3.4M10.4 0.9V3.8H7.5" fill="none" stroke="currentColor" stroke-width="1.4"></path></svg>
 }
@@ -20,9 +36,12 @@ else if (Part.Key is "press" or "pressHarder")
 }
 else
 {
-	<span class="part-sign small" aria-hidden="true">@Part.Key</span>
+	<span class="part-sign small @(IsSolid ? "solid" : null)" aria-hidden="true">@Part.Key</span>
 }
 
 @code {
 	[Parameter, EditorRequired] public GroupPart Part { get; set; } = null!;
+
+	/// <summary>Filled and with a dark edge, for one that is used on a photo.</summary>
+	[Parameter] public bool IsSolid { get; set; }
 }

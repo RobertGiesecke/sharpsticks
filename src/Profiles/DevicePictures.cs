@@ -170,6 +170,9 @@ public sealed record PictureZone
 	/// <summary>A key of <see cref="DeviceDto.Groups"/>: the control as a whole, with all its parts.</summary>
 	public string? Group { get; init; }
 
+	/// <summary>For a zone of a whole control with a press and a second one: the second one is on the left, as on the other side of a device. False: on the right.</summary>
+	public bool IsSecondPressLeft { get; init; }
+
 	/// <summary>The light that is there. A zone can have one besides its control: a button that shines.</summary>
 	public PictureLight? Light { get; init; }
 
@@ -192,7 +195,7 @@ public sealed record PictureZone
 	public bool IsAssigned => Axis is not null || Button is not null || Hat is not null || Group is not null;
 
 	/// <summary>Without its control. A light stays.</summary>
-	public PictureZone Without() => this with { Axis = null, Button = null, Hat = null, Direction = null, Group = null };
+	public PictureZone Without() => this with { Axis = null, Button = null, Hat = null, Direction = null, Group = null, IsSecondPressLeft = false };
 }
 
 /// <summary>A photo of a device. The bytes are a file in <see cref="DevicePictures.Folder"/>, which the profile only names.</summary>
@@ -320,6 +323,7 @@ public static partial class DevicePictures
 			Hat = hat,
 			Direction = hat is not null && Text(zone, "direction") is { } way && HatDto.TryParseDirection(way, out var direction) ? direction : null,
 			Group = axis is null && button is null && hat is null ? Text(zone, "group") : null,
+			IsSecondPressLeft = Text(zone, "secondPress") == "left",
 			Light = zone["light"] is JsonObject light && Text(light, "type") is { } type ? new(type, Text(light, "package"), PictureLight.TextOf(light["values"] as JsonObject ?? [])) : null,
 			LabelX = labelX,
 			LabelY = labelY,
@@ -493,6 +497,11 @@ public static partial class DevicePictures
 		else if (zone.Group is { } group)
 		{
 			item["group"] = group;
+		}
+
+		if (zone.IsSecondPressLeft)
+		{
+			item["secondPress"] = "left";
 		}
 
 		if (zone.Light is { } light)

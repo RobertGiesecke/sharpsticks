@@ -188,7 +188,7 @@ public static class Menus
 		[
 			[new("zone-go", "Go to {0}"), new("zone-light-go", "Go to {0}"), new("zone-add-route")],
 			[
-				new("zone-edit", "Edit this zone"), new("zone-tilt", "Tilt") { Mark = MenuMark.Check }, new("zone-add-linked", "Add zone for {0}"), new("zone-join"), new("labels-merge"), new("labels-split"),
+				new("zone-edit", "Edit this zone"), new("zone-tilt", "Tilt") { Mark = MenuMark.Check }, new("zone-add-linked", "Add zone for {0}"), new("zone-join"), new("zone-presses", "Swap presses"), new("labels-merge"), new("labels-split"),
 			],
 			[new("zone-assign"), new("zone-light"), new("zone-rename", "Rename"), new("zone-shape", "Make it {0}"), new("zone-delete", "Delete zone")],
 		],

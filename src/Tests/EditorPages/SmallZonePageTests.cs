@@ -226,6 +226,42 @@ public sealed class SmallZonePageTests
 	}
 
 	[Fact]
+	public async Task OnlyThePartThatIsUsed_IsSolid()
+	{
+		var (page, run) = await OpenAsync(_Hat, 60.0);
+		await using var _ = page;
+		Assert.Empty(Solid());
+
+		run.Press("right", 18);
+		await page.UntilAsync(() => Solid() is ["right"]);
+		run.Press("right", 18, false);
+		await page.UntilAsync(() => Solid() is []);
+
+		string[] Solid() => [..page.All("[data-zone=z1] .pz-sign").Where(static sign => sign.All(".part-sign.solid").Any()).Select(static sign => sign["data-part"]!)];
+	}
+
+	[Fact]
+	public async Task PressAndSecondPress_CanBeSwapped_InTheRowAndInTheMenu()
+	{
+		var (page, _) = await OpenAsync(Buttons(DeviceGroupKind.Wheel, ("up", 9), ("down", 10), ("press", 11), ("pressHarder", 12)), 60.0);
+		await using var _1 = page;
+		Assert.Equal((true, false), (IsLeft("press"), IsLeft("pressHarder")));
+
+		Assert.Contains("Swap presses", await page.MenuAsync("[data-zone=z1]"));
+		await page.ChooseInMenuAsync("Swap presses");
+		Assert.Equal((false, true), (IsLeft("press"), IsLeft("pressHarder")));
+
+		await page.ClickAsync("#pic-edit");
+		await page.ClickAsync("[data-zone=z1]");
+		await page.ClickAsync("#zone-presses");
+		Assert.Equal((true, false), (IsLeft("press"), IsLeft("pressHarder")));
+		await page.ClickAsync("#undo");
+		Assert.True(IsLeft("pressHarder"));
+
+		bool IsLeft(string part) => page.One($"[data-zone=z1] .pz-sign[data-part={part}]")["style"]!.Contains("left:26%", StringComparison.Ordinal);
+	}
+
+	[Fact]
 	public async Task AStage_ShowsItsNumber()
 	{
 		var (page, run) = await OpenAsync(Buttons(DeviceGroupKind.Stages, ("1", 1), ("2", 2)));

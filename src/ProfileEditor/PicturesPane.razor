@@ -153,6 +153,10 @@
 					{
 						<b class="nm">@linked.GroupName</b>
 						<button class="b" id="zone-split" data-menu="zone-join" data-action="@($"One zone each for {linked.GroupName}")" title="Split it into a zone for each part." @onclick="() => Split(linked)">One zone each</button>
+						@if (HasBothPresses(linked))
+						{
+							<button class="b" id="zone-presses" data-menu="zone-presses" data-action="@($"Swap press and second press of {linked.GroupName}")" title="@($"The second press is on the {(linked.Zone.IsSecondPressLeft ? "left" : "right")} in this zone. Put it on the other side, as it is in the photo.")" @onclick="() => SwapPresses(linked)">Swap presses</button>
+						}
 					}
 					else if (linked.Group is { } group)
 					{
@@ -232,6 +236,10 @@
 				{
 					<button type="button" data-menu="zone-edit" @onclick="() => View.Edit(true, new(zoned.Picture.Id, zoned.Zone.Id))"></button>
 					<button type="button" data-menu="zone-tilt" @onclick="() => { View.Edit(true, new(zoned.Picture.Id, zoned.Zone.Id)); _IsTilting = true; }"></button>
+				}
+				@if (CanTake && (!View.IsEditing || IsTilting) && HasBothPresses(zoned))
+				{
+					<button type="button" data-menu="zone-presses" @onclick="() => SwapPresses(zoned)"></button>
 				}
 			}
 			@if (_MenuAt is not null && CanTake)
@@ -1285,6 +1293,10 @@
 			? new(picture.X + drawn.X * picture.Width, picture.Y + drawn.Y * picture.Height, drawn.Width * picture.Width, drawn.Height * picture.Height)
 			: default;
 	}
+
+	private static bool HasBothPresses(ZoneVm zone) => zone.WholeOf is not null && zone.Rows.Any(static row => row.Part.Key == "press") && zone.Rows.Any(static row => row.Part.Key == "pressHarder");
+
+	private void SwapPresses(ZoneVm of) => ChangeZone(of, static zone => zone with { IsSecondPressLeft = !zone.IsSecondPressLeft });
 
 	private DeviceGroupKind KindOf(ZoneVm whole) => ShownDevice!.Groups![whole.WholeOf!].Kind;
 

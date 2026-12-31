@@ -468,6 +468,60 @@ public sealed partial class LinkedZonesTests
 		Assert.Equal(part, parts[LinkedZones.Nearest(Places(DeviceGroupKind.Thumbstick, parts), x, y)].Key);
 	}
 
+	private static readonly DeviceGroupDto Wheel = new() { Kind = DeviceGroupKind.Wheel, Name = "Wheel", Parts = Parts(("up", 9), ("down", 10), ("press", 11), ("pressHarder", 12)) };
+
+	private static string SignsOf(DeviceGroupKind kind, bool isLeft, params string[] parts) => string.Join(' ', LinkedZones.Signs(kind, [..GroupParts.Of(kind).Where(part => parts.Contains(part.Key)),
+		..parts.Contains("pressHarder") && kind == DeviceGroupKind.Hat ? GroupParts.Of(DeviceGroupKind.Wheel).Where(static part => part.Key == "pressHarder") : []], isLeft).Select(static at => FormattableString.Invariant($"{at.X},{at.Y}")));
+
+	[Fact]
+	public void PressAndSecondPress_AreBesideEachOther()
+	{
+		Assert.Equal("0,-1 0,1 -0.75,0 0.75,0", SignsOf(DeviceGroupKind.Wheel, false, "up", "down", "press", "pressHarder"));
+		Assert.Equal("0,-1 0,1 0.75,0 -0.75,0", SignsOf(DeviceGroupKind.Wheel, true, "up", "down", "press", "pressHarder"));
+
+		// Alone it is in the middle.
+		Assert.Equal("0,-1 0,1 0,0", SignsOf(DeviceGroupKind.Wheel, true, "up", "down", "press"));
+	}
+
+	[Fact]
+	public void InAHat_ThePressStaysInTheMiddle_AndTheSecondOneTakesACorner()
+	{
+		string[] cross = ["up", "right", "down", "left", "press", "pressHarder"];
+		Assert.Equal("0,-1 1,0 0,1 -1,0 0,0 1,-1", SignsOf(DeviceGroupKind.Hat, false, cross));
+		Assert.Equal("0,-1 1,0 0,1 -1,0 0,0 -1,-1", SignsOf(DeviceGroupKind.Hat, true, cross));
+
+		// One that a direction has is taken, and with all of them it is between the middle and the corner.
+		Assert.EndsWith(" 1,1", SignsOf(DeviceGroupKind.Hat, false, [..cross, "upRight"]));
+		Assert.EndsWith(" 0.5,-0.5", SignsOf(DeviceGroupKind.Hat, false, [..cross, "upRight", "downRight", "downLeft", "upLeft"]));
+	}
+
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public void TheZonesOfAWheel_AreWhereItsSymbolsWere_AndJoinedTheyKeepTheSides(bool isLeft)
+	{
+		var whole = Zone("z1", size: 0.3) with { Group = "g", IsSecondPressLeft = isLeft };
+		var split = LinkedZones.Split(Document(Wheel, whole), "stick", "p1", "z1");
+		var zones = Zones(split).ToDictionary(static zone => zone.Button!.Value);
+		Assert.All(zones.Values, static zone => Assert.False(zone.IsSecondPressLeft));
+		Assert.True(zones[9].Y < zones[11].Y && zones[11].Y < zones[10].Y);
+		Assert.Equal(zones[11].Y, zones[12].Y);
+		Assert.Equal(isLeft, zones[12].X < zones[11].X);
+		Assert.InRange(zones[11].Width / zones[9].Width, 0.4, 0.5);
+
+		var joined = Assert.Single(Zones(LinkedZones.Join(split, "stick", "p1", "z1")));
+		Assert.Equal(("g", isLeft), (joined.Group, joined.IsSecondPressLeft));
+	}
+
+	[Fact]
+	public void TheSideOfTheSecondPress_IsStored()
+	{
+		var device = Document(Wheel, Zone("z1", size: 0.3) with { Group = "g", IsSecondPressLeft = true }, Zone("z2", size: 0.1, x: 0.1) with { Group = "g" }).Devices!["stick"]!;
+		var stored = device.Ui!["pictures"]!.ToJsonString();
+		Assert.Single(System.Text.RegularExpressions.Regex.Matches(stored, "\"secondPress\":\"left\""));
+		Assert.Equal([true, false], DevicePictures.Of(device!)[0].Zones.Select(static zone => zone.IsSecondPressLeft));
+	}
+
 	private static ImmutableArray<(double X, double Y)?> Places(DeviceGroupKind kind, ImmutableArray<GroupPart> parts) =>
 		PartPlaces.OfSigns(Zone("whole", size: 0.4) with { Shape = PictureZoneShape.Ellipse }, kind, parts, 0.02, 0.02, []);
 }

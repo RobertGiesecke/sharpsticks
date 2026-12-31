@@ -71,10 +71,10 @@
 }
 /* On a photo the colors of the theme can't be relied on: every line is a light one with a dark one around it, in both themes. The labels stand mostly beside the photo and keep the theme, which --t-… hands on to them. */
 /* Quiet until highlighted: the device is what one looks at, and the shapes only mark it. How much of each is there at rest, and how strong a fill is. */
-.ss .pic-box { --rest-rim: 50%; --rest-edge: .4; --rest-fill: 0%; --rest-axis: 0%; --rest-sign: .3; --rest-size: .667; --rest-line: .55; --fill-ac: 12%; --fill-live: 35%; --fill-level: 35%; --live-sign: var(--live);
+.ss .pic-box { --rest-rim: 50%; --rest-edge: .4; --rest-fill: 0%; --rest-axis: 0%; --rest-sign: .3; --rest-size: .667; --rest-line: .55; --fill-ac: 12%; --fill-live: 35%; --fill-level: 35%; --live-sign: var(--tx); --live-edge: 1px; --live-rim: 80%;
 	--arc-body: 30%; --arc-edge: 55%; --arc-out: .4; --arc-signs: .7; --arc-body-on: 60%; --arc-live: 75%; --arc-hidden: .6; }
 @media (prefers-contrast: more) {
-	.ss .pic-box { --rest-rim: 100%; --rest-edge: .8; --rest-fill: 50%; --rest-axis: 5%; --rest-sign: 1; --rest-size: 1; --rest-line: 1; --fill-ac: 35%; --fill-live: 90%; --fill-level: 100%; --live-sign: var(--bg);
+	.ss .pic-box { --rest-rim: 100%; --rest-edge: .8; --rest-fill: 50%; --rest-axis: 5%; --rest-sign: 1; --rest-size: 1; --rest-line: 1; --fill-ac: 35%; --fill-live: 90%; --fill-level: 100%; --live-sign: var(--bg); --live-edge: 2px; --live-rim: 100%;
 		--arc-body: 100%; --arc-edge: 100%; --arc-out: .8; --arc-signs: 1; --arc-body-on: 100%; --arc-live: 100%; --arc-hidden: .45; }
 }
 .ss .pic-box { --t-bg: var(--bg); --t-tx: var(--tx); --t-dim: var(--dim); --t-ac: var(--ac); --t-live: var(--live); position: absolute; isolation: isolate; touch-action: none; }
@@ -182,8 +182,15 @@
 }
 .ss .pz.lit:not(.axis):not(.hollow) .pz-sign { color: var(--live-sign); }
 .ss .pz.lit.hollow .pz-sign { color: var(--live); }
-.ss .pz.whole:has(.gr-sign.live) { --edge: 2px; --rim: var(--live); }
-.ss .pz.whole:not(.hollow):has(.gr-sign.live) { --fill: color-mix(in srgb, var(--live) var(--fill-live), transparent); }
+/* Of several parts only the one that is used lights up: solid and larger, on the photo itself. The others stay as at rest. */
+.ss .pz.whole:has(.gr-sign.live), .ss .pz.hat.lit { --edge: var(--live-edge); --rim: color-mix(in srgb, var(--live) var(--live-rim), transparent); --fill: none; }
+.ss .pz.whole:has(.gr-sign.live):not(.hollow), .ss .pz.hat.lit:not(.axis):not(.hollow) { --fill: none; }
+.ss .pz.whole:has(.gr-sign.live) { --sign-shown: var(--rest-sign); --sign-size: var(--rest-size); }
+.ss .pz-sign:is(:has(> .live), .live) { --sign-shown: 1; --sign-size: 1.5; z-index: 1; }
+.ss .part-sign.solid { overflow: visible; fill: currentColor; stroke: var(--bg); stroke-width: 1.6; stroke-linejoin: round; paint-order: stroke; }
+.ss .part-sign.solid > .edge { fill: none; stroke-width: 4; }
+.ss .part-sign.solid > .ring { fill: none; stroke: currentColor; stroke-width: 1.8; }
+.ss span.part-sign.solid { font-weight: 700; -webkit-text-stroke: 3px var(--bg); }
 .ss .pz.whole:not(.under):has(.gr-sign.live) { z-index: 1002; }
 .ss .pz.whole:has(.gr-sign.live) .pz-line path:not(.under) { stroke: var(--live); }
 

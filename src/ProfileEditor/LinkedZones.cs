@@ -402,10 +402,14 @@ public static class LinkedZones
 
 			var whole = Whole(picture, part.Id, ZoneTilts.OnSurface(selected with { X = left, Y = top, Width = width, Height = height }, tilt, pivot, ratio) with
 			{
+				// The presses stay on the sides where their zones were.
+				IsSecondPressLeft = Of("pressHarder") is { } second && Of("press") is { } first && second.X + second.Width / 2.0 < first.X + first.Width / 2.0 - 0.001,
 				Arc = null, Tilt = tilt, LabelX = pin.LabelX, LabelY = pin.LabelY, Light = selected.Light ?? own.Find(static zone => zone.Light is not null)?.Light,
 				Shape = part.Group.Kind == DeviceGroupKind.Hat ? PictureZoneShape.Ellipse : selected.Shape,
 			});
 			return picture with { Zones = [..picture.Zones.Where(zone => zone.Id == zoneId || !stored.Contains(zone)).Select(zone => zone.Id == zoneId ? whole : zone)] };
+
+			PictureZone? Of(string key) => own.Find(zone => PartOf(device, zone)?.Kind.Key == key);
 		});
 
 	/// <summary>Lets a zone stand for a whole control. It looks as after <see cref="Split"/> and <see cref="Join"/> then: round for a hat and a stick, and large enough for all symbols.</summary>
@@ -434,7 +438,7 @@ public static class LinkedZones
 	}
 
 	/// <summary>The zone for a whole control at the place of this one.</summary>
-	private static PictureZone Whole(DevicePicture picture, string group, PictureZone zone) => Grown(picture, zone.Without() with { Group = group });
+	private static PictureZone Whole(DevicePicture picture, string group, PictureZone zone) => Grown(picture, zone.Without() with { Group = group, IsSecondPressLeft = zone.IsSecondPressLeft });
 
 	/// <summary>A zone that is too small for all symbols of a control grows to all sides.</summary>
 	private static PictureZone Grown(DevicePicture picture, PictureZone zone)
@@ -459,23 +463,31 @@ public static class LinkedZones
 				return picture with { Zones = [..picture.Zones.SelectMany(zone => zone.Id == zoneId ? Arrows(picture, whole, parts) : [zone])] };
 			}
 
-			var isHat = device.Groups[id].Kind == DeviceGroupKind.Hat;
-			var (width, height) = isHat ? (whole.Width / 3.0, whole.Height / 3.0) : (whole.Width, whole.Height / parts.Count);
+			var kind = device.Groups[id].Kind;
+			var isHat = kind == DeviceGroupKind.Hat;
+			var places = Signs(kind, [..parts.Select(static part => part.Kind)], whole.IsSecondPressLeft);
+
+			// From top to bottom as their symbols are, and what is beside each other there shares a row.
+			var rows = kind is DeviceGroupKind.Wheel or DeviceGroupKind.Switch ? places.Select(static place => place.Y).Distinct().Order().ToList() : [..parts.Select(static (_, index) => (double)index)];
+			var (width, height) = isHat ? (whole.Width / 3.0, whole.Height / 3.0) : (whole.Width, whole.Height / rows.Count);
 			var between = Gap / 3.0;
 			var taken = picture.Zones.Select(static zone => zone.Id).ToList();
 			var zones = ImmutableArray.CreateBuilder<PictureZone>(parts.Count);
 			var others = isStick ? ZoneStack.Above(picture.Zones, picture.Zones.IndexOf(whole)) : [];
-			foreach (var (kind, part) in parts)
+			foreach (var (of, part) in parts)
 			{
-				var (x, y) = isHat ? PlaceOf(kind.Key) : (-1, zones.Count - 1);
+				var place = places[zones.Count];
+				var isPair = kind == DeviceGroupKind.Wheel && place.X != 0.0;
+				var wide = isPair ? width / 2.0 : width;
+				var (x, y) = isHat ? place : (isPair && place.X > 0.0 ? 0.0 : -1.0, (rows.Count == parts.Count && kind is not (DeviceGroupKind.Wheel or DeviceGroupKind.Switch) ? zones.Count : rows.IndexOf(place.Y)) - 1.0);
 				var zone = PictureEdits.Fit(Of(whole, part) with
 				{
-					X = whole.X + (x + 1) * width, Y = whole.Y + (y + 1) * height, Width = width - between, Height = height - between * RatioOf(picture),
+					X = whole.X + (x + 1.0) * wide, Y = whole.Y + (y + 1.0) * height, Width = wide - between, Height = height - between * RatioOf(picture),
 					Shape = isHat ? PictureZoneShape.Rectangle : whole.Shape,
 				});
 				if (isStick)
 				{
-					zone = PartOfStick(whole with { Tilt = null }, zone, kind.Key, least, RatioOf(picture), [..others, ..zones]);
+					zone = PartOfStick(whole with { Tilt = null }, zone, of.Key, least, RatioOf(picture), [..others, ..zones]);
 				}
 
 				if (zones.Count > 0)
@@ -597,10 +609,27 @@ public static class LinkedZones
 	/// <summary>The zone that has the place of a label that several share. Null if it places itself.</summary>
 	public static PictureZone? Pinned(IEnumerable<PictureZone> zones) => zones.FirstOrDefault(static zone => zone is { LabelX: not null, LabelY: not null });
 
+	/// <summary>How far a press and a second one are from the middle of a wheel. Used, they are larger, and still don't touch each other or hang far over its edge.</summary>
+	private const double BesidePress = 0.75;
+
 	/// <summary>Where the symbols of the parts are in a zone for the whole control, from -1 to 1 in both directions and in the order of the parts. Those of a stick can move away, see <see cref="PartPlaces"/>.</summary>
-	public static ImmutableArray<(double X, double Y)> Signs(DeviceGroupKind kind, ImmutableArray<GroupPart> parts) => kind == DeviceGroupKind.Stages
-		? [..parts.Select((_, index) => (parts.Length > 1 ? index * 2.0 / (parts.Length - 1) - 1.0 : 0.0, 0.0))]
-		: [..parts.Select(static part => PlaceOf(part.Key) is var (x, y) ? ((double)x, (double)y) : default)];
+	/// <param name="isSecondLeft">See <see cref="PictureZone.IsSecondPressLeft"/>.</param>
+	public static ImmutableArray<(double X, double Y)> Signs(DeviceGroupKind kind, ImmutableArray<GroupPart> parts, bool isSecondLeft = false)
+	{
+		var side = isSecondLeft ? -1.0 : 1.0;
+		return kind == DeviceGroupKind.Stages
+			? [..parts.Select((_, index) => (parts.Length > 1 ? index * 2.0 / (parts.Length - 1) - 1.0 : 0.0, 0.0))]
+			: [..parts.Select(part => part.Key switch
+			{
+				// In a hat, left and right are taken, and the corners can be too.
+				"pressHarder" when kind == DeviceGroupKind.Hat => new[] { (side, -1.0), (side, 1.0), (-side, -1.0), (-side, 1.0) }.Cast<(double X, double Y)?>().FirstOrDefault(IsFree) ?? (side / 2.0, -0.5),
+				"pressHarder" => (side * BesidePress, 0.0),
+				"press" when kind != DeviceGroupKind.Hat && parts.Any(static other => other.Key == "pressHarder") => (-side * BesidePress, 0.0),
+				var key => PlaceOf(key) is var (x, y) ? ((double)x, (double)y) : default,
+			})];
+
+		bool IsFree((double X, double Y)? place) => !parts.Any(other => other.Key != "pressHarder" && PlaceOf(other.Key) is var (x, y) && (x, y) == place);
+	}
 
 	/// <summary>The part whose symbol is nearest to a point of the zone.</summary>
 	/// <param name="signs">Where the symbols are, from <see cref="PartPlaces.OfSigns"/>.</param>

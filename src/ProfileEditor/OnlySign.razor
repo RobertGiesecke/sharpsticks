@@ -9,7 +9,7 @@
 	}
 	else if ((_Lit >= 0 ? Rows[_Lit] : PointedRow ?? (IsZoneSelected ? null : Rows.FirstOrDefault(static row => row.IsCurrent))) is { Part: var part } row)
 	{
-		<span class="pz-sign @(_Lit >= 0 ? "live" : row == PointedRow ? "at" : "cur")" data-part="@part.Key" style="@(string.Create(CultureInfo.InvariantCulture, $"--sign:{ZoneSign.BoxIn(Math.Min(Zone.Width, Zone.Height), 1, part.Key == "press"):0.#}px"))"><PartSign Part="part"/></span>
+		<span class="pz-sign @(_Lit >= 0 ? "live" : row == PointedRow ? "at" : "cur")" data-part="@part.Key" style="@(string.Create(CultureInfo.InvariantCulture, $"--sign:{ZoneSign.BoxIn(Math.Min(Zone.Width, Zone.Height), 1, part.Key == "press"):0.#}px"))"><PartSign Part="part" IsSolid="@(_Lit >= 0)"/></span>
 	}
 </span>
 

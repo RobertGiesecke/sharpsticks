@@ -35,7 +35,7 @@ public static class PartPlaces
 	/// <returns>Null for a symbol that has no place left.</returns>
 	public static ImmutableArray<(double X, double Y)?> OfSigns(PictureZone whole, DeviceGroupKind kind, ImmutableArray<GroupPart> parts, double width, double height, IReadOnlyCollection<PictureZone> above)
 	{
-		var usual = LinkedZones.Signs(kind, parts);
+		var usual = LinkedZones.Signs(kind, parts, whole.IsSecondPressLeft);
 		return
 		[
 			..parts.Select((part, index) => ZoneCover.FirstFree(kind == DeviceGroupKind.Thumbstick ? OfStick(part.Key, whole.Shape == PictureZoneShape.Ellipse) : [usual[index]],

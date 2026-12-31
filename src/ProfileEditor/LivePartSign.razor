@@ -1,6 +1,6 @@
 @* The symbol of a part of a group, lit up while its input is pressed, or away from where it rests. In a zone of a picture also marked while a click would take it. *@
 @inherits PointedPart
-<span class="gr-sign @(_IsLit ? "live" : IsPointed ? "at" : "d")"><PartSign Part="Part"/></span>
+<span class="gr-sign @(_IsLit ? "live" : IsPointed ? "at" : "d")"><PartSign Part="Part" IsSolid="@(_IsLit && ZoneId.Length > 0)"/></span>
 
 @code {
 	private bool _IsLit;
