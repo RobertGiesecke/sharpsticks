@@ -175,6 +175,217 @@ export async function clear(name, maxBytes) {
     return send(await canvas.convertToBlob({ type: 'image/webp', quality: 0.88 }), width, height, 'This picture', maxBytes);
 }
 
+/** The color that most of the edge of a picture has, or null if there is no such color, and the mean of all that is there. */
+function edgeOf({ width, height, data }) {
+    const edge = [];
+    for (let x = 0; x < width; x++) {
+        edge.push(x, (height - 1) * width + x);
+    }
+
+    for (let y = 0; y < height; y++) {
+        edge.push(y * width, y * width + width - 1);
+    }
+
+    const parts = [0, 1, 2].map((part) => edge.map((at) => data[at * 4 + part]));
+    const middle = parts.map((values) => [...values].sort((a, b) => a - b)[edge.length >> 1]);
+    const mean = parts.map((values) => Math.round(values.reduce((sum, value) => sum + value, 0) / edge.length));
+    const alike = edge.filter((at) => middle.every((value, part) => Math.abs(data[at * 4 + part] - value) <= 14)).length;
+    return { color: alike >= edge.length * 0.5 ? middle : null, mean };
+}
+
+/**
+ * Says of each pixel whether it is of the device: null for a photo in which nobody can tell. And what is to be where
+ * nothing is left of the picture: null for nothing at all.
+ */
+function deviceIn(image) {
+    const { data } = image;
+    let clear = 0;
+    for (let at = 3; at < data.length; at += 4) {
+        clear += data[at] < 16 ? 1 : 0;
+    }
+
+    if (clear > data.length / 4 * 0.03) {
+        return { isDevice: (at) => data[at * 4 + 3] >= 16, fill: null };
+    }
+
+    const { color, mean } = edgeOf(image);
+    return {
+        isDevice: color && ((at) => Math.abs(data[at * 4] - color[0]) > 14 || Math.abs(data[at * 4 + 1] - color[1]) > 14 || Math.abs(data[at * 4 + 2] - color[2]) > 14),
+        fill: `rgb(${(color ?? mean).join(' ')})`,
+    };
+}
+
+/**
+ * Where a picture is probably to be cut in two: in the middle of the widest gap between two parts of the device. As a share
+ * of its width, or of its height for a line from side to side.
+ */
+export async function cutAt(name) {
+    const { image } = await pixels(name, 300) ?? {};
+    const { isDevice } = image ? deviceIn(image) : {};
+    if (isDevice) {
+        const { width, height } = image;
+        for (const isAcross of [false, true]) {
+            const [length, other] = isAcross ? [height, width] : [width, height];
+            let [last, gap, middle] = [-1, 0, 0];
+            for (let line = 0; line < length; line++) {
+                let count = 0;
+                for (let on = 0; on < other; on++) {
+                    count += isDevice(isAcross ? line * width + on : on * width + line) ? 1 : 0;
+                }
+
+                if (count > other * 0.01) {
+                    if (last >= 0 && line - last - 1 > gap) {
+                        [gap, middle] = [line - last - 1, (line + last) / 2];
+                    }
+
+                    last = line;
+                }
+            }
+
+            if (gap > 0) {
+                return { at: (middle + 0.5) / length, isAcross };
+            }
+        }
+    }
+
+    return { at: 0.5, isAcross: false };
+}
+
+/**
+ * Takes the chips out of a side of a cut: what hangs on the line and is tiny beside the largest thing there, as the tip of a
+ * base that the line went through. The picture isn't changed by that, only what it is trimmed to.
+ * @param mask 1 for each pixel of the device on this side. 0 for a chip afterwards.
+ * @param isAtLine Whether a pixel is beside the line.
+ */
+function dropChips(mask, width, isAtLine) {
+    const things = [];
+    const next = [];
+    for (let start = 0; start < mask.length; start++) {
+        if (mask[start] !== 1) {
+            continue;
+        }
+
+        // 2 for a pixel that belongs to a thing already.
+        const thing = { pixels: [], hangs: false };
+        mask[start] = 2;
+        next.push(start);
+        while (next.length > 0) {
+            const at = next.pop();
+            const x = at % width;
+            thing.pixels.push(at);
+            thing.hangs ||= isAtLine(x, (at - x) / width);
+            for (const beside of [x > 0 ? at - 1 : -1, x < width - 1 ? at + 1 : -1, at - width, at + width]) {
+                if (beside >= 0 && mask[beside] === 1) {
+                    mask[beside] = 2;
+                    next.push(beside);
+                }
+            }
+        }
+
+        things.push(thing);
+    }
+
+    const largest = things.reduce((most, thing) => Math.max(most, thing.pixels.length), 0);
+    for (const thing of things) {
+        if (thing.hangs && thing.pixels.length < largest * 0.01) {
+            for (const at of thing.pixels) {
+                mask[at] = 0;
+            }
+        }
+    }
+}
+
+/**
+ * Stores both sides of a line through a picture as pictures of their own, without the empty space around what is on them.
+ * @param line From where to where, as shares of the width and the height: x, y, x, y. PictureCuts.IsFirst says which side is the first.
+ * @param boxes For each side what has to stay, as left, top, right and bottom. Empty for nothing.
+ */
+export async function cut(name, line, boxes, maxBytes) {
+    const { canvas, image } = await pixels(name, Infinity) ?? {};
+    if (!canvas) {
+        return { message: 'The picture isn’t here, so it can’t be cut.' };
+    }
+
+    const { width, height } = image;
+    const { isDevice, fill } = deviceIn(image);
+    const [x1, y1, x2, y2] = [line[0] * width, line[1] * height, line[2] * width, line[3] * height];
+    const length = Math.hypot(x2 - x1, y2 - y1);
+    const [alongX, alongY] = [(x2 - x1) / length, (y2 - y1) / length];
+    const far = 2 * (width + height);
+    const parts = [];
+    for (const side of [1, -1]) {
+        // All of this side, and in it the rows and columns with something of the device.
+        const own = { left: width, top: height, right: 0, bottom: 0 };
+        const depth = (x, y) => side * (alongX * (y + 0.5 - y1) - alongY * (x + 0.5 - x1));
+        const mask = new Uint8Array(width * height);
+        const rows = new Uint32Array(height);
+        const columns = new Uint32Array(width);
+        for (let y = 0; y < height; y++) {
+            for (let x = 0; x < width; x++) {
+                if (depth(x, y) > 0) {
+                    if (x < own.left) own.left = x;
+                    if (x >= own.right) own.right = x + 1;
+                    if (y < own.top) own.top = y;
+                    if (y >= own.bottom) own.bottom = y + 1;
+                    mask[y * width + x] = isDevice?.(y * width + x) ? 1 : 0;
+                }
+            }
+        }
+
+        dropChips(mask, width, (x, y) => depth(x, y) < 2);
+        for (let at = 0; at < mask.length; at++) {
+            if (mask[at]) {
+                rows[Math.floor(at / width)]++;
+                columns[at % width]++;
+            }
+        }
+
+        // One pixel alone in a row is only noise.
+        const isUsed = (count) => count > 1;
+        let { left, top, right, bottom } = own;
+        if (columns.some(isUsed) && rows.some(isUsed)) {
+            const found = [columns.findIndex(isUsed), rows.findIndex(isUsed), columns.findLastIndex(isUsed) + 1, rows.findLastIndex(isUsed) + 1];
+            const margin = Math.round(Math.max(found[2] - found[0], found[3] - found[1]) * 0.03);
+            left = Math.max(left, found[0] - margin);
+            top = Math.max(top, found[1] - margin);
+            right = Math.min(right, found[2] + margin);
+            bottom = Math.min(bottom, found[3] + margin);
+        }
+
+        const box = boxes[parts.length];
+        if (box.length > 0) {
+            left = Math.max(0, Math.min(left, Math.floor(box[0] * width)));
+            top = Math.max(0, Math.min(top, Math.floor(box[1] * height)));
+            right = Math.min(width, Math.max(right, Math.ceil(box[2] * width)));
+            bottom = Math.min(height, Math.max(bottom, Math.ceil(box[3] * height)));
+        }
+
+        const part = new OffscreenCanvas(right - left, bottom - top);
+        const context = part.getContext('2d');
+        if (fill) {
+            context.fillStyle = fill;
+            context.fillRect(0, 0, part.width, part.height);
+        }
+
+        context.translate(-left, -top);
+        context.beginPath();
+        context.moveTo(x1 - alongX * far, y1 - alongY * far);
+        context.lineTo(x2 + alongX * far, y2 + alongY * far);
+        context.lineTo(x2 + (alongX - side * alongY) * far, y2 + (alongY + side * alongX) * far);
+        context.lineTo(x1 - (alongX + side * alongY) * far, y1 - (alongY - side * alongX) * far);
+        context.clip();
+        context.drawImage(canvas, 0, 0);
+        const kept = await send(await part.convertToBlob({ type: 'image/webp', quality: 0.9 }), part.width, part.height, 'A part of this picture', maxBytes);
+        if (kept.message) {
+            return kept;
+        }
+
+        parts.push({ ...kept, left: left / width, top: top / height, across: part.width / width, down: part.height / height });
+    }
+
+    return { parts };
+}
+
 /** Scales a picture down, stores it as WebP in the app, and says what it is called there. */
 async function keep(file, maxSide, maxBytes) {
     let bitmap;

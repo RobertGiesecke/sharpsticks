@@ -1,0 +1,115 @@
+@* The line along which a picture is cut in two. It lies over the whole picture, so that no zone is clicked meanwhile. *@
+@using Microsoft.JSInterop
+@inject IJSRuntime Js
+<div class="pic-cut" id="@Id" @onpointerdown="static () => { }" @onpointerdown:stopPropagation="true" @oncontextmenu:stopPropagation="true"
+     @onpointermove="MoveAsync" @onpointerup="Up" @onpointercancel="Up" @onkeydown="args => KeyAsync(args, null)">
+	<svg viewBox="0 0 1 1" preserveAspectRatio="none" aria-hidden="true"><path class="under" d="@Path"/><path d="@Path"/></svg>
+	<span class="cut-line" id="@($"{Id}-line")" role="slider" tabindex="0" aria-label="Line of the cut" aria-valuemin="0" aria-valuemax="100" aria-valuenow="@Now" aria-valuetext="@Words" data-action=""
+	      title="Drag the line between the two parts. (Arrow keys, with Shift in larger steps. Enter cuts, Escape leaves the picture as it is)" style="@LineStyle" @onpointerdown="args => Down(args, null)" @onpointerdown:stopPropagation="true"></span>
+	@foreach (var isSecond in _Ends)
+	{
+		var (x, y) = isSecond ? (Line.X2, Line.Y2) : (Line.X1, Line.Y1);
+		<span class="zone-handle" @key="isSecond" id="@($"{Id}-{(isSecond ? "to" : "from")}")" role="button" tabindex="0" aria-label="@(isSecond ? "Second end of the line" : "First end of the line")" data-action=""
+		      title="Drag the end along the edge of the picture, to slant the line. (Arrow keys, with Shift in larger steps)" style="@(FormattableString.Invariant($"left:{x * 100.0:0.##}%;top:{y * 100.0:0.##}%"))"
+		      @onpointerdown="args => Down(args, isSecond)" @onpointerdown:stopPropagation="true" @onkeydown="args => KeyAsync(args, isSecond)" @onkeydown:stopPropagation="true"></span>
+	}
+</div>
+
+@code {
+	private static readonly bool[] _Ends = [false, true];
+
+	/// <summary>What is dragged: from where, and the line at the start. The end is null for the whole line.</summary>
+	private (DetailsRect? Box, bool? End, CutLine Start, double X, double Y)? _Drag;
+
+	[Parameter, EditorRequired] public string Id { get; set; } = null!;
+	[Parameter, EditorRequired] public CutLine Line { get; set; }
+
+	/// <summary>The width of the picture by its height.</summary>
+	[Parameter, EditorRequired] public double Ratio { get; set; }
+
+	[Parameter] public EventCallback<CutLine> OnLine { get; set; }
+
+	/// <summary>Enter.</summary>
+	[Parameter] public EventCallback OnCut { get; set; }
+
+	/// <summary>Escape.</summary>
+	[Parameter] public EventCallback OnCancel { get; set; }
+
+	private string Path => FormattableString.Invariant($"M{Line.X1:0.####} {Line.Y1:0.####}L{Line.X2:0.####} {Line.Y2:0.####}");
+
+	/// <summary>The line goes rather down than to the side.</summary>
+	private bool IsUpright => Math.Abs(Line.X2 - Line.X1) * Ratio < Math.Abs(Line.Y2 - Line.Y1);
+
+	private int Now => (int)Math.Round((IsUpright ? Line.X1 + Line.X2 : Line.Y1 + Line.Y2) * 50.0);
+
+	private string Words => $"{Now}% from the {(IsUpright ? "left" : "top")}";
+
+	/// <summary>A strip along the line, wide enough to be hit. Its length is a share of the width of the picture.</summary>
+	private string LineStyle
+	{
+		get
+		{
+			var (x, y) = (Line.X2 - Line.X1, (Line.Y2 - Line.Y1) / Ratio);
+			return FormattableString.Invariant($"left:{(Line.X1 + Line.X2) * 50.0:0.##}%;top:{(Line.Y1 + Line.Y2) * 50.0:0.##}%;width:{double.Hypot(x, y) * 100.0:0.##}%;transform:translate(-50%,-50%) rotate({double.RadiansToDegrees(Math.Atan2(y, x)):0.##}deg)");
+		}
+	}
+
+	protected override void OnAfterRender(bool firstRender)
+	{
+		if (firstRender)
+		{
+			ModeDom.Focus(Js, $"{Id}-line");
+		}
+	}
+
+	private void Down(PointerEventArgs args, bool? end)
+	{
+		if (args.Button == 0)
+		{
+			ModeDom.Capture(Js, Id, args.PointerId);
+			_Drag = (DetailsRect.Of(Js, Id), end, Line, args.ClientX, args.ClientY);
+		}
+	}
+
+	private Task MoveAsync(PointerEventArgs args)
+	{
+		if (_Drag is not var (box, end, start, fromX, fromY) || box is not { Width: > 0.0, Height: > 0.0 })
+		{
+			return Task.CompletedTask;
+		}
+
+		var line = end is { } isSecond
+			? PictureCuts.Ended(Line, isSecond, (args.ClientX - box.Left) / box.Width, (args.ClientY - box.Top) / box.Height, Ratio)
+			: PictureCuts.Moved(start, (args.ClientX - fromX) / box.Width, (args.ClientY - fromY) / box.Height);
+		return line == Line ? Task.CompletedTask : OnLine.InvokeAsync(line);
+	}
+
+	private void Up() => _Drag = null;
+
+	private Task KeyAsync(KeyboardEventArgs args, bool? end)
+	{
+		if (args.CtrlKey || args.AltKey || args.MetaKey)
+		{
+			return Task.CompletedTask;
+		}
+
+		var (x, y) = args.Key switch { "ArrowLeft" => (-1, 0), "ArrowRight" => (1, 0), "ArrowUp" => (0, -1), "ArrowDown" => (0, 1), _ => (0, 0) };
+		if ((x, y) != (0, 0))
+		{
+			ModeDom.PreventDefault(Js);
+			return OnLine.InvokeAsync(PictureCuts.Nudged(Line, end, x, y, args.ShiftKey, Ratio));
+		}
+
+		switch (args.Key)
+		{
+			case "Enter":
+				ModeDom.PreventDefault(Js);
+				return OnCut.InvokeAsync();
+			case "Escape":
+				_Drag = null;
+				return OnCancel.InvokeAsync();
+			default:
+				return Task.CompletedTask;
+		}
+	}
+}

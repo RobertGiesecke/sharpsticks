@@ -205,6 +205,9 @@ internal sealed class EditorPage : IAsyncDisposable
 	/// <inheritdoc cref="FakeBrowser.PictureClearsTo"/>
 	public string? PictureClearsTo { set => _Browser.PictureClearsTo = value; }
 
+	/// <inheritdoc cref="FakeBrowser.PictureCutsTo"/>
+	public (string First, string Second)? PictureCutsTo { set => _Browser.PictureCutsTo = value; }
+
 	/// <inheritdoc cref="FakeBrowser.PicturesAsked"/>
 	public int PicturesAsked => _Browser.PicturesAsked;
 

@@ -313,6 +313,9 @@ internal sealed class FakeBrowser : BrowserObject, IJSInProcessRuntime
 	/// <summary>What a picture is stored as without its background. Null if that can't be removed.</summary>
 	public string? PictureClearsTo { set => _Pictures.ClearsTo = value; }
 
+	/// <inheritdoc cref="PicturesScript.CutsTo"/>
+	public (string First, string Second)? PictureCutsTo { set => _Pictures.CutsTo = value; }
+
 	/// <summary>Where the app would keep the package files that the page sends over HTTP.</summary>
 	public SentPackages Packages { get; set; } = null!;
 
@@ -349,6 +352,9 @@ internal sealed class FakeBrowser : BrowserObject, IJSInProcessRuntime
 		/// <summary>What a picture is stored as without its background. Null if that can't be removed.</summary>
 		public string? ClearsTo { get; set; }
 
+		/// <summary>What the two parts of a picture that is cut are stored as. Null if that isn’t possible.</summary>
+		public (string First, string Second)? CutsTo { get; set; }
+
 		public void Give(string file, bool isChosen)
 		{
 			using var result = JsonDocument.Parse($$"""{ "file": "{{file}}", "width": 800, "height": 600, "chosen": {{(isChosen ? "true" : "false")}} }""");
@@ -378,6 +384,24 @@ internal sealed class FakeBrowser : BrowserObject, IJSInProcessRuntime
 					{
 						return result.RootElement.Clone();
 					}
+
+				case "cutAt":
+					using (var place = JsonDocument.Parse("""{ "at": 0.4, "isAcross": false }"""))
+					{
+						return place.RootElement.Clone();
+					}
+
+				case "cut":
+					// A straight line from top to bottom is all that it can do.
+					var at = ((double[])args[1]!)[0];
+					var parts = CutsTo is var (one, other) ? $$"""{ "parts": [{{Part(one, 0.0, at)}}, {{Part(other, at, 1.0)}}] }""" : """{ "message": "It isn’t here." }""";
+					using (var result = JsonDocument.Parse(parts))
+					{
+						return result.RootElement.Clone();
+					}
+
+					static string Part(string file, double left, double right) =>
+						FormattableString.Invariant($$"""{ "file": "{{file}}", "width": {{(int)Math.Round((right - left) * 800.0)}}, "height": 600, "left": {{left}}, "top": 0, "across": {{right - left}}, "down": 1 }""");
 
 				case "bytes":
 					return Files.Find((string)args[0]!) is { } path ? File.ReadAllBytes(path) : null;

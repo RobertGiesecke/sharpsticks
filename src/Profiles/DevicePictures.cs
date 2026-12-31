@@ -121,6 +121,12 @@ public sealed record AxisArc
 	/// the same, so whoever only draws it needs nothing of this.
 	/// </summary>
 	public AxisWay? By { get; init; }
+
+	/// <summary>
+	/// How much wider the band may be than usual, and how much larger its signs are. Both are shares of the picture's width, so an arrow on a picture that was cut
+	/// out of a wider one has more than 1 here, and looks as it did before.
+	/// </summary>
+	public double Scale { get; init; } = 1.0;
 }
 
 /// <summary>
@@ -346,6 +352,7 @@ public static partial class DevicePictures
 				Behind = arc["behind"] is JsonValue value && value.TryGetValue<bool>(out var isBehind) && isBehind,
 				Gap = arc["gap"] is JsonObject gap && Number(gap, "from") is { } low && Number(gap, "to") is { } high && IsInOrder(from, low, high, to) ? new() { From = low, To = high } : null,
 				By = Text(arc, "by") switch { "twist" => AxisWay.Twist, "sides" => AxisWay.Sides, "forward" => AxisWay.Forward, _ => null },
+				Scale = Math.Clamp(Number(arc, "scale") ?? 1.0, 1.0, 30.0),
 			}
 			: null;
 
@@ -382,6 +389,11 @@ public static partial class DevicePictures
 		if (arc.By is { } by)
 		{
 			item["by"] = by switch { AxisWay.Twist => "twist", AxisWay.Sides => "sides", _ => "forward" };
+		}
+
+		if (arc.Scale > 1.0)
+		{
+			item["scale"] = Math.Round(arc.Scale, 3);
 		}
 
 		return item;

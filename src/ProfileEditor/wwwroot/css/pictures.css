@@ -63,7 +63,7 @@
 .ss .pic-head .lost-short::before { content: attr(data-text); }
 .ss .pic-head .lost-whole { flex: none; white-space: nowrap; }
 /* Beside other pictures there is no room for words. The tooltips have them. */
-@container (max-width: 400px) {
+@container (max-width: 460px) {
 	.ss .pic-head .pic-full { display: none; }
 	.ss .pic-head .pic-short { display: inline; }
 	.ss .pic-head .b { padding: 0 6px; }
@@ -273,4 +273,11 @@
 .ss .zone-handle:is(.pin, .up) { width: 15px; height: 15px; }
 .ss .zone-handle.up { background: #ff5c8a; }
 .ss .pic.tilting .pz { cursor: grab; }
+/* The line along which a picture is cut. */
+.ss .pic-cut { position: absolute; inset: 0; z-index: 1010; touch-action: none; }
+.ss .pic-cut > svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.ss .pic-cut path { fill: none; stroke: #7ab8ff; stroke-width: 2; stroke-dasharray: 7 4; vector-effect: non-scaling-stroke; }
+.ss .pic-cut path.under { stroke: #121518; stroke-width: 4; stroke-dasharray: none; }
+.ss .cut-line { position: absolute; height: 17px; cursor: grab; touch-action: none; border-radius: 3px; }
+.ss .cut-line:focus-visible { outline: 2px solid var(--ac); }
 .ss .pic.copies-tilt .pz { cursor: copy; }

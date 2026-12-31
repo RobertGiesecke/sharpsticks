@@ -82,7 +82,9 @@ public static class AxisArcs
 	private static double SizeAngle(AxisArc arc) => Pieces(arc).MaxBy(static piece => Math.Abs(piece.To - piece.From)) is var (from, to) ? (from + to) / 2.0 : 0.0;
 
 	// Nearer parts are wider.
-	private static double WidthAt(AxisArc arc, ArcPoint point) => Math.Min(MostWidth, arc.Radius * 0.22) * (1.0 + 0.3 * point.Depth);
+	private static double WidthAt(AxisArc arc, ArcPoint point) => WidthOf(arc) * (1.0 + 0.3 * point.Depth);
+
+	private static double WidthOf(AxisArc arc) => Math.Min(MostWidth * arc.Scale, arc.Radius * 0.22);
 
 	/// <summary>The band and both heads.</summary>
 	public static List<(bool IsBack, List<(double X, double Y)> Outline)> Whole(PictureZone zone) =>
@@ -178,14 +180,14 @@ public static class AxisArcs
 
 		var (arc, point) = (zone.Arc!, End(zone, isHigh));
 		var (x, y) = (point.X - arc.X, point.Y - arc.Y);
-		var (length, away) = (Math.Max(double.Hypot(x, y), 1e-9), WidthAt(arc, point) * 1.25 + SignSize * 1.8);
+		var (length, away) = (Math.Max(double.Hypot(x, y), 1e-9), WidthAt(arc, point) * 1.25 + SignSize * arc.Scale * 1.8);
 		return (point.X + x / length * away, point.Y + y / length * away);
 	}
 
 	/// <summary>A plus and a minus at the heads, as the lines of a drawing. They are in front of everything, or nobody would see which way is which.</summary>
 	public static string Signs(PictureZone zone)
 	{
-		const double size = SignSize * Units;
+		var size = Math.Round(SignSize * zone.Arc!.Scale * Units, 1);
 		var path = new StringBuilder();
 		foreach (var isHigh in (ReadOnlySpan<bool>)[false, true])
 		{
@@ -245,7 +247,7 @@ public static class AxisArcs
 		var shapes = Whole(zone).ConvertAll(static part => part.Outline);
 		foreach (var isHigh in (ReadOnlySpan<bool>)[false, true])
 		{
-			const double around = SignSize * 1.4;
+			var around = SignSize * zone.Arc!.Scale * 1.4;
 			var (x, y) = Sign(zone, isHigh);
 			shapes.Add([(x - around, y - around), (x + around, y - around), (x + around, y + around), (x - around, y + around)]);
 		}
@@ -312,11 +314,14 @@ public static class AxisArcs
 			return zone with { Arc = null, Tilt = zone.Arc is null ? zone.Tilt : null, Shape = shape == AxisZoneShape.Ellipse ? PictureZoneShape.Ellipse : PictureZoneShape.Rectangle };
 		}
 
-		if (picture.View is not null)
-		{
-			return PictureViews.Shaped(picture, zone, shape);
-		}
+		// As wide as before, or as the others of the picture.
+		var scale = zone.Arc?.Scale ?? picture.Zones.Select(static other => other.Arc?.Scale ?? 1.0).DefaultIfEmpty(1.0).Max();
+		var arrow = picture.View is null ? Arrow(picture, zone, shape) : PictureViews.Shaped(picture, zone, shape);
+		return arrow.Arc is { } arc && arc.Scale != scale ? Boxed(picture, arrow with { Arc = arc with { Scale = scale } }) : arrow;
+	}
 
+	private static PictureZone Arrow(DevicePicture picture, PictureZone zone, AxisZoneShape shape)
+	{
 		var ratio = LinkedZones.RatioOf(picture);
 		var (x, y) = (zone.X + zone.Width / 2.0, (zone.Y + zone.Height / 2.0) / ratio);
 		if (shape == AxisZoneShape.Twist)
@@ -356,7 +361,7 @@ public static class AxisArcs
 		: zone;
 
 	/// <summary>The least that is left of the band in each piece of a split arrow. The head is beyond it, so the piece is always longer than that.</summary>
-	private static double LeastPiece(AxisArc arc) => double.RadiansToDegrees(0.5 * Math.Min(MostWidth, arc.Radius * 0.22) / arc.Radius);
+	private static double LeastPiece(AxisArc arc) => double.RadiansToDegrees(0.5 * WidthOf(arc) / arc.Radius);
 
 	/// <summary>Whether there would be anything to see between the two pieces.</summary>
 	public static bool CanSplit(AxisArc arc) => Math.Abs(arc.To - arc.From) - 2.0 * LeastPiece(arc) >= 3.0 * LeastGap;

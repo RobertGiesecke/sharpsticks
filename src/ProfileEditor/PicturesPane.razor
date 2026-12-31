@@ -116,7 +116,7 @@
 			}
 			else
 			{
-				<span class="d nm" id="zone-hint" title="Drag on a picture to draw a zone, or click one to change it.">Drag on a picture to draw a zone, or click one to change it.</span>
+				<span class="d nm" id="zone-hint" title="@Hint">@Hint</span>
 			}
 			</span>
 			@if (HasLinkedTools && Selected is { } linked)
@@ -237,6 +237,10 @@
 			@if (_MenuAt is not null && CanTake)
 			{
 				<button type="button" data-menu="picture-add-zone" @onclick="AddZoneHere"></button>
+				@if (_Urls.ContainsKey(_MenuAt.Value.Picture.File))
+				{
+					<button type="button" data-menu="picture-cut" @onclick="() => StartCutAsync(_MenuAt.Value.Picture)"></button>
+				}
 			}
 			@if (_Views.Any(static view => view.Zones.Count > 0))
 			{
@@ -287,7 +291,13 @@
 					var boxId = $"pic-box-{picture.Id}";
 					<div class="pic-view" @key="picture.Id" data-picture="@picture.Id" data-about="@($"{Shown.Name}, {picture.Name}")">
 						<div class="pic-head">
-							@if (View.IsEditing)
+							@if (_Cut is { } cutting && cutting.Picture == picture.Id)
+							{
+								<button class="b" id="cut-do" data-action="Cut the picture along the line" title="Make two pictures of it, each with its zones. Undo makes it one again. (Enter)" disabled="@cutting.IsBusy" @onclick="CutAsync">Cut</button>
+								<button class="b" id="cut-cancel" data-action="Leave the picture in one piece" title="Leave the picture as it is. (Escape)" disabled="@cutting.IsBusy" @onclick="EndCut">Cancel</button>
+								<span class="d" id="cut-zones" title="How many zones each of the two pictures gets.">@CutZones(picture, cutting.Line)</span>
+							}
+							else if (View.IsEditing)
 							{
 								<input class="f pic-name" value="@picture.Name" aria-label="Name of the picture" data-action="Edit name of the picture" title="What this picture shows, such as “Back”." @onchange="args => RenamePicture(picture, (string?)args.Value)"/>
 								@LostPicture(picture)
@@ -298,6 +308,10 @@
 								@if (HasBackground(picture))
 								{
 									<button class="b" id="@($"pic-clear-{picture.Id}")" data-action="Remove background of picture" aria-label="Remove background" title="Make the background transparent, if it is all of one color. Undo brings it back." disabled="@(_Clearing == picture.File)" @onclick="() => ClearAsync(picture)"><span class="pic-full">Remove background</span><svg class="pic-short" width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M2 2h3v3H2zM8 2h3v3H8zM5 5h3v3H5zM2 8h3v3H2zM8 8h3v3H8z" fill="currentColor"></path></svg></button>
+								}
+								@if (_Urls.ContainsKey(picture.File))
+								{
+									<button class="b" id="@($"pic-cut-{picture.Id}")" data-action="Cut picture in two…" title="Cut the picture along a line, for example between two views of the device. Each part is a picture of its own then, with its zones." @onclick="() => StartCutAsync(picture)">Cut…</button>
 								}
 								<button class="b" data-action="Remove picture" title="Take this picture and its zones off the device. Undo brings them back." aria-label="Remove picture" @onclick="() => RemovePicture(picture)"><span class="pic-full">Remove picture</span><span class="pic-short" aria-hidden="true">×</span></button>
 							}
@@ -355,6 +369,10 @@
 							{
 								<ZoneHandles Zone="Drawn(handled)" Ratio="LinkedZones.RatioOf(picture)" Width="placed.Picture.Width" Frame="IsTilting ? FrameOf(handled) : null" CanTurn="CanTurn(handled)"
 								             OnDown="down => ZoneDown(down.Args, handled, boxId, down.Part, default)" OnKey="key => HandleKey(key.Args, handled, key.Part)"/>
+							}
+							@if (_Cut is { } cut && cut.Picture == picture.Id)
+							{
+								<PictureCut @key="@($"cut {picture.Id}")" Id="@($"pic-cutting-{picture.Id}")" Line="cut.Line" Ratio="LinkedZones.RatioOf(picture)" OnLine="line => cut.Line = line" OnCut="CutAsync" OnCancel="EndCut"/>
 							}
 							@if (_Drag is { Kind: DragKind.Draw, IsOn: true, Now: { } ghost } && _Drag.Picture == picture.Id)
 							{
@@ -593,11 +611,110 @@
 	/// <summary>Each zone that is clicked gets the tilt of the selected one, until Escape.</summary>
 	private bool _CopiesTilt;
 
+	/// <summary>A picture that is being cut in two.</summary>
+	private sealed class CutVm
+	{
+		public required string Picture { get; init; }
+
+		/// <summary>See <see cref="DevicePicture.File"/>. With another one the line would be about something else.</summary>
+		public required string File { get; init; }
+		public CutLine Line { get; set; }
+
+		/// <summary>The two parts are being stored.</summary>
+		public bool IsBusy { get; set; }
+	}
+
+	private CutVm? _Cut;
+
+	private string Hint => _Cut is null ? "Drag on a picture to draw a zone, or click one to change it." : "Drag the line between the two parts, or an end of it to slant it.";
+
+	private static string CutZones(DevicePicture picture, CutLine line)
+	{
+		var ratio = LinkedZones.RatioOf(picture);
+		var (ordered, _) = PictureCuts.InOrder(line, ratio);
+		var first = picture.Zones.Count(zone => PictureCuts.IsFirst(ordered, zone, ratio));
+		return $"{Counted(first)} | {Counted(picture.Zones.Length - first)}";
+
+		static string Counted(int zones) => zones == 1 ? "1 zone" : $"{zones} zones";
+	}
+
+	/// <summary>Shows the line, where the picture has a gap if it has one.</summary>
+	private async Task StartCutAsync(DevicePicture picture)
+	{
+		if (_Module is not { } module)
+		{
+			return;
+		}
+
+		var place = await module.InvokeAsync<JsonElement>("cutAt", picture.File);
+		if (_IsDisposed || !CanTake)
+		{
+			return;
+		}
+
+		View.Edit(true);
+		(_IsTilting, _TiltsAlone, _CopiesTilt, _Drag) = (false, false, false, null);
+		_Cut = new() { Picture = picture.Id, File = picture.File, Line = PictureCuts.Straight(place.GetProperty("at").GetDouble(), place.GetProperty("isAcross").GetBoolean()) };
+	}
+
+	private void EndCut()
+	{
+		if (_Cut is { IsBusy: false, Picture: var picture })
+		{
+			_Cut = null;
+
+			// The button is there again after the next rendering.
+			_FocusNext = $"pic-cut-{picture}";
+		}
+	}
+
+	private string? _FocusNext;
+
+	private async Task CutAsync()
+	{
+		if (_Module is not { } module || Shown is not { } shown || _Cut is not { IsBusy: false } cut || _Views.Find(view => view.Picture.Id == cut.Picture)?.Picture is not { } picture)
+		{
+			return;
+		}
+
+		cut.IsBusy = true;
+		try
+		{
+			var (line, isBeside) = PictureCuts.InOrder(cut.Line, LinkedZones.RatioOf(picture));
+			var result = await module.InvokeAsync<JsonElement>("cut", picture.File, new[] { line.X1, line.Y1, line.X2, line.Y2 }, new[] { PictureCuts.BoxOf(line, picture, true), PictureCuts.BoxOf(line, picture, false) }, DevicePictures.MaxBytes);
+			if (_IsDisposed || _Cut != cut)
+			{
+				return;
+			}
+
+			if (result.TryGetProperty("message", out var message))
+			{
+				Refuse(message.GetString() ?? "The picture can’t be cut.");
+				return;
+			}
+
+			var parts = result.GetProperty("parts");
+			var (first, second) = (PartOf(parts[0]), PartOf(parts[1]));
+			_Cut = null;
+			_FocusNext = $"pic-cut-{picture.Id}";
+			Work.EndStep();
+			Work.Edit(document => PictureCuts.Cut(document, shown.Alias, picture.Id, line, isBeside, first, second));
+			Work.EndStep();
+		}
+		finally
+		{
+			cut.IsBusy = false;
+		}
+
+		static CutPart PartOf(JsonElement part) => new(part.GetProperty("file").GetString()!, part.GetProperty("width").GetInt32(), part.GetProperty("height").GetInt32(),
+			part.GetProperty("left").GetDouble(), part.GetProperty("top").GetDouble(), part.GetProperty("across").GetDouble(), part.GetProperty("down").GetDouble());
+	}
+
 	private bool IsTilting => _IsTilting && View.IsEditing;
 
 	private void ToggleEditing()
 	{
-		(_IsTilting, _TiltsAlone, _CopiesTilt) = (false, false, false);
+		(_IsTilting, _TiltsAlone, _CopiesTilt, _Cut) = (false, false, false, null);
 		View.Edit(!View.IsEditing);
 	}
 
@@ -813,6 +930,12 @@
 
 		_Same = _Views.SelectMany(static view => view.Zones).Where(zone => InputKey(zone) is not null).ToLookup(zone => InputKey(zone)!, ZoneId);
 		FindUnplaced();
+		if (_Cut is { } cut && (!View.IsEditing || !CanTake || !_Views.Exists(view => view.Picture.Id == cut.Picture && view.Picture.File == cut.File)))
+		{
+			// Another device, or somebody else has changed the picture meanwhile.
+			_Cut = null;
+		}
+
 		if (View.Zone is not null && Selected is null)
 		{
 			// Undo, or another window, has taken the zone away.
@@ -1186,6 +1309,12 @@
 
 	protected override async Task OnAfterRenderAsync(bool firstRender)
 	{
+		if (_FocusNext is { } next)
+		{
+			_FocusNext = null;
+			ModeDom.Focus(Js, next);
+		}
+
 		if (firstRender)
 		{
 			// The pane can be gone before the script is here: another tab, another profile. Then nothing is watched.
