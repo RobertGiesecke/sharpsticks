@@ -89,11 +89,28 @@
 .ss .swatch-pick .nm { min-width: 0; }
 .ss .swatch-pick.missing { color: var(--bad); border-color: var(--bad); }
 .ss .palette { display: flex; flex-direction: column; gap: 6px; padding: 6px 0 2px; }
-.ss .palette-colors { display: grid; grid-template-columns: repeat(var(--columns), minmax(0, 22px)); gap: 2px; }
-.ss .palette-colors .swatch { width: 100%; height: auto; aspect-ratio: 1; cursor: pointer; }
-.ss .palette-colors .swatch.on { outline: 2px solid var(--tx); outline-offset: 0; z-index: 1; }
+/* A grid to choose from. The tiles of a color are one picture with a pixel for each, so that thousands of them cost nothing. */
+.ss .choice-grid { min-width: 0; }
+.ss .cg-plot { position: relative; width: calc(var(--columns) * var(--tile-width)); height: calc(var(--rows) * var(--tile-height)); background: var(--up); box-shadow: 0 0 0 1px var(--line); cursor: crosshair; touch-action: none; user-select: none; }
+.ss .cg-plot[aria-disabled] { cursor: default; }
+.ss .cg-plot:focus-visible { outline: 2px solid var(--ac); outline-offset: 3px; }
+.ss .cg-colors { position: absolute; inset: 0; width: 100%; height: 100%; image-rendering: pixelated; pointer-events: none; }
+.ss .cg-plot.lines::after { content: ""; position: absolute; inset: 0; pointer-events: none; background-image: linear-gradient(to right, var(--pane) 1px, transparent 1px), linear-gradient(to bottom, var(--pane) 1px, transparent 1px); background-size: var(--tile-width) var(--tile-height); }
+.ss .cg-plot.texts { display: grid; grid-template-columns: repeat(var(--columns), var(--tile-width)); grid-auto-rows: var(--tile-height); cursor: pointer; }
+.ss .cg-text { padding: 0 3px; line-height: var(--tile-height); text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; pointer-events: none; }
+/* Around the tile, and never smaller than can be seen. Two colors, because one of them can be the color below it. */
+.ss .cg-ring { --ring-width: max(var(--tile-width), 9px); --ring-height: max(var(--tile-height), 9px); position: absolute; z-index: 1; box-sizing: border-box; width: var(--ring-width); height: var(--ring-height); pointer-events: none; border: 2px solid #fff; outline: 1px solid #000; box-shadow: inset 0 0 0 1px #000;
+	left: calc((var(--column) + 0.5) * var(--tile-width) - var(--ring-width) / 2); top: calc((var(--row) + 0.5) * var(--tile-height) - var(--ring-height) / 2); }
+.ss .cg-plot.texts > .cg-ring { border: 2px solid var(--ac); outline: none; box-shadow: none; }
+.ss .cg-failed { margin: 4px 0 0; }
+.ss .cg-none { margin: 0; }
 .ss .parts { display: grid; grid-template-columns: repeat(auto-fit, minmax(84px, 1fr)); gap: 6px; min-width: 0; }
 .ss .part { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+/* Name, slider and number in one line, and what stands with them too. The name goes above if there is no room for that. */
+.ss .parts:has(> .part.wide) > .part { grid-column: 1 / -1; flex-flow: row wrap; align-items: center; gap: 2px 6px; }
+.ss .parts:has(> .part.wide) > .part > .nm { min-width: 70px; max-width: 100%; }
+.ss .parts:has(> .part.wide) > .part > select { flex: 0 1 auto; width: auto; min-width: 100px; }
+.ss .part.wide > .custom-number { flex: 1 1 230px; }
 .ss .rules { display: flex; flex-direction: column; gap: 2px; }
 .ss .rules-title { display: flex; align-items: center; justify-content: space-between; min-height: 22px; }
 .ss .rule { display: grid; grid-template-columns: 14px minmax(0, 1fr) 14px minmax(0, 1fr) 12px 16px; gap: 3px 6px; align-items: center; min-height: 28px; user-select: none; }

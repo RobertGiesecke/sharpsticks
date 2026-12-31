@@ -82,13 +82,16 @@ internal static class CustomTypeDiagnostics
 	public static readonly DiagnosticDescriptor SecretElsewhere = Error(43, "A secret belongs in a connection",
 		"'{0}' has [Secret], but it would be stored in the profile, which people pass on. Put it into a record that derives from Connection<TClient>, and give this type a property with that connection.");
 
+	public static readonly DiagnosticDescriptor InvalidGrid = Error(44, "This can't be a grid",
+		"[ChoiceGrid] doesn't work on '{0}': {1}");
+
 	private const string Category ="SharpSticks.Generators";
 
 	private static readonly Dictionary<string, DiagnosticDescriptor> ById = new[]
 	{
 		NotARecord, NotSupported, NotSupportedYet, NotAccessible, InvalidName, DuplicateName, UnsupportedSetting, IgnoredRequired,
 		WrongAttribute, InvalidRange, DefaultOutOfRange, UnknownDevice, DuplicateSetting, LooksLikeDevice, NoProfiles, NotPublic,
-		ReservedName, AdvancedRequired, NoCounterpart, InvalidPreview, InvalidValue, InvalidEntries, SecretElsewhere,
+		ReservedName, AdvancedRequired, NoCounterpart, InvalidPreview, InvalidValue, InvalidEntries, SecretElsewhere, InvalidGrid,
 	}.ToDictionary(static descriptor => descriptor.Id);
 
 	public static Diagnostic Create(Problem problem) => Diagnostic.Create(ById[problem.Id],

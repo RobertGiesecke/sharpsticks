@@ -12,7 +12,7 @@ else if (IsInRow(schema))
 	var path = $"{CustomSteps.Path(Work.Document, Place)}.values.{setting.Name}";
 	JsonElement? value = CustomValueJson.ToElement(Step.Values).TryGetProperty(setting.Name, out var found) ? found : null;
 	<div class="custom-row" title="@CustomText.Label(setting)" @onpointerdown:stopPropagation="true">
-		<CustomField Work="Work" Setting="setting" Value="value" Path="@path" ReadOnly="ReadOnly" OnChange="edit => Change(setting.Name, edit)"/>
+		<CustomField Work="Work" Of="schema" Setting="setting" Value="value" Path="@path" ReadOnly="ReadOnly" OnChange="edit => Change(setting.Name, edit)"/>
 		@foreach (var problem in Work.Problems.Where(problem => CustomText.IsAbout(problem, path)))
 		{
 			<span class="small bad custom-problem">@(problem.Code == "value.missing" ? "This needs a value." : ProblemText.Message(Work, problem))</span>

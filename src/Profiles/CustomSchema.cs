@@ -180,6 +180,9 @@ public sealed record CustomSchema
 	/// </summary>
 	public ImmutableSortedDictionary<string, string>? Previews { get; init; }
 
+	/// <summary>How the page lets the user choose several settings at once. Null: only with their fields.</summary>
+	public CustomGridSchema? Grid { get; init; }
+
 	/// <summary>
 	/// From <see cref="OfferedEntriesAttribute"/>. Only the program with the code can work them out, as with <see cref="Previews"/>. For
 	/// <see cref="OfferEachValueAttribute"/>, see <see cref="CustomSettingSchema.OffersEach"/>.
@@ -222,6 +225,7 @@ public sealed record CustomSchema
 
 		WriteOptional(writer, "preview", Preview);
 		WritePreviews(writer, Previews);
+		CustomGridSchema.Write(writer, Grid);
 		if (!Entries.IsDefaultOrEmpty)
 		{
 			writer.WriteStartArray("entries");
@@ -268,6 +272,7 @@ public sealed record CustomSchema
 				ChoosesOnly = json.TryGetProperty("choosesOnly", out var choosesOnly) && choosesOnly.GetBoolean(),
 				Preview = Text(json, "preview"),
 				Previews = ReadPreviews(json),
+				Grid = CustomGridSchema.Read(json),
 				Entries = json.TryGetProperty("entries", out var entries) ? [..entries.EnumerateArray().Select(CustomEntry.Read)] : [],
 				Shown = json.TryGetProperty("shown", out var shown) ? CustomSettingSchema.Read(shown) : null,
 				Properties = [..json.GetProperty("properties").EnumerateArray().Select(CustomSettingSchema.Read)],
@@ -354,6 +359,15 @@ public sealed record CustomSettingSchema
 	public double? Max { get; init; }
 	public double? Step { get; init; }
 
+	/// <summary>From <see cref="InRangeAttribute"/>: it has a slider.</summary>
+	public bool Ranged { get; init; }
+
+	/// <summary>
+	/// The only numbers it can be, from <see cref="ChooseFromAttribute"/>. Null: any. Empty: nobody has asked the code yet, as with
+	/// <see cref="Previews"/>.
+	/// </summary>
+	public ImmutableArray<double>? Choices { get; init; }
+
 	/// <summary>The names an enum has.</summary>
 	public ImmutableArray<string> Options { get; init; } = [];
 
@@ -390,6 +404,9 @@ public sealed record CustomSettingSchema
 	/// <inheritdoc cref="CustomSchema.Previews"/>
 	public ImmutableSortedDictionary<string, string>? Previews { get; init; }
 
+	/// <inheritdoc cref="CustomSchema.Grid"/>
+	public CustomGridSchema? Grid { get; init; }
+
 	/// <inheritdoc cref="CustomSchema.Label"/>
 	public string? Label { get; init; }
 
@@ -419,6 +436,18 @@ public sealed record CustomSettingSchema
 		WriteNumber("minExclusive", MinExclusive);
 		WriteNumber("max", Max);
 		WriteNumber("step", Step);
+		WriteFlag("ranged", Ranged);
+		if (Choices is { } choices)
+		{
+			writer.WriteStartArray("choices");
+			foreach (var choice in choices.OrEmpty())
+			{
+				writer.WriteNumberValue(choice);
+			}
+
+			writer.WriteEndArray();
+		}
+
 		WriteList("options", Options);
 		CustomSchema.WriteOptional(writer, "code", Code);
 		WriteList("optionCodes", OptionCodes);
@@ -444,6 +473,7 @@ public sealed record CustomSettingSchema
 
 		CustomSchema.WriteOptional(writer, "preview", Preview);
 		CustomSchema.WritePreviews(writer, Previews);
+		CustomGridSchema.Write(writer, Grid);
 		CustomSchema.WriteOptional(writer, "label", Label);
 		CustomSchema.WriteOptional(writer, "description", Description);
 		writer.WriteEndObject();
@@ -501,6 +531,8 @@ public sealed record CustomSettingSchema
 			MinExclusive = Number("minExclusive"),
 			Max = Number("max"),
 			Step = Number("step"),
+			Ranged = Flag("ranged"),
+			Choices = json.TryGetProperty("choices", out var choices) ? [..choices.EnumerateArray().Select(static choice => choice.GetDouble())] : null,
 			Options = Texts("options"),
 			Code = CustomSchema.Text(json, "code"),
 			OptionCodes = Texts("optionCodes"),
@@ -512,6 +544,7 @@ public sealed record CustomSettingSchema
 			Parts = json.TryGetProperty("parts", out var parts) ? [..parts.EnumerateArray().Select(Read)] : [],
 			Preview = CustomSchema.Text(json, "preview"),
 			Previews = CustomSchema.ReadPreviews(json),
+			Grid = CustomGridSchema.Read(json),
 			Label = CustomSchema.Text(json, "label"),
 			Description = CustomSchema.Text(json, "description"),
 		};

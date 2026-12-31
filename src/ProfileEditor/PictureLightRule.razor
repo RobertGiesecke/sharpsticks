@@ -1,9 +1,11 @@
-@* What a light on a picture waits for: the rule that counts now, or all of them. *@
+@* What an output on a picture waits for: the rule that counts now, or all of them. If it has no color, also what it shows now. *@
 @inherits LiveRulePart
-<span class="pz-use" data-counts="@(IsOne ? "true" : null)">@(IsOne ? Light.Rules[Now!.Value] : Light.Text)</span>
+<span class="pz-use" data-counts="@(IsOne ? "true" : null)">@(IsOne ? Shows + Light.Rules[Now!.Value] : Light.Text)</span>
 
 @code {
 	[Parameter, EditorRequired] public ZoneLight Light { get; set; } = null!;
+
+	private string? Shows => ValueOutputEdits.Schema(Work.Kinds, Output) is { Shown.Preview: not CustomPreviews.Color } schema ? $"{Looks.Said(Work, schema, Output.Rules!.Value[Now!.Value].Value)}: " : null;
 
 	private bool IsOne => Now is >= 0 and var index && index < Light.Rules.Length;
 }

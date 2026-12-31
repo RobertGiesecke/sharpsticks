@@ -126,8 +126,8 @@ public sealed class CustomTypesGeneratorTests
 	[InlineData("public enum V { One, Two }", null)]
 	[InlineData("public readonly record struct V { public E Red { get; init; } [Preview] public string? P { get; init; } }", "STICKS040")]
 	[InlineData("public readonly record struct V { public E Red { get; init; } [Preview] public int P => 1; }", "STICKS040")]
-	[InlineData("public readonly record struct V { public double Red { get; init; } [Preview] public string? P => null; }", "STICKS040")]
-	[InlineData("public readonly record struct V { public E A { get; init; } public E B { get; init; } public E C { get; init; } public E D { get; init; } public E F { get; init; } public E G { get; init; } [Preview] public string? P => null; }", "STICKS040")]
+	[InlineData("public readonly record struct V { public double Red { get; init; } [Preview] public string? P => null; }", null)]
+	[InlineData("public readonly record struct V { public E A { get; init; } public E B { get; init; } public E C { get; init; } public E D { get; init; } public E F { get; init; } public E G { get; init; } [Preview] public string? P => null; }", null)]
 	[InlineData("public readonly record struct V { public string Red { get; init; } }", "STICKS026")]
 	[InlineData("public readonly record struct V { public W Red { get; init; } } public readonly record struct W { public E Red { get; init; } }", "STICKS026")]
 	public void WhatAnOutputShows_HasToBeStorable(string value, string? id)
@@ -141,6 +141,63 @@ public sealed class CustomTypesGeneratorTests
 				public override IOutputSink<V> CreateRuntimeSink(IOutputSinkContext context) => null!;
 			}
 			"""));
+
+		Assert.Equal(id is null ? [] : [id], ids);
+		Assert.Empty(errors);
+	}
+
+	private const string Rgb = "[InRange(0, 65535)] public ushort Red { get; init; } [InRange(0, 65535)] public ushort Green { get; init; } public ushort Plain { get; init; } public E Kind { get; init; } [Preview(PreviewAs.Color)] public System.Drawing.Color Color => default; public string? None => null; ";
+
+	/// <summary>What says what a grid is made of has to be right, or nobody would know why there is none.</summary>
+	[Theory]
+	[InlineData("Across = [\"Red\", \"Kind\"], Down = [\"Green\"], Show = \"Color\"", null)]
+	[InlineData("Down = [\"Kind\"]", null)]
+	[InlineData("Across = [\"Blue\"]", "it has no setting 'Blue'")]
+	[InlineData("Across = [\"Red\"], Down = [\"Red\"], Show = \"Color\"", "'Red' is in it twice")]
+	[InlineData("Across = [\"Plain\"], Show = \"Color\"", "'Plain' needs a range or a set, so add [InRange] or [ChooseFrom]")]
+	[InlineData("Across = [\"Red\"], Show = \"None\"", "'None' has no [Preview]")]
+	[InlineData("Show = \"Color\"", "it needs a property in Across or Down")]
+	[InlineData("Across = [\"Red\"]", "it has text on its tiles, so there can be at most 8 from left to right, and not 65536")]
+	public void AGrid_IsMadeOfSettingsWithAnEnd(string grid, string? problem)
+	{
+		var compilation = Compilation($"[ChoiceGrid({grid})] public readonly record struct V {{ {Rgb} }}" +
+			"""
+			 public enum E { A, B, C, D }
+			[DeriveConfig("test.lamp")]
+			public sealed record Lamp : OutputTarget<V>
+			{
+				public override IOutputSink<V> CreateRuntimeSink(IOutputSinkContext context) => null!;
+			}
+			""");
+		var (ids, _, errors) = Run(compilation);
+
+		Assert.Equal(problem is null ? [] : ["STICKS044"], ids);
+		Assert.Empty(errors);
+		if (problem is not null)
+		{
+			var driver = CSharpGeneratorDriver.Create(new CustomTypesGenerator()).RunGenerators(compilation, TestContext.Current.CancellationToken);
+			Assert.Contains(problem, Assert.Single(driver.GetRunResult().Diagnostics).GetMessage(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal);
+		}
+	}
+
+	[Theory]
+	[InlineData("[InRange(0, 65535)] public ushort Amount { get; init; }", null)]
+	[InlineData("[InRange(-5, 5, Step = 0.5)] public double Amount { get; init; }", null)]
+	[InlineData("public byte Amount { get; init; } public short B { get; init; } = -3;", null)]
+	[InlineData("[ChooseFrom(nameof(All))] public ushort Amount { get; init; } public static System.ReadOnlySpan<ushort> All => [1, 2];", null)]
+	[InlineData("[ChooseFrom(nameof(All))] public int Amount { get; init; } public static int[] All => [1, 2];", null)]
+	[InlineData("[ChooseFrom(nameof(All))] public double Amount { get; init; } public static ImmutableArray<double> All => [1, 2];", null)]
+	[InlineData("[InRange(5, 0)] public int Amount { get; init; }", "STICKS029")]
+	[InlineData("[InRange(0, 300)] public byte Amount { get; init; }", "STICKS029")]
+	[InlineData("[InRange(0, 1.5)] public int Amount { get; init; }", "STICKS029")]
+	[InlineData("[InRange(1, 5)] public int Amount { get; init; }", "STICKS030")]
+	[InlineData("[InRange(0, 5)] public string Amount { get; init; } = \"\";", "STICKS028")]
+	[InlineData("[ChooseFrom(\"All\")] public int Amount { get; init; }", "STICKS028")]
+	[InlineData("[ChooseFrom(nameof(All))] public int Amount { get; init; } public static long[] All => [1, 2];", "STICKS028")]
+	[InlineData("[ChooseFrom(nameof(All))] public int Amount { get; init; } [ConfigIgnore] public int[] All => [1, 2];", "STICKS028")]
+	public void ANumber_HasARangeOrASet(string settings, string? id)
+	{
+		var (ids, _, errors) = Run(Compilation(Modifier(settings)));
 
 		Assert.Equal(id is null ? [] : [id], ids);
 		Assert.Empty(errors);

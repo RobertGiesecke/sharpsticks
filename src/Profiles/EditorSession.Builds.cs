@@ -29,7 +29,7 @@ public sealed partial class EditorSession
 
 	private string? Builds(string type, JsonElement root, long? id)
 	{
-		if (type is not ("kinds.get" or "packages.agree" or "custom.reload"))
+		if (type is not ("kinds.get" or "packages.agree" or "custom.reload" or "preview.get"))
 		{
 			return Modifiers(type, root, id);
 		}
@@ -42,6 +42,11 @@ public sealed partial class EditorSession
 		if (type == "custom.reload")
 		{
 			return Reload(builds, root, id);
+		}
+
+		if (type == "preview.get")
+		{
+			return Preview(builds, root, id);
 		}
 
 		if (type == "packages.agree")
@@ -65,6 +70,26 @@ public sealed partial class EditorSession
 				json.WritePropertyName("kinds");
 				state.Kinds.WriteSchemas(json);
 			}
+		});
+	}
+
+	/// <summary>How something looks that only the user's code can tell.</summary>
+	private string Preview(ICustomBuilds builds, JsonElement root, long? id)
+	{
+		if (!root.TryGetProperty("question", out var asked) || asked.ValueKind != JsonValueKind.Object || asked.Deserialize(ProfileJsonContext.Default.GridQuestion) is not { } question)
+		{
+			throw Invalid("preview.get needs a question.");
+		}
+
+		var profile = NamedProfile(root);
+		return Later(id, async cancellation =>
+		{
+			var answer = await builds.PreviewAsync(profile, question, cancellation).ConfigureAwait(false);
+			return Reply(id, json =>
+			{
+				json.WritePropertyName("answer");
+				JsonSerializer.Serialize(json, answer, ProfileJsonContext.Default.GridAnswer);
+			});
 		});
 	}
 

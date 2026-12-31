@@ -82,30 +82,24 @@ internal static class ValueOutputEdits
 			ValueOutputs = [..All(document).Select(output => output.Rules.OrEmpty().RemoveAll(rule => IsForMode(rule, mode)) is var rest ? output with { Rules = rest.IsEmpty ? null : rest } : output)],
 		};
 
-	/// <summary>What a new rule shows until the user chooses: something that can be seen. A color with all its parts at the highest is white, or near it.</summary>
+	/// <summary>What a new rule shows until the user chooses: the defaults of the extension, and where it has none, the lowest value or the first one to choose from.</summary>
 	public static JsonNode First(CustomSettingSchema shown)
 	{
 		if (shown.Value != CustomValueKinds.Parts)
 		{
 			return Usual(shown) ?? shown.Value switch
 			{
-				CustomValueKinds.Boolean => JsonValue.Create(true),
+				CustomValueKinds.Boolean => JsonValue.Create(false),
 				CustomValueKinds.Enum => JsonValue.Create(shown.Options.OrEmpty().FirstOrDefault() ?? string.Empty),
 				CustomValueKinds.Text => JsonValue.Create(string.Empty),
 				_ => Lowest(shown),
 			};
 		}
 
-		var isColor = shown.Preview == CustomPreviews.Color;
 		var parts = new JsonObject();
 		foreach (var part in shown.Parts.OrEmpty())
 		{
-			parts[part.Name] = part.Value switch
-			{
-				CustomValueKinds.Enum when isColor => JsonValue.Create(part.Options.OrEmpty().LastOrDefault() ?? string.Empty),
-				CustomValueKinds.Boolean when isColor => JsonValue.Create(true),
-				_ => First(part),
-			};
+			parts[part.Name] = First(part);
 		}
 
 		return parts;
@@ -115,7 +109,7 @@ internal static class ValueOutputEdits
 
 	private static JsonNode Lowest(CustomSettingSchema setting)
 	{
-		var number = setting.Min ?? (setting.MinExclusive is { } above ? above + 1.0 : 0.0);
+		var number = setting.Choices is { IsDefaultOrEmpty: false } choices ? choices[0] : setting.Min ?? (setting.MinExclusive is { } above ? above + 1.0 : 0.0);
 		return setting.Integer ? JsonValue.Create((long)number) : JsonValue.Create(number);
 	}
 
@@ -173,9 +167,7 @@ internal static class ValueOutputEdits
 		string Whole(OutputRuleDto rule) => $"{Value(document, schema, rule.Value)} while {Condition(document, rule.When)}";
 	}
 
-	/// <summary>The color of a value, for a style. Null if it has none, or if nobody has worked it out yet.</summary>
-	public static string? Color(CustomSettingSchema? shown, JsonNode? value) => shown is { Preview: CustomPreviews.Color } && shown.Find(value) is { } color && IsColor(color) ? color : null;
-
-	/// <summary>It comes from the code of an extension and goes into a style.</summary>
-	private static bool IsColor(string text) => text.Length == 7 && text[0] == '#' && text.AsSpan(1).ContainsAnyExcept("0123456789abcdefABCDEF") == false;
+	/// <summary>The color of what an output shows, for a style. Null if it has none, or if nobody has worked it out yet.</summary>
+	public static string? Color(Workspace work, CustomSchema? schema, JsonNode? value) =>
+		schema?.Shown is { Preview: CustomPreviews.Color } shown ? Looks.Of(work, schema, CustomPreview.OfShown, shown, value).Text : null;
 }

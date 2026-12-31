@@ -95,7 +95,7 @@ internal sealed class HostProxyServer
 				if (question.Request is { } request)
 				{
 					var cancellation = _Open[request.Id].Token;
-					var answer = Answer(request.Instance, kinds => Answer(request, kinds), cancellation);
+					var answer = Answer(request.Instance, kinds => Answer(request, kinds, cancellation), cancellation);
 					_Open.TryRemove(request.Id, out _);
 					Send(answer! with { Id = request.Id });
 				}
@@ -175,7 +175,7 @@ internal sealed class HostProxyServer
 		}
 	}
 
-	private HostMessage Answer(HostRequest request, CustomKinds kinds)
+	private HostMessage Answer(HostRequest request, CustomKinds kinds, CancellationToken cancellation)
 	{
 		switch (request.Type)
 		{
@@ -194,6 +194,8 @@ internal sealed class HostProxyServer
 
 			case HostRequest.Validate:
 				return new() { Problems = HostProblem.From(ProfileValidator.Validate(Profile(request), kinds)) };
+			case HostRequest.Preview:
+				return new() { Grid = CustomGrid.Answer(kinds, request.Grid!, cancellation) };
 			case HostRequest.Open:
 				Remove(request.Instance);
 				var opened = SimulatedPart.Open(Profile(request), kinds);

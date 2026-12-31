@@ -3,7 +3,7 @@
 @{
 	var rule = Now is >= 0 and var index && index < Output.Rules.OrEmpty().Length ? Output.Rules!.Value[index] : null;
 	var schema = ValueOutputEdits.Schema(Work.Kinds, Output);
-	var says = Now is null ? null : rule is null ? "No rule counts now, so the device decides." : ValueOutputEdits.Value(Work.Document, schema, rule.Value);
+	var says = Now is null ? null : rule is null ? "No rule counts now, so the device decides." : Looks.Said(Work, schema, rule.Value);
 }
 @if (schema?.Shown is { Preview: not CustomPreviews.Color })
 {
@@ -11,6 +11,6 @@
 }
 else
 {
-	var color = rule is null ? null : ValueOutputEdits.Color(schema?.Shown, rule.Value);
+	var color = rule is null ? null : ValueOutputEdits.Color(Work, schema, rule.Value);
 	<span class="shown-light @(rule is null ? null : "lit")" data-shows="@(Now is null ? null : rule is null ? "nothing" : color ?? "a value")" style="@(color is null ? null : $"background: {color}")" title="@says"></span>
 }

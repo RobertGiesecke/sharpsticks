@@ -14,13 +14,21 @@ public sealed record CustomPreview(string Place, Func<CustomReader, string?> Rea
 	internal const string OfProperty = "properties.";
 }
 
+/// <summary>How a number of a custom type is stored.</summary>
+internal static class CustomNumbers
+{
+	/// <summary>A whole one has no decimal point, or the type couldn't read it as one.</summary>
+	public static JsonValue ToJson(CustomSettingSchema setting, double number) =>
+		setting.Integer || number == Math.Floor(number) && Math.Abs(number) < 1e15 ? JsonValue.Create((long)number) : JsonValue.Create(number);
+}
+
 /// <summary>Finds a preview by the settings that it is for.</summary>
 public static class PreviewKeys
 {
-	/// <summary>The generator refuses more, but a package can come from another one.</summary>
+	/// <summary>With more, the page asks for the one that it shows.</summary>
 	private const int Most = 1024;
 
-	/// <param name="settings">What is chosen from, only enums and bools.</param>
+	/// <param name="settings">What is chosen from: enums, bools, and numbers from a set.</param>
 	/// <param name="values">What was chosen. One that is left out counts as what the setting has then.</param>
 	/// <returns>Null if that isn't known, or nothing was chosen yet.</returns>
 	public static string? Of(ImmutableArray<CustomSettingSchema> settings, JsonObject? values)
@@ -37,7 +45,10 @@ public static class PreviewKeys
 				return null;
 			}
 
-			keys[index] = plain.TryGetValue(out bool isOn) ? isOn ? "true" : "false" : plain.TryGetValue(out string? option) ? option : string.Empty;
+			keys[index] = plain.TryGetValue(out bool isOn) ? isOn ? "true" : "false"
+				: plain.TryGetValue(out string? option) ? option
+				: double.TryParse(plain.ToJsonString(), System.Globalization.CultureInfo.InvariantCulture, out var number) ? number.ToString("R", System.Globalization.CultureInfo.InvariantCulture)
+				: string.Empty;
 		}
 
 		return string.Join(",", keys);
@@ -85,6 +96,7 @@ public static class PreviewKeys
 		return schema;
 	}
 
+	/// <summary>Null if there are too many, or if the settings aren't all a short list.</summary>
 	private static ImmutableSortedDictionary<string, string>? All(ImmutableArray<CustomSettingSchema> settings, Func<CustomReader, string?> read)
 	{
 		var combinations = new List<JsonObject> { new() };
@@ -94,6 +106,7 @@ public static class PreviewKeys
 			{
 				CustomValueKinds.Boolean => [JsonValue.Create(false), JsonValue.Create(true)],
 				CustomValueKinds.Enum => [..setting.Options.OrEmpty().Select(static option => JsonValue.Create(option))],
+				_ when setting is { Choices: { IsDefaultOrEmpty: false } numbers, List: false } => [..numbers.Select(number => CustomNumbers.ToJson(setting, number))],
 				_ => [],
 			};
 			if (combinations.Count * choices.Length is 0 or > Most)
@@ -124,8 +137,8 @@ public static class PreviewKeys
 		return previews.ToImmutable();
 	}
 
-	/// <summary>Enums and bools need nothing of a profile.</summary>
-	private sealed class NoParts : ICustomValueSource
+	/// <summary>How something looks doesn't depend on which device it is, and a preview has no profile that could tell.</summary>
+	internal sealed class NoParts : ICustomValueSource
 	{
 		public static readonly NoParts Instance = new();
 
@@ -134,9 +147,9 @@ public static class PreviewKeys
 		public IAxisSource AxisSource(AxisSourceDto source) => throw new NotSupportedException();
 		public IButtonSource ButtonSource(ButtonSourceDto source) => throw new NotSupportedException();
 		public ButtonTarget ButtonTarget(ButtonTargetDto target) => throw new NotSupportedException();
-		public int InputDevice(string alias) => throw new NotSupportedException();
-		public string InputDeviceName(string alias) => throw new NotSupportedException();
-		public uint OutputDevice(string id) => throw new NotSupportedException();
+		public int InputDevice(string alias) => 0;
+		public string InputDeviceName(string alias) => alias;
+		public uint OutputDevice(string id) => 0;
 		public object Connection(Type type, string? name) => throw new NotSupportedException();
 	}
 }

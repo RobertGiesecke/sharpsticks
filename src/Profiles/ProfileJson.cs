@@ -299,6 +299,8 @@ public static class MacroActionJson
 [JsonSerializable(typeof(JsonObject))]
 [JsonSerializable(typeof(JsonNode))]
 [JsonSerializable(typeof(ImmutableArray<MacroActionDto>))]
+[JsonSerializable(typeof(GridQuestion))]
+[JsonSerializable(typeof(GridAnswer))]
 internal sealed partial class ProfileJsonContext : JsonSerializerContext;
 
 internal sealed class CamelCaseEnumConverter<TEnum>()

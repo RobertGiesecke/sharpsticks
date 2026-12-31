@@ -183,7 +183,15 @@ public static class CustomText
 		// Of a color, only what it has: "Red full, green medium" and not that it has no blue.
 		var set = setting.Parts.OrEmpty().Where(part => value.TryGetProperty(part.Name, out _)).ToList();
 		var said = setting.Preview == CustomPreviews.Color ? set.Where(part => part.DefaultJson is not { } usual || !JsonNode.DeepEquals(JsonNode.Parse(usual), JsonNode.Parse(value.GetProperty(part.Name).GetRawText()))).ToList() : set;
-		var parts = (said.Count > 0 ? said : set).Select((part, index) => $"{(index == 0 ? Label(part) : Lower(Label(part)))} {(part.Value == CustomValueKinds.Enum ? Lower(One(document, part, value.GetProperty(part.Name))) : One(document, part, value.GetProperty(part.Name)))}");
+		return Settings(document, said.Count > 0 ? said : set, value);
+	}
+
+	/// <summary>Some settings that all have a value: "Red full, green low".</summary>
+	internal static string Settings(ProfileDocument document, IReadOnlyList<CustomSettingSchema> settings, JsonObject values) => Settings(document, settings, CustomValueJson.ToElement(values));
+
+	private static string Settings(ProfileDocument document, IReadOnlyList<CustomSettingSchema> settings, JsonElement value)
+	{
+		var parts = settings.Select((part, index) => $"{(index == 0 ? Label(part) : Lower(Label(part)))} {(part.Value == CustomValueKinds.Enum ? Lower(One(document, part, value.GetProperty(part.Name))) : One(document, part, value.GetProperty(part.Name)))}");
 		return string.Join(", ", parts) is { Length: > 0 } all ? all : "nothing set";
 	}
 

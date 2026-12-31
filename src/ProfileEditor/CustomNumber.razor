@@ -32,9 +32,12 @@
 	       min="@SliderMath.Text(Kind.Low)" max="@SliderMath.Text(Kind.High)" step="@SliderMath.Text(step)" placeholder="@(Value is null && Usual is { } usual ? SliderMath.Text(SliderMath.Shown(Kind, usual)) : Placeholder)"
 	       @bind:get="FieldText" @bind:set="value => Type(value, number, step)" @bind:event="oninput"
 	       @onkeydown="args => OnKey(args, false, number, step)" @onkeyup="() => { _Nudge = 0.0; }" @onchange="() => Typing?.Finish(this)" @onblur="Leave"/>
+	@if (SliderMath.HasFinerSteps(Kind))
+	{
 	<button class="q custom-step" type="button" id="@(Id + "-step")" aria-label="@($"{Name} step")" data-action="@($"Finer steps for {Name}")"
 	        title="@($"Step of the slider and the arrow keys: {SliderMath.StepText(Kind, level)[1..]}. Click for finer steps. Or hold Shift for a tenth of it. You can always type any value.")"
 	        @onclick="() => { Steps[Id] = (level + 1) % SliderMath.Levels; }">@SliderMath.StepText(Kind, level)</button>
+	}
 </div>
 
 @code {
@@ -90,7 +93,7 @@
 		};
 		if (_Nudge != 0.0 && !ReadOnly)
 		{
-			var by = args.ShiftKey ? step / 10.0 : step;
+			var by = args.ShiftKey ? SliderMath.Finer(Kind, step) : step;
 			_Typed = null;
 			Put(SliderMath.Snap(Kind, (number ?? (Kind.IsLog ? 1.0 : 0.0)) + _Nudge * by, by));
 		}
@@ -160,7 +163,7 @@
 		{
 			var (low, high) = Kind.Slider;
 			var position = Math.Clamp(fine.Shown + (args.ClientX - fine.ClientX) * fine.PerPixel, low, high);
-			Put(SliderMath.Snap(Kind, SliderMath.FromSlider(Kind, position), step / 10.0));
+			Put(SliderMath.Snap(Kind, SliderMath.FromSlider(Kind, position), SliderMath.Finer(Kind, step)));
 		}
 	}
 

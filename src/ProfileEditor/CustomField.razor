@@ -16,6 +16,29 @@
 }
 @switch (Setting.Value)
 {
+	case var _ when Setting.Choices is { IsDefaultOrEmpty: false } numbers && Value is null or { ValueKind: JsonValueKind.Number or JsonValueKind.Null }:
+		var number = Value is { ValueKind: JsonValueKind.Number } stored ? stored.GetDouble() : (double?)null;
+		var choice = IsNull ? None : number is { } picked ? CustomText.Number(picked) : Unset;
+		<select id="@id" class="f @css" aria-label="@name" title="@tip" aria-invalid="@invalid" disabled="@ReadOnly" @bind:get="choice" @bind:set="SetChoice">
+			@if (!IsEntry || Value is null)
+			{
+				<option value="@Unset">@(Setting.Required ? "Choose…" : UsualText)</option>
+			}
+			@if (Setting.Nullable && !IsEntry && (IsNull || Setting.DefaultJson != "null"))
+			{
+				<option value="@None">None</option>
+			}
+			@if (number is { } other && !numbers.Contains(other))
+			{
+				@* Not one of the choices, which the problem below says. It stays until another one is chosen. *@
+				<option value="@CustomText.Number(other)">@CustomText.Number(other)</option>
+			}
+			@foreach (var one in numbers)
+			{
+				<option value="@CustomText.Number(one)">@CustomText.One(Work, Setting, CustomValueJson.ToElement(CustomNumbers.ToJson(Setting, one)))</option>
+			}
+		</select>
+		break;
 	case CustomValueKinds.Ratio or CustomValueKinds.AxisPosition or CustomValueKinds.Exponent or CustomValueKinds.Factor or CustomValueKinds.MouseCounts
 		or CustomValueKinds.PerSecond or CustomValueKinds.Duration or CustomValueKinds.Number or CustomValueKinds.Integer or CustomValueKinds.ButtonNumber:
 		@if (SliderMath.Of(Setting) is { } limits && (Value is null or { ValueKind: JsonValueKind.Number }))
@@ -39,7 +62,7 @@
 		</div>
 		break;
 	case CustomValueKinds.Parts:
-		<CustomParts Work="Work" Setting="Setting" Value="Shown" Path="@Path" Name="@name" ReadOnly="ReadOnly" OnChange="OnChange"/>
+		<CustomParts Work="Work" Of="Of" Setting="Setting" Value="Shown" Path="@Path" Name="@name" ReadOnly="ReadOnly" OnChange="OnChange"/>
 		break;
 	case CustomValueKinds.Boolean:
 		<input id="@id" type="checkbox" class="custom-check" aria-label="@name" title="@tip" disabled="@ReadOnly"
@@ -255,6 +278,9 @@
 	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
 	[Parameter, EditorRequired] public CustomSettingSchema Setting { get; set; } = null!;
 
+	/// <summary>The type that has the setting. Only a value made of parts needs it, to ask its code how it looks.</summary>
+	[Parameter] public CustomSchema? Of { get; set; }
+
 	/// <summary>Null if nothing is stored.</summary>
 	[Parameter] public JsonElement? Value { get; set; }
 
@@ -398,6 +424,18 @@
 		catch (JsonException)
 		{
 			return JsonValue.Create(typed);
+		}
+	}
+
+	private void SetChoice(string? option)
+	{
+		if (double.TryParse(option, NumberStyles.Float, CultureInfo.InvariantCulture, out var number))
+		{
+			Set(CustomNumbers.ToJson(Setting, number));
+		}
+		else
+		{
+			SetOption(option);
 		}
 	}
 

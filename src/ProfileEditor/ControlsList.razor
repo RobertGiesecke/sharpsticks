@@ -55,7 +55,7 @@
 	}
 	@if (IsOutputs && _Place.Group == ControlsModel.ExtensionsGroup && PickerCustom.CanAddOutput(Work))
 	{
-		<button class="q" id="output-add" data-action="Add output…" title="An output that an extension brings and that shows something by rules, such as a light of a stick." @onclick="@(() => _Picker.Open(PickerCustom.AddOutput(Work, id => RevealOrigin(ValueOutputEdits.Origin(id))), "controls"))">Add output</button>
+		<button class="q" id="output-add" data-action="Add output…" title="An output that an extension brings and that shows something by rules." @onclick="@(() => _Picker.Open(PickerCustom.AddOutput(Work, id => RevealOrigin(ValueOutputEdits.Origin(id))), "controls"))">Add output</button>
 	}
 	@if (IsComputed && PickerCustom.CanAddInput(Work))
 	{

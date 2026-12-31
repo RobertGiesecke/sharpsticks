@@ -39,6 +39,9 @@ internal sealed record HostRequest
 
 	public const string Close = "close";
 
+	/// <summary>How the tiles of <see cref="Grid"/> look.</summary>
+	public const string Preview = "preview";
+
 	/// <summary>Nobody waits for the answer to <see cref="Target"/> any more. Has no answer itself.</summary>
 	public const string Cancel = "cancel";
 
@@ -55,6 +58,8 @@ internal sealed record HostRequest
 	public long Instance { get; init; }
 
 	public long Target { get; init; }
+
+	public GridQuestion? Grid { get; init; }
 
 	public static JsonElement ToElement(LoadedProfile profile)
 	{
@@ -93,6 +98,9 @@ internal sealed record HostMessage
 	public ImmutableArray<string>? Inputs { get; init; }
 
 	public SimulatedState? State { get; init; }
+
+	/// <summary>The answer to <see cref="HostRequest.Preview"/>.</summary>
+	public GridAnswer? Grid { get; init; }
 
 	/// <summary>The code threw something unexpected.</summary>
 	public HostFailure? Failure { get; init; }

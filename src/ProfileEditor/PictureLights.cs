@@ -121,7 +121,7 @@ internal static class PictureLights
 
 	// ---- Choosing one ----------------------------------------------------------------------------
 
-	private const string Heading = "Lights";
+	private const string Heading = "Outputs of extensions";
 
 	/// <summary>The lines for the list of controls that a zone can stand for.</summary>
 	/// <param name="done">Gets the light that was chosen.</param>
@@ -129,7 +129,7 @@ internal static class PictureLights
 	[
 		..All(work.Document, alias, work.Kinds).DistinctBy(static pair => pair.Light).Select(pair => new PickerItem
 		{
-			Text = Name(work.Document, pair.Light, pair.Output), Group = Heading, Category = "Light", Of = ValueOutputEdits.End(work.Document, pair.Output),
+			Text = Name(work.Document, pair.Light, pair.Output), Group = Heading, Category = CustomNames.OfType(pair.Output), Of = ValueOutputEdits.End(work.Document, pair.Output),
 			Sub = string.Join(", ", RulesOf(work.Document, pair.Output)),
 			Choose = () =>
 			{

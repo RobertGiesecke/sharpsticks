@@ -80,7 +80,7 @@
 					                                          data-action="Edit name of the zone’s control" title="@($"Your name for this control. It changes everywhere the control is used. {LibraryText.Where(Work.Document, Shown!.Alias)}")" @onchange="args => RenameControl(selected, (string?)args.Value)"/></label>
 				}
 				<button class="b" id="zone-assign" data-menu="zone-assign" data-action="@(selected.Zone.IsAssigned ? "Change control of zone…" : "Assign control to zone…")"
-				        title="Press a button or move an axis to say what this zone stands for, or choose it from the list. A light of the device can be there too. (Enter)" @onclick="() => Assign(selected.Picture.Id, selected.Zone.Id)">@(selected.Zone.IsAssigned ? "Change control…" : "Assign control…")</button>
+				        title="Press a button or move an axis to say what this zone stands for, or choose it from the list. An output for this device that an extension brings can be there too. (Enter)" @onclick="() => Assign(selected.Picture.Id, selected.Zone.Id)">@(selected.Zone.IsAssigned ? "Change control…" : "Assign control…")</button>
 				@if (selected.Light is { } shining)
 				{
 					@if (shining.Output is null && PictureLights.CanAdd(selected.Zone.Light!, Work.Kinds))

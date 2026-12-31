@@ -92,19 +92,46 @@ public enum PreviewAs
 {
 	Text,
 
-	/// <summary>The text is a color, written as <c>#RRGGBB</c>.</summary>
+	/// <summary>A color: a text such as <c>#RRGGBB</c>, or a <see cref="System.Drawing.Color"/>.</summary>
 	Color,
 }
 
 /// <summary>
 /// On a property without a setter: it says how the settings beside it look together, such as the color that three levels make. The editor
-/// shows it and never stores it. The property is a <see cref="string"/>, and null shows nothing. It is asked once for everything that can
-/// be chosen, so the settings beside it can only be enums and bools, with at most 1024 combinations.
+/// shows it and never stores it. The property is a <see cref="string"/>, and null shows nothing. A color can also be a
+/// <see cref="System.Drawing.Color"/>, which makes no garbage, and shows nothing if it is transparent.
 /// </summary>
+/// <remarks>It only shows what was chosen. To choose by it, the type also needs a <see cref="ChoiceGridAttribute"/>.</remarks>
 [AttributeUsage(AttributeTargets.Property)]
 public sealed class PreviewAttribute(PreviewAs shownAs = PreviewAs.Text) : Attribute
 {
 	public PreviewAs ShownAs { get; } = shownAs;
+}
+
+/// <summary>
+/// On a type with settings, or on a struct that is one: the editor shows a grid with a tile for each combination of the named properties,
+/// to choose from. A tile is what is set now, with these properties changed. So the others keep their values, and only have their own fields.
+/// </summary>
+/// <remarks>
+/// Each of the properties is an enum, a <see cref="bool"/>, or a number with a range or <see cref="ChooseFromAttribute"/>. The more there
+/// are, the smaller the tiles, down to one pixel. A text needs room, so there can be at most 8 tiles with one from left to right, and 11
+/// from top to bottom.
+/// <para>
+/// A new value starts with the default that is written at each property. Where there is none, it starts with the lowest value of a range,
+/// the first one of a set or an enum, or false. So give a property such as the brightness a default, or the grid starts all black.
+/// </para>
+/// </remarks>
+[AttributeUsage(AttributeTargets.Class | AttributeTargets.Struct, Inherited = false)]
+public sealed class ChoiceGridAttribute : Attribute
+{
+	/// <summary>The properties from left to right, by <c>nameof</c>. The last one changes with each tile.</summary>
+	public string[] Across { get; init; } = [];
+
+	/// <summary>The properties from top to bottom, by <c>nameof</c>. The last one changes with each tile.</summary>
+	public string[] Down { get; init; } = [];
+
+	/// <summary>The property with <see cref="PreviewAttribute"/> that a tile shows. Null: the names of what it sets.</summary>
+	public string? Show { get; init; }
 }
 
 /// <summary>
@@ -198,6 +225,31 @@ public sealed class PerSecondAttribute : NumberSettingAttribute;
 /// more unless <see cref="NumberSettingAttribute.Min"/> says otherwise.
 /// </summary>
 public sealed class DurationAttribute : NumberSettingAttribute;
+
+/// <summary>A number of any type that settings can have, from <paramref name="min"/> to <paramref name="max"/>. The editor shows a slider.</summary>
+/// <remarks>A new value starts with the default that is written at the property. Without one, it starts with <paramref name="min"/>.</remarks>
+public sealed class InRangeAttribute(double min, double max) : SettingAttribute
+{
+	public double Min { get; } = min;
+	public double Max { get; } = max;
+
+	/// <summary>
+	/// How far one step in the editor goes. Without it, a <see cref="double"/> has 1001 values in a <see cref="ChoiceGridAttribute"/>, so set
+	/// it for another number.
+	/// </summary>
+	public double Step { get; init; } = double.NaN;
+}
+
+/// <summary>A number that can only be one of a few. The editor shows a list.</summary>
+/// <remarks>A new value starts with the default that is written at the property. Without one, it starts with the first of them.</remarks>
+/// <param name="property">
+/// The static property of the same type that has them, by <c>nameof</c>: a <see cref="ReadOnlySpan{T}"/>, an array or any other list of
+/// numbers of the same type as the setting. It is read once, when the extension is loaded.
+/// </param>
+public sealed class ChooseFromAttribute(string property) : SettingAttribute
+{
+	public string Property { get; } = property;
+}
 
 /// <summary>
 /// An input device: its id on an <see cref="int"/>, or its product name on a <see cref="string"/>.

@@ -297,25 +297,46 @@ public sealed class CustomTypesGenerator : IIncrementalGenerator
 		var previews = new List<string>();
 		if (type.Preview is { } own)
 		{
-			previews.Add($"new(\"\", static values => Create{number}(values).@{own.PropertyName})");
+			previews.Add(Preview("", $"Create{number}", own));
 		}
 
 		if (type.Shown is { Preview: { } ofShown } value)
 		{
-			previews.Add($"new(\"shown\", static values => {CodeNames.PartsMethod(value.ValueTypeName)}_Read(values).@{ofShown.PropertyName})");
+			previews.Add(Preview("shown", CodeNames.PartsMethod(value.ValueTypeName) + "_Read", ofShown));
 		}
 
 		foreach (var setting in type.Settings)
 		{
 			if (setting.Preview is { } preview)
 			{
-				previews.Add($"new({Literal("properties." + setting.Name)}, static values => {CodeNames.PartsMethod(setting.ValueTypeName)}_Read(values).@{preview.PropertyName})");
+				previews.Add(Preview("properties." + setting.Name, CodeNames.PartsMethod(setting.ValueTypeName) + "_Read", preview));
 			}
 		}
 
 		if (previews.Count > 0)
 		{
 			code.AppendLine($"\t\t\tPreviews = [{string.Join(", ", previews)}],");
+		}
+
+		var grids = new List<string>();
+		var choices = new List<string>();
+		AddPlace("", type.TypeName, $"Create{number}", type.Settings, type.Preview, type.Grid);
+		foreach (var (place, setting) in type.Settings.Select(static setting => (Place: "properties." + setting.Name, Setting: setting)).Concat(type.Shown is { } one ? [(Place: "shown", Setting: one)] : []))
+		{
+			AddPlace(place, setting.ValueTypeName, CodeNames.PartsMethod(setting.ValueTypeName) + "_Read", setting.Parts, setting.Preview, setting.Grid);
+		}
+
+		if (grids.Count > 0)
+		{
+			code.AppendLine("\t\t\tGrids =");
+			code.AppendLine("\t\t\t[");
+			grids.ForEach(grid => code.AppendLine($"\t\t\t\t{grid},"));
+			code.AppendLine("\t\t\t],");
+		}
+
+		if (choices.Count > 0)
+		{
+			code.AppendLine($"\t\t\tChoices = [{string.Join(", ", choices)}],");
 		}
 
 		if (type.EntriesProperty is { } entries)
@@ -343,6 +364,11 @@ public sealed class CustomTypesGenerator : IIncrementalGenerator
 		}
 
 		Optional(code, "\t\t\t\t", "Preview", PreviewText(type.Preview));
+		if (type.Grid is { } ofType)
+		{
+			code.AppendLine($"\t\t\t\tGrid = {Grid(ofType)},");
+		}
+
 		if (type.Shown is not null)
 		{
 			code.AppendLine($"\t\t\t\tShown = {Schema(type.Shown)},");
@@ -366,9 +392,41 @@ public sealed class CustomTypesGenerator : IIncrementalGenerator
 
 		code.AppendLine("\t\t\t},");
 		code.AppendLine("\t\t},");
+		return;
+
+		static string Preview(string place, string read, PreviewModel preview) =>
+			$"new({Literal(place)}, static values => {(preview.IsDrawing ? $"{Profiles}CustomGrid.Text({read}(values).@{preview.PropertyName})" : $"{read}(values).@{preview.PropertyName}")})";
+
+		// Without a preview, the page writes the names on the tiles itself.
+		void AddPlace(string place, string typeName, string read, EquatableArray<SettingModel> settings, PreviewModel? preview, GridModel? grid)
+		{
+			foreach (var setting in settings)
+			{
+				if (setting.Choices is { } list)
+				{
+					choices.Add($"new({Literal(place)}, {Literal(setting.Name)}, static () => {list})");
+				}
+			}
+
+			if (grid is not { Shows: true } || preview is null)
+			{
+				return;
+			}
+
+			var named = grid.Across.Concat(grid.Down).Select((name, index) =>
+			{
+				var setting = settings.First(setting => setting.Name == name);
+				return $"{index} => value with {{ @{setting.PropertyName} = {string.Format(CultureInfo.InvariantCulture, setting.FromNumber!, "to")} }}";
+			});
+			grids.Add($"new {Profiles}CustomGrid<{typeName}>({Literal(place)}, static values => {read}(values), static (value, setting, to) => setting switch {{ {string.Join(", ", named)}, _ => value }}) "
+				+ $"{{ {(preview.IsDrawing ? $"Color = static value => {Profiles}CustomGrid.Pack(value.@{preview.PropertyName})" : $"Text = static value => value.@{preview.PropertyName}")} }}");
+		}
 	}
 
 	private static string? PreviewText(PreviewModel? preview) => preview is null ? null : preview.IsColor ? "color" : "text";
+
+	private static string Grid(GridModel grid) =>
+		$"new() {{ Across = [{string.Join(", ", grid.Across.Select(Literal))}], Down = [{string.Join(", ", grid.Down.Select(Literal))}], Shows = {(grid.Shows ? "true" : "false")} }}";
 
 	private static string Schema(SettingModel setting)
 	{
@@ -386,6 +444,12 @@ public sealed class CustomTypesGenerator : IIncrementalGenerator
 		Number("MinExclusive", setting.MinExclusive);
 		Number("Max", setting.Max);
 		Number("Step", setting.Step);
+		Flag("Ranged", setting.Ranged);
+		if (setting.Choices is not null)
+		{
+			parts.Add("Choices = []");
+		}
+
 		Texts("Options", setting.Options);
 		Text("Code", setting.Code);
 		Texts("OptionCodes", setting.OptionCodes);
@@ -402,6 +466,10 @@ public sealed class CustomTypesGenerator : IIncrementalGenerator
 		{
 			parts.Add($"Parts = [{string.Join(", ", setting.Parts.Select(Schema))}]");
 			Text("Preview", PreviewText(setting.Preview));
+			if (setting.Grid is { } grid)
+			{
+				parts.Add($"Grid = {Grid(grid)}");
+			}
 		}
 
 		Text("Label", setting.Label);

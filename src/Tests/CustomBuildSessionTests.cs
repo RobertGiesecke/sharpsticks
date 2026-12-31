@@ -222,6 +222,7 @@ public sealed class CustomBuildSessionTests : CustomBuildTestBase
 		public CustomBuildState Get(LoadedProfile profile, bool retry = false) => builds.Get(profile, retry);
 		public Task<CustomBuildState> BuildAsync(LoadedProfile profile, CancellationToken cancellation) => builds.BuildAsync(profile, cancellation);
 		public Task<CustomBuildState> ReloadAsync(LoadedProfile profile, CancellationToken cancellation, string? branch = null) => builds.ReloadAsync(profile, cancellation, branch);
+		public Task<GridAnswer> PreviewAsync(LoadedProfile profile, GridQuestion question, CancellationToken cancellation) => builds.PreviewAsync(profile, question, cancellation);
 		public Task<IOpenModifier> OpenAsync(LoadedProfile prepared, ModifierListener listener, CancellationToken cancellation) => builds.OpenAsync(prepared, listener, cancellation);
 		public void Follow(object follower, LoadedProfile profile) => builds.Follow(follower, profile);
 		public void Unfollow(object follower) => builds.Unfollow(follower);

@@ -1,0 +1,393 @@
+@* A grid with a tile for each combination of some settings, to choose from. The extension says which ones, and its code says how a tile looks. *@
+@using System.Net.WebSockets
+@using System.Text.Json.Nodes
+@using Microsoft.JSInterop
+@implements IDisposable
+@inject IJSRuntime Js
+<div class="choice-grid" id="@Id">
+	@if (_WhyNot is { } reason)
+	{
+		<p class="d small cg-none">No grid: @reason</p>
+	}
+	else if (_Layout is { } layout)
+	{
+		var chosen = Chosen(layout);
+		<div class="cg-plot @(layout.HasLines ? "lines" : null) @(IsColor ? null : "texts")" id="@PlotId" tabindex="@(ReadOnly ? "-1" : "0")" role="application" aria-roledescription="grid to choose from" aria-disabled="@(ReadOnly ? "true" : null)"
+		     aria-label="@($"{Name}: {(chosen is var (atColumn, atRow) ? TextOf(layout, atColumn, atRow) : "nothing chosen")}")" title="@Tip(layout)" data-action=""
+		     style="@($"--columns:{Text(layout.Columns)};--rows:{Text(layout.Rows)};--tile-width:{Text(layout.Width)}px;--tile-height:{Text(layout.Height)}px")"
+		     data-columns="@Text(layout.Columns)" data-rows="@Text(layout.Rows)" data-chosen="@(chosen is var (column, row) ? $"{Text(column)},{Text(row)}" : null)"
+		     @onpointerdown="OnDown" @onpointermove="OnMove" @onpointerup="OnUp" @onpointercancel="OnUp" @onpointerleave="() => { _Pointed = null; }" @onkeydown="OnKeyAsync" @onkeyup="Work.EndStep">
+			@if (IsColor)
+			{
+				@if (_Shown?.Image is { } image)
+				{
+					<img class="cg-colors" src="@image" alt="" draggable="false"/>
+				}
+			}
+			else
+			{
+				@for (var tile = 0; tile < layout.Columns * layout.Rows; tile++)
+				{
+					<span class="cg-text">@TileText(layout, tile)</span>
+				}
+			}
+			@if (chosen is var (left, top))
+			{
+				<i class="cg-ring" style="@($"--column:{Text(left)};--row:{Text(top)}")"></i>
+			}
+		</div>
+		@if (_Shown is { IsWhole: true, Failed: > 0 and var failed })
+		{
+			<p class="small bad cg-failed" title="@_Shown.Error">@(failed == 1 ? $"1 {Thing} couldn’t be calculated" : $"{failed.ToString("N0", CultureInfo.InvariantCulture)} {Thing}s couldn’t be calculated")</p>
+		}
+	}
+</div>
+
+@code {
+	/// <summary>More tiles than these take a moment, so there is a rough picture first: 64 by 64.</summary>
+	private const int RoughSide = 64;
+
+	/// <summary>Where the page has no size, as in a test.</summary>
+	private const int UsualRoom = 320;
+
+	private static readonly TimeSpan _Quiet = TimeSpan.FromMilliseconds(150);
+
+	/// <summary>What the tiles depend on.</summary>
+	private sealed record Wish(CustomKinds Kinds, string Beside, int Columns, int Rows);
+
+	private sealed record Picture(Wish Of, bool IsWhole, string? Image, ImmutableArray<string?> Texts, int Failed, string? Error);
+
+	private (CustomGridSchema Grid, GridSide Across, GridSide Down)? _Sides;
+	private GridLayout? _Layout;
+	private int _Room;
+	private Wish? _Wish;
+	private Picture? _Shown;
+
+	/// <summary>Why nobody can say how the tiles look.</summary>
+	private string? _WhyNot;
+
+	private bool _IsLoading;
+	private bool _IsGone;
+	private TaskCompletionSource _Changed = new();
+	private (int Column, int Row)? _Pointed;
+	private (ModeBox Box, (int Column, int Row) At)? _Drag;
+
+	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+
+	/// <summary>The type whose code knows how a tile looks. Null: only what came with the settings is known.</summary>
+	[Parameter] public CustomSchema? Of { get; set; }
+
+	/// <summary>See <see cref="CustomPreview"/>.</summary>
+	[Parameter, EditorRequired] public string Place { get; set; } = null!;
+
+	[Parameter, EditorRequired] public CustomGridSchema Grid { get; set; } = null!;
+
+	/// <summary>All that there are at this place, with those that the grid doesn't name.</summary>
+	[Parameter, EditorRequired] public ImmutableArray<CustomSettingSchema> Settings { get; set; }
+
+	/// <summary>One of <see cref="CustomPreviews"/>.</summary>
+	[Parameter] public string? Preview { get; set; }
+
+	/// <summary>The previews that are known already.</summary>
+	[Parameter] public ImmutableSortedDictionary<string, string>? Previews { get; set; }
+
+	/// <summary>What is set now.</summary>
+	[Parameter] public JsonObject? Values { get; set; }
+
+	[Parameter, EditorRequired] public string Id { get; set; } = null!;
+	[Parameter, EditorRequired] public string Name { get; set; } = null!;
+
+	/// <summary>Where the settings are in the profile.</summary>
+	[Parameter, EditorRequired] public string Path { get; set; } = null!;
+
+	[Parameter] public bool ReadOnly { get; set; }
+
+	/// <summary>What is the default anyway isn't stored.</summary>
+	[Parameter] public bool LeavesOutUsual { get; set; }
+
+	/// <summary>Gets all settings, with those of the tile.</summary>
+	[Parameter, EditorRequired] public Action<CustomEdit> OnChange { get; set; } = null!;
+
+	[Parameter] public EventCallback OnEscape { get; set; }
+
+	private string PlotId => $"{Id}-plot";
+	private bool IsColor => Grid.Shows && Preview == CustomPreviews.Color;
+	private string NotReady => Work.Custom?.Status == CustomBuildStatus.Failed ? "the extension couldn’t be built." : "the extension isn’t built yet.";
+	private string Thing => IsColor ? "color" : "text";
+	private GridSide Across => _Sides!.Value.Across;
+	private GridSide Down => _Sides!.Value.Down;
+
+	private static string Text(int number) => number.ToString(CultureInfo.InvariantCulture);
+
+	protected override void OnParametersSet()
+	{
+		if (_Sides is not { } sides || !ReferenceEquals(sides.Grid, Grid))
+		{
+			_Sides = (Grid, GridSide.Of(Settings, Grid.Across), GridSide.Of(Settings, Grid.Down));
+		}
+
+		Prepare();
+	}
+
+	protected override void OnAfterRender(bool firstRender)
+	{
+		// The pane can have become wider or narrower.
+		var room = ModeDom.Box(Js, Id) is { } box && box.Right - box.Left >= 1.0 ? (int)(box.Right - box.Left) : UsualRoom;
+		if (room != _Room)
+		{
+			_Room = room;
+			Prepare();
+			StateHasChanged();
+		}
+	}
+
+	public void Dispose()
+	{
+		_IsGone = true;
+		_Changed.TrySetResult();
+	}
+
+	/// <summary>Works out how many tiles there are, and what has to be asked for them.</summary>
+	private void Prepare()
+	{
+		if (_Room == 0 || Across.Count == 0 || Down.Count == 0)
+		{
+			_Layout = null;
+			// A set is only known once the code runs.
+			_WhyNot = _Room == 0 ? null : NotReady;
+			return;
+		}
+
+		var layout = GridLayout.Of(Across.Count, Down.Count, _Room, !IsColor);
+		_Layout = layout;
+		if (!Grid.Shows)
+		{
+			_WhyNot = null;
+			return;
+		}
+
+		var beside = (JsonObject?)Values?.DeepClone() ?? [];
+		// What a tile changes anyway only has to be there, because the code may need it.
+		Across.Set(beside, 0);
+		Down.Set(beside, 0);
+		var wish = new Wish(Work.Kinds, beside.ToJsonString(), layout.Columns, layout.Rows);
+		if (wish == _Wish)
+		{
+			return;
+		}
+
+		(_Wish, _WhyNot) = (wish, null);
+		if (Previews is { } known)
+		{
+			_Shown = Look(wish, known);
+		}
+		else if (Of is null || Work.Code is null || Work.Custom?.Status != CustomBuildStatus.Ok)
+		{
+			// Looked at again the next time, because the build can get ready without a change here.
+			(_Wish, _WhyNot) = (null, NotReady);
+		}
+		else if (_IsLoading)
+		{
+			_Changed.TrySetResult();
+		}
+		else
+		{
+			_ = LoadAsync(Work.Code);
+		}
+	}
+
+	private Picture Look(Wish wish, ImmutableSortedDictionary<string, string> known)
+	{
+		var texts = new string?[wish.Columns * wish.Rows];
+		var values = JsonNode.Parse(wish.Beside)!.AsObject();
+		for (var tile = 0; tile < texts.Length; tile++)
+		{
+			Across.Set(values, Across.At(tile % wish.Columns, wish.Columns));
+			Down.Set(values, Down.At(tile / wish.Columns, wish.Rows));
+			texts[tile] = PreviewKeys.Of(Settings, values) is { } key ? known.GetValueOrDefault(key) : null;
+		}
+
+		if (!IsColor)
+		{
+			return new(wish, true, null, [..texts], 0, null);
+		}
+
+		var colors = new byte[texts.Length * sizeof(int)];
+		for (var tile = 0; tile < texts.Length; tile++)
+		{
+			if (texts[tile] is ['#', ..] color && int.TryParse(color.AsSpan(1), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out var number))
+			{
+				System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(colors.AsSpan(tile * sizeof(int)), number | unchecked((int)0xFF000000));
+			}
+		}
+
+		return new(wish, true, GridImage.Url(colors, wish.Columns, wish.Rows), [], 0, null);
+	}
+
+	/// <summary>Asks the code. While a slider beside the grid moves, only rough pictures, one after the other.</summary>
+	private async Task LoadAsync(CustomCode code)
+	{
+		_IsLoading = true;
+		await Task.Yield();
+		try
+		{
+			while (!_IsGone && _Wish is { } wish && _Shown is not { IsWhole: true } | _Shown?.Of != wish)
+			{
+				var isLarge = wish.Columns * wish.Rows > RoughSide * RoughSide;
+				var hasRough = _Shown?.Of == wish;
+				if (isLarge && hasRough)
+				{
+					_Changed = new();
+					await Task.WhenAny(_Changed.Task, Task.Delay(_Quiet));
+					if (_Wish != wish)
+					{
+						continue;
+					}
+				}
+
+				var isWhole = !isLarge || hasRough;
+				var (columns, rows) = isWhole ? (wish.Columns, wish.Rows) : (Math.Min(wish.Columns, RoughSide), Math.Min(wish.Rows, RoughSide));
+				var answer = await code.PreviewAsync(new()
+				{
+					Type = Of!.Type, Package = Of.Package, Place = Place, Values = JsonNode.Parse(wish.Beside)!.AsObject(),
+					Across = Across.Numbers(Across.Shown(columns)), Down = Down.Numbers(Down.Shown(rows)),
+				});
+				_Shown = new(wish, isWhole, answer.Colors is { } colors && colors.Length == columns * rows * sizeof(int) ? GridImage.Url(colors, columns, rows) : null, answer.Texts ?? [], answer.Failed, answer.Error);
+				StateHasChanged();
+			}
+		}
+		catch (HostException exception)
+		{
+			// The settings have their own fields.
+			_WhyNot = exception.Message is [var first, var second, ..] && char.IsLower(second) ? char.ToLowerInvariant(first) + exception.Message[1..] : exception.Message;
+			StateHasChanged();
+		}
+		catch (Exception exception) when (exception is WebSocketException or OperationCanceledException or ObjectDisposedException)
+		{
+		}
+		finally
+		{
+			_IsLoading = false;
+		}
+	}
+
+	// ---- Tiles -------------------------------------------------------------------------------------
+
+	private (int Column, int Row)? Chosen(GridLayout layout) => Across.IndexOf(Values) is { } column && Down.IndexOf(Values) is { } row
+		? (Across.TileOf(column, layout.Columns), Down.TileOf(row, layout.Rows))
+		: null;
+
+	/// <summary>The settings of a tile in words: "Red full, green half".</summary>
+	private string TextOf(GridLayout layout, int column, int row)
+	{
+		var values = new JsonObject();
+		Down.Set(values, Down.At(row, layout.Rows));
+		Across.Set(values, Across.At(column, layout.Columns));
+		return CustomText.Settings(Work.Document, [..Settings.Where(setting => values.ContainsKey(setting.Name))], values);
+	}
+
+	private string? TileText(GridLayout layout, int tile)
+	{
+		if (Grid.Shows)
+		{
+			return _Shown is { } shown && tile < shown.Texts.Length ? shown.Texts[tile] : null;
+		}
+
+		var values = new JsonObject();
+		Down.Set(values, Down.At(tile / layout.Columns, layout.Rows));
+		Across.Set(values, Across.At(tile % layout.Columns, layout.Columns));
+		return string.Join(" ", Down.Settings.Concat(Across.Settings).Select(setting => CustomText.One(Work, setting, CustomValueJson.ToElement(values[setting.Name]!))));
+	}
+
+	private string? Tip(GridLayout layout)
+	{
+		if (_Pointed is not var (column, row) || column >= layout.Columns || row >= layout.Rows)
+		{
+			return null;
+		}
+
+		var says = IsColor ? null : TileText(layout, row * layout.Columns + column);
+		return says is { Length: > 0 } && Grid.Shows ? $"{says}\n{TextOf(layout, column, row)}" : TextOf(layout, column, row);
+	}
+
+	private static (int Column, int Row) TileAt(GridLayout layout, double x, double y) =>
+		(Math.Clamp((int)Math.Floor(x / layout.Width), 0, layout.Columns - 1), Math.Clamp((int)Math.Floor(y / layout.Height), 0, layout.Rows - 1));
+
+	// ---- Choosing ----------------------------------------------------------------------------------
+
+	private void Choose(long column, long row)
+	{
+		var values = (JsonObject?)Values?.DeepClone() ?? [];
+		Across.Set(values, column, LeavesOutUsual);
+		Down.Set(values, row, LeavesOutUsual);
+		OnChange(new(values) { IsTyped = true, Path = Path });
+	}
+
+	private void ChooseTile(GridLayout layout, (int Column, int Row) tile) => Choose(Across.At(tile.Column, layout.Columns), Down.At(tile.Row, layout.Rows));
+
+	private void OnDown(PointerEventArgs args)
+	{
+		if (args.Button != 0 || ReadOnly || _Layout is not { } layout || ModeDom.Box(Js, PlotId) is not { } box)
+		{
+			return;
+		}
+
+		ModeDom.Capture(Js, PlotId, args.PointerId);
+		var tile = TileAt(layout, args.ClientX - box.Left, args.ClientY - box.Top);
+		(_Drag, _Pointed) = ((box, tile), null);
+		Work.EndStep();
+		ChooseTile(layout, tile);
+	}
+
+	private void OnMove(PointerEventArgs args)
+	{
+		if (_Layout is not { } layout)
+		{
+			return;
+		}
+
+		if (_Drag is not { } drag)
+		{
+			_Pointed = TileAt(layout, args.OffsetX, args.OffsetY);
+			return;
+		}
+
+		var tile = TileAt(layout, args.ClientX - drag.Box.Left, args.ClientY - drag.Box.Top);
+		if (tile != drag.At)
+		{
+			_Drag = drag with { At = tile };
+			ChooseTile(layout, tile);
+		}
+	}
+
+	private void OnUp()
+	{
+		if (_Drag is not null)
+		{
+			_Drag = null;
+			Work.EndStep();
+		}
+	}
+
+	private async Task OnKeyAsync(KeyboardEventArgs args)
+	{
+		if (args.Key == "Escape")
+		{
+			await OnEscape.InvokeAsync();
+			return;
+		}
+
+		var (right, down) = args.Key switch { "ArrowLeft" => (-1, 0), "ArrowRight" => (1, 0), "ArrowUp" => (0, -1), "ArrowDown" => (0, 1), _ => (0, 0) };
+		if ((right, down) == (0, 0) || args.AltKey || args.CtrlKey || args.MetaKey || ReadOnly)
+		{
+			return;
+		}
+
+		ModeDom.PreventDefault(Js);
+		var by = args.ShiftKey ? 10 : 1;
+		var (column, row) = (Across.IndexOf(Values), Down.IndexOf(Values));
+		// With nothing chosen, the first arrow only chooses the first tile.
+		Choose(column is null || row is null ? column ?? 0 : Math.Clamp(column.Value + right * by, 0, Across.Count - 1),
+			column is null || row is null ? row ?? 0 : Math.Clamp(row.Value + down * by, 0, Down.Count - 1));
+	}
+}

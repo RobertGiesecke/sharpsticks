@@ -21,11 +21,11 @@
 	}
 	else if (value is not null)
 	{
-		if (ValueOutputEdits.Color(Shown, value) is { } color)
+		if (ValueOutputEdits.Color(Work, Schema, value) is { } color)
 		{
 			<span class="swatch" style="background: @color" aria-hidden="true"></span>
 		}
-		<span class="@(_IsHeld ? "live" : null)">@(_IsHeld ? "Shows" : "Will show"): @ValueOutputEdits.Value(Work.Document, Schema, value)</span>
+		<span class="@(_IsHeld ? "live" : null)">@(_IsHeld ? "Shows" : "Will show"): @Looks.Said(Work, Schema, value)</span>
 	}</span>
 </div>
 

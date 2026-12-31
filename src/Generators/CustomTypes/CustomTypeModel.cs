@@ -65,7 +65,11 @@ internal static class CodeNames
 }
 
 /// <summary>A property with [Preview].</summary>
-internal sealed record PreviewModel(string PropertyName, bool IsColor);
+/// <param name="IsDrawing">It is a <c>System.Drawing.Color</c> and not a text.</param>
+internal sealed record PreviewModel(string PropertyName, bool IsColor, bool IsDrawing);
+
+/// <summary>What [ChoiceGrid] says, with the names of the settings in profiles.</summary>
+internal sealed record GridModel(EquatableArray<string> Across, EquatableArray<string> Down, bool Shows);
 
 /// <summary>A type with [DeriveConfig].</summary>
 internal sealed record CustomTypeModel
@@ -99,6 +103,7 @@ internal sealed record CustomTypeModel
 	public SettingModel? Shown { get; init; }
 
 	public PreviewModel? Preview { get; init; }
+	public GridModel? Grid { get; init; }
 
 	/// <summary>The static property with [OfferedEntries].</summary>
 	public string? EntriesProperty { get; init; }
@@ -161,6 +166,16 @@ internal sealed record SettingModel
 	public double? MinExclusive { get; init; }
 	public double? Max { get; init; }
 	public double? Step { get; init; }
+
+	/// <summary>It has [InRange].</summary>
+	public bool Ranged { get; init; }
+
+	/// <summary>The expression with the numbers from [ChooseFrom].</summary>
+	public string? Choices { get; init; }
+
+	/// <summary>The expression that makes the value of a number, with <c>{0}</c> for it. For an enum, that is the place of the option. Null if there is none.</summary>
+	public string? FromNumber { get; init; }
+
 	public EquatableArray<string> Options { get; init; }
 
 	/// <summary>What the code calls them. Empty if that is only their name with a capital letter.</summary>
@@ -173,6 +188,9 @@ internal sealed record SettingModel
 
 	/// <summary>For a value that is made of parts.</summary>
 	public PreviewModel? Preview { get; init; }
+
+	/// <inheritdoc cref="Preview"/>
+	public GridModel? Grid { get; init; }
 
 	/// <summary>The number of a <c>MouseAxisMode</c>.</summary>
 	public int? MouseMode { get; init; }

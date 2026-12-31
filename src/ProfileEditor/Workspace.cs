@@ -722,6 +722,9 @@ public sealed class Workspace
 		}
 	}
 
+	/// <summary>The page is drawn again, because something is known now that isn't in the profile.</summary>
+	public void Refresh() => Changed?.Invoke();
+
 	/// <summary>Shows a message as a notice, or none.</summary>
 	/// <param name="message">Whole sentences.</param>
 	/// <param name="kind">A failure stays until it is closed, and what was done leaves by itself.</param>

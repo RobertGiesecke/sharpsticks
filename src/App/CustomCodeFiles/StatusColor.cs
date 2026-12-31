@@ -7,7 +7,8 @@ public enum StatusColorLevel
 	Full,
 }
 
-/// <summary>What a rule shows. It has only enums, so the editor has all colors to choose from.</summary>
+/// <summary>What a rule shows. The editor has a grid with all 27 colors to choose from.</summary>
+[ChoiceGrid(Across = [nameof(Green), nameof(Blue)], Down = [nameof(Red)], Show = nameof(Preview))]
 public readonly record struct StatusColorValue(StatusColorLevel Red, StatusColorLevel Green, StatusColorLevel Blue)
 {
 	[Preview(PreviewAs.Color)]

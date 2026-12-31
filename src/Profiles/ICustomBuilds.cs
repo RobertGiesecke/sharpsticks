@@ -49,6 +49,13 @@ public interface ICustomBuilds
 	/// <exception cref="ProfileException">The build failed, or the code hangs or crashes.</exception>
 	Task<ImmutableArray<ProfileProblem>> ValidateAsync(LoadedProfile profile, CancellationToken cancellation);
 
+	/// <summary>Asks the code how the tiles of a grid look, or a single value. Waits for the first build.</summary>
+	/// <param name="profile">Only its packages count.</param>
+	/// <param name="question">What is asked.</param>
+	/// <param name="cancellation">Gives up, for example because there is a newer question.</param>
+	/// <exception cref="ProfileException">The build failed, or the code hangs or crashes.</exception>
+	Task<GridAnswer> PreviewAsync(LoadedProfile profile, GridQuestion question, CancellationToken cancellation);
+
 	/// <summary>
 	/// Makes a modifier, computed input or macro step where its code is, and keeps it. Waits for the first build. If
 	/// its own code throws, it is there with a <see cref="IOpenModifier.Failure"/>.

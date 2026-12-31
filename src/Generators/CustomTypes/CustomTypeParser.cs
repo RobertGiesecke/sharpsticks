@@ -26,7 +26,7 @@ internal sealed class CustomTypeParser
 		ImmutableHashSet.Create("Ratio", "AxisPosition", "Exponent", "Factor", "MouseCounts", "PerSecond", "Duration");
 
 	private static readonly ImmutableHashSet<string> OtherAttributes =
-		ImmutableHashSet.Create("InputDevice", "OutputDevice", "ButtonNumber", "LayerName", "ProcessName", "AxisInput", "Secret");
+		ImmutableHashSet.Create("InputDevice", "OutputDevice", "ButtonNumber", "LayerName", "ProcessName", "AxisInput", "Secret", "InRange", "ChooseFrom");
 
 	/// <summary>What only means something inside a profile. A connection belongs to the PC.</summary>
 	private static readonly ImmutableHashSet<string> OfProfiles = ImmutableHashSet.Create("inputDevice", "outputDevice", "buttonNumber", "layer",
@@ -117,6 +117,7 @@ internal sealed class CustomTypeParser
 		var settings = category is null ? [] : Settings();
 		var shown = category == "valueOutput" ? Shown(_ShownType!) : null;
 		CheckPreview(settings);
+		var grid = category is null ? null : Grid(settings);
 		var entries = category is null ? null : Entries(settings);
 		return new()
 		{
@@ -133,6 +134,7 @@ internal sealed class CustomTypeParser
 			Settings = new(settings),
 			Shown = shown,
 			Preview = _Preview,
+			Grid = grid,
 			EntriesProperty = entries,
 			Problems = new([.._Problems]),
 			IsUsable = category is not null && _Problems.All(static problem => problem.Id == CustomTypeDiagnostics.LooksLikeDevice.Id || problem.Id == CustomTypeDiagnostics.AdvancedRequired.Id),
@@ -347,7 +349,9 @@ internal sealed class CustomTypeParser
 
 	private void TakePreview(IPropertySymbol property, AttributeData attribute)
 	{
-		var problem = property.Type.SpecialType != SpecialType.System_String ? "it has to be a string"
+		var isColor = attribute.ConstructorArguments.FirstOrDefault().Value is 1;
+		var isDrawing = Text(property.Type) == "global::System.Drawing.Color";
+		var problem = property.Type.SpecialType != SpecialType.System_String && !(isColor && isDrawing) ? isColor ? "it has to be a string or a System.Drawing.Color" : "it has to be a string"
 			: property.SetMethod is not null ? "it says how the settings look, so it can't have a setter"
 			: property.GetMethod is null || !IsAccessible(property) || !IsVisible(property) ? "the generated code can't read it"
 			: _Preview is not null ? $"'{_Preview.PropertyName}' is the preview already"
@@ -358,43 +362,106 @@ internal sealed class CustomTypeParser
 			return;
 		}
 
-		_Preview = new(property.Name, attribute.ConstructorArguments.FirstOrDefault().Value is 1);
+		_Preview = new(property.Name, isColor, isDrawing);
 	}
 
-	/// <summary>A preview is worked out once for everything that can be chosen, so that has to be a short list.</summary>
 	private void CheckPreview(ImmutableArray<SettingModel> settings)
 	{
-		if (_Preview is null)
-		{
-			return;
-		}
-
-		const int most = 1024;
-		var count = 1L;
-		foreach (var setting in settings)
-		{
-			count *= setting is not { List: false, Nullable: false } ? 0 : setting.Value switch
-			{
-				"bool" => 2,
-				"enum" => setting.Options.Items.Length,
-				_ => 0,
-			};
-			if (count is 0 or > most)
-			{
-				break;
-			}
-		}
-
-		if (count is > 0 and <= most && !settings.IsEmpty)
+		if (_Preview is null || !settings.IsEmpty)
 		{
 			return;
 		}
 
 		var property = BaseTypes(_Type).SelectMany(part => part.GetMembers(_Preview.PropertyName)).First();
-		Add(CustomTypeDiagnostics.InvalidPreview, property, property.Name, settings.IsEmpty ? "there are no settings to show"
-			: count == 0 ? "the settings beside it can only be enums and bools" : $"the settings beside it have more than {most} combinations");
+		Add(CustomTypeDiagnostics.InvalidPreview, property, property.Name, "there are no settings to show");
 		_Preview = null;
 	}
+
+	/// <summary>What [ChoiceGrid] on the type says. Null without it, and if it is wrong.</summary>
+	private GridModel? Grid(ImmutableArray<SettingModel> settings)
+	{
+		if (_Type.GetAttributes().FirstOrDefault(static data => data.AttributeClass is { Name: "ChoiceGridAttribute" } type && Text(type).StartsWith(Library, StringComparison.Ordinal)) is not { } attribute)
+		{
+			return null;
+		}
+
+		var (across, down) = (Names("Across"), Names("Down"));
+		var show = attribute.NamedArguments.FirstOrDefault(static argument => argument.Key == "Show").Value.Value as string;
+		if (Problem() is { } problem)
+		{
+			var place = attribute.ApplicationSyntaxReference is { } reference && !IsFromElsewhere
+				? new SourceLocation(reference.SyntaxTree.FilePath, reference.Span, reference.SyntaxTree.GetLineSpan(reference.Span).Span)
+				: LocationOf(_Type);
+			_Problems.Add(new(CustomTypeDiagnostics.InvalidGrid.Id, place, new([_Type.Name, problem])));
+			return null;
+		}
+
+		return new(new([..across.Select(name => Find(name)!.Name)]), new([..down.Select(name => Find(name)!.Name)]), show is not null);
+
+		ImmutableArray<string> Names(string name) => attribute.NamedArguments.FirstOrDefault(argument => argument.Key == name).Value is { Kind: TypedConstantKind.Array, IsNull: false } list
+			? [..list.Values.Select(static value => value.Value as string ?? string.Empty)]
+			: [];
+
+		SettingModel? Find(string name) => settings.FirstOrDefault(setting => setting.PropertyName == name);
+
+		string? Problem()
+		{
+			var used = new HashSet<string>(StringComparer.Ordinal);
+			foreach (var name in across.Concat(down))
+			{
+				if (Find(name) is not { } setting)
+				{
+					return $"it has no setting '{name}'";
+				}
+
+				if (!used.Add(name))
+				{
+					return $"'{name}' is in it twice";
+				}
+
+				if (setting.List || setting.Nullable || setting.FromNumber is null)
+				{
+					return $"'{name}' has to be an enum, a bool or a number, and can't be null or a list";
+				}
+
+				if (CountOf(setting) is null)
+				{
+					return $"'{name}' needs a range or a set, so add [InRange] or [ChooseFrom]";
+				}
+			}
+
+			if (used.Count == 0)
+			{
+				return "it needs a property in Across or Down";
+			}
+
+			if (show is not null && _Preview?.PropertyName != show)
+			{
+				return $"'{show}' has no [Preview]";
+			}
+
+			// A text has to fit into its tile. How many a set has is only known when the program runs.
+			const int mostAcross = 8;
+			const int mostDown = 11;
+			return show is not null && _Preview!.IsColor ? null
+				: Count(across) > mostAcross ? $"it has text on its tiles, so there can be at most {mostAcross} from left to right, and not {Count(across)}"
+				: Count(down) > mostDown ? $"it has text on its tiles, so there can be at most {mostDown} from top to bottom, and not {Count(down)}"
+				: null;
+		}
+
+		double Count(ImmutableArray<string> names) => names.Aggregate(1.0, (count, name) => count * Math.Max(1.0, CountOf(Find(name)!) ?? 1.0));
+	}
+
+	/// <summary>How many values can be chosen. 0 if only the running program knows, and null if there is neither a range nor a set.</summary>
+	private static double? CountOf(SettingModel setting) => setting switch
+	{
+		{ Value: "enum" } => setting.Options.Items.Length,
+		{ Value: "bool" } => 2,
+		{ Choices: not null } => 0,
+		{ Ranged: false, Value: "number" or "integer" } => null,
+		{ Min: { } min, Max: { } max } => setting.Step is { } step ? Math.Floor((max - min) / step) + 1 : setting.Integer ? max - min + 1 : 1001,
+		_ => null,
+	};
 
 	/// <summary>The property with [OfferedEntries]. Also checks that only one thing says what is offered.</summary>
 	private string? Entries(ImmutableArray<SettingModel> settings)
@@ -487,6 +554,7 @@ internal sealed class CustomTypeParser
 		}
 
 		parser.CheckPreview(parts);
+		var grid = parser.Grid(parts);
 		_Problems.AddRange(parser._Problems);
 		foreach (var part in parts)
 		{
@@ -497,7 +565,7 @@ internal sealed class CustomTypeParser
 		}
 
 		var method = CodeNames.PartsMethod(Text(type));
-		return Create("parts", $"{method}_Read({{0}}.Parts())", string.Empty) with { Parts = new(parts), Preview = parser._Preview };
+		return Create("parts", $"{method}_Read({{0}}.Parts())", string.Empty) with { Parts = new(parts), Preview = parser._Preview, Grid = grid };
 	}
 
 	private static bool IsSetting(IPropertySymbol property) =>
@@ -631,31 +699,38 @@ internal sealed class CustomTypeParser
 		switch (type.SpecialType)
 		{
 			case SpecialType.System_Double:
-				return meaning is null || (NumberAttributes.Contains(meaning) && meaning != "Duration")
-					? Range(property, attribute, Create(meaning is null ? "number" : CamelCase(meaning), "{0}.Number()", "writer.Number({0})"))
+				return meaning is "InRange" or "ChooseFrom" ? Limited(Create("number", "{0}.Number()", "writer.Number({0})") with { FromNumber = "{0}" })
+					: meaning is null || (NumberAttributes.Contains(meaning) && meaning != "Duration")
+					? Range(property, attribute, Create(meaning is null ? "number" : CamelCase(meaning), "{0}.Number()", "writer.Number({0})") with { FromNumber = "{0}" })
 					: Wrong();
 			case SpecialType.System_Int32:
 				return meaning switch
 				{
 					null => Create("integer", "{0}.Integer()", "writer.Integer({0})") with { Integer = true },
+					"InRange" or "ChooseFrom" => Limited(Create("integer", "{0}.Integer()", "writer.Integer({0})") with { Integer = true, Min = int.MinValue, Max = int.MaxValue, FromNumber = "(int){0}" }),
 					"MouseCounts" => Range(property, attribute,
-						Create("mouseCounts", "{0}.Integer()", "writer.Integer({0})") with { Integer = true }),
+						Create("mouseCounts", "{0}.Integer()", "writer.Integer({0})") with { Integer = true, FromNumber = "(int){0}" }),
 					"ButtonNumber" => Create("buttonNumber", "{0}.Integer()", "writer.Integer({0})") with { Integer = true, Min = 1 },
 					"InputDevice" => Create("inputDevice", "{0}.InputDevice().DeviceId", "writer.InputDevice({0})") with { Holds = "number" },
 					_ => Wrong(),
 				};
 			case SpecialType.System_UInt32:
+				var unsigned = Create("integer", "{0}.UnsignedInteger()", "writer.UnsignedInteger({0})") with { Integer = true, Min = 0, Max = uint.MaxValue, FromNumber = "(uint){0}" };
 				return meaning switch
 				{
-					null => Create("integer", "{0}.UnsignedInteger()", "writer.UnsignedInteger({0})") with
-					{
-						Integer = true, Min = 0, Max = uint.MaxValue,
-					},
+					null => unsigned,
+					"InRange" or "ChooseFrom" => Limited(unsigned),
 					"OutputDevice" => Create("outputDevice", "{0}.OutputDevice().DeviceId", "writer.OutputDevice({0})") with { Holds = "number" },
 					_ => Wrong(),
 				};
+			case SpecialType.System_Byte:
+				return Small("byte", byte.MinValue, byte.MaxValue);
+			case SpecialType.System_UInt16:
+				return Small("ushort", ushort.MinValue, ushort.MaxValue);
+			case SpecialType.System_Int16:
+				return Small("short", short.MinValue, short.MaxValue);
 			case SpecialType.System_Boolean:
-				return meaning is null ? Create("bool", "{0}.Boolean()", "writer.Boolean({0})") : Wrong();
+				return meaning is null ? Create("bool", "{0}.Boolean()", "writer.Boolean({0})") with { FromNumber = "{0} != 0" } : Wrong();
 			case SpecialType.System_String:
 				return meaning switch
 				{
@@ -679,7 +754,7 @@ internal sealed class CustomTypeParser
 		{
 			case "global::System.TimeSpan":
 				return meaning is null or "Duration"
-					? Range(property, attribute, Create("duration", "{0}.Duration()", "writer.Duration({0})"))
+					? Range(property, attribute, Create("duration", "{0}.Duration()", "writer.Duration({0})") with { FromNumber = "global::System.TimeSpan.FromMilliseconds({0})" })
 					: Wrong();
 			case "global::SharpSticks.InputSynthesis.Keyboard.Key":
 				return meaning is null ? Create("key", "{0}.Key()", "writer.Key({0})") : Wrong();
@@ -724,6 +799,15 @@ internal sealed class CustomTypeParser
 			MouseMode = attribute?.NamedArguments.FirstOrDefault(static argument => argument.Key == "MouseMode").Value.Value as int?,
 		};
 
+		SettingModel? Small(string name, int min, int max)
+		{
+			var number = Create("integer", $"checked(({name}){{0}}.Integer())", "writer.Integer({0})") with { Integer = true, Min = min, Max = max, FromNumber = $"({name}){{0}}" };
+			return meaning is null ? number : meaning is "InRange" or "ChooseFrom" ? Limited(number) : Wrong();
+		}
+
+		// Everything that isn't about a property has no attribute.
+		SettingModel? Limited(SettingModel number) => meaning == "InRange" ? InRange(property!, attribute!, number) : ChooseFrom(property!, type, attribute!, number);
+
 		SettingModel? SecretElsewhere()
 		{
 			Add(CustomTypeDiagnostics.SecretElsewhere, property!, property!.Name);
@@ -749,15 +833,18 @@ internal sealed class CustomTypeParser
 		var options = Options(type);
 		var read = new StringBuilder("{0}.Text() switch {{ ");
 		var write = new StringBuilder("writer.Option({0} switch {{ ");
+		var from = new StringBuilder("(int){0} switch {{ ");
 		foreach (var (field, name) in options)
 		{
 			read.Append($"{Literal(name)} => {typeName}.@{field.Name}, ");
 			write.Append($"{typeName}.@{field.Name} => {Literal(name)}, ");
+			from.Append($"{Array.FindIndex(options, option => option.Name == name)} => {typeName}.@{field.Name}, ");
 		}
 
 		return Create("enum", $"({read}_ => throw {{0}}.UnknownOption() }}}})", $"{write}_ => null }}}})") with
 		{
 			Options = new([..options.Select(static option => option.Name)]),
+			FromNumber = $"{from}_ => default({typeName}) }}}}",
 			OptionCodes = new(options.All(static option => CodeNames.IsUsual(option.Name, option.Field.Name)) ? [] : [..options.Select(static option => option.Field.Name)]),
 		};
 	}
@@ -822,6 +909,54 @@ internal sealed class CustomTypeParser
 
 		object? Argument(string name) => attribute?.NamedArguments.FirstOrDefault(argument => argument.Key == name).Value.Value;
 		double? Number(string name) => Argument(name) is double value && !double.IsNaN(value) ? value : null;
+	}
+
+	/// <param name="number">With the range of its type.</param>
+	private SettingModel InRange(IPropertySymbol property, AttributeData attribute, SettingModel number)
+	{
+		var limits = attribute.ConstructorArguments.Select(static argument => argument.Value as double? ?? double.NaN).ToArray();
+		var (min, max) = limits.Length == 2 ? (limits[0], limits[1]) : (double.NaN, double.NaN);
+		var step = attribute.NamedArguments.FirstOrDefault(static argument => argument.Key == "Step").Value.Value is double value && !double.IsNaN(value) ? value : (double?)null;
+		var problem = double.IsNaN(min) || double.IsNaN(max) || double.IsInfinity(min) || double.IsInfinity(max) ? "needs two numbers"
+			: min >= max ? "is upside down: the first number has to be below the second one"
+			: min < number.Min || max > number.Max ? $"goes beyond what the type '{property.Type.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat)}' can have"
+			: number.Integer && (min != Math.Floor(min) || max != Math.Floor(max) || step is { } whole && whole != Math.Floor(whole)) ? "can only have whole numbers, like its type"
+			: step <= 0 ? "has a Step that is not above 0"
+			: null;
+		if (problem is not null)
+		{
+			Add(CustomTypeDiagnostics.InvalidRange, property, property.Name, problem);
+			return number;
+		}
+
+		return number with { Min = min, Max = max, Step = step, Ranged = true };
+	}
+
+	private SettingModel? ChooseFrom(IPropertySymbol property, ITypeSymbol type, AttributeData attribute, SettingModel number)
+	{
+		var name = attribute.ConstructorArguments.FirstOrDefault().Value as string ?? string.Empty;
+		var source = BaseTypes(_Type).SelectMany(part => part.GetMembers(name)).OfType<IPropertySymbol>().FirstOrDefault();
+		var isSpan = source?.Type is INamedTypeSymbol { Name: "ReadOnlySpan" or "Span", TypeArguments.Length: 1 };
+		var entry = source?.Type switch
+		{
+			null => null,
+			IArrayTypeSymbol { Rank: 1 } array => array.ElementType,
+			INamedTypeSymbol named when isSpan => named.TypeArguments[0],
+			var list => list.AllInterfaces.Concat(list is INamedTypeSymbol own ? [own] : [])
+				.FirstOrDefault(static part => part.OriginalDefinition.SpecialType == SpecialType.System_Collections_Generic_IEnumerable_T)?.TypeArguments[0],
+		};
+		var problem = source is null ? $"there is no property '{name}'"
+			: !source.IsStatic ? $"'{name}' has to be static, because there are no settings yet when it is read"
+			: source.GetMethod is null || !IsAccessible(source) || !IsVisible(source) ? $"the generated code can't read '{name}'"
+			: !SymbolEqualityComparer.Default.Equals(entry, type) ? $"'{name}' has to be a list of '{type.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat)}'"
+			: null;
+		if (problem is not null)
+		{
+			Add(CustomTypeDiagnostics.WrongAttribute, property, property.Name, "ChooseFrom", problem);
+			return null;
+		}
+
+		return number with { Choices = $"global::SharpSticks.Profiles.CustomChoices.{(isSpan ? "OfSpan" : "OfList")}<{Text(type)}>({Text(source!.ContainingType)}.@{name})" };
 	}
 
 	private void CheckDefault(IPropertySymbol property, SettingModel setting)

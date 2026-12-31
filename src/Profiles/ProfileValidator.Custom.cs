@@ -343,6 +343,13 @@ public static partial class ProfileValidator
 				return null;
 			}
 
+			if (setting.Choices is { IsDefaultOrEmpty: false } choices && !choices.Contains(number))
+			{
+				const int most = 12;
+				Error("value.option", path, $"{Text(number)} is not one of the choices. Use {string.Join(", ", choices.Take(most).Select(static choice => Text(choice)))}{(choices.Length > most ? " …" : null)}.");
+				return null;
+			}
+
 			return number;
 		}
 

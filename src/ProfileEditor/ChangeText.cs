@@ -174,7 +174,7 @@ public sealed record ChangeText(string Item, string Setting)
 			_ => zone.Light is { } light ? PictureLights.Name(ours, light, null) : null,
 		};
 		var what = control is null ? $"{name}, zone" : $"{name}, zone of {control}";
-		return path.Length == 7 ? what : path[7] == "light" ? $"{what}, light" : $"{what}, {path[^1] switch { "x" or "y" => "place", "width" or "height" => "size", "axis" or "button" or "hat" or "direction" or "group" => "control", var other => Lower(CustomText.Words(other)) }}";
+		return path.Length == 7 ? what : path[7] == "light" ? $"{what}, output" : $"{what}, {path[^1] switch { "x" or "y" => "place", "width" or "height" => "size", "axis" or "button" or "hat" or "direction" or "group" => "control", var other => Lower(CustomText.Words(other)) }}";
 
 		string? WholeOf(ProfileDocument document, PictureZone zone) =>
 			document.Devices?.GetValueOrDefault(alias) is { } device && LinkedZones.WholeOf(device, zone) is { } id ? InputNames.OfGroup(device, id) : null;

@@ -1,6 +1,10 @@
-@* The light of a zone: a ring in the color that it has now. Nothing without one, because the device decides then. In a label it is the mark before the name, and always there. *@
+@* What an output on the picture shows: a ring in the color that it has now. Nothing without one, because the device decides then. In a label it is the mark before the name, which only an output without colors doesn't have. *@
 @inherits LiveRulePart
-@if (IsMark)
+@if (IsMark && ValueOutputEdits.Schema(Work.Kinds, Output)?.Shown is { Preview: not CustomPreviews.Color })
+{
+	@* What it shows stands with the rule. *@
+}
+else if (IsMark)
 {
 	<i class="pz-mark" style="@(_Color is null ? null : $"border-color:{_Color}")"></i>
 }
@@ -29,6 +33,6 @@ else if (_Color is not null)
 	}
 
 	private string? ColorNow() => Now is >= 0 and var index && index < Output.Rules.OrEmpty().Length
-		? ValueOutputEdits.Color(ValueOutputEdits.Schema(Work.Kinds, Output)?.Shown, Output.Rules!.Value[index].Value)
+		? ValueOutputEdits.Color(Work, ValueOutputEdits.Schema(Work.Kinds, Output), Output.Rules!.Value[index].Value)
 		: null;
 }

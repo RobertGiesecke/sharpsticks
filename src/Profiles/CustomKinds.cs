@@ -48,6 +48,12 @@ public record CustomKind
 	/// <summary>For whatever has <see cref="PreviewAttribute"/>. <see cref="CustomKinds.WriteSchemas(Utf8JsonWriter)"/> asks them all.</summary>
 	public ImmutableArray<CustomPreview> Previews { get; init; } = [];
 
+	/// <summary>For whatever has <see cref="ChoiceGridAttribute"/> and shows a preview.</summary>
+	public ImmutableArray<CustomGrid> Grids { get; init; } = [];
+
+	/// <summary>For whatever has <see cref="ChooseFromAttribute"/>. Asked when the list of types is made.</summary>
+	public ImmutableArray<CustomChoices> Choices { get; init; } = [];
+
 	/// <summary>What the property with <see cref="OfferedEntriesAttribute"/> has. Asked together with <see cref="Previews"/>.</summary>
 	public Func<IEnumerable<CustomEntrySource>>? Entries { get; init; }
 }
@@ -98,8 +104,9 @@ public sealed class CustomKinds : IReadOnlyCollection<CustomKind>, ICustomTypes
 	{
 		Exports = exports;
 		var kinds = ImmutableArray.CreateBuilder<CustomKind>(own.Length);
-		foreach (var kind in own)
+		foreach (var listed in own)
 		{
+			var kind = CustomChoices.Fill(listed);
 			if (!_ByName.TryAdd(Key(kind), kind))
 			{
 				ThrowIfDifferent(_ByName[Key(kind)], kind);
@@ -150,8 +157,10 @@ public sealed class CustomKinds : IReadOnlyCollection<CustomKind>, ICustomTypes
 	public void WriteSchemas(Utf8JsonWriter writer, Action<CustomKind, Exception> failed)
 	{
 		writer.WriteStartArray();
-		foreach (var kind in this)
+		foreach (var known in this)
 		{
+			// What failed when the list was made is asked again, so that somebody hears of it.
+			var kind = CustomChoices.Fill(known, exception => failed(known, exception));
 			CustomEntries.Describe(kind, PreviewKeys.Describe(kind, exception => failed(kind, exception)), exception => failed(kind, exception)).Write(writer);
 		}
 

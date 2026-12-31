@@ -11,6 +11,7 @@ public sealed class ValueOutputPageTests
 		"""
 		{ "type": "contoso.light", "category": "valueOutput", "package": "Contoso.Stick", "label": "Stick light", "description": "A light of the stick.",
 		  "shown": { "name": "value", "value": "parts", "required": true, "preview": "color",
+		    "grid": { "across": ["green"], "down": ["red"], "shows": true },
 		    "parts": [
 		      { "name": "red", "value": "enum", "required": false, "default": "off", "options": ["off", "half", "full"] },
 		      { "name": "green", "value": "enum", "required": false, "default": "off", "options": ["off", "half", "full"] }],
@@ -155,11 +156,11 @@ public sealed class ValueOutputPageTests
 	}
 
 	[Fact]
-	public async Task HoldToTest_WithoutARule_ShowsSomethingThatCanBeSeen()
+	public async Task HoldToTest_WithoutARule_ShowsTheDefaults()
 	{
 		var (page, _) = await OpenToTestAsync(Profile(Light("gear", 3, "")), isRunning: true);
 		await using var _1 = page;
-		await page.UntilAsync(() => page.Text("#output-test-state") == "Will show: Red full, green full");
+		await page.UntilAsync(() => page.Text("#output-test-state") == "Will show: Red off, green off");
 	}
 
 	/// <summary>The button stays where it is.</summary>
@@ -227,10 +228,11 @@ public sealed class ValueOutputPageTests
 		await page.ClickAsync("#rule-add");
 		await page.ClickAsync(page.All("#pick-list .pick-row").First(static row => row.One(".nm").Text == "Left trigger"));
 		Assert.Equal(["Left trigger"], Rules(page));
-		// The palette is open at once, with everything at its highest until something is chosen.
-		Assert.Equal(9, page.All(".palette .swatch").Count);
-		Assert.Equal("full,full", page.One(".palette .swatch.on")["data-value"]);
-		await page.ClickAsync(".palette [data-value='off,full']");
+		// The grid is open at once, with what the extension has as its defaults.
+		var plot = page.One(".palette .cg-plot");
+		Assert.Equal(("3", "3", "0,0"), (plot["data-columns"], plot["data-rows"], plot["data-chosen"]));
+		await page.PointerAsync($"#{plot["id"]}", "down", 5.0, x: 50.0);
+		await page.PointerAsync($"#{plot["id"]}", "up", 5.0, x: 50.0);
 
 		await page.UntilAsync(() => Edited(page) is { Rules: [{ When: InputConditionDto } rule] } && rule.Value["green"]?.ToString() == "full" && rule.Value["red"]?.ToString() == "off");
 		Assert.Contains("#00FF00", page.One("#value-rules .swatch-pick .swatch")["style"], StringComparison.Ordinal);
@@ -306,12 +308,11 @@ public sealed class ValueOutputPageTests
 		await using var _1 = page;
 		var pick = page.One("#rule-1 .swatch-pick")["id"];
 		await page.ClickAsync($"#{pick}");
-		Assert.Equal("off,full", page.One(".palette .swatch.on")["data-value"]);
+		Assert.Equal("2,0", page.One(".cg-plot")["data-chosen"]);
 
-		await page.FocusAsync($"#{pick}-color-2");
+		await page.FocusAsync($"#{pick}-grid-plot");
 		await page.PressAsync("ArrowLeft");
-		Assert.Equal($"{pick}-color-1", page.FocusedId);
-		await page.PressAsync("Enter");
+		Assert.Equal("1,0", page.One(".cg-plot")["data-chosen"]);
 		await page.UntilAsync(() => Edited(page).Rules!.Value[1].Value["green"]?.ToString() == "half");
 		await page.PressAsync("Escape");
 		Assert.False(page.Has(".palette"));

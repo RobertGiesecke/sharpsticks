@@ -450,9 +450,9 @@ This one writes a color into a file:
 
 ### What a value looks like
 
-Give the value a `string` property that can only be read, and put `[Preview(PreviewAs.Color)]` on it. If it returns a color such as `#FF8000`, the editor shows it, and offers all colors that there are to click on. With `[Preview]` alone, it is a text that the editor shows instead of the parts.
+Give the value a property that can only be read, and put `[Preview(PreviewAs.Color)]` on it. The editor then shows the color wherever it shows the value. The property is a `string` such as `#FF8000`, or a `System.Drawing.Color`. With `[Preview]` alone, it is a `string` that the editor shows instead of the parts. It isn't a setting and is never stored.
 
-The editor asks your code for it once for every combination, so this only works if all parts are enums or `bool`, and if there are no more than 1024 combinations. It isn't a setting and is never stored.
+To choose by color, the value also needs [a grid](#a-grid-to-choose-from).
 
 ### The methods of the runtime object
 
@@ -471,7 +471,7 @@ These chapters are about the settings of anything you write here.
 
 | Type | What it is | In the editor |
 | --- | --- | --- |
-| `double`, `int`, `uint` | A number | Number field |
+| `double`, `int`, `uint`, `short`, `ushort`, `byte` | A number | Number field |
 | `bool` | On or off | Checkbox |
 | `string` | Text | Text field |
 | An `enum` | One of several values | List |
@@ -525,6 +525,8 @@ They say what a number or a text means. The editor can then show the right contr
 | `[AxisInput(MouseMode = MouseAxisMode.Delta)]` | An axis | If it is one of the mouse, it has to give movements | Input picker, which sets that for the mouse |
 | `[InputDevice]` | `int`, `string` | An input device of the profile. You get its id or its product name | List of devices |
 | `[OutputDevice]` | `uint`, `string` | An output device of the profile. You get its number or the id it has in the profile | List of outputs |
+| `[InRange(0, 65535)]` | Every type of number | From the first number to the second one. `Step` is how far one step of the slider goes. Without it, a `double` has 1001 values in a [grid](#a-grid-to-choose-from) | Slider with a number field |
+| `[ChooseFrom(nameof(Steps))]` | Every type of number | Only what the static property `Steps` of the same type has: an array, a span or any other list of the same type of number. It is read once, when the extension is loaded | List |
 | `[ButtonNumber(nameof(Device))]` | `int` | A button of the device in the property `Device` | Number field |
 | `[LayerName]` | `string` | A mode of the profile | List of modes |
 | `[ProcessName]` | `string` | A file name without a path, such as `game.exe` | Text field |
@@ -544,7 +546,21 @@ The Inputs tab also has a list of everything that `[OfferedEntries]` gives for c
 - `IsCombination`: the entry is on for several of the others, such as "down or going down". The row says the exact one then.
 - `Unit`: what a number is in, such as `m/s`. The editor shows the real number if the runtime object also implements `IReportsNumber`, and a share in percent if not.
 
-Two more change what is stored:
+### A grid to choose from
+
+Several settings can be chosen with one click, from a grid that shows their combinations. `[ChoiceGrid]` on the type says which settings it is made of, by `nameof`. The value of [`StatusColor`](#outputs-with-values) has one that is 9 tiles wide and 3 tiles high. It works for the value of an output, for a setting that is a `struct`, and for the settings of a class with `[DeriveConfig]`.
+
+- `Across` and `Down` name the settings from left to right and from top to bottom. The last one of each changes with every tile. Each is an enum, a `bool`, or a number with `[InRange]` or `[ChooseFrom]`.
+- `Show` names the property with `[Preview]` that a tile shows. Without it, a tile shows the names of what it sets.
+- Every setting also has its own field. One that the grid doesn't name keeps its value when a tile is clicked, and the tiles follow it. With three ranges, put two of them into the grid, and the third is a slider beside it.
+- A new value starts with the default that is written at each property. Where there is none, it starts with the lowest value of a range, the first one of a set or an enum, or `false`. So give a setting such as the brightness a default, or the grid starts all black.
+- The more there is to choose from, the smaller the tiles, down to one pixel. A text needs room, so then there can be at most 8 tiles across and 11 down.
+
+The editor asks your code for the tiles, with thousands of them at once while somebody drags a slider. So the preview should only calculate. If it throws, the tile stays empty, and the editor says so. A `System.Drawing.Color` is quicker than a text.
+
+### What is stored
+
+Two attributes change it:
 
 - `[ConfigName("oldName")]` keeps the stored name after you rename a property. Give exactly the name that profiles have, with `Ms` at the end for a `TimeSpan`.
 - `[ConfigIgnore]` keeps a property out of profiles. It can't be a `required` one.

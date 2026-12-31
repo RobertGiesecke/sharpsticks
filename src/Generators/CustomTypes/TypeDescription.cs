@@ -24,6 +24,7 @@ internal static class TypeDescription
 		Text(json, "code", type.Code);
 		Flag(json, "choosesOnly", type.ChoosesOnly);
 		Preview(json, type.Preview);
+		Grid(json, type.Grid);
 		if (type.Shown is { } shown)
 		{
 			Name(json, "shown");
@@ -38,6 +39,21 @@ internal static class TypeDescription
 
 	private static void Preview(StringBuilder json, PreviewModel? preview) =>
 		Text(json, "preview", preview is null ? null : preview.IsColor ? "color" : "text");
+
+	private static void Grid(StringBuilder json, GridModel? grid)
+	{
+		if (grid is null)
+		{
+			return;
+		}
+
+		Name(json, "grid");
+		json.Append('{');
+		Texts(json, "across", grid.Across);
+		Texts(json, "down", grid.Down);
+		Flag(json, "shows", grid.Shows);
+		json.Append('}');
+	}
 
 	private static void Settings(StringBuilder json, string name, EquatableArray<SettingModel> settings)
 	{
@@ -77,6 +93,14 @@ internal static class TypeDescription
 		Number(json, "minExclusive", setting.MinExclusive);
 		Number(json, "max", setting.Max);
 		Number(json, "step", setting.Step);
+		Flag(json, "ranged", setting.Ranged);
+		if (setting.Choices is not null)
+		{
+			// Only the running program can say which.
+			Name(json, "choices");
+			json.Append("[]");
+		}
+
 		Texts(json, "options", setting.Options);
 		Text(json, "code", setting.Code);
 		Texts(json, "optionCodes", setting.OptionCodes);
@@ -90,6 +114,7 @@ internal static class TypeDescription
 		{
 			Settings(json, "parts", setting.Parts);
 			Preview(json, setting.Preview);
+			Grid(json, setting.Grid);
 		}
 
 		Text(json, "label", setting.Label);

@@ -24,6 +24,11 @@
 	{
 		<p class="d custom-none">Nothing to set.</p>
 	}
+	@if (schema.Grid is { } grid)
+	{
+		<ChoiceGrid Id="@($"{CustomText.FieldId(Path)}-grid")" Work="Work" Of="schema" Place="@CustomPreview.OfType" Grid="grid" Settings="schema.Properties.OrEmpty()" Preview="@schema.Preview" Previews="schema.Previews" Values="Values" Path="@ValuesPath" Name="@CustomText.Name(schema)"
+		            ReadOnly="ReadOnly" LeavesOutUsual="true" OnChange="edit => OnChange((JsonObject)edit.Value!, edit with { Value = null })"/>
+	}
 	@foreach (var setting in schema.Properties.OrEmpty().Where(static setting => !IsAdvanced(setting)))
 	{
 		@if (offered is [var first, ..] && setting.Name == first)
@@ -133,7 +138,7 @@
 						var entryPath = $"{path}[{index.ToString(CultureInfo.InvariantCulture)}]";
 						<div class="custom-entry">
 							<div class="custom-control">
-								<CustomField Work="Work" Setting="setting" Value="entries[index]" Path="@entryPath" IsEntry="true" ReadOnly="ReadOnly"
+								<CustomField Work="Work" Of="schema" Setting="setting" Value="entries[index]" Path="@entryPath" IsEntry="true" ReadOnly="ReadOnly"
 								             OnChange="edit => ChangeEntries(setting, entries, list => { list[index] = edit.Value; }, edit, entryPath)"/>
 								@Messages(entryPath, schema)
 							</div>
@@ -153,7 +158,7 @@
 						else
 						{
 							@* The entry needs a choice first, so the button asks for it. *@
-							<CustomField Work="Work" Setting="setting" Path="@path" IsEntry="true" Empty="Add" OnChange="edit => ChangeEntries(setting, entries, list => list.Add(edit.Value), edit, path)"/>
+							<CustomField Work="Work" Of="schema" Setting="setting" Path="@path" IsEntry="true" Empty="Add" OnChange="edit => ChangeEntries(setting, entries, list => list.Add(edit.Value), edit, path)"/>
 						}
 					}
 					else if (entries.IsEmpty)
@@ -167,7 +172,7 @@
 				}
 				else
 				{
-					<CustomField Work="Work" Setting="setting" Value="value" Path="@path" ReadOnly="ReadOnly" OnChange="edit => Change(setting.Name, edit)"
+					<CustomField Work="Work" Of="schema" Setting="setting" Value="value" Path="@path" ReadOnly="ReadOnly" OnChange="edit => Change(setting.Name, edit)"
 					             Device="@(setting.Device is { } from && stored.TryGetProperty(from, out var device) && device.ValueKind == JsonValueKind.String ? device.GetString() : null)"/>
 					@Messages(path, schema)
 				}
@@ -283,7 +288,7 @@
 	private static CustomEdit WithPath(CustomEdit edit, string path) => edit.Path.Length > 0 ? edit : edit with { Path = path };
 
 	/// <summary>What a new entry starts as. Null if it has to be chosen.</summary>
-	private JsonNode? First(CustomSettingSchema setting) => setting.Value switch
+	private JsonNode? First(CustomSettingSchema setting) => setting.Choices is { IsDefaultOrEmpty: false } choices ? CustomNumbers.ToJson(setting, choices[0]) : setting.Value switch
 	{
 		CustomValueKinds.Boolean => JsonValue.Create(false),
 		CustomValueKinds.Enum => setting.Options is [var option, ..] ? JsonValue.Create(option) : null,

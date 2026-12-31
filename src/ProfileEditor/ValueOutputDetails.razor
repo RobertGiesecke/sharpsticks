@@ -67,7 +67,7 @@
 					}
 					else if (shown.Value == CustomValueKinds.Parts)
 					{
-						<CustomParts Work="Work" Setting="shown" Value="CustomValueJson.ToElement(rule.Value)" Path="@($"{rulePath}.value")" Name="@($"what rule {Text(index + 1)} shows")" Open="_Open == rule.Id" OpenChanged="isOpen => { _Open = isOpen ? rule.Id : null; }"
+						<CustomParts Work="Work" Of="schema" IsShown="true" Setting="shown" Value="CustomValueJson.ToElement(rule.Value)" Path="@($"{rulePath}.value")" Name="@($"what rule {Text(index + 1)} shows")" Open="_Open == rule.Id" OpenChanged="isOpen => { _Open = isOpen ? rule.Id : null; }"
 						             OnChange="edit => ChangeValue(output.Id, rule.Id, edit)"/>
 					}
 					else

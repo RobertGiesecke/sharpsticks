@@ -15,6 +15,12 @@ public sealed record NumberKind(double Min, double Max, double Step, double Scal
 	/// <summary>A position of an axis, which can be taken from where the input is.</summary>
 	public bool IsPosition { get; init; }
 
+	/// <summary>It has no decimals.</summary>
+	public bool IsWhole { get; init; }
+
+	/// <summary>Where the steps are counted from, as it is shown.</summary>
+	public double StepsFrom { get; init; }
+
 	public double Low => Min * Scale;
 	public double High => Max * Scale;
 
@@ -28,10 +34,11 @@ public static class SliderMath
 	/// <summary>The step can be a tenth and a hundredth of the usual one.</summary>
 	public const int Levels = 3;
 
-	/// <summary>Null for the kinds that are a plain field: whole numbers, and those the page knows no range for.</summary>
+	/// <summary>Null for the kinds that are a plain field: whole numbers without <c>[InRange]</c>, and those the page knows no range for.</summary>
 	public static NumberKind? Of(CustomSettingSchema setting)
 	{
-		if (setting.Integer)
+		var isRanged = setting is { Ranged: true, Min: not null, Max: not null };
+		if (setting.Integer && !isRanged)
 		{
 			return null;
 		}
@@ -43,12 +50,20 @@ public static class SliderMath
 			CustomValueKinds.Exponent => new(0.1, 10.0, 0.1, 1.0, string.Empty, true, IsLog: true),
 			CustomValueKinds.Duration => new(0.0, 60000.0, 10.0, 1.0, " ms", false),
 			CustomValueKinds.Factor => new(0.0, 1e6, 0.1, 1.0, string.Empty, false),
-			CustomValueKinds.Number => new(-1e9, 1e9, 0.1, 1.0, string.Empty, false),
+			CustomValueKinds.Number or CustomValueKinds.Integer => new(-1e9, 1e9, 0.1, 1.0, string.Empty, false),
+			_ when isRanged => new(0.0, 0.0, 0.1, 1.0, string.Empty, false),
 			_ => null,
 		};
 		if (kind is null)
 		{
 			return null;
+		}
+
+		if (isRanged && !kind.IsLog)
+		{
+			var (low, high) = (setting.Min!.Value * kind.Scale, setting.Max!.Value * kind.Scale);
+			// A hundred steps or a few more, unless the type says how many.
+			kind = kind with { HasSlider = true, IsWhole = setting.Integer, StepsFrom = low, Step = setting.Integer ? 1.0 : Math.Pow(10.0, Math.Floor(Math.Log10(Math.Max(high - low, 1e-6) / 100.0) + 1e-9)) };
 		}
 
 		// What the type says about itself counts before what the kind usually has. A logarithmic slider keeps its ends.
@@ -63,7 +78,15 @@ public static class SliderMath
 	/// <summary>The step of the slider and the arrow keys, as it is shown.</summary>
 	/// <param name="kind">The kind of number.</param>
 	/// <param name="level">How often it was made finer.</param>
-	public static double Step(NumberKind kind, int level) => kind.Step / Math.Pow(10.0, Math.Clamp(level, 0, Levels - 1));
+	public static double Step(NumberKind kind, int level) => Whole(kind, kind.Step / Math.Pow(10.0, Math.Clamp(level, 0, Levels - 1)));
+
+	/// <summary>A tenth of a step, for somebody who holds Shift.</summary>
+	public static double Finer(NumberKind kind, double step) => Whole(kind, step / 10.0);
+
+	/// <summary>Whether the step can be made finer at all.</summary>
+	public static bool HasFinerSteps(NumberKind kind) => !kind.IsWhole || kind.Step > 1.0;
+
+	private static double Whole(NumberKind kind, double step) => kind.IsWhole ? Math.Max(1.0, Math.Round(step)) : step;
 
 	public static string StepText(NumberKind kind, int level) => $"±{Text(Step(kind, level))}{kind.Unit}";
 
@@ -75,7 +98,7 @@ public static class SliderMath
 	public static double Snap(NumberKind kind, double shown, double step)
 	{
 		var perUnit = 1.0 / step;
-		return Math.Clamp(Math.Round(Math.Round(shown * perUnit) / perUnit, 7), kind.Low, kind.High);
+		return Math.Clamp(Math.Round(kind.StepsFrom + Math.Round((shown - kind.StepsFrom) * perUnit) / perUnit, 7), kind.Low, kind.High);
 	}
 
 	/// <summary>Where the slider is for a shown value.</summary>

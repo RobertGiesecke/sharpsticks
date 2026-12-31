@@ -27,6 +27,22 @@ public sealed class CustomCode(HostConnection host, Workspace work, Func<Task> f
 	/// <summary>The settings that several parts of an extension share.</summary>
 	public PcConnections Connections { get; } = new(host, work);
 
+	/// <summary>How values look that only the code can tell.</summary>
+	public PreviewAnswers Previews => field ??= new(work, PreviewAsync);
+
+	/// <summary>How the tiles of a grid look, or a single value.</summary>
+	/// <exception cref="HostException">There is no such code, or it doesn't answer.</exception>
+	public async Task<GridAnswer> PreviewAsync(GridQuestion question)
+	{
+		var reply = await host.AskAsync("preview.get", json =>
+		{
+			WriteBranch(json);
+			json.WritePropertyName("question");
+			JsonSerializer.Serialize(json, question, ProfileJsonContext.Default.GridQuestion);
+		});
+		return reply.GetProperty("answer").Deserialize(ProfileJsonContext.Default.GridAnswer)!;
+	}
+
 	/// <summary>The programs on this PC that can open the code. Empty if it can't be opened from here.</summary>
 	public ImmutableArray<CodeProgram> Programs { get; private set; } = [];
 

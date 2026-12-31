@@ -13,6 +13,7 @@ namespace SharpSticks.App;
 /// first step, and so do a computed input and a macro step. The lines in <c>"writes": []</c> go to the console when one is opened.
 /// With <c>"noData": { "gear": "The game isn't running." }</c>, the computed input <c>gear</c> has no data and says why.
 /// With <c>"connections": { "game.server\nDemo.Game": { "text": "The game isn't running.", "fault": false } }</c>, a connection says that. An empty text is a connection that works.
+/// With <c>"noPreviews": { "count": 3, "message": "" }</c>, the code throws for the first tiles of each grid. With a negative number there is no program to ask. For the colors, see <see cref="MadeUpPreviews"/>.
 /// </summary>
 internal sealed partial class SimulatedBuilds : ICustomBuilds, IDisposable
 {
@@ -131,6 +132,9 @@ internal sealed partial class SimulatedBuilds : ICustomBuilds, IDisposable
 		var problems = ProfileValidator.Validate(profile, (await BuildAsync(profile, cancellation).ConfigureAwait(false)).Kinds);
 		return _Refused is { } refused ? problems.Add(refused) : problems;
 	}
+
+	public async Task<GridAnswer> PreviewAsync(LoadedProfile profile, GridQuestion question, CancellationToken cancellation) =>
+		MadeUpPreviews.Answer((await BuildAsync(profile, cancellation).ConfigureAwait(false)).Kinds, question, _Text);
 
 	public async Task<IOpenModifier> OpenAsync(LoadedProfile prepared, ModifierListener listener, CancellationToken cancellation)
 	{

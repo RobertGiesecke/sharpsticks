@@ -67,7 +67,7 @@
 
     <!-- The programs for the user's code, and their sources as the app has them. -->
     <ItemGroup>
-        <Compile Include="..\App\SimulatedBuilds*.cs;..\App\HostSettings.cs;..\App\EditorAddress.cs" LinkBase="App" />
+        <Compile Include="..\App\SimulatedBuilds*.cs;..\App\MadeUpPreviews.cs;..\App\HostSettings.cs;..\App\EditorAddress.cs" LinkBase="App" />
         <Compile Include="..\App\CustomBuilds*.cs;..\App\HostBuilder.cs;..\App\HostProject.cs;..\App\HostProxy.cs;..\App\HostWire.cs;..\App\HostFiles\*.cs" LinkBase="App" />
         <EmbeddedResource Include="..\App\HostFiles\*.cs;..\App\ConsoleRunnerHost.cs;..\App\HostWire.cs;..\App\RunnerFrames.cs;..\App\RunnerLoop.cs;..\App\RunnerMessage.cs;..\App\RunnerProcess.cs;..\App\RunnerTelemetry.cs"
                           LogicalName="HostFiles/%(Filename)%(Extension)" />
