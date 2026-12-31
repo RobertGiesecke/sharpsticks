@@ -18,7 +18,7 @@ public enum ViewPart
 	Away,
 }
 
-/// <summary>The lowest part of the device in a picture: its middle, and half its width. In shares of the picture's width.</summary>
+/// <summary>The lowest part of the device in a picture: its middle, how far down it goes, and half its width. In shares of the picture's width.</summary>
 public readonly record struct DeviceBase(double X, double Y, double Radius);
 
 /// <summary>
@@ -194,12 +194,13 @@ public static class PictureViews
 	{
 		var (view, way) = (picture.View!, WayOf(shape));
 
-		var (x, y) = FootBy(view, foot);
+		var (x, y) = FootBy(view, foot, zone.Arc?.Scale ?? 1.0);
 		return Laid(picture, zone, view, way, (x, y, way == AxisWay.Twist ? width : RadiusTo(view, x, y - height) ?? height), Reach.Default(way), way != AxisWay.Sides);
 	}
 
 	/// <summary>The picture can show the device twice, and the ring is only at one of them. An arrow of the other one keeps its foot.</summary>
-	private static (double X, double Y) FootBy(PictureView view, (double X, double Y) foot) => double.Hypot(foot.X - view.X, foot.Y - view.Y) <= 0.25 ? (view.X, view.Y) : foot;
+	/// <param name="scale">See <see cref="AxisArc.Scale"/>: on the half of a picture that was cut, the same way is a larger share of the width.</param>
+	private static (double X, double Y) FootBy(PictureView view, (double X, double Y) foot, double scale) => double.Hypot(foot.X - view.X, foot.Y - view.Y) <= 0.25 * Math.Max(scale, 1.0) ? (view.X, view.Y) : foot;
 
 	/// <summary>How an axis of the stick itself is moved, whatever its arrow looks like. Null for all others, as they have nothing to do with the base: a lever, or a small stick on the grip.</summary>
 	public static AxisWay? WayOfAxis(DeviceDto? device, PictureZone zone)
@@ -243,7 +244,7 @@ public static class PictureViews
 
 		// The angles and the foot of an arrow that was tilted by hand say little. What is kept is what one sees: how high its middle is, how long it is, and on which side it has its plus.
 		var isTwist = way == AxisWay.Twist;
-		var (x, y) = isTwist ? (arc.X, arc.Y) : FootBy(view, (arc.X, arc.Y));
+		var (x, y) = isTwist ? (arc.X, arc.Y) : FootBy(view, (arc.X, arc.Y), arc.Scale);
 		var (up, middle, plus) = (Up(view), AxisArcs.At(zone, AxisArcs.Middle(arc)), ToPlus(zone));
 		var radius = isTwist || up.Length <= 0.3 ? arc.Radius
 			: Math.Clamp(((middle.X - x) * up.X + (middle.Y - y) * up.Y) / (up.Length * up.Length), 0.08, AxisArcs.MostRadius);
@@ -251,7 +252,7 @@ public static class PictureViews
 		var half = Math.Min(isTwist ? 330.0 : 150.0, before * Math.Min(1.6, arc.Radius / radius)) / 2.0;
 		var gap = arc.Gap is { } between ? Math.Abs(between.To - between.From) / before * half : 0.0;
 		var laid = With(1.0);
-		return ToPlus(laid) is var now && now.X * plus.X + now.Y * plus.Y >= 0.0 ? laid : With(-1.0);
+		return ToPlus(laid) is var now && now.X * plus.X + now.Y * plus.Y >= 0.0 ? AxisArcs.Shortened(picture, laid) : AxisArcs.Shortened(picture, With(-1.0));
 
 		PictureZone With(double sign) => Laid(picture, zone, view, way, (x, y, radius), new(-sign * half, sign * half, arc.Gap is null ? null : (-sign * gap, sign * gap)), arc.Behind);
 
@@ -322,8 +323,12 @@ public static class PictureViews
 			return Tidy(new() { X = twist.X, Y = twist.Y, Radius = twist.Radius / TwistReach, Lean = lean, Towards = towards, Turn = towards });
 		}
 
-		var (x, y, radius) = foot is { } found ? (found.X, found.Y, Math.Clamp(found.Radius, 0.03, 0.4)) : (0.5, height * 0.88, 0.1);
-		return new() { X = x, Y = y, Radius = radius, Lean = 70.0, Towards = -90.0, Turn = -90.0 };
+		const double open = 70.0;
+		var radius = foot is { } found ? Math.Clamp(found.Radius, 0.03, 0.4) : 0.1;
+
+		// The near edge of the ring is what is seen of the base at the bottom.
+		var (x, y) = foot is { } at ? (at.X, at.Y - radius * Math.Cos(double.DegreesToRadians(open))) : (0.5, height * 0.88);
+		return new() { X = x, Y = y, Radius = radius, Lean = open, Towards = -90.0, Turn = -90.0 };
 	}
 
 	/// <summary>A point of the ring, in shares of the picture's width.</summary>

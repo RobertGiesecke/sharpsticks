@@ -149,6 +149,44 @@ public sealed class PictureViewTests
 		static (double X, double Y) ToPlus(PictureZone zone) => (AxisArcs.At(zone, zone.Arc!.From), AxisArcs.At(zone, zone.Arc.To)) is var (from, to) ? (to.X - from.X, to.Y - from.Y) : default;
 	}
 
+	[Theory]
+	[InlineData(true, 0.2)]
+	[InlineData(false, 0.2)]
+	// Here the gap reaches beyond the edge already.
+	[InlineData(true, 0.14)]
+	public void AnEndThatWouldBeOutsideOfThePicture_IsShortened_AndTheMiddleStays(bool hasGap, double x0)
+	{
+		var view = _View with { X = x0 };
+		var hand = ByHand(Axis.X, -130.0, -50.0);
+		hand = hand with { Arc = hand.Arc! with { X = x0, Gap = hasGap ? new() { From = -100.0, To = -80.0 } : null } };
+		var laid = PictureOf(PictureViews.LayAll(Document(_Picture with { Zones = [hand] }), "left", "p1", view)).Zones[0];
+		foreach (var isHigh in new[] { false, true })
+		{
+			var (x, y) = AxisArcs.Sign(laid, isHigh);
+			Assert.InRange(x, 0.0, 1.0);
+			Assert.InRange(y, 0.0, 0.75);
+			Assert.InRange(AxisArcs.Tip(laid, isHigh).X, 0.0, 1.0);
+		}
+
+		// The arrow as it is without an edge: only the end at the edge is shorter, or both alike where nothing but the middle says where the axis rests.
+		var (low, high) = laid.Arc!.Gap is { } gap ? (gap.From - laid.Arc.From, laid.Arc.To - gap.To) : (AxisArcs.Middle(laid.Arc) - laid.Arc.From, laid.Arc.To - AxisArcs.Middle(laid.Arc));
+		Assert.Equal(hasGap, Math.Abs(Math.Abs(low) - Math.Abs(high)) > 1.0);
+		if (x0 == 0.2)
+		{
+			Assert.Equal(0.2, AxisArcs.At(laid, laid.Arc.Gap is { } open ? (open.From + open.To) / 2.0 : AxisArcs.Middle(laid.Arc)).X, 0.01);
+		}
+	}
+
+	[Theory]
+	[InlineData(1.0, 0.2)]
+	[InlineData(2.0, 0.5)]
+	public void OnTheHalfOfAPictureThatWasCut_TheSameWay_IsNotThatToASecondStick(double scale, double foot)
+	{
+		var hand = ByHand(Axis.X, -100.0, -70.0);
+		hand = hand with { Arc = hand.Arc! with { X = 0.2, Y = 0.6, Radius = 0.3, Scale = scale } };
+		Assert.Equal(foot, PictureOf(PictureViews.LayAll(Document(_Picture with { Zones = [hand] }), "left", "p1", _View)).Zones[0].Arc!.X);
+	}
+
 	[Fact]
 	public void OnlyTheAxesOfTheStickItself_AreLaid_AndTheUserCanDoItWithAnyOther()
 	{
@@ -203,7 +241,8 @@ public sealed class PictureViewTests
 	{
 		var picture = _Picture with { View = null, Zones = [ByHand(Axis.X, -100.0, -40.0), ByHand(Axis.Slider1, -100.0, -40.0)] };
 		var start = PictureViews.Start(null, picture, new(0.45, 0.7, 0.08));
-		Assert.Equal((0.45, 0.7, 0.08), (start.X, start.Y, start.Radius));
+		Assert.Equal((0.45, 0.08), (start.X, start.Radius));
+		Assert.Equal(0.7, PictureViews.HandleOf(start, ViewPart.Open, 0.0).Y, 0.001);
 
 		// Nobody can tell where the base is.
 		start = PictureViews.Start(null, picture);

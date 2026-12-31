@@ -184,6 +184,13 @@ public static class AxisArcs
 		return (point.X + x / length * away, point.Y + y / length * away);
 	}
 
+	/// <summary>How far to the left and to the right the signs of an arrow are, in shares of the picture's width.</summary>
+	public static (double Left, double Right) SignsAcross(PictureZone zone)
+	{
+		var (low, high, size) = (Sign(zone, false).X, Sign(zone, true).X, SignSize * zone.Arc!.Scale);
+		return (Math.Min(low, high) - size, Math.Max(low, high) + size);
+	}
+
 	/// <summary>A plus and a minus at the heads, as the lines of a drawing. They are in front of everything, or nobody would see which way is which.</summary>
 	public static string Signs(PictureZone zone)
 	{
@@ -381,6 +388,52 @@ public static class AxisArcs
 
 	/// <summary>The arrow in one piece again.</summary>
 	public static PictureZone Joined(DevicePicture picture, PictureZone zone) => zone.Arc is { Gap: not null } arc ? Boxed(picture, zone with { Arc = arc with { Gap = null } }) : zone;
+
+	/// <summary>
+	/// The arrow with each end only as far out as its head and its sign are on the picture. Its gap stays, except where the shortest piece beside it would still be
+	/// outside: nobody could see that end or take it, so that side of the gap comes in too.
+	/// </summary>
+	internal static PictureZone Shortened(DevicePicture picture, PictureZone zone)
+	{
+		var bottom = 1.0 / LinkedZones.RatioOf(picture);
+		var middle = zone.Arc?.Gap is { } open ? (open.From + open.To) / 2.0 : 0.0;
+		foreach (var isHigh in (ReadOnlySpan<bool>)[false, true])
+		{
+			while (zone.Arc is { } arc && !IsSeen(isHigh))
+			{
+				var next = Ended(arc, isHigh, (isHigh ? arc.To : arc.From) - WayOf(arc, isHigh));
+				if (arc.Gap is null)
+				{
+					// The axis is in the middle where the arrow is, so that has to stay where it is.
+					next = Ended(next, !isHigh, (isHigh ? arc.From : arc.To) - WayOf(arc, !isHigh));
+				}
+
+				if (Math.Abs(next.To - next.From) >= Math.Abs(arc.To - arc.From) - 1e-6)
+				{
+					var way = WayOf(arc, isHigh);
+					if (arc.Gap is not { } gap || ((isHigh ? gap.To : gap.From) - middle) * way < 2.0 * LeastGap)
+					{
+						break;
+					}
+
+					next = isHigh ? arc with { To = arc.To - way, Gap = gap with { To = gap.To - way } } : arc with { From = arc.From - way, Gap = gap with { From = gap.From - way } };
+				}
+
+				zone = zone with { Arc = next };
+			}
+		}
+
+		return Boxed(picture, zone);
+
+		bool IsSeen(bool isHigh)
+		{
+			var (x, y) = Sign(zone, isHigh);
+			var size = SignSize * zone.Arc!.Scale;
+			return IsOn(x - size, y - size) && IsOn(x + size, y + size) && Head(zone, isHigh).Outline.TrueForAll(point => IsOn(point.X, point.Y));
+		}
+
+		bool IsOn(double x, double y) => x is >= 0.0 and <= 1.0 && y >= 0.0 && y <= bottom;
+	}
 
 	/// <summary>The arrow at another place. Its middle stays on the picture.</summary>
 	/// <param name="x">How far to the right, as a share of the picture's width.</param>

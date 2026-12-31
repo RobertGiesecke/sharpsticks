@@ -254,7 +254,7 @@ export async function cutAt(name) {
 /**
  * Where the device is in a picture, in shares of its width.
  * tops: where it begins in each of 100 columns, from the top. -1 for a column without any of it.
- * base: the middle of its lowest part, and half the width of that.
+ * base: the middle of its lowest part, how far down that goes, and half its width.
  * Both are empty for a photo in which nobody can tell.
  */
 export async function placesOf(name) {
@@ -320,7 +320,7 @@ function baseOf(isDevice, width, height) {
         }
     }
 
-    return { x: (widest[0] + widest[1]) / 2 / width, y: (bottom + 1 - rows / 2) / width, radius: (widest[1] - widest[0]) / 2 / width };
+    return { x: (widest[0] + widest[1]) / 2 / width, y: (bottom + 1) / width, radius: (widest[1] - widest[0]) / 2 / width };
 }
 
 /**

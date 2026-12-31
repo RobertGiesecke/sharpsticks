@@ -514,9 +514,17 @@ public sealed record PictureLabels
 				box.Offset = box.Zone.CenterX - middle;
 			}
 
+			// The signs of an arrow are beyond its zone, and need only a little room.
+			var (leftmost, rightmost) = (first - Distance, last + Distance);
+			foreach (var zone in labels.SelectMany(static label => label.Others.Prepend(label.Zone)).Where(static zone => zone.Arc is not null))
+			{
+				var (left, right) = AxisArcs.SignsAcross(zone);
+				(leftmost, rightmost) = (Math.Min(leftmost, picture.X + Math.Max(left, 0.0) * picture.Width - Gap), Math.Max(rightmost, picture.X + Math.Min(right, 1.0) * picture.Width + Gap));
+			}
+
 			// The columns begin beside the picture, and no nearer to a zone than this.
-			_LeftEdge = Math.Min(first - Distance, picture.X - Distance / 2.0);
-			_RightEdge = Math.Max(last + Distance, picture.Right + Distance / 2.0);
+			_LeftEdge = Math.Min(leftmost, picture.X - Distance / 2.0);
+			_RightEdge = Math.Max(rightmost, picture.Right + Distance / 2.0);
 			Divide(_All);
 			var (needLeft, needRight) = (Widest(true), Widest(false));
 
@@ -538,8 +546,8 @@ public sealed record PictureLabels
 			IsTooNarrow = !HasRoom && (leftRoom < Math.Min(needLeft, Least(true)) || room - leftRoom < Math.Min(needRight, Least(false)));
 			if (IsTooNarrow || isHeld)
 			{
-				_LeftEdge = Math.Min(first - Distance, Math.Max(_LeftEdge, Margin + needLeft));
-				_RightEdge = Math.Max(last + Distance, Math.Min(_RightEdge, view.Width - Margin - needRight));
+				_LeftEdge = Math.Min(leftmost, Math.Max(_LeftEdge, Margin + needLeft));
+				_RightEdge = Math.Max(rightmost, Math.Min(_RightEdge, view.Width - Margin - needRight));
 			}
 			else
 			{
