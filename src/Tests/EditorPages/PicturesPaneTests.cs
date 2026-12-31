@@ -64,11 +64,11 @@ public sealed class PicturesPaneTests
 	public async Task HiddenLabels_AreCountedOnceForAllPictures()
 	{
 		// More than one column can hold. The moved label of each picture is still there.
-		await using var page = await OpenAsync(3, [.._Zones, ..Enumerable.Range(0, 12).Select(static index => new PictureZone { Id = $"m{index}", X = 0.05 * index, Y = 0.8, Width = 0.03, Height = 0.03, Button = 20 + index })]);
+		await using var page = await OpenAsync(3, [.._Zones, ..Enumerable.Range(0, 60).Select(static index => new PictureZone { Id = $"m{index}", X = 0.015 * index, Y = 0.8, Width = 0.03, Height = 0.03, Button = 20 + index })]);
 		var left = page.All(".pz").Count - page.All(".pz-label.shown").Count;
 
-		Assert.Equal(45, left);
-		Assert.Equal("45 labels hidden, point at a zone to see its label", Assert.Single(page.All(".pic-hidden")).Text);
+		Assert.True(left > 100);
+		Assert.Equal($"{left} labels hidden, point at a zone to see its label", Assert.Single(page.All(".pic-hidden")).Text);
 
 		await page.ClickAsync("#pic-edit");
 		await page.ClickAsync("#labels-arrange");

@@ -130,6 +130,9 @@
 .ss .pz:has(> .pz-now) > .pz-label { display: flex; }
 .ss .pz:has(> .pz-now) > .pz-line { display: block; }
 .ss .pz-now { display: none; }
+/* Of a label without room for more there is the name, until all of it comes up. It stays under the pointer then, or both would come and go in turns. */
+.ss .pz:has(> .pz-now) > :is(.pz-label, .pz-line).short, .ss .pz-block:has(> .pz-now) > .pz-label.short, .ss .pz-block:has(> .pz-now) > .pz > :is(.pz-label, .pz-line).short { opacity: 0; }
+.ss .pz-label.short > .pz-name { overflow: hidden; text-overflow: ellipsis; }
 /* While a label is dragged over another one of the same input. */
 .ss .pz-label.onto { box-shadow: 0 0 0 2px var(--ac); }
 .ss .pz-label.over { opacity: 0.85; }

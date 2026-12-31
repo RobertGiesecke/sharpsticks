@@ -78,7 +78,11 @@ public sealed class RoutedLinesPageTests
 		// Left out by choice, and not for lack of room.
 		Assert.Empty(page.All(".pic-hidden"));
 		await page.ChooseAsync("#labels-shown", "All");
-		Assert.All((string[])["castle", "thumb", "side"], group => Assert.Equal(5, Shown(page, group).Length));
+		Assert.All((string[])["castle", "thumb"], group => Assert.Equal(5, Shown(page, group).Length));
+
+		// Of one that has no route at all, one line says so.
+		Assert.Empty(Shown(page, "side"));
+		Assert.Equal("Side hatNo route", page.Text(".pz-rows.shown[data-group='side']"));
 
 		void Check()
 		{

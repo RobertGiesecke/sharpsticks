@@ -122,7 +122,10 @@ public sealed class MergeLabelsPageTests
 		PictureZone[] zones = [_Zones[0] with { Button = 13 }, _Zones[0] with { Id = "z2", Y = 0.2, Button = 14 }, _Zones[1] with { Id = "z3", Button = 13 }, _Zones[1] with { Id = "z4", Y = 0.2, Button = 14 }];
 		var device = devices["left"] with { Groups = ImmutableSortedDictionary<string, DeviceGroupDto>.Empty.Add("trigger", new() { Kind = DeviceGroupKind.Stages, Name = "Stages", Parts = parts }) };
 		var picture = new DevicePicture { Id = "p1", File = $"{1:x64}.webp", Name = "Side", Width = 800, Height = 600, Zones = [..zones] };
-		await using var page = await EditorPage.OpenAsync(EditorProfiles.Flight with { Devices = devices.SetItem("left", DevicePictures.With(device, [picture])) });
+
+		// Without any route one line would say it for both.
+		var route = new ButtonRouteDto { Id = "r-13", Layer = "main", Source = new DeviceButtonSourceDto { Device = "left", Button = 13 }, Target = new OutputButtonTargetDto { Output = "vjoy", Button = 50 } };
+		await using var page = await EditorPage.OpenAsync(EditorProfiles.Flight with { Devices = devices.SetItem("left", DevicePictures.With(device, [picture])), Routes = [..EditorProfiles.Flight.Routes!, route] });
 		await page.ClickAsync("#tab-inputs");
 		await page.ClickAsync("[data-pic-device='Left stick']");
 		await page.ClickAsync("#pic-edit");

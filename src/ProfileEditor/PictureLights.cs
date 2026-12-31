@@ -14,8 +14,11 @@ public sealed record ZoneLight(string Name, ValueOutputDto? Output, ImmutableArr
 {
 	public const string NotInProfile = "Not in this profile";
 
+	/// <summary>The first rule and how many more there are, or why there is none.</summary>
+	public string Text => Rules.Length > 1 ? $"{Rules[0]} + {Rules.Length - 1} more" : All;
+
 	/// <summary>All rules, or why there is none.</summary>
-	public string Text => Output is null ? NotInProfile : Rules.IsEmpty ? "No rule" : string.Join(", ", Rules);
+	public string All => Output is null ? NotInProfile : Rules.IsEmpty ? "No rule" : string.Join(", ", Rules);
 
 	public Place? Place { get; init; }
 	public CardSubject? Subject { get; init; }

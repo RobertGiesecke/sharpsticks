@@ -36,11 +36,12 @@ public sealed class PictureLightPageTests
 		var (page, _) = await OpenAsync(Profile(Zone("z1", 0.2, Three), Zone("z2", 0.6, Three, 2)));
 		await using var _1 = page;
 
-		Assert.Equal("Stick light 3 | Left trigger, mode Gimbals", Label(page, "z1"));
-		Assert.EndsWith("Stick light 3 | Left trigger, mode Gimbals", Label(page, "z2"), StringComparison.Ordinal);
+		Assert.Equal("Stick light 3 | Left trigger + 1 more", Label(page, "z1"));
+		Assert.EndsWith("Stick light 3 | Left trigger + 1 more", Label(page, "z2"), StringComparison.Ordinal);
 		Assert.Equal(2, page.All("[data-zone=z2] .pz-name").Count);
 		Assert.False(page.One("[data-zone=z1]").HasClass("free"));
 
+		Assert.Equal("Left trigger\nmode Gimbals", page.One("[data-zone=z2] .pz-light .pz-out")["title"]);
 		await page.ClickAsync("[data-zone=z2] .pz-light");
 		Assert.True(page.One("#tab-outputs").HasClass("on"));
 		Assert.True(page.Has("#value-rules"));
@@ -58,7 +59,7 @@ public sealed class PictureLightPageTests
 		await page.ClickAsync("#pic-edit");
 		await page.ChooseAsync("#labels-shown", "With a route");
 
-		Assert.Equal("Stick light 3 | Left trigger, mode Gimbals", Label(page, "z2"));
+		Assert.Equal("Stick light 3 | Left trigger + 1 more", Label(page, "z2"));
 		Assert.False(page.Has("[data-zone=z1] .pz-label.shown"));
 	}
 
@@ -82,7 +83,7 @@ public sealed class PictureLightPageTests
 		run.Press("left", 1, false);
 		run.Enter("main");
 		await page.UntilAsync(() => !page.Has(".pz-ring"));
-		Assert.Equal("Stick light 3 | Left trigger, mode Gimbals", Label(page, "z1"));
+		Assert.Equal("Stick light 3 | Left trigger + 1 more", Label(page, "z1"));
 	}
 
 	[Fact]

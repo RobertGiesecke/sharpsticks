@@ -41,7 +41,7 @@ public sealed class UnplacedPageTests
 		await using var page = await OpenAsync([]);
 		Assert.StartsWith("Not on the picture:", page.One("#pic-unplaced").Text, StringComparison.Ordinal);
 		var unplaced = Unplaced(page);
-		Assert.Equal("Stick light 3 | Left trigger, mode Gimbals", unplaced[0]);
+		Assert.Equal("Stick light 3 | Left trigger + 1 more", unplaced[0]);
 		Assert.Contains(unplaced, static text => text.StartsWith("Left trigger | ", StringComparison.Ordinal));
 		Assert.DoesNotContain(unplaced, static text => text.Contains("No route", StringComparison.Ordinal));
 
@@ -57,7 +57,7 @@ public sealed class UnplacedPageTests
 	{
 		await using var page = await OpenAsync([Zone("z1", 0.1, 1)], Route("r5", 5));
 		var unplaced = Unplaced(page);
-		Assert.Contains("Stick light 3 | Left trigger, mode Gimbals", unplaced);
+		Assert.Contains("Stick light 3 | Left trigger + 1 more", unplaced);
 		Assert.DoesNotContain(unplaced, static text => text.StartsWith("Left trigger", StringComparison.Ordinal));
 		Assert.Contains(unplaced, static text => text.StartsWith("Button 5 | ", StringComparison.Ordinal) && text.Contains("F5", StringComparison.Ordinal));
 		Assert.DoesNotContain(unplaced, static text => text.StartsWith("Button 6", StringComparison.Ordinal));

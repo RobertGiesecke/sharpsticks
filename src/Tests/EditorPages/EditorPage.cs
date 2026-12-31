@@ -199,6 +199,9 @@ internal sealed class EditorPage : IAsyncDisposable
 		return Task.CompletedTask;
 	});
 
+	/// <summary>What the browser keeps for the page.</summary>
+	public string? Local(string key) => _Browser.Local(key);
+
 	/// <inheritdoc cref="FakeBrowser.ClearPictures"/>
 	public HashSet<string> ClearPictures => _Browser.ClearPictures;
 

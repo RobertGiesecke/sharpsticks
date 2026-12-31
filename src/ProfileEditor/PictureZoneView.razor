@@ -46,6 +46,18 @@
 		@* Seen from its edge there would be nothing left to click on. *@
 		<i class="pz-hit"></i>
 	}
+	@if (Short is { } name)
+	{
+		@* All of the label comes up over it, or beside it. *@
+		@if (name.HasLine)
+		{
+			<ZoneLine Placed="name" Class="shown short"/>
+		}
+		@if (HasLabel)
+		{
+			<NameLabel Placed="name" X="name.Zone.X" Y="name.Zone.Y" State="@LabelState" IsEditing="IsEditing" OnDown="args => OnDown.InvokeAsync((args, ZonePart.Label))">@(ShowsControl ? Cut?.Marked(Name, null) ?? ControlsFilter.Marked(Name, null) : ControlsFilter.Marked(Light?.Name ?? Name, null))</NameLabel>
+		}
+	}
 	@if (Placed is { HasLine: true, HasPlace: true })
 	{
 		<ZoneLine Placed="Placed" Class="@(Placed.IsShown ? "shown" : Placed.HasOwn ? null : "loose")"/>
@@ -193,6 +205,9 @@
 	/// <summary>Where its label is, see <see cref="PictureLabels"/>.</summary>
 	[Parameter] public PlacedLabel Placed { get; set; }
 
+	/// <summary>Where its name is, if there is no room for more. See <see cref="PictureLabels.Names"/>.</summary>
+	[Parameter] public PlacedLabel? Short { get; set; }
+
 	/// <summary>The square that resizes it, see <see cref="ZoneGrip"/>. Only the selected zone has one.</summary>
 	[Parameter] public LabelRect? Grip { get; set; }
 
@@ -213,7 +228,7 @@
 	private double SignBox => ZoneSign.BoxIn(Side, SignsAcross, Signs is null && Part is { Key: "press" });
 	private string SignStyle => string.Create(CultureInfo.InvariantCulture, $"--sign:{SignBox:0.#}px");
 	private bool IsWholeHat => Zone is { Hat: not null, Direction: null } && Signs is null;
-	private string Label => Light is null ? ControlText : Zone.IsAssigned ? $"{ControlText}. {Light.Name}, {Light.Text}" : $"{Light.Name}, {Light.Text}";
+	private string Label => Light is null ? ControlText : Zone.IsAssigned ? $"{ControlText}. {Light.Name}, {Light.All}" : $"{Light.Name}, {Light.All}";
 	private string ControlText => Out.Length > 0 ? $"{Name}, {Out}{More}" : Name;
 
 	private string Style => string.Create(CultureInfo.InvariantCulture,

@@ -1,7 +1,17 @@
-@* The label of a group of inputs on a device picture: its name, then a line for each part with its symbol and what it does. *@
+@* The label of a group of inputs on a device picture: its name, then a line for each part with its symbol and what it does. One line is enough if none does anything. *@
+@if (Short is { } name)
+{
+	<NameLabel Class="pz-rows" Placed="name" X="Picture.X" Y="Picture.Y" State="@State" IsEditing="IsEditing" OnMenu="OnMenu" OnDown="args => OnDown.InvokeAsync((args, null))"><CardText Of="@(IsEditing ? null : Subject)">@Name</CardText></NameLabel>
+}
+@if (Placed.HasPlace)
+{
 <div class="pz-label pz-rows @(Placed.IsLeft ? "left" : null) @(Placed.IsShown ? "shown" : Placed.HasOwn ? null : "loose") @State" data-menu-of="label" data-group="@GroupId" tabindex="@(IsEditing ? "-1" : null)" @onkeydown="args => OnKey.InvokeAsync(args)" style="@Style" title="@(IsEditing ? PictureLabels.DragTip(Placed.Rect.Width, Name) : null)"
      @oncontextmenu="() => OnMenu.InvokeAsync()" @onpointerdown="args => OnDown.InvokeAsync((args, null))" @onpointerdown:stopPropagation="true">
 	<CardText Of="@(IsEditing ? null : Subject)" Class="pz-name">@Name</CardText>
+	@if (Use is not null)
+	{
+		<span class="pz-out"><span class="pz-use">@Use</span></span>
+	}
 	@for (var number = 0; number < Rows.Length; number++)
 	{
 		var (at, row) = (number, Rows[number]);
@@ -14,6 +24,7 @@
 		<PictureLightLines @key="light.Name" Work="Work" Light="light" IsEditing="IsEditing" OnPick="args => OnPickLight.InvokeAsync((args, light))"/>
 	}
 </div>
+}
 
 @code {
 	/// <summary>A line of the label.</summary>
@@ -58,6 +69,12 @@
 	/// <summary>The group, for the card of its name.</summary>
 	[Parameter] public CardSubject? Subject { get; set; }
 	[Parameter] public ImmutableArray<RowVm> Rows { get; set; } = [];
+
+	/// <summary>What is said of all parts together, instead of a line for each.</summary>
+	[Parameter] public string? Use { get; set; }
+
+	/// <inheritdoc cref="PictureZoneView.Short"/>
+	[Parameter] public PlacedLabel? Short { get; set; }
 	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
 
 	/// <summary>The lights of its zones, below the parts.</summary>

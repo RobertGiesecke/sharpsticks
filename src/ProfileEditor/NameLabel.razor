@@ -1,0 +1,25 @@
+@* The name of a label on a device picture that has no room for its other lines. Those come up when its zone is pointed at or used. *@
+<span class="pz-label short shown @Class @(Placed.IsLeft ? "left" : null) @State" data-menu-of="label" style="@Style" title="@(IsEditing ? PictureLabels.DragTip(Placed.Rect.Width) : null)"
+      @oncontextmenu="() => OnMenu.InvokeAsync()" @onpointerdown="args => OnDown.InvokeAsync(args)" @onpointerdown:stopPropagation="true"><span class="pz-name">@ChildContent</span></span>
+
+@code {
+	[Parameter] public PlacedLabel Placed { get; set; }
+
+	/// <summary>From where its place counts.</summary>
+	[Parameter] public double X { get; set; }
+
+	/// <inheritdoc cref="X"/>
+	[Parameter] public double Y { get; set; }
+
+	[Parameter] public string? Class { get; set; }
+
+	/// <inheritdoc cref="PictureGroupLabel.State"/>
+	[Parameter] public string? State { get; set; }
+	[Parameter] public bool IsEditing { get; set; }
+	[Parameter] public EventCallback<PointerEventArgs> OnDown { get; set; }
+	[Parameter] public EventCallback OnMenu { get; set; }
+	[Parameter] public RenderFragment? ChildContent { get; set; }
+
+	private string Style => string.Create(CultureInfo.InvariantCulture,
+		$"--x:{Placed.Rect.X - X:0.#}px;--y:{Placed.Rect.Y - Y:0.#}px;width:{Placed.Rect.Width:0.#}px;height:{Placed.Rect.Height:0.#}px");
+}

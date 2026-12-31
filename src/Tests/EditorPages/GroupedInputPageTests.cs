@@ -178,7 +178,10 @@ public sealed class GroupedInputPageTests
 	[Fact]
 	public async Task AZoneForTheWholeControl_AndTheNameOnItsLabel_HaveTheCardOfIt()
 	{
-		await using var page = await OpenAsync(Profile(null, new PictureZone { Id = "z1", X = 0.3, Y = 0.3, Width = 0.2, Height = 0.2, Group = "wheel" }));
+		// With a route its label has a line for each part.
+		var profile = Profile(null, new PictureZone { Id = "z1", X = 0.3, Y = 0.3, Width = 0.2, Height = 0.2, Group = "wheel" });
+		var route = new ButtonRouteDto { Id = "r-19", Layer = "main", Source = new DeviceButtonSourceDto { Device = "right", Button = 19 }, Target = new OutputButtonTargetDto { Output = "vjoy", Button = 50 } };
+		await using var page = await OpenAsync(profile with { Routes = [..profile.Routes!, route] });
 
 		foreach (var place in (string[])[".pz.whole", ".pz-rows .pz-name"])
 		{

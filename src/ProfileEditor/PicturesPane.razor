@@ -9,7 +9,7 @@
 	var placings = _IsHidden ? [] : _Views.Select(Place).ToArray();
 	var loose = _Views.Zip(placings).Select(pair => LooseOf(pair.First, pair.Second)).ToArray();
 }
-<section class="pic @(_IsHidden ? "hidden" : null) @(View.IsEditing ? "editing" : null) @(IsTilting ? "tilting" : null) @(_CopiesTilt ? "copies-tilt" : null)" id="pictures" aria-label="Device pictures" style="@(_IsHidden ? null : $"height:{_Height + (HasLinkedTools ? LinkedHeight : 0) + UnplacedHeight}px")" @ref="_Pane">
+<section class="pic @(_IsHidden ? "hidden" : null) @(View.IsEditing ? "editing" : null) @(IsTilting ? "tilting" : null) @(_CopiesTilt ? "copies-tilt" : null)" id="pictures" aria-label="Device pictures" style="@(_IsHidden ? null : _Height is { } high ? $"height:{high + ToolsHeight}px" : $"height:calc(max({FirstHeight}px, 40vh) + {ToolsHeight}px)")" @ref="_Pane">
 	@if (!_IsHidden)
 	{
 		<div class="pic-split" id="pictures-split" role="separator" aria-orientation="horizontal" aria-label="Height of the device pictures" tabindex="0"
@@ -373,11 +373,11 @@
 							{
 								<span class="pic-missing"></span>
 							}
-							@foreach (var (block, label) in view.Blocks.Zip(placed.Labels))
+							@foreach (var (block, label, name) in view.Blocks.Zip(placed.Labels, placed.Names))
 							{
 								if (!block.IsShared)
 								{
-									@OneZone(view, block, block.Zones[0], label, boxId, placed.Picture, all)
+									@OneZone(view, block, block.Zones[0], label, name, boxId, placed.Picture, all)
 									continue;
 								}
 
@@ -385,15 +385,15 @@
 								<span class="pz-block" @key="@($"group {block.Zones[0].Zone.Id}")" @attributes="@(label.HasOwn ? null : LooseEvents(ZoneId(block.Zones[0])))">
 									@foreach (var (index, zone) in block.Zones.Index())
 									{
-										@OneZone(view, block, zone, LineTo(label, index), boxId, placed.Picture, all)
+										@OneZone(view, block, zone, LineTo(label, index), name is { } only ? LineTo(only, index) : null, boxId, placed.Picture, all)
 									}
 									@if (!label.HasOwn)
 									{
 										<LooseMark Loose="_Loose" Id="@ZoneId(block.Zones[0])" All="all"/>
 									}
-									@if (label.HasPlace && block.Group is not null)
+									@if ((label.HasPlace || name is not null) && block.Group is not null)
 									{
-										@GroupLabel(view, block, label, RowsOf(block), boxId, placed.Picture)
+										@GroupLabel(view, block, label, name, RowsOf(block), boxId, placed.Picture)
 									}
 								</span>
 							}
@@ -419,7 +419,8 @@
 							{
 								@* On the edge of its frame, so that it hides nothing of the text. *@
 								const double height = 17.0;
-								var target = placed.Labels[view.Blocks.IndexOf(BlockOf(view, onto))].Rect;
+								var index = view.Blocks.IndexOf(BlockOf(view, onto));
+								var target = (placed.ShownOf(index) ?? placed.Labels[index]).Rect;
 								var isAbove = target.Y >= height + 2.0;
 								<span class="pic-merge" style="@(string.Create(CultureInfo.InvariantCulture, $"left:{target.X - placed.Picture.X - 2.0:0.#}px;top:{(isAbove ? target.Y - height - 2.0 : target.Bottom + 2.0) - placed.Picture.Y:0.#}px"))">Merge</span>
 							}
@@ -447,6 +448,10 @@
 	private const string FreeAllText = "Let all labels of this device place themselves";
 	private const string NoneMoved = "no label was moved";
 	private const int LeastHeight = 120;
+
+	/// <summary>Until somebody drags its edge the pane has 40% of the window's height, and at least this.</summary>
+	private const int FirstHeight = 280;
+	private const string FirstHeightKey = "auto";
 	private const int MostHeight = 900;
 	private const string NoDevices = "This profile has no input device yet. Add one in the Devices tab to give it pictures and zones.";
 
@@ -523,13 +528,17 @@
 			[..Zones.SelectMany(static zone => zone.Rows).GroupBy(static row => row.Part.Key).Select(static rows => rows.First() with { Others = [..rows.Skip(1).Select(static row => row.Zone)] })];
 
 		public ImmutableArray<PictureGroupLabel.RowVm> Routed => [..Rows.Where(static row => row.IsRouted)];
+
+		/// <summary>One line says it for all parts.</summary>
+		public bool HasNoRoute { get; } = Zones.All(static zone => zone.Rows.All(static row => !row.IsRouted));
 		public ImmutableArray<ZoneLight> Lights { get; } = [..Zones.Select(static zone => zone.Light).OfType<ZoneLight>().DistinctBy(static light => light.Name)];
 	}
 
 	private sealed record ViewVm(DevicePicture Picture, int Number, List<ZoneVm> Zones, ImmutableArray<BlockVm> Blocks)
 	{
 		/// <summary>Where its labels are while nothing of it is dragged, and in which part of the pane that is. A zone that is drawn moves none of them.</summary>
-		public ((double Width, double Height) Part, LabelsShown Shown, PictureLabels Labels)? Placed { get; set; }
+		public ((double Width, double Height) Part, LabelsShown Shown, DeviceShape? Device, PictureLabels Labels)? Placed { get; set; }
+
 
 		/// <summary>How the names of the labels on this picture are cut.</summary>
 		public NameCuts Cuts { get; } = new(Blocks.Select(static block => block.Name), PictureLabels.TextSize);
@@ -607,8 +616,6 @@
 		/// <summary>For a label: where all of them were at the start.</summary>
 		public PictureLabels? Before { get; init; }
 
-		/// <summary>The label is above another one of the same input. The others don't make room for it then, or that would run away.</summary>
-		public bool IsNear { get; set; }
 
 		/// <summary>The first zone of the label that this one would be merged with.</summary>
 		public string? Onto { get; set; }
@@ -632,7 +639,7 @@
 	private readonly Dictionary<string, bool> _IsClear = [];
 
 	/// <summary>Where the device is in a picture: new arrows begin at its top (<see cref="PictureViews.TopOf"/>), and the ring at its base.</summary>
-	private readonly Dictionary<string, (double[] Tops, DeviceBase? Base)> _Places = [];
+	private readonly Dictionary<string, (double[] Tops, DeviceBase? Base, DeviceShape? Shape)> _Places = [];
 
 	/// <summary>Zones that a click has put somewhere, as they were then.</summary>
 	private readonly List<PictureZone> _Placed = [];
@@ -902,7 +909,9 @@
 	private string? _Alias;
 	private string? _Blank;
 	private (EditorTab Tab, string? Alias)? _Followed;
-	private int _Height = 280;
+
+	/// <summary>Null until somebody drags the edge.</summary>
+	private int? _Height;
 	private (double Width, double Height)? _Size;
 	private bool _IsMeasured;
 	private LabelsShown _Labels;
@@ -958,10 +967,11 @@
 	protected override void OnInitialized()
 	{
 		// How high it is and whether it is folded away belongs to the window, as the theme does.
-		if (((IJSInProcessRuntime)Js).Invoke<string?>("localStorage.getItem", StorageKey) is { } stored
-		    && int.TryParse(stored, NumberStyles.Integer, CultureInfo.InvariantCulture, out var height) && height != 0)
+		if (((IJSInProcessRuntime)Js).Invoke<string?>("localStorage.getItem", StorageKey) is { Length: > 0 } stored)
 		{
-			(_IsHidden, _Height) = (height < 0, Math.Clamp(Math.Abs(height), LeastHeight, MostHeight));
+			// Before debug64 the height that nobody had dragged was stored too.
+			_IsHidden = stored[0] == '-';
+			_Height = int.TryParse(stored.AsSpan(_IsHidden ? 1 : 0), NumberStyles.None, CultureInfo.InvariantCulture, out var height) && height is not (0 or FirstHeight) ? Math.Clamp(height, LeastHeight, MostHeight) : null;
 		}
 
 		_Labels = Enum.TryParse<LabelsShown>(((IJSInProcessRuntime)Js).Invoke<string?>("localStorage.getItem", LabelsKey), out var labels) && Enum.IsDefined(labels) ? labels : LabelsShown.All;
@@ -1335,8 +1345,8 @@
 		}
 	}
 
-	private RenderFragment OneZone(ViewVm view, BlockVm block, ZoneVm zone, PlacedLabel label, string boxId, LabelRect picture, ImmutableArray<LooseLabel> loose) =>
-		@<PictureZoneView @key="zone.Zone.Id" Id="@ZoneId(zone)" Zone="Drawn(zone)" Stack="view.StackOf(zone)" Ratio="LinkedZones.RatioOf(view.Picture)" IsFlat="IsFlat(view.Picture)" Placed="label" Group="@Shown!.Group" Origin="@zone.Origin" Twin="@(zone.IsOneInput ? zone.Line?.TwinOrigin : null)" Work="Work" Axis="zone.Axis"
+	private RenderFragment OneZone(ViewVm view, BlockVm block, ZoneVm zone, PlacedLabel label, PlacedLabel? name, string boxId, LabelRect picture, ImmutableArray<LooseLabel> loose) =>
+		@<PictureZoneView @key="zone.Zone.Id" Id="@ZoneId(zone)" Zone="Drawn(zone)" Stack="view.StackOf(zone)" Ratio="LinkedZones.RatioOf(view.Picture)" IsFlat="IsFlat(view.Picture)" Placed="label" Short="name" Group="@Shown!.Group" Origin="@zone.Origin" Twin="@(zone.IsOneInput ? zone.Line?.TwinOrigin : null)" Work="Work" Axis="zone.Axis"
 		                  Name="@zone.Name" Cut="view.Cuts[zone.Name]" Out="@zone.Out" Device="zone.Device" More="@zone.More" Href="@Cards?.Href(zone.Place)" Subject="zone.Subject" IsEditing="View.IsEditing"
 		                  Part="@(zone.WholeOf is null ? zone.Rows.FirstOrDefault()?.Part : null)" Signs="@(zone.WholeOf is null ? null : SignsOf(zone, label, view.SignsOf(zone, KindOf(zone), picture)))" SignsAcross="@(zone.WholeOf is null ? 1 : ZoneSign.Across(KindOf(zone), zone.Rows.Length))" Rows="zone.Rows" PartAt="args => PartAt(zone, args)"
 		                  Pointed="_Pointed" Same="SameAs(zone)" HasLabel="@(block.Group is null && zone.Zone.Id == block.Zones[0].Zone.Id)" LabelState="@LabelState(block)"
@@ -1347,8 +1357,8 @@
 	private static PlacedLabel LineTo(PlacedLabel label, int zone) => zone == 0 ? label : label.Others.IsDefaultOrEmpty ? default : label.Others[zone - 1];
 
 	/// <summary>The label of a group.</summary>
-	private RenderFragment GroupLabel(ViewVm view, BlockVm block, PlacedLabel label, ImmutableArray<PictureGroupLabel.RowVm> rows, string boxId, LabelRect picture) =>
-		@<PictureGroupLabel Id="@($"pzl-{view.Picture.Id}")" Subject="@(new CardSubject.Group(Shown!.Alias, block.Group!))" GroupId="@block.Group" Group="@Shown.Group" Name="@block.Name" Rows="rows" Work="Work" Lights="LightsOf(block)" OnPickLight="pick => PickLightAsync(pick.Args, pick.Light)" Pointed="_Pointed" ZoneIds="@($"pz-{view.Picture.Id}-")" Placed="label" Picture="picture" IsEditing="View.IsEditing"
+	private RenderFragment GroupLabel(ViewVm view, BlockVm block, PlacedLabel label, PlacedLabel? name, ImmutableArray<PictureGroupLabel.RowVm> rows, string boxId, LabelRect picture) =>
+		@<PictureGroupLabel Id="@($"pzl-{view.Picture.Id}")" Subject="@(new CardSubject.Group(Shown!.Alias, block.Group!))" GroupId="@block.Group" Group="@Shown.Group" Name="@block.Name" Rows="rows" Use="@(IsOneLine(block) ? NoRoute : null)" Short="name" Work="Work" Lights="LightsOf(block)" OnPickLight="pick => PickLightAsync(pick.Args, pick.Light)" Pointed="_Pointed" ZoneIds="@($"pz-{view.Picture.Id}-")" Placed="label" Picture="picture" IsEditing="View.IsEditing"
 		                    OnPick="pick => PickRowAsync(pick.Args, rows[pick.Row])" OnDown="down => LabelDown(down.Args, block, down.Row is { } row ? rows[row] : null, boxId, label)" OnMenu="() => ZoneMenu(block.Zones[0])" State="@LabelState(block)" OnKey="LabelKey"/>;
 
 	// A group has the mark beside its zones.
@@ -1381,8 +1391,13 @@
 
 	private bool IsMarked(ZoneVm zone) => zone.IsCurrent || IsSelected(zone);
 
+	private const string NoRoute = "No route";
+
+	/// <summary>No part of the group does anything, and labels without a route are wanted. The part in use is seen on its zone.</summary>
+	private bool IsOneLine(BlockVm block) => block.HasNoRoute && _Labels != LabelsShown.Routed;
+
 	/// <summary>The lines of a group that are wanted.</summary>
-	private ImmutableArray<PictureGroupLabel.RowVm> RowsOf(BlockVm block) => _Labels == LabelsShown.Routed ? block.Routed : block.Rows;
+	private ImmutableArray<PictureGroupLabel.RowVm> RowsOf(BlockVm block) => _Labels == LabelsShown.Routed || block.HasNoRoute ? block.Routed : block.Rows;
 
 	private IEnumerable<(string Key, string Name, string? Use)> InputsOf(ZoneVm zone)
 	{
@@ -1553,9 +1568,9 @@
 			isNew = true;
 		}
 
-		foreach (var file in _Views.Where(view => View.IsEditing && _Urls.ContainsKey(view.Picture.File) && !_Places.ContainsKey(view.Picture.File)).Select(static view => view.Picture.File).ToList())
+		foreach (var file in _Views.Where(view => (View.IsEditing || view.Zones.Count > 0) && _Urls.ContainsKey(view.Picture.File) && !_Places.ContainsKey(view.Picture.File)).Select(static view => view.Picture.File).ToList())
 		{
-			_Places[file] = ([], null);
+			_Places[file] = ([], null, null);
 			var places = await module.InvokeAsync<JsonElement>("placesOf", file);
 			if (_IsDisposed)
 			{
@@ -1563,8 +1578,9 @@
 			}
 
 			_Places[file] = ([..places.GetProperty("tops").EnumerateArray().Select(static top => top.GetDouble())],
-				places.GetProperty("base") is { ValueKind: JsonValueKind.Object } foot ? new(foot.GetProperty("x").GetDouble(), foot.GetProperty("y").GetDouble(), foot.GetProperty("radius").GetDouble()) : null);
-			isNew |= _Ring is not null;
+				places.GetProperty("base") is { ValueKind: JsonValueKind.Object } foot ? new(foot.GetProperty("x").GetDouble(), foot.GetProperty("y").GetDouble(), foot.GetProperty("radius").GetDouble()) : null,
+				DeviceShape.Of([..places.GetProperty("rows").EnumerateArray().Select(static row => row.EnumerateArray().Select(static x => x.GetDouble()).ToArray())]));
+			isNew = true;
 		}
 
 		if (isNew)
@@ -1712,12 +1728,18 @@
 	}
 
 	private void Store() =>
-		((IJSInProcessRuntime)Js).InvokeVoid("localStorage.setItem", StorageKey, (_IsHidden ? -_Height : _Height).ToString(CultureInfo.InvariantCulture));
+		((IJSInProcessRuntime)Js).InvokeVoid("localStorage.setItem", StorageKey, (_IsHidden ? "-" : string.Empty) + (_Height?.ToString(CultureInfo.InvariantCulture) ?? FirstHeightKey));
+
+	/// <summary>What is below the pictures and doesn't count for the height that is dragged.</summary>
+	private int ToolsHeight => (HasLinkedTools ? LinkedHeight : 0) + UnplacedHeight;
+
+	/// <summary>How high it is now.</summary>
+	private int HeightNow => _Height ?? (int)Math.Round(DetailsRect.Of(Js, "pictures").Height) - ToolsHeight;
 
 	private void SplitDown(PointerEventArgs args)
 	{
 		ModeDom.Capture(Js, "pictures-split", args.PointerId);
-		_Split = (args.ClientY, _Height);
+		_Split = (args.ClientY, HeightNow);
 	}
 
 	private void SplitMove(PointerEventArgs args)
@@ -1742,7 +1764,7 @@
 		if (args.Key is "ArrowUp" or "ArrowDown")
 		{
 			ModeDom.PreventDefault(Js);
-			_Height = Math.Clamp(_Height + (args.Key == "ArrowUp" ? 24 : -24), LeastHeight, MostHeight);
+			_Height = Math.Clamp(HeightNow + (args.Key == "ArrowUp" ? 24 : -24), LeastHeight, MostHeight);
 			Store();
 		}
 	}
@@ -1760,9 +1782,14 @@
 
 		if (_Drag is { IsOn: true, Kind: not DragKind.Draw } drag && drag.Picture == view.Picture.Id)
 		{
-			var moved = Place(view, drag.Held);
+			if (drag is not { Kind: DragKind.Label, Before: { } before, Held: { } held, Now: not null } || before.Labels.Length != view.Blocks.Length)
+			{
+				return Place(view, drag.Held);
+			}
+
+			// The others hold still until it is let go.
 			var own = view.Blocks.IndexOf(BlockOf(view, drag.Zone));
-			return drag is { IsNear: true, Before: { } before } && before.Labels.Length == moved.Labels.Length ? before with { Labels = before.Labels.SetItem(own, moved.Labels[own]) } : moved;
+			return before with { Labels = before.Labels.SetItem(own, PictureLabels.Dragged(Part, LabelsFor(view), own, held)), Names = before.Names.SetItem(own, null) };
 		}
 
 		if (_Ring is { Dragged: not null, Held: { } still } ring && ring.Picture == view.Picture.Id)
@@ -1770,24 +1797,33 @@
 			return Place(view, still);
 		}
 
-		if (view.Placed is var (part, shown, labels) && part == Part && shown == _Labels)
+		if (view.Placed is var (part, shown, device, labels) && part == Part && shown == _Labels && device == ShapeOf(view))
 		{
 			return labels;
 		}
 
 		var placed = Place(view, null);
-		view.Placed = (Part, _Labels, placed);
+		view.Placed = (Part, _Labels, ShapeOf(view), placed);
 		return placed;
 	}
 
 	/// <param name="held">Where the picture is while something on it is dragged.</param>
 	private PictureLabels Place(ViewVm view, LabelRect? held) => PictureLabels.Place(Part,
-		view.Picture is { Width: > 0, Height: > 0 } picture ? (double)picture.Width / picture.Height : 4.0 / 3.0,
-		[..view.Blocks.Select(block => block is { Group: null, Zones: [var zone, ..] } ? new PictureLabel
+		view.Picture is { Width: > 0, Height: > 0 } picture ? (double)picture.Width / picture.Height : 4.0 / 3.0, LabelsFor(view), _Labels, held, System.Runtime.InteropServices.CollectionsMarshal.GetValueRefOrAddDefault(_Steps, view.Picture.Id, out _) ??= new(), ShapeOf(view));
+
+	private DeviceShape? ShapeOf(ViewVm view) => _Places.GetValueOrDefault(view.Picture.File).Shape;
+
+	/// <summary>By the ids of the pictures. An edit that changes nothing about the labels has no need for new ones.</summary>
+	private readonly Dictionary<string, LabelSteps> _Steps = [];
+
+	private PictureLabel[] LabelsFor(ViewVm view) =>
+	[
+		..view.Blocks.Select(block => block is { Group: null, Zones: [var zone, ..] } ? new PictureLabel
 		{
 			Zone = Drawn(zone), Others = [..block.Zones.Skip(1).Select(Drawn)], IsRouted = zone.IsUsed, Width = SizeOf(zone).Width, Height = SizeOf(zone).Height,
-			Lines = block.IsShared ? [..block.Zones.Select(static _ => PictureLabel.Name)] : [],
-		} : LabelOf(block, RowsOf(block), LightsOf(block)))], _Labels, held);
+			Lines = block.IsShared ? [..block.Zones.Select(static _ => PictureLabel.Name)] : [], NameWidth = PictureLabels.WidthFor(LinesOf(zone).Control ? zone.Name : zone.Light?.Name ?? zone.Name),
+		} : LabelOf(block, RowsOf(block), LightsOf(block))),
+	];
 
 	/// <summary>What the label of a zone needs. The height as pz-label has it in pictures.css: lines of 13 pixels, and what is around them.</summary>
 	private (double Width, double Height) SizeOf(ZoneVm zone)
@@ -1806,17 +1842,19 @@
 	private PictureLabel LabelOf(BlockVm block, ImmutableArray<PictureGroupLabel.RowVm> rows, ImmutableArray<ZoneLight> lights) => new()
 	{
 		Zone = Drawn(block.Zones[0]), Others = [..block.Zones.Skip(1).Select(Drawn)], IsRouted = block.Zones.Any(static zone => zone.IsUsed), HasSigns = true,
-		Lines = block.Zones.Length == 1 ? [] : [..block.Zones.Select(zone => zone.WholeOf is not null ? PictureLabel.Name : rows.IndexOf(rows.FirstOrDefault(row => row.Part.Key == zone.Rows[0].Part.Key)!))],
+		Lines = block.Zones.Length == 1 ? [] : [..block.Zones.Select(zone => zone.WholeOf is not null || IsOneLine(block) ? PictureLabel.Name : rows.IndexOf(rows.FirstOrDefault(row => row.Part.Key == zone.Rows[0].Part.Key)!))],
 		// The name is bold, and a symbol is before the text of each line.
-		Width = rows.Select(static row => PictureLabels.WidthFor(row.Out + row.More) + PictureLabels.SignWidth).Append(Math.Ceiling(PictureLabels.WidthFor(block.Name) * 1.05)).Concat(lights.Select(static light => light.Width)).Max(),
-		Height = 15.0 + PictureLabels.LineHeight * rows.Length + ZoneLight.Height * lights.Length,
+		Width = rows.Select(static row => PictureLabels.WidthFor(row.Out + row.More) + PictureLabels.SignWidth).Append(BoldWidth(block.Name)).Append(IsOneLine(block) ? PictureLabels.WidthFor(NoRoute) : 0.0).Concat(lights.Select(static light => light.Width)).Max(),
+		Height = PictureLabels.NameHeight + PictureLabels.LineHeight * (IsOneLine(block) ? 1 : rows.Length) + ZoneLight.Height * lights.Length, NameWidth = BoldWidth(block.Name),
 	};
+
+	private static double BoldWidth(string name) => Math.Ceiling(PictureLabels.WidthFor(name) * 1.05);
 
 	/// <summary>How many labels have no room, on all pictures together. Null if none is hidden.</summary>
 	private static string? HiddenText(PictureLabels?[] placings) => placings.Sum(static placed => placed?.Hidden ?? 0) switch
 	{
 		0 => null,
-		_ when !placings.Any(static placed => placed?.Labels.Any(static label => label.IsShown) == true) => "No room for labels",
+		_ when !placings.Any(static placed => placed?.HasShown == true) => "No room for labels",
 		1 => "1 label hidden",
 		var hidden => $"{hidden} labels hidden",
 	};
@@ -2109,32 +2147,29 @@
 			DragKind.Label => WithLabel(drag, x, y),
 			_ => ZoneTilts.Dragged(drag.Start!, x, y, LinkedZones.RatioOf(PictureOf(drag))),
 		};
-		if (drag is { Kind: DragKind.Label, Before: { } before, Held: { } held, Now: { LabelX: { } left, LabelY: { } top } } && _Views.Find(view => view.Picture.Id == drag.Picture) is { } view)
+		if (drag is { Kind: DragKind.Label, Before: { } before, Held: { } held, Now.LabelX: not null } && _Views.Find(view => view.Picture.Id == drag.Picture) is { } view)
 		{
 			drag.At = (held.X + point.X * held.Width, held.Y + point.Y * held.Height);
-			FindOnto(drag, view, before, drag.Label with { X = held.X + left * held.Width, Y = held.Y + top * held.Height });
+			FindOnto(drag, view, before);
 		}
 	}
 
 	/// <summary>Whether a label is dragged over another one of the same input. That is meant once the pointer is on it.</summary>
-	private void FindOnto(Drag drag, ViewVm view, PictureLabels before, LabelRect label)
+	private void FindOnto(Drag drag, ViewVm view, PictureLabels before)
 	{
-		(drag.IsNear, drag.Onto) = (false, null);
+		drag.Onto = null;
 		var own = BlockOf(view, drag.Zone);
 		if (LinkedZones.InputKey(ShownDevice, own.Zones[0].Zone) is not { } input)
 		{
 			return;
 		}
 
-		foreach (var (block, placed) in view.Blocks.Zip(before.Labels))
+		foreach (var (index, block) in view.Blocks.Index())
 		{
-			if (block != own && placed.IsShown && LinkedZones.InputKey(ShownDevice, block.Zones[0].Zone) == input)
+			if (block != own && before.ShownOf(index) is { } placed && LinkedZones.InputKey(ShownDevice, block.Zones[0].Zone) == input
+			    && drag.At.X >= placed.Rect.X && drag.At.X <= placed.Rect.Right && drag.At.Y >= placed.Rect.Y && drag.At.Y <= placed.Rect.Bottom)
 			{
-				drag.IsNear |= placed.Rect.Overlaps(label);
-				if (drag.At.X >= placed.Rect.X && drag.At.X <= placed.Rect.Right && drag.At.Y >= placed.Rect.Y && drag.At.Y <= placed.Rect.Bottom)
-				{
-					(drag.IsNear, drag.Onto) = (true, block.Zones[0].Zone.Id);
-				}
+				drag.Onto = block.Zones[0].Zone.Id;
 			}
 		}
 	}

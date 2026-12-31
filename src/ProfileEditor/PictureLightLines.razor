@@ -1,5 +1,5 @@
 @* The two lines of a light in a label on a picture: its name, and its rules. A click leads to the output. *@
-<span class="pz-light @(Light.IsCurrent ? "cur" : null) @(Light.IsRouted ? null : "none")" data-light="@Light.Name" title="@(IsEditing ? $"{Light.Name}\n{Light.Text}" : null)" @onclick="PickAsync" @onclick:stopPropagation="true" @onclick:preventDefault="true">
+<span class="pz-light @(Light.IsCurrent ? "cur" : null) @(Light.IsRouted ? null : "none")" data-light="@Light.Name" title="@(IsEditing ? $"{Light.Name}\n{Light.All}" : null)" @onclick="PickAsync" @onclick:stopPropagation="true" @onclick:preventDefault="true">
 	<span class="pz-head">
 		@if (Light.Output is { } shining)
 		{
@@ -11,7 +11,7 @@
 		}
 		<CardText Of="@(IsEditing ? null : Light.Subject)" Class="pz-name">@Light.Name</CardText>
 	</span>
-	<span class="pz-out">
+	<span class="pz-out" title="@(!IsEditing && Light.Rules.Length > 1 ? string.Join('\n', Light.Rules) : null)">
 		@if (Light.Output is { } output)
 		{
 			<PictureLightRule Work="Work" Output="output" Light="Light"/>

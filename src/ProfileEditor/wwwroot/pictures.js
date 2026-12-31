@@ -255,13 +255,14 @@ export async function cutAt(name) {
  * Where the device is in a picture, in shares of its width.
  * tops: where it begins in each of 100 columns, from the top. -1 for a column without any of it.
  * base: the middle of its lowest part, how far down that goes, and half its width.
- * Both are empty for a photo in which nobody can tell.
+ * rows: from where to where it is in each of the rows from the top, one after the other. Each is as high as a 40th of the width.
+ * All are empty for a photo in which nobody can tell.
  */
 export async function placesOf(name) {
     const { image } = await pixels(name, 300) ?? {};
     const { isDevice } = image ? deviceIn(image) : {};
     if (!isDevice) {
-        return { tops: [], base: null };
+        return { tops: [], base: null, rows: [] };
     }
 
     const { width, height } = image;
@@ -277,7 +278,39 @@ export async function placesOf(name) {
         }
     }
 
-    return { tops, base: baseOf(isDevice, width, height) };
+    return { tops, base: baseOf(isDevice, width, height), rows: rowsOf(isDevice, width, height) };
+}
+
+function rowsOf(isDevice, width, height) {
+    const rows = [];
+    const high = width / 40;
+    for (let top = 0; top < height; top += high) {
+        const [first, last] = [Math.floor(top), Math.min(Math.floor(top + high), height)];
+        const row = [];
+        let from = -1;
+        for (let x = 0; x <= width; x++) {
+            let count = 0;
+            for (let y = first; x < width && y < last; y++) {
+                count += isDevice(y * width + x) ? 1 : 0;
+            }
+
+            // A thin line, as that of a cable or of what was drawn around it, hides nothing.
+            const isThere = count > (last - first) * 0.4;
+            if (isThere && from < 0) {
+                from = x;
+            } else if (!isThere && from >= 0) {
+                if (x - from > width * 0.01) {
+                    row.push(from / width, x / width);
+                }
+
+                from = -1;
+            }
+        }
+
+        rows.push(row);
+    }
+
+    return rows;
 }
 
 function baseOf(isDevice, width, height) {

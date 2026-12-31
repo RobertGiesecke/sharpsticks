@@ -61,6 +61,9 @@ internal sealed class FakeBrowser : BrowserObject, IJSInProcessRuntime
 	/// <summary>Null while the page itself has it, as after the element with the focus is gone.</summary>
 	public PageElement? Focused => _Focus is { } path ? Renderer.At(path) : null;
 
+	/// <summary>What is in the storage that stays.</summary>
+	public string? Local(string key) => _Local.GetValueOrDefault(key);
+
 	/// <summary>A page is loaded. Only the storage and the history stay.</summary>
 	public void Clear()
 	{
@@ -316,6 +319,9 @@ internal sealed class FakeBrowser : BrowserObject, IJSInProcessRuntime
 	/// <inheritdoc cref="PicturesScript.CutsTo"/>
 	public (string First, string Second)? PictureCutsTo { set => _Pictures.CutsTo = value; }
 
+	/// <summary>What of all pictures is the device, see DeviceShape.</summary>
+	public double[][] DeviceRows { set => _Pictures.DeviceRows = value; }
+
 	/// <summary>Where the app would keep the package files that the page sends over HTTP.</summary>
 	public SentPackages Packages { get; set; } = null!;
 
@@ -355,6 +361,9 @@ internal sealed class FakeBrowser : BrowserObject, IJSInProcessRuntime
 		/// <summary>What the two parts of a picture that is cut are stored as. Null if that isn’t possible.</summary>
 		public (string First, string Second)? CutsTo { get; set; }
 
+		/// <summary>Where the device is in each row of a picture, see DeviceShape. Empty if nobody can tell.</summary>
+		public double[][] DeviceRows { get; set; } = [];
+
 		public void Give(string file, bool isChosen)
 		{
 			using var result = JsonDocument.Parse($$"""{ "file": "{{file}}", "width": 800, "height": 600, "chosen": {{(isChosen ? "true" : "false")}} }""");
@@ -387,7 +396,7 @@ internal sealed class FakeBrowser : BrowserObject, IJSInProcessRuntime
 
 				case "placesOf":
 					// The device is in the middle, from a tenth of the width downwards.
-					using (var tops = JsonDocument.Parse($$"""{ "tops": [{{string.Join(',', Enumerable.Range(0, 100).Select(static column => column is >= 40 and < 60 ? "0.1" : "-1"))}}], "base": { "x": 0.45, "y": 0.7, "radius": 0.08 } }"""))
+					using (var tops = JsonDocument.Parse($$"""{ "tops": [{{string.Join(',', Enumerable.Range(0, 100).Select(static column => column is >= 40 and < 60 ? "0.1" : "-1"))}}], "base": { "x": 0.45, "y": 0.7, "radius": 0.08 }, "rows": {{JsonSerializer.Serialize(DeviceRows)}} }"""))
 					{
 						return tops.RootElement.Clone();
 					}

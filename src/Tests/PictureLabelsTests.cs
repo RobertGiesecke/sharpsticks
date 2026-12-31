@@ -332,6 +332,23 @@ public sealed class PictureLabelsTests
 		Assert.Equal([0.8, 0.45, 0.35, 0.1], Shares(Passing(middle with { Y = 0.54, Shape = PictureZoneShape.Ellipse })));
 	}
 
+	[Fact]
+	public void ALine_IsNotDrawnWhereItPassesAnotherLabel()
+	{
+		// Both were put to the right of the picture by hand, one behind the other.
+		PictureLabel[] labels = [Pin(Label("far", 0.8, 0.5, size: 0.05), 1.6, 0.5), Pin(Label("near", 0.8, 0.1, size: 0.05), 1.1, 0.5)];
+		var placed = PictureLabels.Place(View, 1.0, labels, LabelsShown.All).Labels;
+		var text = placed[1].Rect;
+		foreach (var (from, to) in (((double X, double Y) From, (double X, double Y) To)[])[..placed[0].Outside, ..placed[0].Pieces])
+		{
+			for (var part = 0.0; part <= 1.0; part += 0.02)
+			{
+				var (x, y) = (from.X + (to.X - from.X) * part, from.Y + (to.Y - from.Y) * part);
+				Assert.False(x > text.X && x < text.Right && y > text.Y && y < text.Bottom, $"{x}, {y} is on {text}");
+			}
+		}
+	}
+
 	[Theory]
 	[InlineData(PictureZoneShape.Rectangle)]
 	[InlineData(PictureZoneShape.Ellipse)]
@@ -448,6 +465,138 @@ public sealed class PictureLabelsTests
 		var more = PictureLabels.Place(View, 1.0, [..labels, Label("new", 0.1, 0.35)], LabelsShown.All);
 		Assert.Equal(moved.Labels[0].Rect, more.Labels[0].Rect);
 		AssertNothingIsCovered(more, View);
+	}
+
+	/// <summary>Fifteen controls of a stick, most with a label that was put beside the picture in a large pane.</summary>
+	private static PictureLabel[] PlacedByHand(int routed)
+	{
+		var random = new Random(3);
+		return
+		[
+			..Enumerable.Range(0, 15).Select(index =>
+			{
+				var isLeft = index % 2 == 0;
+				var label = Label($"z{index}", 0.2 + random.NextDouble() * 0.55, 0.05 + index * 0.06, 60.0 + random.NextDouble() * 60.0, index < routed) with { Height = index < routed ? 80.0 : 28.0, NameWidth = 55.0 };
+				return index == 14 ? label : Pin(label, isLeft ? -0.1 - index % 4 * 0.05 : 0.95 + index % 4 * 0.05, 0.02 + index * 0.06);
+			}),
+		];
+	}
+
+	[Theory]
+	[InlineData(0)]
+	[InlineData(4)]
+	[InlineData(9)]
+	public void InALowPane_LabelsPutByHandGiveWay_ThenShrinkToTheirName_ThenGo(int routed)
+	{
+		var labels = PlacedByHand(routed);
+		var (wasShort, wasHidden, changed) = (new bool[15], new bool[15], Enumerable.Repeat(2000.0, 15).ToArray());
+		for (var height = 900.0; height >= 160.0; height -= 5.0)
+		{
+			var view = (800.0, height);
+			var placed = PictureLabels.Place(view, 1.25, labels, LabelsShown.All);
+			var shown = Enumerable.Range(0, 15).Where(index => placed.ShownOf(index) is not null).ToArray();
+			foreach (var index in shown)
+			{
+				var rect = placed.ShownOf(index)!.Value.Rect;
+				Assert.True(rect.X >= 0.0 && rect.Right <= view.Item1 && rect.Y >= PictureLabels.Top - 0.01 && rect.Bottom <= height, $"{height}: {rect}");
+				Assert.DoesNotContain(shown, other => other != index && placed.ShownOf(other)!.Value.Rect.Overlaps(rect));
+				Assert.DoesNotContain(Enumerable.Range(0, 15), other => other != index && placed.Labels[other].Zone.Overlaps(rect));
+
+				// All of its text covers nothing but its name.
+				if (placed.Names[index] is not null && placed.Labels[index] is { HasPlace: true } whole)
+				{
+					Assert.False(whole.IsShown || whole.HasOwn);
+					Assert.DoesNotContain(shown, other => other != index && placed.ShownOf(other)!.Value.Rect.Overlaps(whole.Rect));
+					Assert.DoesNotContain(placed.Labels, other => other.Zone.Overlaps(whole.Rect));
+				}
+			}
+
+			// Those without a route give way first. One of them has all of its text only where that takes nothing from the others.
+			Assert.False(labels.Index().Any(label => label.Item.IsRouted && placed.ShownOf(label.Index) is null) && labels.Index().Any(label => !label.Item.IsRouted && placed.ShownOf(label.Index) is not null));
+			Assert.Equal(15 - shown.Length, placed.Hidden);
+			for (var index = 0; index < 15; index++)
+			{
+				var (isShort, isHidden) = (placed.Names[index] is not null, placed.ShownOf(index) is null);
+				if ((isShort, isHidden) != (wasShort[index], wasHidden[index]))
+				{
+					// Nothing comes and goes in turns while the edge is dragged.
+					Assert.True((isShort || isHidden) && !wasHidden[index] || changed[index] - height > 40.0, $"{index} changed at {changed[index]} and at {height}: short {wasShort[index]}>{isShort}, hidden {wasHidden[index]}>{isHidden}");
+					changed[index] = height;
+				}
+
+				(wasShort[index], wasHidden[index]) = (isShort, isHidden);
+			}
+		}
+	}
+
+	/// <summary>The device is the middle of the picture, from top to bottom.</summary>
+	private static readonly DeviceShape _Middle = DeviceShape.Of([..Enumerable.Range(0, 32).Select(static _ => (double[])[0.2, 0.8])])!;
+
+	private static double OnDevice(PictureLabels placed, LabelRect label) => Math.Max(Math.Min(label.Right, placed.Picture.X + placed.Picture.Width * 0.8) - Math.Max(label.X, placed.Picture.X + placed.Picture.Width * 0.2), 0.0);
+
+	[Theory]
+	[InlineData(0)]
+	[InlineData(9)]
+	public void Labels_KeepOffTheDevice_AtEverySize(int routed)
+	{
+		var labels = PlacedByHand(routed);
+		for (var height = 900.0; height >= 260.0; height -= 20.0)
+		{
+			var placed = PictureLabels.Place((800.0, height), 1.25, labels, LabelsShown.All, device: _Middle);
+			Assert.All(Enumerable.Range(0, 15), index => Assert.True(placed.ShownOf(index) is not { } shown || OnDevice(placed, shown.Rect) < 0.1, $"{height}: {index}"));
+		}
+	}
+
+	[Fact]
+	public void ALabelPutOntoTheDevice_StaysThere_AndNoOtherOneFollows()
+	{
+		PictureLabel[] labels = [Pin(Label("on", 0.3, 0.1), 0.4, 0.5), Pin(Label("beside", 0.7, 0.1), 0.85, 0.5), Pin(Label("same", 0.7, 0.3), 0.85, 0.5)];
+		var placed = PictureLabels.Place((900.0, 500.0), 1.25, labels, LabelsShown.All, device: _Middle);
+		Assert.Equal(placed.Picture.X + placed.Picture.Width * 0.4, placed.Labels[0].Rect.X, 0.1);
+		Assert.Equal(0.0, OnDevice(placed, placed.Labels[1].Rect), 0.1);
+		Assert.Equal(0.0, OnDevice(placed, placed.Labels[2].Rect), 0.1);
+		AssertNothingIsCovered(placed, (900.0, 500.0));
+	}
+
+	[Fact]
+	public void ALine_BeginsAtTheEdgeThatFacesItsZone()
+	{
+		// Right above it, right below it, and beside it.
+		PictureLabel[] labels = [Pin(Label("below", 0.45, 0.6, size: 0.1), 0.45, 0.1), Pin(Label("above", 0.45, 0.3, size: 0.02), 0.44, 0.85), Pin(Label("beside", 0.1, 0.3), 0.9, 0.3)];
+		var placed = PictureLabels.Place(View, 1.0, labels, LabelsShown.All).Labels;
+		Assert.Equal((placed[0].Rect.CenterX, placed[0].Rect.Bottom), placed[0].From);
+		Assert.Equal((placed[1].Rect.CenterX, placed[1].Rect.Y), placed[1].From);
+		Assert.Equal(placed[2].Rect.X, placed[2].From.X);
+	}
+
+	[Fact]
+	public void ALabelInTheWayOfALine_ChangesPlacesWithIt()
+	{
+		// The near one hides the line of the far one, whose zone is higher.
+		PictureLabel[] labels = [Pin(Label("far", 0.7, 0.4), 1.5, 0.42), Pin(Label("near", 0.7, 0.55), 1.05, 0.42)];
+		var placed = PictureLabels.Place(View, 1.0, labels, LabelsShown.All).Labels;
+		Assert.All(placed, static label => Assert.Single(label.Outside));
+	}
+
+	[Fact]
+	public void WithRoom_ALabelPutByHandIsWhereItWasPut_WhateverTheSizeWasBefore()
+	{
+		var labels = PlacedByHand(4);
+		var before = PictureLabels.Place((1100.0, 900.0), 1.25, labels, LabelsShown.All);
+		PictureLabels.Place((800.0, 200.0), 1.25, labels, LabelsShown.All);
+		var after = PictureLabels.Place((1100.0, 900.0), 1.25, labels, LabelsShown.All);
+		Assert.Equal(before.Labels.Select(static label => label.Rect), after.Labels.Select(static label => label.Rect));
+		Assert.All(after.Names, static name => Assert.Null(name));
+	}
+
+	[Fact]
+	public void ADraggedLabel_IsWhereThePointerHasIt_WhateverIsThere()
+	{
+		PictureLabel[] labels = [Pin(Label("a", 0.1, 0.2), 0.5, 0.5), Label("b", 0.5, 0.5)];
+		var held = PictureLabels.Place(View, 1.0, labels, LabelsShown.All);
+		Assert.False(held.Labels[0].Rect.Overlaps(held.Labels[1].Zone));
+		var dragged = PictureLabels.Dragged(View, labels, 0, held.Picture);
+		Assert.Equal((held.Picture.X + held.Picture.Width * 0.5, held.Picture.Y + held.Picture.Height * 0.5), (dragged.Rect.X, dragged.Rect.Y));
 	}
 
 	[Fact]

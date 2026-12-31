@@ -76,6 +76,9 @@ public sealed record PictureLabel
 	/// <inheritdoc cref="Width"/>
 	public required double Height { get; init; }
 
+	/// <summary>What its first line alone needs, for when there is no room for all of them. 0 if it is shown whole or not at all.</summary>
+	public double NameWidth { get; init; }
+
 	/// <summary>
 	/// For each zone, which line of text is about it, from 0, or <see cref="Name"/>. <see cref="LeftOut"/> for one whose line isn't there, so no line leads
 	/// there either, unless it lies together with one that has a line. Empty if each has its own, or if there is only one zone.
@@ -125,6 +128,9 @@ public readonly record struct PlacedLabel(LabelRect Rect, LabelRect Zone, bool I
 	/// </summary>
 	public ImmutableArray<((double X, double Y) From, (double X, double Y) To)> Pieces { get => field.IsDefault ? [(Edge, To)] : field; init; }
 
+	/// <summary>The same for the part beside the picture, from <see cref="From"/> to <see cref="Edge"/>. Neither runs through the text of another label.</summary>
+	public ImmutableArray<((double X, double Y) From, (double X, double Y) To)> Outside { get => field.IsDefault ? [(From, Edge)] : field; init; }
+
 	/// <summary>The line is that of several zones.</summary>
 	public bool IsLineOfSeveral { get; init; }
 
@@ -156,6 +162,9 @@ public sealed record PictureLabels
 
 	private const double Bottom = 10.0;
 
+	/// <summary>How far a label that was put somewhere by hand can be from there. With less room than that it gets smaller.</summary>
+	private const double Farthest = 60.0;
+
 	/// <summary>The dark line around the border of a zone, as pz has it in pictures.css.</summary>
 	private const double Border = 1.0;
 	private const double LeastScale = 0.5;
@@ -173,10 +182,24 @@ public sealed record PictureLabels
 	/// <summary>From the middle of one line of a label to that of the next one.</summary>
 	public const double LineHeight = 13.0;
 
+	/// <summary>The height of a label that has only its name.</summary>
+	public const double NameHeight = 15.0;
+
 	public required LabelRect Picture { get; init; }
 
 	/// <summary>In the order of the zones.</summary>
 	public required ImmutableArray<PlacedLabel> Labels { get; init; }
+
+	/// <summary>
+	/// In the same order, for each label that has only room for its name: where that is shown. All of its text comes up like a label without a place of
+	/// its own then, and <see cref="Labels"/> says where. Null for the others.
+	/// </summary>
+	public required ImmutableArray<PlacedLabel?> Names { get; init; }
+
+	/// <summary>What is shown of a label without pointing at anything. Null if nothing is.</summary>
+	public PlacedLabel? ShownOf(int index) => Names[index] ?? (Labels[index].IsShown ? Labels[index] : null);
+
+	public bool HasShown => Enumerable.Range(0, Labels.Length).Any(index => ShownOf(index) is not null);
 
 	/// <summary>How many labels should be shown and have no room.</summary>
 	public int Hidden { get; init; }
@@ -186,20 +209,22 @@ public sealed record PictureLabels
 	/// <param name="labels">One for each zone.</param>
 	/// <param name="shown">Which of them are wanted.</param>
 	/// <param name="held">Where the picture is while something is dragged: it holds still then.</param>
-	public static PictureLabels Place((double Width, double Height) view, double ratio, IReadOnlyList<PictureLabel> labels, LabelsShown shown, LabelRect? held = null)
+	/// <param name="steps">Keeps what was found out for these labels, for the next size.</param>
+	/// <param name="device">What of the picture is the device: labels keep off it. Null if nobody can tell.</param>
+	public static PictureLabels Place((double Width, double Height) view, double ratio, IReadOnlyList<PictureLabel> labels, LabelsShown shown, LabelRect? held = null, LabelSteps? steps = null, DeviceShape? device = null)
 	{
 		var room = (Width: Math.Max(view.Width - 20.0, 1.0), Height: Math.Max(view.Height - Top - Bottom, 1.0));
 		var width = Math.Min(room.Width, room.Height * ratio);
 		if (labels.Count == 0)
 		{
-			return new() { Picture = held ?? At(1.0), Labels = [] };
+			return new() { Picture = held ?? At(1.0), Labels = [], Names = [] };
 		}
 
-		var placing = Fitted(null);
+		var placing = Fitted(null, view, held);
 		if (placing.IsTooNarrow)
 		{
 			// One column, if it can hold them all. Without some of them, a readable picture is worth more. While something is dragged, it is where the picture has left room.
-			var one = Fitted(held is { } still ? still.CenterX > view.Width / 2.0 : placing.IsMostlyLeft);
+			var one = Fitted(held is { } still ? still.CenterX > view.Width / 2.0 : placing.IsMostlyLeft, view, held);
 			if (!one.IsTooNarrow && one.Run(shown) is var all && one.HasAll)
 			{
 				return all;
@@ -208,26 +233,52 @@ public sealed record PictureLabels
 
 		if (held is null && placing.IsTooNarrow)
 		{
-			return new Placing(view, labels, Alone()).Run(shown);
+			return new Placing(view, labels, Alone(), device: device).Run(shown);
 		}
 
-		var placed = placing.Run(shown);
+		var placed = placing.Run(shown, Before());
 
 		// If there is no room for any label, nothing is gained by a smaller picture.
-		return held is null && placing is { HasAny: false, HasWanted: true } ? new Placing(view, labels, At(1.0)).Run(shown) : placed;
+		return held is null && placing is { HasAny: false, HasWanted: true } ? new Placing(view, labels, At(1.0), device: device).Run(shown) : placed;
 
 		// The largest picture that leaves room, down to the smallest one.
-		Placing Fitted(bool? side)
+		Placing Fitted(bool? side, (double Width, double Height) part, LabelRect? still)
 		{
-			var fitted = new Placing(view, labels, held ?? At(1.0), held is not null, side);
-			for (var scale = 1.0; held is null && !fitted.HasRoom && scale > LeastScale; scale -= 0.05)
+			var fitted = new Placing(part, labels, still ?? In(part, 1.0), still is not null, side, device);
+			for (var scale = 1.0; still is null && !fitted.HasRoom && scale > LeastScale; scale -= 0.05)
 			{
-				fitted = new(view, labels, At(Math.Max(scale - 0.05, LeastScale)), false, side);
+				fitted = new(part, labels, In(part, Math.Max(scale - 0.05, LeastScale)), false, side, device);
 			}
 
 			return fitted;
 		}
 
+		// What labels have given way to on the way from the largest picture to this one.
+		LabelSteps.Step? Before()
+		{
+			if (placing.IsTooNarrow || !labels.Any(label => label.IsPinned && IsWanted(label, shown)))
+			{
+				return null;
+			}
+
+			// While something is dragged, the others stay as they were.
+			var known = steps ?? new();
+			if (held is null)
+			{
+				known.For(view.Width, ratio, shown, labels, device);
+			}
+
+			// From here on the picture gets smaller with the pane.
+			var first = Math.Ceiling(Math.Min((view.Width - 20.0) / ratio + Top + Bottom, 1000.0) / LabelSteps.Height) * LabelSteps.Height;
+			// The step at this size or the next smaller one: what fits there has room here too, so nothing changes between two of them.
+			var count = first <= view.Height ? 0 : (int)Math.Ceiling((first - view.Height) / LabelSteps.Height) + 1;
+			while (known.All.Count < count && held is null)
+			{
+				known.All.Add(Fitted(null, (view.Width, first - known.All.Count * LabelSteps.Height), null).Next(shown, known.All, () => Fitted(null, (view.Width, first - known.All.Count * LabelSteps.Height), null)));
+			}
+
+			return count == 0 ? null : known.All.ElementAtOrDefault(Math.Min(count, known.All.Count) - 1);
+		}
 		// Room for the one label that is pointed at, on the side of the picture where most zones are. It is there all the time: the picture must not jump.
 		LabelRect Alone()
 		{
@@ -242,8 +293,21 @@ public sealed record PictureLabels
 			return picture with { Y = labels.SelectMany(static label => label.Others.Prepend(label.Zone)).Average(static zone => zone.Y + zone.Height / 2.0) > 0.5 ? Top : Top + room.Height - picture.Height };
 		}
 
-		LabelRect At(double scale) => new((view.Width - width * scale) / 2.0, Top + (room.Height - width * scale / ratio) / 2.0, width * scale, width * scale / ratio);
+		LabelRect At(double scale) => In(view, scale);
+
+		LabelRect In((double Width, double Height) part, double scale)
+		{
+			var (wide, high) = (Math.Max(part.Width - 20.0, 1.0), Math.Max(part.Height - Top - Bottom, 1.0));
+			var across = Math.Min(wide, high * ratio) * scale;
+			return new((part.Width - across) / 2.0, Top + (high - across / ratio) / 2.0, across, across / ratio);
+		}
 	}
+
+	/// <summary>Where a label is while it is dragged: where the pointer has it, whatever is there. No other label counts.</summary>
+	/// <param name="index">Which one it is. Its zone has the place.</param>
+	/// <param name="held">Where the picture is.</param>
+	/// <inheritdoc cref="Place"/>
+	public static PlacedLabel Dragged((double Width, double Height) view, IReadOnlyList<PictureLabel> labels, int index, LabelRect held) => new Placing(view, labels, held, true).Dragged(index);
 
 	/// <summary>What a line of a label needs. As pz-label has it in pictures.css: letters of 11 pixels, and what is around them.</summary>
 	public static double WidthFor(string text) => Math.Ceiling(TextWidth.Of(text, TextSize)) + 12.0;
@@ -354,12 +418,24 @@ public sealed record PictureLabels
 		/// <summary>All of them together.</summary>
 		public LabelRect Zone { get; private set; } = Around(zones);
 
+		/// <summary>There is only room for its name.</summary>
+		public bool IsShort { get; set; }
+
+		public bool CanBeShort => !IsShort && label.NameWidth > 0.0 && label.Height > NameHeight;
+		public double Height => IsShort ? NameHeight : label.Height;
+
 		/// <summary>What its text needs. In a narrow column it gets less.</summary>
-		public double Wanted { get; } = Math.Min(label.Width, MostWidth);
+		public double Wanted => Math.Min(IsShort ? label.NameWidth : label.Width, MostWidth);
 
 		public double Width { get; set; } = Math.Min(label.Width, MostWidth);
 		public LabelRect Rect { get; set; }
 		public bool IsLeft { get; set; }
+
+		/// <summary>The user has put it onto the device. Null until that is known.</summary>
+		public bool? IsOnDevice { get; set; }
+
+		/// <summary>For one that was moved by hand: how far it was beside its place with a slightly larger picture.</summary>
+		public (double X, double Y) Over { get; set; }
 
 		/// <summary>How far its zones are to the right of the middle of all. Kept from before the picture moves over: rounded again, one in the middle could change its side.</summary>
 		public double Offset { get; set; }
@@ -382,7 +458,7 @@ public sealed record PictureLabels
 		/// <summary>The zone lies together with others of this label.</summary>
 		public bool IsTogether(int number) => _Together.Count(set => set == _Together[number]) > 1;
 
-		private int LineOf(int number) => label.Lines.IsEmpty ? number : label.Lines[number];
+		private int LineOf(int number) => (label.Lines.IsEmpty ? number : label.Lines[number]) is var line && IsShort && line != PictureLabel.LeftOut ? PictureLabel.Name : line;
 
 		/// <summary>
 		/// The line to one of its zones, to the nearest point of its edge. It begins beside the name, or beside the text of the zone if several share the label.
@@ -391,6 +467,24 @@ public sealed record PictureLabels
 		/// </summary>
 		/// <returns>Null for the others of those, and for one whose text is left out.</returns>
 		public ((double X, double Y) From, (double X, double Y) To)? Line(int number)
+		{
+			if (LineBeside(number) is not var (from, to))
+			{
+				return null;
+			}
+
+			return IsAlone || Facing(from, to) is not { } edge ? (from, to) : LineFrom(edge, number);
+		}
+
+		/// <summary>
+		/// A line that begins beside the text would run through the text to a zone above or below it. It begins in the middle of the edge that faces the zone then.
+		/// </summary>
+		/// <returns>Null if it can begin where it does.</returns>
+		public (double X, double Y)? Facing((double X, double Y) from, (double X, double Y) to) =>
+			to.X > Rect.X - 1.0 && to.X < Rect.Right + 1.0 && (to.Y > Rect.Bottom || to.Y < Rect.Y) || Placing.Runs(from, to, Rect with { X = Rect.X + 1.0, Width = Math.Max(Rect.Width - 2.0, 0.0) })
+				? (Rect.CenterX, to.Y > Rect.CenterY ? Rect.Bottom : Rect.Y) : null;
+
+		private ((double X, double Y) From, (double X, double Y) To)? LineBeside(int number)
 		{
 			if (zones.Length == 1)
 			{
@@ -463,7 +557,79 @@ public sealed record PictureLabels
 			}
 		}
 
-		public void MoveTo(double x, double y) => Rect = new(x, y, Width, label.Height);
+		public void MoveTo(double x, double y) => Rect = new(x, y, Width, Height);
+
+		/// <summary>
+		/// What a label shouldn't cover of a zone: its rectangle, or that of each slice of an arrow. Most of the rectangle around an arrow is empty.
+		/// </summary>
+		public IEnumerable<LabelRect> Covered(int number) => !IsArc(number) ? [zones[number]] : ArrowSlices.Of(ZoneOf(label, number)).Select(slice =>
+		{
+			var ((left, top), (right, bottom)) = (OnScreen(number, (slice.X, slice.Y)), OnScreen(number, (slice.Right, slice.Bottom)));
+			return new LabelRect(left, top, right - left, bottom - top);
+		});
+
+		private ((double X, double Y) From, (double X, double Y) To)[] _Ways = [];
+		private LabelRect _WaysAt;
+		private int[][]? _Sets;
+		private (double X, double Y)[]?[]? _Ends;
+
+		/// <summary>
+		/// About where its lines run, for comparing many places of labels: to the rectangle of a zone and not to its edge. They are kept until the label is
+		/// somewhere else.
+		/// </summary>
+		public ((double X, double Y) From, (double X, double Y) To)[] Ways
+		{
+			get
+			{
+				if (_WaysAt == Rect)
+				{
+					return _Ways;
+				}
+
+				// Of zones that lie together the nearest has the line.
+				_Sets ??= [..Enumerable.Range(0, zones.Length).Where(number => LineOf(number) != PictureLabel.LeftOut).GroupBy(number => _Together[number]).Select(static set => set.ToArray())];
+				_Ends ??= [..Enumerable.Range(0, zones.Length).Select(number => IsArc(number) ? EdgeOf(number).Where(static (_, index) => index % 4 == 0).ToArray() : null)];
+				_Ways = new ((double X, double Y), (double X, double Y))[_Sets.Length];
+				var x = Zone.CenterX < Rect.CenterX ? Rect.X : Rect.Right;
+				for (var set = 0; set < _Sets.Length; set++)
+				{
+					var line = zones.Length > 1 && _Sets[set].Length == 1 ? LineOf(_Sets[set][0]) : PictureLabel.Name;
+					var from = (X: x, Y: Rect.Y + Math.Min(line == PictureLabel.Name ? NameMiddle : NameMiddle + LineHeight * (line + 1), Rect.Height));
+					var least = double.MaxValue;
+					foreach (var number in _Sets[set])
+					{
+						var zone = zones[number];
+						if (_Ends[number] is not { } ends)
+						{
+							Try((Math.Clamp(from.X, zone.X, zone.Right), Math.Clamp(from.Y, zone.Y, zone.Bottom)));
+							continue;
+						}
+
+						foreach (var end in ends)
+						{
+							Try((zone.X + end.X, zone.Y + end.Y));
+						}
+					}
+
+					if (Facing(_Ways[set].From, _Ways[set].To) is { } edge)
+					{
+						_Ways[set].From = edge;
+					}
+
+					void Try((double X, double Y) to)
+					{
+						var far = (to.X - from.X) * (to.X - from.X) + (to.Y - from.Y) * (to.Y - from.Y);
+						if (far < least)
+						{
+							(least, _Ways[set]) = (far, (from, to));
+						}
+					}
+				}
+
+				_WaysAt = Rect;
+				return _Ways;
+			}
+		}
 
 		/// <summary>The picture has moved to the side, and its zones with it.</summary>
 		public void Shift(double over)
@@ -490,7 +656,7 @@ public sealed record PictureLabels
 		private readonly LabelRect _Picture;
 		private readonly Box[] _All;
 		private readonly bool? _Side;
-		private readonly bool _IsHeld;
+		private readonly (double Width, double Height) _View;
 		private Box[] _Pins = [];
 		private bool _KeepsOffLines;
 		private readonly double _Floor;
@@ -502,9 +668,11 @@ public sealed record PictureLabels
 		/// <param name="picture">Where the picture is if both columns have room beside it.</param>
 		/// <param name="isHeld">It stays there in any case.</param>
 		/// <param name="side">Where the only column is: true for the left. Null for one on each side.</param>
-		public Placing((double Width, double Height) view, IReadOnlyList<PictureLabel> labels, LabelRect picture, bool isHeld = false, bool? side = null)
+		/// <param name="device">See <see cref="Place"/>.</param>
+		public Placing((double Width, double Height) view, IReadOnlyList<PictureLabel> labels, LabelRect picture, bool isHeld = false, bool? side = null, DeviceShape? device = null)
 		{
-			(_Width, _Floor, _Side, _IsHeld) = (view.Width, view.Height - Margin, side, isHeld);
+			_Shape = device;
+			(_View, _Width, _Floor, _Side) = (view, view.Width, view.Height - Margin, side);
 			_All = [..labels.Select((label, index) => new Box(index, label, [..label.Others.Prepend(label.Zone).Select(zone => new LabelRect(picture.X + zone.X * picture.Width, picture.Y + zone.Y * picture.Height,
 				zone.Width * picture.Width, zone.Height * picture.Height))]))];
 			var (first, last) = (_All.Min(static box => box.Zone.X), _All.Max(static box => box.Zone.Right));
@@ -560,11 +728,6 @@ public sealed record PictureLabels
 			}
 
 			_Picture = picture;
-			foreach (var pin in _All.Where(static box => box.Label.IsPinned))
-			{
-				pin.Width = Math.Min(pin.Wanted, Math.Max(view.Width - 2.0 * Margin, LeastWidth));
-				pin.Rect = Inside(view, new(picture.X + pin.Label.Pin!.LabelX!.Value * picture.Width, picture.Y + pin.Label.Pin!.LabelY!.Value * picture.Height, pin.Width, pin.Label.Height));
-			}
 
 			double Least(bool isLeft) => LeastColumn + (Array.Exists(_All, box => box.IsLeft == isLeft && box.Label is { IsPinned: false, HasSigns: true }) ? SignWidth : 0.0);
 			double Widest(bool isLeft) => _All.Where(box => box.IsLeft == isLeft && !box.Label.IsPinned).Select(static box => box.Wanted).DefaultIfEmpty(0.0).Max();
@@ -588,27 +751,242 @@ public sealed record PictureLabels
 		/// <summary>After <see cref="Run"/>: there was room for all that are wanted.</summary>
 		public bool HasAll { get; private set; }
 
-		public PictureLabels Run(LabelsShown shown)
+		/// <summary>
+		/// One step on the way to a smaller picture. A label that is short or left out stays so for some more steps: there can be room beside a smaller
+		/// picture again, and names would come and go in turns while the edge of the pane is dragged.
+		/// </summary>
+		/// <param name="all">The steps before it.</param>
+		/// <param name="again">Another one of this size.</param>
+		public LabelSteps.Step Next(LabelsShown shown, List<LabelSteps.Step> all, Func<Placing> again)
+		{
+			const int calm = 3;
+			var before = all.LastOrDefault();
+			var own = Take(shown, before is null ? null : before with { IsShort = [.._All.Select(static _ => false)], IsGone = [.._All.Select(static _ => false)] });
+			LabelSteps.Step[] last = [..all.TakeLast(calm).Append(own)];
+			ImmutableArray<bool> isShort = [.._All.Select(box => Array.Exists(last, step => step.NeedsShort[box.Index]))];
+			ImmutableArray<bool> isGone = [.._All.Select(box => Array.Exists(last, step => step.NeedsGone[box.Index]))];
+			return before is null || isShort.SequenceEqual(own.IsShort) && isGone.SequenceEqual(own.IsGone) ? own
+				: again().Take(shown, before with { IsShort = isShort, IsGone = isGone }) with { NeedsShort = own.NeedsShort, NeedsGone = own.NeedsGone };
+		}
+
+		private LabelSteps.Step Take(LabelsShown shown, LabelSteps.Step? before)
+		{
+			_IsNext = true;
+			var wanted = _All.Where(box => IsWanted(box.Label, shown)).ToList();
+			var placed = Settle(wanted, shown, before);
+			ImmutableArray<bool> isShort = [.._All.Select(static box => box.IsShort)];
+			ImmutableArray<bool> isGone = [.._All.Select(box => wanted.Contains(box) && !placed.Contains(box) && !IsTooNarrow)];
+			return new([.._All.Select(box => placed.Contains(box) ? (box.Rect.X - TargetOf(box).X, box.Rect.Y - TargetOf(box).Y) : box.Over)],
+				[.._All.Select(static box => box.IsLeft)], isShort, isGone) { NeedsShort = isShort, NeedsGone = isGone };
+		}
+
+		/// <summary>Finds a place for these labels, and makes some of them short or leaves them out if there is none.</summary>
+		/// <param name="before">What was so with a slightly larger picture.</param>
+		private List<Box> Settle(List<Box> wanted, LabelsShown shown, LabelSteps.Step? before)
+		{
+			_Pins = [..wanted.Where(static box => box.Label.IsPinned)];
+			var placed = IsTooNarrow ? [.._Pins] : wanted.ToList();
+			if (before is not null)
+			{
+				_IsStep = true;
+				placed.RemoveAll(box => before.IsGone[box.Index]);
+				foreach (var box in placed)
+				{
+					(box.Over, box.IsLeft, box.IsShort) = (before.Over[box.Index], before.IsLeft[box.Index], before.IsShort[box.Index]);
+				}
+			}
+			while (Arrange(placed) is { } crowd)
+			{
+				// If only what is pointed at is shown, a name alone would help nobody.
+				if (shown != LabelsShown.Pointed && ShortestNext(placed, crowd[^1]) is { } next)
+				{
+					next.IsShort = true;
+					continue;
+				}
+
+				// One without a route, also from the other column: that one takes what this one can't hold.
+				placed.Remove(crowd.FindLast(static box => !box.Label.IsRouted) ?? placed.FindLast(static box => box.Label is { IsRouted: false, IsPinned: false }) ?? crowd[^1]);
+			}
+
+			if (_Pins.Length > 0)
+			{
+				Lengthen(placed, before);
+
+				// Between two steps no name comes or goes.
+				ClearLines(placed, shown != LabelsShown.Pointed && (_IsNext || !_IsStep));
+			}
+
+			return placed;
+		}
+
+		/// <summary>Gives labels all of their text back if there is room for it beside the others: some had to shrink before it was known which ones make room.</summary>
+		/// <param name="before">Those that were short with a slightly larger picture stay so.</param>
+		private void Lengthen(List<Box> placed, LabelSteps.Step? before)
+		{
+			foreach (var box in placed.Where(box => box.IsShort && before?.IsShort[box.Index] != true).OrderBy(static box => !box.Label.IsRouted).ThenBy(static box => box.Index).ToArray())
+			{
+				var (place, width) = (box.Rect, box.Width);
+				box.IsShort = false;
+				box.Width = TargetOf(box).Width;
+				List<Box> others = [..placed.Where(other => other != box)];
+				var wanted = Inside(_View, new(place.CenterX < box.Zone.CenterX ? place.Right - box.Width : place.X, place.Y, box.Width, box.Height));
+				if (Nearest(box, wanted, [..others.Select(static other => other.Rect)], among: others, from: LimitOf(box)) is { } free)
+				{
+					box.Rect = free;
+					continue;
+				}
+
+				(box.IsShort, box.Width, box.Rect) = (true, width, place);
+			}
+		}
+
+		/// <summary>
+		/// From where a label can't be farther away than <see cref="Farthest"/>. Null if it can: nobody has put it there, or it has only its name.
+		/// That goes anywhere rather than nowhere.
+		/// </summary>
+		private LabelRect? LimitOf(Box box) => box.Label.IsPinned && box.CanBeShort ? TargetOf(box) : null;
+
+		/// <summary>
+		/// If the line of a label runs through another one, the two change places, or one of them moves a little, or the one in the way keeps only its name.
+		/// A line is only interrupted there if none of that helps.
+		/// </summary>
+		private void ClearLines(List<Box> placed, bool canShorten)
+		{
+			foreach (var box in placed)
+			{
+				for (var tries = 0; tries < 3 && placed.Find(other => other != box && Array.Exists(box.Ways, way => Runs(way.From, way.To, other.Rect))) is { } other; tries++)
+				{
+					if (!Swap(box, other) && !Move(other, box) && !Move(box, other) && !(canShorten && Shrink(other, box)))
+					{
+						break;
+					}
+				}
+			}
+
+			bool Swap(Box one, Box other)
+			{
+				var (first, second, before) = (one.Rect, other.Rect, Faults(one, other));
+				List<LabelRect> taken = [..placed.Where(box => box != one && box != other).Select(static box => box.Rect)];
+				if (Put(one, second) && Put(other, first) && Faults(one, other) < before)
+				{
+					return true;
+				}
+
+				(one.Rect, other.Rect) = (first, second);
+				return false;
+
+				// The end that is nearer to the zone is where that of the other one was.
+				bool Put(Box box, LabelRect at)
+				{
+					var place = Inside(_View, new(at.CenterX < box.Zone.CenterX ? at.Right - box.Rect.Width : at.X, at.Y, box.Rect.Width, box.Rect.Height));
+					if (Nearest(box, place, taken, from: LimitOf(box)) is not { } free)
+					{
+						return false;
+					}
+
+					box.Rect = free;
+					taken.Add(free);
+					return true;
+				}
+			}
+
+			bool Move(Box box, Box from)
+			{
+				var (place, before) = (box.Rect, Faults(box, from));
+				List<Box> others = [..placed.Where(other => other != box)];
+				box.Rect = Nearest(box, place, [..others.Select(static other => other.Rect)], among: others, from: LimitOf(box), canStay: false) ?? place;
+				if (Faults(box, from) < before)
+				{
+					return true;
+				}
+
+				box.Rect = place;
+				return false;
+			}
+
+			bool Shrink(Box box, Box passing)
+			{
+				if (!box.CanBeShort)
+				{
+					return false;
+				}
+
+				var (place, width, before) = (box.Rect, box.Width, Faults(box, passing));
+				box.IsShort = true;
+				box.Width = Math.Min(box.Wanted, place.Width);
+				box.Rect = new(place.CenterX < box.Zone.CenterX ? place.Right - box.Width : place.X, place.Y, box.Width, box.Height);
+				if (Faults(box, passing) < before)
+				{
+					return true;
+				}
+
+				(box.IsShort, box.Width, box.Rect) = (false, width, place);
+				return false;
+			}
+
+			// How often a line runs through a label, where one of the two has to do with it.
+			int Faults(Box one, Box other)
+			{
+				var count = 0;
+				foreach (var box in placed)
+				{
+					foreach (var (from, to) in box.Ways)
+					{
+						foreach (var text in placed)
+						{
+							count += text != box && (box == one || box == other || text == one || text == other) && Runs(from, to, text.Rect) ? 1 : 0;
+						}
+					}
+				}
+
+				return count;
+			}
+		}
+
+		private readonly DeviceShape? _Shape;
+
+		/// <summary>Where the device is. Its rows don't overlap.</summary>
+		private LabelRect[] Device => field ??= _Shape is null ? [] : [.._Shape.Rows.Select(row => new LabelRect(_Picture.X + row.X * _Picture.Width, _Picture.Y + row.Y * _Picture.Width, row.Width * _Picture.Width, row.Height * _Picture.Width))];
+
+		/// <summary>How much of the device a label would cover.</summary>
+		private double Covered(LabelRect rect)
+		{
+			var covered = 0.0;
+			foreach (var row in Device)
+			{
+				covered += Math.Max(Math.Min(row.Right, rect.Right) - Math.Max(row.X, rect.X), 0.0) * Math.Max(Math.Min(row.Bottom, rect.Bottom) - Math.Max(row.Y, rect.Y), 0.0);
+			}
+
+			return covered;
+		}
+
+		/// <summary>What of the device a label can't cover, and how much of the rest it may.</summary>
+		private (LabelRect[] Rows, double Most) KeptFree(Box box)
+		{
+			if (Device.Length == 0 || !box.Label.IsPinned || !(box.IsOnDevice ??= _Shape!.IsUnder(box.Label, _Picture.Height / _Picture.Width)))
+			{
+				return (Device, 0.0);
+			}
+
+			// The user has put it onto the device. It stays there, but goes no further.
+			var target = TargetOf(box);
+			return ([..Device.Where(row => !row.Overlaps(target))], Covered(target) + 1.0);
+		}
+
+		/// <param name="shown">Which labels are wanted.</param>
+		/// <param name="before">See <see cref="Settle"/>.</param>
+		public PictureLabels Run(LabelsShown shown, LabelSteps.Step? before = null)
 		{
 			// If only what is pointed at is shown, the labels still go around each other as if all were: several can be lit at once.
 			var wanted = _All.Where(box => IsWanted(box.Label, shown)).ToList();
-			_Pins = [..wanted.Where(static box => box.Label.IsPinned)];
-			var placed = IsTooNarrow ? [.._Pins] : wanted.ToList();
-
-			// Off the lines of those that were moved by hand, as long as there is room for all of them.
-			_KeepsOffLines = _Pins.Length > 0;
-			if (_KeepsOffLines && Arrange(placed) is not null)
+			var placed = Settle(wanted, shown, before);
+			foreach (var isLeft in (ReadOnlySpan<bool>)[true, false])
 			{
-				_KeepsOffLines = false;
+				if (_Loose != isLeft && !_IsStep)
+				{
+					Uncross(Column(placed, isLeft));
+				}
 			}
-
-			while (Arrange(placed) is { } bad)
-			{
-				placed.Remove(bad);
-			}
-
-			Uncross(Column(placed, true));
-			Uncross(Column(placed, false));
 
 			(HasWanted, HasAny, HasAll) = (wanted.Count > 0, placed.Count > 0, placed.Count == wanted.Count);
 			foreach (var box in _All.Where(box => !IsWanted(box.Label, shown)))
@@ -616,31 +994,290 @@ public sealed record PictureLabels
 				box.HasPlace = false;
 			}
 
-			PlaceHidden(placed);
-
-			var isShown = new bool[_All.Length];
-			foreach (var box in placed)
+			var taken = PlaceHidden(placed);
+			var names = new PlacedLabel?[_All.Length];
+			_Shown = shown == LabelsShown.Pointed ? [] : placed;
+			var all = new PlacedLabel[_All.Length];
+			foreach (var box in _All)
 			{
-				isShown[box.Index] = shown != LabelsShown.Pointed;
+				if (!box.IsShort)
+				{
+					all[box.Index] = Placed(box, shown != LabelsShown.Pointed && placed.Contains(box));
+					continue;
+				}
+
+				names[box.Index] = Placed(box, true);
+				all[box.Index] = Placed(Whole(box, taken), false);
 			}
 
-			return new()
-			{
-				Picture = _Picture,
-				Labels = [.._All.Select(box => Placed(box, 0) with { Others = [..Enumerable.Range(1, box.Zones.Length - 1).Select(number => Placed(box, number))] })],
-				Hidden = shown == LabelsShown.Pointed ? 0 : wanted.Count - placed.Count,
-			};
+			return new() { Picture = _Picture, Labels = [..all], Names = [..names], Hidden = shown == LabelsShown.Pointed ? 0 : wanted.Count - placed.Count };
+		}
 
-			PlacedLabel Placed(Box box, int number)
+		/// <inheritdoc cref="PictureLabels.Dragged"/>
+		public PlacedLabel Dragged(int index)
+		{
+			var box = _All[index];
+			box.Rect = TargetOf(box);
+			return Placed(box, true);
+		}
+
+		private PlacedLabel Placed(Box box, bool isShown)
+		{
+			return Of(0) with { Others = [..Enumerable.Range(1, box.Zones.Length - 1).Select(Of)] };
+
+			PlacedLabel Of(int number)
 			{
 				var (from, to) = box.Line(number) ?? (box.From, box.From);
 				to = box.Line(number) is null ? to : Uncovered(from, to, box, number);
-				var edge = Enter(from, to);
-				return new(box.Rect, box.Zones[number], isShown[box.Index], box.Rect.CenterX < box.Zone.CenterX, from, edge, to)
+				if (!box.IsAlone && box.Line(number) is not null && box.Facing(from, to) is { } facing)
 				{
-					HasOwn = box.HasOwn, HasPlace = box.HasPlace, HasLine = box.Line(number) is not null, IsLineOfSeveral = box.IsTogether(number), Pieces = Visible(edge, to, (box, number)),
+					(from, to) = (facing, Uncovered(facing, to, box, number));
+				}
+
+				var edge = Enter(from, to);
+				return new(box.Rect, box.Zones[number], isShown, box.Rect.CenterX < box.Zone.CenterX, from, edge, to)
+				{
+					HasOwn = box.HasOwn, HasPlace = box.HasPlace, HasLine = box.Line(number) is not null, IsLineOfSeveral = box.IsTogether(number), Pieces = Visible(edge, to, (box, number)), Outside = Visible(from, edge, (box, number)),
 				};
 			}
+		}
+
+		/// <summary>The next label that keeps only its name: one without a route first, and then the one that has no room, or what is nearest to it.</summary>
+		private static Box? ShortestNext(List<Box> placed, Box stuck) => placed.Where(static box => box.CanBeShort)
+			.OrderBy(static box => box.Label.IsRouted).ThenBy(box => box == stuck ? 0.0 : Apart(box.Rect, stuck.Rect)).ThenByDescending(static box => box.Height).ThenByDescending(static box => box.Index).FirstOrDefault();
+
+		private static double Apart(LabelRect one, LabelRect other) =>
+			1.0 + double.Hypot(Math.Max(Math.Max(one.X - other.Right, other.X - one.Right), 0.0), Math.Max(Math.Max(one.Y - other.Bottom, other.Y - one.Bottom), 0.0));
+
+		/// <summary>All of the text of a label that has only room for its name: over that, or as near as it can be without covering anything else.</summary>
+		private Box Whole(Box box, List<Box> taken)
+		{
+			var whole = new Box(box.Index, box.Label, box.Zones) { Offset = box.Offset, IsLeft = box.IsLeft, HasOwn = false };
+			whole.Width = Math.Min(whole.Wanted, Math.Max(_Width - 2.0 * Margin, LeastWidth));
+			var wanted = Inside(_View, new(box.Rect.CenterX < box.Zone.CenterX ? box.Rect.Right - whole.Width : box.Rect.X, box.Rect.Y, whole.Width, whole.Height));
+			List<LabelRect> others = [..taken.Where(other => other != box).Select(static other => other.Rect)];
+
+			// It is only there for a moment, so it is better on the device than nowhere.
+			var free = Nearest(whole, wanted, others, isStrict: true) ?? Nearest(whole, wanted, others, isStrict: true, isOnDevice: true);
+			(whole.Rect, whole.HasPlace) = (free ?? wanted, free is not null);
+			return whole;
+		}
+
+		/// <summary>Where the user has put a label, inside of the pane. A name alone stays at the end that is nearer to the zone.</summary>
+		private LabelRect TargetOf(Box pin)
+		{
+			if (!pin.Label.IsPinned)
+			{
+				// In its column, at the height of its zone.
+				Join(pin);
+				return Inside(_View, new(X(pin), pin.Zone.CenterY - pin.Height / 2.0, pin.Width, pin.Height));
+			}
+
+			var most = Math.Max(_Width - 2.0 * Margin, LeastWidth);
+			var whole = Math.Min(Math.Min(pin.Label.Width, MostWidth), most);
+			pin.Width = Math.Min(pin.Wanted, most);
+			var place = Inside(_View, new(_Picture.X + pin.Label.Pin!.LabelX!.Value * _Picture.Width, _Picture.Y + pin.Label.Pin!.LabelY!.Value * _Picture.Height, whole, pin.Height));
+			return place with { X = place.CenterX < pin.Zone.CenterX ? place.Right - pin.Width : place.X, Width = pin.Width };
+		}
+
+		/// <summary>What labels can't cover, and of which label it is.</summary>
+		private (Box Box, LabelRect Rect)[] Solid => field ??= [.._All.SelectMany(static box => Enumerable.Range(0, box.Zones.Length).SelectMany(box.Covered).Select(rect => (box, rect)))];
+
+		/// <summary>
+		/// Puts those that were moved by hand where they were put, or as far beside that as they were with a slightly larger picture. One that would lie on
+		/// another one there, or on the zone of another control, moves aside as little as it can.
+		/// </summary>
+		/// <returns>Null, or all of them if there is no room, with the one that has none at the end.</returns>
+		private List<Box>? PutPins(List<Box> boxes)
+		{
+			// On the way to a smaller picture the others only make room too, and don't look for a new place in a column.
+			var pins = boxes.Where(box => box.Label.IsPinned || _IsStep).ToArray();
+			foreach (var pin in pins)
+			{
+				var target = TargetOf(pin);
+				pin.Rect = Inside(_View, target with { X = target.X + pin.Over.X, Y = target.Y + pin.Over.Y });
+			}
+
+			// One whose own place is free again goes back there.
+			foreach (var pin in pins)
+			{
+				// Only from step to step, or it would come and go between two of them. A little more room than it needs has to be there.
+				if (_IsNext && pin.Over != default)
+				{
+					var now = pin.Rect;
+					pin.Rect = TargetOf(pin);
+					pin.Rect = IsMoved(pin, Gap) ? now : pin.Rect;
+				}
+			}
+
+			// Those that can stay do. Then from the picture outwards, so that none is pushed onto it. If one finds no room, it comes first in the next try.
+			var middle = _Picture.CenterX;
+			LabelRect[] wanted = [..pins.Select(static pin => pin.Rect)];
+			var limits = pins.ToDictionary(static pin => pin.Index, LimitOf);
+			var order = pins.OrderBy(static pin => !pin.Label.IsPinned).ThenBy(pin => IsMoved(pin)).ThenBy(pin => Math.Abs(pin.Rect.CenterX - middle)).ThenBy(static pin => pin.Index).ToList();
+			for (var tries = 0; ; tries++)
+			{
+				if (Try() is not { } stuck)
+				{
+					return null;
+				}
+
+				for (var index = 0; index < pins.Length; index++)
+				{
+					pins[index].Rect = wanted[index];
+				}
+
+				if (tries == 2)
+				{
+					return [..pins.Where(other => other != stuck), stuck];
+				}
+
+				order.Remove(stuck);
+				order.Insert(0, stuck);
+			}
+
+			Box? Try()
+			{
+				var placed = new List<Box>();
+				foreach (var pin in order)
+				{
+					if (Nearest(pin, pin.Rect, [..placed.Select(static other => other.Rect)], among: placed, from: limits[pin.Index]) is not { } free)
+					{
+						return pin;
+					}
+
+					pin.Rect = free;
+					placed.Add(pin);
+				}
+
+				return null;
+			}
+
+			// Whether another label or a zone is in its place. The labels that place themselves make room for the others.
+			bool IsMoved(Box pin, double gap = 0.0) => KeptFree(pin) is var (rows, _) && Array.Exists(rows, row => row.Overlaps(pin.Rect, gap)) || Array.Exists(Solid, solid => solid.Box != pin && solid.Rect.Overlaps(pin.Rect, gap)) || Array.Exists(pins, other => other != pin && (other.Label.IsPinned || !pin.Label.IsPinned) && other.Rect.Overlaps(pin.Rect, gap));
+		}
+		/// <summary>How bad the lines of a label and of others are for each other, as the distance that it may move for each of them to be better.</summary>
+		private static double Tangled(Box box, List<Box> others)
+		{
+			const double through = 90.0;
+			const double across = 30.0;
+			var cost = 0.0;
+			var own = box.Ways;
+			foreach (var other in others)
+			{
+				var ways = other.Ways;
+				foreach (var (from, to) in own)
+				{
+					cost += Runs(from, to, other.Rect) ? through : 0.0;
+					foreach (var (start, end) in ways)
+					{
+						cost += AreCrossed(from, to, start, end) ? across : 0.0;
+					}
+				}
+
+				foreach (var (from, to) in ways)
+				{
+					cost += Runs(from, to, box.Rect) ? through : 0.0;
+				}
+			}
+
+			return cost;
+		}
+
+		/// <summary>The free place that is nearest to the one that is wanted.</summary>
+		/// <param name="taken">Where labels are that it can't cover.</param>
+		/// <param name="isStrict">Where it is wanted it can't cover its own zones either. Nobody has put it there.</param>
+		/// <param name="among">Labels whose lines count as well. Null for the distance alone.</param>
+		/// <param name="from">It can't be farther from there than <see cref="Farthest"/>.</param>
+		/// <param name="isOnDevice">It can cover the device.</param>
+		/// <param name="canStay">Where it is wanted is good enough if nothing is there, whatever the lines are like.</param>
+		/// <returns>Null if there is none.</returns>
+		private LabelRect? Nearest(Box box, LabelRect wanted, List<LabelRect> taken, bool isStrict = false, List<Box>? among = null, LabelRect? from = null, bool isOnDevice = false, bool canStay = true)
+		{
+			var (device, most) = isOnDevice ? ([], double.MaxValue) : KeptFree(box);
+			if (canStay && !taken.Exists(other => other.Overlaps(wanted)) && !Array.Exists(Solid, solid => (isStrict || solid.Box != box) && solid.Rect.Overlaps(wanted))
+				&& !Array.Exists(device, row => row.Overlaps(wanted)) && (most == 0.0 || Covered(wanted) <= most))
+			{
+				return wanted;
+			}
+
+			LabelRect[] all = [..taken, ..Solid.Select(static solid => solid.Rect), ..device];
+			var (width, height, last, floor) = (wanted.Width, wanted.Height, Math.Max(_Width - Margin - wanted.Width, Margin), _Floor - wanted.Height);
+			LabelRect? best = null;
+			var least = double.MaxValue;
+			var rows = new List<double>(all.Length * 2 + 1) { wanted.Y };
+			foreach (var other in all)
+			{
+				rows.Add(other.Bottom + Gap);
+				rows.Add(other.Y - Gap - height);
+			}
+
+			for (var aside = 8.0; !canStay && aside <= 48.0; aside += 8.0)
+			{
+				rows.Add(wanted.Y - aside);
+				rows.Add(wanted.Y + aside);
+			}
+
+			rows.RemoveAll(y => y < Top || y > floor || from is { } put && Math.Abs(y - put.Y) > Farthest);
+			rows.Sort((one, other) => Math.Abs(one - wanted.Y).CompareTo(Math.Abs(other - wanted.Y)));
+			var row = new List<LabelRect>(all.Length);
+			var before = double.NaN;
+			foreach (var y in rows)
+			{
+				var down = Math.Abs(y - wanted.Y);
+				if (down >= least)
+				{
+					break;
+				}
+
+				if (y == before)
+				{
+					continue;
+				}
+
+				before = y;
+				row.Clear();
+				foreach (var other in all)
+				{
+					if (y < other.Bottom + Gap - 0.01 && other.Y < y + height + Gap - 0.01)
+					{
+						row.Add(other);
+					}
+				}
+
+				Slide(-1);
+				Slide(1);
+
+				void Slide(int direction)
+				{
+					var x = wanted.X;
+					while (x >= Margin - 0.01 && x <= last + 0.01 && double.Hypot(down, x - wanted.X) < least && (from is not { } near || Math.Abs(x - near.X) <= Farthest || Math.Abs(wanted.X - near.X) > Math.Abs(x - near.X)))
+					{
+						var at = new LabelRect(x, y, width, height);
+						var hit = row.FindIndex(other => other.Overlaps(at, Gap - 0.01));
+						if (hit < 0)
+						{
+							var cost = double.Hypot(down, x - wanted.X);
+							if (among is not null)
+							{
+								box.Rect = at;
+								cost += Tangled(box, among);
+							}
+
+							if (cost < least && (from is not { } put || double.Hypot(x - put.X, y - put.Y) <= Farthest) && (most == 0.0 || Covered(at) <= most))
+							{
+								(best, least) = (at, cost);
+							}
+
+							return;
+						}
+
+						x = direction > 0 ? row[hit].Right + Gap : row[hit].X - Gap - width;
+					}
+				}
+			}
+
+			return best;
 		}
 
 		/// <summary>Where the line to an arrow ends: at the nearest point of its band that is reached across as few arrows as can be, its own included, and better on the outer edge.</summary>
@@ -742,7 +1379,10 @@ public sealed record PictureLabels
 			}
 		}
 
-		/// <summary>The parts of a line that are behind no other zone than the one it leads to.</summary>
+		/// <summary>The labels that can be seen all the time.</summary>
+		private List<Box> _Shown = [];
+
+		/// <summary>The parts of a line that are behind no other zone than the one it leads to, and behind no other label.</summary>
 		private ImmutableArray<((double X, double Y) From, (double X, double Y) To)> Visible((double X, double Y) from, (double X, double Y) to, (Box Box, int Number) of)
 		{
 			var hidden = new List<(double Enter, double Leave)>();
@@ -754,6 +1394,14 @@ public sealed record PictureLabels
 					{
 						hidden.Add(behind);
 					}
+				}
+			}
+
+			foreach (var box in _Shown)
+			{
+				if (box != of.Box && Behind(from, to, box.Rect, false) is { } behind)
+				{
+					hidden.Add(behind);
 				}
 			}
 
@@ -775,7 +1423,11 @@ public sealed record PictureLabels
 				next = Math.Max(next, leave);
 			}
 
-			pieces.Add((At(next), to));
+			if (next < 1.0)
+			{
+				pieces.Add((At(next), to));
+			}
+
 			return pieces.DrainToImmutable();
 
 			(double X, double Y) At(double part) => (from.X + (to.X - from.X) * part, from.Y + (to.Y - from.Y) * part);
@@ -849,7 +1501,7 @@ public sealed record PictureLabels
 			foreach (var box in boxes.OrderByDescending(static box => Math.Abs(box.Offset)))
 			{
 				var isLeft = box.Offset < 0.0;
-				var need = box.Label.Height + Gap;
+				var need = box.Height + Gap;
 				var (own, other) = isLeft ? (left, right) : (right, left);
 				if ((own + need > most || Math.Abs(box.Offset) < Distance) && other < own)
 				{
@@ -863,24 +1515,71 @@ public sealed record PictureLabels
 		}
 
 		/// <summary>Places these labels beside each other.</summary>
-		/// <returns>One that has to go because there is no room for all of them, or null.</returns>
-		private Box? Arrange(List<Box> boxes)
+		/// <returns>Null, or those that there is no room for: some of them have to become smaller or go.</returns>
+		private List<Box>? Arrange(List<Box> boxes)
 		{
-			Divide(boxes);
-			return Side(true) ?? Side(false);
-
-			Box? Side(bool isLeft)
+			_Loose = null;
+			if (_IsStep)
 			{
-				var column = Column(boxes, isLeft);
-				if (column.Sum(static box => box.Label.Height + Gap) - Gap > _Floor - Top || !Stack(column))
-				{
-					// One without a route, also from the other column: that one takes what this one can't hold.
-					return Array.FindLast(column, static box => !box.Label.IsRouted) ?? boxes.FindLast(static box => box.Label is { IsRouted: false, IsPinned: false }) ?? column[^1];
-				}
+				return PutPins(boxes);
+			}
 
+			Divide(boxes);
+			if (PutPins(boxes) is { } stuck)
+			{
+				return stuck;
+			}
+
+			var (left, right) = (Column(boxes, true), Column(boxes, false));
+
+			// Off the lines of those that were moved by hand, as long as there is room for all of them.
+			_KeepsOffLines = _Pins.Length > 0;
+			if (_KeepsOffLines && Fits(left) && Fits(right))
+			{
 				return null;
 			}
+
+			_KeepsOffLines = false;
+			var (hasLeft, hasRight) = (Fits(left), Fits(right));
+			if (hasLeft && hasRight)
+			{
+				return null;
+			}
+
+			if (hasLeft == hasRight || !boxes.Exists(static box => box.Label.IsPinned))
+			{
+				return [..hasLeft ? right : left];
+			}
+
+			// Labels that were put there by hand can leave no column free that is long enough, but room beside them.
+			_Loose = !hasLeft;
+			var column = hasLeft ? right : left;
+			List<LabelRect> taken = [..boxes.Except(column).Select(static box => box.Rect)];
+			foreach (var box in column)
+			{
+				Join(box);
+				if (Nearest(box, Inside(_View, new(X(box), box.Zone.CenterY - box.Height / 2.0, box.Width, box.Height)), taken, isStrict: true) is not { } free)
+				{
+					return [..column.Where(other => other != box), box];
+				}
+
+				box.Rect = free;
+				taken.Add(free);
+			}
+
+			return null;
+
+			bool Fits(Box[] column) => column.Sum(static box => box.Height + Gap) - Gap <= _Floor - Top && Stack(column);
 		}
+
+		/// <summary>It is known where the labels are with a slightly larger picture, see <see cref="LabelSteps"/>.</summary>
+		private bool _IsStep;
+
+		/// <summary>This is one of the steps itself, and not the size of the pane.</summary>
+		private bool _IsNext;
+
+		/// <summary>The side whose labels stand in no column, because it has no room for them. Null if there is none.</summary>
+		private bool? _Loose;
 
 		/// <summary>From the top to the bottom. Of zones at the same height, the one nearest to the column comes first, so that no line has to pass the others.</summary>
 		private static Box[] Column(List<Box> boxes, bool isLeft) => [..boxes.Where(box => box.IsLeft == isLeft && !box.Label.IsPinned)
@@ -893,7 +1592,7 @@ public sealed record PictureLabels
 			var next = Top;
 			foreach (var box in column)
 			{
-				next = Free(box, Math.Max(next, box.Zone.CenterY - box.Label.Height / 2.0), 1) + box.Label.Height + Gap;
+				next = Free(box, Math.Max(next, box.Zone.CenterY - box.Height / 2.0), 1) + box.Height + Gap;
 			}
 
 			var end = _Floor;
@@ -902,7 +1601,7 @@ public sealed record PictureLabels
 				var box = column[index];
 				if (box.Rect.Bottom > end)
 				{
-					Free(box, end - box.Label.Height, -1);
+					Free(box, end - box.Height, -1);
 				}
 
 				end = box.Rect.Y - Gap;
@@ -918,7 +1617,7 @@ public sealed record PictureLabels
 			box.MoveTo(X(box), y);
 			for (var tries = 0; tries <= _Pins.Sum(static pin => pin.Zones.Length + 1) && Blocked(box) is var (top, bottom); tries++)
 			{
-				box.MoveTo(box.Rect.X, direction > 0 ? bottom + Gap : top - Gap - box.Label.Height);
+				box.MoveTo(box.Rect.X, direction > 0 ? bottom + Gap : top - Gap - box.Height);
 			}
 
 			return box.Rect.Y;
@@ -1030,7 +1729,7 @@ public sealed record PictureLabels
 
 				for (var other = 0; other < second.Zones.Length; other++)
 				{
-					if (second.Line(other) is var (c, d) && Side(a, b, c) * Side(a, b, d) < 0.0 && Side(c, d, a) * Side(c, d, b) < 0.0)
+					if (second.Line(other) is var (c, d) && AreCrossed(a, b, c, d))
 					{
 						return true;
 					}
@@ -1038,6 +1737,11 @@ public sealed record PictureLabels
 			}
 
 			return false;
+		}
+
+		private static bool AreCrossed((double X, double Y) a, (double X, double Y) b, (double X, double Y) c, (double X, double Y) d)
+		{
+			return Side(a, b, c) * Side(a, b, d) < 0.0 && Side(c, d, a) * Side(c, d, b) < 0.0;
 
 			static double Side((double X, double Y) from, (double X, double Y) to, (double X, double Y) point) =>
 				(to.X - from.X) * (point.Y - from.Y) - (to.Y - from.Y) * (point.X - from.X);
@@ -1069,25 +1773,25 @@ public sealed record PictureLabels
 			}
 
 			return count;
+		}
 
-			// The part of the line that is between the sides of the zone and between its top and its bottom.
-			static bool Runs((double X, double Y) from, (double X, double Y) to, LabelRect zone)
+		/// <summary>Whether a part of the line is between the sides of the zone and between its top and its bottom.</summary>
+		public static bool Runs((double X, double Y) from, (double X, double Y) to, LabelRect zone)
+		{
+			var (x, y) = from;
+			var (first, last) = (0.0, 1.0);
+			return Cut(x, to.X, zone.X, zone.Right) && Cut(y, to.Y, zone.Y, zone.Bottom) && first < last;
+
+			bool Cut(double start, double end, double low, double high)
 			{
-				var (x, y) = from;
-				var (first, last) = (0.0, 1.0);
-				return Cut(x, to.X, zone.X, zone.Right) && Cut(y, to.Y, zone.Y, zone.Bottom) && first < last;
-
-				bool Cut(double start, double end, double low, double high)
+				if (Math.Abs(end - start) < 0.01)
 				{
-					if (Math.Abs(end - start) < 0.01)
-					{
-						return start > low && start < high;
-					}
-
-					var (enter, leave) = ((low - start) / (end - start), (high - start) / (end - start));
-					(first, last) = (Math.Max(first, Math.Min(enter, leave)), Math.Min(last, Math.Max(enter, leave)));
-					return true;
+					return start > low && start < high;
 				}
+
+				var (enter, leave) = ((low - start) / (end - start), (high - start) / (end - start));
+				(first, last) = (Math.Max(first, Math.Min(enter, leave)), Math.Min(last, Math.Max(enter, leave)));
+				return true;
 			}
 		}
 
@@ -1095,15 +1799,16 @@ public sealed record PictureLabels
 		/// Places the labels that only come up. None covers one that is shown. In a column they keep off each other too, so any number of them can be there at once.
 		/// The others can have the same place, and only one of those is there at a time.
 		/// </summary>
-		private void PlaceHidden(List<Box> placed)
+		/// <returns>All that can be there at once.</returns>
+		private List<Box> PlaceHidden(List<Box> placed)
 		{
 			// From here on also those with a place in a column.
 			var taken = placed.ToList();
 			var hidden = _All.Except(placed).Where(static box => box.HasPlace).OrderBy(static box => !box.Label.IsPinned).ThenBy(static box => !box.Label.IsRouted).ToList();
+			hidden.ForEach(static box => box.IsShort = false);
 			hidden.RemoveAll(box =>
 			{
-				// While something is dragged, one that was moved stays under the pointer.
-				box.HasOwn = box.Label.IsPinned ? !IsTaken(box.Rect) || _IsHeld : !IsTooNarrow && PlaceBeside(box, taken);
+				box.HasOwn = !IsTooNarrow && PlaceBeside(box, taken);
 				if (box.HasOwn)
 				{
 					taken.Add(box);
@@ -1116,7 +1821,7 @@ public sealed record PictureLabels
 				box.HasPlace = PlaceOver(box, taken);
 			}
 
-			bool IsTaken(LabelRect rect) => taken.Exists(other => other.Rect.Overlaps(rect));
+			return taken;
 		}
 
 		/// <summary>In a column, at the free place that is nearest to its zone.</summary>
