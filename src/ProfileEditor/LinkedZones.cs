@@ -322,7 +322,11 @@ public static class LinkedZones
 	/// part is in the user's hand. A part that has no input, or a zone already, is left out.
 	/// </summary>
 	/// <param name="parts">Keys of <see cref="GroupParts.Of"/>.</param>
-	public static ProfileDocument Add(ProfileDocument document, string alias, string pictureId, string zoneId, params ImmutableArray<string> parts) =>
+	public static ProfileDocument Add(ProfileDocument document, string alias, string pictureId, string zoneId, params ImmutableArray<string> parts) => Add(document, alias, pictureId, zoneId, null, parts);
+
+	/// <inheritdoc cref="Add(ProfileDocument, string, string, string, ImmutableArray{string})"/>
+	/// <param name="top">See <see cref="PictureViews.TopOf"/>.</param>
+	public static ProfileDocument Add(ProfileDocument document, string alias, string pictureId, string zoneId, double? top, ImmutableArray<string> parts) =>
 		Change(document, alias, pictureId, zoneId, (device, picture, from) =>
 		{
 			if (PartOf(device, from) is not { } part)
@@ -351,7 +355,7 @@ public static class LinkedZones
 				if (from.Arc is not null)
 				{
 					// Beside an arrow another axis gets one too, and a button a small zone in the middle.
-					picture = picture with { Zones = picture.Zones.Add(zone.Axis is not null ? AxisArcs.Shaped(picture, zone, ArrowOf(key)) : Small(zone with { Tilt = null }, ZoneTilts.MiddleOf(from), ratio)) };
+					picture = picture with { Zones = picture.Zones.Add(zone.Axis is not null ? AxisArcs.Shaped(picture, zone, ArrowOf(key), top) : Small(zone with { Tilt = null }, ZoneTilts.MiddleOf(from), ratio)) };
 					continue;
 				}
 

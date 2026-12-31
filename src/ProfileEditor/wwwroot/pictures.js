@@ -252,6 +252,33 @@ export async function cutAt(name) {
 }
 
 /**
+ * Where the device begins in each of 100 columns of a picture, from its top and as a share of its width. -1 for a column
+ * without any of it. Nothing at all for a photo in which nobody can tell.
+ */
+export async function topsOf(name) {
+    const { image } = await pixels(name, 300) ?? {};
+    const { isDevice } = image ? deviceIn(image) : {};
+    if (!isDevice) {
+        return [];
+    }
+
+    const { width, height } = image;
+    const tops = new Array(100).fill(-1);
+    for (let x = 0; x < width; x++) {
+        const column = Math.floor(x / width * tops.length);
+        for (let y = 0; y < height - 1; y++) {
+            // A single pixel is only a speck.
+            if (isDevice(y * width + x) && isDevice((y + 1) * width + x)) {
+                tops[column] = tops[column] < 0 ? y / width : Math.min(tops[column], y / width);
+                break;
+            }
+        }
+    }
+
+    return tops;
+}
+
+/**
  * Takes the chips out of a side of a cut: what hangs on the line and is tiny beside the largest thing there, as the tip of a
  * base that the line went through. The picture isn't changed by that, only what it is trimmed to.
  * @param mask 1 for each pixel of the device on this side. 0 for a chip afterwards.

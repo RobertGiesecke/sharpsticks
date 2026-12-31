@@ -1,0 +1,181 @@
+@* How the device stands in its picture: a ring that is laid on its round base, with a line that stands upright on it. Each handle changes one thing. *@
+@using Microsoft.JSInterop
+@inject IJSRuntime Js
+<svg class="zone-handles" viewBox="@Box" preserveAspectRatio="none" aria-hidden="true">
+	<path class="pin-line under" d="@Ring(null)"/><path class="ring-far" d="@Ring(true)"/><path class="pin-line" d="@Ring(false)"/>
+	<path class="pin-line under" d="@Upright"/><path class="pin-line" d="@Upright"/>
+</svg>
+@foreach (var (part, key, name, tip) in _Handles)
+{
+	var (x, y) = PictureViews.HandleOf(View, part, Apart / Width);
+	<span class="zone-handle @(part switch { ViewPart.Place => "cross", ViewPart.Away => "up", ViewPart.Upright => "pin", _ => null })" @key="key" id="@($"{Id}-{key}")" role="slider" tabindex="0" aria-label="@name" data-action=""
+	      aria-valuemin="@LeastOf(part)" aria-valuemax="@MostOf(part)" aria-valuenow="@NowOf(part)" aria-valuetext="@WordsOf(part)" title="@tip" style="@(FormattableString.Invariant($"left:{x * 100.0:0.##}%;top:{y * Ratio * 100.0:0.##}%"))"
+	      @onpointerdown="args => Down(args, part, key)" @onpointerdown:stopPropagation="true" @onpointermove="MoveAsync" @onpointerup="UpAsync" @onpointercancel="CancelAsync"
+	      @onkeydown="args => KeyAsync(args, part)" @onkeydown:stopPropagation="true"></span>
+}
+<span class="ring-away" aria-hidden="true" style="@AwayStyle">Away from you</span>
+
+@code {
+	/// <summary>How far the handle for the near edge is outside of it, in pixels.</summary>
+	private const double Apart = 13.0;
+
+	private static readonly string[] _Ways = ["the right", "the lower right", "the bottom", "the lower left", "the left", "the upper left", "the top", "the upper right"];
+
+	private static readonly (ViewPart Part, string Key, string Name, string Tip)[] _Handles =
+	[
+		(ViewPart.Place, "place", "Place of the ring", "Drag the ring to the round base of the device. (Arrow keys, with Shift in larger steps)"),
+		(ViewPart.Size, "size", "Size of the ring", "Drag it until the ring is as wide as the base. (Arrow keys, with Shift in larger steps)"),
+		(ViewPart.Open, "open", "Height of the camera", "Drag the near edge until the ring is as flat as the base. Past its middle, the photo is from below. (Arrow keys, with Shift in larger steps)"),
+		(ViewPart.Upright, "upright", "Upright", "Drag the line to where up is in the photo. (Arrow keys, with Shift in larger steps)"),
+		(ViewPart.Away, "away", "Away from you", "Drag it to the side of the device that points away from you when you use it. (Arrow keys, with Shift in larger steps)"),
+	];
+
+	private (ViewPart Part, DetailsRect Box, PictureView Start, double X, double Y, bool IsOn)? _Drag;
+
+	[Parameter, EditorRequired] public string Id { get; set; } = null!;
+
+	/// <summary>The element of the picture.</summary>
+	[Parameter, EditorRequired] public string BoxId { get; set; } = null!;
+
+	[Parameter, EditorRequired] public DevicePicture Picture { get; set; } = null!;
+	[Parameter, EditorRequired] public PictureView View { get; set; } = null!;
+
+	/// <summary>That of the picture as it is shown, in pixels.</summary>
+	[Parameter, EditorRequired] public double Width { get; set; }
+
+	/// <summary>Where a handle has been dragged to so far. Null once that is over, also without a result.</summary>
+	[Parameter] public EventCallback<PictureView?> OnDrag { get; set; }
+
+	/// <summary>A change that is to stay, and whether it is one of several in a row, as of a key.</summary>
+	[Parameter] public EventCallback<(PictureView View, bool IsStep)> OnSet { get; set; }
+
+	/// <summary>Escape.</summary>
+	[Parameter] public EventCallback OnClose { get; set; }
+
+	private double Ratio => LinkedZones.RatioOf(Picture);
+
+	private string Box => FormattableString.Invariant($"0 0 {AxisArcs.Units:0} {AxisArcs.Units / Ratio:0.##}");
+
+	/// <summary>The far or the near half of the ring, or all of it. The upright leans to the far side.</summary>
+	private string Ring(bool? isFar)
+	{
+		var (from, to) = isFar switch { true => (-90, 90), false => (90, 270), _ => (0, 360) };
+		var path = new System.Text.StringBuilder();
+		for (var angle = from; angle <= to; angle += 6)
+		{
+			var (x, y) = PictureViews.At(View, View.Towards + angle);
+			path.Append(System.Globalization.CultureInfo.InvariantCulture, $"{(angle == from ? 'M' : 'L')}{x * AxisArcs.Units:0.#} {y * AxisArcs.Units:0.#}");
+		}
+
+		return path.ToString();
+	}
+
+	private string Upright
+	{
+		get
+		{
+			var (x, y) = PictureViews.HandleOf(View, ViewPart.Upright, 0.0);
+			return FormattableString.Invariant($"M{View.X * AxisArcs.Units:0.#} {View.Y * AxisArcs.Units:0.#}L{x * AxisArcs.Units:0.#} {y * AxisArcs.Units:0.#}");
+		}
+	}
+
+	/// <summary>Beside the red mark, on the side where the ring isn't.</summary>
+	private string AwayStyle
+	{
+		get
+		{
+			var (x, y) = PictureViews.HandleOf(View, ViewPart.Away, 0.0);
+			return FormattableString.Invariant($"left:{x * 100.0:0.##}%;top:{y * Ratio * 100.0:0.##}%;transform:translate({(x < View.X - 1e-6 ? "calc(-100% - 12px)" : "12px")},-50%)");
+		}
+	}
+
+	private static int LeastOf(ViewPart part) => part is ViewPart.Upright or ViewPart.Away ? -180 : 0;
+	private static int MostOf(ViewPart part) => part is ViewPart.Place or ViewPart.Size ? 100 : 180;
+
+	private int NowOf(ViewPart part) => (int)Math.Round(part switch
+	{
+		ViewPart.Place => Math.Clamp(View.X, 0.0, 1.0) * 100.0, ViewPart.Size => Math.Min(View.Radius, 1.0) * 100.0, ViewPart.Open => View.Lean, ViewPart.Upright => View.Towards, _ => View.Turn,
+	});
+
+	private string WordsOf(ViewPart part) => part switch
+	{
+		ViewPart.Place => $"{Math.Round(View.X * 100.0)}% from the left, {Math.Round(View.Y * Ratio * 100.0)}% from the top",
+		ViewPart.Size => $"{Math.Round(View.Radius * 200.0)}% of the picture’s width",
+		ViewPart.Open => Math.Round(90.0 - View.Lean) switch { 0.0 => "Seen from the side", > 0.0 and var above => $"Seen from {above}° above", var below => $"Seen from {-below}° below" },
+		ViewPart.Upright => $"Up is to {WayOf(View.Towards)}",
+		_ => PictureViews.HandleOf(View, ViewPart.Away, 0.0) is var (x, y) ? $"To {WayOf(double.RadiansToDegrees(Math.Atan2(y - View.Y, x - View.X)))}" : null!,
+	};
+
+	private static string WayOf(double angle) => _Ways[(int)Math.Round((angle + 720.0) / 45.0) % 8];
+
+	protected override void OnAfterRender(bool firstRender)
+	{
+		if (firstRender)
+		{
+			ModeDom.Focus(Js, $"{Id}-place");
+		}
+	}
+
+	private void Down(PointerEventArgs args, ViewPart part, string key)
+	{
+		if (args.Button == 0)
+		{
+			ModeDom.Capture(Js, $"{Id}-{key}", args.PointerId);
+			_Drag = (part, DetailsRect.Of(Js, BoxId), View, args.ClientX, args.ClientY, false);
+		}
+	}
+
+	private PictureView? At(PointerEventArgs args) => _Drag is var (part, box, start, x, y, _) && box.Width > 0.0
+		? PictureViews.Dragged(start, part, (args.ClientX - x) / box.Width, (args.ClientY - y) / box.Width, Picture) : null;
+
+	private Task MoveAsync(PointerEventArgs args)
+	{
+		if (_Drag is not { } drag || At(args) is not { } view || !drag.IsOn && double.Hypot(args.ClientX - drag.X, args.ClientY - drag.Y) < 2.0)
+		{
+			return Task.CompletedTask;
+		}
+
+		_Drag = drag with { IsOn = true };
+		return OnDrag.InvokeAsync(view);
+	}
+
+	private async Task UpAsync(PointerEventArgs args)
+	{
+		var view = _Drag is { IsOn: true } ? At(args) : null;
+		_Drag = null;
+		if (view is not null)
+		{
+			await OnSet.InvokeAsync((view, false));
+		}
+
+		await OnDrag.InvokeAsync(null);
+	}
+
+	private Task CancelAsync()
+	{
+		_Drag = null;
+		return OnDrag.InvokeAsync(null);
+	}
+
+	private Task KeyAsync(KeyboardEventArgs args, ViewPart part)
+	{
+		if (args.CtrlKey || args.AltKey || args.MetaKey)
+		{
+			return Task.CompletedTask;
+		}
+
+		if (args.Key == "Escape")
+		{
+			return _Drag is null ? OnClose.InvokeAsync() : CancelAsync();
+		}
+
+		var (x, y) = args.Key switch { "ArrowLeft" => (-1, 0), "ArrowRight" => (1, 0), "ArrowUp" => (0, -1), "ArrowDown" => (0, 1), _ => (0, 0) };
+		if ((x, y) == (0, 0))
+		{
+			return Task.CompletedTask;
+		}
+
+		ModeDom.PreventDefault(Js);
+		return OnSet.InvokeAsync((PictureViews.Nudged(View, part, x, y, args.ShiftKey, Picture), true));
+	}
+}

@@ -92,7 +92,7 @@
 				@if (selected.Axis is not null && selected.IsOneInput)
 				{
 					<label><span class="d">Shape</span><select class="f zone-shapes" id="zone-shape" data-action="shape of the zone" title="An arrow shows which way the axis goes: around the grip, from side to side, or away from you."
-					                                           @bind:get="PictureViews.ShapeIn(selected.Picture, selected.Zone)" @bind:set="shape => ChangeZone(selected, zone => AxisArcs.Shaped(selected.Picture, zone, shape))">
+					                                           @bind:get="PictureViews.ShapeIn(selected.Picture, selected.Zone)" @bind:set="shape => ChangeShape(selected, shape)">
 						<option value="@AxisZoneShape.Rectangle">Rectangle</option>
 						<option value="@AxisZoneShape.Ellipse">Ellipse</option>
 						<option value="@AxisZoneShape.Twist">Twist</option>
@@ -102,7 +102,7 @@
 					@* For the menu of the zone. *@
 					@foreach (var (shape, words) in _MenuShapes.Where(entry => entry.Shape != PictureViews.ShapeIn(selected.Picture, selected.Zone)))
 					{
-						<button hidden type="button" @key="shape" data-menu="zone-shape" data-menu-part="@words" @onclick="() => ChangeZone(selected, zone => AxisArcs.Shaped(selected.Picture, zone, shape))">@words</button>
+						<button hidden type="button" @key="shape" data-menu="zone-shape" data-menu-part="@words" @onclick="() => ChangeShape(selected, shape)">@words</button>
 					}
 				}
 				else
@@ -116,7 +116,7 @@
 			}
 			else
 			{
-				<span class="d nm" id="zone-hint" title="@Hint">@Hint</span>
+				<span class="d @(_Ring is null ? "nm" : null)" id="zone-hint" title="@Hint">@Hint</span>
 			}
 			</span>
 			@if (HasLinkedTools && Selected is { } linked)
@@ -140,6 +140,11 @@
 						<button class="b" id="zone-arc-swap" data-action="Swap + and − of the arrow" title="The other end is where the axis is high." @onclick="() => ChangeZone(linked, AxisArcs.Swapped)">Swap + and −</button>
 						<button class="b @(arc.Behind ? "on" : null)" id="zone-arc-behind" aria-pressed="@(arc.Behind ? "true" : "false")" data-action="@(arc.Behind ? "Show all of the arrow in front of the device" : "Show the far half of the arrow behind the device")"
 						        title="The half of the circle that is farther away goes behind the device. For that, the picture needs a transparent background." @onclick="() => ChangeZone(linked, zone => zone with { Arc = arc with { Behind = !arc.Behind } })">Far half behind the device</button>
+						@if (linked.Picture.View is not null)
+						{
+							<button class="b @(arc.By is null ? null : "on")" id="zone-arc-view" aria-pressed="@(arc.By is null ? "false" : "true")" data-action="@(arc.By is null ? "Lay the arrow by the view of the picture" : "Give the arrow a tilt of its own")"
+							        title="The arrow lies as the ring of the picture says, and follows it. Off: it has a tilt of its own." @onclick="() => ChangeZone(linked, zone => arc.By is null ? PictureViews.LaidBy(linked.Picture, zone) : zone with { Arc = arc with { By = null } })">Lies by the view</button>
+						}
 						@if (arc.Gap is null)
 						{
 							<button class="b" id="zone-arc-split" data-action="Split the arrow in two" data-why="the arrow is too short" title="@(AxisArcs.CanSplit(arc) ? "Take a piece out of its middle, so that it leaves room for the grip." : "The arrow is too short to be split.")" disabled="@(!AxisArcs.CanSplit(arc))" @onclick="() => ChangeZone(linked, zone => AxisArcs.Split(linked.Picture, zone))">Split</button>
@@ -173,7 +178,7 @@
 							}
 							@if (ready.Length > 1)
 							{
-								<button class="b" id="zone-add-all" data-action="@($"Add zones for all parts of {linked.GroupName}")" title="A zone for each of them." @onclick="() => ChangeLinked(linked, (document, alias, picture, zone) => LinkedZones.Add(document, alias, picture, zone, ready))">All @ready.Length</button>
+								<button class="b" id="zone-add-all" data-action="@($"Add zones for all parts of {linked.GroupName}")" title="A zone for each of them." @onclick="() => ChangeLinked(linked, (document, alias, picture, zone) => LinkedZones.Add(document, alias, picture, zone, TopOf(linked.Picture), ready))">All @ready.Length</button>
 							}
 						}
 						@if (ShownDevice?.Groups?.GetValueOrDefault(group)?.Parts is { Count: > 1 })
@@ -195,10 +200,15 @@
 						<button class="b" id="labels-split" data-menu="labels-split" data-action="@($"Split labels of {NameOfAll(linked)}")" title="Each zone of this label gets its own." @onclick="() => ChangeLinked(linked, LinkedZones.SplitLabel)">Split labels</button>
 					}
 					}
-					<button class="b @(_CopiesTilt ? "on" : null)" id="zone-tilt-copy" aria-pressed="@(_CopiesTilt ? "true" : "false")" data-action="Copy tilt to other zones…" title="Then click each zone that should have the same tilt as this one. (Escape: done)" @onclick="() => _CopiesTilt = !_CopiesTilt">Copy tilt to…</button>
+					@* An arrow that lies by the view shares that with the others already. *@
+					@if (linked.Zone.Arc?.By is null)
+					{
+						<button class="b @(_CopiesTilt ? "on" : null)" id="zone-tilt-copy" aria-pressed="@(_CopiesTilt ? "true" : "false")" data-action="Copy tilt to other zones…" title="Then click each zone that should have the same tilt as this one. (Escape: done)" @onclick="() => _CopiesTilt = !_CopiesTilt">Copy tilt to…</button>
+					}
 				</div>
 			}
-			<span class="pic-labels">
+			@* The words for the ring need the line. *@
+			<span class="pic-labels" hidden="@(_Ring is not null)">
 				<label><span class="d">Labels</span><select class="f" id="labels-shown" data-action="which labels are shown on pictures" title="Labels place themselves beside the picture, so they never cover a zone or each other. With many zones, show fewer."
 				                                            @bind:get="_Labels" @bind:set="ShowLabels">
 					<option value="@LabelsShown.All">All</option>
@@ -245,6 +255,7 @@
 			@if (_MenuAt is not null && CanTake)
 			{
 				<button type="button" data-menu="picture-add-zone" @onclick="AddZoneHere"></button>
+				<button type="button" data-menu="picture-view" @onclick="() => ShowRing(_MenuAt.Value.Picture)"></button>
 				@if (_Urls.ContainsKey(_MenuAt.Value.Picture.File))
 				{
 					<button type="button" data-menu="picture-cut" @onclick="() => StartCutAsync(_MenuAt.Value.Picture)"></button>
@@ -305,6 +316,18 @@
 								<button class="b" id="cut-cancel" data-action="Leave the picture in one piece" title="Leave the picture as it is. (Escape)" disabled="@cutting.IsBusy" @onclick="EndCut">Cancel</button>
 								<span class="d" id="cut-zones" title="How many zones each of the two pictures gets.">@CutZones(picture, cutting.Line)</span>
 							}
+							else if (_Ring?.Picture == picture.Id)
+							{
+								<button class="b on" id="@($"pic-view-{picture.Id}")" aria-pressed="true" data-action="Hide the ring for the view" title="Hide the ring. The view stays. (Escape)" @onclick="EndRing">View</button>
+								@if (PictureViews.Others(picture) is > 0 and var others)
+								{
+									<button class="b" id="view-lay" data-action="Lay the arrows by the view" title="Those that have a tilt of their own. Each keeps its size and its ends, and follows the ring from then on." @onclick="() => ChangeView(picture, (document, alias) => PictureViews.LayAll(document, alias, picture.Id, RingOf(picture)))">@(others == 1 ? "Lay the arrow by the view" : $"Lay {others} arrows by the view")</button>
+								}
+								@if (picture.View is not null)
+								{
+									<button class="b" id="view-remove" data-action="Remove the view of the picture" title="The arrows stay as they are, each with a tilt of its own." @onclick="() => RemoveView(picture)">Remove view</button>
+								}
+							}
 							else if (View.IsEditing)
 							{
 								<input class="f pic-name" value="@picture.Name" aria-label="Name of the picture" data-action="Edit name of the picture" title="What this picture shows, such as “Back”." @onchange="args => RenamePicture(picture, (string?)args.Value)"/>
@@ -317,6 +340,7 @@
 								{
 									<button class="b" id="@($"pic-clear-{picture.Id}")" data-action="Remove background of picture" aria-label="Remove background" title="Make the background transparent, if it is all of one color. Undo brings it back." disabled="@(_Clearing == picture.File)" @onclick="() => ClearAsync(picture)"><span class="pic-full">Remove background</span><svg class="pic-short" width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M2 2h3v3H2zM8 2h3v3H8zM5 5h3v3H5zM2 8h3v3H2zM8 8h3v3H8z" fill="currentColor"></path></svg></button>
 								}
+								<button class="b" id="@($"pic-view-{picture.Id}")" aria-pressed="false" data-action="Show the ring for the view" title="Say once from where the photo was taken, with a ring on the base of the device. The arrows of axes then lie as they should." @onclick="() => ShowRing(picture)">View</button>
 								@if (_Urls.ContainsKey(picture.File))
 								{
 									<button class="b" id="@($"pic-cut-{picture.Id}")" data-action="Cut picture in two…" title="Cut the picture along a line, for example between two views of the device. Each part is a picture of its own then, with its zones." @onclick="() => StartCutAsync(picture)">Cut…</button>
@@ -377,6 +401,11 @@
 							{
 								<ZoneHandles Zone="Drawn(handled)" Ratio="LinkedZones.RatioOf(picture)" Width="placed.Picture.Width" Frame="IsTilting ? FrameOf(handled) : null" CanTurn="CanTurn(handled)"
 								             OnDown="down => ZoneDown(down.Args, handled, boxId, down.Part, default)" OnKey="key => HandleKey(key.Args, handled, key.Part)"/>
+							}
+							@if (_Ring?.Picture == picture.Id)
+							{
+								<PictureRing @key="@($"ring {picture.Id}")" Id="@($"pic-ring-{picture.Id}")" BoxId="@boxId" Picture="picture" View="RingOf(picture)" Width="placed.Picture.Width"
+								             OnDrag="view => DragRing(picture, view)" OnSet="set => SetView(picture, set.View, set.IsStep)" OnClose="EndRing"/>
 							}
 							@if (_Cut is { } cut && cut.Picture == picture.Id)
 							{
@@ -602,6 +631,12 @@
 	/// <summary>Whether a picture is transparent around the device. It is only looked at where that matters.</summary>
 	private readonly Dictionary<string, bool> _IsClear = [];
 
+	/// <summary>Where the device begins in the columns of a picture, see <see cref="PictureViews.TopOf"/>. Only for pictures with a view: new arrows begin there.</summary>
+	private readonly Dictionary<string, double[]> _Tops = [];
+
+	/// <summary>Zones that a click has put somewhere, as they were then.</summary>
+	private readonly List<PictureZone> _Placed = [];
+
 	private static readonly (AxisZoneShape Shape, string Words)[] _MenuShapes =
 	[
 		(AxisZoneShape.Rectangle, "a rectangle"), (AxisZoneShape.Ellipse, "an ellipse"), (AxisZoneShape.Twist, "an arrow around the grip"), (AxisZoneShape.Sides, "an arrow from side to side"), (AxisZoneShape.Forward, "an arrow forward and back"),
@@ -634,7 +669,82 @@
 
 	private CutVm? _Cut;
 
-	private string Hint => _Cut is null ? "Drag on a picture to draw a zone, or click one to change it." : "Drag the line between the two parts, or an end of it to slant it.";
+	/// <summary>The ring for the view of a picture (<see cref="PictureRing"/>).</summary>
+	private sealed class RingVm
+	{
+		public required string Picture { get; init; }
+
+		/// <summary>While a handle is dragged. It is in the profile once that is over.</summary>
+		public PictureView? Dragged { get; set; }
+
+		/// <summary>Where the picture is meanwhile, whatever the arrows need.</summary>
+		public LabelRect? Held { get; set; }
+	}
+
+	private RingVm? _Ring;
+
+	private string Hint => _Cut is not null ? "Drag the line between the two parts, or an end of it to slant it."
+		: _Ring is { } ring ? _Views.Exists(view => view.Picture.Id == ring.Picture && PictureViews.Others(view.Picture) > 0)
+			? "Lay the ring on the round base of the device, then lay the arrows by it."
+			: "Lay the ring on the round base of the device, and drag the red mark to the side that points away from you."
+		: "Drag on a picture to draw a zone, or click one to change it.";
+
+	/// <summary>The view as the ring shows it. Before anybody has moved it, it is only a proposal.</summary>
+	private PictureView RingOf(DevicePicture picture) => _Ring?.Dragged ?? picture.View ?? PictureViews.Start(picture);
+
+	private void ShowRing(DevicePicture picture)
+	{
+		View.Edit(true);
+		View.Select(null);
+		(_IsTilting, _TiltsAlone, _CopiesTilt, _Drag, _Cut) = (false, false, false, null, null);
+		_Ring = new() { Picture = picture.Id };
+	}
+
+	private void EndRing()
+	{
+		if (_Ring is { Picture: var picture })
+		{
+			(_Ring, _FocusNext) = (null, $"pic-view-{picture}");
+		}
+	}
+
+	private void DragRing(DevicePicture picture, PictureView? view)
+	{
+		if (_Ring is { } ring)
+		{
+			ring.Held = view is null ? null : ring.Held ?? HeldAt(picture);
+			ring.Dragged = view;
+		}
+	}
+
+	private void SetView(DevicePicture picture, PictureView view, bool isStep) =>
+		ChangeView(picture, (document, alias) => PictureViews.Set(document, alias, picture.Id, view), isStep ? $"view-keys-{picture.Id}" : null);
+
+	private void RemoveView(DevicePicture picture)
+	{
+		ChangeView(picture, (document, alias) => PictureViews.Remove(document, alias, picture.Id));
+		EndRing();
+	}
+
+	/// <param name="key">For several changes that are one step of undo.</param>
+	private void ChangeView(DevicePicture picture, Func<ProfileDocument, string, ProfileDocument> change, string? key = null)
+	{
+		if (Shown is not { } shown)
+		{
+			return;
+		}
+
+		if (key is null)
+		{
+			Work.EndStep();
+		}
+
+		Work.Edit(document => change(document, shown.Alias), key);
+		if (key is null)
+		{
+			Work.EndStep();
+		}
+	}
 
 	private static string CutZones(DevicePicture picture, CutLine line)
 	{
@@ -661,7 +771,7 @@
 		}
 
 		View.Edit(true);
-		(_IsTilting, _TiltsAlone, _CopiesTilt, _Drag) = (false, false, false, null);
+		(_IsTilting, _TiltsAlone, _CopiesTilt, _Drag, _Ring) = (false, false, false, null, null);
 		_Cut = new() { Picture = picture.Id, File = picture.File, Line = PictureCuts.Straight(place.GetProperty("at").GetDouble(), place.GetProperty("isAcross").GetBoolean()) };
 	}
 
@@ -722,7 +832,7 @@
 
 	private void ToggleEditing()
 	{
-		(_IsTilting, _TiltsAlone, _CopiesTilt, _Cut) = (false, false, false, null);
+		(_IsTilting, _TiltsAlone, _CopiesTilt, _Cut, _Ring) = (false, false, false, null, null);
 		View.Edit(!View.IsEditing);
 	}
 
@@ -944,6 +1054,12 @@
 			_Cut = null;
 		}
 
+		if (_Ring is { } ring && (!View.IsEditing || !CanTake || View.Zone is not null || !_Views.Exists(view => view.Picture.Id == ring.Picture)))
+		{
+			// The handles of a zone would be among those of the ring.
+			_Ring = null;
+		}
+
 		if (View.Zone is not null && Selected is null)
 		{
 			// Undo, or another window, has taken the zone away.
@@ -1110,7 +1226,19 @@
 			return control.Group is { } group ? LinkedZones.Assign(added, alias, picture.Id, id, group) : added;
 		});
 		Work.EndStep();
+		_Placed.Add(zone);
 		View.Edit(true, new(picture.Id, id));
+	}
+
+	private double? TopOf(DevicePicture picture) => picture.View is { } view && _Tops.TryGetValue(picture.File, out var tops) ? PictureViews.TopOf(view, tops) : null;
+
+	private void ChangeShape(ZoneVm of, AxisZoneShape shape)
+	{
+		var isPlaced = _Placed.Exists(placed => placed.Id == of.Zone.Id && Near(placed.X, of.Zone.X) && Near(placed.Y, of.Zone.Y) && Near(placed.Width, of.Zone.Width) && Near(placed.Height, of.Zone.Height));
+		ChangeZone(of, zone => AxisArcs.Shaped(of.Picture, zone, shape, TopOf(of.Picture), isPlaced));
+
+		// It is stored with four digits.
+		static bool Near(double a, double b) => Math.Abs(a - b) < 0.001;
 	}
 
 	/// <summary>As large as in the prototype, and as wide as high on the picture.</summary>
@@ -1425,6 +1553,18 @@
 			isNew = true;
 		}
 
+		foreach (var file in _Views.Where(view => View.IsEditing && view.Picture.View is not null && _Urls.ContainsKey(view.Picture.File) && !_Tops.ContainsKey(view.Picture.File)).Select(static view => view.Picture.File).ToList())
+		{
+			_Tops[file] = [];
+			var tops = await module.InvokeAsync<JsonElement>("topsOf", file);
+			if (_IsDisposed)
+			{
+				return;
+			}
+
+			_Tops[file] = [..tops.EnumerateArray().Select(static top => top.GetDouble())];
+		}
+
 		if (isNew)
 		{
 			StateHasChanged();
@@ -1623,6 +1763,11 @@
 			return drag is { IsNear: true, Before: { } before } && before.Labels.Length == moved.Labels.Length ? before with { Labels = before.Labels.SetItem(own, moved.Labels[own]) } : moved;
 		}
 
+		if (_Ring is { Dragged: not null, Held: { } still } ring && ring.Picture == view.Picture.Id)
+		{
+			return Place(view, still);
+		}
+
 		if (view.Placed is var (part, shown, labels) && part == Part && shown == _Labels)
 		{
 			return labels;
@@ -1699,6 +1844,7 @@
 
 	/// <summary>The zone as it is drawn: where the pointer has dragged it to, until that is in the profile.</summary>
 	private PictureZone Drawn(ZoneVm zone) =>
+		_Ring is { Dragged: { } view } ring && ring.Picture == zone.Picture.Id && zone.Picture.View is { } before ? PictureViews.Relaid(zone.Picture, zone.Zone, before, view) :
 		_Drag is { IsOn: true, Tilted: { } tilted } && _Drag.Picture == zone.Picture.Id && tilted.TryGetValue(zone.Zone.Id, out var part) ? part :
 		_Drag is { IsOn: true, Now: { } now } drag && drag.Picture == zone.Picture.Id && drag.Zone == zone.Zone.Id ? now : zone.Zone;
 
@@ -1843,8 +1989,8 @@
 
 	private void BoxDown(PointerEventArgs args, DevicePicture picture, string boxId)
 	{
-		// A click that misses the zone ends nothing while a tilt is copied.
-		if (!View.IsEditing || args.Button != 0 || _CopiesTilt)
+		// A click that misses the zone ends nothing while a tilt is copied, and one that misses a handle of the ring draws nothing.
+		if (!View.IsEditing || args.Button != 0 || _CopiesTilt || _Ring?.Picture == picture.Id)
 		{
 			return;
 		}
@@ -2254,14 +2400,14 @@
 	{
 		if (HasInput(group, part))
 		{
-			ChangeLinked(zone, (document, alias, picture, id) => LinkedZones.Add(document, alias, picture, id, part.Key));
+			ChangeLinked(zone, (document, alias, picture, id) => LinkedZones.Add(document, alias, picture, id, TopOf(zone.Picture), [part.Key]));
 			return;
 		}
 
 		if (Shown is { } shown)
 		{
 			_Picker.Open(PickerGroups.InputOfPart(Work, shown.Alias, group, part, input =>
-				ChangeLinked(zone, (document, alias, picture, id) => LinkedZones.Add(GroupEdits.Fill(document, alias, group, part.Key, input), alias, picture, id, part.Key))), "zone-assign");
+				ChangeLinked(zone, (document, alias, picture, id) => LinkedZones.Add(GroupEdits.Fill(document, alias, group, part.Key, input), alias, picture, id, TopOf(zone.Picture), [part.Key]))), "zone-assign");
 		}
 	}
 

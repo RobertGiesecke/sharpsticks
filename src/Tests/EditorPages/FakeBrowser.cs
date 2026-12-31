@@ -385,6 +385,13 @@ internal sealed class FakeBrowser : BrowserObject, IJSInProcessRuntime
 						return result.RootElement.Clone();
 					}
 
+				case "topsOf":
+					// The device is in the middle, from a tenth of the width downwards.
+					using (var tops = JsonDocument.Parse($"[{string.Join(',', Enumerable.Range(0, 100).Select(static column => column is >= 40 and < 60 ? "0.1" : "-1"))}]"))
+					{
+						return tops.RootElement.Clone();
+					}
+
 				case "cutAt":
 					using (var place = JsonDocument.Parse("""{ "at": 0.4, "isAcross": false }"""))
 					{

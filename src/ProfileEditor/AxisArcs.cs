@@ -307,7 +307,8 @@ public static class AxisArcs
 	};
 
 	/// <summary>The zone in another shape, about where it is. The stick is tilted around the same foot as it is twisted around, if the picture has an arrow for that below the zone.</summary>
-	public static PictureZone Shaped(DevicePicture picture, PictureZone zone, AxisZoneShape shape)
+	/// <inheritdoc cref="PictureViews.Shaped"/>
+	public static PictureZone Shaped(DevicePicture picture, PictureZone zone, AxisZoneShape shape, double? top = null, bool isPlaced = false)
 	{
 		if (shape is AxisZoneShape.Rectangle or AxisZoneShape.Ellipse)
 		{
@@ -316,7 +317,7 @@ public static class AxisArcs
 
 		// As wide as before, or as the others of the picture.
 		var scale = zone.Arc?.Scale ?? picture.Zones.Select(static other => other.Arc?.Scale ?? 1.0).DefaultIfEmpty(1.0).Max();
-		var arrow = picture.View is null ? Arrow(picture, zone, shape) : PictureViews.Shaped(picture, zone, shape);
+		var arrow = picture.View is null ? Arrow(picture, zone, shape) : PictureViews.Shaped(picture, zone, shape, top, isPlaced);
 		return arrow.Arc is { } arc && arc.Scale != scale ? Boxed(picture, arrow with { Arc = arc with { Scale = scale } }) : arrow;
 	}
 

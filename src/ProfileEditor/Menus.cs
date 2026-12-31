@@ -194,7 +194,7 @@ public static class Menus
 		],
 		["picture"] =
 		[
-			[new("picture-add-zone", "Add zone here…"), new("picture-edit", "Edit zones") { Mark = MenuMark.Check }, new("picture-cut", "Cut in two…")],
+			[new("picture-add-zone", "Add zone here…"), new("picture-edit", "Edit zones") { Mark = MenuMark.Check }, new("picture-view", "View angle…"), new("picture-cut", "Cut in two…")],
 			[new("labels-arrange"), new("labels-shown") { Mark = MenuMark.Radio }],
 		],
 		["label"] =

@@ -402,7 +402,7 @@ public sealed class MenusPageTests
 		const string box = "#pictures .pic-box";
 		int Shown() => page.All("#pictures .pz-label.shown").Count;
 
-		Assert.Equal(["Add zone here…", "Edit zones", "/ Arrange labels", $"✓ {LabelsAll}", LabelsUsed, LabelsPointed], await page.MenuAsync(box));
+		Assert.Equal(["Add zone here…", "Edit zones", "View angle…", "/ Arrange labels", $"✓ {LabelsAll}", LabelsUsed, LabelsPointed], await page.MenuAsync(box));
 		Assert.Equal("false", page.One("#menu [role=menuitemcheckbox]")["aria-checked"]);
 		Assert.Equal(["true", "false", "false"], page.All("#menu [role=menuitemradio]").Select(static entry => entry["aria-checked"]));
 		await page.ChooseInMenuAsync("Edit zones");

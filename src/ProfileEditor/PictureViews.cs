@@ -148,7 +148,9 @@ public static class PictureViews
 
 	/// <summary>The zone as a new arrow by the view.</summary>
 	/// <param name="shape">One of the three arrows.</param>
-	internal static PictureZone Shaped(DevicePicture picture, PictureZone zone, AxisZoneShape shape)
+	/// <param name="top">See <see cref="TopOf"/>.</param>
+	/// <param name="isPlaced">The user didn't choose the place of the zone, so it says nothing about how high the arrow should be.</param>
+	internal static PictureZone Shaped(DevicePicture picture, PictureZone zone, AxisZoneShape shape, double? top = null, bool isPlaced = false)
 	{
 		var (view, way, ratio) = (picture.View!, WayOf(shape), LinkedZones.RatioOf(picture));
 		var (x, y) = (zone.X + zone.Width / 2.0, (zone.Y + zone.Height / 2.0) / ratio);
@@ -158,8 +160,27 @@ public static class PictureViews
 			// What was drawn around the grip is as wide as the arrow should be, and where it should be.
 			? zone is { Arc: null, Tilt: null, Width: >= 0.08 and <= 0.5 } ? (x, y, zone.Width / 2.0) : (view.X, view.Y, Math.Clamp(view.Radius * TwistReach, AxisArcs.LeastRadius, 0.5))
 			: zone.Arc is { } before && !isTwist ? (before.X, before.Y, before.Radius)
-			: (view.X, view.Y, zone.Arc is null && RadiusTo(view, x, y) is { } radius ? radius : Math.Clamp(view.Y * 0.85, 0.15, 0.6));
+			: (view.X, view.Y, (zone.Arc is null && !isPlaced ? RadiusTo(view, x, y) : null)
+				?? (top is { } highest ? RadiusTo(view, view.X, highest) : null) ?? RadiusTo(view, view.X, view.Y * 0.15) ?? Math.Clamp(view.Y * 0.85, 0.15, 0.6));
 		return Laid(picture, zone, view, way, circle, Reach.Default(way), way != AxisWay.Sides);
+	}
+
+	/// <summary>The topmost point of the device above the ring, from the top of the picture and as a share of its width. Null if nobody can tell.</summary>
+	/// <param name="tops">The topmost point of the device in columns of the same width, from left to right. Below 0 for one without any.</param>
+	public static double? TopOf(PictureView view, IReadOnlyList<double> tops)
+	{
+		// The device can be in the picture twice.
+		var reach = Math.Max(view.Radius, 0.05);
+		double? highest = null;
+		for (var column = 0; column < tops.Count; column++)
+		{
+			if (Math.Abs((column + 0.5) / tops.Count - view.X) <= reach && tops[column] >= 0.0 && tops[column] < Math.Min(view.Y, highest ?? view.Y))
+			{
+				highest = tops[column];
+			}
+		}
+
+		return highest;
 	}
 
 	/// <summary>One of the arrows of a stick for which there was a zone as a whole.</summary>
@@ -170,10 +191,12 @@ public static class PictureViews
 	{
 		var (view, way) = (picture.View!, WayOf(shape));
 
-		// The picture can show the device twice, and the ring is only at one of them.
-		var (x, y) = double.Hypot(foot.X - view.X, foot.Y - view.Y) < 0.2 ? (view.X, view.Y) : foot;
+		var (x, y) = FootBy(view, foot);
 		return Laid(picture, zone, view, way, (x, y, way == AxisWay.Twist ? width : RadiusTo(view, x, y - height) ?? height), Reach.Default(way), way != AxisWay.Sides);
 	}
+
+	/// <summary>The picture can show the device twice, and the ring is only at one of them. An arrow of the other one keeps its foot.</summary>
+	private static (double X, double Y) FootBy(PictureView view, (double X, double Y) foot) => double.Hypot(foot.X - view.X, foot.Y - view.Y) < 0.2 ? (view.X, view.Y) : foot;
 
 	/// <summary>How much of the height of an arrow above the foot is seen.</summary>
 	internal static double HeightOf(DevicePicture picture, AxisArc arc) => arc.By is not null && picture.View is { } view ? arc.Radius * Up(view).Length : arc.Radius;
@@ -198,7 +221,8 @@ public static class PictureViews
 		var start = way == AxisWay.Twist ? towards + 180.0 : -90.0;
 		var sign = way == AxisWay.Forward ? Math.Cos(double.DegreesToRadians(towards)) : AxisArcs.At(zone, start).AlongX;
 		var top = AxisArcs.At(zone, AxisArcs.Middle(arc));
-		return Laid(picture, zone, view, way, way == AxisWay.Twist ? (arc.X, arc.Y, arc.Radius) : (view.X, view.Y, RadiusTo(view, top.X, top.Y) ?? arc.Radius),
+		var (x, y) = FootBy(view, (arc.X, arc.Y));
+		return Laid(picture, zone, view, way, way == AxisWay.Twist ? (arc.X, arc.Y, arc.Radius) : (x, y, RadiusTo(view with { X = x, Y = y }, top.X, top.Y) ?? arc.Radius),
 			Reach.Of(arc, start, sign < 0.0 ? -1.0 : 1.0), arc.Behind);
 	}
 
