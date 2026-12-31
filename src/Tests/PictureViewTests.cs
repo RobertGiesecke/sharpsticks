@@ -14,7 +14,7 @@ public sealed class PictureViewTests
 	private static readonly DevicePicture _Picture = new() { Id = "p1", File = $"{1:x64}.webp", Width = 800, Height = 600, View = _View };
 
 	private static PictureZone Arrow(AxisZoneShape shape, DevicePicture? picture = null) =>
-		AxisArcs.Shaped(picture ?? _Picture, new() { Id = $"{shape}", Axis = Axis.Z, X = 0.4, Y = 0.25, Width = 0.2, Height = 0.05 }, shape);
+		AxisArcs.Shaped(picture ?? _Picture, new() { Id = $"{shape}", Axis = shape switch { AxisZoneShape.Sides => Axis.X, AxisZoneShape.Forward => Axis.Y, _ => Axis.Z }, X = 0.4, Y = 0.25, Width = 0.2, Height = 0.05 }, shape);
 
 	private static ProfileDocument Document(DevicePicture picture) => EditorProfiles.Flight with { Devices = EditorProfiles.Flight.Devices!.SetItem("left", DevicePictures.With(EditorProfiles.Flight.Devices!["left"], [picture])) };
 	private static DevicePicture PictureOf(ProfileDocument document) => DevicePictures.Of(document.Devices!["left"])[0];
@@ -73,10 +73,10 @@ public sealed class PictureViewTests
 
 		// All of them by the view, and without one again: nothing jumps.
 		var laid = PictureOf(PictureViews.LayAll(Document(picture), "left", "p1", _View));
-		Assert.Equal(0, PictureViews.Others(laid));
+		Assert.Equal(0, PictureViews.Others(null, laid));
 		AssertSame(own, laid.Zones[2]);
 		var without = PictureOf(PictureViews.Remove(Document(laid), "left", "p1"));
-		Assert.Equal((null, 3), (without.View, PictureViews.Others(without)));
+		Assert.Equal((null, 3), (without.View, PictureViews.Others(null, without)));
 		Assert.All(without.Zones.Zip(laid.Zones), static pair => AssertSame(pair.First, pair.Second));
 	}
 
@@ -117,6 +117,56 @@ public sealed class PictureViewTests
 		Assert.All(laid.Zones, static zone => Assert.InRange(AxisArcs.At(zone, AxisArcs.Middle(zone.Arc!)).Y, 0.23, 0.27));
 	}
 
+	/// <summary>Tilted by hand until it looked right: the foot is beside the base, and the tilt looks like that of another axis.</summary>
+	private static PictureZone ByHand(Axis axis, double from, double to) => new()
+	{
+		Id = $"{axis}", Axis = axis, X = 0.1, Y = 0.1, Width = 0.2, Height = 0.2, Tilt = new() { Lean = 68.0, Towards = 162.0 },
+		Arc = new() { X = 0.4, Y = 0.7, Radius = 0.4, From = from, To = to, Behind = true, Gap = new() { From = from + (to - from) * 0.25, To = to - (to - from) * 0.25 } },
+	};
+
+	[Theory]
+	[InlineData(Axis.X, AxisWay.Sides, false)]
+	[InlineData(Axis.X, AxisWay.Sides, true)]
+	[InlineData(Axis.Y, AxisWay.Forward, false)]
+	[InlineData(Axis.Y, AxisWay.Forward, true)]
+	public void AnArrowTiltedByHand_IsLaidAsItsAxisMoves_AndKeepsWhatOneSees(Axis axis, AxisWay way, bool isTurned)
+	{
+		var hand = isTurned ? ByHand(axis, -40.0, -100.0) : ByHand(axis, -100.0, -40.0);
+		var laid = PictureOf(PictureViews.LayAll(Document(_Picture with { Zones = [hand] }), "left", "p1", _View)).Zones[0];
+		Assert.Equal((way, _View.X, _View.Y), (laid.Arc!.By!.Value, laid.Arc.X, laid.Arc.Y));
+
+		// Its middle is straight above the ring, as high as before.
+		var (before, middle) = (AxisArcs.At(hand, AxisArcs.Middle(hand.Arc!)), AxisArcs.At(laid, AxisArcs.Middle(laid.Arc)));
+		Assert.Equal(_View.X, middle.X, 0.01);
+		Assert.Equal(before.Y, middle.Y, 0.005);
+
+		// As long, with half of it open, and the plus on the side where it was.
+		Assert.Equal(60.0 * Math.Min(1.6, 0.4 / laid.Arc.Radius), Math.Abs(laid.Arc.To - laid.Arc.From), 0.1);
+		Assert.Equal(0.5, (laid.Arc.Gap!.To - laid.Arc.Gap.From) / (laid.Arc.To - laid.Arc.From), 0.001);
+		var (was, now) = (ToPlus(hand), ToPlus(laid));
+		Assert.True(was.X * now.X + was.Y * now.Y > 0.0);
+
+		static (double X, double Y) ToPlus(PictureZone zone) => (AxisArcs.At(zone, zone.Arc!.From), AxisArcs.At(zone, zone.Arc.To)) is var (from, to) ? (to.X - from.X, to.Y - from.Y) : default;
+	}
+
+	[Fact]
+	public void OnlyTheAxesOfTheStickItself_AreLaid_AndTheUserCanDoItWithAnyOther()
+	{
+		static DeviceGroupDto Stick(params (string Key, Axis Axis)[] parts) => new() { Kind = DeviceGroupKind.Thumbstick, Parts = parts.ToImmutableSortedDictionary(static part => part.Key, static part => new GroupPartDto { Axis = part.Axis }) };
+		var device = EditorProfiles.Flight.Devices!["left"] with
+		{
+			Groups = ImmutableSortedDictionary<string, DeviceGroupDto>.Empty.Add("main", Stick(("x", Axis.X), ("y", Axis.Y), ("twist", Axis.Rz))).Add("small", Stick(("x", Axis.Rx), ("y", Axis.Ry))),
+		};
+		Assert.Equal([AxisWay.Sides, AxisWay.Forward, AxisWay.Twist, null, null, null, null],
+			((Axis[])[Axis.X, Axis.Y, Axis.Rz, Axis.Rx, Axis.Ry, Axis.Slider1, Axis.Z]).Select(axis => PictureViews.WayOfAxis(device, ByHand(axis, -100.0, -40.0))));
+
+		var lever = ByHand(Axis.Slider1, -100.0, -40.0);
+		var picture = _Picture with { Zones = [lever, Arrow(AxisZoneShape.Sides)] };
+		Assert.Equal(0, PictureViews.Others(device, picture));
+		Assert.Equal(lever, PictureOf(PictureViews.LayAll(Document(picture), "left", "p1", _View)).Zones[0]);
+		Assert.Equal(AxisWay.Forward, PictureViews.LaidBy(device, picture, lever).Arc!.By);
+	}
+
 	[Fact]
 	public void TiltingTheArrowItself_TakesItOffTheView()
 	{
@@ -149,12 +199,24 @@ public sealed class PictureViewTests
 	}
 
 	[Fact]
+	public void TheRing_BeginsOnTheBase_WhateverTheFeetOfTheOtherArrowsAre()
+	{
+		var picture = _Picture with { View = null, Zones = [ByHand(Axis.X, -100.0, -40.0), ByHand(Axis.Slider1, -100.0, -40.0)] };
+		var start = PictureViews.Start(null, picture, new(0.45, 0.7, 0.08));
+		Assert.Equal((0.45, 0.7, 0.08), (start.X, start.Y, start.Radius));
+
+		// Nobody can tell where the base is.
+		start = PictureViews.Start(null, picture);
+		Assert.Equal((0.5, 0.66, 0.1), (start.X, Math.Round(start.Y, 3), start.Radius));
+	}
+
+	[Fact]
 	public void TheRing_BeginsAtTheFootOfAnArrow_ThatThenLiesByItAsBefore()
 	{
 		var plain = _Picture with { View = null };
 		var twist = Arrow(AxisZoneShape.Twist, plain);
 		var picture = plain with { Zones = [twist] };
-		var start = PictureViews.Start(picture);
+		var start = PictureViews.Start(null, picture, new(0.2, 0.7, 0.08));
 		Assert.Equal((twist.Arc!.X, twist.Arc.Y, Math.Round(twist.Tilt!.Lean, 1)), (start.X, start.Y, start.Lean));
 		var laid = PictureOf(PictureViews.LayAll(Document(picture), "left", "p1", start)).Zones[0];
 		Assert.Equal(AxisWay.Twist, laid.Arc!.By);

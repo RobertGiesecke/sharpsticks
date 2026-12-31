@@ -252,14 +252,16 @@ export async function cutAt(name) {
 }
 
 /**
- * Where the device begins in each of 100 columns of a picture, from its top and as a share of its width. -1 for a column
- * without any of it. Nothing at all for a photo in which nobody can tell.
+ * Where the device is in a picture, in shares of its width.
+ * tops: where it begins in each of 100 columns, from the top. -1 for a column without any of it.
+ * base: the middle of its lowest part, and half the width of that.
+ * Both are empty for a photo in which nobody can tell.
  */
-export async function topsOf(name) {
+export async function placesOf(name) {
     const { image } = await pixels(name, 300) ?? {};
     const { isDevice } = image ? deviceIn(image) : {};
     if (!isDevice) {
-        return [];
+        return { tops: [], base: null };
     }
 
     const { width, height } = image;
@@ -275,7 +277,50 @@ export async function topsOf(name) {
         }
     }
 
-    return tops;
+    return { tops, base: baseOf(isDevice, width, height) };
+}
+
+function baseOf(isDevice, width, height) {
+    // A few pixels in a row are only a speck.
+    const isRow = (y) => {
+        let count = 0;
+        for (let x = 0; x < width; x++) {
+            count += isDevice(y * width + x) ? 1 : 0;
+        }
+
+        return count >= width * 0.02;
+    };
+    let [top, bottom] = [0, height - 1];
+    while (bottom >= 0 && !isRow(bottom)) {
+        bottom--;
+    }
+
+    while (top < bottom && !isRow(top)) {
+        top++;
+    }
+
+    if (bottom < 0) {
+        return null;
+    }
+
+    // The picture can show the device twice, so it is the widest piece, and not all of them.
+    const rows = Math.max(1, Math.round((bottom - top + 1) * 0.03));
+    let [from, widest] = [-1, [0, 0]];
+    for (let x = 0; x <= width; x++) {
+        let isThere = false;
+        for (let y = bottom - rows + 1; x < width && y <= bottom; y++) {
+            isThere ||= isDevice(y * width + x);
+        }
+
+        if (isThere && from < 0) {
+            from = x;
+        } else if (!isThere && from >= 0) {
+            widest = x - from > widest[1] - widest[0] ? [from, x] : widest;
+            from = -1;
+        }
+    }
+
+    return { x: (widest[0] + widest[1]) / 2 / width, y: (bottom + 1 - rows / 2) / width, radius: (widest[1] - widest[0]) / 2 / width };
 }
 
 /**

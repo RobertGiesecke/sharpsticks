@@ -18,6 +18,9 @@ public enum ViewPart
 	Away,
 }
 
+/// <summary>The lowest part of the device in a picture: its middle, and half its width. In shares of the picture's width.</summary>
+public readonly record struct DeviceBase(double X, double Y, double Radius);
+
 /// <summary>
 /// How the device stands in a picture (<see cref="PictureView"/>), and the arrows that lie by it. All of them follow when it changes, so nobody has to tilt each one.
 /// </summary>
@@ -196,34 +199,67 @@ public static class PictureViews
 	}
 
 	/// <summary>The picture can show the device twice, and the ring is only at one of them. An arrow of the other one keeps its foot.</summary>
-	private static (double X, double Y) FootBy(PictureView view, (double X, double Y) foot) => double.Hypot(foot.X - view.X, foot.Y - view.Y) < 0.2 ? (view.X, view.Y) : foot;
+	private static (double X, double Y) FootBy(PictureView view, (double X, double Y) foot) => double.Hypot(foot.X - view.X, foot.Y - view.Y) <= 0.25 ? (view.X, view.Y) : foot;
+
+	/// <summary>How an axis of the stick itself is moved, whatever its arrow looks like. Null for all others, as they have nothing to do with the base: a lever, or a small stick on the grip.</summary>
+	public static AxisWay? WayOfAxis(DeviceDto? device, PictureZone zone)
+	{
+		if (zone.Axis is not { } axis)
+		{
+			return null;
+		}
+
+		foreach (var group in device?.Groups?.Values ?? [])
+		{
+			if (group is { Kind: DeviceGroupKind.Thumbstick, Parts: { } parts } && parts.FirstOrDefault(part => part.Value.Axis == axis) is { Key: { } key })
+			{
+				return !parts.Values.Any(static part => part.Axis is Axis.X or Axis.Y) ? null : key switch { "x" => AxisWay.Sides, "y" => AxisWay.Forward, "twist" => AxisWay.Twist, _ => null };
+			}
+		}
+
+		// On some devices these two are a lever.
+		return axis switch { Axis.X => AxisWay.Sides, Axis.Y => AxisWay.Forward, Axis.Z or Axis.Rz when AxisArcs.ShapeOf(zone) == AxisZoneShape.Twist => AxisWay.Twist, _ => null };
+	}
 
 	/// <summary>How much of the height of an arrow above the foot is seen.</summary>
 	internal static double HeightOf(DevicePicture picture, AxisArc arc) => arc.By is not null && picture.View is { } view ? arc.Radius * Up(view).Length : arc.Radius;
 
-	/// <summary>Lets an arrow lie by the view. It stays about where it is, with its size, its ends and its gap.</summary>
-	public static PictureZone LaidBy(DevicePicture picture, PictureZone zone)
+	/// <summary>Lets the arrow that the user has chosen lie by the view, whatever it is for.</summary>
+	public static PictureZone LaidBy(DeviceDto? device, DevicePicture picture, PictureZone zone) =>
+		LaidBy(picture, zone, MatchIn(picture.View, zone) ?? WayOfAxis(device, zone) ?? WayOf(AxisArcs.ShapeOf(zone)));
+
+	private static PictureZone LaidBy(DevicePicture picture, PictureZone zone, AxisWay way)
 	{
 		if (picture.View is not { } view || zone.Arc is not { By: null } arc)
 		{
 			return zone;
 		}
 
-		if (MatchIn(view, zone) is { } same)
+		if (MatchIn(view, zone) == way)
 		{
-			var lying = Lies(view, same);
-			return Laid(picture, zone, view, same, (arc.X, arc.Y, arc.Radius), Reach.Of(arc, lying.Start, lying.Sign), arc.Behind);
+			var lying = Lies(view, way);
+			return Laid(picture, zone, view, way, (arc.X, arc.Y, arc.Radius), Reach.Of(arc, lying.Start, lying.Sign), arc.Behind);
 		}
 
-		// Where the axis is in the middle on an arrow that was tilted by hand, and which way is right, or away from the player.
-		var way = WayOf(AxisArcs.ShapeOf(zone));
-		var towards = zone.Tilt?.Towards ?? 0.0;
-		var start = way == AxisWay.Twist ? towards + 180.0 : -90.0;
-		var sign = way == AxisWay.Forward ? Math.Cos(double.DegreesToRadians(towards)) : AxisArcs.At(zone, start).AlongX;
-		var top = AxisArcs.At(zone, AxisArcs.Middle(arc));
-		var (x, y) = FootBy(view, (arc.X, arc.Y));
-		return Laid(picture, zone, view, way, way == AxisWay.Twist ? (arc.X, arc.Y, arc.Radius) : (x, y, RadiusTo(view with { X = x, Y = y }, top.X, top.Y) ?? arc.Radius),
-			Reach.Of(arc, start, sign < 0.0 ? -1.0 : 1.0), arc.Behind);
+		// The angles and the foot of an arrow that was tilted by hand say little. What is kept is what one sees: how high its middle is, how long it is, and on which side it has its plus.
+		var isTwist = way == AxisWay.Twist;
+		var (x, y) = isTwist ? (arc.X, arc.Y) : FootBy(view, (arc.X, arc.Y));
+		var (up, middle, plus) = (Up(view), AxisArcs.At(zone, AxisArcs.Middle(arc)), ToPlus(zone));
+		var radius = isTwist || up.Length <= 0.3 ? arc.Radius
+			: Math.Clamp(((middle.X - x) * up.X + (middle.Y - y) * up.Y) / (up.Length * up.Length), 0.08, AxisArcs.MostRadius);
+		var before = Math.Abs(arc.To - arc.From);
+		var half = Math.Min(isTwist ? 330.0 : 150.0, before * Math.Min(1.6, arc.Radius / radius)) / 2.0;
+		var gap = arc.Gap is { } between ? Math.Abs(between.To - between.From) / before * half : 0.0;
+		var laid = With(1.0);
+		return ToPlus(laid) is var now && now.X * plus.X + now.Y * plus.Y >= 0.0 ? laid : With(-1.0);
+
+		PictureZone With(double sign) => Laid(picture, zone, view, way, (x, y, radius), new(-sign * half, sign * half, arc.Gap is null ? null : (-sign * gap, sign * gap)), arc.Behind);
+
+		static (double X, double Y) ToPlus(PictureZone zone)
+		{
+			var (from, to) = (AxisArcs.At(zone, zone.Arc!.From), AxisArcs.At(zone, zone.Arc.To));
+			return (to.X - from.X, to.Y - from.Y);
+		}
 	}
 
 	/// <summary>The zone after the view of its picture has changed. Only an arrow that lies by it is another one then.</summary>
@@ -239,8 +275,8 @@ public static class PictureViews
 		return Laid(picture, zone, view, way, (arc.X + view.X - before.X, arc.Y + view.Y - before.Y, arc.Radius), Reach.Of(arc, lying.Start, lying.Sign), arc.Behind);
 	}
 
-	/// <summary>How many arrows of a picture don't lie by its view.</summary>
-	public static int Others(DevicePicture picture) => picture.Zones.Count(static zone => zone.Arc is { By: null });
+	/// <summary>How many arrows of the stick itself don't lie by the view of a picture.</summary>
+	public static int Others(DeviceDto? device, DevicePicture picture) => picture.Zones.Count(zone => zone.Arc is { By: null } && WayOfAxis(device, zone) is not null);
 
 	// ---- Changes -------------------------------------------------------------------------------
 
@@ -250,10 +286,14 @@ public static class PictureViews
 			View = tidy, Zones = picture.View is { } before ? [..picture.Zones.Select(zone => Relaid(picture, zone, before, tidy))] : picture.Zones,
 		});
 
-	/// <summary>Lets all arrows of a picture lie by its view.</summary>
+	/// <summary>Lets all arrows of the stick itself lie by the view of a picture.</summary>
 	/// <param name="view">As the ring shows it. It may be only a proposal so far.</param>
-	public static ProfileDocument LayAll(ProfileDocument document, string alias, string pictureId, PictureView view) =>
-		PictureEdits.ChangePicture(Set(document, alias, pictureId, view), alias, pictureId, picture => Others(picture) == 0 ? picture : picture with { Zones = [..picture.Zones.Select(zone => LaidBy(picture, zone))] });
+	public static ProfileDocument LayAll(ProfileDocument document, string alias, string pictureId, PictureView view)
+	{
+		var device = document.Devices?.GetValueOrDefault(alias);
+		return PictureEdits.ChangePicture(Set(document, alias, pictureId, view), alias, pictureId, picture => Others(device, picture) == 0 ? picture
+			: picture with { Zones = [..picture.Zones.Select(zone => WayOfAxis(device, zone) is { } way ? LaidBy(picture, zone, way) : zone)] });
+	}
 
 	/// <summary>Takes the view away. The arrows stay as they are, each with its own tilt.</summary>
 	public static ProfileDocument Remove(ProfileDocument document, string alias, string pictureId) => PictureEdits.ChangePicture(document, alias, pictureId, picture =>
@@ -266,11 +306,15 @@ public static class PictureViews
 
 	// ---- The ring ------------------------------------------------------------------------------
 
-	/// <summary>Where the ring is before anybody has moved it: at the foot of an arrow, or at the bottom, seen from slightly above.</summary>
-	public static PictureView Start(DevicePicture picture)
+	/// <summary>
+	/// Where the ring is before anybody has moved it, seen from slightly above: around the foot that the stick is twisted around, or on the base of the device.
+	/// The feet of the other arrows say nothing about that.
+	/// </summary>
+	/// <param name="foot">Null if nobody can tell where it is.</param>
+	public static PictureView Start(DeviceDto? device, DevicePicture picture, DeviceBase? foot = null)
 	{
-		var plain = new PictureView { X = 0.5, Y = 1.0 / LinkedZones.RatioOf(picture) * 0.88, Radius = 0.1, Lean = 70.0, Towards = -90.0, Turn = -90.0 };
-		if (picture.Zones.FirstOrDefault(static zone => zone.Arc is not null && AxisArcs.ShapeOf(zone) == AxisZoneShape.Twist) is { Arc: { } twist, Tilt: { } tilt })
+		var height = 1.0 / LinkedZones.RatioOf(picture);
+		if (picture.Zones.FirstOrDefault(zone => zone is { Arc: { X: >= 0.0 and <= 1.0, Y: >= 0.0 } arc, Tilt: not null } && arc.Y <= height && WayOfAxis(device, zone) == AxisWay.Twist) is { Arc: { } twist, Tilt: { } tilt })
 		{
 			// Seen from below, the pin of the arrow points to the ground.
 			var isBelow = Math.Sin(double.DegreesToRadians(tilt.Towards)) > 0.0;
@@ -278,7 +322,8 @@ public static class PictureViews
 			return Tidy(new() { X = twist.X, Y = twist.Y, Radius = twist.Radius / TwistReach, Lean = lean, Towards = towards, Turn = towards });
 		}
 
-		return picture.Zones.FirstOrDefault(static zone => zone.Arc is not null)?.Arc is { } arc ? plain with { X = arc.X, Y = arc.Y } : plain;
+		var (x, y, radius) = foot is { } found ? (found.X, found.Y, Math.Clamp(found.Radius, 0.03, 0.4)) : (0.5, height * 0.88, 0.1);
+		return new() { X = x, Y = y, Radius = radius, Lean = 70.0, Towards = -90.0, Turn = -90.0 };
 	}
 
 	/// <summary>A point of the ring, in shares of the picture's width.</summary>

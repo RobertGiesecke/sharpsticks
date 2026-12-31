@@ -143,7 +143,7 @@
 						@if (linked.Picture.View is not null)
 						{
 							<button class="b @(arc.By is null ? null : "on")" id="zone-arc-view" aria-pressed="@(arc.By is null ? "false" : "true")" data-action="@(arc.By is null ? "Lay the arrow by the view of the picture" : "Give the arrow a tilt of its own")"
-							        title="The arrow lies as the ring of the picture says, and follows it. Off: it has a tilt of its own." @onclick="() => ChangeZone(linked, zone => arc.By is null ? PictureViews.LaidBy(linked.Picture, zone) : zone with { Arc = arc with { By = null } })">Lies by the view</button>
+							        title="The arrow lies as the ring of the picture says, and follows it. Off: it has a tilt of its own." @onclick="() => ChangeZone(linked, zone => arc.By is null ? PictureViews.LaidBy(ShownDevice, linked.Picture, zone) : zone with { Arc = arc with { By = null } })">Lies by the view</button>
 						}
 						@if (arc.Gap is null)
 						{
@@ -319,9 +319,9 @@
 							else if (_Ring?.Picture == picture.Id)
 							{
 								<button class="b on" id="@($"pic-view-{picture.Id}")" aria-pressed="true" data-action="Hide the ring for the view" title="Hide the ring. The view stays. (Escape)" @onclick="EndRing">View</button>
-								@if (PictureViews.Others(picture) is > 0 and var others)
+								@if (PictureViews.Others(ShownDevice, picture) is > 0 and var others)
 								{
-									<button class="b" id="view-lay" data-action="Lay the arrows by the view" title="Those that have a tilt of their own. Each keeps its size and its ends, and follows the ring from then on." @onclick="() => ChangeView(picture, (document, alias) => PictureViews.LayAll(document, alias, picture.Id, RingOf(picture)))">@(others == 1 ? "Lay the arrow by the view" : $"Lay {others} arrows by the view")</button>
+									<button class="b" id="view-lay" data-action="Lay the arrows by the view" title="Those of the stick itself that have a tilt of their own. Each keeps its height and its length, and follows the ring from then on." @onclick="() => ChangeView(picture, (document, alias) => PictureViews.LayAll(document, alias, picture.Id, RingOf(picture)))">@(others == 1 ? "Lay the arrow by the view" : $"Lay {others} arrows by the view")</button>
 								}
 								@if (picture.View is not null)
 								{
@@ -631,8 +631,8 @@
 	/// <summary>Whether a picture is transparent around the device. It is only looked at where that matters.</summary>
 	private readonly Dictionary<string, bool> _IsClear = [];
 
-	/// <summary>Where the device begins in the columns of a picture, see <see cref="PictureViews.TopOf"/>. Only for pictures with a view: new arrows begin there.</summary>
-	private readonly Dictionary<string, double[]> _Tops = [];
+	/// <summary>Where the device is in a picture: new arrows begin at its top (<see cref="PictureViews.TopOf"/>), and the ring at its base.</summary>
+	private readonly Dictionary<string, (double[] Tops, DeviceBase? Base)> _Places = [];
 
 	/// <summary>Zones that a click has put somewhere, as they were then.</summary>
 	private readonly List<PictureZone> _Placed = [];
@@ -684,13 +684,13 @@
 	private RingVm? _Ring;
 
 	private string Hint => _Cut is not null ? "Drag the line between the two parts, or an end of it to slant it."
-		: _Ring is { } ring ? _Views.Exists(view => view.Picture.Id == ring.Picture && PictureViews.Others(view.Picture) > 0)
+		: _Ring is { } ring ? _Views.Exists(view => view.Picture.Id == ring.Picture && PictureViews.Others(ShownDevice, view.Picture) > 0)
 			? "Lay the ring on the round base of the device, then lay the arrows by it."
 			: "Lay the ring on the round base of the device, and drag the red mark to the side that points away from you."
 		: "Drag on a picture to draw a zone, or click one to change it.";
 
 	/// <summary>The view as the ring shows it. Before anybody has moved it, it is only a proposal.</summary>
-	private PictureView RingOf(DevicePicture picture) => _Ring?.Dragged ?? picture.View ?? PictureViews.Start(picture);
+	private PictureView RingOf(DevicePicture picture) => _Ring?.Dragged ?? picture.View ?? PictureViews.Start(ShownDevice, picture, _Places.GetValueOrDefault(picture.File).Base);
 
 	private void ShowRing(DevicePicture picture)
 	{
@@ -1230,7 +1230,7 @@
 		View.Edit(true, new(picture.Id, id));
 	}
 
-	private double? TopOf(DevicePicture picture) => picture.View is { } view && _Tops.TryGetValue(picture.File, out var tops) ? PictureViews.TopOf(view, tops) : null;
+	private double? TopOf(DevicePicture picture) => picture.View is { } view && _Places.TryGetValue(picture.File, out var places) ? PictureViews.TopOf(view, places.Tops) : null;
 
 	private void ChangeShape(ZoneVm of, AxisZoneShape shape)
 	{
@@ -1553,16 +1553,18 @@
 			isNew = true;
 		}
 
-		foreach (var file in _Views.Where(view => View.IsEditing && view.Picture.View is not null && _Urls.ContainsKey(view.Picture.File) && !_Tops.ContainsKey(view.Picture.File)).Select(static view => view.Picture.File).ToList())
+		foreach (var file in _Views.Where(view => View.IsEditing && _Urls.ContainsKey(view.Picture.File) && !_Places.ContainsKey(view.Picture.File)).Select(static view => view.Picture.File).ToList())
 		{
-			_Tops[file] = [];
-			var tops = await module.InvokeAsync<JsonElement>("topsOf", file);
+			_Places[file] = ([], null);
+			var places = await module.InvokeAsync<JsonElement>("placesOf", file);
 			if (_IsDisposed)
 			{
 				return;
 			}
 
-			_Tops[file] = [..tops.EnumerateArray().Select(static top => top.GetDouble())];
+			_Places[file] = ([..places.GetProperty("tops").EnumerateArray().Select(static top => top.GetDouble())],
+				places.GetProperty("base") is { ValueKind: JsonValueKind.Object } foot ? new(foot.GetProperty("x").GetDouble(), foot.GetProperty("y").GetDouble(), foot.GetProperty("radius").GetDouble()) : null);
+			isNew |= _Ring is not null;
 		}
 
 		if (isNew)

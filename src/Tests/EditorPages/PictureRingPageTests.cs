@@ -10,14 +10,14 @@ public sealed class PictureRingPageTests
 {
 	private static byte[] WebP(byte last) => [.."RIFF"u8, 0, 0, 0, 0, .."WEBPVP8 "u8, 0, 0, 0, last];
 
-	private static async Task<EditorPage> OpenAsync()
+	private static async Task<EditorPage> OpenAsync(bool hasTwist = true)
 	{
 		var plain = new DevicePicture { Id = "p1", File = $"{Convert.ToHexStringLower(SHA256.HashData(WebP(1)))}.webp", Name = "Front", Width = 800, Height = 600 };
 		var picture = plain with
 		{
 			Zones =
 			[
-				AxisArcs.Shaped(plain, new() { Id = "z1", Axis = Axis.Z, X = 0.4, Y = 0.7, Width = 0.2, Height = 0.08 }, AxisZoneShape.Twist),
+				AxisArcs.Shaped(plain, new() { Id = "z1", Axis = hasTwist ? Axis.Z : Axis.Slider1, X = 0.4, Y = 0.7, Width = 0.2, Height = 0.08 }, AxisZoneShape.Twist),
 				new() { Id = "z2", Button = 1, X = 0.45, Y = 0.1, Width = 0.06, Height = 0.06 },
 			],
 		};
@@ -94,6 +94,15 @@ public sealed class PictureRingPageTests
 		await page.UntilAsync(() => Edited(page).View is null);
 		Assert.Equal(before with { Arc = before.Arc! with { By = null } }, Edited(page).Zones[0]);
 		Assert.False(page.Has("#pic-ring-p1-place"));
+	}
+
+	[Fact]
+	public async Task WithoutATwist_TheRingBeginsOnTheBaseOfTheDevice_AndALeverIsNotLaid()
+	{
+		await using var page = await OpenAsync(hasTwist: false);
+		await page.UntilAsync(() => page.One("#pic-ring-p1-place")["aria-valuetext"]!.StartsWith("45%", StringComparison.Ordinal));
+		Assert.False(page.Has("#view-lay"));
+		Assert.Contains("red mark", page.One("#zone-hint").Text, StringComparison.Ordinal);
 	}
 
 	[Fact]
