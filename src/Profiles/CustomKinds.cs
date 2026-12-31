@@ -56,6 +56,9 @@ public record CustomKind
 
 	/// <summary>What the property with <see cref="OfferedEntriesAttribute"/> has. Asked together with <see cref="Previews"/>.</summary>
 	public Func<IEnumerable<CustomEntrySource>>? Entries { get; init; }
+
+	/// <summary>Reads the property with <see cref="TestValueAttribute"/>. Asked together with <see cref="Previews"/>.</summary>
+	public Func<object>? TestValue { get; init; }
 }
 
 /// <summary>
@@ -161,7 +164,11 @@ public sealed class CustomKinds : IReadOnlyCollection<CustomKind>, ICustomTypes
 		{
 			// What failed when the list was made is asked again, so that somebody hears of it.
 			var kind = CustomChoices.Fill(known, exception => failed(known, exception));
-			CustomEntries.Describe(kind, PreviewKeys.Describe(kind, exception => failed(kind, exception)), exception => failed(kind, exception)).Write(writer);
+			var schema = PreviewKeys.Describe(kind, Failed);
+			schema = CustomEntries.Describe(kind, schema, Failed);
+			CustomEntries.DescribeTest(kind, schema, Failed).Write(writer);
+
+			void Failed(Exception exception) => failed(kind, exception);
 		}
 
 		writer.WriteEndArray();

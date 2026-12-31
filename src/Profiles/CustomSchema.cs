@@ -189,6 +189,12 @@ public sealed record CustomSchema
 	/// </summary>
 	public ImmutableArray<CustomEntry> Entries { get; init; } = [];
 
+	/// <summary>
+	/// What "Hold to test" shows while there is no rule, as JSON. From <see cref="TestValueAttribute"/>, and worked out together with
+	/// <see cref="Entries"/>.
+	/// </summary>
+	public string? TestJson { get; init; }
+
 	public CustomSettingSchema? Find(string name)
 	{
 		foreach (var property in Properties.OrEmpty())
@@ -243,6 +249,12 @@ public sealed record CustomSchema
 			Shown.Write(writer);
 		}
 
+		if (TestJson is not null)
+		{
+			writer.WritePropertyName("test");
+			writer.WriteRawValue(TestJson);
+		}
+
 		writer.WriteStartArray("properties");
 		foreach (var property in Properties.OrEmpty())
 		{
@@ -275,6 +287,7 @@ public sealed record CustomSchema
 				Grid = CustomGridSchema.Read(json),
 				Entries = json.TryGetProperty("entries", out var entries) ? [..entries.EnumerateArray().Select(CustomEntry.Read)] : [],
 				Shown = json.TryGetProperty("shown", out var shown) ? CustomSettingSchema.Read(shown) : null,
+				TestJson = json.TryGetProperty("test", out var test) ? test.GetRawText() : null,
 				Properties = [..json.GetProperty("properties").EnumerateArray().Select(CustomSettingSchema.Read)],
 			};
 		}

@@ -119,6 +119,7 @@ internal sealed class CustomTypeParser
 		CheckPreview(settings);
 		var grid = category is null ? null : Grid(settings);
 		var entries = category is null ? null : Entries(settings);
+		var testValue = category is null ? null : TestValue();
 		return new()
 		{
 			TypeName = Text(_Type),
@@ -136,6 +137,7 @@ internal sealed class CustomTypeParser
 			Preview = _Preview,
 			Grid = grid,
 			EntriesProperty = entries,
+			TestValue = testValue,
 			Problems = new([.._Problems]),
 			IsUsable = category is not null && _Problems.All(static problem => problem.Id == CustomTypeDiagnostics.LooksLikeDevice.Id || problem.Id == CustomTypeDiagnostics.AdvancedRequired.Id),
 		};
@@ -486,6 +488,31 @@ internal sealed class CustomTypeParser
 		}
 
 		return found;
+	}
+
+	/// <summary>The property with [TestValue], of the output or of the value it shows.</summary>
+	private string? TestValue()
+	{
+		IPropertySymbol? found = null;
+		var ofValue = _ShownType is INamedTypeSymbol { TypeKind: TypeKind.Struct } value ? value.GetMembers() : [];
+		foreach (var property in BaseTypes(_Type).SelectMany(static part => part.GetMembers()).Concat(ofValue).OfType<IPropertySymbol>().Where(static property => HasAttribute(property, "TestValueAttribute")))
+		{
+			var problem = _ShownType is null ? "only an output with values, so one that derives from OutputTarget<T>, has something to show"
+				: !property.IsStatic ? "it has to be static, because there is no value yet when it is read"
+				: property.GetMethod is null || !IsAccessible(property) || !IsVisible(property) ? "the generated code can't read it"
+				: !SymbolEqualityComparer.Default.Equals(property.Type, _ShownType) ? $"'{_Type.Name}' shows a '{_ShownType.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat)}', so it has to be one too"
+				: found is not null ? $"'{found.Name}' is the test value already"
+				: null;
+			if (problem is not null)
+			{
+				Add(CustomTypeDiagnostics.InvalidTestValue, property, property.Name, problem);
+				continue;
+			}
+
+			found = property;
+		}
+
+		return found is null ? null : $"{Text(found.ContainingType)}.@{found.Name}";
 	}
 
 	private bool IsListOfEntries(ITypeSymbol type) => type.AllInterfaces.Concat(type is INamedTypeSymbol own ? [own] : []).Any(part =>

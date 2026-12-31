@@ -344,6 +344,11 @@ public sealed class CustomTypesGenerator : IIncrementalGenerator
 			code.AppendLine($"\t\t\tEntries = static () => {Profiles}CustomEntries.From<{type.TypeName}>({type.TypeName}.@{entries}),");
 		}
 
+		if (type.TestValue is { } testValue)
+		{
+			code.AppendLine($"\t\t\tTestValue = static () => {testValue},");
+		}
+
 		code.AppendLine("\t\t\tSchema = new()");
 		code.AppendLine("\t\t\t{");
 		code.AppendLine($"\t\t\t\tType = {Literal(type.Name)},");

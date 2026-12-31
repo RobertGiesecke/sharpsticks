@@ -239,6 +239,49 @@ public sealed class CustomTypesGeneratorTests
 		Assert.Empty(errors);
 	}
 
+	/// <summary>In the value, or in the output.</summary>
+	[Theory]
+	[InlineData("[TestValue] public static V Test => new() { Red = 1 };", "", null)]
+	[InlineData("", "[TestValue] public static V Test => new() { Red = 1 };", null)]
+	[InlineData("[TestValue] internal static V Test { get; } = new() { Red = 1 };", "", null)]
+	[InlineData("[TestValue] public V Test => new() { Red = 1 };", "", "it has to be static")]
+	[InlineData("[TestValue] private static V Test => new() { Red = 1 };", "", "can't read it")]
+	[InlineData("[TestValue] public static int Test => 1;", "", "'Lamp' shows a 'V'")]
+	[InlineData("[TestValue] public static V? Test => null;", "", "'Lamp' shows a 'V'")]
+	[InlineData("[TestValue] public static V A => default; [TestValue] public static V B => default;", "", "'A' is the test value already")]
+	[InlineData("[TestValue] public static V A => default;", "[TestValue] public static V B => default;", "'B' is the test value already")]
+	public void ATestValue_IsOneOfWhatTheOutputShows(string value, string output, string? problem) => CheckTestValue(
+		$$"""
+		public readonly record struct V { public int Red { get; init; } {{value}} }
+		[DeriveConfig("test.lamp")] public sealed record Lamp : OutputTarget<V> { {{output}} public override IOutputSink<V> CreateRuntimeSink(IOutputSinkContext context) => null!; }
+		""", problem);
+
+	[Theory]
+	[InlineData("public static V Test => V.Two;", null)]
+	[InlineData("public static int Test => 1;", "'Lamp' shows a 'V'")]
+	public void ATestValue_OfAnEnum_IsInTheOutput(string property, string? problem) => CheckTestValue(
+		$$"""
+		public enum V { One, Two }
+		[DeriveConfig("test.lamp")] public sealed record Lamp : OutputTarget<V> { [TestValue] {{property}} public override IOutputSink<V> CreateRuntimeSink(IOutputSinkContext context) => null!; }
+		""", problem);
+
+	[Fact]
+	public void ATestValue_IsOnlyForAnOutputWithValues() => CheckTestValue(Modifier("[TestValue] public static A Test => new();"), "only an output with values");
+
+	private static void CheckTestValue(string code, string? problem)
+	{
+		var compilation = Compilation(code);
+		var (ids, _, errors) = Run(compilation);
+
+		Assert.Equal(problem is null ? [] : ["STICKS045"], ids);
+		Assert.Empty(errors);
+		if (problem is not null)
+		{
+			var driver = CSharpGeneratorDriver.Create(new CustomTypesGenerator()).RunGenerators(compilation, TestContext.Current.CancellationToken);
+			Assert.Contains(problem, Assert.Single(driver.GetRunResult().Diagnostics).GetMessage(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal);
+		}
+	}
+
 	[Fact]
 	public void AnOutputThatIsOnlyOnOrOff_IsAButtonTarget()
 	{

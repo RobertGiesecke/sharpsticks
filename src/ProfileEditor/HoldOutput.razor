@@ -48,7 +48,6 @@
 	[Parameter] public string? Rule { get; set; }
 
 	private CustomSchema? Schema => ValueOutputEdits.Schema(Work.Kinds, Output);
-	private CustomSettingSchema? Shown => Schema?.Shown;
 
 	protected override string Key => LiveValues.ModeKey;
 
@@ -72,10 +71,11 @@
 		return before != (_IsRunning, _IsPaused, _Failure);
 	}
 
+	/// <summary>Without a rule, only the extension knows what can be seen well. Its defaults could be a light that is off.</summary>
 	private JsonNode? Value()
 	{
 		var rules = Output.Rules.OrEmpty();
-		return (rules.FirstOrDefault(rule => rule.Id == Rule) ?? rules.FirstOrDefault())?.Value ?? (Shown is { } shown ? ValueOutputEdits.First(shown) : null);
+		return (rules.FirstOrDefault(rule => rule.Id == Rule) ?? rules.FirstOrDefault())?.Value ?? (Schema?.TestJson is { } test ? JsonNode.Parse(test) : null);
 	}
 
 	/// <summary>Why it can't be tested now.</summary>
@@ -84,6 +84,7 @@
 		: !_IsRunning ? "Start the profile to test it."
 		: _IsPaused ? "The profile is paused."
 		: HasBadSettings() ? "Its settings have a problem."
+		: Value() is null ? "Add a rule to test it."
 		: !IsKnown() ? "Apply first."
 		: null;
 

@@ -122,6 +122,28 @@ public static class CustomEntries
 		}
 	}
 
+	/// <summary>Works out what an output shows as a test. Runs the user's code.</summary>
+	/// <param name="kind">With its code.</param>
+	/// <param name="schema">Its description so far.</param>
+	/// <param name="failed">Gets what goes wrong. The output can only be tested with a rule then.</param>
+	internal static CustomSchema DescribeTest(CustomKind kind, CustomSchema schema, Action<Exception> failed)
+	{
+		if (kind is not { TestValue: { } test, WriteShown: { } write })
+		{
+			return schema;
+		}
+
+		try
+		{
+			return schema with { TestJson = write(test(), new(schema, NoProfile.Instance))?.ToJsonString() };
+		}
+		catch (Exception exception)
+		{
+			failed(exception);
+			return schema;
+		}
+	}
+
 	/// <summary>Nothing of a profile can be in the settings, because they are the same for all of them.</summary>
 	private sealed class NoProfile : ICustomValueTarget
 	{

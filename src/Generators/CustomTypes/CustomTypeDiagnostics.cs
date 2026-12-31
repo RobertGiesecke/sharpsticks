@@ -85,13 +85,16 @@ internal static class CustomTypeDiagnostics
 	public static readonly DiagnosticDescriptor InvalidGrid = Error(44, "This can't be a grid",
 		"[ChoiceGrid] doesn't work on '{0}': {1}");
 
+	public static readonly DiagnosticDescriptor InvalidTestValue = Error(45, "This can't be a test value",
+		"[TestValue] doesn't work on '{0}': {1}");
+
 	private const string Category ="SharpSticks.Generators";
 
 	private static readonly Dictionary<string, DiagnosticDescriptor> ById = new[]
 	{
 		NotARecord, NotSupported, NotSupportedYet, NotAccessible, InvalidName, DuplicateName, UnsupportedSetting, IgnoredRequired,
 		WrongAttribute, InvalidRange, DefaultOutOfRange, UnknownDevice, DuplicateSetting, LooksLikeDevice, NoProfiles, NotPublic,
-		ReservedName, AdvancedRequired, NoCounterpart, InvalidPreview, InvalidValue, InvalidEntries, SecretElsewhere, InvalidGrid,
+		ReservedName, AdvancedRequired, NoCounterpart, InvalidPreview, InvalidValue, InvalidEntries, SecretElsewhere, InvalidGrid, InvalidTestValue,
 	}.ToDictionary(static descriptor => descriptor.Id);
 
 	public static Diagnostic Create(Problem problem) => Diagnostic.Create(ById[problem.Id],

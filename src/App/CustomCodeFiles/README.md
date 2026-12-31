@@ -454,6 +454,10 @@ Give the value a property that can only be read, and put `[Preview(PreviewAs.Col
 
 To choose by color, the value also needs [a grid](#a-grid-to-choose-from).
 
+### A value to test with
+
+**Hold to test** in the editor shows the value of the rule that is open, to find out which number is which light. So that it also works before there is a rule, put `[TestValue]` on a static property of the value's type. Take a value that can't be overlooked, such as white. If the value is an enum or a number, put the property into the output instead. There can be only one. Without it, the button says that it needs a rule.
+
 ### The methods of the runtime object
 
 | Member | When it is called | What it has to do |

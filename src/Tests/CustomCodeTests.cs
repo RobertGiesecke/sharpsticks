@@ -587,7 +587,7 @@ public sealed partial class CustomCodeTests : IDisposable
 		var existing = typeof(DeriveConfigAttribute).Assembly.GetExportedTypes()
 			.Where(static type => type is { IsAbstract: false } && typeof(Attribute).IsAssignableFrom(type)
 			                                                   && (typeof(SettingAttribute).IsAssignableFrom(type)
-			                                                       || type.Name.StartsWith("Config", StringComparison.Ordinal) || type == typeof(DeriveConfigAttribute) || type == typeof(AdvancedSettingAttribute) || type == typeof(ChoosesOnlyAttribute) || type == typeof(PreviewAttribute) || type == typeof(ChoiceGridAttribute) || type == typeof(OfferEachValueAttribute) || type == typeof(OfferedEntriesAttribute)))
+			                                                       || type.Name.StartsWith("Config", StringComparison.Ordinal) || type == typeof(DeriveConfigAttribute) || type == typeof(AdvancedSettingAttribute) || type == typeof(ChoosesOnlyAttribute) || type == typeof(PreviewAttribute) || type == typeof(ChoiceGridAttribute) || type == typeof(TestValueAttribute) || type == typeof(OfferEachValueAttribute) || type == typeof(OfferedEntriesAttribute)))
 			.Select(static type => type.Name[..^"Attribute".Length]);
 		Assert.Equal(existing.Order(), named.Order());
 

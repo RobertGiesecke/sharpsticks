@@ -16,6 +16,7 @@ public sealed class ValueOutputPageTests
 		      { "name": "red", "value": "enum", "required": false, "default": "off", "options": ["off", "half", "full"] },
 		      { "name": "green", "value": "enum", "required": false, "default": "off", "options": ["off", "half", "full"] }],
 		    "previews": { "off,off": "#000000", "off,half": "#008000", "off,full": "#00FF00", "half,off": "#800000", "half,half": "#808000", "half,full": "#80FF00", "full,off": "#FF0000", "full,half": "#FF8000", "full,full": "#FFFF00" } },
+		  "test": { "red": "full", "green": "full" },
 		  "properties": [
 		    { "name": "stick", "value": "inputDevice", "required": true },
 		    { "name": "light", "value": "integer", "required": false, "default": 1, "min": 1, "max": 5 }] },
@@ -156,11 +157,26 @@ public sealed class ValueOutputPageTests
 	}
 
 	[Fact]
-	public async Task HoldToTest_WithoutARule_ShowsTheDefaults()
+	public async Task HoldToTest_WithoutARule_ShowsWhatTheExtensionSays()
 	{
-		var (page, _) = await OpenToTestAsync(Profile(Light("gear", 3, "")), isRunning: true);
+		var (page, said) = await OpenToTestAsync(Profile(Light("gear", 3, "")), isRunning: true);
 		await using var _1 = page;
-		await page.UntilAsync(() => page.Text("#output-test-state") == "Will show: Red off, green off");
+		await page.UntilAsync(() => page.Text("#output-test-state") == "Will show: Red full, green full");
+		await page.FocusAsync("#output-test");
+		await page.PressAsync(" ");
+		await page.UntilAsync(() => said.Contains("""3 {"red":"full","green":"full"}"""));
+		await page.ReleaseAsync(" ");
+		await page.UntilAsync(() => said[^1] == "end");
+	}
+
+	/// <summary>The editor doesn't choose one itself: nobody could see a light that is off.</summary>
+	[Fact]
+	public async Task HoldToTest_WithoutARule_NeedsOne_IfTheExtensionSaysNothing()
+	{
+		var (page, _) = await OpenToTestAsync(Profile("""{ "id": "g", "type": "globals.gauge", "values": { "path": "a" } }"""), isRunning: true);
+		await using var _1 = page;
+		await page.UntilAsync(() => page.Text("#output-test-state") == "Add a rule to test it.");
+		Assert.True(page.One("#output-test").IsDisabled);
 	}
 
 	/// <summary>The button stays where it is.</summary>

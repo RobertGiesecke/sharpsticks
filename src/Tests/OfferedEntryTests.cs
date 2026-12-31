@@ -111,6 +111,19 @@ public sealed class OfferedEntryTests
 		Assert.Equal("Locked.", CustomOffer.Describe(schema, new() { ["field"] = "gear", ["when"] = 2 }));
 	}
 
+	/// <summary>The page gets it as it would be stored.</summary>
+	[Fact]
+	public void TheTestValue_OfAnOutput_IsInItsDescription()
+	{
+		var light = Kind("globals.statusColor");
+		Assert.Null(light.Schema.TestJson);
+		Assert.Equal("""{"red":"full","green":"full","blue":"full"}""", Described(light).TestJson);
+
+		var failures = new List<Exception>();
+		Assert.Null(Described(light with { TestValue = static () => throw new InvalidOperationException("Unlucky.") }, failures).TestJson);
+		Assert.Equal("Unlucky.", Assert.Single(failures).Message);
+	}
+
 	[Fact]
 	public void WithoutAnyName_ThereIsNoHeading()
 	{

@@ -108,6 +108,9 @@ internal sealed record CustomTypeModel
 	/// <summary>The static property with [OfferedEntries].</summary>
 	public string? EntriesProperty { get; init; }
 
+	/// <summary>The static property with [TestValue], as an expression.</summary>
+	public string? TestValue { get; init; }
+
 	public EquatableArray<Problem> Problems { get; init; }
 
 	/// <summary>Whether code can be written for it.</summary>

@@ -135,6 +135,17 @@ public sealed class ChoiceGridAttribute : Attribute
 }
 
 /// <summary>
+/// On a static property that is a value of an <see cref="OutputTarget{T}"/>: what "Hold to test" in the editor shows at the device while
+/// the output has no rule. It belongs into the type of the value, or into the output itself, which also works for an enum or a number.
+/// </summary>
+/// <remarks>
+/// Take one that can't be overlooked, such as a white light. Without it, the output can only be tested with a rule. It is read once, when
+/// the extension is loaded.
+/// </remarks>
+[AttributeUsage(AttributeTargets.Property)]
+public sealed class TestValueAttribute : Attribute;
+
+/// <summary>
 /// On a setting that is an enum: the editor offers each of its values as an entry of its own, such as "Shift 1" and "Shift 2", instead of
 /// one entry for the type. What is picked gets that name, and has the value. Only one setting of a type can have it.
 /// </summary>

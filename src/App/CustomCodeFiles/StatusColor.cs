@@ -14,6 +14,10 @@ public readonly record struct StatusColorValue(StatusColorLevel Red, StatusColor
 	[Preview(PreviewAs.Color)]
 	public string Preview => $"#{Hex(Red)}{Hex(Green)}{Hex(Blue)}";
 
+	/// <summary>What "Hold to test" shows as long as there is no rule.</summary>
+	[TestValue]
+	public static StatusColorValue White => new(StatusColorLevel.Full, StatusColorLevel.Full, StatusColorLevel.Full);
+
 	private static string Hex(StatusColorLevel level) => level switch { StatusColorLevel.Off => "00", StatusColorLevel.Half => "80", _ => "FF" };
 }
 
