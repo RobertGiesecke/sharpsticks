@@ -161,6 +161,8 @@
 .ss .pz-more { flex: none; white-space: pre; }
 .ss .pz.cur .pz-name { color: var(--ac); }
 .ss .pz.lit .pz-name { color: var(--live); }
+/* The name alone says that its input is used: its other lines don't come up for that if none has a route. */
+.ss .pz-block:has(> .pz.lit, .gr-sign.live) > .pz-label.short > .pz-name { color: var(--live); }
 .ss .pic.editing .pz { cursor: move; }
 /* ZoneGrip.cs says where it is, so that it covers no other zone. */
 .ss .pz-grip { position: absolute; left: calc(var(--x) - var(--edge)); top: calc(var(--y) - var(--edge)); background: var(--ac); cursor: nwse-resize; }

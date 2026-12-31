@@ -18,10 +18,14 @@ public sealed class LooseLabelsPageTests
 		new() { Id = "x", X = 0.6, Y = 0.05, Width = 0.05, Height = 0.05, Axis = Axis.X },
 	];
 
-	private static async Task<(EditorPage Page, LiveRun Run)> OpenAsync(ImmutableArray<PictureZone>? zones = null, string device = "Left stick")
+	/// <param name="isRouted">Every button has a route. A label that is short and has none stays so while its button is used.</param>
+	private static async Task<(EditorPage Page, LiveRun Run)> OpenAsync(ImmutableArray<PictureZone>? zones = null, string device = "Left stick", bool isRouted = true)
 	{
+		ImmutableArray<RouteDto> routes = isRouted
+			? [..Enumerable.Range(3, 27).Select(static button => new ButtonRouteDto { Id = $"r{button}", Layer = LayerDto.MainId, Source = new DeviceButtonSourceDto { Device = "left", Button = button }, Target = new OutputButtonTargetDto { Output = "vjoy", Button = button } })]
+			: [];
 		var left = DevicePictures.With(Flight.Devices!["left"], [new() { Id = "p1", File = new string('a', 64) + ".webp", Name = "Front", Width = 800, Height = 600, Zones = zones ?? _Many }]);
-		var host = new EditorHost(Flight with { Devices = Flight.Devices.SetItem("left", left) }).With(Connected);
+		var host = new EditorHost(Flight with { Devices = Flight.Devices.SetItem("left", left), Routes = [..Flight.Routes!, ..routes] }).With(Connected);
 		var run = new LiveRun(host) { IsWatch = true };
 		var page = await EditorPage.OpenAsync(host);
 		await page.ClickAsync("#tab-routes");
@@ -138,7 +142,7 @@ public sealed class LooseLabelsPageTests
 	public async Task ALabelWithoutAnyPlace_IsSaidInTheLineAbove()
 	{
 		ImmutableArray<PictureZone> zones = [..Enumerable.Range(0, 30).Select(static index => Button(2 + index, 0.166 * (index % 6), 0.2 * (index / 6), 0.16))];
-		var (page, run) = await OpenAsync(zones);
+		var (page, run) = await OpenAsync(zones, isRouted: false);
 		await using var _ = page;
 		await page.ResizePicturesAsync(160.0, 90.0);
 		var without = page.All(".pz").Where(static zone => zone.Find(".pz-label") is null).Select(static zone => zone["data-zone"]!).ToArray();

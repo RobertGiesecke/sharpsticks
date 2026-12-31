@@ -1377,10 +1377,18 @@
 	/// <summary>The labels of a picture that have no place of their own beside it.</summary>
 	private ImmutableArray<LooseLabel> LooseOf(ViewVm view, PictureLabels? placed) => placed is null ? [] :
 	[
-		..view.Blocks.Zip(placed.Labels).Where(static pair => !pair.Second.HasOwn).Select(pair => LooseOf(pair.First, pair.Second)),
+		..view.Blocks.Zip(placed.Labels, placed.Names).Where(static set => !set.Second.HasOwn).Select(set => LooseOf(set.First, set.Second, set.Third is not null)),
 	];
 
-	private LooseLabel LooseOf(BlockVm block, PlacedLabel placed) => new(ZoneId(block.Zones[0]), placed, block.Zones.Any(IsMarked), [..block.Zones.SelectMany(InputsOf)]);
+	/// <param name="isShort">Its name is shown.</param>
+	private LooseLabel LooseOf(BlockVm block, PlacedLabel placed, bool isShort)
+	{
+		ImmutableArray<(string Key, string Name, string? Use)> inputs = [..block.Zones.SelectMany(InputsOf)];
+		return new(ZoneId(block.Zones[0]), placed, block.Zones.Any(IsMarked), inputs)
+		{
+			IsQuiet = isShort && inputs.All(static input => input.Use is null) && !block.Lights.Any(static light => light.IsRouted),
+		};
+	}
 
 	/// <summary>The ids of all zones by what they stand for, on all pictures of the device: pointing at one highlights the others.</summary>
 	private ILookup<string, string> _Same = Array.Empty<string>().ToLookup(static id => id);

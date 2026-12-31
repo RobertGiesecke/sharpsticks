@@ -16,7 +16,7 @@ public sealed class LowPanePageTests
 	};
 
 	/// <summary>Four hats on the left side of the picture, each with a route and a label that was put there by hand, and a button.</summary>
-	private static async Task<(EditorPage Page, LiveRun Run)> OpenAsync(double height = 260.0, double width = 560.0)
+	private static async Task<(EditorPage Page, LiveRun Run)> OpenAsync(double height = 260.0, double width = 560.0, bool isRouted = true)
 	{
 		int[] hats = [8, 14, 20, 26];
 		var left = Flight.Devices!["left"] with { Groups = hats.ToImmutableSortedDictionary(static first => $"hat{first}", Hat) };
@@ -26,7 +26,7 @@ public sealed class LowPanePageTests
 			new() { Id = "b2", X = 0.8, Y = 0.1, Width = 0.05, Height = 0.06, Button = 2 },
 		];
 		left = DevicePictures.With(left, [new() { Id = "p1", File = new string('a', 64) + ".webp", Name = "Front", Width = 800, Height = 600, Zones = zones }]);
-		var routes = hats.Select(static first => new ButtonRouteDto { Id = $"r{first}", Layer = LayerDto.MainId, Source = new DeviceButtonSourceDto { Device = "left", Button = first }, Target = new OutputButtonTargetDto { Output = "vjoy", Button = first } });
+		var routes = hats.Where(_ => isRouted).Select(static first => new ButtonRouteDto { Id = $"r{first}", Layer = LayerDto.MainId, Source = new DeviceButtonSourceDto { Device = "left", Button = first }, Target = new OutputButtonTargetDto { Output = "vjoy", Button = first } });
 		var host = new EditorHost(Flight with { Devices = Flight.Devices.SetItem("left", left), Routes = [..Flight.Routes!, ..routes] }).With(Connected);
 		var run = new LiveRun(host) { IsWatch = true };
 		var page = await EditorPage.OpenAsync(host);
@@ -79,6 +79,27 @@ public sealed class LowPanePageTests
 		Assert.Empty(Short(page));
 
 		string[] Places() => [..page.All(".pz-label.shown").Select(static label => label["style"]!), page.One(".pic-box")["style"]!];
+	}
+
+	[Fact]
+	public async Task ANameWithoutARoute_StaysAlone_WhileItsInputIsUsed()
+	{
+		var (page, run) = await OpenAsync(200.0, 320.0, isRouted: false);
+		await using var _ = page;
+
+		// The profile has a route for a button of hat 8 and of hat 20.
+		const int hat = 26;
+		Assert.Contains($"Hat {hat}", Short(page));
+
+		run.Press("left", hat + 2);
+		await page.UntilAsync(() => page.Has($".pz[data-zone='h{hat}'] .gr-sign.live"));
+		Assert.Empty(There(page));
+		Assert.Empty(page.All("#pic-used"));
+		run.Press("left", hat + 2, false);
+
+		await page.HoverAsync($".pz[data-zone='h{hat}']");
+		Assert.Equal([$"hat{hat}"], There(page));
+		Assert.Contains("No route", page.One($".pz-rows:not(.short)[data-group='hat{hat}']").Text, StringComparison.Ordinal);
 	}
 
 	[Fact]

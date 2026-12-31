@@ -67,7 +67,7 @@ else if (Text is not null)
 	private string? TextFor(string key)
 	{
 		var labels = Labels.Where(label => label.Inputs.Any(input => input.Key == key)).ToArray();
-		if (labels.Length == 0 || Array.Exists(labels, static label => label.Placed.HasPlace))
+		if (labels.Length == 0 || Array.Exists(labels, static label => label.Placed.HasPlace || label.IsQuiet))
 		{
 			return null;
 		}

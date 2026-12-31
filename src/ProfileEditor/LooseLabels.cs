@@ -7,7 +7,11 @@ namespace SharpSticks.ProfileEditor;
 /// <param name="Placed">Where it would be.</param>
 /// <param name="IsSelected">Its input is the one that is selected.</param>
 /// <param name="Inputs">What it is about: the key of each input, its name and what it does. That is null for one without a route.</param>
-public sealed record LooseLabel(string Id, PlacedLabel Placed, bool IsSelected, ImmutableArray<(string Key, string Name, string? Use)> Inputs);
+public sealed record LooseLabel(string Id, PlacedLabel Placed, bool IsSelected, ImmutableArray<(string Key, string Name, string? Use)> Inputs)
+{
+	/// <summary>Its name is there all the time, and there is nothing more to say than that it has no route. So it doesn't come up when its input is used.</summary>
+	public bool IsQuiet { get; init; }
+}
 
 /// <summary>
 /// Which labels without a place of their own are there now: the one that is pointed at or has the focus, then those of what is selected, then
@@ -55,7 +59,7 @@ public sealed class LooseLabels
 	public bool IsThere(string id, ImmutableArray<LooseLabel> all)
 	{
 		var there = new List<LooseLabel>();
-		foreach (var label in all.Where(label => label.Id == _Pointed).Concat(all.Where(label => label.Id == _Focused)).Concat(all.Where(static label => label.IsSelected)).Concat(all.Where(label => label.Inputs.Any(input => input.Key == Used))))
+		foreach (var label in all.Where(label => label.Id == _Pointed).Concat(all.Where(label => label.Id == _Focused)).Concat(all.Where(static label => label.IsSelected)).Concat(all.Where(label => !label.IsQuiet && label.Inputs.Any(input => input.Key == Used))))
 		{
 			if (label.Placed.HasPlace && !there.Exists(other => other.Id != label.Id && other.Placed.Rect.Overlaps(label.Placed.Rect)))
 			{
