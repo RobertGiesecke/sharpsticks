@@ -120,7 +120,14 @@ public static class PictureEdits
 	/// <param name="alias">The device of the picture: a zone can't stand for a control of another one.</param>
 	/// <param name="control">A source as a route has it.</param>
 	/// <param name="device">For its groups: a direction of a hat that is in one can have a zone of its own.</param>
-	public static PictureZone Assigned(PictureZone zone, string alias, object? control, DeviceDto? device = null) => control switch
+	public static PictureZone Assigned(PictureZone zone, string alias, object? control, DeviceDto? device = null)
+	{
+		// Which zones it shares a label with was said about the input that it had.
+		var next = Standing(zone, alias, control, device);
+		return next == zone ? zone : next with { Label = null };
+	}
+
+	private static PictureZone Standing(PictureZone zone, string alias, object? control, DeviceDto? device) => control switch
 	{
 		DeviceAxisSourceDto axis when IsOf(alias, axis.Device) => zone.Without() with { Axis = axis.Axis },
 		DeviceButtonSourceDto button when IsOf(alias, button.Device) => zone.Without() with { Button = button.Button },

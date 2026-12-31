@@ -37,7 +37,7 @@
 
 	protected override void OnInitialized()
 	{
-		_Enter = new(Quiet.Instance, (Action)(() => Pointed?.Set(ZoneId, PartKey)));
+		_Enter = new(Quiet.Instance, (Action)(() => Pointed?.Set(ZoneId, PartKey, OtherZones)));
 		_Leave = new(Quiet.Instance, (Action)(() => Pointed?.Set(null)));
 	}
 

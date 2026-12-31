@@ -59,7 +59,7 @@ public sealed class PicturesPageTests
 
 		await page.ClickAsync("#zone-add-all");
 		Assert.Equal(("z1", 5), (Selected(page), Zones(page).Length));
-		Assert.Equal(["One zone for all"], Offered(page));
+		Assert.Equal(["One zone for all", "Split labels"], Offered(page));
 
 		// Each of them is one step.
 		await page.ClickAsync("#undo");

@@ -188,7 +188,7 @@ public static class Menus
 		[
 			[new("zone-go", "Go to {0}"), new("zone-light-go", "Go to {0}"), new("zone-add-route")],
 			[
-				new("zone-edit", "Edit this zone"), new("zone-add-linked", "Add zone for {0}"), new("zone-join"),
+				new("zone-edit", "Edit this zone"), new("zone-add-linked", "Add zone for {0}"), new("zone-join"), new("labels-merge"), new("labels-split"),
 			],
 			[new("zone-assign"), new("zone-light"), new("zone-rename", "Rename"), new("zone-shape", "Make it {0}"), new("zone-delete", "Delete zone")],
 		],
@@ -199,7 +199,7 @@ public static class Menus
 		],
 		["label"] =
 		[
-			[new("label-free", "Let it place itself"), new("labels-arrange")],
+			[new("labels-merge"), new("labels-split"), new("label-free", "Let it place itself"), new("labels-arrange")],
 			[new("labels-shown") { Mark = MenuMark.Radio }],
 		],
 		// One of several modifiers after each other.

@@ -120,6 +120,12 @@ public sealed record PictureZone
 	/// <inheritdoc cref="LabelX"/>
 	public double? LabelY { get; init; }
 
+	/// <summary>
+	/// Zones of the same input with the same text here share a label, and one that nobody else has it with has a label of its own. Null: the editor
+	/// decides, which gives the parts of a group one label on each side of the device, and all other zones their own.
+	/// </summary>
+	public string? Label { get; init; }
+
 	/// <summary>It stands for a control. A zone for only a light doesn't.</summary>
 	public bool IsAssigned => Axis is not null || Button is not null || Hat is not null || Group is not null;
 
@@ -249,6 +255,7 @@ public static partial class DevicePictures
 			Light = zone["light"] is JsonObject light && Text(light, "type") is { } type ? new(type, Text(light, "package"), PictureLight.TextOf(light["values"] as JsonObject ?? [])) : null,
 			LabelX = labelX,
 			LabelY = labelY,
+			Label = Text(zone, "label"),
 		};
 	}
 
@@ -400,6 +407,11 @@ public static partial class DevicePictures
 		{
 			item["labelX"] = Math.Round(labelX, 4);
 			item["labelY"] = Math.Round(labelY, 4);
+		}
+
+		if (zone.Label is { Length: > 0 } label)
+		{
+			item["label"] = label;
 		}
 
 		return item;

@@ -23,12 +23,12 @@
 			_Followed.Changed += Follow;
 		}
 
-		_IsOn = Pointed.Id == Id;
+		_IsOn = Pointed.IsOn(Id);
 	}
 
 	private void Follow()
 	{
-		if (_IsOn != (Pointed.Id == Id))
+		if (_IsOn != Pointed.IsOn(Id))
 		{
 			_IsOn = !_IsOn;
 			StateHasChanged();

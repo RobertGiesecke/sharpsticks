@@ -72,7 +72,7 @@
 		base.OnParametersSet();
 	}
 
-	private string? PointedPart => Pointed?.Id == Id ? Pointed.Part : null;
+	private string? PointedPart => Pointed?.IsOn(Id) == true ? Pointed.Part : null;
 
 	private void Follow()
 	{

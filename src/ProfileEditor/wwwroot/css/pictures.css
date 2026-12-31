@@ -116,6 +116,11 @@
 .ss .pz:has(> .pz-now) > .pz-label { display: flex; }
 .ss .pz:has(> .pz-now) > .pz-line { display: block; }
 .ss .pz-now { display: none; }
+/* While a label is dragged over another one of the same input. */
+.ss .pz-label.onto { box-shadow: 0 0 0 2px var(--ac); }
+.ss .pz-label.over { opacity: 0.85; }
+.ss .pz-label:focus { outline: none; }
+.ss .pic-merge { position: absolute; z-index: 1005; padding: 1px 6px; border-radius: 2px; background: var(--ac); color: var(--bg); font-size: 11px; font-weight: 600; line-height: 15px; pointer-events: none; }
 /* A light, in its color. The frame of a zone that is selected or used stays around it. */
 .ss .pz-ring { position: absolute; inset: calc(0px - var(--edge)); border: 3px solid; border-radius: inherit; pointer-events: none; }
 .ss .pz:is(.cur, .sel, .lit) > .pz-face > .pz-ring { inset: 0; }
@@ -190,6 +195,8 @@
 .ss .pz-block:is(:hover, :focus-within, :has(> .pz:is(.cur, .sel, .lit)), :has(.gr-sign.live)) > .pz > .pz-line:not(.loose) { display: block; }
 .ss .pz-block:has(> .pz-now) > .pz-label { display: flex; z-index: 1003; }
 .ss .pz-block:has(> .pz-now) > .pz > .pz-line { display: block; }
+/* The label of one input that several zones show is in the first of them. */
+.ss .pz-block:is(:hover, :focus-within, :has(> .pz:is(.cur, .sel, .lit))) > .pz > .pz-label:not(.loose), .ss .pz-block:has(> .pz-now) > .pz > .pz-label { display: flex; }
 .ss .pic.editing .pz-rows, .ss .pic.editing .pz-row { cursor: move; }
 .ss .pic.editing .pz-row:hover > .pz-use { text-decoration: none; }
 /* What can be done with them, for the selected zone. In a narrow pane the symbols are enough. */

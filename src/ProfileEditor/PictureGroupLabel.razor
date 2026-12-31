@@ -1,12 +1,12 @@
 @* The label of a group of inputs on a device picture: its name, then a line for each part with its symbol and what it does. *@
-<div class="pz-label pz-rows @(Placed.IsLeft ? "left" : null) @(Placed.IsShown ? "shown" : Placed.HasOwn ? null : "loose")" data-menu-of="label" data-group="@GroupId" style="@Style" title="@(IsEditing ? PictureLabels.DragTip(Placed.Rect.Width, Name) : null)"
+<div class="pz-label pz-rows @(Placed.IsLeft ? "left" : null) @(Placed.IsShown ? "shown" : Placed.HasOwn ? null : "loose") @State" data-menu-of="label" data-group="@GroupId" tabindex="@(IsEditing ? "-1" : null)" @onkeydown="args => OnKey.InvokeAsync(args)" style="@Style" title="@(IsEditing ? PictureLabels.DragTip(Placed.Rect.Width, Name) : null)"
      @oncontextmenu="() => OnMenu.InvokeAsync()" @onpointerdown="args => OnDown.InvokeAsync((args, null))" @onpointerdown:stopPropagation="true">
 	<CardText Of="@(IsEditing ? null : Subject)" Class="pz-name">@Name</CardText>
 	@for (var number = 0; number < Rows.Length; number++)
 	{
 		var (at, row) = (number, Rows[number]);
 		var (use, more) = PictureLabels.Fitting(row.Out, row.Device, row.More, Placed.Rect.Width - PictureLabels.SignWidth);
-		<PictureGroupRow @key="(row.Zone, row.Part.Key)" Id="@($"{Id}-{row.Zone}-{row.Part.Key}")" Row="row" Out="@use" More="@more" Tip="@(IsEditing ? PictureLabels.DragTip(Placed.Rect.Width - PictureLabels.SignWidth, row.Out + row.More) : null)" Group="@Group" Href="@(row.Place is { } place ? Cards?.Href(place) : null)" IsEditing="IsEditing" Pointed="Pointed" ZoneId="@(ZoneIds + row.Zone)"
+		<PictureGroupRow @key="(row.Zone, row.Part.Key)" Id="@($"{Id}-{row.Zone}-{row.Part.Key}")" Row="row" Out="@use" More="@more" Tip="@(IsEditing ? PictureLabels.DragTip(Placed.Rect.Width - PictureLabels.SignWidth, row.Out + row.More) : null)" Group="@Group" Href="@(row.Place is { } place ? Cards?.Href(place) : null)" IsEditing="IsEditing" Pointed="Pointed" ZoneId="@(ZoneIds + row.Zone)" OtherZones="[..row.Others.Select(zone => ZoneIds + zone)]"
 		                 OnPick="args => OnPick.InvokeAsync((args, at))" OnDown="args => OnDown.InvokeAsync((args, at))"/>
 	}
 	@foreach (var light in Lights)
@@ -26,6 +26,9 @@
 	{
 		/// <summary>How much of <see cref="Out"/> is the device of the output.</summary>
 		public int Device { get; init; }
+
+		/// <summary>More zones that it leads to, on other sides of the device.</summary>
+		public ImmutableArray<string> Others { get; init; } = [];
 
 		/// <summary>Set if the part is an axis.</summary>
 		public DeviceAxisSourceDto? Axis { get; init; }
@@ -82,6 +85,12 @@
 	[Parameter] public EventCallback<(PointerEventArgs Args, int? Row)> OnDown { get; set; }
 
 	[Parameter] public EventCallback OnMenu { get; set; }
+
+	/// <summary>A key while zones are edited. A press on the label gives it the focus.</summary>
+	[Parameter] public EventCallback<KeyboardEventArgs> OnKey { get; set; }
+
+	/// <summary>What a drag does with it, as a class: "over" for the one that is dragged above another one, "onto" for that.</summary>
+	[Parameter] public string? State { get; set; }
 
 	private string Style => string.Create(CultureInfo.InvariantCulture,
 		$"--x:{Placed.Rect.X - Picture.X:0.#}px;--y:{Placed.Rect.Y - Picture.Y:0.#}px;width:{Placed.Rect.Width:0.#}px;height:{Placed.Rect.Height:0.#}px");

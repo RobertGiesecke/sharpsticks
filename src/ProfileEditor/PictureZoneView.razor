@@ -52,7 +52,7 @@
 	}
 	@if (HasLabel && Placed.HasPlace)
 	{
-		<span class="pz-label @(Placed.IsLeft ? "left" : null) @(Placed.IsShown ? "shown" : Placed.HasOwn ? null : "loose")" data-menu-of="label" style="@LabelStyle" title="@(IsEditing && ShowsControl ? PictureLabels.DragTip(Placed.Rect.Width, Name, Out + More) : null)"
+		<span class="pz-label @(Placed.IsLeft ? "left" : null) @(Placed.IsShown ? "shown" : Placed.HasOwn ? null : "loose") @LabelState" data-menu-of="label" style="@LabelStyle" title="@(IsEditing && ShowsControl ? PictureLabels.DragTip(Placed.Rect.Width, Name, Out + More) : null)"
 		      @onpointerdown="args => OnDown.InvokeAsync((args, ZonePart.Label))" @onpointerdown:stopPropagation="true">@if (ShowsControl)
 			{
 				<span class="pz-name">@(Cut?.Marked(Name, null) ?? ControlsFilter.Marked(Name, null))</span>
@@ -87,6 +87,9 @@
 
 	[Parameter, EditorRequired] public string Id { get; set; } = null!;
 	[Parameter, EditorRequired] public PictureZone Zone { get; set; } = null!;
+
+	/// <inheritdoc cref="PictureGroupLabel.State"/>
+	[Parameter] public string? LabelState { get; set; }
 
 	/// <summary>The width of the picture by its height.</summary>
 	[Parameter] public double Ratio { get; set; } = 1.0;

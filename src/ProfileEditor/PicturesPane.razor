@@ -123,7 +123,7 @@
 			</span>
 			@if (HasLinkedTools && Selected is { } linked)
 			{
-				var missing = linked is { WholeOf: null, Group: not null } ? LinkedZones.Missing(ShownDevice, linked.Picture, linked.Zone) : [];
+				var missing = MissingOf(linked);
 				@* The pane gets higher by one line, so that the picture stays where it is: these stand left of the labels, or below them if zones can be added, which needs a whole line. *@
 				<div class="pic-linked @(missing.IsEmpty ? null : "long")" id="zone-linked" data-about="@linked.GroupName" data-anywhere>
 					@if (linked.Zone.Arc is { } arc)
@@ -163,6 +163,15 @@
 					else if (LinkedZones.InputOf(linked.Zone) is { } input)
 					{
 						<button class="b" id="zone-group" data-action="@($"{PickerGroups.PartOfText(input)}: {linked.Name}…")" title="@(input.Axis is not null ? PickerGroups.AxisTip : "Link it with the other inputs of the same control, then add their zones here.")" @onclick="@(() => _Picker.Open(PickerGroups.PartOf(Work, Shown!.Alias, input), "zone-assign"))">@PickerGroups.PartOfText(input)…</button>
+					}
+					@* Both are in the menu of the zone too. That is enough where the parts need the room. *@
+					@if (HasLabelTools && LabelsOf(linked) is { Labels: > 1 })
+					{
+						<button class="b" id="labels-merge" data-menu="labels-merge" data-action="@($"Merge labels of {NameOfAll(linked)}")" title="@($"One label for all zones of {NameOfAll(linked)} in this picture. You can also drag one label onto another.")" @onclick="() => ChangeLinked(linked, LinkedZones.MergeLabels)">Merge labels</button>
+					}
+					@if (HasLabelTools && LabelsOf(linked) is { Sharing: > 1 })
+					{
+						<button class="b" id="labels-split" data-menu="labels-split" data-action="@($"Split labels of {NameOfAll(linked)}")" title="Each zone of this label gets its own." @onclick="() => ChangeLinked(linked, LinkedZones.SplitLabel)">Split labels</button>
 					}
 					@if (linked.Zone.Arc is null)
 					{
@@ -219,6 +228,17 @@
 				@* The two above for all labels are there only while zones are edited. *@
 				@if (Selected is { } labeled)
 				{
+					@if (!HasLabelTools && CanTake && LabelsOf(labeled) is var (labels, sharing))
+					{
+						@if (labels > 1)
+						{
+							<button type="button" data-menu="labels-merge" @onclick="() => ChangeLinked(labeled, LinkedZones.MergeLabels)">Merge labels</button>
+						}
+						@if (sharing > 1)
+						{
+							<button type="button" data-menu="labels-split" @onclick="() => ChangeLinked(labeled, LinkedZones.SplitLabel)">Split labels</button>
+						}
+					}
 					<button type="button" data-menu="label-free" data-why="it does already" disabled="@(!IsLabelMoved(labeled))" @onclick="() => FreeLabel(labeled)"></button>
 				}
 				<button type="button" data-menu="labels-arrange" data-why="@NoneMoved" disabled="@(!HasMovedLabel)" @onclick="ArrangeLabels">@ArrangeText</button>
@@ -294,7 +314,7 @@
 							}
 							@foreach (var (block, label) in view.Blocks.Zip(placed.Labels))
 							{
-								if (block.Group is not { } group)
+								if (!block.IsShared)
 								{
 									@OneZone(view, block, block.Zones[0], label, boxId, placed.Picture, all)
 									continue;
@@ -310,7 +330,7 @@
 									{
 										<LooseMark Loose="_Loose" Id="@ZoneId(block.Zones[0])" All="all"/>
 									}
-									@if (label.HasPlace)
+									@if (label.HasPlace && block.Group is not null)
 									{
 										@GroupLabel(view, block, label, RowsOf(block), boxId, placed.Picture)
 									}
@@ -324,6 +344,14 @@
 							@if (_Drag is { Kind: DragKind.Draw, IsOn: true, Now: { } ghost } && _Drag.Picture == picture.Id)
 							{
 								<span class="pz pz-ghost" style="@Place(ghost)"></span>
+							}
+							@if (_Drag is { Onto: { } onto, IsOn: true } && _Drag.Picture == picture.Id)
+							{
+								@* On the edge of its frame, so that it hides nothing of the text. *@
+								const double height = 17.0;
+								var target = placed.Labels[view.Blocks.IndexOf(BlockOf(view, onto))].Rect;
+								var isAbove = target.Y >= height + 2.0;
+								<span class="pic-merge" style="@(string.Create(CultureInfo.InvariantCulture, $"left:{target.X - placed.Picture.X - 2.0:0.#}px;top:{(isAbove ? target.Y - height - 2.0 : target.Bottom + 2.0) - placed.Picture.Y:0.#}px"))">Merge</span>
 							}
 						</div>
 						}
@@ -412,14 +440,20 @@
 	}
 
 	/// <summary>Zones that have one label.</summary>
-	/// <param name="Group">Null for one zone with a label of its own.</param>
+	/// <param name="Group">Null for one zone with a label of its own, and for several that stand for the same input, which is in no group.</param>
 	private sealed record BlockVm(string? Group, ImmutableArray<ZoneVm> Zones)
 	{
-		public string Name => Zones[0].GroupName ?? Zones[0].Name;
-		public ImmutableArray<PictureGroupLabel.RowVm> Rows { get; } = [..Zones.SelectMany(static zone => zone.Rows)];
+		/// <summary>The label is not only that of one zone for one input.</summary>
+		public bool IsShared => Group is not null || Zones.Length > 1;
+
+		public string Name => Group is null ? Zones[0].Name : Zones[0].GroupName ?? Zones[0].Name;
+
+		/// <summary>One for each part, however often that is on the picture.</summary>
+		public ImmutableArray<PictureGroupLabel.RowVm> Rows { get; } =
+			[..Zones.SelectMany(static zone => zone.Rows).GroupBy(static row => row.Part.Key).Select(static rows => rows.First() with { Others = [..rows.Skip(1).Select(static row => row.Zone)] })];
 
 		public ImmutableArray<PictureGroupLabel.RowVm> Routed => [..Rows.Where(static row => row.IsRouted)];
-		public ImmutableArray<ZoneLight> Lights { get; } = [..Zones.Select(static zone => zone.Light).OfType<ZoneLight>()];
+		public ImmutableArray<ZoneLight> Lights { get; } = [..Zones.Select(static zone => zone.Light).OfType<ZoneLight>().DistinctBy(static light => light.Name)];
 	}
 
 	private sealed record ViewVm(DevicePicture Picture, int Number, List<ZoneVm> Zones, ImmutableArray<BlockVm> Blocks)
@@ -494,6 +528,18 @@
 
 		/// <summary>The pointer has moved far enough that this is no click.</summary>
 		public bool IsOn { get; set; }
+
+		/// <summary>For a label: where all of them were at the start.</summary>
+		public PictureLabels? Before { get; init; }
+
+		/// <summary>The label is above another one of the same input. The others don't make room for it then, or that would run away.</summary>
+		public bool IsNear { get; set; }
+
+		/// <summary>The first zone of the label that this one would be merged with.</summary>
+		public string? Onto { get; set; }
+
+		/// <summary>Where the pointer is, in pixels of the part of the pane that the picture has.</summary>
+		public (double X, double Y) At { get; set; }
 	}
 
 	private PickerDialog _Picker = null!;
@@ -582,10 +628,17 @@
 	// Only for a zone whose input is part of something, or could be.
 	private bool HasLinkedTools => !_IsHidden && View.IsEditing && CanTake && Selected is not null;
 
+	private bool HasLabelTools => HasLinkedTools && MissingOf(Selected!).IsEmpty;
+
+	/// <summary>The parts of its control that could get a zone beside this one.</summary>
+	private ImmutableArray<GroupPart> MissingOf(ZoneVm zone) => zone is { WholeOf: null, Group: not null } ? LinkedZones.Missing(ShownDevice, zone.Picture, zone.Zone) : [];
+
 	private bool CanFree => Selected is { } zone && IsLabelMoved(zone);
 	private string NotMoved => Selected is null ? "no zone is selected" : "this label was not moved";
 	private static string Sentence(string why) => $"{char.ToUpperInvariant(why[0])}{why[1..]}.";
 
+	private (int Labels, int Sharing) LabelsOf(ZoneVm zone) => LinkedZones.LabelsOf(ShownDevice, zone.Picture, zone.Zone);
+	private static string NameOfAll(ZoneVm zone) => zone.GroupName ?? zone.Name;
 	private bool HasMovedLabel => _Views.Any(static view => view.Zones.Any(static zone => zone.Zone.LabelX is not null));
 
 	// Not while the Devices tab has something selected that can't have pictures: the text says so then.
@@ -954,7 +1007,7 @@
 		@<PictureZoneView @key="zone.Zone.Id" Id="@ZoneId(zone)" Zone="Drawn(zone)" Stack="view.StackOf(zone)" Ratio="LinkedZones.RatioOf(view.Picture)" IsFlat="IsFlat(view.Picture)" Placed="label" Group="@Shown!.Group" Origin="@zone.Origin" Twin="@(zone.IsOneInput ? zone.Line?.TwinOrigin : null)" Work="Work" Axis="zone.Axis"
 		                  Name="@zone.Name" Cut="view.Cuts[zone.Name]" Out="@zone.Out" Device="zone.Device" More="@zone.More" Href="@Cards?.Href(zone.Place)" Subject="zone.Subject" IsEditing="View.IsEditing"
 		                  Part="@(zone.WholeOf is null ? zone.Rows.FirstOrDefault()?.Part : null)" Signs="@(zone.WholeOf is null ? null : SignsOf(zone, label, view.SignsOf(zone, KindOf(zone), picture)))" SignsAcross="@(zone.WholeOf is null ? 1 : ZoneSign.Across(KindOf(zone), zone.Rows.Length))" Rows="zone.Rows" PartAt="args => PartAt(zone, args)"
-		                  Pointed="@(block.Group is null ? null : _Pointed)" HasLabel="@(block.Group is null)"
+		                  Pointed="@(block.Group is null ? null : _Pointed)" HasLabel="@(block.Group is null && zone.Zone.Id == block.Zones[0].Zone.Id)" LabelState="@LabelState(block)"
 		                  IsSelected="@IsSelected(zone)" Grip="GripOf(view, zone, picture)" IsCurrent="zone.IsCurrent" Light="zone.Light" ShowsControl="LinesOf(zone).Control" ShowsLight="LinesOf(zone).Light" OnPickLight="args => PickLightAsync(args, zone.Light)"
 		                  OnPick="args => PickAsync(args, zone)" OnOpen="() => Open(zone)" OnDown="down => ZoneDown(down.Args, zone, boxId, down.Part, label)" OnKey="args => ZoneKey(args, zone)"
 		                  Loose="@(IsLoose(block, label) ? _Loose : null)" Mark="@(IsLoose(block, label) ? LooseMarkOf(ZoneId(zone), loose) : null)" OnMenu="() => ZoneMenu(zone)"/>;
@@ -964,10 +1017,10 @@
 	/// <summary>The label of a group.</summary>
 	private RenderFragment GroupLabel(ViewVm view, BlockVm block, PlacedLabel label, ImmutableArray<PictureGroupLabel.RowVm> rows, string boxId, LabelRect picture) =>
 		@<PictureGroupLabel Id="@($"pzl-{view.Picture.Id}")" Subject="@(new CardSubject.Group(Shown!.Alias, block.Group!))" GroupId="@block.Group" Group="@Shown.Group" Name="@block.Name" Rows="rows" Work="Work" Lights="LightsOf(block)" OnPickLight="pick => PickLightAsync(pick.Args, pick.Light)" Pointed="_Pointed" ZoneIds="@($"pz-{view.Picture.Id}-")" Placed="label" Picture="picture" IsEditing="View.IsEditing"
-		                    OnPick="pick => PickRowAsync(pick.Args, rows[pick.Row])" OnDown="down => LabelDown(down.Args, block, down.Row is { } row ? rows[row].Zone : null, boxId, label)" OnMenu="() => ZoneMenu(block.Zones[0])"/>;
+		                    OnPick="pick => PickRowAsync(pick.Args, rows[pick.Row])" OnDown="down => LabelDown(down.Args, block, down.Row is { } row ? rows[row] : null, boxId, label)" OnMenu="() => ZoneMenu(block.Zones[0])" State="@LabelState(block)" OnKey="LabelKey"/>;
 
 	// A group has the mark beside its zones.
-	private static bool IsLoose(BlockVm block, PlacedLabel label) => block.Group is null && !label.HasOwn;
+	private static bool IsLoose(BlockVm block, PlacedLabel label) => !block.IsShared && !label.HasOwn;
 
 	private RenderFragment LooseMarkOf(string id, ImmutableArray<LooseLabel> all) => @<LooseMark Loose="_Loose" Id="@id" All="all"/>;
 
@@ -1338,7 +1391,9 @@
 
 		if (_Drag is { IsOn: true, Kind: not DragKind.Draw } drag && drag.Picture == view.Picture.Id)
 		{
-			return Place(view, drag.Held);
+			var moved = Place(view, drag.Held);
+			var own = view.Blocks.IndexOf(BlockOf(view, drag.Zone));
+			return drag is { IsNear: true, Before: { } before } && before.Labels.Length == moved.Labels.Length ? before with { Labels = before.Labels.SetItem(own, moved.Labels[own]) } : moved;
 		}
 
 		if (view.Placed is var (part, shown, labels) && part == Part && shown == _Labels)
@@ -1354,9 +1409,10 @@
 	/// <param name="held">Where the picture is while something on it is dragged.</param>
 	private PictureLabels Place(ViewVm view, LabelRect? held) => PictureLabels.Place(Part,
 		view.Picture is { Width: > 0, Height: > 0 } picture ? (double)picture.Width / picture.Height : 4.0 / 3.0,
-		[..view.Blocks.Select(block => block is { Group: null, Zones: [var zone] } ? new PictureLabel
+		[..view.Blocks.Select(block => block is { Group: null, Zones: [var zone, ..] } ? new PictureLabel
 		{
-			Zone = Drawn(zone), IsRouted = zone.IsUsed, Width = SizeOf(zone).Width, Height = SizeOf(zone).Height,
+			Zone = Drawn(zone), Others = [..block.Zones.Skip(1).Select(Drawn)], IsRouted = zone.IsUsed, Width = SizeOf(zone).Width, Height = SizeOf(zone).Height,
+			Lines = block.IsShared ? [..block.Zones.Select(static _ => PictureLabel.Name)] : [],
 		} : LabelOf(block, RowsOf(block), LightsOf(block)))], _Labels, held);
 
 	/// <summary>What the label of a zone needs. The height as pz-label has it in pictures.css: lines of 13 pixels, and what is around them.</summary>
@@ -1376,7 +1432,7 @@
 	private PictureLabel LabelOf(BlockVm block, ImmutableArray<PictureGroupLabel.RowVm> rows, ImmutableArray<ZoneLight> lights) => new()
 	{
 		Zone = Drawn(block.Zones[0]), Others = [..block.Zones.Skip(1).Select(Drawn)], IsRouted = block.Zones.Any(static zone => zone.IsUsed), HasSigns = true,
-		Lines = rows.Length == block.Rows.Length || block.Zones.Length == 1 ? [] : [..block.Zones.Select(zone => rows.IndexOf(zone.Rows[0]))],
+		Lines = block.Zones.Length == 1 ? [] : [..block.Zones.Select(zone => zone.WholeOf is not null ? PictureLabel.Name : rows.IndexOf(rows.FirstOrDefault(row => row.Part.Key == zone.Rows[0].Part.Key)!))],
 		// The name is bold, and a symbol is before the text of each line.
 		Width = rows.Select(static row => PictureLabels.WidthFor(row.Out + row.More) + PictureLabels.SignWidth).Append(Math.Ceiling(PictureLabels.WidthFor(block.Name) * 1.05)).Concat(lights.Select(static light => light.Width)).Max(),
 		Height = 15.0 + PictureLabels.LineHeight * rows.Length + ZoneLight.Height * lights.Length,
@@ -1591,12 +1647,13 @@
 		{
 			Kind = part switch { ZonePart.Grip => DragKind.Size, ZonePart.Label => DragKind.Label, ZonePart.Zone => DragKind.Move, ZonePart.Turn => DragKind.Turn, _ => DragKind.Arc }, Part = part,
 			Picture = zone.Picture.Id, Zone = zone.Zone.Id, Box = box, Held = HeldAt(zone.Picture), Label = label.Rect, From = Point(box, args), Start = zone.Zone,
+			Before = part == ZonePart.Label && ViewOf(zone) is { } view ? Place(view) : null,
 		};
 		View.Select(new(zone.Picture.Id, zone.Zone.Id));
 	}
 
 	/// <summary>The label of a group: it is moved as a whole, and a press on one of its lines selects the zone of that.</summary>
-	private void LabelDown(PointerEventArgs args, BlockVm block, string? row, string boxId, PlacedLabel label)
+	private void LabelDown(PointerEventArgs args, BlockVm block, PictureGroupLabel.RowVm? row, string boxId, PlacedLabel label)
 	{
 		if (!View.IsEditing || args.Button != 0)
 		{
@@ -1606,8 +1663,9 @@
 		// Its place is kept in one of the zones.
 		var holder = block.Zones.FirstOrDefault(static zone => zone.Zone.LabelX is not null) ?? block.Zones[0];
 
-		// By the name it is that of all, so the zone among them that is selected stays so.
-		var selected = row ?? block.Zones.FirstOrDefault(zone => View.Zone == new ZonePlace(zone.Picture.Id, zone.Zone.Id))?.Zone.Id;
+		// By the name it is that of all, so the zone among them that is selected stays so. The same for a line that leads to several.
+		var now = block.Zones.FirstOrDefault(zone => View.Zone == new ZonePlace(zone.Picture.Id, zone.Zone.Id))?.Zone.Id;
+		var selected = row is null || now is not null && row.Others.Contains(now) ? now : row.Zone;
 		ZoneDown(args, holder, boxId, ZonePart.Label, label);
 		if (selected is not null)
 		{
@@ -1663,6 +1721,50 @@
 			DragKind.Tilt => drag.Now,
 			_ => ZoneTilts.Dragged(drag.Start!, x, y, LinkedZones.RatioOf(PictureOf(drag))),
 		};
+		if (drag is { Kind: DragKind.Label, Before: { } before, Held: { } picture, Now: { LabelX: { } left, LabelY: { } top } } && _Views.Find(view => view.Picture.Id == drag.Picture) is { } view)
+		{
+			drag.At = (picture.X + point.X * picture.Width, picture.Y + point.Y * picture.Height);
+			FindOnto(drag, view, before, drag.Label with { X = picture.X + left * picture.Width, Y = picture.Y + top * picture.Height });
+		}
+	}
+
+	/// <summary>Whether a label is dragged over another one of the same input. That is meant once the pointer is on it.</summary>
+	private void FindOnto(Drag drag, ViewVm view, PictureLabels before, LabelRect label)
+	{
+		(drag.IsNear, drag.Onto) = (false, null);
+		var own = BlockOf(view, drag.Zone);
+		if (LinkedZones.InputKey(ShownDevice, own.Zones[0].Zone) is not { } input)
+		{
+			return;
+		}
+
+		foreach (var (block, placed) in view.Blocks.Zip(before.Labels))
+		{
+			if (block != own && placed.IsShown && LinkedZones.InputKey(ShownDevice, block.Zones[0].Zone) == input)
+			{
+				drag.IsNear |= placed.Rect.Overlaps(label);
+				if (drag.At.X >= placed.Rect.X && drag.At.X <= placed.Rect.Right && drag.At.Y >= placed.Rect.Y && drag.At.Y <= placed.Rect.Bottom)
+				{
+					(drag.IsNear, drag.Onto) = (true, block.Zones[0].Zone.Id);
+				}
+			}
+		}
+	}
+
+	private static BlockVm BlockOf(ViewVm view, string? zone) => view.Blocks.First(block => block.Zones.Any(own => own.Zone.Id == zone));
+
+	private string? LabelState(BlockVm block) => _Drag is not { IsOn: true, Kind: DragKind.Label, Onto: { } onto } drag || block.Zones[0].Picture.Id != drag.Picture ? null
+		: block.Zones[0].Zone.Id == onto ? "onto"
+		: block.Zones.Any(zone => zone.Zone.Id == drag.Zone) ? "over"
+		: null;
+
+	/// <summary>A press on the label of a group has given it the focus, so the key comes to it and not to a zone.</summary>
+	private void LabelKey(KeyboardEventArgs args)
+	{
+		if (args.Key == "Escape")
+		{
+			_Drag = null;
+		}
 	}
 
 	private DevicePicture PictureOf(Drag drag) => _Views.Find(view => view.Picture.Id == drag.Picture)?.Picture ?? new() { Id = drag.Picture, File = string.Empty };
@@ -1738,6 +1840,15 @@
 			return;
 		}
 
+		if (drag is { Onto: { } onto, Before: { } before, Held: { } picture } && _Views.Find(view => view.Picture.Id == drag.Picture) is { } view)
+		{
+			var place = before.Labels[view.Blocks.IndexOf(BlockOf(view, onto))].Rect;
+			Work.EndStep();
+			Work.Edit(document => LinkedZones.MergeLabel(document, shown.Alias, drag.Picture, drag.Zone!, onto, ((place.X - picture.X) / picture.Width, (place.Y - picture.Y) / picture.Height)));
+			Work.EndStep();
+			return;
+		}
+
 		if (drag.Kind != DragKind.Draw)
 		{
 			Work.Edit(document => PictureEdits.ChangeZone(document, shown.Alias, drag.Picture, drag.Zone!, zone => now with { Id = zone.Id }));
@@ -1774,6 +1885,9 @@
 				ModeDom.PreventDefault(Js);
 				View.Select(new(zone.Picture.Id, zone.Zone.Id));
 				Assign(zone.Picture.Id, zone.Zone.Id);
+				break;
+			case "Escape" when _Drag is { IsOn: true }:
+				_Drag = null;
 				break;
 			case "Escape" when _TiltsLike:
 				_TiltsLike = false;

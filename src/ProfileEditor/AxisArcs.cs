@@ -166,16 +166,19 @@ public static class AxisArcs
 		})];
 	}
 
-	/// <summary>Where the line of a label can end at a head: at its corners and beside them, but not at the tip, where the sign is.</summary>
-	public static IEnumerable<((double X, double Y) Place, bool IsBack)> HeadSides(PictureZone zone)
+	/// <summary>Where the line of a label can end at a head: at its corners and along its sides, but not at the tip, where the sign is.</summary>
+	/// <returns>Also how near to the tip each is, up to 1.</returns>
+	public static IEnumerable<((double X, double Y) Place, double ToTip, bool IsBack)> HeadSides(PictureZone zone)
 	{
 		foreach (var isHigh in (bool[])[false, true])
 		{
 			var (isBack, outline) = Head(zone, isHigh);
 			foreach (var corner in ((double X, double Y)[])[outline[0], outline[2]])
 			{
-				yield return (corner, isBack);
-				yield return ((corner.X * 0.6 + outline[1].X * 0.4, corner.Y * 0.6 + outline[1].Y * 0.4), isBack);
+				foreach (var part in (double[])[0.0, 0.2, 0.4, 0.6, 0.75])
+				{
+					yield return ((corner.X * (1.0 - part) + outline[1].X * part, corner.Y * (1.0 - part) + outline[1].Y * part), part, isBack);
+				}
 			}
 		}
 	}

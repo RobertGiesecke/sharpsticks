@@ -5,7 +5,7 @@ using SharpSticks.Profiles;
 namespace SharpSticks.Tests;
 
 /// <summary>Zones of a device picture whose inputs are parts of one control.</summary>
-public sealed class LinkedZonesTests
+public sealed partial class LinkedZonesTests
 {
 	private static readonly string File = new string('a', 64) + ".webp";
 

@@ -68,10 +68,16 @@ public sealed record PictureLabel
 	public required double Height { get; init; }
 
 	/// <summary>
-	/// For each zone, which line of text is about it, from 0. -1 for one whose line is left out, so no line leads there either, unless it lies together
-	/// with one that has a line. Empty if each has its own, or if there is only one zone.
+	/// For each zone, which line of text is about it, from 0, or <see cref="Name"/>. <see cref="LeftOut"/> for one whose line isn't there, so no line leads
+	/// there either, unless it lies together with one that has a line. Empty if each has its own, or if there is only one zone.
 	/// </summary>
 	public ImmutableArray<int> Lines { get; init; } = [];
+
+	/// <summary>In <see cref="Lines"/>: the text about a zone isn't wanted.</summary>
+	public const int LeftOut = -1;
+
+	/// <summary>In <see cref="Lines"/>: the name is about the zone.</summary>
+	public const int Name = -2;
 
 	/// <summary>Its lines have a symbol, which needs room in any case.</summary>
 	public bool HasSigns { get; init; }
@@ -302,7 +308,7 @@ public sealed record PictureLabels
 		{
 			var stored = ZoneOf(label, number);
 			return AxisArcs.Edge(stored).Select(point => (OnScreen(number, point), 0.0))
-				.Concat(AxisArcs.HeadSides(stored).Select(side => (OnScreen(number, side.Place), side.IsBack ? 60.0 : 15.0)))
+				.Concat(AxisArcs.HeadSides(stored).Select(side => (OnScreen(number, side.Place), (side.IsBack ? 60.0 : 15.0) + side.ToTip * 25.0)))
 				.Concat(AxisArcs.Edge(stored, isOuter: false).Select(point => (OnScreen(number, point), 40.0)));
 		}
 
@@ -385,12 +391,13 @@ public sealed record PictureLabels
 			var line = LineOf(number);
 			if (!IsTogether(number))
 			{
-				return line < 0 ? null
+				return line == PictureLabel.LeftOut ? null
+					: line == PictureLabel.Name ? LineFrom(From, number)
 					: LineFrom((Zone.CenterX < Rect.CenterX ? Rect.X : Rect.Right, Rect.Y + Math.Min(NameMiddle + LineHeight * (line + 1), Rect.Height)), number);
 			}
 
 			var together = Enumerable.Range(0, zones.Length).Where(other => _Together[other] == _Together[number]).ToArray();
-			if (Array.TrueForAll(together, other => LineOf(other) < 0))
+			if (Array.TrueForAll(together, other => LineOf(other) == PictureLabel.LeftOut))
 			{
 				return null;
 			}

@@ -81,15 +81,32 @@ public static class LinkedZones
 	/// <summary>
 	/// Which zones of a picture have one label together: those of several parts of a group. A zone for a whole group has one of the same kind.
 	/// Where the picture has a part more than once, because it shows the device from two sides, each side has its own label.
+	/// Zones for which the user has said it (<see cref="PictureZone.Label"/>) are as they said.
 	/// </summary>
-	public static ImmutableArray<ZoneBlock> Blocks(DeviceDto? device, DevicePicture picture)
+	public static ImmutableArray<ZoneBlock> Blocks(DeviceDto? device, DevicePicture picture) => Blocks(device, picture, false);
+
+	/// <param name="isBySide">As if nobody had said anything about their labels: what is beside each other on the device.</param>
+	private static ImmutableArray<ZoneBlock> Blocks(DeviceDto? device, DevicePicture picture, bool isBySide)
 	{
 		var zones = picture.Zones;
 		var blocks = new List<(string? Group, List<(int Order, int Zone)> Zones)>();
 		var shared = new Dictionary<string, List<(int Order, int Zone)>>();
+		var said = new Dictionary<(string Input, string Label), List<(int Order, int Zone)>>();
 		for (var index = 0; index < zones.Length; index++)
 		{
-			if (WholeOf(device, zones[index]) is { } whole)
+			if (!isBySide && zones[index].Label is { } label && InputKey(device, zones[index]) is { } input)
+			{
+				var order = PartOf(device, zones[index]) is { } own ? OrderOf(own) : 0;
+				if (said.TryGetValue((input, label), out var with))
+				{
+					with.Add((order, index));
+					continue;
+				}
+
+				said.Add((input, label), [(order, index)]);
+				blocks.Add((GroupOf(device, zones[index]), said[(input, label)]));
+			}
+			else if (WholeOf(device, zones[index]) is { } whole)
 			{
 				blocks.Add((whole, [(0, index)]));
 			}
@@ -175,12 +192,104 @@ public static class LinkedZones
 		}
 	}
 
+	/// <summary>The zones that show the same control on the same side of the device, and this one itself, whatever labels they have.</summary>
+	private static List<PictureZone> SetOf(DeviceDto? device, DevicePicture picture, PictureZone zone) => Together(picture, Blocks(device, picture, true), zone);
+
 	/// <summary>The zones that share a label with this one, and itself.</summary>
-	private static List<PictureZone> SetOf(DeviceDto? device, DevicePicture picture, PictureZone zone)
+	private static List<PictureZone> Sharing(DeviceDto? device, DevicePicture picture, PictureZone zone) => Together(picture, Blocks(device, picture), zone);
+
+	private static List<PictureZone> Together(DevicePicture picture, ImmutableArray<ZoneBlock> blocks, PictureZone zone)
 	{
 		var at = picture.Zones.IndexOf(zone);
-		return [..Blocks(device, picture).First(block => block.Zones.Contains(at)).Zones.Order().Select(index => picture.Zones[index])];
+		return [..blocks.First(block => block.Zones.Contains(at)).Zones.Order().Select(index => picture.Zones[index])];
 	}
+
+	/// <summary>What a zone stands for, the same text for all that can share a label: one input, or any parts of the same group. Null for a zone that stands for nothing.</summary>
+	public static string? InputKey(DeviceDto? device, PictureZone zone) =>
+		GroupOf(device, zone) is { } group ? $"group {group}"
+		: InputOf(zone) is { } input ? $"input {InputNames.Word(input)}"
+		: zone.Hat is { } hat ? $"hat {hat}"
+		: zone is { Group: null, Light: { } light } ? $"light {light.Package} {light.Type} {light.Settings}"
+		: null;
+
+	/// <summary>A text for <see cref="PictureZone.Label"/> that no other zone of the picture has.</summary>
+	private static string NewLabel(DevicePicture picture) => PictureEdits.NewId("l", picture.Zones.Select(static zone => zone.Label).OfType<string>());
+
+	/// <summary>How many labels the input of a zone has on its picture, and how many zones share that of this one.</summary>
+	public static (int Labels, int Sharing) LabelsOf(DeviceDto? device, DevicePicture picture, PictureZone zone)
+	{
+		if (InputKey(device, zone) is not { } input)
+		{
+			return (1, 1);
+		}
+
+		var at = picture.Zones.IndexOf(zone);
+		var own = Blocks(device, picture).Where(block => InputKey(device, picture.Zones[block.Zones[0]]) == input).ToList();
+		return (own.Count, own.Find(block => block.Zones.Contains(at))?.Zones.Length ?? 1);
+	}
+
+	/// <summary>Makes one label of all that the input of a zone has on its picture. It stays where that of the zone was moved to, or else another one of them.</summary>
+	public static ProfileDocument MergeLabels(ProfileDocument document, string alias, string pictureId, string zoneId) =>
+		Change(document, alias, pictureId, zoneId, (device, picture, zone) =>
+		{
+			if (LabelsOf(device, picture, zone).Labels < 2 || InputKey(device, zone) is not { } input)
+			{
+				return picture;
+			}
+
+			var all = picture.Zones.Where(other => InputKey(device, other) == input).ToList();
+			return Merged(device, picture, all, Pinned(Sharing(device, picture, zone)) ?? Pinned(all));
+		});
+
+	/// <summary>Puts the label of a zone together with another one of the same input, which stays where it is.</summary>
+	/// <param name="onto">A zone of the other label.</param>
+	/// <param name="place">Where that is, as <see cref="PictureZone.LabelX"/> and <see cref="PictureZone.LabelY"/>.</param>
+	public static ProfileDocument MergeLabel(ProfileDocument document, string alias, string pictureId, string zoneId, string onto, (double X, double Y) place) =>
+		Change(document, alias, pictureId, zoneId, (device, picture, zone) =>
+		{
+			if (picture.Zones.FirstOrDefault(other => other.Id == onto) is not { } target || InputKey(device, zone) is not { } input || input != InputKey(device, target))
+			{
+				return picture;
+			}
+
+			var with = Sharing(device, picture, target);
+			return with.Contains(zone) ? picture : Merged(device, picture, [..with, ..Sharing(device, picture, zone)], with[0] with { LabelX = place.X, LabelY = place.Y });
+		});
+
+	/// <param name="zones">Those that get one label.</param>
+	/// <param name="pin">One of them with the place of the label. Null if it places itself.</param>
+	private static DevicePicture Merged(DeviceDto device, DevicePicture picture, List<PictureZone> zones, PictureZone? pin)
+	{
+		var ids = zones.Select(static zone => zone.Id).ToHashSet();
+		var plain = With(null);
+
+		// Nothing has to be said if they share one anyway.
+		return ids.SetEquals(Sharing(device, plain, plain.Zones.First(zone => ids.Contains(zone.Id))).Select(static zone => zone.Id)) ? plain : With(NewLabel(picture));
+
+		DevicePicture With(string? label) => picture with
+		{
+			Zones = [..picture.Zones.Select(zone => !ids.Contains(zone.Id) ? zone : zone with { Label = label, LabelX = zone.Id == pin?.Id ? pin.LabelX : null, LabelY = zone.Id == pin?.Id ? pin.LabelY : null })],
+		};
+	}
+
+	/// <summary>Gives each zone that shares the label of this one a label of its own again, which places itself.</summary>
+	public static ProfileDocument SplitLabel(ProfileDocument document, string alias, string pictureId, string zoneId) =>
+		Change(document, alias, pictureId, zoneId, (device, picture, zone) =>
+		{
+			var own = Sharing(device, picture, zone);
+			if (own.Count < 2)
+			{
+				return picture;
+			}
+
+			foreach (var one in own)
+			{
+				// Only the parts of a group share one by themselves.
+				picture = picture with { Zones = picture.Zones.Replace(one, one with { LabelX = null, LabelY = null, Label = PartOf(device, one) is null ? null : NewLabel(picture) }) };
+			}
+
+			return picture;
+		});
 
 	/// <summary>The parts that have no zone yet beside this one, also those that have no input: that is asked for first.</summary>
 	/// <param name="zone">A zone of the picture for one part of a group.</param>
@@ -220,7 +329,12 @@ public static class LinkedZones
 				}
 
 				var (toX, toY) = PlaceOf(key);
-				var zone = Of(from, added) with { Id = PictureEdits.NewId("z", picture.Zones.Select(static zone => zone.Id)), Arc = null, Light = null, LabelX = null, LabelY = null };
+				var zone = Of(from, added) with
+				{
+					// It joins a label that several have. Beside one of its own it gets its own too.
+					Id = PictureEdits.NewId("z", picture.Zones.Select(static zone => zone.Id)), Arc = null, Light = null, LabelX = null, LabelY = null,
+					Label = from.Label is null || picture.Zones.Count(other => other.Label == from.Label) > 1 ? from.Label : NewLabel(picture),
+				};
 				if (from.Arc is not null)
 				{
 					// Beside an arrow another axis gets one too, and a button a small zone in the middle.
@@ -285,7 +399,10 @@ public static class LinkedZones
 	public static ProfileDocument Assign(ProfileDocument document, string alias, string pictureId, string zoneId, string group) =>
 		Change(document, alias, pictureId, zoneId, (device, picture, zone) => device.Groups?.GetValueOrDefault(group) is not { } of ? picture : picture with
 		{
-			Zones = picture.Zones.Replace(zone, Whole(picture, group, of.Kind is DeviceGroupKind.Hat or DeviceGroupKind.Thumbstick ? zone with { Shape = PictureZoneShape.Ellipse } : zone)),
+			Zones = picture.Zones.Replace(zone, Whole(picture, group, zone with
+			{
+				Shape = of.Kind is DeviceGroupKind.Hat or DeviceGroupKind.Thumbstick ? PictureZoneShape.Ellipse : zone.Shape, Label = GroupOf(device, zone) == group ? zone.Label : null,
+			})),
 		});
 
 	/// <summary>
@@ -441,7 +558,7 @@ public static class LinkedZones
 			var zones = picture.Zones.Remove(removed);
 			if (removed.LabelX is not null)
 			{
-				var own = SetOf(device, picture, removed);
+				var own = Sharing(device, picture, removed);
 				own.Remove(removed);
 				if (own.Count > 0 && Pinned(own) is null)
 				{

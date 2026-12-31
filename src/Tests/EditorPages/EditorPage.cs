@@ -181,8 +181,9 @@ internal sealed class EditorPage : IAsyncDisposable
 	/// <summary>One event of a drag with the left button.</summary>
 	/// <param name="name">"down", "move" or "up".</param>
 	/// <param name="y">How far below the top of the window the pointer is.</param>
-	public Task PointerAsync(string selector, string name, double y, bool isCtrl = false) => DoAsync(() =>
-		RaiseAsync(_Renderer.Page.One(selector).Path, $"onpointer{name}", new PointerEventArgs { Type = $"pointer{name}", ClientY = y, Buttons = name == "up" ? 0 : 1, CtrlKey = isCtrl }));
+	/// <param name="x">How far from its left side.</param>
+	public Task PointerAsync(string selector, string name, double y, bool isCtrl = false, double x = 0.0) => DoAsync(() =>
+		RaiseAsync(_Renderer.Page.One(selector).Path, $"onpointer{name}", new PointerEventArgs { Type = $"pointer{name}", ClientX = x, ClientY = y, Buttons = name == "up" ? 0 : 1, CtrlKey = isCtrl }));
 
 	/// <inheritdoc cref="PageNavigation.Open"/>
 	public Task FollowAsync(string link) => DoAsync(() =>

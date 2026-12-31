@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Microsoft.AspNetCore.Components;
 
 namespace SharpSticks.ProfileEditor;
@@ -13,13 +14,16 @@ public abstract class PointedPart : LivePart, IDisposable
 	/// <summary>The zone of the part, see <see cref="PictureZoneView.Id"/>.</summary>
 	[Parameter] public string ZoneId { get; set; } = string.Empty;
 
+	/// <summary>More zones of the same part, with which it shares a line.</summary>
+	[Parameter] public ImmutableArray<string> OtherZones { get; set; } = [];
+
 	/// <summary>Its key in the group.</summary>
 	protected abstract string PartKey { get; }
 
 	/// <summary>The pointer is on the part, in its zone or in the label.</summary>
 	protected bool IsPointed { get; private set; }
 
-	private bool IsPointedNow => Pointed?.IsOn(ZoneId, PartKey) == true;
+	private bool IsPointedNow => Pointed is { } pointed && (pointed.IsOn(ZoneId, PartKey) || OtherZones.Any(zone => pointed.IsOn(zone, PartKey)));
 
 	protected override void OnParametersSet()
 	{
