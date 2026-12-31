@@ -198,7 +198,7 @@ public abstract class CustomGrid(string place)
 
 	/// <summary>Answers a question. Runs the user's code.</summary>
 	/// <exception cref="InvalidOperationException">There is no such preview, or the numbers don't fit it.</exception>
-	internal static GridAnswer Answer(CustomKinds kinds, GridQuestion question, CancellationToken cancellation)
+	public static GridAnswer Answer(CustomKinds kinds, GridQuestion question, CancellationToken cancellation)
 	{
 		if (kinds.Find(question.Type, question.Package) is not { } kind || CustomPlace.PreviewOf(kind.Schema, question.Place) is not { } shown)
 		{
