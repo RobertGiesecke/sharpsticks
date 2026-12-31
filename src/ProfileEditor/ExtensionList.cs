@@ -99,7 +99,7 @@ public sealed record Extension
 	public string OriginText => Missing is not null ? string.Empty : HasSource ? "code on this PC" : Script is not null ? "script" : IsRemote ? "nuget.org" : "file";
 
 	/// <summary>With who made it.</summary>
-	public string OriginDetails => Script is { } script ? script.IsCopy ? $"{OriginText}, copied from {script.Name}" : $"script {script.Name}" : By is { Length: > 0 } by ? IsRemote ? $"{OriginText}, by {by}" : $"{OriginText}, made by {by} as it says" : OriginText;
+	public string OriginDetails => Script is { } script ? script.IsCopy ? $"{OriginText}, copied from {script.Name}" : $"script {script.Name}" : By is { Length: > 0 } by ? IsRemote ? $"{OriginText}, by {by}" : $"{OriginText}, made by {by}" : OriginText;
 
 	public string StateText => NeedsPermission ? IsOther ? "you are asked before it runs" : "not allowed yet"
 		: Status == CustomBuildStatus.Building ? "building…"

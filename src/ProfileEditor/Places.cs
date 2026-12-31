@@ -160,14 +160,25 @@ public static class PlaceText
 				return ($"Shared modifier {SharedModifiers.Name(document, curve)}", OfCurve(work, name));
 			case ComputedInputs.Group when document.Computed?.GetValueOrDefault(name) is { } source:
 				return ($"{(States.Is(source) ? "State" : "Input")} {ComputedInputs.Name(document, source)}", Of(work, problem with { Ids = [name] }));
+			case ValueOutputEdits.Part when ValueOutputEdits.All(document) is var outputs && index >= 0 && index < outputs.Length:
+				return ($"Output {ValueOutputEdits.Name(document, outputs[index])}", Of(work, problem with { Ids = [outputs[index].Id] }));
+			case "devices" when document.Devices?.GetValueOrDefault(name) is { } device:
+				// A light in one of its pictures.
+				return ($"{PictureName(device, path)} of {device.Name ?? name}", Of(work, problem with { Ids = [name] }));
 			default:
 				return null;
 		}
 	}
 
-	/// <summary>Where custom types are used. Several settings of one route are one line.</summary>
+	private static string PictureName(DeviceDto device, string path) =>
+		ProblemPlace.Split(path).FirstOrDefault(static part => part.Name == DevicePictures.Key).Index is { } index
+		&& DevicePictures.Of(device).ElementAtOrDefault(index)?.Name is { Length: > 0 } given
+			? $"Picture “{given}”"
+			: "Picture";
+
+	/// <summary>Where custom types are used. Several settings of one route are one line, and no line shows a path of the file.</summary>
 	public static IEnumerable<(string Text, Place? Place)> OfUses(Workspace work, IEnumerable<CustomUse> uses) =>
-		uses.Select(use => OfPath(work, use.Path) ?? (use.Path, null)).DistinctBy(static use => use.Text);
+		uses.Select(use => OfPath(work, use.Path) ?? ("Somewhere in the profile", null)).DistinctBy(static use => use.Text);
 
 	/// <summary>
 	/// The first route that uses a shared curve: the details show the curve of a route. With the part of its

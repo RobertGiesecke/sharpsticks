@@ -70,7 +70,7 @@ public class EditorExtensionTests
 	{
 		var remote = new Extension { Id = "Acme.Curves", IsRemote = true, By = "acme", Version = "1.0.0" };
 		Assert.Equal("nuget.org, by acme", remote.OriginDetails);
-		Assert.Equal("file, made by acme as it says", (remote with { IsRemote = false }).OriginDetails);
+		Assert.Equal("file, made by acme", (remote with { IsRemote = false }).OriginDetails);
 		Assert.Equal("nuget.org", (remote with { By = null }).OriginDetails);
 		Assert.Equal(("2.0.0 available", "live"), ((remote with { Available = "2.0.0" }).StateText, (remote with { Available = "2.0.0" }).StateTone));
 	}
