@@ -35,7 +35,7 @@ public sealed class PicturesPageTests
 
 	private static string[] Zones(EditorPage page) => [..page.All("#pictures .pz").Select(static zone => zone["data-zone"]!)];
 	private static string[] Rows(EditorPage page) => [..page.All("#pictures .pz-row").Select(static row => $"{row["data-part"]} {row.Text}")];
-	private static string[] Offered(EditorPage page) => [..page.All($"{Tools} button").Select(static button => button.Text)];
+	private static string[] Offered(EditorPage page) => [..page.All($"{Tools} button").Where(static button => button["id"] is not ("zone-flat" or "zone-tilt-like")).Select(static button => button.Text)];
 	private static string? Selected(EditorPage page) => page.All("#pictures .pz.sel").SingleOrDefault()?["data-zone"];
 
 	[Fact]
@@ -295,8 +295,8 @@ public sealed class PicturesPageTests
 		Assert.False(page.Has("#pictures .pz-block") || page.Has("#pictures .pz-signs"));
 		await page.ClickAsync("#pic-edit");
 		await page.ClickAsync("[data-zone=z2]");
-		Assert.False(page.Has(Tools));
+		Assert.Empty(Offered(page));
 		await page.ClickAsync("[data-zone=z3]");
-		Assert.False(page.Has(Tools));
+		Assert.Empty(Offered(page));
 	}
 }

@@ -8,8 +8,9 @@ namespace SharpSticks.ProfileEditor;
 /// <param name="HasOthers">Smaller ones lie on it, so it must not come to the front, not even while it is pointed at.</param>
 public readonly record struct ZoneStack(int? Level, bool HasOthers)
 {
+	/// <param name="ratio">The width of the picture by its height.</param>
 	/// <returns>One for each zone, in their order.</returns>
-	public static ZoneStack[] Of(IReadOnlyList<PictureZone> zones)
+	public static ZoneStack[] Of(IReadOnlyList<PictureZone> zones, double ratio = 1.0)
 	{
 		int[] order = Order(zones);
 		var stack = new ZoneStack[zones.Count];
@@ -17,7 +18,7 @@ public readonly record struct ZoneStack(int? Level, bool HasOthers)
 		{
 			for (var below = 0; below < above; below++)
 			{
-				if (ZoneCover.Overlap(zones[order[above]], zones[order[below]]))
+				if (ZoneCover.Overlap(zones[order[above]], zones[order[below]], ratio))
 				{
 					stack[order[above]] = stack[order[above]] with { Level = above };
 					stack[order[below]] = stack[order[below]] with { HasOthers = true };
@@ -32,7 +33,7 @@ public readonly record struct ZoneStack(int? Level, bool HasOthers)
 	public static ImmutableArray<PictureZone> Above(IReadOnlyList<PictureZone> zones, int index) =>
 		[..Order(zones).SkipWhile(other => other != index).Skip(1).Select(other => zones[other])];
 
-	/// <summary>The largest one first. Of two that are as large, the later one is above, as they are drawn.</summary>
+	/// <summary>The arrows of axes first, which are mostly empty, then the largest one. Of two that are as large, the later one is above, as they are drawn.</summary>
 	private static int[] Order(IReadOnlyList<PictureZone> zones) =>
-		[..Enumerable.Range(0, zones.Count).OrderByDescending(index => zones[index].Width * zones[index].Height)];
+		[..Enumerable.Range(0, zones.Count).OrderByDescending(index => zones[index].Arc is null ? zones[index].Width * zones[index].Height : double.MaxValue)];
 }

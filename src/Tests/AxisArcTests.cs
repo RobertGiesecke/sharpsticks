@@ -1,0 +1,262 @@
+using System.Collections.Immutable;
+using SharpSticks.ProfileEditor;
+using SharpSticks.Profiles;
+
+namespace SharpSticks.Tests;
+
+/// <summary>Zones that lie at an angle, and the arrows of axes on pictures: their geometry, how they are dragged, and what is stored.</summary>
+public sealed class AxisArcTests
+{
+	private const double Ratio = 800.0 / 600.0;
+	private static readonly DevicePicture Picture = new() { Id = "p1", File = $"{1:x64}.webp", Width = 800, Height = 600 };
+	private static readonly PictureZone Drawn = new() { Id = "z1", Axis = Axis.Z, X = 0.35, Y = 0.7, Width = 0.3, Height = 0.12 };
+
+	private static PictureZone Shaped(AxisZoneShape shape, PictureZone? zone = null) => AxisArcs.Shaped(Picture, zone ?? Drawn, shape);
+
+	private static PictureZone Stored(PictureZone zone) => Assert.Single(DevicePictures.Of(DevicePictures.With(new() { Name = "Stick" }, [Picture with { Zones = [zone] }]))[0].Zones);
+
+	[Theory]
+	[InlineData(AxisZoneShape.Rectangle)]
+	[InlineData(AxisZoneShape.Ellipse)]
+	[InlineData(AxisZoneShape.Twist)]
+	[InlineData(AxisZoneShape.Sides)]
+	[InlineData(AxisZoneShape.Forward)]
+	public void EachShape_IsKnownAgain_AlsoAfterItWasStored(AxisZoneShape shape)
+	{
+		var zone = Shaped(shape);
+		Assert.Equal(shape, AxisArcs.ShapeOf(zone));
+
+		var stored = Stored(zone);
+		Assert.Equal(shape, AxisArcs.ShapeOf(stored));
+		Assert.Equal(shape > AxisZoneShape.Ellipse, stored.Arc is not null);
+		Assert.Equal(stored, Stored(stored));
+
+		// An older editor shows a zone at the place of the arrow.
+		Assert.True(stored is { X: >= 0.0, Y: >= 0.0, Width: > 0.02, Height: > 0.02 } && stored.X + stored.Width <= 1.0001 && stored.Y + stored.Height <= 1.0001);
+
+		// Back to a plain shape, nothing of the arrow is left.
+		Assert.Equal((null, null), Shaped(AxisZoneShape.Rectangle, zone) is var plain ? (plain.Arc, plain.Tilt) : default);
+	}
+
+	[Fact]
+	public void ATwist_GoesFromTheLeftToTheRight_InFrontOfTheGrip_AndEndsBehindIt()
+	{
+		var twist = Shaped(AxisZoneShape.Twist);
+		var (low, middle, high) = (AxisArcs.At(twist, twist.Arc!.From), AxisArcs.At(twist, AxisArcs.AngleOf(twist.Arc, 0.0)), AxisArcs.At(twist, twist.Arc.To));
+
+		Assert.True(low.X < middle.X && middle.X < high.X);
+		Assert.True(low.IsBack && high.IsBack && !middle.IsBack);
+		Assert.True(middle.Y > low.Y);
+		Assert.Contains(AxisArcs.Band(twist, twist.Arc.From, twist.Arc.To), static piece => piece.IsBack);
+
+		// All of it in front, if that is wanted.
+		Assert.All(AxisArcs.Whole(twist with { Arc = twist.Arc with { Behind = false } }), static piece => Assert.False(piece.IsBack));
+	}
+
+	[Fact]
+	public void AStick_IsTiltedAroundTheFoot_ThatItIsTwistedAround()
+	{
+		var twist = Shaped(AxisZoneShape.Twist);
+		var picture = Picture with { Zones = [twist] };
+		var sides = AxisArcs.Shaped(picture, new() { Id = "z2", Axis = Axis.X, X = 0.45, Y = 0.1, Width = 0.1, Height = 0.05 }, AxisZoneShape.Sides);
+
+		Assert.Equal((twist.Arc!.X, twist.Arc.Y), (sides.Arc!.X, sides.Arc.Y));
+		var top = AxisArcs.At(sides, AxisArcs.Middle(sides.Arc));
+		Assert.Equal((0.5, 0.125 / Ratio), (Math.Round(top.X, 6), Math.Round(top.Y, 6)), (left, right) => Math.Abs(left.Item1 - right.Item1) < 1e-5 && Math.Abs(left.Item2 - right.Item2) < 1e-5);
+	}
+
+	[Fact]
+	public void Swap_TurnsTheWayAround()
+	{
+		var sides = Shaped(AxisZoneShape.Sides);
+		var swapped = AxisArcs.Swapped(sides);
+
+		Assert.Equal(AxisArcs.At(sides, sides.Arc!.To), AxisArcs.At(swapped, AxisArcs.AngleOf(swapped.Arc!, -1.0)));
+		Assert.Equal(sides, AxisArcs.Swapped(swapped));
+	}
+
+	[Theory]
+	[InlineData(AxisZoneShape.Twist)]
+	[InlineData(AxisZoneShape.Sides)]
+	[InlineData(AxisZoneShape.Forward)]
+	public void AHandle_FollowsThePointer(AxisZoneShape shape)
+	{
+		var zone = Shaped(shape);
+		foreach (var part in (ZonePart[])[ZonePart.ArcFrom, ZonePart.ArcTo, ZonePart.ArcSize])
+		{
+			// Not moved, nothing changes. An end is found in steps.
+			Assert.InRange(Apart(AxisArcs.HandleOf(AxisArcs.Dragged(Picture, zone, zone, part, 0.0, 0.0), part), AxisArcs.HandleOf(zone, part)), 0.0, 0.004);
+		}
+
+		var from = AxisArcs.HandleOf(zone, ZonePart.ArcSize);
+		var sized = AxisArcs.Dragged(Picture, zone, zone, ZonePart.ArcSize, 0.03, 0.02 * Ratio);
+		Assert.InRange(Apart(AxisArcs.HandleOf(sized, ZonePart.ArcSize), (from.X + 0.03, from.Y + 0.02)), 0.0, 1e-6);
+		Assert.Equal((zone.Arc!.X, zone.Arc.Y, zone.Tilt), (sized.Arc!.X, sized.Arc.Y, sized.Tilt));
+
+		static double Apart((double X, double Y) one, (double X, double Y) other) => double.Hypot(one.X - other.X, one.Y - other.Y);
+	}
+
+	[Fact]
+	public void TheEnds_StayApart_AndInTheirOrder()
+	{
+		var zone = Shaped(AxisZoneShape.Sides);
+		for (var press = 0; press < 40; press++)
+		{
+			zone = AxisArcs.Nudged(Picture, zone, ZonePart.ArcTo, -1, 0, isLarge: true);
+		}
+
+		Assert.Equal(10.0, zone.Arc!.To - zone.Arc.From, 6);
+	}
+
+	[Fact]
+	public void OnlyAnAxis_HasAnArrow()
+	{
+		var twist = Shaped(AxisZoneShape.Twist);
+		Assert.NotNull(PictureEdits.Assigned(twist, "stick", new DeviceAxisSourceDto { Device = "stick", Axis = Axis.X }).Arc);
+		Assert.Null(PictureEdits.Fit(PictureEdits.Assigned(twist, "stick", new DeviceButtonSourceDto { Device = "stick", Button = 3 })).Arc);
+	}
+
+	// ---- Zones at an angle ---------------------------------------------------------------------
+
+	[Theory]
+	[InlineData(0.0, 0.0, 0.0)]
+	[InlineData(60.0, -90.0, 0.0)]
+	[InlineData(40.0, 30.0, 75.0)]
+	[InlineData(85.0, 200.0, -20.0)]
+	public void ASurface_LeadsIntoThePicture_AndBack(double lean, double towards, double turn)
+	{
+		var surface = ZoneSurface.Of(new() { Lean = lean, Towards = towards, Turn = turn });
+		var (x, y) = surface.ToPicture(0.3, -0.7);
+		var (backX, backY) = surface.FromPicture(x, y);
+		Assert.Equal((0.3, -0.7), (Math.Round(backX, 9), Math.Round(backY, 9)));
+
+		// It gets shorter along the pin, and stays as it is across.
+		var plain = ZoneSurface.Of(new() { Lean = lean, Towards = towards });
+		var (sin, cos) = Math.SinCos(double.DegreesToRadians(towards));
+		Assert.Equal(Math.Cos(double.DegreesToRadians(lean)), plain.ToPicture(cos, sin) is var along ? double.Hypot(along.X, along.Y) : 0.0, 9);
+		Assert.Equal(1.0, plain.ToPicture(-sin, cos) is var across ? double.Hypot(across.X, across.Y) : 0.0, 9);
+	}
+
+	[Fact]
+	public void ThePinOfTheBall_IsWhereItWasPut()
+	{
+		var tilt = ZoneTilts.Leaning(new() { Turn = 30.0 }, 0.3, -0.4);
+		var (x, y) = ZoneTilts.PinOf(tilt);
+		Assert.Equal((0.3, -0.4, 30.0), (Math.Round(x, 9), Math.Round(y, 9), tilt.Turn));
+
+		// Outside of the ball it leans as far as it can, and near the middle it is flat.
+		Assert.Equal(ZoneTilt.MostLean, ZoneTilts.Leaning(null, 3.0, 0.0).Lean);
+		Assert.Null(ZoneTilts.Tidy(ZoneTilts.Leaning(null, 0.05, 0.03)));
+		Assert.Equal(new() { Turn = -90.0 }, ZoneTilts.Tidy(new() { Lean = 2.0, Towards = 40.0, Turn = 270.0 }));
+	}
+
+	[Fact]
+	public void ATilt_IsStored_AndAZoneWithoutOne_SaysNothingAboutIt()
+	{
+		var tilt = new ZoneTilt { Lean = 42.5, Towards = -30.0, Turn = 15.0 };
+		var zone = new PictureZone { Id = "z1", Button = 3, X = 0.1, Y = 0.2, Width = 0.05, Height = 0.05, Tilt = tilt };
+
+		Assert.Equal(zone, Stored(zone));
+		var text = DevicePictures.With(new() { Name = "Stick" }, [Picture with { Zones = [zone with { Tilt = null }] }]).Ui!.ToJsonString();
+		Assert.DoesNotContain("tilt", text, StringComparison.Ordinal);
+		Assert.DoesNotContain("arc", text, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void TheCornerOfATiltedZone_FollowsThePointer_AndTheOppositeOneStays()
+	{
+		var zone = new PictureZone { Id = "z1", Button = 3, X = 0.4, Y = 0.4, Width = 0.1, Height = 0.1, Tilt = new() { Lean = 50.0, Towards = -60.0, Turn = 20.0 } };
+		var sized = ZoneTilts.Dragged(zone, 0.03, 0.02, Ratio);
+
+		var (corner, dragged) = (ZoneTilts.EdgeOf(zone, 1, 1, 0.0, Ratio), ZoneTilts.EdgeOf(sized, 1, 1, 0.0, Ratio));
+		Assert.Equal((corner.X + 0.03, corner.Y + 0.02), dragged, (left, right) => Math.Abs(left.Item1 - right.Item1) < 1e-9 && Math.Abs(left.Item2 - right.Item2) < 1e-9);
+		var (opposite, stays) = (ZoneTilts.EdgeOf(zone, -1, -1, 0.0, Ratio), ZoneTilts.EdgeOf(sized, -1, -1, 0.0, Ratio));
+		Assert.Equal(opposite, stays, (left, right) => Math.Abs(left.X - right.X) < 1e-9 && Math.Abs(left.Y - right.Y) < 1e-9);
+	}
+
+	[Fact]
+	public void AZone_IsTurnedToThePointer_WithShiftInSteps()
+	{
+		var zone = new PictureZone { Id = "z1", Button = 3, X = 0.4, Y = 0.4, Width = 0.1, Height = 0.1 };
+		var middle = ZoneTilts.MiddleOf(zone);
+
+		Assert.Equal(new() { Turn = 90.0 }, ZoneTilts.TurnedTo(zone, (middle.X + 0.2, middle.Y), Ratio, isStepped: false).Tilt);
+		Assert.Equal(new() { Turn = 90.0 }, ZoneTilts.TurnedTo(zone, (middle.X + 0.2, middle.Y + 0.02), Ratio, isStepped: true).Tilt);
+		Assert.Null(ZoneTilts.TurnedTo(zone, (middle.X, middle.Y - 0.2), Ratio, isStepped: false).Tilt);
+	}
+
+	[Fact]
+	public void TiltedZones_CoverWhatIsSeenOfThem()
+	{
+		// Two long zones side by side. Seen nearly from the edge that is between them, they are apart from what lies there.
+		var zone = new PictureZone { Id = "z1", Button = 1, X = 0.2, Y = 0.4, Width = 0.2, Height = 0.05 };
+		var above = new PictureZone { Id = "z2", Button = 2, X = 0.28, Y = 0.3, Width = 0.03, Height = 0.05 };
+
+		Assert.False(ZoneCover.Overlap(zone, above, Ratio));
+		Assert.True(ZoneCover.Overlap(zone with { Tilt = new() { Turn = 90.0 } }, above, Ratio));
+		Assert.True(ZoneCover.Overlap(above, zone with { Tilt = new() { Turn = 90.0 } }, Ratio));
+		var beside = above with { X = 0.36, Y = 0.4 };
+		Assert.True(ZoneCover.Overlap(zone, beside, Ratio));
+		Assert.False(ZoneCover.Overlap(zone with { Tilt = new() { Lean = 80.0 } }, beside, Ratio));
+	}
+
+	[Fact]
+	public void ALineBehindATiltedZone_IsHiddenWhereTheZoneIsSeen()
+	{
+		var outline = ZoneTilts.Outline(new() { Id = "z", Tilt = new() { Turn = 45.0 } }, 2.0, 2.0);
+		var (enter, leave) = Assert.NotNull(ZoneTilts.Inside((-2.0, 0.0), (2.0, 0.0), outline));
+		Assert.Equal((0.5 - Math.Sqrt(2.0) / 4.0, 0.5 + Math.Sqrt(2.0) / 4.0), (enter, leave), (left, right) => Math.Abs(left.Item1 - right.Item1) < 1e-9 && Math.Abs(left.Item2 - right.Item2) < 1e-9);
+		Assert.Null(ZoneTilts.Inside((-2.0, 1.2), (2.0, 1.2), outline.Select(static point => (point.X, point.Y * 0.8)).ToArray()));
+	}
+
+	[Fact]
+	public void TheLabelOfAnArrow_LeadsToItsFrontPart()
+	{
+		var twist = Shaped(AxisZoneShape.Twist);
+		var labels = PictureLabels.Place((900.0, 500.0), Ratio, [new() { Zone = twist, Width = 60.0, Height = 28.0, IsRouted = true }], LabelsShown.All);
+		var (to, picture) = (labels.Labels[0].To, labels.Picture);
+
+		var front = AxisArcs.Whole(twist).Where(static piece => !piece.IsBack).SelectMany(static piece => piece.Outline);
+		Assert.Contains(front, point => double.Hypot(picture.X + point.X * picture.Width - to.X, picture.Y + point.Y * picture.Width - to.Y) < 4.0);
+	}
+
+	[Theory]
+	[InlineData(-90.0)]
+	[InlineData(90.0)]
+	public void TheSignsOfATwist_AreBesideItsHeads_AwayFromTheGrip(double towards)
+	{
+		var twist = Shaped(AxisZoneShape.Twist) with { Tilt = new() { Lean = 70.0, Towards = towards } };
+		var (low, high) = (AxisArcs.Sign(twist, false), AxisArcs.Sign(twist, true));
+
+		Assert.True(low.X < AxisArcs.At(twist, twist.Arc!.From).X && high.X > AxisArcs.At(twist, twist.Arc.To).X);
+		Assert.Equal(3, AxisArcs.Signs(twist).Count(static letter => letter == 'M'));
+	}
+
+	[Fact]
+	public void TheLinesToArrows_DontGoAcrossTheSigns_OrOtherArrows()
+	{
+		var twist = Shaped(AxisZoneShape.Twist);
+		var picture = Picture with { Zones = [twist] };
+		var sides = AxisArcs.Shaped(picture, new() { Id = "z2", Axis = Axis.X, X = 0.45, Y = 0.1, Width = 0.1, Height = 0.05 }, AxisZoneShape.Sides);
+		var forward = AxisArcs.Shaped(picture, new() { Id = "z3", Axis = Axis.Y, X = 0.45, Y = 0.1, Width = 0.1, Height = 0.05 }, AxisZoneShape.Forward);
+		PictureZone[] zones = [sides, forward, twist];
+		var placed = PictureLabels.Place((900.0, 500.0), Ratio, [..zones.Select(static zone => new PictureLabel { Zone = zone, Width = 60.0, Height = 28.0, IsRouted = true })], LabelsShown.All);
+
+		foreach (var (label, own) in placed.Labels.Zip(zones))
+		{
+			// In shares of the picture's width. A little before the end, which is on the band.
+			var (from, to) = (Share(label.From), Share(label.To));
+			for (var step = 0; step < 98; step++)
+			{
+				var point = (X: from.X + (to.X - from.X) * step / 100.0, Y: from.Y + (to.Y - from.Y) * step / 100.0);
+				foreach (var zone in zones)
+				{
+					Assert.True(double.Hypot(AxisArcs.Sign(zone, true).X - point.X, AxisArcs.Sign(zone, true).Y - point.Y) > 0.008, $"The line to {own.Id} goes across the plus of {zone.Id}.");
+					Assert.True(zone == own || zone == twist || !AxisArcs.Head(zone, false).Outline.Append(AxisArcs.Tip(zone, true)).Any(corner => double.Hypot(corner.X - point.X, corner.Y - point.Y) < 0.004), $"The line to {own.Id} goes across a head of {zone.Id}.");
+				}
+			}
+		}
+
+		(double X, double Y) Share((double X, double Y) point) => ((point.X - placed.Picture.X) / placed.Picture.Width, (point.Y - placed.Picture.Y) / placed.Picture.Width);
+	}
+}

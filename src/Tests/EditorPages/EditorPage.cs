@@ -198,6 +198,12 @@ internal sealed class EditorPage : IAsyncDisposable
 		return Task.CompletedTask;
 	});
 
+	/// <inheritdoc cref="FakeBrowser.ClearPictures"/>
+	public HashSet<string> ClearPictures => _Browser.ClearPictures;
+
+	/// <inheritdoc cref="FakeBrowser.PictureClearsTo"/>
+	public string? PictureClearsTo { set => _Browser.PictureClearsTo = value; }
+
 	/// <inheritdoc cref="FakeBrowser.PicturesAsked"/>
 	public int PicturesAsked => _Browser.PicturesAsked;
 

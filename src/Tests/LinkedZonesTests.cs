@@ -149,6 +149,9 @@ public sealed class LinkedZonesTests
 		Parts = Parts(("press", 6)).Add("x", new() { Axis = Axis.X }).Add("y", new() { Axis = Axis.Y }).Add("twist", new() { Axis = Axis.Z }),
 	};
 
+	/// <summary>A small one for a thumb, which can't be twisted.</summary>
+	private static readonly DeviceGroupDto Thumb = Stick with { Name = "Thumbstick", Parts = Stick.Parts!.Remove("twist") };
+
 	/// <summary>Round on the screen: the picture is twice as wide as high.</summary>
 	private static PictureZone WholeStick(double width) => Zone("z1") with { X = 0.3, Y = 0.2, Width = width, Height = 2.0 * width, Group = "g", Shape = PictureZoneShape.Ellipse };
 
@@ -161,44 +164,95 @@ public sealed class LinkedZonesTests
 	[Fact]
 	public void AStick_IsSplitIntoRoundZones_WhereItsSymbolsAre_AndJoinedToTheSameZone()
 	{
-		var whole = WholeStick(0.2) with { LabelX = 1.2, LabelY = 0.3 };
-		var split = LinkedZones.Split(Document(Stick, whole), "stick", "p1", "z1");
+		var whole = WholeStick(0.14) with { LabelX = 1.2, LabelY = 0.3 };
+		var split = LinkedZones.Split(Document(Thumb, whole), "stick", "p1", "z1");
 
-		Assert.Equal("X:0,0.64 Y:-0.64,0 Z:0.51,-0.51 press:0,0", Middles(whole, split));
+		Assert.Equal("X:0,0.64 Y:-0.64,0 press:0,0", Middles(whole, split));
 		var parts = Zones(split);
 		Assert.Equal(("z1", 1.2), (parts[0].Id, parts[0].LabelX));
-		Assert.All(parts, static zone => Assert.Equal((0.05, 0.1, PictureZoneShape.Ellipse), (Math.Round(zone.Width, 6), Math.Round(zone.Height, 6), zone.Shape)));
+		Assert.All(parts, static zone => Assert.Equal((0.035, 0.07, PictureZoneShape.Ellipse), (Math.Round(zone.Width, 6), Math.Round(zone.Height, 6), zone.Shape)));
 		Assert.DoesNotContain(true, parts.SelectMany((one, index) => parts.Skip(index + 1).Select(other => ZoneCover.Overlap(one, other))));
 
 		var joined = Assert.Single(Zones(LinkedZones.Join(split, "stick", "p1", "z1")));
-		Assert.Equal((0.3, 0.2, 0.2, 0.4), (Math.Round(joined.X, 6), Math.Round(joined.Y, 6), Math.Round(joined.Width, 6), Math.Round(joined.Height, 6)));
+		Assert.Equal((0.3, 0.2, 0.14, 0.28), (Math.Round(joined.X, 6), Math.Round(joined.Y, 6), Math.Round(joined.Width, 6), Math.Round(joined.Height, 6)));
 		Assert.Equal(("g", PictureZoneShape.Ellipse), (joined.Group, joined.Shape));
+	}
+
+	[Fact]
+	public void AStickThatIsHeldAsAWhole_GetsAnArrowForEachAxis_AroundTheSameFoot()
+	{
+		// One that can be twisted, and is large on the picture.
+		var whole = WholeStick(0.2) with { LabelX = 1.2, LabelY = 0.3 };
+		var split = LinkedZones.Split(Document(Stick, whole), "stick", "p1", "z1");
+
+		var parts = Zones(split);
+		Assert.Equal([(Axis.X, AxisZoneShape.Sides), (Axis.Y, AxisZoneShape.Forward), (Axis.Z, AxisZoneShape.Twist)], parts.Where(static zone => zone.Arc is not null).Select(static zone => (zone.Axis!.Value, AxisArcs.ShapeOf(zone))).Order());
+		Assert.Equal((0.4, 0.3), Assert.Single(parts.Where(static zone => zone.Arc is not null).Select(static zone => (Math.Round(zone.Arc!.X, 6), Math.Round(zone.Arc.Y, 6))).Distinct()));
+		Assert.Equal((6, null, null), Assert.Single(parts, static zone => zone.Arc is null) is var press ? (press.Button, press.Tilt, press.Arc) : default);
+
+		var joined = Assert.Single(Zones(LinkedZones.Join(split, "stick", "p1", parts[2].Id)));
+		Assert.Equal((0.3, 0.2, 0.2, 0.4), (Math.Round(joined.X, 6), Math.Round(joined.Y, 6), Math.Round(joined.Width, 6), Math.Round(joined.Height, 6)));
+		Assert.Equal((null, null, 1.2), (joined.Arc, joined.Tilt, joined.LabelX));
+	}
+
+	[Theory]
+	[InlineData(false, 0.2, "X:Sides Y:Forward")]
+	[InlineData(true, 0.05, "X:Sides Y:Forward Z:Twist")]
+	[InlineData(false, 0.05, "X:Ellipse Y:Ellipse")]
+	public void ALargeStick_OrOneThatCanBeTwisted_GetsArrows_ForTheAxesThatItHas(bool canTwist, double width, string expected)
+	{
+		var whole = WholeStick(width);
+		var split = LinkedZones.Split(Document(canTwist ? Stick : Thumb, whole), "stick", "p1", "z1");
+		Assert.Equal(expected, string.Join(' ', Zones(split).Where(static zone => zone.Axis is not null).Select(static zone => $"{zone.Axis}:{AxisArcs.ShapeOf(zone)}").Order(StringComparer.Ordinal)));
+
+		// The foot stays, and the zone for all is as high as it was, or as high as the arrows need.
+		var joined = Assert.Single(Zones(LinkedZones.Join(split, "stick", "p1", "z1")));
+		Assert.Equal(whole.Y + whole.Height, joined.Y + joined.Height, 0.02);
+		Assert.Equal(whole.X + whole.Width / 2.0, joined.X + joined.Width / 2.0, 0.02);
+		Assert.Null(joined.Arc);
+	}
+
+	[Fact]
+	public void ThePartsOfATiltedHat_LieOnItsSurface_AndJoinToTheSameZone()
+	{
+		// Turned by a quarter: what is up on the hat is at the right in the picture.
+		var tilt = new ZoneTilt { Turn = 90.0 };
+		var whole = Zone("z1") with { X = 0.3, Y = 0.2, Width = 0.12, Height = 0.24, Group = "g", Shape = PictureZoneShape.Ellipse, Tilt = tilt };
+		var split = LinkedZones.Split(Document(Castle, whole), "stick", "p1", "z1");
+
+		var (up, press) = (Zones(split).Single(static zone => zone.Button == 16), Zones(split).Single(static zone => zone.Button == 22));
+		Assert.True(up.X > press.X + press.Width / 2.0 && Math.Abs(up.Y - press.Y) < 1e-9);
+		Assert.All(Zones(split), zone => Assert.Equal(tilt, zone.Tilt));
+
+		var joined = Assert.Single(Zones(LinkedZones.Join(split, "stick", "p1", press.Id)));
+		Assert.Equal(tilt, joined.Tilt);
+		Assert.InRange(Math.Abs(joined.X - whole.X) + Math.Abs(joined.Y - whole.Y), 0.0, 0.02);
 	}
 
 	[Fact]
 	public void ThePartsOfAStick_CoverNoOtherZone_IfThereIsAPlace()
 	{
-		var whole = WholeStick(0.2);
-		Assert.Equal("X:0,-0.64 Y:0.64,0 Z:-0.51,-0.51 press:0,0", Middles(whole, Split(On("a", 0.0, 1.0), On("b", -1.0, 0.0), On("c", 0.8, -0.8))));
+		var whole = WholeStick(0.14);
+		Assert.Equal("X:0,-0.64 Y:0.64,0 press:0,0", Middles(whole, Split(On("a", 0.0, 1.0), On("b", -1.0, 0.0), On("c", 0.8, -0.8))));
 
 		// All places are covered: the first one. A larger zone below the stick covers none.
-		Assert.Equal("X:0,0.64 Y:-0.64,0 Z:0.51,-0.51 press:0,0", Middles(whole, Split(On("a", 0.0, 1.0), On("b", 0.0, -1.0), On("c", 0.0, 0.0))));
-		Assert.Equal("X:0,0.64 Y:-0.64,0 Z:0.51,-0.51 press:0,0", Middles(whole, Split(Zone("grip", 9, 0.0, 0.0, 1.0))));
+		Assert.Equal("X:0,0.64 Y:-0.64,0 press:0,0", Middles(whole, Split(On("a", 0.0, 1.0), On("b", 0.0, -1.0), On("c", 0.0, 0.0))));
+		Assert.Equal("X:0,0.64 Y:-0.64,0 press:0,0", Middles(whole, Split(Zone("grip", 9, 0.0, 0.0, 1.0))));
 
-		ProfileDocument Split(params PictureZone[] others) => LinkedZones.Split(Document(Stick, [..others, whole]), "stick", "p1", "z1");
+		ProfileDocument Split(params PictureZone[] others) => LinkedZones.Split(Document(Thumb, [..others, whole]), "stick", "p1", "z1");
 
 		PictureZone On(string id, double x, double y) => PartPlaces.At(whole, (x, y), 0.02, 0.04) with { Id = id, Button = 9 };
 	}
 
 	[Theory]
-	[InlineData(0.2, 0.05)]
+	[InlineData(0.14, 0.035)]
 	[InlineData(0.08, 0.03)]
 	[InlineData(0.04, 0.03)]
 	[InlineData(0.02, 0.02)]
 	public void ThePartsOfASmallStick_CanStillBeHit_AndAreInsideOfIt(double width, double expected)
 	{
 		var whole = WholeStick(width);
-		var parts = Zones(LinkedZones.Split(Document(Stick, whole), "stick", "p1", "z1", least: 0.03));
+		var parts = Zones(LinkedZones.Split(Document(Thumb, whole), "stick", "p1", "z1", least: 0.03));
 
 		Assert.All(parts, zone =>
 		{
@@ -230,7 +284,7 @@ public sealed class LinkedZonesTests
 	[InlineData(DeviceGroupKind.Stages, 0.3)]
 	public void AZoneThatIsAssigned_LooksAsAfterSplittingAndJoiningIt(DeviceGroupKind kind, double size)
 	{
-		var group = kind switch { DeviceGroupKind.Hat => Castle, DeviceGroupKind.Thumbstick => Stick, _ => Trigger };
+		var group = kind switch { DeviceGroupKind.Hat => Castle, DeviceGroupKind.Thumbstick => size < 0.1 ? Thumb : Stick, _ => Trigger };
 		var drawn = Zone("z1", size: size) with { Height = 2.0 * size, LabelX = 1.1, LabelY = 0.2 };
 
 		var assigned = LinkedZones.Assign(Document(group, drawn, Zone("z2", 5)), "stick", "p1", "z1", "g");

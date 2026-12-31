@@ -6,9 +6,15 @@ namespace SharpSticks.ProfileEditor;
 /// <summary>Whether zones of a picture lie on each other, in the shapes that they are drawn in.</summary>
 public static class ZoneCover
 {
-	/// <summary>Zones that only touch don't.</summary>
-	public static bool Overlap(PictureZone one, PictureZone other)
+	/// <summary>Zones that only touch don't. Of an arrow it is the whole rectangle around it.</summary>
+	/// <param name="ratio">The width of the picture by its height. It counts for tilted zones.</param>
+	public static bool Overlap(PictureZone one, PictureZone other, double ratio = 1.0)
 	{
+		if (ZoneTilts.IsTilted(one) || ZoneTilts.IsTilted(other))
+		{
+			return ZoneTilts.Overlap(Plain(one), Plain(other), ratio);
+		}
+
 		if (one.X >= other.X + other.Width || other.X >= one.X + one.Width || one.Y >= other.Y + other.Height || other.Y >= one.Y + one.Height)
 		{
 			return false;
@@ -23,16 +29,18 @@ public static class ZoneCover
 		};
 	}
 
+	private static PictureZone Plain(PictureZone zone) => zone.Arc is null ? zone : zone with { Arc = null, Tilt = null, Shape = PictureZoneShape.Rectangle };
+
 	/// <summary>The first of some places that no zone covers.</summary>
 	/// <param name="places">The best one first.</param>
 	/// <param name="at">What stands at a place.</param>
 	/// <returns>Null if all of them are covered.</returns>
-	public static (double X, double Y)? FirstFree(ImmutableArray<(double X, double Y)> places, Func<(double X, double Y), PictureZone> at, IReadOnlyCollection<PictureZone> zones)
+	public static (double X, double Y)? FirstFree(ImmutableArray<(double X, double Y)> places, Func<(double X, double Y), PictureZone> at, IReadOnlyCollection<PictureZone> zones, double ratio = 1.0)
 	{
 		foreach (var place in places)
 		{
 			var standing = at(place);
-			if (!zones.Any(zone => Overlap(zone, standing)))
+			if (!zones.Any(zone => zone.Arc is null && Overlap(zone, standing, ratio)))
 			{
 				return place;
 			}

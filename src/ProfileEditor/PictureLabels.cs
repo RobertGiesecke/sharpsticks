@@ -23,6 +23,18 @@ public enum ZonePart
 	/// <summary>The corner that resizes it.</summary>
 	Grip,
 	Label,
+
+	/// <summary>The low end of the arrow of an axis (<see cref="AxisArcs"/>).</summary>
+	ArcFrom,
+
+	/// <summary>Its high end.</summary>
+	ArcTo,
+
+	/// <summary>The middle of its band, for its size and where on the circle it is.</summary>
+	ArcSize,
+
+	/// <summary>The handle outside of a zone that turns it.</summary>
+	Turn,
 }
 
 /// <summary>A place in pixels, from the upper left corner of the part of the pane that a picture has.</summary>
@@ -272,9 +284,54 @@ public sealed record PictureLabels
 		public int Index => index;
 		public PictureLabel Label => label;
 
-		private readonly int[] _Together = Together(zones);
+		private readonly int[] _Together = Together(zones, number => ZoneOf(label, number).Arc is null);
 
-		public bool IsRound(int number) => (number == 0 ? label.Zone : label.Others[number - 1]).Shape == PictureZoneShape.Ellipse;
+		private static PictureZone ZoneOf(PictureLabel label, int number) => number == 0 ? label.Zone : label.Others[number - 1];
+
+		/// <summary>It is an arrow: only a small part of its rectangle.</summary>
+		public bool IsArc(int number) => ZoneOf(label, number).Arc is not null;
+
+		/// <summary>The border of a zone that doesn't lie flat in the picture, as it is seen. Null for all others.</summary>
+		public (double X, double Y)[]? TiltedEdge(int number) => ZoneTilts.IsTilted(ZoneOf(label, number)) ? [..EdgeOf(number).Select(point => (zones[number].X + point.X, zones[number].Y + point.Y))] : null;
+
+		/// <summary>What of an arrow the lines of labels shouldn't go across.</summary>
+		public List<(double X, double Y)[]> ShapesOf(int number) => AxisArcs.Shapes(ZoneOf(label, number)).ConvertAll(shape => shape.Select(point => OnScreen(number, point)).ToArray());
+
+		/// <summary>Where the line to an arrow can end, and how much longer a line to the outer edge of the band may be to be better: the edges of its band and the sides of its heads, those behind the device last.</summary>
+		public IEnumerable<((double X, double Y) Place, double Worse)> EndsOf(int number)
+		{
+			var stored = ZoneOf(label, number);
+			return AxisArcs.Edge(stored).Select(point => (OnScreen(number, point), 0.0))
+				.Concat(AxisArcs.HeadSides(stored).Select(side => (OnScreen(number, side.Place), side.IsBack ? 60.0 : 15.0)))
+				.Concat(AxisArcs.Edge(stored, isOuter: false).Select(point => (OnScreen(number, point), 40.0)));
+		}
+
+		// Of a place on the picture, whose width counts for both directions.
+		private (double X, double Y) OnScreen(int number, (double X, double Y) point)
+		{
+			var (stored, zone) = (ZoneOf(label, number), zones[number]);
+			var (width, height) = (zone.Width / stored.Width, zone.Height / stored.Height);
+			return (zone.X + (point.X - stored.X) * width, zone.Y + point.Y * width - stored.Y * height);
+		}
+
+		private readonly Dictionary<int, ImmutableArray<(double X, double Y)>> _Edges = [];
+
+		// In pixels from the corner of its zone, so that it moves with that.
+		private ImmutableArray<(double X, double Y)> EdgeOf(int number)
+		{
+			if (!_Edges.TryGetValue(number, out var edge))
+			{
+				var (stored, zone) = (ZoneOf(label, number), zones[number]);
+				var (width, height) = (zone.Width / stored.Width, zone.Height / stored.Height);
+				_Edges.Add(number, edge = stored.Arc is not null
+					? [..AxisArcs.Edge(stored).Select(point => ((point.X - stored.X) * width, point.Y * width - stored.Y * height))]
+					: [..ZoneTilts.Outline(stored, zone.Width, zone.Height).Select(point => (point.X + zone.Width / 2.0, point.Y + zone.Height / 2.0))]);
+			}
+
+			return edge;
+		}
+
+		public bool IsRound(int number) => ZoneOf(label, number).Shape == PictureZoneShape.Ellipse;
 
 		/// <summary>That of the label, then those that share it.</summary>
 		public LabelRect[] Zones => zones;
@@ -345,6 +402,12 @@ public sealed record PictureLabels
 		private ((double X, double Y) From, (double X, double Y) To) LineFrom((double X, double Y) from, int number)
 		{
 			var ((x, y), zone) = (from, zones[number]);
+			if (IsArc(number) || ZoneTilts.IsTilted(ZoneOf(label, number)))
+			{
+				var (nearX, nearY) = EdgeOf(number).MinBy(point => Math.Pow(zone.X + point.X - x, 2.0) + Math.Pow(zone.Y + point.Y - y, 2.0));
+				return (from, (zone.X + nearX, zone.Y + nearY));
+			}
+
 			if (!IsRound(number))
 			{
 				return (from, (Math.Clamp(x, zone.X, zone.Right), Math.Clamp(y, zone.Y, zone.Bottom)));
@@ -356,14 +419,14 @@ public sealed record PictureLabels
 		}
 
 		/// <summary>Which zones lie together, as the first of those that each belongs to: another one is closer than the size of a zone.</summary>
-		private static int[] Together(LabelRect[] zones)
+		private static int[] Together(LabelRect[] zones, Func<int, bool> canBe)
 		{
 			var sets = Enumerable.Range(0, zones.Length).ToArray();
 			for (var one = 0; one < zones.Length; one++)
 			{
 				for (var other = one + 1; other < zones.Length; other++)
 				{
-					if (sets[one] != sets[other] && AreClose(zones[one], zones[other]))
+					if (sets[one] != sets[other] && canBe(one) && canBe(other) && AreClose(zones[one], zones[other]))
 					{
 						var (kept, gone) = (Math.Min(sets[one], sets[other]), Math.Max(sets[one], sets[other]));
 						for (var index = 0; index < sets.Length; index++)
@@ -556,6 +619,47 @@ public sealed record PictureLabels
 			}
 		}
 
+		/// <summary>Where the line to an arrow ends: at the nearest point of its band that is reached across as few arrows as can be, its own included, and better on the outer edge.</summary>
+		private (double X, double Y) BesideArrows((double X, double Y) from, (double X, double Y) to, Box of, int number)
+		{
+			_Arrows ??= [.._All.SelectMany(static box => Enumerable.Range(0, box.Zones.Length).Where(box.IsArc).SelectMany(box.ShapesOf))];
+			var (best, least) = (to, (Crossed: int.MaxValue, Distance: double.MaxValue));
+			foreach (var ((x, y), worse) in of.EndsOf(number))
+			{
+				var distance = double.Hypot(x - from.X, y - from.Y);
+
+				// It ends on the edge, which isn't across it.
+				var share = distance < 2.0 ? 0.0 : 1.0 - 1.5 / distance;
+				var end = (X: from.X + (x - from.X) * share, Y: from.Y + (y - from.Y) * share);
+				var tried = (_Arrows.Count(shape => IsAcross(from, end, shape)), distance + worse);
+				if (tried.CompareTo(least) < 0)
+				{
+					(best, least) = ((x, y), tried);
+				}
+			}
+
+			return best;
+
+			static bool IsAcross((double X, double Y) from, (double X, double Y) to, (double X, double Y)[] shape)
+			{
+				for (var index = 0; index < shape.Length; index++)
+				{
+					var (one, other) = (shape[index], shape[(index + 1) % shape.Length]);
+					if (Side(from, to, one) != Side(from, to, other) && Side(one, other, from) != Side(one, other, to))
+					{
+						return true;
+					}
+				}
+
+				return false;
+			}
+
+			static bool Side((double X, double Y) from, (double X, double Y) to, (double X, double Y) point) => (to.X - from.X) * (point.Y - from.Y) > (to.Y - from.Y) * (point.X - from.X);
+		}
+
+		/// <summary>The parts of all arrows on the picture.</summary>
+		private List<(double X, double Y)[]>? _Arrows;
+
 		/// <summary>
 		/// Where a line ends that would end on a smaller zone, which lies on the edge of the one that is meant: at the nearest point of
 		/// the edge that no other zone covers. It would seem to belong to the smaller one.
@@ -565,12 +669,22 @@ public sealed record PictureLabels
 			const int points = 72;
 			const double apart = 4.0;
 			var zone = of.Zones[number];
+			if (of.IsArc(number))
+			{
+				return BesideArrows(from, to, of, number);
+			}
+
 			if (!IsCovered(to))
 			{
 				return to;
 			}
 
 			var (best, least) = (to, double.MaxValue);
+			if (of.TiltedEdge(number) is { } edge)
+			{
+				return edge.Where(point => !IsCovered(point)).DefaultIfEmpty(to).MinBy(point => Math.Pow(point.X - from.X, 2.0) + Math.Pow(point.Y - from.Y, 2.0));
+			}
+
 			for (var point = 0; point < points; point++)
 			{
 				var (sin, cos) = Math.SinCos(point * 2.0 * Math.PI / points);
@@ -612,7 +726,7 @@ public sealed record PictureLabels
 			{
 				for (var number = 0; number < box.Zones.Length; number++)
 				{
-					if ((box.Index, number) != (of.Box.Index, of.Number) && Behind(from, to, box.Zones[number], box.IsRound(number)) is { } behind && behind.Leave < 1.0)
+					if ((box.Index, number) != (of.Box.Index, of.Number) && !box.IsArc(number) && (box.TiltedEdge(number) is { } edge ? ZoneTilts.Inside(from, to, edge) : Behind(from, to, box.Zones[number], box.IsRound(number))) is { } behind && behind.Leave < 1.0)
 					{
 						hidden.Add(behind);
 					}

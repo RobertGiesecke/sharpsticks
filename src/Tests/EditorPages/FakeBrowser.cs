@@ -307,6 +307,12 @@ internal sealed class FakeBrowser : BrowserObject, IJSInProcessRuntime
 	/// <summary>What the app would give and take over HTTP.</summary>
 	public PictureFiles PictureFiles { set => _Pictures.Files = value; }
 
+	/// <summary>The pictures with a transparent background.</summary>
+	public HashSet<string> ClearPictures => _Pictures.Clear;
+
+	/// <summary>What a picture is stored as without its background. Null if that can't be removed.</summary>
+	public string? PictureClearsTo { set => _Pictures.ClearsTo = value; }
+
 	/// <summary>Where the app would keep the package files that the page sends over HTTP.</summary>
 	public SentPackages Packages { get; set; } = null!;
 
@@ -337,6 +343,12 @@ internal sealed class FakeBrowser : BrowserObject, IJSInProcessRuntime
 		public List<(string Name, byte[] Content)> Downloads { get; } = [];
 		public int Asked { get; private set; }
 
+		/// <summary>The pictures with a transparent background.</summary>
+		public HashSet<string> Clear { get; } = [];
+
+		/// <summary>What a picture is stored as without its background. Null if that can't be removed.</summary>
+		public string? ClearsTo { get; set; }
+
 		public void Give(string file, bool isChosen)
 		{
 			using var result = JsonDocument.Parse($$"""{ "file": "{{file}}", "width": 800, "height": 600, "chosen": {{(isChosen ? "true" : "false")}} }""");
@@ -358,6 +370,15 @@ internal sealed class FakeBrowser : BrowserObject, IJSInProcessRuntime
 				case "show":
 					Asked++;
 					return Files.Find((string)args[0]!) is null ? null : $"blob:{args[0]}";
+				case "isClear":
+					return Clear.Contains((string)args[0]!);
+				case "clear":
+					var cleared = ClearsTo is { } file ? $$"""{ "file": "{{file}}", "width": 800, "height": 600 }""" : """{ "message": "It isn’t of one color." }""";
+					using (var result = JsonDocument.Parse(cleared))
+					{
+						return result.RootElement.Clone();
+					}
+
 				case "bytes":
 					return Files.Find((string)args[0]!) is { } path ? File.ReadAllBytes(path) : null;
 				case "store":

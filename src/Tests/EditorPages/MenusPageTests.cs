@@ -381,7 +381,7 @@ public sealed class MenusPageTests
 		await page.ChooseInMenuAsync("Edit this zone");
 		Assert.True(IsOn(page, "#pic-edit"));
 		Assert.True(page.One(Zone(1)).HasClass("sel"));
-		Assert.Equal(["Go to Twist", "Add route in Main", "/ Change control… [Enter]", "Rename", "Make it an ellipse", "Delete zone [Delete]"], await page.MenuAsync(Zone(2)));
+		Assert.Equal(["Go to Twist", "Add route in Main", "/ Change control… [Enter]", "Rename", "Make it an ellipse", "Make it an arrow around the grip", "Make it an arrow from side to side", "Make it an arrow forward and back", "Delete zone [Delete]"], await page.MenuAsync(Zone(2)));
 		Assert.True(page.One(Zone(2)).HasClass("sel"));
 		await page.ChooseInMenuAsync("Make it an ellipse");
 		Assert.Contains("Make it a rectangle", await page.MenuAsync(Zone(2)));

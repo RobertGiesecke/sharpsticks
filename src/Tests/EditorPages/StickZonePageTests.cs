@@ -164,7 +164,7 @@ public sealed class StickZonePageTests
 	[Theory]
 	[InlineData("#undo")]
 	[InlineData("#zone-join")]
-	public async Task OneZoneEach_MakesRoundOnes_AndThereAreTwoWaysBack(string back)
+	public async Task OneZoneEach_MakesAnArrowForEachAxis_AndThereAreTwoWaysBack(string back)
 	{
 		// Round on the screen, for a picture of 800 by 600.
 		var (page, _) = await OpenAsync(Whole with { Width = 0.15, Height = 0.2, Shape = PictureZoneShape.Ellipse });
@@ -172,7 +172,7 @@ public sealed class StickZonePageTests
 		await page.ClickAsync("#pic-edit");
 		await page.ClickAsync("[data-zone=z1]");
 		await page.ClickAsync("#zone-split");
-		Assert.Equal(4, page.All("#pictures .pz.round").Count);
+		Assert.Equal((3, 1), (page.All("#pictures .pz.arc").Count, page.All("#pictures .pz.round").Count));
 		Assert.False(page.Has(".pz.whole"));
 
 		await page.ClickAsync(back);

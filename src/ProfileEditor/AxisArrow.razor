@@ -1,0 +1,112 @@
+@* The arrow of an axis on a picture. Its far half is a drawing of its own behind the picture, so there are two of these for one zone. *@
+@inherits LivePart
+@if (Zone.Arc is not null && _Body is { } body)
+{
+	<svg class="pz-arc @(IsBack ? "back" : null) @(IsMarked ? "marked" : null)" viewBox="@Box" preserveAspectRatio="none" aria-hidden="true" data-arc="@Zone.Id">
+		@if (!IsBack && IsFlat && _Hidden is { Length: > 0 } hidden)
+		{
+			<g class="arc-hidden"><path class="arc-body" d="@hidden"/><path class="arc-live" d="@_LiveHidden"/></g>
+		}
+		<path class="arc-body" d="@body"/>
+		<path class="arc-live" d="@_Live"/>
+		<path class="arc-sign out" d="@_Signs"/>
+		<path class="arc-sign" d="@_Signs"/>
+	</svg>
+}
+
+@code {
+	private (AxisArc Arc, ZoneTilt? Tilt)? _Of;
+	private string? _Body;
+
+	/// <summary>The far half, for the drawing in front of a picture that would cover it.</summary>
+	private string _Hidden = string.Empty;
+	private string _Live = string.Empty;
+	private string _LiveHidden = string.Empty;
+	private string _Signs = string.Empty;
+	private (double Value, double RestsAt)? _Value;
+	private (double Value, double RestsAt)? _Drawn;
+
+	[Parameter, EditorRequired] public PictureZone Zone { get; set; } = null!;
+
+	/// <summary>The width of the picture by its height.</summary>
+	[Parameter, EditorRequired] public double Ratio { get; set; }
+
+	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
+
+	/// <summary>The device, as the lists name it.</summary>
+	[Parameter, EditorRequired] public string Group { get; set; } = null!;
+
+	[Parameter] public string? Origin { get; set; }
+	[Parameter] public string? Twin { get; set; }
+	[Parameter] public DeviceAxisSourceDto? Axis { get; set; }
+
+	/// <summary>Only the far half. It is as large as the picture. Otherwise the drawing is that of the near half, in the element of the zone.</summary>
+	[Parameter] public bool IsBack { get; set; }
+
+	/// <summary>The picture hides everything behind it, so the far half is shown in front of it, but fainter.</summary>
+	[Parameter] public bool IsFlat { get; set; }
+
+	/// <summary>Selected here or in the list.</summary>
+	[Parameter] public bool IsMarked { get; set; }
+
+	/// <summary>What is lit belongs to the arrow before.</summary>
+	private bool _IsOld;
+
+	private string Box => IsBack ? Invariant($"0 0 {AxisArcs.Units:0} {AxisArcs.Units / Ratio:0.##}")
+		: Invariant($"{Zone.X * AxisArcs.Units:0.##} {Zone.Y / Ratio * AxisArcs.Units:0.##} {Zone.Width * AxisArcs.Units:0.##} {Zone.Height / Ratio * AxisArcs.Units:0.##}");
+
+	private static string Invariant(FormattableString text) => FormattableString.Invariant(text);
+
+	protected override string? Key => Origin is null ? null : LiveControl.KeyOf(Group, Origin);
+	protected override string? AlsoKey => Origin is null || Twin is null ? null : LiveControl.KeyOf(Group, Twin);
+
+	protected override void OnParametersSet()
+	{
+		if (Zone.Arc is { } arc && _Of != (arc, Zone.Tilt))
+		{
+			var parts = AxisArcs.Whole(Zone);
+			(_Of, _Body, _Hidden, _IsOld) = ((arc, Zone.Tilt), AxisArcs.Path(parts, IsBack), AxisArcs.Path(parts, true), true);
+			_Signs = IsBack ? string.Empty : AxisArcs.Signs(Zone);
+		}
+
+		base.OnParametersSet();
+		Fill();
+	}
+
+	protected override bool Update()
+	{
+		var control = Origin is null ? null : Values?.Controls.Of(Group, Origin);
+		var also = Origin is null || Twin is null ? null : Values?.Controls.Of(Group, Twin);
+		var rest = Axis is null ? 0.0 : DetailsInput.Rest(Work.Document, Axis, Work.Kinds, control?.SeenAtRest);
+
+		// In steps that can be seen. At rest nothing is lit, as with a zone of any other shape.
+		_Value = (control?.Value is null or 0.0 ? also?.Value ?? control?.Value : control.Value) is { } value && PictureZoneView.Level(value, rest) > 0.0
+			? (Math.Round(value * 100.0) / 100.0, rest) : null;
+		return Fill();
+	}
+
+	/// <returns>Whether something else is lit now.</returns>
+	private bool Fill()
+	{
+		if (Zone.Arc is not { } arc || _Drawn == _Value && !_IsOld)
+		{
+			return false;
+		}
+
+		(_Drawn, _IsOld) = (_Value, false);
+		if (_Value is not var (value, rest))
+		{
+			(_Live, _LiveHidden) = (string.Empty, string.Empty);
+			return true;
+		}
+
+		var parts = AxisArcs.Band(Zone, AxisArcs.AngleOf(arc, rest), AxisArcs.AngleOf(arc, value));
+		if (Math.Abs(value) > 0.98)
+		{
+			parts.Add(AxisArcs.Head(Zone, value > 0.0));
+		}
+
+		(_Live, _LiveHidden) = (AxisArcs.Path(parts, IsBack), IsFlat && !IsBack ? AxisArcs.Path(parts, true) : string.Empty);
+		return true;
+	}
+}

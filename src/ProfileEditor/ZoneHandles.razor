@@ -1,0 +1,56 @@
+@* What the selected zone is dragged by, besides itself and its corner: one that turns it, or those of the arrow of an axis. *@
+@if (Zone.Arc is { } arc)
+{
+	var middle = AxisArcs.HandleOf(Zone, ZonePart.ArcSize);
+	<svg class="zone-handles" viewBox="@Box" preserveAspectRatio="none" aria-hidden="true"><path d="@Foot(arc, middle)"/></svg>
+	@foreach (var (part, id, name, tip) in _Ends)
+	{
+		var (x, y) = AxisArcs.HandleOf(Zone, part);
+		@Handle(part, id, name, tip, x, y * Ratio)
+	}
+}
+else if (CanTurn)
+{
+	var ((fromX, fromY), (x, y)) = (ZoneTilts.EdgeOf(Zone, 0, -1, 0.0, Ratio), ZoneTilts.EdgeOf(Zone, 0, -1, Outside / Width, Ratio));
+	<svg class="zone-handles" viewBox="@Box" preserveAspectRatio="none" aria-hidden="true"><path d="@FormattableString.Invariant($"M{fromX * AxisArcs.Units:0.#} {fromY / Ratio * AxisArcs.Units:0.#}L{x * AxisArcs.Units:0.#} {y / Ratio * AxisArcs.Units:0.#}")"/></svg>
+	@Handle(ZonePart.Turn, "zone-turn", "Turn", "Drag it around the zone to turn it, with Shift in steps of 15 degrees. (Arrow keys, with Shift in larger steps)", x, y)
+}
+
+@code {
+	/// <summary>How far the handle that turns a zone is from it, in pixels.</summary>
+	private const double Outside = 16.0;
+
+	private static readonly (ZonePart Part, string Id, string Name, string Tip)[] _Ends =
+	[
+		(ZonePart.ArcFrom, "arc-from", "End at −", "The end where the axis is low. Drag it along the arrow. (Arrow keys, with Shift in larger steps)"),
+		(ZonePart.ArcTo, "arc-to", "End at +", "The end where the axis is high. Drag it along the arrow. (Arrow keys, with Shift in larger steps)"),
+		(ZonePart.ArcSize, "arc-size", "Size and place", "Drag it outwards to make the arrow larger, or sideways to move both ends along the circle. (Arrow keys, with Shift in larger steps)"),
+	];
+
+	[Parameter, EditorRequired] public PictureZone Zone { get; set; } = null!;
+
+	/// <summary>The width of the picture by its height.</summary>
+	[Parameter, EditorRequired] public double Ratio { get; set; }
+
+	/// <summary>That of the picture, in pixels.</summary>
+	[Parameter, EditorRequired] public double Width { get; set; }
+
+	/// <summary>See <see cref="ZoneTilts.CanTurn"/>.</summary>
+	[Parameter] public bool CanTurn { get; set; }
+
+	[Parameter] public EventCallback<(PointerEventArgs Args, ZonePart Part)> OnDown { get; set; }
+	[Parameter] public EventCallback<(KeyboardEventArgs Args, ZonePart Part)> OnKey { get; set; }
+
+	private string Box => FormattableString.Invariant($"0 0 {AxisArcs.Units:0} {AxisArcs.Units / Ratio:0.##}");
+
+	private RenderFragment Handle(ZonePart part, string id, string name, string tip, double x, double y) =>
+		@<span class="zone-handle" @key="id" id="@id" role="button" tabindex="0" aria-label="@name" title="@tip" data-action="" style="@(FormattableString.Invariant($"left:{x * 100.0:0.##}%;top:{y * 100.0:0.##}%"))"
+		       @onpointerdown="args => OnDown.InvokeAsync((args, part))" @onpointerdown:stopPropagation="true" @onkeydown="args => OnKey.InvokeAsync((args, part))"></span>;
+
+	// A small cross at the middle of the circle, and a line from there to the band.
+	private static string Foot(AxisArc arc, (double X, double Y) middle)
+	{
+		var (x, y) = (arc.X * AxisArcs.Units, arc.Y * AxisArcs.Units);
+		return FormattableString.Invariant($"M{x - 10.0:0.#} {y:0.#}h20M{x:0.#} {y - 10.0:0.#}v20M{x:0.#} {y:0.#}L{middle.X * AxisArcs.Units:0.#} {middle.Y * AxisArcs.Units:0.#}");
+	}
+}

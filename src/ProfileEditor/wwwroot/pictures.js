@@ -54,6 +54,127 @@ export function download(name, content) {
     setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
 
+/** What a picture shows, as its pixels. */
+async function pixels(name, side) {
+    const url = await show(name);
+    if (!url) {
+        return null;
+    }
+
+    // The page may show the address of a picture, but not fetch it.
+    const bitmap = new Image();
+    bitmap.src = url;
+    await bitmap.decode();
+    const scale = Math.min(1, side / Math.max(bitmap.width, bitmap.height));
+    const canvas = new OffscreenCanvas(Math.max(1, Math.round(bitmap.width * scale)), Math.max(1, Math.round(bitmap.height * scale)));
+    const context = canvas.getContext('2d', { willReadFrequently: true });
+    context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    return { canvas, context, image: context.getImageData(0, 0, canvas.width, canvas.height) };
+}
+
+/** Whether something behind the device could be seen: a good part of the picture is transparent. */
+export async function isClear(name) {
+    const { image } = await pixels(name, 100) ?? {};
+    let clear = 0;
+    for (let at = 3; at < (image?.data.length ?? 0); at += 4) {
+        clear += image.data[at] < 16 ? 1 : 0;
+    }
+
+    return !!image && clear > image.data.length / 4 * 0.03;
+}
+
+/**
+ * Stores a picture once more, without what is of the color of its edge and connected to that. A pixel at the edge of the device
+ * is a mix of both: it gets the color of the device beside it, and is as transparent as it had of the background.
+ */
+export async function clear(name, maxBytes) {
+    const { canvas, context, image } = await pixels(name, Infinity) ?? {};
+    if (!canvas) {
+        return { message: 'The picture isn’t here, so nothing can be removed from it.' };
+    }
+
+    const { width, height } = canvas;
+    const { data } = image;
+    const near = 14;
+    const edge = [];
+    for (let x = 0; x < width; x++) {
+        edge.push(x, (height - 1) * width + x);
+    }
+
+    for (let y = 0; y < height; y++) {
+        edge.push(y * width, y * width + width - 1);
+    }
+
+    const middle = (part) => edge.map((at) => data[at * 4 + part]).sort((a, b) => a - b)[edge.length >> 1];
+    const back = [middle(0), middle(1), middle(2)];
+    const isBack = (at) => Math.max(Math.abs(data[at * 4] - back[0]), Math.abs(data[at * 4 + 1] - back[1]), Math.abs(data[at * 4 + 2] - back[2])) <= near;
+    if (edge.filter(isBack).length < edge.length * 0.5) {
+        return { message: 'The background of this picture isn’t of one color, so it can’t be removed.' };
+    }
+
+    // 1 for the background, and 2 and 3 for the pixels next to it.
+    const kind = new Uint8Array(width * height);
+    let next = edge.filter((at) => isBack(at) && !kind[at] && (kind[at] = 1));
+    while (next.length > 0) {
+        const at = next.pop();
+        const x = at % width;
+        for (const beside of [x > 0 ? at - 1 : -1, x < width - 1 ? at + 1 : -1, at - width, at + width]) {
+            if (beside >= 0 && beside < kind.length && !kind[beside] && isBack(beside)) {
+                kind[beside] = 1;
+                next.push(beside);
+            }
+        }
+    }
+
+    for (const ring of [2, 3]) {
+        for (let at = 0; at < kind.length; at++) {
+            const x = at % width;
+            if (!kind[at] && [x > 0 ? at - 1 : -1, x < width - 1 ? at + 1 : -1, at - width, at + width].some((beside) => beside >= 0 && beside < kind.length && kind[beside] === ring - 1)) {
+                kind[at] = ring;
+            }
+        }
+    }
+
+    const source = data.slice();
+    for (let at = 0; at < kind.length; at++) {
+        if (kind[at] === 1) {
+            data[at * 4 + 3] = 0;
+        } else if (kind[at]) {
+            // The device beside it: the mean of the pixels around that aren't mixed.
+            const own = [0, 0, 0];
+            let count = 0;
+            const [x, y] = [at % width, Math.floor(at / width)];
+            for (let row = Math.max(0, y - 3); row <= Math.min(height - 1, y + 3); row++) {
+                for (let column = Math.max(0, x - 3); column <= Math.min(width - 1, x + 3); column++) {
+                    const other = row * width + column;
+                    if (!kind[other]) {
+                        count++;
+                        for (let part = 0; part < 3; part++) {
+                            own[part] += source[other * 4 + part];
+                        }
+                    }
+                }
+            }
+
+            if (count > 0) {
+                const way = own.map((sum, part) => sum / count - back[part]);
+                const length = way.reduce((sum, value) => sum + value * value, 0);
+                const share = length < 900 ? 1 : way.reduce((sum, value, part) => sum + value * (source[at * 4 + part] - back[part]), 0) / length;
+                if (share < 0.95) {
+                    for (let part = 0; part < 3; part++) {
+                        data[at * 4 + part] = own[part] / count;
+                    }
+
+                    data[at * 4 + 3] = Math.round(255 * Math.max(0, share));
+                }
+            }
+        }
+    }
+
+    context.putImageData(image, 0, 0);
+    return send(await canvas.convertToBlob({ type: 'image/webp', quality: 0.88 }), width, height, 'This picture', maxBytes);
+}
+
 /** Scales a picture down, stores it as WebP in the app, and says what it is called there. */
 async function keep(file, maxSide, maxBytes) {
     let bitmap;
@@ -77,8 +198,13 @@ async function keep(file, maxSide, maxBytes) {
         blob = await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.85 });
     }
 
+    const kept = await send(blob, width, height, `“${file.name}”`, maxBytes);
+    return kept.message ? kept : { ...kept, name: (file.name || '').replace(/\.[^.]+$/, '') };
+}
+
+async function send(blob, width, height, what, maxBytes) {
     if (blob.size > maxBytes) {
-        return { message: `“${file.name}” is larger than ${Math.round(maxBytes / 1048576)} MB even after it was scaled down, so it isn’t kept.` };
+        return { message: `${what} is larger than ${Math.round(maxBytes / 1048576)} MB even after it was scaled down, so it isn’t kept.` };
     }
 
     try {
@@ -89,7 +215,7 @@ async function keep(file, maxSide, maxBytes) {
         }
 
         urls.set(answer.file, Promise.resolve(URL.createObjectURL(blob)));
-        return { file: answer.file, width, height, name: (file.name || '').replace(/\.[^.]+$/, '') };
+        return { file: answer.file, width, height };
     } catch {
         return { message: 'The picture could not be sent to SharpSticks.' };
     }

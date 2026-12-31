@@ -107,8 +107,16 @@ public abstract class ProfileWatchTestBase : IAsyncDisposable
 
 	private protected ProfileEntry Entry(string id = "test") => _Store.Find(id)!;
 
+	/// <summary>Whether no profile can be started. A watcher still can.</summary>
+	private protected volatile bool _LaunchFails;
+
 	private protected IRunnerProcess Launch(RunnerCommand command)
 	{
+		if (_LaunchFails && !command.IsWatch)
+		{
+			throw new InvalidOperationException("It can't be started.");
+		}
+
 		var child = new Child(command, text =>
 		{
 			lock (_Order)
@@ -389,6 +397,31 @@ public abstract class ProfileWatchTestBase : IAsyncDisposable
 
 	/// <summary>The pedals become another product: the registry of declared devices is process-wide, so that needs another process.</summary>
 	private protected static string OtherPedals(string text) => text.Replace("00000003-0000", "00000004-0000");
+
+	/// <summary>In Cruise, with a page that shows it.</summary>
+	private protected (Child Run, Page Page) RunInCruise()
+	{
+		var run = Run();
+		Until(() => run.Builds == 1 && _Supervisor.Current is not null, "The profile does not run.");
+		var page = new Page(_Hub);
+		page.Subscribe("test", ["roll"], controls: true);
+		page.Next("telemetry");
+		run.Stick.PressButton(8);
+		Assert.Equal("cruise", Text(page.Next("layer.changed"), "layer"));
+		return (run, page);
+	}
+
+	private protected Child NextWatcher()
+	{
+		var watcher = NextChild();
+		Assert.True(watcher.Command.IsWatch);
+		return watcher;
+	}
+
+	private protected static void FromWatcher(Page page, bool isWatch = true) =>
+		page.Next("values", message => Text(message, "type") == "telemetry" && Text(message, "source") == (isWatch ? "watch" : null));
+
+	private protected static string? LayerOf(Child child) => RunnerMessage.ToHandover(child.Command.Handover)?.Layers.LastOrDefault();
 }
 
 /// <summary>A profile that runs or is only watched, and what both send.</summary>
@@ -1035,31 +1068,6 @@ public sealed class PausedProfileWatchTests : ProfileWatchTestBase
 		Assert.Equal((1, 1), (run.Builds, other.Builds));
 		Assert.Empty(_Failures);
 	}
-
-	/// <summary>In Cruise, with a page that shows it.</summary>
-	private (Child Run, Page Page) RunInCruise()
-	{
-		var run = Run();
-		Until(() => run.Builds == 1 && _Supervisor.Current is not null, "The profile does not run.");
-		var page = new Page(_Hub);
-		page.Subscribe("test", ["roll"], controls: true);
-		page.Next("telemetry");
-		run.Stick.PressButton(8);
-		Assert.Equal("cruise", Text(page.Next("layer.changed"), "layer"));
-		return (run, page);
-	}
-
-	private Child NextWatcher()
-	{
-		var watcher = NextChild();
-		Assert.True(watcher.Command.IsWatch);
-		return watcher;
-	}
-
-	private static void FromWatcher(Page page, bool isWatch = true) =>
-		page.Next("values", message => Text(message, "type") == "telemetry" && Text(message, "source") == (isWatch ? "watch" : null));
-
-	private static string? LayerOf(Child child) => RunnerMessage.ToHandover(child.Command.Handover)?.Layers.LastOrDefault();
 
 	/// <summary>Its own process does nothing while it is paused. The buttons that change the mode are seen, and it stays where it was.</summary>
 	[Theory]

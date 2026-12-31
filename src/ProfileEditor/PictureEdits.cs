@@ -103,14 +103,14 @@ public static class PictureEdits
 		Width = Math.Clamp(width, LeastSide, 1.0 - zone.X), Height = Math.Clamp(height, LeastSide, 1.0 - zone.Y),
 	};
 
-	/// <summary>Inside the picture and not too small to hit.</summary>
+	/// <summary>Inside the picture and not too small to hit. Only an axis can have an arrow.</summary>
 	public static PictureZone Fit(PictureZone zone)
 	{
 		var width = Math.Clamp(Finite(zone.Width), LeastSide, 1.0);
 		var height = Math.Clamp(Finite(zone.Height), LeastSide, 1.0);
 		return zone with
 		{
-			Width = width, Height = height, X = Math.Clamp(Finite(zone.X), 0.0, 1.0 - width), Y = Math.Clamp(Finite(zone.Y), 0.0, 1.0 - height),
+			Arc = zone.Axis is null ? null : zone.Arc, Width = width, Height = height, X = Math.Clamp(Finite(zone.X), 0.0, 1.0 - width), Y = Math.Clamp(Finite(zone.Y), 0.0, 1.0 - height),
 		};
 
 		static double Finite(double value) => double.IsFinite(value) ? value : 0.0;

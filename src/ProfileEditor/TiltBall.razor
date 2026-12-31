@@ -1,0 +1,81 @@
+@* How the selected zone lies in the picture, as a pin on a ball that is seen from above: in the middle the zone is flat, and further out it leans more. *@
+@using Microsoft.JSInterop
+@inject IJSRuntime Js
+@{
+	var ((x, y), surface) = (ZoneTilts.PinOf(Tilt), ZoneSurface.Of(Tilt));
+	var (pinX, pinY) = (x * Radius, y * Radius);
+}
+<span class="tilt-ball" id="zone-tilt" role="slider" tabindex="0" aria-label="Tilt of the zone" aria-valuemin="0" aria-valuemax="85" aria-valuenow="@Lean" aria-valuetext="@Words" data-action=""
+      title="@($"{Words}. Drag the dot to where the side that faces you points: in the middle the zone is flat, further out it leans more. (Arrow keys, with Shift in larger steps. A double click makes it flat)")"
+      @onpointerdown="Down" @onpointermove="MoveAsync" @onpointerup="UpAsync" @onpointercancel="UpAsync" @ondblclick="() => OnTilt.InvokeAsync(ZoneTilts.Leaning(Tilt, 0.0, 0.0))" @onkeydown="KeyAsync">
+	<svg width="44" height="44" viewBox="-22 -22 44 44" aria-hidden="true">
+		<circle class="tilt-edge" r="21"/>
+		<path class="tilt-cross" d="M-21 0H21M0 -21V21"/>
+		<g transform="@FormattableString.Invariant($"matrix({surface.A:0.###} {surface.B:0.###} {surface.C:0.###} {surface.D:0.###} 0 0)")"><circle class="tilt-face" r="12"/>@if (!IsArrow)
+		{<path class="tilt-up" d="M0 -10l3 5h-6z"/>}</g>
+		<path class="tilt-pin" d="@FormattableString.Invariant($"M0 0L{pinX:0.#} {pinY:0.#}")"/>
+		<circle class="tilt-dot" cx="@pinX.ToString("0.#", CultureInfo.InvariantCulture)" cy="@pinY.ToString("0.#", CultureInfo.InvariantCulture)" r="4"/>
+	</svg>
+</span>
+
+@code {
+	private const double Radius = 18.0;
+
+	private static readonly string[] _Ways = ["the right", "the lower right", "the bottom", "the lower left", "the left", "the upper left", "the top", "the upper right"];
+
+	private DetailsRect? _Box;
+
+	[Parameter] public ZoneTilt? Tilt { get; set; }
+
+	/// <summary>It is that of an arrow, which has no upper side.</summary>
+	[Parameter] public bool IsArrow { get; set; }
+
+	/// <summary>The pin is dragged.</summary>
+	[Parameter] public EventCallback<ZoneTilt> OnMove { get; set; }
+
+	/// <summary>It was let go.</summary>
+	[Parameter] public EventCallback OnUp { get; set; }
+
+	/// <summary>A new tilt at once, by a key or a double click.</summary>
+	[Parameter] public EventCallback<ZoneTilt> OnTilt { get; set; }
+
+	private int Lean => (int)Math.Round(Tilt?.Lean ?? 0.0);
+
+	private string Words => Lean == 0 ? "Flat" : $"Leans {Lean}° to {_Ways[(int)Math.Round((Tilt!.Towards + 720.0) / 45.0) % 8]}";
+
+	private void Down(PointerEventArgs args)
+	{
+		if (args.Button == 0)
+		{
+			_Box = DetailsRect.Capture(Js, "zone-tilt", args.PointerId);
+		}
+	}
+
+	private Task MoveAsync(PointerEventArgs args) => _Box is not { Width: > 0.0 } box ? Task.CompletedTask
+		: OnMove.InvokeAsync(ZoneTilts.Leaning(Tilt, (args.ClientX - box.Left - box.Width / 2.0) / Radius, (args.ClientY - box.Top - box.Height / 2.0) / Radius));
+
+	private Task UpAsync()
+	{
+		if (_Box is null)
+		{
+			return Task.CompletedTask;
+		}
+
+		_Box = null;
+		return OnUp.InvokeAsync();
+	}
+
+	private Task KeyAsync(KeyboardEventArgs args)
+	{
+		var step = args.ShiftKey ? 0.25 : 0.1;
+		var (x, y) = args.Key switch { "ArrowLeft" => (-step, 0.0), "ArrowRight" => (step, 0.0), "ArrowUp" => (0.0, -step), "ArrowDown" => (0.0, step), _ => (0.0, 0.0) };
+		if ((x, y) == (0.0, 0.0) || args.CtrlKey || args.AltKey || args.MetaKey)
+		{
+			return Task.CompletedTask;
+		}
+
+		ModeDom.PreventDefault(Js);
+		var (pinX, pinY) = ZoneTilts.PinOf(Tilt);
+		return OnTilt.InvokeAsync(ZoneTilts.Leaning(Tilt, pinX + x, pinY + y));
+	}
+}

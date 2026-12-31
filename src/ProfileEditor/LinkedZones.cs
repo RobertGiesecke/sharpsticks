@@ -22,6 +22,12 @@ public static class LinkedZones
 	/// <summary>The width of a zone that a stick is split into, in shares of the one for all of it.</summary>
 	private const double StickPart = 0.25;
 
+	/// <summary>The height of a zone for a whole stick from which on it gets arrows, in shares of the width of the picture. A smaller one is a stick for a thumb, unless it can be twisted.</summary>
+	private const double LeastArrows = 0.15;
+
+	/// <summary>How much wider the arrow around a stick is than the zone for all of it, so that its ends are seen beside the grip.</summary>
+	private const double TwistReach = 1.35;
+
 	private static readonly HatDirection[] Main = [HatDirection.Up, HatDirection.Right, HatDirection.Down, HatDirection.Left];
 
 	/// <summary>The one input that a zone was drawn for. Null for a whole hat or group, and for a zone that stands for nothing.</summary>
@@ -214,8 +220,17 @@ public static class LinkedZones
 				}
 
 				var (toX, toY) = PlaceOf(key);
-				var zone = Of(from, added) with { Id = PictureEdits.NewId("z", picture.Zones.Select(static zone => zone.Id)), Light = null, LabelX = null, LabelY = null };
-				picture = picture with { Zones = picture.Zones.Add(Free(picture, zone, from.X + (toX - fromX) * stepX, from.Y + (toY - fromY) * stepY, stepX, stepY)) };
+				var zone = Of(from, added) with { Id = PictureEdits.NewId("z", picture.Zones.Select(static zone => zone.Id)), Arc = null, Light = null, LabelX = null, LabelY = null };
+				if (from.Arc is not null)
+				{
+					// Beside an arrow another axis gets one too, and a button a small zone in the middle.
+					picture = picture with { Zones = picture.Zones.Add(zone.Axis is not null ? AxisArcs.Shaped(picture, zone, ArrowOf(key)) : Small(zone with { Tilt = null }, ZoneTilts.MiddleOf(from), ratio)) };
+					continue;
+				}
+
+				// On the surface of the one that is there.
+				var (overX, overY) = ZoneSurface.Of(from.Tilt).ToPicture((toX - fromX) * stepX, (toY - fromY) * stepY / ratio);
+				picture = picture with { Zones = picture.Zones.Add(Free(picture, zone, from.X + overX, from.Y + overY * ratio, stepX, stepY)) };
 			}
 
 			return picture;
@@ -230,12 +245,26 @@ public static class LinkedZones
 				return picture;
 			}
 
-			var own = SetOf(device, picture, selected);
+			var stored = SetOf(device, picture, selected);
+			var (tilt, pivot, ratio) = (selected.Arc is null ? selected.Tilt : null, ZoneTilts.MiddleOf(selected), RatioOf(picture));
+
+			// Side by side on the surface of the selected one, as they were before Split.
+			var own = stored.ConvertAll(zone => ZoneTilts.OnSurface(zone, tilt, pivot, ratio, isBack: true));
 			var (left, top) = (own.Min(static zone => zone.X), own.Min(static zone => zone.Y));
 			var (width, height) = (own.Max(static zone => zone.X + zone.Width) - left, own.Max(static zone => zone.Y + zone.Height) - top);
 
+			var swing = own.Find(static zone => AxisArcs.ShapeOf(zone) is AxisZoneShape.Sides or AxisZoneShape.Forward)?.Arc;
+			if (swing is not null)
+			{
+				// The arrows go around the foot of the stick, and those that it is tilted along are at its top. So this leads back to the same zone.
+				// Only a twist says how wide that was.
+				var half = own.Find(static zone => AxisArcs.ShapeOf(zone) == AxisZoneShape.Twist)?.Arc?.Radius / TwistReach ?? Math.Max(swing.X - left, left + width - swing.X);
+				(left, width, height) = (swing.X - half, 2.0 * half, swing.Radius * ratio);
+				top = swing.Y * ratio - height;
+			}
+
 			var pin = Pinned(own) ?? selected;
-			if (part.Group.Kind == DeviceGroupKind.Thumbstick && selected.Shape == PictureZoneShape.Ellipse && own.Find(zone => PartOf(device, zone)?.Kind.Key == "press") is { } press)
+			if (swing is null && part.Group.Kind == DeviceGroupKind.Thumbstick && selected.Shape == PictureZoneShape.Ellipse && own.Find(zone => PartOf(device, zone)?.Kind.Key == "press") is { } press)
 			{
 				// Its press is the middle, and SplitStick leaves a margin around the others. So this leads back to the same zone.
 				const double edge = 2.0 * PartPlaces.Reach + StickPart;
@@ -244,12 +273,12 @@ public static class LinkedZones
 				(left, top, width, height) = (middleX - halfWidth, middleY - halfHeight, 2.0 * halfWidth, 2.0 * halfHeight);
 			}
 
-			var whole = Whole(picture, part.Id, selected with
+			var whole = Whole(picture, part.Id, ZoneTilts.OnSurface(selected with { X = left, Y = top, Width = width, Height = height }, tilt, pivot, ratio) with
 			{
-				X = left, Y = top, Width = width, Height = height, LabelX = pin.LabelX, LabelY = pin.LabelY, Light = selected.Light ?? own.Find(static zone => zone.Light is not null)?.Light,
+				Arc = null, Tilt = tilt, LabelX = pin.LabelX, LabelY = pin.LabelY, Light = selected.Light ?? own.Find(static zone => zone.Light is not null)?.Light,
 				Shape = part.Group.Kind == DeviceGroupKind.Hat ? PictureZoneShape.Ellipse : selected.Shape,
 			});
-			return picture with { Zones = [..picture.Zones.Where(zone => zone.Id == zoneId || !own.Contains(zone)).Select(zone => zone.Id == zoneId ? whole : zone)] };
+			return picture with { Zones = [..picture.Zones.Where(zone => zone.Id == zoneId || !stored.Contains(zone)).Select(zone => zone.Id == zoneId ? whole : zone)] };
 		});
 
 	/// <summary>Lets a zone stand for a whole control. It looks as after <see cref="Split"/> and <see cref="Join"/> then: round for a hat and a stick, and large enough for all symbols.</summary>
@@ -295,6 +324,11 @@ public static class LinkedZones
 			}
 
 			var isStick = device.Groups[id].Kind == DeviceGroupKind.Thumbstick;
+			if (isStick && (whole.Height / RatioOf(picture) >= LeastArrows || parts.Exists(static part => part.Kind.Key == "twist" && part.Part.Axis is not null)))
+			{
+				return picture with { Zones = [..picture.Zones.SelectMany(zone => zone.Id == zoneId ? Arrows(picture, whole, parts) : [zone])] };
+			}
+
 			var isHat = device.Groups[id].Kind == DeviceGroupKind.Hat;
 			var (width, height) = isHat ? (whole.Width / 3.0, whole.Height / 3.0) : (whole.Width, whole.Height / parts.Count);
 			var between = Gap / 3.0;
@@ -311,7 +345,7 @@ public static class LinkedZones
 				});
 				if (isStick)
 				{
-					zone = PartOfStick(whole, zone, kind.Key, least, RatioOf(picture), [..others, ..zones]);
+					zone = PartOfStick(whole with { Tilt = null }, zone, kind.Key, least, RatioOf(picture), [..others, ..zones]);
 				}
 
 				if (zones.Count > 0)
@@ -323,8 +357,40 @@ public static class LinkedZones
 				zones.Add(zone);
 			}
 
-			return picture with { Zones = [..picture.Zones.SelectMany(zone => zone.Id == zoneId ? zones : (IEnumerable<PictureZone>)[zone])] };
+			var laid = zones.Select(zone => PictureEdits.Fit(ZoneTilts.OnSurface(zone, whole.Tilt, ZoneTilts.MiddleOf(whole), RatioOf(picture))));
+			return picture with { Zones = [..picture.Zones.SelectMany(zone => zone.Id == zoneId ? laid : [zone])] };
 		});
+
+	private static AxisZoneShape ArrowOf(string part) => part switch { "x" => AxisZoneShape.Sides, "y" => AxisZoneShape.Forward, _ => AxisZoneShape.Twist };
+
+	/// <summary>
+	/// An arrow for each axis of a stick that is held as a whole. All go around its foot, which is at the bottom of the zone,
+	/// and those that it is tilted along are at its top.
+	/// </summary>
+	private static List<PictureZone> Arrows(DevicePicture picture, PictureZone whole, List<(GroupPart Kind, GroupPartDto Part)> parts)
+	{
+		var (taken, zones, ratio) = (picture.Zones.Select(static zone => zone.Id).ToList(), new List<PictureZone>(parts.Count), RatioOf(picture));
+		var (x, foot, radius) = (whole.X + whole.Width / 2.0, (whole.Y + whole.Height) / ratio, Math.Max(whole.Height / ratio, LeastArrows));
+		foreach (var (kind, part) in parts)
+		{
+			var zone = Of(whole, part);
+			if (zones.Count > 0)
+			{
+				zone = zone with { Id = PictureEdits.NewId("z", taken), Light = null, LabelX = null, LabelY = null };
+				taken.Add(zone.Id);
+			}
+
+			zones.Add(zone.Axis is null ? Small(zone with { Tilt = null }, ZoneTilts.MiddleOf(whole), ratio)
+				: AxisArcs.Boxed(picture, ArrowOf(kind.Key) is var shape && shape == AxisZoneShape.Twist ? AxisArcs.Twist(zone, x, foot, Math.Clamp(whole.Width / 2.0 * TwistReach, 0.08, 0.27)) : AxisArcs.Tilted(zone, shape, x, foot, radius)));
+		}
+
+		return zones;
+	}
+
+	private static PictureZone Small(PictureZone zone, (double X, double Y) middle, double ratio) => PictureEdits.Fit(zone with
+	{
+		X = middle.X - LeastWhole / 2.0, Y = middle.Y - LeastWhole * ratio / 2.0, Width = LeastWhole, Height = LeastWhole * ratio, Shape = PictureZoneShape.Ellipse,
+	});
 
 	/// <summary>A round zone where the symbol of a part would be, that covers no other one if there is such a place, and is inside of the zone for the whole stick.</summary>
 	private static PictureZone PartOfStick(PictureZone whole, PictureZone zone, string part, double least, double ratio, ImmutableArray<PictureZone> others)
@@ -451,7 +517,7 @@ public static class LinkedZones
 		: zone;
 
 	/// <summary>The height of something as wide as high, in shares of the picture, by its width.</summary>
-	private static double RatioOf(DevicePicture picture) => picture is { Width: > 0, Height: > 0 } ? (double)picture.Width / picture.Height : 1.0;
+	internal static double RatioOf(DevicePicture picture) => picture is { Width: > 0, Height: > 0 } ? (double)picture.Width / picture.Height : 1.0;
 
 	/// <summary>A place for a new zone that nothing covers, as large as the least one for a whole control, with its middle as near as there is room.</summary>
 	internal static PictureZone FreeForWhole(DevicePicture picture, double middleX, double middleY)
@@ -466,7 +532,7 @@ public static class LinkedZones
 		foreach (var (dx, dy) in Around)
 		{
 			var tried = zone with { X = x + dx * stepX, Y = y + dy * stepY };
-			if (tried is { X: >= 0.0, Y: >= 0.0 } && tried.X + tried.Width <= 1.0 && tried.Y + tried.Height <= 1.0 && !picture.Zones.Any(other => ZoneCover.Overlap(other, tried)))
+			if (tried is { X: >= 0.0, Y: >= 0.0 } && tried.X + tried.Width <= 1.0 && tried.Y + tried.Height <= 1.0 && !picture.Zones.Any(other => other.Arc is null && ZoneCover.Overlap(other, tried, RatioOf(picture))))
 			{
 				return tried;
 			}

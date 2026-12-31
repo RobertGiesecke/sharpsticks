@@ -1,0 +1,398 @@
+using System.Collections.Immutable;
+using System.Globalization;
+using System.Text;
+using SharpSticks.Profiles;
+
+namespace SharpSticks.ProfileEditor;
+
+/// <summary>What the zone of an axis can look like. The three arrows are one kind, and differ only in how they begin.</summary>
+public enum AxisZoneShape
+{
+	Rectangle,
+	Ellipse,
+
+	/// <summary>An arrow around the grip.</summary>
+	Twist,
+
+	/// <summary>An arrow above the grip, from one side to the other.</summary>
+	Sides,
+
+	/// <summary>The same seen from its edge: away from the player and down.</summary>
+	Forward,
+}
+
+/// <summary>A point of an arrow, in shares of the picture's width.</summary>
+/// <param name="AlongX">The way along the arrow, with a length of 1.</param>
+/// <param name="AlongY"><inheritdoc cref="AlongX" path="/node()"/></param>
+/// <param name="Depth">From 1 for the nearest to -1 for the farthest. 0 if the arrow has no far half.</param>
+public readonly record struct ArcPoint(double X, double Y, double AlongX, double AlongY, double Depth)
+{
+	/// <summary>Behind the device.</summary>
+	public bool IsBack => Depth < -1e-9;
+}
+
+/// <summary>The arrows of axes on a picture (<see cref="AxisArc"/>): where they are, how they are drawn, and what dragging does to them.</summary>
+public static class AxisArcs
+{
+	/// <summary>How many units of a drawing the width of the picture has.</summary>
+	public const double Units = 1000.0;
+
+	private const double MostWidth = 0.026;
+	private const double LeastRadius = 0.03;
+	private const double MostRadius = 2.0;
+
+	/// <summary>Between the two ends, in degrees.</summary>
+	private const double LeastSweep = 10.0;
+	private const double MostSweep = 340.0;
+
+	// ---- Geometry ------------------------------------------------------------------------------
+
+	/// <summary>A point of the circle.</summary>
+	/// <param name="zone">It has an arrow, as in everything below.</param>
+	public static ArcPoint At(PictureZone zone, double angle)
+	{
+		var (arc, surface, (sin, cos)) = (zone.Arc!, ZoneSurface.Of(zone.Tilt), Math.SinCos(double.DegreesToRadians(angle)));
+		var ((x, y), (alongX, alongY)) = (surface.ToPicture(cos, sin), surface.ToPicture(-sin, cos));
+		var length = double.Hypot(alongX, alongY);
+		return new(arc.X + arc.Radius * x, arc.Y + arc.Radius * y, alongX / length, alongY / length, arc.Behind ? -Math.Cos(double.DegreesToRadians(angle - (zone.Tilt?.Towards ?? 0.0))) : 0.0);
+	}
+
+	/// <summary>The angle at which the axis has a value from -1 to 1.</summary>
+	public static double AngleOf(AxisArc arc, double value) => arc.From + (Math.Clamp(value, -1.0, 1.0) + 1.0) / 2.0 * (arc.To - arc.From);
+
+	public static double Middle(AxisArc arc) => (arc.From + arc.To) / 2.0;
+
+	// Nearer parts are wider.
+	private static double WidthAt(AxisArc arc, ArcPoint point) => Math.Min(MostWidth, arc.Radius * 0.22) * (1.0 + 0.3 * point.Depth);
+
+	/// <summary>The band and both heads.</summary>
+	public static List<(bool IsBack, List<(double X, double Y)> Outline)> Whole(PictureZone zone) =>
+		[..Band(zone, zone.Arc!.From, zone.Arc.To), Head(zone, false), Head(zone, true)];
+
+	/// <summary>The band between two angles, in pieces that are wholly in front or wholly behind.</summary>
+	public static List<(bool IsBack, List<(double X, double Y)> Outline)> Band(PictureZone zone, double from, double to)
+	{
+		var pieces = new List<(bool IsBack, List<ArcPoint> Points)>();
+		var steps = Math.Max(1, (int)Math.Ceiling(Math.Abs(to - from) / 1.5));
+		for (var step = 0; step <= steps; step++)
+		{
+			var point = At(zone, from + (to - from) * step / steps);
+			if (pieces.Count == 0 || pieces[^1].IsBack != point.IsBack)
+			{
+				pieces.Add((point.IsBack, pieces.Count == 0 ? [] : [pieces[^1].Points[^1]]));
+			}
+
+			pieces[^1].Points.Add(point);
+		}
+
+		return pieces.ConvertAll(piece =>
+		{
+			var outline = new List<(double X, double Y)>(piece.Points.Count * 2);
+			outline.AddRange(piece.Points.Select(point => Beside(zone.Arc!, point, 0.5)));
+			outline.AddRange(piece.Points.AsEnumerable().Reverse().Select(point => Beside(zone.Arc!, point, -0.5)));
+			return (piece.IsBack, outline);
+		});
+	}
+
+	private static (double X, double Y) Beside(AxisArc arc, ArcPoint point, double share, double along = 0.0)
+	{
+		var width = WidthAt(arc, point);
+		return (point.X - point.AlongY * width * share + point.AlongX * width * along, point.Y + point.AlongX * width * share + point.AlongY * width * along);
+	}
+
+	// The way on at an end, along the angles.
+	private static double WayOf(AxisArc arc, bool isHigh) => Math.Sign(arc.To - arc.From) * (isHigh ? 1.0 : -1.0);
+
+	/// <summary>The head at an end.</summary>
+	public static (bool IsBack, List<(double X, double Y)> Outline) Head(PictureZone zone, bool isHigh)
+	{
+		var (arc, point) = (zone.Arc!, End(zone, isHigh));
+		return (point.IsBack, [Beside(arc, point, 1.25), Tip(zone, isHigh), Beside(arc, point, -1.25)]);
+	}
+
+	/// <summary>The tip of a head, or a place beyond it.</summary>
+	/// <param name="along">In widths of the band.</param>
+	public static (double X, double Y) Tip(PictureZone zone, bool isHigh, double along = 1.7) => Beside(zone.Arc!, End(zone, isHigh), 0.0, along * WayOf(zone.Arc!, isHigh));
+
+	private static ArcPoint End(PictureZone zone, bool isHigh) => At(zone, isHigh ? zone.Arc!.To : zone.Arc!.From);
+
+	/// <summary>Half the size of a plus.</summary>
+	private const double SignSize = 0.011;
+
+	/// <summary>Where the plus or the minus of an end is: beyond its head. There the device would be if the arrow goes around it, so it is at the outer side of the head then.</summary>
+	public static (double X, double Y) Sign(PictureZone zone, bool isHigh)
+	{
+		if (ShapeOf(zone) != AxisZoneShape.Twist)
+		{
+			return Tip(zone, isHigh, 2.6);
+		}
+
+		var (arc, point) = (zone.Arc!, End(zone, isHigh));
+		var (x, y) = (point.X - arc.X, point.Y - arc.Y);
+		var (length, away) = (Math.Max(double.Hypot(x, y), 1e-9), WidthAt(arc, point) * 1.25 + SignSize * 1.8);
+		return (point.X + x / length * away, point.Y + y / length * away);
+	}
+
+	/// <summary>A plus and a minus at the heads, as the lines of a drawing. They are in front of everything, or nobody would see which way is which.</summary>
+	public static string Signs(PictureZone zone)
+	{
+		const double size = SignSize * Units;
+		var path = new StringBuilder();
+		foreach (var isHigh in (ReadOnlySpan<bool>)[false, true])
+		{
+			var (x, y) = Sign(zone, isHigh);
+			path.Append(CultureInfo.InvariantCulture, $"M{x * Units - size:0.#} {y * Units:0.#}h{size * 2.0}");
+			if (isHigh)
+			{
+				path.Append(CultureInfo.InvariantCulture, $"M{x * Units:0.#} {y * Units - size:0.#}v{size * 2.0}");
+			}
+		}
+
+		return path.ToString();
+	}
+
+	/// <summary>The edges of the band where it is in front, for the line of a label. Of all of it if nothing is.</summary>
+	/// <param name="isOuter">The edge that is away from the middle of the circle, or the other one.</param>
+	public static ImmutableArray<(double X, double Y)> Edge(PictureZone zone, bool isOuter = true)
+	{
+		var arc = zone.Arc!;
+		var steps = Math.Clamp((int)Math.Ceiling(Math.Abs(arc.To - arc.From) / 2.0), 8, 48);
+		var points = Enumerable.Range(0, steps + 1).Select(step => At(zone, arc.From + (arc.To - arc.From) * step / steps)).ToList();
+		var isAllBack = points.TrueForAll(static point => point.IsBack);
+		return [..points.Where(point => isAllBack || !point.IsBack).Select(point =>
+		{
+			var (one, other) = (Beside(arc, point, 0.5), Beside(arc, point, -0.5));
+			return double.Hypot(one.X - arc.X, one.Y - arc.Y) > double.Hypot(other.X - arc.X, other.Y - arc.Y) == isOuter ? one : other;
+		})];
+	}
+
+	/// <summary>Where the line of a label can end at a head: at its corners and beside them, but not at the tip, where the sign is.</summary>
+	public static IEnumerable<((double X, double Y) Place, bool IsBack)> HeadSides(PictureZone zone)
+	{
+		foreach (var isHigh in (bool[])[false, true])
+		{
+			var (isBack, outline) = Head(zone, isHigh);
+			foreach (var corner in ((double X, double Y)[])[outline[0], outline[2]])
+			{
+				yield return (corner, isBack);
+				yield return ((corner.X * 0.6 + outline[1].X * 0.4, corner.Y * 0.6 + outline[1].Y * 0.4), isBack);
+			}
+		}
+	}
+
+	/// <summary>What the line of a label shouldn't go across: the band, the heads, and their signs.</summary>
+	public static List<List<(double X, double Y)>> Shapes(PictureZone zone)
+	{
+		var shapes = Whole(zone).ConvertAll(static part => part.Outline);
+		foreach (var isHigh in (ReadOnlySpan<bool>)[false, true])
+		{
+			const double around = SignSize * 1.4;
+			var (x, y) = Sign(zone, isHigh);
+			shapes.Add([(x - around, y - around), (x + around, y - around), (x + around, y + around), (x - around, y + around)]);
+		}
+
+		return shapes;
+	}
+
+	/// <summary>Outlines as the path of a drawing, see <see cref="Units"/>.</summary>
+	public static string Path(IEnumerable<(bool IsBack, List<(double X, double Y)> Outline)> parts, bool? isBack = null)
+	{
+		var path = new StringBuilder();
+		foreach (var part in parts)
+		{
+			if (isBack is { } wanted && part.IsBack != wanted)
+			{
+				continue;
+			}
+
+			for (var index = 0; index < part.Outline.Count; index++)
+			{
+				path.Append(CultureInfo.InvariantCulture, $"{(index == 0 ? 'M' : 'L')}{part.Outline[index].X * Units:0.#} {part.Outline[index].Y * Units:0.#}");
+			}
+
+			path.Append('Z');
+		}
+
+		return path.ToString();
+	}
+
+	// ---- The zone of an arrow ------------------------------------------------------------------
+
+	/// <summary>The zone at the place of its arrow, as far as that is on the picture.</summary>
+	public static PictureZone Boxed(DevicePicture picture, PictureZone zone)
+	{
+		if (zone.Arc is null)
+		{
+			return zone;
+		}
+
+		var ratio = LinkedZones.RatioOf(picture);
+		var outline = Whole(zone).SelectMany(static part => part.Outline).ToList();
+		var (left, right) = (Share(outline.Min(static point => point.X)), Share(outline.Max(static point => point.X)));
+		var (top, bottom) = (Share(outline.Min(static point => point.Y) * ratio), Share(outline.Max(static point => point.Y) * ratio));
+		return PictureEdits.Fit(zone with { X = left, Y = top, Width = right - left, Height = bottom - top });
+
+		static double Share(double value) => Math.Clamp(value, 0.0, 1.0);
+	}
+
+	/// <summary>Which shape an arrow looks most like, as that isn't stored: lying around the grip, seen from the front, or nearly from its edge.</summary>
+	public static AxisZoneShape ShapeOf(PictureZone zone) => zone switch
+	{
+		{ Arc: null } => zone.Shape == PictureZoneShape.Ellipse ? AxisZoneShape.Ellipse : AxisZoneShape.Rectangle,
+		{ Tilt: not { Lean: >= 35.0 } } => AxisZoneShape.Sides,
+		{ Tilt: { } tilt } => Math.Abs(Math.Sin(double.DegreesToRadians(tilt.Towards))) > 0.7 ? AxisZoneShape.Twist : AxisZoneShape.Forward,
+	};
+
+	/// <summary>The zone in another shape, about where it is. The stick is tilted around the same foot as it is twisted around, if the picture has an arrow for that below the zone.</summary>
+	public static PictureZone Shaped(DevicePicture picture, PictureZone zone, AxisZoneShape shape)
+	{
+		if (shape is AxisZoneShape.Rectangle or AxisZoneShape.Ellipse)
+		{
+			return zone with { Arc = null, Tilt = zone.Arc is null ? zone.Tilt : null, Shape = shape == AxisZoneShape.Ellipse ? PictureZoneShape.Ellipse : PictureZoneShape.Rectangle };
+		}
+
+		var ratio = LinkedZones.RatioOf(picture);
+		var (x, y) = (zone.X + zone.Width / 2.0, (zone.Y + zone.Height / 2.0) / ratio);
+		if (shape == AxisZoneShape.Twist)
+		{
+			// What was drawn around the grip is as wide and as flat as the arrow should be.
+			return Boxed(picture, zone is { Arc: null, Tilt: null, Width: >= 0.08 and <= 0.5 }
+				? Twist(zone, x, y, zone.Width / 2.0, double.RadiansToDegrees(Math.Acos(Math.Clamp(zone.Height / ratio / zone.Width, 0.2, 0.6))))
+				: Twist(zone, x, y, 0.13));
+		}
+
+		if (zone.Arc is { } before)
+		{
+			// A twist is at the foot, and its own radius says nothing about how high the stick is.
+			return Boxed(picture, Tilted(zone, shape, before.X, before.Y, ShapeOf(zone) == AxisZoneShape.Twist ? Math.Clamp(before.Y * 0.85, 0.15, 0.6) : before.Radius));
+		}
+
+		var foot = picture.Zones.Where(other => other.Id != zone.Id && ShapeOf(other) == AxisZoneShape.Twist && Math.Abs(other.Arc!.X - x) < 0.25 && other.Arc.Y - y > 0.12)
+			.MinBy(other => Math.Abs(other.Arc!.X - x))?.Arc;
+		var radius = Math.Min(0.6, Math.Max(0.15, 1.0 / ratio - y));
+		return Boxed(picture, foot is null ? Tilted(zone, shape, x, y + radius, radius) : Tilted(zone, shape, foot.X, foot.Y, foot.Y - y));
+	}
+
+	/// <summary>A circle around the grip. Its far half is behind it.</summary>
+	internal static PictureZone Twist(PictureZone zone, double x, double y, double radius, double lean = 70.0) => zone with
+	{
+		Tilt = new() { Lean = lean, Towards = -90.0 }, Arc = new() { X = x, Y = y, Radius = radius, From = 215.0, To = -35.0, Behind = true },
+	};
+
+	/// <summary>The stick swings around its foot, so the middle of the circle is there, and the arrow is above the grip. Forward and back it is seen nearly from its edge.</summary>
+	internal static PictureZone Tilted(PictureZone zone, AxisZoneShape shape, double x, double y, double radius) => shape == AxisZoneShape.Forward
+		? zone with { Tilt = new() { Lean = 63.0 }, Arc = new() { X = x, Y = y, Radius = radius, From = -114.0, To = -60.0, Behind = true } }
+		: zone with { Tilt = null, Arc = new() { X = x, Y = y, Radius = radius, From = -106.0, To = -74.0 } };
+
+	/// <summary>The other end is where the axis is high.</summary>
+	public static PictureZone Swapped(PictureZone zone) => zone.Arc is { } arc ? zone with { Arc = arc with { From = arc.To, To = arc.From } } : zone;
+
+	/// <summary>The arrow at another place. Its middle stays on the picture.</summary>
+	/// <param name="x">How far to the right, as a share of the picture's width.</param>
+	/// <param name="y">How far down, as a share of its height.</param>
+	public static PictureZone Moved(DevicePicture picture, PictureZone zone, double x, double y)
+	{
+		var (middleX, middleY) = ZoneTilts.MiddleOf(zone);
+		(x, y) = (Math.Clamp(x, -middleX, 1.0 - middleX), Math.Clamp(y, -middleY, 1.0 - middleY));
+		return zone.Arc is { } arc ? Boxed(picture, zone with { Arc = arc with { X = arc.X + x, Y = arc.Y + y / LinkedZones.RatioOf(picture) } }) : zone;
+	}
+
+	// ---- Handles -------------------------------------------------------------------------------
+
+	/// <summary>Where a handle is: at a head, or on the middle of the band.</summary>
+	public static (double X, double Y) HandleOf(PictureZone zone, ZonePart part)
+	{
+		if (part is ZonePart.ArcFrom or ZonePart.ArcTo)
+		{
+			return Tip(zone, part == ZonePart.ArcTo, 0.6);
+		}
+
+		var middle = At(zone, Middle(zone.Arc!));
+		return (middle.X, middle.Y);
+	}
+
+	/// <summary>The arrow after one of its handles was dragged.</summary>
+	/// <param name="start">As it was before.</param>
+	/// <param name="now">As it is so far: an end goes on from there, and doesn't jump to the other half of the ellipse.</param>
+	/// <param name="x">How far the pointer is from where it went down, as a share of the picture's width.</param>
+	/// <param name="y">The same down, as a share of its height.</param>
+	public static PictureZone Dragged(DevicePicture picture, PictureZone start, PictureZone now, ZonePart part, double x, double y)
+	{
+		if (start.Arc is not { } arc)
+		{
+			return start;
+		}
+
+		var from = HandleOf(start, part);
+		var to = (X: from.X + x, Y: from.Y + y / LinkedZones.RatioOf(picture));
+		return Boxed(picture, start with { Arc = part switch
+		{
+			ZonePart.ArcFrom => Ended(arc, false, Nearest((now.Arc ?? arc).From, false)),
+			ZonePart.ArcTo => Ended(arc, true, Nearest((now.Arc ?? arc).To, true)),
+			ZonePart.ArcSize => Sized(),
+			_ => arc,
+		} });
+
+		double Nearest(double angle, bool isHigh)
+		{
+			var (best, least) = (angle, double.MaxValue);
+			for (var step = -80; step <= 80; step++)
+			{
+				var tried = angle + step * 0.5;
+				var (tipX, tipY) = Tip(start with { Arc = isHigh ? arc with { To = tried } : arc with { From = tried } }, isHigh, 0.6);
+				var distance = Math.Pow(tipX - to.X, 2.0) + Math.Pow(tipY - to.Y, 2.0);
+				if (distance < least)
+				{
+					(best, least) = (tried, distance);
+				}
+			}
+
+			return best;
+		}
+
+		// Outwards it gets larger, and along the circle both ends go along.
+		AxisArc Sized()
+		{
+			var (atX, atY) = ZoneSurface.Of(start.Tilt).FromPicture(to.X - arc.X, to.Y - arc.Y);
+			var over = double.RadiansToDegrees(Math.Atan2(atY, atX)) - Middle(arc);
+			return Shifted(arc with { Radius = Math.Clamp(double.Hypot(atX, atY), LeastRadius, MostRadius) }, over - 360.0 * Math.Round(over / 360.0));
+		}
+	}
+
+	/// <summary>The arrow after an arrow key on one of its handles.</summary>
+	/// <param name="x">-1 or 1 for the keys to the sides.</param>
+	/// <param name="y">-1 for up, 1 for down.</param>
+	/// <param name="isLarge">With Shift.</param>
+	public static PictureZone Nudged(DevicePicture picture, PictureZone zone, ZonePart part, int x, int y, bool isLarge)
+	{
+		if (zone.Arc is not { } arc)
+		{
+			return zone;
+		}
+
+		var (steps, way) = (isLarge ? 5.0 : 1.0, x - y);
+		return Boxed(picture, zone with { Arc = part switch
+		{
+			ZonePart.ArcFrom => Ended(arc, false, arc.From + 2.0 * steps * way),
+			ZonePart.ArcTo => Ended(arc, true, arc.To + 2.0 * steps * way),
+			ZonePart.ArcSize when x != 0 => Shifted(arc, 2.0 * steps * x),
+			ZonePart.ArcSize => arc with { Radius = Math.Clamp(arc.Radius * (1.0 - 0.02 * steps * y), LeastRadius, MostRadius) },
+			_ => arc,
+		} });
+	}
+
+	// Both ends, and no angle far from 0.
+	private static AxisArc Shifted(AxisArc arc, double over)
+	{
+		over -= 360.0 * Math.Round((Middle(arc) + over) / 360.0);
+		return arc with { From = arc.From + over, To = arc.To + over };
+	}
+
+	// The ends stay apart, and don't change their order: that is what "Swap" is for.
+	private static AxisArc Ended(AxisArc arc, bool isHigh, double angle)
+	{
+		var (other, way) = (isHigh ? arc.From : arc.To, WayOf(arc, isHigh));
+		var ended = other + Math.Clamp((angle - other) * way, LeastSweep, MostSweep) * way;
+		return isHigh ? arc with { To = ended } : arc with { From = ended };
+	}
+}

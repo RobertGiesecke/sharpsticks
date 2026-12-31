@@ -26,6 +26,47 @@ public sealed record PictureLight(string Type, string? Package, string Settings)
 	public JsonObject Values => JsonNode.Parse(Settings) as JsonObject ?? [];
 }
 
+/// <summary>How a zone lies in the picture, as a pin that stands upright on it. All in degrees, from the right by the bottom.</summary>
+public sealed record ZoneTilt
+{
+	/// <summary>The farthest that a zone can lean. Any further, nothing of it could be seen.</summary>
+	public const double MostLean = 85.0;
+
+	/// <summary>How far the pin leans. 0: it points at the viewer, and the zone is flat in the picture.</summary>
+	public double Lean { get; init; }
+
+	/// <summary>Where the pin points to in the picture. That side of the zone is the far one.</summary>
+	public double Towards { get; init; }
+
+	/// <summary>The zone turned on its own surface, before it leans.</summary>
+	public double Turn { get; init; }
+}
+
+/// <summary>
+/// An arrow for the way of an axis: a piece of a circle that lies as the <see cref="PictureZone.Tilt"/> of its zone says. Lengths and places are shares of the
+/// picture's width, also those from its top. Angles are in degrees, from the right by the bottom.
+/// </summary>
+public sealed record AxisArc
+{
+	/// <summary>The middle of the circle: what a stick is tilted around, or the middle of its grip.</summary>
+	public double X { get; init; }
+
+	/// <inheritdoc cref="X"/>
+	public double Y { get; init; }
+
+	/// <summary>That of the circle, as it is before it leans.</summary>
+	public double Radius { get; init; }
+
+	/// <summary>Where the axis is at its low end.</summary>
+	public double From { get; init; }
+
+	/// <summary>Where the axis is at its high end. Can be less than <see cref="From"/>.</summary>
+	public double To { get; init; }
+
+	/// <summary>The far half is behind the device.</summary>
+	public bool Behind { get; init; }
+}
+
 /// <summary>
 /// A part of a picture that stands for one control of the device. Its place is in shares of the picture,
 /// 0 to 1 from the left and from the top, so it stays right at every size.
@@ -40,6 +81,15 @@ public sealed record PictureZone
 	public double Y { get; init; }
 	public double Width { get; init; }
 	public double Height { get; init; }
+
+	/// <summary>Null for a zone that is flat in the picture. Its place and size are those from before it leans, around its middle.</summary>
+	public ZoneTilt? Tilt { get; init; }
+
+	/// <summary>
+	/// The zone of an axis can be an arrow. Its place and size are those of the arrow then, as far as that is on the picture, so an editor
+	/// that doesn't know it still shows a zone there.
+	/// </summary>
+	public AxisArc? Arc { get; init; }
 
 	/// <summary>At most one of the four is set. None: the zone stands for nothing yet.</summary>
 	public Axis? Axis { get; init; }
@@ -189,6 +239,8 @@ public static partial class DevicePictures
 			Y = y,
 			Width = width,
 			Height = height,
+			Tilt = zone["tilt"] is JsonObject tilt ? ReadTilt(tilt) : null,
+			Arc = axis is not null && zone["arc"] is JsonObject arc ? ReadArc(arc) : null,
 			Axis = axis,
 			Button = button,
 			Hat = hat,
@@ -198,6 +250,47 @@ public static partial class DevicePictures
 			LabelX = labelX,
 			LabelY = labelY,
 		};
+	}
+
+	private static ZoneTilt? ReadTilt(JsonObject tilt)
+	{
+		var read = new ZoneTilt { Lean = Math.Clamp(Number(tilt, "lean") ?? 0.0, 0.0, ZoneTilt.MostLean), Towards = Number(tilt, "towards") ?? 0.0, Turn = Number(tilt, "turn") ?? 0.0 };
+		return read is { Lean: 0.0, Turn: 0.0 } ? null : read;
+	}
+
+	private static JsonObject WriteTilt(ZoneTilt tilt)
+	{
+		var item = new JsonObject { ["lean"] = Math.Round(tilt.Lean, 1), ["towards"] = Math.Round(tilt.Towards, 1) };
+		if (tilt.Turn != 0.0)
+		{
+			item["turn"] = Math.Round(tilt.Turn, 1);
+		}
+
+		return item;
+	}
+
+	private static AxisArc? ReadArc(JsonObject arc) =>
+		Number(arc, "x") is { } x && Number(arc, "y") is { } y && Number(arc, "radius") is > 0.0 and var radius && Number(arc, "from") is { } from && Number(arc, "to") is { } to && from != to
+			? new()
+			{
+				X = x, Y = y, Radius = radius, From = from, To = to,
+				Behind = arc["behind"] is JsonValue value && value.TryGetValue<bool>(out var isBehind) && isBehind,
+			}
+			: null;
+
+	private static JsonObject WriteArc(AxisArc arc)
+	{
+		var item = new JsonObject
+		{
+			["x"] = Math.Round(arc.X, 4), ["y"] = Math.Round(arc.Y, 4), ["radius"] = Math.Round(arc.Radius, 4),
+			["from"] = Math.Round(arc.From, 1), ["to"] = Math.Round(arc.To, 1),
+		};
+		if (arc.Behind)
+		{
+			item["behind"] = true;
+		}
+
+		return item;
 	}
 
 	/// <summary>The device with these pictures. Whatever else its <see cref="DeviceDto.Ui"/> has stays.</summary>
@@ -260,10 +353,19 @@ public static partial class DevicePictures
 		item["y"] = Math.Round(zone.Y, 4);
 		item["width"] = Math.Round(zone.Width, 4);
 		item["height"] = Math.Round(zone.Height, 4);
+		if (zone.Tilt is { } tilt)
+		{
+			item["tilt"] = WriteTilt(tilt);
+		}
+
 		if (zone.Axis is { } axis)
 		{
 			var name = axis.ToStringFast();
 			item["axis"] = char.ToLowerInvariant(name[0]) + name[1..];
+			if (zone.Arc is { } arc)
+			{
+				item["arc"] = WriteArc(arc);
+			}
 		}
 		else if (zone.Button is { } button)
 		{

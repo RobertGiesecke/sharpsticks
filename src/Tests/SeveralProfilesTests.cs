@@ -69,7 +69,7 @@ public sealed partial class SeveralProfilesTests : IAsyncDisposable
 		{
 			lock (_Owners)
 			{
-				return ids.First(id => _Owners.GetValueOrDefault(id) == Foreign);
+				return ids.Cast<uint?>().FirstOrDefault(id => _Owners.GetValueOrDefault(id!.Value) == Foreign) ?? ids.First(_Owners.ContainsKey);
 			}
 		}
 

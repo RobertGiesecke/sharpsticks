@@ -39,14 +39,14 @@ public static class PartPlaces
 		return
 		[
 			..parts.Select((part, index) => ZoneCover.FirstFree(kind == DeviceGroupKind.Thumbstick ? OfStick(part.Key, whole.Shape == PictureZoneShape.Ellipse) : [usual[index]],
-				place => At(whole, place, width, height), above)),
+				place => At(whole, place, width, height), above, height / width)),
 		];
 	}
 
-	/// <summary>Something of a size at a place of a zone. A rectangle.</summary>
-	public static PictureZone At(PictureZone whole, (double X, double Y) place, double width, double height) => new()
+	/// <summary>Something that is as high as wide at a place of a zone, also of a tilted one. A rectangle.</summary>
+	public static PictureZone At(PictureZone whole, (double X, double Y) place, double width, double height) => ZoneTilts.OnSurface(new()
 	{
 		Id = string.Empty, Width = width, Height = height,
 		X = whole.X + whole.Width * (0.5 + place.X * Reach) - width / 2.0, Y = whole.Y + whole.Height * (0.5 + place.Y * Reach) - height / 2.0,
-	};
+	}, whole.Tilt, ZoneTilts.MiddleOf(whole), height / width);
 }
