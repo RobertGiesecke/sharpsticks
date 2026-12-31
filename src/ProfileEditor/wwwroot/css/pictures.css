@@ -87,6 +87,8 @@
 /* Highlighted: pointed at, itself or one of the same input or their label, with the focus, selected, or used. Nothing else changes with it. */
 .ss .pz:where(.cur, .sel, .lit, :hover, :focus-visible, :has(.pz-at, .gr-sign.live)), .ss :where(.pz-block:has(> .pz-rows:hover):not(:has(.pz-row:hover))) > .pz { --sign-shown: 1; --sign-size: 1; --line-shown: 1; --under: rgba(14, 17, 20, .8); --edge: 2px; --rim: var(--ac); --fill: color-mix(in srgb, var(--ac) var(--fill-ac), transparent); }
 .ss .pz.free { --rim-style: dashed; }
+/* Its dark edge is dashed too, or on a light photo the two look like one whole line. */
+.ss .pz.free:not(.tilted, :focus-visible), .ss .pz.free.tilted:not(:focus-visible) > .pz-face { box-shadow: none; outline: 1px dashed var(--under); }
 /* PictureZoneView says which ones are. */
 .ss .pz.hollow { --fill: none; }
 /* The symbols stand on the photo itself, so they are light with a dark edge, which is just as faint at rest. */

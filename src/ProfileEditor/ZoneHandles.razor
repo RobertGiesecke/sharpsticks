@@ -30,8 +30,8 @@ else if (CanTurn)
 
 	private static readonly (ZonePart Part, string Id, string Name, string Tip)[] _InnerEnds =
 	[
-		(ZonePart.GapFrom, "arc-gap-from", "Inner end at −", "Where the piece for − ends. Drag it along the arrow, with Shift to move the whole gap. (Arrow keys, with Shift too)"),
-		(ZonePart.GapTo, "arc-gap-to", "Inner end at +", "Where the piece for + begins. Drag it along the arrow, with Shift to move the whole gap. (Arrow keys, with Shift too)"),
+		(ZonePart.GapFrom, "arc-gap-from", "Inner end at −", "Where the piece for − ends. Drag it along the arrow. With Shift the whole gap moves and stays as wide. (Arrow keys, with Shift too)"),
+		(ZonePart.GapTo, "arc-gap-to", "Inner end at +", "Where the piece for + begins. Drag it along the arrow. With Shift the whole gap moves and stays as wide. (Arrow keys, with Shift too)"),
 	];
 
 	[Parameter, EditorRequired] public PictureZone Zone { get; set; } = null!;
