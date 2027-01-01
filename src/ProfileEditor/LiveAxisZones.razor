@@ -3,12 +3,29 @@
 @inherits LivePart
 @{
 	var (value, isLive) = ValueOf(Values, Sample);
+	var said = Says?.Invoke(value);
+	var half = Half(said ?? string.Empty);
+	var saidAt = value is { } shownAt ? Math.Clamp(Strip.X(shownAt), 12.0 + half, 376.0 - half) : 194.0;
 }
 @if (HasInput && !isLive)
 {
 	<rect class="zone-input" width="388" height="74" fill="transparent"><title>Click or drag to move the input without the device.</title></rect>
 }
 <g pointer-events="none">
+	@foreach (var (x, place, anchor) in new[] { (12.0, Strip.Left, "start"), (194.0, Strip.Middle, "middle"), (376.0, Strip.Right, "end") })
+	{
+		var number = DetailsText.Short(place);
+		var middle = anchor == "start" ? x + Half(number) : anchor == "end" ? x - Half(number) : x;
+		@* What it gives now is more important than a number of the scale. *@
+		@if (said is null || Math.Abs(middle - saidAt) > half + Half(number) + 4.0)
+		{
+			<g @key="anchor"><text class="zone-scale" x="@F(x)" y="64" font-size="11" text-anchor="@anchor" fill="var(--dim)">@number</text></g>
+		}
+	}
+	@if (said is not null)
+	{
+		<g @key="@("says")"><text id="@SaysId" x="@F(saidAt)" y="64" font-size="11" text-anchor="middle" fill="@(value is null ? "var(--dim)" : "var(--live)")">@said</text></g>
+	}
 	@foreach (var zone in Zones)
 	{
 		var (from, to) = (Math.Min(Strip.X(zone.Min), Strip.X(zone.Max)), Math.Max(Strip.X(zone.Min), Strip.X(zone.Max)));
@@ -24,6 +41,28 @@
 				<rect @key="@($"{zone.Id}/{part.X}")" class="zone-outside" x="@F(part.X)" y="24" width="@F(part.Width)" height="18" fill="@color" opacity="0.4"/>
 			}
 		}
+		@if (Fill?.Invoke(zone) is { } fill)
+		{
+			<g @key="zone.Id" data-fill="@zone.Id">
+				@if (fill.Text is null)
+				{
+					@foreach (var part in ZoneColors.Parts(fill.Colors))
+					{
+						@* A little over the edge, so that no line is seen between two. *@
+						<rect x="@F(from + part.From * (to - from))" y="24" width="@F(Math.Min((part.To - part.From) * (to - from) + 0.5, to - from - part.From * (to - from)))" height="18" shape-rendering="crispEdges" fill="@(part.Color ?? "var(--rest)")"/>
+					}
+				}
+				else
+				{
+					<rect x="@F(from)" y="24" width="@F(to - from)" height="18" fill="@(isChosen ? "var(--sel)" : "var(--rest)")"/>
+					@if (to - from > 8.0 + 6.5 * fill.Text.Length)
+					{
+						<g><text x="@F((from + to) / 2.0)" y="37" font-size="11" text-anchor="middle" fill="var(--tx)">@fill.Text</text></g>
+					}
+				}
+			</g>
+			continue;
+		}
 		<rect @key="zone.Id" x="@F(from + 0.75)" y="24" width="@F(Math.Max(0.0, to - from - 1.5))" height="18" fill="@(isOutline ? "none" : color)" fill-opacity="@(isChosen ? "0.6" : "0.28")" stroke="@(isOutline ? color : null)"/>
 		@if (to - from > 7.0 + 7.0 * zone.Number.Length)
 		{
@@ -35,7 +74,16 @@
 		var ends = chosen.SelectMany(zone => new[] { Strip.X(zone.Min), Strip.X(zone.Max) }).ToList();
 		<path class="zone-chosen" d="@($"M{F(ends.Min() + 1.0)} 20V15H{F(ends.Max() - 1.0)}V20")" fill="none" stroke="var(--ac)" stroke-width="2"/>
 	}
-	<path d="@string.Concat(Zones.SelectMany(static zone => new[] { zone.Min, zone.Max }).Distinct().Select(edge => $"M{F(Strip.X(edge))} 20V46"))" stroke="var(--ac)" stroke-width="2" fill="none"/>
+	@if (Fill is not null)
+	{
+		@* Each color can be next to the lines. *@
+		<path d="@Edges" stroke="var(--bg)" stroke-width="4" fill="none"/>
+		@if (value is { } live)
+		{
+			<path d="@($"M{F(Strip.X(live))} 11V51")" stroke="var(--bg)" stroke-width="5" fill="none"/>
+		}
+	}
+	<path d="@Edges" stroke="var(--ac)" stroke-width="2" fill="none"/>
 	@if (value is { } now)
 	{
 		<path id="@AtId" d="@($"M{F(Strip.X(now))} 12V50")" stroke="var(--live)" stroke-width="2" fill="none"/>
@@ -63,7 +111,20 @@
 	/// <summary>Without the device, the pointer can move the axis beside the zones.</summary>
 	[Parameter] public bool HasInput { get; set; }
 
+	/// <summary>What a zone shows, if that is more than its number.</summary>
+	[Parameter] public Func<BarZone, ZoneFill>? Fill { get; set; }
+
+	/// <summary>What is said about where the axis is, in the row of the scale. Null says nothing.</summary>
+	[Parameter] public Func<double?, string?>? Says { get; set; }
+
+	[Parameter] public string? SaysId { get; set; }
+
 	protected override string? Key => LiveKey;
+
+	// About half of the width of a text.
+	private static double Half(string text) => 3.5 * text.Length;
+
+	private string Edges => string.Concat(Zones.SelectMany(static zone => new[] { zone.Min, zone.Max }).Distinct().Select(edge => $"M{F(Strip.X(edge))} 20V46"));
 
 	private static string F(double value) => value.ToString("0.##", CultureInfo.InvariantCulture);
 }

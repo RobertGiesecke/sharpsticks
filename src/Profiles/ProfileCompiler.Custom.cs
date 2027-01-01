@@ -81,9 +81,18 @@ public static partial class ProfileCompiler
 			var read = customTypes.Find(output, CustomCategories.ValueOutput)?.ReadShown ?? throw Unknown(output);
 			var target = (OutputTarget)ToCustom(output);
 			_ValueOutputs.TryAdd(target, output.Id);
-			return target.WithRules(output.Rules.OrEmpty().Select(rule => new AnyOutputRule(
-				rule.When is { } when ? ToCondition(when) : default, ToShown(read, rule.Value),
-				rule.Along is { } along ? ModifierAxis(along) : null, rule is { Along: not null, HighEnd: { } high } ? ToShown(read, high) : null)));
+			return target.WithRules(output.Rules.OrEmpty().Select(rule =>
+			{
+				var when = rule.When is { } condition ? ToCondition(condition) : default;
+				var axis = rule.Along is { } along ? ModifierAxis(along) : null;
+				if (axis is null || rule.Zones.OrEmpty() is not { IsEmpty: false } zones)
+				{
+					return new AnyOutputRule(when, ToShown(read, rule.Value!), axis, axis is not null && rule.HighEnd is { } high ? ToShown(read, high) : null);
+				}
+
+				var shown = zones.Select(zone => new AnyOutputZone(zone.From, zone.To, ToShown(read, zone.Value), zone.FadeTo is { } to ? ToShown(read, to) : null)).ToImmutableArray();
+				return new AnyOutputRule(when, shown[0].Value, axis) { Zones = shown };
+			}));
 		}
 
 		public OutputRules Test(ValueOutputDto output, JsonNode value)

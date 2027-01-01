@@ -87,10 +87,20 @@ public static partial class ProfileExporter
 			for (var index = 0; index < output.Count; index++)
 			{
 				JsonNode? value, highEnd;
+				ImmutableArray<OutputZoneDto>? zones = null;
 				try
 				{
-					value = write(output[index].Value, new(kind.Schema, this));
-					highEnd = output[index].HighEnd is { } high ? write(high, new(kind.Schema, this)) : null;
+					var rule = output[index];
+					if (!rule.Zones.IsDefaultOrEmpty)
+					{
+						(value, highEnd) = (null, null);
+						zones = [..rule.Zones.Select(zone => new OutputZoneDto { From = zone.From, To = zone.To, Value = write(zone.Value, new(kind.Schema, this))!, FadeTo = zone.FadeTo is { } to ? write(to, new(kind.Schema, this)) : null })];
+					}
+					else
+					{
+						value = write(rule.Value, new(kind.Schema, this));
+						highEnd = rule.HighEnd is { } high ? write(high, new(kind.Schema, this)) : null;
+					}
 				}
 				catch (Exception)
 				{
@@ -106,8 +116,9 @@ public static partial class ProfileExporter
 						+ (along is null ? null : $"|{JsonSerializer.Serialize(along, ProfileJsonContext.Default.AxisSourceDto)}")), _Ids),
 					When = when,
 					Along = along,
-					Value = value!,
+					Value = value,
 					HighEnd = highEnd,
+					Zones = zones,
 				});
 			}
 

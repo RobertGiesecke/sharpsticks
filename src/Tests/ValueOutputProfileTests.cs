@@ -317,7 +317,7 @@ public sealed class ValueOutputProfileTests : IDisposable
 		var after = Again(With(Output("o", Rule("w1", Pressed(1)), Rule("w2", InMode("main")))));
 		Assert.Equal(5, after.FormatVersion);
 		var (one, other) = (before.ValueOutputs!.Value[0], after.ValueOutputs!.Value[0]);
-		Assert.Equal(one.Rules!.Value.Select(static rule => (rule.Id, rule.When, rule.Value.ToJsonString())), other.Rules!.Value.Select(static rule => (rule.Id, rule.When, rule.Value.ToJsonString())));
+		Assert.Equal(one.Rules!.Value.Select(static rule => (rule.Id, rule.When, rule.Value!.ToJsonString())), other.Rules!.Value.Select(static rule => (rule.Id, rule.When, rule.Value!.ToJsonString())));
 
 		static ProfileDocument Again(string json) => ProfileJson.Parse(ProfileJson.Write(ProfileJson.Parse(json)));
 	}
@@ -374,7 +374,7 @@ public sealed class ValueOutputProfileTests : IDisposable
 		Assert.DoesNotContain(exported.Problems, static problem => problem.Severity == ProblemSeverity.Error);
 		var output = Assert.Single(exported.Document.ValueOutputs!.Value);
 		Assert.Equal(("test.lamp", $$"""{"place":"{{_Place}}"}"""), (output.Type, output.Values.ToJsonString()));
-		Assert.Equal(["""{"green":"full"}""", """{"red":"full","green":"medium"}"""], output.Rules!.Value.Select(static rule => rule.Value.ToJsonString()));
+		Assert.Equal(["""{"green":"full"}""", """{"red":"full","green":"medium"}"""], output.Rules!.Value.Select(static rule => rule.Value!.ToJsonString()));
 		Assert.IsType<DeviceButtonSourceDto>(Assert.IsType<InputConditionDto>(output.Rules.Value[0].When).Source);
 		Assert.Equal("landing", Assert.IsType<LayerConditionDto>(output.Rules.Value[1].When).Layer);
 

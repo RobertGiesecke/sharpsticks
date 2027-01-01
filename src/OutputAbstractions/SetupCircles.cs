@@ -310,7 +310,7 @@ internal sealed partial class SetupCircles
 					..NodesOf(rule.Along),
 				];
 				// On the way from one end to the other, it is still the same state that it sets.
-				foreach (var state in new[] { output.Of.OutsideOf(rule.Value), rule.HighEnd is { } high ? output.Of.OutsideOf(high) : null }.OfType<CircleControl>().Distinct())
+				foreach (var state in rule.Values.Select(output.Of.OutsideOf).OfType<CircleControl>().Distinct())
 				{
 					foreach (var node in nodes)
 					{

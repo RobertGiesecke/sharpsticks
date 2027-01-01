@@ -58,7 +58,7 @@ public sealed class SettingWordsTests
 	/// <summary>Those that the page calls by the same word as the file, in a place of their own.</summary>
 	private static readonly HashSet<string> _SameWord =
 	[
-		"ProfileDocument.name", "DeviceDto.axes", "DeviceDto.ignored", "DeviceGroupDto.showAs", "OutputDto.whilePaused", "MacroRouteDto.onPress", "MacroRouteDto.onRelease", "HatDto.directions", "BlockDto.output", "ValueOutputDto.rules", "OutputRuleDto.when", "OutputRuleDto.highEnd",
+		"ProfileDocument.name", "DeviceDto.axes", "DeviceDto.ignored", "DeviceGroupDto.showAs", "OutputDto.whilePaused", "MacroRouteDto.onPress", "MacroRouteDto.onRelease", "HatDto.directions", "BlockDto.output", "ValueOutputDto.rules", "OutputRuleDto.when", "OutputRuleDto.highEnd", "OutputRuleDto.zones",
 	];
 
 	/// <summary>Each value beside the first and beside the next one, both ways round.</summary>

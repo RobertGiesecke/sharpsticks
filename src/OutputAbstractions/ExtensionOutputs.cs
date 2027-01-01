@@ -204,12 +204,12 @@ internal sealed class ExtensionOutputs(bool opens, OpenConnections connections) 
 
 		private OutputRules? _Test;
 
-		/// <summary>Where the axis of the rule is. NaN for a rule without one.</summary>
-		private double _At = double.NaN;
+		/// <summary>Where the axis of the rule is. Null for a rule without one.</summary>
+		private AxisPlace? _At;
 
 		/// <param name="rule">The one that counts now, or -1.</param>
-		/// <param name="at">Where its axis is, from 0 to 1. NaN if it has none.</param>
-		public void Show(int rule, double at)
+		/// <param name="at">Where its axis is. Null if it has none.</param>
+		public void Show(int rule, AxisPlace? at)
 		{
 			if (_Test is not null)
 			{
@@ -217,7 +217,7 @@ internal sealed class ExtensionOutputs(bool opens, OpenConnections connections) 
 			}
 
 			_At = at;
-			if (double.IsNaN(at))
+			if (at is null)
 			{
 				Want(rule);
 			}
@@ -255,13 +255,13 @@ internal sealed class ExtensionOutputs(bool opens, OpenConnections connections) 
 			{
 				output.SetFirstOf(_Test!);
 			}
-			else if (double.IsNaN(_At))
+			else if (_At is { } at)
 			{
-				output.Set(state);
+				output.SetAlong(state, at);
 			}
 			else
 			{
-				output.SetAlong(state, _At);
+				output.Set(state);
 			}
 		}
 	}

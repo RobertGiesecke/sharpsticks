@@ -89,16 +89,23 @@ public static partial class ProfileValidator
 
 				isCovered |= isCoveredByAll || (rule is { When: null, Along: not null } && modes.Contains(ModeOf(LayerDto.MainId)));
 				// A computed axis can be without data at any time, and then those below it count.
-				isCoveredByAll |= rule is { When: null, Along: DeviceAxisSourceDto or MouseAxisSourceDto };
+				isCoveredByAll |= rule is { When: null, Along: DeviceAxisSourceDto or MouseAxisSourceDto } && !HasGap(rule);
 				if (isCovered)
 				{
 					Warning(UnreachableRule, rulePath, "A rule above this one always holds when this one does, so this one never counts.");
 				}
 
 				// Without the description nobody knows what a value is, and that is reported already.
-				if (schema?.Shown is { } shown)
+				if (rule.Zones is null && schema?.Shown is { } shown)
 				{
-					CheckSetting(schema, shown, CustomValueJson.ToElement(rule.Value), default, $"{rulePath}.value");
+					if (rule.Value is { } value)
+					{
+						CheckSetting(schema, shown, CustomValueJson.ToElement(value), default, $"{rulePath}.value");
+					}
+					else
+					{
+						Error("value.missing", $"{rulePath}.value", "This needs a value.");
+					}
 				}
 			}
 		}
@@ -110,6 +117,17 @@ public static partial class ProfileValidator
 			if (along is MouseAxisSourceDto { Mode: MouseAxisMode.Delta })
 			{
 				Error("source.no-position", $"{path}.along", "This needs a position, and here the mouse reports only movement.");
+			}
+
+			if (rule.Zones is { } zones)
+			{
+				CheckZones(schema, along, zones, path);
+				if (rule.Value is not null || rule.HighEnd is not null)
+				{
+					Error("output.rule.zones", $"{path}.zones", "With zones, only they have values.");
+				}
+
+				return;
 			}
 
 			if (rule.HighEnd is not { } high)
@@ -130,10 +148,83 @@ public static partial class ProfileValidator
 				return;
 			}
 
-			foreach (var part in AxisValues.Stiff(shown, rule.Value, high))
+			foreach (var part in rule.Value is { } low ? AxisValues.Stiff(shown, low, high) : [])
 			{
 				Error("output.rule.follow", $"{path}.highEnd", $"'{part.Label ?? part.Name}' can't follow an axis, so it has to be the same at both ends.");
 			}
+		}
+
+		private void CheckZones(CustomSchema? schema, AxisSourceDto along, ImmutableArray<OutputZoneDto> zones, string path)
+		{
+			if (zones.IsEmpty)
+			{
+				Error("value.missing", $"{path}.zones", "This needs at least one zone.");
+			}
+
+			var lowest = RangeOf(along)?.Low ?? -1.0;
+			var end = lowest;
+			for (var index = 0; index < zones.Length; index++)
+			{
+				var (zone, zonePath) = (zones[index], $"{path}.zones[{index}]");
+				if (!(zone.From >= lowest) || !(zone.To <= 1.0))
+				{
+					Error("output.rule.zone", $"{zonePath}.{(zone.To <= 1.0 ? "from" : "to")}", $"This axis only goes from {Text(lowest)} to 1.");
+				}
+				else if (!(zone.To > zone.From))
+				{
+					Error("output.rule.zone", $"{zonePath}.to", "A zone has to end above where it begins.");
+				}
+				else if (zone.From < end)
+				{
+					Error("output.rule.zone", $"{zonePath}.from", "This zone begins before the one below it ends.");
+				}
+
+				end = Math.Max(end, zone.To);
+				if (schema?.Shown is not { } shown)
+				{
+					continue;
+				}
+
+				CheckSetting(schema, shown, CustomValueJson.ToElement(zone.Value), default, $"{zonePath}.value");
+				if (zone.FadeTo is not { } to)
+				{
+					continue;
+				}
+
+				CheckSetting(schema, shown, CustomValueJson.ToElement(to), default, $"{zonePath}.fadeTo");
+				if (!AxisValues.CanFollow(shown))
+				{
+					Error("output.rule.follow", $"{zonePath}.fadeTo", $"Nothing that '{schema.Label ?? schema.Type}' shows can go over from one value to another.");
+					continue;
+				}
+
+				foreach (var part in AxisValues.Stiff(shown, zone.Value, to))
+				{
+					Error("output.rule.follow", $"{zonePath}.fadeTo", $"'{part.Label ?? part.Name}' can't change within a zone.");
+				}
+			}
+		}
+
+		/// <summary>Somewhere on its axis, the rule doesn't hold.</summary>
+		private bool HasGap(OutputRuleDto rule)
+		{
+			if (rule is not { Along: { } along, Zones: { } zones })
+			{
+				return false;
+			}
+
+			var end = RangeOf(along)?.Low ?? -1.0;
+			foreach (var zone in zones)
+			{
+				if (zone.From > end)
+				{
+					return true;
+				}
+
+				end = zone.To;
+			}
+
+			return end < 1.0;
 		}
 
 		/// <summary>Whether a mode or one that it is based on is among these. All are based on the main mode.</summary>
@@ -212,15 +303,17 @@ public static partial class ProfileValidator
 				var states = _OutsideShown[output] = new CircleControl?[rules.Length];
 				for (var rule = 0; rule < rules.Length; rule++)
 				{
-					try
+					foreach (var (path, value) in rules[rule].Written)
 					{
-						var shown = trial.Value(read, rules[rule].Value);
-						var high = rules[rule].HighEnd is { } end ? trial.Value(read, end) : null;
-						states[rule] = target?.OutsideOf(shown) ?? (high is null ? null : target?.OutsideOf(high));
-					}
-					catch (Exception exception) when (exception is not ProfileException)
-					{
-						Error("value.refused", $"valueOutputs[{index}].rules[{rule}].value", $"'{output.Type}' refuses this: {exception.Message}");
+						try
+						{
+							var shown = trial.Value(read, value);
+							states[rule] ??= target?.OutsideOf(shown);
+						}
+						catch (Exception exception) when (exception is not ProfileException)
+						{
+							Error("value.refused", $"valueOutputs[{index}].rules[{rule}].{path}", $"'{output.Type}' refuses this: {exception.Message}");
+						}
 					}
 				}
 			}

@@ -20,11 +20,27 @@ public readonly record struct OutputRule<T>(OutputCondition When, T Value) where
 		HighEnd = highEnd;
 	}
 
+	/// <summary>
+	/// Each part of an axis has its own value, which can also go over into another one there. Only that needs <see cref="FollowsAxisAttribute"/>.
+	/// </summary>
+	/// <remarks>Where the axis is in none of the zones, the rule doesn't hold, and the next one gets its turn.</remarks>
+	/// <param name="along">The axis, as it is read: inverted ones and those from 0 to 1 too.</param>
+	/// <param name="zones">From the lowest to the highest.</param>
+	public OutputRule(IAxisSource along, ImmutableArray<OutputZone<T>> zones) : this(default(OutputCondition), zones.IsDefaultOrEmpty ? default : zones[0].Value)
+	{
+		Along = along ?? throw new ArgumentNullException(nameof(along));
+		Zones = zones.IsDefaultOrEmpty ? throw new ArgumentException("There has to be at least one zone.", nameof(zones)) : zones;
+		HighEnd = zones[^1].FadeTo ?? zones[^1].Value;
+	}
+
 	/// <summary>Null if it shows the same value all the time.</summary>
 	public IAxisSource? Along { get; }
 
 	/// <summary>What it shows where the axis reads 1. <see cref="Value"/> is the other end. Only with <see cref="Along"/>.</summary>
 	public T HighEnd { get; }
+
+	/// <summary>The parts of the axis, if they have values of their own. Default if it goes from one end to the other.</summary>
+	public ImmutableArray<OutputZone<T>> Zones { get; }
 
 	/// <summary>When a rule along an axis counts. Without it, it always does.</summary>
 	public OutputCondition OnlyWhile
@@ -34,12 +50,59 @@ public readonly record struct OutputRule<T>(OutputCondition When, T Value) where
 	}
 }
 
+/// <summary>A part of an axis, and what an output shows there. See <see cref="OutputRule{T}(IAxisSource,ImmutableArray{OutputZone{T}})"/>.</summary>
+/// <param name="From">The lower edge, in the range that the axis reads.</param>
+/// <param name="To">The upper edge.</param>
+/// <param name="Value">What it shows, or what it shows at the lower edge.</param>
+public readonly record struct OutputZone<T>(double From, double To, T Value) where T : struct
+{
+	/// <summary>It goes over into this one, up to the upper edge.</summary>
+	public T? FadeTo { get; init; }
+}
+
+/// <summary>How far past an edge of its zone an axis has to be before another zone counts, so that nothing flickers there.</summary>
+internal static class OutputZones
+{
+	public const double Margin = AxisZoneState.DefaultMargin;
+
+	/// <summary>The edges with the margin. It is less beside something narrow, which could be skipped otherwise.</summary>
+	public static (double Low, double High)[] Outer(ReadOnlySpan<(double From, double To)> zones, double lowest)
+	{
+		var outer = new (double, double)[zones.Length];
+		for (var index = 0; index < outer.Length; index++)
+		{
+			var (from, to) = zones[index];
+			var (before, after) = (index == 0 ? lowest : zones[index - 1].To, index == outer.Length - 1 ? 1.0 : zones[index + 1].From);
+			outer[index] = (
+				from - Beside(from - before, index == 0 ? 0.0 : Width(zones[index - 1])),
+				to + Beside(after - to, index == outer.Length - 1 ? 0.0 : Width(zones[index + 1])));
+		}
+
+		return outer;
+
+		static double Width((double From, double To) zone) => zone.To - zone.From;
+		static double Beside(double gap, double zone) => Math.Min(Margin, (gap > 0.0 ? gap : zone) / 2.0);
+	}
+}
+
+/// <summary>An <see cref="OutputZone{T}"/> for whoever knows the values only as objects.</summary>
+internal readonly record struct AnyOutputZone(double From, double To, object Value, object? FadeTo = null);
+
 /// <summary>A rule for whoever knows the values only as objects, such as a profile.</summary>
 /// <param name="When">Empty for one along an axis that always counts.</param>
 /// <param name="Value">What it shows, or what it shows at the low end.</param>
 /// <param name="Along">Null if it shows the same value all the time.</param>
 /// <param name="HighEnd">Only with <paramref name="Along"/>.</param>
-internal readonly record struct AnyOutputRule(OutputCondition When, object Value, IAxisSource? Along = null, object? HighEnd = null);
+internal readonly record struct AnyOutputRule(OutputCondition When, object Value, IAxisSource? Along = null, object? HighEnd = null)
+{
+	/// <summary>If it has any, they count, and not the two ends.</summary>
+	public ImmutableArray<AnyOutputZone> Zones { get; init; } = [];
+
+	/// <summary>All the values that are written in it.</summary>
+	public IEnumerable<object> Values => Zones.IsDefaultOrEmpty
+		? HighEnd is null ? [Value] : [Value, HighEnd]
+		: Zones.SelectMany(static zone => zone.FadeTo is null ? (object[])[zone.Value] : [zone.Value, zone.FadeTo]);
+}
 
 /// <summary>
 /// An output that isn't just on or off, such as a light with a color. SharpSticks knows nothing about its values: whoever writes
@@ -89,6 +152,13 @@ public abstract record OutputTarget<T> : OutputTarget where T : struct
 	public OutputRules<T> ShowAlong(IAxisSource axis, T lowEnd, T highEnd, OutputCondition onlyWhile = default) =>
 		new() { Target = this, Rules = [new(axis, lowEnd, highEnd) { OnlyWhile = onlyWhile }] };
 
+	/// <summary>Each part of an axis has its own value, see <see cref="OutputRule{T}(IAxisSource,ImmutableArray{OutputZone{T}})"/>.</summary>
+	/// <param name="axis">The axis.</param>
+	/// <param name="zones">From the lowest to the highest. Where there is none, the device decides again.</param>
+	/// <param name="onlyWhile">When it does. Without it, always.</param>
+	public OutputRules<T> ShowAlong(IAxisSource axis, ImmutableArray<OutputZone<T>> zones, OutputCondition onlyWhile = default) =>
+		new() { Target = this, Rules = [new(axis, zones) { OnlyWhile = onlyWhile }] };
+
 	internal sealed override Type ValueType => typeof(T);
 
 	internal sealed override OutputRules WithRules(IEnumerable<AnyOutputRule> rules) => new OutputRules<T>
@@ -96,9 +166,12 @@ public abstract record OutputTarget<T> : OutputTarget where T : struct
 		Target = this,
 		Rules =
 		[
-			..rules.Select(static rule => rule.Along is { } axis
-				? new OutputRule<T>(axis, (T)rule.Value, (T)rule.HighEnd!) { OnlyWhile = rule.When }
-				: new OutputRule<T>(rule.When, (T)rule.Value)),
+			..rules.Select(static rule => rule switch
+			{
+				{ Along: { } axis, Zones: { IsDefaultOrEmpty: false } zones } => new OutputRule<T>(axis, [..zones.Select(static zone => new OutputZone<T>(zone.From, zone.To, (T)zone.Value) { FadeTo = (T?)zone.FadeTo })]) { OnlyWhile = rule.When },
+				{ Along: { } axis } => new OutputRule<T>(axis, (T)rule.Value, (T)rule.HighEnd!) { OnlyWhile = rule.When },
+				_ => new OutputRule<T>(rule.When, (T)rule.Value),
+			}),
 		],
 	};
 
@@ -176,7 +249,10 @@ public sealed record OutputRules<T> : OutputRules where T : struct
 
 	internal override OutputTarget Of => Target;
 	internal override int Count => Rules.Length;
-	internal override AnyOutputRule this[int rule] => Rules[rule] is var one ? new(one.When, one.Value, one.Along, one.Along is null ? null : one.HighEnd) : default;
+	internal override AnyOutputRule this[int rule] => Rules[rule] is var one ? new(one.When, one.Value, one.Along, one.Along is null ? null : one.HighEnd)
+	{
+		Zones = one.Zones.IsDefault ? [] : [..one.Zones.Select(static zone => new AnyOutputZone(zone.From, zone.To, zone.Value, zone.FadeTo))],
+	} : default;
 
 	internal override string? WhyNotAlong
 	{
@@ -195,6 +271,16 @@ public sealed record OutputRules<T> : OutputRules where T : struct
 					return $"The output {Target} can't follow the movement of the mouse. It needs a position, which the mouse only has as a virtual stick.";
 				}
 
+				if (!rule.Zones.IsDefault)
+				{
+					if (WhyNotZones(rule, between) is { } wrong)
+					{
+						return wrong;
+					}
+
+					continue;
+				}
+
 				if (between is null)
 				{
 					return $"The output {Target} can't follow an axis, because nothing in what it shows has [FollowsAxis].";
@@ -208,6 +294,36 @@ public sealed record OutputRules<T> : OutputRules where T : struct
 
 			return null;
 		}
+	}
+
+	private string? WhyNotZones(in OutputRule<T> rule, Func<T, T, double, T>? between)
+	{
+		var end = AxisArithmetic.Lowest(rule.Along!);
+		foreach (var zone in rule.Zones)
+		{
+			if (!(zone.From >= end) || !(zone.To > zone.From) || !(zone.To <= 1.0))
+			{
+				return FormattableString.Invariant($"The output {Target} has a zone from {zone.From} to {zone.To} that can't be there. They go from the lowest to the highest, within what the axis reads, and not over each other.");
+			}
+
+			end = zone.To;
+			if (zone.FadeTo is not { } to)
+			{
+				continue;
+			}
+
+			if (between is null)
+			{
+				return $"The output {Target} can't go over from one value to another, because nothing in what it shows has [FollowsAxis].";
+			}
+
+			if (!EqualityComparer<T>.Default.Equals(between(zone.Value, to, 1.0), to))
+			{
+				return $"The output {Target} can't go from {zone.Value} to {to}. Only what has [FollowsAxis] can change within a zone.";
+			}
+		}
+
+		return null;
 	}
 
 	internal override RuntimeOutput Open(IOutputSinkContext context) => new Output(Target.CreateRuntimeSink(context), Rules, AxisBlends.Find(Target));
@@ -228,6 +344,9 @@ public sealed record OutputRules<T> : OutputRules where T : struct
 		/// <summary>Where the axis was then.</summary>
 		private double _At;
 
+		/// <summary>The zone of that rule.</summary>
+		private int _Zone;
+
 		public override object Sink => sink;
 
 		public override void Set(int rule)
@@ -236,26 +355,43 @@ public sealed record OutputRules<T> : OutputRules where T : struct
 			SetTo(rules.ItemRef(rule).Value);
 		}
 
-		public override void SetAlong(int rule, double at)
+		public override void SetAlong(int rule, in AxisPlace place)
 		{
-			ref readonly var ends = ref rules.ItemRef(rule);
-			if (_Along != rule)
+			ref readonly var one = ref rules.ItemRef(rule);
+			var at = place.At;
+			var isNew = _Along != rule || _Zone != place.Zone;
+			var (low, high) = (one.Value, one.HighEnd);
+			if (!one.Zones.IsDefault)
 			{
-				_Along = rule;
-				_At = at;
-				SetTo(between!(ends.Value, ends.HighEnd, at));
+				ref readonly var zone = ref one.Zones.ItemRef(place.Zone);
+				low = zone.Value;
+				if (zone.FadeTo is not { } to)
+				{
+					(_Along, _Zone, _At) = (rule, place.Zone, at);
+					SetTo(low);
+					return;
+				}
+
+				high = to;
+			}
+
+			if (isNew)
+			{
+				(_Along, _Zone, _At) = (rule, place.Zone, at);
+				SetTo(between!(low, high, at));
 				return;
 			}
 
 			// The ends count at once, or a light could stay a little on.
 			var isEnd = at is <= 0.0 or >= 1.0;
-			if (at == _At || (!isEnd && Math.Abs(at - _At) < Still))
+			if (at == _At || (!isEnd && Math.Abs(at - _At) < Still / place.Share))
 			{
 				return;
 			}
 
-			var value = between!(ends.Value, ends.HighEnd, at);
-			if (Shows(value) || (!isEnd && Shows(between(ends.Value, ends.HighEnd, at > _At ? at - Past : at + Past))))
+			var value = between!(low, high, at);
+			var past = Math.Min(Past / place.Share, 0.25);
+			if (Shows(value) || (!isEnd && Shows(between(low, high, at > _At ? at - past : at + past))))
 			{
 				return;
 			}
@@ -292,6 +428,12 @@ public sealed record OutputRules<T> : OutputRules where T : struct
 	}
 }
 
+/// <summary>Where the axis of a rule is.</summary>
+/// <param name="At">From 0 to 1 within the zone.</param>
+/// <param name="Zone">0 for a rule without zones.</param>
+/// <param name="Share">How much of the axis the zone takes, up to 1.</param>
+internal readonly record struct AxisPlace(double At, int Zone = 0, double Share = 1.0);
+
 /// <summary>An open output that only knows its values by the place of their rule. So the frame loop needs nothing for each type.</summary>
 internal abstract class RuntimeOutput
 {
@@ -303,8 +445,8 @@ internal abstract class RuntimeOutput
 
 	/// <summary>Shows what a rule along an axis has there.</summary>
 	/// <param name="rule">The place of the rule.</param>
-	/// <param name="at">Where the axis is, from 0 to 1.</param>
-	public abstract void SetAlong(int rule, double at);
+	/// <param name="place">Where the axis is.</param>
+	public abstract void SetAlong(int rule, in AxisPlace place);
 
 	/// <summary>Shows the first value of other rules for an equal output, whether or not they hold.</summary>
 	public abstract void SetFirstOf(OutputRules other);

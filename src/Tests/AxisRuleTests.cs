@@ -212,6 +212,72 @@ public sealed class AxisRuleTests : IDisposable
 	}
 
 	[Fact]
+	public void EachZone_HasItsValue_OrGoesOverIntoAnother_AndAGapLeavesItToTheNextRule()
+	{
+		Build(Dial.Show(new(X, [new(-1, -0.5, 10), new(-0.5, 0, 20) { FadeTo = 40 }, new(0.5, 1, 90)]), new(Button(1), 7)));
+		Assert.Equal(["10"], At(-1));
+		Assert.Empty(At(-0.6));
+		Assert.Equal(["21"], At(-0.47));
+		Assert.Equal(["30"], At(-0.25));
+		Assert.Equal(["40"], At(0));
+
+		// Nothing holds in the gap.
+		Assert.Equal(["back"], At(0.2));
+		_Stick.PressButton(1);
+		Assert.Equal(["7"], Frame());
+		Assert.Equal(["90"], At(0.6));
+		Assert.Equal(["7"], At(0.1));
+	}
+
+	/// <summary>An axis can be left right at an edge, and always moves a little there.</summary>
+	[Fact]
+	public void AtTheEdgeOfAZone_NothingFlickers()
+	{
+		Build(Dial.ShowAlong(X with { Mode = AxisMode.Unsigned }, [new(0, 0.5, 1), new(0.5, 0.8, 2)]));
+		Assert.Equal(["1"], At(0.49));
+		Assert.Empty(At(0.515));
+		Assert.Equal(["2"], At(0.53));
+		Assert.Empty(At(0.485));
+		Assert.Equal(["1"], At(0.47));
+
+		Assert.Equal(["2"], At(0.79));
+		Assert.Empty(At(0.815));
+		Assert.Equal(["back"], At(0.83));
+		Assert.Empty(At(0.81));
+		Assert.Equal(["2"], At(0.79));
+	}
+
+	/// <summary>Otherwise the margin of the one before would reach over it.</summary>
+	[Fact]
+	public void ANarrowZone_IsFoundToo()
+	{
+		Build(Dial.ShowAlong(X with { Mode = AxisMode.Unsigned }, [new(0, 0.99, 1), new(0.99, 1, 2)]));
+		Assert.Equal(["1"], At(0.5));
+		Assert.Equal(["2"], At(1));
+		Assert.Equal(["1"], At(0.9));
+	}
+
+	[Fact]
+	public void ZonesThatDontFit_AreAnErrorWhileBuilding()
+	{
+		const string place = "that can't be there";
+		Assert.Contains(place, Error(Dial.ShowAlong(X, [new(0, 1, 1), new(-1, 0, 2)])), StringComparison.Ordinal);
+		Assert.Contains(place, Error(Dial.ShowAlong(X, [new(0, 0.5, 1), new(0.4, 1, 2)])), StringComparison.Ordinal);
+		Assert.Contains(place, Error(Dial.ShowAlong(X with { Mode = AxisMode.Unsigned }, [new(-1, 1, 1)])), StringComparison.Ordinal);
+		Assert.Contains(place, Error(Dial.ShowAlong(X, [new(0, double.NaN, 1)])), StringComparison.Ordinal);
+		Assert.Throws<ArgumentException>(() => Dial.ShowAlong(X, []));
+		Assert.EndsWith("Only what has [FollowsAxis] can change within a zone.", Error(new GlowLight { Name = _Name }.ShowAlong(X, [new(-1, 1, new()) { FadeTo = new() { Blinks = true } }])), StringComparison.Ordinal);
+
+		// Only going over from one to another needs to know what is in between.
+		var stiff = new Stiff { Name = _Name };
+		Assert.Contains("because nothing in what it shows has [FollowsAxis]", Error(stiff.ShowAlong(X, [new(-1, 0, 1) { FadeTo = 2 }])), StringComparison.Ordinal);
+		Build(stiff.ShowAlong(X, [new(-1, 0, 1), new(0, 1, 2)]));
+		Assert.Equal(["2"], At(0.5));
+
+		string Error(OutputRules output) => Assert.Throws<InvalidOperationException>(() => Build(output)).Message;
+	}
+
+	[Fact]
 	public void WhatCantFollowAnAxis_IsAnErrorWhileBuilding()
 	{
 		Assert.Contains("movement of the mouse", Assert.Throws<InvalidOperationException>(() => Build(Dial.ShowAlong(new MouseAxisBinding { Axis = MouseAxis.X }.AsDelta(), 0, 9))).Message, StringComparison.Ordinal);
@@ -221,13 +287,15 @@ public sealed class AxisRuleTests : IDisposable
 		string Error(OutputRules output) => Assert.Throws<InvalidOperationException>(() => Build(output)).Message;
 	}
 
-	[Fact]
-	public void AFrame_MakesNoGarbage()
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public void AFrame_MakesNoGarbage(bool withZones)
 	{
-		Build(Dial.ShowAlong(X, 0, 10, onlyWhile: Button(1)));
+		Build(withZones ? Dial.ShowAlong(X, [new(-1, -0.985, 3) { FadeTo = 3 }, new(-0.985, -0.98, 3), new(-0.98, 1, 3)], onlyWhile: Button(1)) : Dial.ShowAlong(X, 0, 10, onlyWhile: Button(1)));
 		_Stick.PressButton(1);
 		At(-1);
-		_Logs[_Name].EnsureCapacity(10);
+		_Logs[_Name].EnsureCapacity(100);
 		for (var round = 0; round < 50; round++)
 		{
 			_Stick.SetAxisValue(Axis.X, -1 + round * 0.0001);

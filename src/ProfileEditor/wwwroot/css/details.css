@@ -118,10 +118,12 @@
 /* The help of a custom type keeps the empty lines between its paragraphs. */
 .ss aside .note { margin: 0; padding: 8px 12px; white-space: pre-line; }
 .ss aside .zones { padding: 4px 12px 12px; display: flex; flex-direction: column; gap: 8px; }
-.ss aside .zones > svg { width: 100%; height: auto; aspect-ratio: 388 / 74; display: block; outline-offset: 2px; background: var(--bg); touch-action: none; user-select: none; }
-.ss aside .zones .zone-edge { cursor: ew-resize; }
-.ss aside .zones .zone-body { cursor: grab; }
-.ss aside .zones .zone-body:active { cursor: grabbing; }
+.ss aside .zones > svg, .ss aside svg.many { width: 100%; height: auto; aspect-ratio: 388 / 74; display: block; outline-offset: 2px; background: var(--bg); touch-action: none; user-select: none; }
+.ss aside svg.many:focus { outline: none; }
+.ss aside svg.many:focus-visible { outline: 2px solid var(--ac); }
+.ss aside .many .zone-edge { cursor: ew-resize; }
+.ss aside .many .zone-body { cursor: grab; }
+.ss aside .many .zone-body:active { cursor: grabbing; }
 .ss .zone-tools { display: flex; align-items: center; gap: 8px; }
 .ss .zone-tools > .f { width: 56px; }
 .ss .zone-tools > .b { margin-left: auto; }

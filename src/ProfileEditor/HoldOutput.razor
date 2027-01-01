@@ -25,7 +25,7 @@
 		{
 			<span class="swatch" style="background: @color" aria-hidden="true"></span>
 		}
-		<span class="@(_IsHeld ? "live" : null)">@(OpenRule() is { Along: not null } ? IsHighEnd ? "High end" : "Low end" : _IsHeld ? "Shows" : "Will show"): @Looks.Said(Work, Schema, value)</span>
+		<span class="@(_IsHeld ? "live" : null)">@((OpenRule() is { Along: not null } along ? Where(along) : null) ?? (_IsHeld ? "Shows" : "Will show")): @Looks.Said(Work, Schema, value)</span>
 	}</span>
 </div>
 
@@ -50,7 +50,10 @@
 	/// <summary>The rule whose value is open. Without one the first rule counts.</summary>
 	[Parameter] public string? Rule { get; set; }
 
-	/// <summary>Of a rule along an axis, the high end is open. Otherwise it is the low one.</summary>
+	/// <summary>Of a rule along an axis, the zone that is open.</summary>
+	[Parameter] public int Zone { get; set; }
+
+	/// <summary>Of that zone, what it fades to is open. Otherwise it is what it shows first.</summary>
 	[Parameter] public bool IsHighEnd { get; set; }
 
 	private CustomSchema? Schema => ValueOutputEdits.Schema(Work.Kinds, Output);
@@ -86,7 +89,23 @@
 		}
 
 		var open = OpenRule();
-		return (IsHighEnd ? open?.HighEnd : null) ?? open?.Value ?? (Schema?.TestJson is { } test ? JsonNode.Parse(test) : null);
+		if (open is { Along: not null } && ZoneOf(open) is { } zone)
+		{
+			return IsHighEnd ? zone.FadeTo ?? zone.Value : zone.Value;
+		}
+
+		return open?.Value ?? (Schema?.TestJson is { } test ? JsonNode.Parse(test) : null);
+	}
+
+	/// <summary>Only its values are of interest, so it doesn't matter where the axis begins.</summary>
+	private OutputZoneDto? ZoneOf(OutputRuleDto rule) => RuleZones.Of(rule, 0.0) is { IsEmpty: false } zones ? zones[Math.Clamp(Zone, 0, zones.Length - 1)] : null;
+
+	/// <returns>Null if there is only one value.</returns>
+	private string? Where(OutputRuleDto rule)
+	{
+		var isHigh = IsHighEnd && ZoneOf(rule)?.FadeTo is not null;
+		return rule.Zones is not { Length: > 1 } zones ? ZoneOf(rule)?.FadeTo is null ? null : isHigh ? "High end" : "Low end"
+			: $"Zone {(Math.Clamp(Zone, 0, zones.Length - 1) + 1).ToString(CultureInfo.InvariantCulture)}{(ZoneOf(rule)?.FadeTo is null ? null : isHigh ? ", high end" : ", low end")}";
 	}
 
 	/// <summary>Null while what it shows without a rule is open, or if there is no rule.</summary>

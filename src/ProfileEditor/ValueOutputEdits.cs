@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using System.Globalization;
 using System.Text.Json.Nodes;
+using SharpSticks.InputAbstractions;
 using SharpSticks.Profiles;
 
 namespace SharpSticks.ProfileEditor;
@@ -69,7 +70,7 @@ internal static class ValueOutputEdits
 
 		if (copyId is not null)
 		{
-			return (rules.Insert(to, rules[from] with { Id = copyId, Value = rules[from].Value.DeepClone(), HighEnd = rules[from].HighEnd?.DeepClone() }), to);
+			return (rules.Insert(to, rules[from] with { Id = copyId, Value = rules[from].Value?.DeepClone(), HighEnd = rules[from].HighEnd?.DeepClone() }), to);
 		}
 
 		var index = to > from ? to - 1 : to;
@@ -142,9 +143,10 @@ internal static class ValueOutputEdits
 	}
 
 	/// <summary>The rule that always counts, so nothing below it does. Null if there is none. A computed axis can be without data at any time, and then the next rule counts.</summary>
-	public static int? Blocking(ImmutableArray<OutputRuleDto> rules)
+	public static int? Blocking(ProfileDocument document, ImmutableArray<OutputRuleDto> rules)
 	{
-		var index = rules.OrEmpty().ToList().FindIndex(static rule => rule is { When: null, Along: DeviceAxisSourceDto or MouseAxisSourceDto });
+		var index = rules.OrEmpty().ToList().FindIndex(rule => rule is { When: null, Along: DeviceAxisSourceDto or MouseAxisSourceDto }
+			&& (rule.Zones is not { } zones || !RuleZones.HasGap(zones, RouteReading.InModifier(document, rule.Along, null) is DeviceAxisSourceDto { Mode: AxisMode.Unsigned } ? 0.0 : -1.0)));
 		return index < 0 ? null : index;
 	}
 
@@ -167,25 +169,18 @@ internal static class ValueOutputEdits
 	}
 
 	public static string? WhyNever(ProfileDocument document, ImmutableArray<OutputRuleDto> rules, int index) =>
-		Blocking(rules) is { } above && above < index ? $"Never used: {Axis(document, rules[above].Along!)} above always counts." : null;
-
-	/// <summary>Changes one end. What doesn't follow an axis is there once, so it changes at both.</summary>
-	public static OutputRuleDto WithEnd(CustomSettingSchema shown, OutputRuleDto rule, bool isHigh, JsonNode value) => isHigh
-		? rule with { Value = AxisValues.WithStiffOf(shown, rule.Value, value), HighEnd = value }
-		: rule with { Value = value, HighEnd = AxisValues.WithStiffOf(shown, rule.HighEnd ?? value, value) };
-
-	public static OutputRuleDto Swapped(OutputRuleDto rule) => rule.HighEnd is { } high ? rule with { Value = high, HighEnd = rule.Value } : rule;
+		Blocking(document, rules) is { } above && above < index ? $"Never used: {Axis(document, rules[above].Along!)} above always counts." : null;
 
 	/// <summary>What it shows now.</summary>
 	/// <param name="now">See <see cref="RulesNow.Find"/>.</param>
 	/// <param name="at">Where the axis of that rule is. Null if it has none, or if nobody can tell.</param>
 	/// <returns>Null if nobody can tell, or if the device decides. Without a rule nothing is sent, and then it does too.</returns>
-	public static JsonNode? Shows(CustomSchema? schema, ValueOutputDto output, int? now, double? at) => output.Rules.OrEmpty() is not { IsEmpty: false } rules || now is null ? null
-		: now is >= 0 and var index ? index < rules.Length ? ValueAt(schema, rules[index], at) : null
+	public static JsonNode? Shows(Workspace work, CustomSchema? schema, ValueOutputDto output, int? now, double? at) => output.Rules.OrEmpty() is not { IsEmpty: false } rules || now is null ? null
+		: now is >= 0 and var index ? index < rules.Length ? ValueAt(work, schema, rules[index], at) : null
 		: Rest(schema, output);
 
-	private static JsonNode? ValueAt(CustomSchema? schema, OutputRuleDto rule, double? at) => rule is not { Along: not null, HighEnd: { } high } ? rule.Value
-		: at is { } place && schema?.Shown is { } shown ? AxisValues.Between(shown, rule.Value, high, place)
+	private static JsonNode? ValueAt(Workspace work, CustomSchema? schema, OutputRuleDto rule, double? at) => rule.Along is not { } along ? rule.Value
+		: at is { } place && schema?.Shown is { } shown && RuleZones.Strip(work, along).Lowest is var lowest ? RuleZones.ValueAt(RuleZones.Of(rule, lowest), shown, lowest, place)
 		: null;
 
 	// ---- Words -----------------------------------------------------------------------------------
@@ -204,14 +199,27 @@ internal static class ValueOutputEdits
 	/// <summary>What a rule shows: "red full", or "red off → full" along an axis.</summary>
 	public static string Value(ProfileDocument document, CustomSchema? schema, OutputRuleDto rule)
 	{
-		if (rule is not { Along: not null, HighEnd: { } high })
+		if (rule.Zones is { } zones)
 		{
-			return Value(document, schema, rule.Value);
+			return string.Join("; ", zones.Select(zone => $"{AxisZoneEdits.Text(zone.From, zone.To)}: {Value(document, schema, zone)}"));
 		}
 
-		if (schema?.Shown is not { Value: CustomValueKinds.Parts } shown || rule.Value is not JsonObject first || high is not JsonObject last)
+		return rule.Value is not { } value ? "nothing" : rule is { Along: not null, HighEnd: { } high } ? Value(document, schema, value, high) : Value(document, schema, value);
+	}
+
+	/// <summary>The same where there is little room: without the edges of the zones.</summary>
+	public static string ShortValue(ProfileDocument document, CustomSchema? schema, OutputRuleDto rule) => rule.Zones is { } zones
+		? string.Join(schema?.Shown?.Value == CustomValueKinds.Parts ? "; " : ", ", zones.Select(zone => Value(document, schema, zone)))
+		: Value(document, schema, rule);
+
+	public static string Value(ProfileDocument document, CustomSchema? schema, OutputZoneDto zone) =>
+		zone.FadeTo is { } to ? Value(document, schema, zone.Value, to) : Value(document, schema, zone.Value);
+
+	private static string Value(ProfileDocument document, CustomSchema? schema, JsonNode value, JsonNode high)
+	{
+		if (schema?.Shown is not { Value: CustomValueKinds.Parts } shown || value is not JsonObject first || high is not JsonObject last)
 		{
-			return $"{Value(document, schema, rule.Value)} → {Value(document, schema, high)}";
+			return $"{Value(document, schema, value)} → {Value(document, schema, high)}";
 		}
 
 		// What is the same at both ends is said once.
@@ -248,6 +256,7 @@ internal static class ValueOutputEdits
 				"along" when IsOfAxis(path) => $", {ActionNames.Lower((rest[1] == "base" ? "Reads" : SettingFields.Find(Find(document, id)!.Rules!.Value[index].Along?.GetType() ?? typeof(AxisSourceDto), rest[1])?.Label) ?? CustomText.Words(rest[1]))}",
 				"along" => ", axis",
 				"highEnd" => ", high end",
+				"zones" => ", zones",
 				_ => Find(document, id)!.Rules!.Value[index].Along is null ? ", shows" : ", low end",
 			})}"),
 		_ => null,
@@ -283,7 +292,8 @@ internal static class ValueOutputEdits
 				"when" => rule.When is { } when ? Condition(document, when) : "always",
 				"along" => rule.Along is { } along ? Axis(document, along) : "none",
 				"highEnd" => rule.HighEnd is { } high ? Value(document, schema, high) : "none",
-				_ => Value(document, schema, rule.Value),
+				"zones" => Value(document, schema, rule),
+				_ => rule.Value is { } value ? Value(document, schema, value) : "none",
 			};
 
 		string Whole(OutputRuleDto rule) => Said(document, schema, rule);

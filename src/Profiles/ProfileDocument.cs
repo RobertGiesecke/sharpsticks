@@ -32,11 +32,14 @@ public sealed record ProfileDocument
 	/// <summary>The version of a profile with an expression, see <see cref="ExpressionSourceDto"/>.</summary>
 	public const int ExpressionFormatVersion = 8;
 
+	/// <summary>The first one in which a rule of an output can have zones on its axis, see <see cref="OutputRuleDto.Zones"/>.</summary>
+	public const int RuleZoneFormatVersion = 9;
+
 	/// <summary>
 	/// A file with a higher version is refused. A profile is written with the lowest version that has everything in it,
 	/// so an app from before can still open all the others.
 	/// </summary>
-	public const int NewestFormatVersion = ExpressionFormatVersion;
+	public const int NewestFormatVersion = RuleZoneFormatVersion;
 
 	public required int FormatVersion { get; init; }
 

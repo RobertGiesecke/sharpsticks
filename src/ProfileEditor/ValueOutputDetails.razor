@@ -1,4 +1,5 @@
 @* An output of an extension that shows a value, such as a light: its settings and the rules that say what it shows when. *@
+@using System.Collections.Immutable
 @using System.Text.Json
 @using System.Text.Json.Nodes
 @using Microsoft.JSInterop
@@ -15,7 +16,7 @@
 	var rules = output.Rules.OrEmpty();
 	var which = CustomNames.OfOutput(document, output);
 	var twin = Twin(output);
-	var blocking = ValueOutputEdits.Blocking(rules);
+	var blocking = ValueOutputEdits.Blocking(document, rules);
 }
 <div class="axis-details" id="value-output" data-control="@ValueOutputEdits.Origin(output.Id)" data-about="@ValueOutputEdits.Name(document, output)">
 	<div class="axis-head"><span class="axis-title breaks"><CardText Of="ValueOutputEdits.End(document, output)">@which</CardText></span><LiveShown Work="Work" Output="output"/></div>
@@ -41,7 +42,7 @@
 			<span class="rules-adds"><button class="q" id="rule-add" data-action="Add rule…" title="Choose an input, a state or a mode, and what to show then." disabled="@(schema?.Shown is null)" data-why="its extension isn’t loaded" @onclick="() => AskNew(output, schema!.Shown!)">Add rule</button>
 			@if (AxisValues.CanFollow(schema?.Shown))
 			{
-				<button class="q" id="rule-follow" data-action="Follow an axis…" title="Choose an axis, and what to show at its two ends." @onclick="() => AskAlong(output, schema!.Shown!)">Follow an axis</button>
+				<button class="q" id="rule-follow" data-action="Follow an axis…" title="Choose an axis, and what to show along it." @onclick="() => AskAlong(output, schema!.Shown!)">Follow an axis</button>
 			}</span></div>
 		@for (var number = 0; number < rules.Length; number++)
 		{
@@ -74,33 +75,33 @@
 					else if (rule.Along is not null)
 					{
 						var shows = ValueOutputEdits.Value(document, schema, rule);
-						<button class="b swatch-pick @(IsBad($"{rulePath}.value") || IsBad($"{rulePath}.highEnd") ? "missing" : null)" id="@($"{RowId(index)}-ends")" aria-expanded="@(_Open == rule.Id ? "true" : "false")" title="@shows" aria-label="@($"What rule {Text(index + 1)} shows: {shows}")" data-action="@($"{(_Open == rule.Id ? "Close" : "Open")} the two ends of rule {Text(index + 1)}")"
-						        @onclick="() => { (_Open, _High, _LastHigh) = (_Open == rule.Id ? null : rule.Id, null, false); }">
+						<button class="b swatch-pick @(IsBad($"{rulePath}.value") || IsBad($"{rulePath}.highEnd") || IsBad($"{rulePath}.zones") ? "missing" : null)" id="@($"{RowId(index)}-ends")" aria-expanded="@(_Open == rule.Id ? "true" : "false")" title="@shows" aria-label="@($"What rule {Text(index + 1)} shows: {shows}")" data-action="@($"{(_Open == rule.Id ? "Close" : "Open")} what rule {Text(index + 1)} shows along its axis")"
+						        @onclick="() => OpenZones(_Open == rule.Id ? null : rule.Id, null)">
 							@if (shown.Preview == CustomPreviews.Color)
 							{
-								<AxisStrip Work="Work" Output="output" Schema="schema" Index="index" IsSmall="true"/>
+								<AxisStrip Work="Work" Schema="schema" Rule="rule"/>
 							}
 							else
 							{
-								<span class="nm along-text">@shows</span>
+								<span class="nm along-text">@ValueOutputEdits.ShortValue(document, schema, rule)</span>
 							}
 						</button>
 					}
 					else if (shown.Value == CustomValueKinds.Parts)
 					{
-						<CustomParts Work="Work" Of="schema" IsShown="true" Setting="shown" Value="CustomValueJson.ToElement(rule.Value)" Path="@($"{rulePath}.value")" Name="@($"what rule {Text(index + 1)} shows")" Open="_Open == rule.Id" OpenChanged="isOpen => { _Open = isOpen ? rule.Id : null; }"
+						<CustomParts Work="Work" Of="schema" IsShown="true" Setting="shown" Value="CustomValueJson.ToElement(rule.Value!)" Path="@($"{rulePath}.value")" Name="@($"what rule {Text(index + 1)} shows")" Open="_Open == rule.Id" OpenChanged="isOpen => { _Open = isOpen ? rule.Id : null; }"
 						             OnChange="edit => ChangeValue(output.Id, rule.Id, edit)"/>
 					}
 					else
 					{
-						<CustomField Work="Work" Setting="shown" Value="CustomValueJson.ToElement(rule.Value)" Path="@($"{rulePath}.value")" IsEntry="true" OnChange="edit => ChangeValue(output.Id, rule.Id, edit)"/>
+						<CustomField Work="Work" Setting="shown" Value="CustomValueJson.ToElement(rule.Value!)" Path="@($"{rulePath}.value")" IsEntry="true" OnChange="edit => ChangeValue(output.Id, rule.Id, edit)"/>
 					}
 				</div>
 				<LiveRule Work="Work" Output="output" Index="index"/>
-				@if (rule.Along is not null && _Open == rule.Id && schema?.Shown is { } ends)
+				@if (rule.Along is not null && _Open == rule.Id && schema?.Shown is not null)
 				{
 					<RuleAlong Work="Work" Output="output" Schema="schema" Rule="rule" Index="index" Path="@rulePath" Id="@($"{RowId(index)}-along")" High="_High" HighChanged="isHigh => (_High, _LastHigh) = (isHigh, isHigh ?? _LastHigh)"
-					           OnEnd="(isHigh, edit) => ChangeEnd(output.Id, rule.Id, ends, isHigh, edit)" OnSwap="() => Swap(output.Id, rule.Id)" OnOnly="() => AskOnly(output, rule, index)" OnAlways="() => LetAlwaysHold(output.Id, rule.Id, index)"/>
+					           Choice="_Zones" Zone="_Zone" OnChoose="ChooseZone" OnZones="(change, edit) => ChangeZones(output.Id, rule, change, edit)" OnOnly="() => AskOnly(output, rule, index)" OnAlways="() => LetAlwaysHold(output.Id, rule.Id, index)"/>
 				}
 				<button class="q rule-remove" id="@($"{RowId(index)}-remove")" title="Remove this rule." aria-label="@($"Remove rule {Text(index + 1)}")" @onclick="() => Remove(output.Id, rule.Id)" @onpointerdown:stopPropagation="true">×</button>
 				@foreach (var problem in Work.Problems.Where(problem => IsAbout(problem, rulePath)))
@@ -153,7 +154,7 @@
 	{
 		<div class="mode-ghost" id="rule-ghost" style="@_Drag.GhostStyle">@(moved.IsCopy ? "Copy" : "Move"): @ValueOutputEdits.Condition(document, rules[moved.Index])</div>
 	}
-	<HoldOutput @key="@($"test {output.Id}")" Work="Work" Output="output" Rule="@_Open" IsHighEnd="_LastHigh"/>
+	<HoldOutput @key="@($"test {output.Id}")" Work="Work" Output="output" Rule="@_Open" Zone="_Zone" IsHighEnd="_LastHigh"/>
 	<button class="b computed-remove" id="value-output-remove" data-action="Remove output" title="Remove this output and its rules from the profile." @onclick="RemoveOutput">Remove</button>
 </div>
 <PickerDialog @ref="_Picker"/>
@@ -165,7 +166,13 @@
 	private LiveValues? _Watched;
 	private string? _Open;
 
-	/// <summary>Of the rule that is open and follows an axis: which end is open for choosing. Null for none.</summary>
+	/// <summary>Of the rule that is open and follows an axis: which of its zones are selected.</summary>
+	private readonly ZoneChoice _Zones = new();
+
+	/// <summary>The zone whose values are there.</summary>
+	private int _Zone;
+
+	/// <summary>Which value of that zone is open for choosing. Null for none.</summary>
 	private bool? _High;
 
 	/// <summary>Which end was open last, which is the one to test. It goes on when that end is closed.</summary>
@@ -255,18 +262,41 @@
 		}
 	}
 
-	private void ChangeEnd(string id, string rule, CustomSettingSchema shown, bool isHigh, CustomEdit edit)
+	private void OpenZones(string? rule, bool? high)
 	{
-		if (!edit.IsRemoved && edit.Value is { } value)
+		(_Open, _High, _LastHigh, _Zone) = (rule, high, false, 0);
+		_Zones.Clear();
+		_Zones.Select([new("0", "1", string.Empty, 0.0, 1.0)], "0");
+	}
+
+	private void ChooseZone()
+	{
+		if (_Zones.Head is { } head && int.Parse(head, CultureInfo.InvariantCulture) is var zone && zone != _Zone)
 		{
-			ChangeRule(id, rule, one => ValueOutputEdits.WithEnd(shown, one, isHigh, value), edit.Prepare, edit.Key);
+			// The first value of the other zone is there then, if one was.
+			(_Zone, _High, _LastHigh) = (zone, _High is null ? null : false, false);
 		}
 	}
 
-	private void Swap(string id, string rule)
+	private void ChangeZones(string id, OutputRuleDto rule, Func<ImmutableArray<OutputZoneDto>, ImmutableArray<OutputZoneDto>> change, CustomEdit? edit)
 	{
-		Work.EndStep();
-		ChangeRule(id, rule, ValueOutputEdits.Swapped);
+		if (edit?.Key is null)
+		{
+			Work.EndStep();
+		}
+
+		var lowest = RuleZones.Strip(Work, rule.Along!).Lowest;
+		ChangeRule(id, rule.Id, one => RuleZones.Store(one, change(RuleZones.Of(one, lowest)), lowest), edit?.Prepare, edit?.Key);
+
+		// There can be fewer now.
+		var zones = RuleZones.Of(ValueOutputEdits.Find(Work.Document, id)?.Rules.OrEmpty().FirstOrDefault(one => one.Id == rule.Id) ?? rule, lowest);
+		var bars = RuleZones.Bars(zones);
+		_Zones.Keep(bars);
+		_Zone = Math.Clamp(_Zone, 0, zones.Length - 1);
+		if (_Zones.Ids.IsEmpty)
+		{
+			_Zones.Select(bars, Text(_Zone));
+		}
 	}
 
 	private void LetAlwaysHold(string id, string rule, int index)
@@ -321,7 +351,7 @@
 		Work.EndStep();
 		Work.Edit(document => ValueOutputEdits.ChangeRules(prepare?.Invoke(document) ?? document, id, rules => rules.Add(new() { Id = rule, Along = along, Value = ValueOutputEdits.First(shown), HighEnd = ValueOutputEdits.First(shown) })));
 		// What it shows at the first end is the next question.
-		(_Open, _High, _LastHigh) = (rule, false, false);
+		OpenZones(rule, false);
 		StateHasChanged();
 	}), "rule-follow");
 

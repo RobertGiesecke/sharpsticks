@@ -130,21 +130,23 @@
 .ss .rule.never > :not(.rule-problem) { opacity: .55; }
 .ss .rules-adds { display: flex; gap: 8px; }
 /* A rule that follows an axis: what it shows from one end to the other, with a mark where the axis is now. */
-.ss .along-strip { position: relative; display: block; height: 14px; flex: 1; min-width: 0; border: 1px solid var(--rest-line); border-radius: 3px; background-clip: padding-box; }
-.ss .along-strip > b { position: absolute; top: -4px; bottom: -4px; width: 4px; margin-left: -2px; background: var(--live); outline: 1px solid var(--bg); border-radius: 1px; }
+.ss .along-strip { position: relative; display: block; height: 14px; flex: 1; min-width: 0; border: 1px solid var(--rest-line); border-radius: 3px; background: var(--zones), repeating-linear-gradient(135deg, var(--up) 0 3px, var(--rest-line) 3px 5px); background-clip: padding-box; }
 .ss .swatch-pick > .along-strip { margin-left: 3px; }
 .ss .swatch-pick > .along-text { padding-left: 5px; }
-.ss .along-strip.plain { background: var(--rest); }
-.ss .along-strip.plain > i { position: absolute; inset: 0 auto 0 0; background: color-mix(in srgb, var(--live) 45%, transparent); }
 .ss .along { grid-column: 2 / -1; order: 1; display: flex; flex-direction: column; gap: 6px; padding: 4px 0 8px; min-width: 0; user-select: text; }
 .ss .rule:has(> .along) > .rule-problem { order: 2; }
-.ss .along-live { display: flex; align-items: center; gap: 8px; }
-.ss .along-now { min-width: 58px; max-width: 50%; text-align: right; }
-.ss .along-ends { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 2px 6px; align-items: center; }
-.ss .along-high { grid-column: 3; text-align: right; }
-.ss .along-end { min-width: 0; }
+.ss .along-row, .ss .along-ends { display: flex; align-items: center; gap: 8px; }
+.ss .along-row > .d:first-child, .ss .along-ends > .d:first-child { flex: none; width: 70px; }
+.ss .along-row > .f { width: 84px; }
+.ss .along-right { margin-left: auto; }
+.ss .along-ends { flex-wrap: wrap; gap: 4px; }
+/* Wide enough for the number of any color. */
+.ss .along-end, .ss .along-ends .swatch-pick { flex: 0 0 96px; min-width: 0; }
+.ss .along-ends .swatch-pick { gap: 4px; padding-right: 2px; }
 .ss .along-end:has(> .palette) { display: contents; }
-.ss .along-end > .palette { grid-column: 1 / -1; order: 1; }
+.ss .along-end > .palette { flex: 1 0 100%; order: 1; }
+.ss .along-fade { flex: none; display: flex; align-items: center; gap: 4px; margin: 0; align-self: center; white-space: nowrap; }
+.ss .along-fade > input { margin: 0 0 0 2px; }
 .ss .along > .parts > .part:has(> .custom-check) { flex-direction: row; align-items: center; gap: 6px; }
 .ss .along > .parts > .part:has(> .custom-check) > .nm { width: 70px; }
 .ss .along-while { display: flex; align-items: center; gap: 6px; }

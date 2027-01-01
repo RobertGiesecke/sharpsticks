@@ -62,7 +62,8 @@ public static class ProfileJson
 
 	private static ProfileDocument Stored(ProfileDocument document) => FollowedDevices.Stored(document) with
 	{
-		FormatVersion = Expressions.IsIn(document) ? ProfileDocument.ExpressionFormatVersion
+		FormatVersion = document.ValueOutputs.OrEmpty().Any(static output => output.Rules.OrEmpty().Any(static rule => rule.Zones is not null)) ? ProfileDocument.RuleZoneFormatVersion
+			: Expressions.IsIn(document) ? ProfileDocument.ExpressionFormatVersion
 			: document.ValueOutputs.OrEmpty().Any(static output => output.Rules.OrEmpty().Any(static rule => rule.Along is not null)) ? ProfileDocument.AxisRuleFormatVersion
 			: document.ReadBack.OrEmpty().Any(static mark => mark is ReadBackOutsideDto) ? ProfileDocument.OutsideMarkFormatVersion
 			: !document.ValueOutputs.OrEmpty().IsEmpty ? ProfileDocument.ValueOutputFormatVersion

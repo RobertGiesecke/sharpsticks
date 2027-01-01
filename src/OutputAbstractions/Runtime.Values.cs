@@ -21,6 +21,42 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 
 		/// <summary>What the axis reads at its low end.</summary>
 		public double Lowest { get; init; }
+
+		/// <summary>Null if it is the same rule over the whole axis.</summary>
+		public ZoneTrack? Zones { get; init; }
+	}
+
+	/// <summary>Finds the zone in which an axis is, and keeps to it a little past its edges.</summary>
+	private sealed class ZoneTrack(ImmutableArray<AnyOutputZone> zones, double lowest)
+	{
+		private readonly (double From, double To)[] _Zones = [..zones.Select(static zone => (zone.From, zone.To))];
+		private readonly (double Low, double High)[] _Outer = OutputZones.Outer([..zones.Select(static zone => (zone.From, zone.To))], lowest);
+
+		private int _Now = -1;
+
+		/// <returns>-1 if it is in none.</returns>
+		public int Find(double value)
+		{
+			if (_Now >= 0 && value >= _Outer[_Now].Low && value <= _Outer[_Now].High)
+			{
+				return _Now;
+			}
+
+			// An edge between two belongs to the upper one.
+			_Now = _Zones.Length - 1;
+			while (_Now >= 0 && value < _Zones[_Now].From)
+			{
+				_Now--;
+			}
+
+			return _Now >= 0 && value <= _Zones[_Now].To ? _Now : _Now = -1;
+		}
+
+		public AxisPlace PlaceOf(double value)
+		{
+			var (from, to) = _Zones[_Now];
+			return new(Math.Clamp((value - from) / (to - from), 0.0, 1.0), _Now, Math.Min((to - from) / (1.0 - lowest), 1.0));
+		}
 	}
 
 	private enum ValueRuleKind : byte
@@ -60,7 +96,13 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 			Layer layer => new(ValueRuleKind.Layer, default, LayersWith(layer)),
 			_ => throw new InvalidOperationException("A rule of an output doesn't say when it counts."),
 		};
-		return rule.Along is { } axis ? when with { Along = RegisterAxisSource(axis), Lowest = AxisArithmetic.Lowest(axis) } : when;
+		if (rule.Along is not { } axis)
+		{
+			return when;
+		}
+
+		var lowest = AxisArithmetic.Lowest(axis);
+		return when with { Along = RegisterAxisSource(axis), Lowest = lowest, Zones = rule.Zones.IsDefaultOrEmpty ? null : new(rule.Zones, lowest) };
 	}
 
 	/// <summary>By the number of the active layer: whether this one is active then.</summary>
@@ -77,7 +119,7 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 			if (slot.Output is { } output)
 			{
 				var rule = FindRule(slot.Rules, frame);
-				output.Show(rule, rule < 0 ? double.NaN : PlaceOf(slot.Rules[rule], frame));
+				output.Show(rule, rule < 0 ? null : PlaceOf(slot.Rules[rule], frame));
 			}
 		}
 	}
@@ -95,7 +137,8 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 				_ => true,
 			};
 			// An axis that only reads neutral, because its data is away, says nothing.
-			if (holds && (rule.Along is not { } axis || (frame.IsAxisAvailable(axis) && _AxisLost[axis.Index] == LossCause.None)))
+			if (holds && (rule.Along is not { } axis || (frame.IsAxisAvailable(axis) && _AxisLost[axis.Index] == LossCause.None
+				&& (rule.Zones is not { } zones || zones.Find(frame.GetAxisValue(axis)) >= 0))))
 			{
 				return index;
 			}
@@ -104,9 +147,11 @@ public sealed partial class Runtime<TInputDevice, TOutputDevice>
 		return -1;
 	}
 
-	/// <returns>From 0 to 1, or NaN for a rule that follows no axis.</returns>
-	private static double PlaceOf(in ValueRule rule, in InputFrame frame) =>
-		rule.Along is { } axis ? Math.Clamp((frame.GetAxisValue(axis) - rule.Lowest) / (1.0 - rule.Lowest), 0.0, 1.0) : double.NaN;
+	/// <summary>For a rule that holds.</summary>
+	/// <returns>Null for one that follows no axis.</returns>
+	private static AxisPlace? PlaceOf(in ValueRule rule, in InputFrame frame) => rule.Along is not { } axis ? null
+		: rule.Zones is { } zones ? zones.PlaceOf(frame.GetAxisValue(axis))
+		: new AxisPlace(Math.Clamp((frame.GetAxisValue(axis) - rule.Lowest) / (1.0 - rule.Lowest), 0.0, 1.0));
 
 	private void ReleaseValues()
 	{

@@ -21,6 +21,11 @@ public sealed record BarZone(string Id, string Number, string Name, double Min, 
 	public bool IsInside(double value) => value >= Min && (HasEnd ? value <= Max : value < Max);
 }
 
+/// <summary>What a zone has on the bar in place of its number.</summary>
+/// <param name="Colors">From its lower edge to the upper one. Empty if it has none.</param>
+/// <param name="Text">In place of colors, if there is room for it.</param>
+public readonly record struct ZoneFill(ImmutableArray<string?> Colors, string? Text);
+
 /// <summary>New edges of a zone.</summary>
 public readonly record struct ZoneEdges(string Id, double Min, double Max);
 

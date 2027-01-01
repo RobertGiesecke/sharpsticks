@@ -1,4 +1,5 @@
-@* The opened part of a rule that follows an axis: where the axis is now and what that gives, the values at its two ends, and when the rule counts at all. *@
+@* The opened part of a rule that follows an axis: its zones on a bar with what they show, the zone that is selected, and when the rule counts at all. *@
+@using System.Collections.Immutable
 @{
 	var document = Work.Document;
 	var shown = Schema.Shown!;
@@ -6,20 +7,50 @@
 	var only = Rule.When is { } when ? ValueOutputEdits.Condition(document, when) : "Always";
 	var number = (Index + 1).ToString(CultureInfo.InvariantCulture);
 	var isBad = Work.Problems.Any(problem => problem.Severity == ProblemSeverity.Error && CustomText.IsAbout(problem, $"{Path}.when"));
+	var strip = RuleZones.Strip(Work, Rule.Along!);
+	var zones = RuleZones.Of(Rule, strip.Lowest);
+	var bars = RuleZones.Bars(zones);
+	var picked = Math.Min(Zone, zones.Length - 1);
+	var place = new AxisPlace(Work, Rule.Along!);
+	var equal = AxisZoneEdits.Equal(bars, Choice, strip);
+	var some = Choice.IsSeveral ? Choice.Ids.Length : 0;
 }
 <div class="along" id="@Id" role="group" aria-label="@($"Rule {number}")" @onpointerdown:stopPropagation="true">
-	<div class="along-live"><AxisStrip Work="Work" Output="Output" Schema="Schema" Index="Index"/></div>
-	<div class="along-ends">
-		<span class="d small">Low end</span><span class="d small along-high">High end</span>
-		<div class="along-end">@EndOf(shown, false)</div>
-		<button class="b ico" id="@($"{Id}-swap")" title="Swap the two ends." aria-label="Swap the two ends" data-action="@($"Swap the ends of rule {number}")" @onclick="OnSwap"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M1 4.5h11M9 1.5l3 3l-3 3M13 9.5H2M5 6.5l-3 3l3 3" stroke="currentColor" stroke-width="1.4" fill="none"/></svg></button>
-		<div class="along-end">@EndOf(shown, true)</div>
-	</div>
-	@if (!shown.FollowsAxis && shown.Parts.OrEmpty().Any(static part => !part.FollowsAxis))
+	<AxisZonesBar Id="@($"{Id}-bar")" Label="@($"Zones of rule {number}")" Zones="bars" Strip="strip" Choice="Choice" ValueOf="(values, _) => (place.Read(values), true)" LiveKey="@place.Key" AtId="@($"{Id}-at")"
+	              OnStep="BeginStep" OnEdges="Drag" OnChoose="ChooseAsync" Fill="zone => Fill(zones, zone)" Says="at => Says(zones, strip, at)" SaysId="@($"rule-{Index.ToString(CultureInfo.InvariantCulture)}-now")"/>
+	<div class="along-row"><label class="d" for="@($"{Id}-zones")">Zones</label>
+		<input class="f" id="@($"{Id}-zones")" type="number" min="1" max="@RuleZones.Most" data-action="@($"Change how many zones rule {number} has")" title="More zones divide the last one. From one zone that fades, they become plain values. Fewer: the zone before takes the room."
+		       @key="_Typed" value="@zones.Length" @onchange="args => SetCount(args, zones.Length)"/>
+		<button class="b along-right" id="@($"{Id}-equal")" data-action="@(some == 0 ? $"Make all zones of rule {number} equal" : "Make the selected zones equal")" data-why="they are equal already" disabled="@equal.IsEmpty"
+		        title="@(some == 0 ? "All zones get the same width and fill the whole axis, without gaps. To make only some equal, click one on the bar and Shift+click another. (Ctrl+A selects all.)" : $"These {some} zones get the same width, without gaps between them.")"
+		        @onclick="() => OnZones(old => RuleZones.WithEdges(old, equal, strip.Lowest), null)">@(some == 0 ? "Make all equal" : $"Make these {some} equal")</button></div>
+	@if (picked >= 0)
 	{
-		@* These can't be different at the two ends, so they are there once. *@
-		<CustomParts Work="Work" Of="Schema" IsShown="true" IsPlain="true" Setting="shown" Value="CustomValueJson.ToElement(Rule.Value)" Path="@($"{Path}.value")" Name="@($"what rule {number} always shows")" Shows="static part => !part.FollowsAxis"
-		             OnChange="edit => OnEnd(false, edit)"/>
+		var zone = zones[picked];
+		var name = zones.Length == 1 ? "From" : $"Zone {(picked + 1).ToString(CultureInfo.InvariantCulture)}";
+		<div class="along-row"><span class="d">@name</span>
+			<input class="f" id="@($"{Id}-from")" type="number" step="0.01" aria-label="@(zones.Length == 1 ? "Where the zone starts" : $"Where zone {picked + 1} starts")" title="Where the zone starts on the axis." @key="@($"from {picked} {_Typed}")" value="@Number(zone.From)" @onchange="args => SetEdge(args, picked, false)"/>
+			<span class="d">to</span>
+			<input class="f" id="@($"{Id}-to")" type="number" step="0.01" aria-label="@(zones.Length == 1 ? "Where the zone ends" : $"Where zone {picked + 1} ends")" title="Where the zone ends on the axis." @key="@($"to {picked} {_Typed}")" value="@Number(zone.To)" @onchange="args => SetEdge(args, picked, true)"/></div>
+		<div class="along-ends">
+			<span class="d">Shows</span>
+			<div class="along-end">@EndOf(shown, zone, picked, false)</div>
+			@if (AxisValues.CanFollow(shown))
+			{
+				<label class="custom-check along-fade" title="Goes over from one to the other within the zone, in the steps that the device has."><input type="checkbox" id="@($"{Id}-fade")" data-action="@($"Let zone {picked + 1} fade to another value")" checked="@(zone.FadeTo is not null)" @onchange="args => SetFade(picked, args.Value is true)"/> Fade to</label>
+			}
+			@if (zone.FadeTo is not null)
+			{
+				<div class="along-end">@EndOf(shown, zone, picked, true)</div>
+				<button class="q ico" id="@($"{Id}-swap")" title="Swap the two ends of the zone." aria-label="Swap the two ends" data-action="@($"Swap the ends of zone {picked + 1}")" @onclick="() => OnZones(old => old.SetItem(picked, old[picked] with { Value = old[picked].FadeTo!, FadeTo = old[picked].Value }), null)"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M1 4.5h11M9 1.5l3 3l-3 3M13 9.5H2M5 6.5l-3 3l3 3" stroke="currentColor" stroke-width="1.4" fill="none"/></svg></button>
+			}
+		</div>
+		@if (HasStiff(shown))
+		{
+			@* These can't change within a fade, so they are there once. And without a fade they are in the same place. *@
+			<CustomParts Work="Work" Of="Schema" IsShown="true" IsPlain="true" Setting="shown" Value="CustomValueJson.ToElement(zone.Value)" Path="@($"{Path}.{RuleZones.Path(Rule, picked, false)}")" Name="@($"what zone {picked + 1} always shows")" Shows="static part => !part.FollowsAxis"
+			             OnChange="edit => SetValue(picked, false, edit)"/>
+		}
 	}
 	<div class="along-while"><span class="d">Only while</span>
 		<button class="b pick-what nm @(isBad ? "missing" : null)" id="@($"{Id}-only")" title="Choose an input, a state or a mode. Without one, this rule always holds." data-action="@($"Choose when rule {number} holds…")" aria-invalid="@(isBad ? "true" : null)"
@@ -40,6 +71,14 @@
 </div>
 
 @code {
+	private readonly ZoneColors _Colors = new();
+
+	/// <summary>The zones when a drag began. The ones that make room get it back if the pointer goes back.</summary>
+	private ImmutableArray<OutputZoneDto>? _Before;
+
+	// New fields after each change. Otherwise the browser would keep a number that wasn't taken.
+	private int _Typed;
+
 	[CascadingParameter] public ControlCards? Cards { get; set; }
 
 	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
@@ -53,25 +92,113 @@
 
 	[Parameter, EditorRequired] public string Id { get; set; } = null!;
 
-	/// <summary>Which end is open for choosing: the high one, the low one, or null.</summary>
+	/// <summary>Which zones are selected. The bar changes it.</summary>
+	[Parameter, EditorRequired] public ZoneChoice Choice { get; set; } = null!;
+
+	/// <summary>The one whose values are there.</summary>
+	[Parameter, EditorRequired] public int Zone { get; set; }
+
+	[Parameter] public EventCallback OnChoose { get; set; }
+
+	/// <summary>Which value of the zone is open for choosing: the one that it fades to, the first one, or null.</summary>
 	[Parameter] public bool? High { get; set; }
 
 	[Parameter] public EventCallback<bool?> HighChanged { get; set; }
 
-	/// <summary>Gets a new value of an end, and whether it is the high one.</summary>
-	[Parameter, EditorRequired] public Action<bool, CustomEdit> OnEnd { get; set; } = null!;
+	/// <summary>Changes the zones. With an edit, what it needs before and its key for undo.</summary>
+	[Parameter, EditorRequired] public Action<Func<ImmutableArray<OutputZoneDto>, ImmutableArray<OutputZoneDto>>, CustomEdit?> OnZones { get; set; } = null!;
 
-	[Parameter] public EventCallback OnSwap { get; set; }
 	[Parameter] public EventCallback OnOnly { get; set; }
 	[Parameter] public EventCallback OnAlways { get; set; }
 
-	private RenderFragment EndOf(CustomSettingSchema shown, bool isHigh)
+	private double Lowest => RuleZones.Strip(Work, Rule.Along!).Lowest;
+
+	private void BeginStep()
 	{
-		var value = CustomValueJson.ToElement(isHigh ? Rule.HighEnd ?? Rule.Value : Rule.Value);
-		var path = $"{Path}.{(isHigh ? "highEnd" : "value")}";
-		var name = $"what rule {(Index + 1).ToString(CultureInfo.InvariantCulture)} shows at the {(isHigh ? "high" : "low")} end";
-		return shown.Value == CustomValueKinds.Parts
-			? @<CustomParts Work="Work" Of="Schema" IsShown="true" Setting="shown" Value="value" Path="@path" Name="@name" Shows="static part => part.FollowsAxis" Open="High == isHigh" OpenChanged="isOpen => HighChanged.InvokeAsync(isOpen ? isHigh : null)" OnChange="edit => OnEnd(isHigh, edit)"/>
-			: @<CustomField Work="Work" Setting="shown" Value="value" Path="@path" IsEntry="true" OnChange="edit => OnEnd(isHigh, edit)"/>;
+		Work.EndStep();
+		_Before = RuleZones.Of(Rule, Lowest);
 	}
+
+	private void Drag(ImmutableArray<ZoneEdges> edges)
+	{
+		var (before, lowest) = (_Before ?? RuleZones.Of(Rule, Lowest), Lowest);
+		OnZones(_ => RuleZones.WithEdges(before, edges, lowest), new(null) { IsTyped = true, Path = $"{Path}.zones" });
+	}
+
+	private async Task ChooseAsync()
+	{
+		if (Choice.Ids.IsEmpty)
+		{
+			// One is always open.
+			Choice.Select(RuleZones.Bars(RuleZones.Of(Rule, Lowest)), Zone.ToString(CultureInfo.InvariantCulture));
+		}
+
+		await OnChoose.InvokeAsync();
+	}
+
+	private void SetCount(ChangeEventArgs args, int now)
+	{
+		_Typed++;
+		if (int.TryParse((string?)args.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var count) && Math.Clamp(count, 1, RuleZones.Most) != now)
+		{
+			OnZones(old => RuleZones.WithCount(old, Schema.Shown!, count), null);
+		}
+	}
+
+	private void SetEdge(ChangeEventArgs args, int zone, bool isEnd)
+	{
+		_Typed++;
+		if (double.TryParse((string?)args.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var typed) && double.IsFinite(typed))
+		{
+			var (old, lowest) = (RuleZones.Of(Rule, Lowest)[zone], Lowest);
+			ZoneEdges edge = new(zone.ToString(CultureInfo.InvariantCulture), isEnd ? old.From : typed, isEnd ? typed : old.To);
+			OnZones(zones => RuleZones.WithEdges(zones, [edge], lowest), null);
+		}
+	}
+
+	private void SetFade(int zone, bool fades)
+	{
+		OnZones(old => old.SetItem(zone, old[zone] with { FadeTo = fades ? old[zone].Value.DeepClone() : null }), null);
+		// The other value is the next question.
+		_ = HighChanged.InvokeAsync(fades ? true : High == true ? false : High);
+	}
+
+	private void SetValue(int zone, bool isFadeTo, CustomEdit edit)
+	{
+		if (!edit.IsRemoved && edit.Value is { } value)
+		{
+			OnZones(old => old.SetItem(zone, RuleZones.WithValue(old[zone], Schema.Shown!, isFadeTo, value)), edit);
+		}
+	}
+
+	private RenderFragment EndOf(CustomSettingSchema shown, OutputZoneDto zone, int index, bool isFadeTo)
+	{
+		var value = CustomValueJson.ToElement(isFadeTo ? zone.FadeTo! : zone.Value);
+		var path = $"{Path}.{RuleZones.Path(Rule, index, isFadeTo)}";
+		var name = $"what zone {(index + 1).ToString(CultureInfo.InvariantCulture)} {(isFadeTo ? "fades to" : "shows")}";
+		var isAll = !HasStiff(shown);
+		return shown.Value == CustomValueKinds.Parts
+			? @<CustomParts Work="Work" Of="Schema" IsShown="true" Setting="shown" Value="value" Path="@path" Name="@name" Shows="part => isAll || part.FollowsAxis" Open="High == isFadeTo" OpenChanged="isOpen => HighChanged.InvokeAsync(isOpen ? isFadeTo : null)" OnChange="edit => SetValue(index, isFadeTo, edit)"/>
+			: @<CustomField Work="Work" Setting="shown" Value="value" Path="@path" IsEntry="true" OnChange="edit => SetValue(index, isFadeTo, edit)"/>;
+	}
+
+	/// <summary>What the bar has in a zone: its colors, or its value as a text.</summary>
+	private ZoneFill Fill(ImmutableArray<OutputZoneDto> zones, BarZone zone)
+	{
+		var index = int.Parse(zone.Id, CultureInfo.InvariantCulture);
+		return Schema.Shown!.Preview == CustomPreviews.Color
+			? new(_Colors.Of(Work, Schema, zones[index], index), null)
+			: new([], ValueOutputEdits.Value(Work.Document, Schema, zones[index]));
+	}
+
+	/// <summary>Some parts of the value can fade and some can't.</summary>
+	private static bool HasStiff(CustomSettingSchema shown) => !shown.FollowsAxis && shown.Parts.OrEmpty() is var parts && parts.Any(static part => part.FollowsAxis) && parts.Any(static part => !part.FollowsAxis);
+
+	/// <summary>What the rule gives where the axis is now, whether the rule counts or not. Nothing in a gap, which shows that itself.</summary>
+	private string? Says(ImmutableArray<OutputZoneDto> zones, ZoneStrip strip, double? at) =>
+		at is not { } place ? "no data"
+		: RuleZones.ValueAt(zones, Schema.Shown!, strip.Lowest, (place - strip.Lowest) / (1.0 - strip.Lowest)) is { } value ? ValueOutputEdits.Color(Work, Schema, value) ?? Looks.Said(Work, Schema, value)
+		: null;
+
+	private static string Number(double value) => value.ToString("0.####", CultureInfo.InvariantCulture);
 }

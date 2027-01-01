@@ -2,7 +2,7 @@
 @inherits LiveRulePart
 @{
 	var schema = ValueOutputEdits.Schema(Work.Kinds, Output);
-	var shown = ValueOutputEdits.Shows(schema, Output, Now, At);
+	var shown = ValueOutputEdits.Shows(Work, schema, Output, Now, At);
 	var says = Now is null ? null : shown is null ? "No rule counts now, so the device decides." : Looks.Said(Work, schema, shown);
 }
 @if (schema?.Shown is { Preview: not CustomPreviews.Color })

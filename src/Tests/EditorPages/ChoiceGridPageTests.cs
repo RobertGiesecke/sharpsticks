@@ -31,7 +31,7 @@ public sealed class ChoiceGridPageTests
 	private static ProfileDocument Lamp(string value) => Change("Lamp",
 		$$""" "packages": [{ "id": "Contoso.Stick", "version": "1.0.0" }], "valueOutputs": [{ "id": "lamp", "type": "contoso.hue", "package": "Contoso.Stick", "values": {}, "rules": [{ "id": "one", "when": { "kind": "mode", "layer": "main" }, "value": {{value}} }] }] """);
 
-	private static JsonNode Value(EditorPage page) => page.Host.Edited("lamp").ValueOutputs!.Value[0].Rules!.Value[0].Value;
+	private static JsonNode Value(EditorPage page) => page.Host.Edited("lamp").ValueOutputs!.Value[0].Rules!.Value[0].Value!;
 
 	private static async Task<(EditorPage Page, List<JsonNode> Asked)> OpenAsync(string value, Func<JsonNode, Func<string>, string?>? instead = null)
 	{
@@ -140,7 +140,7 @@ public sealed class ChoiceGridPageTests
 		await page.ClickAsync("#rule-add");
 		await page.ClickAsync(page.All("#pick-list .pick-row").First(static row => row.One(".nm").Text == "Landing"));
 
-		await page.UntilAsync(() => page.Host.Edited("lamp").ValueOutputs!.Value[0].Rules is [_, var added] && added.Value.ToJsonString() == """{"hue":0,"saturation":0,"value":65535,"blinks":false}""");
+		await page.UntilAsync(() => page.Host.Edited("lamp").ValueOutputs!.Value[0].Rules is [_, var added] && added.Value!.ToJsonString() == """{"hue":0,"saturation":0,"value":65535,"blinks":false}""");
 	}
 
 	/// <summary>A type can have a grid for its own settings. What is the default anyway isn't stored.</summary>

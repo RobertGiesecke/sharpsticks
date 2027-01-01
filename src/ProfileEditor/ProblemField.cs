@@ -42,6 +42,7 @@ public static class ProblemField
 			[{ Name: ValueOutputEdits.Part }] when problem.Code == ProfileValidator.DuplicateValueOutput => "value-output-other",
 			[{ Name: ValueOutputEdits.Part }, { Name: "rules", Index: { } rule }, { Name: "when" }, ..] => $"rule-{Text(rule)}-when",
 			[{ Name: ValueOutputEdits.Part, Index: { } output }, { Name: "rules", Index: { } rule }, { Name: "value" }, ..] => CustomText.FieldId($"{ValueOutputEdits.Part}[{Text(output)}].rules[{Text(rule)}].value"),
+			[{ Name: ValueOutputEdits.Part }, { Name: "rules", Index: { } rule }, { Name: "zones" }, ..] => $"rule-{Text(rule)}-ends",
 			[{ Name: ValueOutputEdits.Part }, { Name: "rules", Index: { } rule }] => $"rule-{Text(rule)}",
 			[{ Name: "devices" }, _] => "device-assign",
 			[{ Name: "devices" }, { Name: var device }, { Name: "axes" }, { Name: var axis }, { Name: "neutral" }, ..] => RestId(device, axis),

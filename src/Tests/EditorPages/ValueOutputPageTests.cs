@@ -282,7 +282,7 @@ public sealed class ValueOutputPageTests
 		await page.PointerAsync($"#{plot["id"]}", "down", 5.0, x: 50.0);
 		await page.PointerAsync($"#{plot["id"]}", "up", 5.0, x: 50.0);
 
-		await page.UntilAsync(() => Edited(page) is { Rules: [{ When: InputConditionDto } rule] } && rule.Value["green"]?.ToString() == "full" && rule.Value["red"]?.ToString() == "off");
+		await page.UntilAsync(() => Edited(page) is { Rules: [{ When: InputConditionDto } rule] } && rule.Value!["green"]?.ToString() == "full" && rule.Value!["red"]?.ToString() == "off");
 		Assert.Contains("#00FF00", page.One("#value-rules .swatch-pick .swatch")["style"], StringComparison.Ordinal);
 		Assert.Equal(("#00FF00", "Green full"), (page.Text("#value-rules .swatch-pick .nm"), page.One("#value-rules .swatch-pick")["title"]));
 	}
@@ -421,7 +421,7 @@ public sealed class ValueOutputPageTests
 		await page.FocusAsync($"#{pick}-grid-plot");
 		await page.PressAsync("ArrowLeft");
 		Assert.Equal("1,0", page.One(".cg-plot")["data-chosen"]);
-		await page.UntilAsync(() => Edited(page).Rules!.Value[1].Value["green"]?.ToString() == "half");
+		await page.UntilAsync(() => Edited(page).Rules!.Value[1].Value!["green"]?.ToString() == "half");
 		await page.PressAsync("Escape");
 		Assert.False(page.Has(".palette"));
 		Assert.Equal(pick, page.FocusedId);
@@ -490,7 +490,7 @@ public sealed class ValueOutputPageTests
 
 		await page.EnterAsync("#rule-0 input[type=number]", "7");
 
-		await page.UntilAsync(() => Edited(page).Rules!.Value[0].Value.ToString() == "7");
+		await page.UntilAsync(() => Edited(page).Rules!.Value[0].Value!.ToString() == "7");
 		run.Enter("main");
 		await page.UntilAsync(() => page.Text("#value-output .shown-value") == "7");
 		Assert.Equal("7", page.Text("#controls .row.ctl .shown-value"));
@@ -509,6 +509,6 @@ public sealed class ValueOutputPageTests
 		Assert.Equal(["Left trigger", "mode Gimbals"], Rules(page));
 		Assert.Equal(2, page.All("#value-rules .rule-value").Count(static value => value.Text == "kept"));
 		await page.ClickAsync("#rule-0-remove");
-		await page.UntilAsync(() => Edited(page).Rules is [{ Value: var kept }] && kept["green"]?.ToString() == "full");
+		await page.UntilAsync(() => Edited(page).Rules is [{ Value: { } kept }] && kept["green"]?.ToString() == "full");
 	}
 }

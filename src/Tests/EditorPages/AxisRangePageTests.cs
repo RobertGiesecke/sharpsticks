@@ -296,7 +296,7 @@ public sealed class AxisRangePageTests
 		Assert.Equal(relative, Edges());
 		Assert.Equal((before, ""), (States(), ToFix(page)));
 		// The low end of the travel stays on the left.
-		Assert.Equal(scale, string.Join(", ", page.All("#zone-strip > text").Select(static tick => tick.Text)));
+		Assert.Equal(scale, string.Join(", ", page.All("#zone-strip .zone-scale").Select(static tick => tick.Text)));
 
 		await page.ChooseAsync(Reads, "Ignoring the axis’ setting");
 		Assert.Equal(raw, Edges());

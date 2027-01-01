@@ -54,7 +54,7 @@ public sealed class AxisRulePageTests
 	{
 		var (page, _) = await OpenAsync(Profile("contoso.glow"));
 		await using var _1 = page;
-		Assert.Equal("Choose an axis, and what to show at its two ends.", page.One("#rule-follow")["title"]);
+		Assert.Equal("Choose an axis, and what to show along it.", page.One("#rule-follow")["title"]);
 
 		await page.ClickAsync("#rule-follow");
 		string[] offered = [..page.All("#pick-list .pick-row .nm").Select(static name => name.Text)];
@@ -67,7 +67,7 @@ public sealed class AxisRulePageTests
 		Assert.Equal("Brake lever", page.Text("#rule-0-when"));
 		await page.UntilAsync(() => page.Has("#custom-valueOutputs-0--rules-0--value-red"));
 		await page.ChooseAsync("#custom-valueOutputs-0--rules-0--value-red", "Full");
-		await page.UntilAsync(() => Edited(page)[0] is var rule && rule.Value["red"]?.ToString() == "full" && rule.HighEnd!["red"]?.ToString() != "full");
+		await page.UntilAsync(() => Edited(page)[0] is var rule && rule.Value!["red"]?.ToString() == "full" && rule.HighEnd!["red"]?.ToString() != "full");
 	}
 
 	[Fact]
@@ -131,18 +131,18 @@ public sealed class AxisRulePageTests
 		Assert.Equal("no data", page.Text("#rule-0-now"));
 
 		await page.ClickAsync("#rule-0-along-swap");
-		await page.UntilAsync(() => Edited(page)[0] is var rule && rule.Value["red"]?.ToString() == "full" && rule.HighEnd!["green"]?.ToString() == "full");
+		await page.UntilAsync(() => Edited(page)[0] is var rule && rule.Value!["red"]?.ToString() == "full" && rule.HighEnd!["green"]?.ToString() == "full");
 		await page.ClickAsync("#undo");
-		await page.UntilAsync(() => Edited(page)[0].Value["green"]?.ToString() == "full");
+		await page.UntilAsync(() => Edited(page)[0].Value!["green"]?.ToString() == "full");
 
 		await page.ClickAsync(page.All("#rule-0-along .along-end .swatch-pick")[1]);
 		Assert.False(page.Has("#custom-valueOutputs-0--rules-0--value-red"));
 		await page.ChooseAsync("#custom-valueOutputs-0--rules-0--highEnd-green", "Half");
 		await page.UntilAsync(() => Edited(page)[0].HighEnd!["green"]?.ToString() == "half");
 
-		Assert.Single(page.All("#rule-0-along input[type=checkbox]"));
-		await page.ClickAsync("#rule-0-along input[type=checkbox]");
-		await page.UntilAsync(() => Edited(page)[0] is var rule && rule.Value["blinks"]?.ToString() == "true" && rule.HighEnd!["blinks"]?.ToString() == "true");
+		Assert.Equal(2, page.All("#rule-0-along input[type=checkbox]").Count());
+		await page.ClickAsync(page.All("#rule-0-along input[type=checkbox]").Single(static box => box["id"] != "rule-0-along-fade"));
+		await page.UntilAsync(() => Edited(page)[0] is var rule && rule.Value!["blinks"]?.ToString() == "true" && rule.HighEnd!["blinks"]?.ToString() == "true");
 	}
 
 	[Fact]
@@ -179,7 +179,7 @@ public sealed class AxisRulePageTests
 		await page.UntilAsync(() => Shows(page) == "#00FF00");
 		run.Move("left", Axis.Slider1, 0.0);
 		await page.UntilAsync(() => Shows(page) == "#808000");
-		Assert.Equal("50%", page.One("#rule-0-along .along-strip > b")["data-at"]);
+		Assert.StartsWith("M194 ", page.One("#rule-0-along-at")["d"], StringComparison.Ordinal);
 		Assert.Equal("#808000", page.Text("#rule-0-now"));
 		Assert.NotNull(page.One("#rule-0 > .live-dot")["data-counts"]);
 		run.Move("left", Axis.Slider1, 1.0);
@@ -204,9 +204,75 @@ public sealed class AxisRulePageTests
 		run.Move("left", Axis.Slider1, 0.1);
 		await page.UntilAsync(() => page.Text("#rule-0-now") == "900");
 		Assert.Equal("900", page.Text("#value-output .shown-value"));
-		Assert.Equal("55%", page.One("#rule-0-along .along-strip.plain > b")["data-at"]);
+		Assert.StartsWith("M212.2 ", page.One("#rule-0-along-at")["d"], StringComparison.Ordinal);
 		await page.EnterAsync(page.All("#rule-0-along .along-end")[1].One("input[type=number]")["id"] is { } id ? $"#{id}" : "", "200");
 		await page.UntilAsync(() => Edited(page)[0].HighEnd!.ToString() == "200");
+	}
+
+	private const string Zones = $$"""{ "id": "zones", {{Lever}}, "zones": [{ "from": -1, "to": 0, "value": { "red": "full" } }, { "from": 0.5, "to": 1, "value": { "green": "half" }, "fadeTo": { "green": "full" } }] }""";
+
+	/// <summary>A fade becomes plain values, and one zone over the whole axis is stored as it always was.</summary>
+	[Fact]
+	public async Task MoreZones_DivideTheFade_AndEachHasItsOwnValue()
+	{
+		var (page, _) = await OpenAsync(Profile("contoso.glow", Fade));
+		await using var _1 = page;
+		await page.ClickAsync("#rule-0-ends");
+		Assert.Equal("1", page.One("#rule-0-along-zones").Value);
+
+		await page.EnterAsync("#rule-0-along-zones", "4");
+		await page.UntilAsync(() => Edited(page)[0] is { Value: null, HighEnd: null, Zones.Length: 4 });
+		Assert.Equal(["-1 -0.5", "-0.5 0", "0 0.5", "0.5 1"], Edited(page)[0].Zones!.Value.Select(static zone => FormattableString.Invariant($"{zone.From} {zone.To}")));
+		Assert.All(Edited(page)[0].Zones!.Value, static zone => Assert.Null(zone.FadeTo));
+		Assert.Equal(4, page.All("#rule-0-along-bar [data-fill]").Count());
+
+		await page.EnterAsync("#rule-0-along-from", "-0.8");
+		await page.UntilAsync(() => Edited(page)[0].Zones!.Value[0].From == -0.8);
+		// Now there is a place where the next one counts.
+		Assert.True(page.Has("#rule-else"));
+		await page.ClickAsync("#rule-0-along-equal");
+		await page.UntilAsync(() => Edited(page)[0].Zones!.Value[0].From == -1.0);
+
+		await page.EnterAsync("#rule-0-along-zones", "1");
+		await page.ClickAsync("#rule-0-along-fade");
+		await page.UntilAsync(() => Edited(page)[0] is { Value: not null, HighEnd: not null, Zones: null });
+	}
+
+	[Fact]
+	public async Task TheKeys_SelectAnotherZone_AndItsValuesAreThere()
+	{
+		var (page, _) = await OpenAsync(Profile("contoso.glow", Zones));
+		await using var _1 = page;
+		Assert.Equal("−1 to 0: Red full; 0.5 to 1: Green half → full", page.One("#rule-0-ends")["title"]);
+		await page.ClickAsync("#rule-0-ends");
+		Assert.Equal("0", page.One("#rule-0-along-to").Value);
+		Assert.Single(page.All("#rule-0-along .along-end"));
+
+		await page.FocusAsync("#rule-0-along-bar");
+		await page.PressAsync("ArrowRight");
+		await page.UntilAsync(() => page.One("#rule-0-along-from").Value == "0.5");
+		Assert.Equal(2, page.All("#rule-0-along .along-end").Count());
+		await page.ClickAsync(page.All("#rule-0-along .along-end .swatch-pick")[1]);
+		await page.ChooseAsync("#custom-valueOutputs-0--rules-0--zones-1--fadeTo-red", "Full");
+		await page.UntilAsync(() => Edited(page)[0].Zones!.Value[1].FadeTo!["red"]?.ToString() == "full");
+		Assert.Equal("full", Edited(page)[0].Zones!.Value[0].Value["red"]?.ToString());
+	}
+
+	[Fact]
+	public async Task InAGap_TheNextRuleCounts()
+	{
+		var (page, run) = await OpenAsync(Profile("contoso.glow", Zones, $$"""{ "id": "other", "when": {{InGimbals}}, "value": { "red": "half" } }"""), isRunning: true);
+		await using var _1 = page;
+		await page.ClickAsync("#rule-0-ends");
+		run.Enter("gimbals");
+		run.Move("left", Axis.Slider1, -0.5);
+		await page.UntilAsync(() => Shows(page) == "#FF0000");
+		run.Move("left", Axis.Slider1, 0.25);
+		await page.UntilAsync(() => Shows(page) == "#800000");
+		// The hatching says it.
+		Assert.False(page.Has("#rule-0-now"));
+		run.Move("left", Axis.Slider1, 1.0);
+		await page.UntilAsync(() => Shows(page) == "#00FF00");
 	}
 
 	/// <summary>The axis is an input like one that a rule waits for.</summary>

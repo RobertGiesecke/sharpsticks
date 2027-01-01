@@ -573,11 +573,18 @@ public static partial class ProfileScript
 			}, output.Name);
 
 			string Inner(OutputRuleDto rule) => rule.Along is { } along
-				? $"{ModifierAxis(along)}, lowEnd: {Shown(rule.Value)}, highEnd: {Shown(rule.HighEnd ?? rule.Value)}"
+				? rule.Zones.OrEmpty() is { IsEmpty: false } zones
+					? $"{ModifierAxis(along)}, [{string.Join(", ", zones.Select(zone => $"new({ScriptNames.Number(zone.From)}, {ScriptNames.Number(zone.To)}, {Shown(zone.Value)}){(zone.FadeTo is { } to ? $" {{ FadeTo = {Shown(to)} }}" : null)}"))}]"
+					: $"{ModifierAxis(along)}, lowEnd: {Shown(rule.Value)}, highEnd: {Shown(rule.HighEnd ?? rule.Value)}"
 				: $"{Condition(rule.When ?? throw new NotWrittenException("A rule says neither when it counts nor which axis it follows."))}, {Shown(rule.Value)}";
 
-			string Shown(JsonNode value)
+			string Shown(JsonNode? value)
 			{
+				if (value is null)
+				{
+					throw new NotWrittenException("A rule doesn’t say what it shows.");
+				}
+
 				try
 				{
 					return Value(shown, CustomValueJson.ToElement(value));

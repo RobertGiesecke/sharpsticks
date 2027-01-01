@@ -466,6 +466,8 @@ Each part goes in its own steps: those of `[InRange]`, the values of `[ChooseFro
 
 In a script it is `light.ShowAlong(throttle, lowEnd: green, highEnd: red)`, or one of the rules in `Show`.
 
+The axis can also be divided into zones. Each one has its own value, or goes from one to another. Where there is no zone, the next rule counts: `light.ShowAlong(throttle, [new(-1, 0, green), new(0, 0.7, green) { FadeTo = amber }, new(0.7, 1, red)])`. The numbers are positions in the range that the axis is read in. Only a zone that goes over to another value needs `[FollowsAxis]`. An edge between two zones has a small margin, so that the light doesn't flicker there.
+
 ### If the device doesn't decide by itself
 
 Some devices keep what they were told last. Then there is nothing that could decide when no rule counts. Give the output a setting with the type of its values, and put `[ShownWithoutRule]` on it. If it has a default, write it with fixed values, so that the editor can read it.
