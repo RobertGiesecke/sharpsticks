@@ -443,6 +443,7 @@ public sealed class CustomTypesGenerator : IIncrementalGenerator
 		Flag("Integer", setting.Integer);
 		Flag("Advanced", setting.Advanced);
 		Flag("OffersEach", setting.OffersEach);
+		Flag("ShownWithoutRule", setting.ShownWithoutRule);
 		Flag("Secret", setting.Secret);
 		Text("Connection", setting.Connection);
 		Text("DefaultJson", setting.DefaultJson);

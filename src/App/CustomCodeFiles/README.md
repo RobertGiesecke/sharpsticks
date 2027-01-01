@@ -456,6 +456,14 @@ Give the value a property that can only be read, and put `[Preview(PreviewAs.Col
 
 To choose by color, the value also needs [a grid](#a-grid-to-choose-from).
 
+The defaults of the parts are what a new rule in the editor starts with. C# only uses the ones of a `struct` if it has a constructor, so write `= 1;` behind the property and add an empty constructor without parameters. The editor can't read defaults from code in the constructor, and the build warns with `STICKS046` then.
+
+### If the device doesn't decide by itself
+
+Some devices keep what they were told last. Then there is nothing that could decide when no rule counts. Give the output a setting with the type of its values, and put `[ShownWithoutRule]` on it. If it has a default, write it with fixed values, so that the editor can read it.
+
+The editor then has it as the last line of the rules, "Otherwise", and not among the settings. Its `Release` has to show that value. This also counts after a crash, when `Release` is called without a `Set` before it.
+
 ### A value to test with
 
 **Hold to test** in the editor shows the value of the rule that is open, to find out which number is which light. So that it also works before there is a rule, put `[TestValue]` on a static property of the value's type. Take a value that can't be overlooked, such as white. If the value is an enum or a number, put the property into the output instead. There can be only one. Without it, the button says that it needs a rule.
@@ -870,8 +878,12 @@ Whoever adds your package to a profile is asked once on each PC whether it may r
 | `computed.unknown` | A route names an id that isn't under `computed` |
 | `computed.output` | The computed source is an axis where a button is needed, or the other way round |
 | `choosing-only.route` or `choosing-only.mode` | A source with `[ChoosesOnly]` is the input of a route or a macro, or it switches a mode that has steps. Choose another input, or a mode without steps |
+| `outside.shown` | A rule of an output shows a value that sets what the rule reads. Read another state, or say in the problem list that it is intended |
 | `outside.loop` | A route or macro sets a state of an extension that it also reads. Read or set another state in one of the two places |
 | `computed.cycle` | Computed sources read each other in a loop. The message names them in order. One of them has to read something else |
+| `STICKS030` | The default of a number is outside its range. Without a default it is 0. The message says how to give it one |
+| `STICKS046` | A part of a value gets its default in the constructor, where the editor can't see it. Write it behind the property |
+| `STICKS047` | `[ShownWithoutRule]` is on a setting that can't have it. The message says why |
 | `STICKS037` | The name in `[DeriveConfig]` is one that profiles use for their own states: `axisZone`, `program` or `buttonState`. Put your own prefix before it |
 | A setting is refused with `value.range` | It is outside the range of its attribute |
 | `value.missing` | The setting is `required`, or it is `null` and its type has no `?` |

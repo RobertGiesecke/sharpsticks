@@ -1,4 +1,4 @@
-@* What an output on the picture shows: a ring in the color that it has now. Nothing without one, because the device decides then. In a label it is the mark before the name, which only an output without colors doesn't have. *@
+@* What an output on the picture shows: a ring in the color that it has now. Nothing without one, and while the device decides. In a label it is the mark before the name, which only an output without colors doesn't have. *@
 @inherits LiveRulePart
 @if (IsMark && ValueOutputEdits.Schema(Work.Kinds, Output)?.Shown is { Preview: not CustomPreviews.Color })
 {
@@ -32,7 +32,5 @@ else if (_Color is not null)
 		return isOther;
 	}
 
-	private string? ColorNow() => Now is >= 0 and var index && index < Output.Rules.OrEmpty().Length
-		? ValueOutputEdits.Color(Work, ValueOutputEdits.Schema(Work.Kinds, Output), Output.Rules!.Value[index].Value)
-		: null;
+	private string? ColorNow() => ValueOutputEdits.Schema(Work.Kinds, Output) is var schema && ValueOutputEdits.Shows(schema, Output, Now) is { } shown ? ValueOutputEdits.Color(Work, schema, shown) : null;
 }

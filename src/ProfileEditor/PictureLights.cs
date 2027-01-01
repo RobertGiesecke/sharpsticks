@@ -51,7 +51,7 @@ internal static class PictureLights
 
 		// Whether a usual value is written out makes no other light of it.
 		IEnumerable<KeyValuePair<string, JsonNode?>> UsualOnes() => (schema?.Properties.OrEmpty() ?? [])
-			.Where(setting => !setting.Advanced && setting.DefaultJson is not null && !output.Values.ContainsKey(setting.Name))
+			.Where(setting => setting is { Advanced: false, ShownWithoutRule: false } && setting.DefaultJson is not null && !output.Values.ContainsKey(setting.Name))
 			.Select(static setting => KeyValuePair.Create(setting.Name, JsonNode.Parse(setting.DefaultJson!))).Where(static entry => entry.Value is not null);
 	}
 
@@ -94,8 +94,8 @@ internal static class PictureLights
 	private static bool IsDevice(CustomSchema? schema, KeyValuePair<string, JsonNode?> entry, string alias) =>
 		(schema is null || schema.Find(entry.Key)?.Value == CustomValueKinds.InputDevice) && entry.Value is JsonValue value && value.TryGetValue(out string? text) && ProfileIds.Comparer.Equals(text, alias);
 
-	/// <summary>What is behind Advanced says how it is set, and not which one it is.</summary>
-	private static bool SaysWhich(CustomSchema? schema, KeyValuePair<string, JsonNode?> entry) => entry.Value is not null && schema?.Find(entry.Key)?.Advanced != true;
+	/// <summary>What is behind Advanced says how it is set, and not which one it is. Neither does what it shows without a rule.</summary>
+	private static bool SaysWhich(CustomSchema? schema, KeyValuePair<string, JsonNode?> entry) => entry.Value is not null && schema?.Find(entry.Key) is null or { Advanced: false, ShownWithoutRule: false };
 
 	/// <summary>The zone with this light, or without one.</summary>
 	public static ProfileDocument Set(ProfileDocument document, string alias, string pictureId, string zoneId, PictureLight? light) =>
@@ -153,7 +153,7 @@ internal static class PictureLights
 	private static IEnumerable<(CustomSchema Schema, CustomSettingSchema Number)> Numbered(Workspace work) =>
 		from schema in PickerCustom.Schemas(work, CustomCategories.ValueOutput)
 		where DeviceSetting(schema) is not null
-		let others = schema.Properties.OrEmpty().Where(static setting => !setting.Advanced && setting.Value != CustomValueKinds.InputDevice).ToArray()
+		let others = schema.Properties.OrEmpty().Where(static setting => setting is { Advanced: false, ShownWithoutRule: false } && setting.Value != CustomValueKinds.InputDevice).ToArray()
 		where others is [{ Value: CustomValueKinds.Integer }]
 		select (schema, others[0]);
 

@@ -96,8 +96,8 @@ internal static class ValueOutputEdits
 			};
 		}
 
-		var parts = new JsonObject();
-		foreach (var part in shown.Parts.OrEmpty())
+		var parts = Usual(shown) as JsonObject ?? [];
+		foreach (var part in shown.Parts.OrEmpty().Where(part => !parts.ContainsKey(part.Name)))
 		{
 			parts[part.Name] = First(part);
 		}
@@ -114,6 +114,22 @@ internal static class ValueOutputEdits
 	}
 
 	private static bool IsForMode(OutputRuleDto rule, string mode) => rule.When is LayerConditionDto when && ProfileIds.Comparer.Equals(when.Layer, mode);
+
+	// ---- Without a rule --------------------------------------------------------------------------
+
+	/// <summary>The setting that says what the output shows while no rule counts. Null if the device decides then.</summary>
+	public static CustomSettingSchema? RestSetting(CustomSchema? schema) => schema?.Properties.OrEmpty().FirstOrDefault(static setting => setting.ShownWithoutRule);
+
+	/// <summary>What it shows while no rule counts. Null if the device decides then.</summary>
+	public static JsonNode? Rest(CustomSchema? schema, ValueOutputDto output) =>
+		RestSetting(schema) is { } setting ? output.Values[setting.Name] ?? First(setting) : null;
+
+	/// <summary>What it shows now.</summary>
+	/// <param name="now">See <see cref="RulesNow.Find"/>.</param>
+	/// <returns>Null if nobody can tell, or if the device decides. Without a rule nothing is sent, and then it does too.</returns>
+	public static JsonNode? Shows(CustomSchema? schema, ValueOutputDto output, int? now) => output.Rules.OrEmpty() is not { IsEmpty: false } rules || now is null ? null
+		: now is >= 0 and var index ? index < rules.Length ? rules[index].Value : null
+		: Rest(schema, output);
 
 	// ---- Words -----------------------------------------------------------------------------------
 

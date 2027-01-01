@@ -159,6 +159,14 @@ public sealed class ChoiceGridAttribute : Attribute
 public sealed class TestValueAttribute : Attribute;
 
 /// <summary>
+/// On a setting of an <see cref="OutputTarget{T}"/> that is a T itself: what the device shows while no rule counts. For a device that
+/// keeps what it was told last and doesn't decide by itself. The editor then has it below the rules, as "Otherwise".
+/// </summary>
+/// <remarks>Only the editor needs this. Your <see cref="IOutputSink{T}.Release"/> has to show the value.</remarks>
+[AttributeUsage(AttributeTargets.Property)]
+public sealed class ShownWithoutRuleAttribute : Attribute;
+
+/// <summary>
 /// On a setting that is an enum: the editor offers each of its values as an entry of its own, such as "Shift 1" and "Shift 2", instead of
 /// one entry for the type. What is picked gets that name, and has the value. Only one setting of a type can have it.
 /// </summary>

@@ -49,7 +49,7 @@ internal static class CustomNames
 		}
 		else
 		{
-			foreach (var setting in schema.Properties.OrEmpty().Where(static setting => !setting.Advanced))
+			foreach (var setting in schema.Properties.OrEmpty().Where(static setting => setting is { Advanced: false, ShownWithoutRule: false }))
 			{
 				if (values.TryGetProperty(setting.Name, out var value))
 				{
@@ -61,6 +61,10 @@ internal static class CustomNames
 
 		return string.Join(", ", parts);
 	}
+
+	/// <summary>Whether something has to be chosen before it can work.</summary>
+	public static bool IsLacking(ICustomDto target) =>
+		Kinds.Find(target.Type, target.Package)?.Schema.Properties.OrEmpty().Any(setting => setting.Required && !target.Values.ContainsKey(setting.Name)) != false;
 
 	/// <summary>A number or "on" needs to say what it is about.</summary>
 	private static bool SaysItself(CustomSettingSchema setting) => setting.Value is CustomValueKinds.Text or CustomValueKinds.Enum or CustomValueKinds.InputDevice or CustomValueKinds.OutputDevice

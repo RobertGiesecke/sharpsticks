@@ -1,16 +1,16 @@
-@* What an output shows that has a value: a light in the color that the rule gives which counts now, or the value itself if it is no color. Empty if no rule counts, because the device decides then. *@
+@* What an output shows that has a value: a light in the color that the rule gives which counts now, or the value itself if it is no color. Empty if the device decides, because no rule counts and the output has nothing for that. *@
 @inherits LiveRulePart
 @{
-	var rule = Now is >= 0 and var index && index < Output.Rules.OrEmpty().Length ? Output.Rules!.Value[index] : null;
 	var schema = ValueOutputEdits.Schema(Work.Kinds, Output);
-	var says = Now is null ? null : rule is null ? "No rule counts now, so the device decides." : Looks.Said(Work, schema, rule.Value);
+	var shown = ValueOutputEdits.Shows(schema, Output, Now);
+	var says = Now is null ? null : shown is null ? "No rule counts now, so the device decides." : Looks.Said(Work, schema, shown);
 }
 @if (schema?.Shown is { Preview: not CustomPreviews.Color })
 {
-	<span class="shown-value nm" data-shows="@(Now is null ? null : rule is null ? "nothing" : says)" title="@says">@(rule is null ? null : says)</span>
+	<span class="shown-value nm" data-shows="@(Now is null ? null : shown is null ? "nothing" : says)" title="@says">@(shown is null ? null : says)</span>
 }
 else
 {
-	var color = rule is null ? null : ValueOutputEdits.Color(Work, schema, rule.Value);
-	<span class="shown-light @(rule is null ? null : "lit")" data-shows="@(Now is null ? null : rule is null ? "nothing" : color ?? "a value")" style="@(color is null ? null : $"background: {color}")" title="@says"></span>
+	var color = shown is null ? null : ValueOutputEdits.Color(Work, schema, shown);
+	<span class="shown-light @(shown is null ? null : "lit")" data-shows="@(Now is null ? null : shown is null ? "nothing" : color ?? "a value")" style="@(color is null ? null : $"background: {color}")" title="@says"></span>
 }

@@ -78,7 +78,7 @@
 .ss .row.on .shown-light { border-color: var(--dim); }
 .ss .shown-light.lit, .ss .row.on .shown-light.lit { border-color: var(--tx); background: var(--dim); }
 .ss .shown-value { min-width: 0; max-width: 100%; justify-self: center; font-weight: 600; }
-.ss .rules > #rules-off { margin: 0; padding: 0 0 0 20px; }
+.ss .rules > :is(#rules-off, #rules-none) { margin: 0; padding: 0 0 0 20px; }
 .ss .swatch { width: 18px; height: 18px; flex: none; padding: 0; border: 1px solid var(--rest-line); border-radius: 3px; box-sizing: border-box; }
 /* A value whose code has no color for it. */
 .ss .swatch.none { background: linear-gradient(to top right, transparent 46%, var(--dim) 46%, var(--dim) 54%, transparent 54%); }
@@ -126,3 +126,4 @@
 .ss .rule > .rule-value > .palette { grid-column: 2 / -1; order: 1; }
 .ss .rule:has(.palette) > .rule-problem { order: 2; }
 .ss .rule.rule-else > .d { grid-column: 2 / 5; }
+.ss .rule.rule-rest > .d { grid-column: 2 / 4; }

@@ -282,6 +282,100 @@ public sealed class CustomTypesGeneratorTests
 		}
 	}
 
+	private const string Output = " public override IOutputSink<V> CreateRuntimeSink(IOutputSinkContext context) => null!; }";
+
+	private static (string[] Defaults, string[] Messages) PartDefaults(string value)
+	{
+		var compilation = Compilation(value + " public enum E { Off, Half, Full } [DeriveConfig(\"test.lamp\")] public sealed record Lamp : OutputTarget<V> {" + Output);
+		var (_, code, errors) = Run(compilation);
+		Assert.Empty(errors);
+		var found = CSharpGeneratorDriver.Create(new CustomTypesGenerator()).RunGenerators(compilation, TestContext.Current.CancellationToken).GetRunResult().Diagnostics;
+		return ([..System.Text.RegularExpressions.Regex.Matches(code ?? "", "DefaultJson = \"((?:[^\"\\\\]|\\\\.)*)\"").Select(static match => match.Groups[1].Value.Replace("\\\"", "\""))],
+			[..found.Select(static one => $"{one.Id} {one.GetMessage(System.Globalization.CultureInfo.InvariantCulture)}")]);
+	}
+
+	/// <summary>A struct only has the defaults in its code with a constructor, and an empty one changes nothing about them.</summary>
+	[Theory]
+	[InlineData("public readonly record struct V { public V() { } public int A { get; init; } = 3; public E B { get; init; } = E.Full; }", "3", "\"full\"")]
+	[InlineData("public readonly record struct V { public V() { } public int A { get; init; } public bool B { get; init; } = true; }", "0", "true")]
+	[InlineData("public readonly record struct V { public int A { get; init; } public E B { get; init; } }", "0", "\"off\"")]
+	[InlineData("public readonly record struct V(int A, E B) { public V() : this(4, B: E.Half) { } }", "4", "\"half\"")]
+	[InlineData("public readonly record struct V(int A, E B = E.Half) { public V() : this(5) { } }", "5", "\"half\"")]
+	[InlineData("public readonly record struct V(int A, E B);", "0", "\"off\"")]
+	public void TheDefaultsOfAStruct_AreRead(string value, string first, string second)
+	{
+		var (defaults, messages) = PartDefaults(value);
+		Assert.Empty(messages);
+		Assert.Equal([first, second], defaults);
+	}
+
+	[Theory]
+	[InlineData("public readonly record struct V { public V() => A = 3; public int A { get; init; } = 2; }", "because the constructor of 'V' has code")]
+	[InlineData("public readonly record struct V { public V() { A = 3; } public int A { get; init; } }", "because the constructor of 'V' has code")]
+	[InlineData("public readonly record struct V { public V() { } public int A { get; init; } = System.Environment.ProcessorCount; }", "because it isn't a fixed value")]
+	[InlineData("public readonly record struct V(int A) { public V() : this(System.Environment.ProcessorCount) { } }", "because the constructor of 'V' doesn't give it a fixed value")]
+	public void ADefaultOfAStruct_ThatCantBeRead_IsSaid(string value, string why)
+	{
+		var message = Assert.Single(PartDefaults(value).Messages);
+		Assert.StartsWith("STICKS046 The editor can't read the default of 'A', ", message, StringComparison.Ordinal);
+		Assert.Contains(why, message, StringComparison.Ordinal);
+	}
+
+	/// <summary>Nobody has written the 0 that is out of range.</summary>
+	[Theory]
+	[InlineData("public readonly record struct V { [InRange(1, 7)] public int A { get; init; } }", "'= 1;', and add 'public V() { }'")]
+	[InlineData("public readonly record struct V { public V() { } [InRange(2, 7)] public int A { get; init; } }", "'= 2;'")]
+	[InlineData("public readonly record struct V([property: InRange(1, 7)] int A);", "'public V() : this(1) { }'")]
+	[InlineData("public readonly record struct V { public V() { } [InRange(1, 7)] public int A { get; init; } = 9; }", "The default of 'A' is 9, which its own range doesn't allow")]
+	public void ADefaultOutOfRange_SaysHowToGiveOne(string value, string says)
+	{
+		var message = Assert.Single(PartDefaults(value).Messages);
+		Assert.StartsWith("STICKS030 ", message, StringComparison.Ordinal);
+		Assert.Contains(says, message, StringComparison.Ordinal);
+	}
+
+	private static string WithRest(string setting) =>
+		"public readonly record struct V(int A, E B) { public static V Dim => new(1, E.Half); } public enum E { Off, Half, Full } [DeriveConfig(\"test.lamp\")] public sealed record Lamp : OutputTarget<V> { " + setting + Output;
+
+	[Theory]
+	[InlineData("[ShownWithoutRule] public V Rest { get; init; }", "{\"a\":0,\"b\":\"off\"}")]
+	[InlineData("[ShownWithoutRule] public V Rest { get; init; } = new(2, E.Full);", "{\"a\":2,\"b\":\"full\"}")]
+	[InlineData("[ShownWithoutRule] public V Rest { get; init; } = new() { B = E.Full };", "{\"a\":0,\"b\":\"full\"}")]
+	[InlineData("[ShownWithoutRule] public V Rest { get; init; } = V.Dim;", "{\"a\":1,\"b\":\"half\"}")]
+	public void WhatIsShownWithoutARule_HasItsDefault(string setting, string json)
+	{
+		var (ids, code, errors) = Run(Compilation(WithRest(setting)));
+		Assert.Empty(ids);
+		Assert.Empty(errors);
+		Assert.Contains("ShownWithoutRule = true", code);
+		Assert.Contains(json.Replace("\"", "\\\""), code);
+	}
+
+	[Theory]
+	[InlineData("[ShownWithoutRule] public int Rest { get; init; }", "it has to be a 'V', like what the rules show")]
+	[InlineData("[ShownWithoutRule] public V? Rest { get; init; }", "it has to be a 'V', like what the rules show")]
+	[InlineData("[ShownWithoutRule] public V One { get; init; } [ShownWithoutRule] public V Two { get; init; }", "'One' has it already")]
+	[InlineData("[ShownWithoutRule] public V Rest { get; init; } = new(System.Environment.ProcessorCount, E.Off);", "the editor can't read its default")]
+	[InlineData("[ShownWithoutRule] public required V Rest { get; init; }", null)]
+	public void WhatIsShownWithoutARule_HasToBeWhatTheRulesShow(string setting, string? problem) => CheckRest(WithRest(setting), problem);
+
+	[Fact]
+	public void OnlyAnOutputWithValues_ShowsSomethingWithoutARule() => CheckRest(Modifier("[ShownWithoutRule] public int Rest { get; init; }"), "only an output with values has rules");
+
+	private static void CheckRest(string code, string? problem)
+	{
+		var found = CSharpGeneratorDriver.Create(new CustomTypesGenerator()).RunGenerators(Compilation(code), TestContext.Current.CancellationToken).GetRunResult().Diagnostics;
+		if (problem is null)
+		{
+			Assert.Empty(found);
+			return;
+		}
+
+		var one = Assert.Single(found);
+		Assert.Equal("STICKS047", one.Id);
+		Assert.Contains(problem, one.GetMessage(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal);
+	}
+
 	[Fact]
 	public void AnOutputThatIsOnlyOnOrOff_IsAButtonTarget()
 	{

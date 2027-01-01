@@ -161,6 +161,9 @@ internal sealed record SettingModel
 	/// <summary>It has [OfferEachValue].</summary>
 	public bool OffersEach { get; init; }
 
+	/// <summary>It has [ShownWithoutRule].</summary>
+	public bool ShownWithoutRule { get; init; }
+
 	/// <summary>It has [Secret].</summary>
 	public bool Secret { get; init; }
 

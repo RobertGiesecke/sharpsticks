@@ -979,7 +979,7 @@ public sealed class ControlsModel
 			return Line(Id(output), ValueOutputEdits.End(_Document, output)) with
 			{
 				Label = CustomNames.OfType(output), Control = output,
-				ListName = output.Name is { Length: > 0 } name ? name : which.Length > 0 ? which : "Not set up yet",
+				ListName = output.Name is { Length: > 0 } name ? name : which.Length > 0 ? which : CustomNames.IsLacking(output) ? "Not set up yet" : "Usual settings",
 				About = output.Name is { Length: > 0 } && which.Length > 0 ? which : null,
 			};
 		}

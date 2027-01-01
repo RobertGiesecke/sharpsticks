@@ -83,10 +83,44 @@
 				}
 			</div>
 		}
-		<div class="rule rule-else" id="rule-else"><span class="d nm">@(rules.IsEmpty ? "No rule yet, so the device decides." : "Otherwise the device decides.")</span><LiveRule Work="Work" Output="output" Index="-1"/></div>
+		@if (ValueOutputEdits.RestSetting(schema) is { } rest && schema?.Shown is { } like)
+		{
+			var restPath = $"{path}.values.{rest.Name}";
+			var restValue = CustomValueJson.ToElement(ValueOutputEdits.Rest(schema, output)!);
+			<div class="rule rule-else rule-rest" id="rule-else" data-about="what it shows without a rule">
+				<span class="d nm" title="@(rest.Description ?? "What it shows while no rule counts.")">Otherwise</span>
+				<div class="rule-value">
+					@if (like.Value == CustomValueKinds.Parts)
+					{
+						<CustomParts Work="Work" Of="schema" IsShown="true" Setting="like" Value="restValue" Path="@restPath" Name="what it shows without a rule" Open="_Open == HoldOutput.Rest" OpenChanged="isOpen => { _Open = isOpen ? HoldOutput.Rest : null; }"
+						             OnChange="edit => ChangeRest(output.Id, rest.Name, edit)"/>
+					}
+					else
+					{
+						<CustomField Work="Work" Of="schema" Setting="rest" Value="restValue" Path="@restPath" IsEntry="true" OnChange="edit => ChangeRest(output.Id, rest.Name, edit)"/>
+					}
+				</div>
+				@if (!rules.IsEmpty)
+				{
+					<LiveRule Work="Work" Output="output" Index="-1"/>
+				}
+				@foreach (var problem in Work.Problems.Where(problem => IsAbout(problem, restPath)))
+				{
+					<p class="small @(problem.Severity == ProblemSeverity.Error ? "bad" : "d") rule-problem" role="status">@ProblemText.Message(Work, problem)</p>
+				}
+			</div>
+		}
+		else
+		{
+			<div class="rule rule-else" id="rule-else"><span class="d nm">@(rules.IsEmpty ? "No rule yet, so the device decides." : "Otherwise the device decides.")</span><LiveRule Work="Work" Output="output" Index="-1"/></div>
+		}
 		@if (!rules.IsEmpty)
 		{
-			<LiveRulesNote/>
+			<LiveRulesNote KeepsLast="ValueOutputEdits.RestSetting(schema) is not null"/>
+		}
+		else if (ValueOutputEdits.RestSetting(schema) is not null)
+		{
+			<p class="d small note" id="rules-none">No rule yet, so nothing is sent.</p>
 		}
 	</div>
 	@if (_Drag.Shown is { } moved && moved.Index < rules.Length)
@@ -186,6 +220,20 @@
 		if (!edit.IsRemoved && edit.Value is { } value)
 		{
 			ChangeRule(id, rule, one => one with { Value = value }, edit.Prepare, edit.Key);
+		}
+	}
+
+	private void ChangeRest(string id, string setting, CustomEdit edit)
+	{
+		if (!edit.IsRemoved && edit.Value is { } value)
+		{
+			Change(id, one => one with { Values = With((JsonObject)one.Values.DeepClone(), setting, value.DeepClone()) }, edit);
+		}
+
+		static JsonObject With(JsonObject values, string name, JsonNode value)
+		{
+			values[name] = value;
+			return values;
 		}
 	}
 

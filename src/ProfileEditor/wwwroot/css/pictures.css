@@ -143,8 +143,9 @@
 .ss .pz:is(.cur, .sel, .lit) > .pz-face > .pz-ring { inset: 0; }
 .ss .pz-light { display: flex; flex-direction: column; color: var(--tx); cursor: pointer; }
 .ss .pz-light > * { overflow: hidden; text-overflow: ellipsis; }
-.ss .pz:is(.cur, .lit) .pz-light:not(.cur) .pz-name, .ss .pz.cur > .pz-label:has(> .pz-light.cur) > .pz-name { color: var(--tx); }
-.ss .pz-light.cur .pz-name { color: var(--ac); }
+.ss .pz:is(.cur, .lit) .pz-light:not(.cur) .pz-name, .ss .pz.cur:not(.lit) > .pz-label:has(> .pz-light.cur) > .pz-name { color: var(--tx); }
+/* Amber belongs to the control that is used, so a light keeps its blue then. */
+.ss .pz .pz-light.cur .pz-name { color: var(--ac); }
 .ss .pz-head { display: flex; align-items: center; }
 .ss .pz-head > .pz-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 /* As wide as the symbol of a part, so that the names are below each other. */

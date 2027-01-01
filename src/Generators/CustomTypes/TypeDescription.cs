@@ -82,6 +82,7 @@ internal static class TypeDescription
 		Flag(json, "integer", setting.Integer);
 		Flag(json, "advanced", setting.Advanced);
 		Flag(json, "offersEach", setting.OffersEach);
+		Flag(json, "shownWithoutRule", setting.ShownWithoutRule);
 		Flag(json, "secret", setting.Secret);
 		Text(json, "connection", setting.Connection);
 		if (setting.DefaultJson is { } value)

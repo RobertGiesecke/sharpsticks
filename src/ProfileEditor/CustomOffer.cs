@@ -67,6 +67,12 @@ public sealed record CustomOffer(CustomSchema Schema, string? Name, string? Grou
 			}
 		}
 
+		// It is below the rules, where nobody would look for something that has to be chosen first.
+		if (Schema.Properties.OrEmpty().FirstOrDefault(static setting => setting is { ShownWithoutRule: true, Required: true }) is { } rest && !values.ContainsKey(rest.Name))
+		{
+			values[rest.Name] = ValueOutputEdits.First(rest);
+		}
+
 		return values;
 	}
 

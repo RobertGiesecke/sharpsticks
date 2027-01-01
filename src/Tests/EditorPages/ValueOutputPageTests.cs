@@ -20,6 +20,18 @@ public sealed class ValueOutputPageTests
 		  "properties": [
 		    { "name": "stick", "value": "inputDevice", "required": true },
 		    { "name": "light", "value": "integer", "required": false, "default": 1, "min": 1, "max": 5 }] },
+		{ "type": "contoso.keeper", "category": "valueOutput", "package": "Contoso.Stick", "label": "Lasting light",
+		  "shown": { "name": "value", "value": "parts", "required": true, "preview": "color", "parts": [
+		      { "name": "red", "value": "enum", "required": false, "default": "off", "options": ["off", "half", "full"] },
+		      { "name": "green", "value": "enum", "required": false, "default": "off", "options": ["off", "half", "full"] }],
+		    "previews": { "off,off": "#000000", "off,half": "#008000", "off,full": "#00FF00", "half,off": "#800000", "half,half": "#808000", "half,full": "#80FF00", "full,off": "#FF0000", "full,half": "#FF8000", "full,full": "#FFFF00" } },
+		  "properties": [
+		    { "name": "light", "value": "integer", "required": false, "default": 1, "min": 1, "max": 5 },
+		    { "name": "rest", "value": "parts", "required": false, "shownWithoutRule": true, "default": { "red": "half", "green": "off" }, "label": "Without a rule", "preview": "color", "parts": [
+		      { "name": "red", "value": "enum", "required": false, "default": "off", "options": ["off", "half", "full"] },
+		      { "name": "green", "value": "enum", "required": false, "default": "off", "options": ["off", "half", "full"] }] }] },
+		{ "type": "globals.needle", "category": "valueOutput", "shown": { "name": "value", "value": "integer", "required": true, "min": 0, "max": 9 }, "properties": [
+		    { "name": "idle", "value": "integer", "required": false, "shownWithoutRule": true, "default": 2, "min": 0, "max": 9 }] },
 		{ "type": "globals.gauge", "category": "valueOutput", "shown": { "name": "value", "value": "integer", "required": true, "min": 0, "max": 9 }, "properties": [{ "name": "path", "value": "text", "required": false, "default": "" }] }
 		""";
 
@@ -295,6 +307,66 @@ public sealed class ValueOutputPageTests
 		Assert.False(page.Has("#rules-off"));
 		// The list has the same light.
 		Assert.Equal("#FF8000", page.One("#controls .row.ctl .shown-light")["data-shows"]);
+	}
+
+	private static string Keeper(string values = "", string rules = GearRules) =>
+		$$"""{ "id": "keeper", "type": "contoso.keeper", "package": "Contoso.Stick", "values": { {{values}} }{{(rules.Length > 0 ? ", " + rules : "")}} }""";
+
+	/// <summary>A device that keeps what it was told last: what it shows without a rule is the last line of the rules, and not a setting above them.</summary>
+	[Fact]
+	public async Task WhatItShowsWithoutARule_IsTheLastLine_AndIsShownWhileNoneCounts()
+	{
+		var (page, run) = await OpenLightAsync(Profile(Keeper()), isRunning: true);
+		await using var _1 = page;
+		await page.UntilAsync(() => run.Asked.Count > 0 && run.Asked[^1].Controls);
+		Assert.Equal("Otherwise", page.Text("#rule-else > .nm"));
+		Assert.DoesNotContain("Without a rule", page.Text("#value-output"), StringComparison.Ordinal);
+
+		run.Press("left", 1, false);
+		await page.UntilAsync(() => Shows(page) == "#800000");
+		Assert.NotNull(page.One("#rule-else > .live-dot")["data-counts"]);
+		Assert.Equal("#800000", page.One("#controls .row.ctl .shown-light")["data-shows"]);
+		run.Press("left", 1);
+		await page.UntilAsync(() => Shows(page) == "#FF8000");
+
+		// It is changed like the value of a rule.
+		await page.ClickAsync("#rule-else .swatch-pick");
+		await page.ChooseAsync("#custom-valueOutputs-0--values-rest-red", "Full");
+		await page.UntilAsync(() => Edited(page).Values["rest"]?["red"]?.ToString() == "full" && Edited(page).Values["rest"]?["green"]?.ToString() == "off");
+		await page.ClickAsync("#undo");
+		await page.UntilAsync(() => Edited(page).Values["rest"] is null);
+	}
+
+	[Fact]
+	public async Task WhatItShowsWithoutARule_IsSentOnlyWhileTheProfileRuns()
+	{
+		var (page, _) = await OpenLightAsync(Profile(Keeper("\"rest\": { \"red\": \"full\", \"green\": \"full\" }")));
+		await using var _1 = page;
+		Assert.EndsWith("running, so nothing is sent.", page.Text("#rules-off"), StringComparison.Ordinal);
+		await page.ClickAsync("#rule-1-remove");
+		await page.ClickAsync("#rule-0-remove");
+		Assert.Equal("No rule yet, so nothing is sent.", page.Text("#rules-none"));
+	}
+
+	[Fact]
+	public async Task ANumberWithoutARule_HasItsOwnField()
+	{
+		var (page, run) = await OpenLightAsync(Profile("""{ "id": "needle", "type": "globals.needle", "values": {}, "rules": [ { "id": "a", "when": { "kind": "input", "source": { "kind": "button", "device": "left", "button": 1 } }, "value": 7 } ] }"""), isRunning: true);
+		await using var _1 = page;
+		await page.UntilAsync(() => run.Asked.Count > 0 && run.Asked[^1].Controls);
+		run.Press("left", 1, false);
+		await page.UntilAsync(() => page.One("#value-output .shown-value")["data-shows"] == "2");
+		await page.EnterAsync("#rule-else input", "4");
+		await page.UntilAsync(() => page.One("#value-output .shown-value")["data-shows"] == "4" && Edited(page).Values["idle"]?.ToString() == "4");
+	}
+
+	/// <summary>Two entries for one light can't both decide, whatever they show without a rule.</summary>
+	[Fact]
+	public async Task WhatItShowsWithoutARule_MakesNoOtherOutputOfIt()
+	{
+		var (page, _) = await OpenAsync(Profile(Keeper(), Keeper("\"rest\": { \"red\": \"full\" }", "").Replace("\"keeper\"", "\"second\"", StringComparison.Ordinal)));
+		await using var _1 = page;
+		await page.UntilAsync(() => ToFix(page) == "1 to fix");
 	}
 
 	[Fact]

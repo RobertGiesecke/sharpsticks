@@ -22,7 +22,7 @@ public sealed record ValueOutputDto : ICustomDto
 	/// <summary>Its settings. See <see cref="CustomSchema.Properties"/>.</summary>
 	public required JsonObject Values { get; init; }
 
-	/// <summary>The first one that holds counts. If none does, the device decides.</summary>
+	/// <summary>The first one that holds counts. If none does, the device decides, or it shows what <see cref="CustomSettingSchema.ShownWithoutRule"/> says.</summary>
 	public ImmutableArray<OutputRuleDto>? Rules { get; init; }
 }
 

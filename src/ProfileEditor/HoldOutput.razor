@@ -44,6 +44,9 @@
 	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
 	[Parameter, EditorRequired] public ValueOutputDto Output { get; set; } = null!;
 
+	/// <summary>For <see cref="Rule"/>: what it shows without a rule is open.</summary>
+	public const string Rest = "otherwise";
+
 	/// <summary>The rule whose value is open. Without one the first rule counts.</summary>
 	[Parameter] public string? Rule { get; set; }
 
@@ -74,6 +77,11 @@
 	/// <summary>Without a rule, only the extension knows what can be seen well. Its defaults could be a light that is off.</summary>
 	private JsonNode? Value()
 	{
+		if (Rule == Rest && ValueOutputEdits.Rest(Schema, Output) is { } rest)
+		{
+			return rest;
+		}
+
 		var rules = Output.Rules.OrEmpty();
 		return (rules.FirstOrDefault(rule => rule.Id == Rule) ?? rules.FirstOrDefault())?.Value ?? (Schema?.TestJson is { } test ? JsonNode.Parse(test) : null);
 	}

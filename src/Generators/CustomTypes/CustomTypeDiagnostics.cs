@@ -37,7 +37,7 @@ internal static class CustomTypeDiagnostics
 		"The range of '{0}' {1}");
 
 	public static readonly DiagnosticDescriptor DefaultOutOfRange = Error(30, "The default is out of range",
-		"The default of '{0}' is {1}, which its own range doesn't allow");
+		"The default of '{0}' is {1}, which its own range doesn't allow{2}");
 
 	public static readonly DiagnosticDescriptor UnknownDevice = Error(31, "The button has no device",
 		"'{0}' needs the name of a property that is an input or output device, and '{1}' is none");
@@ -88,13 +88,20 @@ internal static class CustomTypeDiagnostics
 	public static readonly DiagnosticDescriptor InvalidTestValue = Error(45, "This can't be a test value",
 		"[TestValue] doesn't work on '{0}': {1}");
 
+	public static readonly DiagnosticDescriptor HiddenDefault = new("STICKS046", "Only the running program knows this default",
+		"The editor can't read the default of '{0}', because {1}. A new value starts with something else there. {2}.",
+		Category, DiagnosticSeverity.Warning, isEnabledByDefault: true);
+
+	public static readonly DiagnosticDescriptor InvalidRest = Error(47, "This can't be shown without a rule",
+		"[ShownWithoutRule] doesn't work on '{0}': {1}");
+
 	private const string Category ="SharpSticks.Generators";
 
 	private static readonly Dictionary<string, DiagnosticDescriptor> ById = new[]
 	{
 		NotARecord, NotSupported, NotSupportedYet, NotAccessible, InvalidName, DuplicateName, UnsupportedSetting, IgnoredRequired,
 		WrongAttribute, InvalidRange, DefaultOutOfRange, UnknownDevice, DuplicateSetting, LooksLikeDevice, NoProfiles, NotPublic,
-		ReservedName, AdvancedRequired, NoCounterpart, InvalidPreview, InvalidValue, InvalidEntries, SecretElsewhere, InvalidGrid, InvalidTestValue,
+		ReservedName, AdvancedRequired, NoCounterpart, InvalidPreview, InvalidValue, InvalidEntries, SecretElsewhere, InvalidGrid, InvalidTestValue, HiddenDefault, InvalidRest,
 	}.ToDictionary(static descriptor => descriptor.Id);
 
 	public static Diagnostic Create(Problem problem) => Diagnostic.Create(ById[problem.Id],

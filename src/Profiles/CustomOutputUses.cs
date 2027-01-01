@@ -9,9 +9,10 @@ internal static class CustomOutputUses
 	public static bool IsIn(ProfileDocument document) => Of(document, null).Any();
 
 	/// <summary>Says which output it is, the same for the same settings in any order.</summary>
-	public static string KeyOf(ICustomDto target)
+	/// <param name="schema">With it, what the output shows without a rule makes no other output of it.</param>
+	public static string KeyOf(ICustomDto target, CustomSchema? schema = null)
 	{
-		var sorted = new JsonObject(target.Values.OrderBy(static entry => entry.Key, StringComparer.Ordinal).Select(static entry => KeyValuePair.Create(entry.Key, entry.Value?.DeepClone())));
+		var sorted = new JsonObject(target.Values.Where(entry => schema?.Find(entry.Key)?.ShownWithoutRule != true).OrderBy(static entry => entry.Key, StringComparer.Ordinal).Select(static entry => KeyValuePair.Create(entry.Key, entry.Value?.DeepClone())));
 		return $"{target.Type} {target.Package?.ToLowerInvariant()} {sorted.ToJsonString()}";
 	}
 

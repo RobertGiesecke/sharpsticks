@@ -1,11 +1,14 @@
 @* What an output on a picture waits for: the rule that counts now, or all of them. If it has no color, also what it shows now. *@
 @inherits LiveRulePart
-<span class="pz-use" data-counts="@(IsOne ? "true" : null)">@(IsOne ? Shows + Light.Rules[Now!.Value] : Light.Text)</span>
+<span class="pz-use" data-counts="@(IsOne ? "true" : null)">@(IsOne ? Shows + Light.Rules[Now!.Value] : IsOtherwise ? Shows is { } rest ? $"{rest}otherwise" : "Otherwise" : Light.Text)</span>
 
 @code {
 	[Parameter, EditorRequired] public ZoneLight Light { get; set; } = null!;
 
-	private string? Shows => ValueOutputEdits.Schema(Work.Kinds, Output) is { Shown.Preview: not CustomPreviews.Color } schema ? $"{Looks.Said(Work, schema, Output.Rules!.Value[Now!.Value].Value)}: " : null;
+	private string? Shows => ValueOutputEdits.Schema(Work.Kinds, Output) is { Shown.Preview: not CustomPreviews.Color } schema && ValueOutputEdits.Shows(schema, Output, Now) is { } shown ? $"{Looks.Said(Work, schema, shown)}: " : null;
+
+	/// <summary>No rule holds, and it shows something all the same. Without that, the device decides, and the rules stay there.</summary>
+	private bool IsOtherwise => Now == -1 && !Light.Rules.IsEmpty && ValueOutputEdits.Schema(Work.Kinds, Output) is { } schema && ValueOutputEdits.Shows(schema, Output, Now) is not null;
 
 	private bool IsOne => Now is >= 0 and var index && index < Light.Rules.Length;
 }

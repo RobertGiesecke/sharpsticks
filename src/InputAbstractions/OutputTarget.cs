@@ -88,7 +88,10 @@ public interface IOutputSink<in T> where T : struct
 	/// </summary>
 	void Set(T value);
 
-	/// <summary>No rule holds anymore, or nothing runs: the device decides again what it shows. Also called once if nothing was set before, after a crash.</summary>
+	/// <summary>
+	/// No rule holds anymore, or nothing runs: the device decides again what it shows. Also called once if nothing was set before, after a
+	/// crash. A device that can't decide by itself is told a value here, see <see cref="ShownWithoutRuleAttribute"/>.
+	/// </summary>
 	void Release();
 }
 

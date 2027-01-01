@@ -67,8 +67,11 @@ internal sealed class CustomTypeParser
 	private readonly CancellationToken _Cancellation;
 	private readonly List<Problem> _Problems = [];
 
-	/// <summary>A constructor with a body can change every default.</summary>
+	/// <summary>A constructor with code can change every default.</summary>
 	private readonly bool _HasConstructorCode;
+
+	/// <summary>The constructor of a struct that <c>new()</c> calls. Null if it has none of its own, and then a new one is all zeros.</summary>
+	private readonly IMethodSymbol? _StructConstructor;
 
 	private bool _IsMacroAction;
 	private bool _IsOutput;
@@ -95,11 +98,23 @@ internal sealed class CustomTypeParser
 		_Type = type;
 		_Compilation = compilation;
 		_Cancellation = cancellation;
-		_HasConstructorCode = BaseTypes(type).SelectMany(static part => part.InstanceConstructors)
-			.Any(constructor => constructor.Parameters.IsEmpty && constructor.DeclaringSyntaxReferences
-				.Any(reference => reference.GetSyntax(cancellation) is ConstructorDeclarationSyntax))
-			|| type.IsValueType && type.InstanceConstructors.Any(static constructor => constructor is { Parameters.IsEmpty: true, IsImplicitlyDeclared: false });
+		_StructConstructor = type.IsValueType ? type.InstanceConstructors.FirstOrDefault(static constructor => constructor is { Parameters.IsEmpty: true, IsImplicitlyDeclared: false }) : null;
+		_HasConstructorCode = _StructConstructor is { DeclaringSyntaxReferences.IsEmpty: true }
+			|| BaseTypes(type).SelectMany(static part => part.InstanceConstructors).Where(static constructor => constructor.Parameters.IsEmpty)
+				.SelectMany(static constructor => constructor.DeclaringSyntaxReferences)
+				.Any(reference => reference.GetSyntax(cancellation) is ConstructorDeclarationSyntax constructor && HasCode(constructor));
+
+		bool HasCode(ConstructorDeclarationSyntax constructor) =>
+			constructor.ExpressionBody is not null || constructor.Body is { Statements.Count: > 0 }
+			// The one that a positional struct has takes what is given to it. Any other one can do everything.
+			|| constructor.Initializer is { ArgumentList.Arguments.Count: > 0 } or { RawKind: (int)SyntaxKind.ThisConstructorInitializer } && PrimaryOf(constructor) is null;
 	}
+
+	/// <summary>The constructor in the first line of a struct, if this one only calls that.</summary>
+	private IMethodSymbol? PrimaryOf(ConstructorDeclarationSyntax constructor) =>
+		_Type.IsValueType && constructor.Initializer is { } initializer && _Compilation.ContainsSyntaxTree(initializer.SyntaxTree)
+		&& _Compilation.GetSemanticModel(initializer.SyntaxTree).GetSymbolInfo(initializer, _Cancellation).Symbol is IMethodSymbol target
+		&& target.DeclaringSyntaxReferences.Any(reference => reference.GetSyntax(_Cancellation) is TypeDeclarationSyntax) ? target : null;
 
 	public static CustomTypeModel Parse(GeneratorAttributeSyntaxContext context, CancellationToken cancellation) =>
 		new CustomTypeParser((INamedTypeSymbol)context.TargetSymbol, context.SemanticModel.Compilation, null, cancellation).Parse(context.Attributes[0]);
@@ -326,6 +341,11 @@ internal sealed class CustomTypeParser
 				Add(CustomTypeDiagnostics.InvalidEntries, property, "OfferEachValue", property.Name, problem);
 			}
 
+			if (setting.ShownWithoutRule && WhyNotRest(setting, property, result) is { } reason)
+			{
+				Add(CustomTypeDiagnostics.InvalidRest, property, property.Name, reason);
+			}
+
 			if (!names.Add(setting.Name))
 			{
 				Add(CustomTypeDiagnostics.DuplicateSetting, property, property.Name, setting.Name);
@@ -349,6 +369,104 @@ internal sealed class CustomTypeParser
 
 		return result.ToImmutable();
 	}
+
+	/// <summary>Why the value of this setting can't be what the output shows without a rule. Null if it can.</summary>
+	private string? WhyNotRest(SettingModel setting, IPropertySymbol property, IEnumerable<SettingModel> others) =>
+		_ShownType is null ? "only an output with values has rules"
+		: !SymbolEqualityComparer.Default.Equals(property.Type, _ShownType) ? $"it has to be a '{_ShownType.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat)}', like what the rules show"
+		: others.FirstOrDefault(static other => other.ShownWithoutRule) is { } other ? $"'{other.PropertyName}' has it already"
+		: setting is { Required: false, DefaultJson: null } ? "the editor can't read its default. Write it out, such as '= new() { … };' with fixed values, or make it required"
+		: null;
+
+	/// <summary>The value that a setting made of parts has in the code.</summary>
+	/// <param name="written">What is behind the property. Null for nothing.</param>
+	/// <returns>Null if it isn't made of fixed values.</returns>
+	private string? WrittenParts(ExpressionSyntax? written, INamedTypeSymbol type, SettingModel described, int depth = 0)
+	{
+		if (written is not null && !_Compilation.ContainsSyntaxTree(written.SyntaxTree))
+		{
+			return null;
+		}
+
+		var types = described.Parts.ToDictionary(static part => part.PropertyName, part => type.GetMembers(part.PropertyName).OfType<IPropertySymbol>().First().Type);
+		var values = new Dictionary<string, string?>();
+		switch (written)
+		{
+			case null or DefaultExpressionSyntax or LiteralExpressionSyntax { RawKind: (int)SyntaxKind.DefaultLiteralExpression }:
+				Start(isConstructed: false);
+				break;
+			case BaseObjectCreationExpressionSyntax creation when Model(creation).GetSymbolInfo(creation, _Cancellation).Symbol is IMethodSymbol constructor:
+				Start(type.InstanceConstructors.Any(static one => one is { Parameters.IsEmpty: true, IsImplicitlyDeclared: false }));
+				if (!constructor.Parameters.IsEmpty)
+				{
+					// Only the one in the first line of a record is known to set what its parameters are called.
+					if (!constructor.DeclaringSyntaxReferences.Any(reference => reference.GetSyntax(_Cancellation) is TypeDeclarationSyntax))
+					{
+						return null;
+					}
+
+					foreach (var parameter in constructor.Parameters)
+					{
+						Take(parameter.Name, ArgumentFor(parameter, creation.ArgumentList?.Arguments ?? default) is { } argument ? Constant(argument) : parameter.HasExplicitDefaultValue ? new(parameter.ExplicitDefaultValue) : default);
+					}
+				}
+
+				foreach (var expression in creation.Initializer?.Expressions ?? default)
+				{
+					if (expression is not AssignmentExpressionSyntax { Left: IdentifierNameSyntax name, Right: var right })
+					{
+						return null;
+					}
+
+					Take(name.Identifier.ValueText, Constant(right));
+				}
+
+				break;
+			// Such as Color.Off, which is written somewhere else.
+			case var _ when depth < 3 && Model(written).GetSymbolInfo(written, _Cancellation).Symbol is { IsStatic: true } named:
+				return named.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax(_Cancellation) switch
+				{
+					PropertyDeclarationSyntax { Initializer.Value: { } value } => WrittenParts(value, type, described, depth + 1),
+					PropertyDeclarationSyntax { ExpressionBody.Expression: { } value } => WrittenParts(value, type, described, depth + 1),
+					VariableDeclaratorSyntax { Initializer.Value: { } value } => WrittenParts(value, type, described, depth + 1),
+					_ => null,
+				};
+			default:
+				return null;
+		}
+
+		return values.Values.Contains(null) ? null : $"{{{string.Join(",", described.Parts.Select(part => $"{JsonText(part.Name)}:{values[part.PropertyName]}"))}}}";
+
+		SemanticModel Model(SyntaxNode node) => _Compilation.GetSemanticModel(node.SyntaxTree);
+		Optional<object?> Constant(ExpressionSyntax expression) => Model(expression).GetConstantValue(expression, _Cancellation);
+
+		void Start(bool isConstructed)
+		{
+			foreach (var part in described.Parts)
+			{
+				values[part.PropertyName] = isConstructed ? part.DefaultJson : ZeroJson(part, types[part.PropertyName]);
+			}
+		}
+
+		void Take(string name, Optional<object?> constant)
+		{
+			if (described.Parts.FirstOrDefault(part => part.PropertyName == name) is { } part)
+			{
+				values[name] = constant is { HasValue: true, Value: { } value } ? ConstantJson(value, types[name], part) : null;
+			}
+		}
+	}
+
+	private static ExpressionSyntax? ArgumentFor(IParameterSymbol parameter, SeparatedSyntaxList<ArgumentSyntax> arguments) =>
+		(arguments.FirstOrDefault(argument => argument.NameColon?.Name.Identifier.ValueText == parameter.Name)
+		 ?? (parameter.Ordinal < arguments.Count && arguments[parameter.Ordinal].NameColon is null ? arguments[parameter.Ordinal] : null))?.Expression;
+
+	private static string? ZeroJson(SettingModel setting, ITypeSymbol type) => setting.Value switch
+	{
+		"bool" => "false",
+		"enum" => OptionJson(type, 0),
+		_ => "0",
+	};
 
 	private void TakePreview(IPropertySymbol property, AttributeData attribute)
 	{
@@ -697,7 +815,14 @@ internal sealed class CustomTypeParser
 			DefaultJson = property.IsRequired ? null : DefaultOf(property, type, described, nullable, list),
 			Label = TextOf(property, "DisplayNameAttribute"),
 			Description = DescriptionOf(property),
+			ShownWithoutRule = HasAttribute(property, "ShownWithoutRuleAttribute"),
 		};
+		if (setting is { ShownWithoutRule: true, Value: "parts", Required: false, Nullable: false, List: false } && !_HasConstructorCode
+		    && property.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax(_Cancellation) is PropertyDeclarationSyntax { Initializer: var written })
+		{
+			setting = setting with { DefaultJson = WrittenParts(written?.Value, (INamedTypeSymbol)type, described) };
+		}
+
 		CheckDefault(property, setting);
 		if (setting is { Advanced: true, Required: true })
 		{
@@ -998,8 +1123,48 @@ internal sealed class CustomTypeParser
 
 		if (value < setting.Min || value > setting.Max || value <= setting.MinExclusive)
 		{
-			Add(CustomTypeDiagnostics.DefaultOutOfRange, property, property.Name, setting.DefaultJson!);
+			Add(CustomTypeDiagnostics.DefaultOutOfRange, property, property.Name, setting.DefaultJson!, HowToGiveOne());
 		}
+
+		// Nobody has written that 0, so it isn't clear where it comes from.
+		string HowToGiveOne()
+		{
+			var example = setting.Min is { } min && min > 0 ? Json(min) : setting.Max is { } max && max < 0 ? Json(max) : "1";
+			return property.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax(_Cancellation) switch
+			{
+				ParameterSyntax when _StructConstructor is null => $". That is what it has without a default of its own. Give it one with a constructor such as 'public {_Type.Name}() : this({example}) {{ }}'.",
+				PropertyDeclarationSyntax { Initializer: null } => $". That is what it has without a default of its own. Write one behind the property, such as '= {example};'"
+					+ (_Type.IsValueType && _StructConstructor is null ? $", and add 'public {_Type.Name}() {{ }}', which C# needs for that in a struct." : "."),
+				_ => string.Empty,
+			};
+		}
+	}
+
+	/// <summary>Says that the default of a part can't be read. Without that, a new value in the editor would only look wrong.</summary>
+	private string? Hidden(IPropertySymbol property, string why)
+	{
+		if (!IsFromElsewhere)
+		{
+			Add(CustomTypeDiagnostics.HiddenDefault, property, property.Name, why, "Write it as a fixed value behind the property, such as '= 1;', and leave the constructor empty");
+		}
+
+		return null;
+	}
+
+	/// <summary>What the constructor of a positional struct gives to one of its properties.</summary>
+	private string? GivenTo(IPropertySymbol property, ITypeSymbol type, SettingModel setting)
+	{
+		if (_StructConstructor?.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax(_Cancellation) is not ConstructorDeclarationSyntax { Initializer.ArgumentList.Arguments: var arguments } constructor
+		    || PrimaryOf(constructor)?.Parameters.FirstOrDefault(parameter => parameter.Name == property.Name) is not { } parameter)
+		{
+			return null;
+		}
+
+		return ArgumentFor(parameter, arguments) is { } argument ? Constant(_Compilation.GetSemanticModel(argument.SyntaxTree).GetConstantValue(argument, _Cancellation))
+			: parameter.HasExplicitDefaultValue ? Constant(new(parameter.ExplicitDefaultValue))
+			: null;
+
+		string? Constant(Optional<object?> constant) => constant is { HasValue: true, Value: { } value } ? ConstantJson(value, type, setting) : null;
 	}
 
 	/// <summary>Null if only the running program can tell.</summary>
@@ -1013,13 +1178,26 @@ internal sealed class CustomTypeParser
 
 		if (_Type.IsValueType)
 		{
-			// Without a constructor of its own, a new struct is all zeros, whatever its properties are set to in the code.
-			return _HasConstructorCode || list || nullable ? null : setting.Value switch
+			// They can't be parts of a value, and that is reported.
+			if (list || nullable)
 			{
-				"bool" => "false",
-				"enum" => OptionJson(type, 0),
-				_ => "0",
-			};
+				return null;
+			}
+
+			if (_StructConstructor is null)
+			{
+				return Zero();
+			}
+
+			if (_HasConstructorCode)
+			{
+				return Hidden(property, $"the constructor of '{_Type.Name}' has code");
+			}
+
+			if (property.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax(_Cancellation) is ParameterSyntax)
+			{
+				return GivenTo(property, type, setting) ?? Hidden(property, $"the constructor of '{_Type.Name}' doesn't give it a fixed value");
+			}
 		}
 
 		if (_HasConstructorCode
@@ -1040,12 +1218,7 @@ internal sealed class CustomTypeParser
 			return nullable ? "null"
 				: list ? "[]"
 				: isOpaque || !type.IsValueType ? null
-				: setting.Value switch
-				{
-					"bool" => "false",
-					"enum" => OptionJson(type, 0),
-					_ => "0",
-				};
+				: Zero();
 		}
 
 		if (list && initializer is CollectionExpressionSyntax { Elements.Count: 0 })
@@ -1070,16 +1243,21 @@ internal sealed class CustomTypeParser
 			return Milliseconds(initializer, model) is { } milliseconds ? Json(milliseconds) : null;
 		}
 
-		return constant is not { HasValue: true, Value: { } value } ? null
-			: setting.Value == "enum" ? OptionJson(type, Convert.ToInt64(value, CultureInfo.InvariantCulture))
-			: value switch
-			{
-				bool flag => flag ? "true" : "false",
-				string text => JsonText(text),
-				char => null,
-				_ => Json(Convert.ToDouble(value, CultureInfo.InvariantCulture)),
-			};
+		return constant is { HasValue: true, Value: { } value } ? ConstantJson(value, type, setting)
+			: _Type.IsValueType ? Hidden(property, "it isn't a fixed value")
+			: null;
+
+		string? Zero() => ZeroJson(setting, type);
 	}
+
+	private static string? ConstantJson(object value, ITypeSymbol type, SettingModel setting) =>
+		setting.Value == "enum" ? OptionJson(type, Convert.ToInt64(value, CultureInfo.InvariantCulture)) : value switch
+		{
+			bool flag => flag ? "true" : "false",
+			string text => JsonText(text),
+			char => null,
+			_ => Json(Convert.ToDouble(value, CultureInfo.InvariantCulture)),
+		};
 
 	private double? Milliseconds(ExpressionSyntax expression, SemanticModel model)
 	{

@@ -13,14 +13,15 @@
 }
 @{
 	var stored = CustomValueJson.ToElement(Values);
-	var advanced = schema.Properties.OrEmpty().Where(IsAdvanced).ToImmutableArray();
+	var advanced = schema.Properties.OrEmpty().Where(static setting => IsAdvanced(setting) && !setting.ShownWithoutRule).ToImmutableArray();
 	// An enum is a list of names already.
 	var offered = schema.Entries.IsDefaultOrEmpty ? [] : CustomOffer.SettingsOf(schema);
 	var chosen = offered.IsEmpty ? null : CustomOffer.Find(schema, Values);
 	var hidesOffered = !_IsOwn && (chosen is not null || !offered.IsEmpty && !offered.Any(Values.ContainsKey));
 }
 <div class="custom-form" data-type="@Type" data-about="@About(schema)">
-	@if (schema.Properties.OrEmpty().IsEmpty)
+	@* What an output shows without a rule is below its rules. *@
+	@if (schema.Properties.OrEmpty().All(static setting => setting.ShownWithoutRule))
 	{
 		<p class="d custom-none">Nothing to set.</p>
 	}
@@ -29,7 +30,7 @@
 		<ChoiceGrid Id="@($"{CustomText.FieldId(Path)}-grid")" Work="Work" Of="schema" Place="@CustomPreview.OfType" Grid="grid" Settings="schema.Properties.OrEmpty()" Preview="@schema.Preview" Previews="schema.Previews" Values="Values" Path="@ValuesPath" Name="@CustomText.Name(schema)"
 		            ReadOnly="ReadOnly" LeavesOutUsual="true" OnChange="edit => OnChange((JsonObject)edit.Value!, edit with { Value = null })"/>
 	}
-	@foreach (var setting in schema.Properties.OrEmpty().Where(static setting => !IsAdvanced(setting)))
+	@foreach (var setting in schema.Properties.OrEmpty().Where(static setting => !IsAdvanced(setting) && !setting.ShownWithoutRule))
 	{
 		@if (offered is [var first, ..] && setting.Name == first)
 		{

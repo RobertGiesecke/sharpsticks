@@ -17,9 +17,9 @@ public sealed class PictureLightPageTests
 		Devices = gear.Devices!.SetItem("left", DevicePictures.With(gear.Devices!["left"], [new() { Id = "p1", File = new string('a', 64) + ".webp", Name = "Front", Width = 800, Height = 600, Zones = zones }])),
 	} : throw new InvalidOperationException();
 
-	private static async Task<(EditorPage Page, LiveRun Run)> OpenAsync(ProfileDocument profile, bool isRunning = false)
+	private static async Task<(EditorPage Page, LiveRun Run)> OpenAsync(ProfileDocument profile, bool isRunning = false, string? kinds = null)
 	{
-		var host = new EditorHost(ValueOutputPageTests.Kinds, profile) { IsRunning = isRunning }.With(EditorProfiles.Connected);
+		var host = new EditorHost(kinds ?? ValueOutputPageTests.Kinds, profile) { IsRunning = isRunning }.With(EditorProfiles.Connected);
 		var run = new LiveRun(host);
 		var page = await EditorPage.OpenAsync(host);
 		await page.ClickAsync("#tab-inputs");
@@ -84,6 +84,30 @@ public sealed class PictureLightPageTests
 		run.Enter("main");
 		await page.UntilAsync(() => !page.Has(".pz-ring"));
 		Assert.Equal("Stick light 3 | Left trigger + 1 more", Label(page, "z1"));
+	}
+
+	[Fact]
+	public async Task WhileNoRuleHolds_TheLabelSaysOtherwise_IfItShowsSomethingThen()
+	{
+		const string usual = "\"default\": 1, \"min\": 1, \"max\": 5 }] },\n";
+		var kinds = ValueOutputPageTests.Kinds.ReplaceLineEndings("\n");
+		Assert.Contains(usual, kinds, StringComparison.Ordinal);
+		kinds = kinds.Replace(usual, """
+			"default": 1, "min": 1, "max": 5 },
+			{ "name": "rest", "value": "parts", "required": false, "shownWithoutRule": true, "default": { "red": "half", "green": "off" }, "preview": "color", "parts": [
+			  { "name": "red", "value": "enum", "required": false, "default": "off", "options": ["off", "half", "full"] },
+			  { "name": "green", "value": "enum", "required": false, "default": "off", "options": ["off", "half", "full"] }] }] },
+
+			""", StringComparison.Ordinal);
+		var (page, run) = await OpenAsync(Profile(Zone("z1", 0.2, Three)), isRunning: true, kinds);
+		await using var _1 = page;
+		await page.UntilAsync(() => run.Asked.Count > 0 && run.Asked[^1].Controls);
+
+		run.Enter("gimbals");
+		await page.UntilAsync(() => Label(page, "z1") == "Stick light 3 | mode Gimbals");
+		run.Press("left", 1, false);
+		run.Enter("main");
+		await page.UntilAsync(() => Label(page, "z1") == "Stick light 3 | Otherwise");
 	}
 
 	[Fact]

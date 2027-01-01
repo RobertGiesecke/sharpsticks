@@ -20,12 +20,14 @@ public static partial class ProfileValidator
 				var output = _ValueOutputs[index];
 				var path = $"valueOutputs[{index}]";
 				CheckCustom(output, CustomCategories.ValueOutput, path);
-				if (!seen.TryAdd(CustomOutputUses.KeyOf(output), index))
+				var schema = customTypes.Find(output, CustomCategories.ValueOutput)?.Schema;
+				var key = CustomOutputUses.KeyOf(output, schema);
+				if (!seen.TryAdd(key, index))
 				{
-					ReportSameOutput(seen[CustomOutputUses.KeyOf(output)], index);
+					ReportSameOutput(seen[key], index);
 				}
 
-				CheckRules(output, customTypes.Find(output, CustomCategories.ValueOutput)?.Schema, path);
+				CheckRules(output, schema, path);
 			}
 		}
 

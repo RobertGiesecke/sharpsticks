@@ -1,6 +1,6 @@
 @* Says at a rule of an output that it is the one that counts now. *@
 @inherits LiveRulePart
-<span class="live-dot @(Now == Index ? "lit" : null)" data-counts="@(Now == Index ? "true" : null)" title="@(Now == Index ? "This rule counts now." : null)"></span>
+<span class="live-dot @(Now == Index ? "lit" : null)" data-counts="@(Now == Index ? "true" : null)" title="@(Now != Index ? null : Index < 0 ? "No rule counts now." : "This rule counts now.")"></span>
 
 @code {
 	[Parameter, EditorRequired] public int Index { get; set; }

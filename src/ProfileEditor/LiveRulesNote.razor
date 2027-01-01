@@ -2,11 +2,14 @@
 @inherits LivePart
 @if (!_IsRunning)
 {
-	<p class="d small note" id="rules-off">The profile isn’t running, so the device decides.</p>
+	<p class="d small note" id="rules-off">The profile isn’t running, @(KeepsLast ? "so nothing is sent." : "so the device decides.")</p>
 }
 
 @code {
 	private bool _IsRunning;
+
+	/// <summary>The device doesn't decide by itself, see <see cref="ShownWithoutRuleAttribute"/>.</summary>
+	[Parameter] public bool KeepsLast { get; set; }
 
 	protected override string Key => LiveValues.ModeKey;
 
