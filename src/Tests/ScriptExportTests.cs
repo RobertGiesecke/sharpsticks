@@ -37,6 +37,7 @@ public sealed class ScriptExportTests
 			{
 				Name = "Test",
 				Routes = [new AxisBinding(0, Axis.X).RouteTo(new OutputAxisBinding(1, Axis.X), modifier: isCustom ? new Mine() : null)],
+				PauseUnless = isCustom ? ProcessEvents.For("Game.exe").Focused : null, WhilePaused = [new() { Output = new(1, Axis.X), Position = BlockedAxisOutput.Keep }],
 			};
 
 			CALL
@@ -191,6 +192,9 @@ public sealed class ScriptExportTests
 		Assert.Equal("Test", document.Name);
 		Assert.Single(document.Routes!.Value);
 		Assert.Equal(isCustom, messages.ToString().Contains("Mine", StringComparison.Ordinal));
+		Assert.Equal(BlockedAxisBehavior.Keep, document.Outputs!.Single().Value.WhilePaused!["x"].Output);
+		// Which programs pause a profile is set in the app, and somebody who has that in a script has to be told.
+		Assert.Equal(isCustom, document.Origin?.Notes?.Any(static note => note.Code == "options.pause") == true);
 	}
 
 	[Theory]

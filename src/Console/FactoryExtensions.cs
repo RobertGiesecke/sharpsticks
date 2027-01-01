@@ -150,6 +150,10 @@ public static class FactoryExtensions
 			Outputs = o.Outputs,
 			PossibleCircles = o.PossibleCircles,
 			ReadBack = o.ReadBack,
+			PauseWhen = o.PauseWhen,
+			PauseUnless = o.PauseUnless,
+			PauseDelay = o.PauseDelay,
+			WhilePaused = o.WhilePaused,
 			MainLayer = o.MainLayer ?? Layer.Main,
 		};
 

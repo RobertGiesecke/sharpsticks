@@ -20,17 +20,19 @@ public static partial class ProfileExporter
 			? null
 			: [..replaces.OrEmpty().SelectMany(reference => Find(reference, unit.Layer)).Select(static found => found.Id).Distinct()];
 
+		/// <summary>Null for the middle. A position beyond the two ends can't be asked for, so nothing is lost.</summary>
+		private static (BlockedAxisBehavior? Behavior, double? Value) ToPosition(BlockedAxisOutput position) => position switch
+		{
+			{ IsKept: true } => (BlockedAxisBehavior.Keep, null),
+			{ Position: 0 } => (null, null),
+			{ Position: -1 } => (BlockedAxisBehavior.Min, null),
+			{ Position: 1 } => (BlockedAxisBehavior.Max, null),
+			{ Position: var at } => (BlockedAxisBehavior.Value, at),
+		};
+
 		private IEnumerable<BlockDto> ToBlocks(LayerBlock block, string layer)
 		{
-			// A position beyond these two can't be asked for, so nothing is lost.
-			var (output, value) = block.AxisOutput switch
-			{
-				{ IsKept: true } => (BlockedAxisBehavior.Keep, null),
-				{ Position: 0 } => (null, null),
-				{ Position: -1 } => (BlockedAxisBehavior.Min, null),
-				{ Position: 1 } => (BlockedAxisBehavior.Max, null),
-				{ Position: var position } => ((BlockedAxisBehavior?)BlockedAxisBehavior.Value, (double?)position),
-			};
+			var (output, value) = ToPosition(block.AxisOutput);
 			var dto = new BlockDto { Output = output, Value = value };
 			return block switch
 			{

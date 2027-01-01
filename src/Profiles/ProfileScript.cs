@@ -109,6 +109,7 @@ public static partial class ProfileScript
 			var valueOutputs = Lines(_Document.ValueOutputs.OrEmpty().Select(output => Try(() => [ValueOutput(output)], $"the output “{output.Name ?? output.Id}”")));
 			var layers = string.Concat(_Document.Layers.OrEmpty().Where(static layer => !ProfileIds.IsMain(layer.Id)).Select(Layer));
 			var readBack = Lines(_Document.ReadBack.OrEmpty().Select((entry, index) => Try(() => [ReadBack(entry)], $"entry {index + 1} of what is read again on purpose")));
+			var paused = Lines((_Document.Outputs ?? ImmutableSortedDictionary<string, OutputDto>.Empty).SelectMany(output => (output.Value.WhilePaused ?? ImmutableSortedDictionary<string, PausedAxisDto>.Empty).Select(axis => Try(() => [WhilePaused(output.Key, axis.Key, axis.Value)], $"where “{axis.Key}” stays while the profile is paused"))));
 			var main = _Document.Layers.OrEmpty().FirstOrDefault(static layer => ProfileIds.IsMain(layer.Id)) is { } mainLayer ? MainLayer(mainLayer) : null;
 			foreach (var (id, _) in _Document.Curves ?? ImmutableSortedDictionary<string, ModifierDto>.Empty)
 			{
@@ -137,6 +138,11 @@ public static partial class ProfileScript
 			if (readBack.Length > 0)
 			{
 				script.Append("\t// Sent and also read again on purpose.\n\tReadBack =\n\t[\n").Append(readBack).Append("\t],\n");
+			}
+
+			if (paused.Length > 0)
+			{
+				script.Append("\t// Where these axes stay while the script is paused. To let it pause by itself: PauseUnless = ProcessEvents.For(\"Game.exe\").Focused\n\tWhilePaused =\n\t[\n").Append(paused).Append("\t],\n");
 			}
 
 			script.Append("});\n");
@@ -342,16 +348,22 @@ public static partial class ProfileScript
 			[Setting("OnDeactivated", ActionList(layer.OnDeactivated))],
 		];
 
+		private string WhilePaused(string output, string name, PausedAxisDto paused) => !ControlNames.TryParseAxis(name, out var axis) ? throw new FormatException($"There is no axis “{name}”.")
+			: $"new() {{ Output = {Target(new AxisTargetDto { Output = output, Axis = axis })}, Position = {Position(paused.Output, paused.Value) ?? "BlockedAxisOutput.Center"} }}";
+
+		/// <returns>Null for the middle.</returns>
+		private static string? Position(BlockedAxisBehavior? output, double? value) => output switch
+		{
+			BlockedAxisBehavior.Keep => "BlockedAxisOutput.Keep",
+			BlockedAxisBehavior.Min => "BlockedAxisOutput.Min",
+			BlockedAxisBehavior.Max => "BlockedAxisOutput.Max",
+			BlockedAxisBehavior.Value => $"BlockedAxisOutput.At({ScriptNames.Number(value ?? 0)})",
+			_ => null,
+		};
+
 		private IEnumerable<string> Block(BlockDto block)
 		{
-			var output = block.Output switch
-			{
-				BlockedAxisBehavior.Keep => ", BlockedAxisOutput.Keep",
-				BlockedAxisBehavior.Min => ", BlockedAxisOutput.Min",
-				BlockedAxisBehavior.Max => ", BlockedAxisOutput.Max",
-				BlockedAxisBehavior.Value => $", BlockedAxisOutput.At({ScriptNames.Number(block.Value ?? 0)})",
-				_ => null,
-			};
+			var output = Position(block.Output, block.Value) is { } position ? ", " + position : null;
 			return block switch
 			{
 				{ Route: { } route } => References(route).Select(reference => $"LayerBlock.Of({reference}{output})"),

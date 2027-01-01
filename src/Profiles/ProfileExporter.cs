@@ -17,6 +17,9 @@ public sealed record ProfileExportSource
 	/// <summary>What the setup sends and also reads again on purpose.</summary>
 	public ImmutableArray<ReadBackControl> ReadBack { get; init; } = [];
 
+	/// <summary>Where axes stay while the setup is paused.</summary>
+	public ImmutableArray<PausedAxisOutput> WhilePaused { get; init; } = [];
+
 	/// <summary>Only its actions count.</summary>
 	public Layer? MainLayer { get; init; }
 
@@ -141,6 +144,11 @@ public static partial class ProfileExporter
 			];
 			ImmutableArray<ReadBackDto> readBack = [..source.ReadBack.OrEmpty().Select(ToReadBack)];
 			ImmutableArray<ValueOutputDto> valueOutputs = [..source.Outputs.OrEmpty().Select(ToValueOutput).OfType<ValueOutputDto>()];
+
+			foreach (var paused in source.WhilePaused.OrEmpty())
+			{
+				_WhilePaused[Target(paused.Output)] = paused.Position;
+			}
 
 			// Last, because everything above adds to them.
 			return new()
@@ -784,6 +792,16 @@ public static partial class ProfileExporter
 
 		private static string OutputId(uint deviceId, DeclaredDeviceNames? names) => Alias(names?.Name ?? $"Output{deviceId}", "output");
 
+		/// <summary>Where axes stay while the setup is paused.</summary>
+		private readonly Dictionary<AxisTargetDto, BlockedAxisOutput> _WhilePaused = [];
+
+		private ImmutableSortedDictionary<string, PausedAxisDto>? WhilePausedOf(string output) =>
+			_WhilePaused.Where(paused => paused.Key.Output == output).ToImmutableSortedDictionary(static paused => AxisKey(paused.Key.Axis), static paused =>
+			{
+				var (behavior, value) = ToPosition(paused.Value);
+				return new PausedAxisDto { Output = behavior ?? BlockedAxisBehavior.Center, Value = value };
+			}) is { IsEmpty: false } all ? all : null;
+
 		private OutputDto ToOutput(uint deviceId, DeclaredDeviceNames? names)
 		{
 			// Declared and connected devices can have more than the routes use, never less.
@@ -814,6 +832,7 @@ public static partial class ProfileExporter
 				ButtonNames = names is { Buttons.Length: > 0 }
 					? names.Buttons.ToImmutableSortedDictionary(static b => Text(b.Button), static b => b.Name)
 					: null,
+				WhilePaused = WhilePausedOf(_Outputs[deviceId].Id),
 			};
 		}
 

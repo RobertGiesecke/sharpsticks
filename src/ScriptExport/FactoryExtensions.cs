@@ -33,6 +33,7 @@ public static class FactoryExtensions
 			Layers = options.Layers,
 			Outputs = options.Outputs,
 			ReadBack = options.ReadBack,
+			WhilePaused = options.WhilePaused,
 			MainLayer = options.MainLayer,
 			CustomTypes = options.CustomTypes as CustomKinds,
 			Script = ExportCommand.ScriptName,
@@ -40,6 +41,8 @@ public static class FactoryExtensions
 			ExportedAt = DateTimeOffset.UtcNow,
 			Notes =
 			[
+				..options.PauseWhen is null && options.PauseUnless is null ? [] : (OriginNoteDto[])
+					[ExportCommand.NotExported("pause", "when the script pauses. In the app, the programs in the \"Profile\" tab decide that")],
 				..options.RunEventFactory is null ? [] : (OriginNoteDto[])
 					[ExportCommand.NotExported("runEventFactory", "RunEventFactory, for example an overlay")],
 				..options.InputSynthesizer is null ? [] : (OriginNoteDto[])

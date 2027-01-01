@@ -60,6 +60,18 @@ public static class ConsoleExtensions<TInputDevice, TOutputDevice>
 		/// <inheritdoc cref="RuntimeBuilder.BuildOptions{TInputDevice,TOutputDevice}.ReadBack"/>
 		public ImmutableArray<ReadBackControl> ReadBack { get; init; } = [];
 
+		/// <inheritdoc cref="RuntimeBuilder.BuildOptions{TInputDevice,TOutputDevice}.PauseWhen"/>
+		public IConditionSource? PauseWhen { get; init; }
+
+		/// <inheritdoc cref="RuntimeBuilder.BuildOptions{TInputDevice,TOutputDevice}.PauseUnless"/>
+		public IConditionSource? PauseUnless { get; init; }
+
+		/// <inheritdoc cref="RuntimeBuilder.BuildOptions{TInputDevice,TOutputDevice}.PauseDelay"/>
+		public TimeSpan? PauseDelay { get; init; }
+
+		/// <inheritdoc cref="RuntimeBuilder.BuildOptions{TInputDevice,TOutputDevice}.WhilePaused"/>
+		public ImmutableArray<PausedAxisOutput> WhilePaused { get; init; } = [];
+
 		/// <summary>Only for its actions, such as those that run at the start. Its name stays the one of <see cref="Layer.Main"/>.</summary>
 		public Layer? MainLayer { get; init; }
 
