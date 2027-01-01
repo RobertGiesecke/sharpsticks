@@ -49,7 +49,7 @@ public sealed record CustomOffer(CustomSchema Schema, string? Name, string? Grou
 
 	private static IEnumerable<CustomOffer> Named(CustomSchema schema, ProfileDocument document) => OfferedEntries.DeviceOf(schema) is not { } setting
 		? Named(schema)
-		: OfferedEntries.DevicesFor(document, setting).SelectMany(device => On(schema, device, document.Devices![device].Name ?? device));
+		: OfferedEntries.DevicesFor(document.Devices, setting).SelectMany(device => On(schema, device, document.Devices![device].Name ?? device));
 
 	/// <summary>What a type offers, each for this device. Its name is the heading.</summary>
 	public static IEnumerable<CustomOffer> On(CustomSchema schema, string device, string name)
@@ -82,7 +82,7 @@ public sealed record CustomOffer(CustomSchema Schema, string? Name, string? Grou
 		var values = Values.DeepClone().AsObject();
 		foreach (var setting in Schema.Properties.OrEmpty().Where(setting => setting is { Value: CustomValueKinds.InputDevice, Required: true, List: false } && !values.ContainsKey(setting.Name)))
 		{
-			if (OfferedEntries.DevicesFor(document, setting).Take(2).ToArray() is [var only])
+			if (OfferedEntries.DevicesFor(document.Devices, setting).Take(2).ToArray() is [var only])
 			{
 				values[setting.Name] = only;
 			}

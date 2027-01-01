@@ -21,15 +21,19 @@ public static class OfferedEntries
 	public static CustomSettingSchema? DeviceOf(CustomSchema schema) =>
 		schema.Properties.OrEmpty().FirstOrDefault(static setting => setting is { Value: CustomValueKinds.InputDevice, Vendor: not null, Required: true, List: false });
 
-	/// <summary>The devices of the profile that will do for a setting, by alias.</summary>
-	public static IEnumerable<string> DevicesFor(ProfileDocument document, CustomSettingSchema setting) => (document.Devices ?? ImmutableSortedDictionary<string, DeviceDto>.Empty)
+	/// <summary>The devices that will do for a setting, by alias.</summary>
+	/// <param name="devices">As they are in effect, see <see cref="LoadedProfile.Devices"/>: the document of a profile can have only what differs from its library.</param>
+	/// <param name="setting">The setting.</param>
+	public static IEnumerable<string> DevicesFor(ImmutableSortedDictionary<string, DeviceDto>? devices, CustomSettingSchema setting) => (devices ?? ImmutableSortedDictionary<string, DeviceDto>.Empty)
 		.Where(device => !device.Value.Ignored && (setting.Vendor is not { } vendor || IsFrom(device.Value, vendor))).Select(static device => device.Key);
 
 	private static bool IsFrom(DeviceDto device, int vendor) => device.Identities?.Values
 		.Any(identity => identity.ProductGuid is { } product && ProductGuidEncoder.TryDecode(product, out var maker, out _) && maker == vendor) == true;
 
 	/// <summary>What the type has whose value can be read: once, or once for each device that will do.</summary>
-	public static ImmutableArray<OfferedList> Lists(CustomSchema schema, ProfileDocument document)
+	/// <param name="schema">The type.</param>
+	/// <param name="devices">See <see cref="DevicesFor"/>.</param>
+	public static ImmutableArray<OfferedList> Lists(CustomSchema schema, ImmutableSortedDictionary<string, DeviceDto>? devices)
 	{
 		if (schema.Category != CustomCategories.Source)
 		{
@@ -38,7 +42,7 @@ public static class OfferedEntries
 
 		var entries = Of(schema);
 		ImmutableArray<OfferedList> lists = DeviceOf(schema) is not { } setting ? [new(schema, null, entries)]
-			: [..DevicesFor(document, setting).Select(device => new OfferedList(schema, device, [..entries.Select(entry => On(entry, setting, device))]))];
+			: [..DevicesFor(devices, setting).Select(device => new OfferedList(schema, device, [..entries.Select(entry => On(entry, setting, device))]))];
 		return lists.RemoveAll(list => !list.Entries.Any(entry => IsReadable(schema, entry)));
 	}
 

@@ -128,7 +128,7 @@ public static partial class ProfileCompiler
 			from kind in kinds
 			where OfferedEntries.HasAny(kind) && OfferedEntries.IsOf(kind.Schema, package)
 			let schema = CustomEntries.Describe(kind, kind.Schema, static _ => { })
-			from list in OfferedEntries.Lists(schema, profile.Document)
+			from list in OfferedEntries.Lists(schema, profile.Devices)
 			select new OfferedType(schema.Type, package, [..list.Entries.Select(entry => Create(schema, entry))], list.Device),
 		];
 

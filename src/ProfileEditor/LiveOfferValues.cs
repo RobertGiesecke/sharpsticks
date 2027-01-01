@@ -37,6 +37,9 @@ internal sealed class LiveOfferValues
 
 	private (string? Text, bool IsFault) _WhyNone;
 
+	/// <summary>The packages that the app has answered for.</summary>
+	private ImmutableArray<string> _Answered = [];
+
 	/// <summary>An entry that is on or off has changed. Gets its <see cref="ReportedValue.Key"/>. Not raised for the first values, and not for something that is several others at once.</summary>
 	public event Action<string>? Changed;
 
@@ -54,6 +57,10 @@ internal sealed class LiveOfferValues
 
 		return default;
 	}
+
+	/// <summary>The app has said what it will send, and this isn't among it. Nobody would see that from its empty value.</summary>
+	public bool IsLeftOut(ReportedValue value) => _Answered.Contains(value.Offer.Schema.Package!, ProfileIds.Comparer)
+		&& !_Types.Any(type => type.Type == value.Offer.Schema.Type && ProfileIds.Comparer.Equals(type.Package, value.Offer.Schema.Package) && ProfileIds.Comparer.Equals(type.Device, value.Offer.Device));
 
 	/// <summary>The profile that runs hasn't got the extension yet.</summary>
 	public bool IsMissing(string package) => _Missing.Contains(package, ProfileIds.Comparer);
@@ -74,7 +81,14 @@ internal sealed class LiveOfferValues
 			changed(ListKey);
 		}
 
-		if (layout.SequenceEqual(_Layout))
+		var isSame = layout.SequenceEqual(_Layout);
+		if (!isSame || !asked.SequenceEqual(_Answered))
+		{
+			_Answered = asked;
+			changed(ListKey);
+		}
+
+		if (isSame)
 		{
 			return;
 		}

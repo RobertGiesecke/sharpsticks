@@ -180,6 +180,26 @@ public sealed class OfferedReaderTests : IDisposable
 		Assert.Equal(reader.Layout, LiveLayout.Parse(1, _Writer.Written[LiveMessage.HeaderSize..].ToArray())!.Offers);
 	}
 
+	/// <summary>The profile then only has the alias, and the maker of the device is in the library.</summary>
+	[Fact]
+	public void WhatADeviceSays_IsAlsoThere_WithADeviceFile()
+	{
+		var kind = CustomTypes.All.Find("test.offeredOfDevice")!;
+		var whole = ProfileJson.Parse(ProfileTestData.Json());
+		var stick = whole.Devices!["stick"];
+		var library = new DeviceFileDocument
+		{
+			FormatVersion = ProfileDocument.CurrentFormatVersion, FileKind = DeviceFileDocument.DevicesFileKind,
+			Devices = whole.Devices.SetItem("stick", stick with { Identities = stick.Identities!.ToImmutableSortedDictionary(static identity => identity.Key, static identity => identity.Value with { ProductGuid = ProductGuidEncoder.Encode(1, 5) }) }),
+		};
+		var profile = LoadedProfile.FromDocument(whole with { DeviceFile = "desk.devices.json", Devices = whole.Devices.SetItem("stick", new()) }, _ => library);
+
+		var types = ProfileCompiler.CompileOffers(profile, new Dictionary<string, int> { ["stick"] = 0 }, CustomKinds.Create([kind with { Schema = kind.Schema with { Package = "Maker" } }]), ["Maker"]);
+
+		Assert.Equal("stick", Assert.Single(types).Device);
+		Assert.All(types[0].Sources, static source => Assert.Null(source.WhyNot));
+	}
+
 	[Fact]
 	public void WithoutTheGame_AllSayWhatTheConnectionSays()
 	{

@@ -213,7 +213,7 @@ public static class ReportedThings
 	[
 		..from schema in kinds.Select(static kind => kind.Schema)
 		where schema.Package is not null
-		from list in OfferedEntries.Lists(schema, document)
+		from list in OfferedEntries.Lists(schema, document.Devices)
 		group list by ProfileIds.Normalize(schema.Package!) into package
 		let lists = package.OrderBy(static list => list.Schema.Type, StringComparer.Ordinal).ToImmutableArray()
 		let listed = new Listed(lists[0].Schema.Package!, NameOf(kinds, lists[0].Schema.Package!), ThingsOf(lists, document))

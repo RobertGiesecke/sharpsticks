@@ -503,7 +503,7 @@ internal sealed class SimulatedTelemetry(IProfileStore store) : IProfileTelemetr
 		}
 
 		private IEnumerable<OfferedList> OfferedBy(string package) =>
-			_Kinds.Select(static kind => kind.Schema).Where(schema => OfferedEntries.IsOf(schema, package)).SelectMany(schema => OfferedEntries.Lists(schema, _Document));
+			_Kinds.Select(static kind => kind.Schema).Where(schema => OfferedEntries.IsOf(schema, package)).SelectMany(schema => OfferedEntries.Lists(schema, _Document.Devices));
 
 		/// <summary>
 		/// Each thing goes through its values, numbers go up and down, and the last group has no data. A connection that says something has none at all.

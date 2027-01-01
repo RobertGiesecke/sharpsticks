@@ -107,7 +107,7 @@ public sealed class ReportedPageTests
 		{ "type": "maker.light", "category": "valueOutput", "package": "Maker.Sticks", "label": "Maker light", "properties": [], "shown": { "name": "value", "value": "bool", "required": true } }
 		""";
 
-	private static async Task<(EditorPage Page, LiveRun Run)> OpenMakerAsync(string computed = "")
+	private static async Task<(EditorPage Page, LiveRun Run)> OpenMakerAsync(string computed = "", bool isWatch = true)
 	{
 		var profile = Change("Maker", $$"""
 			"layers": [{ "id": "main" }], "computed": { {{computed}} }, "routes": [ {{AxisRoute("plain", "left", "x", "x")}} ]
@@ -115,8 +115,8 @@ public sealed class ReportedPageTests
 		var pedals = profile.Devices!["pedals"];
 		var identity = pedals.Identities!["windows"] with { ProductGuid = InputAbstractions.ProductGuidEncoder.Encode(1, 7) };
 		profile = profile with { Devices = profile.Devices.SetItem("pedals", pedals with { Identities = pedals.Identities.SetItem("windows", identity) }) };
-		var host = new EditorHost(MakerKinds, profile).With(Connected);
-		var run = new LiveRun(host) { IsWatch = true, Offers = [("maker.state", "Maker.Sticks", [Off, On]), ("maker.state", "Maker.Sticks", [None, None])], OfferedDevices = ["left", "pedals"] };
+		var host = new EditorHost(MakerKinds, profile) { IsRunning = !isWatch }.With(Connected);
+		var run = new LiveRun(host) { IsWatch = isWatch, Offers = [("maker.state", "Maker.Sticks", [Off, On]), ("maker.state", "Maker.Sticks", [None, None])], OfferedDevices = ["left", "pedals"] };
 		return (await EditorPage.OpenAsync(host), run);
 	}
 
@@ -144,6 +144,23 @@ public sealed class ReportedPageTests
 		await page.ClickAsync("#reported-add");
 		await page.UntilAsync(() => page.Text(".reported-one").Contains("In this profile as", StringComparison.Ordinal));
 		await page.UntilAsync(() => page.Host.Edited("maker").Computed!.Values.Any(static source => source.Settings["device"]!.ToString() == "left" && source.Settings["function"]!.ToString() == "zoom"));
+	}
+
+	/// <summary>Without that, it looks as if the device had nothing to say.</summary>
+	[Theory]
+	[InlineData(true, "The app sends no values for these.")]
+	[InlineData(false, "No values from the running profile.")]
+	public async Task ADeviceWithoutAList_SaysSoInItsHeading(bool isWatch, string says)
+	{
+		var (page, run) = await OpenMakerAsync(isWatch: isWatch);
+		await using var closes = page;
+		run.Offers = [run.Offers[0]];
+		await page.ClickAsync("#tab-inputs");
+		await page.ClickAsync("[data-device='Maker']");
+
+		await page.UntilAsync(() => page.All(".ctl-head").ElementAt(1).Text.Contains(says, StringComparison.Ordinal));
+		Assert.DoesNotContain("No values", page.All(".ctl-head").First().Text, StringComparison.Ordinal);
+		Assert.DoesNotContain("no values", page.All(".ctl-head").First().Text, StringComparison.Ordinal);
 	}
 
 	[Fact]

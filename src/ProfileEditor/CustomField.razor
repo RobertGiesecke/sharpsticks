@@ -461,7 +461,7 @@
 	{
 		CustomValueKinds.Enum => [..Setting.Options.OrEmpty().Select(static option => (option, CustomText.Words(option)))],
 		CustomValueKinds.MouseButton => [..Enum.GetValues<NamedMouseButton>().Select(static button => (Name(button), CustomText.Words(Name(button))))],
-		CustomValueKinds.InputDevice => [..OfferedEntries.DevicesFor(Work.Document, Setting).Concat(Work.Document.Devices?.Keys.Where(device => ProfileIds.Comparer.Equals(device, Plain)) ?? [])
+		CustomValueKinds.InputDevice => [..OfferedEntries.DevicesFor(Work.Document.Devices, Setting).Concat(Work.Document.Devices?.Keys.Where(device => ProfileIds.Comparer.Equals(device, Plain)) ?? [])
 			.Distinct(ProfileIds.Comparer).Select(device => (device, Work.Document.Devices![device].Name ?? device))],
 		CustomValueKinds.OutputDevice => [..(Work.Document.Outputs ?? ImmutableSortedDictionary<string, OutputDto>.Empty).Select(static output => (output.Key, output.Value.Name ?? output.Key))],
 		_ => [..Work.Layers.Select(static layer => (layer.Id, ModeTree.Name(layer)))],

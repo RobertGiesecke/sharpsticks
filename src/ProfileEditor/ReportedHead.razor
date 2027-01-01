@@ -1,4 +1,4 @@
-@* The heading of a group in the list of what an extension reports. While only this group has no values, it says why. *@
+@* The heading of a group in the list of what an extension reports. While only this group has no values, or the app sends none for it, it says so. *@
 @inherits LivePart
 <div class="ctl-head d small" role="presentation"><span>@Name</span>@if (_Why is not null)
 	{
@@ -19,7 +19,10 @@
 	protected override bool Update()
 	{
 		var before = _Why;
-		_Why = Values?.Offers is { WhyNone: null } offers ? WhyNone(offers) : null;
+		_Why = Values?.Offers is not { } offers ? null
+			// Of a whole extension that is missing in the running profile, the note above the list says it.
+			: !Things.IsEmpty && Things.All(thing => thing.Values.All(offers.IsLeftOut)) ? Values is { IsRunning: true, IsWatch: false } ? offers.IsMissing(Things[0].Package) ? null : "No values from the running profile." : "The app sends no values for these."
+			: offers.WhyNone is null ? WhyNone(offers) : null;
 		return _Why != before;
 	}
 

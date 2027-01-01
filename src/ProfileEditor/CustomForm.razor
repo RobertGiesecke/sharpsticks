@@ -293,7 +293,7 @@
 	{
 		CustomValueKinds.Boolean => JsonValue.Create(false),
 		CustomValueKinds.Enum => setting.Options is [var option, ..] ? JsonValue.Create(option) : null,
-		CustomValueKinds.InputDevice => JsonValue.Create(OfferedEntries.DevicesFor(Work.Document, setting).FirstOrDefault() ?? string.Empty),
+		CustomValueKinds.InputDevice => JsonValue.Create(OfferedEntries.DevicesFor(Work.Document.Devices, setting).FirstOrDefault() ?? string.Empty),
 		CustomValueKinds.OutputDevice => JsonValue.Create(Work.Document.Outputs?.Keys.FirstOrDefault() ?? string.Empty),
 		CustomValueKinds.Layer => JsonValue.Create(Work.Layers[0].Id),
 		CustomValueKinds.MouseButton => JsonSerializer.SerializeToNode<MouseButton>(NamedMouseButton.Left,ProfileJsonContext.Default.MouseButton),
