@@ -260,7 +260,7 @@ public sealed class LeverPageTests
 		await page.AnswerAsync("Brake lever", "Fire 2");
 		Assert.Equal("", ToFix(page));
 		await StoredAsync(page, static routes => routes[^1] is ZonesRouteDto { Source: DeviceAxisSourceDto { Base: AxisBase.Axis, Mode: null }, Zones: [{ Min: 0.5 }] });
-		await page.ClickAsync("#zone-add");
+		await page.EnterAsync("#zones-count", "2");
 		Assert.Equal(("0", "0.5"), (page.One("#zone-1-from").Value, page.One("#zone-1-to").Value));
 		await page.ClickAsync("#undo");
 

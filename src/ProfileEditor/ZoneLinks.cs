@@ -123,6 +123,10 @@ public static class ZoneLinks
 	private static bool IsOnAxis(ProfileDocument document, ZonesRouteDto route, string stateId) =>
 		Find(document, stateId) is { } state && BuiltInSources.AxisIn(state) is { } axis && Alone(axis) == Alone(route.Source);
 
+	/// <summary>Whether two states have their edges on the same axis, and in the same range of it.</summary>
+	public static bool AreTogether(ProfileDocument document, AxisSourceDto one, AxisSourceDto other, CustomKinds? kinds) =>
+		Alone(one) == Alone(other) && IsSameRange(States.Reading(document, one, kinds), States.Reading(document, other, kinds));
+
 	/// <summary>Only which axis it is, however it is read.</summary>
 	private static AxisSourceDto? Alone(AxisSourceDto? source) => source switch
 	{

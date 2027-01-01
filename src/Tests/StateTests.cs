@@ -73,6 +73,19 @@ public sealed class StateTests : IDisposable
 	}
 
 	[Fact]
+	public void EqualZones_FillTheAxis_OrAPartOfIt()
+	{
+		static string Text(IEnumerable<AxisZoneState> zones) => string.Join(", ", zones.Select(static zone => string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{zone.Min:0.###} to {zone.Max:0.###}")));
+		Assert.Equal("-1 to -0.5, -0.5 to 0, 0 to 0.5, 0.5 to 1", Text(X.InEqualZones(4)));
+		Assert.Equal("0.1 to 0.267, 0.267 to 0.433, 0.433 to 0.6", Text(X.InEqualZones(3, from: 0.1, to: 0.6)));
+		Assert.Equal("0 to 0.5, 0.5 to 1", Text((X with { Mode = AxisMode.Unsigned }).InEqualZones(2)));
+		Assert.Throws<ArgumentOutOfRangeException>(() => X.InEqualZones(0));
+
+		Show([..X.InEqualZones(4, margin: 0)]);
+		At(0.7);
+	}
+
+	[Fact]
 	public void BothEdges_BelongToTheZone()
 	{
 		Show(X.InZone(-1, 0, margin: 0));

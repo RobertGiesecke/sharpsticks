@@ -33,7 +33,14 @@ else if (isOfCode)
 }
 else if (!IsOutputs && _Place.Group == States.Group)
 {
-	<StateDetails @key="line.Origin" Work="Work" Line="line" IsNamedBelow="isNamedBelow" OnShowRoute="OnShowRoute" OnGo="OnGo" OnAdd="OnAdd" OnRemoved="() => { _Place.Origin = null; }"/>
+	@* The bar of an axis goes from one of its states to another, so the pane has to stay. *@
+	<StateDetails @key="@(States.Find(Work.Document, line.Origin) is { Type: BuiltInSources.AxisZone } ? "zones" : line.Origin)" Work="Work" Line="line" IsNamedBelow="isNamedBelow" OnShowRoute="OnShowRoute" OnGo="OnGo" OnAdd="OnAdd" OnSelect="SelectState" OnRemoved="() => { _Place.Origin = null; }">
+		@if (Work.Route is not null)
+		{
+			@ChildContent
+		}
+	</StateDetails>
+	return;
 }
 else if (line.Control is ValueOutputDto valued)
 {
@@ -138,6 +145,13 @@ else
 	private ControlLine? Selected() => _Place.Origin is null ? null
 		: (IsOutputs ? ControlsModel.Outputs(Work) : ReportedThings.WithInputs(Work, Values?.Controls)).FirstOrDefault(group => group.Id == _Place.Group)?.Listed
 			.FirstOrDefault(line => line.Is(_Place.Origin));
+
+	// As a click in the list does. Going there like a link would take the keyboard focus from the bar.
+	private void SelectState(string id)
+	{
+		_Place.Origin = ComputedInputs.Origin(id);
+		Work.SelectRoute(Selected()?.Route?.Id);
+	}
 
 	private void Rename(Endpoint end, string? name)
 	{

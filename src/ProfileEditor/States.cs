@@ -243,6 +243,36 @@ public static class States
 		&& Number(entry.State, Setting.Min) == zone.Min && Number(entry.State, Setting.Max) == zone.Max
 		&& BuiltInSources.AxisIn(entry.State) == zone.Axis);
 
+	/// <summary>All zones with their edges in the same range of the same axis as this one, with itself. Only it alone if it has no axis.</summary>
+	public static ImmutableArray<StateEntry> OnSameAxis(ProfileDocument document, string id, CustomKinds? kinds)
+	{
+		var all = All(document);
+		return Find(document, id) is not { } state ? []
+			: [..all.Where(entry => ProfileIds.Comparer.Equals(entry.Id, id) || BuiltInSources.AxisIn(state) is { } axis && entry.State.Type == BuiltInSources.AxisZone
+				&& BuiltInSources.AxisIn(entry.State) is { } other && ZoneLinks.AreTogether(document, axis, other, kinds))];
+	}
+
+	/// <summary>
+	/// More zones on the axis of this one: they share its widest free part. If nothing is free, the widest zone is divided.
+	/// </summary>
+	public static ProfileDocument AddZones(ProfileDocument document, string id, int count, ZoneStrip strip, CustomKinds? kinds)
+	{
+		var there = OnSameAxis(document, id, kinds);
+		var axis = BuiltInSources.AxisIn(Find(document, id)!)!;
+		var (divided, end, added) = AxisZoneEdits.Share([..there.Select(entry => (Number(entry.State, Setting.Min) ?? strip.Lowest, Number(entry.State, Setting.Max) ?? strip.Highest, entry.State.Inverted == true))], count, strip);
+		if (divided >= 0)
+		{
+			document = ComputedInputs.Change(document, there[divided].Id, state => With(state, Setting.Max, end));
+		}
+
+		foreach (var (min, max) in added)
+		{
+			(document, _) = Add(document, BuiltInSources.AxisZone, isInverted: false, new() { [Setting.Axis] = Node(axis), [Setting.Min] = min, [Setting.Max] = max });
+		}
+
+		return document;
+	}
+
 	/// <summary>A state for the program that the profile is for.</summary>
 	public static (ProfileDocument Document, string Id) AddProgram(ProfileDocument document) => Add(document, BuiltInSources.Program, isInverted: false, new()
 	{

@@ -35,6 +35,7 @@ public sealed partial class KeysPageTests
 		("ValueOutputDetails.razor", "Alt+ArrowUp", "light", ".mod-grip", Step),
 		("ValueOutputDetails.razor", "Alt+ArrowDown", "light", ".mod-grip", Step),
 		("ValueOutputDetails.razor", "Ctrl+d", "light", ".mod-grip", Step),
+		("AxisZonesBar.razor", "Ctrl+a", "zones", "#zones-equal", "Ctrl+A"),
 		("ControlsList.razor", "F2", "inputs", "aside input[data-action^='Rename input']", "(F2)"),
 		("ControlsList.razor", "Alt+1", "inputs", "[data-scope]", "(Alt+1)"),
 		("ControlsList.razor", "Shift+Alt+ArrowLeft", "inputs", "#frame main [draggable=true]", "Shift+Alt+Left"),
@@ -58,7 +59,7 @@ public sealed partial class KeysPageTests
 
 	private static async Task<EditorPage> OpenAsync(string at)
 	{
-		var page = await EditorPage.OpenAsync((at == "light" ? new EditorHost(ValueOutputPageTests.Kinds, ValueOutputPageTests.Gear()) : new EditorHost(Flight)).With(Connected));
+		var page = await EditorPage.OpenAsync((at == "light" ? new EditorHost(ValueOutputPageTests.Kinds, ValueOutputPageTests.Gear()) : new EditorHost(at == "zones" ? AxisZonesPageTests.Route : Flight)).With(Connected));
 		switch (at)
 		{
 			case "light":
@@ -82,6 +83,10 @@ public sealed partial class KeysPageTests
 			case "modifiers":
 				await page.ClickAsync("main [data-route=roll]");
 				await page.ClickAsync("#add-step");
+				break;
+			case "zones":
+				await page.ClickAsync("[data-mode=gimbals]");
+				await page.ClickAsync("main [data-route=zones]");
 				break;
 			case "mode":
 				await page.ClickAsync("[data-mode=landing]");

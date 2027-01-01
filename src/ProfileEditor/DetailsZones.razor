@@ -1,50 +1,42 @@
-@* The zones of an axis and which of them the simulated input is in. Their edges can be dragged. *@
-@using Microsoft.JSInterop
-@inject IJSRuntime Js
+@* The zones of a route: the bar of their axis and the list below it. *@
+@using System.Collections.Immutable
 @{
 	_Axis = Route.SendsNothing() ? ControlsModel.Find(Work, Text.Source(Route.Source)) : null;
+	var strip = ZoneStrip.Of(Source);
+	ImmutableArray<BarZone> zones =
+	[
+		..Route.Zones.Select((zone, index) => new BarZone(zone.Id, (index + 1).ToString(CultureInfo.InvariantCulture), $"Zone {index + 1}, {AxisZoneEdits.Text(zone.Min, zone.Max)}", zone.Min, zone.Max)
+		{
+			DoesNothing = zone is { Target: null, State: null }, HasEnd = zone.IncludeMax ?? true,
+		}),
+	];
+	_Choice.Keep(zones);
 }
 @if (_Axis is not null)
 {
 	<LiveWatch/>
 }
 <div class="zones">
-	<svg id="zone-strip" viewBox="0 0 388 62" role="img" aria-label="Active zones on the axis"
-	     @onpointerdown="OnDown" @onpointermove="OnMove" @onpointerup="OnUp" @onpointercancel="OnUp">
-		<rect x="12" y="22" width="364" height="14" fill="var(--up)"/>
-		<text x="12" y="54" font-size="11" fill="var(--dim)">@DetailsText.Short(ZoneStrip.Of(Source).Left)</text>
-		<text x="194" y="54" font-size="11" text-anchor="middle" fill="var(--dim)">@DetailsText.Short(ZoneStrip.Of(Source).Middle)</text>
-		<text x="376" y="54" font-size="11" text-anchor="end" fill="var(--dim)">@DetailsText.Short(ZoneStrip.Of(Source).Right)</text>
-		<LiveZoneStrip Route="Route" Source="Source" Axis="_Axis" Simulated="Value"/>
-		@if (!ReadOnly)
-		{
-			@foreach (var (key, x, width, zone, isEnd) in Edges())
-			{
-				<rect @key="key" class="zone-edge" x="@F(x)" y="8" width="@F(width)" height="42" fill="transparent"
-				      @onpointerdown="args => OnEdgeDown(args, zone, isEnd)" @onpointerdown:stopPropagation="true"><title>@(isEnd ? "Drag to change where the zone ends. Hold Shift for finer steps." : "Drag to change where the zone starts. Hold Shift for finer steps.")</title></rect>
-			}
-		}
-	</svg>
-	<PickerZones Work="Work" Route="Route" Text="Text" ReadOnly="ReadOnly" Source="Source" Value="Value"/>
+	<AxisZonesBar Id="zone-strip" Label="Zones on the axis" Zones="zones" Strip="strip" Choice="_Choice" ReadOnly="ReadOnly" LiveKey="@(_Axis is { } spot ? LiveControl.KeyOf(spot.Group, spot.Origin) : Route.Id)"
+	              ValueOf="At" OnInput="InputAsync"
+	              OnEdges="edges => SetEdges(edges, true)" OnStep="Work.EndStep" OnChoose="StateHasChanged"/>
+	@if (!ReadOnly)
+	{
+		<AxisZonesTools Prefix="zones" Zones="zones" Strip="strip" Choice="_Choice" Note="@(_Stays is var (document, text) && ReferenceEquals(document, Work.Document) ? text : null)" OnCount="SetCount" OnEqual="edges => SetEdges(edges, false)"/>
+	}
+	<PickerZones Work="Work" Route="Route" Text="Text" ReadOnly="ReadOnly" Source="Source" Value="Value" Chosen="_Choice.Ids"/>
 	<LiveSwitch RouteId="@Route.Id" Preview="LivePreview.For(Work, Route, Values)" ShowsIdle="true"/>
 </div>
 
 @code {
-	// How near to an edge the pointer takes it, in units of the drawing.
-	private const double Reach = 9.0;
-
-	private static readonly bool[] Sides = [false, true];
-
-	private DetailsRect? _Place;
+	private readonly ZoneChoice _Choice = new();
+	private string? _RouteId;
 
 	// Where the lists have the axis, if the running profile can't have the route.
 	private ControlSpot? _Axis;
 
-	// The edge that is dragged. Null while the pointer moves the input.
-	private (string Zone, bool IsEnd)? _Edge;
-
-	// Where the drag has the edge, without limits and rounding, and where the pointer was last.
-	private double _Value, _ClientX;
+	// Why a zone wasn't removed. Only until the profile changes.
+	private (ProfileDocument Document, string Text)? _Stays;
 
 	[CascadingParameter] public LiveValues? Values { get; set; }
 	[Parameter, EditorRequired] public Workspace Work { get; set; } = null!;
@@ -60,94 +52,57 @@
 
 	[Parameter] public EventCallback<double> OnInput { get; set; }
 
-	/// <summary>
-	/// Where the pointer takes an edge, from bottom to top. The parts inside of a zone are above those outside of
-	/// it, so that where two zones touch, each side of the line belongs to its own zone.
-	/// </summary>
-	private IEnumerable<(string Key, double X, double Width, ZoneDto Zone, bool IsEnd)> Edges()
+	protected override void OnParametersSet()
 	{
-		var strip = ZoneStrip.Of(Source);
-		foreach (var isInside in Sides)
+		if (_RouteId != Route.Id)
 		{
-			foreach (var zone in Route.Zones)
-			{
-				var inside = Math.Min(Reach, Math.Abs(strip.X(zone.Max) - strip.X(zone.Min)) / 2.0);
-				foreach (var isEnd in Sides)
-				{
-					var x = strip.X(isEnd ? zone.Max : zone.Min);
-					var width = isInside ? inside : Reach;
-
-					// The end is on the left if the strip is the other way round.
-					var isLeft = isEnd == strip.Left > strip.Right;
-					yield return ($"{zone.Id}/{isEnd}/{isInside}", isLeft == isInside ? x : x - width, width, zone, isEnd);
-				}
-			}
+			_RouteId = Route.Id;
+			_Choice.Clear();
 		}
 	}
 
-	private void OnEdgeDown(PointerEventArgs args, ZoneDto zone, bool isEnd)
+	private (double? At, bool IsLive) At(LiveValues? values, LiveSample? sample) =>
+		LiveZones.Value(values, _Axis, Source) is { } alone ? (alone, true) : (LiveZones.Value(sample, Source, Value), sample is { HasInput: true });
+
+	private async Task InputAsync(double value)
 	{
-		if (args.Button == 0)
+		if (!At(Values, Values?.Of(Route.Id)).IsLive)
 		{
-			// Relative to the edge and not to the pointer, so that touching it changes nothing.
-			_Place = DetailsRect.Capture(Js, "zone-strip", args.PointerId);
-			(_Edge, _Value, _ClientX) = ((zone.Id, isEnd), isEnd ? zone.Max : zone.Min, args.ClientX);
+			await OnInput.InvokeAsync(value);
+		}
+	}
+
+	private void SetEdges(ImmutableArray<ZoneEdges> edges, bool isDrag)
+	{
+		if (!isDrag)
+		{
 			Work.EndStep();
 		}
+
+		PickerZones.Change(Work, Route.Id, zones => [..zones.Select(zone => edges.FirstOrDefault(edge => edge.Id == zone.Id) is { Id: not null } edge ? zone with { Min = edge.Min, Max = edge.Max } : zone)],
+			isDrag ? $"zones.drag:{Route.Id}" : null);
 	}
 
-	private async Task OnDown(PointerEventArgs args)
+	private void SetCount(int count)
 	{
-		if (args.Button == 0)
+		Work.EndStep();
+		if (count > Route.Zones.Length)
 		{
-			_Place = DetailsRect.Capture(Js, "zone-strip", args.PointerId);
-			_Edge = null;
-			await OnMove(args);
-		}
-	}
-
-	private async Task OnMove(PointerEventArgs args)
-	{
-		if (_Place is not { } place)
-		{
+			PickerZones.AddZones(Work, Route, count - Route.Zones.Length, ZoneStrip.Of(Source));
 			return;
 		}
 
-		var strip = ZoneStrip.Of(Source);
-		var scale = 388.0 / Math.Max(place.Width, 1.0);
-		if (_Edge is var (zoneId, isEnd))
+		// Never one that does something. It is the last one that stays, so it is the one in the way.
+		var left = Route.Zones.Length;
+		while (left > count && Route.Zones[left - 1] is { Target: null, State: null })
 		{
-			if (args.ClientX != _ClientX)
-			{
-				_Value += strip.Distance((args.ClientX - _ClientX) * scale) * (args.ShiftKey ? 0.1 : 1.0);
-				_ClientX = args.ClientX;
-				Drag(zoneId, isEnd, Math.Round(_Value, args.ShiftKey ? 3 : 2));
-			}
-		}
-		else if (Values?.Of(Route.Id) is not { HasInput: true } && LiveZones.Value(Values, _Axis, Source) is null)
-		{
-			await OnInput.InvokeAsync(Math.Round(strip.ValueAt((args.ClientX - place.Left) * scale), 2));
-		}
-	}
-
-	// Neither edge can go past the other one, or leave the strip.
-	private void Drag(string zoneId, bool isEnd, double value)
-	{
-		var strip = ZoneStrip.Of(Source);
-		PickerZones.Edit(Work, Route.Id, zoneId, zone => isEnd
-			? zone with { Max = Math.Max(zone.Min, Math.Min(strip.Highest, value)) + 0.0 }
-			: zone with { Min = Math.Min(zone.Max, Math.Max(strip.Lowest, value)) + 0.0 }, "drag");
-	}
-
-	private void OnUp(PointerEventArgs args)
-	{
-		if (_Place is not null && _Edge is not null)
-		{
-			Work.EndStep();
+			left--;
 		}
 
-		(_Place, _Edge) = (null, null);
+		PickerZones.Change(Work, Route.Id, zones => zones[..left]);
+		if (left > count)
+		{
+			_Stays = (Work.Document, $"Zone {left} stays, because it {(Route.Zones[left - 1].Target is null ? "is a state" : "has an output")}. To remove it, use the × in its line.");
+		}
 	}
-
-	private static string F(double value) => value.ToString("0.##", CultureInfo.InvariantCulture);
 }

@@ -1,0 +1,15 @@
+@* A dot that is lit while the axis is where the zone counts. *@
+@inherits LivePart
+<i class="zone-dot @(ValueOf(Values, Sample).At is { } at && Zone.IsInside(at) != Zone.IsInverted ? "on" : null)"></i>
+
+@code {
+	[Parameter, EditorRequired] public BarZone Zone { get; set; } = null!;
+
+	/// <inheritdoc cref="LiveAxisZones.ValueOf"/>
+	[Parameter, EditorRequired] public Func<LiveValues?, LiveSample?, (double? At, bool IsLive)> ValueOf { get; set; } = null!;
+
+	/// <inheritdoc cref="LiveAxisZones.LiveKey"/>
+	[Parameter] public string? LiveKey { get; set; }
+
+	protected override string? Key => LiveKey;
+}

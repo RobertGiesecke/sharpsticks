@@ -1,0 +1,49 @@
+@* Below the bar of an axis: how many zones it has, and the button that makes them equal. *@
+@using System.Collections.Immutable
+@{
+	var equal = AxisZoneEdits.Equal(Zones, Choice, Strip);
+	var some = Choice.IsSeveral ? Zones.Where(zone => Choice.Has(zone.Id)).ToList() : null;
+}
+<div class="zone-tools">
+	<label for="@($"{Prefix}-count")">Zones on this axis</label>
+	<input class="f" id="@($"{Prefix}-count")" type="number" min="1" max="@AxisZoneEdits.Most" data-action="Change how many zones the axis has" title="New zones share the widest free part of the axis. Fewer: the last ones go, if nothing uses them."
+	       @key="_Typed" value="@Zones.Length" @onchange="ChangeAsync"/>
+	<button class="b" id="@($"{Prefix}-equal")" data-action="@(some is null ? "Make all zones of the axis equal" : "Make the selected zones equal")" data-why="they are equal already" disabled="@equal.IsEmpty" @onclick="() => OnEqual.InvokeAsync(equal)"
+	        title="@(some is null ? "All zones on this axis get the same width and fill the whole axis, without gaps. To make only some equal, click one on the bar and Shift+click another. (Ctrl+A selects all.)" : $"These {some.Count} zones get the same width, from {DetailsText.Short(some.Min(static zone => zone.Min))} to {DetailsText.Short(some.Max(static zone => zone.Max))}, without gaps.")">@(some is null ? "Make all equal" : $"Make these {some.Count} equal")</button>
+</div>
+@if (Note is not null)
+{
+	<p class="d small zone-stays" id="@($"{Prefix}-stays")" role="status">@Note</p>
+}
+
+@code {
+	// A new field after each change. Otherwise the browser would keep a number that wasn't taken.
+	private int _Typed;
+
+	/// <summary>How the ids start.</summary>
+	[Parameter, EditorRequired] public string Prefix { get; set; } = null!;
+
+	[Parameter, EditorRequired] public ImmutableArray<BarZone> Zones { get; set; }
+	[Parameter, EditorRequired] public ZoneStrip Strip { get; set; }
+	[Parameter, EditorRequired] public ZoneChoice Choice { get; set; } = null!;
+
+	/// <summary>Why there are still more zones than wanted.</summary>
+	[Parameter] public string? Note { get; set; }
+
+	[Parameter] public EventCallback<int> OnCount { get; set; }
+	[Parameter] public EventCallback<ImmutableArray<ZoneEdges>> OnEqual { get; set; }
+
+	private async Task ChangeAsync(ChangeEventArgs args)
+	{
+		if (int.TryParse((string?)args.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var typed) && Math.Clamp(typed, 1, AxisZoneEdits.Most) is var count && count != Zones.Length)
+		{
+			await OnCount.InvokeAsync(count);
+			if (Zones.Length == count)
+			{
+				return;
+			}
+		}
+
+		_Typed++;
+	}
+}

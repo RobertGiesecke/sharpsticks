@@ -20,17 +20,17 @@ public sealed class ZoneEditsTests
 	// Less than a step is no free part.
 	[InlineData("-1 to 0.005, 0.01 to 1", "-1 to -0.5, 0.01 to 1, -0.5 to 0.005")]
 	public void ANewZone_FillsTheWidestFreePart_OrTakesHalfOfTheWidest(string before, string after) =>
-		Assert.Equal(after, Text(ZoneEdits.Add(Zones(before), "new", new(-1.0, 1.0))));
+		Assert.Equal(after, Text(ZoneEdits.Add(Zones(before), ["new"], new(-1.0, 1.0))));
 
 	[Fact]
 	public void AnAxisThatRestsAtAnEnd_StartsAtZero() =>
-		Assert.Equal("0.5 to 1, 0 to 0.5", Text(ZoneEdits.Add(Zones("0.5 to 1"), "new", new(1.0, 0.0))));
+		Assert.Equal("0.5 to 1, 0 to 0.5", Text(ZoneEdits.Add(Zones("0.5 to 1"), ["new"], new(1.0, 0.0))));
 
 	/// <summary>Whoever leaves the upper end out does so in the half that has it.</summary>
 	[Fact]
 	public void TheUpperHalf_KeepsTheUpperEdge()
 	{
-		var zones = ZoneEdits.Add([new() { Id = "old", Min = -1, Max = 1, IncludeMax = false, Inverted = true }], "new", new(-1.0, 1.0));
+		var zones = ZoneEdits.Add([new() { Id = "old", Min = -1, Max = 1, IncludeMax = false, Inverted = true }], ["new"], new(-1.0, 1.0));
 		Assert.Equal([(null, true), (false, null)], zones.Select(static zone => (zone.IncludeMax, zone.Inverted)));
 	}
 
@@ -43,7 +43,7 @@ public sealed class ZoneEditsTests
 	{
 		var zones = Zones(before);
 		zones = [zones[0] with { State = "brake" }, areAll ? zones[1] with { State = "other" } : zones[1]];
-		Assert.Equal(after, string.Join(", ", ZoneEdits.Add(zones, "new", new(-1.0, 1.0)).Select(static zone => Text([zone]) + (zone.State is null ? null : " follows"))));
+		Assert.Equal(after, string.Join(", ", ZoneEdits.Add(zones, ["new"], new(-1.0, 1.0)).Select(static zone => Text([zone]) + (zone.State is null ? null : " follows"))));
 	}
 
 	private static ImmutableArray<ZoneDto> Zones(string text) =>

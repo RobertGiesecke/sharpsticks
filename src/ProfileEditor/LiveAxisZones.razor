@@ -1,0 +1,69 @@
+@* What the bar of an axis shows: its zones with their numbers, which of them are selected, and where the axis is. *@
+@using System.Collections.Immutable
+@inherits LivePart
+@{
+	var (value, isLive) = ValueOf(Values, Sample);
+}
+@if (HasInput && !isLive)
+{
+	<rect class="zone-input" width="388" height="74" fill="transparent"><title>Click or drag to move the input without the device.</title></rect>
+}
+<g pointer-events="none">
+	@foreach (var zone in Zones)
+	{
+		var (from, to) = (Math.Min(Strip.X(zone.Min), Strip.X(zone.Max)), Math.Max(Strip.X(zone.Min), Strip.X(zone.Max)));
+		var isChosen = Chosen.Contains(zone.Id);
+		@* It says where the axis is, and not what is pressed. *@
+		var color = value is { } at && zone.IsInside(at) != zone.IsInverted ? "var(--live)" : "var(--ac)";
+		@* One that does nothing yet has only its outline, and so has the middle of one that is true outside. *@
+		var isOutline = zone.DoesNothing || zone.IsInverted;
+		@if (zone.IsInverted && isChosen && Chosen.Length == 1)
+		{
+			@foreach (var part in Strip.TrueParts(zone.Min, zone.Max, isInverted: true))
+			{
+				<rect @key="@($"{zone.Id}/{part.X}")" class="zone-outside" x="@F(part.X)" y="24" width="@F(part.Width)" height="18" fill="@color" opacity="0.4"/>
+			}
+		}
+		<rect @key="zone.Id" x="@F(from + 0.75)" y="24" width="@F(Math.Max(0.0, to - from - 1.5))" height="18" fill="@(isOutline ? "none" : color)" fill-opacity="@(isChosen ? "0.6" : "0.28")" stroke="@(isOutline ? color : null)"/>
+		@if (to - from > 7.0 + 7.0 * zone.Number.Length)
+		{
+			<g @key="@($"{zone.Id}/number")"><text x="@F((from + to) / 2.0)" y="37" font-size="11" text-anchor="middle" fill="var(--tx)">@zone.Number</text></g>
+		}
+	}
+	@if (Zones.Where(zone => Chosen.Contains(zone.Id)).ToList() is { Count: > 0 } chosen)
+	{
+		var ends = chosen.SelectMany(zone => new[] { Strip.X(zone.Min), Strip.X(zone.Max) }).ToList();
+		<path class="zone-chosen" d="@($"M{F(ends.Min() + 1.0)} 20V15H{F(ends.Max() - 1.0)}V20")" fill="none" stroke="var(--ac)" stroke-width="2"/>
+	}
+	<path d="@string.Concat(Zones.SelectMany(static zone => new[] { zone.Min, zone.Max }).Distinct().Select(edge => $"M{F(Strip.X(edge))} 20V46"))" stroke="var(--ac)" stroke-width="2" fill="none"/>
+	@if (value is { } now)
+	{
+		<path id="@AtId" d="@($"M{F(Strip.X(now))} 12V50")" stroke="var(--live)" stroke-width="2" fill="none"/>
+		@if (HasInput && !isLive)
+		{
+			@* Something to take, in the row of the numbers. *@
+			<path class="zone-knob" d="@($"M{F(Strip.X(now))} 47l5 6h-10z")" fill="var(--live)"/>
+		}
+	}
+</g>
+
+@code {
+	[Parameter, EditorRequired] public ImmutableArray<BarZone> Zones { get; set; }
+	[Parameter, EditorRequired] public ZoneStrip Strip { get; set; }
+	[Parameter] public ImmutableArray<string> Chosen { get; set; } = [];
+
+	/// <summary>Where the axis is, in the range of the strip, and whether the device says so. Null if nobody knows.</summary>
+	[Parameter, EditorRequired] public Func<LiveValues?, LiveSample?, (double? At, bool IsLive)> ValueOf { get; set; } = null!;
+
+	/// <summary>The route or the control whose live values draw it again.</summary>
+	[Parameter] public string? LiveKey { get; set; }
+
+	[Parameter] public string? AtId { get; set; }
+
+	/// <summary>Without the device, the pointer can move the axis beside the zones.</summary>
+	[Parameter] public bool HasInput { get; set; }
+
+	protected override string? Key => LiveKey;
+
+	private static string F(double value) => value.ToString("0.##", CultureInfo.InvariantCulture);
+}

@@ -1,0 +1,224 @@
+@* All zones of an axis on one bar: an end can be dragged alone, the middle moves the zone, and clicks select. *@
+@using System.Collections.Immutable
+@using Microsoft.JSInterop
+@inject IJSRuntime Js
+<svg class="many" id="@Id" viewBox="0 0 388 74" tabindex="@(ReadOnly ? null : "0")" role="group" aria-label="@Label"
+     @onpointerdown="OnDown" @onpointermove="OnMove" @onpointerup="OnUp" @onpointercancel="OnUp" @onkeydown="OnKey">
+	<rect x="12" y="24" width="364" height="18" fill="var(--up)" pointer-events="none"/>
+	<text x="12" y="64" font-size="11" fill="var(--dim)" pointer-events="none">@DetailsText.Short(Strip.Left)</text>
+	<text x="194" y="64" font-size="11" text-anchor="middle" fill="var(--dim)" pointer-events="none">@DetailsText.Short(Strip.Middle)</text>
+	<text x="376" y="64" font-size="11" text-anchor="end" fill="var(--dim)" pointer-events="none">@DetailsText.Short(Strip.Right)</text>
+	<LiveAxisZones Zones="Zones" Strip="Strip" Chosen="Choice.Ids" ValueOf="ValueOf" LiveKey="@LiveKey" AtId="@AtId" HasInput="OnInput.HasDelegate"/>
+	@if (!ReadOnly)
+	{
+		@* Above the zones, so that they stay where they are while the input moves. Inside of a zone each part belongs to that zone, also where two touch. *@
+		@foreach (var zone in Zones)
+		{
+			@Edge(zone, false, false)
+			@Edge(zone, true, false)
+		}
+		@foreach (var zone in Zones)
+		{
+			var (from, to) = Places(zone);
+			<rect @key="@($"{zone.Id}/body")" class="zone-body" data-zone="@zone.Id" x="@F(from)" y="24" width="@F(to - from)" height="18" fill="transparent" @onpointerdown="args => OnZoneDown(args, zone, null)" @onpointerdown:stopPropagation="true"><title>@zone.Name. Drag to move it, click to select it, Shift+click to select up to it. Hold Shift while dragging for finer steps.</title></rect>
+		}
+		@foreach (var zone in Zones)
+		{
+			@Edge(zone, false, true)
+			@Edge(zone, true, true)
+		}
+	}
+</svg>
+
+@code {
+	// How near to an edge the pointer takes it, in units of the drawing.
+	private const double Reach = 9.0;
+
+	// A click can move the pointer a little, in pixels.
+	private const double ClickMoves = 3.0;
+
+	private DetailsRect? _Place;
+
+	// What is dragged, and where everything was before. Null while the pointer moves the input.
+	private (BarZone Zone, bool? IsEnd, ImmutableArray<BarZone> Before, ImmutableArray<string> Moved)? _Drag;
+
+	// How far the drag is, without limits and rounding, and where the pointer was at first and last.
+	private double _By, _StartX, _ClientX;
+	private bool _HasMoved, _Extends;
+
+	[Parameter, EditorRequired] public string Id { get; set; } = null!;
+	[Parameter, EditorRequired] public string Label { get; set; } = null!;
+	[Parameter, EditorRequired] public ImmutableArray<BarZone> Zones { get; set; }
+	[Parameter, EditorRequired] public ZoneStrip Strip { get; set; }
+
+	/// <summary>The bar changes it. <see cref="OnChoose"/> says so.</summary>
+	[Parameter, EditorRequired] public ZoneChoice Choice { get; set; } = null!;
+
+	[Parameter] public EventCallback OnChoose { get; set; }
+
+	/// <summary>New edges while something is dragged. All of one drag are one step for undo.</summary>
+	[Parameter] public EventCallback<ImmutableArray<ZoneEdges>> OnEdges { get; set; }
+
+	/// <summary>A drag begins or ends.</summary>
+	[Parameter] public EventCallback OnStep { get; set; }
+
+	/// <summary>The pointer moves the simulated input, beside the zones. Without it, there is none.</summary>
+	[Parameter] public EventCallback<double> OnInput { get; set; }
+
+	/// <inheritdoc cref="LiveAxisZones.ValueOf"/>
+	[Parameter, EditorRequired] public Func<LiveValues?, LiveSample?, (double? At, bool IsLive)> ValueOf { get; set; } = null!;
+
+	/// <inheritdoc cref="LiveAxisZones.LiveKey"/>
+	[Parameter] public string? LiveKey { get; set; }
+
+	[Parameter] public string? AtId { get; set; }
+	[Parameter] public bool ReadOnly { get; set; }
+
+	private (double From, double To) Places(BarZone zone) => (Math.Min(Strip.X(zone.Min), Strip.X(zone.Max)), Math.Max(Strip.X(zone.Min), Strip.X(zone.Max)));
+
+	private RenderFragment Edge(BarZone zone, bool isEnd, bool isInside)
+	{
+		var x = Strip.X(isEnd ? zone.Max : zone.Min);
+		var (from, to) = Places(zone);
+		// The middle always stays free to take the whole zone.
+		var width = isInside ? Math.Min(Reach, (to - from) / 3.0) : Reach;
+		// The end is on the left if the strip is the other way round.
+		var isLeft = isEnd == Strip.Left > Strip.Right;
+		return @<rect @key="@($"{zone.Id}/{isEnd}/{isInside}")" class="zone-edge" data-edge="@(isInside ? $"{zone.Id}/{(isEnd ? "to" : "from")}" : null)" x="@F(isLeft == isInside ? x : x - width)" y="20" width="@F(width)" height="26" fill="transparent"
+		              @onpointerdown="args => OnZoneDown(args, zone, isEnd)" @onpointerdown:stopPropagation="true"><title>@(isEnd ? "Drag to change where the zone ends. Hold Shift for finer steps." : "Drag to change where the zone starts. Hold Shift for finer steps.")</title></rect>;
+	}
+
+	private async Task OnZoneDown(PointerEventArgs args, BarZone zone, bool? isEnd)
+	{
+		if (args.Button != 0)
+		{
+			return;
+		}
+
+		_Place = DetailsRect.Capture(Js, Id, args.PointerId);
+		// A zone that is one of several selected ones takes them along.
+		_Drag = (zone, isEnd, Zones, isEnd is null && Choice.Has(zone.Id) ? Choice.Ids : [zone.Id]);
+		(_By, _StartX, _ClientX, _HasMoved, _Extends) = (0.0, args.ClientX, args.ClientX, false, args.ShiftKey);
+		await OnStep.InvokeAsync();
+	}
+
+	private async Task OnDown(PointerEventArgs args)
+	{
+		if (args.Button != 0)
+		{
+			return;
+		}
+
+		_Place = DetailsRect.Capture(Js, Id, args.PointerId);
+		_Drag = null;
+		if (!ReadOnly && !Choice.Ids.IsEmpty)
+		{
+			Choice.Clear();
+			await OnChoose.InvokeAsync();
+		}
+
+		await OnMove(args);
+	}
+
+	private async Task OnMove(PointerEventArgs args)
+	{
+		if (_Place is not { } place)
+		{
+			return;
+		}
+
+		var scale = 388.0 / Math.Max(place.Width, 1.0);
+		if (_Drag is not var (zone, isEnd, before, moved))
+		{
+			if (OnInput.HasDelegate)
+			{
+				await OnInput.InvokeAsync(Math.Round(Strip.ValueAt((args.ClientX - place.Left) * scale), 2));
+			}
+
+			return;
+		}
+
+		if (args.ClientX == _ClientX || !_HasMoved && Math.Abs(args.ClientX - _StartX) < ClickMoves)
+		{
+			return;
+		}
+
+		if (!_HasMoved)
+		{
+			_HasMoved = true;
+			if (!Choice.Has(zone.Id) || isEnd is not null)
+			{
+				Choice.Select(Zones, zone.Id);
+				await OnChoose.InvokeAsync();
+			}
+		}
+
+		_By += Strip.Distance((args.ClientX - _ClientX) * scale) * (args.ShiftKey ? 0.1 : 1.0);
+		_ClientX = args.ClientX;
+		await OnEdges.InvokeAsync(isEnd is { } end ? [MoveEdge(zone, end, args.ShiftKey)] : AxisZoneEdits.Move(before, moved, _By, Strip, args.ShiftKey));
+	}
+
+	// Neither edge can go past the other one, or leave the strip.
+	private ZoneEdges MoveEdge(BarZone zone, bool isEnd, bool isFine)
+	{
+		var value = Math.Round((isEnd ? zone.Max : zone.Min) + _By, isFine ? 3 : 2);
+		return isEnd
+			? new(zone.Id, zone.Min, Math.Max(zone.Min, Math.Min(Strip.Highest, value)) + 0.0)
+			: new(zone.Id, Math.Min(zone.Max, Math.Max(Strip.Lowest, value)) + 0.0, zone.Max);
+	}
+
+	private async Task OnUp(PointerEventArgs args)
+	{
+		var drag = _Drag;
+		(_Place, _Drag) = (null, null);
+		if (drag is not { Zone: { } zone })
+		{
+			return;
+		}
+
+		if (_HasMoved)
+		{
+			await OnStep.InvokeAsync();
+		}
+		else if (args.Type != "pointercancel")
+		{
+			Choice.Select(Zones, zone.Id, _Extends);
+			await OnChoose.InvokeAsync();
+		}
+	}
+
+	private async Task OnKey(KeyboardEventArgs args)
+	{
+		if (ReadOnly || args.AltKey || args.MetaKey)
+		{
+			return;
+		}
+
+		// To the right on the screen, also if the strip is the other way round.
+		var step = args.Key switch { "ArrowLeft" => -1, "ArrowRight" => 1, _ => 0 } * (Strip.Left > Strip.Right ? -1 : 1);
+		if (step != 0 && !args.CtrlKey)
+		{
+			if (!Choice.Step(Zones, step, args.ShiftKey))
+			{
+				return;
+			}
+		}
+		else if (args is { Key: "a" or "A", CtrlKey: true })
+		{
+			Choice.SelectAll(Zones);
+		}
+		else if (args.Key == "Escape" && !Choice.Ids.IsEmpty)
+		{
+			Choice.Clear();
+		}
+		else
+		{
+			return;
+		}
+
+		ModeDom.PreventDefault(Js);
+		await OnChoose.InvokeAsync();
+	}
+
+	private static string F(double value) => value.ToString("0.##", CultureInfo.InvariantCulture);
+}

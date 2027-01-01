@@ -9,7 +9,7 @@
 	var index = number;
 	var zone = Route.Zones[index];
 	var taps = ZoneHow.IsTap(zone);
-	<div class="zone pick-zone @(taps ? "taps" : null)" data-zone="@zone.Id" data-about="@($"Zone {index + 1}, {Text.Zone(zone)}")" @key="zone.Id">
+	<div class="zone pick-zone @(taps ? "taps" : null) @(Chosen.Contains(zone.Id) ? "sel" : null)" data-zone="@zone.Id" data-about="@($"Zone {index + 1}, {Text.Zone(zone)}")" @key="zone.Id">
 		<DetailsNumber Id="@($"zone-{index}-from")" Action="Edit where the zone starts" Label="@SettingFields.From.Label" Tip="Where the zone starts on the axis." Value="zone.Min" Step="0.01" Min="ZoneStrip.Of(Source).Lowest" Max="zone.Max" ReadOnly="ReadOnly" OnDone="Work.EndStep"
 		               OnChange="value => Edit(zone.Id, current => current with { Min = value!.Value }, nameof(zone.Min))"/>
 		<DetailsNumber Id="@($"zone-{index}-to")" Action="Edit where the zone ends" Label="@SettingFields.To.Label" Tip="Where the zone ends on the axis." Value="zone.Max" Step="0.01" Min="zone.Min" Max="1" ReadOnly="ReadOnly" OnDone="Work.EndStep"
@@ -110,10 +110,6 @@
 	</div>
 }
 <div class="zone-foot">
-	@if (!ReadOnly)
-	{
-		<button class="q pick-zone-add" id="zone-add" data-action="Add zone" title="Another zone, in the widest free part of the axis. It can get an output, be a state, or both." @onclick="AddZone">Add zone</button>
-	}
 	@* One for all zones, which show the fields themselves. *@
 	<AdvancedSettings Id="zones-advanced" Type="@AdvancedType" Fields="advanced" Of=" of the zones" ReadOnly="ReadOnly"><ChildContent></ChildContent></AdvancedSettings>
 </div>
@@ -142,6 +138,9 @@
 	[Parameter] public double Value { get; set; }
 
 	[Parameter] public bool ReadOnly { get; set; }
+
+	/// <summary>The zones that are selected on the bar.</summary>
+	[Parameter] public ImmutableArray<string> Chosen { get; set; } = [];
 
 	private const string HowTip = "Held inside: pressed while the axis is in the zone. Tapped on entry: one short press. Held outside: pressed everywhere else.";
 
@@ -238,18 +237,32 @@
 	private ProfileDocument Unlink(ProfileDocument document, string zoneId) => RouteModifier.Replace(document, Route.Id, route =>
 		route is ZonesRouteDto zones ? zones with { Zones = [..zones.Zones.Select(zone => zone.Id == zoneId ? zone with { State = null } : zone)] } : route);
 
-	private void AddZone()
+	/// <summary>Adds zones without an output, see <see cref="ZoneEdits.Add"/>.</summary>
+	internal static void AddZones(Workspace work, ZonesRouteDto of, int count, ZoneStrip strip)
 	{
-		Work.EndStep();
-		Change(Work, Route.Id, zones => ZoneEdits.Add(zones, ModeEdits.NewId(Work.Document, "z"), ZoneStrip.Of(Source)), describe: Describe);
+		Change(work, of.Id, zones => ZoneEdits.Add(zones, NewIds(), strip), describe: Describe);
+
+		IReadOnlyList<string> NewIds()
+		{
+			var ids = new List<string>(count);
+			while (ids.Count < count)
+			{
+				if (ModeEdits.NewId(work.Document, "z") is var id && !ids.Contains(id))
+				{
+					ids.Add(id);
+				}
+			}
+
+			return ids;
+		}
 
 		// The state would get narrower too, wherever it is used.
 		string? Describe(ProfileDocument before, ProfileDocument after) =>
-			Route.Zones.Select(zone => ZoneLinks.Of(before, zone) is { } state && Zones(after).Any(now => now.Id == zone.Id && now.State is null) ? state : null).OfType<StateEntry>().FirstOrDefault() is { } left
+			of.Zones.Select(zone => ZoneLinks.Of(before, zone) is { } state && Zones(after).Any(now => now.Id == zone.Id && now.State is null) ? state : null).OfType<StateEntry>().FirstOrDefault() is { } left
 				? $"This zone made room and no longer follows the state “{States.Name(before, left.State)}”."
 				: null;
 
-		ImmutableArray<ZoneDto> Zones(ProfileDocument document) => document.Routes.OrEmpty().OfType<ZonesRouteDto>().FirstOrDefault(route => route.Id == Route.Id)?.Zones ?? [];
+		ImmutableArray<ZoneDto> Zones(ProfileDocument document) => document.Routes.OrEmpty().OfType<ZonesRouteDto>().FirstOrDefault(route => route.Id == of.Id)?.Zones ?? [];
 	}
 
 	private void Edit(string zoneId, Func<ZoneDto, ZoneDto> change, string? field = null) =>
@@ -263,7 +276,7 @@
 	private void Change(Func<ImmutableArray<ZoneDto>, ImmutableArray<ZoneDto>> change, Func<ProfileDocument, ProfileDocument>? prepare = null, string? key = null) =>
 		Change(Work, Route.Id, change, key, prepare);
 
-	private static void Change(Workspace work, string routeId, Func<ImmutableArray<ZoneDto>, ImmutableArray<ZoneDto>> change, string? key = null,
+	internal static void Change(Workspace work, string routeId, Func<ImmutableArray<ZoneDto>, ImmutableArray<ZoneDto>> change, string? key = null,
 		Func<ProfileDocument, ProfileDocument>? prepare = null, Func<ProfileDocument, ProfileDocument, string?>? describe = null)
 	{
 		work.Edit(document => RouteModifier.Replace(prepare?.Invoke(document) ?? document, routeId, route =>

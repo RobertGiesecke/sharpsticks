@@ -73,6 +73,24 @@ public static class StateExtensions
 	public static AxisZoneState InZone(this IAxisSource axis, double min, double max, double margin = AxisZoneState.DefaultMargin) =>
 		new() { Axis = axis, Min = min, Max = max, Margin = margin };
 
+	/// <summary>
+	/// Several zones of the same width side by side, such as one for each step of a lever. Each is a state of its own.
+	/// </summary>
+	/// <param name="axis">The axis, with the range that it reads.</param>
+	/// <param name="count">How many.</param>
+	/// <param name="from">Where the first one starts. Without it, at the lowest value that the axis reads.</param>
+	/// <param name="to">Where the last one ends.</param>
+	/// <param name="margin">See <see cref="AxisZoneState.Margin"/>.</param>
+	/// <returns>From the lowest to the highest.</returns>
+	public static ImmutableArray<AxisZoneState> InEqualZones(this IAxisSource axis, int count, double? from = null, double to = 1.0, double margin = AxisZoneState.DefaultMargin)
+	{
+		ArgumentOutOfRangeException.ThrowIfNegativeOrZero(count);
+		var start = from ?? AxisArithmetic.Lowest(axis);
+		return [..Enumerable.Range(0, count).Select(index => axis.InZone(Edge(index), Edge(index + 1), margin))];
+
+		double Edge(int index) => index == count ? to : start + (to - start) * index / count;
+	}
+
 	/// <summary>Each press switches it on or off.</summary>
 	public static ToggleState Toggled(this IButtonSource button) => new() { Button = button };
 

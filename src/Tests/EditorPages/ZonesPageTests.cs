@@ -97,13 +97,13 @@ public sealed class ZonesPageTests
 		string To(int zone) => page.One($"#zone-{zone}-to").Value;
 		await page.ClickAsync("#zone-0-state-add");
 		await page.EnterAsync("#zone-0-state-name", "Brake pulled");
-		await page.ClickAsync("#zone-add");
+		await page.EnterAsync("#zones-count", "3");
 		Assert.Equal(("0.6", "0.8"), (To(0), To(1)));
 		Assert.True(page.Has("#zone-0-state-name"));
 
 		await page.ClickAsync("#undo");
 		await page.ClickAsync("#zone-1-state-add");
-		await page.ClickAsync("#zone-add");
+		await page.EnterAsync("#zones-count", "3");
 		Assert.Equal(("-0.2", "1"), (To(0), To(1)));
 		Assert.True(page.Has("#zone-0-state-add"));
 		Assert.Contains("This zone made room and no longer follows the state “Brake pulled”.", page.Text(".toast-text"), StringComparison.Ordinal);
@@ -117,13 +117,13 @@ public sealed class ZonesPageTests
 		await using var page = await OpenAsync(_Zones);
 		string[] Edges() => [..Enumerable.Range(0, page.All(".zone").Count).Select(index => $"{page.One($"#zone-{index}-from").Value} to {page.One($"#zone-{index}-to").Value}")];
 
-		await page.ClickAsync("#zone-add");
+		await page.EnterAsync("#zones-count", "4");
 		Assert.False(page.Has("#picker"));
 		Assert.Equal(["0 to 0.2", "0.3 to 0.5", "0.8 to 1", "0.5 to 0.8"], Edges());
-		await page.ClickAsync("#zone-add");
+		await page.EnterAsync("#zones-count", "5");
 		Assert.Equal("0.2 to 0.3", Edges()[4]);
 		// Now all of it is taken.
-		await page.ClickAsync("#zone-add");
+		await page.EnterAsync("#zones-count", "6");
 		Assert.Equal(["0.5 to 0.65", "0.65 to 0.8"], [Edges()[3], Edges()[5]]);
 		await page.ClickAsync("#undo");
 		Assert.Equal(["0 to 0.2", "0.3 to 0.5", "0.8 to 1", "0.5 to 0.8", "0.2 to 0.3"], Edges());

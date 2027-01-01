@@ -1,8 +1,7 @@
 @* The state selected in the States tab: its name, what uses it, and what makes it true. *@
 @using System.Text.Json.Nodes
-@using Microsoft.JSInterop
 @using Setting = SharpSticks.Profiles.BuiltInSources.Settings
-@inject IJSRuntime Js
+@using System.Collections.Immutable
 @if (States.Find(Work.Document, Line.Origin) is not { } state)
 {
 	return;
@@ -17,8 +16,22 @@
 	var wait = DeviceWaits.OfState(Work, Line.Origin);
 	// One that is switched on and off keeps its value, and only the app knows it.
 	var isOff = wait is { Lacks: null } && States.DeviceOf(Work.Document, Line.Origin) is not null;
+	var together = state.Type == BuiltInSources.AxisZone ? States.OnSameAxis(Work.Document, id, Work.Kinds) : [];
+	var strip = ZoneStrip.Of(reading ?? new DeviceAxisSourceDto { Device = string.Empty, Axis = Axis.X });
+	ImmutableArray<BarZone> zones =
+	[
+		..together.Select(entry => new BarZone(entry.Id, entry.Label[(entry.Label.LastIndexOf(' ') + 1)..], States.Name(Work.Document, entry.State),
+			States.Number(entry.State, Setting.Min) ?? strip.Lowest, States.Number(entry.State, Setting.Max) ?? strip.Highest) { IsInverted = entry.State.Inverted == true }),
+	];
+	_Choice.Keep(zones);
+	// With one selected, this is about that one. Otherwise about all that are selected, or all there are.
+	var isOne = zones.IsEmpty || _Choice.Ids is [var only] && ProfileIds.Comparer.Equals(only, id);
+	Func<LiveValues?, LiveSample?, (double? At, bool IsLive)> at = (values, _) => (isOff || reading is null ? null : LiveZones.Value(values, axis, reading), true);
+	var liveKey = axis is { } spot ? LiveControl.KeyOf(spot.Group, spot.Origin) : null;
 }
-<div class="axis-details" id="state-details" data-control="@Line.Origin" data-about="@Line.End.Name">
+<div class="axis-details" id="state-details" data-control="@Line.Origin" data-about="@(isOne ? Line.End.Name : null)">
+@if (isOne)
+{
 	<div class="axis-head"><span class="axis-title nm"><CardText Of="Line.End">@Line.End.Origin</CardText></span>
 		<AddRouteHere Work="Work" Control="Line.Control" HasRoute="Line.Route is not null" OnAdd="OnAdd"/></div>
 	@if (!IsNamedBelow)
@@ -40,32 +53,29 @@
 			        @onclick="() => OnGo.InvokeAsync(new() { Profile = Work.ProfileId, Mode = Work.Layer.Id, Tab = EditorTab.Devices, Device = PlaceText.DeviceKey(wait.Alias) })">Show device</button>
 		</div>
 	}
+	@if (state.Type == BuiltInSources.AxisZone)
+	{
+			<div class="d small state-text">True while <ControlLink End="source" Text="@(source?.Control is null ? "Missing axis" : null)" Class="q"/> is @(state.Inverted == true ? "outside" : "inside") the zone.<span class="state-gap">@(" ")</span>
+				<PickerButton Id="state-input" Action="Change the axis of the state…" Class="q" Title="Choose another axis for this state." Page="() => PickerStates.ChangeInput(Work, id)">Change axis</PickerButton></div>
+	}
+}
+else
+{
+	<div class="axis-head"><span class="axis-title nm">@(_Choice.IsSeveral ? $"States, {_Choice.Ids.Length} zones" : $"Zones on {source!.Name}")</span></div>
+	<div class="d small state-text">Each is true while <ControlLink End="source" Class="q"/> is inside its zone.</div>
+}
+@* Here for one zone and for several. It has to stay the same one, because dragging another zone goes to that one. *@
+@if (state.Type == BuiltInSources.AxisZone)
+{
+	@Bar(zones, strip, at, liveKey)
+}
+@if (isOne)
+{
 	@switch (state.Type)
 	{
 		case BuiltInSources.AxisZone:
-			var strip = ZoneStrip.Of(reading ?? new DeviceAxisSourceDto { Device = string.Empty, Axis = Axis.X });
 			var (min, max) = (States.Number(state, Setting.Min) ?? strip.Lowest, States.Number(state, Setting.Max) ?? strip.Highest);
-			<div class="d small state-text">True while <ControlLink End="source" Text="@(source?.Control is null ? "Missing axis" : null)" Class="q"/> is @(state.Inverted == true ? "outside" : "inside") the zone. Drag an edge, or type.<span class="state-gap">@(" ")</span>
-				<PickerButton Id="state-input" Action="Change the axis of the state…" Class="q" Title="Choose another axis for this state." Page="() => PickerStates.ChangeInput(Work, id)">Change axis</PickerButton></div>
-			<div class="zones state-zone">
-				<svg id="state-strip" viewBox="0 0 388 62" role="img" aria-label="Zone of the state on its axis" @onpointermove="args => OnMove(args, strip)" @onpointerup="OnUp" @onpointercancel="OnUp">
-					<rect x="12" y="22" width="364" height="14" fill="var(--up)"/>
-					<text x="12" y="54" font-size="11" fill="var(--dim)">@DetailsText.Short(strip.Left)</text>
-					<text x="194" y="54" font-size="11" text-anchor="middle" fill="var(--dim)">@DetailsText.Short(strip.Middle)</text>
-					<text x="376" y="54" font-size="11" text-anchor="end" fill="var(--dim)">@DetailsText.Short(strip.Right)</text>
-					<LiveState Work="Work" Origin="@Line.Origin" State="state" Axis="axis" Reading="reading" Strip="strip" IsLost="isOff"/>
-					@foreach (var isEnd in Sides)
-					{
-						@* Each side takes the pointer up to the middle of the zone, and a little outside of it. *@
-						var at = strip.X(isEnd ? max : min);
-						var inside = Math.Min(Reach, Math.Abs(strip.X(max) - strip.X(min)) / 2.0);
-						var isLeft = isEnd == strip.Left > strip.Right;
-						<rect @key="isEnd" class="zone-edge" id="@(isEnd ? "state-edge-to" : "state-edge-from")" x="@F(at - (isLeft ? Reach : inside))" y="8" width="@F(Reach + inside)" height="42" fill="transparent"
-						      @onpointerdown="args => OnDown(args, isEnd, isEnd ? max : min)"><title>@(isEnd ? "Drag to change where the zone ends. Hold Shift for finer steps." : "Drag to change where the zone starts. Hold Shift for finer steps.")</title></rect>
-					}
-				</svg>
-			</div>
-			<div class="state-edges">
+			<div class="state-edges" @key="id">
 				<DetailsNumber Id="@Field(id, Setting.Min)" Action="Edit where the zone of the state starts" Label="@SettingFields.From.Label" Tip="Where the zone starts on the axis." Value="min" Step="0.01" Min="strip.Lowest" Max="max" OnDone="Work.EndStep"
 				               OnChange="value => SetEdge(isEnd: false, value!.Value, nameof(Setting.Min))"/>
 				<DetailsNumber Id="@Field(id, Setting.Max)" Action="Edit where the zone of the state ends" Label="@SettingFields.To.Label" Tip="Where the zone ends on the axis." Value="max" Step="0.01" Min="min" Max="strip.Highest" OnDone="Work.EndStep"
@@ -122,19 +132,31 @@
 	{
 		<p class="small bad state-problem" id="state-refused" role="alert">It can’t be removed: something in this profile still uses it.</p>
 	}
+}
+else
+{
+	<div class="zones-chosen" id="state-chosen">
+		@foreach (var zone in ZoneChoice.Sort(zones).Where(zone => !_Choice.IsSeveral || _Choice.Has(zone.Id)))
+		{
+			var entry = together.First(entry => entry.Id == zone.Id);
+			<div @key="zone.Id"><LiveInZone Zone="zone" ValueOf="at" LiveKey="@liveKey"/><button class="q" data-zone="@zone.Id" title="Show only this zone." @onclick="() => ShowOne(zones, zone.Id)">@zone.Number: @zone.Name</button>
+				<span class="d small">@(entry.State.Name is { Length: > 0 } ? AxisZoneEdits.Text(zone.Min, zone.Max) : null)</span></div>
+		}
+	</div>
+}
 </div>
+@if (isOne)
+{
+	@ChildContent
+}
 
 @code {
-	// How near to an edge the pointer takes it, in units of the drawing.
-	private const double Reach = 9.0;
+	// The zones that are selected on the bar. This pane goes along when the bar selects another one.
+	private readonly ZoneChoice _Choice = new();
+	private string? _Origin;
 
-	private static readonly bool[] Sides = [false, true];
-
-	private DetailsRect? _Place;
-	private bool _IsEnd;
-
-	// Where the drag has the edge, without limits and rounding, and where the pointer was last.
-	private double _Value, _ClientX;
+	// Why a zone wasn't removed. Only until the profile changes.
+	private (ProfileDocument Document, string Id, string Text)? _Stays;
 
 	// Only until the profile changes, because then the reason can be gone.
 	private (ProfileDocument, string)? _Refused;
@@ -150,7 +172,89 @@
 	[Parameter] public EventCallback<RouteDto> OnShowRoute { get; set; }
 	[Parameter] public EventCallback<Place> OnGo { get; set; }
 	[Parameter] public EventCallback<object> OnAdd { get; set; }
+
+	/// <summary>The bar has selected another state, by its id.</summary>
+	[Parameter] public EventCallback<string> OnSelect { get; set; }
 	[Parameter] public EventCallback OnRemoved { get; set; }
+
+	/// <summary>The route of the state. Not while this is about several zones.</summary>
+	[Parameter] public RenderFragment? ChildContent { get; set; }
+
+	protected override void OnParametersSet()
+	{
+		if (_Origin != Line.Origin)
+		{
+			_Origin = Line.Origin;
+			if (_Choice.Head is not { } head || !ProfileIds.Comparer.Equals(head, _Origin))
+			{
+				// The list has selected it.
+				_Choice.Select([], States.All(Work.Document).FirstOrDefault(entry => ProfileIds.Comparer.Equals(entry.Id, _Origin))?.Id ?? _Origin);
+			}
+		}
+	}
+
+	private RenderFragment Bar(ImmutableArray<BarZone> zones, ZoneStrip strip, Func<LiveValues?, LiveSample?, (double? At, bool IsLive)> at, string? liveKey) => @<div class="zones state-zone">
+		<AxisZonesBar Id="state-strip" Label="Zones of the states on this axis" Zones="zones" Strip="strip" Choice="_Choice" ValueOf="at" LiveKey="@liveKey" AtId="state-at" OnStep="Work.EndStep"
+		              OnEdges="edges => SetEdges(edges, true)" OnChoose="ChooseAsync"/>
+		@if (Work.Document.Computed is not null && States.Input(States.Find(Work.Document, Line.Origin)!) is not null)
+		{
+			<AxisZonesTools Prefix="state-zones" Zones="zones" Strip="strip" Choice="_Choice" Note="@(_Stays is var (document, stays, text) && ReferenceEquals(document, Work.Document) && zones.Any(zone => zone.Id == stays) ? text : null)" OnCount="count => SetCountAsync(count, zones, strip)" OnEqual="edges => SetEdges(edges, false)"/>
+		}
+	</div>;
+
+	private Task ChooseAsync() => _Choice.Head is { } head && !ProfileIds.Comparer.Equals(head, Line.Origin) ? OnSelect.InvokeAsync(head) : Task.CompletedTask;
+
+	private Task ShowOne(ImmutableArray<BarZone> zones, string id)
+	{
+		_Choice.Select(zones, id);
+		return ChooseAsync();
+	}
+
+	private void SetEdges(ImmutableArray<ZoneEdges> edges, bool isDrag)
+	{
+		if (!isDrag)
+		{
+			Work.EndStep();
+		}
+
+		Work.Edit(document => edges.Aggregate(document, static (next, edge) => ComputedInputs.Change(next, edge.Id, state =>
+			States.With(States.With(state, Setting.Min, edge.Min), Setting.Max, edge.Max))), isDrag ? "state.zones.drag" : null);
+	}
+
+	private async Task SetCountAsync(int count, ImmutableArray<BarZone> zones, ZoneStrip strip)
+	{
+		Work.EndStep();
+		var id = Id;
+		if (count > zones.Length)
+		{
+			Work.Edit(document => States.AddZones(document, id, count - zones.Length, strip, Work.Kinds));
+			return;
+		}
+
+		// Never one that something uses. It is the last one that stays, so it is the one in the way.
+		var left = zones.Length;
+		while (left > count && !IsUsed(zones[left - 1].Id))
+		{
+			left--;
+		}
+
+		if (left < zones.Length)
+		{
+			var isGone = zones.Skip(left).Any(zone => ProfileIds.Comparer.Equals(zone.Id, id));
+			Work.Edit(document => zones.Skip(left).Aggregate(document, static (next, zone) => ComputedInputs.Remove(next, zone.Id)));
+			if (isGone)
+			{
+				await ShowOne(zones[..left], zones[left - 1].Id);
+			}
+		}
+
+		if (left > count)
+		{
+			_Stays = (Work.Document, zones[left - 1].Id, $"Zone {zones[left - 1].Number} stays, because something in this profile uses it.");
+		}
+	}
+
+	private bool IsUsed(string id) => ComputedInputs.IsReferred(Work.Document, id) || ControlsModel.Uses(Work, States.Group, id).Count > 0 || ZoneLinks.Routes(Work, id).Count > 0;
 
 	// As the profile writes it, because the problems have it like that.
 	private string Id => Work.Document.Computed!.First(entry => ProfileIds.Comparer.Equals(entry.Key, Line.Origin)).Key;
@@ -194,38 +298,4 @@
 		Work.Edit(document => ComputedInputs.Remove(document, id));
 		await OnRemoved.InvokeAsync();
 	}
-
-	private void OnDown(PointerEventArgs args, bool isEnd, double value)
-	{
-		if (args.Button == 0)
-		{
-			// Relative to the edge and not to the pointer, so that touching it changes nothing.
-			_Place = DetailsRect.Capture(Js, "state-strip", args.PointerId);
-			(_IsEnd, _Value, _ClientX) = (isEnd, value, args.ClientX);
-			Work.EndStep();
-		}
-	}
-
-	private void OnMove(PointerEventArgs args, ZoneStrip strip)
-	{
-		if (_Place is not { } place || args.ClientX == _ClientX)
-		{
-			return;
-		}
-
-		_Value += strip.Distance((args.ClientX - _ClientX) * 388.0 / Math.Max(place.Width, 1.0)) * (args.ShiftKey ? 0.1 : 1.0);
-		_ClientX = args.ClientX;
-		SetEdge(_IsEnd, Math.Clamp(Math.Round(_Value, args.ShiftKey ? 3 : 2), strip.Lowest, strip.Highest), "drag");
-	}
-
-	private void OnUp(PointerEventArgs args)
-	{
-		if (_Place is not null)
-		{
-			Work.EndStep();
-			_Place = null;
-		}
-	}
-
-	private static string F(double value) => value.ToString("0.##", CultureInfo.InvariantCulture);
 }
